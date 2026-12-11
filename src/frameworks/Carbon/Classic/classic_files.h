@@ -1,0 +1,68 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Lubos Dolezel */
+/* The File Manager calls of a 68k application that name an item relative to a volume, a working directory or the default directory
+   (Inside Macintosh volume IV, "The File Manager"; Inside Macintosh: Files, "Working Directories" and "Specifying a Volume"). Darling's File
+   Manager (CarbonCore FileManagerHFS) names an item by volume, directory ID and name; the calls here turn the older addressing into that:
+
+   - an old-style call (PBOpen, PBCreate, PBDelete, PBRename, PBGetFInfo, PBSetFInfo, PBSetFLock, PBRstFLock, PBOpenRF, PBOpenDF, PBGetVol,
+     PBSetVol) has no directory ID in its block. Its ioVRefNum is 0 (the default volume and directory), a working directory reference number
+     of the classic layer's table (classic_toolbox.h: made by OpenWD, and for the directory of a Standard File reply) or a volume reference
+     number (the root directory of the volume). The directory ID is put into the block's ioDirID slot (offset 48, the file number of the old
+     records) for the call, and the slot and ioVRefNum are put back after it, except where the call answers there.
+   - an HFS call (the PBH calls, PBGetCatInfo, PBSetCatInfo, PBDirCreate, PBCatMove) given a working directory reference number and an ioDirID
+     of 0 means the working directory's directory.
+   - the calls that name a volume only (PBGetVInfo, PBHGetVInfo, PBFlushVol, PBEject) accept a working directory reference number for its volume.
+   - the working directory calls of the HFS dispatch trap (PBOpenWD, PBCloseWD, PBGetWDInfo) act on the table.
+   The functions take the parameter block (68k layout, big-endian) whose pointer fields the generated glue has translated; they answer the result
+   and store it in ioResult. The asynchronous forms are not served. */
+#ifndef CLASSIC_FILES_H
+#define CLASSIC_FILES_H
+
+#include <stdint.h>
+
+/* old-style calls */
+int16_t classic_PBOpenSync(void *pb);
+int16_t classic_PBOpenRFSync(void *pb);
+int16_t classic_PBOpenDFSync(void *pb);
+int16_t classic_PBCreateSync(void *pb);
+int16_t classic_PBDeleteSync(void *pb);
+int16_t classic_PBRenameSync(void *pb);
+int16_t classic_PBGetFInfoSync(void *pb);
+int16_t classic_PBSetFInfoSync(void *pb);
+int16_t classic_PBSetFLockSync(void *pb);
+int16_t classic_PBRstFLockSync(void *pb);
+int16_t classic_PBGetVolSync(void *pb);
+int16_t classic_PBSetVolSync(void *pb);
+int16_t classic_PBEject(void *pb);
+
+/* HFS calls */
+int16_t classic_PBHOpenSync(void *pb);
+int16_t classic_PBHOpenRFSync(void *pb);
+int16_t classic_PBHOpenDFSync(void *pb);
+int16_t classic_PBHCreateSync(void *pb);
+int16_t classic_PBHDeleteSync(void *pb);
+int16_t classic_PBHRenameSync(void *pb);
+int16_t classic_PBHGetFInfoSync(void *pb);
+int16_t classic_PBHSetFInfoSync(void *pb);
+int16_t classic_PBHSetFLockSync(void *pb);
+int16_t classic_PBHRstFLockSync(void *pb);
+int16_t classic_PBHSetVolSync(void *pb);
+int16_t classic_PBGetCatInfoSync(void *pb);
+int16_t classic_PBSetCatInfoSync(void *pb);
+int16_t classic_PBDirCreateSync(void *pb);
+int16_t classic_PBCatMoveSync(void *pb);
+
+/* volumes */
+int16_t classic_PBGetVInfoSync(void *pb);
+int16_t classic_PBHGetVInfoSync(void *pb);
+int16_t classic_PBFlushVolSync(void *pb);
+
+/* the Device Manager (no drivers) */
+int16_t classic_PBControlSync(void *pb);
+
+/* working directories */
+int16_t classic_PBOpenWDSync(void *pb);
+int16_t classic_PBCloseWDSync(void *pb);
+int16_t classic_PBGetWDInfoSync(void *pb);
+
+#endif

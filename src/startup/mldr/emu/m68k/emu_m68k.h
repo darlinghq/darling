@@ -202,10 +202,22 @@ uint32_t m68k_fault_address(const m68k_ctx* ctx);
 // the PowerPC side, LMGetTicks and the like). The 68k code needs no call: its reads of the two are served the same way.
 void m68k_clock_sync(const m68k_ctx* ctx);
 
+// Sets how many bits of an address the CPU uses: 24, as classic Mac OS ran 68k programs that were not 32-bit clean (the
+// high byte of an address, where such programs keep flags, is ignored), or 32. The 68000 and the 68010 have 24 and no
+// more; the 68020 and later start with 32. Call it before the first m68k_run. Returns 1 on success, or 0 if ctx is NULL,
+// bits is neither 24 nor 32, or a 68000 or 68010 is asked for 32.
+uint32_t m68k_set_address_bits(m68k_ctx* ctx, uint32_t bits);
+
 // Engine-native stub kinds for m68k_set_stub.
 #define M68K_STUB_NONE 0U
 // SANE Pack4 (_FP68K, 0xA9EB): served inside the engine on Moira's portable extended FPU environment.
 #define M68K_STUB_PACK4 4U
+// SANE Elems68K (_Pack5, 0xA9EC) and DecStr68K (_Pack7, 0xA9EE).
+#define M68K_STUB_PACK5 5U
+#define M68K_STUB_PACK7 7U
+// The address that a SANE halt handler returns to (Apple Numerics Manual, chapter 23): a stub that no program reaches by itself, such
+// as the stub of a reset vector. The halt frame that the packages build holds its address.
+#define M68K_STUB_SANE_HALT 8U
 
 // Binds stub `stub` (1 <= stub < nstubs) to an engine-native handler (M68K_STUB_*).
 // Returns 1 on success, or 0 if ctx is NULL, stub is out of range, or kind is unknown.

@@ -10,6 +10,7 @@
 // computed in 32 bits and stored back as the shorts QuickDraw uses.
 #include <QD/QD.h>
 #include "QDLines.h"
+#include <CarbonCore/MacRecordHeap.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -56,11 +57,11 @@ static int store(RgnHandle rgn, const IRect *rects, int32_t count) {
 	RegionBlock *block = *h;
 	if (block->capacity < count) {
 		int32_t capacity = count < 8 ? 8 : count;
-		block = realloc(block, sizeof(RegionBlock) + (size_t) capacity * sizeof(IRect));
-		if (block == NULL)
+		// The block is the handle's: a handle of the record heap (a program's own code reads the header of a region)
+		if (_RecordSetHandleSize((void **) h, sizeof(RegionBlock) + (size_t) capacity * sizeof(IRect)) != 0)
 			return 0;
+		block = *h;
 		block->capacity = capacity;
-		*h = block;
 	}
 	if (count > 0)
 		memmove(block->rects, rects, (size_t) count * sizeof(IRect));
@@ -89,14 +90,10 @@ static int store(RgnHandle rgn, const IRect *rects, int32_t count) {
 }
 
 RgnHandle NewRgn(void) {
-	RegionBlock **h = malloc(sizeof(RegionBlock *));
+	RegionBlock **h = (RegionBlock **) _RecordNewHandle(sizeof(RegionBlock) + 8 * sizeof(IRect));
 	if (h == NULL)
 		return NULL;
-	RegionBlock *block = calloc(1, sizeof(RegionBlock) + 8 * sizeof(IRect));
-	if (block == NULL) {
-		free(h);
-		return NULL;
-	}
+	RegionBlock *block = *h;
 	block->capacity = 8;
 	block->header.rgnSize = 10;
 	*h = block;
@@ -106,9 +103,7 @@ RgnHandle NewRgn(void) {
 void DisposeRgn(RgnHandle rgn) {
 	if (rgn == NULL)
 		return;
-	RegionBlock **h = handleOf(rgn);
-	free(*h);
-	free(h);
+	_RecordDisposeHandle((void **) handleOf(rgn));
 }
 
 void SetEmptyRgn(RgnHandle rgn) {
@@ -809,4 +804,11 @@ OSErr BitMapToRegion(RgnHandle region, const BitMap *bMap) {
 
 Boolean EqualPt(Point a, Point b) {
 	return a.h == b.h && a.v == b.v;
+}
+
+void Pt2Rect(Point pt1, Point pt2, Rect *dstRect) {
+	dstRect->top = pt1.v < pt2.v ? pt1.v : pt2.v;
+	dstRect->left = pt1.h < pt2.h ? pt1.h : pt2.h;
+	dstRect->bottom = pt1.v > pt2.v ? pt1.v : pt2.v;
+	dstRect->right = pt1.h > pt2.h ? pt1.h : pt2.h;
 }

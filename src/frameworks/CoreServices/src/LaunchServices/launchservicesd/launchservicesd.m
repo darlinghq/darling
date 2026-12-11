@@ -60,8 +60,11 @@ int main(int argc, const char** argv)
 	g_pendingLookups = [[NSMutableArray alloc] init];
 	g_queuedEvents = [[NSMutableDictionary alloc] init];
 	
-	[LSBundle scanForBundles];
-	[LSBundle watchForBundles];
+	dispatch_sync(g_serverQueue, ^{
+		// Queue changes that occur during the initial scan.
+		[LSBundle watchForBundles];
+		[LSBundle scanForBundles];
+	});
 
 	// xpc_main(connectionCallback);
 	// Our xpc_main() isn't done yet, so we do this manually
@@ -469,6 +472,26 @@ static void handleAELookup(xpc_connection_t connection, xpc_object_t msg)
 	[p poll];
 }
 
+static void handleDesktopSnapshot(xpc_connection_t connection, xpc_object_t msg)
+{
+	xpc_object_t reply = xpc_dictionary_create_reply(msg);
+	if (!reply)
+		return;
+	@autoreleasepool {
+		NSArray* records = [LSBundle desktopApplicationRegistrations];
+		CFDataRef data = records ? CFPropertyListCreateData(NULL, (CFPropertyListRef) records,
+			kCFPropertyListBinaryFormat_v1_0, 0, NULL) : NULL;
+		if (data && CFDataGetLength(data) <= LSD_DESKTOP_MAX_BYTES)
+			xpc_dictionary_set_data(reply, LSD_KEY_DESKTOP_RECORDS, CFDataGetBytePtr(data), CFDataGetLength(data));
+		else
+			xpc_dictionary_set_int64(reply, LSD_KEY_ERR, kErrUnknown);
+		if (data)
+			CFRelease(data);
+	}
+	xpc_connection_send_message(connection, reply);
+	xpc_release(reply);
+}
+
 static void handleMessage(xpc_connection_t connection, xpc_object_t msg)
 {
 	xpc_type_t type = xpc_get_type(msg);
@@ -486,6 +509,8 @@ static void handleMessage(xpc_connection_t connection, xpc_object_t msg)
 
 		if (op != NULL && strcmp(op, LSD_OP_REGISTER) == 0)
 			handleRegister(connection, msg);
+		else if (op != NULL && strcmp(op, LSD_OP_DESKTOP_SNAPSHOT) == 0)
+			handleDesktopSnapshot(connection, msg);
 		else if (op != NULL && strcmp(op, LSD_OP_AE_CHECKIN) == 0)
 			handleAECheckIn(connection, msg);
 		else if (op != NULL && strcmp(op, LSD_OP_AE_QUEUE) == 0)

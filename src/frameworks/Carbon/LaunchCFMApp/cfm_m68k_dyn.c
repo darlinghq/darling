@@ -1,0 +1,63 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* The functions of the 68k engine (emu_m68k.h) that cfm_m68k.c calls, for the PowerPC process, which does not link the engine: its
+   library, libdarling-m68k.dylib, is the host-library bridge of mldr (src/native), found when the engine is first created, so that a
+   program that never runs 68K code does not load it. A host test links the engine itself and does not build this file. */
+#include <dlfcn.h>
+#include <stdio.h>
+
+#include "emu_m68k.h"
+
+#define ENGINE_LIBRARY "/usr/lib/native/libdarling-m68k.dylib"
+
+static m68k_ctx *(*create_fn)(uint32_t, uint32_t, uint32_t, uint32_t);
+static uint32_t (*run_fn)(m68k_ctx *, uint32_t, uint32_t);
+static void (*destroy_fn)(m68k_ctx *);
+static uint32_t (*fault_address_fn)(const m68k_ctx *);
+static uint32_t (*address_bits_fn)(m68k_ctx *, uint32_t);
+static uint32_t (*set_stub_fn)(m68k_ctx *, uint32_t, uint32_t);
+
+m68k_ctx *m68k_create(uint32_t model, uint32_t lowmem, uint32_t stubs, uint32_t nstubs)
+{
+	void *h = dlopen(ENGINE_LIBRARY, RTLD_NOW);
+
+	if (h == NULL) {
+		fprintf(stderr, "LaunchCFMApp: cannot load the 68k engine %s\n", ENGINE_LIBRARY);
+		return NULL;
+	}
+	create_fn = (m68k_ctx *(*)(uint32_t, uint32_t, uint32_t, uint32_t))dlsym(h, "m68k_create");
+	run_fn = (uint32_t (*)(m68k_ctx *, uint32_t, uint32_t))dlsym(h, "m68k_run");
+	destroy_fn = (void (*)(m68k_ctx *))dlsym(h, "m68k_destroy");
+	fault_address_fn = (uint32_t (*)(const m68k_ctx *))dlsym(h, "m68k_fault_address");
+	address_bits_fn = (uint32_t (*)(m68k_ctx *, uint32_t))dlsym(h, "m68k_set_address_bits");  /* optional: only a 24-bit application needs it */
+	set_stub_fn = (uint32_t (*)(m68k_ctx *, uint32_t, uint32_t))dlsym(h, "m68k_set_stub");  /* optional: an engine without it serves no SANE package */
+	if (create_fn == NULL || run_fn == NULL || destroy_fn == NULL || fault_address_fn == NULL) {
+		fprintf(stderr, "LaunchCFMApp: %s does not have the interface of the 68k engine\n", ENGINE_LIBRARY);
+		return NULL;
+	}
+	return create_fn(model, lowmem, stubs, nstubs);
+}
+
+uint32_t m68k_run(m68k_ctx *ctx, uint32_t regs, uint32_t budget)
+{
+	return run_fn(ctx, regs, budget);
+}
+
+void m68k_destroy(m68k_ctx *ctx)
+{
+	destroy_fn(ctx);
+}
+
+uint32_t m68k_fault_address(const m68k_ctx *ctx)
+{
+	return fault_address_fn(ctx);
+}
+
+uint32_t m68k_set_address_bits(m68k_ctx *ctx, uint32_t bits)
+{
+	return address_bits_fn != NULL ? address_bits_fn(ctx, bits) : 0;
+}
+
+uint32_t m68k_set_stub(m68k_ctx *ctx, uint32_t stub, uint32_t kind)
+{
+	return set_stub_fn != NULL ? set_stub_fn(ctx, stub, kind) : 0;
+}

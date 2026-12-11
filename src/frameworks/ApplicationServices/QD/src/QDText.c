@@ -7,13 +7,15 @@
 // txFace) is drawn from the pen location, on the baseline, in the foreground color, and the pen moves by the text's
 // width. Transfer modes: srcCopy and patCopy fill the text's box with the background color first; the other modes
 // draw over what is there (srcOr). The clip rectangle of the port applies; non-rectangular clip regions clip to their
-// bounding box. The bytes are Mac OS Roman. The family numbers are those of the Font Manager (QDFonts.c): 0 is the
+// bounding box. Where the resource chain has a bitmap font ('FONT' or 'NFNT', QDBitmapFont.c) for the family and size, the text is
+// drawn and measured with its glyphs, pixel by pixel, instead of with Core Text. The bytes are Mac OS Roman. The family numbers are those of the Font Manager (QDFonts.c): 0 is the
 // system font, 1 and numbers that are no family the application font.
 // Reference: Inside Macintosh: Text, chapter 3 (QuickDraw Text).
 #ifndef __LP64__
 
 #include <CoreGraphics/CoreGraphics.h>
 #include <CoreText/CoreText.h>
+#include <stdlib.h>
 #include <string.h>
 #include "QDPortPrivate.h"
 
@@ -134,6 +136,15 @@ static void fill_info(const struct QDPort *p, FontInfo *info)
 	memset(info, 0, sizeof(*info));
 	if (!p)
 		return;
+	struct QDBitmapFont bf;
+	if (QDBitmapFontOpen(p->txFont, p->txSize, p->txFace, &bf)) {
+		info->ascent = bf.ascent;
+		info->descent = bf.descent;
+		info->widMax = bf.widMax;
+		info->leading = bf.leading;
+		QDBitmapFontClose(&bf);
+		return;
+	}
 	CTFontRef font = create_font(p);
 	if (!font)
 		return;
@@ -155,6 +166,15 @@ void FontMetrics(FMetricRecPtr theMetrics)
 	memset(theMetrics, 0, sizeof(*theMetrics));
 	if (!p)
 		return;
+	struct QDBitmapFont bf;
+	if (QDBitmapFontOpen(p->txFont, p->txSize, p->txFace, &bf)) {
+		theMetrics->ascent = (Fixed) bf.ascent << 16;
+		theMetrics->descent = (Fixed) bf.descent << 16;
+		theMetrics->leading = (Fixed) bf.leading << 16;
+		theMetrics->widMax = (Fixed) bf.widMax << 16;
+		QDBitmapFontClose(&bf);
+		return;
+	}
 	CTFontRef font = create_font(p);
 	if (!font)
 		return;
@@ -230,16 +250,119 @@ short StdTxMeas(short byteCount, const void *textAddr, Point *numer, Point *deno
 		fill_info(p, info);
 	if (!p || !textAddr || byteCount <= 0)
 		return 0;
-	short width = ct_width(p, textAddr, 0, byteCount);
+	short width;
+	struct QDBitmapFont bf;
+	if (QDBitmapFontOpen(p->txFont, p->txSize, p->txFace, &bf)) {
+		width = QDBitmapFontWidth(&bf, (const unsigned char *) textAddr, byteCount);
+		QDBitmapFontClose(&bf);
+	} else {
+		width = ct_width(p, textAddr, 0, byteCount);
+	}
 	if (numer && denom && numer->h > 0 && denom->h > 0)
 		width = (short) ((long) width * numer->h / denom->h);
 	return width;
 }
 
+// Text in a map of fewer than 16 bits per pixel, which no Quartz context draws into: the line is drawn into a 32-bit bitmap of its
+// own, and the pixels that the glyphs cover by half or more are painted in the foreground color (the look of a bitmap font: no
+// intermediate colors in a map with a color table); in the copy and pattern copy modes the box of the text is first erased with the
+// background color (Imaging With QuickDraw, "Text Transfer Modes": srcCopy draws the background, srcOr only the glyphs).
+static void draw_text_indexed(struct QDPort *p, CTLineRef line, CGFloat ascent, CGFloat descent, double width)
+{
+	int w = (int) width + 3, h = (int) (ascent + descent) + 3, baseRow = h - ((int) descent + 2);
+	uint8_t *bits = calloc((size_t) w * (size_t) h, 4);
+	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+	if (bits == NULL || space == NULL) {
+		free(bits);
+		if (space)
+			CGColorSpaceRelease(space);
+		return;
+	}
+	CGContextRef ctx = CGBitmapContextCreate(bits, (size_t) w, (size_t) h, 8, (size_t) w * 4, space,
+			kCGBitmapByteOrder32Big | kCGImageAlphaPremultipliedLast);
+	CGColorSpaceRelease(space);
+	if (ctx == NULL) {
+		free(bits);
+		return;
+	}
+	CGContextSetRGBFillColor(ctx, 0, 0, 0, 1);
+	CGContextSetTextMatrix(ctx, CGAffineTransformIdentity);
+	CGContextSetTextPosition(ctx, 1, descent + 2);
+	CTLineDraw(line, ctx);
+	CGContextRelease(ctx);
+	int left = p->penLoc.h - 1, top = p->penLoc.v - baseRow;
+	if (p->txMode == kQDSrcCopy || p->txMode == kQDPatCopy)
+		for (int y = (int) (p->penLoc.v - ascent); y < p->penLoc.v + descent; y++)
+			for (int x = p->penLoc.h; x < p->penLoc.h + width; x++)
+				QDPortPlot(p, x, y, p->bkColor);
+	for (int j = 0; j < h; j++)
+		for (int i = 0; i < w; i++)
+			if (bits[((size_t) j * (size_t) w + (size_t) i) * 4 + 3] >= 128)
+				QDPortPlot(p, left + i, top + j, p->fgColor);
+	free(bits);
+}
+
+// Text in a bitmap font, a pixel at a time (QDPortPlot and QDPortInvert, which apply the clip). The characters are drawn from the pen
+// location on the baseline. The pixels of a character's cell (its advance wide, from the font's ascent above the baseline to its descent
+// below) and of its image are drawn by the transfer mode: the srcCopy and patCopy modes give the glyph the foreground color and
+// the rest of the cell the background color; srcOr and patOr paint the foreground color where the glyph is, srcXor and patXor
+// invert there, srcBic and patBic paint the background color; the notSrc modes do the same with the glyph's complement over the cell.
+// Styles are not synthesized: the font of the resource is drawn as it is.
+static void draw_bitmap_text(struct QDPort *p, const struct QDBitmapFont *f, const unsigned char *text, short byteCount)
+{
+	int mode = p->txMode & 7, op = mode & 3, complement = mode >= 4;
+	int x0 = p->penLoc.h, baseline = p->penLoc.v;
+	for (short i = 0; i < byteCount; i++) {
+		struct QDBitmapGlyph g;
+		QDBitmapFontGlyph(f, text[i], &g);
+		int imageLeft = x0 + g.offset, imageRight = imageLeft + g.width;
+		int left = x0 < imageLeft ? x0 : imageLeft, right = x0 + g.advance > imageRight ? x0 + g.advance : imageRight;
+		for (int row = -f->ascent; row < f->descent; row++) {
+			for (int x = left; x < right; x++) {
+				Boolean inCell = x >= x0 && x < x0 + g.advance;
+				Boolean glyph = QDBitmapGlyphBit(f, &g, x - imageLeft, row + f->ascent);
+				if (!inCell && !glyph)
+					continue;
+				Boolean ink = glyph != complement;
+				if (op == 0)
+					QDPortPlot(p, x, baseline + row, ink ? p->fgColor : p->bkColor);
+				else if (ink && op == 1)
+					QDPortPlot(p, x, baseline + row, p->fgColor);
+				else if (ink && op == 2)
+					QDPortInvert(p, x, baseline + row);
+				else if (ink && op == 3)
+					QDPortPlot(p, x, baseline + row, p->bkColor);
+			}
+		}
+		x0 += g.advance;
+	}
+}
+
 static void draw_text(struct QDPort *p, const void *text, short byteCount)
 {
+	struct QDBitmapFont bf;
+	if (QDBitmapFontOpen(p->txFont, p->txSize, p->txFace, &bf)) {
+		draw_bitmap_text(p, &bf, (const unsigned char *) text, byteCount);
+		QDBitmapFontClose(&bf);
+		return;
+	}
 	const short firstByte = 0;
 	CGContextRef ctx = NULL;
+	if (p->pixMap.pixelSize < 16) {
+		CGFloat fg[4] = { 0, 0, 0, 1 };
+		CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+		CGColorRef color = CGColorCreate(space, fg);
+		CTLineRef line = create_line(p, text, firstByte, byteCount, color);
+		if (line) {
+			CGFloat ascent, descent;
+			double width = CTLineGetTypographicBounds(line, &ascent, &descent, NULL);
+			draw_text_indexed(p, line, ascent, descent, width);
+			CFRelease(line);
+		}
+		CGColorRelease(color);
+		CGColorSpaceRelease(space);
+		return;
+	}
 	if (QDBeginCGContext((CGrafPtr) gCurrentPort, &ctx) != noErr || !ctx)
 		return;
 	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();

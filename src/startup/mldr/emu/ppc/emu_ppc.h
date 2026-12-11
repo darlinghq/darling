@@ -92,6 +92,10 @@ int emu_ppc_signals_syscall_return(struct emu_ppc_cpu* cpu, const struct emu_sig
 int emu_ppc_signals_poll(struct emu_ppc_cpu* cpu);
 // The handler of a fault of the guest's code; 0 if the process is to end with it (there is none, or it is blocked).
 int emu_ppc_signals_fault(struct emu_ppc_cpu* cpu, const struct emu_ppc_fault* fault);
+// The registers of the code that the signal handlers running on this thread interrupted, the innermost last: `*count` of them, up to
+// `max`, copied to `out`. For the program counter dump of DARLING_PPC_TRACE=pcdump, which shows where a fault happened from inside the
+// handler that reports it.
+void emu_ppc_signals_interrupted(struct emu_ppc_cpu* out, unsigned int max, unsigned int* count);
 // The registers of the system call that runs on this thread, for the context rt_sigreturn restores; NULL after it.
 void emu_ppc_signals_set_current(struct emu_ppc_cpu* cpu);
 struct emu_ppc_cpu* emu_ppc_signals_current(void);

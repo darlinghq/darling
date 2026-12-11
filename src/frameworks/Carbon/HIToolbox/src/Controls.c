@@ -37,7 +37,9 @@
 #include <CoreText/CoreText.h>
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/Resources.h>
+#include <CarbonCore/MacRecordHeap.h>
 #include "ControlsInternal.h"
+#include "HIThemeMonochrome.h"
 #include "HIToolboxInternal.h"
 #include "HIToolboxPrivate.h"
 #include "MenusInternal.h"
@@ -45,6 +47,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #define kControlMagic 0x4354524c // 'CTRL'
 
@@ -123,6 +126,12 @@ struct OpaqueControlRef
 	ControlFontStyleRec fontStyle;
 	bool hasFontStyle;
 	SInt16 popupTitleWidth;
+	// root views: the control that has the keyboard focus and the part of it that has it
+	struct OpaqueControlRef* focusControl;
+	ControlPartCode focusPart;
+	// root views: the window's default button (Return and Enter click it) and cancel button (Escape and Command-period)
+	struct OpaqueControlRef* defaultButton;
+	struct OpaqueControlRef* cancelButton;
 };
 
 // ------------------------------------------------------------------------------------------------
@@ -163,7 +172,8 @@ static CGFloat sizeFont(ControlSize size)
 
 static ControlRef newControl(int cls, CGRect frame)
 {
-	ControlRef c = calloc(1, sizeof(*c));
+	// a program that can address only the low part of memory gets the record there (MacRecordHeap.h)
+	ControlRef c = _RecordNewPtr(sizeof(*c));
 
 	if (!c)
 		return NULL;
@@ -180,7 +190,7 @@ static ControlRef newControl(int cls, CGRect frame)
 	c->target = _HICreateEventTarget(NULL);
 	if (!c->target)
 	{
-		free(c);
+		_RecordDisposePtr(c);
 		return NULL;
 	}
 	InstallEventHandler(c->target, controlHandler, sizeof(kControlHandlerTypes) / sizeof(kControlHandlerTypes[0]),
@@ -517,6 +527,17 @@ static void disposeTree(ControlRef c)
 {
 	while (c->lastChild)
 		disposeTree(c->lastChild);
+	if (c->window)
+	{
+		ControlRef root = _HIWindowGetRootControl(c->window);
+
+		if (root && root->focusControl == c)
+			root->focusControl = NULL;
+		if (root && root->defaultButton == c)
+			root->defaultButton = NULL;
+		if (root && root->cancelButton == c)
+			root->cancelButton = NULL;
+	}
 	sendNotification(c, kEventControlDispose);
 	unlinkControl(c);
 	while (c->properties)
@@ -532,7 +553,7 @@ static void disposeTree(ControlRef c)
 		CFRelease((CFTypeRef) c->menu);
 	_HIDestroyEventTarget(c->target);
 	c->magic = 0;
-	free(c);
+	_RecordDisposePtr(c);
 }
 
 void _HIControlsWindowDisposing(WindowRef window)
@@ -1406,6 +1427,295 @@ OSStatus GetControlFeatures(ControlRef inControl, UInt32* outFeatures)
 }
 
 // ------------------------------------------------------------------------------------------------
+// Keyboard focus
+// ------------------------------------------------------------------------------------------------
+
+#ifndef __LP64__
+// The control that the focus part is set for is asked in a kEventControlSetFocusPart event, which its handlers answer
+// with the part that has the focus now (kControlFocusNoPart: none). A control that does not handle it and supports
+// focus takes the whole control as the part, or the part that was asked for.
+static OSStatus askFocusPart(ControlRef c, ControlPartCode* part)
+{
+	EventRef event;
+	OSStatus status = CreateEvent(NULL, kEventClassControl, kEventControlSetFocusPart, 0, kEventAttributeNone, &event);
+
+	if (status != noErr)
+		return status;
+	SetEventParameter(event, kEventParamDirectObject, typeControlRef, sizeof(c), &c);
+	SetEventParameter(event, kEventParamControlPart, typeControlPartCode, sizeof(*part), part);
+	status = SendEventToEventTargetWithOptions(event, c->target, kEventTargetDontPropagate);
+	if (status == noErr)
+		GetEventParameter(event, kEventParamControlPart, typeControlPartCode, NULL, sizeof(*part), NULL, part);
+	ReleaseEvent(event);
+	if (status == eventNotHandledErr)
+	{
+		UInt32 features = featuresOf(c);
+
+		if (!(features & kControlSupportsFocus))
+			return errCouldntSetFocus;
+		*part = *part == kControlFocusNoPart ? kControlFocusNoPart : (*part < 0 ? 1 : *part);
+		status = noErr;
+	}
+	return status;
+}
+
+static ControlRef focusRootOf(WindowRef window)
+{
+	return IsValidWindowPtr(window) ? _HIWindowGetRootControl(window) : NULL;
+}
+
+// Takes the focus from the control that has it
+static void dropFocus(ControlRef root)
+{
+	ControlRef old = root->focusControl;
+
+	root->focusControl = NULL;
+	root->focusPart = kControlFocusNoPart;
+	if (isControl(old))
+	{
+		ControlPartCode none = kControlFocusNoPart;
+
+		askFocusPart(old, &none);
+		if (old->window && IsValidWindowPtr(old->window))
+			_HIWindowInvalidateRect(old->window, windowFrame(old));
+	}
+}
+
+OSErr SetKeyboardFocus(WindowRef inWindow, ControlRef inControl, ControlFocusPart inPart)
+{
+	ControlRef root = focusRootOf(inWindow);
+
+	if (!isControl(inControl) || inControl->window != inWindow)
+		return paramErr;
+	if (!root)
+		return errCouldntSetFocus;
+	if (inPart == kControlFocusNoPart)
+	{
+		if (root->focusControl == inControl)
+			dropFocus(root);
+		return noErr;
+	}
+
+	// The control may be hidden or deactivated: the focus is kept by such a control
+	ControlPartCode part = inPart;
+	OSStatus status = askFocusPart(inControl, &part);
+
+	if (status != noErr)
+		return status;
+	if (part == kControlFocusNoPart)
+		return errCouldntSetFocus;
+	if (root->focusControl && root->focusControl != inControl)
+		dropFocus(root);
+	root->focusControl = inControl;
+	root->focusPart = part;
+	_HIWindowInvalidateRect(inWindow, windowFrame(inControl));
+	return noErr;
+}
+
+OSErr GetKeyboardFocus(WindowRef inWindow, ControlRef* outControl)
+{
+	ControlRef root = focusRootOf(inWindow);
+
+	if (!outControl)
+		return paramErr;
+	*outControl = root && isControl(root->focusControl) ? root->focusControl : NULL;
+	return noErr;
+}
+
+OSErr ClearKeyboardFocus(WindowRef inWindow)
+{
+	ControlRef root = focusRootOf(inWindow);
+
+	if (root && root->focusControl)
+		dropFocus(root);
+	return noErr;
+}
+
+static bool canTakeFocus(ControlRef c)
+{
+	return c->visible && c->enabled && c->activated && (featuresOf(c) & kControlSupportsFocus);
+}
+
+// The controls of the window that can take the focus, in the order they were added (an embedder before what it holds)
+static void collectFocusable(ControlRef c, ControlRef** list, size_t* count, size_t* capacity)
+{
+	for (ControlRef child = c->firstChild; child; child = child->next)
+	{
+		if (canTakeFocus(child))
+		{
+			if (*count == *capacity)
+			{
+				*capacity = *capacity ? *capacity * 2 : 16;
+				*list = realloc(*list, *capacity * sizeof(ControlRef));
+			}
+			(*list)[(*count)++] = child;
+		}
+		collectFocusable(child, list, count, capacity);
+	}
+}
+
+// Moves the focus in the direction (kControlFocusNextPart or kControlFocusPrevPart): the control that has it is asked
+// first, as it may have another part to go to; then the next focusable control of the window that takes it, and round
+// at the end of the order. When there is none, the focus is gone.
+static OSErr moveFocus(WindowRef window, ControlPartCode direction)
+{
+	ControlRef root = focusRootOf(window);
+
+	if (!root)
+		return errCouldntSetFocus;
+
+	ControlRef current = isControl(root->focusControl) ? root->focusControl : NULL;
+
+	if (current)
+	{
+		ControlPartCode part = direction;
+
+		if (askFocusPart(current, &part) == noErr && part != kControlFocusNoPart && part != direction)
+		{
+			root->focusPart = part;
+			return noErr;
+		}
+	}
+
+	ControlRef* list = NULL;
+	size_t count = 0, capacity = 0;
+
+	collectFocusable(root, &list, &count, &capacity);
+
+	long index = -1;
+
+	for (size_t i = 0; i < count; i++)
+	{
+		if (list[i] == current)
+			index = (long) i;
+	}
+	dropFocus(root);
+
+	OSErr result = noErr;
+
+	for (size_t tried = 0; tried < count; tried++)
+	{
+		long step = direction == kControlFocusNextPart ? 1 : -1;
+		long from = index < 0 ? (step > 0 ? -1 : (long) count) : index;
+		long at = ((from + step * (long) (tried + 1)) % (long) count + (long) count) % (long) count;
+
+		ControlPartCode part = direction;
+
+		if (askFocusPart(list[at], &part) == noErr && part != kControlFocusNoPart)
+		{
+			root->focusControl = list[at];
+			root->focusPart = part;
+			_HIWindowInvalidateRect(window, windowFrame(list[at]));
+			break;
+		}
+	}
+	free(list);
+	return result;
+}
+
+OSErr AdvanceKeyboardFocus(WindowRef inWindow)
+{
+	return moveFocus(inWindow, kControlFocusNextPart);
+}
+
+OSErr ReverseKeyboardFocus(WindowRef inWindow)
+{
+	return moveFocus(inWindow, kControlFocusPrevPart);
+}
+#endif
+
+// ------------------------------------------------------------------------------------------------
+// The default and cancel buttons of a window
+// ------------------------------------------------------------------------------------------------
+
+#ifndef __LP64__
+// QUIRK: any control can be the default or cancel button, also one of another window; the call does not check it and
+// gives noErr. Evidence: black-box observation on Mac OS X 10.14.4 (i386) (tier 2).
+// Test: tests/src/carbon_window_buttons.c
+static OSStatus setWindowButton(WindowRef window, ControlRef control, bool cancel)
+{
+	if (!IsValidWindowPtr(window))
+		return errInvalidWindowPtr;
+
+	ControlRef root = _HIWindowGetRootControl(window);
+
+	if (!root)
+	{
+		if (!control)
+			return noErr;
+		if (CreateRootControl(window, &root) != noErr)
+			return paramErr;
+	}
+	if (control && !isControl(control))
+		return paramErr;
+	if (cancel)
+		root->cancelButton = control;
+	else
+		root->defaultButton = control;
+	return noErr;
+}
+
+static OSStatus getWindowButton(WindowRef window, ControlRef* outControl, bool cancel)
+{
+	if (!outControl)
+		return paramErr;
+	*outControl = NULL;
+	if (!IsValidWindowPtr(window))
+		return errInvalidWindowPtr;
+
+	ControlRef root = _HIWindowGetRootControl(window);
+
+	if (root)
+		*outControl = cancel ? root->cancelButton : root->defaultButton;
+	return noErr;
+}
+
+OSStatus SetWindowDefaultButton(WindowRef inWindow, ControlRef inControl)
+{
+	return setWindowButton(inWindow, inControl, false);
+}
+
+OSStatus GetWindowDefaultButton(WindowRef inWindow, ControlRef* outControl)
+{
+	return getWindowButton(inWindow, outControl, false);
+}
+
+OSStatus SetWindowCancelButton(WindowRef inWindow, ControlRef inControl)
+{
+	return setWindowButton(inWindow, inControl, true);
+}
+
+OSStatus GetWindowCancelButton(WindowRef inWindow, ControlRef* outControl)
+{
+	return getWindowButton(inWindow, outControl, true);
+}
+
+static void clickButton(ControlRef button);
+
+// Return and Enter click the default button, Escape and Command-period the cancel button, when the window's handlers
+// did not take the key (the standard window handler calls this). The click shows the button pressed for a moment.
+bool _HIControlsHandleButtonKey(WindowRef window, UInt32 modifiers, char character)
+{
+	ControlRef root = IsValidWindowPtr(window) ? _HIWindowGetRootControl(window) : NULL;
+
+	if (!root)
+		return false;
+
+	bool commandOnly = (modifiers & (cmdKey | optionKey | controlKey)) == cmdKey;
+	ControlRef button = NULL;
+
+	if ((character == '\r' || character == 3) && !(modifiers & (cmdKey | optionKey | controlKey)))
+		button = root->defaultButton;
+	else if ((character == 27 && !(modifiers & (cmdKey | optionKey | controlKey))) || (character == '.' && commandOnly))
+		button = root->cancelButton;
+	if (!isControl(button) || !button->visible || !button->enabled)
+		return false;
+	clickButton(button);
+	return true;
+}
+#endif
+
+// ------------------------------------------------------------------------------------------------
 // Embedding
 // ------------------------------------------------------------------------------------------------
 
@@ -1545,11 +1855,37 @@ static bool windowIsActive(ControlRef c)
 	return !c->window || _HIWindowControlsActive(c->window);
 }
 
+// HiliteControl() with kControlInactivePart (255) makes a control inactive, with kControlDisabledPart (254) disabled
+static bool hiliteInactive(ControlRef c)
+{
+	return c->hilite == kControlInactivePart;
+}
+
+static bool hiliteDisabled(ControlRef c)
+{
+	return c->hilite == kControlDisabledPart;
+}
+
+// Whether the controls of the window are drawn in the theme's monochrome form: its port has a depth at which the
+// theme does not draw in color (IsThemeInColor), the port of one bit of a 68k program of the classic launcher
+static bool monochromeOf(ControlRef c)
+{
+#ifndef __LP64__
+	enum { kDeviceIsColorAttribute = 0 };   // gdDevType, the attribute bit of a color device
+	SInt16 depth = c->window ? _HIWindowPortDepth(c->window) : 0;
+	GDHandle device = GetMainDevice();
+
+	return depth > 0 && !IsThemeInColor(depth, device != NULL && TestDeviceAttribute(device, kDeviceIsColorAttribute));
+#else
+	return false;
+#endif
+}
+
 static ThemeDrawState drawStateOf(ControlRef c, bool pressed)
 {
-	bool active = c->activated && windowIsActive(c);
+	bool active = c->activated && windowIsActive(c) && !hiliteInactive(c);
 
-	if (!c->enabled)
+	if (!c->enabled || hiliteDisabled(c))
 		return active ? kThemeStateUnavailable : kThemeStateUnavailableInactive;
 	if (!active)
 		return kThemeStateInactive;
@@ -1573,14 +1909,15 @@ static CTFontRef copyFont(ControlRef c, CGFloat* sizeOut)
 }
 
 // Draws the string in the rectangle of the flipped context. just: -1 left, 0 center, 1 right.
-static void drawString(CGContextRef ctx, CFStringRef string, CGRect rect, int just, ControlRef c, bool dim)
+// A title in a level of gray (0 black, 1 white); crisp: without antialiasing (the monochrome form)
+static void drawStringIn(CGContextRef ctx, CFStringRef string, CGRect rect, int just, ControlRef c, CGFloat level, bool crisp)
 {
 	if (!string || CFStringGetLength(string) == 0)
 		return;
 
 	CTFontRef font = copyFont(c, NULL);
 	CGColorSpaceRef space = CGColorSpaceCreateDeviceGray();
-	CGFloat comps[2] = { dim ? 0.5 : 0, 1 };
+	CGFloat comps[2] = { level, 1 };
 	CGColorRef color = CGColorCreate(space, comps);
 	CFStringRef keys[2] = { kCTFontAttributeName, kCTForegroundColorAttributeName };
 	CFTypeRef values[2] = { font, color };
@@ -1600,6 +1937,8 @@ static void drawString(CGContextRef ctx, CFStringRef string, CGRect rect, int ju
 
 	CGContextSaveGState(ctx);
 	CGContextClipToRect(ctx, rect);
+	if (crisp)
+		CGContextSetShouldAntialias(ctx, false);
 	CGContextSetTextMatrix(ctx, CGAffineTransformMakeScale(1, -1));
 	CGContextSetTextPosition(ctx, x, baseline);
 	CTLineDraw(line, ctx);
@@ -1610,6 +1949,11 @@ static void drawString(CGContextRef ctx, CFStringRef string, CGRect rect, int ju
 	CGColorRelease(color);
 	CGColorSpaceRelease(space);
 	CFRelease(font);
+}
+
+static void drawString(CGContextRef ctx, CFStringRef string, CGRect rect, int just, ControlRef c, bool dim)
+{
+	drawStringIn(ctx, string, rect, just, c, dim ? 0.5 : 0, false);
 }
 
 static CGRect localRect(ControlRef c)
@@ -1650,7 +1994,7 @@ static void drawBevelPicture(ControlRef c, CGRect rect)
 {
 	Handle picture = c->content.contentType == kControlContentPictRes ? (Handle) GetPicture(c->content.u.resID) : c->content.u.picture;
 
-	if (!picture || !*picture || GetHandleSize(picture) < 10)
+	if (!picture || !*picture || _RecordGetMMHandleSize(picture) < 10)
 		return;
 
 	// The picture's frame follows its size field: top, left, bottom and right, big endian
@@ -1758,6 +2102,23 @@ static void drawButtonLike(ControlRef c, CGContextRef ctx)
 		if (c->cls == kClassPopupButton)
 			info.adornment = kThemeAdornmentNone;
 	}
+	if (monochromeOf(c) && _HIThemeDrawMonochromeButton(&bounds, &info, ctx, &label) == noErr)
+	{
+		// The title in black (white in a pressed push button), dimmed with the whole control when it is inactive or disabled
+		CFStringRef title = c->title, text = NULL;
+
+		if (c->cls == kClassPopupButton && !title && c->menu && c->value > 0 && c->value <= (SInt32) CountMenuItems(c->menu))
+		{
+			CopyMenuItemTextAsCFString(c->menu, (MenuItemIndex) c->value, &text);
+			title = text;
+		}
+		drawStringIn(ctx, title, label, c->cls == kClassPushButton ? 0 : -1, c, c->cls == kClassPushButton && pressed ? 1 : 0, true);
+		if (text)
+			CFRelease(text);
+		if (!c->enabled || hiliteInactive(c) || hiliteDisabled(c))
+			_HIThemeDimMonochrome(ctx, &bounds);
+		return;
+	}
 	HIThemeDrawButton(&bounds, &info, ctx, kHIThemeOrientationNormal, &label);
 
 	if (c->cls == kClassCheckBox || c->cls == kClassRadioButton || c->cls == kClassPushButton || c->cls == kClassPopupButton)
@@ -1815,9 +2176,10 @@ static void trackInfoOf(ControlRef c, HIThemeTrackDrawInfo* info)
 	info->max = c->max;
 	info->value = c->value;
 	info->attributes = (horizontal ? kThemeTrackHorizontal : 0) | kThemeTrackShowThumb;
-	bool active = c->activated && windowIsActive(c);
+	bool active = c->activated && windowIsActive(c) && !hiliteInactive(c);
+	bool mono = c->cls == kClassScrollBar && monochromeOf(c);
 
-	if (!c->enabled)
+	if (!c->enabled || hiliteDisabled(c))
 		info->enableState = kThemeTrackDisabled;
 	else if (!active)
 		info->enableState = kThemeTrackInactive;
@@ -1831,8 +2193,11 @@ static void trackInfoOf(ControlRef c, HIThemeTrackDrawInfo* info)
 		CGFloat thickness = horizontal ? bounds.size.height : bounds.size.width;
 
 		info->kind = thickness <= 12 ? kThemeScrollBarSmall : kThemeScrollBarMedium;
-		// The arrows of a scroll bar are hidden unless the control asks for them (kControlScrollBarShowsArrowsTag)
-		if (!c->showsArrows)
+		// The arrows of a scroll bar are hidden unless the control asks for them (kControlScrollBarShowsArrowsTag); the
+		// scroll bar of the monochrome form always has them, as the Control Manager's scroll bars had before that tag
+		if (mono)
+			info->kind = kHIThemeMonochromeScrollBar;
+		else if (!c->showsArrows)
 			info->attributes |= kThemeTrackNoScrollBarArrows;
 		info->trackInfo.scrollbar.viewsize = c->viewSize;
 		switch (c->hilite)
@@ -2245,6 +2610,20 @@ static OSStatus sendHit(ControlRef c, ControlPartCode part, UInt32 modifiers)
 	ReleaseEvent(event);
 	return status;
 }
+
+#ifndef __LP64__
+static void clickButton(ControlRef button)
+{
+	HiliteControl(button, kControlButtonPart);
+	_HIWindowRenderNow(button->window);
+	usleep(100000); // the button stays pressed for a moment, as with a click of the mouse
+	if (isControl(button))
+	{
+		HiliteControl(button, kControlNoPart);
+		sendHit(button, kControlButtonPart, 0);
+	}
+}
+#endif
 
 // The mouse events of a tracking loop. Returns false when the event queue ended; kind is 0 for a timeout.
 static Boolean mouseFilter(EventRef event, void* info)
@@ -2774,6 +3153,19 @@ ControlPartCode TrackControl(ControlRef theControl, Point startPoint, ControlAct
 {
 	if (!isControl(theControl) || !theControl->window)
 		return kControlNoPart;
+	// The tracking lasts while the mouse button is down, and ends with its release (Macintosh Toolbox Essentials, Control Manager:
+	// TrackControl). A button that is up already (the release came before the call) leaves nothing to wait for: the part under the mouse
+	// is the answer, and no action procedure runs.
+	if (!StillDown())
+	{
+		Point global;
+		CGRect content = _HIWindowGetContentRect(theControl->window);
+		ControlPartCode part = kControlNoPart;
+
+		GetGlobalMouse(&global);
+		hitTestControl(theControl, CGPointMake(global.h - content.origin.x, global.v - content.origin.y), &part);
+		return part;
+	}
 	return trackControlEvent(theControl, CGPointMake(startPoint.h, startPoint.v), 0, actionProc);
 }
 
@@ -3346,6 +3738,26 @@ OSStatus CreatePopupButtonControl(WindowRef window, const Rect* boundsRect, CFSt
 	return createPopupButton(window, boundsRect, title, menuID, variableWidth, titleWidth, titleJustification, titleStyle, outControl);
 }
 
+#ifndef __LP64__
+// The menu of a pop-up control is replaced; the control does not own it (an application's menu stays the application's)
+void SetControlPopupMenuHandle(ControlRef control, struct OpaqueMenuRef* popupMenu)
+{
+	if (!isControl(control) || control->cls != kClassPopupButton)
+		return;
+	if (control->menu && control->menuOwned)
+		CFRelease((CFTypeRef) control->menu);
+	control->menu = popupMenu;
+	control->menuOwned = false;
+	control->menuID = 0;
+	control->min = 0;
+	control->max = popupMenu ? CountMenuItems(popupMenu) : 0;
+	if (control->value > control->max || (control->value < 1 && control->max > 0))
+		control->value = control->max > 0 ? 1 : 0;
+	if (control->window)
+		_HIWindowInvalidateRect(control->window, windowFrame(control));
+}
+#endif
+
 OSStatus CreateProgressBarControl(WindowRef window, const Rect* boundsRect, SInt32 value, SInt32 minimum, SInt32 maximum, Boolean indeterminate, ControlRef* outControl)
 {
 	return createProgressBar(window, boundsRect, value, minimum, maximum, indeterminate, outControl);
@@ -3405,12 +3817,28 @@ static ControlRef newPopupControl(WindowRef owningWindow, const Rect* boundsRect
 	return c;
 }
 
+// The classic control definition IDs (Macintosh Toolbox Essentials, Control Manager: pushButProc 0, checkBoxProc 1, radioButProc 2 and
+// scrollBarProc 16, each with 8 added for "use the window's font") name the buttons and the scroll bar; with the Appearance Manager
+// present they are the Appearance ones, which every other ID here is. The window's font is what the Appearance controls use anyway.
+static SInt16 appearanceProcID(SInt16 procID)
+{
+	switch (procID & ~kControlUsesOwningWindowsFontVariant)
+	{
+		case 0: return kControlPushButtonProc;
+		case 1: return kControlCheckBoxProc;
+		case 2: return kControlRadioButtonProc;
+		case 16: return kControlScrollBarProc;
+	}
+	return procID;
+}
+
 ControlRef NewControl(WindowRef owningWindow, const Rect* boundsRect, ConstStr255Param controlTitle, Boolean initiallyVisible, SInt16 initialValue, SInt16 minimumValue, SInt16 maximumValue, SInt16 procID, SInt32 controlReference)
 {
 	ControlRef c = NULL;
 	CFStringRef title = controlTitle ? CFStringCreateWithPascalString(NULL, controlTitle, kCFStringEncodingMacRoman) : NULL;
 	OSStatus status = paramErr;
 
+	procID = appearanceProcID(procID);
 	if (!boundsRect)
 		return NULL;
 	// A window gets its root control with its first control: the classic calls do not ask for one
@@ -3604,10 +4032,26 @@ static OSStatus makeFromNib(CFDictionaryRef d, WindowRef window, ControlRef cont
 		if (CreateStaticTextControl(NULL, &bounds, title, NULL, &c) != noErr)
 			return memFullErr;
 	}
-	else if (classIs(d, CFSTR("IBCarbonPushButton")))
+	else if (classIs(d, CFSTR("IBCarbonPushButton")) || classIs(d, CFSTR("IBCarbonButton")))
 	{
 		if (CreatePushButtonControl(NULL, &bounds, title, &c) != noErr)
 			return memFullErr;
+	}
+	else if (classIs(d, CFSTR("IBCarbonPopupButton")))
+	{
+		MenuRef menu = NULL;
+		CFDictionaryRef menuDescription = CFDictionaryGetValue(d, CFSTR("menu"));
+
+		if (createPopupButton(NULL, &bounds, title, 0, true, (SInt16) nibNumber(d, CFSTR("titleWidth"), 0), 0, 0, &c) != noErr)
+			return memFullErr;
+		if (menuDescription && CFGetTypeID(menuDescription) == CFDictionaryGetTypeID() && _HICreateMenuFromNibDescription(menuDescription, &menu) == noErr)
+		{
+			c->menu = menu;
+			c->menuOwned = true;
+			c->min = 0;
+			c->max = CountMenuItems(menu);
+			c->value = c->max > 0 ? (SInt32) nibNumber(d, CFSTR("selectedItem"), 1) : 0;
+		}
 	}
 	else if (classIs(d, CFSTR("IBCarbonCheckBox")) || classIs(d, CFSTR("IBCarbonRadioButton")))
 	{

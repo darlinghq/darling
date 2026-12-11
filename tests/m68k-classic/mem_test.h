@@ -69,15 +69,21 @@ static void c_release_resource(void *ctx, void *h)
 	carbon_state.release_calls++;
 }
 
+/* CarbonCore's HGetState and HSetState: the lock and resource bits of one handle, which is all these tests set (the purgeable bit is not kept) */
+static int8_t c_h_state_value;
+static void *c_h_state_handle;
+static int8_t c_h_get_state(void *ctx, void *h) { (void)ctx; return h == c_h_state_handle ? c_h_state_value : 0; }
+static void c_h_set_state(void *ctx, void *h, int8_t f) { (void)ctx; c_h_state_handle = h; c_h_state_value = (int8_t)(f & 0xA0); }
+
 static const struct classic_carbon mock_carbon = {
 	NULL, c_mem_error, c_set_mem_error, c_res_error, c_set_res_error, c_cur_res_file, c_use_res_file, c_res_load, c_set_res_load,
-	c_new_handle, c_new_ptr, c_dispose, c_dispose, c_set_handle_size, c_handle_size, c_release_resource,
+	c_new_handle, c_new_ptr, c_dispose, c_dispose, c_set_handle_size, c_handle_size, c_release_resource, c_h_get_state, c_h_set_state,
 };
 
 /* A Carbon without a ResLoad getter. */
 static const struct classic_carbon mock_carbon_no_getter __attribute__((unused)) = {
 	NULL, c_mem_error, c_set_mem_error, c_res_error, c_set_res_error, c_cur_res_file, c_use_res_file, NULL, c_set_res_load,
-	c_new_handle, c_new_ptr, c_dispose, c_dispose, c_set_handle_size, c_handle_size, c_release_resource,
+	c_new_handle, c_new_ptr, c_dispose, c_dispose, c_set_handle_size, c_handle_size, c_release_resource, c_h_get_state, c_h_set_state,
 };
 
 /* The Carbon functions the generated glue calls and these tests do not look at. */

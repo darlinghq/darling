@@ -43,6 +43,10 @@ struct classic_carbon {
 	void (*set_handle_size)(void *ctx, void *h, int32_t size);
 	int32_t (*handle_size)(void *ctx, void *h);
 	void (*release_resource)(void *ctx, void *h);
+	/* optional (NULL: the purge bit is all the classic layer keeps): HGetState and HSetState of CarbonCore, whose flags are the lock bit
+	   0x80 and the resource bit 0x20 (the purgeable bit 0x40 is not kept there) */
+	int8_t (*h_get_state)(void *ctx, void *h);
+	void (*h_set_state)(void *ctx, void *h, int8_t flags);
 };
 
 #endif

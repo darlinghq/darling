@@ -498,6 +498,44 @@ static void test_faults(m68k_ctx* ctx)
 	check(prev_others == 1, "the previous handler saw it");
 }
 
+// 24-bit addressing on a 68030 (m68k_set_address_bits): the high byte of an address is ignored by loads, stores and
+// instruction fetches, as on a 68000. Without it the same store goes to the address as it is.
+static void test_address_bits(void)
+{
+	m68k_ctx* ctx = create(M68K_MODEL_68030);
+	// MOVEA.L #0x80000000+DATA,A0; MOVE.L #0x12345678,(A0); MOVE.L (A0),D0; MOVEQ #0,D1; RTS
+	const uint32_t tagged = 0x80000000u | DATA;
+	check(ctx != NULL, "creating a 68030 for the address bits test");
+	if (!ctx)
+		return;
+	check(m68k_set_address_bits(ctx, 16) == 0 && m68k_set_address_bits(NULL, 24) == 0, "address bits other than 24 and 32 fail");
+	check(m68k_set_address_bits(ctx, 24) == 1, "a 68030 runs with 24-bit addressing");
+	wr32(DATA, 0);
+	PUT(CODE, 0x207C, HI(tagged), LO(tagged), 0x20BC, 0x1234, 0x5678, 0x2010, 0x7200, RTS);
+	regs_init(REGS_A, CODE, STACK_A, 1);
+	uint32_t ev = m68k_run(ctx, REGS_A, 0);
+	check(ev == M68K_EVENT(M68K_EVENT_RETURN, 0), "the 24-bit program ran to its RETURN");
+	check(rd32(DATA) == 0x12345678 && d(REGS_A, 0) == 0x12345678, "a store and a load through an address with a high byte reach the 24-bit address");
+	check(a(REGS_A, 0) == tagged, "the address register keeps the high byte");
+	// the program counter is masked too: a jump to an address with a high byte runs the code at the low address
+	PUT(CODE_B, 0x7009, RTS);
+	const uint32_t jump = 0x40000000u | CODE_B;
+	PUT(CODE, JMPL, HI(jump), LO(jump));
+	regs_init(REGS_A, CODE, STACK_A, 1);
+	ev = m68k_run(ctx, REGS_A, 0);
+	check(ev == M68K_EVENT(M68K_EVENT_RETURN, 0) && d(REGS_A, 0) == 9, "a jump to an address with a high byte runs the code below 16 MiB");
+	check(m68k_set_address_bits(ctx, 32) == 1, "a 68030 can go back to 32-bit addressing");
+	m68k_destroy(ctx);
+
+	ctx = create(M68K_MODEL_68000);
+	check(ctx && m68k_set_address_bits(ctx, 24) == 1, "a 68000 runs with 24-bit addressing");
+	check(ctx && m68k_set_address_bits(ctx, 32) == 0, "a 68000 cannot have 32 address bits");
+	m68k_destroy(ctx);
+	ctx = create(M68K_MODEL_68010);
+	check(ctx && m68k_set_address_bits(ctx, 32) == 0, "a 68010 cannot have 32 address bits");
+	m68k_destroy(ctx);
+}
+
 int main(void)
 {
 	page = (uint32_t) sysconf(_SC_PAGESIZE);
@@ -556,6 +594,8 @@ int main(void)
 	m68k_ctx* reset_ctx = create(M68K_MODEL_68030);
 	m68k_destroy(reset_ctx);
 	wr32(LOWMEM + 4, 0);
+
+	test_address_bits();
 
 	uint64_t allocs = m68k_alloc_count();
 

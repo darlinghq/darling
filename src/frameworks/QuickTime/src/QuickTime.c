@@ -5330,11 +5330,50 @@ void* GetMovieBoundsRgn(void)
     return NULL;
 }
 
+#if !__LP64__
+/* GetMovieBox describes the display extent of enabled tracks.
+ * The current writable Movie Toolbox supports only zero-size
+ * sound tracks. Do not invent bounds for unsupported visual media.
+ *
+ * Public contract:
+ * https://dev.os9.ca/techpubs/mac/QuickTime/QuickTime-154.html
+ */
+void GetMovieBox(Movie movie, Rect *boxRect)
+{
+    struct MovieStorage *s = movie_lookup(movie);
+
+    if (!s)
+        return;
+
+    if (!boxRect) {
+        movies_error = paramErr;
+        return;
+    }
+
+    for (SInt32 i = 0; i < s->track_count; ++i) {
+        struct MovieTrackStorage *t = s->tracks[i];
+
+        if (!t->enabled)
+            continue;
+
+        if (t->track.handler != SoundMediaType &&
+            (t->has_media || !t->writable)) {
+            movies_error = unimpErr;
+            return;
+        }
+    }
+
+    /* No enabled visual track contributes a display rectangle. */
+    *boxRect = (Rect){0, 0, 0, 0};
+    movies_error = noErr;
+}
+#else
 void* GetMovieBox(void)
 {
     if (verbose) puts("STUB: GetMovieBox called");
     return NULL;
 }
+#endif
 
 void* GetMovieClipRgn(void)
 {

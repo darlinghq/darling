@@ -123,7 +123,7 @@ jobs:
       run: cmake -S . -B build -DDARLING_BUILD_MACHO=OFF -DDARLING_EMU_GUESTS="${{ matrix.guests }}"
 
     - name: Build the PowerPC tests
-      run: cmake --build build --parallel "$(nproc)" --target mldr_ppc_backend_test mldr_ppc_align_test mldr_ppc_commpage_test
+      run: cmake --build build --parallel "$(nproc)" --target mldr_ppc_backend_test mldr_ppc_align_test mldr_ppc_commpage_test mldr_ppc_lowmem_test
 
     - name: Run the PowerPC tests
       run: ctest --test-dir build -R mldr_ppc --no-tests=error --output-on-failure
@@ -133,13 +133,13 @@ jobs:
       if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
       run: |
         set -euo pipefail
-        cmake --build build --parallel "$(nproc)" --target mldr_m68k_tests classic_host_tests
+        cmake --build build --parallel "$(nproc)" --target mldr_m68k_tests classic_host_tests test_classic_tb test_cfm_m68k_launch
         ctest --test-dir build -R '^(mldr_m68k_|classic_|cfm_m68k_)' -E '^classic_gen(_cfm68k)?$' --no-tests=error --output-on-failure 2>&1 | tee "$RUNNER_TEMP/ctest-m68k.log"
         if grep -qE 'No tests were found|did not run|Skipped|Not Run' "$RUNNER_TEMP/ctest-m68k.log"; then
           echo "::error::a 68k or classic layer test did not run"
           exit 1
         fi
-        for t in mldr_m68k_engine cfm_m68k_launch cfm_m68k_call classic_dispatch classic_segload classic_dispatch_array; do
+        for t in mldr_m68k_engine cfm_m68k_launch cfm_m68k_call cfm_m68k_imports classic_dispatch classic_segload classic_dispatch_array; do
           grep -qE "Start +[0-9]+: ${t}$" "$RUNNER_TEMP/ctest-m68k.log"
         done
 

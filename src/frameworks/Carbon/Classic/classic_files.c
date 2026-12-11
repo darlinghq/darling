@@ -1,0 +1,319 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Lubos Dolezel */
+/* See classic_files.h. The parameter blocks are the 68k records of Inside Macintosh: Files; the offsets below are the common header and the
+   slots that the old-style and HFS records share. */
+#include "classic_files.h"
+
+#include <stdint.h>
+#include <string.h>
+
+#include "classic_be.h"
+#include "classic_late.h"
+#include "classic_toolbox.h"
+
+enum {
+	PB_IORESULT = 16, PB_IONAMEPTR = 18, PB_IOVREFNUM = 22, PB_IOREFNUM = 24,
+	PB_IODIRID = 48,                                        /* ioDirID of the HFS records; ioFlNum of the old file record, ioWDDirID */
+	PB_IOWDPROCID = 28, PB_IOWDINDEX = 26, PB_IOWDVREFNUM = 32,
+	PB_VOLSLOTS_FIRST = 24, PB_VOLSLOTS_END = 52,           /* the fields PBHGetVol writes beyond the name and the volume */
+	ROOT_DIR_ID = 2,                                        /* fsRtDirID */
+	FSSPEC_SIZE = 70,
+	NSV_ERR = -35, FNF_ERR = -43, PARAM_ERR = -50, TMWDO_ERR = -121,
+};
+
+/* Darling's File Manager, late bound (the layer is linked with no framework) */
+CLASSIC_LATE(int16_t, PBHOpenSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBHOpenRFSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBHOpenDFSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBHCreateSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBHDeleteSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBHRenameSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBHGetFInfoSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBHSetFInfoSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBHSetFLockSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBHRstFLockSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBHGetVolSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBHSetVolSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBGetCatInfoSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBSetCatInfoSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBDirCreateSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBCatMoveSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBGetVInfoSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBHGetVInfoSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBFlushVolSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBUnmountVol, (void *pb), (pb))
+CLASSIC_LATE(int16_t, HGetVol, (void *name, int16_t *volume, int32_t *dir), (name, volume, dir))
+CLASSIC_LATE(int16_t, FSMakeFSSpec, (int16_t volume, int32_t dir, const void *name, void *spec), (volume, dir, name, spec))
+
+static int16_t finish(uint8_t *pb, int16_t err)
+{
+	classic_put16(pb + PB_IORESULT, (uint16_t)err);
+	return err;
+}
+
+/* The volume and directory a volume specification stands for, as an old-style call takes them: 0 is the default volume and directory (ID 0 for
+   Darling's File Manager), a working directory reference number is its directory, and a volume reference number is the root directory
+   of the volume. A working directory number that is not open names no volume. */
+static int16_t resolve(int16_t vref, int16_t *vol, int32_t *dir)
+{
+	int32_t proc;
+
+	if (vref == 0) {
+		*vol = 0;
+		*dir = 0;
+		return 0;
+	}
+	if (classic_tb_is_wd_ref(vref)) {
+		if (!classic_tb_wd_lookup(classic_tb_process(), vref, vol, dir, &proc))
+			return NSV_ERR;
+		return 0;
+	}
+	*vol = vref;
+	*dir = ROOT_DIR_ID;
+	return 0;
+}
+
+/* An old-style call: its block has no directory ID, so the one of the volume specification goes into the slot that holds it in the HFS record.
+   keep_slot: the call answers in that slot (the file number of GetFInfo), which is left as the call set it. */
+static int16_t old_style(int16_t (*call)(void *), void *block, int keep_slot)
+{
+	uint8_t *pb = block;
+	int16_t vref, vol, err;
+	int32_t dir;
+	uint32_t slot;
+
+	if (pb == NULL)
+		return PARAM_ERR;
+	vref = (int16_t)classic_get16(pb + PB_IOVREFNUM);
+	if ((err = resolve(vref, &vol, &dir)) != 0)
+		return finish(pb, err);
+	slot = classic_get32(pb + PB_IODIRID);
+	classic_put16(pb + PB_IOVREFNUM, (uint16_t)vol);
+	classic_put32(pb + PB_IODIRID, (uint32_t)dir);
+	err = call(pb);
+	classic_put16(pb + PB_IOVREFNUM, (uint16_t)vref);
+	if (!keep_slot)
+		classic_put32(pb + PB_IODIRID, slot);
+	return err;
+}
+
+/* An HFS call: a working directory reference number with an ioDirID of 0 stands for the working directory's directory. */
+static int16_t hfs_style(int16_t (*call)(void *), void *block)
+{
+	uint8_t *pb = block;
+	int16_t vref, vol, err;
+	int32_t dir, proc;
+
+	if (pb == NULL)
+		return PARAM_ERR;
+	vref = (int16_t)classic_get16(pb + PB_IOVREFNUM);
+	if (!classic_tb_is_wd_ref(vref))
+		return call(pb);
+	if (!classic_tb_wd_lookup(classic_tb_process(), vref, &vol, &dir, &proc))
+		return finish(pb, NSV_ERR);
+	if (classic_get32(pb + PB_IODIRID) == 0)
+		classic_put32(pb + PB_IODIRID, (uint32_t)dir);
+	classic_put16(pb + PB_IOVREFNUM, (uint16_t)vol);
+	err = call(pb);
+	classic_put16(pb + PB_IOVREFNUM, (uint16_t)vref);
+	return err;
+}
+
+/* A call that names a volume only: a working directory reference number stands for its volume. */
+static int16_t volume_style(int16_t (*call)(void *), void *block, int answers_vref)
+{
+	uint8_t *pb = block;
+	int16_t vref, vol, err;
+	int32_t dir, proc;
+
+	if (pb == NULL)
+		return PARAM_ERR;
+	vref = (int16_t)classic_get16(pb + PB_IOVREFNUM);
+	if (!classic_tb_is_wd_ref(vref))
+		return call(pb);
+	if (!classic_tb_wd_lookup(classic_tb_process(), vref, &vol, &dir, &proc))
+		return finish(pb, NSV_ERR);
+	classic_put16(pb + PB_IOVREFNUM, (uint16_t)vol);
+	err = call(pb);
+	if (!answers_vref)
+		classic_put16(pb + PB_IOVREFNUM, (uint16_t)vref);
+	return err;
+}
+
+#define OLD_STYLE(name, darling, keep) int16_t classic_##name(void *pb) { return old_style(darling, pb, keep); }
+OLD_STYLE(PBOpenSync, PBHOpenSync, 0)
+OLD_STYLE(PBOpenRFSync, PBHOpenRFSync, 0)
+OLD_STYLE(PBOpenDFSync, PBHOpenDFSync, 0)
+OLD_STYLE(PBCreateSync, PBHCreateSync, 0)
+OLD_STYLE(PBDeleteSync, PBHDeleteSync, 0)
+OLD_STYLE(PBRenameSync, PBHRenameSync, 0)
+OLD_STYLE(PBGetFInfoSync, PBHGetFInfoSync, 1)
+OLD_STYLE(PBSetFInfoSync, PBHSetFInfoSync, 0)
+OLD_STYLE(PBSetFLockSync, PBHSetFLockSync, 0)
+OLD_STYLE(PBRstFLockSync, PBHRstFLockSync, 0)
+
+#define HFS_STYLE(name, darling) int16_t classic_##name(void *pb) { return hfs_style(darling, pb); }
+HFS_STYLE(PBHOpenSync, PBHOpenSync)
+HFS_STYLE(PBHOpenRFSync, PBHOpenRFSync)
+HFS_STYLE(PBHOpenDFSync, PBHOpenDFSync)
+HFS_STYLE(PBHCreateSync, PBHCreateSync)
+HFS_STYLE(PBHDeleteSync, PBHDeleteSync)
+HFS_STYLE(PBHRenameSync, PBHRenameSync)
+HFS_STYLE(PBHGetFInfoSync, PBHGetFInfoSync)
+HFS_STYLE(PBHSetFInfoSync, PBHSetFInfoSync)
+HFS_STYLE(PBHSetFLockSync, PBHSetFLockSync)
+HFS_STYLE(PBHRstFLockSync, PBHRstFLockSync)
+HFS_STYLE(PBHSetVolSync, PBHSetVolSync)
+HFS_STYLE(PBGetCatInfoSync, PBGetCatInfoSync)
+HFS_STYLE(PBSetCatInfoSync, PBSetCatInfoSync)
+HFS_STYLE(PBDirCreateSync, PBDirCreateSync)
+HFS_STYLE(PBCatMoveSync, PBCatMoveSync)
+
+int16_t classic_PBGetVInfoSync(void *pb) { return volume_style(PBGetVInfoSync, pb, 1); }
+int16_t classic_PBHGetVInfoSync(void *pb) { return volume_style(PBHGetVInfoSync, pb, 1); }
+int16_t classic_PBFlushVolSync(void *pb) { return volume_style(PBFlushVolSync, pb, 0); }
+
+/* Eject takes the volume away and ejects its media, as UnmountVol does and then asks the drive. Darling's volume is the startup volume, which
+   cannot be taken away while the system runs from it, and a fixed disk has no media to eject: the call answers what UnmountVol answers
+   (GUESS.tsv F2). */
+int16_t classic_PBEject(void *pb) { return volume_style(PBUnmountVol, pb, 0); }
+
+/* PBGetVol: the default volume's name (at ioNamePtr) and its reference number: the working directory reference number of the default directory
+   (that of any user, or one for user 0 made when it has none), or the volume reference number when that is the root directory. The other fields of the HFS call that serves it are
+   put back. */
+int16_t classic_PBGetVolSync(void *block)
+{
+	uint8_t *pb = block;
+	uint8_t saved[PB_VOLSLOTS_END - PB_VOLSLOTS_FIRST];
+	int16_t err, vol, answer;
+	int32_t dir;
+
+	if (pb == NULL)
+		return PARAM_ERR;
+	memcpy(saved, pb + PB_VOLSLOTS_FIRST, sizeof saved);
+	err = PBHGetVolSync(pb);
+	vol = (int16_t)classic_get16(pb + PB_IOVREFNUM);
+	dir = (int32_t)classic_get32(pb + PB_IODIRID);
+	memcpy(pb + PB_VOLSLOTS_FIRST, saved, sizeof saved);
+	if (err == 0) {
+		struct classic_tb *tb = classic_tb_process();
+
+		answer = dir == ROOT_DIR_ID || dir == 0 ? vol : classic_tb_wd_for_dir(tb, vol, dir);
+		if (answer == 0)
+			answer = classic_tb_wd_ref(tb, vol, dir, 0);
+		classic_put16(pb + PB_IOVREFNUM, (uint16_t)(answer != 0 ? answer : vol));
+	}
+	return finish(pb, err);
+}
+
+/* PBSetVol: makes the volume, or the directory of a working directory reference number, or the directory a pathname names (relative to the
+   directory the reference number names) the default. The name that GetVol hands out with a reference number (a bare name) is the same
+   specification said twice and is dropped when a number is given. */
+int16_t classic_PBSetVolSync(void *block)
+{
+	uint8_t *pb = block;
+	uint32_t name;
+	int16_t vref, vol, err;
+	int32_t dir;
+	uint32_t slot;
+	const uint8_t *s;
+
+	if (pb == NULL)
+		return PARAM_ERR;
+	name = classic_get32(pb + PB_IONAMEPTR);
+	vref = (int16_t)classic_get16(pb + PB_IOVREFNUM);
+	if (vref == 0 && name == 0)
+		return finish(pb, PARAM_ERR);
+	if ((err = resolve(vref, &vol, &dir)) != 0)
+		return finish(pb, err);
+	s = (const uint8_t *)(uintptr_t)name;
+	if (vref != 0 && s != NULL && memchr(s + 1, ':', s[0]) == NULL)
+		classic_put32(pb + PB_IONAMEPTR, 0);
+	slot = classic_get32(pb + PB_IODIRID);
+	classic_put16(pb + PB_IOVREFNUM, (uint16_t)vol);
+	classic_put32(pb + PB_IODIRID, (uint32_t)dir);
+	err = PBHSetVolSync(pb);
+	classic_put32(pb + PB_IONAMEPTR, name);
+	classic_put16(pb + PB_IOVREFNUM, (uint16_t)vref);
+	classic_put32(pb + PB_IODIRID, slot);
+	return err;
+}
+
+/* PBOpenWD(ioVRefNum, ioWDDirID, ioWDProcID): a working directory for the directory, which must exist; ioVRefNum answers its reference number
+   (the volume reference number for the root directory). A directory ID of 0 is the directory of the volume specification. */
+int16_t classic_PBOpenWDSync(void *block)
+{
+	uint8_t *pb = block;
+	uint8_t spec[FSSPEC_SIZE];
+	static const uint8_t empty[1] = { 0 };
+	int16_t vref, vol, err, ref;
+	int32_t dir, base;
+
+	if (pb == NULL)
+		return PARAM_ERR;
+	vref = (int16_t)classic_get16(pb + PB_IOVREFNUM);
+	dir = (int32_t)classic_get32(pb + PB_IODIRID);
+	if (vref == 0) {
+		if ((err = HGetVol(NULL, &vol, &base)) != 0)
+			return finish(pb, err);
+	} else if ((err = resolve(vref, &vol, &base)) != 0) {
+		return finish(pb, err);
+	}
+	if (dir == 0)
+		dir = base;
+	/* the directory must exist: the specification of its (empty) name is made, which fnfErr refuses */
+	if ((err = FSMakeFSSpec(vol, dir, empty, spec)) != 0)
+		return finish(pb, err == NSV_ERR ? NSV_ERR : FNF_ERR);
+	if ((ref = classic_tb_wd_ref(classic_tb_process(), vol, dir, (int32_t)classic_get32(pb + PB_IOWDPROCID))) == 0)
+		return finish(pb, TMWDO_ERR);
+	classic_put16(pb + PB_IOVREFNUM, (uint16_t)ref);
+	return finish(pb, 0);
+}
+
+/* PBCloseWD(ioVRefNum): releases the working directory. */
+int16_t classic_PBCloseWDSync(void *block)
+{
+	uint8_t *pb = block;
+	int32_t err;
+
+	if (pb == NULL)
+		return PARAM_ERR;
+	(void)classic_tb_close_wd(classic_tb_process(), (int16_t)classic_get16(pb + PB_IOVREFNUM), &err);
+	return finish(pb, (int16_t)err);
+}
+
+/* PBControl, the Device Manager call (a 68k application; the reference number of the driver is at the offset of ioRefNum): Darling has no
+   drivers, so the answer is classic_tb_close_driver's: unitEmptyErr for a number that names an empty unit and badUnitErr for any other. */
+int16_t classic_PBControlSync(void *block)
+{
+	uint8_t *pb = block;
+
+	if (pb == NULL)
+		return PARAM_ERR;
+	return finish(pb, (int16_t)classic_tb_close_driver(classic_tb_process(), (int16_t)classic_get16(pb + PB_IOREFNUM)));
+}
+
+/* PBGetWDInfo: classic_tb_wd_info (the answers and the errors are described there); the volume's name goes to ioNamePtr. */
+int16_t classic_PBGetWDInfoSync(void *block)
+{
+	uint8_t *pb = block;
+	int16_t vref, index, def_vol = 0, vol, answer = 0, err;
+	int32_t def_dir = 0, dir, proc;
+
+	if (pb == NULL)
+		return PARAM_ERR;
+	vref = (int16_t)classic_get16(pb + PB_IOVREFNUM);
+	index = (int16_t)classic_get16(pb + PB_IOWDINDEX);
+	if (index < 0)
+		return finish(pb, PARAM_ERR);
+	/* the volume, which names the one volume (and fills the name asked for) */
+	if ((err = HGetVol((void *)(uintptr_t)classic_get32(pb + PB_IONAMEPTR), &def_vol, &def_dir)) != 0)
+		return finish(pb, err);
+	if ((err = (int16_t)classic_tb_wd_info(classic_tb_process(), vref, index, def_vol, def_dir, &answer, &vol, &dir, &proc)) != 0)
+		return finish(pb, err);
+	classic_put16(pb + PB_IOVREFNUM, (uint16_t)answer);
+	classic_put32(pb + PB_IOWDPROCID, (uint32_t)proc);
+	classic_put16(pb + PB_IOWDVREFNUM, (uint16_t)vol);
+	classic_put32(pb + PB_IODIRID, (uint32_t)dir);
+	return finish(pb, 0);
+}

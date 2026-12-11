@@ -15,6 +15,33 @@
 #include <stdlib.h>
 #include <string.h>
 
+// StuffHex: the hexadecimal digits of the string, two for each byte, are stored at thingPtr (the digits 0 to 9, A to F and a to f; any other
+// character is skipped, and so is a last digit that has no partner). Reference: Inside Macintosh volume I, QuickDraw (StuffHex).
+void StuffHex(void *thingPtr, ConstStr255Param s)
+{
+	unsigned char *out = thingPtr;
+	int high = -1;
+	if (!thingPtr || !s)
+		return;
+	for (int i = 1; i <= s[0]; i++) {
+		int c = s[i], digit;
+		if (c >= '0' && c <= '9')
+			digit = c - '0';
+		else if (c >= 'A' && c <= 'F')
+			digit = c - 'A' + 10;
+		else if (c >= 'a' && c <= 'f')
+			digit = c - 'a' + 10;
+		else
+			continue;
+		if (high < 0) {
+			high = digit;
+		} else {
+			*out++ = (unsigned char) (high << 4 | digit);
+			high = -1;
+		}
+	}
+}
+
 // ---------------------------------------------------------------- PackBits, UnpackBits
 
 // Packs srcBytes bytes: runs of three or more equal bytes become a run record (1 - n, byte), at most 128 long; anything
@@ -243,6 +270,35 @@ void CopyPixMap(PixMapHandle srcPM, PixMapHandle dstPM)
 void SetPortBits(const BitMap *bm)
 {
 	(void) bm;
+}
+
+
+// ---------------------------------------------------------------- Random
+
+// The seed of Random, qd.randSeed. It starts at 1, and the generator is the "minimal standard" one: the next seed is the
+// seed times 16807 modulo 2^31 - 1, taken as an unsigned number, and the result is the low 16 bits of that seed, with
+// -32768 given as 0. A seed of 0 or 2^31 - 1 stays where it is and gives 0.
+// Evidence: Inside Macintosh: Imaging With QuickDraw (Random); black-box observation on Mac OS X 10.14.4 (i386) (tier
+// 2) for the start value, the seeds that are not below 2^31 and the -32768 result. Test: tests/src/carbon_random_hsl_encoding.c
+static uint32_t g_randSeed = 1;
+
+short Random(void)
+{
+	g_randSeed = (uint32_t) (((uint64_t) g_randSeed * 16807u) % 2147483647u);
+
+	short r = (short) (g_randSeed & 0xFFFF);
+
+	return r == -32768 ? 0 : r;
+}
+
+long GetQDGlobalsRandomSeed(void)
+{
+	return (long) g_randSeed;
+}
+
+void SetQDGlobalsRandomSeed(long seed)
+{
+	g_randSeed = (uint32_t) seed;
 }
 
 #endif

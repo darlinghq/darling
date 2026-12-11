@@ -10,6 +10,8 @@
 
 #include "cfm_bridge.h"
 #include "cfm_toolbox.h"
+#include "cfm_upp.h"
+#include "classic_stdfile.h"
 #include "classic_toolbox.h"
 
 static const char *refusal(const char *routine, const char *what)
@@ -260,23 +262,130 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_fs_delete) { return file_call(env, args, result, "FSD
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_finfo) { return file_call(env, args, result, "GetFInfo", CLASSIC_TB_GETFINFO); }
 CFM_TOOLBOX_ROUTINE(cfm_tb_set_finfo) { return file_call(env, args, result, "SetFInfo", CLASSIC_TB_SETFINFO); }
 
-/* ---- Standard File Package: SFGetFile(where, prompt, fileFilter, numTypes, typeList, dlgHook, reply) and
-   SFPutFile(where, prompt, origName, dlgHook, reply) ---- */
+/* ---- Standard File Package (Classic/classic_stdfile.h) ----
+   The records and strings are in guest memory, which is host memory in a PowerPC process (the routines that call a procedure pointer need
+   that); a procedure pointer is the UPP of NewRoutineDescriptor (a reverse thunk already) or the transition vector of PEF code, which gets one.
+   The calls with more than eight register arguments are not here: SFPGetFile's modal filter and CustomGetFile and CustomPutFile (GUESS T6). */
+
+/* The host address of the record or string at a guest address, which may be NIL when optional (a prompt, a type list the call ignores) */
+static const char *sf_pointer(const struct cfm_bridge_env *env, const char *routine, uint32_t address, uint32_t length, int optional, void **out)
+{
+	*out = NULL;
+	if (address == 0 && optional)
+		return NULL;
+	if (env->guest == NULL || (*out = env->guest(env->ctx, address, length)) == NULL)
+		return refusal(routine, optional ? "a string or list is not in guest memory" : "the reply record is not in guest memory");
+	return NULL;
+}
+
+/* The native function a procedure pointer argument stands for; NULL where the host cannot call guest code as a native function (a test
+   host, whose guest memory is not the process's): the package then runs without the file filter or hook */
+static const char *sf_proc(const struct cfm_bridge_env *env, const char *routine, uint32_t value, void **out)
+{
+	uint32_t thunk = value;
+
+	*out = NULL;
+	if (value == 0 || env->upp == NULL || env->guest == NULL)
+		return NULL;
+	if (!cfm_upp_is_thunk(env->upp, value)) {
+		if (env->guest(env->ctx, value, 8) == NULL)
+			return refusal(routine, "a procedure pointer is not a transition vector in guest memory");
+		if (!cfm_upp_thunk(env->upp, value, &thunk))
+			return refusal(routine, "no memory for the thunk of a procedure pointer");
+	}
+	if (env->guest(env->ctx, thunk, 1) == (uint8_t *)(uintptr_t)thunk)
+		*out = (void *)(uintptr_t)thunk;
+	return NULL;
+}
+
+/* SFGetFile(where, prompt, fileFilter, numTypes, typeList, dlgHook, reply) and SFPGetFile, which has the dialog ID and the modal filter after
+   the reply. The bridge hands over the eight register arguments only: the ninth, SFPGetFile's modal filter procedure, is on the stack and
+   is not passed (GUESS SF2) */
+static const char *sf_get(const struct cfm_bridge_env *env, const uint32_t *args, const char *routine, int extended)
+{
+	void *prompt, *types, *reply, *filter, *hook, *modal = NULL;
+	const char *m;
+
+	if ((m = sf_pointer(env, routine, args[1], 1, 1, &prompt)) != NULL || (m = sf_pointer(env, routine, args[4], 16, 1, &types)) != NULL
+		|| (m = sf_pointer(env, routine, args[6], 74, 0, &reply)) != NULL || (m = sf_proc(env, routine, args[2], &filter)) != NULL
+		|| (m = sf_proc(env, routine, args[5], &hook)) != NULL)
+		return m;
+	if (extended)
+		classic_sf_SFPGetFile(args[0], prompt, filter, (int16_t)low16(args[3]), types, hook, reply, (int16_t)low16(args[7]), modal);
+	else
+		classic_sf_SFGetFile(args[0], prompt, filter, (int16_t)low16(args[3]), types, hook, reply);
+	return NULL;
+}
+
+/* SFPutFile(where, prompt, origName, dlgHook, reply) and SFPPutFile, which has the dialog ID and the modal filter after the reply */
+static const char *sf_put(const struct cfm_bridge_env *env, const uint32_t *args, const char *routine, int extended)
+{
+	void *prompt, *name, *reply, *hook, *modal = NULL;
+	const char *m;
+
+	if ((m = sf_pointer(env, routine, args[1], 1, 1, &prompt)) != NULL || (m = sf_pointer(env, routine, args[2], 1, 1, &name)) != NULL
+		|| (m = sf_pointer(env, routine, args[4], 74, 0, &reply)) != NULL || (m = sf_proc(env, routine, args[3], &hook)) != NULL
+		|| (extended && (m = sf_proc(env, routine, args[6], &modal)) != NULL))
+		return m;
+	if (extended)
+		classic_sf_SFPPutFile(args[0], prompt, name, hook, reply, (int16_t)low16(args[5]), modal);
+	else
+		classic_sf_SFPutFile(args[0], prompt, name, hook, reply);
+	return NULL;
+}
 
 CFM_TOOLBOX_ROUTINE(cfm_tb_sf_get_file)
 {
-	struct classic_tb_env ce = make_env(env);
-
 	(void)result;
-	return classic_tb_sf_reply(&ce, args[6]);
+	return sf_get(env, args, "SFGetFile", 0);
 }
 
 CFM_TOOLBOX_ROUTINE(cfm_tb_sf_put_file)
 {
-	struct classic_tb_env ce = make_env(env);
+	(void)result;
+	return sf_put(env, args, "SFPutFile", 0);
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_sfp_get_file)
+{
+	(void)result;
+	return sf_get(env, args, "SFPGetFile", 1);
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_sfp_put_file)
+{
+	(void)result;
+	return sf_put(env, args, "SFPPutFile", 1);
+}
+
+/* StandardGetFile(fileFilter, numTypes, typeList, *reply) */
+CFM_TOOLBOX_ROUTINE(cfm_tb_standard_get_file)
+{
+	void *types, *reply, *filter;
+	const char *m;
 
 	(void)result;
-	return classic_tb_sf_reply(&ce, args[4]);
+	if ((m = sf_pointer(env, "StandardGetFile", args[2], 16, 1, &types)) != NULL
+		|| (m = sf_pointer(env, "StandardGetFile", args[3], 88, 0, &reply)) != NULL
+		|| (m = sf_proc(env, "StandardGetFile", args[0], &filter)) != NULL)
+		return m;
+	classic_sf_StandardGetFile(filter, (int16_t)low16(args[1]), types, reply);
+	return NULL;
+}
+
+/* StandardPutFile(prompt, defaultName, *reply) */
+CFM_TOOLBOX_ROUTINE(cfm_tb_standard_put_file)
+{
+	void *prompt, *name, *reply;
+	const char *m;
+
+	(void)result;
+	if ((m = sf_pointer(env, "StandardPutFile", args[0], 1, 1, &prompt)) != NULL
+		|| (m = sf_pointer(env, "StandardPutFile", args[1], 1, 1, &name)) != NULL
+		|| (m = sf_pointer(env, "StandardPutFile", args[2], 88, 0, &reply)) != NULL)
+		return m;
+	classic_sf_StandardPutFile(prompt, name, reply);
+	return NULL;
 }
 
 /* ---- Device Manager ---- */

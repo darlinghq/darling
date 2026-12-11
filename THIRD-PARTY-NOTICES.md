@@ -26,8 +26,8 @@ that is part of this repository itself and not under the GNU GPL 3.0 is listed h
 - Licence: GNU LGPL version 3, or Creative Commons Attribution-Share Alike 3.0 United States
   (`src/Finder/COPYING.Adwaita`, `src/DiskImageMounter/COPYING.Adwaita`).
 - Use: the build makes each application's `.icns` from its iconset, installed in the application
-  bundle in the prefix; DiskImageMounter's images are also installed on the host in the hicolor icon
-  theme as `org.darlinghq.Darling.DiskImageMounter.png`.
+  bundle in the prefix. The same images are installed on the host in the hicolor icon theme as
+  `org.darlinghq.Darling.Finder.png` and `org.darlinghq.Darling.DiskImageMounter.png`.
 
 ## Adwaita icon theme, `src/external/cocotron/AppKit/SystemSymbols` and `SystemImages`
 
@@ -194,3 +194,16 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
 - `swift-runtime-headers`: a subset of the headers of <https://github.com/swiftlang/swift>, tag
   `swift-6.3.3-RELEASE`, unmodified; Apache License 2.0 with the Runtime Library Exception
   (`LICENSE.txt`).
+
+## Dynarmic (optional ARM64 emulator backend)
+
+- Source: <https://github.com/x86sim/dynarmic>, commit
+  `e3ab5d90af011e68dbe6bcca78b95a80d6e8b35c`, pinned in `src/external/dynarmic`
+  through the unmodified <https://github.com/darlinghq/dynarmic> fork.
+- Dynarmic license: 0BSD. Copyright (C) 2017 merryhime <git@mary.rs>. Individual
+  copyright notices and license terms are in Dynarmic's source tree.
+- The x86-64 build uses Boost headers (Boost Software License 1.0), fmt (MIT),
+  mcl (MIT), robin-map (MIT), Xbyak (BSD-3-Clause), Zydis (MIT), and Zycore
+  (MIT). Darling uses the system fmt package. The Dynarmic repository pins
+  the bundled versions of the other dependencies, and each
+  dependency carries its own license and copyright notices.

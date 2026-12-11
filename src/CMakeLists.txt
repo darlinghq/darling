@@ -311,6 +311,7 @@ if (NOT DARLING_BUILD_MACHO)
 endif()
 set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "core")
 
+include(${CMAKE_SOURCE_DIR}/cmake/darling_desktop.cmake)
 include(PipeWire)
 
 add_definitions(
@@ -612,6 +613,7 @@ if (COMPONENT_cli OR COMPONENT_dev_gui_common)
 	darling_add_unit(libcompression libcompression)
 	darling_add_unit(security external/Heimdal)
 	darling_add_unit(libDiagnosticMessagesClient libDiagnosticMessagesClient)
+	darling_add_unit(libRosetta libRosetta)
 	add_subdirectory(libsandbox)
 	add_subdirectory(libIOReport)
 	add_subdirectory(libLaunchServicesSupport)

@@ -1,0 +1,31 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Lubos Dolezel */
+/* The Toolbox initialization calls of a classic application's start-up, for a 68k launch: InitGraf, InitFonts, InitWindows,
+   InitMenus and (in classic_run.c) InitDialogs.
+
+   InitGraf fills the application's QuickDraw globals through the pointer to thePort it is given and records that pointer at
+   0(A5), where the application's code finds its globals (Inside Macintosh: Imaging With QuickDraw, chapter 2, "InitGraf" and
+   Table 2-1; Processes, Segment Manager, "The A5 World": the QuickDraw globals are at negative offsets from the address in
+   0(A5)). The other four have nothing to start in Darling: its managers' state is ready at process start (GUESS I4 of the
+   launcher), as the same calls are served for a PowerPC application. */
+#ifndef CLASSIC_INIT_H
+#define CLASSIC_INIT_H
+
+#include <stdint.h>
+
+#include "classic_grafport.h"
+
+/* Binds the calls to the launch: the port manager whose thePort slot and randSeed slot InitGraf points at the application's
+   globals, and the guest address A5 holds, and the host address of the low-memory block (the screen's globals are stored there). */
+void classic_init_bind(struct classic_grafport *gp, uint32_t a5, uint8_t *lowmem);
+
+/* InitGraf also makes the screen what classic QuickDraw knows: a 1-bit BitMap (GUESS S1 in GUESS.tsv). */
+void classic_InitGraf(void *the_port_address);
+void classic_InitFonts(void);
+void classic_InitWindows(void);
+void classic_InitMenus(void);
+/* SetFontLock(lockFlag): keeps the font resources in memory; Darling does not purge them, so the call has nothing to do (Imaging With
+   QuickDraw, Fonts: SetFontLock) */
+void classic_SetFontLock(uint8_t lock);
+
+#endif

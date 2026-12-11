@@ -35,6 +35,10 @@ typedef void (*cfm_native_fn)(void);
    a guest address (the Carbon ones are passed to cfm_toolbox_source as such). */
 typedef cfm_native_fn (*cfm_native_find)(void *ctx, const char *name);
 
+/* Where the trap stubs start in the page at trap_at: the engine's native routines are those from CFM_M68K_FIRST_NATIVE (cfm_m68k.h),
+   so the trap stubs follow the 256 below it, which are its exception vectors (cfm_native_m68k.h) */
+#define CFM_NATIVE_TRAP_STUBS_AT 512u
+
 struct cfm_native {
 	struct cfm_bridge_env env;
 	struct cfm_qd_source qd;
@@ -45,6 +49,7 @@ struct cfm_native {
 	uint32_t block_at;   /* its guest address */
 	int has_name;        /* whether CurApName was set from app_path */
 	struct cfm_upp upp;
+	struct cfm_vectors vectors;  /* the transition vectors of the Mach-O function pointers a routine gives to PEF code */
 	uint8_t *trap_block;
 	uint32_t system_zone_at, trap_at;  /* the guest addresses of the system zone record and of the trap stub area */
 	cfm_native_fn loop_fn[3];  /* GetMainEventLoop, InstallEventLoopTimer and RemoveEventLoopTimer, which take and return doubles and are called directly */
@@ -69,6 +74,14 @@ const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, c
    (cfm_invoke). Public so that a test can give it a function of the build machine. */
 uint32_t cfm_native_call(uint32_t (*code)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t),
 	const uint32_t args[CFM_INVOKE_ARGS]);
+
+/* Makes the folder that app_path is in the default volume and directory of the process (HSetVol), as the system makes an application's
+   folder the default directory when it launches the application (Inside Macintosh: Files, "The Default Volume"), so that the calls that
+   name a file with no volume or directory (FSMakeFSSpec with vRefNum 0 and parentDirID 0, the names of the Standard C library of a
+   classic program, GetVol) find the files beside the application whatever the current directory of the process is. A relative app_path
+   is taken from the current directory. The name is given to HSetVol as a path of the file system (a name that starts with a slash is
+   one: FileManagerHFS.cpp, hfsPath). Returns NULL, or a message if there is no folder to name (the launch goes on without it). */
+const char *cfm_native_set_default_directory(struct cfm_native *n, const char *app_path);
 
 /* The find of the launcher: the images of InterfaceLib's group in order (cfm_libmap.h), through host->lookup of the
    cfm_host that ctx points to */

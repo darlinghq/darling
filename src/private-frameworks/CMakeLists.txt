@@ -32,6 +32,7 @@ if (COMPONENT_dev_gui_common)
 
 	darling_add_unit(pfw-DebugSymbols DebugSymbols)
 	darling_add_unit(pfw-iLifeMediaBrowser iLifeMediaBrowser)
+	darling_add_unit(pfw-OSAnalytics OSAnalytics)
 endif()
 
 # same here, except this is for stubs that Xcode needs
@@ -44,6 +45,7 @@ if (COMPONENT_dev_gui_stubs_common)
 	darling_add_unit(pfw-AuthKitUI AuthKitUI)
 	darling_add_unit(pfw-CoreAnalytics CoreAnalytics)
 	darling_add_unit(pfw-CoreSimulator CoreSimulator)
+	darling_add_unit(pfw-CoreThemeDefinition CoreThemeDefinition)
 	darling_add_unit(pfw-CoreUI CoreUI)
 	darling_add_unit(pfw-DataDetectors DataDetectors)
 	darling_add_unit(pfw-DataDetectorsCore DataDetectorsCore)

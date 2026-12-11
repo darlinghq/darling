@@ -32,6 +32,11 @@ int main(void)
 	CHECK("MemErr is noErr", classic_get16(lm + 0x220) == 0);
 	CHECK("WindowList is empty", classic_get32(lm + 0x9D6) == 0);
 	CHECK("SysEvtMask enables mouse, key down, auto key and disk events", classic_get16(lm + 0x144) == 0x00AE);
+	CHECK("DoubleTime and CaretTime start at 32 ticks (GUESS C42, C43)", classic_get32(lm + 0x2F0) == 32 && classic_get32(lm + 0x2F4) == 32);
+	CHECK("AppParmHandle is 0 until the segment loader sets it (check_segload.c)", classic_get32(lm + 0xAEC) == 0);
+	CHECK("PaintWhite starts TRUE (GUESS C44)", classic_get16(lm + 0x9DC) == 0xFFFF);
+	CHECK("MonkeyLives starts clear (GUESS C44)", classic_get16(lm + 0x100) == 0);
+	CHECK("MouseMask is all ones and MouseOffset 0, an identity (GUESS C44)", classic_get32(lm + 0x8D6) == 0xFFFFFFFFu && classic_get32(lm + 0x8DA) == 0);
 	CHECK("an unlisted address stays 0", classic_get32(lm + 0x1FFC) == 0);
 	classic_image_free(&img);
 
@@ -43,7 +48,13 @@ int main(void)
 		CHECK("its CurApName is a Pascal string", block[0x910] == 8 && !memcmp(block + 0x911, "Some App", 8));
 		CHECK("its ROM85 and SysEvtMask are those of an image", classic_get16(block + 0x28E) == 0x7FFF
 			&& classic_get16(block + 0x144) == 0x00AE);
+		CHECK("its SdVolume is the full volume 7, not the 0 that 68k programs that mix sound by themselves take for a muted speaker (GUESS C65)",
+			block[0x260] == 7);
+		CHECK("its PaintWhite and MouseMask are those of an image", classic_get16(block + 0x9DC) == 0xFFFF && classic_get32(block + 0x8D6) == 0xFFFFFFFFu
+			&& classic_get32(block + 0x8DA) == 0);
 		CHECK("an unlisted address of it stays 0", classic_get32(block + 0x1FFC) == 0);
+		CHECK("SoundBase of a PEF process is set to the main sound buffer", classic_lowmem_set_sound_base(block, 0x00A00000u, &err) == CLASSIC_OK
+			&& classic_get32(block + 0x266) == 0x00A00000u);
 		CHECK("a 32-character name of a PEF process is refused", classic_lowmem_fill_process(block,
 			"01234567890123456789012345678901", &err) == CLASSIC_ERR_ARG);
 	}

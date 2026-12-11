@@ -56,6 +56,7 @@ bool _HIWindowIsCompositing(WindowRef window);
 // Content size and origin on the screen (the origin of the top left of the content)
 CGRect _HIWindowGetContentRect(WindowRef window);
 bool _HIWindowControlsActive(WindowRef window);
+SInt16 _HIWindowPortDepth(WindowRef window);
 bool _HIWindowIsShown(WindowRef window);
 // The height of what the frame of the window has above its content (the title bar)
 CGFloat _HIWindowStructureTop(WindowRef window);
@@ -67,6 +68,8 @@ void _HIWindowEndDrawing(WindowRef window, CGContextRef context, CGRect drawn);
 void _HIWindowInvalidateRect(WindowRef window, CGRect rect);
 // Draws now what is invalid (what the update event would do)
 void _HIWindowRenderNow(WindowRef window);
+// Return, Enter, Escape and Command-period click the default and cancel buttons of the window (32-bit)
+bool _HIControlsHandleButtonKey(WindowRef window, UInt32 modifiers, char character);
 // The color of the content's background, NULL for a window that has none (the caller releases it)
 CGColorRef _HIWindowCopyBackgroundColor(WindowRef window);
 void _HIWindowSetBackgroundBrush(WindowRef window, SInt16 brush);

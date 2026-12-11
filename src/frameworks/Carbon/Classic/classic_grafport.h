@@ -106,6 +106,17 @@ struct classic_qd_host {
 	int16_t (*get_ch_extra)(void *ctx, void *port);  /* optional */
 	uint32_t (*get_graf_procs)(void *ctx, void *port);  /* optional */
 	void (*set_graf_procs)(void *ctx, void *port, uint32_t procs_guest);  /* optional */
+	int32_t (*get_rand_seed)(void *ctx);  /* optional: Carbon's seed of Random, which is the global qd.randSeed (GetQDGlobalsRandomSeed) */
+	void (*set_rand_seed)(void *ctx, int32_t seed);  /* optional (SetQDGlobalsRandomSeed) */
+	/* optional: nonzero when the Carbon port is itself the CGrafPort record of Inside Macintosh (a window of the Window Manager, an offscreen
+	   world: the 32-bit QuickDraw keeps the port's state in that record), so that the application uses the port's own address and no
+	   shadow is made for it */
+	int (*is_record)(void *ctx, void *port);
+	/* optional: makes the port draw into the 1-bit image at base (rowBytes bytes a row, in the coordinates of bounds), which stays the
+	   caller's (SetPortBits of classic QuickDraw). *cookie is what the seam keeps for the port (NULL at the first call) and is passed
+	   to dispose_pixels when the port goes. Returns nonzero when the port took the image. */
+	int (*set_port_pixels)(void *ctx, void *port, void **cookie, void *base, uint16_t row_bytes, const struct classic_qd_rect *bounds);
+	void (*dispose_pixels)(void *ctx, void *cookie);
 };
 
 struct classic_qd_state {
@@ -123,6 +134,7 @@ struct classic_grafport_entry {
 	uint8_t *shadow_host, *aux;
 	void *carbon_port;
 	uint8_t is_color, owns_shadow, owns_carbon;
+	void *pixels_cookie;  /* set_port_pixels */
 	struct classic_qd_state base;
 };
 
@@ -133,6 +145,8 @@ struct classic_grafport {
 	struct classic_grafport_entry *entries;
 	size_t count, cap;
 	uint8_t *the_port_slot;  /* optional guest slot for qd.thePort */
+	uint8_t *rand_seed_slot;  /* optional guest slot for qd.randSeed, in step with Carbon's seed around every trap */
+	int32_t rand_seed_base;   /* what the slot and Carbon agreed on at the last sync: a different value in the slot is the 68k's write */
 	void (*sync_entry)(struct classic_grafport *gp, struct classic_grafport_entry *e, int pull);
 };
 
@@ -146,6 +160,9 @@ enum classic_status classic_grafport_init(struct classic_grafport *gp, const str
 void classic_grafport_install(struct classic_grafport *gp);
 void classic_grafport_free(struct classic_grafport *gp);
 void classic_grafport_set_the_port_slot(struct classic_grafport *gp, uint8_t *slot);
+/* qd.randSeed: Random is Carbon's, and a 68k program reads and stores the global (usually `randSeed := TickCount`), so the slot and
+   Carbon's seed are kept equal around every trap: a value the 68k stored is pushed before the call and Carbon's is written back after. */
+void classic_grafport_set_rand_seed_slot(struct classic_grafport *gp, uint8_t *slot);
 void *classic_grafport_to_carbon(struct classic_grafport *gp, const void *shadow_host);
 uint32_t classic_grafport_from_carbon(struct classic_grafport *gp, const void *carbon_port);
 uint32_t classic_grafport_current(struct classic_grafport *gp);
@@ -164,6 +181,9 @@ void classic_OpenCPort(void *port);
 void classic_InitCPort(void *port);
 void classic_CloseCPort(void *port);
 void classic_SetPort(void *port);
+/* SetPortBits(bm): the current GrafPort draws into the BitMap bm (guest address): its portBits becomes bm. The port rectangle does not change
+   (Imaging With QuickDraw, "SetPortBits"). A window or an offscreen world, which is a CGrafPort, keeps its own pixels (Darling's QuickDraw). */
+void classic_SetPortBits(void *bitmap);
 void classic_GetPort(void *port);
 
 #endif

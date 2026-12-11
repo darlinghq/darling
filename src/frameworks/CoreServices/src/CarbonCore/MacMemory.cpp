@@ -49,12 +49,13 @@ static void recordBlockSize(const void* p, long size)
 	blockSizes()[p] = size;
 }
 
-static void forgetBlockSize(const void* p)
+// Returns whether p was a block recorded by this file
+static bool forgetBlockSize(const void* p)
 {
 	if (!p)
-		return;
+		return false;
 	std::lock_guard<std::mutex> guard(g_blockSizesMutex);
-	blockSizes().erase(p);
+	return blockSizes().erase(p) != 0;
 }
 
 // The Memory Manager's result of the last call (MemError)
@@ -168,9 +169,16 @@ Ptr NewPtrClear(long len)
 	return p;
 }
 
+// A pointer that is not a block of this heap (an address inside a block, a block that was disposed of already, a wild address) is not
+// released: the call leaves the heap as it is and sets memWZErr, the result code the Memory Manager documents for operating on
+// a block that is not in use. Handing the address to free() would end the process in the C library's heap check.
 void DisposePtr(Ptr p)
 {
-	forgetBlockSize(p);
+	if (p && !forgetBlockSize(p))
+	{
+		setMemErr(memWZErr);
+		return;
+	}
 	free(p);
 	setMemErr(noErr);
 }

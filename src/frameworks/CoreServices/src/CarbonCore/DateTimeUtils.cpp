@@ -140,16 +140,25 @@ static int64_t daysFromYear1(int64_t year)
 // days from 1 January of year 1 to 1 January 1904, the start of the Mac epoch
 static int64_t daysToEpoch() { return daysFromYear1(1904); }
 
+// The seconds since 1 January 1904 of a date. A month beyond December carries into the following years and the days, hours,
+// minutes and seconds beyond their range carry into the next unit, as plain arithmetic: a day of 32 is a day of the next month.
+static int64_t secondsSince1904(int64_t yearIn, int64_t monthIn, int64_t day, int64_t hour, int64_t minute, int64_t second)
+{
+	int64_t month0 = monthIn - 1;
+	int64_t year = yearIn + (month0 >= 0 ? month0 / 12 : -((11 - month0) / 12));
+	int month = (int) (month0 - (year - yearIn) * 12) + 1;
+	int64_t days = daysFromYear1(year) + daysBeforeMonth(year, month) - daysToEpoch() + (day - 1);
+	return days * 86400 + hour * 3600 + minute * 60 + second;
+}
+
 void DateToSeconds(const DateTimeRec* d, unsigned long* secs)
 {
-	// A month beyond December carries into the following years and the days, hours, minutes and seconds
-	// beyond their range carry into the next unit, as plain arithmetic: a day of 32 is a day of the next month.
-	int64_t month0 = (int64_t) d->month - 1;
-	int64_t year = d->year + (month0 >= 0 ? month0 / 12 : -((11 - month0) / 12));
-	int month = (int) (month0 - (year - d->year) * 12) + 1;
-	int64_t days = daysFromYear1(year) + daysBeforeMonth(year, month) - daysToEpoch() + ((int64_t) d->day - 1);
-	int64_t total = days * 86400 + (int64_t) d->hour * 3600 + (int64_t) d->minute * 60 + d->second;
-	*secs = (unsigned long) (uint32_t) total;
+	*secs = (unsigned long) (uint32_t) secondsSince1904(d->year, d->month, d->day, d->hour, d->minute, d->second);
+}
+
+void LongDateToSeconds(const LongDateRec* lDate, LongDateTime* lSecs)
+{
+	*lSecs = secondsSince1904(lDate->ld.year, lDate->ld.month, lDate->ld.day, lDate->ld.hour, lDate->ld.minute, lDate->ld.second);
 }
 
 void SecondsToDate(unsigned long secs, DateTimeRec* d)

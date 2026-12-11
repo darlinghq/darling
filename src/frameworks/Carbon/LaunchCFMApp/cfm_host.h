@@ -21,6 +21,11 @@ enum cfm_resfork_status { CFM_RESFORK_OPENED, CFM_RESFORK_NONE, CFM_RESFORK_FAIL
 
 /* Any function of the process: to be cast to its real type before a call */
 typedef void (*cfm_routine)(void);
+/* Result of preparing a 68k native stub for a CFM-68K code/tvect import (m68k-classic C4).
+   On CFM_M68K_STUB_CALLBACK, *stub_address receives the 0-based callback parameter index. CFM_M68K_STUB_HOOKED: the engine
+   numbers its native stubs for a serve hook, so it has none left for imports. */
+enum cfm_m68k_stub_status { CFM_M68K_STUB_OK = 0, CFM_M68K_STUB_UNKNOWN, CFM_M68K_STUB_MEMORY, CFM_M68K_STUB_CALLBACK,
+	CFM_M68K_STUB_HOOKED };
 
 struct cfm_host {
 	void *ctx;
@@ -43,6 +48,9 @@ struct cfm_host {
 	uint32_t (*call)(void *ctx, uint32_t tvect, uint32_t arg);
 	/* Arranges for the routine at tvect to be called, with no argument, when the process exits normally. */
 	void (*at_exit)(void *ctx, uint32_t tvect);
+	/* The same for a CFM-68K termination routine, which is called with m68k_call, not call. cfm_run uses it for a fragment of that
+	   architecture when it is set, and at_exit otherwise (a host that runs one architecture). */
+	void (*at_exit_m68k)(void *ctx, uint32_t tvect);
 	/* The guest address of an entry for the bridge routine (cfm_bridge.h): a guest call to it must run
 	   cfm_bridge_call (which runs routine->fn) with the call's r3 to r10 and return its result in r3. Nonzero if the
 	   host has it. May be NULL in a host that has no routines. */
@@ -56,6 +64,11 @@ struct cfm_host {
 	   GetResource and Get1Resource find what is in it. On CFM_RESFORK_FAILED, err holds a sentence (at most cap bytes). May be
 	   NULL in a host that has no Resource Manager; the launch then goes on with no resource file. */
 	enum cfm_resfork_status (*open_resource_file)(void *ctx, const char *path, int data_fork, char *err, size_t cap);
+	/* Opens the resource file at path (a data fork resource file) without making it the current resource file: Darling's System
+	   resources (cfm_resfork.h, cfm_system_resources_open). The launcher calls it before open_resource_file, so that the file
+	   ends up after the application's in the resource chain. On CFM_RESFORK_FAILED, err holds a sentence. May be NULL in a host
+	   that has no Resource Manager. */
+	enum cfm_resfork_status (*open_system_resources)(void *ctx, const char *path, char *err, size_t cap);
 	/* Nonzero if call runs the routine on the 68k engine (cfm_m68k.h) instead of the PowerPC thunk, which is what a CFM-68K
 	   fragment needs: cfm_prepare refuses one for a host that has 0 here. One host runs one kind of fragment. */
 	int runs_m68k;
@@ -70,6 +83,36 @@ struct cfm_host {
 	   system's global variables do (no memory can be mapped at those addresses). Nonzero on success. May be NULL in a host
 	   that cannot serve such a window; the launch then goes on without one. */
 	int (*register_lowmem)(void *ctx, uint32_t backing, uint32_t length);
+	/* For DARLING_PPC_TRACE=calls (cfm_trace.h): the guest address of a thunk that traces the calls of the function at address, which
+	   PEF code imports as name from library, and calls it. Nonzero on success; 0 leaves the import untraced. May be NULL. */
+	int (*trace_wrap)(void *ctx, const char *library, const char *name, uint32_t address, uint32_t *wrapped);
+	/* Has the Window Manager call observer with the front of its list of windows (a WindowPtr, 0 for none), now and each time the
+	   order or the set of windows changes, from whatever thread changed it; observer must not call the Window Manager. Nonzero on
+	   success. May be NULL in a host that has no Window Manager. */
+	int (*observe_windows)(void *ctx, void (*observer)(uint32_t front));
+	/* From now on map places regions at the low end of the address space, from 4 MiB up, as for a 68000 (a classic application that
+	   runs with 24-bit addressing reaches no more than 16 MiB). Called before the first map of the application. May be NULL. */
+	void (*place_low)(void *ctx);
+	/* Allocates or reuses a 68k native stub (ILLEGAL word) for a CFM-68K code/tvect import (library, symbol) backed
+	   by target_address (from lookup, or 0 when routine != NULL). May be NULL if the host does not resolve CFM-68K
+	   imports (m68k-classic C4). */
+	enum cfm_m68k_stub_status (*m68k_stub)(void *ctx, const char *library, const char *symbol,
+		uint32_t target_address, const struct cfm_bridge_routine *routine, uint32_t *stub_address);
+	/* Context and entry point for CFM-68K calls on single- or dual-architecture hosts (m68k-classic C4). */
+	void *m68k_ctx;
+	uint32_t (*m68k_call)(void *ctx, uint32_t tvect, uint32_t arg);
 };
+
+/* The window ports of a classic application are the main display's memory (Imaging With QuickDraw, "The PixMap Record"): their
+   pixel maps start at the display's first pixel, so that a program that writes pixels directly finds a window's at its position on
+   the screen. Called by the launch of every classic application that is not limited to 24-bit addressing, which the display's
+   memory (above 16 MiB) is out of the reach of. */
+static inline void cfm_host_window_ports_on_screen(const struct cfm_host *host)
+{
+	void (*set)(int) = (void (*)(int))host->find_routine(host->ctx, "_QDSetWindowPortsOnScreen");
+
+	if (set != NULL)
+		set(1);
+}
 
 #endif

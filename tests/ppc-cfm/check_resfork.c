@@ -120,6 +120,90 @@ static void test_bare(void)
 	}
 }
 
+/* An AppleDouble header file (RFC 1740) of len bytes in b: a Finder info entry (9) and, if fork_len is not 0, a resource fork
+   entry (2) of fork_len bytes after it, whose offset is moved by shift (to make one that lies outside the file) */
+static size_t appledouble(uint8_t *b, uint32_t magic, const uint8_t *fork, uint32_t fork_len, uint32_t shift)
+{
+	uint16_t count = fork_len ? 2 : 1;
+	size_t at = 26 + 12 * count, i;
+	uint32_t desc[2][3] = { { 9, (uint32_t)at, 32 }, { 2, (uint32_t)at + 32 + shift, fork_len } };
+
+	memset(b, 0, at + 32 + fork_len);
+	for (i = 0; i < 4; i++)
+		b[i] = (uint8_t)(magic >> (24 - 8 * i));
+	b[5] = 2;  /* version 2 */
+	b[24] = 0;
+	b[25] = (uint8_t)count;
+	for (i = 0; i < count; i++) {
+		unsigned k;
+
+		for (k = 0; k < 3; k++) {
+			uint8_t *d = b + 26 + 12 * i + 4 * k;
+
+			d[0] = (uint8_t)(desc[i][k] >> 24); d[1] = (uint8_t)(desc[i][k] >> 16);
+			d[2] = (uint8_t)(desc[i][k] >> 8); d[3] = (uint8_t)desc[i][k];
+		}
+	}
+	memcpy(b + at + 32, fork, fork_len);
+	return at + 32 + fork_len;
+}
+
+static void test_appledouble(void)
+{
+	static const uint8_t fork[20] = { 0, 0, 1, 0, 0, 0, 1, 4, 'R', 'E', 'S', 'F' };
+	uint8_t b[256];
+	char app[TMP_PATH], sidecar[TMP_PATH], err[120] = "";
+	struct cfm_host h;
+	size_t len;
+
+	setenv("TMPDIR", tmp_dir, 1);
+	tmp_write("dblapp", NULL, 0, app);
+	len = appledouble(b, 0x00051607u, fork, sizeof fork, 0);
+	tmp_write("dblapp.rsrc", b, len, sidecar);
+	new_host(&h, CFM_RESFORK_NONE);
+	fake.sidecar_answer = CFM_RESFORK_OPENED;
+	CHECK("an AppleDouble .rsrc sidecar gives its resource fork entry, as a data-fork resource file in a temporary file",
+		cfm_resfork_open(app, NULL, &h, err, sizeof err) == CFM_RESFORK_OPENED && fake.calls == 2
+		&& strcmp(fake.path, sidecar) != 0 && fake.data_fork == 1 && fake.seen_length == sizeof fork
+		&& memcmp(fake.seen, fork, sizeof fork) == 0);
+	CHECK("and the temporary file is gone again", files_in(tmp_dir) == 2);
+	new_host(&h, CFM_RESFORK_NONE);
+	fake.sidecar_answer = CFM_RESFORK_NONE;
+	CHECK("an AppleDouble resource fork that is not a resource file is a failure",
+		cfm_resfork_open(app, NULL, &h, err, sizeof err) == CFM_RESFORK_FAILED
+		&& strcmp(err, "the resource fork in the AppleDouble .rsrc sidecar file is not a resource file") == 0);
+
+	len = appledouble(b, 0x00051600u, fork, sizeof fork, 0);
+	tmp_write("dblapp.rsrc", b, len, sidecar);
+	new_host(&h, CFM_RESFORK_NONE);
+	fake.sidecar_answer = CFM_RESFORK_OPENED;
+	CHECK("so does an AppleSingle one", cfm_resfork_open(app, NULL, &h, err, sizeof err) == CFM_RESFORK_OPENED
+		&& fake.calls == 2 && fake.seen_length == sizeof fork && memcmp(fake.seen, fork, sizeof fork) == 0);
+
+	len = appledouble(b, 0x00051607u, fork, 0, 0);
+	tmp_write("dblapp.rsrc", b, len, sidecar);
+	new_host(&h, CFM_RESFORK_NONE);
+	fake.sidecar_answer = CFM_RESFORK_OPENED;
+	CHECK("an AppleDouble sidecar with no resource fork entry is no fork, and nothing is opened",
+		cfm_resfork_open(app, NULL, &h, err, sizeof err) == CFM_RESFORK_NONE && fake.calls == 1);
+
+	len = appledouble(b, 0x00051607u, fork, sizeof fork, 8);
+	tmp_write("dblapp.rsrc", b, len, sidecar);
+	new_host(&h, CFM_RESFORK_NONE);
+	CHECK("a resource fork entry that runs past the end of the file is a failure",
+		cfm_resfork_open(app, NULL, &h, err, sizeof err) == CFM_RESFORK_FAILED && fake.calls == 1
+		&& strcmp(err, "the AppleDouble .rsrc sidecar file ends inside an entry") == 0);
+
+	b[25] = 200;  /* more descriptors than the file holds */
+	tmp_write("dblapp.rsrc", b, len, sidecar);
+	new_host(&h, CFM_RESFORK_NONE);
+	CHECK("so is an entry count larger than the descriptors in the file",
+		cfm_resfork_open(app, NULL, &h, err, sizeof err) == CFM_RESFORK_FAILED && fake.calls == 1);
+	unlink(app);
+	unlink(sidecar);
+	unsetenv("TMPDIR");
+}
+
 static void test_carried(void)
 {
 	struct cfm_host h;
@@ -182,11 +266,50 @@ static void test_carried(void)
 		cfm_resfork_open("/the/app", &file, &h, err, sizeof err) == CFM_RESFORK_OPENED && strncmp(fake.path, "/tmp/LaunchCFMApp-", 18) == 0);
 }
 
+static struct { unsigned calls; char path[TMP_PATH]; enum cfm_resfork_status answer; } sys;
+
+static enum cfm_resfork_status fake_system(void *ctx, const char *path, char *err, size_t cap)
+{
+	(void)ctx;
+	sys.calls++;
+	snprintf(sys.path, sizeof sys.path, "%s", path);
+	if (sys.answer == CFM_RESFORK_FAILED)
+		snprintf(err, cap, "the fake refuses the System file");
+	return sys.answer;
+}
+
+static void test_system(void)
+{
+	struct cfm_host h;
+	char err[100] = "";
+
+	memset(&h, 0, sizeof h);
+	CHECK("a host with no Resource Manager has no System resources, and no complaint",
+		cfm_system_resources_open("/sys/file", &h, err, sizeof err) == CFM_RESFORK_NONE && err[0] == 0);
+	h.open_system_resources = fake_system;
+	memset(&sys, 0, sizeof sys);
+	sys.answer = CFM_RESFORK_OPENED;
+	CHECK("the host is asked to open the path it was given, once, and the file is opened",
+		cfm_system_resources_open("/sys/file", &h, err, sizeof err) == CFM_RESFORK_OPENED && sys.calls == 1
+		&& strcmp(sys.path, "/sys/file") == 0);
+	CHECK("the fixed path is the Resources directory of the Carbon framework",
+		strcmp(CFM_SYSTEM_RESOURCES_PATH, "/System/Library/Frameworks/Carbon.framework/Versions/A/Resources/ClassicSystem.rsrc") == 0);
+	sys.answer = CFM_RESFORK_NONE;
+	CHECK("a file that is not there is none, with a sentence that names it",
+		cfm_system_resources_open("/sys/file", &h, err, sizeof err) == CFM_RESFORK_NONE && strstr(err, "/sys/file is not there") != NULL);
+	sys.answer = CFM_RESFORK_FAILED;
+	CHECK("a refusal is a failure with the host's sentence",
+		cfm_system_resources_open("/sys/file", &h, err, sizeof err) == CFM_RESFORK_FAILED
+		&& strcmp(err, "the fake refuses the System file") == 0);
+}
+
 int main(void)
 {
 	tmp_init("cfm_resfork");
 	test_bare();
+	test_appledouble();
 	test_carried();
+	test_system();
 	tmp_cleanup();
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;

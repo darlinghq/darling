@@ -29,6 +29,7 @@
 #include <math.h>
 #include <string.h>
 #include "HIThemeData.h"
+#include "HIThemeMonochrome.h"
 
 #ifndef paramErr
 #define paramErr (-50)
@@ -207,6 +208,13 @@ static Color accentTop(void) { return rgba(0.42, 0.71, 0.99, 1); }
 static Color accentBottom(void) { return rgba(0.10, 0.50, 0.97, 1); }
 static Color accentBorder(void) { return rgba(0.05, 0.36, 0.85, 1); }
 
+// The look of menus: flat colours and a 22 point bar, measured on macOS 10.14.4 (light appearance, blue accent;
+// black-box, tier 2, the values the AppKit menus of darling-cocotron #999 use): the menu background is the sRGB
+// grey 246, the menu bar sRGB 251, 252, 251, the highlight of an item or of a menu bar title sRGB 0, 86, 217, text
+// black at 84.7% (white when highlighted, black at 24.7% when disabled), a separator a black line at 13.8%.
+static Color menuBackground(void) { return rgba(246.0 / 255, 246.0 / 255, 246.0 / 255, 1); }
+static Color menuHighlight(void) { return rgba(0, 86.0 / 255, 217.0 / 255, 1); }
+
 static Color faceTop(ThemeDrawState state)
 {
 	if (isPressedState(state)) return gray(0.86);
@@ -281,7 +289,7 @@ OSStatus GetThemeMenuTitleExtra(SInt16 *outWidth, Boolean inIsSquished)
 {
 	if (outWidth == NULL)
 		return paramErr;
-	*outWidth = inIsSquished ? 10 : 18;
+	*outWidth = inIsSquished ? 10 : 22;
 	return noErr;
 }
 
@@ -1349,8 +1357,8 @@ OSStatus HIThemeDrawMenuBarBackground(const HIRect *inBounds, const HIThemeMenuB
 	localBegin(inContext, inBounds, inOrientation);
 	CGRect r = CGRectMake(0, 0, inBounds->size.width, inBounds->size.height);
 	Boolean inactive = inDrawInfo->state == kThemeMenuBarInactive;
-	fillGradientRect(inContext, r, gray(inactive ? 0.97 : 0.95), gray(inactive ? 0.94 : 0.88));
-	drawLine(inContext, 0, r.size.height - 0.5, r.size.width, r.size.height - 0.5, gray(0.7), 1);
+	setFill(inContext, inactive ? rgba(246.0 / 255, 246.0 / 255, 246.0 / 255, 1) : rgba(251.0 / 255, 252.0 / 255, 251.0 / 255, 1));
+	CGContextFillRect(inContext, r);
 	localEnd(inContext);
 	return noErr;
 }
@@ -1362,11 +1370,12 @@ OSStatus HIThemeDrawMenuTitle(const HIRect *inMenuBarRect, const HIRect *inTitle
 	SInt16 extra;
 	GetThemeMenuTitleExtra(&extra, (inDrawInfo->attributes & kHIThemeMenuTitleDrawCondensed) != 0);
 	if (outLabelRect != NULL)
-		*outLabelRect = CGRectMake(inTitleRect->origin.x + extra / 2 - 1, inTitleRect->origin.y, inTitleRect->size.width - (extra - 2), inTitleRect->size.height);
+		*outLabelRect = CGRectMake(inTitleRect->origin.x + extra / 2, inTitleRect->origin.y, inTitleRect->size.width - extra, inTitleRect->size.height);
 	if (inDrawInfo->state == kThemeMenuSelected)
 	{
 		localBegin(inContext, inTitleRect, inOrientation);
-		fillGradientRect(inContext, CGRectMake(0, 0, inTitleRect->size.width, inTitleRect->size.height), accentTop(), accentBottom());
+		setFill(inContext, menuHighlight());
+		CGContextFillRect(inContext, CGRectMake(0, 0, inTitleRect->size.width, inTitleRect->size.height));
 		localEnd(inContext);
 	}
 	return noErr;
@@ -1393,11 +1402,8 @@ OSStatus HIThemeDrawMenuBackground(const HIRect *inMenuRect, const HIThemeMenuDr
 	CGRect bg = menuBackgroundRect(inMenuRect);
 	localBegin(inContext, &bg, inOrientation);
 	CGRect r = CGRectMake(0, 0, bg.size.width, bg.size.height);
-	setFill(inContext, rgba(0.95, 0.95, 0.95, 0.97));
+	setFill(inContext, menuBackground());
 	CGContextFillRect(inContext, r);
-	setStroke(inContext, rgba(0, 0, 0, 0.25));
-	CGContextSetLineWidth(inContext, 1);
-	CGContextStrokeRect(inContext, CGRectInset(r, 0.5, 0.5));
 	localEnd(inContext);
 	return noErr;
 }
@@ -1415,18 +1421,21 @@ OSStatus HIThemeDrawMenuItem(const HIRect *inMenuRect, const HIRect *inItemRect,
 	CGRect r = CGRectMake(0, 0, inItemRect->size.width, inItemRect->size.height);
 	if (!(inItemDrawInfo->itemType & kThemeMenuItemNoBackground))
 	{
-		if (inItemDrawInfo->state == kThemeMenuSelected)
-			fillGradientRect(inContext, r, accentTop(), accentBottom());
-		else
-		{
-			setFill(inContext, rgba(0.95, 0.95, 0.95, 1));
-			CGContextFillRect(inContext, r);
-		}
+		setFill(inContext, inItemDrawInfo->state == kThemeMenuSelected ? menuHighlight() : menuBackground());
+		CGContextFillRect(inContext, r);
 	}
 	if ((inItemDrawInfo->itemType & 0xff) == kThemeMenuItemHierarchical)
 	{
-		Color col = inItemDrawInfo->state == kThemeMenuSelected ? gray(1) : (inItemDrawInfo->state == kThemeMenuDisabled ? rgba(0, 0, 0, 0.3) : rgba(0, 0, 0, 0.8));
-		fillArrow(inContext, r.size.width - 6, r.size.height / 2, r.size.width - 11, r.size.height / 2, 3.5, col);
+		// the submenu arrow is 8 wide and 10 high and its tip is 13 points from the right edge of the item
+		Color col = inItemDrawInfo->state == kThemeMenuSelected ? gray(1) : (inItemDrawInfo->state == kThemeMenuDisabled ? rgba(0, 0, 0, 0.247) : rgba(0, 0, 0, 0.847));
+		CGFloat tip = r.size.width - 13, mid = r.size.height / 2;
+		setFill(inContext, col);
+		CGContextBeginPath(inContext);
+		CGContextMoveToPoint(inContext, tip - 8, mid - 5);
+		CGContextAddLineToPoint(inContext, tip, mid);
+		CGContextAddLineToPoint(inContext, tip - 8, mid + 5);
+		CGContextClosePath(inContext);
+		CGContextFillPath(inContext);
 	}
 	localEnd(inContext);
 	return noErr;
@@ -1437,8 +1446,9 @@ OSStatus HIThemeDrawMenuSeparator(const HIRect *inMenuRect, const HIRect *inItem
 	if (inMenuRect == NULL || inItemRect == NULL || inItemDrawInfo == NULL || inContext == NULL)
 		return paramErr;
 	localBegin(inContext, inItemRect, inOrientation);
-	CGFloat y = floor(inItemRect->size.height / 2) + 0.5;
-	drawLine(inContext, 0, y, inItemRect->size.width, y, rgba(0, 0, 0, 0.2), 1);
+	// one point wide, on the boundary between two rows of pixels: both rows are painted at half strength
+	CGFloat y = floor(inItemRect->size.height / 2);
+	drawLine(inContext, 0, y, inItemRect->size.width, y, rgba(0, 0, 0, 0.138), 1);
 	localEnd(inContext);
 	return noErr;
 }
@@ -1655,6 +1665,277 @@ OSStatus HIThemeDrawTitleBarWidget(const HIRect *inContRect, const HIThemeWindow
 }
 
 // ---------------------------------------------------------------------------
+// The monochrome form (IsThemeInColor() false)
+//
+// The parts of the standard controls as Inside Macintosh's Control Manager
+// chapters describe them on a black and white screen: outlines, a 50% gray
+// pattern for the gray area of a scroll bar, black for what is highlighted.
+// Everything is drawn in whole pixels with antialiasing off, so that a port of
+// one bit gets these pixels and no others.
+// ---------------------------------------------------------------------------
+
+#ifndef __LP64__
+// A theme draws in color unless the port has one bit per pixel: a pixel of one bit is black or white whatever the
+// device, and the theme's shades of gray would become white there. (The description of IsThemeInColor() gives no
+// depth; this is the conservative reading: deeper ports keep the colors.)
+Boolean IsThemeInColor(SInt16 inDepth, Boolean inIsColorDevice)
+{
+	(void) inIsColorDevice;
+	return inDepth > 1;
+}
+#endif
+
+static void monoBegin(CGContextRef c)
+{
+	CGContextSaveGState(c);
+	CGContextSetShouldAntialias(c, false);
+}
+
+static void monoFill(CGContextRef c, CGFloat x, CGFloat y, CGFloat w, CGFloat h, Boolean black)
+{
+	if (w <= 0 || h <= 0)
+		return;
+	setFill(c, gray(black ? 0 : 1));
+	CGContextFillRect(c, CGRectMake(x, y, w, h));
+}
+
+static void monoFrame(CGContextRef c, CGRect r)
+{
+	monoFill(c, r.origin.x, r.origin.y, r.size.width, 1, true);
+	monoFill(c, r.origin.x, r.origin.y + r.size.height - 1, r.size.width, 1, true);
+	monoFill(c, r.origin.x, r.origin.y, 1, r.size.height, true);
+	monoFill(c, r.origin.x + r.size.width - 1, r.origin.y, 1, r.size.height, true);
+}
+
+// Fills the pixels of a rectangle that are black in QuickDraw's 50% gray pattern (black ones true) or white in it,
+// with black or white. The phase follows the pixels of the bitmap the context draws in (row 0 at its top), so that
+// adjacent areas of a pattern meet without a seam.
+static void monoPattern(CGContextRef c, CGRect r, Boolean blackOnes, Boolean black)
+{
+	CGAffineTransform m = CGContextGetCTM(c);
+	size_t height = CGBitmapContextGetHeight(c);
+	int x0 = (int) floor(r.origin.x), y0 = (int) floor(r.origin.y);
+	int x1 = x0 + (int) r.size.width, y1 = y0 + (int) r.size.height;
+	Boolean any = false;
+
+	for (int y = y0; y < y1; y++)
+		for (int x = x0; x < x1; x++)
+		{
+			CGPoint d = CGPointApplyAffineTransform(CGPointMake(x + 0.5, y + 0.5), m);
+			long dx = (long) floor(d.x), dy = (long) floor(d.y);
+			if (height != 0)
+				dy = (long) height - 1 - dy;
+			Boolean blackHere = ((dx + dy) & 1) == 0;
+			if (blackHere == blackOnes)
+			{
+				CGContextAddRect(c, CGRectMake(x, y, 1, 1));
+				any = true;
+			}
+		}
+	if (any)
+	{
+		setFill(c, gray(black ? 0 : 1));
+		CGContextFillPath(c);
+	}
+}
+
+// How far in from the side the row j (counted from the nearer of the top and bottom) of a rounded rectangle starts
+static int monoCornerInset(int j, int radius)
+{
+	if (j >= radius)
+		return 0;
+	double d = radius - j - 0.5;
+	return radius - (int) floor(sqrt((double) radius * radius - d * d) + 0.5);
+}
+
+// A rectangle with corners rounded to a radius in pixels (a circle when the radius is half its size): the inside
+// filled with black or white (fill 1 or 0, -1 for none), then the outline in black when frame is true.
+static void monoRoundRect(CGContextRef c, CGRect r, int radius, int fill, Boolean frame)
+{
+	int x = (int) r.origin.x, y = (int) r.origin.y, w = (int) r.size.width, h = (int) r.size.height;
+
+	if (w <= 0 || h <= 0)
+		return;
+	if (radius > w / 2)
+		radius = w / 2;
+	if (radius > h / 2)
+		radius = h / 2;
+	for (int row = 0; row < h; row++)
+	{
+		int j = row < h - 1 - row ? row : h - 1 - row;
+		int inset = monoCornerInset(j, radius);
+
+		if (fill >= 0)
+			monoFill(c, x + inset, y + row, w - 2 * inset, 1, fill != 0);
+		if (!frame)
+			continue;
+		if (j == 0)
+		{
+			monoFill(c, x + inset, y + row, w - 2 * inset, 1, true);
+			continue;
+		}
+		// The outline of a side reaches to where the row nearer the edge starts, so that it has no gaps
+		int outer = monoCornerInset(j - 1, radius) - 1;
+		int run = (outer > inset ? outer : inset) - inset + 1;
+		monoFill(c, x + inset, y + row, run, 1, true);
+		monoFill(c, x + w - inset - run, y + row, run, 1, true);
+	}
+}
+
+// The arrow of a scroll bar pointing up, as an outline and filled (when its part is pressed)
+static const char *const kMonoArrowOutline[] = {
+	".....#.....",
+	"....#.#....",
+	"...#...#...",
+	"..#.....#..",
+	".#.......#.",
+	"###.....###",
+	"..#.....#..",
+	"..#.....#..",
+	"..#.....#..",
+	"..#######..",
+};
+static const char *const kMonoArrowFilled[] = {
+	".....#.....",
+	"....###....",
+	"...#####...",
+	"..#######..",
+	".#########.",
+	"###########",
+	"..#######..",
+	"..#######..",
+	"..#######..",
+	"..#######..",
+};
+enum { kMonoArrowWidth = 11, kMonoArrowHeight = 10 };
+
+// Draws a picture of rows ('#' black, '.' white) pointing up, turned: 0 up, 1 down, 2 left, 3 right, in the middle of a box
+static void monoGlyph(CGContextRef c, CGRect box, const char *const *rows, int width, int height, int turn)
+{
+	Boolean across = turn >= 2;
+	int gw = across ? height : width, gh = across ? width : height;
+	int x0 = (int) box.origin.x + ((int) box.size.width - gw) / 2;
+	int y0 = (int) box.origin.y + ((int) box.size.height - gh) / 2;
+
+	for (int row = 0; row < height; row++)
+		for (int col = 0; col < width; col++)
+		{
+			int x, y;
+
+			switch (turn)
+			{
+				case 1: x = col; y = height - 1 - row; break;
+				case 2: x = row; y = col; break;
+				case 3: x = height - 1 - row; y = col; break;
+				default: x = col; y = row; break;
+			}
+			monoFill(c, x0 + x, y0 + y, 1, 1, rows[row][col] == '#');
+		}
+}
+
+void _HIThemeDimMonochrome(CGContextRef inContext, const HIRect *inRect)
+{
+	if (inContext == NULL || inRect == NULL)
+		return;
+	monoBegin(inContext);
+	monoPattern(inContext, CGRectIntegral(*inRect), false, false);
+	CGContextRestoreGState(inContext);
+}
+
+OSStatus _HIThemeDrawMonochromeButton(const HIRect *inBounds, const HIThemeButtonDrawInfo *inDrawInfo, CGContextRef inContext, HIRect *outLabelRect)
+{
+	if (inBounds == NULL || inDrawInfo == NULL || inContext == NULL)
+		return paramErr;
+
+	CGRect r = CGRectIntegral(*inBounds);
+	CGFloat x = r.origin.x, y = r.origin.y, w = r.size.width, h = r.size.height;
+	Boolean pressed = isPressedState(inDrawInfo->state);
+	Boolean on = inDrawInfo->value != kThemeButtonOff, mixed = inDrawInfo->value == kThemeButtonMixed;
+	CGRect label = r;
+
+	monoBegin(inContext);
+	switch (inDrawInfo->kind)
+	{
+		case kThemePushButton:
+		case kThemePushButtonNormal:
+		case kThemePushButtonSmall:
+		case kThemePushButtonMini:
+		{
+			// A rounded rectangle; while it is pressed, black with its title in white
+			int radius = (int) h / 2 < 8 ? (int) h / 2 : 8;
+
+			monoRoundRect(inContext, r, radius, pressed ? 1 : 0, true);
+			label = CGRectInset(r, 2, 1);
+			break;
+		}
+		case kThemeCheckBox:
+		case kThemeCheckBoxSmall:
+		case kThemeCheckBoxMini:
+		{
+			// A square of 12 pixels at the left, with an X when it is on, a dash when mixed, a second outline when pressed
+			CGRect box = CGRectMake(x, y + floor((h - 12) / 2), 12, 12);
+
+			monoFill(inContext, box.origin.x, box.origin.y, 12, 12, false);
+			monoFrame(inContext, box);
+			if (pressed)
+				monoFrame(inContext, CGRectInset(box, 1, 1));
+			if (mixed)
+				monoFill(inContext, box.origin.x + 3, box.origin.y + 5, 6, 2, true);
+			else if (on)
+				for (int i = 1; i < 11; i++)
+				{
+					monoFill(inContext, box.origin.x + i, box.origin.y + i, 1, 1, true);
+					monoFill(inContext, box.origin.x + 11 - i, box.origin.y + i, 1, 1, true);
+				}
+			label = CGRectMake(x + 17, y, w > 17 ? w - 17 : 0, h);
+			break;
+		}
+		case kThemeRadioButton:
+		case kThemeRadioButtonSmall:
+		case kThemeRadioButtonMini:
+		{
+			// A circle of 12 pixels at the left, with a black dot when it is on, a second outline when pressed
+			CGRect box = CGRectMake(x, y + floor((h - 12) / 2), 12, 12);
+
+			monoRoundRect(inContext, box, 6, 0, true);
+			if (pressed)
+				monoRoundRect(inContext, CGRectInset(box, 1, 1), 5, -1, true);
+			if (mixed)
+				monoFill(inContext, box.origin.x + 3, box.origin.y + 5, 6, 2, true);
+			else if (on)
+				monoRoundRect(inContext, CGRectInset(box, 3, 3), 3, 1, false);
+			label = CGRectMake(x + 17, y, w > 17 ? w - 17 : 0, h);
+			break;
+		}
+		case kThemePopupButton:
+		case kThemePopupButtonNormal:
+		case kThemePopupButtonSmall:
+		case kThemePopupButtonMini:
+		{
+			// A box with a shadow of one pixel at its right and bottom and a black triangle pointing down at its right
+			CGRect box = CGRectMake(x, y, w - 1, h - 1);
+
+			monoFill(inContext, box.origin.x, box.origin.y, box.size.width, box.size.height, false);
+			monoFrame(inContext, box);
+			monoFill(inContext, x + w - 1, y + 2, 1, h - 2, true);
+			monoFill(inContext, x + 2, y + h - 1, w - 2, 1, true);
+			CGFloat tx = x + w - 1 - 5 - 11, ty = y + floor((h - 1 - 6) / 2);
+			for (int i = 0; i < 6; i++)
+				monoFill(inContext, tx + i, ty + i, 11 - 2 * i, 1, true);
+			label = CGRectMake(x + 4, y + 1, w - 1 - 4 - 18 > 0 ? w - 1 - 4 - 18 : 0, h - 3);
+			break;
+		}
+		default:
+			CGContextRestoreGState(inContext);
+			return paramErr;
+	}
+	CGContextRestoreGState(inContext);
+	if (outLabelRect != NULL)
+		*outLabelRect = label;
+	return noErr;
+}
+
+// ---------------------------------------------------------------------------
 // Tracks: scroll bars, sliders and progress bars
 //
 // The geometry is computed in the coordinate space of the track bounds (the
@@ -1675,6 +1956,7 @@ typedef struct {
 	CGFloat travel;   // distance the thumb can move along the track
 	Boolean hasThumb;
 	Boolean hasArrows;
+	Boolean mono;     // the scroll bar of the monochrome form
 } TrackLayout;
 
 // Rectangle taking its position and size across the track from "cross" and its start and length along it from the arguments.
@@ -1715,6 +1997,13 @@ static OSStatus layoutTrack(const HIThemeTrackDrawInfo *info, TrackLayout *L)
 			L->hasArrows = !(info->attributes & kThemeTrackNoScrollBarArrows);
 			break;
 		}
+		case kHIThemeMonochromeScrollBar:
+			// As thick as its bounds, without shadows
+			L->scrollBar = true;
+			L->mono = true;
+			thickness = h ? r.size.height : r.size.width;
+			L->hasArrows = !(info->attributes & kThemeTrackNoScrollBarArrows);
+			break;
 		case kThemeSliderMedium:
 		case kThemeSliderSmall:
 		case kThemeSliderMini:
@@ -1797,7 +2086,31 @@ static OSStatus layoutTrack(const HIThemeTrackDrawInfo *info, TrackLayout *L)
 		fraction = (CGFloat) (v - info->min) / range;
 	}
 
-	if (L->scrollBar)
+	if (L->mono)
+	{
+		// The arrows are boxes as long as the bar is thick at its two ends; the thumb is a square as thick as the bar,
+		// which moves between them and lies over their inner lines at the ends of its travel.
+		CGFloat end = start + length;
+		CGFloat trackStart = L->hasArrows ? start + thickness - 1 : start;
+		CGFloat trackEnd = L->hasArrows ? end - thickness + 1 : end;
+		if (trackEnd < trackStart)
+			trackEnd = trackStart;
+		L->track = alongRect(cross, h, trackStart, trackEnd - trackStart);
+		L->groove = L->track;
+		if (L->hasArrows)
+		{
+			L->arrowA = alongRect(cross, h, start, thickness);
+			L->arrowB = alongRect(cross, h, end - thickness, thickness);
+		}
+		CGFloat trackLen = trackEnd - trackStart;
+		L->hasThumb = (info->attributes & kThemeTrackShowThumb) != 0 && info->enableState == kThemeTrackActive && trackLen >= thickness;
+		L->travel = trackLen > thickness ? trackLen - thickness : 0;
+		CGFloat thumbPos = floor(L->travel * fraction + 0.5);
+		L->thumb = alongRect(cross, h, trackStart + thumbPos, thickness);
+		L->pageA = alongRect(cross, h, trackStart, thumbPos);
+		L->pageB = alongRect(cross, h, trackStart + thumbPos + thickness, trackLen - thumbPos - thickness);
+	}
+	else if (L->scrollBar)
 	{
 		// Distance of the arrow buttons from the end of the bar, and their length.
 		static const CGFloat arrowAFromEnd[2] = { 44, 34 }, arrowALen[2] = { 27, 21 };
@@ -1883,6 +2196,48 @@ static CGRect toLocal(CGRect r, CGRect frame, HIThemeOrientation o)
 	return out;
 }
 
+// The scroll bar of the monochrome form: the outline; while the bar is active, the arrows (filled while pressed) in boxes
+// at its ends, the track between them in the 50% gray pattern and the thumb, white in an outline. An inactive bar is
+// its outline with white inside (and so is a disabled one); one with nothing to scroll has its arrows and a white track.
+static void paintMonoScrollBar(CGContextRef c, const HIThemeTrackDrawInfo *info, const TrackLayout *L, CGRect frame, HIThemeOrientation o)
+{
+	Boolean h = L->horizontal, inverted = o == kHIThemeOrientationInverted;
+	Boolean active = info->enableState == kThemeTrackActive;
+	Boolean arrows = L->hasArrows && (active || info->enableState == kThemeTrackNothingToScroll);
+	CGRect whole = toLocal(L->body, frame, o);
+
+	monoBegin(c);
+	monoFill(c, whole.origin.x, whole.origin.y, whole.size.width, whole.size.height, false);
+	monoFrame(c, whole);
+	if (arrows)
+	{
+		UInt8 press = info->trackInfo.scrollbar.pressState;
+		Boolean pressedA = (press & (kThemeLeftInsideArrowPressed | kThemeLeftOutsideArrowPressed)) != 0;
+		Boolean pressedB = (press & (kThemeRightInsideArrowPressed | kThemeRightOutsideArrowPressed)) != 0;
+		CGRect a = toLocal(L->arrowA, frame, o), b = toLocal(L->arrowB, frame, o);
+
+		monoFrame(c, a);
+		monoFrame(c, b);
+		// The arrow at the start of the bar points to the start: left, or up (down in an inverted frame)
+		monoGlyph(c, CGRectInset(a, 1, 1), pressedA ? kMonoArrowFilled : kMonoArrowOutline, kMonoArrowWidth, kMonoArrowHeight,
+			h ? 2 : (inverted ? 1 : 0));
+		monoGlyph(c, CGRectInset(b, 1, 1), pressedB ? kMonoArrowFilled : kMonoArrowOutline, kMonoArrowWidth, kMonoArrowHeight,
+			h ? 3 : (inverted ? 0 : 1));
+	}
+	if (active)
+	{
+		CGRect track = toLocal(L->track, frame, o);
+		monoPattern(c, CGRectInset(track, 1, 1), true, true);
+	}
+	if (L->hasThumb)
+	{
+		CGRect thumb = toLocal(L->thumb, frame, o);
+		monoFill(c, thumb.origin.x, thumb.origin.y, thumb.size.width, thumb.size.height, false);
+		monoFrame(c, thumb);
+	}
+	CGContextRestoreGState(c);
+}
+
 OSStatus HIThemeDrawTrack(const HIThemeTrackDrawInfo *inDrawInfo, const HIRect *inGhostRect, CGContextRef inContext, HIThemeOrientation inOrientation)
 {
 	if (inDrawInfo == NULL || inContext == NULL)
@@ -1898,7 +2253,9 @@ OSStatus HIThemeDrawTrack(const HIThemeTrackDrawInfo *inDrawInfo, const HIRect *
 	Boolean disabled = inDrawInfo->enableState == kThemeTrackDisabled || inDrawInfo->enableState == kThemeTrackNothingToScroll;
 	Boolean h = L.horizontal;
 
-	if (L.scrollBar)
+	if (L.mono)
+		paintMonoScrollBar(inContext, inDrawInfo, &L, frame, inOrientation);
+	else if (L.scrollBar)
 	{
 		CGRect whole = toLocal(L.body, frame, inOrientation);
 		fillGradientRect(inContext, whole, gray(0.97), gray(0.94));

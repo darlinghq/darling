@@ -39,6 +39,9 @@ void classic_mirror_attach_qd(struct classic_mirror *m, struct classic_grafport 
 void classic_mirror_before(struct classic_mirror *m)
 {
 	const struct classic_carbon *c = m->carbon;
+
+	if (m->mem->zone)  /* the flag bytes the 68k stored into master pointers are the zone's now; the host sees plain addresses */
+		classic_zone_absorb(m->mem->zone);
 	int16_t map = classic_LMGetCurMap(m->lm);
 	uint8_t load = classic_LMGetResLoad(m->lm);
 	uint32_t zone = classic_LMGetTheZone(m->lm);
@@ -67,6 +70,9 @@ void classic_mirror_before(struct classic_mirror *m)
    Carbon ran that stored it directly): it is pushed to Carbon, not overwritten by Carbon's. */
 void classic_mirror_after(struct classic_mirror *m)
 {
+	/* the records of the windows in the application's storage follow Darling's windows (classic_windows.h) */
+	if (classic_alias_count)
+		classic_alias_sync();
 	const struct classic_carbon *c = m->carbon;
 	int16_t map = classic_LMGetCurMap(m->lm);
 	uint8_t load = classic_LMGetResLoad(m->lm);
@@ -109,4 +115,6 @@ void classic_mirror_after(struct classic_mirror *m)
 	}
 	if (m->qd)
 		classic_grafport_after(m->qd);
+	if (m->mem->zone)  /* the 68k sees its master pointers with their flag bytes again */
+		classic_zone_publish(m->mem->zone);
 }

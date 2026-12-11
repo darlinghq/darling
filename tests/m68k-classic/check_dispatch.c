@@ -424,12 +424,12 @@ static void reporting(struct sc *s)
 		return;
 
 	start(s, APP(s), CCR_X_Z_C);
-	PUT(s, APP(s), 0xA913, RTS);  /* _NewWindow: todo */
+	PUT(s, APP(s), 0xA982, RTS);  /* _CloseDialog: todo */
 	run(s);
 	st = s->e.stopped ? &s->e.img.stubs[s->e.stopped] : NULL;
 	sp = reg32(s, R_A(7));
 	CHECK("a todo Toolbox trap ends the run at its stub", !returned(s) && st && st->kind == CLASSIC_STUB_TOOLBOX
-		&& st->status == CLASSIC_STATUS_TODO && !strcmp(st->name, "NewWindow"));
+		&& st->status == CLASSIC_STATUS_TODO && !strcmp(st->name, "CloseDialog"));
 	CHECK("the caller's return address is on the stack and no register changed", rd32(s, sp) == APP(s) + 2 && regs_kept(s, SKIP_A(7)));
 
 	start(s, APP(s), CCR_X_Z_C);
@@ -538,7 +538,7 @@ static void sr_restore(struct sc *s)
 #define ABSENT_TOOLBOX 0xAA5A   /* CFM's _CodeFragmentDispatch slot: marked absent in trap-status.tsv */
 #define UNNAMED_TOOLBOX 0xA819  /* no generated name has Toolbox slot 0x19 */
 #define UNNAMED_OS 0xA037       /* nor OS slot 0x37 */
-#define NEWWINDOW 0xA913        /* todo */
+#define NEWWINDOW 0xA982        /* _CloseDialog: todo */
 #define NEWHANDLE 0xA122        /* darling */
 
 static const char *stub_name(struct sc *s, uint32_t address)
@@ -592,7 +592,7 @@ static void get_availability(struct sc *s)
 	CHECK("so has a Toolbox slot nothing names", rd32(s, CELL(s, 2)) == unimpl);
 	CHECK("so has an OS slot nothing names, the check being the same for both tables", rd32(s, CELL(s, 5)) == unimpl);
 	CHECK("a trap that exists but is not served yet differs from _Unimplemented's address", rd32(s, CELL(s, 3)) != unimpl
-		&& !strcmp(stub_name(s, rd32(s, CELL(s, 3))), "NewWindow"));
+		&& !strcmp(stub_name(s, rd32(s, CELL(s, 3))), "CloseDialog"));
 	CHECK("a served Toolbox trap and a served OS trap are each their own stub", !strcmp(stub_name(s, rd32(s, CELL(s, 4))), "MoveTo")
 		&& !strcmp(stub_name(s, rd32(s, CELL(s, 6))), "NewHandle"));
 	CHECK("D0 is 0 on exit and the condition codes come from it: Z set, N and V and C clear, X kept", rd32(s, CELL(s, 8)) == 0

@@ -6,6 +6,7 @@ set(CarbonCore_SRCS
 	TextUtils.cpp
 	StringCompare.cpp
 	MacMemory.cpp
+	MacRecordHeap.c
 	MacLocales.cpp
 	UnicodeUtilities.cpp
 	Script.cpp
@@ -15,6 +16,7 @@ set(CarbonCore_SRCS
 	FileManager.cpp
 	FileManagerHFS.cpp
 	DateTimeUtils.cpp
+	DateTimeStrings.cpp
 	FixMath.cpp
 	MathLib.cpp
 	ToolUtils.cpp
@@ -36,6 +38,7 @@ set(CarbonCore_SRCS
 	CoreServicesPriv.cpp
 	BackupCore.c
 	MachineExceptions.c
+	LowMem.c
 )
 
 set(DYLIB_COMPAT_VERSION "1.0.0")

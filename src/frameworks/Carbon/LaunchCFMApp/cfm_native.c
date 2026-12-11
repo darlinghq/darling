@@ -1,9 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "cfm_native.h"
 
+#include <limits.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
+#include "cfm_gestalt.h"
 #include "cfm_libmap.h"
 #include "cfm_toolbox.h"
 #include "classic_toolbox.h"
@@ -165,6 +168,18 @@ static int native_vbl_run(void *ctx, uint32_t task, uint32_t proc)
 
 	if (proc == 0)
 		return 1;
+	/* a task that 68K code installed has a 68K routine: it takes the task in A0 (uppVBLProcInfo: register-based, one long in A0) and runs on the
+	   engine, in this process's main thread, between events as the tasks are */
+	if (n->env.m68k != NULL && n->env.m68k->is_68k_task(n->env.m68k->ctx, task)) {
+		static const uint32_t vbl_proc_info = 2u | (((3u | (4u << 2)) << 11));
+		uint32_t result = 0;
+
+		const char *why = n->env.m68k->call_code(n->env.m68k->ctx, proc, vbl_proc_info, args, &result);
+
+		if (why != NULL)
+			fprintf(stderr, "LaunchCFMApp: a vertical retrace task of 68K code stopped: %s\n", why);
+		return why == NULL;
+	}
 	if (!cfm_upp_is_thunk(&n->upp, proc) && !cfm_upp_thunk(&n->upp, proc, &thunk))
 		return 0;
 	native_invoke(n, thunk, args);
@@ -199,6 +214,39 @@ static int native_vbl_timer(void *ctx, int on)
 		n->vbl_timer = NULL;
 	}
 	return 1;
+}
+
+const char *cfm_native_set_default_directory(struct cfm_native *n, const char *app_path)
+{
+	char absolute[PATH_MAX], *slash;
+	size_t length, i;
+	uint8_t *pascal = n->block + BLOCK_SCRATCH;
+
+	if (app_path == NULL || (app_path[0] != '/' && realpath(app_path, absolute) == NULL))
+		return "the application has no path to take its folder from";
+	if (app_path[0] == '/' && strlen(app_path) >= sizeof absolute)
+		return "the path of the application is too long";
+	if (app_path[0] == '/')
+		strcpy(absolute, app_path);
+	slash = strrchr(absolute, '/');
+	if (slash == NULL)
+		return "the application has no folder";
+	if (slash == absolute)
+		slash[1] = '\0';  /* the root */
+	else
+		*slash = '\0';
+	length = strlen(absolute);
+	if (length > 255)
+		return "the folder of the application has a name of more than 255 bytes";
+	pascal[0] = (uint8_t)length;
+	for (i = 0; i < length; i++)
+		pascal[1 + i] = (uint8_t)absolute[i];
+	for (i = 0; i < CFM_TOOLBOX_CARBON_COUNT; i++)
+		if (strcmp(cfm_toolbox_carbon_names[i], "HSetVol") == 0) {
+			((int (*)(const uint8_t *, int, int))n->tb_fn[i])(pascal, 0, 0);
+			return NULL;
+		}
+	return "the Toolbox has no HSetVol";
 }
 
 static uint32_t native_application_name(void *ctx)
@@ -249,6 +297,22 @@ const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, c
 			return n->message;
 		}
 	}
+	{
+		cfm_gestalt_install_fn install = (cfm_gestalt_install_fn)(uintptr_t)find(find_ctx, "NewGestaltValue");
+
+		if (install == NULL) {
+			snprintf(n->message, sizeof n->message, "NewGestaltValue is not in the images of InterfaceLib (the Gestalt answers of a classic program)");
+			return n->message;
+		}
+		if (cfm_gestalt_install(install) != 0) {
+			snprintf(n->message, sizeof n->message, "NewGestaltValue refused a Gestalt answer of a classic program");
+			return n->message;
+		}
+	}
+	if (!cfm_vectors_init(&n->vectors)) {
+		snprintf(n->message, sizeof n->message, "no lock for the transition vectors of Mach-O function pointers");
+		return n->message;
+	}
 	if (!cfm_upp_init(&n->upp, host)) {
 		snprintf(n->message, sizeof n->message, "no routine descriptor pool (the host has no flush, or the lock cannot be made)");
 		return n->message;
@@ -258,7 +322,7 @@ const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, c
 		snprintf(n->message, sizeof n->message, "no guest memory for the zone, the application name and the scratch of the Toolbox calls");
 		return n->message;
 	}
-	_Static_assert(CLASSIC_TB_STUB_AREA_BYTES <= CFM_PAGE_SIZE, "the trap stub area fits a page");
+	_Static_assert(CFM_NATIVE_TRAP_STUBS_AT + CLASSIC_TB_STUB_AREA_BYTES + 2 <= CFM_PAGE_SIZE, "the trap stub area fits a page, after the engine's exception stubs");
 	if (!host->map(host->ctx, CFM_PAGE_SIZE, &n->trap_block, &n->trap_at)) {
 		cfm_upp_destroy(&n->upp);
 		snprintf(n->message, sizeof n->message, "no guest memory for the trap addresses");
@@ -274,7 +338,7 @@ const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, c
 		.application_zone = native_application_zone, .application_name = native_application_name,
 		.system_zone = native_system_zone, .trap_area = native_trap_area, .vbl_timer = native_vbl_timer };
 	n->env = (struct cfm_bridge_env){ .ctx = n, .guest = native_guest, .qd = &n->qd, .init_cursor = native_init_cursor,
-		.upp = &n->upp, .call = native_invoke, .change_port = native_change_port, .the_port_at = &n->the_port_at,
+		.upp = &n->upp, .vectors = &n->vectors, .call = native_invoke, .change_port = native_change_port, .the_port_at = &n->the_port_at,
 		.tb = &n->tb, .host = host, .classic = classic_tb_process() };
 	n->the_port_at = 0;
 	/* the event loop's functions are optional: without them the vertical retrace tasks are installed but never run */
@@ -286,7 +350,7 @@ const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, c
 		size_t count;
 		const struct classic_tb_trap *list = classic_trap_list(&count);
 
-		classic_tb_set_traps(n->env.classic, list, count, list != NULL ? n->trap_at : 0);
+		classic_tb_set_traps(n->env.classic, list, count, list != NULL ? n->trap_at + CFM_NATIVE_TRAP_STUBS_AT : 0);
 	}
 	return NULL;
 }

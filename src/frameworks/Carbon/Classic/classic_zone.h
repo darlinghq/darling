@@ -1,0 +1,127 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Lubos Dolezel */
+/* The application zone of a 68K application that runs with 24-bit addressing: a Memory Manager heap of its own in one
+   region of guest memory below 16 MiB, because a block above 16 MiB cannot be reached by a 24-bit address (classic_mem.h
+   serves the 32-bit applications with Darling's malloc'd handles).
+
+   Sources: Inside Macintosh volume II, "The Memory Manager" (heap zones, relocatable and nonrelocatable blocks, master
+   pointers, locking, purging, compaction, MemError values) and Inside Macintosh: Memory (HGetState, HSetState and the
+   attribute bits). The master pointer of a relocatable block is a long word whose low 24 bits are the block's address and
+   whose high byte holds the flags: bit 7 locked, bit 6 purgeable, bit 5 resource (volume II, "Master Pointers").
+
+   The blocks are kept in a table on the host (an address-ordered array), not in headers in guest memory: the 68K sees the
+   block contents and the master pointers only (GUESS Z1: no program reads the block headers of the original). A block is
+   at least 4 bytes and a multiple of 4. Allocation is first fit; when nothing fits the zone compacts (slides unlocked
+   relocatable blocks down over free space) and then purges purgeable unlocked blocks one at a time, and fails with
+   memFullErr when that is not enough (GUESS Z2: the order inside the documented rules).
+
+   The flags. The 68K sets and clears them with BSET and BCLR on the high byte of a master pointer, so the zone keeps the
+   truth in a table and writes the master pointers out (classic_zone_publish) before 68K code runs and reads the flag bytes
+   back (classic_zone_absorb) when a trap is entered. Between the two, the host sees a master pointer that is the address
+   alone, which is what Darling's Carbon code that dereferences a handle expects. A purged or empty handle's master pointer
+   is NIL, flags included, and its purgeable bit stays in the table (GUESS Z3).
+
+   The master pointer in guest memory always holds the block's address as the zone changes it (a handle made inside a trap is
+   dereferenceable by the host at once); the flag byte is added by publish and taken away by absorb.
+
+   Addresses are guest addresses; the host pointer of one is classic_glue_env's cg_host. A function that fails leaves the
+   Memory Manager error in z->err (0 when it succeeded). */
+#ifndef CLASSIC_ZONE_H
+#define CLASSIC_ZONE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "classic_glue.h"
+
+#define CLASSIC_FLAG_LOCKED 0x80u
+#define CLASSIC_FLAG_PURGEABLE 0x40u
+#define CLASSIC_FLAG_RESOURCE 0x20u
+#define CLASSIC_FLAGS_DEFINED (CLASSIC_FLAG_LOCKED | CLASSIC_FLAG_PURGEABLE | CLASSIC_FLAG_RESOURCE)
+
+/* MemError values (volume II, "Memory Manager Routines") */
+#define CLASSIC_ERR_MEMFULL (-108)
+#define CLASSIC_ERR_NILHANDLE (-109)
+#define CLASSIC_ERR_MEMWZ (-111)
+#define CLASSIC_ERR_MEMPUR (-112)
+#define CLASSIC_ERR_MEMSC (-116)
+#define CLASSIC_ERR_MEMLOCKED (-117)
+
+#define CLASSIC_ZONE_MASTERS 64u  /* master pointers in one MoreMasters block (volume II: 64) */
+
+struct classic_zone_block {
+	uint32_t addr, size;  /* the block's bytes, a multiple of 4 */
+	uint32_t req;         /* the size the program asked for */
+	uint32_t master;      /* a relocatable block's master pointer, else 0 */
+	uint8_t kind;
+};
+
+struct classic_zone_master {
+	uint32_t data;  /* the block's address; 0 for a purged or empty handle */
+	uint8_t flags, used;
+};
+
+struct classic_zone_chunk {
+	uint32_t addr;  /* the 64 master pointers, a nonrelocatable block of the zone */
+	struct classic_zone_master m[CLASSIC_ZONE_MASTERS];
+};
+
+struct classic_zone {
+	const struct classic_glue_env *env;
+	uint32_t base, size, reserve;  /* the region's guest address, the part that is the zone now, the part that is mapped */
+	struct classic_zone_block *blocks;
+	size_t count, cap;
+	struct classic_zone_chunk *chunks;
+	size_t nchunks, cap_chunks;
+	uint32_t pin;  /* a master pointer that compaction and purging leave alone (the block being grown) */
+	int published;  /* the master pointers in guest memory carry their flag bytes (between publish and absorb) */
+	int16_t err;
+};
+
+/* The zone is the size bytes at guest address base of the reserve mapped there (size <= reserve). 1 on success. */
+int classic_zone_init(struct classic_zone *z, const struct classic_glue_env *env, uint32_t base, uint32_t reserve, uint32_t size);
+void classic_zone_free(struct classic_zone *z);
+/* Moves the end of the zone within the reserve (SetApplLimit). 0, with memFullErr, if blocks are above the new end. */
+int classic_zone_resize(struct classic_zone *z, uint32_t size);
+int classic_zone_owns(const struct classic_zone *z, uint32_t address);
+
+/* The new block's address (a handle: its master pointer's address), 0 with z->err set */
+uint32_t classic_zone_new_ptr(struct classic_zone *z, int32_t size, int clear);
+uint32_t classic_zone_new_handle(struct classic_zone *z, int32_t size, int clear);
+uint32_t classic_zone_new_empty_handle(struct classic_zone *z);
+void classic_zone_dispose_ptr(struct classic_zone *z, uint32_t p);
+void classic_zone_dispose_handle(struct classic_zone *z, uint32_t h);
+/* The size, or -1 with z->err set */
+int32_t classic_zone_ptr_size(struct classic_zone *z, uint32_t p);
+int32_t classic_zone_handle_size(struct classic_zone *z, uint32_t h);
+void classic_zone_set_ptr_size(struct classic_zone *z, uint32_t p, int32_t size);
+void classic_zone_set_handle_size(struct classic_zone *z, uint32_t h, int32_t size);
+/* EmptyHandle: frees the block and leaves the handle NIL, purgeable bit kept; ReallocateHandle: gives an empty handle a block */
+void classic_zone_empty_handle(struct classic_zone *z, uint32_t h);
+void classic_zone_reallocate_handle(struct classic_zone *z, uint32_t h, int32_t size);
+/* RecoverHandle: the handle of a relocatable block's address, 0 if it is none */
+uint32_t classic_zone_recover_handle(struct classic_zone *z, uint32_t p);
+
+/* The flags byte (-1 with z->err set for a bad handle), and sets it whole, or the bits of mask to value */
+int classic_zone_get_state(struct classic_zone *z, uint32_t h);
+void classic_zone_set_state(struct classic_zone *z, uint32_t h, uint8_t flags);
+void classic_zone_set_flags(struct classic_zone *z, uint32_t h, uint8_t mask, uint8_t value);
+/* The address a handle holds now (0 for an empty one) */
+uint32_t classic_zone_deref(const struct classic_zone *z, uint32_t h);
+
+void classic_zone_more_masters(struct classic_zone *z);
+/* FreeMem; MaxMem (the largest block after compacting and purging everything that may be purged); CompactMem(need) and
+   PurgeMem(need) return the largest contiguous free block they reach, and stop as soon as it is at least need */
+int32_t classic_zone_free_mem(struct classic_zone *z);
+int32_t classic_zone_max_mem(struct classic_zone *z);
+int32_t classic_zone_compact(struct classic_zone *z, int32_t need);
+int32_t classic_zone_purge(struct classic_zone *z, int32_t need);
+/* ReserveMem: makes a free block of need bytes, by compacting and purging */
+void classic_zone_reserve(struct classic_zone *z, int32_t need);
+
+/* absorb: the flag bytes the 68K stored into the master pointers become the zone's flags and the master pointers become the
+   plain addresses; publish: the master pointers get their flag bytes again. Both before and after every trap. */
+void classic_zone_absorb(struct classic_zone *z);
+void classic_zone_publish(struct classic_zone *z);
+
+#endif

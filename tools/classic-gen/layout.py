@@ -56,6 +56,7 @@ class Types:
     def __init__(self, entries, gone=()):
         self.gone, self.files = set(gone), {e["body"].get("name"): e["file"] for e in entries}
         self.typedef, self.records, self.consts, self.ptrs, self.commons = {}, {}, {}, set(), {}
+        self.funptrs = {}  # the procedure pointer types (funptr entries), by name
         for e in entries:
             b, k = e["body"], e["kind"]
             if k == "typedef":
@@ -65,6 +66,7 @@ class Types:
                 self.records[b["name"]] = (k, {**self.records.get(b["name"], (k, {}))[1], **b})
             elif k == "funptr":
                 self.ptrs.add(b["name"])
+                self.funptrs[b["name"]] = b
             elif k == "common":
                 self.commons[b["name"]] = b["members"]
             elif k == "define":
@@ -163,6 +165,12 @@ class Types:
             return 2, {"boolean": 0, "enum": PASCAL_ENUM1_OFFSET, "byte": 1, "other": PASCAL_BYTE1_OFFSET}[kind], 0
         return (size + size % 2, 0, 0) if size <= 4 else (4, 0, 1)
 
+    def by_reference(self, t):
+        """True for a Pascal argument that is passed as the 4-byte pointer to the caller's copy: a record or array of more than 4
+        bytes (IM Vol. I, I-90). EXTENDED and the converted floating point types are by pointer too, but to a converted value."""
+        base, chain = self.resolve(t)
+        return self.slot(t)[2] == 1 and not {*chain, base} & EXTENDED_NAMES
+
     def layout(self, t, power=False):
         """(size, alignment) of type spelling t; power selects natural PowerPC alignment."""
         t = self.resolve(t)[0]
@@ -236,6 +244,21 @@ class Types:
     def is_data_pointer(self, t):
         """True for a pointer to data. A procedure pointer (ProcPtr, a funptr) is not: it holds code."""
         return self.resolve(t)[0].endswith("*")
+
+    def member(self, t, name):
+        """(offset, resolved type) of the member called name of record t (a member of a nested record is not looked for)."""
+        kind, body = self.records[self.resolve(t)[0]]
+        for m, _, _, off in self.places(kind, body, body.get("align") == "power"):
+            if m.get("name") == name and "type" in m:
+                return off, self.resolve(m["type"])[0]
+        raise KeyError("%s has no member %s" % (t, name))
+
+    def has_trailing_array(self, t):
+        """True when the last member of record t is an array of one element (Byte[1]): the record is the head of a block that is longer
+        than the record, so a copy of sizeof(record) bytes is not the whole of what a pointer to it points at."""
+        kind, body = self.records[self.resolve(t)[0]]
+        members = list(self.members(body.get("members") or []))
+        return bool(members) and "type" in members[-1] and re.search(r"\[1\]$", members[-1]["type"]) is not None
 
     def pointer_fields(self, t):
         """The data pointers in record t, nested records and every member of a union included, as (offset, path).

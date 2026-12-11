@@ -15,6 +15,19 @@
 #define CLASSIC_APNAME_MAX 31
 /* The system event mask of a new application: the Operating System Event Manager posts mouse-up, mouse-down, key-down,
    auto-key and disk-inserted events (Toolbox Essentials 2-99, SetEventMask): the kinds 1, 2, 3, 5 and 7. GUESS.tsv C41. */
+/* The double-click time and the caret blink time, in ticks, as a new application finds them: the Mouse and General Controls settings
+   decide on a real Mac and the book gives no default (GUESS.tsv C42 and C43). */
+#define CLASSIC_DOUBLE_TIME 32
+#define CLASSIC_CARET_TIME 32
+/* SdVolume (0x260): the speaker volume of the Sound Driver, 0 to 7 (Inside Macintosh volume II, the Sound Driver, GetSoundVol and SetSoundVol;
+   the low-memory global is the one the Sound Driver and the 68k programs that mix sound by themselves read). Darling's own sound output volume
+   is the host's, so the global says full volume, and 0, which such a program takes for a muted speaker, never appears (GUESS.tsv C65). */
+#define CLASSIC_SD_VOLUME 7
+/* The globals that have no documented initial value or a book that gives only the meaning (GUESS.tsv C44): MonkeyLives clear (no test
+   tool is running), the mouse scaling an identity (the position ANDed with an all-ones mask, plus a zero offset) and PaintWhite TRUE (the
+   Window Manager paints a new window's contents white; Inside Macintosh volume I, Window Manager). */
+#define CLASSIC_MOUSE_MASK 0xFFFFFFFFu
+#define CLASSIC_PAINT_WHITE 0xFFFFu
 #define CLASSIC_SYS_EVT_MASK ((1u << 1) | (1u << 2) | (1u << 3) | (1u << 5) | (1u << 7))
 
 enum classic_status classic_lowmem_address(const char *name, uint32_t size, uint32_t *address, struct classic_error *err)
@@ -71,6 +84,15 @@ enum classic_status classic_lowmem_init(struct classic_image *img, const struct 
 	LM32("ROMBase", img->identity);
 	LM32("WindowList", 0);  /* no windows yet */
 	LM16("SysEvtMask", CLASSIC_SYS_EVT_MASK);
+	LM32("DoubleTime", CLASSIC_DOUBLE_TIME);
+	LM32("CaretTime", CLASSIC_CARET_TIME);
+	LM16("monkeylives", 0);
+	LM32("mousemask", CLASSIC_MOUSE_MASK);
+	LM32("mouseoffset", 0);
+	LM16("PaintWhite", CLASSIC_PAINT_WHITE);
+	if (!(p = classic_lowmem_at(img, "SdVolume", 1, err)))
+		return err->status;
+	*p = CLASSIC_SD_VOLUME;
 #undef LM16
 #undef LM32
 	return CLASSIC_OK;
@@ -102,6 +124,25 @@ enum classic_status classic_lowmem_fill_process(uint8_t *block, const char *app_
 	if (!(p = block_global(block, "SysEvtMask", 2, err)))
 		return err->status;
 	classic_put16(p, CLASSIC_SYS_EVT_MASK);
+	if (!(p = block_global(block, "SdVolume", 1, err)))
+		return err->status;
+	*p = CLASSIC_SD_VOLUME;
+	if (!(p = block_global(block, "mousemask", 4, err)))
+		return err->status;
+	classic_put32(p, CLASSIC_MOUSE_MASK);
+	if (!(p = block_global(block, "PaintWhite", 2, err)))
+		return err->status;
+	classic_put16(p, CLASSIC_PAINT_WHITE);
+	return CLASSIC_OK;
+}
+
+enum classic_status classic_lowmem_set_sound_base(uint8_t *block, uint32_t buffer, struct classic_error *err)
+{
+	uint8_t *p = block_global(block, "SoundBase", 4, err);
+
+	if (p == NULL)
+		return err->status;
+	classic_put32(p, buffer);
 	return CLASSIC_OK;
 }
 

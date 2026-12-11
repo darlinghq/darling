@@ -10,6 +10,33 @@
 #include "classic_internal.h"
 #include "emu_m68k.h"
 
+#ifdef CLASSIC_LATE_BIND
+/* LaunchCFMApp links no framework: Darling's functions are found by name when first called (classic_late.h). */
+#include "classic_late.h"
+
+CLASSIC_LATE(uint32_t, TickCount, (void), ())
+CLASSIC_LATE(uint8_t, Button, (void), ())
+CLASSIC_LATE(uint8_t, StillDown, (void), ())
+CLASSIC_LATE(uint8_t, WaitMouseUp, (void), ())
+CLASSIC_LATE_VOID(GetMouse, (void *where), (where))
+CLASSIC_LATE_VOID(GetKeys, (uint32_t *keys), (keys))
+CLASSIC_LATE(int16_t, PostEvent, (int16_t code, uint32_t message), (code, message))
+CLASSIC_LATE_VOID(FlushEvents, (uint16_t which, uint16_t stop), (which, stop))
+CLASSIC_LATE(uint8_t, GetNextEvent, (uint16_t mask, void *event), (mask, event))
+CLASSIC_LATE(uint8_t, EventAvail, (uint16_t mask, void *event), (mask, event))
+CLASSIC_LATE(int32_t, CFRunLoopRunInMode, (const void *mode, double seconds, uint8_t returnAfterSourceHandled),
+	(mode, seconds, returnAfterSourceHandled))
+
+static const void *default_mode(void)
+{
+	static const void *const *mode;
+
+	if (!mode)
+		mode = classic_glue_import_data("kCFRunLoopDefaultMode");
+	return mode ? *mode : NULL;
+}
+#define kCFRunLoopDefaultMode default_mode()
+#else
 /* Darling's functions (HIToolbox ClassicEvents.c, CarbonCore OSUtils.cpp), declared here as the generated glue declares what it calls. */
 extern uint32_t TickCount(void);
 extern uint8_t Button(void);
@@ -26,6 +53,7 @@ extern uint8_t EventAvail(uint16_t mask, void *event);
    CFStringRef kCFRunLoopDefaultMode. The host tests define both. */
 extern const void *kCFRunLoopDefaultMode;
 extern int32_t CFRunLoopRunInMode(const void *mode, double seconds, uint8_t returnAfterSourceHandled);
+#endif
 
 /* Event kinds (Toolbox Essentials 2-79) and the result code of PostEvent. */
 enum { MOUSE_DOWN = 1, MOUSE_UP = 2, KEY_DOWN = 3, KEY_UP = 4, AUTO_KEY = 5, DISK_EVT = 7 };
@@ -141,6 +169,14 @@ void ClassicSystemClick(void *event, void *window)
 uint8_t ClassicSystemEdit(int16_t command)
 {
 	(void)command;
+	return 0;
+}
+
+/* Inside Macintosh Volume I, Desk Manager: OpenDeskAcc answers the reference number of the accessory's driver, or 0 when the
+   accessory cannot be opened. Darling has no desk accessories, so no name can be opened. */
+int16_t ClassicOpenDeskAcc(const void *name)
+{
+	(void)name;
 	return 0;
 }
 

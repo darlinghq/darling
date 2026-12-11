@@ -57,7 +57,7 @@ static std::mutex g_hfsLock;
 static std::string g_defaultDirectoryPath;                   // set by HSetVol; the working directory until then
 static std::map<uint32_t, std::string> g_fileIDs;           // file IDs handed out, to find the files again
 
-static std::string defaultDirectory()
+std::string hfsDefaultDirectory()
 {
 	std::lock_guard<std::mutex> lock(g_hfsLock);
 	if (!g_defaultDirectoryPath.empty())
@@ -92,7 +92,7 @@ static OSErr baseDirectory(SInt16 vRefNum, SInt32 dirID, std::string& path)
 {
 	if (dirID == 0)
 	{
-		path = defaultDirectory();
+		path = hfsDefaultDirectory();
 		return noErr;
 	}
 	if (dirID == fsRtDirID)
@@ -1154,7 +1154,7 @@ OSErr HGetVol(StringPtr volName, FSVolumeRefNum* vRefNum, SInt32* dirID)
 	if (vRefNum)
 		*vRefNum = kBootVolumeRefNum;
 	if (dirID)
-		*dirID = (SInt32) directoryNodeID(defaultDirectory());
+		*dirID = (SInt32) directoryNodeID(hfsDefaultDirectory());
 	return noErr;
 }
 
@@ -2021,6 +2021,27 @@ OSErr FSIterateForks(const FSRef* ref, CatPositionRec* forkIterator, HFSUniStr25
 	forkIterator->initialize = 1;
 	forkIterator->priv[0] = (SInt16) (slot + 1);
 	return noErr;
+}
+
+// The volume of the file an open fork belongs to.
+OSErr GetVRefNum(FSIORefNum fileRefNum, FSVolumeRefNum* vRefNum)
+{
+	if (!vRefNum)
+		return paramErr;
+	// (0 would make FSGetForkCBInfo iterate over the open forks instead)
+	if (fileRefNum == 0)
+		return fnOpnErr;
+
+	FSRef ref;
+	OSErr err = FSGetForkCBInfo(fileRefNum, 0, nullptr, nullptr, nullptr, &ref, nullptr);
+	if (err != noErr)
+		return err;
+
+	FSCatalogInfo info;
+	err = FSGetCatalogInfo(&ref, kFSCatInfoVolume, &info, nullptr, nullptr, nullptr);
+	if (err == noErr)
+		*vRefNum = info.volume;
+	return err;
 }
 
 // Describes an open fork: the one that desiredRefNum names or, with 0, the next of the open forks after

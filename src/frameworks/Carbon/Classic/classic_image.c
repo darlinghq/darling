@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "classic_addressing.h"
 #include "classic_internal.h"
 
 enum classic_status classic_fail(struct classic_error *err, enum classic_status status, const char *fmt, ...)
@@ -84,7 +85,6 @@ enum classic_status classic_build_image(const struct classic_host *host, const s
 		return classic_fail(err, CLASSIC_ERR_ARG, "the host seam and the options must be complete");
 	if (opt->model < CLASSIC_MODEL_68000 || opt->model > CLASSIC_MODEL_68040 || opt->model % 10)
 		return classic_fail(err, CLASSIC_ERR_ARG, "%d is not a 68k model the engine runs", (int)opt->model);
-	out->address_limit = opt->model < CLASSIC_MODEL_68020 ? 1ull << 24 : 1ull << 32;  /* 24 address bits before the 68020 */
 	if (classic_kind(opt->res, &kind, err))
 		return err->status;
 	if (kind == CLASSIC_KIND_PPC)
@@ -93,6 +93,12 @@ enum classic_status classic_build_image(const struct classic_host *host, const s
 		return classic_cfm68k_build(out, opt, err);
 	if (classic_read_size(host, opt->res, out, err) || classic_read_code0(opt->res, &code0, err))
 		return err->status;
+	if (classic_addressing_choose(opt->model, out->size_found, out->size_flags, opt->addressing, &out->addr24, err))
+		return err->status;
+	/* 24 address bits before the 68020, and for an application that is not 32-bit clean on a later one */
+	out->address_limit = out->addr24 ? 1ull << 24 : 1ull << 32;
+	if (out->addr24 && host->low)
+		host->low(host->ctx);
 	if (classic_map(host, out->address_limit, CLASSIC_LOWMEM_SIZE, &out->lowmem, err) || classic_build_traps(host, opt->model, out, err)
 		|| classic_build_world(host, opt, &code0, out, err))
 		return err->status;

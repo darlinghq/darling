@@ -667,6 +667,47 @@ def itl4_checks(res):
     check("itl4 0: whitespace table: blank and tab (IM: Text p. B-50)", (wl, ents) == (ws_len, [b" ", b"\t"]), (wl, ents))
 
 
+def dlog_checks(res):
+    # 'DLOG' format: IM Macintosh Toolbox Essentials, Dialog Manager, "Dialog Resources": boundsRect (8 bytes), procID,
+    # visible + filler, goAway + filler, refCon (4), item list ID, Pascal title; the IDs are putDlgID and getDlgID (IM Files,
+    # Standard File Package). The sizes are GUESS (DLOG-1 in PROVENANCE.md).
+    for rid, name, bottom in ((-3999, "putDlgID", 176), (-4000, "getDlgID", 162)):
+        n, _, d = res[("DLOG", rid)]
+        want = struct.pack(">4hh4Bih", 0, 0, bottom, 348, 1, 1, 0, 0, 0, 0, rid) + b"\0\0"
+        check("DLOG %d: name %s" % (rid, name), n == name, n)
+        check("DLOG %d: %d bytes" % (rid, len(want)), len(d) == len(want), len(d))
+        check("DLOG %d: rect, dBoxProc, visible, no close box, refCon 0, DITL ID %d, empty title" % (rid, rid), d == want, d.hex())
+
+
+def font_checks(res):
+    # 'FOND' (IM Text, "The Font Family ('FOND') Resource": a 52-byte family record, then the association table: the number of
+    # entries minus 1 and entries of size, style, resource ID) and 'NFNT' (IM Text, "The Bitmapped Font ('NFNT') Resource": 13
+    # integers, the strike, the location table and the offset/width table, each of lastChar - firstChar + 3 words). The system
+    # font is family 0 (IM Text, Font Manager) at 12 points (the size of the menus, IM volume I, Menu Manager). PROVENANCE.md FONT-1.
+    n, _, fond = res[("FOND", 0)]
+    check("FOND 0: name Ark Pixel", n == "Ark Pixel", n)
+    check("FOND 0: family ID 0", struct.unpack(">h", fond[2:4])[0] == 0)
+    check("FOND 0: one association, 12 points plain, NFNT 12", fond[52:] == struct.pack(">hhhh", 0, 12, 0, 12), fond[52:].hex())
+    _, _, d = res[("NFNT", 12)]
+    (font_type, first, last, wid_max, kern_max, n_descent, rect_w, rect_h, ow_loc, ascent, descent, leading,
+     row_words) = struct.unpack(">13h", d[:26])
+    count = last - first + 3
+    loc_at = 26 + 2 * row_words * rect_h
+    ow_at = 16 + 2 * ow_loc
+    check("NFNT 12: 1 bit deep, no optional tables", (font_type >> 2) & 3 == 0 and font_type & 3 == 0, hex(font_type))
+    check("NFNT 12: the font rectangle is ascent + descent high", rect_h == ascent + descent and n_descent == -descent)
+    check("NFNT 12: a 16-pixel line (ascent 13, descent 3, leading 0)", (ascent, descent, leading) == (13, 3, 0),
+          (ascent, descent, leading))
+    check("NFNT 12: the tables follow the strike and end the resource", ow_at == loc_at + 2 * count and ow_at + 2 * count == len(d),
+          (loc_at, ow_at, len(d)))
+    ow = struct.unpack(">%dH" % count, d[ow_at:])
+    check("NFNT 12: from kCommandCharCode ($11)", first == 0x11, first)
+    check("NFNT 12: the command, check and diamond marks and the letters have glyphs",
+          all(ow[c - first] != 0xFFFF for c in (0x11, 0x12, 0x13, 0x41, 0x61, 0x80)))
+    check("NFNT 12: no glyph at $F0 (the Apple logo)", last < 0xF0 or ow[0xF0 - first] == 0xFFFF)
+    check("NFNT 12: the offset/width table ends with -1", ow[-1] == 0xFFFF)
+
+
 EXPECTED = {
     "PAT#": ([0], pat_checks),
     "CURS": ([1, 2, 3, 4], curs_checks),
@@ -676,6 +717,9 @@ EXPECTED = {
     "itl1": ([0], itl1_checks),
     "itl2": ([0], itl2_checks),
     "itl4": ([0], itl4_checks),
+    "DLOG": ([-4000, -3999], dlog_checks),
+    "FOND": ([0], font_checks),
+    "NFNT": ([12], lambda res: None),
 }
 
 

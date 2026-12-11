@@ -15,9 +15,9 @@ static const char *const known[] = { "EnableMenuItem", "DisableMenuItem", "Check
 	"GetCurrentScrap", "GetScrapFlavorSize", "GetScrapFlavorData", "PutScrapFlavor", "ClearCurrentScrap", "SetHandleSize",
 	"MemError", "TickCount", "CopyWindowTitleAsCFString", "CFStringGetPascalString", "CFRelease", "DrawDialog",
 	"SetControlData", "InitOpenTransportInContext", "CloseOpenTransportInContext", "OTOpenEndpointInContext", "OTCloseProvider",
-	"OTAllocMemInContext" };
+	"OTAllocMemInContext", "SndSoundManagerVersion", "SPBVersion" };
 enum { CODE_BASE = 0x7000u, I_ENABLE = 0, I_DISABLE, I_CHECK, I_COUNT, I_WINDOW_OF_PORT, I_WINDOW_PORT, I_INVAL, I_VALID, I_PB_FCB, I_TEXTWIDTH,
-	I_CUR_SCRAP, I_SCRAP_SIZE, I_SCRAP_DATA, I_PUT_FLAVOR, I_CLEAR_SCRAP, I_SET_HSIZE, I_MEM_ERROR, I_TICKCOUNT, I_COPY_TITLE, I_PASCAL_STRING, I_CF_RELEASE, I_DRAW_DIALOG, I_SET_CTL_DATA, I_OT_INIT, I_OT_CLOSE, I_OT_OPEN, I_OT_CLOSE_PROV, I_OT_ALLOC };
+	I_CUR_SCRAP, I_SCRAP_SIZE, I_SCRAP_DATA, I_PUT_FLAVOR, I_CLEAR_SCRAP, I_SET_HSIZE, I_MEM_ERROR, I_TICKCOUNT, I_COPY_TITLE, I_PASCAL_STRING, I_CF_RELEASE, I_DRAW_DIALOG, I_SET_CTL_DATA, I_OT_INIT, I_OT_CLOSE, I_OT_OPEN, I_OT_CLOSE_PROV, I_OT_ALLOC, I_SND_VERSION, I_SPB_VERSION };
 enum { SCRAP_REF = 0x5C5C0001, SCRAP_TYPE = 0x54455854 /* 'TEXT' */ };
 #define NO_TYPE_ERR 0xFFFFFF9Au
 enum { FCB_SIZE = 62, FCB_AT_IOREFNUM = 24, FCB_AT_IOFCBVREFNUM = 52 };
@@ -136,6 +136,13 @@ static uint32_t fake_call(void *ctx, uint32_t code, const uint32_t args[CFM_INVO
 			return 0xFFFFF01Du;
 		return f->flavor_err;
 	}
+	if (code == CODE_BASE + 16 * I_SND_VERSION || code == CODE_BASE + 16 * I_SPB_VERSION) {
+		/* a Mach-O routine returns a structure in memory at the address in r3, and returns that address */
+		static const uint8_t sound[4] = { 0x03, 0x30, 0x80, 0x00 }, input[4] = { 0x01, 0x10, 0x80, 0x02 };
+
+		memcpy(fake_guest(ctx, args[0], 4), code == CODE_BASE + 16 * I_SND_VERSION ? sound : input, 4);
+		return args[0];
+	}
 	if (code == CODE_BASE + 16 * I_MEM_ERROR)
 		return 0xABCD0000u | (uint16_t)f->mem_err;
 	if (code == CODE_BASE + 16 * I_COPY_TITLE) {
@@ -229,6 +236,39 @@ static int one_call(const struct rig *g, unsigned i, uint32_t a0, uint32_t a1, u
 		if (a[k] != 0)
 			return 0;
 	return a[0] == a0 && a[1] == a1 && a[2] == a2;
+}
+
+/* A routine that returns a NumVersion gives it in r3 to a classic caller, from the structure that Mach-O code returns in memory */
+static void test_struct_results(void)
+{
+	static const struct { const char *name; uint32_t version; } rows[] = {
+		{ "SndSoundManagerVersion", 0x03308000u }, { "SPBVersion", 0x01108002u },
+	};
+	struct rig g;
+	uint32_t result;
+	const char *m;
+	unsigned i;
+
+	for (i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+		rig_init(&g);
+		result = 0xEEEEEEEEu;
+		CHECK("the version is the result, not the address of the structure", call(&g, rows[i].name, 0x77, 0x88, 0, 0, &result) == NULL
+			&& result == rows[i].version);
+		CHECK("Carbon is given a block of four bytes to return the structure in", g.f.call_count == 1 && g.f.calls[0].args[0] == SCRATCH_AT
+			&& g.f.scratch_asked == 1 && g.f.scratch_length == 4);
+		rig_init(&g);
+		g.f.hidden = strcmp(rows[i].name, "SndSoundManagerVersion") == 0 ? I_SND_VERSION : I_SPB_VERSION;
+		m = call(&g, rows[i].name, 0, 0, 0, 0, &result);
+		CHECK("without the Carbon routine it is refused by name", m != NULL && strstr(m, rows[i].name) != NULL && g.f.call_count == 0);
+		rig_init(&g);
+		g.f.scratch_fails = 1;
+		m = call(&g, rows[i].name, 0, 0, 0, 0, &result);
+		CHECK("without memory for the structure it is refused", m != NULL && g.f.call_count == 0);
+		rig_init(&g);
+		g.env.tb = NULL;
+		m = call(&g, rows[i].name, 0, 0, 0, 0, &result);
+		CHECK("an environment without Carbon is refused", m != NULL && strstr(m, rows[i].name) != NULL);
+	}
 }
 
 static void test_menus(void)
@@ -464,7 +504,7 @@ static void test_files(void)
 		&& all_bytes(&g, TYPES, 0xEE, 4) && g.f.call_count == 0);
 	rig_init(&g);
 	fill(&g, GUEST_BASE, 0xEE, 256);
-	CHECK("StandardPutFile cancels", call(&g, "StandardPutFile", 0xF2, 0xF3, REPLY, 0, &result) == NULL
+	CHECK("StandardPutFile cancels", call(&g, "StandardPutFile", 0, 0, REPLY, 0, &result) == NULL
 		&& all_bytes(&g, REPLY, 0, 88) && g.f.mem[REPLY - GUEST_BASE - 1] == 0xEE && g.f.mem[REPLY - GUEST_BASE + 88] == 0xEE
 		&& g.f.call_count == 0);
 	rig_init(&g);
@@ -949,7 +989,7 @@ static void test_table(void)
 {
 	static const char *const names[] = { "PBDTAddAPPLSync", "PBDTAddIconSync", "PBDTFlushSync", "PBDTCloseDown", "GetWTitle", "UpdateDialog", "SystemTask", "SystemClick", "SystemEdit", "CloseDeskAcc", "Delay", "GetScrap", "PutScrap", "ZeroScrap", "EnableItem", "DisableItem", "CheckItem", "CountMItems", "InvalRect", "ValidRect", "GetVRefNum",
 		"OpenDeskAcc", "StandardGetFile", "StandardPutFile", "GetMCInfo", "SetMCInfo", "DisposeMCInfo",
-		"ApplicationZone", "LMGetApplLimit", "LMGetCurApName", "GetDefFontSize", "MeasureText" };
+		"ApplicationZone", "LMGetApplLimit", "LMGetCurApName", "GetDefFontSize", "MeasureText", "SndSoundManagerVersion", "SPBVersion" };
 	unsigned i;
 
 	for (i = 0; i < sizeof names / sizeof names[0]; i++)
@@ -969,7 +1009,7 @@ static void test_carbon_names(void)
 		CHECK(known[i], requested[i] && j < CFM_TOOLBOX_CARBON_COUNT);
 	}
 	/* the names after these are the classic-only calls' (cfm_classic_calls.c); run_classic_tb.c checks that every Carbon name those ask for is in the list */
-	CHECK("the list has no other name but the classic-only calls' (25)", CFM_TOOLBOX_CARBON_COUNT == sizeof known / sizeof known[0] + 25);
+	CHECK("the list has no other name but the classic-only calls' (29)", CFM_TOOLBOX_CARBON_COUNT == sizeof known / sizeof known[0] + 29);
 }
 
 int main(void)
@@ -981,6 +1021,7 @@ int main(void)
 	test_memory_and_text();
 	test_measure_text_largest();
 	test_menus();
+	test_struct_results();
 	test_scrap();
 	test_desk_and_delay();
 	test_title_dialog_control();

@@ -43,6 +43,18 @@ The code of Darling is licensed under [GNU GPL 3.0](https://github.com/darlinghq
 
 The 68k engine that runs classic Mac OS applications builds on [Moira](https://github.com/dirkwhoffmann/Moira), a Motorola 68000 to 68040 emulator by Dirk W. Hoffmann, licensed under the MIT License (its floating-point code includes excerpts of SoftFloat, BSD-3-Clause).
 
+## Sponsors
+
+Darling is made possible in part by our sponsors. Sponsors support the project either financially or by providing access to AI tools, such as LLM subscriptions or usage allowances for our developers.
+
+<p align=center>
+  <a href="https://totalhardwaredomination.uk/" title="Total Hardware Domination">
+    <img alt="Total Hardware Domination (THD Systems)" src="https://darlinghq.org/img/sponsors/thd.png" width="128">
+  </a>
+</p>
+
+Interested in sponsoring Darling? [Support us on Open Collective](https://opencollective.com/darlinghq) or [get in touch on Discord](https://discord.gg/XRD3mQA).
+
 ## Install
 
 Official packages for some distributions are available under [releases](https://github.com/darlinghq/darling/releases).
@@ -131,6 +143,11 @@ Congratulations, you have just compiled and run your own Hello world application
 
 #### Opening files from the Linux desktop
 
+The GUI package adds Finder (Darling) and System Preferences (Darling) to the Linux applications
+menu. These launchers and the packaged disk-image handler use the default Darling prefix
+(`~/.darling`). For a custom Darling installation outside the desktop's data search path, add
+its `share` directory to `XDG_DATA_DIRS`.
+
 `darling open` opens files of the host in Darling, as `open` does inside it. A disk image is mounted by DiskImageMounter (after you accept its licence agreement, if it has one) and its window is shown in Finder:
 
 ```sh
@@ -165,25 +182,28 @@ lines can be written to `/proc/sys/fs/binfmt_misc/register` as root.
 
 #### Desktop entries for installed apps
 
-`darling-desktop` generates a desktop entry for each `.app` bundle found in a prefix:
+`darling-desktop sync` creates menu entries for the GUI apps registered with LaunchServices in
+the default Darling prefix (`~/.darling`):
 
 ```sh
-$ darling-desktop
+$ darling-desktop sync
 ```
 
-Entries go to `$XDG_DATA_HOME/applications`, or `~/.local/share/applications` when that variable is
-unset. The MIME types are read from the guest's own UTI declarations (CoreTypes.bundle) and each
-app's `CFBundleDocumentTypes`, so an app that declares `public.text` is offered for `text/plain`
-files without a hard-coded list. Re-run the command after installing or removing apps. Use
-`--prefix`, `--app-dir`, `--core-types` or `--output-dir` to override the defaults.
+Re-run sync after installing, moving or removing apps. It uses the running guest, starting it
+if needed, and writes to `$XDG_DATA_HOME/applications` (normally `~/.local/share/applications`).
+Use `darling-desktop clean` to remove its generated entries. Both commands accept `--output-dir`
+and `--prefix`. The latter selects the Darling installation directory. Older scan-based entries
+can be removed manually from the applications directory.
 
-Darling also installs generic desktop entries and shared MIME information for Mach-O executables and
-`.app` bundles, so file managers can offer Darling for them until an app-specific entry is preferred.
-The generated app entries call `darling open -a`, which also works by hand:
+Generated entries start the selected bundle in a new instance. To open a document with a specific
+app, use `darling open -a`:
 
 ```sh
 $ darling open -a TextEdit ~/Documents/notes.txt
 ```
+
+Darling also installs generic desktop entries and shared MIME information for Mach-O executables
+and `.app` bundles so file managers can offer Darling for them.
 
 #### Working with XIP archives
 

@@ -12,6 +12,7 @@
 #include "cfm_mixedmode.h"
 #include "cfm_qd.h"
 #include "cfm_toolbox.h"
+#include "cfm_vectors.h"
 
 enum { CFM_BRIDGE_ARGS = CFM_INVOKE_ARGS };  /* r3 to r10: a bridge routine sees what a cfm_invoke passes */
 
@@ -41,11 +42,16 @@ struct cfm_bridge_env {
 	uint32_t *the_port_at;
 	/* The host that resolved the imports: an adapter (cfm_adapt.h) looks up the Mach-O function it calls through it. */
 	const struct cfm_host *host;
+	/* The transition vectors of the Mach-O function pointers that a routine gives to PEF code (cfm_vectors.h); NULL in an environment
+	   without them, where such a routine refuses */
+	struct cfm_vectors *vectors;
 	/* Darling's Carbon, for the classic calls that map onto it (cfm_toolbox.h); NULL in an environment without them */
 	const struct cfm_toolbox_source *tb;
 	/* The classic layer's state for the classic-only calls (Classic/classic_toolbox.h): the process's one, or a test's; NULL in an
 	   environment without it, where those calls refuse */
 	struct classic_tb *classic;
+	/* The 68K engine's side of Mixed Mode (cfm_mm68k.h), or NULL where there is no engine: a 68K routine is then refused */
+	const struct cfm_mm68k_ops *m68k;
 };
 
 /* Runs the routine for one call: args are r3 to r10; *result is r3 on return, set to args[0] first, so a routine
@@ -68,6 +74,16 @@ struct cfm_bridge_routine {
    thePort is no longer guest memory. */
 const char *cfm_bridge_call(const struct cfm_bridge_env *env, const struct cfm_bridge_routine *routine,
 	const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result);
+
+/* The routine that the thunks of 68K routine descriptors (cfm_mm68k.h) call, in the library "MixedMode": not an import of any program */
+#define CFM_BRIDGE_CALL_68K "__call68k"
+
+/* Calls the routine of the process that serves a classic Toolbox call by its C name (the bridge routine of InterfaceLib, else the
+   function of InterfaceLib's images), as CallUniversalProc of a trap's descriptor does, and as a trap that 68K code executes does.
+   args are r3 to r10. Returns 1 and r3 in *r3; 0 if there is no such routine (nothing was called); -1 with a message in *message if the
+   routine refused. */
+int cfm_bridge_call_named(const struct cfm_bridge_env *env, const char *name, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *r3,
+	const char **message);
 
 /* The routine for the import called name from library, or NULL if there is none */
 const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char *name);

@@ -51,6 +51,12 @@ struct classic_grafport_entry *classic_grafport_find_carbon(struct classic_grafp
 	return NULL;
 }
 
+int classic_grafport_is_record(struct classic_grafport *gp, void *port)
+{
+	return port != NULL && gp->qd->is_record != NULL && gp->qd->is_record(gp->qd->ctx, port)
+		&& (!gp->qd->is_valid_port || gp->qd->is_valid_port(gp->qd->ctx, port));
+}
+
 void classic_grafport_update_slot(struct classic_grafport *gp)
 {
 	if (gp->the_port_slot)
@@ -139,6 +145,8 @@ void classic_grafport_remove(struct classic_grafport *gp, struct classic_grafpor
 
 	if (gp->qd && gp->qd->get_port(gp->qd->ctx) == e->carbon_port)
 		gp->qd->set_port(gp->qd->ctx, NULL);
+	if (e->pixels_cookie && gp->qd && gp->qd->dispose_pixels)
+		gp->qd->dispose_pixels(gp->qd->ctx, e->pixels_cookie);
 	if (e->owns_carbon && e->carbon_port && gp->qd && gp->qd->dispose_port
 		&& (!gp->qd->is_valid_port || gp->qd->is_valid_port(gp->qd->ctx, e->carbon_port)))
 		gp->qd->dispose_port(gp->qd->ctx, e->carbon_port);
@@ -208,6 +216,15 @@ void classic_grafport_set_the_port_slot(struct classic_grafport *gp, uint8_t *sl
 	classic_grafport_update_slot(gp);
 }
 
+void classic_grafport_set_rand_seed_slot(struct classic_grafport *gp, uint8_t *slot)
+{
+	gp->rand_seed_slot = slot;
+	if (slot && gp->qd && gp->qd->get_rand_seed) {
+		gp->rand_seed_base = gp->qd->get_rand_seed(gp->qd->ctx);
+		classic_put32(slot, (uint32_t)gp->rand_seed_base);
+	}
+}
+
 void *classic_grafport_to_carbon(struct classic_grafport *gp, const void *shadow_host)
 {
 	struct classic_grafport_entry *e = gp ? classic_grafport_find_shadow(gp, shadow_host) : NULL;
@@ -228,6 +245,10 @@ uint32_t classic_grafport_current(struct classic_grafport *gp)
 
 	if (!gp || !gp->qd)
 		return 0;
-	e = classic_grafport_find_carbon(gp, gp->qd->get_port(gp->qd->ctx));
+	void *cur = gp->qd->get_port(gp->qd->ctx);
+
+	e = classic_grafport_find_carbon(gp, cur);
+	if (e == NULL && classic_grafport_is_record(gp, cur))
+		return cg_guest(gp->env, cur);
 	return e && (!gp->qd->is_valid_port || gp->qd->is_valid_port(gp->qd->ctx, e->carbon_port)) ? e->shadow_guest : 0;
 }

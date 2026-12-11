@@ -298,8 +298,20 @@ def procinfo(f, ty):
 
 
 # fn=<Darling function>: serve the trap with that function; ptrs=<field>,...: record fields to translate; regs=<register>,...:
-# the argument registers of a trap that only an opaque Executor stub defines (the result is in D0)
-HINTS = ("fn", "ptrs", "regs")
+# the argument registers of a trap that only an opaque Executor stub defines (the result is in D0); sign=ok: the Darling function spells an
+# integer of the same width with the other signedness (a Carbon item index is unsigned where INTEGER is signed), which keeps the bits
+# procs=<argument>,...: the arguments that are procedure pointers to 68k routines (ProcPtr, a UPP): the native function gets a thunk that calls
+# the routine back (classic_callback.h); the thunk's signature and procInfo come from the Multiversal funptr the argument's type names
+# procrec=<argument>:<member>: the argument points at a record (SndDoubleBufferHeader) with a member that is a procedure pointer to a 68k
+# routine (dbhDoubleBack): for the call the member holds a native thunk, as with procs=, and has the 68k routine again afterwards; the
+# record's data pointers are not translated
+# fn24=<function>: the one that an application with 24-bit addressing's trap calls instead (the glue's second table)
+# procif=<argument>:<type argument>:<UPP>,...: the argument is a procedure pointer (of that type) when the integer argument before it says
+# userItem, a handle otherwise (SetDialogItem)
+# procret=ok: the result is a procedure pointer that the application may have given: a thunk is returned as the 68k routine it calls
+# retrec=4: Multiversal gives the 4-byte result as an integer (NumVersion) and Darling's function returns the record, which the ABI returns
+# through a hidden pointer on PowerPC: the glue calls it with a record type of that size
+HINTS = ("fn", "fn24", "ptrs", "regs", "sign", "procs", "procrec", "procif", "procret", "retrec")
 
 
 def read_mapping(path, traps):
@@ -335,6 +347,8 @@ def main(argv=None):
     ap.add_argument("--out", required=True, help="output directory")
     ap.add_argument("--mapping", help="TSV: trap name, absent|classic|darling|todo (committed by G2/L2)")
     ap.add_argument("--glue", help="write the C glue of the darling traps to this file (plan task G2)")
+    ap.add_argument("--late-bind", action="store_true", help="with --glue: call the Darling functions through pointers found at run time by classic_glue_import")
+    ap.add_argument("--mocks", help="with --glue: also write weak host-test stand-ins of the Darling functions the glue calls")
     ap.add_argument("--check", help="with --glue: also write the ppc-slice check of the glue's assumptions to this file")
     ap.add_argument("--check-header", action="append", default=[], help="a Darling header the check includes (repeatable)")
     a = ap.parse_args(argv)
@@ -349,9 +363,11 @@ def main(argv=None):
         t["status"] = mapping.get(t["name"], "unmapped")
     if a.glue:
         try:
-            glue = Glue(ty, hints)
+            glue = Glue(ty, hints, late_bind=a.late_bind, procinfo=lambda f: procinfo(f, ty),
+                        dispatchers={d["name"]: d["selector-location"] for d in disps})
             text = glue.emit(traps)
             check = glue.emit_check(a.check_header) if a.check else None
+            mocks = glue.emit_mocks() if a.mocks else None
         except (GlueError, ValueError) as ex:
             sys.exit("classic-gen: glue: %s" % ex)
         with open(a.glue, "w") as g:
@@ -359,6 +375,9 @@ def main(argv=None):
         if check:
             with open(a.check, "w") as g:
                 g.write(check)
+        if mocks:
+            with open(a.mocks, "w") as g:
+                g.write(mocks)
     one = emit_traps(a.out, traps, inl, disps, ty)
     imps = cfm68k.imports(entries, ty, guessed)
     cfm68k.emit(a.out, imps)

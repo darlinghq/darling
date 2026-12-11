@@ -40,10 +40,12 @@ const char *const cfm_toolbox_carbon_names[] = {
 	"GetCurrentScrap", "GetScrapFlavorSize", "GetScrapFlavorData", "PutScrapFlavor", "ClearCurrentScrap",
 	"SetHandleSize", "MemError", "TickCount",
 	"InitOpenTransportInContext", "CloseOpenTransportInContext", "OTAllocMemInContext", "OTOpenEndpointInContext", "OTCloseProvider",
+	"SndSoundManagerVersion", "SPBVersion",
 	/* the classic-only calls of cfm_classic_calls.c (the classic layer, Classic/classic_toolbox.c, runs them) */
 	"HGetVol", "HSetVol", "FSMakeFSSpec", "FSpOpenDF", "FSpDelete", "FSpGetFInfo", "FSpSetFInfo", "NewPtrClear", "LMSetMemErr", "Gestalt",
 	"FrontWindow", "GetNextWindow", "IsWindowVisible", "GetPortBounds", "RectRgn", "SetPortVisibleRegion", "NewRgn", "DisposeRgn",
 	"GetWindowPortBounds", "GetWindowBounds", "CopyRgn", "OffsetRgn", "InvalWindowRgn", "GetQDGlobalsScreenBits", "NewGWorld",
+	"_HIWindowCalcVis", "_HIWindowCalcVisBehind", "_HIWindowPaintOne", "_HIWindowPaintBehind",
 };
 _Static_assert(sizeof cfm_toolbox_carbon_names / sizeof cfm_toolbox_carbon_names[0] == CFM_TOOLBOX_CARBON_COUNT,
 	"CFM_TOOLBOX_CARBON_COUNT is the number of names");
@@ -90,6 +92,44 @@ static const char *scratch_block(const struct cfm_bridge_env *env, const char *r
 	if (*address == 0 || (*block = env->guest(env->ctx, *address, length)) == NULL)
 		return refusal(routine, "there is no guest memory for ", "the parameters of Darling's Carbon");
 	return NULL;
+}
+
+/* ---- Sound Manager: results that are structures ---- */
+
+/* A NumVersion is four bytes. A classic caller (the PEF calling convention of Mac OS 9) gets a result of four bytes or fewer in r3,
+   but Darling's Carbon is Mach-O code, which returns every structure in memory at the address its caller passes in r3 (Mac OS X
+   ABI Function Call Guide, "Returning Results": composite values are placed at the location pointed to by GPR3). The routine
+   gives Carbon a block of guest memory for the result and returns its four bytes in r3, as the version word: major revision
+   (BCD), minor and bug fix revisions (a nibble each), stage, and non-release revision, from the first byte on. */
+static const char *version_result(const struct cfm_bridge_env *env, const char *routine, uint32_t *result)
+{
+	uint32_t block_address, ignored;
+	uint8_t *block;
+	uint32_t a[CFM_INVOKE_ARGS];
+	const char *m = scratch_block(env, routine, 4, &block_address, &block);
+
+	if (m != NULL)
+		return m;
+	memset(a, 0, sizeof a);
+	a[0] = block_address;
+	m = carbon(env, routine, routine, a, &ignored);
+	if (m == NULL)
+		*result = get32(block);
+	return m;
+}
+
+/* SndSoundManagerVersion(): the version of the Sound Manager */
+CFM_TOOLBOX_ROUTINE(cfm_tb_snd_sound_manager_version)
+{
+	(void)args;
+	return version_result(env, "SndSoundManagerVersion", result);
+}
+
+/* SPBVersion(): the version of the Sound Input Manager */
+CFM_TOOLBOX_ROUTINE(cfm_tb_spb_version)
+{
+	(void)args;
+	return version_result(env, "SPBVersion", result);
 }
 
 /* ---- Menu Manager ---- */
@@ -357,41 +397,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_open_desk_acc)
 	return NULL;
 }
 
-/* StandardGetFile and StandardPutFile answer that the user cancelled: Darling has no Standard File dialog and the
-   Navigation Services that replaced it has no PowerPC slice. Inside Macintosh: Files says the other fields of
-   the reply are valid only if sfGood is TRUE, so the record is all zero (GUESS T6). The record of the book
-   (Pascal TYPE StandardFileReply) with the 2-byte packing of a 68K record: sfGood 0, sfReplacing 1, sfType 2,
-   sfFile 6 (an FSSpec: vRefNum, parID, a Str63, 70 bytes), sfScript 76, sfFlags 78, sfIsFolder 80, sfIsVolume 81,
-   sfReserved1 82, sfReserved2 86, 88 bytes in all. */
-enum { SF_REPLY_SIZE = 88 };
-
-static const char *cancel_reply(const struct cfm_bridge_env *env, const char *routine, uint32_t reply)
-{
-	uint8_t *p;
-
-	if (env->guest == NULL)
-		return refusal(routine, "this environment cannot write guest memory", "");
-	p = env->guest(env->ctx, reply, SF_REPLY_SIZE);
-
-	if (p == NULL)
-		return refusal(routine, "the reply record is not in guest memory", "");
-	memset(p, 0, SF_REPLY_SIZE);
-	return NULL;
-}
-
-/* StandardGetFile(fileFilter, numTypes, typeList, *reply) */
-CFM_TOOLBOX_ROUTINE(cfm_tb_standard_get_file)
-{
-	(void)result;
-	return cancel_reply(env, "StandardGetFile", args[3]);
-}
-
-/* StandardPutFile(prompt, defaultName, *reply) */
-CFM_TOOLBOX_ROUTINE(cfm_tb_standard_put_file)
-{
-	(void)result;
-	return cancel_reply(env, "StandardPutFile", args[2]);
-}
+/* StandardGetFile and StandardPutFile are bridge routines of the classic layer's Standard File Package (cfm_classic_calls.c) */
 
 /* ---- Memory Manager, low-memory globals, Font Manager, QuickDraw text ---- */
 

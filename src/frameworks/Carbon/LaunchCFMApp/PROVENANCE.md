@@ -8,18 +8,20 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
 - `cfm_layout.c`: chapter 8, Table 8-1 (section kinds and protection) and "Section Alignment".
 - `cfm_resolve.c`: chapter 8, Listing 8-4 (imported libraries), Table 8-3 (import symbol classes) and
   chapter 1, Listing 1-1 (library versions); chapter 2, "Transition Vectors"; the register notes cite the
-  Mac OS X ABI Function Call Guide, 32-bit PowerPC.
+  Mac OS X ABI Function Call Guide, 32-bit PowerPC; CFM-68K import routing via `m68k_stub` follows
+  chapter 9 (pp. 9-6 to 9-7, 8-byte `{code, A5}` vectors) and GUESS X8.
 - `cfm_libmap.c` (which Darling images back which CFM library name, GUESS L6 and L13): the library names are the
   ones in the container data of the sample files (`pefimports`, #3204) and in public documentation of the
   classic libraries (the Mac OS 9 split of InterfaceLib); the images and their install names are Darling's own
   CMake files (`darling_ppc_library`, `darling_ppc_framework`); the walk follows `dlsym(3)`. No binary was read.
 - `cfm_launch.c`: chapter 1, "Preparing a Closure" and "Main Symbol" (an application must define a main
   symbol); the 68K refusal follows from "no 68K emulator", not from a document.
-- `cfm_m68k.c` (task C2, the call of a CFM-68K routine on the 68k engine): chapter 5 "Calling conventions" (pp. 5-4 to
-  5-7: arguments right to left, the result pointer after the visible arguments, the callee pops) and chapter 2 (p. 2-13: A1
-  at the second word of the vector, the external entry loads A5), chapter 9 (pp. 9-7, 9-12: the 8-byte vector), chapter 3
-  (p. 3-10: a 68020 or later), as condensed in `src/libpef/CFM68K.md`; the engine's interface is `emu_m68k.h`. GUESS X1 to
-  X5. It needs the review of the owner of this directory (cl-pef) before it lands. No binary was read.
+- `cfm_m68k.c` and `cfm_m68k_marshal.c` (tasks C2 and C4, calling CFM-68K routines and dispatching imported stubs on the 68k engine):
+  chapter 5 "Calling conventions" (pp. 5-4 to 5-7: arguments right to left, the result pointer after the visible arguments,
+  the callee pops), Inside Macintosh Pascal calling conventions (I-90 to I-91), chapter 2 (p. 2-13: A1 at the second word of
+  the vector, the external entry loads A5), chapter 9 (pp. 9-7, 9-12: the 8-byte vector), chapter 3 (p. 3-10: a 68020 or later),
+  and G1b's Multiversal-generated `classic_cfm68k_marshal.h` (supplemented by `Navigation.h`, `Threads.h`, and `cfm_bridge.c`
+  rung 2, GUESS X6); the engine's interface is `emu_m68k.h`. GUESS X1 to X8. No binary was read.
 - `cfm_run.c`: chapter 1, "Preparing a Closure" (steps 5 and 6), "Initialization and Termination Functions"
   and "Main Symbol"; chapter 4, the return value in GPR3 (p.4-17).
 - `cfm_stdclib.c` and `cfm_setjmp.s` (`__setjmp`, `longjmp`, `__C_phase`, `__target_for_exit`): I found no
@@ -126,3 +128,20 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   (Apple's open sources, rung 1) and the SDK headers of the tree; the first adapted import comes from the container data of
   ssheven (`pefimports`). The values of SIG_DFL, SIG_IGN and SIG_ERR are those of `signal(3)`. Choices are GUESS A1 to A5. No
   binary was read or disassembled.
+- `cfm_mm68k.c`, `cfm_m68k.c` (the run loop), `cfm_native_m68k.c`, `cfm_m68k_dyn.c`, `Classic/classic_trapcall.c` (task L5b, Mixed Mode from PowerPC to 68K
+  and back): "Inside Macintosh: PowerPC System Software" chapter 2 (NewRoutineDescriptor, CallUniversalProc, procedure information of
+  the Pascal, C, Think C and register-based conventions, the RoutineDescriptor record and the trap 0xAAFE), "Inside Macintosh: Operating
+  System Utilities", Trap Manager (the trap word, the two tables, the dispatcher's registers and stack, the auto-pop bit), "Inside
+  Macintosh" volume I for the Pascal stack slots, and the register and stack conventions of each trap from the generated trap list
+  (`tools/classic-gen`, from the public Multiversal definitions); the 68K words of the tests are encoded from the instruction formats of
+  the "M68000 Family Programmer's Reference Manual". GUESS M6 to M12. The register conventions of `_MemoryDispatch`
+  (selectors and registers) are from the public "Inside Macintosh: Memory" (Virtual Memory Manager). No binary was read or
+  disassembled; the PowerPC-side findings that fixed the main sound buffer and the structure-result convention came from running the
+  launcher and from the "Mac OS X ABI Function Call Guide" (aggregate returns), and a third-party application's own 68K code was
+  inspected only to find which trap and low-memory global it expected.
+
+- Exp1to3 and Exp1to6 of the Sound Manager (CarbonSound, `src/SoundCompression.cpp`), which an InterfaceLib import reaches through the
+  CarbonSound image of the group (cfm_libmap.c, no bridge routine is needed: the arguments are words and pointers, and PowerPC code
+  calls them as a PowerPC Mach-O function): Inside Macintosh: Sound, "Sound Manager Reference" (the routines, their parameters and
+  the 128-byte state blocks), and the QuickTime developer documentation of the Sound Manager; the decoding is AudioToolbox's
+  AudioConverter. GUESS T23 and T24. No binary was read or disassembled.

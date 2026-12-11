@@ -302,6 +302,14 @@ static void test_vol(void)
 	CHECK("and GetVol answers the volume number", (classic_tb_get_vol(&tb, &env, 0, out, &err), rd16(out) == BOOT));
 	put_pstr(AT(0x80), "Disk");
 	CHECK("SetVol by name", classic_tb_set_vol(&tb, &env, AT(0x80), 0, &err) == NULL && err == 0);
+	put_pstr(AT(0x80), "Disk");
+	ncalls = 0;
+	CHECK("SetVol with the bare volume name that GetVol hands out and a working directory number takes the working directory", classic_tb_set_vol(&tb, &env, AT(0x80), (int16_t)wd, &err) == NULL
+		&& err == 0 && default_dir == 100 && called(0, "HSetVol") && calls[0].args[0] == 0);
+	put_pstr(AT(0x80), "Disk:Folder");
+	ncalls = 0;
+	CHECK("a pathname goes on to HSetVol with the working directory it is relative to", classic_tb_set_vol(&tb, &env, AT(0x80), (int16_t)wd, &err) == NULL
+		&& called(0, "HSetVol") && calls[0].args[0] == AT(0x80) && calls[0].args[2] == 100);
 	put_pstr(AT(0x80), "Other");
 	CHECK("SetVol of a name no volume has is nsvErr", classic_tb_set_vol(&tb, &env, AT(0x80), 0, &err) == NULL && err == -35);
 	CHECK("SetVol with neither is paramErr", classic_tb_set_vol(&tb, &env, 0, 0, &err) == NULL && err == -50);
@@ -397,11 +405,16 @@ static void test_driver(void)
 
 static void test_sf(void)
 {
+	int16_t first, second;
+
 	reset();
-	memset(g_guest(NULL, AT(0x100), 80), 0xEE, 80);
-	CHECK("an SFReply is zeroed, 74 bytes: the user cancelled", classic_tb_sf_reply(&env, AT(0x100)) == NULL && g_guest(NULL, AT(0x100), 1)[0] == 0
-		&& g_guest(NULL, AT(0x100 + 73), 1)[0] == 0 && g_guest(NULL, AT(0x100 + 74), 1)[0] == 0xEE);
-	CHECK("a reply that is not guest memory is refused", classic_tb_sf_reply(&env, 0) != NULL);
+	first = classic_tb_wd_ref(&tb, (int16_t)BOOT, 100, 0);
+	CHECK("the Standard File Package's reference number for a directory is a working directory of the table", first >= CLASSIC_TB_WD_FIRST
+		&& first < 0 && classic_tb_wd_ref(&tb, (int16_t)BOOT, 100, 0) == first);
+	second = classic_tb_wd_ref(&tb, (int16_t)BOOT, 101, 0);
+	CHECK("another directory has another working directory, and another user of the same directory too", second != first
+		&& classic_tb_wd_ref(&tb, (int16_t)BOOT, 100, 7) != first);
+	CHECK("the root directory is the volume reference number", classic_tb_wd_ref(&tb, (int16_t)BOOT, 2, 0) == (int16_t)BOOT);
 }
 
 static void test_sysenv(void)
@@ -550,76 +563,27 @@ static void test_vbl(void)
 
 static void test_windows(void)
 {
-	uint32_t list, i, w = 0x50000000u;
-	unsigned seen = 0;
+	uint32_t list, w = 0x50000000u;
 
 	reset();
 	CHECK("LMGetWindowList is Carbon's FrontWindow, and it is stored in the window where WindowList is", classic_tb_window_list(&tb, &env, &list) == NULL
 		&& list == w && classic_get32(lowmem + 0x9D6) == w && classic_tb_window_list_cached(&tb) == w);
 
+	/* the low-level routines are HIToolbox's: one call each, with the window and the region */
 	ncalls = 0;
 	CHECK("CalcVis of NIL does nothing", classic_tb_calc_vis(&tb, &env, 0) == NULL && ncalls == 0);
-	CHECK("CalcVis of a visible window sets the port's visible region to the port rectangle", classic_tb_calc_vis(&tb, &env, w) == NULL);
-	{
-		int rect = 0, set = 0, dispose = 0;
-
-		for (i = 0; i < ncalls; i++) {
-			rect += strcmp(calls[i].name, "RectRgn") == 0;
-			set += strcmp(calls[i].name, "SetPortVisibleRegion") == 0 && calls[i].args[0] == w + 1;
-			dispose += strcmp(calls[i].name, "DisposeRgn") == 0;
-		}
-		CHECK("(a rectangle made, the region set on the window's port, the region disposed of)", rect == 1 && set == 1 && dispose == 1);
-	}
 	ncalls = 0;
-	classic_tb_calc_vis(&tb, &env, 0x50000010u);
-	{
-		int rect = 0;
-
-		for (i = 0; i < ncalls; i++)
-			rect += strcmp(calls[i].name, "RectRgn") == 0;
-		CHECK("a hidden window gets an empty region: no rectangle", rect == 0);
-	}
+	CHECK("CalcVis is HIToolbox's", classic_tb_calc_vis(&tb, &env, w) == NULL && ncalls == 1 && called(0, "_HIWindowCalcVis")
+		&& calls[0].args[0] == w);
 	ncalls = 0;
-	CHECK("CalcVisBehind does the window and every one behind it", classic_tb_calc_vis_behind(&tb, &env, w, 0) == NULL);
-	for (i = 0; i < ncalls; i++)
-		seen += strcmp(calls[i].name, "SetPortVisibleRegion") == 0;
-	CHECK("(three windows)", seen == 3);
-
+	CHECK("CalcVisBehind is HIToolbox's, with the clobbered region", classic_tb_calc_vis_behind(&tb, &env, w, 0x7770) == NULL && ncalls == 1
+		&& called(0, "_HIWindowCalcVisBehind") && calls[0].args[0] == w && calls[0].args[1] == 0x7770);
 	ncalls = 0;
-	CHECK("PaintOne of NIL does nothing", classic_tb_paint_one(&tb, &env, 0, 0x7770) == NULL && ncalls == 0);
+	CHECK("PaintOne is HIToolbox's, also for NIL (the desktop)", classic_tb_paint_one(&tb, &env, 0, 0x7770) == NULL && ncalls == 1
+		&& called(0, "_HIWindowPaintOne") && calls[0].args[0] == 0 && calls[0].args[1] == 0x7770);
 	ncalls = 0;
-	CHECK("PaintOne of a hidden window does nothing", classic_tb_paint_one(&tb, &env, 0x50000010u, 0) == NULL && ncalls == 1 && called(0, "IsWindowVisible"));
-	ncalls = 0;
-	CHECK("PaintOne with no region invalidates the whole content rectangle", classic_tb_paint_one(&tb, &env, w, 0) == NULL);
-	{
-		int inval = 0;
-
-		for (i = 0; i < ncalls; i++)
-			inval += strcmp(calls[i].name, "InvalWindowRect") == 0 && calls[i].args[0] == w;
-		CHECK("(InvalWindowRect on the window)", inval == 1);
-	}
-	ncalls = 0;
-	CHECK("PaintOne with a region invalidates it in the window's local coordinates", classic_tb_paint_one(&tb, &env, w, 0x7770) == NULL);
-	{
-		int off = 0, inval = 0;
-		uint32_t dh = 0, dv = 0;
-
-		for (i = 0; i < ncalls; i++) {
-			if (strcmp(calls[i].name, "OffsetRgn") == 0) {
-				off++;
-				dh = calls[i].args[1];
-				dv = calls[i].args[2];
-			}
-			inval += strcmp(calls[i].name, "InvalWindowRgn") == 0;
-		}
-		CHECK("(the copy moved by the port's origin less the content's: 6 - 60 and 5 - 50)", off == 1 && inval == 1 && (int32_t)dh == -54 && (int32_t)dv == -45);
-	}
-	ncalls = 0;
-	CHECK("PaintBehind paints the window and every one behind it (the hidden one has nothing)", classic_tb_paint_behind(&tb, &env, w, 0x7770) == NULL);
-	seen = 0;
-	for (i = 0; i < ncalls; i++)
-		seen += strcmp(calls[i].name, "InvalWindowRgn") == 0;
-	CHECK("(two windows are visible)", seen == 2);
+	CHECK("PaintBehind is HIToolbox's", classic_tb_paint_behind(&tb, &env, w, 0x7770) == NULL && ncalls == 1
+		&& called(0, "_HIWindowPaintBehind") && calls[0].args[0] == w && calls[0].args[1] == 0x7770);
 
 	ncalls = 0;
 	CHECK("GetWMgrPort makes the port the first time: a graphics world of the screen's size", classic_tb_get_wmgr_port(&tb, &env, AT(0x500)) == NULL

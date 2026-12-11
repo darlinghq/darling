@@ -35,4 +35,7 @@ static inline struct classic_qd_rect classic_gp_get_rect(const uint8_t *p)
 	};
 }
 
+/* A Carbon port that is its own CGrafPort record for the application (classic_qd_host.is_record), and valid */
+int classic_grafport_is_record(struct classic_grafport *gp, void *port);
+
 #endif

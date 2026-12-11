@@ -1,0 +1,511 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Lubos Dolezel */
+/* Sources: Inside Macintosh: Macintosh Toolbox Essentials, Menu Manager (the routines and "Menu Records"); Multiversal
+   MenuMgr.yaml (MIT) for the trap words and the signatures. */
+#include "classic_menus.h"
+
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "classic_be.h"
+#include "classic_glue.h"
+#include "classic_grafport.h"
+#include "classic_grafport_internal.h"
+#include "classic_internal.h"
+#include "classic_late.h"
+#include "classic_mem.h"
+#include "classic_reshandle.h"
+
+#ifdef CLASSIC_LATE_BIND
+/* A MenuRef, the menu of Darling's Menu Manager, is a pointer here */
+CLASSIC_LATE(void *, NewMenu, (int16_t id, const uint8_t *title), (id, title))
+CLASSIC_LATE_VOID(DisposeMenu, (void *m), (m))
+CLASSIC_LATE_VOID(AppendMenu, (void *m, const uint8_t *data), (m, data))
+CLASSIC_LATE_VOID(AppendResMenu, (void *m, uint32_t type), (m, type))
+CLASSIC_LATE_VOID(InsertResMenu, (void *m, uint32_t type, uint16_t after), (m, type, after))
+CLASSIC_LATE_VOID(InsertMenuItem, (void *m, const uint8_t *text, uint16_t after), (m, text, after))
+CLASSIC_LATE_VOID(DeleteMenuItem, (void *m, uint16_t item), (m, item))
+CLASSIC_LATE_VOID(CalcMenuSize, (void *m), (m))
+CLASSIC_LATE_VOID(GetMenuItemText, (void *m, uint16_t item, uint8_t *text), (m, item, text))
+CLASSIC_LATE_VOID(SetMenuItemText, (void *m, uint16_t item, const uint8_t *text), (m, item, text))
+CLASSIC_LATE_VOID(GetItemCmd, (void *m, uint16_t item, int16_t *cmd), (m, item, cmd))
+CLASSIC_LATE_VOID(SetItemCmd, (void *m, uint16_t item, int16_t cmd), (m, item, cmd))
+CLASSIC_LATE_VOID(GetItemMark, (void *m, uint16_t item, int16_t *mark), (m, item, mark))
+CLASSIC_LATE_VOID(SetItemMark, (void *m, uint16_t item, int16_t mark), (m, item, mark))
+CLASSIC_LATE_VOID(GetItemStyle, (void *m, uint16_t item, uint8_t *style), (m, item, style))
+CLASSIC_LATE_VOID(SetItemStyle, (void *m, uint16_t item, int16_t style), (m, item, style))
+CLASSIC_LATE_VOID(InsertMenu, (void *m, int16_t before), (m, before))
+CLASSIC_LATE_VOID(DeleteMenu, (int16_t id), (id))
+CLASSIC_LATE(void *, GetMenuHandle, (int16_t id), (id))
+CLASSIC_LATE(void *, GetMenu, (int16_t res_id), (res_id))
+CLASSIC_LATE(uint32_t, PopUpMenuSelect, (void *m, int16_t top, int16_t left, int16_t item), (m, top, left, item))
+CLASSIC_LATE_VOID(EnableMenuItem, (void *m, uint16_t item), (m, item))
+CLASSIC_LATE_VOID(DisableMenuItem, (void *m, uint16_t item), (m, item))
+CLASSIC_LATE(uint8_t, IsMenuItemEnabled, (void *m, uint16_t item), (m, item))
+CLASSIC_LATE_VOID(CheckMenuItem, (void *m, uint16_t item, uint8_t checked), (m, item, checked))
+CLASSIC_LATE(uint16_t, CountMenuItems, (void *m), (m))
+CLASSIC_LATE(int32_t, RetainMenu, (void *m), (m))
+CLASSIC_LATE(int32_t, ReleaseMenu, (void *m), (m))
+CLASSIC_LATE(int16_t, GetMenuID, (void *m), (m))
+CLASSIC_LATE(uint16_t, GetMenuWidth, (void *m), (m))
+CLASSIC_LATE(uint16_t, GetMenuHeight, (void *m), (m))
+CLASSIC_LATE_VOID(GetMenuTitle, (void *m, uint8_t *title), (m, title))
+CLASSIC_LATE_VOID(SetMenuID, (void *m, int16_t id), (m, id))
+CLASSIC_LATE_VOID(SetMenuWidth, (void *m, int16_t w), (m, w))
+CLASSIC_LATE_VOID(SetMenuHeight, (void *m, int16_t h), (m, h))
+CLASSIC_LATE(int32_t, SetMenuItemProperty, (void *m, uint16_t item, uint32_t creator, uint32_t tag, uint32_t size, const void *data),
+	(m, item, creator, tag, size, data))
+CLASSIC_LATE(int32_t, GetMenuItemProperty, (void *m, uint16_t item, uint32_t creator, uint32_t tag, uint32_t size, uint32_t *actual, void *data),
+	(m, item, creator, tag, size, actual, data))
+CLASSIC_LATE(int32_t, SetMenuDefinition, (void *m, const void *spec), (m, spec))
+CLASSIC_LATE(void *, GetResource, (uint32_t type, int16_t id), (type, id))
+CLASSIC_LATE_VOID(HLock, (void *h), (h))
+CLASSIC_LATE_VOID(HNoPurge, (void *h), (h))
+CLASSIC_LATE_VOID(_HIMenuSetClassicAppleMenu, (uint8_t classic), (classic))
+#endif
+
+/* A host test (no CLASSIC_LATE_BIND) links the record logic and the trap functions' symbols only: a Carbon is not there */
+#ifdef CLASSIC_LATE_BIND
+
+struct entry {
+	void *menu;           /* the Carbon menu, retained here */
+	uint8_t *handle;      /* the master pointer of the MenuHandle: the application's handle */
+	struct classic_menu_state last;  /* what the record and the menu agreed on at the last synchronisation */
+	uint32_t proc;        /* the record's menuProc that the menu's definition was set from (0: the standard one) */
+};
+
+static struct entry *entries;
+static size_t nentries, capentries;
+static uint8_t *lowmem;
+static const struct classic_glue_env *menus_env;
+/* the Menu Manager's property that holds an item's icon number (SetItemIcon); a Carbon menu has no icon of its own to draw */
+enum { ICON_CREATOR = 0x636C7363 /* 'clsc' */, ICON_TAG = 0x69636F6E /* 'icon' */ };
+
+void classic_menus_bind(const struct classic_glue_env *env, uint8_t *low)
+{
+	menus_env = env;
+	lowmem = low;
+	/* the Apple menu has the application's own items and the desk accessories AddResMenu puts there, not the items the system adds to the
+	   application menu of a Carbon application (Inside Macintosh volume I, Menu Manager) */
+	_HIMenuSetClassicAppleMenu(1);
+}
+
+static uint8_t *record_of(const struct entry *e)
+{
+	return (uint8_t *)(uintptr_t)classic_get32(e->handle);
+}
+
+static void read_menu(void *menu, struct classic_menu_state *s)
+{
+	bool enabled[32];
+	unsigned count = CountMenuItems(menu), i;
+
+	memset(s, 0, sizeof *s);
+	s->id = GetMenuID(menu);
+	s->width = (int16_t)GetMenuWidth(menu);
+	s->height = (int16_t)GetMenuHeight(menu);
+	for (i = 1; i <= 31 && i <= count; i++)
+		enabled[i] = IsMenuItemEnabled(menu, (uint16_t)i) != 0;
+	s->enable_flags = classic_menu_flags(IsMenuItemEnabled(menu, 0) != 0, enabled, count);
+	GetMenuTitle(menu, s->title);
+}
+
+static struct entry *find_menu(const void *menu)
+{
+	size_t i;
+
+	for (i = 0; menu != NULL && i < nentries; i++)
+		if (entries[i].menu == menu)
+			return &entries[i];
+	return NULL;
+}
+
+static struct entry *find_handle(const void *handle)
+{
+	size_t i;
+
+	for (i = 0; handle != NULL && i < nentries; i++)
+		if ((const void *)entries[i].handle == handle)
+			return &entries[i];
+	return NULL;
+}
+
+/* The MenuHandle of a Carbon menu: made (and retained) at the first time the application sees the menu */
+static void *handle_of(void *menu)
+{
+	struct entry *e = find_menu(menu);
+	uint8_t **h;
+
+	if (menu == NULL)
+		return NULL;
+	if (e != NULL)
+		return e->handle;
+	if (nentries == capentries) {
+		size_t n = capentries ? capentries * 2 : 16;
+		struct entry *grown = realloc(entries, n * sizeof *grown);
+
+		if (grown == NULL)
+			return NULL;
+		entries = grown;
+		capentries = n;
+	}
+	h = classic_NewHandleClear(CLASSIC_MENUINFO_SIZE);
+	if (h == NULL)
+		return NULL;
+	RetainMenu(menu);
+	e = &entries[nentries++];
+	e->menu = menu;
+	e->handle = (uint8_t *)h;
+	read_menu(menu, &e->last);
+	classic_menu_record_write(*h, &e->last);
+	return h;
+}
+
+static void *menu_of(const void *handle)
+{
+	struct entry *e = find_handle(handle);
+
+	return e ? e->menu : NULL;
+}
+
+static void set_definition(struct entry *e, uint32_t proc);
+
+static void push(struct entry *e)
+{
+	struct classic_menu_state now;
+	unsigned i, count = CountMenuItems(e->menu);
+	uint32_t proc = classic_get32(record_of(e) + CLASSIC_MENUINFO_PROC);
+
+	/* the program put a menu definition function of its own in menuProc (or took it away) */
+	if (proc != e->proc)
+		set_definition(e, proc);
+	classic_menu_record_read(record_of(e), &now);
+	if (now.id != e->last.id)
+		SetMenuID(e->menu, now.id);
+	if (now.width != e->last.width)
+		SetMenuWidth(e->menu, now.width);
+	if (now.height != e->last.height)
+		SetMenuHeight(e->menu, now.height);
+	for (i = 0; i <= 31; i++) {
+		uint32_t bit = CLASSIC_MENU_FLAG(i);
+
+		if ((now.enable_flags & bit) == (e->last.enable_flags & bit) || (i > count && i != 0))
+			continue;
+		if (now.enable_flags & bit)
+			EnableMenuItem(e->menu, (uint16_t)i);
+		else
+			DisableMenuItem(e->menu, (uint16_t)i);
+	}
+}
+
+static void pull(struct entry *e)
+{
+	read_menu(e->menu, &e->last);
+	classic_menu_record_write(record_of(e), &e->last);
+}
+
+void classic_menus_before(void)
+{
+	size_t i;
+
+	for (i = 0; i < nentries; i++)
+		push(&entries[i]);
+}
+
+void classic_menus_after(void)
+{
+	size_t i;
+
+	for (i = 0; i < nentries; i++)
+		pull(&entries[i]);
+}
+
+/* ---- The menu definition functions of the application ----
+
+   The MenuInfo record names the menu's definition function by a handle in menuProc (Inside Macintosh volume I and Macintosh Toolbox
+   Essentials, Menu Manager, "Menu Records" and "The Menu Definition Procedure"): GetMenu puts there the 'MDEF' resource whose ID the
+   'MENU' resource gives (ID 0 is the System's standard definition), and a program may put a handle of its own there. The Menu Manager
+   calls the 68k code in the handle with the messages mDrawMsg, mChooseMsg, mSizeMsg and mPopUpMsg. Darling's Menu Manager has the
+   definition as the menu's (SetMenuDefinition), a native function per handle that calls the 68k code with the MenuHandle, and with
+   thePort the port HIToolbox gives the definition to draw in. */
+enum { MENU_TYPE = 0x4D454E55, MDEF_TYPE = 0x4D444546, MDEF_POOL = 8, MDEF_PROC_INFO = 0xFF80, MENU_PROC_ID = 6 };
+/* (the procInfo of a menu definition function, by the rules of Inside Macintosh: PowerPC System Software, Mixed Mode Manager,
+   "Procedure Information": Pascal stack, no result, then 2-, 4-, 4-, 4- and 4-byte parameters: the message, the MenuHandle, VAR
+   menuRect, hitPt and VAR whichItem) */
+
+struct mdef_point { int16_t v, h; };  /* QuickDraw's Point */
+struct mdef_rect { int16_t top, left, bottom, right; };
+struct mdef_spec { uint32_t type; void *proc; void *init_event; };  /* Carbon's MenuDefSpec of kind kMenuDefProcPtr (0) */
+
+static uint32_t mdef_handle[MDEF_POOL];  /* the handle of each pool entry's definition function (its menuProc), 0 for unused */
+
+static void mdef_call(unsigned n, int16_t message, void *menu, struct mdef_rect *rect, struct mdef_point hit, int16_t *item)
+{
+	struct entry *e = find_menu(menu);
+	struct classic_grafport *gp;
+	struct classic_cb_buf bufs[2];
+	uint8_t rect_be[8], item_be[2], *slot = NULL;
+	uint32_t args[5], result = 0, code, port_was = 0;
+	const char *why;
+
+	if (!menus_env || !menus_env->call68k || e == NULL || mdef_handle[n] == 0)
+		return;
+	/* the code is where the master pointer says now: the block may have moved since */
+	code = classic_get32(cg_ptr(menus_env, mdef_handle[n]));
+	if (menus_env->addr_mask)
+		code &= menus_env->addr_mask;
+	if (code == 0)
+		return;
+	pull(e);  /* the record says what the menu is */
+	classic_put16(rect_be, (uint16_t)rect->top);
+	classic_put16(rect_be + 2, (uint16_t)rect->left);
+	classic_put16(rect_be + 4, (uint16_t)rect->bottom);
+	classic_put16(rect_be + 6, (uint16_t)rect->right);
+	classic_put16(item_be, (uint16_t)*item);
+	args[0] = (uint32_t)(uint16_t)message;
+	args[1] = cg_guest(menus_env, e->handle);
+	args[2] = 0;
+	args[3] = ((uint32_t)(uint16_t)hit.v << 16) | (uint16_t)hit.h;
+	args[4] = 0;
+	bufs[0] = (struct classic_cb_buf){ 2, rect_be, sizeof rect_be, 0 };
+	bufs[1] = (struct classic_cb_buf){ 4, item_be, sizeof item_be, 0 };
+	/* thePort is the port the Menu Manager made current for the definition, and what it was again afterwards */
+	gp = classic_grafport_active();
+	slot = gp->the_port_slot;
+	if (slot) {
+		port_was = classic_get32(slot);
+		classic_grafport_update_slot(gp);
+	}
+	why = menus_env->call68k(menus_env->call_ctx, code, MDEF_PROC_INFO, args, bufs, 2, &result);
+	if (slot)
+		classic_put32(slot, port_was);
+	if (why) {
+		fprintf(stderr, "classic: the menu definition function at 0x%08x did not run: %s\n", (unsigned)code, why);
+		return;
+	}
+	rect->top = (int16_t)classic_get16(rect_be);
+	rect->left = (int16_t)classic_get16(rect_be + 2);
+	rect->bottom = (int16_t)classic_get16(rect_be + 4);
+	rect->right = (int16_t)classic_get16(rect_be + 6);
+	*item = (int16_t)classic_get16(item_be);
+	/* what the definition wrote in the record (menuWidth and menuHeight for mSizeMsg) goes to the menu */
+	push(e);
+	pull(e);
+}
+
+#define MDEF_THUNK(n) \
+	static void mdef_thunk_##n(int16_t message, void *menu, struct mdef_rect *rect, struct mdef_point hit, int16_t *item) \
+	{ \
+		mdef_call(n, message, menu, rect, hit, item); \
+	}
+MDEF_THUNK(0) MDEF_THUNK(1) MDEF_THUNK(2) MDEF_THUNK(3) MDEF_THUNK(4) MDEF_THUNK(5) MDEF_THUNK(6) MDEF_THUNK(7)
+static void *const mdef_thunks[MDEF_POOL] = { (void *)mdef_thunk_0, (void *)mdef_thunk_1, (void *)mdef_thunk_2, (void *)mdef_thunk_3,
+	(void *)mdef_thunk_4, (void *)mdef_thunk_5, (void *)mdef_thunk_6, (void *)mdef_thunk_7 };
+
+/* The menu's definition becomes the function of the handle proc (the record's menuProc), or the standard one for 0 */
+static void set_definition(struct entry *e, uint32_t proc)
+{
+	struct mdef_spec spec = { 0, NULL, NULL };
+	unsigned i;
+
+	e->proc = proc;
+	if (proc != 0) {
+		for (i = 0; i < MDEF_POOL && mdef_handle[i] != proc; i++)
+			;
+		if (i == MDEF_POOL)
+			for (i = 0; i < MDEF_POOL && mdef_handle[i] != 0; i++)
+				;
+		if (i == MDEF_POOL) {
+			fprintf(stderr, "classic: more than %d menu definition functions\n", MDEF_POOL);
+			return;
+		}
+		mdef_handle[i] = proc;
+		spec.proc = mdef_thunks[i];
+	}
+	SetMenuDefinition(e->menu, &spec);
+}
+
+/* GetMenu: the 'MDEF' resource that the 'MENU' resource names in its menuProc field (a resource ID, 0 for the standard definition) is
+   loaded and locked, and its handle is the record's menuProc; the definition then sizes the menu */
+static void resource_definition(struct entry *e, int16_t res_id)
+{
+	void *menu_res = GetResource(MENU_TYPE, res_id), *h;
+	const uint8_t *data;
+	int16_t id;
+	uint32_t proc;
+
+	if (menus_env == NULL || menu_res == NULL || (data = (const uint8_t *)(uintptr_t)classic_get32(menu_res)) == NULL)
+		return;
+	id = (int16_t)classic_get16(data + MENU_PROC_ID);
+	if (id == 0)
+		return;
+	/* with 24-bit addressing the copy in the application zone that the 68k code can reach (classic_reshandle.h) */
+	if (menus_env->addr_mask) {
+		if ((h = classic24_GetResource((int32_t)MDEF_TYPE, id)) == NULL)
+			return;
+		classic24_HLock(h);
+	} else {
+		if ((h = GetResource(MDEF_TYPE, id)) == NULL)
+			return;
+		HNoPurge(h);
+		HLock(h);
+	}
+	proc = cg_guest(menus_env, h);
+	classic_put32(record_of(e) + CLASSIC_MENUINFO_PROC, proc);
+	set_definition(e, proc);
+	CalcMenuSize(e->menu);
+	pull(e);
+}
+
+/* ---- the traps: the translated MenuHandle and the Carbon call ---- */
+
+void *classic_menu_NewMenu(int16_t id, const uint8_t *title) { return handle_of(NewMenu(id, title)); }
+void *classic_menu_GetMenuHandle(int16_t id) { return handle_of(GetMenuHandle(id)); }
+
+void *classic_menu_GetMenu(int16_t res_id)
+{
+	void *h = handle_of(GetMenu(res_id));
+	struct entry *e = find_handle(h);
+
+	if (e != NULL)
+		resource_definition(e, res_id);
+	return h;
+}
+
+void classic_menu_DisposeMenu(void *handle)
+{
+	struct entry *e = find_handle(handle);
+
+	if (e == NULL)
+		return;
+	DisposeMenu(e->menu);
+	ReleaseMenu(e->menu);
+	classic_DisposeHandle(e->handle);
+	*e = entries[--nentries];
+}
+
+#define MENU(h) void *m = menu_of(h); if (m == NULL) return
+void classic_menu_AppendMenu(void *h, const uint8_t *data) { MENU(h); AppendMenu(m, data); }
+void classic_menu_AppendResMenu(void *h, uint32_t type) { MENU(h); AppendResMenu(m, type); }
+void classic_menu_InsertResMenu(void *h, uint32_t type, int16_t after) { MENU(h); InsertResMenu(m, type, (uint16_t)after); }
+void classic_menu_InsertMenuItem(void *h, const uint8_t *text, int16_t after) { MENU(h); InsertMenuItem(m, text, (uint16_t)after); }
+void classic_menu_DeleteMenuItem(void *h, int16_t item) { MENU(h); DeleteMenuItem(m, (uint16_t)item); }
+void classic_menu_CalcMenuSize(void *h) { MENU(h); CalcMenuSize(m); }
+void classic_menu_GetMenuItemText(void *h, int16_t item, uint8_t *text) { MENU(h); GetMenuItemText(m, (uint16_t)item, text); }
+void classic_menu_SetMenuItemText(void *h, int16_t item, const uint8_t *text) { MENU(h); SetMenuItemText(m, (uint16_t)item, text); }
+/* A character of the Pascal interface is one byte in memory (a VAR CHAR is the address of a byte) and the low byte of its word as an
+   argument; Carbon's CharParameter is a 16-bit integer. */
+void classic_menu_GetItemCmd(void *h, int16_t item, void *cmd)
+{
+	int16_t c = 0;
+
+	MENU(h);
+	GetItemCmd(m, (uint16_t)item, &c);
+	if (cmd != NULL)
+		*(uint8_t *)cmd = (uint8_t)c;
+}
+void classic_menu_SetItemCmd(void *h, int16_t item, int16_t cmd) { MENU(h); SetItemCmd(m, (uint16_t)item, (int16_t)(cmd & 0xFF)); }
+void classic_menu_GetItemMark(void *h, int16_t item, void *mark)
+{
+	int16_t c = 0;
+
+	MENU(h);
+	GetItemMark(m, (uint16_t)item, &c);
+	if (mark != NULL)
+		*(uint8_t *)mark = (uint8_t)c;
+}
+void classic_menu_SetItemMark(void *h, int16_t item, int16_t mark) { MENU(h); SetItemMark(m, (uint16_t)item, (int16_t)(mark & 0xFF)); }
+void classic_menu_GetItemStyle(void *h, int16_t item, void *style) { MENU(h); GetItemStyle(m, (uint16_t)item, style); }
+void classic_menu_SetItemStyle(void *h, int16_t item, int16_t style) { MENU(h); SetItemStyle(m, (uint16_t)item, style); }
+void classic_menu_InsertMenu(void *h, int16_t before) { MENU(h); InsertMenu(m, before); }
+void classic_menu_EnableItem(void *h, int16_t item) { MENU(h); EnableMenuItem(m, (uint16_t)item); }
+void classic_menu_DisableItem(void *h, int16_t item) { MENU(h); DisableMenuItem(m, (uint16_t)item); }
+void classic_menu_CheckItem(void *h, int16_t item, uint8_t checked) { MENU(h); CheckMenuItem(m, (uint16_t)item, checked); }
+
+int16_t classic_menu_CountMItems(void *h)
+{
+	void *m = menu_of(h);
+
+	return m ? (int16_t)CountMenuItems(m) : 0;
+}
+
+int32_t classic_menu_PopUpMenuSelect(void *h, int16_t top, int16_t left, int16_t item)
+{
+	void *m = menu_of(h);
+
+	return m ? (int32_t)PopUpMenuSelect(m, top, left, item) : 0;
+}
+
+/* The icon number of an item (the low byte of the ICON resource's id minus 256): a property of the item, which is not drawn */
+void classic_menu_SetItemIcon(void *h, int16_t item, uint8_t icon)
+{
+	uint8_t v = icon;
+
+	MENU(h);
+	SetMenuItemProperty(m, (uint16_t)item, ICON_CREATOR, ICON_TAG, 1, &v);
+}
+
+void classic_menu_GetItemIcon(void *h, int16_t item, void *icon)
+{
+	uint8_t v = 0;
+	uint32_t actual = 0;
+	void *m = menu_of(h);
+
+	if (m != NULL && icon != NULL) {
+		if (GetMenuItemProperty(m, (uint16_t)item, ICON_CREATOR, ICON_TAG, 1, &actual, &v) != 0 || actual != 1)
+			v = 0;
+		classic_put16((uint8_t *)icon, v);
+	}
+}
+
+/* SetMenuFlash(count): the number of times a chosen item's menu title flashes; the low-memory global MenuFlash holds it. The
+   flashing itself is the window system's (Darling's FlashMenuBar). */
+void classic_menu_SetMenuFlash(int16_t count)
+{
+	uint32_t at;
+	struct classic_error err;
+
+	if (lowmem != NULL && classic_lowmem_address("MenuFlash", 2, &at, &err) == CLASSIC_OK)
+		classic_put16(lowmem + at, (uint16_t)count);
+}
+
+#else
+
+void classic_menus_bind(const struct classic_glue_env *env, uint8_t *low) { (void)env; (void)low; }
+void classic_menus_before(void) {}
+void classic_menus_after(void) {}
+
+/* a host test calls none of these: the parameters are unused */
+#pragma GCC diagnostic ignored "-Wunused-parameter"
+#define STUB_VOID(name, params) void classic_menu_##name params {}
+void *classic_menu_NewMenu(int16_t id, const uint8_t *title) { (void)id; (void)title; return NULL; }
+void *classic_menu_GetMenuHandle(int16_t id) { (void)id; return NULL; }
+void *classic_menu_GetMenu(int16_t res_id) { (void)res_id; return NULL; }
+STUB_VOID(DisposeMenu, (void *h))
+STUB_VOID(AppendMenu, (void *h, const uint8_t *data))
+STUB_VOID(AppendResMenu, (void *h, uint32_t type))
+STUB_VOID(InsertResMenu, (void *h, uint32_t type, int16_t after))
+STUB_VOID(InsertMenuItem, (void *h, const uint8_t *text, int16_t after))
+STUB_VOID(DeleteMenuItem, (void *h, int16_t item))
+STUB_VOID(CalcMenuSize, (void *h))
+STUB_VOID(GetMenuItemText, (void *h, int16_t item, uint8_t *text))
+STUB_VOID(SetMenuItemText, (void *h, int16_t item, const uint8_t *text))
+STUB_VOID(GetItemCmd, (void *h, int16_t item, void *cmd))
+STUB_VOID(SetItemCmd, (void *h, int16_t item, int16_t cmd))
+STUB_VOID(GetItemMark, (void *h, int16_t item, void *mark))
+STUB_VOID(SetItemMark, (void *h, int16_t item, int16_t mark))
+STUB_VOID(GetItemStyle, (void *h, int16_t item, void *style))
+STUB_VOID(SetItemStyle, (void *h, int16_t item, int16_t style))
+STUB_VOID(InsertMenu, (void *h, int16_t before))
+STUB_VOID(EnableItem, (void *h, int16_t item))
+STUB_VOID(DisableItem, (void *h, int16_t item))
+STUB_VOID(CheckItem, (void *h, int16_t item, uint8_t checked))
+STUB_VOID(SetItemIcon, (void *h, int16_t item, uint8_t icon))
+STUB_VOID(GetItemIcon, (void *h, int16_t item, void *icon))
+STUB_VOID(SetMenuFlash, (int16_t count))
+int16_t classic_menu_CountMItems(void *h) { (void)h; return 0; }
+int32_t classic_menu_PopUpMenuSelect(void *h, int16_t top, int16_t left, int16_t item) { (void)h; (void)top; (void)left; (void)item; return 0; }
+
+#endif

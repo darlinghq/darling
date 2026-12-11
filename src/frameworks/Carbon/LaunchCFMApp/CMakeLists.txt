@@ -14,7 +14,7 @@ endif ()
 set(libpef_dir ${CMAKE_SOURCE_DIR}/src/libpef)
 set(classic_dir ${CMAKE_CURRENT_SOURCE_DIR}/../Classic)
 set(classic_defs ${CMAKE_SOURCE_DIR}/src/external/multiversal/defs)
-set(classic_sources cfm_classic_stub.c cfm_classic_lowmem_stub.c)
+set(classic_sources cfm_classic_stub.c cfm_classic_lowmem_stub.c cfm_classic_trapcall_stub.c)
 set(classic_includes ${classic_dir})
 set(classic_depends "")
 
@@ -27,22 +27,39 @@ if (EXISTS ${classic_defs})
 			set(classic_gen_headers ${classic_gen_dir}/classic_traps.h ${classic_gen_dir}/classic_lowmem.h
 				${classic_gen_dir}/classic_layouts.h ${classic_gen_dir}/classic_procinfo.h)
 			file(GLOB _classic_defs_files ${classic_defs}/*.yaml)
-			add_custom_command(OUTPUT ${classic_gen_headers} ${classic_gen_dir}/GUESS.tsv
+			# the Darling headers the check of the glue compiles against (the list of ../Classic/CMakeLists.txt)
+			set(classic_check_header_args "")
+			foreach (h CarbonCore/MacMemory.h CarbonCore/Resources.h CarbonCore/Files.h CarbonSound/Sound.h HIToolbox/Events.h QD/QD.h
+					classic_gestalt.h classic_mem.h classic_events.h classic_grafport.h CarbonCore/ToolUtils.h CarbonCore/FixMath.h
+					CarbonCore/TextUtils.h HIServices/Icons.h HIToolbox/Menus.h HIToolbox/MacWindows.h HIToolbox/TextEdit.h HIToolbox/Dialogs.h HIToolbox/Controls.h classic_init.h classic_menus.h classic_scrap.h classic_qdprocs.h classic_stdfile.h classic_files.h classic_windows.h classic_pack6.h CarbonCore/StringCompare.h)
+				list(APPEND classic_check_header_args --check-header ${h})
+			endforeach ()
+			# The glue of the traps a Darling function serves is compiled into LaunchCFMApp, late bound: the Darling functions it calls are
+			# found by name when a trap first needs one (cfm_native_m68k.c), as LaunchCFMApp links no framework.
+			add_custom_command(OUTPUT ${classic_gen_headers} ${classic_gen_dir}/GUESS.tsv ${classic_gen_dir}/classic_glue_gen.c
+					${classic_gen_dir}/classic_glue_check.c
 				COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/classic-gen/gen.py --defs ${classic_defs}
 					--out ${classic_gen_dir} --mapping ${classic_dir}/trap-status.tsv
+					--glue ${classic_gen_dir}/classic_glue_gen.c --late-bind --check ${classic_gen_dir}/classic_glue_check.c
+					${classic_check_header_args}
 				DEPENDS ${CMAKE_SOURCE_DIR}/tools/classic-gen/gen.py ${CMAKE_SOURCE_DIR}/tools/classic-gen/layout.py
 					${CMAKE_SOURCE_DIR}/tools/classic-gen/glue.py ${classic_dir}/trap-status.tsv ${_classic_defs_files}
 				COMMENT "classic-gen: trap and low-memory tables for LaunchCFMApp"
 				VERBATIM)
 			set(classic_sources
-				${classic_dir}/classic_launch.c ${classic_dir}/classic_carbon_host.c
+				${classic_dir}/classic_launch.c ${classic_dir}/classic_carbon_host.c ${classic_dir}/classic_screen.c
 				${classic_dir}/classic_image.c ${classic_dir}/classic_lowmem.c ${classic_dir}/classic_traps.c
 				${classic_dir}/classic_kind.c ${classic_dir}/classic_world.c ${classic_dir}/classic_lm.c
 				${classic_dir}/classic_segload.c ${classic_dir}/classic_gestalt.c
-				${classic_dir}/classic_blocks.c ${classic_dir}/classic_mem.c ${classic_dir}/classic_mirror.c
-				${classic_dir}/classic_grafport.c ${classic_dir}/classic_grafport_traps.c ${classic_dir}/classic_grafport_sync.c)
+				${classic_dir}/classic_blocks.c ${classic_dir}/classic_zone.c ${classic_dir}/classic_reshandle.c
+				${classic_dir}/classic_addressing.c ${classic_dir}/classic_mem.c ${classic_dir}/classic_mirror.c
+				${classic_dir}/classic_grafport.c ${classic_dir}/classic_grafport_traps.c ${classic_dir}/classic_grafport_sync.c ${classic_dir}/classic_qdprocs.c
+				${classic_dir}/classic_menus.c ${classic_dir}/classic_menus_record.c ${classic_dir}/classic_scrap.c ${classic_dir}/classic_stdfile.c ${classic_dir}/classic_files.c ${classic_dir}/classic_pack6.c
+				${classic_dir}/classic_trapcall.c ${classic_dir}/classic_glue.c ${classic_dir}/classic_callback.c ${classic_dir}/classic_events.c
+				${classic_dir}/classic_run.c ${classic_dir}/classic_windows.c ${classic_dir}/classic_init.c ${classic_dir}/classic_qd_carbon.c ${classic_dir}/classic_trapaddr.c ${classic_dir}/classic_strings.c
+				${classic_gen_dir}/classic_glue_gen.c)
 			list(APPEND classic_includes ${classic_gen_dir})
-			set(classic_depends ${classic_gen_headers})
+			set(classic_depends ${classic_gen_headers} ${classic_gen_dir}/classic_glue_gen.c ${classic_gen_dir}/classic_glue_check.c)
 		endif ()
 	endif ()
 endif ()
@@ -50,18 +67,33 @@ endif ()
 darling_ppc_executable(LaunchCFMApp
 	SOURCES
 		launchcfmapp.c cfm_main.c cfm_file.c cfm_initblock.c cfm_host_posix.c cfm_launch.c cfm_layout.c cfm_resolve.c cfm_libmap.c
-		cfm_status.c cfm_run.c cfm_resfork.c cfm_resource.c cfm_qd.c cfm_bridge.c cfm_gate.c cfm_native.c cfm_stdclib.c cfm_upp.c cfm_codepool.c
+		cfm_status.c cfm_run.c cfm_resfork.c cfm_resource.c cfm_qd.c cfm_bridge.c cfm_gate.c cfm_native.c cfm_gestalt.c cfm_vectors.c cfm_stdclib.c cfm_upp.c cfm_codepool.c
 		cfm_mixedmode.c cfm_adapt.c cfm_toolbox.c cfm_fragments.c cfm_fragments_carbon.c cfm_call.s
+		cfm_trace.c cfm_trace_entry.s
+		cfm_m68k.c cfm_m68k_marshal.c cfm_m68k_dyn.c cfm_mm68k.c cfm_native_m68k.c
 		${classic_sources} cfm_classic_calls.c ${classic_dir}/classic_toolbox.c
 		${libpef_dir}/pef.c ${libpef_dir}/pef_pidata.c ${libpef_dir}/pef_loader.c ${libpef_dir}/pef_reloc.c
 		${libpef_dir}/pef_prepare.c ${libpef_dir}/pef_exports.c
+	DEFINITIONS -DCLASSIC_LATE_BIND -DCLASSIC_RUN_LOOP
 	COMPILE_DEPENDS ${classic_depends}
 	INCLUDE_DIRECTORIES ${libpef_dir}/include ${libpef_dir} ${CMAKE_CURRENT_SOURCE_DIR}
+		${CMAKE_SOURCE_DIR}/src/startup/mldr/emu/m68k
 		${CMAKE_SOURCE_DIR}/src/frameworks/CoreServices/src/CarbonCore ${classic_includes}
 	# -pie lets mldr slide LaunchCFMApp above Linux vm.mmap_min_addr and 16 KiB host pages
 	LINK_OPTIONS -pie
 	START_FILE crt1.10.5
 	LIBRARIES system)
+
+# The check of the glue against Darling's own headers (tools/classic-gen --check): _Static_asserts on the offsets of the parameter block
+# fields the glue translates and on the size and signedness of every argument and result of the Darling functions it calls. It
+# compiles only if Darling's declarations are what the glue assumes, so a change to a header or to the trap list that breaks the
+# glue breaks the build. Nothing is linked from it.
+if (classic_depends)
+	darling_ppc_object_file(classic_glue_check
+		SOURCES ${classic_gen_dir}/classic_glue_check.c
+		OUTPUT_NAME classic_glue_check.o
+		INCLUDE_DIRECTORIES ${classic_includes} ${CMAKE_SOURCE_DIR}/src/frameworks/CoreServices/src/CarbonCore)
+endif ()
 
 # darling_ppc_executable() makes a target that is not part of all
 add_custom_target(LaunchCFMApp_build ALL)

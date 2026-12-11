@@ -7,6 +7,7 @@
 
 #include "cfm_adapt.h"
 #include "cfm_libmap.h"
+#include "cfm_upp.h"
 #include "classic_toolbox.h"
 
 static void put32(uint8_t *p, uint32_t v)
@@ -73,8 +74,40 @@ static const char *new_routine_descriptor(const struct cfm_bridge_env *env, cons
 		st = cfm_procinfo_decode(args[1], &info);
 		return st == CFM_MM_OK ? NULL : mm_refusal("NewRoutineDescriptor", st);
 	}
+	/* a 68K routine of the application's own: the descriptor is the thunk of the 68K engine (cfm_mm68k.h) */
+	if ((args[2] & 0xFFu) == CFM_ISA_M68K && args[0] != 0 && env->m68k != NULL) {
+		st = cfm_procinfo_decode(args[1], &info);
+		if (st != CFM_MM_OK)
+			return mm_refusal("NewRoutineDescriptor", st);
+		return env->m68k->new_descriptor(env->m68k->ctx, args[0], args[1], result) ? NULL
+			: "NewRoutineDescriptor: no memory for the descriptor of a 68K routine";
+	}
 	st = cfm_new_routine_descriptor(env->upp, args[0], args[1], args[2] & 0xFFu, result);
+	/* the procedure information of a PowerPC routine is what 68K code that calls it will need */
+	if (st == CFM_MM_OK && args[0] != 0 && env->m68k != NULL)
+		env->m68k->note_powerpc(env->m68k->ctx, *result, args[0], args[1]);
 	return st == CFM_MM_OK ? NULL : mm_refusal("NewRoutineDescriptor", st);
+}
+
+int cfm_bridge_call_named(const struct cfm_bridge_env *env, const char *name, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *r3,
+	const char **message)
+{
+	const struct cfm_bridge_routine *routine = cfm_bridge_find("InterfaceLib", name);
+	const struct cfm_library_group *group = cfm_library_group("InterfaceLib");
+	uint32_t code;
+
+	*message = NULL;
+	if (routine != NULL) {
+		*r3 = args[0];
+		if ((*message = cfm_bridge_call(env, routine, args, r3)) != NULL)
+			return -1;
+		return 1;
+	}
+	if (env->host != NULL && env->call != NULL && group != NULL && cfm_lookup_in_group(env->host, group, name, &code)) {
+		*r3 = env->call(env->ctx, code, args);
+		return 1;
+	}
+	return 0;
 }
 
 /* CallUniversalProc of the descriptor of a trap: the routine that serves the trap runs, with the parameters the procedure
@@ -84,10 +117,8 @@ static const char *call_trap(const struct cfm_bridge_env *env, const struct clas
 	uint32_t *result)
 {
 	static _Thread_local char message[200];
-	const struct cfm_bridge_routine *routine = cfm_bridge_find("InterfaceLib", trap->name);
-	const struct cfm_library_group *group = cfm_library_group("InterfaceLib");
 	struct cfm_procinfo info;
-	uint32_t slots[CFM_BRIDGE_ARGS] = { 0 }, r3 = 0, code;
+	uint32_t slots[CFM_BRIDGE_ARGS] = { 0 }, r3 = 0;
 	enum cfm_mm_status st = cfm_procinfo_decode(args[1], &info);
 	const char *m;
 
@@ -96,15 +127,12 @@ static const char *call_trap(const struct cfm_bridge_env *env, const struct clas
 	if (info.count > CFM_MM_REG_PARAMS)
 		return mm_refusal("CallUniversalProc", CFM_MM_ERR_STACK_PARAMS);
 	memcpy(slots, args + 2, info.count * sizeof slots[0]);
-	if (routine != NULL) {
-		r3 = slots[0];
-		if ((m = cfm_bridge_call(env, routine, slots, &r3)) != NULL)
-			return m;
-	} else if (env->host != NULL && env->call != NULL && group != NULL && cfm_lookup_in_group(env->host, group, trap->name, &code)) {
-		r3 = env->call(env->ctx, code, slots);
-	} else {
-		snprintf(message, sizeof message, "CallUniversalProc: the trap %s has no native routine here (a 68K routine cannot run: there is no 68K engine)",
-			trap->name);
+	r3 = slots[0];
+	switch (cfm_bridge_call_named(env, trap->name, slots, &r3, &m)) {
+	case -1:
+		return m;
+	case 0:
+		snprintf(message, sizeof message, "CallUniversalProc: the trap %s has no native routine here", trap->name);
 		return message;
 	}
 	*result = info.result_size == 0 ? 0 : info.result_size == 4 ? r3 : r3 & ((1u << (8 * info.result_size)) - 1);
@@ -122,6 +150,10 @@ static const char *call_universal_proc(const struct cfm_bridge_env *env, const u
 		return "CallUniversalProc: this environment has no routine descriptor pool or no way to call code";
 	if (env->classic != NULL && (trap = classic_tb_trap_of_descriptor(env->classic, args[0])) != NULL)
 		return call_trap(env, trap, args, result);
+	/* 68K code: a descriptor of a 68K routine, or a pointer that no descriptor of this process made, which on a real system is 68K code
+	   too (a RoutineDescriptor record is looked at, a bare address is not run: nothing says it is code) */
+	if (env->m68k != NULL && env->m68k->is_68k(env->m68k->ctx, args[0]))
+		return env->m68k->call(env->m68k->ctx, args[0], args[1], args + 2, result);
 	st = cfm_call_universal(env->upp, env->call, env->ctx, args[0], args[1], args + 2, result);
 	return st == CFM_MM_OK ? NULL : mm_refusal("CallUniversalProc", st);
 }
@@ -156,6 +188,57 @@ static const char *set_port_dialog_port(const struct cfm_bridge_env *env, const 
 	return NULL;
 }
 
+/* The thunk of a 68K routine's descriptor jumps here with the parameters in r3 to r9 and the descriptor's number in r10 */
+static const char *call_68k_direct(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result)
+{
+	if (env->m68k == NULL)
+		return "a 68K routine was called, and this environment has no 68K engine";
+	return env->m68k->call_direct(env->m68k->ctx, args, result);
+}
+
+/* CFBundleGetFunctionPointerForName: Darling's CFBundle gives the address of a Mach-O function's code, and a program of CarbonLib
+   that looks Carbon's functions up by name (QueryCSV does, for at least 40) calls what it gets through the address of a transition
+   vector, as it would a pointer in its own fragment. So the pointer is returned as a vector {code, 0} (cfm_vectors.h); NULL stays NULL
+   (GUESS V1). */
+static const char *bundle_function_pointer(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS],
+	uint32_t *result)
+{
+	static const char name[] = "CFBundleGetFunctionPointerForName";
+	const struct cfm_library_group *group = cfm_library_group("CarbonLib");
+	uint32_t call[CFM_INVOKE_ARGS], function, code;
+
+	if (env->call == NULL || env->host == NULL || env->vectors == NULL)
+		return "CFBundleGetFunctionPointerForName: this environment has no way to call code, no host or no transition vectors";
+	if (group == NULL || !cfm_lookup_in_group(env->host, group, name, &function))
+		return "CFBundleGetFunctionPointerForName: the Mach-O function cannot be found";
+	memcpy(call, args, sizeof call);
+	code = env->call(env->ctx, function, call);
+	if (code == 0) {
+		*result = 0;
+		return NULL;
+	}
+	if (!cfm_vector_of(env->vectors, env->host, code, result))
+		return "CFBundleGetFunctionPointerForName: no memory for a transition vector";
+	return NULL;
+}
+
+/* New<X>UPP(userRoutine) of the Carbon managers: Mach-O code calls the UPP it returns as a function, so the UPP of a PEF procedure
+   is its reverse thunk (cfm_upp.h), the same one each time; a UPP that is already a thunk, and NULL, are returned as they are.
+   Dispose<X>UPP does nothing with it (GUESS U2), as Darling's own UPP functions do nothing. */
+static const char *new_upp(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result)
+{
+	if (env->upp == NULL)
+		return "New...UPP: this environment has no thunk pool";
+	if (args[0] == 0 || cfm_upp_is_thunk(env->upp, args[0])) {
+		*result = args[0];
+		return NULL;
+	}
+	return cfm_upp_thunk(env->upp, args[0], result) ? NULL : "New...UPP: no memory for the thunk of a procedure";
+}
+
+/* The library name of the routine that serves every New<X>UPP name, matched by cfm_bridge_find and by no import */
+#define NEW_UPP_LIBRARY "*"
+
 static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "InitGraf", init_graf },
 	{ "InterfaceLib", "InitFonts", nothing_to_do },
@@ -171,10 +254,13 @@ static const struct cfm_bridge_routine routines[] = {
 	   SetPortDialogPort are Carbon calls, from CarbonLib. */
 	{ "InterfaceLib", "SetPort", set_port },
 	{ "InterfaceLib", "SetGWorld", set_gworld },
+	{ "CarbonLib", "CFBundleGetFunctionPointerForName", bundle_function_pointer },
 	{ "CarbonLib", "SetPort", set_port },
 	{ "CarbonLib", "SetGWorld", set_gworld },
 	{ "CarbonLib", "SetPortWindowPort", set_port_window_port },
 	{ "CarbonLib", "SetPortDialogPort", set_port_dialog_port },
+	{ "InterfaceLib", "SndSoundManagerVersion", cfm_tb_snd_sound_manager_version },
+	{ "InterfaceLib", "SPBVersion", cfm_tb_spb_version },
 	{ "InterfaceLib", "EnableItem", cfm_tb_enable_item },
 	{ "InterfaceLib", "DisableItem", cfm_tb_disable_item },
 	{ "InterfaceLib", "CheckItem", cfm_tb_check_item },
@@ -232,6 +318,8 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "SetFInfo", cfm_tb_set_finfo },
 	{ "InterfaceLib", "SFGetFile", cfm_tb_sf_get_file },
 	{ "InterfaceLib", "SFPutFile", cfm_tb_sf_put_file },
+	{ "InterfaceLib", "SFPGetFile", cfm_tb_sfp_get_file },
+	{ "InterfaceLib", "SFPPutFile", cfm_tb_sfp_put_file },
 	{ "InterfaceLib", "OpenDriver", cfm_tb_open_driver },
 	{ "InterfaceLib", "CloseDriver", cfm_tb_close_driver },
 	{ "InterfaceLib", "VInstall", cfm_tb_vinstall },
@@ -258,15 +346,36 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "OTClientUtilLib", "OTExitPatchPriv", nothing_to_do },  /* the process ends with its endpoints (GUESS T22) */
 	{ "OTClientLib", "OTOpenEndpointPriv", cfm_tb_open_endpoint },
 	{ "OTClientLib", "OTCloseProviderPriv", cfm_tb_close_provider },
+	{ "MixedMode", CFM_BRIDGE_CALL_68K, call_68k_direct },
+	{ NEW_UPP_LIBRARY, "New<X>UPP", new_upp },
 };
+
+/* Whether name is New<X>UPP */
+static int is_new_upp(const char *name)
+{
+	size_t len = strlen(name);
+
+	return len >= 7 && strncmp(name, "New", 3) == 0 && strcmp(name + len - 3, "UPP") == 0;
+}
 
 const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char *name)
 {
 	size_t i;
+	const struct cfm_library_group *toolbox = cfm_library_group("CarbonLib"), *ot = cfm_library_group("OTClientLib");
+	const struct cfm_library_group *quicktime = cfm_library_group("QuickTimeLib");
+	const struct cfm_library_group *group;
 
 	for (i = 0; i < sizeof routines / sizeof routines[0]; i++)
 		if (strcmp(library, routines[i].library) == 0 && strcmp(name, routines[i].name) == 0)
 			return &routines[i];
+	/* the UPP constructors of the Toolbox libraries (the libraries whose images are CarbonLib's), of the Open Transport
+	   libraries (NewOTNotifyUPP and the others, whose procedures Open Transport calls back) and of QuickTime. A constructor
+	   that the images do not have is bridged too: its UPP is the thunk all the same. */
+	group = is_new_upp(name) ? cfm_library_group(library) : NULL;
+	if (group != NULL && (group == toolbox || group == ot || group == quicktime))
+		for (i = 0; i < sizeof routines / sizeof routines[0]; i++)
+			if (strcmp(routines[i].library, NEW_UPP_LIBRARY) == 0)
+				return &routines[i];
 	return NULL;
 }
 

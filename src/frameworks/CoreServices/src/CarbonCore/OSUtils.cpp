@@ -18,6 +18,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #define CARBONCORE_EXPORT_UPP_FUNCTIONS
+#include <errno.h>
+#include <time.h>
 #include <CarbonCore/OSUtils.h>
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/Timer.h>
@@ -65,6 +67,18 @@ UInt32 TickCount(void)
 	UnsignedWide uptime;
 	Microseconds(&uptime);
 	return (UInt32) (*reinterpret_cast<uint64_t*>(&uptime) * 60 / 1000000);
+}
+
+void Delay(unsigned long numTicks, unsigned long* finalTicks)
+{
+	// the ticks are 1/60 s: the sleep is a multiple of the exact fraction, not of a rounded tick
+	struct timespec wait;
+	wait.tv_sec = (time_t) (numTicks / 60);
+	wait.tv_nsec = (long) ((numTicks % 60) * 1000000000ull / 60);
+	while (nanosleep(&wait, &wait) == -1 && errno == EINTR)
+		;
+	if (finalTicks)
+		*finalTicks = TickCount();
 }
 
 // ---- The Deferred Task Manager ----------------------------------------------------------------------
@@ -167,4 +181,66 @@ extern "C" void DisposeDeferredTaskUPP(DeferredTaskUPP userUPP)
 extern "C" void InvokeDeferredTaskUPP(long dtParam, DeferredTaskUPP userUPP)
 {
 	(*userUPP)(dtParam);
+}
+
+#if !__LP64__
+// The queues are changed under one lock, so that elements can be added and taken out from any thread (the classic calls did it
+// with interrupts disabled)
+static std::mutex& queueLock()
+{
+	static std::mutex lock;
+	return lock;
+}
+
+void Enqueue(QElemPtr qElement, QHdrPtr qHeader)
+{
+	if (!qElement || !qHeader)
+		return;
+	std::lock_guard<std::mutex> lk(queueLock());
+	QElem* element = (QElem*) qElement;
+	element->qLink = nullptr;
+	if (qHeader->qTail)
+		qHeader->qTail->qLink = element;
+	else
+		qHeader->qHead = element;
+	qHeader->qTail = element;
+}
+
+OSErr Dequeue(QElemPtr qElement, QHdrPtr qHeader)
+{
+	if (!qElement || !qHeader)
+		return qErr;
+	std::lock_guard<std::mutex> lk(queueLock());
+	QElem* previous = nullptr;
+	for (QElem* e = qHeader->qHead; e; previous = e, e = e->qLink)
+	{
+		if (e != qElement)
+			continue;
+		if (previous)
+			previous->qLink = e->qLink;
+		else
+			qHeader->qHead = e->qLink;
+		if (qHeader->qTail == e)
+			qHeader->qTail = previous;
+		e->qLink = nullptr;
+		return noErr;
+	}
+	return qErr;
+}
+#endif
+
+// The location is not known (latitude and longitude 0); the offset from GMT is the time zone's now
+void ReadLocation(MachineLocation* loc)
+{
+	if (!loc)
+		return;
+	time_t now = time(nullptr);
+	struct tm local;
+	localtime_r(&now, &local);
+	uint32_t delta = (uint32_t) local.tm_gmtoff & 0x00FFFFFFu;
+	if (local.tm_isdst > 0)
+		delta |= 0x80000000u;
+	loc->latitude = 0;
+	loc->longitude = 0;
+	loc->u.gmtDelta = (int32_t) delta;
 }

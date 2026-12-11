@@ -233,6 +233,10 @@ struct m68k_ctx final : moira::Moira
 		return HostSeconds() + Load32(m_lowmem + M68K_LM_TIME_ZONE);
 	}
 
+	// The mask of the CPU's address bits: 24 bits on the 68000 and the 68010, 32 on the later models, unless the guest runs
+	// with 24-bit addressing (m68k_set_address_bits), where the 68020 and later mask their addresses to 24 bits as well
+	uint32_t Mask() const { return m_mask24 ? 0x00FFFFFFu : getAddrMask(); }
+
 	// The guest address a to its host address. The addresses below 0x10000 are the block of low memory.
 	uint8_t* Host(uint32_t a) const
 	{
@@ -251,7 +255,7 @@ struct m68k_ctx final : moira::Moira
 	{
 		if (!m_in_exception)
 			return false;
-		const uint32_t mask = getAddrMask();
+		const uint32_t mask = Mask();
 		const uint32_t vbr = getModel() == moira::CPUModel::M68000 ? 0u : (getVBR() & ~1u);
 		const uint32_t vec_addr = (vbr + 4u * m_exception_vector) & mask;
 		for (size_t i = 0; i < n; i++)
@@ -265,7 +269,8 @@ struct m68k_ctx final : moira::Moira
 	template <typename T> T Read(uint32_t a) const
 	{
 		m_access = sizeof(T);
-		const uint32_t mask = getAddrMask();
+		const uint32_t mask = Mask();
+		a &= mask;
 		if (a < M68K_LOWMEM_SIZE)
 		{
 			if (m_trace && m_loaded && !m_event && !IsExceptionVectorFetch(a, sizeof(T))
@@ -295,6 +300,7 @@ struct m68k_ctx final : moira::Moira
 	template <typename T> void Write(uint32_t a, T v) const
 	{
 		m_access = sizeof(T) | M68K_FAULT_WRITE;
+		a &= Mask();
 		if (a >= M68K_LOWMEM_SIZE)
 			return Poke<T>(a, v);
 		// the bytes of Ticks or Time that are not written keep the current value, and the offset makes the new one the
@@ -314,7 +320,7 @@ struct m68k_ctx final : moira::Moira
 
 	template <typename T> void Poke(uint32_t a, T v) const
 	{
-		const uint32_t mask = getAddrMask();
+		const uint32_t mask = Mask();
 		if (!Split(a, sizeof(T), mask))
 		{
 			if constexpr (sizeof(T) == 2)
@@ -342,17 +348,17 @@ struct m68k_ctx final : moira::Moira
 	// yet, and its contents are not the engine's reset vector. Both are 0 and the first fetch is from the block.
 	uint16_t read16OnReset(uint32_t) const override { return 0; }
 
-	// An ILLEGAL instruction in the stubs ends the run (unless served engine-natively, like SANE Pack4);
+	// An ILLEGAL instruction in the stubs ends the run (unless served engine-natively, like the SANE packages);
 	// any other goes to the guest's vector 4. Moira goes on at the pc it is given and fetches two words
 	// from there, so that is address 0, the low-memory block: the words after the last stub may be unmapped.
 	// The registers get the address after the ILLEGAL word instead (Store).
 	bool handleIllegal(uint16_t opcode, uint32_t& pc) override
 	{
-		const uint32_t at = getPC0() & getAddrMask();
+		const uint32_t at = getPC0() & Mask();
 		if (opcode != kIllegal || at < m_stubs || at - m_stubs >= 2 * m_nstubs)
 			return false;
 		const uint32_t stub = (at - m_stubs) / 2;
-		if (stub != 0 && stub == m_pack4_stub && HandleSanePack4(pc))
+		if (stub != 0 && HandleSane(stub, pc))
 			return true;
 		m_event = stub == 0 ? M68K_EVENT(M68K_EVENT_RETURN, 0) : M68K_EVENT(M68K_EVENT_NATIVE, stub);
 		m_after_stub = pc;
@@ -373,22 +379,38 @@ struct m68k_ctx final : moira::Moira
 	void didJumpToVector(int, moira::u32) override { m_in_exception = false; }
 	void didExecute(moira::M68kException, moira::u16) override { m_in_exception = false; }
 
+	// 24 or 32 address bits. The 68000 and the 68010 have 24 and no more.
+	bool SetAddressBits(uint32_t bits)
+	{
+		if (bits != 24 && bits != 32)
+			return false;
+		const bool narrow = getModel() == moira::CPUModel::M68000 || getModel() == moira::CPUModel::M68010;
+		if (narrow && bits != 24)
+			return false;
+		m_mask24 = bits == 24;
+		return true;
+	}
 	bool SetStub(uint32_t stub, uint32_t kind)
 	{
 		if (stub == 0 || stub >= m_nstubs)
 			return false;
+		uint32_t* const slots[] = { &m_pack4_stub, &m_pack5_stub, &m_pack7_stub, &m_halt_stub };
+		for (uint32_t* slot : slots)
+			if (*slot == stub)
+				*slot = 0;
 		if (kind == M68K_STUB_NONE)
-		{
-			if (m_pack4_stub == stub)
-				m_pack4_stub = 0;
 			return true;
-		}
 		if (kind == M68K_STUB_PACK4)
-		{
 			m_pack4_stub = stub;
-			return true;
-		}
-		return false;
+		else if (kind == M68K_STUB_PACK5)
+			m_pack5_stub = stub;
+		else if (kind == M68K_STUB_PACK7)
+			m_pack7_stub = stub;
+		else if (kind == M68K_STUB_SANE_HALT)
+			m_halt_stub = stub;
+		else
+			return false;
+		return true;
 	}
 
 private:
@@ -399,14 +421,27 @@ private:
 	static void IoWrite16(void* c, uint32_t a, uint16_t v) { static_cast<const m68k_ctx*>(c)->write16(a, v); }
 	static void IoWrite32(void* c, uint32_t a, uint32_t v) { static_cast<const m68k_ctx*>(c)->write32(a, v); }
 
-	bool HandleSanePack4(uint32_t& pc)
+	// The SANE packages and the return of their halt handlers, served inside the engine (m68k_set_stub)
+	bool HandleSane(uint32_t stub, uint32_t& pc)
 	{
-		const M68kSaneIO io { IoRead8, IoRead16, IoRead32, IoWrite8, IoWrite16, IoWrite32, this };
+		bool (*serve)(const M68kSaneIO&, uint32_t&, uint32_t&, uint8_t&, uint32_t&);
+		if (stub == m_pack4_stub)
+			serve = m68k_sane_pack4;
+		else if (stub == m_pack5_stub)
+			serve = m68k_sane_pack5;
+		else if (stub == m_pack7_stub)
+			serve = m68k_sane_pack7;
+		else if (stub == m_halt_stub)
+			serve = m68k_sane_halt_return;
+		else
+			return false;
+		const M68kSaneIO io { IoRead8, IoRead16, IoRead32, IoWrite8, IoWrite16, IoWrite32, this,
+			m_halt_stub != 0 ? m_stubs + 2 * m_halt_stub : 0 };
 		uint32_t next_pc = pc;
 		uint32_t sp = getSP();
 		uint8_t ccr = getCCR();
 		uint32_t d0 = getD(0);
-		if (!m68k_sane_pack4(io, next_pc, sp, ccr, d0))
+		if (!serve(io, next_pc, sp, ccr, d0))
 			return false;
 		setSP(sp);
 		setCCR(ccr);
@@ -427,12 +462,17 @@ private:
 	mutable bool m_in_exception = false;
 	mutable uint16_t m_exception_vector = 0;
 	uint32_t m_pack4_stub = 0;
+	uint32_t m_pack5_stub = 0;
+	uint32_t m_pack7_stub = 0;
+	uint32_t m_halt_stub = 0;
 	uint32_t m_event = 0;
 	// the size of the last access that the memory hooks served, and whether it was a write: what a fault reports
 	mutable uint32_t m_access = 0;
 	uint32_t m_fault_address = 0;
 	// m_saved is valid
 	bool m_loaded = false;
+	// 24-bit addressing on a model that has 32 address bits (m68k_set_address_bits)
+	bool m_mask24 = false;
 	// the registers before the instruction that runs now, for a fault
 	moira::Registers m_saved {};
 	// the address after the ILLEGAL word of the stub that ended the run
@@ -639,6 +679,11 @@ __attribute__((visibility("default"))) void m68k_trace_dump(m68k_ctx* ctx)
 {
 	if (ctx && ctx->Trace())
 		ctx->Trace()->Dump();
+}
+
+__attribute__((visibility("default"))) uint32_t m68k_set_address_bits(m68k_ctx* ctx, uint32_t bits)
+{
+	return ctx && ctx->SetAddressBits(bits) ? 1U : 0U;
 }
 
 __attribute__((visibility("default"))) uint32_t m68k_set_stub(m68k_ctx* ctx, uint32_t stub, uint32_t kind)

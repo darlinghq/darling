@@ -21,7 +21,53 @@ StringHandle GetString(short stringID);
 void GetIndString(Str255 theString, short strListID, short itemIndex);
 void StripDiacritics(Ptr textPtr, short len, ScriptCode script);
 void UppercaseStripDiacritics(Ptr textPtr, short len, ScriptCode script);
+// Mac Roman text is the text of smRoman and smSystemScript; other scripts convert only the ASCII letters
+void UppercaseText(char* textPtr, short len, ScriptCode script);
+void LowercaseText(char* textPtr, short len, ScriptCode script);
+// 0 if the texts are the same without regard to case and diacritical marks, else 1; itl2Handle is not used
+short IdenticalText(const void* aPtr, const void* bPtr, short aLen, short bLen, Handle itl2Handle);
+
+// Word selection and line breaks (Inside Macintosh: Text, chapter 5)
+struct OffPair {
+	short offFirst;
+	short offSecond;
+};
+typedef struct OffPair OffPair;
+typedef OffPair OffsetTable[3];
+struct BreakTable {
+	char charTypes[256];
+	short tripleLength;
+	short triples[1];
+};
+typedef struct BreakTable BreakTable;
+typedef BreakTable* BreakTablePtr;
+struct NBreakTable {
+	SInt8 flags1;
+	SInt8 flags2;
+	short version;
+	short classTableOff;
+	short auxCTableOff;
+	short backwdTableOff;
+	short forwdTableOff;
+	short doBackup;
+	short length;
+	char charTypes[256];
+	short tables[1];
+};
+typedef struct NBreakTable NBreakTable;
+typedef NBreakTable* NBreakTablePtr;
+// The boundaries of the word that contains the character at offset (leadingEdge) or before it; breaks NULL selects words,
+// (BreakTablePtr) -1 finds line breaks. Only offsets[0] is set, offsets[1] and offsets[2] are zero.
+void FindWordBreaks(Ptr textPtr, short textLength, short offset, Boolean leadingEdge, BreakTablePtr breaks, OffsetTable offsets,
+	ScriptCode script);
 #endif
+
+// Pascal strings. The result of PLstrcpy and PLstrcat is the destination.
+StringPtr PLstrcpy(StringPtr str1, ConstStr255Param str2);
+StringPtr PLstrcat(StringPtr str1, ConstStr255Param str2);
+// The difference of the first bytes that differ, else -1 or 1 by length, 0 for equal strings
+short PLstrcmp(ConstStr255Param str1, ConstStr255Param str2);
+short PLstrlen(ConstStr255Param str);
 long Munger(Handle h, long offset, const void* ptr1, long len1, const void* ptr2, long len2);
 
 void c2pstrcpy(Str255 dst, const char* src);

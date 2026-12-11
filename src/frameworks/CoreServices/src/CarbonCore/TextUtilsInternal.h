@@ -25,5 +25,10 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // no such form is returned as it is.
 unsigned char macRomanStripDiacritic(unsigned char c);
 unsigned char macRomanUpper(unsigned char c);
+unsigned char macRomanLower(unsigned char c);
+
+// The character mapping of the Macintosh file system (Inside Macintosh: Text, Table 5-2), which UpperString uses: a
+// byte up to $D8 with its diacritical mark removed (stripMarks) and in upper case (toUpper); the bytes above $D8 are unchanged.
+unsigned char macRomanFileSystemFold(unsigned char c, bool stripMarks, bool toUpper);
 
 #endif

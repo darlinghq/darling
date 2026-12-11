@@ -43,12 +43,16 @@ struct cfm_toolbox_source {
 
 /* The Carbon routines (C names) that the routines below ask struct cfm_toolbox_source for, so that a host binds them all at
    start instead of at the first call that needs one. A routine that asks for a name that is not here fails check_toolbox.c. */
-enum { CFM_TOOLBOX_CARBON_COUNT = 53 };
+enum { CFM_TOOLBOX_CARBON_COUNT = 59 };
 extern const char *const cfm_toolbox_carbon_names[CFM_TOOLBOX_CARBON_COUNT];
 
 /* The bridge routines. All have the signature of cfm_bridge_fn; the table is in cfm_bridge.c. */
 #define CFM_TOOLBOX_ROUTINE(fn) \
 	const char *fn(const struct cfm_bridge_env *env, const uint32_t *args, uint32_t *result)
+
+/* Sound Manager, Sound Input Manager (results that are structures) */
+CFM_TOOLBOX_ROUTINE(cfm_tb_snd_sound_manager_version);
+CFM_TOOLBOX_ROUTINE(cfm_tb_spb_version);
 
 /* Menu Manager */
 CFM_TOOLBOX_ROUTINE(cfm_tb_enable_item);
@@ -73,8 +77,6 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_dt_add_icon);
 CFM_TOOLBOX_ROUTINE(cfm_tb_dt_flush);
 CFM_TOOLBOX_ROUTINE(cfm_tb_dt_close_down);
 CFM_TOOLBOX_ROUTINE(cfm_tb_open_desk_acc);
-CFM_TOOLBOX_ROUTINE(cfm_tb_standard_get_file);
-CFM_TOOLBOX_ROUTINE(cfm_tb_standard_put_file);
 
 /* Memory Manager, low-memory globals, Font Manager, QuickDraw text */
 CFM_TOOLBOX_ROUTINE(cfm_tb_application_zone);
@@ -121,6 +123,10 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_get_finfo);
 CFM_TOOLBOX_ROUTINE(cfm_tb_set_finfo);
 CFM_TOOLBOX_ROUTINE(cfm_tb_sf_get_file);
 CFM_TOOLBOX_ROUTINE(cfm_tb_sf_put_file);
+CFM_TOOLBOX_ROUTINE(cfm_tb_sfp_get_file);
+CFM_TOOLBOX_ROUTINE(cfm_tb_sfp_put_file);
+CFM_TOOLBOX_ROUTINE(cfm_tb_standard_get_file);
+CFM_TOOLBOX_ROUTINE(cfm_tb_standard_put_file);
 CFM_TOOLBOX_ROUTINE(cfm_tb_open_driver);
 CFM_TOOLBOX_ROUTINE(cfm_tb_close_driver);
 CFM_TOOLBOX_ROUTINE(cfm_tb_vinstall);

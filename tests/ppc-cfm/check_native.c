@@ -75,6 +75,27 @@ static const struct { const char *name; cfm_native_fn fn; } qd[] = {
 };
 enum { QD_COUNT = sizeof qd / sizeof qd[0] };
 
+/* HSetVol: what it was last called with */
+static char default_dir_name[300];
+static int default_dir_calls, default_dir_vref, default_dir_dir;
+static unsigned gestalt_installs;
+static int16_t fake_new_gestalt_value(uint32_t selector, int32_t value)
+{
+	(void)selector; (void)value;
+	gestalt_installs++;
+	return 0;
+}
+
+static int fake_hsetvol(const uint8_t *name, int vref, int dir)
+{
+	memcpy(default_dir_name, name + 1, name[0]);
+	default_dir_name[name[0]] = 0;
+	default_dir_calls++;
+	default_dir_vref = vref;
+	default_dir_dir = dir;
+	return 0;
+}
+
 static const char *missing;  /* the name that find does not have */
 static unsigned find_calls;
 
@@ -91,6 +112,10 @@ static cfm_native_fn fake_find(void *ctx, const char *name)
 	for (i = 0; i < QD_COUNT; i++)
 		if (strcmp(name, qd[i].name) == 0)
 			return qd[i].fn;
+	if (strcmp(name, "HSetVol") == 0)
+		return FN(fake_hsetvol);
+	if (strcmp(name, "NewGestaltValue") == 0)
+		return FN(fake_new_gestalt_value);
 	for (i = 0; i < CFM_TOOLBOX_CARBON_COUNT; i++)
 		if (strcmp(name, cfm_toolbox_carbon_names[i]) == 0)
 			return (cfm_native_fn)(uintptr_t)(TB_CODE + 16 * i);
@@ -140,11 +165,16 @@ static void test_init(void)
 	struct cfm_host h = fake_host();
 	static struct cfm_native n;
 	uint8_t rec[CFM_QD_CURSOR_SIZE];
-	const char *why = init_native(&n, &h, fake_find, "/Apps/Fixture");
+	const char *why;
 
+	gestalt_installs = 0;
+	why = init_native(&n, &h, fake_find, "/Apps/Fixture");
 	CHECK("every routine is found", why == NULL);
 	if (why != NULL)
 		return;
+	CHECK("the Gestalt answers of a classic program are installed", gestalt_installs == 2);
+	CHECK("the environment has the transition vectors of Mach-O function pointers, empty", n.env.vectors == &n.vectors
+		&& n.vectors.used == 0);
 	CHECK("the environment has the source, the pool and the call", n.env.qd == &n.qd && n.env.upp == &n.upp
 		&& n.env.call != NULL && n.env.guest != NULL && n.env.init_cursor != NULL && n.env.host == &h);
 	CHECK("the current port is what GetPort answers", n.qd.the_port(n.qd.ctx) == 0x0BADF00Du);
@@ -202,6 +232,14 @@ static void test_missing(void)
 		CHECK("a Carbon routine that is not found is named at start", why != NULL && strstr(why, missing) != NULL
 			&& strstr(why, "InterfaceLib") != NULL);
 	}
+	missing = "NewGestaltValue";
+	h = fake_host();
+	{
+		const char *why = init_native(&n, &h, fake_find, "/Apps/Fixture");
+
+		CHECK("a Gestalt installer that is not found is named at start", why != NULL && strstr(why, missing) != NULL
+			&& strstr(why, "InterfaceLib") != NULL && pages_given == 0);
+	}
 	missing = NULL;
 	h = fake_host();
 	h.map = fake_map;
@@ -245,6 +283,8 @@ static void test_toolbox_source(void)
 		for (q = 0; q < QD_COUNT; q++)  /* a name that QuickDraw's list has too is the same routine: the stub table's one for QD */
 			if (strcmp(cfm_toolbox_carbon_names[i], qd[q].name) == 0)
 				want = (uint32_t)(uintptr_t)qd[q].fn;
+		if (strcmp(cfm_toolbox_carbon_names[i], "HSetVol") == 0)  /* the recording one of test_default_directory */
+			want = (uint32_t)(uintptr_t)FN(fake_hsetvol);
 		found += n.tb.carbon(n.tb.ctx, cfm_toolbox_carbon_names[i], &address) && address == want;
 	}
 	CHECK("every Carbon routine of the list is the stub table's", found == CFM_TOOLBOX_CARBON_COUNT);
@@ -389,6 +429,24 @@ static void test_find(void)
 		&& lookups == group->image_count);
 }
 
+static void test_default_directory(void)
+{
+	struct cfm_native n;
+	struct cfm_host h = fake_host();
+
+	CHECK("init", init_native(&n, &h, fake_find, "/Apps/Fixture") == NULL);
+	default_dir_calls = 0;
+	CHECK("the folder of the application becomes the default directory: HSetVol of its path, with no volume and no directory ID",
+		cfm_native_set_default_directory(&n, "/Apps/Fixture") == NULL && default_dir_calls == 1 && strcmp(default_dir_name, "/Apps") == 0
+		&& default_dir_vref == 0 && default_dir_dir == 0);
+	CHECK("an application in the root has the root", cfm_native_set_default_directory(&n, "/Fixture") == NULL && strcmp(default_dir_name, "/") == 0);
+	CHECK("a deeper path", cfm_native_set_default_directory(&n, "/Volumes/Disk/My Folder/App") == NULL
+		&& strcmp(default_dir_name, "/Volumes/Disk/My Folder") == 0);
+	default_dir_calls = 0;
+	CHECK("no path is refused, and HSetVol is not called", cfm_native_set_default_directory(&n, NULL) != NULL && default_dir_calls == 0);
+	CHECK("a relative path that names nothing is refused", cfm_native_set_default_directory(&n, "no/such/file/anywhere") != NULL && default_dir_calls == 0);
+}
+
 int main(void)
 {
 	test_init();
@@ -398,6 +456,7 @@ int main(void)
 	test_guest();
 	test_call();
 	test_find();
+	test_default_directory();
 	printf("%d checks, %d failed\n", checks, failures);
 	return failures != 0;
 }

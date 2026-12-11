@@ -45,37 +45,45 @@ endif()
 set(CLASSIC_GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/gen)
 set(CLASSIC_GEN_HEADERS ${CLASSIC_GEN_DIR}/classic_traps.h ${CLASSIC_GEN_DIR}/classic_lowmem.h
 	${CLASSIC_GEN_DIR}/classic_layouts.h ${CLASSIC_GEN_DIR}/classic_procinfo.h)
+set(CLASSIC_CFM68K_MARSHAL_HEADER ${CLASSIC_GEN_DIR}/classic_cfm68k_marshal.h)
 file(GLOB CLASSIC_DEFS_FILES ${CLASSIC_DEFS}/*.yaml)
 set(CLASSIC_GEN_TOOL ${CLASSIC_ROOT}/tools/classic-gen/gen.py ${CLASSIC_ROOT}/tools/classic-gen/layout.py
-	${CLASSIC_ROOT}/tools/classic-gen/glue.py)
+	${CLASSIC_ROOT}/tools/classic-gen/glue.py ${CLASSIC_ROOT}/tools/classic-gen/cfm68k.py)
 # The Darling headers that declare the functions the glue calls, for the ppc check of the glue (see below).
 set(CLASSIC_DARLING_HEADERS CarbonCore/MacMemory.h CarbonCore/Resources.h CarbonCore/Files.h
 	CarbonSound/Sound.h HIToolbox/Events.h QD/QD.h classic_gestalt.h
-	classic_mem.h classic_events.h classic_grafport.h)  # the functions the glue calls that the classic layer itself serves
+	classic_mem.h classic_events.h classic_grafport.h
+	CarbonCore/ToolUtils.h CarbonCore/FixMath.h CarbonCore/TextUtils.h HIServices/Icons.h HIToolbox/Menus.h HIToolbox/MacWindows.h HIToolbox/TextEdit.h HIToolbox/Dialogs.h HIToolbox/Controls.h classic_init.h classic_menus.h classic_scrap.h classic_qdprocs.h classic_stdfile.h classic_files.h classic_pack6.h CarbonCore/StringCompare.h)  # the functions the glue calls that the classic layer itself serves
 set(CLASSIC_CHECK_HEADER_ARGS "")
 foreach(h IN LISTS CLASSIC_DARLING_HEADERS)
 	list(APPEND CLASSIC_CHECK_HEADER_ARGS --check-header ${h})
 endforeach()
-add_custom_command(OUTPUT ${CLASSIC_GEN_HEADERS} ${CLASSIC_GEN_DIR}/GUESS.tsv ${CLASSIC_GEN_DIR}/classic_glue_gen.c
-		${CLASSIC_GEN_DIR}/classic_glue_check.c
+add_custom_command(OUTPUT ${CLASSIC_GEN_HEADERS} ${CLASSIC_CFM68K_MARSHAL_HEADER} ${CLASSIC_GEN_DIR}/GUESS.tsv
+		${CLASSIC_GEN_DIR}/classic_glue_gen.c ${CLASSIC_GEN_DIR}/classic_glue_check.c ${CLASSIC_GEN_DIR}/classic_glue_mocks.c
 	COMMAND ${Python3_EXECUTABLE} -I ${CLASSIC_ROOT}/tools/classic-gen/gen.py --defs ${CLASSIC_DEFS}
 		--out ${CLASSIC_GEN_DIR} --mapping ${CMAKE_CURRENT_SOURCE_DIR}/trap-status.tsv
-		--glue ${CLASSIC_GEN_DIR}/classic_glue_gen.c --check ${CLASSIC_GEN_DIR}/classic_glue_check.c ${CLASSIC_CHECK_HEADER_ARGS}
+		--glue ${CLASSIC_GEN_DIR}/classic_glue_gen.c --check ${CLASSIC_GEN_DIR}/classic_glue_check.c
+		--mocks ${CLASSIC_GEN_DIR}/classic_glue_mocks.c ${CLASSIC_CHECK_HEADER_ARGS}
 	DEPENDS ${CLASSIC_GEN_TOOL}
 		${CMAKE_CURRENT_SOURCE_DIR}/trap-status.tsv ${CLASSIC_DEFS_FILES}
 	COMMENT "classic-gen: trap and low-memory tables"
 	VERBATIM)
-add_custom_target(classic_gen_tables DEPENDS ${CLASSIC_GEN_HEADERS} ${CLASSIC_GEN_DIR}/GUESS.tsv
-	${CLASSIC_GEN_DIR}/classic_glue_gen.c ${CLASSIC_GEN_DIR}/classic_glue_check.c)
-set_source_files_properties(${CLASSIC_GEN_HEADERS} ${CLASSIC_GEN_DIR}/classic_glue_gen.c PROPERTIES GENERATED TRUE)
+add_custom_target(classic_gen_tables DEPENDS ${CLASSIC_GEN_HEADERS} ${CLASSIC_CFM68K_MARSHAL_HEADER} ${CLASSIC_GEN_DIR}/GUESS.tsv
+	${CLASSIC_GEN_DIR}/classic_glue_gen.c ${CLASSIC_GEN_DIR}/classic_glue_check.c ${CLASSIC_GEN_DIR}/classic_glue_mocks.c)
+set_source_files_properties(${CLASSIC_GEN_HEADERS} ${CLASSIC_GEN_DIR}/classic_glue_gen.c ${CLASSIC_GEN_DIR}/classic_glue_mocks.c ${CLASSIC_CFM68K_MARSHAL_HEADER} PROPERTIES GENERATED TRUE)
 
-add_library(classic_image STATIC classic_image.c classic_lowmem.c classic_traps.c classic_trace.c classic_kind.c classic_world.c classic_trapaddr.c classic_segload.c classic_lm.c ${CLASSIC_GEN_HEADERS})
+add_library(classic_cfm68k_marshal INTERFACE)
+add_dependencies(classic_cfm68k_marshal classic_gen_tables)
+target_include_directories(classic_cfm68k_marshal INTERFACE ${CLASSIC_GEN_DIR})
+target_compile_definitions(classic_cfm68k_marshal INTERFACE CLASSIC_HAVE_CFM68K_MARSHAL=1)
+
+add_library(classic_image STATIC classic_image.c classic_addressing.c classic_lowmem.c classic_traps.c classic_trapcall.c classic_trace.c classic_kind.c classic_world.c classic_trapaddr.c classic_segload.c classic_lm.c ${CLASSIC_GEN_HEADERS})
 add_dependencies(classic_image classic_gen_tables)
 target_include_directories(classic_image PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${CLASSIC_GEN_DIR})
 target_compile_options(classic_image PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 
 set(CLASSIC_TESTS ${CLASSIC_ROOT}/tests/m68k-classic)
-foreach(check lowmem traps kind world trapaddr lm)
+foreach(check lowmem traps kind world trapaddr lm addressing)
 	add_executable(test_classic_${check} ${CLASSIC_TESTS}/check_${check}.c)
 	target_compile_options(test_classic_${check} PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 	target_include_directories(test_classic_${check} PRIVATE ${CLASSIC_TESTS})
@@ -90,7 +98,10 @@ set_tests_properties(classic_dispatch_array PROPERTIES SKIP_RETURN_CODE 77)
 
 # The generated trap glue (plan task G2): the glue of the traps trap-status.tsv serves with a Darling function. It calls
 # those functions by name and leaves them undefined; the tests link mocks, the ppc slice links Carbon.
-add_library(classic_glue STATIC classic_glue.c classic_gestalt.c classic_events.c ${CLASSIC_GEN_DIR}/classic_glue_gen.c)
+# classic_glue_mocks.c holds weak stand-ins of every Darling function the glue calls (a test's own definition replaces one), and the
+# record of the last call they made (classic_mock_last), for the tests that run 68k code through the glue (check_glue_68k.c).
+add_library(classic_glue STATIC classic_glue.c classic_callback.c classic_gestalt.c classic_events.c classic_strings.c ${CLASSIC_GEN_DIR}/classic_glue_gen.c
+	${CLASSIC_GEN_DIR}/classic_glue_mocks.c)
 add_dependencies(classic_glue classic_gen_tables)
 target_link_libraries(classic_glue PUBLIC classic_image)
 target_include_directories(classic_glue PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${CLASSIC_ROOT}/src/startup/mldr/emu/m68k)
@@ -99,10 +110,22 @@ add_executable(test_classic_glue_m1 ${CLASSIC_TESTS}/check_glue_m1.c)
 target_include_directories(test_classic_glue_m1 PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_glue_m1 PRIVATE classic_glue)
 add_test(NAME classic_glue_m1 COMMAND test_classic_glue_m1)
+add_executable(test_classic_glue_serve ${CLASSIC_TESTS}/check_glue_serve.c)
+target_include_directories(test_classic_glue_serve PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_glue_serve PRIVATE classic_glue)
+add_test(NAME classic_glue_serve COMMAND test_classic_glue_serve)
+add_executable(test_classic_callback ${CLASSIC_TESTS}/check_callback.c)
+target_include_directories(test_classic_callback PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_callback PRIVATE classic_glue)
+add_test(NAME classic_callback COMMAND test_classic_callback)
 add_executable(test_classic_gestalt ${CLASSIC_TESTS}/check_gestalt.c)
 target_include_directories(test_classic_gestalt PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_gestalt PRIVATE classic_glue)
 add_test(NAME classic_gestalt COMMAND test_classic_gestalt)
+add_executable(test_classic_strings ${CLASSIC_TESTS}/check_strings.c)
+target_include_directories(test_classic_strings PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_strings PRIVATE classic_glue)
+add_test(NAME classic_strings COMMAND test_classic_strings)
 # The same test against the front built as it will be when task A1 serves Appearance (CLASSIC_APPEARANCE_SERVED).
 add_executable(test_classic_gestalt_a1 ${CLASSIC_TESTS}/check_gestalt.c classic_gestalt.c)
 target_include_directories(test_classic_gestalt_a1 PRIVATE ${CLASSIC_TESTS} ${CMAKE_CURRENT_SOURCE_DIR})
@@ -112,7 +135,7 @@ add_test(NAME classic_gestalt_a1 COMMAND test_classic_gestalt_a1)
 
 # The same generator over the lines of trap-status.tsv that serve the classic Event Manager (plan task T7), copied unchanged, so
 # that its test links only the mocks of the Event Manager and not those of every other trap.
-set(CLASSIC_EVENT_TRAPS GetKeys Button StillDown WaitMouseUp GetMouse TickCount SystemTask SystemClick SystemEdit KeyTranslate
+set(CLASSIC_EVENT_TRAPS GetKeys Button StillDown WaitMouseUp GetMouse TickCount SystemTask SystemClick SystemEdit OpenDeskAcc KeyTranslate
 	PostEvent GetOSEvent OSEventAvail FlushEvents)
 set(CLASSIC_EVENTS_DIR ${CMAKE_CURRENT_BINARY_DIR}/gen-events)
 file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/trap-status.tsv CLASSIC_STATUS_LINES)
@@ -186,23 +209,58 @@ target_include_directories(test_classic_blocks PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_blocks PRIVATE classic_image)  # the test includes classic_blocks.c itself
 add_test(NAME classic_blocks COMMAND test_classic_blocks)
 
+# The application zone of a 24-bit application (classic_zone.h), on its own so that its test links nothing else.
+add_library(classic_zone STATIC classic_zone.c)
+target_include_directories(classic_zone PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(classic_zone PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+add_executable(test_classic_zone ${CLASSIC_TESTS}/check_zone.c)
+target_compile_options(test_classic_zone PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_classic_zone PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_zone PRIVATE classic_zone classic_image)
+add_test(NAME classic_zone COMMAND test_classic_zone)
+
 # The Memory Manager over the SIZE partition and the low-memory mirror (plan task M3s), on a mock of the Carbon calls.
-add_library(classic_mem STATIC classic_mem.c classic_mirror.c)
+add_library(classic_mem STATIC classic_mem.c classic_zone.c classic_reshandle.c classic_mirror.c classic_menus.c classic_menus_record.c classic_scrap.c)
 target_include_directories(classic_mem PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(classic_mem PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 target_link_libraries(classic_mem PUBLIC classic_blocks classic_image classic_glue classic_grafport)
 
 # Shadow GrafPort and CGrafPort manager (plan task T1a).
-add_library(classic_grafport STATIC classic_grafport.c classic_grafport_traps.c classic_grafport_sync.c)
+add_library(classic_grafport STATIC classic_grafport.c classic_grafport_traps.c classic_grafport_sync.c classic_qdprocs.c)
 target_include_directories(classic_grafport PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(classic_grafport PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
-target_link_libraries(classic_grafport PUBLIC classic_image)
-foreach(check mem mirror grafport)
+target_link_libraries(classic_grafport PUBLIC classic_image classic_glue)
+foreach(check mem mem24 mirror grafport menus qdprocs)
 	add_executable(test_classic_${check} ${CLASSIC_TESTS}/check_${check}.c)
 	target_include_directories(test_classic_${check} PRIVATE ${CLASSIC_TESTS})
 	target_link_libraries(test_classic_${check} PRIVATE classic_mem)
 	add_test(NAME classic_${check} COMMAND test_classic_${check})
 endforeach()
+
+# The Standard File Package (classic_stdfile.c) on mocks of Navigation Services and of the file calls it makes: the records it fills in, the file filter,
+# the type list, the dialog hook and a cancel. The source is compiled as it is in LaunchCFMApp, where Carbon's functions are found by name at run time.
+add_executable(test_classic_stdfile ${CLASSIC_TESTS}/check_stdfile.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_stdfile.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_toolbox.c)
+target_compile_definitions(test_classic_stdfile PRIVATE CLASSIC_LATE_BIND)
+target_compile_options(test_classic_stdfile PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_classic_stdfile PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_stdfile PRIVATE classic_mem)
+add_test(NAME classic_stdfile COMMAND test_classic_stdfile)
+# The International Utilities Package (classic_pack6.c) on mocks of the Resource Manager, the Memory Manager and the comparison functions of CarbonCore:
+# dates and times from the 'itl0' and 'itl1' resources, the itl tables, and the handle checks. The source is compiled as it is in LaunchCFMApp.
+add_executable(test_classic_pack6 ${CLASSIC_TESTS}/check_pack6.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_pack6.c)
+target_compile_definitions(test_classic_pack6 PRIVATE CLASSIC_LATE_BIND CLASSIC_RESOURCES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/resources")
+target_compile_options(test_classic_pack6 PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_classic_pack6 PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_pack6 PRIVATE classic_mem)
+add_test(NAME classic_pack6 COMMAND test_classic_pack6)
+# The old-style and working directory File Manager calls (classic_files.c) on mocks of Darling's File Manager and on the classic layer's table of
+# working directories.
+add_executable(test_classic_files ${CLASSIC_TESTS}/check_files.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_files.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_toolbox.c)
+target_compile_definitions(test_classic_files PRIVATE CLASSIC_LATE_BIND)
+target_compile_options(test_classic_files PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_classic_files PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_files PRIVATE classic_mem)
+add_test(NAME classic_files COMMAND test_classic_files)
 
 # The classic 68k launcher back end (plan task L5, first half). In a combined configure cfm_front already exists
 # (src/libpef/tests, without cfm_classic_stub); in a standalone build of this directory we compile the front-end core here.
@@ -230,7 +288,7 @@ else()
 	set(CLASSIC_CFM_LIB classic_cfm_core)
 endif()
 
-add_library(classic_launch STATIC classic_launch.c classic_carbon_host.c)
+add_library(classic_launch STATIC classic_launch.c classic_carbon_host.c classic_screen.c)
 target_include_directories(classic_launch PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CLASSIC_CFM_DIR})
 target_compile_options(classic_launch PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 target_link_libraries(classic_launch PUBLIC classic_mem ${CLASSIC_CFM_LIB})
@@ -241,3 +299,10 @@ target_compile_definitions(test_classic_launch PRIVATE CLASSIC_M1_DIR="${CLASSIC
 target_include_directories(test_classic_launch PRIVATE ${CLASSIC_TESTS} ${CLASSIC_ROOT}/tests/ppc-cfm)
 target_link_libraries(test_classic_launch PRIVATE ${CLASSIC_CFM_LIB} classic_launch)
 add_test(NAME classic_launch COMMAND test_classic_launch)
+
+# The choice of the classic screen (classic_screen.h) on a fake of the host's routines
+add_executable(test_classic_screen ${CLASSIC_TESTS}/check_screen.c classic_screen.c)
+target_compile_options(test_classic_screen PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_classic_screen PRIVATE ${CLASSIC_TESTS} ${CLASSIC_CFM_DIR})
+target_link_libraries(test_classic_screen PRIVATE classic_image)
+add_test(NAME classic_screen COMMAND test_classic_screen)

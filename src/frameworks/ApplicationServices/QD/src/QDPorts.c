@@ -16,8 +16,11 @@
 #ifndef __LP64__
 
 #include <QD/QD.h>
+#include <CarbonCore/MacRecordHeap.h>
 #include <CoreFoundation/CoreFoundation.h>
+#include <CoreGraphics/CoreGraphics.h>
 #include <pthread.h>
+#include <sys/mman.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -39,42 +42,28 @@ QDErr gQDError;
 // (absent when the whole port was flushed, that is, with no region).
 #define kQDFlushNotificationName "com.darlinghq.QD.PortFlushed"
 
-// On failure *offscreenGWorld is NULL. Depth 0 is the depth of the display,
-// 32 bits unless SetDepth changed that; depth 24 is a 32-bit pixel with three components; a depth
-// other than 0, 8, 16, 24 and 32 is cDepthErr. A world of depth 8 has the color table cTable (copied; the standard
-// 8-bit table of GetCTable(8) when cTable is NULL), and the world of depth 0 on a display of 8 bits shares the table
-// of the display, so that the changes that SetEntries makes show in it.
-QDErr NewGWorld(GWorldPtr *offscreenGWorld, short PixelDepth, const Rect *boundsRect,
-		CTabHandle cTable, GDHandle aGDevice, GWorldFlags flags) {
-	if (offscreenGWorld == NULL)
-		return gQDError = paramErr;
-	*offscreenGWorld = NULL;
-	if (boundsRect == NULL || EmptyRect(boundsRect))
-		return gQDError = paramErr;
-	if (PixelDepth != 0 && PixelDepth != 8 && PixelDepth != 16 && PixelDepth != 24 && PixelDepth != 32)
-		return gQDError = cDepthErr;
+// Sets up the port record `port`, which is zeroed storage, as the offscreen world NewGWorld describes; the pixels are
+// allocated here. On failure nothing is left allocated, and the storage stays the caller's.
+static QDErr portSetup(struct QDPort *port, short PixelDepth, const Rect *boundsRect, CTabHandle cTable,
+		GWorldFlags flags) {
 	PixMap display;
 	memset(&display, 0, sizeof(display));
 	Boolean onDisplay = PixelDepth == 0 && QDDisplayPixelFormat(&display);
-	short pixelSize = onDisplay ? display.pixelSize : (PixelDepth == 8 ? 8 : (PixelDepth == 16 ? 16 : 32));
+	short pixelSize = onDisplay ? display.pixelSize
+		: (PixelDepth == 1 || PixelDepth == 2 || PixelDepth == 4 || PixelDepth == 8 ? PixelDepth : (PixelDepth == 16 ? 16 : 32));
 
 	size_t width = (size_t) (boundsRect->right - boundsRect->left);
 	size_t height = (size_t) (boundsRect->bottom - boundsRect->top);
 	// A row whose size is already a multiple of 16 still grows by 16.
-	size_t rowBytes = (width * (pixelSize / 8) + 16) & ~(size_t) 15;
+	size_t rowBytes = QDPortRowBytes(width, pixelSize);
 	if (rowBytes > 0x7FFFFFFF / height)
-		return gQDError = cNoMemErr;
+		return cNoMemErr;
 
-	struct QDPort *port = calloc(1, sizeof(struct QDPort));
-	if (port == NULL)
-		return gQDError = cNoMemErr;
 	port->length = rowBytes * height;
-	port->pixels = calloc(1, port->length);
+	port->pixels = _RecordNewPtr(port->length);
 	port->ownsPixels = true;
-	if (port->pixels == NULL) {
-		free(port);
-		return gQDError = cNoMemErr;
-	}
+	if (port->pixels == NULL)
+		return cNoMemErr;
 	port->portRect = *boundsRect;
 
 	PixMap *pm = &port->pixMap;
@@ -88,39 +77,110 @@ QDErr NewGWorld(GWorldPtr *offscreenGWorld, short PixelDepth, const Rect *bounds
 	pm->packSize = 0;
 	pm->hRes = 72 << 16;
 	pm->vRes = 72 << 16;
-	pm->pixelType = pixelSize == 8 ? 0 : kQDRGBDirect;
+	Boolean indexed = pixelSize <= 8;
+	pm->pixelType = indexed ? 0 : kQDRGBDirect;
 	pm->pixelSize = pixelSize;
-	pm->cmpCount = pixelSize == 8 ? 1 : ((PixelDepth == 24 || PixelDepth == 16 || pixelSize == 16) ? 3 : 4);
-	pm->cmpSize = pixelSize == 16 ? 5 : 8;
+	pm->cmpCount = indexed ? 1 : ((PixelDepth == 24 || PixelDepth == 16 || pixelSize == 16) ? 3 : 4);
+	pm->cmpSize = indexed ? pixelSize : (pixelSize == 16 ? 5 : 8);
 	// By default the pixels are big-endian (the first byte of a 32-bit one is the alpha); kNativeEndianPixMap gives the
 	// byte order of the system, which is little-endian: BGRA and 'L555'.
 	Boolean native = (flags & kNativeEndianPixMap) != 0;
+	(void) native;
 	if (onDisplay) {
 		pm->pixelFormat = display.pixelFormat;
 		pm->pmTable = display.pmTable;
-	} else if (pixelSize == 8) {
-		pm->pixelFormat = 8;
-		CTabHandle standard = cTable ? NULL : GetCTable(8);
+	} else if (indexed) {
+		pm->pixelFormat = pixelSize;
+		// the standard table of the depth: black and white at 1 bit, the 16 colors at 4 bits, 256 at 8; a world of 2 bits has
+		// the 4 grays (Imaging With QuickDraw, "Color Tables": the standard tables)
+		CTabHandle standard = cTable ? NULL : GetCTable(pixelSize == 2 ? 34 : pixelSize);
 		port->ownedTable = QDCopyColorTable(cTable ? cTable : standard);
 		if (standard)
 			DisposeCTable(standard);
 		if (port->ownedTable == NULL) {
-			free(port->pixels);
-			free(port);
-			return gQDError = cNoMemErr;
+			_RecordDisposePtr(port->pixels);
+			port->pixels = NULL;
+			return cNoMemErr;
 		}
 		pm->pmTable = port->ownedTable;
+#ifdef __BIG_ENDIAN__
+	// On a big-endian processor the pixels of the display depth, and the native ones, are the big-endian ones: ARGB,
+	// and 1-5-5-5, which is what a program of the processor writes (a 32-bit pixel is the word 0x00RRGGBB)
+	} else
+		pm->pixelFormat = (OSType) pixelSize;
+#else
 	} else if (PixelDepth == 0 || (native && pixelSize == 32))
 		pm->pixelFormat = kQDBGRAPixelFormat;
 	else if (native && pixelSize == 16)
 		pm->pixelFormat = k16LE555PixelFormat;
 	else
 		pm->pixelFormat = (OSType) pixelSize;
+#endif
 	port->pixMapPtr = pm;
 
 	QDPortInitState(port);
+	return noErr;
+}
+
+static QDErr worldArguments(GWorldPtr *offscreenGWorld, short PixelDepth, const Rect *boundsRect) {
+	if (offscreenGWorld == NULL)
+		return paramErr;
+	*offscreenGWorld = NULL;
+	if (boundsRect == NULL || EmptyRect(boundsRect))
+		return paramErr;
+	if (PixelDepth != 0 && PixelDepth != 1 && PixelDepth != 2 && PixelDepth != 4 && PixelDepth != 8 && PixelDepth != 16
+			&& PixelDepth != 24 && PixelDepth != 32)
+		return cDepthErr;
+	return noErr;
+}
+
+// On failure *offscreenGWorld is NULL. Depth 0 is the depth of the display,
+// 32 bits unless SetDepth changed that; depth 24 is a 32-bit pixel with three components; a depth
+// other than 0, 1, 2, 4, 8, 16, 24 and 32 is cDepthErr. A world of depth 1, 2, 4 or 8 has the color table cTable (copied; the standard
+// table of the depth, as GetCTable gives it, when cTable is NULL), and the world of depth 0 on a display of 8 bits shares the table
+// of the display, so that the changes that SetEntries makes show in it.
+QDErr NewGWorld(GWorldPtr *offscreenGWorld, short PixelDepth, const Rect *boundsRect,
+		CTabHandle cTable, GDHandle aGDevice, GWorldFlags flags) {
+	QDErr err = worldArguments(offscreenGWorld, PixelDepth, boundsRect);
+	if (err != noErr)
+		return gQDError = err;
+	struct QDPort *port = _RecordNewPtr(sizeof(struct QDPort));
+	if (port == NULL)
+		return gQDError = cNoMemErr;
+	err = portSetup(port, PixelDepth, boundsRect, cTable, flags);
+	if (err != noErr) {
+		_RecordDisposePtr(port);
+		return gQDError = err;
+	}
 	*offscreenGWorld = (GWorldPtr) port;
 	return gQDError = noErr;
+}
+
+// The port of a window of the Window Manager (HIToolbox, MacWindows.c), which a window has as the first bytes of its own
+// record, so that the window's address is its port's (Inside Macintosh: Macintosh Toolbox Essentials, "Window Manager":
+// a WindowRecord starts with the window's CGrafPort). The storage is `size` bytes of zeroed memory at `storage`, held by
+// the caller until _QDPortFinishInStorage. The port is a world of the depth of the display like NewGWorld(0, ...) makes
+// (not an Apple API, and exported on purpose, like QDPortSetGlobalOrigin).
+// Returns noErr, cNoMemErr if the storage is too small (_QDPortStorageSize says how much a port needs) or the pixels do not fit.
+QDErr _QDPortInitInStorage(void *storage, size_t size, const Rect *boundsRect, CGrafPtr *port) {
+	if (port == NULL)
+		return paramErr;
+	*port = NULL;
+	if (storage == NULL || boundsRect == NULL || EmptyRect(boundsRect))
+		return paramErr;
+	if (size < sizeof(struct QDPort) || ((uintptr_t) storage & (_Alignof(struct QDPort) - 1)) != 0)
+		return cNoMemErr;
+	struct QDPort *p = storage;
+	QDErr err = portSetup(p, 0, boundsRect, NULL, 0);
+	if (err != noErr)
+		return err;
+	p->embedded = true;
+	*port = (CGrafPtr) p;
+	return noErr;
+}
+
+size_t _QDPortStorageSize(void) {
+	return sizeof(struct QDPort);
 }
 
 // A port over memory of the caller, which stays the caller's: the pixels are never freed, and nothing is cleared.
@@ -148,7 +208,7 @@ QDErr NewGWorldFromPtr(GWorldPtr *offscreenGWorld, UInt32 PixelFormat, const Rec
 	if ((size_t) rowBytes < width * (pixelSize / 8))
 		return gQDError = paramErr;
 
-	struct QDPort *port = calloc(1, sizeof(struct QDPort));
+	struct QDPort *port = _RecordNewPtr(sizeof(struct QDPort));
 	if (port == NULL)
 		return gQDError = cNoMemErr;
 	port->length = (size_t) rowBytes * height;
@@ -176,26 +236,50 @@ QDErr NewGWorldFromPtr(GWorldPtr *offscreenGWorld, UInt32 PixelFormat, const Rec
 	return gQDError = noErr;
 }
 
-void DisposeGWorld(GWorldPtr offscreenGWorld) {
-	struct QDPort *port = PORT_FROM(offscreenGWorld);
-	if (port == NULL)
-		return;
+// Takes down what the port holds. The port record itself stays.
+static void portRelease(struct QDPort *port) {
 	if (gCurrentPort == (GrafPtr) port)
 		gCurrentPort = NULL;
 	QDPortDisposeState(port);
-	if (port->ownsPixels)
-		free(port->pixels);
+	QDPortFreePixels(port);
 	if (port->ownedTable)
 		DisposeCTable(port->ownedTable);
-	free(port->heldPixels);
-	free(port);
+	_RecordDisposePtr(port->heldPixels);
+}
+
+// A port that is in the Window Manager's storage (_QDPortInitInStorage) is taken down with its window, not by the program:
+// DisposeGWorld of such a port, which the program does not own, does nothing.
+void DisposeGWorld(GWorldPtr offscreenGWorld) {
+	struct QDPort *port = PORT_FROM(offscreenGWorld);
+	if (port == NULL || port->embedded)
+		return;
+	portRelease(port);
+	_RecordDisposePtr(port);
+}
+
+// Takes down the port of _QDPortInitInStorage; the storage stays the caller's.
+void _QDPortFinishInStorage(CGrafPtr port) {
+	struct QDPort *p = PORT_FROM(port);
+	if (p == NULL || !p->embedded)
+		return;
+	portRelease(p);
+	memset(p, 0, sizeof(*p));
+}
+
+// The pixel map of a port without counting as the program having it, for the Window Manager's own use of a window's pixels
+// (what GetPortPixMap does for the program is to say that it may write them directly, see QDFlushDirtyPorts).
+PixMapHandle _QDPortPixMap(CGrafPtr port) {
+	if (port == NULL)
+		return NULL;
+	struct QDPort *p = PORT_FROM(port);
+	return p->pixMapOverride ? p->pixMapOverride : &p->pixMapPtr;
 }
 
 PixMapHandle GetPortPixMap(CGrafPtr port) {
 	if (port == NULL)
 		return NULL;
-	struct QDPort *p = PORT_FROM(port);
-	return p->pixMapOverride ? p->pixMapOverride : &p->pixMapPtr;
+	PORT_FROM(port)->exposed = true;
+	return _QDPortPixMap(port);
 }
 
 // The port draws into the pixel map from now on: its pixels, depth and color table. The handle stays the caller's, and
@@ -216,8 +300,9 @@ void SetPortPix(PixMapHandle pm) {
 		case 1: case 2: case 4: case 8: case 16: case 32: break;
 		default: gQDError = cDepthErr; return;
 	}
+	QDPortUnmapScreen(p); // the pixels of the program's map replace the display's memory
 	if (p->ownsPixels) {
-		free(p->heldPixels);
+		_RecordDisposePtr(p->heldPixels);
 		p->heldPixels = p->pixels;
 		p->ownsPixels = false;
 	}
@@ -226,6 +311,7 @@ void SetPortPix(PixMapHandle pm) {
 	p->rowBytes = (size_t) (src->rowBytes & 0x3FFF);
 	p->length = p->rowBytes * (size_t) (src->bounds.bottom - src->bounds.top);
 	p->pixMapOverride = pm;
+	p->portPixMap = pm;
 	p->pixMapPtr = &p->pixMap;
 	gQDError = noErr;
 }
@@ -246,8 +332,10 @@ struct QDPort *QDPortFromPixMapHandle(PixMapHandle pm) {
 // The pixels never move or get purged, so locking always succeeds; the lock state is kept for GetPixelsState.
 Boolean LockPixels(PixMapHandle pm) {
 	struct QDPort *port = QDPortFromPixMapHandle(pm);
-	if (port)
+	if (port) {
 		port->pixelsState = (SInt8) (port->pixelsState | 0x80);
+		port->exposed = true;
+	}
 	return pm != NULL;
 }
 
@@ -301,16 +389,44 @@ void GetPort(GrafPtr *port) {
 		*port = gCurrentPort;
 }
 
+// The current port, as the QuickDraw global thePort holds it
+GrafPtr GetQDGlobalsThePort(void) {
+	return gCurrentPort;
+}
+
+// A port of the depth and bounds of the main screen, what OpenCPort makes of a port record (Inside Macintosh: Imaging With
+// QuickDraw, "Color QuickDraw", and the Carbon porting notes: CreateNewPort replaces OpenCPort). NULL when there is no
+// memory for it.
+CGrafPtr CreateNewPort(void) {
+	Rect bounds = { 0, 0, 480, 640 };
+	GDHandle main = GetMainDevice();
+	if (main != NULL && *main != NULL && !EmptyRect(&(*main)->gdRect))
+		bounds = (*main)->gdRect;
+	GWorldPtr world = NULL;
+	if (NewGWorld(&world, 0, &bounds, NULL, NULL, 0) != noErr)
+		return NULL;
+	return (CGrafPtr) world;
+}
+
+// Disposes of a port of CreateNewPort; NULL does nothing
+void DisposePort(CGrafPtr port) {
+	if (port != NULL)
+		DisposeGWorld((GWorldPtr) port);
+}
+
 QDErr LockPortBits(GrafPtr port) {
 	if (port == NULL)
 		return gQDError = paramErr;
 	PORT_FROM(port)->lockCount++;
+	PORT_FROM(port)->exposed = true;
 	return gQDError = noErr;
 }
 
 QDErr UnlockPortBits(GrafPtr port) {
 	if (port == NULL)
 		return gQDError = paramErr;
+	// The documentation has code that modifies the port bits directly hold the lock, so the unlock is when they changed.
+	PORT_FROM(port)->changed = true;
 	if (PORT_FROM(port)->lockCount > 0)
 		PORT_FROM(port)->lockCount--;
 	return gQDError = noErr;
@@ -338,16 +454,134 @@ void QDFlushPortBuffer(CGrafPtr port, RgnHandle region) {
 	}
 	// What was flushed is no longer waiting to be.
 	struct QDPort *p = PORT_FROM(port);
-	if (QDPortIsLive(p) && p->dirtyRgn) {
-		if (region)
-			DiffRgn(p->dirtyRgn, region, p->dirtyRgn);
-		else
-			SetEmptyRgn(p->dirtyRgn);
+	if (QDPortIsLive(p)) {
+		if (p->dirtyRgn) {
+			if (region)
+				DiffRgn(p->dirtyRgn, region, p->dirtyRgn);
+			else
+				SetEmptyRgn(p->dirtyRgn);
+		}
+		if (region == NULL)
+			p->changed = false;
+		p->lastFlush = QDNow();
 	}
 	CFNotificationCenterPostNotification(CFNotificationCenterGetLocalCenter(),
 			CFSTR(kQDFlushNotificationName), port, info, true);
 	if (info != NULL)
 		CFRelease(info);
+}
+
+// ---------------------------------------------------------------- the window ports as the display's memory
+
+// In Mac OS up to 9 (and in the Classic environment) a window's port draws into the screen's own memory. Its pixel map describes
+// the whole main display: baseAddr is the first pixel of the display, rowBytes the display's row size, and bounds the display's
+// rectangle in the window's local coordinates (the top left of the display is at minus the global position of the window's top
+// left), so that the pixel at local (x, y) is at baseAddr + (y - bounds.top) * rowBytes + (x - bounds.left) * bytes per pixel.
+// A program of that era that writes pixels directly computes the address that way, or from the global position of the point
+// (LocalToGlobal), and both end at the same byte. Reference: Inside Macintosh: Imaging With QuickDraw, "The BitMap Record" and
+// "The PixMap Record".
+// A program written for Mac OS X takes a window's pixels as its own, the first pixel being the origin of its local coordinates,
+// so only the applications of the classic launcher (_QDSetWindowPortsOnScreen) get the display's memory.
+static Boolean gWindowPortsOnScreen;
+
+void _QDSetWindowPortsOnScreen(Boolean on) {
+	gWindowPortsOnScreen = on;
+}
+
+// The pixel at the top left of the port rectangle: the first pixel when the port has pixels of its own, else the display's memory
+// at the position of the window.
+Ptr QDPortOriginPixels(const struct QDPort *port) {
+	if (!port->screenMapped)
+		return port->pixels;
+	return port->pixels + (size_t) (port->portRect.top - port->pixMap.bounds.top) * port->rowBytes
+		+ (size_t) (port->portRect.left - port->pixMap.bounds.left) * (size_t) (port->pixMap.pixelSize / 8);
+}
+
+// The same for the Window Manager (not an Apple API, and exported on purpose, like QDPortSetGlobalOrigin).
+Ptr _QDPortOriginPixels(CGrafPtr port) {
+	return port != NULL ? QDPortOriginPixels(PORT_FROM(port)) : NULL;
+}
+
+// Gives the port's pixels back to the system, whichever way they came: the display's memory is a mapping of its own.
+void QDPortFreePixels(struct QDPort *port) {
+	if (port->ownsPixels) {
+		if (port->screenMapped)
+			munmap(port->pixels, port->length);
+		else
+			_RecordDisposePtr(port->pixels);
+	}
+	port->screenMapped = false;
+	port->ownsPixels = false;
+}
+
+// Moves the content of a window port into a buffer laid out as `rowBytes` and `bounds` say (the display's memory or the window's
+// own pixels) and takes the old pixels down.
+static void portAdopt(struct QDPort *p, Ptr pixels, size_t length, size_t rowBytes, const Rect *bounds, Boolean mapped) {
+	size_t width = (size_t) (p->portRect.right - p->portRect.left), height = (size_t) (p->portRect.bottom - p->portRect.top);
+	size_t bytes = (size_t) (p->pixMap.pixelSize / 8);
+	const char *from = QDPortOriginPixels(p);
+	size_t fromRowBytes = p->rowBytes;
+	char *to = pixels;
+
+	if (mapped)
+		to += (size_t) (p->portRect.top - bounds->top) * rowBytes + (size_t) (p->portRect.left - bounds->left) * bytes;
+	for (size_t y = 0; y < height; y++)
+		memcpy(to + y * rowBytes, from + y * fromRowBytes, width * bytes);
+	QDPortFreePixels(p);
+	p->pixels = pixels;
+	p->ownsPixels = true;
+	p->screenMapped = mapped;
+	p->length = length;
+	p->rowBytes = rowBytes;
+	p->pixMap.baseAddr = pixels;
+	p->pixMap.rowBytes = (short) (kQDRowBytesFlag | (rowBytes & 0x3FFF));
+	p->pixMap.bounds = *bounds;
+}
+
+// A window port with a place on the screen that lies in the main display has the display's memory as its pixels, laid out as the
+// comment above says. Anywhere else (a window that is not on the main display, a program of another kind, a depth below 8 bits)
+// the port has pixels of its own, the size of its rectangle. Called whenever the position, the size or the format of the port
+// changes.
+void QDPortUpdateScreenMapping(struct QDPort *p) {
+	if (!p->isWindowPort || p->pixMapOverride || p->pixMap.pixelSize < 8)
+		return;
+	CGDirectDisplayID display = CGMainDisplayID();
+	size_t screenWidth = CGDisplayPixelsWide(display), screenHeight = CGDisplayPixelsHigh(display);
+	int width = p->portRect.right - p->portRect.left, height = p->portRect.bottom - p->portRect.top;
+	Boolean fits = gWindowPortsOnScreen && width > 0 && height > 0 && screenWidth > 0 && screenHeight > 0
+		&& p->globalOrigin.h >= 0 && p->globalOrigin.v >= 0
+		&& (size_t) (p->globalOrigin.h + width) <= screenWidth && (size_t) (p->globalOrigin.v + height) <= screenHeight;
+
+	if (fits) {
+		size_t rowBytes = QDPortRowBytes(screenWidth, p->pixMap.pixelSize), length = rowBytes * screenHeight;
+		Rect bounds;
+
+		bounds.left = (short) (p->portRect.left - p->globalOrigin.h);
+		bounds.top = (short) (p->portRect.top - p->globalOrigin.v);
+		bounds.right = (short) (bounds.left + (short) screenWidth);
+		bounds.bottom = (short) (bounds.top + (short) screenHeight);
+		if (p->screenMapped && p->rowBytes == rowBytes && p->length == length
+			&& memcmp(&bounds, &p->pixMap.bounds, sizeof bounds) == 0)
+			return;
+		void *region = mmap(NULL, length, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+		if (region == MAP_FAILED)
+			return; // the window keeps the pixels it has
+		portAdopt(p, region, length, rowBytes, &bounds, true);
+	} else if (p->screenMapped) {
+		QDPortUnmapScreen(p);
+	}
+}
+
+// The window port has pixels of its own again (SetPortPix and the change of the pixel format work on those).
+void QDPortUnmapScreen(struct QDPort *p) {
+	if (!p->screenMapped)
+		return;
+	size_t width = (size_t) (p->portRect.right - p->portRect.left), height = (size_t) (p->portRect.bottom - p->portRect.top);
+	size_t rowBytes = QDPortRowBytes(width, p->pixMap.pixelSize), length = rowBytes * height;
+	Ptr own = _RecordNewPtr(length);
+
+	if (own != NULL)
+		portAdopt(p, own, length, rowBytes, &p->portRect, false);
 }
 
 QDErr QDError(void) {

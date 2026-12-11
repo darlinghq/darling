@@ -20,12 +20,16 @@
 #include "classic_lm.h"
 #include "classic_mem.h"
 #include "classic_mirror.h"
+#include "classic_grafport.h"
 #include "classic_segload.h"
 
 /* The environment variable that picks the CPU model, as a number from enum classic_model ("68000" to "68040"); unset is the
    68030 (plan 3, Q3). Any other value, an empty one included, is refused. */
 #define CLASSIC_MODEL_ENV "DARLING_M68K_MODEL"
 #define CLASSIC_DEFAULT_MODEL CLASSIC_MODEL_68030
+/* DARLING_M68K_ADDRESSING picks the addressing mode, "24" or "32", over the rule of classic_addressing.h (which any other value, an
+   empty one included, is refused) */
+#include "classic_addressing.h"
 
 /* classic_launch's results besides an exit status of the application. */
 #define CLASSIC_LAUNCH_NOT_CLASSIC (-1)  /* not a classic CODE application: nothing was printed or changed, the caller goes on as it did */
@@ -44,6 +48,11 @@ struct classic_launch {
 	struct classic_glue_env env;
 	struct classic_mem mem;
 	struct classic_mirror mirror;
+	struct classic_grafport qd;  /* the shadow ports of the application (a 68k launch only) */
+	struct classic_carbon seam;  /* what the layers above the heap allocate through: classic_mem_seam (the zone's allocation for 24-bit addressing) */
+	struct classic_code_block { int16_t id; uint32_t at; } *code;  /* the CODE resources copied into the zone (24-bit addressing) */
+	size_t ncode, capcode;
+	void (*set_record_heap)(const struct classic_record_heap *);  /* _MemorySetRecordHeap, once the zone's heap is installed (24-bit addressing) */
 };
 
 /* Prepares the application at path (file is cfm_file_load's unwrapped MacBinary record when loaded, else NULL): 0 if it is ready to
@@ -55,8 +64,9 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	FILE *err);
 void classic_launch_free(struct classic_launch *l);
 
-/* The hand-off of the launcher's front end (cfm_main): prepares the application and, until task L5b, stops. Returns
-   CLASSIC_LAUNCH_NOT_CLASSIC or an exit status. */
+/* The hand-off of the launcher's front end (cfm_main): prepares the application and runs it to its end (classic_run.h) where the run
+   loop is built in (LaunchCFMApp, CLASSIC_RUN_LOOP); the host tests, which do not link the engine, stop after the preparation with
+   CLASSIC_EXIT_RUN_LOOP_PENDING. Returns CLASSIC_LAUNCH_NOT_CLASSIC or an exit status. */
 int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err);
 
 /* The low-memory window of a PowerPC (PEF) application of the classic Toolbox, which reads the system's global variables at their
@@ -64,5 +74,9 @@ int classic_launch(const char *path, const struct cfm_file *file, const struct c
    and the other globals classic_lowmem_fill_process sets) and registers it with host->register_lowmem. 1 if the window is
    registered or the host cannot serve one; 0 after a message on err. */
 int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *err);
+
+/* For a PEF application: whether it gets the classic screen, and the screen if it does (classic_screen.h). Its resource file is the
+   current one. Nonzero when the screen was started. */
+int classic_process_screen(const char *path, const struct cfm_file *file, const struct cfm_host *host);
 
 #endif

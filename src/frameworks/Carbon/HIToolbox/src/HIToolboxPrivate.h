@@ -109,11 +109,35 @@ Boolean _HIWindowCommandEnabled(UInt32 command);
 ItemCount _HICopyWindowList(WindowRef** outWindows);
 void _HIHideApplicationWindows(Boolean hide);
 void _HIObserveProcessCommands(void);
+// The back buffers of the windows that need it are flushed to the screen (32-bit; QDFlushPortBuffer); true if a flush was put off
+Boolean _HIWindowsFlushPorts(void);
 // Puts the window where the position word that ends a 'WIND', 'DLOG' or 'ALRT' resource says (0 and the words that
 // the Window Manager does not know leave it where it is); parent is the window to position on, if any
 void _HIWindowPositionByWord(WindowRef window, WindowRef parent, UInt16 position);
 // Sends the application the quit Apple event; without a handler for it the application event loop ends
 void _HIQuitApplication(void);
+
+// The process is a classic application (the classic launcher): its Apple menu holds only the items it put there, without the
+// system's items of an application menu (Services, Hide, Hide Others, Show All and Quit, see Menus.c)
+void _HIMenuSetClassicAppleMenu(Boolean classic);
+
+// The window definition functions of a classic environment (the classic launcher): a window definition ID (NewWindow's
+// procID) whose definition function the Window Manager does not have is looked up there, as the classic Window Manager
+// loaded the 'WDEF' resource of ID procID / 16 from the resource chain (Inside Macintosh volume I and Macintosh Toolbox
+// Essentials, Window Manager, "Window Definition IDs" and "Defining Your Own Windows"). A definition function is called as
+// the classic Window Manager calls one: the variation code (procID % 16), the window, the message and its parameter.
+typedef SInt32 (*HIClassicWindowDefProc)(SInt16 varCode, WindowRef window, SInt16 message, SInt32 param);
+// The messages (Inside Macintosh volume I, Window Manager, "Defining Your Own Windows")
+enum {
+	kHIClassicWindowMsgDraw = 0, kHIClassicWindowMsgHit = 1, kHIClassicWindowMsgCalcRgns = 2, kHIClassicWindowMsgNew = 3,
+	kHIClassicWindowMsgDispose = 4, kHIClassicWindowMsgGrow = 5, kHIClassicWindowMsgDrawGrowIcon = 6,
+};
+// The resolver answers for a window definition ID: true with the class and attributes of the window, and the definition function
+// that draws it (NULL: the window's class gives its frame, a definition of the environment's System that the Window Manager draws
+// as that class), or false: the environment has no such definition (NewWindow then makes no window). NULL removes it.
+typedef Boolean (*HIClassicWindowDefResolver)(SInt16 procID, HIClassicWindowDefProc* proc, WindowClass* cls,
+	WindowAttributes* attributes);
+void _HISetClassicWindowDefinitions(HIClassicWindowDefResolver resolver);
 
 #ifdef __cplusplus
 }

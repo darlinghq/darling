@@ -1,0 +1,1138 @@
+/*
+ * Copyright (C) 2026 Lubos Dolezel
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#include "emu_arm64.h"
+#include "emu_arm64_backend.h"
+#include "emu_arm64_signals.h"
+#include "emu_arm64_vm.h"
+#include "../../loader.h"
+#include "../../elfcalls/thread_stack.h"
+#include "../emu_bridge.h"
+
+#include <dlfcn.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <linux/futex.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/random.h>
+#include <sys/resource.h>
+#include <sys/xattr.h>
+#include <time.h>
+#include <sys/socket.h>
+#include <sys/syscall.h>
+#include <sys/un.h>
+#include <sys/uio.h>
+#include <sys/sysinfo.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <unistd.h>
+#if defined(SYS_openat2) && __has_include(<linux/openat2.h>)
+#include <linux/openat2.h>
+#define MLDR_HAS_OPENAT2 1
+#endif
+
+#define PRIVATE
+#include <arm/cpu_capabilities.h>
+#undef PRIVATE
+
+#define BACKEND_LIB "libdarling-dynarmic.so"
+
+static struct emu_arm64_vm guest_vm = EMU_ARM64_VM_INITIALIZER;
+
+void emu_arm64_register_memory(uintptr_t start, size_t size, int prot)
+{
+	if (!emu_arm64_vm_register(&guest_vm, start, size, prot)) {
+		fputs("mldr: invalid ARM64 guest mapping\n", stderr);
+		exit(1);
+	}
+}
+
+struct arm64_thread_memory {
+	struct darling_emu_arm64* cpu;
+	uintptr_t tsd_slot;
+	__typeof__(darling_emu_arm64_publish_tsd)* publish_tsd;
+};
+
+struct emu_arm64_thread {
+	struct arm64_thread_memory memory;
+	uintptr_t tpidr;
+	uintptr_t sp;
+	uint64_t tpidrro;
+	struct darling_thread_create_callbacks callbacks;
+	struct emu_arm64_signals signals;
+	bool worker;
+};
+
+static __thread struct emu_arm64_thread* current_thread;
+static struct darling_emu_arm64_process* process;
+static __typeof__(darling_emu_arm64_create)* create_cpu;
+static __typeof__(darling_emu_arm64_run)* run_cpu;
+static __typeof__(darling_emu_arm64_interrupt)* interrupt_cpu;
+static __typeof__(darling_emu_arm64_destroy)* destroy_cpu;
+static __typeof__(darling_emu_arm64_invalidate)* invalidate_cpu;
+static __typeof__(darling_emu_arm64_publish_tsd)* publish_tsd;
+
+static bool read_guest(void* context, uint64_t address, void* data, size_t size, bool execute)
+{
+	(void)context;
+	return emu_arm64_vm_read(&guest_vm, address, data, size, execute);
+}
+
+static void publish_guest_tsd(struct arm64_thread_memory* thread, uintptr_t address, size_t size)
+{
+	const uintptr_t slot = thread->tsd_slot;
+	if (!slot || address >= slot + sizeof(uint64_t) || address + size <= slot)
+		return;
+	uint64_t base;
+	if (emu_arm64_vm_read(&guest_vm, slot, &base, sizeof(base), false))
+		thread->publish_tsd(thread->cpu, base);
+}
+
+static bool write_guest(void* context, uint64_t address, const void* data, size_t size)
+{
+	if (!emu_arm64_vm_write(&guest_vm, address, data, size))
+		return false;
+	publish_guest_tsd(context, address, size);
+	return true;
+}
+
+static enum darling_emu_arm64_exchange exchange_guest(void* context, uint64_t address,
+	const void* expected, const void* replacement, size_t size)
+{
+	const enum darling_emu_arm64_exchange result = emu_arm64_vm_exchange(&guest_vm, address, expected, replacement, size);
+	if (result == DARLING_EMU_ARM64_EXCHANGED)
+		publish_guest_tsd(context, address, size);
+	return result;
+}
+
+uintptr_t emu_arm64_setup_commpage(void)
+{
+	const uint8_t page_shift = 14; // Darwin ARM64 ABI uses 16 KiB guest pages.
+	uint8_t* const address = (void*)_COMM_PAGE64_BASE_ADDRESS;
+	const size_t size = _COMM_PAGE64_AREA_LENGTH;
+	uint8_t* page = mmap(address, size, PROT_READ | PROT_WRITE,
+		MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+	if (page != address) {
+		fputs("mldr: cannot map ARM64 commpage at its ABI address\n", stderr);
+		exit(1);
+	}
+
+	// ARM64 baseline instruction set only. Host x86 feature bits do not
+	// describe what the translator supports.
+	const uint64_t caps = kHasNeon | kHasVfp | kHasFMA | kCache64 | kUP | (1 << kNumCPUsShift);
+	const uint32_t caps32 = (uint32_t)caps;
+	const uint16_t version = _COMM_PAGE_THIS_VERSION;
+#define FIELD(name) (page + (_COMM_PAGE_##name - _COMM_PAGE64_BASE_ADDRESS))
+	memcpy(FIELD(SIGNATURE), "commpage 64-bit", sizeof("commpage 64-bit"));
+	memcpy(FIELD(VERSION), &version, sizeof(version));
+	memcpy(FIELD(CPU_CAPABILITIES64), &caps, sizeof(caps));
+	memcpy(FIELD(CPU_CAPABILITIES), &caps32, sizeof(caps32));
+	*FIELD(ACTIVE_CPUS) = *FIELD(PHYSICAL_CPUS) = *FIELD(LOGICAL_CPUS) = 1;
+	*FIELD(CACHE_LINESIZE) = 64;
+	*FIELD(USER_PAGE_SHIFT_64) = *FIELD(KERNEL_PAGE_SHIFT) = page_shift;
+	struct sysinfo info;
+	if (sysinfo(&info) == 0) {
+		const uint64_t bytes = (uint64_t)info.totalram * info.mem_unit;
+		memcpy(FIELD(MEMORY_SIZE), &bytes, sizeof(bytes));
+	}
+#undef FIELD
+
+	if (mprotect(page, size, PROT_READ) != 0) {
+		perror("mldr: cannot protect ARM64 commpage");
+		exit(1);
+	}
+	emu_arm64_register_memory((uintptr_t)page, size, PROT_READ);
+	return (uintptr_t)page;
+}
+
+static char** copy_strings(char* const* strings, size_t count, uintptr_t* top, uintptr_t limit)
+{
+	char** copy = calloc(count + 1, sizeof(*copy));
+	if (!copy) {
+		perror("mldr: copying ARM64 guest arguments");
+		exit(1);
+	}
+	for (size_t i = 0; i < count; ++i) {
+		const size_t len = strlen(strings[i]) + 1;
+		if (len > *top - limit) {
+			fputs("mldr: ARM64 guest argument list exceeds its initial stack\n", stderr);
+			exit(1);
+		}
+		*top -= len;
+		copy[i] = memcpy((void*)*top, strings[i], len);
+	}
+	return copy;
+}
+
+void emu_arm64_copy_arguments(struct load_results* lr)
+{
+	const uintptr_t bottom = lr->stack_top - lr->stack_map_size;
+	// Reserve space for the common stack builder's pointer and apple vectors.
+	const uintptr_t vectors = (lr->argc + lr->envc) * sizeof(uintptr_t) + 2 * PATH_MAX;
+	if (vectors >= lr->stack_map_size) {
+		fputs("mldr: ARM64 guest argument vectors exceed its initial stack\n", stderr);
+		exit(1);
+	}
+	const uintptr_t limit = bottom + vectors;
+	lr->argv = copy_strings(lr->argv, lr->argc, &lr->stack_top, limit);
+	lr->envp = copy_strings(lr->envp, lr->envc, &lr->stack_top, limit);
+}
+
+static void* open_backend(void)
+{
+	const char* override = getenv("DARLING_EMU_BACKEND_ARM64");
+	if (override && *override)
+		return dlopen(override, RTLD_LOCAL | RTLD_NOW);
+
+	// Both installed mldr paths share the library directory, as for PPC.
+	char self[PATH_MAX];
+	const ssize_t len = readlink("/proc/self/exe", self, sizeof(self) - 1);
+	if (len > 0) {
+		self[len] = '\0';
+		char* slash = strrchr(self, '/');
+		if (slash) {
+			*slash = '\0';
+			const char* relative[] = {"../lib/" BACKEND_LIB, "../../../lib/" BACKEND_LIB};
+			for (size_t i = 0; i < sizeof(relative) / sizeof(relative[0]); ++i) {
+				char path[PATH_MAX];
+				const int n = snprintf(path, sizeof(path), "%s/%s", self, relative[i]);
+				if (n > 0 && (size_t)n < sizeof(path)) {
+					void* handle = dlopen(path, RTLD_LOCAL | RTLD_NOW);
+					if (handle)
+						return handle;
+				}
+			}
+		}
+	}
+	return dlopen(BACKEND_LIB, RTLD_LOCAL | RTLD_NOW);
+}
+
+#define ELFCALL_INDEX(member) (offsetof(struct elf_calls, member) / sizeof(void*))
+#define ELFCALL_BASE DARLING_EMU_ELFCALL_SYSCALL_BASE
+#define ELFCALL_COUNT (sizeof(struct elf_calls) / sizeof(void*))
+
+struct arm64_elfcall_page {
+	uintptr_t table[ELFCALL_COUNT];
+	struct sockaddr_un socket_address;
+	uint32_t stubs[ELFCALL_COUNT][4];
+	uint32_t callback_return;
+	uint32_t signal_return[2];
+};
+
+static const struct elf_calls* host_elfcalls;
+static struct arm64_elfcall_page* elfcalls;
+
+uintptr_t emu_arm64_elfcalls(const struct elf_calls* calls)
+{
+	const size_t size = EMU_ARM64_PAGE_SIZE;
+	_Static_assert(sizeof(*elfcalls) <= EMU_ARM64_PAGE_SIZE, "elf calls must fit in one page");
+	long guest = emu_arm64_vm_map(&guest_vm, 0, size, PROT_READ | PROT_WRITE,
+		MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	if (guest < 0) {
+		fprintf(stderr, "mldr: cannot allocate ARM64 elf_calls: %s\n", strerror(-guest));
+		exit(1);
+	}
+
+	host_elfcalls = calls;
+	elfcalls = (void*)guest;
+	memcpy(&elfcalls->socket_address, calls->dserver_socket_address(), sizeof(elfcalls->socket_address));
+	for (size_t i = 0; i < ELFCALL_COUNT; ++i) {
+		// Native ELF symbol addresses cannot be called by the ARM64 CPU
+		// until the host-call bridge supports their signatures. The guest
+		// libsystem_kernel tests these slots before opting into vDSO calls.
+		if (i == ELFCALL_INDEX(dlopen) || i == ELFCALL_INDEX(dlsym))
+			continue;
+		const uint32_t number = ELFCALL_BASE + i;
+		uint32_t* code = elfcalls->stubs[i];
+		code[0] = 0xd2800008 | ((number & 0xffff) << 5); // movz x8, lo16
+		code[1] = 0xf2a00008 | ((number >> 16) << 5);    // movk x8, hi16, lsl #16
+		code[2] = 0xd4000001;                           // svc #0
+		code[3] = 0xd65f03c0;                           // ret
+		elfcalls->table[i] = (uintptr_t)code;
+	}
+
+	elfcalls->callback_return = 0xd4000001; // svc #0
+	elfcalls->signal_return[0] = 0xd2801168; // mov x8, #139 (rt_sigreturn)
+	elfcalls->signal_return[1] = 0xd4000001; // svc #0
+
+	long error = emu_arm64_vm_protect(&guest_vm, guest, size, PROT_READ | PROT_EXEC);
+	if (error < 0) {
+		fprintf(stderr, "mldr: cannot protect ARM64 elf_calls: %s\n", strerror(-error));
+		exit(1);
+	}
+	return (uintptr_t)elfcalls->table;
+}
+
+static struct emu_arm64_thread* make_thread(bool tls)
+{
+	struct emu_arm64_thread* thread = calloc(1, sizeof(*thread));
+	if (!thread)
+		return NULL;
+	if (tls) {
+		const long address = emu_arm64_vm_map(&guest_vm, 0, EMU_ARM64_PAGE_SIZE, PROT_READ | PROT_WRITE,
+			MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		if (address < 0) {
+			free(thread);
+			errno = -address;
+			return NULL;
+		}
+		thread->tpidr = (uintptr_t)address;
+		thread->memory.tsd_slot = thread->tpidr + EMU_ARM64_TSD_SLOT_OFFSET;
+	}
+
+	thread->memory.publish_tsd = publish_tsd;
+	const struct darling_emu_arm64_memory memory = {&thread->memory, read_guest, write_guest, exchange_guest};
+	thread->memory.cpu = create_cpu(process, &memory);
+	if (thread->memory.cpu) {
+		atomic_init(&thread->signals.captured, 0);
+		thread->signals.cpu = thread->memory.cpu;
+		thread->signals.interrupt = interrupt_cpu;
+		return thread;
+	}
+	if (thread->memory.tsd_slot)
+		emu_arm64_vm_unmap(&guest_vm, thread->memory.tsd_slot - EMU_ARM64_TSD_SLOT_OFFSET, EMU_ARM64_PAGE_SIZE);
+	free(thread);
+	errno = EAGAIN;
+	return NULL;
+}
+
+static void release_thread(struct emu_arm64_thread* thread)
+{
+	destroy_cpu(thread->memory.cpu);
+	if (thread->memory.tsd_slot)
+		emu_arm64_vm_unmap(&guest_vm, thread->memory.tsd_slot - EMU_ARM64_TSD_SLOT_OFFSET, EMU_ARM64_PAGE_SIZE);
+	free(thread);
+}
+
+static long allocate_workqueue_thread(size_t stack_size, size_t object_size,
+	uintptr_t* guest_pth, size_t* mapping_size)
+{
+	const size_t guard_size = EMU_ARM64_PAGE_SIZE;
+	if (!stack_size || (stack_size & (guard_size - 1)))
+		return -EINVAL;
+	if (stack_size > SIZE_MAX - guard_size || object_size > SIZE_MAX - stack_size - guard_size)
+		return -ENOMEM;
+	*mapping_size = guard_size + stack_size + object_size;
+	long base = emu_arm64_vm_map(&guest_vm, 0, *mapping_size, PROT_READ | PROT_WRITE,
+		MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	if (base < 0)
+		return base;
+	long result = emu_arm64_vm_protect(&guest_vm, (uintptr_t)base, guard_size, PROT_NONE);
+	if (!result) {
+		*guest_pth = (uintptr_t)base + guard_size + stack_size;
+		struct _dthread state = {0};
+		dthread_structure_init(&state, (dthread_t)*guest_pth, guard_size, (void*)*guest_pth,
+			stack_size, (void*)base, *mapping_size);
+		if (emu_arm64_vm_write(&guest_vm, *guest_pth, &state, sizeof(state)))
+			return base;
+		result = -EFAULT;
+	}
+	emu_arm64_vm_unmap(&guest_vm, (uintptr_t)base, *mapping_size);
+	return result;
+}
+
+static long create_thread(const struct darling_emu_arm64_state* state)
+{
+	const uint64_t* x = state->x;
+	uintptr_t guest_pth;
+	if (!emu_arm64_vm_read(&guest_vm, state->sp, &guest_pth, sizeof(guest_pth), false)) {
+		errno = EFAULT;
+		return 0;
+	}
+	const bool workqueue = !x[3];
+	if ((!workqueue && !guest_pth) || (workqueue && guest_pth)) {
+		errno = ENOTSUP;
+		return 0;
+	}
+	if (x[1] < sizeof(struct _dthread) || !emu_arm64_vm_access(&guest_vm, x[2], 4, PROT_EXEC)) {
+		errno = EFAULT;
+		return 0;
+	}
+	// Ordinary pthreads supply their object and stack. The first and sixth
+	// arguments both hold the stack's upper bound in that case.
+	size_t stack_size = x[0];
+	if (!workqueue) {
+		uintptr_t bottom;
+		if (!emu_arm64_vm_access(&guest_vm, guest_pth, x[1], PROT_READ | PROT_WRITE) ||
+			!emu_arm64_vm_read(&guest_vm, guest_pth + offsetof(struct _dthread, stackbottom),
+				&bottom, sizeof(bottom), false) ||
+			bottom >= x[5] || !emu_arm64_vm_access(&guest_vm, bottom, x[5] - bottom, PROT_WRITE)) {
+			errno = EFAULT;
+			return 0;
+		}
+		stack_size = x[5] - bottom;
+	}
+	struct darling_thread_create_callbacks callbacks;
+	if (!emu_arm64_vm_read(&guest_vm, x[7], &callbacks, sizeof(callbacks), false)) {
+		errno = EFAULT;
+		return 0;
+	}
+	struct emu_arm64_thread* thread = make_thread(true);
+	if (!thread)
+		return 0;
+	thread->worker = true;
+	thread->callbacks = callbacks;
+	long mapping = 0;
+	size_t mapping_size = 0;
+	if (workqueue) {
+		mapping = allocate_workqueue_thread(stack_size, x[1], &guest_pth, &mapping_size);
+		if (mapping < 0) {
+			release_thread(thread);
+			errno = -mapping;
+			return 0;
+		}
+	}
+	void* pth = emu_arm64_host_thread_create(stack_size, x[1], (void*)x[2],
+		x[3], x[4], x[5], x[6], thread, (void*)guest_pth);
+	if (!pth) {
+		const int error = errno;
+		if (mapping)
+			emu_arm64_vm_unmap(&guest_vm, (uintptr_t)mapping, mapping_size);
+		release_thread(thread);
+		errno = error;
+	}
+	return (uintptr_t)pth;
+}
+
+static long dispatch_elfcall(uint32_t index, struct darling_emu_arm64_state* state)
+{
+	const uint64_t* x = state->x;
+	switch (index) {
+	case ELFCALL_INDEX(darling_thread_create):
+		return create_thread(state);
+	case ELFCALL_INDEX(darling_thread_terminate):
+		if (current_thread->worker) {
+			emu_arm64_signal_adopt(NULL);
+			release_thread(current_thread);
+			current_thread = NULL;
+		}
+		return host_elfcalls->darling_thread_terminate((void*)x[0], x[1], x[2]);
+	case ELFCALL_INDEX(get_errno):
+		return host_elfcalls->get_errno();
+	case ELFCALL_INDEX(dserver_socket_address):
+		return (uintptr_t)&elfcalls->socket_address;
+	case ELFCALL_INDEX(dserver_per_thread_socket):
+		return host_elfcalls->dserver_per_thread_socket();
+	case ELFCALL_INDEX(dserver_get_process_lifetime_pipe):
+		return host_elfcalls->dserver_get_process_lifetime_pipe();
+	case ELFCALL_INDEX(darling_thread_get_stack):
+		return (uintptr_t)host_elfcalls->darling_thread_get_stack();
+	case ELFCALL_INDEX(exit):
+		_exit((int)x[0]);
+	case ELFCALL_INDEX(inherited_nofile_limit): {
+		unsigned int limits[2];
+		if (!emu_arm64_vm_access(&guest_vm, x[0], sizeof(limits), PROT_WRITE))
+			return -1;
+		const int result = host_elfcalls->inherited_nofile_limit(limits);
+		if (result == 0 && !emu_arm64_vm_write(&guest_vm, x[0], limits, sizeof(limits)))
+			return -1;
+		return result;
+	}
+	case ELFCALL_INDEX(sysconf):
+		return host_elfcalls->sysconf((int)x[0]);
+	default:
+		fprintf(stderr, "mldr: ARM64 elf_calls slot %u is unsupported\n", index);
+		_exit(1);
+	}
+}
+
+static long io_result(long result)
+{
+	return result == -1 ? -errno : result;
+}
+
+enum arm64_file_op { ARM64_READ, ARM64_PREAD, ARM64_WRITE };
+
+static size_t max_rw_count(void)
+{
+	return INT_MAX & ~((size_t)sysconf(_SC_PAGESIZE) - 1);
+}
+
+static long file_io(enum arm64_file_op operation, const uint64_t* x)
+{
+	const int fd = (int)x[0];
+	// Linux caps a single read or write at the largest page-aligned int.
+	const size_t max_io = max_rw_count();
+	const size_t size = x[2] > max_io ? max_io : (size_t)x[2];
+	const bool writing = operation == ARM64_WRITE;
+	if (!emu_arm64_vm_access(&guest_vm, x[1], size, writing ? PROT_READ : PROT_WRITE))
+		return -EFAULT;
+
+	// An I/O syscall may block. Use a host-owned buffer so other guest
+	// CPUs can change their mappings while the kernel has the buffer.
+	// Keep the guest pointer's page offset for direct I/O alignment checks.
+	void* storage = NULL;
+	char* buffer = NULL;
+	if (size) {
+		const size_t offset = x[1] & (EMU_ARM64_PAGE_SIZE - 1);
+		const int error = posix_memalign(&storage, EMU_ARM64_PAGE_SIZE, size + offset);
+		if (error)
+			return -error;
+		buffer = (char*)storage + offset;
+	}
+	long result;
+	if (writing) {
+		if (!emu_arm64_vm_read(&guest_vm, x[1], buffer, size, false))
+			result = -EFAULT;
+		else
+			result = io_result(write(fd, buffer, size));
+	} else {
+		result = io_result(operation == ARM64_READ ? read(fd, buffer, size) :
+			pread(fd, buffer, size, (off_t)x[3]));
+		if (result > 0 && !emu_arm64_vm_write(&guest_vm, x[1], buffer, (size_t)result))
+			result = -EFAULT;
+	}
+	free(storage);
+	return result;
+}
+
+static void close_received_descriptors(struct msghdr* msg)
+{
+	for (struct cmsghdr* cmsg = CMSG_FIRSTHDR(msg); cmsg; cmsg = CMSG_NXTHDR(msg, cmsg)) {
+		if (cmsg->cmsg_level != SOL_SOCKET || cmsg->cmsg_len < CMSG_LEN(0))
+			continue;
+		if (cmsg->cmsg_type == SCM_RIGHTS
+#ifdef SCM_PIDFD
+			|| cmsg->cmsg_type == SCM_PIDFD
+#endif
+		) {
+			const int* fds = (const int*)CMSG_DATA(cmsg);
+			const size_t count = (cmsg->cmsg_len - CMSG_LEN(0)) / sizeof(*fds);
+			for (size_t i = 0; i < count; ++i)
+				close(fds[i]);
+		}
+	}
+}
+
+static long socket_message(const uint64_t* x, bool receive)
+{
+	// AArch64 and x86_64 use the same Linux LP64 message and iovec layouts.
+	struct msghdr guest;
+	if (!emu_arm64_vm_read(&guest_vm, x[1], &guest, sizeof(guest), false))
+		return -EFAULT;
+	if (guest.msg_iovlen > IOV_MAX || guest.msg_controllen > INT_MAX)
+		return -EMSGSIZE;
+	struct sockaddr_storage name;
+	if (guest.msg_name && ((int32_t)guest.msg_namelen < 0 ||
+		(!receive && guest.msg_namelen > sizeof(name))))
+		return -EINVAL;
+	const size_t name_size = !guest.msg_name ? 0 :
+		guest.msg_namelen > sizeof(name) ? sizeof(name) : guest.msg_namelen;
+	const size_t count = guest.msg_iovlen;
+	struct iovec guest_iov[count ? count : 1], host_iov[count ? count : 1];
+	if (!emu_arm64_vm_read(&guest_vm, (uintptr_t)guest.msg_iov, guest_iov,
+			count * sizeof(*guest_iov), false))
+		return -EFAULT;
+	const int data_prot = receive ? PROT_WRITE : PROT_READ;
+	const size_t limit = max_rw_count();
+	size_t total = 0;
+	for (size_t i = 0; i < count; ++i) {
+		const size_t size = guest_iov[i].iov_len;
+		if (size > SSIZE_MAX)
+			return -EINVAL;
+		host_iov[i].iov_len = size > limit - total ? limit - total : size;
+		total += host_iov[i].iov_len;
+		if (!emu_arm64_vm_access(&guest_vm, (uintptr_t)guest_iov[i].iov_base,
+				host_iov[i].iov_len, data_prot))
+			return -EFAULT;
+	}
+	if (!emu_arm64_vm_access(&guest_vm, (uintptr_t)guest.msg_name, name_size, data_prot) ||
+		!emu_arm64_vm_access(&guest_vm, (uintptr_t)guest.msg_control, guest.msg_controllen, data_prot))
+		return -EFAULT;
+
+	// The kernel can block in the socket syscall while another guest CPU
+	// protects or unmaps its original buffers.
+	char* payload = total ? malloc(total) : NULL;
+	void* control = guest.msg_controllen ? calloc(1, guest.msg_controllen) : NULL;
+	long result = -ENOMEM;
+	if ((total && !payload) || (guest.msg_controllen && !control))
+		goto done;
+	struct msghdr host = guest;
+	host.msg_name = guest.msg_name ? &name : NULL;
+	host.msg_namelen = name_size;
+	host.msg_iov = host_iov;
+	host.msg_control = control;
+	result = -EFAULT;
+	if (!receive &&
+		(!emu_arm64_vm_read(&guest_vm, (uintptr_t)guest.msg_name, &name, name_size, false) ||
+		 !emu_arm64_vm_read(&guest_vm, (uintptr_t)guest.msg_control, control, guest.msg_controllen, false)))
+		goto done;
+
+	size_t offset = 0;
+	for (size_t i = 0; i < count; ++i) {
+		host_iov[i].iov_base = payload ? payload + offset : NULL;
+		offset += host_iov[i].iov_len;
+		if (!receive && !emu_arm64_vm_read(&guest_vm, (uintptr_t)guest_iov[i].iov_base,
+				host_iov[i].iov_base, host_iov[i].iov_len, false))
+			goto done;
+	}
+
+	result = io_result(syscall(receive ? SYS_recvmsg : SYS_sendmsg, (int)x[0], &host, (int)x[2]));
+	if (receive && result >= 0) {
+		struct emu_arm64_vm_output outputs[count + 5];
+		size_t remaining = result;
+		for (size_t i = 0; i < count; ++i) {
+			const size_t copied = remaining < host_iov[i].iov_len ? remaining : host_iov[i].iov_len;
+			outputs[i] = (struct emu_arm64_vm_output) {
+				(uintptr_t)guest_iov[i].iov_base, host_iov[i].iov_base, copied,
+			};
+			remaining -= copied;
+		}
+		outputs[count] = (struct emu_arm64_vm_output) {
+			(uintptr_t)guest.msg_name, &name, host.msg_namelen < name_size ? host.msg_namelen : name_size,
+		};
+		outputs[count + 1] = (struct emu_arm64_vm_output) {
+			(uintptr_t)guest.msg_control, control, host.msg_controllen,
+		};
+		outputs[count + 2] = (struct emu_arm64_vm_output) {
+			x[1] + offsetof(struct msghdr, msg_namelen), &host.msg_namelen, sizeof(host.msg_namelen),
+		};
+		outputs[count + 3] = (struct emu_arm64_vm_output) {
+			x[1] + offsetof(struct msghdr, msg_controllen), &host.msg_controllen, sizeof(host.msg_controllen),
+		};
+		outputs[count + 4] = (struct emu_arm64_vm_output) {
+			x[1] + offsetof(struct msghdr, msg_flags), &host.msg_flags, sizeof(host.msg_flags),
+		};
+		if (!emu_arm64_vm_write_outputs(&guest_vm, outputs, count + 5)) {
+			close_received_descriptors(&host);
+			result = -EFAULT;
+		}
+	}
+
+done:
+	free(control);
+	free(payload);
+	return result;
+}
+
+// These four flag bits differ between AArch64 and x86 Linux.
+static uint64_t host_open_flags(uint64_t guest)
+{
+	uint64_t flags = guest & ~UINT64_C(0740000);
+	if (guest & 0040000) flags |= 0200000; // O_DIRECTORY
+	if (guest & 0100000) flags |= 0400000; // O_NOFOLLOW
+	if (guest & 0200000) flags |= 0040000; // O_DIRECT
+	if (guest & 0400000) flags |= 0100000; // O_LARGEFILE
+	return flags;
+}
+
+// The Linux asm-generic/stat.h LP64 wire layout used by AArch64.
+struct arm64_linux_stat {
+	uint64_t dev, ino;
+	uint32_t mode, nlink, uid, gid;
+	uint64_t rdev, pad1;
+	int64_t size;
+	int32_t blksize, pad2;
+	int64_t blocks, atime_sec, atime_nsec, mtime_sec, mtime_nsec, ctime_sec, ctime_nsec;
+	uint32_t unused[2];
+};
+_Static_assert(sizeof(struct arm64_linux_stat) == 128, "AArch64 stat layout");
+
+static long file_stat(const uint64_t* x, bool by_fd)
+{
+	const uint64_t dest = by_fd ? x[1] : x[2];
+	if (!emu_arm64_vm_access(&guest_vm, dest, sizeof(struct arm64_linux_stat), PROT_WRITE))
+		return -EFAULT;
+	struct stat st;
+	if (by_fd) {
+		if (fstat((int)x[0], &st) < 0)
+			return -errno;
+	} else {
+		char path[PATH_MAX];
+		int error = emu_arm64_vm_read_string(&guest_vm, x[1], path, sizeof(path));
+		if (error)
+			return error;
+		if (fstatat((int)x[0], path, &st, (int)x[3]) < 0)
+			return -errno;
+	}
+	if (st.st_nlink > UINT32_MAX || st.st_blksize > INT32_MAX)
+		return -EOVERFLOW;
+	const struct arm64_linux_stat guest = {
+		.dev = st.st_dev, .ino = st.st_ino, .mode = st.st_mode, .nlink = st.st_nlink,
+		.uid = st.st_uid, .gid = st.st_gid, .rdev = st.st_rdev, .size = st.st_size,
+		.blksize = st.st_blksize, .blocks = st.st_blocks,
+		.atime_sec = st.st_atim.tv_sec, .atime_nsec = st.st_atim.tv_nsec,
+		.mtime_sec = st.st_mtim.tv_sec, .mtime_nsec = st.st_mtim.tv_nsec,
+		.ctime_sec = st.st_ctim.tv_sec, .ctime_nsec = st.st_ctim.tv_nsec,
+	};
+	return emu_arm64_vm_write(&guest_vm, dest, &guest, sizeof(guest)) ? 0 : -EFAULT;
+}
+
+static long guest_futex(const uint64_t* x)
+{
+	const int flags = x[1] & FUTEX_PRIVATE_FLAG;
+	switch (x[1] & ~FUTEX_PRIVATE_FLAG) {
+	case FUTEX_WAKE:
+		return emu_arm64_vm_futex_wake(&guest_vm, x[0], flags, (int)x[2]);
+	case FUTEX_WAIT: {
+		struct timespec absolute;
+		if (x[3]) {
+			struct timespec timeout;
+			if (!emu_arm64_vm_read(&guest_vm, x[3], &timeout, sizeof(timeout), false))
+				return -EFAULT;
+			if (timeout.tv_sec < 0 || timeout.tv_nsec < 0 || timeout.tv_nsec >= 1000000000)
+				return -EINVAL;
+			if (clock_gettime(CLOCK_MONOTONIC, &absolute) < 0)
+				return -errno;
+			absolute.tv_nsec += timeout.tv_nsec;
+			const time_t seconds = absolute.tv_sec + absolute.tv_nsec / 1000000000;
+			absolute.tv_nsec %= 1000000000;
+			if (__builtin_add_overflow(seconds, timeout.tv_sec, &absolute.tv_sec))
+				return -EOVERFLOW;
+		}
+		return emu_arm64_vm_futex_wait(&guest_vm, x[0], flags, x[2], x[3] ? &absolute : NULL);
+	}
+	default:
+		return -ENOSYS;
+	}
+}
+
+static long linux_syscall(struct darling_emu_arm64_state* state)
+{
+	// AArch64 Linux UAPI uses asm-generic/unistd.h. Arguments and result
+	// are x0..x5 and x0 respectively, with x8 naming the call.
+	const uint64_t* x = state->x;
+	if (elfcalls && x[8] >= ELFCALL_BASE && x[8] - ELFCALL_BASE < ELFCALL_COUNT)
+		return dispatch_elfcall(x[8] - ELFCALL_BASE, state);
+	switch (x[8]) {
+	case 8: { // getxattr
+		char path[PATH_MAX], name[PATH_MAX];
+		int error = emu_arm64_vm_read_string(&guest_vm, x[0], path, sizeof(path));
+		if (!error)
+			error = emu_arm64_vm_read_string(&guest_vm, x[1], name, sizeof(name));
+		if (error)
+			return error;
+		if (!emu_arm64_vm_access(&guest_vm, x[2], x[3], PROT_WRITE))
+			return -EFAULT;
+		void* buffer = x[3] ? malloc(x[3]) : NULL;
+		if (x[3] && !buffer)
+			return -ENOMEM;
+		long result = io_result(getxattr(path, name, buffer, x[3]));
+		if (x[3] && result > 0 && !emu_arm64_vm_write(&guest_vm, x[2], buffer, result))
+			result = -EFAULT;
+		free(buffer);
+		return result;
+	}
+	case 25: // fcntl
+		switch ((int)x[1]) {
+		case F_GETFD:
+		case F_SETFD:
+		case F_ADD_SEALS:
+		case F_GET_SEALS:
+			return io_result(syscall(SYS_fcntl, (int)x[0], (int)x[1], (unsigned int)x[2]));
+		default:
+			return -ENOSYS;
+		}
+	case 56: { // openat
+		char path[PATH_MAX];
+		int error = emu_arm64_vm_read_string(&guest_vm, x[1], path, sizeof(path));
+		if (error)
+			return error;
+		return io_result(syscall(SYS_openat, (int)x[0], path, host_open_flags(x[2]), x[3]));
+	}
+	case 57: // close
+		return io_result(close((int)x[0]));
+	case 62: // lseek
+		return io_result(lseek((int)x[0], (off_t)x[1], (int)x[2]));
+	case 63: // read
+		return file_io(ARM64_READ, x);
+	case 64: // write
+		return file_io(ARM64_WRITE, x);
+	case 67: // pread64
+		return file_io(ARM64_PREAD, x);
+	case 78: { // readlinkat
+		char path[PATH_MAX];
+		int error = emu_arm64_vm_read_string(&guest_vm, x[1], path, sizeof(path));
+		if (error)
+			return error;
+		const int size = (int)x[3];
+		if (size <= 0)
+			return -EINVAL;
+		if (!emu_arm64_vm_access(&guest_vm, x[2], size, PROT_WRITE))
+			return -EFAULT;
+		char* buffer = malloc(size);
+		if (!buffer)
+			return -ENOMEM;
+		long result = io_result(readlinkat((int)x[0], path, buffer, size));
+		if (result > 0 && !emu_arm64_vm_write(&guest_vm, x[2], buffer, result))
+			result = -EFAULT;
+		free(buffer);
+		return result;
+	}
+	case 79: // newfstatat
+	case 80: // fstat
+		return file_stat(x, x[8] == 80);
+	case 93: // exit
+	case 94: // exit_group
+		_exit((int)x[0]);
+	case 98: // futex
+		return guest_futex(x);
+	case 102: { // getitimer
+		struct itimerval timer;
+		long result = io_result(syscall(SYS_getitimer, (int)x[0], &timer));
+		if (result == 0 && !emu_arm64_vm_write(&guest_vm, x[1], &timer, sizeof(timer)))
+			return -EFAULT;
+		return result;
+	}
+	case 103: { // setitimer
+		struct itimerval timer, previous;
+		_Static_assert(sizeof(struct itimerval) == 32, "Linux ARM64 interval timer layout");
+		if (x[1] && !emu_arm64_vm_read(&guest_vm, x[1], &timer, sizeof(timer), false))
+			return -EFAULT;
+		if (x[2] && !emu_arm64_vm_access(&guest_vm, x[2], sizeof(previous), PROT_WRITE))
+			return -EFAULT;
+		long result = io_result(syscall(SYS_setitimer, (int)x[0], x[1] ? &timer : NULL,
+			x[2] ? &previous : NULL));
+		if (result == 0 && x[2] && !emu_arm64_vm_write(&guest_vm, x[2], &previous, sizeof(previous)))
+			return -EFAULT;
+		return result;
+	}
+	case 113: { // clock_gettime (64-bit time)
+		struct timespec time;
+		long result = io_result(syscall(SYS_clock_gettime, (int)x[0], &time));
+		if (result == 0 && !emu_arm64_vm_write(&guest_vm, x[1], &time, sizeof(time)))
+			return -EFAULT;
+		return result;
+	}
+	case 129: // kill
+		return io_result(kill((pid_t)x[0], (int)x[1]));
+	case 131: // tgkill
+		return io_result(syscall(SYS_tgkill, (pid_t)x[0], (pid_t)x[1], (int)x[2]));
+	case 132: // sigaltstack
+		return emu_arm64_signal_stack(&guest_vm, &current_thread->signals.stack,
+			state->sp, x[0], x[1]);
+	case 134: // rt_sigaction
+		return emu_arm64_signal_action(&guest_vm, (int)x[0], x[1], x[2], x[3]);
+	case 135: // rt_sigprocmask
+		return emu_arm64_signal_procmask(&guest_vm, &current_thread->signals,
+			(int)x[0], x[1], x[2], x[3]);
+	case 168: { // getcpu
+		// The ARM64 commpage describes one guest CPU. Guest pthreads
+		// can move between host CPUs without changing that topology.
+		const unsigned int zero = 0;
+		const struct emu_arm64_vm_output outputs[] = {
+			{x[0], &zero, x[0] ? sizeof(zero) : 0},
+			{x[1], &zero, x[1] ? sizeof(zero) : 0},
+		};
+		return emu_arm64_vm_write_outputs(&guest_vm, outputs, 2) ? 0 : -EFAULT;
+	}
+	case 172: // getpid
+		return getpid();
+	case 178: // gettid
+		return io_result(syscall(SYS_gettid));
+	case 211: // sendmsg
+	case 212: // recvmsg
+		return socket_message(x, x[8] == 212);
+	case 215: // munmap
+		return emu_arm64_vm_unmap(&guest_vm, x[0], x[1]);
+	case 222: // mmap
+		return emu_arm64_vm_map(&guest_vm, x[0], x[1], x[2], x[3], x[4], x[5]);
+	case 226: // mprotect
+		return emu_arm64_vm_protect(&guest_vm, x[0], x[1], x[2]);
+	case 261: { // prlimit64
+		struct rlimit64 limit, old;
+		if ((x[2] && !emu_arm64_vm_read(&guest_vm, x[2], &limit, sizeof(limit), false)) ||
+			(x[3] && !emu_arm64_vm_access(&guest_vm, x[3], sizeof(old), PROT_WRITE)))
+			return -EFAULT;
+		long result = io_result(syscall(SYS_prlimit64, (pid_t)x[0], (int)x[1],
+			x[2] ? &limit : NULL, x[3] ? &old : NULL));
+		if (result == 0 && x[3] && !emu_arm64_vm_write(&guest_vm, x[3], &old, sizeof(old)))
+			return -EFAULT;
+		return result;
+	}
+	case 278: { // getrandom
+		const size_t max_io = max_rw_count();
+		const size_t size = x[1] > max_io ? max_io : (size_t)x[1];
+		if (!emu_arm64_vm_access(&guest_vm, x[0], size, PROT_WRITE))
+			return -EFAULT;
+		void* buffer = size ? malloc(size) : NULL;
+		if (size && !buffer)
+			return -ENOMEM;
+		long result = io_result(getrandom(buffer, size, (unsigned)x[2]));
+		if (result > 0 && !emu_arm64_vm_write(&guest_vm, x[0], buffer, result))
+			result = -EFAULT;
+		free(buffer);
+		return result;
+	}
+	case 279: { // memfd_create
+		// Linux allows at most 249 name bytes before the terminator.
+		char name[250];
+		const int error = emu_arm64_vm_read_string(&guest_vm, x[0], name, sizeof(name));
+		if (error)
+			return error == -ENAMETOOLONG ? -EINVAL : error;
+		return io_result(syscall(SYS_memfd_create, name, (unsigned int)x[1]));
+	}
+#ifdef MLDR_HAS_OPENAT2
+	case 437: { // openat2
+		char path[PATH_MAX];
+		int error = emu_arm64_vm_read_string(&guest_vm, x[1], path, sizeof(path));
+		if (error)
+			return error;
+		struct open_how how;
+		unsigned char bytes[EMU_ARM64_PAGE_SIZE];
+		if (x[3] < sizeof(how))
+			return -EINVAL;
+		if (x[3] > (size_t)sysconf(_SC_PAGESIZE) || x[3] > sizeof(bytes))
+			return -E2BIG;
+		if (!emu_arm64_vm_read(&guest_vm, x[2], bytes, x[3], false))
+			return -EFAULT;
+		memcpy(&how, bytes, sizeof(how));
+		for (size_t i = sizeof(how); i < x[3]; ++i) {
+			if (bytes[i])
+				return -E2BIG;
+		}
+		how.flags = host_open_flags(how.flags);
+		return io_result(syscall(SYS_openat2, (int)x[0], path, &how, sizeof(how)));
+	}
+
+#endif
+	default:
+		return -ENOSYS;
+	}
+}
+
+static void invalidate_code(void* context, uint64_t address, size_t size)
+{
+	invalidate_cpu(context, address, size);
+}
+
+static void load_backend(void)
+{
+	void* backend = open_backend();
+	if (!backend) {
+		fprintf(stderr, "mldr: cannot open %s: %s\n", BACKEND_LIB, dlerror());
+		exit(1);
+	}
+	__typeof__(darling_emu_arm64_abi_version)* version = dlsym(backend, "darling_emu_arm64_abi_version");
+	__typeof__(darling_emu_arm64_create_process)* create_process = dlsym(backend, "darling_emu_arm64_create_process");
+	create_cpu = dlsym(backend, "darling_emu_arm64_create");
+	run_cpu = dlsym(backend, "darling_emu_arm64_run");
+	interrupt_cpu = dlsym(backend, "darling_emu_arm64_interrupt");
+	destroy_cpu = dlsym(backend, "darling_emu_arm64_destroy");
+	invalidate_cpu = dlsym(backend, "darling_emu_arm64_invalidate");
+	publish_tsd = dlsym(backend, "darling_emu_arm64_publish_tsd");
+	if (!version || version() != DARLING_EMU_ARM64_ABI_VERSION ||
+		!create_process || !create_cpu || !run_cpu || !interrupt_cpu || !destroy_cpu || !invalidate_cpu || !publish_tsd) {
+		fprintf(stderr, "mldr: %s needs ARM64 backend ABI %u\n", BACKEND_LIB, DARLING_EMU_ARM64_ABI_VERSION);
+		exit(1);
+	}
+
+	// Dynarmic fixes the size of its shared reservation table when it
+	// constructs the process. A full table makes pthread creation fail.
+	process = create_process(128);
+	if (!process) {
+		fputs("mldr: cannot create ARM64 process state\n", stderr);
+		exit(1);
+	}
+	guest_vm.context = process;
+	guest_vm.invalidate = invalidate_code;
+}
+
+static bool deliver_signal(struct emu_arm64_thread* thread, struct darling_emu_arm64_state* state,
+	const struct emu_arm64_sigaction* action, const siginfo_t* info, uint64_t return_mask)
+{
+	const uint64_t old_mask = thread->signals.mask;
+	const uint64_t bit = UINT64_C(1) << (info->si_signo - 1);
+	if (old_mask & bit)
+		return false;
+	if (!emu_arm64_signal_frame(&guest_vm, &thread->signals.stack, state, action, info,
+		return_mask, (uintptr_t)elfcalls->signal_return))
+		return false;
+	uint64_t new_mask = old_mask | action->mask;
+	if (!(action->flags & SA_NODEFER))
+		new_mask |= bit;
+	return emu_arm64_signal_set_mask(&thread->signals, new_mask);
+}
+
+static int guest_fault_signal(const struct darling_emu_arm64_exit* stop, siginfo_t* info)
+{
+	switch (stop->reason) {
+	case DARLING_EMU_ARM64_FETCH_FAULT:
+	case DARLING_EMU_ARM64_READ_FAULT:
+	case DARLING_EMU_ARM64_WRITE_FAULT:
+		info->si_signo = SIGSEGV;
+		info->si_code = emu_arm64_vm_access(&guest_vm, stop->address, 1, PROT_NONE)
+			? SEGV_ACCERR : SEGV_MAPERR;
+		break;
+	case DARLING_EMU_ARM64_BREAKPOINT:
+		info->si_signo = SIGTRAP;
+		info->si_code = TRAP_BRKPT;
+		break;
+	case DARLING_EMU_ARM64_ILLEGAL:
+		info->si_signo = SIGILL;
+		info->si_code = ILL_ILLOPC;
+		break;
+	default:
+		return 0;
+	}
+	info->si_addr = (void*)stop->address;
+	return info->si_signo;
+}
+
+static struct darling_emu_arm64_exit run_guest(struct darling_emu_arm64_state* state, bool callback)
+{
+	struct emu_arm64_thread* thread = current_thread;
+	state->tpidr = thread->tpidr;
+	state->tpidrro = thread->tpidrro;
+	for (;;) {
+		struct emu_arm64_sigaction action;
+		siginfo_t info = {0};
+		if (emu_arm64_signal_pending(&thread->signals, &info)) {
+			if (!emu_arm64_signal_get_action(info.si_signo, &action)) {
+				if (!action.handler)
+					raise(info.si_signo);
+				emu_arm64_signal_set_mask(&thread->signals, thread->signals.mask);
+				continue;
+			}
+			if (!deliver_signal(thread, state, &action, &info, thread->signals.mask))
+				return (struct darling_emu_arm64_exit) { DARLING_EMU_ARM64_WRITE_FAULT, 0, state->sp };
+		}
+		const struct darling_emu_arm64_exit stop = run_cpu(thread->memory.cpu, state);
+		thread->tpidr = state->tpidr;
+		thread->tpidrro = state->tpidrro;
+		if (stop.reason == DARLING_EMU_ARM64_INTERRUPTED)
+			continue;
+		const int signum = guest_fault_signal(&stop, &info);
+		if (signum && emu_arm64_signal_get_action(signum, &action) &&
+			deliver_signal(thread, state, &action, &info, thread->signals.mask))
+			continue;
+		if (stop.reason != DARLING_EMU_ARM64_SVC || stop.immediate != 0 ||
+			(callback && stop.address == (uintptr_t)&elfcalls->callback_return))
+			return stop;
+		if (state->x[8] == 133) { // rt_sigsuspend
+			const uint64_t return_mask = thread->signals.mask;
+			long error = emu_arm64_signal_suspend(&guest_vm, &thread->signals,
+				state->x[0], state->x[1], &action, &info);
+			state->x[0] = error ? error : -EINTR;
+			if (!error && !deliver_signal(thread, state, &action, &info, return_mask))
+				return (struct darling_emu_arm64_exit) { DARLING_EMU_ARM64_WRITE_FAULT, 0, state->sp };
+		} else if (state->x[8] == 139) { // rt_sigreturn
+			uint64_t mask;
+			if (!emu_arm64_signal_restore(&guest_vm, &thread->signals.stack, state, &mask) ||
+				!emu_arm64_signal_set_mask(&thread->signals, mask))
+				return (struct darling_emu_arm64_exit) { DARLING_EMU_ARM64_READ_FAULT, 0, state->sp };
+		} else {
+			state->x[0] = linux_syscall(state);
+		}
+	}
+}
+
+void emu_arm64_adopt_thread(struct emu_arm64_thread* thread, uintptr_t sp)
+{
+	current_thread = thread;
+	emu_arm64_signal_adopt(&thread->signals);
+	thread->sp = sp;
+}
+
+static uint64_t invoke_thread_callback(uintptr_t entry, uintptr_t arg1, uintptr_t arg2)
+{
+	struct darling_emu_arm64_state state = {
+		.x = {arg1, arg2, [30] = (uintptr_t)&elfcalls->callback_return},
+		.pc = entry, .sp = current_thread->sp,
+	};
+	const struct darling_emu_arm64_exit stop = run_guest(&state, true);
+	if (stop.reason != DARLING_EMU_ARM64_SVC || stop.address != (uintptr_t)&elfcalls->callback_return) {
+		fputs("mldr: ARM64 thread bootstrap callback failed\n", stderr);
+		_exit(1);
+	}
+	return state.x[0];
+}
+
+uint64_t emu_arm64_get_guest_signal_mask(void)
+{
+	return current_thread->signals.mask;
+}
+
+void emu_arm64_set_guest_signal_mask(uint64_t mask)
+{
+	if (!emu_arm64_signal_set_mask(&current_thread->signals, mask))
+		abort();
+}
+
+void emu_arm64_thread_rpc_guard(int fd)
+{
+	invoke_thread_callback((uintptr_t)current_thread->callbacks.rpc_guard, (uint32_t)fd, 0);
+}
+
+void emu_arm64_thread_set_tsd(void* base, int flags)
+{
+	invoke_thread_callback((uintptr_t)current_thread->callbacks.thread_set_tsd_base, (uintptr_t)base, (uint32_t)flags);
+}
+
+unsigned int emu_arm64_thread_self(void)
+{
+	return (unsigned int)invoke_thread_callback((uintptr_t)current_thread->callbacks.thread_self_trap, 0, 0);
+}
+
+bool emu_arm64_store_thread_port(uintptr_t tsd, int port)
+{
+	const uint64_t value = (uint64_t)(intptr_t)port;
+	const uintptr_t address = tsd + DTHREAD_TSD_SLOT_MACH_THREAD_SELF * sizeof(value);
+	return emu_arm64_vm_write(&guest_vm, address, &value, sizeof(value));
+}
+
+void emu_arm64_release_guest_stack(void* base, size_t size)
+{
+	if (size)
+		emu_arm64_vm_unmap(&guest_vm, (uintptr_t)base, size);
+}
+
+static void stop_thread(struct darling_emu_arm64_state state) __attribute__((noreturn));
+
+static void stop_thread(struct darling_emu_arm64_state state)
+{
+	const struct darling_emu_arm64_exit stop = run_guest(&state, false);
+	switch (stop.reason) {
+	case DARLING_EMU_ARM64_SVC:
+		// ARM64 Darwin BSD trap ABI: x16 is the syscall number and x0
+		// holds argument one. See XNU bsd/dev/arm/systemcalls.c and
+		// bsd/kern/syscalls.master for SYS_exit (1).
+		if (stop.immediate == 0x80 && state.x[16] == 1)
+			_exit((int)state.x[0]);
+		fprintf(stderr, "mldr: unsupported ARM64 SVC #%u, x16=%lu, x8=%lu\n",
+			stop.immediate, (unsigned long)state.x[16], (unsigned long)state.x[8]);
+		break;
+	case DARLING_EMU_ARM64_FETCH_FAULT:
+	case DARLING_EMU_ARM64_READ_FAULT:
+	case DARLING_EMU_ARM64_WRITE_FAULT:
+		emu_arm64_signal_fatal(SIGSEGV);
+	case DARLING_EMU_ARM64_BREAKPOINT:
+		emu_arm64_signal_fatal(SIGTRAP);
+	case DARLING_EMU_ARM64_ILLEGAL:
+		emu_arm64_signal_fatal(SIGILL);
+	case DARLING_EMU_ARM64_INTERRUPTED:
+		// run_guest handles interruptions before returning.
+		break;
+	}
+	_exit(1);
+}
+
+void emu_arm64_run_thread(uintptr_t entry, uintptr_t pth, int port, uintptr_t real_entry,
+	uintptr_t arg1, uintptr_t arg2, uintptr_t arg3)
+{
+	struct darling_emu_arm64_state state = {
+		.x = {pth, (uint32_t)port, real_entry, arg1, arg2, arg3},
+		.pc = entry, .sp = current_thread->sp,
+	};
+	stop_thread(state);
+}
+
+void emu_arm64_start_main_thread(struct load_results* lr)
+{
+	load_backend();
+	struct emu_arm64_thread* thread = make_thread(lr->has_dylinker);
+	if (!thread) {
+		perror("mldr: cannot create ARM64 thread");
+		exit(1);
+	}
+	emu_arm64_adopt_thread(thread, lr->stack_top);
+	const struct darling_emu_arm64_state state = {.pc = lr->entry_point, .sp = lr->stack_top};
+	stop_thread(state);
+}

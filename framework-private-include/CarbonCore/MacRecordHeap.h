@@ -1,0 +1,55 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (C) 2026 Lubos Dolezel */
+/* The heap of the records that a program's own code reads and writes through pointers: the Toolbox's windows and ports,
+   the pixels of a port, the handles of regions, pictures, TextEdit records and their text, the records of controls and the text
+   of dialog items. These are Darling's own records, which a program of a classic Mac OS application dereferences (a WindowPtr is a pointer to the window's record, a region handle's block starts with the
+   region's size and bounding box). Darling's frameworks allocate them through these routines instead of malloc, so that a
+   program that can address only part of memory (24-bit addressing: the first 16 MiB) gets them where it can reach them.
+
+   By default the routines are malloc and free. An application layer that needs the records elsewhere installs a heap with
+   _MemorySetRecordHeap before the program runs; a record made earlier is released the way it was made. Not an Apple API:
+   a private interface between Darling's frameworks (like _QDPortInitInStorage). */
+#ifndef _MAC_RECORD_HEAP_H_
+#define _MAC_RECORD_HEAP_H_
+
+#include <stddef.h>
+#include <CarbonCore/MacMemory.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+struct MemoryRecordHeap
+{
+	void* ctx;
+	void* (*newPtr)(void* ctx, long size);                    /* zeroed, NULL when there is no room */
+	void (*disposePtr)(void* ctx, void* p);
+	void** (*newHandle)(void* ctx, long size);                /* zeroed, NULL when there is no room */
+	long (*setHandleSize)(void* ctx, void** h, long size);    /* 0 on success; the new bytes are zeroed */
+	void (*disposeHandle)(void* ctx, void** h);
+	int (*ownsPtr)(void* ctx, const void* p);
+	int (*ownsHandle)(void* ctx, void** h);
+	long (*handleSize)(void* ctx, void** h);                  /* the size of the block of a handle the heap owns */
+};
+
+/* NULL puts malloc back for the records made from now on. The structure is copied. */
+void _MemorySetRecordHeap(const struct MemoryRecordHeap* heap);
+
+void* _RecordNewPtr(size_t size);                  /* zeroed */
+void _RecordDisposePtr(void* p);                   /* NULL is allowed */
+void** _RecordNewHandle(size_t size);              /* a handle to a zeroed block of size bytes */
+int _RecordSetHandleSize(void** h, size_t size);   /* 0 on success, the block's address may change; the new bytes are zeroed */
+void _RecordDisposeHandle(void** h);               /* NULL is allowed */
+
+/* The same for a handle the Memory Manager knows (HLock, GetHandleSize and the rest work on it): with no heap installed these are
+   NewHandleClear, SetHandleSize and DisposeHandle */
+Handle _RecordNewMMHandle(size_t size);
+int _RecordSetMMHandleSize(Handle h, size_t size);
+void _RecordDisposeMMHandle(Handle h);
+long _RecordGetMMHandleSize(Handle h);   /* GetHandleSize; for a handle of the installed heap its size, whoever made it */
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

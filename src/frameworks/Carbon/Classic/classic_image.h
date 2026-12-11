@@ -69,6 +69,8 @@ struct classic_options {
 	int16_t refnum;        /* the application's resource file reference number: CurApRefNum */
 	uint32_t stack_size;   /* 0 for CLASSIC_DEFAULT_STACK */
 	const struct classic_res *res;
+	/* DARLING_M68K_ADDRESSING as given (NULL if unset): "24" or "32", an override of the addressing mode rule (classic_addressing.h) */
+	const char *addressing;
 };
 
 /* The runtime an application is for, from its cfrg 0 (Mac OS Runtime Architectures, chapter 1) and CODE resources. */
@@ -120,7 +122,8 @@ struct classic_stub {
 
 struct classic_image {
 	struct classic_region lowmem;  /* address is where the host put the block, not 0 */
-	uint64_t address_limit;        /* the end no region may pass: 16 MiB for a 68000 or 68010, else 4 GiB */
+	uint64_t address_limit;        /* the end no region may pass: 16 MiB for a 24-bit application (always on a 68000 or 68010), else 4 GiB */
+	int addr24;                    /* the application runs with 24-bit addressing (classic_addressing.h) */
 	/* The stub page: the 68k dispatcher's region (classic_dispatch.s; `dispatcher` is its entry for the model, the address
 	   vector 10 holds),
 	   the Darling identity block ROMBase points at, then nstubs stubs of one ILLEGAL word each, stub n at
@@ -138,6 +141,7 @@ struct classic_image {
 	uint16_t sr;
 	/* From the SIZE resource (or the defaults): flags as in the Rez template (Toolbox Essentials p. 2-116), sizes in bytes. */
 	uint16_t size_flags;
+	int size_found;  /* there is a SIZE resource: size_flags and the sizes are its, not the defaults */
 	uint32_t partition_size, partition_min;
 };
 

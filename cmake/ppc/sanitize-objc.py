@@ -7,7 +7,8 @@
 # accepts, GCC does not, and no macro can stand for: the lightweight generics of the collection classes
 # and class properties, which become the declarations of their accessors. (The other annotations are
 # macros of cmake/ppc/darling-gcc-compat.h.) What is removed is only a type annotation. Files whose text is
-# unchanged are not rewritten, so the build only redoes what changed.
+# unchanged are not rewritten, so the build only redoes what changed. Copies whose source is gone (a file that
+# was moved or deleted) are removed, so that a stale copy cannot shadow the file at its new place.
 
 import os, re, sys
 
@@ -82,18 +83,23 @@ def sanitize(text):
     text = re.sub(r"(?m)^([-+]\s*\(.*)$", lambda m: re.sub(r"\b[KV]\b", "id", m.group(1)), text)
     return text
 
+SUFFIXES = (".h", ".m", ".mm", ".c", ".S", ".s", ".inc", ".def", ".gperf")
+SKIPPED_DIRS = ("submodules", "Examples", "test", "tests", ".git")
+
 def main(src, dst):
+    written = set()
     for root, dirs, files in os.walk(src):
-        dirs[:] = [d for d in dirs if d not in ("submodules", "Examples", "test", "tests", ".git")]
+        dirs[:] = [d for d in dirs if d not in SKIPPED_DIRS]
         rel = os.path.relpath(root, src)
         for f in files:
-            if not f.endswith((".h", ".m", ".mm", ".c", ".S", ".s", ".inc", ".def", ".gperf")):
+            if not f.endswith(SUFFIXES):
                 continue
             with open(os.path.join(root, f), "rb") as fh:
                 data = fh.read().decode("utf-8", "surrogateescape")
             if f.endswith((".h", ".m", ".mm")):
                 data = sanitize(data)
             out = os.path.normpath(os.path.join(dst, rel, f))
+            written.add(out)
             os.makedirs(os.path.dirname(out), exist_ok=True)
             enc = data.encode("utf-8", "surrogateescape")
             if os.path.exists(out):
@@ -102,6 +108,13 @@ def main(src, dst):
                         continue
             with open(out, "wb") as fh:
                 fh.write(enc)
+    # remove the copies of files that are no longer in the source tree
+    for root, dirs, files in os.walk(dst):
+        dirs[:] = [d for d in dirs if d not in SKIPPED_DIRS]
+        for f in files:
+            out = os.path.normpath(os.path.join(root, f))
+            if f.endswith(SUFFIXES) and out not in written:
+                os.remove(out)
 
 if __name__ == "__main__":
     main(sys.argv[1], sys.argv[2])

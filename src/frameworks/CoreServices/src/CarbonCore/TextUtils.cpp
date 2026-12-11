@@ -33,7 +33,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 // The Mac Roman forms of the bytes 0x80...0xFF without a diacritical mark and in upper case, from the
 // Unicode decomposition and case mapping of what the byte stands for.
-static unsigned char g_stripTable[256], g_upperTable[256];
+static unsigned char g_stripTable[256], g_upperTable[256], g_lowerTable[256];
 static std::once_flag g_tablesOnce;
 
 static void buildTables()
@@ -42,6 +42,7 @@ static void buildTables()
 	{
 		g_stripTable[b] = (unsigned char) b;
 		g_upperTable[b] = (unsigned char) ((b >= 'a' && b <= 'z') ? b - 32 : b);
+		g_lowerTable[b] = (unsigned char) ((b >= 'A' && b <= 'Z') ? b + 32 : b);
 	}
 	for (int b = 0x80; b < 256; b++)
 	{
@@ -66,6 +67,17 @@ static void buildTables()
 				g_upperTable[b] = out;
 		}
 		CFRelease(upper);
+
+		CFMutableStringRef lower = CFStringCreateMutableCopy(nullptr, 0, s);
+		CFStringLowercase(lower, nullptr);
+		if (CFStringGetLength(lower) == 1)
+		{
+			UInt8 out;
+			CFIndex used = 0;
+			if (CFStringGetBytes(lower, CFRangeMake(0, 1), kCFStringEncodingMacRoman, 0, false, &out, 1, &used) == 1 && used == 1)
+				g_lowerTable[b] = out;
+		}
+		CFRelease(lower);
 		CFRelease(s);
 	}
 }
@@ -80,6 +92,12 @@ unsigned char macRomanUpper(unsigned char c)
 {
 	std::call_once(g_tablesOnce, buildTables);
 	return g_upperTable[c];
+}
+
+unsigned char macRomanLower(unsigned char c)
+{
+	std::call_once(g_tablesOnce, buildTables);
+	return g_lowerTable[c];
 }
 
 #if !__LP64__
@@ -136,6 +154,116 @@ void UppercaseStripDiacritics(Ptr textPtr, short len, ScriptCode script)
 		return;
 	for (short i = 0; i < len; i++)
 		textPtr[i] = (char) macRomanUpper(macRomanStripDiacritic((unsigned char) textPtr[i]));
+}
+
+// Mac Roman text is the text of the Roman script and of the system script. For the other scripts only the ASCII letters are
+// converted: their bytes above 0x7F are lead bytes and kana, which have no case.
+// Evidence: black-box observation on Mac OS X 10.14.4 (i386) (tier 2), tests/src/text_utilities_case.c
+static bool textIsMacRoman(ScriptCode script)
+{
+	return script == 0 || script == -1; // smRoman, smSystemScript
+}
+
+void UppercaseText(char* textPtr, short len, ScriptCode script)
+{
+	if (!textPtr)
+		return;
+	for (short i = 0; i < len; i++)
+	{
+		unsigned char c = (unsigned char) textPtr[i];
+		textPtr[i] = (char) (textIsMacRoman(script) ? macRomanUpper(c) : (c >= 'a' && c <= 'z' ? c - 32 : c));
+	}
+}
+
+void LowercaseText(char* textPtr, short len, ScriptCode script)
+{
+	if (!textPtr)
+		return;
+	for (short i = 0; i < len; i++)
+	{
+		unsigned char c = (unsigned char) textPtr[i];
+		textPtr[i] = (char) (textIsMacRoman(script) ? macRomanLower(c) : (c >= 'A' && c <= 'Z' ? c + 32 : c));
+	}
+}
+
+// 0 when the texts are the same without regard to case and diacritical marks, otherwise 1 (not an ordering). The Mac Roman
+// forms are compared whatever the script of the system.
+// Not documented. Evidence: black-box observation on Mac OS X 10.14.4 (i386) (tier 2): "abc" and "ABC", "a" and an a with a
+// grave accent compare as identical; "ab" and "abc", "a" and "b" do not.
+// Test: tests/src/text_utilities_case.c
+short IdenticalText(const void* aPtr, const void* bPtr, short aLen, short bLen, Handle itl2Handle)
+{
+	long alen = aLen < 0 ? 0 : aLen, blen = bLen < 0 ? 0 : bLen;
+	if (alen != blen)
+		return 1;
+	const unsigned char* a = (const unsigned char*) aPtr;
+	const unsigned char* b = (const unsigned char*) bPtr;
+	for (long i = 0; i < alen; i++)
+	{
+		if (a[i] != b[i] && macRomanUpper(macRomanStripDiacritic(a[i])) != macRomanUpper(macRomanStripDiacritic(b[i])))
+			return 1;
+	}
+	return 0;
+}
+// The classes of Mac Roman bytes for word selection: letters and digits make words, a run of spaces and tabs is one word,
+// and every other byte is a word of its own
+enum WordClass { kWordLetter, kWordSpace, kWordOther };
+
+static WordClass wordClass(unsigned char c)
+{
+	if ((c >= '0' && c <= '9') || macRomanUpper(c) != c || macRomanLower(c) != c || c == 0xA7 /* sharp s */)
+		return kWordLetter;
+	if (c == ' ' || c == '\t')
+		return kWordSpace;
+	return kWordOther;
+}
+
+// Whether a word ends between offset - 1 and offset. With lineBreaks (the line-break table, nbreaks -1) a word takes the spaces
+// that follow it, as a line keeps the spaces that end it.
+static bool wordBoundary(const unsigned char* text, long len, long offset, bool lineBreaks)
+{
+	if (offset <= 0 || offset >= len)
+		return true;
+
+	WordClass before = wordClass(text[offset - 1]), after = wordClass(text[offset]);
+
+	if (lineBreaks)
+		return before == kWordSpace && after != kWordSpace;
+	if (before != after)
+		return true;
+	return before == kWordOther;
+}
+
+// The word around a character: the one at offset (leadingEdge), else the one before it. A custom break table is not read: the
+// default rules of the Roman script system serve every table (GUESS).
+void FindWordBreaks(Ptr textPtr, short textLength, short offset, Boolean leadingEdge, BreakTablePtr breaks, OffsetTable offsets,
+	ScriptCode script)
+{
+	(void) script;
+	if (!offsets)
+		return;
+	memset(offsets, 0, sizeof(OffsetTable));
+
+	const unsigned char* text = (const unsigned char*) textPtr;
+	long len = textPtr && textLength > 0 ? textLength : 0;
+	long at = offset < 0 ? 0 : (offset > len ? len : offset);
+	bool lineBreaks = breaks == (BreakTablePtr) -1;
+
+	// No character there: an empty word at the offset
+	if ((leadingEdge && at >= len) || (!leadingEdge && at <= 0))
+	{
+		offsets[0].offFirst = offsets[0].offSecond = (short) at;
+		return;
+	}
+
+	long ch = leadingEdge ? at : at - 1, first = ch, second = ch + 1;
+
+	while (!wordBoundary(text, len, first, lineBreaks))
+		first--;
+	while (!wordBoundary(text, len, second, lineBreaks))
+		second++;
+	offsets[0].offFirst = (short) first;
+	offsets[0].offSecond = (short) second;
 }
 #endif
 
@@ -200,13 +328,10 @@ long Munger(Handle h, long offset, const void* ptr1, long len1, const void* ptr2
 	return start + len2;
 }
 
-#if !__LP64__
-// Signed decimal Pascal string, no terminator; LONG_MIN is formatted through its magnitude.
-void NumToString(long theNum, Str255 theString)
+// The digits of a signed decimal number, with a minus sign for a negative one, no terminator; LONG_MIN is formatted
+// through its magnitude. out has room for 3 * sizeof(long) + 1 bytes; the result is the number of bytes written.
+static unsigned formatDecimal(long theNum, unsigned char* out)
 {
-	if (!theString)
-		return;
-
 	unsigned long magnitude = (unsigned long) theNum;
 	const bool negative = theNum < 0;
 	if (negative)
@@ -221,12 +346,36 @@ void NumToString(long theNum, Str255 theString)
 	}
 	while (magnitude);
 
-	unsigned out = 1;
-	theString[0] = (unsigned char) (count + negative);
+	unsigned written = 0;
 	if (negative)
-		theString[out++] = '-';
+		out[written++] = '-';
 	while (count)
-		theString[out++] = digits[--count];
+		out[written++] = digits[--count];
+	return written;
+}
+
+// The C string variant of NumToString: the decimal digits of the number and a terminating zero byte.
+void numtostring(long theNum, char* theString)
+{
+	if (!theString)
+		return;
+
+	unsigned char text[3 * sizeof(long) + 1];
+	unsigned count = formatDecimal(theNum, text);
+	memcpy(theString, text, count);
+	theString[count] = 0;
+}
+
+#if !__LP64__
+void NumToString(long theNum, Str255 theString)
+{
+	if (!theString)
+		return;
+
+	unsigned char text[3 * sizeof(long) + 1];
+	unsigned count = formatDecimal(theNum, text);
+	theString[0] = (unsigned char) count;
+	memcpy(&theString[1], text, count);
 }
 
 // Roman rules: an optional leading sign, then each character contributes its low four bits as a
@@ -278,10 +427,21 @@ void SetString(StringHandle handle, const Str255 str)
 	memcpy(*handle, &str[1], str[0]);
 }
 
+unsigned char macRomanFileSystemFold(unsigned char c, bool stripMarks, bool toUpper)
+{
+	if (c > 0xD8)
+		return c;
+	if (stripMarks)
+		c = macRomanStripDiacritic(c);
+	return toUpper ? macRomanUpper(c) : c;
+}
+
+// Converts the lower case letters of the string to upper case by the rules of the Macintosh file system, up to the code $D8; the
+// diacritical marks are kept when diac is true and removed when it is false.
 void UpperString(Str255 str, Boolean diac)
 {
 	for (int i = 0; i < str[0]; i++)
-		str[i+1] = toupper(str[i+1]);
+		str[i+1] = macRomanFileSystemFold(str[i+1], !diac, true);
 }
 
 void upperstring(char* str, Boolean diac)
@@ -317,14 +477,16 @@ void CopyCStringToPascal(const char* src, Str255 dst)
 	c2pstrcpy(dst, src);
 }
 
+// c2pstr and p2cstr convert in place and return their argument (Inside Macintosh: Text, "Using the Text Utilities"; Universal
+// Interfaces' TextUtils.h): the characters move one byte, the buffer is the caller's, and it must have room for the extra byte of a
+// 255-character string. A C string longer than 255 characters is cut to 255 (GUESS: the length byte cannot say more).
 StringPtr c2pstr(char* str)
 {
-	size_t len = strlen(str);
-	StringPtr ptr = (StringPtr) malloc(len+1);
+	size_t len = std::min<size_t>(strlen(str), 255);
 	
-	ptr[0] = len;
-	memcpy(ptr+1, str, len);
-	return ptr;
+	memmove(str+1, str, len);
+	str[0] = (char) len;
+	return (StringPtr) str;
 }
 
 StringPtr C2PStr(Ptr str)
@@ -335,12 +497,10 @@ StringPtr C2PStr(Ptr str)
 char* p2cstr(StringPtr str)
 {
 	size_t len = str[0];
-	char* ptr = (char*) malloc(len+1);
 	
-	memcpy(ptr, &str[1], len);
-	ptr[len] = 0;
-	
-	return ptr;
+	memmove(str, str+1, len);
+	str[len] = 0;
+	return (char*) str;
 }
 
 Ptr P2CStr(StringPtr str)
@@ -361,4 +521,44 @@ void OSTypeToCString(OSType theType, char* theString)
 		theString[i] = (byte >= 0x20 && byte < 0x80) ? byte : ' ';
 	}
 	theString[4] = '\0';
+}
+
+// ---- Pascal string helpers (a length byte and up to 255 bytes) ----
+
+StringPtr PLstrcpy(StringPtr str1, ConstStr255Param str2)
+{
+	memmove(str1, str2, (size_t) str2[0] + 1);
+	return str1;
+}
+
+// The text of str2 is cut off where the result would be longer than 255 bytes.
+StringPtr PLstrcat(StringPtr str1, ConstStr255Param str2)
+{
+	size_t room = 255 - str1[0];
+	size_t n = str2[0] < room ? str2[0] : room;
+
+	memmove(str1 + 1 + str1[0], str2 + 1, n);
+	str1[0] = (unsigned char) (str1[0] + n);
+	return str1;
+}
+
+// The difference of the first bytes that differ, compared as unsigned bytes, else -1 or 1 for the shorter or the longer
+// string, 0 for equal strings.
+// Not documented. Evidence: black-box observation on Mac OS X 10.14.4 (i386) (tier 2).
+// Test: tests/src/text_utilities_case.c
+short PLstrcmp(ConstStr255Param str1, ConstStr255Param str2)
+{
+	size_t n = str1[0] < str2[0] ? str1[0] : str2[0];
+
+	for (size_t i = 1; i <= n; i++)
+	{
+		if (str1[i] != str2[i])
+			return (short) (str1[i] - str2[i]);
+	}
+	return str1[0] < str2[0] ? -1 : (str1[0] > str2[0] ? 1 : 0);
+}
+
+short PLstrlen(ConstStr255Param str)
+{
+	return str[0];
 }

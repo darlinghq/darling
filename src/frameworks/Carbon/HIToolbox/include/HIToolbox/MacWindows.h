@@ -44,7 +44,7 @@ typedef UInt16 WindowRegionCode;
 typedef UInt32 WindowModality;
 typedef UInt32 WindowPositionMethod;
 typedef UInt32 WindowActivationScope;
-typedef UInt32 WindowPartCode;
+typedef SInt16 WindowPartCode;
 
 typedef void* TransitionWindowOptions;
 typedef uint32_t WindowTransitionAction;
@@ -227,6 +227,18 @@ WindowRef GetUserFocusWindow(void);
 WindowRef FrontNonFloatingWindow(void);
 WindowRef ActiveNonFloatingWindow(void);
 WindowRef GetNextWindow(WindowRef window);
+// The first window of the window list: the frontmost one of all the windows, hidden ones too
+WindowRef GetWindowList(void);
+// The next window behind inWindow of the class (any class for kAllWindowClasses), a visible one if mustBeVisible
+WindowRef GetNextWindowOfClass(WindowRef inWindow, WindowClass inWindowClass, Boolean mustBeVisible);
+// The title as a Pascal string in Mac Roman, empty for a window without a title
+void GetWTitle(WindowRef window, Str255 title);
+// Application modality: while a window is application modal, the other windows of the application take no mouse clicks.
+// Begin needs a visible window; Run runs an event loop for the window until Quit is called for it.
+OSStatus BeginAppModalStateForWindow(WindowRef inWindow);
+OSStatus EndAppModalStateForWindow(WindowRef inWindow);
+OSStatus RunAppModalLoopForWindow(WindowRef inWindow);
+OSStatus QuitAppModalLoopForWindow(WindowRef inWindow);
 Boolean IsWindowActive(WindowRef window);
 OSStatus ActivateWindow(WindowRef window, Boolean inActivate);
 
@@ -301,6 +313,11 @@ OSStatus InvalWindowRect(WindowRef window, const Rect* bounds);
 OSStatus InvalWindowRgn(WindowRef window, RgnHandle region);
 OSStatus ValidWindowRect(WindowRef window, const Rect* bounds);
 OSStatus ValidWindowRgn(WindowRef window, RgnHandle region);
+// The same on the window of the current port
+void InvalRect(const Rect* badRect);
+void InvalRgn(RgnHandle badRgn);
+void ValidRect(const Rect* goodRect);
+void ValidRgn(RgnHandle goodRgn);
 
 // A window's port (32-bit only)
 CGrafPtr GetWindowPort(WindowRef a);
@@ -310,6 +327,13 @@ void SetWRefCon(WindowRef window, long data);
 OSStatus SetThemeWindowBackground(WindowRef window, SInt16 brush, Boolean update);
 void BeginUpdate(WindowRef window);
 void EndUpdate(WindowRef window);
+
+// The low-level routines of the Window Manager (32-bit only): the visible region of a window's port (CalcVis), of it and the
+// windows behind it (CalcVisBehind), and the redrawing of what clobberedRgn (global) uncovered (PaintOne, PaintBehind)
+void CalcVis(WindowRef window);
+void CalcVisBehind(WindowRef startWindow, RgnHandle clobberedRgn);
+void PaintOne(WindowRef window, RgnHandle clobberedRgn);
+void PaintBehind(WindowRef startWindow, RgnHandle clobberedRgn);
 #endif
 
 #ifdef __cplusplus

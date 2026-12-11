@@ -415,6 +415,26 @@ class GenTest(unittest.TestCase):
         with open(g) as f:
             return rc, f.read(), err
 
+    def test_glue_selector_dispatched_traps(self):
+        """A dispatched trap's row is the dispatcher's word plus where its selector is and what it is (Multiversal's selector-location): D0L
+        for QDExtensions, D0W, and StackW, where the selector word sits above the return address and the trap pops it with its arguments."""
+        rc, text, err = self.glue("LockPixels\tdarling\nSmallFract2Fix\tdarling\nGetGWorld\tdarling\n")
+        self.assertEqual(rc, 0, err)
+        self.assertIn('{"LockPixels", 0xAB1D, 0x0BFF, cg_LockPixels, 0, 2, 0, 0xFFFFFFFFU, 0x40001U},', text)
+        self.assertIn('{"GetGWorld", 0xAB1D, 0x0BFF, cg_GetGWorld, 0, 2, 0, 0xFFFFFFFFU, 0x80005U},', text)
+        self.assertIn('{"SmallFract2Fix", 0xA82E, 0x0BFF, cg_SmallFract2Fix, 0, 4, 2, 0xFFFFU, 0x2U},', text)
+        body = text.split("cg_SmallFract2Fix(")[1].split("}")[0]  # selector (2), argument (2), result (4) above the return address
+        self.assertIn("classic_get16(sp + 6)", body)
+        self.assertIn("classic_put32(sp + 8, ", body)
+        self.assertIn("cg_rts(e, r, 4);", body)
+        self.assertIn("cg_rts(e, r, 4);", text.split("cg_LockPixels(")[1].split("}")[0])  # D0L: the handle, 4 bytes, no selector on the stack
+        rc, _, err = self.glue("LockPixels\tdarling\nUnlockPixels\tdarling\nGetGWorld\tdarling\nSetGWorld\tdarling\t\tptrs=none\n")
+        self.assertEqual(rc, 0, err)
+        for sel in ("0x40001U", "0x40002U"):  # one row for each selector of the same word
+            rc, text, err = self.glue("LockPixels\tdarling\nUnlockPixels\tdarling\n")
+            self.assertEqual(rc, 0, err)
+            self.assertIn(sel, text)
+
     def test_glue_offsets_follow_the_pascal_frame(self):
         rc, text, err = self.glue("GetResource\tdarling\nCheckItem\tdarling\nSetItemIcon\tdarling\nGetPixel\tdarling\n")
         self.assertEqual(rc, 0, err)
@@ -443,6 +463,55 @@ class GenTest(unittest.TestCase):
         self.assertIn('{"NewHandle", 0xA122, 0x0FFF,', text)
         self.assertIn('{"Gestalt", 0xA1AD, 0x0FFF,', text)
 
+    def test_mocks_stand_in_for_every_function_the_glue_calls(self):
+        """--mocks writes a weak host-test definition, with the glue's own prototype, of each Darling function the glue declares."""
+        m = os.path.join(self.tmp, "mock-map.tsv")
+        write(m, "NewHandle\tdarling\nBitTst\tdarling\nBitSet\tdarling\nHiWord\tdarling\nGetResource\tdarling\n")
+        g, k = os.path.join(self.tmp, "mock-glue.c"), os.path.join(self.tmp, "mock-mocks.c")
+        rc, _, err = run(DEFS, os.path.join(self.tmp, "mock-out"), "--mapping", m, "--glue", g, "--mocks", k)
+        self.assertEqual(rc, 0, err)
+        glue, mocks = self.read("mock-glue.c", self.tmp), self.read("mock-mocks.c", self.tmp)
+        protos = re.findall(r"^extern (.*?)\((.*)\);$", glue, re.M)
+        self.assertGreaterEqual(len(protos), 5)
+        for head, params in protos:  # every function the glue declares has a weak definition of the same result and parameter types
+            self.assertIn("__attribute__((weak)) " + head + "(", mocks)
+            self.assertEqual(len(re.findall(r"\b" + re.escape(head.split()[-1].lstrip("*")) + r"\(", mocks)), 1, head)
+        self.assertIn("__attribute__((weak)) uint8_t BitTst(void *a0, int32_t a1)", mocks)
+        self.assertIn('mock_rec("BitTst", 2, v);', mocks)
+        self.assertIn("return (uint8_t)classic_mock_ret;", mocks)
+        self.assertIn("return (void *)classic_mock_ret;", mocks)  # a pointer result
+        self.assertIn("__attribute__((weak)) int16_t MemError(void)", mocks)
+        self.assertIn("void BitSet(void *a0, int32_t a1)", mocks)
+        self.assertNotIn("return", mocks.split("void BitSet(void *a0, int32_t a1)")[1].split("}")[0])  # no result from a procedure
+        cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+        if cc:  # the stand-ins compile warning-free
+            r = subprocess.run([cc, "-std=c11", "-Wall", "-Wextra", "-Wpedantic", "-Wconversion", "-Wno-sign-conversion", "-Werror", "-c",
+                                os.path.join(self.tmp, "mock-mocks.c"), "-o", os.path.join(self.tmp, "mock-mocks.o")], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_late_bound_glue_finds_carbon_functions_at_run_time(self):
+        """--late-bind: a Darling function of Carbon is called through a pointer classic_glue_import finds on first use; the classic
+        layer's own functions stay direct, and their rows are marked as needing a 68k launch."""
+        m = os.path.join(self.tmp, "late-map.tsv")
+        write(m, "NewHandle\tdarling\tx\tfn=classic_NewHandle\nGetResource\tdarling\nBitTst\tdarling\n")
+        g = os.path.join(self.tmp, "late-glue.c")
+        rc, _, err = run(DEFS, os.path.join(self.tmp, "late-out"), "--mapping", m, "--glue", g, "--late-bind")
+        self.assertEqual(rc, 0, err)
+        glue = self.read("late-glue.c", self.tmp)
+        self.assertIn("extern void (*classic_glue_import(const char *name))(void);", glue)
+        self.assertIn('p = (void *(*)(int32_t, int16_t))classic_glue_import("GetResource");', glue)
+        self.assertIn("#define GetResource classic_late_GetResource", glue)
+        self.assertIn("extern void *classic_NewHandle(int32_t);", glue)  # the classic layer's own function is linked
+        self.assertNotIn("classic_late_classic_NewHandle", glue)
+        self.assertIn('{"NewHandle", 0xA122, 0x0FFF, cg_NewHandle, 1, 0, 0, 0x0U, 0x0U},', glue)
+        self.assertIn('{"GetResource", 0xA9A0, 0x0BFF, cg_GetResource, 0, 0, 0, 0x0U, 0x0U},', glue)
+        cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+        if cc:
+            r = subprocess.run([cc, "-std=c11", "-Wall", "-Wextra", "-Wpedantic", "-Wconversion", "-Wno-sign-conversion", "-Werror", "-c",
+                                "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src", "frameworks", "Carbon", "Classic"),
+                                g, "-o", os.path.join(self.tmp, "late-glue.o")], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_glue_event_manager_register_conventions(self):
         # IM Toolbox Essentials 2-93, 2-97, 2-98, 2-105: FlushEvents D0 = mask (low) and stop mask (high); GetOSEvent and
         # OSEventAvail D0 = mask, A0 = record, D0 out = 0 for an event and -1 for a null event; PostEvent A0 = code, D0 = message
@@ -465,7 +534,7 @@ class GenTest(unittest.TestCase):
         self.assertIn("cg_set_d(r, 0, (uint32_t)res);", p)
 
     def test_glue_regs_hint_is_only_for_opaque_traps(self):
-        for text, msg in (("PostEvent\tdarling\n", "no signature or a selector dispatcher"),
+        for text, msg in (("PostEvent\tdarling\n", "no signature, not supported"),
                           ("PostEvent\tdarling\t\tregs=A0\n", "regs= must name one register"),
                           ("PostEvent\tdarling\t\tregs=A0,D8\n", "regs= must name one register"),
                           ("PostEvent\tdarling\t\tregs=A0,D0,D1\n", "regs= must name one register"),
@@ -483,7 +552,7 @@ class GenTest(unittest.TestCase):
 
     def test_glue_refuses_what_it_cannot_serve(self):
         PB = "PBWriteSync\tdarling\t\t"
-        for text, msg in (("ModalDialog\tdarling\n", "no glue for a value of 4 bytes"),
+        for text, msg in (("ModalDialog\tdarling\n", "argument fp is a procedure pointer (ModalFilterUPP): name it in procs="),
                           (PB[:-1] + "\n", "ParamBlockRec, which has data pointers: name the ones to translate in ptrs="),
                           (PB + "ptrs=ioRefNum\n", "ptrs= names ioRefNum, which no pointer argument's record has"),
                           (PB + "ptrs=ioNamePtr,nope\n", "names nope"),
@@ -509,6 +578,24 @@ class GenTest(unittest.TestCase):
         (rc, _, err), _ = self.synth([fn, pt], "--mapping", m, "--glue", os.path.join(self.tmp, "rec-result.c"))
         self.assertIn("a record result is returned through a hidden pointer", str(rc) + err)
 
+    def test_retrec_calls_the_function_that_returns_a_four_byte_record_the_way_the_abi_does(self):
+        """retrec=4: Multiversal gives the result of SndSoundManagerVersion (NumVersion) as an integer, but Darling's function returns a record of
+        4 bytes, which the compiler returns for that type (through a hidden pointer on PowerPC): the glue calls it with a record type of the same
+        size and copies its bytes to the result slot."""
+        rc, text, err = self.glue("SndSoundManagerVersion\tdarling\t\tretrec=4\n")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("struct classic_rec4 { uint8_t b[4]; };", text)
+        self.assertIn("extern struct classic_rec4 SndSoundManagerVersion(void);", text)
+        body = text[text.index("static void cg_SndSoundManagerVersion("):].split("\n}\n")[0]
+        self.assertIn("struct classic_rec4 res = SndSoundManagerVersion();", body)
+        self.assertIn("classic_put32(sp + 4, classic_get32((const uint8_t *)&res));", body)
+
+    def test_retrec_is_checked(self):
+        rc, _, err = self.glue("SndSoundManagerVersion\tdarling\t\tretrec=8\n")
+        self.assertIn("retrec=4 is for the Pascal function whose result is 4 bytes", str(rc) + err)
+        rc, _, err = self.glue("SndDisposeChannel\tdarling\t\tptrs=none retrec=4\n")
+        self.assertIn("retrec=4 is for the Pascal function whose result is 4 bytes", str(rc) + err)
+
     def test_glue_translates_only_the_named_fields(self):
         m = os.path.join(self.tmp, "ptrs.tsv")
         write(m, "PBHCreateSync\tdarling\t\tptrs=ioNamePtr\nPBHOpenSync\tdarling\t\tptrs=ioNamePtr,ioBuffer\nBlockMoveData\tdarling\t\tfn=BlockMove\n")
@@ -524,6 +611,28 @@ class GenTest(unittest.TestCase):
         self.assertIn("BlockMove(arg0, arg1, arg2);", glue[glue.index("cg_BlockMoveData"):])  # fn= calls the other function
         self.assertEqual(glue.count("extern void BlockMove("), 1)
 
+    def test_sign_hint_drops_only_the_signedness_assertions_of_the_check(self):
+        """sign=ok: a Darling function that spells a 2-byte integer or the result with the other signedness keeps the glue's bits; the check
+        then asserts the sizes and kinds but not the signedness (and does not pass -1, which a UInt16 parameter would turn into 65535)."""
+        def check(mapping):
+            m = os.path.join(self.tmp, "sign-map.tsv")
+            write(m, mapping)
+            g, k = os.path.join(self.tmp, "sign-glue.c"), os.path.join(self.tmp, "sign-check.c")
+            rc, _, err = run(DEFS, os.path.join(self.tmp, "sign-out"), "--mapping", m, "--glue", g, "--check", k)
+            return rc, err, (self.read("sign-check.c", self.tmp) if os.path.exists(k) else "")
+        rc, err, plain = check("DeleteMenuItem\tdarling\nMenuKey\tdarling\n")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("signedness of the result", plain)
+        self.assertIn("(int16_t)-1", plain)
+        rc, err, relaxed = check("DeleteMenuItem\tdarling\t\tsign=ok\nMenuKey\tdarling\t\tsign=ok\n")
+        self.assertEqual(rc, 0, err)
+        self.assertNotIn("signedness", relaxed)
+        self.assertNotIn("(int16_t)-1", relaxed)
+        self.assertIn("kind of the result", relaxed)  # the rest of the check stays
+        self.assertIn("size of the result", relaxed)
+        rc, _, _ = check("MenuKey\tdarling\t\tsign=never\n")
+        self.assertIn("sign=never", str(rc))
+
     def test_ptrs_none_passes_a_record_whose_contents_the_callee_never_reads(self):
         rc, text, err = self.glue("SetZone\tdarling\t\tptrs=none fn=classic_SetZone\n")
         self.assertEqual(rc, 0, err)
@@ -535,6 +644,142 @@ class GenTest(unittest.TestCase):
         # with two arguments that point at records with data pointers, none would hide which one is meant
         rc, _, err = self.glue("SendBehind\tdarling\t\tptrs=none\n")
         self.assertIn("SendBehind: ptrs=none is ambiguous, 2 arguments point at records with data pointers (GrafPort, GrafPort)", str(rc) + err)
+        # none named once for each of them says the callee reads through neither
+        rc, text, err = self.glue("SendBehind\tdarling\t\tptrs=none,none\n")
+        self.assertEqual(rc, 0, err)
+        body = text[text.index("static void cg_SendBehind("):].split("\n}\n")[0]
+        self.assertNotIn("cg_pb_in", body)
+
+    def test_procs_hint_gives_a_procedure_pointer_argument_a_native_thunk(self):
+        """procs=: an argument that is a procedure pointer (a UPP) is bound to a native thunk that calls the 68k routine back; the thunk's
+        signature and its Mixed Mode procInfo come from the funptr the argument's type names."""
+        rc, text, err = self.glue("ModalDialog\tdarling\t\tprocs=fp\nTrackControl\tdarling\t\tprocs=a ptrs=none\n")
+        self.assertEqual(rc, 0, err)
+        body = text[text.index("static void cg_ModalDialog("):].split("\n}\n")[0]
+        self.assertIn("void *arg0 = cb_bind_ModalFilterUPP(e, classic_get32(sp + 8));", body)  # the procedure pointer is the first, so the last stack slot
+        self.assertIn("ModalDialog(arg0, arg1);", body)
+        thunk = text[text.index("static uint8_t cbr_ModalFilterUPP("):].split("\n}\n")[0]
+        # Boolean result (size code 1), three long parameters (3 at phases 6, 8 and 10): Pascal convention, 0xFD0
+        self.assertIn("classic_cb_invoke(s, 0x00000FD0u, args, bufs, 2)", thunk)
+        # the dialog is passed as the address it has; the event record and the item number as copies the 68k routine can reach
+        self.assertIn("(struct classic_cb_buf){1, a1, 16, 0}", thunk)
+        self.assertIn("(struct classic_cb_buf){2, a2, 2, 0}", thunk)
+        self.assertNotIn("a0, ", thunk[thunk.index("bufs[0]"):])
+        self.assertIn("classic_cb_invoke(s, 0x000002C0u, args, NULL, 0)", text)  # ControlActionUPP: two parameters, long then word, no result
+        self.assertEqual(text.count("static void cbt_ControlActionUPP_"), 8)  # a pool of thunks per type
+
+    def test_procif_hint_binds_the_argument_only_when_the_type_argument_says_so(self):
+        """procif=<arg>:<type argument>:<UPP>: SetDialogItem's item is a procedure for a userItem and a handle for the other types."""
+        rc, text, err = self.glue("SetDialogItem\tdarling\t\tptrs=none procif=item:itype:UserItemUPP\n")
+        self.assertEqual(rc, 0, err)
+        body = text[text.index("static void cg_SetDialogItem("):].split("\n}\n")[0]
+        self.assertIn("(arg2 & 0x7F) == 0 ? cb_bind_UserItemUPP(e, ", body)  # userItem is item type 0, with or without the disable bit
+        self.assertIn(" : cg_ptr(e, ", body)  # any other type: the handle as it is
+        self.assertIn("classic_cb_invoke(s, 0x000002C0u, args, NULL, 0)", text)  # UserItemUPP: DialogPtr and INTEGER, no result
+        for spec, msg in (("item", "procif=item is not <argument>:<type argument>:<procedure pointer type>"),
+                          ("item:itype:Handle", "is not <argument>:<type argument>:<procedure pointer type>"),
+                          ("item:later:UserItemUPP", "needs the earlier integer argument later"),
+                          ("itemno:itype:UserItemUPP", "procif= names itemno, which is not a pointer argument")):
+            rc, _, err = self.glue("SetDialogItem\tdarling\t\tptrs=none procif=%s\n" % spec)
+            self.assertIn(msg, str(rc) + err, spec)
+
+    def test_procret_hint_turns_a_returned_thunk_back_into_the_68k_routine(self):
+        """procret=ok: GetControlAction returns what SetControlAction was given, which is a thunk; the 68k side gets the routine."""
+        rc, text, err = self.glue("GetControlAction\tdarling\t\tptrs=none procret=ok\nSetControlAction\tdarling\t\tprocs=a ptrs=none\n")
+        self.assertEqual(rc, 0, err)
+        body = text[text.index("static void cg_GetControlAction("):].split("\n}\n")[0]
+        self.assertIn("classic_put32(sp + 8, cb_unbind_ControlActionUPP(e, res));", body)
+        self.assertIn("classic_cb_unbind(cbs_ControlActionUPP, cbp_ControlActionUPP, 8, e, thunk)", text)
+        rc, _, err = self.glue("NewHandle\tdarling\t\tprocret=ok fn=classic_NewHandle\n")
+        self.assertIn("procret=ok needs a result that is a procedure pointer", str(rc) + err)
+
+    def test_procs_hint_is_required_and_checked(self):
+        rc, _, err = self.glue("ModalDialog\tdarling\n")
+        self.assertIn("ModalDialog: argument fp is a procedure pointer (ModalFilterUPP): name it in procs=", str(rc) + err)
+        rc, _, err = self.glue("ModalDialog\tdarling\t\tprocs=fp,item\n")
+        self.assertIn("procs= names item, which is not a procedure pointer", str(rc) + err)
+        rc, _, err = self.glue("ModalDialog\tdarling\t\tprocs=fp,nothing\n")
+        self.assertIn("procs= names nothing, which is not an argument", str(rc) + err)
+
+    def test_selector_rows_hold_only_the_bits_the_dispatcher_looks_at(self):
+        """_SoundDispatch looks at the low 24 bits of D0 (selector-location D0<0xFFFFFF>); the selectors of Multiversal's definitions carry the
+        number of parameter words above them (0x04200008 for SndPlayDoubleBuffer, which a program may also write 0x00200008). The glue's row
+        holds the selector masked as the dispatcher compares it, so both spellings find the routine."""
+        rc, text, err = self.glue("SndPlayDoubleBuffer\tdarling\t\tptrs=none procrec=paramp:dbhDoubleBack\nSndChannelStatus\tdarling\t\tptrs=none\n")
+        self.assertEqual(rc, 0, err)
+        self.assertIn('{"SndPlayDoubleBuffer", 0xA800, 0x0BFF, cg_SndPlayDoubleBuffer, 0, 3, 0, 0xFFFFFFU, 0x200008U},', text)
+        self.assertIn('{"SndChannelStatus", 0xA800, 0x0BFF, cg_SndChannelStatus, 0, 3, 0, 0xFFFFFFU, 0x100008U},', text)
+
+    def test_procrec_hint_gives_a_procedure_pointer_member_of_a_record_a_native_thunk(self):
+        """procrec=: the argument points at a record with a procedure pointer member (the double-back routine of a SndDoubleBufferHeader): for
+        the call the member holds a native thunk that calls the 68k routine, and afterwards it has the 68k routine again."""
+        rc, text, err = self.glue("SndPlayDoubleBuffer\tdarling\t\tptrs=none procrec=paramp:dbhDoubleBack\n")
+        self.assertEqual(rc, 0, err)
+        body = text[text.index("static void cg_SndPlayDoubleBuffer("):].split("\n}\n")[0]
+        self.assertIn("arg1_proc = classic_get32((uint8_t *)arg1 + 20);", body)  # after four shorts, a Fixed and two buffer pointers
+        self.assertIn("classic_put32((uint8_t *)arg1 + 20, cg_guest(e, cb_bind_SndDoubleBackUPP(e, arg1_proc)));", body)
+        self.assertIn("SndPlayDoubleBuffer(arg0, arg1);", body)
+        self.assertLess(body.index("SndPlayDoubleBuffer(arg0, arg1);"), body.index("classic_put32((uint8_t *)arg1 + 20, arg1_proc);"))
+        # a pointer to a record that is the head of a longer block (SndDoubleBuffer ends in Byte[1]) is passed as the address it has, not as a copy
+        thunk = text[text.index("static void cbr_SndDoubleBackUPP("):].split("\n}\n")[0]
+        self.assertIn("classic_cb_invoke(s, 0x000003C0u, args, NULL, 0)", thunk)
+
+    def test_procrec_hint_is_checked(self):
+        rc, _, err = self.glue("SndPlayDoubleBuffer\tdarling\t\tptrs=none procrec=nothing:dbhDoubleBack\n")
+        self.assertIn("procrec= names nothing, which is not an argument", str(rc) + err)
+        rc, _, err = self.glue("SndPlayDoubleBuffer\tdarling\t\tptrs=none procrec=paramp:dbhNumChannels\n")
+        self.assertIn("is not a procedure pointer", str(rc) + err)
+        rc, _, err = self.glue("SndPlayDoubleBuffer\tdarling\t\tptrs=none procrec=paramp:nothing\n")
+        self.assertIn("has no member nothing", str(rc) + err)
+        rc, _, err = self.glue("SndPlayDoubleBuffer\tdarling\t\tptrs=none procrec=chanp:dbhDoubleBack\n")
+        self.assertIn("procrec=", str(rc) + err)
+
+    def test_glue_reads_an_array_argument_as_the_pointer_to_the_callers_copy(self):
+        """A Pascal argument of more than 4 bytes (StandardGetFile's SFTypeList, 16 bytes) is passed as the 4-byte pointer to the caller's copy (IM
+        volume I, Using Assembly Language): the slot is a long, and the glue hands the callee the pointer, translated for the 68k's address space.
+        Standard File's selectors are the word on top of the stack (Pack3), popped with the arguments; the Point is the integer of its memory
+        image, and the three procedure pointers get thunks."""
+        rc, text, err = self.glue("StandardGetFile\tdarling\t\tfn=classic_sf_StandardGetFile procs=filef\n"
+                                  "SFGetFile\tdarling\t\tfn=classic_sf_SFGetFile procs=filef,dh\n"
+                                  "StandardPutFile\tdarling\t\tfn=classic_sf_StandardPutFile\n")
+        self.assertEqual(rc, 0, err)
+        self.assertIn('{"StandardGetFile", 0xA9EA, 0x0BFF, cg_StandardGetFile, 1, 4, 2, 0xFFFFU, 0x6U},', text)
+        self.assertIn('{"SFGetFile", 0xA9EA, 0x0BFF, cg_SFGetFile, 1, 4, 2, 0xFFFFU, 0x2U},', text)
+        body = text[text.index("static void cg_StandardGetFile("):].split("\n}\n")[0]
+        self.assertIn("void *arg0 = cb_bind_FileFilterUPP(e, classic_get32(sp + 16));", body)  # the selector (2) is on top of the four slots
+        self.assertIn("int16_t arg1 = (int16_t)classic_get16(sp + 14);", body)
+        self.assertIn("void *arg2 = cg_ptr(e, classic_get32(sp + 10));", body)  # the type list: a pointer, not 16 bytes of values
+        self.assertIn("void *arg3 = cg_ptr(e, classic_get32(sp + 6));", body)
+        self.assertIn("cg_rts(e, r, 16);", body)  # the 4 + 2 + 4 + 4 bytes of arguments and the selector word
+        body = text[text.index("static void cg_SFGetFile("):].split("\n}\n")[0]
+        self.assertIn("uint32_t arg0 = (uint32_t)classic_get32(sp + 28);", body)  # the Point
+        self.assertIn("void *arg5 = cb_bind_DlgHookUPP(e, classic_get32(sp + 10));", body)
+        self.assertIn("cg_rts(e, r, 28);", body)
+        self.assertIn("static uint8_t cbr_FileFilterUPP(", text)  # Boolean FileFilterProc(CInfoPBPtr)
+        self.assertIn("static int16_t cbr_DlgHookUPP(", text)  # INTEGER DlgHookProc(INTEGER item, DialogPtr)
+
+    def test_fn24_makes_a_second_glue_function_and_table_for_24_bit_applications(self):
+        """fn24=: the trap of an application with 24-bit addressing calls another function, through the glue's second table; the
+        32-bit glue is the same as without the hint."""
+        rc, text, err = self.glue("HLock\tdarling\t\tfn24=classic24_HLock\nGetResource\tdarling\t\tfn=classic_GetResource fn24=classic24_GetResource\n"
+                                  "BitTst\tdarling\n")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("static void cg_HLock(", text)
+        self.assertIn("static void cg24_HLock(", text)
+        self.assertIn("HLock(arg0);", text[text.index("static void cg_HLock("):].split("\n}\n")[0])
+        self.assertIn("classic24_HLock(arg0);", text[text.index("static void cg24_HLock("):].split("\n}\n")[0])
+        self.assertIn("classic24_GetResource(", text[text.index("static void cg24_GetResource("):].split("\n}\n")[0])
+        self.assertIn("classic_GetResource(", text[text.index("static void cg_GetResource("):].split("\n}\n")[0])
+        table24 = text[text.index("const struct classic_glue classic_glue_table24[] = {"):]
+        self.assertIn('{"HLock", 0xA029, 0x0FFF, cg24_HLock, 1, 0, 0, 0x0U, 0x0U},', table24)
+        self.assertIn('{"GetResource", 0xA9A0, 0x0BFF, cg24_GetResource, 1, 0, 0, 0x0U, 0x0U},', table24)
+        self.assertNotIn("BitTst", table24)  # a trap with no fn24 is not in the second table
+        self.assertIn("const size_t classic_glue_count24 = 2;", table24)
+        self.assertIn('{"BitTst", 0xA85D, 0x0BFF, cg_BitTst, 0, 0, 0, 0x0U, 0x0U},', text)
+        rc, text, err = self.glue("BitTst\tdarling\n")
+        self.assertIn("const size_t classic_glue_count24 = 0;", text)  # none: an empty table
+        rc, _, err = self.glue("HLock\tdarling\t\tfn24=Not-C\n")
+        self.assertIn("fn24='Not-C' is not a C identifier", str(rc) + err)
 
     def test_two_traps_with_one_trap_word_are_an_error(self):
         rc, _, err = self.glue("NewHandle\tdarling\nNewPtr\tdarling\n")

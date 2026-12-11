@@ -1,0 +1,220 @@
+/*
+ * Copyright (C) 2026 Lubos Dolezel
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#include "emu_arm64_vm.h"
+
+#include <errno.h>
+#include <linux/futex.h>
+#include <sched.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+#define CHECK(condition) do { \
+	if (!(condition)) { \
+		fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #condition); \
+		exit(1); \
+	} \
+} while (0)
+
+struct invalidation {
+	uint64_t address;
+	size_t size;
+	unsigned count;
+};
+
+static void invalidate(void* context, uint64_t address, size_t size)
+{
+	struct invalidation* event = context;
+	event->address = address;
+	event->size = size;
+	++event->count;
+}
+
+struct copy_test {
+	struct emu_arm64_vm* vm;
+	uintptr_t address;
+	size_t size;
+};
+
+static void* toggle_protection(void* context)
+{
+	const struct copy_test* test = context;
+	for (unsigned i = 0; i < 2000; ++i) {
+		CHECK(emu_arm64_vm_protect(test->vm, test->address, test->size, PROT_NONE) == 0);
+		CHECK(emu_arm64_vm_protect(test->vm, test->address, test->size, PROT_READ | PROT_WRITE) == 0);
+	}
+	return NULL;
+}
+
+static void test_concurrent_access(size_t page)
+{
+	struct emu_arm64_vm vm = EMU_ARM64_VM_INITIALIZER;
+	const long mapped = emu_arm64_vm_map(&vm, 0, page, PROT_READ | PROT_WRITE,
+		MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	CHECK(mapped > 0);
+	struct copy_test copy = {&vm, (uintptr_t)mapped, page};
+	const uint64_t expected = 0x0123456789abcdef;
+	const uint64_t replacement = 0xfedcba9876543210;
+	CHECK(emu_arm64_vm_write(&vm, copy.address, &expected, sizeof(expected)));
+	CHECK(emu_arm64_vm_exchange(&vm, copy.address, &expected, &replacement, sizeof(expected)) ==
+		DARLING_EMU_ARM64_EXCHANGED);
+	CHECK(emu_arm64_vm_exchange(&vm, copy.address, &expected, &replacement, sizeof(expected)) ==
+		DARLING_EMU_ARM64_MISMATCH);
+	CHECK(emu_arm64_vm_exchange(&vm, copy.address + 1, &expected, &replacement, sizeof(expected)) ==
+		DARLING_EMU_ARM64_EXCHANGE_FAULT);
+
+	pthread_t writer;
+	CHECK(pthread_create(&writer, NULL, toggle_protection, &copy) == 0);
+	for (unsigned i = 0; i < 20000; ++i) {
+		uint64_t current = 0;
+		if (emu_arm64_vm_read(&vm, copy.address, &current, sizeof(current), false))
+			CHECK(current == replacement);
+		else
+			CHECK(current == 0);
+	}
+	CHECK(pthread_join(writer, NULL) == 0);
+	CHECK(emu_arm64_vm_unmap(&vm, copy.address, page) == 0);
+	uint64_t current;
+	CHECK(!emu_arm64_vm_read(&vm, copy.address, &current, sizeof(current), false));
+	emu_arm64_vm_destroy(&vm);
+}
+
+struct futex_test {
+	struct emu_arm64_vm* vm;
+	uintptr_t address;
+	struct timespec deadline;
+	long result;
+};
+
+static void* wait_on_guest_word(void* context)
+{
+	struct futex_test* test = context;
+	test->result = emu_arm64_vm_futex_wait(test->vm, test->address, FUTEX_PRIVATE_FLAG, 0, &test->deadline);
+	return NULL;
+}
+
+static void test_futex_unmap(size_t page)
+{
+	struct emu_arm64_vm vm = EMU_ARM64_VM_INITIALIZER;
+	long mapped = emu_arm64_vm_map(&vm, 0, page, PROT_READ | PROT_WRITE,
+		MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	CHECK(mapped > 0);
+	struct futex_test test = { .vm = &vm, .address = mapped };
+	CHECK(clock_gettime(CLOCK_MONOTONIC, &test.deadline) == 0);
+	test.deadline.tv_sec += 4;
+	const long mismatch = emu_arm64_vm_futex_wait(&vm, mapped, FUTEX_PRIVATE_FLAG, 1, &test.deadline);
+	if (mismatch != -ENOSYS) {
+		CHECK(mismatch == -EAGAIN);
+		pthread_t thread;
+		CHECK(pthread_create(&thread, NULL, wait_on_guest_word, &test) == 0);
+
+		for (;;) {
+			pthread_mutex_lock(&vm.wait_lock);
+			bool registered = vm.waiters != NULL;
+			pthread_mutex_unlock(&vm.wait_lock);
+			if (registered)
+				break;
+			struct timespec now;
+			CHECK(clock_gettime(CLOCK_MONOTONIC, &now) == 0);
+			CHECK(now.tv_sec < test.deadline.tv_sec);
+			sched_yield();
+		}
+		CHECK(emu_arm64_vm_unmap(&vm, mapped, page) == 0);
+		CHECK(pthread_join(thread, NULL) == 0);
+		CHECK(test.result == -EINTR);
+	} else {
+		CHECK(emu_arm64_vm_unmap(&vm, mapped, page) == 0);
+	}
+	CHECK(emu_arm64_vm_futex_wake(&vm, mapped, FUTEX_PRIVATE_FLAG, 1) == -EFAULT);
+	emu_arm64_vm_destroy(&vm);
+}
+
+static void test_syscall_buffers(size_t page)
+{
+	struct emu_arm64_vm vm = EMU_ARM64_VM_INITIALIZER;
+	const int rw = PROT_READ | PROT_WRITE;
+	const long mapped = emu_arm64_vm_map(&vm, 0, page * 2, rw,
+		MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	CHECK(mapped > 0);
+	const uintptr_t address = (uintptr_t)mapped;
+	const uintptr_t boundary = address + page;
+	const char path[] = "abc";
+	char copy[sizeof(path)];
+	CHECK(emu_arm64_vm_write(&vm, boundary - 1, path, sizeof(path)));
+	CHECK(emu_arm64_vm_protect(&vm, boundary, page, PROT_READ) == 0);
+	CHECK(emu_arm64_vm_read_string(&vm, boundary - 1, copy, sizeof(copy)) == 0);
+	CHECK(memcmp(copy, path, sizeof(copy)) == 0);
+	CHECK(emu_arm64_vm_read_string(&vm, boundary - 1, copy, sizeof(copy) - 1) == -ENAMETOOLONG);
+
+	const struct emu_arm64_vm_output outputs[] = {
+		{ boundary - 1, "x", 1 },
+		{ boundary, "y", 1 },
+	};
+	CHECK(!emu_arm64_vm_write_outputs(&vm, outputs, 2));
+	CHECK(emu_arm64_vm_read(&vm, boundary - 1, copy, 2, false));
+	CHECK(memcmp(copy, "ab", 2) == 0);
+	CHECK(emu_arm64_vm_protect(&vm, boundary, page, rw) == 0);
+	CHECK(emu_arm64_vm_write_outputs(&vm, outputs, 2));
+	CHECK(emu_arm64_vm_read(&vm, boundary - 1, copy, 2, false));
+	CHECK(memcmp(copy, "xy", 2) == 0);
+	CHECK(emu_arm64_vm_unmap(&vm, boundary, page) == 0);
+	CHECK(emu_arm64_vm_read_string(&vm, boundary - 1, copy, sizeof(copy)) == -EFAULT);
+	CHECK(emu_arm64_vm_unmap(&vm, address, page) == 0);
+	emu_arm64_vm_destroy(&vm);
+}
+
+int main(void)
+{
+	struct invalidation event = {0};
+	struct emu_arm64_vm vm = EMU_ARM64_VM_INITIALIZER;
+	vm.invalidate = invalidate;
+	vm.context = &event;
+	const size_t page = (size_t)sysconf(_SC_PAGESIZE);
+	const int flags = MAP_PRIVATE | MAP_ANONYMOUS;
+	const int rw = PROT_READ | PROT_WRITE;
+
+	long mapped = emu_arm64_vm_map(&vm, 0, page * 3, rw, flags, -1, 0);
+	CHECK(mapped > 0 && mapped % EMU_ARM64_PAGE_SIZE == 0);
+	uintptr_t addr = (uintptr_t)mapped;
+	CHECK(emu_arm64_vm_access(&vm, addr, page * 3, rw));
+	CHECK(!emu_arm64_vm_access(&vm, addr, page, PROT_EXEC));
+	CHECK(!emu_arm64_vm_access(&vm, UINTPTR_MAX - 2, 8, rw));
+	CHECK(event.count == 0);
+
+	CHECK(emu_arm64_vm_protect(&vm, addr + page, page, PROT_EXEC) == 0);
+	CHECK(event.count == 1 && event.address == addr + page && event.size == page);
+	CHECK(emu_arm64_vm_access(&vm, addr + page, page, PROT_EXEC));
+	CHECK(!emu_arm64_vm_access(&vm, addr + page, page, PROT_READ));
+	CHECK(!emu_arm64_vm_access(&vm, addr, page * 3, rw));
+	CHECK(emu_arm64_vm_access(&vm, addr + 2 * page, page, rw));
+
+	CHECK(emu_arm64_vm_map(&vm, addr + page, page, rw, flags | MAP_FIXED_NOREPLACE, -1, 0) == -EEXIST);
+	CHECK(emu_arm64_vm_map(&vm, addr + page, page, rw, flags | MAP_FIXED, -1, 0) == (long)(addr + page));
+	CHECK(event.count == 2 && emu_arm64_vm_access(&vm, addr, page * 3, rw));
+
+	CHECK(emu_arm64_vm_unmap(&vm, addr + page, page) == 0);
+	CHECK(event.count == 3 && !emu_arm64_vm_access(&vm, addr, page * 3, PROT_NONE));
+	CHECK(emu_arm64_vm_protect(&vm, addr, page * 3, PROT_READ) == -ENOMEM);
+	CHECK(event.count == 3 && emu_arm64_vm_access(&vm, addr, page, rw));
+
+	// Occupy a guest hole from the host and prove guest MAP_FIXED and
+	// munmap cannot replace or free that host page.
+	int* host = mmap((void*)(addr + page), page, rw, flags | MAP_FIXED_NOREPLACE, -1, 0);
+	CHECK((uintptr_t)host == addr + page);
+	*host = 27;
+	CHECK(emu_arm64_vm_map(&vm, (uintptr_t)host, page, rw, flags | MAP_FIXED, -1, 0) == -EEXIST);
+	CHECK(emu_arm64_vm_unmap(&vm, addr, page * 3) == 0);
+	CHECK(!emu_arm64_vm_access(&vm, addr, page, PROT_NONE));
+	CHECK(event.count == 5 && *host == 27);
+	CHECK(munmap(host, page) == 0);
+	emu_arm64_vm_destroy(&vm);
+	test_concurrent_access(page);
+	test_futex_unmap(page);
+	test_syscall_buffers(page);
+	return 0;
+}

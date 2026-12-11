@@ -13,7 +13,7 @@ enum {
 	WDPB_IOWDINDEX = 26, WDPB_IOWDPROCID = 28, WDPB_IOWDVREFNUM = 32, WDPB_IOWDDIRID = 48, WDPB_SIZE = 52,
 	VBL_QLINK = 0, VBL_QTYPE = 4, VBL_VBLADDR = 6, VBL_VBLCOUNT = 10, VBL_SIZE = 14, V_TYPE = 1,
 	QHDR_QHEAD = 2, QHDR_QTAIL = 6, QHDR_SIZE = 10,
-	FSSPEC_SIZE = 70, SFREPLY_SIZE = 74,
+	FSSPEC_SIZE = 70,
 	ROOT_DIR_ID = 2,                                                   /* fsRtDirID */
 	UNIT_TABLE_ENTRIES = 48,                                           /* the default unit table (GUESS TB3) */
 };
@@ -147,6 +147,12 @@ uint32_t classic_tb_the_zone(const struct classic_tb *tb)
 uint32_t classic_tb_window_list_cached(const struct classic_tb *tb)
 {
 	return tb->lowmem != NULL ? classic_get32(lm(tb, tb->at_window_list)) : 0;
+}
+
+void classic_tb_note_window_list(struct classic_tb *tb, uint32_t front)
+{
+	if (tb->lowmem != NULL)
+		classic_put32(lm(tb, tb->at_window_list), front);
 }
 
 /* ---- Memory Manager ---- */
@@ -332,7 +338,7 @@ const char *classic_tb_start_standard_file(struct classic_tb *tb, const struct c
 	return NULL;
 }
 
-static int wd_for(struct classic_tb *tb, int16_t vol, int32_t dir)
+int classic_tb_wd_for_dir(struct classic_tb *tb, int16_t vol, int32_t dir)
 {
 	size_t i;
 
@@ -360,14 +366,17 @@ const char *classic_tb_get_vol(struct classic_tb *tb, const struct classic_tb_en
 	if ((m = default_volume(env, "GetVol", name, &vol, &dir, err)) != NULL)
 		return m;
 	if (*err == CLASSIC_TB_NOERR) {
-		int wd = dir != ROOT_DIR_ID ? wd_for(tb, vol, dir) : 0;
+		int wd = dir != ROOT_DIR_ID ? classic_tb_wd_for_dir(tb, vol, dir) : 0;
 
 		classic_put16(out, (uint16_t)(wd != 0 ? wd : vol));
 	}
 	return NULL;
 }
 
-/* SetVol(volName, vRefNum): HSetVol on the volume and directory the specification stands for */
+/* SetVol(volName, vRefNum): HSetVol on the volume and directory the specification stands for. A volume or working directory number
+   designates the volume or directory, and the volume name that GetVol hands out with it (a bare name, no colon in it) is the same
+   specification said twice, so that the pair can be passed back unchanged (Inside Macintosh: Files, GetVol and SetVol): only a
+   name that is a pathname (it has a colon) is passed on with the number, where it is relative to the directory the number names. */
 const char *classic_tb_set_vol(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t name, int16_t vref, int32_t *err)
 {
 	uint32_t a[8] = { name }, r3;
@@ -381,6 +390,12 @@ const char *classic_tb_set_vol(struct classic_tb *tb, const struct classic_tb_en
 	}
 	if ((*err = resolve(tb, vref, &vol, &dir)) != CLASSIC_TB_NOERR)
 		return NULL;
+	if (vref != 0 && name != 0) {
+		const uint8_t *s = guest(env, name, 1);
+
+		if (s != NULL && (s = guest(env, name, 1u + s[0])) != NULL && memchr(s + 1, ':', s[0]) == NULL)
+			a[0] = 0;
+	}
 	a[1] = (uint32_t)(int32_t)vol;
 	a[2] = (uint32_t)dir;
 	if ((m = carbon(env, "SetVol", "HSetVol", a, &r3)) != NULL)
@@ -397,7 +412,7 @@ const char *classic_tb_open_wd(struct classic_tb *tb, const struct classic_tb_en
 	int16_t vol;
 	int32_t base;
 	uint8_t *out, *s;
-	size_t i, slot = CLASSIC_TB_WD_MAX;
+	int16_t ref;
 	const char *m;
 
 	*err = CLASSIC_TB_PARAMERR;
@@ -425,25 +440,31 @@ const char *classic_tb_open_wd(struct classic_tb *tb, const struct classic_tb_en
 		return NULL;
 	}
 	*err = CLASSIC_TB_NOERR;
-	if (dir == ROOT_DIR_ID) {  /* the root directory needs no working directory: the volume stands for it */
-		classic_put16(out, (uint16_t)vol);
+	if ((ref = classic_tb_wd_ref(tb, vol, dir, proc)) == 0) {
+		*err = CLASSIC_TB_TMWDOERR;
 		return NULL;
 	}
+	classic_put16(out, (uint16_t)ref);
+	return NULL;
+}
+
+int16_t classic_tb_wd_ref(struct classic_tb *tb, int16_t vol, int32_t dir, int32_t proc)
+{
+	size_t i, slot = CLASSIC_TB_WD_MAX;
+
+	if (dir == ROOT_DIR_ID)  /* the root directory needs no working directory: the volume stands for it */
+		return vol;
 	for (i = 0; i < CLASSIC_TB_WD_MAX; i++) {
 		if (tb->wds[i].ref == 0) {
 			slot = slot == CLASSIC_TB_WD_MAX ? i : slot;
 		} else if (tb->wds[i].vref == vol && tb->wds[i].dir == dir && tb->wds[i].proc == proc) {
-			classic_put16(out, (uint16_t)tb->wds[i].ref);  /* the working directory of this user exists already */
-			return NULL;
+			return tb->wds[i].ref;  /* the working directory of this user exists already */
 		}
 	}
-	if (slot == CLASSIC_TB_WD_MAX) {
-		*err = CLASSIC_TB_TMWDOERR;
-		return NULL;
-	}
+	if (slot == CLASSIC_TB_WD_MAX)
+		return 0;
 	tb->wds[slot] = (struct classic_tb_wd){ (int16_t)(CLASSIC_TB_WD_FIRST + (int)slot), vol, dir, proc };
-	classic_put16(out, (uint16_t)tb->wds[slot].ref);
-	return NULL;
+	return tb->wds[slot].ref;
 }
 
 /* CloseWD(wdRefNum): releases the working directory; a volume reference number is left alone, and a working directory number
@@ -465,18 +486,81 @@ const char *classic_tb_close_wd(struct classic_tb *tb, int16_t wd, int32_t *err)
 	return NULL;
 }
 
-/* PBGetWDInfoSync(pb): the working directory ioVRefNum names (ioWDIndex 0) or the ioWDIndex-th open one (on ioVRefNum's volume
-   when that is not 0). ioWDVRefNum is always a volume; ioVRefNum is a working directory reference number when the call
-   asks by one or by index. ioNamePtr, if not NIL, receives the name of the volume. A volume reference number is the root
-   directory of that volume, without a working directory (ioWDProcID 0). Darling has one volume, which the default volume
-   names: any other volume reference number is nsvErr. An index past the open ones is rfNumErr (GUESS TB2). */
+int classic_tb_is_wd_ref(int16_t ref)
+{
+	return is_wd_ref(ref);
+}
+
+int classic_tb_wd_lookup(const struct classic_tb *tb, int16_t ref, int16_t *vol, int32_t *dir, int32_t *proc)
+{
+	const struct classic_tb_wd *w = wd_of((struct classic_tb *)tb, ref);
+
+	if (w == NULL)
+		return 0;
+	*vol = w->vref;
+	*dir = w->dir;
+	*proc = w->proc;
+	return 1;
+}
+
+/* PBGetWDInfo: the working directory vref names (index 0) or the index-th open one (on vref's volume when that is not 0). The volume is
+   always a volume reference number; the answer's reference number is a working directory reference number when the call asks by one or by
+   index. A volume reference number is the root directory of that volume, without a working directory (user identifier 0). Darling has one
+   volume, which the default volume names: any other volume reference number is nsvErr. An index past the open ones is rfNumErr (GUESS TB2). */
+int32_t classic_tb_wd_info(struct classic_tb *tb, int16_t vref, int16_t index, int16_t def_vol, int32_t def_dir, int16_t *answer_vref,
+	int16_t *vol, int32_t *dir, int32_t *proc)
+{
+	size_t i, seen = 0;
+
+	*vol = def_vol;
+	*dir = def_dir;
+	*proc = 0;
+	if (index < 0)
+		return CLASSIC_TB_PARAMERR;
+	if (index == 0) {
+		struct classic_tb_wd *w;
+
+		*answer_vref = vref;
+		if (vref == 0) {
+			*answer_vref = def_vol;
+		} else if (is_wd_ref(vref)) {
+			if ((w = wd_of(tb, vref)) == NULL)
+				return CLASSIC_TB_RFNUMERR;
+			*vol = w->vref;
+			*dir = w->dir;
+			*proc = w->proc;
+		} else {
+			if (vref != def_vol)
+				return CLASSIC_TB_NSVERR;
+			*dir = ROOT_DIR_ID;
+		}
+		if (vref == 0)
+			*dir = (int32_t)(*dir != 0 ? *dir : ROOT_DIR_ID);
+		return CLASSIC_TB_NOERR;
+	}
+	if (vref != 0 && !is_wd_ref(vref) && vref != def_vol)
+		return CLASSIC_TB_NSVERR;
+	for (i = 0; i < CLASSIC_TB_WD_MAX; i++) {
+		if (tb->wds[i].ref == 0 || (vref != 0 && tb->wds[i].vref != (is_wd_ref(vref) && wd_of(tb, vref) ? wd_of(tb, vref)->vref : vref)))
+			continue;
+		if (++seen == (size_t)index) {
+			*answer_vref = tb->wds[i].ref;
+			*vol = tb->wds[i].vref;
+			*dir = tb->wds[i].dir;
+			*proc = tb->wds[i].proc;
+			return CLASSIC_TB_NOERR;
+		}
+	}
+	return CLASSIC_TB_RFNUMERR;
+}
+
+/* PBGetWDInfoSync(pb) of a guest's parameter block: the answer of classic_tb_wd_info, ioNamePtr, if not NIL, receives the name of the volume. */
 const char *classic_tb_get_wd_info(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t pb, int32_t *err)
 {
 	uint8_t *p;
 	uint32_t name;
-	int16_t vref, index, vol, answer_vref;
-	int32_t dir, proc = 0;
-	size_t i, seen = 0;
+	int16_t vref, index, vol, answer_vref = 0, def_vol;
+	int32_t dir, proc, def_dir;
 	const char *m;
 
 	if ((p = guest(env, pb, WDPB_SIZE)) == NULL) {
@@ -491,60 +575,16 @@ const char *classic_tb_get_wd_info(struct classic_tb *tb, const struct classic_t
 		goto done;
 	}
 	/* the boot volume, which names the one volume (and fills the name asked for) */
-	if ((m = default_volume(env, "PBGetWDInfoSync", name, &vol, &dir, err)) != NULL)
+	if ((m = default_volume(env, "PBGetWDInfoSync", name, &def_vol, &def_dir, err)) != NULL)
 		return m;
 	if (*err != CLASSIC_TB_NOERR)
 		goto done;
-	if (index == 0) {
-		struct classic_tb_wd *w;
-
-		answer_vref = vref;
-		if (vref == 0) {
-			answer_vref = vol;
-		} else if (is_wd_ref(vref)) {
-			if ((w = wd_of(tb, vref)) == NULL) {
-				*err = CLASSIC_TB_RFNUMERR;
-				goto done;
-			}
-			vol = w->vref;
-			dir = w->dir;
-			proc = w->proc;
-		} else {
-			if (vref != vol) {
-				*err = CLASSIC_TB_NSVERR;
-				goto done;
-			}
-			dir = ROOT_DIR_ID;
-		}
-		if (vref == 0)
-			dir = (int32_t)(dir != 0 ? dir : ROOT_DIR_ID);
-	} else {
-		*err = CLASSIC_TB_RFNUMERR;
-		answer_vref = 0;
-		if (vref != 0 && !is_wd_ref(vref) && vref != vol) {
-			*err = CLASSIC_TB_NSVERR;
-			goto done;
-		}
-		for (i = 0; i < CLASSIC_TB_WD_MAX; i++) {
-			if (tb->wds[i].ref == 0 || (vref != 0 && tb->wds[i].vref != (is_wd_ref(vref) && wd_of(tb, vref) ? wd_of(tb, vref)->vref : vref)))
-				continue;
-			if (++seen == (size_t)index) {
-				answer_vref = tb->wds[i].ref;
-				vol = tb->wds[i].vref;
-				dir = tb->wds[i].dir;
-				proc = tb->wds[i].proc;
-				*err = CLASSIC_TB_NOERR;
-				break;
-			}
-		}
-		if (*err != CLASSIC_TB_NOERR)
-			goto done;
-	}
+	if ((*err = classic_tb_wd_info(tb, vref, index, def_vol, def_dir, &answer_vref, &vol, &dir, &proc)) != CLASSIC_TB_NOERR)
+		goto done;
 	classic_put16(p + PB_IOVREFNUM, (uint16_t)answer_vref);
 	classic_put32(p + WDPB_IOWDPROCID, (uint32_t)proc);
 	classic_put16(p + WDPB_IOWDVREFNUM, (uint16_t)vol);
 	classic_put32(p + WDPB_IOWDDIRID, (uint32_t)dir);
-	*err = CLASSIC_TB_NOERR;
 done:
 	classic_put16(p + PB_IORESULT, (uint16_t)*err);
 	return NULL;
@@ -676,20 +716,6 @@ const char *classic_tb_pb_control(struct classic_tb *tb, const struct classic_tb
 	}
 	*err = classic_tb_close_driver(tb, (int16_t)classic_get16(p + PB_IOREFNUM));
 	classic_put16(p + PB_IORESULT, (uint16_t)*err);
-	return NULL;
-}
-
-/* ---- Standard File Package ---- */
-
-/* SFGetFile and SFPutFile put up a dialog and answer in an SFReply. There is no classic dialog to put up here, so the user has
-   cancelled (as StandardGetFile and StandardPutFile do in the bridge): the reply's good flag is FALSE and the rest of the 74 bytes zero. */
-const char *classic_tb_sf_reply(const struct classic_tb_env *env, uint32_t reply)
-{
-	uint8_t *r = guest(env, reply, SFREPLY_SIZE);
-
-	if (r == NULL)
-		return refuse("SFGetFile", "the reply is not in guest memory", "");
-	memset(r, 0, SFREPLY_SIZE);
 	return NULL;
 }
 
@@ -980,134 +1006,38 @@ const char *classic_tb_window_list(struct classic_tb *tb, const struct classic_t
 	return NULL;
 }
 
-enum { RECT_SIZE = 8, K_WINDOW_CONTENT_RGN = 33 };
-
-/* A scratch region handle is made and disposed of by the calls that need one */
-static const char *new_rgn(const struct classic_tb_env *env, const char *routine, uint32_t *rgn)
+/* The low-level routines of the Window Manager (Inside Macintosh volume I and Macintosh Toolbox Essentials, Window Manager): CalcVis,
+   CalcVisBehind, PaintOne and PaintBehind are HIToolbox's (MacWindows.c), which serves the same traps of the 68k applications. */
+static const char *window_manager(const struct classic_tb_env *env, const char *routine, const char *name, uint32_t window, uint32_t rgn)
 {
-	uint32_t a[8] = { 0 };
+	uint32_t a[8] = { window, rgn }, ignore;
 
-	return carbon(env, routine, "NewRgn", a, rgn);
+	return carbon(env, routine, name, a, &ignore);
 }
 
-static const char *dispose_rgn(const struct classic_tb_env *env, const char *routine, uint32_t rgn)
-{
-	uint32_t a[8] = { rgn }, ignore;
-
-	return carbon(env, routine, "DisposeRgn", a, &ignore);
-}
-
-/* CalcVis(window): the window's visible region, kept in its port: Darling's windows are composited, so no other window cuts the
-   content, and the region is the port rectangle of a visible window and empty for a hidden one (Inside Macintosh: Toolbox
-   Essentials, Window Manager: the visRgn is the content region less what other windows cover). */
 const char *classic_tb_calc_vis(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t window)
 {
-	uint32_t a[8] = { window }, port, visible, rgn, at, ignore;
-	uint8_t *s;
-	const char *m;
-
 	(void)tb;
-	if (window == 0)
-		return NULL;
-	if ((m = scratch(env, "CalcVis", RECT_SIZE, &at, &s)) != NULL || (m = carbon(env, "CalcVis", "GetWindowPort", a, &port)) != NULL
-		|| (m = carbon(env, "CalcVis", "IsWindowVisible", a, &visible)) != NULL || (m = new_rgn(env, "CalcVis", &rgn)) != NULL)
-		return m;
-	if ((visible & 0xFFu) != 0) {
-		uint32_t b[8] = { port, at };
-
-		if ((m = carbon(env, "CalcVis", "GetPortBounds", b, &ignore)) != NULL)
-			return m;
-		b[0] = rgn;
-		b[1] = at;
-		if ((m = carbon(env, "CalcVis", "RectRgn", b, &ignore)) != NULL)
-			return m;
-	}
-	a[0] = port;
-	a[1] = rgn;
-	if ((m = carbon(env, "CalcVis", "SetPortVisibleRegion", a, &ignore)) != NULL)
-		return m;
-	return dispose_rgn(env, "CalcVis", rgn);
+	return window == 0 ? NULL : window_manager(env, "CalcVis", "_HIWindowCalcVis", window, 0);
 }
 
-/* The window behind another in the window list */
-static const char *next_window(const struct classic_tb_env *env, const char *routine, uint32_t window, uint32_t *next)
-{
-	uint32_t a[8] = { window };
-
-	return carbon(env, routine, "GetNextWindow", a, next);
-}
-
-/* CalcVisBehind(startWindow, clobberedRgn): CalcVis for the window and every window behind it. The visible region of a composited window
-   does not depend on its neighbours, so the clobbered region does not narrow the set. */
 const char *classic_tb_calc_vis_behind(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t start, uint32_t clobbered)
 {
-	uint32_t w, next, hops = 0;
-	const char *m;
-
-	(void)clobbered;
-	for (w = start; w != 0 && hops < 4096; w = next, hops++) {
-		if ((m = classic_tb_calc_vis(tb, env, w)) != NULL || (m = next_window(env, "CalcVisBehind", w, &next)) != NULL)
-			return m;
-	}
-	return NULL;
+	(void)tb;
+	return start == 0 ? NULL : window_manager(env, "CalcVisBehind", "_HIWindowCalcVisBehind", start, clobbered);
 }
 
-/* PaintOne(window, clobberedRgn): redraws the part of the window that clobberedRgn (global coordinates) covers. The window frame is the
-   window server's; the content is added to the window's update region, in the window's local coordinates (the region moved by the
-   difference between the content's global origin and the port's). A NIL region is the whole content, and a NIL window or a hidden one
-   has nothing to paint here (the desktop is the window server's). */
+/* A NIL window is the desktop */
 const char *classic_tb_paint_one(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t window, uint32_t clobbered)
 {
-	uint32_t a[8] = { window }, port, visible, at, rgn, ignore;
-	uint8_t *s;
-	const char *m;
-
 	(void)tb;
-	if (window == 0)
-		return NULL;
-	if ((m = carbon(env, "PaintOne", "IsWindowVisible", a, &visible)) != NULL)
-		return m;
-	if ((visible & 0xFFu) == 0)
-		return NULL;
-	if ((m = scratch(env, "PaintOne", 2 * RECT_SIZE, &at, &s)) != NULL || (m = carbon(env, "PaintOne", "GetWindowPort", a, &port)) != NULL)
-		return m;
-	if (clobbered == 0) {  /* the whole content, in the port's coordinates */
-		uint32_t b[8] = { window, at };
-
-		if ((m = carbon(env, "PaintOne", "GetWindowPortBounds", b, &ignore)) != NULL)
-			return m;
-		b[1] = at;
-		return carbon(env, "PaintOne", "InvalWindowRect", b, &ignore);
-	} else {
-		uint32_t g[8] = { window, K_WINDOW_CONTENT_RGN, at }, p[8] = { window, at + RECT_SIZE }, o[8], dh, dv;
-
-		if ((m = carbon(env, "PaintOne", "GetWindowBounds", g, &ignore)) != NULL
-			|| (m = carbon(env, "PaintOne", "GetWindowPortBounds", p, &ignore)) != NULL || (m = new_rgn(env, "PaintOne", &rgn)) != NULL)
-			return m;
-		dh = (uint32_t)((int32_t)(int16_t)classic_get16(s + 2 + RECT_SIZE) - (int32_t)(int16_t)classic_get16(s + 2));
-		dv = (uint32_t)((int32_t)(int16_t)classic_get16(s + RECT_SIZE) - (int32_t)(int16_t)classic_get16(s));
-		o[0] = rgn; o[1] = clobbered;
-		if ((m = carbon(env, "PaintOne", "CopyRgn", (uint32_t[8]){ clobbered, rgn }, &ignore)) != NULL)
-			return m;
-		o[1] = dh; o[2] = dv;
-		if ((m = carbon(env, "PaintOne", "OffsetRgn", o, &ignore)) != NULL
-			|| (m = carbon(env, "PaintOne", "InvalWindowRgn", (uint32_t[8]){ window, rgn }, &ignore)) != NULL)
-			return m;
-		(void)port;
-		return dispose_rgn(env, "PaintOne", rgn);
-	}
+	return window_manager(env, "PaintOne", "_HIWindowPaintOne", window, clobbered);
 }
 
-/* PaintBehind(startWindow, clobberedRgn): PaintOne for the window and every window behind it */
 const char *classic_tb_paint_behind(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t start, uint32_t clobbered)
 {
-	uint32_t w, next, hops = 0;
-	const char *m;
-
-	for (w = start; w != 0 && hops < 4096; w = next, hops++)
-		if ((m = classic_tb_paint_one(tb, env, w, clobbered)) != NULL || (m = next_window(env, "PaintBehind", w, &next)) != NULL)
-			return m;
-	return NULL;
+	(void)tb;
+	return window_manager(env, "PaintBehind", "_HIWindowPaintBehind", start, clobbered);
 }
 
 /* GetWMgrPort(*wPort): the Window Manager port, which draws on the whole screen outside every window. There is no desktop for an

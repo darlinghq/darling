@@ -52,6 +52,9 @@
 #include <OpenGL/gl.h>
 #include <AE/AEDataModel.h>
 #include <CarbonCore/MacErrors.h>
+#if !__LP64__
+#include <QD/QD.h>
+#endif
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -75,6 +78,9 @@ struct MenuWindow
 	void* pixels;
 	size_t width, height;
 	GLuint texture;
+	bool screen;            // on the classic screen: the bitmap is put into the screen (ClassicScreen.c), no window
+	bool bar;               // the menu bar
+	void* saved;            // the classic screen's pixels behind a menu
 };
 
 static bool g_registered;
@@ -85,6 +91,20 @@ static void destroyMenuWindow(struct MenuWindow* win)
 {
 	if (!win)
 		return;
+	if (win->screen)
+	{
+		// What was behind a menu comes back; a menu bar that goes leaves the desk
+		if (win->saved)
+			_HIClassicScreenRestoreBits(win->saved);
+		if (win->bar)
+		{
+			Rect place = { (short) win->frame.origin.y, (short) win->frame.origin.x, (short) (win->frame.origin.y + win->frame.size.height),
+				(short) (win->frame.origin.x + win->frame.size.width) };
+
+			_HIClassicScreenSetMenuBar(NULL, 0, 0, 0);
+			_HIClassicScreenInvalidate(&place);
+		}
+	}
 	if (win->gl)
 	{
 		CGLSetCurrentContext(win->gl);
@@ -110,8 +130,43 @@ static void destroyMenuWindow(struct MenuWindow* win)
 // window level: a window system that lets a client place its windows takes the position as it is (X11, as
 // a window that no window manager decorates or places), the others place the window by what it is,
 // the menu bar along the top of the screen and a menu next to it (see -[CGSWindowWayland role]).
+static bool attachBitmap(struct MenuWindow* win);
+
+static Rect rectOfFrame(CGRect frame)
+{
+	return (Rect) { (short) frame.origin.y, (short) frame.origin.x, (short) (frame.origin.y + frame.size.height),
+		(short) (frame.origin.x + frame.size.width) };
+}
+
+// On the classic screen the menu bar and the menus are not windows: their bitmaps are put into the screen, and a menu saves the
+// pixels behind it, which come back when it closes (Inside Macintosh volume I, Menu Manager)
+static struct MenuWindow* createScreenMenuWindow(CGRect frame, CGWindowLevel level)
+{
+	struct MenuWindow* win = calloc(1, sizeof(*win));
+
+	if (!win)
+		return NULL;
+	win->screen = true;
+	win->bar = level == kCGMainMenuWindowLevel;
+	win->frame = frame;
+	win->width = (size_t) ceil(frame.size.width);
+	win->height = (size_t) ceil(frame.size.height);
+	if (!win->bar)
+	{
+		Rect behind = rectOfFrame(frame);
+
+		win->saved = _HIClassicScreenSaveBits(&behind);
+	}
+	if (!attachBitmap(win))
+		return NULL;
+	return win;
+}
+
 static struct MenuWindow* createMenuWindow(CGRect frame, CGWindowLevel level)
 {
+	if (_HIClassicScreenOn())
+		return createScreenMenuWindow(frame, level);
+
 	CGSConnectionID connection = CGSMainConnectionID();
 
 	if (connection == 0 || _CGSNativeDisplay(connection) == NULL)
@@ -192,7 +247,14 @@ static struct MenuWindow* createMenuWindow(CGRect frame, CGWindowLevel level)
 		destroyMenuWindow(win);
 		return NULL;
 	}
+	if (!attachBitmap(win))
+		return NULL;
+	return win;
+}
 
+// The bitmap the menu is drawn into; false (and the window is gone) when there is none
+static bool attachBitmap(struct MenuWindow* win)
+{
 	CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
 
 	win->pixels = calloc(win->width * 4, win->height);
@@ -202,17 +264,35 @@ static struct MenuWindow* createMenuWindow(CGRect frame, CGWindowLevel level)
 	if (!win->bitmap)
 	{
 		destroyMenuWindow(win);
-		return NULL;
+		return false;
 	}
 	// The drawing code works with the origin at the top-left
 	CGContextTranslateCTM(win->bitmap, 0, win->height);
 	CGContextScaleCTM(win->bitmap, 1, -1);
-	return win;
+	// The classic screen has black and white pixels: no grays at the edges of the text and the lines
+	if (win->screen)
+	{
+		CGContextSetShouldAntialias(win->bitmap, false);
+		CGContextSetShouldSmoothFonts(win->bitmap, false);
+	}
+	return true;
 }
 
 // Puts the bitmap in the window
 static void presentMenuWindow(struct MenuWindow* win)
 {
+	if (win->screen)
+	{
+		Rect place = rectOfFrame(win->frame);
+
+		CGContextFlush(win->bitmap);
+		if (win->bar)
+			_HIClassicScreenSetMenuBar(win->pixels, win->width, win->height, win->width * 4);
+		else
+			_HIClassicScreenPutImage(&place, win->pixels, win->width * 4);
+		return;
+	}
+
 	CGLContextObj previous = CGLGetCurrentContext();
 
 	if (CGLContextMakeCurrentAndAttachToWindow(win->gl, win->glWindow) != kCGLNoError)
@@ -232,7 +312,10 @@ static void presentMenuWindow(struct MenuWindow* win)
 	glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei) win->width, (GLsizei) win->height, 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, win->pixels);
+	// The bitmap's bytes are B, G, R, A in memory (32-bit little-endian ARGB). GL_UNSIGNED_BYTE reads them in that
+	// order on either byte order of the host; a packed 8_8_8_8 type reads words in the program's own byte order, which
+	// turned the channels around in a big-endian (ppc) program.
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei) win->width, (GLsizei) win->height, 0, GL_BGRA, GL_UNSIGNED_BYTE, win->pixels);
 	glDrawBuffer(GL_BACK);
 	glClearColor(0, 0, 0, 1);
 	glClear(GL_COLOR_BUFFER_BIT);
@@ -256,22 +339,44 @@ enum {
 	kBarHeight = 22,
 	kItemHeight = 19,
 	kMenuPadding = 4,
-	kMarkColumn = 22,
-	kTitleExtra = 18,
+	kMarkColumn = 21,
+	kTitleExtra = 22,
+	kBarLeading = 10,
 	kMaxLevels = 10,
 };
 
+// The metrics of the classic screen's menu bar and menus: the bar is MBarHeight high (20 pixels, Inside Macintosh volume I, Menu
+// Manager), an item 16 pixels (the height of a line of the 12-point system font that classic menus use), and a menu has a one-pixel
+// outline instead of the padding; the font is 12 points
+static CGFloat barHeight(void)
+{
+	return _HIClassicScreenOn() ? GetMBarHeight() : kBarHeight;
+}
+
+static CGFloat itemHeight(void)
+{
+	return _HIClassicScreenOn() ? 16 : kItemHeight;
+}
+
+static CGFloat menuPadding(void)
+{
+	return _HIClassicScreenOn() ? 1 : kMenuPadding;
+}
+
 static CTFontRef menuFont(void)
 {
-	static CTFontRef font;
+	static CTFontRef font, classicFont;
+	bool classic = _HIClassicScreenOn();
+	CTFontRef* slot = classic ? &classicFont : &font;
+	CGFloat size = classic ? 12 : 14;
 
-	if (!font)
+	if (!*slot)
 	{
-		font = CTFontCreateUIFontForLanguage(kCTFontUIFontMenuItem, 14, NULL);
-		if (!font)
-			font = CTFontCreateWithName(CFSTR("Helvetica"), 14, NULL);
+		*slot = CTFontCreateUIFontForLanguage(kCTFontUIFontMenuItem, size, NULL);
+		if (!*slot)
+			*slot = CTFontCreateWithName(CFSTR("Helvetica"), size, NULL);
 	}
-	return font;
+	return *slot;
 }
 
 static CTLineRef createLine(CFStringRef text, CGColorRef color)
@@ -289,6 +394,12 @@ static CTLineRef createLine(CFStringRef text, CGColorRef color)
 
 static CGFloat textWidth(CFStringRef text)
 {
+	CGFloat classicWidth;
+
+	// the classic screen's menus are in the system font of the classic Mac OS, a bitmap font
+	if (_HIClassicScreenOn() && _HIClassicTextWidth(text, &classicWidth))
+		return classicWidth;
+
 	CTLineRef line = createLine(text, NULL);
 	CGFloat width = (CGFloat) CTLineGetTypographicBounds(line, NULL, NULL, NULL);
 
@@ -300,6 +411,9 @@ static CGFloat textWidth(CFStringRef text)
 // with the origin at the top-left
 static void drawText(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat midY, CGFloat gray, CGFloat alpha, bool rightAligned)
 {
+	if (_HIClassicScreenOn() && _HIClassicTextDraw(ctx, text, x, midY, gray, alpha, rightAligned))
+		return;
+
 	CGColorSpaceRef space = CGColorSpaceCreateDeviceGray();
 	CGFloat components[2] = { gray, alpha };
 	CGColorRef color = CGColorCreate(space, components);
@@ -339,14 +453,30 @@ static CFStringRef copyKeyEquivalentText(const struct HIMenuItemInfo* info)
 
 	CFMutableStringRef text = CFStringCreateMutable(NULL, 0);
 
+	// The modifier symbols are appended as UTF-16 code units, not as CFSTR literals: the ppc slice is built by GCC, whose CFSTR is a
+	// constant 8-bit ASCII string and shows the UTF-8 bytes of a literal that has other characters as Latin-1 characters.
+	UniChar symbol;
+
 	if (info->modifiers & kMenuControlModifier)
-		CFStringAppend(text, CFSTR("⌃"));
+	{
+		symbol = 0x2303; // control
+		CFStringAppendCharacters(text, &symbol, 1);
+	}
 	if (info->modifiers & kMenuOptionModifier)
-		CFStringAppend(text, CFSTR("⌥"));
+	{
+		symbol = 0x2325; // option
+		CFStringAppendCharacters(text, &symbol, 1);
+	}
 	if (info->modifiers & kMenuShiftModifier)
-		CFStringAppend(text, CFSTR("⇧"));
+	{
+		symbol = 0x21E7; // shift
+		CFStringAppendCharacters(text, &symbol, 1);
+	}
 	if (!(info->modifiers & kMenuNoCommandModifier))
-		CFStringAppend(text, CFSTR("⌘"));
+	{
+		symbol = 0x2318; // command
+		CFStringAppendCharacters(text, &symbol, 1);
+	}
 
 	UniChar key = 0;
 
@@ -384,10 +514,13 @@ static CFStringRef copyKeyEquivalentText(const struct HIMenuItemInfo* info)
 static void computeLayout(MenuRef menu, struct MenuLayout* layout)
 {
 	ItemCount count = _HIMenuItemCount(menu);
-	CGFloat maxText = 0, maxKey = 0, y = kMenuPadding;
+	CGFloat maxText = 0, maxKey = 0, y = menuPadding();
+	bool anySubmenu = false;
 	SInt16 separatorHeight = 12;
 
 	GetThemeMenuSeparatorHeight(&separatorHeight);
+	if (_HIClassicScreenOn())
+		separatorHeight = (SInt16) itemHeight();
 	layout->count = count;
 	layout->items = calloc(count + 1, sizeof(struct ItemLayout));
 	for (ItemCount i = 0; i < count; i++)
@@ -405,8 +538,11 @@ static void computeLayout(MenuRef menu, struct MenuLayout* layout)
 			item->height = separatorHeight;
 		else
 		{
-			item->height = kItemHeight;
+			item->height = itemHeight();
 			CGFloat w = textWidth(info.title) + info.indent * 12;
+
+			if (info.submenu)
+				anySubmenu = true;
 
 			if (w > maxText)
 				maxText = w;
@@ -423,15 +559,111 @@ static void computeLayout(MenuRef menu, struct MenuLayout* layout)
 		}
 		y += item->height;
 	}
-	layout->width = ceil(kMarkColumn + maxText + (maxKey > 0 ? 24 + maxKey : 0) + 22);
+	// right of the widest title: 20 points; with key equivalents 23 points, the keys and 9 points; with a submenu
+	// arrow its column of 39 points
+	CGFloat trailing = 20;
+
+	if (maxKey > 0 && 23 + maxKey + 9 > trailing)
+		trailing = 23 + maxKey + 9;
+	if (anySubmenu && trailing < 39)
+		trailing = 39;
+	layout->width = ceil(kMarkColumn + maxText + trailing);
 	if (layout->width < 80)
 		layout->width = 80;
-	layout->height = y + kMenuPadding;
+	layout->height = y + menuPadding() + (_HIClassicScreenOn() ? 1 : 0);	// (the shadow)
+}
+
+// A pixel of the bitmap (32-bit, the first row the top one) of a menu of the classic screen
+static uint8_t* bitmapPixel(struct MenuWindow* win, size_t x, size_t y)
+{
+	return (uint8_t*) win->pixels + y * win->width * 4 + x * 4;
+}
+
+// The text of a disabled item of the classic screen is dimmed as the Menu Manager of the classic Mac OS dims it: every other pixel
+// is white, in a checkerboard (Inside Macintosh volume I, Menu Manager: a disabled item is dimmed)
+static void dimRect(struct MenuWindow* win, CGRect rect)
+{
+	CGContextFlush(win->bitmap);
+	for (size_t y = (size_t) MAX(rect.origin.y, 0); y < (size_t) MIN(rect.origin.y + rect.size.height, win->height); y++)
+		for (size_t x = (size_t) MAX(rect.origin.x, 0); x < (size_t) MIN(rect.origin.x + rect.size.width, win->width); x++)
+			if ((x + y) & 1)
+				memset(bitmapPixel(win, x, y), 0xFF, 4);
+}
+
+static void fillGray(CGContextRef ctx, CGRect rect, CGFloat gray)
+{
+	CGContextSetGrayFillColor(ctx, gray, 1);
+	CGContextFillRect(ctx, rect);
+}
+
+// A menu of the classic screen (Inside Macintosh volume I, Menu Manager): white, a one-pixel black outline and a one-pixel shadow
+// along the right and the bottom; the chosen item is inverted, a disabled one dimmed, a divider a dotted line
+static void drawClassicMenu(struct MenuWindow* win, MenuRef menu, const struct MenuLayout* layout, MenuItemIndex hilited)
+{
+	CGContextRef ctx = win->bitmap;
+	CGFloat w = layout->width, h = layout->height;
+
+	CGContextClearRect(ctx, CGRectMake(0, 0, win->width, win->height));
+	fillGray(ctx, CGRectMake(1, 1, w - 1, h - 1), 0);	// the shadow
+	fillGray(ctx, CGRectMake(0, 0, w - 1, h - 1), 0);	// the outline
+	fillGray(ctx, CGRectMake(1, 1, w - 3, h - 3), 1);
+	for (ItemCount i = 0; i < layout->count; i++)
+	{
+		struct HIMenuItemInfo info;
+		const struct ItemLayout* position = &layout->items[i];
+
+		if (!position->visible)
+			continue;
+		_HIMenuGetItem(menu, (MenuItemIndex) (i + 1), &info);
+
+		CGRect itemRect = CGRectMake(1, position->top, w - 3, position->height);
+		bool disabled = (info.attributes & kMenuItemAttrDisabled) != 0 || !_HIMenuIsEnabled(menu);
+		CGFloat mid = position->top + position->height / 2;
+
+		if (info.attributes & kMenuItemAttrSeparator)
+		{
+			for (CGFloat x = 1; x < w - 2; x += 2)
+				fillGray(ctx, CGRectMake(x, floor(mid), 1, 1), 0);
+			continue;
+		}
+
+		bool selected = !disabled && hilited == i + 1;
+		CGFloat ink = selected ? 1 : 0;
+
+		if (selected)
+			fillGray(ctx, itemRect, 0);
+		if (info.mark)
+		{
+			UniChar mark = info.mark == checkMark ? 0x2713 : (UniChar) info.mark;
+			CFStringRef text = CFStringCreateWithCharacters(NULL, &mark, 1);
+
+			drawText(ctx, text, 4, mid, ink, 1, false);
+			CFRelease(text);
+		}
+		drawText(ctx, info.title, 14 + info.indent * 12, mid, ink, 1, false);
+
+		CFStringRef key = copyKeyEquivalentText(&info);
+
+		if (key)
+		{
+			drawText(ctx, key, w - (info.submenu ? 30 : 8), mid, ink, 1, true);
+			CFRelease(key);
+		}
+		if (disabled)
+			dimRect(win, itemRect);
+	}
 }
 
 static void drawMenu(struct MenuWindow* win, MenuRef menu, const struct MenuLayout* layout, MenuItemIndex hilited)
 {
 	CGContextRef ctx = win->bitmap;
+
+	if (win->screen)
+	{
+		drawClassicMenu(win, menu, layout, hilited);
+		return;
+	}
+
 	CGRect menuRect = CGRectMake(0, kMenuPadding, layout->width, layout->height - 2 * kMenuPadding);
 	HIThemeMenuDrawInfo menuInfo = { kHIThemeMenuDrawInfoVersionZero, kThemeMenuTypePullDown, 0, 0, 0, 0, 0 };
 
@@ -463,7 +695,7 @@ static void drawMenu(struct MenuWindow* win, MenuRef menu, const struct MenuLayo
 
 		bool selected = itemInfo.state == kThemeMenuSelected;
 		CGFloat gray = selected ? 1 : 0;
-		CGFloat alpha = disabled ? 0.35 : (selected ? 1 : 0.9);
+		CGFloat alpha = disabled ? 0.247 : (selected ? 1 : 0.847);
 		CGFloat mid = position->top + position->height / 2;
 
 		if (info.mark)
@@ -479,7 +711,7 @@ static void drawMenu(struct MenuWindow* win, MenuRef menu, const struct MenuLayo
 
 		if (key)
 		{
-			drawText(ctx, key, layout->width - (info.submenu ? 28 : 12), mid, gray, alpha, true);
+			drawText(ctx, key, layout->width - (info.submenu ? 30 : 9), mid, gray, alpha, true);
 			CFRelease(key);
 		}
 	}
@@ -509,7 +741,7 @@ static ItemCount copyBarTitles(struct BarTitle** outTitles)
 	MenuRef* menus;
 	ItemCount count = _HICopyMenuBarMenus(&menus);
 	struct BarTitle* titles = calloc(count + 1, sizeof(struct BarTitle));
-	CGFloat x = 8;
+	CGFloat x = kBarLeading;
 
 	for (ItemCount i = 0; i < count; i++)
 	{
@@ -536,10 +768,36 @@ static void freeBarTitles(struct BarTitle* titles, ItemCount count)
 	free(titles);
 }
 
+// The menu bar of the classic screen (Inside Macintosh volume I, Menu Manager): white with a black line along its bottom, the titles
+// in black, the highlighted one inverted, a disabled one dimmed
+static void drawClassicBar(CGContextRef ctx, size_t width, struct BarTitle* titles, ItemCount count, MenuRef selected)
+{
+	CGFloat height = barHeight();
+
+	CGContextClearRect(ctx, CGRectMake(0, 0, width, height));
+	fillGray(ctx, CGRectMake(0, 0, width, height), 1);
+	fillGray(ctx, CGRectMake(0, height - 1, width, 1), 0);
+	for (ItemCount i = 0; i < count; i++)
+	{
+		bool isSelected = titles[i].menu == selected || (!selected && _HIHilitedMenuID() != 0 && GetMenuID(titles[i].menu) == _HIHilitedMenuID());
+		bool disabled = !_HIMenuIsEnabled(titles[i].menu);
+
+		if (isSelected)
+			fillGray(ctx, CGRectMake(titles[i].left, 0, titles[i].width, height - 1), 0);
+		drawText(ctx, titles[i].text, titles[i].left + kTitleExtra / 2, (height - 1) / 2, isSelected ? 1 : 0, disabled ? 0.5 : 1, false);
+	}
+}
+
 static void drawBarInto(CGContextRef ctx, size_t width, struct BarTitle* titles, ItemCount count, MenuRef selected)
 {
 	HIRect bounds = CGRectMake(0, 0, width, kBarHeight);
 	HIThemeMenuBarDrawInfo barInfo = { 0, kThemeMenuBarNormal, 0 };
+
+	if (_HIClassicScreenOn())
+	{
+		drawClassicBar(ctx, width, titles, count, selected);
+		return;
+	}
 
 	CGContextClearRect(ctx, bounds);
 	HIThemeDrawMenuBarBackground(&bounds, &barInfo, ctx, kHIThemeOrientationInverted);
@@ -552,7 +810,7 @@ static void drawBarInto(CGContextRef ctx, size_t width, struct BarTitle* titles,
 		bool disabled = !_HIMenuIsEnabled(titles[i].menu);
 
 		HIThemeDrawMenuTitle(&bounds, &titleRect, &titleInfo, ctx, kHIThemeOrientationInverted, &label);
-		drawText(ctx, titles[i].text, titles[i].left + kTitleExtra / 2, kBarHeight / 2, isSelected ? 1 : 0, disabled ? 0.35 : 1, false);
+		drawText(ctx, titles[i].text, titles[i].left + kTitleExtra / 2, kBarHeight / 2, isSelected ? 1 : 0, disabled ? 0.247 : 0.847, false);
 	}
 }
 
@@ -697,6 +955,9 @@ static bool barWanted(void)
 {
 	if (!g_barRequested || !IsMenuBarVisible())
 		return false;
+	// The classic screen has its menu bar along its own top: no window of the window system, no strips
+	if (_HIClassicScreenOn())
+		return true;
 	if (stripsPolicy() && (_HIWindowsAnyStripVisible() || _CGSMenuStripCarriedByOthers(&g_stripOwner)))
 		return false;
 	// The menu bar window of AppKit, in the same process, is the process's bar already
@@ -738,14 +999,14 @@ static void updateBarWindow(void)
 	{
 		CGRect display = mainDisplayBounds();
 
-		g_barWindow = createMenuWindow(CGRectMake(display.origin.x, display.origin.y, display.size.width, kBarHeight), kCGMainMenuWindowLevel);
+		g_barWindow = createMenuWindow(CGRectMake(display.origin.x, display.origin.y, display.size.width, barHeight()), kCGMainMenuWindowLevel);
 	}
 }
 
 // Tells the other frameworks of the process whether there is a menu bar window
 static void publishBarWindow(void)
 {
-	_CGSMenuBarWindowSetShown(&g_stripOwner, g_barWindow != NULL);
+	_CGSMenuBarWindowSetShown(&g_stripOwner, g_barWindow != NULL && !g_barWindow->screen);
 }
 
 // The windows that are shown, the bar or the strips are not what they should be: with the policy, the
@@ -805,6 +1066,38 @@ void _HIMenuChanged(MenuRef menu)
 	// As _HIMenuBarChanged(): the bar and the menus that are open follow at DrawMenuBar()
 }
 
+// FlashMenuBar on the classic screen (Inside Macintosh volume I, Menu Manager): inverts the title of the menu, or the whole menu
+// bar for 0; a second call puts it back. False when it is not the classic screen's.
+bool _HIFlashMenuBarOnScreen(MenuID menuID)
+{
+	if (!_HIClassicScreenOn())
+		return false;
+	if (!g_barWindow)
+		return true;
+
+	Rect place = rectOfFrame(g_barWindow->frame);
+
+	if (menuID != 0)
+	{
+		struct BarTitle* titles;
+		ItemCount count = copyBarTitles(&titles), i;
+
+		for (i = 0; i < count && GetMenuID(titles[i].menu) != menuID; i++)
+			;
+		if (i < count)
+		{
+			place.left = (short) (place.left + titles[i].left);
+			place.right = (short) (place.left + titles[i].width);
+			place.bottom = (short) (place.bottom - 1);
+		}
+		freeBarTitles(titles, count);
+		if (i == count)
+			return true;
+	}
+	_HIClassicScreenInvert(&place);
+	return true;
+}
+
 void DrawMenuBar(void)
 {
 	g_barRequested = true;
@@ -827,6 +1120,10 @@ struct Level
 	struct MenuLayout layout;
 	CGPoint origin;          // of the window, global
 	MenuItemIndex hilited;   // 0 for none
+	bool defined;            // drawn and tracked by the menu definition function of the application (see below)
+	bool drawn;              // (a defined menu) its definition drew it
+	void* port;              // (a defined menu) the QuickDraw port over the window's bitmap
+	Rect menuRect;           // (a defined menu) the menu's rectangle, global
 };
 
 struct Tracking
@@ -852,9 +1149,74 @@ struct Tracking
 // The tracking that runs now (the innermost, when a handler of the events starts another), for GetMenuTrackingData
 static struct Tracking* g_tracking;
 
+// ---- Menus of a menu definition function of the application ----
+//
+// A menu that has a menu definition function (SetMenuDefinition: the classic 'MDEF' of Inside Macintosh volume I and Macintosh
+// Toolbox Essentials, Menu Manager, "The Menu Definition Procedure") is sized, drawn and tracked by it. The Menu Manager asks it for
+// the menu's size (the size message, CalcMenuSize), places the menu's rectangle (under the title, or with the pop-up message where
+// a pop-up menu goes), draws the frame around the rectangle (a one-pixel outline and a one-pixel shadow along the right and the
+// bottom) and gives the definition a QuickDraw port whose local coordinates are global ones, like the Window Manager port of a Mac,
+// and whose pixels are the menu's bitmap. The definition draws the menu there (the draw message) and, for every position of the
+// pointer, highlights the item under it and says which one it is (the choose message, with the item highlighted until then): the
+// Menu Manager knows nothing of the items of such a menu.
+
+#if !__LP64__
+static void callDefinition(struct Level* level, short message, Point hit, short* item)
+{
+	CGrafPtr savedPort = NULL;
+	GDHandle savedDevice = NULL;
+	Rect rect = level->menuRect;
+
+	GetGWorld(&savedPort, &savedDevice);
+	if (level->port)
+		SetGWorld((CGrafPtr) level->port, NULL);
+	InvokeMenuDefUPP(message, level->menu, &rect, hit, item, _HIMenuDefinition(level->menu));
+	SetGWorld(savedPort, savedDevice);
+}
+#endif
+
+// The definition finds the item at the global point and highlights it (0 for none)
+static void chooseDefined(struct Level* level, CGPoint point)
+{
+#if !__LP64__
+	short item = (short) level->hilited;
+
+	callDefinition(level, kMenuChooseMsg, (Point) { (short) floor(point.y), (short) floor(point.x) }, &item);
+	level->hilited = item > 0 ? (MenuItemIndex) item : 0;
+	presentMenuWindow(level->window);
+#endif
+}
+
+// The frame and the definition's drawing of a defined menu
+static void drawDefined(struct Level* level)
+{
+#if !__LP64__
+	struct MenuWindow* win = level->window;
+	CGContextRef ctx = win->bitmap;
+	CGFloat w = win->width, h = win->height;
+	short item = 0;
+
+	CGContextClearRect(ctx, CGRectMake(0, 0, w, h));
+	fillGray(ctx, CGRectMake(1, 1, w - 1, h - 1), 0);	// the shadow
+	fillGray(ctx, CGRectMake(0, 0, w - 1, h - 1), 0);	// the outline
+	fillGray(ctx, CGRectMake(1, 1, w - 3, h - 3), 1);
+	CGContextFlush(ctx);
+	callDefinition(level, kMenuDrawMsg, (Point) { 0, 0 }, &item);
+	level->hilited = 0;
+#endif
+}
+
 static void redrawLevel(struct Level* level)
 {
-	drawMenu(level->window, level->menu, &level->layout, level->hilited);
+	if (level->defined)
+	{
+		// The definition draws a highlight change itself (chooseDefined)
+		if (!level->drawn)
+			drawDefined(level);
+		level->drawn = true;
+	}
+	else
+		drawMenu(level->window, level->menu, &level->layout, level->hilited);
 	presentMenuWindow(level->window);
 }
 
@@ -864,6 +1226,10 @@ static void closeLevels(struct Tracking* tracking, int toDepth)
 	{
 		struct Level* level = &tracking->levels[--tracking->depth];
 
+#if !__LP64__
+		if (level->port)
+			DisposeGWorld((GWorldPtr) level->port);
+#endif
 		destroyMenuWindow(level->window);
 		free(level->layout.items);
 		_HISendMenuEvent(kEventMenuClosed, level->menu, 0, false, false);
@@ -901,14 +1267,66 @@ static bool openLevel(struct Tracking* tracking, MenuRef menu, CGPoint origin, M
 	level->menu = menu;
 	_HISendMenuEvent(kEventMenuOpening, menu, 0, false, true);
 	_HIUpdateMenuItems(menu, false);
-	computeLayout(menu, &level->layout);
-	if (popUpItem >= 1 && popUpItem <= level->layout.count)
-		origin.y -= level->layout.items[popUpItem - 1].top;
+	CGRect frame;
 
-	CGRect frame = clampToDisplay(CGRectMake(origin.x, origin.y, level->layout.width, level->layout.height));
+#if !__LP64__
+	if (_HIMenuDefinition(menu))
+	{
+		// The definition's size (the size message, when it has not given one yet), and the frame around it
+		if (GetMenuWidth(menu) == 0 || GetMenuHeight(menu) == 0)
+			CalcMenuSize(menu);
+		level->defined = true;
+		level->layout.items = calloc(1, sizeof(struct ItemLayout));
+		level->layout.width = GetMenuWidth(menu) + 3;
+		level->layout.height = GetMenuHeight(menu) + 3;
+		if (tracking->popUp && tracking->depth == 0)
+		{
+			// The definition places a pop-up menu: the item popUpItem at the point (top, left), the menu's rectangle in
+			// menuRect (the pop-up message)
+			short item = (short) popUpItem;
+
+			level->menuRect = (Rect) { (short) origin.y, (short) origin.x, (short) origin.y, (short) origin.x };
+			callDefinition(level, kMenuPopUpMsg, (Point) { (short) origin.y, (short) origin.x }, &item);
+			origin = CGPointMake(level->menuRect.left - 1, level->menuRect.top - 1);
+			if (level->menuRect.right > level->menuRect.left && level->menuRect.bottom > level->menuRect.top)
+			{
+				level->layout.width = level->menuRect.right - level->menuRect.left + 3;
+				level->layout.height = level->menuRect.bottom - level->menuRect.top + 3;
+			}
+		}
+		frame = clampToDisplay(CGRectMake(origin.x, origin.y, level->layout.width, level->layout.height));
+		level->menuRect = (Rect) { (short) (frame.origin.y + 1), (short) (frame.origin.x + 1),
+			(short) (frame.origin.y + frame.size.height - 2), (short) (frame.origin.x + frame.size.width - 2) };
+	}
+	else
+#endif
+	{
+		computeLayout(menu, &level->layout);
+		if (popUpItem >= 1 && popUpItem <= level->layout.count)
+			origin.y -= level->layout.items[popUpItem - 1].top;
+		frame = clampToDisplay(CGRectMake(origin.x, origin.y, level->layout.width, level->layout.height));
+	}
 
 	level->origin = frame.origin;
 	level->window = createMenuWindow(frame, kCGPopUpMenuWindowLevel);
+#if !__LP64__
+	if (level->window && level->defined)
+	{
+		// The port of the definition: the window's bitmap, with global coordinates
+		Rect bounds = { (short) frame.origin.y, (short) frame.origin.x, (short) (frame.origin.y + level->window->height),
+			(short) (frame.origin.x + level->window->width) };
+		GWorldPtr world = NULL;
+
+		if (NewGWorldFromPtr(&world, k32BGRAPixelFormat, &bounds, NULL, NULL, 0, (Ptr) level->window->pixels,
+				(SInt32) (level->window->width * 4)) == noErr)
+			level->port = world;
+		else
+		{
+			destroyMenuWindow(level->window);
+			level->window = NULL;
+		}
+	}
+#endif
 	if (!level->window)
 	{
 		free(level->layout.items);
@@ -935,6 +1353,9 @@ static MenuItemIndex itemAtPoint(const struct Level* level, CGPoint point)
 
 	if (x < 0 || x >= level->layout.width || y < 0 || y >= level->layout.height)
 		return 0;
+	// a defined menu: the item its definition found at the pointer's last position
+	if (level->defined)
+		return level->hilited;
 	for (ItemCount i = 0; i < level->layout.count; i++)
 	{
 		const struct ItemLayout* position = &level->layout.items[i];
@@ -947,7 +1368,7 @@ static MenuItemIndex itemAtPoint(const struct Level* level, CGPoint point)
 
 static ItemCount titleAtPoint(const struct Tracking* tracking, CGPoint point)
 {
-	if (!tracking->fromBar || point.y < tracking->barOrigin.y || point.y >= tracking->barOrigin.y + kBarHeight)
+	if (!tracking->fromBar || point.y < tracking->barOrigin.y || point.y >= tracking->barOrigin.y + barHeight())
 		return (ItemCount) -1;
 
 	CGFloat x = point.x - tracking->barOrigin.x;
@@ -966,7 +1387,7 @@ static void openBarMenu(struct Tracking* tracking, ItemCount title)
 	tracking->barSelected = tracking->titles[title].menu;
 	redrawBar(tracking->barSelected);
 	if (_HIMenuIsEnabled(tracking->barSelected))
-		openLevel(tracking, tracking->barSelected, CGPointMake(tracking->barOrigin.x + tracking->titles[title].left, tracking->barOrigin.y + kBarHeight - kMenuPadding), 0);
+		openLevel(tracking, tracking->barSelected, CGPointMake(tracking->barOrigin.x + tracking->titles[title].left, tracking->barOrigin.y + barHeight() - menuPadding()), 0);
 }
 
 static void setHilite(struct Tracking* tracking, int depth, MenuItemIndex item)
@@ -975,6 +1396,13 @@ static void setHilite(struct Tracking* tracking, int depth, MenuItemIndex item)
 
 	if (level->hilited == item)
 		return;
+	if (level->defined)
+	{
+		// Only the definition highlights its items: it takes the highlight away for a point outside the menu
+		if (item == 0)
+			chooseDefined(level, CGPointMake(-32768, -32768));
+		return;
+	}
 	level->hilited = item;
 	redrawLevel(level);
 	if (item)
@@ -1001,6 +1429,20 @@ static void trackPoint(struct Tracking* tracking, CGPoint point)
 	for (int depth = tracking->depth - 1; depth >= 0; depth--)
 	{
 		struct Level* level = &tracking->levels[depth];
+
+		if (level->defined)
+		{
+			MenuItemIndex before = level->hilited;
+
+			chooseDefined(level, point);
+			if (level->hilited == 0)
+				continue;
+			closeLevels(tracking, depth + 1);
+			if (level->hilited != before)
+				_HISendMenuEvent(kEventMenuTargetItem, level->menu, level->hilited, false, false);
+			return;
+		}
+
 		MenuItemIndex item = itemAtPoint(level, point);
 
 		if (item == 0)
@@ -1020,7 +1462,7 @@ static void trackPoint(struct Tracking* tracking, CGPoint point)
 		setHilite(tracking, depth, item);
 		if (info.submenu && tracking->depth == depth + 1)
 		{
-			CGPoint origin = CGPointMake(level->origin.x + level->layout.width - 4, level->origin.y + level->layout.items[item - 1].top - kMenuPadding);
+			CGPoint origin = CGPointMake(level->origin.x + level->layout.width - 4, level->origin.y + level->layout.items[item - 1].top - menuPadding());
 
 			openLevel(tracking, info.submenu, origin, 0);
 		}
@@ -1041,9 +1483,13 @@ static void chooseItem(struct Tracking* tracking, int depth)
 
 	if (level->hilited == 0)
 		return;
-	_HIMenuGetItem(level->menu, level->hilited, &info);
-	if (!itemSelectable(&info, level->menu) || info.submenu)
-		return;
+	// the definition of a defined menu highlights only the items that can be chosen
+	if (!level->defined)
+	{
+		_HIMenuGetItem(level->menu, level->hilited, &info);
+		if (!itemSelectable(&info, level->menu) || info.submenu)
+			return;
+	}
 	tracking->chosen = true;
 	tracking->chosenMenu = level->menu;
 	tracking->chosenItem = level->hilited;
@@ -1109,14 +1555,14 @@ static void trackKey(struct Tracking* tracking, UInt32 keyCode)
 				break;
 			struct Level* level = &tracking->levels[depth];
 
-			if (keyCode == kKeyRight && level->hilited)
+			if (keyCode == kKeyRight && level->hilited && !level->defined)
 			{
 				struct HIMenuItemInfo info;
 
 				_HIMenuGetItem(level->menu, level->hilited, &info);
 				if (info.submenu && !(info.attributes & kMenuItemAttrDisabled))
 				{
-					CGPoint origin = CGPointMake(level->origin.x + level->layout.width - 4, level->origin.y + level->layout.items[level->hilited - 1].top - kMenuPadding);
+					CGPoint origin = CGPointMake(level->origin.x + level->layout.width - 4, level->origin.y + level->layout.items[level->hilited - 1].top - menuPadding());
 
 					if (openLevel(tracking, info.submenu, origin, 0))
 						setHilite(tracking, tracking->depth - 1, nextItem(info.submenu, 0, 1));
@@ -1349,6 +1795,7 @@ UInt32 PopUpMenuSelect(MenuRef menu, SInt16 top, SInt16 left, SInt16 popUpItem)
 	memset(&tracking, 0, sizeof(tracking));
 	CFRetain((CFTypeRef) menu);
 	tracking.root = menu;
+	tracking.popUp = true;
 	if (!openLevel(&tracking, menu, CGPointMake(left, top), popUpItem > 0 ? (MenuItemIndex) popUpItem : 0))
 	{
 		CFRelease((CFTypeRef) menu);
@@ -1359,7 +1806,6 @@ UInt32 PopUpMenuSelect(MenuRef menu, SInt16 top, SInt16 left, SInt16 popUpItem)
 	// The pointer is where the menu was asked to appear, usually; the click that opened the pop-up has
 	// been released when the user does not hold the button, hence the first release does not choose
 	tracking.sticky = false;
-	tracking.popUp = true;
 	runTracking(&tracking, true, CGPointMake(left, top));
 	return finishTracking(&tracking, false, NULL);
 }
@@ -1453,7 +1899,7 @@ OSStatus _HIHandleMenuBarMouseDown(EventRef event)
 	CGRect display = mainDisplayBounds();
 
 	if (!_HIWindowsStripAtPoint(CGPointMake(location.x, location.y), NULL) &&
-		(!g_barWindow || location.y < display.origin.y || location.y >= display.origin.y + kBarHeight))
+		(!g_barWindow || location.y < display.origin.y || location.y >= display.origin.y + barHeight()))
 		return eventNotHandledErr;
 
 	Point point = { (short) location.y, (short) location.x };

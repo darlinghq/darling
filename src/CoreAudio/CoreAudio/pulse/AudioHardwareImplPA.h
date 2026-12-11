@@ -78,7 +78,7 @@ public:
 	std::vector<AudioObjectID> allDeviceIds() const;
 
 	// The device that PulseAudio's default sink (or source) is, or kAudioObjectUnknown when it is not known.
-	AudioObjectID defaultDeviceId(bool input);
+	AudioObjectID defaultDeviceId(bool input, bool* serverReachable = nullptr);
 	// The device with the UID, or kAudioObjectUnknown.
 	AudioObjectID deviceForUID(CFStringRef uid);
 	// Makes the device the default sink (or source) of PulseAudio.

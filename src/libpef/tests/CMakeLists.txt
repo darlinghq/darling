@@ -101,19 +101,29 @@ if(PEF_PYTHON3)
 		${ROOT_DIR}/framework-include ${SDK_INCLUDE} ${ROOT_DIR}/src/external/libc/include
 		${ROOT_DIR}/src/external/libpthread/include ${ROOT_DIR}/src/external/xnu/bsd/sys/signal.h)
 	set_tests_properties(cfm_callbacks_fresh PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
+	# every _HI routine that classic_toolbox.c asks Carbon for must be in cfm_toolbox_carbon_names, or a PEF program ends at its first call;
+	# the second test runs the check on a list without one of the names and must fail
+	set(CFM_LAUNCHER_SRC ${ROOT_DIR}/src/frameworks/Carbon/LaunchCFMApp)
+	add_test(NAME cfm_carbon_names COMMAND ${PEF_PYTHON3} -I ${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/ppc-cfm/check_carbon_names.py
+		${CFM_LAUNCHER_SRC}/cfm_toolbox.c ${ROOT_DIR}/src/frameworks/Carbon/Classic/classic_toolbox.c)
+	add_test(NAME cfm_carbon_names_mutant COMMAND ${CMAKE_COMMAND} -DPYTHON=${PEF_PYTHON3} -DCHECK=${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/ppc-cfm/check_carbon_names.py
+		-DTOOLBOX=${CFM_LAUNCHER_SRC}/cfm_toolbox.c -DCLASSIC=${ROOT_DIR}/src/frameworks/Carbon/Classic/classic_toolbox.c
+		-DWORK=${CMAKE_CURRENT_BINARY_DIR}/carbon_names_mutant -P ${CMAKE_CURRENT_SOURCE_DIR}/carbon_names_mutant.cmake)
 	set_tests_properties(coverage_mutants PROPERTIES TIMEOUT 120)
 endif()
 # The host-testable core of LaunchCFMApp: everything but the PowerPC thunk, on a fake of the host seam.
 # cfm_front holds the launcher front end without a classic_launch definition so Classic's tests can link the real
 # classic_launch beside it with no stub archive in the link; cfm_core pairs cfm_front with cfm_classic_stub in order.
 add_library(cfm_front STATIC ${CFM_LAUNCHER_DIR}/cfm_status.c ${CFM_LAUNCHER_DIR}/cfm_layout.c
-	${CFM_LAUNCHER_DIR}/cfm_resolve.c ${CFM_LAUNCHER_DIR}/cfm_fragments.c ${CFM_LAUNCHER_DIR}/cfm_fragments_carbon.c ${CFM_LAUNCHER_DIR}/cfm_libmap.c ${CFM_LAUNCHER_DIR}/cfm_qd.c ${CFM_LAUNCHER_DIR}/cfm_bridge.c ${CFM_LAUNCHER_DIR}/cfm_toolbox.c ${CFM_LAUNCHER_DIR}/cfm_classic_calls.c ${CFM_LAUNCHER_DIR}/../Classic/classic_toolbox.c ${CFM_LAUNCHER_DIR}/cfm_stdclib.c
-	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c ${CFM_LAUNCHER_DIR}/cfm_codepool.c ${CFM_LAUNCHER_DIR}/cfm_gate.c ${CFM_LAUNCHER_DIR}/cfm_native.c ${CFM_LAUNCHER_DIR}/cfm_adapt.c
-	${CFM_LAUNCHER_DIR}/cfm_mixedmode.c ${CFM_LAUNCHER_DIR}/cfm_host_posix.c
+	${CFM_LAUNCHER_DIR}/cfm_resolve.c ${CFM_LAUNCHER_DIR}/cfm_fragments.c ${CFM_LAUNCHER_DIR}/cfm_fragments_carbon.c ${CFM_LAUNCHER_DIR}/cfm_libmap.c ${CFM_LAUNCHER_DIR}/cfm_qd.c ${CFM_LAUNCHER_DIR}/cfm_bridge.c ${CFM_LAUNCHER_DIR}/cfm_toolbox.c ${CFM_LAUNCHER_DIR}/cfm_classic_calls.c ${CFM_LAUNCHER_DIR}/../Classic/classic_toolbox.c ${CFM_LAUNCHER_DIR}/../Classic/classic_stdfile.c ${CFM_LAUNCHER_DIR}/cfm_stdclib.c
+	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c ${CFM_LAUNCHER_DIR}/cfm_codepool.c ${CFM_LAUNCHER_DIR}/cfm_gate.c ${CFM_LAUNCHER_DIR}/cfm_native.c ${CFM_LAUNCHER_DIR}/cfm_gestalt.c ${CFM_LAUNCHER_DIR}/cfm_vectors.c ${CFM_LAUNCHER_DIR}/cfm_adapt.c
+	${CFM_LAUNCHER_DIR}/cfm_mixedmode.c ${CFM_LAUNCHER_DIR}/cfm_host_posix.c ${CFM_LAUNCHER_DIR}/cfm_trace.c
 	${CFM_LAUNCHER_DIR}/cfm_initblock.c ${CFM_LAUNCHER_DIR}/cfm_file.c ${CFM_LAUNCHER_DIR}/cfm_main.c
 	${CFM_LAUNCHER_DIR}/cfm_resfork.c ${CFM_LAUNCHER_DIR}/cfm_resource.c)
 target_include_directories(cfm_front PUBLIC ${CFM_LAUNCHER_DIR} ${CARBONCORE_DIR} ${CFM_LAUNCHER_DIR}/../Classic)
 target_compile_options(cfm_front PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+# cfm_native.c calls realpath, which glibc's headers do not declare in strict C11
+target_compile_definitions(cfm_front PRIVATE _DEFAULT_SOURCE)
 # -pthread, not find_package(Threads): these tests are always built for the Linux host, and in Darling's build
 # FindThreads keeps its results in the cache that the Mach-O directories share, where its checks fail under the
 # Darwin target flags; a build directory where they ran first could then never find threads here.
@@ -306,6 +316,18 @@ target_compile_options(test_cfm_native PRIVATE -std=c11 -Wall -Wextra -Wpedantic
 target_include_directories(test_cfm_native PRIVATE ${CFM_DIR})
 target_link_libraries(test_cfm_native PRIVATE cfm_core)
 add_test(NAME cfm_native COMMAND test_cfm_native)
+
+add_executable(test_cfm_gestalt ${CFM_DIR}/check_gestalt.c)
+target_compile_options(test_cfm_gestalt PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_gestalt PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_gestalt PRIVATE cfm_core)
+add_test(NAME cfm_gestalt COMMAND test_cfm_gestalt)
+
+add_executable(test_cfm_vectors ${CFM_DIR}/check_vectors.c)
+target_compile_options(test_cfm_vectors PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_vectors PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_vectors PRIVATE cfm_core)
+add_test(NAME cfm_vectors COMMAND test_cfm_vectors)
 
 add_executable(test_cfm_mixedmode ${CFM_DIR}/check_mixedmode.c)
 target_compile_options(test_cfm_mixedmode PRIVATE -std=c11 -Wall -Wextra -Wpedantic)

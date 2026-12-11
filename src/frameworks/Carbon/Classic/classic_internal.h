@@ -63,6 +63,9 @@ enum classic_status classic_lowmem_init(struct classic_image *img, const struct 
 /* Writes the initial values of the low-memory globals of a PowerPC (PEF) classic process into block, which is the memory at
    address 0 (CLASSIC_LOWMEM_SIZE bytes, zeroed): CurApName (app_name, at most 31 bytes), ROM85 and SysEvtMask. */
 enum classic_status classic_lowmem_fill_process(uint8_t *block, const char *app_name, struct classic_error *err);
+/* Sets SoundBase (0x266), the pointer to the main sound buffer of the Sound Driver (370 words that classic programs fill with samples, or
+   with silence, directly), to the guest address buffer */
+enum classic_status classic_lowmem_set_sound_base(uint8_t *block, uint32_t buffer, struct classic_error *err);
 
 /* Marks all generated low-memory globals and both trap tables in bitmap (CLASSIC_LOWMEM_SIZE / 8 bytes). */
 void classic_lowmem_bitmap(uint8_t bitmap[CLASSIC_LOWMEM_SIZE / 8]);
