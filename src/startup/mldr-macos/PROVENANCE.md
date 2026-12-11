@@ -20,7 +20,7 @@ Apple binaries copied into the repo, no source-available-but-not-free Apple mate
 | `src/external/libplatform` | `LICENSE` | later: the private libSystem |
 | `src/external/libpthread` | none found at top level, to be checked before use | later: the private libSystem |
 
-The mapper and the raw syscall shims use no code from these submodules. The shims are written
+The mapper, the binder and the private libSystem (`src/libsystem-macos/`) use no code from these submodules. The syscall stubs (write, getpid, exit, _exit; nanosleep via select, BSD 93; seven exports with dyld_stub_binder) are written
 from the public BSD syscall interface (syscall numbers, calling convention) and our own probes
 on macOS 26.1.
 
