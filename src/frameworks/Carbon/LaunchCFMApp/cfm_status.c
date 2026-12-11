@@ -11,6 +11,7 @@ const char *cfm_status_string(enum cfm_status status)
 	case CFM_ERR_ARCH: return "arch";
 	case CFM_ERR_NOT_M68K: return "not-m68k";
 	case CFM_ERR_M68K_IMPORTS: return "m68k-imports";
+	case CFM_ERR_PLACEMENT: return "placement";
 	case CFM_ERR_NO_MAIN: return "no-main";
 	case CFM_ERR_INIT: return "init";
 	case CFM_ERR_MEMORY: return "memory";
@@ -101,6 +102,21 @@ int cfm_error_message(const struct cfm_error *e, char *buf, size_t cap)
 			(unsigned)e->section, (unsigned long long)e->value);
 	case CFM_ERR_PROTECT:
 		return snprintf(buf, cap, "cannot set the protection of section %u", (unsigned)e->section);
+	case CFM_ERR_PLACEMENT:
+		switch (e->placement_why) {
+		case CFM_PLACE_NO_DATA:
+			return snprintf(buf, cap, "the container has no unpacked or pattern data section to place");
+		case CFM_PLACE_SECOND:
+			return snprintf(buf, cap, "section %u is a second unpacked or pattern data section: only one can be placed",
+				(unsigned)e->section);
+		case CFM_PLACE_TOO_BIG:
+			return snprintf(buf, cap, "section %u needs %llu bytes, more than the region given for the data section holds",
+				(unsigned)e->section, (unsigned long long)e->value);
+		case CFM_PLACE_NO_HOST:
+			return snprintf(buf, cap, "the region given for the data section has no host pointer (section %u)",
+				(unsigned)e->section);
+		}
+		break;
 	default:
 		break;
 	}

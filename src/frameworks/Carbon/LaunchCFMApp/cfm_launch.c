@@ -64,7 +64,7 @@ static void scratch_free(struct scratch *s)
 	free(s->imports);
 }
 
-static enum cfm_status prepare(const uint8_t *file, size_t len, const struct cfm_host *host,
+static enum cfm_status prepare(const uint8_t *file, size_t len, const struct cfm_host *host, const struct cfm_placement *placement,
 	struct cfm_fragment *out, struct cfm_error *err, int need_main)
 {
 	struct pef_container c;
@@ -101,7 +101,7 @@ static enum cfm_status prepare(const uint8_t *file, size_t len, const struct cfm
 		scratch_free(&s);
 		return fail(err, CFM_ERR_MEMORY);
 	}
-	st = cfm_map_sections(&c, host, s.hosts, s.sections, err);
+	st = cfm_map_sections(&c, host, placement, s.hosts, s.sections, err);
 	if (st == CFM_OK) {
 		memset(&io, 0, sizeof io);
 		memset(&r, 0, sizeof r);
@@ -151,13 +151,19 @@ static enum cfm_status prepare(const uint8_t *file, size_t len, const struct cfm
 enum cfm_status cfm_prepare(const uint8_t *file, size_t len, const struct cfm_host *host,
 	struct cfm_fragment *out, struct cfm_error *err)
 {
-	return prepare(file, len, host, out, err, 1);
+	return prepare(file, len, host, NULL, out, err, 1);
 }
 
 enum cfm_status cfm_prepare_library(const uint8_t *file, size_t len, const struct cfm_host *host,
 	struct cfm_fragment *out, struct cfm_error *err)
 {
-	return prepare(file, len, host, out, err, 0);
+	return prepare(file, len, host, NULL, out, err, 0);
+}
+
+enum cfm_status cfm_prepare_placed(const uint8_t *file, size_t len, const struct cfm_host *host, const struct cfm_placement *placement,
+	struct cfm_fragment *out, struct cfm_error *err)
+{
+	return prepare(file, len, host, placement, out, err, 1);
 }
 
 int cfm_find_export(const struct cfm_fragment *f, const char *name, uint32_t *tvect)

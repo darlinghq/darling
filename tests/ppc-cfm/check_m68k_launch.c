@@ -135,6 +135,95 @@ static void test_library(void)
 	CHECK("a fragment is released", frag.section_address == NULL && !cfm_find_export(&frag, "geta5", &vec));
 }
 
+/* cfm_prepare_placed: the data section (the A5 world of the classic image, C3) goes in a region the caller owns */
+static const struct cfm_host *rec_real;
+static uint8_t *rec_protected[8];
+static unsigned rec_count, rec_maps;
+
+static int rec_map(void *ctx, uint32_t length, uint8_t **at, uint32_t *address)
+{
+	rec_maps++;
+	return rec_real->map(ctx, length, at, address);
+}
+
+static int rec_protect(void *ctx, uint8_t *at, uint32_t length, unsigned prot)
+{
+	if (rec_count < 8)
+		rec_protected[rec_count++] = at;
+	return rec_real->protect(ctx, at, length, prot);
+}
+
+static void test_placement(void)
+{
+	static uint8_t file[FX68_MAX];
+	struct cfm_fragment frag;
+	struct cfm_error err;
+	size_t len = fx68_build(file, sizeof file, FX68_APP);
+	struct cfm_host recording = host;
+	struct cfm_placement pl;
+	uint8_t *region = NULL;
+	uint32_t at = 0, data, maps_plain, i;
+	uintptr_t before;
+	char msg[200];
+
+	host.runs_m68k = 1;
+	CHECK("a page for the placement", host.map(host.ctx, CFM_PAGE_SIZE, &region, &at));
+	rec_real = &host;
+	recording.map = rec_map;
+	recording.protect = rec_protect;
+	CHECK("an unplaced application prepares", cfm_prepare(file, len, &recording, &frag, &err) == CFM_OK);
+	maps_plain = rec_maps;
+	cfm_fragment_free(&frag);
+
+	pl.host = region; pl.address = at; pl.length = CFM_PAGE_SIZE;
+	rec_maps = 0;
+	CHECK("a placed application prepares", cfm_prepare_placed(file, len, &recording, &pl, &frag, &err) == CFM_OK);
+	data = frag.entries.main.address - FX68_V(FX68_MAIN);
+	CHECK("the data section's address is the placement's", data == at && frag.section_address[1] == at);
+	CHECK("the vector words are the code address and the placement plus the A5 offset",
+		read32(at + FX68_V(FX68_SUB3) + 4) == at + FX68_A5_OFF && read32(at + FX68_V(FX68_SUB3)) != 0);
+	CHECK("the data is written into the placed region", read32(at + FX68_MAGIC_AT) == FX68_MAGIC);
+	CHECK("no region was mapped for the data section: the code's alone", maps_plain == 2 && rec_maps == 1);
+	for (i = 0; i < rec_count; i++)
+		if (rec_protected[i] == region)
+			break;
+	CHECK("the placed region's protection is left alone", i == rec_count);
+	cfm_fragment_free(&frag);
+
+	before = posix_state.next;
+	pl.length = FX68_DATA_LEN - 1;
+	CHECK("a region one byte short is refused before anything is mapped", cfm_prepare_placed(file, len, &host, &pl, &frag, &err)
+		== CFM_ERR_PLACEMENT && err.section == 1 && posix_state.next == before);
+	cfm_error_message(&err, msg, sizeof msg);
+	CHECK("and the message says the section needs more than the region holds",
+		strstr(msg, "section 1 needs") != NULL && strstr(msg, "more than the region") != NULL);
+	pl.length = FX68_DATA_LEN;
+	CHECK("a region of exactly the section's size is enough", cfm_prepare_placed(file, len, &host, &pl, &frag, &err) == CFM_OK);
+	cfm_fragment_free(&frag);
+
+	file[40 + 24] = PEF_SECTION_UNPACKED_DATA;  /* section 0, the code, becomes a second data section */
+	before = posix_state.next;
+	pl.length = CFM_PAGE_SIZE;
+	CHECK("a second data section is refused", cfm_prepare_placed(file, len, &host, &pl, &frag, &err) == CFM_ERR_PLACEMENT
+		&& err.section == 1 && posix_state.next == before);
+	cfm_error_message(&err, msg, sizeof msg);
+	CHECK("and the message says it is a second data section", strstr(msg, "section 1 is a second") != NULL);
+	file[40 + 24] = PEF_SECTION_CODE;
+	file[40 + 28 + 24] = PEF_SECTION_CODE;  /* section 1, the data, becomes code: nothing is left to place */
+	CHECK("a fragment with no data section is refused", cfm_prepare_placed(file, len, &host, &pl, &frag, &err) == CFM_ERR_PLACEMENT
+		&& err.section == 3 && posix_state.next == before);
+	cfm_error_message(&err, msg, sizeof msg);
+	CHECK("and the message says there is no data section, naming no section",
+		strstr(msg, "no unpacked or pattern data section") != NULL && strstr(msg, "section 3") == NULL);
+	file[40 + 28 + 24] = PEF_SECTION_UNPACKED_DATA;
+	pl.host = NULL;
+	CHECK("a placement without a host pointer is refused", cfm_prepare_placed(file, len, &host, &pl, &frag, &err) == CFM_ERR_PLACEMENT
+		&& posix_state.next == before);
+	cfm_error_message(&err, msg, sizeof msg);
+	CHECK("and the message says it has no host pointer, not a size misfit",
+		strstr(msg, "no host pointer") != NULL && strstr(msg, "more than") == NULL);
+}
+
 int main(void)
 {
 	static const uintptr_t hints[] = { 0x10000000u, 0x30000000u, 0x50000000u, 0x70000000u };
@@ -155,6 +244,7 @@ int main(void)
 	test_arch_rules();
 	test_application();
 	test_library();
+	test_placement();
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;
 }

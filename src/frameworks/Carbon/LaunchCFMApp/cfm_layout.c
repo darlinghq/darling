@@ -41,10 +41,22 @@ static enum cfm_status fail(struct cfm_error *err, enum cfm_status status, uint3
 	return status;
 }
 
-enum cfm_status cfm_map_sections(const struct pef_container *c, const struct cfm_host *host, uint8_t **hosts,
-	struct pef_reloc_section *sections, struct cfm_error *err)
+static enum cfm_status fail_placement(struct cfm_error *err, enum cfm_placement_why why, uint32_t section, uint64_t value)
 {
-	uint32_t i;
+	fail(err, CFM_ERR_PLACEMENT, section, value);
+	err->placement_why = why;
+	return CFM_ERR_PLACEMENT;
+}
+
+static int is_placeable(const struct pef_section *s)
+{
+	return s->kind == PEF_SECTION_UNPACKED_DATA || s->kind == PEF_SECTION_PATTERN_DATA;
+}
+
+enum cfm_status cfm_map_sections(const struct pef_container *c, const struct cfm_host *host, const struct cfm_placement *placement,
+	uint8_t **hosts, struct pef_reloc_section *sections, struct cfm_error *err)
+{
+	uint32_t i, placeable = 0;
 
 	for (i = 0; i < c->section_count; i++) {
 		struct pef_section s;
@@ -60,7 +72,17 @@ enum cfm_status cfm_map_sections(const struct pef_container *c, const struct cfm
 		st = cfm_region_length(&s, &length, &detail);
 		if (st != CFM_OK)
 			return fail(err, st, i, detail);
+		if (placement && is_placeable(&s)) {
+			if (++placeable > 1)
+				return fail_placement(err, CFM_PLACE_SECOND, i, s.total_size);
+			if (placement->host == NULL)
+				return fail_placement(err, CFM_PLACE_NO_HOST, i, s.total_size);
+			if (s.total_size > placement->length)
+				return fail_placement(err, CFM_PLACE_TOO_BIG, i, s.total_size);
+		}
 	}
+	if (placement && placeable == 0)
+		return fail_placement(err, CFM_PLACE_NO_DATA, c->section_count, 0);
 	for (i = 0; i < c->section_count; i++) {
 		struct pef_section s;
 		uint32_t length, address;
@@ -69,6 +91,11 @@ enum cfm_status cfm_map_sections(const struct pef_container *c, const struct cfm
 		pef_section(c, i, &s);
 		if (!pef_section_is_instantiated(&s))
 			continue;
+		if (placement && is_placeable(&s)) {
+			hosts[i] = placement->host;
+			sections[i].address = placement->address;
+			continue;
+		}
 		cfm_region_length(&s, &length, &detail);
 		if (length == 0)
 			continue;
