@@ -35,7 +35,7 @@ const struct macho_arch macho_arch_x86_64_fex = {
 	0xfeedfacfu, 1, 0, 0,
 };
 /* ppc: 32-bit big-endian, PPC_THREAD_STATE (40 words, srr0 first), 4 GiB window of 4K pages. QUIRK: cctools-port ld64 (ppc, 10.6)
- * writes rebase and bind streams without DONE (tier 2, dyldinfo -opcodes); test: ppcguest/run.sh. */
+ * writes rebase and bind streams without DONE (tier 2, dyldinfo -opcodes); test: tests/mldr-macos/ppcguest/run.sh. */
 const struct macho_arch macho_arch_ppc = {
 	"ppc", 18u, 1 /* PPC_THREAD_STATE */, 40, 0, 0x1000ull,
 	0x1000ull, 0x100000000ull,

@@ -37,7 +37,7 @@ HOST="$OUT/build/ppc_host"
 codesign -s - -f "$HOST"
 for t in ${PPC_EXTRA_TARGETS:-}; do codesign -s - -f "$OUT/build/$t"; done
 file "$HOST" | grep -q arm64 || { echo "FAIL: host is not arm64"; exit 1; }
-[ -z "${BUILD_ONLY:-}" ] || exit 0 # ppcguest/run.sh wants only the engine and its harness binaries
+[ -z "${BUILD_ONLY:-}" ] || exit 0 # tests/mldr-macos/ppcguest/run.sh wants only the engine and its harness binaries
 
 G="$OUT/guests"; mkdir -p "$G"
 for m in hello badsys illegal fault badfd exit3 machself; do python3 -I "$HERE/mkguest.py" "$G/$m.ppc" --mode "$m"; done
