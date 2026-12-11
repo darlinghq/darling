@@ -22,6 +22,7 @@
 
 struct emu_arm64_region;
 struct emu_arm64_waiter;
+struct iovec;
 
 struct emu_arm64_vm {
 	pthread_rwlock_t lock;
@@ -50,6 +51,8 @@ bool emu_arm64_vm_read(struct emu_arm64_vm* vm, uintptr_t address, void* data, s
 // Copies a NUL-terminated guest string or returns a negative Linux errno.
 int emu_arm64_vm_read_string(struct emu_arm64_vm* vm, uintptr_t address, char* data, size_t capacity);
 bool emu_arm64_vm_write(struct emu_arm64_vm* vm, uintptr_t address, const void* data, size_t size);
+long emu_arm64_vm_read_vectors(struct emu_arm64_vm* vm, const struct iovec* local, size_t local_count,
+	const struct iovec* remote, size_t remote_count, size_t limit);
 struct emu_arm64_vm_output {
 	uintptr_t address;
 	const void* data;
