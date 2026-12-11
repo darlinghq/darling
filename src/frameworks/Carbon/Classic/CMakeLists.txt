@@ -5,7 +5,7 @@
 # submodule a placeholder test reports the skip (exit 77); with it, a missing Python or PyYAML stops the configure.
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 	cmake_minimum_required(VERSION 3.16)
-	project(classic-image C)
+	project(classic-image C CXX)
 	enable_testing()
 endif()
 # The repository root is found from this file, so that a small project can include this directory (the 68k engine's tests do).
@@ -90,6 +90,16 @@ foreach(check lowmem traps kind world trapaddr lm addressing)
 	target_link_libraries(test_classic_${check} PRIVATE classic_image)
 	add_test(NAME classic_${check} COMMAND test_classic_${check})
 endforeach()
+
+# CarbonCore's RelString and EqualString (StringCompare.cpp) built for the host, against the answers of macOS 26.1.
+add_executable(test_classic_relstring ${CLASSIC_TESTS}/check_relstring.cpp
+	${CLASSIC_ROOT}/src/frameworks/CoreServices/src/CarbonCore/StringCompare.cpp)
+# The Mac headers are replaced by relstring-shim/ (the file is built for the 32-bit Mac model, __LP64__ 0, which only the
+# types see), and TextUtilsInternal.h is found beside the source.
+target_include_directories(test_classic_relstring PRIVATE ${CLASSIC_TESTS}/relstring-shim)
+target_compile_options(test_classic_relstring PRIVATE -U__LP64__ -D__LP64__=0 -Wno-builtin-macro-redefined)
+target_compile_definitions(test_classic_relstring PRIVATE RELSTRING_DATA="${CLASSIC_TESTS}/relstring-macos26.txt")
+add_test(NAME classic_relstring COMMAND test_classic_relstring)
 
 # The bytes of the 68k trap dispatcher embedded in classic_dispatch_code.h are what the assembler makes of
 # classic_dispatch.s (skipped, exit 77, without the m68k-elf binutils of tools/m68k-toolchain).
