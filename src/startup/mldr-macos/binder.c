@@ -3,6 +3,7 @@
  * Rejects chained fixups, lazy, weak and threaded binds, flat and main-executable lookups. */
 #include <stddef.h>
 #include "binder.h"
+#include "gmem.h"
 #include "sys_host.h"
 
 #define N_EXT 0x01
@@ -13,7 +14,7 @@ static void die_kind(const char *kind, const char *msg) __attribute__((noreturn)
 static void die_kind(const char *kind, const char *msg)
 {
 	macho_say("launcher: "); macho_say(kind); macho_say(" "); macho_say(msg); macho_say("\n");
-	sys_exit(1);
+	sys_exit(macho_die_status);
 	__builtin_unreachable();
 }
 
@@ -59,7 +60,7 @@ static uint64_t *slot(const struct macho_image *img, uint64_t seg, uint64_t off,
 	if (off > s->vmsize || s->vmsize - off < 8) die_kind(kind, "target outside segment");
 	if (off & 7) die_kind(kind, "target not 8-byte aligned");
 	if (!(s->prot & PROT_WRITE)) die_kind(kind, "target segment not writable");
-	return (uint64_t *)(s->vmaddr + off);
+	return (uint64_t *)(img->host_base + s->vmaddr + off);
 }
 
 /* Checks a run of n slots, `step` bytes apart, by its last slot before touching any, so a hostile
@@ -185,11 +186,15 @@ void binder_link(const struct macho_image *img, const struct macho_image *const 
 	if (img->chained_fixups) die_kind("fixups", "chained fixups unsupported (link with -no_fixup_chains)");
 	if (img->rebase_size) rebase(img);
 	if (img->bind_size) bind_all(img, libs, nlibs);
-	const uint64_t page = macho_arch_host->page;
+	const uint64_t page = img->arch->page;
 	for (int i = 0; i < img->nsegs; i++) { /* only now that all writes are done */
 		const struct macho_seg *s = &img->segs[i];
-		if (s->mapped && (s->flags & SG_READ_ONLY) && (s->prot & PROT_WRITE) &&
-		    sys_mprotect((void *)s->vmaddr, (long)((s->vmsize + page - 1) & ~(page - 1)), s->prot & ~PROT_WRITE) < 0)
-			die_kind("bind", "mprotect of read-only segment failed");
+		if (!s->mapped || !(s->flags & SG_READ_ONLY) || !(s->prot & PROT_WRITE)) continue;
+		uint64_t len = (s->vmsize + page - 1) & ~(page - 1);
+		/* guest rows: 4K guest pages through gmem; X never reaches the host, so it becomes R */
+		long r = img->arch->guest_mem
+			? gmem_protect(img->host_base + s->vmaddr, len, (s->prot & ~PROT_WRITE & ~PROT_EXEC) | (s->prot & PROT_EXEC ? GMEM_PROT_READ : 0))
+			: sys_mprotect((void *)s->vmaddr, (long)len, s->prot & ~PROT_WRITE);
+		if (r < 0) die_kind("bind", "mprotect of read-only segment failed");
 	}
 }

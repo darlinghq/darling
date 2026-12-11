@@ -43,6 +43,7 @@ struct macho_seg {
 /* What the binder needs from a mapped image; offsets are relative to the image start. */
 struct macho_image {
 	uint64_t entry, slide;
+	const struct macho_arch *arch; /* the row it was mapped as */
 	uint64_t host_base; /* host address of guest address 0 (0 for host rows); vmaddr and entry are guest addresses */
 	int nsegs; struct macho_seg segs[MACHO_MAX_SEGS];
 	int ndeps; char deps[MACHO_MAX_DEPS][MACHO_NAME_MAX]; /* bind ordinal n is deps[n-1] */
