@@ -77,6 +77,8 @@ static O2ImageSourceRef newImageSource(O2DataProviderRef provider, CFDictionaryR
 
 static O2ImageSourceRef newImageSourceWithData(CFDataRef data, CFDictionaryRef options) {
 	O2DataProviderRef provider = O2DataProviderCreateWithCFData(data);
+	if (provider == nil)
+		return nil;
 	O2ImageSourceRef source = newImageSource(provider, options);
 	O2DataProviderRelease(provider);
 	return source;
