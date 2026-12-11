@@ -30,8 +30,9 @@ sources at run time (pinned by commit, see `PROVENANCE.md`); the Darling build i
 - An Apple-silicon (arm64) Mac, native, not under Rosetta. Every script exits with status 2 on anything
   else. Only the mapper test has an optional x86_64 leg (needs Rosetta, `RUN_X86_ROSETTA=1`).
 - Xcode or the Command Line Tools (clang, `codesign`, `otool`, `xcrun`), python3, git.
-- `cmake` and `ninja` for the PowerPC part (`brew install cmake ninja`) and for the FEX part; the FEX part
-  also needs `perl`.
+- `cmake` and `ninja` for the PowerPC part and the FEX part (`brew install cmake ninja`); the PowerPC part
+  also needs the `fmt` library that Dolphin's cores link (`brew install fmt`, or any install that
+  `find_package(fmt)` finds through `fmt_ROOT`); the FEX part also needs `perl`.
 - Network access on the first run of the ppc, fex and toolchain parts (git clones; the toolchain part
   also downloads a GCC tarball when `BUILD_GCC=1`). The 68k part needs the `src/external/moira`
   submodule (`git submodule update --init src/external/moira`).
@@ -65,6 +66,11 @@ notice; a probe that fails to build counts as a probe error, never as a catch.
 `src/external/dolphin-ppc` (the same commit as `PIN` in `emu/ppc/run.sh`). When the pin moves, check
 `git -C <dolphin clone> checkout <pin> && git apply --check <patch>`; if it no longer applies, regenerate
 the patch against the new commit and update `PIN` in `run.sh` and in `PROVENANCE.md`.
+
+One hunk of the patch (in `JitBase.h`) removes a second, identical definition of `PublishDispatchPointers`
+that the pinned darling-dolphin-ppc commit contains; the file does not compile for any host (Linux
+included) without it. That is a defect of darling-dolphin-ppc, not a macOS difference: once it is fixed
+there, drop the hunk.
 
 ## What is shared with the Linux host and what is not
 
