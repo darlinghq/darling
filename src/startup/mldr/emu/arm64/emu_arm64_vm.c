@@ -328,6 +328,26 @@ static void unlock_vm(struct emu_arm64_vm* vm)
 		abort();
 }
 
+void emu_arm64_vm_fork_lock(struct emu_arm64_vm* vm)
+{
+	lock_vm(vm, true);
+	pthread_mutex_lock(&vm->wait_lock);
+}
+
+void emu_arm64_vm_fork_finish(struct emu_arm64_vm* vm, bool child)
+{
+	if (child) {
+		// Futex waiters belong to the parent threads; mappings are inherited.
+		vm->waiters = NULL;
+		vm->wait_changed = (pthread_cond_t)PTHREAD_COND_INITIALIZER;
+		vm->wait_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
+		vm->lock = (pthread_rwlock_t)PTHREAD_RWLOCK_INITIALIZER;
+		return;
+	}
+	pthread_mutex_unlock(&vm->wait_lock);
+	unlock_vm(vm);
+}
+
 void emu_arm64_vm_destroy(struct emu_arm64_vm* vm)
 {
 	free(vm->regions);

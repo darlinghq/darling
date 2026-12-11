@@ -11,6 +11,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #define CHECK(condition) do { \
 	if (!(condition)) { \
@@ -281,6 +283,28 @@ int main(void)
 	CHECK(pthread_join(worker, NULL) == 0);
 	CHECK(sigaction(SIGUSR1, &previous, NULL) == 0);
 	CHECK(pthread_barrier_destroy(&barrier) == 0);
+	CHECK(pthread_barrier_init(&barrier, NULL, 2) == 0);
+	CHECK(pthread_create(&worker, NULL, run_until_interrupted, second) == 0);
+	pthread_barrier_wait(&barrier);
+	darling_emu_arm64_fork_prepare(process);
+	darling_emu_arm64_fork_lock(process);
+	const pid_t child = fork();
+	darling_emu_arm64_fork_finish(cpu, child == 0);
+	CHECK(child >= 0);
+	if (child == 0) {
+		struct darling_emu_arm64_state child_state = {.pc = CODE, .x = {35, 0, DATA}};
+		CHECK(darling_emu_arm64_run(cpu, &child_state).reason == DARLING_EMU_ARM64_SVC);
+		CHECK(child_state.x[0] == 43 && child_state.pc == CODE + 16);
+		struct darling_emu_arm64* replacement = darling_emu_arm64_create(process, &callbacks);
+		CHECK(replacement);
+		darling_emu_arm64_destroy(replacement);
+		_exit(0);
+	}
+	CHECK(pthread_join(worker, NULL) == 0);
+	CHECK(pthread_barrier_destroy(&barrier) == 0);
+	int status;
+	CHECK(waitpid(child, &status, 0) == child);
+	CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
 	memory.barrier = NULL;
 	test_lse(cpu, second, &memory);
 

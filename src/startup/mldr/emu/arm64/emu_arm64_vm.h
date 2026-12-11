@@ -43,6 +43,10 @@ struct emu_arm64_vm {
 void emu_arm64_vm_destroy(struct emu_arm64_vm* vm);
 bool emu_arm64_vm_register(struct emu_arm64_vm* vm, uintptr_t start, size_t size, int prot);
 
+// Pin the mappings and futex registry across the host fork.
+void emu_arm64_vm_fork_lock(struct emu_arm64_vm* vm);
+void emu_arm64_vm_fork_finish(struct emu_arm64_vm* vm, bool child);
+
 // Access checks are snapshots. Use the copy operations when address-space
 // changes can run concurrently with the memory access itself.
 bool emu_arm64_vm_access(struct emu_arm64_vm* vm, uintptr_t address, size_t size, int prot);
