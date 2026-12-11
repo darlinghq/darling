@@ -524,6 +524,18 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 		}
 
 		void* mmap_hint = (void*) base;
+		size_t reservation_size = mmapSize;
+#if defined(GEN_64BIT) && DARLING_EMU_GUEST_ARM64
+		const size_t slide_alignment = lr->emulated_arm64 ? mldr_get_macho_page_size(header.cputype) : 1;
+		if (slide_alignment > 1) {
+			const size_t padding = slide_alignment - mldr_get_host_page_size();
+			if (mmapSize > SIZE_MAX - padding) {
+				fputs("ARM64 Mach-O reservation size overflow\n", stderr);
+				exit(1);
+			}
+			reservation_size += padding;
+		}
+#endif
 #if (defined(__aarch64__) || defined(__arm64__)) && defined(GEN_64BIT)
 		/* Set when we allocate the slot ourselves rather than honouring a
 		 * preferred address the binary asked for. */
@@ -564,7 +576,7 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 		} else
 #endif
 		{
-			slide = (uintptr_t) LOADER_MMAP(mmap_hint, mmapSize, PROT_NONE,
+			slide = (uintptr_t) LOADER_MMAP(mmap_hint, reservation_size, PROT_NONE,
 				MAP_ANONYMOUS | MAP_PRIVATE | MAP_EXTRA, -1, 0);
 		}
 		if (slide == (uintptr_t)MAP_FAILED)
@@ -596,7 +608,13 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 
 		// unmap it so we can map the actual segments later using MAP_FIXED_NOREPLACE;
 		// we're the only thread running, so there's no chance this memory range will become occupied from now until then
-		LOADER_MUNMAP((void*)slide, mmapSize);
+		LOADER_MUNMAP((void*)slide, reservation_size);
+#if defined(GEN_64BIT) && DARLING_EMU_GUEST_ARM64
+		// A 4 KiB host can return a base that is not aligned to the guest's
+		// 16 KiB Mach-O pages. Keep the slide aligned so rounding each
+		// segment's end cannot extend it into the next guest segment.
+		slide += (base - slide) & (slide_alignment - 1);
+#endif
 
 		if (slide + mmapSize > lr->vm_addr_max)
 			lr->vm_addr_max = lr->base = slide + mmapSize;
