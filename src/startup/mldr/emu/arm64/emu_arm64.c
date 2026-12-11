@@ -1007,6 +1007,8 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 	case 135: // rt_sigprocmask
 		return emu_arm64_signal_procmask(&guest_vm, &current_thread->signals,
 			(int)x[0], x[1], x[2], x[3]);
+	case 136: // rt_sigpending
+		return emu_arm64_signal_pending_mask(&guest_vm, &current_thread->signals, x[0], x[1]);
 	case 168: { // getcpu
 		// The ARM64 commpage describes one guest CPU. Guest pthreads
 		// can move between host CPUs without changing that topology.

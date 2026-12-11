@@ -272,6 +272,23 @@ bool emu_arm64_signal_get_action(int signum, struct emu_arm64_sigaction* action)
 	return action->handler > 1;
 }
 
+long emu_arm64_signal_pending_mask(struct emu_arm64_vm* vm, struct emu_arm64_signals* thread,
+	uintptr_t address, size_t size)
+{
+	uint64_t pending;
+	if (size > sizeof(pending))
+		return -EINVAL;
+	if (!size)
+		return 0;
+	if (syscall(SYS_rt_sigpending, &pending, sizeof(pending)) < 0)
+		return -errno;
+
+	// Host delivery temporarily blocks captured signals. Only include
+	// signals blocked by the guest, including ones already captured here.
+	pending = (pending | atomic_load(&thread->captured)) & thread->mask;
+	return emu_arm64_vm_write(vm, address, &pending, size) ? 0 : -EFAULT;
+}
+
 bool emu_arm64_signal_pending(struct emu_arm64_signals* thread, siginfo_t* info)
 {
 	const uint64_t available = atomic_load(&thread->captured) & ~thread->mask;
