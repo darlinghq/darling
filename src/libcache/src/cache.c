@@ -468,25 +468,60 @@ int cache_release_value(cache_t* cache, void* value) {
 	return status;
 }
 
-void* cache_remove(void)
-{
-	initme();
-	if (verbose) puts("STUB: cache_remove called");
-	return NULL;
+int cache_remove(cache_t* cache, void* key) {
+	struct cache_entry** link;
+	int status = 0;
+
+	if (!cache || !key) {
+		return EINVAL;
+	}
+	os_unfair_lock_lock(&cache->lock);
+	link = find_entry(cache, key, hash_key(cache, key));
+	if (!link) {
+		status = ENOENT;
+	} else {
+		struct cache_entry* e = *link;
+		*link = e->next;
+		free_entry(cache, e);
+	}
+	os_unfair_lock_unlock(&cache->lock);
+	return status;
 }
 
-void* cache_remove_all(void)
-{
-	initme();
-	if (verbose) puts("STUB: cache_remove_all called");
-	return NULL;
+static void remove_all_locked(cache_t* cache) {
+	for (size_t i = 0; i < cache->bucket_count; i++) {
+		for (struct cache_entry* e; (e = cache->buckets[i]); free_entry(cache, e)) {
+			cache->buckets[i] = e->next;
+		}
+	}
 }
 
-void* cache_destroy(void)
-{
-	initme();
-	if (verbose) puts("STUB: cache_destroy called");
-	return NULL;
+int cache_remove_all(cache_t* cache) {
+	if (!cache) {
+		return EINVAL;
+	}
+	os_unfair_lock_lock(&cache->lock);
+	remove_all_locked(cache);
+	os_unfair_lock_unlock(&cache->lock);
+	return 0;
+}
+
+int cache_destroy(cache_t* cache) {
+	if (!cache) {
+		return EINVAL;
+	}
+	os_unfair_lock_lock(&cache->lock);
+	remove_all_locked(cache);
+	if (cache->values) {
+		// retained values remain: the cache stays valid for their cache_release_value()
+		os_unfair_lock_unlock(&cache->lock);
+		return EAGAIN;
+	}
+	os_unfair_lock_unlock(&cache->lock);
+	free(cache->buckets);
+	free(cache->name);
+	free(cache);
+	return 0;
 }
 
 //
