@@ -14,25 +14,32 @@
 const struct macho_arch macho_arch_arm64 = {
 	"arm64", 0x0100000cu, 6 /* ARM_THREAD_STATE64 */, 68, 32, 0x4000ull,
 	0x10000000000ull, 0x11000000000ull, /* the kernel honours address hints from 1 TiB up on arm64 */
-	0xfeedfacfu, 0,
+	0xfeedfacfu, 0, 0, 0,
 };
 const struct macho_arch macho_arch_x86_64 = {
 	"x86_64", 0x01000007u, 4 /* x86_THREAD_STATE64 */, 42, 16, 0x1000ull,
 	0x200000000ull, 0x7000000000ull, /* clear of the Rosetta runtime, the launcher at 0x7ff000000000 and the stack */
-	0xfeedfacfu, 0,
+	0xfeedfacfu, 0, 0, 0,
 };
 /* i386: 32-bit Mach-O, i386_THREAD_STATE (16 words, eip is word 10), a 4 GiB window whose first page is
  * the null page. */
 const struct macho_arch macho_arch_i386 = {
 	"i386", 7u, 1 /* i386_THREAD_STATE */, 16, 10, 0x1000ull,
 	0x1000ull, 0x100000000ull,
-	0xfeedfaceu, 1,
+	0xfeedfaceu, 1, 0, 0,
 };
 /* x86_64 guest in an emulator window of 64 GiB: the usual 4 GiB __PAGEZERO, so segments start at 4 GiB. */
 const struct macho_arch macho_arch_x86_64_fex = {
 	"x86_64-fex", 0x01000007u, 4 /* x86_THREAD_STATE64 */, 42, 16, 0x1000ull,
 	0x100000000ull, 0x1000000000ull,
-	0xfeedfacfu, 1,
+	0xfeedfacfu, 1, 0, 0,
+};
+/* ppc: 32-bit big-endian, PPC_THREAD_STATE (40 words, srr0 first), 4 GiB window of 4K pages. QUIRK: cctools-port ld64 (ppc, 10.6)
+ * writes rebase and bind streams without DONE (tier 2, dyldinfo -opcodes); test: ppcguest/run.sh. */
+const struct macho_arch macho_arch_ppc = {
+	"ppc", 18u, 1 /* PPC_THREAD_STATE */, 40, 0, 0x1000ull,
+	0x1000ull, 0x100000000ull,
+	0xfeedfaceu, 1, 1, 1,
 };
 #if defined(__aarch64__)
 const struct macho_arch *const macho_arch_host = &macho_arch_arm64;
@@ -78,6 +85,7 @@ static const struct macho_arch *used_arch; /* the one row this process maps */
 int macho_die_status = 1;
 void macho_say(const char *s) { long n = 0; while (s[n]) n++; sys_write(2, s, n); }
 void macho_die(const char *s) { macho_say("launcher: "); macho_say(s); macho_say("\n"); sys_exit(macho_die_status); __builtin_unreachable(); }
+static int g_be; /* byte order of the image being parsed */
 static int is_err(long r) { return r < 0 && r > -4096; }
 static void die_errno(const char *s, long r)
 {
@@ -98,6 +106,8 @@ static uint64_t rd64(const uint8_t *p, int big)
 {
 	return big ? ((uint64_t)rd32(p, 1) << 32) | rd32(p + 4, 1) : ((uint64_t)rd32(p + 4, 0) << 32) | rd32(p, 0);
 }
+static uint32_t f32(const uint8_t *p) { return rd32(p, g_be); }
+static uint64_t f64(const uint8_t *p) { return rd64(p, g_be); }
 static void copy(void *dst, const void *src, size_t n)
 {
 	for (size_t i = 0; i < n; i++) ((char *)dst)[i] = ((const char *)src)[i];
@@ -106,7 +116,7 @@ static void copy(void *dst, const void *src, size_t n)
 /* A dylib command's name must be a NUL-terminated string inside the command and fit the buffer. */
 static void copy_name(char *dst, const uint8_t *cmd, uint32_t cmdsize)
 {
-	uint32_t off = rd32(cmd + 8, 0);
+	uint32_t off = f32(cmd + 8);
 	if (off < 24 || off >= cmdsize) macho_die("bad dylib name offset");
 	for (uint32_t i = 0; off + i < cmdsize; i++) {
 		if (i >= MACHO_NAME_MAX) macho_die("dylib name too long");
@@ -120,14 +130,14 @@ static void copy_name(char *dst, const uint8_t *cmd, uint32_t cmdsize)
 static int read_seg(const uint8_t *p, uint32_t cmdsize, int wide, struct seg64 *s)
 {
 	if (cmdsize < (wide ? 72u : 56u)) return 0;
-	s->cmd = rd32(p, 0); s->cmdsize = cmdsize;
+	s->cmd = f32(p); s->cmdsize = cmdsize;
 	copy(s->segname, p + 8, 16);
 	if (wide) {
-		s->vmaddr = rd64(p + 24, 0); s->vmsize = rd64(p + 32, 0); s->fileoff = rd64(p + 40, 0); s->filesize = rd64(p + 48, 0);
-		s->maxprot = rd32(p + 56, 0); s->initprot = rd32(p + 60, 0); s->nsects = rd32(p + 64, 0); s->flags = rd32(p + 68, 0);
+		s->vmaddr = f64(p + 24); s->vmsize = f64(p + 32); s->fileoff = f64(p + 40); s->filesize = f64(p + 48);
+		s->maxprot = f32(p + 56); s->initprot = f32(p + 60); s->nsects = f32(p + 64); s->flags = f32(p + 68);
 	} else {
-		s->vmaddr = rd32(p + 24, 0); s->vmsize = rd32(p + 28, 0); s->fileoff = rd32(p + 32, 0); s->filesize = rd32(p + 36, 0);
-		s->maxprot = rd32(p + 40, 0); s->initprot = rd32(p + 44, 0); s->nsects = rd32(p + 48, 0); s->flags = rd32(p + 52, 0);
+		s->vmaddr = f32(p + 24); s->vmsize = f32(p + 28); s->fileoff = f32(p + 32); s->filesize = f32(p + 36);
+		s->maxprot = f32(p + 40); s->initprot = f32(p + 44); s->nsects = f32(p + 48); s->flags = f32(p + 52);
 	}
 	return 1;
 }
@@ -140,7 +150,7 @@ static uint64_t pick_slide(const struct macho_arch *arch, const struct mh64 *mh,
 	uint64_t lo = ~0ull, hi = 0;
 	for (uint32_t i = 0; i < mh->ncmds && (uint64_t)(end - p) >= sizeof(struct lc); i++) {
 		struct lc c;
-		copy(&c, p, sizeof(c));
+		c.cmd = f32(p); c.cmdsize = f32(p + 4);
 		if (c.cmdsize < sizeof(c) || c.cmdsize > (uint64_t)(end - p)) break;
 		struct seg64 s;
 		if (c.cmd == (arch->magic == MH_MAGIC_64 ? LC_SEGMENT_64 : LC_SEGMENT) && read_seg(p, c.cmdsize, arch->magic == MH_MAGIC_64, &s)) {
@@ -266,6 +276,7 @@ void macho_map_image_as(const struct macho_arch *arch, uint64_t host_base, const
 	if (used_arch && used_arch != arch) macho_die("one process maps one architecture only");
 	if (!arch->guest_mem && host_base) macho_die("host rows map at their own addresses");
 	used_arch = arch;
+	g_be = arch->big_endian;
 	long fd = sys_open(path, 0 /* O_RDONLY */);
 	if (is_err(fd)) macho_die("open failed");
 	long fsize = sys_lseek(fd, 0, 2 /* SEEK_END */);
@@ -283,7 +294,8 @@ void macho_map_image_as(const struct macho_arch *arch, uint64_t host_base, const
 	if ((uint64_t)got > isize) got = (long)isize;
 	if (got < (long)hsize) macho_die("short read");
 	struct mh64 mh = {0};
-	copy(&mh, hdr, hsize);
+	mh.magic = f32(hdr); mh.cputype = f32(hdr + 4); mh.filetype = f32(hdr + 12);
+	mh.ncmds = f32(hdr + 16); mh.sizeofcmds = f32(hdr + 20); mh.flags = f32(hdr + 24);
 	if (mh.magic != arch->magic || mh.cputype != arch->cputype) macho_die("not a Mach-O for this architecture");
 	if (mh.sizeofcmds > (uint64_t)got - hsize) macho_die("load commands exceed header buffer");
 
@@ -299,7 +311,7 @@ void macho_map_image_as(const struct macho_arch *arch, uint64_t host_base, const
 	for (uint32_t i = 0; i < mh.ncmds; i++) {
 		if ((uint64_t)(end - p) < sizeof(struct lc)) macho_die("truncated load command");
 		struct lc c;
-		copy(&c, p, sizeof(c));
+		c.cmd = f32(p); c.cmdsize = f32(p + 4);
 		if (c.cmdsize < sizeof(c) || c.cmdsize > (uint64_t)(end - p)) macho_die("bad cmdsize");
 		if (c.cmd == (wide ? LC_SEGMENT_64 : LC_SEGMENT)) {
 			struct seg64 s;
@@ -349,16 +361,16 @@ void macho_map_image_as(const struct macho_arch *arch, uint64_t host_base, const
 			if (prot & PROT_EXEC) { exec_lo[nexec] = s.vmaddr; exec_hi[nexec] = vm_end; nexec++; }
 		} else if (c.cmd == LC_DYLD_INFO || c.cmd == LC_DYLD_INFO_ONLY) {
 			if (c.cmdsize < 48) macho_die("short LC_DYLD_INFO");
-			img->rebase_off = rd32(p + 8, 0); img->rebase_size = rd32(p + 12, 0);
-			img->bind_off = rd32(p + 16, 0); img->bind_size = rd32(p + 20, 0);
-			img->weak_bind_size = rd32(p + 28, 0); img->lazy_bind_size = rd32(p + 36, 0);
+			img->rebase_off = f32(p + 8); img->rebase_size = f32(p + 12);
+			img->bind_off = f32(p + 16); img->bind_size = f32(p + 20);
+			img->weak_bind_size = f32(p + 28); img->lazy_bind_size = f32(p + 36);
 		} else if (c.cmd == LC_SYMTAB) {
 			if (c.cmdsize < 24) macho_die("short LC_SYMTAB");
-			img->symoff = rd32(p + 8, 0); img->nsyms = rd32(p + 12, 0);
-			img->stroff = rd32(p + 16, 0); img->strsize = rd32(p + 20, 0);
+			img->symoff = f32(p + 8); img->nsyms = f32(p + 12);
+			img->stroff = f32(p + 16); img->strsize = f32(p + 20);
 		} else if (c.cmd == LC_DYSYMTAB) {
 			if (c.cmdsize < 80) macho_die("short LC_DYSYMTAB");
-			img->iextdefsym = rd32(p + 16, 0); img->nextdefsym = rd32(p + 20, 0);
+			img->iextdefsym = f32(p + 16); img->nextdefsym = f32(p + 20);
 		} else if (c.cmd == LC_ID_DYLIB) {
 			copy_name(img->id, p, c.cmdsize);
 		} else if (c.cmd == LC_LOAD_DYLIB || c.cmd == LC_LOAD_WEAK_DYLIB || c.cmd == LC_REEXPORT_DYLIB ||
@@ -370,12 +382,12 @@ void macho_map_image_as(const struct macho_arch *arch, uint64_t host_base, const
 			img->chained_fixups = 1;
 		} else if (c.cmd == LC_MAIN) {
 			if (c.cmdsize < 24) macho_die("short LC_MAIN");
-			main_off = rd64(p + 8, 0); have_main = 1;
+			main_off = f64(p + 8); have_main = 1;
 		} else if (c.cmd == LC_UNIXTHREAD) {
-			if (c.cmdsize < 16 + 4 * arch->thread_count || rd32(p + 8, 0) != arch->thread_flavor ||
-			    rd32(p + 12, 0) != arch->thread_count)
+			if (c.cmdsize < 16 + 4 * arch->thread_count || f32(p + 8) != arch->thread_flavor ||
+			    f32(p + 12) != arch->thread_count)
 				macho_die("bad LC_UNIXTHREAD");
-			entry = (wide ? rd64(p + 16 + 8 * arch->pc_index, 0) : rd32(p + 16 + 4 * arch->pc_index, 0)) + img->slide;
+			entry = (wide ? f64(p + 16 + 8 * arch->pc_index) : f32(p + 16 + 4 * arch->pc_index)) + img->slide;
 		}
 		p += c.cmdsize;
 	}
