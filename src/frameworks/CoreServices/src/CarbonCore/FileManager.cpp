@@ -823,6 +823,13 @@ OSErr FSCloseFork(FSIORefNum forkRefNum)
 	return (ResError() == noErr) ? noErr : fnOpnErr;
 }
 
+// Not implemented: reports unimpErr. No header declares it, so the definition is not given a prototype;
+// only the symbol name matters to callers.
+extern "C" OSErr GetForkPhysicalInfo(void)
+{
+	return unimpErr;
+}
+
 OSErr PBOpenForkSync(FSForkIOParam *paramBlock)
 {
 	if (!paramBlock)
