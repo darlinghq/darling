@@ -29,7 +29,7 @@ M = [
  ("libsystem: nanosleep select number wrong", "asm", "movl $(0x2000000 + 93), %eax", "movl $(0x2000000 + 999), %eax"),
  ("libsystem: nanosleep drops nsec", "asm", "\tdivq %rsi\n", "\txorl %eax, %eax\n"),
  ("binder: rebase skipped for the x86_64 row", "binder", "if (img->rebase_size) rebase(img);", "if (img->rebase_size && !img->arch->guest_mem) rebase(img);"),
- ("binder: ignores the guest window base", "binder", "(uint64_t *)(img->host_base + s->vmaddr + off)", "(uint64_t *)(s->vmaddr + off)"),
+ ("binder: ignores the guest window base", "binder", "(uint8_t *)(img->host_base + s->vmaddr + off)", "(uint8_t *)(s->vmaddr + off)"),
  ("binder: failure exits 1, not the harness status", "binder", "sys_exit(macho_die_status);", "sys_exit(1);"),
  ("harness: error does not set CF", "host", "fl |= 1u; // CF", "fl |= 0u;"),
  ("harness: errno not returned in rax", "host", "s.gregs[FEXCore::X86State::REG_RAX] = static_cast<uint64_t>(err);", "s.gregs[FEXCore::X86State::REG_RAX] = 0;"),
