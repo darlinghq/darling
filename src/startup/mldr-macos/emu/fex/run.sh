@@ -152,3 +152,4 @@ MODE=i386; run fat; { [ "$rc" = 0 ] && [ "$out" = "hello i386" ]; } || check "fa
 MODE=x86_64; run fat; { [ "$rc" = 0 ] && [ "$out" = "hello x86_64" ]; } || check "fat in x86_64 mode: rc=$rc out='$out' (want the x86_64 slice)"
 MODE=; run fat; { [ "$rc" = 0 ] && [ "$out" = "hello x86_64" ]; } || check "fat without --mode: rc=$rc out='$out' (default is x86_64)"
 if [ "$fail" = 0 ]; then echo "ALL PASS"; else echo "SOME FAILED"; exit 1; fi
+echo "mutation probes (slow, run separately): OUT=$OUT python3 -I src/startup/mldr-macos/emu/fex/probes.py"
