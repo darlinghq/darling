@@ -43,6 +43,25 @@ int main(int argc, char **argv)
 		CHECK(LSRegisterURL((__bridge CFURLRef) [NSURL fileURLWithPath:plain isDirectory:YES], true) == kLSNotAnApplicationErr);
 		[fm removeItemAtPath:plain error:NULL];
 
+		// The name decides (macOS 26.7.3 and 10.14.4): .app and .service directories are accepted, whatever they hold,
+		// and every other directory is not an application, even one that is a valid application bundle.
+		NSString *bundleStuff = [NSString stringWithFormat:@"{ CFBundleIdentifier = \"org.darlinghq.test.registerurl.none%@\"; CFBundlePackageType = APPL; }", tag];
+		NSArray *accepted = @[ @"emptyapp.app", @"EMPTYAPP.APP", @"emptysvc.service" ];
+		NSArray *refused = @[ @"noext", @"bundle.bundle", @"plugin.prefPane", @"lib.framework", @"ext.appex" ];
+		for (NSString *name in accepted) {
+			NSString *dir = [apps stringByAppendingPathComponent:[tag stringByAppendingString:name]];
+			[fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
+			CHECK(LSRegisterURL((__bridge CFURLRef) [NSURL fileURLWithPath:dir isDirectory:YES], true) == noErr);
+			[fm removeItemAtPath:dir error:NULL];
+		}
+		for (NSString *name in refused) {
+			NSString *dir = [apps stringByAppendingPathComponent:[tag stringByAppendingString:name]];
+			[fm createDirectoryAtPath:[dir stringByAppendingPathComponent:@"Contents"] withIntermediateDirectories:YES attributes:nil error:NULL];
+			[bundleStuff writeToFile:[dir stringByAppendingPathComponent:@"Contents/Info.plist"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+			CHECK(LSRegisterURL((__bridge CFURLRef) [NSURL fileURLWithPath:dir isDirectory:YES], true) == kLSNotAnApplicationErr);
+			[fm removeItemAtPath:dir error:NULL];
+		}
+
 		// Not known before.
 		CFStringRef scheme = (__bridge CFStringRef) schemeName;
 		CHECK(LSCopyAllHandlersForURLScheme(scheme) == NULL);
