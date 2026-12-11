@@ -72,24 +72,27 @@ static int consume(bridge_t *b) {
 
 static sigjmp_buf guard_jb;
 static volatile sig_atomic_t guarded;
-static void on_fault(int sig) {
-	if (guarded) siglongjmp(guard_jb, 1);
+static uintptr_t map_lo, map_hi;
+// Only a fault inside our own mapping is recoverable; any other SIGBUS gets the default action and kills us.
+static void on_fault(int sig, siginfo_t *si, void *ctx) {
+	(void)ctx;
+	if (guarded && (uintptr_t)si->si_addr >= map_lo && (uintptr_t)si->si_addr < map_hi) siglongjmp(guard_jb, 1);
 	signal(sig, SIG_DFL);
-	raise(sig);
 }
 
 // A guest that truncates the shm file makes mapping reads raise SIGBUS: treat that as a rejection and stop polling.
 static int consume_safe(bridge_t *b) {
-	int r = 0;
+	int r;
 	if (b->broken) return 0;
 	guarded = 1;
-	if (sigsetjmp(guard_jb, 1) == 0) {
-		r = consume(b);
-	} else {
+	if (sigsetjmp(guard_jb, 1) != 0) {
+		guarded = 0;
 		b->broken = 1;
 		b->rejected++;
 		fprintf(stderr, "REJECT: shared memory truncated by the guest (SIGBUS)\n");
+		return 0;
 	}
+	r = consume(b);
 	guarded = 0;
 	return r;
 }
@@ -162,7 +165,9 @@ static bridge_t *create_shm(const char *path, uint32_t w, uint32_t hgt) {
 	if (ftruncate(fd, (off_t)map) != 0) { perror("size shm"); unlink(path); exit(2); }
 	// Reserve one extra inaccessible page range after the file so any overrun faults instead of reading neighbours.
 	uint8_t *res = mmap(NULL, map + 16384, PROT_NONE, MAP_ANON | MAP_PRIVATE, -1, 0);
-	if (res == MAP_FAILED || mmap(res, map, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED) { perror("mmap"); exit(2); }
+	if (res == MAP_FAILED || mmap(res, map, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED) { perror("mmap"); unlink(path); exit(2); }
+	map_lo = (uintptr_t)res;
+	map_hi = (uintptr_t)res + map;
 	bridge_t *b = calloc(1, sizeof *b);
 	struct stat st;
 	if (fstat(fd, &st) != 0) { perror("fstat shm"); unlink(path); exit(2); }
@@ -209,7 +214,7 @@ int main(int argc, char **argv) {
 	}
 	if (!png && !raw && !show) { fprintf(stderr, "dmac-bridge: need --render-to, --dump-bgra or --show\n"); return 2; }
 	bridge_t *b = create_shm(shm, w, hgt);
-	struct sigaction sa = {.sa_handler = on_fault};
+	struct sigaction sa = {.sa_sigaction = on_fault, .sa_flags = SA_SIGINFO};
 	sigemptyset(&sa.sa_mask);
 	sigaction(SIGBUS, &sa, NULL);
 	char **cargv = calloc((size_t)(argc - cmd) + 1, sizeof *cargv);

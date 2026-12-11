@@ -131,7 +131,11 @@ int main(int argc, char **argv) {
 	else if (streq(c, "dirty_h_over")) H->dirty_count = 1, H->dirty[0] = (dmfb_rect){5, Hh - 1, 1, 2};
 	else if (streq(c, "dirty_zero_w")) H->dirty_count = 1, H->dirty[0] = (dmfb_rect){5, 5, 0, 1};
 	else if (streq(c, "dirty_zero_h")) H->dirty_count = 1, H->dirty[0] = (dmfb_rect){5, 5, 1, 0};
-	else if (streq(c, "seq_back")) next = 3;
+	else if (streq(c, "reject_flood")) { /* 250 distinct bad frames */
+		H->frame_format = 2;
+		for (next = 2; next < 251; next++) publish(next);
+		next = 251;
+	} else if (streq(c, "seq_back")) next = 3;
 	else if (streq(c, "seq_equal")) { /* 5 ok, 3 rejected, 5 again: accepted, equal to the last accepted is not backwards */
 		publish(3);
 		next = 5;

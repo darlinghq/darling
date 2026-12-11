@@ -180,7 +180,10 @@ bridge writes `ring_head`, guest writes `ring_tail`) has its layout fixed and is
 The bridge keeps its own copy of the config and re-checks every header field and every frame field once
 per frame; guest-declared dirty rects are validated and are the only region copied after the first frame.
 A guard range after the mapping makes an overrun fault, and a SIGBUS from a guest that truncates the file
-is turned into a rejection. The bridge copies each frame (no direct `CGDataProvider` over the mapping):
+is turned into a rejection (only a fault inside the mapping is recovered; others keep the default action).
+At exit the shm path is unlinked only if it still names the created inode; that narrows, not closes, the
+stat/unlink race. An equal `seq_ready` after a rejected one is accepted: it replays the guest's own
+content, a spurious ack is harmless, and the lockout analysis (known-issues.md) is unchanged. The bridge copies each frame (no direct `CGDataProvider` over the mapping):
 that gives memory safety and a stable `CGImage`, not an atomic snapshot, so a guest writing pixels
 during the copy can produce a torn frame. The guest process inherits only stdio. Offscreen mode (`--render-to`, `--dump-bgra`) never creates a window or an NSApplication.
 

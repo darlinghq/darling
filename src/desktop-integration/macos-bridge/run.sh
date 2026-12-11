@@ -66,6 +66,13 @@ seq_equal() {
 	[ "$rc" = 3 ] && grep -q '2 accepted, 1 rejected' "$o/err" || { echo "seq_equal: rc=$rc: $(tail -2 "$o/err")"; return 1; }
 }
 
+# flood OUT: 250 rejected frames print 8 + 2 REJECT lines (rate limit) and the summary keeps the exact total
+flood() {
+	local o="$1"
+	bridge_run "$o" bridge --dump-bgra "$o/h.raw" -- "$o/hostile" '{shm}' reject_flood || true
+	[ "$rc" = 3 ] && grep -q '1 accepted, 250 rejected' "$o/err" && [ "$(grep -c '^REJECT:' "$o/err")" = 10 ] || { echo "flood: rc=$rc: $(grep -c '^REJECT:' "$o/err") lines: $(tail -1 "$o/err")"; return 1; }
+}
+
 HOSTILE_CASES=(
 	"version|header version mismatch" "magic|header magic changed" "cfg_map_bytes|header field map_bytes changed"
 	"format|unsupported pixel format" "zero_w|width out of range" "huge_w|width out of range" "huge_h|height out of range"
@@ -110,6 +117,7 @@ cli "$RUN" || { echo "FAIL: cli"; exit 4; }
 echo "  ok"
 echo "== sequence rules"
 seq_equal "$RUN" || { echo "FAIL: seq_equal"; exit 4; }
+flood "$RUN" || { echo "FAIL: flood"; exit 4; }
 echo "  ok"
 echo "== hostile writers: rejected with a message, bridge survives (plain build with MallocGuardEdges, then ASan build)"
 for br in bridge bridge_asan; do
@@ -121,7 +129,7 @@ done
 
 echo "== mutation probes: each must make a check fail"
 survived=0
-# mut NAME FILE OLD NEW TARGET: TARGET is func, cli, seq_equal or hostile:CASE; MUT2_OLD/NEW add a second edit
+# mut NAME FILE OLD NEW TARGET: TARGET is func, cli, seq_equal, flood or hostile:CASE; MUT2_OLD/NEW add a second edit
 mut() {
 	local name="$1" d="$RUN/mut/$1" ok
 	python3 -I "$HERE/mutate.py" "$HERE" "$d" "$2" "$3" "$4" ${MUT2_OLD:+"$MUT2_OLD" "$MUT2_NEW"} || { echo "FAIL: mutation $name did not apply"; exit 2; }
@@ -130,6 +138,7 @@ mut() {
 	func) functional "$d" > "$d/out" 2>&1 && ok=1 || ok=0 ;;
 	cli) cli "$d" > "$d/out" 2>&1 && ok=1 || ok=0 ;;
 	seq_equal) seq_equal "$d" > "$d/out" 2>&1 && ok=1 || ok=0 ;;
+	flood) flood "$d" > "$d/out" 2>&1 && ok=1 || ok=0 ;;
 	hostile:*) local c="${5#hostile:}" w=""
 		for e in "${HOSTILE_CASES[@]}"; do [ "${e%%|*}" = "$c" ] && w="${e#*|}"; done
 		hostile "$d" bridge "$c" "$w" > "$d/out" 2>&1 && ok=1 || ok=0 ;;
@@ -174,5 +183,9 @@ mut dirty-w-weak dmfb.h 'r.w < 1 ||' 'r.w < 2 ||' func
 mut no-dirty-zero-w dmfb.h 'r.w < 1 ||' '' hostile:dirty_zero_w
 mut no-dirty-zero-h dmfb.h 'r.h < 1 ||' '' hostile:dirty_zero_h
 mut seq-equal-rejected bridge.m 'if (seq < b->last_ok) {' 'if (seq <= b->last_ok) {' seq_equal
+mut limit-first-8 bridge.m 'b->rejected <= 8' 'b->rejected < 8' flood
+mut limit-first-9 bridge.m 'b->rejected <= 8' 'b->rejected <= 9' flood
+mut limit-every-50 bridge.m '% 100 == 0' '% 50 == 0' flood
+mut limit-no-periodic bridge.m ' || b->rejected % 100 == 0' '' flood
 [ "$survived" = 0 ] || { echo "FAIL: $survived mutation(s) survived"; exit 4; }
 echo "gui OK"
