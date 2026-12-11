@@ -453,6 +453,19 @@ static long dispatch_elfcall(uint32_t index, struct darling_emu_arm64_state* sta
 		return host_elfcalls->darling_thread_terminate((void*)x[0], x[1], x[2]);
 	case ELFCALL_INDEX(get_errno):
 		return host_elfcalls->get_errno();
+	case ELFCALL_INDEX(shm_open):
+	case ELFCALL_INDEX(shm_unlink): {
+		// libsystem_kernel already converted the flags and scoped the name.
+		char name[PATH_MAX];
+		const int error = emu_arm64_vm_read_string(&guest_vm, x[0], name, sizeof(name));
+		if (error) {
+			errno = -error;
+			return -1;
+		}
+		if (index == ELFCALL_INDEX(shm_open))
+			return host_elfcalls->shm_open(name, (int)x[1], (unsigned short)x[2]);
+		return host_elfcalls->shm_unlink(name);
+	}
 	case ELFCALL_INDEX(dserver_socket_address):
 		return (uintptr_t)&elfcalls->socket_address;
 	case ELFCALL_INDEX(dserver_per_thread_socket):
