@@ -496,6 +496,18 @@ static long io_result(long result)
 	return result == -1 ? -errno : result;
 }
 
+static long fd_pair_result(int result, uintptr_t address, const int fds[2])
+{
+	_Static_assert(sizeof(int[2]) == 8, "Linux AArch64 descriptor pair");
+	if (result < 0)
+		return -errno;
+	if (emu_arm64_vm_write(&guest_vm, address, fds, sizeof(int[2])))
+		return 0;
+	close(fds[0]);
+	close(fds[1]);
+	return -EFAULT;
+}
+
 enum arm64_file_op { ARM64_READ, ARM64_PREAD, ARM64_WRITE };
 
 static size_t max_rw_count(void)
@@ -921,17 +933,9 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 		return io_result(close((int)x[0]));
 	case 59: { // pipe2
 		int fds[2];
-		_Static_assert(sizeof(fds) == 8, "Linux AArch64 pipe2 output");
 		if (!emu_arm64_vm_access(&guest_vm, x[0], sizeof(fds), PROT_WRITE))
 			return -EFAULT;
-		const int result = pipe2(fds, (int)host_open_flags((uint32_t)x[1]));
-		if (result < 0)
-			return -errno;
-		if (emu_arm64_vm_write(&guest_vm, x[0], fds, sizeof(fds)))
-			return 0;
-		close(fds[0]);
-		close(fds[1]);
-		return -EFAULT;
+		return fd_pair_result(pipe2(fds, (int)host_open_flags((uint32_t)x[1])), x[0], fds);
 	}
 	case 62: // lseek
 		return io_result(lseek((int)x[0], (off_t)x[1], (int)x[2]));
@@ -1021,6 +1025,12 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 		return getpid();
 	case 178: // gettid
 		return io_result(syscall(SYS_gettid));
+	case 199: { // socketpair
+		int fds[2];
+		if (!emu_arm64_vm_access(&guest_vm, x[3], sizeof(fds), PROT_WRITE))
+			return -EFAULT;
+		return fd_pair_result(socketpair((int)x[0], (int)x[1], (int)x[2], fds), x[3], fds);
+	}
 	case 206: // sendto
 		return socket_sendto(x);
 	case 211: // sendmsg
