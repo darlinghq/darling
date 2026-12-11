@@ -44,6 +44,9 @@
 
 #define BACKEND_LIB "libdarling-dynarmic.so"
 
+// Linux ARM64 HWCAP_FP and HWCAP_ASIMD, matching the commpage baseline.
+#define GUEST_ARM64_HWCAP ((UINT64_C(1) << 0) | (UINT64_C(1) << 1))
+
 static struct emu_arm64_vm guest_vm = EMU_ARM64_VM_INITIALIZER;
 
 void emu_arm64_register_memory(uintptr_t start, size_t size, int prot)
@@ -216,7 +219,8 @@ static void* open_backend(void)
 
 #define ELFCALL_INDEX(member) (offsetof(struct elf_calls, member) / sizeof(void*))
 #define ELFCALL_BASE DARLING_EMU_ELFCALL_SYSCALL_BASE
-#define ELFCALL_COUNT (sizeof(struct elf_calls) / sizeof(void*))
+#define ELFCALL_COUNT (sizeof(struct arm64_elf_calls) / sizeof(void*))
+#define ELFCALL_GUEST_HWCAP (offsetof(struct arm64_elf_calls, guest_hwcap) / sizeof(void*))
 
 struct arm64_elfcall_page {
 	uintptr_t table[ELFCALL_COUNT];
@@ -437,6 +441,8 @@ static long dispatch_elfcall(uint32_t index, struct darling_emu_arm64_state* sta
 	}
 	case ELFCALL_INDEX(sysconf):
 		return host_elfcalls->sysconf((int)x[0]);
+	case ELFCALL_GUEST_HWCAP:
+		return x[0] == 0 ? GUEST_ARM64_HWCAP : 0;
 	default:
 		fprintf(stderr, "mldr: ARM64 elf_calls slot %u is unsupported\n", index);
 		_exit(1);
