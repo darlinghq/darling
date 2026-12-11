@@ -17,41 +17,69 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <vDSP/vDSP.h>
+#pragma STDC FP_CONTRACT OFF
 
-// The stride of a DSPComplex vector counts floats, so it's twice the number of elements stepped.
+#include <vDSP/vDSP.h>
+#include <math.h>
+#include <string.h>
+
+// The stride of a DSPComplex vector counts floats, so it is twice the number of elements stepped.
+// Use memcpy so signaling/quiet NaN payloads and signed zeros are preserved bit-for-bit.
 
 void vDSP_ctoz(const DSPComplex* __C, vDSP_Stride __IC, const DSPSplitComplex* __Z, vDSP_Stride __IZ, vDSP_Length __N)
 {
+	const float* const src = (const float*) __C;
 	for (vDSP_Length n = 0; n < __N; n++)
 	{
-		const DSPComplex value = __C[(long) n * __IC / 2];
-		__Z->realp[(long) n * __IZ] = value.real;
-		__Z->imagp[(long) n * __IZ] = value.imag;
+		const long srcIdx = (long) n * __IC;
+		const long dstIdx = (long) n * __IZ;
+		memcpy(&__Z->realp[dstIdx], &src[srcIdx], sizeof(float));
+		memcpy(&__Z->imagp[dstIdx], &src[srcIdx + 1], sizeof(float));
 	}
 }
 
 void vDSP_ztoc(const DSPSplitComplex* __Z, vDSP_Stride __IZ, DSPComplex* __C, vDSP_Stride __IC, vDSP_Length __N)
 {
+	float* const dst = (float*) __C;
 	for (vDSP_Length n = 0; n < __N; n++)
 	{
-		DSPComplex* value = &__C[(long) n * __IC / 2];
-		value->real = __Z->realp[(long) n * __IZ];
-		value->imag = __Z->imagp[(long) n * __IZ];
+		const long srcIdx = (long) n * __IZ;
+		const long dstIdx = (long) n * __IC;
+		memcpy(&dst[dstIdx], &__Z->realp[srcIdx], sizeof(float));
+		memcpy(&dst[dstIdx + 1], &__Z->imagp[srcIdx], sizeof(float));
 	}
 }
 
-// __Conjugate is 1 for A * B, and -1 for conj(A) * B.
+// __Conjugate >= 0 computes C = A * B; __Conjugate < 0 computes C = conj(A) * B.
+// Explicit FMA ordering matches macOS ARM64 Accelerate to 0 ULP.
 void vDSP_zvmul(const DSPSplitComplex* __A, vDSP_Stride __IA, const DSPSplitComplex* __B, vDSP_Stride __IB, const DSPSplitComplex* __C, vDSP_Stride __IC, vDSP_Length __N, int __Conjugate)
 {
-	const float sign = __Conjugate < 0 ? -1.0f : 1.0f;
-
-	for (vDSP_Length n = 0; n < __N; n++)
+	if (__Conjugate >= 0)
 	{
-		const float ar = __A->realp[(long) n * __IA], ai = sign * __A->imagp[(long) n * __IA];
-		const float br = __B->realp[(long) n * __IB], bi = __B->imagp[(long) n * __IB];
+		for (vDSP_Length n = 0; n < __N; n++)
+		{
+			const long ia = (long) n * __IA;
+			const long ib = (long) n * __IB;
+			const long ic = (long) n * __IC;
+			const float ar = __A->realp[ia], ai = __A->imagp[ia];
+			const float br = __B->realp[ib], bi = __B->imagp[ib];
 
-		__C->realp[(long) n * __IC] = ar * br - ai * bi;
-		__C->imagp[(long) n * __IC] = ar * bi + ai * br;
+			__C->realp[ic] = fmaf(-ai, bi, ar * br);
+			__C->imagp[ic] = fmaf(ai, br, ar * bi);
+		}
+	}
+	else
+	{
+		for (vDSP_Length n = 0; n < __N; n++)
+		{
+			const long ia = (long) n * __IA;
+			const long ib = (long) n * __IB;
+			const long ic = (long) n * __IC;
+			const float ar = __A->realp[ia], ai = __A->imagp[ia];
+			const float br = __B->realp[ib], bi = __B->imagp[ib];
+
+			__C->realp[ic] = fmaf(ar, br, ai * bi);
+			__C->imagp[ic] = fmaf(ar, bi, -(ai * br));
+		}
 	}
 }
