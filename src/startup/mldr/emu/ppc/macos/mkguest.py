@@ -56,6 +56,9 @@ def build(mode):
     elif mode == "badfd":      # write(3, 0, 0) must fail with EBADF (9); exit(r3) shows the errno
         words = [li(3, 3), li(4, 0), li(5, 0), li(0, SYS_WRITE), SC, B_PLUS_4, li(0, SYS_EXIT), SC, B_PLUS_4]
         text = b"".join(struct.pack(">I", w) for w in words)
+    elif mode == "machself":   # r31 = mach_task_self(); exit(mach_task_self() - r31): 0 when the trap is stable
+        words = [li(0, -28 & 0xFFFF), SC, 0x7C7F1B78, li(0, -28 & 0xFFFF), SC, 0x7C7F1850, li(0, SYS_EXIT), SC, B_PLUS_4]
+        text = b"".join(struct.pack(">I", w) for w in words)
     elif mode == "exit3":
         words = [li(3, 3), li(0, SYS_EXIT), SC, B_PLUS_4]
         text = b"".join(struct.pack(">I", w) for w in words)
