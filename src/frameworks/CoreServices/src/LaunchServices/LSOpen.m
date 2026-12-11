@@ -47,16 +47,18 @@ LSOpenURLsWithRole(
 		if (inAppParams->application)
 		{
 			char path[4096];
-			if (FSRefMakePath(inAppParams->application, (UInt8*) path, sizeof(path) - 1) == noErr)
-			{
-				CFStringRef urlStr = CFStringCreateWithCString(NULL, path, kCFStringEncodingUTF8);
-				if (urlStr)
-				{
-					// Application bundles (.app) are directories
-					appURL = CFURLCreateWithFileSystemPath(NULL, urlStr, kCFURLPOSIXPathStyle, TRUE);
-					CFRelease(urlStr);
-				}
-			}
+			OSStatus status = FSRefMakePath(inAppParams->application, (UInt8*) path, sizeof(path) - 1);
+			if (status != noErr)
+				return status;
+
+			CFStringRef urlStr = CFStringCreateWithCString(NULL, path, kCFStringEncodingUTF8);
+			if (!urlStr)
+				return coreFoundationUnknownErr;
+			// Application bundles (.app) are directories
+			appURL = CFURLCreateWithFileSystemPath(NULL, urlStr, kCFURLPOSIXPathStyle, TRUE);
+			CFRelease(urlStr);
+			if (!appURL)
+				return coreFoundationUnknownErr;
 		}
 		spec.appURL = appURL;
 		spec.launchFlags = inAppParams->flags;
