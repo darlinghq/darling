@@ -183,16 +183,17 @@ CVReturn CVMetalTextureCacheCreateTextureFromImage(CFAllocatorRef allocator,
     // failure sets it to NULL.
     *textureOut = NULL;
 
-    size_t planeWidth = planes ? CVPixelBufferGetWidthOfPlane(pb, planeIndex) : CVPixelBufferGetWidth(pb);
-    size_t planeHeight = planes ? CVPixelBufferGetHeightOfPlane(pb, planeIndex) : CVPixelBufferGetHeight(pb);
-    // macOS 26.1 reports a bad size as not Metal compatible, not as an invalid argument.
-    if (width == 0 || height == 0 || width > planeWidth || height > planeHeight)
-        return kCVReturnPixelBufferNotMetalCompatible;
-
-    // macOS 26.1: a pixel buffer without an IOSurface is the generic kCVReturnError.
+    // macOS 26.1: a pixel buffer without an IOSurface is the generic kCVReturnError, whatever the size.
     IOSurfaceRef surface = CVPixelBufferGetIOSurface(pb);
     if (surface == NULL)
         return kCVReturnError;
+
+    // macOS 26.1 reports a bad size as not Metal compatible. It bounds the size by the surface (a size past
+    // the plane that fits the padded rows and allocation is accepted); Darling bounds it by the plane.
+    size_t planeWidth = planes ? CVPixelBufferGetWidthOfPlane(pb, planeIndex) : CVPixelBufferGetWidth(pb);
+    size_t planeHeight = planes ? CVPixelBufferGetHeightOfPlane(pb, planeIndex) : CVPixelBufferGetHeight(pb);
+    if (width == 0 || height == 0 || width > planeWidth || height > planeHeight)
+        return kCVReturnPixelBufferNotMetalCompatible;
 
     MTLTextureDescriptor *desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:(MTLPixelFormat)pixelFormat
                                                                                      width:width

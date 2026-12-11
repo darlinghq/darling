@@ -70,6 +70,11 @@ int main(void)
 		CHECK(CVMetalTextureCacheCreateTextureFromImage(NULL, cache, plain, NULL, MTLPixelFormatBGRA8Unorm, 5, 3, 0, &texture)
 			== kCVReturnError);
 		CHECK(texture == NULL);
+		// The IOSurface is checked before the size (macOS 26.1).
+		texture = SENTINEL;
+		CHECK(CVMetalTextureCacheCreateTextureFromImage(NULL, cache, plain, NULL, MTLPixelFormatBGRA8Unorm, 0, 3, 0, &texture)
+			== kCVReturnError);
+		CHECK(texture == NULL);
 
 		// A texture that is a view of the pixel buffer.
 		CVPixelBufferRef pb = makeBuffer(5, 3, kCVPixelFormatType_32BGRA, YES);
@@ -129,10 +134,14 @@ int main(void)
 		CHECK(CVMetalTextureCacheCreateTextureFromImage(NULL, cache, pb, (CFDictionaryRef)attrs, MTLPixelFormatBGRA8Unorm, 5, 3, 0, &texture) == kCVReturnSuccess);
 		CHECK(texture != NULL && CVMetalTextureGetTexture(texture).usage == (MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget));
 		if (texture) CFRelease(texture);
-		// macOS 26.1: a size of 0 or larger than the plane is not Metal compatible, and the output is NULL.
+		// macOS 26.1: a size of 0, or a width past a row with no padding (64 BGRA pixels fill 256 bytes on
+		// macOS and Darling alike), is not Metal compatible, and the output is NULL.
+		CVPixelBufferRef full = makeBuffer(64, 32, kCVPixelFormatType_32BGRA, YES);
+		CHECK(full != NULL);
 		texture = SENTINEL;
-		CHECK(CVMetalTextureCacheCreateTextureFromImage(NULL, cache, pb, NULL, MTLPixelFormatBGRA8Unorm, 6, 3, 0, &texture) == kCVReturnPixelBufferNotMetalCompatible);
+		CHECK(CVMetalTextureCacheCreateTextureFromImage(NULL, cache, full, NULL, MTLPixelFormatBGRA8Unorm, 65, 32, 0, &texture) == kCVReturnPixelBufferNotMetalCompatible);
 		CHECK(texture == NULL);
+		CVPixelBufferRelease(full);
 		texture = SENTINEL;
 		CHECK(CVMetalTextureCacheCreateTextureFromImage(NULL, cache, pb, NULL, MTLPixelFormatBGRA8Unorm, 5, 0, 0, &texture) == kCVReturnPixelBufferNotMetalCompatible);
 		CHECK(texture == NULL);
