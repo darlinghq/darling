@@ -802,6 +802,34 @@ short TextWidth(const void *textBuf, short firstByte, short byteCount);
 short StringWidth(ConstStr255Param s);
 short CharWidth(CharParameter ch);
 void GetFontInfo(FontInfo *info);
+
+/* Text layout: justification, truncation and line breaks (Inside Macintosh: Text, chapters 3 and 5). The text is one byte
+   per character, measured in the font of the current port. */
+typedef short JustStyleCode;
+enum {
+	onlyStyleRun = 0, leftStyleRun = 1, rightStyleRun = 2, middleStyleRun = 3,
+	smOnlyStyleRun = 0, smLeftStyleRun = 1, smRightStyleRun = 2, smMiddleStyleRun = 3
+};
+enum { leftCaret = 0, rightCaret = -1, smLeftCaret = 0, smRightCaret = -1 };
+typedef short TruncCode;
+enum { truncEnd = 0, truncMiddle = 0x4000, smTruncEnd = 0, smTruncMiddle = 0x4000 };
+enum { notTruncated = 0, truncated = 1, truncErr = -1, smNotTruncated = 0, smTruncated = 1, smTruncErr = -1 };
+typedef SInt8 StyledLineBreakCode;
+enum { smBreakWord = 0, smBreakChar = 1, smBreakOverflow = 2 };
+#ifndef __LP64__
+void DrawJustified(Ptr textPtr, long textLength, Fixed slop, JustStyleCode styleRunPosition, Point numer, Point denom);
+void MeasureJustified(Ptr textPtr, long textLength, Fixed slop, Ptr charLocs, JustStyleCode styleRunPosition, Point numer,
+	Point denom);
+short PixelToChar(Ptr textBuf, long textLength, Fixed slop, Fixed pixelWidth, Boolean* leadingEdge, Fixed* widthRemaining,
+	JustStyleCode styleRunPosition, Point numer, Point denom);
+short CharToPixel(Ptr textBuf, long textLength, Fixed slop, long offset, short direction, JustStyleCode styleRunPosition,
+	Point numer, Point denom);
+long VisibleLength(Ptr textPtr, long textLength);
+short TruncString(short width, Str255 theString, TruncCode truncWhere);
+short TruncText(short width, Ptr textPtr, short* length, TruncCode truncWhere);
+StyledLineBreakCode StyledLineBreak(Ptr textPtr, long textLen, long textStart, long textEnd, long flags, Fixed* textWidth,
+	long* textOffset);
+#endif
 #pragma pack(push, 2)
 struct FMetricRec {
 	Fixed ascent;

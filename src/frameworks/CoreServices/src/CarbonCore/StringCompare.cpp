@@ -115,6 +115,26 @@ short TextOrder(const void* aPtr, const void* bPtr, short aLen, short bLen, Scri
 }
 #endif
 
+#if !__LP64__
+short CompareText(const void* aPtr, const void* bPtr, short aLen, short bLen, Handle itl2Handle)
+{
+	(void) itl2Handle;
+	return TextOrder(aPtr ? aPtr : "", bPtr ? bPtr : "", aPtr ? aLen : 0, bPtr ? bLen : 0, smSystemScript, smSystemScript,
+		0, 0);
+}
+
+short CompareString(ConstStr255Param aStr, ConstStr255Param bStr, Handle itl2Handle)
+{
+	static const unsigned char empty[1] = { 0 };
+
+	if (!aStr)
+		aStr = empty;
+	if (!bStr)
+		bStr = empty;
+	return CompareText(aStr + 1, bStr + 1, aStr[0], bStr[0], itl2Handle);
+}
+#endif
+
 // The order of two Mac Roman strings for RelString and relstring, -1, 0 or 1. The levels are the same as those of
 // TextOrder, each tried only if everything before it is equal: the letters without case and marks, then the shorter
 // text first; with diacSensitive the text without marks before the text with them, and a different mark by its upper
