@@ -395,6 +395,49 @@ static Boolean eventIsForWindow(EventRef event, void* data)
 		&& window == data;
 }
 
+// SetWindowClass() changes the class of a window: the layer it is in (a floating window is in front of the document
+// windows), and refuses a class that does not exist. The attribute check is a GUESS (see SetWindowClass in MacWindows.c)
+static void test_set_window_class(void)
+{
+	WindowRef a = NULL, b = NULL;
+	Rect bounds = { 60, 60, 160, 160 }, other = { 80, 80, 180, 180 };
+	WindowClass cls = 0;
+	WindowAttributes attrs = 0;
+
+	CHECK(SetWindowClass(NULL, kFloatingWindowClass) == errInvalidWindowPtr);
+	CHECK(CreateNewWindow(kDocumentWindowClass, kWindowStandardDocumentAttributes | COMP, &bounds, &a) == noErr);
+	CHECK(CreateNewWindow(kDocumentWindowClass, kWindowStandardDocumentAttributes | COMP, &other, &b) == noErr);
+	if (!a || !b)
+		return;
+
+	CHECK(SetWindowClass(a, 99) == errUnrecognizedWindowClass);
+	CHECK(SetWindowClass(a, kAllWindowClasses) == errUnrecognizedWindowClass);
+	CHECK(GetWindowClass(a, &cls) == noErr && cls == kDocumentWindowClass);
+	CHECK(SetWindowClass(a, kDocumentWindowClass) == noErr);
+
+	ShowWindow(a);
+	ShowWindow(b);
+	BringToFront(b);
+	CHECK(GetNextWindowOfClass(b, kAllWindowClasses, true) == a);
+
+	CHECK(SetWindowClass(a, kFloatingWindowClass) == noErr);
+	CHECK(GetWindowClass(a, &cls) == noErr && cls == kFloatingWindowClass);
+	// the floating window is in front of the document window now, though b was brought to the front
+	CHECK(GetNextWindowOfClass(a, kAllWindowClasses, true) == b);
+	// and a floating window is not the active window
+	CHECK(!IsWindowActive(a));
+
+	CHECK(SetWindowClass(a, kDocumentWindowClass) == noErr);
+	CHECK(GetWindowClass(a, &cls) == noErr && cls == kDocumentWindowClass);
+
+	// GUESS: attributes that the new class does not take are cleared
+	CHECK(SetWindowClass(a, kPlainWindowClass) == noErr);
+	CHECK(GetWindowAttributes(a, &attrs) == noErr && (attrs & (kWindowCloseBoxAttribute | kWindowResizableAttribute)) == 0);
+
+	DisposeWindow(a);
+	DisposeWindow(b);
+}
+
 static void test_disposed_window_events(void)
 {
 	WindowRef window = NULL;
@@ -425,6 +468,7 @@ int main(int argc, char** argv)
 	printf("WINDOWS bits=%zu\n", sizeof(void*) * 8);
 	runQuirkTests();
 	test_disposed_window_events();
+	test_set_window_class();
 
 	// Arguments
 	w = sentinel;
