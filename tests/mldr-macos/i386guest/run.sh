@@ -49,6 +49,8 @@ python3 -I "$HERE/craft.py" ordinal "$G/hello" "$G/hello_ord"
 python3 -I "$HERE/craft.py" rebase "$G/io_pie" "$G/io_big"
 python3 -I "$HERE/craft.py" cutrebase=15 "$G/io_pie" "$G/io_cut15"
 python3 -I "$HERE/craft.py" cutrebase=12 "$G/io_pie" "$G/io_cut12"
+python3 -I "$HERE/craft.py" cutrebase=8 "$G/io_pie" "$G/io_cut8"
+python3 -I "$HERE/craft.py" cutrebase=4 "$G/io_pie" "$G/io_cut4"
 python3 -I "$HERE/craft.py" textend "$G/io_pie" "$G/io_textend"
 python3 -I "$HERE/craft.py" cutbind "$G/hello" "$G/hello_cutbind"
 python3 -I "$HERE/craft.py" unaligned "$G/hello" "$G/hello_unal"
@@ -127,6 +129,12 @@ neg "dylib external symbol range past its table" "bind dylib symbol table bad ex
 neg "rebased pointer that no longer fits 32 bits" "rebase rebased pointer does not fit 32 bits" $I --libsystem "$LIB" "$G/io_big"
 neg "rebase stream cut at an opcode boundary, length not a multiple of 4" "rebase opcode stream ends without DONE" $I --libsystem "$LIB" "$G/io_cut15"
 neg "rebase stream cut inside an operand" "rebase opcode stream truncated in uleb128" $I --libsystem "$LIB" "$G/io_cut12"
+# accepted by design (PROVENANCE): a cut at a 4k opcode boundary is ld64's own shape; the guest, not the binder, then fails
+for g in io_cut8 io_cut4; do
+	run "$G/$g" "$OUT/in.txt" "$OUT/out.txt"
+	{ [ "$rc" = 70 ] && ! grep -q '^launcher:' "$OUT/o.err" && grep -q 'guest memory fault\|guest exception' "$OUT/o.err"; } || fail "$g: rc=$rc stderr=$(tail -2 "$OUT/o.err")"
+done
+echo "  ok: rebase stream cut at 8 or 4 bytes: accepted by the binder, the guest dies on its own (exit 70, no launcher message)"
 neg "bind stream cut before its DONE" "bind opcode stream ends without DONE" $I --libsystem "$LIB" "$G/hello_cutbind"
 neg "bind slot not 4-byte aligned" "bind target not 4-byte aligned" $I --libsystem "$LIB" "$G/hello_unal"
 neg "text slot crossing the end of its segment" "rebase target outside segment" $I --libsystem "$LIB" "$G/io_textend"

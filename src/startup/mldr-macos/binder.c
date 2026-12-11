@@ -63,8 +63,7 @@ static uint8_t *slot(const struct macho_image *img, uint64_t seg, uint64_t off, 
 	const struct macho_seg *s = &img->segs[seg];
 	if (!s->mapped) die_kind(kind, "target segment is not mapped");
 	if (off > s->vmsize || s->vmsize - off < w) die_kind(kind, "target outside segment");
-	if (!text && w == 4 && (off & 3)) die_kind(kind, "target not 4-byte aligned");
-	if (!text && (off & (w - 1))) die_kind(kind, "target not 8-byte aligned");
+	if (!text && (off & (w - 1))) die_kind(kind, w == 8 ? "target not 8-byte aligned" : "target not 4-byte aligned");
 	if (!text && !(s->prot & PROT_WRITE)) die_kind(kind, "target segment not writable");
 	return (uint8_t *)(img->host_base + s->vmaddr + off);
 }
@@ -103,8 +102,8 @@ static void rebase(const struct macho_image *img)
 	uint64_t seg = 0, off = 0; int type = 0;
 	uint32_t opened = 0; /* segments made writable for text relocations */
 	for (;;) {
-		/* QUIRK: ld64 512.4 ends an i386 rebase stream of length 4k without DONE (observed: io_pie, tier 2); only that
-		 * shape is accepted. Tests: io_pie, io_cut15, io_cut12 in tests/mldr-macos/i386guest/run.sh. */
+		/* QUIRK: ld64 512.4 ends an i386 rebase stream of length 4k without DONE (io_pie, tier 2); a stream cut at a 4k opcode
+		 * boundary looks the same and is accepted (guest-only damage, see PROVENANCE). Tests: io_pie, io_cut* in tests/mldr-macos/i386guest/run.sh. */
 		if (p >= end && (psize(img) == 8 || img->rebase_size % 4)) die_kind("rebase", "opcode stream ends without DONE");
 		uint8_t op = p < end ? *p++ : 0x00, imm = op & 0x0f;
 		uint64_t n = 1, skip = 0;

@@ -247,6 +247,8 @@ Findings (checked by `tests/mldr-macos/i386guest/run.sh`):
   writable through gmem for the run and restores it afterwards (text slots may be unaligned). QUIRK (tier 2, observed in ld64
   512.4 output of `io_pie`): its 16-byte i386 rebase stream has no final DONE. Only that shape is accepted (rebase stream,
   4-byte image, length a multiple of 4); every bind stream seen (hello, io, ptrs) ends with DONE, so a missing one there dies.
+  Residual risk: a rebase stream cut at a 4k opcode boundary is indistinguishable from that shape and is accepted. The binder
+  writes stay bounded by the segment checks, so it can only break the guest itself (tests `io_cut8`, `io_cut4`).
 - The harness runs i386 Mach-O guests like x86_64 ones: the same BSD forwarding code behind `bsd_call` (both widths decode
   their arguments to the x86_64 register order), a start vector, and a 32-bit frame `[glue][argc][argv][envp][apple]` so the
   entry is called as cdecl `main`. Glue is `push eax; push eax; mov eax,1; int $0x80`. The i386 mmap area is 1 GiB to 2 GiB,
