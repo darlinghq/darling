@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+# Each mutant edits one source in a scratch copy; run.sh must fail at a check (exit 4), not at the compiler. Python -I, about 20 s each.
+
+import os, shutil, subprocess, sys, tempfile
+
+# Printed at the end: mutants that are equivalent or not observable, so "all caught" is not read as "all behaviour pinned".
+UNPROBED = [
+    "libsystem nanosleep jae vs ja: nsec == 1e9 reaches select with usec 1000000, which the host rejects with the same EINVAL",
+    "g_fds left set after close: the host fd is closed, so every later use fails with the same EBADF (assumes the harness opens no fd itself)",
+    "binder.c read-only reprotect of __DATA_CONST for guest rows: JIT stores are unchecked, so nothing observes it",
+    "g_start argc word in the start vector: main gets argc in rdi, nothing reads the vector word",
+]
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+FEXD = os.path.join(HERE, "..", "..", "..", "src", "startup", "mldr-macos", "emu", "fex")
+MLDR = os.path.join(HERE, "..", "..", "..", "src", "startup", "mldr-macos")
+LIBSYS = os.path.join(HERE, "..", "..", "..", "src", "startup", "mldr-macos", "libsystem")
+FILES = {"host": os.path.join(FEXD, "fex_host.cpp"), "asm": os.path.join(LIBSYS, "libsystem_x86_64.s"),
+         "binder": os.path.join(MLDR, "binder.c")}
+# (name, file key, old, new); old must occur exactly once
+M = [
+ ("libsystem: BSD class prefix wrong", "asm", "movl $(0x2000000 + \\num), %eax", "movl $(0x1000000 + \\num), %eax"),
+ ("libsystem: write number wrong", "asm", "STUB write, 4\n", "STUB write, 20\n"),
+ ("libsystem: carry ignored", "asm", "\tsyscall\n\tjc Lseterr\n\tret\n.endm", "\tsyscall\n\tret\n.endm"),
+ ("libsystem: errno not stored", "asm", "movl %eax, (%rcx)", "movl $0, (%rcx)"),
+ ("libsystem: __error returns another slot", "asm", "___error:\n\tleaq Lerrno(%rip), %rax", "___error:\n\tleaq Lerrno+4(%rip), %rax"),
+ ("libsystem: r10 not loaded from rcx", "asm", "\tmovq %rcx, %r10\n", ""),
+ ("libsystem: nanosleep select number wrong", "asm", "movl $(0x2000000 + 93), %eax", "movl $(0x2000000 + 999), %eax"),
+ ("libsystem: nanosleep drops nsec", "asm", "\tdivq %rsi\n", "\txorl %eax, %eax\n"),
+ ("binder: rebase skipped for the x86_64 row", "binder", "if (img->rebase_size) rebase(img);", "if (img->rebase_size && !img->arch->guest_mem) rebase(img);"),
+ ("binder: ignores the guest window base", "binder", "(uint64_t *)(img->host_base + s->vmaddr + off)", "(uint64_t *)(s->vmaddr + off)"),
+ ("binder: failure exits 1, not the harness status", "binder", "sys_exit(macho_die_status);", "sys_exit(1);"),
+ ("harness: error does not set CF", "host", "fl |= 1u; // CF", "fl |= 0u;"),
+ ("harness: errno not returned in rax", "host", "s.gregs[FEXCore::X86State::REG_RAX] = static_cast<uint64_t>(err);", "s.gregs[FEXCore::X86State::REG_RAX] = 0;"),
+ ("harness: 4th argument from rcx, not r10", "host", "a3 = s.gregs[FEXCore::X86State::REG_R10]", "a3 = s.gregs[FEXCore::X86State::REG_RCX]"),
+ ("harness: read number wrong", "host", "kSysRead = 0x2000003", "kSysRead = 0x2000103"),
+ ("harness: write without a page check", "host", "guest_ok(a1, a2, GMEM_PROT_READ) ? write(", "true ? write("),
+ ("harness: read without a page check", "host", "guest_ok(a1, a2, GMEM_PROT_WRITE) ? read(", "true ? read("),
+ ("harness: every fd reachable", "host", "fd < sizeof g_fds && g_fds[fd]", "fd < sizeof g_fds"),
+ ("harness: lseek ignores whence", "host", "lseek(fd, static_cast<off_t>(a1), static_cast<int>(a2))", "lseek(fd, static_cast<off_t>(a1), 0)"),
+ ("harness: W+X mmap allowed", "host", "  if ((prot & 2) && (prot & 4)) return EACCES;", ""),
+ ("harness: mmap flags unchecked", "host", "(flags & ~(kinds | kMapFixed | kMapAnon)) || ", ""),
+ ("harness: mmap area never advances", "host", "    g_mmap_next = at + len;\n", ""),
+ ("harness: mprotect is a no-op", "host", "long r = gmem_protect(reinterpret_cast<uint64_t>(g_win) + a0, plen, static_cast<unsigned>(a2 & 3) | (a2 & 4 ? GMEM_PROT_READ : 0));", "long r = 0;"),
+ ("harness: shared maps not 16K aligned", "host", "const uint64_t unit = shared ? GMEM_HOST_PAGE : GMEM_PAGE;", "const uint64_t unit = GMEM_PAGE;"),
+ ("harness: MAP_FIXED does not replace the old page", "host", "    gmem_unmap(reinterpret_cast<uint64_t>(g_win) + at, len);\n", ""),
+ ("harness: MAP_FIXED validates the offset after unmapping", "host", "  if (!(flags & kMapAnon) && (off < 0 || (off & static_cast<int64_t>(unit - 1)))) return EINVAL;\n", ""),
+ ("harness: zero-length write checks the pointer", "host", "n = !a2 ? 0 : guest_ok(a1, a2, GMEM_PROT_READ) ? write(", "n = guest_ok(a1, a2, GMEM_PROT_READ) ? write("),
+ ("harness: mprotect length 0 fails", "host", "        if (!plen) break;\n", ""),
+ ("harness: mprotect length not rounded", "host", "const uint64_t plen = (a1 + GMEM_PAGE - 1) & ~(GMEM_PAGE - 1);", "const uint64_t plen = a1;"),
+ ("harness: --alarm accepts 0", "host", "|| v == 0 || v > 3600", "|| v > 3600"),
+ ("harness: argc off by one", "host", "g_start.argc = av.size();", "g_start.argc = av.size() + 1;"),
+ ("harness: no apple vector", "host", "  pv.push_back(put(ap.c_str()));\n", ""),
+ ("harness: glue does not pass main's status", "host", "{0x89, 0xc7, 0xb8,", "{0x90, 0x90, 0xb8,"),
+ ("harness: call/return stack pointer unset", "host", "  g_thread->CurrentFrame->State.callret_sp = reinterpret_cast<uint64_t>(g_thread->CallRetStackBase) + kCallRet / 4;\n", ""),
+ ("harness: dependency check accepts any name", "host", '|| !g_libsystem) die("no mapping', '&& 0) die("no mapping'),
+]
+
+def run(edits, out):
+    src = {k: open(p).read() for k, p in FILES.items()}
+    for key, old, new in edits:
+        src[key] = src[key].replace(old, new)
+    d = os.path.join(out, "src")
+    shutil.copytree(MLDR, os.path.join(d, "mldr"), ignore=lambda d, names: [n for n in names if os.path.isdir(os.path.join(d, n))])
+    shutil.copytree(LIBSYS, os.path.join(d, "libsystem"))
+    paths = {"host": os.path.join(d, "fex_host.cpp"), "asm": os.path.join(d, "libsystem", "libsystem_x86_64.s"), "binder": os.path.join(d, "mldr", "binder.c")}
+    for k, p in paths.items():
+        open(p, "w").write(src[k])
+    env = dict(os.environ, OUT=os.path.join(out, "run"), FEX_HOST_SRC=paths["host"], MLDR_DIR=os.path.join(d, "mldr"), LIBSYS_DIR=os.path.join(d, "libsystem"))
+    try:
+        p = subprocess.run([os.path.join(HERE, "run.sh")], env=env, capture_output=True, text=True, timeout=600)
+    except subprocess.TimeoutExpired:
+        return "timeout", ""
+    return p.returncode, "\n".join((p.stdout + p.stderr).strip().splitlines())
+
+def main():
+    texts = {k: open(p).read() for k, p in FILES.items()}
+    tmp = tempfile.mkdtemp(prefix="x86guest_probes_")
+    survivors, bad = [], []
+    try:
+        rc, tail = run([], os.path.join(tmp, "base"))
+        if rc != 0:
+            print("baseline FAILED", tail); return 1
+        for i, (name, key, old, new) in enumerate(M):
+            n = texts[key].count(old)
+            if n != 1:
+                print("BAD PROBE %-48s pattern occurs %d times" % (name, n)); return 2
+            rc, tail = run([(key, old, new)], os.path.join(tmp, "m%d" % i))
+            caught = rc == 4 and "\nFAIL:" in "\n" + tail
+            tail = next((l for l in reversed(tail.splitlines()) if l.startswith("FAIL:")), tail.splitlines()[-1] if tail else "")
+            print("%-8s %-48s %s" % ("killed" if caught else ("SURVIVED" if rc == 0 else "BAD(rc=%s)" % rc), name, tail[:110] if rc != 0 else ""), flush=True)
+            if rc == 0: survivors.append(name)
+            elif not caught: bad.append(name)
+            shutil.rmtree(os.path.join(tmp, "m%d" % i), ignore_errors=True)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    print("unprobed:", *UNPROBED, sep="\n  ")
+    print("%d mutants, %d caught, %d survived, %d not caught by a check" % (len(M), len(M) - len(survivors) - len(bad), len(survivors), len(bad)))
+    return 1 if survivors or bad else 0
+
+sys.exit(main())

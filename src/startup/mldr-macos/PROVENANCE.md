@@ -189,3 +189,34 @@ during the copy can produce a torn frame. The guest process inherits only stdio.
 
 Usage: `dmac-bridge --help`; the writer is `writer SHM_PATH [small]` (`-DDMW_HOSTILE`: `writer SHM_PATH CASE`).
 `src/desktop-integration/macos-bridge/run.sh` writes under a fresh `build-macos/gui/run.*` directory per run and deletes nothing.
+
+## x86_64 guests on the private libSystem (`tests/mldr-macos/x86guest/`, `src/startup/mldr-macos/libsystem/libsystem_x86_64.s`)
+
+No new third-party code; the FEXCore pin is unchanged. Sources: the public Darwin x86_64 syscall convention
+(`syscall`, rax = 0x2000000 | BSD number, arguments rdi rsi rdx r10 r8 r9, carry flag plus errno in rax on failure),
+public x86-64 opcode encodings (the three-instruction start glue in `fex_host.cpp`), the public Mach-O and dyld start
+contract (argc, argv, envp, apple[] with `executable_path=`), and black-box runs on macOS 26.1 arm64. BSD numbers equal
+the arm64 ones (select 93 as the nanosleep carrier is the same call that arm64 uses); no Apple binary, disassembly or
+resource was read. `libsystem_x86_64.s`, `libSystem_x86_64.tbd`, `tests/mldr-macos/x86guest/*` are our own text, GPL-3.0-only.
+`strip_dep.py` already accepts any thin 64-bit Mach-O (header magic only), so it needed no change for x86_64.
+
+Findings (checked by `tests/mldr-macos/x86guest/run.sh`):
+- The x86_64 classic binder opcodes are the arm64 ones; the differences are in the mapper rows, not the opcodes. ld64 puts
+  stub pointers in `__DATA_CONST,__got` (read-only after binding, `SG_READ_ONLY`), with `-bind_at_load` there are no
+  lazy binds and `dyld_stub_binder` is only a bound import. The binder writes guest memory at `host_base + guest address`
+  and re-protects through gmem (4K pages, X never reaches the host) for the x86_64-fex row.
+- Guests are PIE: the mapper slides them to 34 GiB and libSystem to 35 GiB (guest addresses); rebases are mandatory (a
+  skipped rebase crashes the io guest). Segment alignment is 4K, a 16K host page holds up to four guest segments.
+- FEX's JIT call/return predictor needs `State.callret_sp` set (FEX's ThreadManager starts it a quarter into the stack);
+  the first harness left it 0, which only showed once a guest executed `call`.
+- Harness limits: the fd policy is bookkeeping, not a boundary. Guest fds are the stdio fds plus fds the guest opened
+  (a static table of 256); `open` paths are unrestricted, so the guest can reach an inherited host fd as `/dev/fd/3`.
+  Flat guests keep the old surface (exit, write, mprotect); the rest is for Mach-O guests. mmap hands out addresses from
+  a bump area (no reuse): 4K aligned, 16K aligned and rounded for MAP_SHARED (gmem maps shared files in whole host pages).
+  MAP_FIXED checks the file offset and alignment before it replaces the old range, and X never reaches the host, so no
+  later gmem refusal besides host resource errors. W+X is refused. mprotect rounds a length up to 4K and accepts 0. A
+  pointer into an in-window page gmem has not mapped (or lacks the access) gives EFAULT. Out-of-window or wrapping
+  ranges exit 70: that is the window check, not a length clamp; length 0 never looks at the pointer. `select` is accepted
+  only as a pure timeout; everything else exits 70. This is a compatibility layer, not a sandbox (JIT stores are unchecked).
+- differential against the host libSystem builds of the same sources runs only with `RUN_X86_ROSETTA=1` and an installed Rosetta
+  (used here only as a reference oracle); the default run skips it with a loud message.

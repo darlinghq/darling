@@ -166,3 +166,4 @@ if python3 -I "$HERE/regions.py" "$OUT/sleep.err" "$OUT/regions_bad.txt" "$OUT/l
 cmp -s -n 4096 "$OUT/guest_lib.bin" "$OUT/lib2/libSystem.B.dylib" || fail "the guest's libSystem page differs from an independent build of our dylib"
 echo "  ok: the first page of the guest's libSystem equals a second build of our dylib; a planted foreign region is rejected"
 echo "x86guest OK"
+echo "mutation probes (slow, run separately): FEX_OUT=$FEX_OUT python3 -I tests/mldr-macos/x86guest/probes.py"
