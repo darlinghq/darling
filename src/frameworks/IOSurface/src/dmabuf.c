@@ -22,6 +22,7 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <elfcalls.h>
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
 
@@ -55,6 +56,35 @@ static int (*host_open)(const char* path, int flags, unsigned int mode);
 static int g_udmabuf = -1;
 static bool g_available;
 
+static void resolveHostOpen(void)
+{
+	if (_elfcalls != NULL)
+	{
+		void* libc = _elfcalls->dlopen("libc.so.6");
+		if (libc != NULL)
+			host_open = _elfcalls->dlsym(libc, "open");
+	}
+}
+
+static bool hostOpenAvailable(void)
+{
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
+	pthread_once(&once, resolveHostOpen);
+	return host_open != NULL;
+}
+
+int _IOSurfaceReopenMemory(int fd)
+{
+	if (fd < 0 || !hostOpenAvailable())
+		return -1;
+
+	// A fileport sends a duplicate of the original file description.
+	// Reopen it so flock can serialize independently in each holder.
+	char path[40];
+	snprintf(path, sizeof(path), "/proc/self/fd/%d", fd);
+	return host_open(path, LINUX_O_RDWR | LINUX_O_CLOEXEC, 0);
+}
+
 static bool enabledInDefaults(void)
 {
 	bool enabled = true;
@@ -85,8 +115,7 @@ static void probe(void)
 	host_memfd_create = _elfcalls->dlsym(libc, "memfd_create");
 	host_fcntl = _elfcalls->dlsym(libc, "fcntl");
 	host_ioctl = _elfcalls->dlsym(libc, "ioctl");
-	host_open = _elfcalls->dlsym(libc, "open");
-	if (!host_memfd_create || !host_fcntl || !host_ioctl || !host_open)
+	if (!host_memfd_create || !host_fcntl || !host_ioctl || !hostOpenAvailable())
 		return;
 
 	// The host path: the device is not part of the prefix.
