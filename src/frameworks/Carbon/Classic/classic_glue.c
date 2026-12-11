@@ -72,7 +72,7 @@ void classic_glue_serve(const struct classic_glue *g, const struct classic_glue_
 /* ---- windows in the application's storage ---- */
 
 /* The WindowRecord of Inside Macintosh: Macintosh Toolbox Essentials, "The Window Record": a GrafPort and the fields after it. */
-enum { WINDOW_RECORD = 156, FIRST_ALIASES = 16, RECORD_WINDOW_KIND = 108, RECORD_REF_CON = 152 };
+enum { WINDOW_RECORD = 156, FIRST_ALIASES = 16, RECORD_WINDOW_KIND = 108, RECORD_NEXT_WINDOW = 144, RECORD_REF_CON = 152 };
 
 /* kind and ref_con are what the storage held when it was last copied from the window: a different value now is the application's write */
 static struct alias { void *storage, *window; uint16_t kind; uint32_t ref_con; } *aliases;
@@ -80,9 +80,20 @@ static unsigned alias_capacity;
 static const struct classic_alias_ops *alias_ops;
 unsigned classic_alias_count;
 
+/* The storage of the window that Darling's window says is behind it, so that a program that walks nextWindow meets the pointers it keeps */
+static void map_next_window(struct alias *a)
+{
+	uint8_t *next_at = (uint8_t *)a->storage + RECORD_NEXT_WINDOW;
+	void *storage = classic_alias_storage((void *)(uintptr_t)classic_get32(next_at));
+
+	if (storage)
+		classic_put32(next_at, (uint32_t)(uintptr_t)storage);
+}
+
 static void copy_record(struct alias *a)
 {
 	memcpy(a->storage, a->window, WINDOW_RECORD);
+	map_next_window(a);
 	a->kind = classic_get16((const uint8_t *)a->storage + RECORD_WINDOW_KIND);
 	a->ref_con = classic_get32((const uint8_t *)a->storage + RECORD_REF_CON);
 }

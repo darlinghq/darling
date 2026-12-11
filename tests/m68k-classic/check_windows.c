@@ -14,7 +14,7 @@
 #include "classic_test.h"
 #include "classic_windows.h"
 
-enum { LOW_AT = 0x30000000, RECORD = 156, KIND = 108, HILITED = 111, REF_CON = 152, EVENT = 16, UPDATE_EVT = 6, ACTIVATE_EVT = 8, MOUSE_DOWN_EVT = 1 };
+enum { LOW_AT = 0x30000000, RECORD = 156, KIND = 108, HILITED = 111, NEXT = 144, REF_CON = 152, EVENT = 16, UPDATE_EVT = 6, ACTIVATE_EVT = 8, MOUSE_DOWN_EVT = 1 };
 
 static uint8_t *low;
 static size_t low_used;
@@ -345,6 +345,20 @@ int main(void)
 	classic_alias_before();
 	CHECK("before: a write after a sync is seen", seen.ref_con_calls == 2 && (uint32_t)seen.ref_con == 0x12345679u);
 
+	/* nextWindow: the window behind is named by its storage, when it has one */
+	classic_put32(w1 + NEXT, g(w3));
+	classic_alias_sync();
+	CHECK("nextWindow: a window with a storage behind is the storage", classic_get32(s1 + NEXT) == g(s3) && classic_get32(w1 + NEXT) == g(w3));
+	classic_put32(w1 + NEXT, g(w2));
+	classic_alias_sync();
+	CHECK("nextWindow: a window with no storage behind is itself", classic_get32(s1 + NEXT) == g(w2));
+	classic_put32(w1 + NEXT, 0);
+	classic_alias_sync();
+	CHECK("nextWindow: nothing behind is NIL", classic_get32(s1 + NEXT) == 0);
+	classic_put32(w1 + NEXT, g(w3));
+	classic_alias_sync();
+	classic_alias_before();
+	CHECK("nextWindow: the mapping is not an application write", seen.kind_calls == 1 && seen.ref_con_calls == 2);
 	classic_DisposeWindow(w1);
 
 	/* CloseWindow */
