@@ -294,6 +294,20 @@ int main(void)
 	xvp.ioNamePtr = volName;
 	xvp.ioVRefNum = vRef;
 	CHECK(PBXGetVolInfoSync(&xvp) == noErr && xvp.ioVTotalBytes > 0 && xvp.ioVFreeBytes <= xvp.ioVTotalBytes);
+	// GUESS: a partial pathname (no colon) that is not a volume name, with a valid volume reference number, gives that volume's information;
+	// without a volume reference number it is an unknown volume
+	Str255 folderName;   // the call writes the volume name into the name it is given
+	memset(&hpb, 0, sizeof(hpb));
+	memcpy(folderName, "\pNoSuchFolder", 14);
+	hpb.volumeParam.ioNamePtr = folderName;
+	hpb.volumeParam.ioVRefNum = vRef;
+	hpb.volumeParam.ioVolIndex = -1;
+	CHECK(PBHGetVInfoSync(&hpb) == noErr && hpb.volumeParam.ioVAlBlkSiz > 0);
+	memset(&hpb, 0, sizeof(hpb));
+	memcpy(folderName, "\pNoSuchFolder", 14);
+	hpb.volumeParam.ioNamePtr = folderName;
+	hpb.volumeParam.ioVolIndex = -1;
+	CHECK(PBHGetVInfoSync(&hpb) == nsvErr);
 	memset(&hpb, 0, sizeof(hpb));
 	hpb.volumeParam.ioVolIndex = 50;
 	CHECK(PBHGetVInfoSync(&hpb) == nsvErr);

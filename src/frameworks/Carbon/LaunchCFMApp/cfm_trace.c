@@ -240,7 +240,7 @@ static void describe_names(const char *name, const uint32_t gpr[8], char *out, s
 	/* the parameter-block calls whose block names a file (the others name an open file by its reference number, and the bytes of
 	   ioNamePtr are something else) */
 	if (kind == NAME_NONE && strncmp(name, "PB", 2) == 0 && (strstr(name, "Open") || strstr(name, "Create") ||
-		strstr(name, "Delete") || strstr(name, "FInfo") || strstr(name, "CatInfo") || strstr(name, "MakeFSSpec")) &&
+		strstr(name, "Delete") || strstr(name, "FInfo") || strstr(name, "CatInfo") || strstr(name, "MakeFSSpec") || strstr(name, "VInfo")) &&
 		(strstr(name, "Sync") || strstr(name, "Async")) && gpr[0] != 0 && !strstr(name, "OpenFork") && readable(gpr[0], 52))
 		kind = NAME_PARAM_BLOCK;
 	if (kind == NAME_NONE)
@@ -264,6 +264,12 @@ static void describe_names(const char *name, const uint32_t gpr[8], char *out, s
 		break;
 	}
 	read_pascal(text, sizeof text, namep);
+	if (strstr(name, "VInfo") && readable(gpr[0], 30)) {
+		/* a volume call: the volume index (the word at offset 28 of the block) says how the volume is named */
+		b = (const unsigned char *)(uintptr_t)gpr[0];
+		snprintf(out, cap, " name=\"%s\" vRefNum=%d volIndex=%d", text, (int)vref, (int)(int16_t)((b[28] << 8) | b[29]));
+		return;
+	}
 	snprintf(out, cap, " name=\"%s\" vRefNum=%d dirID=%u", text, (int)vref, dir);
 }
 

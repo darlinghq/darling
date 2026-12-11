@@ -1825,9 +1825,24 @@ static bool isApplicationMenu(MenuRef menu)
 	return menu == (apple ? apple : first);
 }
 
+// A classic application's Apple menu is its own: the Menu Manager of the classic Mac OS adds nothing to it, and the program
+// puts the desk accessories in it itself with AddResMenu(menu, 'DRVR') (Inside Macintosh volume I and Macintosh Toolbox
+// Essentials, Menu Manager, "The Apple Menu"). It quits through its own Quit item, in its File menu.
+static bool g_classicAppleMenu;
+
+void _HIMenuSetClassicAppleMenu(Boolean classic)
+{
+	lockMenus();
+	g_classicAppleMenu = classic;
+	unlockMenus();
+}
+
 static ItemCount systemItemsOf(MenuRef menu, const struct SystemItem** out)
 {
-	if (!isApplicationMenu(menu))
+	lockMenus();
+	bool classic = g_classicAppleMenu;
+	unlockMenus();
+	if (classic || !isApplicationMenu(menu))
 		return 0;
 
 	lockMenus();

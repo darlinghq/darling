@@ -56,6 +56,7 @@ bool _HIWindowIsCompositing(WindowRef window);
 // Content size and origin on the screen (the origin of the top left of the content)
 CGRect _HIWindowGetContentRect(WindowRef window);
 bool _HIWindowControlsActive(WindowRef window);
+SInt16 _HIWindowPortDepth(WindowRef window);
 bool _HIWindowIsShown(WindowRef window);
 // The height of what the frame of the window has above its content (the title bar)
 CGFloat _HIWindowStructureTop(WindowRef window);

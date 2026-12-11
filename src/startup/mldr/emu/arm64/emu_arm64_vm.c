@@ -12,6 +12,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/syscall.h>
+#include <sys/uio.h>
 #include <unistd.h>
 
 struct emu_arm64_region {
@@ -109,17 +110,23 @@ static bool register_locked(struct emu_arm64_vm* vm, uintptr_t start, size_t siz
 	return true;
 }
 
-static bool access_locked(const struct emu_arm64_vm* vm, uintptr_t address, size_t size, int prot)
+static size_t accessible_prefix(const struct emu_arm64_vm* vm, uintptr_t start, size_t size, int prot)
 {
-	if (size > UINTPTR_MAX - address)
-		return false;
-	const uintptr_t end = address + size;
+	if (size > UINTPTR_MAX - start)
+		return 0;
+	uintptr_t address = start;
+	const uintptr_t end = start + size;
 	for (size_t i = first_overlap(vm, address); address < end; ++i) {
 		if (i == vm->count || vm->regions[i].start > address || (vm->regions[i].prot & prot) != prot)
-			return false;
+			return address - start;
 		address = vm->regions[i].end;
 	}
-	return true;
+	return size;
+}
+
+static bool access_locked(const struct emu_arm64_vm* vm, uintptr_t address, size_t size, int prot)
+{
+	return accessible_prefix(vm, address, size, prot) == size;
 }
 
 static bool page_span(uintptr_t start, size_t* size)
@@ -382,6 +389,60 @@ bool emu_arm64_vm_read(struct emu_arm64_vm* vm, uintptr_t address, void* data, s
 		memcpy(data, (const void*)address, size);
 	unlock_vm(vm);
 	return allowed;
+}
+
+long emu_arm64_vm_read_vectors(struct emu_arm64_vm* vm, const struct iovec* local, size_t local_count,
+	const struct iovec* remote, size_t remote_count, size_t limit)
+{
+	size_t li = 0, ri = 0, lo = 0, ro = 0;
+	long copied = 0;
+	lock_vm(vm, true);
+	while (li < local_count && ri < remote_count && limit) {
+		const size_t local_remaining = local[li].iov_len - lo;
+		const size_t remote_remaining = remote[ri].iov_len - ro;
+		if (!local_remaining) {
+			++li;
+			lo = 0;
+			continue;
+		}
+		if (!remote_remaining) {
+			++ri;
+			ro = 0;
+			continue;
+		}
+		size_t size = local_remaining < remote_remaining ? local_remaining : remote_remaining;
+		if (size > limit)
+			size = limit;
+		const uintptr_t destination = (uintptr_t)local[li].iov_base + lo;
+		const uintptr_t source = (uintptr_t)remote[ri].iov_base + ro;
+		const size_t writable = accessible_prefix(vm, destination, size, PROT_WRITE);
+		const size_t readable = accessible_prefix(vm, source, size, PROT_READ);
+		const size_t available = writable < readable ? writable : readable;
+		if (!available) {
+			if (!copied)
+				copied = -EFAULT;
+			break;
+		}
+
+		// Keep the checked guest mappings installed for the duration of the
+		// kernel copy. It can still fault on the backing store after the check.
+		const struct iovec dst = {(void*)destination, available};
+		const struct iovec src = {(void*)source, available};
+		const long result = syscall(SYS_process_vm_readv, getpid(), &dst, 1UL, &src, 1UL, 0UL);
+		if (result < 0) {
+			if (!copied)
+				copied = -errno;
+			break;
+		}
+		copied += result;
+		if ((size_t)result < size)
+			break;
+		limit -= size;
+		lo += size;
+		ro += size;
+	}
+	unlock_vm(vm);
+	return copied;
 }
 
 int emu_arm64_vm_read_string(struct emu_arm64_vm* vm, uintptr_t address, char* data, size_t capacity)
