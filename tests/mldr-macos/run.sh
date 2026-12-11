@@ -1,7 +1,8 @@
 #!/bin/bash
 # Build and test the unified Mach-O mapper (src/startup/mldr-macos/macho_map.c) for arm64 and x86_64,
-# then the in-launcher binder (binder_run.sh, mutation probes in binder_probes.py) and the private
-# libSystem (libsystem_run.sh, probes in libsystem_probes.sh).
+# then the in-launcher binder (binder_run.sh, mutation probes in binder_probes.py), the private
+# libSystem (libsystem_run.sh, probes in libsystem_probes.sh) and the i386 and x86_64-fex guest rows
+# (map32_run.sh, mutation probes in map32_probes.py).
 # Output goes to $OUT (default build-macos/tests). MACHO_MAP_DIR overrides the mldr source dir
 # (used to run mutation probes against a scratch copy). The x86_64 half needs Rosetta and runs only with RUN_X86_ROSETTA=1.
 set -euo pipefail
@@ -152,6 +153,8 @@ run_arch arm64
 run_binder
 . "$HERE/libsystem_run.sh"
 run_libsystem
+. "$HERE/map32_run.sh"
+run_map32
 if [ "${RUN_X86_ROSETTA:-0}" = "1" ]; then
 	arch -x86_64 /usr/bin/true 2> /dev/null || { echo "FAIL: RUN_X86_ROSETTA=1 but Rosetta is not installed"; exit 7; }
 	run_arch x86_64
@@ -159,4 +162,4 @@ if [ "${RUN_X86_ROSETTA:-0}" = "1" ]; then
 else
 	echo "mapper OK (arm64 only; x86_64 mapper tests skipped, set RUN_X86_ROSETTA=1)"
 fi
-echo "mutation probes (slow, run separately): python3 -I tests/mldr-macos/binder_probes.py; python3 -I tests/mldr-macos/gmem_probes.py"
+echo "mutation probes (slow, run separately): python3 -I tests/mldr-macos/binder_probes.py; python3 -I tests/mldr-macos/gmem_probes.py; python3 -I tests/mldr-macos/map32_probes.py"
