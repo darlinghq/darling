@@ -106,6 +106,10 @@ add_test(NAME classic_relstring COMMAND test_classic_relstring)
 add_test(NAME classic_dispatch_array COMMAND ${Python3_EXECUTABLE} -I ${CLASSIC_ROOT}/tools/classic-dispatch/regen.py --check)
 set_tests_properties(classic_dispatch_array PROPERTIES SKIP_RETURN_CODE 77)
 
+# The committed bytes of the CFM-68K fixture (tests/m68k-classic/cfm68k/prebuilt, which CI loads because it has no m68k-elf
+# binutils) still match the sources they were assembled from.
+add_test(NAME classic_cfm68k_prebuilt COMMAND ${Python3_EXECUTABLE} -I ${CLASSIC_ROOT}/tests/m68k-classic/cfm68k/check_prebuilt.py)
+
 # The generated trap glue (plan task G2): the glue of the traps trap-status.tsv serves with a Darling function. It calls
 # those functions by name and leaves them undefined; the tests link mocks, the ppc slice links Carbon.
 # classic_glue_mocks.c holds weak stand-ins of every Darling function the glue calls (a test's own definition replaces one), and the

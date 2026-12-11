@@ -12,6 +12,13 @@ It prints `PASS` after assembling the 68k sources (`tools/m68k-toolchain`), writ
 building the resource fork with Darling's Rez (`common/rez.sh`), and running `check_structure.py`, the libpef round trip
 `roundtrip.c` and `test_mutations.py`. Running the application needs C2, C3, C6, L5 and the engine, and is not part of it.
 
+`prebuilt/` holds the four assembled 68k blobs (`segloader.bin code0.bin seg1.bin seg2.bin`) because CI has no m68k-elf
+binutils or Rez; the engine tests of C3 load them and run `gen_container.py` over `segloader.bin`. They are built from the
+sources here and nothing else. `prebuilt/SOURCES.sha256` records the sha256 of those sources and of the blobs, and
+`prebuilt/TOOLCHAIN` the binutils that assembled them; ctest `classic_cfm68k_prebuilt` fails when either side changes
+alone. After editing `segloader.s`, `code0.s`, `seg1.s`, `seg2.s` or `cfm68k.inc`, run `build.sh --update-prebuilt` and
+commit `prebuilt/`; `build.sh --check-prebuilt` recompiles and `cmp`s them (needs the binutils only).
+
 ## What the fixture is
 
 | Resource | Content | RT |
