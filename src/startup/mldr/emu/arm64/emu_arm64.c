@@ -21,6 +21,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/epoll.h>
 #include <sys/mman.h>
 #include <sys/random.h>
@@ -1017,6 +1018,8 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 	case 9: // lgetxattr
 	case 10: // fgetxattr
 		return file_getxattr(x);
+	case 23: // dup
+		return io_result(dup((int)x[0]));
 	case 24: // dup3
 		return io_result(syscall(SYS_dup3, (int)x[0], (int)x[1], (int)x[2]));
 	case 19: // eventfd2
@@ -1035,6 +1038,16 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 		default:
 			return -ENOSYS;
 		}
+	case 29: { // ioctl
+		if ((uint32_t)x[1] != FIONREAD)
+			return -ENOSYS;
+		// Linux FIONREAD returns an int in both the AArch64 and host ABIs.
+		int available;
+		const long result = io_result(ioctl((int)x[0], FIONREAD, &available));
+		if (result == 0 && !emu_arm64_vm_write(&guest_vm, x[2], &available, sizeof(available)))
+			return -EFAULT;
+		return result;
+	}
 	case 56: { // openat
 		char path[PATH_MAX];
 		int error = emu_arm64_vm_read_string(&guest_vm, x[1], path, sizeof(path));
