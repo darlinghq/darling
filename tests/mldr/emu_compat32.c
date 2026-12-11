@@ -293,6 +293,7 @@ struct thread_arg {
 	uint32_t tsd;
 	uint32_t result;
 	void* block;
+	pthread_barrier_t* alive;
 };
 
 static void* thread_main(void* p)
@@ -305,6 +306,8 @@ static void* thread_main(void* p)
 	a->block = t_expected_block;
 	const uint32_t loop[3] = { STUB(NR_BLOCK), 50000, 0x1234 };
 	a->result = (r == 0x1235 + 0x1234) ? call32(g32_loop_calls, loop, 3) : 0xffffffffu;
+	// a thread's block is unmapped when it exits, and a later thread could map its own at the same address
+	pthread_barrier_wait(a->alive);
 	return NULL;
 }
 
@@ -313,8 +316,10 @@ static void test_threads(void)
 	enum { N = 4 };
 	pthread_t th[N];
 	struct thread_arg args[N];
+	pthread_barrier_t alive;
+	pthread_barrier_init(&alive, NULL, N);
 	for (int i = 0; i < N; i++) {
-		args[i] = (struct thread_arg){ .tsd = low_page() };
+		args[i] = (struct thread_arg){ .tsd = low_page(), .alive = &alive };
 		pthread_create(&th[i], NULL, thread_main, &args[i]);
 	}
 	int ok = 1, distinct = 1;
@@ -324,8 +329,10 @@ static void test_threads(void)
 		for (int j = 0; j < i; j++)
 			distinct &= args[i].block != args[j].block;
 	}
+	pthread_barrier_destroy(&alive);
 	check(ok, "4 threads in guest code at once each keep their own %gs");
-	check(distinct && g_block_mismatches == 0, "each thread finds its own block through %fs");
+	check(distinct, "each of the 4 threads has its own block");
+	check(g_block_mismatches == 0, "each thread finds its own block through %fs");
 }
 
 static void test_fork_exec(void)
