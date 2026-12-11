@@ -33,7 +33,7 @@ done
 LD=$B/src/external/cctools-port/cctools/ld64/src/x86_64-apple-darwin20-ld
 F=$ROOT/System/Library/Frameworks
 
-for name in foundation_constant_string_fragile foundation_handler2_fragile foundation_legacy_locale_keys libsystem_kernel_legacy_select foundation_enumerator_mutation quicktime_enter_movies preferencepanes_legacy_abi imageio_source_nil_data; do
+for name in foundation_constant_string_fragile foundation_handler2_fragile foundation_legacy_locale_keys libsystem_kernel_legacy_select foundation_enumerator_mutation quicktime_enter_movies preferencepanes_legacy_abi imageio_source_nil_data imageio_tiff_premultiplied_rgba; do
 	src=$S/tests/src/$name.m
 	[ -f "$src" ] || src=$S/tests/src/$name.c
 	# the framework a test is about, besides Cocoa
