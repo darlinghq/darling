@@ -1,13 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# regions.py HARNESS_STDERR REGIONS LLDB_OUT: the guest window holds only our images, stack and glue; no host module is in it.
+# regions.py HARNESS_STDERR REGIONS LLDB_OUT [i386]: the guest window holds only our images, stack and glue; no host module is in it.
 # Blind spot: lldb shows PROT_NONE like a hole ('---').
 import re, sys
 err, regions, lldb = (open(p).read() for p in sys.argv[1:4])
 W = int(re.search(r'fex_host: window (0x[0-9a-f]+)', err).group(1), 16)
-SIZE = 1 << 36
+i386 = len(sys.argv) > 4 and sys.argv[4] == 'i386'
+SIZE = 1 << (32 if i386 else 36)
 spans = {n: (int(a, 16), int(b, 16)) for n, a, b in re.findall(r'fex_host: span (\w+) (0x[0-9a-f]{16}) (0x[0-9a-f]{16})', err)}
 assert set(spans) == {'exe', 'libsystem'}, 'harness did not report both spans: %r' % err
-own = dict(spans, stack=(0x200000000, 0x200100000), glue=(0x1f0000000, 0x1f0001000))
+own = dict(spans, stack=(0xb0000000, 0xb0100000), glue=(0x7f000000, 0x7f001000)) if i386 else \
+    dict(spans, stack=(0x200000000, 0x200100000), glue=(0x1f0000000, 0x1f0001000))
 own = {n: (W + a & ~0x3fff, (W + b + 0x3fff) & ~0x3fff) for n, (a, b) in own.items()}
 regs = [(int(a, 16), int(b, 16), p) for a, b, p in re.findall(r'^\[0x([0-9a-f]+)-0x([0-9a-f]+)\) (\S+)', regions, re.M)]
 assert len(regs) > 20, 'suspiciously short listing'
