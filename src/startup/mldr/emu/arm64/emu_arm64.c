@@ -765,6 +765,83 @@ static long guest_futex(const uint64_t* x)
 	}
 }
 
+struct arm64_exec_vector {
+	char** entries;
+	size_t count;
+};
+
+static void free_exec_vector(struct arm64_exec_vector* vector)
+{
+	for (size_t i = 0; i < vector->count; ++i)
+		free(vector->entries[i]);
+	free(vector->entries);
+}
+
+static long copy_exec_vector(uintptr_t address, char* scratch, size_t max_string,
+	size_t* remaining, struct arm64_exec_vector* vector)
+{
+	size_t capacity = 0;
+	if (!address)
+		return 0;
+	for (;;) {
+		uintptr_t item;
+		if (!emu_arm64_vm_read(&guest_vm, address, &item, sizeof(item), false))
+			return -EFAULT;
+		if (!item)
+			return 0;
+		if (*remaining <= sizeof(item))
+			return -E2BIG;
+		size_t limit = *remaining - sizeof(item);
+		if (limit > max_string)
+			limit = max_string;
+		const int error = emu_arm64_vm_read_string(&guest_vm, item, scratch, limit);
+		if (error)
+			return error == -ENAMETOOLONG ? -E2BIG : error;
+		if (vector->count + 1 >= capacity) {
+			const size_t new_capacity = capacity ? capacity * 2 : 16;
+			char** entries = realloc(vector->entries, new_capacity * sizeof(*entries));
+			if (!entries)
+				return -ENOMEM;
+			vector->entries = entries;
+			capacity = new_capacity;
+		}
+		const size_t bytes = strlen(scratch) + 1;
+		char* entry = malloc(bytes);
+		if (!entry)
+			return -ENOMEM;
+		memcpy(entry, scratch, bytes);
+		vector->entries[vector->count++] = entry;
+		vector->entries[vector->count] = NULL;
+		*remaining -= sizeof(item) + bytes;
+		address += sizeof(item);
+	}
+}
+
+static long exec_guest(const uint64_t* x)
+{
+	char path[PATH_MAX];
+	const int error = emu_arm64_vm_read_string(&guest_vm, x[0], path, sizeof(path));
+	if (error)
+		return error;
+	const size_t max_string = 32 * (size_t)getpagesize();
+	// Linux caps the argument and environment area at three quarters of its
+	// 8 MiB stack limit. The host still applies the current stack rlimit.
+	size_t remaining = 6 * 1024 * 1024;
+	char* scratch = malloc(max_string);
+	if (!scratch)
+		return -ENOMEM;
+	struct arm64_exec_vector argv = {0}, envp = {0};
+	long result = copy_exec_vector(x[1], scratch, max_string, &remaining, &argv);
+	if (!result)
+		result = copy_exec_vector(x[2], scratch, max_string, &remaining, &envp);
+	free(scratch);
+	if (!result)
+		result = emu_arm64_signal_exec(&current_thread->signals, path, argv.entries, envp.entries);
+	free_exec_vector(&envp);
+	free_exec_vector(&argv);
+	return result;
+}
+
 static long linux_syscall(struct darling_emu_arm64_state* state)
 {
 	// AArch64 Linux UAPI uses asm-generic/unistd.h. Arguments and result
@@ -919,6 +996,8 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 		return socket_message(x, x[8] == 212);
 	case 215: // munmap
 		return emu_arm64_vm_unmap(&guest_vm, x[0], x[1]);
+	case 221: // execve
+		return exec_guest(x);
 	case 222: // mmap
 		return emu_arm64_vm_map(&guest_vm, x[0], x[1], x[2], x[3], x[4], x[5]);
 	case 226: // mprotect
@@ -1129,7 +1208,11 @@ static struct darling_emu_arm64_exit run_guest(struct darling_emu_arm64_state* s
 				!emu_arm64_signal_set_mask(&thread->signals, mask))
 				return (struct darling_emu_arm64_exit) { DARLING_EMU_ARM64_READ_FAULT, 0, state->sp };
 		} else {
-			state->x[0] = linux_syscall(state);
+			const long result = linux_syscall(state);
+			if (state->x[8] == 221 && result == -EINTR)
+				state->pc = stop.address;
+			else
+				state->x[0] = result;
 		}
 	}
 }
