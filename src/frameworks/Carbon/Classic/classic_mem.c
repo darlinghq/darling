@@ -733,7 +733,7 @@ static void **rh_new_handle(void *ctx, long size)
 		classic_zone_set_flags(m->zone, h, CLASSIC_FLAG_LOCKED, CLASSIC_FLAG_LOCKED);
 	sync_zone(m);
 	pthread_mutex_unlock(&record_lock);
-	return h ? cg_host(m->env, h) : NULL;
+	return h ? (void **)cg_host(m->env, h) : NULL;
 }
 
 static long rh_set_handle_size(void *ctx, void **h, long size)
