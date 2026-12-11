@@ -287,6 +287,12 @@ QDErr NewGWorldFromPtr(GWorldPtr *offscreenGWorld, UInt32 PixelFormat, const Rec
 void DisposeGWorld(GWorldPtr offscreenGWorld);
 PixMapHandle GetGWorldPixMap(GWorldPtr offscreenGWorld);
 PixMapHandle GetPortPixMap(CGrafPtr port);
+#ifndef __LP64__
+/* A colour graphics port of the size of the main screen, which DisposePort disposes of */
+CGrafPtr CreateNewPort(void);
+void DisposePort(CGrafPtr port);
+GrafPtr GetQDGlobalsThePort(void);
+#endif
 Boolean LockPixels(PixMapHandle pm);
 void UnlockPixels(PixMapHandle pm);
 Ptr GetPixBaseAddr(PixMapHandle pm);
@@ -454,6 +460,31 @@ void SetCursor(const struct Cursor *crsr);
 struct Cursor *GetQDGlobalsArrow(struct Cursor *arrow);
 void ShieldCursor(const Rect *shieldRect, Point offsetPt);
 CursHandle GetCursor(short cursorID);
+
+/* Colour cursors (32-bit only): a pixel map with a mask, and the black and white form for screens of one bit */
+#pragma pack(push, 2)
+struct CCrsr {
+	short crsrType;           /* 0x8001 for a colour cursor */
+	PixMapHandle crsrMap;
+	Handle crsrData;
+	Handle crsrXData;
+	short crsrXValid;
+	Handle crsrXHandle;
+	Bits16 crsr1Data;
+	Bits16 crsrMask;
+	Point crsrHotSpot;
+	SInt32 crsrXTable;
+	SInt32 crsrID;
+};
+#pragma pack(pop)
+typedef struct CCrsr CCrsr;
+typedef CCrsr *CCrsrPtr;
+typedef CCrsrPtr *CCrsrHandle;
+#ifndef __LP64__
+CCrsrHandle GetCCursor(short crsrID);
+void SetCCursor(CCrsrHandle cCrsr);
+void DisposeCCursor(CCrsrHandle cCrsr);
+#endif
 
 /* Graphics devices: the screens and the device of an offscreen world */
 GDHandle GetMainDevice(void);

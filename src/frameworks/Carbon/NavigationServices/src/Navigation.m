@@ -699,4 +699,55 @@ OSErr NavPutFile(const AEDesc* defaultLocation, NavReplyRecord* reply, const Nav
 	return runChooser(kNavChooseSave, defaultLocation, reply, dialogOptions, eventProc, NULL, NULL, callBackUD);
 }
 
+
+// The routines of the UPP macros of Navigation.h, for programs that call them as functions
+#undef NewNavEventUPP
+#undef DisposeNavEventUPP
+#undef InvokeNavEventUPP
+#undef NewNavPreviewUPP
+#undef DisposeNavPreviewUPP
+#undef NewNavObjectFilterUPP
+#undef DisposeNavObjectFilterUPP
+NavEventUPP NewNavEventUPP(NavEventProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+void DisposeNavEventUPP(NavEventUPP userUPP)
+{
+}
+
+void InvokeNavEventUPP(NavEventCallbackMessage callBackSelector, NavCBRecPtr callBackParms, void* callBackUD, NavEventUPP userUPP)
+{
+	userUPP(callBackSelector, callBackParms, callBackUD);
+}
+
+NavPreviewUPP NewNavPreviewUPP(NavPreviewProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+void DisposeNavPreviewUPP(NavPreviewUPP userUPP)
+{
+}
+
+Boolean InvokeNavPreviewUPP(NavCBRecPtr callBackParms, void* callBackUD, NavPreviewUPP userUPP)
+{
+	return userUPP(callBackParms, callBackUD);
+}
+
+NavObjectFilterUPP NewNavObjectFilterUPP(NavObjectFilterProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+void DisposeNavObjectFilterUPP(NavObjectFilterUPP userUPP)
+{
+}
+
+Boolean InvokeNavObjectFilterUPP(AEDesc* theItem, void* info, void* callBackUD, NavFilterModes filterMode, NavObjectFilterUPP userUPP)
+{
+	return userUPP(theItem, info, callBackUD, filterMode);
+}
+
 #endif

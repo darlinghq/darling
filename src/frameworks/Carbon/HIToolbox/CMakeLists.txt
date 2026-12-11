@@ -48,6 +48,9 @@ add_framework(HIToolbox
 		src/MenusFonts.c
 		src/MenuTracking.m
 		src/MouseTracking.c
+		src/NotificationManager.c
+		src/LowMemToolbox.c
+		src/WindowsLowLevel.c
 		src/HITheme.c
 		src/constants.c
 
@@ -77,7 +80,7 @@ if (DARLING_PPC)
 			CarbonEventQueue.c CarbonEventLoop.c CarbonEventStream.c CarbonEvents.c CarbonEventTargets.c
 			CarbonApplicationEvents.c MacWindows.c ClassicScreen.c ClassicText.c TextInputSources.c TextServices.c IBCarbonRuntime.c IBCarbonNib.c
 			IBCarbonWindows.c Controls.c Dialogs.c TextEdit.c Menus.c MenusClassic.c MenusFonts.c MenuTracking.m
-			MouseTracking.c HITheme.c constants.c)
+			MouseTracking.c NotificationManager.c LowMemToolbox.c WindowsLowLevel.c HITheme.c constants.c)
 		list(APPEND hit_ppc_sources "${hit_ppc_mirror}/${source}")
 	endforeach ()
 	darling_ppc_mirror(hitoolbox_ppc_mirror_target "${CMAKE_CURRENT_SOURCE_DIR}/src" "${hit_ppc_mirror}"
