@@ -124,7 +124,9 @@ No Apple disassembly, binary or resource is used. The Xcode `ld` is run once as 
 
 No Apple binary was disassembled and no debugger was attached to one. No xnu source or header was opened during
 this task (the xnu submodule is not checked out); the public SDK headers were grepped once and contain no
-`mach_msg2`. (The toolchain section's "SDK headers were not read" concerns the cross toolchain.)  How each constant was obtained, all verified on macOS 26.1 arm64 by calling the kernel:
+`mach_msg2`. (The toolchain section's "SDK headers were not read" concerns the cross toolchain.) The host-side tools
+(`miniserver`, `e2_hostclient`, `e2_subset`, `capture`) compile against the SDK's `<mach/mach.h>` and
+`<servers/bootstrap.h>`: compiled against, nothing copied. How each constant was obtained, all verified on macOS 26.1 arm64 by calling the kernel:
 - Mach trap numbers (`mach_raw.h`): written from general knowledge of the public XNU numbering (numbers are facts),
   each then confirmed by a call that behaved as that trap should; unprobed ones are not listed.
 - `mach_msg2` (trap -47), its option bits `0x400000000` / `0x200000000` / `0x1000000000` and the register layout:
@@ -132,4 +134,10 @@ this task (the xnu submodule is not checked out); the public SDK headers were gr
   trial against the kernel (sends that were killed, sends that worked, bytes that arrived). Our own structs and names.
 - MIG ids 3409, 3410, 3418, 200: recalled from the public task and host MIG ordering, confirmed by reply ids,
   return codes and returned ports. Message layout (header, NDR, descriptors) is the documented public format.
+- Launchd lookup message (XPC wire format) and its reply: the request was observed from the bytes a public-API
+  client (`bootstrap_look_up` in host libSystem) sent to a port we served as its bootstrap port (`capture.c`: no
+  debugger, no disassembly). The reply layout was observed ad hoc by dumping launchd's answer to our own request;
+  it is consistent with the word scan in `lookup()`, and `capture.c` does not reproduce it. Type tags `0xf000 0x4000
+  0x3000 0x9000 0xa000 0xd000`, magic `0x40585043`, version 5 and routine id `0x400000cf` come from those bytes only.
+  Key ablation (`run.sh`) shows which request keys launchd needs.
 Reproduce nothing from Apple text: structs and comments here are ours.
