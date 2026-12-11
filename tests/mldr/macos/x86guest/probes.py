@@ -46,6 +46,7 @@ M = [
  ("harness: shared maps not 16K aligned", "host", "const uint64_t unit = shared ? GMEM_HOST_PAGE : GMEM_PAGE;", "const uint64_t unit = GMEM_PAGE;"),
  ("harness: MAP_FIXED does not replace the old page", "host", "    gmem_unmap(reinterpret_cast<uint64_t>(g_win) + at, len);\n", ""),
  ("harness: MAP_FIXED validates the offset after unmapping", "host", "  if (!(flags & kMapAnon) && (off < 0 || (off & static_cast<int64_t>(unit - 1)))) return EINVAL;\n", ""),
+ ("harness: MAP_FIXED unmaps before checking the fd", "host", "    if (!S_ISREG(st.st_mode)) return ENODEV;\n    if ((fl & O_ACCMODE) == O_WRONLY || ((flags & kMapShared) && (prot & 2) && (fl & O_ACCMODE) != O_RDWR)) return EACCES;\n", ""),
  ("harness: zero-length write checks the pointer", "host", "n = !a2 ? 0 : guest_ok(a1, a2, GMEM_PROT_READ) ? write(", "n = guest_ok(a1, a2, GMEM_PROT_READ) ? write("),
  ("harness: mprotect length 0 fails", "host", "        if (!plen) break;\n", ""),
  ("harness: mprotect length not rounded", "host", "const uint64_t plen = (a1 + GMEM_PAGE - 1) & ~(GMEM_PAGE - 1);", "const uint64_t plen = a1;"),

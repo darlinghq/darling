@@ -75,6 +75,16 @@ int main(int argc, char **argv)
 		if (mmap(p, 4096, 3, 0x1012, -1, 0) != p || p[0] != 0 || f[0] != 9) exit(42);
 		fin("fixed_ok: ok\n", 0);
 	}
+	if (is(m, "fixed_refused")) { /* a host-refused MAP_FIXED (read-only fd with a shared PROT_WRITE map; a directory) keeps the old page */
+		int fd = argc > 2 ? open(argv[2], 0) : -1, dd = open("/", 0);
+		char *b = mmap(0, 32768, 3, 0x1002, -1, 0);
+		if (fd < 3 || dd < 3 || (long)b == -1) exit(40);
+		char *q = (char *)(((unsigned long)b + 16383) & ~16383ul);
+		q[0] = 7;
+		if (mmap(q, 16384, 3, 0x11, fd, 0) != (void *)-1 || *__error() != 13 || q[0] != 7) exit(41);
+		if (mmap(q, 4096, 1, 0x12, dd, 0) != (void *)-1 || *__error() != 19 || q[0] != 7) exit(42);
+		fin("fixed_refused: kept\n", 0);
+	}
 	if (is(m, "fixed_fail")) { /* a refused MAP_FIXED leaves the old page alone (argv[2] is a readable file) */
 		int fd = argc > 2 ? open(argv[2], 0) : -1;
 		p = mmap(0, 4096, 3, 0x1002, -1, 0);

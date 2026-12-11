@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Runs an x86_64 or i386 guest through FEXCore's JIT on arm64 macOS; guest syscalls are Darwin (see mkguest.py).
-// Usage: fex_host [--mode i386|x86_64] [--libsystem DYLIB] [--alarm SECONDS] IMAGE [GUEST ARGS...]
-// IMAGE: flat x86_64 or Mach-O (gmem); an x86_64 Mach-O is bound against DYLIB and gets argv, a start vector and BSD syscalls.
+// Runs an x86_64 or i386 guest through FEXCore's JIT on arm64 macOS; usage and notes: PROVENANCE.md, "fex_host usage".
 // x86_64 is NOT a sandbox (loads and stores are unmasked); i386 is, within its guard space (see PROVENANCE.md).
 
 #include <FEXCore/Config/Config.h>
@@ -142,6 +140,13 @@ int guest_mmap(uint64_t addr, uint64_t len, uint64_t prot, uint64_t flags, int64
   int hfd = -1;
   if (!(flags & kMapAnon) && (hfd = host_fd(static_cast<uint64_t>(fd), 0)) < 0) return EBADF;
   if (!(flags & kMapAnon) && (off < 0 || (off & static_cast<int64_t>(unit - 1)))) return EINVAL;
+  if (hfd >= 0) { // what the host mmap would refuse for this fd, checked while the old range still exists
+    struct stat st;
+    int fl = fcntl(hfd, F_GETFL);
+    if (fl < 0 || fstat(hfd, &st) != 0) return EBADF;
+    if (!S_ISREG(st.st_mode)) return ENODEV;
+    if ((fl & O_ACCMODE) == O_WRONLY || ((flags & kMapShared) && (prot & 2) && (fl & O_ACCMODE) != O_RDWR)) return EACCES;
+  }
   uint64_t at = (g_mmap_next + unit - 1) & ~(unit - 1);
   if (flags & kMapFixed) {
     // Everything gmem could refuse is checked before the old mapping goes; X never reaches the host, so no W+X union.

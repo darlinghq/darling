@@ -137,6 +137,7 @@ nm_expect nullpath 0 "nullpath: EFAULT"
 nm_expect zerolen 0 "zerolen: ok" # length 0 with an out-of-window pointer is a no-op; huge lengths exit 70 (the window check)
 nm_expect mprot0 0 "mprot0: ok"
 nm_expect fixed_ok 0 "fixed_ok: ok"
+nm_expect fixed_refused 0 "fixed_refused: kept" "$OUT/in.txt"
 nm_expect fixed_fail 0 "fixed_fail: EINVAL kept" "$OUT/in.txt"
 rc=0; perl -e 'alarm 25; exec @ARGV' "$HOST" --libsystem "$LIB" "$G/neg" fd3 > /dev/null 2> "$OUT/o.err" 3> "$OUT/fd3" || rc=$?
 { [ "$rc" = 9 ] && [ ! -s "$OUT/fd3" ] && grep -q "fd3: EBADF" "$OUT/o.err"; } || fail "fd 3 inherited from the host must be EBADF for the guest: rc=$rc size=$(wc -c < "$OUT/fd3")"
