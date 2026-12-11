@@ -496,7 +496,7 @@ static long io_result(long result)
 	return result == -1 ? -errno : result;
 }
 
-enum arm64_file_op { ARM64_READ, ARM64_PREAD, ARM64_WRITE };
+enum arm64_file_op { ARM64_READ, ARM64_PREAD, ARM64_WRITE, ARM64_GETDENTS64 };
 
 static size_t max_rw_count(void)
 {
@@ -508,7 +508,8 @@ static long file_io(enum arm64_file_op operation, const uint64_t* x)
 	const int fd = (int)x[0];
 	// Linux caps a single read or write at the largest page-aligned int.
 	const size_t max_io = max_rw_count();
-	const size_t size = x[2] > max_io ? max_io : (size_t)x[2];
+	const uint64_t count = operation == ARM64_GETDENTS64 ? (uint32_t)x[2] : x[2];
+	const size_t size = count > max_io ? max_io : (size_t)count;
 	const bool writing = operation == ARM64_WRITE;
 	if (!emu_arm64_vm_access(&guest_vm, x[1], size, writing ? PROT_READ : PROT_WRITE))
 		return -EFAULT;
@@ -532,8 +533,16 @@ static long file_io(enum arm64_file_op operation, const uint64_t* x)
 		else
 			result = io_result(write(fd, buffer, size));
 	} else {
-		result = io_result(operation == ARM64_READ ? read(fd, buffer, size) :
-			pread(fd, buffer, size, (off_t)x[3]));
+		if (operation == ARM64_GETDENTS64) {
+			// The two Linux ABIs share the linux_dirent64 layout.
+			// The kernel can leave record padding unwritten.
+			if (size)
+				memset(buffer, 0, size);
+			result = io_result(syscall(SYS_getdents64, fd, buffer, (unsigned int)size));
+		} else {
+			result = io_result(operation == ARM64_READ ? read(fd, buffer, size) :
+				pread(fd, buffer, size, (off_t)x[3]));
+		}
 		if (result > 0 && !emu_arm64_vm_write(&guest_vm, x[1], buffer, (size_t)result))
 			result = -EFAULT;
 	}
@@ -910,6 +919,13 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 			return -EFAULT;
 		return result;
 	}
+	case 48: { // faccessat
+		char path[PATH_MAX];
+		int error = emu_arm64_vm_read_string(&guest_vm, x[1], path, sizeof(path));
+		if (error)
+			return error;
+		return io_result(syscall(SYS_faccessat, (int)x[0], path, (int)x[2]));
+	}
 	case 56: { // openat
 		char path[PATH_MAX];
 		int error = emu_arm64_vm_read_string(&guest_vm, x[1], path, sizeof(path));
@@ -933,6 +949,8 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 		close(fds[1]);
 		return -EFAULT;
 	}
+	case 61: // getdents64
+		return file_io(ARM64_GETDENTS64, x);
 	case 62: // lseek
 		return io_result(lseek((int)x[0], (off_t)x[1], (int)x[2]));
 	case 63: // read
