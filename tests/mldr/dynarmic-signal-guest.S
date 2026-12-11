@@ -56,6 +56,7 @@ _start:
 	cmp x25, #0x52
 	b.ne fail
 
+trap_instruction:
 	brk #0                        // synchronous guest SIGTRAP
 	b fail
 after_break:
@@ -133,6 +134,13 @@ guest_handler:
 	ret
 breakpoint:
 	cmp w0, #5
+	b.ne fail
+	adr x9, trap_instruction
+	ldr x10, [x1, #16]            // siginfo.si_addr
+	cmp x10, x9
+	b.ne fail
+	ldr x10, [x2, #440]           // ucontext.mcontext.pc
+	cmp x10, x9
 	b.ne fail
 	adr x9, after_break
 	str x9, [x2, #440]             // ucontext.mcontext.pc

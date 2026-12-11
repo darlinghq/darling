@@ -1222,6 +1222,9 @@ static struct darling_emu_arm64_exit run_guest(struct darling_emu_arm64_state* s
 		thread->tpidrro = state->tpidrro;
 		if (stop.reason == DARLING_EMU_ARM64_INTERRUPTED)
 			continue;
+		// An AArch64 BRK signal frame reports the trapping instruction.
+		if (stop.reason == DARLING_EMU_ARM64_BREAKPOINT)
+			state->pc = stop.address;
 		const int signum = guest_fault_signal(&stop, &info);
 		if (signum && emu_arm64_signal_get_action(signum, &action) &&
 			deliver_signal(thread, state, &action, &info, thread->signals.mask))
