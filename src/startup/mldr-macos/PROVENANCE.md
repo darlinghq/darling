@@ -281,8 +281,8 @@ Findings (checked by `tests/mldr-macos/ppcguest/run.sh`):
 - Limit: at 10.6 or later the same ld64 aborts (assertion in its ppc stub pass) as soon as an image calls an imported function
   by name, because ppc has no compressed-info stubs. Data-pointer imports work, so guests here reach libSystem through
   bound pointer slots (`sys_ppc.h`). A stock classic ppc binary (stubs, lazy binding) needs the classic binder; it is not built.
-- QUIRK (marked in `macho_map.c`): this ld64 writes rebase and bind streams without the final DONE opcode; the stream
-  size ends them. Pinned by `tests/mldr-macos/ppcguest/run.sh` (the dylib's rebase stream) and a mutation probe.
+- QUIRK (marked in `macho_map.c` and `binder.c`): this ld64 writes rebase and bind streams without the final DONE opcode; the
+  stream size ends them, accepted on the ppc row only after an action opcode (stricter than the i386 rebase-only rule). A ppc stream cut exactly at an action boundary is accepted and can only damage the guest itself (no host effect); the pinned counterpart of the i386 `io_cut8` and `io_cut4` is `bind_size_15` in `tests/mldr-macos/ppcguest/run.sh` (the guest then dies on its unbound imports). Pinned by `tests/mldr-macos/ppcguest/run.sh` (the dylib's rebase stream) and a mutation probe.
 - ld64 for ppc has no tapi here, so the guests link against our dylib itself, not a `.tbd` stand-in; our dylib has no
   dependency, so no load command needs stripping. Apple's `otool` misreads ppc dylibs; `machofacts.py` and the cctools
   `nm` and `dyldinfo` are used instead.

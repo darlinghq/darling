@@ -165,8 +165,12 @@ for spec in "bind_size_14:bind opcode stream ends without DONE" "bind_size_12:bi
 	python3 -I "$HERE/ppcmutate.py" "${spec%%:*}" "$G/hello" "$G/mut_${spec%%:*}"
 	neg "ppc ${spec%%:*}" "${spec#*:}" --libsystem "$LIB" "$G/mut_${spec%%:*}"
 done
+python3 -I "$HERE/ppcmutate.py" bind_size_15 "$G/hello" "$G/mut_bind_size_15" # cut exactly after the first DO_BIND: accepted, the guest then dies on its unbound imports
+run "$G/mut_bind_size_15"; { [ "$rc" = 70 ] && grep -q "guest exception" "$OUT/o.err" && ! grep -q "without DONE" "$OUT/o.err"; } || fail "$core bind stream cut at an action boundary: rc=$rc $(tail -1 "$OUT/o.err")"
 python3 -I "$HERE/ppcmutate.py" rebase_size_3 "$LIB" "$G/lib_cut.dylib"
 python3 -I "$HERE/ppcmutate.py" rebase_type "$LIB" "$G/lib_type.dylib"
+python3 -I "$HERE/ppcmutate.py" rebase_midstate "$LIB" "$G/lib_mid.dylib"
+neg "rebase stream of 4k bytes ending mid-state" "rebase opcode stream ends without DONE" --libsystem "$G/lib_mid.dylib" "$G/hello"
 python3 -I "$HERE/ppcmutate.py" thread_short "$G/hello" "$G/thread_short"
 neg "rebase stream cut after SET_SEGMENT" "rebase opcode stream ends without DONE" --libsystem "$G/lib_cut.dylib" "$G/hello"
 neg "rebase type is not pointer" "rebase type is not pointer" --libsystem "$G/lib_type.dylib" "$G/hello"

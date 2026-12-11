@@ -115,7 +115,8 @@ static void rebase(const struct macho_image *img)
 	uint32_t opened = 0; /* segments made writable for text relocations */
 	int acted = 0;
 	for (;;) {
-		/* QUIRK: ld64 512.4 ends an i386 rebase stream of length 4k without DONE (io_pie, tier 2); a stream cut at a 4k opcode
+		/* The ppc rebase end rule inherits the i386 size % 4 requirement; the ppc bind rule does not (ld64 pads non-multiples with zeros).
+		 * QUIRK: ld64 512.4 ends an i386 rebase stream of length 4k without DONE (io_pie, tier 2); a stream cut at a 4k opcode
 		 * boundary looks the same and is accepted (guest-only damage, see PROVENANCE). Tests: io_pie, io_cut* in tests/mldr-macos/i386guest/run.sh.
 		 * The ppc row (end_is_done) is stricter: the end counts as DONE only after an action opcode. Tests: tests/mldr-macos/ppcguest/run.sh. */
 		if (p >= end && (psize(img) == 8 || img->rebase_size % 4 || (img->arch->end_is_done && !acted))) die_kind("rebase", "opcode stream ends without DONE");

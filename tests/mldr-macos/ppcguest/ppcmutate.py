@@ -19,6 +19,10 @@ if kind.startswith('bind_size_'):       # a bind stream cut after N bytes
     struct.pack_into('>I', d, info + 20, int(kind[10:]))
 elif kind.startswith('rebase_size_'):
     struct.pack_into('>I', d, info + 12, int(kind[12:]))
+elif kind == 'rebase_midstate':          # 4 bytes (a multiple of 4) that end after a non-action opcode
+    o = struct.unpack_from('>I', d, info + 8)[0]
+    d[o:o + 4] = bytes([0x11, 0x21, 0x04, 0x40])
+    struct.pack_into('>I', d, info + 12, 4)
 elif kind == 'rebase_type':              # SET_TYPE_IMM(1) becomes TEXT_ABSOLUTE32
     d[struct.unpack_from('>I', d, info + 8)[0]] = 0x12
 elif kind == 'thread_short':             # LC_UNIXTHREAD cmdsize below the 40-word state
