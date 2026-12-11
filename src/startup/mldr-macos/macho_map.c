@@ -33,12 +33,28 @@ struct seg64 {
 #define MH_MAGIC_64 0xfeedfacfu
 #define LC_SEGMENT_64 0x19u
 #define LC_UNIXTHREAD 0x5u
+#define LC_SYMTAB 0x2u
+#define LC_DYSYMTAB 0xbu
+#define LC_ID_DYLIB 0xdu
+#define LC_DYLD_INFO 0x22u
+#define LC_DYLD_INFO_ONLY 0x80000022u
+#define LC_MAIN 0x80000028u
+#define LC_DYLD_CHAINED_FIXUPS 0x80000034u
+#define MH_EXECUTE 2u
+#define MH_DYLIB 6u
+#define MH_PIE 0x200000u
+#define LC_LOAD_DYLIB 0xcu
+#define LC_LOAD_WEAK_DYLIB 0x80000018u
+#define LC_REEXPORT_DYLIB 0x8000001fu
+#define LC_LAZY_LOAD_DYLIB 0x20u
+#define LC_LOAD_UPWARD_DYLIB 0x80000023u
 #define HDR_BUF 4096
 #define MAX_FAT_ARCHES 64 /* 8 + 64 * 32 fits in HDR_BUF */
 #define MAX_RANGES 64
 
 static uint64_t range_lo[MAX_RANGES], range_hi[MAX_RANGES];
 static int nranges;
+static uint64_t reloc_next; /* next free load address for slid images */
 
 void macho_say(const char *s) { long n = 0; while (s[n]) n++; sys_write(2, s, n); }
 void macho_die(const char *s) { macho_say("launcher: "); macho_say(s); macho_say("\n"); sys_exit(1); __builtin_unreachable(); }
@@ -65,6 +81,59 @@ static uint64_t rd64(const uint8_t *p, int big)
 static void copy(void *dst, const void *src, size_t n)
 {
 	for (size_t i = 0; i < n; i++) ((char *)dst)[i] = ((const char *)src)[i];
+}
+
+/* A dylib command's name must be a NUL-terminated string inside the command and fit the buffer. */
+static void copy_name(char *dst, const uint8_t *cmd, uint32_t cmdsize)
+{
+	uint32_t off = rd32(cmd + 8, 0);
+	if (off < 24 || off >= cmdsize) macho_die("bad dylib name offset");
+	for (uint32_t i = 0; off + i < cmdsize; i++) {
+		if (i >= MACHO_NAME_MAX) macho_die("dylib name too long");
+		dst[i] = (char)cmd[off + i];
+		if (!dst[i]) return;
+	}
+	macho_die("unterminated dylib name");
+}
+
+/* Slide for PIE executables and dylibs (0 for fixed images): lowest segment at the next free
+ * upper-half address. A malformed command list is left for the main pass to reject. */
+static uint64_t pick_slide(const struct macho_arch *arch, const struct mh64 *mh, const uint8_t *p, const uint8_t *end)
+{
+	if (!(mh->filetype == MH_DYLIB || (mh->filetype == MH_EXECUTE && (mh->flags & MH_PIE)))) return 0;
+	uint64_t lo = ~0ull, hi = 0;
+	for (uint32_t i = 0; i < mh->ncmds && (uint64_t)(end - p) >= sizeof(struct lc); i++) {
+		struct lc c;
+		copy(&c, p, sizeof(c));
+		if (c.cmdsize < sizeof(c) || c.cmdsize > (uint64_t)(end - p)) break;
+		if (c.cmd == LC_SEGMENT_64 && c.cmdsize >= sizeof(struct seg64)) {
+			struct seg64 s;
+			copy(&s, p, sizeof(s));
+			if (!(s.initprot == 0 && s.filesize == 0) && s.vmaddr + s.vmsize >= s.vmaddr) {
+				if (s.vmaddr < lo) lo = s.vmaddr;
+				if (s.vmaddr + s.vmsize > hi) hi = s.vmaddr + s.vmsize;
+			}
+		}
+		p += c.cmdsize;
+	}
+	if (lo == ~0ull) return 0;
+	lo &= ~(arch->page - 1);
+	uint64_t span = (hi - lo + 0x3fffffffull) & ~0x3fffffffull; /* 1 GiB steps */
+	if (!reloc_next) reloc_next = arch->guest_lo + (arch->guest_hi - arch->guest_lo) / 2;
+	if (span == 0 || span > arch->guest_hi - reloc_next) macho_die("segment outside guest window");
+	uint64_t slide = reloc_next - lo;
+	reloc_next += span;
+	return slide;
+}
+
+const uint8_t *macho_file_ptr(const struct macho_image *img, uint64_t off, uint64_t size)
+{
+	for (int i = 0; i < img->nsegs; i++) {
+		const struct macho_seg *s = &img->segs[i];
+		if (s->mapped && off >= s->fileoff && off - s->fileoff <= s->filesize && size <= s->filesize - (off - s->fileoff))
+			return (const uint8_t *)(s->vmaddr + (off - s->fileoff));
+	}
+	return 0;
 }
 
 /* Claim [lo,hi) in the guest window and reserve it with PROT_NONE without MAP_FIXED, so an
@@ -123,7 +192,7 @@ static void find_slice(const struct macho_arch *arch, const uint8_t *hdr, long g
 	macho_die("no matching fat slice");
 }
 
-uint64_t macho_map_file(const char *path)
+void macho_map_image(const char *path, struct macho_image *img)
 {
 	const struct macho_arch *arch = macho_arch_host;
 	const uint64_t PAGE = arch->page;
@@ -149,7 +218,10 @@ uint64_t macho_map_file(const char *path)
 	if (mh.sizeofcmds > (uint64_t)got - sizeof(mh)) macho_die("load commands exceed header buffer");
 
 	uint8_t *p = hdr + sizeof(mh), *end = p + mh.sizeofcmds;
-	uint64_t entry = 0;
+	uint64_t entry = 0, main_off = 0;
+	int have_main = 0;
+	for (size_t i = 0; i < sizeof(*img); i++) ((char *)img)[i] = 0;
+	img->slide = pick_slide(arch, &mh, p, end);
 	uint64_t exec_lo[MAX_RANGES], exec_hi[MAX_RANGES];
 	int nexec = 0;
 	for (uint32_t i = 0; i < mh.ncmds; i++) {
@@ -161,11 +233,18 @@ uint64_t macho_map_file(const char *path)
 			if (c.cmdsize < sizeof(struct seg64)) macho_die("short segment command");
 			struct seg64 s;
 			copy(&s, p, sizeof(s));
+			if (img->nsegs == MACHO_MAX_SEGS) macho_die("too many segments in one image");
+			struct macho_seg *rec = &img->segs[img->nsegs++];
+			copy(rec->name, s.segname, sizeof(rec->name));
+			rec->fileoff = s.fileoff; rec->filesize = s.filesize; rec->vmsize = s.vmsize;
+			rec->prot = s.initprot & 7; rec->flags = s.flags; rec->vmaddr = s.vmaddr + img->slide;
 			if (s.initprot == 0 && s.filesize == 0) { p += c.cmdsize; continue; } /* __PAGEZERO */
+			rec->mapped = 1;
 			if ((s.vmaddr | s.fileoff) & (PAGE - 1)) macho_die("unaligned segment");
 			if (s.filesize > s.vmsize || s.vmsize == 0) macho_die("bad segment sizes");
 			if (s.vmaddr + s.vmsize < s.vmaddr || s.fileoff + s.filesize < s.fileoff) macho_die("segment overflow");
 			if (s.fileoff + s.filesize > isize) macho_die("segment beyond end of image");
+			s.vmaddr += img->slide;
 			int prot = (int)(s.initprot & 7);
 			if ((prot & PROT_WRITE) && (prot & PROT_EXEC)) macho_die("writable+executable segment refused");
 			uint64_t vm_end = (s.vmaddr + s.vmsize + PAGE - 1) & ~(PAGE - 1);
@@ -195,17 +274,53 @@ uint64_t macho_map_file(const char *path)
 				if (is_err(r)) die_errno("mmap bss failed", r);
 			}
 			if (prot & PROT_EXEC) { exec_lo[nexec] = s.vmaddr; exec_hi[nexec] = vm_end; nexec++; }
+		} else if (c.cmd == LC_DYLD_INFO || c.cmd == LC_DYLD_INFO_ONLY) {
+			if (c.cmdsize < 48) macho_die("short LC_DYLD_INFO");
+			img->rebase_off = rd32(p + 8, 0); img->rebase_size = rd32(p + 12, 0);
+			img->bind_off = rd32(p + 16, 0); img->bind_size = rd32(p + 20, 0);
+			img->weak_bind_size = rd32(p + 28, 0); img->lazy_bind_size = rd32(p + 36, 0);
+		} else if (c.cmd == LC_SYMTAB) {
+			if (c.cmdsize < 24) macho_die("short LC_SYMTAB");
+			img->symoff = rd32(p + 8, 0); img->nsyms = rd32(p + 12, 0);
+			img->stroff = rd32(p + 16, 0); img->strsize = rd32(p + 20, 0);
+		} else if (c.cmd == LC_DYSYMTAB) {
+			if (c.cmdsize < 80) macho_die("short LC_DYSYMTAB");
+			img->iextdefsym = rd32(p + 16, 0); img->nextdefsym = rd32(p + 20, 0);
+		} else if (c.cmd == LC_ID_DYLIB) {
+			copy_name(img->id, p, c.cmdsize);
+		} else if (c.cmd == LC_LOAD_DYLIB || c.cmd == LC_LOAD_WEAK_DYLIB || c.cmd == LC_REEXPORT_DYLIB ||
+			   c.cmd == LC_LAZY_LOAD_DYLIB || c.cmd == LC_LOAD_UPWARD_DYLIB) {
+			/* every kind of dylib dependency takes a bind ordinal */
+			if (img->ndeps == MACHO_MAX_DEPS) macho_die("too many dylib dependencies");
+			copy_name(img->deps[img->ndeps++], p, c.cmdsize);
+		} else if (c.cmd == LC_DYLD_CHAINED_FIXUPS) {
+			img->chained_fixups = 1;
+		} else if (c.cmd == LC_MAIN) {
+			if (c.cmdsize < 24) macho_die("short LC_MAIN");
+			main_off = rd64(p + 8, 0); have_main = 1;
 		} else if (c.cmd == LC_UNIXTHREAD) {
 			if (c.cmdsize < 16 + 4 * arch->thread_count || rd32(p + 8, 0) != arch->thread_flavor ||
 			    rd32(p + 12, 0) != arch->thread_count)
 				macho_die("bad LC_UNIXTHREAD");
-			entry = rd64(p + 16 + 8 * arch->pc_index, 0);
+			entry = rd64(p + 16 + 8 * arch->pc_index, 0) + img->slide;
 		}
 		p += c.cmdsize;
 	}
 	sys_close(fd);
+	if (have_main) { /* entry offset is from the image start: the file-backed segment at file offset 0 */
+		for (int i = 0; i < img->nsegs; i++)
+			if (img->segs[i].mapped && img->segs[i].fileoff == 0 && img->segs[i].filesize) { entry = img->segs[i].vmaddr + main_off; break; }
+	}
+	img->entry = entry;
+	if (mh.filetype == MH_DYLIB) return; /* libraries have no entry point */
 	int entry_exec = 0;
 	for (int i = 0; i < nexec; i++) if (entry >= exec_lo[i] && entry < exec_hi[i]) entry_exec = 1;
 	if (!entry || !entry_exec) macho_die("entry not inside an executable segment");
-	return entry;
+}
+
+uint64_t macho_map_file(const char *path)
+{
+	static struct macho_image img;
+	macho_map_image(path, &img);
+	return img.entry;
 }

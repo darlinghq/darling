@@ -24,8 +24,37 @@ extern const struct macho_arch *const macho_arch_host;
 void macho_say(const char *msg);
 void macho_die(const char *msg) __attribute__((noreturn));
 
-/* Maps every segment of the image at `path` (thin, or the host slice of a fat file) and returns its
- * entry address. Any problem with the file is fatal: exit(1) with a message. */
+#define MACHO_MAX_SEGS 16
+#define MACHO_MAX_DEPS 8
+#define MACHO_NAME_MAX 128
+#define SG_READ_ONLY 0x10u /* segment flag: read-only once binding is done */
+
+struct macho_seg {
+	char name[16];
+	uint64_t vmaddr, vmsize, fileoff, filesize; /* vmaddr is the loaded (slid) address */
+	uint32_t prot, flags;
+	int mapped; /* 0 for __PAGEZERO: indexed by bind/rebase opcodes but never mapped */
+};
+
+/* What the binder needs from a mapped image; offsets are relative to the image start. */
+struct macho_image {
+	uint64_t entry, slide;
+	int nsegs; struct macho_seg segs[MACHO_MAX_SEGS];
+	int ndeps; char deps[MACHO_MAX_DEPS][MACHO_NAME_MAX]; /* bind ordinal n is deps[n-1] */
+	char id[MACHO_NAME_MAX];                              /* install name, empty for executables */
+	uint32_t rebase_off, rebase_size, bind_off, bind_size, weak_bind_size, lazy_bind_size;
+	uint32_t symoff, nsyms, stroff, strsize, iextdefsym, nextdefsym;
+	int chained_fixups;
+};
+
+/* Maps the image at `path` (thin or host fat slice) and fills `img`. PIE executables and dylibs
+ * are slid into the window's upper half, fixed-address images belong in the lower. Fatal on error. */
+void macho_map_image(const char *path, struct macho_image *img);
+
+/* Mapped address of file bytes [off, off+size), or 0 if not inside one segment's file-backed bytes. */
+const uint8_t *macho_file_ptr(const struct macho_image *img, uint64_t off, uint64_t size);
+
+/* Maps the image like macho_map_image and returns its entry address. */
 uint64_t macho_map_file(const char *path);
 
 #endif
