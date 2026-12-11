@@ -50,7 +50,7 @@ done
 eval c++ "$FLAGS" -I'"$MLDR"' -Wno-unused-parameter -fno-color-diagnostics -o '"$HOST"' '"$HOST_SRC"' '"$HOST_OUT/macho_map.o"' '"$HOST_OUT/gmem.o"' '"$HOST_OUT/binder.o"' $LIBS 2>"$HOST_OUT/host-build.log" || { cat "$HOST_OUT/host-build.log"; exit 1; }
 codesign -s - -f "$HOST"
 file "$HOST" | grep -q arm64 || { echo "FAIL: host is not arm64"; exit 1; }
-[ -z "${BUILD_ONLY:-}" ] || exit 0 # x86guest/run.sh wants only the harness
+[ -z "${BUILD_ONLY:-}" ] || exit 0 # tests/mldr-macos/x86guest/run.sh wants only the harness
 
 G="$HOST_OUT/guests"; mkdir -p "$G"
 for m in hello hello_mut exit3 badfd mprotect4k badsys linuxsys ud2 badop fault_far fault_hole write_far write_huge write_hole loop write_fd3 exit256 exit70; do
