@@ -47,9 +47,13 @@ LSOpenURLsWithRole(
 		if (inAppParams->application)
 		{
 			char path[4096];
-			OSStatus status = FSRefMakePath(inAppParams->application, (UInt8*) path, sizeof(path) - 1);
-			if (status != noErr)
-				return status;
+			// QUIRK: an application FSRef that cannot be converted to a path gives fnfErr (-43), not the
+			// status of FSRefMakePath (-1401 for an invalid FSRef). Not documented. Evidence: black-box
+			// observation of LSOpenURLsWithRole with a bogus FSRef on macOS 27.0.1 (x86_64 under Rosetta; tier 2),
+			// other OS versions not checked.
+			// Test: tests/src/launchservices_open_bad_app_ref.c
+			if (FSRefMakePath(inAppParams->application, (UInt8*) path, sizeof(path) - 1) != noErr)
+				return fnfErr;
 
 			CFStringRef urlStr = CFStringCreateWithCString(NULL, path, kCFStringEncodingUTF8);
 			if (!urlStr)
