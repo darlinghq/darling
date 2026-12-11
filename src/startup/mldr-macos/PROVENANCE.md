@@ -201,7 +201,7 @@ resource was read. `libsystem_x86_64.s`, `libSystem_x86_64.tbd`, `tests/mldr-mac
 `strip_dep.py` already accepts any thin 64-bit Mach-O (header magic only), so it needed no change for x86_64.
 
 fex_host usage: `fex_host [--mode i386|x86_64] [--libsystem DYLIB] [--alarm SECONDS] IMAGE [GUEST ARGS...]`. IMAGE is a flat
-x86_64 image or a Mach-O mapped through gmem; an x86_64 Mach-O is bound against DYLIB and gets argv, a start vector and BSD
+x86_64 image or a Mach-O mapped through gmem; a Mach-O (either width) is bound against DYLIB and gets argv, a start vector and BSD
 syscall forwarding. It is not a sandbox for x86_64 (loads and stores are unmasked); i386 is, within its guard space.
 
 Findings (checked by `tests/mldr-macos/x86guest/run.sh`):
@@ -224,3 +224,37 @@ Findings (checked by `tests/mldr-macos/x86guest/run.sh`):
   only as a pure timeout; everything else exits 70. This is a compatibility layer, not a sandbox (JIT stores are unchecked).
 - differential against the host libSystem builds of the same sources runs only with `RUN_X86_ROSETTA=1` and an installed Rosetta
   (used here only as a reference oracle); the default run skips it with a loud message.
+
+## i386 guests on the private libSystem (`tests/mldr-macos/i386guest/`, `src/startup/mldr-macos/libsystem/libsystem_i386.s`)
+
+No new third-party code; the FEXCore pin and the cctools-port pin are unchanged. Sources: the public Darwin i386 syscall
+convention (`int $0x80`, eax = BSD number, arguments on the stack above a dummy return slot, 64-bit `off_t` as two words
+with the result in edx:eax, carry flag plus errno in eax on failure), the public Mach-O format, public x86 opcode encodings
+(the five-instruction i386 start glue in `fex_host.cpp`), and black-box runs of the open ld64 (cctools-port 538a2994,
+built by `tools/macos-toolchain-probe/run.sh`) and of the harness on macOS 26.1 arm64. BSD numbers are the x86_64 ones without the class
+prefix. No Apple binary, disassembly or resource was read. `libsystem_i386.s`, `libSystem_i386.tbd`, `tests/mldr-macos/i386guest/*` are
+our own text, GPL-3.0-only. The ld64 built here has no TAPI support, so guests link against our dylib itself and the
+`.tbd` is only compared with the dylib's exports (it is the text a TAPI-capable linker would take).
+
+Findings (checked by `tests/mldr-macos/i386guest/run.sh`):
+- With `-macosx_version_min 10.6` the open ld64 emits `LC_DYLD_INFO_ONLY` for i386, so the 64-bit opcode interpreter is
+  reused; with `-bind_at_load` there are no lazy binds and no `__IMPORT` segment (stubs are `__TEXT,__symbol_stub`, a `jmp`
+  through `__DATA,__la_symbol_ptr`). `LC_UNIXTHREAD` carries the entry; executables are fixed-address (non-PIE, text at 4 KiB)
+  unless `-pie`.
+- Differences from the 64-bit binder: 4-byte slots and strides, 12-byte `nlist` (value at offset 8, 4 bytes), `segment_command`
+  (32-bit) already read by the mapper, pointer sums above 4 GiB refused. A PIE executable (or any dylib that calls another
+  dylib) also needs `REBASE_TYPE_TEXT_ABSOLUTE32` rebases: the stubs hold absolute addresses. The binder makes the segment
+  writable through gmem for the run and restores it afterwards (text slots may be unaligned). QUIRK (tier 2, observed in ld64
+  512.4 output of `io_pie`): its 16-byte i386 rebase stream has no final DONE. Only that shape is accepted (rebase stream,
+  4-byte image, length a multiple of 4); every bind stream seen (hello, io, ptrs) ends with DONE, so a missing one there dies.
+- The harness runs i386 Mach-O guests like x86_64 ones: the same BSD forwarding code behind `bsd_call` (both widths decode
+  their arguments to the x86_64 register order), a start vector, and a 32-bit frame `[glue][argc][argv][envp][apple]` so the
+  entry is called as cdecl `main`. Glue is `push eax; push eax; mov eax,1; int $0x80`. The i386 mmap area is 1 GiB to 2 GiB,
+  the stack 2.75 GiB, a slid executable 2 GiB, a slid dylib 3 GiB (one image per 1 GiB step). `select` reads a 32-bit `timeval`;
+  other struct-taking calls (`stat`, `fstat`) are not implemented.
+- FEX does not implement `sysenter` (guest exception trap 6, signal 4); our stubs use `int $0x80`, which is what
+  the i386 BSD syscall gate is. A Mach trap (negative eax) is refused with exit 70; `int $0x81` and `$0x82` end in a guest exception, also exit 70 (tests `int81`, `int82`).
+- i386 is the only guest row the harness confines by window: the 4 GiB window has at least 1 MiB of PROT_NONE space below and
+  4 GiB - 1 MiB above, so JIT loads and stores cannot leave it; `region check` shows no host module in the window.
+- the differential run against the host libSystem is not possible: the host has no i386 libSystem or runtime, and Rosetta is x86_64
+  only. The expected outputs were derived from the documented contract and the x86_64 runs of the same shapes.
