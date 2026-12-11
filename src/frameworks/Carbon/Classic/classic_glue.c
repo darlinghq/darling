@@ -73,10 +73,10 @@ void classic_glue_serve(const struct classic_glue *g, const struct classic_glue_
 /* ---- windows in the application's storage ---- */
 
 /* The WindowRecord of Inside Macintosh: Macintosh Toolbox Essentials, "The Window Record": a GrafPort and the fields after it. */
-enum { WINDOW_RECORD = 156, FIRST_ALIASES = 16, RECORD_WINDOW_KIND = 108, RECORD_NEXT_WINDOW = 144, RECORD_REF_CON = 152 };
+enum { WINDOW_RECORD = 156, FIRST_ALIASES = 16, RECORD_PORT_BITS = 2, RECORD_WINDOW_KIND = 108, RECORD_NEXT_WINDOW = 144, RECORD_REF_CON = 152 };
 
 /* kind and ref_con are what the storage held when it was last copied from the window: a different value now is the application's write */
-static struct alias { void *storage, *window; uint16_t kind; uint32_t ref_con; } *aliases;
+static struct alias { void *storage, *window; uint16_t kind; uint32_t ref_con; uint8_t bits[14]; } *aliases;
 static unsigned alias_capacity;
 static const struct classic_alias_ops *alias_ops;
 unsigned classic_alias_count;
@@ -111,6 +111,7 @@ static void copy_record(struct alias *a)
 	map_next_window(a);
 	a->kind = classic_get16((const uint8_t *)a->storage + RECORD_WINDOW_KIND);
 	a->ref_con = classic_get32((const uint8_t *)a->storage + RECORD_REF_CON);
+	memcpy(a->bits, (const uint8_t *)a->storage + RECORD_PORT_BITS, sizeof a->bits);
 }
 
 void classic_alias_set_ops(const struct classic_alias_ops *ops)
@@ -221,6 +222,16 @@ void classic_alias_before(void)
 			alias_ops->set_ref_con(a->window, (int32_t)ref_con);
 		a->kind = kind;
 		a->ref_con = ref_con;
+		/* portBits is where the window's port draws: a BitMap that the program stores there (a program that draws a glyph or a shape off screen
+		   does, with no call) is what SetPortBits makes, and the window's own BitMap stored back is the window's again (Inside Macintosh:
+		   Imaging With QuickDraw, GrafPort, SetPortBits) */
+		if (alias_ops->set_port_bits && memcmp(a->bits, (const uint8_t *)a->storage + RECORD_PORT_BITS, sizeof a->bits) != 0) {
+			const uint8_t *bm = (const uint8_t *)a->storage + RECORD_PORT_BITS;
+			int16_t bounds[4] = { (int16_t)classic_get16(bm + 6), (int16_t)classic_get16(bm + 8), (int16_t)classic_get16(bm + 10), (int16_t)classic_get16(bm + 12) };
+
+			memcpy(a->bits, bm, sizeof a->bits);
+			alias_ops->set_port_bits(a->window, classic_get32(bm), classic_get16(bm + 4), bounds);
+		}
 	}
 	pthread_mutex_unlock(&alias_lock);
 }

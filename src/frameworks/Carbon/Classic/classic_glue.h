@@ -92,6 +92,8 @@ void classic_alias_sync(void);                       /* copies each window recor
 struct classic_alias_ops {
 	void (*set_window_kind)(void *window, int16_t kind);
 	void (*set_ref_con)(void *window, int32_t ref_con);
+	/* the application stored a BitMap into the portBits of the storage (baseAddr, rowBytes, bounds as top, left, bottom, right) */
+	void (*set_port_bits)(void *window, uint32_t base, uint16_t row_bytes, const int16_t *bounds);
 };
 void classic_alias_set_ops(const struct classic_alias_ops *ops);
 void classic_alias_before(void);                     /* before a trap: applies what the application wrote into a storage since the last copy */

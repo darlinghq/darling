@@ -36,6 +36,8 @@ CLASSIC_LATE_VOID(HNoPurge, (void *h), (h))
 CLASSIC_LATE_VOID(_HISetClassicWindowDefinitions, (void *resolver), (resolver))
 CLASSIC_LATE_VOID(_HIWindowGetWMgrPort, (void *port_out), (port_out))
 CLASSIC_LATE(void *, GetGrayRgn, (void), ())
+/* QuickDraw (QDPorts.c): SetPortBits for a window port; the Rect is top, left, bottom, right */
+CLASSIC_LATE(uint8_t, _QDPortSetBitMap, (void *port, char *baseAddr, int16_t rowBytes, const int16_t *bounds), (port, baseAddr, rowBytes, bounds))
 
 enum { UPDATE_EVT = 6, ACTIVATE_EVT = 8 };
 
@@ -46,7 +48,13 @@ static void *as_storage(void *window)
 	return s ? s : window;
 }
 
-static const struct classic_alias_ops ops = { SetWindowKind, SetWRefCon };
+static void set_port_bits(void *window, uint32_t base, uint16_t row_bytes, const int16_t *bounds)
+{
+	if (base != 0 && row_bytes != 0 && (row_bytes & 0xC000u) == 0)
+		_QDPortSetBitMap(window, (char *)(uintptr_t)base, (int16_t)row_bytes, bounds);
+}
+
+static const struct classic_alias_ops ops = { SetWindowKind, SetWRefCon, set_port_bits };
 
 static void *register_window(void *storage, void *window)
 {
