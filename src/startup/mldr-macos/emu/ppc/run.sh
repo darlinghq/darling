@@ -9,7 +9,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../../.." && pwd)"
 OUT="${OUT:-$REPO/build-macos/ppc}"
 CORES="${CORES:-interpreter cached jit}"
-PIN=0257b60c071e6827115d69ca7c8ea6d12b1033c5
+PIN=2abecd8f1c760292f37faed921a5844cd79efb1f
 [ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
 mkdir -p "$OUT"
 
