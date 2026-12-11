@@ -19,6 +19,13 @@ sources here and nothing else. `prebuilt/SOURCES.sha256` records the sha256 of t
 alone. After editing `segloader.s`, `code0.s`, `seg1.s`, `seg2.s` or `cfm68k.inc`, run `build.sh --update-prebuilt` and
 commit `prebuilt/`; `build.sh --check-prebuilt` recompiles and `cmp`s them (needs the binutils only).
 
+`gen_container.py` also writes `rseg1_noimports.bin`: the container without its two imports (the loader section has no
+library or symbol, and the two `RelocSmByImport` blocks become one `RelocIncrPosition` over the same eight bytes). The
+production resolver refuses the first import, `CallUniversalProc`, until Mixed Mode is wired, so the loader tests of C3 prepare
+the variant; `main`, which uses the imports, never runs there. ctest `classic_cfm68k_noimports` (`check_noimports.py`) fails if the
+variant differs from the original in anything but those imports. Nothing else reads the variant; `build.sh`, `check_structure.py`,
+`roundtrip.c` and `test_mutations.py` see the original.
+
 ## What the fixture is
 
 | Resource | Content | RT |
