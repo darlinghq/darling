@@ -7,6 +7,9 @@
 
 #include <stdint.h>
 
+#define PROT_READ   0x1
+#define PROT_WRITE  0x2
+#define PROT_EXEC   0x4
 #define MAP_PRIVATE 0x0002
 #define MAP_FIXED   0x0010
 #define MAP_ANON    0x1000
@@ -31,6 +34,7 @@ static inline long sys_read(long fd, void *buf, long n) { return sys_call6(3, fd
 static inline long sys_write(long fd, const void *buf, long n) { return sys_call6(4, fd, (long)buf, n, 0, 0, 0); }
 static inline long sys_open(const char *path, long flags) { return sys_call6(5, (long)path, flags, 0, 0, 0, 0); }
 static inline long sys_close(long fd) { return sys_call6(6, fd, 0, 0, 0, 0, 0); }
+static inline long sys_munmap(void *addr, long len) { return sys_call6(73, (long)addr, len, 0, 0, 0, 0); }
 static inline long sys_pread(long fd, void *buf, long n, long off) { return sys_call6(153, fd, (long)buf, n, off, 0, 0); }
 static inline long sys_lseek(long fd, long off, long whence) { return sys_call6(199, fd, off, whence, 0, 0, 0); }
 static inline long sys_mprotect(void *addr, long len, long prot) { return sys_call6(74, (long)addr, len, prot, 0, 0, 0); }
