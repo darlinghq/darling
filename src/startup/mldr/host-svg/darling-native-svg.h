@@ -14,6 +14,7 @@ typedef struct {
 DarlingSVGRenderer *darling_svg_create(const uint8_t *bytes, uint32_t length);
 void darling_svg_destroy(DarlingSVGRenderer *renderer);
 void darling_svg_dimensions(DarlingSVGRenderer *renderer, DarlingSVGDimensions *dimensions);
+int darling_svg_contains_wide_gamut(DarlingSVGRenderer *renderer);
 
 /* Pixels are tightly packed premultiplied RGBA, independently of host byte order. */
 int darling_svg_render(DarlingSVGRenderer *renderer, double canvas_width, double canvas_height,

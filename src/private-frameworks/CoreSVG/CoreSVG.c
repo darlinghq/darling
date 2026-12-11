@@ -15,6 +15,7 @@ struct CGSVGDocument {
     CFRuntimeBase base;
     DarlingSVGRenderer *renderer;
     CGSize canvas;
+    bool contains_wide_gamut;
     pthread_mutex_t render_lock;
 };
 
@@ -72,6 +73,7 @@ CGSVGDocumentRef CGSVGDocumentCreateFromData(CFDataRef data, CFDictionaryRef opt
     }
     document->renderer = renderer;
     document->canvas = CGSizeMake(dimensions.width, dimensions.height);
+    document->contains_wide_gamut = svg_renderer_contains_wide_gamut(renderer);
     return document;
 }
 
@@ -104,6 +106,11 @@ void CGSVGDocumentRelease(CGSVGDocumentRef document)
 CGSize CGSVGDocumentGetCanvasSize(CGSVGDocumentRef document)
 {
     return document ? document->canvas : CGSizeZero;
+}
+
+bool CGSVGDocumentContainsWideGamutContent(CGSVGDocumentRef document)
+{
+    return document && document->contains_wide_gamut;
 }
 
 void CGContextDrawSVGDocument(CGContextRef context, CGSVGDocumentRef document)

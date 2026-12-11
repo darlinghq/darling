@@ -11,6 +11,7 @@
 typedef void *Document;
 static Document (*from_provider)(CGDataProviderRef, CFDictionaryRef);
 static CGSize (*canvas_size)(Document);
+static bool (*contains_wide_gamut)(Document);
 static void (*draw_document)(CGContextRef, Document);
 static void (*release_document)(Document);
 
@@ -78,6 +79,39 @@ static bool check_render(void)
     return good;
 }
 
+static bool check_gamut(void)
+{
+    const struct { const char *content; bool wide; } cases[] = {
+        { "<rect width='12' height='9' fill='red'/>", false },
+        { "<rect width='12' height='9' fill='color(display-p3 .5 .5 .5)'/>", true },
+        { "<rect width='12' height='9' style='fill:CoLoR(DISPLAY-P3 1 0 0)'/>", true },
+        { "<rect width='12' height='9' fill='color(display-p3 1 0)'/>", false },
+        { "<rect width='12' height='9' fill='color(rec2020 1 0 0)'/>", false },
+        { "<metadata>color(display-p3 1 0 0)</metadata>", false },
+        { "<defs><linearGradient id='g'><stop stop-color='color(display-p3 1 0 0)'/>"
+          "</linearGradient></defs><rect width='12' height='9'/>", false },
+        { "<defs><linearGradient id='g'><stop stop-color='color(display-p3 1 0 0)'/>"
+          "</linearGradient></defs><rect width='12' height='9' fill='url(#g)'/>", true },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        char svg[512];
+        snprintf(svg, sizeof(svg), "<svg xmlns='http://www.w3.org/2000/svg' width='12' height='9'>"
+            "%s</svg>", cases[i].content);
+        Document document = open_svg(svg);
+        if (!document) {
+            fprintf(stderr, "gamut test %zu failed to load\n", i);
+            return false;
+        }
+        bool wide = contains_wide_gamut(document);
+        release_document(document);
+        if (wide != cases[i].wide) {
+            fprintf(stderr, "gamut test %zu reported %d, expected %d\n", i, wide, cases[i].wide);
+            return false;
+        }
+    }
+    return true;
+}
+
 int main(void)
 {
     void *library = dlopen(
@@ -88,9 +122,10 @@ int main(void)
     }
     from_provider = dlsym(library, "CGSVGDocumentCreateFromDataProvider");
     canvas_size = dlsym(library, "CGSVGDocumentGetCanvasSize");
+    contains_wide_gamut = dlsym(library, "CGSVGDocumentContainsWideGamutContent");
     draw_document = dlsym(library, "CGContextDrawSVGDocument");
     release_document = dlsym(library, "CGSVGDocumentRelease");
-    if (!from_provider || !canvas_size || !draw_document || !release_document) {
+    if (!from_provider || !canvas_size || !contains_wide_gamut || !draw_document || !release_document) {
         fprintf(stderr, "CoreSVG document API missing\n");
         return 1;
     }
@@ -102,9 +137,9 @@ int main(void)
         !check_size("<svg width='20' height='10' style='width:32px;height:7px'/>", 20, 10) ||
         !check_size("<svg width='15'/>", 15, 0) ||
         !check_size("<svg/>", 0, 0) ||
-        open_svg("<svg><g/>") || open_svg("<html/>") || !check_render()) {
+        open_svg("<svg><g/>") || open_svg("<html/>") || !check_render() || !check_gamut()) {
         return 1;
     }
-    puts("PASS: CoreSVG document geometry and premultiplied RGBA rendering");
+    puts("PASS: CoreSVG document geometry, gamut, and premultiplied RGBA rendering");
     return 0;
 }

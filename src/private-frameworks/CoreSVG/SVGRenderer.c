@@ -12,6 +12,7 @@ static struct {
     __typeof__(darling_svg_create) *create;
     __typeof__(darling_svg_destroy) *destroy;
     __typeof__(darling_svg_dimensions) *dimensions;
+    __typeof__(darling_svg_contains_wide_gamut) *contains_wide_gamut;
     __typeof__(darling_svg_render) *render;
 } host;
 
@@ -31,6 +32,7 @@ static void load_backend(void)
     host.render = _elfcalls->dlsym(library, "darling_svg_render");
     if (host.destroy && host.dimensions && host.render) {
         host.create = _elfcalls->dlsym(library, "darling_svg_create");
+        host.contains_wide_gamut = _elfcalls->dlsym(library, "darling_svg_contains_wide_gamut");
     }
     if (!host.create) {
         _elfcalls->dlclose(library);
@@ -53,6 +55,11 @@ void svg_renderer_destroy(DarlingSVGRenderer *renderer)
 void svg_renderer_dimensions(DarlingSVGRenderer *renderer, DarlingSVGDimensions *dimensions)
 {
     host.dimensions(renderer, dimensions);
+}
+
+bool svg_renderer_contains_wide_gamut(DarlingSVGRenderer *renderer)
+{
+    return host.contains_wide_gamut && host.contains_wide_gamut(renderer);
 }
 
 static void release_pixels(void *info, const void *bytes, size_t length)

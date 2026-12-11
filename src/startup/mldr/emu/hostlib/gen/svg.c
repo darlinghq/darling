@@ -4,31 +4,32 @@
 #include "../../emu_hostlib.h"
 
 static const struct emu_hl_type types[] = {
-	/* 0 */ { EMU_HL_FUNCTION, 0, 1, 0, 2, { 0, 0, 0 }, { 0, 0, 0 }, "struct DarlingSVGRenderer *(const unsigned char *, unsigned int)" },
-	/* 1 */ { EMU_HL_POINTER, 0, 2, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct DarlingSVGRenderer *" },
-	/* 2 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct DarlingSVGRenderer" },
-	/* 3 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 4, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const unsigned char *" },
-	/* 4 */ { EMU_HL_UINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, "const unsigned char" },
-	/* 5 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "unsigned int" },
-	/* 6 */ { EMU_HL_FUNCTION, 0, 7, 2, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct DarlingSVGRenderer *)" },
-	/* 7 */ { EMU_HL_VOID, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "void" },
-	/* 8 */ { EMU_HL_FUNCTION, 0, 7, 3, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct DarlingSVGRenderer *, DarlingSVGDimensions *)" },
-	/* 9 */ { EMU_HL_POINTER, 0, 10, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "DarlingSVGDimensions *" },
-	/* 10 */ { EMU_HL_STRUCT, 0, 0, 0, 2, { 16, 16, 16 }, { 4, 8, 8 }, "DarlingSVGDimensions" },
-	/* 11 */ { EMU_HL_FLOAT, 0, 0, 0, 0, { 8, 8, 8 }, { 4, 8, 8 }, "double" },
-	/* 12 */ { EMU_HL_FUNCTION, 0, 13, 5, 7, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct DarlingSVGRenderer *, double, double, unsigned int, unsigned int, unsigned char *, unsigned int)" },
-	/* 13 */ { EMU_HL_SINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "int" },
-	/* 14 */ { EMU_HL_POINTER, 0, 15, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "unsigned char *" },
-	/* 15 */ { EMU_HL_UINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, "unsigned char" },
+	/* 0 */ { EMU_HL_FUNCTION, 0, 1, 0, 1, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct DarlingSVGRenderer *)" },
+	/* 1 */ { EMU_HL_SINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "int" },
+	/* 2 */ { EMU_HL_POINTER, 0, 3, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct DarlingSVGRenderer *" },
+	/* 3 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct DarlingSVGRenderer" },
+	/* 4 */ { EMU_HL_FUNCTION, 0, 2, 1, 2, { 0, 0, 0 }, { 0, 0, 0 }, "struct DarlingSVGRenderer *(const unsigned char *, unsigned int)" },
+	/* 5 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 6, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const unsigned char *" },
+	/* 6 */ { EMU_HL_UINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, "const unsigned char" },
+	/* 7 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "unsigned int" },
+	/* 8 */ { EMU_HL_FUNCTION, 0, 9, 3, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct DarlingSVGRenderer *)" },
+	/* 9 */ { EMU_HL_VOID, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "void" },
+	/* 10 */ { EMU_HL_FUNCTION, 0, 9, 4, 2, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct DarlingSVGRenderer *, DarlingSVGDimensions *)" },
+	/* 11 */ { EMU_HL_POINTER, 0, 12, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "DarlingSVGDimensions *" },
+	/* 12 */ { EMU_HL_STRUCT, 0, 0, 0, 2, { 16, 16, 16 }, { 4, 8, 8 }, "DarlingSVGDimensions" },
+	/* 13 */ { EMU_HL_FLOAT, 0, 0, 0, 0, { 8, 8, 8 }, { 4, 8, 8 }, "double" },
+	/* 14 */ { EMU_HL_FUNCTION, 0, 1, 6, 7, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct DarlingSVGRenderer *, double, double, unsigned int, unsigned int, unsigned char *, unsigned int)" },
+	/* 15 */ { EMU_HL_POINTER, 0, 16, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "unsigned char *" },
+	/* 16 */ { EMU_HL_UINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, "unsigned char" },
 };
 
 static const struct emu_hl_field fields[] = {
-	{ 11, 0, 0, 0, { 0, 0, 0 }, "width" },
-	{ 11, 0, 0, 0, { 64, 64, 64 }, "height" },
+	{ 13, 0, 0, 0, { 0, 0, 0 }, "width" },
+	{ 13, 0, 0, 0, { 64, 64, 64 }, "height" },
 };
 
 static const uint16_t params[] = {
-	3, 5, 1, 1, 9, 1, 11, 11, 5, 5, 14, 5,
+	2, 5, 7, 2, 2, 11, 2, 13, 13, 7, 7, 15, 7,
 };
 
 static const struct emu_hl_ann anns[] = {
@@ -41,10 +42,11 @@ static const struct emu_hl_named named[] = {
 };
 
 static const struct emu_hl_func funcs[] = {
-	{ "darling_svg_create", 0, 0, 0 },
-	{ "darling_svg_destroy", 6, 0, 1 },
-	{ "darling_svg_dimensions", 8, 1, 1 },
-	{ "darling_svg_render", 12, 2, 0 },
+	{ "darling_svg_contains_wide_gamut", 0, 0, 0 },
+	{ "darling_svg_create", 4, 0, 0 },
+	{ "darling_svg_destroy", 8, 0, 1 },
+	{ "darling_svg_dimensions", 10, 1, 1 },
+	{ "darling_svg_render", 14, 2, 0 },
 };
 
 const struct emu_hl_library emu_hl_lib_svg = {

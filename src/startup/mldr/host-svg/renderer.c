@@ -10,13 +10,172 @@
 #include <limits.h>
 #include <locale.h>
 #include <math.h>
+#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 
 struct DarlingSVGRenderer {
     RsvgHandle *handle;
     DarlingSVGDimensions dimensions;
+    int contains_wide_gamut;
 };
+
+#define CSS_NUMBER "[+-]?(?:[0-9]*\\.[0-9]+|[0-9]+)(?:e[+-]?[0-9]+)?%?"
+
+static const char *const paint_properties[] = {
+    "fill", "stroke", "color", "stop-color", "flood-color", "lighting-color"
+};
+
+struct GamutScan {
+    GHashTable *ids;
+    GHashTable *references;
+    GQueue pending;
+    GRegex *p3;
+    GRegex *url;
+};
+
+static void queue_reference(struct GamutScan *scan, const char *id)
+{
+    xmlNodePtr node = g_hash_table_lookup(scan->ids, id);
+    if (node && g_hash_table_add(scan->references, node)) {
+        g_queue_push_tail(&scan->pending, node);
+    }
+}
+
+static void index_ids(struct GamutScan *scan, xmlNodePtr node)
+{
+    for (; node; node = node->next) {
+        if (node->type != XML_ELEMENT_NODE) {
+            continue;
+        }
+        xmlChar *id = xmlGetNoNsProp(node, BAD_CAST "id");
+        if (id) {
+            g_hash_table_insert(scan->ids, id, node);
+        }
+        index_ids(scan, node->children);
+    }
+}
+
+static bool scan_paint(struct GamutScan *scan, const char *value)
+{
+    if (g_regex_match(scan->p3, value, 0, NULL)) {
+        return true;
+    }
+    GMatchInfo *match = NULL;
+    if (g_regex_match(scan->url, value, 0, &match)) {
+        char *id = g_match_info_fetch(match, 2);
+        queue_reference(scan, id);
+        g_free(id);
+    }
+    g_match_info_free(match);
+    return false;
+}
+
+static bool scan_paints(struct GamutScan *scan, xmlNodePtr node)
+{
+    const char *inline_paints[G_N_ELEMENTS(paint_properties)] = {0};
+    xmlChar *style = xmlGetNoNsProp(node, BAD_CAST "style");
+    g_auto(GStrv) declarations = style ? g_strsplit((const char *)style, ";", -1) : NULL;
+    xmlFree(style);
+    for (char **decl = declarations; decl && *decl; ++decl) {
+        char *colon = strchr(*decl, ':');
+        if (!colon) {
+            continue;
+        }
+        *colon = '\0';
+        const char *property = g_strstrip(*decl);
+        for (size_t i = 0; i < G_N_ELEMENTS(paint_properties); ++i) {
+            if (g_ascii_strcasecmp(property, paint_properties[i]) == 0) {
+                inline_paints[i] = colon + 1;
+                break;
+            }
+        }
+    }
+
+    for (size_t i = 0; i < G_N_ELEMENTS(paint_properties); ++i) {
+        xmlChar *attribute = inline_paints[i] ? NULL :
+            xmlGetNoNsProp(node, BAD_CAST paint_properties[i]);
+        const char *value = attribute ? (const char *)attribute : inline_paints[i];
+        bool wide = value && scan_paint(scan, value);
+        xmlFree(attribute);
+        if (wide) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool scan_element(struct GamutScan *scan, xmlNodePtr node, bool referenced)
+{
+    if (node->type != XML_ELEMENT_NODE ||
+        (node->ns && !xmlStrEqual(node->ns->href, BAD_CAST "http://www.w3.org/2000/svg"))) {
+        return false;
+    }
+
+    bool gradient = xmlStrEqual(node->name, BAD_CAST "linearGradient") ||
+        xmlStrEqual(node->name, BAD_CAST "radialGradient");
+    bool pattern = xmlStrEqual(node->name, BAD_CAST "pattern");
+    if (xmlStrEqual(node->name, BAD_CAST "defs") || xmlStrEqual(node->name, BAD_CAST "metadata") ||
+        xmlStrEqual(node->name, BAD_CAST "title") || xmlStrEqual(node->name, BAD_CAST "desc") ||
+        xmlStrEqual(node->name, BAD_CAST "style") ||
+        (!referenced && (gradient || pattern || xmlStrEqual(node->name, BAD_CAST "symbol")))) {
+        return false;
+    }
+    if (scan_paints(scan, node)) {
+        return true;
+    }
+    if (gradient || pattern || xmlStrEqual(node->name, BAD_CAST "use")) {
+        xmlChar *href = xmlGetNoNsProp(node, BAD_CAST "href");
+        if (!href) {
+            href = xmlGetNsProp(node, BAD_CAST "href", BAD_CAST "http://www.w3.org/1999/xlink");
+        }
+        if (href && href[0] == '#') {
+            queue_reference(scan, (const char *)href + 1);
+        }
+        xmlFree(href);
+    }
+    for (xmlNodePtr child = node->children; child; child = child->next) {
+        if (scan_element(scan, child, false)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* CoreSVG reports the source gamut even when the specified Display P3 color
+ * fits in sRGB. This covers presentation and inline paints and their local
+ * references. Stylesheet rules and embedded raster profiles need their own
+ * handling. The Cairo output remains sRGB. */
+static bool contains_wide_gamut(xmlNodePtr root)
+{
+    static GRegex *p3;
+    static GRegex *url;
+    static gsize initialized;
+    if (g_once_init_enter(&initialized)) {
+        p3 = g_regex_new("^\\s*color\\(\\s*display-p3\\s+" CSS_NUMBER "\\s+"
+            CSS_NUMBER "\\s+" CSS_NUMBER "(?:\\s*/\\s*" CSS_NUMBER ")?\\s*\\)"
+            "\\s*(?:!\\s*important\\s*)?\\z", G_REGEX_CASELESS, 0, NULL);
+        url = g_regex_new("^\\s*url\\(\\s*(['\"]?)#([^\\s'\")]+)\\1\\s*\\)",
+            G_REGEX_CASELESS, 0, NULL);
+        g_once_init_leave(&initialized, 1);
+    }
+    struct GamutScan scan = {
+        .ids = g_hash_table_new_full(g_str_hash, g_str_equal, (GDestroyNotify)xmlFree, NULL),
+        .references = g_hash_table_new(g_direct_hash, g_direct_equal),
+        .pending = G_QUEUE_INIT,
+        .p3 = p3,
+        .url = url
+    };
+    index_ids(&scan, root);
+    bool wide = scan_element(&scan, root, false);
+    while (!wide && !g_queue_is_empty(&scan.pending)) {
+        wide = scan_element(&scan, g_queue_pop_head(&scan.pending), true);
+    }
+    g_queue_clear(&scan.pending);
+    g_hash_table_destroy(scan.references);
+    g_hash_table_destroy(scan.ids);
+    return wide;
+}
 
 static double points(RsvgLength length, double reference)
 {
@@ -102,6 +261,7 @@ DarlingSVGRenderer *darling_svg_create(const uint8_t *bytes, uint32_t length)
         .width = width,
         .height = height
     };
+    renderer->contains_wide_gamut = contains_wide_gamut(root);
     xmlFreeDoc(xml);
     return renderer;
 }
@@ -117,6 +277,11 @@ void darling_svg_destroy(DarlingSVGRenderer *renderer)
 void darling_svg_dimensions(DarlingSVGRenderer *renderer, DarlingSVGDimensions *dimensions)
 {
     *dimensions = renderer->dimensions;
+}
+
+int darling_svg_contains_wide_gamut(DarlingSVGRenderer *renderer)
+{
+    return renderer->contains_wide_gamut;
 }
 
 int darling_svg_render(DarlingSVGRenderer *renderer, double canvas_width, double canvas_height,

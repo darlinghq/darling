@@ -4,6 +4,7 @@
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreGraphics/CoreGraphics.h>
+#include <stdbool.h>
 
 __BEGIN_DECLS
 
@@ -14,6 +15,7 @@ CGSVGDocumentRef CGSVGDocumentCreateFromDataProvider(CGDataProviderRef provider,
 CGSVGDocumentRef CGSVGDocumentRetain(CGSVGDocumentRef document);
 void CGSVGDocumentRelease(CGSVGDocumentRef document);
 CGSize CGSVGDocumentGetCanvasSize(CGSVGDocumentRef document);
+bool CGSVGDocumentContainsWideGamutContent(CGSVGDocumentRef document);
 void CGContextDrawSVGDocument(CGContextRef context, CGSVGDocumentRef document);
 
 __END_DECLS
