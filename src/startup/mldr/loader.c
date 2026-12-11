@@ -816,7 +816,9 @@ no_slide:;
 					mldr_rewrite_tsd_reads(seg, seg_addr, useprot, host_ps);
 #endif
 
-				if (seg->fileoff == 0)
+				// Zero-fill-only segments also have fileoff == 0.
+				if (mappedHeader == NULL && seg->fileoff == 0 &&
+						(uint64_t)seg->filesize >= sizeof(header) + (uint64_t)header.sizeofcmds)
 					mappedHeader = (struct MACH_HEADER_STRUCT*) seg_addr;
 
 				if (seg->vmaddr + slide + seg->vmsize > lr->vm_addr_max)

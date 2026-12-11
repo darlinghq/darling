@@ -36,12 +36,18 @@ add_framework(QuickTime
 )
 
 if (DARLING_PPC)
-	# The ppc slice has the graphics importers (QTGraphicsImporter.c) so far; the Movie Toolbox is not in it yet.
+	# The ppc slice is built from the same sources as the other slices (the Movie Toolbox and the graphics importers).
 	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
 	set(cg_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/cocotron/CoreGraphics/ppc-mirror/coregraphics")
 	set(o2_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/cocotron/Onyx2D/ppc-mirror/onyx2d")
 	darling_ppc_library(QuickTime
-		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/QTGraphicsImporter.c"
+		SOURCES
+			"${CMAKE_CURRENT_SOURCE_DIR}/src/QuickTime.c"
+			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_timeline.c"
+			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_edits.c"
+			"${CMAKE_CURRENT_SOURCE_DIR}/src/QTGraphicsImporter.c"
+			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_mov_probe.c"
+			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_mov_writer.c"
 		COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp" "${cg_ppc_mirror}.stamp" "${o2_ppc_mirror}.stamp"
 		INCLUDE_DIRECTORIES
 			"${CMAKE_CURRENT_SOURCE_DIR}/include"

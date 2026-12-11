@@ -254,6 +254,8 @@ UInt32 MenuEvent(const struct EventRecord* inEvent);
 Boolean IsMenuKeyEvent(MenuRef inStartMenu, EventRef inEvent, MenuEventOptions inOptions, MenuRef* outMenu, MenuItemIndex* outMenuItem);
 UInt32 PopUpMenuSelect(MenuRef menu, SInt16 top, SInt16 left, SInt16 popUpItem);
 void HiliteMenu(MenuID menuID);
+// The highlighted menu, as the low-memory global TheMenu held it
+MenuID LMGetTheMenu(void);
 OSStatus CancelMenuTracking(MenuRef inRootMenu, Boolean inImmediate, UInt32 inDismissalReason);
 
 // What GetMenuTrackingData reports about the menu being tracked: the highlighted item, the item under the

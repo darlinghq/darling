@@ -52,11 +52,24 @@ Handle InvokeIconGetterUPP(ResType theType, void *yourDataPtr, IconGetterUPP use
 
 // ----------------------------------------------------------------------------------------------- 'cicn' data
 
-static uint16_t rd16(const uint8_t *p, int native) { return native ? (uint16_t) (p[0] | (p[1] << 8)) : (uint16_t) ((p[0] << 8) | p[1]); }
+// Reads a 16 or 32 bit number of resource data that is in the byte order of this machine (native) or big endian
+static int hostIsBigEndian(void)
+{
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+	return 1;
+#else
+	return 0;
+#endif
+}
+static uint16_t rd16(const uint8_t *p, int native)
+{
+	return native && !hostIsBigEndian() ? (uint16_t) (p[0] | (p[1] << 8)) : (uint16_t) ((p[0] << 8) | p[1]);
+}
 static uint32_t rd32(const uint8_t *p, int native)
 {
-	return native ? (uint32_t) p[0] | ((uint32_t) p[1] << 8) | ((uint32_t) p[2] << 16) | ((uint32_t) p[3] << 24)
-	              : ((uint32_t) p[0] << 24) | ((uint32_t) p[1] << 16) | ((uint32_t) p[2] << 8) | p[3];
+	return native && !hostIsBigEndian()
+		? (uint32_t) p[0] | ((uint32_t) p[1] << 8) | ((uint32_t) p[2] << 16) | ((uint32_t) p[3] << 24)
+		: ((uint32_t) p[0] << 24) | ((uint32_t) p[1] << 16) | ((uint32_t) p[2] << 8) | p[3];
 }
 static void swap16(uint8_t *p) { uint8_t t = p[0]; p[0] = p[1]; p[1] = t; }
 
