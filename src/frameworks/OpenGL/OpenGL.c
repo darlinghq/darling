@@ -2490,15 +2490,27 @@ CGLContextObj CGLRetainContext(CGLContextObj context) {
 }
 
 static void forgetSurfaceBindings(CGLContextObj context);
+static void finishUnflushedBindings(CGLContextObj context, GLuint texture);
 static void freeProfileStrings(struct cgl_profile_strings *strings);
 
-void CGLReleaseContext(CGLContextObj context) {
+static CGLError release_context(CGLContextObj context) {
     if (context == NULL) {
-        return;
+        return kCGLBadContext;
+    }
+
+    // Do not free a context while EGL/TLS still identify it as current.
+    // A failed unbind leaves ownership with the caller for a later retry.
+    if (__atomic_load_n(&context->retain_count, __ATOMIC_ACQUIRE) == 1 && CGLGetCurrentContext() == context) {
+        // Needs a current context, which forgetSurfaceBindings no longer has after the unbind.
+        finishUnflushedBindings(context, 0);
+        CGLError error = CGLSetCurrentContext(NULL);
+        if (error != kCGLNoError) {
+            return error;
+        }
     }
 
     if (__sync_sub_and_fetch(&context->retain_count, 1) != 0) {
-        return;
+        return kCGLNoError;
     }
 
     forgetSurfaceBindings(context);
@@ -2540,6 +2552,11 @@ void CGLReleaseContext(CGLContextObj context) {
     p_eglDestroyContext(context->egl_display, context->egl_context);
 
     free(context);
+    return kCGLNoError;
+}
+
+void CGLReleaseContext(CGLContextObj context) {
+    (void)release_context(context);
 }
 
 CGL_EXPORT CGLPixelFormatObj CGLGetPixelFormat(CGLContextObj context) {
@@ -2557,9 +2574,7 @@ GLuint CGLGetContextRetainCount(CGLContextObj context) {
 }
 
 CGLError CGLDestroyContext(CGLContextObj context) {
-    CGLReleaseContext(context);
-
-    return kCGLNoError;
+    return release_context(context);
 }
 
 CGLError CGLLockContext(CGLContextObj context) {
