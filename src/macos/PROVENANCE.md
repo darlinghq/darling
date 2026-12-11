@@ -82,3 +82,15 @@ Darwin and reads ID_AA64* registers that raise SIGILL here. The `mprotect4k` tes
 `mprotect` returns EINVAL for a 4 KiB subrange of a 16 KiB page; FEXCore itself does nothing about it.
 Untested best-effort paths: the SIGILL branch of the host signal handler and the "pc not in JIT code buffer" outcome of
 the fault report have no test. Guest `exit(70)` is rejected (70 is the harness failure status), as is any status above 255.
+
+## Cross toolchain probe (`src/macos/toolchain/`)
+
+Nothing is vendored. `toolchain/run.sh` fetches and builds into `build-macos/toolchain/`; the GCC leg runs only with `BUILD_GCC=1` (or a supplied `PPC_GCC`), otherwise ppc C falls back to a non-ABI LLVM smoke path. Guests are hand-written assembly stubs plus `int main(void) { return 7; }`.
+
+| Item | Source | Licence |
+|---|---|---|
+| `as`, `ld64`, `dyldinfo` (also `ar` and other misc tools, built but unused) for ppc and i386 | `darlinghq/cctools-port` at 538a29944ca9140a32806fb7108aae1fe67b9f34, the gitlink Darling pins (Apple cctools and ld64 sources plus Darling's ppc support). Built user-local; only build files and the ppc stub and option code needed to diagnose two link failures were read | Apple Public Source License 2.0, GPL-incompatible: used as a separate external program, never linked or copied into this tree. Shipping it means APSL notices plus corresponding source including Darling's ppc changes (see Darling's `THIRD-PARTY-NOTICES.md`) |
+| ppc C compiler (`BUILD_GCC=1`; needs Homebrew gmp, mpfr, libmpc, or GMP_PREFIX etc.) | GCC 16.2.0 from ftp.gnu.org, sha256 as in Darling's `tools/ppc-toolchain/versions.env`, `--target=powerpc-apple-darwin8 --enable-languages=c` | GPL-3.0-or-later |
+| i386 objects, ppc fallback | Apple clang (installed Xcode); Homebrew LLVM 23.1.6, already on the machine | Apple tool use; Apache-2.0 with LLVM exceptions |
+
+No Apple disassembly, binary or resource is used. The Xcode `ld` is run once as a tool for an optional comparison link. Apple's SDK headers were not read.
