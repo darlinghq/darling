@@ -131,13 +131,15 @@ struct QDPort *QDPortFromPixMap(const void *bits)
 
 struct QDPort *QDPortCurrent(void);
 
+// The current port, or NULL when there is none (before the program has made one current, or after the current port was disposed
+// of): a drawing or pen call then has nothing to act on and does nothing. QDError is not touched: it reports the memory, stack and
+// region failures of QuickDraw operations (Imaging With QuickDraw, "QDError"), and the absence of a port is not one of them, so a
+// program that checks it after such a call must not find an error it never caused.
 static struct QDPort *current(void)
 {
 	struct QDPort *p = PORT_FROM(gCurrentPort);
-	if (p == NULL || !QDPortIsLive(p)) {
-		gQDError = paramErr;
+	if (p == NULL || !QDPortIsLive(p))
 		return NULL;
-	}
 	return p;
 }
 
