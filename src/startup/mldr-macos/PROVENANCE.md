@@ -200,6 +200,10 @@ the arm64 ones (select 93 as the nanosleep carrier is the same call that arm64 u
 resource was read. `libsystem_x86_64.s`, `libSystem_x86_64.tbd`, `tests/mldr-macos/x86guest/*` are our own text, GPL-3.0-only.
 `strip_dep.py` already accepts any thin 64-bit Mach-O (header magic only), so it needed no change for x86_64.
 
+fex_host usage: `fex_host [--mode i386|x86_64] [--libsystem DYLIB] [--alarm SECONDS] IMAGE [GUEST ARGS...]`. IMAGE is a flat
+x86_64 image or a Mach-O mapped through gmem; an x86_64 Mach-O is bound against DYLIB and gets argv, a start vector and BSD
+syscall forwarding. It is not a sandbox for x86_64 (loads and stores are unmasked); i386 is, within its guard space.
+
 Findings (checked by `tests/mldr-macos/x86guest/run.sh`):
 - The x86_64 classic binder opcodes are the arm64 ones; the differences are in the mapper rows, not the opcodes. ld64 puts
   stub pointers in `__DATA_CONST,__got` (read-only after binding, `SG_READ_ONLY`), with `-bind_at_load` there are no
@@ -213,8 +217,8 @@ Findings (checked by `tests/mldr-macos/x86guest/run.sh`):
   (a static table of 256); `open` paths are unrestricted, so the guest can reach an inherited host fd as `/dev/fd/3`.
   Flat guests keep the old surface (exit, write, mprotect); the rest is for Mach-O guests. mmap hands out addresses from
   a bump area (no reuse): 4K aligned, 16K aligned and rounded for MAP_SHARED (gmem maps shared files in whole host pages).
-  MAP_FIXED checks the file offset and alignment before it replaces the old range, and X never reaches the host, so no
-  later gmem refusal besides host resource errors. W+X is refused. mprotect rounds a length up to 4K and accepts 0. A
+  MAP_FIXED checks alignment, file offset and the fd (regular file, access mode) before it replaces the old range; X never
+  reaches the host, so no W+X union. A host resource error after the unmap (e.g. ENOMEM) still loses the old range. W+X is refused. mprotect rounds a length up to 4K and accepts 0. A
   pointer into an in-window page gmem has not mapped (or lacks the access) gives EFAULT. Out-of-window or wrapping
   ranges exit 70: that is the window check, not a length clamp; length 0 never looks at the pointer. `select` is accepted
   only as a pure timeout; everything else exits 70. This is a compatibility layer, not a sandbox (JIT stores are unchecked).
