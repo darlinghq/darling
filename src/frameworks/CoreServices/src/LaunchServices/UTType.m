@@ -614,7 +614,8 @@ static Boolean extensionIsPackageLocked(FMDatabase* db, NSString* extension)
 	return result;
 }
 
-static Boolean directoryIsPackage(CFURLRef url)
+__attribute__((visibility("hidden")))
+Boolean _LSDirectoryIsPackage(CFURLRef url)
 {
 	__block Boolean result = false;
 	NSAutoreleasePool* pool = [[NSAutoreleasePool alloc] init];
@@ -643,11 +644,22 @@ static Boolean directoryIsPackage(CFURLRef url)
 	return result;
 }
 
-// CoreFoundation answers kCFURLIsPackageKey through LaunchServices once it is loaded.
+// Darling's CoreFoundation answers kCFURLIsPackageKey through LaunchServices once it is loaded.
+// A CoreFoundation taken from macOS has no such hook, so this library must still load over it, and
+// LSCopyItemInfoForURL then asks _LSDirectoryIsPackage itself (_LSPackageProviderInstalled is NO).
+extern void _CFURLSetPackageProvider(_CFURLPackageProvider provider) __attribute__((weak_import));
+
+__attribute__((visibility("hidden")))
+BOOL _LSPackageProviderInstalled;
+
 __attribute__((constructor))
 static void registerPackageProvider(void)
 {
-	_CFURLSetPackageProvider(directoryIsPackage);
+	if (_CFURLSetPackageProvider != NULL)
+	{
+		_CFURLSetPackageProvider(_LSDirectoryIsPackage);
+		_LSPackageProviderInstalled = YES;
+	}
 }
 
 _Nullable CFArrayRef
