@@ -7,5 +7,5 @@ install(
 
 install(
     FILES resources/com.apple.systemuiserver.screencapture.plist
-    DESTINATION libexec/darling/System/Library/LaunchDaemons
+    DESTINATION libexec/darling/System/Library/LaunchAgents
 )
