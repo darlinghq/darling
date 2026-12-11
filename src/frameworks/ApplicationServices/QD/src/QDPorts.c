@@ -389,6 +389,31 @@ void GetPort(GrafPtr *port) {
 		*port = gCurrentPort;
 }
 
+// The current port, as the QuickDraw global thePort holds it
+GrafPtr GetQDGlobalsThePort(void) {
+	return gCurrentPort;
+}
+
+// A port of the depth and bounds of the main screen, what OpenCPort makes of a port record (Inside Macintosh: Imaging With
+// QuickDraw, "Color QuickDraw", and the Carbon porting notes: CreateNewPort replaces OpenCPort). NULL when there is no
+// memory for it.
+CGrafPtr CreateNewPort(void) {
+	Rect bounds = { 0, 0, 480, 640 };
+	GDHandle main = GetMainDevice();
+	if (main != NULL && *main != NULL && !EmptyRect(&(*main)->gdRect))
+		bounds = (*main)->gdRect;
+	GWorldPtr world = NULL;
+	if (NewGWorld(&world, 0, &bounds, NULL, NULL, 0) != noErr)
+		return NULL;
+	return (CGrafPtr) world;
+}
+
+// Disposes of a port of CreateNewPort; NULL does nothing
+void DisposePort(CGrafPtr port) {
+	if (port != NULL)
+		DisposeGWorld((GWorldPtr) port);
+}
+
 QDErr LockPortBits(GrafPtr port) {
 	if (port == NULL)
 		return gQDError = paramErr;

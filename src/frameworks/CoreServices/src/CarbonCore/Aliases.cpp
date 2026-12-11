@@ -555,6 +555,14 @@ OSErr NewAliasMinimalFromFullPath(short fullPathLength, const void* fullPath, Co
     return FSNewAliasMinimal(&ref, alias);
 }
 
+// What ResolveAlias finds, for an alias that a Finder alias file holds. The alias record is not updated (Inside Macintosh: Files,
+// "Alias Manager"): wasChanged only says whether it could be.
+OSErr FollowFinderAlias(const FSSpec* fromFile, AliasHandle alias, Boolean logon, FSSpec* target, Boolean* wasChanged)
+{
+	(void) logon;
+	return ResolveAlias(fromFile, alias, target, wasChanged);
+}
+
 OSErr ResolveAlias(const FSSpec* fromFile, AliasHandle alias, FSSpec* target, Boolean* wasChanged)
 {
     FSRef targetRef;
