@@ -103,7 +103,7 @@ BEHAVIOUR = [
     ("macho_map.c", "entry = img->segs[i].vmaddr + main_off;", "entry = img->segs[i].vmaddr;"),
     ("macho_map.c", "img->segs[i].fileoff == 0 && img->segs[i].filesize", "img->segs[i].fileoff == 0"),
     ("macho_map.c", "s.vmaddr += img->slide;", ""),
-    ("macho_map.c", "rd64(p + 16 + 8 * arch->pc_index, 0) + img->slide", "rd64(p + 16 + 8 * arch->pc_index, 0)"),
+    ("macho_map.c", "rd32(p + 16 + 4 * arch->pc_index, 0)) + img->slide", "rd32(p + 16 + 4 * arch->pc_index, 0))"),
     ("macho_map.c", "rec->vmaddr = s.vmaddr + img->slide;", "rec->vmaddr = s.vmaddr;"),
     ("macho_map.c", "img->weak_bind_size = rd32(p + 28, 0)", "img->weak_bind_size = rd32(p + 24, 0)"),
     ("macho_map.c", "img->lazy_bind_size = rd32(p + 36, 0)", "img->lazy_bind_size = rd32(p + 32, 0)"),

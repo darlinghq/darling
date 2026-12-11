@@ -51,13 +51,15 @@ run_arch() { # arch: arm64 | x86_64
 	local cflags=(-arch "$arch" -O1 -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR")
 	clang "${cflags[@]}" -c "$MLDR/macho_map.c" -o "$d/macho_map.o"
 	clang "${cflags[@]}" -c "$HERE/driver.c" -o "$d/driver.o"
-	if [ -n "$(nm -u "$d/macho_map.o")" ]; then echo "FAIL: macho_map.o has undefined symbols:"; nm -u "$d/macho_map.o"; exit 5; fi
+	clang "${cflags[@]}" -c "$MLDR/gmem.c" -o "$d/gmem.o"
+	# macho_map.o may call only gmem (guest rows); gmem.o and the rest must need nothing
+	if [ -n "$(nm -u "$d/macho_map.o" | grep -v '_gmem_')" ] || [ -n "$(nm -u "$d/gmem.o")" ]; then echo "FAIL: undefined symbols:"; nm -u "$d/macho_map.o" "$d/gmem.o"; exit 5; fi
 	if [ -n "$(nm -u "$d/driver.o" | grep -v '^_macho_')" ]; then echo "FAIL: driver.o has undefined symbols besides macho_*:"; nm -u "$d/driver.o"; exit 5; fi
 	echo "  ok: macho_map.o and driver.o have no undefined symbols"
 	if [ "$arch" = "arm64" ]; then # dynamic exe (kernel rejects static arm64), own entry; libSystem linked only for dyld
-		clang -arch arm64 -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$d/macho_map.o" "$d/driver.o" -o "$d/launcher"
+		clang -arch arm64 -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$d/macho_map.o" "$d/gmem.o" "$d/driver.o" -o "$d/launcher"
 	else
-		clang -arch x86_64 -nostdlib -static -Wl,-e,_start -Wl,-image_base,0x7ff000000000 "$d/macho_map.o" "$d/driver.o" -o "$d/launcher"
+		clang -arch x86_64 -nostdlib -static -Wl,-e,_start -Wl,-image_base,0x7ff000000000 "$d/macho_map.o" "$d/gmem.o" "$d/driver.o" -o "$d/launcher"
 	fi
 	codesign -s - -f --entitlements "$OUT/ent.plist" "$d/launcher"
 	local L=(); if [ "$arch" = "x86_64" ]; then L=(arch -x86_64); fi
