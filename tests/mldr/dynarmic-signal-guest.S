@@ -45,6 +45,20 @@ _start:
 	mov x8, #134
 	svc #0
 	cbnz x0, fail
+	mov x0, #4                    // Linux SIGILL
+	add x1, sp, #32
+	mov x2, #0
+	mov x3, #8
+	mov x8, #134
+	svc #0
+	cbnz x0, fail
+	mov x0, #11                   // Linux SIGSEGV
+	add x1, sp, #32
+	mov x2, #0
+	mov x3, #8
+	mov x8, #134
+	svc #0
+	cbnz x0, fail
 
 	mov x25, #0
 	mov x8, #172                  // Linux getpid
@@ -62,6 +76,12 @@ trap_instruction:
 after_break:
 	cmp x25, #0x53
 	b.ne fail
+illegal_instruction:
+	.inst 0x00000000              // UDF
+	b fail
+after_illegal:
+	br x23                        // address in the nonexecutable signal stack
+after_fetch:
 
 	mov x0, #36                   // realtime Linux signal
 	add x1, sp, #32
@@ -127,6 +147,10 @@ guest_handler:
 	b.ne fail
 	cmp w0, #36
 	b.eq realtime
+	cmp w0, #4
+	b.eq illegal
+	cmp w0, #11
+	b.eq fetch
 	cmp w0, #10
 	b.ne breakpoint
 	mov x9, #0x52
@@ -136,16 +160,25 @@ breakpoint:
 	cmp w0, #5
 	b.ne fail
 	adr x9, trap_instruction
+	adr x11, after_break
+	mov x12, #0x53
+	str x12, [x2, #384]
+	b check_instruction_fault
+illegal:
+	adr x9, illegal_instruction
+	adr x11, after_illegal
+	b check_instruction_fault
+fetch:
+	mov x9, x23
+	adr x11, after_fetch
+check_instruction_fault:
 	ldr x10, [x1, #16]            // siginfo.si_addr
 	cmp x10, x9
 	b.ne fail
 	ldr x10, [x2, #440]           // ucontext.mcontext.pc
 	cmp x10, x9
 	b.ne fail
-	adr x9, after_break
-	str x9, [x2, #440]             // ucontext.mcontext.pc
-	mov x9, #0x53
-	str x9, [x2, #384]
+	str x11, [x2, #440]            // ucontext.mcontext.pc
 	ret
 realtime:
 	ldr x9, [x2, #384]
