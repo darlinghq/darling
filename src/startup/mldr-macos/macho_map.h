@@ -18,9 +18,11 @@ struct macho_arch {
 	uint64_t guest_lo, guest_hi; /* guest window: every segment must lie inside */
 	uint32_t magic;           /* MH_MAGIC (0xfeedface) or MH_MAGIC_64 (0xfeedfacf) */
 	int guest_mem;            /* 1: guest rows, map with gmem at host_base + guest address */
+	int big_endian;           /* 1: the image's own fields and pointers are big-endian (ppc) */
+	int end_is_done;          /* 1: the end of a rebase or bind stream ends it like DONE (see the ppc row) */
 };
 
-extern const struct macho_arch macho_arch_arm64, macho_arch_x86_64, macho_arch_i386, macho_arch_x86_64_fex;
+extern const struct macho_arch macho_arch_arm64, macho_arch_x86_64, macho_arch_i386, macho_arch_x86_64_fex, macho_arch_ppc;
 extern const struct macho_arch *const macho_arch_host;
 
 /* Write a message to stderr, or print "launcher: <msg>" and exit with macho_die_status (default 1). */

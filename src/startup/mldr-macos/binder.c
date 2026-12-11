@@ -87,13 +87,25 @@ static long seg_protect(const struct macho_image *img, const struct macho_seg *s
 	return gmem_protect(img->host_base + s->vmaddr, (s->vmsize + page - 1) & ~(page - 1), prot);
 }
 
-/* 32-bit pointer + slide, byte-wise because code slots are unaligned. */
-static void rebase32(uint8_t *where, uint64_t slide)
+/* n bytes at p in the image's byte order, byte-wise because code slots are unaligned. */
+static uint64_t rd_n(const struct macho_image *img, const uint8_t *p, uint64_t n)
 {
-	uint64_t v = (uint64_t)where[0] | (uint64_t)where[1] << 8 | (uint64_t)where[2] << 16 | (uint64_t)where[3] << 24;
-	v += slide;
+	uint64_t v = 0;
+	for (uint64_t i = 0; i < n; i++) v = v << 8 | p[img->arch->big_endian ? i : n - 1 - i];
+	return v;
+}
+
+static void wr_n(const struct macho_image *img, uint8_t *p, uint64_t v, uint64_t n)
+{
+	for (uint64_t i = 0; i < n; i++, v >>= 8) p[img->arch->big_endian ? n - 1 - i : i] = (uint8_t)v;
+}
+
+/* 32-bit pointer + slide. */
+static void rebase32(const struct macho_image *img, uint8_t *where, uint64_t slide)
+{
+	uint64_t v = rd_n(img, where, 4) + slide;
 	if (v >> 32) die_kind("rebase", "rebased pointer does not fit 32 bits");
-	for (int i = 0; i < 4; i++) where[i] = (uint8_t)(v >> (8 * i));
+	wr_n(img, where, v, 4);
 }
 
 static void rebase(const struct macho_image *img)
@@ -101,12 +113,15 @@ static void rebase(const struct macho_image *img)
 	const uint8_t *p = stream(img, img->rebase_off, img->rebase_size, "rebase"), *end = p + img->rebase_size;
 	uint64_t seg = 0, off = 0; int type = 0;
 	uint32_t opened = 0; /* segments made writable for text relocations */
+	int acted = 0;
 	for (;;) {
 		/* QUIRK: ld64 512.4 ends an i386 rebase stream of length 4k without DONE (io_pie, tier 2); a stream cut at a 4k opcode
-		 * boundary looks the same and is accepted (guest-only damage, see PROVENANCE). Tests: io_pie, io_cut* in tests/mldr-macos/i386guest/run.sh. */
-		if (p >= end && (psize(img) == 8 || img->rebase_size % 4)) die_kind("rebase", "opcode stream ends without DONE");
+		 * boundary looks the same and is accepted (guest-only damage, see PROVENANCE). Tests: io_pie, io_cut* in tests/mldr-macos/i386guest/run.sh.
+		 * The ppc row (end_is_done) is stricter: the end counts as DONE only after an action opcode. Tests: tests/mldr-macos/ppcguest/run.sh. */
+		if (p >= end && (psize(img) == 8 || img->rebase_size % 4 || (img->arch->end_is_done && !acted))) die_kind("rebase", "opcode stream ends without DONE");
 		uint8_t op = p < end ? *p++ : 0x00, imm = op & 0x0f;
 		uint64_t n = 1, skip = 0;
+		acted = 0;
 		switch (op & 0xf0) {
 		case 0x00:
 			for (int i = 0; i < img->nsegs; i++) {
@@ -125,8 +140,8 @@ static void rebase(const struct macho_image *img)
 		case 0x80: n = uleb(&p, end, "rebase"); skip = uleb(&p, end, "rebase"); break;
 		default: die_kind("rebase", "bad opcode");
 		}
-		/* type 2 is i386 TEXT_ABSOLUTE32: stubs in code hold absolute addresses and need the slide too */
-		const int text = type == 2 && psize(img) == 4 && img->arch->guest_mem;
+		/* type 2 is i386 TEXT_ABSOLUTE32 (a ppc image with it is refused): stubs in code hold absolute addresses and need the slide too */
+		const int text = type == 2 && psize(img) == 4 && img->arch->guest_mem && !img->arch->big_endian; /* not on ppc */
 		if (type != 1 && !text) die_kind("rebase", "type is not pointer");
 		uint64_t step = check_run(img, seg, off, n, skip, "rebase", text);
 		if (text && n && !(img->segs[seg].prot & PROT_WRITE) && !(opened >> seg & 1)) {
@@ -135,9 +150,10 @@ static void rebase(const struct macho_image *img)
 		}
 		for (; n; n--, off += step) {
 			uint8_t *where = slot(img, seg, off, "rebase", text);
-			if (psize(img) == 8) *(uint64_t *)where += img->slide;
-			else rebase32(where, img->slide);
+			if (psize(img) == 8) wr_n(img, where, rd_n(img, where, 8) + img->slide, 8);
+			else rebase32(img, where, img->slide);
 		}
+		acted = 1;
 	}
 }
 
@@ -153,16 +169,14 @@ static uint64_t lookup(const struct macho_image *lib, const char *name)
 	if (lib->nsyms && (!syms || !str)) die_kind("bind", "dylib symbol table outside the mapped file");
 	for (uint32_t i = lib->iextdefsym; i < lib->iextdefsym + lib->nextdefsym; i++) {
 		const uint8_t *nl = syms + (uint64_t)i * esz; /* strx u32, type u8, sect u8, desc u16, value u32 or u64 */
-		uint32_t strx = (uint32_t)nl[0] | (uint32_t)nl[1] << 8 | (uint32_t)nl[2] << 16 | (uint32_t)nl[3] << 24;
+		uint32_t strx = (uint32_t)rd_n(lib, nl, 4);
 		if ((nl[4] & (N_TYPE | N_EXT)) != (N_SECT | N_EXT)) continue;
 		if (strx >= lib->strsize) die_kind("bind", "dylib symbol name outside string table");
 		uint64_t len = 0;
 		while (strx + len < lib->strsize && str[strx + len]) len++;
 		if (strx + len == lib->strsize) die_kind("bind", "dylib symbol name unterminated");
 		if (!streq(str + strx, name)) continue;
-		uint64_t v = 0;
-		for (int k = (int)psize(lib) - 1; k >= 0; k--) v = v << 8 | nl[8 + k];
-		return v + lib->slide;
+		return rd_n(lib, nl + 8, psize(lib)) + lib->slide;
 	}
 	return 0;
 }
@@ -183,12 +197,8 @@ static void do_bind(const struct macho_image *img, const struct macho_image *con
 	uint64_t v = lookup(lib, sym);
 	if (!v) die_kind("bind", "symbol not found");
 	v += (uint64_t)addend;
-	if (psize(img) == 8) {
-		*(uint64_t *)where = v;
-	} else {
-		if (v >> 32) die_kind("bind", "bound address does not fit 32 bits");
-		*(uint32_t *)where = (uint32_t)v;
-	}
+	if (psize(img) == 4 && v >> 32) die_kind("bind", "bound address does not fit 32 bits");
+	wr_n(img, where, v, psize(img));
 }
 
 static void bind_all(const struct macho_image *img, const struct macho_image *const *libs, int nlibs)
@@ -196,10 +206,13 @@ static void bind_all(const struct macho_image *img, const struct macho_image *co
 	if (img->weak_bind_size) die_kind("bind", "weak binds unsupported");
 	if (img->lazy_bind_size) die_kind("bind", "lazy binds unsupported (link with -bind_at_load)");
 	const uint8_t *p = stream(img, img->bind_off, img->bind_size, "bind"), *end = p + img->bind_size;
-	const char *sym = 0; int64_t ord = 0, addend = 0; int type = 0; uint64_t seg = 0, off = 0;
+	const char *sym = 0; int64_t ord = 0, addend = 0; int type = 0, acted = 0; uint64_t seg = 0, off = 0;
 	for (;;) {
+		/* QUIRK: ld64 for ppc (10.6) writes bind streams without DONE; the end counts as DONE after an action opcode (ppc row only). */
+		if (p >= end && img->arch->end_is_done && acted) return;
 		if (p >= end) die_kind("bind", "opcode stream ends without DONE");
 		uint8_t op = *p++, imm = op & 0x0f;
+		acted = 0;
 		uint64_t n = 1, skip = 0;
 		switch (op & 0xf0) {
 		case 0x00: return;
@@ -225,6 +238,7 @@ static void bind_all(const struct macho_image *img, const struct macho_image *co
 		}
 		uint64_t step = check_run(img, seg, off, n, skip, "bind", 0);
 		for (; n; n--, off += step) do_bind(img, libs, nlibs, ord, sym, type, addend, seg, off);
+		acted = 1;
 	}
 }
 
