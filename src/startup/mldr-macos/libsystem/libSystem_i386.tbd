@@ -1,6 +1,6 @@
 --- !tapi-tbd
 # Interface text for the private i386 libSystem (own text, lists only what libsystem_i386.s exports). The cctools-port
-# ld64 has no TAPI support, so i386guest/run.sh links against the dylib and only compares this list with its exports.
+# ld64 has no TAPI support, so tests/mldr-macos/i386guest/run.sh links against the dylib and only compares this list with its exports.
 tbd-version:     4
 targets:         [ i386-macos ]
 install-name:    '/usr/lib/libSystem.B.dylib'

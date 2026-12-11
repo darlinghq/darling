@@ -1,0 +1,198 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+# i386 Mach-O guests on our private i386 libSystem through FEX on native arm64 (no Rosetta).
+# Env: OUT, FEX_OUT (an existing FEX build, see src/startup/mldr-macos/emu/fex/run.sh), JOBS, LD64 (the cctools-port ld64 that tools/macos-toolchain-probe/run.sh
+# builds; default build-macos/toolchain/prefix/bin/powerpc-apple-darwin8-ld); probes.py redirects FEX_HOST_SRC, MLDR_DIR, LIBSYS_DIR.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(cd "$HERE/../../.." && pwd)"
+OUT="${OUT:-$REPO/build-macos/i386guest}"
+FEX_OUT="${FEX_OUT:-$REPO/build-macos/fex}"
+MLDR="${MLDR_DIR:-$HERE/../../../src/startup/mldr-macos}"
+LIBSYS_DIR="${LIBSYS_DIR:-$HERE/../../../src/startup/mldr-macos/libsystem}"
+LD64="${LD64:-$REPO/build-macos/toolchain/prefix/bin/powerpc-apple-darwin8-ld}"
+[ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
+[ -x "$LD64" ] || { echo "FAIL: no cctools-port ld64 at $LD64 (run tools/macos-toolchain-probe/run.sh or set LD64)"; exit 2; }
+export LD64
+mkdir -p "$OUT"
+fail() { echo "FAIL: $*"; exit 4; }
+CHILD=""; trap '[ -n "$CHILD" ] && kill "$CHILD" 2>/dev/null || true' EXIT
+
+echo "===== i386 guest under FEX (arm64 host)"
+env BUILD_ONLY=1 OUT="$FEX_OUT" HOST_OUT="$OUT/host" MLDR_DIR="$MLDR" JOBS="${JOBS:-4}" "$HERE/../../../src/startup/mldr-macos/emu/fex/run.sh" > "$OUT/host.log" 2>&1 || { tail -30 "$OUT/host.log"; exit 1; }
+cat > "$OUT/ent.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>com.apple.security.get-task-allow</key><true/></dict></plist>
+PLIST
+HOST="$OUT/host/fex_host"
+codesign -s - -f --entitlements "$OUT/ent.plist" "$HOST" 2> /dev/null # lldb attaches for the region check
+
+L="$OUT/lib"; rm -rf "$L"; mkdir -p "$L"
+"$LIBSYS_DIR/build.sh" "$LIBSYS_DIR" "$L" i386 > "$L/build.log" 2>&1 || { cat "$L/build.log"; exit 1; }
+LIB="$L/libSystem.B.dylib"
+# a second dylib with another install name, for the binder's ordinal check
+"$LD64" -arch i386 -dylib -macosx_version_min 10.6 -install_name /usr/lib/libother.dylib -o "$L/libother.dylib" "$L/libsystem_i386.o"
+G="$OUT/g"; rm -rf "$G"; mkdir -p "$G"
+CC=(clang -target i386-apple-macos10.6 -O1 -ffreestanding -fno-builtin -fno-stack-protector)
+# link NAME OBJECT DYLIB [ld flags]: min OS 10.6 gives compressed dyld info; -bind_at_load folds lazy binds into the main bind stream
+link() { local name="$1" obj="$2" dylib="$3"; shift 3; "$LD64" -arch i386 -macosx_version_min 10.6 -e _main -bind_at_load -headerpad 0x1000 "$@" -o "$G/$name" "$obj" "$dylib"; }
+"${CC[@]}" -fno-pic -c "$HERE/hello.c" -o "$G/hello.o"; link hello "$G/hello.o" "$LIB"
+"${CC[@]}" -fPIC -c "$HERE/neg.c" -o "$G/neg.o"; link neg "$G/neg.o" "$LIB" -pie # PIE: its stubs are text-relocated
+"${CC[@]}" -fno-pic -c "$HERE/io.c" -o "$G/io.o"; link io "$G/io.o" "$LIB"
+"${CC[@]}" -fPIC -c "$HERE/io.c" -o "$G/io_pie.o"; link io_pie "$G/io_pie.o" "$LIB" -pie
+for g in ptrs bigaddend; do "${CC[@]}" -fPIC -c "$HERE/$g.c" -o "$G/$g.o"; link "$g" "$G/$g.o" "$LIB" -pie; done
+link hello_other "$G/hello.o" "$L/libother.dylib"
+python3 -I "$HERE/../libsystem_craft.py" "$G/hello" "$G/hello_dup"
+python3 -I "$HERE/craft.py" symbol "$G/hello" "$G/hello_sym"
+python3 -I "$HERE/craft.py" ordinal "$G/hello" "$G/hello_ord"
+python3 -I "$HERE/craft.py" rebase "$G/io_pie" "$G/io_big"
+python3 -I "$HERE/craft.py" cutrebase=15 "$G/io_pie" "$G/io_cut15"
+python3 -I "$HERE/craft.py" cutrebase=12 "$G/io_pie" "$G/io_cut12"
+python3 -I "$HERE/craft.py" textend "$G/io_pie" "$G/io_textend"
+python3 -I "$HERE/craft.py" cutbind "$G/hello" "$G/hello_cutbind"
+python3 -I "$HERE/craft.py" unaligned "$G/hello" "$G/hello_unal"
+python3 -I "$HERE/craft.py" ops "$G/ptrs" "$G/ptrs.ops" # fails unless ld64 emitted the scaled-skip opcodes this guest exists for
+python3 -I "$HERE/craft.py" strx "$LIB" "$L/lib_strx.dylib"
+python3 -I "$HERE/craft.py" extdef "$LIB" "$L/lib_extdef.dylib"
+printf 'file content\n' > "$OUT/in.txt"
+
+echo "== link-time facts"
+for f in "$LIB" "$G/hello" "$G/io_pie"; do file "$f" | grep -q 'Mach-O.* i386' || fail "$f is not an i386 Mach-O"; done
+[ "$(otool -L "$G/hello" | tail -n +2 | wc -l | tr -d ' ')" = 1 ] && otool -L "$G/hello" | grep -q '^	/usr/lib/libSystem.B.dylib ' || fail "hello must depend only on /usr/lib/libSystem.B.dylib"
+[ "$(otool -L "$LIB" | tail -n +2 | wc -l | tr -d ' ')" = 1 ] || fail "private libSystem has dependencies" # only its own id
+otool -D "$LIB" | tail -1 | grep -qx '/usr/lib/libSystem.B.dylib' || fail "install name"
+for f in "$LIB" "$G/hello" "$G/io_pie"; do
+	otool -l "$f" | grep -q LC_DYLD_INFO_ONLY || fail "$f: min OS 10.6 should give compressed dyld info"
+	! otool -l "$f" | grep -q '__IMPORT' || fail "$f: __IMPORT segment (writable stubs) is not supported"
+done
+otool -hv "$G/io_pie" | grep -q ' PIE' && ! otool -hv "$G/hello" | grep -q ' PIE' || fail "io_pie must be PIE and hello fixed-address"
+want="___error __exit _close _exit _getpid _lseek _mmap _mprotect _munmap _nanosleep _open _read _write dyld_stub_binder "
+[ "$(nm -gU "$LIB" | awk '{print $3}' | sort | tr '\n' ' ')" = "$want" ] || { nm -gU "$LIB"; fail "export set differs"; }
+[ "$(nm -gU "$LIB" | awk '{print $3}' | grep -v dyld_stub_binder | sort | tr '\n' ' ')" = "$(grep 'symbols:' "$LIBSYS_DIR/libSystem_i386.tbd" | grep -o '[_A-Za-z0-9]*[A-Za-z0-9]' | grep -v '^symbols$' | sort | tr '\n' ' ')" ] || fail "libSystem_i386.tbd does not list exactly the dylib's exports"
+if nm -u "$LIB" | grep -q .; then fail "private libSystem has undefined symbols"; fi
+echo "  ok: i386 slices; guest depends only on /usr/lib/libSystem.B.dylib; our dylib has that install name, exactly 14 exports (13 functions plus dyld_stub_binder), no imports; compressed dyld info, no __IMPORT"
+
+# run NAME... : guest under the harness; stdin is in.txt, stdout to $OUT/o.out, stderr to $OUT/o.err, status in $rc
+run() { rc=0; perl -e 'alarm 25; exec @ARGV' "$HOST" --mode i386 --libsystem "$LIB" "$@" > "$OUT/o.out" 2> "$OUT/o.err" < "$OUT/in.txt" || rc=$?; }
+
+echo "== hello: through our dylib, native arm64, no Rosetta"
+for args in "0" "0 7" "0 0" "0.5"; do
+	read -r -a av <<< "$args"
+	run "$G/hello" "${av[@]}"
+	exp="$(echo "$args" | awk '{print ($2=="" ? 0 : $2)}')"
+	[ "$rc" = "$exp" ] || fail "hello '$args': rc=$rc want $exp: $(tail -2 "$OUT/o.err")"
+	[ "$(cat "$OUT/o.out")" = "hello from the guest" ] || fail "hello '$args': stdout '$(cat "$OUT/o.out")'"
+done
+grep -q '^fex_host: host arch=arm64 rosetta_translated=0$' "$OUT/o.err" || fail "not native arm64: $(head -1 "$OUT/o.err")"
+ms=$(perl -MTime::HiRes=time -e '$t = time; system(@ARGV); open($o, ">&=3"); printf $o "%d", (time - $t) * 1000' \
+	"$HOST" --mode i386 --libsystem "$LIB" "$G/hello" 0.5 3>&1 > /dev/null 2> /dev/null)
+{ [ "$ms" -ge 400 ] && [ "$ms" -le 3000 ]; } || fail "sleep of 0.5 s took $ms ms (want 400 to 3000)"
+echo "  ok: hello prints, exits 0 and 7, EBADF through carry and errno, nanosleep via select, arch=arm64 rosetta_translated=0"
+
+echo "== io guest: open/read/write/lseek (64-bit off_t)/close, mmap, start vector; fixed-address and PIE"
+for g in io io_pie; do
+	rm -f "$OUT/out.txt"
+	run "$G/$g" "$OUT/in.txt" "$OUT/out.txt"
+	[ "$rc" = 0 ] || fail "$g rc=$rc: $(tail -2 "$OUT/o.err")"
+	[ "$(cat "$OUT/o.out")" = "$(printf 'table-0 table-1\nfile content\nio ok')" ] || fail "$g stdout: $(cat "$OUT/o.out")"
+	[ "$(cat "$OUT/out.txt")" = "written by guest" ] && [ "$(stat -f %Lp "$OUT/out.txt")" = 600 ] || fail "$g output file wrong"
+done
+grep -q '^fex_host: span exe 0x0000000080000000 ' "$OUT/o.err" || fail "io_pie was not slid to 2 GiB: $(grep span "$OUT/o.err")"
+echo "  ok: both io guests exit 0, stdout and the file they wrote are exact; the PIE one was slid and its text and data rebased"
+
+echo "== ptrs guest: scaled-skip rebase and bind opcodes with 4-byte pointers"
+run "$G/ptrs"
+{ [ "$rc" = 0 ] && [ "$(cat "$OUT/o.out")" = "ptrs ok" ]; } || fail "ptrs rc=$rc stdout '$(cat "$OUT/o.out")': $(tail -2 "$OUT/o.err")"
+echo "  ok: pointers after 0x40-class and 0xb0-class opcodes are right"
+
+echo "== differential: no host reference exists for i386"
+echo "  SKIP: this host's libSystem has no i386 slice and Rosetta runs x86_64 only, so there is nothing to compare against"
+
+echo "== negative controls: loud failure, harness status 70"
+neg() { # name, expected stderr substring, harness args...
+	local name="$1" want="$2"; shift 2
+	rc=0; perl -e 'alarm 25; exec @ARGV' "$HOST" "$@" > "$OUT/o.out" 2> "$OUT/o.err" < /dev/null || rc=$?
+	{ [ "$rc" = 70 ] && grep -qF -- "$want" "$OUT/o.err" && [ ! -s "$OUT/o.out" ]; } || fail "$name: rc=$rc stderr=$(tail -2 "$OUT/o.err")"
+	echo "  ok: $name"
+}
+I="--mode i386"
+# shellcheck disable=SC2086
+{
+neg "binder told a dylib with another install name" "bind ordinal names a dylib that is not loaded" $I --libsystem "$L/libother.dylib" "$G/hello"
+neg "bind ordinal past the dependencies" "bind dylib ordinal out of range" $I --libsystem "$LIB" "$G/hello_ord"
+neg "bound symbol the dylib does not export" "bind symbol not found" $I --libsystem "$LIB" "$G/hello_sym"
+neg "dylib name offset past its string table" "bind dylib symbol name outside string table" $I --libsystem "$L/lib_strx.dylib" "$G/hello"
+neg "dylib external symbol range past its table" "bind dylib symbol table bad extdef range" $I --libsystem "$L/lib_extdef.dylib" "$G/hello"
+neg "rebased pointer that no longer fits 32 bits" "rebase rebased pointer does not fit 32 bits" $I --libsystem "$LIB" "$G/io_big"
+neg "rebase stream cut at an opcode boundary, length not a multiple of 4" "rebase opcode stream ends without DONE" $I --libsystem "$LIB" "$G/io_cut15"
+neg "rebase stream cut inside an operand" "rebase opcode stream truncated in uleb128" $I --libsystem "$LIB" "$G/io_cut12"
+neg "bind stream cut before its DONE" "bind opcode stream ends without DONE" $I --libsystem "$LIB" "$G/hello_cutbind"
+neg "bind slot not 4-byte aligned" "bind target not 4-byte aligned" $I --libsystem "$LIB" "$G/hello_unal"
+neg "text slot crossing the end of its segment" "rebase target outside segment" $I --libsystem "$LIB" "$G/io_textend"
+neg "bound address plus addend above 32 bits" "bind bound address does not fit 32 bits" $I --libsystem "$LIB" "$G/bigaddend"
+neg "wrong dylib path" "cannot open --libsystem" $I --libsystem "$L/nonexistent.dylib" "$G/hello"
+neg "no --libsystem for a dependent guest" "no mapping for dependency /usr/lib/libSystem.B.dylib" $I "$G/hello"
+neg "guest listing a dependency twice" "duplicate dependency /usr/lib/libSystem.B.dylib" $I --libsystem "$LIB" "$G/hello_dup"
+neg "dependency without a table entry" "no mapping for dependency /usr/lib/libother.dylib" $I --libsystem "$LIB" "$G/hello_other"
+neg "x86_64 mode refuses an i386 guest" "not a Mach-O for this architecture" --libsystem "$LIB" "$G/hello"
+neg "--libsystem with a flat guest" "--libsystem is for Mach-O guests only" $I --libsystem "$LIB" "$OUT/in.txt"
+}
+nm_expect() { # mode, rc, stderr substring; stdout must stay empty; more arguments go to the guest
+	local mode="$1" erc="$2" want="$3"
+	shift 3
+	run "$G/neg" "$mode" "$@"
+	{ [ "$rc" = "$erc" ] && [ ! -s "$OUT/o.out" ] && grep -qF -- "$want" "$OUT/o.err"; } || fail "guest '$mode': rc=$rc (want $erc) stdout=$(wc -c < "$OUT/o.out") stderr=$(tail -2 "$OUT/o.err")"
+	echo "  ok: guest '$mode' -> $erc"
+}
+nm_expect badsys 70 "unsupported guest syscall 0xfff at eip 0x"
+nm_expect machtrap 70 "unsupported guest syscall 0xffffffe6 "
+nm_expect x64num 70 "unsupported guest syscall 0x2000004 "
+nm_expect select_fds 70 "unsupported guest select"
+nm_expect farptr 70 "guest address range 0xfffffffc+0x8 is outside the guest window"
+nm_expect hugeread 70 "guest address range 0x1000+0xffffffff is outside the guest window"
+nm_expect exit70 70 "guest exit status 70 is out of range or reserved"
+nm_expect exit256 70 "guest exit status 256 is out of range or reserved"
+nm_expect ret5 5 ""
+nm_expect int81 70 "guest exception: trap 13"
+nm_expect int82 70 "guest exception: trap 13"
+nm_expect stackhole 0 "stackhole: EFAULT"
+nm_expect textro 14 "textro: EFAULT"
+nm_expect hole 14 "hole: EFAULT"
+nm_expect roread 14 "roread: EFAULT"
+nm_expect wx 13 "wx: EACCES"
+nm_expect badflags 22 "badflags: EINVAL"
+nm_expect closestdio 9 "closestdio: EBADF"
+nm_expect nullpath 0 "nullpath: EFAULT"
+nm_expect zerolen 0 "zerolen: ok"
+nm_expect mprot0 0 "mprot0: ok"
+nm_expect fixed_ok 0 "fixed_ok: ok"
+nm_expect fixed_fail 0 "fixed_fail: EINVAL kept" "$OUT/in.txt"
+rc=0; perl -e 'alarm 25; exec @ARGV' "$HOST" --mode i386 --libsystem "$LIB" "$G/neg" fd3 > /dev/null 2> "$OUT/o.err" 3> "$OUT/fd3" || rc=$?
+{ [ "$rc" = 9 ] && [ ! -s "$OUT/fd3" ] && grep -q "fd3: EBADF" "$OUT/o.err"; } || fail "fd 3 inherited from the host must be EBADF for the guest: rc=$rc size=$(wc -c < "$OUT/fd3")"
+echo "  ok: guest 'fd3' -> 9 (host fd it did not open stays unreachable)"
+
+echo "== region check (lldb): the guest window holds only our images, none is a host module"
+"$HOST" --mode i386 --libsystem "$LIB" --alarm 40 "$G/hello" 9 > "$OUT/sleep.out" 2> "$OUT/sleep.err" < /dev/null &
+CHILD=$!
+for _ in $(seq 1 100); do grep -q "hello from the guest" "$OUT/sleep.out" && break; sleep 0.1; done
+grep -q "hello from the guest" "$OUT/sleep.out" || fail "guest never printed"
+W=$(sed -n 's/^fex_host: window \(0x[0-9a-f]*\)$/\1/p' "$OUT/sleep.err")
+LO=$(sed -n 's/^fex_host: span libsystem \(0x[0-9a-f]*\) .*/\1/p' "$OUT/sleep.err")
+[ -n "$W" ] && [ -n "$LO" ] || fail "no window or span report"
+rm -f "$OUT/guest_lib.bin"
+lldb --batch -p "$CHILD" -o "memory region --all" -o "image list" \
+	-o "memory read --force --binary --outfile $OUT/guest_lib.bin --count 4096 $(printf '0x%x' $((W + LO)))" -o "detach" \
+	2> "$OUT/lldb.err" > "$OUT/lldb.out" || true
+kill "$CHILD" 2> /dev/null || true; wait "$CHILD" 2> /dev/null || true; CHILD=""
+grep -E '^\[0x' "$OUT/lldb.out" > "$OUT/regions.txt" || true
+[ -s "$OUT/regions.txt" ] || { cat "$OUT/lldb.err"; fail "no region listing (lldb attach failed?)"; }
+python3 -I "$HERE/../x86guest/regions.py" "$OUT/sleep.err" "$OUT/regions.txt" "$OUT/lldb.out" i386
+# a foreign mapping inside the window must fail the same check (self-test of regions.py)
+{ cat "$OUT/regions.txt"; printf '[0x%x-0x%x) rw-\n' $((W + 0x20000000)) $((W + 0x20004000)); } > "$OUT/regions_bad.txt"
+if python3 -I "$HERE/../x86guest/regions.py" "$OUT/sleep.err" "$OUT/regions_bad.txt" "$OUT/lldb.out" i386 > /dev/null 2>&1; then fail "regions.py accepted a foreign region in the window"; fi
+# compared with a second, independent build of the dylib: the check on the harness's own --libsystem file alone would be circular
+"$LIBSYS_DIR/build.sh" "$LIBSYS_DIR" "$OUT/lib2" i386 > /dev/null 2>&1
+cmp -s -n 4096 "$OUT/guest_lib.bin" "$OUT/lib2/libSystem.B.dylib" || fail "the guest's libSystem page differs from an independent build of our dylib"
+echo "  ok: the first page of the guest's libSystem equals a second build of our dylib; a planted foreign region is rejected"
+echo "i386guest OK"

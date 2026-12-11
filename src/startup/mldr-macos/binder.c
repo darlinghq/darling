@@ -104,7 +104,7 @@ static void rebase(const struct macho_image *img)
 	uint32_t opened = 0; /* segments made writable for text relocations */
 	for (;;) {
 		/* QUIRK: ld64 512.4 ends an i386 rebase stream of length 4k without DONE (observed: io_pie, tier 2); only that
-		 * shape is accepted. Tests: io_pie, io_cut15, io_cut12 in i386guest/run.sh. */
+		 * shape is accepted. Tests: io_pie, io_cut15, io_cut12 in tests/mldr-macos/i386guest/run.sh. */
 		if (p >= end && (psize(img) == 8 || img->rebase_size % 4)) die_kind("rebase", "opcode stream ends without DONE");
 		uint8_t op = p < end ? *p++ : 0x00, imm = op & 0x0f;
 		uint64_t n = 1, skip = 0;
