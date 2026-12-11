@@ -2485,6 +2485,57 @@ OSStatus GetWindowClass(WindowRef window, WindowClass* outClass)
 	return noErr;
 }
 
+OSStatus SetWindowClass(WindowRef window, WindowClass inWindowClass)
+{
+	if (!IsValidWindowPtr(window))
+		return errInvalidWindowPtr;
+
+	// A class that does not exist is refused the way CreateNewWindow() refuses it
+	uint32_t style;
+	OSStatus status = styleOfWindow(inWindowClass, window->attributes, &style);
+
+	if (status != noErr)
+		return status;
+	if (inWindowClass == window->windowClass)
+		return noErr;
+
+	// GUESS: the frame attributes (close box, zoom boxes, resizing, ...) that the new class does not take are cleared, so
+	// that the window keeps only attributes that CreateNewWindow() would accept for its class; the documentation says only
+	// that the class changes. Not pinned by black-box observation yet.
+	// Test: test_set_window_class in tests/src/carbon_windows.c
+	window->attributes &= ~(kFrameAttributes & ~frameAttributesOfClass(inWindowClass));
+	window->windowClass = inWindowClass;
+	syncRecord(window);
+
+	// The window is where its new layer puts it in the list of the windows, in front of those of the layer
+	pthread_mutex_lock(&g_lock);
+	unlinkWindow(window);
+	linkWindowInFront(window);
+	pthread_mutex_unlock(&g_lock);
+
+	if (window->cgsWindow)
+	{
+		if (styleOfWindow(inWindowClass, window->attributes, &style) == noErr)
+			_CGSWindowSetStyle(connection(), window->cgsWindow, style);
+		CGSSetWindowLevel(connection(), window->cgsWindow, window->group ? window->group->level : levelOfClass(inWindowClass));
+		if (window->visible)
+			orderOnScreen(window);
+	}
+
+	// A window of a class that is never the active window gives up the activation
+	if (window == g_activeWindow && !canActivate(window))
+	{
+		g_activeWindow = NULL;
+		setActive(window, false);
+
+		WindowRef next = frontActivatable();
+
+		if (next)
+			activateWindow(next);
+	}
+	return noErr;
+}
+
 OSStatus GetWindowAttributes(WindowRef window, WindowAttributes* outAttributes)
 {
 	if (!IsValidWindowPtr(window))
