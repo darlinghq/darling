@@ -17,7 +17,7 @@ static const struct callback_row callbacks[] = {
 };
 
 enum {
-#define CFM_ADAPT(library, name, param, flags) ADAPTER_##name,
+#define CFM_ADAPT(library, name, param, flags) ADAPTER_##library##_##name,
 #include "cfm_adapters.inc"
 #undef CFM_ADAPT
 	ADAPTER_COUNT
@@ -28,16 +28,16 @@ static const char *adapt(const struct cfm_bridge_env *env, unsigned index, const
 
 #define CFM_ADAPT(library, name, param, flags) \
 	_Static_assert((param) < CFM_BRIDGE_ARGS, "the procedure pointer of " #name " is in a register an adapter sees"); \
-	static const char *adapt_##name(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS], \
+	static const char *adapt_##library##_##name(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS], \
 		uint32_t *result) \
 	{ \
-		return adapt(env, ADAPTER_##name, args, result); \
+		return adapt(env, ADAPTER_##library##_##name, args, result); \
 	}
 #include "cfm_adapters.inc"
 #undef CFM_ADAPT
 
 static const struct cfm_adapter adapters[ADAPTER_COUNT] = {
-#define CFM_ADAPT(library, name, param, flags) { { #library, #name, adapt_##name }, param, flags },
+#define CFM_ADAPT(library, name, param, flags) { { #library, #name, adapt_##library##_##name }, param, flags },
 #include "cfm_adapters.inc"
 #undef CFM_ADAPT
 };
