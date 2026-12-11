@@ -39,6 +39,7 @@
 #include <CarbonCore/Resources.h>
 #include <CarbonCore/MacRecordHeap.h>
 #include "ControlsInternal.h"
+#include "HIThemeMonochrome.h"
 #include "HIToolboxInternal.h"
 #include "HIToolboxPrivate.h"
 #include "MenusInternal.h"
@@ -1854,11 +1855,37 @@ static bool windowIsActive(ControlRef c)
 	return !c->window || _HIWindowControlsActive(c->window);
 }
 
+// HiliteControl() with kControlInactivePart (255) makes a control inactive, with kControlDisabledPart (254) disabled
+static bool hiliteInactive(ControlRef c)
+{
+	return c->hilite == kControlInactivePart;
+}
+
+static bool hiliteDisabled(ControlRef c)
+{
+	return c->hilite == kControlDisabledPart;
+}
+
+// Whether the controls of the window are drawn in the theme's monochrome form: its port has a depth at which the
+// theme does not draw in color (IsThemeInColor), the port of one bit of a 68k program of the classic launcher
+static bool monochromeOf(ControlRef c)
+{
+#ifndef __LP64__
+	enum { kDeviceIsColorAttribute = 0 };   // gdDevType, the attribute bit of a color device
+	SInt16 depth = c->window ? _HIWindowPortDepth(c->window) : 0;
+	GDHandle device = GetMainDevice();
+
+	return depth > 0 && !IsThemeInColor(depth, device != NULL && TestDeviceAttribute(device, kDeviceIsColorAttribute));
+#else
+	return false;
+#endif
+}
+
 static ThemeDrawState drawStateOf(ControlRef c, bool pressed)
 {
-	bool active = c->activated && windowIsActive(c);
+	bool active = c->activated && windowIsActive(c) && !hiliteInactive(c);
 
-	if (!c->enabled)
+	if (!c->enabled || hiliteDisabled(c))
 		return active ? kThemeStateUnavailable : kThemeStateUnavailableInactive;
 	if (!active)
 		return kThemeStateInactive;
@@ -1882,14 +1909,15 @@ static CTFontRef copyFont(ControlRef c, CGFloat* sizeOut)
 }
 
 // Draws the string in the rectangle of the flipped context. just: -1 left, 0 center, 1 right.
-static void drawString(CGContextRef ctx, CFStringRef string, CGRect rect, int just, ControlRef c, bool dim)
+// A title in a level of gray (0 black, 1 white); crisp: without antialiasing (the monochrome form)
+static void drawStringIn(CGContextRef ctx, CFStringRef string, CGRect rect, int just, ControlRef c, CGFloat level, bool crisp)
 {
 	if (!string || CFStringGetLength(string) == 0)
 		return;
 
 	CTFontRef font = copyFont(c, NULL);
 	CGColorSpaceRef space = CGColorSpaceCreateDeviceGray();
-	CGFloat comps[2] = { dim ? 0.5 : 0, 1 };
+	CGFloat comps[2] = { level, 1 };
 	CGColorRef color = CGColorCreate(space, comps);
 	CFStringRef keys[2] = { kCTFontAttributeName, kCTForegroundColorAttributeName };
 	CFTypeRef values[2] = { font, color };
@@ -1909,6 +1937,8 @@ static void drawString(CGContextRef ctx, CFStringRef string, CGRect rect, int ju
 
 	CGContextSaveGState(ctx);
 	CGContextClipToRect(ctx, rect);
+	if (crisp)
+		CGContextSetShouldAntialias(ctx, false);
 	CGContextSetTextMatrix(ctx, CGAffineTransformMakeScale(1, -1));
 	CGContextSetTextPosition(ctx, x, baseline);
 	CTLineDraw(line, ctx);
@@ -1919,6 +1949,11 @@ static void drawString(CGContextRef ctx, CFStringRef string, CGRect rect, int ju
 	CGColorRelease(color);
 	CGColorSpaceRelease(space);
 	CFRelease(font);
+}
+
+static void drawString(CGContextRef ctx, CFStringRef string, CGRect rect, int just, ControlRef c, bool dim)
+{
+	drawStringIn(ctx, string, rect, just, c, dim ? 0.5 : 0, false);
 }
 
 static CGRect localRect(ControlRef c)
@@ -2067,6 +2102,23 @@ static void drawButtonLike(ControlRef c, CGContextRef ctx)
 		if (c->cls == kClassPopupButton)
 			info.adornment = kThemeAdornmentNone;
 	}
+	if (monochromeOf(c) && _HIThemeDrawMonochromeButton(&bounds, &info, ctx, &label) == noErr)
+	{
+		// The title in black (white in a pressed push button), dimmed with the whole control when it is inactive or disabled
+		CFStringRef title = c->title, text = NULL;
+
+		if (c->cls == kClassPopupButton && !title && c->menu && c->value > 0 && c->value <= (SInt32) CountMenuItems(c->menu))
+		{
+			CopyMenuItemTextAsCFString(c->menu, (MenuItemIndex) c->value, &text);
+			title = text;
+		}
+		drawStringIn(ctx, title, label, c->cls == kClassPushButton ? 0 : -1, c, c->cls == kClassPushButton && pressed ? 1 : 0, true);
+		if (text)
+			CFRelease(text);
+		if (!c->enabled || hiliteInactive(c) || hiliteDisabled(c))
+			_HIThemeDimMonochrome(ctx, &bounds);
+		return;
+	}
 	HIThemeDrawButton(&bounds, &info, ctx, kHIThemeOrientationNormal, &label);
 
 	if (c->cls == kClassCheckBox || c->cls == kClassRadioButton || c->cls == kClassPushButton || c->cls == kClassPopupButton)
@@ -2124,9 +2176,10 @@ static void trackInfoOf(ControlRef c, HIThemeTrackDrawInfo* info)
 	info->max = c->max;
 	info->value = c->value;
 	info->attributes = (horizontal ? kThemeTrackHorizontal : 0) | kThemeTrackShowThumb;
-	bool active = c->activated && windowIsActive(c);
+	bool active = c->activated && windowIsActive(c) && !hiliteInactive(c);
+	bool mono = c->cls == kClassScrollBar && monochromeOf(c);
 
-	if (!c->enabled)
+	if (!c->enabled || hiliteDisabled(c))
 		info->enableState = kThemeTrackDisabled;
 	else if (!active)
 		info->enableState = kThemeTrackInactive;
@@ -2140,8 +2193,11 @@ static void trackInfoOf(ControlRef c, HIThemeTrackDrawInfo* info)
 		CGFloat thickness = horizontal ? bounds.size.height : bounds.size.width;
 
 		info->kind = thickness <= 12 ? kThemeScrollBarSmall : kThemeScrollBarMedium;
-		// The arrows of a scroll bar are hidden unless the control asks for them (kControlScrollBarShowsArrowsTag)
-		if (!c->showsArrows)
+		// The arrows of a scroll bar are hidden unless the control asks for them (kControlScrollBarShowsArrowsTag); the
+		// scroll bar of the monochrome form always has them, as the Control Manager's scroll bars had before that tag
+		if (mono)
+			info->kind = kHIThemeMonochromeScrollBar;
+		else if (!c->showsArrows)
 			info->attributes |= kThemeTrackNoScrollBarArrows;
 		info->trackInfo.scrollbar.viewsize = c->viewSize;
 		switch (c->hilite)

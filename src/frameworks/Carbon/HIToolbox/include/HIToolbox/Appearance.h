@@ -249,6 +249,10 @@ enum {
 typedef UInt32                          ThemeCursor;
 // Makes the cursor the one the pointer shows over the application
 OSStatus SetThemeCursor(ThemeCursor inCursor);
+#ifndef __LP64__
+// Whether the current theme draws in color in a port of the depth, on a device that is color or not
+Boolean IsThemeInColor(SInt16 inDepth, Boolean inIsColorDevice);
+#endif
 enum {
   kThemeMenuBarNormal           = 0,
   kThemeMenuBarSelected         = 1,

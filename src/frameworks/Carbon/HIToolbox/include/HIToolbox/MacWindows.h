@@ -243,6 +243,7 @@ Boolean IsWindowActive(WindowRef window);
 OSStatus ActivateWindow(WindowRef window, Boolean inActivate);
 
 OSStatus GetWindowClass(WindowRef window, WindowClass* outClass);
+OSStatus SetWindowClass(WindowRef window, WindowClass inWindowClass);
 OSStatus GetWindowAttributes(WindowRef window, WindowAttributes* outAttributes);
 OSStatus ChangeWindowAttributes(WindowRef window, WindowAttributes setTheseAttributes, WindowAttributes clearTheseAttributes);
 
@@ -327,6 +328,13 @@ void SetWRefCon(WindowRef window, long data);
 OSStatus SetThemeWindowBackground(WindowRef window, SInt16 brush, Boolean update);
 void BeginUpdate(WindowRef window);
 void EndUpdate(WindowRef window);
+
+// The low-level routines of the Window Manager (32-bit only): the visible region of a window's port (CalcVis), of it and the
+// windows behind it (CalcVisBehind), and the redrawing of what clobberedRgn (global) uncovered (PaintOne, PaintBehind)
+void CalcVis(WindowRef window);
+void CalcVisBehind(WindowRef startWindow, RgnHandle clobberedRgn);
+void PaintOne(WindowRef window, RgnHandle clobberedRgn);
+void PaintBehind(WindowRef startWindow, RgnHandle clobberedRgn);
 #endif
 
 #ifdef __cplusplus

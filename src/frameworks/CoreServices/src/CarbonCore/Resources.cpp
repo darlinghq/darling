@@ -1318,6 +1318,16 @@ Boolean LMGetResLoad(void)
 	return Resources::createHandles();
 }
 
+void LMSetResLoad(Boolean value)
+{
+	SetResLoad(value);
+}
+
+SInt16 LMGetSysMap(void)
+{
+	return kSystemResFile;
+}
+
 void AddResource(Handle data, ResType type, ResID resId, ConstStr255Param name)
 {
 	std::unique_lock<std::mutex> l(g_resourcesLock);
