@@ -13,6 +13,7 @@ static struct {
     __typeof__(darling_svg_destroy) *destroy;
     __typeof__(darling_svg_dimensions) *dimensions;
     __typeof__(darling_svg_contains_wide_gamut) *contains_wide_gamut;
+    __typeof__(darling_svg_layer_bounds) *layer_bounds;
     __typeof__(darling_svg_render) *render;
 } host;
 
@@ -33,6 +34,7 @@ static void load_backend(void)
     if (host.destroy && host.dimensions && host.render) {
         host.create = _elfcalls->dlsym(library, "darling_svg_create");
         host.contains_wide_gamut = _elfcalls->dlsym(library, "darling_svg_contains_wide_gamut");
+        host.layer_bounds = _elfcalls->dlsym(library, "darling_svg_layer_bounds");
     }
     if (!host.create) {
         _elfcalls->dlclose(library);
@@ -60,6 +62,15 @@ void svg_renderer_dimensions(DarlingSVGRenderer *renderer, DarlingSVGDimensions 
 bool svg_renderer_contains_wide_gamut(DarlingSVGRenderer *renderer)
 {
     return host.contains_wide_gamut && host.contains_wide_gamut(renderer);
+}
+
+CGRect svg_renderer_layer_bounds(DarlingSVGRenderer *renderer, const char *fragment)
+{
+    DarlingSVGRectangle bounds;
+    if (!host.layer_bounds || !host.layer_bounds(renderer, fragment, &bounds)) {
+        return CGRectNull;
+    }
+    return CGRectMake(bounds.x, bounds.y, bounds.width, bounds.height);
 }
 
 static void release_pixels(void *info, const void *bytes, size_t length)

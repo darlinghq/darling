@@ -6,3 +6,4 @@ include <darling-native-svg.h>
 
 fn darling_svg_destroy 1:release
 fn darling_svg_dimensions 2:out
+fn darling_svg_layer_bounds 2:string 3:out
