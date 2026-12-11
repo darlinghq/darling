@@ -3360,3 +3360,11 @@ module CommonCrypto [system] [extern_c] {
   umbrella header "CommonCrypto/CommonCrypto.h"
   export *
 }
+
+// assert.h is textual (it may be included again with NDEBUG changed), but the declarations it relies on
+// live in _assert.h, which must be a module of its own, so that a module that includes assert.h sees them
+// even when another module included _assert.h first.
+module _assert [system] [extern_c] {
+  header "_assert.h"
+  export *
+}
