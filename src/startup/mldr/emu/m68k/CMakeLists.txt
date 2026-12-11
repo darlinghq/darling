@@ -120,6 +120,16 @@ if (TARGET classic_image)
 	add_test(NAME classic_cfm68k_load COMMAND classic_cfm68k_load_test ${CFM68K_GEN_DIR} ${CFM68K_FIXTURE}/prebuilt)
 	set_tests_properties(classic_cfm68k_load PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
 
+	# The prepared application on the engine: init patches the traps, calls through the jump table and a vector (MODEL %_segLoader).
+	add_executable(classic_cfm68k_run_test ${M68K_ROOT}/tests/m68k-classic/check_cfm68k_run.c)
+	add_dependencies(classic_cfm68k_run_test cfm68k_fixture)
+	target_include_directories(classic_cfm68k_run_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/tests/m68k-classic
+		${M68K_ROOT}/tests/ppc-cfm)
+	target_compile_options(classic_cfm68k_run_test PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(classic_cfm68k_run_test PRIVATE darling-m68k-elf classic_cfm68k_load classic_image)
+	add_test(NAME classic_cfm68k_run COMMAND classic_cfm68k_run_test ${CFM68K_GEN_DIR} ${CFM68K_FIXTURE}/prebuilt)
+	set_tests_properties(classic_cfm68k_run PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
+
 	# R1 runtime trap and unlisted low-memory trace tests on this engine with Classic metadata.
 	add_executable(classic_trace_test ${M68K_ROOT}/tests/m68k-classic/check_trace.c)
 	target_include_directories(classic_trace_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/tests/m68k-classic)
