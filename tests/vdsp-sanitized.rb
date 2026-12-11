@@ -8,7 +8,8 @@ require 'open3'
 root = ARGV.fetch(0, File.expand_path('..', __dir__))
 vdsp = "#{root}/src/frameworks/Accelerate/vecLib/vDSP"
 Dir.mktmpdir('vdsp-sanitized-') do |dir|
-  srcs = %w[arith convert fft extrema reduce].map { |f| "#{vdsp}/src/#{f}.c" }
+  # every source of the library, so that a new file cannot be forgotten here
+  srcs = Dir["#{vdsp}/src/*.c"].sort
   flags = ['-O1', '-g', '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined', '-w']
   out, st = Open3.capture2e('clang', *flags, "-I#{vdsp}/include", "#{vdsp}/tests/vDSPTest.c", *srcs, '-lm', '-o', "#{dir}/vDSPTest")
   unless st.success?
