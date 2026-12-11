@@ -87,6 +87,14 @@ void classic_alias_remove(void *window);
 void *classic_alias_window(const void *storage);   /* Darling's window of a storage, or NULL */
 void *classic_alias_storage(const void *window);   /* the storage of Darling's window, or NULL */
 void classic_alias_sync(void);                       /* copies each window record to its storage */
+/* What the application writes into its storage that reaches Darling's window: the fields it writes (windowKind and refCon, the two a program
+   sets by assignment; GUESS WS1), applied by the functions of Darling's Window Manager that these two stand for. */
+struct classic_alias_ops {
+	void (*set_window_kind)(void *window, int16_t kind);
+	void (*set_ref_con)(void *window, int32_t ref_con);
+};
+void classic_alias_set_ops(const struct classic_alias_ops *ops);
+void classic_alias_before(void);                     /* before a trap: applies what the application wrote into a storage since the last copy */
 
 /* The host pointer for a pointer the 68k passed: NIL stays NIL, and an address below 64 KiB (a low-memory global, which
    Carbon would fault on) goes to the block. Only for data pointers: never for a procedure pointer or an integer. */

@@ -19,6 +19,8 @@ CLASSIC_LATE(void *, NewWindow, (void *storage, void *bounds, void *title, uint8
 	int32_t ref_con), (storage, bounds, title, visible, proc, behind, go_away, ref_con))
 CLASSIC_LATE(void *, GetNewWindow, (int16_t id, void *storage, void *behind), (id, storage, behind))
 CLASSIC_LATE_VOID(DisposeWindow, (void *window), (window))
+CLASSIC_LATE_VOID(SetWindowKind, (void *window, int16_t kind), (window, kind))
+CLASSIC_LATE_VOID(SetWRefCon, (void *window, int32_t ref_con), (window, ref_con))
 CLASSIC_LATE(uint8_t, GetNextEvent, (int16_t mask, void *event), (mask, event))
 CLASSIC_LATE(uint8_t, WaitNextEvent, (int16_t mask, void *event, int32_t sleep, void *mouse_rgn), (mask, event, sleep, mouse_rgn))
 CLASSIC_LATE(void *, FrontWindow, (void), ())
@@ -39,9 +41,14 @@ static void *as_storage(void *window)
 	return s ? s : window;
 }
 
+static const struct classic_alias_ops ops = { SetWindowKind, SetWRefCon };
+
 static void *register_window(void *storage, void *window)
 {
-	void *app = classic_alias_add(storage, window);
+	void *app;
+
+	classic_alias_set_ops(&ops);
+	app = classic_alias_add(storage, window);
 
 	if (window && !app) {
 		fprintf(stderr, "classic: no memory for the table of windows in the application's storage; the window is not made\n");

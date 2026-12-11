@@ -14,7 +14,7 @@
 #include "classic_test.h"
 #include "classic_windows.h"
 
-enum { LOW_AT = 0x30000000, RECORD = 156, EVENT = 16, UPDATE_EVT = 6, ACTIVATE_EVT = 8, MOUSE_DOWN_EVT = 1 };
+enum { LOW_AT = 0x30000000, RECORD = 156, KIND = 108, HILITED = 111, REF_CON = 152, EVENT = 16, UPDATE_EVT = 6, ACTIVATE_EVT = 8, MOUSE_DOWN_EVT = 1 };
 
 static uint8_t *low;
 static size_t low_used;
@@ -23,7 +23,10 @@ static const struct classic_glue_env env;  /* guest address = host address */
 static struct {
 	void *new_storage, *get_storage, *disposed, *storage_at_dispose;
 	int16_t get_id;
-	unsigned new_calls, disposed_calls;
+	unsigned new_calls, disposed_calls, kind_calls, ref_con_calls;
+	void *kind_window, *ref_con_window;
+	int16_t kind;
+	int32_t ref_con;
 } seen;
 static void *next_window;          /* what the mock NewWindow and GetNewWindow answer */
 static void *front;                /* what the mock FrontWindow answers */
@@ -82,6 +85,20 @@ static void mock_DisposeWindow(void *window)
 	seen.disposed_calls++;
 }
 
+static void mock_SetWindowKind(void *window, int16_t kind)
+{
+	seen.kind_window = window;
+	seen.kind = kind;
+	seen.kind_calls++;
+}
+
+static void mock_SetWRefCon(void *window, int32_t ref_con)
+{
+	seen.ref_con_window = window;
+	seen.ref_con = ref_con;
+	seen.ref_con_calls++;
+}
+
 /* Carbon has no CloseWindow: a name the Toolbox images do not have gives a routine that does nothing, after saying so (cfm_native_m68k.c) */
 static unsigned unresolved;
 static void unresolved_import(void) { unresolved++; }
@@ -110,7 +127,7 @@ void (*classic_glue_import(const char *name))(void)
 {
 	static const struct { const char *n; void (*f)(void); } t[] = {
 #define E(n) { #n, (void (*)(void))mock_##n }
-		E(NewWindow), E(GetNewWindow), E(DisposeWindow), E(GetNextEvent), E(WaitNextEvent), E(FrontWindow), E(FindWindow) };
+		E(NewWindow), E(GetNewWindow), E(DisposeWindow), E(SetWindowKind), E(SetWRefCon), E(GetNextEvent), E(WaitNextEvent), E(FrontWindow), E(FindWindow) };
 	size_t i;
 
 	for (i = 0; i < sizeof t / sizeof t[0]; i++)
@@ -156,6 +173,8 @@ int main(void)
 	CHECK("add: the window of a storage", classic_alias_window(s1) == w1 && classic_alias_storage(w1) == s1);
 	CHECK("add: unknown pointers have no alias", classic_alias_window(w1) == NULL && classic_alias_storage(s1) == NULL
 		&& classic_alias_window(plain) == NULL && classic_alias_storage(plain) == NULL);
+	classic_alias_before();
+	CHECK("before: with no way to reach Darling's window nothing is applied (and nothing crashes)", seen.kind_calls == 0 && seen.ref_con_calls == 0);
 	CHECK("add: a NIL storage is the window itself, with no entry", classic_alias_add(NULL, w2) == w2 && classic_alias_count == 1);
 	CHECK("add: a NIL window is not registered", classic_alias_add(s2, NULL) == NULL && classic_alias_count == 1);
 
@@ -236,10 +255,38 @@ int main(void)
 	CHECK("DisposeWindow: the entry is gone and the storage is left as it was", classic_alias_window(s1) == NULL && memcmp(s1, saved, RECORD) == 0);
 	CHECK("DisposeWindow: of a window with no storage is Darling's disposal alone", (classic_DisposeWindow(w2), seen.disposed == w2) && classic_alias_count == 1);
 
+	/* what the application writes into its storage: windowKind and refCon reach the window, once */
+	next_window = w1;
+	classic_NewWindow(s1, NULL, NULL, 1, 0, NULL, 1, 0);
+	classic_alias_before();
+	CHECK("before: a storage nobody wrote applies nothing", seen.kind_calls == 0 && seen.ref_con_calls == 0);
+	classic_put32(s1 + REF_CON, 0xCAFE0001u);
+	classic_alias_before();
+	CHECK("before: refCon written into the storage reaches the window", seen.ref_con_calls == 1 && seen.ref_con_window == w1
+		&& (uint32_t)seen.ref_con == 0xCAFE0001u && seen.kind_calls == 0);
+	classic_alias_before();
+	CHECK("before: a value is applied once", seen.ref_con_calls == 1);
+	classic_put16(s1 + KIND, (uint16_t)-1);
+	classic_alias_before();
+	CHECK("before: windowKind written into the storage reaches the window", seen.kind_calls == 1 && seen.kind_window == w1 && seen.kind == -1
+		&& seen.ref_con_calls == 1);
+	s1[HILITED] ^= 1;
+	classic_alias_before();
+	CHECK("before: the other fields are not written back", seen.kind_calls == 1 && seen.ref_con_calls == 1);
+	classic_put32(w1 + REF_CON, 0x12345678u);
+	classic_alias_sync();
+	classic_alias_before();
+	CHECK("sync: a change of Darling's window is not taken for a write of the application", seen.ref_con_calls == 1
+		&& classic_get32(s1 + REF_CON) == 0x12345678u);
+	classic_put32(s1 + REF_CON, 0x12345678u + 1);
+	classic_alias_before();
+	CHECK("before: a write after a sync is seen", seen.ref_con_calls == 2 && (uint32_t)seen.ref_con == 0x12345679u);
+	classic_DisposeWindow(w1);
+
 	/* CloseWindow */
 	memcpy(saved, s3, RECORD);
 	classic_CloseWindow(w3);
-	CHECK("CloseWindow: Darling's window is disposed of", seen.disposed == w3 && seen.disposed_calls == 3);
+	CHECK("CloseWindow: Darling's window is disposed of", seen.disposed == w3 && seen.disposed_calls == 4);
 	CHECK("CloseWindow: the window definition function still knows the window by its storage while Darling disposes of it", seen.storage_at_dispose == s3);
 	CHECK("CloseWindow: the entry is gone", classic_alias_window(s3) == NULL && classic_alias_storage(w3) == NULL && classic_alias_count == 0);
 	CHECK("CloseWindow: the storage is left readable as it was", memcmp(s3, saved, RECORD) == 0);

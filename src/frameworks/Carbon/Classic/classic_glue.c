@@ -72,11 +72,25 @@ void classic_glue_serve(const struct classic_glue *g, const struct classic_glue_
 /* ---- windows in the application's storage ---- */
 
 /* The WindowRecord of Inside Macintosh: Macintosh Toolbox Essentials, "The Window Record": a GrafPort and the fields after it. */
-enum { WINDOW_RECORD = 156, FIRST_ALIASES = 16 };
+enum { WINDOW_RECORD = 156, FIRST_ALIASES = 16, RECORD_WINDOW_KIND = 108, RECORD_REF_CON = 152 };
 
-static struct alias { void *storage, *window; } *aliases;
+/* kind and ref_con are what the storage held when it was last copied from the window: a different value now is the application's write */
+static struct alias { void *storage, *window; uint16_t kind; uint32_t ref_con; } *aliases;
 static unsigned alias_capacity;
+static const struct classic_alias_ops *alias_ops;
 unsigned classic_alias_count;
+
+static void copy_record(struct alias *a)
+{
+	memcpy(a->storage, a->window, WINDOW_RECORD);
+	a->kind = classic_get16((const uint8_t *)a->storage + RECORD_WINDOW_KIND);
+	a->ref_con = classic_get32((const uint8_t *)a->storage + RECORD_REF_CON);
+}
+
+void classic_alias_set_ops(const struct classic_alias_ops *ops)
+{
+	alias_ops = ops;
+}
 
 /* An entry is stale when the application gives its storage a new window (it reused the storage), or when its window address is made
    again (the window was disposed of without a call that forgets it): the old entry would map the storage, or the window, to the wrong one. */
@@ -108,8 +122,7 @@ void *classic_alias_add(void *storage, void *window)
 	}
 	aliases[classic_alias_count].storage = storage;
 	aliases[classic_alias_count].window = window;
-	classic_alias_count++;
-	memcpy(storage, window, WINDOW_RECORD);
+	copy_record(&aliases[classic_alias_count++]);
 	return storage;
 }
 
@@ -150,5 +163,23 @@ void classic_alias_sync(void)
 	unsigned i;
 
 	for (i = 0; i < classic_alias_count; i++)
-		memcpy(aliases[i].storage, aliases[i].window, WINDOW_RECORD);
+		copy_record(&aliases[i]);
+}
+
+void classic_alias_before(void)
+{
+	unsigned i;
+
+	for (i = 0; alias_ops && i < classic_alias_count; i++) {
+		struct alias *a = &aliases[i];
+		uint16_t kind = classic_get16((const uint8_t *)a->storage + RECORD_WINDOW_KIND);
+		uint32_t ref_con = classic_get32((const uint8_t *)a->storage + RECORD_REF_CON);
+
+		if (kind != a->kind)
+			alias_ops->set_window_kind(a->window, (int16_t)kind);
+		if (ref_con != a->ref_con)
+			alias_ops->set_ref_con(a->window, (int32_t)ref_con);
+		a->kind = kind;
+		a->ref_con = ref_con;
+	}
 }
