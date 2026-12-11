@@ -38,6 +38,10 @@ int main(int argc, char **argv)
 		CHECK(LSRegisterURL((__bridge CFURLRef) [NSURL URLWithString:@"http://example.com/a"], true) == paramErr);
 		CHECK(LSRegisterURL((__bridge CFURLRef) [NSURL fileURLWithPath:@"/nonexistent/x.app"], true) == fnfErr);
 		CHECK(LSRegisterURL((__bridge CFURLRef) [NSURL fileURLWithPath:@"/etc/hosts"], true) == kLSNotAnApplicationErr);
+		NSString *plain = [apps stringByAppendingPathComponent:[@"darlingplaindir" stringByAppendingString:tag]];
+		[fm createDirectoryAtPath:plain withIntermediateDirectories:YES attributes:nil error:NULL];
+		CHECK(LSRegisterURL((__bridge CFURLRef) [NSURL fileURLWithPath:plain isDirectory:YES], true) == kLSNotAnApplicationErr);
+		[fm removeItemAtPath:plain error:NULL];
 
 		// Not known before.
 		CFStringRef scheme = (__bridge CFStringRef) schemeName;

@@ -336,6 +336,22 @@ static void dropReceiversOf(xpc_connection_t connection)
 			[g_receivers removeObject:r];
 }
 
+// A directory that CFBundle finds no Info.plist in is not an application (macOS answers kLSNotAnApplicationErr).
+static BOOL isBundleDirectory(const char* path)
+{
+	CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8*) path, strlen(path), true);
+	if (url == NULL)
+		return NO;
+	CFBundleRef bundle = CFBundleCreate(NULL, url);
+	CFRelease(url);
+	if (bundle == NULL)
+		return NO;
+	CFDictionaryRef info = CFBundleGetInfoDictionary(bundle);
+	BOOL ret = info != NULL && CFDictionaryGetCount(info) > 0;
+	CFRelease(bundle);
+	return ret;
+}
+
 static void handleRegister(xpc_connection_t connection, xpc_object_t msg)
 {
 	const char* path = xpc_dictionary_get_string(msg, LSD_KEY_PATH);
@@ -346,7 +362,7 @@ static void handleRegister(xpc_connection_t connection, xpc_object_t msg)
 		err = kErrParameter;
 	else if (stat(path, &st) != 0)
 		err = kErrFileNotFound;
-	else if (!S_ISDIR(st.st_mode))
+	else if (!S_ISDIR(st.st_mode) || !isBundleDirectory(path))
 		err = kErrNotAnApplication;
 	else
 	{
