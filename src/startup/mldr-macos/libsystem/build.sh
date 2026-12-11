@@ -1,10 +1,18 @@
 #!/bin/bash
-# build.sh SRC_DIR OUT_DIR [arm64|x86_64]: builds OUT_DIR/libSystem.B.dylib. ld64 needs every dylib to link some
+# build.sh SRC_DIR OUT_DIR [arm64|x86_64|i386]: builds OUT_DIR/libSystem.B.dylib. i386 links with the cctools-port ld64 named by LD64
+# (no stand-in, no signature: Apple tools cannot sign i386). For arm64 and x86_64, ld64 needs every dylib to link some
 # libSystem*.dylib, so we link a stand-in .tbd and strip_dep.py removes that load command.
 set -euo pipefail
 SRC="$1"; OUT="$2"; ARCH="${3:-arm64}"
-case "$ARCH" in arm64) ASM=libsystem.s ;; x86_64) ASM=libsystem_x86_64.s ;; *) echo "build.sh: bad arch $ARCH" >&2; exit 2 ;; esac
+case "$ARCH" in arm64) ASM=libsystem.s ;; x86_64) ASM=libsystem_x86_64.s ;;
+	i386) ASM=libsystem_i386.s ;; *) echo "build.sh: bad arch $ARCH" >&2; exit 2 ;; esac
 mkdir -p "$OUT/stub"
+if [ "$ARCH" = i386 ]; then
+	: "${LD64:?LD64 must name the cctools-port ld64 (tools/macos-toolchain-probe/run.sh builds it)}"
+	clang -target i386-apple-macos10.6 -c "$SRC/$ASM" -o "$OUT/libsystem_i386.o"
+	"$LD64" -arch i386 -dylib -macosx_version_min 10.6 -install_name /usr/lib/libSystem.B.dylib -o "$OUT/libSystem.B.dylib" "$OUT/libsystem_i386.o"
+	exit 0
+fi
 cat > "$OUT/stub/libSystem.tbd" <<TBD
 --- !tapi-tbd
 tbd-version:     4
