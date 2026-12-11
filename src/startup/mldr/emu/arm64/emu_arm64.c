@@ -1179,11 +1179,22 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 		return getpid();
 	case 178: // gettid
 		return io_result(syscall(SYS_gettid));
+	case 198: // socket
+		return io_result(socket((int)x[0], (int)x[1], (int)x[2]));
 	case 199: { // socketpair
 		int fds[2];
 		if (!emu_arm64_vm_access(&guest_vm, x[3], sizeof(fds), PROT_WRITE))
 			return -EFAULT;
 		return fd_pair_result(socketpair((int)x[0], (int)x[1], (int)x[2], fds), x[3], fds);
+	}
+	case 203: { // connect
+		struct sockaddr_storage address;
+		const socklen_t size = (socklen_t)x[2];
+		if (size > sizeof(address))
+			return -EINVAL;
+		if (!emu_arm64_vm_read(&guest_vm, x[1], &address, size, false))
+			return -EFAULT;
+		return io_result(connect((int)x[0], (const struct sockaddr*)&address, size));
 	}
 	case 206: // sendto
 		return socket_sendto(x);
