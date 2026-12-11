@@ -1051,6 +1051,8 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 		return epoll_ctl_guest(x);
 	case 25: // fcntl
 		switch ((int)x[1]) {
+		case F_DUPFD:
+		case F_DUPFD_CLOEXEC:
 		case F_GETFD:
 		case F_SETFD:
 		case F_ADD_SEALS:
