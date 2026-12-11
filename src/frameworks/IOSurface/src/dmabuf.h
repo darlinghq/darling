@@ -59,10 +59,6 @@ typedef struct
 __attribute__((visibility("hidden")))
 int _IOSurfaceDMABufExport(int fd, uint64_t offset, uint64_t size, _IOSurfaceDMABufFailure* failure);
 
-// Opens another file description for the surface's memory.
-__attribute__((visibility("hidden")))
-int _IOSurfaceReopenMemory(int fd);
-
 // The name of a Linux errno that an export can fail with ("EINVAL"), or "?".
 __attribute__((visibility("hidden")))
 const char* _IOSurfaceDMABufErrorName(int error);

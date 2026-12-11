@@ -1663,8 +1663,8 @@ static int lockAttachmentFile(ImplData* data, int operation)
 {
 	if (!data->shared || data->fd < 0)
 		return -1;
-	int fd = _IOSurfaceReopenMemory(data->fd);
-	if (fd < 0)
+	int fd;
+	if (__darling_iosurface_reopen_memory(data->fd, &fd) != 0)
 		return -1;
 	int result;
 	do {
