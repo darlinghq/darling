@@ -82,6 +82,10 @@ static __typeof__(darling_emu_arm64_interrupt)* interrupt_cpu;
 static __typeof__(darling_emu_arm64_destroy)* destroy_cpu;
 static __typeof__(darling_emu_arm64_invalidate)* invalidate_cpu;
 static __typeof__(darling_emu_arm64_publish_tsd)* publish_tsd;
+static __typeof__(darling_emu_arm64_fork_prepare)* prepare_cpu_fork;
+static __typeof__(darling_emu_arm64_fork_lock)* lock_cpu_fork;
+static __typeof__(darling_emu_arm64_fork_finish)* finish_cpu_fork;
+static pthread_mutex_t fork_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static bool read_guest(void* context, uint64_t address, void* data, size_t size, bool execute)
 {
@@ -406,6 +410,32 @@ static long create_thread(const struct darling_emu_arm64_state* state)
 	return (uintptr_t)pth;
 }
 
+static long fork_guest(void)
+{
+	pthread_mutex_lock(&fork_lock);
+	if (!emu_arm64_signal_fork_lock()) {
+		const int error = errno;
+		pthread_mutex_unlock(&fork_lock);
+		return -error;
+	}
+
+	// Drain JIT callbacks before freezing the mappings. VM invalidation
+	// takes the backend lock, so take it only after locking the VM.
+	prepare_cpu_fork(process);
+	emu_arm64_vm_fork_lock(&guest_vm);
+	lock_cpu_fork(process);
+	const long result = host_elfcalls->native_fork();
+	const bool child = result == 0;
+	finish_cpu_fork(current_thread->memory.cpu, child);
+	emu_arm64_vm_fork_finish(&guest_vm, child);
+	if (child)
+		fork_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
+	else
+		pthread_mutex_unlock(&fork_lock);
+	emu_arm64_signal_fork_finish(&current_thread->signals, child);
+	return result;
+}
+
 static long dispatch_elfcall(uint32_t index, struct darling_emu_arm64_state* state)
 {
 	const uint64_t* x = state->x;
@@ -425,8 +455,24 @@ static long dispatch_elfcall(uint32_t index, struct darling_emu_arm64_state* sta
 		return (uintptr_t)&elfcalls->socket_address;
 	case ELFCALL_INDEX(dserver_per_thread_socket):
 		return host_elfcalls->dserver_per_thread_socket();
+	case ELFCALL_INDEX(dserver_per_thread_socket_refresh):
+		host_elfcalls->dserver_per_thread_socket_refresh();
+		return 0;
+	case ELFCALL_INDEX(dserver_close_socket):
+		host_elfcalls->dserver_close_socket((int)x[0]);
+		return 0;
 	case ELFCALL_INDEX(dserver_get_process_lifetime_pipe):
 		return host_elfcalls->dserver_get_process_lifetime_pipe();
+	case ELFCALL_INDEX(dserver_process_lifetime_pipe_refresh):
+		return host_elfcalls->dserver_process_lifetime_pipe_refresh();
+	case ELFCALL_INDEX(dserver_close_process_lifetime_pipe):
+		host_elfcalls->dserver_close_process_lifetime_pipe((int)x[0]);
+		return 0;
+	case ELFCALL_INDEX(native_fork):
+		return fork_guest();
+	case ELFCALL_INDEX(postfork_child):
+		host_elfcalls->postfork_child();
+		return 0;
 	case ELFCALL_INDEX(darling_thread_get_stack):
 		return (uintptr_t)host_elfcalls->darling_thread_get_stack();
 	case ELFCALL_INDEX(exit):
@@ -1015,6 +1061,25 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 		return emu_arm64_vm_map(&guest_vm, x[0], x[1], x[2], x[3], x[4], x[5]);
 	case 226: // mprotect
 		return emu_arm64_vm_protect(&guest_vm, x[0], x[1], x[2]);
+	case 260: { // wait4
+		int status;
+		struct rusage usage;
+		// Both Linux LP64 ABIs use an int status and 18 longs for rusage,
+		// including the two timeval fields.
+		_Static_assert(sizeof(status) == 4 && sizeof(usage) == 144, "Linux LP64 wait4 output");
+		if ((x[1] && !emu_arm64_vm_access(&guest_vm, x[1], sizeof(status), PROT_WRITE)) ||
+			(x[3] && !emu_arm64_vm_access(&guest_vm, x[3], sizeof(usage), PROT_WRITE)))
+			return -EFAULT;
+		long result = io_result(syscall(SYS_wait4, (pid_t)x[0], x[1] ? &status : NULL,
+			(int)x[2], x[3] ? &usage : NULL));
+		const struct emu_arm64_vm_output outputs[] = {
+			{x[1], &status, x[1] ? sizeof(status) : 0},
+			{x[3], &usage, x[3] ? sizeof(usage) : 0},
+		};
+		if (result > 0 && !emu_arm64_vm_write_outputs(&guest_vm, outputs, 2))
+			return -EFAULT;
+		return result;
+	}
 	case 261: { // prlimit64
 		struct rlimit64 limit, old;
 		if ((x[2] && !emu_arm64_vm_read(&guest_vm, x[2], &limit, sizeof(limit), false)) ||
@@ -1099,8 +1164,12 @@ static void load_backend(void)
 	destroy_cpu = dlsym(backend, "darling_emu_arm64_destroy");
 	invalidate_cpu = dlsym(backend, "darling_emu_arm64_invalidate");
 	publish_tsd = dlsym(backend, "darling_emu_arm64_publish_tsd");
+	prepare_cpu_fork = dlsym(backend, "darling_emu_arm64_fork_prepare");
+	lock_cpu_fork = dlsym(backend, "darling_emu_arm64_fork_lock");
+	finish_cpu_fork = dlsym(backend, "darling_emu_arm64_fork_finish");
 	if (!version || version() != DARLING_EMU_ARM64_ABI_VERSION ||
-		!create_process || !create_cpu || !run_cpu || !interrupt_cpu || !destroy_cpu || !invalidate_cpu || !publish_tsd) {
+		!create_process || !create_cpu || !run_cpu || !interrupt_cpu || !destroy_cpu || !invalidate_cpu ||
+		!publish_tsd || !prepare_cpu_fork || !lock_cpu_fork || !finish_cpu_fork) {
 		fprintf(stderr, "mldr: %s needs ARM64 backend ABI %u\n", BACKEND_LIB, DARLING_EMU_ARM64_ABI_VERSION);
 		exit(1);
 	}

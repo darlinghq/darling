@@ -11,6 +11,7 @@
 #include <mutex>
 #include <new>
 #include <optional>
+#include <pthread.h>
 #include <vector>
 
 #include <dynarmic/interface/A64/a64.h>
@@ -194,8 +195,18 @@ struct darling_emu_arm64_process {
 	Dynarmic::ExclusiveMonitor monitor;
 	std::vector<darling_emu_arm64*> cpus;
 	std::mutex mutex;
+	pthread_mutex_t run_mutex = PTHREAD_MUTEX_INITIALIZER;
+	pthread_cond_t run_changed = PTHREAD_COND_INITIALIZER;
+	size_t running = 0;
+	bool paused = false;
 
 	explicit darling_emu_arm64_process(size_t limit) : monitor(limit), cpus(limit) {}
+
+	~darling_emu_arm64_process()
+	{
+		pthread_cond_destroy(&run_changed);
+		pthread_mutex_destroy(&run_mutex);
+	}
 };
 
 struct darling_emu_arm64 {
@@ -203,6 +214,8 @@ struct darling_emu_arm64 {
 	const size_t id;
 	Callbacks callbacks;
 	A64::Jit jit;
+
+	bool running = false;
 
 	darling_emu_arm64(darling_emu_arm64_process& process, size_t id,
 		const darling_emu_arm64_memory& memory)
@@ -273,8 +286,66 @@ void darling_emu_arm64_interrupt(darling_emu_arm64* cpu)
 	cpu->jit.HaltExecution(interrupt_halt);
 }
 
+void darling_emu_arm64_fork_prepare(darling_emu_arm64_process* process)
+{
+	std::unique_lock lock(process->mutex);
+	pthread_mutex_lock(&process->run_mutex);
+	process->paused = true;
+	for (auto* cpu : process->cpus) {
+		if (cpu && cpu->running)
+			darling_emu_arm64_interrupt(cpu);
+	}
+	// A running CPU can enter VM callbacks. The VM's invalidation callback
+	// can take the CPU-list lock, so release it before waiting for the CPUs.
+	lock.unlock();
+	while (process->running)
+		pthread_cond_wait(&process->run_changed, &process->run_mutex);
+	pthread_mutex_unlock(&process->run_mutex);
+}
+
+void darling_emu_arm64_fork_lock(darling_emu_arm64_process* process)
+{
+	process->mutex.lock();
+	pthread_mutex_lock(&process->run_mutex);
+}
+
+void darling_emu_arm64_fork_finish(darling_emu_arm64* survivor, bool child)
+{
+	auto& process = survivor->process;
+	process.paused = false;
+	if (child) {
+		// All JITs have left execution. Only the calling guest thread and
+		// its CPU survive; discard the others and release their CPU IDs.
+		for (auto*& cpu : process.cpus) {
+			if (cpu != survivor) {
+				delete cpu;
+				cpu = nullptr;
+			}
+		}
+		process.monitor.Clear();
+		survivor->jit.ClearExclusiveState();
+		survivor->jit.ClearHalt(interrupt_halt);
+		// Host threads waiting on these locks/condition no longer exist.
+		new (&process.mutex) std::mutex;
+		process.run_mutex = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
+		process.run_changed = (pthread_cond_t)PTHREAD_COND_INITIALIZER;
+		return;
+	}
+	pthread_cond_broadcast(&process.run_changed);
+	pthread_mutex_unlock(&process.run_mutex);
+	process.mutex.unlock();
+}
+
 darling_emu_arm64_exit darling_emu_arm64_run(darling_emu_arm64* cpu, darling_emu_arm64_state* state)
 {
+	auto& process = cpu->process;
+	pthread_mutex_lock(&process.run_mutex);
+	while (process.paused)
+		pthread_cond_wait(&process.run_changed, &process.run_mutex);
+	cpu->running = true;
+	++process.running;
+	pthread_mutex_unlock(&process.run_mutex);
+
 	auto& jit = cpu->jit;
 	auto& callbacks = cpu->callbacks;
 	callbacks.event.reset();
@@ -309,6 +380,11 @@ darling_emu_arm64_exit darling_emu_arm64_run(darling_emu_arm64* cpu, darling_emu
 		const auto value = jit.GetVector(i);
 		std::copy(value.begin(), value.end(), state->v[i]);
 	}
+	pthread_mutex_lock(&process.run_mutex);
+	cpu->running = false;
+	if (--process.running == 0 && process.paused)
+		pthread_cond_broadcast(&process.run_changed);
+	pthread_mutex_unlock(&process.run_mutex);
 	return callbacks.event.value_or(darling_emu_arm64_exit{DARLING_EMU_ARM64_INTERRUPTED, 0, state->pc});
 }
 

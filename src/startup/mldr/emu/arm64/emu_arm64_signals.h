@@ -39,6 +39,8 @@ struct emu_arm64_signals {
 };
 
 void emu_arm64_signal_adopt(struct emu_arm64_signals* thread);
+bool emu_arm64_signal_fork_lock(void);
+void emu_arm64_signal_fork_finish(struct emu_arm64_signals* thread, bool child);
 bool emu_arm64_signal_set_mask(struct emu_arm64_signals* thread, uint64_t mask);
 long emu_arm64_signal_procmask(struct emu_arm64_vm* vm, struct emu_arm64_signals* thread,
 	int how, uintptr_t new_mask, uintptr_t old_mask, size_t mask_size);
