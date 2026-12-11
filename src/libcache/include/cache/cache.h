@@ -58,6 +58,11 @@ struct cache_attributes_s {
 #define CACHE_ATTRIBUTES_VERSION_2 2
 
 
+int cache_create(const char* name, const cache_attributes_t* attrs, cache_t** cache_out);
+int cache_set_and_retain(cache_t* cache, void* key, void* value, cache_cost_t cost);
+int cache_get_and_retain(cache_t* cache, void* key, void** value_out);
+int cache_release_value(cache_t* cache, void* value);
+
 uintptr_t cache_key_hash_cb_cstring(void* key, void* unused);
 uintptr_t cache_key_hash_cb_integer(void* key, void* unused);
 bool cache_key_is_equal_cb_cstring(void* key1, void* key2, void* unused);
@@ -68,13 +73,9 @@ bool cache_value_make_nonpurgeable_cb(void* value, void* unused);
 uintptr_t cache_hash_byte_string(const char* data, size_t bytes);
 
 // Not implemented yet: these only log when STUB_VERBOSE is set.
-void* cache_create(void);
 void* cache_destroy(void);
-void* cache_get_and_retain(void);
-void* cache_release_value(void);
 void* cache_remove(void);
 void* cache_remove_all(void);
-void* cache_set_and_retain(void);
 void* cache_get(void);
 void* cache_get_cost_hint(void);
 void* cache_get_count_hint(void);
