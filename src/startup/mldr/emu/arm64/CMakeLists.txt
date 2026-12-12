@@ -41,7 +41,7 @@ add_library(mldr_arm64_hostlib_fixture SHARED "${CMAKE_SOURCE_DIR}/tests/mldr/ar
 set_target_properties(mldr_arm64_hostlib_fixture PROPERTIES OUTPUT_NAME darling-arm64-hostlib-test SOVERSION 1)
 add_executable(mldr_arm64_hostlib_test "${CMAKE_SOURCE_DIR}/tests/mldr/arm64_hostlib.c"
 	emu_arm64_hostlib.c emu_arm64_vm.c ../emu_sysv64_invoke.S)
-target_include_directories(mldr_arm64_hostlib_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/..")
+target_include_directories(mldr_arm64_hostlib_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/.." ${FFMPEG_INCLUDE_DIR})
 target_compile_options(mldr_arm64_hostlib_test PRIVATE -pthread)
 target_link_options(mldr_arm64_hostlib_test PRIVATE -pthread)
 target_link_libraries(mldr_arm64_hostlib_test PRIVATE dl atomic)

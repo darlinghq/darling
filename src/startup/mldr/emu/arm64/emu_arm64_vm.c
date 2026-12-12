@@ -622,20 +622,46 @@ long emu_arm64_vm_map_owned(struct emu_arm64_vm* vm, size_t size, const void* in
 	return result;
 }
 
-bool emu_arm64_vm_owns(struct emu_arm64_vm* vm, uintptr_t address, size_t size, uint64_t owner)
+static bool owns_locked(struct emu_arm64_vm* vm, uintptr_t address, size_t size, uint64_t owner, int prot)
 {
 	if (!owner || !size || size > UINTPTR_MAX - address)
 		return false;
-	lock_vm(vm, false);
 	const uintptr_t end = address + size;
 	for (size_t i = first_overlap(vm, address); address < end && i < vm->count; ++i) {
 		const struct emu_arm64_region* region = &vm->regions[i];
-		if (region->start > address || region->owner != owner)
+		if (region->start > address || region->owner != owner || (region->prot & prot) != prot)
 			break;
 		address = region->end;
 	}
-	unlock_vm(vm);
 	return address >= end;
+}
+
+bool emu_arm64_vm_owns(struct emu_arm64_vm* vm, uintptr_t address, size_t size, uint64_t owner)
+{
+	lock_vm(vm, false);
+	const bool result = owns_locked(vm, address, size, owner, PROT_NONE);
+	unlock_vm(vm);
+	return result;
+}
+
+bool emu_arm64_vm_read_owned(struct emu_arm64_vm* vm, uintptr_t address, void* data, size_t size, uint64_t owner)
+{
+	lock_vm(vm, false);
+	const bool result = owns_locked(vm, address, size, owner, PROT_READ);
+	if (result)
+		memcpy(data, (const void*)address, size);
+	unlock_vm(vm);
+	return result;
+}
+
+bool emu_arm64_vm_write_owned(struct emu_arm64_vm* vm, uintptr_t address, const void* data, size_t size, uint64_t owner)
+{
+	lock_vm(vm, true);
+	const bool result = owns_locked(vm, address, size, owner, PROT_WRITE);
+	if (result)
+		memcpy((void*)address, data, size);
+	unlock_vm(vm);
+	return result;
 }
 
 long emu_arm64_vm_unmap_owned(struct emu_arm64_vm* vm, uintptr_t addr, size_t size, uint64_t owner)

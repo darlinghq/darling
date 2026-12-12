@@ -12,10 +12,13 @@
 struct emu_arm64_vm;
 struct darling_emu_arm64_state;
 
+typedef bool (*emu_arm64_hostlib_callback)(const struct darling_emu_arm64_state* caller, uintptr_t entry,
+	const uint64_t args[3], uint64_t* result);
+
 uintptr_t emu_arm64_hostlib_open(struct emu_arm64_vm* vm, uintptr_t name);
 uintptr_t emu_arm64_hostlib_symbol(struct emu_arm64_vm* vm, uintptr_t token, uintptr_t name);
 int emu_arm64_hostlib_dispatch(struct emu_arm64_vm* vm, struct darling_emu_arm64_state* state,
-	uintptr_t instruction, uintptr_t* fault_address);
+	uintptr_t instruction, uintptr_t* fault_address, emu_arm64_hostlib_callback callback);
 void emu_arm64_hostlib_fork_lock(void);
 void emu_arm64_hostlib_fork_unlock(bool child);
 

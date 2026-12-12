@@ -61,6 +61,13 @@ const struct emu_hl_func* emu_hl_find(const char* name, const struct emu_hl_libr
 	return NULL;
 }
 
+int emu_hl_type_named(const struct emu_hl_library* lib, const char* name)
+{
+	(void)lib;
+	(void)name;
+	return -1;
+}
+
 int main(void)
 {
 	struct emu_arm64_vm vm = EMU_ARM64_VM_INITIALIZER;
@@ -99,33 +106,33 @@ int main(void)
 	assert(emu_arm64_vm_write(&vm, page + 8, &tail, sizeof(tail)));
 	uintptr_t fault;
 	const uintptr_t svc = stub + 2 * sizeof(uint32_t);
-	assert(emu_arm64_hostlib_dispatch(&vm, &state, stub, &fault) == -ENOSYS);
-	assert(emu_arm64_hostlib_dispatch(&vm, &state, svc, &fault) == 0);
+	assert(emu_arm64_hostlib_dispatch(&vm, &state, stub, &fault, NULL) == -ENOSYS);
+	assert(emu_arm64_hostlib_dispatch(&vm, &state, svc, &fault, NULL) == 0);
 	assert(state.x[0] == 204 + 25 * 285 + 224 + 17 + 300);
 
 	state.sp = 16;
-	assert(emu_arm64_hostlib_dispatch(&vm, &state, svc, &fault) == -EFAULT && fault == 16);
+	assert(emu_arm64_hostlib_dispatch(&vm, &state, svc, &fault, NULL) == -EFAULT && fault == 16);
 
 	assert(emu_arm64_vm_write(&vm, function_name, functions[1].name, strlen(functions[1].name) + 1));
 	const uintptr_t greeting = emu_arm64_hostlib_symbol(&vm, token, function_name) + 2 * sizeof(uint32_t);
 	state.x[8]++;
 	state.x[0] = 0;
-	assert(emu_arm64_hostlib_dispatch(&vm, &state, greeting, &fault) == 0 && !state.x[0]);
+	assert(emu_arm64_hostlib_dispatch(&vm, &state, greeting, &fault, NULL) == 0 && !state.x[0]);
 	state.x[0] = 1;
-	assert(emu_arm64_hostlib_dispatch(&vm, &state, greeting, &fault) == 0 && state.x[0]);
+	assert(emu_arm64_hostlib_dispatch(&vm, &state, greeting, &fault, NULL) == 0 && state.x[0]);
 	const uintptr_t former = state.x[0];
 	char text[64];
 	assert(!emu_arm64_vm_read_string(&vm, former, text, sizeof(text)) && !strcmp(text, "Darwin ARM64 guest"));
 	assert(!emu_arm64_vm_access(&vm, former, 1, PROT_WRITE));
 	state.x[0] = 1;
-	assert(emu_arm64_hostlib_dispatch(&vm, &state, greeting, &fault) == 0 && state.x[0] == former);
+	assert(emu_arm64_hostlib_dispatch(&vm, &state, greeting, &fault, NULL) == 0 && state.x[0] == former);
 
 	const long replacement = emu_arm64_vm_map(&vm, former, sizeof("replacement"), PROT_READ | PROT_WRITE,
 		MAP_FIXED | MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 	assert(replacement > 0 && (uintptr_t)replacement == former);
 	assert(emu_arm64_vm_write(&vm, former, "replacement", sizeof("replacement")));
 	state.x[0] = 1;
-	assert(emu_arm64_hostlib_dispatch(&vm, &state, greeting, &fault) == 0 && state.x[0] && state.x[0] != former);
+	assert(emu_arm64_hostlib_dispatch(&vm, &state, greeting, &fault, NULL) == 0 && state.x[0] && state.x[0] != former);
 	assert(!emu_arm64_vm_read_string(&vm, former, text, sizeof(text)) && !strcmp(text, "replacement"));
 	assert(!emu_arm64_vm_read_string(&vm, state.x[0], text, sizeof(text)) && !strcmp(text, "Darwin ARM64 guest"));
 	return 0;

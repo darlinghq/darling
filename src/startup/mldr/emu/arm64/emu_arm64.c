@@ -1468,6 +1468,9 @@ static int guest_fault_signal(const struct darling_emu_arm64_exit* stop, siginfo
 	return info->si_signo;
 }
 
+static bool run_hostlib_callback(const struct darling_emu_arm64_state* caller, uintptr_t entry,
+	const uint64_t args[3], uint64_t* result);
+
 static struct darling_emu_arm64_exit run_guest(struct darling_emu_arm64_state* state, bool callback)
 {
 	struct emu_arm64_thread* thread = current_thread;
@@ -1506,7 +1509,8 @@ static struct darling_emu_arm64_exit run_guest(struct darling_emu_arm64_state* s
 			return stop;
 		if (state->x[8] - DARLING_EMU_DLSYM_SYSCALL_BASE < DARLING_EMU_DLSYM_MAX_SLOTS) {
 			uintptr_t fault_address;
-			const int error = emu_arm64_hostlib_dispatch(&guest_vm, state, stop.address, &fault_address);
+			const int error = emu_arm64_hostlib_dispatch(&guest_vm, state, stop.address, &fault_address,
+				run_hostlib_callback);
 			if (error == -EFAULT)
 				return (struct darling_emu_arm64_exit){ DARLING_EMU_ARM64_READ_FAULT, 0, fault_address };
 			if (error)
@@ -1537,6 +1541,25 @@ static struct darling_emu_arm64_exit run_guest(struct darling_emu_arm64_state* s
 				state->x[0] = result;
 		}
 	}
+}
+
+static bool run_hostlib_callback(const struct darling_emu_arm64_state* caller, uintptr_t entry,
+	const uint64_t args[3], uint64_t* result)
+{
+	// A synchronous callback enters below the interrupted function's red zone.
+	if (caller->sp < 128 || (caller->sp & 15) ||
+		!emu_arm64_vm_access(&guest_vm, entry, sizeof(uint32_t), PROT_EXEC))
+		return false;
+	struct darling_emu_arm64_state state = *caller;
+	memcpy(state.x, args, 3 * sizeof(*args));
+	state.x[30] = (uintptr_t)&elfcalls->callback_return;
+	state.sp -= 128;
+	state.pc = entry;
+	const struct darling_emu_arm64_exit stop = run_guest(&state, true);
+	if (stop.reason != DARLING_EMU_ARM64_SVC || stop.address != (uintptr_t)&elfcalls->callback_return)
+		return false;
+	*result = state.x[0];
+	return true;
 }
 
 void emu_arm64_adopt_thread(struct emu_arm64_thread* thread, uintptr_t sp)

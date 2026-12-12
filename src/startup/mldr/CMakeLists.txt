@@ -474,7 +474,9 @@ if (WITH_DYNARMIC)
 			"Run git submodule update --init --recursive src/external/dynarmic, "
 			"or set DYNARMIC_SOURCE_DIR to an absolute path.")
 	endif()
+	find_package(FFmpeg REQUIRED)
 	add_subdirectory(emu/arm64)
+	target_include_directories(mldr PRIVATE ${FFMPEG_INCLUDE_DIR})
 	target_sources(mldr PRIVATE emu/arm64/emu_arm64.c emu/arm64/emu_arm64_signals.c emu/arm64/emu_arm64_vm.c
 		emu/arm64/emu_arm64_hostlib.c)
 	target_link_libraries(mldr PRIVATE atomic)
