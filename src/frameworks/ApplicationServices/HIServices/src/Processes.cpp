@@ -251,15 +251,15 @@ static UInt32 launchTicks(pid_t pid)
 // The application file of a process the Carbon launcher for classic programs (LaunchCFMApp) runs: the program it loaded, not its own
 // executable. The launcher says it once at start-up; the Process Manager's calls then report that file as the application, as they would
 // for a program the system launched itself (Inside Macintosh: Processes, "Process Manager": the process's application file).
-static char g_applicationFileBuffer[PATH_MAX];
-static const char* g_applicationFile;
+static char* g_applicationFile;
 
 extern "C" __attribute__((visibility("default"))) void _HIProcessSetApplicationFile(const char* path)
 {
-	if (path && strlcpy(g_applicationFileBuffer, path, sizeof(g_applicationFileBuffer)) < sizeof(g_applicationFileBuffer))
-		g_applicationFile = g_applicationFileBuffer;
-	else
-		g_applicationFile = nullptr;
+	// the launcher says it once at start-up, before the program runs; the path is kept in a copy of its own
+	char* copy = path ? strdup(path) : nullptr;
+
+	free(g_applicationFile);
+	g_applicationFile = copy;
 }
 
 OSErr GetProcessInformation(const ProcessSerialNumber* psn, ProcessInfoRec* pi)
