@@ -163,6 +163,7 @@ WindowPartCode _HIClassicFrameHit(const struct HIClassicFrame* frame, const Rect
 
 // (QDPorts.c) the window ports are the display's memory, here the screen's
 extern void _QDSetWindowPortsOnScreen(Boolean on);
+extern void _QDSetPortBitsAreScreen(Boolean on);
 // (QDPorts.c) the pixel map of the window's own pixels, which a port that draws into a BitMap of the program (SetPortBits) still has
 extern PixMapHandle _QDPortPixMap(CGrafPtr port);
 
@@ -1285,6 +1286,7 @@ OSStatus _HIClassicScreenBegin(SInt16 width, SInt16 height, SInt16 scale, const 
 	CGSOrderWindow(cid, wid, kCGSOrderAbove, 0);
 
 	_QDSetWindowPortsOnScreen(true);
+	_QDSetPortBitsAreScreen(true);
 	g_screen.on = true;
 	g_screen.surface = wid;
 	g_screen.desk = deskPattern ? *deskPattern : kGray;
