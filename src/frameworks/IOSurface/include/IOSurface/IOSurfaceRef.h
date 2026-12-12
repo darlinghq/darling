@@ -80,6 +80,8 @@ typedef int32_t IOSurfaceSubsampling; enum {
 
 
 extern const CFStringRef kIOSurfaceSubsampling;
+extern const CFStringRef kIOSurfaceContentHeadroom;
+extern const CFStringRef kIOSurfaceICCProfile;
 
 CFTypeID IOSurfaceGetTypeID(void);
 
