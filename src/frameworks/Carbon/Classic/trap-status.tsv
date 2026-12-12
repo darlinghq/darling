@@ -460,6 +460,8 @@ PBGetWDInfoSync	darling		fn=classic_PBGetWDInfoSync ptrs=ioNamePtr
 PBGetCatInfoSync	darling		fn=classic_PBGetCatInfoSync ptrs=ioNamePtr
 PBSetCatInfoSync	darling		fn=classic_PBSetCatInfoSync ptrs=ioNamePtr
 PBControlSync	darling	the Device Manager has no drivers: the unit is empty or does not exist (GUESS TB3)	fn=classic_PBControlSync ptrs=ioNamePtr
+PBStatusSync	darling	the Device Manager has no drivers: the unit is empty or does not exist (GUESS TB3)	fn=classic_PBControlSync ptrs=ioNamePtr
+PBKillIOSync	darling	the Device Manager has no drivers: the unit is empty or does not exist (GUESS TB3)	fn=classic_PBControlSync ptrs=ioNamePtr
 PBDirCreateSync	darling		fn=classic_PBDirCreateSync ptrs=ioNamePtr
 PBCatMoveSync	darling		fn=classic_PBCatMoveSync ptrs=ioNamePtr,ioNewName
 PBHOpenDFSync	darling		fn=classic_PBHOpenDFSync ptrs=ioNamePtr,ioBuffer
