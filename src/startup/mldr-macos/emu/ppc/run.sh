@@ -37,7 +37,7 @@ codesign -s - -f "$HOST"
 file "$HOST" | grep -q arm64 || { echo "FAIL: host is not arm64"; exit 1; }
 
 G="$OUT/guests"; mkdir -p "$G"
-for m in hello badsys illegal fault badfd exit3; do python3 -I "$HERE/mkguest.py" "$G/$m.ppc" --mode "$m"; done
+for m in hello badsys illegal fault badfd exit3 machself; do python3 -I "$HERE/mkguest.py" "$G/$m.ppc" --mode "$m"; done
 file "$G/hello.ppc" | grep -q "Mach-O executable ppc" || { echo "FAIL: file does not accept the guest"; exit 1; }
 otool -h "$G/hello.ppc" | grep -q " 18 " || { echo "FAIL: otool header cputype"; exit 1; }
 echo "guest: $(file -b "$G/hello.ppc")"
@@ -56,6 +56,8 @@ for core in $CORES; do
 		[ "${blocks:-0}" -gt 0 ] 2>/dev/null && echo "$core: translated_blocks=$blocks" || check "$core: translated_blocks=${blocks:-none}"
 	fi
 	! grep -q "failed to start" "$G/err" || check "$core: the engine fell back to the interpreter"
+	rc=0; "$HOST" "$G/machself.ppc" >/dev/null 2>"$G/err" || rc=$? # the guest's Mach trap reaches the host task port
+	{ [ "$rc" = 0 ] && grep -Eq "mach trap -28 -> 0x[0-9a-f]*[1-9a-f]" "$G/err"; } || check "$core machself: rc=$rc $(tail -1 "$G/err")"
 	rc=0; "$HOST" "$G/exit3.ppc" >/dev/null 2>&1 || rc=$?
 	[ "$rc" = 3 ] || check "$core exit3: status $rc, want 3"
 	# negative: unknown syscall number and illegal instruction must die loudly

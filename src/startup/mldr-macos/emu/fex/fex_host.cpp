@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Runs a flat x86_64 guest through FEXCore's JIT on arm64 macOS; guest syscalls are Darwin x86_64 (see mkguest.py).
-// NOT a sandbox: guest loads and stores are unmasked (host = GuestBase + guest), only syscall buffers are checked.
+// Runs an x86_64 or i386 guest through FEXCore's JIT on arm64 macOS; usage and notes: PROVENANCE.md, "fex_host usage".
+// x86_64 is NOT a sandbox (loads and stores are unmasked); i386 is, within its guard space (see PROVENANCE.md).
 
 #include <FEXCore/Config/Config.h>
 #include <FEXCore/Core/Context.h>
@@ -20,25 +20,62 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <climits>
+#include <cstddef>
 #include <fcntl.h>
+#include <string>
+#include <vector>
+#include <algorithm>
 #include <sys/mman.h>
+#include <sys/select.h>
 #include <sys/stat.h>
 #include <sys/sysctl.h>
 #include <unistd.h>
+
+extern "C" {
+#include "binder.h"
+#include "gmem.h"
+#include "macho_map.h"
+}
+
+extern char** environ;
 
 namespace {
 
 constexpr uint64_t kWindowSize = 1ull << 36; // 64 GiB of reserved, inaccessible address space
 constexpr uint64_t kWindowAlign = 1ull << 32;
+constexpr uint64_t kWindow32 = 1ull << 32; // an i386 guest sees 4 GiB
+constexpr uint64_t kGuardBelow = 1ull << 20;
+constexpr uint64_t kStack32Lo = 0xB0000000, kStack32Hi = 0xB0100000; // i386 Mach-O guest stack
+constexpr uint64_t kGlue32 = 0x7f000000;                              // i386 Mach-O start glue page
+constexpr uint64_t kMmap32Lo = 0x40000000, kMmap32Hi = 0x7f000000;    // i386 guest mmap area
+constexpr uint64_t kStack64Lo = 0x200000000, kStack64Hi = 0x200100000; // x86_64 Mach-O guest stack
+constexpr uint64_t kGlue = 0x1f0000000;                               // x86_64 Mach-O start glue page
+constexpr uint64_t kMmapLo = 0x300000000, kMmapHi = 0x800000000;         // guest mmap area, bump allocated
+constexpr uint64_t kStartBudget = 0x40000;                               // argv, envp and apple strings plus vectors
 constexpr uint64_t kGuestLoad = 0x10000;
 constexpr uint64_t kStackLo = 0x100000, kStackHi = 0x200000;
 constexpr size_t kHostPage = 0x4000;
 
-constexpr uint64_t kSysExit = 0x2000001, kSysWrite = 0x2000004, kSysMprotect = 0x200004a;
+// BSD call numbers; x86_64 adds the class prefix 2 << 24, i386 uses them as they are.
+constexpr uint64_t kSysExit = 1, kSysRead = 3, kSysWrite = 4, kSysOpen = 5, kSysClose = 6, kSysGetpid = 20, kSysMunmap = 73,
+                   kSysMprotect = 74, kSysSelect = 93, kSysMmap = 197, kSysLseek = 199;
+constexpr uint64_t kBsdClass = 2ull << 24;
+constexpr uint64_t kMapShared = 0x1, kMapPrivate = 0x2, kMapFixed = 0x10, kMapAnon = 0x1000;
 
 FEXCore::Context::Context* g_ctx;
 FEXCore::Core::InternalThreadState* g_thread;
 uint8_t* g_win;
+uint64_t g_win_size = kWindowSize;
+bool g_is32; // i386 guest
+bool g_macho; // guest memory is owned by gmem
+bool g_fds[256]; // host fds the guest opened; it may use these and the stdio fds only
+uint64_t g_mmap_next = kMmapLo, g_mmap_hi = kMmapHi;
+int g_gargc;
+char** g_gargv; // guest argv, argv[0] first
+const char* g_libsystem; // file bound for /usr/lib/libSystem.B.dylib
+unsigned g_alarm = 10;
+struct StartState { uint64_t sp, argc, argv, envp, apple; } g_start;
 uint64_t g_blocks; // block compilations the JIT ran
 uint64_t g_syscalls;
 
@@ -61,69 +98,298 @@ void die(const char* fmt, ...) {
   _exit(status);
 }
 
-// Guest address -> host pointer if [g, g+len) lies in the window, else dies.
+// Guest address -> host pointer if [g, g+len) lies in the window, else dies: a window check, not a length clamp.
 void* guest_ptr(uint64_t g, uint64_t len) {
-  if (g >= kWindowSize || len > kWindowSize - g) {
+  if (g >= g_win_size || len > g_win_size - g) {
     die("guest address range 0x%llx+0x%llx is outside the guest window", (unsigned long long)g, (unsigned long long)len);
   }
   return g_win + g;
 }
 
+// [g, g+len) mapped with `access` in a gmem window; flat guests have no page table, the host decides.
+bool guest_ok(uint64_t g, uint64_t len, unsigned access) {
+  void* p = guest_ptr(g, len);
+  return !g_macho || len == 0 || gmem_check(reinterpret_cast<uint64_t>(p), len, access) == 0;
+}
+
+// Host fd for guest fd `fd`: a stdio fd whose bit is set in `stdio`, or one the guest opened; -1 otherwise.
+int host_fd(uint64_t fd, unsigned stdio) {
+  if (fd < 3) return (stdio >> fd) & 1 ? static_cast<int>(fd) : -1;
+  return fd < sizeof g_fds && g_fds[fd] ? static_cast<int>(fd) : -1;
+}
+
+// NUL-terminated guest string into out; 0, EFAULT (unmapped), or ENAMETOOLONG.
+int guest_path(uint64_t g, char* out, size_t cap) {
+  for (size_t i = 0; i < cap; ++i) {
+    if (!guest_ok(g + i, 1, GMEM_PROT_READ)) return EFAULT;
+    out[i] = *static_cast<char*>(guest_ptr(g + i, 1));
+    if (!out[i]) return 0;
+  }
+  return ENAMETOOLONG;
+}
+
+bool in_window(uint64_t g, uint64_t len) { return g < g_win_size && len <= g_win_size - g; }
+
+// Darwin mmap on the guest's 4K pages: addresses are bump allocated in the mmap area unless MAP_FIXED. Returns errno.
+int guest_mmap(uint64_t addr, uint64_t len, uint64_t prot, uint64_t flags, int64_t fd, int64_t off, uint64_t* ret) {
+  const uint64_t kinds = kMapShared | kMapPrivate;
+  if (!g_macho || len == 0 || (prot & ~7ull) || (flags & ~(kinds | kMapFixed | kMapAnon)) || __builtin_popcountll(flags & kinds) != 1) return EINVAL;
+  if (len > g_win_size) return ENOMEM;
+  const bool shared = flags & kMapShared;
+  const uint64_t unit = shared ? GMEM_HOST_PAGE : GMEM_PAGE; // gmem maps shared files in whole host pages only
+  len = (len + unit - 1) & ~(unit - 1);
+  if ((prot & 2) && (prot & 4)) return EACCES; // W+X would need the host to execute guest pages
+  int hfd = -1;
+  if (!(flags & kMapAnon) && (hfd = host_fd(static_cast<uint64_t>(fd), 0)) < 0) return EBADF;
+  if (!(flags & kMapAnon) && (off < 0 || (off & static_cast<int64_t>(unit - 1)))) return EINVAL;
+  if (hfd >= 0) { // what the host mmap would refuse for this fd, checked while the old range still exists
+    struct stat st;
+    int fl = fcntl(hfd, F_GETFL);
+    if (fl < 0 || fstat(hfd, &st) != 0) return EBADF;
+    if (!S_ISREG(st.st_mode)) return ENODEV;
+    if ((fl & O_ACCMODE) == O_WRONLY || ((flags & kMapShared) && (prot & 2) && (fl & O_ACCMODE) != O_RDWR)) return EACCES;
+  }
+  uint64_t at = (g_mmap_next + unit - 1) & ~(unit - 1);
+  if (flags & kMapFixed) {
+    // Everything gmem could refuse is checked before the old mapping goes; X never reaches the host, so no W+X union.
+    if (addr & (unit - 1)) return EINVAL;
+    if (!in_window(addr, len)) return ENOMEM;
+    at = addr;
+    gmem_unmap(reinterpret_cast<uint64_t>(g_win) + at, len);
+  } else {
+    if (at > g_mmap_hi || len > g_mmap_hi - at) return ENOMEM;
+    g_mmap_next = at + len;
+  }
+  const unsigned gprot = static_cast<unsigned>(prot & 3) | (prot & 4 ? GMEM_PROT_READ : 0); // X never reaches the host
+  const unsigned gflags = (flags & kMapShared ? GMEM_MAP_SHARED : GMEM_MAP_PRIVATE) | (flags & kMapAnon ? GMEM_MAP_ANON : 0);
+  long r = gmem_map(reinterpret_cast<uint64_t>(g_win) + at, len, gprot, gflags, hfd, static_cast<long>(off));
+  if (r < 0) return r == GMEM_EWXUNION ? EACCES : static_cast<int>(-r);
+  *ret = at;
+  return 0;
+}
+
 class Delegator final : public FEXCore::SignalDelegator {}; // FEXCore only needs the object, we install our own handlers
+
+// Guest dword at g: dies outside the window, false when the 4K page is not readable.
+bool fetch32(uint64_t g, uint32_t* v) {
+  const void* p = guest_ptr(g, 4);
+  if (gmem_check(reinterpret_cast<uint64_t>(p), 4, GMEM_PROT_READ) != 0) return false;
+  memcpy(v, p, 4);
+  return true;
+}
+
+struct SysResult {
+  int err;
+  uint64_t ret;
+};
+
+// One Darwin BSD call, arguments already in x86_64 register order; `pc` is for the unsupported-call message.
+SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
+  const uint64_t a0 = a[0], a1 = a[1], a2 = a[2], a3 = a[3], a4 = a[4], a5 = a[5];
+  int64_t ret = 0;
+  int err = 0;
+  int fd;
+  ssize_t n;
+  // flat guests keep the original surface: exit, write and mprotect
+  if (!g_macho && nr != kSysExit && nr != kSysWrite && nr != kSysMprotect)
+    die("unsupported guest syscall 0x%llx at %s 0x%llx", (unsigned long long)(g_is32 ? nr : (kBsdClass | nr)), g_is32 ? "eip" : "rip", (unsigned long long)pc);
+  switch (nr) {
+  case kSysExit:
+    // 70 is the harness's own failure status, so a guest may not exit with it
+    if (a0 > 255 || a0 == 70) die("guest exit status %llu is out of range or reserved", (unsigned long long)a0);
+    report_and_exit(static_cast<int>(a0));
+  case kSysWrite:
+    if ((fd = host_fd(a0, 6)) < 0) { // stdout and stderr, and files the guest opened
+      err = EBADF;
+      break;
+    }
+    n = !a2 ? 0 : guest_ok(a1, a2, GMEM_PROT_READ) ? write(fd, guest_ptr(a1, a2), a2) : (errno = EFAULT, -1);
+    if (n < 0) err = errno; else ret = n;
+    break;
+  case kSysRead:
+    if ((fd = host_fd(a0, 1)) < 0) {
+      err = EBADF;
+      break;
+    }
+    n = !a2 ? 0 : guest_ok(a1, a2, GMEM_PROT_WRITE) ? read(fd, guest_ptr(a1, a2), a2) : (errno = EFAULT, -1);
+    if (n < 0) err = errno; else ret = n;
+    break;
+  case kSysOpen: {
+    char path[1024];
+    if ((err = guest_path(a0, path, sizeof path))) break;
+    fd = open(path, static_cast<int>(a1), static_cast<mode_t>(a2));
+    if (fd < 0) {
+      err = errno;
+    } else if (static_cast<size_t>(fd) >= sizeof g_fds) {
+      close(fd);
+      err = EMFILE;
+    } else {
+      g_fds[fd] = true;
+      ret = fd;
+    }
+    break;
+  }
+  case kSysClose:
+    if ((fd = host_fd(a0, 0)) < 0) {
+      err = EBADF; // the stdio fds are the harness's own
+      break;
+    }
+    g_fds[fd] = false;
+    if (close(fd) != 0) err = errno;
+    break;
+  case kSysGetpid: ret = getpid(); break;
+  case kSysLseek: {
+    if ((fd = host_fd(a0, 7)) < 0) {
+      err = EBADF;
+      break;
+    }
+    off_t r = lseek(fd, static_cast<off_t>(a1), static_cast<int>(a2));
+    if (r < 0) err = errno; else ret = r;
+    break;
+  }
+  case kSysMmap: {
+    uint64_t at = 0;
+    err = guest_mmap(a0, a1, a2, a3, static_cast<int32_t>(a4), static_cast<int64_t>(a5), &at);
+    ret = static_cast<int64_t>(at);
+    break;
+  }
+  case kSysMunmap: {
+    if ((a0 & (GMEM_PAGE - 1)) || a1 == 0 || !in_window(a0, (a1 + GMEM_PAGE - 1) & ~(GMEM_PAGE - 1))) {
+      err = EINVAL;
+      break;
+    }
+    long r = gmem_unmap(reinterpret_cast<uint64_t>(g_win) + a0, (a1 + GMEM_PAGE - 1) & ~(GMEM_PAGE - 1));
+    if (r < 0) err = static_cast<int>(-r);
+    break;
+  }
+  case kSysSelect: {
+    // only select(0, 0, 0, 0, &tv): the sleep libSystem's nanosleep is built on; tv is two longs of the guest's width
+    if (a0 || a1 || a2 || a3 || !a4) die("unsupported guest select at %s 0x%llx (only a pure timeout)", g_is32 ? "eip" : "rip", (unsigned long long)pc);
+    const uint64_t tvlen = g_is32 ? 8 : 16;
+    if (!guest_ok(a4, tvlen, GMEM_PROT_READ)) {
+      err = EFAULT;
+      break;
+    }
+    struct timeval tv;
+    if (g_is32) {
+      int32_t tvw[2];
+      memcpy(tvw, guest_ptr(a4, tvlen), sizeof tvw);
+      tv.tv_sec = static_cast<time_t>(tvw[0]);
+      tv.tv_usec = static_cast<suseconds_t>(tvw[1]);
+    } else {
+      int64_t tvw[2];
+      memcpy(tvw, guest_ptr(a4, tvlen), sizeof tvw);
+      tv.tv_sec = static_cast<time_t>(tvw[0]);
+      tv.tv_usec = static_cast<suseconds_t>(static_cast<int32_t>(tvw[1]));
+    }
+    if (select(0, nullptr, nullptr, nullptr, &tv) != 0) err = errno;
+    break;
+  }
+  case kSysMprotect: {
+    if (g_macho) { // gmem keeps 4K page semantics; X never reaches the host
+      if ((a2 & ~7ull) || ((a2 & 2) && (a2 & 4))) {
+        err = EINVAL;
+        break;
+      }
+      const uint64_t plen = (a1 + GMEM_PAGE - 1) & ~(GMEM_PAGE - 1); // Darwin rounds up; length 0 succeeds
+      if ((a0 & (GMEM_PAGE - 1)) || plen < a1) {
+        err = EINVAL;
+        break;
+      }
+      if (!plen) break;
+      if (!in_window(a0, plen)) {
+        err = ENOMEM;
+        break;
+      }
+      long r = gmem_protect(reinterpret_cast<uint64_t>(g_win) + a0, plen, static_cast<unsigned>(a2 & 3) | (a2 & 4 ? GMEM_PROT_READ : 0));
+      if (r < 0) err = static_cast<int>(-r);
+      break;
+    }
+    // The host page is 16 KiB: a 4 KiB guest subrange cannot be protected by the host.
+    if (mprotect(guest_ptr(a0, a1), a1, static_cast<int>(a2)) != 0) {
+      err = errno;
+      fprintf(stderr, "fex_host: host mprotect(guest 0x%llx, 0x%llx) failed: %s (host page is 0x%zx)\n",
+              (unsigned long long)a0, (unsigned long long)a1, strerror(err), kHostPage);
+    }
+    break;
+  }
+  default: die("unsupported guest syscall 0x%llx at %s 0x%llx", (unsigned long long)(g_is32 ? nr : (kBsdClass | nr)), g_is32 ? "eip" : "rip", (unsigned long long)pc);
+  }
+  return {err, static_cast<uint64_t>(ret)};
+}
+
+// Flags: CF set on error, cleared otherwise (the Darwin convention of both guest widths).
+void set_carry(bool on) {
+  uint32_t fl = g_ctx->ReconstructCompactedEFLAGS(g_thread, false, nullptr, 0);
+  g_ctx->SetFlagsFromCompactedEFLAGS(g_thread, on ? fl | 1u : fl & ~1u);
+}
 
 class Syscalls final : public FEXCore::HLE::SyscallHandler {
 public:
+  // i386 Darwin `int 0x80`: eax = BSD number, arguments from esp+4 (64-bit ones as two dwords, low first),
+  // result in eax (edx = high half), error = CF plus errno in eax. Convention details: mkguest.py.
+  void HandleSyscall32(FEXCore::Core::CpuStateFrame* Frame) {
+    auto& s = Frame->State;
+    const uint32_t nr = static_cast<uint32_t>(s.gregs[FEXCore::X86State::REG_RAX]);
+    const uint64_t esp = static_cast<uint32_t>(s.gregs[FEXCore::X86State::REG_RSP]);
+    ++g_syscalls;
+    // stack words per call; a number outside this table is refused before any argument is read
+    unsigned nwords;
+    switch (nr) {
+    case kSysExit: case kSysClose: nwords = 1; break;
+    case kSysGetpid: nwords = 0; break;
+    case kSysMunmap: nwords = 2; break;
+    case kSysRead: case kSysWrite: case kSysOpen: case kSysMprotect: nwords = 3; break;
+    case kSysLseek: nwords = 4; break;
+    case kSysSelect: nwords = 5; break;
+    case kSysMmap: nwords = 7; break;
+    default: die("unsupported guest syscall 0x%x at eip 0x%llx", nr, (unsigned long long)s.rip);
+    }
+    uint32_t w[7] = {};
+    int err = 0;
+    for (unsigned i = 0; i < nwords && !err; ++i) {
+      if (!fetch32(esp + 4 + 4 * i, &w[i])) err = EFAULT;
+    }
+    uint64_t ret = 0;
+    if (!err) {
+      uint64_t a[6] = {w[0], w[1], w[2], w[3], w[4], w[5]};
+      if (nr == kSysLseek) { // fd, offset (two words), whence
+        a[1] = static_cast<uint64_t>(w[1]) | static_cast<uint64_t>(w[2]) << 32;
+        a[2] = w[3];
+      } else if (nr == kSysMmap) { // addr, len, prot, flags, fd, offset (two words)
+        a[4] = static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(w[4])));
+        a[5] = static_cast<uint64_t>(w[5]) | static_cast<uint64_t>(w[6]) << 32;
+      }
+      const SysResult r = bsd_call(nr, a, s.rip);
+      err = r.err;
+      ret = r.ret;
+    }
+    set_carry(err != 0);
+    if (err) {
+      s.gregs[FEXCore::X86State::REG_RAX] = static_cast<uint32_t>(err);
+    } else {
+      s.gregs[FEXCore::X86State::REG_RAX] = static_cast<uint32_t>(ret);
+      if (nr == kSysLseek) s.gregs[FEXCore::X86State::REG_RDX] = static_cast<uint32_t>(ret >> 32);
+    }
+    s.rip += 2; // step over the 2-byte `int 0x80`
+  }
+
   void HandleSyscall(FEXCore::Core::CpuStateFrame* Frame) override {
+    if (g_is32) return HandleSyscall32(Frame);
     auto& s = Frame->State;
     const uint64_t nr = s.gregs[FEXCore::X86State::REG_RAX];
-    const uint64_t a0 = s.gregs[FEXCore::X86State::REG_RDI], a1 = s.gregs[FEXCore::X86State::REG_RSI],
-                   a2 = s.gregs[FEXCore::X86State::REG_RDX];
+    const uint64_t a[6] = {s.gregs[FEXCore::X86State::REG_RDI], s.gregs[FEXCore::X86State::REG_RSI], s.gregs[FEXCore::X86State::REG_RDX],
+                           s.gregs[FEXCore::X86State::REG_R10], s.gregs[FEXCore::X86State::REG_R8], s.gregs[FEXCore::X86State::REG_R9]};
     ++g_syscalls;
-    int64_t ret = 0;
-    int err = 0;
-    switch (nr) {
-    case kSysExit:
-      // 70 is the harness's own failure status, so a guest may not exit with it
-      if (a0 > 255 || a0 == 70) die("guest exit status %llu is out of range or reserved", (unsigned long long)a0);
-      report_and_exit(static_cast<int>(a0));
-    case kSysWrite: {
-      if (a0 != 1 && a0 != 2) {
-        err = EBADF; // only stdout and stderr are served
-        break;
-      }
-      ssize_t n = write(static_cast<int>(a0), guest_ptr(a1, a2), a2);
-      if (n < 0) {
-        err = errno;
-      } else {
-        ret = n;
-      }
-      break;
-    }
-    case kSysMprotect: {
-      // The host page is 16 KiB: a 4 KiB guest subrange cannot be protected by the host.
-      if (mprotect(guest_ptr(a0, a1), a1, static_cast<int>(a2)) != 0) {
-        err = errno;
-        fprintf(stderr, "fex_host: host mprotect(guest 0x%llx, 0x%llx) failed: %s (host page is 0x%zx)\n",
-                (unsigned long long)a0, (unsigned long long)a1, strerror(err), kHostPage);
-      }
-      break;
-    }
-    default: die("unsupported guest syscall 0x%llx at rip 0x%llx", (unsigned long long)nr, (unsigned long long)s.rip);
-    }
-    uint32_t fl = g_ctx->ReconstructCompactedEFLAGS(g_thread, false, nullptr, 0);
-    if (err) {
-      fl |= 1u; // CF
-      s.gregs[FEXCore::X86State::REG_RAX] = static_cast<uint64_t>(err);
-    } else {
-      fl &= ~1u;
-      s.gregs[FEXCore::X86State::REG_RAX] = static_cast<uint64_t>(ret);
-    }
-    g_ctx->SetFlagsFromCompactedEFLAGS(g_thread, fl);
+    if ((nr >> 24) != 2) die("unsupported guest syscall 0x%llx at rip 0x%llx", (unsigned long long)nr, (unsigned long long)s.rip);
+    const SysResult r = bsd_call(nr & 0xffffff, a, s.rip);
+    set_carry(r.err != 0);
+    s.gregs[FEXCore::X86State::REG_RAX] = r.err ? static_cast<uint64_t>(r.err) : r.ret;
     s.rip += 2; // step over the 2-byte `syscall`, the HLE contract Darling's adapter follows
   }
 
   FEXCore::HLE::ExecutableRangeInfo QueryGuestExecutableRange(FEXCore::Core::InternalThreadState*, uint64_t) override {
-    return {0, kWindowSize, true};
+    return {0, g_win_size, true};
   }
   std::optional<FEXCore::ExecutableFileSectionInfo> LookupExecutableFileSection(FEXCore::Core::InternalThreadState*, uint64_t) override {
     return std::nullopt;
@@ -172,7 +438,7 @@ void on_signal(int sig, siginfo_t* si, void* uc) {
   puthex(addr);
   put(" = guest ");
   puthex(g);
-  put(g < kWindowSize ? " (inside the guest window)" : " (outside the guest window)");
+  put(g < g_win_size ? " (inside the guest window)" : " (outside the guest window)");
   put(", pc in JIT code buffer: ");
   put(g_ctx && g_ctx->IsAddressInCodeBuffer(g_thread, pc) ? "1" : "0");
   put("\n");
@@ -205,7 +471,7 @@ FEXCore::HostFeatures host_features() {
   f.SupportsDotProd = has("hw.optional.arm.FEAT_DotProd");
   f.SupportsCacheMaintenanceOps = 0;
   f.ProcessFeatures.HostType = FEXCore::HostFeatures::HostTypeEnum::Linux;
-  f.ProcessFeatures.Is64BitMode = 1;
+  f.ProcessFeatures.Is64BitMode = !g_is32;
   f.ProcessPID = static_cast<uint32_t>(getpid());
   return f;
 }
@@ -223,10 +489,166 @@ void load_image(const char* path) {
   if (mprotect(g_win + kStackLo, kStackHi - kStackLo, PROT_READ | PROT_WRITE) != 0) die("map stack: %s", strerror(errno));
 }
 
+bool is_macho(const char* path) {
+  int fd = open(path, O_RDONLY);
+  if (fd < 0) die("%s: %s", path, strerror(errno));
+  uint32_t m = 0;
+  const bool got = read(fd, &m, 4) == 4;
+  close(fd);
+  return got && (m == 0xfeedface || m == 0xfeedfacf || m == 0xcafebabe || m == 0xbebafeca || m == 0xcafebabf || m == 0xbfbafeca);
+}
+
+void report_span(const char* what, const macho_image& img) {
+  uint64_t lo = ~0ull, hi = 0;
+  for (int i = 0; i < img.nsegs; i++) {
+    if (!img.segs[i].mapped) continue;
+    lo = std::min<uint64_t>(lo, img.segs[i].vmaddr);
+    hi = std::max<uint64_t>(hi, img.segs[i].vmaddr + img.segs[i].vmsize);
+  }
+  fprintf(stderr, "fex_host: span %s 0x%016llx 0x%016llx\n", what, (unsigned long long)lo, (unsigned long long)hi);
+}
+
+// Guest argv and start vector: strings at the stack top, then [argc][argv.., 0][envp.., 0][apple.., 0] (no mach_header word);
+// main(argc, argv, envp, apple) is entered with registers (x86_64) or a cdecl frame (i386).
+void build_start(const char* exe, int argc, char** argv) {
+  const uint64_t wsz = g_is32 ? 4 : 8, stack_hi = g_is32 ? kStack32Hi : kStack64Hi, glue = g_is32 ? kGlue32 : kGlue;
+  uint64_t top = stack_hi;
+  auto put = [&](const char* str) -> uint64_t {
+    const size_t n = strlen(str) + 1;
+    if (n > kStartBudget || stack_hi - top > kStartBudget - n) die("arguments and environment exceed %llu bytes", (unsigned long long)kStartBudget);
+    top -= n;
+    memcpy(g_win + top, str, n);
+    return top;
+  };
+  auto store = [&](uint64_t at, uint64_t v) { memcpy(g_win + at, &v, wsz); }; // little endian: the low bytes are the word
+  std::vector<uint64_t> av, ev, pv;
+  for (int i = 0; i < argc; i++) av.push_back(put(argv[i]));
+  for (char** e = environ; *e; e++) ev.push_back(put(*e));
+  char real[PATH_MAX];
+  std::string ap = std::string("executable_path=") + (realpath(exe, real) ? real : exe);
+  pv.push_back(put(ap.c_str()));
+  const size_t words = 1 + av.size() + 1 + ev.size() + 1 + pv.size() + 1;
+  const uint64_t sp0 = (top & ~15ull) - ((words * wsz + 15) & ~15ull);
+  if (stack_hi - sp0 > kStartBudget) die("arguments and environment exceed %llu bytes", (unsigned long long)kStartBudget);
+  uint64_t at = sp0;
+  store(at, av.size());
+  at += wsz;
+  g_start.argv = at;
+  for (uint64_t a : av) store(at, a), at += wsz;
+  store(at, 0);
+  at += wsz;
+  g_start.envp = at;
+  for (uint64_t a : ev) store(at, a), at += wsz;
+  store(at, 0);
+  at += wsz;
+  g_start.apple = at;
+  for (uint64_t a : pv) store(at, a), at += wsz;
+  store(at, 0);
+  g_start.argc = av.size();
+  if (g_is32) {
+    // [glue][argc][argv][envp][apple] below the vector, esp + 4 16-byte aligned as at a call
+    g_start.sp = ((sp0 - 32) & ~15ull) + 12;
+    store(g_start.sp, glue);
+    store(g_start.sp + 4, g_start.argc);
+    store(g_start.sp + 8, g_start.argv);
+    store(g_start.sp + 12, g_start.envp);
+    store(g_start.sp + 16, g_start.apple);
+  } else {
+    // rsp is 8 mod 16 and holds the return address, the glue
+    g_start.sp = sp0 - 8;
+    store(g_start.sp, glue);
+  }
+}
+
+// Return address for main: exit(eax). x86_64: mov edi,eax; mov eax,0x2000001; syscall; ud2.
+// i386: push eax; push eax (the dummy return slot); mov eax,1; int 0x80; ud2 (public encodings).
+void map_glue() {
+  static const uint8_t code64[] = {0x89, 0xc7, 0xb8, 0x01, 0x00, 0x00, 0x02, 0x0f, 0x05, 0x0f, 0x0b};
+  static const uint8_t code32[] = {0x50, 0x50, 0xb8, 0x01, 0x00, 0x00, 0x00, 0xcd, 0x80, 0x0f, 0x0b};
+  static_assert(sizeof code32 == sizeof code64, "both glues are copied with one length");
+  const uint64_t glue = g_is32 ? kGlue32 : kGlue;
+  long r = gmem_map(reinterpret_cast<uint64_t>(g_win) + glue, GMEM_PAGE, GMEM_PROT_READ | GMEM_PROT_WRITE, GMEM_MAP_PRIVATE | GMEM_MAP_ANON, -1, 0);
+  if (r < 0) die("map start glue failed (%ld)", r);
+  memcpy(g_win + glue, g_is32 ? code32 : code64, sizeof code64);
+  if (gmem_protect(reinterpret_cast<uint64_t>(g_win) + glue, GMEM_PAGE, GMEM_PROT_READ) < 0) die("protect start glue failed");
+}
+
+// Maps a Mach-O into a gmem window and its stack; returns the entry address (guest). The 4 GiB (i386) or 64 GiB
+// window has PROT_NONE space on both sides, so anything the JIT addresses past it faults.
+uint64_t load_macho(const char* path) {
+  const uint64_t size = g_is32 ? kWindow32 : kWindowSize;
+  void* raw = mmap(nullptr, size + 2 * kWindowAlign, PROT_NONE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
+  if (raw == MAP_FAILED) die("reserve guest window: %s", strerror(errno));
+  // PROT_NONE space of at least 1 MiB below and at least 4 GiB - 1 MiB above the window (rationale: PROVENANCE.md)
+  g_win = reinterpret_cast<uint8_t*>((reinterpret_cast<uintptr_t>(raw) + kGuardBelow + kWindowAlign - 1) & ~(kWindowAlign - 1));
+  g_win_size = size;
+  FEXCore::GuestBase = reinterpret_cast<uint64_t>(g_win);
+  if (munmap(g_win, size) != 0) die("release guest window: %s", strerror(errno));
+  long r = gmem_init(reinterpret_cast<uint64_t>(g_win), size);
+  if (r < 0) die("gmem_init failed (%ld)", r);
+  static struct macho_image img, libs[MACHO_MAX_DEPS];
+  const struct macho_image* lib_ptrs[MACHO_MAX_DEPS];
+  macho_die_status = 70; // a refused image is a harness failure, not a guest exit status
+  const struct macho_arch* arch = g_is32 ? &macho_arch_i386 : &macho_arch_x86_64_fex;
+  const uint64_t base = reinterpret_cast<uint64_t>(g_win);
+  macho_map_image_as(arch, base, path, &img);
+  for (int i = 0; i < img.ndeps; i++) {
+    for (int j = 0; j < i; j++) {
+      if (strcmp(img.deps[i], img.deps[j]) == 0) die("duplicate dependency %s", img.deps[i]);
+    }
+    if (strcmp(img.deps[i], "/usr/lib/libSystem.B.dylib") != 0 || !g_libsystem) die("no mapping for dependency %s", img.deps[i]);
+    if (access(g_libsystem, R_OK) != 0) die("cannot open --libsystem %s: %s", g_libsystem, strerror(errno));
+    macho_map_image_as(arch, base, g_libsystem, &libs[i]);
+    binder_link(&libs[i], nullptr, 0);
+    lib_ptrs[i] = &libs[i];
+    report_span("libsystem", libs[i]);
+  }
+  binder_link(&img, lib_ptrs, img.ndeps);
+  report_span("exe", img);
+  g_mmap_next = g_is32 ? kMmap32Lo : kMmapLo;
+  g_mmap_hi = g_is32 ? kMmap32Hi : kMmapHi;
+  const uint64_t lo = g_is32 ? kStack32Lo : kStack64Lo, hi = g_is32 ? kStack32Hi : kStack64Hi;
+  r = gmem_map(base + lo, hi - lo, GMEM_PROT_READ | GMEM_PROT_WRITE, GMEM_MAP_PRIVATE | GMEM_MAP_ANON, -1, 0);
+  if (r < 0) die("map stack failed (%ld)", r);
+  map_glue();
+  build_start(path, g_gargc, g_gargv);
+  fprintf(stderr, "fex_host: window 0x%llx\n", (unsigned long long)base);
+  return img.entry;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 2) die("usage: fex_host IMAGE");
+  const char* image = nullptr;
+  const char* mode = "x86_64";
+  int i = 1;
+  for (; i < argc && argv[i][0] == '-' && argv[i][1] == '-'; i += 2) {
+    if (i + 1 >= argc) die("usage: fex_host [--mode i386|x86_64] [--libsystem DYLIB] [--alarm SECONDS] IMAGE [GUEST ARGS...]");
+    if (strcmp(argv[i], "--mode") == 0) {
+      mode = argv[i + 1];
+    } else if (strcmp(argv[i], "--libsystem") == 0) {
+      g_libsystem = argv[i + 1];
+    } else if (strcmp(argv[i], "--alarm") == 0) {
+      char* end = nullptr;
+      unsigned long v = strtoul(argv[i + 1], &end, 10);
+      if (!*argv[i + 1] || *end || v == 0 || v > 3600) die("--alarm wants 1 to 3600 seconds, got '%s'", argv[i + 1]);
+      g_alarm = static_cast<unsigned>(v);
+    } else {
+      die("unknown option %s", argv[i]);
+    }
+  }
+  if (i < argc) {
+    image = argv[i];
+    g_gargc = argc - i;
+    g_gargv = argv + i;
+  }
+  if (!image || (strcmp(mode, "i386") != 0 && strcmp(mode, "x86_64") != 0)) die("usage: fex_host [--mode i386|x86_64] [--libsystem DYLIB] [--alarm SECONDS] IMAGE [GUEST ARGS...]");
+  g_is32 = strcmp(mode, "i386") == 0;
+  const bool macho = is_macho(image);
+  g_macho = macho;
+  if (g_gargc > 1 && !macho) die("guest arguments are for Mach-O guests only");
+  if (g_libsystem && !macho) die("--libsystem is for Mach-O guests only");
+  if (g_is32 && !macho) die("%s: a flat image is x86_64 only, i386 needs a Mach-O", image);
   int translated = 0;
   size_t tsz = sizeof translated;
   if (sysctlbyname("sysctl.proc_translated", &translated, &tsz, nullptr, 0) != 0) translated = 0;
@@ -237,19 +659,27 @@ int main(int argc, char** argv) {
 #endif
   fprintf(stderr, "fex_host: host arch=%s rosetta_translated=%d\n", arch, translated);
 
-  // Guest window: reserve, align to 4 GiB, keep inaccessible until the image and stack are mapped.
-  void* raw = mmap(nullptr, kWindowSize + kWindowAlign, PROT_NONE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
-  if (raw == MAP_FAILED) die("reserve guest window: %s", strerror(errno));
-  g_win = reinterpret_cast<uint8_t*>((reinterpret_cast<uintptr_t>(raw) + kWindowAlign - 1) & ~(kWindowAlign - 1));
-  FEXCore::GuestBase = reinterpret_cast<uint64_t>(g_win);
-  load_image(argv[1]);
+  fprintf(stderr, "fex_host: guest mode=%s image=%s\n", mode, macho ? "mach-o" : "flat");
+
+  uint64_t entry = kGuestLoad, sp = kStackHi - 0x1000;
+  if (macho) {
+    entry = load_macho(image);
+    sp = g_start.sp;
+  } else {
+    // Guest window: reserve, align to 4 GiB, keep inaccessible until the image and stack are mapped.
+    void* raw = mmap(nullptr, kWindowSize + kWindowAlign, PROT_NONE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
+    if (raw == MAP_FAILED) die("reserve guest window: %s", strerror(errno));
+    g_win = reinterpret_cast<uint8_t*>((reinterpret_cast<uintptr_t>(raw) + kWindowAlign - 1) & ~(kWindowAlign - 1));
+    FEXCore::GuestBase = reinterpret_cast<uint64_t>(g_win);
+    load_image(image);
+  }
 
   LogMan::Throw::InstallHandler([](const char* msg) { die("FEXCore assert: %s", msg); });
   LogMan::Msg::InstallHandler([](LogMan::DebugLevels, const char* msg) { fprintf(stderr, "fex_host: FEXCore: %s\n", msg); });
 
   FEXCore::Config::Initialize();
   FEXCore::Config::Load();
-  FEXCore::Config::Set(FEXCore::Config::CONFIG_IS64BIT_MODE, "1");
+  FEXCore::Config::Set(FEXCore::Config::CONFIG_IS64BIT_MODE, g_is32 ? "0" : "1");
 
   auto ctx = FEXCore::Context::Context::CreateNewContext(host_features());
   g_ctx = ctx.get();
@@ -268,6 +698,8 @@ int main(int argc, char** argv) {
   if (cr == MAP_FAILED || mprotect(static_cast<uint8_t*>(cr) + kHostPage, kCallRet, PROT_READ | PROT_WRITE) != 0)
     die("call-return stack: %s", strerror(errno));
   g_thread->CallRetStackBase = static_cast<uint8_t*>(cr) + kHostPage;
+  // the JIT's call/return predictor pops below this pointer; FEX's ThreadManager starts it a quarter into the stack
+  g_thread->CurrentFrame->State.callret_sp = reinterpret_cast<uint64_t>(g_thread->CallRetStackBase) + kCallRet / 4;
 
   static FEXCore::Core::CPUState::gdt_segment gdt[32];
   auto* frame = g_thread->CurrentFrame;
@@ -278,12 +710,18 @@ int main(int argc, char** argv) {
   FEXCore::Core::CPUState::SetGDTBase(cs, 0);
   FEXCore::Core::CPUState::SetGDTLimit(cs, 0xFFFFFu);
   frame->State.cs_cached = FEXCore::Core::CPUState::CalculateGDTBase(*cs);
-  cs->L = 1; // 64-bit code segment
-  cs->D = 0;
+  cs->L = g_is32 ? 0 : 1; // L=1 D=0 is a 64-bit code segment, L=0 D=1 a 32-bit one
+  cs->D = g_is32 ? 1 : 0;
   frame->Pointers.SynchronousExceptionHandler = reinterpret_cast<uint64_t>(&sync_fault);
 
-  frame->State.rip = kGuestLoad;
-  frame->State.gregs[FEXCore::X86State::REG_RSP] = kStackHi - 0x1000;
+  frame->State.rip = entry;
+  frame->State.gregs[FEXCore::X86State::REG_RSP] = sp;
+  if (macho && !g_is32) { // main(argc, argv, envp, apple) in registers; i386 has them on the stack
+    frame->State.gregs[FEXCore::X86State::REG_RDI] = g_start.argc;
+    frame->State.gregs[FEXCore::X86State::REG_RSI] = g_start.argv;
+    frame->State.gregs[FEXCore::X86State::REG_RDX] = g_start.envp;
+    frame->State.gregs[FEXCore::X86State::REG_RCX] = g_start.apple;
+  }
   g_ctx->SetFlagsFromCompactedEFLAGS(g_thread, 0x202);
 
   // Host fault handlers on an alternate stack (the guest runs on the main thread's stack via the JIT).
@@ -298,7 +736,7 @@ int main(int argc, char** argv) {
   sigaction(SIGBUS, &sa, nullptr);
   sigaction(SIGILL, &sa, nullptr);
   sigaction(SIGALRM, &sa, nullptr);
-  alarm(10); // a runaway guest exits 70 instead of hanging
+  alarm(g_alarm); // a runaway guest exits 70 instead of hanging
 
   g_ctx->ExecuteThread(g_thread);
   die("guest stopped without exit");
