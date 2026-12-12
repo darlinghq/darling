@@ -37,14 +37,14 @@ struct ent_value {
 	enum ent_kind kind;
 	bool boolean;                 /* ENT_BOOL */
 	int64_t integer;              /* ENT_INT */
-	const char* string;           /* ENT_STRING: UTF-8, NUL-terminated */
+	const char* string;           /* ENT_STRING: UTF8String bytes, NUL-terminated */
 	struct ent_value* elements;   /* ENT_ARRAY: count values */
 	struct ent_member* members;   /* ENT_DICT: count entries, in any order */
 	size_t count;
 };
 
 struct ent_member {
-	const char* key;              /* UTF-8, NUL-terminated */
+	const char* key;              /* UTF8String bytes, NUL-terminated */
 	struct ent_value value;
 };
 
@@ -57,5 +57,22 @@ struct ent_member {
  * duplicate or empty key, a tree that is too deep, or out of memory).
  */
 int ent_der_encode(const struct ent_value* root, uint8_t** der, size_t* der_length, const char** error);
+
+enum ent_der_result {
+	ENT_DER_OK,
+	ENT_DER_MALFORMED,
+	ENT_DER_NO_MEMORY,
+};
+
+/*
+ * Reads an entitlements dictionary from either the versioned APPLICATION container or the legacy
+ * SET container, and stops after the dictionary. Legacy entries retain their input order, including
+ * repeated keys. The result owns its storage independently of the input. On failure it is empty.
+ * This decodes the representation only. Callers must do any signature or policy checks separately.
+ */
+enum ent_der_result ent_der_decode(const uint8_t* der, size_t length, struct ent_value* out);
+
+/* Releases a tree created by ent_der_decode or ent_value_from_plist. */
+void ent_value_free(struct ent_value* value);
 
 #endif

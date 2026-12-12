@@ -30,9 +30,9 @@ static char* copy_utf8(CFStringRef string, const char** error) {
 	return copy;
 }
 
-static int convert(CFTypeRef plist, bool convert_reals, struct ent_value* out, const char** error);
+static int convert(CFTypeRef plist, enum ent_number_policy number_policy, unsigned depth, struct ent_value* out, const char** error);
 
-static int convert_array(CFArrayRef array, bool convert_reals, struct ent_value* out, const char** error) {
+static int convert_array(CFArrayRef array, enum ent_number_policy number_policy, unsigned depth, struct ent_value* out, const char** error) {
 	CFIndex count = CFArrayGetCount(array);
 
 	/* zeroed, so that a failure part way through can be released */
@@ -44,14 +44,14 @@ static int convert_array(CFArrayRef array, bool convert_reals, struct ent_value*
 	}
 	out->count = (size_t)count;
 	for (CFIndex i = 0; i < count; ++i) {
-		if (convert(CFArrayGetValueAtIndex(array, i), convert_reals, &out->elements[i], error)) {
+		if (convert(CFArrayGetValueAtIndex(array, i), number_policy, depth + 1, &out->elements[i], error)) {
 			return -1;
 		}
 	}
 	return 0;
 }
 
-static int convert_dictionary(CFDictionaryRef dictionary, bool convert_reals, struct ent_value* out, const char** error) {
+static int convert_dictionary(CFDictionaryRef dictionary, enum ent_number_policy number_policy, unsigned depth, struct ent_value* out, const char** error) {
 	CFIndex count = CFDictionaryGetCount(dictionary);
 	const void** keys = malloc(((size_t)count ? (size_t)count : 1) * sizeof(*keys));
 	const void** values = malloc(((size_t)count ? (size_t)count : 1) * sizeof(*values));
@@ -72,7 +72,7 @@ static int convert_dictionary(CFDictionaryRef dictionary, bool convert_reals, st
 			goto done;
 		}
 		out->members[i].key = copy_utf8(keys[i], error);
-		if (!out->members[i].key || convert(values[i], convert_reals, &out->members[i].value, error)) {
+		if (!out->members[i].key || convert(values[i], number_policy, depth + 1, &out->members[i].value, error)) {
 			goto done;
 		}
 	}
@@ -84,7 +84,7 @@ done:
 	return result;
 }
 
-static int convert(CFTypeRef plist, bool convert_reals, struct ent_value* out, const char** error) {
+static int convert(CFTypeRef plist, enum ent_number_policy number_policy, unsigned depth, struct ent_value* out, const char** error) {
 	CFTypeID type = CFGetTypeID(plist);
 
 	if (type == CFBooleanGetTypeID()) {
@@ -95,7 +95,7 @@ static int convert(CFTypeRef plist, bool convert_reals, struct ent_value* out, c
 	if (type == CFNumberGetTypeID()) {
 		out->kind = ENT_INT;
 		if (CFNumberIsFloatType(plist)) {
-			if (!convert_reals) {
+			if (number_policy == ENT_NUMBERS_INTEGERS_ONLY) {
 				*error = "a real value cannot be encoded";
 				return -1;
 			}
@@ -108,7 +108,10 @@ static int convert(CFTypeRef plist, bool convert_reals, struct ent_value* out, c
 			// macOS 26.7.3 Intel returns INT64_MIN for nonfinite values in the
 			// derq probe. macOS 27.0.1 arm64 returns zero for NaN and clamps infinity.
 #if defined(__i386__) || defined(__x86_64__)
-			if (!isfinite(real)) {
+			// The direct serializer also uses the Intel floating-point conversion's
+			// overflow result for finite positive values outside the signed range.
+			if (!isfinite(real) ||
+			    (number_policy == ENT_NUMBERS_CORE_ENTITLEMENTS && real >= 0x1p63)) {
 				out->integer = INT64_MIN;
 				return 0;
 			}
@@ -150,43 +153,21 @@ static int convert(CFTypeRef plist, bool convert_reals, struct ent_value* out, c
 		out->string = copy_utf8(plist, error);
 		return out->string ? 0 : -1;
 	}
-	if (type == CFArrayGetTypeID()) {
-		return convert_array(plist, convert_reals, out, error);
-	}
-	if (type == CFDictionaryGetTypeID()) {
-		return convert_dictionary(plist, convert_reals, out, error);
+	if (type == CFArrayGetTypeID() || type == CFDictionaryGetTypeID()) {
+		if (depth >= ENT_MAX_DEPTH) {
+			*error = "the property list is nested too deeply";
+			return -1;
+		}
+		return type == CFArrayGetTypeID() ? convert_array(plist, number_policy, depth, out, error)
+		                                 : convert_dictionary(plist, number_policy, depth, out, error);
 	}
 	*error = "only booleans, integers, strings, arrays and dictionaries can be encoded";
 	return -1;
 }
 
-void ent_value_free(struct ent_value* value) {
-	switch (value->kind) {
-		case ENT_STRING:
-			free((void*)value->string);
-			break;
-		case ENT_ARRAY:
-			for (size_t i = 0; i < value->count; ++i) {
-				ent_value_free(&value->elements[i]);
-			}
-			free(value->elements);
-			break;
-		case ENT_DICT:
-			for (size_t i = 0; i < value->count; ++i) {
-				free((void*)value->members[i].key);
-				ent_value_free(&value->members[i].value);
-			}
-			free(value->members);
-			break;
-		default:
-			break;
-	}
-	value->kind = ENT_BOOL;
-}
-
-int ent_value_from_plist(CFPropertyListRef plist, bool convert_reals, struct ent_value* out, const char** error) {
+int ent_value_from_plist(CFPropertyListRef plist, enum ent_number_policy number_policy, struct ent_value* out, const char** error) {
 	memset(out, 0, sizeof(*out));
-	if (convert(plist, convert_reals, out, error)) {
+	if (convert(plist, number_policy, 0, out, error)) {
 		ent_value_free(out);
 		return -1;
 	}

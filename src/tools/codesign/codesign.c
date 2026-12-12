@@ -90,7 +90,7 @@ static int load_entitlements(const char* path, struct entitlements* entitlements
 		fprintf(stderr, "codesign: %s cannot be parsed as a property list\n", path);
 		return -1;
 	}
-	if (ent_value_from_plist(plist, false, &tree, &error) != 0 || ent_der_encode(&tree, &entitlements->der, &entitlements->der_length, &error) != 0) {
+	if (ent_value_from_plist(plist, ENT_NUMBERS_INTEGERS_ONLY, &tree, &error) != 0 || ent_der_encode(&tree, &entitlements->der, &entitlements->der_length, &error) != 0) {
 		fprintf(stderr, "codesign: %s: %s\n", path, error);
 		CFRelease(plist);
 		return -1;
