@@ -1196,6 +1196,17 @@ void _HIClassicScreenWindowDrew(WindowRef window, const Rect* global)
 
 // Each time through the event loop: a screen whose pixels changed under the Window Manager (a new depth, which clears them) is
 // painted again as a whole
+// What the Toolbox drew into the screen's block during a call (the Window Manager's port is the block, and the windows' buffers are
+// painted into it) is not the program's: the block is what the Window Manager left, until the program writes into it.
+void _HIClassicScreenAcceptBlock(void)
+{
+	struct ScreenPixels s;
+
+	if (!g_screen.on || !screenPixels(&s) || !shadowEnsure(&s))
+		return;
+	memcpy(g_screen.shadow, s.base, s.rowBytes * (size_t) s.height);
+}
+
 void _HIClassicScreenCheck(void)
 {
 	struct ScreenPixels s;
@@ -1307,6 +1318,10 @@ void _HIClassicScreenInvalidate(const Rect* global)
 }
 
 void _HIClassicScreenWindowDrew(WindowRef window, const Rect* global)
+{
+}
+
+void _HIClassicScreenAcceptBlock(void)
 {
 }
 

@@ -29,7 +29,7 @@
 
 | The A5 world. The QuickDraw globals end with thePort at -4(A5) and begin at -130.
 	.set G_QD_THEPORT, -4
-	.set G_SCR, -122			| qd.screenBits: baseAddr (long), rowBytes (word at +4), bounds (top, left at +6, +8)
+	.set G_SCR, -126			| qd.screenBits: baseAddr (long), rowBytes (word at +4), bounds (top, left at +6, +8)
 	.set G_RECORD, -190		| the result record, RECORD_SIZE bytes (the QuickDraw globals fill -130 to -4)
 	.set G_PB, -330			| an HFS parameter block, 128 bytes
 	.set G_PT, -334			| a Point: v, h
