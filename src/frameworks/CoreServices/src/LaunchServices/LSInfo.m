@@ -34,6 +34,10 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #import "LSDatabase.h"
 #include <pthread.h>
 
+// UTType.m: the type-based package check, and whether CoreFoundation was given it to answer kCFURLIsPackageKey.
+__attribute__((visibility("hidden"))) extern Boolean _LSDirectoryIsPackage(CFURLRef url);
+__attribute__((visibility("hidden"))) extern BOOL _LSPackageProviderInstalled;
+
 #define LS_DATABASE_PATH @"/private/var/db/launchservices.db"
 
 #if defined(__BLOCKS__)
@@ -1291,6 +1295,8 @@ OSStatus LSCopyItemInfoForURL(CFURLRef inURL, LSRequestedInfo inWhichInfo, LSIte
 			// Same answer as kCFURLIsPackageKey: by type, and a symbolic link is not a package.
 			CFTypeRef package = NULL;
 			if ((outItemInfo->flags & kLSItemInfoIsSymlink) == 0 && CFURLCopyResourcePropertyForKey(inURL, kCFURLIsPackageKey, &package, NULL) && package && CFGetTypeID(package) == CFBooleanGetTypeID() && CFBooleanGetValue(package))
+				outItemInfo->flags |= kLSItemInfoIsPackage;
+			else if (!_LSPackageProviderInstalled && (outItemInfo->flags & kLSItemInfoIsSymlink) == 0 && _LSDirectoryIsPackage(inURL))
 				outItemInfo->flags |= kLSItemInfoIsPackage;
 			if (package)
 				CFRelease(package);
