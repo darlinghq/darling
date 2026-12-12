@@ -1,6 +1,16 @@
 # FFmpeg's libraries, through libavutil, libavcodec, libavformat, libswresample and libswscale.dylib (src/CoreAudio):
 # described as one, as they pass each other's structs (frames, packets, channel layouts)
 library ffmpeg
+darwin-arm64
+# FILE and va_list must use their C library's own representation.
+darwin-arm64-skip av_hex_dump
+darwin-arm64-skip av_log_default_callback
+darwin-arm64-skip av_log_format_line
+darwin-arm64-skip av_log_format_line2
+darwin-arm64-skip av_log_set_callback
+darwin-arm64-skip av_pkt_dump2
+darwin-arm64-skip av_vlog
+darwin-arm64-skip avio_vprintf
 soname libavutil.so.61 libavcodec.so.63 libavformat.so.63 libswresample.so.7 libswscale.so.10
 include <libavutil/avutil.h>
 include <libavutil/channel_layout.h>
