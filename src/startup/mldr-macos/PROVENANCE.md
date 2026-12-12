@@ -294,6 +294,7 @@ Findings (checked by `tests/mldr-macos/ppcguest/run.sh`):
   exits 70. The nanosleep carrier and the lseek/mmap register pairs (r3:r4 result, r8:r9 offset) are our own contract
   with the stub file; there is no ppc host here to compare against, so a differential run is not possible.
 
+
 ## Guest dyld, stage 1 (`tools/macos-dyld-port/`, checked 2026-12-12)
 
 The guest dyld is Darling's `darling-dyld` (dyld-852.2, APSL-2.0), built as its own freestanding program
@@ -308,7 +309,7 @@ binary cannot mix GPL-3.0 and APSL-2.0 code (the FSF treats them as incompatible
 so APSL-2.0 whatever the header says). GPL-3.0-only stays on `launch.c`, `hello.c`, `mkguest.py`,
 `sysroot.py` and the shell scripts, which end up in no distributed dyld. **Before any distribution:** a dyld
 binary must be offered under APSL-2.0 terms, with the exact fetched sources plus our patch and rt files
-available (APSL section 3, source offer); **flag for legal review**. `rt/rt_sys.c` uses `SYS_*` numbers and
+available (APSL-2.0 sections 2.2(c) and 2.3: source of Externally Deployed Modifications, and a notice with where to get the source). Section 2.2(b) also wants the Exhibit A notice and a change notice in each modified file; our `rt/` and `shim/` files carry only an SPDX line, and `darling-dyld` itself contains 7 GPL-3.0-headed files (`DarlingDylibArena.h` among them) that are compiled into dyld. **Flag for legal review.** `rt/rt_sys.c` uses `SYS_*` numbers and
 `rt_mach.c` Mach trap numbers from `osfmk/mach/syscall_sw.h` for the register convention only.
 
 | Input | Licence | How used |

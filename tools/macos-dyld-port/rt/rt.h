@@ -1,12 +1,21 @@
 /* SPDX-License-Identifier: APSL-2.0 */
-/* Freestanding runtime for the guest dyld: raw svc wrappers over the launcher's sys_arm64.h. No libSystem. */
+/* Freestanding runtime for the guest dyld: raw svc wrappers, no libSystem, and no GPL header (this goes into the APSL binary). */
 #ifndef DYLD_RT_H
 #define DYLD_RT_H
 
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
-#include "../../../src/startup/mldr-macos/sys_arm64.h"
+
+/* BSD syscall: number in x16, args in x0-x5, `svc #0x80`; the carry flag marks an error and x0 then holds errno, returned as -errno. */
+static inline long sys_call6(long n, long a, long b, long c, long d, long e, long f)
+{
+	register long x0 __asm__("x0") = a, x1 __asm__("x1") = b, x2 __asm__("x2") = c;
+	register long x3 __asm__("x3") = d, x4 __asm__("x4") = e, x5 __asm__("x5") = f, x16 __asm__("x16") = n;
+	unsigned long err;
+	__asm__ volatile("svc #0x80\n\tcset %2, cs" : "+r"(x0), "+r"(x1), "=&r"(err) : "r"(x2), "r"(x3), "r"(x4), "r"(x5), "r"(x16) : "memory", "cc");
+	return err ? -x0 : x0;
+}
 
 extern int rt_errno;
 

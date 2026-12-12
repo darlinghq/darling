@@ -7,7 +7,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 EXT="${EXT:-$REPO/build-macos/dyld/ext}"
 OUT="${OUT:-$REPO/build-macos/dyld/out}"
-SDK="${SDK:-$(xcrun --sdk macosx --show-sdk-path)}"
+SDK="${SDK:-$(xcrun --sdk macosx --show-sdk-path)}" # HDRS=darling uses it only to grep the objects for SDK paths
 JOBS="${JOBS:-4}"
 ONLY="${ONLY:-link}"
 [ "$(uname -m)" = arm64 ] || { echo "FAIL: arm64 host expected"; exit 2; }
@@ -136,6 +136,9 @@ errs=$(cat "$W"/obj/*.err | grep -c 'error:' || true)
 if [ "${HDRS:-darling}" = darling ] && grep -l -F -e '.sdk/' -e "$SDK/" "$W"/obj/*.d > "$W/sdk-leak.txt" 2>/dev/null; then
 	echo "FAIL: these objects read Xcode SDK headers:"; cat "$W/sdk-leak.txt"; exit 1
 fi
+# the dyld binary is APSL: no object may include a header from outside rt/, shim*/, the fetched tree, our build dir or the compiler
+others=$(cat "$W"/obj/*.d | tr ' \\' '\n\n' | grep '^/' | sort -u | grep -v -F -e "$HERE/rt/" -e "$HERE/shim/" -e "$HERE/shim-sdk/" -e "$EXT/" -e "$W/" -e "$RES/" -e "$SDK/" || true)
+[ -z "$others" ] || { echo "FAIL: headers from outside the allowed trees are compiled into dyld:"; echo "$others"; exit 1; }
 echo "compile: $errs error lines, $(ls "$W"/obj/*.o | wc -l) objects"
 [ "$fail" = 0 ] || exit 1
 [ "$ONLY" = compile ] && exit 0
