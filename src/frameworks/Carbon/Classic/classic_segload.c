@@ -616,6 +616,22 @@ static enum classic_native get_app_parms(struct classic_segloader *sl, uint8_t *
 	return CLASSIC_NATIVE_DONE;
 }
 
+/* _SwapMMUMode (an OS trap, register-based): D0.B is the mode asked for, 0 for 24-bit and 1 for 32-bit addressing, and D0.B comes back
+   as the mode that was in force (Inside Macintosh: Memory, "Address Mode"). The addressing of a program is fixed when it starts (GUESS A1:
+   classic_addressing.h), so the mode that comes back is the program's own and the request changes nothing (GUESS C67). */
+static enum classic_native swap_mmu_mode(struct classic_segloader *sl, uint8_t *regs, struct classic_error *err)
+{
+	uint32_t sp = classic_get32(regs + CLASSIC_REG_A7), d0 = classic_get32(regs + CLASSIC_REG_D0);
+	const uint8_t *stack = guest(sl, sp, 4, "_SwapMMUMode", err);
+
+	if (!stack)
+		return CLASSIC_NATIVE_FAILED;
+	classic_put32(regs + CLASSIC_REG_D0, (d0 & ~0xFFu) | (sl->img->addr24 ? 0u : 1u));
+	classic_put32(regs + CLASSIC_REG_PC, classic_get32(stack));
+	classic_put32(regs + CLASSIC_REG_A7, sp + 4);
+	return CLASSIC_NATIVE_DONE;
+}
+
 /* _FlushCodeCache (an OS trap, no parameters): writes the data cache back and clears the instruction caches of a CPU that has them
    (Inside Macintosh: Memory, "Manipulating the Processor Caches", pp. 4-28 to 4-33, which the flush selectors of _HWPriv share). The interpreter's caches are off, so there is nothing to flush; the
    registers are left as they are. */
@@ -700,6 +716,8 @@ enum classic_native classic_segload_serve(struct classic_segloader *sl, const st
 		return CLASSIC_NATIVE_EXIT;
 	if (stub->kind == CLASSIC_STUB_OS && !strcmp(stub->name, "HWPriv"))
 		return hw_priv(sl, regs, err);
+	if (stub->kind == CLASSIC_STUB_OS && !strcmp(stub->name, "SwapMMUMode"))
+		return swap_mmu_mode(sl, regs, err);
 	if (stub->kind == CLASSIC_STUB_OS && !strcmp(stub->name, "FlushCodeCache"))
 		return flush_code_cache(sl, regs, err);
 	return CLASSIC_NATIVE_UNHANDLED;
