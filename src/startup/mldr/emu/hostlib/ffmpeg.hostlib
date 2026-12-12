@@ -1,6 +1,16 @@
 # FFmpeg's libraries, through libavutil, libavcodec, libavformat, libswresample and libswscale.dylib (src/CoreAudio):
 # described as one, as they pass each other's structs (frames, packets, channel layouts)
 library ffmpeg
+darwin-arm64
+# FILE and va_list must use their C library's own representation.
+darwin-arm64-skip av_hex_dump
+darwin-arm64-skip av_log_default_callback
+darwin-arm64-skip av_log_format_line
+darwin-arm64-skip av_log_format_line2
+darwin-arm64-skip av_log_set_callback
+darwin-arm64-skip av_pkt_dump2
+darwin-arm64-skip av_vlog
+darwin-arm64-skip avio_vprintf
 soname libavutil.so.61 libavcodec.so.63 libavformat.so.63 libswresample.so.7 libswscale.so.10
 include <libavutil/avutil.h>
 include <libavutil/channel_layout.h>
@@ -16,6 +26,14 @@ include <libavformat/avformat.h>
 include <libavformat/avio.h>
 include <libswresample/swresample.h>
 include <libswscale/swscale.h>
+
+# Borrowed, immutable strings held by libavutil.
+fn av_version_info ret:string
+fn avutil_configuration ret:string
+fn avutil_license ret:string
+fn av_get_media_type_string ret:string
+fn av_get_pix_fmt_name ret:string
+fn av_get_sample_fmt_name ret:string
 
 # arrays the structs point to, with their lengths
 field struct AVFormatContext streams count=nb_streams

@@ -275,6 +275,80 @@ def exec_checks(cc, source, tmp):
               "lanes (exit %d)" % r.returncode)
 
 
+
+def optional_initializer_checks(cc, wrapgen, fixture, elfcalls, tmp):
+    wrapper = os.path.join(tmp, "optional-wrapper.c")
+    result = run([wrapgen, fixture, wrapper, os.path.join(tmp, "optional_vars.h"),
+                  "fixture_available"])
+    check(result.returncode == 0, "generate optional host library wrapper")
+    if result.returncode:
+        print(result.stdout)
+        return
+
+    with open(wrapper) as f:
+        source = f.read()
+    # Run the generated initializer and availability function on the build host.
+    # The rest of the generated file contains Mach-O assembly.
+    start = source.index("static void* lib_handle;")
+    end = source.index("#if defined(__arm64__)", start)
+    fixture_c = os.path.join(tmp, "optional-initializer.c")
+    with open(fixture_c, "w") as f:
+        f.write('#include <elfcalls.h>\n'
+                'struct elf_calls* _elfcalls;\n'
+                'const char __elfname[] = "fixture";\n')
+        f.write(source[start:end])
+        f.write('''
+static void* load_fixture(const char* name)
+{
+    return name == __elfname ? _elfcalls : 0;
+}
+
+static void* find_fixture(void* handle, const char* name)
+{
+    return handle == _elfcalls && name[0] == 'k' ? handle : 0;
+}
+
+int main(void)
+{
+    if (fixture_available())
+        return 1;
+
+    struct elf_calls calls = {0};
+    _elfcalls = &calls;
+    initializer();
+    if (fixture_available())
+        return 2;
+
+    calls.dlopen = load_fixture;
+    initializer();
+#if !defined(__arm64__)
+    if (!fixture_available())
+        return 3;
+#endif
+    const char* const found[] = {"known"};
+    const char* const partial[] = {"known", "missing"};
+    if (fixture_available_for(found, 1))
+        return 4;
+    calls.dlsym = find_fixture;
+#if defined(__arm64__)
+    if (fixture_available())
+        return 6;
+#endif
+    return fixture_available_for(found, 1) && !fixture_available_for(partial, 2) ? 0 : 5;
+}
+''')
+    exe = os.path.join(tmp, "optional-initializer")
+    for mode, defines in (("native", []), ("ARM64 availability", ["-D__arm64__=1"])):
+        result = run(cc + defines + ["-I", elfcalls, fixture_c, "-o", exe])
+        check(result.returncode == 0, "build optional initializer fixture with " + mode)
+        if result.returncode:
+            print(result.stdout)
+            continue
+        result = run([exe])
+        check(result.returncode == 0, "optional initializer and symbol checks with " + mode)
+
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--wrapgen")
@@ -299,6 +373,7 @@ def main():
             if r.returncode != 0:
                 print(r.stdout)
                 return 1
+            optional_initializer_checks(cc, opts.wrapgen, fixture, elfcalls, tmp)
         with open(wrapper) as f:
             source = f.read()
 

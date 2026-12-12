@@ -5,6 +5,7 @@
 
 #include "emu_arm64.h"
 #include "emu_arm64_backend.h"
+#include "emu_arm64_hostlib.h"
 #include "emu_arm64_signals.h"
 #include "emu_arm64_vm.h"
 #include "../../loader.h"
@@ -255,18 +256,9 @@ uintptr_t emu_arm64_elfcalls(const struct elf_calls* calls)
 	elfcalls = (void*)guest;
 	memcpy(&elfcalls->socket_address, calls->dserver_socket_address(), sizeof(elfcalls->socket_address));
 	for (size_t i = 0; i < ELFCALL_COUNT; ++i) {
-		// Native ELF symbol addresses cannot be called by the ARM64 CPU
-		// until the host-call bridge supports their signatures. The guest
-		// libsystem_kernel tests these slots before opting into vDSO calls.
-		if (i == ELFCALL_INDEX(dlopen) || i == ELFCALL_INDEX(dlsym))
-			continue;
 		const uint32_t number = ELFCALL_BASE + i;
-		uint32_t* code = elfcalls->stubs[i];
-		code[0] = 0xd2800008 | ((number & 0xffff) << 5); // movz x8, lo16
-		code[1] = 0xf2a00008 | ((number >> 16) << 5);    // movk x8, hi16, lsl #16
-		code[2] = 0xd4000001;                           // svc #0
-		code[3] = 0xd65f03c0;                           // ret
-		elfcalls->table[i] = (uintptr_t)code;
+		emu_arm64_write_call_stub(elfcalls->stubs[i], number);
+		elfcalls->table[i] = (uintptr_t)elfcalls->stubs[i];
 	}
 
 	elfcalls->callback_return = 0xd4000001; // svc #0
@@ -424,12 +416,14 @@ static long fork_guest(void)
 	// Drain JIT callbacks before freezing the mappings. VM invalidation
 	// takes the backend lock, so take it only after locking the VM.
 	prepare_cpu_fork(process);
+	emu_arm64_hostlib_fork_lock();
 	emu_arm64_vm_fork_lock(&guest_vm);
 	lock_cpu_fork(process);
 	const long result = host_elfcalls->native_fork();
 	const bool child = result == 0;
 	finish_cpu_fork(current_thread->memory.cpu, child);
 	emu_arm64_vm_fork_finish(&guest_vm, child);
+	emu_arm64_hostlib_fork_unlock(child);
 	if (child)
 		fork_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
 	else
@@ -438,10 +432,35 @@ static long fork_guest(void)
 	return result;
 }
 
+static void abort_host_lookup(const char* operation, uintptr_t address)
+{
+	char name[PATH_MAX];
+	if (emu_arm64_vm_read_string(&guest_vm, address, name, sizeof(name)) != 0)
+		strcpy(name, "<invalid guest string>");
+	fprintf(stderr, "mldr: ARM64 ELF %s failed for %s\n", operation, name);
+	abort();
+}
+
 static long dispatch_elfcall(uint32_t index, struct darling_emu_arm64_state* state)
 {
 	const uint64_t* x = state->x;
 	switch (index) {
+	case ELFCALL_INDEX(dlopen):
+		return emu_arm64_hostlib_open(&guest_vm, x[0]);
+	case ELFCALL_INDEX(dlsym):
+		return emu_arm64_hostlib_symbol(&guest_vm, x[0], x[1]);
+	case ELFCALL_INDEX(dlopen_fatal): {
+		const uintptr_t token = emu_arm64_hostlib_open(&guest_vm, x[0]);
+		if (!token)
+			abort_host_lookup("library load", x[0]);
+		return token;
+	}
+	case ELFCALL_INDEX(dlsym_fatal): {
+		const uintptr_t stub = emu_arm64_hostlib_symbol(&guest_vm, x[0], x[1]);
+		if (!stub)
+			abort_host_lookup("symbol lookup", x[1]);
+		return stub;
+	}
 	case ELFCALL_INDEX(darling_thread_create):
 		return create_thread(state);
 	case ELFCALL_INDEX(darling_thread_terminate):
@@ -1449,6 +1468,9 @@ static int guest_fault_signal(const struct darling_emu_arm64_exit* stop, siginfo
 	return info->si_signo;
 }
 
+static bool run_hostlib_callback(const struct darling_emu_arm64_state* caller, uintptr_t entry,
+	const uint64_t args[3], uint64_t* result);
+
 static struct darling_emu_arm64_exit run_guest(struct darling_emu_arm64_state* state, bool callback)
 {
 	struct emu_arm64_thread* thread = current_thread;
@@ -1485,7 +1507,15 @@ static struct darling_emu_arm64_exit run_guest(struct darling_emu_arm64_state* s
 		if (stop.reason != DARLING_EMU_ARM64_SVC || stop.immediate != 0 ||
 			(callback && stop.address == (uintptr_t)&elfcalls->callback_return))
 			return stop;
-		if (state->x[8] == 22) { // epoll_pwait
+		if (state->x[8] - DARLING_EMU_DLSYM_SYSCALL_BASE < DARLING_EMU_DLSYM_MAX_SLOTS) {
+			uintptr_t fault_address;
+			const int error = emu_arm64_hostlib_dispatch(&guest_vm, state, stop.address, &fault_address,
+				run_hostlib_callback);
+			if (error == -EFAULT)
+				return (struct darling_emu_arm64_exit){ DARLING_EMU_ARM64_READ_FAULT, 0, fault_address };
+			if (error)
+				return (struct darling_emu_arm64_exit){ DARLING_EMU_ARM64_ILLEGAL, 0, stop.address };
+		} else if (state->x[8] == 22) { // epoll_pwait
 			const uint64_t return_mask = thread->signals.mask;
 			action = (struct emu_arm64_sigaction){0};
 			state->x[0] = epoll_pwait_guest(state->x, &thread->signals, &action, &info);
@@ -1511,6 +1541,25 @@ static struct darling_emu_arm64_exit run_guest(struct darling_emu_arm64_state* s
 				state->x[0] = result;
 		}
 	}
+}
+
+static bool run_hostlib_callback(const struct darling_emu_arm64_state* caller, uintptr_t entry,
+	const uint64_t args[3], uint64_t* result)
+{
+	// A synchronous callback enters below the interrupted function's red zone.
+	if (caller->sp < 128 || (caller->sp & 15) ||
+		!emu_arm64_vm_access(&guest_vm, entry, sizeof(uint32_t), PROT_EXEC))
+		return false;
+	struct darling_emu_arm64_state state = *caller;
+	memcpy(state.x, args, 3 * sizeof(*args));
+	state.x[30] = (uintptr_t)&elfcalls->callback_return;
+	state.sp -= 128;
+	state.pc = entry;
+	const struct darling_emu_arm64_exit stop = run_guest(&state, true);
+	if (stop.reason != DARLING_EMU_ARM64_SVC || stop.address != (uintptr_t)&elfcalls->callback_return)
+		return false;
+	*result = state.x[0];
+	return true;
 }
 
 void emu_arm64_adopt_thread(struct emu_arm64_thread* thread, uintptr_t sp)
