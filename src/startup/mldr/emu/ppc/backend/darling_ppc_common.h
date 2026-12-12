@@ -28,7 +28,11 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "../emu_ppc_backend.h"
 
+#include <cerrno>
 #include <csignal>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <mutex>
 
 #include "Core/PowerPC/CPUContext.h"
@@ -196,5 +200,24 @@ inline void InstallHostFaultHandler()
 		sigaction(SIGSEGV, &action, &g_previous_segv);
 		sigaction(SIGBUS, &action, &g_previous_bus);
 	});
+}
+
+// Dolphin interprets a start's first N entries before translating it (default 3), so a guest that enters each start
+// once never executes JIT code. The environment variable `variable` overrides N (the jit tests set 0); `who` prefixes
+// the message and exit(70) reports a value that is not a count.
+inline void ApplyInterpretedHitsOverride(const char* variable, const char* who)
+{
+	const char* hits = getenv(variable);
+	if (hits == nullptr)
+		return;
+	char* end = nullptr;
+	errno = 0;
+	const unsigned long value = strtoul(hits, &end, 10);
+	if (*hits == '\0' || *end != '\0' || errno != 0 || value > UINT32_MAX ||
+		!PowerPC::CPUContext::SetDefaultInterpretedHits(static_cast<u32>(value)))
+	{
+		fprintf(stderr, "%s: %s=\"%s\" is not a valid hit count\n", who, variable, hits);
+		exit(70);
+	}
 }
 }  // namespace darling_ppc_backend
