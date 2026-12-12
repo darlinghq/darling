@@ -2174,6 +2174,7 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	CUSTOM(333, "preadv", sys_preadv),
 	CUSTOM(334, "pwritev", sys_pwritev),
 	CUSTOM(340, "prlimit64", sys_prlimit64),
+	DIRECT(344, "syncfs", SYS_syncfs),
 	CUSTOM(353, "renameat2", sys_renameat),
 	CUSTOM(437, "openat2", sys_openat2),
 	DIRECT_BUF(355, "getrandom", SYS_getrandom, 0, 1),

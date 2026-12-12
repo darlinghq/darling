@@ -15,6 +15,8 @@ enum {
 enum { NO_FPU = 0, FPU_68881 = 1, FPU_68882 = 2, FPU_68040 = 3 };
 enum { NO_MMU = 0, MMU_68030 = 3, MMU_68040 = 4 };
 enum { ADDR_32_BIT_ADDRESSING = 1u << 0, ADDR_32_BIT_SYS_ZONE = 1u << 1, ADDR_32_BIT_CAPABLE = 1u << 2 };
+/* gestaltMachineType values (Inside Macintosh Operating System Utilities, Gestalt Manager, "Machine Type") */
+enum { MACH_PLUS = 4, MACH_II = 6, MACH_II_CI = 11, MACH_QUADRA_700 = 22 };
 enum { SYSA_68K = 1 };  /* Multiversal Gestalt.yaml: gestalt68k */
 enum { QD_32_BIT_13 = 0x0230 };  /* IM: version 1.3 of 32-Bit QuickDraw is revision 2.3, response $0230 */
 enum { QDRW_COLOR_DEEP_DIRECT = 1u << 0 | 1u << 1 | 1u << 2 };  /* gestaltHasColor, HasDeepGWorlds, HasDirectPixMaps */
@@ -34,12 +36,13 @@ static const struct {
 	enum classic_model model;
 	uint8_t cput, proc, fpu, mmu;
 	uint8_t addr;
+	uint8_t machine;  /* 'mach': the machine type that the model stands for, GUESS C79 */
 } MODELS[] = {
-	{ CLASSIC_MODEL_68000, 0, 1, NO_FPU, NO_MMU, 0 },
-	{ CLASSIC_MODEL_68010, 1, 2, NO_FPU, NO_MMU, 0 },
-	{ CLASSIC_MODEL_68020, 2, 3, FPU_68881, NO_MMU, ADDR_32_BIT_ADDRESSING | ADDR_32_BIT_SYS_ZONE | ADDR_32_BIT_CAPABLE },
-	{ CLASSIC_MODEL_68030, 3, 4, FPU_68882, MMU_68030, ADDR_32_BIT_ADDRESSING | ADDR_32_BIT_SYS_ZONE | ADDR_32_BIT_CAPABLE },
-	{ CLASSIC_MODEL_68040, 4, 5, FPU_68040, MMU_68040, ADDR_32_BIT_ADDRESSING | ADDR_32_BIT_SYS_ZONE | ADDR_32_BIT_CAPABLE },
+	{ CLASSIC_MODEL_68000, 0, 1, NO_FPU, NO_MMU, 0, MACH_PLUS },
+	{ CLASSIC_MODEL_68010, 1, 2, NO_FPU, NO_MMU, 0, MACH_PLUS },
+	{ CLASSIC_MODEL_68020, 2, 3, FPU_68881, NO_MMU, ADDR_32_BIT_ADDRESSING | ADDR_32_BIT_SYS_ZONE | ADDR_32_BIT_CAPABLE, MACH_II },
+	{ CLASSIC_MODEL_68030, 3, 4, FPU_68882, MMU_68030, ADDR_32_BIT_ADDRESSING | ADDR_32_BIT_SYS_ZONE | ADDR_32_BIT_CAPABLE, MACH_II_CI },
+	{ CLASSIC_MODEL_68040, 4, 5, FPU_68040, MMU_68040, ADDR_32_BIT_ADDRESSING | ADDR_32_BIT_SYS_ZONE | ADDR_32_BIT_CAPABLE, MACH_QUADRA_700 },
 };
 
 static struct {
@@ -71,6 +74,7 @@ static int serves(uint32_t sel, int32_t *v)
 
 	switch (sel) {
 	case SEL('s', 'y', 's', 'v'): *v = appearance ? SYSV_81 : SYSV_761; return 1;
+	case SEL('m', 'a', 'c', 'h'): *v = MODELS[env.model].machine; return 1;
 	case SEL('c', 'p', 'u', 't'): *v = MODELS[env.model].cput; return 1;
 	case SEL('p', 'r', 'o', 'c'): *v = MODELS[env.model].proc; return 1;
 	case SEL('f', 'p', 'u', ' '): *v = MODELS[env.model].fpu; return 1;

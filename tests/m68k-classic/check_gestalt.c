@@ -38,6 +38,7 @@ static void check_default(void)
 {
 	CHECK("init 68k code, 68030", configure(CLASSIC_KIND_CODE, CLASSIC_MODEL_68030));
 	CHECK("'sysv' is System 7.6.1", is("sysv", 0x0761));
+	CHECK("'mach' is the Macintosh IIci", is("mach", 11));
 	CHECK("'cput' is gestaltCPU68030", is("cput", 3));
 	CHECK("'proc' is gestalt68030", is("proc", 4));
 	CHECK("'fpu ' is gestalt68882", is("fpu ", 2));
@@ -58,7 +59,7 @@ static void check_absent(void)
 {
 	static const char *const absent[] = {
 		"sys1", "sys2", "sys3",  /* macOS version selectors */
-		"vm  ", "mach", "fold", "alis", "stdf", "hdwr", "evnt", "os  ", "fs  ", "snd ", "tmgr",  /* managers whose traps are not served */
+		"vm  ", "fold", "alis", "stdf", "hdwr", "evnt", "os  ", "fs  ", "snd ", "tmgr",  /* managers whose traps are not served */
 		"bclk", "ram ", "lram", "dply", "otan", "zzzz",  /* what Darling answers for macOS, and what nobody answers */
 	};
 	size_t i;

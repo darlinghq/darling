@@ -113,28 +113,111 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_unlock_memory)
 	return m;
 }
 
-/* DeviceLoop(drawingRgn, drawingProc, userData, flags): the drawing procedure is a UPP, which a PowerPC program may give as a routine
-   descriptor made at run time (NewRoutineDescriptor: already a thunk), as one it built as static data, or as the transition vector of the
-   routine; Carbon calls it as a Mach-O function, so it gets the thunk. */
+/* A procedure pointer of a PowerPC program that Carbon will call as a Mach-O function: the program may give it as a routine descriptor made at
+   run time (NewRoutineDescriptor: already a thunk), as one it built as static data, or as the transition vector of the routine; Carbon gets
+   the thunk. Returns a refusal message, or NULL with the pointer replaced. */
+static const char *upp_to_thunk(const struct cfm_bridge_env *env, const char *routine, uint32_t *proc)
+{
+	uint32_t thunk = *proc, inner;
+	const uint8_t *descriptor;
+
+	if (env->upp == NULL || env->guest == NULL)
+		return refusal(routine, "this environment has no thunk pool");
+	if (thunk == 0 || cfm_upp_is_thunk(env->upp, thunk))
+		return NULL;
+	if ((descriptor = env->guest(env->ctx, thunk, 24)) != NULL && (inner = cfm_upp_static_descriptor_vector(descriptor)) != 0)
+		thunk = inner;
+	if (env->guest(env->ctx, thunk, 8) == NULL || !cfm_upp_thunk(env->upp, thunk, proc))
+		return refusal(routine, "the procedure is not a procedure pointer in guest memory");
+	return NULL;
+}
+
+/* DeviceLoop(drawingRgn, drawingProc, userData, flags): the drawing procedure is a UPP */
 CFM_TOOLBOX_ROUTINE(cfm_tb_device_loop)
 {
-	uint32_t a[CFM_BRIDGE_ARGS], thunk = args[1], inner;
-	const uint8_t *descriptor;
+	uint32_t a[CFM_BRIDGE_ARGS];
+	const char *m;
 	unsigned i;
 
 	for (i = 0; i < CFM_BRIDGE_ARGS; i++)
 		a[i] = args[i];
-	if (env->upp == NULL || env->guest == NULL)
-		return refusal("DeviceLoop", "this environment has no thunk pool");
-	if (thunk != 0 && !cfm_upp_is_thunk(env->upp, thunk)) {
-		if ((descriptor = env->guest(env->ctx, thunk, 24)) != NULL && (inner = cfm_upp_static_descriptor_vector(descriptor)) != 0)
-			thunk = inner;
-		if (env->guest(env->ctx, thunk, 8) == NULL || !cfm_upp_thunk(env->upp, thunk, &a[1]))
-			return refusal("DeviceLoop", "the drawing procedure is not a procedure pointer in guest memory");
-	}
+	if ((m = upp_to_thunk(env, "DeviceLoop", &a[1])) != NULL)
+		return m;
 	if (tbe_carbon((void *)(uintptr_t)env, "DeviceLoop", a, result))
 		return NULL;
 	return refusal("DeviceLoop", "Carbon has no such routine");
+}
+
+/* SetDialogItem(theDialog, itemNo, itemType, item, box): the item of a user item (type 0, with or without the disabled bit) is the drawing
+   procedure, which the dialog calls when it draws: a UPP, so Carbon gets the thunk (Inside Macintosh: Toolbox Essentials, "Dialog Manager") */
+CFM_TOOLBOX_ROUTINE(cfm_tb_set_dialog_item)
+{
+	uint32_t a[CFM_BRIDGE_ARGS];
+	const char *m;
+	unsigned i;
+
+	for (i = 0; i < CFM_BRIDGE_ARGS; i++)
+		a[i] = args[i];
+	if ((args[2] & 0x7Fu) == 0 && (m = upp_to_thunk(env, "SetDialogItem", &a[3])) != NULL)
+		return m;
+	if (tbe_carbon((void *)(uintptr_t)env, "SetDialogItem", a, result))
+		return NULL;
+	return refusal("SetDialogItem", "Carbon has no such routine");
+}
+
+/* InsTime(tmTaskPtr) and InsXTime(tmTaskPtr): the task's routine, tmAddr at offset 6 of the TMTask (a UPP), is what Carbon's Time Manager
+   calls when the task fires, as a Mach-O function; the program's TMTask holds the transition vector or static descriptor of its routine,
+   so the field gets the thunk before Carbon is called (Inside Macintosh: Processes, "Time Manager") */
+enum { TM_TASK_BYTES = 16, TM_TASK_ADDR = 6 };
+
+static const char *tm_install(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result, const char *routine)
+{
+	uint8_t *task = env->guest != NULL ? env->guest(env->ctx, args[0], TM_TASK_BYTES) : NULL;
+	uint32_t routine_at, a[CFM_BRIDGE_ARGS];
+	const char *m;
+	unsigned i;
+
+	if (task == NULL)
+		return refusal(routine, "the task is not in guest memory");
+	routine_at = (uint32_t) task[TM_TASK_ADDR] << 24 | (uint32_t) task[TM_TASK_ADDR + 1] << 16 | (uint32_t) task[TM_TASK_ADDR + 2] << 8 | task[TM_TASK_ADDR + 3];
+	if ((m = upp_to_thunk(env, routine, &routine_at)) != NULL)
+		return m;
+	task[TM_TASK_ADDR] = (uint8_t) (routine_at >> 24);
+	task[TM_TASK_ADDR + 1] = (uint8_t) (routine_at >> 16);
+	task[TM_TASK_ADDR + 2] = (uint8_t) (routine_at >> 8);
+	task[TM_TASK_ADDR + 3] = (uint8_t) routine_at;
+	for (i = 0; i < CFM_BRIDGE_ARGS; i++)
+		a[i] = args[i];
+	if (tbe_carbon((void *)(uintptr_t) env, routine, a, result))
+		return NULL;
+	return refusal(routine, "Carbon has no such routine");
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_ins_time)
+{
+	return tm_install(env, args, result, "InsTime");
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_ins_xtime)
+{
+	return tm_install(env, args, result, "InsXTime");
+}
+
+/* SndNewChannel(chan, synth, init, userRoutine): the callback is a UPP that Carbon's Sound Manager calls from its own thread, as a function
+   (Inside Macintosh: Sound, "Sound Manager"): it gets the thunk of the program's procedure pointer */
+CFM_TOOLBOX_ROUTINE(cfm_tb_snd_new_channel)
+{
+	uint32_t a[CFM_BRIDGE_ARGS];
+	const char *m;
+	unsigned i;
+
+	for (i = 0; i < CFM_BRIDGE_ARGS; i++)
+		a[i] = args[i];
+	if ((m = upp_to_thunk(env, "SndNewChannel", &a[3])) != NULL)
+		return m;
+	if (tbe_carbon((void *)(uintptr_t)env, "SndNewChannel", a, result))
+		return NULL;
+	return refusal("SndNewChannel", "Carbon has no such routine");
 }
 
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_zone)
