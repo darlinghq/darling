@@ -612,7 +612,7 @@ static uint32_t narrow(uint32_t v, unsigned size)
 }
 
 /* classic_mm's view of guest memory, as a read that fails on an unmapped address instead of faulting, so that a stray pointer is the
-   call's own error: the bytes go through a pipe, whose write reports EFAULT (POSIX, no more than 4 bytes: never blocks). Under the engine lock. */
+   call's own error: the bytes go through a pipe, whose write fails with EFAULT on an unmapped source (Linux behaviour: POSIX does not specify it; the host is Linux, and a write of at most 4 bytes never blocks). Under the engine lock. */
 static int guest_read(void *ctx, uint32_t addr, unsigned size, uint32_t *value)
 {
 	static int fds[2] = { -1, -1 };
