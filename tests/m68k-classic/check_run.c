@@ -12,9 +12,12 @@
 #define _GNU_SOURCE
 #endif
 
+#include <sys/mman.h>
+
 #include "classic_engine_test.h"
 #include "classic_glue.h"
 #include "classic_launch.h"
+#include "classic_mm.h"
 #include "classic_run.h"
 #include "events_mock.h"
 
@@ -58,6 +61,12 @@ void (*classic_glue_import(const char *name))(void)
 	return NULL;
 }
 
+/* SysBeep(7) calls the universal procedure pointer mm.upp the way Carbon does for a callback it was given: with mm.proc_info and mm.args */
+static struct {
+	uint32_t upp, proc_info, args[2], result;
+	const char *why;
+} mm;
+
 /* SysBeep(5) runs the routine at CB_A with the parameter 5 on the engine again, which traps SysBeep(6) itself and so runs CB_B: two
    levels of nesting. Any other call is only counted. A Pascal routine with a word parameter and a word result: procInfo 0xA0. */
 void SysBeep(int16_t n)
@@ -67,6 +76,8 @@ void SysBeep(int16_t n)
 	struct classic_launch *l = &current->l;
 
 	beeps++;
+	if (n == 7 && l->env.call68k)
+		mm.why = l->env.call68k(l->env.call_ctx, mm.upp, mm.proc_info, mm.args, NULL, 0, &mm.result);
 	if ((n == 5 || n == 6) && l->env.call68k)
 		cb_why = l->env.call68k(l->env.call_ctx, n == 5 ? CB_A(current) : CB_B(current), PASCAL_WORD_TO_WORD, &arg, NULL, 0, result);
 }
@@ -345,10 +356,136 @@ static void check_model(enum classic_model model, const char *label)
 	teardown(&s);
 }
 
+/* Mixed Mode (plan task C6-3): a universal procedure pointer that a Toolbox function calls back, resolved by classic_mm.c. The world of a
+   CFM-68K fragment is at WORLD with its A5 at WORLD_A5; the routine behind its transition vector is the glue of CF1: it loads its own A5 from
+   (A1) (RT 2-13), then stores A5, A1 and its two C parameters in its world, adds them and returns with RTS (the caller pops, RT 5-4..5-7). */
+#define DESC(s) (APP(s) + 0x300)
+#define WORLD(s) (APP(s) + 0x400)
+#define WORLD_LEN 0x100u
+#define WORLD_A5(s) (WORLD(s) + 0x80)
+#define VEC(s) (WORLD(s) + 0x10)
+#define VEC_HALF(s) (WORLD(s) + 0x30)
+#define CALLEE(s) (APP(s) + 0x200)
+enum { TWO_WORDS_TO_WORD = 0x2A0, WORD_TO_WORD = 0xA0, CALLER_A5 = 0x555 };
+
+/* a RoutineDescriptor of one 68k record (MixedMode.yaml): the trap word, version 7, no flags, count 0, procInfo, ISA 0, flags 4, proc */
+static void put_descriptor(struct sc *s, uint32_t at, uint32_t proc_info, uint32_t proc)
+{
+	PUT(s, at, 0xAAFE, 0x0700, 0, 0, 0, 0, HI(proc_info), LO(proc_info), 0x0000, 0x0004, HI(proc), LO(proc), 0, 0, 0, 0);
+}
+
+/* the application: A5 = CALLER_A5; SysBeep(7); OUT = A5; RTS */
+static void put_caller(struct sc *s)
+{
+	PUT(s, APP(s), 0x2A7C, 0x0000, CALLER_A5, 0x3F3C, 0x0007, 0xA9C8, 0x23CD, HI(OUT(s)), LO(OUT(s)), 0x4E75);
+}
+
+static void put_callee(struct sc *s)
+{
+	PUT(s, CALLEE(s), 0x2A51,                        /* MOVEA.L (A1),A5 */
+		0x2B4D, 0x0004, 0x2B49, 0x0008,              /* MOVE.L A5,4(A5); MOVE.L A1,8(A5) */
+		0x2B6F, 0x0004, 0x000C, 0x2B6F, 0x0008, 0x0010,  /* MOVE.L 4(SP),12(A5); MOVE.L 8(SP),16(A5) */
+		0x202F, 0x0004, 0xD0AF, 0x0008, 0x4E75);     /* MOVE.L 4(SP),D0; ADD.L 8(SP),D0; RTS */
+}
+
+static void mm_case(struct sc *s, uint32_t upp, uint32_t proc_info, uint32_t a0, uint32_t a1)
+{
+	beeps = 0;
+	mm.upp = upp; mm.proc_info = proc_info; mm.args[0] = a0; mm.args[1] = a1; mm.result = 0xDEADBEEF; mm.why = NULL;
+	wr32(s, OUT(s), 0);
+	put_caller(s);
+}
+
+static void check_mixedmode(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[160];
+
+	if (setup(&s, model)) {
+		(void)classic_mm_register_world(WORLD(&s), WORLD_LEN, WORLD_A5(&s));
+		put_callee(&s);
+		wr32(&s, VEC(&s), CALLEE(&s));
+		wr32(&s, VEC(&s) + 4, WORLD_A5(&s));
+		put_descriptor(&s, DESC(&s), 0, VEC(&s));
+		mm_case(&s, DESC(&s), TWO_WORDS_TO_WORD, 0xA0001, 0xFFFF);
+		snprintf(what, sizeof what, "%s: a descriptor of a CFM-68K vector runs the callee, which loads its own A5 from (A1)", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && mm.why == NULL && rd32(&s, WORLD_A5(&s) + 4) == WORLD_A5(&s));
+		snprintf(what, sizeof what, "%s: A1 is the vector + 4", label);
+		CHECK(what, rd32(&s, WORLD_A5(&s) + 8) == VEC(&s) + 4);
+		snprintf(what, sizeof what, "%s: Pascal word parameters arrive as zero-extended C longs, first parameter first", label);
+		CHECK(what, rd32(&s, WORLD_A5(&s) + 12) == 1 && rd32(&s, WORLD_A5(&s) + 16) == 0xFFFF);
+		snprintf(what, sizeof what, "%s: the result comes back in D0 narrowed to the Pascal result's size", label);
+		CHECK(what, mm.result == 0);
+		snprintf(what, sizeof what, "%s: the caller's A5 is back after the call", label);
+		CHECK(what, rd32(&s, OUT(&s)) == CALLER_A5);
+	}
+	teardown(&s);
+
+	/* the classic cases: a callee of the plain 68k kind, Pascal frame kept */
+	if (setup(&s, model)) {
+		PUT(&s, CB_B(&s), 0x7800, 0x302F, 0x0004, 0x5240, 0x3F40, 0x0006, 0x4E75);  /* result = parameter + 1 */
+		mm_case(&s, CB_B(&s), WORD_TO_WORD, 41, 0);
+		snprintf(what, sizeof what, "%s: a bare 68k pointer is called directly with the Pascal frame", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && mm.why == NULL && mm.result == 42);
+	}
+	teardown(&s);
+
+	if (setup(&s, model)) {
+		PUT(&s, CB_B(&s), 0x7800, 0x302F, 0x0004, 0x5240, 0x3F40, 0x0006, 0x4E75);
+		put_descriptor(&s, DESC(&s), 0, CB_B(&s));
+		mm_case(&s, DESC(&s), WORD_TO_WORD, 41, 0);
+		snprintf(what, sizeof what, "%s: a descriptor of classic 68k code calls its code with the Pascal frame", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && mm.why == NULL && mm.result == 42);
+	}
+	teardown(&s);
+
+	if (setup(&s, model)) {
+		(void)classic_mm_register_world(WORLD(&s), WORLD_LEN, WORLD_A5(&s));
+		put_callee(&s);
+		wr32(&s, VEC_HALF(&s), CALLEE(&s));
+		wr32(&s, VEC_HALF(&s) + 4, 0xBAD);
+		put_descriptor(&s, DESC(&s), 0, VEC_HALF(&s));
+		mm_case(&s, DESC(&s), TWO_WORDS_TO_WORD, 1, 2);
+		wr32(&s, WORLD_A5(&s) + 4, 0);
+		snprintf(what, sizeof what, "%s: a half-prepared vector is refused with its message and nothing runs", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && mm.why != NULL && strstr(mm.why, "A5") != NULL && rd32(&s, WORLD_A5(&s) + 4) == 0);
+	}
+	teardown(&s);
+
+	/* a 24-bit program's pointer may carry flag bits in its high byte (the Memory Manager's): the descriptor is read through the address mask */
+	if (model == CLASSIC_MODEL_68000 && setup(&s, model)) {
+		(void)classic_mm_register_world(WORLD(&s), WORLD_LEN, WORLD_A5(&s));
+		s.l.env.addr_mask = 0x00FFFFFFu;
+		put_callee(&s);
+		wr32(&s, VEC(&s), CALLEE(&s));
+		wr32(&s, VEC(&s) + 4, WORLD_A5(&s));
+		put_descriptor(&s, DESC(&s), 0, VEC(&s));
+		mm_case(&s, DESC(&s) | 0x80000000u, TWO_WORDS_TO_WORD, 0xA0001, 0xFFFF);
+		snprintf(what, sizeof what, "%s: a descriptor address with a flag in its high byte is read through the 24-bit mask", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && mm.why == NULL && rd32(&s, WORLD_A5(&s) + 8) == VEC(&s) + 4);
+	}
+	teardown(&s);
+
+	/* a descriptor whose record is in memory that cannot be read is refused with its message, not a fault of the host */
+	if (setup(&s, model)) {
+		uint32_t page = (uint32_t)sysconf(_SC_PAGESIZE), end = REGS(&s) + WORK_SIZE - page, at = end - 12;
+
+		PUT(&s, at, 0xAAFE, 0x0700, 0, 0, 0, 0);
+		mm_case(&s, at, WORD_TO_WORD, 1, 0);
+		CHECK("the last page of the work region is protected", mprotect((void *)(uintptr_t)end, page, PROT_NONE) == 0);
+		snprintf(what, sizeof what, "%s: a descriptor cut off by unreadable memory is refused", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && mm.why != NULL && strstr(mm.why, "cannot be read") != NULL);
+		mprotect((void *)(uintptr_t)end, page, PROT_READ | PROT_WRITE);
+	}
+	teardown(&s);
+}
+
 int main(void)
 {
 	check_model(CLASSIC_MODEL_68000, "68000");
 	check_model(CLASSIC_MODEL_68030, "68030");
+	check_mixedmode(CLASSIC_MODEL_68000, "68000");
+	check_mixedmode(CLASSIC_MODEL_68030, "68030");
 	if (failures)
 		printf("FAIL: %d of %d checks\n", failures, checks);
 	return failures != 0;

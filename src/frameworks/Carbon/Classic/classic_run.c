@@ -2,6 +2,7 @@
 /* Copyright (C) 2026 Lubos Dolezel */
 #include "classic_run.h"
 
+#include <fcntl.h>
 #include <pthread.h>
 #include <stddef.h>
 #include <string.h>
@@ -15,6 +16,7 @@
 #include "classic_events.h"
 #include "classic_internal.h"
 #include "classic_fixconv.h"
+#include "classic_mm.h"
 #include "classic_strings.h"
 #include "classic_trapaddr.h"
 #include "emu_m68k.h"
@@ -605,6 +607,36 @@ static uint32_t narrow(uint32_t v, unsigned size)
 	return size == 1 ? v & 0xFFu : size == 2 ? v & 0xFFFFu : v;
 }
 
+/* classic_mm's view of guest memory, as a read that fails on an unmapped address instead of faulting, so that a stray pointer is the
+   call's own error: the bytes go through a pipe, whose write reports EFAULT (POSIX, no more than 4 bytes: never blocks). Under the engine lock. */
+static int guest_read(void *ctx, uint32_t addr, unsigned size, uint32_t *value)
+{
+	static int fds[2] = { -1, -1 };
+	const struct classic_glue_env *env = ctx;
+	uint8_t b[4];
+	unsigned i;
+	uint32_t v = 0;
+	ssize_t n;
+
+	if (fds[0] < 0) {
+		if (pipe(fds) != 0)
+			return 0;
+		fcntl(fds[0], F_SETFD, FD_CLOEXEC);  /* a child process does not inherit it */
+		fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+	}
+	if (env->addr_mask)
+		addr &= env->addr_mask;  /* as cg_ptr does: a 24-bit program's pointer may carry Memory Manager flag bits in its high byte */
+	n = write(fds[1], cg_host(env, addr), size);
+	if (n > 0 && read(fds[0], b, (size_t)n) != n)
+		return 0;
+	if (n != (ssize_t)size)
+		return 0;  /* an unmapped byte: EFAULT, or a short write whose bytes were just drained */
+	for (i = 0; i < size; i++)
+		v = v << 8 | b[i];
+	*value = v;
+	return 1;
+}
+
 /* Runs the 68k routine at proc, which the Toolbox called through a procedure pointer the application gave, on the engine again
    (m68k_run takes another register block for a nested run): the registers of the trap that is being served are the starting point, the
    parameters are laid out as the procInfo says (Pascal: result space first, then the parameters left to right; C: right to left as
@@ -615,6 +647,9 @@ static const char *call_routine_on(struct run *r, struct tstate *t, uint32_t pro
 {
 	const struct classic_glue_env *env = &r->l->env;
 	struct cfm_procinfo info;
+	struct classic_mm_target target;
+	enum classic_mm_status mm_status;
+	unsigned convention;
 	struct m68k_regs *regs;
 	uint8_t *saved_regs = t->regs;
 	uint32_t saved_at = t->regs_at, sp, result_at = 0, words[CFM_MM_MAX_PARAMS] = { 0 }, copies[CFM_MM_MAX_PARAMS] = { 0 };
@@ -623,6 +658,11 @@ static const char *call_routine_on(struct run *r, struct tstate *t, uint32_t pro
 
 	if (cfm_procinfo_decode(proc_info, &info) != CFM_MM_OK)
 		return "the procedure information of the routine is not one that is served";
+	/* a universal procedure pointer is a classic pointer, or a descriptor of code or of a CFM-68K vector, whose routine takes the C convention
+	   whatever the caller's procInfo says (classic_mm.h) */
+	if ((mm_status = classic_mm_resolve(guest_read, (void *)env, proc, &target)) != CLASSIC_MM_OK)
+		return classic_mm_message(mm_status);
+	convention = target.cframe ? (unsigned)CFM_CONV_C : info.convention;
 	/* a thread that is not the engine's starts on a stack of its own, with the registers the engine's thread has now (the application's A5 world
 	   and the rest are the application's) */
 	if (t != &r->main && t->depth == 0) {
@@ -644,7 +684,7 @@ static const char *call_routine_on(struct run *r, struct tstate *t, uint32_t pro
 		memcpy(cg_host(env, sp), bufs[k].host, bufs[k].size);
 		words[bufs[k].arg] = copies[k] = sp;
 	}
-	switch (info.convention) {
+	switch (convention) {
 	case CFM_CONV_PASCAL:
 		if (info.result_size != 0) {
 			sp -= slot_of(info.result_size);
@@ -676,7 +716,9 @@ static const char *call_routine_on(struct run *r, struct tstate *t, uint32_t pro
 	sp -= 4;
 	classic_put32(cg_host(env, sp), classic_stub_address(&r->l->img, 0));
 	classic_put32((uint8_t *)&regs->a[7], sp);
-	classic_put32((uint8_t *)&regs->pc, proc);
+	classic_put32((uint8_t *)&regs->pc, target.pc);
+	if (target.cframe)
+		classic_put32((uint8_t *)&regs->a[1], target.a1);  /* RT 2-13: the callee's glue loads its own A5 from (A1); ours is left as the caller's */
 	t->regs = (uint8_t *)regs;
 	t->regs_at = t->nest[t->depth].regs_at;
 	t->depth++;
@@ -693,9 +735,9 @@ static const char *call_routine_on(struct run *r, struct tstate *t, uint32_t pro
 			memcpy(bufs[k].host, cg_host(env, copies[k]), bufs[k].size);
 	*result = 0;
 	if (info.result_size != 0) {
-		if (info.convention == CFM_CONV_PASCAL)
+		if (convention == CFM_CONV_PASCAL)
 			*result = get_sized(env, result_at, info.result_size == 1 ? 1 : info.result_size);
-		else if (info.convention == CFM_CONV_REGISTER)
+		else if (convention == CFM_CONV_REGISTER)
 			*result = narrow(classic_get32((const uint8_t *)(info.result_reg < 4 ? &regs->d[info.result_reg] : &regs->a[info.result_reg - 4])),
 				info.result_size);
 		else

@@ -14,7 +14,7 @@
 
 #include <stdint.h>
 
-#include "cfm_mixedmode.h"
+#include "../LaunchCFMApp/cfm_mixedmode.h"
 
 enum classic_mm_status {
 	CLASSIC_MM_OK,
