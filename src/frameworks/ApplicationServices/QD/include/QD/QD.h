@@ -496,6 +496,19 @@ void SetGDevice(GDHandle gd);
 GDHandle GetGWorldDevice(GWorldPtr offscreenGWorld);
 Boolean TestDeviceAttribute(GDHandle gdh, short attribute);
 
+/* DeviceLoop calls the drawing procedure once for every screen device that the region touches (32-bit only) */
+typedef void (*DeviceLoopDrawingProcPtr)(short depth, short deviceFlags, GDHandle targetDevice, long userData);
+typedef DeviceLoopDrawingProcPtr DeviceLoopDrawingUPP;
+typedef unsigned long DeviceLoopFlags;
+enum {
+	singleDevices = 1 << 0,
+	dontMatchSeeds = 1 << 1
+};
+DeviceLoopDrawingUPP NewDeviceLoopDrawingUPP(DeviceLoopDrawingProcPtr userRoutine);
+void DisposeDeviceLoopDrawingUPP(DeviceLoopDrawingUPP userUPP);
+void InvokeDeviceLoopDrawingUPP(short depth, short deviceFlags, GDHandle targetDevice, long userData, DeviceLoopDrawingUPP userUPP);
+void DeviceLoop(RgnHandle drawingRgn, DeviceLoopDrawingUPP drawingProc, long userData, DeviceLoopFlags flags);
+
 /* Color and depth of the current and of any graphics device (32-bit only) */
 long Color2Index(const RGBColor *myColor);
 
