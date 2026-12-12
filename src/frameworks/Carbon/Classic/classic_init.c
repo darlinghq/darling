@@ -131,6 +131,11 @@ void classic_InitMenus(void)
 {
 }
 
+void classic_DebugStr(const uint8_t *message)
+{
+	(void)message;
+}
+
 void classic_SetFontLock(uint8_t lock)
 {
 	(void)lock;
