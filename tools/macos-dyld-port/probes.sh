@@ -10,28 +10,49 @@ EXT="${EXT:-$REPO/build-macos/dyld/ext}"
 WORK="${WORK:-$(mktemp -d)}"
 bad=0
 
-probe() { # name, file (relative to the repo), sed expression
-	local name="$1" file="$2" expr="$3" d="$WORK/$1"
+probe() { # name, expected text in run.sh's log, file (relative to the repo), sed expression [, second file, second expression]
+	local name="$1" want="$2" file="$3" expr="$4" d="$WORK/$1"
 	mkdir -p "$d/tools" "$d/src/startup/mldr-macos"
 	cp -R "$HERE" "$d/tools/macos-dyld-port"
 	find "$MLDR" -maxdepth 1 -type f -exec cp {} "$d/src/startup/mldr-macos/" \;
+	cp -R "$MLDR/libsystem" "$d/src/startup/mldr-macos/libsystem"
+	mkdir -p "$d/tests/mldr-macos"; cp "$REPO/tests/mldr-macos/libsystem_hello.c" "$d/tests/mldr-macos/"
 	sed -i '' "$expr" "$d/$file"
 	if cmp -s "$REPO/$file" "$d/$file"; then echo "FAIL probe $name: the edit changed nothing"; bad=1; return; fi
+	if [ -n "${6:-}" ]; then
+		sed -i '' "$6" "$d/$5"
+		if cmp -s "$REPO/$5" "$d/$5"; then echo "FAIL probe $name: the second edit changed nothing"; bad=1; return; fi
+	fi
 	if EXT="$EXT" OUT="$d/out" "$d/tools/macos-dyld-port/run.sh" > "$d/log" 2>&1; then
 		echo "FAIL probe $name: run.sh still passes"; bad=1
+	elif ! grep -aqF -e "$want" "$d/log"; then
+		echo "FAIL probe $name: run.sh failed, but not with '$want'"; bad=1
 	else
-		echo "ok   probe $name: run.sh fails"
+		echo "ok   probe $name: run.sh fails with '$want'"
 	fi
 }
 
-probe glue-status tools/macos-dyld-port/rt/rt_sys.c 's/void rt_start_glue_exit(int status) { _exit(status); }/void rt_start_glue_exit(int status) { (void)status; _exit(0); }/'
-probe no-executable-path tools/macos-dyld-port/launch.c 's/"executable_path="/"executable_pat="/'
-probe no-main-header tools/macos-dyld-port/launch.c 's/vec\[k++\] = (char \*)text_base(&prog);/vec[k++] = 0;/'
-probe jump-to-program tools/macos-dyld-port/launch.c 's/"r"(dyld.entry)/"r"(prog.entry)/'
-probe no-patch tools/macos-dyld-port/build.sh 's/\[ -e "\$p" \] \&\& patch/[ -e "$p" ] \&\& true/'
-probe sdk-leak tools/macos-dyld-port/build.sh 's|SYSINC=(-nostdinc -isystem "$W/sysroot/usr/include"|SYSINC=(-nostdinc -isystem "$SDK/usr/include" -isystem "$W/sysroot/usr/include"|'
-probe dylinker-slide src/startup/mldr-macos/macho_map.c 's/ || mh->filetype == MH_DYLINKER//'
-probe no-unwinder tools/macos-dyld-port/build.sh 's/UnwindLevel1.c //'
-probe guest-prefix tools/macos-dyld-port/launch.c 's/envp\[i\] + 6/envp[i]/'
-probe gpl-header tools/macos-dyld-port/rt/rt.h 's|^#include <stdarg.h>|#include <stdarg.h>\n#include "../../../src/startup/mldr-macos/sys_arm64.h"|'
+probe glue-status "FAIL rc=0 want 7" tools/macos-dyld-port/rt/rt_sys.c 's/void rt_start_glue_exit(int status) { _exit(status); }/void rt_start_glue_exit(int status) { (void)status; _exit(0); }/'
+probe no-executable-path "FAIL rc=99 want 0" tools/macos-dyld-port/launch.c 's/"executable_path="/"executable_pat="/'
+probe no-main-header "FAIL rc=139 want 0" tools/macos-dyld-port/launch.c 's/vec\[k++\] = (char \*)text_base(&prog);/vec[k++] = 0;/'
+probe jump-to-program "FAIL rc=142 want 0" tools/macos-dyld-port/launch.c 's/"r"(dyld.entry)/"r"(prog.entry)/'
+probe no-patch "FAIL rc=134 want 0" tools/macos-dyld-port/build.sh 's/\[ -e "\$p" \] \&\& patch/[ -e "$p" ] \&\& true/'
+probe sdk-leak "these objects read Xcode SDK headers" tools/macos-dyld-port/build.sh 's|SYSINC=(-nostdinc -isystem "$W/sysroot/usr/include"|SYSINC=(-nostdinc -isystem "$SDK/usr/include" -isystem "$W/sysroot/usr/include"|'
+probe dylinker-slide "launcher: segment outside guest window" src/startup/mldr-macos/macho_map.c 's/ || mh->filetype == MH_DYLINKER//'
+probe no-unwinder "symbol(s) not found" tools/macos-dyld-port/build.sh 's/UnwindLevel1.c //'
+probe guest-prefix "FAIL: no dyld statistics" tools/macos-dyld-port/launch.c 's/envp\[i\] + 6/envp[i]/'
+probe gpl-header "FAIL rt " tools/macos-dyld-port/rt/rt.h 's|^#include <stdarg.h>|#include <stdarg.h>\n#include "../../../src/startup/mldr-macos/sys_arm64.h"|'
+P2=tools/macos-dyld-port/patches/0002-confine-loads-to-the-root.patch
+probe no-root-patch "FAIL: neg_host: want dyld's refusal" tools/macos-dyld-port/build.sh 's#patches/\*.patch#patches/0001*.patch#'
+probe no-pre-open-gate "FAIL: neg_host: want dyld's refusal" $P2 's/(gLinkContext.rootPaths != NULL) \&\& !pathUnderRoot(path) )/(gLinkContext.rootPaths != NULL) \&\& 0 )/'
+probe no-post-open-check "FAIL: neg_symlink" $P2 's/|| !pathUnderRoot(opened) )/|| 0 )/'
+probe root-var-misnamed "FAIL: hello through the private libSystem" tools/macos-dyld-port/launch.c 's/"DYLD_ROOT_PATH="/"DYLD_ROOT_PATHS="/'
+probe wrong-root "FAIL: hello through the private libSystem" tools/macos-dyld-port/launch.c 's|abs_path(root, rootvar + 15)|abs_path("/usr", rootvar + 15)|'
+probe root-not-canonical "FAIL: root through a symlink" tools/macos-dyld-port/launch.c 's|abs_path(root, rootvar + 15);|{ char *d = rootvar + 15; for (const char *c = root; (*d++ = *c++);) ; }|'
+probe host-dyld-env-passes "FAIL: host DYLD_*" tools/macos-dyld-port/launch.c 's|if (has_prefix(envp\[i\], "DYLD_")) continue;||'
+probe guest-root-allowed "GUEST_DYLD_ROOT_PATH accepted" tools/macos-dyld-port/launch.c 's|macho_die("the root is set only by --root");|(void)0;|'
+probe checker-blind "selftest: foreign text was accepted" tools/macos-dyld-port/deps_regions.py 's/raise AssertionError("foreign executable region/pass  # raise AssertionError("foreign executable region/'
+probe no-sibling-component-check "FAIL: neg_sibling" $P2 's/ \&\& (path\[len\] == .\/.) )/ )/'
+probe colon-check-off "FAIL: colon root" tools/macos-dyld-port/launch.c 's/macho_die("root contains a colon")/(void)0/'
+probe root-halt-off "FAIL: colon root" $P2 's/^+\(.*\)halt("DYLD_ROOT_PATH contains a non-absolute path\\n");/+\1{ gLinkContext.rootPaths = NULL; break; }/' tools/macos-dyld-port/launch.c 's/macho_die("root contains a colon")/(void)0/'
 [ "$bad" = 0 ] && echo "probes PASS" || { echo "probes FAIL"; exit 1; }

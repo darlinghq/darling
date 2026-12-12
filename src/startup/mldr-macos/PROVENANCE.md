@@ -328,3 +328,20 @@ does read the toolchain's own compiler headers (`__stdarg_*`, `stdarg.h`, `stdbo
 the Xcode toolchain and link the SDK's libSystem `.tbd` stub, because the host kernel only starts such a
 binary; the guest never loads it. No Apple source other than the APSL-licensed open-source releases above was
 read, and no Apple binary or disassembly was used.
+
+## Guest dyld, stage 2: dependencies from a private root (`tools/macos-dyld-port/`, checked 2026-12-12)
+
+Licence duties are those of stage 1. New files: `patches/0002-confine-loads-to-the-root.patch` is a modification of the
+APSL-2.0 `src/dyld2.cpp` and is APSL-2.0 (SPDX line in its header); it is applied to the fetched copy and nothing from
+`darling-dyld` is copied into this repo. `launch.c` (`--root`), `deps.sh`, `deps_lib.c`, `deps_chain.c`, `deps_ctor.c`, `deps_regions.py`
+and `deps_lldb.py` are GPL-3.0-only and end up in no dyld binary: they build and run test guests and read lldb's view of the
+launcher process. No new input is fetched, no new `rt/` or `shim/` file was needed, and the `build.sh` header probe still
+rejects any GPL header in the dyld objects.
+
+Sources: the pinned `darling-dyld` loader code (the `DYLD_ROOT_PATH` handling and the load phases in `dyld2.cpp`, read to place
+the patch), the public Mach-O file format, `lldb`'s public scripting interface, and black-box runs of our own guests on macOS
+26.1 arm64. The private libSystem under test is the clean-room arm64 one of `libsystem/`. The test dylibs and guests are our
+own C. Nothing from Apple binaries, disassembly, class-dump or resources was used; the host's `/usr/lib/libgmalloc.dylib` is
+only named and refused, as the leak target of the negative tests: a path outside the root is refused before any open, but a symlink or `..` that starts under the root and leaves it is opened (never mapped) so its real path can be checked.
+
+APSL-2.0 section 2.2(c) notice: `patches/0001-start-glue-without-libsystem.patch` and `patches/0002-confine-loads-to-the-root.patch` modify `src/dyld2.cpp` of `darling-dyld` 94acd892; each patch header carries the SPDX line, what changed and the modification date (2026-12-12).
