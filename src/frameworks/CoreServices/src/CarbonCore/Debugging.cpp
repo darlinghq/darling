@@ -69,6 +69,11 @@ void DebugStr(ConstStr255Param msg)
 	doUserBreak();
 }
 
+void Debugger(void)
+{
+	doUserBreak();
+}
+
 namespace
 {
 	struct MacErrorName

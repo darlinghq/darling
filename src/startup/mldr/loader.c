@@ -15,6 +15,9 @@
 
 #include "loader.h"
 #include "exec_policy.h"
+#if defined(GEN_64BIT) && DARLING_EMU_GUEST_ARM64
+#include "emu/arm64/emu_arm64.h"
+#endif
 
 // Keyed on GEN_64BIT, not __aarch64__. mldr.c includes this file twice, once per word
 // size, and __aarch64__ is true in both passes, so a definition guarded only by the
@@ -28,7 +31,7 @@ struct mldr_x86_thread_state64 {
 	uint64_t cs, fs, gs;
 };
 #define MLDR_X86_THREAD_STATE64_COUNT (sizeof(struct mldr_x86_thread_state64) / sizeof(uint32_t))
-#if defined(__aarch64__)
+#if defined(__aarch64__) || DARLING_EMU_GUEST_ARM64
 #define MLDR_ARM_THREAD_STATE64 6
 struct mldr_arm_thread_state64 {
 	uint64_t x[29];
@@ -165,15 +168,10 @@ static inline size_t mldr_get_host_page_size(void) {
 
 static inline size_t mldr_get_macho_page_size(uint32_t cputype) {
 	size_t host_ps = mldr_get_host_page_size();
-#if defined(__aarch64__) || defined(__arm64__)
-	/* On aarch64, standard macOS Mach-O segment alignment is 16 KB.
+	/* Standard macOS ARM64 Mach-O segment alignment is 16 KB.
 	 * If the host kernel has larger pages (e.g. 64 KB), host_ps takes precedence. */
 	size_t abi_ps = (cputype == CPU_TYPE_ARM64) ? 0x4000UL : host_ps;
 	return (host_ps > abi_ps) ? host_ps : abi_ps;
-#else
-	(void)cputype;
-	return host_ps;
-#endif
 }
 
 static inline size_t mldr_page_roundup(size_t val, size_t ps) {
@@ -390,12 +388,19 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 			exit(1);
 		}
 		lr->emulated_x86_64 = header.cputype == CPU_TYPE_X86_64 && mldr_emulated_cputype64(header.cputype);
+		lr->emulated_arm64 = header.cputype == CPU_TYPE_ARM64 && mldr_emulated_cputype64(header.cputype);
 		if (lr->cputype != 0 && header.cputype != lr->cputype)
 		{
 			fprintf(stderr, "Mach-O architecture mismatch: expected 0x%x, got 0x%x\n", lr->cputype, header.cputype);
 			exit(1);
 		}
 		lr->cputype = header.cputype;
+#if DARLING_EMU_GUEST_ARM64
+		if (lr->emulated_arm64 && (header.cpusubtype & ~CPU_SUBTYPE_MASK) == CPU_SUBTYPE_ARM64E) {
+			fputs("mldr: the ARM64 backend does not yet support arm64e guests\n", stderr);
+			exit(1);
+		}
+#endif
 		setup_space(lr, true);
 #elif defined(GEN_32BIT)
 #if DARLING_EMU_GUEST32
@@ -522,6 +527,18 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 		}
 
 		void* mmap_hint = (void*) base;
+		size_t reservation_size = mmapSize;
+#if defined(GEN_64BIT) && DARLING_EMU_GUEST_ARM64
+		const size_t slide_alignment = lr->emulated_arm64 ? mldr_get_macho_page_size(header.cputype) : 1;
+		if (slide_alignment > 1) {
+			const size_t padding = slide_alignment - mldr_get_host_page_size();
+			if (mmapSize > SIZE_MAX - padding) {
+				fputs("ARM64 Mach-O reservation size overflow\n", stderr);
+				exit(1);
+			}
+			reservation_size += padding;
+		}
+#endif
 #if (defined(__aarch64__) || defined(__arm64__)) && defined(GEN_64BIT)
 		/* Set when we allocate the slot ourselves rather than honouring a
 		 * preferred address the binary asked for. */
@@ -562,7 +579,7 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 		} else
 #endif
 		{
-			slide = (uintptr_t) LOADER_MMAP(mmap_hint, mmapSize, PROT_NONE,
+			slide = (uintptr_t) LOADER_MMAP(mmap_hint, reservation_size, PROT_NONE,
 				MAP_ANONYMOUS | MAP_PRIVATE | MAP_EXTRA, -1, 0);
 		}
 		if (slide == (uintptr_t)MAP_FAILED)
@@ -594,7 +611,13 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 
 		// unmap it so we can map the actual segments later using MAP_FIXED_NOREPLACE;
 		// we're the only thread running, so there's no chance this memory range will become occupied from now until then
-		LOADER_MUNMAP((void*)slide, mmapSize);
+		LOADER_MUNMAP((void*)slide, reservation_size);
+#if defined(GEN_64BIT) && DARLING_EMU_GUEST_ARM64
+		// A 4 KiB host can return a base that is not aligned to the guest's
+		// 16 KiB Mach-O pages. Keep the slide aligned so rounding each
+		// segment's end cannot extend it into the next guest segment.
+		slide += (base - slide) & (slide_alignment - 1);
+#endif
 
 		if (slide + mmapSize > lr->vm_addr_max)
 			lr->vm_addr_max = lr->base = slide + mmapSize;
@@ -626,6 +649,12 @@ no_slide:;
 				int maxprot = native_prot(seg->maxprot);
 				int initprot = native_prot(seg->initprot);
 				int useprot = (initprot & PROT_EXEC) ? maxprot : initprot;
+#if defined(GEN_64BIT) && DARLING_EMU_GUEST_ARM64
+				// Dynarmic fetches instructions as host data. The guest
+				// still sees the initial permissions, including X-only.
+				if (lr->emulated_arm64 && (useprot & PROT_EXEC))
+					useprot |= PROT_READ;
+#endif
 
 				// Skip zero-vmsize segments (e.g. __DWARF), __PAGEZERO or any unmapped zero-address segment
 				if (seg->vmsize == 0 || strcmp(seg->segname, "__PAGEZERO") == 0 || (seg->vmaddr == 0 && useprot == 0))
@@ -649,6 +678,10 @@ no_slide:;
 				const bool subpage_fallback = ((seg_addr & (host_ps - 1)) != 0) ||
 					((seg->filesize > 0) && (((uintptr_t)file_offset & (host_ps - 1)) != 0));
 
+#if defined(GEN_64BIT) && DARLING_EMU_GUEST_ARM64
+				if (lr->emulated_arm64)
+					emu_arm64_register_memory(seg_addr, seg_end - seg_addr, initprot);
+#endif
 				if (num_segs < sizeof(segs) / sizeof(segs[0]))
 				{
 					strncpy(segs[num_segs].segname, seg->segname, sizeof(segs[num_segs].segname) - 1);
@@ -804,7 +837,9 @@ no_slide:;
 					mldr_rewrite_tsd_reads(seg, seg_addr, useprot, host_ps);
 #endif
 
-				if (seg->fileoff == 0)
+				// Zero-fill-only segments also have fileoff == 0.
+				if (mappedHeader == NULL && seg->fileoff == 0 &&
+						(uint64_t)seg->filesize >= sizeof(header) + (uint64_t)header.sizeofcmds)
 					mappedHeader = (struct MACH_HEADER_STRUCT*) seg_addr;
 
 				if (seg->vmaddr + slide + seg->vmsize > lr->vm_addr_max)
@@ -848,7 +883,7 @@ no_slide:;
 					memcpy(&state, &thread_command_data[2], sizeof(state));
 					entryPoint = state.rip;
 				}
-#if defined(__aarch64__)
+#if defined(__aarch64__) || DARLING_EMU_GUEST_ARM64
 				else if (header.cputype == CPU_TYPE_ARM64) {
 					if (lc->cmdsize < sizeof(*lc) + 2 * sizeof(uint32_t) + sizeof(struct mldr_arm_thread_state64)) {
 						fprintf(stderr, "Truncated ARM64 LC_UNIXTHREAD command\n");
@@ -964,6 +999,7 @@ no_slide:;
 					exit(1);
 				}
 
+				lr->has_dylinker = true;
 				load(path, header.cputype, true, NULL, lr);
 
 				break;

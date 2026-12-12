@@ -191,13 +191,23 @@ void classic_SetPortBits(void *bitmap)
 	uint32_t base;
 	uint16_t row_bytes;
 
-	if (!bm || !e || e->is_color || drop_if_stale(gp, e) || !q->set_port_pixels)
+	if (!bm)
 		return;
 	base = classic_get32(bm);
 	row_bytes = classic_get16(bm + 4);
 	bounds = classic_gp_get_rect(bm + 6);
 	/* the high bit of rowBytes marks a PixMap; the BitMap of this trap has it clear, and 0x7FFF is the most a row can hold */
 	if (base == 0 || (row_bytes & 0xC000u) != 0 || row_bytes == 0)
+		return;
+	if (!e) {
+		/* a window of the Window Manager is its own record: its port takes the BitMap (or goes back to its own pixels) */
+		void *cur = q->get_port(q->ctx);
+
+		if (q->set_record_bits && classic_grafport_is_record(gp, cur))
+			q->set_record_bits(q->ctx, cur, cg_host(gp->env, base), row_bytes, &bounds);
+		return;
+	}
+	if (e->is_color || drop_if_stale(gp, e) || !q->set_port_pixels)
 		return;
 	if (!q->set_port_pixels(q->ctx, e->carbon_port, &e->pixels_cookie, cg_host(gp->env, base), row_bytes, &bounds))
 		return;

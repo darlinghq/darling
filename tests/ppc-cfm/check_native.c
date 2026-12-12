@@ -78,6 +78,14 @@ enum { QD_COUNT = sizeof qd / sizeof qd[0] };
 /* HSetVol: what it was last called with */
 static char default_dir_name[300];
 static int default_dir_calls, default_dir_vref, default_dir_dir;
+static unsigned gestalt_installs;
+static int16_t fake_new_gestalt_value(uint32_t selector, int32_t value)
+{
+	(void)selector; (void)value;
+	gestalt_installs++;
+	return 0;
+}
+
 static int fake_hsetvol(const uint8_t *name, int vref, int dir)
 {
 	memcpy(default_dir_name, name + 1, name[0]);
@@ -106,6 +114,8 @@ static cfm_native_fn fake_find(void *ctx, const char *name)
 			return qd[i].fn;
 	if (strcmp(name, "HSetVol") == 0)
 		return FN(fake_hsetvol);
+	if (strcmp(name, "NewGestaltValue") == 0)
+		return FN(fake_new_gestalt_value);
 	for (i = 0; i < CFM_TOOLBOX_CARBON_COUNT; i++)
 		if (strcmp(name, cfm_toolbox_carbon_names[i]) == 0)
 			return (cfm_native_fn)(uintptr_t)(TB_CODE + 16 * i);
@@ -155,11 +165,16 @@ static void test_init(void)
 	struct cfm_host h = fake_host();
 	static struct cfm_native n;
 	uint8_t rec[CFM_QD_CURSOR_SIZE];
-	const char *why = init_native(&n, &h, fake_find, "/Apps/Fixture");
+	const char *why;
 
+	gestalt_installs = 0;
+	why = init_native(&n, &h, fake_find, "/Apps/Fixture");
 	CHECK("every routine is found", why == NULL);
 	if (why != NULL)
 		return;
+	CHECK("the Gestalt answers of a classic program are installed", gestalt_installs == 1);
+	CHECK("the environment has the transition vectors of Mach-O function pointers, empty", n.env.vectors == &n.vectors
+		&& n.vectors.used == 0);
 	CHECK("the environment has the source, the pool and the call", n.env.qd == &n.qd && n.env.upp == &n.upp
 		&& n.env.call != NULL && n.env.guest != NULL && n.env.init_cursor != NULL && n.env.host == &h);
 	CHECK("the current port is what GetPort answers", n.qd.the_port(n.qd.ctx) == 0x0BADF00Du);
@@ -216,6 +231,14 @@ static void test_missing(void)
 		why = init_native(&n, &h, fake_find, "/Apps/Fixture");
 		CHECK("a Carbon routine that is not found is named at start", why != NULL && strstr(why, missing) != NULL
 			&& strstr(why, "InterfaceLib") != NULL);
+	}
+	missing = "NewGestaltValue";
+	h = fake_host();
+	{
+		const char *why = init_native(&n, &h, fake_find, "/Apps/Fixture");
+
+		CHECK("a Gestalt installer that is not found is named at start", why != NULL && strstr(why, missing) != NULL
+			&& strstr(why, "InterfaceLib") != NULL && pages_given == 0);
 	}
 	missing = NULL;
 	h = fake_host();

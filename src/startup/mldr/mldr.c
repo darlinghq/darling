@@ -46,6 +46,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #if DARLING_EMU_GUEST_PPC
 #include "emu/ppc/emu_ppc.h"
 #endif
+#if DARLING_EMU_GUEST_ARM64
+#include "emu/arm64/emu_arm64.h"
+#endif
 #if DARLING_EMU_COMPAT32
 #include "emu/emu_compat32.h"
 #endif
@@ -372,6 +375,10 @@ int main(int argc, char** argv, char** envp)
 	// called from main() (see the helper).
 	mldr_load_results.ptrauth_disabled = maybe_disable_ptrauth(mldr_load_results.arm64e);
 
+#if DARLING_EMU_GUEST_ARM64
+	if (mldr_load_results.emulated_arm64)
+		emu_arm64_copy_arguments(&mldr_load_results);
+#endif
 	if (mldr_load_results._32on64)
 		setup_stack32(filename, &mldr_load_results);
 	else
@@ -503,6 +510,9 @@ static void load_fat(int fd, cpu_type_t forced_arch, bool expect_dylinker, char*
 #endif
 #if DARLING_EMU_GUEST_I386 && !defined(__x86_64__)
 		CPU_TYPE_X86,
+#endif
+#if DARLING_EMU_GUEST_ARM64
+		CPU_TYPE_ARM64,
 #endif
 #if DARLING_EMU_GUEST_PPC
 		CPU_TYPE_POWERPC,
@@ -978,6 +988,11 @@ static void ensure_top_range_free(struct load_results* lr, bool is_64_bit, unsig
 	if (mldr_emulated32(lr))
 		return;
 #endif
+#if DARLING_EMU_GUEST_ARM64
+	// This fixed ARM64 address is separate from the x86-64 stack range.
+	if (lr->emulated_arm64)
+		return;
+#endif
 	unsigned long start = commpage_address(is_64_bit) - stack_size;
 	unsigned long length = commpage_length(is_64_bit) + stack_size;
 
@@ -1035,6 +1050,16 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
 		size = limit.rlim_cur;
 	}
 
+#if DARLING_EMU_GUEST_ARM64
+	if (lr->emulated_arm64) {
+		// The host cannot grow a stack on a Dynarmic memory callback:
+		// Linux sees the host SP. Map the guest stack to its limit and
+		// let Linux commit its anonymous pages when the guest uses them.
+		const unsigned long max_stack = 8UL * 1024 * 1024;
+		size = (limit.rlim_cur == RLIM_INFINITY) ? max_stack : limit.rlim_cur;
+		size = PAGE_ALIGN(size);
+	}
+#endif
 	ensure_top_range_free(lr, is_64_bit, size);
 
 #if DARLING_EMU_GUEST32
@@ -1047,7 +1072,13 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
 			emu_lowheap32_enable();
 	} else {
 #endif
-	commpage_setup_arch(is_64_bit, lr->emulated_x86_64);
+#if DARLING_EMU_GUEST_ARM64
+	if (lr->emulated_arm64) {
+		lr->stack_top = emu_arm64_setup_commpage();
+	} else
+#endif
+	{
+		commpage_setup_arch(is_64_bit, lr->emulated_x86_64);
 
 	// Using the default stack top would cause the stack to be placed just above the commpage
 	// and would collide with it eventually.
@@ -1057,6 +1088,7 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
 #else
 	#error Unsupported architecture
 #endif
+	}
 
 	// The personality is inherited across fork and exec, so drop whatever the
 	// previous process of this tree had; the main executable's header decides
@@ -1068,6 +1100,10 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
 		fprintf(stderr, "Failed to allocate stack of %lu bytes: %d (%s)\n", size, errno, strerror(errno));
 		exit(1);
 	}
+#if DARLING_EMU_GUEST_ARM64
+	if (lr->emulated_arm64)
+		emu_arm64_register_memory(lr->stack_top - size, size, PROT_READ | PROT_WRITE);
+#endif
 #if DARLING_EMU_GUEST32
 	}
 #endif
@@ -1276,6 +1312,10 @@ static void seal_segment(const char* name, uintptr_t address, uint64_t file_size
 
 static void start_thread(struct load_results* lr) {
 	// An emulated guest's main thread runs in the emulator backend (neither returns).
+#if DARLING_EMU_GUEST_ARM64
+	if (lr->emulated_arm64)
+		emu_arm64_start_main_thread(lr);
+#endif
 #if DARLING_EMU_GUEST_X86_64
 	if (lr->emulated_x86_64)
 		emu_start_main_thread(lr);

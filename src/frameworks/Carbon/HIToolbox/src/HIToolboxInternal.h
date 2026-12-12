@@ -168,4 +168,78 @@ bool _HIWindowsStripAtPoint(CGPoint point, CGRect* strip);
 // Puts the image (as wide as the content) in the strip of the window
 void _HIWindowDrawStrip(WindowRef window, CGImageRef image);
 
+// The classic screen (ClassicScreen.c): one window of the window system that is the program's screen, into which the
+// Window Manager paints the desk, the menu bar and its windows. Whether it is on
+Boolean _HIClassicScreenOn(void);
+// Paints the part of the screen (global coordinates) again: the desk, then the windows from the back to the front
+void _HIClassicScreenInvalidate(const Rect* global);
+// The window's port changed in the part (global coordinates, in its content): that part, and the windows in front of it
+void _HIClassicScreenWindowDrew(WindowRef window, const Rect* global);
+// Paints all of the screen again when its pixels changed under it (each time through the event loop)
+void _HIClassicScreenCheck(void);
+// The frame that the Window Manager draws around a window of the classic screen: the standard window definitions of Inside
+// Macintosh volume I (Window Manager, "Window Definition IDs")
+enum
+{
+	kHIClassicFrameNone = 0,      // no frame (the content is all of the window)
+	kHIClassicFrameDocument,      // documentProc and its variants: a title bar, a one-pixel outline and a shadow
+	kHIClassicFrameRounded,       // rDocProc: a title bar and rounded corners, the whole title bar inverted when active
+	kHIClassicFrameDBox,          // dBoxProc: a double border
+	kHIClassicFramePlain,         // plainDBox: a one-pixel outline
+	kHIClassicFrameAltDBox,       // altDBoxProc: a one-pixel outline and a two-pixel shadow
+};
+struct HIClassicFrame
+{
+	UInt8 kind;
+	bool goAway;       // a close box
+	bool zoom;         // a zoom box
+	bool grow;         // a size box in the content's bottom right corner
+	short diameter;    // kHIClassicFrameRounded: the diameter of the corners
+};
+// How far the structure reaches past the content on each side (top, left, bottom, right)
+Rect _HIClassicFrameInsets(const struct HIClassicFrame* frame);
+// The title bar (the outline around it included), the close box (inGoAway), the zoom box (inZoomIn) or the size box (inGrow) of
+// a window whose content is at content (global); an empty rectangle when the window has none
+Rect _HIClassicFramePart(const struct HIClassicFrame* frame, const Rect* content, WindowPartCode part);
+// What part of a window of the frame the global point is in (FindWindow): inContent, inDrag, inGrow, inGoAway, inZoomIn or
+// inZoomOut (zoomed says the window is in its standard state), or inDesk for the rest of its structure and outside it. The
+// boxes are parts only of the active window (Inside Macintosh volume I, FindWindow).
+WindowPartCode _HIClassicFrameHit(const struct HIClassicFrame* frame, const Rect* content, bool active, bool zoomed, Point where);
+// For the tracking of the Window Manager on the classic screen: inverts the pixels of r (a box while the button is down in it),
+// and draws or takes away (it is its own inverse) a dotted gray outline of r, with a line along titleRow, scrollColumn and
+// scrollRow (-1: none), as the outlines of DragWindow and GrowWindow
+void _HIClassicScreenInvert(const Rect* r);
+void _HIClassicScreenGrayOutline(const Rect* r, short titleRow, short scrollColumn, short scrollRow);
+
+// For the Menu Manager on the classic screen. The menu bar: its picture (32-bit pixels, B, G, R and A in memory, width by height),
+// which the screen shows along its top from now on, and in every painting of it; NULL takes it away.
+void _HIClassicScreenSetMenuBar(const void* pixels, size_t width, size_t height, size_t rowBytes);
+// Puts a picture (as the menu bar's) at r, global: dark pixels are black, light ones white (colours at 16 and 32 bits)
+void _HIClassicScreenPutImage(const Rect* r, const void* pixels, size_t rowBytes);
+// The pixels of the screen in r, saved (a pulled-down menu saves what is behind it, Inside Macintosh volume I, Menu Manager), and
+// put back (which frees them); NULL when the screen is off
+void* _HIClassicScreenSaveBits(const Rect* r);
+void _HIClassicScreenRestoreBits(void* saved);
+// Text of the menus on the classic screen in the system font, 12 points, through QuickDraw (ClassicText.c): its width, and drawing it
+// into a Quartz context whose origin is at the top left, its left (or right) edge at x and the middle of its line at midY, in the
+// gray and alpha. False when the text has a character the system font does not have (the caller draws it as it would elsewhere).
+bool _HIClassicTextWidth(CFStringRef text, CGFloat* width);
+bool _HIClassicTextDraw(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat midY, CGFloat gray, CGFloat alpha, bool rightAligned);
+
+// A window of the screen as the painter sees it, from the back to the front (MacWindows.c)
+struct HIScreenWindow
+{
+	WindowRef window;
+	Rect content;     // global
+	Rect structure;   // global
+	CGrafPtr port;
+	bool hilited;
+	struct HIClassicFrame frame;
+	bool definition;  // the application's own window definition function draws the frame (no frame of ours)
+};
+// The window's own definition function draws the frame of the window, into the part of the screen in clip (global coordinates)
+void _HIWindowDrawWithDefinition(WindowRef window, const Rect* clip);
+// The visible windows of the screen, from the back to the front, in a list the caller frees; the count
+ItemCount _HIWindowsCopyScreenList(struct HIScreenWindow** list);
+
 #endif

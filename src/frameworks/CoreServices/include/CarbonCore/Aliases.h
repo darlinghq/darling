@@ -91,6 +91,8 @@ OSErr NewAliasMinimal(const FSSpec* target, AliasHandle* alias);
 OSErr NewAliasMinimalFromFullPath(short fullPathLength, const void* fullPath, ConstStr32Param zoneName, ConstStr31Param serverName, AliasHandle* alias);
 OSErr ResolveAlias(const FSSpec* fromFile, AliasHandle alias, FSSpec* target, Boolean* wasChanged);
 OSErr ResolveAliasFile(FSSpec *theSpec, Boolean resolveAliasChains, Boolean *targetIsFolder, Boolean *wasAliased);
+// Resolves the alias of a Finder alias file (fromFile is that file) without updating the alias record; logon is not used
+OSErr FollowFinderAlias(const FSSpec* fromFile, AliasHandle alias, Boolean logon, FSSpec* target, Boolean* wasChanged);
 OSErr ResolveAliasFileWithMountFlags(FSSpec *theSpec, Boolean resolveAliasChains, Boolean *targetIsFolder, Boolean *wasAliased, unsigned long mountFlags);
 OSErr IsAliasFile(const FSSpec *fileFSSpec, Boolean *aliasFileFlag, Boolean *folderFlag);
 #endif

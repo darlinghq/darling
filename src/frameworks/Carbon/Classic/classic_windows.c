@@ -1,24 +1,41 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2026 Lubos Dolezel */
 /* Windows in the application's own storage (classic_windows.h): NewWindow and GetNewWindow with a wStorage that is not NIL, and the calls that
-   give a window pointer back, for the launcher, which links no framework (classic_late.h). */
+   give a window pointer back, and the window definition functions of the application's 'WDEF' resources, for the launcher, which links no
+   framework (classic_late.h). */
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "classic_be.h"
 #include "classic_glue.h"
+#include "classic_grafport.h"
+#include "classic_grafport_internal.h"
+#include "classic_internal.h"
 #include "classic_late.h"
+#include "classic_mem.h"
+#include "classic_reshandle.h"
 #include "classic_windows.h"
 
 CLASSIC_LATE(void *, NewWindow, (void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away,
 	int32_t ref_con), (storage, bounds, title, visible, proc, behind, go_away, ref_con))
 CLASSIC_LATE(void *, GetNewWindow, (int16_t id, void *storage, void *behind), (id, storage, behind))
-CLASSIC_LATE_VOID(CloseWindow, (void *window), (window))
+CLASSIC_LATE(void *, NewCWindow, (void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away,
+	int32_t ref_con), (storage, bounds, title, visible, proc, behind, go_away, ref_con))
+CLASSIC_LATE(void *, GetNewCWindow, (int16_t id, void *storage, void *behind), (id, storage, behind))
 CLASSIC_LATE_VOID(DisposeWindow, (void *window), (window))
+CLASSIC_LATE_VOID(SetWindowKind, (void *window, int16_t kind), (window, kind))
+CLASSIC_LATE_VOID(SetWRefCon, (void *window, int32_t ref_con), (window, ref_con))
 CLASSIC_LATE(uint8_t, GetNextEvent, (int16_t mask, void *event), (mask, event))
 CLASSIC_LATE(uint8_t, WaitNextEvent, (int16_t mask, void *event, int32_t sleep, void *mouse_rgn), (mask, event, sleep, mouse_rgn))
 CLASSIC_LATE(void *, FrontWindow, (void), ())
 CLASSIC_LATE(int16_t, FindWindow, (uint32_t where, void *window), (where, window))
+CLASSIC_LATE(void *, GetResource, (uint32_t type, int16_t id), (type, id))
+CLASSIC_LATE_VOID(HLock, (void *h), (h))
+CLASSIC_LATE_VOID(HNoPurge, (void *h), (h))
+CLASSIC_LATE_VOID(_HISetClassicWindowDefinitions, (void *resolver), (resolver))
+CLASSIC_LATE_VOID(_HIWindowGetWMgrPort, (void *port_out), (port_out))
+CLASSIC_LATE(void *, GetGrayRgn, (void), ())
 
 enum { UPDATE_EVT = 6, ACTIVATE_EVT = 8 };
 
@@ -29,9 +46,20 @@ static void *as_storage(void *window)
 	return s ? s : window;
 }
 
+static const struct classic_alias_ops ops = { SetWindowKind, SetWRefCon };
+
 static void *register_window(void *storage, void *window)
 {
-	return classic_alias_add(storage, window);
+	void *app;
+
+	classic_alias_set_ops(&ops);
+	app = classic_alias_add(storage, window);
+
+	if (window && !app) {
+		fprintf(stderr, "classic: no memory for the table of windows in the application's storage; the window is not made\n");
+		DisposeWindow(window);
+	}
+	return app;
 }
 
 static void forget(void *window)
@@ -39,26 +67,60 @@ static void forget(void *window)
 	classic_alias_remove(window);
 }
 
+/* The storage of the window that a creator is making: the window's definition function gets its wNew message before the window is in the
+   table. NewWindow, GetNewWindow, NewCWindow and GetNewCWindow all make their window through the same resolver and definition function. */
+static void *storage_in_making;
+
+static void *making(void *storage)
+{
+	storage_in_making = storage;
+	return storage;
+}
+
+static void *made(void *storage, void *window)
+{
+	storage_in_making = NULL;
+	return register_window(storage, window);
+}
+
 void *classic_NewWindow(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con)
 {
-	return register_window(storage, NewWindow(storage, bounds, title, visible, proc, behind, go_away, ref_con));
+	return made(storage, NewWindow(making(storage), bounds, title, visible, proc, behind, go_away, ref_con));
 }
 
 void *classic_GetNewWindow(int16_t id, void *storage, void *behind)
 {
-	return register_window(storage, GetNewWindow(id, storage, behind));
+	return made(storage, GetNewWindow(id, making(storage), behind));
 }
 
+void *classic_NewCWindow(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con)
+{
+	return made(storage, NewCWindow(making(storage), bounds, title, visible, proc, behind, go_away, ref_con));
+}
+
+void *classic_GetNewCWindow(int16_t id, void *storage, void *behind)
+{
+	return made(storage, GetNewCWindow(id, making(storage), behind));
+}
+
+/* The window's definition function gets its wDispose message inside Darling's DisposeWindow and knows the window by its storage, so the
+   entry goes after the disposal. */
+static void dispose_and_forget(void *window)
+{
+	DisposeWindow(window);
+	forget(window);
+}
+
+/* Darling has no CloseWindow: its window is one record that the window system owns, so closing it is disposing of it, and the application's
+   own storage, which Darling never owned, is left as the application had it: readable, and no longer a window. */
 void classic_CloseWindow(void *window)
 {
-	forget(window);
-	CloseWindow(window);
+	dispose_and_forget(window);
 }
 
 void classic_DisposeWindow(void *window)
 {
-	forget(window);
-	DisposeWindow(window);
+	dispose_and_forget(window);
 }
 
 /* an event record: what (2 bytes), message (4 bytes), ...; an update or activate event's message is the window */
@@ -104,4 +166,148 @@ int16_t classic_FindWindow(uint32_t where, void *window)
 		classic_put32(slot, (uint32_t)(uintptr_t)as_storage((void *)(uintptr_t)classic_get32(slot)));
 	}
 	return part;
+}
+
+/* ---- The application's window definition functions ----
+
+   A window definition ID (NewWindow's procID) is 16 times the ID of the 'WDEF' resource that holds the definition function, plus a
+   variation code (Inside Macintosh volume I and Macintosh Toolbox Essentials, Window Manager, "Window Definition IDs"). The System has WDEF
+   0 (the document windows and the dialog boxes) and WDEF 1 (rDocProc, the rounded-corner windows); any other ID names a definition of the
+   application's resource chain, whose 68k code the Window Manager calls with the messages of "Defining Your Own Windows" (wDraw, wHit,
+   wCalcRgns, wNew, wDispose, wGrow, wDrawGIcon). HIToolbox has the System's definitions (MacWindows.c); for the others it asks the resolver
+   below (_HISetClassicWindowDefinitions), which loads the resource and gives a native function that calls the 68k code. Such a window is a
+   document window of the window system, which frames it itself (the definition draws no frame there); on the classic screen the Window Manager
+   calls the definition to calculate the window's regions (wCalcRgns), draw its frame (wDraw) and say what part a point is in (wHit). */
+enum { WDEF_TYPE = 0x57444546, WDEF_POOL = 8, WDEF_PROC_INFO = 0x3BB0 };
+/* (the procInfo of a window definition function, by the rules of Inside Macintosh: PowerPC System Software, Mixed Mode Manager,
+   "Procedure Information": Pascal stack, a 4-byte result, then 2-, 4-, 2- and 4-byte parameters) */
+
+static const struct classic_glue_env *wdef_env;
+static uint32_t wdef_code[WDEF_POOL];  /* the 68k address of each pool entry's definition function, 0 for unused */
+
+static int32_t wdef_call(unsigned n, int16_t var_code, void *window, int16_t message, int32_t param)
+{
+	uint32_t args[4], result = 0, port_was = 0;
+	const char *why;
+	void *storage;
+	struct classic_grafport *gp;
+	uint8_t *slot;
+
+	if (!wdef_env || !wdef_env->call68k)
+		return 0;
+	args[0] = (uint32_t)(uint16_t)var_code;
+	/* the application knows its window by its storage */
+	storage = as_storage(window);
+	if (storage == window && storage_in_making)
+		storage = storage_in_making;
+	args[1] = cg_guest(wdef_env, storage);
+	args[2] = (uint32_t)(uint16_t)message;
+	args[3] = (uint32_t)param;
+	/* thePort is the port the Window Manager made current for the definition (the Window Manager port when it draws the frame, the
+	   window's own for its regions and size box), and what it was again afterwards */
+	gp = classic_grafport_active();
+	slot = gp ? gp->the_port_slot : NULL;
+	if (slot) {
+		port_was = classic_get32(slot);
+		classic_grafport_update_slot(gp);
+	}
+	why = wdef_env->call68k(wdef_env->call_ctx, wdef_code[n], WDEF_PROC_INFO, args, NULL, 0, &result);
+	if (slot)
+		classic_put32(slot, port_was);
+	if (why)
+		fprintf(stderr, "classic: the window definition function at 0x%08x did not run: %s\n", (unsigned)wdef_code[n], why);
+	return (int32_t)result;
+}
+
+#define WDEF_THUNK(n) \
+	static int32_t wdef_thunk_##n(int16_t var_code, void *window, int16_t message, int32_t param) \
+	{ \
+		return wdef_call(n, var_code, window, message, param); \
+	}
+WDEF_THUNK(0) WDEF_THUNK(1) WDEF_THUNK(2) WDEF_THUNK(3) WDEF_THUNK(4) WDEF_THUNK(5) WDEF_THUNK(6) WDEF_THUNK(7)
+static void *const wdef_thunks[WDEF_POOL] = { (void *)wdef_thunk_0, (void *)wdef_thunk_1, (void *)wdef_thunk_2, (void *)wdef_thunk_3,
+	(void *)wdef_thunk_4, (void *)wdef_thunk_5, (void *)wdef_thunk_6, (void *)wdef_thunk_7 };
+
+/* kDocumentWindowClass of Carbon's MacWindows.h */
+enum { DOCUMENT_WINDOW_CLASS = 6 };
+
+static uint8_t wdef_resolve(int16_t proc_id, void **proc, uint32_t *cls, uint32_t *attributes)
+{
+	int16_t id = (int16_t)(proc_id >> 4);
+	void *h;
+	uint32_t code;
+	unsigned i;
+
+	*proc = NULL;
+	*cls = DOCUMENT_WINDOW_CLASS;
+	*attributes = 0;
+	if (id == 1)  /* rDocProc: the rounded-corner document window of the System, which the window system frames as a document window */
+		return 1;
+	if (id == 0 || !wdef_env)
+		return 0;
+	/* the code stays where it is while windows use it (a locked block is neither moved nor purged). With 24-bit addressing it is the
+	   copy in the application zone that the 68k code can reach (classic_reshandle.h). */
+	if (wdef_env->addr_mask) {
+		if ((h = classic24_GetResource((int32_t)WDEF_TYPE, id)) == NULL)
+			return 0;
+		classic24_HLock(h);
+	} else {
+		if ((h = GetResource(WDEF_TYPE, id)) == NULL)
+			return 0;
+		HNoPurge(h);
+		HLock(h);
+	}
+	code = classic_get32(h);  /* the master pointer, as the 68k code sees it */
+	if (wdef_env->addr_mask)
+		code &= wdef_env->addr_mask;
+	if (code == 0)
+		return 0;
+	for (i = 0; i < WDEF_POOL && wdef_code[i] != code; i++)
+		;
+	if (i == WDEF_POOL)
+		for (i = 0; i < WDEF_POOL && wdef_code[i] != 0; i++)
+			;
+	if (i == WDEF_POOL)  /* more different definition functions than the pool has thunks */
+		return 0;
+	wdef_code[i] = code;
+	*proc = wdef_thunks[i];
+	return 1;
+}
+
+/* ---- The Window Manager port and the desktop ---- */
+
+static uint8_t *low_memory;
+
+static void put_global(const char *name, void *value)
+{
+	uint32_t at;
+
+	if (low_memory && classic_lowmem_address(name, 4, &at, &(struct classic_error){ 0 }) == CLASSIC_OK)
+		classic_put32(low_memory + at, (uint32_t)(uintptr_t)value);
+}
+
+/* InitWindows: the global GrayRgn, the desktop region (Inside Macintosh volume I, Window Manager, "Summary"; MacWindows.c). The
+   Window Manager port takes memory of the application's heap, so it is made when GetWMgrPort first asks for it, and the global
+   WMgrPort names it from then on. */
+void classic_windows_init(void)
+{
+	put_global("GrayRgn", GetGrayRgn());
+}
+
+void classic_GetWMgrPort(void *port_out)
+{
+	void *port = NULL;
+
+	_HIWindowGetWMgrPort(&port);
+	put_global("WMgrPort", port);
+	put_global("GrayRgn", GetGrayRgn());
+	if (port_out)
+		classic_put32(port_out, (uint32_t)(uintptr_t)port);
+}
+
+void classic_windows_bind(const struct classic_glue_env *env, uint8_t *low)
+{
+	wdef_env = env;
+	low_memory = low;
+	_HISetClassicWindowDefinitions((void *)wdef_resolve);
 }

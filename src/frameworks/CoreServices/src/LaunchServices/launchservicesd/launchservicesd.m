@@ -60,8 +60,11 @@ int main(int argc, const char** argv)
 	g_pendingLookups = [[NSMutableArray alloc] init];
 	g_queuedEvents = [[NSMutableDictionary alloc] init];
 	
-	[LSBundle scanForBundles];
-	[LSBundle watchForBundles];
+	dispatch_sync(g_serverQueue, ^{
+		// Queue changes that occur during the initial scan.
+		[LSBundle watchForBundles];
+		[LSBundle scanForBundles];
+	});
 
 	// xpc_main(connectionCallback);
 	// Our xpc_main() isn't done yet, so we do this manually
@@ -333,6 +336,20 @@ static void dropReceiversOf(xpc_connection_t connection)
 			[g_receivers removeObject:r];
 }
 
+// LSRegisterURL accepts a directory whose name ends in .app or .service (in any case) and answers
+// kLSNotAnApplicationErr for every other item, whatever it holds: a directory with a valid application
+// Info.plist but another name, a framework or plug-in bundle, a plain directory.
+// Observed on macOS 26.7.3 and 10.14.4 with LSRegisterURL on temporary directories (see tests/src/launchservices_register_url.m).
+static BOOL hasApplicationExtension(const char* path)
+{
+	const char* name = strrchr(path, '/');
+	const char* dot;
+
+	name = name ? name + 1 : path;
+	dot = strrchr(name, '.');
+	return dot != NULL && (strcasecmp(dot, ".app") == 0 || strcasecmp(dot, ".service") == 0);
+}
+
 static void handleRegister(xpc_connection_t connection, xpc_object_t msg)
 {
 	const char* path = xpc_dictionary_get_string(msg, LSD_KEY_PATH);
@@ -343,13 +360,14 @@ static void handleRegister(xpc_connection_t connection, xpc_object_t msg)
 		err = kErrParameter;
 	else if (stat(path, &st) != 0)
 		err = kErrFileNotFound;
-	else if (!S_ISDIR(st.st_mode))
+	else if (!S_ISDIR(st.st_mode) || !hasApplicationExtension(path))
 		err = kErrNotAnApplication;
 	else
 	{
+		// A directory named like an application that holds no valid bundle (no Info.plist, no identifier) is
+		// accepted as well: nothing is registered, and the result is noErr as on macOS.
 		@autoreleasepool {
-			if (![LSBundle registerBundleAtPath:[NSString stringWithUTF8String:path]])
-				err = kErrUnknown;
+			[LSBundle registerBundleAtPath:[NSString stringWithUTF8String:path]];
 		}
 	}
 
@@ -469,6 +487,26 @@ static void handleAELookup(xpc_connection_t connection, xpc_object_t msg)
 	[p poll];
 }
 
+static void handleDesktopSnapshot(xpc_connection_t connection, xpc_object_t msg)
+{
+	xpc_object_t reply = xpc_dictionary_create_reply(msg);
+	if (!reply)
+		return;
+	@autoreleasepool {
+		NSArray* records = [LSBundle desktopApplicationRegistrations];
+		CFDataRef data = records ? CFPropertyListCreateData(NULL, (CFPropertyListRef) records,
+			kCFPropertyListBinaryFormat_v1_0, 0, NULL) : NULL;
+		if (data && CFDataGetLength(data) <= LSD_DESKTOP_MAX_BYTES)
+			xpc_dictionary_set_data(reply, LSD_KEY_DESKTOP_RECORDS, CFDataGetBytePtr(data), CFDataGetLength(data));
+		else
+			xpc_dictionary_set_int64(reply, LSD_KEY_ERR, kErrUnknown);
+		if (data)
+			CFRelease(data);
+	}
+	xpc_connection_send_message(connection, reply);
+	xpc_release(reply);
+}
+
 static void handleMessage(xpc_connection_t connection, xpc_object_t msg)
 {
 	xpc_type_t type = xpc_get_type(msg);
@@ -486,6 +524,8 @@ static void handleMessage(xpc_connection_t connection, xpc_object_t msg)
 
 		if (op != NULL && strcmp(op, LSD_OP_REGISTER) == 0)
 			handleRegister(connection, msg);
+		else if (op != NULL && strcmp(op, LSD_OP_DESKTOP_SNAPSHOT) == 0)
+			handleDesktopSnapshot(connection, msg);
 		else if (op != NULL && strcmp(op, LSD_OP_AE_CHECKIN) == 0)
 			handleAECheckIn(connection, msg);
 		else if (op != NULL && strcmp(op, LSD_OP_AE_QUEUE) == 0)

@@ -23,6 +23,8 @@ CLASSIC_LATE(uint8_t, IsValidPort, (void *port), (port))
 CLASSIC_LATE(void **, NewPixMap, (void), ())
 CLASSIC_LATE_VOID(DisposePixMap, (void **pm), (pm))
 CLASSIC_LATE_VOID(SetPortPix, (void **pm), (pm))
+/* QuickDraw (QDPorts.c): SetPortBits for a window port; the Rect is top, left, bottom, right */
+CLASSIC_LATE(uint8_t, _QDPortSetBitMap, (void *port, char *baseAddr, int16_t rowBytes, const int16_t *bounds), (port, baseAddr, rowBytes, bounds))
 CLASSIC_LATE(long, GetQDGlobalsRandomSeed, (void), ())
 CLASSIC_LATE_VOID(SetQDGlobalsRandomSeed, (long seed), (seed))
 
@@ -260,6 +262,14 @@ static int q_set_port_pixels(void *ctx, void *port, void **cookie, void *base, u
 	return 1;
 }
 
+static int q_set_record_bits(void *ctx, void *port, void *base, uint16_t row_bytes, const struct classic_qd_rect *bounds)
+{
+	int16_t r[4] = { (int16_t)bounds->top, (int16_t)bounds->left, (int16_t)bounds->bottom, (int16_t)bounds->right };
+
+	(void)ctx;
+	return _QDPortSetBitMap(port, (char *)base, (int16_t)row_bytes, r);
+}
+
 static void q_dispose_pixels(void *ctx, void *cookie)
 {
 	(void)ctx;
@@ -277,7 +287,7 @@ static const struct classic_qd_host carbon_qd = {
 	.set_text_size = q_set_text_size, .get_fore_color = q_get_fore_color, .set_fore_color = q_set_fore_color,
 	.get_back_color = q_get_back_color, .set_back_color = q_set_back_color, .get_rand_seed = q_get_rand_seed,
 	.set_rand_seed = q_set_rand_seed, .is_record = q_is_record,
-	.set_port_pixels = q_set_port_pixels, .dispose_pixels = q_dispose_pixels,
+	.set_port_pixels = q_set_port_pixels, .dispose_pixels = q_dispose_pixels, .set_record_bits = q_set_record_bits,
 };
 
 const struct classic_qd_host *classic_qd_carbon_host(void)

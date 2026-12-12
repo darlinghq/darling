@@ -12,7 +12,8 @@
 # separated by spaces: fn=<Darling function> serves the trap with a function of another name, ptrs=<field>,... names the
 # pointer fields of the record (a parameter block) an argument points at that are translated like the arguments: a
 # record with data pointers needs the hint, because a field such as ioMisc is sometimes an integer. ptrs=none says the
-# callee only uses the record's address and never reads through it, so nothing is translated.
+# callee only uses the record's address and never reads through it, so nothing is translated; a trap with more than one such argument
+# says it once for each (ptrs=none,none).
 # regs=<register>,... gives the argument registers (one per argument, the result in D0) of a trap that Multiversal defines only as
 # an opaque Executor stub, such as PostEvent.
 # sign=ok says the Darling function spells an integer of the same width with the other signedness than the classic type (a Carbon menu item
@@ -563,7 +564,7 @@ NumToString	classic	selector 0 of _Pack7 with the registers of Inside Macintosh:
 StringToNum	classic	selector 1 of _Pack7, over CarbonCore's StringToNum (classic_run.c)
 InitGraf	darling	the QuickDraw globals are the application's: classic_init.c	fn=classic_InitGraf ptrs=none
 InitFonts	darling	nothing to start in Darling (classic_init.c)	fn=classic_InitFonts
-InitWindows	darling	nothing to start in Darling (classic_init.c)	fn=classic_InitWindows
+InitWindows	darling	sets the global GrayRgn (classic_windows.c)	fn=classic_InitWindows
 InitMenus	darling	nothing to start in Darling (classic_init.c)	fn=classic_InitMenus
 InitDialogs	classic	nothing to start in Darling: the run loop pops the resume procedure and returns (classic_run.c)
 TEInit	darling	Darling's TextEdit
@@ -573,12 +574,15 @@ TESetText	darling
 TEGetText	darling
 NewWindow	darling	a window in the application's own storage (classic_windows.c)	fn=classic_NewWindow ptrs=none
 GetNewWindow	darling		fn=classic_GetNewWindow ptrs=none
+NewCWindow	darling	a color window in the application's own storage, as NewWindow (classic_windows.c)	fn=classic_NewCWindow ptrs=none
+GetNewCWindow	darling		fn=classic_GetNewCWindow ptrs=none
 ShowWindow	darling		ptrs=none
 HideWindow	darling		ptrs=none
+ShowHide	darling		ptrs=none
 SelectWindow	darling		ptrs=none
 FrontWindow	darling		fn=classic_FrontWindow ptrs=none
 DisposeWindow	darling		fn=classic_DisposeWindow ptrs=none
-CloseWindow	darling		fn=classic_CloseWindow ptrs=none
+CloseWindow	darling	Darling has no CloseWindow: the window is disposed of and the application's storage stays (classic_windows.c)	fn=classic_CloseWindow ptrs=none
 BeginUpdate	darling		ptrs=none
 EndUpdate	darling		ptrs=none
 FindWindow	darling		fn=classic_FindWindow ptrs=none
@@ -598,6 +602,16 @@ GrowWindow	darling		ptrs=none
 ZoomWindow	darling		ptrs=none
 HiliteWindow	darling		ptrs=none
 BringToFront	darling		ptrs=none
+SendBehind	darling		ptrs=none,none
+CalcVis	darling	the low-level routines of the Window Manager (MacWindows.c)	fn=_HIWindowCalcVis ptrs=none
+CalcVisBehind	darling		fn=_HIWindowCalcVisBehind ptrs=none
+PaintOne	darling		fn=_HIWindowPaintOne ptrs=none
+PaintBehind	darling		fn=_HIWindowPaintBehind ptrs=none
+ClipAbove	darling		fn=_HIWindowClipAbove ptrs=none
+SaveOld	darling		fn=_HIWindowSaveOld ptrs=none
+DrawNew	darling		fn=_HIWindowDrawNew ptrs=none
+GetWMgrPort	darling	HIToolbox's port on the main screen, also in WMgrPort (classic_windows.c)	fn=classic_GetWMgrPort ptrs=none
+TrackBox	darling		ptrs=none
 NewControl	darling	Darling's Control Manager: a ControlHandle is Carbon's ControlRef	ptrs=none
 GetNewControl	darling		ptrs=none
 DisposeControl	darling	
@@ -671,3 +685,26 @@ StandardGetFile	darling		fn=classic_sf_StandardGetFile procs=filef
 StandardPutFile	darling		fn=classic_sf_StandardPutFile
 CustomPutFile	darling		fn=classic_sf_CustomPutFile procs=dlghook,filterproc,activateproc
 CustomGetFile	darling		fn=classic_sf_CustomGetFile procs=filefilter,dlghook,filterproc,activateproc
+# The International Utilities Package (_Pack6, 0xA9ED, the selector is the word on top of the stack). Inside Macintosh: Text, Appendix D, maps
+# the Pack6 routines to the Text Utilities and Script Manager ones: the comparisons and orders are Darling's CarbonCore functions of those
+# (StringCompare.cpp, TextUtils.cpp; Mac Roman, the itl2 handle is not used), the rest is classic_pack6.c on the 'itl0', 'itl1', 'itl2' and 'itl4' resources.
+# IUCompString, IUEqualString, IUCompPString and IUEqualPString are library code of the interfaces (no trap): a 68k program carries them.
+GetIntlResource	darling	the itl resource of the one script system Darling has, Roman (resource ID 0; GUESS IU1)	fn=classic_GetIntlResource
+ClearIntlResourceCache	darling	no cache is kept, so nothing to clear	fn=classic_ClearIntlResourceCache
+IsMetric	darling	metricSys of the itl0 resource	fn=classic_IsMetric
+IUDateString	darling	classic_pack6.c: dates and times over itl0 and itl1 (IM Text, Text Utilities, DateString, TimeString, LongDateString, LongTimeString; GUESS IU2 to IU5)	fn=classic_IUDateString
+IUTimeString	darling		fn=classic_IUTimeString
+IUDatePString	darling		fn=classic_IUDatePString
+IUTimePString	darling		fn=classic_IUTimePString
+IULDateString	darling		fn=classic_IULDateString
+IULTimeString	darling		fn=classic_IULTimeString
+GetIntlResourceTable	darling	the word-break tables of itl2 and the token tables of itl4 (GUESS IU6)	fn=classic_GetIntlResourceTable
+IUMagString	darling	CompareText on Mac Roman text (CarbonCore TextOrder; GUESS IU7)	fn=classic_IUMagString
+IUMagPString	darling		fn=classic_IUMagPString
+IUMagIDString	darling	IdenticalText (CarbonCore)	fn=classic_IUMagIDString
+IUMagIDPString	darling		fn=IdenticalText
+IUScriptOrder	darling		fn=ScriptOrder
+IULangOrder	darling		fn=LanguageOrder
+IUTextOrder	darling		fn=TextOrder
+SetIntlResource	todo	IUSetIntl is obsolete (it sets 'INTL' resources, IM Text Appendix D) and the book says no more about it (GUESS IU1)
+IUMystery	todo	Multiversal's name for the undocumented selector 0x0012

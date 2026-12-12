@@ -132,6 +132,8 @@ void classic_mem_free(struct classic_mem *m)
 {
 	if (m->zone) {
 		classic_reshandles_free(&m->rh);
+		if (m->records)
+			classic_zone_free(m->records);
 		classic_zone_free(m->zone);
 		free(m->purgeable);
 		memset(m, 0, sizeof *m);
@@ -692,7 +694,9 @@ static void *rh_new_ptr(void *ctx, long size)
 	uint32_t raw, p = 0;
 
 	pthread_mutex_lock(&record_lock);
-	raw = size >= 0 ? classic_zone_new_ptr(m->zone, (int32_t)size + 12, 1) : 0;
+	raw = size >= 0 && m->records ? classic_zone_new_ptr(m->records, (int32_t)size + 12, 1) : 0;
+	if (!raw)
+		raw = size >= 0 ? classic_zone_new_ptr(m->zone, (int32_t)size + 12, 1) : 0;
 	if (raw) {
 		p = (raw + 4u + 7u) & ~7u;
 		*(uint32_t *)cg_host(m->env, p - 4u) = raw;
@@ -708,8 +712,12 @@ static void rh_dispose_ptr(void *ctx, void *p)
 	uint32_t raw = *(uint32_t *)((uint8_t *)p - 4);
 
 	pthread_mutex_lock(&record_lock);
-	classic_zone_dispose_ptr(m->zone, raw);
-	sync_zone(m);
+	if (m->records && classic_zone_owns(m->records, raw)) {
+		classic_zone_dispose_ptr(m->records, raw);
+	} else {
+		classic_zone_dispose_ptr(m->zone, raw);
+		sync_zone(m);
+	}
 	pthread_mutex_unlock(&record_lock);
 }
 
@@ -725,7 +733,7 @@ static void **rh_new_handle(void *ctx, long size)
 		classic_zone_set_flags(m->zone, h, CLASSIC_FLAG_LOCKED, CLASSIC_FLAG_LOCKED);
 	sync_zone(m);
 	pthread_mutex_unlock(&record_lock);
-	return h ? cg_host(m->env, h) : NULL;
+	return h ? (void **)cg_host(m->env, h) : NULL;
 }
 
 static long rh_set_handle_size(void *ctx, void **h, long size)
@@ -766,7 +774,7 @@ static int rh_owns(void *ctx, const void *p)
 {
 	struct classic_mem *m = ctx;
 
-	return classic_zone_owns(m->zone, guest(m, p));
+	return classic_zone_owns(m->zone, guest(m, p)) || (m->records && classic_zone_owns(m->records, guest(m, p)));
 }
 
 static int rh_owns_handle(void *ctx, void **h)
@@ -783,6 +791,14 @@ static long rh_handle_size(void *ctx, void **h)
 	size = classic_zone_handle_size(m->zone, guest(m, h));
 	pthread_mutex_unlock(&record_lock);
 	return size < 0 ? 0 : size;
+}
+
+int classic_mem_record_region(struct classic_mem *m, uint32_t at, uint32_t length)
+{
+	if (!m->zone || m->records || !classic_zone_init(&m->records_store, m->env, at, length, length))
+		return 0;
+	m->records = &m->records_store;
+	return 1;
 }
 
 int classic_mem_record_heap(struct classic_mem *m, struct classic_record_heap *out)

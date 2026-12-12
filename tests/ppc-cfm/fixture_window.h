@@ -4,7 +4,8 @@
    window's GrafPort; Imaging With QuickDraw, the CGrafPort and the pixel map of a port). Its main calls, from InterfaceLib,
    InitGraf(&qd.thePort), InitWindows, NewCWindow (a 400 x 200 document window with a close box and the refCon 0x1234), SetPort(window),
    GetGWorldPixMap(window), FrontWindow, GetCPixel, reads the record's fields with loads from the window pointer and WindowList
-   from low memory, writes a red pixel through the base address of the window's pixel map, and writes the 64 bytes of results
+   from low memory, writes a red pixel at the local (0, 0) through the base address, rowBytes and bounds of the window's pixel
+   map, and writes the 64 bytes of results
    to file 1 with StdCLib's write (words of the guest's big-endian order):
      0 the WindowPtr           1 the pixel map handle    2 its master pointer       3 baseAddr
      4 portRect top, left      5 portRect bottom, right  6 windowKind (16 bits)     7 visible, hilited (two bytes)
@@ -28,7 +29,7 @@ enum {
 	FXW_TITLE_AT = 272,    /* the title, a pascal string */
 	FXW_OUT_AT = 288, FXW_OUT_LEN = 64,
 	FXW_DATA_LEN = FXW_OUT_AT + 64,
-	FXW_OP_LHZ = 40,
+	FXW_OP_LHZ = 40, FXW_OP_LHA = 42, FXW_OP_ANDI = 28, FXW_XO_MULLW = 235, FXW_XO_ADD = 266,
 	FXW_WINDOW_LIST = 0x9D6,
 };
 
@@ -110,7 +111,20 @@ static size_t fx_window(uint8_t *b)
 	fxw_store(&a, 3, 11);
 	fx_emit(&a, fx_d(FX_OP_LWZ, 6, 0, FXW_WINDOW_LIST));    /* the low-memory global WindowList */
 	fxw_store(&a, 6, 12);
-	fx_emit(&a, fx_d(FX_OP_LWZ, 5, 2, FXW_OUT_AT + 12));    /* write a red pixel to (0, 0) through baseAddr */
+	/* write a red pixel to the local (0, 0) through baseAddr: the pixel at (h, v) is at baseAddr + (v - bounds.top) * rowBytes +
+	   (h - bounds.left) * 4 in a 32-bit pixel map (Imaging With QuickDraw, "The PixMap Record"), and bounds need not start at
+	   the origin of the port (the window port of a classic program describes the whole screen) */
+	fx_emit(&a, fx_d(FX_OP_LWZ, 4, 2, FXW_OUT_AT + 8));     /* the pixel map */
+	fx_emit(&a, fx_d(FX_OP_LWZ, 5, 4, 0));                  /* baseAddr */
+	fx_emit(&a, fx_d(FXW_OP_LHZ, 7, 4, 4));                 /* rowBytes without the flag bits */
+	fx_emit(&a, fx_d(FXW_OP_ANDI, 7, 7, 0x3FFF));
+	fx_emit(&a, fx_d(FXW_OP_LHA, 6, 4, 6));                 /* bounds.top * rowBytes */
+	fx_emit(&a, fx_x(FXW_XO_MULLW, 6, 6, 7));
+	fx_emit(&a, fx_d(FXW_OP_LHA, 8, 4, 8));                 /* + bounds.left * 4 */
+	fx_emit(&a, fx_x(FXW_XO_ADD, 8, 8, 8));
+	fx_emit(&a, fx_x(FXW_XO_ADD, 8, 8, 8));
+	fx_emit(&a, fx_x(FXW_XO_ADD, 6, 6, 8));
+	fx_emit(&a, fx_x(FX_XO_SUBF, 5, 6, 5));                 /* baseAddr minus that is the local (0, 0) */
 	fx_emit(&a, fx_d(FX_OP_ADDIS, 11, 0, 0x00FF));
 	fx_emit(&a, fx_d(FX_OP_STW, 11, 5, 0));
 	fxw_li(&a, 3, 0);                                       /* GetCPixel(0, 0, &rgb) */

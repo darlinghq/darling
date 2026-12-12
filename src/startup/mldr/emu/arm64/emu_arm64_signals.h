@@ -1,0 +1,68 @@
+/*
+ * Copyright (C) 2026 Lubos Dolezel
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#ifndef DARLING_MLDR_ARM64_SIGNALS_H
+#define DARLING_MLDR_ARM64_SIGNALS_H
+
+#include <signal.h>
+#include <stdatomic.h>
+#include <stdint.h>
+#include "emu_arm64_backend.h"
+
+struct emu_arm64_vm;
+
+// Linux AArch64 LP64 UAPI. The host has a different ucontext and mcontext.
+struct emu_arm64_sigstack {
+	uint64_t base;
+	uint32_t flags;
+	uint32_t pad;
+	uint64_t size;
+};
+
+struct emu_arm64_sigaction {
+	uint64_t handler;
+	uint32_t flags;
+	uint32_t pad;
+	uint64_t restorer;
+	uint64_t mask;
+};
+
+struct emu_arm64_signals {
+	struct emu_arm64_sigstack stack;
+	struct darling_emu_arm64* cpu;
+	void (*interrupt)(struct darling_emu_arm64*);
+	uint64_t mask;
+	_Atomic uint64_t captured;
+	siginfo_t pending[64];
+};
+
+void emu_arm64_signal_adopt(struct emu_arm64_signals* thread);
+long emu_arm64_signal_exec(struct emu_arm64_signals* thread, const char* path,
+	char* const argv[], char* const envp[]);
+bool emu_arm64_signal_fork_lock(void);
+void emu_arm64_signal_fork_finish(struct emu_arm64_signals* thread, bool child);
+bool emu_arm64_signal_set_mask(struct emu_arm64_signals* thread, uint64_t mask);
+long emu_arm64_signal_procmask(struct emu_arm64_vm* vm, struct emu_arm64_signals* thread,
+	int how, uintptr_t new_mask, uintptr_t old_mask, size_t mask_size);
+long emu_arm64_signal_action(struct emu_arm64_vm* vm, int signum, uintptr_t new_action,
+	uintptr_t old_action, size_t mask_size);
+long emu_arm64_signal_pending_mask(struct emu_arm64_vm* vm, struct emu_arm64_signals* thread,
+	uintptr_t address, size_t size);
+bool emu_arm64_signal_pending(struct emu_arm64_signals* thread, siginfo_t* info);
+bool emu_arm64_signal_get_action(int signum, struct emu_arm64_sigaction* action);
+// On success the guest mask stays temporary and the caller enters the handler.
+long emu_arm64_signal_suspend(struct emu_arm64_vm* vm, struct emu_arm64_signals* thread,
+	uintptr_t mask_address, size_t mask_size, struct emu_arm64_sigaction* action, siginfo_t* info);
+void emu_arm64_signal_fatal(int signum) __attribute__((noreturn));
+
+long emu_arm64_signal_stack(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* stack,
+	uintptr_t sp, uintptr_t new_stack, uintptr_t old_stack);
+bool emu_arm64_signal_frame(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* stack,
+	struct darling_emu_arm64_state* state, const struct emu_arm64_sigaction* action,
+	const siginfo_t* info, uint64_t mask, uintptr_t default_restorer);
+bool emu_arm64_signal_restore(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* stack,
+	struct darling_emu_arm64_state* state, uint64_t* mask);
+
+#endif

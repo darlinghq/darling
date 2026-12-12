@@ -312,6 +312,16 @@ static void unloadseg_edges(struct sc *s)
 		&& s->err.status == CLASSIC_ERR_RESOURCE && strstr(s->err.message, "not a jump table entry"));
 }
 
+/* UnloadSeg of the address of a routine in a loaded segment's code, not of its jump table entry (what a routine gets for another
+   routine of its own segment): the Segment Manager documents only the entry; nothing is unloaded, and the call returns. */
+static void unloadseg_code_address(struct sc *s)
+{
+	call_entry(s, E_SEG3A);
+	unload_from_app(s, s->seg_at[3] + 4 + 4);
+	CHECK("UnloadSeg of an address in a loaded segment's code returns and unloads nothing", returned(s) && regs_kept(s) && s->releases == 0
+		&& entry_jumps_to(s, E_SEG3A, s->seg_at[3] + 4) && entry_jumps_to(s, E_SEG3B, s->seg_at[3] + 4 + 4));
+}
+
 /* A loaded entry that somebody changed to jump outside its segment: UnloadSeg cannot compute its offset, refuses, and the entries
    before it, which are fine, stay loaded too (the table is checked before it is written). */
 static void unloadseg_atomic(struct sc *s)
@@ -468,7 +478,7 @@ static void hw_priv_refuses(struct sc *s)
 
 static void (*const scenarios[])(struct sc *) = {
 	loadseg_through_jump_table, loadseg_each_segment, curjtoffset_is_read,
-	unloadseg_restores, unloadseg_edges, unloadseg_atomic, unloadseg_from_inside,
+	unloadseg_restores, unloadseg_edges, unloadseg_code_address, unloadseg_atomic, unloadseg_from_inside,
 	refuse_cfm68k, refuse_far_short, refuse_missing, refuse_offset, refuse_two_entries_atomic, refuse_keeps_loaded_segment,
 	getappparms, getappparms_clamps_the_name, exit_to_shell, hw_priv, hw_priv_refuses,
 };

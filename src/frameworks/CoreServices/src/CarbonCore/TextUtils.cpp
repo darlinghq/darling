@@ -205,6 +205,66 @@ short IdenticalText(const void* aPtr, const void* bPtr, short aLen, short bLen, 
 	}
 	return 0;
 }
+// The classes of Mac Roman bytes for word selection: letters and digits make words, a run of spaces and tabs is one word,
+// and every other byte is a word of its own
+enum WordClass { kWordLetter, kWordSpace, kWordOther };
+
+static WordClass wordClass(unsigned char c)
+{
+	if ((c >= '0' && c <= '9') || macRomanUpper(c) != c || macRomanLower(c) != c || c == 0xA7 /* sharp s */)
+		return kWordLetter;
+	if (c == ' ' || c == '\t')
+		return kWordSpace;
+	return kWordOther;
+}
+
+// Whether a word ends between offset - 1 and offset. With lineBreaks (the line-break table, nbreaks -1) a word takes the spaces
+// that follow it, as a line keeps the spaces that end it.
+static bool wordBoundary(const unsigned char* text, long len, long offset, bool lineBreaks)
+{
+	if (offset <= 0 || offset >= len)
+		return true;
+
+	WordClass before = wordClass(text[offset - 1]), after = wordClass(text[offset]);
+
+	if (lineBreaks)
+		return before == kWordSpace && after != kWordSpace;
+	if (before != after)
+		return true;
+	return before == kWordOther;
+}
+
+// The word around a character: the one at offset (leadingEdge), else the one before it. A custom break table is not read: the
+// default rules of the Roman script system serve every table (GUESS).
+void FindWordBreaks(Ptr textPtr, short textLength, short offset, Boolean leadingEdge, BreakTablePtr breaks, OffsetTable offsets,
+	ScriptCode script)
+{
+	(void) script;
+	if (!offsets)
+		return;
+	memset(offsets, 0, sizeof(OffsetTable));
+
+	const unsigned char* text = (const unsigned char*) textPtr;
+	long len = textPtr && textLength > 0 ? textLength : 0;
+	long at = offset < 0 ? 0 : (offset > len ? len : offset);
+	bool lineBreaks = breaks == (BreakTablePtr) -1;
+
+	// No character there: an empty word at the offset
+	if ((leadingEdge && at >= len) || (!leadingEdge && at <= 0))
+	{
+		offsets[0].offFirst = offsets[0].offSecond = (short) at;
+		return;
+	}
+
+	long ch = leadingEdge ? at : at - 1, first = ch, second = ch + 1;
+
+	while (!wordBoundary(text, len, first, lineBreaks))
+		first--;
+	while (!wordBoundary(text, len, second, lineBreaks))
+		second++;
+	offsets[0].offFirst = (short) first;
+	offsets[0].offSecond = (short) second;
+}
 #endif
 
 // Finds ptr1 (len1 bytes) from offset on, or with ptr1 nil takes len1 bytes at offset (len1 < 0: up to

@@ -89,6 +89,9 @@ void Get1IndType(ResType* type, ResourceIndex index);
 
 void SetResLoad(Boolean load);
 Boolean LMGetResLoad(void);
+void LMSetResLoad(Boolean value);
+// The reference number of the System file's resource map: kSystemResFile, the number that stands for the System file
+SInt16 LMGetSysMap(void);
 void LMSetResErr(SInt16 value);
 
 ResourceCount CountResources(ResType type);

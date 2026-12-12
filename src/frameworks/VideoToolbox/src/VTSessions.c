@@ -604,7 +604,7 @@ static void convert_yuv420_to_rgb32(struct OpaqueVTDecompressionSession *session
 // Allocates the pixel buffer a decoded frame is written into, with its base address locked. The buffer is
 // IOSurface-backed, so that consumers such as Metal and OpenGL can use it without a copy. When the
 // IOSurface cannot be created or locked, the frame is not dropped: the buffer is plain memory instead, and
-// only a consumer that needs the IOSurface fails later (for Metal: kCVReturnPixelBufferNotMetalCompatible).
+// only a consumer that needs the IOSurface fails later (for Metal: kCVReturnError).
 // That is reported once per session, so that a stream of frames does not flood the log.
 static OSStatus create_locked_decode_buffer(
 	struct OpaqueVTDecompressionSession *session,

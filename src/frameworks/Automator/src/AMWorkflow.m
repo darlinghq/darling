@@ -22,6 +22,44 @@
 
 @implementation AMWorkflow
 
+@synthesize fileURL = _fileURL;
+
+static NSError *AMWorkflowUnsupportedError(void)
+{
+    return [NSError errorWithDomain: NSCocoaErrorDomain code: NSFeatureUnsupportedError userInfo: nil];
+}
+
+- (void)dealloc
+{
+    [_fileURL release];
+    [super dealloc];
+}
+
+- (instancetype)initWithContentsOfURL:(NSURL *)fileURL error:(NSError **)outError
+{
+    if (outError != NULL)
+        *outError = AMWorkflowUnsupportedError();
+    [self release];
+    return nil;
+}
+
+- (BOOL)writeToURL:(NSURL *)fileURL error:(NSError **)outError
+{
+    if (outError != NULL)
+        *outError = AMWorkflowUnsupportedError();
+    return NO;
+}
+
+- (NSArray *)actions
+{
+    return @[];
+}
+
+- (NSArray *)loadingErrors
+{
+    return nil;
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

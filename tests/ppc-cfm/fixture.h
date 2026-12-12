@@ -23,7 +23,7 @@ enum {
 	FX_HELLO_CODE_LEN = 96, FX_HELLO_DATA_LEN = 32, FX_HELLO_LOADER_LEN = 120, FX_HELLO_STRINGS = 104,
 	FX_HELLO_DATA_AT = FX_CODE_AT + FX_HELLO_CODE_LEN,
 	FX_HELLO_LEN = FX_HELLO_DATA_AT + FX_HELLO_DATA_LEN + FX_HELLO_LOADER_LEN,
-	FX_MAX = 1536,  /* the size of the largest fixture, rounded up */
+	FX_MAX = 2560,  /* the size of the largest fixture, rounded up */
 	/* lifecycle and init-fails: code is three routines of 96 bytes, data is 48 bytes, the loader is 128 */
 	FX_LC_CODE_LEN = 288, FX_LC_DATA_LEN = 48, FX_LC_LOADER_LEN = 128, FX_LC_STRINGS = 108,
 	FX_LC_LEN = FX_CODE_AT + FX_LC_CODE_LEN + FX_LC_DATA_LEN + FX_LC_LOADER_LEN,
@@ -136,12 +136,13 @@ static int fx_names(uint8_t *ld, uint32_t strings_at, const char *lib, const cha
 
 /* A PEF application that calls imports through TOC slots: code of code_words words (padded to 8 bytes), a data section of
    data_len bytes whose first 8 bytes are main's transition vector and whose slots from +8 take the imports, in the order
-   of names. All but the last name come from InterfaceLib, the last from StdCLib. The relocations make the vector
+   of names. All but the last name come from InterfaceLib (fx_import_app_from: from the library lib), the last from StdCLib. The relocations make the vector
    {code, data} (RelocTVector8) and each slot the next import (RelocSmByImport). Returns the length, 0 if it does not fit
    cap bytes; *data is the data section, for the caller to fill beyond the vector and the slots. */
-static inline size_t fx_import_app(uint8_t *b, size_t cap, const uint32_t *code, unsigned code_words, uint32_t data_len,
-	const char *const *names, unsigned imports, uint8_t **data)
+static inline size_t fx_import_app_from(uint8_t *b, size_t cap, const char *lib, const uint32_t *code, unsigned code_words,
+	uint32_t data_len, const char *const *names, unsigned imports, uint8_t **data)
 {
+	uint32_t lib_len = (uint32_t)strlen(lib) + 1;
 	enum { LOADER_HEADER = 56, LIBS = 2 };
 	uint32_t code_len = (4 * code_words + 7) & ~7u, data_at = FX_CODE_AT + code_len, loader_at = data_at + data_len;
 	uint32_t relocs = 1 + imports, strings_at = LOADER_HEADER + 24 * LIBS + 4 * imports + 12 + 2 * relocs;
@@ -151,7 +152,7 @@ static inline size_t fx_import_app(uint8_t *b, size_t cap, const uint32_t *code,
 
 	for (i = 0; i < imports; i++)
 		names_len += (uint32_t)strlen(names[i]) + 1;
-	loader_len = strings_at + 13 + 8 + names_len;
+	loader_len = strings_at + lib_len + 8 + names_len;
 	if (loader_at + loader_len > cap)
 		return 0;
 	memset(b, 0, loader_at + loader_len);
@@ -171,14 +172,14 @@ static inline size_t fx_import_app(uint8_t *b, size_t cap, const uint32_t *code,
 	fx_put32(ld + 32, 1);
 	fx_put32(ld + 36, LOADER_HEADER + 24 * LIBS + 4 * imports + 12);
 	fx_put32(ld + 40, strings_at);
-	fx_put32(ld + LOADER_HEADER + 0, 0);  /* InterfaceLib at the start of the strings */
+	fx_put32(ld + LOADER_HEADER + 0, 0);  /* lib at the start of the strings */
 	fx_put32(ld + LOADER_HEADER + 12, imports - 1);
-	fx_put32(ld + LOADER_HEADER + 24, 13);  /* StdCLib after it */
+	fx_put32(ld + LOADER_HEADER + 24, lib_len);  /* StdCLib after it */
 	fx_put32(ld + LOADER_HEADER + 24 + 12, 1);
 	fx_put32(ld + LOADER_HEADER + 24 + 16, imports - 1);
-	memcpy(ld + strings_at, "InterfaceLib", 13);
-	memcpy(ld + strings_at + 13, "StdCLib", 8);
-	for (name_at = 21, i = 0; i < imports; i++) {
+	memcpy(ld + strings_at, lib, lib_len);
+	memcpy(ld + strings_at + lib_len, "StdCLib", 8);
+	for (name_at = lib_len + 8, i = 0; i < imports; i++) {
 		fx_put32(ld + LOADER_HEADER + 24 * LIBS + 4 * i, 0x02000000u | name_at);
 		memcpy(ld + strings_at + name_at, names[i], strlen(names[i]) + 1);
 		name_at += (uint32_t)strlen(names[i]) + 1;
@@ -189,6 +190,12 @@ static inline size_t fx_import_app(uint8_t *b, size_t cap, const uint32_t *code,
 	for (i = 0; i < imports; i++)
 		fx_put16(rh + 14 + 2 * i, (uint16_t)(0x6000 + i));  /* RelocSmByImport i, the next TOC slot */
 	return loader_at + loader_len;
+}
+
+static inline size_t fx_import_app(uint8_t *b, size_t cap, const uint32_t *code, unsigned code_words, uint32_t data_len,
+	const char *const *names, unsigned imports, uint8_t **data)
+{
+	return fx_import_app_from(b, cap, "InterfaceLib", code, code_words, data_len, names, imports, data);
 }
 
 /* hello and its variants. Section 1 (data): +0 the transition vector of main {0, 0}, +8 a TOC slot for the

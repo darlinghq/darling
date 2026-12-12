@@ -12,6 +12,7 @@
 #include "cfm_mixedmode.h"
 #include "cfm_qd.h"
 #include "cfm_toolbox.h"
+#include "cfm_vectors.h"
 
 enum { CFM_BRIDGE_ARGS = CFM_INVOKE_ARGS };  /* r3 to r10: a bridge routine sees what a cfm_invoke passes */
 
@@ -41,6 +42,9 @@ struct cfm_bridge_env {
 	uint32_t *the_port_at;
 	/* The host that resolved the imports: an adapter (cfm_adapt.h) looks up the Mach-O function it calls through it. */
 	const struct cfm_host *host;
+	/* The transition vectors of the Mach-O function pointers that a routine gives to PEF code (cfm_vectors.h); NULL in an environment
+	   without them, where such a routine refuses */
+	struct cfm_vectors *vectors;
 	/* Darling's Carbon, for the classic calls that map onto it (cfm_toolbox.h); NULL in an environment without them */
 	const struct cfm_toolbox_source *tb;
 	/* The classic layer's state for the classic-only calls (Classic/classic_toolbox.h): the process's one, or a test's; NULL in an

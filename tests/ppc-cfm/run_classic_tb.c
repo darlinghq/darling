@@ -66,7 +66,8 @@ static int resolve(const char *name, uint32_t size, uint32_t *address)
 	return 0;
 }
 
-/* The Carbon routines the fake has, by the code address it gives out: CODE_BASE + 16 * index into this list */
+/* The Carbon routines the fake has, by the code address it gives out: CODE_BASE + 16 * index into this list. Like a real host
+   (cfm_native.c binds the names of cfm_toolbox_carbon_names at start and finds no other), it has only the names of that list. */
 static char carbon_names[64][40];
 static unsigned ncarbon;
 
@@ -75,6 +76,10 @@ static int fake_carbon_find(void *ctx, const char *name, uint32_t *address)
 	unsigned i;
 
 	(void)ctx;
+	for (i = 0; i < CFM_TOOLBOX_CARBON_COUNT && strcmp(cfm_toolbox_carbon_names[i], name) != 0; i++)
+		;
+	if (i == CFM_TOOLBOX_CARBON_COUNT)
+		return 0;
 	for (i = 0; i < ncarbon; i++)
 		if (strcmp(carbon_names[i], name) == 0) {
 			*address = CODE_BASE + 16 * i;
@@ -555,13 +560,13 @@ static void scenario_windows(void)
 	if (!ran_or_report("window manager", RUN(c, NULL, NULL, -1)))
 		return;
 	for (i = 0; i < ncalls && i < 256; i++) {
-		set_vis += strcmp(calls[i].name, "SetPortVisibleRegion") == 0;
-		inval += strcmp(calls[i].name, "InvalWindowRgn") == 0 || strcmp(calls[i].name, "InvalWindowRect") == 0;
+		set_vis += strcmp(calls[i].name, "_HIWindowCalcVis") == 0 || strcmp(calls[i].name, "_HIWindowCalcVisBehind") == 0;
+		inval += strcmp(calls[i].name, "_HIWindowPaintOne") == 0 || strcmp(calls[i].name, "_HIWindowPaintBehind") == 0;
 		gworlds += strcmp(calls[i].name, "NewGWorld") == 0;
 	}
 	CHECK("LMGetWindowList is the front window, and WindowList in the window holds it", res(0) == 0x50000000u && classic_get32(lowmem + 0x9D6) == 0x50000000u);
-	CHECK("CalcVis and CalcVisBehind set the visible regions: one for the window, three for it and the two behind it", set_vis == 4);
-	CHECK("PaintOne and PaintBehind invalidate the visible windows' content: one, then the two visible windows", inval == 3);
+	CHECK("CalcVis and CalcVisBehind are HIToolbox's low-level routines", set_vis == 2);
+	CHECK("PaintOne and PaintBehind are HIToolbox's low-level routines", inval == 2);
 	CHECK("GetWMgrPort makes the port once (a graphics world), stores it through the pointer and in WMgrPort", gworlds == 1 && u32(0) == 0x60000000u
 		&& u32(4) == 0x60000000u && classic_get32(lowmem + 0x9DE) == 0x60000000u);
 }
