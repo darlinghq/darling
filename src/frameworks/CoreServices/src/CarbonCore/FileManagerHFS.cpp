@@ -1595,7 +1595,15 @@ OSErr PBGetFCBInfoSync(FCBPBPtr paramBlock)
 	}
 	ForkSnapshot snapshot;
 	if (!forkSnapshotForRefNum(refNum, &snapshot))
-		return paramBlock->ioResult = rfNumErr;
+	{
+		// not a fork of the File Manager: a resource file open in the Resource Manager is an access path too
+		snapshot = ForkSnapshot();
+		if (!_ResourceFileForRefNum(refNum, &snapshot.path, &snapshot.resourceFork, &snapshot.permissions))
+			return paramBlock->ioResult = rfNumErr;
+		struct stat rst;
+		if (::stat(snapshot.path.c_str(), &rst) == 0)
+			snapshot.logicalSize = rst.st_size;
+	}
 	struct stat st;
 	if (::stat(snapshot.path.c_str(), &st) != 0)
 		return paramBlock->ioResult = osErrFromErrno(errno);

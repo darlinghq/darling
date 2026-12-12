@@ -74,6 +74,8 @@ struct ForkSnapshot
 	SInt64 logicalSize;
 };
 bool forkSnapshotForRefNum(FSIORefNum refNum, ForkSnapshot* out);
+// The file of an open resource file (Resources.cpp), by the Resource Manager's reference number, for the calls that describe access paths
+bool _ResourceFileForRefNum(short refNum, std::string* path, bool* resourceFork, SInt8* permissions);
 std::vector<FSIORefNum> openForkRefNums();
 int openForkDescriptor(FSIORefNum refNum);
 
