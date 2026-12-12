@@ -45,7 +45,8 @@ extern "C" __attribute__((visibility("default"))) void darwin_ppc_run(uintptr_t 
 		abort();
 	g_base = base;
 	// Dolphin interprets a block's first N runs before translating it (default 3), so a guest that runs
-	// each block once never executes JIT code. DARWIN_PPC_INTERPRETED_HITS overrides it (tests use 0).
+	// each block once never executes JIT code. DARWIN_PPC_INTERPRETED_HITS overrides it (tests use 0). Mirrored by
+	// ApplyInterpretedHitsOverride in src/startup/mldr/emu/ppc/backend/darling_ppc.cpp; keep the two in step.
 	if (const char* hits = getenv("DARWIN_PPC_INTERPRETED_HITS"))
 	{
 		char* end = nullptr;
