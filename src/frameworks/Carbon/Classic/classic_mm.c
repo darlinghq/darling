@@ -63,7 +63,7 @@ enum classic_mm_status classic_mm_resolve(cfm_rd_read read, void *ctx, uint32_t 
 	struct cfm_rd_record r;
 	struct classic_mm_target t, first, vec;
 	unsigned n, known = 0, n68 = 0, nvec = 0;
-	uint32_t word;
+	uint32_t word, proc;
 	int rc, is_vector;
 
 	/* not a RoutineDescriptor (or not readable: the engine faults on the call itself): a classic 68k pointer, RT 6-5, 6-6 */
@@ -79,7 +79,9 @@ enum classic_mm_status classic_mm_resolve(cfm_rd_read read, void *ctx, uint32_t 
 		known++;
 		if (r.isa != CFM_ISA_M68K)
 			continue;
-		if ((st = classify(read, ctx, addr_mask, r.proc, &t, &is_vector)) != CLASSIC_MM_OK)
+		/* kProcDescriptorIsRelative: procDescriptor is an offset from the start of the descriptor (PPC System Software, Routine Flags) */
+		proc = (r.flags & CFM_RD_FLAG_PROC_IS_RELATIVE) ? upp + r.proc : r.proc;
+		if ((st = classify(read, ctx, addr_mask, proc, &t, &is_vector)) != CLASSIC_MM_OK)
 			return st;
 		t.proc_info = r.proc_info;
 		if (n68++ == 0)

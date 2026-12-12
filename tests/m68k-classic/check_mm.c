@@ -260,6 +260,29 @@ static void check_resolve(void)
 		&& t.pc == CODE && t.a1 == VEC4 + 4 && t.cframe == 1);
 	CHECK("and, without the mask, plain code at the flagged address", classic_mm_resolve(g_read, NULL, 0, DESC, &t) == CLASSIC_MM_OK
 		&& is_plain(&t, VEC4 | 0x80000000u));
+
+	/* kProcDescriptorIsRelative (routineFlags 0x01): procDescriptor is an offset from the descriptor, so the same record resolves as code or as a vector */
+	desc(1, (const uint8_t[]){ 0 }, (const uint32_t[]){ VEC4 - DESC });
+	gput(DESC + 12 + CFM_RD_RECORD_FLAGS, 2, CFM_RD_FLAG_PROC_IS_RELATIVE);
+	t = keep;
+	CHECK("a relative procDescriptor that lands on a registered vector is that vector", classic_mm_resolve(g_read, NULL, 0, DESC, &t) == CLASSIC_MM_OK
+		&& t.pc == CODE && t.a1 == VEC4 + 4 && t.cframe == 1);
+	desc(1, (const uint8_t[]){ 0 }, (const uint32_t[]){ CODE + 0x20 - DESC });
+	gput(DESC + 12 + CFM_RD_RECORD_FLAGS, 2, CFM_RD_FLAG_PROC_IS_RELATIVE);
+	CHECK("a relative procDescriptor that lands on other memory is classic code there", classic_mm_resolve(g_read, NULL, 0, DESC, &t) == CLASSIC_MM_OK
+		&& is_plain(&t, CODE + 0x20));
+	/* a fat descriptor (RT 7-5, 7-6): the CFM-68K record is the second and is the relative one, the first is classic code at an absolute address */
+	desc(2, (const uint8_t[]){ 0, 0 }, (const uint32_t[]){ CODE, VEC4 - DESC });
+	gput(DESC + 12 + CFM_RD_RECORD + CFM_RD_RECORD_FLAGS, 2, CFM_RD_FLAG_PROC_IS_RELATIVE);
+	t = keep;
+	CHECK("a relative CFM-68K record that is not the first of a fat descriptor is the vector", classic_mm_resolve(g_read, NULL, 0, DESC, &t) == CLASSIC_MM_OK
+		&& t.pc == CODE && t.a1 == VEC4 + 4 && t.cframe == 1);
+	desc(1, (const uint8_t[]){ 0 }, (const uint32_t[]){ 0x40 });
+	gput(DESC + 12 + CFM_RD_RECORD_FLAGS, 2, 0x04);
+	CHECK("without the flag (kUseNativeISA only) an offset is an absolute address", classic_mm_resolve(g_read, NULL, 0, DESC, &t) == CLASSIC_MM_OK
+		&& is_plain(&t, 0x40));
+	gput(DESC + 12 + CFM_RD_RECORD_FLAGS, 2, 0x05);
+	CHECK("with the flag among others it is relative", classic_mm_resolve(g_read, NULL, 0, DESC, &t) == CLASSIC_MM_OK && is_plain(&t, DESC + 0x40));
 	desc(1, (const uint8_t[]){ 0 }, (const uint32_t[]){ VEC_HALF | 0x80000000u });
 	CHECK("a flagged half-prepared vector is refused through the mask", classic_mm_resolve(g_read, NULL, 0x00FFFFFFu, DESC, &t) == CLASSIC_MM_ERR_HALF_PREPARED);
 

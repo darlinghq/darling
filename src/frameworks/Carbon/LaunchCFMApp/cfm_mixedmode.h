@@ -83,6 +83,7 @@ enum {
 	CFM_RD_HEADER = 12, CFM_RD_RECORD = 20,
 	CFM_RD_COUNT_AT = 10,
 	CFM_RD_RECORD_PROCINFO = 0, CFM_RD_RECORD_ISA = 5, CFM_RD_RECORD_FLAGS = 6, CFM_RD_RECORD_PROC = 8,
+	CFM_RD_FLAG_PROC_IS_RELATIVE = 0x01,        /* routineFlags: kProcDescriptorIsRelative, procDescriptor is an offset from the descriptor (PPC System Software, Routine Flags) */
 	CFM_RD_MAX_RECORDS = 8,                     /* the records looked at; the rest are ignored */
 };
 
