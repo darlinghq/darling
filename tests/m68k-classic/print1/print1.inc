@@ -14,6 +14,9 @@
 	.set _Unimplemented, 0xA89F
 	.set _FrameRect, 0xA8A1
 	.set _PaintRect, 0xA8A2
+	.set _MoveTo, 0xA893
+	.set _LineTo, 0xA891
+	.set _CopyBits, 0xA8EC
 
 	.set SEL_PrOpen, 0xC8000000
 	.set SEL_PrClose, 0xD0000000
@@ -37,7 +40,9 @@
 	.set G_PB, -384			| an HFS parameter block, 128 bytes
 	.set G_HPRINT, -388		| the THPrint
 	.set G_PORT, -392		| the printing port
-	.set BELOW_A5, 392
+	.set G_BITMAP, -406		| a BitMap, 14 bytes
+	.set G_PIXELS, -1590		| the pixels of the BitMap: 16 rows of 74 bytes
+	.set BELOW_A5, 1590
 	.set ABOVE_A5, JT_OFFSET + JT_LENGTH
 
 | The result record, written big-endian to the file PRT1.result.
