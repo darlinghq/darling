@@ -8,6 +8,18 @@ extern void *mmap(void *addr, unsigned long len, int prot, int flags, int fd, lo
 extern int munmap(void *addr, unsigned long len);
 extern int mprotect(void *addr, unsigned long len, int prot);
 extern int *__error(void);
+extern int getpid(void);
+extern int ioctl(int fd, unsigned long cmd, ...);
+extern int dup(int fd);
+extern int openat(int fd, const char *path, int flags, ...);
+extern int kill(int pid, int sig);
+extern int dup2(int from, int to);
+extern int fcntl(int fd, int cmd, ...);
+extern int stat(const char *path, void *st);
+extern int lstat(const char *path, void *st);
+extern int fstat(int fd, void *st);
+extern int gettimeofday(void *tv, void *tz);
+extern long pread(int fd, void *buf, unsigned long n, long off);
 extern void exit(int code);
 extern void _exit(int code);
 extern void binder(void) __asm__("_dyld_stub_bindX"); /* run.sh renames the import to the stub a lazy bind would enter */
@@ -94,6 +106,59 @@ int main(int argc, char **argv)
 		p[0] = 7;
 		if (mmap(p, 4096, 1, 0x12, fd, 1) != (void *)-1 || *__error() != 22) exit(41);
 		fin("fixed_fail: EINVAL kept\n", p[0] == 7 ? 0 : 42);
+	}
+	if (is(m, "killother") && (kill(0x7ffffff0, 9999) != -1 || *__error() != 22)) exit(42); /* an invalid signal is EINVAL before any pid policy */
+	if (is(m, "killother")) fin("killother: EPERM\n", kill(0x7ffffff0, 15) == -1 ? *__error() : 41); /* a signal for another pid is refused, whatever the pid */
+	if (is(m, "killposix")) raw(0x2000025, getpid(), 0, 0, 0, 0); /* BSD (non-POSIX) kill semantics: not forwarded */
+	if (is(m, "ioctl_unlisted")) raw(0x2000036, 0, 0x20007401, 0, 0, 0);
+	if (is(m, "fcntl_unlisted")) raw(0x200005c, 0, 8, 0, 0, 0);
+	if (is(m, "gtod3")) raw(0x2000074, 0, 0, 1, 0, 0);
+	if (is(m, "openatfd3")) fin("openatfd3: EBADF\n", openat(3, "in.txt", 0) == -1 ? *__error() : 41); /* an inherited host directory fd is not a base */
+	if (is(m, "dup2host")) { /* the target is a host fd the guest did not open (argv[2] is a file; fd 3 is inherited) */
+		int fd = argc > 2 ? open(argv[2], 0) : -1;
+		if (fd < 4) exit(40);
+		fin("dup2host: EBADF\n", dup2(fd, 3) == -1 ? *__error() : 41);
+	}
+	if (is(m, "dup2stdio")) fin("dup2stdio: EBADF\n", dup2(open(argv[2], 0), 1) == -1 ? *__error() : 41);
+	if (is(m, "stdioflags")) { /* no flag change reaches stdio's file description, through fd 1 or any dup of it (dup, F_DUPFD, dup2, a dup of a dup) */
+		int one = 1, d = dup(1), e = fcntl(1, 0, 10), f = dup2(1, 20), g = d < 3 ? -1 : dup(d), n = 0;
+		if (d < 3 || e < 3 || f != 20 || g < 3) exit(40);
+		n += ioctl(1, 0x8004667e, &one) == -1 && *__error() == 9;
+		n += ioctl(d, 0x8004667e, &one) == -1 && *__error() == 9;
+		n += fcntl(d, 4, 4) == -1 && *__error() == 9;
+		n += fcntl(e, 4, 4) == -1 && *__error() == 9;
+		n += fcntl(f, 4, 4) == -1 && *__error() == 9;
+		n += fcntl(g, 4, 4) == -1 && *__error() == 9;
+		fin("stdioflags: EBADF\n", n == 6 ? 9 : 41);
+	}
+	if (is(m, "setflstdio")) fin("setflstdio: EBADF\n", fcntl(1, 4, 4) == -1 ? *__error() : 41);
+	if (is(m, "stathole")) { /* the 144-byte struct ends in an unmapped 4K page: EFAULT and nothing written to the first page */
+		p = mmap(0, 8192, 3, 0x1002, -1, 0);
+		if ((long)p == -1 || munmap(p + 4096, 4096) != 0) exit(40);
+		for (int i = 0; i < 4096; i++) p[i] = 0x55;
+		if (stat("/", p + 4096 - 8) != -1) exit(41);
+		int e = *__error();
+		for (int i = 4096 - 8; i < 4096; i++) if (p[i] != 0x55) exit(42);
+		fin("stathole: EFAULT\n", e);
+	}
+	if (is(m, "preadro")) { /* pread into a read-only 4K page next to a writable one */
+		p = mmap(0, 8192, 3, 0x1002, -1, 0);
+		if ((long)p == -1 || mprotect(p + 4096, 4096, 1) != 0) exit(40);
+		if (pread(0, p + 4096, 1, 0) != -1) exit(41);
+		fin("preadro: EFAULT\n", *__error());
+	}
+	if (is(m, "fstatfd3")) { char st[144]; fin("fstatfd3: EBADF\n", fstat(3, st) == -1 ? *__error() : 41); } /* a host fd the guest did not open */
+	if (is(m, "gtodhole")) { /* the timezone out-pointer is in an unmapped 4K page */
+		long tv[2];
+		p = mmap(0, 8192, 3, 0x1002, -1, 0);
+		if ((long)p == -1 || munmap(p + 4096, 4096) != 0 || gettimeofday(tv, p + 4096) != -1) exit(40);
+		fin("gtodhole: EFAULT\n", *__error());
+	}
+	if (is(m, "symlink")) { /* argv[2] is a symbolic link to a regular file: lstat sees the link, stat the file */
+		unsigned char a[144], b[144];
+		if (argc < 3 || lstat(argv[2], a) != 0 || stat(argv[2], b) != 0) exit(40);
+		unsigned la = a[4] | a[5] << 8, sa = b[4] | b[5] << 8; /* st_mode, offset 4 */
+		fin("symlink: ok\n", (la & 0xf000) == 0xa000 && (sa & 0xf000) == 0x8000 ? 0 : 41);
 	}
 	exit(2);
 	return 0;
