@@ -8,10 +8,12 @@
 #define TAG_INTEGER      0x02
 #define TAG_UTF8_STRING  0x0c
 #define TAG_SEQUENCE     0x30
+#define TAG_LEGACY_SET   0x31
 #define TAG_APPLICATION  0x70   /* APPLICATION 16, constructed */
 #define TAG_DICTIONARY   0xb0   /* CONTEXT 16, constructed */
 
 #define FORMAT_VERSION 1
+#define DECODE_MAX_DEPTH 12
 
 struct buffer {
 	uint8_t* data;
@@ -198,4 +200,234 @@ int ent_der_encode(const struct ent_value* root, uint8_t** der, size_t* der_leng
 	*der = out.data;
 	*der_length = out.length;
 	return 0;
+}
+
+void ent_value_free(struct ent_value* value) {
+	switch (value->kind) {
+		case ENT_STRING:
+			free((void*)value->string);
+			break;
+		case ENT_ARRAY:
+			for (size_t i = 0; i < value->count; ++i) {
+				ent_value_free(&value->elements[i]);
+			}
+			free(value->elements);
+			break;
+		case ENT_DICT:
+			for (size_t i = 0; i < value->count; ++i) {
+				free((void*)value->members[i].key);
+				ent_value_free(&value->members[i].value);
+			}
+			free(value->members);
+			break;
+		default:
+			break;
+	}
+	*value = (struct ent_value){ 0 };
+}
+
+struct der_input {
+	const uint8_t* bytes;
+	size_t length;
+};
+
+static bool read_tlv(struct der_input* input, uint8_t* tag, struct der_input* body) {
+	if (input->length < 2) {
+		return false;
+	}
+
+	const uint8_t* bytes = input->bytes;
+	size_t header_size = 2;
+	size_t length = bytes[1];
+	if (length & 0x80) {
+		size_t digits = length & 0x7f;
+		if (!digits || digits > sizeof(size_t) || digits > input->length - header_size) {
+			return false;
+		}
+		length = 0;
+		while (digits--) {
+			length = (length << 8) | bytes[header_size++];
+		}
+	}
+	if (length > input->length - header_size) {
+		return false;
+	}
+
+	*tag = bytes[0];
+	*body = (struct der_input){ bytes + header_size, length };
+	input->bytes += header_size + length;
+	input->length -= header_size + length;
+	return true;
+}
+
+static bool read_tag(struct der_input* input, uint8_t expected, struct der_input* body) {
+	uint8_t tag;
+	return read_tlv(input, &tag, body) && tag == expected;
+}
+
+static bool read_integer(struct der_input body, int64_t* value) {
+	if (body.length > sizeof(int64_t)) {
+		return false;
+	}
+	bool negative = body.length && (body.bytes[0] & 0x80) != 0;
+	uint64_t bits = negative ? UINT64_MAX : 0;
+	for (size_t i = 0; i < body.length; ++i) {
+		bits = (bits << 8) | body.bytes[i];
+	}
+	*value = negative ? -1 - (int64_t)~bits : (int64_t)bits;
+	return true;
+}
+
+static enum ent_der_result read_string(struct der_input body, const char** out) {
+	if (memchr(body.bytes, 0, body.length)) {
+		return ENT_DER_MALFORMED;
+	}
+	char* copy = malloc(body.length + 1);
+	if (!copy) {
+		return ENT_DER_NO_MEMORY;
+	}
+	memcpy(copy, body.bytes, body.length);
+	copy[body.length] = '\0';
+	*out = copy;
+	return ENT_DER_OK;
+}
+
+static enum ent_der_result decode_value(struct der_input* input, uint8_t dictionary_tag,
+                                       unsigned depth, struct ent_value* out);
+
+static enum ent_der_result decode_dictionary(struct der_input body, uint8_t dictionary_tag,
+                                            unsigned depth, struct ent_value* out) {
+	for (size_t i = 0; i < out->count; ++i) {
+		struct ent_member* member = &out->members[i];
+		struct der_input entry, key;
+		if (!read_tag(&body, TAG_SEQUENCE, &entry) || !read_tag(&entry, TAG_UTF8_STRING, &key) || !key.length) {
+			return ENT_DER_MALFORMED;
+		}
+
+		enum ent_der_result result = read_string(key, &member->key);
+		if (result != ENT_DER_OK) {
+			return result;
+		}
+		/* Only version 1 requires strictly increasing keys. */
+		if (dictionary_tag == TAG_DICTIONARY && i && strcmp(out->members[i - 1].key, member->key) >= 0) {
+			return ENT_DER_MALFORMED;
+		}
+
+		result = decode_value(&entry, dictionary_tag, depth, &member->value);
+		if (result != ENT_DER_OK) {
+			return result;
+		}
+		if (entry.length) {
+			return ENT_DER_MALFORMED;
+		}
+	}
+	return ENT_DER_OK;
+}
+
+static enum ent_der_result decode_container(struct der_input body, uint8_t dictionary_tag,
+                                           unsigned depth, struct ent_value* out) {
+	if (depth >= DECODE_MAX_DEPTH) {
+		return ENT_DER_MALFORMED;
+	}
+
+	/* Count the immediate children so a container needs only one allocation. */
+	size_t count = 0;
+	for (struct der_input scan = body; scan.length; ++count) {
+		uint8_t tag;
+		struct der_input child;
+		if (!read_tlv(&scan, &tag, &child)) {
+			return ENT_DER_MALFORMED;
+		}
+	}
+	if (!count) {
+		return ENT_DER_OK;
+	}
+
+	if (out->kind == ENT_DICT) {
+		out->members = calloc(count, sizeof(*out->members));
+		if (!out->members) {
+			return ENT_DER_NO_MEMORY;
+		}
+		out->count = count;
+		return decode_dictionary(body, dictionary_tag, depth + 1, out);
+	}
+
+	out->elements = calloc(count, sizeof(*out->elements));
+	if (!out->elements) {
+		return ENT_DER_NO_MEMORY;
+	}
+	out->count = count;
+	for (size_t i = 0; i < count; ++i) {
+		enum ent_der_result result = decode_value(&body, dictionary_tag, depth + 1, &out->elements[i]);
+		if (result != ENT_DER_OK) {
+			return result;
+		}
+	}
+	return ENT_DER_OK;
+}
+
+static enum ent_der_result decode_value(struct der_input* input, uint8_t dictionary_tag,
+                                       unsigned depth, struct ent_value* out) {
+	uint8_t tag;
+	struct der_input body;
+	if (!read_tlv(input, &tag, &body)) {
+		return ENT_DER_MALFORMED;
+	}
+	if (tag == dictionary_tag) {
+		out->kind = ENT_DICT;
+		return decode_container(body, dictionary_tag, depth, out);
+	}
+	switch (tag) {
+		case TAG_BOOLEAN:
+			out->kind = ENT_BOOL;
+			if (body.length != 1) {
+				return ENT_DER_MALFORMED;
+			}
+			out->boolean = body.bytes[0] != 0;
+			return ENT_DER_OK;
+		case TAG_INTEGER:
+			out->kind = ENT_INT;
+			return read_integer(body, &out->integer) ? ENT_DER_OK : ENT_DER_MALFORMED;
+		case TAG_UTF8_STRING:
+			out->kind = ENT_STRING;
+			return read_string(body, &out->string);
+		case TAG_SEQUENCE:
+			out->kind = ENT_ARRAY;
+			return decode_container(body, dictionary_tag, depth, out);
+		default:
+			return ENT_DER_MALFORMED;
+	}
+}
+
+enum ent_der_result ent_der_decode(const uint8_t* der, size_t length, struct ent_value* out) {
+	*out = (struct ent_value){ 0 };
+	if (!der || !length) {
+		return ENT_DER_MALFORMED;
+	}
+
+	struct der_input input = { der, length }, body;
+	uint8_t dictionary_tag;
+	if (der[0] == TAG_APPLICATION) {
+		struct der_input version;
+		int64_t number;
+		if (!read_tag(&input, TAG_APPLICATION, &body) || !read_tag(&body, TAG_INTEGER, &version) ||
+		    !read_integer(version, &number) || number != FORMAT_VERSION ||
+		    !read_tag(&body, TAG_DICTIONARY, &input)) {
+			return ENT_DER_MALFORMED;
+		}
+		dictionary_tag = TAG_DICTIONARY;
+	} else {
+		if (!read_tag(&input, TAG_LEGACY_SET, &body)) {
+			return ENT_DER_MALFORMED;
+		}
+		input = body;
+		dictionary_tag = TAG_LEGACY_SET;
+	}
+
+	out->kind = ENT_DICT;
+	enum ent_der_result result = decode_container(input, dictionary_tag, 0, out);
+	if (result != ENT_DER_OK) {
+		ent_value_free(out);
+	}
+	return result;
 }

@@ -14,6 +14,4 @@
  */
 int ent_value_from_plist(CFPropertyListRef plist, struct ent_value* out, const char** error);
 
-void ent_value_free(struct ent_value* value);
-
 #endif

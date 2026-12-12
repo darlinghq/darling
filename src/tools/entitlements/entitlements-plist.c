@@ -134,30 +134,6 @@ static int convert(CFTypeRef plist, struct ent_value* out, const char** error) {
 	return -1;
 }
 
-void ent_value_free(struct ent_value* value) {
-	switch (value->kind) {
-		case ENT_STRING:
-			free((void*)value->string);
-			break;
-		case ENT_ARRAY:
-			for (size_t i = 0; i < value->count; ++i) {
-				ent_value_free(&value->elements[i]);
-			}
-			free(value->elements);
-			break;
-		case ENT_DICT:
-			for (size_t i = 0; i < value->count; ++i) {
-				free((void*)value->members[i].key);
-				ent_value_free(&value->members[i].value);
-			}
-			free(value->members);
-			break;
-		default:
-			break;
-	}
-	value->kind = ENT_BOOL;
-}
-
 int ent_value_from_plist(CFPropertyListRef plist, struct ent_value* out, const char** error) {
 	memset(out, 0, sizeof(*out));
 	if (convert(plist, out, error)) {
