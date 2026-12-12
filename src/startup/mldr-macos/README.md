@@ -67,11 +67,6 @@ notice; a probe that fails to build counts as a probe error, never as a catch.
 `git -C <dolphin clone> checkout <pin> && git apply --check <patch>`; if it no longer applies, regenerate
 the patch against the new commit and update `PIN` in `run.sh` and in `PROVENANCE.md`.
 
-One hunk of the patch (in `JitBase.h`) removes a second, identical definition of `PublishDispatchPointers`
-that the pinned darling-dolphin-ppc commit contains; the file does not compile for any host (Linux
-included) without it. That is a defect of darling-dolphin-ppc, not a macOS difference: once it is fixed
-there, drop the hunk.
-
 ## What is shared with the Linux host and what is not
 
 The CPU engines are the same ones the Linux launcher uses (Dolphin's PowerPC cores, Moira, FEXCore), but
