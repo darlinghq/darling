@@ -127,6 +127,7 @@ nm_expect machclass 70 "unsupported guest syscall 0x100001a"
 nm_expect linuxnum 70 "unsupported guest syscall 0x1 "
 nm_expect select_fds 70 "unsupported guest select"
 nm_expect binder 71 "dyld_stub_binder: lazy binding is not supported"
+grep -qx "dyld_stub_binder: lazy binding is not supported" "$OUT/o.err" || fail "binder message lost its newline or a byte: $(tail -2 "$OUT/o.err")" # whole line, so a short write fails
 nm_expect farptr 70 "guest address range 0x700000000000+0x4 is outside the guest window"
 nm_expect hugeread 70 "outside the guest window"
 nm_expect exit70 70 "guest exit status 70 is out of range or reserved"

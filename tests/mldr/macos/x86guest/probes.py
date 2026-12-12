@@ -23,6 +23,7 @@ M = [
  ("libsystem: BSD class prefix wrong", "asm", "movl $(0x2000000 + \\num), %eax", "movl $(0x1000000 + \\num), %eax"),
  ("libsystem: write number wrong", "asm", "STUB write, 4\n", "STUB write, 20\n"),
  ("libsystem: binder exits with another status", "asm", "movl $71, %edi", "movl $72, %edi"),
+ ("libsystem: binder message one byte short", "asm", "movl $(Lnolazy_end - Lnolazy), %edx", "movl $(Lnolazy_end - Lnolazy - 1), %edx"),
  ("libsystem: binder says it on stdout", "asm", "movl $2, %edi\n\tleaq Lnolazy", "movl $1, %edi\n\tleaq Lnolazy"),
  ("libsystem: carry ignored", "asm", "\tsyscall\n\tjc Lseterr\n\tret\n.endm", "\tsyscall\n\tret\n.endm"),
  ("libsystem: errno not stored", "asm", "movl %eax, (%rcx)", "movl $0, (%rcx)"),

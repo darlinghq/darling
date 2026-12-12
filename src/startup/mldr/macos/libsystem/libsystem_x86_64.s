@@ -56,7 +56,7 @@ Lnsec_bad:
 	movl $22, %eax
 	jmp Lseterr
 
-// ld64 wants dyld_stub_binder defined here; nothing calls it under -bind_at_load, so it traps.
+// ld64 wants dyld_stub_binder defined here; nothing calls it under -bind_at_load, so it fails loud.
 .globl dyld_stub_binder
 .p2align 4
 dyld_stub_binder:

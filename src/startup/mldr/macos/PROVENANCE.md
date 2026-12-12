@@ -510,8 +510,13 @@ disassembly was opened. `ppc` (`tests/mldr/macos/ppcguest/libsystem_ppc.s`) has 
 classic relocation binder is documented as not built), so there was nothing to replace.
 
 Probes (x86_64): `x86guest/neg.c` mode `binder` calls the stub through the private libSystem under FEX (the import is a same-length
-stand-in renamed by `run.sh`, because ld64 cannot import a name without an underscore from a `.tbd`); `run.sh` pins status 71 and the
-message on stderr with an empty stdout. `probes.py` mutates the exit status and the descriptor (stdout instead of stderr); both are
-caught (38 of 38 mutants caught). i386: no committed guest, because this host has no i386-capable linker (no cctools-port ld64 build);
-the stub was instead run once under FEX by wrapping its assembled bytes in the `mkguest.py` i386 Mach-O (status 71, message on stderr).
+stand-in renamed by `run.sh`, because ld64 cannot import a name without an underscore from a `.tbd`); `run.sh` pins status 71, the
+whole message line on stderr (a one-byte-short write fails) and an empty stdout. `probes.py` mutates the exit status, the length
+and the descriptor (stdout instead of stderr); all are caught.
+i386: there is no committed or CI-pinned i386 test, because this host has no i386-capable linker (no cctools-port ld64 build).
+The stub was run once by hand under FEX: assemble `libsystem_i386.s` (`clang -target i386-apple-macos10.6 -c`), take the bytes of
+`dyld_stub_binder` (from its `nm` address to the end of the text) with `otool -t -X`, put them in place of the `hello` code in the
+`mkguest.py --format i386` Mach-O (by replacing `i386_code` in a scratch copy of the script), and run
+`fex_host --mode i386 IMAGE`: expected status 71 and the message on stderr. It stays unpinned in CI until a host with an i386
+toolchain runs the i386guest suite with a `binder` mode like the x86_64 one.
 No guest can check argument registers across a lazy call on these arches, since no lazy call can happen.
