@@ -2,6 +2,7 @@
 
 #include <CoreFoundation/CFRuntime.h>
 #include <CoreSVG/CGSVGDocument.h>
+#include <CoreSVG/DarlingSVGSupport.h>
 
 #include "SVGRenderer.h"
 
@@ -111,6 +112,17 @@ CGSize CGSVGDocumentGetCanvasSize(CGSVGDocumentRef document)
 bool CGSVGDocumentContainsWideGamutContent(CGSVGDocumentRef document)
 {
     return document && document->contains_wide_gamut;
+}
+
+CGRect DarlingSVGDocumentGetLayerBounds(CGSVGDocumentRef document, const char *fragment)
+{
+    if (!document || !fragment || fragment[0] != '#' || fragment[1] == '\0') {
+        return CGRectNull;
+    }
+    pthread_mutex_lock(&document->render_lock);
+    CGRect bounds = svg_renderer_layer_bounds(document->renderer, fragment);
+    pthread_mutex_unlock(&document->render_lock);
+    return bounds;
 }
 
 void CGContextDrawSVGDocument(CGContextRef context, CGSVGDocumentRef document)

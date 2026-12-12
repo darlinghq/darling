@@ -11,9 +11,14 @@ add_framework(CoreThemeDefinition
 
 	SOURCES
 		src/CoreThemeDefinition.m
+		src/TDVectorGlyphReader.m
 
 	DEPENDENCIES
 		system
 		objc
 		Foundation
+		CoreGraphics
+		CoreSVG
 )
+target_include_directories(CoreThemeDefinition PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../CoreSVG/include")
+target_compile_options(CoreThemeDefinition PRIVATE -fobjc-arc)
