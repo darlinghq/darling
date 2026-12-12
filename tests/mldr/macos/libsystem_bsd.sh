@@ -1,7 +1,7 @@
 #!/bin/bash
 # BSD pass-through calls of the private libSystem: differential against the host libSystem and
 # per-stub mutation probes. Sourced by libsystem_run.sh (needs HERE, OUT, LIBSYS_DIR).
-LIBSYS_EXPORTS="___error __exit _access _chdir _close _dup _dup2 _exit _fcntl _fstat _getcwd _getegid _geteuid _getgid _getpid _getppid _gettimeofday _getuid _ioctl _kill _lseek _lstat _mmap _mprotect _munmap _nanosleep _open _openat _pipe _pread _pwrite _read _sched_yield _stat _unlink _write dyld_stub_binder"
+LIBSYS_EXPORTS="___cxa_atexit ___cxa_finalize ___error __dyld_func_lookup __exit _access _atexit _chdir _close _dup _dup2 _exit _fcntl _fstat _getcwd _getegid _geteuid _getgid _getpid _getppid _gettimeofday _getuid _ioctl _kill _lseek _lstat _mmap _mprotect _munmap _nanosleep _open _openat _pipe _pread _pwrite _read _sched_yield _stat _unlink _write dyld_stub_binder"
 
 # libsys_bsd_build D: the guest (private libSystem) and the host-libSystem reference into D
 libsys_bsd_build() {
@@ -54,7 +54,7 @@ run_libsystem_bsd() {
 	local d="$OUT/libsystem/main" st
 	echo "== BSD calls: differential, guest vs host libSystem (stdout and exit status), errors included"
 	local tbd_syms; tbd_syms="$(sed -n '/symbols:/,/\]/p' "$LIBSYS_DIR/libSystem.tbd" | tr -d ' \n' | sed 's/symbols:\[//; s/\]//' | tr ',' '\n' | LC_ALL=C sort | tr '\n' ' ')"
-	[ "$tbd_syms" = "$(echo "$LIBSYS_EXPORTS" | tr ' ' '\n' | grep -v '^dyld_stub_binder$' | tr '\n' ' ')" ] || { echo "FAIL: libSystem.tbd export list differs from the dylib export set"; exit 5; }
+	[ "$tbd_syms" = "$(echo "$LIBSYS_EXPORTS" | tr ' ' '\n' | tr '\n' ' ')" ] || { echo "FAIL: libSystem.tbd export list differs from the dylib export set"; exit 5; }
 	bsd_compare "$d" "$d/libSystem.B.dylib" "$d/bsd" || { echo "FAIL: BSD differential"; exit 4; }
 	echo "  ok: $(wc -l < "$d/bsd.gst.out" | tr -d ' ') lines identical to the host build, rc 0; .tbd list equals the dylib exports"
 	grep -q '^mode = 33156$' "$d/bsd.gst.out" || { echo "FAIL: O_CREAT mode 0604 (33156) not seen: variadic mode argument lost"; exit 4; }

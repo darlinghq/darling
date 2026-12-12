@@ -39,7 +39,7 @@ _\name:
 
 STUB write, 4
 STUB getpid, 20
-STUB exit, 1     // no atexit handlers or stdio exist here, so exit and _exit are the same call
+// exit() is in libsystem_dyld.c: it runs the atexit handlers, then this call
 STUB _exit, 1
 STUB read, 3
 STUBV open, 5, x2
@@ -200,10 +200,44 @@ Lnsec_bad:
 	mov x0, #22
 	b Lseterr
 
-// ld64 wants dyld_stub_binder defined here; nothing calls it under -bind_at_load, so it traps.
+// Lazy binding entry: the stub helper pushed (x16, x17) = (lazy info offset, image cache), so [sp] = offset, [sp+8] = cache.
+// dyld returns the target for (cache, offset); every argument register is restored and the 16 bytes popped before the jump.
 .globl dyld_stub_binder
 .p2align 2
 dyld_stub_binder:
+	stp x29, x30, [sp, #-16]!
+	mov x29, sp
+	sub sp, sp, #208
+	stp x0, x1, [sp]
+	stp x2, x3, [sp, #16]
+	stp x4, x5, [sp, #32]
+	stp x6, x7, [sp, #48]
+	str x8, [sp, #64]
+	stp q0, q1, [sp, #80]
+	stp q2, q3, [sp, #112]
+	stp q4, q5, [sp, #144]
+	stp q6, q7, [sp, #176]
+	ldr x0, [x29, #24]
+	ldr x1, [x29, #16]
+	adrp x2, _libsystem_fast_stub_entry@PAGE
+	ldr x2, [x2, _libsystem_fast_stub_entry@PAGEOFF]
+	cbz x2, Lbinder_dead
+	blr x2
+	mov x16, x0
+	ldp x0, x1, [sp]
+	ldp x2, x3, [sp, #16]
+	ldp x4, x5, [sp, #32]
+	ldp x6, x7, [sp, #48]
+	ldr x8, [sp, #64]
+	ldp q0, q1, [sp, #80]
+	ldp q2, q3, [sp, #112]
+	ldp q4, q5, [sp, #144]
+	ldp q6, q7, [sp, #176]
+	mov sp, x29
+	ldp x29, x30, [sp], #16
+	add sp, sp, #16
+	br x16
+Lbinder_dead:
 	brk #0
 
 // Error tail: errno = x0, return -1.

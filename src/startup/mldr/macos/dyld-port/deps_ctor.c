@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* A guest with a static initializer: while libSystem registers no helpers, dyld refuses it. */
+/* A guest with a static initializer (bound at load): it must run before main. */
 extern long write(int fd, const void *buf, unsigned long n);
 extern void exit(int code);
 static void init(void) __attribute__((constructor));
