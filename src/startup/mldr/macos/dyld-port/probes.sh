@@ -33,4 +33,5 @@ probe sdk-leak src/startup/mldr/macos/dyld-port/build.sh 's|SYSINC=(-nostdinc -i
 probe dylinker-slide src/startup/mldr/macos/macho_map.c 's/ || mh->filetype == MH_DYLINKER//'
 probe no-unwinder src/startup/mldr/macos/dyld-port/build.sh 's/UnwindLevel1.c //'
 probe guest-prefix src/startup/mldr/macos/dyld-port/launch.c 's/envp\[i\] + 6/envp[i]/'
+probe gpl-header src/startup/mldr/macos/dyld-port/rt/rt.h 's|^#include <stdarg.h>|#include <stdarg.h>\n#include "../../sys_arm64.h"|'
 [ "$bad" = 0 ] && echo "probes PASS" || { echo "probes FAIL"; exit 1; }

@@ -138,7 +138,8 @@ char *realpath_DARWIN_EXTSN(const char *p, char *out)
 /* KNOWN GAP (needed before a threaded guest runs): these do not lock. They only trap a second thread entering while the lock is held
  * (dyldLock.cpp:49,56 is the global dlopen lock); libSystem's helper table must supply real locks first. */
 static void *lock_owner; static int lock_depth;
-static void *self_tsd(void) { void *p; __asm__("mrs %0, tpidrro_el0" : "=r"(p)); return p; }
+void *sys_thread_get_tsd_base(void); /* rt_sys.c: tpidrro_el0 without the CPU number in its low bits */
+static void *self_tsd(void) { return sys_thread_get_tsd_base(); }
 int pthread_mutex_lock(void *m)
 {
 	(void)m;
