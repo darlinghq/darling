@@ -565,7 +565,7 @@ static void check_jsr_descriptor(enum classic_model model, const char *label)
 	char what[160];
 	int pascal_case;
 
-	for (pascal_case = 0; pascal_case < 3; pascal_case++) {
+	for (pascal_case = 0; pascal_case < 4; pascal_case++) {
 		if (!setup(&s, model))
 			continue;
 		world_ready(&s, label);
@@ -575,20 +575,24 @@ static void check_jsr_descriptor(enum classic_model model, const char *label)
 		/* 0: Pascal, two words to a word; 1: C, two longs to a long; 2: Pascal, no parameters to a byte (the callee's D0 = 0x7B) */
 		if (pascal_case == 2)
 			PUT(&s, CALLEE(&s), 0x707B, 0x4E75);  /* MOVEQ #0x7B,D0; RTS */
-		put_descriptor(&s, DESC(&s), pascal_case == 0 ? TWO_WORDS_TO_WORD : pascal_case == 1 ? C_LONGS_TO_LONG : PASCAL_NONE_TO_BYTE, VEC(&s));
+		/* 3: the record is classic 68k code, not a vector: the Pascal frame is kept and the routine puts its own result in the result space */
+		if (pascal_case == 3)
+			PUT(&s, CALLEE(&s), 0x302F, 0x0004, 0xD06F, 0x0006, 0x3F40, 0x0008, 0x4E75);  /* MOVE.W 4(SP),D0; ADD.W 6(SP),D0; MOVE.W D0,8(SP); RTS */
+		put_descriptor(&s, DESC(&s), pascal_case == 1 ? C_LONGS_TO_LONG : pascal_case == 2 ? PASCAL_NONE_TO_BYTE : TWO_WORDS_TO_WORD,
+			pascal_case == 3 ? CALLEE(&s) : VEC(&s));
 		put_jsr_caller(&s, pascal_case != 1, DESC(&s), pascal_case == 2);
 		wr32(&s, OUT(&s), 0xFEEDFEED);
 		wr32(&s, OUT(&s) + 8, 0xFEEDFEED);
 		snprintf(what, sizeof what, "%s: a JSR to a descriptor of %s runs the callee and the caller resumes", label,
-			pascal_case == 0 ? "a Pascal word routine" : pascal_case == 1 ? "a C long routine" : "a Pascal byte routine");
+			pascal_case == 0 ? "a Pascal word routine" : pascal_case == 1 ? "a C long routine" : pascal_case == 2 ? "a Pascal byte routine"
+			: "classic 68k code");
 		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0);
-		if (pascal_case != 2) {
+		if (pascal_case < 2) {
 			snprintf(what, sizeof what, "%s: the callee ran with the vector's A5 and its parameters in C order", label);
 			CHECK(what, rd32(&s, WORLD_A5(&s) + 4) == WORLD_A5(&s) && rd32(&s, WORLD_A5(&s) + 8) == VEC(&s) + 4
 				&& rd32(&s, WORLD_A5(&s) + 12) == 1 && rd32(&s, WORLD_A5(&s) + 16) == 2);
 		}
-		snprintf(what, sizeof what, "%s: the result is %s", label, pascal_case == 0 ? "in the Pascal result space" : pascal_case == 1 ? "in D0"
-			: "in the high byte of the Pascal result slot");
+		snprintf(what, sizeof what, "%s: the result is %s", label, pascal_case == 1 ? "in D0" : pascal_case == 2 ? "in the high byte of the Pascal result slot" : "in the Pascal result space");
 		CHECK(what, rd32(&s, OUT(&s)) == (pascal_case == 2 ? 0x7B00u : 3u));
 		snprintf(what, sizeof what, "%s: %s", label, pascal_case == 1 ? "the C caller pops its own parameters and the trap pops only the return address"
 			: "the trap pops the Pascal parameters and the return address, the caller pops the result");
