@@ -269,6 +269,16 @@ static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 		cg_rts(&env, (struct classic_regs *)t->regs, 0);
 		return 1;
 	}
+	/* the packages are built into Darling: InitPack(packID) and InitAllPacks (Inside Macintosh volume I, Package Manager) have nothing to load, and
+	   InitPack's one parameter is popped */
+	if (st->kind == CLASSIC_STUB_TOOLBOX && !strcmp(st->name, "InitPack")) {
+		cg_rts(&env, (struct classic_regs *)t->regs, 2);
+		return 1;
+	}
+	if (st->kind == CLASSIC_STUB_TOOLBOX && !strcmp(st->name, "InitAllPacks")) {
+		cg_rts(&env, (struct classic_regs *)t->regs, 0);
+		return 1;
+	}
 	if (st->kind == CLASSIC_STUB_TOOLBOX && !strcmp(st->name, "InitDialogs")) {
 		/* nothing to start in Darling; the one parameter, the resume procedure, is never called: it is popped */
 		cg_rts(&env, (struct classic_regs *)t->regs, 4);

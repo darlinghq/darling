@@ -593,6 +593,8 @@ InitFonts	darling	nothing to start in Darling (classic_init.c)	fn=classic_InitFo
 InitWindows	darling	sets the global GrayRgn (classic_windows.c)	fn=classic_InitWindows
 InitMenus	darling	nothing to start in Darling (classic_init.c)	fn=classic_InitMenus
 InitDialogs	classic	nothing to start in Darling: the run loop pops the resume procedure and returns (classic_run.c)
+InitPack	classic	nothing to load in Darling (the packages are built in): the run loop pops the package number (classic_run.c)
+InitAllPacks	classic	nothing to load in Darling: the run loop returns (classic_run.c)
 TEInit	darling	Darling's TextEdit
 TENew	darling	the TextEdit record and its text are made in the heap of the records (MacRecordHeap.h)
 TEDispose	darling
