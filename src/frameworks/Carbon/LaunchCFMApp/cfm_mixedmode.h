@@ -95,6 +95,14 @@ struct cfm_rd_record {
 /* Reads size (1, 2 or 4) bytes at addr, big-endian, into *value. Zero when the address cannot be read. */
 typedef int (*cfm_rd_read)(void *ctx, uint32_t addr, unsigned size, uint32_t *value);
 
+/* The parameters of a call that 68K code made with a stack-based convention (Pascal, C or Think C), read through read: args_at is the first
+   byte above the return address that the call pushed. Pascal: the parameters last to first (a byte in the first byte of its 2-byte slot, a
+   word, a long), the first the farthest, so *pop (the bytes the callee removes) is their total and a function's result space is at
+   args_at + *pop; args has info->count entries; C and Think C: longs, the first nearest, narrowed to their sizes, *pop 0. Zero when a read fails; the callers of both
+   sides (classic_mm_collect_args, cfm_mm68k.c call_powerpc) share it. */
+int cfm_mm_read_stack_args(cfm_rd_read read, void *ctx, uint32_t args_at, const struct cfm_procinfo *info, uint32_t *args,
+	uint32_t *pop);
+
 /* The record n (from 0) of the RoutineDescriptor at upp, whatever its ISA, in *out: 1; 0 when n is past the last record or the eighth;
    -1 when upp is not a descriptor (first word not 0xAAFE) or a read fails. */
 int cfm_rd_nth(cfm_rd_read read, void *ctx, uint32_t upp, unsigned n, struct cfm_rd_record *out);

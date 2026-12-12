@@ -601,6 +601,11 @@ static int read_pc_word(struct cfm_mm68k *mm, uint32_t pc, uint16_t *word)
 	return 1;
 }
 
+static int rd_cb(void *mm, uint32_t address, unsigned size, uint32_t *value)
+{
+	return rd(mm, address, size, value);
+}
+
 /* 68K code calls PowerPC code through the descriptor d: the parameters are on the stack above args_at (or in registers) as the
    procedure information says, and the call is made as a Mach-O caller makes it. Sets *popped to the bytes of parameters that the
    routine removes, and puts the result where the convention says. Returns 0 with mm->message. */
@@ -608,7 +613,7 @@ static int call_powerpc(struct cfm_mm68k *mm, uint32_t thunk, uint32_t proc_info
 	uint32_t *popped)
 {
 	struct cfm_procinfo info;
-	uint32_t words[CFM_INVOKE_ARGS] = { 0 }, r3, off = 0, v = 0;
+	uint32_t words[CFM_INVOKE_ARGS] = { 0 }, r3;
 	unsigned i;
 
 	if (cfm_procinfo_decode(proc_info, &info) != CFM_MM_OK)
@@ -617,31 +622,11 @@ static int call_powerpc(struct cfm_mm68k *mm, uint32_t thunk, uint32_t proc_info
 		return fail(mm, "a PowerPC routine called from 68K code takes at most %u parameters, not %u", CFM_INVOKE_ARGS, info.count);
 	*popped = 0;
 	switch (info.convention) {
-	case CFM_CONV_PASCAL: {
-		uint32_t total = 0;
-
-		for (i = 0; i < info.count; i++)
-			total += pascal_slot(info.size[i]);
-		/* the last parameter is the lowest: the offset of one is the sum of the slots of those after it */
-		off = total;
-		for (i = 0; i < info.count; i++) {
-			unsigned slot = pascal_slot(info.size[i]);
-
-			off -= slot;
-			if (info.size[i] == 1 ? !rd(mm, args_at + off + slot_value_offset(1), 1, &v) : !rd(mm, args_at + off, slot, &v))
-				return fail(mm, "the parameters of a call from 68K code are not readable at 0x%08x%.0u", args_at, 0);
-			words[i] = v;
-		}
-		*popped = total;
-		break;
-	}
+	case CFM_CONV_PASCAL:
 	case CFM_CONV_C:
 	case CFM_CONV_THINK_C:
-		for (i = 0; i < info.count; i++) {
-			if (!rd(mm, args_at + 4 * i, 4, &v))
-				return fail(mm, "the parameters of a call from 68K code are not readable at 0x%08x%.0u", args_at, 0);
-			words[i] = narrow(v, info.size[i]);
-		}
+		if (!cfm_mm_read_stack_args(rd_cb, mm, args_at, &info, words, popped))
+			return fail(mm, "the parameters of a call from 68K code are not readable at 0x%08x%.0u", args_at, 0);
 		break;
 	case CFM_CONV_REGISTER:
 		for (i = 0; i < info.count; i++)

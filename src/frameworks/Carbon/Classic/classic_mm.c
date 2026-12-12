@@ -99,17 +99,10 @@ enum classic_mm_status classic_mm_resolve(cfm_rd_read read, void *ctx, uint32_t 
 	return CLASSIC_MM_OK;
 }
 
-static unsigned slot_of(unsigned size)
-{
-	return size <= 2 ? 2 : 4;
-}
-
 enum classic_mm_status classic_mm_collect_args(cfm_rd_read read, void *ctx, uint32_t sp, uint32_t proc_info, struct classic_mm_args *out)
 {
 	struct cfm_procinfo info;
 	struct classic_mm_args a;
-	unsigned i;
-	uint32_t at, v;
 
 	if (cfm_procinfo_decode(proc_info, &info) != CFM_MM_OK)
 		return CLASSIC_MM_ERR_PROCINFO;
@@ -119,25 +112,10 @@ enum classic_mm_status classic_mm_collect_args(cfm_rd_read read, void *ctx, uint
 	a.count = info.count;
 	a.result_size = info.result_size;
 	a.pascal = info.convention == CFM_CONV_PASCAL;
-	if (a.pascal) {
-		for (i = 0; i < info.count; i++)
-			a.pop += slot_of(info.size[i]);
-		at = sp + 4 + a.pop;   /* the first parameter is the farthest from the return address */
-		for (i = 0; i < info.count; i++) {
-			at -= slot_of(info.size[i]);
-			if (!read(ctx, at, info.size[i], &v))   /* a byte is the first byte of its slot */
-				return CLASSIC_MM_ERR_STACK;
-			a.args[i] = v;
-		}
-		if (info.result_size != 0)
-			a.result_at = sp + 4 + a.pop;
-	} else {
-		for (i = 0; i < info.count; i++) {
-			if (!read(ctx, sp + 4 + 4 * i, 4, &v))
-				return CLASSIC_MM_ERR_STACK;
-			a.args[i] = info.size[i] == 1 ? v & 0xFFu : info.size[i] == 2 ? v & 0xFFFFu : v;
-		}
-	}
+	if (!cfm_mm_read_stack_args(read, ctx, sp + 4, &info, a.args, &a.pop))
+		return CLASSIC_MM_ERR_STACK;
+	if (a.pascal && info.result_size != 0)
+		a.result_at = sp + 4 + a.pop;
 	*out = a;
 	return CLASSIC_MM_OK;
 }

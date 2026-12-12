@@ -311,11 +311,77 @@ static void check_collect(void)
 	CHECK("a Pascal result space that cannot be read is not read", classic_mm_collect_args(g_read, NULL, MEM - 8, pascal2, &a) == CLASSIC_MM_OK);
 }
 
+/* The reader that classic_mm_collect_args and cfm_mm68k.c's call_powerpc share, against the loops call_powerpc had before it (copied here
+   as they were, with its read as the callback; call_powerpc cannot run on this host): the same words and the same bytes popped, on a
+   frame of known bytes, for every stack convention and every size of parameter, and the same refusal when a read fails. */
+static int old_read(const struct cfm_procinfo *info, struct mem *m, uint32_t args_at, uint32_t *words, uint32_t *popped)
+{
+	uint32_t off = 0, v = 0;
+	unsigned i;
+
+	*popped = 0;
+	if (info->convention == CFM_CONV_PASCAL) {
+		uint32_t total = 0;
+
+		for (i = 0; i < info->count; i++)
+			total += info->size[i] <= 2 ? 2 : 4;
+		off = total;
+		for (i = 0; i < info->count; i++) {
+			unsigned slot = info->size[i] <= 2 ? 2 : 4;
+
+			off -= slot;
+			if (info->size[i] == 1 ? !mem_read(m, args_at + off + 0, 1, &v) : !mem_read(m, args_at + off, slot, &v))
+				return 0;
+			words[i] = v;
+		}
+		*popped = total;
+	} else {
+		for (i = 0; i < info->count; i++) {
+			if (!mem_read(m, args_at + 4 * i, 4, &v))
+				return 0;
+			words[i] = info->size[i] == 1 ? v & 0xFFu : info->size[i] == 2 ? v & 0xFFFFu : v;
+		}
+	}
+	return 1;
+}
+
+static void check_shared_reader(void)
+{
+	static const uint32_t infos[] = { 0x0, 0x2A0, 0x150, 0x3F0, 0x0A50, 0x1, 0x3F1, 0x151, 0x5, 0x2A5, 0xFD0, 0x000, 0x0D50, 0x1F90 };
+	struct mem m;
+	unsigned k, i, same = 0;
+	int ok = 1;
+
+	memset(&m, 0, sizeof m);
+	for (i = 0; i < 64; i++)
+		m.bytes[i] = (uint8_t)(0x11 + 0x37 * i);
+	m.base = BASE;
+	for (k = 0; k < sizeof infos / sizeof infos[0]; k++) {
+		struct cfm_procinfo info;
+		uint32_t w1[CFM_MM_MAX_PARAMS] = { 0 }, w2[CFM_MM_MAX_PARAMS] = { 0 }, p1 = 99, p2 = 99;
+		int r1, r2;
+
+		if (cfm_procinfo_decode(infos[k], &info) != CFM_MM_OK || info.convention == CFM_CONV_REGISTER)
+			continue;
+		same++;
+		m.length = 64;
+		r1 = old_read(&info, &m, BASE + 4, w1, &p1);
+		r2 = cfm_mm_read_stack_args(mem_read, &m, BASE + 4, &info, w2, &p2);
+		ok = ok && r1 == 1 && r2 == 1 && p1 == p2 && memcmp(w1, w2, info.count * sizeof w1[0]) == 0;
+		if (info.count > 0) {   /* the last parameter's bytes cut off: both refuse */
+			m.length = 4 + 4 * info.count - 1;
+			ok = ok && old_read(&info, &m, BASE + 4, w1, &p1) == cfm_mm_read_stack_args(mem_read, &m, BASE + 4, &info, w2, &p2);
+		}
+	}
+	CHECK("the shared stack reader reads the frames as call_powerpc's loops did, and refuses alike when cut off", ok && same >= 8);
+}
+
 int main(void)
 {
 	check_parser();
 	check_resolve();
 	check_collect();
+	check_shared_reader();
 	if (failures)
 		printf("%d of %d checks failed\n", failures, checks);
 	return failures != 0;

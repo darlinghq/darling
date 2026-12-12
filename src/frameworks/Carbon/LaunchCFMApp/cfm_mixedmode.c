@@ -149,3 +149,36 @@ int cfm_rd_parse(cfm_rd_read read, void *ctx, uint32_t upp, uint32_t want_isa, s
 	}
 	return rc == 0 && found;
 }
+
+static unsigned stack_slot(unsigned size)
+{
+	return size <= 2 ? 2 : 4;  /* a byte or a word takes 2 bytes on the 68K stack in the Pascal convention, a long 4 */
+}
+
+int cfm_mm_read_stack_args(cfm_rd_read read, void *ctx, uint32_t args_at, const struct cfm_procinfo *info, uint32_t *args,
+	uint32_t *pop)
+{
+	unsigned i;
+	uint32_t at, v, total = 0;
+
+	if (info->convention == CFM_CONV_PASCAL) {
+		for (i = 0; i < info->count; i++)
+			total += stack_slot(info->size[i]);
+		at = args_at + total;   /* the first parameter is the farthest from the return address */
+		for (i = 0; i < info->count; i++) {
+			at -= stack_slot(info->size[i]);
+			if (!read(ctx, at, info->size[i], &v))   /* a byte is the first byte of its slot */
+				return 0;
+			args[i] = v;
+		}
+		*pop = total;
+		return 1;
+	}
+	for (i = 0; i < info->count; i++) {
+		if (!read(ctx, args_at + 4 * i, 4, &v))
+			return 0;
+		args[i] = info->size[i] == 1 ? v & 0xFFu : info->size[i] == 2 ? v & 0xFFFFu : v;
+	}
+	*pop = 0;
+	return 1;
+}
