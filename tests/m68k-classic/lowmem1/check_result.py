@@ -25,8 +25,8 @@ else:
         bad.append("DoubleTime is %d and CaretTime %d, not 32 and 32 ticks" % (dbl, caret))
     if row == 0 or row != rowbytes:
         bad.append("ScreenRow is %d but qd.screenBits.rowBytes is %d" % (row, rowbytes))
-    if monkey != 0:
-        bad.append("MonkeyLives is %d, not 0" % monkey)
+    if monkey != 0xFFFF:
+        bad.append("MonkeyLives is 0x%04x, not 0xffff (GUESS.tsv C44: a program reads a word of 0 or more as a test tool running)" % monkey)
     if paint != 0xFFFF:
         bad.append("PaintWhite is 0x%04x, not TRUE (0xffff)" % paint)
     if (mask, offset) != (0xFFFFFFFF, 0):
