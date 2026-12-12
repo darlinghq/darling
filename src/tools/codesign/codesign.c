@@ -39,7 +39,7 @@ enum mode {
 struct options {
 	enum mode mode;
 	bool force;
-	int verbosity;
+	bool verbose;
 	const char* identity;
 	const char* identifier;
 	const char* keychain;
@@ -251,7 +251,7 @@ static int verify_path(const char* path, const struct options* options) {
 		fprintf(stderr, "%s\n", error);
 		return -1;
 	}
-	if (options->verbosity > 0) {
+	if (options->verbose) {
 		fprintf(stderr, "%s: valid on disk\n%s: satisfies its Designated Requirement\n", path, path);
 	}
 	return 0;
@@ -407,7 +407,9 @@ int main(int argc, char** argv) {
 			} else if (strcmp(arg, "--display") == 0) {
 				options.mode = MODE_DISPLAY;
 			} else if (strcmp(arg, "--verbose") == 0) {
-				++options.verbosity;
+				options.verbose = true;
+			} else if (strncmp(arg, "--verbose=", sizeof("--verbose=") - 1) == 0) {
+				options.verbose = strtol(arg + sizeof("--verbose=") - 1, NULL, 10) != 0;
 			} else if (strcmp(arg, "--strict") == 0 || strcmp(arg, "--deep") == 0) {
 				/* what is checked is always the whole bundle, nested code included; signing does not go into nested code */
 				options.verify_only = options.verify_only ? options.verify_only : arg;
@@ -426,7 +428,7 @@ int main(int argc, char** argv) {
 					if (options.mode == MODE_SIGN && !options.identity) {
 						options.mode = MODE_VERIFY;
 					} else {
-						++options.verbosity;
+						options.verbose = true;
 					}
 					break;
 				case 'd':
