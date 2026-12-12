@@ -5,22 +5,26 @@
 
 #include <stdint.h>
 
-/* Per-architecture constants. The launcher maps images of its own architecture; both rows exist so
- * the table documents what differs and fat slice selection names the row it matched. */
+/* Per-architecture constants. The launcher maps images of its own architecture; the host rows (arm64,
+ * x86_64) map at their own addresses. The guest rows (i386, x86_64-fex) are for an emulation engine: the
+ * guest window sits at a host base, memory goes through gmem (4K pages) and X never reaches the host. */
 struct macho_arch {
 	const char *name;
 	uint32_t cputype;
 	uint32_t thread_flavor;   /* LC_UNIXTHREAD flavor */
 	uint32_t thread_count;    /* LC_UNIXTHREAD state size in 32-bit words */
-	uint32_t pc_index;        /* index of the pc register among the 64-bit state words */
+	uint32_t pc_index;        /* index of the pc register among the state words (8 bytes each if 64-bit, else 4) */
 	uint64_t page;            /* segment alignment */
 	uint64_t guest_lo, guest_hi; /* guest window: every segment must lie inside */
+	uint32_t magic;           /* MH_MAGIC (0xfeedface) or MH_MAGIC_64 (0xfeedfacf) */
+	int guest_mem;            /* 1: guest rows, map with gmem at host_base + guest address */
 };
 
-extern const struct macho_arch macho_arch_arm64, macho_arch_x86_64;
+extern const struct macho_arch macho_arch_arm64, macho_arch_x86_64, macho_arch_i386, macho_arch_x86_64_fex;
 extern const struct macho_arch *const macho_arch_host;
 
-/* Write a message to stderr, or print "launcher: <msg>" and exit(1). */
+/* Write a message to stderr, or print "launcher: <msg>" and exit with macho_die_status (default 1). */
+extern int macho_die_status;
 void macho_say(const char *msg);
 void macho_die(const char *msg) __attribute__((noreturn));
 
@@ -39,6 +43,8 @@ struct macho_seg {
 /* What the binder needs from a mapped image; offsets are relative to the image start. */
 struct macho_image {
 	uint64_t entry, slide;
+	const struct macho_arch *arch; /* the row it was mapped as */
+	uint64_t host_base; /* host address of guest address 0 (0 for host rows); vmaddr and entry are guest addresses */
 	int nsegs; struct macho_seg segs[MACHO_MAX_SEGS];
 	int ndeps; char deps[MACHO_MAX_DEPS][MACHO_NAME_MAX]; /* bind ordinal n is deps[n-1] */
 	char id[MACHO_NAME_MAX];                              /* install name, empty for executables */
@@ -51,8 +57,12 @@ struct macho_image {
  * are slid into the window's upper half, fixed-address images belong in the lower. Fatal on error. */
 void macho_map_image(const char *path, struct macho_image *img);
 
-/* Mapped address of file bytes [off, off+size), or 0 if not inside one segment's file-backed bytes. */
+/* Host address of file bytes [off, off+size), or 0 if not inside one segment's file-backed bytes. */
 const uint8_t *macho_file_ptr(const struct macho_image *img, uint64_t off, uint64_t size);
+
+/* Like macho_map_image for any row. Guest rows need gmem_init() over [host_base, host_base + guest_hi)
+ * first; one process maps one row only. */
+void macho_map_image_as(const struct macho_arch *arch, uint64_t host_base, const char *path, struct macho_image *img);
 
 /* Maps the image like macho_map_image and returns its entry address. */
 uint64_t macho_map_file(const char *path);

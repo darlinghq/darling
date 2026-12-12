@@ -36,15 +36,15 @@ run_binder() {
 	echo "  ok: test images built, no system dylib dependency, dylib linked at 0 (slid by the mapper)"
 
 	local cflags=(-arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR")
-	for f in "$MLDR/macho_map.c" "$MLDR/binder.c" "$HERE/binder_driver.c"; do
+	for f in "$MLDR/macho_map.c" "$MLDR/gmem.c" "$MLDR/binder.c" "$HERE/binder_driver.c"; do
 		clang "${cflags[@]}" -Wall ${BINDER_WERROR--Werror} -c "$f" -o "$d/$(basename "$f" .c).o"
 	done
-	if [ -n "$(nm -u "$d/macho_map.o")" ]; then echo "FAIL: macho_map.o has undefined symbols"; exit 5; fi
+	if [ -n "$(nm -u "$d/macho_map.o" | grep -v '_gmem_')" ] || [ -n "$(nm -u "$d/gmem.o")" ]; then echo "FAIL: macho_map.o or gmem.o has undefined symbols"; exit 5; fi
 	for o in binder binder_driver; do # only the mapper's own symbols may be undefined
-		if [ -n "$(nm -u "$d/$o.o" | grep -v '^_macho_\|^_binder_')" ]; then echo "FAIL: $o.o has undefined symbols"; nm -u "$d/$o.o"; exit 5; fi
+		if [ -n "$(nm -u "$d/$o.o" | grep -v '^_macho_\|^_binder_\|^_gmem_')" ]; then echo "FAIL: $o.o has undefined symbols"; nm -u "$d/$o.o"; exit 5; fi
 	done
 	echo "  ok: macho_map.o, binder.o and the driver have no undefined symbols"
-	clang -arch arm64 -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$d"/macho_map.o "$d"/binder.o "$d"/binder_driver.o -o "$d/launcher"
+	clang -arch arm64 -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$d"/macho_map.o "$d"/gmem.o "$d"/binder.o "$d"/binder_driver.o -o "$d/launcher"
 	codesign -s - -f --entitlements "$OUT/ent.plist" "$d/launcher"
 
 	echo "== positive: guest calls through bound functions"
