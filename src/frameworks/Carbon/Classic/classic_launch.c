@@ -405,6 +405,8 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	classic_mirror_attach_qd(&l->mirror, &l->qd);
 	l->mirror.menus_before = classic_menus_before;
 	l->mirror.menus_after = classic_menus_after;
+	l->mirror.screen_before = classic_screen_before;
+	l->mirror.screen_after = classic_screen_after;
 	classic_menus_bind(&l->env, l->img.lowmem.host);
 	classic_scrap_bind(l->img.lowmem.host);
 	classic_init_bind(&l->qd, l->img.a5, l->img.lowmem.host);

@@ -36,6 +36,9 @@ struct classic_mirror {
 	/* the Menu Manager's records (classic_menus.c): run around the traps classic_menus_trap names; NULL where there are none */
 	void (*menus_before)(void);
 	void (*menus_after)(void);
+	/* the classic screen's block and the windows' buffers (classic_windows.c): run before and after every trap; NULL where there is no screen */
+	void (*screen_before)(void);
+	void (*screen_after)(void);
 };
 
 /* Writes Carbon's state to low memory (the launch state). TheZone is mem's. */

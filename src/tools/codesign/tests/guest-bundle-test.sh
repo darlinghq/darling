@@ -55,6 +55,10 @@ expect_fail "outer bundle with unsigned nested code is not signed" "not signed a
 expect_ok "inner bundle signs" codesign -f -s - "$O/PlugIns/Inner.bundle"
 expect_ok "outer bundle signs" codesign -f -s - "$N"
 expect_ok "outer bundle verifies" codesign -v "$N"
+expect_ok "outer bundle verifies with a verbosity level" codesign --verify --verbose=4 "$N"
+grep -q 'valid on disk' "$WORK/out.txt" && pass "verbosity level prints verification status" || fail "missing verification status"
+expect_ok "verbosity can be reset" codesign --verify --verbose --verbose=0 "$N"
+[ ! -s "$WORK/out.txt" ] && pass "zero verbosity is silent" || fail "zero verbosity printed verification status"
 expect_fail "signing again needs --force" "already signed" codesign -s - "$N"
 
 # tampering with what is sealed
@@ -142,7 +146,8 @@ expect_fail "CFBundleExecutable with a path" "not a file name" codesign -f -s - 
 expect_ok "the file outside is untouched" cmp "$FIXTURES/unsigned" "$WORK/outside-exe"
 
 # requests that are refused
-expect_fail "other identity" "ad-hoc" codesign -s mycert "$N"
+expect_fail "no matching identity" "no matching signing identity" codesign -s org.darling.codesign.tests.MissingIdentity "$N"
+expect_fail "keychain with ad-hoc identity" "requires a certificate identity" codesign --keychain "$WORK/unused.keychain" -s - "$N"
 expect_fail "hardened runtime" "not supported" codesign -f -o runtime -s - "$N"
 expect_fail "--deep when signing" "not supported" codesign -f --deep -s - "$N"
 expect_fail "signing option when verifying" "only goes with signing" codesign -v -f "$N"

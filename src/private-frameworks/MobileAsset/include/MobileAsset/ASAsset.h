@@ -20,6 +20,7 @@
 #include <Foundation/Foundation.h>
 
 extern NSString *const ASAttributeDownloadSize;
+extern NSString *const ASAttributeUnarchivedSize;
 
 @interface ASAsset : NSObject
 
