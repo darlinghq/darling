@@ -235,6 +235,8 @@ static void *hprint = &master;
 static uint16_t w16(int off) { return classic_get16(record + off); }
 static int16_t s16(int off) { return (int16_t)classic_get16(record + off); }
 
+enum { LOW_AT = 0x30000000 };
+
 int main(void)
 {
 	uint16_t row_bytes;
@@ -242,11 +244,11 @@ int main(void)
 	uint8_t *bits;
 	void *port;
 	/* the job's file name is a guest address: in the low 4 GiB of the host */
-	uint8_t *pname = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
+	uint8_t *pname = mmap((void *)(uintptr_t)LOW_AT, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
 
-	if (pname == MAP_FAILED) {
-		printf("FAIL: no memory below 4 GiB for the file name\n");
-		return 1;
+	if (pname == MAP_FAILED || pname != (uint8_t *)(uintptr_t)LOW_AT) {
+		puts("skipped: no memory below 4 GiB");
+		return 77;
 	}
 	memcpy(pname, "\007prt.pdf", 8);
 	classic_print_bind(lowmem);
