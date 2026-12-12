@@ -56,7 +56,7 @@ if (EXISTS ${classic_defs})
 				${classic_dir}/classic_grafport.c ${classic_dir}/classic_grafport_traps.c ${classic_dir}/classic_grafport_sync.c ${classic_dir}/classic_qdprocs.c
 				${classic_dir}/classic_menus.c ${classic_dir}/classic_menus_record.c ${classic_dir}/classic_scrap.c ${classic_dir}/classic_stdfile.c ${classic_dir}/classic_print.c ${classic_dir}/classic_files.c ${classic_dir}/classic_pack6.c
 				${classic_dir}/classic_trapcall.c ${classic_dir}/classic_glue.c ${classic_dir}/classic_callback.c ${classic_dir}/classic_events.c
-				${classic_dir}/classic_run.c ${classic_dir}/classic_windows.c ${classic_dir}/classic_init.c ${classic_dir}/classic_qd_carbon.c ${classic_dir}/classic_trapaddr.c ${classic_dir}/classic_strings.c
+				${classic_dir}/classic_run.c ${classic_dir}/classic_trace.c ${classic_dir}/classic_windows.c ${classic_dir}/classic_init.c ${classic_dir}/classic_qd_carbon.c ${classic_dir}/classic_trapaddr.c ${classic_dir}/classic_strings.c
 				${classic_gen_dir}/classic_glue_gen.c)
 			list(APPEND classic_includes ${classic_gen_dir})
 			set(classic_depends ${classic_gen_headers} ${classic_gen_dir}/classic_glue_gen.c ${classic_gen_dir}/classic_glue_check.c)
