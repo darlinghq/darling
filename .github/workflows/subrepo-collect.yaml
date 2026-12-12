@@ -84,10 +84,12 @@ jobs:
         overwrite: true
         path: plan.json
 
+  # The build jobs need !cancelled(): approval is skipped on default-branch pushes and fork PRs, and the
+  # implicit success() of a job skips it whenever any job it depends on, directly or not, was skipped.
   x86_64:
     name: Slice x86_64
     needs: [plan, image]
-    if: ${{ needs.plan.result == 'success' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.image.result == 'success' }}
     permissions:
       contents: write
     uses: ./.github/workflows/subrepo-arch.yaml
@@ -103,7 +105,7 @@ jobs:
   arm64:
     name: Slice arm64
     needs: [plan, image]
-    if: ${{ needs.plan.result == 'success' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.image.result == 'success' }}
     permissions:
       contents: write
     uses: ./.github/workflows/subrepo-arch.yaml
@@ -119,7 +121,7 @@ jobs:
   i386:
     name: Slice i386
     needs: [plan, image]
-    if: ${{ needs.plan.result == 'success' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.image.result == 'success' }}
     permissions:
       contents: write
     uses: ./.github/workflows/subrepo-arch.yaml
@@ -135,7 +137,7 @@ jobs:
   native:
     name: Native ${{ matrix.arch }}
     needs: [plan, image]
-    if: ${{ needs.plan.result == 'success' && needs.plan.outputs.native != '[]' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.image.result == 'success' && needs.plan.outputs.native != '[]' }}
     strategy:
       fail-fast: false
       matrix:
