@@ -45,7 +45,7 @@ int main(int argc, char **argv)
 	static struct cfm_native native;
 	static struct cfm_fragments fragments;
 	const char *why;
-	uint32_t dispatch, hook, names, set_app, null_output;
+	uint32_t dispatch, hook, names, set_app, null_output, classic_specs;
 
 	cfm_posix_init(&posix_state, map_hint(), call, &host);
 	why = cfm_native_init(&native, &host, cfm_native_find_in_toolbox, &host, argc > 1 ? argv[1] : NULL);
@@ -84,6 +84,9 @@ int main(int argc, char **argv)
 	   time (CarbonSound, _SndSetNullOutputWhenUnavailable) */
 	if (host.open_library(host.ctx, CARBONSOUND_IMAGE) && host.lookup(host.ctx, CARBONSOUND_IMAGE, "_SndSetNullOutputWhenUnavailable", &null_output))
 		((void (*)(int))(uintptr_t)null_output)(1);
+	/* a spec for a directory takes the form of the classic system (CarbonCore, __FileManagerUseClassicSpecs) */
+	if (host.lookup(host.ctx, CARBONCORE, "__FileManagerUseClassicSpecs", &classic_specs))
+		((void (*)(int))(uintptr_t)classic_specs)(1);
 	/* the Resource Manager of the classic system compared resource names without regard to case (see Resources.cpp) */
 	if (host.lookup(host.ctx, CARBONCORE, "__ResourceManagerUseClassicNames", &names))
 		((void (*)(int))(uintptr_t)names)(1);
