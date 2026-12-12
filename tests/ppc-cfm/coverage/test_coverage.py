@@ -606,7 +606,8 @@ class CallbackTable(unittest.TestCase):
         with open(TREE_ADAPTERS) as fh:
             self.assertEqual(cov.load_adapters(fh.read()), {
                 ("StdCLib", "qsort"): 3, ("StdCLib", "bsearch"): 4, ("StdCLib", "atexit"): 0, ("StdCLib", "signal"): 1,
-                ("CarbonLib", "MPCreateTask"): 0, ("ThreadsLib", "NewThread"): 1})
+                ("CarbonLib", "MPCreateTask"): 0, ("ThreadsLib", "NewThread"): 1,
+                ("CarbonLib", "NewThread"): 1})
 
 
 class CommandLine(unittest.TestCase):

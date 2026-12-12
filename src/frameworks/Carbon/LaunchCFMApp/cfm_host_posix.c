@@ -14,6 +14,7 @@
 
 struct cfm_posix_term {
 	uint32_t tvect;
+	int m68k;  /* a CFM-68K routine: called with host->m68k_call */
 	struct cfm_posix_term *next;
 };
 
@@ -32,9 +33,9 @@ static uintptr_t round_up(uintptr_t n, uintptr_t to)
 	return (n + to - 1) / to * to;
 }
 
-static int posix_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *address)
+/* With p->lock held */
+static int map_locked(struct cfm_posix *p, uint32_t length, uint8_t **host, uint32_t *address)
 {
-	struct cfm_posix *p = ctx;
 	void *at = (void *)p->next, *m;
 
 	m = mmap(at, length, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
@@ -51,13 +52,26 @@ static int posix_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *addre
 	return cfm_posix_guest_address(m, address);
 }
 
+static int posix_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *address)
+{
+	struct cfm_posix *p = ctx;
+	int ok;
+
+	pthread_mutex_lock(&p->lock);
+	ok = map_locked(p, length, host, address);
+	pthread_mutex_unlock(&p->lock);
+	return ok;
+}
+
 /* GUESS L8 again: the launcher's own pages sit below 4 MiB, and a 24-bit application's memory goes from there up to 16 MiB */
 static void posix_place_low(void *ctx)
 {
 	struct cfm_posix *p = ctx;
 
+	pthread_mutex_lock(&p->lock);
 	if (p->next == 0)
 		p->next = 0x00400000u;
+	pthread_mutex_unlock(&p->lock);
 }
 
 static void posix_unmap(void *ctx, uint8_t *host, uint32_t length)
@@ -65,8 +79,10 @@ static void posix_unmap(void *ctx, uint8_t *host, uint32_t length)
 	struct cfm_posix *p = ctx;
 	uintptr_t span = round_up(length, (uintptr_t)sysconf(_SC_PAGESIZE));
 
+	pthread_mutex_lock(&p->lock);
 	if (munmap(host, length) == 0 && p->next != 0 && (uintptr_t)host + span == p->next)
 		p->next = (uintptr_t)host;
+	pthread_mutex_unlock(&p->lock);
 }
 
 /* The low-memory window (DARLING_EMU_PPC_LOWMEM_SYSCALL of mldr's emulation layer): a Linux system call, as libsystem_kernel
@@ -112,16 +128,21 @@ static int posix_lookup(void *ctx, const char *path, const char *name, uint32_t 
 static int posix_alloc_tvect(void *ctx, uint8_t **host, uint32_t *address)
 {
 	struct cfm_posix *p = ctx;
+	int ok = 1;
 
+	pthread_mutex_lock(&p->lock);
 	if (p->tvect_page == NULL || p->tvect_used + 8 > CFM_PAGE_SIZE) {
-		if (!posix_map(p, CFM_PAGE_SIZE, &p->tvect_page, &p->tvect_address))
-			return 0;
-		p->tvect_used = 0;
+		ok = map_locked(p, CFM_PAGE_SIZE, &p->tvect_page, &p->tvect_address);
+		if (ok)
+			p->tvect_used = 0;
 	}
-	*host = p->tvect_page + p->tvect_used;
-	*address = p->tvect_address + p->tvect_used;
-	p->tvect_used += 8;
-	return 1;
+	if (ok) {
+		*host = p->tvect_page + p->tvect_used;
+		*address = p->tvect_address + p->tvect_used;
+		p->tvect_used += 8;
+	}
+	pthread_mutex_unlock(&p->lock);
+	return ok;
 }
 
 static uint32_t posix_call(void *ctx, uint32_t tvect, uint32_t arg)
@@ -138,14 +159,16 @@ void cfm_posix_run_term(void)
 	if (t == NULL)
 		return;
 	term_owner->terms = t->next;
-	term_owner->call(t->tvect, 0);
+	if (t->m68k)
+		term_owner->host->m68k_call(term_owner->host->m68k_ctx, t->tvect, 0);
+	else
+		term_owner->call(t->tvect, 0);
 	free(t);
 }
 
 /* A term that cannot be registered would be a quiet leak of whatever the fragment holds, so the process ends instead */
-static void posix_at_exit(void *ctx, uint32_t tvect)
+static void add_term(struct cfm_posix *p, uint32_t tvect, int m68k)
 {
-	struct cfm_posix *p = ctx;
 	struct cfm_posix_term *t = malloc(sizeof *t);
 
 	if (t == NULL || atexit(cfm_posix_run_term) != 0) {
@@ -153,8 +176,25 @@ static void posix_at_exit(void *ctx, uint32_t tvect)
 		exit(1);
 	}
 	t->tvect = tvect;
+	t->m68k = m68k;
 	t->next = p->terms;
 	p->terms = t;
+}
+
+static void posix_at_exit(void *ctx, uint32_t tvect)
+{
+	add_term(ctx, tvect, 0);
+}
+
+static void posix_at_exit_m68k(void *ctx, uint32_t tvect)
+{
+	struct cfm_posix *p = ctx;
+
+	if (p->host->m68k_call == NULL) {
+		fprintf(stderr, "LaunchCFMApp: a CFM-68K termination routine was registered with no 68k engine attached\n");
+		exit(1);
+	}
+	add_term(p, tvect, 1);
 }
 
 /* The routines of the host as functions of this process: the CarbonCore image first (the group of UnicodeConverter,
@@ -205,6 +245,11 @@ static enum cfm_resfork_status posix_open_resource_file(void *ctx, const char *p
 	return cfm_rm_open(posix_find_routine, ctx, path, data_fork, err, cap);
 }
 
+static enum cfm_resfork_status posix_open_system_resources(void *ctx, const char *path, char *err, size_t cap)
+{
+	return cfm_rm_open_system(posix_find_routine, ctx, path, err, cap);
+}
+
 /* The caches of a PowerPC core (32 bytes a line on every one before the G5, whose 128-byte lines this also covers): store the
    data lines, then drop the instruction lines and the pipeline. Anything else has nothing to do. */
 static void posix_flush(void *ctx, uint32_t address, uint32_t length)
@@ -245,10 +290,13 @@ void cfm_posix_set_bridge(struct cfm_posix *p, const struct cfm_bridge_env *env,
 void cfm_posix_init(struct cfm_posix *p, uintptr_t hint, uint32_t (*call)(uint32_t tvect, uint32_t arg), struct cfm_host *out)
 {
 	*p = (struct cfm_posix){ .next = hint, .call = call, .host = out };
+	pthread_mutex_init(&p->lock, NULL);
 	term_owner = p;
 	*out = (struct cfm_host){ .ctx = p, .map = posix_map, .protect = posix_protect, .open_library = posix_open_library,
 		.lookup = posix_lookup, .alloc_tvect = posix_alloc_tvect, .call = posix_call, .at_exit = posix_at_exit,
+		.at_exit_m68k = posix_at_exit_m68k,
 		.bridge = posix_bridge, .flush = posix_flush, .open_resource_file = posix_open_resource_file,
+		.open_system_resources = posix_open_system_resources,
 		.place_low = posix_place_low, .unmap = posix_unmap, .find_routine = posix_find_routine, .trace_wrap = posix_trace_wrap,
 		.observe_windows = posix_observe_windows,
 #if defined(__ppc__)

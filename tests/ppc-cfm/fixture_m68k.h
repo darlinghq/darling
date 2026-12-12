@@ -48,6 +48,7 @@ enum {
 	FX68_APP = 0,         /* main and init at the first two vectors */
 	FX68_LIBRARY = 1,     /* no main, no init: a shared library */
 	FX68_IMPORT = 2,      /* one imported library with one routine, which nothing refers to */
+	FX68_TERM = 4,        /* the term routine is init's code: it stores its argument, which is 0 */
 	FX68_MAX = 2048,
 	/* the A5 world: A5 is at +0x20, the long at A5 + 4 is FX68_MAGIC and the one at A5 + 8 is where init stores */
 	FX68_A5_OFF = 0x20, FX68_MAGIC_AT = 0x24, FX68_INIT_STORE_AT = 0x28,
@@ -112,7 +113,8 @@ static void fx68_section(uint8_t *b, unsigned i, uint32_t total, uint32_t offset
    relocations of the data section (Listing 8-6; sectionC and sectionD are sections 0 and 1, Table 8-4):
      RelocIncrPosition 0x30   0x802F   to the first vector
      RelocTVector8 14         0x460D   the fourteen vectors, {+ code base, + data base}
-   flags: FX68_APP makes main and init the first two vectors, FX68_LIBRARY leaves both out, and FX68_IMPORT adds the library.
+   flags: FX68_APP makes main and init the first two vectors, FX68_LIBRARY leaves both out, FX68_IMPORT adds the library and
+   FX68_TERM gives the application a term routine.
    Returns the length, 0 if cap is too small. */
 static size_t fx68_build(uint8_t *b, size_t cap, unsigned flags)
 {
@@ -171,7 +173,11 @@ static size_t fx68_build(uint8_t *b, size_t cap, unsigned flags)
 		fx68_put32(l, 1); fx68_put32(l + 4, FX68_V(FX68_MAIN));
 		fx68_put32(l + 8, 1); fx68_put32(l + 12, FX68_V(FX68_INIT));
 	}
-	fx68_put32(l + 16, 0xFFFFFFFFu);  /* no term */
+	if (flags & FX68_TERM) {
+		fx68_put32(l + 16, 1); fx68_put32(l + 20, FX68_V(FX68_INIT));
+	} else {
+		fx68_put32(l + 16, 0xFFFFFFFFu);  /* no term */
+	}
 	fx68_put32(l + 24, nlib); fx68_put32(l + 28, nlib);
 	fx68_put32(l + 32, 1); fx68_put32(l + 36, reloc_at);
 	fx68_put32(l + 40, strings_at);

@@ -117,6 +117,9 @@ struct classic_qd_host {
 	   to dispose_pixels when the port goes. Returns nonzero when the port took the image. */
 	int (*set_port_pixels)(void *ctx, void *port, void **cookie, void *base, uint16_t row_bytes, const struct classic_qd_rect *bounds);
 	void (*dispose_pixels)(void *ctx, void *cookie);
+	/* optional: SetPortBits for a port that is a record (a window of the Window Manager): the port draws into the 1-bit image at base, or into
+	   its own pixels again when base is where they are. Returns nonzero when the port took it. */
+	int (*set_record_bits)(void *ctx, void *port, void *base, uint16_t row_bytes, const struct classic_qd_rect *bounds);
 };
 
 struct classic_qd_state {

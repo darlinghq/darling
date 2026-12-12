@@ -198,12 +198,12 @@ jobs:
       run: cmake --build build --target ppc-slices LaunchCFMApp_ppc -- -k 0 2>&1 | tee "$LOGS/build-ppc-slices.log"
 
     - name: Build the PowerPC interpreter tests and the 68k engine test
-      run: cmake --build build --target mldr_ppc_backend_test mldr_ppc_align_test mldr_ppc_commpage_test mldr_m68k_engine_test test_cfm_m68k_launch test_cfm_m68k_call test_cfm_ppc_to_m68k 2>&1 | tee "$LOGS/build-mldr-ppc.log"
+      run: cmake --build build --target mldr_ppc_backend_test mldr_ppc_align_test mldr_ppc_commpage_test mldr_ppc_lowmem_test mldr_m68k_engine_test test_cfm_m68k_launch test_cfm_m68k_call test_cfm_m68k_imports test_cfm_ppc_to_m68k 2>&1 | tee "$LOGS/build-mldr-ppc.log"
 
     # A first ninja run that regenerates the build graph exits with work left over, so check there is none.
     - name: Check that the build is complete
       run: |
-        out=$(ninja -C build ppc-slices LaunchCFMApp_ppc mldr_ppc_backend_test mldr_ppc_align_test mldr_ppc_commpage_test mldr_m68k_engine_test test_cfm_m68k_launch test_cfm_m68k_call test_cfm_ppc_to_m68k)
+        out=$(ninja -C build ppc-slices LaunchCFMApp_ppc mldr_ppc_backend_test mldr_ppc_align_test mldr_ppc_commpage_test mldr_ppc_lowmem_test mldr_m68k_engine_test test_cfm_m68k_launch test_cfm_m68k_call test_cfm_m68k_imports test_cfm_ppc_to_m68k)
         echo "$out"
         [[ $out == *"no work to do"* ]]
         "$HOME/ppc-toolchain/bin/powerpc-apple-darwin8-lipo" -archs build/src/frameworks/Carbon/LaunchCFMApp/ppc/LaunchCFMApp | grep -qx ppc
@@ -227,8 +227,8 @@ jobs:
     # job has), which ctest counts as passed: a skip fails the job.
     - name: Run the 68k engine tests
       run: |
-        ctest --test-dir build -R '^(mldr_m68k_engine|cfm_m68k_launch|cfm_m68k_call|cfm_ppc_to_m68k)$' --no-tests=error --output-on-failure 2>&1 | tee "$LOGS/ctest-mldr-m68k.log"
-        grep -qE 'tests passed(, 0 tests failed)? out of 4' "$LOGS/ctest-mldr-m68k.log"
+        ctest --test-dir build -R '^(mldr_m68k_engine|cfm_m68k_launch|cfm_m68k_call|cfm_m68k_imports|cfm_ppc_to_m68k)$' --no-tests=error --output-on-failure 2>&1 | tee "$LOGS/ctest-mldr-m68k.log"
+        grep -qE 'tests passed(, 0 tests failed)? out of 5' "$LOGS/ctest-mldr-m68k.log"
         if grep -qE 'did not run|Skipped|Not Run' "$LOGS/ctest-mldr-m68k.log"; then echo "::error::a 68k engine test did not run"; exit 1; fi
 
     - name: Package the ppc slices and LaunchCFMApp

@@ -10,6 +10,7 @@
 /* The entry points of a prepared fragment: the guest addresses of the transition vectors of main, init and
    term (Listing 8-3). main is always present, except in a CFM-68K shared library. */
 struct cfm_fragment {
+	enum pef_arch arch;
 	struct pef_entry_points entries;
 	/* what cfm_find_export needs: the loader section (inside the file cfm_prepare was given) and the guest address and
 	   totalSize of every section, by section index. Released by cfm_fragment_free. */

@@ -62,6 +62,8 @@ int main(void)
 	answers(gestaltWindowMgrAttr, 0x1ff);
 	answers('cmtc', 0x450);
 	answers('mmap', 1);
+	// The Thread Manager: present, specific match, ThreadsLib (macOS 10.14.4 and 26.x)
+	answers('thds', 7);
 
 	// Open Transport, ADB, the machine type and an unused selector are not there on 10.14
 	undefined('otcf');

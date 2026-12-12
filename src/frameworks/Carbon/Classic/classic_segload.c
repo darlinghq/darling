@@ -104,6 +104,22 @@ static uint32_t seg_offset_base(const struct classic_seg *seg)
 	return seg->address + (seg->far_model ? 0u : SEG_HEADER);
 }
 
+int classic_segload_locate(const struct classic_segloader *sl, uint32_t pc, int16_t *id, uint32_t *offset)
+{
+	uint32_t i;
+
+	for (i = 0; sl->segs != NULL && i < sl->nsegs; i++) {
+		const struct classic_seg *seg = &sl->segs[i];
+
+		if (seg->loaded && pc >= seg_offset_base(seg) && pc - seg->address < seg->length) {
+			*id = seg->id;
+			*offset = pc - seg_offset_base(seg);
+			return 1;
+		}
+	}
+	return 0;
+}
+
 /* Routine offsets count from after the 4-byte header in near-model segments (C38) and from the start of the
    resource (40-byte header included, so >= 0x28) in far-model segments (C53, RT 10-20). */
 static int offset_in(const struct classic_seg *seg, uint32_t offset, int far_entry)
@@ -492,6 +508,20 @@ static int unpatch_jt_range(struct classic_segloader *sl, const struct classic_s
 	return 1;
 }
 
+/* Whether address is in the code of a segment that is loaded */
+static int in_loaded_code(const struct classic_segloader *sl, uint32_t address)
+{
+	uint32_t i;
+
+	for (i = 0; i < sl->nsegs; i++) {
+		const struct classic_seg *seg = &sl->segs[i];
+
+		if (seg->loaded && address >= seg->address && address - seg->address < seg->length)
+			return 1;
+	}
+	return 0;
+}
+
 /* UnloadSeg(routineAddr: Ptr), a Pascal procedure (stack: the return address, then the address of any externally referenced
    routine of the segment, which is 2 bytes into its jump table entry). Puts all the segment's entries back to their unloaded form,
    so the next call loads it again, and makes the segment relocatable. A routine whose segment is not loaded is left alone, as on a
@@ -512,6 +542,12 @@ static enum classic_native unload_seg(struct classic_segloader *sl, uint8_t *reg
 	ret = classic_get32(stack);
 	routine = classic_get32(stack + 4);
 	entry = routine - 2;
+	/* The address of a routine in a loaded segment's code rather than its jump table entry, as a routine gets for one of its own
+	   segment: the Segment Manager documents only the entry's address (the externally referenced routine). The conservative
+	   answer is to unload nothing: the segment stays loaded, as if UnloadSeg had not been called (unloading is only a way to free
+	   memory; a loaded segment is never wrong). */
+	if (in_loaded_code(sl, routine))
+		goto done;
 	if (!(e = entry_at(sl, entry, "UnloadSeg", err)))
 		return CLASSIC_NATIVE_FAILED;
 	id = (int16_t)classic_get16(e);

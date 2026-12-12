@@ -41,7 +41,7 @@ target_compile_definitions(moira PUBLIC MOIRA_EMULATE_ICACHE=false MOIRA_EMULATE
 # libdarling-m68k.so: the C interface of emu_m68k.h. Only that interface is exported (emu_m68k.map), so that the
 # engine's operator new, whose blocks are above 4 GiB, never replaces the process's own. The CMake target is
 # darling-m68k-elf because wrap_elf(darling-m68k ...) in src/native names its Mach-O wrapper target darling-m68k.
-add_library(darling-m68k-elf SHARED emu_m68k.cpp emu_m68k_alloc.cpp emu_m68k_trace.cpp emu_m68k_sane.cpp)
+add_library(darling-m68k-elf SHARED emu_m68k.cpp emu_m68k_alloc.cpp emu_m68k_trace.cpp emu_m68k_sane.cpp emu_m68k_sane_dec.cpp emu_m68k_sane_elems.cpp)
 set_target_properties(darling-m68k-elf PROPERTIES
 	OUTPUT_NAME "darling-m68k"
 	CXX_STANDARD 20
@@ -50,6 +50,8 @@ set_target_properties(darling-m68k-elf PROPERTIES
 	VISIBILITY_INLINES_HIDDEN ON
 	LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/emu_m68k.map
 )
+# the decimal arithmetic and the financial functions that CarbonCore's fp.h shares (SaneDecimal.h, SaneFinancial.h)
+target_include_directories(darling-m68k-elf PRIVATE ${M68K_ROOT}/src/frameworks/CoreServices/src/CarbonCore)
 target_link_libraries(darling-m68k-elf PRIVATE moira)
 target_link_options(darling-m68k-elf PRIVATE -Wl,--no-undefined -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/emu_m68k.map)
 # next to libdarling-ppc.so. A PowerPC program reaches it through libdarling-m68k.dylib (src/native), whose dlopen of the
@@ -69,6 +71,13 @@ target_include_directories(mldr_m68k_sane_test PRIVATE ${CMAKE_CURRENT_SOURCE_DI
 target_link_libraries(mldr_m68k_sane_test PRIVATE darling-m68k-elf)
 add_test(NAME mldr_m68k_sane COMMAND mldr_m68k_sane_test)
 set_tests_properties(mldr_m68k_sane PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
+
+# FP68K's conversions, class, environment and halts, Elems68K and DecStr68K
+add_executable(mldr_m68k_sane_pack_test ${M68K_ROOT}/tests/mldr/m68k_sane_pack.c)
+target_include_directories(mldr_m68k_sane_pack_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(mldr_m68k_sane_pack_test PRIVATE darling-m68k-elf)
+add_test(NAME mldr_m68k_sane_pack COMMAND mldr_m68k_sane_pack_test)
+set_tests_properties(mldr_m68k_sane_pack PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
 
 # The trap dispatcher in the stub page (src/frameworks/Carbon/Classic/classic_dispatch.s), run on this engine over an image
 # from the classic image builder.
@@ -111,6 +120,22 @@ if (TARGET classic_image)
 	target_link_libraries(classic_sane_test PRIVATE darling-m68k-elf classic_image)
 	add_test(NAME classic_sane COMMAND classic_sane_test)
 	set_tests_properties(classic_sane PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
+
+	# The 68k run loop (classic_run.c, which LaunchCFMApp links) on this engine: how a run ends and what it reports, over the mock Carbon
+	# of the test and the generated glue's stand-ins.
+	add_library(classic_run_host STATIC ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_run.c
+		${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_mixedmode.c
+		${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_upp.c ${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_codepool.c)
+	target_include_directories(classic_run_host PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/src/frameworks/Carbon/Classic)
+	target_compile_options(classic_run_host PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+	target_compile_definitions(classic_run_host PRIVATE _GNU_SOURCE)
+	target_link_libraries(classic_run_host PUBLIC darling-m68k-elf classic_mem classic_glue classic_image Threads::Threads)
+	add_executable(classic_run_test ${M68K_ROOT}/tests/m68k-classic/check_run.c)
+	target_include_directories(classic_run_test PRIVATE ${M68K_ROOT}/tests/m68k-classic)
+	target_compile_options(classic_run_test PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(classic_run_test PRIVATE classic_run_host)
+	add_test(NAME classic_run COMMAND classic_run_test)
+	set_tests_properties(classic_run PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
 endif()
 
 # LaunchCFMApp's CFM-68K call (task C2): cfm_m68k.c runs a CFM-68K routine on this engine. Its host test prepares a byte-built
@@ -121,10 +146,13 @@ if (NOT TARGET cfm_core)
 	message(FATAL_ERROR "the cfm_m68k_call test needs the cfm_core target of src/libpef/tests, which is not configured")
 endif()
 set(CFM_LAUNCHER_DIR ${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp)
-add_library(cfm_m68k STATIC ${CFM_LAUNCHER_DIR}/cfm_m68k.c ${CFM_LAUNCHER_DIR}/cfm_mm68k.c)
+add_library(cfm_m68k STATIC ${CFM_LAUNCHER_DIR}/cfm_m68k.c ${CFM_LAUNCHER_DIR}/cfm_mm68k.c ${CFM_LAUNCHER_DIR}/cfm_m68k_marshal.c)
 target_compile_options(cfm_m68k PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 target_include_directories(cfm_m68k PUBLIC ${CFM_LAUNCHER_DIR} ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/src/frameworks/Carbon/Classic)
 target_link_libraries(cfm_m68k PUBLIC cfm_core darling-m68k-elf)
+if (TARGET classic_cfm68k_marshal)
+	target_link_libraries(cfm_m68k PRIVATE classic_cfm68k_marshal)
+endif()
 
 add_executable(test_cfm_m68k_call ${M68K_ROOT}/tests/ppc-cfm/check_m68k_call.c)
 target_compile_options(test_cfm_m68k_call PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
@@ -134,24 +162,36 @@ add_test(NAME cfm_m68k_call COMMAND test_cfm_m68k_call)
 set_tests_properties(cfm_m68k_call PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>"
 	SKIP_RETURN_CODE 77 TIMEOUT 60)
 
+if (TARGET classic_cfm68k_marshal)
+	add_executable(test_cfm_m68k_imports ${M68K_ROOT}/tests/ppc-cfm/check_m68k_imports.c)
+	target_compile_options(test_cfm_m68k_imports PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+	target_include_directories(test_cfm_m68k_imports PRIVATE ${M68K_ROOT}/tests/ppc-cfm)
+	target_link_libraries(test_cfm_m68k_imports PRIVATE cfm_m68k)
+	add_test(NAME cfm_m68k_imports COMMAND test_cfm_m68k_imports)
+	set_tests_properties(cfm_m68k_imports PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>"
+		SKIP_RETURN_CODE 77 TIMEOUT 60)
+endif()
+
 # The proof of task C2: PowerPC code (the main of tests/ppc-cfm/call68k_main.s, assembled by the ppc toolchain's as) calls an
 # exported routine of a CFM-68K library through one bridge routine, on the PowerPC interpreter of the harness
 # tests/ppc-cfm/pefrun.c and this engine. It exits 77 without the assembler, so it is registered where the toolchain is
 # (DARLING_PPC_TOOLCHAIN, as the ppc-build job passes it); other jobs do not run it.
-add_library(cfm_pefrun STATIC ${M68K_ROOT}/tests/ppc-cfm/pefrun.c)
-target_compile_options(cfm_pefrun PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
-target_include_directories(cfm_pefrun PUBLIC ${M68K_ROOT}/tests/ppc-cfm ${M68K_ROOT}/src/startup/mldr)
-target_link_libraries(cfm_pefrun PUBLIC cfm_core darling-ppc)
+if (TARGET darling-ppc)
+	add_library(cfm_pefrun STATIC ${M68K_ROOT}/tests/ppc-cfm/pefrun.c)
+	target_compile_options(cfm_pefrun PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_include_directories(cfm_pefrun PUBLIC ${M68K_ROOT}/tests/ppc-cfm ${M68K_ROOT}/src/startup/mldr)
+	target_link_libraries(cfm_pefrun PUBLIC cfm_core darling-ppc)
 
-add_executable(test_cfm_ppc_to_m68k ${M68K_ROOT}/tests/ppc-cfm/run_m68k_call.c)
-target_compile_options(test_cfm_ppc_to_m68k PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
-target_link_libraries(test_cfm_ppc_to_m68k PRIVATE cfm_pefrun cfm_m68k)
-add_test(NAME cfm_ppc_to_m68k COMMAND test_cfm_ppc_to_m68k ${M68K_ROOT}/tests/ppc-cfm/call68k_main.s)
-set(CFM_PPC_TO_M68K_ENV "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>:$<TARGET_FILE_DIR:darling-ppc>")
-if (DARLING_PPC_TOOLCHAIN)
-	list(APPEND CFM_PPC_TO_M68K_ENV "DARLING_PPC_TOOLCHAIN=${DARLING_PPC_TOOLCHAIN}")
+	add_executable(test_cfm_ppc_to_m68k ${M68K_ROOT}/tests/ppc-cfm/run_m68k_call.c)
+	target_compile_options(test_cfm_ppc_to_m68k PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(test_cfm_ppc_to_m68k PRIVATE cfm_pefrun cfm_m68k)
+	add_test(NAME cfm_ppc_to_m68k COMMAND test_cfm_ppc_to_m68k ${M68K_ROOT}/tests/ppc-cfm/call68k_main.s)
+	set(CFM_PPC_TO_M68K_ENV "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>:$<TARGET_FILE_DIR:darling-ppc>")
+	if (DARLING_PPC_TOOLCHAIN)
+		list(APPEND CFM_PPC_TO_M68K_ENV "DARLING_PPC_TOOLCHAIN=${DARLING_PPC_TOOLCHAIN}")
+	endif()
+	set_tests_properties(cfm_ppc_to_m68k PROPERTIES ENVIRONMENT "${CFM_PPC_TO_M68K_ENV}" SKIP_RETURN_CODE 77 TIMEOUT 120)
 endif()
-set_tests_properties(cfm_ppc_to_m68k PROPERTIES ENVIRONMENT "${CFM_PPC_TO_M68K_ENV}" SKIP_RETURN_CODE 77 TIMEOUT 120)
 
 # Mixed Mode between PowerPC and 68K (task L5b): PowerPC code makes routine descriptors for 68K routines and calls them, and 68K code calls
 # PowerPC routines and Toolbox traps, through cfm_mm68k.c over this engine and the real bridge routines of cfm_bridge.c, on the PowerPC
@@ -166,14 +206,16 @@ if (TARGET classic_image)
 	target_compile_options(test_classic_trap_name PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 	target_link_libraries(test_classic_trap_name PRIVATE classic_trapcall_host)
 	add_test(NAME classic_trap_name COMMAND test_classic_trap_name)
-	add_executable(test_cfm_mixedmode68k ${M68K_ROOT}/tests/ppc-cfm/run_mm68k.c)
-	target_compile_options(test_cfm_mixedmode68k PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
-	target_link_libraries(test_cfm_mixedmode68k PRIVATE classic_trapcall_host cfm_pefrun cfm_m68k)
-	foreach(core interpreter jit)
-		add_test(NAME cfm_mixedmode68k_${core} COMMAND test_cfm_mixedmode68k)
-		set_tests_properties(cfm_mixedmode68k_${core} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120
-			ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>:$<TARGET_FILE_DIR:darling-ppc>;DARLING_PPC_CORE=${core}")
-	endforeach()
+	if (TARGET darling-ppc)
+		add_executable(test_cfm_mixedmode68k ${M68K_ROOT}/tests/ppc-cfm/run_mm68k.c)
+		target_compile_options(test_cfm_mixedmode68k PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+		target_link_libraries(test_cfm_mixedmode68k PRIVATE classic_trapcall_host cfm_pefrun cfm_m68k)
+		foreach(core interpreter jit)
+			add_test(NAME cfm_mixedmode68k_${core} COMMAND test_cfm_mixedmode68k)
+			set_tests_properties(cfm_mixedmode68k_${core} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120
+				ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>:$<TARGET_FILE_DIR:darling-ppc>;DARLING_PPC_CORE=${core}")
+		endforeach()
+	endif()
 endif()
 
 # The engine through the host-library bridge of a 32-bit guest (the description emu/hostlib/m68k.hostlib), with no guest,

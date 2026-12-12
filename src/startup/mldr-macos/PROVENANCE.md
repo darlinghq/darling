@@ -1,0 +1,96 @@
+# Provenance: Darling on macOS (`src/startup/mldr-macos/`)
+
+Rules: Darling's `AGENTS.md` sections 4, 5 and 7 apply. No disassembly of Apple binaries, no
+Apple binaries copied into the repo, no source-available-but-not-free Apple material.
+
+## Accepted licence set
+
+- Darling-authored code under `src/startup/mldr-macos/`: GPL-3.0-only (same as Darling).
+- MIT/BSD code, with attribution recorded here.
+- GPL-2.0-or-later: the Dolphin-derived PPC engine (darling-dolphin-ppc), fetched at build time and patched,
+  never vendored. GPL-3.0-or-later: files derived from Darling's own GPL-3.0-or-later sources (for
+  example `src/startup/mldr-macos/emu/ppc/darwin_ppc.cpp`).
+- Apple open-source code under APSL-2.0 only where Darling already ships it from its own
+  submodule. It stays in the submodule's files or in separate dylibs and is never merged into GPL
+  launcher source files. Licence text is in each submodule's `APPLE_LICENSE`.
+
+## Submodules considered by the macOS port (checked 2026-12-11)
+
+| Path | Licence file | Used for |
+|---|---|---|
+| `src/external/xnu` | `APPLE_LICENSE` (APSL-2.0) | later: `libsyscall` for the private libSystem |
+| `src/external/libsystem` | `APPLE_LICENSE` (APSL-2.0) | later: the private libSystem |
+| `src/external/libplatform` | `LICENSE` | later: the private libSystem |
+| `src/external/libpthread` | none found at top level, to be checked before use | later: the private libSystem |
+
+The mapper, the binder and the private libSystem (`src/startup/mldr-macos/libsystem/`) use no code from these submodules. The syscall stubs (write, getpid, exit, _exit; nanosleep via select, BSD 93; seven exports with dyld_stub_binder) are written
+from the public BSD syscall interface (syscall numbers, calling convention) and our own probes
+on macOS 26.1.
+
+## Sources of behaviour knowledge
+
+- Black-box probes run on macOS 26.1 arm64 under Rosetta; the tests under `tests/mldr-macos/` pin what was observed.
+- Darling's own `src/startup/mldr/` (GPL-3.0) for the Mach-O mapping logic being ported.
+- No third-party application was inspected.
+
+## PowerPC engine (`src/startup/mldr-macos/emu/ppc/`)
+
+| Item | Source | Licence |
+|---|---|---|
+| `dolphin-ppc-darwin.patch` | patch for darlinghq/darling-dolphin-ppc at 2abecd8f (Dolphin's PPC cores), fetched by `run.sh`, not vendored | GPL-2.0-or-later (the patch is ours, same licence as the files it changes) |
+| `darwin_ppc.cpp` | derived from Darling's `emu/ppc/backend/darling_ppc.cpp` (Lubos Dolezel); the parts common to both are in `emu/ppc/backend/darling_ppc_common.h`, which both include | GPL-3.0-or-later |
+| `ppc_host.c`, `mkguest.py`, `CMakeLists.txt`, `run.sh` | written for this fork, from the public PowerPC and Mach-O file formats | GPL-3.0-only |
+
+The test guest is assembled by `mkguest.py` from public PowerPC instruction encodings; no Apple tool,
+binary or disassembly is involved. Linked as one executable, the GPL-2.0-or-later engine and the
+GPL-3.0 harness combine under GPL-3.
+
+## 68k engine (checked 2026-12-11)
+
+| Item | Licence | Note |
+|---|---|---|
+| Moira (Dirk W. Hoffmann), submodule `src/external/moira` = `darlinghq/darling-moira` at e9180ba7 ("Moira core at upstream 6fe859828f40") | MIT, `Moira/LICENSE`: "Copyright (c) 2019 - 2026 Dirk W. Hoffmann"; root `LICENSE` says the core is MIT and the upstream testing apps carry other licences | Compatible with GPL-3.0-only. Not copied into our tree: `src/startup/mldr-macos/emu/m68k/run.sh` compiles the submodule's core files (the list in its `CMakeLists.txt`) with `-DMOIRA_EMULATE_ADDRESS_ERROR=true`, the caches off as in Darling's `emu/m68k/CMakeLists.txt`. Only the `Moira/` core dir is vendored, so the upstream testing apps (Musashi, UAE, MAME, binutils) are not present. |
+| `src/startup/mldr-macos/emu/m68k/` harness and `gen_guests.py` | GPL-3.0-only (ours) | Hand-assembled guests from the public M68000 programmer's reference bit layouts; encodings are cross-checked against Moira's disassembler. No Apple ROM, system software or tools. The harness enables Moira's address-error emulation and its disassembler, which Darling's own build does not. |
+
+Darling's `THIRD-PARTY-NOTICES.md` has no Moira entry as of this fork point. A shipped binary that
+links Moira needs the MIT notice added there (follow-up, not done in this PR).
+
+## x86_64 engine (`src/startup/mldr-macos/emu/fex/`)
+
+| Item | Source | Licence |
+|---|---|---|
+| FEXCore with a Darwin arm64 port | `Zagrios/FEX` at ea5cd565957966dd12e8404cd955861b459e332f (fork of FEX-Emu/FEX that contains Darling's FEX_VERSION pin 8e95a994 as an ancestor), fetched by `fetch.sh`, never vendored, no local patch | MIT (`LICENSE`, Copyright (c) 2019 Ryan Houdek, unchanged by the fork) |
+| Build-time externals, fetched at the fork's gitlink SHAs | unordered_dense (MIT, Copyright 2022 Martin Leitner-Ankerl), xxHash (BSD-2-Clause, Copyright 2012-2021 Yann Collet), fmt (MIT, Copyright 2012-present Victor Zverovich), range-v3 (Boost Software License 1.0) | permissive; not redistributed |
+| Externals vendored inside the fork and linked into FEXCore | `External/SoftFloat-3e`: Berkeley SoftFloat 3e, BSD 3-clause in each source header (per-file headers read 2011-2014 up to 2011-2018 and one file 2017, The Regents of the University of California; package by John R. Hauser), no LICENSE file; `External/cephes`: its `LICENSE` says "The cephes math library is BSD licensed" and quotes the original netlib notice (free use, no support or guarantee); the BSD relicensing rests on an email in which the author (Stephen Moshier) allowed it, reproduced in that file. Weak provenance: no signed grant, flag for legal review before shipping; `External/tiny-json`: MIT, Copyright 2018 Rafa Garcia | permissive; read from the files at the pinned commit |
+| `fex_host.cpp` | structure follows Darling's `emu/fex/darling_fexcore_adapter.cpp` (thread, call-return stack, CS setup, syscall handler contract). That adapter file carries no licence header, so the GPL-3.0-or-later header follows the sibling `src/startup/mldr-macos/emu/ppc/darwin_ppc.cpp` | GPL-3.0-or-later |
+| `mkguest.py`, `run.sh`, `fetch.sh` | written for this fork from the public x86-64 opcode encodings and the Darwin x86_64 syscall convention | GPL-3.0-only |
+
+MIT code linked into a GPL-3 executable is compatible; the MIT notice must travel with any shipped binary
+(add FEX, SoftFloat, cephes, tiny-json, fmt, xxHash, unordered_dense and range-v3 to Darling's `THIRD-PARTY-NOTICES.md`, follow-up, not done in this PR). Rejected forks: `willfaust/FEX` (its
+own changes are GPL-3.0-or-later, iOS/Wine-ARM64EC oriented, 1131 commits behind FEX main) and
+`alamshafil/fexcore-darwin` (July FEX base, vendored dependency trees, written for a PS5 emulator, its README
+says its own commits were AI-assisted). No Apple binary, header dump or disassembly is involved; the guests
+are hand-assembled.
+
+Harness notes. `fex_host` is NOT a sandbox: FEXCore's JIT adds `GuestBase` to the full 64-bit guest address with no
+masking, so translated loads and stores can reach host memory outside the guest window (a test program can overwrite a host global this way). Only the buffers of syscalls (`write`, `mprotect`) are range-checked, against the 64 GiB window; the
+tests `write_far`, `write_huge` (exit 70) and `write_hole` (EFAULT, exit 14) pin that, and `fault_far` shows an
+out-of-window access dying only because that host address happened to be unmapped. Sandboxing needs address masking
+or a guest-address check emitted by the JIT: open item, later task. The syscall convention is the Darwin x86_64 one
+Darling's x86_64 guests use. `hw.optional.arm.FEAT_*` sysctls stand in for `FEX::FetchHostFeatures`, which is not built on
+Darwin and reads ID_AA64* registers that raise SIGILL here. The `mprotect4k` test shows only that the host's
+`mprotect` returns EINVAL for a 4 KiB subrange of a 16 KiB page; FEXCore itself does nothing about it.
+Untested best-effort paths: the SIGILL branch of the host signal handler and the "pc not in JIT code buffer" outcome of
+the fault report have no test. Guest `exit(70)` is rejected (70 is the harness failure status), as is any status above 255.
+
+## Cross toolchain probe (`tools/macos-toolchain-probe/`)
+
+Nothing is vendored. `toolchain/run.sh` fetches and builds into `build-macos/toolchain/`; the GCC leg runs only with `BUILD_GCC=1` (or a supplied `PPC_GCC`), otherwise ppc C falls back to a non-ABI LLVM smoke path. Guests are hand-written assembly stubs plus `int main(void) { return 7; }`.
+
+| Item | Source | Licence |
+|---|---|---|
+| `as`, `ld64`, `dyldinfo` (also `ar` and other misc tools, built but unused) for ppc and i386 | `darlinghq/cctools-port` at 538a29944ca9140a32806fb7108aae1fe67b9f34, the gitlink Darling pins (Apple cctools and ld64 sources plus Darling's ppc support). Built user-local; only build files and the ppc stub and option code needed to diagnose two link failures were read | Apple Public Source License 2.0, GPL-incompatible: used as a separate external program, never linked or copied into this tree. Shipping it means APSL notices plus corresponding source including Darling's ppc changes (see Darling's `THIRD-PARTY-NOTICES.md`) |
+| ppc C compiler (`BUILD_GCC=1`; needs Homebrew gmp, mpfr, libmpc, or GMP_PREFIX etc.) | GCC 16.2.0 from ftp.gnu.org, sha256 as in Darling's `tools/ppc-toolchain/versions.env`, `--target=powerpc-apple-darwin8 --enable-languages=c` | GPL-3.0-or-later |
+| i386 objects, ppc fallback | Apple clang (installed Xcode); Homebrew LLVM 23.1.6, already on the machine | Apple tool use; Apache-2.0 with LLVM exceptions |
+
+No Apple disassembly, binary or resource is used. The Xcode `ld` is run once as a tool for an optional comparison link. Apple's SDK headers were not read.

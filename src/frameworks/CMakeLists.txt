@@ -60,6 +60,7 @@ if (COMPONENT_dev_gui_common)
 
 	darling_add_unit(gui-cluster ApplicationServices)
 	darling_add_unit(fw-ColorSync ColorSync)
+	darling_add_unit(fw-OSLog OSLog)
 	darling_add_unit(gui-cluster Carbon)
 
 	# stubs, but required for QuartzCore (in Cocotron)
@@ -185,6 +186,13 @@ if (COMPONENT_dev_gui_common AND NOT COMPONENT_webkit)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "cli_dev_gui_common")
 
 	# stub
+	darling_add_unit(fw-WebKit WebKit)
+endif()
+
+# 32-bit applications need an i386 WebKit.framework too, and the real WebKit does not build for
+# i386. With the webkit component, the stub is built for the i386 slice alone, and the real
+# build joins it to the framework binary (see src/external/WebKit/darling).
+if (COMPONENT_webkit AND "i386" IN_LIST DARLING_ARCHS)
 	darling_add_unit(fw-WebKit WebKit)
 endif()
 

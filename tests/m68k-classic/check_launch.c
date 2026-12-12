@@ -251,7 +251,7 @@ static void new_host_at(struct cfm_host *h, uintptr_t hint)
 	memset(&cc, 0, sizeof cc); cc.res_load = 1; cc.cur_res = -1; cc.next_ref = 2; pef_calls = 0;
 	cfm_posix_init(&posix_state, hint, fake_pef_call, h);
 	h->open_library = fake_open_lib; h->lookup = fake_lookup;
-	h->open_resource_file = fake_open_rsrc; h->find_routine = fake_find_routine;
+	h->open_resource_file = fake_open_rsrc; h->open_system_resources = NULL;  /* these tests run the launcher without System resources */ h->find_routine = fake_find_routine;
 	CHECK("arena maps in 32-bit guest memory", h->map(h->ctx, ARENA_BYTES, &cc.arena, &addr));
 }
 static void new_host(struct cfm_host *h) { static uintptr_t next = HIGH_HINT; new_host_at(h, next); next += HINT_STEP; }

@@ -13,6 +13,11 @@
 
 static struct classic_mirror mir;
 
+/* The windows in the application's storage (classic_windows.h): what the Window Manager is told of an application's write into one */
+static unsigned window_writes;
+static void note_kind(void *window, int16_t kind) { (void)window; (void)kind; window_writes++; }
+static void note_ref_con(void *window, int32_t ref_con) { (void)window; (void)ref_con; window_writes++; }
+
 /* A 68k callback Carbon runs inside a call, which stores the globals directly. */
 static void callback_stores(void)
 {
@@ -208,6 +213,27 @@ int main(void)
 	carbon_state.res_load = 1;  /* Carbon turned loading on by itself: not visible */
 	reg_call(0xA975, 0, 0);
 	CHECK("no getter: ResLoad stays what the 68k wrote", *lowmem(LM_RESLOAD) == 0 && carbon_state.set_load_calls == 1);
+
+	/* a window record the application wrote into is applied to Darling's window before the next trap, and the record follows it after */
+	mirror_fixture();
+	{
+		static const struct classic_alias_ops ops = { note_kind, note_ref_con };
+		static uint8_t window[160], storage[160];
+
+		classic_alias_set_ops(&ops);
+		classic_alias_add(storage, window);
+		reg_call(0xA122, 100, 0);
+		CHECK("a trap with an untouched storage applies nothing", window_writes == 0);
+		classic_put32(storage + 152, 0x01020304u);
+		window[20] = 0x77;
+		reg_call(0xA122, 100, 0);
+		CHECK("a trap applies the refCon the application wrote, once", window_writes == 1);
+		CHECK("the storage follows the window after the trap", storage[20] == 0x77);
+		reg_call(0xA122, 100, 0);
+		CHECK("the next trap applies nothing more", window_writes == 1);
+		classic_alias_remove(window);
+		classic_alias_set_ops(NULL);
+	}
 
 	classic_mem_free(&mem);
 	printf("%d checks, %d failures\n", checks, failures);

@@ -34,10 +34,11 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	struct cfm_file file;
 	struct cfm_fragment fragment;
 	struct cfm_error e;
-	char msg[200];
+	char msg[200], sysmsg[200];
 	uint8_t *block;
 	uint32_t block_address, result;
 	int loaded, status;
+	enum cfm_resfork_status sysres;
 
 	if (argc != 2) {
 		fprintf(err, "usage: LaunchCFMApp <file.pef>\n");
@@ -47,6 +48,14 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	loaded = cfm_file_load(path, host, &file, msg, sizeof msg);
 	if (!loaded && !file.regular)
 		return fail(err, path, msg);
+	/* Darling's System resources go into the chain first, so that the application's own file, opened after it, is above it and
+	   is the current one, as the System file was after every application's file */
+	sysmsg[0] = '\0';
+	sysres = cfm_system_resources_open(CFM_SYSTEM_RESOURCES_PATH, host, sysmsg, sizeof sysmsg);
+	if (sysres == CFM_RESFORK_FAILED)
+		return fail(err, path, sysmsg);
+	if (sysmsg[0] != '\0')
+		fprintf(err, "LaunchCFMApp: %s: warning: no System resources: %s\n", path, sysmsg);
 	/* a regular file whose data fork is not a PEF container (a classic CODE application's is empty, bare or in MacBinary) goes to
 	   the classic back end's kind check. A PEF container, CFM-68K ones included, stays here. */
 	if (!loaded || !is_pef(&file)) {
@@ -66,6 +75,7 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	cfm_init_block_fill(block, block_address, file.address, (uint32_t)file.length, base != NULL ? base + 1 : path);
 	if (!classic_process_lowmem(path, host, err))
 		return 1;
+	classic_process_screen(path, &file, host);
 	cfm_host_window_ports_on_screen(host);
 	if (cfm_run(&fragment, host, block_address, &result, &e) != CFM_OK)
 		return fail_error(err, path, &e);

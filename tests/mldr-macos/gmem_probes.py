@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""Mutation probes for mldr/gmem.c: every mutant must fail tests/gmem_run.sh (nonzero exit, crash or timeout).
+Run with python3 -I. Exit 1 if the baseline fails or any mutant survives."""
+import os, shutil, subprocess, sys, tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MLDR = os.path.join(HERE, "..", "..", "src", "startup", "mldr-macos")
+SRC = open(os.path.join(MLDR, "gmem.c")).read()
+
+# (name, old, new); old must occur exactly once
+M = [
+ ("del init EBUSY", "if (g_tab) return GMEM_EBUSY;", ""),
+ ("del init alignment", "if (!size || ((base | size) & (GMEM_HOST_PAGE - 1))) return GMEM_EINVAL;", ""),
+ ("del init overflow", "if (base + size < base) return GMEM_EOVERFLOW;", ""),
+ ("del init base mismatch", "if ((uint64_t)w != base) {", "if (0) {"),
+ ("del range zero length", "!len || ((a | len)", "((a | len)"),
+ ("del range alignment", "((a | len) & (GMEM_PAGE - 1))) return GMEM_EINVAL;", "0) return GMEM_EINVAL;"),
+ ("del range overflow", "if (a + len < a) return GMEM_EOVERFLOW;\n\tif (a < g_base", "if (a < g_base"),
+ ("del range window", "if (a < g_base || a + len > g_base + g_size) return GMEM_ERANGE;\n\treturn 0;", "return 0;"),
+ ("del map prot/flags", "if ((prot & ~PERM) || (flags & ~(GMEM_MAP_SHARED | GMEM_MAP_PRIVATE | GMEM_MAP_ANON))) return GMEM_EINVAL;", ""),
+ ("del map vis exactly one", "if (vis != GMEM_MAP_SHARED && vis != GMEM_MAP_PRIVATE) return GMEM_EINVAL;", ""),
+ ("del map anon shared", "if (anon && vis == GMEM_MAP_SHARED) return GMEM_EINVAL;", ""),
+ ("del map file offset", "if (!anon && (off < 0 || (off & (GMEM_PAGE - 1)))) return GMEM_EINVAL;", ""),
+ ("del map shared alignment", "if (vis == GMEM_MAP_SHARED && ((addr | len | (uint64_t)off) & (GMEM_HOST_PAGE - 1))) return GMEM_EINVAL;", ""),
+ ("del map overlap", "if (g_tab[i] & S_MAP) return GMEM_EEXIST;", ""),
+ ("del map wx check", "r = wx_check(&o);\n\tif (r) return r;\n\tr = vis", "r = vis"),
+ ("del protect prot check", "if (!g_tab || (prot & ~PERM)) return GMEM_EINVAL;", "if (!g_tab) return GMEM_EINVAL;"),
+ ("del protect unmapped", "if (!(g_tab[i] & S_MAP)) return GMEM_ENOMEM;", ""),
+ ("del protect wx check", "r = wx_check(&o);\n\tif (r) return r;\n\tr = sync_prot(o.i0", "r = sync_prot(o.i0"),
+ ("del unmap shared guard", "if (shr && in != HP_PAGES) return GMEM_EINVAL;", ""),
+ ("del check unmapped", "if (!(s & S_MAP)) return GMEM_EFAULT;", ""),
+ ("del check access", "if ((s & access) != access) return GMEM_EACCES;", ""),
+ ("del check overflow", "if (addr + len < addr) return GMEM_EOVERFLOW;", ""),
+ ("del check window", "if (addr < g_base || addr + len > g_base + g_size) return GMEM_ERANGE;\n\tfor", "for"),
+ ("del query window", "if (addr < g_base || addr >= g_base + g_size) return GMEM_ERANGE;", ""),
+ ("no zero fill on partial unmap", "zero_range(g_base + i * GMEM_PAGE, GMEM_PAGE);", ""),
+ ("union is AND", "u |= s & PERM;", "u = n == 1 ? (s & PERM) : (u & s & PERM);"),
+ ("union ignores W", "u |= s & PERM;", "u |= s & (PERM & ~GMEM_PROT_WRITE);"),
+ ("selfwx only for exact W|X", "(s & (GMEM_PROT_WRITE | GMEM_PROT_EXEC)) == (GMEM_PROT_WRITE | GMEM_PROT_EXEC)) *selfwx", "(s & PERM) == (GMEM_PROT_WRITE | GMEM_PROT_EXEC)) *selfwx"),
+ ("selfwx never", "*selfwx = 1;", ""),
+ ("union W+X ignores selfwx", "&& !selfwx) return GMEM_EWXUNION;", ") return GMEM_EWXUNION;"),
+ ("host page never released", "if (!newm) {", "if (0) {"),
+ ("no temp W for zero fill", "if (!(old & GMEM_PROT_WRITE)) {", "if (0) {"),
+ ("no final mprotect after unmap", "if (cur != nw) {", "if (0) {"),
+ ("copy-in without temp RW", "r = sync_prot(h0, h1, o, 1);\n\t\tfor", "r = 0;\n\t\tfor"),
+ ("file offset ignored", "off + (long)n);", "(long)n);"),
+ ("no EOF zero tail (EOF is error)", "if (k <= 0) { if (k < 0) r = k; break; }", "if (k <= 0) { r = GMEM_EINVAL; break; }"),
+ ("no zero after failed copy", "zero_range(a, len);\n\t\tsync_prot", "sync_prot"),
+ ("no rollback after failed protect", "if (is_err(r)) { sync_prot(o.i0 / HP_PAGES, (o.i1 - 1) / HP_PAGES + 1, 0, 0); return r; }", "if (is_err(r)) return r;"),
+ ("protect drops mapped bit", "return (s & ~PERM) | o->prot;", "return o->prot;"),
+ ("map state drops mapped bit", "return S_MAP | o->prot;", "return o->prot;"),
+ ("shared bit not recorded", "commit(o, S_SHR);", "commit(o, 0);"),
+ ("shared exec mprotect skipped", "if (!is_err(r) && (o->prot & GMEM_PROT_EXEC)) r =", "if (0) r ="),
+ ("sync run merges different prots", "(h == hb || u != rp)", "(h == hb)"),
+ ("release run merges gaps", "if (rn && h == rs + rn) {", "if (rn) {"),
+ ("release wrong length", "return hn ? reserve(haddr(hs), hn * GMEM_HOST_PAGE) : 0;", "return hn ? reserve(haddr(hs), GMEM_HOST_PAGE) : 0;"),
+ ("check accepts any bit", "if ((s & access) != access) return GMEM_EACCES;", "if (access && !(s & access)) return GMEM_EACCES;"),
+ ("query shows prot of unmapped", "return (s & S_MAP) ? (long)(s & PERM) : GMEM_ENOMEM;", "return (long)(s & PERM);"),
+ ("pread not clamped", "chunk = len - n > (1UL << 30) ? (1L << 30) : (long)(len - n);", "chunk = (long)(len - n);"),
+ ("shared EOF check deleted", "if ((uint64_t)off + len - GMEM_HOST_PAGE >= st[12]) return GMEM_EINVAL;", ""),
+ ("shared fstat error ignored", "if (is_err(r)) return r;\n\tif ((uint64_t)off", "if ((uint64_t)off"),
+ ("failed copy leaves pages resident", "release_empty(h0, h1);\n\t\treturn r;", "return r;"),
+ ("no icache after copy", "if (!anon && (o->prot & GMEM_PROT_EXEC)) icache_inval(a, len);", ""),
+ ("no icache after protect", "if (prot & GMEM_PROT_EXEC) icache_inval(addr, len);", ""),
+ ("shared failure keeps mapping", "if (is_err(r)) { reserve(a, len); return r; }", "if (is_err(r)) return r;"),
+ ("shared failure ignores error", "if (is_err(r)) { reserve(a, len); return r; }", "if (is_err(r)) { reserve(a, len); return 0; }"),
+ ("map shared X without drop", "o->prot & ~GMEM_PROT_EXEC, MAP_FIXED", "o->prot, MAP_FIXED"),
+]
+
+def run(srcdir, out):
+    env = dict(os.environ, GMEM_DIR=srcdir, OUT=out)
+    try:
+        p = subprocess.run([os.path.join(HERE, "gmem_run.sh")], env=env, capture_output=True, text=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        return "timeout", ""
+    return p.returncode, (p.stdout + p.stderr).strip().splitlines()[-1:] 
+
+def main():
+    tmp = tempfile.mkdtemp(prefix="gmem_probes_")
+    survivors = []
+    try:
+        d = os.path.join(tmp, "mldr"); os.makedirs(d)
+        for f in os.listdir(MLDR):
+            shutil.copy(os.path.join(MLDR, f), d)
+        rc, _ = run(d, os.path.join(tmp, "base"))
+        if rc != 0:
+            print("baseline FAILED"); return 1
+        for i, (name, old, new) in enumerate(M):
+            n = SRC.count(old)
+            if n != 1:
+                print("BAD PROBE %-40s pattern occurs %d times" % (name, n)); return 2
+            open(os.path.join(d, "gmem.c"), "w").write(SRC.replace(old, new))
+            rc, tail = run(d, os.path.join(tmp, "m%d" % i))
+            killed = rc != 0
+            print("%-7s %s" % ("killed" if killed else "SURVIVED", name))
+            if not killed: survivors.append(name)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    print("%d mutants, %d killed, %d survived" % (len(M), len(M) - len(survivors), len(survivors)))
+    return 1 if survivors else 0
+
+sys.exit(main())
