@@ -16,6 +16,7 @@
 #include "classic_cfm68k_load.h"
 #include "classic_engine_test.h"
 #include "classic_internal.h"
+#include "classic_segload.h"
 #include "classic_trapaddr.h"
 #include "cfm68k_fixture_test.h"
 
@@ -43,6 +44,9 @@ struct sc {
 	struct classic_cfm68k_app app;
 	unsigned gets, hlocks, loadseg_stubs, sets, tgets;  /* the traps served, and _LoadSeg's own stub reached (the unpatched trap) */
 	uint32_t code_at[8];                         /* where each CODE resource was copied */
+	struct classic_segloader sl;                 /* Darling's own Segment Loader, served only when use_sl is set (no patch installed) */
+	int use_sl;
+	enum classic_native last;
 	struct classic_error err;
 };
 
@@ -51,6 +55,8 @@ struct sc {
 
 static void teardown(struct sc *s)
 {
+	if (s->use_sl)
+		classic_segload_free(&s->sl);
 	cfm_fragment_free(&s->app.fragment);
 	eng_release(s);
 	memset(s, 0, sizeof *s);
@@ -132,8 +138,13 @@ static int serve(struct sc *s, uint32_t n)
 		set32(s, R_A(7), sp + 4);
 		return 1;
 	}
-	if (st->kind == CLASSIC_STUB_TOOLBOX && !strcmp(st->name, "LoadSeg"))
+	if (st->kind == CLASSIC_STUB_TOOLBOX && !strcmp(st->name, "LoadSeg")) {
 		s->loadseg_stubs++;
+		if (s->use_sl) {
+			s->last = classic_segload_serve(&s->sl, st, at(s, REGS(s), sizeof(struct m68k_regs)), &s->err);
+			return s->last == CLASSIC_NATIVE_DONE;
+		}
+	}
 	return 0;
 }
 
@@ -265,6 +276,56 @@ static void vector_call_twice(const char *gen, const char *prebuilt)
 	teardown(&s);
 }
 
+static uint8_t *sl_at(void *ctx, uint32_t address, uint32_t length) { return eng_at(ctx, address, length); }
+
+static int sl_load(void *ctx, int16_t id, uint8_t **host, uint32_t *address, uint32_t *length)
+{
+	struct sc *s = ctx;
+	struct classic_res seam = fake_res_seam(&s->x.res);
+	const uint8_t *bytes;
+
+	if (!seam.get(seam.ctx, CLASSIC_RES_CODE, id, &bytes, length) || !real_map(&s->e.host, *length, host, address))
+		return 0;
+	memcpy(*host, bytes, *length);
+	s->gets++;
+	return 1;
+}
+
+static void sl_release(void *ctx, int16_t id) { (void)ctx; (void)id; }
+
+/* Without the application's patch (init not run) the same call reaches Darling's _LoadSeg, which refuses the 0xFFFD segment
+   by name: through a real CFM-68K image whose jt_length covers the entry (GUESS item 4 of the C3 plan). */
+static void unpatched_loadseg_refuses(const char *gen, const char *prebuilt)
+{
+	static struct sc s;
+	struct classic_host h;
+	struct classic_segio io = { &s, sl_at, sl_load, sl_release };
+	uint8_t entry_before[8];
+
+	if (!setup(&s, gen, prebuilt))
+		return;
+	h = (struct classic_host){ &s.e.host, real_map, real_warn };
+	if (classic_segload_init(&s.sl, &h, &s.e.img, &io, &s.err) != CLASSIC_OK) {
+		printf("FAIL: segload_init: %s\n", s.err.message);
+		failures++;
+		teardown(&s);
+		return;
+	}
+	s.use_sl = 1;
+	CHECK("the image's jump table covers the application's entries (CFM-68K rule)", s.e.img.jt_length > JT_SEG2_VALUE);
+	memcpy(entry_before, eng_must_at(&s.e, vector(&s, 0) + JT_SEG2_VALUE, 8), 8);
+	call_jump_table(&s, vector(&s, JT_SEG2_VALUE));
+	CHECK("the call reached Darling's own _LoadSeg stub once", s.loadseg_stubs == 1);
+	CHECK("CODE 2 was read once before the header check refused it", s.gets == 1);
+	CHECK("which refused it: the run stops there", s.last == CLASSIC_NATIVE_FAILED && !returned(&s));
+	CHECK("as unsupported, naming the CFM-68K segment", s.err.status == CLASSIC_ERR_UNSUPPORTED
+		&& strstr(s.err.message, "CODE 2 is a CFM-68K segment (header 0xFFFD)") != NULL);
+	if (s.last == CLASSIC_NATIVE_FAILED && !strstr(s.err.message, "CODE 2 is a CFM-68K segment"))
+		printf("  message: %s\n", s.err.message);
+	CHECK("and the jump table entry is untouched", !memcmp(eng_must_at(&s.e, vector(&s, 0) + JT_SEG2_VALUE, 8), entry_before, 8));
+	teardown(&s);
+}
+
 int main(int argc, char **argv)
 {
 	if (argc != 3) {
@@ -274,6 +335,7 @@ int main(int argc, char **argv)
 	init_patches_the_traps(argv[1], argv[2]);
 	jump_table_reaches_segment_2(argv[1], argv[2]);
 	vector_call_twice(argv[1], argv[2]);
+	unpatched_loadseg_refuses(argv[1], argv[2]);
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;
 }
