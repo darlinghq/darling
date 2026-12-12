@@ -7,7 +7,7 @@ extern void exit(int code);
 extern long l_mix(long, long, long, long, long, long, long, long, double, double, double, double, double, double, double, double);
 extern struct big l_big(long);
 typedef signed char v16 __attribute__((vector_size(16)));
-extern long l_vec(v16, v16);
+extern long l_vec(v16, v16, v16, v16, v16, v16, v16, v16);
 extern unsigned long la_start[] __asm("section$start$__DATA$__la_symbol_ptr");
 extern unsigned long la_end[] __asm("section$end$__DATA$__la_symbol_ptr");
 
@@ -34,10 +34,10 @@ int main(void)
 	for (unsigned long i = 0; i < cnt; i++) if (patched[i] != la_start[i]) { say("lazy: a patched pointer moved again\n"); exit(5); }
 	struct big b = l_big(10);
 	if (b.v[0] != 10 || b.v[4] != 14) { say("lazy: the indirect result register was lost\n"); exit(6); }
-	v16 va, vb;
-	for (int i = 0; i < 16; i++) { va[i] = (signed char)(i + 1); vb[i] = (signed char)(100 - i); }
-	r = l_vec(va, vb); /* the high halves of q0 and q1 matter: a binder restoring d0 and d1 only gets lanes 8 to 15 wrong */
-	if (r != 1496 + 1480) { say("lazy: a 128-bit vector argument was truncated\n"); exit(8); }
+	v16 v[8]; long want = 0;
+	for (int k = 0; k < 8; k++) for (int i = 0; i < 16; i++) { v[k][i] = (signed char)(k * 16 + i + 1); want += (long)(k + 1) * (i + 1) * v[k][i]; }
+	/* all of q0-q7 carry distinct upper halves: restoring any of them as a d register changes the sum */
+	if (l_vec(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]) != want) { say("lazy: a 128-bit vector argument was truncated\n"); exit(8); }
 	if (write(99, "x", 1) != -1) { say("lazy: write to a bad descriptor succeeded\n"); exit(7); }
 	say("lazy ok\n");
 	exit(0);
