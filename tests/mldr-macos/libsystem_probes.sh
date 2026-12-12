@@ -32,7 +32,7 @@ run_libsystem_probes() {
 	echo "  ok: self-test: an unassemblable variant is a probe error, not a catch"
 	probe_src write_number libsystem.s 's/^STUB write, 4$/STUB write, 20/'
 	probe_src getpid_number libsystem.s 's/^STUB getpid, 20$/STUB getpid, 999/'
-	probe_src exit_number libsystem.s 's/^STUB exit, 1 /STUB exit, 999 /'
+	probe_src exit_number libsystem_dyld.c 's/_exit(status);/_exit(status + 1);/'
 	probe_src _exit_number libsystem.s 's/^STUB _exit, 1$/STUB _exit, 999/'
 	probe_src nanosleep_number libsystem.s 's/mov x16, #93/mov x16, #999/'
 	probe_src errno_not_stored libsystem.s 's/str w0, \[x1\]/str wzr, [x1]/'

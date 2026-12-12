@@ -91,7 +91,7 @@ run_libsystem() {
 	otool -D "$d/libSystem.B.dylib" | tail -1 | grep -qx '/usr/lib/libSystem.B.dylib' || { echo "FAIL: install name"; exit 5; }
 	[ "$(nm -gU "$d/libSystem.B.dylib" | awk '{print $3}' | LC_ALL=C sort | tr '\n' ' ')" = "$LIBSYS_EXPORTS " ] || { echo "FAIL: export set differs"; nm -gU "$d/libSystem.B.dylib"; exit 5; }
 	if nm -u "$d/libSystem.B.dylib" | grep -q .; then echo "FAIL: private libSystem has undefined symbols"; exit 5; fi
-	echo "  ok: hello depends only on /usr/lib/libSystem.B.dylib; our dylib has that install name, exactly the 36 listed exports plus dyld_stub_binder, no imports, no dependencies"
+	echo "  ok: hello depends only on /usr/lib/libSystem.B.dylib; our dylib has that install name, exactly the 40 listed exports plus dyld_stub_binder, no imports, no dependencies"
 	if [ -n "$(nm -u "$d/macho_map.o" "$d/binder.o" "$d/libsystem_driver.o" | grep '^ *_' | grep -v '_macho_\|_binder_\|_gmem_')" ]; then echo "FAIL: launcher objects use host libc"; exit 5; fi
 
 	echo "== D0: stdout and exit status equal to the host-libSystem build (4 argument sets), errno path inside the guest"

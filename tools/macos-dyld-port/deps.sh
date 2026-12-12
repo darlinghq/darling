@@ -20,15 +20,12 @@ SB=/nonexistent; DC="$(cd "$D" && pwd -P)"; R="$(cd "$D/root" && pwd -P)"; RC="$
 "$LS/build.sh" "$LS" "$D/ls"
 cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
 cp "$LS/libSystem.tbd" "$D/tbd/libSystem.tbd"
-# ld64 wants dyld_stub_binder from libSystem for any dylib; -bind_at_load leaves no fixup for it, so only this link-time copy names it
-mkdir -p "$D/tbdlib"; sed 's/symbols:         \[ _write/symbols:         [ dyld_stub_binder, _write/' "$LS/libSystem.tbd" > "$D/tbdlib/libSystem.tbd"
-grep -q dyld_stub_binder "$D/tbdlib/libSystem.tbd" || { echo "FAIL: could not add dyld_stub_binder to the link-time stub"; exit 1; }
 LCF=(-arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -nostdlib)
 GLD=(-Wl,-e,_main -Wl,-no_fixup_chains -Wl,-bind_at_load -L"$D/tbd" -lSystem)
 dylib() { # out install_name fn val dep_or_empty [dep dylib path]
 	local out="$1" name="$2" fn="$3" val="$4" dep="${5:-}" deplib="${6:-}" defs=(-DFN="$3" -DVAL="$4")
 	[ -z "$dep" ] || defs+=(-DDEP="$dep")
-	clang "${LCF[@]}" -dynamiclib -Wl,-no_fixup_chains -Wl,-not_for_dyld_shared_cache -Wl,-bind_at_load -install_name "$name" "${defs[@]}" -L"$D/tbdlib" -lSystem \
+	clang "${LCF[@]}" -dynamiclib -Wl,-no_fixup_chains -Wl,-not_for_dyld_shared_cache -Wl,-bind_at_load -install_name "$name" "${defs[@]}" -L"$D/tbd" -lSystem \
 		"$HERE/deps_lib.c" $deplib -o "$out"
 	codesign -s - -f "$out" 2> /dev/null
 }
@@ -43,7 +40,7 @@ dylib "$D/ctl.dylib" /ctl.dylib ctl_val 1
 # guest shapes: default linking (chained fixups), lazy binding (needs dyld_stub_binder), a static initializer
 HELLO="$REPO/tests/mldr-macos/libsystem_hello.c"
 clang "${LCF[@]}" -Wl,-e,_main -L"$D/tbd" -lSystem "$HELLO" -o "$R/app/hello_chained"
-clang "${LCF[@]}" -Wl,-e,_main -Wl,-no_fixup_chains -L"$D/tbdlib" -lSystem "$HELLO" -o "$R/app/hello_lazy"
+clang "${LCF[@]}" -Wl,-e,_main -Wl,-no_fixup_chains -L"$D/tbd" -lSystem "$HELLO" -o "$R/app/hello_lazy"
 clang "${LCF[@]}" "${GLD[@]}" "$HERE/deps_ctor.c" -o "$R/app/ctor"
 codesign -s - -f "$R/app/hello_chained" "$R/app/hello_lazy" "$R/app/ctor" 2> /dev/null
 
@@ -116,15 +113,14 @@ XENV=(GUEST_DYLD_PRINT_LIBRARIES=1); go "$R" "$R/app/chain"
 [ "$(loaded | sed "s#^$R/##" | sort | tr '\n' ' ')" = "app/chain app/lib/libA.dylib app/lib/libB.dylib app/libs/libC.dylib opt/d/libD.dylib usr/lib/libSystem.B.dylib " ] || die "chain guest loaded the wrong set"
 echo "ok: a chain guest -> libA (@rpath) -> libB (@loader_path), libC (@executable_path), libD (absolute name /opt/d, mapped into the root), all from the root"
 
-echo "== guest shapes (supported, and the two gaps pinned so they fail loudly)"
+echo "== guest shapes"
 XENV=(DEPS_TEST=1); go "$R" "$R/app/hello_chained" 0 5; want_hello 5 "chained fixups"
 echo "ok: a guest linked with chained fixups (the linker's default) binds and runs"
-go "$R" "$R/app/hello_lazy" 0 5
-[ "$rc" != 0 ] && [ ! -s "$D/out" ] || die "a lazily bound guest ran: lazy binding is not supported yet, the stub binder traps"
-echo "ok: a lazily bound guest stops before printing (status $rc: libSystem's dyld_stub_binder traps; next stage)"
+go "$R" "$R/app/hello_lazy" 0 5; want_hello 5 "lazy binding"
+echo "ok: a guest with lazy stubs binds through dyld_stub_binder and runs (lazy.sh covers it in depth)"
 go "$R" "$R/app/ctor"
-[ "$rc" != 0 ] && [ ! -s "$D/out" ] && grep -qF "dyld: initializer in image ($R/app/ctor) that does not link with libSystem.dylib" "$D/err" || die "static initializer"
-echo "ok: a static initializer is refused by dyld's own message (no libSystem handshake yet; next stage)"
+[ "$rc" = 0 ] && [ "$(cat "$D/out")" = "$(printf 'ctor\nmain')" ] || die "static initializer"
+echo "ok: a static initializer runs before main (libSystem registers its helpers; lazy.sh covers order and exit handlers)"
 
 ln -sfn "$R" "$D/rootlink"
 XENV=(GUEST_DYLD_PRINT_LIBRARIES=1); go "$D/rootlink" "$R/app/hello"; want_hello 0 "root through a symlink"

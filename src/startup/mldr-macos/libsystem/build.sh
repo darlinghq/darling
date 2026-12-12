@@ -24,7 +24,14 @@ exports:
     symbols:         [ dyld_stub_binder ]
 ...
 TBD
-clang -arch "$ARCH" -dynamiclib -nostdlib -Wl,-no_fixup_chains -Wl,-not_for_dyld_shared_cache \
-	-install_name /usr/lib/libSystem.B.dylib -L"$OUT/stub" -lSystem "$SRC/$ASM" -o "$OUT/libSystem.B.dylib"
+# arm64 also carries the dyld-facing C half. It links with sdk 10.13 because dyld refuses a __dyld section in an image
+# built against sdk 10.14 or later unless it is libdyld itself. -init_offsets keeps the image free of rebase opcodes.
+EXTRA=(); LF=(); TGT=(-arch "$ARCH")
+if [ "$ARCH" = arm64 ]; then
+	clang -target arm64-apple-macos11 -O1 -ffreestanding -fno-builtin -fno-stack-protector -c "$SRC/libsystem_dyld.c" -o "$OUT/libsystem_dyld.o"
+	EXTRA=("$OUT/libsystem_dyld.o"); LF=(-Wl,-platform_version,macos,11.0,10.13 -Wl,-init_offsets); TGT=(-target arm64-apple-macos11)
+fi
+clang "${TGT[@]}" -dynamiclib -nostdlib -Wl,-no_fixup_chains -Wl,-not_for_dyld_shared_cache ${LF[@]+"${LF[@]}"} \
+	-install_name /usr/lib/libSystem.B.dylib -L"$OUT/stub" -lSystem "$SRC/$ASM" ${EXTRA[@]+"${EXTRA[@]}"} -o "$OUT/libSystem.B.dylib"
 python3 -I "$SRC/strip_dep.py" "$OUT/libSystem.B.dylib" /usr/lib/libSystem.dylib
 codesign -s - -f "$OUT/libSystem.B.dylib" 2> /dev/null
