@@ -3,7 +3,7 @@
 // Interface facts only, see src/startup/mldr/macos/PROVENANCE.md; LS_UNIT_TEST builds it for the host unit test.
 typedef unsigned long size_t;
 typedef unsigned long uintptr_t;
-typedef long off_t;
+typedef long long off_t;
 typedef unsigned int u32;
 
 extern void _exit(int);
@@ -27,65 +27,26 @@ int _dyld_func_lookup(const char *name, void **address)
 	return lookup(name, address);
 }
 
-__attribute__((visibility("hidden"))) void *memset(void *d, int c, size_t n)
+#ifdef LS_UNIT_TEST // the libc build gets the real ones from musl
+void *memset(void *d, int c, size_t n)
 {
 	volatile unsigned char *p = d;
 	while (n--) *p++ = (unsigned char)c;
 	return d;
 }
 
-__attribute__((visibility("hidden"))) void *memcpy(void *d, const void *s, size_t n)
+void *memcpy(void *d, const void *s, size_t n)
 {
 	volatile unsigned char *p = d;
 	const unsigned char *q = s;
 	while (n--) *p++ = *q++;
 	return d;
 }
+#endif
 
-// ---- heap: size-prefixed blocks, first-fit free list, 256 KiB arenas, big blocks mapped directly
-struct blk { size_t size; struct blk *next; };
-static struct blk *free_list;
-static char *arena, *arena_end;
-
-__attribute__((visibility("hidden"))) void *malloc(size_t n)
-{
-	if (n > (size_t)-1 - 32) return 0; // the rounding below would wrap to a tiny block
-	size_t need = (n + 15) & ~(size_t)15;
-	if (need < 16) need = 16;
-	for (struct blk **pp = &free_list; *pp; pp = &(*pp)->next)
-		if ((*pp)->size >= need) {
-			struct blk *b = *pp;
-			*pp = b->next;
-			return b + 1;
-		}
-	size_t total = need + sizeof(struct blk);
-	if (total > 0x20000) {
-		total = (total + 0x3fff) & ~(size_t)0x3fff;
-		struct blk *b = mmap(0, total, 3, 0x1002, -1, 0);
-		if (b == (struct blk *)-1) return 0;
-		b->size = total - sizeof *b;
-		return b + 1;
-	}
-	if ((size_t)(arena_end - arena) < total) {
-		arena = mmap(0, 0x40000, 3, 0x1002, -1, 0);
-		if (arena == (char *)-1) { arena = arena_end = 0; return 0; }
-		arena_end = arena + 0x40000;
-	}
-	struct blk *b = (struct blk *)arena;
-	arena += total;
-	b->size = need;
-	return b + 1;
-}
-
-__attribute__((visibility("hidden"))) void free(void *p)
-{
-	if (!p) return;
-	struct blk *b = (struct blk *)p - 1;
-	b->next = free_list;
-	free_list = b;
-}
-
-__attribute__((visibility("hidden"))) size_t malloc_size(const void *p) { return p ? ((const struct blk *)p - 1)->size : 0; }
+extern void *malloc(size_t);
+extern void free(void *);
+extern size_t malloc_size(const void *);
 
 // ---- exit handlers: a LIFO list, run by exit and by the dyld finalize helpers
 struct handler { void (*fn)(void *); void *arg; void *dso; struct handler *next; };
@@ -136,9 +97,16 @@ static void cxa_finalize_ranges(const struct range r[], int n)
 	run_handlers(match_range, &rs);
 }
 
+#ifndef LS_UNIT_TEST
+extern void __stdio_exit(void); // flushes every open FILE, after the handlers as C requires
+#else
+#define __stdio_exit() ((void)0)
+#endif
+
 void exit(int status)
 {
 	run_handlers(match_all, 0);
+	__stdio_exit();
 	_exit(status);
 }
 
@@ -239,12 +207,21 @@ static void die(int code, const char *msg)
 	_exit(code);
 }
 
-// dyld runs this first of all initialisers; registering the table is what tells it libSystem is ready.
-CTOR static void libsystem_init(void)
+#ifndef LS_UNIT_TEST
+extern void libc_init(int, char **, char **, char **);
+#endif
+
+// dyld runs this first of all initialisers, with the program's arguments; registering the table is what tells it libSystem is ready.
+CTOR static void libsystem_init(int argc, char **argv, char **envp, char **apple)
 {
 	void (*reg)(struct helpers *);
 	if (!_dyld_func_lookup("__dyld_fast_stub_entry", &libsystem_fast_stub_entry) || !libsystem_fast_stub_entry) die(70, "libSystem: no __dyld_fast_stub_entry\n");
 	if (!_dyld_func_lookup("__dyld_register_thread_helpers", (void **)&reg) || !reg) die(71, "libSystem: no __dyld_register_thread_helpers\n");
 	fill_helpers();
 	reg(&helpers);
+#ifndef LS_UNIT_TEST
+	libc_init(argc, argv, envp, apple);
+#else
+	(void)argc; (void)argv; (void)envp; (void)apple;
+#endif
 }

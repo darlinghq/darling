@@ -2,6 +2,8 @@
 /* Host unit test of libsystem_dyld.c (renamed so the host libc stays out of the way): the heap, the exit handlers and every helper table entry. */
 #define malloc ls_malloc
 #define free ls_free
+#define calloc ls_calloc
+#define realloc ls_realloc
 #define malloc_size ls_malloc_size
 #define memset ls_memset
 #define memcpy ls_memcpy
@@ -12,6 +14,7 @@
 #define _dyld_func_lookup ls_dyld_func_lookup
 #define LS_UNIT_TEST 1
 #include "../libsystem/libsystem_dyld.c"
+#include "../libsystem/libsystem_malloc.c"
 
 extern unsigned mach_task_self_;
 extern long write(int, const void *, unsigned long);
@@ -37,6 +40,19 @@ int main(void)
 	check(p && helpers.malloc_size(p) >= 100, "malloc and malloc_size\n");
 	helpers.free(p);
 	check(helpers.malloc(100) == p, "free list reuse\n");
+	for (unsigned long n = 1; n < 400; n++) {
+		char *q = ls_malloc(n);
+		check(q && ((unsigned long)q & 15) == 0 && helpers.malloc_size(q) >= n, "malloc alignment and size\n");
+		ls_memset(q, 0xee, n);
+		ls_free(q);
+		char *z = ls_calloc(1, n);
+		int clean = 1;
+		for (unsigned long i = 0; i < n; i++) if (z[i]) clean = 0;
+		check(clean, "calloc is zeroed after the block was dirtied and freed\n");
+		char *g = ls_realloc(z, n * 2 + 1);
+		check(g && ((unsigned long)g & 15) == 0, "realloc alignment\n");
+		ls_free(g);
+	}
 	char *big = helpers.malloc(0x30000);
 	check(big && helpers.malloc_size(big) >= 0x30000, "big block\n");
 	char *b = helpers.dlerror_buf(40);

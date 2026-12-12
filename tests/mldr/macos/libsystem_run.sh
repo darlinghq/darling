@@ -18,6 +18,7 @@ PLIST
 	LIBSYS_STANDALONE=1
 fi
 LIBSYS_DIR="${LIBSYS_DIR:-$REPO/src/startup/mldr/macos/libsystem}"
+export MUSL="${MUSL:-$REPO/build-macos/musl}" # the C library sources build.sh compiles in (fetched once, pinned)
 DRIVER_SRC="${DRIVER_SRC:-$HERE/libsystem_driver.c}"
 
 . "$HERE/libsystem_bsd.sh"
@@ -91,7 +92,9 @@ run_libsystem() {
 	otool -D "$d/libSystem.B.dylib" | tail -1 | grep -qx '/usr/lib/libSystem.B.dylib' || { echo "FAIL: install name"; exit 5; }
 	[ "$(nm -gU "$d/libSystem.B.dylib" | awk '{print $3}' | LC_ALL=C sort | tr '\n' ' ')" = "$LIBSYS_EXPORTS " ] || { echo "FAIL: export set differs"; nm -gU "$d/libSystem.B.dylib"; exit 5; }
 	if nm -u "$d/libSystem.B.dylib" | grep -q .; then echo "FAIL: private libSystem has undefined symbols"; exit 5; fi
-	echo "  ok: hello depends only on /usr/lib/libSystem.B.dylib; our dylib has that install name, exactly the 40 listed exports plus dyld_stub_binder, no imports, no dependencies"
+	# the in-launcher mapper has no rebase or bind step: the image must carry no fixups at all
+	[ -z "$(dyld_info -fixups "$d/libSystem.B.dylib" | sed -n '/^ *segment/,$p' | tail -n +2)" ] || { echo "FAIL: private libSystem has fixups"; dyld_info -fixups "$d/libSystem.B.dylib"; exit 5; }
+	echo "  ok: hello depends only on /usr/lib/libSystem.B.dylib; our dylib has that install name, exactly the listed exports (the C library, program variables and the BSD stubs), no imports, no dependencies, no rebase or bind opcodes"
 	if [ -n "$(nm -u "$d/macho_map.o" "$d/binder.o" "$d/libsystem_driver.o" | grep '^ *_' | grep -v '_macho_\|_binder_\|_gmem_')" ]; then echo "FAIL: launcher objects use host libc"; exit 5; fi
 
 	echo "== D0: stdout and exit status equal to the host-libSystem build (4 argument sets), errno path inside the guest"

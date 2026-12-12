@@ -240,6 +240,23 @@ dyld_stub_binder:
 Lbinder_dead:
 	brk #0
 
+// ___chkstk_darwin: the compiler's stack probe for frames over 4 KiB. x9 is the frame size; touch each page below sp down to
+// sp - x9 in order (a guard page is hit by the first untouched page), clobbering only x16 and x17.
+.globl ___chkstk_darwin
+.p2align 2
+___chkstk_darwin:
+	mov x16, sp
+	mov x17, x9
+1:	cmp x17, #0x1000
+	b.ls 2f
+	sub x16, x16, #0x1000
+	ldr xzr, [x16]
+	sub x17, x17, #0x1000
+	b 1b
+2:	sub x16, x16, x17
+	ldr xzr, [x16]
+	ret
+
 // Error tail: errno = x0, return -1.
 .p2align 2
 Lseterr:

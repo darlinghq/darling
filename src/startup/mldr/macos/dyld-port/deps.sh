@@ -9,6 +9,7 @@ OUT="${OUT:-$REPO/build-macos/dyld/out}"
 T="$OUT/test"
 D="$OUT/deps" # only ever written, never deleted: every output below is overwritten in place
 LS="$REPO/src/startup/mldr/macos/libsystem"
+export MUSL="${MUSL:-$REPO/build-macos/musl}" # the C library sources build.sh compiles in (fetched once, pinned)
 [ -x "$T/launch" ] && [ -x "$T/dyld" ] || { echo "FAIL: $T/launch and $T/dyld are missing; run run.sh"; exit 2; }
 HOSTLIB=/usr/lib/libgmalloc.dylib # a real dylib file on the host: the one a fall-through to the host would load
 [ -e "$HOSTLIB" ] || { echo "FAIL: $HOSTLIB is missing, so the host-leak negatives would prove nothing"; exit 2; }

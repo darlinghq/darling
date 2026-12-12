@@ -1,5 +1,5 @@
 --- !tapi-tbd
-# Link-time stub for the private libSystem (own text, lists only what libsystem.s exports).
+# Link-time stub for the private libSystem (own text): the export list of the dylib, which build.sh passes to the linker.
 # ld64 records the install name from this file and never loads it; the launcher maps the real dylib.
 tbd-version:     4
 targets:         [ arm64-macos ]
@@ -7,10 +7,19 @@ install-name:    '/usr/lib/libSystem.B.dylib'
 current-version: 1
 exports:
   - targets:         [ arm64-macos ]
-    symbols:         [ dyld_stub_binder, __dyld_func_lookup, _atexit, ___cxa_atexit, ___cxa_finalize, _write, _getpid, _exit, __exit, _nanosleep, ___error,
-                       _read, _open, _openat, _close, _unlink, _chdir,
-                       _getuid, _geteuid, _access, _kill, _getppid, _dup,
-                       _getegid, _getgid, _ioctl, _munmap, _mprotect, _dup2,
-                       _fcntl, _gettimeofday, _pread, _pwrite, _mmap, _lseek,
-                       _stat, _fstat, _lstat, _pipe, _sched_yield, _getcwd ]
+    symbols:         [ dyld_stub_binder, __dyld_func_lookup, _atexit, ___cxa_atexit, ___cxa_finalize, _write, _getpid, _exit, __exit, _nanosleep,
+                       ___error, _read, _open, _openat, _close, _unlink, _chdir, _getuid, _geteuid, _access, _kill, _getppid, _dup, _getegid,
+                       _getgid, _ioctl, _munmap, _mprotect, _dup2, _fcntl, _gettimeofday, _pread, _pwrite, _mmap, _lseek, _stat, _fstat, _lstat,
+                       _pipe, _sched_yield, _getcwd, _malloc, _free, _realloc, _calloc, _malloc_size, _memcpy, _memmove, _memset, _memcmp, _memchr,
+                       _memrchr, _memccpy, _memmem, _strlen, _strnlen, _strcmp, _strncmp, _strcpy, _strncpy, _strcat, _strncat, _strchr, _strrchr,
+                       _strstr, _strdup, _strndup, _strspn, _strcspn, _strpbrk, _strtok, _strtok_r, _strsep, _strlcpy, _strlcat, _stpcpy, _stpncpy,
+                       _strcasecmp, _strncasecmp, _bcmp, _bcopy, _bzero, _strerror, _abs, _labs, _llabs, _div, _ldiv, _lldiv, _atoi, _atol, _atoll,
+                       _atof, _strtol, _strtoul, _strtoll, _strtoull, _strtoimax, _strtoumax, _strtod, _strtof, _strtold, _qsort, _bsearch, _getenv,
+                       _abort, _isatty, _isalnum, _isalpha, _isascii, _isblank, _iscntrl, _isdigit, _isgraph, _islower, _isprint, _ispunct, _isspace,
+                       _isupper, _isxdigit, _toascii, _tolower, _toupper, _printf, _fprintf, _sprintf, _snprintf, _vprintf, _vfprintf, _vsprintf,
+                       _vsnprintf, _asprintf, _vasprintf, _puts, _putchar, _putc, _fputc, _fputs, _fwrite, _fread, _fgetc, _getc, _getchar, _fgets,
+                       _getline, _getdelim, _fopen, _fdopen, _fclose, _fflush, _fseek, _fseeko, _ftell, _ftello, _rewind, _feof, _ferror, _clearerr,
+                       _fileno, _setbuf, _setvbuf, _ungetc, _perror, ___stdoutp, ___stderrp, ___stdinp, __NSGetArgv, __NSGetArgc, __NSGetEnviron,
+                       __NSGetProgname, __NSGetExecutablePath, _environ, ___progname, ___stack_chk_guard, ___stack_chk_fail, _setjmp, __setjmp,
+                       _longjmp, __longjmp, _sigsetjmp, _siglongjmp, ___chkstk_darwin ]
 ...
