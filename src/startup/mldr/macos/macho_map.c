@@ -67,6 +67,7 @@ struct seg64 {
 #define LC_DYLD_CHAINED_FIXUPS 0x80000034u
 #define MH_EXECUTE 2u
 #define MH_DYLIB 6u
+#define MH_DYLINKER 7u
 #define MH_PIE 0x200000u
 #define LC_LOAD_DYLIB 0xcu
 #define LC_LOAD_WEAK_DYLIB 0x80000018u
@@ -142,11 +143,11 @@ static int read_seg(const uint8_t *p, uint32_t cmdsize, int wide, struct seg64 *
 	return 1;
 }
 
-/* Slide for PIE executables and dylibs (0 for fixed images): lowest segment at the next free
+/* Slide for PIE executables, dylibs and dylinkers (0 for fixed images): lowest segment at the next free
  * upper-half address. A malformed command list is left for the main pass to reject. */
 static uint64_t pick_slide(const struct macho_arch *arch, const struct mh64 *mh, const uint8_t *p, const uint8_t *end)
 {
-	if (!(mh->filetype == MH_DYLIB || (mh->filetype == MH_EXECUTE && (mh->flags & MH_PIE)))) return 0;
+	if (!(mh->filetype == MH_DYLIB || mh->filetype == MH_DYLINKER || (mh->filetype == MH_EXECUTE && (mh->flags & MH_PIE)))) return 0;
 	uint64_t lo = ~0ull, hi = 0;
 	for (uint32_t i = 0; i < mh->ncmds && (uint64_t)(end - p) >= sizeof(struct lc); i++) {
 		struct lc c;
