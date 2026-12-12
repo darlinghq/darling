@@ -1,0 +1,18 @@
+# The Rosetta translation query of libRosetta, written in bybylang.
+#
+# A process is translated when the system runs it under Rosetta; the kernel answers through the
+# sysctl.proc_translated control, which reads back as an int. On a system that does not know the
+# control the call fails, and then the process is not translated.
+#
+# Contract: <sys/sysctl.h> for sysctlbyname(); the value macOS reports for sysctl.proc_translated.
+
+function sysctlbyname(name: cstring, oldp: pointer, oldlenp: pointer, newp: pointer, newlen: csize_t): cint {.importc, header: "<sys/sysctl.h>".}
+
+function rosetta_is_current_process_translated(): bool {.cdecl, exportc, dynlib.}
+  var translated: cint = 0
+  var size: csize_t = csize_t(sizeof(cint))
+  if sysctlbyname("sysctl.proc_translated", addr translated, addr size, nil, 0) != 0:
+    return false
+  if size != csize_t(sizeof(cint)):
+    return false
+  return translated != 0
