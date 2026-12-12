@@ -1181,8 +1181,10 @@ OSErr FlushVol(ConstStr63Param volName, FSVolumeRefNum vRefNum)
 {
 	if (!volumeMatches(vRefNum, volName))
 		return nsvErr;
-	::sync();
-	return noErr;
+	// Only the volume's own buffered data is written out (Inside Macintosh: Files, FlushVol), not the whole machine's, which
+	// sync() would wait for. The only volume is the boot volume, whose root is "/".
+	int err = ::sync_volume_np("/", SYNC_VOLUME_WAIT);
+	return err == 0 ? noErr : osErrFromErrno(err);
 }
 
 OSErr PBFlushVolSync(ParmBlkPtr paramBlock)
