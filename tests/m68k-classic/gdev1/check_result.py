@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Lubos Dolezel
+"""Checks the result record of the gdev1 fixture: usage check_result.py RESULT EXIT_STATUS RUN_LOG. Prints PASS or FAIL lines and exits 0 or 1."""
+import struct
+import sys
+
+path, rc, log = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+bad = []
+if rc != 0:
+    bad.append("the launcher exited with status %d (ExitToShell must end the process with 0)" % rc)
+    try:
+        for line in open(log, errors="replace"):
+            if "LaunchCFMApp" in line:
+                bad.append(line.strip())
+    except OSError:
+        pass
+try:
+    data = open(path, "rb").read()
+except OSError:
+    data = b""
+if len(data) != 32:
+    bad.append("the result record is %d bytes, not 32 (the application did not reach its end)" % len(data))
+else:
+    (magic, main, ptr, pmap, flags, width, height, depth, in_list, is_cur, attr_main, attr_active) = struct.unpack(">4sLLLHHHHHHHH", data)
+    if magic != b"GDV1":
+        bad.append("bad magic %r" % magic)
+    if main == 0:
+        bad.append("GetMainDevice returned NIL")
+    elif main >= 1 << 24 or ptr >= 1 << 24 or pmap >= 1 << 24:
+        bad.append("the device (handle 0x%08x, record 0x%08x, pixel map handle 0x%08x) is out of the reach of 24 address bits" % (main, ptr, pmap))
+    if main != 0:
+        if flags & 0xA800 != 0xA800:
+            bad.append("gdFlags 0x%04x lack mainScreen, screenDevice or screenActive" % flags)
+        if width <= 0 or height <= 0:
+            bad.append("the device's rectangle is %dx%d" % (width, height))
+        if depth != 1:
+            bad.append("the pixel map of a 68k application's main screen is 1 bit, not %d" % depth)
+        if not in_list:
+            bad.append("GetDeviceList did not return the main device")
+        if not is_cur:
+            bad.append("GetGDevice did not return the main device")
+        if attr_main >> 8 != 1 or attr_active >> 8 != 1:
+            bad.append("TestDeviceAttribute: mainScreen 0x%04x, screenActive 0x%04x, not TRUE" % (attr_main, attr_active))
+if bad:
+    print("FAIL: gdev1")
+    for b in bad:
+        print("  " + b)
+    sys.exit(1)
+print("PASS: gdev1")
