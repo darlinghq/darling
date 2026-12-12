@@ -30,6 +30,7 @@ set(DARLING_SWIFT_GENERATED_DYLIBS
 	libswiftDarwin.dylib
 	libswiftSystem.dylib
 	libswiftSystem_Foundation.dylib
+	libswiftAppleArchive.dylib
 	libswiftObjectiveC.dylib
 	libswiftCoreFoundation.dylib
 	libswiftDispatch.dylib
