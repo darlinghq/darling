@@ -157,3 +157,4 @@ if [ "${RUN_X86_ROSETTA:-0}" = "1" ]; then
 else
 	echo "mapper OK (arm64 only; x86_64 mapper tests skipped, set RUN_X86_ROSETTA=1)"
 fi
+echo "mutation probes (slow, run separately): python3 -I tests/mldr-macos/binder_probes.py; python3 -I tests/mldr-macos/gmem_probes.py"

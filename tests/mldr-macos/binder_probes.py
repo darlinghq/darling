@@ -153,7 +153,7 @@ def main():
     for f, mutate, expect, label in jobs:
         if sys.argv[1:] and sys.argv[1] not in label:
             continue
-        for name in os.listdir(MLDR):
+        for name in [n for n in os.listdir(MLDR) if os.path.isfile(os.path.join(MLDR, n))]:
             shutil.copy2(os.path.join(MLDR, name), os.path.join(probe_dir, name))
         path = os.path.join(probe_dir, f)
         text = open(path).read()
