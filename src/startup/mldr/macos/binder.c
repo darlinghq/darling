@@ -209,8 +209,9 @@ static void bind_all(const struct macho_image *img, const struct macho_image *co
 	const uint8_t *p = stream(img, img->bind_off, img->bind_size, "bind"), *end = p + img->bind_size;
 	const char *sym = 0; int64_t ord = 0, addend = 0; int type = 0, acted = 0; uint64_t seg = 0, off = 0;
 	for (;;) {
-		/* QUIRK: ld64 for ppc (10.6) writes bind streams without DONE; the end counts as DONE after an action opcode (ppc row only). */
-		if (p >= end && img->arch->end_is_done && acted) return;
+		/* QUIRK: ld64 for ppc (10.6) writes bind streams without DONE; the end counts as DONE after an action opcode (ppc row only).
+		 * QUIRK: ld64 512.4 pads an i386 bind stream to 4 bytes with DONE, so one of length 4k has none (tier 2); same rule. Test: i386guest nodone. */
+		if (p >= end && acted && (img->arch->end_is_done || (psize(img) == 4 && img->bind_size % 4 == 0))) return;
 		if (p >= end) die_kind("bind", "opcode stream ends without DONE");
 		uint8_t op = *p++, imm = op & 0x0f;
 		acted = 0;

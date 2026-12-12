@@ -10,6 +10,7 @@
 #   cutbind  hello: bind_size ends before the final DONE
 #   unaligned  hello: the first bind slot moves 2 bytes off a 4-byte boundary
 #   textend  io_pie: the rebase stream is replaced by one text slot 2 bytes before the end of __TEXT
+#   nodone  nodone: fail unless the bind stream is a multiple of 4 bytes with no DONE (ld64's shape the binder's end rule exists for)
 #   ops  ptrs: fail unless the rebase stream has 0x40-class and the bind stream 0xb0-class scaled skips
 import struct, sys
 
@@ -43,7 +44,7 @@ def decode(start, size, kind):
         if op == 0: break
     return ops
 
-if mode.split('=')[0] in ('symbol', 'ordinal', 'rebase', 'cutrebase', 'cutbind', 'unaligned', 'textend', 'ops'):
+if mode.split('=')[0] in ('symbol', 'ordinal', 'rebase', 'cutrebase', 'cutbind', 'unaligned', 'textend', 'ops', 'nodone'):
     info = cmds[0x80000022]
     rebase_off, rebase_size, bind_off, bind_size = struct.unpack_from('<4I', d, info + 8)
 if mode == 'symbol':
@@ -71,6 +72,7 @@ elif mode.startswith('cutrebase='):
 elif mode == 'cutbind':
     done = [p for p, op in decode(bind_off, bind_size, 'bind') if op == 0]
     assert done and done[0] > bind_off
+    assert (done[0] - bind_off) % 4, 'a cut at a multiple of 4 is the ld64 shape the binder accepts: pick another guest'
     struct.pack_into('<I', d, info + 20, done[0] - bind_off)
 elif mode == 'unaligned':
     p, op = next((p, op) for p, op in decode(bind_off, bind_size, 'bind') if op & 0xf0 == 0x70)
@@ -83,6 +85,8 @@ elif mode == 'textend':
     new = bytes([0x12, 0x21, 0x80 | o & 0x7f, o >> 7, 0x51, 0x00])
     assert len(new) <= rebase_size
     d[rebase_off:rebase_off + rebase_size] = new + bytes(rebase_size - len(new))
+elif mode == 'nodone':
+    assert bind_size % 4 == 0 and not any(op == 0 for _, op in decode(bind_off, bind_size, 'bind')), 'the bind stream has a DONE or is not 4k bytes'
 elif mode == 'ops':
     r = {op & 0xf0 for _, op in decode(rebase_off, rebase_size, 'rebase')}
     b = {op & 0xf0 for _, op in decode(bind_off, bind_size, 'bind')}

@@ -225,10 +225,45 @@ void put_timeval(uint64_t g, const struct timeval& tv) {
   }
 }
 
+// The i386 guest's 108-byte struct stat (64-bit inode): the host's fields in order, 32-bit time_t, 8-byte fields 4-aligned.
+constexpr uint64_t kSt32Size = 108, kSt32Dev = 0, kSt32Mode = 4, kSt32Nlink = 6, kSt32Ino = 8, kSt32Uid = 16, kSt32Gid = 20, kSt32Rdev = 24,
+                   kSt32Atime = 28, kSt32Mtime = 36, kSt32Ctime = 44, kSt32Btime = 52, kSt32Size64 = 60, kSt32Blocks = 68,
+                   kSt32Blksize = 76, kSt32Flags = 80, kSt32Gen = 84, kSt32Lspare = 88, kSt32Qspare = 92;
+
 // Copies a host struct stat to guest memory at g: EFAULT if the guest range is not writable.
 int put_stat(uint64_t g, const struct stat& st) {
-  if (!guest_ok(g, sizeof st, GMEM_PROT_WRITE)) return EFAULT;
-  memcpy(guest_ptr(g, sizeof st), &st, sizeof st);
+  if (!g_is32) {
+    if (!guest_ok(g, sizeof st, GMEM_PROT_WRITE)) return EFAULT;
+    memcpy(guest_ptr(g, sizeof st), &st, sizeof st);
+    return 0;
+  }
+  uint8_t b[kSt32Size] = {};
+  auto put = [&](uint64_t off, uint64_t v, size_t n) { memcpy(b + off, &v, n); }; // little endian
+  auto ts = [&](uint64_t off, const struct timespec& t) {
+    put(off, static_cast<uint32_t>(t.tv_sec), 4);
+    put(off + 4, static_cast<uint32_t>(t.tv_nsec), 4);
+  };
+  put(kSt32Dev, static_cast<uint32_t>(st.st_dev), 4);
+  put(kSt32Mode, st.st_mode, 2);
+  put(kSt32Nlink, st.st_nlink, 2);
+  put(kSt32Ino, st.st_ino, 8);
+  put(kSt32Uid, st.st_uid, 4);
+  put(kSt32Gid, st.st_gid, 4);
+  put(kSt32Rdev, static_cast<uint32_t>(st.st_rdev), 4);
+  ts(kSt32Atime, st.st_atimespec);
+  ts(kSt32Mtime, st.st_mtimespec);
+  ts(kSt32Ctime, st.st_ctimespec);
+  ts(kSt32Btime, st.st_birthtimespec);
+  put(kSt32Size64, static_cast<uint64_t>(st.st_size), 8);
+  put(kSt32Blocks, static_cast<uint64_t>(st.st_blocks), 8);
+  put(kSt32Blksize, static_cast<uint32_t>(st.st_blksize), 4);
+  put(kSt32Flags, st.st_flags, 4);
+  put(kSt32Gen, st.st_gen, 4);
+  put(kSt32Lspare, static_cast<uint32_t>(st.st_lspare), 4);
+  put(kSt32Qspare, static_cast<uint64_t>(st.st_qspare[0]), 8);
+  put(kSt32Qspare + 8, static_cast<uint64_t>(st.st_qspare[1]), 8);
+  if (!guest_ok(g, sizeof b, GMEM_PROT_WRITE)) return EFAULT;
+  memcpy(guest_ptr(g, sizeof b), b, sizeof b);
   return 0;
 }
 
@@ -555,12 +590,14 @@ public:
     // stack words per call; a number outside this table is refused before any argument is read
     unsigned nwords;
     switch (nr) {
-    case kSysExit: case kSysClose: nwords = 1; break;
-    case kSysGetpid: nwords = 0; break;
-    case kSysMunmap: nwords = 2; break;
-    case kSysRead: case kSysWrite: case kSysOpen: case kSysMprotect: nwords = 3; break;
-    case kSysLseek: nwords = 4; break;
-    case kSysSelect: nwords = 5; break;
+    case kSysExit: case kSysClose: case kSysUnlink: case kSysChdir: case kSysDup: nwords = 1; break;
+    case kSysGetpid: case kSysGetuid: case kSysGeteuid: case kSysGetgid: case kSysGetegid: case kSysGetppid: case kSysPipe: nwords = 0; break;
+    case kSysMunmap: case kSysAccess: case kSysDup2: case kSysStat: case kSysFstat: case kSysLstat: nwords = 2; break;
+    case kSysRead: case kSysWrite: case kSysOpen: case kSysMprotect: case kSysKill: case kSysIoctl: case kSysFcntl: case kSysGettimeofday:
+      nwords = 3;
+      break;
+    case kSysLseek: case kSysOpenat: nwords = 4; break;
+    case kSysSelect: case kSysPread: case kSysPwrite: nwords = 5; break;
     case kSysMmap: nwords = 7; break;
     default: die("unsupported guest syscall 0x%x at eip 0x%llx", nr, (unsigned long long)s.rip);
     }
@@ -569,12 +606,14 @@ public:
     for (unsigned i = 0; i < nwords && !err; ++i) {
       if (!fetch32(esp + 4 + 4 * i, &w[i])) err = EFAULT;
     }
-    uint64_t ret = 0;
+    uint64_t ret = 0, ret2 = 0;
     if (!err) {
       uint64_t a[6] = {w[0], w[1], w[2], w[3], w[4], w[5]};
       if (nr == kSysLseek) { // fd, offset (two words), whence
         a[1] = static_cast<uint64_t>(w[1]) | static_cast<uint64_t>(w[2]) << 32;
         a[2] = w[3];
+      } else if (nr == kSysPread || nr == kSysPwrite) { // fd, buf, nbyte, offset (two words)
+        a[3] = static_cast<uint64_t>(w[3]) | static_cast<uint64_t>(w[4]) << 32;
       } else if (nr == kSysMmap) { // addr, len, prot, flags, fd, offset (two words)
         a[4] = static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(w[4])));
         a[5] = static_cast<uint64_t>(w[5]) | static_cast<uint64_t>(w[6]) << 32;
@@ -582,6 +621,7 @@ public:
       const SysResult r = bsd_call(nr, a, s.rip);
       err = r.err;
       ret = r.ret;
+      ret2 = r.ret2;
     }
     set_carry(err != 0);
     if (err) {
@@ -589,6 +629,7 @@ public:
     } else {
       s.gregs[FEXCore::X86State::REG_RAX] = static_cast<uint32_t>(ret);
       if (nr == kSysLseek) s.gregs[FEXCore::X86State::REG_RDX] = static_cast<uint32_t>(ret >> 32);
+      if (nr == kSysPipe) s.gregs[FEXCore::X86State::REG_RDX] = static_cast<uint32_t>(ret2);
     }
     s.rip += 2; // step over the 2-byte `int 0x80`
   }
