@@ -1,5 +1,5 @@
 SPDX-License-Identifier: APSL-2.0
-Modification of darling-dyld src/dyld2.cpp (APSL-2.0): a program with no libSystem returns from main into our exit glue.
+Modification of darling-dyld src/dyld2.cpp (APSL-2.0), modified 2026-12-12: a program with no libSystem returns from main into our exit glue.
 
 --- a/src/dyld2.cpp	2026-12-12 00:27:23.893924666 +0100
 +++ b/src/dyld2.cpp	2026-12-12 00:27:23.898749771 +0100
