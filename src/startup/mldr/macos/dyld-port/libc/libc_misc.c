@@ -113,7 +113,8 @@ int main(int argc, char **argv)
 	/* setjmp and longjmp */
 	{ volatile int n = 0; int r = setjmp(jb); if (r == 0) { n++; jump(5, 7); printf("not reached\n"); } printf("longjmp returned %d after %d pass(es)\n", r, n); r = setjmp(jb); if (r == 0) jump(0, 0); printf("longjmp(0) returned %d\n", r); }
 	{ jmp_buf rb; printf("callee-saved registers differing after longjmp: %d\n", sj_regs(rb)); }
-	for (int e = 0; e <= 110; e++) printf("strerror %d: %s\n", e, strerror(e));
+	/* the table texts are our own wording (strerr_probe checks them); here only the shape: non-empty in range, the unknown format outside */
+	for (int e = 0; e <= 110; e++) { const char *m = strerror(e); printf("strerror %d: %s\n", e, e < 108 ? (*m ? "text" : "EMPTY") : m); }
 	/* FILE I/O through a scratch file */
 	if (argc > 1) {
 		char path[512]; snprintf(path, sizeof path, "%s/libc_misc.txt", argv[1]);

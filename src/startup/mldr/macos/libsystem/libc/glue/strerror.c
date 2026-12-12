@@ -1,135 +1,125 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// strerror with the platform's message texts for errno 0 to 107 (observed by calling the host's strerror: texts are facts of the interface).
-// One string blob and an offset table: a table of pointers would need rebase opcodes.
+// strerror for the Darwin errno numbers 0 to 107. Own wording; the texts in strerror_kept.tsv are the common POSIX phrases (see PROVENANCE.md).
+// Fixed-width rows, not a pointer table: pointers would need rebase opcodes.
 #include <stdio.h>
-#include <string.h>
 
-static const char blob[] =
-	"Undefined error: 0\0"
-	"Operation not permitted\0"
-	"No such file or directory\0"
-	"No such process\0"
-	"Interrupted system call\0"
-	"Input/output error\0"
-	"Device not configured\0"
-	"Argument list too long\0"
-	"Exec format error\0"
-	"Bad file descriptor\0"
-	"No child processes\0"
-	"Resource deadlock avoided\0"
-	"Cannot allocate memory\0"
-	"Permission denied\0"
-	"Bad address\0"
-	"Block device required\0"
-	"Resource busy\0"
-	"File exists\0"
-	"Cross-device link\0"
-	"Operation not supported by device\0"
-	"Not a directory\0"
-	"Is a directory\0"
-	"Invalid argument\0"
-	"Too many open files in system\0"
-	"Too many open files\0"
-	"Inappropriate ioctl for device\0"
-	"Text file busy\0"
-	"File too large\0"
-	"No space left on device\0"
-	"Illegal seek\0"
-	"Read-only file system\0"
-	"Too many links\0"
-	"Broken pipe\0"
-	"Numerical argument out of domain\0"
-	"Result too large\0"
-	"Resource temporarily unavailable\0"
-	"Operation now in progress\0"
-	"Operation already in progress\0"
-	"Socket operation on non-socket\0"
-	"Destination address required\0"
-	"Message too long\0"
-	"Protocol wrong type for socket\0"
-	"Protocol not available\0"
-	"Protocol not supported\0"
-	"Socket type not supported\0"
-	"Operation not supported\0"
-	"Protocol family not supported\0"
-	"Address family not supported by protocol family\0"
-	"Address already in use\0"
-	"Can't assign requested address\0"
-	"Network is down\0"
-	"Network is unreachable\0"
-	"Network dropped connection on reset\0"
-	"Software caused connection abort\0"
-	"Connection reset by peer\0"
-	"No buffer space available\0"
-	"Socket is already connected\0"
-	"Socket is not connected\0"
-	"Can't send after socket shutdown\0"
-	"Too many references: can't splice\0"
-	"Operation timed out\0"
-	"Connection refused\0"
-	"Too many levels of symbolic links\0"
-	"File name too long\0"
-	"Host is down\0"
-	"No route to host\0"
-	"Directory not empty\0"
-	"Too many processes\0"
-	"Too many users\0"
-	"Disc quota exceeded\0"
-	"Stale NFS file handle\0"
-	"Too many levels of remote in path\0"
-	"RPC struct is bad\0"
-	"RPC version wrong\0"
-	"RPC prog. not avail\0"
-	"Program version wrong\0"
-	"Bad procedure for program\0"
-	"No locks available\0"
-	"Function not implemented\0"
-	"Inappropriate file type or format\0"
-	"Authentication error\0"
-	"Need authenticator\0"
-	"Device power is off\0"
-	"Device error\0"
-	"Value too large to be stored in data type\0"
-	"Bad executable (or shared library)\0"
-	"Bad CPU type in executable\0"
-	"Shared library version mismatch\0"
-	"Malformed Mach-o file\0"
-	"Operation canceled\0"
-	"Identifier removed\0"
-	"No message of desired type\0"
-	"Illegal byte sequence\0"
-	"Attribute not found\0"
-	"Bad message\0"
-	"EMULTIHOP (Reserved)\0"
-	"No message available on STREAM\0"
-	"ENOLINK (Reserved)\0"
-	"No STREAM resources\0"
-	"Not a STREAM\0"
-	"Protocol error\0"
-	"STREAM ioctl timeout\0"
-	"Operation not supported on socket\0"
-	"Policy not found\0"
-	"State not recoverable\0"
-	"Previous owner died\0"
-	"Interface output queue is full\0"
-	"Capabilities insufficient\0"
-;
-static const unsigned short offsets[] = {
-	0, 19, 43, 69, 85, 109, 128, 150, 173, 191, 211, 230,
-	256, 279, 297, 309, 331, 345, 357, 375, 409, 425, 440, 457,
-	487, 507, 538, 553, 568, 592, 605, 627, 642, 654, 687, 704,
-	737, 763, 793, 824, 853, 870, 901, 924, 947, 973, 997, 1027,
-	1075, 1098, 1129, 1145, 1168, 1204, 1237, 1262, 1288, 1316, 1340, 1373,
-	1407, 1427, 1446, 1480, 1499, 1512, 1529, 1549, 1568, 1583, 1603, 1625,
-	1659, 1677, 1695, 1715, 1737, 1763, 1782, 1807, 1841, 1862, 1881, 1901,
-	1914, 1956, 1991, 2018, 2050, 2072, 2091, 2110, 2137, 2159, 2179, 2191,
-	2212, 2243, 2262, 2282, 2295, 2310, 2331, 2365, 2382, 2404, 2424, 2455,
+#define WIDTH 48
+
+static const char table[][WIDTH] = {
+	[0] = "No error",
+	[1] = "Operation not permitted", /* EPERM */
+	[2] = "No such file or directory", /* ENOENT */
+	[3] = "No such process", /* ESRCH */
+	[4] = "Interrupted system call", /* EINTR */
+	[5] = "Input/output error", /* EIO */
+	[6] = "Device not present", /* ENXIO */
+	[7] = "Argument list too long", /* E2BIG */
+	[8] = "Exec format error", /* ENOEXEC */
+	[9] = "Bad file descriptor", /* EBADF */
+	[10] = "No child processes", /* ECHILD */
+	[11] = "Resource deadlock avoided", /* EDEADLK */
+	[12] = "Cannot allocate memory", /* ENOMEM */
+	[13] = "Permission denied", /* EACCES */
+	[14] = "Bad address", /* EFAULT */
+	[15] = "Not a block device", /* ENOTBLK */
+	[16] = "Resource is busy", /* EBUSY */
+	[17] = "File exists", /* EEXIST */
+	[18] = "Cross-device link", /* EXDEV */
+	[19] = "Device does not support the operation", /* ENODEV */
+	[20] = "Not a directory", /* ENOTDIR */
+	[21] = "Is a directory", /* EISDIR */
+	[22] = "Invalid argument", /* EINVAL */
+	[23] = "Too many open files in system", /* ENFILE */
+	[24] = "Too many open files", /* EMFILE */
+	[25] = "Inappropriate ioctl for device", /* ENOTTY */
+	[26] = "Text file busy", /* ETXTBSY */
+	[27] = "File too large", /* EFBIG */
+	[28] = "No space left on device", /* ENOSPC */
+	[29] = "Illegal seek", /* ESPIPE */
+	[30] = "Read-only file system", /* EROFS */
+	[31] = "Too many links", /* EMLINK */
+	[32] = "Broken pipe", /* EPIPE */
+	[33] = "Numerical argument out of domain", /* EDOM */
+	[34] = "Result too large", /* ERANGE */
+	[35] = "Resource temporarily unavailable", /* EAGAIN */
+	[36] = "Operation now in progress", /* EINPROGRESS */
+	[37] = "Operation already in progress", /* EALREADY */
+	[38] = "Socket operation on non-socket", /* ENOTSOCK */
+	[39] = "Destination address missing", /* EDESTADDRREQ */
+	[40] = "Message too long", /* EMSGSIZE */
+	[41] = "Wrong protocol type for this socket", /* EPROTOTYPE */
+	[42] = "Protocol option unavailable", /* ENOPROTOOPT */
+	[43] = "Protocol unsupported", /* EPROTONOSUPPORT */
+	[44] = "Socket type unsupported", /* ESOCKTNOSUPPORT */
+	[45] = "Operation not supported", /* ENOTSUP */
+	[46] = "Protocol family unsupported", /* EPFNOSUPPORT */
+	[47] = "Address family unsupported", /* EAFNOSUPPORT */
+	[48] = "Address already in use", /* EADDRINUSE */
+	[49] = "Address not available", /* EADDRNOTAVAIL */
+	[50] = "Network is down", /* ENETDOWN */
+	[51] = "Network is unreachable", /* ENETUNREACH */
+	[52] = "Connection dropped by network reset", /* ENETRESET */
+	[53] = "Connection aborted locally", /* ECONNABORTED */
+	[54] = "Connection reset by peer", /* ECONNRESET */
+	[55] = "No buffer space available", /* ENOBUFS */
+	[56] = "Socket is already connected", /* EISCONN */
+	[57] = "Socket is not connected", /* ENOTCONN */
+	[58] = "Socket was shut down for sending", /* ESHUTDOWN */
+	[59] = "Too many references to splice", /* ETOOMANYREFS */
+	[60] = "Operation timed out", /* ETIMEDOUT */
+	[61] = "Connection refused", /* ECONNREFUSED */
+	[62] = "Too many levels of symbolic links", /* ELOOP */
+	[63] = "File name too long", /* ENAMETOOLONG */
+	[64] = "Host is down", /* EHOSTDOWN */
+	[65] = "No route to host", /* EHOSTUNREACH */
+	[66] = "Directory not empty", /* ENOTEMPTY */
+	[67] = "Process limit reached", /* EPROCLIM */
+	[68] = "User limit reached", /* EUSERS */
+	[69] = "Disk quota exceeded", /* EDQUOT */
+	[70] = "Stale NFS file handle", /* ESTALE */
+	[71] = "Remote path nested too deeply", /* EREMOTE */
+	[72] = "Malformed RPC request", /* EBADRPC */
+	[73] = "RPC version mismatch", /* ERPCMISMATCH */
+	[74] = "RPC program unavailable", /* EPROGUNAVAIL */
+	[75] = "RPC program version mismatch", /* EPROGMISMATCH */
+	[76] = "RPC procedure unavailable", /* EPROCUNAVAIL */
+	[77] = "No locks available", /* ENOLCK */
+	[78] = "Function not implemented", /* ENOSYS */
+	[79] = "Wrong file type or format", /* EFTYPE */
+	[80] = "Authentication failed", /* EAUTH */
+	[81] = "Authenticator required", /* ENEEDAUTH */
+	[82] = "Device is powered off", /* EPWROFF */
+	[83] = "Device reported an error", /* EDEVERR */
+	[84] = "Value too large to be stored in data type", /* EOVERFLOW */
+	[85] = "Invalid executable or library", /* EBADEXEC */
+	[86] = "Executable built for another CPU type", /* EBADARCH */
+	[87] = "Incompatible shared library version", /* ESHLIBVERS */
+	[88] = "Corrupt Mach-O file", /* EBADMACHO */
+	[89] = "Operation canceled", /* ECANCELED */
+	[90] = "Identifier was removed", /* EIDRM */
+	[91] = "No message of the requested type", /* ENOMSG */
+	[92] = "Illegal byte sequence", /* EILSEQ */
+	[93] = "Extended attribute not found", /* ENOATTR */
+	[94] = "Corrupt message", /* EBADMSG */
+	[95] = "Multihop not supported", /* EMULTIHOP */
+	[96] = "No data available on stream", /* ENODATA */
+	[97] = "Link has been severed", /* ENOLINK */
+	[98] = "Out of stream resources", /* ENOSR */
+	[99] = "Not a stream device", /* ENOSTR */
+	[100] = "Protocol failure", /* EPROTO */
+	[101] = "Stream ioctl timed out", /* ETIME */
+	[102] = "Socket operation not supported", /* EOPNOTSUPP */
+	[103] = "No matching policy", /* ENOPOLICY */
+	[104] = "State cannot be recovered", /* ENOTRECOVERABLE */
+	[105] = "Lock owner terminated", /* EOWNERDEAD */
+	[106] = "Interface queue is full", /* EQFULL */
+	[107] = "Insufficient capabilities", /* ENOTCAPABLE */
 };
 
 char *strerror(int e)
 {
 	static char unknown[32];
-	if (e >= 0 && e < (int)(sizeof offsets / sizeof *offsets)) return (char *)blob + offsets[e];
+	if (e >= 0 && e < (int)(sizeof table / sizeof *table)) return (char *)table[e];
 	snprintf(unknown, sizeof unknown, "Unknown error: %d", e);
 	return unknown;
 }

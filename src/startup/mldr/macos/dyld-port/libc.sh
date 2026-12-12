@@ -26,15 +26,15 @@ guest() { # out source [extra clang flags]: no platform header or library is rea
 		-L"$LS" -lSystem "$@" "$src" -o "$out"
 	sign "$out"
 }
-for p in wcsort printf_conf malloc_stress libc_misc tty_probe; do
+for p in wcsort printf_conf malloc_stress libc_misc tty_probe strerr_probe; do
 	guest "$R/app/$p" "$HERE/libc/$p.c"
 	clang -arch arm64 -O1 -Wall -Wno-unused-value -Wno-format-truncation "$HERE/libc/$p.c" -o "$D/ref/$p"; sign "$D/ref/$p"
 done
 # the guests name only our libSystem, and the platform headers were not used
-for p in wcsort printf_conf malloc_stress libc_misc tty_probe; do
+for p in wcsort printf_conf malloc_stress libc_misc tty_probe strerr_probe; do
 	[ "$(otool -L "$R/app/$p" | tail -n +2 | wc -l | tr -d ' ')" = 1 ] && otool -L "$R/app/$p" | grep -q '^	/usr/lib/libSystem.B.dylib ' || { echo "FAIL: $p has other dependencies"; exit 1; }
 done
-echo "ok: built 5 programs against our headers and our libSystem (one dependency each), and 5 host references from the same sources"
+echo "ok: built 6 programs against our headers and our libSystem (one dependency each), and 6 host references from the same sources"
 
 # --- run helpers: a fixed environment and directory, so the two builds see the same world
 rc=0
@@ -83,6 +83,12 @@ check_all() { # root: the positive suite against one libSystem root; nonzero on 
 	same "$root" "printf conformance" printf_conf || return 1; nonempty "printf"
 	same "$root" "malloc stress" malloc_stress || return 1
 	same "$root" "libc misc" libc_misc "$W" first || return 1
+	same "$root" "strerror table (own wording, kept conventional texts)" strerr_probe "$HERE/libc/strerror_kept.tsv" || return 1
+	while IFS="$(printf '\t')" read -r n txt; do # the documented list and the kept-texts file name the same entries
+		grep -qF "; $n E" "$HERE/../PROVENANCE.md" || grep -qF ": $n E" "$HERE/../PROVENANCE.md" || { echo "strerror kept $n is not in PROVENANCE.md"; return 1; }
+		grep -qF "\"$txt\"" "$HERE/../PROVENANCE.md" || { echo "strerror kept text for $n is not in PROVENANCE.md"; return 1; }
+	done < "$HERE/libc/strerror_kept.tsv"
+	grep -q "^entries 108 distinct, kept 56, unknown format ok, status 0$" "$D/ours.out" || { echo "strerror table checks: $(cat "$D/ours.out")"; return 1; }
 	same "$root" "libc misc, exit status 9" libc_misc "$W" first second || return 1
 	# a pseudo terminal: isatty, the line buffering of stdout and the order against direct writes, byte for byte
 	local pr po
@@ -182,5 +188,10 @@ mutate longjmp_d8 ours libc/glue/setjmp.s 's/^\tldp d8, d9, \[x0, #104\]$/\tnop/
 mutate isatty_always ours libc/glue/glue.c 's/return ioctl(fd, TIOCGETA, termios) == 0;/return 1;/'
 mutate guard_constant ours libc/glue/glue.c 's/if (getentropy_(&__stack_chk_guard, sizeof __stack_chk_guard)) die/__stack_chk_guard = 0x1234; if (0) die/'
 mutate setjmp_sp ours libc/glue/setjmp.s 's/^\tmov sp, x2$/\tnop/'
+mutate strerror_dropped ours libc/glue/strerror.c 's/\[6\] = "[^"]*"/[6] = ""/'
+mutate strerror_repeated ours libc/glue/strerror.c 's/\[15\] = "[^"]*"/[15] = "Device not present"/'
+mutate strerror_kept_changed ours libc/glue/strerror.c 's/"Permission denied"/"Access refused"/'
+mutate strerror_last_missing ours libc/glue/strerror.c 's/^\t\[107\] = .*$//'
+mutate strerror_unknown_format ours libc/glue/strerror.c 's/"Unknown error: %d"/"Unknown error %d"/'
 mutate longjmp_zero ours libc/glue/setjmp.s 's/^\tcsinc w0, w1, wzr, ne.*$/\tmov w0, w1/'
 echo "libc PASS"

@@ -196,6 +196,7 @@ is Darling's own sources built for ppc.
   `libSystem.B.dylib` of the macOS port. It is fetched at build time (`libc/fetch.sh`, commit
   0784374d561435f7c787a555aeab8ede699ed298 of <https://git.musl-libc.org/git/musl>), never stored in this repository,
   and changed only by one patch (`libc/patches`) and by the platform layer in `libc/glue` and `libc/shim`.
+  The `strerror` table (`libc/glue/strerror.c`) is not musl's and not copied from any platform: it is our own text (see `PROVENANCE.md`).
 - Licence: MIT. Copyright (c) 2005-2020 Rich Felker, et al. `src/stdlib/qsort.c` (smoothsort) is Copyright (C) 2011 by
   Valentin Ochs under an MIT-style licence stated in the file. A binary that contains this code must carry the notice below.
 
