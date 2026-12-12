@@ -23,6 +23,8 @@
 	.set _ProtectEntry, 0xAA3D
 	.set _ReserveEntry, 0xAA3E
 	.set _SetEntries, 0xAA3F
+	.set _PaletteDispatch, 0xAAA2
+	.set SEL_RESTOREDEVICECLUT, 0x00040002
 	.set SEL_NEWGWORLD, 0x00160000
 	.set SEL_SETGWORLD, 0x00080006
 	.set ENTRY, 100
@@ -45,6 +47,7 @@
 	.set R_UNRESERVED, 12		| long: Color2Index of it after ReserveEntry(100, FALSE) (100)
 	.set R_PROT_CHANGED, 16		| word: 1 if SetEntries changed the colour of the protected entry
 	.set R_UNPROT_CHANGED, 18	| word: 1 if SetEntries changed it after ProtectEntry(100, FALSE)
+	.set R_RESTORED, 20		| word: 1 once RestoreDeviceClut(NIL) has returned
 	.set G_GW, -184
 	.set G_RECT, -192
 	.set G_RGB, -198		| 6 bytes: the colour of entry 100

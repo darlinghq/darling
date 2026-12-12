@@ -22,7 +22,7 @@ except OSError:
 if len(data) != 32:
     bad.append("the result record is %d bytes, not 32 (the application did not reach its end)" % len(data))
 else:
-    magic, err, base, reserved, unreserved, prot, unprot = struct.unpack(">4sHHLLHH", data[:20])
+    magic, err, base, reserved, unreserved, prot, unprot, restored = struct.unpack(">4sHHLLHHH", data[:22])
     if magic != b"CEN1":
         bad.append("bad magic %r" % magic)
     if err != 0:
@@ -38,6 +38,8 @@ else:
             bad.append("SetEntries changed a protected entry")
         if unprot != 1:
             bad.append("SetEntries did not change the entry after it was unprotected")
+        if restored != 1:
+            bad.append("RestoreDeviceClut did not return")
 if bad:
     print("FAIL: centry1")
     for b in bad:

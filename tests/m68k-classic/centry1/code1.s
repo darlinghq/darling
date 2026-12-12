@@ -99,8 +99,12 @@ main:
 	pea G_RGB2(a5)
 	.word _Index2Color
 	cmp.w #1,G_RGB2(a5)
-	bne 9f
+	bne 3f
 	move.w #1,G_RECORD + R_UNPROT_CHANGED(a5)
+3:	clr.l -(sp)			| RestoreDeviceClut(NIL): the main screen's table
+	move.l #SEL_RESTOREDEVICECLUT,d0
+	.word _PaletteDispatch
+	move.w #1,G_RECORD + R_RESTORED(a5)
 9:
 
 	| the result file
