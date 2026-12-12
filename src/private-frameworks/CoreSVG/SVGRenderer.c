@@ -20,7 +20,7 @@ static pthread_once_t backend_once = PTHREAD_ONCE_INIT;
 
 static void load_backend(void)
 {
-    if (!_elfcalls) {
+    if (!_elfcalls || !_elfcalls->dlopen || !_elfcalls->dlsym || !_elfcalls->dlclose) {
         return;
     }
     void *library = _elfcalls->dlopen("libdarling-svg.so");
