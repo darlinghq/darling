@@ -34,6 +34,7 @@ if (COMPONENT_dev_gui_common)
 	darling_add_unit(pfw-IconFoundation IconFoundation)
 	darling_add_unit(pfw-iLifeMediaBrowser iLifeMediaBrowser)
 	darling_add_unit(pfw-OSAnalytics OSAnalytics)
+	darling_add_unit(pfw-UniversalAccess UniversalAccess)
 endif()
 
 # same here, except this is for stubs that Xcode needs
