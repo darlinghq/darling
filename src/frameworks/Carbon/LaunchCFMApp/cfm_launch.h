@@ -35,4 +35,9 @@ void cfm_fragment_free(struct cfm_fragment *f);
 enum cfm_status cfm_prepare(const uint8_t *file, size_t len, const struct cfm_host *host,
 	struct cfm_fragment *out, struct cfm_error *err);
 
+/* The same for a fragment that is a library, which a program asks the Code Fragment Manager for (GetMemFragment): it has no main
+   (Mac OS Runtime Architectures, chapter 1, "Fragment Initialization": only an application must define one). entries.main is then absent. */
+enum cfm_status cfm_prepare_library(const uint8_t *file, size_t len, const struct cfm_host *host,
+	struct cfm_fragment *out, struct cfm_error *err);
+
 #endif
