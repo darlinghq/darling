@@ -131,23 +131,23 @@ wording, recorded as a golden list in `libc/strerror_own.tsv` that is compared o
 
 | errno | name | text | consumer (tool and where it prints or matches it) |
 |---|---|---|---|
-| 1 | EPERM | Operation not permitted | BSD `chown`, `chflags`, `rm` and `ln` on protected paths; installers and Homebrew scripts print or grep it |
+| 1 | EPERM | Operation not permitted | BSD `chflags` and `rm` on SIP-protected paths |
 | 2 | ENOENT | No such file or directory | autoconf `configure` and libtool, GNU make, ssh (missing key or config file), git |
-| 3 | ESRCH | No such process | bash `kill` builtin (`kill: (PID) - No such process`), matched by service stop scripts |
-| 5 | EIO | Input/output error | `cp`, `tar` and `rsync` on failed reads; backup scripts grep it |
+| 3 | ESRCH | No such process | bash `kill` builtin (`kill: (PID) - No such process`) |
+| 5 | EIO | Input/output error | `cp` and `tar` on failed reads |
 | 7 | E2BIG | Argument list too long | bash and make (`/bin/ls: Argument list too long`), the failure `xargs` exists to avoid |
 | 8 | ENOEXEC | Exec format error | bash (`cannot execute binary file: Exec format error`) and make, for a script without a `#!` line |
-| 9 | EBADF | Bad file descriptor | bash redirections (`5: Bad file descriptor`) and Python `OSError: [Errno 9] Bad file descriptor`, matched in their test suites |
-| 12 | ENOMEM | Cannot allocate memory | bash and make (`fork: Cannot allocate memory`), matched by CI log monitors |
-| 13 | EACCES | Permission denied | ssh, scp and git (`Permission denied`), autoconf `configure` output |
-| 17 | EEXIST | File exists | `mkdir`, `ln` and git (`File exists`), tested for in install scripts |
+| 9 | EBADF | Bad file descriptor | bash redirections (`5: Bad file descriptor`) and Python `OSError: [Errno 9] Bad file descriptor` |
+| 12 | ENOMEM | Cannot allocate memory | bash and make (`fork: Cannot allocate memory`) |
+| 13 | EACCES | Permission denied | ssh, scp and git (`Permission denied`) |
+| 17 | EEXIST | File exists | `mkdir`, `ln` and git (`File exists`) |
 | 20 | ENOTDIR | Not a directory | bash `cd` (`cd: x: Not a directory`) and `tar` |
-| 21 | EISDIR | Is a directory | `cat` and `grep` (`grep: dir: Is a directory`), matched in shell scripts |
-| 22 | EINVAL | Invalid argument | Python `OSError: [Errno 22] Invalid argument`, matched in its test suite; `ln`, `mount` |
-| 24 | EMFILE | Too many open files | Python `OSError: [Errno 24] Too many open files`; nginx and redis error logs |
+| 21 | EISDIR | Is a directory | `cat` and `grep` (`grep: dir: Is a directory`) |
+| 22 | EINVAL | Invalid argument | Python `OSError: [Errno 22] Invalid argument` |
+| 24 | EMFILE | Too many open files | Python `OSError: [Errno 24] Too many open files` |
 | 25 | ENOTTY | Inappropriate ioctl for device | bash startup (`cannot set terminal process group ... Inappropriate ioctl for device`), ssh and git without a terminal |
 | 28 | ENOSPC | No space left on device | git (`write error: No space left on device`), Python, docker build logs |
-| 30 | EROFS | Read-only file system | installers and Homebrew on the read-only system volume, `touch` and `mkdir` under `/usr` |
+| 30 | EROFS | Read-only file system | `touch` and `mkdir` under `/usr` on the read-only system volume |
 | 32 | EPIPE | Broken pipe | Python `BrokenPipeError: [Errno 32] Broken pipe`; shell pipelines ending in `head` |
 | 35 | EAGAIN | Resource temporarily unavailable | bash and zsh `fork: Resource temporarily unavailable` at the process limit |
 | 54 | ECONNRESET | Connection reset by peer | curl (`Recv failure: Connection reset by peer`) and ssh |
@@ -157,7 +157,7 @@ wording, recorded as a golden list in `libc/strerror_own.tsv` that is compared o
 | 63 | ENAMETOOLONG | File name too long | git (`unable to create file ...: File name too long`) and `tar` |
 | 65 | EHOSTUNREACH | No route to host | ssh (`connect to host ...: No route to host`) and `ping` |
 | 66 | ENOTEMPTY | Directory not empty | `rmdir`, `mv` and git checkout (`Directory not empty`) |
-| 92 | EILSEQ | Illegal byte sequence | `tr` and `awk` on invalid input (`Illegal byte sequence`), matched in locale-handling scripts |
+| 92 | EILSEQ | Illegal byte sequence | `tr` and `awk` on invalid input (`Illegal byte sequence`) |
 
 Behaviour notes: `strerror(0)` is "No error" (the host's text differs); an unknown number is formatted into one static buffer, so it is not thread-safe and the
 next call overwrites it; `strerror_r` does not exist in the private libSystem, so nothing tests it. `libc/strerr_probe.c` asserts 108 non-empty, distinct entries,

@@ -1,7 +1,7 @@
 0	No error
 4	A signal ended the call early
 6	Device not present
-10	No child processes
+10	Process has no children to wait for
 11	Locking would deadlock
 14	Pointer outside the process address space
 15	Not a block device
