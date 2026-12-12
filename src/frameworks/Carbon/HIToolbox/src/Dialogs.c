@@ -819,6 +819,27 @@ static DialogItemIndex clickItem(Dialog* d, Point local)
 	return isEnabled(d, (DialogItemIndex) (index + 1)) ? (DialogItemIndex) (index + 1) : 0;
 }
 
+// A mouse-down in the content of the dialog (local coordinates): a control tracks the mouse and a part released in it is a hit (dialogHandler), any
+// other item is clicked. Returns the item hit, or 0.
+static DialogItemIndex mouseDownItem(Dialog* d, Point local, UInt32 modifiers)
+{
+	int index = FindDialogItem(refOf(d), local);
+	DialogItemIndex hit = 0;
+
+	if (index < 0)
+		return 0;
+	if (d->items[index].control)
+	{
+		d->hit = 0;
+		HandleControlClick(d->items[index].control, local, modifiers, NULL);
+		hit = d->hit;
+		d->hit = 0;
+	}
+	else
+		hit = clickItem(d, local);
+	return hit;
+}
+
 // A key typed in the dialog. Returns the item it hits, 0 for none, or -1 when the dialog does not take the key.
 // Return and Enter (the default item), Escape and Command-period (the cancel item) only in a modal dialog.
 static DialogItemIndex keyItem(Dialog* d, unsigned char ch, UInt32 modifiers, bool modal)
@@ -847,6 +868,14 @@ static DialogItemIndex keyItem(Dialog* d, unsigned char ch, UInt32 modifiers, bo
 			}
 		}
 		return 0;
+	}
+	// A dialog that was made with its focus on an edit text item has no record yet: the first key makes it and puts it over the item
+	if (d->focus >= 0 && d->focus < d->count && kindOf(&d->items[d->focus]) == editText && (!d->te || d->teItem != d->focus))
+	{
+		int focus = d->focus;
+
+		d->focus = -1;
+		setFocus(d, focus);
 	}
 	if (d->focus < 0 || !d->te || d->teItem != d->focus)
 		return -1;
@@ -986,7 +1015,7 @@ static DialogItemIndex runModal(Dialog* d, ModalFilterUPP filter)
 	d->hit = 0;
 	d->timeoutStart = TickCount();
 	d->modal++;
-	if (d->focus >= 0 && d->te && d->teItem != d->focus)
+	if (d->focus >= 0 && d->focus < d->count && kindOf(&d->items[d->focus]) == editText && (!d->te || d->teItem != d->focus))
 	{
 		int focus = d->focus;
 
@@ -1049,7 +1078,27 @@ static DialogItemIndex runModal(Dialog* d, ModalFilterUPP filter)
 					outside = !containsGlobal(window, global, kWindowStructureRgn);
 			}
 			if (!outside)
-				SendEventToEventTarget(event, GetEventDispatcherTarget());
+			{
+				OSStatus handled = SendEventToEventTarget(event, GetEventDispatcherTarget());
+
+				// On the classic screen the events of the mouse do not become window events (the windows are the program's own, not the window
+				// system's): a mouse-down in the dialog that nothing took is an item click, as DialogSelect makes of it
+				if (handled == eventNotHandledErr && GetEventClass(event) == kEventClassMouse && GetEventKind(event) == kEventMouseDown)
+				{
+					Point global;
+					UInt32 modifiers = 0;
+
+					GetEventParameter(event, kEventParamKeyModifiers, typeUInt32, NULL, sizeof(modifiers), NULL, &modifiers);
+					if (GetEventParameter(event, kEventParamMouseLocation, typeQDPoint, NULL, sizeof(global), NULL, &global) == noErr
+						&& containsGlobal(window, global, kWindowContentRgn))
+					{
+						DialogItemIndex clicked = mouseDownItem(d, localPoint(d, global), modifiers);
+
+						if (clicked)
+							d->hit = clicked;
+					}
+				}
+			}
 			ReleaseEvent(event);
 		}
 		// The dialog may have been disposed of by a handler or the filter procedure
@@ -1137,21 +1186,7 @@ Boolean DialogSelect(const EventRecord* theEvent, DialogRef* theDialog, DialogIt
 			return false;
 		case mouseDown:
 		{
-			Point local = localPoint(d, theEvent->where);
-			int index = FindDialogItem(refOf(d), local);
-
-			if (index < 0)
-				return false;
-			if (d->items[index].control)
-			{
-				// The control tracks the mouse; a part released in it is a hit (dialogHandler)
-				d->hit = 0;
-				HandleControlClick(d->items[index].control, local, theEvent->modifiers, NULL);
-				hit = d->hit;
-				d->hit = 0;
-			}
-			else
-				hit = clickItem(d, local);
+			hit = mouseDownItem(d, localPoint(d, theEvent->where), theEvent->modifiers);
 			break;
 		}
 		case keyDown:
