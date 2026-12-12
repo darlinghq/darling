@@ -132,6 +132,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         UIF_EXTRA_NSParagraphStyle(self)->_allowsDefaultTighteningForTruncation =
                 [coder decodeBoolForKey: @"AllowsDefaultTighteningForTruncation"];
         UIF_EXTRA_NSParagraphStyle(self)->_lineBreakStrategy = [coder decodeIntegerForKey: @"LineBreakStrategy"];
+        UIF_EXTRA_NSParagraphStyle(self)->_compositionLanguage = [coder decodeIntegerForKey: @"CompositionLanguage"];
+        UIF_EXTRA_NSParagraphStyle(self)->_fullyJustified = [coder decodeBoolForKey: @"FullyJustified"];
+        UIF_EXTRA_NSParagraphStyle(self)->_secondaryLineBreakMode = [coder decodeIntegerForKey: @"SecondaryLineBreakMode"];
+        UIF_EXTRA_NSParagraphStyle(self)->_spansAllLines = [coder decodeBoolForKey: @"SpansAllLines"];
     } else {
         // QUIRK: NSArchiver (typedstream) layout of a paragraph style: the
         // type string "CC@S" (alignment in the legacy NSTextAlignment
@@ -226,6 +230,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     UIF_EXTRA_NSParagraphStyle(self)->_usesDefaultHyphenation = UIF_EXTRA_NSParagraphStyle(other)->_usesDefaultHyphenation;
     UIF_EXTRA_NSParagraphStyle(self)->_allowsDefaultTighteningForTruncation = UIF_EXTRA_NSParagraphStyle(other)->_allowsDefaultTighteningForTruncation;
     UIF_EXTRA_NSParagraphStyle(self)->_lineBreakStrategy = UIF_EXTRA_NSParagraphStyle(other)->_lineBreakStrategy;
+    UIF_EXTRA_NSParagraphStyle(self)->_compositionLanguage = UIF_EXTRA_NSParagraphStyle(other)->_compositionLanguage;
+    UIF_EXTRA_NSParagraphStyle(self)->_fullyJustified = UIF_EXTRA_NSParagraphStyle(other)->_fullyJustified;
+    UIF_EXTRA_NSParagraphStyle(self)->_secondaryLineBreakMode = UIF_EXTRA_NSParagraphStyle(other)->_secondaryLineBreakMode;
+    UIF_EXTRA_NSParagraphStyle(self)->_spansAllLines = UIF_EXTRA_NSParagraphStyle(other)->_spansAllLines;
     return self;
 }
 
@@ -257,6 +265,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
         [coder encodeBool: UIF_EXTRA_NSParagraphStyle(self)->_allowsDefaultTighteningForTruncation
                    forKey: @"AllowsDefaultTighteningForTruncation"];
         [coder encodeInteger: UIF_EXTRA_NSParagraphStyle(self)->_lineBreakStrategy forKey: @"LineBreakStrategy"];
+        [coder encodeInteger: UIF_EXTRA_NSParagraphStyle(self)->_compositionLanguage forKey: @"CompositionLanguage"];
+        [coder encodeBool: UIF_EXTRA_NSParagraphStyle(self)->_fullyJustified forKey: @"FullyJustified"];
+        [coder encodeInteger: UIF_EXTRA_NSParagraphStyle(self)->_secondaryLineBreakMode forKey: @"SecondaryLineBreakMode"];
+        [coder encodeBool: UIF_EXTRA_NSParagraphStyle(self)->_spansAllLines forKey: @"SpansAllLines"];
     } else {
         NSUnimplementedMethod();
     }
@@ -379,6 +391,26 @@ static inline id mutableCopyWithZone(NSParagraphStyle *self, NSZone *zone) {
     return UIF_EXTRA_NSParagraphStyle(self)->_lineBreakStrategy;
 }
 
+// QUIRK: private paragraph style properties that SwiftUI sets (compositionLanguage, fullyJustified, secondaryLineBreakMode,
+// spansAllLines). Only stored, copied, compared and archived; nothing typesets with them. Evidence tier: inference (the
+// selector collector saw the setters sent to a mutable paragraph style while Xcode launched under Darling; the types
+// follow the names). Test: tests/appkit-paragraph-style-private-properties.m
+- (NSInteger) compositionLanguage {
+    return UIF_EXTRA_NSParagraphStyle(self)->_compositionLanguage;
+}
+
+- (BOOL) fullyJustified {
+    return UIF_EXTRA_NSParagraphStyle(self)->_fullyJustified;
+}
+
+- (NSLineBreakMode) secondaryLineBreakMode {
+    return UIF_EXTRA_NSParagraphStyle(self)->_secondaryLineBreakMode;
+}
+
+- (BOOL) spansAllLines {
+    return UIF_EXTRA_NSParagraphStyle(self)->_spansAllLines;
+}
+
 - (BOOL) isEqual: (id) object {
     if (self == object) {
         return YES;
@@ -409,6 +441,10 @@ static inline id mutableCopyWithZone(NSParagraphStyle *self, NSZone *zone) {
             UIF_EXTRA_NSParagraphStyle(self)->_allowsDefaultTighteningForTruncation ==
                     UIF_EXTRA_NSParagraphStyle(other)->_allowsDefaultTighteningForTruncation &&
             UIF_EXTRA_NSParagraphStyle(self)->_lineBreakStrategy == UIF_EXTRA_NSParagraphStyle(other)->_lineBreakStrategy &&
+            UIF_EXTRA_NSParagraphStyle(self)->_compositionLanguage == UIF_EXTRA_NSParagraphStyle(other)->_compositionLanguage &&
+            UIF_EXTRA_NSParagraphStyle(self)->_fullyJustified == UIF_EXTRA_NSParagraphStyle(other)->_fullyJustified &&
+            UIF_EXTRA_NSParagraphStyle(self)->_secondaryLineBreakMode == UIF_EXTRA_NSParagraphStyle(other)->_secondaryLineBreakMode &&
+            UIF_EXTRA_NSParagraphStyle(self)->_spansAllLines == UIF_EXTRA_NSParagraphStyle(other)->_spansAllLines &&
             (UIF_EXTRA_NSParagraphStyle(self)->_tabStops == UIF_EXTRA_NSParagraphStyle(other)->_tabStops ||
              [UIF_EXTRA_NSParagraphStyle(self)->_tabStops isEqual: UIF_EXTRA_NSParagraphStyle(other)->_tabStops]) &&
             (UIF_EXTRA_NSParagraphStyle(self)->_textBlocks == UIF_EXTRA_NSParagraphStyle(other)->_textBlocks ||
