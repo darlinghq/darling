@@ -674,6 +674,11 @@ PaintBehind	darling		fn=_HIWindowPaintBehind ptrs=none
 ClipAbove	darling		fn=_HIWindowClipAbove ptrs=none
 SaveOld	darling		fn=_HIWindowSaveOld ptrs=none
 DrawNew	darling		fn=_HIWindowDrawNew ptrs=none
+# The Help Manager (HIToolbox HelpManager.c): balloon help can be switched on and asked about; no balloon is ever shown
+HMGetBalloons	darling
+HMSetBalloons	darling
+HMIsBalloon	darling
+HMRemoveBalloon	darling
 GetWMgrPort	darling	HIToolbox's port on the main screen, also in WMgrPort (classic_windows.c)	fn=classic_GetWMgrPort ptrs=none
 # The Process Manager (HIServices Processes.cpp; the application file of the process is the program the launcher loaded)
 GetCurrentProcess	darling		ptrs=none
