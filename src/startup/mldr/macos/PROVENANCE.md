@@ -264,6 +264,15 @@ the arm64 ones (select 93 as the nanosleep carrier is the same call that arm64 u
 resource was read. `libsystem_x86_64.s`, `libSystem_x86_64.tbd`, `tests/mldr/macos/x86guest/*` are our own text, GPL-3.0-only.
 `strip_dep.py` already accepts any thin 64-bit Mach-O (header magic only), so it needed no change for x86_64.
 
+Parity with the arm64 libSystem: the same 36 exports (the pass-through calls, pipe, sched_yield, getcwd, nanosleep, `__error`), checked by
+exact set in `x86guest/run.sh`. The System V ABI passes variadic arguments (open's mode, fcntl's and ioctl's argument, openat's mode) in the
+registers a fixed argument would use, so those stubs are plain forwards. `pipe` returns the second descriptor in edx, `sched_yield` is the
+Mach trap `swtch_pri` (class 1, trap 59, the only trap the harness forwards), `kill` and `gettimeofday` add the kernel's third argument (POSIX flag 1, no
+`mach_absolute_time` pointer 0). `stat`, `fstat` and `lstat` are BSD 338 to 340, the 144-byte 64-bit-inode `struct stat`. The harness copies the
+host's own `struct stat` for x86_64 (same ABI as the host's arm64 one; a `static_assert` pins its size and field offsets, written from the public header's
+field order), so no translation exists to get wrong. The same `libsystem_bsd.c` runs as the x86_64 guest and as an arm64 reference on the host libSystem
+and the two outputs must be identical.
+
 fex_host usage: `fex_host [--mode i386|x86_64] [--libsystem DYLIB] [--alarm SECONDS] IMAGE [GUEST ARGS...]`. IMAGE is a flat
 x86_64 image or a Mach-O mapped through gmem; a Mach-O (either width) is bound against DYLIB and gets argv, a start vector and BSD
 syscall forwarding. It is not a sandbox for x86_64 (loads and stores are unmasked); i386 is, within its guard space.
@@ -286,6 +295,10 @@ Findings (checked by `tests/mldr/macos/x86guest/run.sh`):
   pointer into an in-window page gmem has not mapped (or lacks the access) gives EFAULT. Out-of-window or wrapping
   ranges exit 70: that is the window check, not a length clamp; length 0 never looks at the pointer. `select` is accepted
   only as a pure timeout; everything else exits 70. This is a compatibility layer, not a sandbox (JIT stores are unchecked).
+  The pass-through calls keep the fd policy: guest fds only (stdio for the reading calls), `dup2` may not replace a host fd the guest
+  did not open nor a stdio fd, no flag change (`F_SETFL`, ioctl `FIONBIO`) reaches the harness's stdio file descriptions (fd 0 to 2 and any guest dup of them, tracked through `dup`, `dup2` and `F_DUPFD`), and only the listed commands (DUPFD, DUPFD_CLOEXEC, GETFD, SETFD, GETFL, SETFL,
+  GETPATH) and ioctls (FIONREAD, FIONBIO, FIOCLEX, FIONCLEX, TIOCGWINSZ) exist; others exit 70. `kill` takes the POSIX form only and signals
+  only the harness's own pid (signal 0 probes any pid); anything else is EPERM, including a nonexistent pid, where the kernel would say ESRCH. These limits keep stray calls off the host; they are not a boundary.
 - differential against the host libSystem builds of the same sources runs only with `RUN_X86_ROSETTA=1` and an installed Rosetta
   (used here only as a reference oracle); the default run skips it with a loud message.
 
@@ -310,20 +323,38 @@ Findings (checked by `tests/mldr/macos/i386guest/run.sh`):
   dylib) also needs `REBASE_TYPE_TEXT_ABSOLUTE32` rebases: the stubs hold absolute addresses. The binder makes the segment
   writable through gmem for the run and restores it afterwards (text slots may be unaligned). QUIRK (tier 2, observed in ld64
   512.4 output of `io_pie`): its 16-byte i386 rebase stream has no final DONE. Only that shape is accepted (rebase stream,
-  4-byte image, length a multiple of 4); every bind stream seen (hello, io, ptrs) ends with DONE, so a missing one there dies.
+  4-byte image, length a multiple of 4); the bind stream gets the same rule when guests with many imports showed the same shape (the
+  `nodone` guest: length 4k, no DONE, accepted after an action opcode; `craft.py nodone` fails unless it still has that shape, and `cutbind`
+  refuses a cut at a multiple of 4 so its negative stays a negative). Every other bind stream seen (hello, io, ptrs) ends with DONE.
+  Residual risk: a bind stream cut at a multiple of 4 right after an action opcode looks exactly like ld64's own 4k stream, so it cannot be told apart
+  and is accepted; the binder writes stay bounded by the segment checks, so a cut stream can only leave the guest's own imports unbound.
   Residual risk: a rebase stream cut at a 4k opcode boundary is indistinguishable from that shape and is accepted. The binder
   writes stay bounded by the segment checks, so it can only break the guest itself (tests `io_cut8`, `io_cut4`).
 - The harness runs i386 Mach-O guests like x86_64 ones: the same BSD forwarding code behind `bsd_call` (both widths decode
   their arguments to the x86_64 register order), a start vector, and a 32-bit frame `[glue][argc][argv][envp][apple]` so the
   entry is called as cdecl `main`. Glue is `push eax; push eax; mov eax,1; int $0x80`. The i386 mmap area is 1 GiB to 2 GiB,
   the stack 2.75 GiB, a slid executable 2 GiB, a slid dylib 3 GiB (one image per 1 GiB step). `select` reads a 32-bit `timeval`;
-  other struct-taking calls (`stat`, `fstat`) are not implemented.
+  `stat`, `fstat` and `lstat` copy the host's `struct stat` field by field into the 108-byte i386 layout (see the parity paragraph below).
 - FEX does not implement `sysenter` (guest exception trap 6, signal 4); our stubs use `int $0x80`, which is what
   the i386 BSD syscall gate is. A Mach trap (negative eax) is refused with exit 70; `int $0x81` and `$0x82` end in a guest exception, also exit 70 (tests `int81`, `int82`).
 - i386 is the only guest row the harness confines by window: the 4 GiB window has at least 1 MiB of PROT_NONE space below and
   4 GiB - 1 MiB above, so JIT loads and stores cannot leave it; `region check` shows no host module in the window.
 - the differential run against the host libSystem is not possible: the host has no i386 libSystem or runtime, and Rosetta is x86_64
-  only. The expected outputs were derived from the documented contract and the x86_64 runs of the same shapes.
+  only. The reference is the arm64 build of the same `libsystem_bsd.c` (`-DNARROW`, no 4 GiB check, no `sched_yield`): the i386 guest's output
+  must equal it line for line.
+
+Parity with the arm64 libSystem: 35 of its 36 exports (no `sched_yield`: it is a Mach trap, `int $0x81` here, which FEX does not offer the harness).
+Arguments are the stack words after the dummy return slot (variadic ones too: cdecl), 64-bit `off_t` in `lseek`, `pread`, `pwrite` and `mmap`
+is two words (low first); `kill` and `gettimeofday` push the kernel's third word, `pipe` returns edx:eax, `getcwd` is open, `fcntl(F_GETPATH)`
+and close behind a local buffer as on arm64. `stat` is BSD 338 to 340 with the 108-byte layout below.
+
+Struct layout (i386 `struct stat`, 64-bit inode): written from the public header's field order (dev, mode, nlink, ino, uid, gid, rdev, four
+`timespec`, size, blocks, blksize, flags, gen, lspare, qspare[2]) with the i386 ABI's 4-byte alignment of 8-byte members: dev 0, mode 4, nlink 6,
+ino 8, uid 16, gid 20, rdev 24, atime 28, mtime 36, ctime 44, birthtime 52, size 60, blocks 68, blksize 76, flags 80, gen 84, lspare 88, qspare 92,
+total 108; `time_t` is 32 bits. There is no i386 kernel here to check this against: the guest's own declaration is compiled by clang for i386 with
+a `_Static_assert` on the size, the harness translation is compared field by field against the host's stat of the same file (a fixture with a
+distinct value in nearly every field: gen, lspare, qspare and, for a regular file, rdev are zero on this host, and the inode is checked with a second file whose inode needs 64 bits), and each offset has a mutation probe. If a real i386 kernel disagrees on the alignment, `kSt32*` in `fex_host.cpp`
+and `struct st` in `libsystem_bsd.c` are the two places to change.
 
 ## ppc guests on the private libSystem (`tests/mldr/macos/ppcguest/`, `mldr` ppc row)
 
@@ -353,11 +384,20 @@ Findings (checked by `tests/mldr/macos/ppcguest/run.sh`):
 - Layout: guests link with a 16K `__PAGEZERO` so the first 16K host page of the window stays unmapped and a null
   dereference faults; the dylib slides to 2 GiB. Segments are 4K aligned and go through gmem. Loads and stores by the
   engine are unchecked (as for x86_64): only syscalls consult the gmem table, and this is a compatibility layer, not a sandbox.
-- Harness surface (`ppcg_host.c`): exit, read, write, open, close, getpid, lseek, mmap (anonymous and private files, no
-  MAP_FIXED, no MAP_SHARED), munmap, mprotect, select as a pure timeout. Everything else, and exit status 70 or above 255,
-  exits 70. The nanosleep carrier and the lseek/mmap register pairs (r3:r4 result, r8:r9 offset) are our own contract
+- Harness surface (`ppcg_host.c`): exit, read, write, open, openat, close, unlink, chdir, access, the id calls, kill, dup, dup2, pipe, ioctl,
+  fcntl, gettimeofday, pread, pwrite, stat, fstat, lstat, getpid, lseek, mmap (anonymous and private files, no
+  MAP_FIXED, no MAP_SHARED), munmap, mprotect, select as a pure timeout, and the Mach trap `swtch_pri` (r0 = -59, no skipped instruction). Everything else,
+  and exit status 70 or above 255, exits 70. The fd, kill, ioctl and fcntl limits are those of the x86_64 harness above. The nanosleep carrier and the lseek/mmap register pairs (r3:r4 result, r8:r9 offset) are our own contract
   with the stub file; there is no ppc host here to compare against, so a differential run is not possible.
 
+Parity with the arm64 libSystem (ppc): the same 36 exports. Variadic arguments are in r5 and up as for fixed ones. `kill` and `gettimeofday` load r5
+(1 and 0). `pipe` returns r3:r4 and `getcwd` keeps its state in r28 to r31 (`stmw`). `stat`, `fstat` and `lstat` are BSD 188 to 190 and fill the
+96-byte `struct stat` of the ppc SDK (32-bit inode, no birth time), big endian: dev 0, ino 4, mode 8, nlink 10, uid 12, gid 16, rdev 20, atime 24,
+mtime 32, ctime 40, size 48, blocks 56, blksize 64, flags 68, gen 72, lspare 76, qspare 80. Every offset is a multiple of its size, so alignment
+rules (4 or 8 for 8-byte members) cannot change it; what cannot be checked without a ppc kernel is that `stat` on ppc is this legacy layout and not
+a 64-bit-inode one: the 64-bit-inode ppc layout (BSD 338 to 340) is not offered because its alignment is not established. A host inode above 32 bits
+is EOVERFLOW. The ppc `struct stat` is compared field by field against the host's for a fixture file (no birth time, so those two lines are left out of
+both outputs). The harness has no MAP_SHARED and no MAP_FIXED (as before), so the shared-mapping checks of `libsystem_bsd.c` are compiled out for ppc.
 
 ## Guest dyld, stage 1 (`src/startup/mldr/macos/dyld-port/`, checked 2026-12-12)
 
