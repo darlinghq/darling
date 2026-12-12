@@ -1186,6 +1186,17 @@ static OSStatus launch_application_pid(CFURLRef appPath, const struct launch_par
 		goto cleanup;
 	}
 
+	/*
+	 * QUIRK: an application opened through LaunchServices is registered before it starts, wherever it is,
+	 * so its declarations (document types, exported and imported types) are known in every process by the
+	 * time its main() runs. A failure to register does not stop the launch. Evidence: black-box observation
+	 * on macOS 26.7.3 (tier 2): a bundle in a temporary directory declaring an exported type that conforms
+	 * to com.apple.package, opened with open(1), sees NSURLIsPackageKey true for a directory of that type
+	 * already at the start of main(), lsregister -dump lists it, and other processes get true too.
+	 * Test: tests/src/launch_registration.m (opened cases).
+	 */
+	LSRegisterURL(appPath, false);
+
 	memset(&attr, 0, sizeof(attr));
 	attr.spawn_env = (const char *const *) env;
 	if (binprefCount > 0)

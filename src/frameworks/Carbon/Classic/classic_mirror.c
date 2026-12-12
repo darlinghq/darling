@@ -40,6 +40,8 @@ void classic_mirror_before(struct classic_mirror *m)
 {
 	const struct classic_carbon *c = m->carbon;
 
+	if (classic_alias_count)
+		classic_alias_before();
 	if (m->mem->zone)  /* the flag bytes the 68k stored into master pointers are the zone's now; the host sees plain addresses */
 		classic_zone_absorb(m->mem->zone);
 	int16_t map = classic_LMGetCurMap(m->lm);

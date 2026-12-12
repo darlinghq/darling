@@ -177,6 +177,9 @@ void commpage_setup_arch(bool _64bit, bool emulated_x86)
 	// the PowerPC programs this mldr runs: arch(1), Launch Services and posix_spawn ask the commpage
 	my_caps |= DARLING_COMMPAGE_CAP_PPC_GUEST;
 #endif
+#if DARLING_EMU_GUEST_ARM64 && defined(__x86_64__)
+	my_caps |= DARLING_COMMPAGE_CAP_ARM64_GUEST;
+#endif
 	*cpu_caps = (uint32_t) my_caps;
 	*cpu_caps64 = my_caps;
 

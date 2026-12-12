@@ -68,11 +68,12 @@ extern void _QDPortFinishInStorage(CGrafPtr port);
 extern size_t _QDPortStorageSize(void);
 extern PixMapHandle _QDPortPixMap(CGrafPtr port);
 extern Ptr _QDPortOriginPixels(CGrafPtr port);
+extern void _QDPortUsePixels(CGrafPtr port, PixMapHandle pixels);
 extern Boolean _QDFlushDirtyPorts(void);
 
 // The room that the window's record has for its port (the port record is what QuickDraw says it needs, which
 // _QDPortInitInStorage checks), and where the WindowRecord fields are in it
-enum { kWindowPortStorage = 640, kClassicWindowFieldsAt = 108 };
+enum { kWindowPortStorage = 704, kClassicWindowFieldsAt = 108 };
 
 // The fields of a WindowRecord that follow its GrafPort (Inside Macintosh: Macintosh Toolbox Essentials, "Window Manager",
 // "Window Records"), 2-byte aligned as the record is
@@ -155,6 +156,12 @@ struct OpaqueWindowPtr
 	bool screen;             // a window of the classic screen (ClassicScreen.c): it has no window of the window system,
 	                         // the Window Manager paints it into the screen
 	short roundDiameter;     // a window of the classic screen made with rDocProc: the diameter of its corners (else 0)
+	HIClassicWindowDefProc defProc;   // the window definition function of the classic environment, NULL for none
+	SInt16 defVariation;     // the variation code it is called with (the low 4 bits of the window definition ID)
+	bool defReady;           // the definition got its wNew message (a window of the classic screen asks it for its regions)
+	bool defCalculating;     // the definition is running its wCalcRgns message
+	Rect defInsets;          // a window of the classic screen with a definition: how far the structure it calculated reaches past
+	                         // the content (top, left, bottom, right)
 	SInt16 kind;             // GetWindowKind()
 	RGBColor contentColor;
 	bool hasContentColor;
@@ -236,6 +243,9 @@ static bool isFloating(WindowRef window)
 }
 
 static Rect structureOf(WindowRef window);
+#ifndef __LP64__
+static void calcDefinitionRegions(WindowRef window);
+#endif
 static struct HIClassicFrame classicFrameOf(WindowRef window);
 
 // Takes the window out of the list (lock held)
@@ -248,9 +258,10 @@ static struct ClassicWindowFields* classicFields(WindowRef window)
 }
 
 // Brings the WindowRecord fields of the window up to date with it. They are what a program that uses a WindowPtr as the
-// record reads. Not kept: windowDefProc, dataHandle, windowPic and titleWidth (no definition procedure, no picture, and
-// the frame is drawn by the window system), and controlList (Darling's controls are not Control Manager records, so there
-// is no list of them to give); they are zero.
+// record reads. Not kept: windowDefProc, dataHandle, windowPic and titleWidth (no definition procedure handle, no picture,
+// and the frame is drawn by the window system), and controlList (Darling's controls are not Control Manager records, so
+// there is no list of them to give); they start as zero, and the dataHandle that a definition function of the classic
+// environment sets (_HISetClassicWindowDefinitions) stays as it set it.
 static void syncRecord(WindowRef window)
 {
 	if (!window->port)
@@ -273,6 +284,7 @@ static void syncRecord(WindowRef window)
 		RectRgn(fields->contRgn, &window->content);
 	fields->updateRgn = window->updateRegion;
 	fields->refCon = (SInt32) window->refCon;
+	calcDefinitionRegions(window);
 }
 
 // The title of the window as the pascal string that titleHandle holds
@@ -343,7 +355,7 @@ ItemCount _HIWindowsCopyScreenList(struct HIScreenWindow** list)
 	{
 		if (!w->screen || !w->visible || w->collapsed || w->appHidden)
 			continue;
-		(*list)[--at] = (struct HIScreenWindow) { w, w->content, structureOf(w), w->port, w->hilited, classicFrameOf(w) };
+		(*list)[--at] = (struct HIScreenWindow) { w, w->content, structureOf(w), w->port, w->hilited, classicFrameOf(w), w->defProc && w->defReady };
 	}
 	pthread_mutex_unlock(&g_lock);
 	if (!*list)
@@ -1187,6 +1199,10 @@ static Rect frameOfWindow(WindowRef window)
 {
 	if (window->screen)
 	{
+		// the frame the window's own definition calculated, or that of the standard definition
+		if (window->defProc && window->defReady)
+			return window->defInsets;
+
 		struct HIClassicFrame classic = classicFrameOf(window);
 
 		return _HIClassicFrameInsets(&classic);
@@ -1337,6 +1353,9 @@ static Boolean eventIsForWindow(EventRef event, void* info)
 
 static void destroyWindow(WindowRef window)
 {
+	// The definition function frees what it keeps for the window (wDispose), while the window is still whole
+	if (window->defProc)
+		window->defProc(window->defVariation, window, kHIClassicWindowMsgDispose, 0);
 	_HIControlsWindowDisposing(window);
 	pthread_mutex_lock(&g_lock);
 	unlinkWindow(window);
@@ -1668,9 +1687,17 @@ void ShowWindow(WindowRef window)
 		return;
 
 	sendWindowEvent(window, kEventWindowShowing);
+
+	struct ScreenVisibility* before = window->screen ? screenVisibility() : NULL;
+
 	window->visible = true;
 	syncRecord(window);
 	orderOnScreen(window);
+	// On the classic screen the port of the window that is shown gets its visible region, and the windows behind it lose what it
+	// covers (Inside Macintosh volume I, Window Manager: ShowWindow recalculates the visible regions of the window and of those
+	// behind it, as CalcVisBehind does). A window that NewWindow puts behind the others is placed while it is still hidden, which
+	// gives it an empty visible region until it is shown.
+	screenUncovered(before);
 
 	// Everything in it is to be drawn
 	Rect all = { 0, 0, window->content.bottom - window->content.top, window->content.right - window->content.left };
@@ -2471,6 +2498,57 @@ OSStatus GetWindowClass(WindowRef window, WindowClass* outClass)
 	return noErr;
 }
 
+OSStatus SetWindowClass(WindowRef window, WindowClass inWindowClass)
+{
+	if (!IsValidWindowPtr(window))
+		return errInvalidWindowPtr;
+
+	// A class that does not exist is refused the way CreateNewWindow() refuses it
+	uint32_t style;
+	OSStatus status = styleOfWindow(inWindowClass, window->attributes, &style);
+
+	if (status != noErr)
+		return status;
+	if (inWindowClass == window->windowClass)
+		return noErr;
+
+	// GUESS: the frame attributes (close box, zoom boxes, resizing, ...) that the new class does not take are cleared, so
+	// that the window keeps only attributes that CreateNewWindow() would accept for its class; the documentation says only
+	// that the class changes. Not pinned by black-box observation yet.
+	// Test: test_set_window_class in tests/src/carbon_windows.c
+	window->attributes &= ~(kFrameAttributes & ~frameAttributesOfClass(inWindowClass));
+	window->windowClass = inWindowClass;
+	syncRecord(window);
+
+	// The window is where its new layer puts it in the list of the windows, in front of those of the layer
+	pthread_mutex_lock(&g_lock);
+	unlinkWindow(window);
+	linkWindowInFront(window);
+	pthread_mutex_unlock(&g_lock);
+
+	if (window->cgsWindow)
+	{
+		if (styleOfWindow(inWindowClass, window->attributes, &style) == noErr)
+			_CGSWindowSetStyle(connection(), window->cgsWindow, style);
+		CGSSetWindowLevel(connection(), window->cgsWindow, window->group ? window->group->level : levelOfClass(inWindowClass));
+		if (window->visible)
+			orderOnScreen(window);
+	}
+
+	// A window of a class that is never the active window gives up the activation
+	if (window == g_activeWindow && !canActivate(window))
+	{
+		g_activeWindow = NULL;
+		setActive(window, false);
+
+		WindowRef next = frontActivatable();
+
+		if (next)
+			activateWindow(next);
+	}
+	return noErr;
+}
+
 OSStatus GetWindowAttributes(WindowRef window, WindowAttributes* outAttributes)
 {
 	if (!IsValidWindowPtr(window))
@@ -2682,6 +2760,153 @@ static Rect structureOf(WindowRef window)
 	return (Rect) { window->content.top - frame.top, window->content.left - frame.left,
 		window->content.bottom + frame.bottom, window->content.right + frame.right };
 }
+
+#ifndef __LP64__
+// ---- The application's own window definition on the classic screen ----
+//
+// A window of the classic screen made with a definition function of the application ('WDEF', _HISetClassicWindowDefinitions) has no
+// frame of ours: the function calculates the window's regions (wCalcRgns: the structure and content regions of the window record,
+// in global coordinates), draws the frame (wDraw, into the Window Manager port, whose clipping region the Window Manager has set
+// to the part that may be drawn) and says which part of the window a point is in (wHit), as Inside Macintosh volume I, Window
+// Manager, "Defining Your Own Windows", describes. The structure is what the function calculated; the content is the
+// program's rectangle.
+
+// The structure region the definition calculates for the window (the window record's strucRgn), as how far it reaches past the
+// content on each side
+static void calcDefinitionRegions(WindowRef window)
+{
+	if (!window->screen || !window->defProc || !window->defReady || window->defCalculating || !window->port)
+		return;
+
+	struct ClassicWindowFields* fields = classicFields(window);
+	GrafPtr saved;
+	Rect bounds;
+
+	if (!fields->strucRgn || !fields->contRgn)
+		return;
+	window->defCalculating = true;
+	// the definition replaces the regions; one that leaves them as they are has no frame
+	RectRgn(fields->contRgn, &window->content);
+	RectRgn(fields->strucRgn, &window->content);
+	GetPort(&saved);
+	SetPortWindowPort(window);
+	window->defProc(window->defVariation, window, kHIClassicWindowMsgCalcRgns, 0);
+	SetPort(saved);
+	window->defCalculating = false;
+
+	GetRegionBounds(fields->strucRgn, &bounds);
+	if (EmptyRect(&bounds))
+		bounds = window->content;
+	window->defInsets = (Rect) { (short) MAX(0, window->content.top - bounds.top), (short) MAX(0, window->content.left - bounds.left),
+		(short) MAX(0, bounds.bottom - window->content.bottom), (short) MAX(0, bounds.right - window->content.right) };
+}
+
+// wHit: the part of the window the global point is in (wNoHit and wInContent to wInZoomOut are 0 to 6)
+static WindowPartCode definitionHit(WindowRef window, Point where)
+{
+	SInt32 result = window->defProc(window->defVariation, window, kHIClassicWindowMsgHit,
+		(SInt32) (((UInt32) (UInt16) where.v << 16) | (UInt16) where.h));
+
+	switch (result & 0xFFFF)
+	{
+		case 1:
+			return inContent;
+		case 2:
+			return inDrag;
+		case 3:
+			return inGrow;
+		case 4:
+			return inGoAway;
+		case 5:
+			return inZoomIn;
+		case 6:
+			return inZoomOut;
+		default:
+			return inDesk;
+	}
+}
+
+static void bindWMgrPortToScreen(void);
+static bool trackMouseStep(Point* where);
+void _HIWindowGetWMgrPort(GrafPtr* wPort);
+
+// wDraw: the definition draws the window's frame, or with part (wInGoAway, wInZoomIn, wInZoomOut) highlights that box. The
+// Window Manager port is the current port, its pixels the screen's, and its clipping region the part of the screen in clip
+// (global coordinates), as it is the Window Manager's ClipAbove that sets it up for the classic Window Manager.
+static void drawWithDefinition(WindowRef window, const Rect* clip, SInt32 part)
+{
+	GrafPtr wmgr = NULL;
+	CGrafPtr savedPort;
+	GDHandle savedDevice;
+	RgnHandle savedClip = NewRgn(), area = NewRgn();
+
+	_HIWindowGetWMgrPort(&wmgr);
+	if (wmgr && savedClip && area)
+	{
+		bindWMgrPortToScreen();
+		GetGWorld(&savedPort, &savedDevice);
+		SetGWorld((CGrafPtr) wmgr, NULL);
+		GetPortClipRegion((CGrafPtr) wmgr, savedClip);
+		RectRgn(area, clip);
+		SetPortClipRegion((CGrafPtr) wmgr, area);
+		PenNormal();
+		window->defProc(window->defVariation, window, kHIClassicWindowMsgDraw, part);
+		SetPortClipRegion((CGrafPtr) wmgr, savedClip);
+		SetGWorld(savedPort, savedDevice);
+	}
+	if (savedClip)
+		DisposeRgn(savedClip);
+	if (area)
+		DisposeRgn(area);
+}
+
+// For the classic screen's painter (ClassicScreen.c): the definition draws the frame of the window in clip
+void _HIWindowDrawWithDefinition(WindowRef window, const Rect* clip)
+{
+	if (IsValidWindowPtr(window) && window->screen && window->defProc && window->defReady)
+		drawWithDefinition(window, clip, 0);
+}
+
+// DrawGrowIcon: the definition draws the window's size box (wDrawGIcon) in the window's port
+static void drawGrowIconWithDefinition(WindowRef window)
+{
+	GrafPtr saved;
+
+	GetPort(&saved);
+	SetPortWindowPort(window);
+	window->defProc(window->defVariation, window, kHIClassicWindowMsgDrawGrowIcon, 0);
+	SetPort(saved);
+}
+
+// TrackGoAway and TrackBox of a window with a definition: the box (the part the definition's wHit gives) is highlighted by the
+// definition (wDraw with the part, which inverts the box) while the mouse is in it with the button down; true when the button goes
+// up in it
+static Boolean trackBoxWithDefinition(WindowRef window, Point start, WindowPartCode part)
+{
+	Rect everything = structureOf(window);
+	Point where = start;
+	bool lit = false;
+
+	for (bool down = true; down;)
+	{
+		WindowPartCode now = definitionHit(window, where);
+		bool in = now == part || (part == inZoomOut && now == inZoomIn);
+
+		if (in != lit)
+		{
+			drawWithDefinition(window, &everything, part == inGoAway ? 4 : (now == inZoomIn ? 5 : 6));
+			lit = in;
+		}
+		down = trackMouseStep(&where);
+	}
+	WindowPartCode last = definitionHit(window, where);
+	bool inLast = last == part || (part == inZoomOut && last == inZoomIn);
+
+	if (lit)
+		drawWithDefinition(window, &everything, part == inGoAway ? 4 : (last == inZoomIn ? 5 : 6));
+	return inLast;
+}
+#endif
 
 static Rect titleBarOf(WindowRef window)
 {
@@ -2949,6 +3174,18 @@ CGRect _HIWindowGetContentRect(WindowRef window)
 {
 	return CGRectMake(window->content.left, window->content.top, window->content.right - window->content.left,
 		window->content.bottom - window->content.top);
+}
+
+// The depth of the window's port in bits per pixel (0 for a window without one)
+SInt16 _HIWindowPortDepth(WindowRef window)
+{
+#ifndef __LP64__
+	PixMapHandle pixMap = window->port ? _QDPortPixMap(window->port) : NULL;
+
+	if (pixMap && *pixMap)
+		return (*pixMap)->pixelSize;
+#endif
+	return 0;
 }
 
 bool _HIWindowControlsActive(WindowRef window)
@@ -4111,6 +4348,14 @@ static bool classicWindowOfProc(short procID, WindowClass* cls, WindowAttributes
 	return false;
 }
 
+// The window definitions of the classic environment, if there is one (_HISetClassicWindowDefinitions)
+static HIClassicWindowDefResolver g_classicDefinitions;
+
+void _HISetClassicWindowDefinitions(HIClassicWindowDefResolver resolver)
+{
+	g_classicDefinitions = resolver;
+}
+
 // NewCWindow() with the position word of a window resource (0: none), which moves the window before it is shown
 static WindowRef newClassicWindow(const Rect* boundsRect, ConstStr255Param title, Boolean visible, short procID,
 	WindowRef behind, Boolean goAwayFlag, SRefCon refCon, UInt16 position)
@@ -4124,6 +4369,7 @@ static WindowRef newClassicWindow(const Rect* boundsRect, ConstStr255Param title
 	// (Inside Macintosh volume I, Window Manager, "Window Definition IDs")
 	static const short kRoundDiameters[8] = { 16, 4, 6, 8, 10, 12, 20, 24 };
 	short roundDiameter = 0;
+	HIClassicWindowDefProc defProc = NULL;
 
 	if (!boundsRect)
 		return NULL;
@@ -4133,7 +4379,8 @@ static WindowRef newClassicWindow(const Rect* boundsRect, ConstStr255Param title
 		attributes = 0;
 		roundDiameter = kRoundDiameters[procID - 16];
 	}
-	else if (!classicWindowOfProc(procID, &cls, &attributes))
+	else if (!classicWindowOfProc(procID, &cls, &attributes)
+		&& !(g_classicDefinitions && g_classicDefinitions(procID, &defProc, &cls, &attributes)))
 		return NULL;
 	// Only a window with a title bar has a close box to ask for
 	if (goAwayFlag && (cls == kDocumentWindowClass || cls == kFloatingWindowClass))
@@ -4145,6 +4392,8 @@ static WindowRef newClassicWindow(const Rect* boundsRect, ConstStr255Param title
 	window->classic = true;
 	window->roundDiameter = roundDiameter;
 	window->refCon = (long) refCon;
+	window->defProc = defProc;
+	window->defVariation = (SInt16) (procID & 15);
 	syncRecord(window);
 	if (title && title[0])
 	{
@@ -4155,6 +4404,15 @@ static WindowRef newClassicWindow(const Rect* boundsRect, ConstStr255Param title
 			SetWindowTitleWithCFString(window, string);
 			CFRelease(string);
 		}
+	}
+	// The definition function gets its wNew message once the record is complete, before the window is shown (Inside Macintosh
+	// volume I, Window Manager, "The Window Definition Function": "wNew", for the data the window's definition keeps)
+	if (window->defProc)
+	{
+		window->defProc(window->defVariation, window, kHIClassicWindowMsgNew, 0);
+		window->defReady = true;
+		// the structure the definition calculates (the window is not shown yet)
+		syncRecord(window);
 	}
 	if (position)
 		_HIWindowPositionByWord(window, parent, position);
@@ -4179,10 +4437,24 @@ WindowRef NewCWindow(void* wStorage, const Rect* boundsRect, ConstStr255Param ti
 	return newClassicWindow(boundsRect, title, visible, procID, behind, goAwayFlag, refCon, 0);
 }
 
+// The window port of a window that NewWindow or GetNewWindow made for a program of the classic launcher (the one that gave the Window
+// Manager its window definitions) is a GrafPort of the kind such a program reads (QDPorts.c); NewCWindow and GetNewCWindow keep the
+// CGrafPort. A program of Mac OS X sees no difference.
+extern void _QDPortUseGrafPortLayout(CGrafPtr port);
+
+static WindowRef withGrafPort(WindowRef window)
+{
+#ifndef __LP64__
+	if (window && g_classicDefinitions)
+		_QDPortUseGrafPortLayout(GetWindowPort(window));
+#endif
+	return window;
+}
+
 WindowRef NewWindow(void* wStorage, const Rect* boundsRect, ConstStr255Param title, Boolean visible, short procID,
 	WindowRef behind, Boolean goAwayFlag, SRefCon refCon)
 {
-	return newClassicWindow(boundsRect, title, visible, procID, behind, goAwayFlag, refCon, 0);
+	return withGrafPort(newClassicWindow(boundsRect, title, visible, procID, behind, goAwayFlag, refCon, 0));
 }
 
 static unsigned be16(const unsigned char* p)
@@ -4269,7 +4541,7 @@ static WindowRef windowFromResource(short windowID, WindowRef behind)
 
 WindowRef GetNewWindow(short windowID, void* wStorage, WindowRef behind)
 {
-	return windowFromResource(windowID, behind);
+	return withGrafPort(windowFromResource(windowID, behind));
 }
 
 WindowRef GetNewCWindow(short windowID, void* wStorage, WindowRef behind)
@@ -4407,6 +4679,7 @@ WindowPartCode FindWindow(Point thePoint, WindowRef* window)
 
 	WindowRef found = NULL;
 	WindowPartCode part = inDesk;
+	bool askDefinition = false;
 
 	// On the classic screen the menu bar is along its top, in front of every window (Inside Macintosh volume I, Window
 	// Manager: FindWindow)
@@ -4424,6 +4697,12 @@ WindowPartCode FindWindow(Point thePoint, WindowRef* window)
 		if (!inRect(&structure, thePoint))
 			continue;
 		found = w;
+		if (w->screen && w->defProc && w->defReady)
+		{
+			// The application's own definition says what part the point is in (asked below, without the lock)
+			askDefinition = true;
+			break;
+		}
 		if (w->screen)
 		{
 			// The frame that the Window Manager draws on the classic screen; a point in it that is in no part is in the desk
@@ -4490,6 +4769,14 @@ WindowPartCode FindWindow(Point thePoint, WindowRef* window)
 	}
 	pthread_mutex_unlock(&g_lock);
 
+#ifndef __LP64__
+	if (askDefinition)
+	{
+		part = definitionHit(found, thePoint);
+		if (part == inDesk)
+			found = NULL;
+	}
+#endif
 	if (window)
 		*window = found;
 	return part;
@@ -4503,7 +4790,8 @@ static bool trackMouseStep(Point* where)
 	MouseTrackingResult result = 0;
 	Point at;
 
-	if (TrackMouseLocation(NULL, &at, &result) != noErr)
+	// the global coordinates of the classic screen, whatever the current port is: (GrafPtr) -1
+	if (TrackMouseLocation((GrafPtr) -1, &at, &result) != noErr)
 		return false;
 	*where = at;
 	return result != kMouseTrackingMouseUp && result != kMouseTrackingUserCancelled;
@@ -4614,7 +4902,13 @@ static Boolean trackBoxOnScreen(WindowRef window, Point start, WindowPartCode pa
 
 static Boolean trackBox(WindowRef window, Point start, int left)
 {
-	if (!IsValidWindowPtr(window) || !hasTitleBar(window))
+	if (!IsValidWindowPtr(window))
+		return false;
+#ifndef __LP64__
+	if (window->screen && window->defProc && window->defReady)
+		return left == kCollapseBoxLeft ? false : trackBoxWithDefinition(window, start, left == kCloseBoxLeft ? inGoAway : inZoomOut);
+#endif
+	if (!hasTitleBar(window))
 		return false;
 	if (window->screen)
 		return left == kCollapseBoxLeft ? false : trackBoxOnScreen(window, start, left == kCloseBoxLeft ? inGoAway : inZoomOut);
@@ -4797,6 +5091,11 @@ void DrawGrowIcon(WindowRef window)
 {
 	if (IsValidWindowPtr(window) && window->screen && window->port)
 	{
+#ifndef __LP64__
+		if (window->defProc && window->defReady)
+			drawGrowIconWithDefinition(window);
+		else
+#endif
 		if (window->attributes & kWindowResizableAttribute)
 			drawGrowIconOnScreen(window);
 		return;
@@ -5143,6 +5442,187 @@ void _HIWindowPaintBehind(WindowRef start, RgnHandle clobbered)
 	for (WindowRef w = start; w; w = GetNextWindow(w))
 		_HIWindowPaintOne(w, clobbered);
 	_HIWindowPaintOne(NULL, clobbered);
+}
+
+// The Window Manager port (GetWMgrPort): a port that occupies all of the main screen (Macintosh Toolbox Essentials, Window
+// Manager, "GetWMgrPort"), in which the classic Window Manager draws what is outside the windows: the bounds of the main device,
+// made when it is first asked for; its visible region is the desktop (GrayRgn: the screen less the menu bar) and its clipping region is wide open
+// until ClipAbove sets it. Outside the classic screen its pixels are its own: the screen is composited by the window system
+// from the windows' ports, so what a program draws there is not seen. On the classic screen they are the screen's.
+static CGrafPtr g_wmgrPort;
+// The screen's pixels that the port draws into (the classic screen), as it last took them
+static struct { Ptr base; short rowBytes; short depth; } g_wmgrPixels;
+
+// On the classic screen the port's pixels are the screen's (the main device's pixel map): what a program draws there, and what a
+// window definition function draws, is on the screen. The screen's pixels change when a program sets another depth, so the
+// port takes them again then.
+static void bindWMgrPortToScreen(void)
+{
+#ifndef __LP64__
+	GDHandle device;
+	PixMapHandle pixels;
+
+	if (!g_wmgrPort || !_HIClassicScreenOn() || !(device = GetMainDevice()) || !(pixels = (*device)->gdPMap) || !*pixels ||
+		!(*pixels)->baseAddr)
+		return;
+	if (g_wmgrPixels.base == (*pixels)->baseAddr && g_wmgrPixels.rowBytes == (*pixels)->rowBytes &&
+		g_wmgrPixels.depth == (*pixels)->pixelSize)
+		return;
+	_QDPortUsePixels(g_wmgrPort, pixels);
+	g_wmgrPixels.base = (*pixels)->baseAddr;
+	g_wmgrPixels.rowBytes = (*pixels)->rowBytes;
+	g_wmgrPixels.depth = (*pixels)->pixelSize;
+#endif
+}
+
+void _HIWindowGetWMgrPort(GrafPtr* wPort)
+{
+	if (!wPort)
+		return;
+	if (!g_wmgrPort)
+	{
+		GDHandle device = GetMainDevice();
+		PixMapHandle pixels = device ? (*device)->gdPMap : NULL;
+		GWorldPtr world = NULL;
+
+		if (pixels && *pixels)
+		{
+			Rect bounds = (*device)->gdRect;
+
+			// one bit a pixel, in the program's heap: the pixels of a port outside the classic screen are its own and nothing
+			// shows them (on the classic screen the port is given the screen's, below)
+			if (NewGWorld(&world, 1, &bounds, NULL, NULL, 0) != noErr)
+				world = NULL;
+		}
+		if (world)
+		{
+			RgnHandle wide = NewRgn();
+
+			SetPortVisibleRegion(world, GetGrayRgn());
+			if (wide)
+			{
+				SetRectRgn(wide, -32767, -32767, 32767, 32767);
+				SetPortClipRegion(world, wide);
+				DisposeRgn(wide);
+			}
+			g_wmgrPort = world;
+		}
+	}
+	bindWMgrPortToScreen();
+	*wPort = (GrafPtr) g_wmgrPort;
+}
+
+// ClipAbove: the clipping region of the Window Manager port becomes the part of the desktop that is in its clipping region, less the
+// structure of every shown window in front of the window (Macintosh Toolbox Essentials, Window Manager, "ClipAbove"). The port's
+// coordinates are global ones.
+void _HIWindowClipAbove(WindowRef window)
+{
+	GrafPtr port = NULL;
+	RgnHandle clip, one;
+
+	if (!IsValidWindowPtr(window))
+		return;
+	_HIWindowGetWMgrPort(&port);
+	if (!port || !(clip = NewRgn()))
+		return;
+	if (!(one = NewRgn()))
+	{
+		DisposeRgn(clip);
+		return;
+	}
+	GetPortClipRegion((CGrafPtr) port, clip);
+	SectRgn(clip, GetGrayRgn(), clip);
+	for (WindowRef w = GetWindowList(); w && w != window; w = GetNextWindow(w))
+	{
+		if (!w->visible || w->collapsed || w->appHidden)
+			continue;
+		Rect structure = structureOf(w);
+
+		RectRgn(one, &structure);
+		DiffRgn(clip, one, clip);
+	}
+	SetPortClipRegion((CGrafPtr) port, clip);
+	DisposeRgn(one);
+	DisposeRgn(clip);
+}
+
+// SaveOld and DrawNew (Macintosh Toolbox Essentials, Window Manager): SaveOld keeps the window's structure and content regions (the
+// global variables OldStructure and OldContent of the classic Window Manager); DrawNew erases what is in the old or the new state but
+// not both, (OldStructure XOR NewStructure) UNION (OldContent XOR NewContent), that is, paints the windows behind and the desktop
+// there again, the window's own frame included, and, with update, also updates it: the part of the window's content in it goes into
+// the window's update region. A DrawNew without a SaveOld does nothing.
+static RgnHandle g_oldStructure, g_oldContent;
+static WindowRef g_oldWindow;
+
+static void windowRegions(WindowRef window, RgnHandle structure, RgnHandle content)
+{
+	Rect r = structureOf(window);
+
+	if (window->visible && !window->collapsed && !window->appHidden)
+	{
+		RectRgn(structure, &r);
+		RectRgn(content, &window->content);
+	}
+	else
+	{
+		SetEmptyRgn(structure);
+		SetEmptyRgn(content);
+	}
+}
+
+void _HIWindowSaveOld(WindowRef window)
+{
+	if (!IsValidWindowPtr(window))
+		return;
+	if (!g_oldStructure)
+		g_oldStructure = NewRgn();
+	if (!g_oldContent)
+		g_oldContent = NewRgn();
+	if (!g_oldStructure || !g_oldContent)
+		return;
+	windowRegions(window, g_oldStructure, g_oldContent);
+	g_oldWindow = window;
+}
+
+void _HIWindowDrawNew(WindowRef window, Boolean update)
+{
+	RgnHandle structure, content, erased;
+
+	if (!IsValidWindowPtr(window) || window != g_oldWindow)
+		return;
+	g_oldWindow = NULL;
+	structure = NewRgn();
+	content = NewRgn();
+	erased = NewRgn();
+	if (structure && content && erased)
+	{
+		windowRegions(window, structure, content);
+		XorRgn(g_oldStructure, structure, structure);
+		XorRgn(g_oldContent, content, content);
+		UnionRgn(structure, content, erased);
+		if (!EmptyRgn(erased))
+		{
+			// the windows behind and the desktop; then the window itself, whose content is only updated when asked
+			_HIWindowPaintBehind(GetNextWindow(window), erased);
+			_HIWindowCalcVisBehind(window, erased);
+			if (update)
+				_HIWindowPaintOne(window, erased);
+			else if (window->screen)
+			{
+				Rect area, frame = structureOf(window);
+
+				GetRegionBounds(erased, &area);
+				if (SectRect(&area, &frame, &area))
+					_HIClassicScreenInvalidate(&area);
+			}
+		}
+	}
+	if (structure)
+		DisposeRgn(structure);
+	if (content)
+		DisposeRgn(content);
+	if (erased)
+		DisposeRgn(erased);
 }
 
 #endif

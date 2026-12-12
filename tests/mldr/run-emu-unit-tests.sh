@@ -126,6 +126,13 @@ run_test mldr_emu_hostlib32_callbacks_test "$cc" "${mldr_cflags[@]}" "$root/test
 	"${hostlib_srcs[@]}" "${lowheap_ldflags[@]}" -ldl
 covered_ctest+=(mldr_emu_hostlib32_callbacks)
 
+# a pointer of a host library's own struct that points at nothing mapped, converted for an i386 and a ppc32 guest
+run_test mldr_emu_hostlib32_indeterminate_ptr_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/emu_hostlib32_indeterminate_ptr.c" \
+	"$emu_dir/emu_x11_thunks.c" "$emu_dir/emu_dlsym32.c" "$emu_dir/emu_dlsym32_sigs.c" "$emu_dir/emu_dlsym32_gl_sigs.c" \
+	"$emu_dir/emu_guest_alloc32.c" "$emu_dir/emu_hostobj32.c" "$emu_dir/emu_x11_layout.c" \
+	"$emu_dir/emu_aapcs64_invoke.S" "${hostlib_srcs[@]}" "${lowheap_ldflags[@]}" -ldl -lm
+covered_ctest+=(mldr_emu_hostlib32_indeterminate_ptr)
+
 # the host heap below 4 GiB: replaces the C library's allocation functions
 run_test mldr_emu_lowheap32_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/lowheap32.c" "$emu_dir/emu_lowheap32.c" \
 	"$emu_dir/emu_guest_alloc32.c" "${lowheap_ldflags[@]}" -ldl
@@ -267,7 +274,7 @@ if [ -f "$dolphin_ppc_dir/CMakeLists.txt" ]; then
 		/^else\(\)/ {listed = 0}
 		listed && match($0, /Source\/[A-Za-z0-9_\/]*\.cpp/) {print substr($0, RSTART, RLENGTH)}' "$dolphin_ppc_dir/CMakeLists.txt")
 fi
-covered_ctest+=(mldr_ppc_backend mldr_ppc_backend_interpreter mldr_ppc_backend_cached mldr_ppc_backend_jit mldr_ppc_align)
+covered_ctest+=(mldr_ppc_backend mldr_ppc_backend_interpreter mldr_ppc_backend_cached mldr_ppc_backend_jit mldr_ppc_align mldr_ppc_lowmem_)
 if [ -f "$dolphin_ppc_dir/CMakeLists.txt" ]; then
 	echo "== building dolphin-ppc from $dolphin_ppc_dir"
 	ppc_obj=$out/ppc_backend_obj

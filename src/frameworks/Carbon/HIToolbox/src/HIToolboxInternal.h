@@ -220,6 +220,11 @@ void _HIClassicScreenPutImage(const Rect* r, const void* pixels, size_t rowBytes
 // put back (which frees them); NULL when the screen is off
 void* _HIClassicScreenSaveBits(const Rect* r);
 void _HIClassicScreenRestoreBits(void* saved);
+// Text of the menus on the classic screen in the system font, 12 points, through QuickDraw (ClassicText.c): its width, and drawing it
+// into a Quartz context whose origin is at the top left, its left (or right) edge at x and the middle of its line at midY, in the
+// gray and alpha. False when the text has a character the system font does not have (the caller draws it as it would elsewhere).
+bool _HIClassicTextWidth(CFStringRef text, CGFloat* width);
+bool _HIClassicTextDraw(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat midY, CGFloat gray, CGFloat alpha, bool rightAligned);
 
 // A window of the screen as the painter sees it, from the back to the front (MacWindows.c)
 struct HIScreenWindow
@@ -230,7 +235,10 @@ struct HIScreenWindow
 	CGrafPtr port;
 	bool hilited;
 	struct HIClassicFrame frame;
+	bool definition;  // the application's own window definition function draws the frame (no frame of ours)
 };
+// The window's own definition function draws the frame of the window, into the part of the screen in clip (global coordinates)
+void _HIWindowDrawWithDefinition(WindowRef window, const Rect* clip);
 // The visible windows of the screen, from the back to the front, in a list the caller frees; the count
 ItemCount _HIWindowsCopyScreenList(struct HIScreenWindow** list);
 

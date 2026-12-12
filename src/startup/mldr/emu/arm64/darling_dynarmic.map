@@ -1,0 +1,4 @@
+{
+	global: darling_emu_arm64_*;
+	local: *;
+};

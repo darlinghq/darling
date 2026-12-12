@@ -131,19 +131,23 @@ void SetPortPenMode(CGrafPtr port, SInt32 penMode)
 short GetPortFracHPenLocation(CGrafPtr port)
 {
 	struct QDPort *p = live(port);
-	return p ? p->fracHPen : 0;
+	return p ? (p->grafPortLayout ? p->fracHPenState : p->fracHPen) : 0;
 }
 
 void SetPortFracHPenLocation(CGrafPtr port, short pnLocHFrac)
 {
 	struct QDPort *p = live(port);
-	if (p) p->fracHPen = pnLocHFrac;
+	if (p) {
+		p->fracHPenState = pnLocHFrac;
+		if (!p->grafPortLayout)
+			p->fracHPen = pnLocHFrac;
+	}
 }
 
 short GetPortChExtra(CGrafPtr port)
 {
 	struct QDPort *p = live(port);
-	return p ? p->chExtra : 0;
+	return p ? (p->grafPortLayout ? p->chExtraState : p->chExtra) : 0;
 }
 
 void SetPortTextFont(CGrafPtr port, short txFont)
@@ -226,6 +230,7 @@ void QDPortMoveOrigin(struct QDPort *port, short dh, short dv)
 		OffsetRgn(port->visRgn, dh, dv);
 	if (port->dirtyRgn)
 		OffsetRgn(port->dirtyRgn, dh, dv);
+	QDPortSyncBitMapView(port); // (the BitMap of a GrafPort window follows the bounds)
 }
 
 void SetOrigin(short h, short v)
@@ -253,6 +258,7 @@ void MovePortTo(short leftGlobal, short topGlobal)
 	p->pixMap.bounds.top = (short) (p->portRect.top - topGlobal);
 	p->pixMap.bounds.right = (short) (p->pixMap.bounds.left + width);
 	p->pixMap.bounds.bottom = (short) (p->pixMap.bounds.top + height);
+	QDPortSyncBitMapView(p);
 }
 
 // Only the port rectangle changes: neither the visible region nor the drawable area do (observed black-box, tests/src/qd_port_state.c).

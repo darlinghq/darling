@@ -1,0 +1,103 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 059dd34..d4541fe 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -108,6 +108,9 @@ if (CMAKE_SYSTEM_PROCESSOR MATCHES "x86[-_]64|AMD64|amd64")
+ 	target_compile_definitions(dolphin-ppc PUBLIC _M_X86_64=1)
+ elseif (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64|ARM64")
+ 	target_compile_definitions(dolphin-ppc PUBLIC _M_ARM_64=1)
++	if (APPLE)
++		target_compile_definitions(dolphin-ppc PUBLIC USE_SIGACTION_ON_APPLE=1)
++	endif()
+ endif()
+ 
+ if (PROJECT_IS_TOP_LEVEL)
+diff --git a/Source/Core/Common/MemArena.h b/Source/Core/Common/MemArena.h
+index 188164b..9dae530 100644
+--- a/Source/Core/Common/MemArena.h
++++ b/Source/Core/Common/MemArena.h
+@@ -142,12 +142,6 @@ private:
+   void* m_reserved_region = nullptr;
+   void* m_memory_handle = nullptr;
+   WindowsMemoryFunctions m_memory_functions;
+-#elif defined(__APPLE__)
+-  vm_address_t m_shm_address = 0;
+-  vm_size_t m_shm_size = 0;
+-
+-  vm_address_t m_region_address = 0;
+-  vm_size_t m_region_size = 0;
+ #else
+   int m_shm_fd = 0;
+   void* m_reserved_region = nullptr;
+diff --git a/Source/Core/Core/PowerPC/CPUContext.cpp b/Source/Core/Core/PowerPC/CPUContext.cpp
+index 3ca867f..c736b04 100644
+--- a/Source/Core/Core/PowerPC/CPUContext.cpp
++++ b/Source/Core/Core/PowerPC/CPUContext.cpp
+@@ -32,8 +32,11 @@ namespace
+ bool CodeSpaceAvailable(size_t code_size)
+ {
+   const size_t size = code_size + code_size / 2 + 8 * 1024 * 1024;
+-  void* const probe = mmap(nullptr, size, PROT_READ | PROT_WRITE | PROT_EXEC,
+-                           MAP_ANONYMOUS | MAP_PRIVATE | MAP_NORESERVE, -1, 0);
++  int flags = MAP_ANONYMOUS | MAP_PRIVATE | MAP_NORESERVE;
++#ifdef __APPLE__
++  flags |= MAP_JIT;  // macOS only gives executable anonymous memory with MAP_JIT
++#endif
++  void* const probe = mmap(nullptr, size, PROT_READ | PROT_WRITE | PROT_EXEC, flags, -1, 0);
+   if (probe == MAP_FAILED)
+     return false;
+   munmap(probe, size);
+diff --git a/Source/Core/Core/PowerPC/HostFault.cpp b/Source/Core/Core/PowerPC/HostFault.cpp
+index df9f8d5..58c420a 100644
+--- a/Source/Core/Core/PowerPC/HostFault.cpp
++++ b/Source/Core/Core/PowerPC/HostFault.cpp
+@@ -9,9 +9,15 @@
+ #include <cstdio>
+ #include <cstdlib>
+ 
++#ifdef __linux__
+ #include <sys/auxv.h>
++#endif
+ #include <sys/mman.h>
++#ifdef __APPLE__
++#include <sys/ucontext.h>
++#else
+ #include <ucontext.h>
++#endif
+ #include <unistd.h>
+ 
+ #include "Core/MachineContext.h"
+@@ -59,6 +65,15 @@ struct SignalStack
+ thread_local SignalStack t_signal_stack;
+ thread_local bool t_signal_stack_checked = false;
+ 
++size_t MinSignalStackSize()
++{
++#ifdef __linux__
++  return getauxval(AT_MINSIGSTKSZ);
++#else
++  return MINSIGSTKSZ;
++#endif
++}
++
+ [[noreturn]] void FailSignalStack(const char* what)
+ {
+   std::perror(what);
+@@ -77,7 +92,7 @@ void EnsureSignalStack()
+   {
+     const size_t page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+     // The kernel's signal frame is larger with SVE or SME; AT_MINSIGSTKSZ says by how much
+-    const size_t min_size = std::max<size_t>(getauxval(AT_MINSIGSTKSZ), 4096);
++    const size_t min_size = std::max<size_t>(MinSignalStackSize(), 4096);
+     const size_t stack_size = (64 * 1024 + 2 * min_size + page - 1) / page * page;
+     const size_t size = stack_size + page;
+     void* const memory =
+@@ -123,6 +138,8 @@ bool HandleHostFault(const void* fault_address, void* ucontext)
+   {
+ #ifdef __linux__
+     SContext* const context = &static_cast<ucontext_t*>(ucontext)->uc_mcontext;
++#elif defined(__APPLE__)
++    SContext* const context = static_cast<ucontext_t*>(ucontext)->uc_mcontext;
+ #else
+ #error HandleHostFault has no way to reach the machine context on this host
+ #endif

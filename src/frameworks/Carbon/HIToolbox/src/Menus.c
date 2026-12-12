@@ -107,6 +107,8 @@ struct OpaqueMenuRef
 	bool inBar;
 	// The standard Window menu (CreateStandardWindowMenu()): the window list is kept up to date when it opens
 	bool isWindowMenu;
+	// The menu definition function of the application that sizes, draws and tracks the menu (SetMenuDefinition), or NULL
+	void* defProc;
 };
 
 static pthread_mutex_t g_menuLock;
@@ -339,8 +341,66 @@ UInt16 GetMenuType(MenuRef theMenu)
 
 void CalcMenuSize(MenuRef theMenu)
 {
-	// The size is worked out when the menu is shown
+	// The size of a standard menu is worked out when the menu is shown. A menu definition function of the application sets
+	// the menu's width and height itself when it gets the size message (Inside Macintosh volume I and Macintosh Toolbox
+	// Essentials, Menu Manager, "CalcMenuSize" and "The Menu Definition Procedure").
+#if !__LP64__
+	if (isMenu(theMenu) && theMenu->defProc)
+	{
+		Rect none = { 0, 0, 0, 0 };
+		short item = 0;
+
+		InvokeMenuDefUPP(kMenuSizeMsg, theMenu, &none, (Point) { 0, 0 }, &item, (MenuDefUPP) theMenu->defProc);
+	}
+#endif
 }
+
+#if !__LP64__
+MenuDefUPP NewMenuDefUPP(MenuDefProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+void DisposeMenuDefUPP(MenuDefUPP userUPP)
+{
+}
+
+void InvokeMenuDefUPP(short message, MenuRef theMenu, Rect* menuRect, Point hitPt, short* whichItem, MenuDefUPP userUPP)
+{
+	if (userUPP)
+		userUPP(message, theMenu, menuRect, hitPt, whichItem);
+}
+
+// A menu definition given as a function: the menu is the definition's from now on. kMenuDefClassID (an HIView class that
+// draws the menu) is not supported; a NULL function gives the menu back to the standard definition.
+OSStatus SetMenuDefinition(MenuRef menu, const MenuDefSpec* defSpec)
+{
+	if (!isMenu(menu) || !defSpec)
+		return paramErr;
+	if (defSpec->defType != kMenuDefProcPtr)
+		return unimpErr;
+	lockMenus();
+	menu->defProc = (void*) defSpec->u.defProc;
+	unlockMenus();
+	return noErr;
+}
+
+// The standard definition is a NULL function
+OSStatus GetMenuDefinition(MenuRef menu, MenuDefSpecPtr outDefSpec)
+{
+	if (!isMenu(menu) || !outDefSpec)
+		return paramErr;
+	memset(outDefSpec, 0, sizeof(*outDefSpec));
+	outDefSpec->defType = kMenuDefProcPtr;
+	outDefSpec->u.defProc = (MenuDefUPP) menu->defProc;
+	return noErr;
+}
+
+MenuDefUPP _HIMenuDefinition(MenuRef menu)
+{
+	return isMenu(menu) ? (MenuDefUPP) menu->defProc : NULL;
+}
+#endif
 
 // ---------------------------------------------------------------------------------------
 // The menu bar
@@ -1765,9 +1825,24 @@ static bool isApplicationMenu(MenuRef menu)
 	return menu == (apple ? apple : first);
 }
 
+// A classic application's Apple menu is its own: the Menu Manager of the classic Mac OS adds nothing to it, and the program
+// puts the desk accessories in it itself with AddResMenu(menu, 'DRVR') (Inside Macintosh volume I and Macintosh Toolbox
+// Essentials, Menu Manager, "The Apple Menu"). It quits through its own Quit item, in its File menu.
+static bool g_classicAppleMenu;
+
+void _HIMenuSetClassicAppleMenu(Boolean classic)
+{
+	lockMenus();
+	g_classicAppleMenu = classic;
+	unlockMenus();
+}
+
 static ItemCount systemItemsOf(MenuRef menu, const struct SystemItem** out)
 {
-	if (!isApplicationMenu(menu))
+	lockMenus();
+	bool classic = g_classicAppleMenu;
+	unlockMenus();
+	if (classic || !isApplicationMenu(menu))
 		return 0;
 
 	lockMenus();

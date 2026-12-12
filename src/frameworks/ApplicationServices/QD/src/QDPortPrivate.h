@@ -74,6 +74,7 @@ struct QDPort {
 	Ptr pixels;
 	Boolean ownsPixels;      // the port frees its pixels (not for those of NewGWorldFromPtr)
 	Boolean screenMapped;    // a window port whose pixels are the main display's memory (QDScreen.c): pixels is the display's origin, rowBytes its row size
+	Boolean screenMappedByMmap; // ... in a mapping of its own (else in the record heap, where a program that addresses 24 bits reaches it)
 	size_t length;
 	size_t rowBytes;
 	int lockCount;
@@ -103,6 +104,17 @@ struct QDPort {
 	SInt8 pixelsState;      // lock (0x80) and purge (0x40) flags of the pixels (GetPixelsState)
 	PixMapHandle pixMapOverride; // the pixel map that SetPortPix gave the port, which GetPortPixMap returns, or NULL
 	Ptr heldPixels;         // the pixels the port owned when SetPortPix replaced them, freed with the port
+	Boolean grafPortLayout;  // a window port of the classic launcher made by NewWindow: the record starts as a GrafPort (portBits at offset 2), not a CGrafPort
+	short chExtraState;      // chExtra and fracHPen as QuickDraw keeps them, which a GrafPort layout has no place for in the record
+	short fracHPenState;
+	Boolean bitsRedirected;  // SetPortBits made the port draw into a BitMap of the program: the port's own pixels are in ownBits
+	struct {
+		Ptr pixels;
+		PixMap pixMap;
+		size_t length, rowBytes;
+		Boolean ownsPixels, screenMapped, screenMappedByMmap;
+	} ownBits;
+	PixMapPtr ownPixMapPtr;  // the master pointer of ownBits.pixMap, for the Window Manager (_QDPortPixMap) while the port is redirected
 	Boolean deviceBorrowed; // the device is a screen's or one that the caller gave (noNewDevice): the port does not own it
 	CTabHandle ownedTable;  // the color table of an indexed world that the world made (a copy), freed with it, or NULL
 };
@@ -124,8 +136,11 @@ QD_HIDDEN void QDPortInitState(struct QDPort *port);
 // The window ports of a classic application are the main display\x27s memory (QDScreen.c)
 QD_HIDDEN void QDPortUpdateScreenMapping(struct QDPort *port);
 QD_HIDDEN void QDPortUnmapScreen(struct QDPort *port);
+QD_HIDDEN void QDPortSyncBitMapView(struct QDPort *port);
+QD_HIDDEN void QDPortRestoreOwnBits(struct QDPort *port);
 QD_HIDDEN void QDPortFreePixels(struct QDPort *port);
 QD_HIDDEN Ptr QDPortOriginPixels(const struct QDPort *port);
+QD_HIDDEN size_t QDPortOriginSkip(const struct QDPort *port);
 QD_HIDDEN void QDPortDisposeState(struct QDPort *port);
 QD_HIDDEN struct QDPort *QDPortFromPixMap(const void *bits);
 QD_HIDDEN struct QDPort *QDPortFromPixMapHandle(PixMapHandle pm);

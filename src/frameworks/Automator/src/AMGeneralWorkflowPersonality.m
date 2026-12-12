@@ -22,6 +22,11 @@
 
 @implementation AMGeneralWorkflowPersonality
 
+- (BOOL)showInTitlebar
+{
+    return NO;
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

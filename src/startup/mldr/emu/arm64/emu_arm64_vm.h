@@ -1,0 +1,83 @@
+/*
+ * Copyright (C) 2026 Lubos Dolezel
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#ifndef DARLING_MLDR_ARM64_VM_H
+#define DARLING_MLDR_ARM64_VM_H
+
+#include <pthread.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <sys/types.h>
+#include <time.h>
+#include "emu_arm64_backend.h"
+
+#define EMU_ARM64_PAGE_SIZE 16384UL
+// Preferred range for anonymous mappings without a usable hint. The upper
+// bound matches the default non-extended iPhoneOS ARM64 Mach VM limit.
+#define EMU_ARM64_ANON_BASE UINT64_C(0x200000000)
+#define EMU_ARM64_ANON_LIMIT UINT64_C(0xfc0000000)
+
+struct emu_arm64_region;
+struct emu_arm64_waiter;
+struct iovec;
+
+struct emu_arm64_vm {
+	pthread_rwlock_t lock;
+	pthread_mutex_t wait_lock;
+	pthread_cond_t wait_changed;
+	struct emu_arm64_waiter* waiters;
+	struct emu_arm64_region* regions;
+	size_t count;
+	size_t capacity;
+	uintptr_t next_anonymous;
+	void (*invalidate)(void* context, uint64_t address, size_t size);
+	void* context;
+};
+
+#define EMU_ARM64_VM_INITIALIZER { .lock = PTHREAD_RWLOCK_INITIALIZER, \
+	.wait_lock = PTHREAD_MUTEX_INITIALIZER, .wait_changed = PTHREAD_COND_INITIALIZER }
+
+// The caller has stopped all CPUs and released the mappings before teardown.
+void emu_arm64_vm_destroy(struct emu_arm64_vm* vm);
+bool emu_arm64_vm_register(struct emu_arm64_vm* vm, uintptr_t start, size_t size, int prot);
+
+// Pin the mappings and futex registry across the host fork.
+void emu_arm64_vm_fork_lock(struct emu_arm64_vm* vm);
+void emu_arm64_vm_fork_finish(struct emu_arm64_vm* vm, bool child);
+
+// Access checks are snapshots. Use the copy operations when address-space
+// changes can run concurrently with the memory access itself.
+bool emu_arm64_vm_access(struct emu_arm64_vm* vm, uintptr_t address, size_t size, int prot);
+bool emu_arm64_vm_read(struct emu_arm64_vm* vm, uintptr_t address, void* data, size_t size, bool execute);
+// Copies a NUL-terminated guest string or returns a negative Linux errno.
+int emu_arm64_vm_read_string(struct emu_arm64_vm* vm, uintptr_t address, char* data, size_t capacity);
+bool emu_arm64_vm_write(struct emu_arm64_vm* vm, uintptr_t address, const void* data, size_t size);
+long emu_arm64_vm_read_vectors(struct emu_arm64_vm* vm, const struct iovec* local, size_t local_count,
+	const struct iovec* remote, size_t remote_count, size_t limit);
+struct emu_arm64_vm_output {
+	uintptr_t address;
+	const void* data;
+	size_t size;
+};
+
+// Publish every output together, or leave guest memory untouched.
+bool emu_arm64_vm_write_outputs(struct emu_arm64_vm* vm, const struct emu_arm64_vm_output* outputs,
+	size_t count);
+enum darling_emu_arm64_exchange emu_arm64_vm_exchange(struct emu_arm64_vm* vm, uintptr_t address,
+	void* expected, const void* replacement, size_t size);
+
+// Only the wait keeps a reference to the mapping across a blocking syscall.
+long emu_arm64_vm_futex_wait(struct emu_arm64_vm* vm, uintptr_t address, int flags, uint32_t expected,
+	const struct timespec* limit);
+long emu_arm64_vm_futex_wake(struct emu_arm64_vm* vm, uintptr_t address, int flags, int count);
+
+// Linux AArch64 mmap family, with raw Linux return values.
+long emu_arm64_vm_map(struct emu_arm64_vm* vm, uintptr_t addr, size_t size, int prot, int flags, int fd, off_t offset);
+long emu_arm64_vm_protect(struct emu_arm64_vm* vm, uintptr_t addr, size_t size, int prot);
+long emu_arm64_vm_advise(struct emu_arm64_vm* vm, uintptr_t addr, size_t size, int advice);
+long emu_arm64_vm_unmap(struct emu_arm64_vm* vm, uintptr_t addr, size_t size);
+
+#endif
