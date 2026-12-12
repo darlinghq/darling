@@ -485,9 +485,12 @@ CopyPixMap	darling
 GetCTSeed	darling
 PmForeColor	darling
 PmBackColor	darling
-# The Palette Manager (QDPalettes.c). SetPalette has no trap of its own in Inside Macintosh (it is the glue of NSetPalette); GetNewPalette
-# reads a 'pltt' resource and CopyPalette is not part of Darling's QuickDraw, so they stay todo.
+# The Palette Manager (QDPalettes.c). SetPalette has no trap of its own in Inside Macintosh (it is the glue of NSetPalette);
+# CopyPalette is not part of Darling's QuickDraw, so it stays todo.
 NewPalette	darling
+GetNewPalette	darling
+ProtectEntry	darling
+ReserveEntry	darling
 DisposePalette	darling		ptrs=none
 ActivatePalette	darling		ptrs=none
 NSetPalette	darling		ptrs=none
