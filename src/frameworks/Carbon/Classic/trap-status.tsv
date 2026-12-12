@@ -611,6 +611,7 @@ ClipAbove	darling		fn=_HIWindowClipAbove ptrs=none
 SaveOld	darling		fn=_HIWindowSaveOld ptrs=none
 DrawNew	darling		fn=_HIWindowDrawNew ptrs=none
 GetWMgrPort	darling	HIToolbox's port on the main screen, also in WMgrPort (classic_windows.c)	fn=classic_GetWMgrPort ptrs=none
+GetCWMgrPort	darling	the same port, which is a CGrafPort (classic_windows.c)	fn=classic_GetCWMgrPort ptrs=none
 TrackBox	darling		ptrs=none
 NewControl	darling	Darling's Control Manager: a ControlHandle is Carbon's ControlRef	ptrs=none
 GetNewControl	darling		ptrs=none
