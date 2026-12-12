@@ -344,6 +344,20 @@ void classic_GetWMgrPort(void *port_out)
 		classic_put32(port_out, (uint32_t)(uintptr_t)port);
 }
 
+/* GetCWMgrPort(*wPort): the Window Manager's colour port (Macintosh Toolbox Essentials, Window Manager, "GetCWMgrPort"). Every window port of
+   Darling is a CGrafPort, the Window Manager's too, so it is the port that GetWMgrPort gives; the global WMgrCPort names it as well. */
+void classic_GetCWMgrPort(void *port_out)
+{
+	void *port = NULL;
+
+	_HIWindowGetWMgrPort(&port);
+	put_global("WMgrPort", port);
+	put_global("WMgrCPort", port);
+	put_global("GrayRgn", GetGrayRgn());
+	if (port_out)
+		classic_put32(port_out, (uint32_t)(uintptr_t)port);
+}
+
 void classic_windows_bind(const struct classic_glue_env *env, uint8_t *low)
 {
 	wdef_env = env;
