@@ -26,10 +26,20 @@ struct hostlib_handle {
 	const struct emu_hl_library* description;
 };
 
+enum hostlib_memory_op {
+	HOSTLIB_MEM_NONE,
+	HOSTLIB_MEM_ALLOC,
+	HOSTLIB_MEM_ALLOC_ARRAY,
+	HOSTLIB_MEM_FREE,
+	HOSTLIB_MEM_FREEP,
+};
+
 struct hostlib_symbol {
 	const void* target;
 	const struct emu_hl_library* library;
 	const struct emu_hl_func* function;
+	enum hostlib_memory_op memory_op;
+	void (*release)(void*);
 };
 
 typedef uint32_t hostlib_stub[4];
@@ -42,6 +52,16 @@ struct hostlib_string {
 	char contents[];
 };
 
+// Host and guest storage have separate lifetimes and share an entry while
+// the guest holds the allocation. Only the host address goes to libavutil.
+struct hostlib_buffer {
+	struct hostlib_buffer* next;
+	void* host;
+	uintptr_t guest;
+	uint64_t owner;
+	size_t size;
+};
+
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static struct hostlib_handle libraries[MAX_LIBRARIES];
 static size_t library_count;
@@ -49,6 +69,7 @@ static struct hostlib_symbol symbols[DARLING_EMU_DLSYM_MAX_SLOTS];
 static size_t symbol_count;
 static hostlib_stub* stubs;
 static struct hostlib_string* strings;
+static struct hostlib_buffer* buffers;
 
 void emu_arm64_hostlib_fork_lock(void)
 {
@@ -203,6 +224,110 @@ static uintptr_t intern_string(struct emu_arm64_vm* vm, const char* text)
 	return guest;
 }
 
+// The FFmpeg allocation prototypes use void*, so the signature alone does
+// not specify byte counts, pointer indirection or allocation ownership.
+static enum hostlib_memory_op ffmpeg_memory_op(const struct emu_hl_library* lib, const struct emu_hl_func* fn)
+{
+	if (strcmp(lib->name, "ffmpeg") != 0)
+		return HOSTLIB_MEM_NONE;
+	if (!strcmp(fn->name, "av_malloc") || !strcmp(fn->name, "av_mallocz"))
+		return HOSTLIB_MEM_ALLOC;
+	if (!strcmp(fn->name, "av_malloc_array") || !strcmp(fn->name, "av_calloc"))
+		return HOSTLIB_MEM_ALLOC_ARRAY;
+	if (!strcmp(fn->name, "av_free"))
+		return HOSTLIB_MEM_FREE;
+	if (!strcmp(fn->name, "av_freep"))
+		return HOSTLIB_MEM_FREEP;
+	return HOSTLIB_MEM_NONE;
+}
+
+static bool allocate_buffer(struct emu_arm64_vm* vm, struct hostlib_symbol symbol,
+	struct darling_emu_arm64_state* state)
+{
+	const size_t a = state->x[0];
+	const size_t b = symbol.memory_op == HOSTLIB_MEM_ALLOC_ARRAY ? state->x[1] : 1;
+	if (a && b > SIZE_MAX / a)
+		return false;
+
+	// Use the original allocation function for the native block, preserving
+	// its zero-size behavior, allocation limits, and alignment.
+	struct emu_host_call call = {0};
+	emu_host_call_add(&call, false, a);
+	if (symbol.memory_op == HOSTLIB_MEM_ALLOC_ARRAY)
+		emu_host_call_add(&call, false, b);
+	void* native = (void*)(uintptr_t)emu_host_call_run(&call, symbol.target).x0;
+	if (!native)
+		return false;
+
+	struct hostlib_buffer* entry = malloc(sizeof(*entry));
+	if (entry) {
+		const size_t bytes = a * b;
+		entry->size = bytes ? bytes : 1;
+		pthread_mutex_lock(&lock);
+		const long address = emu_arm64_vm_map_owned(vm, entry->size, NULL, PROT_READ | PROT_WRITE, &entry->owner);
+		if (address >= 0) {
+			entry->guest = address;
+			entry->host = native;
+			entry->next = buffers;
+			buffers = entry;
+			state->x[0] = address;
+		}
+		pthread_mutex_unlock(&lock);
+		if (address >= 0)
+			return true;
+		free(entry);
+	}
+	symbol.release(native);
+	return false;
+}
+
+static int release_buffer(struct emu_arm64_vm* vm, struct hostlib_symbol symbol, uintptr_t argument,
+	uintptr_t* fault_address)
+{
+	pthread_mutex_lock(&lock);
+	const bool indirect = symbol.memory_op == HOSTLIB_MEM_FREEP;
+	uintptr_t guest = argument;
+	if (indirect && !emu_arm64_vm_read(vm, argument, &guest, sizeof(guest), false))
+		goto invalid_argument;
+	struct hostlib_buffer** link = &buffers;
+	while (*link && (*link)->guest != guest)
+		link = &(*link)->next;
+	struct hostlib_buffer* entry = *link;
+	if (guest && !entry) {
+		*fault_address = guest;
+		pthread_mutex_unlock(&lock);
+		return -EFAULT;
+	}
+
+	const uintptr_t zero = 0;
+	if (indirect && !emu_arm64_vm_write(vm, argument, &zero, sizeof(zero)))
+		goto invalid_argument;
+	if (entry) {
+		const long error = emu_arm64_vm_unmap_owned(vm, entry->guest, entry->size, entry->owner);
+		if (error < 0) {
+			if (indirect)
+				emu_arm64_vm_write(vm, argument, &guest, sizeof(guest));
+			pthread_mutex_unlock(&lock);
+			return (int)error;
+		}
+		*link = entry->next;
+	}
+	pthread_mutex_unlock(&lock);
+
+	void* host = entry ? entry->host : NULL;
+	if (indirect)
+		((void (*)(void*))symbol.target)(&host);
+	else
+		((void (*)(void*))symbol.target)(host);
+	free(entry);
+	return 0;
+
+invalid_argument:
+	*fault_address = argument;
+	pthread_mutex_unlock(&lock);
+	return -EFAULT;
+}
+
 static bool signature_supported(const struct emu_hl_library* lib, const struct emu_hl_func* fn)
 {
 	const struct emu_hl_type* t = &lib->types[fn->type];
@@ -250,11 +375,20 @@ uintptr_t emu_arm64_hostlib_symbol(struct emu_arm64_vm* vm, uintptr_t token, uin
 
 	const struct emu_hl_library* lib = NULL;
 	const struct emu_hl_func* function = emu_hl_find(name, &lib);
-	if (!function || lib != handle.description || !signature_supported(lib, function))
+	if (!function || lib != handle.description)
+		return 0;
+	const enum hostlib_memory_op op = ffmpeg_memory_op(lib, function);
+	if (op == HOSTLIB_MEM_NONE && !signature_supported(lib, function))
 		return 0;
 	const void* target = dlsym(handle.dso, name);
 	if (!target)
 		return 0;
+	void (*release)(void*) = NULL;
+	if (op == HOSTLIB_MEM_ALLOC || op == HOSTLIB_MEM_ALLOC_ARRAY) {
+		release = (void (*)(void*))dlsym(handle.dso, "av_free");
+		if (!release)
+			return 0;
+	}
 
 	pthread_mutex_lock(&lock);
 	size_t i = 0;
@@ -263,7 +397,7 @@ uintptr_t emu_arm64_hostlib_symbol(struct emu_arm64_vm* vm, uintptr_t token, uin
 			break;
 	}
 	if (i == symbol_count && i < DARLING_EMU_DLSYM_MAX_SLOTS && (stubs || allocate_stubs(vm)))
-		symbols[symbol_count++] = (struct hostlib_symbol){ target, lib, function };
+		symbols[symbol_count++] = (struct hostlib_symbol){ target, lib, function, op, release };
 	const uintptr_t stub = i < symbol_count ? (uintptr_t)stubs[i] : 0;
 	pthread_mutex_unlock(&lock);
 	return stub;
@@ -335,5 +469,19 @@ int emu_arm64_hostlib_dispatch(struct emu_arm64_vm* vm, struct darling_emu_arm64
 	if (slot < symbol_count && instruction == (uintptr_t)&stubs[slot][2])
 		symbol = symbols[slot];
 	pthread_mutex_unlock(&lock);
-	return symbol.target ? invoke(vm, state, symbol, fault_address) : -ENOSYS;
+	if (!symbol.target)
+		return -ENOSYS;
+	switch (symbol.memory_op) {
+	case HOSTLIB_MEM_ALLOC:
+	case HOSTLIB_MEM_ALLOC_ARRAY:
+		if (!allocate_buffer(vm, symbol, state))
+			state->x[0] = 0;
+		return 0;
+	case HOSTLIB_MEM_FREE:
+	case HOSTLIB_MEM_FREEP:
+		return release_buffer(vm, symbol, state->x[0], fault_address);
+	case HOSTLIB_MEM_NONE:
+		return invoke(vm, state, symbol, fault_address);
+	}
+	return -ENOSYS;
 }
