@@ -67,6 +67,14 @@ int64_t AVPEMediaDurationUs(const AVPEMedia *media);
 int AVPEMediaTrackCount(const AVPEMedia *media);
 const AVPETrackInfo *AVPEMediaTrack(const AVPEMedia *media, int index);
 
+enum {
+    AVPEPlaybackStereo = 1u << 0,
+    AVPEPlaybackStereoMultiview = 1u << 1,
+    AVPEPlaybackSpatial = 1u << 2,
+    AVPEPlaybackNonRectilinear = 1u << 3,
+};
+unsigned AVPEMediaPlaybackConfiguration(const AVPEMedia *media);
+
 // Compressed samples in container order, for AVAssetReader (the engine is not involved). Times are in
 // 1 / timeScale seconds (the stream's own time base) on the media's timeline, which starts at 0.
 typedef struct {
