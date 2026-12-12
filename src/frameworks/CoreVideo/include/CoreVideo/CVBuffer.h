@@ -29,6 +29,11 @@ CV_EXPORT CFDictionaryRef CVBufferCopyAttachments(CVBufferRef buffer, CVAttachme
 CV_EXPORT void CVBufferSetAttachments(CVBufferRef buffer, CFDictionaryRef theAttachments, CVAttachmentMode attachmentMode);
 CV_EXPORT void CVBufferPropagateAttachments(CVBufferRef sourceBuffer, CVBufferRef destinationBuffer);
 
+extern const CFStringRef kCVBufferMovieTimeKey;
+extern const CFStringRef kCVBufferNonPropagatedAttachmentsKey;
+extern const CFStringRef kCVBufferTimeScaleKey;
+extern const CFStringRef kCVBufferTimeValueKey;
+
 __END_DECLS
 
 #endif // _COREVIDEO_CVBUFFER_H_
