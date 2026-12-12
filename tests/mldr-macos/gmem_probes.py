@@ -81,7 +81,7 @@ def main():
     survivors = []
     try:
         d = os.path.join(tmp, "mldr"); os.makedirs(d)
-        for f in os.listdir(MLDR):
+        for f in [n for n in os.listdir(MLDR) if os.path.isfile(os.path.join(MLDR, n))]:
             shutil.copy(os.path.join(MLDR, f), d)
         rc, _ = run(d, os.path.join(tmp, "base"))
         if rc != 0:

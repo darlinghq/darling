@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Private libSystem.B.dylib step A: raw BSD syscall stubs, no dependencies. Syscall number in x16,
+// Private libSystem.B.dylib: raw BSD syscall stubs, no dependencies. Syscall number in x16,
 // `svc #0x80`; on failure the kernel sets the carry flag (b.cs) and returns errno in x0.
 .text
 .macro STUB name, num
@@ -12,10 +12,164 @@ _\name:
 	ret
 .endm
 
+// STUBV: variadic call, the arm64 Darwin ABI puts every variadic argument on the stack, so the
+// kernel's argument register \reg is loaded from [sp] (junk, ignored by the kernel, if not passed).
+.macro STUBV name, num, reg
+.globl _\name
+.p2align 2
+_\name:
+	ldr \reg, [sp]
+	mov x16, #\num
+	svc #0x80
+	b.cs Lseterr
+	ret
+.endm
+
+// STUBC: as STUB, but the kernel's argument register \reg is a constant the C prototype lacks.
+.macro STUBC name, num, reg, val
+.globl _\name
+.p2align 2
+_\name:
+	mov \reg, #\val
+	mov x16, #\num
+	svc #0x80
+	b.cs Lseterr
+	ret
+.endm
+
 STUB write, 4
 STUB getpid, 20
-STUB exit, 1     // no atexit handlers or stdio exist here, so exit and _exit are the same call
+// exit() is in libsystem_dyld.c: it runs the atexit handlers, then this call
 STUB _exit, 1
+STUB read, 3
+STUBV open, 5, x2
+STUBV openat, 463, x3
+STUB close, 6
+STUB unlink, 10
+STUB chdir, 12
+STUB getuid, 24
+STUB geteuid, 25
+STUB access, 33
+STUBC kill, 37, x2, 1
+STUB getppid, 39
+STUB dup, 41
+STUB getegid, 43
+STUB getgid, 47
+STUBV ioctl, 54, x2
+STUB munmap, 73
+STUB mprotect, 74
+STUB dup2, 90
+STUBV fcntl, 92, x2
+STUBC gettimeofday, 116, x2, 0
+STUB pread, 153
+STUB pwrite, 154
+STUB lseek, 199
+STUB stat, 338   // the 144-byte struct stat (64-bit inode), the layout the host uses on arm64
+STUB fstat, 339
+STUB lstat, 340
+
+// mmap: length 0 is EINVAL (libc checks it, the kernel returns 0), then the raw call.
+.globl _mmap
+.p2align 2
+_mmap:
+	cbnz x1, 1f
+	mov x0, #22
+	b Lseterr
+1:	mov x16, #197
+	svc #0x80
+	b.cs Lseterr
+	ret
+
+// int pipe(int fds[2]): the kernel returns both descriptors, in x0 and x1.
+.globl _pipe
+.p2align 2
+_pipe:
+	mov x2, x0
+	mov x16, #42
+	svc #0x80
+	b.cs Lseterr
+	stp w0, w1, [x2]
+	mov x0, #0
+	ret
+
+// int sched_yield(void): Mach trap swtch_pri(0) (x16 negative, no carry flag); result is always 0.
+.globl _sched_yield
+.p2align 2
+_sched_yield:
+	mov x0, #0
+	mov x16, #-59
+	svc #0x80
+	mov x0, #0
+	ret
+
+// char *getcwd(char *buf, size_t size): open("."), fcntl(F_GETPATH) into a local 1024-byte
+// buffer, close, copy out. NULL buf (libc would allocate) and size 0 are EINVAL; short size ERANGE.
+.globl _getcwd
+.p2align 2
+_getcwd:
+	cbz x0, Lgetcwd_inval
+	cbz x1, Lgetcwd_inval
+	sub sp, sp, #1088
+	stp x29, x30, [sp]
+	stp x19, x20, [sp, #16]
+	stp x21, x22, [sp, #32]
+	str x23, [sp, #48]
+	mov x19, x0
+	mov x20, x1
+	adrp x0, Ldot@PAGE
+	add x0, x0, Ldot@PAGEOFF
+	mov x1, #0
+	mov x16, #5
+	svc #0x80
+	b.cs Lgetcwd_fail
+	mov x21, x0
+	add x2, sp, #64
+	mov x1, #50
+	mov x16, #92
+	svc #0x80
+	cset w22, cs
+	mov x23, x0
+	mov x0, x21
+	mov x16, #6
+	svc #0x80
+	cbz w22, 1f
+	mov x0, x23
+	b Lgetcwd_fail
+1:	add x1, sp, #64
+	mov x2, #0
+2:	ldrb w3, [x1, x2]
+	add x2, x2, #1
+	cbnz w3, 2b
+	cmp x2, x20
+	b.hi Lgetcwd_range
+	mov x3, #0
+3:	ldrb w4, [x1, x3]
+	strb w4, [x19, x3]
+	add x3, x3, #1
+	cmp x3, x2
+	b.lo 3b
+	mov x0, x19
+	b Lgetcwd_out
+Lgetcwd_range:
+	mov x0, #34
+Lgetcwd_fail:
+	bl Lseterr
+	mov x0, #0
+Lgetcwd_out:
+	ldp x29, x30, [sp]
+	ldp x19, x20, [sp, #16]
+	ldp x21, x22, [sp, #32]
+	ldr x23, [sp, #48]
+	add sp, sp, #1088
+	ret
+Lgetcwd_inval:
+	str x30, [sp, #-16]!
+	mov x0, #22
+	bl Lseterr
+	mov x0, #0
+	ldr x30, [sp], #16
+	ret
+
 
 // select(0,0,0,0,&tv) as a sleep: usec = nsec / 1000, nsec >= 1e9 (unsigned) is EINVAL; `rem`
 // is never written and a NULL `req` faults.
@@ -46,10 +200,44 @@ Lnsec_bad:
 	mov x0, #22
 	b Lseterr
 
-// ld64 wants dyld_stub_binder defined here; nothing calls it under -bind_at_load, so it traps.
+// Lazy binding entry: the stub helper pushed (x16, x17) = (lazy info offset, image cache), so [sp] = offset, [sp+8] = cache.
+// dyld returns the target for (cache, offset); every argument register is restored and the 16 bytes popped before the jump.
 .globl dyld_stub_binder
 .p2align 2
 dyld_stub_binder:
+	stp x29, x30, [sp, #-16]!
+	mov x29, sp
+	sub sp, sp, #208
+	stp x0, x1, [sp]
+	stp x2, x3, [sp, #16]
+	stp x4, x5, [sp, #32]
+	stp x6, x7, [sp, #48]
+	str x8, [sp, #64]
+	stp q0, q1, [sp, #80]
+	stp q2, q3, [sp, #112]
+	stp q4, q5, [sp, #144]
+	stp q6, q7, [sp, #176]
+	ldr x0, [x29, #24]
+	ldr x1, [x29, #16]
+	adrp x2, _libsystem_fast_stub_entry@PAGE
+	ldr x2, [x2, _libsystem_fast_stub_entry@PAGEOFF]
+	cbz x2, Lbinder_dead
+	blr x2
+	mov x16, x0
+	ldp x0, x1, [sp]
+	ldp x2, x3, [sp, #16]
+	ldp x4, x5, [sp, #32]
+	ldp x6, x7, [sp, #48]
+	ldr x8, [sp, #64]
+	ldp q0, q1, [sp, #80]
+	ldp q2, q3, [sp, #112]
+	ldp q4, q5, [sp, #144]
+	ldp q6, q7, [sp, #176]
+	mov sp, x29
+	ldp x29, x30, [sp], #16
+	add sp, sp, #16
+	br x16
+Lbinder_dead:
 	brk #0
 
 // Error tail: errno = x0, return -1.
@@ -68,6 +256,10 @@ ___error:
 	adrp x0, Lerrno@PAGE
 	add x0, x0, Lerrno@PAGEOFF
 	ret
+
+.cstring
+Ldot:
+	.asciz "."
 
 .data
 .p2align 2

@@ -20,6 +20,8 @@ fi
 LIBSYS_DIR="${LIBSYS_DIR:-$REPO/src/startup/mldr-macos/libsystem}"
 DRIVER_SRC="${DRIVER_SRC:-$HERE/libsystem_driver.c}"
 
+. "$HERE/libsystem_bsd.sh"
+
 # libsys_build VARIANT: dylib, guest hello, reference hello and launcher into $OUT/libsystem/VARIANT.
 # Every step ends in `|| return 1`: the caller sits in an `||` context where set -e is off.
 libsys_build() {
@@ -43,11 +45,12 @@ libsys_build() {
 	cp "$d/libSystem.B.dylib" "$d/libother.dylib" || return 1
 	install_name_tool -id /usr/lib/libother.dylib "$d/libother.dylib" 2> /dev/null || return 1
 	codesign -s - -f "$d/libother.dylib" 2> /dev/null || return 1
+	libsys_bsd_build "$d" || return 1
 	local cflags=(-arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" ${DRIVER_DEFS:-})
-	for f in "$MLDR/macho_map.c" "$MLDR/binder.c" "$DRIVER_SRC"; do
+	for f in "$MLDR/macho_map.c" "$MLDR/gmem.c" "$MLDR/binder.c" "$DRIVER_SRC"; do
 		clang "${cflags[@]}" -Wall -Werror -c "$f" -o "$d/$(basename "$f" .c).o" || return 1
 	done
-	clang -arch arm64 -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$d"/macho_map.o "$d"/binder.o \
+	clang -arch arm64 -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$d"/macho_map.o "$d"/gmem.o "$d"/binder.o \
 		"$d/$(basename "$DRIVER_SRC" .c).o" -o "$d/launcher" || return 1
 	codesign -s - -f --entitlements "$OUT/ent.plist" "$d/launcher" 2> /dev/null || return 1
 }
@@ -86,10 +89,10 @@ run_libsystem() {
 	otool -L "$d/hello" | grep -q '^	/usr/lib/libSystem.B.dylib ' || { echo "FAIL: hello does not name /usr/lib/libSystem.B.dylib"; exit 5; }
 	[ "$(otool -L "$d/libSystem.B.dylib" | tail -n +2 | wc -l | tr -d ' ')" = 1 ] || { echo "FAIL: private libSystem has dependencies"; exit 5; } # only its own id
 	otool -D "$d/libSystem.B.dylib" | tail -1 | grep -qx '/usr/lib/libSystem.B.dylib' || { echo "FAIL: install name"; exit 5; }
-	[ "$(nm -gU "$d/libSystem.B.dylib" | awk '{print $3}' | sort | tr '\n' ' ')" = "___error __exit _exit _getpid _nanosleep _write dyld_stub_binder " ] || { echo "FAIL: export set differs"; nm -gU "$d/libSystem.B.dylib"; exit 5; }
+	[ "$(nm -gU "$d/libSystem.B.dylib" | awk '{print $3}' | LC_ALL=C sort | tr '\n' ' ')" = "$LIBSYS_EXPORTS " ] || { echo "FAIL: export set differs"; nm -gU "$d/libSystem.B.dylib"; exit 5; }
 	if nm -u "$d/libSystem.B.dylib" | grep -q .; then echo "FAIL: private libSystem has undefined symbols"; exit 5; fi
-	echo "  ok: hello depends only on /usr/lib/libSystem.B.dylib; our dylib has that install name, exactly seven exports (six functions plus dyld_stub_binder), no imports, no dependencies"
-	if [ -n "$(nm -u "$d/macho_map.o" "$d/binder.o" "$d/libsystem_driver.o" | grep '^ *_' | grep -v '_macho_\|_binder_')" ]; then echo "FAIL: launcher objects use host libc"; exit 5; fi
+	echo "  ok: hello depends only on /usr/lib/libSystem.B.dylib; our dylib has that install name, exactly the 40 listed exports plus dyld_stub_binder, no imports, no dependencies"
+	if [ -n "$(nm -u "$d/macho_map.o" "$d/binder.o" "$d/libsystem_driver.o" | grep '^ *_' | grep -v '_macho_\|_binder_\|_gmem_')" ]; then echo "FAIL: launcher objects use host libc"; exit 5; fi
 
 	echo "== D0: stdout and exit status equal to the host-libSystem build (4 argument sets), errno path inside the guest"
 	libsys_check main || { echo "FAIL: $?"; exit 4; }
@@ -120,6 +123,7 @@ run_libsystem() {
 	grep -E '^\[0x' "$d/lldb.out" > "$d/regions.txt" || true
 	test -s "$d/regions.txt" || { echo "FAIL: no region listing (lldb attach failed?)"; cat "$d/lldb.err"; exit 2; }
 	python3 -I "$HERE/libsystem_regions.py" "$d/sleep.err" "$d/regions.txt" "$d/lldb.out"
+	run_libsystem_bsd
 	. "$HERE/libsystem_probes.sh"
 	run_libsystem_probes
 	echo "libsystem OK"
