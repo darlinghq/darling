@@ -43,6 +43,9 @@ CLASSIC_LATE(int16_t, PBHGetVInfoSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBFlushVolSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBUnmountVol, (void *pb), (pb))
 CLASSIC_LATE(int16_t, HGetVol, (void *name, int16_t *volume, int32_t *dir), (name, volume, dir))
+CLASSIC_LATE_VOID(LMSetResErr, (int16_t error), (error))
+CLASSIC_LATE(int16_t, HOpenResFile, (int16_t volume, int32_t dir, const void *name, int8_t permission), (volume, dir, name, permission))
+CLASSIC_LATE_VOID(HCreateResFile, (int16_t volume, int32_t dir, const void *name), (volume, dir, name))
 CLASSIC_LATE(int16_t, FSMakeFSSpec, (int16_t volume, int32_t dir, const void *name, void *spec), (volume, dir, name, spec))
 
 static int16_t finish(uint8_t *pb, int16_t err)
@@ -316,4 +319,36 @@ int16_t classic_PBGetWDInfoSync(void *block)
 	classic_put16(pb + PB_IOWDVREFNUM, (uint16_t)vol);
 	classic_put32(pb + PB_IODIRID, (uint32_t)dir);
 	return finish(pb, 0);
+}
+
+/* OpenRFPerm, OpenResFile and CreateResFile name a resource file by a file name relative to the default directory, or to the volume or
+   working directory of vRefNum (Inside Macintosh: More Macintosh Toolbox, Resource Manager). They are Darling's HOpenResFile and
+   HCreateResFile on the volume and directory that the specification stands for. An open call answers the reference number of the file, and
+   -1 with ResError set when it cannot (ResError is Darling's own: the mirror keeps the low-memory ResErr equal to it). */
+int16_t classic_OpenRFPerm(const void *name, int16_t vref, uint8_t permission)
+{
+	int16_t vol, err;
+	int32_t dir;
+
+	if (name == NULL)
+		return -1;
+	if ((err = resolve(vref, &vol, &dir)) != 0) {
+		LMSetResErr(err);
+		return -1;
+	}
+	return HOpenResFile(vol, dir, name, (int8_t)permission);
+}
+
+int16_t classic_OpenResFile(const void *name)
+{
+	return classic_OpenRFPerm(name, 0, 0);
+}
+
+void classic_CreateResFile(const void *name)
+{
+	int16_t vol;
+	int32_t dir;
+
+	if (name != NULL && resolve(0, &vol, &dir) == 0)
+		HCreateResFile(vol, dir, name);
 }
