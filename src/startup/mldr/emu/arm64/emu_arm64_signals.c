@@ -1,0 +1,472 @@
+/*
+ * Copyright (C) 2026 Lubos Dolezel
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#include "emu_arm64_signals.h"
+#include "emu_arm64_vm.h"
+
+#include <errno.h>
+#include <pthread.h>
+#include <setjmp.h>
+#include <unistd.h>
+#include <stddef.h>
+#include <string.h>
+#include <sys/syscall.h>
+#include <ucontext.h>
+
+// The wire offsets are defined by Linux arch/arm64/include/uapi/asm/{signal,
+// sigcontext,ucontext}.h. Base AArch64 supplies an FPSIMD record and no SVE.
+enum {
+	ARM64_SIGSTACK_MIN = 5120,
+	ARM64_FPSIMD_MAGIC = 0x46508001,
+	ARM64_SA_RESTORER = 0x04000000,
+	ARM64_SS_AUTODISARM = 0x80000000u,
+	ARM64_PSTATE_NZCV = 0xf0000000u,
+};
+
+struct arm64_fpsimd_record {
+	uint32_t type, size;
+	uint32_t fpsr, fpcr;
+	uint64_t v[32][2];
+};
+
+struct arm64_signal_context {
+	uint64_t flags;
+	uint64_t link;
+	struct emu_arm64_sigstack stack;
+	uint64_t mask;
+	uint8_t mask_reserved[120];
+	_Alignas(16) uint64_t fault_address;
+	uint64_t x[31];
+	uint64_t sp, pc, pstate;
+	_Alignas(16) uint8_t records[4096];
+};
+
+struct arm64_signal_frame {
+	siginfo_t info;
+	struct arm64_signal_context context;
+	uint64_t frame_link[2];
+};
+
+_Static_assert(sizeof(siginfo_t) == 128, "Linux LP64 siginfo size");
+_Static_assert(offsetof(struct arm64_signal_context, fault_address) == 176, "Linux AArch64 mcontext offset");
+_Static_assert(offsetof(struct arm64_signal_context, records) == 464, "Linux AArch64 context record offset");
+_Static_assert(sizeof(struct arm64_fpsimd_record) == 528, "Linux AArch64 FPSIMD record size");
+_Static_assert(offsetof(struct arm64_signal_frame, frame_link) == 4688, "Linux AArch64 frame record offset");
+
+static _Thread_local struct emu_arm64_signals* current_signals;
+static _Thread_local _Atomic(sigjmp_buf*) exec_boundary;
+_Static_assert(ATOMIC_POINTER_LOCK_FREE == 2, "signal-safe exec boundary");
+static pthread_mutex_t actions_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct emu_arm64_sigaction actions[65];
+_Static_assert(ATOMIC_LLONG_LOCK_FREE == 2 && ATOMIC_LONG_LOCK_FREE == 2, "signal-safe pending mask");
+
+static uint64_t signal_bit(int signum)
+{
+	return UINT64_C(1) << (signum - 1);
+}
+
+void emu_arm64_signal_adopt(struct emu_arm64_signals* thread)
+{
+	if (thread) {
+		syscall(SYS_rt_sigprocmask, SIG_SETMASK, NULL, &thread->mask, sizeof(thread->mask));
+	} else {
+		const uint64_t all = UINT64_MAX;
+		syscall(SYS_rt_sigprocmask, SIG_SETMASK, &all, NULL, sizeof(all));
+	}
+	current_signals = thread;
+}
+
+bool emu_arm64_signal_set_mask(struct emu_arm64_signals* thread, uint64_t mask)
+{
+	// Block delivery during the read of captured and the kernel mask update,
+	// so a newly arrived host signal cannot have its temporary block lost.
+	const uint64_t all = UINT64_MAX;
+	if (syscall(SYS_rt_sigprocmask, SIG_SETMASK, &all, NULL, sizeof(all)) < 0)
+		return false;
+	thread->mask = mask & ~(signal_bit(SIGKILL) | signal_bit(SIGSTOP));
+	const uint64_t host_mask = thread->mask | atomic_load(&thread->captured);
+	return syscall(SYS_rt_sigprocmask, SIG_SETMASK, &host_mask, NULL, sizeof(host_mask)) == 0;
+}
+
+bool emu_arm64_signal_fork_lock(void)
+{
+	const uint64_t all = UINT64_MAX;
+	if (syscall(SYS_rt_sigprocmask, SIG_SETMASK, &all, NULL, sizeof(all)) < 0)
+		return false;
+	pthread_mutex_lock(&actions_lock);
+	return true;
+}
+
+void emu_arm64_signal_fork_finish(struct emu_arm64_signals* thread, bool child)
+{
+	if (child) {
+		actions_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
+		atomic_store(&thread->captured, 0);
+	} else {
+		pthread_mutex_unlock(&actions_lock);
+	}
+	if (!emu_arm64_signal_set_mask(thread, thread->mask))
+		_exit(1);
+}
+
+long emu_arm64_signal_exec(struct emu_arm64_signals* thread, const char* path,
+	char* const argv[], char* const envp[])
+{
+	const uint64_t all = UINT64_MAX;
+	if (syscall(SYS_rt_sigprocmask, SIG_SETMASK, &all, NULL, sizeof(all)) < 0)
+		return -errno;
+
+	const uint64_t captured = atomic_load(&thread->captured);
+	if (captured & ~thread->mask) {
+		emu_arm64_signal_set_mask(thread, thread->mask);
+		return -EINTR;
+	}
+	if (captured) {
+		const pid_t pid = getpid();
+		const pid_t tid = syscall(SYS_gettid);
+		for (uint64_t pending = captured; pending; pending &= pending - 1) {
+			const unsigned int index = (unsigned int)__builtin_ctzll(pending);
+			const int signum = index + 1;
+			if (syscall(SYS_rt_tgsigqueueinfo, pid, tid, signum, &thread->pending[index]) < 0 &&
+					syscall(SYS_tgkill, pid, tid, signum) < 0) {
+				const int error = errno;
+				emu_arm64_signal_set_mask(thread, thread->mask);
+				return -error;
+			}
+			atomic_fetch_and(&thread->captured, ~signal_bit(signum));
+		}
+	}
+
+	// Catch an unblocked signal between restoring the guest mask and the
+	// kernel accepting the exec. The caller delivers it before retrying.
+	sigjmp_buf boundary;
+	if (sigsetjmp(boundary, 1)) {
+		atomic_store(&exec_boundary, NULL);
+		emu_arm64_signal_set_mask(thread, thread->mask);
+		return -EINTR;
+	}
+
+	atomic_store(&exec_boundary, &boundary);
+	if (syscall(SYS_rt_sigprocmask, SIG_SETMASK, &thread->mask, NULL, sizeof(thread->mask)) == 0)
+		syscall(SYS_execve, path, argv, envp);
+	const int error = errno;
+	atomic_store(&exec_boundary, NULL);
+	emu_arm64_signal_set_mask(thread, thread->mask);
+	return -error;
+}
+
+long emu_arm64_signal_procmask(struct emu_arm64_vm* vm, struct emu_arm64_signals* thread,
+	int how, uintptr_t new_mask, uintptr_t old_mask, size_t mask_size)
+{
+	const uint64_t old = thread->mask;
+	if (mask_size != sizeof(old))
+		return -EINVAL;
+	if (new_mask) {
+		uint64_t next;
+		if (!emu_arm64_vm_read(vm, new_mask, &next, sizeof(next), false))
+			return -EFAULT;
+		switch (how) {
+		case SIG_BLOCK:
+			next |= old;
+			break;
+		case SIG_UNBLOCK:
+			next = old & ~next;
+			break;
+		case SIG_SETMASK:
+			break;
+		default:
+			return -EINVAL;
+		}
+		if (!emu_arm64_signal_set_mask(thread, next))
+			return -errno;
+	}
+	return !old_mask || emu_arm64_vm_write(vm, old_mask, &old, sizeof(old)) ? 0 : -EFAULT;
+}
+
+static void reset_host_signal(int signum)
+{
+	struct sigaction action = { .sa_handler = SIG_DFL };
+	sigemptyset(&action.sa_mask);
+	sigaction(signum, &action, NULL);
+}
+
+void emu_arm64_signal_fatal(int signum)
+{
+	reset_host_signal(signum);
+	sigset_t unblock;
+	sigemptyset(&unblock);
+	sigaddset(&unblock, signum);
+	pthread_sigmask(SIG_UNBLOCK, &unblock, NULL);
+	raise(signum);
+	_exit(128 + signum);
+}
+
+static void handle_host_signal(int signum, siginfo_t* info, void* context)
+{
+	struct emu_arm64_signals* thread = current_signals;
+	if (!thread || (info->si_code > 0 && (signum == SIGSEGV || signum == SIGBUS ||
+		signum == SIGILL || signum == SIGTRAP || signum == SIGFPE)))
+		emu_arm64_signal_fatal(signum);
+
+	// Keep subsequent instances in the host kernel until this record is
+	// consumed. This preserves kernel queue limits and realtime ordering
+	// without allocating memory in the signal handler.
+	memcpy(&thread->pending[signum - 1], info, sizeof(*info));
+	atomic_fetch_or(&thread->captured, signal_bit(signum));
+	sigaddset(&((ucontext_t*)context)->uc_sigmask, signum);
+	thread->interrupt(thread->cpu);
+	sigjmp_buf* boundary = atomic_load(&exec_boundary);
+	if (boundary)
+		siglongjmp(*boundary, 1);
+}
+
+long emu_arm64_signal_action(struct emu_arm64_vm* vm, int signum, uintptr_t new_action,
+	uintptr_t old_action, size_t mask_size)
+{
+	if (mask_size != sizeof(uint64_t) || signum <= 0 ||
+		(size_t)signum >= sizeof(actions) / sizeof(*actions))
+		return -EINVAL;
+	struct emu_arm64_sigaction next;
+	if (new_action && !emu_arm64_vm_read(vm, new_action, &next, sizeof(next), false))
+		return -EFAULT;
+	pthread_mutex_lock(&actions_lock);
+	struct emu_arm64_sigaction old = actions[signum];
+	struct sigaction host_previous;
+	int error = 0;
+	if (new_action) {
+		struct sigaction host = {0};
+		sigfillset(&host.sa_mask);
+		host.sa_flags = next.flags & (SA_RESTART | SA_NOCLDSTOP | SA_NOCLDWAIT);
+		if (next.handler <= 1)
+			host.sa_handler = next.handler ? SIG_IGN : SIG_DFL;
+		else {
+			host.sa_sigaction = handle_host_signal;
+			host.sa_flags |= SA_SIGINFO;
+		}
+		if (sigaction(signum, &host, &host_previous) < 0)
+			error = -errno;
+		else
+			actions[signum] = next;
+	} else if (sigaction(signum, NULL, &host_previous) < 0) {
+		error = -errno;
+	}
+	if (!error && !(host_previous.sa_flags & SA_SIGINFO) && host_previous.sa_handler == SIG_IGN)
+		old.handler = 1;
+	pthread_mutex_unlock(&actions_lock);
+	if (!error && old_action && !emu_arm64_vm_write(vm, old_action, &old, sizeof(old)))
+		return -EFAULT;
+	return error;
+}
+
+bool emu_arm64_signal_get_action(int signum, struct emu_arm64_sigaction* action)
+{
+	pthread_mutex_lock(&actions_lock);
+	*action = actions[signum];
+	if (action->handler > 1 && (action->flags & SA_RESETHAND)) {
+		reset_host_signal(signum);
+		actions[signum] = (struct emu_arm64_sigaction){0};
+	}
+	pthread_mutex_unlock(&actions_lock);
+	return action->handler > 1;
+}
+
+long emu_arm64_signal_pending_mask(struct emu_arm64_vm* vm, struct emu_arm64_signals* thread,
+	uintptr_t address, size_t size)
+{
+	uint64_t pending;
+	if (size > sizeof(pending))
+		return -EINVAL;
+	if (!size)
+		return 0;
+	if (syscall(SYS_rt_sigpending, &pending, sizeof(pending)) < 0)
+		return -errno;
+
+	// Host delivery temporarily blocks captured signals. Only include
+	// signals blocked by the guest, including ones already captured here.
+	pending = (pending | atomic_load(&thread->captured)) & thread->mask;
+	return emu_arm64_vm_write(vm, address, &pending, size) ? 0 : -EFAULT;
+}
+
+bool emu_arm64_signal_pending(struct emu_arm64_signals* thread, siginfo_t* info)
+{
+	const uint64_t available = atomic_load(&thread->captured) & ~thread->mask;
+	if (!available)
+		return false;
+
+	const unsigned int index = (unsigned int)__builtin_ctzll(available);
+	// The native signal stays blocked until the guest mask is next applied.
+	*info = thread->pending[index];
+	atomic_fetch_and(&thread->captured, ~signal_bit(index + 1));
+	return true;
+}
+
+long emu_arm64_signal_suspend(struct emu_arm64_vm* vm, struct emu_arm64_signals* thread,
+	uintptr_t mask_address, size_t mask_size, struct emu_arm64_sigaction* action, siginfo_t* info)
+{
+	uint64_t mask;
+	if (mask_size != sizeof(mask))
+		return -EINVAL;
+	if (!emu_arm64_vm_read(vm, mask_address, &mask, sizeof(mask), false))
+		return -EFAULT;
+
+	// Block native delivery between checking the captured records and entering
+	// the atomic mask replacement in rt_sigsuspend.
+	const uint64_t all = UINT64_MAX;
+	if (syscall(SYS_rt_sigprocmask, SIG_SETMASK, &all, NULL, sizeof(all)) < 0)
+		return -errno;
+	const uint64_t previous = thread->mask;
+	thread->mask = mask & ~(signal_bit(SIGKILL) | signal_bit(SIGSTOP));
+	for (;;) {
+		while (emu_arm64_signal_pending(thread, info)) {
+			if (emu_arm64_signal_get_action(info->si_signo, action))
+				return 0;
+			if (!action->handler)
+				raise(info->si_signo);
+		}
+
+		const uint64_t host_mask = thread->mask | atomic_load(&thread->captured);
+		if (syscall(SYS_rt_sigsuspend, &host_mask, sizeof(host_mask)) < 0 && errno != EINTR) {
+			const int error = errno;
+			emu_arm64_signal_set_mask(thread, previous);
+			return -error;
+		}
+	}
+}
+
+static bool on_signal_stack(const struct emu_arm64_sigstack* stack, uintptr_t sp)
+{
+	return stack->size && !(stack->flags & ARM64_SS_AUTODISARM) &&
+		sp > stack->base && sp - stack->base <= stack->size;
+}
+
+static struct emu_arm64_sigstack current_stack(const struct emu_arm64_sigstack* stack, uintptr_t sp)
+{
+	struct emu_arm64_sigstack current = *stack;
+	current.flags &= ARM64_SS_AUTODISARM;
+	if (!current.size)
+		current.flags |= SS_DISABLE;
+	else if (on_signal_stack(stack, sp))
+		current.flags |= SS_ONSTACK;
+	return current;
+}
+
+static int update_stack(struct emu_arm64_sigstack* stack, const struct emu_arm64_sigstack* next, uintptr_t sp)
+{
+	if (on_signal_stack(stack, sp))
+		return -EPERM;
+	switch (next->flags & ~ARM64_SS_AUTODISARM) {
+	case SS_DISABLE:
+		*stack = (struct emu_arm64_sigstack){0};
+		return 0;
+	case SS_ONSTACK:
+	case 0:
+		if (next->size < ARM64_SIGSTACK_MIN)
+			return -ENOMEM;
+		if (next->size > UINT64_MAX - next->base)
+			return -EINVAL;
+		*stack = (struct emu_arm64_sigstack){
+			.base = next->base, .flags = next->flags & ARM64_SS_AUTODISARM, .size = next->size,
+		};
+		return 0;
+	default:
+		return -EINVAL;
+	}
+}
+
+long emu_arm64_signal_stack(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* stack,
+	uintptr_t sp, uintptr_t new_stack, uintptr_t old_stack)
+{
+	const struct emu_arm64_sigstack old = current_stack(stack, sp);
+	if (new_stack) {
+		struct emu_arm64_sigstack next;
+		if (!emu_arm64_vm_read(vm, new_stack, &next, sizeof(next), false))
+			return -EFAULT;
+		const int result = update_stack(stack, &next, sp);
+		if (result)
+			return result;
+	}
+	return !old_stack || emu_arm64_vm_write(vm, old_stack, &old, sizeof(old)) ? 0 : -EFAULT;
+}
+
+bool emu_arm64_signal_frame(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* stack,
+	struct darling_emu_arm64_state* state, const struct emu_arm64_sigaction* action,
+	const siginfo_t* info, uint64_t mask, uintptr_t default_restorer)
+{
+	struct arm64_signal_frame frame = {
+		.info = *info,
+		.context = {
+			.stack = current_stack(stack, state->sp), .mask = mask,
+			.sp = state->sp, .pc = state->pc, .pstate = state->pstate,
+		},
+		.frame_link = {state->x[29], state->x[30]},
+	};
+	if (info->si_code > 0 && (info->si_signo == SIGSEGV || info->si_signo == SIGBUS ||
+		info->si_signo == SIGILL || info->si_signo == SIGTRAP || info->si_signo == SIGFPE))
+		frame.context.fault_address = (uintptr_t)info->si_addr;
+	memcpy(frame.context.x, state->x, sizeof(state->x));
+	struct arm64_fpsimd_record fpsimd = {
+		.type = ARM64_FPSIMD_MAGIC, .size = sizeof(fpsimd), .fpcr = state->fpcr, .fpsr = state->fpsr,
+	};
+	memcpy(fpsimd.v, state->v, sizeof(state->v));
+	memcpy(frame.context.records, &fpsimd, sizeof(fpsimd));
+
+	uintptr_t top = state->sp;
+	const bool use_altstack = (action->flags & SA_ONSTACK) && stack->size && !on_signal_stack(stack, top);
+	if (use_altstack)
+		top = stack->base + stack->size;
+	top &= ~(uintptr_t)15;
+	if (top < sizeof(frame))
+		return false;
+	const uintptr_t address = top - sizeof(frame);
+	if ((use_altstack || on_signal_stack(stack, top)) && address < stack->base)
+		return false;
+	if (!emu_arm64_vm_write(vm, address, &frame, sizeof(frame)))
+		return false;
+	if (stack->flags & ARM64_SS_AUTODISARM)
+		*stack = (struct emu_arm64_sigstack){0};
+
+	state->sp = address;
+	state->pc = action->handler;
+	state->x[0] = info->si_signo;
+	if (action->flags & SA_SIGINFO) {
+		state->x[1] = address + offsetof(struct arm64_signal_frame, info);
+		state->x[2] = address + offsetof(struct arm64_signal_frame, context);
+	}
+	state->x[29] = address + offsetof(struct arm64_signal_frame, frame_link);
+	state->x[30] = action->flags & ARM64_SA_RESTORER ? action->restorer : default_restorer;
+	return true;
+}
+
+bool emu_arm64_signal_restore(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* stack,
+	struct darling_emu_arm64_state* state, uint64_t* mask)
+{
+	if ((state->sp & 15) || state->sp > UINTPTR_MAX - sizeof(struct arm64_signal_frame))
+		return false;
+	struct arm64_signal_context context;
+	const uintptr_t address = state->sp + offsetof(struct arm64_signal_frame, context);
+	if (!emu_arm64_vm_read(vm, address, &context, sizeof(context), false) ||
+		(context.pstate & ~((uint64_t)ARM64_PSTATE_NZCV)) || (context.pc & 3))
+		return false;
+
+	// This backend exposes only FPSIMD for now. Reject malformed or
+	// unsupported records before applying any register changes.
+	struct arm64_fpsimd_record fpsimd;
+	memcpy(&fpsimd, context.records, sizeof(fpsimd));
+	uint64_t terminator;
+	memcpy(&terminator, context.records + sizeof(fpsimd), sizeof(terminator));
+	if (fpsimd.type != ARM64_FPSIMD_MAGIC || fpsimd.size != sizeof(fpsimd) || terminator)
+		return false;
+
+	update_stack(stack, &context.stack, state->sp);
+	*mask = context.mask;
+	memcpy(state->x, context.x, sizeof(state->x));
+	memcpy(state->v, fpsimd.v, sizeof(state->v));
+	state->pc = context.pc;
+	state->sp = context.sp;
+	state->pstate = context.pstate;
+	state->fpcr = fpsimd.fpcr;
+	state->fpsr = fpsimd.fpsr;
+	return true;
+}

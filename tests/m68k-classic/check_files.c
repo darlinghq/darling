@@ -15,7 +15,7 @@
 #include "classic_test.h"
 #include "classic_toolbox.h"
 
-enum { VREF = 22, NAME = 18, SLOT = 48, RESULT = 16, MISC = 28, WDINDEX = 26, WDPROC = 28, WDVOL = 32, BLOCK = 128 };
+enum { LOW_AT = 0x30000000, VREF = 22, NAME = 18, SLOT = 48, RESULT = 16, MISC = 28, WDINDEX = 26, WDPROC = 28, WDVOL = 32, BLOCK = 128 };
 enum { BOOT = -100, ROOT = 2, NSV = -35, FNF = -43, PARAM = -50, RFNUM = -51, BUSY = -47 };
 
 /* What the last mock of Darling's File Manager saw, at the time of the call */
@@ -114,14 +114,14 @@ static void fresh(uint8_t pb[BLOCK], int16_t vref, uint32_t name, uint32_t slot)
 int main(void)
 {
 	/* names are pointers in the 68k record: the strings live below 4 GiB, as the pointers of the glue's translated blocks do */
-	uint8_t *low = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
+	uint8_t *low = mmap((void *)(uintptr_t)LOW_AT, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
 	uint8_t pb[BLOCK];
 	struct classic_tb *tb = classic_tb_process();
 	uint32_t file, bare, path;
 	int16_t wd, wd2, vol, answer, ref;
 	int32_t dir, proc;
 
-	if (low == MAP_FAILED) {
+	if (low == MAP_FAILED || low != (uint8_t *)(uintptr_t)LOW_AT) {
 		puts("skipped: no memory below 4 GiB");
 		return 77;
 	}

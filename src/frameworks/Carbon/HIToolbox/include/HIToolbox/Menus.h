@@ -254,6 +254,8 @@ UInt32 MenuEvent(const struct EventRecord* inEvent);
 Boolean IsMenuKeyEvent(MenuRef inStartMenu, EventRef inEvent, MenuEventOptions inOptions, MenuRef* outMenu, MenuItemIndex* outMenuItem);
 UInt32 PopUpMenuSelect(MenuRef menu, SInt16 top, SInt16 left, SInt16 popUpItem);
 void HiliteMenu(MenuID menuID);
+// The highlighted menu, as the low-memory global TheMenu held it
+MenuID LMGetTheMenu(void);
 OSStatus CancelMenuTracking(MenuRef inRootMenu, Boolean inImmediate, UInt32 inDismissalReason);
 
 // What GetMenuTrackingData reports about the menu being tracked: the highlighted item, the item under the
@@ -326,6 +328,46 @@ enum {
 OSStatus CreateStandardFontMenu(MenuRef menu, MenuItemIndex afterItem, MenuID firstHierMenuID, OptionBits options, ItemCount* outHierMenuCount);
 OSStatus UpdateStandardFontMenu(MenuRef menu, ItemCount* outHierMenuCount);
 OSStatus GetFontFamilyFromMenuSelection(MenuRef menu, MenuItemIndex item, SInt16* outFontFamily, SInt16* outStyle);
+
+// A menu definition function of the application (the classic 'MDEF'): the Menu Manager calls it to size the menu, to draw it
+// into the current port, to find (and highlight) the item under the pointer, and to place a pop-up menu
+typedef void (*MenuDefProcPtr)(short message, MenuRef theMenu, Rect* menuRect, Point hitPt, short* whichItem);
+typedef MenuDefProcPtr MenuDefUPP;
+MenuDefUPP NewMenuDefUPP(MenuDefProcPtr userRoutine);
+void DisposeMenuDefUPP(MenuDefUPP userUPP);
+void InvokeMenuDefUPP(short message, MenuRef theMenu, Rect* menuRect, Point hitPt, short* whichItem, MenuDefUPP userUPP);
+// The messages
+enum {
+	kMenuDrawMsg = 0,
+	kMenuChooseMsg = 1,
+	kMenuSizeMsg = 2,
+	kMenuPopUpMsg = 3,
+	mDrawMsg = kMenuDrawMsg,
+	mChooseMsg = kMenuChooseMsg,
+	mSizeMsg = kMenuSizeMsg,
+	mPopUpMsg = kMenuPopUpMsg,
+};
+typedef UInt32 MenuDefType;
+enum {
+	kMenuDefProcPtr = 0,
+	kMenuDefClassID = 1,
+};
+typedef struct MenuDefSpec
+{
+	MenuDefType defType;
+	union
+	{
+		MenuDefUPP defProc;
+		struct
+		{
+			CFStringRef classID;
+			EventRef initEvent;
+		} view;
+	} u;
+} MenuDefSpec;
+typedef MenuDefSpec* MenuDefSpecPtr;
+OSStatus SetMenuDefinition(MenuRef menu, const MenuDefSpec* defSpec);
+OSStatus GetMenuDefinition(MenuRef menu, MenuDefSpecPtr outDefSpec);
 #endif
 
 #ifdef __cplusplus

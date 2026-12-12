@@ -8,18 +8,20 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
 - `cfm_layout.c`: chapter 8, Table 8-1 (section kinds and protection) and "Section Alignment".
 - `cfm_resolve.c`: chapter 8, Listing 8-4 (imported libraries), Table 8-3 (import symbol classes) and
   chapter 1, Listing 1-1 (library versions); chapter 2, "Transition Vectors"; the register notes cite the
-  Mac OS X ABI Function Call Guide, 32-bit PowerPC.
+  Mac OS X ABI Function Call Guide, 32-bit PowerPC; CFM-68K import routing via `m68k_stub` follows
+  chapter 9 (pp. 9-6 to 9-7, 8-byte `{code, A5}` vectors) and GUESS X8.
 - `cfm_libmap.c` (which Darling images back which CFM library name, GUESS L6 and L13): the library names are the
   ones in the container data of the sample files (`pefimports`, #3204) and in public documentation of the
   classic libraries (the Mac OS 9 split of InterfaceLib); the images and their install names are Darling's own
   CMake files (`darling_ppc_library`, `darling_ppc_framework`); the walk follows `dlsym(3)`. No binary was read.
 - `cfm_launch.c`: chapter 1, "Preparing a Closure" and "Main Symbol" (an application must define a main
   symbol); the 68K refusal follows from "no 68K emulator", not from a document.
-- `cfm_m68k.c` (task C2, the call of a CFM-68K routine on the 68k engine): chapter 5 "Calling conventions" (pp. 5-4 to
-  5-7: arguments right to left, the result pointer after the visible arguments, the callee pops) and chapter 2 (p. 2-13: A1
-  at the second word of the vector, the external entry loads A5), chapter 9 (pp. 9-7, 9-12: the 8-byte vector), chapter 3
-  (p. 3-10: a 68020 or later), as condensed in `src/libpef/CFM68K.md`; the engine's interface is `emu_m68k.h`. GUESS X1 to
-  X5. It needs the review of the owner of this directory (cl-pef) before it lands. No binary was read.
+- `cfm_m68k.c` and `cfm_m68k_marshal.c` (tasks C2 and C4, calling CFM-68K routines and dispatching imported stubs on the 68k engine):
+  chapter 5 "Calling conventions" (pp. 5-4 to 5-7: arguments right to left, the result pointer after the visible arguments,
+  the callee pops), Inside Macintosh Pascal calling conventions (I-90 to I-91), chapter 2 (p. 2-13: A1 at the second word of
+  the vector, the external entry loads A5), chapter 9 (pp. 9-7, 9-12: the 8-byte vector), chapter 3 (p. 3-10: a 68020 or later),
+  and G1b's Multiversal-generated `classic_cfm68k_marshal.h` (supplemented by `Navigation.h`, `Threads.h`, and `cfm_bridge.c`
+  rung 2, GUESS X6); the engine's interface is `emu_m68k.h`. GUESS X1 to X8. No binary was read.
 - `cfm_run.c`: chapter 1, "Preparing a Closure" (steps 5 and 6), "Initialization and Termination Functions"
   and "Main Symbol"; chapter 4, the return value in GPR3 (p.4-17).
 - `cfm_stdclib.c` and `cfm_setjmp.s` (`__setjmp`, `longjmp`, `__C_phase`, `__target_for_exit`): I found no

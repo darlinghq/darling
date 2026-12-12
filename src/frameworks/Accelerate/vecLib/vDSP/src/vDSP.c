@@ -47,11 +47,13 @@ void* vDSP_DFT_CreateSetup(void)
     return NULL;
 }
 
+/*
 void* vDSP_DFT_DestroySetup(void)
 {
     if (verbose) puts("STUB: vDSP_DFT_DestroySetup called");
     return NULL;
 }
+*/
 
 void* vDSP_DFT_DestroySetupD(void)
 {
@@ -59,11 +61,13 @@ void* vDSP_DFT_DestroySetupD(void)
     return NULL;
 }
 
+/*
 void* vDSP_DFT_Execute(void)
 {
     if (verbose) puts("STUB: vDSP_DFT_Execute called");
     return NULL;
 }
+*/
 
 void* vDSP_DFT_ExecuteD(void)
 {
@@ -77,11 +81,13 @@ void* vDSP_DFT_zop(void)
     return NULL;
 }
 
+/*
 void* vDSP_DFT_zop_CreateSetup(void)
 {
     if (verbose) puts("STUB: vDSP_DFT_zop_CreateSetup called");
     return NULL;
 }
+*/
 
 void* vDSP_DFT_zop_CreateSetupD(void)
 {
@@ -89,11 +95,13 @@ void* vDSP_DFT_zop_CreateSetupD(void)
     return NULL;
 }
 
+/*
 void* vDSP_DFT_zrop_CreateSetup(void)
 {
     if (verbose) puts("STUB: vDSP_DFT_zrop_CreateSetup called");
     return NULL;
 }
+*/
 
 void* vDSP_DFT_zrop_CreateSetupD(void)
 {
@@ -125,47 +133,61 @@ void* vDSP_FFT32_zopv(void)
     return NULL;
 }
 
+/*
 void* vDSP_biquad(void)
 {
     if (verbose) puts("STUB: vDSP_biquad called");
     return NULL;
 }
+*/
 
+/*
 void* vDSP_biquadD(void)
 {
     if (verbose) puts("STUB: vDSP_biquadD called");
     return NULL;
 }
+*/
 
+/*
 void* vDSP_biquad_CreateSetup(void)
 {
     if (verbose) puts("STUB: vDSP_biquad_CreateSetup called");
     return NULL;
 }
+*/
 
+/*
 void* vDSP_biquad_CreateSetupD(void)
 {
     if (verbose) puts("STUB: vDSP_biquad_CreateSetupD called");
     return NULL;
 }
+*/
 
+/*
 void* vDSP_biquad_DestroySetup(void)
 {
     if (verbose) puts("STUB: vDSP_biquad_DestroySetup called");
     return NULL;
 }
+*/
 
+/*
 void* vDSP_biquad_DestroySetupD(void)
 {
     if (verbose) puts("STUB: vDSP_biquad_DestroySetupD called");
     return NULL;
 }
+*/
 
+/*
 void* vDSP_biquadm(void)
 {
     if (verbose) puts("STUB: vDSP_biquadm called");
     return NULL;
 }
+*/
 
 void* vDSP_biquadmD(void)
 {
@@ -173,11 +195,13 @@ void* vDSP_biquadmD(void)
     return NULL;
 }
 
+/*
 void* vDSP_biquadm_CopyState(void)
 {
     if (verbose) puts("STUB: vDSP_biquadm_CopyState called");
     return NULL;
 }
+*/
 
 void* vDSP_biquadm_CopyStateD(void)
 {
@@ -185,11 +209,13 @@ void* vDSP_biquadm_CopyStateD(void)
     return NULL;
 }
 
+/*
 void* vDSP_biquadm_CreateSetup(void)
 {
     if (verbose) puts("STUB: vDSP_biquadm_CreateSetup called");
     return NULL;
 }
+*/
 
 void* vDSP_biquadm_CreateSetupD(void)
 {
@@ -197,11 +223,13 @@ void* vDSP_biquadm_CreateSetupD(void)
     return NULL;
 }
 
+/*
 void* vDSP_biquadm_DestroySetup(void)
 {
     if (verbose) puts("STUB: vDSP_biquadm_DestroySetup called");
     return NULL;
 }
+*/
 
 void* vDSP_biquadm_DestroySetupD(void)
 {
@@ -209,11 +237,13 @@ void* vDSP_biquadm_DestroySetupD(void)
     return NULL;
 }
 
+/*
 void* vDSP_biquadm_ResetState(void)
 {
     if (verbose) puts("STUB: vDSP_biquadm_ResetState called");
     return NULL;
 }
+*/
 
 void* vDSP_biquadm_ResetStateD(void)
 {
@@ -221,35 +251,45 @@ void* vDSP_biquadm_ResetStateD(void)
     return NULL;
 }
 
+/*
 void* vDSP_biquadm_SetActiveFilters(void)
 {
     if (verbose) puts("STUB: vDSP_biquadm_SetActiveFilters called");
     return NULL;
 }
+*/
 
+/*
 void* vDSP_biquadm_SetCoefficientsDouble(void)
 {
     if (verbose) puts("STUB: vDSP_biquadm_SetCoefficientsDouble called");
     return NULL;
 }
+*/
 
+/*
 void* vDSP_biquadm_SetCoefficientsSingle(void)
 {
     if (verbose) puts("STUB: vDSP_biquadm_SetCoefficientsSingle called");
     return NULL;
 }
+*/
 
+/*
 void* vDSP_biquadm_SetTargetsDouble(void)
 {
     if (verbose) puts("STUB: vDSP_biquadm_SetTargetsDouble called");
     return NULL;
 }
+*/
 
+/*
 void* vDSP_biquadm_SetTargetsSingle(void)
 {
     if (verbose) puts("STUB: vDSP_biquadm_SetTargetsSingle called");
     return NULL;
 }
+*/
 
 void* vDSP_blkman_window(void)
 {
@@ -271,11 +311,13 @@ void* vDSP_conv(void)
 }
 */
 
+/*
 void* vDSP_convD(void)
 {
     if (verbose) puts("STUB: vDSP_convD called");
     return NULL;
 }
+*/
 
 /*
 void* vDSP_create_fftsetup(void)
@@ -555,11 +597,13 @@ void* vDSP_fft5_zopD(void)
     return NULL;
 }
 
+/*
 void* vDSP_fft_zip(void)
 {
     if (verbose) puts("STUB: vDSP_fft_zip called");
     return NULL;
 }
+*/
 
 void* vDSP_fft_zipD(void)
 {
@@ -1313,11 +1357,13 @@ void* vDSP_vcmprsD(void)
     return NULL;
 }
 
+/*
 void* vDSP_vdbcon(void)
 {
     if (verbose) puts("STUB: vDSP_vdbcon called");
     return NULL;
 }
+*/
 
 void* vDSP_vdbconD(void)
 {
@@ -1681,11 +1727,13 @@ void* vDSP_vgathraD(void)
     return NULL;
 }
 
+/*
 void* vDSP_vgen(void)
 {
     if (verbose) puts("STUB: vDSP_vgen called");
     return NULL;
 }
+*/
 
 void* vDSP_vgenD(void)
 {
@@ -1935,11 +1983,13 @@ void* vDSP_vnegD(void)
 }
 */
 
+/*
 void* vDSP_vpoly(void)
 {
     if (verbose) puts("STUB: vDSP_vpoly called");
     return NULL;
 }
+*/
 
 void* vDSP_vpolyD(void)
 {
@@ -1993,11 +2043,13 @@ void* vDSP_vrampmul(void)
     return NULL;
 }
 
+/*
 void* vDSP_vrampmul2(void)
 {
     if (verbose) puts("STUB: vDSP_vrampmul2 called");
     return NULL;
 }
+*/
 
 void* vDSP_vrampmul2D(void)
 {
@@ -2041,11 +2093,13 @@ void* vDSP_vrampmuladd(void)
     return NULL;
 }
 
+/*
 void* vDSP_vrampmuladd2(void)
 {
     if (verbose) puts("STUB: vDSP_vrampmuladd2 called");
     return NULL;
 }
+*/
 
 void* vDSP_vrampmuladd2D(void)
 {

@@ -120,3 +120,20 @@ add_framework(Network
 )
 
 reexport(Network libnetwork ${CMAKE_BINARY_DIR}/src/external/libnetwork/libnetwork.dylib)
+
+# Modern clients bind Swift Network symbols to the framework. The overlay
+# links Network itself, so the build uses a placeholder with its install name.
+# At runtime the re-export loads Darling's installed Swift overlay.
+if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
+    set(DYLIB_INSTALL_NAME "/usr/lib/swift/libswiftNetwork.dylib")
+    set(DARLING_LIB_64BIT_ONLY TRUE)
+    add_darling_library(swiftNetwork_placeholder SHARED swift_overlay_placeholder.c)
+    set(DARLING_LIB_64BIT_ONLY FALSE)
+    unset(DYLIB_INSTALL_NAME)
+    target_link_libraries(swiftNetwork_placeholder system)
+
+    add_dependencies(Network swiftNetwork_placeholder)
+    darling_xarch_options(swift_reexport ARCHS ${DARLING_ARCHS_64BIT}
+        OPTIONS "-Wl,-reexport_library,${CMAKE_CURRENT_BINARY_DIR}/libswiftNetwork_placeholder.dylib")
+    target_link_options(Network PRIVATE ${swift_reexport})
+endif()

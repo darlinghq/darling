@@ -529,3 +529,6 @@
 	path = src/external/swift-runtime-headers
 	url = ../swift-runtime-headers.git
 	branch = master
+[submodule "src/external/dynarmic"]
+	path = src/external/dynarmic
+	url = ../dynarmic.git

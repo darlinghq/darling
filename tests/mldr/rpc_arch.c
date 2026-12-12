@@ -56,5 +56,9 @@ int main(void)
 	lr.emulated_x86_64 = true;
 	check(mldr_rpc_architecture_of(&lr), dserver_rpc_architecture_x86_64, "an emulated x86_64 program: an x86_64 task");
 
+	memset(&lr, 0, sizeof(lr));
+	lr.emulated_arm64 = true;
+	check(mldr_rpc_architecture_of(&lr), dserver_rpc_architecture_arm64, "an emulated arm64 program: an arm64 task");
+
 	return failures ? 1 : 0;
 }

@@ -1,0 +1,11 @@
+--- !tapi-tbd
+# Link-time stub for the private libSystem (own text, lists only what libsystem.s exports).
+# ld64 records the install name from this file and never loads it; the launcher maps the real dylib.
+tbd-version:     4
+targets:         [ arm64-macos ]
+install-name:    '/usr/lib/libSystem.B.dylib'
+current-version: 1
+exports:
+  - targets:         [ arm64-macos ]
+    symbols:         [ _write, _getpid, _exit, __exit, _nanosleep, ___error ]
+...

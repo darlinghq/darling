@@ -24,6 +24,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #import <fmdb/FMDatabase.h>
 #include <zlib.h>
 #include <LaunchServices/UTType.h>
+#include "../LSDProtocol.h"
 
 #define DATABASE_VERSION 3
 
@@ -542,10 +543,42 @@ static FSEventStreamRef g_eventStream;
 	// File-level events: the callback looks for bundles' Info.plist files. Without the flag a stream reports
 	// only the directories that changed, with no item flags.
 	g_eventStream = FSEventStreamCreate(NULL, fsEventCallback, NULL, (CFArrayRef) MONITORED_DIRECTORIES,
-		kFSEventStreamEventIdSinceNow, 1, kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagFileEvents);
+		kFSEventStreamEventIdSinceNow, 1, kFSEventStreamCreateFlagUseCFTypes |
+			kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagWatchRoot);
 
+	if (g_eventStream == NULL)
+		return;
 	FSEventStreamSetDispatchQueue(g_eventStream, g_serverQueue);
 	FSEventStreamStart(g_eventStream);
+}
+
++(NSArray*)desktopApplicationRegistrations
+{
+	FMResultSet* rs = [g_database executeQuery:
+		@"SELECT DISTINCT path, bundle_id FROM bundle WHERE package_type = 'APPL' "
+		 "AND path LIKE '%.app' ORDER BY path, bundle_id LIMIT ?",
+		@(LSD_DESKTOP_MAX_APPS + 1)];
+	if (!rs)
+		return nil;
+
+	NSMutableArray* records = [NSMutableArray array];
+	NSError* error = nil;
+	NSUInteger bytes = 0;
+	while ([rs nextWithError:&error]) {
+		NSString* path = [rs stringForColumnIndex:0];
+		NSString* identifier = [rs stringForColumnIndex:1];
+		if (!path || !identifier)
+			continue;
+		bytes += [path lengthOfBytesUsingEncoding:NSUTF8StringEncoding]
+			+ [identifier lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+		if ([records count] == LSD_DESKTOP_MAX_APPS || bytes > LSD_DESKTOP_MAX_BYTES) {
+			[rs close];
+			return nil;
+		}
+		[records addObject:@{ @LSD_KEY_PATH: path, @LSD_KEY_BUNDLE_ID: identifier }];
+	}
+	[rs close];
+	return error ? nil : records;
 }
 
 +(void)deleteBundleAtPath:(NSString*) path
@@ -660,10 +693,19 @@ static void fsEventCallback(ConstFSEventStreamRef streamRef, void *clientCallBac
 {
 	NSArray<NSString*>* changes = (NSArray*) eventPaths;
 	int index = 0;
+	BOOL rescan = NO;
 	for (NSString* change in changes)
 	{
 		@autoreleasepool
 		{
+			FSEventStreamEventFlags flags = eventFlags[index];
+			if ((flags & (kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagRootChanged)) ||
+				((flags & kFSEventStreamEventFlagItemIsDir) &&
+				 (flags & (kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemRenamed |
+					kFSEventStreamEventFlagItemRemoved)) &&
+				 [MONITORED_DIRECTORIES containsObject:[change stringByDeletingLastPathComponent]]))
+				rescan = YES;
+
 			if (eventFlags[index] & kFSEventStreamEventFlagItemIsFile)
 			{
 				if ([[change lastPathComponent] caseInsensitiveCompare: @"Info.plist"] == NSOrderedSame)
@@ -683,10 +725,10 @@ static void fsEventCallback(ConstFSEventStreamRef streamRef, void *clientCallBac
 						[LSBundle deleteBundleAtPath:bundlePath];
 					}
 				}
-
-				// TODO: If somebody renames the bundle's directory, we still need to pick it up
 			}
 		}
 		index++;
 	}
+	if (rescan)
+		[LSBundle scanForBundles];
 }

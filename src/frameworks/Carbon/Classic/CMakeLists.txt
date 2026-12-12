@@ -5,7 +5,7 @@
 # submodule a placeholder test reports the skip (exit 77); with it, a missing Python or PyYAML stops the configure.
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 	cmake_minimum_required(VERSION 3.16)
-	project(classic-image C)
+	project(classic-image C CXX)
 	enable_testing()
 endif()
 # The repository root is found from this file, so that a small project can include this directory (the 68k engine's tests do).
@@ -45,20 +45,21 @@ endif()
 set(CLASSIC_GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/gen)
 set(CLASSIC_GEN_HEADERS ${CLASSIC_GEN_DIR}/classic_traps.h ${CLASSIC_GEN_DIR}/classic_lowmem.h
 	${CLASSIC_GEN_DIR}/classic_layouts.h ${CLASSIC_GEN_DIR}/classic_procinfo.h)
+set(CLASSIC_CFM68K_MARSHAL_HEADER ${CLASSIC_GEN_DIR}/classic_cfm68k_marshal.h)
 file(GLOB CLASSIC_DEFS_FILES ${CLASSIC_DEFS}/*.yaml)
 set(CLASSIC_GEN_TOOL ${CLASSIC_ROOT}/tools/classic-gen/gen.py ${CLASSIC_ROOT}/tools/classic-gen/layout.py
-	${CLASSIC_ROOT}/tools/classic-gen/glue.py)
+	${CLASSIC_ROOT}/tools/classic-gen/glue.py ${CLASSIC_ROOT}/tools/classic-gen/cfm68k.py)
 # The Darling headers that declare the functions the glue calls, for the ppc check of the glue (see below).
 set(CLASSIC_DARLING_HEADERS CarbonCore/MacMemory.h CarbonCore/Resources.h CarbonCore/Files.h
 	CarbonSound/Sound.h HIToolbox/Events.h QD/QD.h classic_gestalt.h
 	classic_mem.h classic_events.h classic_grafport.h
-	CarbonCore/ToolUtils.h CarbonCore/FixMath.h CarbonCore/TextUtils.h HIServices/Icons.h HIToolbox/Menus.h HIToolbox/MacWindows.h HIToolbox/TextEdit.h HIToolbox/Dialogs.h HIToolbox/Controls.h classic_init.h classic_menus.h classic_scrap.h classic_qdprocs.h classic_stdfile.h classic_files.h)  # the functions the glue calls that the classic layer itself serves
+	CarbonCore/ToolUtils.h CarbonCore/FixMath.h CarbonCore/TextUtils.h HIServices/Icons.h HIToolbox/Menus.h HIToolbox/MacWindows.h HIToolbox/TextEdit.h HIToolbox/Dialogs.h HIToolbox/Controls.h classic_init.h classic_menus.h classic_scrap.h classic_qdprocs.h classic_stdfile.h classic_files.h classic_pack6.h CarbonCore/StringCompare.h classic_windows.h)  # the functions the glue calls that the classic layer itself serves
 set(CLASSIC_CHECK_HEADER_ARGS "")
 foreach(h IN LISTS CLASSIC_DARLING_HEADERS)
 	list(APPEND CLASSIC_CHECK_HEADER_ARGS --check-header ${h})
 endforeach()
-add_custom_command(OUTPUT ${CLASSIC_GEN_HEADERS} ${CLASSIC_GEN_DIR}/GUESS.tsv ${CLASSIC_GEN_DIR}/classic_glue_gen.c
-		${CLASSIC_GEN_DIR}/classic_glue_check.c ${CLASSIC_GEN_DIR}/classic_glue_mocks.c
+add_custom_command(OUTPUT ${CLASSIC_GEN_HEADERS} ${CLASSIC_CFM68K_MARSHAL_HEADER} ${CLASSIC_GEN_DIR}/GUESS.tsv
+		${CLASSIC_GEN_DIR}/classic_glue_gen.c ${CLASSIC_GEN_DIR}/classic_glue_check.c ${CLASSIC_GEN_DIR}/classic_glue_mocks.c
 	COMMAND ${Python3_EXECUTABLE} -I ${CLASSIC_ROOT}/tools/classic-gen/gen.py --defs ${CLASSIC_DEFS}
 		--out ${CLASSIC_GEN_DIR} --mapping ${CMAKE_CURRENT_SOURCE_DIR}/trap-status.tsv
 		--glue ${CLASSIC_GEN_DIR}/classic_glue_gen.c --check ${CLASSIC_GEN_DIR}/classic_glue_check.c
@@ -67,9 +68,14 @@ add_custom_command(OUTPUT ${CLASSIC_GEN_HEADERS} ${CLASSIC_GEN_DIR}/GUESS.tsv ${
 		${CMAKE_CURRENT_SOURCE_DIR}/trap-status.tsv ${CLASSIC_DEFS_FILES}
 	COMMENT "classic-gen: trap and low-memory tables"
 	VERBATIM)
-add_custom_target(classic_gen_tables DEPENDS ${CLASSIC_GEN_HEADERS} ${CLASSIC_GEN_DIR}/GUESS.tsv
+add_custom_target(classic_gen_tables DEPENDS ${CLASSIC_GEN_HEADERS} ${CLASSIC_CFM68K_MARSHAL_HEADER} ${CLASSIC_GEN_DIR}/GUESS.tsv
 	${CLASSIC_GEN_DIR}/classic_glue_gen.c ${CLASSIC_GEN_DIR}/classic_glue_check.c ${CLASSIC_GEN_DIR}/classic_glue_mocks.c)
-set_source_files_properties(${CLASSIC_GEN_HEADERS} ${CLASSIC_GEN_DIR}/classic_glue_gen.c ${CLASSIC_GEN_DIR}/classic_glue_mocks.c PROPERTIES GENERATED TRUE)
+set_source_files_properties(${CLASSIC_GEN_HEADERS} ${CLASSIC_GEN_DIR}/classic_glue_gen.c ${CLASSIC_GEN_DIR}/classic_glue_mocks.c ${CLASSIC_CFM68K_MARSHAL_HEADER} PROPERTIES GENERATED TRUE)
+
+add_library(classic_cfm68k_marshal INTERFACE)
+add_dependencies(classic_cfm68k_marshal classic_gen_tables)
+target_include_directories(classic_cfm68k_marshal INTERFACE ${CLASSIC_GEN_DIR})
+target_compile_definitions(classic_cfm68k_marshal INTERFACE CLASSIC_HAVE_CFM68K_MARSHAL=1)
 
 add_library(classic_image STATIC classic_image.c classic_addressing.c classic_lowmem.c classic_traps.c classic_trapcall.c classic_trace.c classic_kind.c classic_world.c classic_trapaddr.c classic_segload.c classic_lm.c ${CLASSIC_GEN_HEADERS})
 add_dependencies(classic_image classic_gen_tables)
@@ -84,6 +90,16 @@ foreach(check lowmem traps kind world trapaddr lm addressing)
 	target_link_libraries(test_classic_${check} PRIVATE classic_image)
 	add_test(NAME classic_${check} COMMAND test_classic_${check})
 endforeach()
+
+# CarbonCore's RelString and EqualString (StringCompare.cpp) built for the host, against the answers of macOS 26.1.
+add_executable(test_classic_relstring ${CLASSIC_TESTS}/check_relstring.cpp
+	${CLASSIC_ROOT}/src/frameworks/CoreServices/src/CarbonCore/StringCompare.cpp)
+# The Mac headers are replaced by relstring-shim/ (the file is built for the 32-bit Mac model, __LP64__ 0, which only the
+# types see), and TextUtilsInternal.h is found beside the source.
+target_include_directories(test_classic_relstring PRIVATE ${CLASSIC_TESTS}/relstring-shim)
+target_compile_options(test_classic_relstring PRIVATE -U__LP64__ -D__LP64__=0 -Wno-builtin-macro-redefined)
+target_compile_definitions(test_classic_relstring PRIVATE RELSTRING_DATA="${CLASSIC_TESTS}/relstring-macos26.txt")
+add_test(NAME classic_relstring COMMAND test_classic_relstring)
 
 # The bytes of the 68k trap dispatcher embedded in classic_dispatch_code.h are what the assembler makes of
 # classic_dispatch.s (skipped, exit 77, without the m68k-elf binutils of tools/m68k-toolchain).
@@ -239,6 +255,14 @@ target_compile_options(test_classic_stdfile PRIVATE -std=c11 -Wall -Wextra -Wped
 target_include_directories(test_classic_stdfile PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_stdfile PRIVATE classic_mem)
 add_test(NAME classic_stdfile COMMAND test_classic_stdfile)
+# The International Utilities Package (classic_pack6.c) on mocks of the Resource Manager, the Memory Manager and the comparison functions of CarbonCore:
+# dates and times from the 'itl0' and 'itl1' resources, the itl tables, and the handle checks. The source is compiled as it is in LaunchCFMApp.
+add_executable(test_classic_pack6 ${CLASSIC_TESTS}/check_pack6.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_pack6.c)
+target_compile_definitions(test_classic_pack6 PRIVATE CLASSIC_LATE_BIND CLASSIC_RESOURCES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/resources")
+target_compile_options(test_classic_pack6 PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_classic_pack6 PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_pack6 PRIVATE classic_mem)
+add_test(NAME classic_pack6 COMMAND test_classic_pack6)
 # The old-style and working directory File Manager calls (classic_files.c) on mocks of Darling's File Manager and on the classic layer's table of
 # working directories.
 add_executable(test_classic_files ${CLASSIC_TESTS}/check_files.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_files.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_toolbox.c)
@@ -247,6 +271,15 @@ target_compile_options(test_classic_files PRIVATE -std=c11 -Wall -Wextra -Wpedan
 target_include_directories(test_classic_files PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_files PRIVATE classic_mem)
 add_test(NAME classic_files COMMAND test_classic_files)
+# Windows in the application's own storage (classic_windows.c) on mocks of Darling's Window Manager.
+add_executable(test_classic_windows ${CLASSIC_TESTS}/check_windows.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_windows.c)
+target_compile_definitions(test_classic_windows PRIVATE CLASSIC_LATE_BIND)
+# the test makes the table's allocation fail, and checks that the table's lock is held while it grows
+target_link_options(test_classic_windows PRIVATE -Wl,--wrap=realloc -Wl,--wrap=pthread_mutex_lock -Wl,--wrap=pthread_mutex_unlock -pthread)
+target_compile_options(test_classic_windows PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_classic_windows PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_windows PRIVATE classic_glue classic_grafport)
+add_test(NAME classic_windows COMMAND test_classic_windows)
 
 # The classic 68k launcher back end (plan task L5, first half). In a combined configure cfm_front already exists
 # (src/libpef/tests, without cfm_classic_stub); in a standalone build of this directory we compile the front-end core here.
@@ -274,7 +307,7 @@ else()
 	set(CLASSIC_CFM_LIB classic_cfm_core)
 endif()
 
-add_library(classic_launch STATIC classic_launch.c classic_carbon_host.c)
+add_library(classic_launch STATIC classic_launch.c classic_carbon_host.c classic_screen.c)
 target_include_directories(classic_launch PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CLASSIC_CFM_DIR})
 target_compile_options(classic_launch PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 target_link_libraries(classic_launch PUBLIC classic_mem ${CLASSIC_CFM_LIB})
@@ -285,3 +318,10 @@ target_compile_definitions(test_classic_launch PRIVATE CLASSIC_M1_DIR="${CLASSIC
 target_include_directories(test_classic_launch PRIVATE ${CLASSIC_TESTS} ${CLASSIC_ROOT}/tests/ppc-cfm)
 target_link_libraries(test_classic_launch PRIVATE ${CLASSIC_CFM_LIB} classic_launch)
 add_test(NAME classic_launch COMMAND test_classic_launch)
+
+# The choice of the classic screen (classic_screen.h) on a fake of the host's routines
+add_executable(test_classic_screen ${CLASSIC_TESTS}/check_screen.c classic_screen.c)
+target_compile_options(test_classic_screen PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_classic_screen PRIVATE ${CLASSIC_TESTS} ${CLASSIC_CFM_DIR})
+target_link_libraries(test_classic_screen PRIVATE classic_image)
+add_test(NAME classic_screen COMMAND test_classic_screen)

@@ -1,0 +1,8 @@
+# Copyright (C) 2026 Lubos Dolezel
+[Desktop Entry]
+Type=Application
+Name=Finder (Darling)
+Exec=@DARLING_DESKTOP_EXEC@ open -a /System/Library/CoreServices/Finder.app
+Icon=org.darlinghq.Darling.Finder
+Terminal=false
+Categories=System;FileManager;
