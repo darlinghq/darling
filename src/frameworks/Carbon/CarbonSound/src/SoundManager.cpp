@@ -30,6 +30,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <CoreServices/CoreServices.h>
 #include <CarbonCore/MacRecordHeap.h>
 #include <unistd.h>
+#include <time.h>
 
 #include <algorithm>
 #include <atomic>
@@ -55,6 +56,16 @@ namespace
 // processes), vd-upstream/mac-probes/v666-snd1.c and v666-snd2.c.
 // Test: tests/src/sound_manager_channels.c
 const OSErr kNoOutputDeviceErr = -2004;
+
+// QUIRK: a classic program that asks for the null output gets a channel even when the system has no sound device. The Sound
+// Manager of the classic Mac OS always had sound output, so the programs of that time do not expect SndNewChannel to fail
+// with -2004 (the error that macOS gives without a device, see above) and some of them then wait for a sound to finish for
+// ever. With the null output the channel runs as it would with a device that takes samples in real time and plays them to
+// nobody: commands are taken at the pace of the channel's sample rate, so the status, callbacks and completion go on.
+// Only a program that asks for it (the launcher of classic programs does) gets it; the null output is used only while the
+// default output device is missing. The behaviour is the deliberate choice of the project's maintainer (not observed on
+// macOS). Test: tests/src/sound_manager_null_output.c
+std::atomic<bool> g_nullOutputWhenUnavailable{false};
 
 enum class Kind
 {
@@ -103,6 +114,10 @@ struct Channel
 	AudioComponentInstance unit = nullptr;
 	Float64 unitRate = 0;
 	std::atomic<bool> started{false};
+	// the null output: a thread that takes the samples at the channel's rate and plays them to nobody (see g_nullOutputWhenUnavailable)
+	bool nullOutput = false;
+	std::thread clockThread;
+	std::atomic<bool> clockRunning{false};
 };
 
 std::mutex g_channelsLock;
@@ -242,9 +257,76 @@ OSStatus renderCallback(void* refCon, AudioUnitRenderActionFlags* flags, const A
 	return noErr;
 }
 
+// Whether the system has a default output device
+bool defaultOutputDeviceExists()
+{
+	AudioObjectPropertyAddress address = { kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMaster };
+	AudioObjectID device = kAudioObjectUnknown;
+	UInt32 size = sizeof(device);
+	return AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, 0, nullptr, &size, &device) == noErr && device != kAudioObjectUnknown;
+}
+
+// The thread of the null output: renders the channel into a buffer that nobody hears, one slice at a time, at the rate of real time.
+void nullOutputLoop(Channel* ch, Float64 rate)
+{
+	const UInt32 frames = 512;
+	std::vector<float> samples((size_t) frames * 2);
+	AudioBufferList list = {};
+	list.mNumberBuffers = 1;
+	list.mBuffers[0].mNumberChannels = 2;
+	list.mBuffers[0].mDataByteSize = frames * 2 * sizeof(float);
+	list.mBuffers[0].mData = samples.data();
+
+	const long long sliceNs = (long long) (1e9 * frames / rate);
+	struct timespec next;
+	clock_gettime(CLOCK_MONOTONIC, &next);
+	while (ch->clockRunning)
+	{
+		AudioUnitRenderActionFlags flags = 0;
+		renderCallback(ch, &flags, nullptr, 0, frames, &list);
+		next.tv_nsec += sliceNs;
+		while (next.tv_nsec >= 1000000000L)
+		{
+			next.tv_nsec -= 1000000000L;
+			next.tv_sec++;
+		}
+		struct timespec now;
+		clock_gettime(CLOCK_MONOTONIC, &now);
+		if (now.tv_sec > next.tv_sec || (now.tv_sec == next.tv_sec && now.tv_nsec > next.tv_nsec))
+			next = now; // behind: do not try to catch up
+		else
+		{
+			struct timespec wait = { next.tv_sec - now.tv_sec, next.tv_nsec - now.tv_nsec };
+			if (wait.tv_nsec < 0)
+			{
+				wait.tv_nsec += 1000000000L;
+				wait.tv_sec--;
+			}
+			nanosleep(&wait, nullptr);
+		}
+	}
+}
+
+void stopNullOutput(Channel* ch)
+{
+	if (ch->clockRunning.exchange(false) && ch->clockThread.joinable())
+		ch->clockThread.join();
+}
+
 // Creates the output unit, or changes its sample rate. Called with unitMutex held.
 bool prepareUnit(Channel* ch, Float64 rate)
 {
+	if (g_nullOutputWhenUnavailable && !ch->unit && !defaultOutputDeviceExists())
+	{
+		ch->nullOutput = true;
+		ch->unitRate = rate;
+		return true;
+	}
+	if (ch->nullOutput)
+	{
+		ch->unitRate = rate;
+		return true;
+	}
 	if (ch->unit && ch->unitRate == rate)
 		return true;
 
@@ -304,6 +386,13 @@ bool startOutput(Channel* ch)
 	}
 	if (!prepareUnit(ch, rate))
 		return false;
+	if (ch->nullOutput)
+	{
+		ch->clockRunning = true;
+		ch->clockThread = std::thread(nullOutputLoop, ch, rate);
+		ch->started = true;
+		return true;
+	}
 	if (AudioOutputUnitStart(ch->unit) != noErr)
 		return false;
 
@@ -323,7 +412,10 @@ void stopOutputIfIdle(Channel* ch)
 		if (!ch->items.empty() || ch->doubleBuffering)
 			return;
 	}
-	AudioOutputUnitStop(ch->unit);
+	if (ch->nullOutput)
+		stopNullOutput(ch);
+	else
+		AudioOutputUnitStop(ch->unit);
 	ch->started = false;
 }
 
@@ -685,12 +777,19 @@ Boolean InvokeSoundConverterFillBufferDataUPP(SoundComponentDataPtr* data, void*
 void InvokeSIInterruptUPP(SPBPtr inParamPtr, Ptr dataBuffer, short peakAmplitude, long sampleSize, SIInterruptUPP userUPP) { userUPP(inParamPtr, dataBuffer, peakAmplitude, sampleSize); }
 void InvokeSICompletionUPP(SPBPtr inParamPtr, SICompletionUPP userUPP) { userUPP(inParamPtr); }
 
+// Asks for the null output (see g_nullOutputWhenUnavailable): the launcher of classic programs calls it before the program runs.
+extern "C" __attribute__((visibility("default"))) void _SndSetNullOutputWhenUnavailable(int enable)
+{
+	g_nullOutputWhenUnavailable = enable != 0;
+}
+
 OSErr SndNewChannel(SndChannelPtr* chan, short synth, long init, SndCallBackUPP userRoutine)
 {
 	AudioObjectPropertyAddress address = { kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMaster };
 	AudioObjectID device = kAudioObjectUnknown;
 	UInt32 size = sizeof(device);
-	if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, 0, nullptr, &size, &device) != noErr || device == kAudioObjectUnknown)
+	if ((AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, 0, nullptr, &size, &device) != noErr || device == kAudioObjectUnknown)
+		&& !g_nullOutputWhenUnavailable)
 		return kNoOutputDeviceErr;
 
 	if (!chan)
@@ -769,6 +868,7 @@ OSErr SndDisposeChannel(SndChannelPtr chan, Boolean quietNow)
 
 	{
 		std::lock_guard<std::mutex> unitLock(ch->unitMutex);
+		stopNullOutput(ch.get());
 		if (ch->unit)
 		{
 			AudioOutputUnitStop(ch->unit);
@@ -936,7 +1036,7 @@ long g_defaultOutputVolume = 0x01000100;
 UInt32 g_hardwareVolume = 0x01000100;
 short g_hardwareMute = 0;
 
-bool haveOutputDevice(AudioObjectID* deviceOut = nullptr)
+bool haveOutputDevice(AudioObjectID* deviceOut)
 {
 	AudioObjectPropertyAddress address = { kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMaster };
 	AudioObjectID device = kAudioObjectUnknown;
@@ -1038,7 +1138,7 @@ OSErr GetDefaultOutputVolume(long* level)
 	if (!level)
 		return paramErr;
 	*level = -1;
-	if (!haveOutputDevice())
+	if (!haveOutputDevice(nullptr))
 		return kNoOutputDeviceErr;
 	std::lock_guard<std::mutex> lock(g_settingsLock);
 	*level = g_defaultOutputVolume;
@@ -1047,7 +1147,7 @@ OSErr GetDefaultOutputVolume(long* level)
 
 OSErr SetDefaultOutputVolume(long level)
 {
-	if (!haveOutputDevice())
+	if (!haveOutputDevice(nullptr))
 		return kNoOutputDeviceErr;
 	std::lock_guard<std::mutex> lock(g_settingsLock);
 	g_defaultOutputVolume = level;
@@ -1127,7 +1227,7 @@ OSErr GetSoundOutputInfo(Component outputDevice, OSType selector, void* infoPtr)
 
 OSErr SetSoundOutputInfo(Component outputDevice, OSType selector, const void* infoPtr)
 {
-	if (outputDevice || !haveOutputDevice())
+	if (outputDevice || !haveOutputDevice(nullptr))
 		return kNoOutputDeviceErr;
 	if (!infoPtr)
 		return paramErr;
