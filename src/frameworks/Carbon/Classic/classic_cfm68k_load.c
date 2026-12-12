@@ -6,6 +6,7 @@
 #include "classic_cfm68k.h"
 #include "classic_cfm68k_load.h"
 #include "classic_internal.h"
+#include "classic_mm.h"
 
 static int adapter_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *address)
 {
@@ -120,6 +121,13 @@ enum classic_status classic_cfm68k_load(const struct classic_image *img, const s
 			&& check_vector(img, &frag, pl.address, "init", frag.entries.init.address, err) != CLASSIC_OK)) {
 		cfm_fragment_free(&frag);
 		return err->status;
+	}
+	/* Mixed Mode tells a transition vector from code by the worlds a loader registered (GUESS C84); registered last, so that a failed load leaves none */
+	if (!classic_mm_register_world(pl.address, pl.length, img->a5)) {
+		cfm_fragment_free(&frag);
+		return classic_fail(err, CLASSIC_ERR_RESOURCE,
+			"the CFM-68K data section at 0x%08x (%u bytes) cannot be registered for Mixed Mode: it overlaps a registered one or the table is full",
+			pl.address, pl.length);
 	}
 	app->fragment = frag;
 	app->last_code = r.last_code;

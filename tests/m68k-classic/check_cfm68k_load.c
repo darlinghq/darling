@@ -9,6 +9,7 @@
      the fixture's no-import variant (cfm68k/check_noimports.py): the production resolver refuses the original's CallUniversalProc. */
 #include "classic_cfm68k.h"
 #include "classic_cfm68k_load.h"
+#include "classic_mm.h"
 #include "classic_test.h"
 #include "cfm68k_fixture_test.h"
 #include "cfm_launch.h"
@@ -100,6 +101,38 @@ static uint32_t at32(const struct classic_image *img, uint32_t address)
 	return p ? classic_get32(p) : 0xDEADBEEFu;
 }
 
+/* What Mixed Mode makes of a descriptor (C6-2c): a RoutineDescriptor of one 68k record whose procDescriptor is `proc`, built in a buffer
+   that is read at DESC_AT while the rest of the guest memory is read from the image. Our own bytes, laid out as MixedMode.yaml says. */
+#define DESC_AT 0x00300000u
+struct mm_view {
+	const struct classic_image *img;
+	uint8_t desc[32];
+};
+
+static int mm_read(void *ctx, uint32_t addr, unsigned size, uint32_t *value)
+{
+	const struct mm_view *v = ctx;
+	const uint8_t *p = addr >= DESC_AT && addr - DESC_AT + size <= sizeof v->desc ? v->desc + (addr - DESC_AT) : classic_image_at(v->img, addr, size);
+	uint32_t r = 0, i;
+
+	if (!p)
+		return 0;
+	for (i = 0; i < size; i++)
+		r = r << 8 | p[i];
+	*value = r;
+	return 1;
+}
+
+static enum classic_mm_status mm_resolve(const struct classic_image *img, uint32_t proc, struct classic_mm_target *t)
+{
+	struct mm_view v = { .img = img };
+
+	classic_put16(v.desc, 0xAAFE);
+	v.desc[2] = 7;
+	classic_put32(v.desc + 12 + 8, proc);   /* the one record: procInfo 0, ISA 68k (0), flags 0 */
+	return classic_mm_resolve(mm_read, &v, 0, DESC_AT, t);
+}
+
 static int loads(const struct classic_image *img, struct app_fixture *x, struct classic_cfm68k_adapter *a, struct classic_cfm68k_app *app,
 	struct classic_error *err)
 {
@@ -165,6 +198,7 @@ static void test_load(const char *gen, const char *prebuilt)
 	struct classic_cfm68k_app app;
 	struct classic_options opt;
 	uint8_t jt_before[JT_ENTRY];
+	struct classic_mm_target mm;
 	uint32_t code, vec;
 	static const uint32_t vectors[] = { VEC_MAIN, VEC_CB, VEC_GN, VEC_TRIPLE, VEC_INIT };
 	/* the third word is the segment number and word offset (CF4), which preparation leaves alone; init names no segment */
@@ -184,6 +218,9 @@ static void test_load(const char *gen, const char *prebuilt)
 	CHECK("main and init are the fixture's vectors", app.fragment.entries.main.address == img.a5 + VEC_MAIN
 		&& app.fragment.entries.init.address == img.a5 + VEC_INIT);
 	CHECK("the last CODE is rseg 0's", app.last_code == 2);
+	CHECK("the data section is registered for Mixed Mode: the main vector resolves as a CFM-68K routine with A1 = vector + 4",
+		mm_resolve(&img, img.a5 + VEC_MAIN, &mm) == CLASSIC_MM_OK && mm.cframe == 1 && mm.a1 == img.a5 + VEC_MAIN + 4
+		&& mm.pc == app.fragment.section_address[0] + SEGLOADER_OFF);
 	code = app.fragment.section_address[0];
 	for (i = 0; i < sizeof vectors / sizeof *vectors; i++) {
 		vec = img.a5 + vectors[i];
@@ -196,6 +233,8 @@ static void test_load(const char *gen, const char *prebuilt)
 		JT_ENTRY), JT_ENTRY));
 	CHECK("the section's own jump table has the $FFFD flag entry", classic_get16(classic_image_at(&img, img.a5 + JT_FLAG, JT_ENTRY) + 2)
 		== 0xFFFDu);
+	CHECK("closing it unregisters the world, and its vector is plain code to Mixed Mode again", classic_mm_unregister_world(img.a5 - BELOW_A5) == 1
+		&& mm_resolve(&img, img.a5 + VEC_MAIN, &mm) == CLASSIC_MM_OK && mm.cframe == 0);
 	cfm_fragment_free(&app.fragment);  /* a no-op for a fragment that never loaded: free(NULL) */
 	classic_image_free(&img);
 
@@ -209,6 +248,7 @@ static void test_load(const char *gen, const char *prebuilt)
 	CHECK("it loads", loads(&img, &x, &a, &app, &err));
 	CHECK("the vectors hold the image's A5, not the world's start plus the A5 offset", at32(&img, img.a5 + VEC_MAIN + 4) == img.a5
 		&& img.a5 - img.world.address == BELOW_A5 + 8);
+	(void)classic_mm_unregister_world(img.a5 - BELOW_A5);
 	cfm_fragment_free(&app.fragment);
 	classic_image_free(&img);
 
@@ -223,6 +263,8 @@ static void test_load(const char *gen, const char *prebuilt)
 	CHECK("disagreeing A5 offsets are refused", classic_cfm68k_load(&img, &x.seam, &a.host, &app, &err) == CLASSIC_ERR_RESOURCE);
 	CHECK("naming both A5 values", strstr(err.message, "holds A5") && strstr(err.message, "has A5 at"));
 	CHECK("and the failed load left the fragment zeroed", app.fragment.section_address == NULL && app.fragment.section_count == 0);
+	CHECK("and registered nothing for Mixed Mode: the vector it prepared is plain code to it",
+		mm_resolve(&img, img.a5 + VEC_MAIN, &mm) == CLASSIC_MM_OK && mm.cframe == 0 && mm.pc == img.a5 + VEC_MAIN);
 	cfm_fragment_free(&app.fragment);
 	classic_image_free(&img);
 
