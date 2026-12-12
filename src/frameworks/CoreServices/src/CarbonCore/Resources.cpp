@@ -1088,6 +1088,7 @@ Handle GetResource(ResType type, ResID resId)
 		return nullptr;
 	}
 
+	g_lastError = noErr;
 	return it->second->getHandle();
 }
 
@@ -1116,6 +1117,7 @@ Handle Get1Resource(ResType type, ResID resId)
 		return nullptr;
 	}
 
+	g_lastError = noErr;
 	return it->second->getHandle();
 }
 
