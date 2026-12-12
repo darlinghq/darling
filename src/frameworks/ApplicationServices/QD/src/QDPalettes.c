@@ -50,7 +50,8 @@ PaletteHandle NewPalette(short entries, CTabHandle srcColors, short srcUsage, sh
 	if (entries < 1)
 		return NULL;
 	long size = (long) offsetof(Palette, pmInfo) + (long) entries * (long) sizeof(ColorInfo);
-	PaletteHandle p = (PaletteHandle) NewHandleClear(size);
+	// a Memory Manager handle, made in the record heap of a program of a 24-bit address space (which cannot reach another one)
+	PaletteHandle p = (PaletteHandle) _RecordNewMMHandle((size_t) size);
 	if (!p)
 		return NULL;
 	(*p)->pmEntries = entries;
@@ -68,7 +69,7 @@ void DisposePalette(PaletteHandle srcPalette)
 		if (w->palette == srcPalette)
 			w->palette = NULL;
 	pthread_mutex_unlock(&gLock);
-	DisposeHandle((Handle) srcPalette);
+	_RecordDisposeMMHandle((Handle) srcPalette);
 }
 
 void SetEntryColor(PaletteHandle dstPalette, short dstEntry, const RGBColor *srcRGB)
