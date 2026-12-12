@@ -21,6 +21,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/ioctl.h>
 #include <sys/epoll.h>
 #include <sys/mman.h>
@@ -454,6 +455,19 @@ static long dispatch_elfcall(uint32_t index, struct darling_emu_arm64_state* sta
 		return host_elfcalls->darling_thread_terminate((void*)x[0], x[1], x[2]);
 	case ELFCALL_INDEX(get_errno):
 		return host_elfcalls->get_errno();
+	case ELFCALL_INDEX(shm_open):
+	case ELFCALL_INDEX(shm_unlink): {
+		// libsystem_kernel already converted the flags and scoped the name.
+		char name[PATH_MAX];
+		const int error = emu_arm64_vm_read_string(&guest_vm, x[0], name, sizeof(name));
+		if (error) {
+			errno = -error;
+			return -1;
+		}
+		if (index == ELFCALL_INDEX(shm_open))
+			return host_elfcalls->shm_open(name, (int)x[1], (unsigned short)x[2]);
+		return host_elfcalls->shm_unlink(name);
+	}
 	case ELFCALL_INDEX(dserver_socket_address):
 		return (uintptr_t)&elfcalls->socket_address;
 	case ELFCALL_INDEX(dserver_per_thread_socket):
@@ -516,7 +530,7 @@ static long fd_pair_result(int result, uintptr_t address, const int fds[2])
 	return -EFAULT;
 }
 
-enum arm64_file_op { ARM64_READ, ARM64_PREAD, ARM64_WRITE, ARM64_GETDENTS64 };
+enum arm64_file_op { ARM64_READ, ARM64_PREAD, ARM64_WRITE, ARM64_PWRITE, ARM64_GETDENTS64 };
 
 static size_t max_rw_count(void)
 {
@@ -530,7 +544,7 @@ static long file_io(enum arm64_file_op operation, const uint64_t* x)
 	const size_t max_io = max_rw_count();
 	const uint64_t count = operation == ARM64_GETDENTS64 ? (uint32_t)x[2] : x[2];
 	const size_t size = count > max_io ? max_io : (size_t)count;
-	const bool writing = operation == ARM64_WRITE;
+	const bool writing = operation == ARM64_WRITE || operation == ARM64_PWRITE;
 	if (!emu_arm64_vm_access(&guest_vm, x[1], size, writing ? PROT_READ : PROT_WRITE))
 		return -EFAULT;
 
@@ -551,7 +565,8 @@ static long file_io(enum arm64_file_op operation, const uint64_t* x)
 		if (!emu_arm64_vm_read(&guest_vm, x[1], buffer, size, false))
 			result = -EFAULT;
 		else
-			result = io_result(write(fd, buffer, size));
+			result = io_result(operation == ARM64_WRITE ? write(fd, buffer, size) :
+				pwrite(fd, buffer, size, (off_t)x[3]));
 	} else {
 		if (operation == ARM64_GETDENTS64) {
 			// The two Linux ABIs share the linux_dirent64 layout.
@@ -1142,8 +1157,12 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 			return -EFAULT;
 		return result;
 	}
+	case 32: // flock
+		return io_result(flock((int)x[0], (int)x[1]));
 	case 44: // fstatfs
 		return file_statfs((int)x[0], x[1]);
+	case 46: // ftruncate
+		return io_result(ftruncate((int)x[0], (off_t)x[1]));
 	case 48: { // faccessat
 		char path[PATH_MAX];
 		int error = emu_arm64_vm_read_string(&guest_vm, x[1], path, sizeof(path));
@@ -1176,6 +1195,8 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 		return file_io(ARM64_WRITE, x);
 	case 67: // pread64
 		return file_io(ARM64_PREAD, x);
+	case 68: // pwrite64
+		return file_io(ARM64_PWRITE, x);
 	case 78: { // readlinkat
 		char path[PATH_MAX];
 		int error = emu_arm64_vm_read_string(&guest_vm, x[1], path, sizeof(path));

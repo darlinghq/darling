@@ -31,8 +31,10 @@ if (COMPONENT_dev_gui_common)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "cli_dev_gui_common")
 
 	darling_add_unit(pfw-DebugSymbols DebugSymbols)
+	darling_add_unit(pfw-IconFoundation IconFoundation)
 	darling_add_unit(pfw-iLifeMediaBrowser iLifeMediaBrowser)
 	darling_add_unit(pfw-OSAnalytics OSAnalytics)
+	darling_add_unit(pfw-UniversalAccess UniversalAccess)
 endif()
 
 # same here, except this is for stubs that Xcode needs
@@ -177,5 +179,8 @@ endif()
 if (COMPONENT_gui)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "gui")
 
+	if (DARLING_ARCHS_64BIT)
+		darling_add_unit(pfw-AccessibilityPlatformTranslation AccessibilityPlatformTranslation)
+	endif()
 	darling_add_unit(pfw-ConsoleKit ConsoleKit)
 endif()

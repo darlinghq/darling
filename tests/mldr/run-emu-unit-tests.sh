@@ -298,7 +298,7 @@ if [ -f "$dolphin_ppc_dir/CMakeLists.txt" ]; then
 		esac
 		LD_LIBRARY_PATH=$out run_test mldr_ppc_backend_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/ppc_backend.c" "-L$out" -ldarling-ppc
 		for core in "${ppc_cores[@]}"; do
-			DARLING_PPC_CORE=$core LD_LIBRARY_PATH=$out run_test "mldr_ppc_backend_${core}_test" "$cc" "${mldr_cflags[@]}" \
+			DARLING_PPC_INTERPRETED_HITS=0 DARLING_PPC_CORE=$core LD_LIBRARY_PATH=$out run_test "mldr_ppc_backend_${core}_test" "$cc" "${mldr_cflags[@]}" \
 				"$root/tests/mldr/ppc_backend.c" "-L$out" -ldarling-ppc
 		done
 		# misaligned floating-point and multiple-word accesses: the test links emu_ppc_align.c against the same backend
