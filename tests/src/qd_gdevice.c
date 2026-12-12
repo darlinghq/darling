@@ -140,7 +140,7 @@ int main(void)
 		expect("DeviceLoop calls the procedure once for the screen", seen.calls == 1 && seen.device == main && seen.current == main);
 		expect("DeviceLoop passes the depth of the screen", seen.depth == (*(*main)->gdPMap)->pixelSize);
 		expect("DeviceLoop cuts the clip to the region", seen.clip.top == 10 && seen.clip.left == 20 && seen.clip.bottom == 30 && seen.clip.right == 50);
-		expect("DeviceLoop restores the clip and the device", EqualRgn(saved, after) && GetGDevice() == main);
+		expect("DeviceLoop restores the clip and the device", EqualRgn(saved, after) && GetGDevice() == wd);
 		seen.calls = 0;
 		RectRgn(rgn, &outside);
 		DeviceLoop(rgn, loop_proc, (long) &seen, 0);
