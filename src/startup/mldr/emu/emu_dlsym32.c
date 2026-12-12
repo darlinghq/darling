@@ -407,7 +407,7 @@ int emu_dlsym32_marshal_call_ptrs(const void* fn, const char* sym_name, const ch
 	st->ret_flags = 0;
 	st->fpu_ret_bits = 0;
 
-	uint64_t gp_regs[8] = { 0 }, fp_regs[8] = { 0 }, stack_args[EMU_DLSYM32_MAX_ARGS];
+	struct emu_host_call call = {0};
 	void* display_host = NULL;
 	uint32_t display_guest = 0;
 	const uint64_t arg_base = (uint64_t)st->esp + 4u;
@@ -420,8 +420,8 @@ int emu_dlsym32_marshal_call_ptrs(const void* fn, const char* sym_name, const ch
 		if (rc == -EFAULT)
 			return -EFAULT;
 		if (rc != 0) { st->eax = 0; return 0; }
-		gp_regs[0] = (uint64_t)(uintptr_t)proc_name;
-		const struct emu_aapcs64_ret ret = emu_host_invoke(fn, gp_regs, fp_regs, NULL, 0);
+		emu_host_call_add(&call, false, (uintptr_t)proc_name);
+		const struct emu_aapcs64_ret ret = emu_host_call_run(&call, fn);
 		const char* target_sig = ret.x0 ? emu_dlsym32_lookup_sig(proc_name) : NULL;
 		if (ret.x0 && wrap_proc && emu_dlsym32_gl_thunk_find(proc_name))
 			st->eax = emu_dlsym32_wrap((void*)(uintptr_t)ret.x0, proc_name, NULL, 0);
@@ -430,7 +430,7 @@ int emu_dlsym32_marshal_call_ptrs(const void* fn, const char* sym_name, const ch
 		return 0;
 	}
 
-	size_t n_words = 0, w_idx = 0, gp_idx = 0, fp_idx = 0, n_stack = 0;
+	size_t n_words = 0, w_idx = 0;
 	for (const char* p = sig + 2; *p; p++)
 		n_words += (*p == 'q' || *p == 'd') ? 2u : 1u;
 	uint32_t words[2u * EMU_DLSYM32_MAX_ARGS];
@@ -443,13 +443,13 @@ int emu_dlsym32_marshal_call_ptrs(const void* fn, const char* sym_name, const ch
 		if (*p == 'p' && host_ptrs != NULL && host_ptrs[arg] != NULL) {
 			w_idx++;
 			const uint64_t host = (uint64_t)(uintptr_t)host_ptrs[arg];
-			*(gp_idx < EMU_HOST_GP_ARG_REGS ? &gp_regs[gp_idx++] : &stack_args[n_stack++]) = host;
+			emu_host_call_add(&call, false, host);
 			continue;
 		}
 		if (*p == 'f' || *p == 'd') {
 			const uint64_t lo = words[w_idx++];
 			const uint64_t bits = (*p == 'd') ? (lo | ((uint64_t)words[w_idx++] << 32)) : lo;
-			*(fp_idx < EMU_HOST_FP_ARG_REGS ? &fp_regs[fp_idx++] : &stack_args[n_stack++]) = bits;
+			emu_host_call_add(&call, true, bits);
 		} else {
 			const uint32_t w = words[w_idx++];
 			uint64_t val;
@@ -465,11 +465,11 @@ int emu_dlsym32_marshal_call_ptrs(const void* fn, const char* sym_name, const ch
 					((*p == 'i' || *p == 'L') ? (uint64_t)(int64_t)(int32_t)w :
 					((*p == 'q') ? ((uint64_t)w | ((uint64_t)words[w_idx++] << 32)) : (uint64_t)w));
 			}
-			*(gp_idx < EMU_HOST_GP_ARG_REGS ? &gp_regs[gp_idx++] : &stack_args[n_stack++]) = val;
+			emu_host_call_add(&call, false, val);
 		}
 	}
 
-	const struct emu_aapcs64_ret ret = emu_host_invoke(fn, gp_regs, fp_regs, stack_args, n_stack);
+	const struct emu_aapcs64_ret ret = emu_host_call_run(&call, fn);
 	if (display_host)
 		(void)emu_x11_display_refresh(display_host, (void*)(uintptr_t)display_guest); // fails only on NULL, excluded above
 	switch (sig[0]) {
