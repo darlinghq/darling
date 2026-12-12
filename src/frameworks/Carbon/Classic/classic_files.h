@@ -54,6 +54,19 @@ int16_t classic_PBSetCatInfoSync(void *pb);
 int16_t classic_PBDirCreateSync(void *pb);
 int16_t classic_PBCatMoveSync(void *pb);
 
+/* the FSSpec calls of the high-level dispatch trap: a file specification names the item by volume, parent directory ID and name; a working
+   directory reference number in its volume slot (the one a program got from OpenWD, or from a call that answers one) is turned into
+   the volume and directory, as FSMakeFSSpec does for its arguments */
+int16_t classic_FSMakeFSSpec(int16_t volume, int32_t dir, const void *name, void *spec);
+int16_t classic_FSpOpenDF(const void *spec, int8_t permission, int16_t *ref);
+int16_t classic_FSpOpenRF(const void *spec, int8_t permission, int16_t *ref);
+int16_t classic_FSpCreate(const void *spec, uint32_t creator, uint32_t type, int16_t script);
+int16_t classic_FSpDirCreate(const void *spec, int16_t script, int32_t *created);
+int16_t classic_FSpDelete(const void *spec);
+int16_t classic_FSpGetFInfo(const void *spec, void *info);
+int16_t classic_FSpSetFInfo(const void *spec, const void *info);
+int16_t classic_FSpRename(const void *spec, const void *new_name);
+
 /* volumes */
 int16_t classic_PBGetVInfoSync(void *pb);
 int16_t classic_PBHGetVInfoSync(void *pb);
