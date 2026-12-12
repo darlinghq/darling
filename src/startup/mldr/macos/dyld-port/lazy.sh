@@ -117,7 +117,10 @@ mutate() { # name file sed-expression: a libSystem built from a mutated copy, ru
 	echo "ok: mutation '$name' is caught ($(head -1 "$D/mut/$name.log"))"
 }
 mkdir -p "$D/mut"
-mutate binder_x1 libsystem.s 's/^\tldp x0, x1, \[sp\]$/\tldp x0, x2, [sp]/'
+mutate binder_x1 libsystem.s 's/^\tldp x0, x1, \[sp, #0\]$/\tldp x0, x2, [sp, #0]/'
+mutate binder_args_swapped libsystem.s 's/^\tldr x0, \[x29, #24\]$/\tldr x0, [x29, #16]/'
+mutate binder_result libsystem.s 's/^\tmov x16, x0$/\tmov x16, x1/'
+mutate binder_q_not_saved libsystem.s '/^\tstp q[0-7], q[0-7], /d'
 mutate binder_q3 libsystem.s 's/^\tldp q2, q3, \[sp, #112\]$/\tldp q2, q3, [sp, #144]/'
 mutate binder_x8 libsystem.s 's/^\tldr x8, \[sp, #64\]$/\tldr x8, [sp, #72]/'
 mutate binder_pop libsystem.s 's/^\tadd sp, sp, #16$/\tadd sp, sp, #0/'
