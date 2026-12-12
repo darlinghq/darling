@@ -507,6 +507,17 @@ GetPixBaseAddr	darling
 GetGWorldDevice	darling		ptrs=none
 PixMap32Bit	darling
 GetGWorldPixMap	darling		ptrs=none
+# The graphics devices (Imaging With QuickDraw, "Graphics Devices"): the screen's GDevice is a record of QuickDraw's record heap (QDDevices.c), which the
+# program reads through its handle.
+GetMainDevice	darling
+GetDeviceList	darling
+GetNextDevice	darling		ptrs=none
+GetGDevice	darling
+SetGDevice	darling		ptrs=none
+TestDeviceAttribute	darling		ptrs=none
+HasDepth	darling		ptrs=none
+SetDepth	darling		ptrs=none
+GetMaxDevice	darling
 PortChanged	darling		ptrs=none
 CTabChanged	darling
 # SANE Pack4 (_FP68K, 0xA9EB) arithmetic and comparison selectors, engine-native in libdarling-m68k.so (plan task T6a).

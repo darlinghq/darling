@@ -50,6 +50,8 @@ enum {
 };
 
 // A device with what its handles point at: GDHandle -> master -> GDevice, gdPMap -> pixMapMaster -> pixMap.
+// A device is a record that a program may read through its handle (gdRect, gdPMap, gdFlags), so it is made in the record heap with the
+// ports and the regions: the heap that a program of a 24-bit address space can reach.
 struct QDDevice {
 	GDevice *master;
 	GDevice device;
@@ -117,7 +119,7 @@ static void describeScreen(struct QDDevice *d)
 
 static struct QDDevice *newScreen(CGDirectDisplayID display, Boolean main)
 {
-	struct QDDevice *d = calloc(1, sizeof(*d));
+	struct QDDevice *d = _RecordNewPtr(sizeof(*d));
 	if (!d)
 		return NULL;
 	d->master = &d->device;
@@ -449,7 +451,7 @@ void SetGDevice(GDHandle gd)
 // world's pixels and has no driver.
 static GDHandle makeWorldDevice(struct QDPort *port)
 {
-	struct QDDevice *d = calloc(1, sizeof(*d));
+	struct QDDevice *d = _RecordNewPtr(sizeof(*d));
 	if (!d)
 		return NULL;
 	d->master = &d->device;
@@ -487,7 +489,7 @@ GDHandle GetGWorldDevice(GWorldPtr offscreenGWorld)
 void QDDeviceDispose(struct QDPort *port)
 {
 	if (port->device && !port->deviceBorrowed)
-		free(recordOf(port->device));
+		_RecordDisposePtr(recordOf(port->device));
 	port->device = NULL;
 }
 
