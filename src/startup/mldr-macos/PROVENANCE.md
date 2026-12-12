@@ -345,3 +345,52 @@ own C. Nothing from Apple binaries, disassembly, class-dump or resources was use
 only named and refused, as the leak target of the negative tests: a path outside the root is refused before any open, but a symlink or `..` that starts under the root and leaves it is opened (never mapped) so its real path can be checked.
 
 APSL-2.0 section 2.2(c) notice: `patches/0001-start-glue-without-libsystem.patch` and `patches/0002-confine-loads-to-the-root.patch` modify `src/dyld2.cpp` of `darling-dyld` 94acd892; each patch header carries the SPDX line, what changed and the modification date (2026-12-12).
+
+## Guest dyld, stage 3: lazy binding and the libdyld handshake (`src/startup/mldr-macos/libsystem/libsystem_dyld.c`, `dyld_stub_binder` in `libsystem.s`, `tools/macos-dyld-port/lazy*.{sh,c}`, checked 2026-12-12)
+
+**Licence split, flagged for legal review (this part is not a clean-room derivation).** Our private libSystem is GPL-3.0-only and
+must hold no APSL-2.0 dyld code. The libdyld side that dyld expects (the `__dyld` slot, `_dyld_func_lookup`, `dyld_stub_binder`,
+the helper table, malloc, atexit, exit) is our own code, but it was written after reading the APSL-2.0 darling-dyld headers and
+sources at the pinned SHA, from the interface facts below. No APSL text, comment, label or file was copied, and no APSL object is
+linked into libSystem. Two places follow the APSL source closely and are the ones to review:
+
+- `dyld_stub_binder` (arm64) performs the same operations in the same order as the arm64 block of `dyld_stub_binder.S`:
+  push fp and lr, set fp, reserve a frame, save x0-x7, x8 and q0-q7 in pair order, load the cache and offset from the pushed
+  pair, call the fast stub entry, move the result to x16, restore in the same order, pop the frame and the 16 bytes, `br x16`.
+  The sequence is largely forced by the arm64 calling convention and the stub helper. Differences: our save slots run upward
+  from sp in a 208-byte frame (the APSL block uses 240 bytes, offsets downward from fp), x9 is not saved, the entry is called
+  through a pointer libSystem fills at init, and no APSL label or comment is used.
+- The helper table has the APSL field order and function signatures (a fixed interface), and several member names coincide with
+  the header's where the interface leaves no other natural name (`version`, `malloc`, `free`, `cxa_atexit`, `malloc_size`,
+  `cxa_finalize`, `vm_alloc`, `mmap`, `cxa_finalize_ranges`, and the `{addr, length}` range struct); the others are our names.
+  22 fields: the version word and 21 function or glue pointers. Code, comments and structure around it are ours.
+
+Nothing in `tools/macos-dyld-port/` that enters the dyld binary changed: no new `rt/`, `shim/` or patch file. `lazy.sh` and the
+`lazy_*.c` guests are GPL-3.0-only and end up in no dyld binary.
+
+Interface facts taken, and where they were read (darling-dyld, `src/`):
+
+- Helper table: `struct LibSystemHelpers`, versions 1 to 13, 22 fields in this order: version, acquire/release global lock,
+  dlerror buffer getter, malloc, free, cxa_atexit, shared-cache missing/out-of-date hooks, initializer lock acquire/release,
+  pthread key create/set, malloc_size, pthread getspecific, cxa_finalize, startGlueToCallExit, has-dlerror-buffer, isLaunchdOwned,
+  vm_alloc, mmap, cxa_finalize_ranges (`dyldLibSystemInterface.h`). Registered by calling `__dyld_register_thread_helpers` found
+  through `_dyld_func_lookup` (`dyldAPIs.cpp`, the `dyld_funcs` name table and `registerThreadHelpers`).
+- When dyld considers libSystem initialised: the image at `/usr/lib/libSystem.B.dylib` may run an initializer before
+  `libSystemInitialized` is set, and the flag is set when the helper pointer goes from NULL to non-NULL during an initializer
+  (`ImageLoaderMachO.cpp`, `doModInitFunctions`, both `__mod_init_func` and `__init_offsets`; `doImageInit` for `-init`).
+- The `__DATA,__dyld` section: word 0 is the lazy binder (unused on arm64), word 1 receives dyld's lookup function when the section
+  is larger than 8 bytes; a section larger than 16 bytes makes dyld also read program variables from it. dyld refuses the section in
+  a dylib other than libdyld built against SDK 10.14 or later with minimum OS 10.8 or later, so our libSystem is linked with SDK
+  version 10.13 (`ImageLoaderMachO.cpp`, `setupLazyPointerHandler`, `DATAdyld`).
+- Lazy binding: the linker's stub helper pushes (lazy info offset in x16, image cache in x17) as [sp] and [sp+8] and enters
+  `dyld_stub_binder`; dyld's `__dyld_fast_stub_entry(cache, offset)` returns the target; the binder keeps the argument registers,
+  drops the 16 bytes and jumps (`dyld_stub_binder.S`, arm64 block; the stub helper's `stp x16, x17, [sp, #-16]!` was also seen in
+  `llvm-objdump -d --section=__stub_helper` of our own test guests).
+- `startGlueToCallExit` is the address main (LC_MAIN) returns into, with main's status in x0 (`dyld2.cpp`, uses of `startGlue`).
+  dyld registers its static-terminator runner with the helper `cxa_atexit` (dso and argument NULL) after the initializers
+  (`dyld2.cpp`, `initializeMainExecutable`).
+- `dyld_func_lookup` fills only names listed in dyld's own table; a missing lazy symbol is reported by dyld itself
+  (`ImageLoaderMachOCompressed.cpp`, `doBindFastLazySymbol`): `Symbol not found` and an abort, tested.
+
+Not used: any Apple binary, disassembly, class-dump, resource, or libdyld/libSystem source other than the APSL headers and sources
+named above (read only). Behaviour was checked by black-box runs of our own guests.
