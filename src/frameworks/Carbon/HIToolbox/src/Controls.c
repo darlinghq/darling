@@ -1757,6 +1757,18 @@ static ControlRef embeddingRoot(WindowRef window)
 }
 
 #ifndef __LP64__
+// KillControls: disposes of every control that belongs to the window (Inside Macintosh: Macintosh Toolbox Essentials, Control
+// Manager, "KillControls"). The window's controls are the ones in its embedding view and their descendants.
+void KillControls(WindowRef theWindow)
+{
+	ControlRef container = IsValidWindowPtr(theWindow) ? embeddingRoot(theWindow) : NULL;
+
+	while (container && container->lastChild)
+		disposeOne(container->lastChild);
+}
+#endif
+
+#ifndef __LP64__
 OSStatus AutoEmbedControl(ControlRef inControl, WindowRef inWindow)
 {
 	if (!isControl(inControl))
