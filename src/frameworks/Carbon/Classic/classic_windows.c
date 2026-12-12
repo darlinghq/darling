@@ -79,8 +79,13 @@ static void *as_storage(void *window)
 	return s ? s : window;
 }
 
+static const struct classic_glue_env *wdef_env;
+
 static bool set_port_bits(void *window, uint32_t base, uint16_t row_bytes, const int16_t *bounds)
 {
+	/* the flag bits of the high byte of a 24-bit program's address are not part of it (see cg_ptr) */
+	if (wdef_env && wdef_env->addr_mask)
+		base &= wdef_env->addr_mask;
 	return base != 0 && row_bytes != 0 && (row_bytes & 0xC000u) == 0
 		&& _QDPortSetBitMap(window, (char *)(uintptr_t)base, (int16_t)row_bytes, bounds);
 }

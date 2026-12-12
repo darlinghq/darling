@@ -194,6 +194,9 @@ void classic_SetPortBits(void *bitmap)
 	if (!bm)
 		return;
 	base = classic_get32(bm);
+	/* a program of 24-bit addressing may pass the baseAddr of a locked handle's dereference: the flag bits of its high byte are not an address */
+	if (gp->env->addr_mask)
+		base &= gp->env->addr_mask;
 	row_bytes = classic_get16(bm + 4);
 	bounds = classic_gp_get_rect(bm + 6);
 	/* the high bit of rowBytes marks a PixMap; the BitMap of this trap has it clear, and 0x7FFF is the most a row can hold */
