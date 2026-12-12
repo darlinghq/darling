@@ -84,11 +84,12 @@ check_all() { # root: the positive suite against one libSystem root; nonzero on 
 	same "$root" "malloc stress" malloc_stress || return 1
 	same "$root" "libc misc" libc_misc "$W" first || return 1
 	same "$root" "strerror table (own wording, kept conventional texts)" strerr_probe "$HERE/libc/strerror_kept.tsv" || return 1
-	while IFS="$(printf '\t')" read -r n txt; do # the documented list and the kept-texts file name the same entries
-		grep -qF "; $n E" "$HERE/../PROVENANCE.md" || grep -qF ": $n E" "$HERE/../PROVENANCE.md" || { echo "strerror kept $n is not in PROVENANCE.md"; return 1; }
-		grep -qF "\"$txt\"" "$HERE/../PROVENANCE.md" || { echo "strerror kept text for $n is not in PROVENANCE.md"; return 1; }
+	while IFS="$(printf '\t')" read -r n txt; do # every kept row is in the documented table, with its text
+		grep -qF "| $n | E" "$HERE/../PROVENANCE.md" && grep -qF "| $txt |" "$HERE/../PROVENANCE.md" || { echo "strerror kept $n is not in PROVENANCE.md"; return 1; }
 	done < "$HERE/libc/strerror_kept.tsv"
-	grep -q "^entries 108 distinct, kept 56, unknown format ok, status 0$" "$D/ours.out" || { echo "strerror table checks: $(cat "$D/ours.out")"; return 1; }
+	grep -q "^entries 108 distinct, kept 27, unknown format ok, status 0$" "$D/ours.out" || { echo "strerror table checks: $(cat "$D/ours.out")"; return 1; }
+	run_ours "$root" strerr_probe "$HERE/libc/strerror_kept.tsv" "$HERE/libc/strerror_own.tsv" # our golden wording: ours only, never the host
+	grep -q "^own 81 status 0$" "$D/ours.out" || { echo "strerror own wording differs from strerror_own.tsv: $(cat "$D/ours.out")"; return 1; }
 	same "$root" "libc misc, exit status 9" libc_misc "$W" first second || return 1
 	# a pseudo terminal: isatty, the line buffering of stdout and the order against direct writes, byte for byte
 	local pr po
@@ -192,6 +193,10 @@ mutate strerror_dropped ours libc/glue/strerror.c 's/\[6\] = "[^"]*"/[6] = ""/'
 mutate strerror_repeated ours libc/glue/strerror.c 's/\[15\] = "[^"]*"/[15] = "Device not present"/'
 mutate strerror_kept_changed ours libc/glue/strerror.c 's/"Permission denied"/"Access refused"/'
 mutate strerror_last_missing ours libc/glue/strerror.c 's/^\t\[107\] = .*$//'
+mutate strerror_swap_own_6_15 ours libc/glue/strerror.c 's/\[6\] = "Device not present"/[6] = "Not a block device"/;s/\[15\] = "Not a block device"/[15] = "Device not present"/'
+mutate strerror_swap_own_67_68 ours libc/glue/strerror.c 's/\[67\] = "Process limit reached"/[67] = "User limit reached"/;s/\[68\] = "User limit reached"/[68] = "Process limit reached"/'
+mutate strerror_own_49_changed ours libc/glue/strerror.c 's/\[49\] = "Address not available"/[49] = "Address unavailable"/'
+mutate strerror_own_0_changed ours libc/glue/strerror.c 's/\[0\] = "No error"/[0] = "Success"/'
 mutate strerror_unknown_format ours libc/glue/strerror.c 's/"Unknown error: %d"/"Unknown error %d"/'
 mutate longjmp_zero ours libc/glue/setjmp.s 's/^\tcsinc w0, w1, wzr, ne.*$/\tmov w0, w1/'
 echo "libc PASS"

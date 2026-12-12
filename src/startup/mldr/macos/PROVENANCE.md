@@ -121,21 +121,48 @@ Findings on the pin (checked by running guests, `src/startup/mldr/emu/fex/macos/
 ## strerror
 
 `glue/strerror.c` is our own table for the Darwin errno numbers 0 to 107 (108 entries, numbering from the public BSD errno values), and `Unknown error: N` for
-any other number. The earlier table, which copied the host's texts, is gone from the tree. The new wording was written from the meaning of each errno (POSIX and
-the socket, NFS, RPC and stream interfaces) and was not chosen by looking at the host's texts; no Apple source, binary or header text is used. The 52 entries that
-are not in the list below are our own phrasing and are not meant to match the platform's.
+any other number. The earlier table, which copied the host's texts, is gone from the tree. The new wording was written after that table had been seen and then
+varied; a second pass rewrote the entries that stayed close to it from the meaning of each errno (POSIX and the socket, NFS, RPC and stream interfaces). No
+Apple source, binary or header text is used. The own entries are not meant to match the platform's.
 
-The following 56 entries keep the conventional phrase. These phrases are the shared POSIX vocabulary of every C library, and software matches or quotes them
-(configure scripts and shell tests grep them, tools print them for users, documentation shows them), so a different wording would break those consumers.
-`libc/strerror_kept.tsv` holds the same list; `libc.sh` checks that `strerror` returns exactly these texts and that each line of the list is in this file.
+27 entries keep the conventional phrase, because a named program prints or matches that exact string. `libc/strerror_kept.tsv` holds the same list;
+`libc.sh` checks that `strerror` returns exactly these texts and that every row is in this file. The other 81 entries (including 0, "No error") are our own
+wording, recorded as a golden list in `libc/strerror_own.tsv` that is compared only against our own table, never the host.
 
-- Filesystem and process errors that autoconf `configure` scripts, shell test suites, `make`, git, rsync, tar and the coreutils print or match: 1 EPERM "Operation not permitted"; 2 ENOENT "No such file or directory"; 3 ESRCH "No such process"; 4 EINTR "Interrupted system call"; 5 EIO "Input/output error"; 7 E2BIG "Argument list too long"; 8 ENOEXEC "Exec format error"; 9 EBADF "Bad file descriptor"; 10 ECHILD "No child processes"; 11 EDEADLK "Resource deadlock avoided"; 12 ENOMEM "Cannot allocate memory"; 13 EACCES "Permission denied"; 14 EFAULT "Bad address"; 17 EEXIST "File exists"; 18 EXDEV "Cross-device link"; 20 ENOTDIR "Not a directory"; 21 EISDIR "Is a directory"; 22 EINVAL "Invalid argument"; 23 ENFILE "Too many open files in system"; 24 EMFILE "Too many open files"; 25 ENOTTY "Inappropriate ioctl for device"; 26 ETXTBSY "Text file busy"; 27 EFBIG "File too large"; 28 ENOSPC "No space left on device"; 29 ESPIPE "Illegal seek"; 30 EROFS "Read-only file system"; 31 EMLINK "Too many links"; 32 EPIPE "Broken pipe"; 33 EDOM "Numerical argument out of domain"; 34 ERANGE "Result too large"; 62 ELOOP "Too many levels of symbolic links"; 63 ENAMETOOLONG "File name too long"; 66 ENOTEMPTY "Directory not empty"; 77 ENOLCK "No locks available"; 78 ENOSYS "Function not implemented"; 84 EOVERFLOW "Value too large to be stored in data type"; 89 ECANCELED "Operation canceled"; 92 EILSEQ "Illegal byte sequence".
-- Non-blocking and socket errors that ssh, curl, scp, node, python and perl report to users and that their tests and docs quote: 35 EAGAIN "Resource temporarily unavailable"; 36 EINPROGRESS "Operation now in progress"; 37 EALREADY "Operation already in progress"; 38 ENOTSOCK "Socket operation on non-socket"; 40 EMSGSIZE "Message too long"; 45 ENOTSUP "Operation not supported"; 48 EADDRINUSE "Address already in use"; 50 ENETDOWN "Network is down"; 51 ENETUNREACH "Network is unreachable"; 54 ECONNRESET "Connection reset by peer"; 55 ENOBUFS "No buffer space available"; 56 EISCONN "Socket is already connected"; 57 ENOTCONN "Socket is not connected"; 60 ETIMEDOUT "Operation timed out"; 61 ECONNREFUSED "Connection refused"; 64 EHOSTDOWN "Host is down"; 65 EHOSTUNREACH "No route to host"; 70 ESTALE "Stale NFS file handle".
+| errno | name | text | consumer (tool and where it prints or matches it) |
+|---|---|---|---|
+| 1 | EPERM | Operation not permitted | BSD `chown`, `chflags`, `rm` and `ln` on protected paths; installers and Homebrew scripts print or grep it |
+| 2 | ENOENT | No such file or directory | autoconf `configure` and libtool, GNU make, ssh (missing key or config file), git |
+| 3 | ESRCH | No such process | bash `kill` builtin (`kill: (PID) - No such process`), matched by service stop scripts |
+| 5 | EIO | Input/output error | `cp`, `tar` and `rsync` on failed reads; backup scripts grep it |
+| 7 | E2BIG | Argument list too long | bash and make (`/bin/ls: Argument list too long`), the failure `xargs` exists to avoid |
+| 8 | ENOEXEC | Exec format error | bash (`cannot execute binary file: Exec format error`) and make, for a script without a `#!` line |
+| 9 | EBADF | Bad file descriptor | bash redirections (`5: Bad file descriptor`) and Python `OSError: [Errno 9] Bad file descriptor`, matched in their test suites |
+| 12 | ENOMEM | Cannot allocate memory | bash and make (`fork: Cannot allocate memory`), matched by CI log monitors |
+| 13 | EACCES | Permission denied | ssh, scp and git (`Permission denied`), autoconf `configure` output |
+| 17 | EEXIST | File exists | `mkdir`, `ln` and git (`File exists`), tested for in install scripts |
+| 20 | ENOTDIR | Not a directory | bash `cd` (`cd: x: Not a directory`) and `tar` |
+| 21 | EISDIR | Is a directory | `cat` and `grep` (`grep: dir: Is a directory`), matched in shell scripts |
+| 22 | EINVAL | Invalid argument | Python `OSError: [Errno 22] Invalid argument`, matched in its test suite; `ln`, `mount` |
+| 24 | EMFILE | Too many open files | Python `OSError: [Errno 24] Too many open files`; nginx and redis error logs |
+| 25 | ENOTTY | Inappropriate ioctl for device | bash startup (`cannot set terminal process group ... Inappropriate ioctl for device`), ssh and git without a terminal |
+| 28 | ENOSPC | No space left on device | git (`write error: No space left on device`), Python, docker build logs |
+| 30 | EROFS | Read-only file system | installers and Homebrew on the read-only system volume, `touch` and `mkdir` under `/usr` |
+| 32 | EPIPE | Broken pipe | Python `BrokenPipeError: [Errno 32] Broken pipe`; shell pipelines ending in `head` |
+| 35 | EAGAIN | Resource temporarily unavailable | bash and zsh `fork: Resource temporarily unavailable` at the process limit |
+| 54 | ECONNRESET | Connection reset by peer | curl (`Recv failure: Connection reset by peer`) and ssh |
+| 60 | ETIMEDOUT | Operation timed out | ssh (`connect to host ... Operation timed out`) and Python `TimeoutError: [Errno 60]` |
+| 61 | ECONNREFUSED | Connection refused | curl, ssh and `nc` (`Connection refused`) |
+| 62 | ELOOP | Too many levels of symbolic links | `ls`, `find` and `readlink` (`Too many levels of symbolic links`) |
+| 63 | ENAMETOOLONG | File name too long | git (`unable to create file ...: File name too long`) and `tar` |
+| 65 | EHOSTUNREACH | No route to host | ssh (`connect to host ...: No route to host`) and `ping` |
+| 66 | ENOTEMPTY | Directory not empty | `rmdir`, `mv` and git checkout (`Directory not empty`) |
+| 92 | EILSEQ | Illegal byte sequence | `tr` and `awk` on invalid input (`Illegal byte sequence`), matched in locale-handling scripts |
 
-All other entries, including 0 ("No error"), are our own short wording. The tests do not assert the own wording against the host: `libc/strerr_probe.c` asserts
-108 non-empty and pairwise distinct entries, the 56 kept texts, the `Unknown error: N` format and the host-equal output of its checks, and `libc.sh` mutates the
-table (a dropped, a repeated and a changed entry, a missing last entry, a changed unknown format) and requires each mutation to fail the suite.
-`strerror_r` is not part of the private libSystem yet, so nothing tests it.
+Behaviour notes: `strerror(0)` is "No error" (the host's text differs); an unknown number is formatted into one static buffer, so it is not thread-safe and the
+next call overwrites it; `strerror_r` does not exist in the private libSystem, so nothing tests it. `libc/strerr_probe.c` asserts 108 non-empty, distinct entries,
+the kept texts, the golden own texts and the `Unknown error: N` format; `libc.sh` mutates the table (dropped, repeated, changed, swapped and missing entries, the
+unknown format) and requires each mutation to fail.
 
 No Apple Libc, libmalloc, xnu or SDK header text is used: the guest-facing headers are our own text, and the build compiles
 with `-nostdinc` against musl's headers plus our `libc/shim` (never the Xcode SDK). The test programs under

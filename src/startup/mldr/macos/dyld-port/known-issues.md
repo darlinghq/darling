@@ -82,7 +82,7 @@ defaults and the host libSystem are the D0 reference (stdout, stderr and exit st
 - **Floating point**: printf and strtod work (musl's, with `long double` = double as on arm64 Darwin); `math.h` is not exported (only the few helpers
   printf needs, unexported). `%a` is musl's format. `printf("%Lf")` takes a 64-bit long double like the platform's.
 - **Locale and wide characters**: C locale only, `MB_CUR_MAX` is 4 (UTF-8), `setlocale`, `wchar` functions, `iconv`, `wprintf` and `scanf`/`sscanf`
-  are absent; `isalpha(200)` is 0. `strerror` covers errno 0 to 107 in our own wording, with the common POSIX phrases kept for 56 of them (`glue/strerror.c`, `libc/strerror_kept.tsv`); the other texts differ from the platform's by design.
+  are absent; `isalpha(200)` is 0. `strerror` covers errno 0 to 107 in our own wording, with the conventional phrase kept for 27 of them (`glue/strerror.c`, `libc/strerror_kept.tsv`); the other texts differ from the platform's by design (`strerror(0)` is "No error"). The unknown-number buffer is static and not thread-safe, and `strerror_r` does not exist.
 - **stdio buffering**: musl's policy: stdout is line buffered only when `isatty(1)` at startup, otherwise fully buffered (1024 bytes, `BUFSIZ`), stderr unbuffered, stdin
   buffered; `exit` flushes after the `atexit` handlers, `_exit` and `abort` do not (same as the platform). `fflush(NULL)` walks only streams opened with `fopen`/`fdopen` plus the three standard streams.
 - **malloc is not thread-safe, never coalesces or splits and never returns small blocks to the system**: a freed block goes back to its size class (quarter-octave
