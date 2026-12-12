@@ -414,10 +414,71 @@ static void pattern_pixel(struct QDPort *p, int x, int y, const QDPattern *pat, 
 // A source transfer mode given to PenMode draws as the pattern mode of the same operation.
 #define PENMODE(p) ((p)->penMode < kPatCopy ? ((p)->penMode & 7) + kPatCopy : (p)->penMode)
 
+// The rectangle a region is when it is one (a NULL region is the whole plane), for the fills that can go by rows.
+static Boolean region_as_rect(RgnHandle rgn, Rect *out)
+{
+	if (rgn == NULL) {
+		SetRect(out, -32767, -32767, 32767, 32767);
+		return true;
+	}
+	if (*rgn == NULL || (*rgn)->rgnSize != 10)
+		return false;
+	*out = (*rgn)->rgnBBox;
+	return true;
+}
+
+// A fill with a solid pattern (every row all ones or all zeros) that copies the pattern, in a port whose pixels are whole bytes and whose
+// visible and clip regions are rectangles: the pixel value is worked out once and written along each row. The same pixels as the
+// per-pixel path below gives (that path is also the one for patterns, other modes, pixel patterns and regions of several rectangles).
+static Boolean fill_solid_rows(struct QDPort *p, const Rect *area, const QDPattern *pat, short mode, RGBColor fg, RGBColor bg)
+{
+	Rect vis, clip, part;
+	unsigned bytes = p->pixMap.pixelSize / 8;
+
+	if (gPix || (mode & 3) != 0 || mode < kPatCopy || mode > kNotPatBic || p->pixMap.pixelSize < 8 || p->pixels == NULL)
+		return false;
+	for (int i = 1; i < 8; i++)
+		if (pat->pat[i] != pat->pat[0])
+			return false;
+	if (pat->pat[0] != 0x00 && pat->pat[0] != 0xFF)
+		return false;
+	if (!region_as_rect(p->visRgn, &vis))
+		return false;
+	if (p->clipRgn == NULL)
+		SetRect(&clip, -32767, -32767, 32767, 32767);
+	else if (p->clipIsRect)
+		clip = p->clipRect;
+	else if (!region_as_rect(p->clipRgn, &clip))
+		return false;
+	if (!SectRect(area, &vis, &part) || !SectRect(&part, &clip, &part))
+		return true; // nothing of the fill is visible
+	Boolean bit = pat->pat[0] == 0xFF;
+	if (mode & 4)
+		bit = !bit;
+	uint8_t pixel[4];
+	store(p, pixel, 0, bit ? fg : bg);
+	int shift;
+	uint8_t *row = pixel_at(p, part.left, part.top, &shift);
+	if (row == NULL)
+		return true;
+	size_t width = (size_t) (part.right - part.left);
+	for (int y = part.top; y < part.bottom; y++, row += p->rowBytes) {
+		uint8_t *at = row;
+		if (bytes == 1)
+			memset(at, pixel[0], width);
+		else
+			for (size_t x = 0; x < width; x++, at += bytes)
+				memcpy(at, pixel, bytes);
+	}
+	return true;
+}
+
 static void fill_rect(struct QDPort *p, const Rect *r, const QDPattern *pat, short mode, RGBColor fg, RGBColor bg)
 {
 	Rect area;
 	if (r == NULL || !SectRect(r, &p->pixMap.bounds, &area))
+		return;
+	if (fill_solid_rows(p, &area, pat, mode, fg, bg))
 		return;
 	for (int y = area.top; y < area.bottom; y++)
 		for (int x = area.left; x < area.right; x++)
