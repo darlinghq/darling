@@ -233,7 +233,14 @@ int16_t cfm_get_mem_fragment(struct cfm_fragments *f, const uint8_t *memory, uin
 	memcpy(container, memory, length);
 	if (cfm_prepare_library(container, length, host, frag, &err) != CFM_OK) {
 		free(frag);
-		result = err.status == CFM_ERR_PEF && err.pef != PEF_ERR_SECTION_CONTENTS_BOUNDS ? CFM_FRAG_FORMAT : CFM_FRAG_LIB_CONN;
+		/* an import that is not found is the library or the symbol that is missing (cfragNoLibraryErr, cfragNoSymbolErr: Mac OS Runtime
+		   Architectures, "Code Fragment Manager Reference"); a container libpef refuses is a format error */
+		if (err.miss.reason == CFM_MISS_LIBRARY)
+			result = CFM_FRAG_NO_LIBRARY;
+		else if (err.miss.reason == CFM_MISS_SYMBOL)
+			result = CFM_FRAG_NO_SYMBOL;
+		else
+			result = err.status == CFM_ERR_PEF && err.pef != PEF_ERR_SECTION_CONTENTS_BOUNDS ? CFM_FRAG_FORMAT : CFM_FRAG_LIB_CONN;
 		goto out;
 	}
 	if ((c = add_connection(f, name)) == NULL) {

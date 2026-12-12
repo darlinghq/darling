@@ -213,6 +213,9 @@ static void test_failures(void)
 	h = host_of(&fk);
 	cfm_fragments_init(&fr, &h);
 	memset(junk, 0x41, sizeof junk);
+	len = fixture_build("missing-lib", file, sizeof file);
+	CHECK("an import of a library that is not there is cfragNoLibraryErr", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib", CFM_LOAD_REFERENCE, &c,
+		&main_at) == CFM_FRAG_NO_LIBRARY && fr.count == 0);
 	CHECK("bytes that are not a container are the format error", cfm_get_mem_fragment(&fr, junk, sizeof junk, "Junk", CFM_LOAD_REFERENCE, &c,
 		&main_at) == CFM_FRAG_FORMAT && fr.count == 0);
 	cfm_fragments_destroy(&fr);
