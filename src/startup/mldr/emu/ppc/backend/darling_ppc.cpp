@@ -24,10 +24,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "darling_ppc_common.h"
 
 #include <algorithm>
-#include <cerrno>
 #include <csignal>
-#include <cstdio>
-#include <cstdlib>
 #include <memory>
 #include <mutex>
 
@@ -52,23 +49,9 @@ thread_local std::unique_ptr<PowerPC::CPUContext> t_context;
 // dlopen'ed and the default TLS model could call malloc, so this one is initial-exec.
 __attribute__((tls_model("initial-exec"))) thread_local Interpreter* t_interrupt_target = nullptr;
 
-// Dolphin interprets a block's first N runs before translating it (default 3), so a guest that runs a block once
-// never executes JIT code. DARLING_PPC_INTERPRETED_HITS overrides it (the jit tests use 0). Mirrors the macOS copy in
-// src/startup/mldr-macos/emu/ppc/darwin_ppc.cpp (DARWIN_PPC_INTERPRETED_HITS); keep the two in step.
-void ApplyInterpretedHitsOverride()
+void ApplyInterpretedHits()
 {
-	const char* hits = getenv("DARLING_PPC_INTERPRETED_HITS");
-	if (hits == nullptr)
-		return;
-	char* end = nullptr;
-	errno = 0;
-	const unsigned long value = strtoul(hits, &end, 10);
-	if (*hits == '\0' || *end != '\0' || errno != 0 || value > UINT32_MAX ||
-		!PowerPC::CPUContext::SetDefaultInterpretedHits(static_cast<u32>(value)))
-	{
-		fprintf(stderr, "darling_ppc: DARLING_PPC_INTERPRETED_HITS=\"%s\" is not a valid hit count\n", hits);
-		exit(70);
-	}
+	ApplyInterpretedHitsOverride("DARLING_PPC_INTERPRETED_HITS", "darling_ppc");
 }
 
 PowerPC::CPUContext& ThisThreadContext()
@@ -76,7 +59,7 @@ PowerPC::CPUContext& ThisThreadContext()
 	if (!t_context)
 	{
 		static std::once_flag hits_once;
-		std::call_once(hits_once, ApplyInterpretedHitsOverride);
+		std::call_once(hits_once, ApplyInterpretedHits);
 		t_context = std::make_unique<PowerPC::CPUContext>(uintptr_t{0}, PowerPC::SelectCore());
 		t_interrupt_target = &t_context->GetInterpreter();
 	}
