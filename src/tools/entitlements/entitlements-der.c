@@ -120,6 +120,10 @@ static int encode_dictionary(const struct ent_value* value, unsigned depth, stru
 	for (size_t i = 0; i < value->count; ++i) {
 		struct buffer entry = { 0 };
 
+		if (!sorted[i]->key[0]) {
+			*error = "a dictionary has an empty key";
+			goto done;
+		}
 		if (i && strcmp(sorted[i - 1]->key, sorted[i]->key) == 0) {
 			*error = "a dictionary has a duplicate key";
 			goto done;

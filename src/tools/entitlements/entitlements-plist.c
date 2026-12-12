@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "entitlements-plist.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -29,9 +30,9 @@ static char* copy_utf8(CFStringRef string, const char** error) {
 	return copy;
 }
 
-static int convert(CFTypeRef plist, struct ent_value* out, const char** error);
+static int convert(CFTypeRef plist, bool convert_reals, struct ent_value* out, const char** error);
 
-static int convert_array(CFArrayRef array, struct ent_value* out, const char** error) {
+static int convert_array(CFArrayRef array, bool convert_reals, struct ent_value* out, const char** error) {
 	CFIndex count = CFArrayGetCount(array);
 
 	/* zeroed, so that a failure part way through can be released */
@@ -43,14 +44,14 @@ static int convert_array(CFArrayRef array, struct ent_value* out, const char** e
 	}
 	out->count = (size_t)count;
 	for (CFIndex i = 0; i < count; ++i) {
-		if (convert(CFArrayGetValueAtIndex(array, i), &out->elements[i], error)) {
+		if (convert(CFArrayGetValueAtIndex(array, i), convert_reals, &out->elements[i], error)) {
 			return -1;
 		}
 	}
 	return 0;
 }
 
-static int convert_dictionary(CFDictionaryRef dictionary, struct ent_value* out, const char** error) {
+static int convert_dictionary(CFDictionaryRef dictionary, bool convert_reals, struct ent_value* out, const char** error) {
 	CFIndex count = CFDictionaryGetCount(dictionary);
 	const void** keys = malloc(((size_t)count ? (size_t)count : 1) * sizeof(*keys));
 	const void** values = malloc(((size_t)count ? (size_t)count : 1) * sizeof(*values));
@@ -71,7 +72,7 @@ static int convert_dictionary(CFDictionaryRef dictionary, struct ent_value* out,
 			goto done;
 		}
 		out->members[i].key = copy_utf8(keys[i], error);
-		if (!out->members[i].key || convert(values[i], &out->members[i].value, error)) {
+		if (!out->members[i].key || convert(values[i], convert_reals, &out->members[i].value, error)) {
 			goto done;
 		}
 	}
@@ -83,7 +84,7 @@ done:
 	return result;
 }
 
-static int convert(CFTypeRef plist, struct ent_value* out, const char** error) {
+static int convert(CFTypeRef plist, bool convert_reals, struct ent_value* out, const char** error) {
 	CFTypeID type = CFGetTypeID(plist);
 
 	if (type == CFBooleanGetTypeID()) {
@@ -92,11 +93,36 @@ static int convert(CFTypeRef plist, struct ent_value* out, const char** error) {
 		return 0;
 	}
 	if (type == CFNumberGetTypeID()) {
-		if (CFNumberIsFloatType(plist)) {
-			*error = "a real value cannot be encoded";
-			return -1;
-		}
 		out->kind = ENT_INT;
+		if (CFNumberIsFloatType(plist)) {
+			if (!convert_reals) {
+				*error = "a real value cannot be encoded";
+				return -1;
+			}
+			double real;
+			if (!CFNumberGetValue(plist, kCFNumberDoubleType, &real)) {
+				*error = "a real value cannot be converted to double";
+				return -1;
+			}
+			// QUIRK: derq coerces reals to integers and clamps finite overflow.
+			// macOS 26.7.3 Intel returns INT64_MIN for nonfinite values in the
+			// derq probe. macOS 27.0.1 arm64 returns zero for NaN and clamps infinity.
+#if defined(__i386__) || defined(__x86_64__)
+			if (!isfinite(real)) {
+				out->integer = INT64_MIN;
+				return 0;
+			}
+#endif
+			if (isnan(real))
+				out->integer = 0;
+			else if (real >= 0x1p63)
+				out->integer = INT64_MAX;
+			else if (real <= -0x1p63)
+				out->integer = INT64_MIN;
+			else
+				out->integer = (int64_t)real;
+			return 0;
+		}
 		if (!CFNumberGetValue(plist, kCFNumberSInt64Type, &out->integer)) {
 			*error = "an integer is outside the 64-bit range";
 			return -1;
@@ -125,18 +151,18 @@ static int convert(CFTypeRef plist, struct ent_value* out, const char** error) {
 		return out->string ? 0 : -1;
 	}
 	if (type == CFArrayGetTypeID()) {
-		return convert_array(plist, out, error);
+		return convert_array(plist, convert_reals, out, error);
 	}
 	if (type == CFDictionaryGetTypeID()) {
-		return convert_dictionary(plist, out, error);
+		return convert_dictionary(plist, convert_reals, out, error);
 	}
 	*error = "only booleans, integers, strings, arrays and dictionaries can be encoded";
 	return -1;
 }
 
-int ent_value_from_plist(CFPropertyListRef plist, struct ent_value* out, const char** error) {
+int ent_value_from_plist(CFPropertyListRef plist, bool convert_reals, struct ent_value* out, const char** error) {
 	memset(out, 0, sizeof(*out));
-	if (convert(plist, out, error)) {
+	if (convert(plist, convert_reals, out, error)) {
 		ent_value_free(out);
 		return -1;
 	}

@@ -291,6 +291,10 @@ static void test_errors(void) {
 	struct ent_value root = dict(twice, 2);
 	expect_failure("duplicate key", &root, "duplicate");
 
+	struct ent_member empty_key[] = { { "", boolean(true) } };
+	root = dict(empty_key, 1);
+	expect_failure("empty key", &root, "empty key");
+
 	root = boolean(true);
 	expect_failure("top level is not a dictionary", &root, "dictionary");
 	root = array(NULL, 0);
