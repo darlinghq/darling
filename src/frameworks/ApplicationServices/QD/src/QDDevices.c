@@ -219,6 +219,73 @@ GDHandle GetMaxDevice(const Rect *globalRect)
 	return handleOf(found);
 }
 
+DeviceLoopDrawingUPP NewDeviceLoopDrawingUPP(DeviceLoopDrawingProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+void DisposeDeviceLoopDrawingUPP(DeviceLoopDrawingUPP userUPP)
+{
+	(void) userUPP;
+}
+
+void InvokeDeviceLoopDrawingUPP(short depth, short deviceFlags, GDHandle targetDevice, long userData, DeviceLoopDrawingUPP userUPP)
+{
+	if (userUPP)
+		userUPP(depth, deviceFlags, targetDevice, userData);
+}
+
+// DeviceLoop (Inside Macintosh: Imaging With QuickDraw, "Drawing in Multiple Devices"): the region is in the local coordinates of the
+// current port. For each screen device that it touches, the current device is the device, the clip region is the region's part on
+// the device, and the drawing procedure is called with the device's depth, its attribute flags (the bits TestDeviceAttribute asks
+// for) and the device. The port's clip region and the current device are what they were before when it returns. Every device gets
+// its own call, which is within what the book allows for a program that does not give singleDevices.
+// GUESS: the flags passed to the procedure are the gdFlags of the device; the book names the color bit (bit 0) only.
+void DeviceLoop(RgnHandle drawingRgn, DeviceLoopDrawingUPP drawingProc, long userData, DeviceLoopFlags flags)
+{
+	GrafPtr port;
+	GDHandle saved = GetGDevice();
+	RgnHandle savedClip = NULL, clip, part;
+	Point origin = { 0, 0 };
+
+	GetPort(&port);
+	if (!drawingRgn || !drawingProc)
+		return;
+	clip = NewRgn();
+	part = NewRgn();
+	// a program that has no port yet (before it opens a window) gets the procedure called without a clip to cut
+	if (port) {
+		savedClip = NewRgn();
+		GetClip(savedClip);
+		LocalToGlobal(&origin);
+	}
+	for (GDHandle gd = GetDeviceList(); gd; gd = GetNextDevice(gd)) {
+		Rect local = (*gd)->gdRect;
+
+		// the device rectangle is global; the region and the clip are local to the port
+		OffsetRect(&local, (short) -origin.h, (short) -origin.v);
+		RectRgn(part, &local);
+		SectRgn(drawingRgn, part, clip);
+		if (EmptyRgn(clip) && !(flags & allDevices))
+			continue;
+		if (port) {
+			SectRgn(clip, savedClip, clip);
+			SetClip(clip);
+		}
+		SetGDevice(gd);
+		InvokeDeviceLoopDrawingUPP((*(*gd)->gdPMap)->pixelSize, (*gd)->gdFlags, gd, userData, drawingProc);
+		if (port)
+			SetClip(savedClip);
+	}
+	SetGDevice(saved);
+	if (port) {
+		SetClip(savedClip);
+		DisposeRgn(savedClip);
+	}
+	DisposeRgn(part);
+	DisposeRgn(clip);
+}
+
 CGDirectDisplayID QDGetCGDirectDisplayID(GDHandle gdh)
 {
 	struct QDDevice *d = recordOf(gdh);

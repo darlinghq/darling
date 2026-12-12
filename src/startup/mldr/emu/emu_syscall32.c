@@ -1930,10 +1930,14 @@ static long socket_msg(int receive, const uint32_t a[3])
 // The socket options whose argument has the same layout on both ABIs (an int, a linger, a ucred, a name): the
 // ones a guest uses are passed on. Any other option (SO_ATTACH_FILTER holds a pointer, MCAST_JOIN_GROUP has padding,
 // SO_RCVTIMEO and SO_SNDTIMEO a timeval) would reach the kernel in the wrong layout, so it is -ENOSYS with a message.
+// TCP_INFO (11) is on the TCP list: struct tcp_info is made of fixed-width fields, the kernel writes it the same way
+// for a 32-bit and a 64-bit caller (every 64-bit member lies at an offset that is a multiple of 8, so the i386
+// layout has no padding either), and the structure stays in the little-endian order the guest's libsystem_kernel
+// expects of every structure (PowerPC guests included). Only getsockopt applies; the kernel refuses a setsockopt.
 static int sockopt_translated(int32_t level, uint32_t name)
 {
 	static const uint8_t sol_socket[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19, 25, 29, 30, 32, 33, 34, 36, 38, 39 };
-	static const uint8_t tcp[] = { 1, 2, 3, 4, 5, 6, 12, 18 };
+	static const uint8_t tcp[] = { 1, 2, 3, 4, 5, 6, 11, 12, 18 };
 	static const uint8_t ip[] = { 1, 2, 33, 34 };
 	static const uint8_t ipv6[] = { 16, 18, 19, 26 };
 	const uint8_t* list = level == SOL_SOCKET ? sol_socket : level == IPPROTO_TCP ? tcp : level == IPPROTO_IP ? ip :
