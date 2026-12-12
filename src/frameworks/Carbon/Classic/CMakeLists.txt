@@ -339,10 +339,10 @@ target_include_directories(test_classic_launch PRIVATE ${CLASSIC_TESTS} ${CLASSI
 target_link_libraries(test_classic_launch PRIVATE ${CLASSIC_CFM_LIB} classic_launch)
 add_test(NAME classic_launch COMMAND test_classic_launch)
 
-# Mixed Mode on the classic image (plan task C6): the RoutineDescriptor parser shared with the PowerPC side
-add_executable(test_classic_mm ${CLASSIC_TESTS}/check_mm.c)
+# Mixed Mode on the classic image (plan task C6): the RoutineDescriptor parser shared with the PowerPC side and the resolver of a UPP
+add_executable(test_classic_mm ${CLASSIC_TESTS}/check_mm.c classic_mm.c)
 target_compile_options(test_classic_mm PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
-target_include_directories(test_classic_mm PRIVATE ${CLASSIC_TESTS} ${CLASSIC_CFM_DIR})
+target_include_directories(test_classic_mm PRIVATE ${CLASSIC_TESTS} ${CLASSIC_CFM_DIR} ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(test_classic_mm PRIVATE ${CLASSIC_CFM_LIB})
 add_test(NAME classic_mm COMMAND test_classic_mm)
 

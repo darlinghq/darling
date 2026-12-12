@@ -1,0 +1,45 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Mixed Mode on the classic image (plan task C6): what a universal procedure pointer (UPP) that a 68k program or Carbon calls
+   stands for. A UPP that does not start with 0xAAFE is a classic 68k pointer and is code (RT 6-5, 6-6). One that does is a
+   RoutineDescriptor (MixedMode.yaml, shared parser cfm_rd_parse); its 68k record's procDescriptor is either classic 68k code
+   or the transition vector of a CFM-68K routine (RT 6-7, 6-8), entered with A1 = vector + 4 and the C convention (RT 2-13,
+   5-4..5-7).
+
+   Which of the two is decided by the registry of the data sections ("worlds") that a loader prepared (GUESS C84): a
+   procDescriptor is a transition vector when it is even, lies inside a registered world and its second long equals that
+   world's A5, the vector lying wholly in that world. With several 68k records (a fat CFM-68K plus classic 68k resource, RT 7-6)
+   the one that is a vector is taken. Pure: memory is read through a callback, so no engine is needed to test it. */
+#ifndef CLASSIC_MM_H
+#define CLASSIC_MM_H
+
+#include <stdint.h>
+
+#include "cfm_mixedmode.h"
+
+enum classic_mm_status {
+	CLASSIC_MM_OK,
+	CLASSIC_MM_ERR_RECORD,         /* starts with 0xAAFE but is not a readable RoutineDescriptor */
+	CLASSIC_MM_ERR_POWERPC,        /* no 68k record: a 68k caller cannot run a PowerPC routine here */
+	CLASSIC_MM_ERR_AMBIGUOUS,      /* several 68k records, not exactly one a CFM-68K vector (the selector-dispatched form): not served */
+	CLASSIC_MM_ERR_HALF_PREPARED,  /* procDescriptor inside a registered world, but the vector does not lie wholly in it, is unreadable or its second long is not that world's A5 */
+};
+
+/* What to run: pc, and for a transition vector A1 = vector + 4 and cframe = 1 (the callee takes the C convention whatever the caller's) */
+struct classic_mm_target {
+	uint32_t pc;
+	uint32_t a1;
+	int cframe;
+};
+
+/* Registers the data section of a prepared CFM-68K fragment: [data_start, data_start + length) with its A5. Zero (and nothing
+   registered) when length is 0, the range wraps past 4 GiB, overlaps a registered world or the table (CLASSIC_MM_MAX_WORLDS) is full. */
+enum { CLASSIC_MM_MAX_WORLDS = 8 };
+int classic_mm_register_world(uint32_t data_start, uint32_t length, uint32_t a5);
+
+/* Resolves upp for a 68k caller (read: guest memory, as cfm_rd_read). CLASSIC_MM_OK fills *out; any other status leaves it alone. */
+enum classic_mm_status classic_mm_resolve(cfm_rd_read read, void *ctx, uint32_t upp, struct classic_mm_target *out);
+
+/* One line for a refusal, to print before the run ends */
+const char *classic_mm_message(enum classic_mm_status status);
+
+#endif

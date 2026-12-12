@@ -95,6 +95,10 @@ struct cfm_rd_record {
 /* Reads size (1, 2 or 4) bytes at addr, big-endian, into *value. Zero when the address cannot be read. */
 typedef int (*cfm_rd_read)(void *ctx, uint32_t addr, unsigned size, uint32_t *value);
 
+/* The record n (from 0) of the RoutineDescriptor at upp, whatever its ISA, in *out: 1; 0 when n is past the last record or the eighth;
+   -1 when upp is not a descriptor (first word not 0xAAFE) or a read fails. */
+int cfm_rd_nth(cfm_rd_read read, void *ctx, uint32_t upp, unsigned n, struct cfm_rd_record *out);
+
 /* Parses the RoutineDescriptor record at upp (its first word is 0xAAFE) and stores in *out the LAST record of the ISA want_isa or, when
    none has it, the FIRST record of a known ISA (kM68kISA or kPowerPCISA); a record of another ISA is skipped. Zero when upp is not a
    record, a read fails or no record has a known ISA. */
