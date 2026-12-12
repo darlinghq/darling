@@ -40,7 +40,17 @@ for g in hello io neg; do
 	ld -e start -pagezero_size 0x4000 -o "$G/$g" "$G/crt.o" "$G/$g.o" "$LIB"
 done
 ld -e start -pagezero_size 0x4000 -o "$G/hello_other" "$G/crt.o" "$G/hello.o" "$L/libother.dylib"
+BSDF=(-DNARROW -DNO_MMAP_SHARED -DNO_BTIME) # the ppc harness has no shared maps and the ppc struct stat no birth time
+"$T-gcc" -c -O1 -w -ffreestanding -fno-builtin -fno-stack-protector -I"$HERE/.." "${BSDF[@]}" -DIMPORT_PTRS -DLIBSYS_PRIVATE "$HERE/../libsystem_bsd.c" -o "$G/bsd.o"
+ld -e start -pagezero_size 0x4000 -o "$G/bsd" "$G/crt.o" "$G/bsd.o" "$LIB"
+clang -arch arm64 -O1 -fno-builtin -w "${BSDF[@]}" -Wl,-e,_main "$HERE/../libsystem_bsd.c" -o "$G/bsd_ref"; codesign -s - -f "$G/bsd_ref" 2> /dev/null
 printf 'file content\n' > "$OUT/in.txt"
+# distinctive stat fields: size 4 GiB + 10 (a sparse file; blocks differ), mtime 2002 < atime 2003 < ctime now, user flag, mode 0640
+printf 'fixture 10' > "$OUT/fx.txt"; truncate -s 4294967306 "$OUT/fx.txt"; chmod 0640 "$OUT/fx.txt"; touch -t 200101020304.05 "$OUT/fx.txt"; touch -m -t 200202030405.06 "$OUT/fx.txt"
+touch -a -t 200303040506.07 "$OUT/fx.txt"; chflags hidden "$OUT/fx.txt"; chgrp "$(id -g)" "$OUT/fx.txt" # a non-zero gid
+bsd_scratch() { rm -rf "$1"; mkdir -p "$1"; (cd "$1" && pwd -P); }
+rr=0; (umask 022; perl -e 'alarm 25; exec @ARGV' "$G/bsd_ref" "$(bsd_scratch "$OUT/bsd_ref.dir")" "$OUT/fx.txt" /dev/null > "$OUT/bsd_ref.out" 2> /dev/null) || rr=$?
+[ "$rr" = 0 ] || fail "bsd reference rc=$rr: $(grep FAIL "$OUT/bsd_ref.out" | head -3 | tr '\n' ' ')"
 python3 -I -c "import sys; open(sys.argv[1], 'wb').write(b'A' * 4096 + b'B' * 4096)" "$OUT/big.bin"
 python3 -I "$HERE/ppcmutate.py" data_ro "$G/neg" "$G/neg_ro"
 
@@ -51,7 +61,7 @@ for f in "$LIB" "$G/hello" "$G/io" "$G/neg"; do
 done
 [ "$(fact "$LIB" filetype)" = 6 ] && [ "$(fact "$LIB" id)" = /usr/lib/libSystem.B.dylib ] && [ -z "$(fact "$LIB" deps)" ] || fail "libSystem: install name or dependencies"
 for g in hello io neg; do [ "$(fact "$G/$g" deps)" = /usr/lib/libSystem.B.dylib ] && [ "$(fact "$G/$g" filetype)" = 2 ] || fail "$g must depend only on /usr/lib/libSystem.B.dylib"; done
-want="___error __exit _close _exit _getpid _lseek _mmap _mprotect _munmap _nanosleep _open _read _write "
+want="___error __exit _access _chdir _close _dup _dup2 _exit _fcntl _fstat _getcwd _getegid _geteuid _getgid _getpid _getppid _gettimeofday _getuid _ioctl _kill _lseek _lstat _mmap _mprotect _munmap _nanosleep _open _openat _pipe _pread _pwrite _read _sched_yield _stat _unlink _write "
 [ "$("$T-nm" -gU "$LIB" | awk '{print $3}' | sort | tr '\n' ' ')" = "$want" ] || { "$T-nm" -gU "$LIB"; fail "export set differs"; }
 [ -z "$("$T-nm" -u "$LIB")" ] || fail "private libSystem has undefined symbols"
 [ "$("$T-dyldinfo" -bind "$G/hello" | grep -c ' libSystem  ')" = 13 ] || fail "hello must bind all 13 exports"
@@ -59,7 +69,7 @@ ops="$("$T-dyldinfo" -opcodes "$G/neg")$("$T-dyldinfo" -opcodes "$LIB")" # the r
 for op in DO_BIND_ULEB_TIMES_SKIPPING_ULEB DO_BIND_ADD_ADDR_IMM_SCALED REBASE_OPCODE_DO_REBASE_IMM_TIMES\(3\) REBASE_OPCODE_DO_REBASE_ADD_ADDR_ULEB; do
 	printf '%s' "$ops" | grep -q "$op" || fail "ld64 did not emit $op: the stream tests would not cover it"
 done
-echo "  ok: ppc big-endian images with LC_DYLD_INFO_ONLY; guests depend only on /usr/lib/libSystem.B.dylib; exactly 13 exports, no imports; runs, skips and scaled gaps in both streams"
+echo "  ok: ppc big-endian images with LC_DYLD_INFO_ONLY; guests depend only on /usr/lib/libSystem.B.dylib; exactly 36 exports, no imports; runs, skips and scaled gaps in both streams"
 
 # run NAME ARGS...: guest under the harness; stdin is in.txt, stdout to $OUT/o.out, stderr to $OUT/o.err, status in $rc
 run() { rc=0; perl -e 'alarm 25; exec @ARGV' "$HOST" --libsystem "$LIB" "$@" > "$OUT/o.out" 2> "$OUT/o.err" < "$OUT/in.txt" || rc=$?; }
@@ -95,6 +105,14 @@ run "$G/io" "$OUT/in.txt" "$OUT/out.txt"
 [ "$(cat "$OUT/o.out")" = "$(printf 'table-0 table-1\nfile content\nio ok')" ] || fail "$core io stdout: $(cat "$OUT/o.out")"
 [ "$(cat "$OUT/out.txt")" = "written by guest" ] && [ "$(stat -f %Lp "$OUT/out.txt")" = 600 ] || fail "$core io output file wrong"
 echo "  ok: io guest exits 0, stdout and the file it wrote are exact"
+
+echo "== BSD calls: libsystem_bsd.c on this libSystem vs the same source on the arm64 host libSystem (stdout, status)"
+um="$(umask)"; umask 022; run "$G/bsd" "$(bsd_scratch "$OUT/bsd_gst.dir")" "$OUT/fx.txt" /dev/null; umask "$um"; cp "$OUT/o.out" "$OUT/bsd_gst.out"
+[ "$rc" = 0 ] || fail "$core bsd guest rc=$rc: $(grep FAIL "$OUT/bsd_gst.out" | head -3 | tr '\n' ' ') $(tail -2 "$OUT/o.err")"
+cmp -s "$OUT/bsd_ref.out" "$OUT/bsd_gst.out" || fail "$core bsd stdout differs: $(diff "$OUT/bsd_ref.out" "$OUT/bsd_gst.out" | head -4 | tr '\n' ' ')"
+! grep -q FAIL "$OUT/bsd_gst.out" && [ "$(wc -l < "$OUT/bsd_gst.out")" -ge 150 ] && grep -q '^mode = 33156$' "$OUT/bsd_gst.out" || fail "$core bsd guest printed too few checks, or lost the variadic mode"
+grep -q '^fx rdev = [1-9]' "$OUT/bsd_gst.out" && grep -q '^fx atime = 1046' "$OUT/bsd_gst.out" && grep -q '^fx gid = [1-9]' "$OUT/bsd_gst.out" || fail "the stat fixture fields are not distinctive"
+echo "  ok: $(wc -l < "$OUT/bsd_gst.out" | tr -d ' ') lines identical to the arm64 reference, rc 0 (big-endian structs, 64-bit off_t pairs, pipe in r3:r4, every field of the 96-byte stat)"
 
 echo "== negative controls: loud failure, harness status 70"
 neg() { # name, expected stderr substring, harness args...
@@ -142,6 +160,30 @@ nm_expect badflags 22 "badflags: EINVAL"
 nm_expect closestdio 9 "closestdio: EBADF"
 nm_expect zerolen 0 "zerolen: ok"
 nm_expect mprot0 0 "mprot0: ok"
+nm_expect killother 1 "killother: EPERM"
+nm_expect killposix 70 "unsupported guest kill without POSIX semantics"
+nm_expect ioctl_unlisted 70 "unsupported guest ioctl 0x20007401"
+nm_expect fcntl_unlisted 70 "unsupported guest fcntl command 8"
+nm_expect gtod3 70 "unsupported guest gettimeofday with a third argument"
+nm_expect setflstdio 9 "setflstdio: EBADF"
+if [ "$(stat -f %i /usr/bin/true)" -gt 4294967295 ]; then # EOVERFLOW (84) for an inode the 96-byte struct cannot hold
+	run "$G/neg" statbig /usr/bin/true; { [ "$rc" = 84 ] && grep -q "statbig: EOVERFLOW" "$OUT/o.err"; } || fail "$core stat of a 64-bit inode must be EOVERFLOW: rc=$rc"
+fi
+nm_expect stdioflags 9 "stdioflags: EBADF"
+nm_expect stathole 14 "stathole: EFAULT"
+nm_expect statsize 0 "statsize: ok"
+nm_expect gtodhole 14 "gtodhole: EFAULT"
+nm_expect preadhole 14 "preadhole: EFAULT"
+run "$G/neg" dup2stdio "$OUT/in.txt"; { [ "$rc" = 9 ] && grep -q "dup2stdio: EBADF" "$OUT/o.err"; } || fail "$core dup2 onto a stdio fd must be EBADF: rc=$rc"
+run "$G/neg" pread_hi "$OUT/in.txt"; { [ "$rc" = 0 ] && grep -q "pread_hi: ok" "$OUT/o.err"; } || fail "$core pread at an offset above 4 GiB: rc=$rc"
+ln -sf in.txt "$OUT/link.txt"
+run "$G/neg" symlink "$OUT/link.txt"; { [ "$rc" = 0 ] && grep -q "symlink: ok" "$OUT/o.err"; } || fail "$core lstat sees the link, stat the file: rc=$rc"
+rc=0; perl -e 'alarm 25; exec @ARGV' "$HOST" --libsystem "$LIB" "$G/neg" dup2host "$OUT/in.txt" > /dev/null 2> "$OUT/o.err" 3> "$OUT/fd3" || rc=$?
+{ [ "$rc" = 9 ] && [ ! -s "$OUT/fd3" ] && grep -q "dup2host: EBADF" "$OUT/o.err"; } || fail "$core dup2 onto an inherited host fd must be EBADF for the guest: rc=$rc"
+rc=0; perl -e 'alarm 25; exec @ARGV' "$HOST" --libsystem "$LIB" "$G/neg" openatfd3 > /dev/null 2> "$OUT/o.err" 3< "$OUT" || rc=$?
+{ [ "$rc" = 9 ] && grep -q "openatfd3: EBADF" "$OUT/o.err"; } || fail "$core openat relative to an inherited host directory fd must be EBADF: rc=$rc"
+rc=0; perl -e 'alarm 25; exec @ARGV' "$HOST" --libsystem "$LIB" "$G/neg" fstatfd3 > /dev/null 2> "$OUT/o.err" 3< "$OUT/in.txt" || rc=$?
+{ [ "$rc" = 9 ] && grep -q "fstatfd3: EBADF" "$OUT/o.err"; } || fail "$core fstat of an inherited host fd must be EBADF for the guest: rc=$rc"
 rc=0; perl -e 'alarm 25; exec @ARGV' "$HOST" --libsystem "$LIB" "$G/neg" fd3 > /dev/null 2> "$OUT/o.err" 3> "$OUT/fd3" || rc=$?
 { [ "$rc" = 9 ] && [ ! -s "$OUT/fd3" ] && grep -q "fd3: EBADF" "$OUT/o.err"; } || fail "$core fd 3 inherited from the host must be EBADF for the guest: rc=$rc size=$(wc -c < "$OUT/fd3")"
 rc=0; perl -e 'alarm 25; exec @ARGV' "$HOST" --libsystem "$LIB" "$G/neg" mmapfd3 > /dev/null 2> "$OUT/o.err" 3< "$OUT/in.txt" || rc=$?
