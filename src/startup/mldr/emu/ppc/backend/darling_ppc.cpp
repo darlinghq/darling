@@ -49,10 +49,17 @@ thread_local std::unique_ptr<PowerPC::CPUContext> t_context;
 // dlopen'ed and the default TLS model could call malloc, so this one is initial-exec.
 __attribute__((tls_model("initial-exec"))) thread_local Interpreter* t_interrupt_target = nullptr;
 
+void ApplyInterpretedHits()
+{
+	ApplyInterpretedHitsOverride("DARLING_PPC_INTERPRETED_HITS", "darling_ppc");
+}
+
 PowerPC::CPUContext& ThisThreadContext()
 {
 	if (!t_context)
 	{
+		static std::once_flag hits_once;
+		std::call_once(hits_once, ApplyInterpretedHits);
 		t_context = std::make_unique<PowerPC::CPUContext>(uintptr_t{0}, PowerPC::SelectCore());
 		t_interrupt_target = &t_context->GetInterpreter();
 	}
