@@ -185,6 +185,9 @@ static void check_resolve(void)
 	CHECK("a world is registered", classic_mm_register_world(WORLD, WORLD_LEN, WORLD_A5));
 	CHECK("one that overlaps it is refused", !classic_mm_register_world(WORLD + 0x100, 0x100, 1) && !classic_mm_register_world(WORLD - 0x10, 0x20, 1));
 	CHECK("a second world is registered", classic_mm_register_world(WORLD2, 0x100, WORLD2_A5));
+	CHECK("a world is unregistered by its start, and a start nobody registered is refused", classic_mm_unregister_world(WORLD2) == 1
+		&& classic_mm_unregister_world(WORLD2) == 0 && classic_mm_unregister_world(WORLD + 4) == 0);
+	CHECK("its range is free again, and the same world registers again", classic_mm_register_world(WORLD2, 0x100, WORLD2_A5));
 
 	vector(VEC4, CODE, WORLD_A5);
 	vector(VEC2, CODE + 2, WORLD_A5);

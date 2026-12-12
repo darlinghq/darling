@@ -40,6 +40,10 @@ struct classic_mm_target {
 enum { CLASSIC_MM_MAX_WORLDS = 8 };
 int classic_mm_register_world(uint32_t data_start, uint32_t length, uint32_t a5);
 
+/* Removes the world that was registered with data_start (a closed fragment's, or a test's before the next one). 1 when it was there, 0
+   when no world starts there. */
+int classic_mm_unregister_world(uint32_t data_start);
+
 /* Resolves upp for a 68k caller (read: guest memory, as cfm_rd_read). CLASSIC_MM_OK fills *out; any other status leaves it alone.
    addr_mask is the program's address mask (0x00FFFFFF in a 24-bit program, else 0): a procDescriptor is looked up through it, since a
    24-bit pointer may carry Memory Manager flag bits in its high byte. */

@@ -27,6 +27,20 @@ int classic_mm_register_world(uint32_t data_start, uint32_t length, uint32_t a5)
 	return 1;
 }
 
+int classic_mm_unregister_world(uint32_t data_start)
+{
+	unsigned i;
+
+	for (i = 0; i < world_count; i++) {
+		if (worlds[i].start != data_start)
+			continue;
+		memmove(&worlds[i], &worlds[i + 1], (world_count - i - 1) * sizeof worlds[0]);
+		world_count--;
+		return 1;
+	}
+	return 0;
+}
+
 static const struct world *world_of(uint32_t address)
 {
 	unsigned i;
