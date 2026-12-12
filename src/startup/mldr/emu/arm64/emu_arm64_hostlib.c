@@ -1,0 +1,271 @@
+/*
+ * Copyright (C) 2026 Lubos Dolezel
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#include "emu_arm64_hostlib.h"
+#include "emu_arm64_vm.h"
+#include "../emu_bridge.h"
+#include "../emu_host_call.h"
+#include "../emu_hostlib.h"
+
+#include <dlfcn.h>
+#include <errno.h>
+#include <limits.h>
+#include <pthread.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+#include <sys/mman.h>
+
+#define MAX_LIBRARIES 32
+
+struct hostlib_handle {
+	void* dso;
+	const struct emu_hl_library* description;
+};
+
+struct hostlib_symbol {
+	const void* target;
+	const struct emu_hl_library* library;
+	const struct emu_hl_func* function;
+};
+
+typedef uint32_t hostlib_stub[4];
+
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static struct hostlib_handle libraries[MAX_LIBRARIES];
+static size_t library_count;
+static struct hostlib_symbol symbols[DARLING_EMU_DLSYM_MAX_SLOTS];
+static size_t symbol_count;
+static hostlib_stub* stubs;
+
+void emu_arm64_hostlib_fork_lock(void)
+{
+	pthread_mutex_lock(&lock);
+}
+
+void emu_arm64_hostlib_fork_unlock(bool child)
+{
+	if (child)
+		lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
+	else
+		pthread_mutex_unlock(&lock);
+}
+
+static const struct emu_hl_library* describe_library(const char* name, char* soname, size_t capacity)
+{
+	const char* basename = strrchr(name, '/');
+	basename = basename ? basename + 1 : name;
+	const size_t length = strlen(basename);
+	if (!length)
+		return NULL;
+	for (size_t i = 0; i < emu_hl_library_count; ++i) {
+		const struct emu_hl_library* library = emu_hl_libraries[i];
+		if (!library->darwin_arm64)
+			continue;
+		for (const char* entry = library->soname; *entry; entry += strspn(entry, " ")) {
+			const size_t size = strcspn(entry, " ");
+			const bool exact = size == length;
+			const bool unversioned = size > length && entry[length] == '.' && length > 3 &&
+				strcmp(basename + length - 3, ".so") == 0;
+			if ((exact || unversioned) && size < capacity && strncmp(entry, basename, length) == 0) {
+				memcpy(soname, entry, size);
+				soname[size] = '\0';
+				return library;
+			}
+			entry += size;
+		}
+	}
+	return NULL;
+}
+
+uintptr_t emu_arm64_hostlib_open(struct emu_arm64_vm* vm, uintptr_t address)
+{
+	char name[PATH_MAX];
+	char soname[PATH_MAX];
+	if (emu_arm64_vm_read_string(vm, address, name, sizeof(name)) != 0)
+		return 0;
+	const struct emu_hl_library* description = describe_library(name, soname, sizeof(soname));
+	if (!description)
+		return 0;
+	void* dso = dlopen(soname, RTLD_LOCAL | RTLD_NOW);
+	if (!dso)
+		return 0;
+
+	pthread_mutex_lock(&lock);
+	size_t i = 0;
+	for (; i < library_count && libraries[i].dso != dso; ++i)
+		;
+	const bool added = i == library_count && library_count < MAX_LIBRARIES;
+	if (added)
+		libraries[library_count++] = (struct hostlib_handle){ dso, description };
+	const uintptr_t token = i < library_count ? i + 1 : 0;
+	pthread_mutex_unlock(&lock);
+	if (!added)
+		dlclose(dso);
+	return token;
+}
+
+// Integer-only aggregates which both Darwin ARM64 and the host pass in a single
+// integer register. Recursive checks exclude pointers and FP members.
+static bool integer_aggregate(const struct emu_hl_library* lib, uint16_t index)
+{
+	const struct emu_hl_type* t = &lib->types[index];
+	const struct emu_hl_type_layout a = lib->darwin_arm64->types[index];
+	if (a.size != t->size[EMU_HL_ABI_X86_64] || a.align != t->align[EMU_HL_ABI_X86_64] ||
+		(a.size != 1 && a.size != 2 && a.size != 4 && a.size != 8))
+		return false;
+	if (t->kind == EMU_HL_SINT || t->kind == EMU_HL_UINT)
+		return true;
+	if (t->kind != EMU_HL_STRUCT || t->count == 0 || (t->flags & EMU_HL_F_BITFIELDS))
+		return false;
+	for (uint32_t i = t->first; i < t->first + t->count; ++i) {
+		if (lib->fields[i].offset_bits[EMU_HL_ABI_X86_64] != lib->darwin_arm64->field_offsets[i] ||
+			!integer_aggregate(lib, lib->fields[i].type))
+			return false;
+	}
+	return true;
+}
+
+static bool value_supported(const struct emu_hl_library* lib, uint16_t index)
+{
+	const struct emu_hl_type* t = &lib->types[index];
+	if (t->kind != EMU_HL_FLOAT)
+		return integer_aggregate(lib, index);
+	const unsigned size = lib->darwin_arm64->types[index].size;
+	return (size == 4 || size == 8) && size == t->size[EMU_HL_ABI_X86_64];
+}
+
+static bool signature_supported(const struct emu_hl_library* lib, const struct emu_hl_func* fn)
+{
+	const struct emu_hl_type* t = &lib->types[fn->type];
+	if (lib->darwin_arm64->unsupported_functions[fn - lib->funcs] ||
+		(t->flags & EMU_HL_F_VARIADIC) || t->count > EMU_HOST_CALL_MAX_ARGS)
+		return false;
+	if (lib->types[t->ref].kind != EMU_HL_VOID && !value_supported(lib, t->ref))
+		return false;
+	for (uint32_t i = 0; i < t->count; ++i) {
+		if (!value_supported(lib, lib->params[t->first + i]))
+			return false;
+	}
+	return true;
+}
+
+static bool allocate_stubs(struct emu_arm64_vm* vm)
+{
+	const size_t size = sizeof(*stubs) * DARLING_EMU_DLSYM_MAX_SLOTS;
+	const long start = emu_arm64_vm_map(vm, 0, size, PROT_READ | PROT_WRITE,
+		MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	if (start < 0)
+		return false;
+	hostlib_stub* code = (void*)(uintptr_t)start;
+	for (size_t i = 0; i < DARLING_EMU_DLSYM_MAX_SLOTS; ++i)
+		emu_arm64_write_call_stub(code[i], DARLING_EMU_DLSYM_SYSCALL_BASE + i);
+	if (emu_arm64_vm_protect(vm, start, size, PROT_READ | PROT_EXEC) < 0) {
+		emu_arm64_vm_unmap(vm, start, size);
+		return false;
+	}
+	stubs = code;
+	return true;
+}
+
+uintptr_t emu_arm64_hostlib_symbol(struct emu_arm64_vm* vm, uintptr_t token, uintptr_t address)
+{
+	char name[256];
+	if (emu_arm64_vm_read_string(vm, address, name, sizeof(name)) != 0)
+		return 0;
+	pthread_mutex_lock(&lock);
+	const struct hostlib_handle handle = token && token <= library_count ?
+		libraries[token - 1] : (struct hostlib_handle){0};
+	pthread_mutex_unlock(&lock);
+	if (!handle.dso)
+		return 0;
+
+	const struct emu_hl_library* lib = NULL;
+	const struct emu_hl_func* function = emu_hl_find(name, &lib);
+	if (!function || lib != handle.description || !signature_supported(lib, function))
+		return 0;
+	const void* target = dlsym(handle.dso, name);
+	if (!target)
+		return 0;
+
+	pthread_mutex_lock(&lock);
+	size_t i = 0;
+	for (; i < symbol_count; ++i) {
+		if (symbols[i].target == target && symbols[i].function == function)
+			break;
+	}
+	if (i == symbol_count && i < DARLING_EMU_DLSYM_MAX_SLOTS && (stubs || allocate_stubs(vm)))
+		symbols[symbol_count++] = (struct hostlib_symbol){ target, lib, function };
+	const uintptr_t stub = i < symbol_count ? (uintptr_t)stubs[i] : 0;
+	pthread_mutex_unlock(&lock);
+	return stub;
+}
+
+static uint64_t value_bits(uint64_t bits, unsigned size, bool is_signed)
+{
+	const unsigned shift = 64 - 8 * size;
+	return is_signed ? (uint64_t)((int64_t)(bits << shift) >> shift) : (bits << shift) >> shift;
+}
+
+static int invoke(struct emu_arm64_vm* vm, struct darling_emu_arm64_state* state, struct hostlib_symbol symbol,
+	uintptr_t* fault_address)
+{
+	const struct emu_hl_library* lib = symbol.library;
+	const struct emu_hl_type* fn = &lib->types[symbol.function->type];
+	const struct emu_hl_type_layout* layouts = lib->darwin_arm64->types;
+	struct emu_host_call call = {0};
+	unsigned gp = 0, fp = 0;
+	size_t stack = 0;
+	for (uint32_t i = 0; i < fn->count; ++i) {
+		const uint16_t index = lib->params[fn->first + i];
+		const struct emu_hl_type_layout arg = layouts[index];
+		const bool floating = lib->types[index].kind == EMU_HL_FLOAT;
+		uint64_t bits = 0;
+		if (floating && fp < 8)
+			bits = state->v[fp++][0];
+		else if (!floating && gp < 8)
+			bits = state->x[gp++];
+		else {
+			stack = (stack + arg.align - 1) & ~(size_t)(arg.align - 1);
+			if (stack > UINTPTR_MAX - state->sp) {
+				*fault_address = state->sp;
+				return -EFAULT;
+			}
+			const uintptr_t address = state->sp + stack;
+			if (!emu_arm64_vm_read(vm, address, &bits, arg.size, false)) {
+				*fault_address = address;
+				return -EFAULT;
+			}
+			stack += arg.size;
+		}
+		emu_host_call_add(&call, floating, value_bits(bits, arg.size, lib->types[index].kind == EMU_HL_SINT));
+	}
+	const struct emu_aapcs64_ret result = emu_host_call_run(&call, symbol.target);
+	const unsigned kind = lib->types[fn->ref].kind;
+	const unsigned size = layouts[fn->ref].size;
+	if (kind == EMU_HL_FLOAT) {
+		state->v[0][0] = value_bits(result.d0_bits, size, false);
+		state->v[0][1] = 0;
+	} else if (kind != EMU_HL_VOID) {
+		state->x[0] = value_bits(result.x0, size, false);
+		if (kind == EMU_HL_SINT && size < 4)
+			state->x[0] = (uint32_t)value_bits(result.x0, size, true);
+	}
+	return 0;
+}
+
+int emu_arm64_hostlib_dispatch(struct emu_arm64_vm* vm, struct darling_emu_arm64_state* state, uintptr_t instruction,
+	uintptr_t* fault_address)
+{
+	const uint64_t slot = state->x[8] - DARLING_EMU_DLSYM_SYSCALL_BASE;
+	if (slot >= DARLING_EMU_DLSYM_MAX_SLOTS)
+		return -ENOSYS;
+	pthread_mutex_lock(&lock);
+	struct hostlib_symbol symbol = {0};
+	if (slot < symbol_count && instruction == (uintptr_t)&stubs[slot][2])
+		symbol = symbols[slot];
+	pthread_mutex_unlock(&lock);
+	return symbol.target ? invoke(vm, state, symbol, fault_address) : -ENOSYS;
+}

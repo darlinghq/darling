@@ -1,0 +1,31 @@
+/*
+ * Copyright (C) 2026 Lubos Dolezel
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#ifndef DARLING_EMU_ARM64_HOSTLIB_H
+#define DARLING_EMU_ARM64_HOSTLIB_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+struct emu_arm64_vm;
+struct darling_emu_arm64_state;
+
+uintptr_t emu_arm64_hostlib_open(struct emu_arm64_vm* vm, uintptr_t name);
+uintptr_t emu_arm64_hostlib_symbol(struct emu_arm64_vm* vm, uintptr_t token, uintptr_t name);
+int emu_arm64_hostlib_dispatch(struct emu_arm64_vm* vm, struct darling_emu_arm64_state* state,
+	uintptr_t instruction, uintptr_t* fault_address);
+void emu_arm64_hostlib_fork_lock(void);
+void emu_arm64_hostlib_fork_unlock(bool child);
+
+// A stub uses x8 as the call number, as for the Linux AArch64 syscall ABI.
+static inline void emu_arm64_write_call_stub(uint32_t code[4], uint32_t number)
+{
+	code[0] = 0xd2800008 | ((number & 0xffff) << 5); // movz x8, lo16
+	code[1] = 0xf2a00008 | ((number >> 16) << 5);    // movk x8, hi16, lsl #16
+	code[2] = 0xd4000001;                           // svc #0
+	code[3] = 0xd65f03c0;                           // ret
+}
+
+#endif
