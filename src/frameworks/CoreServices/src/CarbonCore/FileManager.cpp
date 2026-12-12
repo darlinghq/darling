@@ -1482,7 +1482,21 @@ OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefN
 		if (whichInfo & kFSVolInfoNextID)
 			info->nextCatalogID = 2;
 		if (whichInfo & kFSVolInfoFinderInfo)
+		{
 			memset(info->finderInfo, 0, sizeof(info->finderInfo));
+			// The first word of a volume's Finder information is the ID of its blessed folder, the System Folder of the volume that the
+			// system starts from. Here that is /System/Library/CoreServices, as on macOS (Inside Macintosh: Files, volume information).
+			struct stat blessed;
+			uint32_t blessedID, blessedParent;
+			if (::stat("/System/Library/CoreServices", &blessed) == 0)
+			{
+				nodeIDsForPath("/System/Library/CoreServices", blessed, &blessedID, &blessedParent);
+				info->finderInfo[0] = (UInt8) (blessedID >> 24);
+				info->finderInfo[1] = (UInt8) (blessedID >> 16);
+				info->finderInfo[2] = (UInt8) (blessedID >> 8);
+				info->finderInfo[3] = (UInt8) blessedID;
+			}
+		}
 		if (whichInfo & kFSVolInfoFlags)
 			info->flags = kFSVolFlagDefaultVolumeMask | kFSVolFlagJournalingActiveMask;
 		if (whichInfo & kFSVolInfoFSInfo)
