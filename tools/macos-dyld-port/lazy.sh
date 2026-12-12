@@ -129,5 +129,9 @@ mutate cxa_finalize_helper libsystem_dyld.c 's/helpers.cxa_finalize = __cxa_fina
 mutate finalize_ranges_ignored libsystem_dyld.c 's/^\trun_handlers(match_range, &rs);$/\t(void)rs;/' unit
 mutate binder_q0_as_d libsystem.s 's/^\tldp q0, q1, \[sp, #80\]$/\tldr q0, [sp, #80]\
 \tldr d1, [sp, #96]/'
+mutate binder_q3_as_d libsystem.s 's/^\tldp q2, q3, \[sp, #112\]$/\tldr q2, [sp, #112]\
+\tldr d3, [sp, #128]/'
+mutate binder_q7_as_d libsystem.s 's/^\tldp q6, q7, \[sp, #176\]$/\tldr q6, [sp, #176]\
+\tldr d7, [sp, #192]/'
 mutate no_slot libsystem_dyld.c 's/section("__DATA,__dyld")/section("__DATA,__dyl")/'
 echo "lazy PASS"

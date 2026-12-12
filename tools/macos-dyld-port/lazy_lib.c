@@ -8,4 +8,10 @@ long l_mix(long a, long b, long c, long d, long e, long f, long g, long h, doubl
 }
 struct big l_big(long x) { struct big r = { { x, x + 1, x + 2, x + 3, x + 4 } }; return r; }
 typedef signed char v16 __attribute__((vector_size(16)));
-long l_vec(v16 a, v16 b) { long r = 0; for (int i = 0; i < 16; i++) r += (long)(i + 1) * a[i] + b[i]; return r; }
+long l_vec(v16 a0, v16 a1, v16 a2, v16 a3, v16 a4, v16 a5, v16 a6, v16 a7)
+{
+	v16 v[8] = { a0, a1, a2, a3, a4, a5, a6, a7 };
+	long r = 0;
+	for (int k = 0; k < 8; k++) for (int i = 0; i < 16; i++) r += (long)(k + 1) * (i + 1) * v[k][i];
+	return r;
+}

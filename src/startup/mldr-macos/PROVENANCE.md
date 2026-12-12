@@ -385,7 +385,7 @@ Interface facts taken, and where they were read (darling-dyld, `src/`):
 - Lazy binding: the linker's stub helper pushes (lazy info offset in x16, image cache in x17) as [sp] and [sp+8] and enters
   `dyld_stub_binder`; dyld's `__dyld_fast_stub_entry(cache, offset)` returns the target; the binder keeps the argument registers,
   drops the 16 bytes and jumps (`dyld_stub_binder.S`, arm64 block; the stub helper's `stp x16, x17, [sp, #-16]!` was also seen in
-  `llvm-objdump -d --section=__stub_helper` of our own test guests).
+  `xcrun llvm-objdump -d --section=__stub_helper` (Xcode's LLVM, not otool) on our own test guests).
 - `startGlueToCallExit` is the address main (LC_MAIN) returns into, with main's status in x0 (`dyld2.cpp`, uses of `startGlue`).
   dyld registers its static-terminator runner with the helper `cxa_atexit` (dso and argument NULL) after the initializers
   (`dyld2.cpp`, `initializeMainExecutable`).
