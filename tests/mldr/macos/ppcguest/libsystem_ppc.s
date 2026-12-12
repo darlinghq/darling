@@ -12,17 +12,145 @@ _$0:
 	blr
 	.endmacro
 
+	.macro STUBC
+	.globl _$0
+	.align 2
+_$0:
+	li $2, $3
+	li r0, $1
+	sc
+	b Lseterr
+	blr
+	.endmacro
+
 	STUB write, 4
 	STUB read, 3
 	STUB open, 5
+	STUB openat, 463
 	STUB close, 6
+	STUB unlink, 10
+	STUB chdir, 12
 	STUB getpid, 20
+	STUB getuid, 24
+	STUB geteuid, 25
+	STUB access, 33
+	STUBC kill, 37, r5, 1
+	STUB getppid, 39
+	STUB dup, 41
+	STUB getegid, 43
+	STUB getgid, 47
+	STUB ioctl, 54
 	STUB exit, 1
 	STUB _exit, 1
 	STUB mmap, 197
 	STUB munmap, 73
 	STUB mprotect, 74
+	STUB dup2, 90
+	STUB fcntl, 92
+	STUBC gettimeofday, 116, r5, 0
+	STUB pread, 153
+	STUB pwrite, 154
 	STUB lseek, 199
+	STUB stat, 188   ; the 96-byte struct stat of the ppc SDK (32-bit inode, no birth time)
+	STUB fstat, 189
+	STUB lstat, 190
+
+; int pipe(int fds[2]): the kernel returns the descriptors in r3 and r4.
+	.globl _pipe
+	.align 2
+_pipe:
+	stw r3, -8(r1)
+	li r0, 42
+	sc
+	b Lseterr
+	lwz r5, -8(r1)
+	stw r3, 0(r5)
+	stw r4, 4(r5)
+	li r3, 0
+	blr
+
+; int sched_yield(void): Mach trap swtch_pri(0), r0 = -59; a trap returns to the instruction after `sc`.
+	.globl _sched_yield
+	.align 2
+_sched_yield:
+	li r3, 0
+	li r0, -59
+	sc
+	li r3, 0
+	blr
+
+; char *getcwd(char *buf, size_t size): open("."), fcntl(F_GETPATH) into a local 1024-byte buffer, close, copy out.
+; NULL buf (libc would allocate) and size 0 are EINVAL; short size ERANGE.
+	.globl _getcwd
+	.align 2
+_getcwd:
+	mflr r0
+	stw r0, 8(r1)
+	stwu r1, -1120(r1)
+	stmw r28, 1088(r1)
+	mr r28, r3
+	mr r29, r4
+	cmpwi r28, 0
+	beq Lgetcwd_inval
+	cmpwi r29, 0
+	beq Lgetcwd_inval
+	bcl 20, 31, Lpg
+Lpg:
+	mflr r3
+	addis r3, r3, ha16(Ldot-Lpg)
+	addi r3, r3, lo16(Ldot-Lpg)
+	li r4, 0
+	li r5, 0
+	li r0, 5
+	sc
+	b Lgetcwd_fail
+	mr r30, r3
+	addi r5, r1, 64
+	li r4, 50
+	li r0, 92
+	sc
+	b 1f
+	li r31, 0
+	b 2f
+1:	mr r31, r3
+2:	mr r3, r30
+	li r0, 6
+	sc
+	nop
+	cmpwi r31, 0
+	beq 3f
+	mr r3, r31
+	b Lgetcwd_fail
+3:	addi r5, r1, 64
+	li r6, 0
+4:	lbzx r7, r5, r6
+	addi r6, r6, 1
+	cmpwi r7, 0
+	bne 4b
+	cmplw r6, r29
+	bgt Lgetcwd_range
+	li r7, 0
+5:	lbzx r8, r5, r7
+	stbx r8, r28, r7
+	addi r7, r7, 1
+	cmplw r7, r6
+	blt 5b
+	mr r3, r28
+	b Lgetcwd_out
+Lgetcwd_inval:
+	li r3, 22
+	b Lgetcwd_fail
+Lgetcwd_range:
+	li r3, 34
+Lgetcwd_fail:
+	bl Lseterr
+	li r3, 0
+Lgetcwd_out:
+	lmw r28, 1088(r1)
+	addi r1, r1, 1120
+	lwz r0, 8(r1)
+	mtlr r0
+	blr
 
 ; nanosleep(req, rem) as select(0, 0, 0, 0, &tv): usec = nsec / 1000, nsec >= 1e9 (unsigned) is EINVAL.
 	.globl _nanosleep
@@ -91,3 +219,4 @@ Ltab:	.long Lerrno
 	.long 0, 0
 	.long Lerrno, Lerrno, Lerrno
 Lerrno:	.long 0
+Ldot:	.asciz "."

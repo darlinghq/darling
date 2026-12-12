@@ -5,6 +5,7 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <mach/mach_time.h>
+#include <sched.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdbool.h>
@@ -12,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/select.h>
 #include <sys/stat.h>
@@ -45,12 +47,40 @@
 #define SYS_select 93
 #define SYS_mmap 197
 #define SYS_lseek 199
+#define SYS_unlink 10
+#define SYS_chdir 12
+#define SYS_getuid 24
+#define SYS_geteuid 25
+#define SYS_access 33
+#define SYS_kill 37
+#define SYS_getppid 39
+#define SYS_dup 41
+#define SYS_pipe 42
+#define SYS_getegid 43
+#define SYS_getgid 47
+#define SYS_ioctl 54
+#define SYS_stat_ppc 188 /* the 96-byte struct stat: 32-bit inode, no birth time */
+#define SYS_fstat_ppc 189
+#define SYS_lstat_ppc 190
+#define SYS_dup2 90
+#define SYS_fcntl 92
+#define SYS_gettimeofday 116
+#define SYS_pread 153
+#define SYS_pwrite 154
+#define SYS_openat 463
+#define TRAP_swtch_pri (-59) /* the one Mach trap forwarded (sched_yield): r0 negative, returns to the instruction after sc */
+#define FIONREAD_ 0x4004667fu
+#define FIONBIO_ 0x8004667eu
+#define FIOCLEX_ 0x20006601u
+#define FIONCLEX_ 0x20006602u
+#define TIOCGWINSZ_ 0x40087468u
 
 extern size_t darwin_ppc_block_count(void);
 extern void darwin_ppc_run(uintptr_t base, struct emu_ppc_cpu *, const struct emu_ppc_host_ops *);
 
 static uint8_t *g_win;
 static bool g_fds[256]; /* host fds the guest opened: it may use these and the stdio fds only */
+static bool g_stdio_dup[256]; /* guest fds that share a stdio fd's file description: no flag changes through them */
 static uint32_t g_mmap_next = MMAP_LO;
 static const char *g_libsystem;
 static unsigned g_alarm = 10;
@@ -73,6 +103,8 @@ static void die(const char *fmt, ...)
 
 static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
 static void put32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16); p[2] = (uint8_t)(v >> 8); p[3] = (uint8_t)v; }
+static void put16(uint8_t *p, uint16_t v) { p[0] = (uint8_t)(v >> 8); p[1] = (uint8_t)v; }
+static void put64(uint8_t *p, uint64_t v) { put32(p, (uint32_t)(v >> 32)); put32(p + 4, (uint32_t)v); }
 
 /* Guest range -> host pointer; a range that leaves the 4 GiB window is the harness's problem, not an errno. */
 static void *guest_ptr(uint64_t g, uint64_t len)
@@ -128,6 +160,37 @@ static int guest_mmap(uint32_t addr, uint32_t len, uint32_t prot, uint32_t flags
 	return 0;
 }
 
+/* fd 0 to 2, or a guest fd duplicated from one: its file description is the harness's own stdio. */
+static bool shares_stdio(uint32_t fd) { return fd < 3 || (fd < sizeof g_stdio_dup && g_stdio_dup[fd]); }
+
+/* Records a new host fd as the guest's; the fd is closed and EMFILE returned when the table has no slot for it. */
+static int own_fd(int hfd, uint32_t *ret)
+{
+	if ((size_t)hfd >= sizeof g_fds) { close(hfd); return EMFILE; }
+	g_fds[hfd] = true;
+	g_stdio_dup[hfd] = false;
+	*ret = (uint32_t)hfd;
+	return 0;
+}
+
+/* Host struct stat to the guest's 96-byte ppc struct stat (big endian, 32-bit inode); EOVERFLOW when the inode does not fit. */
+static int put_stat(uint32_t g, const struct stat *st)
+{
+	if (st->st_ino > UINT32_MAX) return EOVERFLOW;
+	uint8_t b[96] = { 0 };
+	put32(b + 0, (uint32_t)st->st_dev); put32(b + 4, (uint32_t)st->st_ino); put16(b + 8, st->st_mode); put16(b + 10, st->st_nlink);
+	put32(b + 12, st->st_uid); put32(b + 16, st->st_gid); put32(b + 20, (uint32_t)st->st_rdev);
+	put32(b + 24, (uint32_t)st->st_atimespec.tv_sec); put32(b + 28, (uint32_t)st->st_atimespec.tv_nsec);
+	put32(b + 32, (uint32_t)st->st_mtimespec.tv_sec); put32(b + 36, (uint32_t)st->st_mtimespec.tv_nsec);
+	put32(b + 40, (uint32_t)st->st_ctimespec.tv_sec); put32(b + 44, (uint32_t)st->st_ctimespec.tv_nsec);
+	put64(b + 48, (uint64_t)st->st_size); put64(b + 56, (uint64_t)st->st_blocks);
+	put32(b + 64, (uint32_t)st->st_blksize); put32(b + 68, st->st_flags); put32(b + 72, st->st_gen); put32(b + 76, (uint32_t)st->st_lspare);
+	put64(b + 80, (uint64_t)st->st_qspare[0]); put64(b + 88, (uint64_t)st->st_qspare[1]);
+	if (!guest_ok(g, sizeof b, GMEM_PROT_WRITE)) return EFAULT;
+	memcpy(guest_ptr(g, sizeof b), b, sizeof b);
+	return 0;
+}
+
 static enum emu_ppc_next fail(struct emu_ppc_cpu *cpu, int err)
 {
 	cpu->gpr[3] = (uint32_t)err;
@@ -171,16 +234,161 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 		if (err) return fail(cpu, err);
 		fd = open(path, (int)a1, (mode_t)a2);
 		if (fd < 0) return fail(cpu, errno);
-		if ((size_t)fd >= sizeof g_fds) { close(fd); return fail(cpu, EMFILE); }
-		g_fds[fd] = true;
-		return succeed(cpu, (uint32_t)fd);
+		uint32_t r = 0;
+		return (err = own_fd(fd, &r)) ? fail(cpu, err) : succeed(cpu, r);
 	}
 	case SYS_close:
 		if ((fd = host_fd(a0, 0)) < 0) return fail(cpu, EBADF); /* the stdio fds are the harness's own */
 		g_fds[fd] = false;
+		g_stdio_dup[fd] = false;
 		return close(fd) != 0 ? fail(cpu, errno) : succeed(cpu, 0);
 	case SYS_getpid:
 		return succeed(cpu, (uint32_t)getpid());
+	case SYS_getuid: return succeed(cpu, getuid());
+	case SYS_geteuid: return succeed(cpu, geteuid());
+	case SYS_getgid: return succeed(cpu, getgid());
+	case SYS_getegid: return succeed(cpu, getegid());
+	case SYS_getppid: return succeed(cpu, (uint32_t)getppid());
+	case (uint32_t)TRAP_swtch_pri:
+		sched_yield();
+		cpu->gpr[3] = 0;
+		return EMU_PPC_CONTINUE;
+	case SYS_openat: {
+		char path[1024];
+		int err = guest_path(a1, path, sizeof path), dirfd = AT_FDCWD; /* Darwin's AT_FDCWD is -2; an absolute path ignores the directory fd */
+		if (err) return fail(cpu, err);
+		if (path[0] != '/' && (int32_t)a0 != AT_FDCWD && (dirfd = host_fd(a0, 0)) < 0) return fail(cpu, EBADF);
+		fd = openat(dirfd, path, (int)a2, (mode_t)a3);
+		uint32_t r = 0;
+		if (fd < 0) return fail(cpu, errno);
+		return (err = own_fd(fd, &r)) ? fail(cpu, err) : succeed(cpu, r);
+	}
+	case SYS_unlink: case SYS_chdir: case SYS_access: {
+		char path[1024];
+		int err = guest_path(a0, path, sizeof path);
+		if (err) return fail(cpu, err);
+		int r = no == SYS_unlink ? unlink(path) : no == SYS_chdir ? chdir(path) : access(path, (int)a1);
+		return r != 0 ? fail(cpu, errno) : succeed(cpu, 0);
+	}
+	case SYS_kill: {
+		/* A guest may probe any pid (signal 0) but signal only itself; the harness is not a sandbox, this just keeps kill(-1, sig) off the host. */
+		if (a2 != 1) die("unsupported guest kill without POSIX semantics at pc 0x%08x", cpu->pc - 4);
+		const int32_t pid = (int32_t)a0, sig = (int32_t)a1;
+		if (sig < 0 || sig >= 32) return fail(cpu, EINVAL);
+		if (sig != 0 && pid != getpid()) return fail(cpu, EPERM);
+		return kill(pid, sig) != 0 ? fail(cpu, errno) : succeed(cpu, 0);
+	}
+	case SYS_dup: {
+		uint32_t r = 0;
+		int err;
+		if ((fd = host_fd(a0, 7)) < 0) return fail(cpu, EBADF);
+		const bool alias = shares_stdio(a0);
+		if ((fd = dup(fd)) < 0) return fail(cpu, errno);
+		if ((err = own_fd(fd, &r))) return fail(cpu, err);
+		g_stdio_dup[fd] = alias;
+		return succeed(cpu, r);
+	}
+	case SYS_dup2:
+		/* the target must be a guest fd or an unused number: it may not replace a host fd the guest did not open */
+		if ((fd = host_fd(a0, 7)) < 0 || a1 < 3 || a1 >= sizeof g_fds || (!g_fds[a1] && fcntl((int)a1, F_GETFD) != -1)) return fail(cpu, EBADF);
+		const bool alias = shares_stdio(a0);
+		if (dup2(fd, (int)a1) < 0) return fail(cpu, errno);
+		g_fds[a1] = true;
+		g_stdio_dup[a1] = alias;
+		return succeed(cpu, a1);
+	case SYS_pipe: {
+		int p[2], err;
+		uint32_t r0 = 0, r1 = 0;
+		if (pipe(p) != 0) return fail(cpu, errno);
+		if ((err = own_fd(p[0], &r0))) { close(p[1]); return fail(cpu, err); }
+		if ((err = own_fd(p[1], &r1))) { g_fds[p[0]] = false; close(p[0]); return fail(cpu, err); }
+		cpu->gpr[4] = r1;
+		return succeed(cpu, r0);
+	}
+	case SYS_pread: case SYS_pwrite: { /* fd, buf, nbyte, off_t in r6:r7 */
+		const bool rd = no == SYS_pread;
+		if ((fd = host_fd(a0, rd ? 1 : 6)) < 0) return fail(cpu, EBADF);
+		const off_t off = (off_t)(((uint64_t)a3 << 32) | a4);
+		if (!a2) n = 0;
+		else if (!guest_ok(a1, a2, rd ? GMEM_PROT_WRITE : GMEM_PROT_READ)) n = (errno = EFAULT, -1);
+		else n = rd ? pread(fd, guest_ptr(a1, a2), a2, off) : pwrite(fd, guest_ptr(a1, a2), a2, off);
+		return n < 0 ? fail(cpu, errno) : succeed(cpu, (uint32_t)n);
+	}
+	case SYS_stat_ppc: case SYS_lstat_ppc: case SYS_fstat_ppc: {
+		struct stat st;
+		int err;
+		if (no == SYS_fstat_ppc) {
+			if ((fd = host_fd(a0, 7)) < 0) return fail(cpu, EBADF);
+			if (fstat(fd, &st) != 0) return fail(cpu, errno);
+		} else {
+			char path[1024];
+			if ((err = guest_path(a0, path, sizeof path))) return fail(cpu, err);
+			if ((no == SYS_stat_ppc ? stat(path, &st) : lstat(path, &st)) != 0) return fail(cpu, errno);
+		}
+		return (err = put_stat(a1, &st)) ? fail(cpu, err) : succeed(cpu, 0);
+	}
+	case SYS_gettimeofday: {
+		if (a2) die("unsupported guest gettimeofday with a third argument at pc 0x%08x", cpu->pc - 4);
+		if ((a0 && !guest_ok(a0, 8, GMEM_PROT_WRITE)) || (a1 && !guest_ok(a1, 8, GMEM_PROT_WRITE))) return fail(cpu, EFAULT);
+		struct timeval tv;
+		struct timezone tz;
+		if (gettimeofday(&tv, &tz) != 0) return fail(cpu, errno);
+		if (a0) { put32(guest_ptr(a0, 8), (uint32_t)tv.tv_sec); put32((uint8_t *)guest_ptr(a0, 8) + 4, (uint32_t)tv.tv_usec); }
+		if (a1) { put32(guest_ptr(a1, 8), (uint32_t)tz.tz_minuteswest); put32((uint8_t *)guest_ptr(a1, 8) + 4, (uint32_t)tz.tz_dsttime); }
+		return succeed(cpu, 0);
+	}
+	case SYS_ioctl: {
+		/* Only the plain fd controls below; the number encodes direction and argument size. The arguments are big-endian ints (winsize: 4 shorts). */
+		if ((fd = host_fd(a0, 7)) < 0 || (a1 == FIONBIO_ && shares_stdio(a0))) return fail(cpu, EBADF); /* FIONBIO sets O_NONBLOCK on the description */
+		if (a1 != FIONREAD_ && a1 != FIONBIO_ && a1 != FIOCLEX_ && a1 != FIONCLEX_ && a1 != TIOCGWINSZ_)
+			die("unsupported guest ioctl 0x%x at pc 0x%08x", a1, cpu->pc - 4);
+		const uint32_t len = (a1 >> 16) & 0x1fff;
+		uint8_t tmp[16] = { 0 };
+		if (a1 == FIONBIO_) {
+			if (!guest_ok(a2, 4, GMEM_PROT_READ)) return fail(cpu, EFAULT);
+			int v = (int)be32(guest_ptr(a2, 4));
+			return ioctl(fd, a1, &v) != 0 ? fail(cpu, errno) : succeed(cpu, 0);
+		}
+		if (ioctl(fd, a1, tmp) != 0) return fail(cpu, errno);
+		if (a1 == FIOCLEX_ || a1 == FIONCLEX_) return succeed(cpu, 0);
+		if (!guest_ok(a2, len, GMEM_PROT_WRITE)) return fail(cpu, EFAULT);
+		uint8_t *dst = guest_ptr(a2, len);
+		if (a1 == FIONREAD_) {
+			int v;
+			memcpy(&v, tmp, 4);
+			put32(dst, (uint32_t)v);
+		} else {
+			uint16_t h[4];
+			memcpy(h, tmp, 8);
+			for (int k = 0; k < 4; k++) put16(dst + 2 * k, h[k]);
+		}
+		return succeed(cpu, 0);
+	}
+	case SYS_fcntl: {
+		const int cmd = (int)a1;
+		if (cmd != F_DUPFD && cmd != F_DUPFD_CLOEXEC && cmd != F_GETFD && cmd != F_SETFD && cmd != F_GETFL && cmd != F_SETFL && cmd != F_GETPATH)
+			die("unsupported guest fcntl command %d at pc 0x%08x", cmd, cpu->pc - 4);
+		/* the harness's own stdio descriptions (fd 0 to 2 and guest dups of them) keep their flags */
+		if ((fd = host_fd(a0, cmd == F_SETFD || cmd == F_SETFL ? 0 : 7)) < 0 || (cmd == F_SETFL && shares_stdio(a0))) return fail(cpu, EBADF);
+		if (cmd == F_GETPATH) {
+			char path[1024];
+			if (fcntl(fd, F_GETPATH, path) != 0) return fail(cpu, errno);
+			size_t len = strlen(path) + 1;
+			if (!guest_ok(a2, len, GMEM_PROT_WRITE)) return fail(cpu, EFAULT);
+			memcpy(guest_ptr(a2, len), path, len);
+			return succeed(cpu, 0);
+		}
+		int r = fcntl(fd, cmd, (int)a2);
+		if (r < 0) return fail(cpu, errno);
+		if (cmd == F_DUPFD || cmd == F_DUPFD_CLOEXEC) {
+			uint32_t o = 0;
+			const bool alias = shares_stdio(a0);
+			int err = own_fd(r, &o);
+			if (!err) g_stdio_dup[r] = alias;
+			return err ? fail(cpu, err) : succeed(cpu, o);
+		}
+		return succeed(cpu, (uint32_t)r);
+	}
 	case SYS_lseek: { /* fd, off_t in r4:r5, whence; the new offset comes back in r3:r4 */
 		if ((fd = host_fd(a0, 7)) < 0) return fail(cpu, EBADF);
 		off_t r = lseek(fd, (off_t)(((uint64_t)a1 << 32) | a2), (int)a3);
