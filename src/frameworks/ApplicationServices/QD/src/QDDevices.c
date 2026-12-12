@@ -245,19 +245,20 @@ void DeviceLoop(RgnHandle drawingRgn, DeviceLoopDrawingUPP drawingProc, long use
 {
 	GrafPtr port;
 	GDHandle saved = GetGDevice();
-	RgnHandle savedClip, clip, part;
-	Point origin;
+	RgnHandle savedClip = NULL, clip, part;
+	Point origin = { 0, 0 };
 
-	(void) flags;
 	GetPort(&port);
-	if (!drawingRgn || !drawingProc || !port)
+	if (!drawingRgn || !drawingProc)
 		return;
-	savedClip = NewRgn();
 	clip = NewRgn();
 	part = NewRgn();
-	GetClip(savedClip);
-	origin.h = origin.v = 0;
-	LocalToGlobal(&origin);
+	// a program that has no port yet (before it opens a window) gets the procedure called without a clip to cut
+	if (port) {
+		savedClip = NewRgn();
+		GetClip(savedClip);
+		LocalToGlobal(&origin);
+	}
 	for (GDHandle gd = GetDeviceList(); gd; gd = GetNextDevice(gd)) {
 		Rect local = (*gd)->gdRect;
 
@@ -265,19 +266,24 @@ void DeviceLoop(RgnHandle drawingRgn, DeviceLoopDrawingUPP drawingProc, long use
 		OffsetRect(&local, (short) -origin.h, (short) -origin.v);
 		RectRgn(part, &local);
 		SectRgn(drawingRgn, part, clip);
-		if (EmptyRgn(clip))
+		if (EmptyRgn(clip) && !(flags & allDevices))
 			continue;
-		SectRgn(clip, savedClip, clip);
-		SetClip(clip);
+		if (port) {
+			SectRgn(clip, savedClip, clip);
+			SetClip(clip);
+		}
 		SetGDevice(gd);
 		InvokeDeviceLoopDrawingUPP((*(*gd)->gdPMap)->pixelSize, (*gd)->gdFlags, gd, userData, drawingProc);
-		SetClip(savedClip);
+		if (port)
+			SetClip(savedClip);
 	}
 	SetGDevice(saved);
-	SetClip(savedClip);
+	if (port) {
+		SetClip(savedClip);
+		DisposeRgn(savedClip);
+	}
 	DisposeRgn(part);
 	DisposeRgn(clip);
-	DisposeRgn(savedClip);
 }
 
 CGDirectDisplayID QDGetCGDirectDisplayID(GDHandle gdh)

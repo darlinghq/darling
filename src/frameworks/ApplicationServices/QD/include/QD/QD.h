@@ -502,7 +502,8 @@ typedef DeviceLoopDrawingProcPtr DeviceLoopDrawingUPP;
 typedef unsigned long DeviceLoopFlags;
 enum {
 	singleDevices = 1 << 0,
-	dontMatchSeeds = 1 << 1
+	dontMatchSeeds = 1 << 1,
+	allDevices = 1 << 2
 };
 DeviceLoopDrawingUPP NewDeviceLoopDrawingUPP(DeviceLoopDrawingProcPtr userRoutine);
 void DisposeDeviceLoopDrawingUPP(DeviceLoopDrawingUPP userUPP);

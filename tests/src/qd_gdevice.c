@@ -145,6 +145,8 @@ int main(void)
 		RectRgn(rgn, &outside);
 		DeviceLoop(rgn, loop_proc, (long) &seen, 0);
 		expect("DeviceLoop does not call for a region off every screen", seen.calls == 0);
+		DeviceLoop(rgn, loop_proc, (long) &seen, allDevices);
+		expect("DeviceLoop with allDevices calls for a screen the region misses", seen.calls == 1 && seen.device == main);
 		DeviceLoop(NULL, loop_proc, (long) &seen, 0);
 		DeviceLoop(rgn, NULL, (long) &seen, 0);
 		DisposeRgn(rgn);
