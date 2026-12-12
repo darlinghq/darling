@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "classic_be.h"
+#include "classic_glue.h"
 #include "classic_late.h"
 #include "classic_toolbox.h"
 
@@ -43,6 +44,18 @@ CLASSIC_LATE(int16_t, PBHGetVInfoSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBFlushVolSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBUnmountVol, (void *pb), (pb))
 CLASSIC_LATE(int16_t, HGetVol, (void *name, int16_t *volume, int32_t *dir), (name, volume, dir))
+CLASSIC_LATE_VOID(LMSetResErr, (int16_t error), (error))
+CLASSIC_LATE(int16_t, PBReadSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBWriteSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBCloseSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBSetFPosSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBGetFPosSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBGetEOFSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBSetEOFSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBAllocateSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBFlushFileSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, HOpenResFile, (int16_t volume, int32_t dir, const void *name, int8_t permission), (volume, dir, name, permission))
+CLASSIC_LATE_VOID(HCreateResFile, (int16_t volume, int32_t dir, const void *name), (volume, dir, name))
 CLASSIC_LATE(int16_t, FSMakeFSSpec, (int16_t volume, int32_t dir, const void *name, void *spec), (volume, dir, name, spec))
 
 static int16_t finish(uint8_t *pb, int16_t err)
@@ -317,3 +330,95 @@ int16_t classic_PBGetWDInfoSync(void *block)
 	classic_put32(pb + PB_IODIRID, (uint32_t)dir);
 	return finish(pb, 0);
 }
+
+/* OpenRFPerm, OpenResFile and CreateResFile name a resource file by a file name relative to the default directory, or to the volume or
+   working directory of vRefNum (Inside Macintosh: More Macintosh Toolbox, Resource Manager). They are Darling's HOpenResFile and
+   HCreateResFile on the volume and directory that the specification stands for. An open call answers the reference number of the file, and
+   -1 with ResError set when it cannot (ResError is Darling's own: the mirror keeps the low-memory ResErr equal to it). */
+int16_t classic_OpenRFPerm(const void *name, int16_t vref, uint8_t permission)
+{
+	int16_t vol, err;
+	int32_t dir;
+
+	if (name == NULL)
+		return -1;
+	if ((err = resolve(vref, &vol, &dir)) != 0) {
+		LMSetResErr(err);
+		return -1;
+	}
+	return HOpenResFile(vol, dir, name, (int8_t)permission);
+}
+
+int16_t classic_OpenResFile(const void *name)
+{
+	return classic_OpenRFPerm(name, 0, 0);
+}
+
+void classic_CreateResFile(const void *name)
+{
+	int16_t vol;
+	int32_t dir;
+
+	if (name != NULL && resolve(0, &vol, &dir) == 0)
+		HCreateResFile(vol, dir, name);
+}
+
+/* The asynchronous forms of the File Manager's calls (Inside Macintosh: Files, "Using the File Manager": the trap with the async bit set).
+   Darling's File Manager has no queue of requests, so the call is made at once, by the synchronous form, and is complete when the trap returns:
+   ioResult holds the final result (never inProgress, which a program that polls it for a positive value would wait on only if the call had
+   not finished), and the completion routine in ioCompletion, if there is one, is called before the trap returns, with the result in D0 and
+   the parameter block's address in A0 as the book says. Its register-based procedure information is uppIOCompletionProcInfo. */
+enum { PB_IOCOMPLETION = 12, IO_COMPLETION_PROC_INFO = 0x261002 };
+
+static const struct classic_glue_env *files_env;
+
+void classic_files_bind(const struct classic_glue_env *env)
+{
+	files_env = env;
+}
+
+static int16_t async(int16_t (*call)(void *), void *block)
+{
+	uint8_t *pb = block;
+	int16_t err;
+	uint32_t proc, args[2], result;
+
+	if (pb == NULL)
+		return PARAM_ERR;
+	proc = classic_get32(pb + PB_IOCOMPLETION);
+	err = call(pb);
+	if (proc != 0 && files_env != NULL && files_env->call68k != NULL) {
+		args[0] = (uint32_t)(uint16_t)err;
+		args[1] = cg_guest(files_env, pb);
+		files_env->call68k(files_env->call_ctx, proc, IO_COMPLETION_PROC_INFO, args, NULL, 0, &result);
+	}
+	return err;
+}
+
+#define ASYNC(name, sync) int16_t classic_##name##Async(void *pb) { return async(sync, pb); }
+ASYNC(PBRead, PBReadSync)
+ASYNC(PBWrite, PBWriteSync)
+ASYNC(PBClose, PBCloseSync)
+ASYNC(PBSetFPos, PBSetFPosSync)
+ASYNC(PBGetFPos, PBGetFPosSync)
+ASYNC(PBGetEOF, PBGetEOFSync)
+ASYNC(PBSetEOF, PBSetEOFSync)
+ASYNC(PBAllocate, PBAllocateSync)
+ASYNC(PBFlushFile, PBFlushFileSync)
+ASYNC(PBOpen, classic_PBOpenSync)
+ASYNC(PBOpenRF, classic_PBOpenRFSync)
+ASYNC(PBCreate, classic_PBCreateSync)
+ASYNC(PBDelete, classic_PBDeleteSync)
+ASYNC(PBGetFInfo, classic_PBGetFInfoSync)
+ASYNC(PBSetFInfo, classic_PBSetFInfoSync)
+ASYNC(PBRename, classic_PBRenameSync)
+ASYNC(PBHOpen, classic_PBHOpenSync)
+ASYNC(PBHOpenRF, classic_PBHOpenRFSync)
+ASYNC(PBHOpenDF, classic_PBHOpenDFSync)
+ASYNC(PBHGetFInfo, classic_PBHGetFInfoSync)
+ASYNC(PBHSetFInfo, classic_PBHSetFInfoSync)
+ASYNC(PBHCreate, classic_PBHCreateSync)
+ASYNC(PBHDelete, classic_PBHDeleteSync)
+ASYNC(PBGetCatInfo, classic_PBGetCatInfoSync)
+ASYNC(PBFlushVol, classic_PBFlushVolSync)
+ASYNC(PBGetVInfo, classic_PBGetVInfoSync)

@@ -32,6 +32,7 @@ GetAppParms	classic	segment loader, plan task L3
 ExitToShell	classic	segment loader, plan task L3 (the run loop ends the run)
 HWPriv	classic	cache flushes succeed as no-ops, plan task L3
 FlushCodeCache	classic	the interpreter has no caches to flush (classic_segload.c)
+SwapMMUMode	classic	the mode in force comes back, nothing is switched (classic_segload.c, GUESS C67)
 NewHandle	darling	Memory Manager over Darling's MacMemory	fn=classic_NewHandle
 NewHandleClear	darling	a flag variant: the same slot as NewHandle, which names it	fn=classic_NewHandleClear
 DrawString	darling	QuickDraw over Darling's QD
@@ -332,10 +333,13 @@ ReserveMem	darling		fn24=classic24_ReserveMem
 # or return a handle call the classic layer's (classic_mem.c, classic_reshandle.c).
 # The Resource Manager calls on resource handles and open resource files (Darling's Resources.cpp). The current resource file and ResLoad
 # are low-memory globals that the mirror (classic_mirror.h) keeps equal to Carbon's around every trap. OpenResFile, CreateResFile and OpenRFPerm
-# take a file name relative to the default directory: they need the classic File Manager's path resolution and stay todo.
+# take a file name relative to the default directory: classic_files.c resolves it.
 AddResource	darling		fn24=classic24_AddResource
 ChangedResource	darling		fn24=classic24_ChangedResource
 CloseResFile	darling
+OpenRFPerm	darling	classic_files.c: the name relative to the default directory or a working directory	fn=classic_OpenRFPerm ptrs=none
+OpenResFile	darling	the same	fn=classic_OpenResFile ptrs=none
+CreateResFile	darling	the same	fn=classic_CreateResFile ptrs=none
 Count1Resources	darling
 Count1Types	darling
 CountResources	darling
@@ -460,6 +464,33 @@ PBDirCreateSync	darling		fn=classic_PBDirCreateSync ptrs=ioNamePtr
 PBCatMoveSync	darling		fn=classic_PBCatMoveSync ptrs=ioNamePtr,ioNewName
 PBHOpenDFSync	darling		fn=classic_PBHOpenDFSync ptrs=ioNamePtr,ioBuffer
 PBGetFCBInfoSync	darling		ptrs=ioNamePtr
+# The asynchronous forms of the File Manager's calls: the synchronous call is made at once and the completion routine is called before the trap returns (classic_files.c)
+PBReadAsync	darling		fn=classic_PBReadAsync ptrs=ioNamePtr,ioBuffer
+PBWriteAsync	darling		fn=classic_PBWriteAsync ptrs=ioNamePtr,ioBuffer
+PBCloseAsync	darling		fn=classic_PBCloseAsync ptrs=ioNamePtr
+PBSetFPosAsync	darling		fn=classic_PBSetFPosAsync ptrs=ioNamePtr
+PBGetFPosAsync	darling		fn=classic_PBGetFPosAsync ptrs=ioNamePtr
+PBGetEOFAsync	darling		fn=classic_PBGetEOFAsync ptrs=ioNamePtr
+PBSetEOFAsync	darling		fn=classic_PBSetEOFAsync ptrs=ioNamePtr
+PBAllocateAsync	darling		fn=classic_PBAllocateAsync ptrs=ioNamePtr
+PBFlushFileAsync	darling		fn=classic_PBFlushFileAsync ptrs=ioNamePtr
+PBOpenAsync	darling		fn=classic_PBOpenAsync ptrs=ioNamePtr,ioBuffer
+PBOpenRFAsync	darling		fn=classic_PBOpenRFAsync ptrs=ioNamePtr,ioBuffer
+PBCreateAsync	darling		fn=classic_PBCreateAsync ptrs=ioNamePtr
+PBDeleteAsync	darling		fn=classic_PBDeleteAsync ptrs=ioNamePtr
+PBGetFInfoAsync	darling		fn=classic_PBGetFInfoAsync ptrs=ioNamePtr
+PBSetFInfoAsync	darling		fn=classic_PBSetFInfoAsync ptrs=ioNamePtr
+PBRenameAsync	darling		fn=classic_PBRenameAsync ptrs=ioNamePtr,ioMisc
+PBHOpenAsync	darling		fn=classic_PBHOpenAsync ptrs=ioNamePtr,ioBuffer
+PBHOpenRFAsync	darling		fn=classic_PBHOpenRFAsync ptrs=ioNamePtr,ioBuffer
+PBHOpenDFAsync	darling		fn=classic_PBHOpenDFAsync ptrs=ioNamePtr,ioBuffer
+PBHGetFInfoAsync	darling		fn=classic_PBHGetFInfoAsync ptrs=ioNamePtr
+PBHSetFInfoAsync	darling		fn=classic_PBHSetFInfoAsync ptrs=ioNamePtr
+PBHCreateAsync	darling		fn=classic_PBHCreateAsync ptrs=ioNamePtr
+PBHDeleteAsync	darling		fn=classic_PBHDeleteAsync ptrs=ioNamePtr
+PBGetCatInfoAsync	darling		fn=classic_PBGetCatInfoAsync ptrs=ioNamePtr
+PBFlushVolAsync	darling		fn=classic_PBFlushVolAsync ptrs=ioNamePtr
+PBGetVInfoAsync	darling		fn=classic_PBGetVInfoAsync ptrs=ioNamePtr
 # The Event Manager's GetNextEvent, EventAvail and WaitNextEvent (HIToolbox ClassicEvents.c). The OS-queue calls and the polling calls of
 # classic_events.c go through the same Darling event queue (GetOSEvent is GetNextEvent restricted to the OS queue's events), so the two paths
 # see one stream of events. Carbon spells the event mask unsigned; sign=ok keeps its bits.
@@ -488,7 +519,14 @@ PmBackColor	darling
 QDError	darling
 # The Palette Manager (QDPalettes.c). SetPalette has no trap of its own in Inside Macintosh (it is the glue of NSetPalette); GetNewPalette
 # reads a 'pltt' resource and CopyPalette is not part of Darling's QuickDraw, so they stay todo.
+# The Palette Manager (QDPalettes.c). SetPalette has no trap of its own in Inside Macintosh (it is the glue of NSetPalette);
+# CopyPalette is not part of Darling's QuickDraw, so it stays todo.
 NewPalette	darling
+GetNewPalette	darling
+ProtectEntry	darling
+RestoreDeviceClut	darling		ptrs=none
+RestoreDeviceClut	darling		ptrs=none
+ReserveEntry	darling
 DisposePalette	darling		ptrs=none
 ActivatePalette	darling		ptrs=none
 NSetPalette	darling		ptrs=none
@@ -640,6 +678,9 @@ ClipAbove	darling		fn=_HIWindowClipAbove ptrs=none
 SaveOld	darling		fn=_HIWindowSaveOld ptrs=none
 DrawNew	darling		fn=_HIWindowDrawNew ptrs=none
 GetWMgrPort	darling	HIToolbox's port on the main screen, also in WMgrPort (classic_windows.c)	fn=classic_GetWMgrPort ptrs=none
+# The Process Manager (HIServices Processes.cpp; the application file of the process is the program the launcher loaded)
+GetCurrentProcess	darling		ptrs=none
+GetProcessInformation	darling		ptrs=processName,processAppSpec
 GetCWMgrPort	darling	the same port, which is a CGrafPort (classic_windows.c)	fn=classic_GetCWMgrPort ptrs=none
 TrackBox	darling		ptrs=none
 NewControl	darling	Darling's Control Manager: a ControlHandle is Carbon's ControlRef	ptrs=none
@@ -692,10 +733,11 @@ SetDialogItemText	darling
 SelectDialogItemText	darling		ptrs=none
 HideDialogItem	darling		ptrs=none
 ShowDialogItem	darling		ptrs=none
-# The old print driver (PrDrvrOpen, PrDrvrClose, PrCtlCall, PrPurge, PrNoPurge, the Printing Manager of System 6 and 7 on a driver) stays todo:
-# it is a device driver with its own control calls and the Printing Manager above it, and Darling has no printer driver to put under it; a later
-# step would serve the Printing Manager (PrOpen, PrintDefault, PrOpenDoc, ...) over PMCore/PrintCore, not the driver (Inside Macintosh: Imaging With
-# QuickDraw, Printing; Devices). Rows with no line here are todo.
+# The Printing Manager (_PrGlue, 0xA8FD, the selector a long on top of the stack): the classic layer's own classic_print.c over PrintCore's session,
+# page format and print settings (the Carbon Printing Manager) and its page setup and print dialogs, writing PDF documents; the pages the program
+# draws in the printing port are 1-bit images of the page that go to the document. PrCtlCall (raw device control), PrGeneral, PrDrvrDCE,
+# PrDrvrVers and the dialog extension calls (PrJobInit, PrStlInit, PrDlgMain) stay todo: they ask for a printer driver that Darling does not have
+# (Inside Macintosh: Imaging With QuickDraw, Printing; Devices). Rows with no line here are todo.
 TETextBox	darling	TextEdit: TextBox, the text drawn in a rectangle (the Carbon call has the same arguments)	ptrs=none
 SetFontLock	darling	classic_init.c: Darling's fonts are never purged, so there is nothing to lock	fn=classic_SetFontLock ptrs=none
 GetPattern	darling	QuickDraw: the 'PAT ' resource	fn24=classic24_GetPattern
@@ -715,6 +757,23 @@ StandardGetFile	darling		fn=classic_sf_StandardGetFile procs=filef
 StandardPutFile	darling		fn=classic_sf_StandardPutFile
 CustomPutFile	darling		fn=classic_sf_CustomPutFile procs=dlghook,filterproc,activateproc
 CustomGetFile	darling		fn=classic_sf_CustomGetFile procs=filefilter,dlghook,filterproc,activateproc
+# The Printing Manager (the comment above): the classic layer's own functions (classic_print.h), which keep the TPrint record in step with PrintCore
+PrOpen	darling	classic_print.c: the Printing Manager over PrintCore's print session	fn=classic_pr_Open
+PrClose	darling		fn=classic_pr_Close
+PrError	darling		fn=classic_pr_Error
+PrSetError	darling		fn=classic_pr_SetError
+PrDrvrOpen	darling		fn=classic_pr_DrvrOpen
+PrDrvrClose	darling		fn=classic_pr_DrvrClose
+PrintDefault	darling		fn=classic_pr_PrintDefault ptrs=none
+PrValidate	darling		fn=classic_pr_Validate ptrs=none
+PrStlDialog	darling	PrintCore's page setup dialog	fn=classic_pr_StlDialog ptrs=none
+PrJobDialog	darling	PrintCore's print dialog	fn=classic_pr_JobDialog ptrs=none
+PrJobMerge	darling		fn=classic_pr_JobMerge ptrs=none,none
+PrOpenDoc	darling	a PDF document of the print session; the printing port is a GrafPort of the classic QuickDraw over the page image	fn=classic_pr_OpenDoc ptrs=none,none,none
+PrOpenPage	darling		fn=classic_pr_OpenPage ptrs=none,none
+PrClosePage	darling		fn=classic_pr_ClosePage ptrs=none
+PrCloseDoc	darling		fn=classic_pr_CloseDoc ptrs=none
+PrPicFile	darling	pages are imaged as they are drawn, so there is no spool file to print	fn=classic_pr_PicFile ptrs=none,none
 # The International Utilities Package (_Pack6, 0xA9ED, the selector is the word on top of the stack). Inside Macintosh: Text, Appendix D, maps
 # the Pack6 routines to the Text Utilities and Script Manager ones: the comparisons and orders are Darling's CarbonCore functions of those
 # (StringCompare.cpp, TextUtils.cpp; Mac Roman, the itl2 handle is not used), the rest is classic_pack6.c on the 'itl0', 'itl1', 'itl2' and 'itl4' resources.

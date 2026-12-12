@@ -86,5 +86,7 @@ const char *cfm_native_set_default_directory(struct cfm_native *n, const char *a
 /* The find of the launcher: the images of InterfaceLib's group in order (cfm_libmap.h), through host->lookup of the
    cfm_host that ctx points to */
 cfm_native_fn cfm_native_find_in_toolbox(void *ctx, const char *name);
+/* The calls of PrintCore and Print, the Carbon Printing Manager (the classic layer's Printing Manager asks for them) */
+cfm_native_fn cfm_native_find_in_printing(void *ctx, const char *name);
 
 #endif

@@ -64,8 +64,8 @@ static void scratch_free(struct scratch *s)
 	free(s->imports);
 }
 
-enum cfm_status cfm_prepare(const uint8_t *file, size_t len, const struct cfm_host *host,
-	struct cfm_fragment *out, struct cfm_error *err)
+static enum cfm_status prepare(const uint8_t *file, size_t len, const struct cfm_host *host,
+	struct cfm_fragment *out, struct cfm_error *err, int need_main)
 {
 	struct pef_container c;
 	struct pef_loader l;
@@ -92,7 +92,7 @@ enum cfm_status cfm_prepare(const uint8_t *file, size_t len, const struct cfm_ho
 	/* when the host provides no 68k import stubs (m68k_stub == NULL), refuse CFM-68K imports early */
 	if (c.arch == PEF_ARCH_M68K && l.symbol_count != 0 && host->m68k_stub == NULL)
 		return fail(err, CFM_ERR_M68K_IMPORTS);
-	if (l.main_section == PEF_NO_SECTION && c.arch != PEF_ARCH_M68K)
+	if (need_main && l.main_section == PEF_NO_SECTION && c.arch != PEF_ARCH_M68K)
 		return fail(err, CFM_ERR_NO_MAIN);
 	if (!entry_vector_ok(&c, l.main_section, l.main_offset) || !entry_vector_ok(&c, l.init_section, l.init_offset)
 		|| !entry_vector_ok(&c, l.term_section, l.term_offset))
@@ -146,6 +146,18 @@ enum cfm_status cfm_prepare(const uint8_t *file, size_t len, const struct cfm_ho
 	}
 	scratch_free(&s);
 	return st;
+}
+
+enum cfm_status cfm_prepare(const uint8_t *file, size_t len, const struct cfm_host *host,
+	struct cfm_fragment *out, struct cfm_error *err)
+{
+	return prepare(file, len, host, out, err, 1);
+}
+
+enum cfm_status cfm_prepare_library(const uint8_t *file, size_t len, const struct cfm_host *host,
+	struct cfm_fragment *out, struct cfm_error *err)
+{
+	return prepare(file, len, host, out, err, 0);
 }
 
 int cfm_find_export(const struct cfm_fragment *f, const char *name, uint32_t *tvect)

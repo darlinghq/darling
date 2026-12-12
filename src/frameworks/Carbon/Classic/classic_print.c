@@ -1,0 +1,921 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Lubos Dolezel */
+/* Sources: Inside Macintosh volume II, "The Printing Manager" (TPrint, TPrInfo, TPrStl, TPrXInfo, TPrJob, TPrPort and the routines of the
+   trap _PrGlue); Inside Macintosh: Imaging With QuickDraw, "Printing"; Multiversal PrintMgr.yaml (MIT) for the trap word, the selectors and
+   the signatures; Printing (Carbon) Reference for the PrintCore calls under it. See classic_print.h. */
+#include "classic_print.h"
+
+#include <limits.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "classic_be.h"
+#include "classic_glue.h"
+#include "classic_grafport.h"
+#include "classic_image.h"
+#include "classic_internal.h"
+#include "classic_late.h"
+#include "classic_mem.h"
+#include "classic_zone.h"
+
+/* The records of the books, in the guest's byte order */
+enum {
+	TPRINT_SIZE = 120, TP_VERSION = 0, TP_INFO = 2, TP_PAPER = 16, TP_STL = 24, TP_INFO_PT = 32, TP_XINFO = 46, TP_JOB = 62, TP_PRINTX = 82,
+	/* TPrInfo: iDev, iVRes, iHRes, rPage */
+	INFO_DEV = 0, INFO_VRES = 2, INFO_HRES = 4, INFO_PAGE = 6,
+	/* TPrStl: wDev, iPageV, iPageH, bPort, feed */
+	STL_DEV = 0, STL_PAGE_V = 2, STL_PAGE_H = 4,
+	/* TPrJob: iFstPage, iLstPage, iCopies, bJDocLoop, fFromUsr, pIdleProc, pFileName, iFileVol, bFileVers, bJobX */
+	JOB_FST = 0, JOB_LST = 2, JOB_COPIES = 4, JOB_LOOP = 6, JOB_FROM_USR = 7, JOB_FILE_NAME = 12,
+	/* TPrPort: gPort (GrafPort), saveprocs (QDProcs), spare, fOurPtr, fOurBits */
+	TPRPORT_SIZE = 178, PORT_OUR_PTR = 176, PORT_OUR_BITS = 177,
+	BITMAP_SIZE = 14
+};
+
+/* What the record's printX words (private to the driver, 38 bytes) hold: the orientation (0 portrait, 1 landscape) and the scale in
+   percent. Evidence for their being the driver's: Inside Macintosh volume II, "TPrint": printX is reserved for the print driver. */
+enum { X_ORIENTATION = 0, X_SCALE = 2 };
+
+enum { PR_ERR_NONE = 0, PR_ERR_IO = -36, PR_ERR_MEM_FULL = -108, PR_ERR_NO_DRIVER = -192 };
+enum { BJ_SPOOL_LOOP = 1, DEV_LASER = 3, PAGE_ALL = 9999, DPI = 72 };
+
+/* PMDestinationType is a UInt16 (PMDefinitions.h): the call stores two bytes */
+#define PM_DESTINATION_FILE 2u
+#define PM_PORTRAIT 1u
+#define PM_LANDSCAPE 2u
+
+struct pm_rect { double top, left, bottom, right; };
+struct pm_margins { double top, left, bottom, right; };
+
+#ifdef __LP64__
+typedef double cgfloat;
+#else
+typedef float cgfloat;
+#endif
+struct cg_rect { cgfloat x, y, w, h; };
+
+#ifdef CLASSIC_LATE_BIND
+/* PrintCore's objects are pointers here (PMPrintSession, PMPageFormat, PMPrintSettings, PMPrinter, PMPaper, a CGContextRef, CFTypes) */
+CLASSIC_LATE(int32_t, PMCreateSession, (void **session), (session))
+CLASSIC_LATE(int32_t, PMRelease, (void *object), (object))
+CLASSIC_LATE(int32_t, PMCreatePageFormat, (void **format), (format))
+CLASSIC_LATE(int32_t, PMSessionDefaultPageFormat, (void *session, void *format), (session, format))
+CLASSIC_LATE(int32_t, PMSessionValidatePageFormat, (void *session, void *format, uint8_t *changed), (session, format, changed))
+CLASSIC_LATE(int32_t, PMSessionGetCurrentPrinter, (void *session, void **printer), (session, printer))
+CLASSIC_LATE(int32_t, PMPrinterGetPaperList, (void *printer, void **list), (printer, list))
+CLASSIC_LATE(int32_t, PMPaperGetWidth, (void *paper, double *width), (paper, width))
+CLASSIC_LATE(int32_t, PMPaperGetHeight, (void *paper, double *height), (paper, height))
+CLASSIC_LATE(int32_t, PMPaperCreateCustom, (void *printer, void *id, void *name, double width, double height, const struct pm_margins *margins,
+	void **paper), (printer, id, name, width, height, margins, paper))
+CLASSIC_LATE(int32_t, PMCreatePageFormatWithPMPaper, (void **format, void *paper), (format, paper))
+CLASSIC_LATE(int32_t, PMGetPageFormatPaper, (void *format, void **paper), (format, paper))
+CLASSIC_LATE(int32_t, PMGetOrientation, (void *format, uint16_t *orientation), (format, orientation))
+CLASSIC_LATE(int32_t, PMSetOrientation, (void *format, uint16_t orientation, uint8_t lock), (format, orientation, lock))
+CLASSIC_LATE(int32_t, PMGetScale, (void *format, double *scale), (format, scale))
+CLASSIC_LATE(int32_t, PMSetScale, (void *format, double scale), (format, scale))
+CLASSIC_LATE(int32_t, PMGetAdjustedPageRect, (void *format, struct pm_rect *rect), (format, rect))
+CLASSIC_LATE(int32_t, PMGetAdjustedPaperRect, (void *format, struct pm_rect *rect), (format, rect))
+CLASSIC_LATE(int32_t, PMCreatePrintSettings, (void **settings), (settings))
+CLASSIC_LATE(int32_t, PMCopyPrintSettings, (void *source, void *destination), (source, destination))
+CLASSIC_LATE(int32_t, PMSessionDefaultPrintSettings, (void *session, void *settings), (session, settings))
+CLASSIC_LATE(int32_t, PMSessionValidatePrintSettings, (void *session, void *settings, uint8_t *changed), (session, settings, changed))
+CLASSIC_LATE(int32_t, PMGetCopies, (void *settings, uint32_t *copies), (settings, copies))
+CLASSIC_LATE(int32_t, PMSetCopies, (void *settings, uint32_t copies, uint8_t lock), (settings, copies, lock))
+CLASSIC_LATE(int32_t, PMGetFirstPage, (void *settings, uint32_t *first), (settings, first))
+CLASSIC_LATE(int32_t, PMSetFirstPage, (void *settings, uint32_t first, uint8_t lock), (settings, first, lock))
+CLASSIC_LATE(int32_t, PMGetLastPage, (void *settings, uint32_t *last), (settings, last))
+CLASSIC_LATE(int32_t, PMSetLastPage, (void *settings, uint32_t last, uint8_t lock), (settings, last, lock))
+CLASSIC_LATE(int32_t, PMSessionGetDestinationType, (void *session, void *settings, uint16_t *type), (session, settings, type))
+CLASSIC_LATE(int32_t, PMSessionSetDestination, (void *session, void *settings, uint16_t type, void *format, void *location),
+	(session, settings, type, format, location))
+CLASSIC_LATE(int32_t, PMSessionPageSetupDialog, (void *session, void *format, uint8_t *accepted), (session, format, accepted))
+CLASSIC_LATE(int32_t, PMSessionPrintDialog, (void *session, void *settings, void *format, uint8_t *accepted), (session, settings, format, accepted))
+CLASSIC_LATE(int32_t, PMSessionBeginCGDocumentNoDialog, (void *session, void *settings, void *format), (session, settings, format))
+CLASSIC_LATE(int32_t, PMSessionEndDocumentNoDialog, (void *session), (session))
+CLASSIC_LATE(int32_t, PMSessionBeginPageNoDialog, (void *session, void *format, const struct pm_rect *frame), (session, format, frame))
+CLASSIC_LATE(int32_t, PMSessionEndPageNoDialog, (void *session), (session))
+CLASSIC_LATE(int32_t, PMSessionGetCGGraphicsContext, (void *session, void **context), (session, context))
+/* QuickDraw's PortSize on the current port: its rectangle keeps its top left and takes the size */
+CLASSIC_LATE_VOID(PortSize, (int16_t width, int16_t height), (width, height))
+/* and its visible and clip regions, which OpenPort made for the size of a screen */
+CLASSIC_LATE_VOID(GetPort, (void **port), (port))
+CLASSIC_LATE(void *, NewRgn, (void), ())
+CLASSIC_LATE_VOID(RectRgn, (void *rgn, const int16_t *rect), (rgn, rect))
+CLASSIC_LATE_VOID(SetPortVisibleRegion, (void *port, void *rgn), (port, rgn))
+CLASSIC_LATE_VOID(DisposeRgn, (void *rgn), (rgn))
+CLASSIC_LATE_VOID(ClipRect, (const int16_t *rect), (rect))
+CLASSIC_LATE(void *, CFStringCreateWithCString, (void *allocator, const char *string, uint32_t encoding), (allocator, string, encoding))
+CLASSIC_LATE(void *, CFURLCreateFromFileSystemRepresentation, (void *allocator, const uint8_t *path, long length, uint8_t is_directory),
+	(allocator, path, length, is_directory))
+CLASSIC_LATE(void, CFRelease, (void *object), (object))
+CLASSIC_LATE(long, CFArrayGetCount, (void *array), (array))
+CLASSIC_LATE(void *, CFArrayGetValueAtIndex, (void *array, long index), (array, index))
+CLASSIC_LATE(void *, CGColorSpaceCreateDeviceGray, (void), ())
+CLASSIC_LATE(void, CGColorSpaceRelease, (void *space), (space))
+CLASSIC_LATE(void *, CGDataProviderCreateWithData, (void *info, const void *data, unsigned long size,
+	void (*release)(void *info, const void *data, unsigned long size)), (info, data, size, release))
+CLASSIC_LATE(void, CGDataProviderRelease, (void *provider), (provider))
+CLASSIC_LATE(void *, CGImageCreate, (unsigned long width, unsigned long height, unsigned long bits_per_component, unsigned long bits_per_pixel,
+	unsigned long bytes_per_row, void *space, uint32_t bitmap_info, void *provider, const cgfloat *decode, uint8_t interpolate, int32_t intent),
+	(width, height, bits_per_component, bits_per_pixel, bytes_per_row, space, bitmap_info, provider, decode, interpolate, intent))
+CLASSIC_LATE(void, CGImageRelease, (void *image), (image))
+CLASSIC_LATE(void, CGContextSaveGState, (void *context), (context))
+CLASSIC_LATE(void, CGContextRestoreGState, (void *context), (context))
+CLASSIC_LATE(void, CGContextSetInterpolationQuality, (void *context, int32_t quality), (context, quality))
+CLASSIC_LATE(void, CGContextDrawImage, (void *context, struct cg_rect rect, void *image), (context, rect, image))
+#else
+int32_t PMCreateSession(void **session);
+int32_t PMRelease(void *object);
+int32_t PMCreatePageFormat(void **format);
+int32_t PMSessionDefaultPageFormat(void *session, void *format);
+int32_t PMSessionValidatePageFormat(void *session, void *format, uint8_t *changed);
+int32_t PMSessionGetCurrentPrinter(void *session, void **printer);
+int32_t PMPrinterGetPaperList(void *printer, void **list);
+int32_t PMPaperGetWidth(void *paper, double *width);
+int32_t PMPaperGetHeight(void *paper, double *height);
+int32_t PMPaperCreateCustom(void *printer, void *id, void *name, double width, double height, const struct pm_margins *margins, void **paper);
+int32_t PMCreatePageFormatWithPMPaper(void **format, void *paper);
+int32_t PMGetPageFormatPaper(void *format, void **paper);
+int32_t PMGetOrientation(void *format, uint16_t *orientation);
+int32_t PMSetOrientation(void *format, uint16_t orientation, uint8_t lock);
+int32_t PMGetScale(void *format, double *scale);
+int32_t PMSetScale(void *format, double scale);
+int32_t PMGetAdjustedPageRect(void *format, struct pm_rect *rect);
+int32_t PMGetAdjustedPaperRect(void *format, struct pm_rect *rect);
+int32_t PMCreatePrintSettings(void **settings);
+int32_t PMCopyPrintSettings(void *source, void *destination);
+int32_t PMSessionDefaultPrintSettings(void *session, void *settings);
+int32_t PMSessionValidatePrintSettings(void *session, void *settings, uint8_t *changed);
+int32_t PMGetCopies(void *settings, uint32_t *copies);
+int32_t PMSetCopies(void *settings, uint32_t copies, uint8_t lock);
+int32_t PMGetFirstPage(void *settings, uint32_t *first);
+int32_t PMSetFirstPage(void *settings, uint32_t first, uint8_t lock);
+int32_t PMGetLastPage(void *settings, uint32_t *last);
+int32_t PMSetLastPage(void *settings, uint32_t last, uint8_t lock);
+int32_t PMSessionGetDestinationType(void *session, void *settings, uint16_t *type);
+int32_t PMSessionSetDestination(void *session, void *settings, uint16_t type, void *format, void *location);
+int32_t PMSessionPageSetupDialog(void *session, void *format, uint8_t *accepted);
+int32_t PMSessionPrintDialog(void *session, void *settings, void *format, uint8_t *accepted);
+int32_t PMSessionBeginCGDocumentNoDialog(void *session, void *settings, void *format);
+int32_t PMSessionEndDocumentNoDialog(void *session);
+int32_t PMSessionBeginPageNoDialog(void *session, void *format, const struct pm_rect *frame);
+int32_t PMSessionEndPageNoDialog(void *session);
+int32_t PMSessionGetCGGraphicsContext(void *session, void **context);
+void PortSize(int16_t width, int16_t height);
+void GetPort(void **port);
+void *NewRgn(void);
+void RectRgn(void *rgn, const int16_t *rect);
+void SetPortVisibleRegion(void *port, void *rgn);
+void DisposeRgn(void *rgn);
+void ClipRect(const int16_t *rect);
+void *CFStringCreateWithCString(void *allocator, const char *string, uint32_t encoding);
+void *CFURLCreateFromFileSystemRepresentation(void *allocator, const uint8_t *path, long length, uint8_t is_directory);
+void CFRelease(void *object);
+long CFArrayGetCount(void *array);
+void *CFArrayGetValueAtIndex(void *array, long index);
+void *CGColorSpaceCreateDeviceGray(void);
+void CGColorSpaceRelease(void *space);
+void *CGDataProviderCreateWithData(void *info, const void *data, unsigned long size, void (*release)(void *info, const void *data, unsigned long size));
+void CGDataProviderRelease(void *provider);
+void *CGImageCreate(unsigned long width, unsigned long height, unsigned long bits_per_component, unsigned long bits_per_pixel,
+	unsigned long bytes_per_row, void *space, uint32_t bitmap_info, void *provider, const cgfloat *decode, uint8_t interpolate, int32_t intent);
+void CGImageRelease(void *image);
+void CGContextSaveGState(void *context);
+void CGContextRestoreGState(void *context);
+void CGContextSetInterpolationQuality(void *context, int32_t quality);
+void CGContextDrawImage(void *context, struct cg_rect rect, void *image);
+#endif
+
+/* The state of the Printing Manager of this process: what PrOpen made and what a document in progress needs */
+static struct {
+	uint8_t *low;
+	void *session;
+	void *settings;      /* the print settings the Job dialog accepted, which carry the destination */
+	int opened;
+	/* the document in progress */
+	void *doc_format, *doc_settings;
+	int in_doc, in_page;
+	uint8_t *port;       /* the TPrPort */
+	uint8_t *bitmap;     /* the BitMap record that the port draws into */
+	uint8_t *pixels;
+	uint16_t row_bytes;
+	int16_t rect[4];     /* the page rectangle, top, left, bottom, right */
+	double scale;        /* the format's scale, percent */
+	double left_off, top_off, paper_h;  /* the page's place on the paper, in points of the unscaled paper */
+	int port_owned, bits_owned;
+} st;
+
+void classic_print_bind(uint8_t *lowmem)
+{
+	st.low = lowmem;
+}
+
+static void set_error(int16_t err)
+{
+	uint32_t at;
+	struct classic_error e;
+
+	if (st.low != NULL && classic_lowmem_address("PrintErr", 2, &at, &e) == CLASSIC_OK)
+		classic_put16(st.low + at, (uint16_t)err);
+}
+
+static int16_t get_error(void)
+{
+	uint32_t at;
+	struct classic_error e;
+
+	return st.low != NULL && classic_lowmem_address("PrintErr", 2, &at, &e) == CLASSIC_OK ? (int16_t)classic_get16(st.low + at) : 0;
+}
+
+/* ---- guest memory */
+
+static const struct classic_glue_env *guest_env(void)
+{
+	struct classic_mem *m = classic_mem_peek();
+
+	return m != NULL ? m->env : NULL;
+}
+
+static uint32_t guest_address(const void *p)
+{
+	const struct classic_glue_env *env = guest_env();
+
+	return env != NULL ? cg_guest(env, p) : (uint32_t)(uintptr_t)p;
+}
+
+static uint8_t *host_address(uint32_t guest)
+{
+	const struct classic_glue_env *env = guest_env();
+
+	return env != NULL ? cg_ptr(env, guest) : (uint8_t *)(uintptr_t)guest;
+}
+
+/* A block that a 68K routine can reach (a 24-bit program reaches only the memory below 16 MiB: the classic heap's), else plain memory */
+static void *guest_block(uint32_t size)
+{
+	struct classic_mem *m = classic_mem_peek();
+	struct classic_carbon seam;
+
+	if (m == NULL)
+		return calloc(1, size);
+	classic_mem_seam(m, &seam);
+	return seam.new_ptr(seam.ctx, (int32_t)size, 1);
+}
+
+static void guest_free(void *p)
+{
+	struct classic_mem *m = classic_mem_peek();
+	struct classic_carbon seam;
+
+	if (p == NULL)
+		return;
+	if (m == NULL) {
+		free(p);
+		return;
+	}
+	classic_mem_seam(m, &seam);
+	seam.dispose_ptr(seam.ctx, p);
+}
+
+/* The 120 bytes of a THPrint, or NULL for a NIL, wild or too small handle. In a 24-bit program's zone the heap says whether h is a handle
+   (its master pointers carry flag bytes the program sets and clears); in a 32-bit program the handle is Carbon's and holds the block's address. */
+static uint8_t *print_record(void *h)
+{
+	struct classic_mem *zone = classic_mem_peek();
+	uint8_t *block;
+	int32_t size;
+
+	if (h == NULL || (uintptr_t)h < CLASSIC_GLUE_LOWMEM_SIZE)
+		return NULL;
+	if (zone != NULL && zone->zone != NULL) {
+		uint32_t at;
+
+		size = classic24_GetHandleSize(h);
+		if (size < TPRINT_SIZE)
+			return NULL;
+		at = classic_zone_deref(zone->zone, cg_guest(zone->env, h));
+		return at < CLASSIC_GLUE_LOWMEM_SIZE ? NULL : cg_host(zone->env, at);
+	}
+	block = *(uint8_t *const *)h;
+	return (uintptr_t)block < CLASSIC_GLUE_LOWMEM_SIZE ? NULL : block;
+}
+
+/* ---- the session */
+
+static int ensure_session(void)
+{
+	if (st.session != NULL)
+		return 1;
+	if (PMCreateSession(&st.session) != 0 || st.session == NULL) {
+		st.session = NULL;
+		return 0;
+	}
+	return 1;
+}
+
+static void put_rect(uint8_t *p, int16_t top, int16_t left, int16_t bottom, int16_t right)
+{
+	classic_put16(p, (uint16_t)top);
+	classic_put16(p + 2, (uint16_t)left);
+	classic_put16(p + 4, (uint16_t)bottom);
+	classic_put16(p + 6, (uint16_t)right);
+}
+
+static int16_t round16(double v)
+{
+	return (int16_t)lround(v);
+}
+
+/* The record's page format: the paper of prStl's size (a paper of the printer when one has that size, else a custom one), the orientation
+   and the scale of the record's private words, validated. NULL when PrintCore cannot make one. */
+static void *format_from_record(const uint8_t *rec)
+{
+	void *format = NULL, *printer = NULL, *list = NULL, *chosen = NULL, *custom = NULL;
+	double want_w = (int16_t)classic_get16(rec + TP_STL + STL_PAGE_H) * (double)DPI / 120.0;
+	double want_h = (int16_t)classic_get16(rec + TP_STL + STL_PAGE_V) * (double)DPI / 120.0;
+	uint16_t orientation = classic_get16(rec + TP_PRINTX + X_ORIENTATION) == 1 ? PM_LANDSCAPE : PM_PORTRAIT;
+	uint16_t scale = classic_get16(rec + TP_PRINTX + X_SCALE);
+
+	if (!ensure_session() || PMCreatePageFormat(&format) != 0 || format == NULL)
+		return NULL;
+	if (PMSessionDefaultPageFormat(st.session, format) != 0) {
+		PMRelease(format);
+		return NULL;
+	}
+	if (want_w >= DPI && want_h >= DPI && PMSessionGetCurrentPrinter(st.session, &printer) == 0 && printer != NULL) {
+		long i, n;
+
+		if (PMPrinterGetPaperList(printer, &list) == 0 && list != NULL) {
+			for (i = 0, n = CFArrayGetCount(list); i < n && chosen == NULL; i++) {
+				void *paper = CFArrayGetValueAtIndex(list, i);
+				double w = 0, h = 0;
+
+				if (PMPaperGetWidth(paper, &w) == 0 && PMPaperGetHeight(paper, &h) == 0 && fabs(w - want_w) < 1.5 && fabs(h - want_h) < 1.5)
+					chosen = paper;
+			}
+		}
+		if (chosen == NULL) {
+			/* a size that no paper of the printer has: a custom paper with a quarter inch of unprintable area all round */
+			const struct pm_margins margins = { 18, 18, 18, 18 };
+			void *id = CFStringCreateWithCString(NULL, "classic-custom", 0x08000100u);
+			void *name = CFStringCreateWithCString(NULL, "Custom", 0x08000100u);
+
+			if (PMPaperCreateCustom(printer, id, name, want_w, want_h, &margins, &custom) == 0)
+				chosen = custom;
+			if (id != NULL)
+				CFRelease(id);
+			if (name != NULL)
+				CFRelease(name);
+		}
+		if (chosen != NULL) {
+			void *with_paper = NULL;
+
+			if (PMCreatePageFormatWithPMPaper(&with_paper, chosen) == 0 && with_paper != NULL) {
+				PMRelease(format);
+				format = with_paper;
+			}
+		}
+		if (custom != NULL)
+			PMRelease(custom);
+	}
+	PMSetOrientation(format, orientation, 0);
+	PMSetScale(format, scale >= 25 && scale <= 400 ? (double)scale : 100.0);
+	PMSessionValidatePageFormat(st.session, format, NULL);
+	return format;
+}
+
+/* Writes what the page format says into the record: the paper size, the rectangles at 72 dpi, the orientation and the scale */
+static void record_from_format(uint8_t *rec, void *format)
+{
+	struct pm_rect page = { 0, 0, 0, 0 }, paper = { 0, 0, 0, 0 };
+	void *p = NULL;
+	double w = 612, h = 792, scale = 100;
+	uint16_t orientation = PM_PORTRAIT;
+
+	if (PMGetPageFormatPaper(format, &p) == 0 && p != NULL) {
+		PMPaperGetWidth(p, &w);
+		PMPaperGetHeight(p, &h);
+	}
+	PMGetOrientation(format, &orientation);
+	PMGetScale(format, &scale);
+	PMGetAdjustedPageRect(format, &page);
+	PMGetAdjustedPaperRect(format, &paper);
+	classic_put16(rec + TP_STL + STL_DEV, (uint16_t)(DEV_LASER << 8));
+	classic_put16(rec + TP_STL + STL_PAGE_V, (uint16_t)round16(h * 120.0 / DPI));
+	classic_put16(rec + TP_STL + STL_PAGE_H, (uint16_t)round16(w * 120.0 / DPI));
+	classic_put16(rec + TP_INFO + INFO_DEV, (uint16_t)(DEV_LASER << 8));
+	classic_put16(rec + TP_INFO + INFO_VRES, DPI);
+	classic_put16(rec + TP_INFO + INFO_HRES, DPI);
+	put_rect(rec + TP_INFO + INFO_PAGE, round16(page.top), round16(page.left), round16(page.bottom), round16(page.right));
+	put_rect(rec + TP_PAPER, round16(paper.top), round16(paper.left), round16(paper.bottom), round16(paper.right));
+	memcpy(rec + TP_INFO_PT, rec + TP_INFO, 14);
+	classic_put16(rec + TP_PRINTX + X_ORIENTATION, orientation == PM_LANDSCAPE ? 1 : 0);
+	classic_put16(rec + TP_PRINTX + X_SCALE, (uint16_t)round16(scale));
+}
+
+/* ---- the routines */
+
+void classic_pr_Open(void)
+{
+	st.opened++;
+	set_error(ensure_session() ? PR_ERR_NONE : PR_ERR_NO_DRIVER);
+}
+
+void classic_pr_Close(void)
+{
+	if (st.in_doc)
+		classic_pr_CloseDoc(st.port);
+	if (st.opened > 0)
+		st.opened--;
+	set_error(PR_ERR_NONE);
+}
+
+int16_t classic_pr_Error(void)
+{
+	return get_error();
+}
+
+void classic_pr_SetError(int16_t err)
+{
+	set_error(err);
+}
+
+void classic_pr_DrvrOpen(void)
+{
+	set_error(ensure_session() ? PR_ERR_NONE : PR_ERR_NO_DRIVER);
+}
+
+void classic_pr_DrvrClose(void)
+{
+	set_error(PR_ERR_NONE);
+}
+
+/* PrintDefault: the record of the default paper in portrait at 100 percent, one copy, every page, a draft loop. GUESS PR1 (the version, the
+   device word and the job fields a driver sets are the books' ranges; the values are Darling's). */
+void classic_pr_PrintDefault(void *hPrint)
+{
+	uint8_t *rec = print_record(hPrint);
+	void *format;
+
+	if (rec == NULL) {
+		set_error(PR_ERR_MEM_FULL);
+		return;
+	}
+	memset(rec, 0, TPRINT_SIZE);
+	classic_put16(rec + TP_VERSION, 7);
+	classic_put16(rec + TP_JOB + JOB_FST, 1);
+	classic_put16(rec + TP_JOB + JOB_LST, PAGE_ALL);
+	classic_put16(rec + TP_JOB + JOB_COPIES, 1);
+	classic_put16(rec + TP_PRINTX + X_SCALE, 100);
+	format = format_from_record(rec);
+	if (format == NULL) {
+		set_error(PR_ERR_NO_DRIVER);
+		return;
+	}
+	record_from_format(rec, format);
+	PMRelease(format);
+	set_error(PR_ERR_NONE);
+}
+
+/* PrValidate: brings the record to what the driver can print, TRUE when it changed it */
+uint8_t classic_pr_Validate(void *hPrint)
+{
+	uint8_t *rec = print_record(hPrint);
+	uint8_t before[TPRINT_SIZE];
+	void *format;
+	int16_t first, last, copies;
+
+	if (rec == NULL) {
+		set_error(PR_ERR_MEM_FULL);
+		return 0;
+	}
+	memcpy(before, rec, TPRINT_SIZE);
+	format = format_from_record(rec);
+	if (format == NULL) {
+		set_error(PR_ERR_NO_DRIVER);
+		return 0;
+	}
+	record_from_format(rec, format);
+	PMRelease(format);
+	classic_put16(rec + TP_VERSION, 7);
+	first = (int16_t)classic_get16(rec + TP_JOB + JOB_FST);
+	last = (int16_t)classic_get16(rec + TP_JOB + JOB_LST);
+	copies = (int16_t)classic_get16(rec + TP_JOB + JOB_COPIES);
+	if (first < 1)
+		first = 1;
+	if (last < first || last > PAGE_ALL)
+		last = PAGE_ALL;
+	if (rec[TP_JOB + JOB_FROM_USR] > 1)
+		rec[TP_JOB + JOB_FROM_USR] = 0;
+	if (copies < 1)
+		copies = 1;
+	classic_put16(rec + TP_JOB + JOB_FST, (uint16_t)first);
+	classic_put16(rec + TP_JOB + JOB_LST, (uint16_t)last);
+	classic_put16(rec + TP_JOB + JOB_COPIES, (uint16_t)copies);
+	set_error(PR_ERR_NONE);
+	return memcmp(before, rec, TPRINT_SIZE) != 0;
+}
+
+uint8_t classic_pr_StlDialog(void *hPrint)
+{
+	uint8_t *rec = print_record(hPrint);
+	uint8_t accepted = 0;
+	void *format;
+
+	if (rec == NULL) {
+		set_error(PR_ERR_MEM_FULL);
+		return 0;
+	}
+	format = format_from_record(rec);
+	if (format == NULL) {
+		set_error(PR_ERR_NO_DRIVER);
+		return 0;
+	}
+	if (PMSessionPageSetupDialog(st.session, format, &accepted) == 0 && accepted)
+		record_from_format(rec, format);
+	else
+		accepted = 0;
+	PMRelease(format);
+	set_error(PR_ERR_NONE);
+	return accepted;
+}
+
+/* The print settings of a record's job: its copies and page range */
+static void *settings_from_record(const uint8_t *rec)
+{
+	void *settings = NULL;
+	uint16_t first = classic_get16(rec + TP_JOB + JOB_FST), last = classic_get16(rec + TP_JOB + JOB_LST);
+	uint16_t copies = classic_get16(rec + TP_JOB + JOB_COPIES);
+
+	if (!ensure_session() || PMCreatePrintSettings(&settings) != 0 || settings == NULL)
+		return NULL;
+	if (st.settings != NULL)
+		PMCopyPrintSettings(st.settings, settings);
+	else
+		PMSessionDefaultPrintSettings(st.session, settings);
+	/* a record that was not made by PrintDefault (one from a document) may hold anything in its job: only a sensible job is shown */
+	PMSetCopies(settings, copies > 0 && copies <= 999 ? copies : 1u, 0);
+	if (rec[TP_JOB + JOB_FROM_USR] == 1 && first >= 1 && first <= last && last <= PAGE_ALL) {
+		PMSetFirstPage(settings, first, 0);
+		PMSetLastPage(settings, last < PAGE_ALL ? last : (uint32_t)INT_MAX, 0);
+	}
+	return settings;
+}
+
+uint8_t classic_pr_JobDialog(void *hPrint)
+{
+	uint8_t *rec = print_record(hPrint);
+	uint8_t accepted = 0;
+	void *format, *settings;
+
+	if (rec == NULL) {
+		set_error(PR_ERR_MEM_FULL);
+		return 0;
+	}
+	format = format_from_record(rec);
+	settings = settings_from_record(rec);
+	if (format == NULL || settings == NULL) {
+		if (format != NULL)
+			PMRelease(format);
+		if (settings != NULL)
+			PMRelease(settings);
+		set_error(PR_ERR_NO_DRIVER);
+		return 0;
+	}
+	if (PMSessionPrintDialog(st.session, settings, format, &accepted) == 0 && accepted) {
+		uint32_t copies = 1, first = 1, last = INT_MAX;
+
+		PMSessionValidatePrintSettings(st.session, settings, NULL);
+		PMGetCopies(settings, &copies);
+		PMGetFirstPage(settings, &first);
+		PMGetLastPage(settings, &last);
+		if (last > PAGE_ALL)
+			last = PAGE_ALL;
+		if (copies > 0x7FFF)
+			copies = 0x7FFF;
+		if (first < 1)
+			first = 1;
+		classic_put16(rec + TP_JOB + JOB_FST, (uint16_t)first);
+		classic_put16(rec + TP_JOB + JOB_LST, (uint16_t)last);
+		classic_put16(rec + TP_JOB + JOB_COPIES, (uint16_t)(copies > 0 ? copies : 1));
+		rec[TP_JOB + JOB_FROM_USR] = first > 1 || last < PAGE_ALL;
+		if (st.settings != NULL)
+			PMRelease(st.settings);
+		st.settings = settings;
+		settings = NULL;
+	} else {
+		accepted = 0;
+	}
+	if (settings != NULL)
+		PMRelease(settings);
+	PMRelease(format);
+	set_error(PR_ERR_NONE);
+	return accepted;
+}
+
+/* PrJobMerge: the job of the source record (copies, page range, loop kind, idle procedure and file) goes into the destination, whose
+   page setup stays */
+void classic_pr_JobMerge(void *hSrc, void *hDst)
+{
+	uint8_t *src = print_record(hSrc), *dst = print_record(hDst);
+
+	if (src == NULL || dst == NULL) {
+		set_error(PR_ERR_MEM_FULL);
+		return;
+	}
+	memcpy(dst + TP_JOB, src + TP_JOB, 20);
+	set_error(PR_ERR_NONE);
+}
+
+/* ---- documents and pages */
+
+static void end_doc_objects(void)
+{
+	if (st.doc_format != NULL)
+		PMRelease(st.doc_format);
+	if (st.doc_settings != NULL)
+		PMRelease(st.doc_settings);
+	st.doc_format = st.doc_settings = NULL;
+}
+
+/* The place where the document goes when the Job dialog did not choose one: the job's file name (prJob.pFileName, a Pascal string, in the
+   program's default directory) or a file of the temporary directory */
+static void *destination_url(const uint8_t *rec)
+{
+	char path[1100];
+	const uint8_t *name = NULL;
+	uint32_t at = classic_get32(rec + TP_JOB + JOB_FILE_NAME);
+	static unsigned sequence;
+
+	if (at != 0 && rec[TP_JOB + JOB_LOOP] == BJ_SPOOL_LOOP)
+		name = host_address(at);
+	if (name != NULL && name[0] != 0)
+		snprintf(path, sizeof path, "%.*s", name[0], (const char *)name + 1);
+	else {
+		const char *tmp = getenv("TMPDIR");
+
+		snprintf(path, sizeof path, "%s/Print Job %ld-%u.pdf", tmp != NULL && tmp[0] != 0 ? tmp : "/tmp", (long)getpid(), ++sequence);
+	}
+	return CFURLCreateFromFileSystemRepresentation(NULL, (const uint8_t *)path, (long)strlen(path), 0);
+}
+
+void *classic_pr_OpenDoc(void *hPrint, void *port, void *io_buf)
+{
+	uint8_t *rec = print_record(hPrint);
+	struct pm_rect page = { 0, 0, 0, 0 }, paper = { 0, 0, 0, 0 };
+	uint8_t *bits;
+	uint16_t type = 0;
+	int32_t status;
+	uint32_t width, height;
+	void *url, *fmt, *p = NULL;
+	double w = 612, h = 792;
+
+	(void)io_buf;
+	if (rec == NULL) {
+		set_error(PR_ERR_MEM_FULL);
+		return NULL;
+	}
+	if (st.in_doc) {
+		set_error(PR_ERR_IO);
+		return NULL;
+	}
+	st.doc_format = format_from_record(rec);
+	if (st.doc_format == NULL) {
+		set_error(PR_ERR_NO_DRIVER);
+		return NULL;
+	}
+	if (PMCreatePrintSettings(&st.doc_settings) != 0 || st.doc_settings == NULL) {
+		end_doc_objects();
+		set_error(PR_ERR_MEM_FULL);
+		return NULL;
+	}
+	if (st.settings != NULL)
+		PMCopyPrintSettings(st.settings, st.doc_settings);
+	else
+		PMSessionDefaultPrintSettings(st.session, st.doc_settings);
+	/* the document is a PDF file: the Job dialog's destination when that is a file, else the file prJob.pFileName names (a job that is a spool
+	   loop names its spool file there), else a file of the temporary directory (GUESS PR2: a Printing Manager that has no printer to send to) */
+	if (PMSessionGetDestinationType(st.session, st.doc_settings, &type) != 0 || type != PM_DESTINATION_FILE) {
+		url = destination_url(rec);
+		fmt = CFStringCreateWithCString(NULL, "application/pdf", 0x08000100u);
+		status = url != NULL && fmt != NULL ? PMSessionSetDestination(st.session, st.doc_settings, PM_DESTINATION_FILE, fmt, url) : -1;
+		if (url != NULL)
+			CFRelease(url);
+		if (fmt != NULL)
+			CFRelease(fmt);
+		if (status != 0) {
+			end_doc_objects();
+			set_error(PR_ERR_IO);
+			return NULL;
+		}
+	}
+	if (PMSessionBeginCGDocumentNoDialog(st.session, st.doc_settings, st.doc_format) != 0) {
+		end_doc_objects();
+		set_error(PR_ERR_IO);
+		return NULL;
+	}
+	PMGetAdjustedPageRect(st.doc_format, &page);
+	PMGetAdjustedPaperRect(st.doc_format, &paper);
+	PMGetScale(st.doc_format, &st.scale);
+	if (PMGetPageFormatPaper(st.doc_format, &p) == 0 && p != NULL) {
+		uint16_t orientation = PM_PORTRAIT;
+
+		PMPaperGetWidth(p, &w);
+		PMPaperGetHeight(p, &h);
+		PMGetOrientation(st.doc_format, &orientation);
+		st.paper_h = orientation == PM_LANDSCAPE ? w : h;
+	} else {
+		st.paper_h = h;
+	}
+	st.left_off = -paper.left * st.scale / 100.0;
+	st.top_off = -paper.top * st.scale / 100.0;
+	st.rect[0] = round16(page.top);
+	st.rect[1] = round16(page.left);
+	st.rect[2] = round16(page.bottom);
+	st.rect[3] = round16(page.right);
+	width = (uint32_t)(st.rect[3] - st.rect[1]);
+	height = (uint32_t)(st.rect[2] - st.rect[0]);
+	st.row_bytes = (uint16_t)(((width + 15u) / 16u) * 2u);
+	if (width == 0 || height == 0 || width > 8000 || height > 8000) {
+		PMSessionEndDocumentNoDialog(st.session);
+		end_doc_objects();
+		set_error(PR_ERR_IO);
+		return NULL;
+	}
+	bits = guest_block((uint32_t)st.row_bytes * height);
+	st.bitmap = guest_block(BITMAP_SIZE);
+	st.port_owned = port == NULL;
+	st.port = port != NULL ? port : guest_block(TPRPORT_SIZE);
+	if (bits == NULL || st.bitmap == NULL || st.port == NULL) {
+		if (bits != NULL)
+			guest_free(bits);
+		if (st.bitmap != NULL)
+			guest_free(st.bitmap);
+		if (st.port != NULL && st.port_owned)
+			guest_free(st.port);
+		st.bitmap = st.port = NULL;
+		PMSessionEndDocumentNoDialog(st.session);
+		end_doc_objects();
+		set_error(PR_ERR_MEM_FULL);
+		return NULL;
+	}
+	st.pixels = bits;
+	classic_put32(st.bitmap, guest_address(bits));
+	classic_put16(st.bitmap + 4, st.row_bytes);
+	put_rect(st.bitmap + 6, st.rect[0], st.rect[1], st.rect[2], st.rect[3]);
+	/* the port is a GrafPort of the classic QuickDraw over the page image, current as the document starts */
+	classic_OpenPort(st.port);
+	classic_SetPort(st.port);
+	classic_SetPortBits(st.bitmap);
+	PortSize((int16_t)width, (int16_t)height);
+	{
+		void *carbon_port = NULL, *rgn = NewRgn();
+
+		GetPort(&carbon_port);
+		if (rgn != NULL) {
+			RectRgn(rgn, st.rect);
+			SetPortVisibleRegion(carbon_port, rgn);
+			DisposeRgn(rgn);
+		}
+		ClipRect(st.rect);
+	}
+	st.port[PORT_OUR_PTR] = st.port_owned;
+	st.port[PORT_OUR_BITS] = 1;
+	st.in_doc = 1;
+	st.in_page = 0;
+	set_error(PR_ERR_NONE);
+	return st.port;
+}
+
+void classic_pr_OpenPage(void *port, void *page_frame)
+{
+	if (!st.in_doc || port != st.port || st.in_page) {
+		set_error(PR_ERR_IO);
+		return;
+	}
+	/* a frame to scale the page into is not taken: the page is imaged on the page rectangle */
+	(void)page_frame;
+	if (PMSessionBeginPageNoDialog(st.session, NULL, NULL) != 0) {
+		set_error(PR_ERR_IO);
+		return;
+	}
+	memset(st.pixels, 0, (size_t)st.row_bytes * (size_t)(st.rect[2] - st.rect[0]));
+	st.in_page = 1;
+	set_error(PR_ERR_NONE);
+}
+
+static void release_pixels(void *info, const void *data, unsigned long size)
+{
+	(void)info;
+	(void)size;
+	free((void *)data);
+}
+
+/* The page image as a gray image of the page rectangle (a 1 bit is black), drawn at the page's place on the paper without smoothing */
+static int draw_image(void)
+{
+	unsigned long width = (unsigned long)(st.rect[3] - st.rect[1]), height = (unsigned long)(st.rect[2] - st.rect[0]), x, y;
+	uint8_t *gray = malloc(width * height);
+	void *context = NULL, *space, *provider, *image;
+	struct cg_rect dest;
+
+	if (gray == NULL)
+		return 0;
+	for (y = 0; y < height; y++)
+		for (x = 0; x < width; x++)
+			gray[y * width + x] = (st.pixels[y * st.row_bytes + x / 8] & (0x80u >> (x % 8))) ? 0x00 : 0xFF;
+	if (PMSessionGetCGGraphicsContext(st.session, &context) != 0 || context == NULL) {
+		free(gray);
+		return 0;
+	}
+	space = CGColorSpaceCreateDeviceGray();
+	provider = CGDataProviderCreateWithData(NULL, gray, width * height, release_pixels);
+	if (space == NULL || provider == NULL) {
+		if (provider != NULL)
+			CGDataProviderRelease(provider);
+		else
+			free(gray);
+		if (space != NULL)
+			CGColorSpaceRelease(space);
+		return 0;
+	}
+	image = CGImageCreate(width, height, 8, 8, width, space, 0, provider, NULL, 0, 0);
+	CGDataProviderRelease(provider);
+	CGColorSpaceRelease(space);
+	if (image == NULL)
+		return 0;
+	dest.w = (cgfloat)((double)width * st.scale / 100.0);
+	dest.h = (cgfloat)((double)height * st.scale / 100.0);
+	dest.x = (cgfloat)st.left_off;
+	dest.y = (cgfloat)(st.paper_h - st.top_off - (double)dest.h);
+	CGContextSaveGState(context);
+	CGContextSetInterpolationQuality(context, 1);  /* kCGInterpolationNone: the page is made of pixels */
+	CGContextDrawImage(context, dest, image);
+	CGContextRestoreGState(context);
+	CGImageRelease(image);
+	return 1;
+}
+
+void classic_pr_ClosePage(void *port)
+{
+	if (!st.in_doc || port != st.port || !st.in_page) {
+		set_error(PR_ERR_IO);
+		return;
+	}
+	if (!draw_image() || PMSessionEndPageNoDialog(st.session) != 0) {
+		PMSessionEndPageNoDialog(st.session);
+		st.in_page = 0;
+		set_error(PR_ERR_IO);
+		return;
+	}
+	st.in_page = 0;
+	set_error(PR_ERR_NONE);
+}
+
+void classic_pr_CloseDoc(void *port)
+{
+	int32_t status = 0;
+
+	if (!st.in_doc || port != st.port) {
+		set_error(PR_ERR_IO);
+		return;
+	}
+	if (st.in_page)
+		classic_pr_ClosePage(port);
+	status = PMSessionEndDocumentNoDialog(st.session);
+	classic_ClosePort(st.port);
+	guest_free(st.pixels);
+	guest_free(st.bitmap);
+	if (st.port_owned)
+		guest_free(st.port);
+	st.pixels = st.bitmap = st.port = NULL;
+	st.in_doc = st.in_page = 0;
+	end_doc_objects();
+	set_error(status == 0 ? PR_ERR_NONE : PR_ERR_IO);
+}
+
+/* PrPicFile prints a spool file of a spool loop. The pages are imaged as the application draws them, so there is no file: nothing is left to
+   do and the call is done (GUESS PR3). */
+void classic_pr_PicFile(void *hPrint, void *port, void *io_buf, void *dev_buf, void *status)
+{
+	(void)hPrint;
+	(void)port;
+	(void)io_buf;
+	(void)dev_buf;
+	(void)status;
+	set_error(PR_ERR_NONE);
+}
+
+uint8_t *classic_pr_page_image(void *port, uint16_t *row_bytes, int16_t rect[4])
+{
+	if (!st.in_doc || port != st.port)
+		return NULL;
+	if (row_bytes != NULL)
+		*row_bytes = st.row_bytes;
+	if (rect != NULL)
+		memcpy(rect, st.rect, sizeof st.rect);
+	return st.pixels;
+}

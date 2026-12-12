@@ -76,3 +76,40 @@ int16_t __cfm_find_symbol(void *connection, const uint8_t *sym_name, void **addr
 		*symbol_class = found_class;
 	return 0;
 }
+
+int16_t __cfm_get_mem_fragment(const void *memory, uint32_t length, const uint8_t *frag_name, uint32_t options, void **connection,
+	void **main_address, uint8_t *err_message)
+{
+	const struct cfm_fragment_loader *l = __atomic_load_n(&loader, __ATOMIC_ACQUIRE);
+	char name[LIBRARY_NAME_MAX + 1];
+	void *found = NULL, *main_found = NULL;
+	int16_t result;
+
+	*connection = NULL;
+	*main_address = NULL;
+	if (err_message != NULL)
+		err_message[0] = 0;
+	name[0] = 0;
+	if (memory == NULL || length == 0 || (frag_name != NULL && !to_c_string(frag_name, LIBRARY_NAME_MAX, name)))
+		return CFM_HOOK_PARAM_ERR;
+	if (l == NULL || l->get_mem_fragment == NULL)
+		return CFM_HOOK_NO_LIBRARY_ERR;
+	result = l->get_mem_fragment(l->ctx, memory, length, name, options, &found, &main_found);
+	if (result != 0) {
+		if (err_message != NULL && frag_name != NULL)
+			memcpy(err_message, frag_name, 1u + frag_name[0]);
+		return result;
+	}
+	*connection = found;
+	*main_address = main_found;
+	return 0;
+}
+
+int16_t __cfm_close_connection(void *connection)
+{
+	const struct cfm_fragment_loader *l = __atomic_load_n(&loader, __ATOMIC_ACQUIRE);
+
+	if (l == NULL || l->close_connection == NULL)
+		return CFM_HOOK_CONNECTION_ID_ERR;
+	return l->close_connection(l->ctx, connection);
+}

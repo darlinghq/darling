@@ -1,0 +1,231 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* GetMemFragment and CloseConnection of LaunchCFMApp's core (cfm_fragments.c): a container in memory is prepared, its initialization routine
+   is called with a fragment initialization block, a second request for the same name shares the connection, and the last CloseConnection
+   calls the termination routine and removes the connection. Against a fake host that backs every region with real memory. */
+#include "cfm_fragments.h"
+#include "cfm_initblock.h"
+#include "cfm_test.h"
+
+#include <stdlib.h>
+
+#include "fixture.h"
+
+#define LIBSYSTEM "/usr/lib/libSystem.B.dylib"
+#define CARBONCORE \
+	"/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/CarbonCore"
+#define REGION_AT 0x10000000u
+#define TVECT_AT 0x30000000u
+#define WRITE_AT 0x5000u
+#define CAP FX_MAX
+
+struct fake {
+	uint32_t next;
+	unsigned map_calls, protect_calls, open_calls, lookup_calls, tvect_calls;
+	const char *write_in;  /* the image that has write (libSystem by default) */
+	const char *also_write_in;  /* a second image that has a write of its own, at WRITE_AT + 4 */
+	const char *fail_open;  /* the one image that cannot be opened */
+	int fail_map_at, fail_protect_at, fail_tvect;  /* call index (0-based) that fails, -1 for none */
+	uint8_t *mem[8];
+	uint32_t map_len[8], map_addr[8];
+	uint8_t *prot_host[8];
+	uint32_t prot_len[8];
+	unsigned prot_val[8];
+	const char *lookup_path, *lookup_name;
+	uint8_t tvect[4][8];
+	unsigned call_count;
+	uint32_t call_tvect[4], call_arg[4];
+	uint32_t init_returns;
+	uint32_t init_at;
+};
+
+static const uint8_t zeros[8192];  /* stands in for a region that was never mapped, so a check can fail, not crash */
+
+static void fake_init(struct fake *f)
+{
+	unsigned i;
+
+	memset(f, 0, sizeof *f);
+	f->next = REGION_AT;
+	f->write_in = LIBSYSTEM;
+	f->fail_map_at = f->fail_protect_at = -1;
+	for (i = 0; i < 8; i++)
+		f->mem[i] = (uint8_t *)zeros;
+}
+
+static void fake_release(struct fake *f)
+{
+	unsigned i;
+
+	for (i = 0; i < f->map_calls && i < 8; i++)
+		if (f->mem[i] != zeros)
+			free(f->mem[i]);
+}
+
+static int fake_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *address)
+{
+	struct fake *f = ctx;
+	unsigned n = f->map_calls++;
+
+	if ((int)n == f->fail_map_at || n >= 8)
+		return 0;
+	*host = f->mem[n] = calloc(length, 1);
+	*address = f->next;
+	f->map_len[n] = length; f->map_addr[n] = f->next;
+	f->next += length + CFM_PAGE_SIZE;
+	return *host != NULL;
+}
+
+static int fake_protect(void *ctx, uint8_t *host, uint32_t length, unsigned prot)
+{
+	struct fake *f = ctx;
+	unsigned n = f->protect_calls++;
+
+	if ((int)n == f->fail_protect_at)
+		return 0;
+	if (n < 8) {
+		f->prot_host[n] = host; f->prot_len[n] = length; f->prot_val[n] = prot;
+	}
+	return 1;
+}
+
+static int fake_open(void *ctx, const char *path)
+{
+	struct fake *f = ctx;
+
+	f->open_calls++;
+	return (strcmp(path, LIBSYSTEM) == 0 || strcmp(path, CARBONCORE) == 0)
+		&& (f->fail_open == NULL || strcmp(path, f->fail_open) != 0);
+}
+
+static int fake_lookup(void *ctx, const char *path, const char *name, uint32_t *address)
+{
+	struct fake *f = ctx;
+
+	f->lookup_calls++;
+	f->lookup_path = path; f->lookup_name = name;
+	if (strcmp(name, "write") != 0)
+		return 0;
+	if (strcmp(path, f->write_in) == 0)
+		*address = WRITE_AT;
+	else if (f->also_write_in != NULL && strcmp(path, f->also_write_in) == 0)
+		*address = WRITE_AT + 4;
+	else
+		return 0;
+	return 1;
+}
+
+static int fake_tvect(void *ctx, uint8_t **host, uint32_t *address)
+{
+	struct fake *f = ctx;
+	unsigned n = f->tvect_calls++;
+
+	if (f->fail_tvect || n >= 4)
+		return 0;
+	*host = f->tvect[n];
+	*address = TVECT_AT + 8 * n;
+	return 1;
+}
+
+static void fake_flush(void *ctx, uint32_t address, uint32_t length)
+{
+	(void)ctx; (void)address; (void)length;
+}
+
+/* records each call of a fragment routine; the initialization routine (the one called with a nonzero argument) returns init_returns */
+static uint32_t fake_call(void *ctx, uint32_t tvect, uint32_t arg)
+{
+	struct fake *f = ctx;
+
+	if (f->call_count < 4) {
+		f->call_tvect[f->call_count] = tvect;
+		f->call_arg[f->call_count] = arg;
+	}
+	f->call_count++;
+	return arg != 0 ? f->init_returns : 0;
+}
+
+static struct cfm_host host_of(struct fake *f)
+{
+	struct cfm_host h;
+
+	memset(&h, 0, sizeof h);
+	h.ctx = f; h.map = fake_map; h.protect = fake_protect; h.open_library = fake_open;
+	h.lookup = fake_lookup; h.alloc_tvect = fake_tvect; h.flush = fake_flush; h.call = fake_call;
+	return h;
+}
+
+
+static void test_lifecycle(void)
+{
+	struct fake fk;
+	struct cfm_host h;
+	struct cfm_fragments fr;
+	struct cfm_connection *c = NULL, *c2 = NULL;
+	uint8_t file[CAP];
+	uint32_t main_at = 0, main2 = 0, found = 0;
+	uint8_t cls = 0;
+	size_t len = fixture_build("lifecycle", file, sizeof file);
+
+	fake_init(&fk);
+	h = host_of(&fk);
+	CHECK("the table starts", cfm_fragments_init(&fr, &h));
+	CHECK("a bad option is paramErr", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib", 3, &c, &main_at) == CFM_FRAG_PARAM);
+	CHECK("a find of a name that was never made is not found", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib", CFM_LOAD_FIND, &c, &main_at)
+		== CFM_FRAG_NO_LIBRARY);
+	CHECK("a container is prepared", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib", CFM_LOAD_REFERENCE, &c, &main_at) == CFM_FRAG_OK
+		&& c != NULL && fr.count == 1);
+	CHECK("main is the vector of the fragment's main", main_at != 0 && fk.call_count == 1);
+	CHECK("the initialization routine ran with a block", fk.call_tvect[0] != 0 && fk.call_arg[0] != 0);
+	CHECK("a second request of the name shares the connection and does not initialize again",
+		cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib", CFM_LOAD_REFERENCE, &c2, &main2) == CFM_FRAG_OK && c2 == c && main2 == main_at
+		&& fk.call_count == 1 && fr.count == 1);
+	CHECK("a symbol the fragment does not export is not found", cfm_find_symbol(&fr, c, "nothing", &found, &cls) == CFM_FRAG_NO_SYMBOL);
+	CHECK("the first close keeps the connection and calls no term", cfm_close_connection(&fr, c) == CFM_FRAG_OK && fr.count == 1
+		&& fk.call_count == 1);
+	CHECK("the last close removes it and calls the termination routine", cfm_close_connection(&fr, c) == CFM_FRAG_OK && fr.count == 0
+		&& fk.call_count == 2 && fk.call_arg[1] == 0);
+	CHECK("a connection that is gone is not found", cfm_close_connection(&fr, c) == CFM_FRAG_CONNECTION);
+	CHECK("FindSymbol on it is the same", cfm_find_symbol(&fr, c, "nothing", &found, &cls) == CFM_FRAG_CONNECTION);
+	cfm_fragments_destroy(&fr);
+	fake_release(&fk);
+}
+
+static void test_failures(void)
+{
+	struct fake fk;
+	struct cfm_host h;
+	struct cfm_fragments fr;
+	struct cfm_connection *c = NULL;
+	uint8_t file[CAP], junk[64];
+	uint32_t main_at = 0;
+	size_t len = fixture_build("init-fails", file, sizeof file);
+
+	fake_init(&fk);
+	fk.init_returns = 1;
+	h = host_of(&fk);
+	cfm_fragments_init(&fr, &h);
+	CHECK("an initialization routine's error is the result", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Bad", CFM_LOAD_REFERENCE, &c,
+		&main_at) == 1 && c == NULL && fr.count == 0);
+	cfm_fragments_destroy(&fr);
+	fake_release(&fk);
+
+	fake_init(&fk);
+	h = host_of(&fk);
+	cfm_fragments_init(&fr, &h);
+	memset(junk, 0x41, sizeof junk);
+	len = fixture_build("missing-lib", file, sizeof file);
+	CHECK("an import of a library that is not there is cfragNoLibraryErr", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib", CFM_LOAD_REFERENCE, &c,
+		&main_at) == CFM_FRAG_NO_LIBRARY && fr.count == 0);
+	CHECK("bytes that are not a container are the format error", cfm_get_mem_fragment(&fr, junk, sizeof junk, "Junk", CFM_LOAD_REFERENCE, &c,
+		&main_at) == CFM_FRAG_FORMAT && fr.count == 0);
+	cfm_fragments_destroy(&fr);
+	fake_release(&fk);
+}
+
+int main(void)
+{
+	test_lifecycle();
+	test_failures();
+	printf("%d checks, %d failures\n", checks, failures);
+	return failures != 0;
+}

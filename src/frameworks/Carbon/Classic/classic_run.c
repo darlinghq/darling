@@ -17,6 +17,7 @@
 #include "classic_strings.h"
 #include "classic_trapaddr.h"
 #include "emu_m68k.h"
+#include "classic_trace.h"
 
 enum { REG_BLOCK_BYTES = CLASSIC_PAGE_SIZE };
 enum { NEST_MAX = 8 };
@@ -728,6 +729,9 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 		return CLASSIC_EXIT_FAILURE;
 	}
 	bind_engine_stubs(&r);
+	/* with DARLING_M68K_TRACE=traps set, the engine's trace names each trap and says how it is served */
+	if (classic_trace_attach(host, &l->img, r.ctx, &e) != CLASSIC_OK)
+		fprintf(err, "LaunchCFMApp: %s: the trace tables could not be made: %s\n", path, e.message);
 	start_registers(&r);
 	l->env.call68k = run_call68k;
 	l->env.call_ctx = &r;

@@ -61,6 +61,15 @@ enum {
 OSErr GetSharedLibrary(ConstStr63Param libName, CFragArchitecture archType, CFragLoadOptions options,
 	CFragConnectionID* connID, Ptr* mainAddr, Str255 errMessage);
 OSErr FindSymbol(CFragConnectionID connID, ConstStr255Param symName, Ptr* symAddr, CFragSymbolClass* symClass);
+// Fragments that are not libraries of the system: a PEF container in memory, or in a file (the PowerPC slice only; the i386 slice answers
+// unimpErr). A length of kCFragGoesToEOF (0) means to the end of the file.
+enum { kCFragGoesToEOF = 0 };
+struct FSSpec;
+OSErr GetMemFragment(void* memAddr, UInt32 length, ConstStr63Param fragName, CFragLoadOptions options, CFragConnectionID* connID,
+	Ptr* mainAddr, Str255 errMessage);
+OSErr GetDiskFragment(const struct FSSpec* fileSpec, UInt32 offset, UInt32 length, ConstStr63Param fragName, CFragLoadOptions options,
+	CFragConnectionID* connID, Ptr* mainAddr, Str255 errMessage);
+OSErr CloseConnection(CFragConnectionID* connID);
 #endif
 
 #ifdef __cplusplus

@@ -4351,9 +4351,17 @@ static bool classicWindowOfProc(short procID, WindowClass* cls, WindowAttributes
 // The window definitions of the classic environment, if there is one (_HISetClassicWindowDefinitions)
 static HIClassicWindowDefResolver g_classicDefinitions;
 
+extern void _CGDisplaySetBlankFramebufferShown(CGDirectDisplayID display, boolean_t shown);
+
 void _HISetClassicWindowDefinitions(HIClassicWindowDefResolver resolver)
 {
 	g_classicDefinitions = resolver;
+#ifndef __LP64__
+	// A classic program that is not on the classic screen shares the screen with others (its windows are windows of the window system): the
+	// white screen of a 1-bit display is not put over the desktop
+	if (resolver && !_HIClassicScreenOn())
+		_CGDisplaySetBlankFramebufferShown(CGMainDisplayID(), false);
+#endif
 }
 
 // NewCWindow() with the position word of a window resource (0: none), which moves the window before it is shown

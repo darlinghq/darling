@@ -237,6 +237,12 @@ target_include_directories(test_cfm_fragments PRIVATE ${CFM_DIR})
 target_link_libraries(test_cfm_fragments PRIVATE cfm_core)
 add_test(NAME cfm_fragments COMMAND test_cfm_fragments)
 
+add_executable(test_cfm_memfrag ${CFM_DIR}/check_memfrag.c)
+target_compile_options(test_cfm_memfrag PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_memfrag PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_memfrag PRIVATE cfm_core)
+add_test(NAME cfm_memfrag COMMAND test_cfm_memfrag)
+
 # The registration hook of CarbonCore's ppc slice (GetSharedLibrary and FindSymbol); its dispatch is plain C
 add_executable(test_cfm_hook ${CFM_DIR}/check_hook.c ${CARBONCORE_DIR}/CFMLoaderHook.c)
 target_compile_options(test_cfm_hook PRIVATE -std=c11 -Wall -Wextra -Wpedantic)

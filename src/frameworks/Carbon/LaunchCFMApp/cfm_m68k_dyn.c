@@ -15,6 +15,9 @@ static void (*destroy_fn)(m68k_ctx *);
 static uint32_t (*fault_address_fn)(const m68k_ctx *);
 static uint32_t (*address_bits_fn)(m68k_ctx *, uint32_t);
 static uint32_t (*set_stub_fn)(m68k_ctx *, uint32_t, uint32_t);
+static uint32_t (*trace_enabled_fn)(const m68k_ctx *);
+static void (*trace_lowmem_fn)(m68k_ctx *, uint32_t, uint32_t);
+static void (*trace_traps_fn)(m68k_ctx *, uint32_t, uint32_t);
 
 m68k_ctx *m68k_create(uint32_t model, uint32_t lowmem, uint32_t stubs, uint32_t nstubs)
 {
@@ -30,6 +33,10 @@ m68k_ctx *m68k_create(uint32_t model, uint32_t lowmem, uint32_t stubs, uint32_t 
 	fault_address_fn = (uint32_t (*)(const m68k_ctx *))dlsym(h, "m68k_fault_address");
 	address_bits_fn = (uint32_t (*)(m68k_ctx *, uint32_t))dlsym(h, "m68k_set_address_bits");  /* optional: only a 24-bit application needs it */
 	set_stub_fn = (uint32_t (*)(m68k_ctx *, uint32_t, uint32_t))dlsym(h, "m68k_set_stub");  /* optional: an engine without it serves no SANE package */
+	/* optional: the runtime trap trace (DARLING_M68K_TRACE=traps) */
+	trace_enabled_fn = (uint32_t (*)(const m68k_ctx *))dlsym(h, "m68k_trace_enabled");
+	trace_lowmem_fn = (void (*)(m68k_ctx *, uint32_t, uint32_t))dlsym(h, "m68k_trace_set_lowmem_map");
+	trace_traps_fn = (void (*)(m68k_ctx *, uint32_t, uint32_t))dlsym(h, "m68k_trace_set_traps");
 	if (create_fn == NULL || run_fn == NULL || destroy_fn == NULL || fault_address_fn == NULL) {
 		fprintf(stderr, "LaunchCFMApp: %s does not have the interface of the 68k engine\n", ENGINE_LIBRARY);
 		return NULL;
@@ -60,4 +67,21 @@ uint32_t m68k_set_address_bits(m68k_ctx *ctx, uint32_t bits)
 uint32_t m68k_set_stub(m68k_ctx *ctx, uint32_t stub, uint32_t kind)
 {
 	return set_stub_fn != NULL ? set_stub_fn(ctx, stub, kind) : 0;
+}
+
+uint32_t m68k_trace_enabled(const m68k_ctx *ctx)
+{
+	return trace_enabled_fn != NULL ? trace_enabled_fn(ctx) : 0;
+}
+
+void m68k_trace_set_lowmem_map(m68k_ctx *ctx, uint32_t bitmap_addr, uint32_t bitmap_bytes)
+{
+	if (trace_lowmem_fn != NULL)
+		trace_lowmem_fn(ctx, bitmap_addr, bitmap_bytes);
+}
+
+void m68k_trace_set_traps(m68k_ctx *ctx, uint32_t entries_addr, uint32_t count)
+{
+	if (trace_traps_fn != NULL)
+		trace_traps_fn(ctx, entries_addr, count);
 }

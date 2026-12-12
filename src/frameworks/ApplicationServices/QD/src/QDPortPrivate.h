@@ -212,6 +212,9 @@ QD_HIDDEN void QDPortMoveOrigin(struct QDPort *port, short dh, short dv);
 QD_HIDDEN Boolean QDDisplayPixelFormat(PixMap *pm);
 // The color table of the main screen changed: what shows it is shown again (QDDevices.c).
 QD_HIDDEN void QDDeviceTableChanged(GDHandle gd);
+enum { kQDEntryProtected = 1, kQDEntryReserved = 2 };
+// whether the entry of the device's color table carries the mark (ProtectEntry, ReserveEntry)
+QD_HIDDEN Boolean _QDDeviceEntryMarked(GDHandle gd, long index, unsigned char mark);
 // Window ports (QDDrawing.c): the ports that are shown on the screen, converted to another pixel format and flushed.
 QD_HIDDEN Boolean QDPortConvert(struct QDPort *port, const PixMap *format);
 QD_HIDDEN void QDWindowPortsConvert(const PixMap *format);

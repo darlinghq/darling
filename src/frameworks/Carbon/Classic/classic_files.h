@@ -20,6 +20,8 @@
 
 #include <stdint.h>
 
+struct classic_glue_env;
+
 /* old-style calls */
 int16_t classic_PBOpenSync(void *pb);
 int16_t classic_PBOpenRFSync(void *pb);
@@ -60,9 +62,43 @@ int16_t classic_PBFlushVolSync(void *pb);
 /* the Device Manager (no drivers) */
 int16_t classic_PBControlSync(void *pb);
 
+/* the Resource Manager's calls that name a file relative to the default directory */
+int16_t classic_OpenRFPerm(const void *name, int16_t vref, uint8_t permission);
+int16_t classic_OpenResFile(const void *name);
+void classic_CreateResFile(const void *name);
+
 /* working directories */
 int16_t classic_PBOpenWDSync(void *pb);
 int16_t classic_PBCloseWDSync(void *pb);
 int16_t classic_PBGetWDInfoSync(void *pb);
+
+/* the asynchronous forms: made at once, with the completion routine called before the trap returns */
+void classic_files_bind(const struct classic_glue_env *env);
+int16_t classic_PBReadAsync(void *pb);
+int16_t classic_PBWriteAsync(void *pb);
+int16_t classic_PBCloseAsync(void *pb);
+int16_t classic_PBSetFPosAsync(void *pb);
+int16_t classic_PBGetFPosAsync(void *pb);
+int16_t classic_PBGetEOFAsync(void *pb);
+int16_t classic_PBSetEOFAsync(void *pb);
+int16_t classic_PBAllocateAsync(void *pb);
+int16_t classic_PBFlushFileAsync(void *pb);
+int16_t classic_PBOpenAsync(void *pb);
+int16_t classic_PBOpenRFAsync(void *pb);
+int16_t classic_PBCreateAsync(void *pb);
+int16_t classic_PBDeleteAsync(void *pb);
+int16_t classic_PBGetFInfoAsync(void *pb);
+int16_t classic_PBSetFInfoAsync(void *pb);
+int16_t classic_PBRenameAsync(void *pb);
+int16_t classic_PBHOpenAsync(void *pb);
+int16_t classic_PBHOpenRFAsync(void *pb);
+int16_t classic_PBHOpenDFAsync(void *pb);
+int16_t classic_PBHGetFInfoAsync(void *pb);
+int16_t classic_PBHSetFInfoAsync(void *pb);
+int16_t classic_PBHCreateAsync(void *pb);
+int16_t classic_PBHDeleteAsync(void *pb);
+int16_t classic_PBGetCatInfoAsync(void *pb);
+int16_t classic_PBFlushVolAsync(void *pb);
+int16_t classic_PBGetVInfoAsync(void *pb);
 
 #endif

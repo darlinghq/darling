@@ -515,6 +515,8 @@ typedef ITabPtr * ITabHandle;
 void MakeITable(CTabHandle cTabH, ITabHandle iTabH, short res);
 void Index2Color(long index, RGBColor *aColor);
 void SetEntries(short start, short count, ColorSpec *aTable);
+void ProtectEntry(short index, Boolean protect);
+void ReserveEntry(short index, Boolean reserve);
 void SaveEntries(CTabHandle srcTable, CTabHandle resultTable, ReqListRec *selection);
 short HasDepth(GDHandle aDevice, short depth, short whichFlags, short flags);
 OSErr SetDepth(GDHandle aDevice, short depth, short whichFlags, short flags);
@@ -555,6 +557,7 @@ enum {
 	pmNoUpdates = 0x8000, pmBkUpdates = 0xA000, pmFgUpdates = 0xC000, pmAllUpdates = 0xE000
 };
 PaletteHandle NewPalette(short entries, CTabHandle srcColors, short srcUsage, short srcTolerance);
+PaletteHandle GetNewPalette(short PaletteID);
 void DisposePalette(PaletteHandle srcPalette);
 void SetPalette(WindowRef dstWindow, PaletteHandle srcPalette, Boolean cUpdates);
 void NSetPalette(WindowRef dstWindow, PaletteHandle srcPalette, short nCUpdates);
