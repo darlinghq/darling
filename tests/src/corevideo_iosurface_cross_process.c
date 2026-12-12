@@ -4,7 +4,8 @@
 // surface: the child makes its own pixel buffer around the surface with
 // CVPixelBufferCreateWithIOSurface, reads what the parent wrote under a read-only lock,
 // writes under a lock of its own, and the parent sees that write, with the surface's seed
-// moved. The parent reaches the child through the bootstrap special port, which the child
+// moved. Both processes also see changes to a color-space attachment on the surface.
+// The parent reaches the child through the bootstrap special port, which the child
 // inherits and which points to a rendezvous port of the parent for the child's inbox.
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 #include <CoreFoundation/CoreFoundation.h>
@@ -23,6 +24,8 @@
 #define W 40
 #define H 24
 #define TIMEOUT_MS 10000
+
+extern const CFStringRef kIOSurfaceColorSpace;
 
 static int g_failures = 0;
 static volatile pid_t g_child = 0;
@@ -96,6 +99,14 @@ static uint8_t pattern(size_t x, size_t y, size_t channel)
 	return (uint8_t) (x * 5 + y * 3 + channel * 41);
 }
 
+static void checkColorSpace(IOSurfaceRef surface, CFStringRef expected)
+{
+	CFTypeRef value = IOSurfaceCopyValue(surface, kIOSurfaceColorSpace);
+	CHECK(value && CFEqual(value, expected));
+	if (value)
+		CFRelease(value);
+}
+
 // The child, which uses no framework before it has its message.
 static void child(void)
 {
@@ -133,6 +144,8 @@ static void child(void)
 	CHECK(CVPixelBufferGetWidth(buffer) == W && CVPixelBufferGetHeight(buffer) == H);
 	CHECK(CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA);
 	CHECK(CVPixelBufferGetIOSurface(buffer) == surface);
+	checkColorSpace(surface, CFSTR("kCGColorSpaceSRGB"));
+	IOSurfaceSetValue(surface, kIOSurfaceColorSpace, CFSTR("kCGColorSpaceDisplayP3"));
 
 	// What the parent wrote before it made the port.
 	CHECK(CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly) == kCVReturnSuccess);
@@ -211,6 +224,7 @@ int main(void)
 				base[y * bytesPerRow + x * 4 + c] = pattern(x, y, c);
 	CHECK(CVPixelBufferUnlockBaseAddress(buffer, 0) == kCVReturnSuccess);
 	uint32_t seedBefore = IOSurfaceGetSeed(surface);
+	IOSurfaceSetValue(surface, kIOSurfaceColorSpace, CFSTR("kCGColorSpaceSRGB"));
 
 	mach_port_t port = IOSurfaceCreateMachPort(surface);
 	CHECK(MACH_PORT_VALID(port));
@@ -221,6 +235,7 @@ int main(void)
 	pid_t reaped = waitpid(pid, &status, 0);
 	g_child = 0;
 	CHECK(reaped == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+	checkColorSpace(surface, CFSTR("kCGColorSpaceDisplayP3"));
 
 	// The child's write is in the parent's buffer, and the seed moved for it.
 	CHECK(IOSurfaceGetSeed(surface) != seedBefore);
