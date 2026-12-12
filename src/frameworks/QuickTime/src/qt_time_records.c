@@ -1,0 +1,90 @@
+/*
+ This file is part of Darling.
+
+ Copyright (C) 2026 Darling Developers
+
+ Darling is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ Darling is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#include <QuickTime/QuickTime.h>
+
+#if !__LP64__
+#include "qt_time_math.h"
+
+/* Duration-only subset of the Movie Toolbox time arithmetic.
+ * TimeRecord has a signed 64-bit value stored in the public wide layout.
+ * Time-base-relative values require the clock/TimeBase implementation.
+ *
+ * See Apple's public Movie Time and Space documentation:
+ * https://developer.apple.com/library/archive/documentation/QuickTime/RM/MovieInternals/MTTimeSpace/B-Chapter/2MovieTimeandSpace.html
+ *
+ * Fractional conversion uses the shared saved-oracle rounding rule.
+ * Overflow and unsupported inputs leave the destination unchanged.
+ * AddTime/SubtractTime reuse this rule but have no direct Apple oracle yet.
+ */
+
+static int64_t record_value(const TimeRecord *record)
+{
+    return (int64_t)record->value.hi * INT64_C(4294967296)
+           + (int64_t)record->value.lo;
+}
+
+static void record_store(TimeRecord *record, int64_t value)
+{
+    uint64_t bits = (uint64_t)value;
+    uint32_t high = (uint32_t)(bits >> 32);
+
+    record->value.hi = high <= INT32_MAX
+        ? (int32_t)high
+        : (int32_t)((int64_t)high - INT64_C(4294967296));
+    record->value.lo = (uint32_t)bits;
+}
+
+void ConvertTimeScale(TimeRecord *record, TimeScale scale)
+{
+    int64_t value;
+
+    if (!record || record->base)
+        return;
+
+    if (!qt_time_convert(record_value(record), record->scale, scale, &value))
+        return;
+
+    record_store(record, value);
+    record->scale = scale;
+}
+
+static void combine(TimeRecord *dst, const TimeRecord *src, int subtract)
+{
+    int64_t value;
+
+    if (!dst || !src || dst->base || src->base)
+        return;
+
+    if (qt_time_calculate(record_value(dst), dst->scale,
+                          record_value(src), src->scale,
+                          subtract, &value) == 0)
+        record_store(dst, value);
+}
+
+void AddTime(TimeRecord *dst, const TimeRecord *src)
+{
+    combine(dst, src, 0);
+}
+
+void SubtractTime(TimeRecord *dst, const TimeRecord *src)
+{
+    combine(dst, src, 1);
+}
+#endif
