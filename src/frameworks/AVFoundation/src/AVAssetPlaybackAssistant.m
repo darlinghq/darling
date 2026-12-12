@@ -69,7 +69,7 @@ AVAssetPlaybackConfigurationOption const AVAssetPlaybackConfigurationOptionApple
         @autoreleasepool {
             unsigned configuration = 0;
             if ([url isFileURL]) {
-                AVPEMedia *media = AVPEMediaOpen([[url path] fileSystemRepresentation]);
+                AVPEMedia *media = AVPEMediaOpenForInspection([[url path] fileSystemRepresentation]);
                 if (media) {
                     configuration = AVPEMediaPlaybackConfiguration(media);
                     AVPEMediaClose(media);

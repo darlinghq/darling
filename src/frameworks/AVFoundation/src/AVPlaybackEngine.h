@@ -62,6 +62,7 @@ typedef struct AVPEMedia AVPEMedia;
 // NULL if the file cannot be opened or its container is not recognized, or if the host FFmpeg
 // libraries are not available.
 AVPEMedia *AVPEMediaOpen(const char *path);
+AVPEMedia *AVPEMediaOpenForInspection(const char *path);
 void AVPEMediaClose(AVPEMedia *media);
 int64_t AVPEMediaDurationUs(const AVPEMedia *media);
 int AVPEMediaTrackCount(const AVPEMedia *media);

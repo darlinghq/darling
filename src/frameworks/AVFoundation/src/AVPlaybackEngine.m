@@ -44,6 +44,10 @@ extern int darling_avformat_available(void);
 extern int darling_avcodec_available(void);
 extern int darling_avutil_available(void);
 
+extern int darling_avformat_available_for(const char* const*, size_t) __attribute__((weak_import));
+extern int darling_avcodec_available_for(const char* const*, size_t) __attribute__((weak_import));
+extern int darling_avutil_available_for(const char* const*, size_t) __attribute__((weak_import));
+
 #define IO_BUFFER_SIZE 65536
 #define US_PER_SEC 1000000LL
 #define SEEK_REORDER_MARGIN_US US_PER_SEC
@@ -203,10 +207,8 @@ static void quiet_ffmpeg_log(void)
 	av_log_set_level(AV_LOG_QUIET);
 }
 
-AVPEMedia *AVPEMediaOpen(const char *path)
+static AVPEMedia *media_open(const char *path)
 {
-	if (!path || !darling_avformat_available() || !darling_avcodec_available() || !darling_avutil_available())
-		return NULL;
 	pthread_once(&logOnce, quiet_ffmpeg_log);
 
 	AVPEMedia *media = calloc(1, sizeof(*media));
@@ -329,6 +331,45 @@ AVPEMedia *AVPEMediaOpen(const char *path)
 			media->tracks[i].durationUs = media->durationUs;
 	}
 	return media;
+}
+
+static bool ffmpeg_available(void)
+{
+	return darling_avformat_available() && darling_avcodec_available() && darling_avutil_available();
+}
+
+AVPEMedia *AVPEMediaOpen(const char *path)
+{
+	return path && ffmpeg_available() ? media_open(path) : NULL;
+}
+
+AVPEMedia *AVPEMediaOpenForInspection(const char *path)
+{
+	if (!path)
+		return NULL;
+	if (ffmpeg_available())
+		return media_open(path);
+#if LIBAVUTIL_VERSION_INT >= AV_VERSION_INT(59, 39, 100)
+	// All of these calls are used by media_open, metadata inspection, or their cleanup.
+	static const char *const format[] = {
+		"avio_alloc_context", "avio_context_free", "avformat_alloc_context",
+		"avformat_open_input", "avformat_find_stream_info", "avformat_close_input",
+	};
+	static const char *const codec[] = {
+		"av_packet_side_data_get", "avcodec_find_decoder", "avcodec_alloc_context3",
+		"avcodec_parameters_to_context", "avcodec_open2", "avcodec_free_context",
+	};
+	static const char *const util[] = {
+		"av_log_set_level", "av_malloc", "av_free", "av_freep", "av_rescale_q",
+		"av_opt_get_array_size", "av_opt_get_array",
+	};
+	if (darling_avformat_available_for && darling_avcodec_available_for && darling_avutil_available_for &&
+		darling_avformat_available_for(format, sizeof(format) / sizeof(*format)) &&
+		darling_avcodec_available_for(codec, sizeof(codec) / sizeof(*codec)) &&
+		darling_avutil_available_for(util, sizeof(util) / sizeof(*util)))
+		return media_open(path);
+#endif
+	return NULL;
 }
 
 int64_t AVPEMediaDurationUs(const AVPEMedia *media) { return media->durationUs; }
