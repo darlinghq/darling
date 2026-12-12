@@ -318,6 +318,7 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "HandleZone", cfm_tb_handle_zone },
 	{ "InterfaceLib", "PBStatusSync", cfm_tb_pb_status },
 	{ "InterfaceLib", "DeviceLoop", cfm_tb_device_loop },
+	{ "InterfaceLib", "SetDialogItem", cfm_tb_set_dialog_item },
 	{ "InterfaceLib", "LMGetMBarHeight", cfm_tb_lm_get_mbar_height },
 	{ "InterfaceLib", "LMGetMainDevice", cfm_tb_lm_get_main_device },
 	{ "InterfaceLib", "LMGetWindowList", cfm_tb_lm_get_window_list },
