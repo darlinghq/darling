@@ -230,6 +230,79 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_main_device)
 	return lm_from_carbon(env, args, result, "LMGetMainDevice", "GetMainDevice");
 }
 
+/* SetCurrentA5 and SetA5: a PowerPC program has no A5 world (Mac OS Runtime Architectures: the data of a fragment is reached through the TOC), so
+   there is no A5 to set and the previous value is 0 */
+CFM_TOOLBOX_ROUTINE(cfm_tb_return_zero)
+{
+	(void)env; (void)args;
+	*result = 0;
+	return NULL;
+}
+
+/* LMSetMBarHeight(height): the height of the menu bar is what the system's menu bar is; it is not set */
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_set_mbar_height)
+{
+	(void)env;
+	*result = args[0];
+	return NULL;
+}
+
+/* SysEvtMask, the mask SetEventMask sets (Inside Macintosh: Toolbox Essentials, Event Manager): every event but key-up is in it at the start. The
+   mask is kept and given back; Darling filters no event by it (GUESS: the mask only matters to the programs that read it). */
+static uint16_t g_sys_evt_mask = 0xFFEF;
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_sys_evt_mask)
+{
+	(void)env; (void)args;
+	*result = (uint32_t)(int32_t)(int16_t)g_sys_evt_mask;
+	return NULL;
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_set_sys_evt_mask)
+{
+	(void)env;
+	g_sys_evt_mask = (uint16_t)args[0];
+	*result = args[0];
+	return NULL;
+}
+
+/* GetOSEvent(mask, event) and OSEventAvail(mask, event): GetNextEvent and EventAvail for the events that the operating system's event queue holds
+   (Inside Macintosh: Toolbox Essentials, "Event Manager"): the null, mouse, key and disk events, not the update, activate or high-level ones. */
+enum { OS_EVENT_MASK = 0x00BF };
+
+static const char *os_event(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result, const char *routine, const char *carbon)
+{
+	uint32_t a[CFM_BRIDGE_ARGS];
+	unsigned i;
+
+	for (i = 0; i < CFM_BRIDGE_ARGS; i++)
+		a[i] = args[i];
+	a[0] = args[0] & OS_EVENT_MASK;
+	if (tbe_carbon((void *)(uintptr_t)env, carbon, a, result))
+		return NULL;
+	return refusal(routine, "Carbon has no such routine");
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_os_event)
+{
+	return os_event(env, args, result, "GetOSEvent", "GetNextEvent");
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_os_event_avail)
+{
+	return os_event(env, args, result, "OSEventAvail", "EventAvail");
+}
+
+/* HandleZone(h): the zone of a handle; the process has the one zone of the classic layer */
+CFM_TOOLBOX_ROUTINE(cfm_tb_handle_zone)
+{
+	NEED_CLASSIC("HandleZone");
+
+	(void)args;
+	*result = classic_tb_get_zone(tb);
+	return NULL;
+}
+
 /* ---- File Manager ---- */
 
 CFM_TOOLBOX_ROUTINE(cfm_tb_pb_delete)
@@ -253,6 +326,16 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_pb_get_wd_info)
 CFM_TOOLBOX_ROUTINE(cfm_tb_pb_control)
 {
 	NEED_CLASSIC("PBControlSync");
+
+	m = classic_tb_pb_control(tb, &ce, args[0], &err);
+	os_err(result, err);
+	return m;
+}
+
+/* PBStatusSync(paramBlock): the Device Manager's Status call, which has no driver to ask either (the same answer as PBControlSync) */
+CFM_TOOLBOX_ROUTINE(cfm_tb_pb_status)
+{
+	NEED_CLASSIC("PBStatusSync");
 
 	m = classic_tb_pb_control(tb, &ce, args[0], &err);
 	os_err(result, err);
