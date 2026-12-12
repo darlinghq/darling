@@ -662,10 +662,11 @@ SetDialogItemText	darling
 SelectDialogItemText	darling		ptrs=none
 HideDialogItem	darling		ptrs=none
 ShowDialogItem	darling		ptrs=none
-# The old print driver (PrDrvrOpen, PrDrvrClose, PrCtlCall, PrPurge, PrNoPurge, the Printing Manager of System 6 and 7 on a driver) stays todo:
-# it is a device driver with its own control calls and the Printing Manager above it, and Darling has no printer driver to put under it; a later
-# step would serve the Printing Manager (PrOpen, PrintDefault, PrOpenDoc, ...) over PMCore/PrintCore, not the driver (Inside Macintosh: Imaging With
-# QuickDraw, Printing; Devices). Rows with no line here are todo.
+# The Printing Manager (_PrGlue, 0xA8FD, the selector a long on top of the stack): the classic layer's own classic_print.c over PrintCore's session,
+# page format and print settings (the Carbon Printing Manager) and its page setup and print dialogs, writing PDF documents; the pages the program
+# draws in the printing port are 1-bit images of the page that go to the document. PrCtlCall (raw device control), PrGeneral, PrDrvrDCE,
+# PrDrvrVers and the dialog extension calls (PrJobInit, PrStlInit, PrDlgMain) stay todo: they ask for a printer driver that Darling does not have
+# (Inside Macintosh: Imaging With QuickDraw, Printing; Devices). Rows with no line here are todo.
 TETextBox	darling	TextEdit: TextBox, the text drawn in a rectangle (the Carbon call has the same arguments)	ptrs=none
 SetFontLock	darling	classic_init.c: Darling's fonts are never purged, so there is nothing to lock	fn=classic_SetFontLock ptrs=none
 GetPattern	darling	QuickDraw: the 'PAT ' resource	fn24=classic24_GetPattern
@@ -685,6 +686,23 @@ StandardGetFile	darling		fn=classic_sf_StandardGetFile procs=filef
 StandardPutFile	darling		fn=classic_sf_StandardPutFile
 CustomPutFile	darling		fn=classic_sf_CustomPutFile procs=dlghook,filterproc,activateproc
 CustomGetFile	darling		fn=classic_sf_CustomGetFile procs=filefilter,dlghook,filterproc,activateproc
+# The Printing Manager (the comment above): the classic layer's own functions (classic_print.h), which keep the TPrint record in step with PrintCore
+PrOpen	darling	classic_print.c: the Printing Manager over PrintCore's print session	fn=classic_pr_Open
+PrClose	darling		fn=classic_pr_Close
+PrError	darling		fn=classic_pr_Error
+PrSetError	darling		fn=classic_pr_SetError
+PrDrvrOpen	darling		fn=classic_pr_DrvrOpen
+PrDrvrClose	darling		fn=classic_pr_DrvrClose
+PrintDefault	darling		fn=classic_pr_PrintDefault ptrs=none
+PrValidate	darling		fn=classic_pr_Validate ptrs=none
+PrStlDialog	darling	PrintCore's page setup dialog	fn=classic_pr_StlDialog ptrs=none
+PrJobDialog	darling	PrintCore's print dialog	fn=classic_pr_JobDialog ptrs=none
+PrJobMerge	darling		fn=classic_pr_JobMerge ptrs=none,none
+PrOpenDoc	darling	a PDF document of the print session; the printing port is a GrafPort of the classic QuickDraw over the page image	fn=classic_pr_OpenDoc ptrs=none,none,none
+PrOpenPage	darling		fn=classic_pr_OpenPage ptrs=none,none
+PrClosePage	darling		fn=classic_pr_ClosePage ptrs=none
+PrCloseDoc	darling		fn=classic_pr_CloseDoc ptrs=none
+PrPicFile	darling	pages are imaged as they are drawn, so there is no spool file to print	fn=classic_pr_PicFile ptrs=none,none
 # The International Utilities Package (_Pack6, 0xA9ED, the selector is the word on top of the stack). Inside Macintosh: Text, Appendix D, maps
 # the Pack6 routines to the Text Utilities and Script Manager ones: the comparisons and orders are Darling's CarbonCore functions of those
 # (StringCompare.cpp, TextUtils.cpp; Mac Roman, the itl2 handle is not used), the rest is classic_pack6.c on the 'itl0', 'itl1', 'itl2' and 'itl4' resources.

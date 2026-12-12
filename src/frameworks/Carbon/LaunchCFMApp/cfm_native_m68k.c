@@ -68,6 +68,9 @@ void (*classic_glue_import(const char *name))(void)
 {
 	cfm_native_fn found = import_host != NULL ? cfm_native_find_in_toolbox((void *)(uintptr_t)import_host, name) : NULL;
 
+	if (found == NULL && import_host != NULL && strncmp(name, "PM", 2) == 0)
+		found = cfm_native_find_in_printing((void *)(uintptr_t)import_host, name);
+
 	if (found != NULL)
 		return found;
 	fprintf(stderr, "LaunchCFMApp: the Darling function %s, which a 68K trap calls, is not in the Toolbox images; the trap does nothing\n", name);
