@@ -165,6 +165,44 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_set_dialog_item)
 	return refusal("SetDialogItem", "Carbon has no such routine");
 }
 
+/* InsTime(tmTaskPtr) and InsXTime(tmTaskPtr): the task's routine, tmAddr at offset 6 of the TMTask (a UPP), is what Carbon's Time Manager
+   calls when the task fires, as a Mach-O function; the program's TMTask holds the transition vector or static descriptor of its routine,
+   so the field gets the thunk before Carbon is called (Inside Macintosh: Processes, "Time Manager") */
+enum { TM_TASK_BYTES = 16, TM_TASK_ADDR = 6 };
+
+static const char *tm_install(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result, const char *routine)
+{
+	uint8_t *task = env->guest != NULL ? env->guest(env->ctx, args[0], TM_TASK_BYTES) : NULL;
+	uint32_t routine_at, a[CFM_BRIDGE_ARGS];
+	const char *m;
+	unsigned i;
+
+	if (task == NULL)
+		return refusal(routine, "the task is not in guest memory");
+	routine_at = (uint32_t) task[TM_TASK_ADDR] << 24 | (uint32_t) task[TM_TASK_ADDR + 1] << 16 | (uint32_t) task[TM_TASK_ADDR + 2] << 8 | task[TM_TASK_ADDR + 3];
+	if ((m = upp_to_thunk(env, routine, &routine_at)) != NULL)
+		return m;
+	task[TM_TASK_ADDR] = (uint8_t) (routine_at >> 24);
+	task[TM_TASK_ADDR + 1] = (uint8_t) (routine_at >> 16);
+	task[TM_TASK_ADDR + 2] = (uint8_t) (routine_at >> 8);
+	task[TM_TASK_ADDR + 3] = (uint8_t) routine_at;
+	for (i = 0; i < CFM_BRIDGE_ARGS; i++)
+		a[i] = args[i];
+	if (tbe_carbon((void *)(uintptr_t) env, routine, a, result))
+		return NULL;
+	return refusal(routine, "Carbon has no such routine");
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_ins_time)
+{
+	return tm_install(env, args, result, "InsTime");
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_ins_xtime)
+{
+	return tm_install(env, args, result, "InsXTime");
+}
+
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_zone)
 {
 	NEED_CLASSIC("GetZone");
