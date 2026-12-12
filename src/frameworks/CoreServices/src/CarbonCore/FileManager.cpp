@@ -17,7 +17,6 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <atomic>
 #include <CoreServices/FileManager.h>
 #include <CarbonCore/Folders.h>
 #include <CarbonCore/Files.h>
