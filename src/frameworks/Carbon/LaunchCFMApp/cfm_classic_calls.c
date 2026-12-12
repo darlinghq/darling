@@ -113,6 +113,30 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_unlock_memory)
 	return m;
 }
 
+/* DeviceLoop(drawingRgn, drawingProc, userData, flags): the drawing procedure is a UPP, which a PowerPC program may give as a routine
+   descriptor made at run time (NewRoutineDescriptor: already a thunk), as one it built as static data, or as the transition vector of the
+   routine; Carbon calls it as a Mach-O function, so it gets the thunk. */
+CFM_TOOLBOX_ROUTINE(cfm_tb_device_loop)
+{
+	uint32_t a[CFM_BRIDGE_ARGS], thunk = args[1], inner;
+	const uint8_t *descriptor;
+	unsigned i;
+
+	for (i = 0; i < CFM_BRIDGE_ARGS; i++)
+		a[i] = args[i];
+	if (env->upp == NULL || env->guest == NULL)
+		return refusal("DeviceLoop", "this environment has no thunk pool");
+	if (thunk != 0 && !cfm_upp_is_thunk(env->upp, thunk)) {
+		if ((descriptor = env->guest(env->ctx, thunk, 24)) != NULL && (inner = cfm_upp_static_descriptor_vector(descriptor)) != 0)
+			thunk = inner;
+		if (env->guest(env->ctx, thunk, 8) == NULL || !cfm_upp_thunk(env->upp, thunk, &a[1]))
+			return refusal("DeviceLoop", "the drawing procedure is not a procedure pointer in guest memory");
+	}
+	if (tbe_carbon((void *)(uintptr_t)env, "DeviceLoop", a, result))
+		return NULL;
+	return refusal("DeviceLoop", "Carbon has no such routine");
+}
+
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_zone)
 {
 	NEED_CLASSIC("GetZone");
