@@ -41,6 +41,7 @@ enum cfm_miss_reason {
 	CFM_MISS_ADAPTER,  /* an adapter converts it, and the host cannot place the adapter's routine (no bridge, or it refuses): param */
 	CFM_MISS_MARSHAL,  /* no CFM-68K marshaller for this symbol (m68k-classic C4) */
 	CFM_MISS_ENGINE,   /* the 68k engine's native stubs belong to a serve hook: it cannot serve imports */
+	CFM_MISS_NO_STUB,  /* a CFM-68K container's first import, when the host has no 68k import stubs (CFM_ERR_M68K_IMPORTS) */
 };
 
 struct cfm_miss {

@@ -54,8 +54,8 @@ returns noErr, as RT 1-35 requires.
 
 **The model.** `segloader.s` is OUR MODEL of the app's own `%_segLoader`, not Apple's routine (RT says only that it
 "patches the `_LoadSeg` and `_UnloadSeg` A-line instructions"). Its fragment init function patches both traps through
-`_SetTrapAddress`; with the patch a jump table call reaches segment 2, and `_LoadSeg` on a `$FFFD` segment with no patch
-is for C3 to refuse. Every test that runs it must say it is a model (CG1, CG2).
+`_SetToolTrapAddress`; with the patch a jump table call reaches segment 2, and `_LoadSeg` on a `$FFFD` segment with no patch
+is refused by name (check_cfm68k_run.c). Every test that runs it must say it is a model (CG1, CG2).
 
 ## What is proven here, and what is not
 

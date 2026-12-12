@@ -58,6 +58,13 @@ static void test_arch_rules(void)
 		&& cfm_prepare(file, len, &host, &frag, &err) == CFM_ERR_M68K_IMPORTS && posix_state.next == before);
 	cfm_error_message(&err, msg, sizeof msg);
 	CHECK("with its message", strstr(msg, "import symbols are not supported") != NULL);
+	CHECK("naming the first import and its library", strstr(msg, "\"other_routine\" of \"OtherLib\"") != NULL);
+	len = fx68_build(file, sizeof file, FX68_APP | FX68_IMPORT | FX68_EMPTY_FIRST);
+	CHECK("a library before it that imports nothing is not the one named", len != 0
+		&& cfm_prepare(file, len, &host, &frag, &err) == CFM_ERR_M68K_IMPORTS);
+	cfm_error_message(&err, msg, sizeof msg);
+	CHECK("the library whose range holds the first import is", strstr(msg, "\"other_routine\" of \"OtherLib\"") != NULL
+		&& strstr(msg, "EmptyLib") == NULL);
 }
 
 static void test_application(void)

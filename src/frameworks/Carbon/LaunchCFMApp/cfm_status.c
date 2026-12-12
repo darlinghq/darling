@@ -54,6 +54,8 @@ int cfm_miss_message(const struct cfm_miss *m, char *buf, size_t cap)
 	case CFM_MISS_ENGINE:
 		return snprintf(buf, cap, "the 68k engine serves its native stubs through a hook, so \"%s\" in \"%s\" cannot be bound to one",
 			m->symbol, m->library);
+	case CFM_MISS_NO_STUB:
+		return snprintf(buf, cap, "its first import is \"%s\" of \"%s\", which has no 68k stub", m->symbol, m->library);
 	case CFM_MISS_NONE:
 		break;
 	}
@@ -81,7 +83,7 @@ int cfm_error_message(const struct cfm_error *e, char *buf, size_t cap)
 	case CFM_ERR_NOT_M68K:
 		return snprintf(buf, cap, "this host runs CFM-68K fragments, and the fragment is a PowerPC one");
 	case CFM_ERR_M68K_IMPORTS:
-		return snprintf(buf, cap, "CFM-68K fragments that import symbols are not supported yet");
+		return with_miss(e, "CFM-68K fragments that import symbols are not supported yet", buf, cap);
 	case CFM_ERR_NO_MAIN:
 		return snprintf(buf, cap, "the fragment has no main symbol");
 	case CFM_ERR_INIT:

@@ -111,6 +111,11 @@ if (TARGET classic_image)
 			${M68K_ROOT}/tests/m68k-classic/common/incparse.py
 		VERBATIM)
 	add_custom_target(cfm68k_fixture DEPENDS ${CFM68K_GEN_DIR}/rseg1_noimports.bin)
+	# The launcher's test (check_launch.c) also launches the fixture as a file, when both are part of the build.
+	if(TARGET test_classic_launch)
+		add_dependencies(test_classic_launch cfm68k_fixture)
+		target_compile_definitions(test_classic_launch PRIVATE CFM68K_GEN_DIR="${CFM68K_GEN_DIR}" CFM68K_PREBUILT_DIR="${CFM68K_FIXTURE}/prebuilt")
+	endif()
 	add_executable(classic_cfm68k_load_test ${M68K_ROOT}/tests/m68k-classic/check_cfm68k_load.c)
 	add_dependencies(classic_cfm68k_load_test cfm68k_fixture)
 	target_include_directories(classic_cfm68k_load_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/tests/m68k-classic
