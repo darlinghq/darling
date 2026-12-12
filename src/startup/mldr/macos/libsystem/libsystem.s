@@ -200,15 +200,15 @@ Lnsec_bad:
 	mov x0, #22
 	b Lseterr
 
-// Lazy binding entry: the stub helper pushed (x16, x17) = (lazy info offset, image cache), so [sp] = offset, [sp+8] = cache.
-// dyld returns the target for (cache, offset); every argument register is restored and the 16 bytes popped before the jump.
+// Lazy binding entry. The stub helper left the lazy-info offset at [sp] and the image cache at [sp+8].
+// All argument and indirect-result registers (x0-x8, the whole of q0-q7) survive; the target is tail-jumped to.
 .globl dyld_stub_binder
 .p2align 2
 dyld_stub_binder:
 	stp x29, x30, [sp, #-16]!
 	mov x29, sp
 	sub sp, sp, #208
-	stp x0, x1, [sp]
+	stp x0, x1, [sp, #0]
 	stp x2, x3, [sp, #16]
 	stp x4, x5, [sp, #32]
 	stp x6, x7, [sp, #48]
@@ -217,31 +217,26 @@ dyld_stub_binder:
 	stp q2, q3, [sp, #112]
 	stp q4, q5, [sp, #144]
 	stp q6, q7, [sp, #176]
-	ldr x0, [x29, #24]
 	ldr x1, [x29, #16]
-	adrp x2, _libsystem_fast_stub_entry@PAGE
-	ldr x2, [x2, _libsystem_fast_stub_entry@PAGEOFF]
-	cbz x2, Lbinder_dead
-	blr x2
+	ldr x0, [x29, #24]
+	adrp x9, _libsystem_fast_stub_entry@PAGE
+	ldr x9, [x9, _libsystem_fast_stub_entry@PAGEOFF]
+	blr x9
 	mov x16, x0
-	ldp x0, x1, [sp]
-	ldp x2, x3, [sp, #16]
-	ldp x4, x5, [sp, #32]
-	ldp x6, x7, [sp, #48]
-	ldr x8, [sp, #64]
-	ldp q0, q1, [sp, #80]
-	ldp q2, q3, [sp, #112]
-	ldp q4, q5, [sp, #144]
 	ldp q6, q7, [sp, #176]
-	mov sp, x29
+	ldp q4, q5, [sp, #144]
+	ldp q2, q3, [sp, #112]
+	ldp q0, q1, [sp, #80]
+	ldr x8, [sp, #64]
+	ldp x6, x7, [sp, #48]
+	ldp x4, x5, [sp, #32]
+	ldp x2, x3, [sp, #16]
+	ldp x0, x1, [sp, #0]
+	add sp, sp, #208
 	ldp x29, x30, [sp], #16
 	add sp, sp, #16
 	br x16
-Lbinder_dead:
-	brk #0
 
-// ___chkstk_darwin: the compiler's stack probe for frames over 4 KiB. x9 is the frame size; touch each page below sp down to
-// sp - x9 in order (a guard page is hit by the first untouched page), clobbering only x16 and x17.
 .globl ___chkstk_darwin
 .p2align 2
 ___chkstk_darwin:
