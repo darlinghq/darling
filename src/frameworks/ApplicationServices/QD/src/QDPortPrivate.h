@@ -98,6 +98,9 @@ struct QDPort {
 	Boolean changed;        // a window port: QuickDraw drew into it since it was flushed
 	Boolean exposed;        // a window port: the program was given the address of its pixels, which it may write directly
 	uint64_t lastFlush;     // a window port: when it was flushed last (QDNow)
+	Ptr flushShadow;        // a window port: its pixels as they were at the periodic flush that found them changed, or NULL (_QDFlushDirtyPorts)
+	size_t flushShadowLength;
+	Boolean flushShadowValid; // flushShadow is what the last flush showed; any other flush, or new pixels, take that away
 	struct QDRegionRecording *rgnDef; // the region being defined with OpenRgn, or NULL
 	struct QDPolyRecording *polyDef; // the polygon being defined with OpenPoly, or NULL (QDPolygons.c)
 	GDHandle device;        // the graphics device of an offscreen world (QDDevices.c)

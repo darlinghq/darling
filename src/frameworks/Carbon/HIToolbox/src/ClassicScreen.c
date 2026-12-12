@@ -196,17 +196,40 @@ struct ScreenPixels
 	int width, height;
 };
 
+// (CoreGraphics) counts the changes of the framebuffer of the displays that the layers above make (its depth, its memory, the screen
+// window and its scale): the pixels of the screen are the same while it is the same
+extern uint32_t _CGSDisplayFramebufferGeneration(void);
+
+// The pixels of the screen. Asking CoreGraphics for them builds the display's mode each time, which costs more than the work that
+// wants them, so the answer is kept for as long as CoreGraphics says nothing changed.
 static bool screenPixels(struct ScreenPixels* s)
 {
-	CGDirectDisplayID display = CGMainDisplayID();
+	static struct
+	{
+		uint32_t generation;
+		bool known, ok;
+		struct ScreenPixels pixels;
+	} cache;
+	uint32_t generation = _CGSDisplayFramebufferGeneration();
 
-	s->base = CGDisplayBaseAddress(display);
-	s->rowBytes = CGDisplayBytesPerRow(display);
-	s->depth = (int) CGDisplayBitsPerPixel(display);
-	s->width = (int) CGDisplayPixelsWide(display);
-	s->height = (int) CGDisplayPixelsHigh(display);
-	return s->base && s->rowBytes && s->width > 0 && s->height > 0 &&
-		(s->depth == 1 || s->depth == 8 || s->depth == 16 || s->depth == 32);
+	if (!cache.known || cache.generation != generation)
+	{
+		CGDirectDisplayID display = CGMainDisplayID();
+		struct ScreenPixels* c = &cache.pixels;
+
+		c->base = CGDisplayBaseAddress(display);
+		c->rowBytes = CGDisplayBytesPerRow(display);
+		c->depth = (int) CGDisplayBitsPerPixel(display);
+		c->width = (int) CGDisplayPixelsWide(display);
+		c->height = (int) CGDisplayPixelsHigh(display);
+		cache.ok = c->base && c->rowBytes && c->width > 0 && c->height > 0 &&
+			(c->depth == 1 || c->depth == 8 || c->depth == 16 || c->depth == 32);
+		// only an answer that was complete is kept: a program without a block asks again
+		cache.known = cache.ok;
+		cache.generation = generation;
+	}
+	*s = cache.pixels;
+	return cache.ok;
 }
 
 Boolean _HIClassicScreenOn(void)
@@ -280,6 +303,123 @@ static bool intersect(const Rect* a, const Rect* b, Rect* out)
 	return out->left < out->right && out->top < out->bottom;
 }
 
+// Rows of the screen and of pixel maps are put together a span at a time. At 1 bit the pixels are packed with the leftmost in
+// the high bit of a byte, so the ends of a span may be inside a byte.
+
+// Sets `count` bits of a row from bit `first` on to one
+static void setBitRun(uint8_t* row, size_t first, size_t count, bool on)
+{
+	while (count > 0 && (first & 7))
+	{
+		uint8_t mask = (uint8_t) (0x80 >> (first & 7));
+
+		row[first >> 3] = on ? (uint8_t) (row[first >> 3] | mask) : (uint8_t) (row[first >> 3] & ~mask);
+		first++;
+		count--;
+	}
+	if (count >= 8)
+	{
+		memset(row + (first >> 3), on ? 0xFF : 0, count >> 3);
+		first += count & ~(size_t) 7;
+		count &= 7;
+	}
+	while (count > 0)
+	{
+		uint8_t mask = (uint8_t) (0x80 >> (first & 7));
+
+		row[first >> 3] = on ? (uint8_t) (row[first >> 3] | mask) : (uint8_t) (row[first >> 3] & ~mask);
+		first++;
+		count--;
+	}
+}
+
+static unsigned bitAt(const uint8_t* row, size_t bit)
+{
+	return (row[bit >> 3] >> (7 - (bit & 7))) & 1;
+}
+
+// Copies `count` bits of a row (src, from bit sbit) to a row (dst, from bit dbit); the rows do not overlap
+static void copyBitRun(uint8_t* dst, size_t dbit, const uint8_t* src, size_t sbit, size_t count)
+{
+	// up to a byte boundary of dst, a bit at a time
+	while (count > 0 && (dbit & 7))
+	{
+		uint8_t mask = (uint8_t) (0x80 >> (dbit & 7));
+
+		dst[dbit >> 3] = bitAt(src, sbit) ? (uint8_t) (dst[dbit >> 3] | mask) : (uint8_t) (dst[dbit >> 3] & ~mask);
+		dbit++;
+		sbit++;
+		count--;
+	}
+	// whole bytes of dst: bytes of src when it is aligned the same way, else each from two of its bytes
+	size_t bytes = count >> 3;
+
+	if (bytes > 0)
+	{
+		const uint8_t* from = src + (sbit >> 3);
+		unsigned shift = (unsigned) (sbit & 7);
+		uint8_t* to = dst + (dbit >> 3);
+
+		if (shift == 0)
+			memcpy(to, from, bytes);
+		else
+			for (size_t i = 0; i < bytes; i++)
+				to[i] = (uint8_t) ((from[i] << shift) | (from[i + 1] >> (8 - shift)));
+		dbit += bytes * 8;
+		sbit += bytes * 8;
+		count &= 7;
+	}
+	while (count > 0)
+	{
+		uint8_t mask = (uint8_t) (0x80 >> (dbit & 7));
+
+		dst[dbit >> 3] = bitAt(src, sbit) ? (uint8_t) (dst[dbit >> 3] | mask) : (uint8_t) (dst[dbit >> 3] & ~mask);
+		dbit++;
+		sbit++;
+		count--;
+	}
+}
+
+// Sets the pixels x0 <= x < x1 of row y of the screen to one value
+static void fillSpan(const struct ScreenPixels* s, int y, int x0, int x1, uint32_t value)
+{
+	uint8_t* row = s->base + (size_t) y * s->rowBytes;
+
+	switch (s->depth)
+	{
+		case 1:
+			setBitRun(row, (size_t) x0, (size_t) (x1 - x0), value != 0);
+			break;
+		case 8:
+			memset(row + x0, (int) (uint8_t) value, (size_t) (x1 - x0));
+			break;
+		case 16:
+			for (int x = x0; x < x1; x++)
+				((uint16_t*) row)[x] = (uint16_t) value;
+			break;
+		default:
+			for (int x = x0; x < x1; x++)
+				((uint32_t*) row)[x] = value;
+			break;
+	}
+}
+
+// Copies the pixels x0 <= x < x1 of row `from` of the screen to the same pixels of row y
+static void copySpan(const struct ScreenPixels* s, int y, int from, int x0, int x1)
+{
+	uint8_t* dst = s->base + (size_t) y * s->rowBytes;
+	const uint8_t* src = s->base + (size_t) from * s->rowBytes;
+
+	if (s->depth == 1)
+		copyBitRun(dst, (size_t) x0, src, (size_t) x0, (size_t) (x1 - x0));
+	else
+	{
+		size_t bytes = (size_t) s->depth / 8;
+
+		memcpy(dst + (size_t) x0 * bytes, src + (size_t) x0 * bytes, (size_t) (x1 - x0) * bytes);
+	}
+}
+
 // Fills the part of r that is in clip with the pattern (a set bit is black), whose rows and columns are aligned to the
 // screen's top left, as QuickDraw aligns a pattern to the port's origin and the Window Manager's port is the whole screen
 static void fillPattern(const struct ScreenPixels* s, const Rect* r, const Rect* clip, const Pattern* pattern)
@@ -292,7 +432,27 @@ static void fillPattern(const struct ScreenPixels* s, const Rect* r, const Rect*
 	for (int y = area.top; y < area.bottom; y++)
 	{
 		uint8_t bits = pattern->pat[y & 7];
+		int same = -1;
 
+		if (bits == 0 || bits == 0xFF)
+		{
+			fillSpan(s, y, area.left, area.right, bits ? black : white);
+			continue;
+		}
+		// the pattern repeats every eight rows: a row of this area that has the same bits is copied
+		for (int k = 1; k <= 8 && y - k >= area.top; k++)
+		{
+			if (pattern->pat[(y - k) & 7] == bits)
+			{
+				same = y - k;
+				break;
+			}
+		}
+		if (same >= 0)
+		{
+			copySpan(s, y, same, area.left, area.right);
+			continue;
+		}
 		for (int x = area.left; x < area.right; x++)
 			putPixel(s, x, y, (bits & (0x80 >> (x & 7))) ? black : white);
 	}
@@ -380,7 +540,7 @@ static uint32_t mapPixel(const PixMap* map, int x, int y)
 }
 
 // Puts the part of the window's content that is in clip (global coordinates) on the screen. A port of the depth of the
-// screen is copied pixel for pixel (rows at once from 8 bits up); a port of another depth goes through QuickDraw's CopyBits,
+// screen is copied a row at a time; a port of another depth goes through QuickDraw's CopyBits,
 // which converts the colors.
 static void copyContent(const struct ScreenPixels* s, const struct HIScreenWindow* w, const Rect* clip)
 {
@@ -396,24 +556,21 @@ static void copyContent(const struct ScreenPixels* s, const struct HIScreenWindo
 	// local = global - the content's top left + the port rectangle's top left
 	int dx = portRect.left - w->content.left, dy = portRect.top - w->content.top;
 
-	if (map->pixelSize == s->depth && s->depth >= 8)
+	if (map->pixelSize == s->depth)
 	{
 		size_t bytes = (size_t) s->depth / 8;
 
 		for (int y = area.top; y < area.bottom; y++)
 		{
-			const uint8_t* from = (const uint8_t*) map->baseAddr + (size_t) (y + dy - map->bounds.top) * (size_t) (map->rowBytes & 0x3FFF) +
-				(size_t) (area.left + dx - map->bounds.left) * bytes;
+			const uint8_t* row = (const uint8_t*) map->baseAddr + (size_t) (y + dy - map->bounds.top) * (size_t) (map->rowBytes & 0x3FFF);
+			uint8_t* to = s->base + (size_t) y * s->rowBytes;
 
-			memcpy(s->base + (size_t) y * s->rowBytes + (size_t) area.left * bytes, from, (size_t) (area.right - area.left) * bytes);
+			if (s->depth == 1)
+				copyBitRun(to, (size_t) area.left, row, (size_t) (area.left + dx - map->bounds.left), (size_t) (area.right - area.left));
+			else
+				memcpy(to + (size_t) area.left * bytes, row + (size_t) (area.left + dx - map->bounds.left) * bytes,
+					(size_t) (area.right - area.left) * bytes);
 		}
-		return;
-	}
-	if (map->pixelSize == s->depth)
-	{
-		for (int y = area.top; y < area.bottom; y++)
-			for (int x = area.left; x < area.right; x++)
-				putPixel(s, x, y, mapPixel(map, x + dx, y + dy));
 		return;
 	}
 
@@ -865,23 +1022,49 @@ static void takeDirectRow(const struct ScreenPixels* s, int y, int x0, int x1, c
 	}
 }
 
-static void syncDirect(void)
+// Whether two rows of the same length are equal. Words at a time when both are aligned for it: this runs over the whole screen at
+// each call the program makes, and the library's byte comparison is several times slower than the words.
+static bool rowsEqual(const uint8_t* a, const uint8_t* b, size_t length)
+{
+	if ((((uintptr_t) a | (uintptr_t) b | length) & 3) != 0)
+		return memcmp(a, b, length) == 0;
+
+	const uint32_t* wa = (const uint32_t*) a;
+	const uint32_t* wb = (const uint32_t*) b;
+	size_t words = length / 4, i = 0;
+
+	for (; i + 4 <= words; i += 4)
+	{
+		if ((wa[i] ^ wb[i]) | (wa[i + 1] ^ wb[i + 1]) | (wa[i + 2] ^ wb[i + 2]) | (wa[i + 3] ^ wb[i + 3]))
+			return false;
+	}
+	for (; i < words; i++)
+	{
+		if (wa[i] != wb[i])
+			return false;
+	}
+	return true;
+}
+
+// Says whether the program had written into the block
+static bool syncDirect(void)
 {
 	struct ScreenPixels s;
 	struct HIScreenWindow* list = NULL;
 	ItemCount count = 0;
-	bool haveList = false;
+	bool haveList = false, changed = false;
 
 	if (!g_screen.on || !screenPixels(&s) || !shadowEnsure(&s))
-		return;
+		return false;
 	for (int y = 0; y < s.height; y++)
 	{
 		const uint8_t* now = s.base + (size_t) y * s.rowBytes;
 		uint8_t* then = g_screen.shadow + (size_t) y * s.rowBytes;
 		size_t first = 0, last = s.rowBytes;
 
-		if (memcmp(now, then, s.rowBytes) == 0)
+		if (rowsEqual(now, then, s.rowBytes))
 			continue;
+		changed = true;
 		while (now[first] == then[first])
 			first++;
 		while (now[last - 1] == then[last - 1])
@@ -900,6 +1083,7 @@ static void syncDirect(void)
 		memcpy(then, now, s.rowBytes);
 	}
 	free(list);
+	return changed;
 }
 
 // Paints the part of the screen in area: the desk and the menu bar (with desk), then the windows from the back to the front.
@@ -1207,17 +1391,15 @@ void _HIClassicScreenAcceptBlock(void)
 	memcpy(g_screen.shadow, s.base, s.rowBytes * (size_t) s.height);
 }
 
-void _HIClassicScreenCheck(void)
+// Says whether the program wrote into the screen's block or the screen was painted again as a whole
+Boolean _HIClassicScreenCheck(void)
 {
 	struct ScreenPixels s;
 
 	if (!g_screen.on || !screenPixels(&s))
-		return;
+		return false;
 	if (s.base == g_screen.base && s.rowBytes == g_screen.rowBytes && (size_t) s.depth == g_screen.depth)
-	{
-		syncDirect();
-		return;
-	}
+		return syncDirect();
 	g_screen.base = s.base;
 	g_screen.rowBytes = s.rowBytes;
 	g_screen.depth = (size_t) s.depth;
@@ -1225,6 +1407,7 @@ void _HIClassicScreenCheck(void)
 	Rect all = { 0, 0, (short) s.height, (short) s.width };
 
 	paint(&all, NULL, true);
+	return true;
 }
 
 #pragma mark Starting
@@ -1325,8 +1508,9 @@ void _HIClassicScreenAcceptBlock(void)
 {
 }
 
-void _HIClassicScreenCheck(void)
+Boolean _HIClassicScreenCheck(void)
 {
+	return false;
 }
 
 void _HIClassicScreenInvert(const Rect* r)
