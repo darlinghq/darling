@@ -27,8 +27,7 @@ enum pef_status pef_reloc_headers(const struct pef_container *c, const struct pe
 		uint32_t first = pef_be32(e + 8);
 		struct pef_section s;
 
-		if (pef_be16(e + 2) != 0)
-			return PEF_ERR_RESERVED_NONZERO;
+		/* the reservedA word at e + 2 is not checked (G34): the linkers of shipped applications leave other values in it */
 		if (pef_section(c, index, &s) != PEF_OK || !pef_section_is_instantiated(&s))
 			return PEF_ERR_RELOC_HEADER_SECTION;
 		if (headers[index].present)
