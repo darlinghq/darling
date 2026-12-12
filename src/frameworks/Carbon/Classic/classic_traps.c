@@ -137,6 +137,11 @@ enum classic_status classic_build_traps(const struct classic_host *host, enum cl
 		img->stubs[id].index = (uint16_t)(id - 1);
 		classic_put32(img->lowmem.host + 4 * (id - 1), classic_stub_address(img, id));
 	}
+	/* the first two vectors are the reset stack pointer and program counter: nothing raises them once the system runs. They read as zero, the
+	   null link of an empty queue, as the long at address 0 is what code that reads an empty queue head as an element finds; the stub address
+	   they would otherwise hold is a valid-looking link (test: lmq1) */
+	classic_put32(img->lowmem.host, 0);
+	classic_put32(img->lowmem.host + 4, 0);
 	classic_put32(img->lowmem.host + 4 * CLASSIC_LINE_A_VECTOR, img->dispatcher);
 	for (i = 0; i < CLASSIC_OS_SLOTS + CLASSIC_TOOLBOX_SLOTS; i++) {
 		const struct slot *s = &slots[i], *use = s->rank >= 1 ? s : &slots[unimpl];
