@@ -616,6 +616,21 @@ static enum classic_native get_app_parms(struct classic_segloader *sl, uint8_t *
 	return CLASSIC_NATIVE_DONE;
 }
 
+/* _FlushCodeCache (an OS trap, no parameters): writes the data cache back and clears the instruction caches of a CPU that has them
+   (Inside Macintosh: Memory, "Manipulating the Processor Caches", pp. 4-28 to 4-33, which the flush selectors of _HWPriv share). The interpreter's caches are off, so there is nothing to flush; the
+   registers are left as they are. */
+static enum classic_native flush_code_cache(struct classic_segloader *sl, uint8_t *regs, struct classic_error *err)
+{
+	uint32_t sp = classic_get32(regs + CLASSIC_REG_A7);
+	const uint8_t *stack = guest(sl, sp, 4, "_FlushCodeCache", err);
+
+	if (!stack)
+		return CLASSIC_NATIVE_FAILED;
+	classic_put32(regs + CLASSIC_REG_PC, classic_get32(stack));
+	classic_put32(regs + CLASSIC_REG_A7, sp + 4);
+	return CLASSIC_NATIVE_DONE;
+}
+
 /* _HWPriv (an OS trap, register-based; the selector is in D0.W, GUESS C46). The selectors IM: Memory documents are the
    processor-cache calls: 0 SwapInstructionCache and 2 SwapDataCache return the previous state of the cache, FALSE, because
    the interpreter's caches are off (the engine's contract); 1 FlushInstructionCache, 3 FlushDataCache and 9
@@ -685,5 +700,7 @@ enum classic_native classic_segload_serve(struct classic_segloader *sl, const st
 		return CLASSIC_NATIVE_EXIT;
 	if (stub->kind == CLASSIC_STUB_OS && !strcmp(stub->name, "HWPriv"))
 		return hw_priv(sl, regs, err);
+	if (stub->kind == CLASSIC_STUB_OS && !strcmp(stub->name, "FlushCodeCache"))
+		return flush_code_cache(sl, regs, err);
 	return CLASSIC_NATIVE_UNHANDLED;
 }
