@@ -39,7 +39,11 @@ execute from a host page while a neighbour is changed (the zero fill briefly mak
 - Exec: pages are mapped without PROT_EXEC and mprotect'ed after (see `macho_map.c`, QUIRK).
 - A failed map or protect leaves table and host as before; a host failure inside unmap is not rolled back.
 
-## FEX hook points (`FEXCore/HLE/SyscallHandler.h`, not wired yet)
+## FEX hook points (`FEXCore/HLE/SyscallHandler.h`)
+
+Wired in `src/startup/mldr-macos/emu/fex/fex_host.cpp` for Mach-O guests: the mapper maps segments through gmem without PROT_EXEC, and the syscall
+path (stack arguments, write buffers) uses `gmem_check`. Not wired: the JIT's own loads and stores, so a 4K page that is unmapped or
+read-only inside a populated host page stays accessible to guest code; and the items below.
 
 - `NeedsCodeValidation`: false for guest X pages, which never share a host page with W. True for
   X pages mapped from a shared file (the file can change under us).
