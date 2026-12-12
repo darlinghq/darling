@@ -522,7 +522,6 @@ NewPalette	darling
 GetNewPalette	darling
 ProtectEntry	darling
 RestoreDeviceClut	darling		ptrs=none
-RestoreDeviceClut	darling		ptrs=none
 ReserveEntry	darling
 DisposePalette	darling		ptrs=none
 ActivatePalette	darling		ptrs=none
