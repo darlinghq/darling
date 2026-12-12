@@ -315,7 +315,9 @@ static void check_m1_launch(const char *app_path)
 		&& classic_LMGetTheZone(&l.lm) == classic_LMGetApplZone(&l.lm) && classic_LMGetApplZone(&l.lm) != 0
 		&& classic_LMGetResErr(&l.lm) == 0 && classic_LMGetMemErr(&l.lm) == 0);
 	CHECK("classic_mem caps allocations at M1's 128 KB SIZE partition",
-		classic_FreeMem() == 0x20000 && classic_NewHandle(0x20001) == NULL && cc_MemError() == -108);
+		classic_FreeMem() <= 0x20000 && classic_FreeMem() > 0x18000 && classic_NewHandle(0x20001) == NULL && cc_MemError() == -108);
+	CHECK("M1's heap, a 32-bit application's, is the zone below 2 GiB", l.mem.zone != NULL && classic_mem_in_zone(&l.mem, (uint32_t)(uintptr_t)classic_NewPtr(16))
+		&& (uintptr_t)l.mem.zone->base + l.mem.zone->size <= CLASSIC_RAM_LIMIT);
 	CHECK("segment loader locks and releases CODE 1 in guest memory",
 		l.seg.io.load(l.seg.io.ctx, 1, &host_code, &code_addr, &code_len) && code_len >= 8 && code_addr == (uintptr_t)host_code
 		&& (l.seg.io.release(l.seg.io.ctx, 1), 1));

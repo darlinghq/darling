@@ -373,28 +373,34 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	l->carbon.address_limit = l->img.address_limit;
 	l->env = (struct classic_glue_env){ .base = NULL, .lowmem = l->img.lowmem.address,  /* a guest address is a host address */
 		.addr_mask = l->img.addr24 ? 0x00FFFFFFu : 0 };
-	if (l->img.addr24) {
-		/* the heap is a zone below 16 MiB: the partition and room above it for SetApplLimit */
+	/* The heap is a zone of the classic layer's own: below 16 MiB for 24-bit addressing, below 2 GiB for 32-bit. That is where the RAM
+	   of the Macs of the era was, and code written for them takes the top address bit for a flag and clears it from the address of a
+	   block (the way 24-bit mode marked a locked block), which gives the wrong address for memory above 2 GiB. Where no such region
+	   is free, a 32-bit application keeps Carbon's heap. */
+	{
 		struct classic_region zone;
 		uint64_t want = (uint64_t)l->img.partition_size + CLASSIC_ZONE_HEADROOM;
+		uint64_t limit = l->img.addr24 ? l->img.address_limit : CLASSIC_RAM_LIMIT;
+		int zoned = want <= UINT32_MAX && !classic_map(&ch, limit, (uint32_t)want, &zone, &e)
+			&& !classic_mem_init_zone(&l->mem, &l->carbon.carbon, &l->env, &l->lm, l->img.partition_size, zone.address, zone.length, &e);
 
-		if (want > UINT32_MAX || classic_map(&ch, l->img.address_limit, (uint32_t)want, &zone, &e)
-			|| classic_mem_init_zone(&l->mem, &l->carbon.carbon, &l->env, &l->lm, l->img.partition_size, zone.address, zone.length, &e)) {
+		if (!zoned && l->img.addr24) {
 			classic_launch_free(l);
 			res_guard_restore(&guard, 1);
 			return fail(&io, e.message[0] ? e.message : "the application zone does not fit below 16 MiB");
 		}
-	} else if (classic_mem_init(&l->mem, &l->carbon.carbon, &l->env, &l->lm, l->img.partition_size, &e)) {
-		classic_launch_free(l);
-		res_guard_restore(&guard, 1);
-		return fail(&io, e.message);
+		if (!zoned && classic_mem_init(&l->mem, &l->carbon.carbon, &l->env, &l->lm, l->img.partition_size, &e)) {
+			classic_launch_free(l);
+			res_guard_restore(&guard, 1);
+			return fail(&io, e.message);
+		}
 	}
 	l->mem.rh.ops = &l->carbon.res;
 	classic_mem_seam(&l->mem, &l->seam);
 	l->opened_res_ref = cur_ref != guard.prev_ref ? cur_ref : -1;
 	classic_mem_install(&l->mem);
 	/* the records the frameworks make for the program (windows, ports, pixels, region handles) are in the zone as well */
-	if (l->mem.zone && host->find_routine) {
+	if (l->mem.zone && l->img.addr24 && host->find_routine) {
 		struct classic_record_heap heap;
 		void (*set_heap)(const struct classic_record_heap *) = (void (*)(const struct classic_record_heap *))
 			host->find_routine(host->ctx, "_MemorySetRecordHeap");
