@@ -62,6 +62,7 @@ add_framework(AVFoundation
         src/AVFigEndpointOutputDeviceImpl.m
         src/AVAssetInternal.m
         src/AVAsset.m
+        src/AVAssetPlaybackAssistant.m
         src/AVURLAssetInternal.m
         src/AVURLAsset.m
         src/AVAssetClientURLRequestHelper.m

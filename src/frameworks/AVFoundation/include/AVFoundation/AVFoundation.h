@@ -103,6 +103,7 @@
 #import <AVFoundation/AVFigEndpointOutputDeviceImpl.h>
 #import <AVFoundation/AVAssetInternal.h>
 #import <AVFoundation/AVAsset.h>
+#import <AVFoundation/AVAssetPlaybackAssistant.h>
 #import <AVFoundation/AVURLAssetInternal.h>
 #import <AVFoundation/AVURLAsset.h>
 #import <AVFoundation/AVAssetClientURLRequestHelper.h>
