@@ -33,6 +33,7 @@ struct emu_arm64_vm {
 	size_t count;
 	size_t capacity;
 	uintptr_t next_anonymous;
+	uint64_t next_owner;
 	void (*invalidate)(void* context, uint64_t address, size_t size);
 	void* context;
 };
@@ -76,6 +77,10 @@ long emu_arm64_vm_futex_wake(struct emu_arm64_vm* vm, uintptr_t address, int fla
 
 // Linux AArch64 mmap family, with raw Linux return values.
 long emu_arm64_vm_map(struct emu_arm64_vm* vm, uintptr_t addr, size_t size, int prot, int flags, int fd, off_t offset);
+// Host-library storage has a mapping identity so teardown cannot unmap a replacement.
+long emu_arm64_vm_map_owned(struct emu_arm64_vm* vm, size_t size, const void* initial, int prot, uint64_t* owner);
+bool emu_arm64_vm_owns(struct emu_arm64_vm* vm, uintptr_t address, size_t size, uint64_t owner);
+long emu_arm64_vm_unmap_owned(struct emu_arm64_vm* vm, uintptr_t addr, size_t size, uint64_t owner);
 long emu_arm64_vm_protect(struct emu_arm64_vm* vm, uintptr_t addr, size_t size, int prot);
 long emu_arm64_vm_advise(struct emu_arm64_vm* vm, uintptr_t addr, size_t size, int advice);
 long emu_arm64_vm_unmap(struct emu_arm64_vm* vm, uintptr_t addr, size_t size);

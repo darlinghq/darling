@@ -27,6 +27,14 @@ include <libavformat/avio.h>
 include <libswresample/swresample.h>
 include <libswscale/swscale.h>
 
+# Borrowed, immutable strings held by libavutil.
+fn av_version_info ret:string
+fn avutil_configuration ret:string
+fn avutil_license ret:string
+fn av_get_media_type_string ret:string
+fn av_get_pix_fmt_name ret:string
+fn av_get_sample_fmt_name ret:string
+
 # arrays the structs point to, with their lengths
 field struct AVFormatContext streams count=nb_streams
 field struct AVFormatContext programs count=nb_programs

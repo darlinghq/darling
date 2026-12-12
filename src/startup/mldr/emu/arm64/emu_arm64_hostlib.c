@@ -15,6 +15,7 @@
 #include <pthread.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 
@@ -33,12 +34,21 @@ struct hostlib_symbol {
 
 typedef uint32_t hostlib_stub[4];
 
+struct hostlib_string {
+	struct hostlib_string* next;
+	uintptr_t guest;
+	uint64_t owner;
+	size_t size;
+	char contents[];
+};
+
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static struct hostlib_handle libraries[MAX_LIBRARIES];
 static size_t library_count;
 static struct hostlib_symbol symbols[DARLING_EMU_DLSYM_MAX_SLOTS];
 static size_t symbol_count;
 static hostlib_stub* stubs;
+static struct hostlib_string* strings;
 
 void emu_arm64_hostlib_fork_lock(void)
 {
@@ -137,13 +147,69 @@ static bool value_supported(const struct emu_hl_library* lib, uint16_t index)
 	return (size == 4 || size == 8) && size == t->size[EMU_HL_ABI_X86_64];
 }
 
+static bool returns_string(const struct emu_hl_library* lib, const struct emu_hl_func* fn)
+{
+	const struct emu_hl_type* pointer = &lib->types[lib->types[fn->type].ref];
+	if (pointer->kind != EMU_HL_POINTER || !(pointer->flags & EMU_HL_F_CONST) ||
+		!(lib->types[pointer->ref].flags & EMU_HL_F_CHAR))
+		return false;
+	for (size_t i = fn->ann_first; i < (size_t)fn->ann_first + fn->ann_count; ++i) {
+		if (lib->anns[i].arg == 0 && lib->anns[i].kind == EMU_HL_A_STRING)
+			return true;
+	}
+	return false;
+}
+
+static uintptr_t intern_string(struct emu_arm64_vm* vm, const char* text)
+{
+	if (!text)
+		return 0;
+	const size_t size = strlen(text) + 1;
+	pthread_mutex_lock(&lock);
+	struct hostlib_string** link = &strings;
+	while (*link) {
+		struct hostlib_string* entry = *link;
+		if (entry->size == size && memcmp(entry->contents, text, size) == 0) {
+			if (emu_arm64_vm_owns(vm, entry->guest, size, entry->owner)) {
+				const uintptr_t guest = entry->guest;
+				pthread_mutex_unlock(&lock);
+				return guest;
+			}
+			emu_arm64_vm_unmap_owned(vm, entry->guest, size, entry->owner);
+			*link = entry->next;
+			free(entry);
+			break;
+		}
+		link = &entry->next;
+	}
+
+	uintptr_t guest = 0;
+	struct hostlib_string* entry = NULL;
+	if (size <= SIZE_MAX - sizeof(*entry))
+		entry = malloc(sizeof(*entry) + size);
+	if (entry) {
+		const long address = emu_arm64_vm_map_owned(vm, size, text, PROT_READ, &entry->owner);
+		if (address >= 0) {
+			guest = entry->guest = address;
+			entry->size = size;
+			memcpy(entry->contents, text, size);
+			entry->next = strings;
+			strings = entry;
+		} else {
+			free(entry);
+		}
+	}
+	pthread_mutex_unlock(&lock);
+	return guest;
+}
+
 static bool signature_supported(const struct emu_hl_library* lib, const struct emu_hl_func* fn)
 {
 	const struct emu_hl_type* t = &lib->types[fn->type];
 	if (lib->darwin_arm64->unsupported_functions[fn - lib->funcs] ||
 		(t->flags & EMU_HL_F_VARIADIC) || t->count > EMU_HOST_CALL_MAX_ARGS)
 		return false;
-	if (lib->types[t->ref].kind != EMU_HL_VOID && !value_supported(lib, t->ref))
+	if (lib->types[t->ref].kind != EMU_HL_VOID && !value_supported(lib, t->ref) && !returns_string(lib, fn))
 		return false;
 	for (uint32_t i = 0; i < t->count; ++i) {
 		if (!value_supported(lib, lib->params[t->first + i]))
@@ -245,7 +311,9 @@ static int invoke(struct emu_arm64_vm* vm, struct darling_emu_arm64_state* state
 	const struct emu_aapcs64_ret result = emu_host_call_run(&call, symbol.target);
 	const unsigned kind = lib->types[fn->ref].kind;
 	const unsigned size = layouts[fn->ref].size;
-	if (kind == EMU_HL_FLOAT) {
+	if (kind == EMU_HL_POINTER) {
+		state->x[0] = intern_string(vm, (const char*)(uintptr_t)result.x0);
+	} else if (kind == EMU_HL_FLOAT) {
 		state->v[0][0] = value_bits(result.d0_bits, size, false);
 		state->v[0][1] = 0;
 	} else if (kind != EMU_HL_VOID) {

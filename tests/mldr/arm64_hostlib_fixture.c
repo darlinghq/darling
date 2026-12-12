@@ -13,3 +13,8 @@ uint64_t mixed_args(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, 
 		(uint64_t)(100 * (f1 + 2 * f2 + 3 * f3 + 4 * f4 + 5 * f5 + 6 * f6 + 7 * f7 + 8 * f8 + 9 * f9)) +
 		(uint64_t)(-32 * i - j) + k;
 }
+
+const char* greeting(int present)
+{
+	return present ? "Darwin ARM64 guest" : 0;
+}

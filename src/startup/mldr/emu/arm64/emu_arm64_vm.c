@@ -20,6 +20,7 @@ struct emu_arm64_region {
 	uintptr_t end;
 	int prot;
 	bool dontfork;
+	uint64_t owner;
 };
 
 struct emu_arm64_waiter {
@@ -350,7 +351,7 @@ static long advise_locked(struct emu_arm64_vm* vm, uintptr_t addr, size_t size, 
 	return 0;
 }
 
-static long unmap_locked(struct emu_arm64_vm* vm, uintptr_t addr, size_t size)
+static long unmap_locked(struct emu_arm64_vm* vm, uintptr_t addr, size_t size, uint64_t owner)
 {
 	if (!page_span(addr, &size))
 		return -EINVAL;
@@ -362,6 +363,10 @@ static long unmap_locked(struct emu_arm64_vm* vm, uintptr_t addr, size_t size)
 	for (size_t i = first_overlap(vm, addr); i < vm->count && vm->regions[i].start < end; i = first_overlap(vm, addr)) {
 		const uintptr_t start = vm->regions[i].start > addr ? vm->regions[i].start : addr;
 		const uintptr_t limit = vm->regions[i].end < end ? vm->regions[i].end : end;
+		if (owner && vm->regions[i].owner != owner) {
+			addr = limit;
+			continue;
+		}
 		cancel_waiters(vm, start, limit - start);
 		if (munmap((void*)start, limit - start) < 0)
 			return -errno;
@@ -595,6 +600,54 @@ long emu_arm64_vm_map(struct emu_arm64_vm* vm, uintptr_t addr, size_t size, int 
 	return result;
 }
 
+long emu_arm64_vm_map_owned(struct emu_arm64_vm* vm, size_t size, const void* initial, int prot, uint64_t* owner)
+{
+	lock_vm(vm, true);
+	long result = -ENOSPC;
+	if (vm->next_owner < UINT64_MAX) {
+		result = map_locked(vm, 0, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		if (result >= 0) {
+			*owner = ++vm->next_owner;
+			vm->regions[first_overlap(vm, result)].owner = *owner;
+			if (initial)
+				memcpy((void*)(uintptr_t)result, initial, size);
+			const long error = protect_locked(vm, result, size, prot);
+			if (error < 0) {
+				unmap_locked(vm, result, size, *owner);
+				result = error;
+			}
+		}
+	}
+	unlock_vm(vm);
+	return result;
+}
+
+bool emu_arm64_vm_owns(struct emu_arm64_vm* vm, uintptr_t address, size_t size, uint64_t owner)
+{
+	if (!owner || !size || size > UINTPTR_MAX - address)
+		return false;
+	lock_vm(vm, false);
+	const uintptr_t end = address + size;
+	for (size_t i = first_overlap(vm, address); address < end && i < vm->count; ++i) {
+		const struct emu_arm64_region* region = &vm->regions[i];
+		if (region->start > address || region->owner != owner)
+			break;
+		address = region->end;
+	}
+	unlock_vm(vm);
+	return address >= end;
+}
+
+long emu_arm64_vm_unmap_owned(struct emu_arm64_vm* vm, uintptr_t addr, size_t size, uint64_t owner)
+{
+	if (!owner)
+		return -EINVAL;
+	lock_vm(vm, true);
+	const long result = unmap_locked(vm, addr, size, owner);
+	unlock_vm(vm);
+	return result;
+}
+
 long emu_arm64_vm_protect(struct emu_arm64_vm* vm, uintptr_t addr, size_t size, int prot)
 {
 	lock_vm(vm, true);
@@ -616,7 +669,7 @@ long emu_arm64_vm_advise(struct emu_arm64_vm* vm, uintptr_t addr, size_t size, i
 long emu_arm64_vm_unmap(struct emu_arm64_vm* vm, uintptr_t addr, size_t size)
 {
 	lock_vm(vm, true);
-	const long result = unmap_locked(vm, addr, size);
+	const long result = unmap_locked(vm, addr, size, 0);
 	unlock_vm(vm);
 	return result;
 }
