@@ -2,6 +2,7 @@
 #include "classic_launch.h"
 #include "classic_files.h"
 #include "classic_vbl.h"
+#include "classic_sound.h"
 #include "classic_toolbox.h"
 
 #include <stdlib.h>
@@ -452,6 +453,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	classic_windows_bind(&l->env, l->img.lowmem.host);
 	classic_files_bind(&l->env);
 	classic_vbl_bind(&l->env);
+	classic_sound_bind(&l->env);
 #endif
 	if (l->mem.zone)  /* the master pointers the setup made carry their flag bytes when the 68k first looks */
 		classic_zone_publish(l->mem.zone);

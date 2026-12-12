@@ -83,8 +83,8 @@ PBCloseSync	darling		ptrs=ioNamePtr
 SysBeep	darling	over Darling's SoundManager
 SndNewChannel	darling	the Sound Manager's channels over Darling's CarbonSound; the completion routine of the channel is a 68k routine called back through a thunk	procs=userroutinep
 SndDisposeChannel	darling		ptrs=none
-SndDoCommand	darling	the command's second parameter is the sound header's address for a bufferCmd: 68k memory, which Darling reads as it is	ptrs=none
-SndDoImmediate	darling		ptrs=none
+SndDoCommand	darling	the command's second parameter is the sound header's address for a bufferCmd or soundCmd: 68k memory, which Darling reads as it is once the flag bits of a 24-bit pointer are cleared (classic_sound.c)	fn=classic_SndDoCommand ptrs=none
+SndDoImmediate	darling		fn=classic_SndDoImmediate ptrs=none
 SndChannelStatus	darling		ptrs=none
 SndPlay	darling		ptrs=none
 SndPlayDoubleBuffer	darling	the header's double-back routine is a 68k routine called back through a thunk, from the sound's thread	ptrs=none procrec=paramp:dbhDoubleBack
