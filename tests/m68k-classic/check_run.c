@@ -82,6 +82,22 @@ void SysBeep(int16_t n)
 		cb_why = l->env.call68k(l->env.call_ctx, n == 5 ? CB_A(current) : CB_B(current), PASCAL_WORD_TO_WORD, &arg, NULL, 0, result);
 }
 
+/* ModalDialog(filterProc, itemHit) as Carbon would run it: the filter the generated glue bound (cg_ModalDialog -> classic_cb_bind) is a native
+   thunk; it is called with a dialog, an event record of 16 bytes and the item number, whose blocks are modal.event and modal.item */
+static struct {
+	uint8_t *event, *item;
+	int called;
+	uint8_t result;
+} modal;
+
+void ModalDialog(void *filter, void *item)
+{
+	(void)item;
+	modal.called = filter != NULL;
+	if (filter != NULL)
+		modal.result = ((uint8_t (*)(void *, void *, void *))filter)((void *)(uintptr_t)0x1234, modal.event, modal.item);
+}
+
 static void teardown(struct sc *s)
 {
 	if (failures != s->failed_before && s->msg)
@@ -555,6 +571,47 @@ static void check_jsr_descriptor(enum classic_model model, const char *label)
 	teardown(&s);
 }
 
+/* C6-5a: a ModalDialog-style filter through the real generated thunk (classic_cb_bind): the application traps ModalDialog with a descriptor
+   of a CFM-68K filter, the thunk calls it with copies of the event record and the item number on the 68k stack, and it sees its own A5. */
+#define EVENT_AT(s) (REGS(s) + 0x900)
+#define ITEM_AT(s) (REGS(s) + 0x940)
+
+static void check_modal_filter(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[160];
+
+	if (!setup(&s, model))
+		return;
+	(void)classic_mm_register_world(WORLD(&s), WORLD_LEN, WORLD_A5(&s));
+	PUT(&s, CALLEE(&s), 0x2A51, 0x2B4D, 0x0004, 0x2B49, 0x0008,  /* MOVEA.L (A1),A5; MOVE.L A5,4(A5); MOVE.L A1,8(A5) */
+		0x2B6F, 0x0004, 0x000C, 0x2B6F, 0x0008, 0x0010, 0x2B6F, 0x000C, 0x0014,  /* the three parameters to 12, 16, 20(A5) */
+		0x206F, 0x0008, 0x3B50, 0x0018,   /* MOVEA.L 8(SP),A0; MOVE.W (A0),24(A5): the event's what */
+		0x30BC, 0x7777,                   /* MOVE.W #$7777,(A0): the filter changes the event */
+		0x206F, 0x000C, 0x30BC, 0x0005,   /* MOVEA.L 12(SP),A0; MOVE.W #5,(A0): itemHit */
+		0x7001, 0x4E75);                  /* MOVEQ #1,D0; RTS: the event is handled */
+	wr32(&s, VEC(&s), CALLEE(&s));
+	wr32(&s, VEC(&s) + 4, WORLD_A5(&s));
+	put_descriptor(&s, DESC(&s), 0x0FD0, VEC(&s));
+	/* MOVE.L #DESC,-(A7); MOVE.L #ITEM,-(A7); _ModalDialog; RTS */
+	PUT(&s, APP(&s), 0x2F3C, HI(DESC(&s)), LO(DESC(&s)), 0x2F3C, HI(ITEM_AT(&s)), LO(ITEM_AT(&s)), 0xA991, 0x4E75);
+	modal.event = (uint8_t *)(uintptr_t)EVENT_AT(&s);
+	modal.item = (uint8_t *)(uintptr_t)ITEM_AT(&s);
+	modal.called = 0;
+	modal.result = 0;
+	wr16(&s, EVENT_AT(&s), 0x0003);
+	wr16(&s, ITEM_AT(&s), 0);
+	snprintf(what, sizeof what, "%s: the filter descriptor of a ModalDialog call runs through the generated thunk", label);
+	CHECK(what, run_at(&s, APP(&s)) == 0 && modal.called && s.msglen == 0);
+	snprintf(what, sizeof what, "%s: the filter returned its result byte and saw its own A5 and A1 = vector + 4", label);
+	CHECK(what, modal.result == 1 && rd32(&s, WORLD_A5(&s) + 4) == WORLD_A5(&s) && rd32(&s, WORLD_A5(&s) + 8) == VEC(&s) + 4);
+	snprintf(what, sizeof what, "%s: it was given the dialog and read the event record's what from its copy", label);
+	CHECK(what, rd32(&s, WORLD_A5(&s) + 12) == 0x1234 && rd16(&s, WORLD_A5(&s) + 24) == 3);
+	snprintf(what, sizeof what, "%s: its changes to the event record and item number are copied back to the caller's buffers", label);
+	CHECK(what, rd16(&s, EVENT_AT(&s)) == 0x7777 && rd16(&s, ITEM_AT(&s)) == 5);
+	teardown(&s);
+}
+
 int main(void)
 {
 	check_model(CLASSIC_MODEL_68000, "68000");
@@ -563,6 +620,8 @@ int main(void)
 	check_mixedmode(CLASSIC_MODEL_68030, "68030");
 	check_jsr_descriptor(CLASSIC_MODEL_68000, "68000");
 	check_jsr_descriptor(CLASSIC_MODEL_68030, "68030");
+	check_modal_filter(CLASSIC_MODEL_68000, "68000");
+	check_modal_filter(CLASSIC_MODEL_68030, "68030");
 	if (failures)
 		printf("FAIL: %d of %d checks\n", failures, checks);
 	return failures != 0;
