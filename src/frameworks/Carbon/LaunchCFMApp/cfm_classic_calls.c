@@ -182,6 +182,30 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_window_list)
 	return classic_tb_window_list(tb, &ce, result);
 }
 
+/* LMGetTicks, LMGetMBarHeight and LMGetMainDevice: the low-memory globals Ticks, MBarHeight and MainDevice as Carbon's functions of the same
+   values (TickCount, GetMBarHeight, GetMainDevice). A PowerPC program has no low-memory block to read, so the accessor is the way it asks. */
+static const char *lm_from_carbon(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result, const char *routine, const char *carbon)
+{
+	if (tbe_carbon((void *)(uintptr_t)env, carbon, args, result))
+		return NULL;
+	return refusal(routine, "Carbon has no such routine");
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_ticks)
+{
+	return lm_from_carbon(env, args, result, "LMGetTicks", "TickCount");
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_mbar_height)
+{
+	return lm_from_carbon(env, args, result, "LMGetMBarHeight", "GetMBarHeight");
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_main_device)
+{
+	return lm_from_carbon(env, args, result, "LMGetMainDevice", "GetMainDevice");
+}
+
 /* ---- File Manager ---- */
 
 CFM_TOOLBOX_ROUTINE(cfm_tb_pb_delete)
