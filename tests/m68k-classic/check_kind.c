@@ -34,7 +34,7 @@ int main(void)
 	CHECK("a fat cfrg is PPC", classic_kind(&x.seam, &kind, &err) == CLASSIC_OK && kind == CLASSIC_KIND_PPC);
 	res_set(&x.res, CLASSIC_RES_CFRG, 0, x.cfrg, build_cfrg(x.cfrg, m68k, 1));
 	CHECK("a 68k-only cfrg is CFM-68K", classic_kind(&x.seam, &kind, &err) == CLASSIC_OK && kind == CLASSIC_KIND_CFM68K);
-	CHECK("it is routed to the CFM-68K path, which is not there yet", build(&x, &img, &err) == CLASSIC_ERR_UNSUPPORTED && strstr(err.message, "CFM-68K"));
+	CHECK("it builds an image from its CODE 0 (check_world has the details)", build(&x, &img, &err) == CLASSIC_OK);
 	classic_image_free(&img);
 	x.opt.model = CLASSIC_MODEL_68000;
 	CHECK("a 68000 refuses CFM-68K for its model", build(&x, &img, &err) == CLASSIC_ERR_MODEL && strstr(err.message, "68020"));

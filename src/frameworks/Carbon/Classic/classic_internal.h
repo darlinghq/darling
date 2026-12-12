@@ -60,9 +60,6 @@ typedef int (*classic_cfrg_visit)(void *ctx, const struct classic_cfrg_member *m
 enum classic_status classic_cfrg_walk(const struct classic_res *res, classic_cfrg_visit visit, void *ctx, int *present,
 	struct classic_error *err);
 
-/* The CFM-68K path (plan task C3 builds it): until then it only refuses, with the model or the unsupported message. */
-enum classic_status classic_cfm68k_build(struct classic_image *img, const struct classic_options *opt, struct classic_error *err);
-
 /* The address of the generated low-memory global called name, which must be size bytes and lie below 64 KiB: the one
    place a name becomes an address. Fails with CLASSIC_ERR_TABLE naming the global when the list lacks it or sizes it differently. */
 enum classic_status classic_lowmem_address(const char *name, uint32_t size, uint32_t *address, struct classic_error *err);

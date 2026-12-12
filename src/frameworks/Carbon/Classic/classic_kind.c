@@ -65,13 +65,3 @@ enum classic_status classic_kind(const struct classic_res *res, enum classic_kin
 	*kind = k.ppc ? CLASSIC_KIND_PPC : k.m68k ? CLASSIC_KIND_CFM68K : CLASSIC_KIND_CODE;
 	return CLASSIC_OK;
 }
-
-/* The CFM-68K path of the plan (task C3) is not built yet: a CFM-68K application that reaches it stops here. */
-enum classic_status classic_cfm68k_build(struct classic_image *img, const struct classic_options *opt, struct classic_error *err)
-{
-	(void)img;
-	if (opt->model < CLASSIC_MODEL_68020)
-		return classic_fail(err, CLASSIC_ERR_MODEL, "%s is a CFM-68K application, which needs a 68020 or later (Mac OS Runtime "
-			"Architectures, p. 3-10); the model is %d", opt->app_name, (int)opt->model);
-	return classic_fail(err, CLASSIC_ERR_UNSUPPORTED, "%s is a CFM-68K application; CFM-68K is not yet supported", opt->app_name);
-}

@@ -30,10 +30,10 @@ enum classic_status {
 	CLASSIC_ERR_HOST,     /* the host could not map a region, or mapped one that is unaligned or above 4 GiB */
 	CLASSIC_ERR_TABLE,    /* the generated tables lack an entry the builder needs, or disagree on its size */
 	CLASSIC_ERR_RESOURCE, /* a CODE 0, SIZE or cfrg resource that is too short or whose fields contradict each other */
-	CLASSIC_ERR_NO_CODE,  /* no CODE 0 and no cfrg 0: not a classic application */
+	CLASSIC_ERR_NO_CODE,  /* no CODE 0: with no cfrg 0 either, not a classic application; a CFM-68K one needs it for its A5 world sizes */
 	CLASSIC_ERR_PPC,      /* the application has a PowerPC fragment: LaunchCFMApp runs it, not this builder */
 	CLASSIC_ERR_MODEL,    /* the application needs a newer CPU model than the one configured */
-	CLASSIC_ERR_UNSUPPORTED,  /* a CFM-68K application, whose loader is not built yet (plan task C3) */
+	CLASSIC_ERR_UNSUPPORTED,  /* something this layer does not do: a CFM-68K segment reaching the unpatched _LoadSeg, a _HWPriv selector it does not serve */
 };
 
 #define CLASSIC_ERROR_MESSAGE 200
