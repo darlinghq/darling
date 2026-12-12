@@ -76,7 +76,7 @@ static bool enabledInDefaults(void)
 
 static void probe(void)
 {
-	if (!enabledInDefaults() || _elfcalls == NULL)
+	if (!_elfcalls || !_elfcalls->dlopen || !_elfcalls->dlsym || !enabledInDefaults())
 		return;
 
 	void* libc = _elfcalls->dlopen("libc.so.6");

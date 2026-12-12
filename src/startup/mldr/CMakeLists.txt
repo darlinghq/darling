@@ -511,7 +511,7 @@ if (DARLING_EMU_PPC)
 	if (EXISTS ${DOLPHIN_PPC_DIR}/Source/Core/Core/PowerPC/${PPC_JIT_SOURCE})
 		add_test(NAME mldr_ppc_backend_jit COMMAND mldr_ppc_backend_test)
 		set_tests_properties(mldr_ppc_backend_jit PROPERTIES
-			ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>;DARLING_PPC_CORE=jit")
+			ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>;DARLING_PPC_CORE=jit;DARLING_PPC_INTERPRETED_HITS=0")
 	endif()
 
 	# misaligned floating-point loads and stores, lmw and stmw: the backend raises the alignment exception, and mldr's

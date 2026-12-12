@@ -177,6 +177,7 @@ void _HIClassicScreenInvalidate(const Rect* global);
 void _HIClassicScreenWindowDrew(WindowRef window, const Rect* global);
 // Paints all of the screen again when its pixels changed under it (each time through the event loop)
 void _HIClassicScreenCheck(void);
+void _HIClassicScreenAcceptBlock(void);
 // The frame that the Window Manager draws around a window of the classic screen: the standard window definitions of Inside
 // Macintosh volume I (Window Manager, "Window Definition IDs")
 enum

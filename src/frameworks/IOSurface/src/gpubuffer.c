@@ -213,7 +213,7 @@ static bool hasExtension(const char* extensions, const char* name)
 
 static bool loadLibraries(void)
 {
-	if (_elfcalls == NULL)
+	if (!_elfcalls || !_elfcalls->dlopen || !_elfcalls->dlsym)
 		return false;
 	void* libc = _elfcalls->dlopen("libc.so.6");
 	void* libgbm = _elfcalls->dlopen("libgbm.so.1");
