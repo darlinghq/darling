@@ -674,6 +674,9 @@ PaintBehind	darling		fn=_HIWindowPaintBehind ptrs=none
 ClipAbove	darling		fn=_HIWindowClipAbove ptrs=none
 SaveOld	darling		fn=_HIWindowSaveOld ptrs=none
 DrawNew	darling		fn=_HIWindowDrawNew ptrs=none
+# The Vertical Retrace Manager (classic_vbl.c): a thread calls the tasks' 68k routines 60 times a second
+VInstall	darling		fn=classic_VInstall ptrs=none
+VRemove	darling		fn=classic_VRemove ptrs=none
 GetWMgrPort	darling	HIToolbox's port on the main screen, also in WMgrPort (classic_windows.c)	fn=classic_GetWMgrPort ptrs=none
 # The Process Manager (HIServices Processes.cpp; the application file of the process is the program the launcher loaded)
 GetCurrentProcess	darling		ptrs=none
