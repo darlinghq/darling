@@ -17,10 +17,21 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <PackageKit/PackageKit.h>
+#import <Foundation/Foundation.h>
+#import <PackageKit/PKPackageInfo.h>
 #import <darling-stub-forwarding.h>
 
 @implementation PKPackageInfo
+
+- (instancetype)initWithIdentifier:(NSString *)identifier version:(NSString *)version
+{
+    self = [super init];
+    if (self) {
+        _identifier = [identifier copy];
+        _version = [version copy];
+    }
+    return self;
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
