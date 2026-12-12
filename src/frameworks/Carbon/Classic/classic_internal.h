@@ -45,6 +45,21 @@ enum classic_status classic_read_code0(const struct classic_res *res, struct cla
 enum classic_status classic_build_world(const struct classic_host *host, const struct classic_options *opt,
 	const struct classic_code0 *c, struct classic_image *img, struct classic_error *err);
 
+/* One member of cfrg 0 (Mac OS Runtime Architectures Listing 1-3): the architecture at 0, usage at 22, locator kind at 23, and
+   the locator's first and second words at 24 and 28, which for a resource locator are the resource type and ID (GUESS C70). */
+struct classic_cfrg_member {
+	uint32_t arch;
+	uint8_t usage, where;
+	uint32_t type;
+	uint32_t id;
+};
+
+/* Calls visit for each member of cfrg 0 in order until it returns nonzero. *present is 0 (and nothing is visited) when the
+   application has no cfrg 0. CLASSIC_ERR_RESOURCE when the header or a member does not fit the resource. */
+typedef int (*classic_cfrg_visit)(void *ctx, const struct classic_cfrg_member *member);
+enum classic_status classic_cfrg_walk(const struct classic_res *res, classic_cfrg_visit visit, void *ctx, int *present,
+	struct classic_error *err);
+
 /* The CFM-68K path (plan task C3 builds it): until then it only refuses, with the model or the unsupported message. */
 enum classic_status classic_cfm68k_build(struct classic_image *img, const struct classic_options *opt, struct classic_error *err);
 
