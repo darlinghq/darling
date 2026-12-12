@@ -336,6 +336,20 @@ static void dropReceiversOf(xpc_connection_t connection)
 			[g_receivers removeObject:r];
 }
 
+// LSRegisterURL accepts a directory whose name ends in .app or .service (in any case) and answers
+// kLSNotAnApplicationErr for every other item, whatever it holds: a directory with a valid application
+// Info.plist but another name, a framework or plug-in bundle, a plain directory.
+// Observed on macOS 26.7.3 and 10.14.4 with LSRegisterURL on temporary directories (see tests/src/launchservices_register_url.m).
+static BOOL hasApplicationExtension(const char* path)
+{
+	const char* name = strrchr(path, '/');
+	const char* dot;
+
+	name = name ? name + 1 : path;
+	dot = strrchr(name, '.');
+	return dot != NULL && (strcasecmp(dot, ".app") == 0 || strcasecmp(dot, ".service") == 0);
+}
+
 static void handleRegister(xpc_connection_t connection, xpc_object_t msg)
 {
 	const char* path = xpc_dictionary_get_string(msg, LSD_KEY_PATH);
@@ -346,13 +360,14 @@ static void handleRegister(xpc_connection_t connection, xpc_object_t msg)
 		err = kErrParameter;
 	else if (stat(path, &st) != 0)
 		err = kErrFileNotFound;
-	else if (!S_ISDIR(st.st_mode))
+	else if (!S_ISDIR(st.st_mode) || !hasApplicationExtension(path))
 		err = kErrNotAnApplication;
 	else
 	{
+		// A directory named like an application that holds no valid bundle (no Info.plist, no identifier) is
+		// accepted as well: nothing is registered, and the result is noErr as on macOS.
 		@autoreleasepool {
-			if (![LSBundle registerBundleAtPath:[NSString stringWithUTF8String:path]])
-				err = kErrUnknown;
+			[LSBundle registerBundleAtPath:[NSString stringWithUTF8String:path]];
 		}
 	}
 

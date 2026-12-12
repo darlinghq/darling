@@ -28,6 +28,10 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // host page.
 size_t dthread_guard_size(void);
 
+// Initialize an object whose storage may be staged outside the guest mapping.
+void dthread_structure_init(dthread_t state, dthread_t guest_object, size_t guard_size,
+	void* stack_addr, size_t stack_size, void* base_addr, size_t total_size);
+
 /**
  * Maps a guard of `guard_size` bytes (made PROT_NONE), a stack of `stack_size`
  * bytes above it and the thread's dthread structure above the stack, and

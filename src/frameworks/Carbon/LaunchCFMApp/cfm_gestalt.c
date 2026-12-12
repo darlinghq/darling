@@ -5,14 +5,10 @@
 
 enum { GESTALT_DUP_SELECTOR_ERR = -5552 };
 
-/* gestaltThreadMgrAttr: bit 0 the Thread Manager is present, bit 1 it matches a thread by its ID, bit 2 ThreadsLib is present (GUESS Y1) */
-enum { THREAD_MGR_PRESENT = 1u << 0, THREAD_MGR_SPECIFIC_MATCH = 1u << 1, THREAD_MGR_LIBRARY = 1u << 2 };
-
 /* gestaltNativeCPUtype: gestaltCPUG4 (GUESS Y2) */
 enum { CPU_G4 = 0x010C };
 
 static const struct cfm_gestalt_answer answers[] = {
-	{ FOURCC('t', 'h', 'd', 's'), THREAD_MGR_PRESENT | THREAD_MGR_SPECIFIC_MATCH | THREAD_MGR_LIBRARY },
 	{ FOURCC('c', 'p', 'u', 't'), CPU_G4 },
 };
 

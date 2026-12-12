@@ -88,6 +88,15 @@ union LongDateRec {
 };
 typedef union LongDateRec LongDateRec;
 
+// Dates and times as text, in the formats of intlHandle (an 'itl0' record for the short date and the time, an 'itl1' record
+// for the long and abbreviated dates), or with a NULL handle of resource 0 of that type, or of the United States
+typedef SInt8 DateForm;
+enum { shortDate = 0, longDate = 1, abbrevDate = 2 };
+void DateString(long dateTime, DateForm longFlag, Str255 result, Handle intlHandle);
+void TimeString(long dateTime, Boolean wantSeconds, Str255 result, Handle intlHandle);
+void LongDateString(const LongDateTime* dateTime, DateForm longFlag, Str255 result, Handle intlHandle);
+void LongTimeString(const LongDateTime* dateTime, Boolean wantSeconds, Str255 result, Handle intlHandle);
+
 // Fields beyond their range carry into the next unit, like DateToSeconds; the era is not used.
 void LongDateToSeconds(const LongDateRec* lDate, LongDateTime* lSecs);
 #endif

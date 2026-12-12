@@ -1,0 +1,101 @@
+/*
+ * Copyright (C) 2026 Lubos Dolezel
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#ifndef DARLING_EMU_ARM64_BACKEND_H
+#define DARLING_EMU_ARM64_BACKEND_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define DARLING_EMU_ARM64_ABI_VERSION 6
+
+struct darling_emu_arm64;
+struct darling_emu_arm64_process;
+
+struct darling_emu_arm64_state {
+	uint64_t x[31];
+	uint64_t sp;
+	uint64_t pc;
+	uint64_t v[32][2];
+	uint64_t tpidr;
+	uint64_t tpidrro;
+	uint32_t pstate;
+	uint32_t fpcr;
+	uint32_t fpsr;
+};
+
+enum darling_emu_arm64_stop {
+	DARLING_EMU_ARM64_SVC,
+	DARLING_EMU_ARM64_FETCH_FAULT,
+	DARLING_EMU_ARM64_READ_FAULT,
+	DARLING_EMU_ARM64_WRITE_FAULT,
+	DARLING_EMU_ARM64_ILLEGAL,
+	DARLING_EMU_ARM64_BREAKPOINT,
+	DARLING_EMU_ARM64_INTERRUPTED,
+};
+
+struct darling_emu_arm64_exit {
+	enum darling_emu_arm64_stop reason;
+	uint32_t immediate; // SVC immediate
+	uint64_t address;   // fault address or address of the trapping instruction
+};
+
+enum darling_emu_arm64_exchange {
+	DARLING_EMU_ARM64_EXCHANGED,
+	DARLING_EMU_ARM64_MISMATCH,
+	DARLING_EMU_ARM64_EXCHANGE_FAULT,
+};
+
+// The loader supplies guest memory and enforces the requested access. In
+// particular, read with execute=true must check instruction fetch permission.
+struct darling_emu_arm64_memory {
+	void* context;
+	bool (*read)(void* context, uint64_t address, void* data, size_t size, bool execute);
+	bool (*write)(void* context, uint64_t address, const void* data, size_t size);
+	// On mismatch, write the value observed by the compare-exchange to expected.
+	enum darling_emu_arm64_exchange (*compare_exchange)(void* context, uint64_t address,
+		void* expected, const void* replacement, size_t size);
+};
+
+uint32_t darling_emu_arm64_abi_version(void);
+// A process owns the reservation monitor and the list of CPU translation
+// caches. Destroy its CPUs before destroying the process.
+struct darling_emu_arm64_process* darling_emu_arm64_create_process(size_t cpu_limit);
+void darling_emu_arm64_destroy_process(struct darling_emu_arm64_process* process);
+struct darling_emu_arm64* darling_emu_arm64_create(struct darling_emu_arm64_process* process,
+	const struct darling_emu_arm64_memory* memory);
+void darling_emu_arm64_destroy(struct darling_emu_arm64* cpu);
+
+// Update the kernel-owned register from a memory callback of this CPU.
+void darling_emu_arm64_publish_tsd(struct darling_emu_arm64* cpu, uint64_t base);
+
+// Ask the CPU to stop at a guest instruction boundary. This may be called
+// from a host signal handler or another thread while the CPU remains alive.
+void darling_emu_arm64_interrupt(struct darling_emu_arm64* cpu);
+
+// The caller serializes fork and calls these from outside guest execution.
+// Prepare drains running CPUs. Lock freezes CPU membership and caches once
+// the caller has frozen guest memory. Finish resumes execution in each process.
+void darling_emu_arm64_fork_prepare(struct darling_emu_arm64_process* process);
+void darling_emu_arm64_fork_lock(struct darling_emu_arm64_process* process);
+void darling_emu_arm64_fork_finish(struct darling_emu_arm64* survivor, bool child);
+
+// Runs this virtual CPU to a supervisor call, exception, or interruption. On a supervisor
+// call state.pc is the resume address. Calls on the same CPU are serialized by
+// the caller. Invalidate translations after changing executable mappings.
+struct darling_emu_arm64_exit darling_emu_arm64_run(struct darling_emu_arm64* cpu,
+	struct darling_emu_arm64_state* state);
+void darling_emu_arm64_invalidate(struct darling_emu_arm64_process* process, uint64_t address, size_t size);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

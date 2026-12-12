@@ -59,7 +59,7 @@ static unsigned pixelAt(const struct QDPort *port, const uint8_t *origin, size_t
 	const uint8_t *row = origin + y * port->rowBytes;
 	if (depth == 8)
 		return row[x];
-	size_t bit = x * depth;
+	size_t bit = (x + QDPortOriginSkip(port)) * depth;
 	return (row[bit / 8] >> (8 - depth - bit % 8)) & ((1u << depth) - 1);
 }
 
@@ -70,7 +70,7 @@ static void setPixelAt(const struct QDPort *port, uint8_t *origin, size_t x, siz
 		row[x] = (uint8_t) value;
 		return;
 	}
-	size_t bit = x * depth;
+	size_t bit = (x + QDPortOriginSkip(port)) * depth;
 	unsigned shift = 8 - depth - (unsigned) (bit % 8), mask = ((1u << depth) - 1) << shift;
 	row[bit / 8] = (uint8_t) ((row[bit / 8] & ~mask) | ((value << shift) & mask));
 }

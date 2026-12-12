@@ -120,6 +120,22 @@ if (TARGET classic_image)
 	target_link_libraries(classic_sane_test PRIVATE darling-m68k-elf classic_image)
 	add_test(NAME classic_sane COMMAND classic_sane_test)
 	set_tests_properties(classic_sane PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
+
+	# The 68k run loop (classic_run.c, which LaunchCFMApp links) on this engine: how a run ends and what it reports, over the mock Carbon
+	# of the test and the generated glue's stand-ins.
+	add_library(classic_run_host STATIC ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_run.c
+		${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_mixedmode.c
+		${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_upp.c ${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_codepool.c)
+	target_include_directories(classic_run_host PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/src/frameworks/Carbon/Classic)
+	target_compile_options(classic_run_host PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+	target_compile_definitions(classic_run_host PRIVATE _GNU_SOURCE)
+	target_link_libraries(classic_run_host PUBLIC darling-m68k-elf classic_mem classic_glue classic_image Threads::Threads)
+	add_executable(classic_run_test ${M68K_ROOT}/tests/m68k-classic/check_run.c)
+	target_include_directories(classic_run_test PRIVATE ${M68K_ROOT}/tests/m68k-classic)
+	target_compile_options(classic_run_test PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(classic_run_test PRIVATE classic_run_host)
+	add_test(NAME classic_run COMMAND classic_run_test)
+	set_tests_properties(classic_run PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
 endif()
 
 # LaunchCFMApp's CFM-68K call (task C2): cfm_m68k.c runs a CFM-68K routine on this engine. Its host test prepares a byte-built

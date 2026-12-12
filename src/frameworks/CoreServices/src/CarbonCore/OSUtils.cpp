@@ -182,3 +182,65 @@ extern "C" void InvokeDeferredTaskUPP(long dtParam, DeferredTaskUPP userUPP)
 {
 	(*userUPP)(dtParam);
 }
+
+#if !__LP64__
+// The queues are changed under one lock, so that elements can be added and taken out from any thread (the classic calls did it
+// with interrupts disabled)
+static std::mutex& queueLock()
+{
+	static std::mutex lock;
+	return lock;
+}
+
+void Enqueue(QElemPtr qElement, QHdrPtr qHeader)
+{
+	if (!qElement || !qHeader)
+		return;
+	std::lock_guard<std::mutex> lk(queueLock());
+	QElem* element = (QElem*) qElement;
+	element->qLink = nullptr;
+	if (qHeader->qTail)
+		qHeader->qTail->qLink = element;
+	else
+		qHeader->qHead = element;
+	qHeader->qTail = element;
+}
+
+OSErr Dequeue(QElemPtr qElement, QHdrPtr qHeader)
+{
+	if (!qElement || !qHeader)
+		return qErr;
+	std::lock_guard<std::mutex> lk(queueLock());
+	QElem* previous = nullptr;
+	for (QElem* e = qHeader->qHead; e; previous = e, e = e->qLink)
+	{
+		if (e != qElement)
+			continue;
+		if (previous)
+			previous->qLink = e->qLink;
+		else
+			qHeader->qHead = e->qLink;
+		if (qHeader->qTail == e)
+			qHeader->qTail = previous;
+		e->qLink = nullptr;
+		return noErr;
+	}
+	return qErr;
+}
+#endif
+
+// The location is not known (latitude and longitude 0); the offset from GMT is the time zone's now
+void ReadLocation(MachineLocation* loc)
+{
+	if (!loc)
+		return;
+	time_t now = time(nullptr);
+	struct tm local;
+	localtime_r(&now, &local);
+	uint32_t delta = (uint32_t) local.tm_gmtoff & 0x00FFFFFFu;
+	if (local.tm_isdst > 0)
+		delta |= 0x80000000u;
+	loc->latitude = 0;
+	loc->longitude = 0;
+	loc->u.gmtDelta = (int32_t) delta;
+}

@@ -419,17 +419,21 @@ void* VVEXP2_(void)
     return NULL;
 }
 
+/*
 void* VVEXPF(void)
 {
     if (verbose) puts("STUB: VVEXPF called");
     return NULL;
 }
+*/
 
+/*
 void* VVEXPF_(void)
 {
     if (verbose) puts("STUB: VVEXPF_ called");
     return NULL;
 }
+*/
 
 void* VVEXPM1(void)
 {
@@ -581,17 +585,21 @@ void* VVLOG10(void)
     return NULL;
 }
 
+/*
 void* VVLOG10F(void)
 {
     if (verbose) puts("STUB: VVLOG10F called");
     return NULL;
 }
+*/
 
+/*
 void* VVLOG10F_(void)
 {
     if (verbose) puts("STUB: VVLOG10F_ called");
     return NULL;
 }
+*/
 
 void* VVLOG10_(void)
 {
@@ -629,17 +637,21 @@ void* VVLOG2(void)
     return NULL;
 }
 
+/*
 void* VVLOG2F(void)
 {
     if (verbose) puts("STUB: VVLOG2F called");
     return NULL;
 }
+*/
 
+/*
 void* VVLOG2F_(void)
 {
     if (verbose) puts("STUB: VVLOG2F_ called");
     return NULL;
 }
+*/
 
 void* VVLOG2_(void)
 {
@@ -1001,17 +1013,21 @@ void* VVTANH(void)
     return NULL;
 }
 
+/*
 void* VVTANHF(void)
 {
     if (verbose) puts("STUB: VVTANHF called");
     return NULL;
 }
+*/
 
+/*
 void* VVTANHF_(void)
 {
     if (verbose) puts("STUB: VVTANHF_ called");
     return NULL;
 }
+*/
 
 void* VVTANH_(void)
 {
@@ -2957,17 +2973,21 @@ void* vvexp_(void)
     return NULL;
 }
 
+/*
 void* vvexpf(void)
 {
     if (verbose) puts("STUB: vvexpf called");
     return NULL;
 }
+*/
 
+/*
 void* vvexpf_(void)
 {
     if (verbose) puts("STUB: vvexpf_ called");
     return NULL;
 }
+*/
 
 void* vvexpm1(void)
 {
@@ -3119,17 +3139,21 @@ void* vvlog10_(void)
     return NULL;
 }
 
+/*
 void* vvlog10f(void)
 {
     if (verbose) puts("STUB: vvlog10f called");
     return NULL;
 }
+*/
 
+/*
 void* vvlog10f_(void)
 {
     if (verbose) puts("STUB: vvlog10f_ called");
     return NULL;
 }
+*/
 
 void* vvlog1p(void)
 {
@@ -3167,17 +3191,21 @@ void* vvlog2_(void)
     return NULL;
 }
 
+/*
 void* vvlog2f(void)
 {
     if (verbose) puts("STUB: vvlog2f called");
     return NULL;
 }
+*/
 
+/*
 void* vvlog2f_(void)
 {
     if (verbose) puts("STUB: vvlog2f_ called");
     return NULL;
 }
+*/
 
 void* vvlog_(void)
 {
@@ -3545,17 +3573,21 @@ void* vvtanh_(void)
     return NULL;
 }
 
+/*
 void* vvtanhf(void)
 {
     if (verbose) puts("STUB: vvtanhf called");
     return NULL;
 }
+*/
 
+/*
 void* vvtanhf_(void)
 {
     if (verbose) puts("STUB: vvtanhf_ called");
     return NULL;
 }
+*/
 
 void* vvtanpi(void)
 {

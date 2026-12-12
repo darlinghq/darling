@@ -46,6 +46,10 @@
 #define CLASSIC_SYSHEAP_FREE (1024 * 1024)
 /* The address space a 24-bit application's zone has above its partition, for SetApplLimit (GUESS Z7) */
 #define CLASSIC_ZONE_HEADROOM (1024u * 1024u)
+/* The record heap's own room (classic_mem_record_region): at least this, plus this many displays of 1 bit (GUESS Z8: the windows and dialogs
+   of a program that came from the screens of one display or two, as large as the display) */
+#define CLASSIC_RECORD_REGION_MIN (1024u * 1024u)
+#define CLASSIC_RECORD_REGION_DISPLAYS 3u
 
 struct classic_mem {
 	const struct classic_carbon *carbon;
@@ -63,6 +67,8 @@ struct classic_mem {
 	struct classic_zone zone_store;
 	uint32_t zone_headroom;  /* the part of the zone's reserve above the partition: SetApplLimit may take it */
 	struct classic_reshandles rh;  /* the resource handles of the zone (classic_reshandle.c) */
+	struct classic_zone records_store;  /* the room of the record heap's pointer blocks, outside the partition (classic_mem_record_region) */
+	struct classic_zone *records;       /* NULL until a region is given: the pointer records then come out of the zone */
 };
 
 /* The same, for an application with 24-bit addressing: the heap is the zone at guest address zone_at, of which reserve bytes are mapped
@@ -90,6 +96,11 @@ struct classic_record_heap {
 	long (*handle_size)(void *ctx, void **h);
 };
 int classic_mem_record_heap(struct classic_mem *m, struct classic_record_heap *out);
+/* Gives the record heap room of its own for the blocks it makes with new_ptr (windows, ports, the pixels of window ports), the length bytes at
+   guest address at (mapped, below 16 MiB for a 24-bit program). The records are the system's memory, not the application's: on a Mac a window
+   is drawn in the screen, which is no part of the application's partition, so they must not use it up. Without a region, or when it is
+   full, new_ptr takes from the zone. Returns 0 if the region is not usable or the heap is not a zone. */
+int classic_mem_record_region(struct classic_mem *m, uint32_t at, uint32_t length);
 /* The heap the generated glue works on (aborts if none is installed) */
 struct classic_mem *classic_mem_installed(void);
 /* The same, or NULL where no heap is installed (a PowerPC program's process, whose memory is Carbon's), where the one above aborts */

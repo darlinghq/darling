@@ -1222,7 +1222,18 @@ static OSErr volumeInfo(SInt16 vRefNum, SInt16 index, StringPtr name, FSVolumeIn
 	if (index == 0 && !volumeMatches(vRefNum, nullptr))
 		return nsvErr;
 	if (index < 0 && !volumeMatches(vRefNum, name))
-		return nsvErr;
+	{
+		// GUESS: when a volume is asked for by name and the name is not that of a volume but a name that could be a partial
+		// pathname (no colon), a volume reference number that names a volume decides. The name of a program's own folder
+		// reaches the call this way. Evidence: inference from a program that passes the name of a folder and a valid volume
+		// reference number and expects the volume's information; not observed on a Mac (the 64-bit File Manager has no
+		// such call, and the 32-bit one could not be run here).
+		// Test: file_manager_hfs (the PBHGetVInfoSync checks)
+		const bool partialName = name && name[0] && pascalToString(name).find(':') == std::string::npos;
+
+		if (!partialName || vRefNum == 0 || !volumeMatches(vRefNum, nullptr))
+			return nsvErr;
+	}
 	FSVolumeRefNum actual;
 	OSErr err = FSGetVolumeInfo(kBootVolumeRefNum, 0, &actual, kFSVolInfoGettableInfo, info, nullptr, nullptr);
 	if (err == noErr && name)
