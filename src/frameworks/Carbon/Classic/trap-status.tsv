@@ -469,6 +469,7 @@ PBDirCreateSync	darling		fn=classic_PBDirCreateSync ptrs=ioNamePtr
 PBCatMoveSync	darling		fn=classic_PBCatMoveSync ptrs=ioNamePtr,ioNewName
 PBHOpenDFSync	darling		fn=classic_PBHOpenDFSync ptrs=ioNamePtr,ioBuffer
 PBGetFCBInfoSync	darling		ptrs=ioNamePtr
+PBHGetVolParmsSync	darling		ptrs=ioNamePtr,ioBuffer
 # The asynchronous forms of the File Manager's calls: the synchronous call is made at once and the completion routine is called before the trap returns (classic_files.c)
 PBReadAsync	darling		fn=classic_PBReadAsync ptrs=ioNamePtr,ioBuffer
 PBWriteAsync	darling		fn=classic_PBWriteAsync ptrs=ioNamePtr,ioBuffer
