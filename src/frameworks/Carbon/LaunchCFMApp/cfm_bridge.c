@@ -318,6 +318,7 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "HandleZone", cfm_tb_handle_zone },
 	{ "InterfaceLib", "PBStatusSync", cfm_tb_pb_status },
 	{ "InterfaceLib", "DeviceLoop", cfm_tb_device_loop },
+	{ "InterfaceLib", "SndNewChannel", cfm_tb_snd_new_channel },
 	{ "InterfaceLib", "InsTime", cfm_tb_ins_time },
 	{ "InterfaceLib", "InsXTime", cfm_tb_ins_xtime },
 	{ "InterfaceLib", "SetDialogItem", cfm_tb_set_dialog_item },

@@ -203,6 +203,23 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_ins_xtime)
 	return tm_install(env, args, result, "InsXTime");
 }
 
+/* SndNewChannel(chan, synth, init, userRoutine): the callback is a UPP that Carbon's Sound Manager calls from its own thread, as a function
+   (Inside Macintosh: Sound, "Sound Manager"): it gets the thunk of the program's procedure pointer */
+CFM_TOOLBOX_ROUTINE(cfm_tb_snd_new_channel)
+{
+	uint32_t a[CFM_BRIDGE_ARGS];
+	const char *m;
+	unsigned i;
+
+	for (i = 0; i < CFM_BRIDGE_ARGS; i++)
+		a[i] = args[i];
+	if ((m = upp_to_thunk(env, "SndNewChannel", &a[3])) != NULL)
+		return m;
+	if (tbe_carbon((void *)(uintptr_t)env, "SndNewChannel", a, result))
+		return NULL;
+	return refusal("SndNewChannel", "Carbon has no such routine");
+}
+
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_zone)
 {
 	NEED_CLASSIC("GetZone");
