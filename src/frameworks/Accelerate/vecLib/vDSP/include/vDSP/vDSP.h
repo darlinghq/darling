@@ -519,4 +519,138 @@ void* vDSP_zvsubD(void);
 void* vDSP_zvzsml(void);
 void* vDSP_zvzsmlD(void);
 
+/*  BEGIN vDSP legacy names (mirrors Apple's vecLib/vDSP_translate.h) */
+/*
+	The 32-bit-era names of the routines above.  In a 32-bit build, Apple's
+	vecLib/vDSP.h includes <vecLib/vDSP_translate.h>, which is 122 lines of
+	'#define vDSP_fft3_zop fft3_zop' and the like: the caller then imports the
+	un-prefixed name.  Apple's libvDSP therefore exports these 122 names in its
+	i386 slice (and only there), which is what a 32-bit macOS program binds
+	against; see src/vDSP_legacy.c.  Declared here for all architectures, defined
+	for i386 only.
+*/
+void conv(const float *__A, vDSP_Stride __IA, const float *__F, vDSP_Stride __IF, float *__C, vDSP_Stride __IC, vDSP_Length __N, vDSP_Length __P);
+void convD(const double *__A, vDSP_Stride __IA, const double *__F, vDSP_Stride __IF, double *__C, vDSP_Stride __IC, vDSP_Length __N, vDSP_Length __P);
+FFTSetup create_fftsetup(vDSP_Length __Log2n, FFTRadix __Radix);
+void* create_fftsetupD(void);
+void ctoz(const DSPComplex *__C, vDSP_Stride __IC, const DSPSplitComplex *__Z, vDSP_Stride __IZ, vDSP_Length __N);
+void* ctozD(void);
+void destroy_fftsetup(FFTSetup __setup);
+void* destroy_fftsetupD(void);
+void dotpr(const float *__A, vDSP_Stride __IA, const float *__B, vDSP_Stride __IB, float *__C, vDSP_Length __N);
+void dotprD(const double *__A, vDSP_Stride __IA, const double *__B, vDSP_Stride __IB, double *__C, vDSP_Length __N);
+void* f3x3(void);
+void* f3x3D(void);
+void* f5x5(void);
+void* f5x5D(void);
+void* fft2d_zip(void);
+void* fft2d_zipD(void);
+void* fft2d_zipt(void);
+void* fft2d_ziptD(void);
+void* fft2d_zop(void);
+void* fft2d_zopD(void);
+void* fft2d_zopt(void);
+void* fft2d_zoptD(void);
+void* fft2d_zrip(void);
+void* fft2d_zripD(void);
+void* fft2d_zript(void);
+void* fft2d_zriptD(void);
+void* fft2d_zrop(void);
+void* fft2d_zropD(void);
+void* fft2d_zropt(void);
+void* fft2d_zroptD(void);
+void* fft3_zop(void);
+void* fft3_zopD(void);
+void* fft5_zop(void);
+void* fft5_zopD(void);
+void* fft_cip(void);
+void* fft_cipt(void);
+void* fft_cop(void);
+void* fft_copt(void);
+void fft_zip(FFTSetup __Setup, const DSPSplitComplex *__C, vDSP_Stride __IC, vDSP_Length __Log2N, FFTDirection __Direction);
+void* fft_zipD(void);
+void* fft_zipt(void);
+void* fft_ziptD(void);
+void* fft_zop(void);
+void* fft_zopD(void);
+void* fft_zopt(void);
+void* fft_zoptD(void);
+void fft_zrip(FFTSetup __Setup, const DSPSplitComplex *__C, vDSP_Stride __IC, vDSP_Length __Log2N, FFTDirection __Direction);
+void* fft_zripD(void);
+void* fft_zript(void);
+void* fft_zriptD(void);
+void* fft_zrop(void);
+void* fft_zropD(void);
+void* fft_zropt(void);
+void* fft_zroptD(void);
+void* fftm_zip(void);
+void* fftm_zipD(void);
+void* fftm_zipt(void);
+void* fftm_ziptD(void);
+void* fftm_zop(void);
+void* fftm_zopD(void);
+void* fftm_zopt(void);
+void* fftm_zoptD(void);
+void* fftm_zrip(void);
+void* fftm_zripD(void);
+void* fftm_zript(void);
+void* fftm_zriptD(void);
+void* fftm_zrop(void);
+void* fftm_zropD(void);
+void* fftm_zropt(void);
+void* fftm_zroptD(void);
+void* imgfir(void);
+void* imgfirD(void);
+void* mmul(void);
+void* mmulD(void);
+void* mtrans(void);
+void* mtransD(void);
+void vadd(const float *__A, vDSP_Stride __IA, const float *__B, vDSP_Stride __IB, float *__C, vDSP_Stride __IC, vDSP_Length __N);
+void* vaddD(void);
+void* vam(void);
+void* vamD(void);
+void vmul(const float *__A, vDSP_Stride __IA, const float *__B, vDSP_Stride __IB, float *__C, vDSP_Stride __IC, vDSP_Length __N);
+void* vmulD(void);
+void vsmul(const float *__A, vDSP_Stride __IA, const float *__B, float *__C, vDSP_Stride __IC, vDSP_Length __N);
+void* vsmulD(void);
+void vsq(const float *__A, vDSP_Stride __IA, float *__C, vDSP_Stride __IC, vDSP_Length __N);
+void vsqD(const double *__A, vDSP_Stride __IA, double *__C, vDSP_Stride __IC, vDSP_Length __N);
+void* vssq(void);
+void* vssqD(void);
+void vsub(const float *__B, vDSP_Stride __IB, const float *__A, vDSP_Stride __IA, float *__C, vDSP_Stride __IC, vDSP_Length __N);
+void* vsubD(void);
+void* zconv(void);
+void* zconvD(void);
+void* zdotpr(void);
+void* zdotprD(void);
+void* zidotpr(void);
+void* zidotprD(void);
+void* zmma(void);
+void* zmmaD(void);
+void* zmms(void);
+void* zmmsD(void);
+void* zmmul(void);
+void* zmmulD(void);
+void* zmsm(void);
+void* zmsmD(void);
+void* zrdotpr(void);
+void* zrdotprD(void);
+void* zrvadd(void);
+void* zrvaddD(void);
+void* zrvmul(void);
+void* zrvmulD(void);
+void* zrvsub(void);
+void* zrvsubD(void);
+void ztoc(const DSPSplitComplex *__Z, vDSP_Stride __IZ, DSPComplex *__C, vDSP_Stride __IC, vDSP_Length __N);
+void* ztocD(void);
+void* zvadd(void);
+void* zvaddD(void);
+void* zvcma(void);
+void* zvcmaD(void);
+void zvmul(const DSPSplitComplex *__A, vDSP_Stride __IA, const DSPSplitComplex *__B, vDSP_Stride __IB, const DSPSplitComplex *__C, vDSP_Stride __IC, vDSP_Length __N, int __Conjugate);
+void* zvmulD(void);
+void* zvsub(void);
+void* zvsubD(void);
+/*  END vDSP legacy names */
+
 #endif
