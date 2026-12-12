@@ -35,6 +35,7 @@
 #include <sys/sysinfo.h>
 #include <sys/stat.h>
 #include <sys/time.h>
+#include <sys/vfs.h>
 #include <unistd.h>
 #if defined(SYS_openat2) && __has_include(<linux/openat2.h>)
 #include <linux/openat2.h>
@@ -803,6 +804,33 @@ static long file_stat(const uint64_t* x, bool by_fd)
 	return emu_arm64_vm_write(&guest_vm, dest, &guest, sizeof(guest)) ? 0 : -EFAULT;
 }
 
+// Linux asm-generic/statfs.h with 64-bit words and the AArch64 alignment rules.
+struct arm64_linux_statfs {
+	int64_t type, bsize;
+	uint64_t blocks, bfree, bavail, files, ffree;
+	int32_t fsid[2];
+	int64_t namelen, frsize, flags, spare[4];
+};
+_Static_assert(sizeof(struct arm64_linux_statfs) == 120, "AArch64 statfs layout");
+
+static long file_statfs(int fd, uint64_t dest)
+{
+	if (!emu_arm64_vm_access(&guest_vm, dest, sizeof(struct arm64_linux_statfs), PROT_WRITE))
+		return -EFAULT;
+
+	struct statfs info;
+	if (fstatfs(fd, &info) < 0)
+		return -errno;
+
+	const struct arm64_linux_statfs guest = {
+		.type = info.f_type, .bsize = info.f_bsize, .blocks = info.f_blocks,
+		.bfree = info.f_bfree, .bavail = info.f_bavail, .files = info.f_files,
+		.ffree = info.f_ffree, .fsid = { info.f_fsid.__val[0], info.f_fsid.__val[1] },
+		.namelen = info.f_namelen, .frsize = info.f_frsize, .flags = info.f_flags,
+	};
+	return emu_arm64_vm_write(&guest_vm, dest, &guest, sizeof(guest)) ? 0 : -EFAULT;
+}
+
 static long guest_futex(const uint64_t* x)
 {
 	const int flags = x[1] & FUTEX_PRIVATE_FLAG;
@@ -1114,6 +1142,8 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 			return -EFAULT;
 		return result;
 	}
+	case 44: // fstatfs
+		return file_statfs((int)x[0], x[1]);
 	case 48: { // faccessat
 		char path[PATH_MAX];
 		int error = emu_arm64_vm_read_string(&guest_vm, x[1], path, sizeof(path));
