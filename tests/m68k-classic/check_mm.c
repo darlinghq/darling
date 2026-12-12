@@ -159,7 +159,7 @@ static void desc(unsigned n, const uint8_t *isa, const uint32_t *proc)
 static enum classic_mm_status resolve_one(uint8_t isa, uint32_t proc, struct classic_mm_target *t)
 {
 	desc(1, &isa, &proc);
-	return classic_mm_resolve(g_read, NULL, DESC, t);
+	return classic_mm_resolve(g_read, NULL, 0, DESC, t);
 }
 
 static void vector(uint32_t at, uint32_t code, uint32_t a5)
@@ -218,36 +218,46 @@ static void check_resolve(void)
 
 	desc(1, (const uint8_t[]){ 1 }, (const uint32_t[]){ VEC4 });
 	t = keep;
-	CHECK("a record with only a PowerPC ISA is refused for a 68k caller, *out left alone", classic_mm_resolve(g_read, NULL, DESC, &t) == CLASSIC_MM_ERR_POWERPC && memcmp(&t, &keep, sizeof t) == 0);
+	CHECK("a record with only a PowerPC ISA is refused for a 68k caller, *out left alone", classic_mm_resolve(g_read, NULL, 0, DESC, &t) == CLASSIC_MM_ERR_POWERPC && memcmp(&t, &keep, sizeof t) == 0);
 	desc(2, both, two);
-	CHECK("a PowerPC and a 68k record: the 68k one", classic_mm_resolve(g_read, NULL, DESC, &t) == CLASSIC_MM_OK && is_plain(&t, CODE));
+	CHECK("a PowerPC and a 68k record: the 68k one", classic_mm_resolve(g_read, NULL, 0, DESC, &t) == CLASSIC_MM_OK && is_plain(&t, CODE));
 	desc(2, two68, two);
 	t = keep;
-	CHECK("two classic 68k records are refused (selector-dispatched form)", classic_mm_resolve(g_read, NULL, DESC, &t) == CLASSIC_MM_ERR_AMBIGUOUS
+	CHECK("two classic 68k records are refused (selector-dispatched form)", classic_mm_resolve(g_read, NULL, 0, DESC, &t) == CLASSIC_MM_ERR_AMBIGUOUS
 		&& memcmp(&t, &keep, sizeof t) == 0);
 	desc(2, two68, (const uint32_t[]){ VEC4, CODE });
-	CHECK("a fat resource (CFM-68K vector, classic code): the vector", classic_mm_resolve(g_read, NULL, DESC, &t) == CLASSIC_MM_OK
+	CHECK("a fat resource (CFM-68K vector, classic code): the vector", classic_mm_resolve(g_read, NULL, 0, DESC, &t) == CLASSIC_MM_OK
 		&& t.pc == CODE && t.a1 == VEC4 + 4 && t.cframe == 1);
 	desc(2, two68, (const uint32_t[]){ CODE, VEC2 });
-	CHECK("the same in the other order", classic_mm_resolve(g_read, NULL, DESC, &t) == CLASSIC_MM_OK && t.pc == CODE + 2 && t.a1 == VEC2 + 4 && t.cframe == 1);
+	CHECK("the same in the other order", classic_mm_resolve(g_read, NULL, 0, DESC, &t) == CLASSIC_MM_OK && t.pc == CODE + 2 && t.a1 == VEC2 + 4 && t.cframe == 1);
 	desc(2, two68, (const uint32_t[]){ VEC4, VEC2 });
 	t = keep;
-	CHECK("two vectors are refused", classic_mm_resolve(g_read, NULL, DESC, &t) == CLASSIC_MM_ERR_AMBIGUOUS && memcmp(&t, &keep, sizeof t) == 0);
+	CHECK("two vectors are refused", classic_mm_resolve(g_read, NULL, 0, DESC, &t) == CLASSIC_MM_ERR_AMBIGUOUS && memcmp(&t, &keep, sizeof t) == 0);
 	desc(2, two68, (const uint32_t[]){ VEC4, VEC_HALF });
-	CHECK("a half-prepared vector among two records is refused as such", classic_mm_resolve(g_read, NULL, DESC, &t) == CLASSIC_MM_ERR_HALF_PREPARED);
+	CHECK("a half-prepared vector among two records is refused as such", classic_mm_resolve(g_read, NULL, 0, DESC, &t) == CLASSIC_MM_ERR_HALF_PREPARED);
 	desc(3, (const uint8_t[]){ 1, 0, 0 }, (const uint32_t[]){ VEC4, VEC4, CODE });
-	CHECK("a PowerPC record beside a fat pair does not count", classic_mm_resolve(g_read, NULL, DESC, &t) == CLASSIC_MM_OK && t.cframe == 1 && t.a1 == VEC4 + 4);
+	CHECK("a PowerPC record beside a fat pair does not count", classic_mm_resolve(g_read, NULL, 0, DESC, &t) == CLASSIC_MM_OK && t.cframe == 1 && t.a1 == VEC4 + 4);
 	desc(2, ppc2, two);
-	CHECK("two PowerPC records are refused as PowerPC, not ambiguous", classic_mm_resolve(g_read, NULL, DESC, &t) == CLASSIC_MM_ERR_POWERPC);
+	CHECK("two PowerPC records are refused as PowerPC, not ambiguous", classic_mm_resolve(g_read, NULL, 0, DESC, &t) == CLASSIC_MM_ERR_POWERPC);
 	desc(1, (const uint8_t[]){ 9 }, two);
-	CHECK("a record of an unknown ISA only is not a descriptor", classic_mm_resolve(g_read, NULL, DESC, &t) == CLASSIC_MM_ERR_RECORD);
+	CHECK("a record of an unknown ISA only is not a descriptor", classic_mm_resolve(g_read, NULL, 0, DESC, &t) == CLASSIC_MM_ERR_RECORD);
 	gput(MEM - 4, 2, 0xAAFE);
-	CHECK("a descriptor cut off by the end of memory is refused", classic_mm_resolve(g_read, NULL, MEM - 4, &t) == CLASSIC_MM_ERR_RECORD);
+	CHECK("a descriptor cut off by the end of memory is refused", classic_mm_resolve(g_read, NULL, 0, MEM - 4, &t) == CLASSIC_MM_ERR_RECORD);
 
 	gput(CODE, 2, 0x4E75);
-	CHECK("a bare 68k pointer is code", classic_mm_resolve(g_read, NULL, CODE, &t) == CLASSIC_MM_OK && is_plain(&t, CODE));
-	CHECK("a bare pointer to unreadable memory is still code (the engine faults on it)", classic_mm_resolve(g_read, NULL, TRAP_ADDRESS, &t) == CLASSIC_MM_OK
+	CHECK("a bare 68k pointer is code", classic_mm_resolve(g_read, NULL, 0, CODE, &t) == CLASSIC_MM_OK && is_plain(&t, CODE));
+	CHECK("a bare pointer to unreadable memory is still code (the engine faults on it)", classic_mm_resolve(g_read, NULL, 0, TRAP_ADDRESS, &t) == CLASSIC_MM_OK
 		&& is_plain(&t, TRAP_ADDRESS));
+
+	/* a 24-bit program's pointer may carry Memory Manager flag bits in its high byte: the procDescriptor is looked up through the mask */
+	desc(1, (const uint8_t[]){ 0 }, (const uint32_t[]){ VEC4 | 0x80000000u });
+	t = keep;
+	CHECK("a flagged vector address is a vector through the 24-bit mask", classic_mm_resolve(g_read, NULL, 0x00FFFFFFu, DESC, &t) == CLASSIC_MM_OK
+		&& t.pc == CODE && t.a1 == VEC4 + 4 && t.cframe == 1);
+	CHECK("and, without the mask, plain code at the flagged address", classic_mm_resolve(g_read, NULL, 0, DESC, &t) == CLASSIC_MM_OK
+		&& is_plain(&t, VEC4 | 0x80000000u));
+	desc(1, (const uint8_t[]){ 0 }, (const uint32_t[]){ VEC_HALF | 0x80000000u });
+	CHECK("a flagged half-prepared vector is refused through the mask", classic_mm_resolve(g_read, NULL, 0x00FFFFFFu, DESC, &t) == CLASSIC_MM_ERR_HALF_PREPARED);
 
 	CHECK("every refusal has a message", classic_mm_message(CLASSIC_MM_ERR_RECORD)[0] && classic_mm_message(CLASSIC_MM_ERR_POWERPC)[0]
 		&& classic_mm_message(CLASSIC_MM_ERR_AMBIGUOUS)[0] && classic_mm_message(CLASSIC_MM_ERR_HALF_PREPARED)[0]);
@@ -258,10 +268,50 @@ static void check_resolve(void)
 	CHECK("a world past the table is refused", !classic_mm_register_world(0x20000, 0x100, 0));
 }
 
+/* The caller's arguments by the record's procInfo (classic_mm_collect_args): sp is the address of the return address that the JSR pushed.
+   A Pascal frame is, up from sp: the return address, the parameters last to first (a byte in the first byte of a 2-byte slot), the result space. */
+enum { STK = 0x7000 };
+
+static void check_collect(void)
+{
+	struct classic_mm_args a;
+	/* conv | result << 4 | param i << (6 + 2 i); sizes 1 byte, 2 word, 3 long */
+	const uint32_t pascal2 = 0x2A0, pascal_bl = 0x370, c2 = 0x3A1, pascal_none = 0x0, reg = 0x2, bad = 0x9;
+
+	memset(g + STK, 0xEE, 64);
+	gput(STK + 4, 2, 0x1111);   /* the last parameter */
+	gput(STK + 6, 2, 0x2222);   /* the first */
+	gput(STK + 8, 2, 0x7777);   /* the result space */
+	CHECK("Pascal: two word parameters and a word result", classic_mm_collect_args(g_read, NULL, STK, pascal2, &a) == CLASSIC_MM_OK
+		&& a.count == 2 && a.args[0] == 0x2222 && a.args[1] == 0x1111 && a.result_size == 2 && a.result_at == STK + 8 && a.pop == 4 && a.pascal == 1);
+
+	memset(g + STK, 0xEE, 64);
+	gput(STK + 4, 4, 0x89ABCDEF);   /* the second parameter, a long */
+	g[STK + 8] = 0x5A;              /* the first, a byte, in the first byte of its word */
+	CHECK("Pascal: a byte and a long, long result: the byte's slot is 2 bytes", classic_mm_collect_args(g_read, NULL, STK, pascal_bl, &a) == CLASSIC_MM_OK
+		&& a.args[0] == 0x5A && a.args[1] == 0x89ABCDEF && a.result_size == 4 && a.result_at == STK + 10 && a.pop == 6);
+
+	CHECK("Pascal with nothing: no result slot, nothing to pop", classic_mm_collect_args(g_read, NULL, STK, pascal_none, &a) == CLASSIC_MM_OK
+		&& a.count == 0 && a.result_size == 0 && a.result_at == 0 && a.pop == 0 && a.pascal == 1);
+
+	memset(g + STK, 0xEE, 64);
+	gput(STK + 4, 4, 0xFFFF1234);   /* the first parameter: a long holding a word */
+	gput(STK + 8, 4, 0x00000007);
+	CHECK("C: longs, first parameter nearest, narrowed to the size, the result in D0, the caller pops", classic_mm_collect_args(g_read, NULL, STK, c2, &a) == CLASSIC_MM_OK
+		&& a.count == 2 && a.args[0] == 0x1234 && a.args[1] == 7 && a.result_size == 2 && a.result_at == 0 && a.pop == 0 && a.pascal == 0);
+
+	CHECK("a register-based procInfo is refused", classic_mm_collect_args(g_read, NULL, STK, reg, &a) == CLASSIC_MM_ERR_PROCINFO);
+	CHECK("so is a convention that does not exist", classic_mm_collect_args(g_read, NULL, STK, bad, &a) == CLASSIC_MM_ERR_PROCINFO);
+	CHECK("a stack that cannot be read is refused", classic_mm_collect_args(g_read, NULL, MEM - 6, pascal2, &a) == CLASSIC_MM_ERR_STACK
+		&& classic_mm_collect_args(g_read, NULL, TRAP_ADDRESS, c2, &a) == CLASSIC_MM_ERR_STACK);
+	CHECK("a Pascal result space that cannot be read is not read", classic_mm_collect_args(g_read, NULL, MEM - 8, pascal2, &a) == CLASSIC_MM_OK);
+}
+
 int main(void)
 {
 	check_parser();
 	check_resolve();
+	check_collect();
 	if (failures)
 		printf("%d of %d checks failed\n", failures, checks);
 	return failures != 0;

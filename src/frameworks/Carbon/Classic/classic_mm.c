@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "classic_mm.h"
 
+#include <string.h>
+
 struct world {
 	uint32_t start, length, a5;
 };
@@ -36,9 +38,11 @@ static const struct world *world_of(uint32_t address)
 }
 
 /* What a 68k record's procDescriptor is: a vector (*vector = 1, target filled), code (0) or half prepared (an error) */
-static enum classic_mm_status classify(cfm_rd_read read, void *ctx, uint32_t proc, struct classic_mm_target *t, int *vector)
+static enum classic_mm_status classify(cfm_rd_read read, void *ctx, uint32_t addr_mask, uint32_t proc, struct classic_mm_target *t, int *vector)
 {
-	const struct world *w = (proc & 1) == 0 ? world_of(proc) : NULL;
+	/* the address the program means: a 24-bit pointer's high byte holds Memory Manager flags */
+	const uint32_t at = addr_mask ? proc & addr_mask : proc;
+	const struct world *w = (at & 1) == 0 ? world_of(at) : NULL;
 	uint32_t code, a5;
 
 	*vector = 0;
@@ -47,14 +51,14 @@ static enum classic_mm_status classify(cfm_rd_read read, void *ctx, uint32_t pro
 		return CLASSIC_MM_OK;
 	}
 	/* the vector (two longs) has to lie wholly in its world, whose A5 its second long holds */
-	if ((uint64_t)proc + 8 > (uint64_t)w->start + w->length || !read(ctx, proc, 4, &code) || !read(ctx, proc + 4, 4, &a5) || a5 != w->a5)
+	if ((uint64_t)at + 8 > (uint64_t)w->start + w->length || !read(ctx, at, 4, &code) || !read(ctx, at + 4, 4, &a5) || a5 != w->a5)
 		return CLASSIC_MM_ERR_HALF_PREPARED;
-	t->pc = code; t->a1 = proc + 4; t->cframe = 1;
+	t->pc = code; t->a1 = at + 4; t->cframe = 1;
 	*vector = 1;
 	return CLASSIC_MM_OK;
 }
 
-enum classic_mm_status classic_mm_resolve(cfm_rd_read read, void *ctx, uint32_t upp, struct classic_mm_target *out)
+enum classic_mm_status classic_mm_resolve(cfm_rd_read read, void *ctx, uint32_t addr_mask, uint32_t upp, struct classic_mm_target *out)
 {
 	struct cfm_rd_record r;
 	struct classic_mm_target t, first, vec;
@@ -75,7 +79,7 @@ enum classic_mm_status classic_mm_resolve(cfm_rd_read read, void *ctx, uint32_t 
 		known++;
 		if (r.isa != CFM_ISA_M68K)
 			continue;
-		if ((st = classify(read, ctx, r.proc, &t, &is_vector)) != CLASSIC_MM_OK)
+		if ((st = classify(read, ctx, addr_mask, r.proc, &t, &is_vector)) != CLASSIC_MM_OK)
 			return st;
 		if (n68++ == 0)
 			first = t;
@@ -94,6 +98,49 @@ enum classic_mm_status classic_mm_resolve(cfm_rd_read read, void *ctx, uint32_t 
 	return CLASSIC_MM_OK;
 }
 
+static unsigned slot_of(unsigned size)
+{
+	return size <= 2 ? 2 : 4;
+}
+
+enum classic_mm_status classic_mm_collect_args(cfm_rd_read read, void *ctx, uint32_t sp, uint32_t proc_info, struct classic_mm_args *out)
+{
+	struct cfm_procinfo info;
+	struct classic_mm_args a;
+	unsigned i;
+	uint32_t at, v;
+
+	if (cfm_procinfo_decode(proc_info, &info) != CFM_MM_OK)
+		return CLASSIC_MM_ERR_PROCINFO;
+	if (info.convention != CFM_CONV_PASCAL && info.convention != CFM_CONV_C && info.convention != CFM_CONV_THINK_C)
+		return CLASSIC_MM_ERR_PROCINFO;
+	memset(&a, 0, sizeof a);
+	a.count = info.count;
+	a.result_size = info.result_size;
+	a.pascal = info.convention == CFM_CONV_PASCAL;
+	if (a.pascal) {
+		for (i = 0; i < info.count; i++)
+			a.pop += slot_of(info.size[i]);
+		at = sp + 4 + a.pop;   /* the first parameter is the farthest from the return address */
+		for (i = 0; i < info.count; i++) {
+			at -= slot_of(info.size[i]);
+			if (!read(ctx, at, info.size[i], &v))   /* a byte is the first byte of its slot */
+				return CLASSIC_MM_ERR_STACK;
+			a.args[i] = v;
+		}
+		if (info.result_size != 0)
+			a.result_at = sp + 4 + a.pop;
+	} else {
+		for (i = 0; i < info.count; i++) {
+			if (!read(ctx, sp + 4 + 4 * i, 4, &v))
+				return CLASSIC_MM_ERR_STACK;
+			a.args[i] = info.size[i] == 1 ? v & 0xFFu : info.size[i] == 2 ? v & 0xFFFFu : v;
+		}
+	}
+	*out = a;
+	return CLASSIC_MM_OK;
+}
+
 const char *classic_mm_message(enum classic_mm_status status)
 {
 	switch (status) {
@@ -101,6 +148,8 @@ const char *classic_mm_message(enum classic_mm_status status)
 	case CLASSIC_MM_ERR_RECORD: return "Mixed Mode: a routine descriptor that cannot be read";
 	case CLASSIC_MM_ERR_POWERPC: return "Mixed Mode: a routine descriptor of a PowerPC routine called from 68k code";
 	case CLASSIC_MM_ERR_AMBIGUOUS: return "Mixed Mode: a routine descriptor with several 68k records that are not one CFM-68K vector and classic code (selector-dispatched) is not supported";
+	case CLASSIC_MM_ERR_PROCINFO: return "Mixed Mode: the procedure information of a call through a descriptor is not a stack-based convention";
+	case CLASSIC_MM_ERR_STACK: return "Mixed Mode: the arguments of a call through a descriptor cannot be read";
 	case CLASSIC_MM_ERR_HALF_PREPARED: return "Mixed Mode: a transition vector inside a CFM-68K data section that does not lie in it or hold that section's A5";
 	}
 	return "Mixed Mode: unknown failure";

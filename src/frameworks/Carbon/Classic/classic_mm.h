@@ -21,6 +21,8 @@ enum classic_mm_status {
 	CLASSIC_MM_ERR_RECORD,         /* starts with 0xAAFE but is not a readable RoutineDescriptor */
 	CLASSIC_MM_ERR_POWERPC,        /* no 68k record: a 68k caller cannot run a PowerPC routine here */
 	CLASSIC_MM_ERR_AMBIGUOUS,      /* several 68k records, not exactly one a CFM-68K vector (the selector-dispatched form): not served */
+	CLASSIC_MM_ERR_PROCINFO,       /* a procInfo that does not decode, or is register-based (not served for a JSR to a descriptor) */
+	CLASSIC_MM_ERR_STACK,          /* the caller's arguments cannot be read */
 	CLASSIC_MM_ERR_HALF_PREPARED,  /* procDescriptor inside a registered world, but the vector does not lie wholly in it, is unreadable or its second long is not that world's A5 */
 };
 
@@ -36,8 +38,24 @@ struct classic_mm_target {
 enum { CLASSIC_MM_MAX_WORLDS = 8 };
 int classic_mm_register_world(uint32_t data_start, uint32_t length, uint32_t a5);
 
-/* Resolves upp for a 68k caller (read: guest memory, as cfm_rd_read). CLASSIC_MM_OK fills *out; any other status leaves it alone. */
-enum classic_mm_status classic_mm_resolve(cfm_rd_read read, void *ctx, uint32_t upp, struct classic_mm_target *out);
+/* Resolves upp for a 68k caller (read: guest memory, as cfm_rd_read). CLASSIC_MM_OK fills *out; any other status leaves it alone.
+   addr_mask is the program's address mask (0x00FFFFFF in a 24-bit program, else 0): a procDescriptor is looked up through it, since a
+   24-bit pointer may carry Memory Manager flag bits in its high byte. */
+enum classic_mm_status classic_mm_resolve(cfm_rd_read read, void *ctx, uint32_t addr_mask, uint32_t upp, struct classic_mm_target *out);
+
+/* The arguments of a classic 68k caller that JSRs to a descriptor (the trap 0xAAFE, RT 6-15 to 6-17), read by the record's procInfo from its
+   stack. sp is the address of the return address that the JSR pushed. A Pascal frame is, up from sp: that return address, the parameters last to
+   first (a byte in the first byte of a 2-byte slot, a word, a long), then the result space; the callee pops the parameters (pop bytes: the
+   caller of this pops the return address itself). A C frame is the return address then the parameters as longs, first nearest; the result is in
+   D0 and the caller pops. args[] are narrowed to their sizes. */
+struct classic_mm_args {
+	uint32_t args[CFM_MM_MAX_PARAMS];
+	unsigned count, result_size;
+	uint32_t result_at;   /* Pascal: the address of the result space, 0 when there is no result; C: 0 */
+	uint32_t pop;         /* Pascal: the bytes of parameters the callee pops; C: 0 */
+	int pascal;
+};
+enum classic_mm_status classic_mm_collect_args(cfm_rd_read read, void *ctx, uint32_t sp, uint32_t proc_info, struct classic_mm_args *out);
 
 /* One line for a refusal, to print before the run ends */
 const char *classic_mm_message(enum classic_mm_status status);

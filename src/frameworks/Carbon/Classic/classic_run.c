@@ -660,7 +660,7 @@ static const char *call_routine_on(struct run *r, struct tstate *t, uint32_t pro
 		return "the procedure information of the routine is not one that is served";
 	/* a universal procedure pointer is a classic pointer, or a descriptor of code or of a CFM-68K vector, whose routine takes the C convention
 	   whatever the caller's procInfo says (classic_mm.h) */
-	if ((mm_status = classic_mm_resolve(guest_read, (void *)env, proc, &target)) != CLASSIC_MM_OK)
+	if ((mm_status = classic_mm_resolve(guest_read, (void *)env, env->addr_mask, proc, &target)) != CLASSIC_MM_OK)
 		return classic_mm_message(mm_status);
 	convention = target.cframe ? (unsigned)CFM_CONV_C : info.convention;
 	/* a thread that is not the engine's starts on a stack of its own, with the registers the engine's thread has now (the application's A5 world
