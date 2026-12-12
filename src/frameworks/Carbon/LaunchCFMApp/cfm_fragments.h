@@ -16,6 +16,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "cfm_launch.h"
 #include "cfm_resolve.h"
 
 /* The results, as OSErr values: the result codes of the reference (the same numbers as cfragConnectionIDErr and the
@@ -28,6 +29,7 @@ enum {
 	CFM_FRAG_NO_LIBRARY = -2804,    /* fragLibNotFound */
 	CFM_FRAG_NO_MEMORY = -2809,     /* fragNoMem: bookkeeping memory */
 	CFM_FRAG_LIB_CONN = -2817,      /* fragLibConnErr: found, but the host cannot load it */
+	CFM_FRAG_FORMAT = -2807,        /* fragFragmentFormatErr: not a PEF container the host can prepare */
 };
 
 /* The loading options (the findFlags of the reference: kLoadLib, kFindLib, kLoadNewCopy) and the architectures */
@@ -47,6 +49,10 @@ struct cfm_symbol_cache {
 
 struct cfm_connection {
 	char *library;
+	/* a fragment prepared from a container (cfm_get_mem_fragment), else NULL: a library of the table */
+	struct cfm_fragment *fragment;
+	uint32_t term;      /* the fragment's termination routine (a transition vector), 0 for none */
+	unsigned uses;      /* connections made to the fragment and not closed */
 	struct cfm_symbol_cache *symbols;
 	size_t symbol_count, symbol_capacity;
 };
@@ -79,5 +85,18 @@ int16_t cfm_get_shared_library(struct cfm_fragments *f, const char *name, uint32
    of StdCLib are CFM_FRAG_NO_SYMBOL (GUESS G3). On any result but CFM_FRAG_OK the outputs are not written. */
 int16_t cfm_find_symbol(struct cfm_fragments *f, const struct cfm_connection *connection, const char *name,
 	uint32_t *address, uint8_t *symbol_class);
+
+/* GetMemFragment: the PEF container in the length bytes at memory is copied into guest memory of the host's, prepared by cfm_prepare_library
+   (imports resolved, sections relocated), its initialization routine is called with a fragment initialization block (cfm_initblock.h,
+   GUESS L1) and a connection to it is made: name is the fragment's name, options as for cfm_get_shared_library (CFM_LOAD_FIND is an
+   existing connection of that name only). *main_address is its main transition vector, 0 when it has none. Failures: CFM_FRAG_FORMAT for a
+   container libpef refuses, CFM_FRAG_LIB_CONN for the other failures of preparing it, an initialization routine's error code as it is. */
+int16_t cfm_get_mem_fragment(struct cfm_fragments *f, const uint8_t *memory, uint32_t length, const char *name, uint32_t options,
+	struct cfm_connection **connection, uint32_t *main_address);
+
+/* CloseConnection: one use of the connection ends; the last one calls the fragment's termination routine and removes the connection (the
+   sections stay mapped: the host has no unmap). A connection to a library of the table is not changed. CFM_FRAG_CONNECTION for one that is
+   not in the table. */
+int16_t cfm_close_connection(struct cfm_fragments *f, struct cfm_connection *connection);
 
 #endif

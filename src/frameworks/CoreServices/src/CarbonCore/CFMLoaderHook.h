@@ -25,6 +25,13 @@ struct cfm_fragment_loader {
 	int16_t (*get_shared_library)(void *ctx, const char *name, uint32_t arch, uint32_t options, void **connection);
 	/* the address and class of the symbol called name (at most 255 bytes) of a connection this loader returned */
 	int16_t (*find_symbol)(void *ctx, void *connection, const char *name, void **address, uint8_t *symbol_class);
+	/* a connection to the fragment whose PEF container is the length bytes at memory (GetMemFragment, and GetDiskFragment after it has read
+	   the file): name is the fragment's name or "" for none, options as for get_shared_library. *main_address is the address of the
+	   fragment's main transition vector, or 0 when it has none. NULL in a loader that cannot prepare a container. */
+	int16_t (*get_mem_fragment)(void *ctx, const void *memory, uint32_t length, const char *name, uint32_t options, void **connection,
+		void **main_address);
+	/* one use of the connection ends; the last use runs the fragment's termination routine and removes the connection. NULL as above */
+	int16_t (*close_connection)(void *ctx, void *connection);
 };
 
 /* Registers loader, which must stay valid until it is replaced; NULL removes it. Not thread safe against calls in
@@ -48,6 +55,13 @@ int16_t __cfm_get_shared_library(const uint8_t *lib_name, uint32_t arch, uint32_
 	uint8_t *err_message);
 __attribute__((visibility("hidden")))
 int16_t __cfm_find_symbol(void *connection, const uint8_t *sym_name, void **address, uint8_t *symbol_class);
+
+/* GetMemFragment and CloseConnection through the loader: the same conventions. frag_name is a Pascal string or NULL. */
+__attribute__((visibility("hidden")))
+int16_t __cfm_get_mem_fragment(const void *memory, uint32_t length, const uint8_t *frag_name, uint32_t options, void **connection,
+	void **main_address, uint8_t *err_message);
+__attribute__((visibility("hidden")))
+int16_t __cfm_close_connection(void *connection);
 
 #ifdef __cplusplus
 }
