@@ -256,10 +256,6 @@ uintptr_t emu_arm64_elfcalls(const struct elf_calls* calls)
 	elfcalls = (void*)guest;
 	memcpy(&elfcalls->socket_address, calls->dserver_socket_address(), sizeof(elfcalls->socket_address));
 	for (size_t i = 0; i < ELFCALL_COUNT; ++i) {
-		// Optional wrappers and guest vDSO users test these entries before
-		// using a library. The typed bridge does not yet cover their APIs.
-		if (i == ELFCALL_INDEX(dlopen) || i == ELFCALL_INDEX(dlsym))
-			continue;
 		const uint32_t number = ELFCALL_BASE + i;
 		emu_arm64_write_call_stub(elfcalls->stubs[i], number);
 		elfcalls->table[i] = (uintptr_t)elfcalls->stubs[i];
@@ -449,6 +445,10 @@ static long dispatch_elfcall(uint32_t index, struct darling_emu_arm64_state* sta
 {
 	const uint64_t* x = state->x;
 	switch (index) {
+	case ELFCALL_INDEX(dlopen):
+		return emu_arm64_hostlib_open(&guest_vm, x[0]);
+	case ELFCALL_INDEX(dlsym):
+		return emu_arm64_hostlib_symbol(&guest_vm, x[0], x[1]);
 	case ELFCALL_INDEX(dlopen_fatal): {
 		const uintptr_t token = emu_arm64_hostlib_open(&guest_vm, x[0]);
 		if (!token)

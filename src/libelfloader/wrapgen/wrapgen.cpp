@@ -24,7 +24,7 @@
 // TODO: use wrapgen32 to generate 32-bit wrappers.
 
 void parse_elf(const char* elf, std::string& soname_out, std::set<std::string>& functions_out, std::set<std::string>& vars_out);
-void generate_wrapper(std::ofstream& output, const char* soname, const std::set<std::string>& symbols, const std::string& availabilitySymbol);
+void generate_wrapper(std::ofstream& output, const char* soname, const std::set<std::string>& symbols, const std::set<std::string>& vars, const std::string& availabilitySymbol);
 void generate_var_wrappers(std::ofstream& output, std::ofstream& outputHeader, const std::set<std::string>& vars);
 Elf64_Off vaddr_to_offset(const Elf64_Ehdr* ehdr, Elf64_Addr vaddr);
 
@@ -79,7 +79,7 @@ int main(int argc, const char** argv)
 		}
 
 		parse_elf(elfLibrary.c_str(), soname, functions, vars);
-		generate_wrapper(output, soname.c_str(), functions, argc == 5 ? argv[4] : "");
+		generate_wrapper(output, soname.c_str(), functions, vars, argc == 5 ? argv[4] : "");
 
 		if (!vars.empty())
 		{
@@ -253,10 +253,11 @@ end_dyn:
 
 // With a non-empty availabilitySymbol the library is optional: a missing ELF library
 // does not abort the process when the wrapper is loaded. The wrapper then exports
-// "int <availabilitySymbol>(void)", which tells whether the library could be loaded.
+// "int <availabilitySymbol>(void)", which tells whether the library is usable. ARM64 loaders can bridge
+// individual symbols, which an optional wrapper also exposes through <availabilitySymbol>_for.
 // Calling any wrapped function while the library is missing still fails fatally, so a
 // client has to check the availability function first.
-void generate_wrapper(std::ofstream& output, const char* soname, const std::set<std::string>& symbols, const std::string& availabilitySymbol)
+void generate_wrapper(std::ofstream& output, const char* soname, const std::set<std::string>& symbols, const std::set<std::string>& vars, const std::string& availabilitySymbol)
 {
 	output << "#include <elfcalls.h>\n"
 		"extern struct elf_calls* _elfcalls;\n\n"
@@ -292,8 +293,27 @@ void generate_wrapper(std::ofstream& output, const char* soname, const std::set<
 			"\tif (_elfcalls && _elfcalls->dlopen)\n"
 			"\t\tlib_handle = _elfcalls->dlopen(__elfname);\n"
 			"}\n\n"
+			"__attribute__((visibility(\"default\"))) int " << availabilitySymbol <<
+			"_for(const char* const* names, size_t count) {\n"
+			"\tif (!lib_handle || !_elfcalls->dlsym)\n"
+			"\t\treturn 0;\n"
+			"\tfor (size_t i = 0; i < count; ++i)\n"
+			"\t\tif (!_elfcalls->dlsym(lib_handle, names[i]))\n"
+			"\t\t\treturn 0;\n"
+			"\treturn 1;\n"
+			"}\n\n"
 			"__attribute__((visibility(\"default\"))) int " << availabilitySymbol << "(void) {\n"
+			"#ifdef __arm64__\n"
+			"\tstatic const char* const symbols[] = {\n";
+		for (const std::string& name : symbols)
+			output << "\t\t\"" << name << "\",\n";
+		for (const std::string& name : vars)
+			output << "\t\t\"" << name << "\",\n";
+		output << "\t};\n"
+			"\treturn " << availabilitySymbol << "_for(symbols, sizeof(symbols) / sizeof(*symbols));\n"
+			"#else\n"
 			"\treturn lib_handle != 0;\n"
+			"#endif\n"
 			"}\n\n";
 	}
 
