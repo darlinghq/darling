@@ -3,7 +3,8 @@
 # build Darling's PPC engine (darling-dolphin-ppc, patched for Darwin) for macOS arm64, craft
 # PPC Mach-O guests with mkguest.py, run them through ppc_host and check the results.
 # Env: OUT (default build-macos/ppc), DOLPHIN_PPC_SRC (reuse a local clone; it is copied, never modified),
-#      CORES (default "interpreter cached jit").
+#      CORES (default "interpreter cached jit"), JOBS (ninja -j, default 4), BUILD_ONLY=1 (stop after building), PPC_EXTRA_TARGETS (more ninja targets,
+#      e.g. ppcg_host; PPCG_HOST_SRC and PPCG_MLDR_DIR redirect its sources).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../../.." && pwd)"
@@ -30,14 +31,16 @@ if [ ! -f "$SRC/.darwin-patched" ]; then
 fi
 [ "$(cat "$SRC/.darwin-patched")" = "$STAMP" ] || { echo "FAIL: $SRC was patched with another pin or patch; move it away"; exit 1; }
 cmake -S "$HERE" -B "$OUT/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DDOLPHIN_PPC_DIR="$SRC" \
-	-DDARLING_SRC="$REPO/src" -DCMAKE_PREFIX_PATH=/opt/homebrew >"$OUT/cmake.log" 2>&1 || { cat "$OUT/cmake.log"; exit 1; }
-ninja -C "$OUT/build" ppc_host >"$OUT/ninja.log" 2>&1 || { tail -30 "$OUT/ninja.log"; exit 1; }
+	-DDARLING_SRC="$REPO/src" -DCMAKE_PREFIX_PATH=/opt/homebrew -DPPCG_HOST_SRC="${PPCG_HOST_SRC:-$HERE/../../../../../tests/mldr-macos/ppcguest/ppcg_host.c}" -DPPCG_MLDR_DIR="${PPCG_MLDR_DIR:-$HERE/../..}" >"$OUT/cmake.log" 2>&1 || { cat "$OUT/cmake.log"; exit 1; }
+ninja -C "$OUT/build" -j"${JOBS:-4}" ppc_host ${PPC_EXTRA_TARGETS:-} >"$OUT/ninja.log" 2>&1 || { tail -30 "$OUT/ninja.log"; exit 1; }
 HOST="$OUT/build/ppc_host"
 codesign -s - -f "$HOST"
+for t in ${PPC_EXTRA_TARGETS:-}; do codesign -s - -f "$OUT/build/$t"; done
 file "$HOST" | grep -q arm64 || { echo "FAIL: host is not arm64"; exit 1; }
+[ -z "${BUILD_ONLY:-}" ] || exit 0 # tests/mldr-macos/ppcguest/run.sh wants only the engine and its harness binaries
 
 G="$OUT/guests"; mkdir -p "$G"
-for m in hello badsys illegal fault badfd exit3; do python3 -I "$HERE/mkguest.py" "$G/$m.ppc" --mode "$m"; done
+for m in hello badsys illegal fault badfd exit3 machself; do python3 -I "$HERE/mkguest.py" "$G/$m.ppc" --mode "$m"; done
 file "$G/hello.ppc" | grep -q "Mach-O executable ppc" || { echo "FAIL: file does not accept the guest"; exit 1; }
 otool -h "$G/hello.ppc" | grep -q " 18 " || { echo "FAIL: otool header cputype"; exit 1; }
 echo "guest: $(file -b "$G/hello.ppc")"
@@ -56,6 +59,8 @@ for core in $CORES; do
 		[ "${blocks:-0}" -gt 0 ] 2>/dev/null && echo "$core: translated_blocks=$blocks" || check "$core: translated_blocks=${blocks:-none}"
 	fi
 	! grep -q "failed to start" "$G/err" || check "$core: the engine fell back to the interpreter"
+	rc=0; "$HOST" "$G/machself.ppc" >/dev/null 2>"$G/err" || rc=$? # the guest's Mach trap reaches the host task port
+	{ [ "$rc" = 0 ] && grep -Eq "mach trap -28 -> 0x[0-9a-f]*[1-9a-f]" "$G/err"; } || check "$core machself: rc=$rc $(tail -1 "$G/err")"
 	rc=0; "$HOST" "$G/exit3.ppc" >/dev/null 2>&1 || rc=$?
 	[ "$rc" = 3 ] || check "$core exit3: status $rc, want 3"
 	# negative: unknown syscall number and illegal instruction must die loudly

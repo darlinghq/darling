@@ -83,6 +83,31 @@ Darwin and reads ID_AA64* registers that raise SIGILL here. The `mprotect4k` tes
 Untested best-effort paths: the SIGILL branch of the host signal handler and the "pc not in JIT code buffer" outcome of
 the fault report have no test. Guest `exit(70)` is rejected (70 is the harness failure status), as is any status above 255.
 
+### i386 guests
+
+No new third-party code; the pinned fork is unchanged. Sources: Darling's `emu/fex/darling_fexcore_adapter.cpp` (read only: it selects 32-bit
+mode with `CONFIG_IS64BIT_MODE=0` and a code segment with L=0, D=1; `int $0x80` is two bytes and FEX leaves RIP on it) and the public i386
+Mach-O and Darwin syscall conventions (`mkguest.py` documents them). The `mkguest.py` Mach-O images (i386, x86_64, fat) are written by hand
+from the public Mach-O file format; no Apple tool, binary or resource is involved.
+
+Findings on the pin (checked by running guests, `src/startup/mldr-macos/emu/fex/run.sh`):
+- FEXCore keeps its 32-bit x86 mode: per-block decode mode from CS.L, `Is64BitMode` config, a 4 GiB `VirtualMemSize`, `int 0x80`
+  translated to the syscall handler, and a Darwin-added comment on far transfers to a compatibility segment. The Darwin changes did not remove it.
+- `sysenter` (0F 34) is NOT translated: the decoder has a table row without a handler, so the guest dies like on `ud2` (test `sysenter`).
+  A guest that enters the kernel through sysenter needs a handler added to the fork or a trampoline; not done here.
+- 32-bit address generation: a displacement under 16 KiB is added to the 32-bit address in 64-bit arithmetic, so `[eax+0x10]` with
+  eax = 0xFFFFFFFF reaches guest 0x10000000f instead of wrapping (test `fault_peel`); larger displacements and index registers are added in 32
+  bits and wrap (`fault_wrap_big`, `fault_wrap_sib`). The reach past either end is therefore under 16 KiB plus the access size, and the harness
+  surrounds the 4 GiB window with reserved PROT_NONE space (at least 1 MiB below, at least 4 GiB minus 1 MiB above, depending on the
+  alignment of the reservation), so every access outside the window faults. This is what makes
+  i386, unlike x86_64, sandboxable. The audit is by tests, not exhaustive: string instructions, gathers and segment bases are untested.
+- A Mach-O the mapper refuses makes the harness exit 70 (`macho_die_status`), the harness failure status that a guest cannot return.
+- i386 syscalls handled: exit 1, write 4 (fds 1 and 2), lseek 199 (fds 1 and 2; the 64-bit offset is two dwords, the result is edx:eax).
+  Struct-taking syscalls (32-bit `timeval`, `stat`) are not implemented yet.
+- gmem: the mapper maps guest segments with gmem (4K pages on 16K host pages) and keeps PROT_EXEC away from the host (the JIT reads guest code as
+  data). The harness checks syscall buffers and stack arguments with `gmem_check`. The JIT's own loads and stores are not checked: a 4K page that
+  gmem leaves unmapped or read-only inside a populated 16K host page is still readable and writable by guest code (open item, GMEM.md).
+
 ## Cross toolchain probe (`tools/macos-toolchain-probe/`)
 
 Nothing is vendored. `toolchain/run.sh` fetches and builds into `build-macos/toolchain/`; the GCC leg runs only with `BUILD_GCC=1` (or a supplied `PPC_GCC`), otherwise ppc C falls back to a non-ABI LLVM smoke path. Guests are hand-written assembly stubs plus `int main(void) { return 7; }`.
@@ -94,3 +119,177 @@ Nothing is vendored. `toolchain/run.sh` fetches and builds into `build-macos/too
 | i386 objects, ppc fallback | Apple clang (installed Xcode); Homebrew LLVM 23.1.6, already on the machine | Apple tool use; Apache-2.0 with LLVM exceptions |
 
 No Apple disassembly, binary or resource is used. The Xcode `ld` is run once as a tool for an optional comparison link. Apple's SDK headers were not read.
+
+## Mach and bootstrap probe (`tools/macos-mach-probe/`, checked 2026-12-11)
+
+No Apple binary was disassembled and no debugger was attached to one. No xnu source or header was opened during
+this task (the xnu submodule is not checked out); the public SDK headers were grepped once and contain no
+`mach_msg2`. (The toolchain section's "SDK headers were not read" concerns the cross toolchain.) The host-side tools
+(`miniserver`, `e2_hostclient`, `e2_subset`, `capture`) compile against the SDK's `<mach/mach.h>` and
+`<servers/bootstrap.h>`: compiled against, nothing copied. How each constant was obtained, all verified on macOS 26.1 arm64 by calling the kernel:
+- Mach trap numbers (`mach_raw.h`): written from general knowledge of the public XNU numbering (numbers are facts),
+  each then confirmed by a call that behaved as that trap should; unprobed ones are not listed.
+- `mach_msg2` (trap -47), its option bits `0x400000000` / `0x200000000` / `0x1000000000` and the register layout:
+  the values match what public APSL xnu uses, as far as we remember it; the layout of the registers was found by
+  trial against the kernel (sends that were killed, sends that worked, bytes that arrived). Our own structs and names.
+- MIG ids 3409, 3410, 3418, 200: recalled from the public task and host MIG ordering, confirmed by reply ids,
+  return codes and returned ports. Message layout (header, NDR, descriptors) is the documented public format.
+- Launchd lookup message (XPC wire format) and its reply: the request was observed from the bytes a public-API
+  client (`bootstrap_look_up` in host libSystem) sent to a port we served as its bootstrap port (`capture.c`: no
+  debugger, no disassembly). The reply layout was observed ad hoc by dumping launchd's answer to our own request;
+  it is consistent with the word scan in `lookup()`, and `capture.c` does not reproduce it. Type tags `0xf000 0x4000
+  0x3000 0x9000 0xa000 0xd000`, magic `0x40585043`, version 5 and routine id `0x400000cf` come from those bytes only.
+  Key ablation (`run.sh`) shows which request keys launchd needs.
+Reproduce nothing from Apple text: structs and comments here are ours.
+
+## Guest dynamic linker probe (`tools/macos-dyld-probe/`)
+
+| Item | Source | Licence |
+|---|---|---|
+| darling-dyld (fork of Apple dyld-852.2, `README.md` upstream URL), read from a local checkout, compiled but never vendored or copied | `darlinghq/darling-dyld` at 94acd892 | APSL-2.0 (`APPLE_LICENSE`). File set `git ls-files src dyld3 include darling` (c, cpp, h, hpp, S, mm), 159 files: 140 APSL-headed, 7 GPL-3.0 (`darling/src/macho_utils*.c*`, `darling/tests/{arm64-subtypes,dylib-arena}.c`, `include/mach-o/utils.h`, `src/DarlingArm64Subtypes.h`, `src/DarlingDylibArena.h`), 12 without either (Darling-authored without SPDX, Apple-origin `IMPCaches*` without APSL header, ppc files with another notice, and `include/mach-o/dyld_introspection.h`, written from memory of Apple's header: do not use) |
+| headers read through absolute-path wrappers (not copied): `bsd/sys/{codesign,csr,reason,kdebug,mman,content_protection}.h`, `osfmk/{arm,machine}/cpu_capabilities.h`, `osfmk/kern/cs_blobs.h` | `darling-xnu` submodule | APSL-2.0 |
+| same: `_simple.h` (APSL-2.0), `os/{lock,once}_private.h` (Apache-2.0) | `darling-libplatform` submodule | as stated |
+| same: `CrashReporterClient.h` | Darling `src/duct/include` | no licence header (Darling tree), mirrors an Apple API |
+| `libamfi.h`, `sandbox/private.h`, `corecrypto/*`, `libc_private.h`, `subsystem.h` stubs | generated by `probe.sh` from the identifiers dyld uses; AMFI flag values are our own | GPL-3.0-only (ours) |
+
+`probe.sh` writes only to a work directory. No Apple binary or disassembly is involved. The probe objects were built
+against about 230 SDK headers under Apple's SDK licence (not Darling's `-nostdinc` set) and are evidence of source
+portability only: a shippable build must use Darling's header set. corecrypto source was not opened. The FSF lists APSL-2.0 as free but GPL-incompatible, so any dyld we ship stays a separate
+program in its own directory (fetched at a pinned SHA, patches as separate APSL files) and is never linked into a GPL
+launcher object. Needs legal review before distribution.
+
+## GUI host bridge (`src/desktop-integration/macos-bridge/`)
+
+| Item | Source | Licence |
+|---|---|---|
+| `dmfb.h`, `writer.c`, `bridge.m`, `check.py`, `layout_test.c`, `run.sh`, `mutate.py` | written for this fork; no Apple source, binary, disassembly or resource | GPL-3.0-only |
+
+`bridge.m` is a client of public host API only: AppKit (`NSApplication`, `NSWindow`, `NSView`, `--show` only),
+QuartzCore (`CALayer`, layer `contents`, `renderInContext:`), CoreGraphics (`CGImage`, `CGDataProvider`,
+`CGBitmapContext`) and ImageIO (`CGImageDestination`, PNG), plus POSIX `open`/`mmap`/`posix_spawn`. It uses
+no private WindowServer or CoreAnimation interface. `writer.c` makes raw BSD syscalls (open 5, mmap 197,
+select 93, write 4, exit 1) with numbers and the `svc #0x80` convention (carry flag set on error) as in `src/startup/mldr-macos/libsystem/libsystem.s`, and links
+only the libSystem load command host dyld requires; it does not link the private libSystem because that
+has no open/mmap yet.
+
+Protocol v1 (`dmfb.h`): a file created by the bridge (`O_EXCL`, mode 0600), mapped `MAP_SHARED` on both
+sides. 16 KiB header (config written by the bridge, frame fields by the guest), then the BGRA8
+premultiplied framebuffer at offset 16384. The guest release-stores `seq_ready` after the pixels; the
+bridge acquire-loads it, validates, copies, then stores `seq_ack`. The input ring (64 x 32-byte events,
+bridge writes `ring_head`, guest writes `ring_tail`) has its layout fixed and is unused until input is wired.
+The bridge keeps its own copy of the config and re-checks every header field and every frame field once
+per frame; guest-declared dirty rects are validated and are the only region copied after the first frame.
+A guard range after the mapping makes an overrun fault, and a SIGBUS from a guest that truncates the file
+is turned into a rejection (only a fault inside the mapping is recovered; others keep the default action).
+At exit the shm path is unlinked only if it still names the created inode; that narrows, not closes, the
+stat/unlink race. An equal `seq_ready` after a rejected one is accepted: it replays the guest's own
+content, a spurious ack is harmless, and the lockout analysis (known-issues.md) is unchanged. The bridge copies each frame (no direct `CGDataProvider` over the mapping):
+that gives memory safety and a stable `CGImage`, not an atomic snapshot, so a guest writing pixels
+during the copy can produce a torn frame. The guest process inherits only stdio. Offscreen mode (`--render-to`, `--dump-bgra`) never creates a window or an NSApplication.
+
+Usage: `dmac-bridge --help`; the writer is `writer SHM_PATH [small]` (`-DDMW_HOSTILE`: `writer SHM_PATH CASE`).
+`src/desktop-integration/macos-bridge/run.sh` writes under a fresh `build-macos/gui/run.*` directory per run and deletes nothing.
+
+## x86_64 guests on the private libSystem (`tests/mldr-macos/x86guest/`, `src/startup/mldr-macos/libsystem/libsystem_x86_64.s`)
+
+No new third-party code; the FEXCore pin is unchanged. Sources: the public Darwin x86_64 syscall convention
+(`syscall`, rax = 0x2000000 | BSD number, arguments rdi rsi rdx r10 r8 r9, carry flag plus errno in rax on failure),
+public x86-64 opcode encodings (the three-instruction start glue in `fex_host.cpp`), the public Mach-O and dyld start
+contract (argc, argv, envp, apple[] with `executable_path=`), and black-box runs on macOS 26.1 arm64. BSD numbers equal
+the arm64 ones (select 93 as the nanosleep carrier is the same call that arm64 uses); no Apple binary, disassembly or
+resource was read. `libsystem_x86_64.s`, `libSystem_x86_64.tbd`, `tests/mldr-macos/x86guest/*` are our own text, GPL-3.0-only.
+`strip_dep.py` already accepts any thin 64-bit Mach-O (header magic only), so it needed no change for x86_64.
+
+fex_host usage: `fex_host [--mode i386|x86_64] [--libsystem DYLIB] [--alarm SECONDS] IMAGE [GUEST ARGS...]`. IMAGE is a flat
+x86_64 image or a Mach-O mapped through gmem; a Mach-O (either width) is bound against DYLIB and gets argv, a start vector and BSD
+syscall forwarding. It is not a sandbox for x86_64 (loads and stores are unmasked); i386 is, within its guard space.
+
+Findings (checked by `tests/mldr-macos/x86guest/run.sh`):
+- The x86_64 classic binder opcodes are the arm64 ones; the differences are in the mapper rows, not the opcodes. ld64 puts
+  stub pointers in `__DATA_CONST,__got` (read-only after binding, `SG_READ_ONLY`), with `-bind_at_load` there are no
+  lazy binds and `dyld_stub_binder` is only a bound import. The binder writes guest memory at `host_base + guest address`
+  and re-protects through gmem (4K pages, X never reaches the host) for the x86_64-fex row.
+- Guests are PIE: the mapper slides them to 34 GiB and libSystem to 35 GiB (guest addresses); rebases are mandatory (a
+  skipped rebase crashes the io guest). Segment alignment is 4K, a 16K host page holds up to four guest segments.
+- FEX's JIT call/return predictor needs `State.callret_sp` set (FEX's ThreadManager starts it a quarter into the stack);
+  the first harness left it 0, which only showed once a guest executed `call`.
+- Harness limits: the fd policy is bookkeeping, not a boundary. Guest fds are the stdio fds plus fds the guest opened
+  (a static table of 256); `open` paths are unrestricted, so the guest can reach an inherited host fd as `/dev/fd/3`.
+  Flat guests keep the old surface (exit, write, mprotect); the rest is for Mach-O guests. mmap hands out addresses from
+  a bump area (no reuse): 4K aligned, 16K aligned and rounded for MAP_SHARED (gmem maps shared files in whole host pages).
+  MAP_FIXED checks alignment, file offset and the fd (regular file, access mode) before it replaces the old range; X never
+  reaches the host, so no W+X union. A host resource error after the unmap (e.g. ENOMEM) still loses the old range. W+X is refused. mprotect rounds a length up to 4K and accepts 0. A
+  pointer into an in-window page gmem has not mapped (or lacks the access) gives EFAULT. Out-of-window or wrapping
+  ranges exit 70: that is the window check, not a length clamp; length 0 never looks at the pointer. `select` is accepted
+  only as a pure timeout; everything else exits 70. This is a compatibility layer, not a sandbox (JIT stores are unchecked).
+- differential against the host libSystem builds of the same sources runs only with `RUN_X86_ROSETTA=1` and an installed Rosetta
+  (used here only as a reference oracle); the default run skips it with a loud message.
+
+## i386 guests on the private libSystem (`tests/mldr-macos/i386guest/`, `src/startup/mldr-macos/libsystem/libsystem_i386.s`)
+
+No new third-party code; the FEXCore pin and the cctools-port pin are unchanged. Sources: the public Darwin i386 syscall
+convention (`int $0x80`, eax = BSD number, arguments on the stack above a dummy return slot, 64-bit `off_t` as two words
+with the result in edx:eax, carry flag plus errno in eax on failure), the public Mach-O format, public x86 opcode encodings
+(the five-instruction i386 start glue in `fex_host.cpp`), and black-box runs of the open ld64 (cctools-port 538a2994,
+built by `tools/macos-toolchain-probe/run.sh`) and of the harness on macOS 26.1 arm64. BSD numbers are the x86_64 ones without the class
+prefix. No Apple binary, disassembly or resource was read. `libsystem_i386.s`, `libSystem_i386.tbd`, `tests/mldr-macos/i386guest/*` are
+our own text, GPL-3.0-only. The ld64 built here has no TAPI support, so guests link against our dylib itself and the
+`.tbd` is only compared with the dylib's exports (it is the text a TAPI-capable linker would take).
+
+Findings (checked by `tests/mldr-macos/i386guest/run.sh`):
+- With `-macosx_version_min 10.6` the open ld64 emits `LC_DYLD_INFO_ONLY` for i386, so the 64-bit opcode interpreter is
+  reused; with `-bind_at_load` there are no lazy binds and no `__IMPORT` segment (stubs are `__TEXT,__symbol_stub`, a `jmp`
+  through `__DATA,__la_symbol_ptr`). `LC_UNIXTHREAD` carries the entry; executables are fixed-address (non-PIE, text at 4 KiB)
+  unless `-pie`.
+- Differences from the 64-bit binder: 4-byte slots and strides, 12-byte `nlist` (value at offset 8, 4 bytes), `segment_command`
+  (32-bit) already read by the mapper, pointer sums above 4 GiB refused. A PIE executable (or any dylib that calls another
+  dylib) also needs `REBASE_TYPE_TEXT_ABSOLUTE32` rebases: the stubs hold absolute addresses. The binder makes the segment
+  writable through gmem for the run and restores it afterwards (text slots may be unaligned). QUIRK (tier 2, observed in ld64
+  512.4 output of `io_pie`): its 16-byte i386 rebase stream has no final DONE. Only that shape is accepted (rebase stream,
+  4-byte image, length a multiple of 4); every bind stream seen (hello, io, ptrs) ends with DONE, so a missing one there dies.
+  Residual risk: a rebase stream cut at a 4k opcode boundary is indistinguishable from that shape and is accepted. The binder
+  writes stay bounded by the segment checks, so it can only break the guest itself (tests `io_cut8`, `io_cut4`).
+- The harness runs i386 Mach-O guests like x86_64 ones: the same BSD forwarding code behind `bsd_call` (both widths decode
+  their arguments to the x86_64 register order), a start vector, and a 32-bit frame `[glue][argc][argv][envp][apple]` so the
+  entry is called as cdecl `main`. Glue is `push eax; push eax; mov eax,1; int $0x80`. The i386 mmap area is 1 GiB to 2 GiB,
+  the stack 2.75 GiB, a slid executable 2 GiB, a slid dylib 3 GiB (one image per 1 GiB step). `select` reads a 32-bit `timeval`;
+  other struct-taking calls (`stat`, `fstat`) are not implemented.
+- FEX does not implement `sysenter` (guest exception trap 6, signal 4); our stubs use `int $0x80`, which is what
+  the i386 BSD syscall gate is. A Mach trap (negative eax) is refused with exit 70; `int $0x81` and `$0x82` end in a guest exception, also exit 70 (tests `int81`, `int82`).
+- i386 is the only guest row the harness confines by window: the 4 GiB window has at least 1 MiB of PROT_NONE space below and
+  4 GiB - 1 MiB above, so JIT loads and stores cannot leave it; `region check` shows no host module in the window.
+- the differential run against the host libSystem is not possible: the host has no i386 libSystem or runtime, and Rosetta is x86_64
+  only. The expected outputs were derived from the documented contract and the x86_64 runs of the same shapes.
+
+## ppc guests on the private libSystem (`tests/mldr-macos/ppcguest/`, `mldr` ppc row)
+
+No new third-party code; the engine pin and the toolchain (GCC 16.2, cctools-port ld64 at Darling's pin) are unchanged.
+Sources: the public Darwin ppc syscall convention (`sc`, r0 = BSD number, arguments r3 up with a 64-bit off_t in two
+registers, CR0.SO plus errno in r3 on failure, success returns one instruction later), the public PowerPC register
+and Mach-O header layouts (big-endian fields, PPC_THREAD_STATE flavor 1 with srr0 first), the public Darwin start
+contract, the Darwin out-of-line register helpers that gcc emits (`saveGPR`, `restGPR`, `restGPRx`, written fresh in `crt_ppc.s`
+from the calls gcc generates, no documentation cited), and black-box runs of our own toolchain output. The syscall numbers equal the arm64 and x86_64
+ones. No Apple binary, header, disassembly or resource was read. `libsystem_ppc.s`, `crt_ppc.s`, `sys_ppc.h`, the
+guests and `ppcg_host.c` are our own text, GPL-3.0-only; `macho_arch_ppc` and the big-endian and 32-bit slot code in
+`macho_map.c` and `binder.c` are written fresh (not copied from Darling's loader).
+
+Findings (checked by `tests/mldr-macos/ppcguest/run.sh`):
+- Route to a bound ppc guest: the open ld64 emits `LC_DYLD_INFO_ONLY` (compressed rebase and bind) for ppc when run with
+  `-macosx_version_min 10.6`, so the existing opcode binder was generalized (32-bit big-endian slots, 12-byte nlist,
+  pointer-scaled skips) and no classic relocation binder was written. At 10.5 and below ld64 emits the classic format
+  (relocations, indirect symbol table, `__picsymbolstub1`), which this binder does not read.
+- Limit: at 10.6 or later the same ld64 aborts (assertion in its ppc stub pass) as soon as an image calls an imported function
+  by name, because ppc has no compressed-info stubs. Data-pointer imports work, so guests here reach libSystem through
+  bound pointer slots (`sys_ppc.h`). A stock classic ppc binary (stubs, lazy binding) needs the classic binder; it is not built.
+- QUIRK (marked in `macho_map.c` and `binder.c`): this ld64 writes rebase and bind streams without the final DONE opcode; the
+  stream size ends them, accepted on the ppc row only after an action opcode (stricter than the i386 rebase-only rule). A ppc stream cut exactly at an action boundary is accepted and can only damage the guest itself (no host effect); the pinned counterpart of the i386 `io_cut8` and `io_cut4` is `bind_size_15` in `tests/mldr-macos/ppcguest/run.sh` (the guest then dies on its unbound imports). Pinned by `tests/mldr-macos/ppcguest/run.sh` (the dylib's rebase stream) and a mutation probe.
+- ld64 for ppc has no tapi here, so the guests link against our dylib itself, not a `.tbd` stand-in; our dylib has no
+  dependency, so no load command needs stripping. Apple's `otool` misreads ppc dylibs; `machofacts.py` and the cctools
+  `nm` and `dyldinfo` are used instead.
+- Layout: guests link with a 16K `__PAGEZERO` so the first 16K host page of the window stays unmapped and a null
+  dereference faults; the dylib slides to 2 GiB. Segments are 4K aligned and go through gmem. Loads and stores by the
+  engine are unchecked (as for x86_64): only syscalls consult the gmem table, and this is a compatibility layer, not a sandbox.
+- Harness surface (`ppcg_host.c`): exit, read, write, open, close, getpid, lseek, mmap (anonymous and private files, no
+  MAP_FIXED, no MAP_SHARED), munmap, mprotect, select as a pure timeout. Everything else, and exit status 70 or above 255,
+  exits 70. The nanosleep carrier and the lseek/mmap register pairs (r3:r4 result, r8:r9 offset) are our own contract
+  with the stub file; there is no ppc host here to compare against, so a differential run is not possible.

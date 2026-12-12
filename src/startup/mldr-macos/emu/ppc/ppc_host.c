@@ -9,6 +9,7 @@
  * of the process cannot hold the guest as it does for Darling on Linux). */
 #include <errno.h>
 #include <fcntl.h>
+#include <mach/mach.h>
 #include <mach/mach_time.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -165,6 +166,10 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 		}
 		return EMU_PPC_CONTINUE;
 	}
+	case (uint32_t)-28: /* Prototype: mach_task_self_trap. Mach traps take a negative r0 and do not skip. */
+		cpu->gpr[3] = mach_task_self();
+		fprintf(stderr, "ppc_host: mach trap -28 -> 0x%x\n", cpu->gpr[3]);
+		return EMU_PPC_CONTINUE;
 	default:
 		die("unsupported guest syscall %u at pc 0x%08x", no, cpu->pc - 4);
 	}
