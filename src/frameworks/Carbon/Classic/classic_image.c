@@ -98,7 +98,7 @@ enum classic_status classic_build_image(const struct classic_host *host, const s
 		return err->status;
 	/* 24 address bits before the 68020, and for an application that is not 32-bit clean on a later one */
 	out->address_limit = out->addr24 ? 1ull << 24 : 1ull << 32;
-	if (out->addr24 && host->low)
+	if (host->low)  /* the guest memory of a 32-bit application is low too: the address space of the Macs of its time, see classic_launch.c */
 		host->low(host->ctx);
 	if (classic_map(host, out->address_limit, CLASSIC_LOWMEM_SIZE, &out->lowmem, err) || classic_build_traps(host, opt->model, out, err)
 		|| classic_build_world(host, opt, &code0, out, err))
