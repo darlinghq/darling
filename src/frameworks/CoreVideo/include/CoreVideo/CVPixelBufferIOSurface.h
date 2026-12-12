@@ -40,6 +40,8 @@ CV_EXPORT IOSurfaceRef CV_NULLABLE CVPixelBufferGetIOSurface(CVPixelBufferRef pi
 CV_EXPORT CVReturn CVPixelBufferCreateWithIOSurface(CFAllocatorRef CV_NULLABLE allocator, IOSurfaceRef surface,
 	CFDictionaryRef CV_NULLABLE pixelBufferAttributes, CVPixelBufferRef CV_NULLABLE * CV_NONNULL pixelBufferOut);
 
+extern const CFStringRef kCVPixelBufferIOSurfaceCoreAnimationCompatibilityKey;
+
 __END_DECLS
 
 #endif
