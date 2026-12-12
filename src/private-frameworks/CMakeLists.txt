@@ -30,6 +30,7 @@ endif()
 if (COMPONENT_dev_gui_common)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "cli_dev_gui_common")
 
+	darling_add_unit(pfw-CoreSVG CoreSVG)
 	darling_add_unit(pfw-DebugSymbols DebugSymbols)
 	darling_add_unit(pfw-IconFoundation IconFoundation)
 	darling_add_unit(pfw-iLifeMediaBrowser iLifeMediaBrowser)

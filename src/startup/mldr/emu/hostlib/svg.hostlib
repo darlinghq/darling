@@ -1,0 +1,8 @@
+# The host librsvg adapter. Its format is fixed RGBA bytes, even on big-endian guests.
+library svg
+soname libdarling-svg.so
+cflags -I../../host-svg
+include <darling-native-svg.h>
+
+fn darling_svg_destroy 1:release
+fn darling_svg_dimensions 2:out
