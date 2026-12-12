@@ -13,7 +13,7 @@
  *     value. Entries are sorted by key, comparing the UTF-8 bytes;
  *   - an array is a SEQUENCE, a string a UTF8String, a boolean a BOOLEAN (0xff for true) and an
  *     integer an INTEGER with the shortest two's complement form.
- * Reals, dates and data values have no encoding.
+ * Dates and data values have no encoding. Dictionary keys must be nonempty.
  *
  * The tree below is a plain description of a property list, so the encoder can be tested without
  * CoreFoundation; entitlements-plist.c builds it from a CFPropertyList.
@@ -54,7 +54,7 @@ struct ent_member {
 /*
  * Encodes @p root, which has to be a dictionary, into a new malloc'ed buffer. Returns 0 on success.
  * On failure it returns -1 and sets *@p error to a static message (the root is not a dictionary, a
- * duplicate key, a tree that is too deep, or out of memory).
+ * duplicate or empty key, a tree that is too deep, or out of memory).
  */
 int ent_der_encode(const struct ent_value* root, uint8_t** der, size_t* der_length, const char** error);
 
