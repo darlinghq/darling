@@ -93,6 +93,13 @@ echo "== helper table unit test (host)"
 unit() { clang -arch arm64 -O1 -Wno-everything "$1" -o "$2" && "$2"; }
 unit "$HERE/lazy_unit.c" "$D/lazy_unit" || { echo "FAIL: unit test"; exit 1; }
 echo "ok: heap (huge requests fail), dlerror buffer, pthread keys, vm_alloc, mmap, isLaunchdOwned, cxa_finalize by dso and by range, finalize order, each called through the table"
+binder_unit() { # libsystem.s outdir: cut the binder block out, link it with lazy_binder.c, run it
+	mkdir -p "$2"
+	sed -n '/^\.globl dyld_stub_binder$/,/^\tbr x17$/p' "$1" > "$2/binder.s"
+	[ -s "$2/binder.s" ] && clang -arch arm64 -Wno-everything "$HERE/lazy_binder.c" "$2/binder.s" -o "$2/lazy_binder" && "$2/lazy_binder"
+}
+binder_unit "$LS/libsystem.s" "$D/bu" > "$D/bu.log" 2>&1 || { echo "FAIL: binder unit test"; cat "$D/bu.log"; exit 1; }
+echo "ok: the binder alone restores x0-x8 and q0-q7 after a resolver that clobbers them, and jumps to the target with sp restored"
 echo "== mutation probes (each breaks one piece of libSystem and the suite must notice)"
 check_all "$R" || die "the unmutated suite fails"
 mutate() { # name file sed-expression: a libSystem built from a mutated copy, run against the same guests
@@ -103,6 +110,10 @@ mutate() { # name file sed-expression: a libSystem built from a mutated copy, ru
 	cp "$M/src/$file" "$M/src/$file.orig"
 	sed -i '' -e "$expr" "$M/src/$file"
 	cmp -s "$M/src/$file" "$M/src/$file.orig" && { echo "FAIL: mutation $name changed nothing"; exit 1; }
+	if [ "${4:-}" = binder ]; then
+		if binder_unit "$M/src/libsystem.s" "$M/b" > "$D/mut/$name.log" 2>&1; then echo "FAIL: mutation '$name' survived the binder unit test"; exit 1; fi
+		echo "ok: mutation '$name' is caught by the binder unit test ($(tail -1 "$D/mut/$name.log"))"; return
+	fi
 	"$M/src/build.sh" "$M/src" "$M/out"
 	cp "$M/out/libSystem.B.dylib" "$M/root/usr/lib/"
 	mkdir -p "$M/root/app"; cp -R "$R/app/." "$M/root/app/"
@@ -117,13 +128,17 @@ mutate() { # name file sed-expression: a libSystem built from a mutated copy, ru
 	echo "ok: mutation '$name' is caught ($(head -1 "$D/mut/$name.log"))"
 }
 mkdir -p "$D/mut"
-mutate binder_x1 libsystem.s 's/^\tldp x0, x1, \[sp, #0\]$/\tldp x0, x2, [sp, #0]/'
-mutate binder_args_swapped libsystem.s 's/^\tldr x0, \[x29, #24\]$/\tldr x0, [x29, #16]/'
-mutate binder_result libsystem.s 's/^\tmov x16, x0$/\tmov x16, x1/'
+mutate binder_x1 libsystem.s 's/^\tldp x0, x1, \[sp, #144\]$/\tldp x0, x2, [sp, #144]/'
+mutate binder_args_swapped libsystem.s 's/^\tldp x1, x0, \[sp, #224\]$/\tldp x0, x1, [sp, #224]/'
+mutate binder_result libsystem.s 's/^\tmov x17, x0$/\tmov x17, x1/'
 mutate binder_q_not_saved libsystem.s '/^\tstp q[0-7], q[0-7], /d'
-mutate binder_q3 libsystem.s 's/^\tldp q2, q3, \[sp, #112\]$/\tldp q2, q3, [sp, #144]/'
-mutate binder_x8 libsystem.s 's/^\tldr x8, \[sp, #64\]$/\tldr x8, [sp, #72]/'
-mutate binder_pop libsystem.s 's/^\tadd sp, sp, #16$/\tadd sp, sp, #0/'
+mutate binder_q3 libsystem.s 's/^\tldp q2, q3, \[sp, #48\]$/\tldp q2, q3, [sp, #80]/'
+mutate binder_x8 libsystem.s 's/^\tldr x8, \[sp, #208\]$/\tldr x8, [sp, #200]/'
+mutate binder_pop libsystem.s 's/^\tadd sp, sp, #240$/\tadd sp, sp, #224/'
+mutate binder_q23_not_restored libsystem.s '/^\tldp q2, q3, /d' binder
+mutate binder_q_not_restored libsystem.s '/^\tldp q[0-7], q[0-7], /d' binder
+mutate binder_x8_not_restored libsystem.s '/^\tldr x8, /d' binder
+mutate binder_x_not_restored libsystem.s '/^\tldp x[0-7], x[0-7], \[sp, #1[4-9]/d' binder
 mutate no_register libsystem_dyld.c 's/^\treg(&helpers);$/\t(void)reg;/'
 mutate atexit_fifo libsystem_dyld.c 's/h->next = handlers;$/h->next = 0; { struct handler **t = \&handlers; while (*t) t = \&(*t)->next; *t = h; return 0; }/'
 mutate glue_skips_exit libsystem_dyld.c 's/helpers.start_glue = (void \*)exit;/helpers.start_glue = (void *)_exit;/'
@@ -133,11 +148,11 @@ mutate malloc_wraps libsystem_malloc.c 's/^\tif (n > (size_t)1 << 62).*$/\t(void
 mutate malloc_misaligned libsystem_malloc.c 's/\*rounded = (need + 15) \& ~(size_t)15;/*rounded = (need + 7) \& ~(size_t)7;/' unit
 mutate cxa_finalize_helper libsystem_dyld.c 's/helpers.cxa_finalize = __cxa_finalize;/helpers.cxa_finalize = 0;/' unit
 mutate finalize_ranges_ignored libsystem_dyld.c 's/^\trun_handlers(match_range, &rs);$/\t(void)rs;/' unit
-mutate binder_q0_as_d libsystem.s 's/^\tldp q0, q1, \[sp, #80\]$/\tldr q0, [sp, #80]\
-\tldr d1, [sp, #96]/'
-mutate binder_q3_as_d libsystem.s 's/^\tldp q2, q3, \[sp, #112\]$/\tldr q2, [sp, #112]\
-\tldr d3, [sp, #128]/'
-mutate binder_q7_as_d libsystem.s 's/^\tldp q6, q7, \[sp, #176\]$/\tldr q6, [sp, #176]\
-\tldr d7, [sp, #192]/'
+mutate binder_q0_as_d libsystem.s 's/^\tldp q0, q1, \[sp, #16\]$/\tldr q0, [sp, #16]\
+\tldr d1, [sp, #32]/'
+mutate binder_q3_as_d libsystem.s 's/^\tldp q2, q3, \[sp, #48\]$/\tldr q2, [sp, #48]\
+\tldr d3, [sp, #64]/'
+mutate binder_q7_as_d libsystem.s 's/^\tldp q6, q7, \[sp, #112\]$/\tldr q6, [sp, #112]\
+\tldr d7, [sp, #128]/'
 mutate no_slot libsystem_dyld.c 's/section("__DATA,__dyld")/section("__DATA,__dyl")/'
 echo "lazy PASS"

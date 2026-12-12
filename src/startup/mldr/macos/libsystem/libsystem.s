@@ -201,42 +201,42 @@ Lnsec_bad:
 	b Lseterr
 
 // Lazy binding entry. The stub helper left the lazy-info offset at [sp] and the image cache at [sp+8].
-// All argument and indirect-result registers (x0-x8, the whole of q0-q7) survive; the target is tail-jumped to.
+// One 224-byte frame: fp/lr record, then q0-q7, then x0-x8. A null libsystem_fast_stub_entry faults here.
 .globl dyld_stub_binder
 .p2align 2
 dyld_stub_binder:
-	stp x29, x30, [sp, #-16]!
+	sub sp, sp, #224
+	stp x29, x30, [sp]
 	mov x29, sp
-	sub sp, sp, #208
-	stp x0, x1, [sp, #0]
-	stp x2, x3, [sp, #16]
-	stp x4, x5, [sp, #32]
-	stp x6, x7, [sp, #48]
-	str x8, [sp, #64]
-	stp q0, q1, [sp, #80]
-	stp q2, q3, [sp, #112]
-	stp q4, q5, [sp, #144]
-	stp q6, q7, [sp, #176]
-	ldr x1, [x29, #16]
-	ldr x0, [x29, #24]
-	adrp x9, _libsystem_fast_stub_entry@PAGE
-	ldr x9, [x9, _libsystem_fast_stub_entry@PAGEOFF]
-	blr x9
-	mov x16, x0
-	ldp q6, q7, [sp, #176]
-	ldp q4, q5, [sp, #144]
-	ldp q2, q3, [sp, #112]
-	ldp q0, q1, [sp, #80]
-	ldr x8, [sp, #64]
-	ldp x6, x7, [sp, #48]
-	ldp x4, x5, [sp, #32]
-	ldp x2, x3, [sp, #16]
-	ldp x0, x1, [sp, #0]
-	add sp, sp, #208
-	ldp x29, x30, [sp], #16
-	add sp, sp, #16
-	br x16
+	str x8, [sp, #208]
+	stp x0, x1, [sp, #144]
+	stp x2, x3, [sp, #160]
+	stp x4, x5, [sp, #176]
+	stp x6, x7, [sp, #192]
+	stp q0, q1, [sp, #16]
+	stp q2, q3, [sp, #48]
+	stp q4, q5, [sp, #80]
+	stp q6, q7, [sp, #112]
+	ldp x1, x0, [sp, #224]
+	adrp x10, _libsystem_fast_stub_entry@PAGE
+	ldr x10, [x10, _libsystem_fast_stub_entry@PAGEOFF]
+	blr x10
+	mov x17, x0
+	ldp q0, q1, [sp, #16]
+	ldp q2, q3, [sp, #48]
+	ldp q4, q5, [sp, #80]
+	ldp q6, q7, [sp, #112]
+	ldp x0, x1, [sp, #144]
+	ldp x2, x3, [sp, #160]
+	ldp x4, x5, [sp, #176]
+	ldp x6, x7, [sp, #192]
+	ldr x8, [sp, #208]
+	ldp x29, x30, [sp]
+	add sp, sp, #240
+	br x17
 
+// ___chkstk_darwin: the compiler's stack probe for frames over 4 KiB. x9 is the frame size; touch each page below sp down to
+// sp - x9 in order (a guard page is hit by the first untouched page), clobbering only x16 and x17.
 .globl ___chkstk_darwin
 .p2align 2
 ___chkstk_darwin:

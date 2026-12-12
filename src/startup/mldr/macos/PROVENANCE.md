@@ -454,24 +454,37 @@ named above (read only). Behaviour was checked by black-box runs of our own gues
 
 ## Clean-room dyld_stub_binder (2026-12-12)
 
-`dyld_stub_binder` in `libsystem/libsystem.s` (arm64) was rewritten by an agent that had not read any APSL-2.0 dyld source
-(no `dyld_stub_binder.S`, no fetched dyld tree, no `rt/` stub) and had not opened the previous binder or its history. The previous
-implementation, whose instruction order matched an APSL file, is removed; nothing of it remains in the tree.
+`dyld_stub_binder` in `libsystem/libsystem.s` (arm64) was rewritten by an agent that had read no APSL-2.0 dyld source (no
+`dyld_stub_binder.S`, no fetched dyld tree, no `rt/` stub) and had not opened the previous binder's instructions or its history.
+The previous implementation, whose instruction order matched an APSL file, is removed from the tree (it stays in git history).
 
-Inputs used, and only these:
+**Exposure, stated plainly.** While locating the binder the author saw the first 12 characters of two leading comment lines of the
+previous binder and, in one later `sed` view, the first 50 characters of the same two lines; no instruction text. It also read
+`nm` output of our own `libsystem_dyld.o` to learn the data symbol `libsystem_fast_stub_entry`. This is not a fully blind rewrite.
 
-- The Mach-O lazy-binding layout as publicly documented: `__DATA,__la_symbol_ptr`, `__TEXT,__stub_helper`, the helper pushing a
-  (offset, cache) pair and entering the binder, the binder returning the target by tail jump with the argument registers intact.
-- AAPCS64: x0-x7 and q0-q7 carry arguments, x8 carries the indirect result address, x16/x17 are scratch, sp is 16-byte aligned,
-  the frame record is (x29, x30). The save frame is therefore 208 bytes: x0-x8 in 72 bytes (rounded to 80) and q0-q7 in 128.
-- The SDK headers `mach-o/loader.h` and `mach-o/dyld.h`, and this repo's own libSystem code outside the binder: the pointer
-  `libsystem_fast_stub_entry` (name taken from `nm` of our own `libsystem_dyld.o`) that libsystem fills with dyld's entry,
-  and the existing `lazy.sh` guests, whose observable contract is that lazy calls into libSystem and into a dylib work.
-- Black-box runs of our own guests: which stack slot holds the offset and which the cache was settled by running, since the
-  swapped-argument mutation in `lazy.sh` fails. No disassembly was used.
+**Resemblance finding.** The first version of this rewrite (commit 4bdac53c0) was reviewed against the previous binder and found
+identical to it in slot map, 208-byte frame, prologue sequence and result handling, with only cosmetic differences, i.e. closer to
+the previous binder than to the APSL block (the author had not seen either; the ABI constrains the shape strongly). The second
+version changed every unforced choice below. Independence therefore rests on the author's inputs, not on the code looking different.
 
-Not used: any Apple or Darling dyld source, any Apple binary or disassembly, the old binder.
+ABI-forced (the same in any correct binder): x0-x7 and x8 and the whole of q0-q7 are saved and restored around the call; sp stays
+16-byte aligned; the lr must be saved across the call; the stub helper's pushed pair sits at [sp] (offset) and [sp+8] (cache) on
+entry; the target is reached by an indirect branch through a scratch register (x16 or x17) after the 16-byte pair is dropped.
 
-Probes: `lazy.sh` guests pass all of x0-x8 and q0-q7 (full 128-bit lanes) through a lazy call; its mutations (arguments swapped,
-result register, q-registers not saved, restored as d registers, x1, x8, stack pop) must each fail the suite.
-The x86_64 and i386 `dyld_stub_binder` stubs are untouched by this change (they were not opened, see the review note).
+The author's own choices (second version): a single `sub sp, sp, #224` frame instead of a pre-pushed fp/lr pair; the fp/lr record at
+the bottom, then q0-q7 at 16, then x0-x7 at 144 and x8 at 208; stores in x8, x, q order and loads in q, x order; the pair read with one
+`ldp x1, x0, [sp, #224]` from sp (no frame-pointer-relative loads); the resolver pointer in x10; the result held in x17; one
+`add sp, sp, #240` dropping the frame and the pair together. A null `libsystem_fast_stub_entry` now faults in the `blr` (it is not guarded).
+arm64e and pointer authentication are not supported by this binder or by this libSystem.
+
+Inputs used, and only these: the Mach-O lazy-binding layout as publicly documented (`__DATA,__la_symbol_ptr`,
+`__TEXT,__stub_helper`, the helper pushing an (offset, cache) pair and entering the binder, the binder tail-jumping to the target);
+AAPCS64 (x0-x7 and q0-q7 carry arguments, x8 the indirect result, x16/x17 scratch, 16-byte sp, frame record (x29, x30)); the SDK
+headers `mach-o/loader.h` and `mach-o/dyld.h`; this repo's own libSystem outside the binder; black-box runs of our own guests (which
+slot holds the offset and which the cache was settled by running: the swapped-argument mutation fails). No Apple binary or
+disassembly, no Darling dyld source.
+
+Probes: `lazy.sh` guests pass x0-x8 and full 128-bit q0-q7 through a lazy call; `lazy_binder.c` calls the binder directly after a
+resolver stub that clobbers x0-x17 and q0-q7 and checks every register, sp and the jump to the target. Mutations that must fail:
+arguments swapped, result register, q not saved, q or x8 or x not restored (including q2/q3 only), restored as d registers, x1, x8, pop.
+The x86_64 and i386 `dyld_stub_binder` stubs are untouched by this change; the author did not open them.
