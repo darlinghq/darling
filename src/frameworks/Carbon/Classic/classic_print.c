@@ -505,8 +505,10 @@ uint8_t classic_pr_Validate(void *hPrint)
 	copies = (int16_t)classic_get16(rec + TP_JOB + JOB_COPIES);
 	if (first < 1)
 		first = 1;
-	if (last < first)
+	if (last < first || last > PAGE_ALL)
 		last = PAGE_ALL;
+	if (rec[TP_JOB + JOB_FROM_USR] > 1)
+		rec[TP_JOB + JOB_FROM_USR] = 0;
 	if (copies < 1)
 		copies = 1;
 	classic_put16(rec + TP_JOB + JOB_FST, (uint16_t)first);
@@ -553,10 +555,11 @@ static void *settings_from_record(const uint8_t *rec)
 		PMCopyPrintSettings(st.settings, settings);
 	else
 		PMSessionDefaultPrintSettings(st.session, settings);
-	PMSetCopies(settings, copies > 0 ? copies : 1u, 0);
-	if (rec[TP_JOB + JOB_FROM_USR] != 0) {
-		PMSetFirstPage(settings, first > 0 ? first : 1u, 0);
-		PMSetLastPage(settings, last > 0 && last < PAGE_ALL ? last : (uint32_t)INT_MAX, 0);
+	/* a record that was not made by PrintDefault (one from a document) may hold anything in its job: only a sensible job is shown */
+	PMSetCopies(settings, copies > 0 && copies <= 999 ? copies : 1u, 0);
+	if (rec[TP_JOB + JOB_FROM_USR] == 1 && first >= 1 && first <= last && last <= PAGE_ALL) {
+		PMSetFirstPage(settings, first, 0);
+		PMSetLastPage(settings, last < PAGE_ALL ? last : (uint32_t)INT_MAX, 0);
 	}
 	return settings;
 }
