@@ -308,6 +308,8 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "SetA5", cfm_tb_return_zero },
 	{ "InterfaceLib", "SetCurrentA5", cfm_tb_return_zero },
 	{ "InterfaceLib", "FlushFonts", cfm_tb_return_zero },
+	/* SystemEvent (Desk Manager): there are no desk accessories, so no event is one's; FALSE is 0 */
+	{ "InterfaceLib", "SystemEvent", cfm_tb_return_zero },
 	{ "InterfaceLib", "LMSetMBarHeight", cfm_tb_lm_set_mbar_height },
 	{ "InterfaceLib", "LMGetSysEvtMask", cfm_tb_lm_get_sys_evt_mask },
 	{ "InterfaceLib", "LMSetSysEvtMask", cfm_tb_lm_set_sys_evt_mask },
