@@ -13,6 +13,7 @@
 #include "classic_run.h"
 #include "classic_init.h"
 #include "classic_menus.h"
+#include "classic_print.h"
 #include "classic_scrap.h"
 #include "classic_qd_carbon.h"
 #include "classic_windows.h"
@@ -409,6 +410,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	l->mirror.screen_after = classic_screen_after;
 	classic_menus_bind(&l->env, l->img.lowmem.host);
 	classic_scrap_bind(l->img.lowmem.host);
+	classic_print_bind(l->img.lowmem.host);
 	classic_init_bind(&l->qd, l->img.a5, l->img.lowmem.host);
 	classic_windows_bind(&l->env, l->img.lowmem.host);
 #endif

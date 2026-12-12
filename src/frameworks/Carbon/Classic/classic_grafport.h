@@ -71,7 +71,8 @@ struct classic_qd_rgb { uint16_t red, green, blue; };
 /* Seam to Darling's QuickDraw (ppc slice) or a mock in host tests. */
 struct classic_qd_host {
 	void *ctx;
-	void *(*new_port)(void *ctx, struct classic_qd_rect *initial_bounds);
+	/* is_color: the port of OpenCPort (a pixel map of the screen's depth) rather than that of OpenPort (a 1-bit BitMap) */
+	void *(*new_port)(void *ctx, struct classic_qd_rect *initial_bounds, int is_color);
 	void (*dispose_port)(void *ctx, void *port);
 	void (*set_port)(void *ctx, void *port);
 	void *(*get_port)(void *ctx);

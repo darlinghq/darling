@@ -21,6 +21,8 @@
 #define LAUNCHSERVICES NESTED("CoreServices", "LaunchServices")
 #define OSSERVICES NESTED("CoreServices", "OSServices")
 #define COREFOUNDATION FRAMEWORKS "CoreFoundation.framework/Versions/A/CoreFoundation"
+#define PRINTCORE FRAMEWORKS "ApplicationServices.framework/Versions/A/Frameworks/PrintCore.framework/Versions/A/PrintCore"
+#define PRINT NESTED("Carbon", "Print")
 #define QUICKTIME FRAMEWORKS "QuickTime.framework/Versions/A/QuickTime"
 
 #define GROUP(images) { images, sizeof images / sizeof images[0] }
@@ -41,6 +43,9 @@ static const char *const ats_images[] = { ATS };
 static const char *const opentransport_images[] = { OSSERVICES };
 static const char *const navigation_images[] = { NAVIGATIONSERVICES };
 /* The ppc slice of QuickTime has the graphics importers; a QuickTime call it does not have is a missing symbol */
+/* The Carbon Printing Manager, which the classic layer's Printing Manager (classic_print.c) calls; no CFM library of a program has this name. Kept apart
+   from the toolbox so that a name missing from it does not load the print frameworks (and the Foundation they need). */
+static const char *const printing_images[] = { PRINTCORE, PRINT };
 static const char *const quicktime_images[] = { QUICKTIME };
 
 static const struct cfm_library_group libc = GROUP(libc_images);
@@ -51,6 +56,7 @@ static const struct cfm_library_group hiservices = GROUP(hiservices_images);
 static const struct cfm_library_group ats = GROUP(ats_images);
 static const struct cfm_library_group opentransport = GROUP(opentransport_images);
 static const struct cfm_library_group navigation = GROUP(navigation_images);
+static const struct cfm_library_group printing = GROUP(printing_images);
 static const struct cfm_library_group quicktime = GROUP(quicktime_images);
 
 /* NameRegistryLib, InputSprocketLib, DisplayLib and the Internet Config library have no
@@ -82,6 +88,7 @@ static const struct { const char *name; const struct cfm_library_group *group; }
 	/* The Open Transport calls of a Carbon program, imported from CarbonLib under this name of their own (GUESS L6) */
 	{ "Apple;Carbon;Networking", &opentransport },
 	{ "NavigationLib", &navigation },
+	{ "Darling;Printing", &printing },
 	/* QuickTime, and the QuickTime calls of a Carbon program, which it imports from CarbonLib under a name of their own */
 	{ "QuickTimeLib", &quicktime },
 	{ "Apple;Carbon;Multimedia", &quicktime },

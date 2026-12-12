@@ -367,3 +367,17 @@ cfm_native_fn cfm_native_find_in_toolbox(void *ctx, const char *name)
 			return (cfm_native_fn)(uintptr_t)address;
 	return NULL;
 }
+
+/* The Carbon Printing Manager's calls (PrintCore and Print), which only the classic layer's Printing Manager asks for */
+cfm_native_fn cfm_native_find_in_printing(void *ctx, const char *name)
+{
+	const struct cfm_host *host = ctx;
+	const struct cfm_library_group *group = cfm_library_group("Darling;Printing");
+	unsigned i;
+	uint32_t address;
+
+	for (i = 0; group != NULL && i < group->image_count; i++)
+		if (host->lookup(host->ctx, group->images[i], name, &address))
+			return (cfm_native_fn)(uintptr_t)address;
+	return NULL;
+}
