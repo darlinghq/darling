@@ -2164,10 +2164,19 @@ void fillRootFSSpec(FSSpec* spec)
 	memcpy(spec->name + 1, kBootVolumeName, length);
 }
 
+// The name of an FSSpec may be a partial path (with colons) relative to parID, and a spec with parID 0 names an item of the default
+// directory (a program may fill an FSSpec in itself: zero volume and directory, a name or a partial path). Observed on macOS 10.14.4 i386
+// (tier 2): a spec made by FSMakeFSSpec for a directory, with its name replaced by ":Top:Sub:DATA.txt" (Top being that directory), opens the
+// file through FSpOpenDF; a spec of volume 0 and parID 0 with the name "Python" or ":Python" opens that item of the default directory, and
+// ":MacOS:Python" (a folder that is not in it) gives dirNFErr.
+// Test: tests/src/fsspec_partial_paths.c
 bool fsSpecPath(const FSSpec* spec, std::string& path)
 {
 	bool ok;
 
+	if (spec && spec->parID != fsRtParID && spec->name[0] > 0 && spec->name[0] <= sizeof(spec->name) - 1 && spec->name[1] != '/'
+		&& (spec->parID == 0 || memchr(spec->name + 1, ':', spec->name[0]) != nullptr))
+		return hfsPath(spec->vRefNum, spec->parID, spec->name, path) == noErr;
 	if (!spec || spec->name[0] == 0 || spec->name[0] > sizeof(spec->name) - 1)
 		return false;
 	if (spec->parID == fsRtParID)
@@ -2433,7 +2442,14 @@ static OSErr openForkOfSpec(const FSSpec* spec, bool resourceFork, SInt8 permiss
 		return fnfErr;
 	OSStatus status = fsRefOfItem((const uint8_t*) path.c_str(), &ref, nullptr);
 	if (status != noErr)
+	{
+		// a folder of a partial path that is not there is dirNFErr (observed on macOS 10.14.4 i386: tests/src/fsspec_partial_paths.c)
+		struct stat parent;
+		size_t slash = path.find_last_of('/');
+		if (status == fnfErr && slash != std::string::npos && slash > 0 && ::stat(path.substr(0, slash).c_str(), &parent) != 0)
+			return dirNFErr;
 		return (OSErr) status;
+	}
 	if (resourceFork)
 		FSGetResourceForkName(&forkName);
 	else
