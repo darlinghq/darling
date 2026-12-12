@@ -464,6 +464,33 @@ PBDirCreateSync	darling		fn=classic_PBDirCreateSync ptrs=ioNamePtr
 PBCatMoveSync	darling		fn=classic_PBCatMoveSync ptrs=ioNamePtr,ioNewName
 PBHOpenDFSync	darling		fn=classic_PBHOpenDFSync ptrs=ioNamePtr,ioBuffer
 PBGetFCBInfoSync	darling		ptrs=ioNamePtr
+# The asynchronous forms of the File Manager's calls: the synchronous call is made at once and the completion routine is called before the trap returns (classic_files.c)
+PBReadAsync	darling		fn=classic_PBReadAsync ptrs=ioNamePtr,ioBuffer
+PBWriteAsync	darling		fn=classic_PBWriteAsync ptrs=ioNamePtr,ioBuffer
+PBCloseAsync	darling		fn=classic_PBCloseAsync ptrs=ioNamePtr
+PBSetFPosAsync	darling		fn=classic_PBSetFPosAsync ptrs=ioNamePtr
+PBGetFPosAsync	darling		fn=classic_PBGetFPosAsync ptrs=ioNamePtr
+PBGetEOFAsync	darling		fn=classic_PBGetEOFAsync ptrs=ioNamePtr
+PBSetEOFAsync	darling		fn=classic_PBSetEOFAsync ptrs=ioNamePtr
+PBAllocateAsync	darling		fn=classic_PBAllocateAsync ptrs=ioNamePtr
+PBFlushFileAsync	darling		fn=classic_PBFlushFileAsync ptrs=ioNamePtr
+PBOpenAsync	darling		fn=classic_PBOpenAsync ptrs=ioNamePtr,ioBuffer
+PBOpenRFAsync	darling		fn=classic_PBOpenRFAsync ptrs=ioNamePtr,ioBuffer
+PBCreateAsync	darling		fn=classic_PBCreateAsync ptrs=ioNamePtr
+PBDeleteAsync	darling		fn=classic_PBDeleteAsync ptrs=ioNamePtr
+PBGetFInfoAsync	darling		fn=classic_PBGetFInfoAsync ptrs=ioNamePtr
+PBSetFInfoAsync	darling		fn=classic_PBSetFInfoAsync ptrs=ioNamePtr
+PBRenameAsync	darling		fn=classic_PBRenameAsync ptrs=ioNamePtr,ioMisc
+PBHOpenAsync	darling		fn=classic_PBHOpenAsync ptrs=ioNamePtr,ioBuffer
+PBHOpenRFAsync	darling		fn=classic_PBHOpenRFAsync ptrs=ioNamePtr,ioBuffer
+PBHOpenDFAsync	darling		fn=classic_PBHOpenDFAsync ptrs=ioNamePtr,ioBuffer
+PBHGetFInfoAsync	darling		fn=classic_PBHGetFInfoAsync ptrs=ioNamePtr
+PBHSetFInfoAsync	darling		fn=classic_PBHSetFInfoAsync ptrs=ioNamePtr
+PBHCreateAsync	darling		fn=classic_PBHCreateAsync ptrs=ioNamePtr
+PBHDeleteAsync	darling		fn=classic_PBHDeleteAsync ptrs=ioNamePtr
+PBGetCatInfoAsync	darling		fn=classic_PBGetCatInfoAsync ptrs=ioNamePtr
+PBFlushVolAsync	darling		fn=classic_PBFlushVolAsync ptrs=ioNamePtr
+PBGetVInfoAsync	darling		fn=classic_PBGetVInfoAsync ptrs=ioNamePtr
 # The Event Manager's GetNextEvent, EventAvail and WaitNextEvent (HIToolbox ClassicEvents.c). The OS-queue calls and the polling calls of
 # classic_events.c go through the same Darling event queue (GetOSEvent is GetNextEvent restricted to the OS queue's events), so the two paths
 # see one stream of events. Carbon spells the event mask unsigned; sign=ok keeps its bits.
