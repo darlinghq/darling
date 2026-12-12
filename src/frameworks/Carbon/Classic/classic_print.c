@@ -99,6 +99,13 @@ CLASSIC_LATE(int32_t, PMSessionEndPageNoDialog, (void *session), (session))
 CLASSIC_LATE(int32_t, PMSessionGetCGGraphicsContext, (void *session, void **context), (session, context))
 /* QuickDraw's PortSize on the current port: its rectangle keeps its top left and takes the size */
 CLASSIC_LATE_VOID(PortSize, (int16_t width, int16_t height), (width, height))
+/* and its visible and clip regions, which OpenPort made for the size of a screen */
+CLASSIC_LATE_VOID(GetPort, (void **port), (port))
+CLASSIC_LATE(void *, NewRgn, (void), ())
+CLASSIC_LATE_VOID(RectRgn, (void *rgn, const int16_t *rect), (rgn, rect))
+CLASSIC_LATE_VOID(SetPortVisibleRegion, (void *port, void *rgn), (port, rgn))
+CLASSIC_LATE_VOID(DisposeRgn, (void *rgn), (rgn))
+CLASSIC_LATE_VOID(ClipRect, (const int16_t *rect), (rect))
 CLASSIC_LATE(void *, CFStringCreateWithCString, (void *allocator, const char *string, uint32_t encoding), (allocator, string, encoding))
 CLASSIC_LATE(void *, CFURLCreateFromFileSystemRepresentation, (void *allocator, const uint8_t *path, long length, uint8_t is_directory),
 	(allocator, path, length, is_directory))
@@ -157,6 +164,12 @@ int32_t PMSessionBeginPageNoDialog(void *session, void *format, const struct pm_
 int32_t PMSessionEndPageNoDialog(void *session);
 int32_t PMSessionGetCGGraphicsContext(void *session, void **context);
 void PortSize(int16_t width, int16_t height);
+void GetPort(void **port);
+void *NewRgn(void);
+void RectRgn(void *rgn, const int16_t *rect);
+void SetPortVisibleRegion(void *port, void *rgn);
+void DisposeRgn(void *rgn);
+void ClipRect(const int16_t *rect);
 void *CFStringCreateWithCString(void *allocator, const char *string, uint32_t encoding);
 void *CFURLCreateFromFileSystemRepresentation(void *allocator, const uint8_t *path, long length, uint8_t is_directory);
 void CFRelease(void *object);
@@ -755,6 +768,17 @@ void *classic_pr_OpenDoc(void *hPrint, void *port, void *io_buf)
 	classic_SetPort(st.port);
 	classic_SetPortBits(st.bitmap);
 	PortSize((int16_t)width, (int16_t)height);
+	{
+		void *carbon_port = NULL, *rgn = NewRgn();
+
+		GetPort(&carbon_port);
+		if (rgn != NULL) {
+			RectRgn(rgn, st.rect);
+			SetPortVisibleRegion(carbon_port, rgn);
+			DisposeRgn(rgn);
+		}
+		ClipRect(st.rect);
+	}
 	st.port[PORT_OUR_PTR] = st.port_owned;
 	st.port[PORT_OUR_BITS] = 1;
 	st.in_doc = 1;

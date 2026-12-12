@@ -217,6 +217,13 @@ void classic_SetPort(void *p) { (void)p; }
 void classic_SetPortBits(void *b) { bits_set++; bitmap_seen = b; }
 static int16_t port_w, port_h;
 void PortSize(int16_t w, int16_t h) { port_w = w; port_h = h; }
+static int vis_set, clip_set; static int16_t vis_rect[4], clip_rect[4], rgn_rect[4];
+void GetPort(void **p) { static int port; *p = &port; }
+void *NewRgn(void) { static int rgn; return &rgn; }
+void RectRgn(void *r, const int16_t *rect) { (void)r; memcpy(rgn_rect, rect, sizeof rgn_rect); }
+void SetPortVisibleRegion(void *p, void *r) { (void)p; (void)r; vis_set++; memcpy(vis_rect, rgn_rect, sizeof vis_rect); }
+void DisposeRgn(void *r) { (void)r; }
+void ClipRect(const int16_t *rect) { clip_set++; memcpy(clip_rect, rect, sizeof clip_rect); }
 void classic_ClosePort(void *p) { (void)p; port_closed++; }
 
 /* the record the program has: a handle to 120 bytes, in a low-memory block big enough for PrintErr */
@@ -343,6 +350,7 @@ int main(void)
 	CHECK("the document goes to the file the job names", begin_calls == 1 && document_open && begun.type == 2 && !strcmp(begun.url, "prt.pdf"));
 	CHECK("the document has the page format of the record (letter)", begun_format.paper == &letter);
 	CHECK("the port rectangle is the page rectangle: PortSize 576 by 734", port_w == 576 && port_h == 734);
+	CHECK("the visible and clip regions are the page rectangle (0,0,734,576)", vis_set == 1 && clip_set == 1 && vis_rect[2] == 734 && vis_rect[3] == 576 && clip_rect[2] == 734 && clip_rect[3] == 576);
 	CHECK("fOurPtr and fOurBits are set for a port the Printing Manager made", ((uint8_t *)port)[176] == 1 && ((uint8_t *)port)[177] == 1);
 	CHECK("a second PrOpenDoc fails with PrError set", classic_pr_OpenDoc(hprint, NULL, NULL) == NULL && classic_pr_Error() != 0);
 	classic_pr_SetError(0);
