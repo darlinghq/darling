@@ -77,7 +77,7 @@ static void open_port(void *port, int is_color)
 
 	if (!port || !cg_guest(gp->env, port))
 		return;
-	cp = gp->qd->new_port(gp->qd->ctx, &bounds);
+	cp = gp->qd->new_port(gp->qd->ctx, &bounds, is_color);
 	if (!cp)
 		return;
 	old = classic_grafport_find_shadow(gp, port);
