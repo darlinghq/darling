@@ -129,6 +129,148 @@ main:
 	move.l #SEL_PrClosePage,-(sp)
 	.word _PrGlue
 
+	| page 3: a vertical line and a BitMap of 592 by 16 pixels (rowBytes 74, which is not a multiple of 4: each row has one bit set at the column of its row number mod 8, the
+	| first row is all black) copied to the page at (100, 0) as the page is, a band of 576 pixels, which makes the position of every pixel known
+	move.l G_PORT(a5),-(sp)
+	clr.l -(sp)
+	move.l #SEL_PrOpenPage,-(sp)
+	.word _PrGlue
+	move.w #300,-(sp)
+	move.w #50,-(sp)
+	.word _MoveTo
+	move.w #300,-(sp)
+	move.w #150,-(sp)
+	.word _LineTo
+	lea G_PIXELS(a5),a0
+	moveq #0,d1
+1:	lea (a0),a1
+	moveq #36,d2
+3:	clr.w (a1)+
+	dbra d2,3b			| the 74 bytes of the row
+	move.w d1,d0
+	and.w #7,d0
+	move.b #0x80,d3
+	lsr.b d0,d3
+	move.b d3,(a0)
+	tst.w d1
+	bne 2f
+	lea (a0),a1
+	moveq #36,d2
+4:	move.w #-1,(a1)+
+	dbra d2,4b
+2:	add.w #74,a0
+	addq.w #1,d1
+	cmp.w #16,d1
+	blt 1b
+	lea G_PIXELS(a5),a0
+	move.l a0,G_BITMAP(a5)
+	move.w #74,G_BITMAP + 4(a5)
+	clr.w G_BITMAP + 6(a5)
+	clr.w G_BITMAP + 8(a5)
+	move.w #16,G_BITMAP + 10(a5)
+	move.w #592,G_BITMAP + 12(a5)
+	pea G_BITMAP(a5)
+	move.l G_PORT(a5),a0
+	lea 2(a0),a0			| the portBits of the printing port
+	move.l a0,-(sp)
+	pea rect_src(pc)
+	pea rect_dst(pc)
+	move.w #1,-(sp)			| srcOr
+	clr.l -(sp)
+	.word _CopyBits
+	move.l G_PORT(a5),-(sp)
+	move.l #SEL_PrClosePage,-(sp)
+	.word _PrGlue
+
+	| page 4: the same BitMap, its bounds at (50, 60) so that the source rectangle is in those coordinates, copied to (100, 200), and stretched to twice
+	| the size at (140, 200)
+	move.l G_PORT(a5),-(sp)
+	clr.l -(sp)
+	move.l #SEL_PrOpenPage,-(sp)
+	.word _PrGlue
+	move.w #50,G_BITMAP + 6(a5)
+	move.w #60,G_BITMAP + 8(a5)
+	move.w #66,G_BITMAP + 10(a5)
+	move.w #652,G_BITMAP + 12(a5)
+	pea G_BITMAP(a5)
+	move.l G_PORT(a5),a0
+	lea 2(a0),a0
+	move.l a0,-(sp)
+	pea rect_src2(pc)
+	pea rect_dst(pc)
+	move.w #1,-(sp)
+	clr.l -(sp)
+	.word _CopyBits
+	pea G_BITMAP(a5)
+	move.l G_PORT(a5),a0
+	lea 2(a0),a0
+	move.l a0,-(sp)
+	pea rect_src3(pc)
+	pea rect_dst2(pc)
+	move.w #1,-(sp)
+	clr.l -(sp)
+	.word _CopyBits
+	move.l G_PORT(a5),-(sp)
+	move.l #SEL_PrClosePage,-(sp)
+	.word _PrGlue
+
+	| page 5: a BitMap of 592 by 720 pixels (rowBytes 74) with a vertical line at column 100 and a diagonal, copied to the page in 24 bands of 30
+	| rows with srcOr, one CopyBits for each
+	move.l G_PORT(a5),-(sp)
+	clr.l -(sp)
+	move.l #SEL_PrOpenPage,-(sp)
+	.word _PrGlue
+	move.l #720 * 74,d0
+	.word _NewHandleClear
+	move.l a0,d0
+	beq 9f
+	move.l (a0),a2			| the pixels
+	move.l a2,G_BITMAP(a5)
+	move.w #74,G_BITMAP + 4(a5)
+	clr.w G_BITMAP + 6(a5)
+	clr.w G_BITMAP + 8(a5)
+	move.w #720,G_BITMAP + 10(a5)
+	move.w #592,G_BITMAP + 12(a5)
+	moveq #0,d1
+	lea (a2),a0
+5:	or.b #0x08,12(a0)		| column 100: byte 12, bit 4
+	cmp.w #576,d1
+	bge 6f
+	move.w d1,d0
+	lsr.w #3,d0
+	move.w d1,d2
+	and.w #7,d2
+	move.b #0x80,d3
+	lsr.b d2,d3
+	or.b d3,0(a0,d0.w)		| column d1 on row d1
+6:	add.w #74,a0
+	addq.w #1,d1
+	cmp.w #720,d1
+	blt 5b
+	moveq #0,d4			| the first row of the band
+7:	lea band(pc),a0
+	move.w d4,(a0)
+	clr.w 2(a0)
+	move.w d4,d0
+	add.w #30,d0
+	move.w d0,4(a0)
+	move.w #576,6(a0)
+	pea G_BITMAP(a5)
+	move.l G_PORT(a5),a1
+	lea 2(a1),a1
+	move.l a1,-(sp)
+	move.l a0,-(sp)
+	move.l a0,-(sp)
+	move.w #1,-(sp)
+	clr.l -(sp)
+	.word _CopyBits
+	add.w #30,d4
+	cmp.w #720,d4
+	blt 7b
+9:	move.l G_PORT(a5),-(sp)
+	move.l #SEL_PrClosePage,-(sp)
+	.word _PrGlue
+
 	| PrCloseDoc(port), PrClose
 	move.l G_PORT(a5),-(sp)
 	move.l #SEL_PrCloseDoc,-(sp)
@@ -205,6 +347,12 @@ set_name:
 rect1:		.word 10, 10, 60, 110
 rect2:		.word 20, 20, 120, 220
 rect3:		.word 600, 500, 630, 570
+band:		.word 0, 0, 0, 0
+rect_src:	.word 0, 0, 16, 576
+rect_dst:	.word 100, 0, 116, 576
+rect_src2:	.word 50, 60, 66, 636
+rect_src3:	.word 50, 60, 66, 348
+rect_dst2:	.word 140, 0, 172, 576
 file_name:	.byte 8
 	.ascii "PRT1.pdf"
 	.even

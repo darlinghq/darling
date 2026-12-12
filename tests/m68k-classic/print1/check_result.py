@@ -3,9 +3,9 @@
 # Copyright (C) 2026 Lubos Dolezel
 """Checks the result record and the document of the Printing Manager fixture (print1): usage check_result.py RESULT EXIT_STATUS PDF.
 The record is what PrError said after each call and the TPrint record that PrintDefault made (Inside Macintosh volume II, "The Printing
-Manager"); the PDF is the document of the two pages, which must be a PDF of two pages of the paper of the record with an image of the page
-each, 1-bit pages drawn as 8-bit gray: 7100 black pixels on page 1 (filled rectangles of 100 by 50 and 70 by 30, the second below line 342) and 596 on page 2 (the frame of a
-rectangle of 200 by 100). Prints PASS or FAIL lines and exits 0 or 1."""
+Manager"); the PDF is the document of the two pages, which must be a PDF of five pages of the paper of the record with an image of the page
+each, 1-bit pages drawn as 8-bit gray (one byte per pixel, as the image dictionary says): 7100 black pixels on page 1 (filled rectangles of 100 by 50 and 70 by 30, the second below line 342) and 596 on page 2 (the frame of a
+rectangle of 200 by 100); page 3 (a vertical line and a BitMap copied with CopyBits) and page 4 (the BitMap with other bounds, copied and stretched) are compared pixel by pixel. Prints PASS or FAIL lines and exits 0 or 1."""
 import re
 import struct
 import sys
@@ -67,9 +67,10 @@ if not pdf.startswith(b"%PDF"):
     bad.append("the document PRT1.pdf is missing or not a PDF (%d bytes)" % len(pdf))
 else:
     pages = len(re.findall(rb"/Type\s*/Page(?![a-zA-Z])", pdf))
-    if pages != 2:
-        bad.append("the PDF has %d pages, not 2" % pages)
+    if pages != 5:
+        bad.append("the PDF has %d pages, not 5" % pages)
     blacks = []
+    images = []
     for m in re.finditer(rb"stream\r?\n", pdf):
         start = m.end()
         end = pdf.find(b"endstream", start)
@@ -80,11 +81,47 @@ else:
                 body = zlib.decompress(body)
             except zlib.error:
                 pass
-            # the pixels are 8-bit gray; a writer that gives each pixel several equal bytes is read by the number of bytes per pixel
-            step = max(1, len(body) // (576 * 734))
+            # the pixels are 8-bit gray, one byte each, as the image dictionary (DeviceGray, 8 bits per component) says
+            step = 1
+            if len(body) != 576 * 734:
+                bad.append("an image of the PDF has %d bytes of pixels, not %d (576 by 734 of DeviceGray, 8 bits)" % (len(body), 576 * 734))
+            images.append((body, step))
             blacks.append(sum(1 for i in range(0, len(body) - step + 1, step) if body[i] == 0))
-    if blacks[:2] != [7100, 596]:
-        bad.append("the images of the pages have %s black pixels, not [7100, 596]" % blacks)
+    if blacks != [7100, 596, 691, 591 + 1212, 1295]:
+        bad.append("the images of the pages have %s black pixels, not [7100, 596, 691, 591 + 1212, 1295]" % blacks)
+    if len(images) >= 3:
+        # page 3 is checked pixel by pixel: a vertical line at x 300 from y 50 to 149, and a BitMap of 592 by 16 pixels (rowBytes 74) copied as a band of 576 pixels to (100, 0): its first row
+        # is black, and every other row has the one pixel of its row number mod 8
+        body, step = images[2]
+        got = set()
+        for i in range(0, len(body) - step + 1, step):
+            if body[i] == 0:
+                got.add(((i // step) % 576, (i // step) // 576))
+        want = {(300, y) for y in range(50, 151)} | {(x, 100) for x in range(576)} | {(r & 7, 100 + r) for r in range(1, 16)}
+        want4 = {(x, 100) for x in range(576)} | {(r & 7, 100 + r) for r in range(1, 16)}
+        for x in range(576):
+            want4 |= {(x, 140), (x, 141)}
+        for r in range(1, 16):
+            for dy in (0, 1):
+                for dx in (0, 1):
+                    want4.add((2 * (r & 7) + dx, 140 + 2 * r + dy))
+        if len(images) >= 4:
+            body4, step4 = images[3]
+            got4 = {((i // step4) % 576, (i // step4) // 576) for i in range(0, len(body4) - step4 + 1, step4) if body4[i] == 0}
+            if got4 != want4:
+                bad.append("page 4 (bounds at (50, 60), stretch to twice the size) differs from the drawing: %d pixels missing (such as %s), %d not drawn (such as %s)" %
+                           (len(want4 - got4), sorted(want4 - got4)[:6], len(got4 - want4), sorted(got4 - want4)[:6]))
+        if len(images) >= 5:
+            body5, step5 = images[4]
+            got5 = {((i // step5) % 576, (i // step5) // 576) for i in range(0, len(body5) - step5 + 1, step5) if body5[i] == 0}
+            want5 = {(100, y) for y in range(720)} | {(y, y) for y in range(576)}
+            if got5 != want5:
+                bad.append("page 5 (a BitMap of rowBytes 74 copied in bands of 30 rows) differs from the drawing: %d pixels missing (such as %s), %d not drawn (such as %s)" %
+                           (len(want5 - got5), sorted(want5 - got5)[:6], len(got5 - want5), sorted(got5 - want5)[:6]))
+        if got != want:
+            missing = sorted(want - got)[:6]
+            extra = sorted(got - want)[:6]
+            bad.append("page 3 differs from the drawing: %d pixels missing (such as %s), %d not drawn (such as %s)" % (len(want - got), missing, len(got - want), extra))
 if bad:
     print("FAIL: print1")
     for b in bad:
