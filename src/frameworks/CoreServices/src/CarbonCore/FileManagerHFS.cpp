@@ -1243,9 +1243,10 @@ static OSErr volumeInfo(SInt16 vRefNum, SInt16 index, StringPtr name, FSVolumeIn
 
 static void fillAllocationBlocks(const FSVolumeInfo& info, UInt16* numBlocks, UInt32* blockSize, UInt16* freeBlocks)
 {
-	uint64_t blockBytes = 512;
-	while (info.totalBytes / blockBytes > 0xFFFF)
-		blockBytes += 512;
+	// the smallest multiple of 512 bytes with which the volume's blocks fit in 16 bits: more than the volume's size over 65536
+	uint64_t blockBytes = ((info.totalBytes / 0x10000 + 1 + 511) / 512) * 512;
+	if (blockBytes < 512)
+		blockBytes = 512;
 	*blockSize = (UInt32) blockBytes;
 	*numBlocks = (UInt16) std::min<uint64_t>(info.totalBytes / blockBytes, 0xFFFF);
 	*freeBlocks = (UInt16) std::min<uint64_t>(info.freeBytes / blockBytes, 0xFFFF);
