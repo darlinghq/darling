@@ -305,6 +305,7 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "LMGetSFSaveDisk", cfm_tb_lm_get_sf_save_disk },
 	{ "InterfaceLib", "LMGetROM85", cfm_tb_lm_get_rom85 },
 	{ "InterfaceLib", "LMGetTicks", cfm_tb_lm_get_ticks },
+	{ "InterfaceLib", "DeviceLoop", cfm_tb_device_loop },
 	{ "InterfaceLib", "LMGetMBarHeight", cfm_tb_lm_get_mbar_height },
 	{ "InterfaceLib", "LMGetMainDevice", cfm_tb_lm_get_main_device },
 	{ "InterfaceLib", "LMGetWindowList", cfm_tb_lm_get_window_list },

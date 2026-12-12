@@ -92,3 +92,12 @@ int cfm_upp_is_thunk(struct cfm_upp *u, uint32_t address)
 	pthread_mutex_unlock(&u->lock);
 	return found;
 }
+
+uint32_t cfm_upp_static_descriptor_vector(const uint8_t *b)
+{
+	enum { GO_MIXED_MODE_TRAP = 0xAAFE, ISA_OFFSET = 17, ISA_POWERPC = 1, DESCRIPTOR_VECTOR_OFFSET = 20 };
+
+	if (((uint32_t) b[0] << 8 | b[1]) != GO_MIXED_MODE_TRAP || b[ISA_OFFSET] != ISA_POWERPC)
+		return 0;
+	return (uint32_t) b[DESCRIPTOR_VECTOR_OFFSET] << 24 | (uint32_t) b[DESCRIPTOR_VECTOR_OFFSET + 1] << 16 | (uint32_t) b[DESCRIPTOR_VECTOR_OFFSET + 2] << 8 | b[DESCRIPTOR_VECTOR_OFFSET + 3];
+}

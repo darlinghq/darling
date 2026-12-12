@@ -131,7 +131,7 @@ static uint32_t be32(const uint8_t *p)
 static void test_table(void)
 {
 	static const char *const names[] = { "InitGraf", "InitFonts", "InitWindows", "InitMenus", "InitDialogs",
-		"InitCursor", "MaxApplZone", "LMGetTicks", "LMGetMBarHeight", "LMGetMainDevice" };
+		"InitCursor", "MaxApplZone", "LMGetTicks", "DeviceLoop", "LMGetMBarHeight", "LMGetMainDevice" };
 	unsigned i;
 
 	for (i = 0; i < sizeof names / sizeof names[0]; i++)

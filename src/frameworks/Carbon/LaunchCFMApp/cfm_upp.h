@@ -47,4 +47,11 @@ int cfm_upp_thunk(struct cfm_upp *u, uint32_t tvect, uint32_t *thunk);
 /* Whether address is a thunk this u made (a descriptor, to CallUniversalProc); NULL is not. */
 int cfm_upp_is_thunk(struct cfm_upp *u, uint32_t address);
 
+/* The first half-word of a routine descriptor, the Mixed Manager's trap word (goMixedModeTrap); a program that builds its UPPs as static
+   data hands a Mach-O function the address of such a descriptor and not of a transition vector. The descriptor's first routine record has
+   the ISA byte at offset 17 (kPowerPCISA = 1) and the transition vector of the routine at offset 20 (Mac OS Runtime Architectures,
+   "Mixed Mode Manager"). Returns the address of the PowerPC routine's transition vector when the 8 bytes at address are such a descriptor
+   (bytes is the host's view of 24 bytes there), else 0. */
+uint32_t cfm_upp_static_descriptor_vector(const uint8_t *bytes);
+
 #endif
