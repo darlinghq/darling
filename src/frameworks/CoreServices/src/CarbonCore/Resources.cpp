@@ -63,6 +63,21 @@ static OSErr g_lastError = noErr;
 
 static void clearCaches();
 
+// For the File Manager: the file that a Resource Manager reference number stands for. An open resource file is an open access path to
+// that file as well (Inside Macintosh: More Macintosh Toolbox, Resource Manager; Files, PBGetFCBInfo), so the File Manager can describe it.
+bool _ResourceFileForRefNum(ResFileRefNum refNum, std::string* path, bool* resourceFork, SInt8* permissions)
+{
+	std::unique_lock<std::mutex> l(g_resourcesLock);
+	auto it = g_resources.find(refNum);
+
+	if (it == g_resources.end())
+		return false;
+	*path = it->second->file();
+	*resourceFork = it->second->isResourceFork();
+	*permissions = it->second->openMode();
+	return true;
+}
+
 // The files of the chain in chain order, for the searches that cover the whole chain.
 static std::vector<std::pair<ResFileRefNum, Resources*>> chainSnapshot()
 {
