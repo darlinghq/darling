@@ -132,7 +132,7 @@ static void test_table(void)
 {
 	static const char *const names[] = { "InitGraf", "InitFonts", "InitWindows", "InitMenus", "InitDialogs",
 		"InitCursor", "MaxApplZone", "LMGetTicks", "LMGetMBarHeight", "LMGetMainDevice",
-		"SetA5", "SetCurrentA5", "FlushFonts", "LMSetMBarHeight", "LMGetSysEvtMask", "LMSetSysEvtMask", "GetOSEvent", "OSEventAvail", "HandleZone", "PBStatusSync" };
+		"SetA5", "SetCurrentA5", "FlushFonts", "SystemEvent", "LMSetMBarHeight", "LMGetSysEvtMask", "LMSetSysEvtMask", "GetOSEvent", "OSEventAvail", "HandleZone", "PBStatusSync" };
 	unsigned i;
 
 	for (i = 0; i < sizeof names / sizeof names[0]; i++)
