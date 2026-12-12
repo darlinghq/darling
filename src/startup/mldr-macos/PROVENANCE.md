@@ -83,6 +83,31 @@ Darwin and reads ID_AA64* registers that raise SIGILL here. The `mprotect4k` tes
 Untested best-effort paths: the SIGILL branch of the host signal handler and the "pc not in JIT code buffer" outcome of
 the fault report have no test. Guest `exit(70)` is rejected (70 is the harness failure status), as is any status above 255.
 
+### i386 guests
+
+No new third-party code; the pinned fork is unchanged. Sources: Darling's `emu/fex/darling_fexcore_adapter.cpp` (read only: it selects 32-bit
+mode with `CONFIG_IS64BIT_MODE=0` and a code segment with L=0, D=1; `int $0x80` is two bytes and FEX leaves RIP on it) and the public i386
+Mach-O and Darwin syscall conventions (`mkguest.py` documents them). The `mkguest.py` Mach-O images (i386, x86_64, fat) are written by hand
+from the public Mach-O file format; no Apple tool, binary or resource is involved.
+
+Findings on the pin (checked by running guests, `src/startup/mldr-macos/emu/fex/run.sh`):
+- FEXCore keeps its 32-bit x86 mode: per-block decode mode from CS.L, `Is64BitMode` config, a 4 GiB `VirtualMemSize`, `int 0x80`
+  translated to the syscall handler, and a Darwin-added comment on far transfers to a compatibility segment. The Darwin changes did not remove it.
+- `sysenter` (0F 34) is NOT translated: the decoder has a table row without a handler, so the guest dies like on `ud2` (test `sysenter`).
+  A guest that enters the kernel through sysenter needs a handler added to the fork or a trampoline; not done here.
+- 32-bit address generation: a displacement under 16 KiB is added to the 32-bit address in 64-bit arithmetic, so `[eax+0x10]` with
+  eax = 0xFFFFFFFF reaches guest 0x10000000f instead of wrapping (test `fault_peel`); larger displacements and index registers are added in 32
+  bits and wrap (`fault_wrap_big`, `fault_wrap_sib`). The reach past either end is therefore under 16 KiB plus the access size, and the harness
+  surrounds the 4 GiB window with reserved PROT_NONE space (at least 1 MiB below, at least 4 GiB minus 1 MiB above, depending on the
+  alignment of the reservation), so every access outside the window faults. This is what makes
+  i386, unlike x86_64, sandboxable. The audit is by tests, not exhaustive: string instructions, gathers and segment bases are untested.
+- A Mach-O the mapper refuses makes the harness exit 70 (`macho_die_status`), the harness failure status that a guest cannot return.
+- i386 syscalls handled: exit 1, write 4 (fds 1 and 2), lseek 199 (fds 1 and 2; the 64-bit offset is two dwords, the result is edx:eax).
+  Struct-taking syscalls (32-bit `timeval`, `stat`) are not implemented yet.
+- gmem: the mapper maps guest segments with gmem (4K pages on 16K host pages) and keeps PROT_EXEC away from the host (the JIT reads guest code as
+  data). The harness checks syscall buffers and stack arguments with `gmem_check`. The JIT's own loads and stores are not checked: a 4K page that
+  gmem leaves unmapped or read-only inside a populated 16K host page is still readable and writable by guest code (open item, GMEM.md).
+
 ## Cross toolchain probe (`tools/macos-toolchain-probe/`)
 
 Nothing is vendored. `toolchain/run.sh` fetches and builds into `build-macos/toolchain/`; the GCC leg runs only with `BUILD_GCC=1` (or a supplied `PPC_GCC`), otherwise ppc C falls back to a non-ABI LLVM smoke path. Guests are hand-written assembly stubs plus `int main(void) { return 7; }`.
@@ -94,3 +119,25 @@ Nothing is vendored. `toolchain/run.sh` fetches and builds into `build-macos/too
 | i386 objects, ppc fallback | Apple clang (installed Xcode); Homebrew LLVM 23.1.6, already on the machine | Apple tool use; Apache-2.0 with LLVM exceptions |
 
 No Apple disassembly, binary or resource is used. The Xcode `ld` is run once as a tool for an optional comparison link. Apple's SDK headers were not read.
+
+## Mach and bootstrap probe (`tools/macos-mach-probe/`, checked 2026-12-11)
+
+No Apple binary was disassembled and no debugger was attached to one. No xnu source or header was opened during
+this task (the xnu submodule is not checked out); the public SDK headers were grepped once and contain no
+`mach_msg2`. (The toolchain section's "SDK headers were not read" concerns the cross toolchain.) The host-side tools
+(`miniserver`, `e2_hostclient`, `e2_subset`, `capture`) compile against the SDK's `<mach/mach.h>` and
+`<servers/bootstrap.h>`: compiled against, nothing copied. How each constant was obtained, all verified on macOS 26.1 arm64 by calling the kernel:
+- Mach trap numbers (`mach_raw.h`): written from general knowledge of the public XNU numbering (numbers are facts),
+  each then confirmed by a call that behaved as that trap should; unprobed ones are not listed.
+- `mach_msg2` (trap -47), its option bits `0x400000000` / `0x200000000` / `0x1000000000` and the register layout:
+  the values match what public APSL xnu uses, as far as we remember it; the layout of the registers was found by
+  trial against the kernel (sends that were killed, sends that worked, bytes that arrived). Our own structs and names.
+- MIG ids 3409, 3410, 3418, 200: recalled from the public task and host MIG ordering, confirmed by reply ids,
+  return codes and returned ports. Message layout (header, NDR, descriptors) is the documented public format.
+- Launchd lookup message (XPC wire format) and its reply: the request was observed from the bytes a public-API
+  client (`bootstrap_look_up` in host libSystem) sent to a port we served as its bootstrap port (`capture.c`: no
+  debugger, no disassembly). The reply layout was observed ad hoc by dumping launchd's answer to our own request;
+  it is consistent with the word scan in `lookup()`, and `capture.c` does not reproduce it. Type tags `0xf000 0x4000
+  0x3000 0x9000 0xa000 0xd000`, magic `0x40585043`, version 5 and routine id `0x400000cf` come from those bytes only.
+  Key ablation (`run.sh`) shows which request keys launchd needs.
+Reproduce nothing from Apple text: structs and comments here are ours.
