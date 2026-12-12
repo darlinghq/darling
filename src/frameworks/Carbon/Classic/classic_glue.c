@@ -76,7 +76,7 @@ void classic_glue_serve(const struct classic_glue *g, const struct classic_glue_
 enum { WINDOW_RECORD = 156, FIRST_ALIASES = 16, RECORD_PORT_BITS = 2, RECORD_WINDOW_KIND = 108, RECORD_NEXT_WINDOW = 144, RECORD_REF_CON = 152 };
 
 /* kind and ref_con are what the storage held when it was last copied from the window: a different value now is the application's write */
-static struct alias { void *storage, *window; uint16_t kind; uint32_t ref_con; uint8_t bits[14]; } *aliases;
+static struct alias { void *storage, *window; uint16_t kind; uint32_t ref_con; uint8_t bits[14]; bool held; } *aliases;
 static unsigned alias_capacity;
 static const struct classic_alias_ops *alias_ops;
 unsigned classic_alias_count;
@@ -107,11 +107,18 @@ static void map_next_window(struct alias *a)
 
 static void copy_record(struct alias *a)
 {
+	uint8_t held[sizeof a->bits];
+
+	if (a->held)
+		memcpy(held, (const uint8_t *)a->storage + RECORD_PORT_BITS, sizeof held);
 	memcpy(a->storage, a->window, WINDOW_RECORD);
+	if (a->held)
+		memcpy((uint8_t *)a->storage + RECORD_PORT_BITS, held, sizeof held);
 	map_next_window(a);
 	a->kind = classic_get16((const uint8_t *)a->storage + RECORD_WINDOW_KIND);
 	a->ref_con = classic_get32((const uint8_t *)a->storage + RECORD_REF_CON);
-	memcpy(a->bits, (const uint8_t *)a->storage + RECORD_PORT_BITS, sizeof a->bits);
+	if (!a->held)
+		memcpy(a->bits, (const uint8_t *)a->storage + RECORD_PORT_BITS, sizeof a->bits);
 }
 
 void classic_alias_set_ops(const struct classic_alias_ops *ops)
@@ -152,6 +159,7 @@ void *classic_alias_add(void *storage, void *window)
 	}
 	aliases[classic_alias_count].storage = storage;
 	aliases[classic_alias_count].window = window;
+	aliases[classic_alias_count].held = false;
 	copy_record(&aliases[classic_alias_count++]);
 	pthread_mutex_unlock(&alias_lock);
 	return storage;
@@ -229,8 +237,11 @@ void classic_alias_before(void)
 			const uint8_t *bm = (const uint8_t *)a->storage + RECORD_PORT_BITS;
 			int16_t bounds[4] = { (int16_t)classic_get16(bm + 6), (int16_t)classic_get16(bm + 8), (int16_t)classic_get16(bm + 10), (int16_t)classic_get16(bm + 12) };
 
-			memcpy(a->bits, bm, sizeof a->bits);
-			alias_ops->set_port_bits(a->window, classic_get32(bm), classic_get16(bm + 4), bounds);
+			/* a BitMap that is not complete yet (the program stores its fields one at a time, and SetRect is a call that stores the
+			   bounds) is not taken: the program's bytes stay in the record, and the next call tries them again */
+			a->held = !alias_ops->set_port_bits(a->window, classic_get32(bm), classic_get16(bm + 4), bounds);
+			if (!a->held)
+				memcpy(a->bits, bm, sizeof a->bits);
 		}
 	}
 	pthread_mutex_unlock(&alias_lock);

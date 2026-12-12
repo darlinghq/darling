@@ -48,10 +48,10 @@ static void *as_storage(void *window)
 	return s ? s : window;
 }
 
-static void set_port_bits(void *window, uint32_t base, uint16_t row_bytes, const int16_t *bounds)
+static bool set_port_bits(void *window, uint32_t base, uint16_t row_bytes, const int16_t *bounds)
 {
-	if (base != 0 && row_bytes != 0 && (row_bytes & 0xC000u) == 0)
-		_QDPortSetBitMap(window, (char *)(uintptr_t)base, (int16_t)row_bytes, bounds);
+	return base != 0 && row_bytes != 0 && (row_bytes & 0xC000u) == 0
+		&& _QDPortSetBitMap(window, (char *)(uintptr_t)base, (int16_t)row_bytes, bounds);
 }
 
 static const struct classic_alias_ops ops = { SetWindowKind, SetWRefCon, set_port_bits };
