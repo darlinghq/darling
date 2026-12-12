@@ -177,7 +177,7 @@ static int seg_load_copy(struct classic_launch *l, int16_t id, uint8_t **host, u
 	const uint8_t *data;
 	uint32_t size, at;
 
-	if (!classic_carbon_host_get_resource(&l->carbon, CLASSIC_RES_CODE, id, &data, &size) || size == 0)
+	if (!classic_carbon_host_get_code(&l->carbon, id, &data, &size) || size == 0)
 		return 0;
 	at = classic_zone_new_ptr(l->mem.zone, (int32_t)size, 0);
 	if (!at)
@@ -334,6 +334,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 		return fail(&io, why);
 	}
 	cur_ref = l->carbon.carbon.cur_res_file(l->carbon.carbon.ctx);
+	l->carbon.app_ref = cur_ref;
 	app_name(path, name, &io);
 	opt = (struct classic_options){ .model = l->model, .app_name = name, .refnum = cur_ref, .res = &res,
 		.addressing = getenv(CLASSIC_ADDRESSING_ENV) };

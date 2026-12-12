@@ -333,10 +333,13 @@ ReserveMem	darling		fn24=classic24_ReserveMem
 # or return a handle call the classic layer's (classic_mem.c, classic_reshandle.c).
 # The Resource Manager calls on resource handles and open resource files (Darling's Resources.cpp). The current resource file and ResLoad
 # are low-memory globals that the mirror (classic_mirror.h) keeps equal to Carbon's around every trap. OpenResFile, CreateResFile and OpenRFPerm
-# take a file name relative to the default directory: they need the classic File Manager's path resolution and stay todo.
+# take a file name relative to the default directory: classic_files.c resolves it.
 AddResource	darling		fn24=classic24_AddResource
 ChangedResource	darling		fn24=classic24_ChangedResource
 CloseResFile	darling
+OpenRFPerm	darling	classic_files.c: the name relative to the default directory or a working directory	fn=classic_OpenRFPerm ptrs=none
+OpenResFile	darling	the same	fn=classic_OpenResFile ptrs=none
+CreateResFile	darling	the same	fn=classic_CreateResFile ptrs=none
 Count1Resources	darling
 Count1Types	darling
 CountResources	darling
