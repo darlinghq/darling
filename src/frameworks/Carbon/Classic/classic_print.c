@@ -40,7 +40,7 @@ enum {
 enum { X_ORIENTATION = 0, X_SCALE = 2 };
 
 enum { PR_ERR_NONE = 0, PR_ERR_IO = -36, PR_ERR_MEM_FULL = -108, PR_ERR_NO_DRIVER = -192 };
-enum { DEV_LASER = 3, PAGE_ALL = 9999, DPI = 72 };
+enum { BJ_SPOOL_LOOP = 1, DEV_LASER = 3, PAGE_ALL = 9999, DPI = 72 };
 
 #define PM_DESTINATION_FILE 2u
 #define PM_PORTRAIT 1u
@@ -649,7 +649,7 @@ static void *destination_url(const uint8_t *rec)
 	uint32_t at = classic_get32(rec + TP_JOB + JOB_FILE_NAME);
 	static unsigned sequence;
 
-	if (at != 0)
+	if (at != 0 && rec[TP_JOB + JOB_LOOP] == BJ_SPOOL_LOOP)
 		name = host_address(at);
 	if (name != NULL && name[0] != 0)
 		snprintf(path, sizeof path, "%.*s", name[0], (const char *)name + 1);
@@ -695,10 +695,9 @@ void *classic_pr_OpenDoc(void *hPrint, void *port, void *io_buf)
 		PMCopyPrintSettings(st.settings, st.doc_settings);
 	else
 		PMSessionDefaultPrintSettings(st.session, st.doc_settings);
-	/* the document is a PDF file: the job's file when it names one, the Job dialog's destination when that is a file, else a file of the
-	   temporary directory (GUESS PR2: a Printing Manager that has no printer to send to) */
-	if (classic_get32(rec + TP_JOB + JOB_FILE_NAME) != 0 ||
-			PMSessionGetDestinationType(st.session, st.doc_settings, &type) != 0 || type != PM_DESTINATION_FILE) {
+	/* the document is a PDF file: the Job dialog's destination when that is a file, else the file prJob.pFileName names (a job that is a spool
+	   loop names its spool file there), else a file of the temporary directory (GUESS PR2: a Printing Manager that has no printer to send to) */
+	if (PMSessionGetDestinationType(st.session, st.doc_settings, &type) != 0 || type != PM_DESTINATION_FILE) {
 		url = destination_url(rec);
 		fmt = CFStringCreateWithCString(NULL, "application/pdf", 0x08000100u);
 		status = url != NULL && fmt != NULL ? PMSessionSetDestination(st.session, st.doc_settings, PM_DESTINATION_FILE, fmt, url) : -1;

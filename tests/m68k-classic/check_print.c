@@ -306,48 +306,15 @@ int main(void)
 		&& s16(12) == 684 && s16(14) == 504 && w16(26) == 1200 && w16(28) == 900);
 	classic_pr_PrintDefault(hprint);
 
-	/* PrStlDialog: Cancel leaves the record, OK writes the new page setup */
-	page_setup_accepts = 0;
-	{
-		uint8_t before[120];
-
-		memcpy(before, record, sizeof before);
-		CHECK("Page Setup cancelled answers FALSE", classic_pr_StlDialog(hprint) == 0);
-		CHECK("a cancelled Page Setup leaves the record as it was", !memcmp(before, record, sizeof before));
-	}
-	page_setup_accepts = 1;
-	CHECK("Page Setup accepted answers TRUE", classic_pr_StlDialog(hprint) == 1);
-	CHECK("the record has the new paper (A4) and orientation (landscape): the page is 783 by 559", w16(26) == 1403 && w16(82) == 1 && s16(12) == 559 && s16(14) == 783);
-	classic_pr_PrintDefault(hprint);
-
-	/* PrJobDialog */
-	print_accepts = 0;
-	CHECK("Print cancelled answers FALSE and leaves one copy", classic_pr_JobDialog(hprint) == 0 && s16(66) == 1 && s16(62) == 1);
-	print_accepts = 1;
-	CHECK("Print accepted answers TRUE", classic_pr_JobDialog(hprint) == 1);
-	CHECK("the job has the dialog's copies and its page range, from the user", s16(66) == 3 && s16(62) == 2 && s16(64) == 5 && record[69] == 1);
-	dialog_first = 1;
-	dialog_last = 0x7FFFFFFF;
-	CHECK("a dialog with every page gives 1 to 9999 and not from the user", classic_pr_JobDialog(hprint) == 1 && s16(62) == 1 && s16(64) == 9999 && record[69] == 0);
-
-	/* PrJobMerge */
-	{
-		uint8_t other[120], *master2 = other;
-		void *h2 = &master2;
-
-		memset(other, 0, sizeof other);
-		classic_pr_JobMerge(hprint, h2);
-		CHECK("PrJobMerge copies the job (copies and page range) and nothing of the page setup", classic_get16(other + 66) == 3 && classic_get16(other + 24 + 2) == 0);
-	}
-
 	/* a document: pages are drawn in the port's bitmap and reach the document */
 	classic_pr_PrintDefault(hprint);
 	classic_put32(record + 74, (uint32_t)(uintptr_t)pname);
+	record[68] = 1;
 	CHECK("the printing port is not made before PrOpenDoc", port_opened == 0);
 	port = classic_pr_OpenDoc(hprint, NULL, NULL);
 	CHECK("PrOpenDoc returns a port and leaves noErr", port != NULL && classic_pr_Error() == 0);
 	CHECK("the port was opened, made current and given the page image as portBits", port_opened == 1 && port_seen == port && bits_set == 1 && bitmap_seen != NULL);
-	CHECK("the document goes to the file the job names", begin_calls == 1 && document_open && begun.type == 2 && !strcmp(begun.url, "prt.pdf"));
+	CHECK("the document of a spool loop goes to the file the job names", begin_calls == 1 && document_open && begun.type == 2 && !strcmp(begun.url, "prt.pdf"));
 	CHECK("the document has the page format of the record (letter)", begun_format.paper == &letter);
 	CHECK("the port rectangle is the page rectangle: PortSize 576 by 734", port_w == 576 && port_h == 734);
 	CHECK("the visible and clip regions are the page rectangle (0,0,734,576)", vis_set == 1 && clip_set == 1 && vis_rect[2] == 734 && vis_rect[3] == 576 && clip_rect[2] == 734 && clip_rect[3] == 576);
@@ -386,8 +353,43 @@ int main(void)
 	classic_pr_PicFile(hprint, NULL, NULL, NULL, NULL);
 	CHECK("PrPicFile has nothing to print and is noErr", classic_pr_Error() == 0);
 
+	/* PrStlDialog: Cancel leaves the record, OK writes the new page setup */
+	page_setup_accepts = 0;
+	{
+		uint8_t before[120];
+
+		memcpy(before, record, sizeof before);
+		CHECK("Page Setup cancelled answers FALSE", classic_pr_StlDialog(hprint) == 0);
+		CHECK("a cancelled Page Setup leaves the record as it was", !memcmp(before, record, sizeof before));
+	}
+	page_setup_accepts = 1;
+	CHECK("Page Setup accepted answers TRUE", classic_pr_StlDialog(hprint) == 1);
+	CHECK("the record has the new paper (A4) and orientation (landscape): the page is 783 by 559", w16(26) == 1403 && w16(82) == 1 && s16(12) == 559 && s16(14) == 783);
+	classic_pr_PrintDefault(hprint);
+
+	/* PrJobDialog */
+	print_accepts = 0;
+	CHECK("Print cancelled answers FALSE and leaves one copy", classic_pr_JobDialog(hprint) == 0 && s16(66) == 1 && s16(62) == 1);
+	print_accepts = 1;
+	CHECK("Print accepted answers TRUE", classic_pr_JobDialog(hprint) == 1);
+	CHECK("the job has the dialog's copies and its page range, from the user", s16(66) == 3 && s16(62) == 2 && s16(64) == 5 && record[69] == 1);
+	dialog_first = 1;
+	dialog_last = 0x7FFFFFFF;
+	CHECK("a dialog with every page gives 1 to 9999 and not from the user", classic_pr_JobDialog(hprint) == 1 && s16(62) == 1 && s16(64) == 9999 && record[69] == 0);
+
+	/* PrJobMerge */
+	{
+		uint8_t other[120], *master2 = other;
+		void *h2 = &master2;
+
+		memset(other, 0, sizeof other);
+		classic_pr_JobMerge(hprint, h2);
+		CHECK("PrJobMerge copies the job (copies and page range) and nothing of the page setup", classic_get16(other + 66) == 3 && classic_get16(other + 24 + 2) == 0);
+	}
+
 	/* the Job dialog's destination is the document's when the job names no file; a scale shows in the size of the page's image */
 	classic_put32(record + 74, 0);
+	record[68] = 0;
 	classic_put16(record + 84, 50);
 	classic_pr_Validate(hprint);
 	port = classic_pr_OpenDoc(hprint, NULL, NULL);

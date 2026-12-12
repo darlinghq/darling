@@ -75,6 +75,7 @@ main:
 	move.l (a0),a0
 	lea file_name(pc),a1
 	move.l a1,TP_JOB_FILENAME(a0)
+	move.b #1,68(a0)			| bJDocLoop: a spool loop, whose spool file the name is
 
 	| a page with no document is an error
 	clr.l -(sp)
