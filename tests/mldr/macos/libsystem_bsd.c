@@ -1,26 +1,45 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* One source, two builds: private libSystem (run by the launcher) and host libSystem (the differential
- * reference). Usage: bsd SCRATCH_DIR (absolute, empty). Prints one line per check; exits 0 if all pass. */
+/* One source, two builds: private libSystem (the guest) and host libSystem (the differential reference). Usage: bsd SCRATCH_DIR [FIXTURE_FILE...].
+ * -D flags the 32-bit and ppc builds set on both sides: NARROW, NO_SCHED_YIELD, NO_MMAP_SHARED, NO_BTIME, IMPORT_PTRS (ppc). */
 typedef unsigned long size_t;
 typedef long ssize_t;
+typedef long long off64;
 struct tv { long sec; int usec; };
-/* own declaration of the 144-byte arm64 struct stat (64-bit inode layout) */
+struct ts { long sec, nsec; };
+#ifdef __ppc__
+/* own declaration of the ppc struct stat: 96 bytes, 32-bit inode, no birth time (the layout of the 10.4 to 10.6 ppc SDK's stat) */
 struct st {
-	int dev; unsigned short mode, nlink; unsigned long ino; unsigned uid, gid; int rdev, pad;
-	long at[2], mt[2], ct[2], bt[2]; long size, blocks; int blksize; unsigned flags, gen; int lspare; long qspare[2];
+	int dev; unsigned ino; unsigned short mode, nlink; unsigned uid, gid; int rdev;
+	long at[2], mt[2], ct[2]; long long size, blocks; int blksize; unsigned flags, gen; int lspare; long long qspare[2];
 };
+_Static_assert(sizeof(struct st) == 96, "struct stat, ppc");
+#else
+/* own declaration of the struct stat with a 64-bit inode: 144 bytes on LP64 (arm64, x86_64), 108 on i386 (8-byte fields 4-aligned) */
+struct st {
+	int dev; unsigned short mode, nlink; unsigned long long ino; unsigned uid, gid; int rdev;
+#ifdef __LP64__
+	int pad;
+#endif
+	long at[2], mt[2], ct[2], bt[2]; long long size, blocks; int blksize; unsigned flags, gen; int lspare; long long qspare[2];
+};
+#ifdef __LP64__
+_Static_assert(sizeof(struct st) == 144, "struct stat, 64-bit inode, LP64");
+#elif defined(__i386__)
+_Static_assert(sizeof(struct st) == 108, "struct stat, 64-bit inode, i386");
+#endif
+#endif
 extern ssize_t read(int, void *, size_t);
 extern ssize_t write(int, const void *, size_t);
-extern ssize_t pread(int, void *, size_t, long);
-extern ssize_t pwrite(int, const void *, size_t, long);
+extern ssize_t pread(int, void *, size_t, off64);
+extern ssize_t pwrite(int, const void *, size_t, off64);
 extern int open(const char *, int, ...);
 extern int openat(int, const char *, int, ...);
 extern int close(int);
-extern long lseek(int, long, int);
+extern off64 lseek(int, off64, int);
 extern int fstat(int, struct st *);
 extern int stat(const char *, struct st *);
 extern int lstat(const char *, struct st *);
-extern void *mmap(void *, size_t, int, int, int, long);
+extern void *mmap(void *, size_t, int, int, int, off64);
 extern int munmap(void *, size_t);
 extern int mprotect(void *, size_t, int);
 extern int getppid(void), getpid(void), getuid(void), geteuid(void), getgid(void), getegid(void);
@@ -31,9 +50,13 @@ extern int unlink(const char *), access(const char *, int), chdir(const char *);
 extern char *getcwd(char *, size_t);
 extern int gettimeofday(struct tv *, void *);
 extern int sched_yield(void);
+extern int nanosleep(const struct ts *, struct ts *);
 extern int kill(int, int);
 extern int *__error(void);
 extern void exit(int);
+#ifdef IMPORT_PTRS
+#include "ppcguest/sys_ppc_bsd.h"
+#endif
 #define errno (*__error())
 
 static int failed;
@@ -61,6 +84,20 @@ static void join(char *out, const char *dir, const char *name)
 	size_t n = 0; while (*dir) out[n++] = *dir++;
 	out[n++] = '/'; while (*name) out[n++] = *name++;
 	out[n] = 0;
+}
+
+static void dump(const struct st *s, int times)
+{
+	val("fx dev", s->dev); val("fx mode", s->mode); val("fx nlink", s->nlink);
+	val("fx ino lo", (long)(unsigned)s->ino); val("fx ino hi", (long)(unsigned)((unsigned long long)s->ino >> 32));
+	val("fx uid", s->uid); val("fx gid", s->gid); val("fx rdev", s->rdev);
+	val("fx size lo", (long)(unsigned)s->size); val("fx size hi", (long)(unsigned)((unsigned long long)s->size >> 32)); val("fx blocks", s->blocks); val("fx blksize", s->blksize); val("fx flags", s->flags); val("fx gen", s->gen);
+	if (!times) return;
+	val("fx atime", s->at[0]); val("fx atime ns", s->at[1]); val("fx mtime", s->mt[0]); val("fx mtime ns", s->mt[1]);
+	val("fx ctime", s->ct[0]); val("fx ctime ns", s->ct[1]);
+#ifndef NO_BTIME
+	val("fx btime", s->bt[0]); val("fx btime ns", s->bt[1]);
+#endif
 }
 
 enum { O_WRONLY = 1, O_RDWR = 2, O_NONBLOCK = 4, O_CREAT = 0x200, O_TRUNC = 0x400, O_EXCL = 0x800 };
@@ -138,19 +175,23 @@ int main(int argc, char **argv)
 	chk("mmap file", m != (void *)-1);
 	chk("mmap file data", same(m, "0123AB6789", 10));
 	ret("munmap file", munmap(m, 16384), 0, -1);
+#ifndef NO_MMAP_SHARED
 	m = mmap(0, 16384, 3, 1, fd, 0); /* PROT_READ|PROT_WRITE, MAP_SHARED */
 	chk("mmap file rw", m != (void *)-1);
 	m[0] = 'X'; m[9] = 'Y';
 	ret("pread via mmap write", pread(fd, buf, 10, 0), 10, -1);
 	chk("mmap write visible", same(buf, "X123AB678Y", 10));
 	ret("munmap rw", munmap(m, 16384), 0, -1);
+#endif
 	ret("pwrite at 16 KiB", pwrite(fd, "OFFSET", 6, 16384), 6, -1);
 	m = mmap(0, 4096, 1, 2, fd, 16384); /* a non-zero file offset (x5) */
 	chk("mmap offset", m != (void *)-1 && same(m, "OFFSET", 6));
 	ret("munmap offset", munmap(m, 4096), 0, -1);
+#ifndef NARROW
 	m = mmap(0, (1UL << 32) + 16384, 0, 0x1002, -1, 0); /* PROT_NONE reserve above 4 GiB */
 	chk("mmap above 4 GiB", m != (void *)-1);
 	ret("munmap above 4 GiB", munmap(m, (1UL << 32) + 16384), 0, -1);
+#endif
 	char *a = mmap(0, 32768, 3, 0x1002, -1, 0); /* MAP_PRIVATE|MAP_ANON */
 	chk("mmap anon", a != (void *)-1);
 	int zero = 1; for (int i = 0; i < 32768; i += 4096) if (a[i]) zero = 0;
@@ -240,8 +281,13 @@ int main(int argc, char **argv)
 	ret("gettimeofday", gettimeofday(&t1, 0), 0, -1);
 	ret("gettimeofday 2", gettimeofday(&t2, 0), 0, -1);
 	chk("time is current", t1.sec > 1700000000 && t1.usec >= 0 && t1.usec < 1000000);
+	chk("usec read", (t1.usec | t2.usec) != 0);
 	chk("time monotonic", t2.sec > t1.sec || (t2.sec == t1.sec && t2.usec >= t1.usec));
+#ifndef NO_SCHED_YIELD /* i386: sched_yield is a Mach trap there, which the harness does not forward */
 	ret("sched_yield", sched_yield(), 0, -1);
+#endif
+	struct ts nap = { 0, 1000 };
+	ret("nanosleep", nanosleep(&nap, 0), 0, -1);
 	ret("kill 0", kill(getpid(), 0), 0, -1);
 	ret("kill ESRCH", kill(0x7ffffff0, 0), -1, ESRCH);
 	ret("kill EINVAL", kill(getpid(), 9999), -1, EINVAL);
@@ -255,6 +301,19 @@ int main(int argc, char **argv)
 	ret("close f", close(fd), 0, -1);
 	ret("unlink g", unlink(path2), 0, -1);
 	ret("unlink EISDIR-or-EPERM", unlink(dir), -1, EPERM_);
+
+	/* every stat field as the host reports it: argv[2] is a file the caller made (times, flags set), argv[3] a device node, argv[4] a file with an inode above 32 bits */
+	for (int k = 2; k < argc && k < 5; k++) {
+		int ffd = open(argv[k], 0);
+		chk("fixture open", ffd >= 3);
+		ret("fixture stat", stat(argv[k], &s), 0, -1);
+		dump(&s, k == 2);
+		ret("fixture lstat", lstat(argv[k], &s), 0, -1);
+		dump(&s, k == 2);
+		ret("fixture fstat", fstat(ffd, &s), 0, -1);
+		dump(&s, k == 2);
+		close(ffd);
+	}
 	exit(failed);
 	return failed;
 }
