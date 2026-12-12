@@ -21,8 +21,8 @@ else:
     calls = struct.unpack(">12h", data[8:32])
     if magic != b"DEV2":
         bad.append("bad magic %r" % magic)
-    names = ["PBStatusSync -9 (the empty unit 8)", "PBStatusSync 5", "PBKillIOSync -9 (the empty unit 8)", "PBKillIOSync 5"]
-    want = [-22, -21, -22, -21]   # unitEmptyErr for an empty unit, badUnitErr for a number that names none
+    names = ["PBStatusSync -9 (the empty unit 8)", "PBStatusSync 5", "PBKillIOSync -9 (the empty unit 8)", "PBKillIOSync 5", "PBKillIOAsync -9", "PBControlAsync 5"]
+    want = [-22, -21, -22, -21, -22, -21]   # unitEmptyErr for an empty unit, badUnitErr for a number that names none
     for i, name in enumerate(names):
         d0, ioresult = calls[2 * i], calls[2 * i + 1]
         if d0 != want[i]:

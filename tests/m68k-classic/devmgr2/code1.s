@@ -33,6 +33,8 @@ main:
 	move.w #2,G_RECORD + R_STAGE(a5)
 	CALL _PBKillIOSync, -9, R_C2
 	CALL _PBKillIOSync, 5, R_C3
+	CALL _PBKillIOAsync, -9, R_C4
+	CALL _PBControlAsync, 5, R_C5
 	move.w #3,G_RECORD + R_STAGE(a5)
 	bsr write_result
 	.word _ExitToShell

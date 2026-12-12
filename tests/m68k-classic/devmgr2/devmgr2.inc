@@ -17,6 +17,8 @@
 	.set _PBControlSync, 0xA004
 	.set _PBStatusSync, 0xA005
 	.set _PBKillIOSync, 0xA006
+	.set _PBControlAsync, 0xA404
+	.set _PBKillIOAsync, 0xA406
 
 | The jump table: one routine in segment 1.
 	.set JT_OFFSET, 32
@@ -41,7 +43,7 @@
 	.set R_C4, 24			| ioCRefNum 5 (a positive number): -21
 	.set R_C5, 28			| ioCRefNum -100: -21
 	.set RECORD_SIZE, 32
-	.set RECORD_MAGIC, 0x44455631
+	.set RECORD_MAGIC, 0x44455632
 
 	.set PB_SIZE, 128
 	.set IO_RESULT, 16
