@@ -1799,6 +1799,15 @@ DialogItemIndex Alert(SInt16 alertID, ModalFilterUPP modalFilter)
 	return hit;
 }
 
+// ErrorSound sets the procedure that plays the sound of an alert (Inside Macintosh: Toolbox Essentials, Alerts: NIL is the system beep). Darling's
+// alerts do not sound their stages, so the procedure is only remembered; a program that sets one and one that does not alert alike.
+static SoundUPP gAlertSound;
+
+void ErrorSound(SoundUPP soundProc)
+{
+	gAlertSound = soundProc;
+}
+
 DialogItemIndex StopAlert(SInt16 alertID, ModalFilterUPP modalFilter)
 {
 	return Alert(alertID, modalFilter);

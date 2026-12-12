@@ -737,6 +737,7 @@ DrawDialog	darling		ptrs=none
 FindDialogItem	darling		ptrs=none
 UpdateDialog	darling		ptrs=none
 ParamText	darling	
+ErrorSound	darling		ptrs=none procs=sp
 GetDialogItem	darling		ptrs=none
 GetDialogItemText	darling	
 SetDialogItemText	darling	
