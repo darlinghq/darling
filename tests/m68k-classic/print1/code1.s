@@ -100,7 +100,7 @@ main:
 	tst.l G_PORT(a5)
 	beq done
 
-	| page 1: PrOpenPage, a filled rectangle of 100 by 50 pixels
+	| page 1: PrOpenPage, two filled rectangles (100 by 50 and 70 by 30 pixels)
 	move.l G_PORT(a5),-(sp)
 	clr.l -(sp)
 	move.l #SEL_PrOpenPage,-(sp)
@@ -108,6 +108,8 @@ main:
 	bsr get_error
 	move.w d0,G_RECORD + R_ERR_OPENPAGE(a5)
 	pea rect1(pc)
+	.word _PaintRect
+	pea rect3(pc)			| below the 342 lines of a small screen: the port is the page
 	.word _PaintRect
 	move.l G_PORT(a5),-(sp)
 	move.l #SEL_PrClosePage,-(sp)
@@ -201,6 +203,7 @@ set_name:
 	.even
 rect1:		.word 10, 10, 60, 110
 rect2:		.word 20, 20, 120, 220
+rect3:		.word 600, 500, 630, 570
 file_name:	.byte 8
 	.ascii "PRT1.pdf"
 	.even

@@ -215,6 +215,8 @@ void CGContextDrawImage(void *c, struct cg_rect_d r, void *i)
 void classic_OpenPort(void *p) { port_opened++; port_seen = p; }
 void classic_SetPort(void *p) { (void)p; }
 void classic_SetPortBits(void *b) { bits_set++; bitmap_seen = b; }
+static int16_t port_w, port_h;
+void PortSize(int16_t w, int16_t h) { port_w = w; port_h = h; }
 void classic_ClosePort(void *p) { (void)p; port_closed++; }
 
 /* the record the program has: a handle to 120 bytes, in a low-memory block big enough for PrintErr */
@@ -340,6 +342,7 @@ int main(void)
 	CHECK("the port was opened, made current and given the page image as portBits", port_opened == 1 && port_seen == port && bits_set == 1 && bitmap_seen != NULL);
 	CHECK("the document goes to the file the job names", begin_calls == 1 && document_open && begun.type == 2 && !strcmp(begun.url, "prt.pdf"));
 	CHECK("the document has the page format of the record (letter)", begun_format.paper == &letter);
+	CHECK("the port rectangle is the page rectangle: PortSize 576 by 734", port_w == 576 && port_h == 734);
 	CHECK("fOurPtr and fOurBits are set for a port the Printing Manager made", ((uint8_t *)port)[176] == 1 && ((uint8_t *)port)[177] == 1);
 	CHECK("a second PrOpenDoc fails with PrError set", classic_pr_OpenDoc(hprint, NULL, NULL) == NULL && classic_pr_Error() != 0);
 	classic_pr_SetError(0);

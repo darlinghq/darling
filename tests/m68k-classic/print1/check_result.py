@@ -4,7 +4,7 @@
 """Checks the result record and the document of the Printing Manager fixture (print1): usage check_result.py RESULT EXIT_STATUS PDF.
 The record is what PrError said after each call and the TPrint record that PrintDefault made (Inside Macintosh volume II, "The Printing
 Manager"); the PDF is the document of the two pages, which must be a PDF of two pages of the paper of the record with an image of the page
-each, 1-bit pages drawn as 8-bit gray: 5000 black pixels on page 1 (a filled rectangle of 100 by 50) and 596 on page 2 (the frame of a
+each, 1-bit pages drawn as 8-bit gray: 7100 black pixels on page 1 (filled rectangles of 100 by 50 and 70 by 30, the second below line 342) and 596 on page 2 (the frame of a
 rectangle of 200 by 100). Prints PASS or FAIL lines and exits 0 or 1."""
 import re
 import struct
@@ -81,8 +81,8 @@ else:
             except zlib.error:
                 pass
             blacks.append(sum(1 for b in body if b == 0))
-    if blacks[:2] != [5000, 596]:
-        bad.append("the images of the pages have %s black pixels, not [5000, 596]" % blacks)
+    if blacks[:2] != [7100, 596]:
+        bad.append("the images of the pages have %s black pixels, not [7100, 596]" % blacks)
 if bad:
     print("FAIL: print1")
     for b in bad:
