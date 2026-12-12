@@ -26,7 +26,7 @@ CHECKS = [
     ("binder.c", 'die_kind(kind, "target segment is not mapped")', "bind_pagezero"),
     ("binder.c", 'die_kind(kind, "target outside segment")', "bind_offset"),
     ("binder.c", 'die_kind(kind, "target segment not writable")', "bind_ro"),
-    ("binder.c", 'die_kind(kind, "target not 8-byte aligned")', "bind_unaligned"),
+    ("binder.c", 'die_kind(kind, w == 8 ? "target not 8-byte aligned" : "target not 4-byte aligned")', "bind_unaligned"),
     ("binder.c", 'die_kind(kind, "run overflows")', "bind_run_wrap"),
     ("binder.c", 'die_kind("bind", "dylib symbol name unterminated")', "sym_unterminated"),
     ("binder.c", 'die_kind("bind", "sleb128 overflow")', "sleb_overflow"),
@@ -59,11 +59,11 @@ CHECKS = [
 ]
 # (file, exact text, replacement): behaviour changes that must break some test
 BEHAVIOUR = [
-    ("binder.c", "+= img->slide;", "+= 0;"),
-    ("binder.c", "*where = v + (uint64_t)addend;", "*where = *where;"),
-    ("binder.c", "*where = v + (uint64_t)addend;", "*where = v;"),
+    ("binder.c", "rd_n(img, where, 8) + img->slide", "rd_n(img, where, 8)"),
+    ("binder.c", "wr_n(img, where, v, psize(img));", "wr_n(img, where, rd_n(img, where, psize(img)), psize(img));"),
+    ("binder.c", "v += (uint64_t)addend;", ""),
     ("binder.c", "(s->flags & SG_READ_ONLY)", "0"),
-    ("binder.c", "s->prot & ~PROT_WRITE", "s->prot"),
+    ("binder.c", "(long)len, s->prot & ~PROT_WRITE", "(long)len, s->prot"),
     ("binder.c", "img->deps[ord - 1]", "img->deps[ord]"),
     ("binder.c", "libs[i]->id[0] && ", ""),
     ("binder.c", "ord > img->ndeps)", "ord > img->ndeps + 1)"),
@@ -71,16 +71,16 @@ BEHAVIOUR = [
     ("binder.c", "if (shift > 63 ||", "if (shift > 70 ||"),
     ("binder.c", "shift < 64 && (b & 0x40)", "0"),
     ("binder.c", "if (shift > 63) die_kind", "if (shift > 70) die_kind"),
-    ("binder.c", "if (off & 7)", "if (off & 3)"),
-    ("binder.c", "s->vmsize - off < 8", "s->vmsize - off <= 8"),
-    ("binder.c", "s->vmsize - off < 8", "s->vmsize - off < 4"),
+    ("binder.c", "(off & (w - 1))", "(off & 3)"),
+    ("binder.c", "s->vmsize - off < w", "s->vmsize - off <= w"),
+    ("binder.c", "s->vmsize - off < w", "s->vmsize - off < w - 4"),
     ("binder.c", "(b & 0x7e)", "(b & 0x7c)"),
     ("binder.c", "off > s->vmsize ||", "0 ||"),
     ("binder.c", "if (n) slot(", "if (1) slot("),
-    ("binder.c", 'if (__builtin_add_overflow(skip, 8, &step)) die_kind(kind, "stride overflows");', "__builtin_add_overflow(skip, 8, &step);"),
+    ("binder.c", 'if (__builtin_add_overflow(skip, psize(img), &step)) die_kind(kind, "stride overflows");', "__builtin_add_overflow(skip, psize(img), &step);"),
     ("binder.c", "n > 1 && n - 1 >", "n - 1 >"),
     ("binder.c", "case 0x30: off += uleb(&p, end, \"rebase\"); continue;", "case 0x30: off = uleb(&p, end, \"rebase\"); continue;"),
-    ("binder.c", "case 0x40: off += (uint64_t)imm * 8;", "case 0x40: off += (uint64_t)imm * 16;"),
+    ("binder.c", "case 0x40: off += (uint64_t)imm * psize(img);", "case 0x40: off += (uint64_t)imm * 16;"),
     ("binder.c", "case 0x50: n = imm; break;", "case 0x50: n = imm + 1; break;"),
     ("binder.c", "case 0x60: n = uleb(&p, end, \"rebase\"); break;", "case 0x60: n = 1; uleb(&p, end, \"rebase\"); break;"),
     ("binder.c", "case 0x70: skip = uleb(&p, end, \"rebase\"); break;", "case 0x70: uleb(&p, end, \"rebase\"); break;"),
@@ -90,7 +90,7 @@ BEHAVIOUR = [
     ("binder.c", "case 0x20: ord = (int64_t)uleb(&p, end, \"bind\"); continue;", "case 0x20: ord = (int64_t)uleb(&p, end, \"bind\") + 1; continue;"),
     ("binder.c", "case 0x80: off += uleb(&p, end, \"bind\"); continue;", "case 0x80: off += 8 + uleb(&p, end, \"bind\"); continue;"),
     ("binder.c", "case 0xa0: skip = uleb(&p, end, \"bind\"); break;", "case 0xa0: uleb(&p, end, \"bind\"); break;"),
-    ("binder.c", "case 0xb0: skip = (uint64_t)imm * 8; break;", "case 0xb0: skip = (uint64_t)imm * 4; break;"),
+    ("binder.c", "case 0xb0: skip = (uint64_t)imm * psize(img); break;", "case 0xb0: skip = (uint64_t)imm * 4; break;"),
     ("binder.c", "case 0xc0: n = uleb(&p, end, \"bind\"); skip = uleb(&p, end, \"bind\"); break;",
      "case 0xc0: skip = uleb(&p, end, \"bind\"); n = uleb(&p, end, \"bind\"); break;"),
     ("binder.c", "case 0x60: addend = sleb(&p, end); continue;", "case 0x60: sleb(&p, end); continue;"),
@@ -98,17 +98,17 @@ BEHAVIOUR = [
     ("binder.c", "case 0x30: if (imm)", "case 0x30: if (!imm)"),
     ("binder.c", "(N_TYPE | N_EXT)) != (N_SECT | N_EXT)", "N_EXT) != N_EXT"),
     ("binder.c", "(N_TYPE | N_EXT)) != (N_SECT | N_EXT)", "N_TYPE) != N_SECT"),
-    ("binder.c", "return v + lib->slide;", "return v;"),
+    ("binder.c", "return rd_n(lib, nl + 8, psize(lib)) + lib->slide;", "return rd_n(lib, nl + 8, psize(lib));"),
     ("binder.c", "lib->iextdefsym + lib->nextdefsym > lib->nsyms)", "lib->iextdefsym + lib->nextdefsym >= lib->nsyms)"),
     ("macho_map.c", "entry = img->segs[i].vmaddr + main_off;", "entry = img->segs[i].vmaddr;"),
     ("macho_map.c", "img->segs[i].fileoff == 0 && img->segs[i].filesize", "img->segs[i].fileoff == 0"),
     ("macho_map.c", "s.vmaddr += img->slide;", ""),
-    ("macho_map.c", "rd64(p + 16 + 8 * arch->pc_index, 0) + img->slide", "rd64(p + 16 + 8 * arch->pc_index, 0)"),
+    ("macho_map.c", "f32(p + 16 + 4 * arch->pc_index)) + img->slide", "f32(p + 16 + 4 * arch->pc_index))"),
     ("macho_map.c", "rec->vmaddr = s.vmaddr + img->slide;", "rec->vmaddr = s.vmaddr;"),
-    ("macho_map.c", "img->weak_bind_size = rd32(p + 28, 0)", "img->weak_bind_size = rd32(p + 24, 0)"),
-    ("macho_map.c", "img->lazy_bind_size = rd32(p + 36, 0)", "img->lazy_bind_size = rd32(p + 32, 0)"),
-    ("macho_map.c", "img->symoff = rd32(p + 8, 0)", "img->symoff = rd32(p + 12, 0)"),
-    ("macho_map.c", "img->iextdefsym = rd32(p + 16, 0)", "img->iextdefsym = rd32(p + 20, 0)"),
+    ("macho_map.c", "img->weak_bind_size = f32(p + 28)", "img->weak_bind_size = f32(p + 24)"),
+    ("macho_map.c", "img->lazy_bind_size = f32(p + 36)", "img->lazy_bind_size = f32(p + 32)"),
+    ("macho_map.c", "img->symoff = f32(p + 8)", "img->symoff = f32(p + 12)"),
+    ("macho_map.c", "img->iextdefsym = f32(p + 16)", "img->iextdefsym = f32(p + 20)"),
     ("macho_map.c", "off < 24 ||", "off < 4 ||"),
     ("macho_map.c", "off >= s->fileoff && off - s->fileoff <= s->filesize && size <= s->filesize", "off >= s->fileoff && off - s->fileoff <= s->filesize && size < s->filesize"),
     ("macho_map.c", "+ 0x3fffffffull) & ~0x3fffffffull", "+ 0) & ~0x3fffffffull"),
@@ -153,7 +153,7 @@ def main():
     for f, mutate, expect, label in jobs:
         if sys.argv[1:] and sys.argv[1] not in label:
             continue
-        for name in os.listdir(MLDR):
+        for name in [n for n in os.listdir(MLDR) if os.path.isfile(os.path.join(MLDR, n))]:
             shutil.copy2(os.path.join(MLDR, name), os.path.join(probe_dir, name))
         path = os.path.join(probe_dir, f)
         text = open(path).read()

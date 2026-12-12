@@ -1,0 +1,23 @@
+SPDX-License-Identifier: APSL-2.0
+Modification of darling-dyld src/dyld2.cpp (APSL-2.0), modified 2026-12-12: a program with no libSystem returns from main into our exit glue.
+
+--- a/src/dyld2.cpp	2026-12-12 00:27:23.893924666 +0100
++++ b/src/dyld2.cpp	2026-12-12 00:27:23.898749771 +0100
+@@ -3437,6 +3437,8 @@
+ extern "C" void __darling_maxprot_init(int on);
+ #endif
+ 
++extern "C" void rt_start_glue_exit(int status); // tools/macos-dyld-port/rt/rt_sys.c
++
+ static ImageLoaderMachO* instantiateFromLoadedImage(const macho_header* mh, uintptr_t slide, const char* path)
+ {
+ 	// try mach-o loader
+@@ -7756,7 +7758,7 @@
+ 				if ( (gLibSystemHelpers != NULL) && (gLibSystemHelpers->version >= 9) )
+ 					*startGlue = (uintptr_t)gLibSystemHelpers->startGlueToCallExit;
+ 				else
+-					halt("libdyld.dylib support not present for LC_MAIN");
++					*startGlue = (uintptr_t)&rt_start_glue_exit; // no libSystem: our glue ends the program with main's status
+ 			}
+ 			else {
+ 				// main executable uses LC_UNIXTHREAD, dyld needs to let "start" in program set up for main()

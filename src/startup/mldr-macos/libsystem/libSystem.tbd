@@ -7,5 +7,10 @@ install-name:    '/usr/lib/libSystem.B.dylib'
 current-version: 1
 exports:
   - targets:         [ arm64-macos ]
-    symbols:         [ _write, _getpid, _exit, __exit, _nanosleep, ___error ]
+    symbols:         [ _write, _getpid, _exit, __exit, _nanosleep, ___error,
+                       _read, _open, _openat, _close, _unlink, _chdir,
+                       _getuid, _geteuid, _access, _kill, _getppid, _dup,
+                       _getegid, _getgid, _ioctl, _munmap, _mprotect, _dup2,
+                       _fcntl, _gettimeofday, _pread, _pwrite, _mmap, _lseek,
+                       _stat, _fstat, _lstat, _pipe, _sched_yield, _getcwd ]
 ...
