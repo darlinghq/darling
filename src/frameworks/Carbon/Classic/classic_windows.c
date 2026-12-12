@@ -6,6 +6,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/time.h>
 
 #include "classic_be.h"
 #include "classic_glue.h"
@@ -41,7 +42,7 @@ CLASSIC_LATE(uint8_t, _QDPortSetBitMap, (void *port, char *baseAddr, int16_t row
 
 /* The classic screen (HIToolbox ClassicScreen.c) and the window ports' buffers (QDDrawing.c) */
 CLASSIC_LATE(uint8_t, _HIClassicScreenOn, (void), ())
-CLASSIC_LATE_VOID(_HIClassicScreenCheck, (void), ())
+CLASSIC_LATE(uint8_t, _HIClassicScreenCheck, (void), ())
 CLASSIC_LATE_VOID(_HIClassicScreenAcceptBlock, (void), ())
 CLASSIC_LATE(uint8_t, _QDFlushChangedPorts, (void), ())
 
@@ -55,11 +56,13 @@ enum { UPDATE_EVT = 6, ACTIVATE_EVT = 8 };
    traps run inside the call: what the Window Manager has drawn so far is not the 68k's write, so the block is taken and painted only around the
    outermost call. */
 static int screen_depth;
+/* Whether the screen changed since the last poll for events (classic_GetNextEvent), by what the program drew or by what it wrote into it */
+static int screen_changed;
 
 void classic_screen_before(void)
 {
-	if (screen_depth++ == 0 && _HIClassicScreenOn())
-		_HIClassicScreenCheck();
+	if (screen_depth++ == 0 && _HIClassicScreenOn() && _HIClassicScreenCheck())
+		screen_changed = 1;
 }
 
 void classic_screen_after(void)
@@ -67,7 +70,8 @@ void classic_screen_after(void)
 	if (screen_depth > 0)
 		screen_depth--;
 	if (screen_depth == 0 && _HIClassicScreenOn()) {
-		_QDFlushChangedPorts();
+		if (_QDFlushChangedPorts())
+			screen_changed = 1;
 		_HIClassicScreenAcceptBlock();
 	}
 }
@@ -177,10 +181,49 @@ static void event_window(uint8_t *event)
 		classic_put32(event + 2, (uint32_t)(uintptr_t)storage);
 }
 
+/* A program that waits for something to happen asks GetNextEvent again and again (Inside Macintosh volume I, Event Manager: "the program
+   polls"), and on a Mac of the time that cost nothing but the processor's idle time. Here the polling is as much work as the program
+   itself (the 68k code runs in an interpreter, each call crosses into the host), so a program that is only polling would use a whole
+   processor. A program is taken to be waiting when its last calls to GetNextEvent, one right after the other, found no event, and
+   between them it drew nothing, wrote nothing into the screen, and had little time (the time between the calls is short): then the
+   call waits for an event, as WaitNextEvent does with its sleep time, for two ticks at most, which ends at once when an event arrives. A
+   program that draws, or that works for longer between its polls, is not slowed. Only on the classic screen, where the changes of the
+   screen are known. */
+enum { IDLE_POLLS = 8, IDLE_POLL_BUSY_NS = 20000000, IDLE_WAIT_TICKS = 2 };
+static unsigned idle_polls;
+static uint64_t last_poll_ns;
+
+static uint64_t monotonic_ns(void)
+{
+	struct timeval tv;
+
+	gettimeofday(&tv, NULL);
+	return (uint64_t)tv.tv_sec * 1000000000u + (uint64_t)tv.tv_usec * 1000u;
+}
+
+static int program_is_waiting(void)
+{
+	uint64_t now = monotonic_ns();
+	int waiting = _HIClassicScreenOn() && !screen_changed && now - last_poll_ns < IDLE_POLL_BUSY_NS;
+
+	screen_changed = 0;
+	last_poll_ns = now;
+	idle_polls = waiting ? idle_polls + 1 : 0;
+	return waiting && idle_polls >= IDLE_POLLS;
+}
+
 uint8_t classic_GetNextEvent(int16_t mask, void *event)
 {
-	uint8_t got = GetNextEvent(mask, event);
+	uint8_t got;
 
+	if (program_is_waiting()) {
+		got = WaitNextEvent(mask, event, IDLE_WAIT_TICKS, NULL);
+		last_poll_ns = monotonic_ns();
+	} else {
+		got = GetNextEvent(mask, event);
+	}
+	if (got)
+		idle_polls = 0;
 	if (got && event)
 		event_window(event);
 	return got;
