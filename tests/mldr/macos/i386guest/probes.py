@@ -5,10 +5,18 @@ import os, shutil, subprocess, sys, tempfile
 
 # Printed at the end: mutants that are equivalent or not observable, so "all caught" is not read as "all behaviour pinned".
 UNPROBED = [
+    "harness: fcntl stdio mask 0 for F_SETFL: redundant with the shares_stdio refusal, and F_SETFD on stdio changes only per-fd flags that no test reads",
+    "harness: pread and pwrite stdio masks (1 and 6): reading fd 0 or writing fd 1 or 2 through them is not exercised by a guest",
+    "harness: F_GETPATH out-length (strlen + 1 against the full buffer): the guest buffers are always large enough or wholly unmapped",
+    "harness: kill of a nonexistent pid with a signal other than 0 is EPERM, where the kernel says ESRCH: the policy answers before the lookup; documented in PROVENANCE",
     "libsystem nanosleep without the nsec check: the host's select rejects any usec >= 1000000 with the same EINVAL",
     "libsystem nanosleep jae vs ja: nsec == 1e9 reaches select with usec 1000000, which the host rejects with the same EINVAL",
     "mmap fd sign extension and the offset's high word: the guests map with fd -1 or offset 0, and a4 is cast to int32 anyway",
     "select tv length 8 vs 16 bytes: the guest's tv sits in readable stack either way",
+    "harness: st_lspare and st_qspare offsets: the host reports zero for all three, so a displaced field is not visible",
+    "harness: dup2 `to < 3` clause: redundant while the harness holds the stdio fds open (the other clause refuses the same calls)",
+    "libsystem getcwd: F_GETPATH carry ignored: only a failing F_GETPATH on an open directory shows it, and there is no rmdir stub to make one",
+    "harness: getuid/geteuid/getgid/getegid/getppid swapped with each other: the values are equal on the test host or only range-checked",
 ]
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -17,8 +25,25 @@ MLDR = os.path.join(HERE, "..", "..", "..", "..", "src", "startup", "mldr", "mac
 LIBSYS = os.path.join(HERE, "..", "..", "..", "..", "src", "startup", "mldr", "macos", "libsystem")
 FILES = {"host": os.path.join(FEXD, "fex_host.cpp"), "asm": os.path.join(LIBSYS, "libsystem_i386.s"),
          "binder": os.path.join(MLDR, "binder.c")}
+
+def _nums():
+    out = []
+    for name, num in [("read", 3), ("open", 5), ("openat", 463), ("close", 6), ("unlink", 10), ("chdir", 12), ("getpid", 20), ("getuid", 24),
+                      ("geteuid", 25), ("access", 33), ("getppid", 39), ("dup", 41), ("getegid", 43), ("getgid", 47), ("ioctl", 54),
+                      ("munmap", 73), ("mprotect", 74), ("dup2", 90), ("fcntl", 92), ("pread", 153), ("pwrite", 154), ("stat", 338),
+                      ("fstat", 339), ("lstat", 340)]:
+        out.append(("libsystem: %s number wrong" % name, "asm", "STUB %s, %d" % (name, num), "STUB %s, 999" % name))
+    return out
+
+def _st32():
+    out = []
+    for name, off in [("Dev", 0), ("Mode", 4), ("Nlink", 6), ("Ino", 8), ("Uid", 16), ("Gid", 20), ("Rdev", 24), ("Atime", 28), ("Mtime", 36),
+                      ("Ctime", 44), ("Btime", 52), ("Size64", 60), ("Blocks", 68), ("Blksize", 76), ("Flags", 80), ("Gen", 84)]:
+        old = "kSt32%s = %d" % (name, off)
+        out.append(("harness: stat field %s displaced" % name, "host", old, "kSt32%s = %d" % (name, off + 4 if name != "Gen" else off - 4)))
+    return out
 # (name, file key, old, new); old must occur exactly once
-M = [
+M = _nums() + _st32() + [
  ("libsystem: write number wrong", "asm", "STUB write, 4\n", "STUB write, 20\n"),
  ("libsystem: carry ignored", "asm", "\tint $0x80\n\tjc Lseterr\n\tret\n.endm", "\tint $0x80\n\tret\n.endm"),
  ("libsystem: errno not stored", "asm", "movl %eax, Lerrno-Lpc(%ecx)", "movl $0, Lerrno-Lpc(%ecx)"),
@@ -45,6 +70,54 @@ M = [
  ("binder: slot size check relaxed to one byte", "binder", "s->vmsize - off < w", "s->vmsize - off < 1"),
  ("binder: bound address above 32 bits not refused", "binder", '\tif (psize(img) == 4 && v >> 32) die_kind("bind", "bound address does not fit 32 bits");\n', ""),
  ("binder: failure exits 1, not the harness status", "binder", "sys_exit(macho_die_status);", "sys_exit(1);"),
+ ("libsystem: kill POSIX word 0", "asm", "_kill:\n\tpushl $1\n", "_kill:\n\tpushl $0\n"),
+ ("libsystem: kill number wrong", "asm", "movl $37, %eax", "movl $999, %eax"),
+ ("libsystem: kill frame leaves a word", "asm", "movl $37, %eax\n\tint $0x80\n\tleal 16(%esp), %esp", "movl $37, %eax\n\tint $0x80\n\tleal 12(%esp), %esp"),
+ ("libsystem: gettimeofday third word 1", "asm", "_gettimeofday:\n\tpushl $0\n", "_gettimeofday:\n\tpushl $1\n"),
+ ("libsystem: gettimeofday number wrong", "asm", "movl $116, %eax", "movl $999, %eax"),
+ ("libsystem: gettimeofday passes tv twice", "asm", "\tpushl 12(%esp)       // tz\n\tpushl 12(%esp)       // tv\n", "\tpushl 12(%esp)       // tz\n\tpushl 8(%esp)        // tv\n"),
+ ("libsystem: pipe number wrong", "asm", "movl $42, %eax", "movl $999, %eax"),
+ ("libsystem: pipe second fd taken from eax", "asm", "movl %edx, 4(%ecx)", "movl %eax, 4(%ecx)"),
+ ("libsystem: pipe returns the first fd", "asm", "\tmovl %edx, 4(%ecx)\n\txorl %eax, %eax\n", "\tmovl %edx, 4(%ecx)\n"),
+ ("libsystem: getcwd NULL buffer accepted", "asm", "\ttestl %ebx, %ebx\n\tjz Lgetcwd_inval\n", ""),
+ ("libsystem: getcwd size 0 accepted", "asm", "\ttestl %esi, %esi\n\tjz Lgetcwd_inval\n", ""),
+ ("libsystem: getcwd open number wrong", "asm", "movl $5, %eax\n\tint $0x80\n\tleal 16(%esp), %esp\n\tjc Lgetcwd_fail", "movl $999, %eax\n\tint $0x80\n\tleal 16(%esp), %esp\n\tjc Lgetcwd_fail"),
+ ("libsystem: getcwd F_GETPATH command wrong", "asm", "pushl $50\n", "pushl $9999\n"),
+ ("libsystem: getcwd does not close", "asm", "movl $6, %eax\n\tint $0x80\n\tleal 8(%esp), %esp", "movl $999, %eax\n\tint $0x80\n\tleal 8(%esp), %esp"),
+ ("libsystem: getcwd size boundary", "asm", "ja Lgetcwd_range", "jae Lgetcwd_range"),
+ ("libsystem: getcwd ERANGE errno", "asm", "movl $34, %eax", "movl $12, %eax"),
+ ("libsystem: getcwd copies nothing", "asm", "movb %al, (%ebx,%edx)", "nop"),
+ ("libsystem: getcwd EINVAL errno", "asm", "Lgetcwd_inval:\n\tmovl $22, %eax", "Lgetcwd_inval:\n\tmovl $12, %eax"),
+ ("libsystem: getcwd leaves its frame", "asm", "addl $1028, %esp", "addl $1024, %esp"),
+ ("binder: i386 bind stream end accepted after any action", "binder", "(psize(img) == 4 && img->bind_size % 4 == 0)", "psize(img) == 4"),
+ ("binder: i386 bind stream end never accepted", "binder", "(psize(img) == 4 && img->bind_size % 4 == 0)", "0"),
+ ("harness: kill signals any pid", "host", "    else if (sig != 0 && pid != getpid()) err = EPERM;\n", ""),
+ ("harness: kill ignores the POSIX flag", "host", "if (a2 != 1) die(\"unsupported guest kill", "if (false) die(\"unsupported guest kill"),
+ ("harness: kill reads two words", "host", "case kSysRead: case kSysWrite: case kSysOpen: case kSysMprotect: case kSysKill: case kSysIoctl:", "case kSysRead: case kSysWrite: case kSysOpen: case kSysMprotect: case kSysIoctl:"),
+ ("harness: dup2 replaces any host fd", "host", " || (!g_fds[to] && fcntl(static_cast<int>(to), F_GETFD) != -1)", ""),
+ ("harness: any ioctl forwarded", "host", "if (cmd != kFionread && cmd != kFionbio && cmd != kFioclex && cmd != kFionclex && cmd != kTiocgwinsz)", "if (false)"),
+ ("harness: any fcntl command forwarded", "host", "if (cmd != F_DUPFD && cmd != F_DUPFD_CLOEXEC && cmd != F_GETFD && cmd != F_SETFD && cmd != F_GETFL && cmd != F_SETFL && cmd != F_GETPATH)", "if (false)"),
+ ("harness: gettimeofday third argument ignored", "host", "if (a2) die(\"unsupported guest gettimeofday", "if (false) die(\"unsupported guest gettimeofday"),
+ ("harness: stat range unchecked", "host", "  if (!guest_ok(g, sizeof b, GMEM_PROT_WRITE)) return EFAULT;\n", ""),
+ ("harness: stat writes the 64-bit layout", "host", "  if (!g_is32) {\n    if (!guest_ok(g, sizeof st", "  if (true) {\n    if (!guest_ok(g, sizeof st"),
+ ("harness: stat and lstat swapped", "host", "(nr == kSysStat ? stat(path, &st) : lstat(path, &st))", "(nr == kSysStat ? lstat(path, &st) : stat(path, &st))"),
+ ("harness: stat timespec nsec dropped", "host", "put(off + 4, static_cast<uint32_t>(t.tv_nsec), 4);", "put(off + 4, 0, 4);"),
+ ("harness: stat size is 32-bit", "host", "put(kSt32Size64, static_cast<uint64_t>(st.st_size), 8);", "put(kSt32Size64, static_cast<uint32_t>(st.st_size), 8);\n  put(kSt32Size64 + 4, 0, 4);"),
+ ("harness: pread offset high word dropped", "host", "a[3] = static_cast<uint64_t>(w[3]) | static_cast<uint64_t>(w[4]) << 32;", "a[3] = w[3];"),
+ ("harness: pread offset words swapped", "host", "a[3] = static_cast<uint64_t>(w[3]) | static_cast<uint64_t>(w[4]) << 32;", "a[3] = static_cast<uint64_t>(w[4]) | static_cast<uint64_t>(w[3]) << 32;"),
+ ("harness: pipe second fd not returned in edx", "host", "      if (nr == kSysPipe) s.gregs[FEXCore::X86State::REG_RDX] = static_cast<uint32_t>(ret2);\n", ""),
+ ("harness: pread without a page check", "host", "!guest_ok(a1, a2, rd ? GMEM_PROT_WRITE : GMEM_PROT_READ)", "false"),
+ ("harness: gettimeofday writes a 64-bit timeval", "host", "  if (g_is32) {\n    const int32_t w[2] = {static_cast<int32_t>(tv.tv_sec)", "  if (false) {\n    const int32_t w[2] = {static_cast<int32_t>(tv.tv_sec)"),
+ ("harness: openat directory fd not checked", "host", "(dirfd = host_fd(fdarg(a0), 0)) < 0", "(dirfd = static_cast<int32_t>(a0)) < -9999"),
+ ("harness: access mode ignored", "host", "access(path, static_cast<int>(a1))", "access(path, 0)"),
+ ("harness: tz written without a range check", "host", "(a1 && !guest_ok(a1, sizeof tz, GMEM_PROT_WRITE))", "false"),
+ ("harness: dup of a stdio fd not tracked", "host", "else if (!(err = own_fd(fd, &ret))) g_stdio_dup[fd] = alias;", "else err = own_fd(fd, &ret);"),
+ ("harness: dup2 of a stdio fd not tracked", "host", "g_stdio_dup[to] = alias; ", ""),
+ ("harness: F_DUPFD of a stdio fd not tracked", "host", "if (!(err = own_fd(r, &ret))) g_stdio_dup[r] = alias;", "err = own_fd(r, &ret);"),
+ ("harness: FIONBIO allowed on stdio", "host", " || (cmd == kFionbio && shares_stdio(fdarg(a0)))", ""),
+ ("harness: F_SETFL allowed on stdio dups", "host", " || (cmd == F_SETFL && shares_stdio(fdarg(a0)))", ""),
+ ("harness: only fd 0 to 2 count as stdio", "host", "return fd < 3 || (fd < sizeof g_stdio_dup && g_stdio_dup[fd]);", "return fd < 3;"),
+ ("harness: stat inode high word dropped", "host", "put(kSt32Ino, st.st_ino, 8);", "put(kSt32Ino, static_cast<uint32_t>(st.st_ino), 8);"),
  ("harness: error does not set CF", "host", "set_carry(err != 0);", "set_carry(false);"),
  ("harness: errno not returned in eax", "host", "s.gregs[FEXCore::X86State::REG_RAX] = static_cast<uint32_t>(err);", "s.gregs[FEXCore::X86State::REG_RAX] = 0;"),
  ("harness: lseek result high half dropped", "host", "if (nr == kSysLseek) s.gregs[FEXCore::X86State::REG_RDX] = static_cast<uint32_t>(ret >> 32);", ""),
@@ -80,11 +153,15 @@ def main():
     texts = {k: open(p).read() for k, p in FILES.items()}
     tmp = tempfile.mkdtemp(prefix="i386guest_probes_")
     survivors, bad = [], []
+    for name, key, old, new in M: # every pattern must be unique before the first (slow) run
+        if texts[key].count(old) != 1:
+            print("BAD PROBE %-48s pattern occurs %d times" % (name, texts[key].count(old))); return 2
     try:
         rc, tail = run([], os.path.join(tmp, "base"))
         if rc != 0:
             print("baseline FAILED", tail); return 1
         for i, (name, key, old, new) in enumerate(M):
+            if os.environ.get("PROBE_ONLY") and os.environ["PROBE_ONLY"] not in name: continue # a subset, by name substring
             n = texts[key].count(old)
             if n != 1:
                 print("BAD PROBE %-48s pattern occurs %d times" % (name, n)); return 2

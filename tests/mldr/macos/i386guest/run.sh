@@ -41,8 +41,10 @@ link() { local name="$1" obj="$2" dylib="$3"; shift 3; "$LD64" -arch i386 -macos
 "${CC[@]}" -fPIC -c "$HERE/neg.c" -o "$G/neg.o"; link neg "$G/neg.o" "$LIB" -pie # PIE: its stubs are text-relocated
 "${CC[@]}" -fno-pic -c "$HERE/io.c" -o "$G/io.o"; link io "$G/io.o" "$LIB"
 "${CC[@]}" -fPIC -c "$HERE/io.c" -o "$G/io_pie.o"; link io_pie "$G/io_pie.o" "$LIB" -pie
-for g in ptrs bigaddend; do "${CC[@]}" -fPIC -c "$HERE/$g.c" -o "$G/$g.o"; link "$g" "$G/$g.o" "$LIB" -pie; done
+for g in ptrs bigaddend nodone; do "${CC[@]}" -fPIC -c "$HERE/$g.c" -o "$G/$g.o"; link "$g" "$G/$g.o" "$LIB" -pie; done
 link hello_other "$G/hello.o" "$L/libother.dylib"
+"${CC[@]}" -fno-pic -DNARROW -DNO_SCHED_YIELD -DLIBSYS_PRIVATE -c "$HERE/../libsystem_bsd.c" -o "$G/bsd.o"; link bsd "$G/bsd.o" "$LIB"
+clang -arch arm64 -O1 -fno-builtin -w -DNARROW -DNO_SCHED_YIELD -Wl,-e,_main "$HERE/../libsystem_bsd.c" -o "$G/bsd_ref"; codesign -s - -f "$G/bsd_ref" 2> /dev/null
 python3 -I "$HERE/../libsystem_craft.py" "$G/hello" "$G/hello_dup"
 python3 -I "$HERE/craft.py" symbol "$G/hello" "$G/hello_sym"
 python3 -I "$HERE/craft.py" ordinal "$G/hello" "$G/hello_ord"
@@ -54,6 +56,7 @@ python3 -I "$HERE/craft.py" cutrebase=4 "$G/io_pie" "$G/io_cut4"
 python3 -I "$HERE/craft.py" textend "$G/io_pie" "$G/io_textend"
 python3 -I "$HERE/craft.py" cutbind "$G/hello" "$G/hello_cutbind"
 python3 -I "$HERE/craft.py" unaligned "$G/hello" "$G/hello_unal"
+python3 -I "$HERE/craft.py" nodone "$G/nodone" "$G/nodone.chk" # fails unless its bind stream ends without DONE: the guest that pins the binder's end rule for it
 python3 -I "$HERE/craft.py" ops "$G/ptrs" "$G/ptrs.ops" # fails unless ld64 emitted the scaled-skip opcodes this guest exists for
 python3 -I "$HERE/craft.py" strx "$LIB" "$L/lib_strx.dylib"
 python3 -I "$HERE/craft.py" extdef "$LIB" "$L/lib_extdef.dylib"
@@ -69,11 +72,11 @@ for f in "$LIB" "$G/hello" "$G/io_pie"; do
 	! otool -l "$f" | grep -q '__IMPORT' || fail "$f: __IMPORT segment (writable stubs) is not supported"
 done
 otool -hv "$G/io_pie" | grep -q ' PIE' && ! otool -hv "$G/hello" | grep -q ' PIE' || fail "io_pie must be PIE and hello fixed-address"
-want="___error __exit _close _exit _getpid _lseek _mmap _mprotect _munmap _nanosleep _open _read _write dyld_stub_binder "
+want="___error __exit _access _chdir _close _dup _dup2 _exit _fcntl _fstat _getcwd _getegid _geteuid _getgid _getpid _getppid _gettimeofday _getuid _ioctl _kill _lseek _lstat _mmap _mprotect _munmap _nanosleep _open _openat _pipe _pread _pwrite _read _stat _unlink _write dyld_stub_binder "
 [ "$(nm -gU "$LIB" | awk '{print $3}' | sort | tr '\n' ' ')" = "$want" ] || { nm -gU "$LIB"; fail "export set differs"; }
-[ "$(nm -gU "$LIB" | awk '{print $3}' | grep -v dyld_stub_binder | sort | tr '\n' ' ')" = "$(grep 'symbols:' "$LIBSYS_DIR/libSystem_i386.tbd" | grep -o '[_A-Za-z0-9]*[A-Za-z0-9]' | grep -v '^symbols$' | sort | tr '\n' ' ')" ] || fail "libSystem_i386.tbd does not list exactly the dylib's exports"
+[ "$(nm -gU "$LIB" | awk '{print $3}' | grep -v dyld_stub_binder | sort | tr '\n' ' ')" = "$(sed -n '/symbols:/,/\]/p' "$LIBSYS_DIR/libSystem_i386.tbd" | tr -d ' \n' | sed 's/symbols:\[//; s/\]//' | tr ',' '\n' | LC_ALL=C sort | tr '\n' ' ')" ] || fail "libSystem_i386.tbd does not list exactly the dylib's exports"
 if nm -u "$LIB" | grep -q .; then fail "private libSystem has undefined symbols"; fi
-echo "  ok: i386 slices; guest depends only on /usr/lib/libSystem.B.dylib; our dylib has that install name, exactly 14 exports (13 functions plus dyld_stub_binder), no imports; compressed dyld info, no __IMPORT"
+echo "  ok: i386 slices; guest depends only on /usr/lib/libSystem.B.dylib; our dylib has that install name, exactly 36 exports (35 functions, no sched_yield, plus dyld_stub_binder), no imports; compressed dyld info, no __IMPORT"
 
 # run NAME... : guest under the harness; stdin is in.txt, stdout to $OUT/o.out, stderr to $OUT/o.err, status in $rc
 run() { rc=0; perl -e 'alarm 25; exec @ARGV' "$HOST" --mode i386 --libsystem "$LIB" "$@" > "$OUT/o.out" 2> "$OUT/o.err" < "$OUT/in.txt" || rc=$?; }
@@ -103,13 +106,33 @@ done
 grep -q '^fex_host: span exe 0x0000000080000000 ' "$OUT/o.err" || fail "io_pie was not slid to 2 GiB: $(grep span "$OUT/o.err")"
 echo "  ok: both io guests exit 0, stdout and the file they wrote are exact; the PIE one was slid and its text and data rebased"
 
+echo "== nodone guest: a bind stream of 4k bytes that ends without DONE"
+run "$G/nodone"
+{ [ "$rc" = 0 ] && [ "$(cat "$OUT/o.out")" = "nodone ok" ]; } || fail "nodone rc=$rc stdout '$(cat "$OUT/o.out")': $(tail -2 "$OUT/o.err")"
+echo "  ok: the bind stream's end counts as DONE after an action opcode (i386)"
+
 echo "== ptrs guest: scaled-skip rebase and bind opcodes with 4-byte pointers"
 run "$G/ptrs"
 { [ "$rc" = 0 ] && [ "$(cat "$OUT/o.out")" = "ptrs ok" ]; } || fail "ptrs rc=$rc stdout '$(cat "$OUT/o.out")': $(tail -2 "$OUT/o.err")"
 echo "  ok: pointers after 0x40-class and 0xb0-class opcodes are right"
 
+echo "== BSD calls: libsystem_bsd.c (-DNARROW) on this libSystem vs the same source on the arm64 host libSystem (stdout, status)"
+bsd_scratch() { rm -rf "$1"; mkdir -p "$1"; (cd "$1" && pwd -P); }
+# distinctive stat fields: size 4 GiB + 10 (a sparse file; blocks differ), birth 2001 < mtime 2002 < atime 2003 < ctime now, user flag, mode 0640
+printf 'fixture 10' > "$OUT/fx.txt"; truncate -s 4294967306 "$OUT/fx.txt"; chmod 0640 "$OUT/fx.txt"; touch -t 200101020304.05 "$OUT/fx.txt"; touch -m -t 200202030405.06 "$OUT/fx.txt"
+touch -a -t 200303040506.07 "$OUT/fx.txt"; chflags hidden "$OUT/fx.txt"; chgrp "$(id -g)" "$OUT/fx.txt" # a non-zero gid
+BIG=; [ "$(stat -f %i /usr/bin/true)" -gt 4294967295 ] && BIG=/usr/bin/true # a file whose inode needs all 64 bits, if this host has one
+rr=0; (umask 022; perl -e 'alarm 25; exec @ARGV' "$G/bsd_ref" "$(bsd_scratch "$OUT/bsd_ref.dir")" "$OUT/fx.txt" /dev/null $BIG > "$OUT/bsd_ref.out" 2> /dev/null) || rr=$?
+um="$(umask)"; umask 022; run "$G/bsd" "$(bsd_scratch "$OUT/bsd_gst.dir")" "$OUT/fx.txt" /dev/null $BIG; umask "$um"; cp "$OUT/o.out" "$OUT/bsd_gst.out"
+[ "$rr" = 0 ] || fail "bsd reference rc=$rr: $(grep FAIL "$OUT/bsd_ref.out" | head -3 | tr '\n' ' ')"
+[ "$rc" = 0 ] || fail "bsd guest rc=$rc: $(grep FAIL "$OUT/bsd_gst.out" | head -3 | tr '\n' ' ') $(tail -2 "$OUT/o.err")"
+cmp -s "$OUT/bsd_ref.out" "$OUT/bsd_gst.out" || fail "bsd stdout differs: $(diff "$OUT/bsd_ref.out" "$OUT/bsd_gst.out" | head -4 | tr '\n' ' ')"
+! grep -q FAIL "$OUT/bsd_gst.out" && [ "$(wc -l < "$OUT/bsd_gst.out")" -ge 170 ] && grep -q '^mode = 33156$' "$OUT/bsd_gst.out" || fail "bsd guest printed too few checks, or lost the variadic mode"
+grep -q '^fx rdev = [1-9]' "$OUT/bsd_gst.out" && grep -q '^fx atime = 1046' "$OUT/bsd_gst.out" && grep -q '^fx gid = [1-9]' "$OUT/bsd_gst.out" && { [ -z "$BIG" ] || grep -q '^fx ino hi = [1-9]' "$OUT/bsd_gst.out"; } || fail "the stat fixture fields are not distinctive"
+echo "  ok: $(wc -l < "$OUT/bsd_gst.out" | tr -d ' ') lines identical to the arm64 reference, rc 0 (stack-passed arguments, 64-bit off_t pairs, pipe in edx, every field of the 108-byte stat)"
+
 echo "== differential: no host reference exists for i386"
-echo "  SKIP: this host's libSystem has no i386 slice and Rosetta runs x86_64 only, so there is nothing to compare against"
+echo "  SKIP: this host's libSystem has no i386 slice and Rosetta runs x86_64 only: the arm64 build of the same source above is the reference"
 
 echo "== negative controls: loud failure, harness status 70"
 neg() { # name, expected stderr substring, harness args...
@@ -176,6 +199,30 @@ nm_expect zerolen 0 "zerolen: ok"
 nm_expect mprot0 0 "mprot0: ok"
 nm_expect fixed_ok 0 "fixed_ok: ok"
 nm_expect fixed_fail 0 "fixed_fail: EINVAL kept" "$OUT/in.txt"
+nm_expect killother 1 "killother: EPERM"
+nm_expect killposix 70 "unsupported guest kill without POSIX semantics"
+nm_expect ioctl_unlisted 70 "unsupported guest ioctl 0x20007401"
+nm_expect fcntl_unlisted 70 "unsupported guest fcntl command 8"
+nm_expect gtod3 70 "unsupported guest gettimeofday with a third argument"
+nm_expect dup2stdio 9 "dup2stdio: EBADF" "$OUT/in.txt"
+nm_expect setflstdio 9 "setflstdio: EBADF"
+nm_expect stdioflags 9 "stdioflags: EBADF"
+nm_expect stathole 14 "stathole: EFAULT"
+nm_expect statsize 0 "statsize: ok"
+nm_expect preadro 14 "preadro: EFAULT"
+nm_expect pread_hi 0 "pread_hi: ok" "$OUT/in.txt"
+nm_expect gtodhole 14 "gtodhole: EFAULT"
+ln -sf in.txt "$OUT/link.txt"
+nm_expect symlink 0 "symlink: ok" "$OUT/link.txt"
+rc=0; perl -e 'alarm 25; exec @ARGV' "$HOST" --mode i386 --libsystem "$LIB" "$G/neg" openatfd3 > /dev/null 2> "$OUT/o.err" 3< "$OUT" || rc=$?
+{ [ "$rc" = 9 ] && grep -q "openatfd3: EBADF" "$OUT/o.err"; } || fail "openat relative to an inherited host directory fd must be EBADF for the guest: rc=$rc"
+echo "  ok: guest 'openatfd3' -> 9"
+rc=0; perl -e 'alarm 25; exec @ARGV' "$HOST" --mode i386 --libsystem "$LIB" "$G/neg" fstatfd3 > /dev/null 2> "$OUT/o.err" 3< "$OUT/in.txt" || rc=$?
+{ [ "$rc" = 9 ] && grep -q "fstatfd3: EBADF" "$OUT/o.err"; } || fail "fstat of an inherited host fd must be EBADF for the guest: rc=$rc"
+echo "  ok: guest 'fstatfd3' -> 9"
+rc=0; perl -e 'alarm 25; exec @ARGV' "$HOST" --mode i386 --libsystem "$LIB" "$G/neg" dup2host "$OUT/in.txt" > /dev/null 2> "$OUT/o.err" 3> "$OUT/fd3" || rc=$?
+{ [ "$rc" = 9 ] && [ ! -s "$OUT/fd3" ] && grep -q "dup2host: EBADF" "$OUT/o.err"; } || fail "dup2 onto an inherited host fd must be EBADF for the guest: rc=$rc"
+echo "  ok: guest 'dup2host' -> 9 (an inherited host fd is not a dup2 target)"
 rc=0; perl -e 'alarm 25; exec @ARGV' "$HOST" --mode i386 --libsystem "$LIB" "$G/neg" fd3 > /dev/null 2> "$OUT/o.err" 3> "$OUT/fd3" || rc=$?
 { [ "$rc" = 9 ] && [ ! -s "$OUT/fd3" ] && grep -q "fd3: EBADF" "$OUT/o.err"; } || fail "fd 3 inherited from the host must be EBADF for the guest: rc=$rc size=$(wc -c < "$OUT/fd3")"
 echo "  ok: guest 'fd3' -> 9 (host fd it did not open stays unreachable)"
