@@ -31,6 +31,7 @@ UnloadSeg	classic	segment loader, plan task L3
 GetAppParms	classic	segment loader, plan task L3
 ExitToShell	classic	segment loader, plan task L3 (the run loop ends the run)
 HWPriv	classic	cache flushes succeed as no-ops, plan task L3
+FlushCodeCache	classic	the interpreter has no caches to flush (classic_segload.c)
 NewHandle	darling	Memory Manager over Darling's MacMemory	fn=classic_NewHandle
 NewHandleClear	darling	a flag variant: the same slot as NewHandle, which names it	fn=classic_NewHandleClear
 DrawString	darling	QuickDraw over Darling's QD
