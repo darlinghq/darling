@@ -522,6 +522,22 @@ static void test_socket(void)
 	check(SYS(102, 1, 0xfffffff0u, 0, 0, 0, 0) == -EFAULT, "a bad argument array is EFAULT");
 	val[0] = 1;
 	check(sc(14, a, 1, 2 /* SO_REUSEADDR */, guest(val), 4, 0) == 0, "an option with the same layout on both ABIs is passed on (setsockopt SO_REUSEADDR)");
+	// TCP_INFO of a socket that never connected: the state is TCP_CLOSE and no segment went either way (the probe
+	// of select() on macOS's never-connected sockets), and it neither gets ENOSYS nor the message.
+	int tcp = socket(AF_INET, SOCK_STREAM, 0);
+	uint8_t* info = gbuf(256);
+	uint32_t* infolen = (uint32_t*)gbuf(4);
+	memset(info, 0xff, 256);
+	infolen[0] = 256;
+	long got = sc(15, tcp, 6 /* IPPROTO_TCP */, 11 /* TCP_INFO */, guest(info), guest(infolen), 0);
+	check(got == 0 && infolen[0] >= 104 && info[0] == 7 /* TCP_CLOSE */, "getsockopt(TCP_INFO) is passed on");
+	uint32_t segs[2];
+	memcpy(segs, info + 136, sizeof(segs));
+	check(got == 0 && segs[0] == 0 && segs[1] == 0, "getsockopt(TCP_INFO) of a never-connected socket reports no segments");
+	infolen[0] = 4;
+	check(sc(15, tcp, 6, 11, guest(info), guest(infolen), 0) == 0 && infolen[0] == 4, "getsockopt(TCP_INFO) with a short buffer is cut short");
+	check(sc(14, tcp, 6, 11, guest(info), 8, 0) != -ENOSYS, "setsockopt(TCP_INFO) reaches the kernel, which refuses it");
+	close(tcp);
 	int null = open("/dev/null", O_WRONLY);
 	pid_t pid = fork();
 	if (pid == 0) {
