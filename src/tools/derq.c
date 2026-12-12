@@ -151,7 +151,7 @@ int main(int argc, char** argv) {
 	size_t der_length;
 	const char* error = NULL;
 
-	if (ent_value_from_plist(plist, &tree, &error) || ent_der_encode(&tree, &der, &der_length, &error)) {
+	if (ent_value_from_plist(plist, true, &tree, &error) || ent_der_encode(&tree, &der, &der_length, &error)) {
 		fprintf(stderr, "%s: %s: %s\n", progname, input, error);
 		return 1;
 	}
