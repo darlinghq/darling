@@ -467,6 +467,15 @@ PBStatusAsync	darling	the Device Manager has no drivers: the unit is empty or do
 PBKillIOAsync	darling	the Device Manager has no drivers: the unit is empty or does not exist (GUESS TB3)	fn=classic_PBKillIOAsync ptrs=ioNamePtr
 PBDirCreateSync	darling		fn=classic_PBDirCreateSync ptrs=ioNamePtr
 PBCatMoveSync	darling		fn=classic_PBCatMoveSync ptrs=ioNamePtr,ioNewName
+FSMakeFSSpec	darling		fn=classic_FSMakeFSSpec ptrs=none
+FSpOpenDF	darling		fn=classic_FSpOpenDF ptrs=none
+FSpOpenRF	darling		fn=classic_FSpOpenRF ptrs=none
+FSpCreate	darling		fn=classic_FSpCreate ptrs=none
+FSpDirCreate	darling		fn=classic_FSpDirCreate ptrs=none
+FSpDelete	darling		fn=classic_FSpDelete ptrs=none
+FSpGetFInfo	darling		fn=classic_FSpGetFInfo ptrs=none
+FSpSetFInfo	darling		fn=classic_FSpSetFInfo ptrs=none
+FSpRename	darling		fn=classic_FSpRename ptrs=none
 PBHOpenDFSync	darling		fn=classic_PBHOpenDFSync ptrs=ioNamePtr,ioBuffer
 PBGetFCBInfoSync	darling		ptrs=ioNamePtr
 PBHGetVolParmsSync	darling		ptrs=ioNamePtr,ioBuffer
