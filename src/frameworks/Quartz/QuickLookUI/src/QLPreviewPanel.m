@@ -19,8 +19,13 @@
 */
 
 #import <QuickLookUI/QLPreviewPanel.h>
+#import <QuickLookUI/QLPreviewView.h>
 
 static QLPreviewPanel *sharedPreviewPanel = nil;
+
+@interface QLPreviewPanel ()
+- (void) updatePreviewView;
+@end
 
 @implementation QLPreviewPanel
 
@@ -31,6 +36,9 @@ static QLPreviewPanel *sharedPreviewPanel = nil;
                           styleMask: NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
                             backing: NSBackingStoreBuffered
                               defer: YES];
+        QLPreviewView *view = [[[QLPreviewView alloc]
+                initWithFrame: sharedPreviewPanel.contentView.bounds] autorelease];
+        sharedPreviewPanel.contentView = view;
     }
     return sharedPreviewPanel;
 }
@@ -70,6 +78,7 @@ static QLPreviewPanel *sharedPreviewPanel = nil;
     if (index < 0 || index >= (NSInteger)[_previewItems count])
         return;
     _currentPreviewItemIndex = index;
+    [self updatePreviewView];
 }
 
 - (id<QLPreviewItem>) currentPreviewItem {
@@ -95,6 +104,19 @@ static QLPreviewPanel *sharedPreviewPanel = nil;
 
     if (_currentPreviewItemIndex >= count)
         _currentPreviewItemIndex = count ? count - 1 : 0;
+    [self updatePreviewView];
+}
+
+- (void) updatePreviewView {
+    QLPreviewView *view = (QLPreviewView *)self.contentView;
+    if ([view isKindOfClass: [QLPreviewView class]])
+        view.previewItem = self.currentPreviewItem;
+}
+
+- (void) refreshCurrentPreviewItem {
+    QLPreviewView *view = (QLPreviewView *)self.contentView;
+    if ([view isKindOfClass: [QLPreviewView class]])
+        [view refreshPreviewItem];
 }
 
 // Darling has no separate preview controller to keep in sync; the panel owns
