@@ -31,6 +31,7 @@ UnloadSeg	classic	segment loader, plan task L3
 GetAppParms	classic	segment loader, plan task L3
 ExitToShell	classic	segment loader, plan task L3 (the run loop ends the run)
 HWPriv	classic	cache flushes succeed as no-ops, plan task L3
+FlushCodeCache	classic	the interpreter has no caches to flush (classic_segload.c)
 NewHandle	darling	Memory Manager over Darling's MacMemory	fn=classic_NewHandle
 NewHandleClear	darling	a flag variant: the same slot as NewHandle, which names it	fn=classic_NewHandleClear
 DrawString	darling	QuickDraw over Darling's QD
@@ -466,8 +467,7 @@ GetNextEvent	darling		fn=classic_GetNextEvent sign=ok
 EventAvail	darling		sign=ok
 WaitNextEvent	darling		fn=classic_WaitNextEvent sign=ok
 # Color QuickDraw's records and tables (QDPixPat.c, QDColor.c, QDPalettes.c, QDUtils.c): pixel patterns, colour tables, pixel maps, the colour index
-# calls, PmForeColor and PmBackColor, OpenCPicture and CopyDeepMask. The GWorld and Palette Manager calls are selector-dispatched or take
-# palette handles and stay todo; CalcCMask and SeedCFill take a ProcPtr and stay todo.
+# calls, PmForeColor and PmBackColor, OpenCPicture and CopyDeepMask. The GWorld calls are selector-dispatched (below); CalcCMask and SeedCFill take a ProcPtr and stay todo.
 BackPixPat	darling
 PenPixPat	darling
 GetPixPat	darling
@@ -485,6 +485,21 @@ CopyPixMap	darling
 GetCTSeed	darling
 PmForeColor	darling
 PmBackColor	darling
+# The Palette Manager (QDPalettes.c). SetPalette has no trap of its own in Inside Macintosh (it is the glue of NSetPalette); GetNewPalette
+# reads a 'pltt' resource and CopyPalette is not part of Darling's QuickDraw, so they stay todo.
+NewPalette	darling
+DisposePalette	darling		ptrs=none
+ActivatePalette	darling		ptrs=none
+NSetPalette	darling		ptrs=none
+GetPalette	darling		ptrs=none
+AnimateEntry	darling		ptrs=none
+AnimatePalette	darling		ptrs=none
+GetEntryColor	darling		ptrs=none
+SetEntryColor	darling		ptrs=none
+GetEntryUsage	darling		ptrs=none
+SetEntryUsage	darling		ptrs=none
+CTab2Palette	darling		ptrs=none
+Palette2CTab	darling		ptrs=none
 SetEntries	darling
 SaveEntries	darling
 OpenCPicture	darling
@@ -507,6 +522,17 @@ GetPixBaseAddr	darling
 GetGWorldDevice	darling		ptrs=none
 PixMap32Bit	darling
 GetGWorldPixMap	darling		ptrs=none
+# The graphics devices (Imaging With QuickDraw, "Graphics Devices"): the screen's GDevice is a record of QuickDraw's record heap (QDDevices.c), which the
+# program reads through its handle.
+GetMainDevice	darling
+GetDeviceList	darling
+GetNextDevice	darling		ptrs=none
+GetGDevice	darling
+SetGDevice	darling		ptrs=none
+TestDeviceAttribute	darling		ptrs=none
+HasDepth	darling		ptrs=none
+SetDepth	darling		ptrs=none
+GetMaxDevice	darling
 PortChanged	darling		ptrs=none
 CTabChanged	darling
 # SANE Pack4 (_FP68K, 0xA9EB) arithmetic and comparison selectors, engine-native in libdarling-m68k.so (plan task T6a).
@@ -567,6 +593,8 @@ InitFonts	darling	nothing to start in Darling (classic_init.c)	fn=classic_InitFo
 InitWindows	darling	sets the global GrayRgn (classic_windows.c)	fn=classic_InitWindows
 InitMenus	darling	nothing to start in Darling (classic_init.c)	fn=classic_InitMenus
 InitDialogs	classic	nothing to start in Darling: the run loop pops the resume procedure and returns (classic_run.c)
+InitPack	classic	nothing to load in Darling (the packages are built in): the run loop pops the package number (classic_run.c)
+InitAllPacks	classic	nothing to load in Darling: the run loop returns (classic_run.c)
 TEInit	darling	Darling's TextEdit
 TENew	darling	the TextEdit record and its text are made in the heap of the records (MacRecordHeap.h)
 TEDispose	darling
@@ -611,6 +639,7 @@ ClipAbove	darling		fn=_HIWindowClipAbove ptrs=none
 SaveOld	darling		fn=_HIWindowSaveOld ptrs=none
 DrawNew	darling		fn=_HIWindowDrawNew ptrs=none
 GetWMgrPort	darling	HIToolbox's port on the main screen, also in WMgrPort (classic_windows.c)	fn=classic_GetWMgrPort ptrs=none
+GetCWMgrPort	darling	the same port, which is a CGrafPort (classic_windows.c)	fn=classic_GetCWMgrPort ptrs=none
 TrackBox	darling		ptrs=none
 NewControl	darling	Darling's Control Manager: a ControlHandle is Carbon's ControlRef	ptrs=none
 GetNewControl	darling		ptrs=none

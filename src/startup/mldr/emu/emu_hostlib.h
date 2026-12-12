@@ -137,6 +137,18 @@ struct emu_hl_named {
 	uint16_t type;
 };
 
+// Darwin ARM64 layouts are indexed by the same type and field IDs as the library description.
+struct emu_hl_type_layout {
+	uint32_t size;
+	uint32_t align; // zero for types with no by-value layout
+};
+
+struct emu_hl_layout {
+	const struct emu_hl_type_layout* types;
+	const uint32_t* field_offsets; // in bits
+	const bool* unsupported_functions; // true when this function has no matching guest declaration
+};
+
 struct emu_hl_library {
 	const char* name;
 	const char* soname;
@@ -149,6 +161,7 @@ struct emu_hl_library {
 	size_t nfuncs;
 	const struct emu_hl_named* named;  // sorted by name
 	size_t nnamed;
+	const struct emu_hl_layout* darwin_arm64;  // NULL if this library has no ARM64 description
 };
 
 // The libraries mldr has descriptions of.

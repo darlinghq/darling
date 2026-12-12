@@ -18,6 +18,16 @@
 */
 
 #import <AppKit/AppKit.h>
+#import <QuickLookUI/QLPreviewItem.h>
 
-@interface QLPreviewView : NSView
+@interface QLPreviewView : NSView {
+    @private
+    id<QLPreviewItem> _previewItem;
+    NSView *_previewContent;
+}
+
+@property (retain, nullable) id<QLPreviewItem> previewItem;
+- (void) refreshPreviewItem;
+- (void) close;
+
 @end

@@ -585,7 +585,8 @@ static void test_reloc_headers(void)
 	build(b); set_reloc_header(b, 0, 0xFFFF, 2, 0);
 	CHECK_STATUS("section index 65535", headers_of(b, h), PEF_ERR_RELOC_HEADER_SECTION);
 	build(b); put16(ld(b) + RH_TABLE + 2, 1);
-	CHECK_STATUS("reservedA", headers_of(b, h), PEF_ERR_RESERVED_NONZERO);
+	CHECK_STATUS("reservedA is not checked (GUESS G34)", headers_of(b, h), PEF_OK);
+	CHECK("reservedA does not change the header", h[2].present && h[2].reloc_count == 2 && h[2].first_reloc_offset == 0);
 
 	/* the relocation area is the four bytes between relocInstrOffset and the string table (GUESS G33) */
 	build(b); set_reloc_header(b, 0, 2, 3, 0);

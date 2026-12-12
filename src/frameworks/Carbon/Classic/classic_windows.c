@@ -36,8 +36,41 @@ CLASSIC_LATE_VOID(HNoPurge, (void *h), (h))
 CLASSIC_LATE_VOID(_HISetClassicWindowDefinitions, (void *resolver), (resolver))
 CLASSIC_LATE_VOID(_HIWindowGetWMgrPort, (void *port_out), (port_out))
 CLASSIC_LATE(void *, GetGrayRgn, (void), ())
+/* QuickDraw (QDPorts.c): SetPortBits for a window port; the Rect is top, left, bottom, right */
+CLASSIC_LATE(uint8_t, _QDPortSetBitMap, (void *port, char *baseAddr, int16_t rowBytes, const int16_t *bounds), (port, baseAddr, rowBytes, bounds))
+
+/* The classic screen (HIToolbox ClassicScreen.c) and the window ports' buffers (QDDrawing.c) */
+CLASSIC_LATE(uint8_t, _HIClassicScreenOn, (void), ())
+CLASSIC_LATE_VOID(_HIClassicScreenCheck, (void), ())
+CLASSIC_LATE_VOID(_HIClassicScreenAcceptBlock, (void), ())
+CLASSIC_LATE(uint8_t, _QDFlushChangedPorts, (void), ())
 
 enum { UPDATE_EVT = 6, ACTIVATE_EVT = 8 };
+
+/* On the classic screen the window ports' memory is the screen's (what a window's portBits says), which the Window Manager keeps as a buffer of
+   each window and paints into the screen's block: what the 68k wrote into the block since the last call is taken into the windows before the
+   call, and what QuickDraw drew is painted into the block after it (and is not the 68k's write), so that the memory the 68k reads and writes is the same through
+   portBits and through qd.screenBits at every call (Inside Macintosh: Imaging With QuickDraw, "GrafPort") */
+/* A call that Darling makes can call the 68k again (a window definition function that the Window Manager draws with, a control definition), and its
+   traps run inside the call: what the Window Manager has drawn so far is not the 68k's write, so the block is taken and painted only around the
+   outermost call. */
+static int screen_depth;
+
+void classic_screen_before(void)
+{
+	if (screen_depth++ == 0 && _HIClassicScreenOn())
+		_HIClassicScreenCheck();
+}
+
+void classic_screen_after(void)
+{
+	if (screen_depth > 0)
+		screen_depth--;
+	if (screen_depth == 0 && _HIClassicScreenOn()) {
+		_QDFlushChangedPorts();
+		_HIClassicScreenAcceptBlock();
+	}
+}
 
 static void *as_storage(void *window)
 {
@@ -46,7 +79,18 @@ static void *as_storage(void *window)
 	return s ? s : window;
 }
 
-static const struct classic_alias_ops ops = { SetWindowKind, SetWRefCon };
+static const struct classic_glue_env *wdef_env;
+
+static bool set_port_bits(void *window, uint32_t base, uint16_t row_bytes, const int16_t *bounds)
+{
+	/* the flag bits of the high byte of a 24-bit program's address are not part of it (see cg_ptr) */
+	if (wdef_env && wdef_env->addr_mask)
+		base &= wdef_env->addr_mask;
+	return base != 0 && row_bytes != 0 && (row_bytes & 0xC000u) == 0
+		&& _QDPortSetBitMap(window, (char *)(uintptr_t)base, (int16_t)row_bytes, bounds);
+}
+
+static const struct classic_alias_ops ops = { SetWindowKind, SetWRefCon, set_port_bits };
 
 static void *register_window(void *storage, void *window)
 {
@@ -300,6 +344,20 @@ void classic_GetWMgrPort(void *port_out)
 
 	_HIWindowGetWMgrPort(&port);
 	put_global("WMgrPort", port);
+	put_global("GrayRgn", GetGrayRgn());
+	if (port_out)
+		classic_put32(port_out, (uint32_t)(uintptr_t)port);
+}
+
+/* GetCWMgrPort(*wPort): the Window Manager's colour port (Macintosh Toolbox Essentials, Window Manager, "GetCWMgrPort"). Every window port of
+   Darling is a CGrafPort, the Window Manager's too, so it is the port that GetWMgrPort gives; the global WMgrCPort names it as well. */
+void classic_GetCWMgrPort(void *port_out)
+{
+	void *port = NULL;
+
+	_HIWindowGetWMgrPort(&port);
+	put_global("WMgrPort", port);
+	put_global("WMgrCPort", port);
 	put_global("GrayRgn", GetGrayRgn());
 	if (port_out)
 		classic_put32(port_out, (uint32_t)(uintptr_t)port);

@@ -40,6 +40,8 @@ void classic_mirror_before(struct classic_mirror *m)
 {
 	const struct classic_carbon *c = m->carbon;
 
+	if (m->screen_before)
+		m->screen_before();
 	if (classic_alias_count)
 		classic_alias_before();
 	if (m->mem->zone)  /* the flag bytes the 68k stored into master pointers are the zone's now; the host sees plain addresses */
@@ -75,6 +77,8 @@ void classic_mirror_after(struct classic_mirror *m)
 	/* the records of the windows in the application's storage follow Darling's windows (classic_windows.h) */
 	if (classic_alias_count)
 		classic_alias_sync();
+	if (m->screen_after)
+		m->screen_after();
 	const struct classic_carbon *c = m->carbon;
 	int16_t map = classic_LMGetCurMap(m->lm);
 	uint8_t load = classic_LMGetResLoad(m->lm);
