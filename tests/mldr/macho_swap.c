@@ -157,6 +157,15 @@ static void test_commands(void)
 	for (int i = 0; i < 16; i++)
 		uuid_ok &= uuid[i] == i + 1;
 	check(uuid_ok, "LC_UUID's bytes are kept");
+
+	const uint32_t version_size = sizeof(struct build_version_command);
+	memset(cmds, 0, version_size);
+	be32(cmds, LC_BUILD_VERSION);
+	be32(cmds + 4, version_size);
+	be32(cmds + 8, PLATFORM_MACOS);
+	const struct build_version_command* version = (const struct build_version_command*)cmds;
+	check(mldr_macho_swap_commands32(cmds, 1, version_size) && version->platform == PLATFORM_MACOS,
+		"LC_BUILD_VERSION's platform is converted");
 }
 
 static void test_malformed(void)
@@ -198,6 +207,9 @@ static void test_malformed(void)
 	be32(cmds, LC_MAIN);
 	be32(cmds + 4, 16);
 	check(!mldr_macho_swap_commands32(cmds, 1, 16), "a truncated LC_MAIN is refused");
+	be32(cmds, LC_BUILD_VERSION);
+	be32(cmds + 4, 8);
+	check(!mldr_macho_swap_commands32(cmds, 1, 8), "a truncated LC_BUILD_VERSION is refused");
 
 	check(mldr_macho_swap_commands32(cmds, 0, 0), "no commands");
 }

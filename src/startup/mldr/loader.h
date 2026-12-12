@@ -209,6 +209,45 @@ struct uuid_command {
 #define LC_DYLIB_CODE_SIGN_DRS 0x2b
 #endif
 
+#ifndef LC_BUILD_VERSION
+#define LC_BUILD_VERSION 0x32
+struct build_version_command {
+	uint32_t cmd;
+	uint32_t cmdsize;
+	uint32_t platform;
+	uint32_t minos;
+	uint32_t sdk;
+	uint32_t ntools;
+};
+#endif
+
+#ifndef LC_VERSION_MIN_MACOSX
+#define LC_VERSION_MIN_MACOSX 0x24
+#define LC_VERSION_MIN_IPHONEOS 0x25
+struct version_min_command {
+	uint32_t cmd;
+	uint32_t cmdsize;
+	uint32_t version;
+	uint32_t sdk;
+};
+#endif
+#ifndef LC_VERSION_MIN_TVOS
+#define LC_VERSION_MIN_TVOS 0x2f
+#define LC_VERSION_MIN_WATCHOS 0x30
+#endif
+
+#ifndef PLATFORM_MACOS
+#define PLATFORM_MACOS 1
+#define PLATFORM_IOS 2
+#define PLATFORM_TVOS 3
+#define PLATFORM_WATCHOS 4
+#endif
+#ifndef PLATFORM_IOSSIMULATOR
+#define PLATFORM_IOSSIMULATOR 7
+#define PLATFORM_TVOSSIMULATOR 8
+#define PLATFORM_WATCHOSSIMULATOR 9
+#endif
+
 #ifndef _LINKEDIT_DATA_COMMAND_
 #define _LINKEDIT_DATA_COMMAND_
 struct linkedit_data_command {
@@ -268,6 +307,7 @@ struct load_results {
 	unsigned long dyld_all_image_location;
 	unsigned long dyld_all_image_size;
 	uint8_t uuid[16];
+	uint32_t platform;
 
 	unsigned long vm_addr_max;
 	bool _32on64;
