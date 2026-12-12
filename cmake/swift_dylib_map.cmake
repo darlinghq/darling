@@ -61,6 +61,11 @@ set(DARLING_SWIFT_FRAMEWORKS
 # Builds the whole flag string once; it is identical for every target.
 function(_darling_swift_dylib_map_compute out)
 	set(map "")
+	set(generated_dylibs ${DARLING_SWIFT_GENERATED_DYLIBS})
+	if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT
+			AND EXISTS "${DARLING_SWIFT_SOURCE_DIR}/overlays/CoreMedia/CMTime.swift")
+		list(APPEND generated_dylibs libswiftCoreMedia.dylib)
+	endif()
 
 	# CONFIGURE_DEPENDS makes the generator re-run the glob at build time, so a
 	# dylib added to the submodule is picked up without a manual re-configure.
@@ -73,13 +78,13 @@ function(_darling_swift_dylib_map_compute out)
 
 	foreach(swift_dylib ${src_dylibs})
 		get_filename_component(swift_name "${swift_dylib}" NAME)
-		list(FIND DARLING_SWIFT_GENERATED_DYLIBS "${swift_name}" _is_gen)
+		list(FIND generated_dylibs "${swift_name}" _is_gen)
 		if (_is_gen EQUAL -1)
 			string(APPEND map " -Wl,-dylib_file,/usr/lib/swift/${swift_name}:${swift_dylib} -Wl,-dylib_file,@rpath/${swift_name}:${swift_dylib}")
 		endif()
 	endforeach()
 
-	foreach(gen_name ${DARLING_SWIFT_GENERATED_DYLIBS})
+	foreach(gen_name ${generated_dylibs})
 		set(gen_path "${CMAKE_BINARY_DIR}/src/external/swift/${gen_name}")
 		string(APPEND map " -Wl,-dylib_file,/usr/lib/swift/${gen_name}:${gen_path} -Wl,-dylib_file,@rpath/${gen_name}:${gen_path}")
 	endforeach()
