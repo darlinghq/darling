@@ -17,9 +17,6 @@
 enum {
 	FRAME_68000 = 6, FRAME_68010 = 8,    /* the exception frame: SR, pc, and from the 68010 the format and vector word */
 	VECTOR_LINE_A = 10,
-	RD_TRAP_WORD = 0xAAFE,               /* goMixedModeTrap: the first word of a RoutineDescriptor */
-	RD_HEADER = 12, RD_RECORD = 20,      /* the sizes of the header and of one RoutineRecord (MixedMode.h) */
-	RD_COUNT_AT = 10, RD_RECORD_PROCINFO = 0, RD_RECORD_ISA = 5, RD_RECORD_PROC = 8,
 	SR_X = 0x10, SR_CCR = 0x1F, SR_N = 8, SR_Z = 4, SR_SUPERVISOR = 0x2000,
 	TRAP_TOOLBOX = 0x0800, TRAP_AUTOPOP = 0x0400, TRAP_RETURNS_A0 = 0x0100,
 	LOWMEM_END = 0x10000, CURRENT_A5 = 0x904, A5_WORLD_SIZE = 0x10000,
@@ -246,29 +243,20 @@ int cfm_mm68k_note_powerpc(struct cfm_mm68k *mm, uint32_t thunk, uint32_t vector
 	return ok;
 }
 
+static int rd_read(void *ctx, uint32_t address, unsigned size, uint32_t *value)
+{
+	return rd(ctx, address, size, value);
+}
+
 /* A RoutineDescriptor record at upp: its first word is 0xAAFE; the record of the ISA wanted (or any), as proc, proc_info and isa */
 static int parse_rd(struct cfm_mm68k *mm, uint32_t upp, uint32_t want_isa, struct cfm_mm68k_desc *out)
 {
-	uint32_t word, count, i;
-	int found = 0;
+	struct cfm_rd_record r;
 
-	if (!rd(mm, upp, 2, &word) || word != RD_TRAP_WORD || !rd(mm, upp + RD_COUNT_AT, 2, &count))
+	if (!cfm_rd_parse(rd_read, mm, upp, want_isa, &r))
 		return 0;
-	/* the count is one less than the number of records, as MixedMode.h defines routineCount */
-	count++;
-	for (i = 0; i < count && i < 8; i++) {
-		uint32_t at = upp + RD_HEADER + i * RD_RECORD, info, isa, proc;
-
-		if (!rd(mm, at + RD_RECORD_PROCINFO, 4, &info) || !rd(mm, at + RD_RECORD_ISA, 1, &isa) || !rd(mm, at + RD_RECORD_PROC, 4, &proc))
-			return 0;
-		if (isa != (uint32_t)CFM_ISA_M68K && isa != (uint32_t)CFM_ISA_POWERPC)
-			continue;
-		if (!found || isa == want_isa) {
-			out->thunk = upp; out->proc = proc; out->proc_info = info; out->isa = isa;
-			found = 1;
-		}
-	}
-	return found;
+	out->thunk = upp; out->proc = r.proc; out->proc_info = r.proc_info; out->isa = r.isa;
+	return 1;
 }
 
 /* What upp stands for, for a caller whose own ISA is want_isa: a descriptor of the table, or a record */
@@ -899,7 +887,7 @@ static int serve_line_a(struct cfm_mm68k *mm, struct cfm_m68k_cpu *cpu)
 	back.sr = (uint16_t)sr;
 	sp += fsize;
 	/* a routine descriptor that the 68K code calls: it is the "trap" 0xAAFE (or the marker of a thunk) at the address it jumped to */
-	if (word == RD_TRAP_WORD || find_desc(mm, pc) != NULL) {
+	if (word == CFM_RD_TRAP_WORD || find_desc(mm, pc) != NULL) {
 		if (!resolve_upp(mm, pc, CFM_ISA_M68K, &d))
 			return fail(mm, "68K code called a routine descriptor at 0x%08x that has no routine record%.0u", pc, 0);
 		return enter_descriptor(mm, pc, &d, cpu, sp, (uint16_t)sr);

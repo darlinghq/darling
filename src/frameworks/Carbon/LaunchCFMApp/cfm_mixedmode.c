@@ -115,3 +115,28 @@ enum cfm_mm_status cfm_call_universal(struct cfm_upp *u, cfm_invoke invoke, void
 	*result = info.result_size == 0 ? 0 : info.result_size == 4 ? r3 : r3 & ((1u << (8 * info.result_size)) - 1);
 	return CFM_MM_OK;
 }
+
+int cfm_rd_parse(cfm_rd_read read, void *ctx, uint32_t upp, uint32_t want_isa, struct cfm_rd_record *out)
+{
+	uint32_t word, count, i;
+	int found = 0;
+
+	if (!read(ctx, upp, 2, &word) || word != CFM_RD_TRAP_WORD || !read(ctx, upp + CFM_RD_COUNT_AT, 2, &count))
+		return 0;
+	/* routineCount is one less than the number of records (MixedMode.yaml) */
+	count++;
+	for (i = 0; i < count && i < CFM_RD_MAX_RECORDS; i++) {
+		uint32_t at = upp + CFM_RD_HEADER + i * CFM_RD_RECORD, info, isa, flags, proc;
+
+		if (!read(ctx, at + CFM_RD_RECORD_PROCINFO, 4, &info) || !read(ctx, at + CFM_RD_RECORD_ISA, 1, &isa)
+			|| !read(ctx, at + CFM_RD_RECORD_FLAGS, 2, &flags) || !read(ctx, at + CFM_RD_RECORD_PROC, 4, &proc))
+			return 0;
+		if (isa != (uint32_t)CFM_ISA_M68K && isa != (uint32_t)CFM_ISA_POWERPC)
+			continue;
+		if (!found || isa == want_isa) {
+			out->proc = proc; out->proc_info = info; out->flags = flags; out->isa = (uint8_t)isa;
+			found = 1;
+		}
+	}
+	return found;
+}

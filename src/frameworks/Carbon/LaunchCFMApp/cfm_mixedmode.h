@@ -75,6 +75,31 @@ struct cfm_mm68k_ops {
 	const char *(*call_direct)(void *ctx, const uint32_t regs[CFM_INVOKE_ARGS], uint32_t *result);
 };
 
+/* The RoutineDescriptor record of MixedMode.h (Multiversal MixedMode.yaml: RoutineDescriptor, RoutineRecord; MIXED_MODE_TRAP 0xAAFE;
+   "Inside Macintosh: PowerPC System Software", Mixed Mode Manager): a 12-byte header whose routineCount (at 10) is one less than the
+   number of RoutineRecords, then records of 20 bytes. */
+enum {
+	CFM_RD_TRAP_WORD = 0xAAFE,                  /* goMixedModeTrap: the first word */
+	CFM_RD_HEADER = 12, CFM_RD_RECORD = 20,
+	CFM_RD_COUNT_AT = 10,
+	CFM_RD_RECORD_PROCINFO = 0, CFM_RD_RECORD_ISA = 5, CFM_RD_RECORD_FLAGS = 6, CFM_RD_RECORD_PROC = 8,
+	CFM_RD_MAX_RECORDS = 8,                     /* the records looked at; the rest are ignored */
+};
+
+/* One RoutineRecord: procInfo, ISA, routineFlags (2 bytes) and procDescriptor, as the record holds them */
+struct cfm_rd_record {
+	uint32_t proc, proc_info, flags;
+	uint8_t isa;
+};
+
+/* Reads size (1, 2 or 4) bytes at addr, big-endian, into *value. Zero when the address cannot be read. */
+typedef int (*cfm_rd_read)(void *ctx, uint32_t addr, unsigned size, uint32_t *value);
+
+/* Parses the RoutineDescriptor record at upp (its first word is 0xAAFE) and stores in *out the LAST record of the ISA want_isa or, when
+   none has it, the FIRST record of a known ISA (kM68kISA or kPowerPCISA); a record of another ISA is skipped. Zero when upp is not a
+   record, a read fails or no record has a known ISA. */
+int cfm_rd_parse(cfm_rd_read read, void *ctx, uint32_t upp, uint32_t want_isa, struct cfm_rd_record *out);
+
 /* NewRoutineDescriptor(proc, procInfo, isa): a NULL proc gives NULL (before anything else is checked, as the book orders it). Otherwise stores the descriptor, a reverse thunk
    for the transition vector at proc, in *descriptor; one per vector, so nothing is allocated twice and
    DisposeRoutineDescriptor has nothing to free. A procInfo that does not decode is refused here, not at the first
