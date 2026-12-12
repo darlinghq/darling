@@ -228,6 +228,10 @@ static void check_resolve(void)
 	desc(2, two68, (const uint32_t[]){ VEC4, CODE });
 	CHECK("a fat resource (CFM-68K vector, classic code): the vector", classic_mm_resolve(g_read, NULL, 0, DESC, &t) == CLASSIC_MM_OK
 		&& t.pc == CODE && t.a1 == VEC4 + 4 && t.cframe == 1);
+	gput(DESC + 12, 4, 0x111);
+	gput(DESC + 12 + 20, 4, 0x222);
+	CHECK("the target carries the procInfo of the vector's record, not the other 68k record's", classic_mm_resolve(g_read, NULL, 0, DESC, &t) == CLASSIC_MM_OK
+		&& t.proc_info == 0x111);
 	desc(2, two68, (const uint32_t[]){ CODE, VEC2 });
 	CHECK("the same in the other order", classic_mm_resolve(g_read, NULL, 0, DESC, &t) == CLASSIC_MM_OK && t.pc == CODE + 2 && t.a1 == VEC2 + 4 && t.cframe == 1);
 	desc(2, two68, (const uint32_t[]){ VEC4, VEC2 });

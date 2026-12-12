@@ -68,7 +68,7 @@ enum classic_mm_status classic_mm_resolve(cfm_rd_read read, void *ctx, uint32_t 
 
 	/* not a RoutineDescriptor (or not readable: the engine faults on the call itself): a classic 68k pointer, RT 6-5, 6-6 */
 	if (!read(ctx, upp, 2, &word) || word != CFM_RD_TRAP_WORD) {
-		out->pc = upp; out->a1 = 0; out->cframe = 0;
+		out->pc = upp; out->a1 = 0; out->cframe = 0; out->proc_info = 0;
 		return CLASSIC_MM_OK;
 	}
 	for (n = 0; (rc = cfm_rd_nth(read, ctx, upp, n, &r)) == 1; n++) {
@@ -81,6 +81,7 @@ enum classic_mm_status classic_mm_resolve(cfm_rd_read read, void *ctx, uint32_t 
 			continue;
 		if ((st = classify(read, ctx, addr_mask, r.proc, &t, &is_vector)) != CLASSIC_MM_OK)
 			return st;
+		t.proc_info = r.proc_info;
 		if (n68++ == 0)
 			first = t;
 		if (is_vector && nvec++ == 0)

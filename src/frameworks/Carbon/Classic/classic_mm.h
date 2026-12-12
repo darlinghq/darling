@@ -26,11 +26,13 @@ enum classic_mm_status {
 	CLASSIC_MM_ERR_HALF_PREPARED,  /* procDescriptor inside a registered world, but the vector does not lie wholly in it, is unreadable or its second long is not that world's A5 */
 };
 
-/* What to run: pc, and for a transition vector A1 = vector + 4 and cframe = 1 (the callee takes the C convention whatever the caller's) */
+/* What to run: pc, and for a transition vector A1 = vector + 4 and cframe = 1 (the callee takes the C convention whatever the caller's).
+   proc_info is the procInfo of the record chosen, 0 for a pointer that is not a descriptor (a trap served for a JSR to a descriptor needs it) */
 struct classic_mm_target {
 	uint32_t pc;
 	uint32_t a1;
 	int cframe;
+	uint32_t proc_info;
 };
 
 /* Registers the data section of a prepared CFM-68K fragment: [data_start, data_start + length) with its A5. Zero (and nothing

@@ -480,12 +480,89 @@ static void check_mixedmode(enum classic_model model, const char *label)
 	teardown(&s);
 }
 
+/* Mixed Mode (plan task C6-4b): classic 68k code JSRs to a descriptor, so the A-line word 0xAAFE of its first word is executed (the trap
+   goMixedModeTrap, RT 6-15 to 6-17). The caller pushes a Pascal frame (result space, then the parameters) or a C frame, saves SP before
+   and after the call in D4 and D5, and the call's result in D3, which go to OUT. Hand-encoded; the words are our own. */
+enum { C_LONGS_TO_LONG = 0x3F1, PASCAL_NONE_TO_BYTE = 0x10 };
+
+static void put_jsr_caller(struct sc *s, int pascal_frame, uint32_t desc, int byte_result)
+{
+	uint32_t at = APP(s);
+
+	PUT(s, at, 0x280F);  /* MOVE.L A7,D4 */
+	at += 2;
+	if (pascal_frame) {
+		PUT(s, at, 0x4267);  /* CLR.W -(A7): the result space */
+		at += 2;
+		if (!byte_result) {
+			PUT(s, at, 0x3F3C, 1, 0x3F3C, 2);  /* MOVE.W #1,-(A7); MOVE.W #2,-(A7) */
+			at += 8;
+		}
+		PUT(s, at, 0x4EB9, HI(desc), LO(desc), 0x361F);  /* JSR desc; MOVE.W (A7)+,D3 */
+		at += 8;
+	} else {
+		PUT(s, at, 0x2F3C, 0, 2, 0x2F3C, 0, 1);  /* MOVE.L #2,-(A7); MOVE.L #1,-(A7): right to left */
+		at += 12;
+		PUT(s, at, 0x4EB9, HI(desc), LO(desc), 0x508F, 0x2600);  /* JSR desc; ADDQ.L #8,A7; MOVE.L D0,D3 */
+		at += 10;
+	}
+	PUT(s, at, 0x2A0F, 0x23C3, HI(OUT(s)), LO(OUT(s)), 0x23C4, HI(OUT(s) + 4), LO(OUT(s) + 4),  /* MOVE.L A7,D5; D3, D4 -> OUT, OUT+4 */
+		0x23C5, HI(OUT(s) + 8), LO(OUT(s) + 8), 0x4E75);
+}
+
+static void check_jsr_descriptor(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[160];
+	int pascal_case;
+
+	for (pascal_case = 0; pascal_case < 3; pascal_case++) {
+		if (!setup(&s, model))
+			continue;
+		(void)classic_mm_register_world(WORLD(&s), WORLD_LEN, WORLD_A5(&s));
+		put_callee(&s);
+		wr32(&s, VEC(&s), CALLEE(&s));
+		wr32(&s, VEC(&s) + 4, WORLD_A5(&s));
+		/* 0: Pascal, two words to a word; 1: C, two longs to a long; 2: Pascal, no parameters to a byte (the callee's D0 = 0x7B) */
+		if (pascal_case == 2)
+			PUT(&s, CALLEE(&s), 0x707B, 0x4E75);  /* MOVEQ #0x7B,D0; RTS */
+		put_descriptor(&s, DESC(&s), pascal_case == 0 ? TWO_WORDS_TO_WORD : pascal_case == 1 ? C_LONGS_TO_LONG : PASCAL_NONE_TO_BYTE, VEC(&s));
+		put_jsr_caller(&s, pascal_case != 1, DESC(&s), pascal_case == 2);
+		wr32(&s, OUT(&s), 0xFEEDFEED);
+		wr32(&s, OUT(&s) + 8, 0xFEEDFEED);
+		snprintf(what, sizeof what, "%s: a JSR to a descriptor of %s runs the callee and the caller resumes", label,
+			pascal_case == 0 ? "a Pascal word routine" : pascal_case == 1 ? "a C long routine" : "a Pascal byte routine");
+		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0);
+		if (pascal_case != 2) {
+			snprintf(what, sizeof what, "%s: the callee ran with the vector's A5 and its parameters in C order", label);
+			CHECK(what, rd32(&s, WORLD_A5(&s) + 4) == WORLD_A5(&s) && rd32(&s, WORLD_A5(&s) + 8) == VEC(&s) + 4
+				&& rd32(&s, WORLD_A5(&s) + 12) == 1 && rd32(&s, WORLD_A5(&s) + 16) == 2);
+		}
+		snprintf(what, sizeof what, "%s: the result is %s", label, pascal_case == 0 ? "in the Pascal result space" : pascal_case == 1 ? "in D0"
+			: "in the high byte of the Pascal result slot");
+		CHECK(what, rd32(&s, OUT(&s)) == (pascal_case == 2 ? 0x7B00u : 3u));
+		snprintf(what, sizeof what, "%s: %s", label, pascal_case == 1 ? "the C caller pops its own parameters and the trap pops only the return address"
+			: "the trap pops the Pascal parameters and the return address, the caller pops the result");
+		CHECK(what, rd32(&s, OUT(&s) + 8) == rd32(&s, OUT(&s) + 4));
+		teardown(&s);
+	}
+	if (setup(&s, model)) {
+		PUT(&s, DESC(&s), 0xAAFE, 0x0700, 0, 0, 0, 0, 0, 0, 0x0001, 0x0004, 0, 0, 0, 0, 0, 0);  /* ISA 1: a PowerPC record only */
+		put_jsr_caller(&s, 1, DESC(&s), 1);
+		snprintf(what, sizeof what, "%s: a JSR to a descriptor that has no 68k record ends the run with the message", label);
+		CHECK(what, run_at(&s, APP(&s)) != 0 && s.msg != NULL && strstr(s.msg, "PowerPC") != NULL);
+	}
+	teardown(&s);
+}
+
 int main(void)
 {
 	check_model(CLASSIC_MODEL_68000, "68000");
 	check_model(CLASSIC_MODEL_68030, "68030");
 	check_mixedmode(CLASSIC_MODEL_68000, "68000");
 	check_mixedmode(CLASSIC_MODEL_68030, "68030");
+	check_jsr_descriptor(CLASSIC_MODEL_68000, "68000");
+	check_jsr_descriptor(CLASSIC_MODEL_68030, "68030");
 	if (failures)
 		printf("FAIL: %d of %d checks\n", failures, checks);
 	return failures != 0;

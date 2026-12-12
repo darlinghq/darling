@@ -278,6 +278,8 @@ static int serve_strings(struct run *r, struct tstate *t, const struct classic_s
 	return 1;
 }
 
+static int serve_modeswitch(struct run *r, struct tstate *t);
+
 /* 1 when the stub was served, 0 when nothing serves it (reported by the caller), -1 for an exit, -2 for a failure already reported */
 static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 {
@@ -303,6 +305,8 @@ static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 	}
 	if (st->kind != CLASSIC_STUB_TOOLBOX && st->kind != CLASSIC_STUB_OS)
 		return 0;
+	if (st->kind == CLASSIC_STUB_TOOLBOX && st->word == CFM_RD_TRAP_WORD)
+		return serve_modeswitch(r, t);
 	if (is_trapaddr(st))
 		return serve_trapaddr(r, t, st);
 	if (is_strings(st))
@@ -744,6 +748,43 @@ static const char *call_routine_on(struct run *r, struct tstate *t, uint32_t pro
 			*result = narrow(classic_get32((const uint8_t *)&regs->d[0]), info.result_size);
 	}
 	return NULL;
+}
+
+/* A JSR to a routine descriptor executes the descriptor's first word, the trap goMixedModeTrap 0xAAFE (RT 6-15 to 6-17), so the stub
+   sees, from sp up: the trap's return address (the descriptor + 2), the JSR's return address, then the caller's frame. The routine is
+   called as call_routine_on does for the Toolbox (a switch, not a jump to the vector), with the arguments read from the caller's frame by
+   the record's procInfo; then the frame is finished for the caller: a Pascal result goes in the caller's result space (a byte in the high
+   byte of its slot), a C result in D0, and the Pascal parameters, the JSR's return address and the trap's are popped (GUESS C88). */
+static int serve_modeswitch(struct run *r, struct tstate *t)
+{
+	const struct classic_glue_env *env = &r->l->env;
+	struct classic_regs *regs = (struct classic_regs *)t->regs;
+	struct classic_mm_target target;
+	struct classic_mm_args a;
+	enum classic_mm_status status;
+	const char *why;
+	uint32_t sp = cg_a(regs, 7), upp = classic_get32(cg_host(env, sp)) - 2, result = 0;
+
+	if ((status = classic_mm_resolve(guest_read, (void *)env, env->addr_mask, upp, &target)) != CLASSIC_MM_OK
+		|| (status = classic_mm_collect_args(guest_read, (void *)env, sp + 4, target.proc_info, &a)) != CLASSIC_MM_OK) {
+		fprintf(r->err, "LaunchCFMApp: %s: %s\n", r->path, classic_mm_message(status));
+		return -2;
+	}
+	if ((why = call_routine_on(r, t, upp, target.proc_info, a.args, NULL, 0, &result)) != NULL) {
+		fprintf(r->err, "LaunchCFMApp: %s: %s\n", r->path, why);
+		return -2;
+	}
+	if (a.result_size != 0) {
+		if (!a.pascal)
+			cg_set_d(regs, 0, result);
+		else if (a.result_size == 1)
+			put_sized(env, a.result_at, 2, (result & 0xFFu) << 8);
+		else
+			put_sized(env, a.result_at, a.result_size, result);
+	}
+	classic_put32((uint8_t *)&regs->pc, classic_get32(cg_host(env, sp + 4)));
+	cg_set_a(regs, 7, sp + 8 + a.pop);
+	return 1;
 }
 
 /* The routine of a Toolbox function that a thread calls back: on the engine's thread (nested in the trap it is serving) or on another thread (a
