@@ -40,8 +40,7 @@
 - **Single-threaded libSystem.** The helper table has no locks (the global dyld lock and the initializer lock are no-ops), one global
   heap and handler list, and `pthread_key_*` is one table with no destructors and no thread exit to run them. The dyld-side check in
   `rt/rt_libc.c` stays the only guard. Nothing starts a second thread yet; real locks are needed before a threaded guest.
-- **malloc is a bump-and-free-list heap**: `free` never coalesces or returns memory and a double free corrupts the list. Guests cannot import it.
-  Requests above SIZE_MAX-32 fail instead of wrapping (unit test).
+- **malloc**: see Stage 4 (it is now a size-class heap that guests import; this stage's bump-and-free-list heap is gone).
 - **Helper entries no dyld-driven test reaches**: `malloc`, `free`, `malloc_size` (dyld uses the pool until libSystem is up and the tests
   never grow it), `cxa_finalize` and `cxa_finalize_ranges` (only `dlclose` calls them), `vm_alloc`, `mmap`, the dlerror helpers,
   the pthread key helpers and `isLaunchdOwned`. `lazy_unit.c` calls each through the table on the host, so their code runs, but dyld
@@ -60,5 +59,45 @@
 - **Missing for thread-local variables:** nothing implements `_tlv_bootstrap`, `_tlv_atexit` or `tlv_initializer`; a guest with a
   `__thread_vars` section would need `__tlv_bootstrap` from libSystem, which has none (not tested). TLV also needs a per-thread key store (the single
   `pthread_key` table here would back one thread) and the `tlv_get_addr` thunk contract from dyld's `ImageLoader` TLV setup.
-- **No `environ`, `getenv`, `__progname`, `NXArgv` or `ProgramVars` from libSystem**: the `__dyld` section is exactly 16 bytes so dyld
-  does not take program variables from it, and C programs that rely on them fail to link against the stub.
+- **Program variables**: see Stage 4 (`environ`, `getenv`, `__progname`, `_NSGet*` now come from the initialiser's arguments; the `__dyld` section
+  is still 16 bytes, so dyld takes no `ProgramVars` from it).
+
+## Stage 4 (a C library in the private libSystem)
+
+What exists: musl v1.2.5 (MIT, fetched at a pin, `libsystem/libc/`) with our platform layer: string, stdlib (strtol family, strtod, qsort,
+bsearch, atoi...), ctype, stdio (printf family including `%e %f %g`, FILE over read/write, fopen, getline, setvbuf) and getenv; our size-class
+`malloc`/`free`/`realloc`/`calloc`/`malloc_size`; `environ`, `_NSGetArgv/_NSGetArgc/_NSGetEnviron/_NSGetProgname/_NSGetExecutablePath`,
+`__progname`; `abort`, `isatty`, `setjmp/longjmp` (arm64 asm), `___stack_chk_guard/___stack_chk_fail`, `___chkstk_darwin`. 182 exports, no
+rebase or bind opcodes (the in-launcher mapper still loads it). `run.sh` runs `libc.sh` last: programs built against OUR headers
+(`libsystem/libc/include`, no platform SDK) and our libSystem run under the ported dyld, and the same sources built with the host compiler
+defaults and the host libSystem are the D0 reference (stdout, stderr and exit status equal).
+
+- **Headers are an open question.** Our headers declare what the library exports and are not the platform's. A third-party program is compiled
+  against the platform's headers, which define inline helpers and rename some functions at link time; the symbols those references need are not known
+  here (the SDK headers are deliberately not read by this build) and the guests run so far use none. Two routes, undecided: a header set written to be
+  ABI-compatible with the platform's (struct layouts, macros, renames), or exports for whatever internal symbols the platform's headers reach, found by
+  linking real programs and reading the linker's undefined-symbol list. Either way `FILE`, `errno`, the ctype macros and `stdout` must then agree between header and library.
+- **Single-threaded.** `libc.threaded` is 0, FILE locks and `__lock` are no-ops, `__lockfile` traps if a FILE ever asks for a lock, `pthread` does not exist, `errno` is one
+  global (`___error`), setjmp has no thread state. A threaded guest needs a thread pointer, a per-thread errno, real locks and a thread-safe heap first.
+- **Floating point**: printf and strtod work (musl's, with `long double` = double as on arm64 Darwin); `math.h` is not exported (only the few helpers
+  printf needs, unexported). `%a` is musl's format. `printf("%Lf")` takes a 64-bit long double like the platform's.
+- **Locale and wide characters**: C locale only, `MB_CUR_MAX` is 4 (UTF-8), `setlocale`, `wchar` functions, `iconv`, `wprintf` and `scanf`/`sscanf`
+  are absent; `isalpha(200)` is 0. `strerror` carries the platform's texts for errno 0 to 107 (`glue/strerror.c`, D0-compared for all of them).
+- **stdio buffering**: musl's policy: stdout is line buffered only when `isatty(1)` at startup, otherwise fully buffered (1024 bytes, `BUFSIZ`), stderr unbuffered, stdin
+  buffered; `exit` flushes after the `atexit` handlers, `_exit` and `abort` do not (same as the platform). `fflush(NULL)` walks only streams opened with `fopen`/`fdopen` plus the three standard streams.
+- **malloc is not thread-safe, never coalesces or splits and never returns small blocks to the system**: a freed block goes back to its size class (quarter-octave
+  classes up to 128 KiB), blocks over 128 KiB are mapped and unmapped directly. Fragmentation across classes is possible. `free` of a block that is already free or of a
+  pointer malloc did not return aborts with a message; there is no `posix_memalign`, `aligned_alloc`, `memalign`, `valloc`, `reallocf` or `malloc_zone_*`.
+  `realloc(p, 0)` returns a minimum block and frees `p` (the platform's behaviour).
+- **No signals**: `abort` is `kill(getpid(), SIGABRT)` then `_exit(134)`; `setjmp` does not save the signal mask (`sigsetjmp` is the same code).
+  `__stack_chk_fail` writes a line and aborts.
+- **Not exported yet** (a real program will want them): `getopt`, `time` and `clock`, `rand`/`srand`, `qsort_r` (the platform's argument order differs from musl's),
+  `strerror_r`, `sscanf`/`scanf`/`fscanf`, `fgetpos`, `tmpfile`, `popen`, `system`, `setenv`/`putenv`/`unsetenv`, `dlopen`, the `mem*`
+  functions of `<malloc/malloc.h>` other than `malloc_size`, `stat` family wrappers beyond the BSD stubs, `readdir`, `mkdir`, `sleep`.
+- **`getline` after EOF** leaves the buffer as it was, where the platform's NUL-terminates it (unspecified by POSIX; the D0 test does not print it).
+- **The stack guard** comes from `getentropy` at initialisation, so code that runs before the libSystem initialiser (none today) sees a zero guard.
+- **Build needs the network once** (`libc/fetch.sh` clones musl at the pin into `build-macos/musl`, or `MUSL=` names a tree) and `patch`.
+  `MUSL_UNPINNED=1` skips the pin check and exists for the mutation probes only.
+- **Paths with spaces**: `build.sh`, `build_libc.sh` and `libc.sh` expand object lists unquoted; run them from a path without spaces.
+- **Heap limits**: a double free of a block over 128 KiB (unmapped) is not detected, and the 256 KiB bump arena can waste up to 128 KiB of its tail
+  when a request does not fit.

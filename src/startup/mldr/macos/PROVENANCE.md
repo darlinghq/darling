@@ -110,6 +110,27 @@ Findings on the pin (checked by running guests, `src/startup/mldr/emu/fex/macos/
   data). The harness checks syscall buffers and stack arguments with `gmem_check`. The JIT's own loads and stores are not checked: a 4K page that
   gmem leaves unmapped or read-only inside a populated 16K host page is still readable and writable by guest code (open item, GMEM.md).
 
+## C library of the private libSystem (`src/startup/mldr/macos/libsystem/libc/`)
+
+| Item | Source | Licence |
+|---|---|---|
+| string, stdlib (strtol family, strtod, qsort, bsearch, abs, atoi...), ctype, stdio (printf family, FILE over read/write), getenv and the few `src/math` and `src/multibyte` files they need (the list is `musl-files.txt`) | musl libc v1.2.5, commit 0784374d561435f7c787a555aeab8ede699ed298 (`https://git.musl-libc.org/git/musl`), fetched by `libc/fetch.sh` with a pin check, compiled by `libc/build_libc.sh`, never vendored | MIT, Copyright 2005-2020 Rich Felker, et al. (its `COPYRIGHT`). `src/stdlib/qsort.c` is the smoothsort of Valentin Ochs, an MIT-style licence in the file header. None of the other compiled files carries a different notice (checked by grep for "copyright" and "licen" over the list); the BSD, Sun and Arm notices of musl are in files this build does not compile (`src/regex`, most of `src/math`, `src/crypt`, `src/string/aarch64`) |
+| `libc/patches/0001-printf-darwin-output.patch`, `0002-fdopen-ebadf.patch` | ours, applied to copies of `src/stdio/vfprintf.c` and `src/stdio/__fdopen.c` at build time (`%p` of null prints `0x0`, a NaN prints without sign or flag characters, `fdopen` of a closed descriptor fails with EBADF, all as the platform libc does) | MIT (same as the files they change) |
+| `libc/shim/` (`features.h`, `locale_impl.h`, `syscall_arch.h`, `bits/*.h`), `libc/glue/` (`glue.c`, `setjmp.s`, `strerror.c`: see the strerror note below), `libsystem_malloc.c`, `libc/include/` (the guest-facing headers), `libc/build_libc.sh`, `libc/fetch.sh` | ours, written from the C and POSIX standards and from the public BSD system call interface (syscall and errno numbers, Mach-O and dyld conventions as in the sections above) and from probes on macOS 26.1; the errno table and open flags are the BSD values | GPL-3.0-only |
+
+strerror note (flagged for owner and legal review). `glue/strerror.c` holds the platform's message strings for errno 0 to 107 in the platform's order. They were
+obtained only by calling the public `strerror()` API of the host libSystem in a test program and copying its output verbatim; no Apple source, binary or header was read.
+Whether such strings are copyrightable expression is not settled here. Safe alternative if the owner wants it: our own wording for the rarely seen errnos and the
+platform's text only for the common ones (ENOENT, EACCES, EINVAL...), at the cost of D0 differences in the rest.
+
+No Apple Libc, libmalloc, xnu or SDK header text is used: the guest-facing headers are our own text, and the build compiles
+with `-nostdinc` against musl's headers plus our `libc/shim` (never the Xcode SDK). The test programs under
+`src/startup/mldr/macos/dyld-port/libc/` are compiled twice from one source, once against our headers and libSystem and once with the
+host's defaults as the D0 reference; the reference build is a test oracle, not a part of the library. musl is MIT, so the
+combined dylib is distributable under GPL-3.0-only with musl's notice (added to `THIRD-PARTY-NOTICES.md`). musl's
+`COPYRIGHT` lists code in other directories under other permissive licences (BSD-2-Clause TRE, msun-derived math, Arm
+optimized-routines); none of it is compiled here, and adding such a file means reading its header first.
+
 ## Cross toolchain probe (`tests/mldr/macos/probes/toolchain/`)
 
 Nothing is vendored. `toolchain/run.sh` fetches and builds into `build-macos/toolchain/`; the GCC leg runs only with `BUILD_GCC=1` (or a supplied `PPC_GCC`), otherwise ppc C falls back to a non-ABI LLVM smoke path. Guests are hand-written assembly stubs plus `int main(void) { return 7; }`.
