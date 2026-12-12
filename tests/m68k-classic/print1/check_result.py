@@ -82,7 +82,7 @@ else:
                 pass
             # the pixels are 8-bit gray; a writer that gives each pixel several equal bytes is read by the number of bytes per pixel
             step = max(1, len(body) // (576 * 734))
-            blacks.append(sum(1 for i in range(0, len(body) - step + 1, step) if not any(body[i:i + step])))
+            blacks.append(sum(1 for i in range(0, len(body) - step + 1, step) if body[i] == 0))
     if blacks[:2] != [7100, 596]:
         bad.append("the images of the pages have %s black pixels, not [7100, 596]" % blacks)
 if bad:

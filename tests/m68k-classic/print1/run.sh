@@ -21,7 +21,7 @@ mkdir -p "$WORK"
 rm -f "$WORK/PRT1.result" "$WORK/PRT1.pdf"
 cd "$WORK"
 set +e
-DARLING_M68K_MODEL=$MODEL ${PRINT1_ADDRESSING:+DARLING_M68K_ADDRESSING=$PRINT1_ADDRESSING} timeout 180 darling shell "$LAUNCH" "/Volumes/SystemRoot$WORK/print1" > "$WORK/run.log" 2>&1
+env DARLING_M68K_MODEL=$MODEL ${PRINT1_ADDRESSING:+DARLING_M68K_ADDRESSING=$PRINT1_ADDRESSING} timeout 180 darling shell "$LAUNCH" "/Volumes/SystemRoot$WORK/print1" > "$WORK/run.log" 2>&1
 rc=$?
 set -e
 python3 -B -I "$HERE/check_result.py" "$WORK/PRT1.result" $rc "$WORK/PRT1.pdf"

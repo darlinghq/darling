@@ -64,7 +64,9 @@ static void *q_new_port(void *ctx, struct classic_qd_rect *bounds)
 	void *world = NULL;
 
 	(void)ctx;
-	return NewGWorld(&world, 0, bounds, NULL, NULL, 0) == 0 ? world : NULL;
+	/* A classic GrafPort is a 1-bit port (Imaging With QuickDraw, "The GrafPort Record"): the 1-bit world is small enough for the partition of an
+	   application with 24-bit addressing, which a world of the screen's depth was not (OpenPort then made no port) */
+	return NewGWorld(&world, 1, bounds, NULL, NULL, 0) == 0 ? world : NULL;
 }
 
 static void q_dispose_port(void *ctx, void *port)
