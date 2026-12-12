@@ -1,0 +1,133 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Lazy binding, initializers and exit handlers through the ported dyld and our libSystem, a host unit test of its helpers, and mutation probes.
+# Needs run.sh's $OUT/test/launch and $OUT/test/dyld (run.sh calls this last). Env: OUT. Prints "lazy PASS".
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(cd "$HERE/../.." && pwd)"
+OUT="${OUT:-$REPO/build-macos/dyld/out}"
+T="$OUT/test"
+D="$OUT/lazy" # only ever written, never deleted: every output below is overwritten in place
+LS="$REPO/src/startup/mldr-macos/libsystem"
+[ -x "$T/launch" ] && [ -x "$T/dyld" ] || { echo "FAIL: $T/launch and $T/dyld are missing; run run.sh"; exit 2; }
+limit() { perl -e 'alarm 20; exec @ARGV' -- "$@"; }
+mkdir -p "$D/ls" "$D/n" "$D/root/usr/lib" "$D/root/app/lib"
+R="$(cd "$D/root" && pwd -P)"
+
+# --- build: the private libSystem, one dylib, and the guests (default linking apart from the fixup format: lazy stubs)
+"$LS/build.sh" "$LS" "$D/ls"
+cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
+LCF=(-arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -nostdlib)
+LAZY=(-Wl,-no_fixup_chains -L"$LS" -lSystem)
+sign() { codesign -s - -f "$@" 2> /dev/null; }
+dylib() { # out install_name src
+	clang "${LCF[@]}" -dynamiclib -Wl,-no_fixup_chains -Wl,-not_for_dyld_shared_cache -install_name "$2" -L"$LS" -lSystem "$3" -o "$1"; sign "$1"
+}
+guest() { # out libs... (the source is the first of "$@" after the libs: pass src last)
+	local out="$1"; shift
+	clang "${LCF[@]}" -Wl,-e,_main "${LAZY[@]}" "$@" -o "$out"; sign "$out"
+}
+dylib "$R/app/lib/libL.dylib" @executable_path/lib/libL.dylib "$HERE/lazy_lib.c"
+dylib "$R/app/lib/libI.dylib" @executable_path/lib/libI.dylib "$HERE/lazy_init_lib.c"
+guest "$R/app/regs" "$R/app/lib/libL.dylib" "$HERE/lazy_main.c"
+guest "$R/app/init" "$R/app/lib/libI.dylib" "$HERE/lazy_init_main.c"
+guest "$R/app/hello" "$REPO/tests/mldr-macos/libsystem_hello.c"
+# a link-time stub that promises a function libSystem lacks, for the symbol-not-found case
+sed 's/symbols:         \[ dyld_stub_binder,/symbols:         [ dyld_stub_binder, _not_there,/' "$LS/libSystem.tbd" > "$D/n/libSystem.tbd"
+grep -q _not_there "$D/n/libSystem.tbd" || { echo "FAIL: could not add _not_there to the stub"; exit 1; }
+clang "${LCF[@]}" -Wl,-e,_main -Wl,-no_fixup_chains -L"$D/n" -lSystem "$HERE/lazy_missing.c" -o "$R/app/missing"; sign "$R/app/missing"
+for g in regs init hello missing; do
+	otool -l "$R/app/$g" | grep -q "section_start\|sectname __la_symbol_ptr" || { echo "FAIL: $g has no lazy pointers"; exit 1; }
+done
+echo "ok: built the private root with lazy guests ($(find "$R" -type f | wc -l | tr -d ' ') files)"
+
+# --- run helpers
+rc=0
+go() { # root prog args...: rc, $D/out, $D/err
+	local root="$1" prog="$2"; shift 2; rc=0
+	limit env DEPS_TEST=1 ${XENV[@]+"${XENV[@]}"} "$T/launch" --root "$root" "$T/dyld" "$prog" "$@" > "$D/out" 2> "$D/err" || rc=$?
+}
+XENV=()
+die() { echo "FAIL: $*"; echo "--- rc=$rc"; echo "--- stdout"; cat "$D/out"; echo "--- stderr"; cat "$D/err"; exit 1; }
+out_is() { [ "$(cat "$D/out")" = "$1" ]; }
+
+check_all() { # root, label: the whole positive suite against one root; returns nonzero on the first failed check (no exit)
+	local root="$1"
+	go "$root" "$root/app/hello" 0 5; [ "$rc" = 5 ] && out_is "hello from the guest" || { echo "hello: rc=$rc"; return 1; }
+	go "$root" "$root/app/regs"; [ "$rc" = 0 ] && out_is "lazy ok" || { echo "regs: rc=$rc"; return 1; }
+	local want; want="$(printf 'lib ctor\nctor A\nctor B\nmain\nexit h2\nexit h1\nexit h0')"
+	go "$root" "$root/app/init"; [ "$rc" = 4 ] && out_is "$want" || { echo "init (main returns): rc=$rc"; return 1; }
+	go "$root" "$root/app/init" 3; [ "$rc" = 3 ] && out_is "$want" || { echo "init (exit): rc=$rc"; return 1; }
+	return 0
+}
+
+echo "== lazy binding"
+go "$R" "$R/app/hello" 0 5; [ "$rc" = 5 ] && out_is "hello from the guest" || die "lazy hello"
+echo "ok: a guest with default lazy stubs reaches libSystem (write, getpid, nanosleep, exit) and exits with its status"
+go "$R" "$R/app/regs"; [ "$rc" = 0 ] && out_is "lazy ok" || die "register and patch checks"
+echo "ok: the first call into a dylib and into libSystem goes through dyld_stub_binder with all argument registers intact, patches one pointer, and later calls leave it alone"
+XENV=(GUEST_DYLD_PRINT_BINDINGS=1); go "$R" "$R/app/regs"; [ "$rc" = 0 ] && out_is "lazy ok" || die "print bindings"
+for s in l_mix l_big; do
+	n=$(grep -c "lazy.*_$s\b" "$D/err" || true)
+	[ "$n" = 1 ] || die "dyld's log shows $n lazy binds of $s, want exactly 1"
+done
+echo "ok: dyld's own bind log shows one lazy bind each for l_mix (called twice) and l_big"
+XENV=()
+go "$R" "$R/app/missing"
+[ "$rc" != 0 ] && [ "$(cat "$D/out")" = before ] && grep -q "Symbol not found: _not_there" "$D/err" && grep -q "Expected in: .*libSystem.B.dylib" "$D/err" || die "missing symbol at lazy bind"
+echo "ok: a lazy symbol libSystem lacks fails at the first call with dyld's 'Symbol not found' (status $rc), after the guest printed 'before'"
+
+echo "== initializers and exit handlers"
+want="$(printf 'lib ctor\nctor A\nctor B\nmain\nexit h2\nexit h1\nexit h0')"
+go "$R" "$R/app/init"; [ "$rc" = 4 ] && out_is "$want" || die "init, main returns"
+echo "ok: the library's constructor, then the program's in order, then main; main's return runs the handlers newest first and exits with main's status"
+go "$R" "$R/app/init" 3; [ "$rc" = 3 ] && out_is "$want" || die "init, exit(3)"
+echo "ok: exit(3) from main runs the same handlers and exits 3"
+XENV=(GUEST_DYLD_PRINT_LIBRARIES=1); go "$R" "$R/app/hello" 0; [ "$rc" = 0 ] || die "print libraries"
+[ "$(sed -n 's/^dyld: loaded: <[0-9A-F-]*> //p' "$D/err" | sort | tr '\n' ' ')" = "$R/app/hello $R/usr/lib/libSystem.B.dylib " ] || die "lazy guest loaded something besides itself and the root's libSystem"
+echo "ok: the lazy guest still loads only itself and the root's libSystem (the host-leak negatives of deps.sh run on the same dyld)"
+XENV=()
+
+echo "== helper table unit test (host)"
+unit() { clang -arch arm64 -O1 -Wno-everything "$1" -o "$2" && "$2"; }
+unit "$HERE/lazy_unit.c" "$D/lazy_unit" || { echo "FAIL: unit test"; exit 1; }
+echo "ok: heap (huge requests fail), dlerror buffer, pthread keys, vm_alloc, mmap, isLaunchdOwned, cxa_finalize by dso and by range, finalize order, each called through the table"
+echo "== mutation probes (each breaks one piece of libSystem and the suite must notice)"
+check_all "$R" || die "the unmutated suite fails"
+mutate() { # name file sed-expression: a libSystem built from a mutated copy, run against the same guests
+	local name="$1" file="$2" expr="$3" M="$D/mut/$1"
+	mkdir -p "$M/src" "$M/out" "$M/root/usr/lib"
+	cp "$LS"/*.s "$LS"/*.c "$LS"/*.tbd "$LS"/strip_dep.py "$LS"/build.sh "$M/src/"
+	cp "$M/src/$file" "$M/src/$file.orig"
+	sed -i '' -e "$expr" "$M/src/$file"
+	cmp -s "$M/src/$file" "$M/src/$file.orig" && { echo "FAIL: mutation $name changed nothing"; exit 1; }
+	"$M/src/build.sh" "$M/src" "$M/out"
+	cp "$M/out/libSystem.B.dylib" "$M/root/usr/lib/"
+	mkdir -p "$M/root/app"; cp -R "$R/app/." "$M/root/app/"
+	local mr; mr="$(cd "$M/root" && pwd -P)"
+	# guests carry no root path, so the mutated root is a copy of the guests next to the mutated libSystem
+	if [ "${4:-}" = unit ]; then
+		cp "$HERE/lazy_unit.c" "$M/src/"; sed -i '' 's|../../src/startup/mldr-macos/libsystem/libsystem_dyld.c|libsystem_dyld.c|' "$M/src/lazy_unit.c"
+		if unit "$M/src/lazy_unit.c" "$M/unit" > "$D/mut/$name.log" 2>&1; then echo "FAIL: mutation '$name' survived the unit test"; exit 1; fi
+		echo "ok: mutation '$name' is caught by the unit test ($(head -1 "$D/mut/$name.log"))"; return
+	fi
+	if check_all "$mr" > "$D/mut/$name.log" 2>&1; then echo "FAIL: mutation '$name' survived the suite"; exit 1; fi
+	echo "ok: mutation '$name' is caught ($(head -1 "$D/mut/$name.log"))"
+}
+mkdir -p "$D/mut"
+mutate binder_x1 libsystem.s 's/^\tldp x0, x1, \[sp\]$/\tldp x0, x2, [sp]/'
+mutate binder_q3 libsystem.s 's/^\tldp q2, q3, \[sp, #112\]$/\tldp q2, q3, [sp, #144]/'
+mutate binder_x8 libsystem.s 's/^\tldr x8, \[sp, #64\]$/\tldr x8, [sp, #72]/'
+mutate binder_pop libsystem.s 's/^\tadd sp, sp, #16$/\tadd sp, sp, #0/'
+mutate no_register libsystem_dyld.c 's/^\treg(&helpers);$/\t(void)reg;/'
+mutate atexit_fifo libsystem_dyld.c 's/h->next = handlers;$/h->next = 0; { struct handler **t = \&handlers; while (*t) t = \&(*t)->next; *t = h; return 0; }/'
+mutate glue_skips_exit libsystem_dyld.c 's/helpers.start_glue = (void \*)exit;/helpers.start_glue = (void *)_exit;/'
+mutate cxa_atexit_helper libsystem_dyld.c 's/helpers.cxa_atexit = __cxa_atexit;/helpers.cxa_atexit = 0;/'
+mutate exit_no_handlers libsystem_dyld.c 's/^\trun_handlers(match_all, 0);$/\t(void)match_all;/'
+mutate malloc_wraps libsystem_dyld.c 's/^\tif (n > (size_t)-1 - 32) return 0;.*$/\t(void)0;/' unit
+mutate cxa_finalize_helper libsystem_dyld.c 's/helpers.cxa_finalize = __cxa_finalize;/helpers.cxa_finalize = 0;/' unit
+mutate finalize_ranges_ignored libsystem_dyld.c 's/^\trun_handlers(match_range, &rs);$/\t(void)rs;/' unit
+mutate binder_q0_as_d libsystem.s 's/^\tldp q0, q1, \[sp, #80\]$/\tldr q0, [sp, #80]\
+\tldr d1, [sp, #96]/'
+mutate no_slot libsystem_dyld.c 's/section("__DATA,__dyld")/section("__DATA,__dyl")/'
+echo "lazy PASS"
