@@ -98,6 +98,21 @@ void ModalDialog(void *filter, void *item)
 		modal.result = ((uint8_t (*)(void *, void *, void *))filter)((void *)(uintptr_t)0x1234, modal.event, modal.item);
 }
 
+/* TrackControl(control, point, actionProc) as Carbon runs it: the action procedure the generated glue bound is a native thunk, called once
+   for each of ten part codes (more than the nesting limit, so that a depth that is not given back shows) */
+static struct { int called; int16_t result; } track;
+
+int16_t TrackControl(void *control, uint32_t point, void *action)
+{
+	int16_t part;
+
+	(void)point;
+	track.called = action != NULL;
+	for (part = 0; part < 10 && action != NULL; part++)
+		((void (*)(void *, int16_t))action)(control, part);
+	return track.result;
+}
+
 static void teardown(struct sc *s)
 {
 	if (failures != s->failed_before && s->msg)
@@ -404,6 +419,24 @@ static void put_callee(struct sc *s)
 		0x202F, 0x0004, 0xD0AF, 0x0008, 0x4E75);     /* MOVE.L 4(SP),D0; ADD.L 8(SP),D0; RTS */
 }
 
+/* The registry of classic_mm has no reset and refuses a range that overlaps a registered one, and the work region of every case is mapped at
+   the same address: each world is registered once per process, and a refusal is a failure of its own (not a later A1 or A5 mismatch) */
+static void world_ready(const struct sc *s, const char *label)
+{
+	static uint32_t done[CLASSIC_MM_MAX_WORLDS];
+	static unsigned ndone;
+	unsigned i;
+	char what[160];
+
+	for (i = 0; i < ndone; i++)
+		if (done[i] == WORLD(s))
+			return;
+	snprintf(what, sizeof what, "%s: classic_mm_register_world accepts the test world", label);
+	CHECK(what, ndone < CLASSIC_MM_MAX_WORLDS && classic_mm_register_world(WORLD(s), WORLD_LEN, WORLD_A5(s)) == 1);
+	if (ndone < CLASSIC_MM_MAX_WORLDS)
+		done[ndone++] = WORLD(s);
+}
+
 static void mm_case(struct sc *s, uint32_t upp, uint32_t proc_info, uint32_t a0, uint32_t a1)
 {
 	beeps = 0;
@@ -418,7 +451,7 @@ static void check_mixedmode(enum classic_model model, const char *label)
 	char what[160];
 
 	if (setup(&s, model)) {
-		(void)classic_mm_register_world(WORLD(&s), WORLD_LEN, WORLD_A5(&s));
+		world_ready(&s, label);
 		put_callee(&s);
 		wr32(&s, VEC(&s), CALLEE(&s));
 		wr32(&s, VEC(&s) + 4, WORLD_A5(&s));
@@ -456,7 +489,7 @@ static void check_mixedmode(enum classic_model model, const char *label)
 	teardown(&s);
 
 	if (setup(&s, model)) {
-		(void)classic_mm_register_world(WORLD(&s), WORLD_LEN, WORLD_A5(&s));
+		world_ready(&s, label);
 		put_callee(&s);
 		wr32(&s, VEC_HALF(&s), CALLEE(&s));
 		wr32(&s, VEC_HALF(&s) + 4, 0xBAD);
@@ -470,7 +503,7 @@ static void check_mixedmode(enum classic_model model, const char *label)
 
 	/* a 24-bit program's pointer may carry flag bits in its high byte (the Memory Manager's): the descriptor is read through the address mask */
 	if (model == CLASSIC_MODEL_68000 && setup(&s, model)) {
-		(void)classic_mm_register_world(WORLD(&s), WORLD_LEN, WORLD_A5(&s));
+		world_ready(&s, label);
 		s.l.env.addr_mask = 0x00FFFFFFu;
 		put_callee(&s);
 		wr32(&s, VEC(&s), CALLEE(&s));
@@ -535,7 +568,7 @@ static void check_jsr_descriptor(enum classic_model model, const char *label)
 	for (pascal_case = 0; pascal_case < 3; pascal_case++) {
 		if (!setup(&s, model))
 			continue;
-		(void)classic_mm_register_world(WORLD(&s), WORLD_LEN, WORLD_A5(&s));
+		world_ready(&s, label);
 		put_callee(&s);
 		wr32(&s, VEC(&s), CALLEE(&s));
 		wr32(&s, VEC(&s) + 4, WORLD_A5(&s));
@@ -583,7 +616,7 @@ static void check_modal_filter(enum classic_model model, const char *label)
 
 	if (!setup(&s, model))
 		return;
-	(void)classic_mm_register_world(WORLD(&s), WORLD_LEN, WORLD_A5(&s));
+	world_ready(&s, label);
 	PUT(&s, CALLEE(&s), 0x2A51, 0x2B4D, 0x0004, 0x2B49, 0x0008,  /* MOVEA.L (A1),A5; MOVE.L A5,4(A5); MOVE.L A1,8(A5) */
 		0x2B6F, 0x0004, 0x000C, 0x2B6F, 0x0008, 0x0010, 0x2B6F, 0x000C, 0x0014,  /* the three parameters to 12, 16, 20(A5) */
 		0x206F, 0x0008, 0x3B50, 0x0018,   /* MOVEA.L 8(SP),A0; MOVE.W (A0),24(A5): the event's what */
@@ -612,6 +645,51 @@ static void check_modal_filter(enum classic_model model, const char *label)
 	teardown(&s);
 }
 
+/* C6-5b: a ControlActionUPP action procedure (a CFM-68K descriptor) called ten times through the thunk, each call making the application's
+   routine trap SysBeep, which calls a second descriptor (a nested run), and TrackControl's result back in the Pascal result space. A routine
+   that is not given its nesting depth back fails at the ninth nested run. */
+#define CALLEE_A(s) (APP(s) + 0x240)
+#define DESC_A(s) (APP(s) + 0x340)
+#define VEC_A(s) (WORLD(s) + 0x50)
+
+static void check_track_nested(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[160];
+
+	if (!setup(&s, model))
+		return;
+	world_ready(&s, label);
+	put_callee(&s);   /* the sum routine at CALLEE, behind VEC, is the nested one */
+	wr32(&s, VEC(&s), CALLEE(&s));
+	wr32(&s, VEC(&s) + 4, WORLD_A5(&s));
+	put_descriptor(&s, DESC(&s), TWO_WORDS_TO_WORD, VEC(&s));
+	PUT(&s, CALLEE_A(&s), 0x2A51, 0x5295,            /* MOVEA.L (A1),A5; ADDQ.L #1,(A5): a call counter in the world */
+		0x2B6F, 0x0004, 0x0014, 0x2B6F, 0x0008, 0x0018,  /* the control and the part code to 20 and 24(A5) */
+		0x3F3C, 0x0007, 0xA9C8, 0x4E75);           /* MOVE.W #7,-(SP); _SysBeep (calls mm.upp); RTS */
+	wr32(&s, VEC_A(&s), CALLEE_A(&s));
+	wr32(&s, VEC_A(&s) + 4, WORLD_A5(&s));
+	put_descriptor(&s, DESC_A(&s), 0x2C0, VEC_A(&s));
+	/* CLR.W -(A7); MOVE.L #0x123456,-(A7); MOVE.L #0,-(A7); MOVE.L #DESC_A,-(A7); _TrackControl; MOVE.W (A7)+,D3; D3 -> OUT; RTS */
+	PUT(&s, APP(&s), 0x4267, 0x2F3C, 0x0012, 0x3456, 0x2F3C, 0, 0, 0x2F3C, HI(DESC_A(&s)), LO(DESC_A(&s)), 0xA968, 0x361F,
+		0x23C3, HI(OUT(&s)), LO(OUT(&s)), 0x4E75);
+	beeps = 0;
+	mm.upp = DESC(&s); mm.proc_info = TWO_WORDS_TO_WORD; mm.args[0] = 3; mm.args[1] = 4; mm.result = 0; mm.why = NULL;
+	track.called = 0;
+	track.result = 42;
+	wr32(&s, OUT(&s), 0);
+	wr32(&s, WORLD_A5(&s), 0);
+	snprintf(what, sizeof what, "%s: TrackControl's action procedure, a descriptor, runs ten times through the generated thunk", label);
+	CHECK(what, run_at(&s, APP(&s)) == 0 && track.called && s.msglen == 0 && rd32(&s, WORLD_A5(&s)) == 10);
+	snprintf(what, sizeof what, "%s: it was given the control and the last part code (a word, zero-extended)", label);
+	CHECK(what, rd32(&s, WORLD_A5(&s) + 20) == 0x123456 && rd32(&s, WORLD_A5(&s) + 24) == 9);
+	snprintf(what, sizeof what, "%s: each call ran a nested descriptor, with its result, and every nesting depth was given back", label);
+	CHECK(what, beeps == 10 && mm.why == NULL && mm.result == 7 && rd32(&s, WORLD_A5(&s) + 12) == 3 && rd32(&s, WORLD_A5(&s) + 16) == 4);
+	snprintf(what, sizeof what, "%s: TrackControl's result is in the application's Pascal result space", label);
+	CHECK(what, (rd32(&s, OUT(&s)) & 0xFFFFu) == 42);
+	teardown(&s);
+}
+
 int main(void)
 {
 	check_model(CLASSIC_MODEL_68000, "68000");
@@ -622,6 +700,8 @@ int main(void)
 	check_jsr_descriptor(CLASSIC_MODEL_68030, "68030");
 	check_modal_filter(CLASSIC_MODEL_68000, "68000");
 	check_modal_filter(CLASSIC_MODEL_68030, "68030");
+	check_track_nested(CLASSIC_MODEL_68000, "68000");
+	check_track_nested(CLASSIC_MODEL_68030, "68030");
 	if (failures)
 		printf("FAIL: %d of %d checks\n", failures, checks);
 	return failures != 0;
