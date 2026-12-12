@@ -26,6 +26,7 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/select.h>
 #include <sys/stat.h>
@@ -60,7 +61,12 @@ constexpr size_t kHostPage = 0x4000;
 // BSD call numbers; x86_64 adds the class prefix 2 << 24, i386 uses them as they are.
 constexpr uint64_t kSysExit = 1, kSysRead = 3, kSysWrite = 4, kSysOpen = 5, kSysClose = 6, kSysGetpid = 20, kSysMunmap = 73,
                    kSysMprotect = 74, kSysSelect = 93, kSysMmap = 197, kSysLseek = 199;
+constexpr uint64_t kSysUnlink = 10, kSysChdir = 12, kSysGetuid = 24, kSysGeteuid = 25, kSysAccess = 33, kSysKill = 37, kSysGetppid = 39,
+                   kSysDup = 41, kSysPipe = 42, kSysGetegid = 43, kSysGetgid = 47, kSysIoctl = 54, kSysDup2 = 90, kSysFcntl = 92,
+                   kSysGettimeofday = 116, kSysPread = 153, kSysPwrite = 154, kSysStat = 338, kSysFstat = 339, kSysLstat = 340, kSysOpenat = 463;
+constexpr uint32_t kFionread = 0x4004667f, kFionbio = 0x8004667e, kFioclex = 0x20006601, kFionclex = 0x20006602, kTiocgwinsz = 0x40087468;
 constexpr uint64_t kBsdClass = 2ull << 24;
+constexpr uint64_t kTrapSwtchPri = (1ull << 24) | 59; // the one Mach trap forwarded (sched_yield); x86_64 class 1, i386 -59
 constexpr uint64_t kMapShared = 0x1, kMapPrivate = 0x2, kMapFixed = 0x10, kMapAnon = 0x1000;
 
 FEXCore::Context::Context* g_ctx;
@@ -70,6 +76,7 @@ uint64_t g_win_size = kWindowSize;
 bool g_is32; // i386 guest
 bool g_macho; // guest memory is owned by gmem
 bool g_fds[256]; // host fds the guest opened; it may use these and the stdio fds only
+bool g_stdio_dup[256]; // guest fds that share a stdio fd's file description: no flag changes through them
 uint64_t g_mmap_next = kMmapLo, g_mmap_hi = kMmapHi;
 int g_gargc;
 char** g_gargv; // guest argv, argv[0] first
@@ -181,12 +188,54 @@ bool fetch32(uint64_t g, uint32_t* v) {
 struct SysResult {
   int err;
   uint64_t ret;
+  uint64_t ret2; // second result register (pipe)
 };
+
+// fd 0 to 2, or a guest fd duplicated from one: its file description is the harness's own stdio.
+bool shares_stdio(uint64_t fd) { return fd < 3 || (fd < sizeof g_stdio_dup && g_stdio_dup[fd]); }
+
+// Records a new host fd as the guest's; the fd is closed and EMFILE returned when the table has no slot for it.
+int own_fd(int hfd, uint64_t* ret) {
+  if (static_cast<size_t>(hfd) >= sizeof g_fds) {
+    close(hfd);
+    return EMFILE;
+  }
+  g_fds[hfd] = true;
+  g_stdio_dup[hfd] = false;
+  *ret = static_cast<uint64_t>(hfd);
+  return 0;
+}
+
+// The guest's int fd argument: the low 32 bits, as the kernel reads an int.
+uint64_t fdarg(uint64_t a) { return static_cast<uint32_t>(a); }
+
+// The x86_64 guest's struct stat is the host's 144-byte 64-bit-inode one; these offsets are the public struct stat layout.
+static_assert(sizeof(struct stat) == 144 && offsetof(struct stat, st_ino) == 8 && offsetof(struct stat, st_atimespec) == 32 &&
+              offsetof(struct stat, st_birthtimespec) == 80 && offsetof(struct stat, st_size) == 96 && offsetof(struct stat, st_blksize) == 112 &&
+              offsetof(struct stat, st_qspare) == 128, "host struct stat is not the x86_64 Darwin layout");
+
+// Host timeval to the guest's: two longs of the guest's width (the caller checked the range).
+void put_timeval(uint64_t g, const struct timeval& tv) {
+  if (g_is32) {
+    const int32_t w[2] = {static_cast<int32_t>(tv.tv_sec), static_cast<int32_t>(tv.tv_usec)};
+    memcpy(guest_ptr(g, sizeof w), w, sizeof w);
+  } else {
+    const int64_t w[2] = {tv.tv_sec, tv.tv_usec}; // tv_usec is an int: the high half of its slot is zero
+    memcpy(guest_ptr(g, sizeof w), w, sizeof w);
+  }
+}
+
+// Copies a host struct stat to guest memory at g: EFAULT if the guest range is not writable.
+int put_stat(uint64_t g, const struct stat& st) {
+  if (!guest_ok(g, sizeof st, GMEM_PROT_WRITE)) return EFAULT;
+  memcpy(guest_ptr(g, sizeof st), &st, sizeof st);
+  return 0;
+}
 
 // One Darwin BSD call, arguments already in x86_64 register order; `pc` is for the unsupported-call message.
 SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
   const uint64_t a0 = a[0], a1 = a[1], a2 = a[2], a3 = a[3], a4 = a[4], a5 = a[5];
-  int64_t ret = 0;
+  uint64_t ret = 0, ret2 = 0;
   int err = 0;
   int fd;
   ssize_t n;
@@ -218,15 +267,7 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
     char path[1024];
     if ((err = guest_path(a0, path, sizeof path))) break;
     fd = open(path, static_cast<int>(a1), static_cast<mode_t>(a2));
-    if (fd < 0) {
-      err = errno;
-    } else if (static_cast<size_t>(fd) >= sizeof g_fds) {
-      close(fd);
-      err = EMFILE;
-    } else {
-      g_fds[fd] = true;
-      ret = fd;
-    }
+    if (fd < 0) err = errno; else err = own_fd(fd, &ret);
     break;
   }
   case kSysClose:
@@ -235,9 +276,187 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
       break;
     }
     g_fds[fd] = false;
+    g_stdio_dup[fd] = false;
     if (close(fd) != 0) err = errno;
     break;
   case kSysGetpid: ret = getpid(); break;
+  case kSysGetuid: ret = getuid(); break;
+  case kSysGeteuid: ret = geteuid(); break;
+  case kSysGetgid: ret = getgid(); break;
+  case kSysGetegid: ret = getegid(); break;
+  case kSysGetppid: ret = getppid(); break;
+  case kTrapSwtchPri: sched_yield(); break;
+  case kSysOpenat: {
+    char path[1024];
+    if ((err = guest_path(a1, path, sizeof path))) break;
+    int dirfd = AT_FDCWD; // Darwin's AT_FDCWD is -2; an absolute path ignores the directory fd
+    if (path[0] != '/' && static_cast<int32_t>(a0) != AT_FDCWD && (dirfd = host_fd(fdarg(a0), 0)) < 0) {
+      err = EBADF;
+      break;
+    }
+    fd = openat(dirfd, path, static_cast<int>(a2), static_cast<mode_t>(a3));
+    if (fd < 0) err = errno; else err = own_fd(fd, &ret);
+    break;
+  }
+  case kSysUnlink: case kSysChdir: case kSysAccess: {
+    char path[1024];
+    if ((err = guest_path(a0, path, sizeof path))) break;
+    const int r = nr == kSysUnlink ? unlink(path) : nr == kSysChdir ? chdir(path) : access(path, static_cast<int>(a1));
+    if (r != 0) err = errno;
+    break;
+  }
+  case kSysKill: {
+    // A guest may probe any pid (signal 0) but signal only itself; the harness is not a sandbox, this just keeps kill(-1, sig) off the host.
+    if (a2 != 1) die("unsupported guest kill without POSIX semantics at %s 0x%llx", g_is32 ? "eip" : "rip", (unsigned long long)pc);
+    const int32_t pid = static_cast<int32_t>(a0), sig = static_cast<int32_t>(a1);
+    if (sig < 0 || sig >= 32) err = EINVAL;
+    else if (sig != 0 && pid != getpid()) err = EPERM;
+    else if (kill(pid, sig) != 0) err = errno;
+    break;
+  }
+  case kSysDup:
+    if ((fd = host_fd(fdarg(a0), 7)) < 0) {
+      err = EBADF;
+      break;
+    }
+    {
+      const bool alias = shares_stdio(fdarg(a0));
+      fd = dup(fd);
+      if (fd < 0) err = errno; else if (!(err = own_fd(fd, &ret))) g_stdio_dup[fd] = alias;
+    }
+    break;
+  case kSysDup2: {
+    const uint64_t to = fdarg(a1);
+    // the target must be a guest fd or an unused number: it may not replace a host fd the guest did not open
+    if ((fd = host_fd(fdarg(a0), 7)) < 0 || to < 3 || to >= sizeof g_fds || (!g_fds[to] && fcntl(static_cast<int>(to), F_GETFD) != -1)) {
+      err = EBADF;
+      break;
+    }
+    const bool alias = shares_stdio(fdarg(a0));
+    if (dup2(fd, static_cast<int>(to)) < 0) err = errno; else { g_fds[to] = true; g_stdio_dup[to] = alias; ret = to; }
+    break;
+  }
+  case kSysPipe: {
+    int p[2];
+    if (pipe(p) != 0) {
+      err = errno;
+      break;
+    }
+    if ((err = own_fd(p[0], &ret))) {
+      close(p[1]);
+      break;
+    }
+    if ((err = own_fd(p[1], &ret2))) {
+      g_fds[p[0]] = false;
+      close(p[0]);
+    }
+    break;
+  }
+  case kSysPread: case kSysPwrite: {
+    const bool rd = nr == kSysPread;
+    if ((fd = host_fd(fdarg(a0), rd ? 1 : 6)) < 0) {
+      err = EBADF;
+      break;
+    }
+    if (!a2) n = 0;
+    else if (!guest_ok(a1, a2, rd ? GMEM_PROT_WRITE : GMEM_PROT_READ)) n = (errno = EFAULT, -1);
+    else n = rd ? pread(fd, guest_ptr(a1, a2), a2, static_cast<off_t>(a3)) : pwrite(fd, guest_ptr(a1, a2), a2, static_cast<off_t>(a3));
+    if (n < 0) err = errno; else ret = n;
+    break;
+  }
+  case kSysStat: case kSysLstat: case kSysFstat: {
+    struct stat st;
+    if (nr == kSysFstat) {
+      if ((fd = host_fd(fdarg(a0), 7)) < 0) {
+        err = EBADF;
+        break;
+      }
+      if (fstat(fd, &st) != 0) err = errno; else err = put_stat(a1, st);
+      break;
+    }
+    char path[1024];
+    if ((err = guest_path(a0, path, sizeof path))) break;
+    if ((nr == kSysStat ? stat(path, &st) : lstat(path, &st)) != 0) err = errno; else err = put_stat(a1, st);
+    break;
+  }
+  case kSysGettimeofday: {
+    if (a2) die("unsupported guest gettimeofday with a third argument at %s 0x%llx", g_is32 ? "eip" : "rip", (unsigned long long)pc);
+    struct timeval tv;
+    int32_t tz[2];
+    const uint64_t tvlen = g_is32 ? 8 : 16;
+    if ((a0 && !guest_ok(a0, tvlen, GMEM_PROT_WRITE)) || (a1 && !guest_ok(a1, sizeof tz, GMEM_PROT_WRITE))) {
+      err = EFAULT;
+      break;
+    }
+    struct timezone htz;
+    if (gettimeofday(&tv, &htz) != 0) {
+      err = errno;
+      break;
+    }
+    if (a0) put_timeval(a0, tv);
+    if (a1) {
+      tz[0] = htz.tz_minuteswest;
+      tz[1] = htz.tz_dsttime;
+      memcpy(guest_ptr(a1, sizeof tz), tz, sizeof tz);
+    }
+    break;
+  }
+  case kSysIoctl: {
+    // Only the plain fd controls below; the number encodes direction and argument size (IOC_VOID, IOC_OUT, IOC_IN).
+    const uint32_t cmd = static_cast<uint32_t>(a1);
+    if ((fd = host_fd(fdarg(a0), 7)) < 0 || (cmd == kFionbio && shares_stdio(fdarg(a0)))) { // FIONBIO sets O_NONBLOCK on the description
+      err = EBADF;
+      break;
+    }
+    if (cmd != kFionread && cmd != kFionbio && cmd != kFioclex && cmd != kFionclex && cmd != kTiocgwinsz)
+      die("unsupported guest ioctl 0x%x at %s 0x%llx", cmd, g_is32 ? "eip" : "rip", (unsigned long long)pc);
+    const uint32_t len = (cmd >> 16) & 0x1fff;
+    const bool in = cmd & 0x80000000u, out = cmd & 0x40000000u;
+    uint8_t tmp[16] = {};
+    if (len > sizeof tmp) die("ioctl argument too large");
+    if (in) {
+      if (!guest_ok(a2, len, GMEM_PROT_READ)) {
+        err = EFAULT;
+        break;
+      }
+      memcpy(tmp, guest_ptr(a2, len), len);
+    }
+    if (ioctl(fd, cmd, tmp) != 0) {
+      err = errno;
+    } else if (out) {
+      if (!guest_ok(a2, len, GMEM_PROT_WRITE)) err = EFAULT; else memcpy(guest_ptr(a2, len), tmp, len);
+    }
+    break;
+  }
+  case kSysFcntl: {
+    const int cmd = static_cast<int>(a1);
+    if (cmd != F_DUPFD && cmd != F_DUPFD_CLOEXEC && cmd != F_GETFD && cmd != F_SETFD && cmd != F_GETFL && cmd != F_SETFL && cmd != F_GETPATH)
+      die("unsupported guest fcntl command %d at %s 0x%llx", cmd, g_is32 ? "eip" : "rip", (unsigned long long)pc);
+    // the harness's own stdio descriptions (fd 0 to 2 and guest dups of them) keep their flags
+    if ((fd = host_fd(fdarg(a0), cmd == F_SETFD || cmd == F_SETFL ? 0 : 7)) < 0 || (cmd == F_SETFL && shares_stdio(fdarg(a0)))) {
+      err = EBADF;
+      break;
+    }
+    if (cmd == F_GETPATH) {
+      char path[1024];
+      if (fcntl(fd, F_GETPATH, path) != 0) {
+        err = errno;
+      } else if (!guest_ok(a2, strlen(path) + 1, GMEM_PROT_WRITE)) {
+        err = EFAULT;
+      } else {
+        memcpy(guest_ptr(a2, strlen(path) + 1), path, strlen(path) + 1);
+      }
+      break;
+    }
+    const int r = fcntl(fd, cmd, static_cast<int>(a2));
+    if (r < 0) err = errno;
+    else if (cmd == F_DUPFD || cmd == F_DUPFD_CLOEXEC) {
+      const bool alias = shares_stdio(fdarg(a0));
+      if (!(err = own_fd(r, &ret))) g_stdio_dup[r] = alias;
+    }
+    else ret = static_cast<uint64_t>(r);
+    break;
+  }
   case kSysLseek: {
     if ((fd = host_fd(a0, 7)) < 0) {
       err = EBADF;
@@ -250,7 +469,7 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
   case kSysMmap: {
     uint64_t at = 0;
     err = guest_mmap(a0, a1, a2, a3, static_cast<int32_t>(a4), static_cast<int64_t>(a5), &at);
-    ret = static_cast<int64_t>(at);
+    ret = at;
     break;
   }
   case kSysMunmap: {
@@ -315,7 +534,7 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
   }
   default: die("unsupported guest syscall 0x%llx at %s 0x%llx", (unsigned long long)(g_is32 ? nr : (kBsdClass | nr)), g_is32 ? "eip" : "rip", (unsigned long long)pc);
   }
-  return {err, static_cast<uint64_t>(ret)};
+  return {err, ret, ret2};
 }
 
 // Flags: CF set on error, cleared otherwise (the Darwin convention of both guest widths).
@@ -381,10 +600,11 @@ public:
     const uint64_t a[6] = {s.gregs[FEXCore::X86State::REG_RDI], s.gregs[FEXCore::X86State::REG_RSI], s.gregs[FEXCore::X86State::REG_RDX],
                            s.gregs[FEXCore::X86State::REG_R10], s.gregs[FEXCore::X86State::REG_R8], s.gregs[FEXCore::X86State::REG_R9]};
     ++g_syscalls;
-    if ((nr >> 24) != 2) die("unsupported guest syscall 0x%llx at rip 0x%llx", (unsigned long long)nr, (unsigned long long)s.rip);
-    const SysResult r = bsd_call(nr & 0xffffff, a, s.rip);
+    if ((nr >> 24) != 2 && nr != kTrapSwtchPri) die("unsupported guest syscall 0x%llx at rip 0x%llx", (unsigned long long)nr, (unsigned long long)s.rip);
+    const SysResult r = bsd_call(nr == kTrapSwtchPri ? nr : nr & 0xffffff, a, s.rip);
     set_carry(r.err != 0);
     s.gregs[FEXCore::X86State::REG_RAX] = r.err ? static_cast<uint64_t>(r.err) : r.ret;
+    if (!r.err && nr == (kBsdClass | kSysPipe)) s.gregs[FEXCore::X86State::REG_RDX] = r.ret2;
     s.rip += 2; // step over the 2-byte `syscall`, the HLE contract Darling's adapter follows
   }
 
