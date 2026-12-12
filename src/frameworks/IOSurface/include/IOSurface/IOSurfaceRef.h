@@ -31,6 +31,7 @@ extern const CFStringRef kIOSurfacePlaneElementHeight;
 extern const CFStringRef kIOSurfaceCacheMode;
 extern const CFStringRef kIOSurfaceIsGlobal;
 extern const CFStringRef kIOSurfacePixelFormat;
+extern const CFStringRef kIOSurfaceColorSpace;
 extern const CFStringRef kIOSurfacePixelSizeCastingAllowed;
 extern const CFStringRef kIOSurfacePlaneComponentBitDepths;
 extern const CFStringRef kIOSurfacePlaneComponentBitOffsets;

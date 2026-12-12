@@ -139,7 +139,7 @@ jobs:
           echo "::error::a 68k or classic layer test did not run"
           exit 1
         fi
-        for t in mldr_m68k_engine cfm_m68k_launch cfm_m68k_call cfm_m68k_imports classic_dispatch classic_segload classic_dispatch_array; do
+        for t in mldr_m68k_engine cfm_m68k_launch cfm_m68k_call cfm_m68k_imports classic_dispatch classic_segload classic_dispatch_array classic_cfm68k_prebuilt classic_cfm68k_noimports classic_cfm68k_app classic_cfm68k_load classic_cfm68k_run classic_launch; do
           grep -qE "Start +[0-9]+: ${t}$" "$RUNNER_TEMP/ctest-m68k.log"
         done
 

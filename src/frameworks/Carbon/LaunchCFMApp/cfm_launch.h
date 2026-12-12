@@ -5,6 +5,7 @@
 #define CFM_LAUNCH_H
 
 #include "cfm_host.h"
+#include "cfm_layout.h"
 #include "cfm_status.h"
 
 /* The entry points of a prepared fragment: the guest addresses of the transition vectors of main, init and
@@ -38,6 +39,12 @@ enum cfm_status cfm_prepare(const uint8_t *file, size_t len, const struct cfm_ho
 /* The same for a fragment that is a library, which a program asks the Code Fragment Manager for (GetMemFragment): it has no main
    (Mac OS Runtime Architectures, chapter 1, "Fragment Initialization": only an application must define one). entries.main is then absent. */
 enum cfm_status cfm_prepare_library(const uint8_t *file, size_t len, const struct cfm_host *host,
+	struct cfm_fragment *out, struct cfm_error *err);
+
+/* cfm_prepare with the fragment's one unpacked or pattern data section placed in a region the caller owns (cfm_layout.h): no region is
+   mapped for it, and it is not protected. The CFM-68K application loader's way to put the A5 world where the classic image's A5
+   is. CFM_ERR_PLACEMENT if the fragment does not fit it; any other failure is cfm_prepare's. */
+enum cfm_status cfm_prepare_placed(const uint8_t *file, size_t len, const struct cfm_host *host, const struct cfm_placement *placement,
 	struct cfm_fragment *out, struct cfm_error *err);
 
 #endif

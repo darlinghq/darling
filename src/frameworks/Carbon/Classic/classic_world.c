@@ -58,8 +58,8 @@ enum classic_status classic_read_code0(const struct classic_res *res, struct cla
 	uint32_t len;
 
 	if (!res->get(res->ctx, CLASSIC_RES_CODE, 0, &d, &len))
-		return classic_fail(err, CLASSIC_ERR_NO_CODE, "the application has no CODE 0 resource and no cfrg 0: it is not a 68k "
-			"application (the jump table and the A5 world come from CODE 0)");
+		return classic_fail(err, CLASSIC_ERR_NO_CODE, "the application has no CODE 0 resource: it is not a 68k application, or a "
+			"CFM-68K one without the A5 world sizes of RT Figure 9-4 (the A5 world and the jump table come from CODE 0)");
 	if (len < CODE0_HEADER)
 		return classic_fail(err, CLASSIC_ERR_RESOURCE, "CODE 0 is %u bytes; its header is %u", len, CODE0_HEADER);
 	c->above = classic_get32(d);

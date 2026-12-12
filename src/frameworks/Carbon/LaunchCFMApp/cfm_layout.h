@@ -17,14 +17,25 @@ enum cfm_status cfm_region_length(const struct pef_section *s, uint32_t *length,
    that are not instantiated: 0 means leave it. */
 unsigned cfm_section_prot(uint8_t kind);
 
+/* A region the caller already owns for the one writable data section (unpacked or pattern) of a fragment: the host pointer
+   and guest address of its first byte and its length in bytes. Its only caller is the CFM-68K application loader, whose data
+   section is the A5 world and lives in the classic image (src/frameworks/Carbon/Classic/classic_cfm68k_load.c). */
+struct cfm_placement {
+	uint8_t *host;
+	uint32_t address;
+	uint32_t length;
+};
+
 /* Maps a region for every instantiated section of c with a total_size, after checking every section
-   (nothing is mapped if one fails the checks). hosts and sections have one entry per section: for each
+   (nothing is mapped if one fails the checks). With a placement (else NULL) the one unpacked or pattern data section takes
+   it instead of a mapped region of its own: CFM_ERR_PLACEMENT, naming the section, if the fragment has no such section, a
+   second one, or one with a total_size over the placement's length. hosts and sections have one entry per section: for each
    mapped section hosts[i] and sections[i].address are the region, for every other one NULL and 0.
    Fails with CFM_ERR_ADDRESS if the host returns a region that is not page aligned or does not end at or
    below 4 GiB, and with CFM_ERR_MAP if it fails or hands back no host pointer. A failure leaves the regions
    mapped so far in place and hosts and sections unspecified from the failing section on; the caller exits. */
-enum cfm_status cfm_map_sections(const struct pef_container *c, const struct cfm_host *host, uint8_t **hosts,
-	struct pef_reloc_section *sections, struct cfm_error *err);
+enum cfm_status cfm_map_sections(const struct pef_container *c, const struct cfm_host *host, const struct cfm_placement *placement,
+	uint8_t **hosts, struct pef_reloc_section *sections, struct cfm_error *err);
 
 /* Applies cfm_section_prot to every mapped section; sections is what cfm_map_sections filled in. Call it after
    relocation: relocations may write anywhere below a section's total_size (GUESS L10 records that the spec does

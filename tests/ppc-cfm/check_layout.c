@@ -191,7 +191,7 @@ static void test_map(void)
 	h = host_of(&f);
 	out_junk(&o);
 	memset(&e, 0xAA, sizeof e);
-	CHECK("maps", cfm_map_sections(&c, &h, o.hosts, o.sections, &e) == CFM_OK);
+	CHECK("maps", cfm_map_sections(&c, &h, NULL, o.hosts, o.sections, &e) == CFM_OK);
 	CHECK("one region per section that has a size: 5", f.map_calls == 5);
 	CHECK("lengths are whole pages", f.map_len[0] == 4096 && f.map_len[1] == 8192 && f.map_len[2] == 4096
 		&& f.map_len[3] == 12288 && f.map_len[4] == 4096);
@@ -232,14 +232,14 @@ static void test_map_validates_first(void)
 
 	CHECK("container", pef_open(b, build_container(b, sizeof b, bad_align, 3), &c) == PEF_OK);
 	fake_init(&f); h = host_of(&f); out_junk(&o);
-	CHECK("alignment 13 is refused", cfm_map_sections(&c, &h, o.hosts, o.sections, &e) == CFM_ERR_ALIGNMENT);
+	CHECK("alignment 13 is refused", cfm_map_sections(&c, &h, NULL, o.hosts, o.sections, &e) == CFM_ERR_ALIGNMENT);
 	CHECK("the error names section 2 and the exponent", e.status == CFM_ERR_ALIGNMENT && e.section == 2
 		&& e.value == 13);
 	CHECK("nothing was mapped", f.map_calls == 0);
 
 	CHECK("container", pef_open(b, build_container(b, sizeof b, too_big, 2), &c) == PEF_OK);
 	fake_init(&f); h = host_of(&f); out_junk(&o);
-	CHECK("total_size 0xFFFFFFFF is refused", cfm_map_sections(&c, &h, o.hosts, o.sections, &e) == CFM_ERR_TOO_BIG);
+	CHECK("total_size 0xFFFFFFFF is refused", cfm_map_sections(&c, &h, NULL, o.hosts, o.sections, &e) == CFM_ERR_TOO_BIG);
 	CHECK("the error names section 1 and 2^32", e.status == CFM_ERR_TOO_BIG && e.section == 1
 		&& e.value == 0x100000000ull);
 	CHECK("nothing was mapped", f.map_calls == 0);
@@ -247,7 +247,7 @@ static void test_map_validates_first(void)
 	CHECK("container", pef_open(b, build_container(b, sizeof b, edge, 1), &c) == PEF_OK);
 	fake_init(&f); f.force_address = 1; f.forced = 0x1000u; h = host_of(&f); out_junk(&o);
 	CHECK("a 0xFFFFF000 section is mapped whole, at 0x1000 it ends exactly at 2^32",
-		cfm_map_sections(&c, &h, o.hosts, o.sections, &e) == CFM_OK && f.map_calls == 1
+		cfm_map_sections(&c, &h, NULL, o.hosts, o.sections, &e) == CFM_OK && f.map_calls == 1
 		&& f.map_len[0] == 0xFFFFF000u);
 }
 
@@ -260,31 +260,36 @@ static void test_map_failures(void)
 	struct cfm_host h;
 	struct out o;
 	struct cfm_error e;
+	char msg[200];
 
 	CHECK("container", pef_open(b, build_container(b, sizeof b, specs, 2), &c) == PEF_OK);
 
 	fake_init(&f); f.fail_map_at = 1; h = host_of(&f); out_junk(&o);
-	CHECK("a failing map is CFM_ERR_MAP", cfm_map_sections(&c, &h, o.hosts, o.sections, &e) == CFM_ERR_MAP);
+	memset(&e, 0xAA, sizeof e);  /* an error nobody zeroed must not leak its bytes into the message */
+	CHECK("a failing map is CFM_ERR_MAP", cfm_map_sections(&c, &h, NULL, o.hosts, o.sections, &e) == CFM_ERR_MAP);
+	cfm_error_message(&e, msg, sizeof msg);
+	CHECK("a host with no map_failure leaves the detail empty, so the message ends at the section",
+		e.detail[0] == '\0' && strcmp(msg, "cannot map 4096 bytes for section 1") == 0);
 	CHECK("the error names the section and the length", e.status == CFM_ERR_MAP && e.section == 1 && e.value == 4096
 		&& f.map_calls == 2);
 
 	fake_init(&f); f.null_host = 1; h = host_of(&f); out_junk(&o);
-	CHECK("a map that succeeds without a host pointer is a failed map", cfm_map_sections(&c, &h, o.hosts, o.sections, &e)
+	CHECK("a map that succeeds without a host pointer is a failed map", cfm_map_sections(&c, &h, NULL, o.hosts, o.sections, &e)
 		== CFM_ERR_MAP && e.section == 0);
 
 	fake_init(&f); f.force_address = 1; f.force_from = 1; f.forced = 0x10000800u; h = host_of(&f); out_junk(&o);
-	CHECK("an unaligned region is refused", cfm_map_sections(&c, &h, o.hosts, o.sections, &e) == CFM_ERR_ADDRESS
+	CHECK("an unaligned region is refused", cfm_map_sections(&c, &h, NULL, o.hosts, o.sections, &e) == CFM_ERR_ADDRESS
 		&& e.section == 1 && e.value == 0x10000800u);
 
 	fake_init(&f); f.force_address = 1; f.forced = 0xFFFFF000u; h = host_of(&f); out_junk(&o);
-	CHECK("a one-page region that ends at 2^32 is fine", cfm_map_sections(&c, &h, o.hosts, o.sections, &e) == CFM_OK);
+	CHECK("a one-page region that ends at 2^32 is fine", cfm_map_sections(&c, &h, NULL, o.hosts, o.sections, &e) == CFM_OK);
 
 	fake_init(&f); f.force_address = 1; f.forced = 0xFFFFF000u; h = host_of(&f); out_junk(&o);
 	{
 		static const struct spec two_pages[] = { { PEF_SECTION_UNPACKED_DATA, 4097, 0, 2 } };
 
 		CHECK("container", pef_open(b, build_container(b, sizeof b, two_pages, 1), &c) == PEF_OK);
-		CHECK("a two-page region that runs past 2^32 is refused", cfm_map_sections(&c, &h, o.hosts, o.sections, &e)
+		CHECK("a two-page region that runs past 2^32 is refused", cfm_map_sections(&c, &h, NULL, o.hosts, o.sections, &e)
 			== CFM_ERR_ADDRESS && e.section == 0);
 	}
 }
@@ -306,7 +311,7 @@ static void test_protect(void)
 
 	CHECK("container", pef_open(b, build_container(b, sizeof b, specs, 7), &c) == PEF_OK);
 	fake_init(&f); h = host_of(&f); out_junk(&o);
-	CHECK("maps", cfm_map_sections(&c, &h, o.hosts, o.sections, &e) == CFM_OK);
+	CHECK("maps", cfm_map_sections(&c, &h, NULL, o.hosts, o.sections, &e) == CFM_OK);
 	CHECK("protects", cfm_protect_sections(&c, &h, o.hosts, o.sections, &e) == CFM_OK);
 	CHECK("three regions were protected: code, constant, executable data", f.protect_calls == 3);
 	CHECK("code: whole page, read and execute", f.prot_host[0] == o.hosts[0] && f.prot_len[0] == 4096
@@ -334,7 +339,7 @@ static void test_protect(void)
 
 		CHECK("container", pef_open(b, build_container(b, sizeof b, data_only, 2), &c) == PEF_OK);
 		fake_init(&f); h = host_of(&f); h.flush = NULL; out_junk(&o);
-		CHECK("maps", cfm_map_sections(&c, &h, o.hosts, o.sections, &e) == CFM_OK);
+		CHECK("maps", cfm_map_sections(&c, &h, NULL, o.hosts, o.sections, &e) == CFM_OK);
 		CHECK("a fragment with no executable section needs no flush", cfm_protect_sections(&c, &h, o.hosts, o.sections, &e)
 			== CFM_OK && f.protect_calls == 1 && f.flush_calls == 0);
 	}
