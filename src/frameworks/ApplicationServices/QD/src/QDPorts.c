@@ -46,6 +46,10 @@ QDErr gQDError;
 // allocated here. On failure nothing is left allocated, and the storage stays the caller's.
 static QDErr portSetup(struct QDPort *port, short PixelDepth, const Rect *boundsRect, CTabHandle cTable,
 		GWorldFlags flags) {
+	// (the record may come from a heap that does not clear it)
+	port->flushShadow = NULL;
+	port->flushShadowLength = 0;
+	port->flushShadowValid = false;
 	PixMap display;
 	memset(&display, 0, sizeof(display));
 	Boolean onDisplay = PixelDepth == 0 && QDDisplayPixelFormat(&display);
@@ -499,6 +503,7 @@ void QDFlushPortBuffer(CGrafPtr port, RgnHandle region) {
 		if (region == NULL)
 			p->changed = false;
 		p->lastFlush = QDNow();
+		p->flushShadowValid = false;
 	}
 	CFNotificationCenterPostNotification(CFNotificationCenterGetLocalCenter(),
 			CFSTR(kQDFlushNotificationName), port, info, true);
@@ -689,6 +694,10 @@ Ptr _QDPortOriginPixels(CGrafPtr port) {
 
 // Gives the port's pixels back to the system, whichever way they came: the display's memory is a mapping of its own.
 void QDPortFreePixels(struct QDPort *port) {
+	free(port->flushShadow);
+	port->flushShadow = NULL;
+	port->flushShadowLength = 0;
+	port->flushShadowValid = false;
 	if (port->ownsPixels) {
 		if (port->screenMapped && port->screenMappedByMmap)
 			munmap(port->pixels, port->length);

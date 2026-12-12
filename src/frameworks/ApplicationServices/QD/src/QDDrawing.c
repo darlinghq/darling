@@ -1497,6 +1497,49 @@ uint64_t QDNow(void)
 	return (uint64_t) ts.tv_sec * 1000000000u + (uint64_t) ts.tv_nsec;
 }
 
+// Whether the pixels of a window port are as they were at the last periodic flush that found them changed (flushShadow). When they
+// are, flushing them again shows the same, so it is not done. Otherwise the pixels are kept, to compare with next time.
+static Boolean portPixelsUnchanged(struct QDPort *p)
+{
+	if (p->pixels == NULL || p->length == 0)
+		return false;
+	if (p->flushShadowValid && p->flushShadow != NULL && p->flushShadowLength == p->length) {
+		const uint32_t *a = (const uint32_t *) p->pixels, *b = (const uint32_t *) p->flushShadow;
+		size_t words = p->length / 4, i = 0;
+		if ((((uintptr_t) a | (uintptr_t) b | p->length) & 3) == 0) {
+			for (; i + 4 <= words; i += 4)
+				if ((a[i] ^ b[i]) | (a[i + 1] ^ b[i + 1]) | (a[i + 2] ^ b[i + 2]) | (a[i + 3] ^ b[i + 3]))
+					break;
+			if (i + 4 > words) {
+				for (; i < words; i++)
+					if (a[i] != b[i])
+						break;
+				if (i == words)
+					return true;
+			}
+		} else if (memcmp(p->pixels, p->flushShadow, p->length) == 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// Keeps the pixels of a window port that was just flushed, for portPixelsUnchanged
+static void portRememberPixels(struct QDPort *p)
+{
+	if (p->pixels == NULL || p->length == 0)
+		return;
+	if (p->flushShadow == NULL || p->flushShadowLength != p->length) {
+		free(p->flushShadow);
+		p->flushShadow = malloc(p->length);
+		p->flushShadowLength = p->flushShadow != NULL ? p->length : 0;
+	}
+	if (p->flushShadow != NULL) {
+		memcpy(p->flushShadow, p->pixels, p->length);
+		p->flushShadowValid = true;
+	}
+}
+
 // The back buffers of the window ports are flushed each time through the event loop (the documentation of QDFlushPortBuffer):
 // the Event Manager calls this when the program asks for events. Flushed are the ports that QuickDraw drew into, the
 // ones with a dirty region (PortChanged, QDSetDirtyRegion, UnlockPortBits after LockPortBits), and the ones whose pixels the
@@ -1511,10 +1554,19 @@ Boolean _QDFlushDirtyPorts(void)
 		if (!p->isWindowPort || p->pixMapOverride)
 			continue;
 		Boolean dirty = p->changed || (p->dirtyRgn != NULL && !EmptyRgn(p->dirtyRgn));
-		if (dirty || (p->exposed && now - p->lastFlush >= 16000000u))
+		if (dirty) {
 			QDFlushPortBuffer((CGrafPtr) p, NULL);
-		else if (p->exposed)
+		} else if (p->exposed && now - p->lastFlush >= 16000000u) {
+			// pixels that the program may have written without telling: flushed when they differ from what the last such flush showed
+			if (portPixelsUnchanged(p)) {
+				p->lastFlush = now;
+			} else {
+				QDFlushPortBuffer((CGrafPtr) p, NULL);
+				portRememberPixels(p);
+			}
+		} else if (p->exposed) {
 			deferred = true;
+		}
 	}
 	return deferred;
 }
