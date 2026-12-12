@@ -27,7 +27,9 @@ int main(void)
 	CHECK("a stack of 1 MiB", img.stack.length == 1024 * KB && img.a7 == img.stack.address + img.stack.length);
 	CHECK("CurStackBase is the top of the stack", classic_get32(classic_image_at(&img, 0x908, 4)) == img.a7);
 	CHECK("ApplLimit is the bottom of the stack", classic_get32(classic_image_at(&img, 0x130, 4)) == img.stack.address);
-	CHECK("the stack is mapped", classic_image_at(&img, img.a7 - 4, 4) != NULL && classic_image_at(&img, img.a7, 1) == NULL);
+	CHECK("the stack is mapped, and the A5 world follows it directly", classic_image_at(&img, img.a7 - 4, 4) != NULL
+		&& img.world.address == img.a7 && classic_image_at(&img, img.a7, 1) == img.world.host);
+	CHECK("CurStackBase is the lowest address of the A5 world", classic_get32(classic_image_at(&img, 0x908, 4)) == img.a5 - a5_at);
 	CHECK("SIZE gives the partition", img.partition_size == 384 * KB && img.partition_min == 256 * KB && img.size_flags == SIZE_32BIT);
 	CHECK("the supervisor starts with the mask clear", img.sr == 0x2000);
 	classic_image_free(&img);
@@ -133,8 +135,8 @@ int main(void)
 	classic_image_free(&img);
 
 	fx_init(&x);
-	x.host.at_top = 4;  /* lowmem, stub page, A5 world, then the stack */
-	CHECK("a stack that ends at the top of the guest is refused", build(&x, &img, &err) == CLASSIC_ERR_HOST && strstr(err.message, "very top"));
+	x.host.at_top = 3;  /* lowmem, stub page, then the stack with the A5 world above it */
+	CHECK("a world that ends at the top of the guest is refused", build(&x, &img, &err) == CLASSIC_ERR_HOST && strstr(err.message, "very top"));
 	classic_image_free(&img);
 
 	fx_init(&x);

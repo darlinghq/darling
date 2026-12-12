@@ -82,34 +82,46 @@ enum classic_status classic_read_code0(const struct classic_res *res, struct cla
 	return CLASSIC_OK;
 }
 
-/* Maps the A5 world: below-A5 globals, then above-A5 (application parameters, then the jump table, copied). */
-static enum classic_status build_world(const struct classic_host *host, const struct classic_code0 *c, struct classic_image *img,
-	struct classic_error *err)
+/* The page-rounded length of a region of length bytes, as classic_map gives it (0 when it does not fit). */
+static uint32_t rounded(uint32_t length)
+{
+	uint64_t r = ((uint64_t)length + CLASSIC_PAGE_SIZE - 1) & ~(uint64_t)(CLASSIC_PAGE_SIZE - 1);
+
+	return r > UINT32_MAX - CLASSIC_PAGE_SIZE + 1 ? 0 : (uint32_t)r;
+}
+
+/* Maps the stack and, directly above it, the A5 world: below-A5 globals, then above-A5 (application parameters, then the jump table,
+   copied). The stack lies under the application's globals and grows down from there, away from them (Inside Macintosh: Memory,
+   "Organization of Memory"), so the low-memory global CurStackBase, the base of the stack, is the lowest address of the world: a
+   program that walks its globals from CurStackBase up to A5, as the data initialisation code of some development systems does, finds
+   them there. */
+static enum classic_status build_stack_and_world(const struct classic_host *host, const struct classic_options *opt,
+	const struct classic_code0 *c, struct classic_image *img, struct classic_error *err)
 {
 	uint32_t a5_at = (c->below + 3) & ~3u;  /* A5 is long aligned; below is whatever the linker said */
+	uint32_t size = opt->stack_size ? opt->stack_size : CLASSIC_DEFAULT_STACK;
+	uint32_t stack_len, world_len;
+	struct classic_region all;
 
-	if (classic_map(host, img->address_limit, a5_at + c->above, &img->world, err))
+	if (size < STACK_MIN)
+		return classic_fail(err, CLASSIC_ERR_ARG, "a stack of %u bytes is under the %u of a Mac Plus", size, STACK_MIN);
+	stack_len = rounded(size);
+	world_len = rounded(a5_at + c->above);
+	if (!stack_len || !world_len || stack_len > UINT32_MAX - world_len)
+		return classic_fail(err, CLASSIC_ERR_HOST, "a stack of %u bytes and an A5 world of %u bytes do not fit the 32-bit guest", size,
+			a5_at + c->above);
+	if (classic_map(host, img->address_limit, stack_len + world_len, &all, err))
 		return err->status;
+	img->stack = (struct classic_region){ all.host, all.address, stack_len };
+	img->world = (struct classic_region){ all.host + stack_len, all.address + stack_len, world_len };
+	if ((uint64_t)img->world.address + img->world.length > 0xFFFFFFF0u)
+		return classic_fail(err, CLASSIC_ERR_HOST, "the host put the A5 world at the very top of the 32-bit guest");
 	img->a5 = img->world.address + a5_at;
 	img->jt_offset = c->jt_offset;
 	img->jt_length = c->jt_length;
 	memcpy(img->world.host + a5_at + c->jt_offset, c->jt, c->jt_length);
 	img->pc = img->a5 + c->jt_offset + 2;  /* the first entry; its last 6 bytes always run (Segment Manager, "The Jump Table") */
-	return CLASSIC_OK;
-}
-
-static enum classic_status build_stack(const struct classic_host *host, const struct classic_options *opt,
-	struct classic_image *img, struct classic_error *err)
-{
-	uint32_t size = opt->stack_size ? opt->stack_size : CLASSIC_DEFAULT_STACK;
-
-	if (size < STACK_MIN)
-		return classic_fail(err, CLASSIC_ERR_ARG, "a stack of %u bytes is under the %u of a Mac Plus", size, STACK_MIN);
-	if (classic_map(host, img->address_limit, size, &img->stack, err))
-		return err->status;
-	if ((uint64_t)img->stack.address + img->stack.length > 0xFFFFFFF0u)
-		return classic_fail(err, CLASSIC_ERR_HOST, "the host put the stack at the very top of the 32-bit guest");
-	img->stack_base = img->a7 = img->stack.address + img->stack.length;
+	img->stack_base = img->a7 = img->world.address;
 	img->appl_limit = img->stack.address;  /* the heap may not grow into the stack: StackSpace is SP - ApplLimit */
 	return CLASSIC_OK;
 }
@@ -118,7 +130,5 @@ enum classic_status classic_build_world(const struct classic_host *host, const s
 	const struct classic_code0 *c, struct classic_image *img, struct classic_error *err)
 {
 	img->sr = CLASSIC_START_SR;
-	if (build_world(host, c, img, err))
-		return err->status;
-	return build_stack(host, opt, img, err);
+	return build_stack_and_world(host, opt, c, img, err);
 }
