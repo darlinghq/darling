@@ -100,5 +100,8 @@ int16_t classic_PBHDeleteAsync(void *pb);
 int16_t classic_PBGetCatInfoAsync(void *pb);
 int16_t classic_PBFlushVolAsync(void *pb);
 int16_t classic_PBGetVInfoAsync(void *pb);
+int16_t classic_PBControlAsync(void *pb);
+int16_t classic_PBStatusAsync(void *pb);
+int16_t classic_PBKillIOAsync(void *pb);
 
 #endif
