@@ -47,4 +47,5 @@ GUEST_DYLD_INSERT_LIBRARIES=/nonexistent/x.dylib limit "$T/launch" "$T/dyld" "$T
 grep -q "^dyld: warning: could not load inserted library '/nonexistent/x.dylib' .* because image not found" "$T/throw.out" &&
 	grep -qx "hello from dyld" "$T/throw.out" && [ "$rc" = 0 ] &&
 	echo "ok: a C++ exception thrown inside dyld was caught, and the program still ran" || { echo "FAIL: exception path rc=$rc"; cat "$T/throw.out"; exit 1; }
+"$HERE/deps.sh"
 echo PASS
