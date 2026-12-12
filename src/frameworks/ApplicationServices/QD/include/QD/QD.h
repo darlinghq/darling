@@ -573,6 +573,7 @@ enum {
 PaletteHandle NewPalette(short entries, CTabHandle srcColors, short srcUsage, short srcTolerance);
 PaletteHandle GetNewPalette(short PaletteID);
 void DisposePalette(PaletteHandle srcPalette);
+void CopyPalette(PaletteHandle srcPalette, PaletteHandle dstPalette, short srcEntry, short dstEntry, short dstLength);
 void SetPalette(WindowRef dstWindow, PaletteHandle srcPalette, Boolean cUpdates);
 void NSetPalette(WindowRef dstWindow, PaletteHandle srcPalette, short nCUpdates);
 PaletteHandle GetPalette(WindowRef srcWindow);

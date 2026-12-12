@@ -91,6 +91,22 @@ PaletteHandle GetNewPalette(short PaletteID)
 	return p;
 }
 
+// CopyPalette copies dstLength entries (color, usage and tolerance) from srcEntry of the source to dstEntry of the destination. The
+// count is limited to the entries both palettes have; a NIL palette or a start outside a palette copies nothing (Inside Macintosh: Advanced
+// Color Imaging, "Palette Manager").
+void CopyPalette(PaletteHandle srcPalette, PaletteHandle dstPalette, short srcEntry, short dstEntry, short dstLength)
+{
+	if (!srcPalette || !*srcPalette || !dstPalette || !*dstPalette || srcEntry < 0 || dstEntry < 0 || dstLength <= 0)
+		return;
+	short srcLeft = (short) ((*srcPalette)->pmEntries - srcEntry), dstLeft = (short) ((*dstPalette)->pmEntries - dstEntry);
+	if (srcLeft <= 0 || dstLeft <= 0)
+		return;
+	short count = dstLength < srcLeft ? dstLength : srcLeft;
+	if (count > dstLeft)
+		count = dstLeft;
+	memmove(&(*dstPalette)->pmInfo[dstEntry], &(*srcPalette)->pmInfo[srcEntry], (size_t) count * sizeof(ColorInfo));
+}
+
 void DisposePalette(PaletteHandle srcPalette)
 {
 	if (!srcPalette)
