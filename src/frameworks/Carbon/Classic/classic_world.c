@@ -92,7 +92,7 @@ static uint32_t rounded(uint32_t length)
 
 /* Maps the stack and, directly above it, the A5 world: below-A5 globals, then above-A5 (application parameters, then the jump table,
    copied). The stack lies under the application's globals and grows down from there, away from them (Inside Macintosh: Memory,
-   "Organization of Memory"), so the low-memory global CurStackBase, the base of the stack, is the lowest address of the world: a
+   "Organization of Memory"), so the low-memory global CurStackBase is where the globals begin, the stack lying under them: a
    program that walks its globals from CurStackBase up to A5, as the data initialisation code of some development systems does, finds
    them there. */
 static enum classic_status build_stack_and_world(const struct classic_host *host, const struct classic_options *opt,
@@ -121,7 +121,11 @@ static enum classic_status build_stack_and_world(const struct classic_host *host
 	img->jt_length = c->jt_length;
 	memcpy(img->world.host + a5_at + c->jt_offset, c->jt, c->jt_length);
 	img->pc = img->a5 + c->jt_offset + 2;  /* the first entry; its last 6 bytes always run (Segment Manager, "The Jump Table") */
-	img->stack_base = img->a7 = img->world.address;
+	img->a7 = img->world.address;
+	/* CurStackBase is where the globals below A5 begin: A5 minus their length, which is not the start of the region when the length is not a
+	   multiple of 4 (A5 stays long aligned). The data initialisation of some development systems expands the initial values from
+	   CurStackBase and stops when its pointer reaches A5 exactly, so a base 2 bytes too low lets it run on past A5. */
+	img->stack_base = img->a5 - c->below;
 	img->appl_limit = img->stack.address;  /* the heap may not grow into the stack: StackSpace is SP - ApplLimit */
 	return CLASSIC_OK;
 }
