@@ -61,6 +61,7 @@ struct QDDevice {
 	ColorTable table;
 	CGDirectDisplayID display;   // the display of a screen device, 0 for a device of an offscreen world
 	CTabHandle clut;             // the table of the screen when it has 8 bits, made when first needed and never freed
+	unsigned char entryFlags[256];   // kQDEntryProtected and kQDEntryReserved of each entry of the table (ProtectEntry, ReserveEntry)
 	short fbWidth, fbHeight, fbDepth;   // what baseAddr was asked for (a program of the era of direct screen access)
 	struct QDDevice *next;
 };
@@ -512,6 +513,38 @@ void GetGWorld(CGrafPtr *port, GDHandle *gdh)
 		*port = gCurrentPort;
 	if (gdh)
 		*gdh = GetGDevice();
+}
+
+// The Color Manager's marks on the entries of the color table of the current device (Inside Macintosh: Advanced Color Imaging, "Color
+// Manager"): a protected entry is not changed by SetEntries or by a palette, and a reserved one is never given by Color2Index, so that
+// the colors of a program that has claimed them stay as they are.
+// GUESS: the book's text for these two calls was read as these two effects and no more; Mac OS X 10.14.4 could not be asked (no 32-bit
+// compiler is at hand). Test: tests/m68k-classic/centry1.
+static void markEntry(short index, Boolean on, unsigned char mark)
+{
+	struct QDDevice *d = recordOf(GetGDevice());
+	if (!d || index < 0 || index > 255)
+		return;
+	if (on)
+		d->entryFlags[index] |= mark;
+	else
+		d->entryFlags[index] &= (unsigned char) ~mark;
+}
+
+void ProtectEntry(short index, Boolean protect)
+{
+	markEntry(index, protect, kQDEntryProtected);
+}
+
+void ReserveEntry(short index, Boolean reserve)
+{
+	markEntry(index, reserve, kQDEntryReserved);
+}
+
+Boolean _QDDeviceEntryMarked(GDHandle gd, long index, unsigned char mark)
+{
+	struct QDDevice *d = recordOf(gd);
+	return d && index >= 0 && index <= 255 && (d->entryFlags[index] & mark) != 0;
 }
 
 #endif /* !__LP64__ */
