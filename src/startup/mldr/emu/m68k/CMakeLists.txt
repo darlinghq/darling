@@ -97,6 +97,16 @@ if (TARGET classic_image)
 	add_test(NAME classic_segload COMMAND classic_segload_test)
 	set_tests_properties(classic_segload PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
 
+	# The host adapter that prepares a CFM-68K container over a classic image (classic_cfm68k_load.c), on the byte-built container of
+	# tests/ppc-cfm. Later tasks of C3 run the loader on this engine.
+	add_executable(classic_cfm68k_load_test ${M68K_ROOT}/tests/m68k-classic/check_cfm68k_load.c)
+	target_include_directories(classic_cfm68k_load_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/tests/m68k-classic
+		${M68K_ROOT}/tests/ppc-cfm)
+	target_compile_options(classic_cfm68k_load_test PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(classic_cfm68k_load_test PRIVATE darling-m68k-elf classic_cfm68k_load classic_image)
+	add_test(NAME classic_cfm68k_load COMMAND classic_cfm68k_load_test)
+	set_tests_properties(classic_cfm68k_load PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
+
 	# R1 runtime trap and unlisted low-memory trace tests on this engine with Classic metadata.
 	add_executable(classic_trace_test ${M68K_ROOT}/tests/m68k-classic/check_trace.c)
 	target_include_directories(classic_trace_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/tests/m68k-classic)

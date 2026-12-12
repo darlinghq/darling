@@ -318,10 +318,17 @@ else()
 	set(CLASSIC_CFM_LIB classic_cfm_core)
 endif()
 
+# The host adapter that prepares a CFM-68K container over a classic image (plan task C3).
+add_library(classic_cfm68k_load STATIC classic_cfm68k_load.c)
+target_include_directories(classic_cfm68k_load PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CLASSIC_CFM_DIR})
+target_compile_options(classic_cfm68k_load PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+target_link_libraries(classic_cfm68k_load PUBLIC classic_image ${CLASSIC_CFM_LIB})
+add_dependencies(classic_cfm68k_load classic_gen_tables)
+
 add_library(classic_launch STATIC classic_launch.c classic_carbon_host.c classic_screen.c)
 target_include_directories(classic_launch PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CLASSIC_CFM_DIR})
 target_compile_options(classic_launch PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
-target_link_libraries(classic_launch PUBLIC classic_mem ${CLASSIC_CFM_LIB})
+target_link_libraries(classic_launch PUBLIC classic_mem classic_cfm68k_load ${CLASSIC_CFM_LIB})
 
 add_executable(test_classic_launch ${CLASSIC_TESTS}/check_launch.c)
 target_compile_options(test_classic_launch PRIVATE -std=c11 -Wall -Wextra -Wpedantic)

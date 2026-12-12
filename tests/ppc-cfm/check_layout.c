@@ -260,11 +260,16 @@ static void test_map_failures(void)
 	struct cfm_host h;
 	struct out o;
 	struct cfm_error e;
+	char msg[200];
 
 	CHECK("container", pef_open(b, build_container(b, sizeof b, specs, 2), &c) == PEF_OK);
 
 	fake_init(&f); f.fail_map_at = 1; h = host_of(&f); out_junk(&o);
+	memset(&e, 0xAA, sizeof e);  /* an error nobody zeroed must not leak its bytes into the message */
 	CHECK("a failing map is CFM_ERR_MAP", cfm_map_sections(&c, &h, NULL, o.hosts, o.sections, &e) == CFM_ERR_MAP);
+	cfm_error_message(&e, msg, sizeof msg);
+	CHECK("a host with no map_failure leaves the detail empty, so the message ends at the section",
+		e.detail[0] == '\0' && strcmp(msg, "cannot map 4096 bytes for section 1") == 0);
 	CHECK("the error names the section and the length", e.status == CFM_ERR_MAP && e.section == 1 && e.value == 4096
 		&& f.map_calls == 2);
 

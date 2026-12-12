@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Section layout of a PEF fragment (Mac OS Runtime Architectures, ch. 8, Tables 8-1 and "Section
    Alignment"): GUESS L7 for the alignment, GUESS L10 for the protections. */
+#include <stdio.h>
+
 #include "cfm_layout.h"
 
 enum cfm_status cfm_region_length(const struct pef_section *s, uint32_t *length, uint64_t *detail)
@@ -99,8 +101,13 @@ enum cfm_status cfm_map_sections(const struct pef_container *c, const struct cfm
 		cfm_region_length(&s, &length, &detail);
 		if (length == 0)
 			continue;
-		if (!host->map(host->ctx, length, &hosts[i], &address) || hosts[i] == NULL)
-			return fail(err, CFM_ERR_MAP, i, length);
+		if (!host->map(host->ctx, length, &hosts[i], &address) || hosts[i] == NULL) {
+			const char *why = host->map_failure ? host->map_failure(host->ctx) : NULL;
+
+			fail(err, CFM_ERR_MAP, i, length);
+			snprintf(err->detail, sizeof err->detail, "%s", why ? why : "");
+			return CFM_ERR_MAP;
+		}
 		if (address % CFM_PAGE_SIZE != 0 || (uint64_t)address + length > (uint64_t)UINT32_MAX + 1)
 			return fail(err, CFM_ERR_ADDRESS, i, address);
 		sections[i].address = address;

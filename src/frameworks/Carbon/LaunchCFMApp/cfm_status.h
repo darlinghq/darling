@@ -72,6 +72,7 @@ struct cfm_error {
 	uint32_t section;
 	uint64_t value;
 	enum cfm_placement_why placement_why;  /* CFM_ERR_PLACEMENT only */
+	char detail[160];  /* CFM_ERR_MAP only: the host's own account of why map failed (cfm_host.map_failure), or empty */
 	struct cfm_miss miss;  /* the last import that was not found, when preparing failed in or after resolution */
 };
 

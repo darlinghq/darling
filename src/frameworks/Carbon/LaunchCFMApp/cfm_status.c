@@ -95,8 +95,8 @@ int cfm_error_message(const struct cfm_error *e, char *buf, size_t cap)
 		return snprintf(buf, cap, "section %u needs %llu bytes of pages, which cannot fit the 32-bit guest",
 			(unsigned)e->section, (unsigned long long)e->value);
 	case CFM_ERR_MAP:
-		return snprintf(buf, cap, "cannot map %llu bytes for section %u", (unsigned long long)e->value,
-			(unsigned)e->section);
+		return snprintf(buf, cap, "cannot map %llu bytes for section %u%s%s", (unsigned long long)e->value,
+			(unsigned)e->section, e->detail[0] ? ": " : "", e->detail);
 	case CFM_ERR_ADDRESS:
 		return snprintf(buf, cap, "section %u was mapped at 0x%llx, unaligned or not wholly below 4 GiB",
 			(unsigned)e->section, (unsigned long long)e->value);
