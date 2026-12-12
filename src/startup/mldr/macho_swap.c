@@ -91,6 +91,11 @@ bool mldr_macho_swap_commands32(uint8_t* cmds, uint32_t ncmds, uint32_t sizeofcm
 				swap_u64(&((struct entry_point_command*)cmd)->entryoff);
 				swap_u64(&((struct entry_point_command*)cmd)->stacksize);
 				break;
+			case LC_BUILD_VERSION:
+				if (cmdsize < sizeof(struct build_version_command))
+					return false;
+				swap_words(&((struct build_version_command*)cmd)->platform, 1);
+				break;
 			case LC_CODE_SIGNATURE:
 			case LC_SEGMENT_SPLIT_INFO:
 			case LC_FUNCTION_STARTS:

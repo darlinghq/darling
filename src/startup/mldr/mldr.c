@@ -404,6 +404,11 @@ int main(int argc, char** argv, char** envp)
 		exit(1);
 	}
 
+	if (dserver_rpc_set_executable_platform(mldr_load_results.platform) < 0) {
+		fprintf(stderr, "Failed to tell darlingserver about our executable platform\n");
+		exit(1);
+	}
+
 	__mldr_main_stack_top = (void*)mldr_load_results.stack_top;
 
 	start_thread(&mldr_load_results);
