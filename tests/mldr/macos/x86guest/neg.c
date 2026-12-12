@@ -10,6 +10,7 @@ extern int mprotect(void *addr, unsigned long len, int prot);
 extern int *__error(void);
 extern void exit(int code);
 extern void _exit(int code);
+extern void binder(void) __asm__("_dyld_stub_bindX"); /* run.sh renames the import to the stub a lazy bind would enter */
 
 static int is(const char *a, const char *b) { while (*a && *a == *b) { a++; b++; } return *a == *b; }
 
@@ -38,6 +39,7 @@ int main(int argc, char **argv)
 	if (is(m, "machclass")) raw(0x100001a, 0, 0, 0, 0, 0); /* a Mach trap number: not forwarded */
 	if (is(m, "linuxnum")) raw(1, 0, 0, 0, 0, 0);
 	if (is(m, "select_fds")) raw(0x200005d, 1, 0, 0, 0, 0);
+	if (is(m, "binder")) binder();
 	if (is(m, "farptr")) write(1, (const void *)0x700000000000L, 4);
 	if (is(m, "hugeread")) read(0, (void *)0x1000, ~0ul);
 	if (is(m, "ret5")) return 5; /* main returns: the start glue exits with its value */

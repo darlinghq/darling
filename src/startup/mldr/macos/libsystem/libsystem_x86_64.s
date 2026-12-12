@@ -60,7 +60,19 @@ Lnsec_bad:
 .globl dyld_stub_binder
 .p2align 4
 dyld_stub_binder:
+	// Nothing in this image resolves lazy binds (guests link -bind_at_load): say so on stderr and exit 71.
+	movl $(0x2000000 + 4), %eax
+	movl $2, %edi
+	leaq Lnolazy(%rip), %rsi
+	movl $(Lnolazy_end - Lnolazy), %edx
+	syscall
+	movl $(0x2000000 + 1), %eax
+	movl $71, %edi
+	syscall
 	ud2
+Lnolazy:
+	.ascii "dyld_stub_binder: lazy binding is not supported\n"
+Lnolazy_end:
 
 // Error tail: errno = eax, return -1.
 .p2align 4

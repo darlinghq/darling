@@ -28,17 +28,20 @@ L="$OUT/lib"; rm -rf "$L"; mkdir -p "$L/tbd"
 "$LIBSYS_DIR/build.sh" "$LIBSYS_DIR" "$L" x86_64 > "$L/build.log" 2>&1 || { cat "$L/build.log"; exit 1; }
 LIB="$L/libSystem.B.dylib"
 cp "$LIBSYS_DIR/libSystem_x86_64.tbd" "$L/tbd/libSystem.tbd"
+mkdir -p "$L/tbdb"; sed 's/symbols: *\[/symbols:         [ _dyld_stub_bindX,/' "$L/tbd/libSystem.tbd" > "$L/tbdb/libSystem.tbd" # neg calls the binder
 sed 's#/usr/lib/libSystem.B.dylib#/usr/lib/libother.dylib#' "$L/tbd/libSystem.tbd" > "$L/tbd/libother.tbd"
 CF=(-arch x86_64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -Wl,-bind_at_load)
 G="$OUT/g"; rm -rf "$G"; mkdir -p "$G"
 for g in hello:"$HERE/../libsystem_hello.c" io:"$HERE/io.c" neg:"$HERE/neg.c"; do
-	clang "${CF[@]}" -Wl,-headerpad,0x1000 -L"$L/tbd" -lSystem "${g#*:}" -o "$G/${g%%:*}"
+	clang "${CF[@]}" -Wl,-headerpad,0x1000 -L"$L/tbd$([ "${g%%:*}" = neg ] && echo b)" -lSystem "${g#*:}" -o "$G/${g%%:*}"
 done
 clang "${CF[@]}" -L"$L/tbd" -lother "$HERE/../libsystem_hello.c" -o "$G/hello_other"
 python3 -I "$HERE/../libsystem_craft.py" "$G/hello" "$G/hello_dup"
 # differential references: same sources against the host libSystem, entry is still main; they run only under Rosetta
 clang -arch x86_64 -O1 -fno-builtin -Wl,-e,_main "$HERE/../libsystem_hello.c" -o "$G/hello_ref"
 clang -arch x86_64 -O1 -fno-builtin -Wl,-e,_main "$HERE/io.c" -o "$G/io_ref"
+# ld64 cannot import a name without an underscore from a .tbd: neg imports a same-length stand-in, renamed here
+python3 -I -c 'import sys; p = sys.argv[1]; d = open(p, "rb").read(); assert d.count(b"_dyld_stub_bindX") >= 1; open(p, "wb").write(d.replace(b"_dyld_stub_bindX", b"dyld_stub_binder"))' "$G/neg"
 codesign -s - -f "$G"/* 2> /dev/null
 cp "$LIB" "$L/libother.dylib"; install_name_tool -id /usr/lib/libother.dylib "$L/libother.dylib" 2> /dev/null; codesign -s - -f "$L/libother.dylib" 2> /dev/null
 printf 'file content\n' > "$OUT/in.txt"
@@ -123,6 +126,7 @@ nm_expect badsys 70 "unsupported guest syscall 0x2000fff"
 nm_expect machclass 70 "unsupported guest syscall 0x100001a"
 nm_expect linuxnum 70 "unsupported guest syscall 0x1 "
 nm_expect select_fds 70 "unsupported guest select"
+nm_expect binder 71 "dyld_stub_binder: lazy binding is not supported"
 nm_expect farptr 70 "guest address range 0x700000000000+0x4 is outside the guest window"
 nm_expect hugeread 70 "outside the guest window"
 nm_expect exit70 70 "guest exit status 70 is out of range or reserved"

@@ -22,6 +22,8 @@ FILES = {"host": os.path.join(FEXD, "fex_host.cpp"), "asm": os.path.join(LIBSYS,
 M = [
  ("libsystem: BSD class prefix wrong", "asm", "movl $(0x2000000 + \\num), %eax", "movl $(0x1000000 + \\num), %eax"),
  ("libsystem: write number wrong", "asm", "STUB write, 4\n", "STUB write, 20\n"),
+ ("libsystem: binder exits with another status", "asm", "movl $71, %edi", "movl $72, %edi"),
+ ("libsystem: binder says it on stdout", "asm", "movl $2, %edi\n\tleaq Lnolazy", "movl $1, %edi\n\tleaq Lnolazy"),
  ("libsystem: carry ignored", "asm", "\tsyscall\n\tjc Lseterr\n\tret\n.endm", "\tsyscall\n\tret\n.endm"),
  ("libsystem: errno not stored", "asm", "movl %eax, (%rcx)", "movl $0, (%rcx)"),
  ("libsystem: __error returns another slot", "asm", "___error:\n\tleaq Lerrno(%rip), %rax", "___error:\n\tleaq Lerrno+4(%rip), %rax"),

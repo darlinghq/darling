@@ -487,4 +487,31 @@ disassembly, no Darling dyld source.
 Probes: `lazy.sh` guests pass x0-x8 and full 128-bit q0-q7 through a lazy call; `lazy_binder.c` calls the binder directly after a
 resolver stub that clobbers x0-x17 and q0-q7 and checks every register, sp and the jump to the target. Mutations that must fail:
 arguments swapped, result register, q not saved, q or x8 or x not restored (including q2/q3 only), restored as d registers, x1, x8, pop.
-The x86_64 and i386 `dyld_stub_binder` stubs are untouched by this change; the author did not open them.
+
+### x86_64 and i386 (2026-12-12, second author)
+
+The `dyld_stub_binder` stubs in `libsystem/libsystem_x86_64.s` and `libsystem_i386.s` were replaced by a second agent that had not
+read any APSL-2.0 dyld source (no `dyld_stub_binder.s`, no fetched dyld tree, no `rt/` stub), not the arm64 binder, and not the
+previous x86_64 or i386 binders or their history. These two stubs never resolve anything: guests link `-bind_at_load`, there is no
+guest dyld and no resolver pointer in these images (`nm` of the built objects lists only the 13 stubs and the binder, no undefined
+symbol), so lazy binding does not exist on these arches and none was invented. The new stub is fail-loud: it writes
+`dyld_stub_binder: lazy binding is not supported` to fd 2 and exits 71.
+
+Sources consulted, and only these: the System V x86_64 and i386 ABIs and the BSD syscall convention already written in the headers of
+the same two `.s` files (lines before the stub: rax = 0x2000000 | n, `int $0x80` with a dummy return slot), write (4) and exit (1), `clang`
+and `nm` runs on the built objects, `dwarfdump --debug-line` of the objects (used to find which source lines belong to the old stub
+without printing them), and the repo's own test scripts and `PROVENANCE.md`.
+
+Exposure, stated in full: the line mapping showed that each old stub was a single instruction at its label. While replacing the
+body, the first `git diff` printed the unrelated error-tail code (`Lseterr`) that follows each stub (a line-range mistake deleted it;
+it was restored byte for byte, the diff shows no deleted line). `git diff` aligned the old one-line body with an identical
+trap instruction in the new code, so the old body is known to be a trap instruction and nothing more. No Apple source, binary or
+disassembly was opened. `ppc` (`tests/mldr/macos/ppcguest/libsystem_ppc.s`) has no `dyld_stub_binder` at all (13 exports, no imports; a
+classic relocation binder is documented as not built), so there was nothing to replace.
+
+Probes (x86_64): `x86guest/neg.c` mode `binder` calls the stub through the private libSystem under FEX (the import is a same-length
+stand-in renamed by `run.sh`, because ld64 cannot import a name without an underscore from a `.tbd`); `run.sh` pins status 71 and the
+message on stderr with an empty stdout. `probes.py` mutates the exit status and the descriptor (stdout instead of stderr); both are
+caught (38 of 38 mutants caught). i386: no committed guest, because this host has no i386-capable linker (no cctools-port ld64 build);
+the stub was instead run once under FEX by wrapping its assembled bytes in the `mkguest.py` i386 Mach-O (status 71, message on stderr).
+No guest can check argument registers across a lazy call on these arches, since no lazy call can happen.
