@@ -49,4 +49,5 @@ grep -q "^dyld: warning: could not load inserted library '/nonexistent/x.dylib' 
 	echo "ok: a C++ exception thrown inside dyld was caught, and the program still ran" || { echo "FAIL: exception path rc=$rc"; cat "$T/throw.out"; exit 1; }
 "$HERE/deps.sh"
 "$HERE/lazy.sh"
+"$HERE/libc.sh"
 echo PASS
