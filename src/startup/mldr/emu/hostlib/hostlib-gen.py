@@ -66,10 +66,16 @@ The .hostlib file has one directive per line ("#" starts a comment):
 Needs python3 with the clang bindings (clang.cindex) and the library's development headers. The library is looked for in
 the directories of HOSTLIB_GEN_LIBDIR (separated as PATH is), then the system's. The generator is run by hand when a
 library is added or its API changes, and its output is checked in: building Darling does not need it.
+
+For a library with a darwin-arm64 directive, set HOSTLIB_GEN_DARWIN_ARM64_FLAGS to its ARM64 Mach-O header search flags.
+Point to Darwin's C library headers first, followed by any host library headers.
+Use darwin-arm64-skip for a function whose Darwin declaration cannot use the same
+type description, such as a function taking the platform-specific va_list or FILE*.
 """
 
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -97,17 +103,22 @@ def die(msg):
 def read_config(path, cfg=None, imported=False):
     if cfg is None:
         cfg = {"includes": [], "cflags": [], "fn": {}, "field": {}, "asis": [], "hostowned": [], "type": [], "view": {}, "library": None,
-               "soname": None, "source": [], "field_opt": set()}
+               "soname": None, "source": [], "field_opt": set(),
+               "darwin-arm64": False, "darwin-arm64-skip": []}
     for n, line in enumerate(open(path), 1):
         line = line.split("#", 1)[0].strip()
         if not line:
             continue
         word, _, rest = line.partition(" ")
         rest = rest.strip()
-        if imported and word in ("library", "soname", "fn", "import"):
+        if imported and word in ("library", "soname", "fn", "import", "darwin-arm64", "darwin-arm64-skip"):
             die("%s:%d: %s is not allowed in an imported file" % (path, n, word))
         if word in ("library", "soname"):
             cfg[word] = rest
+        elif word == "darwin-arm64" and not rest:
+            cfg[word] = True
+        elif word == "darwin-arm64-skip" and rest:
+            cfg[word].append(rest)
         elif word == "import":
             read_config(os.path.join(os.path.dirname(path), rest), cfg, True)
         elif word == "view":
@@ -402,6 +413,90 @@ class Types:
                 t["flags"].append("EMU_HL_F_SAME_PPC32")
 
 
+class DarwinArm64Layouts:
+    def __init__(self, types, views):
+        self.types = types
+        self.views = views
+        self.seen = {}
+        self.layouts = [(0, 0)] * len(types.types)
+        self.offsets = [0] * len(types.fields)
+
+    def visit(self, idx, guest):
+        row = self.types.types[idx]
+        name = row["name"]
+        guest = guest.get_canonical()
+        fingerprint = guest.spelling
+        if guest.kind == K.RECORD:
+            fingerprint = guest.get_declaration().get_usr() or fingerprint
+        if idx in self.seen:
+            if self.seen[idx] != fingerprint:
+                die("Darwin ARM64 type mismatch for %s: %s versus %s" % (name, self.seen[idx], fingerprint))
+            return
+        self.seen[idx] = fingerprint
+
+        tag = name.removeprefix("const ").removeprefix("volatile ")
+        kind = row["kind"]
+        if kind == "FOREIGN":
+            die("Darwin ARM64 declaration uses foreign type %s" % name)
+
+        def mismatch():
+            die("Darwin ARM64 type mismatch for %s: %s" % (name, guest.spelling))
+
+        if kind in ("STRUCT", "UNION", "OPAQUE"):
+            guest = self.views.get(tag, guest)
+            if guest.kind != K.RECORD:
+                mismatch()
+            decl = guest.get_declaration()
+            decl = decl.get_definition() or decl
+            if kind == "OPAQUE":
+                if decl.is_definition():
+                    mismatch()
+                return
+            union = decl.kind == ci.CursorKind.UNION_DECL
+            fields = list(guest.get_fields())
+            if union != (kind == "UNION") or len(fields) != row["count"]:
+                mismatch()
+            for field_id, field in enumerate(fields, row["first"]):
+                spec = self.types.fields[field_id]
+                offset = field.get_field_offsetof()
+                if field.spelling != spec["name"] or max(0, field.get_bitfield_width()) != spec["bits"] or offset < 0:
+                    die("Darwin ARM64 field mismatch: %s.%s" % (name, spec["name"]))
+                self.offsets[field_id] = offset
+                self.visit(spec["type"], field.type)
+        elif kind == "FUNCTION":
+            if guest.kind not in (K.FUNCTIONPROTO, K.FUNCTIONNOPROTO):
+                mismatch()
+            proto = guest.kind == K.FUNCTIONPROTO
+            arguments = list(guest.argument_types()) if proto else []
+            if len(arguments) != row["count"] or (proto and guest.is_function_variadic()) != (
+                    "EMU_HL_F_VARIADIC" in row["flags"]):
+                mismatch()
+            self.visit(row["ref"], guest.get_result())
+            for i, t in enumerate(arguments, row["first"]):
+                self.visit(self.types.params[i], t)
+            return
+        elif kind == "ARRAY":
+            if guest.kind not in (K.CONSTANTARRAY, K.INCOMPLETEARRAY):
+                mismatch()
+            if (guest.get_array_size() if guest.kind == K.CONSTANTARRAY else 0) != row["count"]:
+                mismatch()
+            self.visit(row["ref"], guest.element_type)
+        elif kind == "POINTER":
+            if guest.kind != K.POINTER or guest.get_pointee().is_const_qualified() != (
+                    "EMU_HL_F_CONST" in row["flags"]):
+                mismatch()
+            self.visit(row["ref"], guest.get_pointee())
+        elif kind == "VOID":
+            if guest.kind != K.VOID:
+                mismatch()
+            return
+        else:
+            scalar = guest.get_declaration().enum_type.get_canonical() if guest.kind == K.ENUM else guest
+            if scalar.kind not in {"SINT": SINT, "UINT": UINT, "FLOAT": FLOAT}[kind]:
+                mismatch()
+        self.layouts[idx] = max(0, guest.get_size()), max(0, guest.get_align())
+
+
 def c_str(s):
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
@@ -487,6 +582,38 @@ def main():
             if "EMU_HL_F_HOSTOWNED" not in t["flags"]:
                 t["flags"].append("EMU_HL_F_HOSTOWNED")
 
+    arm64 = None
+    arm64_skips = set(cfg["darwin-arm64-skip"])
+    if arm64_skips and not cfg["darwin-arm64"]:
+        die("darwin-arm64-skip requires darwin-arm64")
+    if cfg["darwin-arm64"]:
+        flags = os.environ.get("HOSTLIB_GEN_DARWIN_ARM64_FLAGS")
+        if not flags:
+            die("darwin-arm64 requires HOSTLIB_GEN_DARWIN_ARM64_FLAGS")
+        if arm64_skips - set(names):
+            die("unknown Darwin ARM64 functions: %s" % ", ".join(sorted(arm64_skips - set(names))))
+        tu = parse(src, "arm64-apple-macos11", shlex.split(flags) + cfg["cflags"])
+        arm_functions = functions(tu)
+        typedefs = {c.spelling: c.underlying_typedef_type for c in tu.cursor.walk_preorder()
+                    if c.kind == ci.CursorKind.TYPEDEF_DECL}
+        arm_views = {}
+        for tag, typedef in cfg["view"].items():
+            if typedef not in typedefs:
+                die("Darwin ARM64 has no typedef %s" % typedef)
+            t = typedefs[typedef].get_canonical()
+            arm_views[tag] = t.get_pointee().get_canonical() if t.kind == K.POINTER else t
+        arm64 = DarwinArm64Layouts(types, arm_views)
+        for name, tid in funcs:
+            if name in arm64_skips:
+                continue
+            if name not in arm_functions:
+                die("Darwin ARM64 has no declaration for %s" % name)
+            arm64.visit(tid, arm_functions[name].type)
+        for name, tid in named:
+            if name not in typedefs:
+                die("Darwin ARM64 has no typedef %s" % name)
+            arm64.visit(tid, typedefs[name])
+
     anns = []
     func_rows = []
     for n, tid in funcs:
@@ -554,12 +681,37 @@ def main():
         o.append("\t{ %s, %d, %d, %d }," % (c_str(n), tid, first, count))
     o.append("};")
     o.append("")
+    if arm64 is not None:
+        o.append("static const struct emu_hl_type_layout arm64_types[] = {")
+        for i in range(0, len(arm64.layouts), 6):
+            o.append("\t" + ", ".join("{ %d, %d }" % layout for layout in arm64.layouts[i:i + 6]) + ",")
+        o.append("};")
+        o.append("static const uint32_t arm64_field_offsets[] = {")
+        for i in range(0, len(arm64.offsets), 12):
+            o.append("\t" + ", ".join(str(offset) for offset in arm64.offsets[i:i + 12]) + ",")
+        if not arm64.offsets:
+            o.append("\t0,")
+        o.append("};")
+        o.append("static const bool arm64_unsupported_functions[sizeof(funcs) / sizeof(funcs[0])] = {")
+        if arm64_skips:
+            for i, name in enumerate(names):
+                if name in arm64_skips:
+                    o.append("\t[%d] = true, // %s" % (i, name))
+        else:
+            o.append("\tfalse,")
+        o.append("};")
+        o.append("static const struct emu_hl_layout darwin_arm64 = {")
+        o.append("\tarm64_types, arm64_field_offsets, arm64_unsupported_functions,")
+        o.append("};")
+        o.append("")
     o.append("const struct emu_hl_library emu_hl_lib_%s = {" % ident)
     o.append("\t%s, %s," % (c_str(lib), c_str(cfg["soname"])))
     o.append("\ttypes, sizeof(types) / sizeof(types[0]),")
     o.append("\tfields, params, anns,")
     o.append("\tfuncs, sizeof(funcs) / sizeof(funcs[0]),")
     o.append("\tnamed, %d," % len(named))
+    if arm64 is not None:
+        o.append("\t&darwin_arm64,")
     o.append("};")
     with open(sys.argv[2], "w") as fh:
         fh.write("\n".join(o) + "\n")
