@@ -32,6 +32,7 @@ if (COMPONENT_dev_gui_common)
 
 	darling_add_unit(pfw-DebugSymbols DebugSymbols)
 	darling_add_unit(pfw-iLifeMediaBrowser iLifeMediaBrowser)
+	darling_add_unit(pfw-OSAnalytics OSAnalytics)
 endif()
 
 # same here, except this is for stubs that Xcode needs
@@ -51,6 +52,9 @@ if (COMPONENT_dev_gui_stubs_common)
 	darling_add_unit(pfw-DataDetectorsNaturalLanguage DataDetectorsNaturalLanguage)
 	darling_add_unit(pfw-DeviceLink DeviceLink)
 	darling_add_unit(pfw-DiskImages DiskImages)
+	if (TARGET darling-dmg)
+		add_subdirectory(DiskImages2)
+	endif()
 	darling_add_unit(pfw-DiskManagement DiskManagement)
 	darling_add_unit(pfw-Espresso Espresso)
 	darling_add_unit(pfw-IconServices IconServices)
@@ -80,6 +84,7 @@ endif()
 # this is for all the other stubbed frameworks
 if (COMPONENT_gui_stubs)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "gui_stubs")
+	add_subdirectory(ScreenshotService)
 
 	darling_add_unit(pfw-AccessibilitySharedUISupport AccessibilitySharedUISupport)
 	darling_add_unit(pfw-AccessibilitySupport AccessibilitySupport)

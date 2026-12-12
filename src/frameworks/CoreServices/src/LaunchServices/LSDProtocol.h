@@ -34,6 +34,13 @@
 // Request: "path" (string). Reply: "err".
 #define LSD_OP_REGISTER "register"
 
+// Snapshot of committed application registrations. The reply contains a binary
+// property list of path and bundle_id records in LSD_KEY_DESKTOP_RECORDS.
+#define LSD_OP_DESKTOP_SNAPSHOT "desktop-snapshot"
+#define LSD_KEY_DESKTOP_RECORDS "desktop-records"
+#define LSD_DESKTOP_MAX_BYTES (1024 * 1024)
+#define LSD_DESKTOP_MAX_APPS 4096
+
 // A process that can receive Apple events announces itself and the XPC endpoint they are sent to.
 // The registration lasts as long as the connection the request came over.
 // Request: "pid" (int64), "bundle_id" (string, optional), "endpoint" (endpoint). Reply: "err".

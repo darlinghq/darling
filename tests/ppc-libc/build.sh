@@ -1,12 +1,13 @@
 #!/bin/bash
 # Copyright (C) 2026 Lubos Dolezel
 #
-# Builds the libc test of the ppc slice for 32-bit PowerPC: signal.c (the disposition of signals), linked with the
-# installed libSystem.
+# Builds the libc tests of the ppc slice for 32-bit PowerPC, linked with the installed libSystem: signal.c (the
+# disposition of signals) and long_double.c (the conversions of long double, which is a pair of doubles).
 #
 #   build.sh <build directory configured with DARLING_PPC> <ppc toolchain> <output directory> [<installed Darling root>]
 #
-# The output is <output directory>/ppc_signal. Run it in the guest (DARLING_EMU_GUESTS has ppc): it prints PASS at the end.
+# The outputs are <output directory>/ppc_signal and ppc_long_double. Run them in the guest (DARLING_EMU_GUESTS has ppc):
+# each prints PASS at the end.
 set -e
 B=$(realpath "$1")
 T="$2/bin/powerpc-apple-darwin8"
@@ -31,3 +32,6 @@ LD=$B/src/external/cctools-port/cctools/ld64/src/x86_64-apple-darwin20-ld
 "$T-gcc" "${CFLAGS[@]}" -c "$HERE/signal.c" -o "$W/signal.o"
 "$LD" -arch ppc -macosx_version_min 10.5 -syslibroot "$ROOT" -o "$OUT/ppc_signal" "$B/src/external/csu/ppc/crt1.10.5.o" \
 	"$W/signal.o" $HELPERS -lSystem "$("$T-gcc" -print-libgcc-file-name)"
+"$T-gcc" "${CFLAGS[@]}" -c "$HERE/long_double.c" -o "$W/long_double.o"
+"$LD" -arch ppc -macosx_version_min 10.5 -syslibroot "$ROOT" -o "$OUT/ppc_long_double" "$B/src/external/csu/ppc/crt1.10.5.o" \
+	"$W/long_double.o" $HELPERS -lSystem "$("$T-gcc" -print-libgcc-file-name)"

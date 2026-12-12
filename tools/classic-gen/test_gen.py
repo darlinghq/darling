@@ -644,6 +644,11 @@ class GenTest(unittest.TestCase):
         # with two arguments that point at records with data pointers, none would hide which one is meant
         rc, _, err = self.glue("SendBehind\tdarling\t\tptrs=none\n")
         self.assertIn("SendBehind: ptrs=none is ambiguous, 2 arguments point at records with data pointers (GrafPort, GrafPort)", str(rc) + err)
+        # none named once for each of them says the callee reads through neither
+        rc, text, err = self.glue("SendBehind\tdarling\t\tptrs=none,none\n")
+        self.assertEqual(rc, 0, err)
+        body = text[text.index("static void cg_SendBehind("):].split("\n}\n")[0]
+        self.assertNotIn("cg_pb_in", body)
 
     def test_procs_hint_gives_a_procedure_pointer_argument_a_native_thunk(self):
         """procs=: an argument that is a procedure pointer (a UPP) is bound to a native thunk that calls the 68k routine back; the thunk's

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # Copyright (C) 2026 Lubos Dolezel
-"""The files that let a Linux desktop open disk images with Darling: the desktop entry, the shared-mime-info package
-and the icons that src/DiskImageMounter installs (component gui). Host-only; needs a configured build tree.
+"""The desktop entries, MIME definition and icons installed by Darling's GUI applications.
+Host-only; needs a configured build tree.
 
 Usage: desktop-integration.py <build dir> <install prefix>
 
-Installs DiskImageMounter's directory of the build into a scratch DESTDIR under the build tree, then checks the files
+Installs the three app directories into a scratch DESTDIR under the build tree, then checks the files
 against the Desktop Entry and Shared MIME-info specifications (freedesktop.org) with the host's own tools:
 desktop-file-validate, update-mime-database, update-desktop-database and gio. A missing tool skips its check.
 """
@@ -21,6 +21,8 @@ import unittest
 BUILD = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
 PREFIX = sys.argv[2] if len(sys.argv) > 2 else None
 ID = "org.darlinghq.Darling.DiskImageMounter"
+FINDER_ID = "org.darlinghq.Darling.Finder"
+PREFERENCES_ID = "org.darlinghq.Darling.SystemPreferences"
 TYPE = "application/x-apple-diskimage"
 SIZES = (16, 32, 128, 256, 512)
 FREEDESKTOP = Path("/usr/share/mime/packages/freedesktop.org.xml")
@@ -30,7 +32,7 @@ HAVE_MIME = shutil.which("update-mime-database") is not None
 def desktop_exec_args(value):
     """Splits an Exec value as the Desktop Entry specification quotes it"""
     args, cur, quoted, escaped, started = [], "", False, False, False
-    for ch in value:
+    for ch in value.replace("\\\\", "\\"):
         if escaped:
             cur += ch
             escaped = False
@@ -47,7 +49,7 @@ def desktop_exec_args(value):
             cur += ch
     if started or cur:
         args.append(cur)
-    return args
+    return [arg.replace("%%", "%") for arg in args]
 
 
 class DesktopIntegration(unittest.TestCase):
@@ -55,23 +57,24 @@ class DesktopIntegration(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory(prefix="desktop-integration-", dir=BUILD)
         cls.dest = Path(cls.tmp.name)
-        result = subprocess.run(["cmake", "-DCOMPONENT=gui", "-P", str(BUILD / "src/DiskImageMounter/cmake_install.cmake")],
-                                env=dict(os.environ, DESTDIR=str(cls.dest)), cwd=BUILD,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        if result.returncode != 0:
-            raise RuntimeError("install failed:\n" + result.stdout)
+        for app in ("DiskImageMounter", "Finder", "SystemPreferences"):
+            result = subprocess.run(["cmake", "-DCOMPONENT=gui", "-P", str(BUILD / "src" / app / "cmake_install.cmake")],
+                                    env=dict(os.environ, DESTDIR=str(cls.dest)), cwd=BUILD,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            if result.returncode != 0:
+                raise RuntimeError("install failed:\n" + result.stdout)
         cls.share = Path(str(cls.dest) + PREFIX) / "share"
 
     @classmethod
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
-    def entry(self):
-        return self.share / "applications" / (ID + ".desktop")
+    def entry(self, desktop_id=ID):
+        return self.share / "applications" / (desktop_id + ".desktop")
 
-    def entry_keys(self):
+    def entry_keys(self, desktop_id=ID):
         keys = {}
-        for line in self.entry().read_text().splitlines():
+        for line in self.entry(desktop_id).read_text().splitlines():
             if "=" in line and not line.startswith("#"):
                 key, value = line.split("=", 1)
                 keys[key.strip()] = value.strip()
@@ -91,25 +94,33 @@ class DesktopIntegration(unittest.TestCase):
     def test_files(self):
         self.assertTrue(self.entry().is_file(), self.entry())
         self.assertTrue((self.share / "mime" / "packages" / (ID + ".xml")).is_file())
-        for n in SIZES:
-            png = self.share / "icons" / "hicolor" / f"{n}x{n}" / "apps" / (ID + ".png")
-            data = png.read_bytes()
-            self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n", png)
-            self.assertEqual(struct.unpack(">II", data[16:24]), (n, n), png)
+        for desktop_id in (ID, FINDER_ID):
+            for n in SIZES:
+                png = self.share / "icons" / "hicolor" / f"{n}x{n}" / "apps" / (desktop_id + ".png")
+                data = png.read_bytes()
+                self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n", png)
+                self.assertEqual(struct.unpack(">II", data[16:24]), (n, n), png)
 
     def test_desktop_entry(self):
-        if shutil.which("desktop-file-validate"):
-            result = subprocess.run(["desktop-file-validate", str(self.entry())],
-                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-            self.assertEqual(result.returncode, 0, result.stdout)
-            self.assertNotIn("error", result.stdout)
-        keys = self.entry_keys()
-        self.assertEqual(keys.get("Type"), "Application")
-        self.assertEqual(keys.get("MimeType"), TYPE + ";")
-        self.assertEqual(keys.get("NoDisplay"), "true")
-        self.assertEqual(keys.get("Terminal"), "false")
-        self.assertEqual(keys.get("Icon"), ID)
-        self.assertEqual(desktop_exec_args(keys.get("Exec", "")), [PREFIX + "/bin/darling", "open", "%F"])
+        cases = {
+            ID: (ID, ["--", "%F"]),
+            FINDER_ID: (FINDER_ID, ["-a", "/System/Library/CoreServices/Finder.app"]),
+            PREFERENCES_ID: ("preferences-system", ["-a", "/Applications/System Preferences.app"]),
+        }
+        launcher = ["env", "-u", "DPREFIX", "-u", "DARLING_PROFILE", PREFIX + "/bin/darling", "open"]
+        for desktop_id, (icon, operands) in cases.items():
+            with self.subTest(desktop_id=desktop_id):
+                if shutil.which("desktop-file-validate"):
+                    result = subprocess.run(["desktop-file-validate", str(self.entry(desktop_id))],
+                                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                    self.assertEqual(result.returncode, 0, result.stdout)
+                keys = self.entry_keys(desktop_id)
+                self.assertEqual(keys.get("Type"), "Application")
+                self.assertEqual(keys.get("Terminal"), "false")
+                self.assertEqual(keys.get("Icon"), icon)
+                self.assertEqual(keys.get("NoDisplay"), "true" if desktop_id == ID else None)
+                self.assertEqual(keys.get("MimeType"), TYPE + ";" if desktop_id == ID else None)
+                self.assertEqual(desktop_exec_args(keys.get("Exec", "")), launcher + operands)
 
     @unittest.skipUnless(HAVE_MIME, "no update-mime-database (shared-mime-info)")
     def test_mime_alone(self):

@@ -22,6 +22,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #import <Foundation/NSObject.h>
 #include <CoreFoundation/CFBundle.h>
 
+@class NSArray;
+
 @interface LSBundle : NSObject
 {
 	CFBundleRef _bundle;
@@ -36,6 +38,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 +(void)scanForBundles;
 +(void)watchForBundles;
 +(BOOL)registerBundleAtPath:(NSString*)path;
++(NSArray*)desktopApplicationRegistrations;
 @end
 
 #endif

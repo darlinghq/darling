@@ -1,10 +1,12 @@
 // Native test: compile with the vDSP sources it covers and run on the host.
-//   cc -I include tests/vDSPTest.c src/arith.c src/convert.c src/fft.c src/extrema.c src/reduce.c -lm -o vDSPTest
+//   cc -O2 -I include tests/vDSPTest.c src/arith.c src/conv.c src/convert.c src/fft.c src/extrema.c src/reduce.c src/biquad.c src/biquadm.c -lm -o vDSPTest
 // Expected values follow the formulas in Apple's vDSP documentation.
 #include <vDSP/vDSP.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
 static int g_failures;
 
@@ -574,6 +576,350 @@ static void testExtremaIndex(void)
 	expectIndex(i, 0, "maxvi only NaN");
 }
 
+
+static inline uint32_t f2u(float f)
+{
+	uint32_t u;
+	memcpy(&u, &f, sizeof(u));
+	return u;
+}
+
+static inline float u2f(uint32_t u)
+{
+	float f;
+	memcpy(&f, &u, sizeof(f));
+	return f;
+}
+
+static void expectBits(float actual, uint32_t expected, const char* what, int index)
+{
+	uint32_t got = f2u(actual);
+	if (got != expected)
+	{
+		printf("FAIL %s[%d]: got 0x%08x, expected 0x%08x\n", what, index, got, expected);
+		g_failures++;
+	}
+}
+
+static void testBitExactVectorAndReductions(void)
+{
+	/* vDSP_vgen golden */
+	_Alignas(16) float ramp[37];
+	float a0 = u2f(0x3f004dcfu), b0 = 1.0f;
+	vDSP_vgen(&a0, &b0, ramp, 1, 37);
+	expectBits(ramp[0],  0x3f004dcfu, "vgen", 0);
+	expectBits(ramp[17], 0x3f3c9ad8u, "vgen", 17);
+	expectBits(ramp[36], 0x3f800000u, "vgen", 36);
+
+	/* vDSP_vramp(-100.0, 0.1, 1001) exact SIMD lane drift goldens */
+	_Alignas(16) float vr[1001];
+	float vrs = -100.0f, vrstep = 0.1f;
+	vDSP_vramp(&vrs, &vrstep, vr, 1, 1001);
+	expectBits(vr[0],    0xc2c80000u, "vramp", 0);
+	expectBits(vr[37],   0xc2c0999au, "vramp", 37);
+	expectBits(vr[500],  0xc2480007u, "vramp", 500);
+	expectBits(vr[1000], 0xb7bf8000u, "vramp", 1000);
+
+	/* vDSP_vrampmul2 & vDSP_vrampmuladd2 crossfade identity */
+	float i0[37], i1[37], o0[37], o1[37];
+	for (int k = 0; k < 37; k++) { i0[k] = 1.0f; i1[k] = 2.0f; }
+	float st = 0.0f, step = 1.0f / 36.0f;
+	vDSP_vrampmul2(i0, i1, 1, &st, &step, o0, o1, 1, 37);
+	expectNear(o0[0], 0.0, 1e-6, "vrampmul2", 0);
+	expectNear(o0[36], 1.0, 1e-5, "vrampmul2", 36);
+	expectNear(o1[36], 2.0, 1e-5, "vrampmul2", 36);
+	float st2 = 1.0f, step2 = -step;
+	vDSP_vrampmuladd2(i0, i1, 1, &st2, &step2, o0, o1, 1, 37);
+	for (int k = 0; k < 37; k++)
+	{
+		expectNear(o0[k], 1.0, 1e-5, "vrampmuladd2 o0", k);
+		expectNear(o1[k], 2.0, 1e-5, "vrampmuladd2 o1", k);
+	}
+
+	/* vDSP_vpoly: out-of-place & ARM64 in-place P>=2 overlapping 4-wide tail quirk */
+	const float coef[4] = { -0.15342137f, 0.0f, 1.0117267f, 0.0f };
+	const float x[5] = { 0.1f, 0.2f, 0.3f, 0.4f, 0.5f };
+	float oop[5], pp[5], ip[5];
+	vDSP_vpoly(coef, 1, x, 1, oop, 1, 5, 3);
+	vDSP_vpoly(coef, 1, oop, 1, pp, 1, 5, 3);
+	memcpy(ip, x, sizeof(x));
+	vDSP_vpoly(coef, 1, ip, 1, ip, 1, 5, 3);
+	expectBits(ip[0], f2u(oop[0]), "vpoly ip", 0);
+	expectBits(ip[1], f2u(pp[1]),  "vpoly ip overlap", 1);
+	expectBits(ip[2], f2u(pp[2]),  "vpoly ip overlap", 2);
+	expectBits(ip[3], f2u(pp[3]),  "vpoly ip overlap", 3);
+	expectBits(ip[4], f2u(oop[4]), "vpoly ip", 4);
+
+	/* vDSP_vdbcon power (F=0) vs amplitude (F=1) and edge values */
+	float db_in[4] = { 10.0f, 100.0f, 0.0f, -1.0f };
+	float db_ref = 1.0f, db_amp[4], db_pow[4];
+	vDSP_vdbcon(db_in, 1, &db_ref, db_amp, 1, 4, 1);
+	vDSP_vdbcon(db_in, 1, &db_ref, db_pow, 1, 4, 0);
+	expectNear(db_amp[0], 20.0, 1e-5, "vdbcon amp", 0);
+	expectNear(db_amp[1], 40.0, 1e-5, "vdbcon amp", 1);
+	expectBits(db_amp[2], 0xff800000u, "vdbcon 0", 2);
+	expectBits(db_amp[3], 0x7fc00000u, "vdbcon neg", 3);
+	expectNear(db_pow[0], 10.0, 1e-5, "vdbcon pow", 0);
+	expectNear(db_pow[1], 20.0, 1e-5, "vdbcon pow", 1);
+
+	/* ctoz / ztoc bit-exact preservation of -0.0 and NaN payload */
+	DSPComplex inter[2] = { { u2f(0x80000000u), u2f(0x7fc12345u) }, { 1.5f, -2.5f } };
+	float sr[2], si[2];
+	DSPSplitComplex sp = { sr, si };
+	DSPComplex back[2];
+	vDSP_ctoz(inter, 2, &sp, 1, 2);
+	vDSP_ztoc(&sp, 1, back, 2, 2);
+	expectBits(back[0].real, 0x80000000u, "ctoz/ztoc -0", 0);
+	expectBits(back[0].imag, 0x7fc12345u, "ctoz/ztoc NaN", 1);
+
+	/* sve, svesq, dotpr bit-exact goldens */
+	// The inputs are sinf((float) k * 0.137f) and cosf((float) k * 0.271f) for k = 0..99, written out as bit patterns:
+	// calling the C library here would make the goldens depend on its last-bit behaviour (the x86 slices of Darling's
+	// libm round some of these differently from macOS on arm64).
+	static const uint32_t vaBits[100] = {
+		0x00000000u, 0x3e0bd97du, 0x3e8a8a09u, 0x3ecc8eb4u, 0x3f055f05u, 0x3f21f6dbu,
+		0x3f3b85b2u, 0x3f5190edu, 0x3f63aecau, 0x3f718861u, 0x3f7adb41u, 0x3f7f7aaeu,
+		0x3f7f507bu, 0x3f7a5d74u, 0x3f70b954u, 0x3f629260u, 0x3f502c78u, 0x3f39dfe1u,
+		0x3f201798u, 0x3f034f47u, 0x3ec82214u, 0x3e85e576u, 0x3e024cfcu, 0xbc1a1fc9u,
+		0xbe1562cfu, 0xbe8f2b7cu, 0xbed0f6b3u, 0xbf076bbcu, 0xbf23d276u, 0xbf3d2742u,
+		0xbf52f0a0u, 0xbf64c60cu, 0xbf7251f6u, 0xbf7b5360u, 0xbf7f9f17u, 0xbf7f2080u,
+		0xbf79d9fau, 0xbf6fe4d4u, 0xbf6170d2u, 0xbf4ec34bu, 0xbf3835dfu, 0xbf1e34b5u,
+		0xbf013c92u, 0xbec3b0e3u, 0xbe813dd4u, 0xbdf17b03u, 0x3c9a1e0au, 0x3e1ee8b8u,
+		0x3e93c9acu, 0x3ed559fdu, 0x3f097565u, 0x3f25aa54u, 0x3f3ec489u, 0x3f544b8fu,
+		0x3f65d821u, 0x3f73160du, 0x3f7bc5cdu, 0x3f7fbdb5u, 0x3f7eeabdu, 0x3f7950d9u,
+		0x3f6f0ae6u, 0x3f604a2cu, 0x3f4d5573u, 0x3f3687abu, 0x3f1c4e39u, 0x3efe4dd9u,
+		0x3ebf3b43u, 0x3e79268au, 0x3dde5695u, 0xbce72a32u, 0xbe286af8u, 0xbe98647au,
+		0xbed9b864u, 0xbf0b7be9u, 0xbf277e78u, 0xbf405d80u, 0xbf55a1afu, 0xbf66e500u,
+		0xbf73d4a3u, 0xbf7c3287u, 0xbf7fd689u, 0xbf7eaf34u, 0xbf78c210u, 0xbf6e2b8au,
+		0xbf5f1e6eu, 0xbf4be2f0u, 0xbf34d554u, 0xbf1a6432u, 0xbefa1cc9u, 0xbebac14eu,
+		0xbe6fcbc7u, 0xbdcb2d9du, 0x3d1a170eu, 0x3e31e987u, 0x3e9cfbe5u, 0x3ede11eau,
+		0x3f0d7f4bu, 0x3f294ed0u, 0x3f41f21bu, 0x3f56f2f8u,
+	};
+	static const uint32_t vbBits[100] = {
+		0x3f800000u, 0x3f76a82du, 0x3f5b4f4cu, 0x3f2ff45eu, 0x3eef830fu, 0x3e5b43acu,
+		0xbd61ffc6u, 0xbea411eau, 0xbf0ff503u, 0xbf435f10u, 0xbf688665u, 0xbf7cb4bau,
+		0xbf7e70f9u, 0xbf6d9ab2u, 0xbf4b6c85u, 0xbf1a6523u, 0xbebc3170u, 0xbdd77004u,
+		0x3e28cfb3u, 0x3ed8828cu, 0x3f2667bau, 0x3f5468b8u, 0x3f72e89cu, 0x3f7fad7du,
+		0x3f79c8bfu, 0x3f61a87fu, 0x3f390f95u, 0x3f02f49au, 0x3e869527u, 0xbba46ea8u,
+		0xbe8b88a9u, 0xbf052818u, 0xbf3ad3adu, 0xbf62dc32u, 0xbf7a5595u, 0xbf7f8933u,
+		0xbf7215d8u, 0xbf52f6dbu, 0xbf2471b9u, 0xbed3d79au, 0xbe1eaa83u, 0x3debde0fu,
+		0x3ec0f66du, 0x3f1c6fcfu, 0x3f4cf936u, 0x3f6e8c75u, 0x3f7eb629u, 0x3f7c484cu,
+		0x3f677042u, 0x3f41b37fu, 0x3f0dd33eu, 0x3e9f31a7u, 0x3d38f0dcu, 0xbe654ad4u,
+		0xbef40aa6u, 0xbf31cfd9u, 0xbf5c9fc2u, 0xbf775511u, 0xbf7ffcb3u, 0xbf75f4eau,
+		0xbf59f928u, 0xbf2e1454u, 0xbeeaf544u, 0xbe5136dcu, 0x3d85846eu, 0x3ea8edeau,
+		0x3f12130cu, 0x3f450593u, 0x3f699688u, 0x3f7d1aa4u, 0x3f7e2539u, 0x3f6ca2d1u,
+		0x3f49da9bu, 0x3f185688u, 0x3eb767b6u, 0x3dc2fbecu, 0xbe32f0c7u, 0xbedd27e8u,
+		0xbf285971u, 0xbf55d523u, 0xbf73b523u, 0xbf7fcb30u, 0xbf793574u, 0xbf606efbu,
+		0xbf3746b8u, 0xbf00bdbdu, 0xbe819e2cu, 0x3c76a5ddu, 0x3e907883u, 0x3f07581fu,
+		0x3f3c92eeu, 0x3f640a08u, 0x3f7adbf7u, 0x3f7f5e51u, 0x3f713cd5u, 0x3f517f8eu,
+		0x3f227792u, 0x3ecf2731u, 0x3e14811cu, 0xbe002322u,
+	};
+	float va[100], vb[100];
+	for (int k = 0; k < 100; k++)
+	{
+		va[k] = u2f(vaBits[k]);
+		vb[k] = u2f(vbBits[k]);
+	}
+	float r;
+	vDSP_sve(va, 1, &r, 100);
+	expectBits(r, 0x406ff5d4u, "sve golden", 0);
+	vDSP_svesq(va, 1, &r, 100);
+	expectBits(r, 0x4240cb4eu, "svesq golden", 0);
+	vDSP_dotpr(va, 1, vb, 1, &r, 100);
+	expectBits(r, 0x3faf4afau, "dotpr golden", 0);
+
+	/* conv & convD: IF=-1 matches correlation with reversed kernel */
+	double da[32], df[9], df_rev[9], do1[23], do2[23];
+	for (int k = 0; k < 32; k++) da[k] = sin((double) k * 0.137);
+	for (int k = 0; k < 9; k++) { df[k] = (k - 4) * 0.125; df_rev[8 - k] = df[k]; }
+	vDSP_convD(da, 1, df + 8, -1, do1, 1, 23, 9);
+	vDSP_convD(da, 1, df_rev, 1, do2, 1, 23, 9);
+	if (memcmp(do1, do2, sizeof(do1)) != 0)
+	{
+		printf("FAIL convD reverse bit-exact mismatch\n");
+		g_failures++;
+	}
+}
+
+static void testBiquadAndBiquadm(void)
+{
+	const double coeffs[5] = { 0.25, 0.5, 0.25, -0.6, 0.2 };
+	float x[37], y_bq[37], y_bqm[37];
+	double xd[37], yd[37];
+	for (int i = 0; i < 37; i++)
+	{
+		x[i] = sinf((float) i * 0.23f);
+		xd[i] = (double) x[i];
+	}
+
+	/* Single-precision vDSP_biquad + Delay state */
+	vDSP_biquad_Setup bq = vDSP_biquad_CreateSetup(coeffs, 1);
+	float delay[4] = { 0 };
+	vDSP_biquad(bq, delay, x, 1, y_bq, 1, 37);
+	expectBits(delay[0], f2u(x[35]), "biquad delay x[-2]", 0);
+	expectBits(delay[1], f2u(x[36]), "biquad delay x[-1]", 1);
+	expectBits(delay[2], f2u(y_bq[35]), "biquad delay y[-2]", 2);
+	expectBits(delay[3], f2u(y_bq[36]), "biquad delay y[-1]", 3);
+	vDSP_biquad_DestroySetup(bq);
+
+	/* Double-precision vDSP_biquadD */
+	vDSP_biquad_SetupD bqd = vDSP_biquad_CreateSetupD(coeffs, 1);
+	double delayD[4] = { 0 };
+	vDSP_biquadD(bqd, delayD, xd, 1, yd, 1, 37);
+	for (int i = 0; i < 37; i++)
+		expectNear(yd[i], (double) y_bq[i], 1e-5, "biquadD vs biquad", i);
+	vDSP_biquad_DestroySetupD(bqd);
+
+	/* Multi-channel vDSP_biquadm: 1ch parity, 3ch odd/even, CopyState, ResetState, targets, active mask */
+	vDSP_biquadm_Setup m1 = vDSP_biquadm_CreateSetup(coeffs, 1, 1);
+	const float* xp1[1] = { x };
+	float* yp1[1] = { y_bqm };
+	vDSP_biquadm(m1, xp1, 1, yp1, 1, 37);
+	for (int i = 0; i < 37; i++)
+		expectNear(y_bqm[i], y_bq[i], 1e-5, "biquadm vs biquad", i);
+	vDSP_biquadm_DestroySetup(m1);
+
+	double c3[15];
+	for (int ch = 0; ch < 3; ch++) memcpy(c3 + ch * 5, coeffs, 5 * sizeof(double));
+	vDSP_biquadm_Setup m3 = vDSP_biquadm_CreateSetup(c3, 1, 3);
+	vDSP_biquadm_Setup m3_copy = vDSP_biquadm_CreateSetup(c3, 1, 3);
+	float o0[13], o1[13], o2[13], c0[13], c1[13], c2[13];
+	const float* xp3[3] = { x, x, x };
+	float* yp3[3] = { o0, o1, o2 };
+	float* cp3[3] = { c0, c1, c2 };
+	vDSP_biquadm(m3, xp3, 1, yp3, 1, 13);
+	vDSP_biquadm_CopyState(m3_copy, m3);
+	vDSP_biquadm(m3, xp3, 1, yp3, 1, 13);
+	vDSP_biquadm(m3_copy, xp3, 1, cp3, 1, 13);
+	if (memcmp(o0, c0, sizeof(o0)) != 0 || memcmp(o2, c2, sizeof(o2)) != 0)
+	{
+		printf("FAIL biquadm CopyState mismatch\n");
+		g_failures++;
+	}
+	bool off[1] = { false };
+	vDSP_biquadm_SetActiveFilters(m3, off);
+	vDSP_biquadm(m3, xp3, 1, yp3, 1, 13);
+	if (memcmp(o0, x, sizeof(o0)) != 0)
+	{
+		printf("FAIL biquadm inactive bypass mismatch\n");
+		g_failures++;
+	}
+	vDSP_biquadm_ResetState(m3);
+	vDSP_biquadm_DestroySetup(m3);
+	vDSP_biquadm_DestroySetup(m3_copy);
+}
+
+static void testFFTZipAndDFT(void)
+{
+	/* vDSP_fft_zip roundtrip */
+	FFTSetup fs = vDSP_create_fftsetup(8, kFFTRadix2);
+	float re[64], im[64], origR[64], origI[64];
+	for (int k = 0; k < 64; k++)
+	{
+		re[k] = origR[k] = sinf((float) k * 0.19f);
+		im[k] = origI[k] = cosf((float) k * 0.11f);
+	}
+	DSPSplitComplex sc = { re, im };
+	vDSP_fft_zip(fs, &sc, 1, 6, kFFTDirection_Forward);
+	vDSP_fft_zip(fs, &sc, 1, 6, kFFTDirection_Inverse);
+	for (int k = 0; k < 64; k++)
+	{
+		expectNear(re[k] / 64.0f, origR[k], 1e-4, "fft_zip roundtrip re", k);
+		expectNear(im[k] / 64.0f, origI[k], 1e-4, "fft_zip roundtrip im", k);
+	}
+	vDSP_destroy_fftsetup(fs);
+
+	/* vDSP_DFT_zrop(640) exact goldens & roundtrip */
+	float ir[320], ii[320], or_[320], oi[320], rr[320], ri[320];
+	for (int k = 0; k < 320; k++)
+	{
+		ir[k] = (float) k * 0.01f;
+		ii[k] = -(float) k * 0.005f;
+	}
+	vDSP_DFT_Setup fwd = vDSP_DFT_zrop_CreateSetup(NULL, 640, vDSP_DFT_FORWARD);
+	vDSP_DFT_Setup inv = vDSP_DFT_zrop_CreateSetup(fwd, 640, vDSP_DFT_INVERSE);
+	vDSP_DFT_Execute(fwd, ir, ii, or_, oi);
+	expectBits(or_[0],  0x43ff3332u, "DFT_zrop640 or[0]", 0);
+	expectBits(oi[0],   0x44bf6666u, "DFT_zrop640 oi[0]", 0);
+	expectBits(or_[17], 0xc04cccf3u, "DFT_zrop640 or[17]", 17);
+	expectBits(oi[17],  0x4115d1f8u, "DFT_zrop640 oi[17]", 17);
+	vDSP_DFT_Execute(inv, or_, oi, rr, ri);
+	for (int k = 0; k < 320; k++)
+	{
+		expectNear(rr[k] / 1280.0f, ir[k], 1e-4, "DFT_zrop640 rt re", k);
+		expectNear(ri[k] / 1280.0f, ii[k], 1e-4, "DFT_zrop640 rt im", k);
+	}
+	vDSP_DFT_DestroySetup(fwd);
+	vDSP_DFT_DestroySetup(inv);
+
+	/* vDSP_DFT_zop(320) roundtrip & invalid-length refusal */
+	vDSP_DFT_Setup zf = vDSP_DFT_zop_CreateSetup(NULL, 320, vDSP_DFT_FORWARD);
+	vDSP_DFT_Setup zi = vDSP_DFT_zop_CreateSetup(zf, 320, vDSP_DFT_INVERSE);
+	vDSP_DFT_Execute(zf, ir, ii, or_, oi);
+	vDSP_DFT_Execute(zi, or_, oi, rr, ri);
+	for (int k = 0; k < 320; k++)
+	{
+		expectNear(rr[k] / 320.0f, ir[k], 1e-4, "DFT_zop320 rt re", k);
+		expectNear(ri[k] / 320.0f, ii[k], 1e-4, "DFT_zop320 rt im", k);
+	}
+	vDSP_DFT_DestroySetup(zf);
+	vDSP_DFT_DestroySetup(zi);
+
+	if (vDSP_DFT_zop_CreateSetup(NULL, 14, vDSP_DFT_FORWARD) != NULL)
+	{
+		printf("FAIL: invalid DFT length 14 should be refused\n");
+		g_failures++;
+	}
+}
+
+// A negative stride starts at the last element and walks backwards. Built with -fsanitize=undefined, an unsigned loop
+// index times a negative stride is reported as pointer overflow even though the values come out right.
+static void testNegativeStrides(void)
+{
+	const float a[] = { 1, 2, 3, 4 }, b[] = { 10, 20, 30, 40 };
+	float c[4], d[4];
+
+	// C[i] = A[3 - i] + B[i]
+	vDSP_vadd(a + 3, -1, b, 1, c, 1, 4);
+	expectFloats(c, (float[]) { 14, 23, 32, 41 }, 4, "vadd negative stride");
+
+	// A - B with A reversed.
+	vDSP_vsub(b, 1, a + 3, -1, c, 1, 4);
+	expectFloats(c, (float[]) { -6, -17, -28, -39 }, 4, "vsub negative stride");
+
+	// The output is reversed too.
+	vDSP_vmul(a, 1, b + 3, -1, c + 3, -1, 4);
+	expectFloats(c, (float[]) { 40, 60, 60, 40 }, 4, "vmul negative stride");
+
+	const float scalar = 2;
+	vDSP_vsma(a + 3, -1, &scalar, b, 1, d, 1, 4);
+	expectFloats(d, (float[]) { 18, 26, 34, 42 }, 4, "vsma negative stride");
+
+	float sum;
+	vDSP_svesq(a + 3, -1, &sum, 4);
+	expectNear(sum, 30, 1e-5, "svesq negative stride", 0);
+
+	// A reversed array walked with stride -1 transforms to the same bins as the forward walk.
+	FFTSetup setup = vDSP_create_fftsetup(3, kFFTRadix2);
+	if (!setup)
+	{
+		printf("FAIL: no FFT setup\n");
+		g_failures++;
+		return;
+	}
+	float fr[4] = { 1, 2, 3, 4 }, fi[4] = { 5, 6, 7, 8 };
+	float rr[4] = { 4, 3, 2, 1 }, ri[4] = { 8, 7, 6, 5 };
+	DSPSplitComplex forward = { fr, fi }, reversed = { rr + 3, ri + 3 };
+	vDSP_fft_zrip(setup, &forward, 1, 3, kFFTDirection_Forward);
+	vDSP_fft_zrip(setup, &reversed, -1, 3, kFFTDirection_Forward);
+	for (int k = 0; k < 4; k++)
+	{
+		expectNear(rr[3 - k], fr[k], 1e-5, "fft negative stride real", k);
+		expectNear(ri[3 - k], fi[k], 1e-5, "fft negative stride imag", k);
+	}
+	vDSP_destroy_fftsetup(setup);
+}
+
 int main(void)
 {
 	testArithmetic();
@@ -583,6 +929,10 @@ int main(void)
 	testConvolution();
 	testDeq22();
 	testComplex();
+	testBitExactVectorAndReductions();
+	testBiquadAndBiquadm();
+	testFFTZipAndDFT();
+	testNegativeStrides();
 
 	for (vDSP_Length log2n = 1; log2n <= 12; log2n++)
 		testFFT(log2n, log2n, 1);

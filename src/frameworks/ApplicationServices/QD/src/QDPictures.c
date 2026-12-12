@@ -1,17 +1,18 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
-// Playback of version 2 pictures ('PICT' resources) into the current port (32-bit only).
+// Playback of version 1 and version 2 pictures ('PICT' resources) into the current port (32-bit only).
 //
 // Supported opcodes: the header and no-op records, comments (given to the comment procedure of the port), clip, colors, pen and
 // pattern state, rectangle, oval, round rectangle, arc and line drawing, and the pixel opcodes PackBitsRect, PackBitsRgn,
 // DirectBitsRect and DirectBitsRgn (1-8 bit indexed with a color table, 16 and 32 bit direct;
-// the region of the *Rgn forms is skipped), and the QuickTime opcodes CompressedQuickTime and
+// the region of the *Rgn forms is skipped), the unpacked BitsRect and BitsRgn, and the QuickTime opcodes CompressedQuickTime and
 // UncompressedQuickTime for images that ImageIO decodes (TIFF, JPEG, PNG, GIF, BMP; the matrix
 // is taken as the identity, the matte and the mask are skipped). Text opcodes are skipped (playback draws no
 // text). Any other opcode stops the playback with QDError set to
-// pictureDataErr; what was drawn before it stays drawn. Version 1 pictures are refused.
-// Reference: Imaging With QuickDraw, Appendix A.
+// pictureDataErr; what was drawn before it stays drawn. A version 1 picture has the same opcodes and operands, but its opcodes
+// are single bytes and nothing pads its operands to even offsets.
+// Reference: Imaging With QuickDraw, Appendix A; Inside Macintosh volume I, QuickDraw, "Pictures" (the version 1 format).
 #ifndef __LP64__
 
 #include "QDPortPrivate.h"
@@ -153,6 +154,7 @@ static Boolean unpack_row(struct reader *r, size_t rowBytes, uint8_t *out, size_
 static Boolean pixels(struct reader *r, unsigned op, struct QDPort *port, const struct mapping *m)
 {
 	Boolean direct = op == 0x9A || op == 0x9B;
+	Boolean unpacked = op == 0x90 || op == 0x91;   // BitsRect, BitsRgn: the rows as they are
 	if (direct) skip(r, 4); // baseAddr
 	unsigned rowBytesField = u16(r);
 	Boolean isPixMap = direct || (rowBytesField & 0x8000);
@@ -182,19 +184,28 @@ static Boolean pixels(struct reader *r, unsigned op, struct QDPort *port, const 
 		gMeasuredDepth = (short) pixelSize;
 	Rect src = rect(r), dst = rect(r);
 	u16(r); // transfer mode: the picture is copied
-	if (op == 0x99 || op == 0x9B) skip(r, u16(r) - 2); // mask region
+	if (op == 0x91 || op == 0x99 || op == 0x9B) skip(r, u16(r) - 2); // mask region
 	int width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
 	if (r->bad || width <= 0 || height <= 0 || rowBytes == 0) { free(ctab); return false; }
 
+	// The image is decoded into memory of its own rather than a world of NewGWorld, whose pixels come from the
+	// application's heap when one is installed (MacRecordHeap): a picture plays in a full heap too.
+	size_t tmpRowBytes = (size_t) width * 4;
+	void *tmpPixels = malloc(tmpRowBytes * (size_t) height);
 	GWorldPtr tmp = NULL;
-	if (NewGWorld(&tmp, 32, &bounds, NULL, NULL, 0) != noErr) { free(ctab); return false; }
+	if (!tmpPixels || NewGWorldFromPtr(&tmp, k32ARGBPixelFormat, &bounds, NULL, NULL, 0, (Ptr) tmpPixels,
+			(SInt32) tmpRowBytes) != noErr) {
+		free(tmpPixels);
+		free(ctab);
+		return false;
+	}
 	struct QDPort *t = PORT_FROM(tmp);
 	uint8_t *row = malloc(rowBytes * 4 + 8);
 	Boolean ok = row != NULL;
 	for (int y = 0; ok && y < height; y++) {
 		size_t want = rowBytes;
 		if (direct && packType == 2) want = (size_t) width * 3;
-		if (rowBytes < 8 || packType == 1 || (direct && packType == 2)) {
+		if (unpacked || rowBytes < 8 || packType == 1 || (direct && packType == 2)) {
 			if ((size_t) (r->end - r->p) < want) { ok = false; break; }
 			memcpy(row, r->p, want);
 			r->p += want;
@@ -222,7 +233,7 @@ static Boolean pixels(struct reader *r, unsigned op, struct QDPort *port, const 
 				c.red = (UInt16) (((v >> 10) & 31) * 0x0842); c.green = (UInt16) (((v >> 5) & 31) * 0x0842); c.blue = (UInt16) ((v & 31) * 0x0842);
 			} else if (packType == 2 || (direct && packType == 1 && rowBytes < (size_t) width * 4)) {
 				c.red = row[3 * x] * 0x101; c.green = row[3 * x + 1] * 0x101; c.blue = row[3 * x + 2] * 0x101;
-			} else if (rowBytes < 8 || packType == 1) {
+			} else if (unpacked || rowBytes < 8 || packType == 1) {
 				c.red = row[4 * x + 1] * 0x101; c.green = row[4 * x + 2] * 0x101; c.blue = row[4 * x + 3] * 0x101;
 			} else { // component planes, alpha first when there are four
 				unsigned base = cmpCount == 4 ? (unsigned) width : 0;
@@ -239,6 +250,7 @@ static Boolean pixels(struct reader *r, unsigned op, struct QDPort *port, const 
 		CopyBits((const BitMap *) &t->pixMap, (const BitMap *) &port->pixMap, &src, &target, 0, NULL);
 	}
 	DisposeGWorld(tmp);
+	free(tmpPixels);
 	return ok;
 }
 
@@ -312,15 +324,23 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 	struct reader r = {data, data + size, false};
 	u16(&r);
 	struct mapping m = {rect(&r), *dstRect};
-	if (u16(&r) != 0x0011 || u16(&r) != 0x02FF) return kQDPictUnsupportedOpcode; // version 2 only
+	// The version: the bytes 0x11 0x01 in a version 1 picture, the opcode 0x0011 with 0x02FF in a version 2 picture
+	Boolean version1 = r.end - r.p >= 2 && r.p[0] == 0x11 && r.p[1] == 0x01;
+	if (version1) skip(&r, 2);
+	else if (u16(&r) != 0x0011 || u16(&r) != 0x02FF) return kQDPictUnsupportedOpcode;
 	Point pen = {0, 0};
 	CQDProcsPtr procs = port->grafProcs;
 	short ovalH = 0, ovalW = 0;   // OvSize, for the round rectangles
 	QDPattern fill;
 	memset(&fill, 0xFF, sizeof(fill));
 	while (!r.bad) {
-		if ((r.p - data) & 1) r.p++; // opcodes are word aligned
-		unsigned op = u16(&r);
+		unsigned op;
+		if (version1)
+			op = u8(&r);
+		else {
+			if ((r.p - data) & 1) r.p++; // opcodes are word aligned
+			op = u16(&r);
+		}
 		if (r.bad) break;
 		switch (op) {
 			case 0x0000: case 0x001E: break;                        // NOP, DefHilite
@@ -341,6 +361,7 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 			case 0x000D: TextSize((short) u16(&r)); break;
 			case 0x0007: { Point s = point(&r); PenSize(s.h, s.v); break; }
 			case 0x0008: PenMode((short) u16(&r)); break;
+			case 0x0002: { QDPattern pat; for (int i = 0; i < 8; i++) pat.pat[i] = (UInt8) u8(&r); BackPat(&pat); break; }
 			case 0x0009: { QDPattern pat; for (int i = 0; i < 8; i++) pat.pat[i] = (UInt8) u8(&r); PenPat(&pat); break; }
 			case 0x000A: for (int i = 0; i < 8; i++) fill.pat[i] = (UInt8) u8(&r); break;
 			case 0x001A: { RGBColor c; c.red = u16(&r); c.green = u16(&r); c.blue = u16(&r); RGBForeColor(&c); break; }
@@ -413,7 +434,7 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 				DisposeHandle(h);
 				break;
 			}
-			case 0x0098: case 0x0099: case 0x009A: case 0x009B:
+			case 0x0090: case 0x0091: case 0x0098: case 0x0099: case 0x009A: case 0x009B:
 				if (!pixels(&r, op, port, &m)) return kQDPictUnsupportedOpcode;
 				break;
 			case 0x8200: case 0x8201:

@@ -33,6 +33,8 @@ add_framework(HIToolbox
 		src/CarbonApplicationEvents.c
 		src/MacApplication.cpp
 		src/MacWindows.c
+		src/ClassicScreen.c
+		src/ClassicText.c
 		src/TextInputSources.c
 		src/TextServices.c
 		src/IBCarbonRuntime.c
@@ -46,6 +48,10 @@ add_framework(HIToolbox
 		src/MenusFonts.c
 		src/MenuTracking.m
 		src/MouseTracking.c
+		src/NotificationManager.c
+		src/LowMemToolbox.c
+		src/WindowsLowLevel.c
+		src/DragManager.c
 		src/HITheme.c
 		src/constants.c
 
@@ -73,9 +79,9 @@ if (DARLING_PPC)
 	set(hit_ppc_sources "")
 	foreach (source IN ITEMS HIShortcuts.c ClassicEvents.c ListManager.c ScrapManager.c CarbonEventsCore.c
 			CarbonEventQueue.c CarbonEventLoop.c CarbonEventStream.c CarbonEvents.c CarbonEventTargets.c
-			CarbonApplicationEvents.c MacWindows.c TextInputSources.c TextServices.c IBCarbonRuntime.c IBCarbonNib.c
+			CarbonApplicationEvents.c MacWindows.c ClassicScreen.c ClassicText.c TextInputSources.c TextServices.c IBCarbonRuntime.c IBCarbonNib.c
 			IBCarbonWindows.c Controls.c Dialogs.c TextEdit.c Menus.c MenusClassic.c MenusFonts.c MenuTracking.m
-			MouseTracking.c HITheme.c constants.c)
+			MouseTracking.c NotificationManager.c LowMemToolbox.c WindowsLowLevel.c DragManager.c HITheme.c constants.c)
 		list(APPEND hit_ppc_sources "${hit_ppc_mirror}/${source}")
 	endforeach ()
 	darling_ppc_mirror(hitoolbox_ppc_mirror_target "${CMAKE_CURRENT_SOURCE_DIR}/src" "${hit_ppc_mirror}"

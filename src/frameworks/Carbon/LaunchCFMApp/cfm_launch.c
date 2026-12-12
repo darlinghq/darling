@@ -49,10 +49,10 @@ struct scratch {
 static int scratch_alloc(struct scratch *s, uint32_t sections, uint32_t symbols)
 {
 	/* calloc(0, n) may return NULL, which would look like failure */
-	s->hosts = calloc(sections + 1u, sizeof *s->hosts);
-	s->sections = calloc(sections + 1u, sizeof *s->sections);
-	s->headers = calloc(sections + 1u, sizeof *s->headers);
-	s->imports = calloc(symbols + 1u, sizeof *s->imports);
+	s->hosts = calloc((size_t)sections + 1u, sizeof *s->hosts);
+	s->sections = calloc((size_t)sections + 1u, sizeof *s->sections);
+	s->headers = calloc((size_t)sections + 1u, sizeof *s->headers);
+	s->imports = calloc((size_t)symbols + 1u, sizeof *s->imports);
 	return s->hosts && s->sections && s->headers && s->imports;
 }
 
@@ -75,20 +75,22 @@ enum cfm_status cfm_prepare(const uint8_t *file, size_t len, const struct cfm_ho
 	enum pef_status pst;
 	enum cfm_status st;
 
+	int can_m68k = host->runs_m68k || host->m68k_call != NULL;
+	int can_ppc = !host->runs_m68k;
+
 	memset(err, 0, sizeof *err);
 	pst = pef_open(file, len, &c);
 	if (pst != PEF_OK)
 		return fail_pef(err, pst);
-	/* a host runs one architecture (cfm_host.h); choosing per fragment is task C4's */
-	if (c.arch == PEF_ARCH_M68K && !host->runs_m68k)
+	if (c.arch == PEF_ARCH_M68K && !can_m68k)
 		return fail(err, CFM_ERR_ARCH);
-	if (c.arch != PEF_ARCH_M68K && host->runs_m68k)
+	if (c.arch != PEF_ARCH_M68K && !can_ppc)
 		return fail(err, CFM_ERR_NOT_M68K);
 	pst = pef_loader_open(&c, &l);
 	if (pst != PEF_OK)
 		return fail_pef(err, pst);
-	/* the resolver hands out PowerPC transition vectors; the 68k ones, and the routines behind them, are task C4 */
-	if (c.arch == PEF_ARCH_M68K && l.symbol_count != 0)
+	/* when the host provides no 68k import stubs (m68k_stub == NULL), refuse CFM-68K imports early */
+	if (c.arch == PEF_ARCH_M68K && l.symbol_count != 0 && host->m68k_stub == NULL)
 		return fail(err, CFM_ERR_M68K_IMPORTS);
 	if (l.main_section == PEF_NO_SECTION && c.arch != PEF_ARCH_M68K)
 		return fail(err, CFM_ERR_NO_MAIN);
@@ -104,6 +106,7 @@ enum cfm_status cfm_prepare(const uint8_t *file, size_t len, const struct cfm_ho
 		memset(&io, 0, sizeof io);
 		memset(&r, 0, sizeof r);
 		r.host = host;
+		r.arch = c.arch;
 		io.hosts = s.hosts; io.sections = s.sections; io.headers = s.headers;
 		io.imports = s.imports; io.import_capacity = l.symbol_count;
 		cfm_resolver(&r, &io.resolver);
@@ -135,6 +138,7 @@ enum cfm_status cfm_prepare(const uint8_t *file, size_t len, const struct cfm_ho
 				if (s.sections[i].address != 0 && sec.total_size != 0)
 					cfm_trace_section(i, sec.kind, s.sections[i].address, sec.total_size);
 			}
+			out->arch = c.arch;
 			out->section_count = c.section_count;
 			out->loader = l;
 			out->entries = io.entries;

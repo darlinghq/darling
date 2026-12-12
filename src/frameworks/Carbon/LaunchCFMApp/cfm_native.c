@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cfm_gestalt.h"
 #include "cfm_libmap.h"
 #include "cfm_toolbox.h"
 #include "classic_toolbox.h"
@@ -296,6 +297,22 @@ const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, c
 			return n->message;
 		}
 	}
+	{
+		cfm_gestalt_install_fn install = (cfm_gestalt_install_fn)(uintptr_t)find(find_ctx, "NewGestaltValue");
+
+		if (install == NULL) {
+			snprintf(n->message, sizeof n->message, "NewGestaltValue is not in the images of InterfaceLib (the Gestalt answers of a classic program)");
+			return n->message;
+		}
+		if (cfm_gestalt_install(install) != 0) {
+			snprintf(n->message, sizeof n->message, "NewGestaltValue refused a Gestalt answer of a classic program");
+			return n->message;
+		}
+	}
+	if (!cfm_vectors_init(&n->vectors)) {
+		snprintf(n->message, sizeof n->message, "no lock for the transition vectors of Mach-O function pointers");
+		return n->message;
+	}
 	if (!cfm_upp_init(&n->upp, host)) {
 		snprintf(n->message, sizeof n->message, "no routine descriptor pool (the host has no flush, or the lock cannot be made)");
 		return n->message;
@@ -321,7 +338,7 @@ const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, c
 		.application_zone = native_application_zone, .application_name = native_application_name,
 		.system_zone = native_system_zone, .trap_area = native_trap_area, .vbl_timer = native_vbl_timer };
 	n->env = (struct cfm_bridge_env){ .ctx = n, .guest = native_guest, .qd = &n->qd, .init_cursor = native_init_cursor,
-		.upp = &n->upp, .call = native_invoke, .change_port = native_change_port, .the_port_at = &n->the_port_at,
+		.upp = &n->upp, .vectors = &n->vectors, .call = native_invoke, .change_port = native_change_port, .the_port_at = &n->the_port_at,
 		.tb = &n->tb, .host = host, .classic = classic_tb_process() };
 	n->the_port_at = 0;
 	/* the event loop's functions are optional: without them the vertical retrace tasks are installed but never run */

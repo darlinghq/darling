@@ -1,0 +1,8 @@
+# Copyright (C) 2026 Lubos Dolezel
+[Desktop Entry]
+Type=Application
+Name=System Preferences (Darling)
+Exec=@DARLING_DESKTOP_EXEC@ open -a "/Applications/System Preferences.app"
+Icon=preferences-system
+Terminal=false
+Categories=Settings;
