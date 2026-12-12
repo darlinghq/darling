@@ -413,17 +413,12 @@ APSL-2.0 section 2.2(c) notice: `patches/0001-start-glue-without-libsystem.patch
 ## Guest dyld, stage 3: lazy binding and the libdyld handshake (`src/startup/mldr/macos/libsystem/libsystem_dyld.c`, `dyld_stub_binder` in `libsystem.s`, `src/startup/mldr/macos/dyld-port/lazy*.{sh,c}`, checked 2026-12-12)
 
 **Licence split, flagged for legal review (this part is not a clean-room derivation).** Our private libSystem is GPL-3.0-only and
-must hold no APSL-2.0 dyld code. The libdyld side that dyld expects (the `__dyld` slot, `_dyld_func_lookup`, `dyld_stub_binder`,
+must hold no APSL-2.0 dyld code. The libdyld side that dyld expects (the `__dyld` slot, `_dyld_func_lookup`,
 the helper table, malloc, atexit, exit) is our own code, but it was written after reading the APSL-2.0 darling-dyld headers and
 sources at the pinned SHA, from the interface facts below. No APSL text, comment, label or file was copied, and no APSL object is
-linked into libSystem. Two places follow the APSL source closely and are the ones to review:
+linked into libSystem. One place follows the APSL source closely and is the one to review:
 
-- `dyld_stub_binder` (arm64) performs the same operations in the same order as the arm64 block of `dyld_stub_binder.S`:
-  push fp and lr, set fp, reserve a frame, save x0-x7, x8 and q0-q7 in pair order, load the cache and offset from the pushed
-  pair, call the fast stub entry, move the result to x16, restore in the same order, pop the frame and the 16 bytes, `br x16`.
-  The sequence is largely forced by the arm64 calling convention and the stub helper. Differences: our save slots run upward
-  from sp in a 208-byte frame (the APSL block uses 240 bytes, offsets downward from fp), x9 is not saved, the entry is called
-  through a pointer libSystem fills at init, and no APSL label or comment is used.
+- `dyld_stub_binder` (arm64) is no longer in this list: the earlier version followed the APSL block's instruction order and was removed and rewritten clean-room (section "Clean-room dyld_stub_binder (2026-12-12)" below).
 - The helper table has the APSL field order and function signatures (a fixed interface), and several member names coincide with
   the header's where the interface leaves no other natural name (`version`, `malloc`, `free`, `cxa_atexit`, `malloc_size`,
   `cxa_finalize`, `vm_alloc`, `mmap`, `cxa_finalize_ranges`, and the `{addr, length}` range struct); the others are our names.
@@ -447,9 +442,7 @@ Interface facts taken, and where they were read (darling-dyld, `src/`):
   a dylib other than libdyld built against SDK 10.14 or later with minimum OS 10.8 or later, so our libSystem is linked with SDK
   version 10.13 (`ImageLoaderMachO.cpp`, `setupLazyPointerHandler`, `DATAdyld`).
 - Lazy binding: the linker's stub helper pushes (lazy info offset in x16, image cache in x17) as [sp] and [sp+8] and enters
-  `dyld_stub_binder`; dyld's `__dyld_fast_stub_entry(cache, offset)` returns the target; the binder keeps the argument registers,
-  drops the 16 bytes and jumps (`dyld_stub_binder.S`, arm64 block; the stub helper's `stp x16, x17, [sp, #-16]!` was also seen in
-  `xcrun llvm-objdump -d --section=__stub_helper` (Xcode's LLVM, not otool) on our own test guests).
+  `dyld_stub_binder`; dyld's `__dyld_fast_stub_entry(cache, offset)` returns the target (the binder itself: see the clean-room section).
 - `startGlueToCallExit` is the address main (LC_MAIN) returns into, with main's status in x0 (`dyld2.cpp`, uses of `startGlue`).
   dyld registers its static-terminator runner with the helper `cxa_atexit` (dso and argument NULL) after the initializers
   (`dyld2.cpp`, `initializeMainExecutable`).
@@ -458,3 +451,27 @@ Interface facts taken, and where they were read (darling-dyld, `src/`):
 
 Not used: any Apple binary, disassembly, class-dump, resource, or libdyld/libSystem source other than the APSL headers and sources
 named above (read only). Behaviour was checked by black-box runs of our own guests.
+
+## Clean-room dyld_stub_binder (2026-12-12)
+
+`dyld_stub_binder` in `libsystem/libsystem.s` (arm64) was rewritten by an agent that had not read any APSL-2.0 dyld source
+(no `dyld_stub_binder.S`, no fetched dyld tree, no `rt/` stub) and had not opened the previous binder or its history. The previous
+implementation, whose instruction order matched an APSL file, is removed; nothing of it remains in the tree.
+
+Inputs used, and only these:
+
+- The Mach-O lazy-binding layout as publicly documented: `__DATA,__la_symbol_ptr`, `__TEXT,__stub_helper`, the helper pushing a
+  (offset, cache) pair and entering the binder, the binder returning the target by tail jump with the argument registers intact.
+- AAPCS64: x0-x7 and q0-q7 carry arguments, x8 carries the indirect result address, x16/x17 are scratch, sp is 16-byte aligned,
+  the frame record is (x29, x30). The save frame is therefore 208 bytes: x0-x8 in 72 bytes (rounded to 80) and q0-q7 in 128.
+- The SDK headers `mach-o/loader.h` and `mach-o/dyld.h`, and this repo's own libSystem code outside the binder: the pointer
+  `libsystem_fast_stub_entry` (name taken from `nm` of our own `libsystem_dyld.o`) that libsystem fills with dyld's entry,
+  and the existing `lazy.sh` guests, whose observable contract is that lazy calls into libSystem and into a dylib work.
+- Black-box runs of our own guests: which stack slot holds the offset and which the cache was settled by running, since the
+  swapped-argument mutation in `lazy.sh` fails. No disassembly was used.
+
+Not used: any Apple or Darling dyld source, any Apple binary or disassembly, the old binder.
+
+Probes: `lazy.sh` guests pass all of x0-x8 and q0-q7 (full 128-bit lanes) through a lazy call; its mutations (arguments swapped,
+result register, q-registers not saved, restored as d registers, x1, x8, stack pop) must each fail the suite.
+The x86_64 and i386 `dyld_stub_binder` stubs are untouched by this change (they were not opened, see the review note).
