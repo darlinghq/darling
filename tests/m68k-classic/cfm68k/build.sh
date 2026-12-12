@@ -6,6 +6,12 @@
 # part of this script yet.
 #
 #   build.sh [OUTDIR]
+#   build.sh --update-prebuilt     assemble the 68k sources and write prebuilt/ (the .bin files, SOURCES.sha256, TOOLCHAIN)
+#   build.sh --check-prebuilt      assemble them and cmp the results with prebuilt/ (needs only the binutils, not Rez)
+#
+# prebuilt/ is committed because CI has no m68k-elf binutils or Rez; ctest classic_cfm68k_prebuilt (check_prebuilt.py)
+# fails when a source or a .bin no longer matches prebuilt/SOURCES.sha256. Run --update-prebuilt after changing
+# segloader.s, code0.s, seg1.s, seg2.s or cfm68k.inc.
 #
 # OUTDIR (default $M68K_BUILD_DIR/cfm68k, then $HOME/.cache/m68k-build/cfm68k) receives the raw resources
 # (segloader.bin, code0.bin, seg1.bin, seg2.bin, cfrg.bin, rseg0.bin, rseg1.bin), cfm68k.rsrc (the resource fork as a plain
@@ -17,6 +23,12 @@
 # Run it under the build lock with a memory cap, e.g.
 #   flock -w 900 /tmp/agent-locks/darling-build.lock bash -c 'ulimit -v 4000000; tests/m68k-classic/cfm68k/build.sh'
 set -euo pipefail
+
+MODE=build
+case ${1:-} in
+	--check-prebuilt) MODE=check; shift ;;
+	--update-prebuilt) MODE=update; shift ;;
+esac
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 TOP=$(cd "$HERE/../../.." && pwd)
@@ -45,6 +57,24 @@ for n in segloader code0 seg1 seg2; do
 	cmp -s "$OUT/$n.bin" "$OUT/$n.all" || die "$n has content outside .text"
 	rm -f "$OUT/$n.all"
 done
+
+if [[ $MODE != build ]]; then
+	PRE=$HERE/prebuilt
+	if [[ $MODE == update ]]; then
+		mkdir -p "$PRE"
+		for n in segloader code0 seg1 seg2; do cp "$OUT/$n.bin" "$PRE/$n.bin"; done
+		"$TC/m68k-elf-as" --version | head -1 > "$PRE/TOOLCHAIN"
+		(cd "$HERE" && sha256sum segloader.s code0.s seg1.s seg2.s cfm68k.inc prebuilt/{segloader,code0,seg1,seg2}.bin) > "$PRE/SOURCES.sha256"
+		echo "updated $PRE"
+	else
+		for n in segloader code0 seg1 seg2; do
+			cmp "$OUT/$n.bin" "$PRE/$n.bin" || die "prebuilt/$n.bin differs from what the assembler makes of $n.s (run --update-prebuilt)"
+		done
+		python3 -B -I "$HERE/check_prebuilt.py"
+	fi
+	echo PASS
+	exit 0
+fi
 
 python3 -B -I "$HERE/gen_container.py" "$OUT"
 

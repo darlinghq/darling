@@ -38,12 +38,16 @@
 
 /* Everything a launch prepares. The run loop (task L5b) takes it from classic_launch_prepare. It must stay where it is: the Memory
    Manager, the mirror and the low-memory accessors point into it. */
+struct classic_cfm68k_app;
+
 struct classic_launch {
 	enum classic_model model;
 	int16_t opened_res_ref;
 	struct classic_carbon_host carbon;
 	struct classic_image img;
 	struct classic_segloader seg;
+	enum classic_kind kind;                 /* CODE, or CFM68K: prepared by classic_cfm68k_load into cfm68k */
+	struct classic_cfm68k_app *cfm68k;      /* a CFM-68K application's prepared container (kind CFM68K only; allocated, freed by classic_launch_free) */
 	struct classic_lm lm;
 	struct classic_glue_env env;
 	struct classic_mem mem;
@@ -57,9 +61,10 @@ struct classic_launch {
 
 /* Prepares the application at path (file is cfm_file_load's unwrapped MacBinary record when loaded, else NULL): 0 if it is ready to
    run, CLASSIC_LAUNCH_NOT_CLASSIC, or CLASSIC_EXIT_FAILURE after a message on err ("LaunchCFMApp: <path>: <what>"). Warnings of the
-   image builder (a SIZE without the 32-bit flag) go to err too. Only a file with a resource fork that has CODE 0 and no cfrg 0 of
-   PowerPC or 68k fragments is a classic application: a cfrg of either kind is the CFM path's (CFM-68K included, plan 12), a file with
-   neither is not an application. */
+   image builder (a SIZE without the 32-bit flag) go to err too. A classic application is a file with a resource fork that has CODE 0
+   and either no cfrg 0 (kind CODE) or one whose fragments are all 68k (CFM-68K, kind CFM68K: its container is prepared here by
+   classic_cfm68k_load; nothing starts it yet, task C5). A cfrg with a PowerPC fragment is the CFM path's; a file with no CODE 0
+   is not an application. */
 int classic_launch_prepare(struct classic_launch *l, const char *path, const struct cfm_file *file, const struct cfm_host *host,
 	FILE *err);
 void classic_launch_free(struct classic_launch *l);

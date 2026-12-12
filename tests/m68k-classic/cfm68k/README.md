@@ -12,6 +12,20 @@ It prints `PASS` after assembling the 68k sources (`tools/m68k-toolchain`), writ
 building the resource fork with Darling's Rez (`common/rez.sh`), and running `check_structure.py`, the libpef round trip
 `roundtrip.c` and `test_mutations.py`. Running the application needs C2, C3, C6, L5 and the engine, and is not part of it.
 
+`prebuilt/` holds the four assembled 68k blobs (`segloader.bin code0.bin seg1.bin seg2.bin`) because CI has no m68k-elf
+binutils or Rez; the engine tests of C3 load them and run `gen_container.py` over `segloader.bin`. They are built from the
+sources here and nothing else. `prebuilt/SOURCES.sha256` records the sha256 of those sources and of the blobs, and
+`prebuilt/TOOLCHAIN` the binutils that assembled them; ctest `classic_cfm68k_prebuilt` fails when either side changes
+alone. After editing `segloader.s`, `code0.s`, `seg1.s`, `seg2.s` or `cfm68k.inc`, run `build.sh --update-prebuilt` and
+commit `prebuilt/`; `build.sh --check-prebuilt` recompiles and `cmp`s them (needs the binutils only).
+
+`gen_container.py` also writes `rseg1_noimports.bin`: the container without its two imports (the loader section has no
+library or symbol, and the two `RelocSmByImport` blocks become one `RelocIncrPosition` over the same eight bytes). The
+production resolver refuses the first import, `CallUniversalProc`, until Mixed Mode is wired, so the loader tests of C3 prepare
+the variant; `main`, which uses the imports, never runs there. ctest `classic_cfm68k_noimports` (`check_noimports.py`) fails if the
+variant differs from the original in anything but those imports. Nothing else reads the variant; `build.sh`, `check_structure.py`,
+`roundtrip.c` and `test_mutations.py` see the original.
+
 ## What the fixture is
 
 | Resource | Content | RT |
@@ -40,8 +54,8 @@ returns noErr, as RT 1-35 requires.
 
 **The model.** `segloader.s` is OUR MODEL of the app's own `%_segLoader`, not Apple's routine (RT says only that it
 "patches the `_LoadSeg` and `_UnloadSeg` A-line instructions"). Its fragment init function patches both traps through
-`_SetTrapAddress`; with the patch a jump table call reaches segment 2, and `_LoadSeg` on a `$FFFD` segment with no patch
-is for C3 to refuse. Every test that runs it must say it is a model (CG1, CG2).
+`_SetToolTrapAddress`; with the patch a jump table call reaches segment 2, and `_LoadSeg` on a `$FFFD` segment with no patch
+is refused by name (check_cfm68k_run.c). Every test that runs it must say it is a model (CG1, CG2).
 
 ## What is proven here, and what is not
 

@@ -77,13 +77,13 @@ add_dependencies(classic_cfm68k_marshal classic_gen_tables)
 target_include_directories(classic_cfm68k_marshal INTERFACE ${CLASSIC_GEN_DIR})
 target_compile_definitions(classic_cfm68k_marshal INTERFACE CLASSIC_HAVE_CFM68K_MARSHAL=1)
 
-add_library(classic_image STATIC classic_image.c classic_addressing.c classic_lowmem.c classic_traps.c classic_trapcall.c classic_trace.c classic_kind.c classic_world.c classic_trapaddr.c classic_segload.c classic_lm.c ${CLASSIC_GEN_HEADERS})
+add_library(classic_image STATIC classic_image.c classic_addressing.c classic_lowmem.c classic_traps.c classic_trapcall.c classic_trace.c classic_kind.c classic_cfm68k.c classic_world.c classic_trapaddr.c classic_segload.c classic_lm.c ${CLASSIC_GEN_HEADERS})
 add_dependencies(classic_image classic_gen_tables)
 target_include_directories(classic_image PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${CLASSIC_GEN_DIR})
 target_compile_options(classic_image PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 
 set(CLASSIC_TESTS ${CLASSIC_ROOT}/tests/m68k-classic)
-foreach(check lowmem traps kind world trapaddr lm addressing)
+foreach(check lowmem traps kind cfm68k_app world trapaddr lm addressing)
 	add_executable(test_classic_${check} ${CLASSIC_TESTS}/check_${check}.c)
 	target_compile_options(test_classic_${check} PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 	target_include_directories(test_classic_${check} PRIVATE ${CLASSIC_TESTS})
@@ -105,6 +105,12 @@ add_test(NAME classic_relstring COMMAND test_classic_relstring)
 # classic_dispatch.s (skipped, exit 77, without the m68k-elf binutils of tools/m68k-toolchain).
 add_test(NAME classic_dispatch_array COMMAND ${Python3_EXECUTABLE} -I ${CLASSIC_ROOT}/tools/classic-dispatch/regen.py --check)
 set_tests_properties(classic_dispatch_array PROPERTIES SKIP_RETURN_CODE 77)
+
+# The committed bytes of the CFM-68K fixture (tests/m68k-classic/cfm68k/prebuilt, which CI loads because it has no m68k-elf
+# binutils) still match the sources they were assembled from.
+add_test(NAME classic_cfm68k_prebuilt COMMAND ${Python3_EXECUTABLE} -I ${CLASSIC_ROOT}/tests/m68k-classic/cfm68k/check_prebuilt.py)
+# The no-import variant of the fixture container (what the loader tests prepare) is still the original minus its imports.
+add_test(NAME classic_cfm68k_noimports COMMAND ${Python3_EXECUTABLE} -B -I ${CLASSIC_ROOT}/tests/m68k-classic/cfm68k/check_noimports.py)
 
 # The generated trap glue (plan task G2): the glue of the traps trap-status.tsv serves with a Darling function. It calls
 # those functions by name and leaves them undefined; the tests link mocks, the ppc slice links Carbon.
@@ -314,10 +320,17 @@ else()
 	set(CLASSIC_CFM_LIB classic_cfm_core)
 endif()
 
+# The host adapter that prepares a CFM-68K container over a classic image (plan task C3).
+add_library(classic_cfm68k_load STATIC classic_cfm68k_load.c)
+target_include_directories(classic_cfm68k_load PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CLASSIC_CFM_DIR})
+target_compile_options(classic_cfm68k_load PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+target_link_libraries(classic_cfm68k_load PUBLIC classic_image ${CLASSIC_CFM_LIB})
+add_dependencies(classic_cfm68k_load classic_gen_tables)
+
 add_library(classic_launch STATIC classic_launch.c classic_carbon_host.c classic_screen.c)
 target_include_directories(classic_launch PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CLASSIC_CFM_DIR})
 target_compile_options(classic_launch PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
-target_link_libraries(classic_launch PUBLIC classic_mem ${CLASSIC_CFM_LIB})
+target_link_libraries(classic_launch PUBLIC classic_mem classic_cfm68k_load ${CLASSIC_CFM_LIB})
 
 add_executable(test_classic_launch ${CLASSIC_TESTS}/check_launch.c)
 target_compile_options(test_classic_launch PRIVATE -std=c11 -Wall -Wextra -Wpedantic)

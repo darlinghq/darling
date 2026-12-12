@@ -11,6 +11,7 @@ const char *cfm_status_string(enum cfm_status status)
 	case CFM_ERR_ARCH: return "arch";
 	case CFM_ERR_NOT_M68K: return "not-m68k";
 	case CFM_ERR_M68K_IMPORTS: return "m68k-imports";
+	case CFM_ERR_PLACEMENT: return "placement";
 	case CFM_ERR_NO_MAIN: return "no-main";
 	case CFM_ERR_INIT: return "init";
 	case CFM_ERR_MEMORY: return "memory";
@@ -53,6 +54,8 @@ int cfm_miss_message(const struct cfm_miss *m, char *buf, size_t cap)
 	case CFM_MISS_ENGINE:
 		return snprintf(buf, cap, "the 68k engine serves its native stubs through a hook, so \"%s\" in \"%s\" cannot be bound to one",
 			m->symbol, m->library);
+	case CFM_MISS_NO_STUB:
+		return snprintf(buf, cap, "its first import is \"%s\" of \"%s\", which has no 68k stub", m->symbol, m->library);
 	case CFM_MISS_NONE:
 		break;
 	}
@@ -80,7 +83,7 @@ int cfm_error_message(const struct cfm_error *e, char *buf, size_t cap)
 	case CFM_ERR_NOT_M68K:
 		return snprintf(buf, cap, "this host runs CFM-68K fragments, and the fragment is a PowerPC one");
 	case CFM_ERR_M68K_IMPORTS:
-		return snprintf(buf, cap, "CFM-68K fragments that import symbols are not supported yet");
+		return with_miss(e, "CFM-68K fragments that import symbols are not supported yet", buf, cap);
 	case CFM_ERR_NO_MAIN:
 		return snprintf(buf, cap, "the fragment has no main symbol");
 	case CFM_ERR_INIT:
@@ -94,13 +97,28 @@ int cfm_error_message(const struct cfm_error *e, char *buf, size_t cap)
 		return snprintf(buf, cap, "section %u needs %llu bytes of pages, which cannot fit the 32-bit guest",
 			(unsigned)e->section, (unsigned long long)e->value);
 	case CFM_ERR_MAP:
-		return snprintf(buf, cap, "cannot map %llu bytes for section %u", (unsigned long long)e->value,
-			(unsigned)e->section);
+		return snprintf(buf, cap, "cannot map %llu bytes for section %u%s%s", (unsigned long long)e->value,
+			(unsigned)e->section, e->detail[0] ? ": " : "", e->detail);
 	case CFM_ERR_ADDRESS:
 		return snprintf(buf, cap, "section %u was mapped at 0x%llx, unaligned or not wholly below 4 GiB",
 			(unsigned)e->section, (unsigned long long)e->value);
 	case CFM_ERR_PROTECT:
 		return snprintf(buf, cap, "cannot set the protection of section %u", (unsigned)e->section);
+	case CFM_ERR_PLACEMENT:
+		switch (e->placement_why) {
+		case CFM_PLACE_NO_DATA:
+			return snprintf(buf, cap, "the container has no unpacked or pattern data section to place");
+		case CFM_PLACE_SECOND:
+			return snprintf(buf, cap, "section %u is a second unpacked or pattern data section: only one can be placed",
+				(unsigned)e->section);
+		case CFM_PLACE_TOO_BIG:
+			return snprintf(buf, cap, "section %u needs %llu bytes, more than the region given for the data section holds",
+				(unsigned)e->section, (unsigned long long)e->value);
+		case CFM_PLACE_NO_HOST:
+			return snprintf(buf, cap, "the region given for the data section has no host pointer (section %u)",
+				(unsigned)e->section);
+		}
+		break;
 	default:
 		break;
 	}

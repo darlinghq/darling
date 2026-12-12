@@ -23,6 +23,27 @@ static enum cfm_status fail(struct cfm_error *err, enum cfm_status st)
 	return st;
 }
 
+/* CFM_ERR_M68K_IMPORTS naming the first imported symbol and the library whose symbol range holds it (the import tables were validated
+   by pef_loader_open) */
+static enum cfm_status fail_first_import(struct cfm_error *err, const struct pef_loader *l)
+{
+	struct pef_import_library lib;
+	struct pef_import_symbol sym;
+	uint32_t i;
+
+	fail(err, CFM_ERR_M68K_IMPORTS);
+	if (pef_loader_symbol(l, 0, &sym) != PEF_OK)
+		return CFM_ERR_M68K_IMPORTS;
+	for (i = 0; i < l->library_count; i++)
+		if (pef_loader_library(l, i, &lib) == PEF_OK && lib.first_symbol == 0 && lib.symbol_count != 0) {
+			err->miss.reason = CFM_MISS_NO_STUB;
+			err->miss.library = lib.name;
+			err->miss.symbol = sym.name;
+			break;
+		}
+	return CFM_ERR_M68K_IMPORTS;
+}
+
 /* Every entry point LaunchCFMApp calls, and every transition vector export it hands out, is an 8-byte {code, TOC/A5} pair */
 static int vector_in_section(uint32_t offset, uint32_t total_size)
 {
@@ -64,7 +85,7 @@ static void scratch_free(struct scratch *s)
 	free(s->imports);
 }
 
-static enum cfm_status prepare(const uint8_t *file, size_t len, const struct cfm_host *host,
+static enum cfm_status prepare(const uint8_t *file, size_t len, const struct cfm_host *host, const struct cfm_placement *placement,
 	struct cfm_fragment *out, struct cfm_error *err, int need_main)
 {
 	struct pef_container c;
@@ -91,7 +112,7 @@ static enum cfm_status prepare(const uint8_t *file, size_t len, const struct cfm
 		return fail_pef(err, pst);
 	/* when the host provides no 68k import stubs (m68k_stub == NULL), refuse CFM-68K imports early */
 	if (c.arch == PEF_ARCH_M68K && l.symbol_count != 0 && host->m68k_stub == NULL)
-		return fail(err, CFM_ERR_M68K_IMPORTS);
+		return fail_first_import(err, &l);
 	if (need_main && l.main_section == PEF_NO_SECTION && c.arch != PEF_ARCH_M68K)
 		return fail(err, CFM_ERR_NO_MAIN);
 	if (!entry_vector_ok(&c, l.main_section, l.main_offset) || !entry_vector_ok(&c, l.init_section, l.init_offset)
@@ -101,7 +122,7 @@ static enum cfm_status prepare(const uint8_t *file, size_t len, const struct cfm
 		scratch_free(&s);
 		return fail(err, CFM_ERR_MEMORY);
 	}
-	st = cfm_map_sections(&c, host, s.hosts, s.sections, err);
+	st = cfm_map_sections(&c, host, placement, s.hosts, s.sections, err);
 	if (st == CFM_OK) {
 		memset(&io, 0, sizeof io);
 		memset(&r, 0, sizeof r);
@@ -151,13 +172,19 @@ static enum cfm_status prepare(const uint8_t *file, size_t len, const struct cfm
 enum cfm_status cfm_prepare(const uint8_t *file, size_t len, const struct cfm_host *host,
 	struct cfm_fragment *out, struct cfm_error *err)
 {
-	return prepare(file, len, host, out, err, 1);
+	return prepare(file, len, host, NULL, out, err, 1);
 }
 
 enum cfm_status cfm_prepare_library(const uint8_t *file, size_t len, const struct cfm_host *host,
 	struct cfm_fragment *out, struct cfm_error *err)
 {
-	return prepare(file, len, host, out, err, 0);
+	return prepare(file, len, host, NULL, out, err, 0);
+}
+
+enum cfm_status cfm_prepare_placed(const uint8_t *file, size_t len, const struct cfm_host *host, const struct cfm_placement *placement,
+	struct cfm_fragment *out, struct cfm_error *err)
+{
+	return prepare(file, len, host, placement, out, err, 1);
 }
 
 int cfm_find_export(const struct cfm_fragment *f, const char *name, uint32_t *tvect)

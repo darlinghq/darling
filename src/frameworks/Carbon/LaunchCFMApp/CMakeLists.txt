@@ -49,7 +49,7 @@ if (EXISTS ${classic_defs})
 			set(classic_sources
 				${classic_dir}/classic_launch.c ${classic_dir}/classic_carbon_host.c ${classic_dir}/classic_screen.c
 				${classic_dir}/classic_image.c ${classic_dir}/classic_lowmem.c ${classic_dir}/classic_traps.c
-				${classic_dir}/classic_kind.c ${classic_dir}/classic_world.c ${classic_dir}/classic_lm.c
+				${classic_dir}/classic_kind.c ${classic_dir}/classic_cfm68k.c ${classic_dir}/classic_cfm68k_load.c ${classic_dir}/classic_world.c ${classic_dir}/classic_lm.c
 				${classic_dir}/classic_segload.c ${classic_dir}/classic_gestalt.c
 				${classic_dir}/classic_blocks.c ${classic_dir}/classic_zone.c ${classic_dir}/classic_reshandle.c
 				${classic_dir}/classic_addressing.c ${classic_dir}/classic_mem.c ${classic_dir}/classic_mirror.c

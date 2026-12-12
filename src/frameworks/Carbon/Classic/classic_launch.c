@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "../LaunchCFMApp/cfm_resfork.h"
+#include "classic_cfm68k_load.h"
 #include "classic_gestalt.h"
 #include "classic_internal.h"
 #include "classic_screen.h"
@@ -284,6 +285,9 @@ void classic_launch_free(struct classic_launch *l)
 		l->set_record_heap(NULL);
 	if (l->mem.carbon)
 		classic_mem_install(NULL);
+	if (l->cfm68k)
+		cfm_fragment_free(&l->cfm68k->fragment);
+	free(l->cfm68k);
 	free(l->code);
 	classic_mem_free(&l->mem);
 	classic_segload_free(&l->seg);
@@ -327,7 +331,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 		return fail(&io, e.message);
 	}
 	/* a resource fork with no CODE 0 is a document, not an application: close it and restore CurResFile and ResErr */
-	if (kind != CLASSIC_KIND_CODE || !res_get(&l->carbon, CLASSIC_RES_CODE, 0, &code0, &code0_length)) {
+	if ((kind != CLASSIC_KIND_CODE && kind != CLASSIC_KIND_CFM68K) || !res_get(&l->carbon, CLASSIC_RES_CODE, 0, &code0, &code0_length)) {
 		res_guard_restore(&guard, 1);
 		return CLASSIC_LAUNCH_NOT_CLASSIC;
 	}
@@ -346,6 +350,20 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 		classic_launch_free(l);
 		res_guard_restore(&guard, 1);
 		return fail(&io, e.message);
+	}
+	l->kind = kind;
+	if (kind == CLASSIC_KIND_CFM68K) {
+		struct classic_cfm68k_adapter adapter;  /* used only while the container is prepared */
+
+		l->cfm68k = calloc(1, sizeof *l->cfm68k);
+		classic_cfm68k_host_init(&adapter, &l->img, &ch);
+		if (!l->cfm68k)
+			classic_fail(&e, CLASSIC_ERR_HOST, "out of memory");
+		if (!l->cfm68k || classic_cfm68k_load(&l->img, &res, &adapter.host, l->cfm68k, &e)) {
+			classic_launch_free(l);
+			res_guard_restore(&guard, 1);
+			return fail(&io, e.message);
+		}
 	}
 	if (classic_gestalt_init(kind, l->model)) {
 		classic_launch_free(l);
@@ -535,6 +553,12 @@ int classic_launch(const char *path, const struct cfm_file *file, const struct c
 	status = classic_launch_prepare(&state, path, file, host, err);
 	if (status != 0)
 		return status;
+	if (state.kind == CLASSIC_KIND_CFM68K) {
+		/* the application's start-up is the C5 glue's: CODE 0's start entry would run into CODE 6 (CFM68K.md 7.5) */
+		fprintf(err, "LaunchCFMApp: %s: CFM-68K application prepared (A5 0x%08x, main vector 0x%08x); starting it needs the start glue "
+			"of task C5\n", path, state.img.a5, state.cfm68k->fragment.entries.main.address);
+		return CLASSIC_EXIT_FAILURE;
+	}
 #ifdef CLASSIC_RUN_LOOP
 	/* the launcher's process is the application's: the run loop's status is the process's exit status */
 	return classic_run(&state, host, path, err);
