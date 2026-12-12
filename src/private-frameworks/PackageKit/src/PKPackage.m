@@ -22,6 +22,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #import <PackageKit/PKPackage.h>
 #import <PackageKit/PKPackageInfo.h>
 #import <darling-stub-forwarding.h>
+#import <objc/runtime.h>
 
 #include <fcntl.h>
 #include <limits.h>
@@ -104,10 +105,10 @@ static NSData *ReadFlatPackageInfo(NSURL *url)
 - (instancetype)initWithPackageInfo:(PKPackageInfo *)info;
 @end
 
+// Keep the instance layout used by clients of the i386 Objective-C runtime.
+static char packageInfoKey;
+
 @implementation PKPackage
-{
-    PKPackageInfo *_packageInfo;
-}
 
 + (instancetype)packageWithPath:(NSString *)path
 {
@@ -134,23 +135,23 @@ static NSData *ReadFlatPackageInfo(NSURL *url)
 {
     self = [super init];
     if (self)
-        _packageInfo = info;
+        objc_setAssociatedObject(self, &packageInfoKey, info, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return self;
 }
 
 - (PKPackageInfo *)packageInfo
 {
-    return _packageInfo;
+    return objc_getAssociatedObject(self, &packageInfoKey);
 }
 
 - (NSString *)packageIdentifier
 {
-    return _packageInfo.identifier;
+    return self.packageInfo.identifier;
 }
 
 - (NSString *)packageVersion
 {
-    return _packageInfo.version;
+    return self.packageInfo.version;
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {

@@ -20,6 +20,11 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #import <Foundation/Foundation.h>
 #import <PackageKit/PKPackageInfo.h>
 #import <darling-stub-forwarding.h>
+#import <objc/runtime.h>
+
+// Keep the instance layout used by clients of the i386 Objective-C runtime.
+static char identifierKey;
+static char versionKey;
 
 @implementation PKPackageInfo
 
@@ -27,10 +32,20 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 {
     self = [super init];
     if (self) {
-        _identifier = [identifier copy];
-        _version = [version copy];
+        objc_setAssociatedObject(self, &identifierKey, identifier, OBJC_ASSOCIATION_COPY_NONATOMIC);
+        objc_setAssociatedObject(self, &versionKey, version, OBJC_ASSOCIATION_COPY_NONATOMIC);
     }
     return self;
+}
+
+- (NSString *)identifier
+{
+    return objc_getAssociatedObject(self, &identifierKey);
+}
+
+- (NSString *)version
+{
+    return objc_getAssociatedObject(self, &versionKey);
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
