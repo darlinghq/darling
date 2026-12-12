@@ -42,6 +42,7 @@ enum { X_ORIENTATION = 0, X_SCALE = 2 };
 enum { PR_ERR_NONE = 0, PR_ERR_IO = -36, PR_ERR_MEM_FULL = -108, PR_ERR_NO_DRIVER = -192 };
 enum { BJ_SPOOL_LOOP = 1, DEV_LASER = 3, PAGE_ALL = 9999, DPI = 72 };
 
+/* PMDestinationType is a UInt16 (PMDefinitions.h): the call stores two bytes */
 #define PM_DESTINATION_FILE 2u
 #define PM_PORTRAIT 1u
 #define PM_LANDSCAPE 2u
@@ -87,8 +88,8 @@ CLASSIC_LATE(int32_t, PMGetFirstPage, (void *settings, uint32_t *first), (settin
 CLASSIC_LATE(int32_t, PMSetFirstPage, (void *settings, uint32_t first, uint8_t lock), (settings, first, lock))
 CLASSIC_LATE(int32_t, PMGetLastPage, (void *settings, uint32_t *last), (settings, last))
 CLASSIC_LATE(int32_t, PMSetLastPage, (void *settings, uint32_t last, uint8_t lock), (settings, last, lock))
-CLASSIC_LATE(int32_t, PMSessionGetDestinationType, (void *session, void *settings, uint32_t *type), (session, settings, type))
-CLASSIC_LATE(int32_t, PMSessionSetDestination, (void *session, void *settings, uint32_t type, void *format, void *location),
+CLASSIC_LATE(int32_t, PMSessionGetDestinationType, (void *session, void *settings, uint16_t *type), (session, settings, type))
+CLASSIC_LATE(int32_t, PMSessionSetDestination, (void *session, void *settings, uint16_t type, void *format, void *location),
 	(session, settings, type, format, location))
 CLASSIC_LATE(int32_t, PMSessionPageSetupDialog, (void *session, void *format, uint8_t *accepted), (session, format, accepted))
 CLASSIC_LATE(int32_t, PMSessionPrintDialog, (void *session, void *settings, void *format, uint8_t *accepted), (session, settings, format, accepted))
@@ -154,8 +155,8 @@ int32_t PMGetFirstPage(void *settings, uint32_t *first);
 int32_t PMSetFirstPage(void *settings, uint32_t first, uint8_t lock);
 int32_t PMGetLastPage(void *settings, uint32_t *last);
 int32_t PMSetLastPage(void *settings, uint32_t last, uint8_t lock);
-int32_t PMSessionGetDestinationType(void *session, void *settings, uint32_t *type);
-int32_t PMSessionSetDestination(void *session, void *settings, uint32_t type, void *format, void *location);
+int32_t PMSessionGetDestinationType(void *session, void *settings, uint16_t *type);
+int32_t PMSessionSetDestination(void *session, void *settings, uint16_t type, void *format, void *location);
 int32_t PMSessionPageSetupDialog(void *session, void *format, uint8_t *accepted);
 int32_t PMSessionPrintDialog(void *session, void *settings, void *format, uint8_t *accepted);
 int32_t PMSessionBeginCGDocumentNoDialog(void *session, void *settings, void *format);
@@ -666,7 +667,7 @@ void *classic_pr_OpenDoc(void *hPrint, void *port, void *io_buf)
 	uint8_t *rec = print_record(hPrint);
 	struct pm_rect page = { 0, 0, 0, 0 }, paper = { 0, 0, 0, 0 };
 	uint8_t *bits;
-	uint32_t type = 0;
+	uint16_t type = 0;
 	int32_t status;
 	uint32_t width, height;
 	void *url, *fmt, *p = NULL;

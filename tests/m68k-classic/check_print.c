@@ -102,8 +102,8 @@ int32_t PMGetFirstPage(void *p, uint32_t *v) { *v = ((struct settings *)p)->firs
 int32_t PMSetFirstPage(void *p, uint32_t v, uint8_t l) { (void)l; ((struct settings *)p)->first = v; return 0; }
 int32_t PMGetLastPage(void *p, uint32_t *v) { *v = ((struct settings *)p)->last; return 0; }
 int32_t PMSetLastPage(void *p, uint32_t v, uint8_t l) { (void)l; ((struct settings *)p)->last = v; return 0; }
-int32_t PMSessionGetDestinationType(void *s, void *p, uint32_t *t) { (void)s; *t = ((struct settings *)p)->type; return 0; }
-int32_t PMSessionSetDestination(void *s, void *p, uint32_t t, void *fmt, void *url)
+int32_t PMSessionGetDestinationType(void *s, void *p, uint16_t *t) { (void)s; *t = (uint16_t)((struct settings *)p)->type; return 0; }
+int32_t PMSessionSetDestination(void *s, void *p, uint16_t t, void *fmt, void *url)
 {
 	struct settings *x = p;
 
