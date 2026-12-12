@@ -475,7 +475,7 @@ The author's own choices (second version): a single `sub sp, sp, #224` frame ins
 the bottom, then q0-q7 at 16, then x0-x7 at 144 and x8 at 208; stores in x8, x, q order and loads in q, x order; the pair read with one
 `ldp x1, x0, [sp, #224]` from sp (no frame-pointer-relative loads); the resolver pointer in x10; the result held in x17; one
 `add sp, sp, #240` dropping the frame and the pair together. A null `libsystem_fast_stub_entry` now faults in the `blr` (it is not guarded).
-arm64e and pointer authentication are not supported by this binder or by this libSystem.
+The binder's first comment line in the earlier version opened with words that overlapped the comment text the author had seen; it was rewritten from scratch. arm64e and pointer authentication are not supported by this binder or by this libSystem.
 
 Inputs used, and only these: the Mach-O lazy-binding layout as publicly documented (`__DATA,__la_symbol_ptr`,
 `__TEXT,__stub_helper`, the helper pushing an (offset, cache) pair and entering the binder, the binder tail-jumping to the target);

@@ -200,8 +200,8 @@ Lnsec_bad:
 	mov x0, #22
 	b Lseterr
 
-// Lazy binding entry. The stub helper left the lazy-info offset at [sp] and the image cache at [sp+8].
-// One 224-byte frame: fp/lr record, then q0-q7, then x0-x8. A null libsystem_fast_stub_entry faults here.
+// Entered from a stub helper with the (offset, cache) pair on the stack. Spills every argument register, asks the
+// resolver for the target, reloads them and jumps. A null resolver pointer faults at the call.
 .globl dyld_stub_binder
 .p2align 2
 dyld_stub_binder:
