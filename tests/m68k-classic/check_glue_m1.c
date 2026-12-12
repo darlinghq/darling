@@ -329,7 +329,7 @@ int main(void)
 	reset();
 	t = reg_trap(0xA200, 0, 0, 0);
 	CHECK("PBHOpenSync(NIL) passes NULL", last.a[0] == 0);
-	CHECK("the async variant is not served", classic_glue_find(0xA600) == NULL);
+	CHECK("an unmapped async variant (PBControlAsync) is not served", classic_glue_find(0xA404) == NULL);
 
 	if (failures)
 		printf("%d of %d checks failed\n", failures, checks);
