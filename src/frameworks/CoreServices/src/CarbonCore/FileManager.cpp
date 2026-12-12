@@ -2165,34 +2165,19 @@ void fillRootFSSpec(FSSpec* spec)
 	memcpy(spec->name + 1, kBootVolumeName, length);
 }
 
-// The classic Mac OS File Manager's FSSpecs, for the programs of that system (LaunchCFMApp asks for them through
-// __FileManagerUseClassicSpecs): FSMakeFSSpec with an empty name, or a colon alone, describes the directory with parID set to
-// the directory itself and an empty name, and a name in an FSSpec may be a partial path relative to parID. A program takes such a spec
-// for a directory and puts the name of an item (or a partial path to it) in the name field to reach what that directory holds.
-// QUIRK: macOS 10.14.4 gives the directory's own name and its parent (observed, tests/src/fsspec_calls.c), which is what everything else keeps getting.
-// The classic form is not observed on macOS: it is what the programs of the classic system are known to take from the call (a PowerPC
-// game that reads its data files through a spec made from a colon). Test: tests/src/fsspec_classic.c
-static std::atomic<bool> g_classicSpecs{false};
-
-extern "C" __attribute__((visibility("default"))) void __FileManagerUseClassicSpecs(int enable)
-{
-	g_classicSpecs = enable != 0;
-}
-
+// The name of an FSSpec may be a partial path (with colons) relative to parID, and a spec with parID 0 names an item of the default
+// directory (a program may fill an FSSpec in itself: zero volume and directory, a name or a partial path). Observed on macOS 10.14.4 i386
+// (tier 2): a spec made by FSMakeFSSpec for a directory, with its name replaced by ":Top:Sub:DATA.txt" (Top being that directory), opens the
+// file through FSpOpenDF; a spec of volume 0 and parID 0 with the name "Python" or ":Python" opens that item of the default directory, and
+// ":MacOS:Python" (a folder that is not in it) gives dirNFErr.
+// Test: tests/src/fsspec_partial_paths.c
 bool fsSpecPath(const FSSpec* spec, std::string& path)
 {
 	bool ok;
 
-	if (g_classicSpecs && spec && spec->parID != fsRtParID && spec->name[0] <= sizeof(spec->name) - 1)
-	{
-		if (spec->name[0] == 0)
-		{
-			path = fsSpecDirectory(spec->vRefNum, spec->parID, &ok);
-			return ok;
-		}
-		if (memchr(spec->name + 1, ':', spec->name[0]) != nullptr && spec->name[1] != '/')
-			return hfsPath(spec->vRefNum, spec->parID, spec->name, path) == noErr;
-	}
+	if (spec && spec->parID != fsRtParID && spec->name[0] > 0 && spec->name[0] <= sizeof(spec->name) - 1 && spec->name[1] != '/'
+		&& (spec->parID == 0 || memchr(spec->name + 1, ':', spec->name[0]) != nullptr))
+		return hfsPath(spec->vRefNum, spec->parID, spec->name, path) == noErr;
 	if (!spec || spec->name[0] == 0 || spec->name[0] > sizeof(spec->name) - 1)
 		return false;
 	if (spec->parID == fsRtParID)
@@ -2246,23 +2231,6 @@ OSErr FSMakeFSSpec(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileNa
 	if (!spec)
 		return paramErr;
 	memset(spec, 0, sizeof(*spec));
-	if (g_classicSpecs && dirID != fsRtParID && (nameLength == 0 || (nameLength == 1 && fileName[1] == ':')))
-	{
-		// the classic form of the spec of a directory: the directory itself as parID, no name (see fsSpecPath)
-		bool dirOk;
-		std::string where = fsSpecDirectory(vRefNum, dirID, &dirOk);
-		struct stat dst;
-		uint32_t dirNode, dirParent;
-
-		if (!dirOk)
-			return fnfErr;
-		if (::stat(where.c_str(), &dst) != 0 || !S_ISDIR(dst.st_mode))
-			return dirNFErr;
-		nodeIDsForPath(where, dst, &dirNode, &dirParent);
-		spec->vRefNum = kBootVolumeRefNum;
-		spec->parID = where == "/" ? fsRtDirID : (SInt32) dirNode;
-		return noErr;
-	}
 	// A name with colons is an HFS path, which starts with the volume's name or with a colon
 	unsigned char converted[256];
 	if (fileName && nameLength > 0 && fileName[1] != '/' && memchr(fileName + 1, ':', nameLength) && dirID != fsRtParID)
@@ -2475,7 +2443,14 @@ static OSErr openForkOfSpec(const FSSpec* spec, bool resourceFork, SInt8 permiss
 		return fnfErr;
 	OSStatus status = fsRefOfItem((const uint8_t*) path.c_str(), &ref, nullptr);
 	if (status != noErr)
+	{
+		// a folder of a partial path that is not there is dirNFErr (observed on macOS 10.14.4 i386: tests/src/fsspec_partial_paths.c)
+		struct stat parent;
+		size_t slash = path.find_last_of('/');
+		if (status == fnfErr && slash != std::string::npos && slash > 0 && ::stat(path.substr(0, slash).c_str(), &parent) != 0)
+			return dirNFErr;
 		return (OSErr) status;
+	}
 	if (resourceFork)
 		FSGetResourceForkName(&forkName);
 	else
