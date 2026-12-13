@@ -112,9 +112,71 @@ static const struct classic_carbon mock_carbon = {
 	.cur_res_file = c_cur_res_file, .use_res_file = c_use_res_file, .res_load = c_res_load, .set_res_load = c_set_res_load,
 };
 
+/* The Appearance calls the fixture's main makes through its AppearanceLib imports (GUESS C109): Darling's functions, found by name, and the window
+   NewWindow gave (the classic layer's own functions, which the generated glue calls directly, so these definitions replace the weak stand-ins of
+   classic_glue_mocks.c; InitGraf and InitWindows have nothing to do here). Darling's window is a record of its own, of which the program's storage
+   (in the guest memory) is the alias: SetThemeWindowBackground must get Darling's window for it, through cg_ptr. */
+static uint8_t darling_window[256];
+static struct {
+	unsigned new_windows, registers, backgrounds;
+	void *window, *seen_window;
+	int16_t brush;
+	unsigned char update;
+	unsigned first_map, a5_cleared;  /* the first mapping of the run; how many calls found A5 = 0 in the live register block */
+} appearance;
+
+/* The caller's A5 when a native import is entered: the fixture clears it across every import (the callee must not need it), so the two
+   Appearance calls must find 0, as the callee of the other two imports does */
+static void note_a5(enum classic_mm_import which)
+{
+	const uint32_t stub = classic_stub_address(&current->e.img, current->e.img.import_first + (uint32_t)which);
+	unsigned i;
+
+	/* the live registers are the block whose pc is just past the import's stub (the engine has fetched its word) */
+	for (i = appearance.first_map; i < current->e.host.nmaps; i++) {
+		const uint8_t *regs = current->e.host.maps[i].p;
+
+		if (classic_get32(regs + offsetof(struct m68k_regs, pc)) == stub + 2 && classic_get32(regs + offsetof(struct m68k_regs, a) + 4 * 5) == 0)
+			appearance.a5_cleared++;
+	}
+}
+
+void *classic_NewWindow(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con)
+{
+	(void)bounds; (void)title; (void)proc; (void)behind; (void)go_away; (void)ref_con;
+	appearance.new_windows++;
+	if (storage != NULL || visible)
+		return NULL;
+	appearance.window = darling_window;
+	return classic_alias_add(cg_host(&current->l.env, REGS(current) + 0x2800), darling_window);
+}
+
+void classic_InitGraf(void *the_port_address) { (void)the_port_address; }
+void classic_InitWindows(void) { }
+
+static int32_t register_appearance_client(void)
+{
+	appearance.registers++;
+	note_a5(CLASSIC_MM_REGISTER_APPEARANCE_CLIENT);
+	return 0;
+}
+
+static int32_t set_theme_window_background(void *window, int16_t brush, unsigned char update)
+{
+	appearance.backgrounds++;
+	appearance.seen_window = window;
+	appearance.brush = brush;
+	appearance.update = update;
+	note_a5(CLASSIC_MM_SET_THEME_WINDOW_BACKGROUND);
+	return 0;
+}
+
 void (*classic_glue_import(const char *name))(void)
 {
-	(void)name;
+	if (strcmp(name, "RegisterAppearanceClient") == 0)
+		return (void (*)(void))register_appearance_client;
+	if (strcmp(name, "SetThemeWindowBackground") == 0)
+		return (void (*)(void))set_theme_window_background;
 	return NULL;
 }
 
@@ -594,16 +656,18 @@ static void quit_paths(const char *gen, const char *prebuilt)
 	}
 }
 
-/* The whole container, with CallUniversalProc and NewGestalt: main's nine checks all hold and it returns 0x1FF (one bit each: _BitXor; the jump table
+/* The whole container, with its four imports: main's twelve checks all hold and it returns 0xFFF (one bit each: _BitXor; the jump table
    to segment 2 and back; the vector twice; the callback through CallUniversalProc with A5 cleared and its own A5; the selector function's A5, NewGestalt
-   and Gestalt). The run returns, so it is in this process; the status is the low 8 bits of main's D0. */
-#define PASS_ALL 0x1FFu
+   and Gestalt; a window from NewWindow, RegisterAppearanceClient and SetThemeWindowBackground). The run returns, so it is in this process; the status is
+   the low 8 bits of main's D0. */
+#define PASS_ALL 0xFFFu
 static void full_container(const char *gen, const char *prebuilt)
 {
 	static struct sc s;
 	char out[2048] = "";
 	int fds[2], status = 0;
-	unsigned run_status = 0, main_ = 0;
+	unsigned run_status = 0, main_ = 0, windows = 0, registers = 0, backgrounds = 0, update = 0, same_window = 0, a5_cleared = 0;
+	int brush = 0;
 	const char *p;
 	ssize_t n;
 	size_t len = 0;
@@ -614,14 +678,17 @@ static void full_container(const char *gen, const char *prebuilt)
 	fflush(stdout);
 	pid = fork();
 	if (pid == 0) {
-		char line[64];
+		char line[160];
 		int rc, k;
 
 		close(fds[0]);
 		if (!setup(&s, gen, prebuilt, "rseg1.bin") || classic_gestalt_init(CLASSIC_KIND_CFM68K, CLASSIC_MODEL_68030) != CLASSIC_OK)
 			_exit(98);
+		appearance.first_map = s.e.host.nmaps;
 		rc = run(&s);
-		k = snprintf(line, sizeof line, "DONE status=%d main=%x\n", rc, s.l.main_result);
+		k = snprintf(line, sizeof line, "DONE status=%d main=%x windows=%u registers=%u backgrounds=%u same=%u brush=%d update=%u a5=%u\n", rc,
+			s.l.main_result, appearance.new_windows, appearance.registers, appearance.backgrounds,
+			appearance.window != NULL && appearance.seen_window == appearance.window, appearance.brush, appearance.update, appearance.a5_cleared);
 		if (write(fds[1], line, (size_t)k) < 0 || (s.msglen > 0 && write(fds[1], s.msg, s.msglen) < 0))
 			_exit(99);
 		_exit(0);
@@ -636,10 +703,14 @@ static void full_container(const char *gen, const char *prebuilt)
 	/* a run that ends the process before returning (ExitToShell's exit(0) in a nested call) writes no DONE line, so it cannot pass */
 	CHECK("the run returned to its caller, which reports it", WIFEXITED(status) && WEXITSTATUS(status) == 0 && p != NULL);
 	if (p)
-		sscanf(p, "DONE status=%u main=%x", &run_status, &main_);
-	CHECK("the run's status is main's 0x1FF & 0xFF = 255", p != NULL && run_status == 255);
-	CHECK("main returned 0x1FF: every check of the fixture's main passed", p != NULL && main_ == PASS_ALL);
-	CHECK("and the run says so", strstr(out, "LaunchCFMApp: app: main returned 0x000001ff\n") != NULL);
+		sscanf(p, "DONE status=%u main=%x windows=%u registers=%u backgrounds=%u same=%u brush=%d update=%u a5=%u", &run_status, &main_, &windows,
+			&registers, &backgrounds, &same_window, &brush, &update, &a5_cleared);
+	CHECK("the run's status is main's 0xFFF & 0xFF = 255", p != NULL && run_status == 255);
+	CHECK("main returned 0xFFF: every check of the fixture's main passed", p != NULL && main_ == PASS_ALL);
+	CHECK("and the run says so", strstr(out, "LaunchCFMApp: app: main returned 0x00000fff\n") != NULL);
+	CHECK("NewWindow, RegisterAppearanceClient and SetThemeWindowBackground were each called once", windows == 1 && registers == 1 && backgrounds == 1);
+	CHECK("both Appearance calls were entered with A5 cleared, as the fixture's other imports are", a5_cleared == 2);
+	CHECK("SetThemeWindowBackground got the window NewWindow made, brush 1 and update true", same_window == 1 && brush == 1 && update == 1);
 	if (failures)
 		printf("  the child said: %s", out);
 }

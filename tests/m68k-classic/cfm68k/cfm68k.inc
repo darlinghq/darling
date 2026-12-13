@@ -21,6 +21,9 @@
 	.set _UnloadSeg, 0xA9F1
 	.set _ExitToShell, 0xA9F4
 	.set _BitXor, 0xA859
+	.set _InitGraf, 0xA86E		| the traps the Appearance checks need (the generated classic_traps.h): InitGraf, InitWindows, NewWindow
+	.set _InitWindows, 0xA912
+	.set _NewWindow, 0xA913
 	.set _Gestalt, 0xA1AD		| D0 = selector, returns D0 = OSErr and A0 = the response (Multiversal Gestalt.yaml)
 	.set _GetToolTrapAddress, 0xA746
 	.set _SetToolTrapAddress, 0xA647
@@ -40,11 +43,11 @@
 | Routines in the segments. One entry per routine; a routine's offset in bytes is twice its word offset.
 	.set SEG1_MAIN_W, 0x14		| main, the fragment's main entry (CG20)
 	.set SEG1_MAIN, SEG1_MAIN_W * 2
-	.set SEG1_BASE_W, 0xF0		| seg1_base, called through the jump table
+	.set SEG1_BASE_W, 0xF8		| seg1_base, called through the jump table
 	.set SEG1_BASE, SEG1_BASE_W * 2
-	.set SEG1_CB_W, 0x100		| callback, called through a routine descriptor
+	.set SEG1_CB_W, 0x108		| callback, called through a routine descriptor
 	.set SEG1_CB, SEG1_CB_W * 2
-	.set SEG1_GN_W, 0x110		| gestalt_fn, the selector function Gestalt calls through a routine descriptor
+	.set SEG1_GN_W, 0x118		| gestalt_fn, the selector function Gestalt calls through a routine descriptor
 	.set SEG1_GN, SEG1_GN_W * 2
 	.set SEG2_VALUE_W, 0x14		| seg2_value, called through the jump table
 	.set SEG2_VALUE, SEG2_VALUE_W * 2
@@ -126,7 +129,9 @@
 	.set GESTALT_SELECTOR, 0x43463638	| 'CF68'
 	.set GESTALT_RESPONSE, 0x600D
 	.set GN_PROCINFO, 0x3E0		| MMM: kPascalStackBased 0, 2-byte result 2 * 0x10, two 4-byte arguments 3 * 0x40 + 3 * 0x100
-	.set PASS_ALL, 0x1FF		| main returns this in D0 when every check passed, one bit each
+	.set WIN_TOPLEFT, 0x00640064	| the window's Rect, top and left then bottom and right as words (ours)
+	.set WIN_BOTRIGHT, 0x012C012C
+	.set PASS_ALL, 0xFFF		| main returns this in D0 when every check passed, one bit each
 
 | The routine descriptors (MMM, RoutineDescriptor and RoutineRecord): the A-line instruction, version, flags, then one
 | routine record. Byte offsets inside one. RD_ROUTINE_FLAGS is Listing 2-5's kProcDescriptorIsAbsolute (0) +

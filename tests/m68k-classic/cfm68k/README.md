@@ -39,7 +39,7 @@ variant differs from the original in anything but those imports. Nothing else re
 
 The A5 world holds the jump table with its `$FFFD` flag entry (Figure 9-2), five 12-byte application transition vectors
 (Figure 9-3), four imported pointers, two static routine descriptors (Mixed Mode Manager, Listing 2-5) and a block for the QuickDraw globals. `main` returns
-`PASS_ALL` (0x1FF) in D0, one bit per check, after it:
+`PASS_ALL` (0xFFF) in D0, one bit per check, after it:
 - calls the A-line trap `_BitXor`;
 - calls segment 2 through the jump table, which calls segment 1 back;
 - calls a segment 2 routine twice through its transition vector (the first call goes through the model `%_segLoader`,
@@ -47,10 +47,12 @@ The A5 world holds the jump table with its `$FFFD` flag entry (Figure 9-2), five
 - passes a routine descriptor for its callback to the import `CallUniversalProc` (variadic, the caller pops), with A5
   cleared across the call so the callback must set its own from the vector;
 - calls the second import, `NewGestalt` (fixed arguments, the callee pops), with a descriptor for a selector function,
-  then the `_Gestalt` trap, so the Gestalt Manager calls that function through its descriptor with a Pascal frame.
+  then the `_Gestalt` trap, so the Gestalt Manager calls that function through its descriptor with a Pascal frame;
+- calls `_InitGraf`, `_InitWindows` and `_NewWindow` (an invisible window, NIL storage), then the imports `RegisterAppearanceClient`
+  and `SetThemeWindowBackground(window, 1, true)` with the Pascal frame, and checks that the window is not NIL and that both give noErr.
 
 The first two imports are from `InterfaceLib`; `RegisterAppearanceClient` and `SetThemeWindowBackground` are imported from `AppearanceLib`
-(GUESS C109 of the classic layer) and are not called yet. The fragment's init function takes a pointer to the initialization block and
+(GUESS C109 of the classic layer). The fragment's init function takes a pointer to the initialization block and
 returns noErr, as RT 1-35 requires.
 
 **The model.** `segloader.s` is OUR MODEL of the app's own `%_segLoader`, not Apple's routine (RT says only that it
