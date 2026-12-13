@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Lubos Dolezel
 
 #import <DiskArbitration/DiskArbitration.h>
+#import <DiskArbitration/DiskArbitrationPrivate.h>
 #import <Foundation/Foundation.h>
 
 #include <darling-dmg/darling_dmg.h>
@@ -9,6 +10,7 @@
 #include <limits.h>
 #include <string.h>
 #include <sys/mount.h>
+#include <unistd.h>
 
 NSString *const DIErrorDomain = @"com.apple.DiskImages2.ErrorDomain";
 
@@ -121,7 +123,7 @@ enum {
 {
 	// The local disk image backend currently mounts the base image read-only.
 	// Shadows and a persistent cache require storage the local backend cannot provide.
-	if (!_image || !_autoMount || _hasShadowURLs || _onDiskCache ||
+	if (!_image || _hasShadowURLs || _onDiskCache ||
 			(_fileMode != DIFileModeDefault && _fileMode != DIFileModeReadOnly)) {
 		reportError(error, _image ? ENOTSUP : EINVAL);
 		return nil;
@@ -131,6 +133,25 @@ enum {
 	if (!session) {
 		reportError(error, EIO);
 		return nil;
+	}
+
+	if (!_autoMount) {
+		struct darling_dmg_attachment_info info;
+		int fd;
+		char name[32];
+		int status = darling_dmg_license_count(_image) != 0 ? EACCES
+			: darling_dmg_copy_attachment_info(_image, &fd, &info);
+		if (status == 0) {
+			status = _DADiskAttachImage(session, fd, info.volume_kind, info.volume_name, info.volume_size,
+				info.volume_block_size, name, sizeof(name));
+			close(fd);
+		}
+		CFRelease(session);
+		if (status != 0) {
+			reportError(error, status);
+			return nil;
+		}
+		return [[DIDeviceHandle alloc] initWithBSDName:[NSString stringWithUTF8String:name]];
 	}
 
 	char mountPoint[PATH_MAX];
@@ -212,6 +233,14 @@ enum {
 	}
 
 	DASessionRef session = DASessionCreate(kCFAllocatorDefault);
+	NSString *imageSource = session ? CFBridgingRelease(_DADiskCopyImageSource(session, bsd)) : nil;
+	if (imageSource) {
+		CFRelease(session);
+		_BSDName = [name copy];
+		_imageURL = [NSURL fileURLWithPath:imageSource isDirectory:NO];
+		return self;
+	}
+
 	DADiskRef disk = session ? DADiskCreateFromBSDName(kCFAllocatorDefault, session, bsd) : NULL;
 	NSDictionary *description = disk ? CFBridgingRelease(DADiskCopyDescription(disk)) : nil;
 	if (disk)

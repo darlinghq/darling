@@ -24,6 +24,7 @@
 #ifndef __DISKARBITRATION_DISKARBITRATIONPRIVATE__
 #define __DISKARBITRATION_DISKARBITRATIONPRIVATE__
 
+#include <stdint.h>
 #include <dispatch/dispatch.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <DiskArbitration/DiskArbitration.h>
@@ -31,6 +32,12 @@
 #ifdef __cplusplus
 extern "C" {
 #endif /* __cplusplus */
+
+// Darling's local disk image registrations. The image is already open for reading.
+extern int _DADiskAttachImage(DASessionRef session, int fd, const char* kind, const char* volumeName,
+    uint64_t volumeSize, uint32_t blockSize, char* diskName, size_t diskNameSize);
+extern CFStringRef _DADiskCopyImageSource(DASessionRef session, const char* diskName)
+    CF_RETURNS_RETAINED;
 
 #ifndef __DISKARBITRATIOND__
 #ifndef __LP64__

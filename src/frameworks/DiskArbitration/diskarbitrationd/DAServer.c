@@ -20,8 +20,11 @@
 #include "DAServer.h"
 
 #include <DiskArbitration/DADissenter.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <xpc/xpc.h>
 
 #include "../DAProtocol.h"
@@ -223,6 +226,49 @@ static void handleLookupPath(xpc_object_t message, xpc_object_t reply)
 	xpc_dictionary_set_string(reply, DA_KEY_NAME, name);
 }
 
+static void handleAttachImage(xpc_connection_t peer, xpc_object_t message, xpc_object_t reply)
+{
+	const uint64_t blockSize = xpc_dictionary_get_uint64(message, DA_KEY_VOLUME_BLOCK);
+	if (blockSize > UINT32_MAX)
+	{
+		xpc_dictionary_set_int64(reply, DA_KEY_ERRNO, EINVAL);
+		return;
+	}
+	int fd = xpc_dictionary_dup_fd(message, DA_KEY_IMAGE_FD);
+	const uid_t owner = xpc_connection_get_euid(peer);
+	DAMedia* media;
+	int error = DAModelAttachImage(fd, owner, xpc_dictionary_get_string(message, DA_KEY_IMAGE_KIND),
+		xpc_dictionary_get_string(message, DA_KEY_VOLUME_NAME), xpc_dictionary_get_uint64(message, DA_KEY_VOLUME_SIZE),
+		(uint32_t) blockSize, DAServerEvents(), &media);
+	if (fd >= 0)
+		close(fd);
+	xpc_dictionary_set_int64(reply, DA_KEY_ERRNO, error);
+	if (error == 0)
+	{
+		char name[32];
+		DAModelName(media, true, name, sizeof(name));
+		xpc_dictionary_set_string(reply, DA_KEY_NAME, name);
+	}
+}
+
+static void handleImageSource(xpc_connection_t peer, xpc_object_t message, xpc_object_t reply)
+{
+	const char* name = xpc_dictionary_get_string(message, DA_KEY_NAME);
+	if (name == NULL)
+		return;
+	bool whole;
+	DAMedia* media = DAModelFindName(name, &whole);
+	const uid_t requester = xpc_connection_get_euid(peer);
+	if (media == NULL || media->root || (requester != 0 && requester != media->owner))
+		return;
+
+	char path[MAXPATHLEN];
+	if (media->imageFD >= 0 && fcntl(media->imageFD, F_GETPATH, path) == 0)
+		xpc_dictionary_set_string(reply, DA_KEY_PATH, path);
+	else if (media->imageFD < 0)
+		xpc_dictionary_set_string(reply, DA_KEY_PATH, media->source);
+}
+
 static void handleMessage(xpc_connection_t peer, xpc_object_t message)
 {
 	const char* op = xpc_dictionary_get_string(message, DA_KEY_OP);
@@ -235,6 +281,10 @@ static void handleMessage(xpc_connection_t peer, xpc_object_t message)
 		handleDescribe(message, reply);
 	else if (op != NULL && strcmp(op, DA_OP_LOOKUP_PATH) == 0)
 		handleLookupPath(message, reply);
+	else if (op != NULL && strcmp(op, DA_OP_ATTACH_IMAGE) == 0)
+		handleAttachImage(peer, message, reply);
+	else if (op != NULL && strcmp(op, DA_OP_IMAGE_SOURCE) == 0)
+		handleImageSource(peer, message, reply);
 	else if (op != NULL && strcmp(op, DA_OP_HELLO) == 0)
 		handleHello(peer, reply);
 	else if (op != NULL && strcmp(op, DA_OP_UNMOUNT) == 0)

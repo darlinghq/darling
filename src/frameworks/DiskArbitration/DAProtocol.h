@@ -35,6 +35,16 @@
 // {path: an exact mount point, no trailing slash} -> {name} | {status: kDAReturnNotFound}
 #define DA_OP_LOOKUP_PATH "lookup-path"
 
+// Register an open local image without mounting it. Replies carry a POSIX error and, on success, its BSD name.
+#define DA_OP_ATTACH_IMAGE  "attach-image"
+#define DA_OP_IMAGE_SOURCE  "image-source"
+#define DA_KEY_IMAGE_FD     "image-fd"
+#define DA_KEY_IMAGE_KIND   "image-kind"
+#define DA_KEY_VOLUME_NAME  "volume-name"
+#define DA_KEY_VOLUME_SIZE  "volume-size"
+#define DA_KEY_VOLUME_BLOCK "volume-block"
+#define DA_KEY_ERRNO        "errno"
+
 // {} -> {disks: an array of {name, description}, each leaf before its whole disk}. From then on the daemon sends the
 // connection an event message for every change, and again after a new hello on a new connection.
 #define DA_OP_HELLO "hello"
