@@ -196,7 +196,14 @@ static int check_m68k_callbacks(struct cfm_resolve *r, const struct pef_import_l
    "Memory Manager Routines": the routines with Sys at the end differ only in the heap they work on) */
 static const char *system_heap_name(const char *name)
 {
-	return strcmp(name, "RecoverHandleSys") == 0 ? "RecoverHandle" : name;
+	static const char *const names[][2] = { { "RecoverHandleSys", "RecoverHandle" }, { "NewPtrSys", "NewPtr" },
+		{ "NewPtrSysClear", "NewPtrClear" }, { "NewHandleSys", "NewHandle" }, { "NewHandleSysClear", "NewHandleClear" } };
+	unsigned i;
+
+	for (i = 0; i < sizeof names / sizeof names[0]; i++)
+		if (strcmp(name, names[i][0]) == 0)
+			return names[i][1];
+	return name;
 }
 
 static int find_symbol(void *ctx, const struct pef_import_library *lib, const struct pef_import_symbol *sym,
