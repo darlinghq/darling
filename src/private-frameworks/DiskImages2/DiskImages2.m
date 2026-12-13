@@ -40,9 +40,11 @@ static void reportError(NSError **error, int code)
 @interface DIAttachParams : NSObject {
 	darling_dmg_image *_image;
 	BOOL _autoMount;
+	BOOL _hasShadowURLs;
 }
 @property(nonatomic) BOOL autoMount;
 - (instancetype)initWithURL:(NSURL *)url error:(NSError **)error;
+- (instancetype)initWithURL:(NSURL *)url shadowURLs:(NSArray<NSURL *> *)shadowURLs error:(NSError **)error;
 - (DIDeviceHandle *)newAttachWithError:(NSError **)error;
 @end
 
@@ -69,6 +71,26 @@ static void reportError(NSError **error, int code)
 	return self;
 }
 
+- (instancetype)initWithURL:(NSURL *)url shadowURLs:(NSArray<NSURL *> *)shadowURLs error:(NSError **)error
+{
+	// QUIRK: the three-argument initializer accepts nil and empty shadow
+	// lists, but raises for a missing source URL on macOS 26.7.3.
+	if (!url)
+		[NSException raise:NSInvalidArgumentException format:@"A source disk image URL is required"];
+
+	for (NSURL *shadowURL in shadowURLs) {
+		if (![shadowURL isKindOfClass:[NSURL class]] || !shadowURL.isFileURL) {
+			reportError(error, EINVAL);
+			return nil;
+		}
+	}
+
+	self = [self initWithURL:url error:error];
+	if (self)
+		_hasShadowURLs = shadowURLs.count != 0;
+	return self;
+}
+
 - (void)dealloc
 {
 	if (_image)
@@ -77,7 +99,9 @@ static void reportError(NSError **error, int code)
 
 - (DIDeviceHandle *)newAttachWithError:(NSError **)error
 {
-	if (!_image || !_autoMount) {
+	// The local disk image backend currently mounts the base image read-only.
+	// Refuse a shadow-backed attachment instead of mounting the wrong contents.
+	if (!_image || !_autoMount || _hasShadowURLs) {
 		reportError(error, _image ? ENOTSUP : EINVAL);
 		return nil;
 	}
