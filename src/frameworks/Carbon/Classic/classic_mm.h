@@ -12,6 +12,7 @@
 #ifndef CLASSIC_MM_H
 #define CLASSIC_MM_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "../LaunchCFMApp/cfm_mixedmode.h"
@@ -24,6 +25,9 @@ enum classic_mm_status {
 	CLASSIC_MM_ERR_PROCINFO,       /* a procInfo that does not decode, or is register-based (not served for a JSR to a descriptor) */
 	CLASSIC_MM_ERR_STACK,          /* the caller's arguments cannot be read */
 	CLASSIC_MM_ERR_HALF_PREPARED,  /* procDescriptor inside a registered world, but the vector does not lie wholly in it, is unreadable or its second long is not that world's A5 */
+	CLASSIC_MM_ERR_ISA,            /* NewRoutineDescriptor with an ISA that is neither 68k nor PowerPC */
+	CLASSIC_MM_ERR_NEW_POWERPC,    /* NewRoutineDescriptor of a PowerPC routine: a 68k process has no way to run it */
+	CLASSIC_MM_ERR_MEMORY,         /* no memory for a routine descriptor */
 };
 
 /* What to run: pc, and for a transition vector A1 = vector + 4 and cframe = 1 (the callee takes the C convention whatever the caller's).
@@ -62,6 +66,52 @@ struct classic_mm_args {
 	int pascal;
 };
 enum classic_mm_status classic_mm_collect_args(cfm_rd_read read, void *ctx, uint32_t sp, uint32_t proc_info, struct classic_mm_args *out);
+
+/* The three routines of Mixed Mode that a CFM-68K program imports by name from InterfaceLib (plan C6-6, GUESS C90 and C91). The two that the
+   book declares pascal take the Pascal frame (the callee pops its parameters, a function's result is left in the caller's result space);
+   CallUniversalProc is variadic C: the caller pops, the result is in D0. */
+enum classic_mm_import {
+	CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR,
+	CLASSIC_MM_DISPOSE_ROUTINE_DESCRIPTOR,
+	CLASSIC_MM_CALL_UNIVERSAL_PROC,
+	CLASSIC_MM_IMPORT_COUNT,
+};
+
+const char *classic_mm_import_name(enum classic_mm_import which);
+
+/* Which import library and symbol name, or -1 when they are not one of the three */
+int classic_mm_import_find(const char *library, const char *symbol);
+
+/* The parameters of a call of an import, read from the stack. sp is the address of the return address the call pushed.
+   New and DisposeRoutineDescriptor: a holds their parameters (proc, procInfo, isa; the descriptor) in a.args with the Pascal frame's pop and
+   result_at (New's 4-byte result space). CallUniversalProc: upp and proc_info are its own two parameters and a.args the routine's, which the
+   caller pushed as C longs whatever the routine's own convention is (narrow ones in the low bytes), narrowed to the sizes proc_info names. */
+struct classic_mm_import_call {
+	struct classic_mm_args a;
+	uint32_t upp, proc_info;
+};
+enum classic_mm_status classic_mm_import_args(cfm_rd_read read, void *ctx, enum classic_mm_import which, uint32_t sp,
+	struct classic_mm_import_call *out);
+
+/* NewRoutineDescriptor for a 68k process (GUESS C90): the descriptors that were made, so that one (proc, procInfo) is one descriptor and
+   DisposeRoutineDescriptor, which frees nothing, does not make the next call of New leak. */
+struct classic_mm_pool {
+	struct classic_mm_made { uint32_t proc, proc_info, upp; } *made;
+	size_t count, capacity;
+};
+void classic_mm_pool_free(struct classic_mm_pool *pool);
+
+/* The guest memory a descriptor is made in: a zeroed block of size bytes, by its host pointer and its guest address; nonzero on success */
+struct classic_mm_mem {
+	void *ctx;
+	int (*alloc)(void *ctx, uint32_t size, uint8_t **host, uint32_t *guest);
+};
+
+/* NewRoutineDescriptor(proc, procInfo, isa): *upp is 0 for a proc of 0 (before anything else is checked, as the book orders it); otherwise a
+   32-byte descriptor (version 7, one record with the ISA 68k, kUseNativeISA and procDescriptor = proc) that classic_mm_resolve reads as
+   it does any other, whatever proc is. A procInfo that does not decode, an ISA that is not 68k and a PowerPC routine are refused. */
+enum classic_mm_status classic_mm_new_descriptor(struct classic_mm_pool *pool, const struct classic_mm_mem *mem, uint32_t proc,
+	uint32_t proc_info, uint32_t isa, uint32_t *upp);
 
 /* One line for a refusal, to print before the run ends */
 const char *classic_mm_message(enum classic_mm_status status);
