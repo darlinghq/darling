@@ -420,9 +420,9 @@ class GenTest(unittest.TestCase):
         for QDExtensions, D0W, and StackW, where the selector word sits above the return address and the trap pops it with its arguments."""
         rc, text, err = self.glue("LockPixels\tdarling\nSmallFract2Fix\tdarling\nGetGWorld\tdarling\n")
         self.assertEqual(rc, 0, err)
-        self.assertIn('{"LockPixels", 0xAB1D, 0x0BFF, cg_LockPixels, 0, 2, 0, 0xFFFFFFFFU, 0x40001U},', text)
-        self.assertIn('{"GetGWorld", 0xAB1D, 0x0BFF, cg_GetGWorld, 0, 2, 0, 0xFFFFFFFFU, 0x80005U},', text)
-        self.assertIn('{"SmallFract2Fix", 0xA82E, 0x0BFF, cg_SmallFract2Fix, 0, 4, 2, 0xFFFFU, 0x2U},', text)
+        self.assertIn('{"LockPixels", 0xAB1D, 0x0BFF, cg_LockPixels, 0, 2, 0, 0xFFFFFFFFU, 0x40001U, 0},', text)
+        self.assertIn('{"GetGWorld", 0xAB1D, 0x0BFF, cg_GetGWorld, 0, 2, 0, 0xFFFFFFFFU, 0x80005U, 0},', text)
+        self.assertIn('{"SmallFract2Fix", 0xA82E, 0x0BFF, cg_SmallFract2Fix, 0, 4, 2, 0xFFFFU, 0x2U, 0},', text)
         body = text.split("cg_SmallFract2Fix(")[1].split("}")[0]  # selector (2), argument (2), result (4) above the return address
         self.assertIn("classic_get16(sp + 6)", body)
         self.assertIn("classic_put32(sp + 8, ", body)
@@ -434,6 +434,15 @@ class GenTest(unittest.TestCase):
             rc, text, err = self.glue("LockPixels\tdarling\nUnlockPixels\tdarling\n")
             self.assertEqual(rc, 0, err)
             self.assertIn(sel, text)
+
+    def test_glue_screen_hint_marks_a_trap_that_leaves_the_screen_alone(self):
+        """screen=none sets the last field of the trap's row, and any other value is refused."""
+        rc, text, err = self.glue("ReserveEntry\tdarling\t\tscreen=none\nGetResource\tdarling\n")
+        self.assertEqual(rc, 0, err)
+        self.assertIn('{"ReserveEntry", 0xAA3E, 0x0BFF, cg_ReserveEntry, 0, 0, 0, 0x0U, 0x0U, 1},', text)
+        self.assertIn('{"GetResource", 0xA9A0, 0x0BFF, cg_GetResource, 0, 0, 0, 0x0U, 0x0U, 0},', text)
+        rc, _, err = self.glue("ReserveEntry\tdarling\t\tscreen=all\n")
+        self.assertIn("screen=all: the only value is none", str(rc) + err)
 
     def test_glue_offsets_follow_the_pascal_frame(self):
         rc, text, err = self.glue("GetResource\tdarling\nCheckItem\tdarling\nSetItemIcon\tdarling\nGetPixel\tdarling\n")
@@ -503,8 +512,8 @@ class GenTest(unittest.TestCase):
         self.assertIn("#define GetResource classic_late_GetResource", glue)
         self.assertIn("extern void *classic_NewHandle(int32_t);", glue)  # the classic layer's own function is linked
         self.assertNotIn("classic_late_classic_NewHandle", glue)
-        self.assertIn('{"NewHandle", 0xA122, 0x0FFF, cg_NewHandle, 1, 0, 0, 0x0U, 0x0U},', glue)
-        self.assertIn('{"GetResource", 0xA9A0, 0x0BFF, cg_GetResource, 0, 0, 0, 0x0U, 0x0U},', glue)
+        self.assertIn('{"NewHandle", 0xA122, 0x0FFF, cg_NewHandle, 1, 0, 0, 0x0U, 0x0U, 0},', glue)
+        self.assertIn('{"GetResource", 0xA9A0, 0x0BFF, cg_GetResource, 0, 0, 0, 0x0U, 0x0U, 0},', glue)
         cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
         if cc:
             r = subprocess.run([cc, "-std=c11", "-Wall", "-Wextra", "-Wpedantic", "-Wconversion", "-Wno-sign-conversion", "-Werror", "-c",
@@ -707,8 +716,8 @@ class GenTest(unittest.TestCase):
         holds the selector masked as the dispatcher compares it, so both spellings find the routine."""
         rc, text, err = self.glue("SndPlayDoubleBuffer\tdarling\t\tptrs=none procrec=paramp:dbhDoubleBack\nSndChannelStatus\tdarling\t\tptrs=none\n")
         self.assertEqual(rc, 0, err)
-        self.assertIn('{"SndPlayDoubleBuffer", 0xA800, 0x0BFF, cg_SndPlayDoubleBuffer, 0, 3, 0, 0xFFFFFFU, 0x200008U},', text)
-        self.assertIn('{"SndChannelStatus", 0xA800, 0x0BFF, cg_SndChannelStatus, 0, 3, 0, 0xFFFFFFU, 0x100008U},', text)
+        self.assertIn('{"SndPlayDoubleBuffer", 0xA800, 0x0BFF, cg_SndPlayDoubleBuffer, 0, 3, 0, 0xFFFFFFU, 0x200008U, 0},', text)
+        self.assertIn('{"SndChannelStatus", 0xA800, 0x0BFF, cg_SndChannelStatus, 0, 3, 0, 0xFFFFFFU, 0x100008U, 0},', text)
 
     def test_procrec_hint_gives_a_procedure_pointer_member_of_a_record_a_native_thunk(self):
         """procrec=: the argument points at a record with a procedure pointer member (the double-back routine of a SndDoubleBufferHeader): for
@@ -743,8 +752,8 @@ class GenTest(unittest.TestCase):
                                   "SFGetFile\tdarling\t\tfn=classic_sf_SFGetFile procs=filef,dh\n"
                                   "StandardPutFile\tdarling\t\tfn=classic_sf_StandardPutFile\n")
         self.assertEqual(rc, 0, err)
-        self.assertIn('{"StandardGetFile", 0xA9EA, 0x0BFF, cg_StandardGetFile, 1, 4, 2, 0xFFFFU, 0x6U},', text)
-        self.assertIn('{"SFGetFile", 0xA9EA, 0x0BFF, cg_SFGetFile, 1, 4, 2, 0xFFFFU, 0x2U},', text)
+        self.assertIn('{"StandardGetFile", 0xA9EA, 0x0BFF, cg_StandardGetFile, 1, 4, 2, 0xFFFFU, 0x6U, 0},', text)
+        self.assertIn('{"SFGetFile", 0xA9EA, 0x0BFF, cg_SFGetFile, 1, 4, 2, 0xFFFFU, 0x2U, 0},', text)
         body = text[text.index("static void cg_StandardGetFile("):].split("\n}\n")[0]
         self.assertIn("void *arg0 = cb_bind_FileFilterUPP(e, classic_get32(sp + 16));", body)  # the selector (2) is on top of the four slots
         self.assertIn("int16_t arg1 = (int16_t)classic_get16(sp + 14);", body)
@@ -771,11 +780,11 @@ class GenTest(unittest.TestCase):
         self.assertIn("classic24_GetResource(", text[text.index("static void cg24_GetResource("):].split("\n}\n")[0])
         self.assertIn("classic_GetResource(", text[text.index("static void cg_GetResource("):].split("\n}\n")[0])
         table24 = text[text.index("const struct classic_glue classic_glue_table24[] = {"):]
-        self.assertIn('{"HLock", 0xA029, 0x0FFF, cg24_HLock, 1, 0, 0, 0x0U, 0x0U},', table24)
-        self.assertIn('{"GetResource", 0xA9A0, 0x0BFF, cg24_GetResource, 1, 0, 0, 0x0U, 0x0U},', table24)
+        self.assertIn('{"HLock", 0xA029, 0x0FFF, cg24_HLock, 1, 0, 0, 0x0U, 0x0U, 0},', table24)
+        self.assertIn('{"GetResource", 0xA9A0, 0x0BFF, cg24_GetResource, 1, 0, 0, 0x0U, 0x0U, 0},', table24)
         self.assertNotIn("BitTst", table24)  # a trap with no fn24 is not in the second table
         self.assertIn("const size_t classic_glue_count24 = 2;", table24)
-        self.assertIn('{"BitTst", 0xA85D, 0x0BFF, cg_BitTst, 0, 0, 0, 0x0U, 0x0U},', text)
+        self.assertIn('{"BitTst", 0xA85D, 0x0BFF, cg_BitTst, 0, 0, 0, 0x0U, 0x0U, 0},', text)
         rc, text, err = self.glue("BitTst\tdarling\n")
         self.assertIn("const size_t classic_glue_count24 = 0;", text)  # none: an empty table
         rc, _, err = self.glue("HLock\tdarling\t\tfn24=Not-C\n")

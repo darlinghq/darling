@@ -16,6 +16,9 @@
 # says it once for each (ptrs=none,none).
 # regs=<register>,... gives the argument registers (one per argument, the result in D0) of a trap that Multiversal defines only as
 # an opaque Executor stub, such as PostEvent.
+# screen=none says the call does not draw and does not read or write the pixels of the screen or of a port (a Palette Manager call that only
+# reads or sets the entries of a palette or its usage): the classic screen is not synchronised around it, which would compare the whole screen
+# with the program's writes before the call and copy it after.
 # sign=ok says the Darling function spells an integer of the same width with the other signedness than the classic type (a Carbon menu item
 # index is unsigned where Inside Macintosh's INTEGER is signed); the bits are the same, and the check does not assert the signedness.
 # A trap with no line here is treated as todo. A slot is absent only when every name in it is absent.
@@ -535,24 +538,24 @@ CopyPixMap	darling
 GetCTSeed	darling
 PmForeColor	darling
 PmBackColor	darling
-QDError	darling
+QDError	darling		screen=none
 # The Palette Manager (QDPalettes.c). SetPalette has no trap of its own in Inside Macintosh (it is the glue of NSetPalette);
 NewPalette	darling
 GetNewPalette	darling
 CopyPalette	darling		ptrs=none
-ProtectEntry	darling
+ProtectEntry	darling		screen=none
 RestoreDeviceClut	darling		ptrs=none
-ReserveEntry	darling
+ReserveEntry	darling		screen=none
 DisposePalette	darling		ptrs=none
 ActivatePalette	darling		ptrs=none
 NSetPalette	darling		ptrs=none
 GetPalette	darling		ptrs=none
 AnimateEntry	darling		ptrs=none
 AnimatePalette	darling		ptrs=none
-GetEntryColor	darling		ptrs=none
-SetEntryColor	darling		ptrs=none
-GetEntryUsage	darling		ptrs=none
-SetEntryUsage	darling		ptrs=none
+GetEntryColor	darling		ptrs=none screen=none
+SetEntryColor	darling		ptrs=none screen=none
+GetEntryUsage	darling		ptrs=none screen=none
+SetEntryUsage	darling		ptrs=none screen=none
 CTab2Palette	darling		ptrs=none
 Palette2CTab	darling		ptrs=none
 SetEntries	darling

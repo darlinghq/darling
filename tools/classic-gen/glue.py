@@ -376,8 +376,11 @@ class Glue:
 
     def row(self, t, fn, mask, own):
         sel = self.selector_of(t) if t["disp"] else (0, 0, 0)
-        return '\t{"%s", 0x%04X, 0x%04X, %s, %d, %d, %d, 0x%XU, 0x%XU},' % (
-            t["name"], t["word"], mask, fn, own, sel[0], sel[2], sel[1], (t["sel"] & sel[1]) if sel[0] else 0)
+        screen = self.hints.get(t["name"], {}).get("screen")
+        if screen not in (None, "none"):
+            raise GlueError("%s: screen=%s: the only value is none" % (t["name"], screen))
+        return '\t{"%s", 0x%04X, 0x%04X, %s, %d, %d, %d, 0x%XU, 0x%XU, %d},' % (
+            t["name"], t["word"], mask, fn, own, sel[0], sel[2], sel[1], (t["sel"] & sel[1]) if sel[0] else 0, screen == "none")
 
     def callback(self, trap, upp):
         """Registers the procedure pointer type upp (a Multiversal funptr) for emit_callbacks: the native signature, how each argument
