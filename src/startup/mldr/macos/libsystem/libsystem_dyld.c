@@ -99,12 +99,15 @@ static void cxa_finalize_ranges(const struct range r[], int n)
 
 #ifndef LS_UNIT_TEST
 extern void __stdio_exit(void); // flushes every open FILE, after the handlers as C requires
+extern void libsystem_tlv_run_dtors(void);
 #else
 #define __stdio_exit() ((void)0)
+#define libsystem_tlv_run_dtors() ((void)0)
 #endif
 
 void exit(int status)
 {
+	libsystem_tlv_run_dtors();
 	run_handlers(match_all, 0);
 	__stdio_exit();
 	_exit(status);

@@ -44,11 +44,18 @@ check_all() { # root: nonzero on the first failed check
 	cmp -s "$D/ours.out" "$D/ref.out" || { echo "differs from the host:"; diff "$D/ref.out" "$D/ours.out" | head -10; return 1; }
 	! grep -q "NO" "$D/ours.out" && [ "$(grep -c . "$D/ours.out")" -ge 10 ] || { echo "reports a failure:"; cat "$D/ours.out"; return 1; }
 	run_ours "$root" /app/lib regs; [ "$rc" = 0 ] && [ "$(cat "$D/ours.out")" = "registers changed by the thunk: 0" ] || { echo "thunk registers: $(cat "$D/ours.out") rc=$rc"; return 1; }
+	local m ro want
+	want="$(printf 'dtors registered\ntlv dtor 2\ntlv dtor 1\natexit 2\natexit 1')"
+	for m in dtor dtor-exit; do
+		run_ours "$root" /app/lib "$m"; ro=$rc; run_ref "$REF/lib" "$m"
+		[ "$ro" = "$rc" ] && [ "$(cat "$D/ours.out")" = "$want" ] && cmp -s "$D/ours.out" "$D/ref.out" || { echo "$m: rc ours=$ro host=$rc, ours: $(tr '\n' '|' < "$D/ours.out")"; return 1; }
+	done
 	return 0
 }
 echo "== differential: ours against the host"
 check_all "$R" || die "the differential run"
 echo "ok: __thread variables (initialised, zero filled, array, a rebased pointer in the template) in the program, in a linked dylib and in a dlopen'ed dylib: identical stdout to the host"
+echo "ok: _tlv_atexit destructors run newest first before the atexit handlers, on main's return (status 4) and on exit(3): same stdout and status as the host"
 echo "ok: the thunk preserves x1-x15, x17 and q0-q7, q16-q31 (sentinel check, ours only)"
 
 echo "== mutation probes (each breaks one piece of the TLV runtime and the suite must notice)"
@@ -74,6 +81,9 @@ mutate init_tail_lost libsystem_tlv.c 's/im->init = e.init_end > e.lo ? e.init_e
 mutate key_shared libsystem_tlv.c 's/d\[n\].key = key;/d[n].key = 0;/'
 mutate hook_not_registered libsystem_tlv.c 's/^__attribute__((visibility("hidden"))) void libsystem_tlv_init(void) { .*/__attribute__((visibility("hidden"))) void libsystem_tlv_init(void) {}/'
 mutate third_image_skipped libsystem_tlv.c 's/^\tif (nimages == MAX_IMAGES)/\tif (nimages >= 2) return;\n&/'
+mutate dtors_fifo libsystem_tlv.c 's/d->fn = fn; d->arg = arg; d->next = dtors;/d->fn = fn; d->arg = arg; d->next = 0; { struct dtor **q = \&dtors; while (*q) q = \&(*q)->next; *q = d; return; }/'
+mutate dtors_not_run libsystem_dyld.c '/^\tlibsystem_tlv_run_dtors();$/d'
+mutate dtors_after_atexit libsystem_dyld.c 's/^\tlibsystem_tlv_run_dtors();$/\t(void)0;/;s/^\t__stdio_exit();$/\tlibsystem_tlv_run_dtors();\n&/'
 mutate thunk_not_installed libsystem_tlv.c 's/d\[n\].thunk = (void (\*)(void \*))tlv_get_addr;/d[n].thunk = d[n].thunk;/'
 mutate thunk_q0_clobbered libsystem_tlv.s '/ldp q0, q1, \[sp, #160\]/d'
 mutate thunk_q31_clobbered libsystem_tlv.s 's/ldp q30, q31, \[sp, #512\]/ldr q30, [sp, #512]\

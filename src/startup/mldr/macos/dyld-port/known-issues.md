@@ -112,5 +112,5 @@ defaults and the host libSystem are the D0 reference (stdout, stderr and exit st
 - **Thread-local variables** (`libsystem_tlv.c`, `libsystem_tlv.s`): one storage block per image with `__thread_vars`, allocated on first use, so exactly one thread
   (the main one) is supported; a second thread would share it. At most 32 images may carry them (the process stops with a message past that). Sections aligned
   beyond 16 bytes stop the process. Descriptors are rewritten when dyld reports the image, so a variable touched by an initialiser that runs before libSystem's own
-  (none can: libSystem initialises first) would stop with `used before its image was registered`. `_tlv_atexit` (C++ `thread_local` destructors) does not exist,
-  nothing runs a variable's destructor, and dyld never unloads an image that has thread-local variables (a dlclose keeps them usable, as on the host).
+  (none can: libSystem initialises first) would stop with `used before its image was registered`. `_tlv_atexit` destructors run at `exit` (the only thread's exit), newest first, before the atexit handlers as on the host; a C++ runtime
+  that registers them per variable has not been tried (no C++ guest yet). dyld never unloads an image that has thread-local variables (a dlclose keeps them usable, as on the host).

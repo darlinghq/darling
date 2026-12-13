@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Thread-local variables: initialised, zero filled, arrays, a rebased pointer, a dylib's variables, a dlopen'ed dylib's variables.
- * Usage: tlv_main LIBDIR [regs]. ours and the host run the same file; "regs" is ours only (the host's thunk promises less). */
+ * Usage: tlv_main LIBDIR [regs|dtor|dtor-exit]. ours and the host run the same file; "regs" is ours only (the host's thunk promises less). */
 #include <dlfcn.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #define P(...) (printf(__VA_ARGS__), fflush(stdout))
 #define YN(x) ((x) ? "yes" : "NO")
 static int g_plain = 1234;
@@ -19,10 +20,22 @@ extern __thread short l_arr[40];
 extern int l_get(void), l_last(void), *l_addr(void);
 extern void l_set(int);
 extern int regs_check(void);
+extern void _tlv_atexit(void (*)(void *), void *);
+static void say(const char *s) { write(1, s, strlen(s)); }
+static void d1(void *p) { say("tlv dtor 1\n"); }
+static void d2(void *p) { say("tlv dtor 2\n"); }
+static void h1(void) { say("atexit 1\n"); }
+static void h2(void) { say("atexit 2\n"); }
 static int disjoint(void *a, size_t na, void *b, size_t nb) { return (char *)a + na <= (char *)b || (char *)b + nb <= (char *)a; }
 int main(int argc, char **argv)
 {
 	for (size_t n = 16; n <= 4096; n += 16) { volatile char *volatile x = malloc(n); for (size_t i = 0; i < n; i++) x[i] = (char)0xAA; free((void *)x); } /* so a block that must be zeroed is not fresh memory */
+	if (argc > 2 && !strncmp(argv[2], "dtor", 4)) { /* _tlv_atexit destructors run newest first, before the atexit handlers, on return and on exit */
+		atexit(h1); _tlv_atexit(d1, &t_init); atexit(h2); _tlv_atexit(d2, &t_zero);
+		P("dtors registered\n");
+		if (!strcmp(argv[2], "dtor-exit")) exit(3);
+		return 4;
+	}
 	if (argc > 2) { int n = regs_check(); P("registers changed by the thunk: %d\n", n); return n != 0; }
 	P("exe: init %d zero %d buf %s big0 %ld big299 %ld gp %d\n", t_init, t_zero, t_buf, t_big[0], t_big[299], *t_gp);
 	t_init = 43; t_zero = -1; t_buf[1] = 'E'; t_big[299] = 77;

@@ -582,4 +582,4 @@ sources at the pinned SHA only for the interface facts below. Nothing in `dyld-p
   words {thunk, key, offset}, the thunk is called with the descriptor in x0 and returns the address in x0, and `__thread_data` is followed
   by `__thread_bss`. That the offset is relative to the start of that template, and that the compiler's call preserves every register but
   x0, were established by black-box runs against the host (`tlv.sh`), not by reading Apple code. Our design rewrites each descriptor at
-  image load (thunk to our `tlv_get_addr`, key to an image index) and allocates one block per image on first use with `malloc`.
+  image load (thunk to our `tlv_get_addr`, key to an image index) and allocates one block per image on first use with `malloc`. `_tlv_atexit` is our own list, run first by `exit`; its order against the atexit handlers (newest first, before them) was read off the host by a probe program.

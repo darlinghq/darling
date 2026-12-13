@@ -8,6 +8,7 @@ typedef unsigned int u32;
 struct mach_header;
 
 extern void *malloc(size_t);
+extern void free(void *);
 extern void *memcpy(void *, const void *, size_t);
 extern void *memset(void *, int, size_t);
 extern long write(int, const void *, size_t);
@@ -98,3 +99,25 @@ void *tlv_resolve(struct desc *d)
 void _tlv_bootstrap(void) { die("libSystem: thread-local variable used before its image was registered\n"); }
 
 __attribute__((visibility("hidden"))) void libsystem_tlv_init(void) { _dyld_register_func_for_add_image(tlv_added); }
+
+// Destructors registered by _tlv_atexit run newest first when the (only) thread exits, before the atexit handlers.
+struct dtor { void (*fn)(void *); void *arg; struct dtor *next; };
+static struct dtor *dtors;
+
+void _tlv_atexit(void (*fn)(void *), void *arg)
+{
+	struct dtor *d = malloc(sizeof *d);
+	if (!d) die("libSystem: out of memory for a thread-local destructor\n");
+	d->fn = fn; d->arg = arg; d->next = dtors;
+	dtors = d;
+}
+
+__attribute__((visibility("hidden"))) void libsystem_tlv_run_dtors(void)
+{
+	while (dtors) {
+		struct dtor *d = dtors;
+		dtors = d->next;
+		d->fn(d->arg);
+		free(d);
+	}
+}
