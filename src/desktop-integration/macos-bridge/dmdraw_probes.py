@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""Mutation probes for dmdraw.h: each edit, made in a scratch copy, must make dmdraw_test fail or time out.
+Usage (python3 -I): dmdraw_probes.py SRC_DIR OUT_DIR. Nothing in SRC_DIR is changed."""
+import os
+import shutil
+import subprocess
+import sys
+
+MUTANTS = [
+    ("circle-body-removed", "\t\tdm_span(f, cx, cy + y, x, argb);\n", "\t\t(void)0;\n"),
+    ("circle-centre-row-twice", "\t\tif (y) dm_span(f, cx, cy - y, x, argb);", "\t\tdm_span(f, cx, cy - y, x, argb);"),
+    ("line-dx-plus-one", "int32_t dx = x1 > x0 ? x1 - x0 : x0 - x1,", "int32_t dx = x1 > x0 ? x1 - x0 + 1 : x0 - x1,"),
+    ("blend-no-rounding", "(d >> sh) & 255u) * inv + 127u)", "(d >> sh) & 255u) * inv + 0u)"),
+    ("blend-no-clamp", "(c > 255u ? 255u : c)", "c"),
+    ("clip-y-missing", "if ((uint32_t)x >= f->w || (uint32_t)y >= f->h) return;", "if ((uint32_t)x >= f->w) return;"),
+    ("outline-corner-twice", "if (h > 2) {\n\t\tdm_rect(f, x, y + 1, 1, h - 2, argb);", "if (h > 2) {\n\t\tdm_rect(f, x, y, 1, h, argb);"),
+]
+
+
+def main():
+    src, out = sys.argv[1:3]
+    header = open(os.path.join(src, "dmdraw.h")).read()
+    survived = 0
+    for name, old, new in MUTANTS:
+        if header.count(old) != 1:
+            sys.exit("stale probe %s: pattern occurs %d times" % (name, header.count(old)))
+        d = os.path.join(out, name)
+        os.makedirs(d, exist_ok=True)
+        open(os.path.join(d, "dmdraw.h"), "w").write(header.replace(old, new))
+        shutil.copy(os.path.join(src, "dmdraw_test.c"), d)
+        cc = ["clang", "-O1", "-Wall", "-Wextra", "-fsanitize=address,undefined", "dmdraw_test.c", "-o", "t"]
+        if subprocess.run(cc, cwd=d).returncode != 0:
+            sys.exit("mutant %s does not build" % name)
+        r = subprocess.run(["./t"], cwd=d, capture_output=True)
+        if r.returncode == 0:
+            print("  SURVIVED: " + name)
+            survived += 1
+        else:
+            print("  killed: " + name)
+    sys.exit(1 if survived else 0)
+
+
+main()
