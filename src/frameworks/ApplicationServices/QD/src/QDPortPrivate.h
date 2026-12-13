@@ -239,6 +239,7 @@ QD_HIDDEN CTabHandle QDCopyColorTable(CTabHandle source);
 // Test: tests/src/qd_hidden_pen.c
 static inline Boolean QDStdDrawingHidden(const struct QDPort *p) { return p->penVis < 0; }
 GDHandle GetMainDevice(void);
+void QDWindowPortsTakeScreenWrites(const char *screen, const char *before, size_t screenRowBytes, size_t depth, int left, int top, int right, int bottom);
 void SetCPixel(short h, short v, const RGBColor *c);
 void CopyBits(const BitMap *srcBits, const BitMap *dstBits, const Rect *srcRect, const Rect *dstRect,
 		short mode, RgnHandle maskRgn);

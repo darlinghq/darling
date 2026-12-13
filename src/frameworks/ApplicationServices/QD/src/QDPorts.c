@@ -524,8 +524,30 @@ void QDFlushPortBuffer(CGrafPtr port, RgnHandle region) {
 // so only the applications of the classic launcher (_QDSetWindowPortsOnScreen) get the display's memory.
 static Boolean gWindowPortsOnScreen;
 
+// What a program of that era wrote straight into the screen's memory (CGDisplayBaseAddress) shows over its windows: on a Mac the
+// windows' pixels were in that memory, so a pixel written there replaced the window's own at that position until the window drew there
+// again (an update, or QuickDraw drawing into the window). The windows here keep their pixels in buffers of their own, so the pixels
+// written to the screen's memory are copied into the buffer of each window port they fall in, which draws them with the rest of
+// the window's pixels from the next flush. CoreGraphics tells which part of the display changed, with the screen's memory as it was
+// before, so that only the pixels that changed are copied (the window's own drawing between them stays); the ports that do not have
+// the pixel size of the display are left as they are.
+extern CGError _CGSDisplaySetFramebufferDamageHandler(CGDirectDisplayID display,
+		void (*handler)(CGDirectDisplayID display, CGRect damage, const void *before, size_t beforeRowBytes));
+
+static void screenWritesDamage(CGDirectDisplayID display, CGRect damage, const void *before, size_t beforeRowBytes) {
+	const char *screen = CGDisplayBaseAddress(display);
+	size_t screenRowBytes = CGDisplayBytesPerRow(display), depth = CGDisplayBitsPerPixel(display);
+
+	if (screen == NULL || screenRowBytes == 0 || depth == 0 || !gWindowPortsOnScreen)
+		return;
+	QDWindowPortsTakeScreenWrites(screen, before, screenRowBytes, depth, (int) damage.origin.x, (int) damage.origin.y,
+		(int) (damage.origin.x + damage.size.width), (int) (damage.origin.y + damage.size.height));
+}
+
 void _QDSetWindowPortsOnScreen(Boolean on) {
 	gWindowPortsOnScreen = on;
+	if (on)
+		_CGSDisplaySetFramebufferDamageHandler(CGMainDisplayID(), screenWritesDamage);
 }
 
 // A program of Mac OS before Color QuickDraw, or one that makes its windows with NewWindow rather than NewCWindow, reads the port of
