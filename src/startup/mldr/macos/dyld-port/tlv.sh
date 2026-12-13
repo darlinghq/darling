@@ -29,11 +29,23 @@ clang -arch arm64 -O1 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES
 	"$HERE/tlv_main.c" "$HERE/tlv_regs.s" "$R/app/lib/libTL.dylib" -o "$R/app/tlv_main"
 clang -arch arm64 -O1 -Wall "$HERE/tlv_main.c" "$HERE/tlv_regs.s" "$REF/lib/libTL.dylib" -o "$REF/tlv_main"
 sign "$R/app/lib/libTL.dylib" "$R/app/lib/libTD.dylib" "$R/app/tlv_main" "$REF/lib/libTL.dylib" "$REF/lib/libTD.dylib" "$REF/tlv_main"
+# edge guests (ours only): a template one byte past a heap class, a 32-aligned variable, and 32 / 33 dlopen'ed dylibs that carry variables
+for g in tlv_edge tlv_align; do
+	clang -arch arm64 -O1 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$LS" -lSystem "$HERE/$g.c" -o "$R/app/$g"
+	sign "$R/app/$g"
+done
+for i in $(seq 0 32); do
+	clang "${OLCF[@]}" -dynamiclib -Wl,-no_fixup_chains -Wl,-not_for_dyld_shared_cache -install_name "/app/lib/libM$i.dylib" -DFN=m_get_$i -DVAL=$((i + 1)) -L"$LS" -lSystem "$HERE/tlv_many_lib.c" -o "$R/app/lib/libM$i.dylib"
+	sign "$R/app/lib/libM$i.dylib"
+done
+clang -arch arm64 -O1 -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$LS" -lSystem "$HERE/tlv_many.c" -o "$R/app/tlv_many"
+sign "$R/app/tlv_many"
 otool -l "$R/app/tlv_main" | grep -q "S_THREAD_LOCAL_VARIABLES\|sectname __thread_vars" || { echo "FAIL: the guest has no thread-local variables"; exit 1; }
 echo "ok: built the private root (libSystem, libTL, libTD, tlv_main with __thread_vars) and the host reference from the same sources"
 
 rc=0
 run_ours() { local root="$1"; shift; rc=0; (cd "$D/work" && limit env -i "$T/launch" --root "$root" "$T/dyld" "$root/app/tlv_main" "$@" < /dev/null > "$D/ours.out" 2> "$D/ours.err") || rc=$?; }
+run_ours_prog() { local root="$1" prog="$2"; shift 2; rc=0; (cd "$D/work" && limit env -i "$T/launch" --root "$root" "$T/dyld" "$root/app/$prog" "$@" < /dev/null > "$D/ours.out" 2> "$D/ours.err") || rc=$?; }
 run_ref() { rc=0; (cd "$D/work" && limit env -i "$REF/tlv_main" "$@" < /dev/null > "$D/ref.out" 2> "$D/ref.err") || rc=$?; }
 die() { echo "FAIL: $*"; echo "--- rc=$rc"; cat "$D/ours.out" "$D/ours.err"; exit 1; }
 
@@ -50,12 +62,22 @@ check_all() { # root: nonzero on the first failed check
 		run_ours "$root" /app/lib "$m"; ro=$rc; run_ref "$REF/lib" "$m"
 		[ "$ro" = "$rc" ] && [ "$(cat "$D/ours.out")" = "$want" ] && cmp -s "$D/ours.out" "$D/ref.out" || { echo "$m: rc ours=$ro host=$rc, ours: $(tr '\n' '|' < "$D/ours.out")"; return 1; }
 	done
+	run_ours "$root" /app/lib; run_edge "$root" || return 1
+	return 0
+}
+run_edge() { # ours-only guests; each run leaves its output in $D/ours.*
+	local root="$1"
+	run_ours_prog "$root" tlv_edge; [ "$rc" = 0 ] && [ "$(cat "$D/ours.out")" = "storage holds the template: yes" ] || { echo "tlv_edge: rc=$rc $(cat "$D/ours.out")"; return 1; }
+	run_ours_prog "$root" tlv_align; [ "$rc" = 73 ] && grep -q "aligned beyond 16" "$D/ours.err" || { echo "tlv_align: rc=$rc $(head -c 200 "$D/ours.err")"; return 1; }
+	run_ours_prog "$root" tlv_many 32; [ "$rc" = 0 ] && [ "$(cat "$D/ours.out")" = "sum 528" ] || { echo "many32: rc=$rc $(cat "$D/ours.out") $(head -c 200 "$D/ours.err")"; return 1; }
+	run_ours_prog "$root" tlv_many 33; [ "$rc" = 73 ] && grep -q "too many images" "$D/ours.err" || { echo "many33: rc=$rc $(head -c 200 "$D/ours.err")"; return 1; }
 	return 0
 }
 echo "== differential: ours against the host"
 check_all "$R" || die "the differential run"
 echo "ok: __thread variables (initialised, zero filled, array, a rebased pointer in the template) in the program, in a linked dylib and in a dlopen'ed dylib: identical stdout to the host"
 echo "ok: _tlv_atexit destructors run newest first before the atexit handlers, on main's return (status 4) and on exit(3): same stdout and status as the host"
+echo "ok: fail-loud limits: the block holds a template one byte past a heap class, a 32-aligned variable stops the process (73), 32 images with variables work (sum 528) and the 33rd stops it (73)"
 echo "ok: the thunk preserves x1-x17 (x16, x17 are scratch in the platform ABI; ours keeps them anyway) and all 128 bits of v0-v31 (sentinel check, ours only)"
 
 echo "== mutation probes (each breaks one piece of the TLV runtime and the suite must notice)"
@@ -91,6 +113,11 @@ mutate thunk_q31_clobbered libsystem_tlv.s 's/ldp q30, q31, \[sp, #512\]/ldr q30
 mutate thunk_x8_clobbered libsystem_tlv.s 's/ldp x7, x8, \[sp, #64\]/ldr x7, [sp, #64]\
 \tmov x8, #0/'
 mutate thunk_x17_clobbered libsystem_tlv.s 's/ldr x17, \[sp, #144\]/mov x17, #0/'
+mutate block_undersized libsystem_tlv.c 's/malloc(im->total ? im->total : 1)/malloc(im->total - 8)/'
+mutate align_check_lax libsystem_tlv.c 's/s->align > 4/s->align > 5/'
+mutate image_limit_33 libsystem_tlv.c 's/MAX_IMAGES = 32/MAX_IMAGES = 33/'
+mutate image_limit_31 libsystem_tlv.c 's/MAX_IMAGES = 32/MAX_IMAGES = 31/'
+mutate image_limit_unchecked libsystem_tlv.c 's/if (nimages == MAX_IMAGES) die(.*/(void)0;/'
 mutate thunk_x16_clobbered libsystem_tlv.s 's/ldp x15, x16, \[sp, #128\]/ldr x15, [sp, #128]\
 \tmov x16, #0/'
 mutate thunk_v8_clobbered libsystem_tlv.s 's/ldp q8, q9, \[sp, #544\]/movi v8.16b, #0\
