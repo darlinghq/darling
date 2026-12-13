@@ -21,6 +21,13 @@ main:
 	move.w LM_PaintWhite,G_RECORD + R_PAINTWHITE(a5)
 	move.l LM_MouseMask,G_RECORD + R_MASK(a5)
 	move.l LM_MouseOffset,G_RECORD + R_OFFSET(a5)
+	move.l LM_Lo3Bytes,G_RECORD + R_LO3(a5)
+	| the stripping idiom of 68k code of the era: with the ROM85 test passed, the address is ANDed with Lo3Bytes
+	move.l #0x80123456,d0
+	btst #6,LM_ROM85
+	beq 3f
+	and.l LM_Lo3Bytes,d0
+3:	move.l d0,G_RECORD + R_STRIP(a5)
 	move.l LM_AppParmHandle,a0
 	move.l a0,G_RECORD + R_APH(a5)
 	move.l a0,d0

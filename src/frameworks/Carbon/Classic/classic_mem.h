@@ -164,6 +164,7 @@ int32_t classic_CompactMemSys(int32_t needed);
 void classic_PurgeMem(int32_t needed);
 void classic_PurgeMemSys(int32_t needed);
 uint32_t classic_StripAddress(uint32_t address);
+uint32_t classic_mem_addr_mask(void);
 /* The traps of the Memory Manager Utilities, which have their arguments in registers (Inside Macintosh: Memory, "Memory Manager Utilities"):
    HandToHand (A0 the handle; on return A0 is a new handle with a copy of its bytes), PtrToHand (A0 the pointer, D0 the size; A0 the new
    handle), PtrToXHand (A0 the pointer, A1 a handle that is resized to D0 bytes and receives them), HandAndHand (A0 a handle whose bytes are

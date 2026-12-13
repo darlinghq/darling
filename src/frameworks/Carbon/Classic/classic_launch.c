@@ -92,14 +92,14 @@ static void place_screen_block(const struct classic_host *ch, const struct cfm_h
    up the application's partition (a window that fills a large display does that at once, and the program then finds no room to load its
    next code segment). The room is a few displays of 1 bit, and at least 1 MiB; when that much address space is not left, the records
    take their room from the zone as before. */
-static void place_record_region(const struct classic_host *ch, struct classic_mem *mem, const struct cfm_host *host)
+static void place_record_region(const struct classic_host *ch, struct classic_mem *mem, const struct cfm_host *host, uint64_t limit)
 {
 	struct classic_region region;
 	struct classic_error e = { 0 };
 	uint64_t block = display_block_length(host, NULL), want = CLASSIC_RECORD_REGION_MIN + CLASSIC_RECORD_REGION_DISPLAYS * block;
 
-	if (want > UINT32_MAX || classic_map(ch, 1ull << 24, (uint32_t)want, &region, &e)) {
-		if (want <= CLASSIC_RECORD_REGION_MIN || classic_map(ch, 1ull << 24, CLASSIC_RECORD_REGION_MIN, &region, &e))
+	if (want > UINT32_MAX || classic_map(ch, limit, (uint32_t)want, &region, &e)) {
+		if (want <= CLASSIC_RECORD_REGION_MIN || classic_map(ch, limit, CLASSIC_RECORD_REGION_MIN, &region, &e))
 			return;
 	}
 	classic_mem_record_region(mem, region.address, region.length);
@@ -401,7 +401,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	l->opened_res_ref = cur_ref != guard.prev_ref ? cur_ref : -1;
 	classic_mem_install(&l->mem);
 	/* the records the frameworks make for the program (windows, ports, pixels, region handles) are in the zone as well */
-	if (l->mem.zone && l->img.addr24 && host->find_routine) {
+	if (l->mem.zone && host->find_routine) {
 		struct classic_record_heap heap;
 		void (*set_heap)(const struct classic_record_heap *) = (void (*)(const struct classic_record_heap *))
 			host->find_routine(host->ctx, "_MemorySetRecordHeap");
@@ -413,10 +413,11 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	}
 	/* the classic screen, if the application gets it, is the display from now on: before the 24-bit screen block is sized */
 	classic_screen_choose(path, file, host, name, l->img.lowmem.host);
-	if (l->img.addr24) {
+	if (l->img.addr24)
 		place_screen_block(&ch, host);
-		place_record_region(&ch, &l->mem, host);
-	} else if (host->find_routine)
+	if (l->mem.zone)  /* the records are below 16 MiB for 24-bit addressing, below 2 GiB for 32-bit like the zone */
+		place_record_region(&ch, &l->mem, host, l->img.addr24 ? 1ull << 24 : CLASSIC_RAM_LIMIT);
+	if (!l->img.addr24 && host->find_routine)
 		cfm_host_window_ports_on_screen(host);
 	/* Get1Resource probes for absent optional resources (cfrg 0, SIZE 0, SIZE 1) leave ResError at resNotFound (-192);
 	   clear MemErr and ResErr so the guest enters CODE 1 with noErr. */
