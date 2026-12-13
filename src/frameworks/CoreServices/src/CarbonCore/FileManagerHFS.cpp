@@ -73,8 +73,20 @@ static std::string pascalToString(ConstStr255Param name)
 	return name ? std::string((const char*) name + 1, name[0]) : std::string();
 }
 
-static bool stringToPascal(const std::string& s, StringPtr out)
+// The characters of a name that the two sides of the File Manager swap: the Carbon File Manager's name "a/b" is the BSD name
+// "a:b" (the colon separates the names of an HFS path, so a name cannot have one, and the slash cannot be in a BSD name). A
+// name that a call is given has the slash made a colon; a name that is given back has the colon made a slash.
+static std::string bsdNameOfHFSName(std::string name)
 {
+	std::replace(name.begin(), name.end(), '/', ':');
+	return name;
+}
+
+static bool stringToPascal(const std::string& s0, StringPtr out)
+{
+	std::string s = s0;
+
+	std::replace(s.begin(), s.end(), ':', '/');
 	if (s.size() > 255)
 		return false;
 	out[0] = (unsigned char) s.size();
@@ -144,7 +156,7 @@ OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& 
 	{
 		if (err != noErr)
 			return err;
-		out = normalizePath(base + "/" + n);
+		out = normalizePath(base + "/" + bsdNameOfHFSName(n));
 		return noErr;
 	}
 
@@ -181,7 +193,7 @@ OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& 
 			}
 		}
 		else
-			current = normalizePath(current + "/" + component);
+			current = normalizePath(current + "/" + bsdNameOfHFSName(component));
 		if (next == std::string::npos)
 			break;
 		pos = next;
