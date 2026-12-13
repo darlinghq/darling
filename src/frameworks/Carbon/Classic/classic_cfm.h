@@ -42,7 +42,7 @@ struct classic_cfm {
 	size_t registered_count, registered_capacity;
 	cfm_rd_read read;   /* guest memory, for the A5 word of a vector */
 	void *read_ctx;
-	char load_error[200];   /* why the last load that the hook refused was refused */
+	char load_error[200];   /* why the last GetMemFragment failed that had a reason to give: the hook's, or what preparing the container said (an import is named) */
 };
 
 /* Nonzero on success. host must stay valid until classic_cfm_destroy. read reads guest memory (the sections the host maps).
@@ -61,7 +61,9 @@ unsigned classic_cfm_nargs(unsigned selector);
 /* The connection a ConnectionID stands for, NULL for 0 and for one that was never given */
 struct cfm_connection *classic_cfm_connection(const struct classic_cfm *c, uint32_t id);
 
-/* Serves the call whose return address is at the guest address sp. Returns 1 when it did: the result is in the frame's slot and
+/* Refused (with a message) while a fragment's initialization or termination routine runs, on any thread: the table's lock is held across init,
+   so a call from inside it would never return (GUESS C99).
+   Serves the call whose return address is at the guest address sp. Returns 1 when it did: the result is in the frame's slot and
    *pop is the bytes above the return address that the trap removes (the selector and the parameters). Returns 0 and writes a
    sentence to why (at most cap bytes) for a selector that is not served, with nothing changed: the run ends with it. */
 int classic_cfm_serve(struct classic_cfm *c, const struct classic_glue_env *env, uint32_t sp, uint32_t *pop, char *why, size_t cap);

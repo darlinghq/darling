@@ -13,6 +13,7 @@
 #define CFM_FRAGMENTS_H
 
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -73,10 +74,19 @@ struct cfm_fragments {
 	   and no released. released: the fragment's last use ended, or its initialization routine failed after loaded succeeded; it runs
 	   after the termination routine (which can still use what loaded set up) and before the fragment is freed, with the connection
 	   already out of the table. Fragments still open at cfm_fragments_destroy get no released. */
+	/* How many initialization and termination routines run, on any thread (term runs unlocked, so they can overlap): busy is above 0
+	   (cfm_fragments_busy). A front end that is entered by such a
+	   routine's own call must refuse it, since the table's lock is held across init and the call would never return. */
+	atomic_int in_routine;
+	/* The sentence for why the last container was refused by preparing it (an import named, a section that does not fit), "" for none */
+	char last_error[200];
 	void *hook_ctx;
 	int (*loaded)(void *hook_ctx, const struct cfm_fragment *fragment);
 	void (*released)(void *hook_ctx, const struct cfm_fragment *fragment);
 };
+
+/* Nonzero while an initialization or termination routine of a fragment runs, on any thread */
+int cfm_fragments_busy(const struct cfm_fragments *f);
 
 /* Nonzero on success. host must stay valid until cfm_fragments_destroy. */
 int cfm_fragments_init(struct cfm_fragments *f, const struct cfm_host *host);

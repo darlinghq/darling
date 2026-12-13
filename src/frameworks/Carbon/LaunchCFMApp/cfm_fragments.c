@@ -25,6 +25,11 @@ int cfm_fragments_init(struct cfm_fragments *f, const struct cfm_host *host)
 	return 1;
 }
 
+int cfm_fragments_busy(const struct cfm_fragments *f)
+{
+	return atomic_load((atomic_int *)&f->in_routine) > 0;
+}
+
 void cfm_fragments_destroy(struct cfm_fragments *f)
 {
 	size_t i, j;
@@ -271,6 +276,7 @@ int16_t cfm_get_mem_fragment(struct cfm_fragments *f, const uint8_t *memory, uin
 	if (options != CFM_LOAD_REFERENCE && options != CFM_LOAD_FIND && options != CFM_LOAD_PRIVATE)
 		return CFM_FRAG_PARAM;
 	pthread_mutex_lock(&f->lock);
+	f->last_error[0] = 0;
 	if (options != CFM_LOAD_PRIVATE && name[0] != 0)
 		for (i = 0; i < f->count && c == NULL; i++)
 			if (f->connections[i]->fragment != NULL && !f->connections[i]->private_copy && strcmp(f->connections[i]->library, name) == 0)
@@ -295,6 +301,7 @@ int16_t cfm_get_mem_fragment(struct cfm_fragments *f, const uint8_t *memory, uin
 	}
 	memcpy(container, memory, length);
 	if (cfm_prepare_library(container, length, host, frag, &err) != CFM_OK) {
+		cfm_error_message(&err, f->last_error, sizeof f->last_error);
 		free(frag);
 		/* an import that is not found is the library or the symbol that is missing (cfragNoLibraryErr, cfragNoSymbolErr: Mac OS Runtime
 		   Architectures, "Code Fragment Manager Reference"); a container libpef refuses is a format error */
@@ -325,7 +332,9 @@ int16_t cfm_get_mem_fragment(struct cfm_fragments *f, const uint8_t *memory, uin
 		int code;
 
 		cfm_init_block_fill(block, block_at, container_at, length, name);
+		atomic_fetch_add(&f->in_routine, 1);
 		code = cfm_init_error(host->call(host->ctx, frag->entries.init.address, block_at));
+		atomic_fetch_sub(&f->in_routine, 1);
 		if (code != 0) {
 			/* out of the table and the lock let go before the hook, as on the close path */
 			f->count--;
@@ -369,8 +378,11 @@ int16_t cfm_close_connection(struct cfm_fragments *f, struct cfm_connection *con
 	if (gone == NULL)
 		return result;
 	/* out of the table, so nobody finds it; the termination routine and the hook still see its fragment */
-	if (gone->term != 0)
+	if (gone->term != 0) {
+		atomic_fetch_add(&f->in_routine, 1);
 		host->call(host->ctx, gone->term, 0);
+		atomic_fetch_sub(&f->in_routine, 1);
+	}
 	if (f->released != NULL)
 		f->released(f->hook_ctx, gone->fragment);
 	cfm_fragment_free(gone->fragment);

@@ -32,7 +32,7 @@ static int fake_open(void *ctx, const char *path)
 	return 1;
 }
 
-#define REGIONS 64
+#define REGIONS 512
 #define REGION_AT 0x10000000u
 
 /* the regions of the host's map: real memory at fake guest addresses, so a symbol's address can be read back */
@@ -140,11 +140,27 @@ static struct {
 static uint32_t init_result;
 static int corrupt_vectors;   /* a routine overwrites the vector it was called through, as a program may */
 static struct classic_cfm *the_cfm;
-static uint32_t term_probe_id;   /* when set, a term routine's call also runs FindSymbol "sub3" through this ID, at its own frame */
-static int term_probe_result = 0x7FFF;
+static uint32_t term_probe_id;   /* when set, a term routine's call also calls the API at a frame of its own: all of it must be refused */
+static int init_probe;           /* the same for an initialization routine */
+static int term_probe_result, probe_refused[3];
+static unsigned probe_runs;
 
 #define PROBE_SP 0x19000u
 #define PROBE_NAME 0x19100u
+
+/* a call of the API from inside a routine of a fragment, at a frame of its own: whether it was refused (the run would end) */
+static int nested_refused(unsigned selector, const uint32_t *a, unsigned n)
+{
+	uint32_t pop;
+	char why[200];
+	unsigned i;
+
+	classic_put32(mem + PROBE_SP, 0);
+	classic_put16(mem + PROBE_SP + 4, (uint16_t)selector);
+	for (i = 0; i < n; i++)
+		classic_put32(mem + PROBE_SP + 6 + 4 * (n - 1 - i), a[i]);
+	return !classic_cfm_serve(the_cfm, &env, PROBE_SP, &pop, why, sizeof why) && strstr(why, "not reentrant") != NULL;
+}
 
 static uint32_t host_call(void *ctx, uint32_t tvect, uint32_t arg)
 {
@@ -159,20 +175,18 @@ static uint32_t host_call(void *ctx, uint32_t tvect, uint32_t arg)
 		write_guest32(tvect, 0x20);        /* the vector now names code that is in no section ... */
 		write_guest32(tvect + 4, 0x30);    /* ... and another A5 */
 	}
-	if (arg == 0 && term_probe_id != 0) {
-		uint32_t pop;
-		char why[64];
+	if ((arg == 0 && term_probe_id != 0) || (arg != 0 && init_probe)) {
+		const uint32_t get_shared_args[6] = { NAME_AT, M68K, CFM_LOAD_REFERENCE, CID_AT, 0, 0 };
+		const uint32_t find_args[4] = { term_probe_id, PROBE_NAME, 0, 0 };
+		const uint32_t get_mem_args[7] = { 0x12000u, 64, 0, CFM_LOAD_REFERENCE, 0, 0, 0 };
 
-		classic_put32(mem + PROBE_SP, 0);
-		classic_put16(mem + PROBE_SP + 4, 5);
-		classic_put32(mem + PROBE_SP + 6, 0);          /* *class */
-		classic_put32(mem + PROBE_SP + 10, 0);         /* *address */
-		classic_put32(mem + PROBE_SP + 14, PROBE_NAME);
-		classic_put32(mem + PROBE_SP + 18, term_probe_id);
 		mem[PROBE_NAME] = 4;
 		memcpy(mem + PROBE_NAME + 1, "sub3", 4);
-		term_probe_result = classic_cfm_serve(the_cfm, &env, PROBE_SP, &pop, why, sizeof why)
-			? (int16_t)classic_get16(mem + PROBE_SP + 22) : 0x10000;
+		probe_refused[0] = nested_refused(1, get_shared_args, 6);
+		probe_refused[1] = nested_refused(5, find_args, 4);
+		probe_refused[2] = nested_refused(3, get_mem_args, 7);
+		term_probe_result = probe_refused[0] && probe_refused[1] && probe_refused[2];
+		probe_runs++;
 	}
 	return arg != 0 ? init_result : 0;
 }
@@ -361,6 +375,140 @@ static void check_fragment(struct classic_cfm *c, uint32_t table_id)
 		&& classic_cfm_connection(c, table_id) != NULL);
 }
 
+#define CONT_AT 0x12000u
+#define MNAME_AT 0x11800u
+#define MCID_AT 0x11900u
+#define MMAIN_AT 0x11904u
+#define MERR_AT 0x11A00u
+
+static int get_mem(struct classic_cfm *c, uint32_t addr, uint32_t length, uint32_t name, uint32_t flags, uint32_t cidp, uint32_t mainp,
+	uint32_t errp)
+{
+	const uint32_t a[7] = { addr, length, name, flags, cidp, mainp, errp };
+	uint32_t pop;
+	char why[128];
+	int r = serve(c, 3, a, 7, &pop, why);
+
+	CHECK("GetMemFragment pops the selector and seven parameters", r == 0x10000 || pop == 2 + 7 * 4);
+	return r;
+}
+
+/* GetMemFragment, the way a program calls it: a container in its own memory */
+static void check_get_mem(struct classic_cfm *c)
+{
+	uint8_t file[FX68_MAX];
+	uint32_t id, main_at;
+	size_t len = fx68_build(file, sizeof file, FX68_LIBRARY), app_len;
+	struct cfm_connection *conn;
+	unsigned i;
+
+	memcpy(mem + CONT_AT, file, len);
+	put_pstring(MNAME_AT, "MemLib");
+	classic_put32(mem + MCID_AT, UNTOUCHED);
+	classic_put32(mem + MMAIN_AT, UNTOUCHED);
+	mem[MERR_AT] = 0xEE;
+	CHECK("GetMemFragment of a library: an ID, no main, errName empty", get_mem(c, CONT_AT, (uint32_t)len, MNAME_AT, CFM_LOAD_REFERENCE, MCID_AT,
+		MMAIN_AT, MERR_AT) == 0 && classic_get32(mem + MCID_AT) != 0 && classic_get32(mem + MCID_AT) != UNTOUCHED
+		&& classic_get32(mem + MMAIN_AT) == 0 && mem[MERR_AT] == 0);
+	id = classic_get32(mem + MCID_AT);
+	conn = classic_cfm_connection(c, id);
+	CHECK("the ID is a fragment's connection", conn != NULL && conn->fragment != NULL && conn->uses == 1);
+	put_pstring(SYM_AT, "sub3");
+	CHECK("and FindSymbol through it finds a vector", find_symbol(c, id, SYM_AT, ADDR_AT, CLASS_AT) == 0 && mem[CLASS_AT] == 2);
+	CHECK("the same name again is the same connection, one more use", get_mem(c, CONT_AT, (uint32_t)len, MNAME_AT, CFM_LOAD_REFERENCE, MCID_AT, 0, 0)
+		== 0 && classic_get32(mem + MCID_AT) == id && conn->uses == 2);
+	CHECK("kFindCFrag finds it and takes no use", get_mem(c, CONT_AT, (uint32_t)len, MNAME_AT, CFM_LOAD_FIND, MCID_AT, 0, 0) == 0
+		&& classic_get32(mem + MCID_AT) == id && conn->uses == 2);
+	CHECK("a name with no connection is fragLibNotFound, and the outputs are zeroed", (classic_put32(mem + MCID_AT, UNTOUCHED),
+		get_mem(c, CONT_AT, (uint32_t)len, NAME_AT + 0x40, CFM_LOAD_FIND, MCID_AT, MMAIN_AT, MERR_AT)) == CFM_FRAG_NO_LIBRARY
+		&& classic_get32(mem + MCID_AT) == 0 && mem[MERR_AT] == 9);
+	for (i = 0; i < 2; i++) {
+		classic_put32(mem + MCID_AT, id);
+		CHECK("closing it twice frees it", close_conn(c, MCID_AT) == 0);
+	}
+	CHECK("so the ID is gone", classic_cfm_connection(c, id) == NULL);
+
+	app_len = fx68_build(file, sizeof file, FX68_APP);
+	memcpy(mem + CONT_AT, file, app_len);
+	CHECK("a container with a main gives its vector", get_mem(c, CONT_AT, (uint32_t)app_len, MNAME_AT, CFM_LOAD_REFERENCE, MCID_AT, MMAIN_AT, 0) == 0
+		&& (main_at = classic_get32(mem + MMAIN_AT)) != 0
+		&& main_at == classic_cfm_connection(c, classic_get32(mem + MCID_AT))->fragment->entries.main.address);
+	classic_put32(mem + MCID_AT, classic_get32(mem + MCID_AT));
+	/* below 64 KiB cg_ptr moves an address to the low-memory block, where the core would copy from and the probe does not read */
+	const uint32_t kept_id = classic_get32(mem + MCID_AT);
+
+	memcpy(mem + 0x5000, file, len);
+	env.lowmem = 0x8000;
+	CHECK("a container that cg_ptr moves to the low-memory block is paramErr", get_mem(c, 0x5000, (uint32_t)len, MNAME_AT, CFM_LOAD_REFERENCE,
+		MCID_AT, 0, 0) == CFM_FRAG_PARAM);
+	env.lowmem = 0;
+	CHECK("and one below 64 KiB that it does not move loads", get_mem(c, 0x5000, (uint32_t)len, MNAME_AT, CFM_LOAD_REFERENCE, MCID_AT, 0, 0) == 0
+		&& close_conn(c, MCID_AT) == 0);
+	{
+		const uint32_t saved = c->last_id;
+		const size_t table = c->fragments.count;
+
+		c->last_id = UINT32_MAX;
+		CHECK("with no ID left GetMemFragment is fragNoMem and the fragment it loaded is closed again", get_mem(c, 0x5000, (uint32_t)len, 0,
+			CFM_LOAD_REFERENCE, MCID_AT, 0, 0) == CFM_FRAG_NO_MEMORY && c->fragments.count == table);
+		c->last_id = saved;
+	}
+	classic_put32(mem + MCID_AT, kept_id);
+	/* a 24-bit program: -1 is a value to cg_ptr and reaches the core as a host pointer unless refused here */
+	id = classic_get32(mem + MCID_AT);
+	env.addr_mask = 0x00FFFFFFu;
+	CHECK("address -1 of a 24-bit program is paramErr", get_mem(c, 0xFFFFFFFFu, 16, MNAME_AT, CFM_LOAD_REFERENCE, MCID_AT, 0, 0) == CFM_FRAG_PARAM);
+	CHECK("so is -1 for the name and for each output", get_mem(c, CONT_AT, (uint32_t)app_len, 0xFFFFFFFFu, CFM_LOAD_REFERENCE, 0, 0, 0) == CFM_FRAG_PARAM
+		&& get_mem(c, CONT_AT, (uint32_t)app_len, 0, CFM_LOAD_REFERENCE, 0xFFFFFFFFu, 0, 0) == CFM_FRAG_PARAM
+		&& get_mem(c, CONT_AT, (uint32_t)app_len, 0, CFM_LOAD_REFERENCE, 0, 0xFFFFFFFFu, 0) == CFM_FRAG_PARAM
+		&& get_mem(c, CONT_AT, (uint32_t)app_len, 0, CFM_LOAD_REFERENCE, 0, 0, 0xFFFFFFFFu) == CFM_FRAG_PARAM);
+	CHECK("a length that wraps past the top is paramErr", get_mem(c, CONT_AT, 0xFFFFFFF0u, MNAME_AT, CFM_LOAD_REFERENCE, MCID_AT, 0, 0) == CFM_FRAG_PARAM);
+	env.addr_mask = 0;
+	classic_put32(mem + MCID_AT, id);
+	CHECK("an unnamed fragment with NIL outputs is accepted", get_mem(c, CONT_AT, (uint32_t)app_len, 0, CFM_LOAD_REFERENCE, 0, 0, 0) == 0);
+	CHECK("and is not shared by name: closing the first leaves the unnamed one", close_conn(c, MCID_AT) == 0 && c->fragments.count > 0
+		&& cfm_close_connection(&c->fragments, c->fragments.connections[c->fragments.count - 1]) == CFM_FRAG_OK);
+
+	CHECK("NIL container is paramErr", get_mem(c, 0, 64, MNAME_AT, CFM_LOAD_REFERENCE, MCID_AT, 0, 0) == CFM_FRAG_PARAM);
+	CHECK("length 0 is paramErr", get_mem(c, CONT_AT, 0, MNAME_AT, CFM_LOAD_REFERENCE, MCID_AT, 0, 0) == CFM_FRAG_PARAM);
+	CHECK("a container whose last byte is outside memory is paramErr, not a host fault", get_mem(c, MEM_SIZE - 16, 64, MNAME_AT, CFM_LOAD_REFERENCE,
+		MCID_AT, 0, 0) == CFM_FRAG_PARAM);
+	CHECK("so is one whose first byte is", get_mem(c, MEM_SIZE + 0x1000u, 64, MNAME_AT, CFM_LOAD_REFERENCE, MCID_AT, 0, 0) == CFM_FRAG_PARAM);
+	CHECK("a flag that is not one of the three is paramErr", get_mem(c, CONT_AT, (uint32_t)app_len, MNAME_AT, 3, MCID_AT, 0, 0) == CFM_FRAG_PARAM);
+	mem[MNAME_AT + 7] = 0;
+	memset(mem + CONT_AT, 0x41, 64);
+	put_pstring(MNAME_AT, "Junk");
+	CHECK("bytes that are not a container are the format error, errName holds the name", get_mem(c, CONT_AT, 64, MNAME_AT, CFM_LOAD_REFERENCE, MCID_AT,
+		MMAIN_AT, MERR_AT) == -2806 && classic_get32(mem + MCID_AT) == 0 && mem[MERR_AT] == 4 && memcmp(mem + MERR_AT + 1, "Junk", 4) == 0);
+
+	len = fx68_build(file, sizeof file, FX68_LIBRARY | FX68_IMPORT);
+	memcpy(mem + CONT_AT, file, len);
+	put_pstring(MNAME_AT, "NeedsNav");
+	CHECK("a library that imports a symbol fails, naming the import and its library: no import stubs yet", get_mem(c, CONT_AT, (uint32_t)len, MNAME_AT,
+		CFM_LOAD_REFERENCE, MCID_AT, 0, MERR_AT) != 0 && classic_get32(mem + MCID_AT) == 0 && c->load_error[0] != 0
+		&& strstr(c->load_error, "other_routine") != NULL && strstr(c->load_error, "OtherLib") != NULL);
+}
+
+/* the guard (GUESS C99): an initialization routine that calls the API is refused, where it would wait for the lock it is holding */
+static void check_guard(struct classic_cfm *c)
+{
+	uint8_t file[FX68_MAX];
+	size_t len = fx68_build(file, sizeof file, FX68_APP);
+	struct cfm_connection *conn = NULL;
+	uint32_t main_at;
+
+	CHECK("not busy outside a routine", !cfm_fragments_busy(&c->fragments));
+	init_probe = 1;
+	probe_runs = 0;
+	term_probe_result = 0;
+	CHECK("a library whose init calls GetSharedLibrary, FindSymbol and GetMemFragment still loads: every call was refused", cfm_get_mem_fragment(
+		&c->fragments, file, (uint32_t)len, "ProbeLib", CFM_LOAD_REFERENCE, &conn, &main_at) == CFM_FRAG_OK && probe_runs == 1
+		&& probe_refused[0] && probe_refused[1] && probe_refused[2]);
+	init_probe = 0;
+	CHECK("and the guard is down again", !cfm_fragments_busy(&c->fragments) && cfm_close_connection(&c->fragments, conn) == CFM_FRAG_OK);
+	CHECK("the API works again", get_shared(c, NAME_AT, M68K, CFM_LOAD_REFERENCE, CID_AT, 0, 0) == 0);
+}
+
 /* a world is registered iff a second one cannot be registered over its first byte */
 static int world_registered(uint32_t start)
 {
@@ -460,6 +608,8 @@ static void check_worlds(struct classic_cfm *c)
 	unsigned dummies;
 	const size_t table_connections = c->fragments.count;   /* the libraries of the table, which have no fragment */
 
+	calls.n = 0;
+	probe_runs = 0;
 	CHECK("the registry starts empty", registry_empty());
 	CHECK("a library is made", cfm_get_mem_fragment(&c->fragments, lib, (uint32_t)lib_len, "WorldLib", CFM_LOAD_REFERENCE, &a, &main_at)
 		== CFM_FRAG_OK && calls.n == 0);
@@ -499,8 +649,8 @@ static void check_worlds(struct classic_cfm *c)
 	calls.n = 0;
 	CHECK("the first close of two keeps it", close_conn(c, CID_AT) == 0 && calls.n == 0);
 	classic_put32(mem + CID_AT, term_probe_id);
-	CHECK("the last runs term, whose FindSymbol through its own ID is fragConnectionIDNotFound", close_conn(c, CID_AT) == 0 && calls.n == 1
-		&& calls.c[0].as_vector && term_probe_result == CFM_FRAG_CONNECTION && registry_empty());
+	CHECK("the last runs term, which cannot call the API (it would be refused with a message), though its own vector is still a routine", close_conn(c, CID_AT) == 0
+		&& calls.n == 1 && calls.c[0].as_vector && probe_runs == 1 && term_probe_result && registry_empty());
 	term_probe_id = 0;
 
 	calls.n = 0;
@@ -634,6 +784,8 @@ int main(void)
 	CHECK("a selector not yet served is named too", serve(&c, 6, a, 2, &pop, why) == 0x10000 && strstr(why, "CountSymbols") != NULL);
 
 	the_cfm = &c;
+	check_get_mem(&c);
+	check_guard(&c);
 	check_worlds(&c);
 	check_hooks_direct(&c);
 

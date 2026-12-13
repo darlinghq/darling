@@ -262,6 +262,54 @@ static int16_t get_shared_library(struct classic_cfm *c, const struct classic_gl
 	return result;
 }
 
+/* GetMemFragment(addr, length, name, flags, *connID, *mainAddr, errName): outputs as the PowerPC hook leaves them (the connection and main
+   address 0 and errName empty unless it succeeds, and the name in errName for a failure), a NIL name is an unnamed fragment, NIL outputs are
+   accepted. The container's first and last byte are probed through the guest memory, so that a wild pointer is paramErr rather than a host fault,
+   and a container that cg_ptr would move (an address below 64 KiB goes to the low-memory block, a window of the application's own to Darling's)
+   is refused at its first and last byte: the core copies from the host pointer, and the probe reads the address the program gave. */
+static int16_t get_mem_fragment(struct classic_cfm *c, const struct classic_glue_env *env, const uint32_t a[])
+{
+	const uint8_t *memory = cg_ptr(env, a[0]), *fragment_name = cg_ptr(env, a[2]);
+	uint8_t *cidp = cg_ptr(env, a[4]), *mainp = cg_ptr(env, a[5]), *err_name = cg_ptr(env, a[6]);
+	const uint32_t guest = env->addr_mask ? a[0] & env->addr_mask : a[0];
+	struct cfm_connection *connection = NULL;
+	uint32_t main_at = 0, id, probe;
+	char name[CFM_NAME_MAX + 1] = "";
+	int16_t result;
+
+	if (env->addr_mask && (a[0] == 0xFFFFFFFFu || a[2] == 0xFFFFFFFFu || a[4] == 0xFFFFFFFFu || a[5] == 0xFFFFFFFFu || a[6] == 0xFFFFFFFFu))
+		return CFM_FRAG_PARAM;   /* cg_ptr passes -1 through as a value, not an address: it would reach the core as a host pointer */
+	if (cidp != NULL)
+		classic_put32(cidp, 0);
+	if (mainp != NULL)
+		classic_put32(mainp, 0);
+	if (err_name != NULL)
+		err_name[0] = 0;
+	c->load_error[0] = 0;
+	if (memory == NULL || a[1] == 0 || (uint64_t)guest + a[1] > 0x100000000ull || (fragment_name != NULL && !pascal_name(fragment_name, CFM_NAME_MAX, name))
+		|| memory != cg_host(env, guest) || cg_ptr(env, a[0] + a[1] - 1) != (void *)(memory + a[1] - 1)
+		|| !c->read(c->read_ctx, guest, 1, &probe) || !c->read(c->read_ctx, guest + a[1] - 1, 1, &probe))
+		return CFM_FRAG_PARAM;
+	result = cfm_get_mem_fragment(&c->fragments, memory, a[1], name, a[3], &connection, &main_at);
+	if (result == CFM_FRAG_OK) {
+		if (cidp != NULL) {
+			if ((id = id_or_release(c, connection, a[3])) == 0)
+				return CFM_FRAG_NO_MEMORY;
+			classic_put32(cidp, id);
+		}
+		if (mainp != NULL)
+			classic_put32(mainp, main_at);
+		return result;
+	}
+	if (c->load_error[0] == 0)
+		snprintf(c->load_error, sizeof c->load_error, "%s", c->fragments.last_error);
+	if (err_name != NULL && fragment_name != NULL) {
+		err_name[0] = fragment_name[0];
+		memcpy(err_name + 1, name, fragment_name[0]);
+	}
+	return result;
+}
+
 /* CloseConnection(*connID): the ID is read from, and on success zeroed in, the caller's variable (GUESS C93) */
 static int16_t close_connection(struct classic_cfm *c, const struct classic_glue_env *env, const uint32_t a[])
 {
@@ -318,7 +366,12 @@ int classic_cfm_serve(struct classic_cfm *c, const struct classic_glue_env *env,
 		snprintf(why, cap, "CodeFragmentDispatch selector %u is not a Code Fragment Manager routine", selector);
 		return 0;
 	}
-	if (selector != 1 && selector != 4 && selector != 5) {
+	if (cfm_fragments_busy(&c->fragments)) {
+		snprintf(why, cap, "%s was called from inside a fragment's init or term routine: the CFM API is not reentrant there (C99)",
+			classic_cfm_name(selector));
+		return 0;
+	}
+	if (selector != 1 && selector != 3 && selector != 4 && selector != 5) {
 		snprintf(why, cap, "%s (CodeFragmentDispatch selector %u) is not served", classic_cfm_name(selector), selector);
 		return 0;
 	}
@@ -326,6 +379,8 @@ int classic_cfm_serve(struct classic_cfm *c, const struct classic_glue_env *env,
 		a[i] = classic_get32(cg_host(env, sp + 6 + 4 * (n - 1 - i)));
 	if (selector == 1)
 		result = get_shared_library(c, env, a);
+	else if (selector == 3)
+		result = get_mem_fragment(c, env, a);
 	else if (selector == 4)
 		result = close_connection(c, env, a);
 	else if (!find_symbol(c, env, a, &result, why, cap))

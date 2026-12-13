@@ -46,6 +46,10 @@ struct fake {
 	struct cfm_fragments *table;
 	size_t count_at_released;
 	int lock_free_at_released;
+	const uint8_t *nest_file;   /* when set, the next term call loads this container first, so that an init runs inside the term */
+	uint32_t nest_len;
+	int busy_after_nested;
+	unsigned busy_calls;   /* the init and term calls that ran with cfm_fragments_busy set */
 };
 
 static const uint8_t zeros[8192];  /* stands in for a region that was never mapped, so a check can fail, not crash */
@@ -155,11 +159,22 @@ static uint32_t fake_call(void *ctx, uint32_t tvect, uint32_t arg)
 	struct fake *f = ctx;
 
 	note(f, arg != 0 ? 'I' : 'T');
+	if (f->table != NULL && cfm_fragments_busy(f->table))
+		f->busy_calls++;
 	if (f->call_count < 4) {
 		f->call_tvect[f->call_count] = tvect;
 		f->call_arg[f->call_count] = arg;
 	}
 	f->call_count++;
+	if (arg == 0 && f->nest_file != NULL) {
+		const uint8_t *file = f->nest_file;
+		struct cfm_connection *inner = NULL;
+		uint32_t at;
+
+		f->nest_file = NULL;
+		cfm_get_mem_fragment(f->table, file, f->nest_len, "Inner", CFM_LOAD_REFERENCE, &inner, &at);
+		f->busy_after_nested = cfm_fragments_busy(f->table);
+	}
 	return arg != 0 ? f->init_returns : 0;
 }
 
@@ -312,6 +327,16 @@ static void test_hooks(void)
 		&& strcmp(fk.order, "LI") == 0);
 	CHECK("the last close runs term, then released, with the connection out of the table", cfm_close_connection(&fr, c) == CFM_FRAG_OK
 		&& strcmp(fk.order, "LITR") == 0 && fk.released_calls == 1 && fk.released_frag == fk.loaded_frag && fk.count_at_released == 0 && fk.lock_free_at_released);
+	CHECK("init and term both ran with the table busy, and it is not busy after", fk.busy_calls == 2 && !cfm_fragments_busy(&fr));
+	/* a term routine that runs while another fragment's init starts and ends: the table stays busy until the outer routine leaves */
+	fk.order[0] = 0;
+	fk.call_count = 0;
+	CHECK("a second fragment is loaded", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Outer", CFM_LOAD_REFERENCE, &c, &main_at) == CFM_FRAG_OK);
+	fk.nest_file = file;
+	fk.nest_len = (uint32_t)len;
+	fk.busy_after_nested = -1;
+	CHECK("its term loads another, whose init and end leave the table busy", cfm_close_connection(&fr, c) == CFM_FRAG_OK && fk.busy_after_nested == 1);
+	CHECK("and it is not busy after the outer term", !cfm_fragments_busy(&fr));
 	cfm_fragments_destroy(&fr);
 	fake_release(&fk);
 
@@ -419,6 +444,7 @@ static void test_failures(void)
 	len = fixture_build("missing-lib", file, sizeof file);
 	CHECK("an import of a library that is not there is cfragNoLibraryErr", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib", CFM_LOAD_REFERENCE, &c,
 		&main_at) == CFM_FRAG_NO_LIBRARY && fr.count == 0);
+	CHECK("the sentence for the refusal names the missing library", strstr(fr.last_error, "NoSuchLib") != NULL);
 	CHECK("bytes that are not a container are the format error", cfm_get_mem_fragment(&fr, junk, sizeof junk, "Junk", CFM_LOAD_REFERENCE, &c,
 		&main_at) == CFM_FRAG_FORMAT && fr.count == 0);
 	cfm_fragments_destroy(&fr);
