@@ -108,3 +108,6 @@ defaults and the host libSystem are the D0 reference (stdout, stderr and exit st
   example `dlopen(/app/lib/libNone.dylib, 2): image not found` (the platform's current dyld words some of them differently and lists the paths it tried).
   The calls run under the no-op global lock: single-threaded only. `dlopen_preflight` and `dlopen_audited` are not exported. Paths are confined to the root
   as for startup loads, and a path outside it is refused.
+- **Image list**: `_dyld_image_count`, `_dyld_get_image_header|name|vmaddr_slide` and the add and remove callbacks forward to dyld. Without a shared cache the
+  list is the program, libSystem and what was loaded since, so counts differ from the host's (the test compares facts that hold on both). `_dyld_get_image_slide`,
+  `_dyld_get_image_header_containing_address` and the `dyld_process_info` family are not exported. The remove callback runs while the image is still listed.

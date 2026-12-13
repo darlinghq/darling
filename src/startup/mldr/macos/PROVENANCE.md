@@ -571,3 +571,6 @@ sources at the pinned SHA only for the interface facts below. Nothing in `dyld-p
   resolves RTLD_NEXT and RTLD_SELF), `__dyld_dlclose(handle)`, `__dyld_dlerror()` and `__dyld_dladdr(addr, info)`. `dlerror` keeps its text in the
   buffer from the helper table's `dlerror_buf` entry (first byte a validity flag), so libSystem only forwards. The `RTLD_*` constants and `Dl_info`
   in our `dlfcn.h` are the public BSD values and layout, written from the POSIX and platform documentation, not copied from a header.
+- Image list (`libsystem_dl.c`). From the same name table: `__dyld_image_count()`, `__dyld_get_image_header(index)`, `__dyld_get_image_name(index)`,
+  `__dyld_get_image_vmaddr_slide(index)`, and `__dyld_register_func_for_add_image(cb)` / `__dyld_register_func_for_remove_image(cb)` with
+  `cb(const struct mach_header *, intptr_t slide)`; each is forwarded unchanged. Our `mach-o/dyld.h` declares only these six, from the public API names.

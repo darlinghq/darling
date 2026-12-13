@@ -21,5 +21,7 @@ exports:
                        _getline, _getdelim, _fopen, _fdopen, _fclose, _fflush, _fseek, _fseeko, _ftell, _ftello, _rewind, _feof, _ferror, _clearerr,
                        _fileno, _setbuf, _setvbuf, _ungetc, _perror, ___stdoutp, ___stderrp, ___stdinp, __NSGetArgv, __NSGetArgc, __NSGetEnviron,
                        __NSGetProgname, __NSGetExecutablePath, _environ, ___progname, ___stack_chk_guard, ___stack_chk_fail, _setjmp, __setjmp,
-                       _longjmp, __longjmp, _sigsetjmp, _siglongjmp, ___chkstk_darwin, _dlopen, _dlsym, _dlclose, _dlerror, _dladdr ]
+                       _longjmp, __longjmp, _sigsetjmp, _siglongjmp, ___chkstk_darwin, _dlopen, _dlsym, _dlclose, _dlerror, _dladdr,
+                       __dyld_image_count, __dyld_get_image_header, __dyld_get_image_vmaddr_slide, __dyld_get_image_name,
+                       __dyld_register_func_for_add_image, __dyld_register_func_for_remove_image ]
 ...

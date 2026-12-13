@@ -26,21 +26,24 @@ dylib() { # out install_name src [dependency dylib]
 }
 dylib "$R/app/lib/libX.dylib" /app/lib/libX.dylib "$HERE/dl_libx.c"
 dylib "$R/app/lib/libY.dylib" /app/lib/libY.dylib "$HERE/dl_liby.c" "$R/app/lib/libX.dylib"
-clang -arch arm64 -O1 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$LS" -lSystem "$HERE/dl_main.c" -o "$R/app/dl_main"
-sign "$R/app/dl_main"
+for g in dl_main dl_images; do
+	clang -arch arm64 -O1 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$LS" -lSystem "$HERE/$g.c" -o "$R/app/$g"
+	clang -arch arm64 -O1 -Wall "$HERE/$g.c" -o "$REF/$g"
+	sign "$R/app/$g" "$REF/$g"
+done
 clang -arch arm64 -O1 -dynamiclib -install_name "$REF/lib/libX.dylib" "$HERE/dl_libx.c" -o "$REF/lib/libX.dylib"
 clang -arch arm64 -O1 -dynamiclib -install_name "$REF/lib/libY.dylib" "$HERE/dl_liby.c" "$REF/lib/libX.dylib" -o "$REF/lib/libY.dylib"
-clang -arch arm64 -O1 -Wall "$HERE/dl_main.c" -o "$REF/dl_main"
-sign "$REF/lib/libX.dylib" "$REF/lib/libY.dylib" "$REF/dl_main"
+sign "$REF/lib/libX.dylib" "$REF/lib/libY.dylib"
 [ "$(otool -L "$R/app/dl_main" | tail -n +2 | wc -l | tr -d ' ')" = 1 ] || { echo "FAIL: the guest has other dependencies"; exit 1; }
 echo "ok: built the private root (libSystem, libX, libY, dl_main) and the host reference from the same sources"
 
 rc=0
+PROG=dl_main
 run_ours() { # root args...
 	local root="$1"; shift; rc=0
-	(cd "$D/work" && limit env -i "$T/launch" --root "$root" "$T/dyld" "$root/app/dl_main" "$@" < /dev/null > "$D/ours.out" 2> "$D/ours.err") || rc=$?
+	(cd "$D/work" && limit env -i "$T/launch" --root "$root" "$T/dyld" "$root/app/$PROG" "$@" < /dev/null > "$D/ours.out" 2> "$D/ours.err") || rc=$?
 }
-run_ref() { rc=0; (cd "$D/work" && limit env -i "$REF/dl_main" "$@" < /dev/null > "$D/ref.out" 2> "$D/ref.err") || rc=$?; }
+run_ref() { rc=0; (cd "$D/work" && limit env -i "$REF/$PROG" "$@" < /dev/null > "$D/ref.out" 2> "$D/ref.err") || rc=$?; }
 die() { echo "FAIL: $*"; echo "--- rc=$rc"; cat "$D/ours.out" "$D/ours.err"; exit 1; }
 has() { grep -qxF -- "$1" "$D/ours.out"; }
 
@@ -50,13 +53,18 @@ check_all() { # root: nonzero on the first failed check
 	run_ref "$REF/lib"; [ "$rc" = 0 ] || { echo "host reference rc=$rc"; return 1; }
 	cmp -s "$D/ours.out" "$D/ref.out" || { echo "differs from the host:"; diff "$D/ref.out" "$D/ours.out" | head -10; return 1; }
 	[ "$(grep -c . "$D/ours.out")" -ge 25 ] || { echo "too little output"; return 1; }
+	cp "$D/ours.out" "$D/dl_main.out"
+	PROG=dl_images; run_ours "$root" /app/lib; local r1=$rc; run_ref "$REF/lib"; PROG=dl_main
+	[ "$r1" = 0 ] && [ "$rc" = 0 ] || { echo "dl_images rc ours=$r1 host=$rc: $(cat "$D/ours.err")"; return 1; }
+	cmp -s "$D/ours.out" "$D/ref.out" || { echo "dl_images differs from the host:"; diff "$D/ref.out" "$D/ours.out" | head -10; return 1; }
+	! grep -q "NO\|?" "$D/ours.out" && [ "$(grep -c . "$D/ours.out")" -ge 10 ] || { echo "dl_images reports a failure:"; cat "$D/ours.out"; return 1; }
 	return 0
 }
 echo "== differential: ours against the host"
 check_all "$R" || die "the differential run"
 echo "ok: dlopen/dlsym/dlclose/dlerror/dladdr (open with a constructor, symbol and data lookup, RTLD_DEFAULT and RTLD_SELF, a dependency pulled in, refcounts and unload, missing file and symbol, bad handle): identical stdout to the host"
 # the ordering of the constructor against the open is part of that output; check it explicitly as well
-[ "$(sed -n '/^opening$/,/^opened X/p' "$D/ours.out" | tr '\n' ' ')" = "opening x ctor opened X: ok " ] || die "the constructor of X did not run inside dlopen"
+[ "$(sed -n '/^opening$/,/^opened X/p' "$D/dl_main.out" | tr '\n' ' ')" = "opening x ctor opened X: ok " ] || die "the constructor of X did not run inside dlopen"
 echo "ok: X's constructor runs after 'opening' and before dlopen returns"
 
 echo "== golden error texts (ours only: the host's wording differs)"
@@ -92,4 +100,10 @@ mutate dlsym_handle_ignored libsystem_dl.c 's/(handle, name, __builtin_return_ad
 mutate dlclose_noop libsystem_dl.c 's/^\treturn ((int (\*)(void \*))dl_close_fn)(handle);/\treturn 0;/'
 mutate dladdr_fails libsystem_dl.c 's/^\treturn ((int (\*)(const void \*, Dl_info \*))dl_addr_fn)(addr, info);/\treturn 0;/'
 mutate dlopen_wrong_entry libsystem_dl.c 's/__dyld_dlopen_internal/__dyld_dlopen_internalx/'
+mutate image_name_shifted libsystem_dl.c '/im_name_fn)(index)/s/(index)/(index + 1)/'
+mutate image_slide_zero libsystem_dl.c '/^long _dyld_get_image_vmaddr_slide/,/^}/s/^\treturn ((long (\*)(u32))im_slide_fn)(index);/\treturn 0;/'
+mutate image_header_wrong_index libsystem_dl.c '/im_header_fn)(index)/s/(index)/(0)/'
+mutate add_image_dropped libsystem_dl.c '/^void _dyld_register_func_for_add_image/,/^}/s/^\t((void (\*)(void (\*)(const struct mach_header \*, long)))im_add_fn)(fn);/\t(void)fn;/'
+mutate remove_image_dropped libsystem_dl.c '/^void _dyld_register_func_for_remove_image/,/^}/s/^\t((void (\*)(void (\*)(const struct mach_header \*, long)))im_remove_fn)(fn);/\t(void)fn;/'
+mutate image_count_off libsystem_dl.c 's/^\treturn ((u32(\*)(void))im_count_fn)();/\treturn ((u32(*)(void))im_count_fn)() + 1;/'
 echo "dl PASS"
