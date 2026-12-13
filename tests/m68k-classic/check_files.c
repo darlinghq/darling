@@ -7,8 +7,11 @@
 #define _GNU_SOURCE
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <unistd.h>
+#include <sys/stat.h>
 
 #include "classic_be.h"
 #include "classic_files.h"
@@ -41,9 +44,21 @@ static int16_t record(const char *fn, void *block)
 
 #define MOCK(n) static int16_t mock_##n(void *pb) { int16_t r = record(#n, pb); return r; }
 MOCK(PBHOpenSync) MOCK(PBHOpenRFSync) MOCK(PBHOpenDFSync) MOCK(PBHCreateSync) MOCK(PBHDeleteSync) MOCK(PBHRenameSync)
-MOCK(PBHSetFInfoSync) MOCK(PBHSetFLockSync) MOCK(PBHRstFLockSync) MOCK(PBHSetVolSync) MOCK(PBGetCatInfoSync)
+MOCK(PBHSetFInfoSync) MOCK(PBHSetFLockSync) MOCK(PBHRstFLockSync) MOCK(PBHSetVolSync)
 MOCK(PBSetCatInfoSync) MOCK(PBDirCreateSync) MOCK(PBCatMoveSync) MOCK(PBGetVInfoSync) MOCK(PBHGetVInfoSync) MOCK(PBFlushVolSync)
 MOCK(PBUnmountVol)
+
+/* the catalog lookup that finds the directory ID of the user's classic System Folder (classic_files.c) answers mock_slot, as the file calls do */
+static int cat_answers;
+
+static int16_t mock_PBGetCatInfoSync(void *pb)
+{
+	int16_t r = record("PBGetCatInfoSync", pb);
+
+	if (cat_answers)
+		classic_put32((uint8_t *)pb + SLOT, mock_slot);
+	return r;
+}
 
 static int16_t mock_PBHGetFInfoSync(void *pb)
 {
@@ -177,6 +192,34 @@ int main(void)
 	CHECK("the catalog calls take working directory numbers too", classic_PBGetCatInfoSync(pb) == 0 && seen.dir == 100 && classic_PBSetCatInfoSync(pb) == 0
 		&& seen.dir == 100 && classic_PBDirCreateSync(pb) == 0 && seen.dir == 100 && classic_PBCatMoveSync(pb) == 0 && seen.dir == 100
 		&& classic_PBHRenameSync(pb) == 0 && classic_PBHSetVolSync(pb) == 0 && seen.dir == 100);
+
+	/* the Finder information of the volume names the user's classic System Folder, which is made when first asked for (the first call finds its
+	   directory ID by a catalog call, so it is made before the checks that look at the last call) */
+	{
+		char home[] = "/tmp/classic-files-home.XXXXXX", path[256];
+		struct stat st;
+
+		CHECK("a scratch home is made", mkdtemp(home) != NULL);
+		setenv("HOME", home, 1);
+		mock_slot = 777;
+		cat_answers = 1;
+		fresh(pb, wd, 0, 0);
+		CHECK("PBHGetVInfo: ioVFndrInfo[0] is the ID of the user's classic System Folder", classic_PBHGetVInfoSync(pb) == 0 && classic_get32(pb + 90) == 777);
+		cat_answers = 0;
+		snprintf(path, sizeof path, "%s/Library/Classic/System Folder/Preferences", home);
+		CHECK("the System Folder has its Preferences folder", stat(path, &st) == 0 && S_ISDIR(st.st_mode));
+		{
+			static const char *const dirs[] = { "Library/Classic/System Folder/Preferences", "Library/Classic/System Folder/Extensions",
+				"Library/Classic/System Folder/Control Panels", "Library/Classic/System Folder/Fonts", "Library/Classic/System Folder/Startup Items",
+				"Library/Classic/System Folder/Apple Menu Items", "Library/Classic/System Folder", "Library/Classic", "Library", "" };
+			unsigned i;
+
+			for (i = 0; i < sizeof dirs / sizeof dirs[0]; i++) {
+				snprintf(path, sizeof path, "%s/%s", home, dirs[i]);
+				rmdir(path);
+			}
+		}
+	}
 
 	/* volume calls: a working directory number stands for its volume */
 	fresh(pb, wd, 0, 0);
