@@ -20,6 +20,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define CARBONCORE_EXPORT_UPP_FUNCTIONS
 #include <CarbonCore/Timer.h>
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/MixedModeCallable.h>
 #include <mach/mach_time.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -27,6 +28,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <condition_variable>
 #include <map>
 #include <mutex>
+
+extern "C" void InvokeTimerUPP(TMTaskPtr tmTaskPtr, TimerUPP userUPP);
 
 // The microseconds since the system started. The uptime counter is in units of the time base, which are converted
 // to nanoseconds first.
@@ -110,7 +113,7 @@ void* serviceThread(void*)
 		TimerUPP routine = task->tmAddr;
 		lk.unlock();
 		if (routine)
-			routine(task);
+			InvokeTimerUPP(task, routine);
 		lk.lock();
 	}
 	return nullptr;
@@ -230,5 +233,6 @@ extern "C" void DisposeTimerUPP(TimerUPP userUPP)
 
 extern "C" void InvokeTimerUPP(TMTaskPtr tmTaskPtr, TimerUPP userUPP)
 {
-	(*userUPP)(tmTaskPtr);
+	// the routine is a program's UPP: a PowerPC program's is a transition vector (MixedModeCallable.h)
+	(*_MixedModeCallableProc(userUPP))(tmTaskPtr);
 }
