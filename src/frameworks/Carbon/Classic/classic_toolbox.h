@@ -212,6 +212,9 @@ uint32_t classic_tb_unimplemented_address(const struct classic_tb *tb);
 typedef int (*classic_tb_vbl_run_fn)(void *ctx, uint32_t task, uint32_t proc);
 const char *classic_tb_vinstall(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t task, int32_t *err);
 const char *classic_tb_vremove(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t task, int32_t *err);
+/* Whether the task is in the VBL queue now (a task removed while it waited to run must not run) */
+/* NULL, or what is wrong with the queue (a loop, a link outside guest memory) */
+const char *classic_tb_vbl_queued(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t task, int *queued);
 /* One 60 Hz tick: every task with a nonzero vblCount counts down and runs when it reaches zero (the task may reload it) */
 void classic_tb_vbl_tick(struct classic_tb *tb, const struct classic_tb_env *env, classic_tb_vbl_run_fn run, void *run_ctx);
 

@@ -62,6 +62,11 @@ struct classic_glue_env {
 	   the result in *result and returns NULL, or says why the routine could not run. NULL where there is no 68k engine to call. */
 	const char *(*call68k)(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs,
 		unsigned nbufs, uint32_t *result);
+	/* Optional: call68k for an interrupt-level routine (a VBL task): from a thread that is not the engine's, it waits until no context that runs
+	   68k code has the interrupt mask of its SR set, then calls go(go_ctx) (NULL: always) and returns without running the routine when that
+	   says 0, else runs it with mask 1. */
+	const char *(*call68k_irq)(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs,
+		unsigned nbufs, uint32_t *result, int (*go)(void *go_ctx), void *go_ctx);
 	void *call_ctx;
 	/* Optional: around the call of a Toolbox function that a trap makes (classic_mirror_call), so that the thread that runs the 68k engine lets
 	   go of it while the function runs, and a Toolbox thread can call a 68k routine back meanwhile. Both are passed call_ctx. */

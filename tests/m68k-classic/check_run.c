@@ -22,6 +22,7 @@
 #include "classic_launch.h"
 #include "classic_mm.h"
 #include "classic_run.h"
+#include "classic_vbl.h"
 #include "events_mock.h"
 
 #define APP(s) (REGS(s) + 0x1000)
@@ -133,6 +134,82 @@ void (*classic_glue_import(const char *name))(void)
 	return NULL;
 }
 
+/* Interrupt-level entry (plan task T1). SysBeep(9) is the point where the application is inside a trap with the engine lock let go of: the
+   first call starts a thread that calls irq.proc through env.call68k_irq (the second, made by that routine itself, starts irq.proc2), and for
+   the first, optionally, one that calls irq.proc through the plain env.call68k. The mock waits 100 ms and notes what had finished by then.
+   SysBeep(10) runs the 68k routine irq.nested through env.call68k (a callback), nested in the trap. */
+#define IRQ_PROC_INFO 0x9802u   /* a register-based routine with the task in A0, as classic_vbl.c uses */
+static struct {
+	uint32_t proc, proc2, nested, plain_proc, plain_arg, flag_at;   /* flag_at: a word that go sets, for an application that waits for the answer */
+	int cancel;
+	unsigned traps;
+	volatile int started[2], done[2], plain_done;
+	int in_trap[2], plain_in_trap, positive[2];   /* positive: the task is expected to finish inside the trap, so the mock waits for it */
+	const char *why[2];
+	pthread_t th[2], plain_th;
+} irq;
+
+/* 100 ms, and for something that must happen, up to 3 s more until flag is set; what flag is then */
+static int waited(volatile int *flag, int must)
+{
+	unsigned i;
+
+	usleep(100000);
+	for (i = 0; must && i < 290 && !*flag; i++)
+		usleep(10000);
+	return *flag;
+}
+
+static int irq_go(void *ctx)
+{
+	(void)ctx;
+	if (irq.flag_at != 0)
+		wr32(current, irq.flag_at, 1);
+	return !irq.cancel;
+}
+
+static void *irq_thread(void *p)
+{
+	unsigned k = (unsigned)(uintptr_t)p;
+	uint32_t arg = k == 0 ? 0x1111u : 0x3333u, result = 0;
+	struct classic_launch *l = &current->l;
+
+	irq.started[k] = 1;
+	irq.why[k] = l->env.call68k_irq(l->env.call_ctx, k == 0 ? irq.proc : irq.proc2, IRQ_PROC_INFO, &arg, NULL, 0, &result, irq_go, NULL);
+	irq.done[k] = 1;
+	return NULL;
+}
+
+static void *plain_thread(void *p)
+{
+	uint32_t arg = irq.plain_arg, result = 0;
+	struct classic_launch *l = &current->l;
+
+	(void)p;
+	l->env.call68k(l->env.call_ctx, irq.plain_proc, IRQ_PROC_INFO, &arg, NULL, 0, &result);
+	irq.plain_done = 1;
+	return NULL;
+}
+
+/* The VBL task of check_vbl_irq: a VBLTask record (qLink 0, qType 4, vblAddr 6, vblCount 10; 14 bytes) and a spare long after it, which its routine
+   (put_irq_routine, storing its A0) fills */
+static struct { uint32_t task; int16_t err; uint32_t in_trap; } vbl;
+
+static void irq_trap(void)
+{
+	unsigned k = irq.traps++;
+
+	if (k >= 2)
+		return;
+	if (k == 0 && irq.plain_arg != 0)
+		pthread_create(&irq.plain_th, NULL, plain_thread, NULL);
+	if (pthread_create(&irq.th[k], NULL, irq_thread, (void *)(uintptr_t)k) != 0)
+		return;
+	irq.in_trap[k] = waited(&irq.done[k], irq.positive[k]);
+	if (k == 0 && irq.plain_arg != 0)
+		irq.plain_in_trap = waited(&irq.plain_done, 1);
+}
+
 /* SysBeep(7) calls the universal procedure pointer mm.upp the way Carbon does for a callback it was given: with mm.proc_info and mm.args */
 static struct {
 	uint32_t upp, proc_info, args[2], result;
@@ -148,6 +225,15 @@ void SysBeep(int16_t n)
 	struct classic_launch *l = &current->l;
 
 	beeps++;
+	if (n == 9)
+		irq_trap();
+	if (n == 11) {  /* a VBL task whose count is 1 is queued with the application's mask at 7: the next tick would run it */
+		vbl.err = classic_VInstall((void *)(uintptr_t)vbl.task);
+		usleep(100000);
+		vbl.in_trap = rd32(current, vbl.task - 0x40);   /* OUT: what the routine stores */
+	}
+	if (n == 10 && l->env.call68k)
+		cb_why = l->env.call68k(l->env.call_ctx, irq.nested, PASCAL_WORD_TO_WORD, &arg, NULL, 0, &cb_b_result);
 	if (n == 7 && l->env.call68k)
 		mm.why = l->env.call68k(l->env.call_ctx, mm.upp, mm.proc_info, mm.args, NULL, 0, &mm.result);
 	if ((n == 5 || n == 6) && l->env.call68k)
@@ -1142,6 +1228,152 @@ static void check_cfm_dispatch(enum classic_model model, const char *label)
 	teardown(&s);
 }
 
+/* The routine of an interrupt task: records the interrupt mask it runs with (OUT+4, the SR word) and its task (A0) in OUT */
+static void put_irq_routine(struct sc *s, uint32_t at, uint32_t out)
+{
+	PUT(s, at, 0x40C0, 0x33C0, HI(out + 4), LO(out + 4), 0x23C8, HI(out), LO(out), 0x4E75);
+}
+
+/* the application: set the status register, one SysBeep(`beep`), clear the mask, then spin until the long at `wait_at` is not zero (OUT+0x10 is
+   set if it never is); RTS */
+static void put_irq_app(struct sc *s, uint16_t sr, uint16_t beep, uint32_t wait_at)
+{
+	uint32_t at = APP(s);
+
+	PUT(s, at, 0x46FC, sr, 0x3F3C, beep, 0xA9C8, 0x46FC, 0x2000);
+	at += 14;
+	/* MOVE.L #64M,D1; loop: TST.L wait_at; BNE.S done; SUBQ.L #1,D1; BNE.S loop; MOVE.L #1,fail; done: RTS. A wait that is never over leaves
+	   the fail marker, which the cases check, instead of hanging */
+	PUT(s, at, 0x223C, 0x0400, 0x0000, 0x4AB9, HI(wait_at), LO(wait_at), 0x660E, 0x5381, 0x66F4,
+		0x23FC, 0x0000, 0x0001, HI(OUT(s) + 0x10), LO(OUT(s) + 0x10), 0x4E75);
+}
+
+static void irq_reset(struct sc *s)
+{
+	memset((void *)&irq, 0, sizeof irq);
+	irq.proc = CB_B(s);
+	wr32(s, OUT(s), 0);
+	wr32(s, OUT(s) + 4, 0);
+	wr32(s, OUT(s) + 0x10, 0);
+	s->l.img.sr = 0x2000;
+}
+
+/* Waits (at most 3 s) for the interrupt thread k, which a failed case may leave waiting for good */
+static int irq_joined(unsigned k)
+{
+	unsigned i;
+
+	for (i = 0; i < 300 && !irq.done[k]; i++)
+		usleep(10000);
+	if (irq.done[k])
+		pthread_join(irq.th[k], NULL);
+	return irq.done[k];
+}
+
+static void check_irq(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[200];
+
+	/* the status register at a POLL and inside a trap, the interrupt-level 7 mask: nothing runs while the application masks interrupts, a
+	   plain call68k does, and the task runs with mask 1 once the application lowers the mask */
+	if (setup(&s, model)) {
+		irq_reset(&s);
+		irq.plain_arg = 0x2222;
+		irq.plain_proc = CB_A(&s);
+		put_irq_routine(&s, CB_A(&s), OUT(&s) + 8);
+		put_irq_routine(&s, CB_B(&s), OUT(&s));
+		put_irq_app(&s, 0x2700, 9, OUT(&s));
+		snprintf(what, sizeof what, "%s: the interrupt task runs once the application lowers the mask", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && irq_joined(0) && irq.why[0] == NULL && rd32(&s, OUT(&s)) == 0x1111 && rd32(&s, OUT(&s) + 0x10) == 0);
+		snprintf(what, sizeof what, "%s: not while the application, inside a trap, had the mask at 7", label);
+		CHECK(what, !irq.in_trap[0]);
+		snprintf(what, sizeof what, "%s: a plain call68k is not held back by the mask, and runs with the application's", label);
+		CHECK(what, irq.plain_in_trap && rd32(&s, OUT(&s) + 8) == 0x2222 && (rd16(&s, OUT(&s) + 12) & 0x0700) == 0x0700);
+		snprintf(what, sizeof what, "%s: the task runs with mask 1 (SR bits 8 to 10)", label);
+		CHECK(what, (rd16(&s, OUT(&s) + 4) & 0x0700) == 0x0100);
+	}
+	teardown(&s);
+
+	/* mask 0 at the trap: the task runs at once */
+	if (setup(&s, model)) {
+		irq_reset(&s);
+		irq.positive[0] = 1;
+		put_irq_routine(&s, CB_B(&s), OUT(&s));
+		put_irq_app(&s, 0x2000, 9, OUT(&s));
+		snprintf(what, sizeof what, "%s: with the mask at 0 the task runs inside the trap", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && irq_joined(0) && irq.in_trap[0] && rd32(&s, OUT(&s)) == 0x1111 && rd32(&s, OUT(&s) + 0x10) == 0);
+	}
+	teardown(&s);
+
+	/* a task removed while it waited (go says no) is not run after the mask goes down, and the call returns */
+	if (setup(&s, model)) {
+		irq_reset(&s);
+		irq.cancel = 1;
+		irq.flag_at = OUT(&s) + 8;
+		wr32(&s, OUT(&s) + 8, 0);
+		put_irq_routine(&s, CB_B(&s), OUT(&s));
+		put_irq_app(&s, 0x2700, 9, OUT(&s) + 8);
+		snprintf(what, sizeof what, "%s: a cancelled task does not run when the mask goes down, and its call returns", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && irq_joined(0) && irq.why[0] == NULL && rd32(&s, OUT(&s)) == 0 && !irq.in_trap[0] && rd32(&s, OUT(&s) + 0x10) == 0);
+	}
+	teardown(&s);
+
+	/* a mask raised inside a callback lives in the nested register block: it blocks the task until the callback returns */
+	if (setup(&s, model)) {
+		irq_reset(&s);
+		irq.nested = CB_A(&s);
+		put_irq_routine(&s, CB_B(&s), OUT(&s));
+		PUT(&s, CB_A(&s), 0x46FC, 0x2700, 0x3F3C, 0x0009, 0xA9C8, 0x4E75);  /* raise the mask; SysBeep(9); RTS */
+		put_irq_app(&s, 0x2000, 10, OUT(&s));
+		snprintf(what, sizeof what, "%s: a mask raised inside a callback blocks the task, which runs after the callback returned", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && irq_joined(0) && !irq.in_trap[0] && rd32(&s, OUT(&s)) == 0x1111 && rd32(&s, OUT(&s) + 0x10) == 0);
+	}
+	teardown(&s);
+
+	/* a task that is inside a trap runs with mask 1: a second task waits for it to return */
+	if (setup(&s, model)) {
+		irq_reset(&s);
+		irq.proc = CB_A(&s);
+		irq.proc2 = CB_B(&s);
+		put_irq_routine(&s, CB_B(&s), OUT(&s));
+		PUT(&s, CB_A(&s), 0x3F3C, 0x0009, 0xA9C8, 0x4E75);  /* SysBeep(9) (starts the second task); RTS */
+		put_irq_app(&s, 0x2000, 9, OUT(&s));
+		snprintf(what, sizeof what, "%s: a second task waits while the first is inside a trap, then runs", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && irq_joined(0) && irq_joined(1) && !irq.in_trap[1]
+			&& rd32(&s, OUT(&s)) == 0x3333 && rd32(&s, OUT(&s) + 0x10) == 0);
+	}
+	teardown(&s);
+}
+
+/* classic_vbl.c's tick thread runs a queued task through env.call68k_irq: not while the application has interrupts masked, and then at once */
+static void check_vbl_irq(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[160];
+
+	if (!setup(&s, model))
+		return;
+	irq_reset(&s);
+	vbl.task = OUT(&s) + 0x40;
+	vbl.err = -1;
+	vbl.in_trap = 0;
+	memset(eng_must_at(&s.e, vbl.task, 16), 0, 16);
+	wr16(&s, vbl.task + 4, 1);                   /* qType: vType */
+	wr32(&s, vbl.task + 6, CB_B(&s));            /* vblAddr */
+	wr16(&s, vbl.task + 10, 1);                  /* vblCount: runs at the next tick */
+	put_irq_routine(&s, CB_B(&s), OUT(&s));
+	put_irq_app(&s, 0x2700, 11, OUT(&s));
+	classic_vbl_bind(&s.l.env);
+	snprintf(what, sizeof what, "%s: a VBL task runs once the application lowers the mask, with its task in A0 and mask 1", label);
+	CHECK(what, run_at(&s, APP(&s)) == 0 && vbl.err == 0 && rd32(&s, OUT(&s)) == vbl.task && (rd16(&s, OUT(&s) + 4) & 0x0700) == 0x0100 && rd32(&s, OUT(&s) + 0x10) == 0);
+	snprintf(what, sizeof what, "%s: not while the application, inside a trap, had the mask at 7", label);
+	CHECK(what, vbl.in_trap == 0);
+	snprintf(what, sizeof what, "%s: VRemove stops the timer", label);
+	CHECK(what, classic_VRemove((void *)(uintptr_t)vbl.task) == 0);
+	teardown(&s);
+}
+
 int main(void)
 {
 	check_model(CLASSIC_MODEL_68000, "68000");
@@ -1162,6 +1394,10 @@ int main(void)
 	check_mm_imports(CLASSIC_MODEL_68030, "68030");
 	check_cfm_dispatch(CLASSIC_MODEL_68000, "68000");
 	check_cfm_dispatch(CLASSIC_MODEL_68030, "68030");
+	check_irq(CLASSIC_MODEL_68000, "68000");
+	check_irq(CLASSIC_MODEL_68030, "68030");
+	check_vbl_irq(CLASSIC_MODEL_68000, "68000");
+	check_vbl_irq(CLASSIC_MODEL_68030, "68030");
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;
 }
