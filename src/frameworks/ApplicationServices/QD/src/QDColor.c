@@ -114,6 +114,13 @@ static CTabHandle standardTable(short ctID)
 		case 1: // 1-bit: white and black
 			if ((t = newTable(2))) { setEntry(t, 0, 0xFFFF, 0xFFFF, 0xFFFF); setEntry(t, 1, 0, 0, 0); }
 			break;
+		case 2: // 2-bit: white, two grays and black (the grays as the 4-color table of Mac OS X 10.14.4 has them)
+			if ((t = newTable(4))) {
+				setEntry(t, 0, 0xFFFF, 0xFFFF, 0xFFFF); setEntry(t, 1, 0xACAC, 0xACAC, 0xACAC);
+				setEntry(t, 2, 0x5555, 0x5555, 0x5555); setEntry(t, 3, 0, 0, 0);
+				for (int i = 0; i < 4; i++) (*t)->ctTable[i].value = 0;
+			}
+			break;
 		case 4:
 			if ((t = newTable(16)))
 				for (int i = 0; i < 16; i++) { setEntry(t, i, kColors16[i][0], kColors16[i][1], kColors16[i][2]); (*t)->ctTable[i].value = 0; }
@@ -159,7 +166,7 @@ static CTabHandle tableFromResource(short ctID)
 }
 
 // The table of a resource ID: those of the resources the application and the system have, and the standard ones for the
-// IDs that are the pixel depth (1, 4, 8) or 32 plus it (the grays, 33, 34, 36, 40). Each call gives a new handle; the
+// IDs that are the pixel depth (1, 2, 4, 8) or 32 plus it (the grays, 33, 34, 36, 40). Each call gives a new handle; the
 // caller disposes of it with DisposeCTable.
 CTabHandle GetCTable(short ctID)
 {

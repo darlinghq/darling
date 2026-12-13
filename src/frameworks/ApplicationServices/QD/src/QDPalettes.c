@@ -210,7 +210,7 @@ static CTabHandle screenTable(GDHandle *device)
 	if (!gd || !*gd || !(*gd)->gdPMap || !*(*gd)->gdPMap)
 		return NULL;
 	const PixMap *pm = *(*gd)->gdPMap;
-	return pm->pixelSize == 8 && pm->pmTable && *pm->pmTable ? pm->pmTable : NULL;
+	return (pm->pixelSize == 8 || pm->pixelSize == 4 || pm->pixelSize == 2) && pm->pmTable && *pm->pmTable ? pm->pmTable : NULL;
 }
 
 static Boolean installed(short usage)
@@ -264,7 +264,7 @@ void RestoreDeviceClut(GDHandle gd)
 	CTabHandle table = screenTable(NULL);
 	if (!table || !gd || gd != GetMainDevice())
 		return;
-	CTabHandle standard = GetCTable(8);
+	CTabHandle standard = GetCTable((*(*gd)->gdPMap)->pixelSize);
 	if (!standard)
 		return;
 	memcpy(*table, *standard, (size_t) GetHandleSize((Handle) standard));

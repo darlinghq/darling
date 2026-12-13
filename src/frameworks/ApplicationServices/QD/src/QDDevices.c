@@ -4,7 +4,7 @@
  */
 // Graphics devices (32-bit only, as on macOS): the screens, as they are in the device list, and the device of an
 // offscreen graphics world. A screen has the depth of the display, 32 bits, and for a program of the era of 256 colors
-// the depths 8 (indexed through the color table of the device) and 16, which SetDepth switches to (see HasDepth). A device is a GDevice record behind a handle with a PixMap that describes it. The
+// the depths 1, 2, 4 and 8 (indexed through the color table of the device) and 16, which SetDepth switches to (see HasDepth). A device is a GDevice record behind a handle with a PixMap that describes it. The
 // device list has one entry for every active display, the main one first; GetGDevice and SetGDevice keep the current
 // device. Reference: Inside Macintosh: Imaging With QuickDraw, "Graphics Devices", and the QuickDraw Reference (Carbon).
 // What a device of this system holds was observed black-box on Mac OS X 10.14.4 (i386, tier 2); see
@@ -116,8 +116,9 @@ static void describeScreen(struct QDDevice *d)
 	d->device.gdRect = rect;
 	d->pixMap.bounds = rect;
 	size_t pixels = (size_t) (rect.right - rect.left);
-	// a row of a 1-bit pixel map is a whole number of 16-bit words (Imaging With QuickDraw, bit maps)
-	size_t rowBytes = d->pixMap.pixelSize == 1 ? (pixels + 15) / 16 * 2 : pixels * (d->pixMap.pixelSize / 8);
+	// a row of a pixel map of 1, 2 or 4 bits is a whole number of 16-bit words (Imaging With QuickDraw, bit maps)
+	size_t depth = (size_t) d->pixMap.pixelSize;
+	size_t rowBytes = depth < 8 ? (pixels * depth + 15) / 16 * 2 : pixels * (depth / 8);
 	d->pixMap.rowBytes = (short) (kQDRowBytesFlag | (rowBytes & 0x3FFF));
 	describeFramebuffer(d, (short) (rect.right - rect.left), (short) (rect.bottom - rect.top));
 }
@@ -316,7 +317,7 @@ Boolean TestDeviceAttribute(GDHandle gdh, short attribute)
 
 // ---------------------------------------------------------------- depth
 
-// Whether the screens of this process take the depths of the screens of the Mac OS X releases that had them (8, 16 and
+// Whether the screens of this process take the depths of the screens of the older releases (1, 2, 4, 8, 16 and
 // 32 bits), or the 32 of the later ones. Mac OS X 10.14.4 (i386) and macOS 26.7.3 have one mode of 32 bits and nothing
 // else on the one display that was observed (tier 2), whichever SDK the program was linked against (10.5, 10.6, 10.9 and
 // 10.13 were tried on 10.14.4), so the programs linked against an SDK from 10.6 on keep seeing that. A program linked
@@ -332,7 +333,14 @@ static Boolean screensTakeOtherDepths(void)
 
 static Boolean otherDepth(short depth)
 {
-	return depth == 1 || depth == 8 || depth == 16 || depth == 32;
+	return depth == 1 || depth == 2 || depth == 4 || depth == 8 || depth == 16 || depth == 32;
+}
+
+// The depths whose pixels are indexes into a color table that the hardware palette of the screen also has (the 1-bit screen is
+// white and black).
+static Boolean paletteDepth(short depth)
+{
+	return depth == 2 || depth == 4 || depth == 8;
 }
 
 // Whether the screen device can be set to the depth. Returns the depth when it can and 0 when it cannot (that is the
@@ -351,7 +359,7 @@ short HasDepth(GDHandle aDevice, short depth, short whichFlags, short flags)
 
 static void pushScreenPalette(struct QDDevice *d);
 
-// The pixel description of a screen device for a depth: indexed (1 or 8 bits, the standard table of GetCTable), 1-5-5-5 (16)
+// The pixel description of a screen device for a depth: indexed (1, 2, 4 or 8 bits, the standard table of GetCTable), 1-5-5-5 (16)
 // or the 32-bit BGRA of the display.
 static void describeDepth(struct QDDevice *d, short depth)
 {
@@ -359,7 +367,7 @@ static void describeDepth(struct QDDevice *d, short depth)
 	pm->pixelSize = depth;
 	if (screensTakeOtherDepths())
 		_CGSDisplaySetFramebufferDepth(d->display, (uint32_t) depth);
-	if (depth == 8 || depth == 1) {
+	if (depth == 8 || depth == 4 || depth == 2 || depth == 1) {
 		// the standard table of the depth (GetCTable(1) is white and black); the handle is kept for the life of the device. A program
 		// reads it through the pixel map (pmTable), so it is a record of the record heap like the device, not a handle of the Memory
 		// Manager that GetCTable makes: that one is out of reach of a 24-bit program.
@@ -416,17 +424,18 @@ Boolean QDDisplayPixelFormat(PixMap *pm)
 // Shows the colors of the hardware palette of the screen, through the gamma ramp of the video driver when one is set.
 static void showHardwarePalette(struct QDDevice *d)
 {
-	if (!screensTakeOtherDepths() || d->pixMap.pixelSize != 8 || !d->hwPaletteSet)
+	if (!screensTakeOtherDepths() || !paletteDepth(d->pixMap.pixelSize) || !d->hwPaletteSet)
 		return;
 	uint32_t rgb[256];
-	for (unsigned i = 0; i < 256; i++) {
+	unsigned entries = 1u << d->pixMap.pixelSize;
+	for (unsigned i = 0; i < entries; i++) {
 		uint32_t c = d->hwPalette[i];
 		if (d->gammaSet)
 			c = ((uint32_t) d->gamma[0][(c >> 16) & 0xFF] << 16) | ((uint32_t) d->gamma[1][(c >> 8) & 0xFF] << 8) |
 				(uint32_t) d->gamma[2][c & 0xFF];
 		rgb[i] = c;
 	}
-	_CGSDisplaySetFramebufferPalette(d->display, rgb, 256);
+	_CGSDisplaySetFramebufferPalette(d->display, rgb, entries);
 }
 
 // The colors of the table of an 8-bit screen, for the framebuffer of the display (see _CGSDisplaySetFramebufferPalette): the
@@ -434,15 +443,17 @@ static void showHardwarePalette(struct QDDevice *d)
 // video driver call set (the table is what QuickDraw sets on the hardware).
 static void pushScreenPalette(struct QDDevice *d)
 {
-	if (!screensTakeOtherDepths() || d->pixMap.pixelSize != 8 || !d->clut || !*d->clut)
+	if (!screensTakeOtherDepths() || !paletteDepth(d->pixMap.pixelSize) || !d->clut || !*d->clut)
 		return;
 	memset(d->hwPalette, 0, sizeof(d->hwPalette));
 	const ColorTable *ct = *d->clut;
-	unsigned n = (unsigned) ct->ctSize + 1;
-	if (n > 256)
-		n = 256;
+	unsigned n = (unsigned) ct->ctSize + 1, entries = 1u << d->pixMap.pixelSize;
+	if (n > entries)
+		n = entries;
 	for (unsigned i = 0; i < n; i++) {
 		unsigned index = (ct->ctFlags & 0x8000) ? i : (unsigned) (uint8_t) ct->ctTable[i].value;
+		if (index >= entries)
+			continue;
 		d->hwPalette[index] = ((uint32_t) (ct->ctTable[i].rgb.red >> 8) << 16) | ((uint32_t) (ct->ctTable[i].rgb.green >> 8) << 8)
 			| (uint32_t) (ct->ctTable[i].rgb.blue >> 8);
 	}
@@ -455,7 +466,7 @@ void QDDeviceTableChanged(GDHandle gd)
 {
 	QDColorTablesChanged();
 	pthread_mutex_lock(&gLock);
-	Boolean shown = gScreens && gd == handleOf(gScreens) && gScreens->pixMap.pixelSize == 8;
+	Boolean shown = gScreens && gd == handleOf(gScreens) && paletteDepth(gScreens->pixMap.pixelSize);
 	for (struct QDDevice *s = gScreens; s; s = s->next)
 		if (handleOf(s) == gd)
 			pushScreenPalette(s);
@@ -483,8 +494,8 @@ static void switchScreenDepth(struct QDDevice *d, short depth)
 }
 
 // Sets the screen to the depth, as the documentation of SetDepth has it, when the program sees the depths of the screens
-// of the older releases (8, 16 and 32, see screensTakeOtherDepths).
-// QUIRK: otherwise, and for a depth that is none of those, SetDepth gives noErr on a screen whatever depth is asked for,
+// of the older releases (1, 2, 4, 8, 16 and 32, see screensTakeOtherDepths).
+// QUIRK: otherwise, and for a depth that is none of those (1, 2, 4, 8, 16, 32), SetDepth gives noErr on a screen whatever depth is asked for,
 // also one that HasDepth says the screen cannot take, and leaves the screen as it was. A device that is not a screen gives
 // kDMNotFoundErr. Not documented. Observed black-box on Mac OS X 10.14.4 (i386, tier 2) for the main screen with depths 7
 // and 32, and for the devices of offscreen worlds.
@@ -676,7 +687,8 @@ OSErr _QDVideoSetEntries(short refNum, short start, short count, const ColorSpec
 		return kQDControlErr;
 	pthread_mutex_lock(&gLock);
 	OSErr err = kQDControlErr;
-	if (d->pixMap.pixelSize == 8 && count >= 0 && (start == -1 || (start >= 0 && start + count <= 255))) {
+	int last = paletteDepth(d->pixMap.pixelSize) ? (1 << d->pixMap.pixelSize) - 1 : -1;
+	if (last >= 0 && count >= 0 && (start == -1 || (start >= 0 && start + count <= last))) {
 		if (!d->hwPaletteSet) {
 			pthread_mutex_unlock(&gLock);
 			pushScreenPalette(d);
@@ -684,7 +696,7 @@ OSErr _QDVideoSetEntries(short refNum, short start, short count, const ColorSpec
 		}
 		for (int i = 0; i <= count; i++) {
 			int index = start == -1 ? table[i].value : start + i;
-			if (index < 0 || index > 255)
+			if (index < 0 || index > last)
 				continue;
 			d->hwPalette[index] = ((uint32_t) (table[i].rgb.red >> 8) << 16) | ((uint32_t) (table[i].rgb.green >> 8) << 8) |
 				(uint32_t) (table[i].rgb.blue >> 8);
@@ -703,14 +715,15 @@ OSErr _QDVideoGetEntries(short refNum, short start, short count, ColorSpec *tabl
 	struct QDDevice *d = screenOfDriver(refNum);
 	if (!d || !table)
 		return kQDStatusErr;
-	if (d->pixMap.pixelSize != 8 || count < 0 || !(start == -1 || (start >= 0 && start + count <= 255)))
+	int last = paletteDepth(d->pixMap.pixelSize) ? (1 << d->pixMap.pixelSize) - 1 : -1;
+	if (last < 0 || count < 0 || !(start == -1 || (start >= 0 && start + count <= last)))
 		return kQDStatusErr;
 	if (!d->hwPaletteSet)
 		pushScreenPalette(d);
 	pthread_mutex_lock(&gLock);
 	for (int i = 0; i <= count; i++) {
 		int index = start == -1 ? table[i].value : start + i;
-		if (index < 0 || index > 255)
+		if (index < 0 || index > last)
 			continue;
 		uint32_t c = d->hwPalette[index];
 		table[i].value = (short) index;
