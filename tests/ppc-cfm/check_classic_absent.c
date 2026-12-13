@@ -96,8 +96,9 @@ int main(void)
 	CHECK("SerReset of a number that names no unit: badUnitErr", as_short(call("SerReset", 5, 0, 0, 0)) == -21);
 	CHECK("NSpInitialize: unimpErr", as_short(call_in("NetSprocketLib", "NSpInitialize", 0, 0, 0, 0)) == -4);
 	CHECK("NSpDoModalJoinDialog: cancelled", call_in("NetSprocketLib", "NSpDoModalJoinDialog", 0, 0, 0, 0) == 0);
-	CHECK("EnterMovies: unimpErr", as_short(call_in("QuickTimeLib", "EnterMovies", 0, 0, 0, 0)) == -4);
-	CHECK("IsMovieDone: true", call_in("QuickTimeLib", "IsMovieDone", 0, 0, 0, 0) == 1);
+	/* QuickTime is the framework's own: the bridge has no routine for its movie calls */
+	CHECK("EnterMovies is not bridged", cfm_bridge_find("QuickTimeLib", "EnterMovies") == NULL);
+	CHECK("IsMovieDone is not bridged", cfm_bridge_find("QuickTimeLib", "IsMovieDone") == NULL);
 
 	printf("%d checks, %d failed\n", checks, failures);
 	return failures != 0;

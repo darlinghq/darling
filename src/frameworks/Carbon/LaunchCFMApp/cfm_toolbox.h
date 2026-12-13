@@ -120,7 +120,6 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_angle_from_slope);
 CFM_TOOLBOX_ROUTINE(cfm_tb_appletalk_no_driver);
 CFM_TOOLBOX_ROUTINE(cfm_tb_unimplemented);
 CFM_TOOLBOX_ROUTINE(cfm_tb_slot_out_of_bounds);
-CFM_TOOLBOX_ROUTINE(cfm_tb_return_true);
 CFM_TOOLBOX_ROUTINE(cfm_tb_delta_point);
 CFM_TOOLBOX_ROUTINE(cfm_tb_di_bad_mount);
 CFM_TOOLBOX_ROUTINE(cfm_tb_di_load);

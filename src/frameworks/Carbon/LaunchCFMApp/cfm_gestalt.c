@@ -10,7 +10,6 @@ enum { CPU_G4 = 0x010C };
 
 static const struct cfm_gestalt_answer answers[] = {
 	{ FOURCC('c', 'p', 'u', 't'), CPU_G4 },
-	{ FOURCC('q', 't', 'i', 'm'), 0x03000000 },
 };
 
 const struct cfm_gestalt_answer *cfm_gestalt_answers(size_t *count)

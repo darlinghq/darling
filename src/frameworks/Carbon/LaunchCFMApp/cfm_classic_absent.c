@@ -240,7 +240,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_current_a5)
 	return NULL;
 }
 
-/* ---- Services of the classic system that this one does not have (Comm Toolbox, NetSprocket, the Slot Manager, QuickTime's movie calls,
+/* ---- Services of the classic system that this one does not have (Comm Toolbox, NetSprocket, the Slot Manager,
    playing a file with the Sound Manager): the call says so with unimpErr, the result of an unimplemented core routine (Inside Macintosh:
    Operating System Utilities, "Result Codes"), or with the answer of a system that has none of what the call works on ---- */
 
@@ -257,13 +257,5 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_slot_out_of_bounds)
 {
 	(void)env; (void)args;
 	*result = (uint32_t)(int32_t)SLOT_OOB_ERR;
-	return NULL;
-}
-
-/* A call whose answer is a Boolean true: IsMovieDone, so that a loop that waits for a movie to end does */
-CFM_TOOLBOX_ROUTINE(cfm_tb_return_true)
-{
-	(void)env; (void)args;
-	*result = 1;
 	return NULL;
 }
