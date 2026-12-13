@@ -20,3 +20,5 @@ add_framework(RunningBoardServices
 	SOURCES src/RunningBoardServices.m
 	DEPENDENCIES system objc Foundation
 )
+
+target_include_directories(RunningBoardServices PRIVATE include)
