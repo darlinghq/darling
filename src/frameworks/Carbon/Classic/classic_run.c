@@ -857,7 +857,7 @@ static int serve_mm_import(struct run *r, struct tstate *t, const struct classic
 }
 
 /* The procedure information of the routines of a fragment (RT 2-13, C convention): an initialization routine takes the init block and returns an
-   OSErr, a termination routine takes nothing and returns nothing. Each is entered through a descriptor over its transition vector (the
+   OSErr, a termination routine is void (void): no parameter and no result (IM PPCSoftware-63). Each is entered through a descriptor over its transition vector (the
    fragment's worlds were registered before init runs, so Mixed Mode reads the vector as a CFM-68K routine). */
 enum { CFM_INIT_PROC_INFO = 0xF1, CFM_TERM_PROC_INFO = 0x01 };
 

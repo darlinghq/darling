@@ -1,0 +1,348 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* The Code Fragment Manager's API for classic 68k code (plan task C7-4b) on the real engine: hand-encoded 68k code, run from the entry point of
+   an image of the classic image builder (a 68030), calls _CodeFragmentDispatch (0xAA5A) with the Pascal frame of classic_cfm.h and calls what it
+   finds. The fragment is the byte-built one of tests/ppc-cfm/fixture_m68k.h, which GetMemFragment loads from the program's own memory.
+
+   What is shown: a library is loaded and found by name again, a symbol of it is found and a descriptor over its vector runs its routine with the
+   world it loaded; closing it takes its worlds away and its ID is gone; an application fragment's initialization routine runs when it is loaded
+   and its termination routine when it is closed; and a library of the table connects for 'm68k' and not for 'pwpc'. */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+
+#include "classic_engine_test.h"
+#include "classic_glue.h"
+#include "classic_launch.h"
+#include "classic_mm.h"
+#include "classic_run.h"
+#include "events_mock.h"
+#include "fixture_m68k.h"
+#include "cfm_fragments.h"
+
+#define APP(s) (REGS(s) + 0x1000)
+#define OUT(s) (REGS(s) + 0x800)
+#define VARS(s) (REGS(s) + 0x900)
+#define V(s, n) (VARS(s) + 4 * (n))
+#define POOL(s) (REGS(s) + 0x3000)
+#define CONT(s) (REGS(s) + 0x4000)
+#define STR(s) (REGS(s) + 0x800 + 0x200)
+#define M68K 0x6D36386Bu
+#define PWPC 0x70777063u
+
+struct sc {
+	struct eng e;
+	struct classic_launch l;
+	struct classic_mem mem;
+	struct classic_seg seg;
+	int failed_before;
+};
+
+static int16_t c_mem_error(void *ctx) { (void)ctx; return 0; }
+static void c_set_err(void *ctx, int16_t e) { (void)ctx; (void)e; }
+static int16_t c_cur_res_file(void *ctx) { (void)ctx; return 0; }
+static void c_use_res_file(void *ctx, int16_t r) { (void)ctx; (void)r; }
+static int c_res_load(void *ctx) { (void)ctx; return 1; }
+static void c_set_res_load(void *ctx, int l) { (void)ctx; (void)l; }
+
+/* nothing here calls Carbon: the accessors the mirror binds answer for a program that has no resource file */
+static const struct classic_carbon mock_carbon = {
+	.mem_error = c_mem_error, .set_mem_error = c_set_err, .res_error = c_mem_error, .set_res_error = c_set_err,
+	.cur_res_file = c_cur_res_file, .use_res_file = c_use_res_file, .res_load = c_res_load, .set_res_load = c_set_res_load,
+};
+static uint32_t pool_next;
+
+void (*classic_glue_import(const char *name))(void)
+{
+	(void)name;
+	return NULL;
+}
+
+static void *pool_new_ptr(void *ctx, int32_t size, int clear)
+{
+	uint32_t at = pool_next;
+
+	(void)clear;
+	pool_next += ((uint32_t)size + 3u) & ~3u;
+	memset((void *)(uintptr_t)(POOL((struct sc *)ctx) + at), 0, (size_t)size);
+	return (void *)(uintptr_t)(POOL((struct sc *)ctx) + at);
+}
+
+static void teardown(struct sc *s)
+{
+	eng_release(s);
+	memset(s, 0, sizeof *s);
+}
+
+static int setup(struct sc *s)
+{
+	static struct fx x;
+	struct classic_host h = { .ctx = &s->e.host, .map = real_map, .warn = real_warn };
+	struct classic_error err;
+
+	memset(s, 0, sizeof *s);
+	s->e.host.next = 0x00800000u;
+	fx_init(&x);
+	x.opt.model = CLASSIC_MODEL_68030;
+	x.opt.stack_size = 64 * KB;
+	if (classic_build_image(&h, &x.opt, &s->e.img, &err) != CLASSIC_OK || !real_map(&s->e.host, WORK_SIZE, &s->e.work, &s->e.w)) {
+		printf("FAIL: build: %s\n", err.message);
+		failures++;
+		return 0;
+	}
+	s->seg = (struct classic_seg){ .id = 3, .loaded = 1, .address = APP(s) - 4, .length = 0x1000 };
+	s->l.seg.segs = &s->seg;
+	s->l.seg.nsegs = 1;
+	s->l.model = CLASSIC_MODEL_68030;
+	s->l.img = s->e.img;
+	s->l.env = (struct classic_glue_env){ .base = NULL, .lowmem = s->e.img.lowmem.address };
+	s->l.seam = (struct classic_carbon){ .ctx = s, .new_ptr = pool_new_ptr };
+	pool_next = 0;
+	if (classic_lm_bind(&s->l.lm, s->e.img.lowmem.host, &err) != CLASSIC_OK)
+		return 0;
+	classic_mirror_init(&s->l.mirror, &mock_carbon, &s->l.lm, &s->mem);
+	return 1;
+}
+
+static int run_at(struct sc *s, FILE *err)
+{
+	struct classic_host h = { .ctx = &s->e.host, .map = real_map, .warn = real_warn };
+
+	s->l.img.pc = APP(s);
+	return classic_run(&s->l, &h, "app", err);
+}
+
+/* ---- a little assembler for the calls ---- */
+
+struct code { struct sc *s; uint32_t at; };
+
+static void w16(struct code *c, uint32_t v)
+{
+	wr16(c->s, c->at, (uint16_t)v);
+	c->at += 2;
+}
+
+static void w32(struct code *c, uint32_t v)
+{
+	w16(c, v >> 16);
+	w16(c, v & 0xFFFFu);
+}
+
+/* the kinds of parameter of a Pascal call: a long, the address of a long, or the value of one */
+enum { IMM, PTR, VAL };
+struct arg { int kind; uint32_t v; };
+
+/* the call _CodeFragmentDispatch(selector, args...) with the result slot, its OSErr stored as a long in the variable result_var */
+static void cfm_call(struct code *c, unsigned selector, const struct arg *a, unsigned n, uint32_t result_var)
+{
+	unsigned i;
+
+	w16(c, 0x4267);  /* CLR.W -(A7): the result slot */
+	for (i = 0; i < n; i++) {
+		w16(c, a[i].kind == IMM ? 0x2F3C : a[i].kind == PTR ? 0x4879 : 0x2F39);  /* MOVE.L #imm,-(A7); PEA abs; MOVE.L abs,-(A7) */
+		w32(c, a[i].v);
+	}
+	w16(c, 0x3F3C);
+	w16(c, selector);
+	w16(c, 0xAA5A);
+	w16(c, 0x4283);  /* CLR.L D3 */
+	w16(c, 0x361F);  /* MOVE.W (A7)+,D3 */
+	w16(c, 0x23C3);  /* MOVE.L D3,abs */
+	w32(c, result_var);
+}
+
+static void copy_long(struct code *c, uint32_t from, uint32_t to)
+{
+	w16(c, 0x23F9);  /* MOVE.L abs,abs */
+	w32(c, from);
+	w32(c, to);
+}
+
+/* a pstring at where */
+static void put_pstring(struct sc *s, uint32_t where, const char *text)
+{
+	unsigned i, n = (unsigned)strlen(text);
+
+	at(s, where, 1)[0] = (uint8_t)n;
+	for (i = 0; i < n; i++)
+		at(s, where + 1 + i, 1)[0] = (uint8_t)text[i];
+}
+
+/* a RoutineDescriptor of one 68k record (MixedMode.yaml): the trap word, version 7, no flags, count 0, procInfo, ISA 0, flags 4, proc */
+static void put_descriptor(struct sc *s, uint32_t where, uint32_t proc_info)
+{
+	const uint16_t words[] = { 0xAAFE, 0x0700, 0, 0, 0, 0, HI(proc_info), LO(proc_info), 0x0000, 0x0004, 0, 0, 0, 0, 0, 0 };
+	unsigned i;
+
+	for (i = 0; i < sizeof words / sizeof words[0]; i++)
+		wr16(s, where + 2 * i, words[i]);
+}
+#define DESC_PROC 20u  /* the proc field of the descriptor's record */
+
+/* C procInfo: result 4 bytes (bits 4-5) and the parameters 4 bytes each from bit 6 */
+enum { C_NONE_TO_LONG = 0x31, C_3_LONGS_TO_LONG = 0xFF1 };
+
+/* the connection ID of the variable n, a Str63 and the like */
+#define CID 0
+#define MAIN 1
+#define SAVED 2
+#define ADDR 3
+#define CLS 4
+#define RES 5
+#define TID 6
+#define AGAIN 16
+#define R0 8   /* the OSErr of call k is variable R0 + k */
+#define DESC(s) (REGS(s) + 0x1800)
+#define DESC2(s) (REGS(s) + 0x1840)
+#define NAME(s) STR(s)
+#define SYM(s) (STR(s) + 0x40)
+#define LIB(s) (STR(s) + 0x80)
+
+static uint32_t rd_var(struct sc *s, unsigned n) { return rd32(s, V(s, n)); }
+
+/* the call as a Pascal routine of three longs would be called: a JSR to the descriptor, the caller popping 12 bytes; D0 is stored in var */
+static void call_descriptor(struct code *c, uint32_t desc, uint32_t a, uint32_t b, uint32_t cc, unsigned var_n)
+{
+	w16(c, 0x2F3C); w32(c, cc);
+	w16(c, 0x2F3C); w32(c, b);
+	w16(c, 0x2F3C); w32(c, a);
+	w16(c, 0x4EB9); w32(c, desc);
+	w16(c, 0x4FEF); w16(c, 12);  /* LEA 12(A7),A7 */
+	w16(c, 0x23C0); w32(c, V(c->s, var_n));
+}
+
+static void finish(struct code *c)
+{
+	w16(c, 0x4E75);
+}
+
+/* ---- the library ---- */
+
+static void check_library(void)
+{
+	static struct sc s;
+	uint8_t file[FX68_MAX];
+	size_t len = fx68_build(file, sizeof file, FX68_LIBRARY);
+	struct code c;
+	uint32_t data;
+	FILE *err;
+	char *msg = NULL;
+	size_t msglen = 0;
+	int rc;
+
+	if (!setup(&s))
+		return;
+	memcpy(at(&s, CONT(&s), (uint32_t)len), file, len);
+	put_pstring(&s, NAME(&s), "FixLib");
+	put_pstring(&s, SYM(&s), "sub3");
+	put_pstring(&s, SYM(&s) + 0x20, "geta5");
+	put_pstring(&s, LIB(&s), "NavigationLib");
+	put_descriptor(&s, DESC(&s), C_3_LONGS_TO_LONG);
+	put_descriptor(&s, DESC2(&s), C_NONE_TO_LONG);
+	c = (struct code){ &s, APP(&s) };
+	{
+		const struct arg get[] = { { IMM, CONT(&s) }, { IMM, (uint32_t)len }, { IMM, NAME(&s) }, { IMM, CFM_LOAD_REFERENCE }, { PTR, V(&s, CID) },
+			{ PTR, V(&s, MAIN) }, { IMM, 0 } };
+		const struct arg again[] = { { IMM, NAME(&s) }, { IMM, M68K }, { IMM, CFM_LOAD_FIND }, { PTR, V(&s, AGAIN) }, { IMM, 0 }, { IMM, 0 } };
+		const struct arg find[] = { { VAL, V(&s, CID) }, { IMM, SYM(&s) }, { PTR, V(&s, ADDR) }, { PTR, V(&s, CLS) } };
+		const struct arg close_[] = { { PTR, V(&s, CID) } };
+		const struct arg gone[] = { { VAL, V(&s, SAVED) }, { IMM, SYM(&s) }, { PTR, V(&s, ADDR) }, { PTR, V(&s, CLS) } };
+		const struct arg table[] = { { IMM, LIB(&s) }, { IMM, M68K }, { IMM, CFM_LOAD_REFERENCE }, { PTR, V(&s, TID) }, { IMM, 0 }, { IMM, 0 } };
+		const struct arg ppc[] = { { IMM, LIB(&s) }, { IMM, PWPC }, { IMM, CFM_LOAD_REFERENCE }, { PTR, V(&s, TID) }, { IMM, 0 }, { IMM, 0 } };
+		const struct arg geta5[] = { { VAL, V(&s, CID) }, { IMM, SYM(&s) + 0x20 }, { PTR, V(&s, ADDR) }, { PTR, V(&s, CLS) } };
+
+		cfm_call(&c, 3, get, 7, V(&s, R0));            /* GetMemFragment */
+		cfm_call(&c, 1, again, 6, V(&s, R0 + 1));      /* GetSharedLibrary of the same name, kFindCFrag */
+		cfm_call(&c, 5, find, 4, V(&s, R0 + 2));       /* FindSymbol sub3 */
+		copy_long(&c, V(&s, ADDR), DESC(&s) + DESC_PROC);
+		call_descriptor(&c, DESC(&s), 10, 4, 2, RES);
+		cfm_call(&c, 5, geta5, 4, V(&s, R0 + 3));
+		copy_long(&c, V(&s, ADDR), DESC2(&s) + DESC_PROC);
+		w16(&c, 0x4EB9); w32(&c, DESC2(&s));
+		w16(&c, 0x23C0); w32(&c, V(&s, 7));
+		copy_long(&c, V(&s, CID), V(&s, SAVED));
+		cfm_call(&c, 4, close_, 1, V(&s, R0 + 4));     /* CloseConnection */
+		cfm_call(&c, 5, gone, 4, V(&s, R0 + 5));       /* FindSymbol of the closed ID */
+		cfm_call(&c, 1, table, 6, V(&s, R0 + 6));      /* GetSharedLibrary of a library of the table */
+		cfm_call(&c, 1, ppc, 6, V(&s, R0 + 7));        /* and for 'pwpc' */
+		finish(&c);
+	}
+	err = open_memstream(&msg, &msglen);
+	rc = run_at(&s, err);
+	fclose(err);
+	CHECK("the run ends with status 0 and says nothing", rc == 0 && msglen == 0);
+	if (msglen != 0)
+		printf("  the run said: %s\n", msg);
+	free(msg);
+	CHECK("GetMemFragment of the library gives an ID and no main, and CloseConnection zeroes the variable", rd_var(&s, R0) == 0
+		&& rd_var(&s, SAVED) != 0 && rd_var(&s, MAIN) == 0 && rd_var(&s, CID) == 0);
+	CHECK("GetSharedLibrary of its name with kFindCFrag finds the same connection", rd_var(&s, R0 + 1) == 0 && rd_var(&s, AGAIN) == rd_var(&s, SAVED));
+	CHECK("sub3 is found", rd_var(&s, R0 + 2) == 0);
+	CHECK("a descriptor over its vector runs it: (10 - 4) + (2 << 16)", rd_var(&s, RES) == 6u + (2u << 16));
+	CHECK("FindSymbol, then the closed ID: fragConnectionIDNotFound", (uint16_t)rd_var(&s, R0 + 5) == (uint16_t)CFM_FRAG_CONNECTION);
+	CHECK("CloseConnection of the library is noErr", rd_var(&s, R0 + 4) == 0);
+	CHECK("a library of the table connects for 'm68k'", rd_var(&s, R0 + 6) == 0 && rd_var(&s, TID) != 0);
+	CHECK("and is not found for 'pwpc': fragLibNotFound", (uint16_t)rd_var(&s, R0 + 7) == (uint16_t)CFM_FRAG_NO_LIBRARY);
+	data = rd_var(&s, ADDR) - FX68_V(FX68_GETA5);
+	CHECK("and so does geta5, which returns the A5 its vector names (MOVE.L (A1),A5 with A1 the vector + 4)", rd_var(&s, R0 + 3) == 0
+		&& rd_var(&s, 7) == data + FX68_A5_OFF);
+	CHECK("the closed library's worlds are gone: its data section can be registered again", classic_mm_register_world(data, 8, 0) == 1);
+	classic_mm_unregister_world(data);
+	teardown(&s);
+}
+
+/* ---- the initialization and termination routines ---- */
+
+/* An application fragment with a term routine: init stores its argument (the init block, not 0) at A5 + 8 and term, which takes none, stores
+   FX68_TERM_MARK there, in the fragment's data section, 8 bytes below its main vector. The program reads that long after GetMemFragment and after CloseConnection. */
+static void check_init_term(void)
+{
+	static struct sc s;
+	uint8_t file[FX68_MAX];
+	size_t len = fx68_build(file, sizeof file, FX68_APP | FX68_TERM);
+	struct code c;
+	FILE *err;
+	char *msg = NULL;
+	size_t msglen = 0;
+	int rc;
+
+	if (!setup(&s))
+		return;
+	memcpy(at(&s, CONT(&s), (uint32_t)len), file, len);
+	put_pstring(&s, NAME(&s), "AppFrag");
+	c = (struct code){ &s, APP(&s) };
+	{
+		const struct arg get[] = { { IMM, CONT(&s) }, { IMM, (uint32_t)len }, { IMM, NAME(&s) }, { IMM, CFM_LOAD_REFERENCE }, { PTR, V(&s, CID) },
+			{ PTR, V(&s, MAIN) }, { IMM, 0 } };
+		const struct arg close_[] = { { PTR, V(&s, CID) } };
+
+		cfm_call(&c, 3, get, 7, V(&s, R0));
+		w16(&c, 0x2079); w32(&c, V(&s, MAIN));          /* MOVEA.L MAIN,A0 */
+		w16(&c, 0x2828); w16(&c, 0xFFF8);               /* MOVE.L -8(A0),D4: the long init stores */
+		w16(&c, 0x23C4); w32(&c, V(&s, 10));
+		cfm_call(&c, 4, close_, 1, V(&s, R0 + 1));
+		w16(&c, 0x2079); w32(&c, V(&s, MAIN));
+		w16(&c, 0x2828); w16(&c, 0xFFF8);
+		w16(&c, 0x23C4); w32(&c, V(&s, 11));
+		finish(&c);
+	}
+	err = open_memstream(&msg, &msglen);
+	rc = run_at(&s, err);
+	fclose(err);
+	CHECK("the run ends with status 0 and says nothing", rc == 0 && msglen == 0);
+	if (msglen != 0)
+		printf("  the run said: %s\n", msg);
+	free(msg);
+	CHECK("GetMemFragment of an application fragment gives its main vector", rd_var(&s, R0) == 0 && rd_var(&s, MAIN) != 0);
+	CHECK("its initialization routine ran at the load, with the init block", rd_var(&s, 10) != 0);
+	CHECK("CloseConnection ran its termination routine, which stored its marker", rd_var(&s, R0 + 1) == 0 && rd_var(&s, 11) == FX68_TERM_MARK);
+	teardown(&s);
+}
+
+int main(void)
+{
+	setvbuf(stdout, NULL, _IONBF, 0);
+	check_library();
+	check_init_term();
+	printf("%d checks, %d failures\n", checks, failures);
+	return failures != 0;
+}

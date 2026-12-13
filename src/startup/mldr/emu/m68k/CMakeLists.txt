@@ -174,6 +174,15 @@ if (TARGET classic_image)
 	target_link_libraries(classic_run_test PRIVATE classic_run_host)
 	add_test(NAME classic_run COMMAND classic_run_test)
 	set_tests_properties(classic_run PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
+
+	# The Code Fragment Manager's API for 68k code on the engine (plan task C7-4b): a fragment loaded, found, called and closed by hand-encoded
+	# code, and its init and term routines
+	add_executable(classic_cfm_run_test ${M68K_ROOT}/tests/m68k-classic/check_cfm_run.c)
+	target_include_directories(classic_cfm_run_test PRIVATE ${M68K_ROOT}/tests/m68k-classic ${M68K_ROOT}/tests/ppc-cfm)
+	target_compile_options(classic_cfm_run_test PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(classic_cfm_run_test PRIVATE classic_run_host)
+	add_test(NAME classic_cfm_run COMMAND classic_cfm_run_test)
+	set_tests_properties(classic_cfm_run PROPERTIES TIMEOUT 60 ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
 endif()
 
 # LaunchCFMApp's CFM-68K call (task C2): cfm_m68k.c runs a CFM-68K routine on this engine. Its host test prepares a byte-built
