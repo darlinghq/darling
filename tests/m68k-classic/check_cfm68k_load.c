@@ -27,6 +27,9 @@
 #define VEC_GN (VEC_CB + 12u)
 #define VEC_TRIPLE (VEC_GN + 12u)
 #define VEC_INIT (VEC_TRIPLE + 12u)
+#define G_IMPORT_CUP (VEC_INIT + 12u)  /* VEC_END */
+#define G_IMPORT_NG (G_IMPORT_CUP + 4u)
+#define NG_STUB 0x00DEAD00u
 #define SEGLOADER_OFF 0u
 #define INSTALL_OFF 0xC0u
 #define SEGNO_UNIT 0x200000u
@@ -188,6 +191,26 @@ static enum classic_status load_with_data_vector(const char *gen, const char *pr
 	return st;
 }
 
+/* the adapter's host with a stand-in for NewGestalt (found by lookup, answered by m68k_stub), which has no stub before task C5 */
+static enum cfm_m68k_stub_status (*real_stub)(void *, const char *, const char *, uint32_t, const struct cfm_bridge_routine *, uint32_t *);
+
+static enum cfm_m68k_stub_status ng_stub(void *ctx, const char *library, const char *symbol, uint32_t target,
+	const struct cfm_bridge_routine *routine, uint32_t *stub)
+{
+	if (strcmp(symbol, "NewGestalt") == 0) {
+		*stub = NG_STUB;
+		return CFM_M68K_STUB_OK;
+	}
+	return real_stub(ctx, library, symbol, target, routine, stub);
+}
+
+static int ng_lookup(void *ctx, const char *path, const char *name, uint32_t *address)
+{
+	(void)ctx; (void)path;
+	*address = NG_STUB;
+	return strcmp(name, "NewGestalt") == 0;
+}
+
 static void test_load(const char *gen, const char *prebuilt)
 {
 	static struct app_fixture x;
@@ -199,7 +222,8 @@ static void test_load(const char *gen, const char *prebuilt)
 	struct classic_options opt;
 	uint8_t jt_before[JT_ENTRY];
 	struct classic_mm_target mm;
-	uint32_t code, vec;
+	uint32_t code, vec, imp;
+	const uint8_t *vec8;
 	static const uint32_t vectors[] = { VEC_MAIN, VEC_CB, VEC_GN, VEC_TRIPLE, VEC_INIT };
 	/* the third word is the segment number and word offset (CF4), which preparation leaves alone; init names no segment */
 	static const uint32_t third[] = { 1 * SEGNO_UNIT + SEG1_MAIN_W, 1 * SEGNO_UNIT + SEG1_CB_W, 1 * SEGNO_UNIT + SEG1_GN_W,
@@ -272,7 +296,8 @@ static void test_load(const char *gen, const char *prebuilt)
 	classic_cfm68k_free(&app);
 	classic_image_free(&img);
 
-	/* the original container imports, which the adapter does not resolve (C5): refused naming that, nothing left to free */
+	/* the original container imports CallUniversalProc, which the adapter answers with the image's import stub (C6-6), and NewGestalt, which has no
+	   stub before C5: refused by its name (not found), with nothing left to free */
 	app_fixture(&x, gen, prebuilt, BELOW_A5, BELOW_A5, 0, "rseg1.bin");
 	x.host.next = 0x00400000u;
 	h = (struct classic_host){ &x.host, fake_map, fake_warn };
@@ -280,8 +305,30 @@ static void test_load(const char *gen, const char *prebuilt)
 	CHECK("the image builds for the original container", classic_build_image(&h, &opt, &img, &err) == CLASSIC_OK);
 	classic_cfm68k_host_init(&a, &img, &h);
 	memset(&app, 0xAA, sizeof app);
-	CHECK("the container with imports is refused", classic_cfm68k_load(&img, &x.seam, &a.host, &app, &err) == CLASSIC_ERR_RESOURCE
-		&& strstr(err.message, "import"));
+	CHECK("the container whose import has no stub is refused naming it", classic_cfm68k_load(&img, &x.seam, &a.host, &app, &err) == CLASSIC_ERR_RESOURCE
+		&& strstr(err.message, "NewGestalt") && !strstr(err.message, "CallUniversalProc"));
+	classic_cfm68k_free(&app);
+	classic_image_free(&img);
+
+	/* with a stand-in stub for NewGestalt the container loads, and CallUniversalProc's pointer holds a vector whose code is the image's stub */
+	app_fixture(&x, gen, prebuilt, BELOW_A5, BELOW_A5, 0, "rseg1.bin");
+	x.host.next = 0x00400000u;
+	h = (struct classic_host){ &x.host, fake_map, fake_warn };
+	opt.res = &x.seam;
+	CHECK("the image builds again", classic_build_image(&h, &opt, &img, &err) == CLASSIC_OK);
+	classic_cfm68k_host_init(&a, &img, &h);
+	real_stub = a.host.m68k_stub;
+	a.host.m68k_stub = ng_stub;
+	a.host.lookup = ng_lookup;
+	CHECK("with a stub for NewGestalt the container loads", loads(&img, &x, &a, &app, &err));
+	/* the adapter carves the vectors out of one page, in the order of the imports: CallUniversalProc's, then NewGestalt's */
+	imp = classic_get32(classic_image_at(&img, img.a5 + G_IMPORT_CUP, 4));
+	vec8 = a.tvect_host - 16;
+	CHECK("its CallUniversalProc pointer holds the first vector, whose code is the image's import stub and which has no A5 of its own",
+		imp == a.tvect_address - 16 && classic_get32(vec8) == classic_stub_address(&img, img.import_first + CLASSIC_MM_CALL_UNIVERSAL_PROC)
+		&& classic_get32(vec8 + 4) == 0);
+	CHECK("its NewGestalt pointer holds the second vector, whose code is the stand-in",
+		classic_get32(classic_image_at(&img, img.a5 + G_IMPORT_NG, 4)) == a.tvect_address - 8 && classic_get32(vec8 + 8) == NG_STUB);
 	classic_cfm68k_free(&app);
 	classic_image_free(&img);
 }

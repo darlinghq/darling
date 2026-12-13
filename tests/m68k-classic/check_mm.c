@@ -296,6 +296,10 @@ static void check_resolve(void)
 		CHECK("the table fills", classic_mm_register_world(0x10000 + i * 0x100, 0x100, 0));
 	CHECK("a vector that cannot be read is refused", resolve_one(0, 0x10200, &t) == CLASSIC_MM_ERR_HALF_PREPARED);
 	CHECK("a world past the table is refused", !classic_mm_register_world(0x20000, 0x100, 0));
+	/* the registry is process-wide: leave it empty for the checks that follow */
+	for (i = 2; i < CLASSIC_MM_MAX_WORLDS; i++)
+		classic_mm_unregister_world(0x10000 + i * 0x100);
+	CHECK("the worlds of these checks are unregistered", classic_mm_unregister_world(WORLD) == 1 && classic_mm_unregister_world(WORLD2) == 1);
 }
 
 /* The caller's arguments by the record's procInfo (classic_mm_collect_args): sp is the address of the return address that the JSR pushed.
@@ -402,12 +406,138 @@ static void check_shared_reader(void)
 	CHECK("the shared stack reader reads the frames as call_powerpc's loops did, and refuses alike when cut off", ok && same >= 8);
 }
 
+/* the import calls: the frames the three routines are called with, and the descriptor NewRoutineDescriptor makes */
+struct pool_mem {
+	struct mem *m;
+	uint32_t next;
+	unsigned calls;
+	int fail;
+};
+
+static int pool_alloc(void *ctx, uint32_t size, uint8_t **host, uint32_t *guest)
+{
+	struct pool_mem *p = ctx;
+
+	p->calls++;
+	if (p->fail)
+		return 0;
+	*host = p->m->bytes + p->next;
+	*guest = BASE + p->next;
+	p->next += size;
+	return 1;
+}
+
+static void check_imports(void)
+{
+	static struct mem m;
+	struct classic_mm_import_call c;
+	struct classic_mm_pool pool;
+	struct pool_mem pm = { &m, 0, 0, 0 };
+	struct classic_mm_mem mem = { &pm, pool_alloc };
+	struct classic_mm_target t;
+	struct cfm_rd_record r;
+	uint32_t upp, upp2;
+	enum classic_mm_status st;
+
+	CHECK("the three imports are found by name in InterfaceLib only", classic_mm_import_find("InterfaceLib", "NewRoutineDescriptor") == CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR
+		&& classic_mm_import_find("InterfaceLib", "DisposeRoutineDescriptor") == CLASSIC_MM_DISPOSE_ROUTINE_DESCRIPTOR
+		&& classic_mm_import_find("InterfaceLib", "CallUniversalProc") == CLASSIC_MM_CALL_UNIVERSAL_PROC
+		&& classic_mm_import_find("CarbonLib", "CallUniversalProc") == -1 && classic_mm_import_find("InterfaceLib", "NewGestalt") == -1);
+
+	/* New: return address, then isa (a byte in the first byte of a 2-byte slot, the low byte stale), procInfo, proc, and the result space above them:
+	   the Pascal frame, the first parameter farthest */
+	memset(&m, 0, sizeof m);
+	m.base = BASE;
+	m.length = 64;
+	put(&m, 0, 4, 0xDEAD0001);
+	put(&m, 4, 2, 0x00A5);
+	put(&m, 6, 4, 0x0FD0);
+	put(&m, 10, 4, 0x2468);
+	CHECK("NewRoutineDescriptor's Pascal frame gives proc, procInfo and isa, pops 10 and leaves the result space above them",
+		classic_mm_import_args(mem_read, &m, CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR, BASE, &c) == CLASSIC_MM_OK && c.a.count == 3
+		&& c.a.args[0] == 0x2468 && c.a.args[1] == 0x0FD0 && c.a.pop == 10 && c.a.result_at == BASE + 14 && c.a.result_size == 4);
+	CHECK("its isa is the high byte of the slot: kM68kISA there is read as 0 whatever the low byte holds (a MOVE.B leaves it stale)", c.a.args[2] == 0);
+	put(&m, 4, 2, 0x0100);
+	CHECK("and kPowerPCISA there is 1", classic_mm_import_args(mem_read, &m, CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR, BASE, &c) == CLASSIC_MM_OK
+		&& c.a.args[2] == 1);
+	m.length = 13;
+	CHECK("a frame cut off is refused", classic_mm_import_args(mem_read, &m, CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR, BASE, &c) == CLASSIC_MM_ERR_STACK);
+	m.length = 64;
+
+	put(&m, 4, 4, 0x2468);
+	CHECK("DisposeRoutineDescriptor's frame is one long, popped by the callee, with no result",
+		classic_mm_import_args(mem_read, &m, CLASSIC_MM_DISPOSE_ROUTINE_DESCRIPTOR, BASE, &c) == CLASSIC_MM_OK && c.a.count == 1
+		&& c.a.args[0] == 0x2468 && c.a.pop == 4 && c.a.result_size == 0 && c.a.result_at == 0);
+
+	/* CallUniversalProc: upp, procInfo, then the routine's parameters as C longs, first nearest, whatever the routine's own convention */
+	memset(&m, 0, sizeof m);
+	m.base = BASE;
+	m.length = 64;
+	put(&m, 4, 4, 0x3000);
+	put(&m, 8, 4, 0x0FD0);   /* a Pascal routine with a byte result and three long parameters: ModalFilterProc */
+	put(&m, 12, 4, 0x11111111);
+	put(&m, 16, 4, 0x22222222);
+	put(&m, 20, 4, 0x33333333);
+	CHECK("CallUniversalProc's own two parameters and the routine's three longs, first nearest, whatever the routine's convention",
+		classic_mm_import_args(mem_read, &m, CLASSIC_MM_CALL_UNIVERSAL_PROC, BASE, &c) == CLASSIC_MM_OK && c.upp == 0x3000 && c.proc_info == 0x0FD0
+		&& c.a.count == 3 && c.a.args[0] == 0x11111111 && c.a.args[1] == 0x22222222 && c.a.args[2] == 0x33333333 && c.a.pop == 0
+		&& c.a.result_size == 1 && !c.a.pascal);
+	put(&m, 8, 4, 0x80 | 0x40 << 2);   /* Pascal, a 2-byte then a 1-byte parameter */
+	put(&m, 12, 4, 0x0001ABCD);
+	put(&m, 16, 4, 0x123456EF);
+	CHECK("narrow parameters travel in the low bytes of their longs", classic_mm_import_args(mem_read, &m, CLASSIC_MM_CALL_UNIVERSAL_PROC, BASE, &c)
+		== CLASSIC_MM_OK && c.a.count == 2 && c.a.args[0] == 0xABCD && c.a.args[1] == 0xEF);
+	put(&m, 8, 4, 0xF);
+	CHECK("a procInfo that does not decode is refused", classic_mm_import_args(mem_read, &m, CLASSIC_MM_CALL_UNIVERSAL_PROC, BASE, &c) == CLASSIC_MM_ERR_PROCINFO);
+	put(&m, 8, 4, 0x0FD0);
+	m.length = 22;
+	CHECK("a routine's parameters cut off are refused", classic_mm_import_args(mem_read, &m, CLASSIC_MM_CALL_UNIVERSAL_PROC, BASE, &c) == CLASSIC_MM_ERR_STACK);
+
+	/* NewRoutineDescriptor */
+	memset(&m, 0, sizeof m);
+	m.base = BASE;
+	m.length = sizeof m.bytes;
+	memset(&pool, 0, sizeof pool);
+	CHECK("a proc of 0 gives 0 before anything else is checked: no memory used, and not even a procInfo or an ISA is looked at",
+		classic_mm_new_descriptor(&pool, &mem, 0, 0xF, 99, &upp) == CLASSIC_MM_OK && upp == 0 && pm.calls == 0);
+	CHECK("a PowerPC routine is refused", classic_mm_new_descriptor(&pool, &mem, 0x2468, 0x0FD0, 1, &upp) == CLASSIC_MM_ERR_NEW_POWERPC && upp == 0);
+	CHECK("an ISA that is neither is refused", classic_mm_new_descriptor(&pool, &mem, 0x2468, 0x0FD0, 2, &upp) == CLASSIC_MM_ERR_ISA);
+	CHECK("a procInfo that does not decode is refused", classic_mm_new_descriptor(&pool, &mem, 0x2468, 0xF, 0, &upp) == CLASSIC_MM_ERR_PROCINFO);
+	CHECK("and none of them used memory", pm.calls == 0);
+	pm.fail = 1;
+	CHECK("no memory is reported", classic_mm_new_descriptor(&pool, &mem, 0x2468, 0x0FD0, 0, &upp) == CLASSIC_MM_ERR_MEMORY);
+	pm.fail = 0;
+	st = classic_mm_new_descriptor(&pool, &mem, 0x2468, 0x0FD0, 0, &upp);
+	CHECK("a 68k routine's descriptor is made", st == CLASSIC_MM_OK && upp == BASE && pm.calls == 2);
+	CHECK("it is a version 7 descriptor of one record: 68k ISA, kUseNativeISA, the proc and the procInfo",
+		cfm_rd_parse(mem_read, &m, upp, 0, &r) && r.proc == 0x2468 && r.proc_info == 0x0FD0 && r.isa == 0 && r.flags == 4
+		&& m.bytes[2] == 7 && m.bytes[10] == 0 && m.bytes[11] == 0 && cfm_rd_nth(mem_read, &m, upp, 1, &r) == 0);
+	CHECK("Mixed Mode resolves it as it does any descriptor: the proc is plain code",
+		classic_mm_resolve(mem_read, &m, 0, upp, &t) == CLASSIC_MM_OK && t.pc == 0x2468 && !t.cframe && t.proc_info == 0x0FD0);
+	CHECK("the same proc and procInfo is the same descriptor, with no second block", classic_mm_new_descriptor(&pool, &mem, 0x2468, 0x0FD0, 0, &upp2)
+		== CLASSIC_MM_OK && upp2 == upp && pm.calls == 2);
+	CHECK("another procInfo for the same proc is another descriptor", classic_mm_new_descriptor(&pool, &mem, 0x2468, 0x0FC0 | 0x30, 0, &upp2)
+		== CLASSIC_MM_OK && upp2 != upp && pm.calls == 3);
+
+	/* the transition vector of a registered world: a descriptor made from it is a CFM-68K one, with no case of its own */
+	put(&m, 160, 4, 0x2222);
+	put(&m, 164, 4, 0x5000);
+	CHECK("the world of a CFM-68K fragment is registered", classic_mm_register_world(BASE + 160, 32, 0x5000));
+	CHECK("a descriptor of a transition vector is made like any other", classic_mm_new_descriptor(&pool, &mem, BASE + 160, 0x0FD0, 0, &upp2) == CLASSIC_MM_OK);
+	CHECK("and it resolves as a CFM-68K routine: pc the vector's code, A1 the vector + 4, the C convention",
+		classic_mm_resolve(mem_read, &m, 0, upp2, &t) == CLASSIC_MM_OK && t.cframe == 1 && t.pc == 0x2222 && t.a1 == BASE + 164);
+	CHECK("the world is unregistered again", classic_mm_unregister_world(BASE + 160) == 1);
+	classic_mm_pool_free(&pool);
+	CHECK("the pool is empty after it is freed", pool.count == 0 && pool.made == NULL);
+}
+
 int main(void)
 {
 	check_parser();
 	check_resolve();
 	check_collect();
 	check_shared_reader();
+	check_imports();
 	if (failures)
 		printf("%d of %d checks failed\n", failures, checks);
 	return failures != 0;
