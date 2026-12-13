@@ -29,13 +29,14 @@ enum {
 	CFM_FRAG_NO_LIBRARY = -2804,    /* fragLibNotFound */
 	CFM_FRAG_NO_MEMORY = -2809,     /* fragNoMem: bookkeeping memory */
 	CFM_FRAG_LIB_CONN = -2817,      /* fragLibConnErr: found, but the host cannot load it */
-	CFM_FRAG_FORMAT = -2807,        /* fragFragmentFormatErr: not a PEF container the host can prepare */
+	CFM_FRAG_FORMAT = -2806,        /* fragFragmentFormatErr: not a PEF container the host can prepare */
 };
 
 /* The loading options (the findFlags of the reference: kLoadLib, kFindLib, kLoadNewCopy) and the architectures */
 enum {
 	CFM_LOAD_REFERENCE = 1, CFM_LOAD_FIND = 2, CFM_LOAD_PRIVATE = 5,
 	CFM_ARCH_POWERPC = 0x70777063,  /* 'pwpc' */
+	CFM_ARCH_M68K = 0x6D36386B,     /* 'm68k' */
 	CFM_ARCH_ANY = 0x3F3F3F3F,
 };
 
@@ -52,7 +53,8 @@ struct cfm_connection {
 	/* a fragment prepared from a container (cfm_get_mem_fragment), else NULL: a library of the table */
 	struct cfm_fragment *fragment;
 	uint32_t term;      /* the fragment's termination routine (a transition vector), 0 for none */
-	unsigned uses;      /* connections made to the fragment and not closed */
+	unsigned uses;      /* references to the fragment and not closed (kFindCFrag takes none) */
+	int private_copy;   /* made by kPrivateCFragCopy: not found by name afterwards */
 	struct cfm_symbol_cache *symbols;
 	size_t symbol_count, symbol_capacity;
 };
@@ -72,10 +74,11 @@ void cfm_fragments_destroy(struct cfm_fragments *f);
 
 /* GetSharedLibrary: the connection to the library called name, by the rules of the reference (RT p. 1-17, step 1: a
    connection to a library the process already has is used again, GUESS G1). options is CFM_LOAD_REFERENCE (use the
-   library's connection, make it if there is none), CFM_LOAD_FIND (the existing connection only; CFM_FRAG_NO_LIBRARY
-   if there is none) or CFM_LOAD_PRIVATE (always a connection of its own); any other value is CFM_FRAG_PARAM. arch
-   other than CFM_ARCH_POWERPC and CFM_ARCH_ANY finds nothing (there is no 68K emulator). On success *connection is
-   set, on any other result it is not. */
+   connection, make it if there is none; one more use of a fragment's), CFM_LOAD_FIND (the existing connection only, no
+   use taken; CFM_FRAG_NO_LIBRARY if there is none) or CFM_LOAD_PRIVATE (always a connection of its own, which a later
+   request by name does not find); any other value is CFM_FRAG_PARAM. arch is CFM_ARCH_ANY, CFM_ARCH_POWERPC when the host
+   runs PowerPC and CFM_ARCH_M68K when it runs 68k (GUESS G6); any other finds nothing. On success *connection is set,
+   on any other result it is not. */
 int16_t cfm_get_shared_library(struct cfm_fragments *f, const char *name, uint32_t arch, uint32_t options,
 	struct cfm_connection **connection);
 
@@ -89,7 +92,8 @@ int16_t cfm_find_symbol(struct cfm_fragments *f, const struct cfm_connection *co
 /* GetMemFragment: the PEF container in the length bytes at memory is copied into guest memory of the host's, prepared by cfm_prepare_library
    (imports resolved, sections relocated), its initialization routine is called with a fragment initialization block (cfm_initblock.h,
    GUESS L1) and a connection to it is made: name is the fragment's name, options as for cfm_get_shared_library (CFM_LOAD_FIND is an
-   existing connection of that name only). *main_address is its main transition vector, 0 when it has none. Failures: CFM_FRAG_FORMAT for a
+   existing connection of that name only, and it takes no use; a CFM_LOAD_PRIVATE one is a fragment of its own that a later request by name does
+   not find). *main_address is its main transition vector, 0 when it has none. Failures: CFM_FRAG_FORMAT for a
    container libpef refuses, CFM_FRAG_LIB_CONN for the other failures of preparing it, an initialization routine's error code as it is. */
 int16_t cfm_get_mem_fragment(struct cfm_fragments *f, const uint8_t *memory, uint32_t length, const char *name, uint32_t options,
 	struct cfm_connection **connection, uint32_t *main_address);

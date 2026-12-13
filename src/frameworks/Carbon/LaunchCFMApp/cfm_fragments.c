@@ -49,7 +49,7 @@ static struct cfm_connection *connection_of(struct cfm_fragments *f, const char 
 	size_t i;
 
 	for (i = 0; i < f->count; i++)
-		if (strcmp(f->connections[i]->library, name) == 0)
+		if (!f->connections[i]->private_copy && strcmp(f->connections[i]->library, name) == 0)
 			return f->connections[i];
 	return NULL;
 }
@@ -89,7 +89,8 @@ int16_t cfm_get_shared_library(struct cfm_fragments *f, const char *name, uint32
 
 	if (options != CFM_LOAD_REFERENCE && options != CFM_LOAD_FIND && options != CFM_LOAD_PRIVATE)
 		return CFM_FRAG_PARAM;
-	if (arch != CFM_ARCH_POWERPC && arch != CFM_ARCH_ANY)
+	if (arch != CFM_ARCH_ANY && !(arch == CFM_ARCH_POWERPC && !f->resolve.host->runs_m68k)
+		&& !(arch == CFM_ARCH_M68K && (f->resolve.host->runs_m68k || f->resolve.host->m68k_call != NULL)))
 		return CFM_FRAG_NO_LIBRARY;
 	memset(&lib, 0, sizeof lib);
 	lib.name = name;
@@ -103,7 +104,10 @@ int16_t cfm_get_shared_library(struct cfm_fragments *f, const char *name, uint32
 			result = f->resolve.miss.reason == CFM_MISS_LOAD ? CFM_FRAG_LIB_CONN : CFM_FRAG_NO_LIBRARY;
 		else if ((c = add_connection(f, name)) == NULL)
 			result = CFM_FRAG_NO_MEMORY;
-	}
+		else
+			c->private_copy = options == CFM_LOAD_PRIVATE;
+	} else if (options == CFM_LOAD_REFERENCE && c->fragment != NULL)
+		c->uses++;
 	pthread_mutex_unlock(&f->lock);
 	if (result == CFM_FRAG_OK)
 		*connection = c;
@@ -211,10 +215,11 @@ int16_t cfm_get_mem_fragment(struct cfm_fragments *f, const uint8_t *memory, uin
 	pthread_mutex_lock(&f->lock);
 	if (options != CFM_LOAD_PRIVATE && name[0] != 0)
 		for (i = 0; i < f->count && c == NULL; i++)
-			if (f->connections[i]->fragment != NULL && strcmp(f->connections[i]->library, name) == 0)
+			if (f->connections[i]->fragment != NULL && !f->connections[i]->private_copy && strcmp(f->connections[i]->library, name) == 0)
 				c = f->connections[i];
 	if (c != NULL) {
-		c->uses++;
+		if (options == CFM_LOAD_REFERENCE)
+			c->uses++;
 		goto done;
 	}
 	if (options == CFM_LOAD_FIND) {
@@ -251,6 +256,7 @@ int16_t cfm_get_mem_fragment(struct cfm_fragments *f, const uint8_t *memory, uin
 	}
 	c->fragment = frag;
 	c->uses = 1;
+	c->private_copy = options == CFM_LOAD_PRIVATE;
 	c->term = frag->entries.term.present ? frag->entries.term.address : 0;
 	if (frag->entries.init.present) {
 		int code;

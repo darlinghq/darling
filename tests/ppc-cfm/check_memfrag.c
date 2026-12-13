@@ -17,6 +17,7 @@
 #define TVECT_AT 0x30000000u
 #define WRITE_AT 0x5000u
 #define CAP FX_MAX
+#define FAKE_MAPS 32
 
 struct fake {
 	uint32_t next;
@@ -25,13 +26,13 @@ struct fake {
 	const char *also_write_in;  /* a second image that has a write of its own, at WRITE_AT + 4 */
 	const char *fail_open;  /* the one image that cannot be opened */
 	int fail_map_at, fail_protect_at, fail_tvect;  /* call index (0-based) that fails, -1 for none */
-	uint8_t *mem[8];
-	uint32_t map_len[8], map_addr[8];
-	uint8_t *prot_host[8];
-	uint32_t prot_len[8];
-	unsigned prot_val[8];
+	uint8_t *mem[FAKE_MAPS];
+	uint32_t map_len[FAKE_MAPS], map_addr[FAKE_MAPS];
+	uint8_t *prot_host[FAKE_MAPS];
+	uint32_t prot_len[FAKE_MAPS];
+	unsigned prot_val[FAKE_MAPS];
 	const char *lookup_path, *lookup_name;
-	uint8_t tvect[4][8];
+	uint8_t tvect[FAKE_MAPS][8];
 	unsigned call_count;
 	uint32_t call_tvect[4], call_arg[4];
 	uint32_t init_returns;
@@ -48,7 +49,7 @@ static void fake_init(struct fake *f)
 	f->next = REGION_AT;
 	f->write_in = LIBSYSTEM;
 	f->fail_map_at = f->fail_protect_at = -1;
-	for (i = 0; i < 8; i++)
+	for (i = 0; i < FAKE_MAPS; i++)
 		f->mem[i] = (uint8_t *)zeros;
 }
 
@@ -56,7 +57,7 @@ static void fake_release(struct fake *f)
 {
 	unsigned i;
 
-	for (i = 0; i < f->map_calls && i < 8; i++)
+	for (i = 0; i < f->map_calls && i < FAKE_MAPS; i++)
 		if (f->mem[i] != zeros)
 			free(f->mem[i]);
 }
@@ -66,7 +67,7 @@ static int fake_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *addres
 	struct fake *f = ctx;
 	unsigned n = f->map_calls++;
 
-	if ((int)n == f->fail_map_at || n >= 8)
+	if ((int)n == f->fail_map_at || n >= FAKE_MAPS)
 		return 0;
 	*host = f->mem[n] = calloc(length, 1);
 	*address = f->next;
@@ -82,7 +83,7 @@ static int fake_protect(void *ctx, uint8_t *host, uint32_t length, unsigned prot
 
 	if ((int)n == f->fail_protect_at)
 		return 0;
-	if (n < 8) {
+	if (n < FAKE_MAPS) {
 		f->prot_host[n] = host; f->prot_len[n] = length; f->prot_val[n] = prot;
 	}
 	return 1;
@@ -119,7 +120,7 @@ static int fake_tvect(void *ctx, uint8_t **host, uint32_t *address)
 	struct fake *f = ctx;
 	unsigned n = f->tvect_calls++;
 
-	if (f->fail_tvect || n >= 4)
+	if (f->fail_tvect || n >= FAKE_MAPS)
 		return 0;
 	*host = f->tvect[n];
 	*address = TVECT_AT + 8 * n;
@@ -190,6 +191,48 @@ static void test_lifecycle(void)
 	fake_release(&fk);
 }
 
+/* the references a fragment's connection holds: kReferenceCFrag and a private copy make one, kFindCFrag none (RT pp. 1-12, 1-13; GUESS G1) */
+static void test_counts(void)
+{
+	struct fake fk;
+	struct cfm_host h;
+	struct cfm_fragments fr;
+	struct cfm_connection *c = NULL, *got = NULL, *copy = NULL, *later = NULL;
+	uint8_t file[CAP];
+	uint32_t main_at = 0;
+	size_t len = fixture_build("lifecycle", file, sizeof file);
+
+	fake_init(&fk);
+	h = host_of(&fk);
+	cfm_fragments_init(&fr, &h);
+	CHECK("a fragment is made", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib", CFM_LOAD_REFERENCE, &c, &main_at) == CFM_FRAG_OK);
+	CHECK("GetSharedLibrary by its name is a second reference to it", cfm_get_shared_library(&fr, "Lib", CFM_ARCH_POWERPC,
+		CFM_LOAD_REFERENCE, &got) == CFM_FRAG_OK && got == c && c->uses == 2);
+	CHECK("the first close keeps it", cfm_close_connection(&fr, c) == CFM_FRAG_OK && fr.count == 1 && fk.call_count == 1);
+	CHECK("the second frees it and runs the termination routine", cfm_close_connection(&fr, c) == CFM_FRAG_OK && fr.count == 0
+		&& fk.call_count == 2);
+
+	CHECK("a fragment is made again", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib", CFM_LOAD_REFERENCE, &c, &main_at) == CFM_FRAG_OK);
+	CHECK("kFindCFrag of GetSharedLibrary takes no use", cfm_get_shared_library(&fr, "Lib", CFM_ARCH_POWERPC, CFM_LOAD_FIND, &got)
+		== CFM_FRAG_OK && got == c && c->uses == 1);
+	CHECK("kFindCFrag of GetMemFragment takes none either", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib", CFM_LOAD_FIND, &got,
+		&main_at) == CFM_FRAG_OK && got == c && c->uses == 1);
+	CHECK("so one close frees it", cfm_close_connection(&fr, c) == CFM_FRAG_OK && fr.count == 0);
+
+	CHECK("a private copy is a fragment of its own", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib", CFM_LOAD_PRIVATE, &copy,
+		&main_at) == CFM_FRAG_OK && copy->uses == 1 && fk.call_count == 5);
+	CHECK("a later reference of the name does not find it: it is a second connection", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib",
+		CFM_LOAD_REFERENCE, &later, &main_at) == CFM_FRAG_OK && later != copy && fr.count == 2 && fk.call_count == 6);
+	CHECK("nor does kFindCFrag of either entry point find the copy first", cfm_get_shared_library(&fr, "Lib", CFM_ARCH_POWERPC,
+		CFM_LOAD_FIND, &got) == CFM_FRAG_OK && got == later && cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib", CFM_LOAD_FIND, &got,
+		&main_at) == CFM_FRAG_OK && got == later);
+	CHECK("closing the copy leaves the other", cfm_close_connection(&fr, copy) == CFM_FRAG_OK && fr.count == 1 && later->uses == 1);
+	CHECK("the last close frees the table", cfm_close_connection(&fr, later) == CFM_FRAG_OK && fr.count == 0);
+	CHECK("the format error is fragFragmentFormatErr", CFM_FRAG_FORMAT == -2806);
+	cfm_fragments_destroy(&fr);
+	fake_release(&fk);
+}
+
 static void test_failures(void)
 {
 	struct fake fk;
@@ -225,6 +268,7 @@ static void test_failures(void)
 int main(void)
 {
 	test_lifecycle();
+	test_counts();
 	test_failures();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;
