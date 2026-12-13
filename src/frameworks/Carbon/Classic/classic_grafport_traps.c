@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Sources: Inside Macintosh: Imaging With QuickDraw, ch. 2 (OpenPort 2-36, InitPort 2-38, ClosePort 2-39, SetPort,
    GetPort) and ch. 4 (OpenCPort 4-62, InitCPort 4-64, CloseCPort 4-66). */
+#include <string.h>
 #include "classic_grafport_internal.h"
 
 static int drop_if_stale(struct classic_grafport *gp, struct classic_grafport_entry *e)
