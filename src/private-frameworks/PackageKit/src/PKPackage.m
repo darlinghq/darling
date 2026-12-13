@@ -22,6 +22,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #import <PackageKit/PKPackage.h>
 #import <PackageKit/PKPackageInfo.h>
 #import <darling-stub-forwarding.h>
+#import "PKPackageMetadata.h"
 #import <objc/runtime.h>
 
 #include <fcntl.h>
@@ -101,10 +102,6 @@ static NSData *ReadFlatPackageInfo(NSURL *url)
     return data;
 }
 
-@interface PKPackage ()
-- (instancetype)initWithPackageInfo:(PKPackageInfo *)info;
-@end
-
 // Keep the instance layout used by clients of the i386 Objective-C runtime.
 static char packageInfoKey;
 
@@ -128,7 +125,7 @@ static char packageInfoKey;
 
     NSString *version = [[root attributeForName:@"version"] stringValue];
     PKPackageInfo *info = [[PKPackageInfo alloc] initWithIdentifier:identifier version:version];
-    return [[PKLeopardPackage alloc] initWithPackageInfo:info];
+    return [[PKLeopardPackage alloc] initWithPackageInfo:info metadata:root];
 }
 
 - (instancetype)initWithPackageInfo:(PKPackageInfo *)info

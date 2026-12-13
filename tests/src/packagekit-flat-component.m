@@ -2,6 +2,8 @@
 // Package behavior reference: Intel macOS 26.7.3, using generated flat packages.
 
 #import <Foundation/Foundation.h>
+#import <PackageKit/PKBundleComponent.h>
+#import <PackageKit/PKBundleComponentVersion.h>
 #import <PackageKit/PKLeopardPackage.h>
 #import <PackageKit/PKPackageInfo.h>
 
@@ -38,6 +40,42 @@ static BOOL MatchesPackage(NSString *path, NSString *identifier, NSString *versi
         [info isKindOfClass:[PKPackageInfo class]] &&
         [package.packageIdentifier isEqualToString:identifier] &&
         [info.identifier isEqualToString:identifier] && validVersion;
+}
+
+static BOOL MatchesBundleComponents(NSString *directory)
+{
+    NSString *file = [directory stringByAppendingPathComponent:@"bundles.pkg"];
+    const char *xml = "<pkg-info identifier=\"test.bundles\" version=\"1\">"
+        "<bundle path=\"./Alpha.app\" id=\"test.alpha\" CFBundleVersion=\"3.1\" "
+            "CFBundleShortVersionString=\"2.3\" SourceVersion=\"00012\" BuildVersion=\"33\"/>"
+        "<bundle path=\"./ignored.app\" CFBundleVersion=\"7\"/>"
+        "<bundle-version>"
+            "<bundle path=\"./Alpha.app\" id=\"test.alpha\" CFBundleVersion=\"4.3b2\"/>"
+            "<bundle path=\"/Beta.app\" id=\"test.beta\" CFBundleVersion=\"4294967296.1.2\"/>"
+            "<bundle id=\"test.missing-path\"/>"
+        "</bundle-version>"
+        "</pkg-info>";
+    if (!WriteArchive(file, "PackageInfo", xml, NO))
+        return NO;
+
+    PKLeopardPackage *package = [PKLeopardPackage packageWithPath:file];
+    NSMutableArray<PKBundleComponent *> *components = [NSMutableArray array];
+    [package enumerateBundleComponentsUsingBlock:^(PKBundleComponent *component) {
+        [components addObject:component];
+    }];
+    if (components.count != 2)
+        return NO;
+
+    PKBundleComponent *first = components[0];
+    PKBundleComponent *second = components[1];
+    return [first.identifier isEqualToString:@"test.alpha"] &&
+        [first.bundlePath isEqualToString:@"Alpha.app"] &&
+        [first.version isEqualToString:@"2.3.0-4.3.0-00012"] &&
+        [first.bundleVersion.buildVersion isEqualToString:@"33"] &&
+        [first.bundleVersion.attributeDictionary[@"CFBundleVersion"] isEqualToString:@"4.3b2"] &&
+        [second.identifier isEqualToString:@"test.beta"] &&
+        [second.bundlePath isEqualToString:@"Beta.app"] &&
+        [second.version isEqualToString:@"*-2147483647.1.2-*"];
 }
 
 int main(void)
@@ -94,6 +132,20 @@ int main(void)
         }
         printf("%s nil path\n", nilRaises ? "PASS" : "FAIL");
         passed &= nilRaises;
+        BOOL bundleComponents = MatchesBundleComponents(directory);
+        printf("%s bundle components\n", bundleComponents ? "PASS" : "FAIL");
+        passed &= bundleComponents;
+
+        PKLeopardPackage *empty = [PKLeopardPackage packageWithPath:target];
+        __block NSUInteger callbacks = 0;
+        [empty enumerateBundleComponentsUsingBlock:^(PKBundleComponent *component) {
+            (void)component;
+            ++callbacks;
+        }];
+        BOOL noBundleComponents = empty && callbacks == 0;
+        printf("%s no bundle components\n", noBundleComponents ? "PASS" : "FAIL");
+        passed &= noBundleComponents;
+
         [[NSFileManager defaultManager] removeItemAtPath:directory error:NULL];
         return passed ? 0 : 1;
     }
