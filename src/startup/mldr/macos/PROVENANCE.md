@@ -264,7 +264,7 @@ the arm64 ones (select 93 as the nanosleep carrier is the same call that arm64 u
 resource was read. `libsystem_x86_64.s`, `libSystem_x86_64.tbd`, `tests/mldr/macos/x86guest/*` are our own text, GPL-3.0-only.
 `strip_dep.py` already accepts any thin 64-bit Mach-O (header magic only), so it needed no change for x86_64.
 
-Parity with the arm64 libSystem: the same 36 exports (the pass-through calls, pipe, sched_yield, getcwd, nanosleep, `__error`), checked by
+Parity with the arm64 libSystem's syscall subset (the 36 pass-through calls, pipe, sched_yield, getcwd, nanosleep, `__error`; arm64 exports more, with the C library), checked by
 exact set in `x86guest/run.sh`. The System V ABI passes variadic arguments (open's mode, fcntl's and ioctl's argument, openat's mode) in the
 registers a fixed argument would use, so those stubs are plain forwards. `pipe` returns the second descriptor in edx, `sched_yield` is the
 Mach trap `swtch_pri` (class 1, trap 59, the only trap the harness forwards), `kill` and `gettimeofday` add the kernel's third argument (POSIX flag 1, no
@@ -287,7 +287,7 @@ Findings (checked by `tests/mldr/macos/x86guest/run.sh`):
 - FEX's JIT call/return predictor needs `State.callret_sp` set (FEX's ThreadManager starts it a quarter into the stack);
   the first harness left it 0, which only showed once a guest executed `call`.
 - Harness limits: the fd policy is bookkeeping, not a boundary. Guest fds are the stdio fds plus fds the guest opened
-  (a static table of 256); `open` paths are unrestricted, so the guest can reach an inherited host fd as `/dev/fd/3`.
+  (a static table of 256); `open` paths are unrestricted except `/dev/fd` entries (below).
   Flat guests keep the old surface (exit, write, mprotect); the rest is for Mach-O guests. mmap hands out addresses from
   a bump area (no reuse): 4K aligned, 16K aligned and rounded for MAP_SHARED (gmem maps shared files in whole host pages).
   MAP_FIXED checks alignment, file offset and the fd (regular file, access mode) before it replaces the old range; X never
@@ -296,7 +296,7 @@ Findings (checked by `tests/mldr/macos/x86guest/run.sh`):
   ranges exit 70: that is the window check, not a length clamp; length 0 never looks at the pointer. `select` is accepted
   only as a pure timeout; everything else exits 70. This is a compatibility layer, not a sandbox (JIT stores are unchecked).
   The pass-through calls keep the fd policy: guest fds only (stdio for the reading calls), `dup2` may not replace a host fd the guest
-  did not open nor a stdio fd, no flag change (`F_SETFL`, ioctl `FIONBIO`) reaches the harness's stdio file descriptions (fd 0 to 2 and any guest dup of them, tracked through `dup`, `dup2` and `F_DUPFD`), and only the listed commands (DUPFD, DUPFD_CLOEXEC, GETFD, SETFD, GETFL, SETFL,
+  did not open nor a stdio fd, no flag change (`F_SETFL`, ioctl `FIONBIO`, `FIOCLEX`, `FIONCLEX`) reaches the harness's stdio file descriptions (fd 0 to 2 and any guest dup of them, tracked through `dup`, `dup2` and `F_DUPFD`), `open` and `openat` refuse (EACCES) any path whose directory is `/dev/fd`, resolved through `realpath`, a relative path, a directory fd and symlinks (so `/dev/stdout`, `/dev/stdin` and `/dev/fd/N` give no second handle on a description or on an inherited host fd; a hard link or a bind of those nodes elsewhere is not detected), and only the listed commands (DUPFD, DUPFD_CLOEXEC, GETFD, SETFD, GETFL, SETFL,
   GETPATH) and ioctls (FIONREAD, FIONBIO, FIOCLEX, FIONCLEX, TIOCGWINSZ) exist; others exit 70. `kill` takes the POSIX form only and signals
   only the harness's own pid (signal 0 probes any pid); anything else is EPERM, including a nonexistent pid, where the kernel would say ESRCH. These limits keep stray calls off the host; they are not a boundary.
 - differential against the host libSystem builds of the same sources runs only with `RUN_X86_ROSETTA=1` and an installed Rosetta
@@ -343,7 +343,7 @@ Findings (checked by `tests/mldr/macos/i386guest/run.sh`):
   only. The reference is the arm64 build of the same `libsystem_bsd.c` (`-DNARROW`, no 4 GiB check, no `sched_yield`): the i386 guest's output
   must equal it line for line.
 
-Parity with the arm64 libSystem: 35 of its 36 exports (no `sched_yield`: it is a Mach trap, `int $0x81` here, which FEX does not offer the harness).
+Parity with the arm64 libSystem's syscall subset: 35 of its 36 calls (no `sched_yield`: it is a Mach trap, `int $0x81` here, which FEX does not offer the harness).
 Arguments are the stack words after the dummy return slot (variadic ones too: cdecl), 64-bit `off_t` in `lseek`, `pread`, `pwrite` and `mmap`
 is two words (low first); `kill` and `gettimeofday` push the kernel's third word, `pipe` returns edx:eax, `getcwd` is open, `fcntl(F_GETPATH)`
 and close behind a local buffer as on arm64. `stat` is BSD 338 to 340 with the 108-byte layout below.
@@ -390,7 +390,7 @@ Findings (checked by `tests/mldr/macos/ppcguest/run.sh`):
   and exit status 70 or above 255, exits 70. The fd, kill, ioctl and fcntl limits are those of the x86_64 harness above. The nanosleep carrier and the lseek/mmap register pairs (r3:r4 result, r8:r9 offset) are our own contract
   with the stub file; there is no ppc host here to compare against, so a differential run is not possible.
 
-Parity with the arm64 libSystem (ppc): the same 36 exports. Variadic arguments are in r5 and up as for fixed ones. `kill` and `gettimeofday` load r5
+Parity with the arm64 libSystem's syscall subset (ppc): the same 36 calls. Variadic arguments are in r5 and up as for fixed ones. `kill` and `gettimeofday` load r5
 (1 and 0). `pipe` returns r3:r4 and `getcwd` keeps its state in r28 to r31 (`stmw`). `stat`, `fstat` and `lstat` are BSD 188 to 190 and fill the
 96-byte `struct stat` of the ppc SDK (32-bit inode, no birth time), big endian: dev 0, ino 4, mode 8, nlink 10, uid 12, gid 16, rdev 20, atime 24,
 mtime 32, ctime 40, size 48, blocks 56, blksize 64, flags 68, gen 72, lspare 76, qspare 80. Every offset is a multiple of its size, so alignment
