@@ -41,19 +41,29 @@ static size_t filterLayout(float scale, float width, struct vImageResamplingFilt
     return sizeof(*result) + taps * phases * sizeof(float);
 }
 
+static float defaultKernelWidth(vImage_Flags flags)
+{
+    return flags & kvImageHighQualityResampling ? 5 : 3;
+}
+
+static void lanczos(const float *positions, float *weights, unsigned long count, void *userData);
+
 size_t vImageGetResamplingFilterSize(float scale, vImageResamplingKernel kernel, float kernelWidth, vImage_Flags flags)
 {
-    (void)flags;
-    return kernel ? filterLayout(scale, kernelWidth, NULL) : 0;
+    return filterLayout(scale, kernel ? kernelWidth : defaultKernelWidth(flags), NULL);
 }
 
 vImage_Error vImageNewResamplingFilterForFunctionUsingBuffer(ResamplingFilter filter, float scale,
                                                             vImageResamplingKernel kernel, float kernelWidth,
                                                             void *userData, vImage_Flags flags)
 {
-    (void)flags;
-    if (!filter || !kernel)
+    if (!filter)
         return kvImageNullPointerArgument;
+    if (!kernel) {
+        kernel = lanczos;
+        kernelWidth = defaultKernelWidth(flags);
+        userData = &kernelWidth;
+    }
     if (!filterLayout(scale, kernelWidth, filter))
         return kvImageInvalidParameter;
 
@@ -103,10 +113,9 @@ static void lanczos(const float *positions, float *weights, unsigned long count,
 
 ResamplingFilter vImageNewResamplingFilter(float scale, vImage_Flags flags)
 {
-    float radius = flags & kvImageHighQualityResampling ? 5 : 3;
-    size_t size = filterLayout(scale, radius, NULL);
+    size_t size = vImageGetResamplingFilterSize(scale, NULL, 0, flags);
     ResamplingFilter filter = size ? malloc(size) : NULL;
-    if (filter && vImageNewResamplingFilterForFunctionUsingBuffer(filter, scale, lanczos, radius, &radius, flags)) {
+    if (filter && vImageNewResamplingFilterForFunctionUsingBuffer(filter, scale, NULL, 0, NULL, flags)) {
         free(filter);
         filter = NULL;
     }

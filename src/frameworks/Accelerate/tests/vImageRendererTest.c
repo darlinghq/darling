@@ -85,6 +85,20 @@ static int testFilters(void)
     CHECK(vertical(&in, &out, 0, 0, 1, 0, filter, background, fill) == kvImageNoError);
     CHECK(output[0][0] == 62 && output[1][0] == 74 && output[2][0] == 86);
     free(filter);
+
+    const vImage_Flags defaultFlags[] = {fill, fill | kvImageHighQualityResampling};
+    const vImagePixelCount defaultExtents[] = {3, 5};
+    for (unsigned i = 0; i < 2; ++i) {
+        bytes = sizeForFilter(1, NULL, 0, defaultFlags[i]);
+        CHECK(bytes > 0 && bytes == sizeForFilter(1, NULL, 8, defaultFlags[i]));
+        filter = malloc(bytes);
+        CHECK(filter);
+        CHECK(createFilter(filter, 1, NULL, 0, NULL, defaultFlags[i]) == kvImageNoError);
+        CHECK(extent(filter, 0) == defaultExtents[i]);
+        CHECK(horizontal(&in, &out, 1, 2, 0, 0, filter, background, defaultFlags[i]) == kvImageNoError);
+        CHECK(memcmp(output[0], &input[2][4], 20) == 0);
+        free(filter);
+    }
     return 0;
 }
 
