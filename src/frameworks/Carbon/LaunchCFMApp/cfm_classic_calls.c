@@ -399,6 +399,15 @@ static const char *file_call(const struct cfm_bridge_env *env, const uint32_t *a
 	return m;
 }
 
+CFM_TOOLBOX_ROUTINE(cfm_tb_create)
+{
+	NEED_CLASSIC("Create");
+
+	m = classic_tb_create(tb, &ce, args[0], (int16_t)low16(args[1]), args[2], args[3], &err);
+	os_err(result, err);
+	return m;
+}
+
 CFM_TOOLBOX_ROUTINE(cfm_tb_fs_open) { return file_call(env, args, result, "FSOpen", CLASSIC_TB_FSOPEN); }
 CFM_TOOLBOX_ROUTINE(cfm_tb_fs_delete) { return file_call(env, args, result, "FSDelete", CLASSIC_TB_FSDELETE); }
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_finfo) { return file_call(env, args, result, "GetFInfo", CLASSIC_TB_GETFINFO); }

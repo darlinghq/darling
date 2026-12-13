@@ -178,6 +178,8 @@ int32_t classic_tb_wd_info(struct classic_tb *tb, int16_t vref, int16_t index, i
 const char *classic_tb_get_vol(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t name, uint32_t vref_out, int32_t *err);
 const char *classic_tb_set_vol(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t name, int16_t vref, int32_t *err);
 /* FSOpen, FSDelete, GetFInfo and SetFInfo: name and vref as the call has them, arg the pointer the call's third parameter holds */
+const char *classic_tb_create(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t name, int16_t vref, uint32_t creator,
+	uint32_t file_type, int32_t *err);
 enum classic_tb_file_call { CLASSIC_TB_FSOPEN, CLASSIC_TB_FSDELETE, CLASSIC_TB_GETFINFO, CLASSIC_TB_SETFINFO };
 const char *classic_tb_file_call(struct classic_tb *tb, const struct classic_tb_env *env, enum classic_tb_file_call which,
 	uint32_t name, int16_t vref, uint32_t arg, int32_t *err);
