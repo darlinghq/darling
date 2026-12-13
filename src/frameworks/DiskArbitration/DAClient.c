@@ -72,6 +72,38 @@ int _DADiskAttachImage(DASessionRef session, int fd, const char* kind, const cha
 	return error;
 }
 
+int _DADiskCopyImageDescriptor(DASessionRef session, const char* diskName)
+{
+	if (session == NULL || diskName == NULL)
+	{
+		errno = EINVAL;
+		return -1;
+	}
+
+	xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
+	if (request == NULL)
+	{
+		errno = ENOMEM;
+		return -1;
+	}
+	xpc_dictionary_set_string(request, DA_KEY_OP, DA_OP_IMAGE_DESCRIPTOR);
+	xpc_dictionary_set_string(request, DA_KEY_NAME, diskName);
+	xpc_object_t reply = _DAClientRequest(session, request);
+	xpc_release(request);
+	if (reply == NULL)
+	{
+		errno = EIO;
+		return -1;
+	}
+
+	int error = (int) xpc_dictionary_get_int64(reply, DA_KEY_ERRNO);
+	int fd = error == 0 ? xpc_dictionary_dup_fd(reply, DA_KEY_IMAGE_FD) : -1;
+	xpc_release(reply);
+	if (fd < 0)
+		errno = error ? error : EIO;
+	return fd;
+}
+
 CFStringRef _DADiskCopyImageSource(DASessionRef session, const char* diskName)
 {
 	if (session == NULL || diskName == NULL)

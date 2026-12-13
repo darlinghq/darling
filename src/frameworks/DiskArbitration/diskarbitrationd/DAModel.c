@@ -408,7 +408,11 @@ static void refresh(DAMedia* media, const struct statfs* volume, const DAModelEv
 	CFMutableArrayRef wholeKeys, leafKeys;
 
 	media->owner = volume->f_owner;
-	updateDescription(&media->whole, describeWhole(media, volume), &wholeKeys);
+	CFMutableDictionaryRef whole = describeWhole(media, volume);
+	CFTypeRef scheme = CFDictionaryGetValue(media->whole, KEY_MEDIA_CONTENT);
+	if (scheme != NULL)
+		CFDictionarySetValue(whole, KEY_MEDIA_CONTENT, scheme);
+	updateDescription(&media->whole, whole, &wholeKeys);
 	updateDescription(&media->leaf, describeLeaf(media, volume), &leafKeys);
 	reportChange(events, media, true, wholeKeys);
 	reportChange(events, media, false, leafKeys);
@@ -455,6 +459,24 @@ static bool isImageVolume(const struct statfs* volume)
 		&& strncmp(volume->f_fstypename, "fuse", 4) != 0;
 }
 
+static DAMedia* findAttachedImageForMount(const struct statfs* volume)
+{
+	for (DAMedia* media = g_media; media != NULL; media = media->next)
+	{
+		if (media->mounted || media->imageFD < 0)
+			continue;
+		char path[MAXPATHLEN];
+		if (fcntl(media->imageFD, F_GETPATH, path) == 0 && strcmp(path, volume->f_mntfromname) == 0)
+		{
+			media->mounted = true;
+			strlcpy(media->mountPoint, volume->f_mntonname, sizeof(media->mountPoint));
+			strlcpy(media->source, path, sizeof(media->source));
+			return media;
+		}
+	}
+	return NULL;
+}
+
 void DAModelRescan(const DAModelEvents* events)
 {
 	int count = getfsstat(NULL, 0, MNT_NOWAIT);
@@ -485,6 +507,8 @@ void DAModelRescan(const DAModelEvents* events)
 			continue;
 
 		DAMedia* media = DAModelFindMountPoint(volume->f_mntonname);
+		if (media == NULL && image)
+			media = findAttachedImageForMount(volume);
 		if (media != NULL && strcmp(media->source, volume->f_mntfromname) == 0)
 		{
 			media->seen = true;
@@ -506,7 +530,8 @@ void DAModelRescan(const DAModelEvents* events)
 		bool root = media->root;
 		strlcpy(mountPoint, media->mountPoint, sizeof(mountPoint));
 		volumeGone(media, events);
-		destroy(media, events);
+		if (media->imageFD < 0)
+			destroy(media, events);
 		if (!root)
 			DAModelRemoveMountPoint(mountPoint);
 	}

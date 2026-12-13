@@ -36,6 +36,8 @@ extern "C" {
 // Darling's local disk image registrations. The image is already open for reading.
 extern int _DADiskAttachImage(DASessionRef session, int fd, const char* kind, const char* scheme,
     const char* volumeName, uint64_t volumeSize, uint32_t blockSize, char* diskName, size_t diskNameSize);
+// Returns a descriptor owned by the caller, or -1 and errno.
+extern int _DADiskCopyImageDescriptor(DASessionRef session, const char* diskName);
 extern CFStringRef _DADiskCopyImageSource(DASessionRef session, const char* diskName)
     CF_RETURNS_RETAINED;
 extern CFMutableArrayRef _DADiskCopyImageEntities(DASessionRef session, const char* diskName)

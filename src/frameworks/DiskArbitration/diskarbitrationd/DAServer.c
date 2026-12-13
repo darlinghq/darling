@@ -270,6 +270,22 @@ static void handleImageSource(xpc_connection_t peer, xpc_object_t message, xpc_o
 		xpc_dictionary_set_string(reply, DA_KEY_PATH, media->source);
 }
 
+static void handleImageDescriptor(xpc_connection_t peer, xpc_object_t message, xpc_object_t reply)
+{
+	const char* name = xpc_dictionary_get_string(message, DA_KEY_NAME);
+	bool whole;
+	DAMedia* media = name != NULL ? DAModelFindName(name, &whole) : NULL;
+	const uid_t requester = xpc_connection_get_euid(peer);
+	int error = 0;
+	if (media == NULL || whole || media->imageFD < 0)
+		error = ENOENT;
+	else if (requester != 0 && requester != media->owner)
+		error = EACCES;
+	else
+		xpc_dictionary_set_fd(reply, DA_KEY_IMAGE_FD, media->imageFD);
+	xpc_dictionary_set_int64(reply, DA_KEY_ERRNO, error);
+}
+
 static void appendImageEntity(xpc_object_t entities, const DAMedia* media, bool whole)
 {
 	CFDictionaryRef description = whole ? media->whole : media->leaf;
@@ -324,6 +340,8 @@ static void handleMessage(xpc_connection_t peer, xpc_object_t message)
 		handleAttachImage(peer, message, reply);
 	else if (op != NULL && strcmp(op, DA_OP_IMAGE_SOURCE) == 0)
 		handleImageSource(peer, message, reply);
+	else if (op != NULL && strcmp(op, DA_OP_IMAGE_DESCRIPTOR) == 0)
+		handleImageDescriptor(peer, message, reply);
 	else if (op != NULL && strcmp(op, DA_OP_IMAGE_ENTITIES) == 0)
 		handleImageEntities(peer, message, reply);
 	else if (op != NULL && strcmp(op, DA_OP_HELLO) == 0)
