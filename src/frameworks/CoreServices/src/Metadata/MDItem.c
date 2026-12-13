@@ -399,6 +399,35 @@ CFDictionaryRef MDItemCopyAttributes(MDItemRef item, CFArrayRef names)
 	return result;
 }
 
+// The native two-argument API returns one attribute dictionary per item,
+// preserving input order and leaving unknown attributes out of each row.
+// Verified on macOS 26.7.3 by tests/mditem-bulk.c.
+CFArrayRef MDItemCopyAttributesBulk(CFArrayRef items, CFArrayRef names)
+{
+	if (!items || CFGetTypeID(items) != CFArrayGetTypeID() ||
+			!names || CFGetTypeID(names) != CFArrayGetTypeID())
+		return NULL;
+
+	CFIndex count = CFArrayGetCount(items);
+	CFMutableArrayRef result = CFArrayCreateMutable(NULL, count, &kCFTypeArrayCallBacks);
+	if (!result)
+		return NULL;
+
+	CFTypeID itemType = MDItemGetTypeID();
+	for (CFIndex index = 0; index < count; ++index) {
+		CFTypeRef object = CFArrayGetValueAtIndex(items, index);
+		CFDictionaryRef attributes = object && CFGetTypeID(object) == itemType ?
+				MDItemCopyAttributes((MDItemRef)object, names) : NULL;
+		if (!attributes) {
+			CFRelease(result);
+			return NULL;
+		}
+		CFArrayAppendValue(result, attributes);
+		CFRelease(attributes);
+	}
+	return result;
+}
+
 CFDictionaryRef MDItemCopyAttributeList(MDItemRef item, ...)
 {
 	if (!item)
