@@ -331,7 +331,10 @@ static CFNumberRef _MDItemCopyStatAttribute(MDItemRef item, CFStringRef name)
 		value = info.st_gid;
 	} else if (!S_ISDIR(info.st_mode)) {
 		value = info.st_size;
-	} else if (CFEqual(name, kMDItemFSNodeCount)) {
+	} else {
+		// QUIRK: FSSize and FSNodeCount both report the number of immediate
+		// directory entries for an unindexed folder (macOS 26.7.3 public
+		// MDItem calls, mditem-file-metadata fixture).
 		DIR *directory = opendir(path);
 		if (!directory)
 			return NULL;
