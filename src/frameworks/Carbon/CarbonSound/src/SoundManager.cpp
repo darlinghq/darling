@@ -1352,7 +1352,7 @@ OSErr GetSoundHeaderOffset(SndListHandle sndHandle, long* offset)
 		return paramErr;
 
 	SndCommandList list;
-	if (!findSndCommands((const UInt8*) *sndHandle, GetHandleSize((Handle) sndHandle), &list, nullptr))
+	if (!findSndCommands((const UInt8*) *sndHandle, _RecordGetMMHandleSize((Handle) sndHandle), &list, nullptr))
 		return badFormat;
 	for (short i = 0; i < list.count; i++)
 	{
@@ -1373,7 +1373,7 @@ OSErr SndPlay(SndChannelPtr chan, SndListHandle sndHandle, Boolean async)
 
 	SndCommandList list;
 	short synth = sampledSynth;
-	size_t size = GetHandleSize((Handle) sndHandle);
+	size_t size = _RecordGetMMHandleSize((Handle) sndHandle);
 	if (!findSndCommands((const UInt8*) *sndHandle, size, &list, &synth))
 		return badFormat;
 
