@@ -3450,6 +3450,11 @@ OSStatus SetThemeWindowBackground(WindowRef window, ThemeBrush brush, Boolean up
 {
 	if (!IsValidWindowPtr(window))
 		return errInvalidWindowPtr;
+	// paramErr (brush 0) and kHIThemeNoBrushErr (unknown brush) are both the Appearance Manager's bad brush
+	CGColorRef color = NULL;
+	if (HIThemeBrushCreateCGColor(brush, &color) != noErr)
+		return themeInvalidBrushErr;
+	CGColorRelease(color);
 	_HIWindowSetBackgroundBrush(window, brush);
 	if (update)
 		_HIWindowInvalidateRect(window, CGRectMake(0, 0, contentSize(window).width, contentSize(window).height));

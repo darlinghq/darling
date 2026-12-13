@@ -138,18 +138,25 @@ enum classic_mm_status classic_mm_collect_args(cfm_rd_read read, void *ctx, uint
 	return CLASSIC_MM_OK;
 }
 
-static const struct { const char *library, *symbol; } imports[CLASSIC_MM_IMPORT_COUNT] = {
-	[CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR] = { "InterfaceLib", "NewRoutineDescriptor" },
-	[CLASSIC_MM_DISPOSE_ROUTINE_DESCRIPTOR] = { "InterfaceLib", "DisposeRoutineDescriptor" },
-	[CLASSIC_MM_CALL_UNIVERSAL_PROC] = { "InterfaceLib", "CallUniversalProc" },
-	[CLASSIC_MM_NEW_GESTALT] = { "InterfaceLib", "NewGestalt" },
-};
-
 /* The procedure information of the two Pascal ones (Figure 2-6): a result of 4 bytes (code 3 at bit 4), then 2 bits for each parameter from bit
    6, a 4-byte one 3, a 1-byte one 1. New: UniversalProcPtr (ProcPtr, ProcInfoType, ISAType); Dispose: void (UniversalProcPtr). ISAType is
    a byte (MixedMode.yaml), so a 68k Pascal caller pushes it with MOVE.B: it lands in the first byte of its 2-byte slot, the high byte, and the
    low byte is whatever was on the stack (the classic layer's own Pascal rule, GUESS C88). */
 enum { PROC_INFO_NEW = 0x30 | 3 << 6 | 3 << 8 | 1 << 10, PROC_INFO_DISPOSE = 3 << 6 };
+
+/* The same for the two Appearance calls (GUESS C109), both pascal: RegisterAppearanceClient is OSStatus (void), SetThemeWindowBackground
+   OSStatus (WindowPtr, ThemeBrush, Boolean): a 4-byte result, then a 4-byte, a 2-byte and a 1-byte parameter. */
+enum { PROC_INFO_REGISTER_APPEARANCE = 0x30, PROC_INFO_SET_THEME_WINDOW_BACKGROUND = 0x30 | 3 << 6 | 2 << 8 | 1 << 10 };
+
+/* proc_info is the Pascal procedure information of a call that the import table collects the arguments of; 0 for the ones that read their own */
+static const struct { const char *library, *symbol; uint32_t proc_info; } imports[CLASSIC_MM_IMPORT_COUNT] = {
+	[CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR] = { "InterfaceLib", "NewRoutineDescriptor", PROC_INFO_NEW },
+	[CLASSIC_MM_DISPOSE_ROUTINE_DESCRIPTOR] = { "InterfaceLib", "DisposeRoutineDescriptor", PROC_INFO_DISPOSE },
+	[CLASSIC_MM_CALL_UNIVERSAL_PROC] = { "InterfaceLib", "CallUniversalProc", 0 },
+	[CLASSIC_MM_NEW_GESTALT] = { "InterfaceLib", "NewGestalt", 0 },
+	[CLASSIC_MM_REGISTER_APPEARANCE_CLIENT] = { "AppearanceLib", "RegisterAppearanceClient", PROC_INFO_REGISTER_APPEARANCE },
+	[CLASSIC_MM_SET_THEME_WINDOW_BACKGROUND] = { "AppearanceLib", "SetThemeWindowBackground", PROC_INFO_SET_THEME_WINDOW_BACKGROUND },
+};
 
 const char *classic_mm_import_name(enum classic_mm_import which)
 {
@@ -166,6 +173,16 @@ int classic_mm_import_find(const char *library, const char *symbol)
 	return -1;
 }
 
+int classic_mm_import_find_symbol(const char *symbol)
+{
+	int i;
+
+	for (i = 0; i < CLASSIC_MM_IMPORT_COUNT; i++)
+		if (strcmp(symbol, imports[i].symbol) == 0)
+			return i;
+	return -1;
+}
+
 enum classic_mm_status classic_mm_import_args(cfm_rd_read read, void *ctx, enum classic_mm_import which, uint32_t sp,
 	struct classic_mm_import_call *out)
 {
@@ -175,12 +192,6 @@ enum classic_mm_status classic_mm_import_args(cfm_rd_read read, void *ctx, enum 
 
 	memset(&c, 0, sizeof c);
 	switch (which) {
-	case CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR:
-	case CLASSIC_MM_DISPOSE_ROUTINE_DESCRIPTOR:
-		if (classic_mm_collect_args(read, ctx, sp, which == CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR ? PROC_INFO_NEW : PROC_INFO_DISPOSE, &c.a)
-			!= CLASSIC_MM_OK)
-			return CLASSIC_MM_ERR_STACK;
-		break;
 	case CLASSIC_MM_CALL_UNIVERSAL_PROC:
 		if (!read(ctx, sp + 4, 4, &c.upp) || !read(ctx, sp + 8, 4, &c.proc_info))
 			return CLASSIC_MM_ERR_STACK;
@@ -198,8 +209,12 @@ enum classic_mm_status classic_mm_import_args(cfm_rd_read read, void *ctx, enum 
 		c.a.count = 2;
 		c.a.pop = 8;
 		break;
-	default:
-		return CLASSIC_MM_ERR_RECORD;
+	default:  /* the Pascal ones: the table's procedure information gives the frame */
+		if (which >= CLASSIC_MM_IMPORT_COUNT || imports[which].proc_info == 0)
+			return CLASSIC_MM_ERR_RECORD;
+		if (classic_mm_collect_args(read, ctx, sp, imports[which].proc_info, &c.a) != CLASSIC_MM_OK)
+			return CLASSIC_MM_ERR_STACK;
+		c.proc_info = imports[which].proc_info;
 	}
 	*out = c;
 	return CLASSIC_MM_OK;

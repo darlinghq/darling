@@ -68,15 +68,18 @@ struct classic_mm_args {
 };
 enum classic_mm_status classic_mm_collect_args(cfm_rd_read read, void *ctx, uint32_t sp, uint32_t proc_info, struct classic_mm_args *out);
 
-/* The routines that a CFM-68K program imports by name from InterfaceLib and the classic engine serves itself: the three of Mixed Mode (plan C6-6,
-   GUESS C90 and C91) and NewGestalt (plan C5). The two Mixed Mode ones that the book declares pascal take the Pascal frame (the callee pops its
-   parameters, a function's result is left in the caller's result space); CallUniversalProc is variadic C: the caller pops, the result is in D0.
-   NewGestalt takes the C frame with a callee that pops: selector, then the selector function's UPP, as longs, the OSErr in D0. */
+/* The routines that a CFM-68K program imports by name and the classic engine serves itself: from InterfaceLib the three of Mixed Mode (plan C6-6,
+   GUESS C90 and C91) and NewGestalt (plan C5), from AppearanceLib RegisterAppearanceClient and SetThemeWindowBackground (GUESS C109). The two
+   Mixed Mode ones that the book declares pascal take the Pascal frame (the callee pops its
+   parameters, a function's result is left in the caller's result space), as the two Appearance ones do; CallUniversalProc is variadic C: the caller
+   pops, the result is in D0. NewGestalt takes the C frame with a callee that pops: selector, then the selector function's UPP, as longs, the OSErr in D0. */
 enum classic_mm_import {
 	CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR,
 	CLASSIC_MM_DISPOSE_ROUTINE_DESCRIPTOR,
 	CLASSIC_MM_CALL_UNIVERSAL_PROC,
 	CLASSIC_MM_NEW_GESTALT,
+	CLASSIC_MM_REGISTER_APPEARANCE_CLIENT,
+	CLASSIC_MM_SET_THEME_WINDOW_BACKGROUND,
 	CLASSIC_MM_IMPORT_COUNT,
 };
 
@@ -85,11 +88,16 @@ const char *classic_mm_import_name(enum classic_mm_import which);
 /* Which import the library and symbol name are, or -1 when they are not one of the table (enum classic_mm_import) */
 int classic_mm_import_find(const char *library, const char *symbol);
 
+/* The same by the symbol alone, whatever its library: for a caller that has no library name (GUESS C109) */
+int classic_mm_import_find_symbol(const char *symbol);
+
 /* The parameters of a call of an import, read from the stack. sp is the address of the return address the call pushed.
    New and DisposeRoutineDescriptor: a holds their parameters (proc, procInfo, isa; the descriptor) in a.args with the Pascal frame's pop and
    result_at (New's 4-byte result space). CallUniversalProc: upp and proc_info are its own two parameters and a.args the routine's, which the
    caller pushed as C longs whatever the routine's own convention is (narrow ones in the low bytes), narrowed to the sizes proc_info names.
-   NewGestalt: a.args holds the selector and the UPP, a.pop is 8. */
+   NewGestalt: a.args holds the selector and the UPP, a.pop is 8. The Appearance ones: a.args the parameters of their Pascal frame (window,
+   brush, update), with the pop and result_at. Every import served by the Pascal default (New, Dispose and the Appearance ones) gets the
+   table's own proc_info. */
 struct classic_mm_import_call {
 	struct classic_mm_args a;
 	uint32_t upp, proc_info;
