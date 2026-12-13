@@ -155,6 +155,8 @@ vImage_Error vImageBuffer_Init(vImage_Buffer *buf, vImagePixelCount height, vIma
 // The size of the buffer as a CGSize, rounded down where a CGFloat cannot hold it exactly.
 CGSize vImageBuffer_GetSize(const vImage_Buffer *buf);
 
+vImage_Error vImageCopyBuffer(const vImage_Buffer *src, const vImage_Buffer *dest, size_t pixelSize, vImage_Flags flags);
+
 // ---- vImage_CGImageFormat utilities
 
 uint32_t vImageCGImageFormat_GetComponentCount(const vImage_CGImageFormat *format);
