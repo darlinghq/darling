@@ -92,6 +92,51 @@ CFStringRef _DADiskCopyImageSource(DASessionRef session, const char* diskName)
 	return source;
 }
 
+CFArrayRef _DADiskCopyAttachedImages(DASessionRef session)
+{
+	if (session == NULL)
+		return NULL;
+	xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
+	if (request == NULL)
+		return NULL;
+	xpc_dictionary_set_string(request, DA_KEY_OP, DA_OP_IMAGE_LIST);
+	xpc_object_t reply = _DAClientRequest(session, request);
+	xpc_release(request);
+	if (reply == NULL)
+		return NULL;
+
+	xpc_object_t images = xpc_dictionary_get_value(reply, DA_KEY_IMAGES);
+	CFMutableArrayRef result = images && xpc_get_type(images) == XPC_TYPE_ARRAY
+		? CFArrayCreateMutable(NULL, xpc_array_get_count(images), &kCFTypeArrayCallBacks) : NULL;
+	if (result && !xpc_array_apply(images, ^bool(size_t index, xpc_object_t entry) {
+		(void) index;
+		const char* name = xpc_dictionary_get_string(entry, DA_KEY_NAME);
+		const char* path = xpc_dictionary_get_string(entry, DA_KEY_PATH);
+		if (!name || !path)
+			return false;
+		CFStringRef disk = CFStringCreateWithCString(NULL, name, kCFStringEncodingUTF8);
+		CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8*) path, strlen(path), false);
+		const void* keys[] = { CFSTR("BSD Name"), CFSTR("Image URL") };
+		const void* values[] = { disk, url };
+		CFDictionaryRef image = disk && url ? CFDictionaryCreate(NULL, keys, values, 2,
+			&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks) : NULL;
+		if (disk)
+			CFRelease(disk);
+		if (url)
+			CFRelease(url);
+		if (image == NULL)
+			return false;
+		CFArrayAppendValue(result, image);
+		CFRelease(image);
+		return true;
+	})) {
+		CFRelease(result);
+		result = NULL;
+	}
+	xpc_release(reply);
+	return result;
+}
+
 CFMutableArrayRef _DADiskCopyImageEntities(DASessionRef session, const char* diskName)
 {
 	if (session == NULL || diskName == NULL)
