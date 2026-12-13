@@ -782,6 +782,86 @@ static void put_new_caller(struct sc *s, uint32_t proc, uint32_t proc_info, uint
 	put_tail(s, at);
 }
 
+/* NewGestalt(selector, upp), the C frame as the fixture's main pushes it (seg1.s): the UPP, then the selector; the callee pops both; D3 = D0 */
+static void put_ng_caller(struct sc *s, uint32_t at, uint32_t selector, uint32_t upp)
+{
+	const uint32_t stub = import_stub(s, CLASSIC_MM_NEW_GESTALT);
+
+	EMIT(s, at, 0x280F, 0x2F3C, HI(upp), LO(upp), 0x2F3C, HI(selector), LO(selector), 0x4EB9, HI(stub), LO(stub), 0x2A0F, 0x2600);
+	put_tail(s, at);
+}
+
+/* the selector function, a Pascal routine (OSErr (OSType, long *), procInfo 0x3E0): stores 0x12345678 through the response pointer and the
+   selector in OUT+20, returns noErr in its result space (above the two longs) and pops 8 (MOVEA.L (A7)+,A1; ADDQ.L #8,A7; JMP (A1): RTD is not on a 68000) */
+static void put_selector_function(struct sc *s, uint32_t at)
+{
+	EMIT(s, at, 0x206F, 0x0004, 0x20BC, 0x1234, 0x5678, 0x23EF, 0x0008, HI(OUT(s) + 20), LO(OUT(s) + 20), 0x426F, 0x000C, 0x225F, 0x508F, 0x4ED1);
+}
+
+static void check_new_gestalt_import(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[200];
+	const uint32_t sel = 0x74657374u;  /* 'test' */
+
+	if (import_setup(&s, model, label)) {
+		uint32_t at = APP(&s);
+		const uint32_t stub = import_stub(&s, CLASSIC_MM_NEW_GESTALT);
+
+		classic_gestalt_init(CLASSIC_KIND_CFM68K, model);
+		put_selector_function(&s, CB_B(&s));
+		put_descriptor(&s, DESC(&s), 0x3E0, CB_B(&s));
+		/* D4 = SP before the pushes; NewGestalt; D5 = SP after, D3 = D0; then Gestalt('test') : OUT+12 = D0, OUT+16 = A0 */
+		EMIT(&s, at, 0x280F, 0x2F3C, HI(DESC(&s)), LO(DESC(&s)), 0x2F3C, HI(sel), LO(sel), 0x4EB9, HI(stub), LO(stub), 0x2A0F, 0x2600,
+			0x203C, HI(sel), LO(sel), 0xA1AD, 0x23C0, HI(OUT(&s) + 12), LO(OUT(&s) + 12), 0x23C8, HI(OUT(&s) + 16), LO(OUT(&s) + 16));
+		put_tail(&s, at);
+		snprintf(what, sizeof what, "%s: NewGestalt registers the selector function: noErr in the low word of D0 with the upper bytes clear", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0 && rd32(&s, OUT(&s)) == 0);
+		snprintf(what, sizeof what, "%s: NewGestalt is a C-convention import whose callee pops the return address and both longs: SP is as before the pushes", label);
+		CHECK(what, rd32(&s, OUT(&s) + 8) == rd32(&s, OUT(&s) + 4));
+		snprintf(what, sizeof what, "%s: Gestalt then runs the function with the selector it was registered for (not the UPP) and answers noErr and its response", label);
+		CHECK(what, rd32(&s, OUT(&s) + 20) == sel && rd32(&s, OUT(&s) + 12) == 0 && rd32(&s, OUT(&s) + 16) == 0x12345678);
+	}
+	teardown(&s);
+
+	if (import_setup(&s, model, label)) {
+		classic_gestalt_init(CLASSIC_KIND_CFM68K, model);
+		put_descriptor(&s, DESC(&s), 0x3E0, CB_B(&s));
+		put_ng_caller(&s, APP(&s), 0x73797376u, DESC(&s));  /* 'sysv', which the table answers */
+		snprintf(what, sizeof what, "%s: NewGestalt of a selector the table answers is gestaltDupSelectorErr (-5552) in the low word of D0", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0 && rd32(&s, OUT(&s)) == 0xEA50 && rd32(&s, OUT(&s) + 8) == rd32(&s, OUT(&s) + 4));
+	}
+	teardown(&s);
+
+	if (import_setup(&s, model, label)) {
+		classic_gestalt_init(CLASSIC_KIND_CFM68K, model);
+		put_ng_caller(&s, APP(&s), sel, CB_B(&s));  /* a bare pointer, not a routine descriptor */
+		snprintf(what, sizeof what, "%s: a selector function that is not a routine descriptor ends the run, saying so", label);
+		CHECK(what, run_at(&s, APP(&s)) != 0 && said(&s, "NewGestalt") && said(&s, "not a routine descriptor"));
+	}
+	teardown(&s);
+
+	/* a descriptor whose procedure information is not the selector function's (here 0, then a word to word routine) is refused, and says so as a
+	   descriptor does: a procInfo of 0 is not "no descriptor" */
+	if (import_setup(&s, model, label)) {
+		classic_gestalt_init(CLASSIC_KIND_CFM68K, model);
+		put_descriptor(&s, DESC(&s), 0, CB_B(&s));
+		put_ng_caller(&s, APP(&s), sel, DESC(&s));
+		snprintf(what, sizeof what, "%s: a selector function whose procedure information is 0 ends the run, saying it is not 0x3E0 and not that it is no descriptor", label);
+		CHECK(what, run_at(&s, APP(&s)) != 0 && said(&s, "NewGestalt") && said(&s, "procedure information") && !said(&s, "not a routine descriptor"));
+	}
+	teardown(&s);
+
+	if (import_setup(&s, model, label)) {
+		classic_gestalt_init(CLASSIC_KIND_CFM68K, model);
+		put_descriptor(&s, DESC(&s), WORD_TO_WORD, CB_B(&s));
+		put_ng_caller(&s, APP(&s), sel, DESC(&s));
+		snprintf(what, sizeof what, "%s: a selector function with one parameter is refused: Gestalt would answer noErr with response 0", label);
+		CHECK(what, run_at(&s, APP(&s)) != 0 && said(&s, "NewGestalt") && said(&s, "procedure information"));
+	}
+	teardown(&s);
+}
+
 static void check_mm_imports(enum classic_model model, const char *label)
 {
 	static struct sc s;
@@ -919,6 +999,8 @@ int main(void)
 	check_modal_filter(CLASSIC_MODEL_68030, "68030");
 	check_track_nested(CLASSIC_MODEL_68000, "68000");
 	check_track_nested(CLASSIC_MODEL_68030, "68030");
+	check_new_gestalt_import(CLASSIC_MODEL_68000, "68000");
+	check_new_gestalt_import(CLASSIC_MODEL_68030, "68030");
 	check_mm_imports(CLASSIC_MODEL_68000, "68000");
 	check_mm_imports(CLASSIC_MODEL_68030, "68030");
 	check_cfm_dispatch(CLASSIC_MODEL_68000, "68000");

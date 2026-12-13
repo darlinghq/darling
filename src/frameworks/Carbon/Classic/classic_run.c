@@ -818,9 +818,13 @@ static int descriptor_alloc(void *ctx, uint32_t size, uint8_t **host, uint32_t *
 
 _Static_assert(CLASSIC_IMPORT_STUBS == CLASSIC_MM_IMPORT_COUNT, "an import stub for each import of the table");
 
-/* NewRoutineDescriptor, DisposeRoutineDescriptor and CallUniversalProc, which a CFM-68K program calls through the vectors of its imports
-   (plan task C6-6): entered by a JSR, so the stack holds the return address and then the parameters. The result of the Pascal ones goes in
-   the caller's result space and the callee pops its parameters; CallUniversalProc leaves them to its caller and returns in D0 (GUESS C91). */
+/* The procedure information of a selector function, OSErr (OSType, long *) in the Pascal form (Figure 2-6: a 2-byte result, two 4-byte parameters) */
+enum { SELECTOR_FUNCTION_PROC_INFO = 0x3E0 };
+
+/* The routines that a CFM-68K program calls through the vectors of its imports, served by the import table (classic_mm.h): entered by a JSR, so
+   the stack holds the return address and then the parameters. NewRoutineDescriptor and DisposeRoutineDescriptor take the Pascal frame (the
+   result in the caller's result space, the callee pops its parameters); CallUniversalProc leaves them to its caller and returns in D0 (GUESS C91, plan
+   task C6-6); NewGestalt takes the C frame with a callee that pops, the OSErr in D0 (GUESS C105, plan task C5-2b). */
 static int serve_mm_import(struct run *r, struct tstate *t, const struct classic_stub *st)
 {
 	const struct classic_glue_env *env = &r->l->env;
@@ -831,10 +835,6 @@ static int serve_mm_import(struct run *r, struct tstate *t, const struct classic
 	const char *why = NULL;
 	uint32_t sp = cg_a(regs, 7), result = 0;
 
-	if (st->index == CLASSIC_MM_NEW_GESTALT) {  /* its C frame is task C5-2b's */
-		fprintf(r->err, "LaunchCFMApp: %s: NewGestalt: not served yet (task C5-2b)\n", r->path);
-		return -2;
-	}
 	if ((status = classic_mm_import_args(guest_read, (void *)env, st->index, sp, &c)) != CLASSIC_MM_OK) {
 		fprintf(r->err, "LaunchCFMApp: %s: %s: %s\n", r->path, classic_mm_import_name(st->index), classic_mm_message(status));
 		return -2;
@@ -848,6 +848,19 @@ static int serve_mm_import(struct run *r, struct tstate *t, const struct classic
 		break;
 	case CLASSIC_MM_DISPOSE_ROUTINE_DESCRIPTOR:  /* nothing is freed: every descriptor lives to the end of the program, as on the PowerPC side (GUESS U2) */
 		break;
+	case CLASSIC_MM_NEW_GESTALT: {  /* the selector function's own procedure information comes from its descriptor (GUESS C105) */
+		struct classic_mm_target target;
+
+		if ((status = classic_mm_resolve(guest_read, (void *)env, env->addr_mask, c.a.args[1], &target)) != CLASSIC_MM_OK)
+			why = classic_mm_message(status);
+		else if (!target.is_descriptor)
+			why = "the selector function is not a routine descriptor";
+		else if (target.proc_info != SELECTOR_FUNCTION_PROC_INFO)
+			why = "the selector function's procedure information is not that of OSErr (OSType, long *), 0x3E0";
+		else
+			cg_set_d(regs, 0, (uint16_t)classic_gestalt_new(env, c.a.args[0], c.a.args[1], target.proc_info));
+		break;
+	}
 	default:
 		why = call_routine_on(r, t, c.upp, c.proc_info, c.a.args, NULL, 0, &result);
 		cg_set_d(regs, 0, result);

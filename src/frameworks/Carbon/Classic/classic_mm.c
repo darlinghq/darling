@@ -76,14 +76,14 @@ static enum classic_mm_status classify(cfm_rd_read read, void *ctx, uint32_t add
 enum classic_mm_status classic_mm_resolve(cfm_rd_read read, void *ctx, uint32_t addr_mask, uint32_t upp, struct classic_mm_target *out)
 {
 	struct cfm_rd_record r;
-	struct classic_mm_target t, first, vec;
+	struct classic_mm_target t = { 0 }, first = { 0 }, vec = { 0 };
 	unsigned n, known = 0, n68 = 0, nvec = 0;
 	uint32_t word, proc;
 	int rc, is_vector;
 
 	/* not a RoutineDescriptor (or not readable: the engine faults on the call itself): a classic 68k pointer, RT 6-5, 6-6 */
 	if (!read(ctx, upp, 2, &word) || word != CFM_RD_TRAP_WORD) {
-		out->pc = upp; out->a1 = 0; out->cframe = 0; out->proc_info = 0;
+		out->pc = upp; out->a1 = 0; out->cframe = 0; out->proc_info = 0; out->is_descriptor = 0;
 		return CLASSIC_MM_OK;
 	}
 	for (n = 0; (rc = cfm_rd_nth(read, ctx, upp, n, &r)) == 1; n++) {
@@ -99,6 +99,7 @@ enum classic_mm_status classic_mm_resolve(cfm_rd_read read, void *ctx, uint32_t 
 		if ((st = classify(read, ctx, addr_mask, proc, &t, &is_vector)) != CLASSIC_MM_OK)
 			return st;
 		t.proc_info = r.proc_info;
+		t.is_descriptor = 1;
 		if (n68++ == 0)
 			first = t;
 		if (is_vector && nvec++ == 0)
@@ -190,6 +191,12 @@ enum classic_mm_status classic_mm_import_args(cfm_rd_read read, void *ctx, enum 
 		c.a.result_size = info.result_size;
 		if (!cfm_mm_read_stack_args(read, ctx, sp + 12, &info, c.a.args, &pop))
 			return CLASSIC_MM_ERR_STACK;
+		break;
+	case CLASSIC_MM_NEW_GESTALT:  /* the C frame (RT 5-5, GUESS C105): selector then the routine's pointer, as longs; the callee pops them, OSErr in D0 */
+		if (!read(ctx, sp + 4, 4, &c.a.args[0]) || !read(ctx, sp + 8, 4, &c.a.args[1]))
+			return CLASSIC_MM_ERR_STACK;
+		c.a.count = 2;
+		c.a.pop = 8;
 		break;
 	default:
 		return CLASSIC_MM_ERR_RECORD;
