@@ -109,3 +109,16 @@ int16_t classic_VRemove(void *task)
 {
 	return queue_call(task, 0);
 }
+
+/* GUESS C108: the slot VBL queues are the one VBL queue, whatever the slot */
+int16_t classic_SlotVInstall(void *task, int16_t slot)
+{
+	(void)slot;
+	return queue_call(task, 1);
+}
+
+int16_t classic_SlotVRemove(void *task, int16_t slot)
+{
+	(void)slot;
+	return queue_call(task, 0);
+}
