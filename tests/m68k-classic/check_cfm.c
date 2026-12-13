@@ -4,6 +4,7 @@
 #include "classic_test.h"
 
 #include "classic_cfm.h"
+#include "fixture_m68k.h"
 /* the generated table is a build product, which the pre-commit syntax check does not have: the build defines this */
 #ifdef CLASSIC_CFM_DRIFT
 #include "classic_traps.h"
@@ -30,6 +31,52 @@ static int fake_open(void *ctx, const char *path)
 	return 1;
 }
 
+#define REGIONS 16
+#define REGION_AT 0x10000000u
+
+/* the regions of the host's map: real memory at fake guest addresses, so a symbol's address can be read back */
+static struct { uint8_t *host; uint32_t at, length; } regions[REGIONS];
+static unsigned region_count;
+
+static int region_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *address)
+{
+	(void)ctx;
+	if (region_count == REGIONS)
+		return 0;
+	regions[region_count].host = *host = calloc(length, 1);
+	regions[region_count].length = length;
+	*address = regions[region_count].at = REGION_AT + region_count * 0x100000u;
+	region_count++;
+	return *host != NULL;
+}
+
+static int region_protect(void *ctx, uint8_t *host, uint32_t length, unsigned prot)
+{
+	(void)ctx; (void)host; (void)length; (void)prot;
+	return 1;
+}
+
+static void region_flush(void *ctx, uint32_t address, uint32_t length)
+{
+	(void)ctx; (void)address; (void)length;
+}
+
+static uint32_t read_guest32(uint32_t address)
+{
+	unsigned i;
+
+	for (i = 0; i < region_count; i++)
+		if (address >= regions[i].at && address + 4 <= regions[i].at + regions[i].length)
+			return classic_get32(regions[i].host + (address - regions[i].at));
+	return 0;
+}
+
+static int fake_lookup(void *ctx, const char *path, const char *name, uint32_t *address)
+{
+	(void)ctx; (void)path; (void)name; (void)address;
+	return 0;
+}
+
 static struct cfm_host fake_host(void)
 {
 	struct cfm_host h;
@@ -37,6 +84,10 @@ static struct cfm_host fake_host(void)
 	memset(&h, 0, sizeof h);
 	h.runs_m68k = 1;
 	h.open_library = fake_open;
+	h.lookup = fake_lookup;
+	h.map = region_map;
+	h.protect = region_protect;
+	h.flush = region_flush;
 	return h;
 }
 
@@ -74,6 +125,28 @@ static int get_shared(struct classic_cfm *c, uint32_t library, uint32_t arch, ui
 	return r;
 }
 
+static int close_conn(struct classic_cfm *c, uint32_t cidp)
+{
+	const uint32_t a[1] = { cidp };
+	uint32_t pop;
+	char why[128];
+	int r = serve(c, 4, a, 1, &pop, why);
+
+	CHECK("CloseConnection pops the selector and one parameter", r == 0x10000 || pop == 2 + 4);
+	return r;
+}
+
+static int find_symbol(struct classic_cfm *c, uint32_t id, uint32_t name, uint32_t addrp, uint32_t classp)
+{
+	const uint32_t a[4] = { id, name, addrp, classp };
+	uint32_t pop;
+	char why[128];
+	int r = serve(c, 5, a, 4, &pop, why);
+
+	CHECK("FindSymbol pops the selector and four parameters", r == 0x10000 || pop == 2 + 4 * 4);
+	return r;
+}
+
 static uint32_t cid(void)
 {
 	return classic_get32(mem + CID_AT);
@@ -97,6 +170,109 @@ static void check_drift(void)
 	CHECK("seven selectors, as many as generated", rows == CLASSIC_CFM_MAX_SELECTOR);
 #endif
 	CHECK("selector 0 and 8 are not routines", classic_cfm_name(0) == NULL && classic_cfm_name(8) == NULL && classic_cfm_nargs(8) == 0);
+}
+
+#define SYM_AT 0x10900u
+#define ADDR_AT 0x10A00u
+#define CLASS_AT 0x10A08u
+
+/* a fragment in the table (what GetMemFragment will make), reached the way a program reaches it: by name, with IDs */
+static void check_fragment(struct classic_cfm *c, uint32_t table_id)
+{
+	uint8_t file[FX68_MAX];
+	struct cfm_connection *made = NULL;
+	uint32_t main_at, id, first_id, closed_id, pop;
+	char why[128];
+	size_t len = fx68_build(file, sizeof file, FX68_LIBRARY);
+
+	CHECK("a library is made", cfm_get_mem_fragment(&c->fragments, file, (uint32_t)len, "FixLib", CFM_LOAD_REFERENCE, &made, &main_at)
+		== CFM_FRAG_OK);
+	put_pstring(NAME_AT + 0x100, "FixLib");
+	CHECK("GetSharedLibrary finds it by name and gives it an ID", get_shared(c, NAME_AT + 0x100, M68K, CFM_LOAD_REFERENCE, CID_AT, 0, 0) == 0
+		&& cid() != 0 && classic_cfm_connection(c, cid()) == made);
+	id = first_id = cid();
+
+	put_pstring(SYM_AT, "sub3");
+	classic_put32(mem + ADDR_AT, UNTOUCHED);
+	mem[CLASS_AT] = 0xEE;
+	CHECK("FindSymbol: a vector is class 2 at an address", find_symbol(c, id, SYM_AT, ADDR_AT, CLASS_AT) == 0
+		&& classic_get32(mem + ADDR_AT) != UNTOUCHED && classic_get32(mem + ADDR_AT) != 0 && mem[CLASS_AT] == 2);
+	put_pstring(SYM_AT, "magic_data");
+	CHECK("a data export is class 1, at the data", find_symbol(c, id, SYM_AT, ADDR_AT, CLASS_AT) == 0 && mem[CLASS_AT] == 1
+		&& read_guest32(classic_get32(mem + ADDR_AT)) == FX68_MAGIC);
+	CHECK("NIL address and class pointers are accepted", find_symbol(c, id, SYM_AT, 0, 0) == 0);
+	put_pstring(SYM_AT, "nothing");
+	classic_put32(mem + ADDR_AT, UNTOUCHED);
+	mem[CLASS_AT] = 0xEE;
+	CHECK("a symbol that is not there is fragSymbolNotFound and the outputs stay", find_symbol(c, id, SYM_AT, ADDR_AT, CLASS_AT)
+		== CFM_FRAG_NO_SYMBOL && classic_get32(mem + ADDR_AT) == UNTOUCHED && mem[CLASS_AT] == 0xEE);
+	memset(mem + SYM_AT + 1, 'x', 255);
+	mem[SYM_AT] = 255;
+	CHECK("a Str255 name of 255 bytes is read", find_symbol(c, id, SYM_AT, ADDR_AT, CLASS_AT) == CFM_FRAG_NO_SYMBOL);
+	put_pstring(SYM_AT, "sub3");
+	mem[SYM_AT + 3] = 0;
+	CHECK("a NUL inside a symbol name is paramErr", find_symbol(c, id, SYM_AT, ADDR_AT, CLASS_AT) == CFM_FRAG_PARAM);
+	CHECK("no name is paramErr", find_symbol(c, id, 0, ADDR_AT, CLASS_AT) == CFM_FRAG_PARAM);
+	put_pstring(SYM_AT, "sub3");
+	CHECK("an ID that was never given, and 0, are fragConnectionIDNotFound", find_symbol(c, id + 1000, SYM_AT, ADDR_AT, CLASS_AT)
+		== CFM_FRAG_CONNECTION && find_symbol(c, 0, SYM_AT, ADDR_AT, CLASS_AT) == CFM_FRAG_CONNECTION);
+
+	{
+		const uint32_t b[4] = { table_id, SYM_AT, ADDR_AT, CLASS_AT };
+
+		why[0] = 0;
+		CHECK("FindSymbol of a table library ends the run naming it (no import stubs yet), and leaves the slot", serve(c, 5, b, 4, &pop, why)
+			== 0x10000 && strstr(why, "StdCLib") != NULL && classic_get16(mem + SP + 6 + 16) == RESULT_MARK);
+	}
+
+	/* closing */
+	CHECK("CloseConnection with no ID pointer is paramErr", close_conn(c, 0) == CFM_FRAG_PARAM);
+	classic_put32(mem + CID_AT, id + 1000);
+	CHECK("an ID that was never given is fragConnectionIDNotFound and the variable stays", close_conn(c, CID_AT) == CFM_FRAG_CONNECTION
+		&& cid() == id + 1000);
+	classic_put32(mem + CID_AT, id);
+	CHECK("a second reference was taken by GetSharedLibrary: the first close keeps the library, and zeroes the variable", close_conn(c, CID_AT) == 0
+		&& cid() == 0 && classic_cfm_connection(c, id) == made && c->fragments.count >= 1);
+	CHECK("the ID still works for the other reference", find_symbol(c, id, SYM_AT, ADDR_AT, CLASS_AT) == 0);
+	classic_put32(mem + CID_AT, id);
+	CHECK("the last close removes it and zeroes the variable", close_conn(c, CID_AT) == 0 && cid() == 0
+		&& classic_cfm_connection(c, id) == NULL);
+	closed_id = id;
+	classic_put32(mem + CID_AT, closed_id);
+	CHECK("a closed ID is not found by close or FindSymbol, and the variable stays", close_conn(c, CID_AT) == CFM_FRAG_CONNECTION
+		&& cid() == closed_id && find_symbol(c, closed_id, SYM_AT, ADDR_AT, CLASS_AT) == CFM_FRAG_CONNECTION);
+	CHECK("the library is made again", cfm_get_mem_fragment(&c->fragments, file, (uint32_t)len, "FixLib", CFM_LOAD_REFERENCE, &made, &main_at)
+		== CFM_FRAG_OK && get_shared(c, NAME_AT + 0x100, M68K, CFM_LOAD_FIND, CID_AT, 0, 0) == 0);
+	CHECK("it has a new ID: an ID is never reused, though the memory may be", cid() != closed_id && cid() != first_id
+		&& classic_cfm_connection(c, closed_id) == NULL);
+	id = cid();
+	classic_put32(mem + CID_AT, id);
+	CHECK("close once more, and the table is as it was", close_conn(c, CID_AT) == 0 && classic_cfm_connection(c, id) == NULL);
+
+	classic_put32(mem + CID_AT, table_id);
+	CHECK("a library of the table closes with no change: the variable is zeroed, the ID stays", close_conn(c, CID_AT) == 0 && cid() == 0
+		&& classic_cfm_connection(c, table_id) != NULL);
+}
+
+/* No ID left to give (the counter is spent: an ID is never reused): the call fails with fragNoMem and the use it took is given back */
+static void check_no_id(struct classic_cfm *c)
+{
+	uint8_t file[FX68_MAX];
+	size_t len = fx68_build(file, sizeof file, FX68_LIBRARY);
+	const uint32_t saved = c->last_id;
+	struct cfm_connection *made = NULL;
+	uint32_t main_at;
+
+	CHECK("a fragment is loaded with no ID given", cfm_get_mem_fragment(&c->fragments, file, (uint32_t)len, "SpentLib", CFM_LOAD_REFERENCE, &made,
+		&main_at) == CFM_FRAG_OK && made->uses == 1);
+	put_pstring(NAME_AT + 0x1C0, "SpentLib");
+	c->last_id = UINT32_MAX;
+	CHECK("GetSharedLibrary with no ID left is fragNoMem and gives back the use it took", get_shared(c, NAME_AT + 0x1C0, M68K, CFM_LOAD_REFERENCE,
+		CID_AT, 0, 0) == CFM_FRAG_NO_MEMORY && made->uses == 1);
+	CHECK("kFindCFrag took none, so it gives none back", get_shared(c, NAME_AT + 0x1C0, M68K, CFM_LOAD_FIND, CID_AT, 0, 0) == CFM_FRAG_NO_MEMORY
+		&& made->uses == 1);
+	c->last_id = saved;
+	CHECK("the fragment closes", cfm_close_connection(&c->fragments, made) == CFM_FRAG_OK);
 }
 
 int main(void)
@@ -151,13 +327,21 @@ int main(void)
 	mem[NAME_AT + 0x80] = 64;
 	CHECK("a name longer than a Str63 is paramErr", get_shared(&c, NAME_AT + 0x80, M68K, CFM_LOAD_REFERENCE, CID_AT, 0, 0) == CFM_FRAG_PARAM);
 
+	put_pstring(NAME_AT + 0xC0, "Bad");
+	mem[NAME_AT + 0xC2] = 0;
+	CHECK("a NUL inside a library name is paramErr: a C string would cut it", get_shared(&c, NAME_AT + 0xC0, M68K, CFM_LOAD_REFERENCE,
+		CID_AT, 0, 0) == CFM_FRAG_PARAM);
+
+	check_no_id(&c);
+	check_fragment(&c, id);
+
 	a[0] = a[1] = 0;
 	CHECK("selector 0 ends the run with a sentence", serve(&c, 0, a, 0, &pop, why) == 0x10000 && strstr(why, "selector 0") != NULL
 		&& classic_get16(mem + SP + 6) == RESULT_MARK);
 	CHECK("selector 8 the same", serve(&c, 8, a, 0, &pop, why) == 0x10000 && strstr(why, "selector 8") != NULL);
 	CHECK("GetDiskFragment is named and not served", serve(&c, 2, a, 8, &pop, why) == 0x10000 && strstr(why, "GetDiskFragment") != NULL
 		&& classic_get16(mem + SP + 6 + 4 * 8) == RESULT_MARK);
-	CHECK("a selector not yet served is named too", serve(&c, 5, a, 4, &pop, why) == 0x10000 && strstr(why, "FindSymbol") != NULL);
+	CHECK("a selector not yet served is named too", serve(&c, 6, a, 2, &pop, why) == 0x10000 && strstr(why, "CountSymbols") != NULL);
 
 	classic_cfm_destroy(&c);
 	printf("%d checks, %d failed\n", checks, failures);
