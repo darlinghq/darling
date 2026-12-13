@@ -123,7 +123,7 @@ jobs:
       run: cmake -S . -B build -DDARLING_BUILD_MACHO=OFF -DDARLING_EMU_GUESTS="${{ matrix.guests }}"
 
     - name: Build the PowerPC tests
-      run: cmake --build build --parallel "$(nproc)" --target mldr_ppc_backend_test mldr_ppc_align_test mldr_ppc_commpage_test mldr_ppc_lowmem_test
+      run: cmake --build build --parallel "$(nproc)" --target mldr_ppc_backend_test mldr_ppc_align_test mldr_ppc_power_test mldr_ppc_commpage_test mldr_ppc_lowmem_test
 
     - name: Run the PowerPC tests
       run: ctest --test-dir build -R mldr_ppc --no-tests=error --output-on-failure
