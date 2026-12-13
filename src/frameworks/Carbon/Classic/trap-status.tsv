@@ -586,7 +586,7 @@ GetGDevice	darling
 SetGDevice	darling		ptrs=none
 TestDeviceAttribute	darling		ptrs=none
 HasDepth	darling		ptrs=none
-SetDepth	darling		ptrs=none
+SetDepth	darling		fn=classic_SetDepth ptrs=none
 GetMaxDevice	darling
 PortChanged	darling		ptrs=none
 CTabChanged	darling
