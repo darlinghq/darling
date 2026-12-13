@@ -1873,8 +1873,7 @@ int emu_hostlib32_call(const struct emu_hl_library* lib, uint16_t fn_type, const
 	    emu_copy_from_guest(words, (const void*)(uintptr_t)arg_base, nwords * 4) != 0))
 		return -EFAULT;
 
-	uint64_t gp[8] = { 0 }, fp[8] = { 0 }, stack[EMU_DLSYM32_MAX_ARGS];
-	size_t ngp = 0, nfp = 0, nstack = 0;
+	struct emu_host_call call = {0};
 	struct conv c = { .lib = lib, .name = name };
 
 	pthread_once(&g_hook_once, register_hook);
@@ -1962,10 +1961,7 @@ int emu_hostlib32_call(const struct emu_hl_library* lib, uint16_t fn_type, const
 			v = 0;
 			conv_fail(&c, "cannot pass", t->name);
 		}
-		if (is_fp)
-			*(nfp < EMU_HOST_FP_ARG_REGS ? &fp[nfp++] : &stack[nstack++]) = v;
-		else
-			*(ngp < EMU_HOST_GP_ARG_REGS ? &gp[ngp++] : &stack[nstack++]) = v;
+		emu_host_call_add(&call, is_fp, v);
 	}
 	if (c.err) {
 		finish(&c);
@@ -1974,7 +1970,7 @@ int emu_hostlib32_call(const struct emu_hl_library* lib, uint16_t fn_type, const
 	}
 	unlock();
 
-	const struct emu_aapcs64_ret ret = emu_host_invoke(fn, gp, fp, stack, nstack);
+	const struct emu_aapcs64_ret ret = emu_host_call_run(&call, fn);
 
 	lock();
 	// out arguments that received a pointer to an array: its length

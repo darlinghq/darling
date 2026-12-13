@@ -15,6 +15,7 @@
 
 #include "QDPortPrivate.h"
 #include <CarbonCore/MacMemory.h>
+#include <CarbonCore/Resources.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
@@ -50,13 +51,60 @@ PaletteHandle NewPalette(short entries, CTabHandle srcColors, short srcUsage, sh
 	if (entries < 1)
 		return NULL;
 	long size = (long) offsetof(Palette, pmInfo) + (long) entries * (long) sizeof(ColorInfo);
-	PaletteHandle p = (PaletteHandle) NewHandleClear(size);
+	// a Memory Manager handle, made in the record heap of a program of a 24-bit address space (which cannot reach another one)
+	PaletteHandle p = (PaletteHandle) _RecordNewMMHandle((size_t) size);
 	if (!p)
 		return NULL;
 	(*p)->pmEntries = entries;
 	if (srcColors && *srcColors)
 		CTab2Palette(srcColors, p, srcUsage, srcTolerance);
 	return p;
+}
+
+// The 'pltt' resource is a Palette record: the entry count, the seven data words, then the ColorInfo of each entry (Inside Macintosh: Advanced
+// Color Imaging, "Palette Manager", the 'pltt' resource). A missing or short resource gives NIL.
+PaletteHandle GetNewPalette(short PaletteID)
+{
+	Handle res = GetResource('pltt', PaletteID);
+	if (!res || !*res)
+		return NULL;
+	long size = GetHandleSize(res);
+	long head = (long) offsetof(Palette, pmInfo);
+	if (size < head)
+		return NULL;
+	const unsigned char *r = (const unsigned char *) *res;
+	short entries = (short) (r[0] << 8 | r[1]);
+	if (entries < 1 || size < head + (long) entries * (long) sizeof(ColorInfo))
+		return NULL;
+	PaletteHandle p = NewPalette(entries, NULL, 0, 0);
+	if (!p)
+		return NULL;
+	const unsigned char *e = r + head;
+	for (short i = 0; i < entries; i++, e += sizeof(ColorInfo)) {
+		ColorInfo *ci = &(*p)->pmInfo[i];
+		ci->ciRGB.red = (UInt16) (e[0] << 8 | e[1]);
+		ci->ciRGB.green = (UInt16) (e[2] << 8 | e[3]);
+		ci->ciRGB.blue = (UInt16) (e[4] << 8 | e[5]);
+		ci->ciUsage = (short) (e[6] << 8 | e[7]);
+		ci->ciTolerance = (short) (e[8] << 8 | e[9]);
+	}
+	return p;
+}
+
+// CopyPalette copies dstLength entries (color, usage and tolerance) from srcEntry of the source to dstEntry of the destination. The
+// count is limited to the entries both palettes have; a NIL palette or a start outside a palette copies nothing (Inside Macintosh: Advanced
+// Color Imaging, "Palette Manager").
+void CopyPalette(PaletteHandle srcPalette, PaletteHandle dstPalette, short srcEntry, short dstEntry, short dstLength)
+{
+	if (!srcPalette || !*srcPalette || !dstPalette || !*dstPalette || srcEntry < 0 || dstEntry < 0 || dstLength <= 0)
+		return;
+	short srcLeft = (short) ((*srcPalette)->pmEntries - srcEntry), dstLeft = (short) ((*dstPalette)->pmEntries - dstEntry);
+	if (srcLeft <= 0 || dstLeft <= 0)
+		return;
+	short count = dstLength < srcLeft ? dstLength : srcLeft;
+	if (count > dstLeft)
+		count = dstLeft;
+	memmove(&(*dstPalette)->pmInfo[dstEntry], &(*srcPalette)->pmInfo[srcEntry], (size_t) count * sizeof(ColorInfo));
 }
 
 void DisposePalette(PaletteHandle srcPalette)
@@ -68,7 +116,7 @@ void DisposePalette(PaletteHandle srcPalette)
 		if (w->palette == srcPalette)
 			w->palette = NULL;
 	pthread_mutex_unlock(&gLock);
-	DisposeHandle((Handle) srcPalette);
+	_RecordDisposeMMHandle((Handle) srcPalette);
 }
 
 void SetEntryColor(PaletteHandle dstPalette, short dstEntry, const RGBColor *srcRGB)
@@ -178,7 +226,7 @@ void ActivatePalette(WindowRef srcWindow)
 	if (!p || !*p || !table)
 		return;
 	for (short i = 0; i < (*p)->pmEntries && i <= (*table)->ctSize; i++)
-		if (installed((*p)->pmInfo[i].ciUsage))
+		if (installed((*p)->pmInfo[i].ciUsage) && !_QDDeviceEntryMarked(gd, i, kQDEntryProtected))
 			(*table)->ctTable[i].rgb = (*p)->pmInfo[i].ciRGB;
 	CTabChanged(table);
 	QDDeviceTableChanged(gd);
@@ -193,7 +241,7 @@ void AnimateEntry(WindowRef dstWindow, short dstEntry, const RGBColor *srcRGB)
 	(*p)->pmInfo[dstEntry].ciRGB = *srcRGB;
 	GDHandle gd;
 	CTabHandle table = screenTable(&gd);
-	if (table && dstEntry <= (*table)->ctSize) {
+	if (table && dstEntry <= (*table)->ctSize && !_QDDeviceEntryMarked(gd, dstEntry, kQDEntryProtected)) {
 		(*table)->ctTable[dstEntry].rgb = *srcRGB;
 		QDDeviceTableChanged(gd);
 	}

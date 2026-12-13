@@ -171,7 +171,10 @@ main(int argc, char *const *argv)
 
 	launchd_runtime_init();
 
-	if (NULL == getenv("PATH")) {
+	// The system launchd is started without an environment on macOS, so its jobs get the standard PATH
+	// unless they set their own. Here darlingserver passes it the host's environment, whose PATH names
+	// host directories and lacks /bin.
+	if (pid1_magic || NULL == getenv("PATH")) {
 		setenv("PATH", _PATH_STDPATH, 1);
 	}
 

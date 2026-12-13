@@ -22,6 +22,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdbool.h>
 
 struct load_results;
 struct emu_ppc_cpu;
@@ -86,8 +87,10 @@ void emu_ppc_signals_init(void (*interrupt)(void), uint32_t restorer);
 // be written (the process ends with SIGSEGV then).
 int emu_ppc_signals_deliver(struct emu_ppc_cpu* cpu, const struct emu_signal_request* req,
 	const struct emu_ppc_fault* fault);
-// The handlers that the return of a system call has `req` for. `ret` is its result.
-int emu_ppc_signals_syscall_return(struct emu_ppc_cpu* cpu, const struct emu_signal_request* req, long ret);
+// The handlers that the return of a system call has `req` for. `ret` is its result; frame_restored says that the call
+// was rt_sigreturn, which has put back the registers of the context its handler interrupted.
+int emu_ppc_signals_syscall_return(struct emu_ppc_cpu* cpu, const struct emu_signal_request* req, long ret,
+	bool frame_restored);
 // The handlers of the signals that wait for the guest, at a safe point.
 int emu_ppc_signals_poll(struct emu_ppc_cpu* cpu);
 // The handler of a fault of the guest's code; 0 if the process is to end with it (there is none, or it is blocked).

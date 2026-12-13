@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "cfm_bridge.h"
 #include "cfm_toolbox.h"
+#include "cfm_trap_export.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -304,6 +305,104 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "LMGetCurDirStore", cfm_tb_lm_get_cur_dir_store },
 	{ "InterfaceLib", "LMGetSFSaveDisk", cfm_tb_lm_get_sf_save_disk },
 	{ "InterfaceLib", "LMGetROM85", cfm_tb_lm_get_rom85 },
+	{ "InterfaceLib", "LMGetTicks", cfm_tb_lm_get_ticks },
+	{ "InterfaceLib", "SetA5", cfm_tb_return_zero },
+	{ "InterfaceLib", "SetCurrentA5", cfm_tb_return_zero },
+	{ "InterfaceLib", "FlushFonts", cfm_tb_return_zero },
+	/* SystemEvent (Desk Manager): there are no desk accessories, so no event is one's; FALSE is 0 */
+	{ "InterfaceLib", "SystemEvent", cfm_tb_return_zero },
+	{ "InterfaceLib", "LMSetMBarHeight", cfm_tb_lm_set_mbar_height },
+	{ "InterfaceLib", "LMGetSysEvtMask", cfm_tb_lm_get_sys_evt_mask },
+	{ "InterfaceLib", "LMSetSysEvtMask", cfm_tb_lm_set_sys_evt_mask },
+	{ "InterfaceLib", "GetOSEvent", cfm_tb_get_os_event },
+	{ "InterfaceLib", "OSEventAvail", cfm_tb_os_event_avail },
+	{ "InterfaceLib", "HandleZone", cfm_tb_handle_zone },
+	{ "InterfaceLib", "PBStatusSync", cfm_tb_pb_status },
+	{ "InterfaceLib", "SetApplLimit", nothing_to_do },  /* the heap of the program is Carbon's: there is no application zone to limit (GUESS I4) */
+/* the calls of cfm_classic_absent.c: subsystems that Darling does not have, answered as a system without them answers */
+	{ "InterfaceLib", "PLookupName", cfm_tb_appletalk_no_driver },
+	{ "InterfaceLib", "PRegisterName", cfm_tb_appletalk_no_driver },
+	{ "InterfaceLib", "PConfirmName", cfm_tb_appletalk_no_driver },
+	{ "InterfaceLib", "PRemoveName", cfm_tb_appletalk_no_driver },
+	{ "InterfaceLib", "PWriteDDP", cfm_tb_appletalk_no_driver },
+	{ "InterfaceLib", "NBPSetEntity", cfm_tb_nbp_set_entity },
+	{ "InterfaceLib", "NBPExtract", cfm_tb_nbp_extract },
+	{ "InterfaceLib", "NBPSetNTE", cfm_tb_nothing_to_fill },
+	{ "InterfaceLib", "BuildDDPwds", cfm_tb_nothing_to_fill },
+	{ "InterfaceLib", "GetDCtlEntry", cfm_tb_get_dctl_entry },
+	{ "InterfaceLib", "DrvrInstall", cfm_tb_drvr_install },
+	{ "InterfaceLib", "DILoad", cfm_tb_di_load },
+	{ "InterfaceLib", "DIUnload", cfm_tb_di_load },
+	{ "InterfaceLib", "DIBadMount", cfm_tb_di_bad_mount },
+	{ "InterfaceLib", "InitEditionPackVersion", cfm_tb_init_edition_pack_version },
+	{ "InterfaceLib", "SetWinColor", cfm_tb_set_win_color },
+	{ "InterfaceLib", "AngleFromSlope", cfm_tb_angle_from_slope },
+	{ "InterfaceLib", "DeltaPoint", cfm_tb_delta_point },
+	{ "InterfaceLib", "LMGetTEScrpHandle", cfm_tb_lm_get_te_scrp_handle },
+	{ "InterfaceLib", "LMSetTEScrpHandle", cfm_tb_lm_set_te_scrp_handle },
+	{ "InterfaceLib", "LMGetTEScrpLength", cfm_tb_lm_get_te_scrp_length },
+	{ "InterfaceLib", "LMSetTEScrpLength", cfm_tb_lm_set_te_scrp_length },
+	{ "InterfaceLib", "LMGetSEvtEnb", cfm_tb_lm_get_sevt_enb },
+	{ "InterfaceLib", "LMSetSEvtEnb", cfm_tb_lm_set_sevt_enb },
+	{ "InterfaceLib", "LMGetEventQueue", cfm_tb_lm_get_event_queue },
+	{ "InterfaceLib", "LMGetFCBSPtr", cfm_tb_lm_get_fcbs_ptr },
+	{ "InterfaceLib", "LMGetCurrentA5", cfm_tb_lm_get_current_a5 },
+	{ "InterfaceLib", "InitCM", cfm_tb_unimplemented },
+	{ "InterfaceLib", "InitCRM", cfm_tb_unimplemented },
+	{ "InterfaceLib", "InitCTBUtilities", cfm_tb_unimplemented },
+	{ "InterfaceLib", "CMAccept", cfm_tb_unimplemented },
+	{ "InterfaceLib", "CMListen", cfm_tb_unimplemented },
+	{ "InterfaceLib", "CMOpen", cfm_tb_unimplemented },
+	{ "InterfaceLib", "CMClose", cfm_tb_unimplemented },
+	{ "InterfaceLib", "CMRead", cfm_tb_unimplemented },
+	{ "InterfaceLib", "CMWrite", cfm_tb_unimplemented },
+	{ "InterfaceLib", "CMStatus", cfm_tb_unimplemented },
+	{ "InterfaceLib", "CRMGetIndToolName", cfm_tb_unimplemented },
+	{ "InterfaceLib", "SndStartFilePlay", cfm_tb_unimplemented },
+	{ "InterfaceLib", "SndStopFilePlay", cfm_tb_unimplemented },
+	{ "InterfaceLib", "CMGetProcID", cfm_tb_return_zero },
+	{ "InterfaceLib", "CMChoose", cfm_tb_return_zero },
+	{ "InterfaceLib", "CMNew", cfm_tb_return_zero },
+	{ "InterfaceLib", "CMDispose", cfm_tb_return_zero },
+	{ "InterfaceLib", "CRMSearch", cfm_tb_return_zero },
+	{ "InterfaceLib", "BuildBDS", cfm_tb_return_zero },
+	{ "InterfaceLib", "PCloseSkt", cfm_tb_appletalk_no_driver },
+	{ "InterfaceLib", "PGetRequest", cfm_tb_appletalk_no_driver },
+	{ "InterfaceLib", "PKillGetReq", cfm_tb_appletalk_no_driver },
+	{ "InterfaceLib", "PKillSendReq", cfm_tb_appletalk_no_driver },
+	{ "InterfaceLib", "POpenATPSkt", cfm_tb_appletalk_no_driver },
+	{ "InterfaceLib", "PRelRspCB", cfm_tb_appletalk_no_driver },
+	{ "InterfaceLib", "SVersion", cfm_tb_slot_out_of_bounds },
+	{ "InterfaceLib", "SGetBlock", cfm_tb_slot_out_of_bounds },
+	{ "InterfaceLib", "SGetSRsrc", cfm_tb_slot_out_of_bounds },
+	{ "InterfaceLib", "SGetTypeSRsrc", cfm_tb_slot_out_of_bounds },
+	{ "InterfaceLib", "SFindStruct", cfm_tb_slot_out_of_bounds },
+	{ "InterfaceLib", "Control", cfm_tb_close_driver },
+	{ "InterfaceLib", "KillIO", cfm_tb_close_driver },
+	{ "InterfaceLib", "SerReset", cfm_tb_close_driver },
+	{ "InterfaceLib", "SerSetBuf", cfm_tb_close_driver },
+	{ "InterfaceLib", "SerGetBuf", cfm_tb_close_driver },
+	{ "NetSprocketLib", "NSpInitialize", cfm_tb_unimplemented },
+	{ "NetSprocketLib", "NSpGame_Dispose", cfm_tb_unimplemented },
+	{ "NetSprocketLib", "NSpGame_Host", cfm_tb_unimplemented },
+	{ "NetSprocketLib", "NSpGame_Join", cfm_tb_unimplemented },
+	{ "NetSprocketLib", "NSpMessage_Send", cfm_tb_unimplemented },
+	{ "NetSprocketLib", "NSpPlayer_GetEnumeration", cfm_tb_unimplemented },
+	{ "NetSprocketLib", "NSpProtocolList_New", cfm_tb_unimplemented },
+	{ "NetSprocketLib", "NSpClearMessageHeader", cfm_tb_return_zero },
+	{ "NetSprocketLib", "NSpDoModalHostDialog", cfm_tb_return_zero },
+	{ "NetSprocketLib", "NSpDoModalJoinDialog", cfm_tb_return_zero },
+	{ "NetSprocketLib", "NSpMessage_Get", cfm_tb_return_zero },
+	{ "NetSprocketLib", "NSpMessage_Release", cfm_tb_return_zero },
+	{ "NetSprocketLib", "NSpPlayer_GetMyID", cfm_tb_return_zero },
+	{ "NetSprocketLib", "NSpPlayer_ReleaseEnumeration", cfm_tb_return_zero },
+	{ "NetSprocketLib", "NSpProtocolList_Dispose", cfm_tb_return_zero },
+	{ "NetSprocketLib", "NSpProtocol_CreateAppleTalk", cfm_tb_return_zero },
+	{ "NetSprocketLib", "NSpProtocol_Dispose", cfm_tb_return_zero },
+	{ "NetSprocketLib", "NSpReleaseAddressReference", cfm_tb_return_zero },
+	{ "InterfaceLib", "DeviceLoop", cfm_tb_device_loop },
+	{ "InterfaceLib", "LMGetMBarHeight", cfm_tb_lm_get_mbar_height },
+	{ "InterfaceLib", "LMGetMainDevice", cfm_tb_lm_get_main_device },
 	{ "InterfaceLib", "LMGetWindowList", cfm_tb_lm_get_window_list },
 	{ "InterfaceLib", "PBDeleteSync", cfm_tb_pb_delete },
 	{ "InterfaceLib", "PBGetWDInfoSync", cfm_tb_pb_get_wd_info },
@@ -314,6 +413,7 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "SetVol", cfm_tb_set_vol },
 	{ "InterfaceLib", "FSOpen", cfm_tb_fs_open },
 	{ "InterfaceLib", "FSDelete", cfm_tb_fs_delete },
+	{ "InterfaceLib", "Create", cfm_tb_create },
 	{ "InterfaceLib", "GetFInfo", cfm_tb_get_finfo },
 	{ "InterfaceLib", "SetFInfo", cfm_tb_set_finfo },
 	{ "InterfaceLib", "SFGetFile", cfm_tb_sf_get_file },
@@ -382,7 +482,7 @@ const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char
 const char *cfm_bridge_call(const struct cfm_bridge_env *env, const struct cfm_bridge_routine *routine,
 	const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result)
 {
-	const char *message = routine->fn(env, args, result);
+	const char *message = routine->fn != NULL ? routine->fn(env, args, result) : cfm_trap_export_call(env, routine, args, result);
 	uint8_t *the_port;
 
 	if (message != NULL || env->the_port_at == NULL || *env->the_port_at == 0)
@@ -403,6 +503,13 @@ unsigned cfm_bridge_index(const struct cfm_bridge_routine *routine)
 	for (i = 0; i < ROUTINE_COUNT; i++)
 		if (routine == &routines[i])
 			return (unsigned)i;
+	{
+		unsigned i;
+
+		for (i = 0; i < cfm_trap_export_count(); i++)
+			if (cfm_trap_export_at(i) == routine)
+				return (unsigned)ROUTINE_COUNT + cfm_adapter_count() + i;
+	}
 	return (unsigned)ROUTINE_COUNT + cfm_adapter_index(routine);
 }
 
@@ -410,5 +517,7 @@ const struct cfm_bridge_routine *cfm_bridge_at(unsigned index)
 {
 	if (index < ROUTINE_COUNT)
 		return &routines[index];
-	return index - ROUTINE_COUNT < cfm_adapter_count() ? &cfm_adapter_at(index - (unsigned)ROUTINE_COUNT)->routine : NULL;
+	if (index - ROUTINE_COUNT < cfm_adapter_count())
+		return &cfm_adapter_at(index - (unsigned)ROUTINE_COUNT)->routine;
+	return cfm_trap_export_at(index - (unsigned)ROUTINE_COUNT - cfm_adapter_count());
 }

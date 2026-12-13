@@ -203,6 +203,9 @@ DialogItemIndex GetDialogKeyboardFocusItem(DialogRef dialog);
 void SetDialogFont(SInt16 fontNum);
 
 void ParamText(ConstStr255Param param0, ConstStr255Param param1, ConstStr255Param param2, ConstStr255Param param3);
+typedef void (*SoundProcPtr)(SInt16 soundNumber);
+typedef SoundProcPtr SoundUPP;
+void ErrorSound(SoundUPP soundProc);
 DialogItemIndex Alert(SInt16 alertID, ModalFilterUPP modalFilter);
 DialogItemIndex StopAlert(SInt16 alertID, ModalFilterUPP modalFilter);
 DialogItemIndex NoteAlert(SInt16 alertID, ModalFilterUPP modalFilter);

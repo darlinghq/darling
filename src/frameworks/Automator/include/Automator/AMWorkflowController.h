@@ -17,8 +17,26 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#include <AppKit/AppKit.h>
 
-@interface AMWorkflowController : NSObject
+@class AMWorkflow, AMWorkflowView;
+
+@interface AMWorkflowController : NSController
+{
+    AMWorkflow *_workflow;
+    AMWorkflowView *_workflowView;
+    id _delegate;
+    BOOL _runLocally;
+}
+
+@property (strong) AMWorkflow *workflow;
+@property (strong) AMWorkflowView *workflowView;
+@property (assign) id delegate;
+@property (readonly) BOOL canRun;
+@property (readonly, getter=isRunning) BOOL running;
+@property (readonly, getter=isPaused) BOOL paused;
+
+// Not part of the public header.
+- (void)setRunLocally:(BOOL)runLocally;
 
 @end

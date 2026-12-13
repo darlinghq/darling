@@ -57,7 +57,8 @@ static const char *adapt(const struct cfm_bridge_env *env, unsigned index, const
 {
 	const struct cfm_adapter *a = &adapters[index];
 	const struct cfm_library_group *group = cfm_library_group(a->routine.library);
-	uint32_t call[CFM_INVOKE_ARGS], function, vector = args[a->param], thunk;
+	uint32_t call[CFM_INVOKE_ARGS], function, vector = args[a->param], thunk, inner;
+	const uint8_t *descriptor;
 	char what[80];
 
 	if (env->upp == NULL || env->call == NULL || env->host == NULL || env->guest == NULL)
@@ -67,7 +68,12 @@ static const char *adapt(const struct cfm_bridge_env *env, unsigned index, const
 	if (vector == 0 || cfm_upp_is_thunk(env->upp, vector)  /* NULL, or a UPP that NewRoutineDescriptor made */
 		|| (a->flags == CFM_ADAPT_SIGNAL_VALUES && (vector == 1 || vector == 0xFFFFFFFFu)))
 		thunk = vector;
-	else if (env->guest(env->ctx, vector, 8) == NULL) {
+	else if ((descriptor = env->guest(env->ctx, vector, 24)) != NULL && (inner = cfm_upp_static_descriptor_vector(descriptor)) != 0
+		&& env->guest(env->ctx, inner, 8) != NULL) {
+		/* a routine descriptor that the program built as static data: the routine is the transition vector it holds */
+		if (!cfm_upp_thunk(env->upp, inner, &thunk))
+			return refuse(a, "no memory for the thunk of the procedure pointer");
+	} else if (env->guest(env->ctx, vector, 8) == NULL) {
 		snprintf(what, sizeof what, "parameter %u is not a transition vector in guest memory", a->param);
 		return refuse(a, what);
 	} else if (!cfm_upp_thunk(env->upp, vector, &thunk))

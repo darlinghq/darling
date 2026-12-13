@@ -36,6 +36,9 @@ struct classic_mirror {
 	/* the Menu Manager's records (classic_menus.c): run around the traps classic_menus_trap names; NULL where there are none */
 	void (*menus_before)(void);
 	void (*menus_after)(void);
+	/* the classic screen's block and the windows' buffers (classic_windows.c): run before and after every trap; NULL where there is no screen */
+	void (*screen_before)(void);
+	void (*screen_after)(void);
 };
 
 /* Writes Carbon's state to low memory (the launch state). TheZone is mem's. */
@@ -73,6 +76,13 @@ static inline const struct classic_glue *classic_mirror_call(struct classic_mirr
 	if (menus)
 		m->menus_after();
 	classic_mirror_after(m);
+	/* GUESS C66: D1 and D2 do not survive a Toolbox trap (Inside Macintosh volume I, Using Assembly Language: the registers D0-D2, A0-A1 are not
+	   preserved), and a program that builds an index in a data register from a word, as one of Apple's glue routines for bit tests does, finds
+	   the register's high half clean after a trap; Darling leaves them clean, not as the program last had them */
+	if (trap_word & 0x0800u) {
+		cg_set_d(regs, 1, 0);
+		cg_set_d(regs, 2, 0);
+	}
 	return g;
 }
 

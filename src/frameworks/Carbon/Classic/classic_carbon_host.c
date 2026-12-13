@@ -210,10 +210,43 @@ int classic_carbon_host_get_resource(struct classic_carbon_host *c, uint32_t typ
 	return 1;
 }
 
+/* The CODE resource of the application's own resource file, whichever file is current: the Segment Manager loads a segment from the
+   application's file (Inside Macintosh: Processes, Segment Manager; the file of CurApRefNum), and a program that opened another resource
+   file has made that one current. */
+static void **get_app_code(struct classic_carbon_host *c, int16_t id)
+{
+	int16_t current = c->app_ref != 0 && c->fn[CUR_RES_FILE] && c->fn[USE_RES_FILE] ? FN(c, CUR_RES_FILE, int16_t (*)(void))() : 0;
+	void **h;
+
+	if (current != 0 && current != c->app_ref)
+		FN(c, USE_RES_FILE, void (*)(int16_t))(c->app_ref);
+	else
+		current = 0;
+	h = FN(c, GET_1_RESOURCE, void **(*)(uint32_t, int16_t))(CLASSIC_RES_CODE, id);
+	if (current != 0)
+		FN(c, USE_RES_FILE, void (*)(int16_t))(current);
+	return h;
+}
+
+int classic_carbon_host_get_code(struct classic_carbon_host *c, int16_t id, const uint8_t **data, uint32_t *length)
+{
+	void **h = get_app_code(c, id);
+	int32_t size;
+
+	if (!h || !*h)
+		return 0;
+	size = c_handle_size(c, h);
+	if (size < 0)
+		return 0;
+	*data = (const uint8_t *)*h;
+	*length = (uint32_t)size;
+	return 1;
+}
+
 int classic_carbon_host_load_code(struct classic_carbon_host *c, int16_t id, uint64_t limit, uint8_t **host, uint32_t *address,
 	uint32_t *length)
 {
-	void **h = FN(c, GET_1_RESOURCE, void **(*)(uint32_t, int16_t))(CLASSIC_RES_CODE, id);
+	void **h = get_app_code(c, id);
 	uintptr_t at;
 	int32_t size;
 
@@ -236,7 +269,7 @@ int classic_carbon_host_load_code(struct classic_carbon_host *c, int16_t id, uin
 
 void classic_carbon_host_release_code(struct classic_carbon_host *c, int16_t id)
 {
-	void **h = FN(c, GET_1_RESOURCE, void **(*)(uint32_t, int16_t))(CLASSIC_RES_CODE, id);
+	void **h = get_app_code(c, id);
 
 	if (h)
 		FN(c, H_UNLOCK, void (*)(void *))(h);

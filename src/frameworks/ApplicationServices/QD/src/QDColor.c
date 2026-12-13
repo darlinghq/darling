@@ -197,11 +197,13 @@ static UInt16 widen5(unsigned v) { v &= 31; return (UInt16) ((v << 11) | (v << 6
 // The entry of the table that is nearest to the color. The distance is the sum of the squares of the differences, the
 // green one weighing most. The documentation says "the best approximation" without a measure, so which of two entries is
 // nearer to a color that is not in the table is not pinned; an entry that is in the table is always found.
-static long nearestEntry(CTabHandle table, const RGBColor *c)
+static long nearestEntry(CTabHandle table, const RGBColor *c, GDHandle skipReservedOf)
 {
 	long best = 0;
 	long long bestDistance = -1;
 	for (long i = 0; i <= (*table)->ctSize; i++) {
+		if (skipReservedOf && _QDDeviceEntryMarked(skipReservedOf, i, kQDEntryReserved))
+			continue;
 		RGBColor e = (*table)->ctTable[i].rgb;
 		long long dr = (long long) e.red - c->red, dg = (long long) e.green - c->green, db = (long long) e.blue - c->blue;
 		long long d = 4 * dr * dr + 7 * dg * dg + 2 * db * db;
@@ -249,7 +251,7 @@ void MakeITable(CTabHandle cTabH, ITabHandle iTabH, short res)
 		c.red = (UInt16) (r * 65535u / mask);
 		c.green = (UInt16) (g * 65535u / mask);
 		c.blue = (UInt16) (b * 65535u / mask);
-		long n = nearestEntry(table, &c);
+		long n = nearestEntry(table, &c, NULL);
 		it->iTTable[i] = (UInt8) ((((*table)->ctFlags & 0x8000) ? n : (*table)->ctTable[n].value) & 0xFF);
 	}
 	gQDError = noErr;
@@ -263,7 +265,7 @@ long Color2Index(const RGBColor *myColor)
 	if (!myColor || !pm)
 		return 0;
 	if (table)
-		return nearestEntry(table, myColor);
+		return nearestEntry(table, myColor, gd);
 	if (pm->pixelSize == 16)
 		return (long) (((myColor->red >> 11) << 10) | ((myColor->green >> 11) << 5) | (myColor->blue >> 11));
 	return (long) (((unsigned long) (myColor->red >> 8) << 16) | ((unsigned long) (myColor->green >> 8) << 8) | (myColor->blue >> 8));
@@ -312,7 +314,7 @@ void SetEntries(short start, short count, ColorSpec *aTable)
 	if (start == -1) {
 		for (int i = 0; i <= count; i++) {
 			short index = aTable[i].value;
-			if (index >= 0 && index <= (*table)->ctSize)
+			if (index >= 0 && index <= (*table)->ctSize && !_QDDeviceEntryMarked(device, index, kQDEntryProtected))
 				(*table)->ctTable[index].rgb = aTable[i].rgb;
 		}
 		QDDeviceTableChanged(device);
@@ -327,7 +329,8 @@ void SetEntries(short start, short count, ColorSpec *aTable)
 		return;
 	}
 	for (int i = 0; i <= count; i++)
-		(*table)->ctTable[start + i].rgb = aTable[i].rgb;
+		if (!_QDDeviceEntryMarked(device, start + i, kQDEntryProtected))
+			(*table)->ctTable[start + i].rgb = aTable[i].rgb;
 	QDDeviceTableChanged(device);
 }
 

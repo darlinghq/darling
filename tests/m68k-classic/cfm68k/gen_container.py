@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Writes the byte-built resources of the CFM-68K application fixture, from "Mac OS Runtime Architectures" (RT) only.
 
-usage: gen_container.py OUTDIR      reads OUTDIR/segloader.bin, writes cfrg.bin, rseg0.bin and rseg1.bin there
+usage: gen_container.py OUTDIR      reads OUTDIR/segloader.bin, writes cfrg.bin, rseg0.bin and rseg1.bin there, and
+                                    rseg1_noimports.bin: rseg 1 without its imports (check_noimports.py), for the engine tests
+                                    whose resolver refuses CallUniversalProc until Mixed Mode is wired
 
   cfrg 0   the code fragment resource, RT Listing 1-2, 1-3 and 1-8: one m68k application member, resource locator,
            'rseg' ID 0
@@ -96,15 +98,17 @@ def a5_world():
     return bytes(img)
 
 
-def relocations():
+def relocations(imports=True):
     """The relocation blocks of the data section (RT Listing 8-6; relocAddress starts at 0, sectionC and sectionD at
-    sections 0 and 1). The code section needs none: it is position independent."""
+    sections 0 and 1). The code section needs none: it is position independent. Without imports the two RelocSmByImport blocks
+    become one RelocIncrPosition over the same eight bytes (the import slots stay zero)."""
     first = A5_OFF + VEC_MAIN
     blocks = [
         RELOC_INCR_POSITION | (first - 1),              # to the vector table
         RELOC_TVECTOR12 | (5 - 1),                      # five 12-byte vectors: + code base, + data base, third untouched (CG22)
-        RELOC_SM_BY_IMPORT | 0,                         # the imported pointers after them: + import 0
-        RELOC_SM_BY_IMPORT | 1,                         # + import 1
+        *([RELOC_SM_BY_IMPORT | 0,                      # the imported pointers after them: + import 0
+           RELOC_SM_BY_IMPORT | 1]                      # + import 1
+          if imports else [RELOC_INCR_POSITION | (8 - 1)]),
         RELOC_INCR_POSITION | (RD_PROCDESC - 1),        # over the first descriptor to its procDescriptor
         RELOC_BY_SECT_D | (1 - 1),                      # procDescriptor += data base
         RELOC_INCR_POSITION | (RD_SIZE - 4 - 1),        # over the rest of it and the next one's start
@@ -114,14 +118,15 @@ def relocations():
     return b"".join(struct.pack(">H", b) for b in blocks), len(blocks)
 
 
-def loader_section(reloc_bytes, reloc_count):
+def loader_section(reloc_bytes, reloc_count, imports=True):
     """RT Listing 8-3 to 8-5 and Figures 8-6 to 8-8: header, one library, two symbols, one relocation header for
     section 1, the relocation blocks, the strings, and a one-slot export hash table with no exports."""
-    strings = IMPORT_LIBRARY + b"\0" + b"".join(n + b"\0" for n in IMPORT_SYMBOLS)
+    symbols = IMPORT_SYMBOLS if imports else ()
+    strings = IMPORT_LIBRARY + b"\0" + b"".join(n + b"\0" for n in symbols) if imports else b""
     reloc_pad = (-len(reloc_bytes)) % 4
     lib_at = 56
-    sym_at = lib_at + 24
-    rh_at = sym_at + 4 * len(IMPORT_SYMBOLS)
+    sym_at = lib_at + (24 if imports else 0)
+    rh_at = sym_at + 4 * len(symbols)
     reloc_at = rh_at + 12
     strings_at = reloc_at + len(reloc_bytes) + reloc_pad
     hash_at = strings_at + len(strings) + (-len(strings)) % 4
@@ -129,15 +134,15 @@ def loader_section(reloc_bytes, reloc_count):
                       1, A5_OFF + VEC_MAIN,   # main: a vector in section 1 (CG20)
                       1, A5_OFF + VEC_INIT,   # init: the install vector
                       -1, 0,                  # no term
-                      1, 2,                   # one library, two imported symbols
+                      1 if imports else 0, len(symbols),  # one library, two imported symbols (none in the variant)
                       1, reloc_at,            # one relocation header, relocation instructions offset
                       strings_at, hash_at,
                       0,                      # hash table power: 1 slot
                       0)                      # no exports
-    lib = struct.pack(">IIIIIBBH", 0, 0, 0, 2, 0, 0, 0, 0)  # name at 0, versions 0, two symbols from index 0, options 0
+    lib = struct.pack(">IIIIIBBH", 0, 0, 0, 2, 0, 0, 0, 0) if imports else b""  # name at 0, versions 0, two symbols from 0, options 0
     names_at = len(IMPORT_LIBRARY) + 1
     sym = b""
-    for n in IMPORT_SYMBOLS:
+    for n in symbols:
         sym += struct.pack(">I", (SYMBOL_CLASS_TVECT << 24) | names_at)
         names_at += len(n) + 1
     rh = struct.pack(">HHII", 1, 0, reloc_count, 0)
@@ -146,12 +151,12 @@ def loader_section(reloc_bytes, reloc_count):
     return sec
 
 
-def container(code):
+def container(code, imports=True):
     """RT Listing 8-1 and 8-2: a 40-byte header, three 28-byte section headers, then the contents."""
     image = a5_world()
     data = pidata(image)
-    relocs, nrelocs = relocations()
-    loader = loader_section(relocs, nrelocs)
+    relocs, nrelocs = relocations(imports)
+    loader = loader_section(relocs, nrelocs, imports)
     code_at = 128
     data_at = code_at + len(code) + (-len(code)) % 4
     loader_at = data_at + len(data) + (-len(data)) % 4
@@ -207,7 +212,8 @@ def main(argv):
     code = open(os.path.join(out, "segloader.bin"), "rb").read()
     assert len(code) > INSTALL_OFF, "segloader.bin is shorter than its install routine's offset"
     r1 = container(code)
-    for name, blob in (("cfrg.bin", cfrg()), ("rseg0.bin", rseg0(r1)), ("rseg1.bin", r1)):
+    for name, blob in (("cfrg.bin", cfrg()), ("rseg0.bin", rseg0(r1)), ("rseg1.bin", r1),
+                       ("rseg1_noimports.bin", container(code, imports=False))):
         with open(os.path.join(out, name), "wb") as f:
             f.write(blob)
 

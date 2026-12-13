@@ -24,7 +24,8 @@
 [Community Discord](https://discord.gg/XRD3mQA) &bull;
 [Bug Tracker](https://github.com/darlinghq/darling/issues) &bull;
 [AppDB](https://appdb.darlinghq.org) &bull;
-[Blog](https://blog.darlinghq.org)
+[Blog](https://blog.darlinghq.org) &bull;
+[Nightly builds](https://downloads.darlinghq.org/#/nightly/)
 
 ## Introduction
 

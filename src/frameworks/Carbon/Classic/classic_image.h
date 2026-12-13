@@ -30,10 +30,10 @@ enum classic_status {
 	CLASSIC_ERR_HOST,     /* the host could not map a region, or mapped one that is unaligned or above 4 GiB */
 	CLASSIC_ERR_TABLE,    /* the generated tables lack an entry the builder needs, or disagree on its size */
 	CLASSIC_ERR_RESOURCE, /* a CODE 0, SIZE or cfrg resource that is too short or whose fields contradict each other */
-	CLASSIC_ERR_NO_CODE,  /* no CODE 0 and no cfrg 0: not a classic application */
+	CLASSIC_ERR_NO_CODE,  /* no CODE 0: with no cfrg 0 either, not a classic application; a CFM-68K one needs it for its A5 world sizes */
 	CLASSIC_ERR_PPC,      /* the application has a PowerPC fragment: LaunchCFMApp runs it, not this builder */
 	CLASSIC_ERR_MODEL,    /* the application needs a newer CPU model than the one configured */
-	CLASSIC_ERR_UNSUPPORTED,  /* a CFM-68K application, whose loader is not built yet (plan task C3) */
+	CLASSIC_ERR_UNSUPPORTED,  /* something this layer does not do: a CFM-68K segment reaching the unpatched _LoadSeg, a _HWPriv selector it does not serve */
 };
 
 #define CLASSIC_ERROR_MESSAGE 200
@@ -100,8 +100,10 @@ struct classic_region {
 /* What a native stub stands for. Stub 0 is the return stub that ends a nested run, stubs 1 to 64 are the exception
    vectors (stub 1 + n for vector n, a report that the app took an exception nobody handles; vector 10's, stub 11, is also
    where the dispatcher ends when the application runs in user mode), and one stub follows
-   for every OS and Toolbox trap slot that exists, in table order. */
-enum classic_stub_kind { CLASSIC_STUB_RETURN, CLASSIC_STUB_VECTOR, CLASSIC_STUB_OS, CLASSIC_STUB_TOOLBOX };
+   for every OS and Toolbox trap slot that exists, in table order, and then CLASSIC_IMPORT_STUBS stubs of kind IMPORT (index n: the
+   n-th of enum classic_mm_import), the three Mixed Mode routines that a CFM-68K program imports by name (classic_mm.h). */
+enum classic_stub_kind { CLASSIC_STUB_RETURN, CLASSIC_STUB_VECTOR, CLASSIC_STUB_OS, CLASSIC_STUB_TOOLBOX, CLASSIC_STUB_IMPORT };
+enum { CLASSIC_IMPORT_STUBS = 3 };
 
 /* The status of a trap in trap-status.tsv (the generator's enum, which traps.c asserts equal). */
 enum classic_trap_status {
@@ -130,6 +132,7 @@ struct classic_image {
 	   native_base + 2 * n. The engine is created with native_base and nstubs. */
 	struct classic_region support;
 	uint32_t dispatcher, native_base, nstubs;
+	uint32_t import_first;       /* the id of the first import stub: the stub of import n is import_first + n */
 	struct classic_stub *stubs;  /* nstubs entries, host-side; freed by classic_image_free */
 	struct classic_region world;  /* the A5 world: the globals below A5, the application parameters and jump table above */
 	struct classic_region stack;

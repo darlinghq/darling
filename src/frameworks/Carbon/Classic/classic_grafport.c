@@ -27,6 +27,12 @@ struct classic_grafport *classic_grafport_active(void)
 	return installed;
 }
 
+/* The grafport manager of a 68k launch, or NULL where there is none (a PowerPC application's 68K routines: its ports are Carbon's) */
+struct classic_grafport *classic_grafport_installed(void)
+{
+	return installed;
+}
+
 struct classic_grafport_entry *classic_grafport_find_shadow(struct classic_grafport *gp, const void *shadow_host)
 {
 	size_t i;

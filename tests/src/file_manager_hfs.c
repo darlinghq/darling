@@ -4,6 +4,7 @@
 // arguments, on the FSSpec and FSRef code. The behaviour of the calls is that of macOS 10.14.4 (i386).
 #include <CoreServices/CoreServices.h>
 #include <stdio.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -73,6 +74,24 @@ int main(void)
 	CHECK(HSetFLock(vRef, dirID, name2) == noErr);
 	CHECK(HDelete(vRef, dirID, name2) == fLckdErr);
 	CHECK(HRstFLock(vRef, dirID, name2) == noErr);
+
+	// A slash in the name of the File Manager is a colon in the BSD name (the colon separates the names of an HFS path): the
+	// item a:b of the file system is "a/b" to the File Manager, and is not the item b of a directory a
+	{
+		char slashPath[PATH_MAX];
+		Str255 slashName;
+		SInt16 slashRef = 0;
+		FInfo slashInfo;
+
+		snprintf(slashPath, sizeof slashPath, "%s/a:b", dir);
+		close(open(slashPath, O_CREAT | O_WRONLY, 0644));
+		pstr(slashName, "a/b");
+		CHECK(HGetFInfo(vRef, dirID, slashName, &slashInfo) == noErr);
+		CHECK(HOpenDF(vRef, dirID, slashName, fsRdPerm, &slashRef) == noErr);
+		if (slashRef)
+			FSClose(slashRef);
+		unlink(slashPath);
+	}
 
 	// Reading and writing through the access path calls
 	FSIORefNum refNum;

@@ -190,9 +190,13 @@ function(_darling_swift_compile name out_var)
 	else()
 		# The frontend is not told where the toolchain's macro plugins are (the driver passes that), so macros
 		# such as @TaskLocal would not expand.
+		# -Xfrontend is the driver's way of passing the option after it to the frontend; called directly, the
+		# frontend takes that option as it is and refuses -Xfrontend.
+		set(frontend_flags ${C_COMMON})
+		list(REMOVE_ITEM frontend_flags -Xfrontend)
 		add_custom_command(
 			OUTPUT "${C_OBJECT}" "${C_MODULE}"
-			COMMAND "${SWIFT_COMPILER}" -frontend -c ${C_SOURCES} ${C_COMMON}
+			COMMAND "${SWIFT_COMPILER}" -frontend -c ${C_SOURCES} ${frontend_flags}
 				-plugin-path "${SWIFT_TOOLCHAIN_USR}/lib/swift/host/plugins"
 				-emit-module-path "${C_MODULE}" -o "${C_OBJECT}"
 			DEPENDS ${C_SOURCES} ${C_DEPENDS}

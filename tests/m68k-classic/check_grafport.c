@@ -102,10 +102,12 @@ static struct mock_port *chk_live(void *p)
 	return mp;
 }
 
-static void *q_new_port(void *ctx, struct classic_qd_rect *b)
+static int last_new_port_color = -1;
+static void *q_new_port(void *ctx, struct classic_qd_rect *b, int is_color)
 {
 	(void)ctx;
 	qd_state.new_calls++;
+	last_new_port_color = is_color;
 	return qd_state.fail_new_port ? NULL : alloc_mock_port(*b);
 }
 static void q_dispose_port(void *ctx, void *p)
@@ -408,6 +410,7 @@ int main(void)
 	/* 1. OpenPort uses caller storage and initializes big-endian GrafPort fields. */
 	memset(gm(MY_PORT), 0xAA, CLASSIC_GRAFPORT_SIZE);
 	call_ptr(0xA86F, MY_PORT);  /* OpenPort(&myPort) */
+	CHECK("OpenPort asks the seam for a 1-bit port (a classic GrafPort is 1-bit)", last_new_port_color == 0);
 	CHECK("OpenPort sets current port to &myPort", call_get_port() == MY_PORT && classic_get32(gm(THE_PORT_SLOT)) == MY_PORT);
 	CHECK("GrafPort is discriminated from CGrafPort (bit 15 clear)", !classic_grafport_is_color_bits(gm(MY_PORT))
 		&& (classic_get16(gm(MY_PORT + CLASSIC_GP_PORTBITS_ROWBYTES)) & 0x8000u) == 0);
@@ -426,6 +429,7 @@ int main(void)
 
 	/* 2. OpenCPort uses caller storage and sets portVersion 0xC000 + portPixMap. */
 	call_ptr(0xAA00, MY_CPORT);  /* OpenCPort(&myCPort) */
+	CHECK("OpenCPort asks the seam for a port of the screen's depth (colour)", last_new_port_color == 1);
 	CHECK("OpenCPort sets current port to &myCPort", call_get_port() == MY_CPORT);
 	CHECK("CGrafPort has portVersion 0xC000", classic_grafport_is_color_bits(gm(MY_CPORT))
 		&& classic_get16(gm(MY_CPORT + CLASSIC_CGP_PORTVERSION)) == 0xC000u);

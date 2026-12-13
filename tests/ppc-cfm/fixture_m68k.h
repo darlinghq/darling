@@ -49,6 +49,7 @@ enum {
 	FX68_LIBRARY = 1,     /* no main, no init: a shared library */
 	FX68_IMPORT = 2,      /* one imported library with one routine, which nothing refers to */
 	FX68_TERM = 4,        /* the term routine is init's code: it stores its argument, which is 0 */
+	FX68_EMPTY_FIRST = 8, /* with FX68_IMPORT: a library that imports nothing comes first, so the import is of library 1 */
 	FX68_MAX = 2048,
 	/* the A5 world: A5 is at +0x20, the long at A5 + 4 is FX68_MAGIC and the one at A5 + 8 is where init stores */
 	FX68_A5_OFF = 0x20, FX68_MAGIC_AT = 0x24, FX68_INIT_STORE_AT = 0x28,
@@ -118,8 +119,9 @@ static void fx68_section(uint8_t *b, unsigned i, uint32_t total, uint32_t offset
    Returns the length, 0 if cap is too small. */
 static size_t fx68_build(uint8_t *b, size_t cap, unsigned flags)
 {
-	static const char other[] = "OtherLib\0other_routine\0";
-	uint32_t nlib = (flags & FX68_IMPORT) ? 1 : 0, code_len = 0, i, names_len = 0;
+	static const char empty[] = "EmptyLib\0", other[] = "OtherLib\0other_routine\0";
+	uint32_t nsym = (flags & FX68_IMPORT) ? 1 : 0, nlib = nsym + ((flags & FX68_EMPTY_FIRST) ? 1 : 0), code_len = 0, i, names_len = 0;
+	uint32_t lead = nsym ? (uint32_t)sizeof other + ((flags & FX68_EMPTY_FIRST) ? (uint32_t)sizeof empty - 1 : 0) : 0;
 	uint32_t offsets[FX68_COUNT], name_at[FX68_COUNT + 1];
 	uint32_t code_at, data_at, loader_at, sym_at, rh_at, reloc_at, strings_at, strings_len, hash_at, keys_at, exports_at;
 	uint32_t loader_len;
@@ -128,19 +130,19 @@ static size_t fx68_build(uint8_t *b, size_t cap, unsigned flags)
 	for (i = 0; i < FX68_COUNT; i++) {
 		offsets[i] = code_len;
 		code_len += 2 * fx68_routines[i].count;
-		name_at[i] = names_len + (nlib ? (uint32_t)sizeof other : 0);
+		name_at[i] = names_len + lead;
 		names_len += (uint32_t)strlen(fx68_routines[i].name) + 1;
 	}
-	name_at[FX68_COUNT] = names_len + (nlib ? (uint32_t)sizeof other : 0);  /* the data export */
+	name_at[FX68_COUNT] = names_len + lead;  /* the data export */
 	names_len += (uint32_t)sizeof fx68_data_export;
 	code_at = 128;
 	data_at = code_at + code_len;
 	loader_at = data_at + FX68_DATA_LEN;
 	sym_at = 56 + 24 * nlib;
-	rh_at = sym_at + 4 * nlib;
+	rh_at = sym_at + 4 * nsym;
 	reloc_at = rh_at + 12;
 	strings_at = reloc_at + 4;
-	strings_len = ((nlib ? (uint32_t)sizeof other : 0) + names_len + 3u) & ~3u;
+	strings_len = (lead + names_len + 3u) & ~3u;
 	hash_at = strings_at + strings_len;
 	keys_at = hash_at + 4;
 	exports_at = keys_at + 4 * (FX68_COUNT + 1);
@@ -178,16 +180,21 @@ static size_t fx68_build(uint8_t *b, size_t cap, unsigned flags)
 	} else {
 		fx68_put32(l + 16, 0xFFFFFFFFu);  /* no term */
 	}
-	fx68_put32(l + 24, nlib); fx68_put32(l + 28, nlib);
+	fx68_put32(l + 24, nlib); fx68_put32(l + 28, nsym);
 	fx68_put32(l + 32, 1); fx68_put32(l + 36, reloc_at);
 	fx68_put32(l + 40, strings_at);
 	fx68_put32(l + 44, hash_at);
 	fx68_put32(l + 48, 0);                  /* one hash slot, which holds every export */
 	fx68_put32(l + 52, FX68_COUNT + 1);
-	if (nlib) {
-		fx68_put32(l + 56 + 12, 1);                        /* the library: one symbol, the first */
-		fx68_put32(l + sym_at, (2u << 24) | 9u);           /* a transition vector, named at 9 of the strings */
-		memcpy(l + strings_at, other, sizeof other);
+	if (nsym) {
+		uint32_t lib = 56 + 24 * (nlib - 1), names = nlib - 1 ? (uint32_t)sizeof empty - 1 : 0;  /* the library that imports */
+
+		if (nlib > 1)
+			memcpy(l + strings_at, empty, sizeof empty - 1);  /* library 0, with no symbols (its name is at 0) */
+		fx68_put32(l + lib, names);                        /* the library's name */
+		fx68_put32(l + lib + 12, 1);                       /* one symbol, the first */
+		fx68_put32(l + sym_at, (2u << 24) | (names + 9u)); /* a transition vector, named after the library's name */
+		memcpy(l + strings_at + names, other, sizeof other);
 	}
 	fx68_put16(l + rh_at, 1); fx68_put32(l + rh_at + 4, 2);
 	fx68_put16(l + reloc_at, 0x802F);

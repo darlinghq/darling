@@ -1,0 +1,21 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Lubos Dolezel */
+/* The Vertical Retrace Manager for a 68k application (Inside Macintosh: Processes, "Vertical Retrace Manager"): VInstall puts a task in the
+   VBL queue, VRemove takes it out. The queue and the tasks' counts are the classic Toolbox state's (classic_toolbox.h, shared with the
+   PowerPC path); this file gives them the tick: a thread of its own that, 60 times a second (the Macintosh's 60.15 Hz), counts down the
+   tasks' vblCount and calls the 68k routine of each task whose count reached zero, with A0 = the task, as the book says. The thread
+   runs while there is a task and stops with the last one. */
+#ifndef CLASSIC_VBL_H
+#define CLASSIC_VBL_H
+
+#include <stdint.h>
+
+struct classic_glue_env;
+
+/* The environment that reaches guest memory and calls 68k routines (the launcher's, as for the other callbacks) */
+void classic_vbl_bind(const struct classic_glue_env *env);
+/* VInstall(vblTaskPtr) and VRemove(vblTaskPtr): the task is the address as the 68k gave it; the result is the OSErr */
+int16_t classic_VInstall(void *task);
+int16_t classic_VRemove(void *task);
+
+#endif

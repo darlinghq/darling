@@ -275,6 +275,16 @@ static enum vendor_choice x11_vendor_choice(void *x11_display) {
 // (the wire protocol's registry and sync requests) rather than on the
 // backend's, whose event queues are not ours to read. Returns 1 only if the
 // whole registry was read and neither interface is among its globals.
+// The Wayland wire protocol uses the byte order of the host, which is little endian here, while a PowerPC guest
+// works in big endian: every 32-bit word of a message is converted on the way in and out.
+static uint32_t wire_word(uint32_t value) {
+#ifdef __BIG_ENDIAN__
+    return __builtin_bswap32(value);
+#else
+    return value;
+#endif
+}
+
 static int wayland_offers_gpu_buffers(void) {
     const char *name = getenv("WAYLAND_DISPLAY");
     if (!name || !*name)
@@ -302,6 +312,8 @@ static int wayland_offers_gpu_buffers(void) {
     int offers = 1;
     // wl_display.get_registry(registry = 2), wl_display.sync(callback = 3)
     uint32_t request[6] = { 1, (12u << 16) | 1, 2, 1, (12u << 16) | 0, 3 };
+    for (int i = 0; i < 6; i++)
+        request[i] = wire_word(request[i]);
     if (connect(fd, (struct sockaddr *) &addr, sizeof(addr)) != 0
         || write(fd, request, sizeof(request)) != (ssize_t) sizeof(request)) {
         close(fd);
@@ -318,13 +330,14 @@ static int wayland_offers_gpu_buffers(void) {
         size_t pos = 0;
         int finished = 0;
         while (have - pos >= 8) {
-            uint32_t object = buf[pos / 4], size = buf[pos / 4 + 1] >> 16, opcode = buf[pos / 4 + 1] & 0xffff;
+            uint32_t header = wire_word(buf[pos / 4 + 1]);
+            uint32_t object = wire_word(buf[pos / 4]), size = header >> 16, opcode = header & 0xffff;
             if (size < 8 || size > sizeof(buf) || have - pos < size)
                 break;
             const uint32_t *args = &buf[pos / 4 + 2];
             if (object == 2 && opcode == 0 && size >= 20) {
                 // wl_registry.global: name, interface (length with NUL, padded), version
-                uint32_t len = args[1];
+                uint32_t len = wire_word(args[1]);
                 const char *iface = (const char *) &args[2];
                 if (len > 0 && len <= size - 20 && iface[len - 1] == 0
                     && (!strcmp(iface, "zwp_linux_dmabuf_v1") || !strcmp(iface, "wl_drm")))

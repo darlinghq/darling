@@ -3,7 +3,8 @@
 ; function of the process, for DARLING_PPC_TRACE=calls: it keeps the parameter registers r3 to r10 and f1 to f13 and the first
 ; eight words of the stack parameters, calls cfm_trace_enter(index, gprs, fprs, lr), which gives the function to call, calls it with
 ; the registers and stack parameters it was called with, keeps what it returned (r3, r4, f1), calls cfm_trace_leave(index, result,
-; f1) and returns that. The frame is 256 bytes: 24 of linkage, 64 of parameter area, then the saved registers. AltiVec
+; f1) and returns that. The frame is 256 bytes: 24 of linkage, 64 of parameter area, then the saved registers. The link register
+; is kept in the frame too (at 248), not read back from the caller's linkage area: a called function may overwrite that area. AltiVec
 ; parameters are not kept. The text is plain, as cfm_call.s is (no quote marks in comments).
 	.text
 	.globl _cfm_trace_entry
@@ -11,6 +12,7 @@ _cfm_trace_entry:
 	mflr r0
 	stw r0, 8(r1)
 	stwu r1, -256(r1)
+	stw r0, 248(r1)
 	stw r3, 88(r1)
 	stw r4, 92(r1)
 	stw r5, 96(r1)
@@ -53,7 +55,7 @@ _cfm_trace_entry:
 	mr r3, r11
 	addi r4, r1, 88
 	addi r5, r1, 120
-	lwz r6, 264(r1)
+	lwz r6, 248(r1)
 	bl _cfm_trace_enter
 	mtctr r3
 	lwz r3, 88(r1)
@@ -88,7 +90,7 @@ _cfm_trace_entry:
 	lwz r3, 228(r1)
 	lwz r4, 232(r1)
 	lfd f1, 240(r1)
-	lwz r0, 264(r1)
+	lwz r0, 248(r1)
 	addi r1, r1, 256
 	mtlr r0
 	blr

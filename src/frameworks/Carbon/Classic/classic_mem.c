@@ -567,7 +567,16 @@ uint32_t classic_StripAddress(uint32_t address)
 {
 	struct classic_mem *m = installed;
 
-	return m && m->zone ? address & 0x00FFFFFFu : address;
+	return m && m->env->addr_mask ? address & m->env->addr_mask : address;
+}
+
+/* The mask of the address bits of the installed application's CPU: 0x00FFFFFF with 24-bit addressing, 0 with 32-bit addressing or when no
+   application is installed */
+uint32_t classic_mem_addr_mask(void)
+{
+	struct classic_mem *m = installed;
+
+	return m ? m->env->addr_mask : 0;
 }
 
 /* ---- what the other layers allocate through, and the 24-bit application's own handle traps ---- */
@@ -828,7 +837,10 @@ void classic24_HUnlock(void *h)
 
 int32_t classic24_GetHandleSize(void *h)
 {
-	return zs_handle_size(NULL, h);
+	int32_t size = zs_handle_size(NULL, h);
+
+	/* the function result is 0 when there is an error (MemError says which), as for GetPtrSize */
+	return size < 0 ? 0 : size;
 }
 
 int32_t classic24_GetPtrSize(void *p)

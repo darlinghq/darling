@@ -189,6 +189,13 @@ if (COMPONENT_dev_gui_common AND NOT COMPONENT_webkit)
 	darling_add_unit(fw-WebKit WebKit)
 endif()
 
+# 32-bit applications need an i386 WebKit.framework too, and the real WebKit does not build for
+# i386. With the webkit component, the stub is built for the i386 slice alone, and the real
+# build joins it to the framework binary (see src/external/WebKit/darling).
+if (COMPONENT_webkit AND "i386" IN_LIST DARLING_ARCHS)
+	darling_add_unit(fw-WebKit WebKit)
+endif()
+
 # we build these stubs if we're building `cli_dev` and *not* building Cocotron OR if we explicitly want them (`cli_dev_gui_stubs`).
 # we explicitly want to build them when building the `all` component because this component is intended to be used for building
 # Darling packages; we need to build a package that has these stubs available to be able to install Darling for CLI development

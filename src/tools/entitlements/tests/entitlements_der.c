@@ -291,6 +291,10 @@ static void test_errors(void) {
 	struct ent_value root = dict(twice, 2);
 	expect_failure("duplicate key", &root, "duplicate");
 
+	struct ent_member empty_key[] = { { "", boolean(true) } };
+	root = dict(empty_key, 1);
+	expect_failure("empty key", &root, "empty key");
+
 	root = boolean(true);
 	expect_failure("top level is not a dictionary", &root, "dictionary");
 	root = array(NULL, 0);
@@ -317,12 +321,132 @@ static void test_errors(void) {
 	free(der);
 }
 
+static void expect_read(const char* name, const uint8_t* bytes, size_t length) {
+	struct ent_value root;
+	bool decoded = ent_der_decode(bytes, length, &root) == ENT_DER_OK;
+	CHECK(name, decoded);
+	if (decoded) {
+		uint8_t* encoded = NULL;
+		size_t encoded_length = 0;
+		const char* error = NULL;
+		CHECK("canonical round trip", ent_der_encode(&root, &encoded, &encoded_length, &error) == 0 &&
+		      encoded_length == length && memcmp(encoded, bytes, length) == 0);
+		free(encoded);
+	}
+	ent_value_free(&root);
+}
+
+static void test_decoder(void) {
+	expect_read("read version 1", want_empty, sizeof(want_empty));
+	expect_read("read nested containers", want_array_of_dicts, sizeof(want_array_of_dicts));
+	expect_read("read long lengths", want_apple_fixture, sizeof(want_apple_fixture));
+	for (size_t i = 0; i < COUNT(integers); ++i) {
+		expect_read("read signed integer", integers[i].der, integers[i].length);
+	}
+
+	struct ent_value root;
+	for (size_t i = 0; i < sizeof(want_apple_fixture); ++i) {
+		CHECK("reject truncated dictionary", ent_der_decode(want_apple_fixture, i, &root) == ENT_DER_MALFORMED);
+	}
+
+	/* Synthetic vectors checked with CEManagedContextFromCFData on macOS 26.7.3. */
+	static const uint8_t legacy[] = {
+		0x31, 0x18, 0x30, 0x06, 0x0c, 0x01, 'b', 0x0c, 0x01, 'x',
+		0x30, 0x06, 0x0c, 0x01, 'a', 0x0c, 0x01, 'x',
+		0x30, 0x06, 0x0c, 0x01, 'a', 0x0c, 0x01, 'y',
+	};
+	static const uint8_t legacy_nested[] = {
+		0x31, 0x0f, 0x30, 0x0d, 0x0c, 0x01, 'a', 0x31, 0x08,
+		0x30, 0x06, 0x0c, 0x01, 'b', 0x0c, 0x01, 'x',
+	};
+	static const uint8_t long_form[] = {
+		0x70, 0x81, 0x05, 0x02, 0x01, 0x01, 0xb0, 0x00,
+	};
+	static const uint8_t trailing[] = {
+		0x70, 0x08, 0x02, 0x01, 0x01, 0xb0, 0x00, 0x02, 0x01, 0x01, 0x00,
+	};
+	static const uint8_t unusual_scalars[] = {
+		0x70, 0x25, 0x02, 0x01, 0x01, 0xb0, 0x20,
+		0x30, 0x06, 0x0c, 0x01, 'a', 0x01, 0x01, 0x01,
+		0x30, 0x07, 0x0c, 0x01, 'b', 0x02, 0x02, 0xff, 0xff,
+		0x30, 0x05, 0x0c, 0x01, 'c', 0x02, 0x00,
+		0x30, 0x06, 0x0c, 0x01, 'd', 0x0c, 0x01, 0xff,
+	};
+	static const struct {
+		const char* name;
+		const char* bytes;
+		size_t length;
+	} invalid[] = {
+#define INVALID(name, bytes) { name, bytes, sizeof(bytes) - 1 }
+		INVALID("reject indefinite lengths", "\x70\x80\x02\x01\x01\xb0\x00\x00\x00"),
+		INVALID("reject oversize length", "\x70\x88\xff\xff\xff\xff\xff\xff\xff\xff"),
+		INVALID("reject wrong version", "\x70\x05\x02\x01\x02\xb0\x00"),
+		INVALID("reject legacy root in version 1", "\x70\x05\x02\x01\x01\x31\x00"),
+		INVALID("reject modern dictionary in legacy form", "\x31\x07\x30\x05\x0c\x01\x61\xb0\x00"),
+		INVALID("reject unknown tag", "\x70\x0d\x02\x01\x01\xb0\x08\x30\x06\x0c\x01\x61\x04\x01\x78"),
+		INVALID("reject empty key", "\x70\x0c\x02\x01\x01\xb0\x07\x30\x05\x0c\x00\x01\x01\xff"),
+		INVALID("reject embedded NUL", "\x70\x0f\x02\x01\x01\xb0\x0a\x30\x08\x0c\x01\x61\x0c\x03\x61\x00\x62"),
+		INVALID("reject duplicate keys", "\x70\x15\x02\x01\x01\xb0\x10\x30\x06\x0c\x01\x61\x01\x01\xff\x30\x06\x0c\x01\x61\x01\x01\x00"),
+		INVALID("reject unsorted keys", "\x70\x15\x02\x01\x01\xb0\x10\x30\x06\x0c\x01\x62\x01\x01\xff\x30\x06\x0c\x01\x61\x01\x01\x00"),
+		INVALID("reject an extra entry value", "\x70\x10\x02\x01\x01\xb0\x0b\x30\x09\x0c\x01\x61\x0c\x01\x78\x0c\x01\x79"),
+		INVALID("reject a wide integer", "\x70\x15\x02\x01\x01\xb0\x10\x30\x0e\x0c\x01\x61\x02\x09\x01\x00\x00\x00\x00\x00\x00\x00\x00"),
+#undef INVALID
+	};
+
+	CHECK("read legacy dictionary and preserve entry order",
+	      ent_der_decode(legacy, sizeof(legacy), &root) == ENT_DER_OK && root.count == 3 &&
+	      strcmp(root.members[0].key, "b") == 0 && strcmp(root.members[1].key, "a") == 0 &&
+	      strcmp(root.members[2].key, "a") == 0 && strcmp(root.members[2].value.string, "y") == 0);
+	ent_value_free(&root);
+	CHECK("read nested legacy dictionary",
+	      ent_der_decode(legacy_nested, sizeof(legacy_nested), &root) == ENT_DER_OK &&
+	      root.count == 1 && root.members[0].value.kind == ENT_DICT);
+	ent_value_free(&root);
+	CHECK("accept long-form short length", ent_der_decode(long_form, sizeof(long_form), &root) == ENT_DER_OK);
+	ent_value_free(&root);
+	CHECK("read only the first dictionary", ent_der_decode(trailing, sizeof(trailing), &root) == ENT_DER_OK);
+	ent_value_free(&root);
+	CHECK("accept native scalar representations",
+	      ent_der_decode(unusual_scalars, sizeof(unusual_scalars), &root) == ENT_DER_OK && root.count == 4 &&
+	      root.members[0].value.boolean && root.members[1].value.integer == -1 &&
+	      root.members[2].value.integer == 0 && (uint8_t)root.members[3].value.string[0] == 0xff);
+	ent_value_free(&root);
+	for (size_t i = 0; i < COUNT(invalid); ++i) {
+		CHECK(invalid[i].name, ent_der_decode((const uint8_t*)invalid[i].bytes, invalid[i].length, &root) == ENT_DER_MALFORMED);
+		ent_value_free(&root);
+	}
+}
+
+static void test_decoder_depth(void) {
+	struct ent_value levels[13] = { boolean(true) };
+	for (size_t i = 1; i < COUNT(levels); ++i) {
+		levels[i] = array(&levels[i - 1], 1);
+	}
+
+	for (size_t i = 11; i <= 12; ++i) {
+		struct ent_member member = { "key", levels[i] };
+		struct ent_value input = dict(&member, 1), output;
+		uint8_t* der = NULL;
+		size_t length;
+		const char* error;
+		CHECK("encode nested arrays for decoder", ent_der_encode(&input, &der, &length, &error) == 0);
+		if (der) {
+			CHECK("decoder nesting limit", ent_der_decode(der, length, &output) ==
+			      (i == 11 ? ENT_DER_OK : ENT_DER_MALFORMED));
+			ent_value_free(&output);
+			free(der);
+		}
+	}
+}
+
 int main(void) {
 	test_scalars();
 	test_containers();
 	test_ordering();
 	test_apple_fixture();
 	test_long_lengths();
+	test_decoder();
+	test_decoder_depth();
 	test_errors();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures ? 1 : 0;

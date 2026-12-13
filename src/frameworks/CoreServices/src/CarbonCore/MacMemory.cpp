@@ -67,28 +67,92 @@ static OSErr setMemErr(OSErr err)
 	return err;
 }
 
-void BlockMove(const void* src, void* dst, size_t count)
+#if defined(__ppc__)
+// QUIRK: on PowerPC the block-move routines (BlockMove, BlockMoveData and the Uncached forms) are leaf routines that
+// never touch the caller's stack frame. A PowerPC program may name its own stack frame as the destination, even the
+// linkage area at its stack pointer, where the called routine would ordinarily save the link register; the program's
+// copy replaces that area and the call must still return to the caller. The documented contract (Inside Macintosh:
+// Memory, "Copying Blocks of Memory") only says that the blocks may overlap. Evidence: the behaviour of a PowerPC
+// program that restores a saved linkage area with BlockMoveData (a lead only); black-box check by the fixture
+// ppc_blockmove_linkage (no PowerPC Mac was available to confirm the original's behaviour), tier 2. Affects PowerPC only;
+// the return address of i386 and x86_64 is below the stack pointer and unaffected.
+// Test: ppc_blockmove_linkage (tests/ppc-coreservices/blockmove_linkage.c)
+//
+// A function that calls anything saves the link register in the caller's linkage area, so these are written as loops
+// without a call: the MemError store is inline, the empty asm statement keeps the compiler from turning the loops back
+// into a call to memmove, and the overlap rule is the one of memmove.
+#define BLOCKMOVE_LEAF __attribute__((noinline))
+static inline __attribute__((always_inline)) void leafMove(const void* src, void* dst, size_t count)
 {
-	memmove(dst, src, count);
+	g_memErr.store(noErr, std::memory_order_relaxed);
+	const unsigned char* s = static_cast<const unsigned char*>(src);
+	unsigned char* d = static_cast<unsigned char*>(dst);
+	if (d == s || count == 0)
+		return;
+	bool words = ((reinterpret_cast<uintptr_t>(s) | reinterpret_cast<uintptr_t>(d) | count) & 3) == 0;
+	if (d < s || d >= s + count)
+	{
+		if (words)
+		{
+			for (size_t i = 0; i < count; i += 4)
+			{
+				*reinterpret_cast<uint32_t*>(d + i) = *reinterpret_cast<const uint32_t*>(s + i);
+				__asm__ volatile("" ::: "memory");
+			}
+		}
+		else
+		{
+			for (size_t i = 0; i < count; i++)
+			{
+				d[i] = s[i];
+				__asm__ volatile("" ::: "memory");
+			}
+		}
+	}
+	else if (words)
+	{
+		for (size_t i = count; i > 0; i -= 4)
+		{
+			*reinterpret_cast<uint32_t*>(d + i - 4) = *reinterpret_cast<const uint32_t*>(s + i - 4);
+			__asm__ volatile("" ::: "memory");
+		}
+	}
+	else
+	{
+		for (size_t i = count; i > 0; i--)
+		{
+			d[i - 1] = s[i - 1];
+			__asm__ volatile("" ::: "memory");
+		}
+	}
+}
+#else
+#define BLOCKMOVE_LEAF
+static inline void leafMove(const void* src, void* dst, size_t count)
+{
 	setMemErr(noErr);
+	memmove(dst, src, count);
+}
+#endif
+
+BLOCKMOVE_LEAF void BlockMove(const void* src, void* dst, size_t count)
+{
+	leafMove(src, dst, count);
 }
 
-void BlockMoveData(const void* src, void* dst, size_t count)
+BLOCKMOVE_LEAF void BlockMoveData(const void* src, void* dst, size_t count)
 {
-	memmove(dst, src, count);
-	setMemErr(noErr);
+	leafMove(src, dst, count);
 }
 
-void BlockMoveUncached(const void* src, void* dst, size_t count)
+BLOCKMOVE_LEAF void BlockMoveUncached(const void* src, void* dst, size_t count)
 {
-	memmove(dst, src, count);
-	setMemErr(noErr);
+	leafMove(src, dst, count);
 }
 
-void BlockMoveDataUncached(const void* src, void* dst, size_t count)
+BLOCKMOVE_LEAF void BlockMoveDataUncached(const void* src, void* dst, size_t count)
 {
-	memmove(dst, src, count);
-	setMemErr(noErr);
+	leafMove(src, dst, count);
 }
 
 void BlockZero(void* dst, size_t count)
@@ -200,6 +264,14 @@ void DisposeHandle(Handle handle)
 	free(*handle);
 	free(handle);
 	setMemErr(noErr);
+}
+
+// Whether the Memory Manager made this handle (NewHandle and the calls that make handles, Resource Manager handles among them).
+// Not an Apple API: a private interface to MacRecordHeap.c, which tells a program's handle from a record of Darling's frameworks.
+extern "C" int _MemoryHandleKnown(Handle h)
+{
+	std::lock_guard<std::mutex> guard(g_handlesMutex);
+	return h && handleFlags().find(h) != handleFlags().end();
 }
 
 // QUIRK: asking for the size of an empty handle (one whose master pointer is nil) gives 0 and sets

@@ -1,0 +1,10 @@
+--- !tapi-tbd
+# Empty stand-in for libSystem so ld64 accepts a dylib/executable without the SDK one. Never loaded.
+tbd-version:     4
+targets:         [ arm64-macos ]
+install-name:    '@rpath/libSystem.B.dylib'
+current-version: 1
+exports:
+  - targets:         [ arm64-macos ]
+    symbols:         [ dyld_stub_binder ]
+...

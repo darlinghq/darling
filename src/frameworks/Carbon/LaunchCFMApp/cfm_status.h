@@ -23,6 +23,7 @@ enum cfm_status {
 	CFM_ERR_PROTECT,    /* the host could not set a region's protection */
 	CFM_ERR_NOT_M68K,   /* a PowerPC container, and the host runs CFM-68K (runs_m68k) */
 	CFM_ERR_M68K_IMPORTS,  /* a CFM-68K container that imports symbols: no 68k stubs for them yet */
+	CFM_ERR_PLACEMENT,  /* the fragment does not fit the region the caller placed its data section in: section says which */
 };
 
 /* Why an import was not resolved: what the resolver last failed to find that was not weak. library and symbol
@@ -40,6 +41,7 @@ enum cfm_miss_reason {
 	CFM_MISS_ADAPTER,  /* an adapter converts it, and the host cannot place the adapter's routine (no bridge, or it refuses): param */
 	CFM_MISS_MARSHAL,  /* no CFM-68K marshaller for this symbol (m68k-classic C4) */
 	CFM_MISS_ENGINE,   /* the 68k engine's native stubs belong to a serve hook: it cannot serve imports */
+	CFM_MISS_NO_STUB,  /* a CFM-68K container's first import, when the host has no 68k import stubs (CFM_ERR_M68K_IMPORTS) */
 };
 
 struct cfm_miss {
@@ -55,6 +57,14 @@ struct cfm_miss {
    and returns its length as snprintf does. */
 int cfm_miss_message(const struct cfm_miss *m, char *buf, size_t cap);
 
+/* Why a placement of the data section was refused (CFM_ERR_PLACEMENT). */
+enum cfm_placement_why {
+	CFM_PLACE_NO_DATA = 1,  /* the container has no unpacked or pattern data section */
+	CFM_PLACE_SECOND,       /* section is a second one */
+	CFM_PLACE_TOO_BIG,      /* section's total_size (value) is over the region's length */
+	CFM_PLACE_NO_HOST,      /* the placement has no host pointer */
+};
+
 /* section is the section the failure is about, value the number that the message quotes (the alignment
    exponent, the page-rounded length, or an init error code). */
 struct cfm_error {
@@ -62,6 +72,8 @@ struct cfm_error {
 	enum pef_status pef;  /* CFM_ERR_PEF only */
 	uint32_t section;
 	uint64_t value;
+	enum cfm_placement_why placement_why;  /* CFM_ERR_PLACEMENT only */
+	char detail[160];  /* CFM_ERR_MAP only: the host's own account of why map failed (cfm_host.map_failure), or empty */
 	struct cfm_miss miss;  /* the last import that was not found, when preparing failed in or after resolution */
 };
 

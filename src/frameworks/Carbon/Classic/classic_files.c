@@ -8,11 +8,15 @@
 #include <string.h>
 
 #include "classic_be.h"
+#include "classic_glue.h"
 #include "classic_late.h"
 #include "classic_toolbox.h"
+#include "classic_video.h"
 
 enum {
 	PB_IORESULT = 16, PB_IONAMEPTR = 18, PB_IOVREFNUM = 22, PB_IOREFNUM = 24,
+	PB_CSCODE = 26, PB_CSPARAM = 28,                       /* the control and status calls: csCode and csParam (which holds the address of the call's record) */
+	PB_KILL_IO_CODE = 1,                                    /* cscKillIO: what PBKillIO does to a video driver */
 	PB_IODIRID = 48,                                        /* ioDirID of the HFS records; ioFlNum of the old file record, ioWDDirID */
 	PB_IOWDPROCID = 28, PB_IOWDINDEX = 26, PB_IOWDVREFNUM = 32,
 	PB_VOLSLOTS_FIRST = 24, PB_VOLSLOTS_END = 52,           /* the fields PBHGetVol writes beyond the name and the volume */
@@ -43,7 +47,27 @@ CLASSIC_LATE(int16_t, PBHGetVInfoSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBFlushVolSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBUnmountVol, (void *pb), (pb))
 CLASSIC_LATE(int16_t, HGetVol, (void *name, int16_t *volume, int32_t *dir), (name, volume, dir))
+CLASSIC_LATE_VOID(LMSetResErr, (int16_t error), (error))
+CLASSIC_LATE(int16_t, PBReadSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBWriteSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBCloseSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBSetFPosSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBGetFPosSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBGetEOFSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBSetEOFSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBAllocateSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBFlushFileSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, HOpenResFile, (int16_t volume, int32_t dir, const void *name, int8_t permission), (volume, dir, name, permission))
+CLASSIC_LATE_VOID(HCreateResFile, (int16_t volume, int32_t dir, const void *name), (volume, dir, name))
 CLASSIC_LATE(int16_t, FSMakeFSSpec, (int16_t volume, int32_t dir, const void *name, void *spec), (volume, dir, name, spec))
+CLASSIC_LATE(int16_t, FSpOpenDF, (const void *spec, int8_t permission, int16_t *ref), (spec, permission, ref))
+CLASSIC_LATE(int16_t, FSpOpenRF, (const void *spec, int8_t permission, int16_t *ref), (spec, permission, ref))
+CLASSIC_LATE(int16_t, FSpCreate, (const void *spec, uint32_t creator, uint32_t type, int16_t script), (spec, creator, type, script))
+CLASSIC_LATE(int16_t, FSpDirCreate, (const void *spec, int16_t script, int32_t *created), (spec, script, created))
+CLASSIC_LATE(int16_t, FSpDelete, (const void *spec), (spec))
+CLASSIC_LATE(int16_t, FSpGetFInfo, (const void *spec, void *info), (spec, info))
+CLASSIC_LATE(int16_t, FSpSetFInfo, (const void *spec, const void *info), (spec, info))
+CLASSIC_LATE(int16_t, FSpRename, (const void *spec, const void *new_name), (spec, new_name))
 
 static int16_t finish(uint8_t *pb, int16_t err)
 {
@@ -282,15 +306,39 @@ int16_t classic_PBCloseWDSync(void *block)
 	return finish(pb, (int16_t)err);
 }
 
-/* PBControl, the Device Manager call (a 68k application; the reference number of the driver is at the offset of ioRefNum): Darling has no
-   drivers, so the answer is classic_tb_close_driver's: unitEmptyErr for a number that names an empty unit and badUnitErr for any other. */
-int16_t classic_PBControlSync(void *block)
+/* PBControl, PBStatus and PBKillIO, the Device Manager calls (the reference number of the driver is at the offset of ioRefNum, the call's
+   csCode and csParam after it): the driver of a screen device (its gdRefNum) answers the video driver calls (classic_video.h). Darling has no
+   other drivers, so the answer for any other number is classic_tb_close_driver's: unitEmptyErr for a number that names an empty unit and
+   badUnitErr for any other. */
+enum { DEVICE_CONTROL, DEVICE_STATUS, DEVICE_KILL_IO };
+
+static int16_t device_call(void *block, int kind)
 {
 	uint8_t *pb = block;
+	int16_t ref, err;
 
 	if (pb == NULL)
 		return PARAM_ERR;
-	return finish(pb, (int16_t)classic_tb_close_driver(classic_tb_process(), (int16_t)classic_get16(pb + PB_IOREFNUM)));
+	ref = (int16_t)classic_get16(pb + PB_IOREFNUM);
+	if (classic_video_driver_call(kind == DEVICE_STATUS, ref, kind == DEVICE_KILL_IO ? PB_KILL_IO_CODE : (int16_t)classic_get16(pb + PB_CSCODE),
+		pb + PB_CSPARAM, &err))
+		return finish(pb, err);
+	return finish(pb, (int16_t)classic_tb_close_driver(classic_tb_process(), ref));
+}
+
+int16_t classic_PBControlSync(void *block)
+{
+	return device_call(block, DEVICE_CONTROL);
+}
+
+int16_t classic_PBStatusSync(void *block)
+{
+	return device_call(block, DEVICE_STATUS);
+}
+
+int16_t classic_PBKillIOSync(void *block)
+{
+	return device_call(block, DEVICE_KILL_IO);
 }
 
 /* PBGetWDInfo: classic_tb_wd_info (the answers and the errors are described there); the volume's name goes to ioNamePtr. */
@@ -317,3 +365,159 @@ int16_t classic_PBGetWDInfoSync(void *block)
 	classic_put32(pb + PB_IODIRID, (uint32_t)dir);
 	return finish(pb, 0);
 }
+
+/* OpenRFPerm, OpenResFile and CreateResFile name a resource file by a file name relative to the default directory, or to the volume or
+   working directory of vRefNum (Inside Macintosh: More Macintosh Toolbox, Resource Manager). They are Darling's HOpenResFile and
+   HCreateResFile on the volume and directory that the specification stands for. An open call answers the reference number of the file, and
+   -1 with ResError set when it cannot (ResError is Darling's own: the mirror keeps the low-memory ResErr equal to it). */
+int16_t classic_OpenRFPerm(const void *name, int16_t vref, uint8_t permission)
+{
+	int16_t vol, err;
+	int32_t dir;
+
+	if (name == NULL)
+		return -1;
+	if ((err = resolve(vref, &vol, &dir)) != 0) {
+		LMSetResErr(err);
+		return -1;
+	}
+	return HOpenResFile(vol, dir, name, (int8_t)permission);
+}
+
+int16_t classic_OpenResFile(const void *name)
+{
+	return classic_OpenRFPerm(name, 0, 0);
+}
+
+void classic_CreateResFile(const void *name)
+{
+	int16_t vol;
+	int32_t dir;
+
+	if (name != NULL && resolve(0, &vol, &dir) == 0)
+		HCreateResFile(vol, dir, name);
+}
+
+/* The asynchronous forms of the File Manager's calls (Inside Macintosh: Files, "Using the File Manager": the trap with the async bit set).
+   Darling's File Manager has no queue of requests, so the call is made at once, by the synchronous form, and is complete when the trap returns:
+   ioResult holds the final result (never inProgress, which a program that polls it for a positive value would wait on only if the call had
+   not finished), and the completion routine in ioCompletion, if there is one, is called before the trap returns, with the result in D0 and
+   the parameter block's address in A0 as the book says. Its register-based procedure information is uppIOCompletionProcInfo. */
+enum { PB_IOCOMPLETION = 12, IO_COMPLETION_PROC_INFO = 0x261002 };
+
+static const struct classic_glue_env *files_env;
+
+void classic_files_bind(const struct classic_glue_env *env)
+{
+	files_env = env;
+}
+
+static int16_t async(int16_t (*call)(void *), void *block)
+{
+	uint8_t *pb = block;
+	int16_t err;
+	uint32_t proc, args[2], result;
+
+	if (pb == NULL)
+		return PARAM_ERR;
+	proc = classic_get32(pb + PB_IOCOMPLETION);
+	err = call(pb);
+	if (proc != 0 && files_env != NULL && files_env->call68k != NULL) {
+		args[0] = (uint32_t)(uint16_t)err;
+		args[1] = cg_guest(files_env, pb);
+		files_env->call68k(files_env->call_ctx, proc, IO_COMPLETION_PROC_INFO, args, NULL, 0, &result);
+	}
+	return err;
+}
+
+#define ASYNC(name, sync) int16_t classic_##name##Async(void *pb) { return async(sync, pb); }
+ASYNC(PBRead, PBReadSync)
+ASYNC(PBWrite, PBWriteSync)
+ASYNC(PBClose, PBCloseSync)
+ASYNC(PBSetFPos, PBSetFPosSync)
+ASYNC(PBGetFPos, PBGetFPosSync)
+ASYNC(PBGetEOF, PBGetEOFSync)
+ASYNC(PBSetEOF, PBSetEOFSync)
+ASYNC(PBAllocate, PBAllocateSync)
+ASYNC(PBFlushFile, PBFlushFileSync)
+ASYNC(PBOpen, classic_PBOpenSync)
+ASYNC(PBOpenRF, classic_PBOpenRFSync)
+ASYNC(PBCreate, classic_PBCreateSync)
+ASYNC(PBDelete, classic_PBDeleteSync)
+ASYNC(PBGetFInfo, classic_PBGetFInfoSync)
+ASYNC(PBSetFInfo, classic_PBSetFInfoSync)
+ASYNC(PBRename, classic_PBRenameSync)
+ASYNC(PBHOpen, classic_PBHOpenSync)
+ASYNC(PBHOpenRF, classic_PBHOpenRFSync)
+ASYNC(PBHOpenDF, classic_PBHOpenDFSync)
+ASYNC(PBHGetFInfo, classic_PBHGetFInfoSync)
+ASYNC(PBHSetFInfo, classic_PBHSetFInfoSync)
+ASYNC(PBHCreate, classic_PBHCreateSync)
+ASYNC(PBHDelete, classic_PBHDeleteSync)
+ASYNC(PBGetCatInfo, classic_PBGetCatInfoSync)
+ASYNC(PBFlushVol, classic_PBFlushVolSync)
+ASYNC(PBGetVInfo, classic_PBGetVInfoSync)
+ASYNC(PBControl, classic_PBControlSync)
+ASYNC(PBStatus, classic_PBStatusSync)
+ASYNC(PBKillIO, classic_PBKillIOSync)
+
+/* ---- file specifications ---- */
+
+/* FSMakeFSSpec(vRefNum, dirID, fileName, spec): a working directory reference number with a dirID of 0 stands for the working directory's
+   directory (the same rule as an HFS parameter block's). */
+int16_t classic_FSMakeFSSpec(int16_t volume, int32_t dir, const void *name, void *spec)
+{
+	int32_t wd_dir, proc;
+	int16_t vol;
+
+	if (classic_tb_is_wd_ref(volume)) {
+		if (!classic_tb_wd_lookup(classic_tb_process(), volume, &vol, &wd_dir, &proc))
+			return NSV_ERR;
+		volume = vol;
+		if (dir == 0)
+			dir = wd_dir;
+	}
+	return FSMakeFSSpec(volume, dir, name, spec);
+}
+
+/* The specification as Darling's File Manager takes it: a working directory reference number in its volume slot is replaced by the volume,
+   and a parent directory ID of 0 by the working directory's directory. Returns the specification to pass on (the argument itself when
+   it needs no change, else copy), or NULL with *err set for a working directory that is not open. */
+static const uint8_t *spec_of(const void *spec, uint8_t copy[FSSPEC_SIZE], int16_t *err)
+{
+	const uint8_t *in = spec;
+	int16_t vol;
+	int32_t dir, proc;
+
+	if (in == NULL || !classic_tb_is_wd_ref((int16_t)classic_get16(in))) {
+		*err = in == NULL ? PARAM_ERR : 0;
+		return in;
+	}
+	if (!classic_tb_wd_lookup(classic_tb_process(), (int16_t)classic_get16(in), &vol, &dir, &proc)) {
+		*err = NSV_ERR;
+		return NULL;
+	}
+	memcpy(copy, in, FSSPEC_SIZE);
+	classic_put16(copy, (uint16_t)vol);
+	if (classic_get32(in + 2) == 0)
+		classic_put32(copy + 2, (uint32_t)dir);
+	*err = 0;
+	return copy;
+}
+
+#define WITH_SPEC(call) \
+	uint8_t copy[FSSPEC_SIZE]; \
+	int16_t err; \
+	const uint8_t *s = spec_of(spec, copy, &err); \
+	if (s == NULL) \
+		return err; \
+	return call
+
+int16_t classic_FSpOpenDF(const void *spec, int8_t permission, int16_t *ref) { WITH_SPEC(FSpOpenDF(s, permission, ref)); }
+int16_t classic_FSpOpenRF(const void *spec, int8_t permission, int16_t *ref) { WITH_SPEC(FSpOpenRF(s, permission, ref)); }
+int16_t classic_FSpCreate(const void *spec, uint32_t creator, uint32_t type, int16_t script) { WITH_SPEC(FSpCreate(s, creator, type, script)); }
+int16_t classic_FSpDirCreate(const void *spec, int16_t script, int32_t *created) { WITH_SPEC(FSpDirCreate(s, script, created)); }
+int16_t classic_FSpDelete(const void *spec) { WITH_SPEC(FSpDelete(s)); }
+int16_t classic_FSpGetFInfo(const void *spec, void *info) { WITH_SPEC(FSpGetFInfo(s, info)); }
+int16_t classic_FSpSetFInfo(const void *spec, const void *info) { WITH_SPEC(FSpSetFInfo(s, info)); }
+int16_t classic_FSpRename(const void *spec, const void *new_name) { WITH_SPEC(FSpRename(s, new_name)); }

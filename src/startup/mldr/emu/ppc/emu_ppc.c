@@ -412,7 +412,7 @@ static enum emu_ppc_next ppc_linux_call(struct emu_ppc_cpu* cpu, uint32_t lev)
 	emu_ppc_signals_set_current(outer_cpu);
 	if (state.signal_request != NULL) {
 		// a signal handler runs as the call returns
-		if (!emu_ppc_signals_syscall_return(cpu, state.signal_request, ret)) {
+		if (!emu_ppc_signals_syscall_return(cpu, state.signal_request, ret, state.frame_restored)) {
 			fprintf(stderr, "mldr: the PowerPC program has no stack for its signal handler\n");
 			die_with_signal(SIGSEGV);
 		}

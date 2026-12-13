@@ -2,6 +2,9 @@
 #include "cfm_fragments.h"
 
 #include <stdlib.h>
+
+#include "cfm_initblock.h"
+#include "cfm_run.h"
 #include <string.h>
 
 static char *copy_string(const char *s)
@@ -31,6 +34,10 @@ void cfm_fragments_destroy(struct cfm_fragments *f)
 			free(f->connections[i]->symbols[j].name);
 		free(f->connections[i]->symbols);
 		free(f->connections[i]->library);
+		if (f->connections[i]->fragment != NULL) {
+			cfm_fragment_free(f->connections[i]->fragment);
+			free(f->connections[i]->fragment);
+		}
 		free(f->connections[i]);
 	}
 	free(f->connections);
@@ -152,6 +159,8 @@ int16_t cfm_find_symbol(struct cfm_fragments *f, const struct cfm_connection *co
 			c = f->connections[i];
 	if (c == NULL)
 		result = CFM_FRAG_CONNECTION;
+	else if (c->fragment != NULL)
+		result = cfm_find_export(c->fragment, name, &found) ? CFM_FRAG_OK : CFM_FRAG_NO_SYMBOL;
 	else if (is_runtime_name(c, name))
 		result = CFM_FRAG_NO_SYMBOL;
 	else {
@@ -171,5 +180,132 @@ int16_t cfm_find_symbol(struct cfm_fragments *f, const struct cfm_connection *co
 		*address = found;
 		*symbol_class = CFM_SYMBOL_TVECT;
 	}
+	return result;
+}
+
+/* a zeroed region of the host's that holds length bytes, with its guest address; the length is rounded up to whole pages */
+static uint8_t *map_bytes(const struct cfm_host *host, uint32_t length, uint32_t *address)
+{
+	uint8_t *at;
+	uint64_t pages = ((uint64_t)length + CFM_PAGE_SIZE - 1) / CFM_PAGE_SIZE * CFM_PAGE_SIZE;
+
+	if (pages == 0 || pages > 0xFFFF0000u || !host->map(host->ctx, (uint32_t)pages, &at, address))
+		return NULL;
+	return at;
+}
+
+int16_t cfm_get_mem_fragment(struct cfm_fragments *f, const uint8_t *memory, uint32_t length, const char *name, uint32_t options,
+	struct cfm_connection **connection, uint32_t *main_address)
+{
+	const struct cfm_host *host = f->resolve.host;
+	struct cfm_connection *c = NULL;
+	struct cfm_fragment *frag;
+	struct cfm_error err;
+	uint32_t container_at, block_at;
+	uint8_t *container, *block;
+	int16_t result = CFM_FRAG_OK;
+	size_t i;
+
+	if (options != CFM_LOAD_REFERENCE && options != CFM_LOAD_FIND && options != CFM_LOAD_PRIVATE)
+		return CFM_FRAG_PARAM;
+	pthread_mutex_lock(&f->lock);
+	if (options != CFM_LOAD_PRIVATE && name[0] != 0)
+		for (i = 0; i < f->count && c == NULL; i++)
+			if (f->connections[i]->fragment != NULL && strcmp(f->connections[i]->library, name) == 0)
+				c = f->connections[i];
+	if (c != NULL) {
+		c->uses++;
+		goto done;
+	}
+	if (options == CFM_LOAD_FIND) {
+		result = CFM_FRAG_NO_LIBRARY;
+		goto out;
+	}
+	/* the names the resolver keeps point into the container, so it lives in memory of its own */
+	container = map_bytes(host, length, &container_at);
+	block = map_bytes(host, CFM_INIT_BLOCK_AREA, &block_at);
+	frag = calloc(1, sizeof *frag);
+	if (container == NULL || block == NULL || frag == NULL) {
+		free(frag);
+		result = CFM_FRAG_NO_MEMORY;
+		goto out;
+	}
+	memcpy(container, memory, length);
+	if (cfm_prepare_library(container, length, host, frag, &err) != CFM_OK) {
+		free(frag);
+		/* an import that is not found is the library or the symbol that is missing (cfragNoLibraryErr, cfragNoSymbolErr: Mac OS Runtime
+		   Architectures, "Code Fragment Manager Reference"); a container libpef refuses is a format error */
+		if (err.miss.reason == CFM_MISS_LIBRARY)
+			result = CFM_FRAG_NO_LIBRARY;
+		else if (err.miss.reason == CFM_MISS_SYMBOL)
+			result = CFM_FRAG_NO_SYMBOL;
+		else
+			result = err.status == CFM_ERR_PEF && err.pef != PEF_ERR_SECTION_CONTENTS_BOUNDS ? CFM_FRAG_FORMAT : CFM_FRAG_LIB_CONN;
+		goto out;
+	}
+	if ((c = add_connection(f, name)) == NULL) {
+		cfm_fragment_free(frag);
+		free(frag);
+		result = CFM_FRAG_NO_MEMORY;
+		goto out;
+	}
+	c->fragment = frag;
+	c->uses = 1;
+	c->term = frag->entries.term.present ? frag->entries.term.address : 0;
+	if (frag->entries.init.present) {
+		int code;
+
+		cfm_init_block_fill(block, block_at, container_at, length, name);
+		code = cfm_init_error(host->call(host->ctx, frag->entries.init.address, block_at));
+		if (code != 0) {
+			f->count--;   /* the connection just added is the last one */
+			free(c->library);
+			free(c);
+			cfm_fragment_free(frag);
+			free(frag);
+			c = NULL;
+			result = (int16_t)code;
+			goto out;
+		}
+	}
+done:
+	*connection = c;
+	*main_address = c->fragment->entries.main.present ? c->fragment->entries.main.address : 0;
+out:
+	pthread_mutex_unlock(&f->lock);
+	return result;
+}
+
+int16_t cfm_close_connection(struct cfm_fragments *f, struct cfm_connection *connection)
+{
+	const struct cfm_host *host = f->resolve.host;
+	int16_t result = CFM_FRAG_CONNECTION;
+	uint32_t term = 0;
+	size_t i;
+
+	pthread_mutex_lock(&f->lock);
+	for (i = 0; i < f->count; i++) {
+		struct cfm_connection *c = f->connections[i];
+
+		if (c != connection)
+			continue;
+		result = CFM_FRAG_OK;
+		if (c->fragment != NULL && --c->uses == 0) {
+			term = c->term;
+			cfm_fragment_free(c->fragment);
+			free(c->fragment);
+			for (size_t j = 0; j < c->symbol_count; j++)
+				free(c->symbols[j].name);
+			free(c->symbols);
+			free(c->library);
+			free(c);
+			memmove(f->connections + i, f->connections + i + 1, (f->count - i - 1) * sizeof *f->connections);
+			f->count--;
+		}
+		break;
+	}
+	pthread_mutex_unlock(&f->lock);
+	if (term != 0)
+		host->call(host->ctx, term, 0);
 	return result;
 }
