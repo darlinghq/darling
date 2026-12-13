@@ -91,6 +91,19 @@ static inline bool qt_time_convert(int64_t value, int32_t from, int32_t to,
 {
     if (!out || from <= 0 || to <= 0)
         return false;
+
+    /* QUIRK: macOS 10.14.6 (18G9323), public ConvertTimeScale:
+     * INT64_MIN converts to -1 when the positive time scale changes.
+     * Same-scale conversion preserves INT64_MIN. Recorded vectors:
+     * direct-fresh:4:1 (3 -> 1), direct-fresh:28:1 (1 -> 3),
+     * and direct-fresh:412:1 (600 -> 600).
+     * Keep this separate from the general rounding and AddTime/SubtractTime
+     * arithmetic. Test: test_quirk_timescale_int64_min. */
+    if (value == INT64_MIN && from != to) {
+        *out = -1;
+        return true;
+    }
+
     struct qt_time_magnitude q = qt_time_scaled(value, (uint32_t)from,
                                                (uint32_t)to);
     uint64_t limit = (uint64_t)INT64_MAX + (unsigned)(value < 0);

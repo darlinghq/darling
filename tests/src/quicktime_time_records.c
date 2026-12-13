@@ -92,9 +92,21 @@ static void test_quirk_timescale_rounding(void)
           && out == (-INT64_C(1)));
 }
 
+static void test_quirk_timescale_int64_min(void)
+{
+    int64_t out = 12345;
+    CHECK(qt_time_convert(INT64_MIN, 3, 1, &out) && out == -1);
+    CHECK(qt_time_convert(INT64_MIN, 1, 3, &out) && out == -1);
+    CHECK(qt_time_convert(INT64_MIN, 600, 600, &out)
+          && out == INT64_MIN);
+    out = 12345;
+    CHECK(!qt_time_convert(INT64_MIN, 600, 0, &out) && out == 12345);
+}
+
 int main(void)
 {
     test_quirk_timescale_rounding();
+    test_quirk_timescale_int64_min();
     const int64_t v[] = {
         INT64_MIN, INT64_MIN+1, -4294967296LL, -1,
         0, 1, 4294967296LL, INT64_MAX-1, INT64_MAX
@@ -163,10 +175,26 @@ static void test_quirk_timescale_rounding(void)
     CHECK(value(a) == (-INT64_C(1)) && a.scale == 1000000 && !a.base);
 }
 
+static void test_quirk_timescale_int64_min(void)
+{
+    TimeRecord a = record(INT64_MIN, 3);
+    ConvertTimeScale(&a, 1);
+    CHECK(value(a) == -1 && a.scale == 1 && !a.base);
+    a = record(INT64_MIN, 1);
+    ConvertTimeScale(&a, 3);
+    CHECK(value(a) == -1 && a.scale == 3 && !a.base);
+    a = record(INT64_MIN, 600);
+    ConvertTimeScale(&a, 600);
+    CHECK(value(a) == INT64_MIN && a.scale == 600 && !a.base);
+    ConvertTimeScale(&a, 0);
+    CHECK(value(a) == INT64_MIN && a.scale == 600 && !a.base);
+}
+
 int main(void)
 {
     TimeRecord a, b;
     test_quirk_timescale_rounding();
+    test_quirk_timescale_int64_min();
 
     CHECK(sizeof(TimeRecord)==16);
     CHECK(offsetof(TimeRecord,scale)==8);
