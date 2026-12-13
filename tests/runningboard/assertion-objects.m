@@ -2,8 +2,10 @@
  * Copyright (C) 2026 Lubos Dolezel
  */
 #import <Foundation/NSArray.h>
+#import <Foundation/NSDate.h>
 #import <Foundation/NSError.h>
 #import <Foundation/NSException.h>
+#import <Foundation/NSRunLoop.h>
 #import <Foundation/NSString.h>
 #include <dispatch/dispatch.h>
 #include <dlfcn.h>
@@ -59,15 +61,25 @@ int main(void)
 
 		dispatch_semaphore_t done = dispatch_semaphore_create(0);
 		__block NSInteger failureCode = 0;
-		[assertion acquireWithInvalidationHandler:^(id failed, NSError *failure) {
-			if (assertion == failed && [failure.domain isEqualToString:@"RBSAssertionErrorDomain"])
+		id asyncAssertion = [[assertionClass alloc] initWithExplanation:@"Async fixture" target:target attributes:@[attribute]];
+		[asyncAssertion acquireWithInvalidationHandler:^(id failed, NSError *failure) {
+			if (asyncAssertion == failed && [failure.domain isEqualToString:@"RBSAssertionErrorDomain"])
 				failureCode = failure.code;
 			dispatch_semaphore_signal(done);
 		}];
-		if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) != 0 ||
-		    failureCode != 2)
+		NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:5];
+		long waitResult;
+		while ((waitResult = dispatch_semaphore_wait(done, DISPATCH_TIME_NOW)) != 0 &&
+		       [deadline timeIntervalSinceNow] > 0) {
+			[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+		}
+		[asyncAssertion invalidate];
+		[asyncAssertion release];
+		if (waitResult != 0)
 			return 7;
 		dispatch_release(done);
+		if (failureCode != 2)
+			return 7;
 
 		[assertion invalidate];
 		error = nil;
