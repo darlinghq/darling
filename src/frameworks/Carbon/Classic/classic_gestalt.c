@@ -88,7 +88,7 @@ static int serves(uint32_t sel, int32_t *v)
 	case SEL('k', 'b', 'd', ' '): *v = KBD_EXT_ADB; return 1;
 	case SEL('a', 'p', 'p', 'r'): *v = APPEARANCE_EXISTS; return appearance;
 	case SEL('a', 'p', 'v', 'r'): *v = APPEARANCE_101; return appearance;
-	case SEL('c', 'f', 'r', 'g'): *v = CFM_PRESENT; return env.cfm68k;  /* a CODE-only app gets it with C7 (GUESS C35) */
+	case SEL('c', 'f', 'r', 'g'): *v = CFM_PRESENT; return 1;  /* every classic kind: _CodeFragmentDispatch is served (C7, GUESS C35) */
 	default: return 0;
 	}
 }

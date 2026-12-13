@@ -167,13 +167,22 @@ if (TARGET classic_image)
 	target_include_directories(classic_run_host PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/src/frameworks/Carbon/Classic)
 	target_compile_options(classic_run_host PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 	target_compile_definitions(classic_run_host PRIVATE _GNU_SOURCE)
-	target_link_libraries(classic_run_host PUBLIC darling-m68k-elf classic_mem classic_glue classic_image Threads::Threads)
+	target_link_libraries(classic_run_host PUBLIC darling-m68k-elf classic_mem classic_glue classic_image classic_cfm Threads::Threads)
 	add_executable(classic_run_test ${M68K_ROOT}/tests/m68k-classic/check_run.c)
 	target_include_directories(classic_run_test PRIVATE ${M68K_ROOT}/tests/m68k-classic)
 	target_compile_options(classic_run_test PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
 	target_link_libraries(classic_run_test PRIVATE classic_run_host)
 	add_test(NAME classic_run COMMAND classic_run_test)
 	set_tests_properties(classic_run PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
+
+	# The Code Fragment Manager's API for 68k code on the engine (plan task C7-4b): a fragment loaded, found, called and closed by hand-encoded
+	# code, its init and term routines, and a callback thread that enters the API during an init routine (it must end, not wait: the timeout)
+	add_executable(classic_cfm_run_test ${M68K_ROOT}/tests/m68k-classic/check_cfm_run.c)
+	target_include_directories(classic_cfm_run_test PRIVATE ${M68K_ROOT}/tests/m68k-classic ${M68K_ROOT}/tests/ppc-cfm)
+	target_compile_options(classic_cfm_run_test PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(classic_cfm_run_test PRIVATE classic_run_host)
+	add_test(NAME classic_cfm_run COMMAND classic_cfm_run_test)
+	set_tests_properties(classic_cfm_run PROPERTIES TIMEOUT 60 ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
 endif()
 
 # LaunchCFMApp's CFM-68K call (task C2): cfm_m68k.c runs a CFM-68K routine on this engine. Its host test prepares a byte-built

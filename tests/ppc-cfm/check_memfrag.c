@@ -9,6 +9,7 @@
 #include <stdlib.h>
 
 #include "fixture.h"
+#include "fixture_m68k.h"
 
 #define LIBSYSTEM "/usr/lib/libSystem.B.dylib"
 #define CARBONCORE \
@@ -17,6 +18,7 @@
 #define TVECT_AT 0x30000000u
 #define WRITE_AT 0x5000u
 #define CAP FX_MAX
+#define FAKE_MAPS 32
 
 struct fake {
 	uint32_t next;
@@ -25,17 +27,29 @@ struct fake {
 	const char *also_write_in;  /* a second image that has a write of its own, at WRITE_AT + 4 */
 	const char *fail_open;  /* the one image that cannot be opened */
 	int fail_map_at, fail_protect_at, fail_tvect;  /* call index (0-based) that fails, -1 for none */
-	uint8_t *mem[8];
-	uint32_t map_len[8], map_addr[8];
-	uint8_t *prot_host[8];
-	uint32_t prot_len[8];
-	unsigned prot_val[8];
+	uint8_t *mem[FAKE_MAPS];
+	uint32_t map_len[FAKE_MAPS], map_addr[FAKE_MAPS];
+	uint8_t *prot_host[FAKE_MAPS];
+	uint32_t prot_len[FAKE_MAPS];
+	unsigned prot_val[FAKE_MAPS];
 	const char *lookup_path, *lookup_name;
-	uint8_t tvect[4][8];
+	uint8_t tvect[FAKE_MAPS][8];
 	unsigned call_count;
 	uint32_t call_tvect[4], call_arg[4];
 	uint32_t init_returns;
 	uint32_t init_at;
+	/* the hooks and the init and term calls, in order: L loaded, I init, T term, R released */
+	char order[16];
+	unsigned loaded_calls, released_calls;
+	int loaded_result;
+	const struct cfm_fragment *loaded_frag, *released_frag;
+	struct cfm_fragments *table;
+	size_t count_at_released;
+	int lock_free_at_released;
+	const uint8_t *nest_file;   /* when set, the next term call loads this container first, so that an init runs inside the term */
+	uint32_t nest_len;
+	int busy_after_nested;
+	unsigned busy_calls;   /* the init and term calls that ran with cfm_fragments_busy set */
 };
 
 static const uint8_t zeros[8192];  /* stands in for a region that was never mapped, so a check can fail, not crash */
@@ -48,7 +62,7 @@ static void fake_init(struct fake *f)
 	f->next = REGION_AT;
 	f->write_in = LIBSYSTEM;
 	f->fail_map_at = f->fail_protect_at = -1;
-	for (i = 0; i < 8; i++)
+	for (i = 0; i < FAKE_MAPS; i++)
 		f->mem[i] = (uint8_t *)zeros;
 }
 
@@ -56,7 +70,7 @@ static void fake_release(struct fake *f)
 {
 	unsigned i;
 
-	for (i = 0; i < f->map_calls && i < 8; i++)
+	for (i = 0; i < f->map_calls && i < FAKE_MAPS; i++)
 		if (f->mem[i] != zeros)
 			free(f->mem[i]);
 }
@@ -66,7 +80,7 @@ static int fake_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *addres
 	struct fake *f = ctx;
 	unsigned n = f->map_calls++;
 
-	if ((int)n == f->fail_map_at || n >= 8)
+	if ((int)n == f->fail_map_at || n >= FAKE_MAPS)
 		return 0;
 	*host = f->mem[n] = calloc(length, 1);
 	*address = f->next;
@@ -82,7 +96,7 @@ static int fake_protect(void *ctx, uint8_t *host, uint32_t length, unsigned prot
 
 	if ((int)n == f->fail_protect_at)
 		return 0;
-	if (n < 8) {
+	if (n < FAKE_MAPS) {
 		f->prot_host[n] = host; f->prot_len[n] = length; f->prot_val[n] = prot;
 	}
 	return 1;
@@ -119,7 +133,7 @@ static int fake_tvect(void *ctx, uint8_t **host, uint32_t *address)
 	struct fake *f = ctx;
 	unsigned n = f->tvect_calls++;
 
-	if (f->fail_tvect || n >= 4)
+	if (f->fail_tvect || n >= FAKE_MAPS)
 		return 0;
 	*host = f->tvect[n];
 	*address = TVECT_AT + 8 * n;
@@ -131,17 +145,68 @@ static void fake_flush(void *ctx, uint32_t address, uint32_t length)
 	(void)ctx; (void)address; (void)length;
 }
 
+static void note(struct fake *f, char what)
+{
+	size_t n = strlen(f->order);
+
+	if (n < sizeof f->order - 1)
+		f->order[n] = what;
+}
+
 /* records each call of a fragment routine; the initialization routine (the one called with a nonzero argument) returns init_returns */
 static uint32_t fake_call(void *ctx, uint32_t tvect, uint32_t arg)
 {
 	struct fake *f = ctx;
 
+	note(f, arg != 0 ? 'I' : 'T');
+	if (f->table != NULL && cfm_fragments_busy(f->table))
+		f->busy_calls++;
 	if (f->call_count < 4) {
 		f->call_tvect[f->call_count] = tvect;
 		f->call_arg[f->call_count] = arg;
 	}
 	f->call_count++;
+	if (arg == 0 && f->nest_file != NULL) {
+		const uint8_t *file = f->nest_file;
+		struct cfm_connection *inner = NULL;
+		uint32_t at;
+
+		f->nest_file = NULL;
+		cfm_get_mem_fragment(f->table, file, f->nest_len, "Inner", CFM_LOAD_REFERENCE, &inner, &at);
+		f->busy_after_nested = cfm_fragments_busy(f->table);
+	}
 	return arg != 0 ? f->init_returns : 0;
+}
+
+static int fake_loaded(void *ctx, const struct cfm_fragment *frag)
+{
+	struct fake *f = ctx;
+
+	f->loaded_calls++;
+	f->loaded_frag = frag;
+	note(f, 'L');
+	return f->loaded_result;
+}
+
+static void fake_released(void *ctx, const struct cfm_fragment *frag)
+{
+	struct fake *f = ctx;
+
+	f->released_calls++;
+	f->released_frag = frag;
+	f->count_at_released = f->table->count;
+	if ((f->lock_free_at_released = pthread_mutex_trylock(&f->table->lock) == 0))
+		pthread_mutex_unlock(&f->table->lock);
+	note(f, 'R');
+}
+
+static void hook(struct cfm_fragments *fr, struct fake *fk)
+{
+	fk->table = fr;
+	fk->loaded_result = 1;
+	fr->hook_ctx = fk;
+	fr->loaded = fake_loaded;
+	fr->released = fake_released;
 }
 
 static struct cfm_host host_of(struct fake *f)
@@ -190,6 +255,169 @@ static void test_lifecycle(void)
 	fake_release(&fk);
 }
 
+/* the references a fragment's connection holds: kReferenceCFrag and a private copy make one, kFindCFrag none (RT pp. 1-12, 1-13; GUESS G1) */
+static void test_counts(void)
+{
+	struct fake fk;
+	struct cfm_host h;
+	struct cfm_fragments fr;
+	struct cfm_connection *c = NULL, *got = NULL, *copy = NULL, *later = NULL;
+	uint8_t file[CAP];
+	uint32_t main_at = 0;
+	size_t len = fixture_build("lifecycle", file, sizeof file);
+
+	fake_init(&fk);
+	h = host_of(&fk);
+	cfm_fragments_init(&fr, &h);
+	CHECK("a fragment is made", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib", CFM_LOAD_REFERENCE, &c, &main_at) == CFM_FRAG_OK);
+	CHECK("GetSharedLibrary by its name is a second reference to it", cfm_get_shared_library(&fr, "Lib", CFM_ARCH_POWERPC,
+		CFM_LOAD_REFERENCE, &got) == CFM_FRAG_OK && got == c && c->uses == 2);
+	CHECK("the first close keeps it", cfm_close_connection(&fr, c) == CFM_FRAG_OK && fr.count == 1 && fk.call_count == 1);
+	CHECK("the second frees it and runs the termination routine", cfm_close_connection(&fr, c) == CFM_FRAG_OK && fr.count == 0
+		&& fk.call_count == 2);
+
+	CHECK("a fragment is made again", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib", CFM_LOAD_REFERENCE, &c, &main_at) == CFM_FRAG_OK);
+	CHECK("kFindCFrag of GetSharedLibrary takes no use", cfm_get_shared_library(&fr, "Lib", CFM_ARCH_POWERPC, CFM_LOAD_FIND, &got)
+		== CFM_FRAG_OK && got == c && c->uses == 1);
+	CHECK("kFindCFrag of GetMemFragment takes none either", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib", CFM_LOAD_FIND, &got,
+		&main_at) == CFM_FRAG_OK && got == c && c->uses == 1);
+	CHECK("so one close frees it", cfm_close_connection(&fr, c) == CFM_FRAG_OK && fr.count == 0);
+
+	CHECK("a private copy is a fragment of its own", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib", CFM_LOAD_PRIVATE, &copy,
+		&main_at) == CFM_FRAG_OK && copy->uses == 1 && fk.call_count == 5);
+	CHECK("a later reference of the name does not find it: it is a second connection", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib",
+		CFM_LOAD_REFERENCE, &later, &main_at) == CFM_FRAG_OK && later != copy && fr.count == 2 && fk.call_count == 6);
+	CHECK("nor does kFindCFrag of either entry point find the copy first", cfm_get_shared_library(&fr, "Lib", CFM_ARCH_POWERPC,
+		CFM_LOAD_FIND, &got) == CFM_FRAG_OK && got == later && cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib", CFM_LOAD_FIND, &got,
+		&main_at) == CFM_FRAG_OK && got == later);
+	CHECK("closing the copy leaves the other", cfm_close_connection(&fr, copy) == CFM_FRAG_OK && fr.count == 1 && later->uses == 1);
+	CHECK("the last close frees the table", cfm_close_connection(&fr, later) == CFM_FRAG_OK && fr.count == 0);
+	CHECK("the format error is fragFragmentFormatErr", CFM_FRAG_FORMAT == -2806);
+	cfm_fragments_destroy(&fr);
+	fake_release(&fk);
+}
+
+/* the hooks of a front end that keeps state per fragment: loaded before init, released after term, once per fragment */
+static void test_hooks(void)
+{
+	struct fake fk;
+	struct cfm_host h;
+	struct cfm_fragments fr;
+	struct cfm_connection *c = NULL, *c2 = NULL;
+	uint8_t file[CAP];
+	uint32_t main_at = 0;
+	size_t len = fixture_build("lifecycle", file, sizeof file);
+
+	fake_init(&fk);
+	h = host_of(&fk);
+	cfm_fragments_init(&fr, &h);
+	hook(&fr, &fk);
+	fk.loaded_result = 0;
+	CHECK("a load the hook refuses fails with fragNoMem and calls no init", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib",
+		CFM_LOAD_REFERENCE, &c, &main_at) == CFM_FRAG_NO_MEMORY && c == NULL && fr.count == 0 && strcmp(fk.order, "L") == 0
+		&& fk.call_count == 0 && fk.loaded_frag != NULL);
+	CHECK("and released is not called for it", fk.released_calls == 0);
+	fk.loaded_result = 1;
+	fk.order[0] = 0;
+	CHECK("loaded runs before init", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib", CFM_LOAD_REFERENCE, &c, &main_at) == CFM_FRAG_OK
+		&& strcmp(fk.order, "LI") == 0 && fk.loaded_calls == 2);
+	CHECK("a second reference calls neither hook", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib", CFM_LOAD_REFERENCE, &c2, &main_at)
+		== CFM_FRAG_OK && fk.loaded_calls == 2 && fk.released_calls == 0);
+	CHECK("the first close does not release", cfm_close_connection(&fr, c) == CFM_FRAG_OK && fk.released_calls == 0
+		&& strcmp(fk.order, "LI") == 0);
+	CHECK("the last close runs term, then released, with the connection out of the table", cfm_close_connection(&fr, c) == CFM_FRAG_OK
+		&& strcmp(fk.order, "LITR") == 0 && fk.released_calls == 1 && fk.released_frag == fk.loaded_frag && fk.count_at_released == 0 && fk.lock_free_at_released);
+	CHECK("init and term both ran with the table busy, and it is not busy after", fk.busy_calls == 2 && !cfm_fragments_busy(&fr));
+	/* a term routine that runs while another fragment's init starts and ends: the table stays busy until the outer routine leaves */
+	fk.order[0] = 0;
+	fk.call_count = 0;
+	CHECK("a second fragment is loaded", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Outer", CFM_LOAD_REFERENCE, &c, &main_at) == CFM_FRAG_OK);
+	fk.nest_file = file;
+	fk.nest_len = (uint32_t)len;
+	fk.busy_after_nested = -1;
+	CHECK("its term loads another, whose init and end leave the table busy", cfm_close_connection(&fr, c) == CFM_FRAG_OK && fk.busy_after_nested == 1);
+	CHECK("and it is not busy after the outer term", !cfm_fragments_busy(&fr));
+	cfm_fragments_destroy(&fr);
+	fake_release(&fk);
+
+	len = fixture_build("init-fails", file, sizeof file);
+	fake_init(&fk);
+	fk.init_returns = 1;
+	h = host_of(&fk);
+	cfm_fragments_init(&fr, &h);
+	hook(&fr, &fk);
+	fk.count_at_released = 99;
+	CHECK("an init that fails after loaded calls released once, and no term", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Bad",
+		CFM_LOAD_REFERENCE, &c, &main_at) == 1 && fr.count == 0 && strcmp(fk.order, "LIR") == 0 && fk.released_calls == 1
+		&& fk.released_frag == fk.loaded_frag);
+	CHECK("released then sees the connection out of the table and the lock free", fk.count_at_released == 0 && fk.lock_free_at_released);
+	cfm_fragments_destroy(&fr);
+	fake_release(&fk);
+}
+
+static uint32_t read_guest32(const struct fake *f, uint32_t address)
+{
+	unsigned i;
+
+	for (i = 0; i < f->map_calls && i < FAKE_MAPS; i++)
+		if (address >= f->map_addr[i] && address + 4 <= f->map_addr[i] + f->map_len[i]) {
+			const uint8_t *p = f->mem[i] + (address - f->map_addr[i]);
+
+			return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+		}
+	return 0;
+}
+
+/* CountSymbols, GetIndSymbol and the class FindSymbol reports, on the byte-built CFM-68K library of fixture_m68k.h */
+static void test_symbols(void)
+{
+	struct fake fk;
+	struct cfm_host h;
+	struct cfm_fragments fr;
+	struct cfm_connection *c = NULL, *table_lib = NULL;
+	uint8_t file[FX68_MAX];
+	char name[CFM_EXPORT_NAME_MAX], seen[FX68_COUNT + 1][CFM_EXPORT_NAME_MAX];
+	uint32_t main_at = 0, count = 0, address, found_address;
+	uint8_t cls, found_cls;
+	unsigned i, j, data = 0, vectors = 0, agree = 1, distinct = 1;
+	size_t len = fx68_build(file, sizeof file, FX68_LIBRARY);
+
+	fake_init(&fk);
+	h = host_of(&fk);
+	h.runs_m68k = 1;
+	cfm_fragments_init(&fr, &h);
+	CHECK("a CFM-68K library is made", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "FixLib", CFM_LOAD_REFERENCE, &c, &main_at)
+		== CFM_FRAG_OK);
+	CHECK("CountSymbols counts the vectors and the data export", cfm_count_symbols(&fr, c, &count) == CFM_FRAG_OK
+		&& count == FX68_COUNT + 1);
+	for (i = 0; i < count && i < FX68_COUNT + 1; i++) {
+		address = found_address = 0; cls = found_cls = 0xEE;
+		agree = agree && cfm_get_ind_symbol(&fr, c, i, name, &address, &cls) == CFM_FRAG_OK
+			&& cfm_find_symbol(&fr, c, name, &found_address, &found_cls) == CFM_FRAG_OK && address == found_address
+			&& cls == found_cls && address != 0;
+		data += cls == PEF_SYMBOL_DATA;
+		vectors += cls == CFM_SYMBOL_TVECT;
+		strcpy(seen[i], name);
+		for (j = 0; j < i; j++)
+			distinct = distinct && strcmp(seen[j], name) != 0;
+	}
+	CHECK("every index 0 to count - 1 names a symbol that FindSymbol finds at the same address and class", agree && distinct);
+	CHECK("one is data and the rest are vectors", data == 1 && vectors == FX68_COUNT);
+	CHECK("magic_data is class 1, at the data the fixture stores its magic in", cfm_find_symbol(&fr, c, "magic_data", &address, &cls)
+		== CFM_FRAG_OK && cls == PEF_SYMBOL_DATA && read_guest32(&fk, address) == FX68_MAGIC);
+	CHECK("sub3 is a vector", cfm_find_symbol(&fr, c, "sub3", &address, &cls) == CFM_FRAG_OK && cls == CFM_SYMBOL_TVECT);
+	address = 0xDEADBEEFu; cls = 0xEE; strcpy(name, "untouched");
+	CHECK("the index count is past the end, and the outputs stay", cfm_get_ind_symbol(&fr, c, count, name, &address, &cls)
+		== CFM_FRAG_NO_SYMBOL && address == 0xDEADBEEFu && cls == 0xEE && strcmp(name, "untouched") == 0);
+	CHECK("a connection that is not in the table", cfm_count_symbols(&fr, NULL, &count) == CFM_FRAG_CONNECTION
+		&& cfm_get_ind_symbol(&fr, NULL, 0, name, &address, &cls) == CFM_FRAG_CONNECTION);
+	CHECK("a library of the table has no list", cfm_get_shared_library(&fr, "StdCLib", CFM_ARCH_M68K, CFM_LOAD_REFERENCE, &table_lib)
+		== CFM_FRAG_OK && cfm_count_symbols(&fr, table_lib, &count) == CFM_FRAG_PARAM
+		&& cfm_get_ind_symbol(&fr, table_lib, 0, name, &address, &cls) == CFM_FRAG_PARAM);
+	cfm_fragments_destroy(&fr);
+	fake_release(&fk);
+}
+
 static void test_failures(void)
 {
 	struct fake fk;
@@ -216,6 +444,7 @@ static void test_failures(void)
 	len = fixture_build("missing-lib", file, sizeof file);
 	CHECK("an import of a library that is not there is cfragNoLibraryErr", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib", CFM_LOAD_REFERENCE, &c,
 		&main_at) == CFM_FRAG_NO_LIBRARY && fr.count == 0);
+	CHECK("the sentence for the refusal names the missing library", strstr(fr.last_error, "NoSuchLib") != NULL);
 	CHECK("bytes that are not a container are the format error", cfm_get_mem_fragment(&fr, junk, sizeof junk, "Junk", CFM_LOAD_REFERENCE, &c,
 		&main_at) == CFM_FRAG_FORMAT && fr.count == 0);
 	cfm_fragments_destroy(&fr);
@@ -225,6 +454,9 @@ static void test_failures(void)
 int main(void)
 {
 	test_lifecycle();
+	test_counts();
+	test_hooks();
+	test_symbols();
 	test_failures();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;

@@ -52,7 +52,7 @@ static void check_default(void)
 	CHECK("'kbd ' is gestaltExtADBKbd", is("kbd ", 4));
 	CHECK("Appearance is absent", undefined("appr") && undefined("apvr"));
 	CHECK("Navigation is absent", undefined("nav "));
-	CHECK("the Code Fragment Manager is absent until C7", undefined("cfrg"));
+	CHECK("the Code Fragment Manager is present for 68k code too, since _CodeFragmentDispatch is served (C7)", is("cfrg", 1));
 }
 
 static void check_absent(void)

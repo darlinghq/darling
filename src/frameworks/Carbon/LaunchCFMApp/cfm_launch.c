@@ -187,16 +187,63 @@ enum cfm_status cfm_prepare_placed(const uint8_t *file, size_t len, const struct
 	return prepare(file, len, host, placement, out, err, 1);
 }
 
+/* The guest address of an export that is in an instantiated section (or absolute), by the rules cfm_find_export states; a
+   transition vector must be wholly inside the section, anything else must start inside it */
+static int export_address(const struct cfm_fragment *f, const struct pef_export *e, uint32_t *address)
+{
+	if (e->kind == PEF_EXPORT_ABSOLUTE) {
+		*address = e->value;
+		return 1;
+	}
+	if (e->kind != PEF_EXPORT_IN_SECTION || e->section < 0 || (uint32_t)e->section >= f->section_count
+		|| f->section_address[e->section] == 0)
+		return 0;
+	if (e->symbol_class == PEF_SYMBOL_TVECT ? !vector_in_section(e->value, f->section_size[e->section])
+		: e->value >= f->section_size[e->section])
+		return 0;
+	*address = f->section_address[e->section] + e->value;
+	return 1;
+}
+
 int cfm_find_export(const struct cfm_fragment *f, const char *name, uint32_t *tvect)
 {
 	struct pef_export e;
 
-	if (f->section_address == NULL || pef_find_export(&f->loader, name, strlen(name), &e) != PEF_OK
-		|| e.kind != PEF_EXPORT_IN_SECTION || e.symbol_class != PEF_SYMBOL_TVECT || e.section < 0
-		|| (uint32_t)e.section >= f->section_count || f->section_address[e.section] == 0
-		|| !vector_in_section(e.value, f->section_size[e.section]))
+	return f->section_address != NULL && pef_find_export(&f->loader, name, strlen(name), &e) == PEF_OK
+		&& e.kind == PEF_EXPORT_IN_SECTION && e.symbol_class == PEF_SYMBOL_TVECT && export_address(f, &e, tvect);
+}
+
+/* classes 0 to 2 only: the ones the Code Fragment Manager reports (kCodeSymbol, kDataSymbol, kTVectSymbol) */
+static int symbol_of(const struct cfm_fragment *f, const struct pef_export *e, uint32_t *address, uint8_t *symbol_class)
+{
+	if (e->symbol_class > PEF_SYMBOL_TVECT || !export_address(f, e, address))
 		return 0;
-	*tvect = f->section_address[e.section] + e.value;
+	*symbol_class = e->symbol_class;
+	return 1;
+}
+
+int cfm_find_symbol_export(const struct cfm_fragment *f, const char *name, uint32_t *address, uint8_t *symbol_class)
+{
+	struct pef_export e;
+
+	return f->section_address != NULL && pef_find_export(&f->loader, name, strlen(name), &e) == PEF_OK
+		&& symbol_of(f, &e, address, symbol_class);
+}
+
+uint32_t cfm_export_count(const struct cfm_fragment *f)
+{
+	return f->loader.exported_symbol_count;
+}
+
+int cfm_export_at(const struct cfm_fragment *f, uint32_t index, char *name, uint32_t *address, uint8_t *symbol_class)
+{
+	struct pef_export e;
+
+	if (f->section_address == NULL || pef_export_symbol(&f->loader, index, &e) != PEF_OK || e.name_len >= CFM_EXPORT_NAME_MAX
+		|| !symbol_of(f, &e, address, symbol_class))
+		return 0;
+	memcpy(name, e.name, e.name_len);
+	name[e.name_len] = 0;
 	return 1;
 }
 

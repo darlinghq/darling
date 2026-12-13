@@ -100,9 +100,23 @@ void classic_cfm68k_host_init(struct classic_cfm68k_adapter *a, const struct cla
 	a->host.m68k_mixedmode = 1;
 }
 
+static uint32_t adapter_call(void *ctx, uint32_t tvect, uint32_t arg)
+{
+	struct classic_cfm68k_adapter *a = ctx;
+
+	return a->call(a->call_ctx, tvect, arg);
+}
+
+void classic_cfm68k_adapter_set_call(struct classic_cfm68k_adapter *a, uint32_t (*call)(void *ctx, uint32_t tvect, uint32_t arg), void *call_ctx)
+{
+	a->call = call;
+	a->call_ctx = call_ctx;
+	a->host.call = adapter_call;
+}
+
 #define VECTOR_BYTES 12u  /* an application transition vector: code, A5, third word (RT Figure 9-3) */
 
-static int in_other_section(const struct cfm_fragment *f, uint32_t data_at, uint32_t address)
+int classic_cfm68k_in_other_section(const struct cfm_fragment *f, uint32_t data_at, uint32_t address)
 {
 	uint32_t i;
 
@@ -128,7 +142,7 @@ static enum classic_status check_vector(const struct classic_image *img, const s
 		return classic_fail(err, CLASSIC_ERR_RESOURCE,
 			"the CFM-68K %s vector holds A5 0x%08x but the application's world has A5 at 0x%08x: the container's A5 offset and rseg 0's "
 			"below-A5 size disagree", which, a5, img->a5);
-	if (!in_other_section(f, data_at, code))
+	if (!classic_cfm68k_in_other_section(f, data_at, code))
 		return classic_fail(err, CLASSIC_ERR_RESOURCE, "the CFM-68K %s vector's code address 0x%08x is not in a section of the container other than its data section", which,
 			code);
 	return CLASSIC_OK;
