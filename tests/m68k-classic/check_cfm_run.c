@@ -5,10 +5,16 @@
 
    What is shown: a library is loaded and found by name again, a symbol of it is found and a descriptor over its vector runs its routine with the
    world it loaded; closing it takes its worlds away and its ID is gone; an application fragment's initialization routine runs when it is loaded
-   and its termination routine when it is closed; and a library of the table connects for 'm68k' and not for 'pwpc'. */
+   and its termination routine when it is closed; a library of the table connects for 'm68k' and not for 'pwpc'; and a callback thread that
+   enters the API while the engine thread is inside an initialization routine ends the run with a message and does not wait for the lock that
+   the routine's load holds (GUESS C99; the thread's refusal exits the process, so that case runs in a child). */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
+
+#include <pthread.h>
+#include <signal.h>
+#include <sys/wait.h>
 
 #include "classic_engine_test.h"
 #include "classic_glue.h"
@@ -338,11 +344,122 @@ static void check_init_term(void)
 	teardown(&s);
 }
 
+/* ---- a callback thread inside an initialization routine ---- */
+
+#define STARTED 20  /* variables: init sets the first, the thread the second */
+#define STOP 21
+#define FOREIGN(s) (REGS(s) + 0x2000)
+
+static void *foreign_thread(void *arg)
+{
+	struct sc *s = arg;
+	volatile uint32_t *started = (volatile uint32_t *)at(s, V(s, STARTED), 4);
+	uint32_t result = 0;
+
+	while (!*started || s->l.env.call68k == NULL)
+		usleep(1000);
+	s->l.env.call68k(s->l.env.call_ctx, FOREIGN(s), 0x01, NULL, NULL, 0, &result);
+	wr32(s, V(s, STOP), 1);  /* only reached when the call was served: the init routine can end */
+	return NULL;
+}
+
+/* In a child: the fragment's init routine (patched into a spin) is entered by GetMemFragment, with the table's lock held; a thread then runs a
+   68k routine that calls GetSharedLibrary. The call must be refused with the message and end the process; it must not wait for the lock. The child
+   dies of an alarm if it does wait, and so does the test then. */
+static void foreign_child(int fd)
+{
+	static struct sc s;
+	uint8_t file[FX68_MAX];
+	size_t len = fx68_build(file, sizeof file, FX68_APP), i;
+	const uint16_t init_words[] = { 0x2A51, 0x2B6F, 0x0004, 0x0008, 0x7000, 0x4E75 };
+	uint8_t pattern[12], *init_at = NULL;
+	struct code c;
+	pthread_t thread;
+	FILE *err = fdopen(fd, "w");
+
+	alarm(20);
+	for (i = 0; i < 6; i++) {
+		pattern[2 * i] = (uint8_t)(init_words[i] >> 8);
+		pattern[2 * i + 1] = (uint8_t)init_words[i];
+	}
+	for (i = 0; i + sizeof pattern <= len && init_at == NULL; i++)
+		if (memcmp(file + i, pattern, sizeof pattern) == 0)
+			init_at = file + i;
+	if (init_at == NULL || !setup(&s))
+		_exit(99);
+	/* the init routine: glue; STARTED = 1; spin until STOP is set; D0 = 0; RTS (22 bytes, over init and the start of the routine after it) */
+	{
+		uint32_t at_v = V(&s, STARTED), stop = V(&s, STOP);
+		const uint16_t code[] = { 0x2A51, 0x23FC, 0, 1, HI(at_v), LO(at_v), 0x4AB9, HI(stop), LO(stop), 0x67F8, 0x7000, 0x4E75 };
+
+		for (i = 0; i < sizeof code / sizeof code[0]; i++) {
+			init_at[2 * i] = (uint8_t)(code[i] >> 8);
+			init_at[2 * i + 1] = (uint8_t)code[i];
+		}
+	}
+	memcpy(at(&s, CONT(&s), (uint32_t)len), file, len);
+	put_pstring(&s, NAME(&s), "AppFrag");
+	put_pstring(&s, LIB(&s), "NavigationLib");
+	c = (struct code){ &s, FOREIGN(&s) };
+	{
+		const struct arg table[] = { { IMM, LIB(&s) }, { IMM, M68K }, { IMM, CFM_LOAD_REFERENCE }, { PTR, V(&s, TID) }, { IMM, 0 }, { IMM, 0 } };
+
+		cfm_call(&c, 1, table, 6, V(&s, R0 + 4));
+		finish(&c);
+	}
+	c = (struct code){ &s, APP(&s) };
+	{
+		const struct arg get[] = { { IMM, CONT(&s) }, { IMM, (uint32_t)len }, { IMM, NAME(&s) }, { IMM, CFM_LOAD_REFERENCE }, { PTR, V(&s, CID) },
+			{ PTR, V(&s, MAIN) }, { IMM, 0 } };
+
+		cfm_call(&c, 3, get, 7, V(&s, R0));
+		finish(&c);
+	}
+	if (pthread_create(&thread, NULL, foreign_thread, &s) != 0)
+		_exit(98);
+	run_at(&s, err);
+	/* the run ended without the thread's call being refused */
+	fflush(err);
+	_exit(0);
+}
+
+static void check_foreign_thread(void)
+{
+	int fds[2], status = 0;
+	char text[512] = "";
+	ssize_t n, got = 0;
+	pid_t pid;
+
+	if (pipe(fds) != 0) {
+		CHECK("the pipe for the child's message is made", 0);
+		return;
+	}
+	fflush(stdout);
+	if ((pid = fork()) < 0) {
+		CHECK("the child is forked", 0);
+		return;
+	}
+	if (pid == 0) {
+		close(fds[0]);
+		foreign_child(fds[1]);
+	}
+	close(fds[1]);
+	while ((n = read(fds[0], text + got, sizeof text - 1 - (size_t)got)) > 0)
+		got += n;
+	close(fds[0]);
+	waitpid(pid, &status, 0);
+	CHECK("a callback thread's call of the API during an init routine ends the run with a message, and does not wait for the table's lock",
+		WIFEXITED(status) && WEXITSTATUS(status) == CLASSIC_EXIT_FAILURE && strstr(text, "not reentrant") != NULL);
+	if (!WIFEXITED(status) || WEXITSTATUS(status) != CLASSIC_EXIT_FAILURE)
+		printf("  the child's status 0x%x, it said: %s\n", (unsigned)status, text);
+}
+
 int main(void)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);
 	check_library();
 	check_init_term();
+	check_foreign_thread();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;
 }

@@ -176,7 +176,7 @@ if (TARGET classic_image)
 	set_tests_properties(classic_run PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
 
 	# The Code Fragment Manager's API for 68k code on the engine (plan task C7-4b): a fragment loaded, found, called and closed by hand-encoded
-	# code, and its init and term routines
+	# code, its init and term routines, and a callback thread that enters the API during an init routine (it must end, not wait: the timeout)
 	add_executable(classic_cfm_run_test ${M68K_ROOT}/tests/m68k-classic/check_cfm_run.c)
 	target_include_directories(classic_cfm_run_test PRIVATE ${M68K_ROOT}/tests/m68k-classic ${M68K_ROOT}/tests/ppc-cfm)
 	target_compile_options(classic_cfm_run_test PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
