@@ -83,6 +83,9 @@ HOSTILE_CASES=(
 	"dirty_zero_h|dirty rect outside frame" "truncate|shared memory truncated by the guest" "seq_back|sequence went backwards"
 )
 
+# stlr_check OUT: the writer publishes with a release store (stlr); a race cannot be tested deterministically
+stlr_check() { local t; t="$(otool -tv "$1/writer")"; grep -qw stlr <<< "$t" || { echo "no stlr in the writer"; return 1; }; }
+
 # cli OUT: size caps and shm creation refuse bad input
 cli() {
 	local o="$1"
@@ -97,6 +100,9 @@ cli() {
 	[ "$rc" = 4 ] || { echo "writer that publishes nothing: rc=$rc"; return 1; }
 	"$o/writer" "$o/nonexistent" 2> "$o/err" && rc=0 || rc=$?
 	[ "$rc" = 3 ] && grep -q 'open failed' "$o/err" || { echo "writer on a missing file: rc=$rc"; return 1; }
+	python3 -I -c 'import struct,sys; open(sys.argv[1], "wb").write(struct.pack("<IIII IIII Q", 0x42464D44, 1, 16384, 1, 256, 192, 16384, 0, 16384).ljust(16384, b"\0"))' "$o/short.shm"
+	"$o/writer" "$o/short.shm" 2> "$o/err" && rc=0 || rc=$?
+	[ "$rc" = 3 ] && grep -q 'mapping smaller than the frame' "$o/err" || { echo "writer on a header-only file: rc=$rc: $(head -c 200 "$o/err")"; return 1; }
 }
 
 echo "===== gui (dmfb v1, dmac-bridge)"
@@ -112,6 +118,8 @@ echo "== writer is raw syscalls only"
 echo "  ok: no imported symbols, only the libSystem load command that host dyld requires"
 echo "== functional: offscreen render of the writer's frames (no window is created)"
 functional "$RUN" || { echo "FAIL: functional"; exit 4; }
+echo "== publish uses a release store"
+stlr_check "$RUN" || { echo "FAIL: stlr"; exit 4; }
 echo "== bridge and writer CLI negatives"
 cli "$RUN" || { echo "FAIL: cli"; exit 4; }
 echo "  ok"
@@ -129,13 +137,14 @@ done
 
 echo "== mutation probes: each must make a check fail"
 survived=0
-# mut NAME FILE OLD NEW TARGET: TARGET is func, cli, seq_equal, flood or hostile:CASE; MUT2_OLD/NEW add a second edit
+# mut NAME FILE OLD NEW TARGET: TARGET is func, stlr, cli, seq_equal, flood or hostile:CASE; MUT2_OLD/NEW add a second edit
 mut() {
 	local name="$1" d="$RUN/mut/$1" ok
 	python3 -I "$HERE/mutate.py" "$HERE" "$d" "$2" "$3" "$4" ${MUT2_OLD:+"$MUT2_OLD" "$MUT2_NEW"} || { echo "FAIL: mutation $name did not apply"; exit 2; }
 	build "$d" "$d" || { echo "FAIL: mutation $name does not build"; exit 2; }
 	case "$5" in
 	func) functional "$d" > "$d/out" 2>&1 && ok=1 || ok=0 ;;
+	stlr) stlr_check "$d" > "$d/out" 2>&1 && ok=1 || ok=0 ;;
 	cli) cli "$d" > "$d/out" 2>&1 && ok=1 || ok=0 ;;
 	seq_equal) seq_equal "$d" > "$d/out" 2>&1 && ok=1 || ok=0 ;;
 	flood) flood "$d" > "$d/out" 2>&1 && ok=1 || ok=0 ;;
@@ -170,6 +179,8 @@ mut no-size-cap bridge.m 'w > DMFB_MAX_DIM ||' '0 ||' cli
 mut no-exclusive-create bridge.m ' | O_EXCL' '' cli
 mut writer-border-color writer.c 'return 0xFFFFFF00u;' 'return 0xFFFFFF01u;' func
 mut writer-alpha-region writer.c 'return 0x80804000u;' 'return 0x80804010u;' func
+mut no-guest-map-check dmfb_guest.h 'die("mapping smaller than the frame", 3);' '(void)0;' cli
+mut publish-plain-store dmfb_guest.h '__atomic_store_n(&H->seq_ready, s, __ATOMIC_RELEASE);' 'H->seq_ready = s;' stlr
 mut no-sigbus-handler bridge.m 'sigaction(SIGBUS, &sa, NULL);' '(void)sa;' hostile:truncate
 MUT2_OLD='posix_spawnattr_setflags(&at, POSIX_SPAWN_CLOEXEC_DEFAULT);' MUT2_NEW='(void)at;' \
 	mut fd-inherited bridge.m ' | O_CLOEXEC' '' cli

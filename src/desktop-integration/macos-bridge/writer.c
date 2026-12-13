@@ -1,45 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // dmac-gui-writer: guest-side dmfb writer, raw BSD syscalls only, imports nothing (usage: PROVENANCE.md).
 // Built with -DDMW_HOSTILE it publishes one good frame, then the bad one named by argv[2].
-#include "dmfb.h"
-
-static inline long sc6(long n, long a, long b, long c, long d, long e, long f) {
-	register long x16 __asm__("x16") = n;
-	register long x0 __asm__("x0") = a, x1 __asm__("x1") = b, x2 __asm__("x2") = c;
-	register long x3 __asm__("x3") = d, x4 __asm__("x4") = e, x5 __asm__("x5") = f;
-	__asm__ volatile("svc #0x80\n\tb.cc 1f\n\tneg x0, x0\n1:"
-			 : "+r"(x0), "+r"(x1)
-			 : "r"(x16), "r"(x2), "r"(x3), "r"(x4), "r"(x5)
-			 : "memory", "cc");
-	return x0;
-}
-#define SYS_exit 1
-#define SYS_write 4
-#define SYS_open 5
-#define SYS_select 93
-#define SYS_ftruncate 201
-#define SYS_mmap 197
-
-static void say(const char *s) {
-	long n = 0;
-	while (s[n]) n++;
-	sc6(SYS_write, 2, (long)s, n, 0, 0, 0);
-}
-static void die(const char *s, int code) {
-	say("dmac-gui-writer: ");
-	say(s);
-	say("\n");
-	sc6(SYS_exit, code, 0, 0, 0, 0, 0);
-	for (;;) {}
-}
-static void sleep_ms(long ms) {
-	long tv[2] = {0, ms * 1000};
-	sc6(SYS_select, 0, 0, 0, 0, (long)tv, 0);
-}
-static int streq(const char *a, const char *b) {
-	while (*a && *a == *b) a++, b++;
-	return *a == *b;
-}
+#define DMG_NAME "dmac-gui-writer: "
+#include "dmfb_guest.h"
 
 static uint32_t pattern(uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
 	if (x == 0 || y == 0 || x == w - 1 || y == h - 1) return 0xFFFFFF00u; /* A,R,G,B = FF,FF,FF,00 */
@@ -59,50 +22,15 @@ static void paint(uint32_t *fb, uint32_t stride_px, uint32_t x0, uint32_t y0, ui
 }
 
 #endif
-static dmfb_header *H;
 #ifndef DMW_HOSTILE
 static uint64_t seq;
 #endif
 
-// Release-store the sequence after the pixels and header fields, then wait (bounded) for the ack or a reject.
-static void publish(uint64_t s) {
-	uint64_t ack;
-	uint32_t rej = __atomic_load_n(&H->rejects, __ATOMIC_ACQUIRE);
-	__atomic_store_n(&H->seq_ready, s, __ATOMIC_RELEASE);
-	for (int i = 0; i < 2000; i++) {
-		ack = __atomic_load_n(&H->seq_ack, __ATOMIC_ACQUIRE);
-		if (ack == s || __atomic_load_n(&H->rejects, __ATOMIC_ACQUIRE) != rej) return;
-		sleep_ms(1);
-	}
-#ifndef DMW_HOSTILE
-	die("timed out waiting for the bridge", 6);
-#endif
-}
-
-static void set_frame(uint32_t w, uint32_t h, uint32_t stride, uint32_t ndirty) {
-	H->width = w;
-	H->height = h;
-	H->stride = stride;
-	H->frame_format = DMFB_FORMAT_BGRA8_PREMUL;
-	H->dirty_count = ndirty;
-}
-
 int main(int argc, char **argv) {
 	if (argc < 2) die("usage: writer SHM_PATH [small|CASE]", 2);
-	long fd = sc6(SYS_open, (long)argv[1], 2 /* O_RDWR */, 0, 0, 0, 0);
-	if (fd < 0) die("open failed", 3);
-	long m = sc6(SYS_mmap, 0, DMFB_HEADER_BYTES, 3, 1 /* MAP_SHARED */, fd, 0);
-	if ((unsigned long)m > (unsigned long)-4096) die("mmap of the header failed", 3);
-	dmfb_header *hd = (dmfb_header *)m;
-	if (hd->magic != DMFB_MAGIC || hd->version != DMFB_VERSION || hd->format != DMFB_FORMAT_BGRA8_PREMUL)
-		die("not a dmfb v1 BGRA8 premultiplied file", 3);
-	uint64_t map_bytes = hd->map_bytes;
-	uint32_t W = hd->max_width, Hh = hd->max_height;
-	if (map_bytes < DMFB_HEADER_BYTES + (uint64_t)W * Hh * 4) die("mapping smaller than the frame", 3);
-	m = sc6(SYS_mmap, 0, (long)map_bytes, 3, 1, fd, 0);
-	if ((unsigned long)m > (unsigned long)-4096) die("mmap failed", 3);
-	H = (dmfb_header *)m;
-	uint32_t *fb = (uint32_t *)((char *)m + DMFB_HEADER_BYTES);
+	long fd;
+	uint32_t W, Hh;
+	uint32_t *fb = dmg_map(argv[1], &fd, &W, &Hh);
 	uint32_t stride_px = W;
 
 #ifdef DMW_HOSTILE
