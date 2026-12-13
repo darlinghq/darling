@@ -7,6 +7,7 @@
  */
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreMedia/CoreMedia.h>
+#include <CoreMedia/CMMetadata.h>
 #include <CoreVideo/CoreVideo.h>
 #include <stdio.h>
 
@@ -35,6 +36,12 @@ int main(void)
 		kCMFormatDescriptionColorPrimaries_P3_D65, kCMFormatDescriptionColorPrimaries_SMPTE_C);
 	checkConstant("kCMSampleBufferAttachmentKey_TrimDurationAtStart", kCMSampleBufferAttachmentKey_TrimDurationAtStart,
 		kCMSampleBufferAttachmentKey_ResetDecoderBeforeDecoding, NULL);
+	if (kCMMetadataBaseDataType_UTF8 == NULL ||
+	    CFGetTypeID(kCMMetadataBaseDataType_UTF8) != CFStringGetTypeID() ||
+	    !CFEqual(kCMMetadataBaseDataType_UTF8, CFSTR("com.apple.metadata.datatype.UTF-8"))) {
+		puts("FAIL kCMMetadataBaseDataType_UTF8 has the wrong type or value");
+		failures++;
+	}
 	printf(failures ? "FAILED\n" : "OK\n");
 	return failures ? 1 : 0;
 }
