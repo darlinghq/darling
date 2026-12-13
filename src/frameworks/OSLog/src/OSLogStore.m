@@ -140,7 +140,7 @@ static void set_log_error(NSError **error, NSInteger code, NSString *description
 - (NSArray<OSLogMessageComponent *> *)components
 {
 	// A message without retained arguments is represented by its terminal literal component.
-	OSLogMessageComponent *component = [[OSLogMessageComponent alloc] initWithLiteral:self.composedMessage];
+	OSLogMessageComponent *component = [[OSLogMessageComponent alloc] initWithLiteral:self.formatString];
 	return @[[component autorelease]];
 }
 
