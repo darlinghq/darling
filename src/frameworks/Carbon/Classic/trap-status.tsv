@@ -21,6 +21,8 @@
 # with the program's writes before the call and copy it after.
 # sign=ok says the Darling function spells an integer of the same width with the other signedness than the classic type (a Carbon menu item
 # index is unsigned where Inside Macintosh's INTEGER is signed); the bits are the same, and the check does not assert the signedness.
+# status=ok says the Darling function returns the 32-bit OSStatus of Carbon's header where the trap has the 16-bit OSErr (SetDialogDefaultItem): Toolbox error codes
+# fit in 16 bits, and the glue stores the low half.
 # A trap with no line here is treated as todo. A slot is absent only when every name in it is absent.
 Unimplemented	classic	the entry every absent slot shares; it must not be absent
 GetTrapAddress	classic	the Trap Manager's address calls (classic_trapaddr.c)
@@ -828,6 +830,202 @@ IULangOrder	darling		fn=LanguageOrder
 IUTextOrder	darling		fn=TextOrder
 SetIntlResource	todo	IUSetIntl is obsolete (it sets 'INTL' resources, IM Text Appendix D) and the book says no more about it (GUESS IU1)
 IUMystery	todo	Multiversal's name for the undocumented selector 0x0012
+# The calls Darling's Carbon already implements (the Folder Manager, Alias Manager, Apple Event Manager, Drag Manager, icon utilities, List Manager,
+# TextEdit, colour conversions, Resource Manager FSp calls, process, script and text utilities). Those that take a procedure that stays registered
+# (Apple event handlers, the Drag Manager's handlers) have a larger pool of thunks (glue.py REGISTERED_UPPS).
+FindFolder	darling	Folder Manager over Darling's FindFolder	ptrs=none
+NewAlias	darling	Alias Manager over Darling's CarbonCore aliases	ptrs=none
+NewAliasMinimal	darling		ptrs=none
+NewAliasMinimalFromFullPath	darling		ptrs=none
+ResolveAlias	darling		ptrs=none
+ResolveAliasFile	darling		ptrs=none
+AECreateDesc	darling	Apple Event Manager over Darling's AE	ptrs=dataHandle
+AEDisposeDesc	darling		ptrs=dataHandle
+AECoerceDesc	darling		ptrs=dataHandle,dataHandle
+AEGetParamPtr	darling		ptrs=dataHandle
+AEGetParamDesc	darling		ptrs=dataHandle,dataHandle
+AEPutParamPtr	darling		ptrs=dataHandle
+AEPutParamDesc	darling		ptrs=dataHandle,dataHandle
+AESizeOfParam	darling		ptrs=dataHandle
+AEDuplicateDesc	darling		ptrs=dataHandle,dataHandle
+AECountItems	darling		ptrs=dataHandle
+AEDeleteItem	darling		ptrs=dataHandle
+AEDeleteParam	darling		ptrs=dataHandle
+AECoercePtr	darling		ptrs=dataHandle
+AEPutDesc	darling		ptrs=dataHandle,dataHandle
+AEPutAttributePtr	darling		ptrs=dataHandle
+AEPutAttributeDesc	darling		ptrs=dataHandle,dataHandle
+AEGetNthPtr	darling		ptrs=dataHandle
+AEGetAttributePtr	darling		ptrs=dataHandle
+AECreateAppleEvent	darling		ptrs=dataHandle,dataHandle
+AECreateList	darling		ptrs=dataHandle
+AEGetAttributeDesc	darling		ptrs=dataHandle,dataHandle
+AESizeOfAttribute	darling		ptrs=dataHandle
+AEGetNthDesc	darling		ptrs=dataHandle,dataHandle
+AESizeOfNthItem	darling		ptrs=dataHandle
+AEPutPtr	darling		ptrs=dataHandle
+RGB2HSV	darling
+HSV2RGB	darling
+RGB2HSL	darling
+HSL2RGB	darling
+SetDialogDefaultItem	darling		ptrs=none status=ok
+SetDialogCancelItem	darling		ptrs=none status=ok
+SetDialogTracksCursor	darling		ptrs=none status=ok
+FSpCreateResFile	darling		ptrs=none
+FSpOpenResFile	darling		ptrs=none
+HOpenResFile	darling
+HCreateResFile	darling
+WaitMouseMoved	darling
+ZoomRects	darling
+ZoomRegion	darling
+GetCCursor	darling
+SetCCursor	darling
+DisposeCCursor	darling
+GetCIcon	darling
+DisposeCIcon	darling
+PlotCIcon	darling
+PlotIcon	darling
+PlotIconID	darling
+PlotIconHandle	darling
+PlotCIconHandle	darling
+PlotSICNHandle	darling
+MakeITable	darling
+InstallTrackingHandler	darling		procs=trackingHandler ptrs=none
+InstallReceiveHandler	darling		procs=receiveHandler ptrs=none
+RemoveTrackingHandler	darling		procs=trackingHandler ptrs=none
+RemoveReceiveHandler	darling		procs=receiveHandler ptrs=none
+NewDrag	darling
+DisposeDrag	darling
+AddDragItemFlavor	darling
+SetDragItemFlavorData	darling
+SetDragSendProc	darling		procs=sendProc
+SetDragInputProc	darling		procs=inputProc
+SetDragDrawingProc	darling		procs=drawingProc
+CountDragItems	darling
+GetDragItemReferenceNumber	darling
+CountDragItemFlavors	darling
+GetFlavorType	darling
+GetFlavorFlags	darling
+GetFlavorDataSize	darling
+GetFlavorData	darling
+GetDragItemBounds	darling
+SetDragItemBounds	darling
+GetDropLocation	darling		ptrs=dataHandle
+SetDropLocation	darling		ptrs=dataHandle
+GetDragAttributes	darling
+GetDragMouse	darling
+SetDragMouse	darling
+GetDragOrigin	darling
+GetDragModifiers	darling
+ShowDragHilite	darling
+HideDragHilite	darling
+DragPreScroll	darling
+DragPostScroll	darling
+UpdateDragHilite	darling
+GetDragHiliteColor	darling		ptrs=none
+SetDragImage	darling
+ChangeDragBehaviors	darling
+TrackDrag	darling
+GetIconSuite	darling
+NewIconSuite	darling
+AddIconToSuite	darling
+GetIconFromSuite	darling
+PlotIconSuite	darling
+GetSuiteLabel	darling
+SetSuiteLabel	darling
+GetLabel	darling
+DisposeIconSuite	darling
+IconSuiteToRgn	darling
+IconIDToRgn	darling
+PtInIconSuite	darling
+PtInIconID	darling
+RectInIconSuite	darling
+RectInIconID	darling
+LoadIconCache	darling
+GetIconCacheData	darling
+SetIconCacheData	darling
+AEInstallEventHandler	darling		procs=hdlr
+AERemoveEventHandler	darling		procs=hdlr
+AEInstallSpecialHandler	darling		procs=hdlr
+AERemoveSpecialHandler	darling		procs=hdlr
+AEProcessAppleEvent	darling		ptrs=none
+ReadDateTime	darling
+LongDateToSeconds	darling
+GetWTitle	darling		ptrs=none
+PinRect	darling
+GetNextProcess	darling
+SameProcess	darling
+SetFrontProcess	darling
+WakeUpProcess	darling
+ReadPartialResource	darling
+WritePartialResource	darling
+SetResourceSize	darling
+GetScriptManagerVariable	darling
+GetScriptVariable	darling
+FontToScript	darling
+CharacterByteType	darling
+VisibleLength	darling
+TruncString	darling
+StyledLineBreak	darling		sign=ok
+MeasureJustified	darling
+DrawJustified	darling
+PixelToChar	darling
+CharToPixel	darling
+TESetAlignment	darling
+TEUpdate	darling
+TEScroll	darling
+TEKey	darling
+TECopy	darling
+TECut	darling
+TEPaste	darling
+TEDelete	darling
+TEInsert	darling
+TEPinScroll	darling
+TESelView	darling
+TEAutoView	darling
+TEStyleNew	darling
+TEGetOffset	darling
+TEGetPoint	darling		retrec=4
+TEGetHeight	darling
+TEGetStyle	darling
+TESetStyle	darling
+TEReplaceStyle	darling
+TEContinuousStyle	darling
+TENumStyles	darling
+TEIdle	darling
+TEClick	darling
+TESetSelect	darling
+TEActivate	darling
+TEDeactivate	darling
+TECalText	darling
+CouldAlert	darling	classic_init.c: Darling's Dialog Manager reads the resources when it needs them, so there is nothing to preload or release	fn=classic_CouldAlert
+FreeAlert	darling	classic_init.c: Darling's Dialog Manager reads the resources when it needs them, so there is nothing to preload or release	fn=classic_FreeAlert
+CouldDialog	darling	classic_init.c: Darling's Dialog Manager reads the resources when it needs them, so there is nothing to preload or release	fn=classic_CouldDialog
+FreeDialog	darling	classic_init.c: Darling's Dialog Manager reads the resources when it needs them, so there is nothing to preload or release	fn=classic_FreeDialog
+LGetCellDataLocation	darling
+LNextCell	darling
+LRect	darling
+LSize	darling
+LAddColumn	darling
+LAddRow	darling
+LDelColumn	darling
+LDelRow	darling
+LNew	darling	List Manager over Darling's ListManager; only the standard list definition (0) is available, as in Carbon	ptrs=none
+LDispose	darling
+LDraw	darling
+LSetDrawingMode	darling
+LScroll	darling
+LAutoScroll	darling
+LUpdate	darling
+LActivate	darling
+LClick	darling
+LSetSelect	darling
+LAddToCell	darling
+LClrCell	darling
+LGetCell	darling
+LSetCell	darling
+LCellSize	darling
+LGetSelect	darling
 # The Apple Desktop Bus Manager (classic_adb.c): a keyboard and a mouse (GUESS C81)
 CountADBs	darling		fn=classic_CountADBs ptrs=none
 GetIndADB	darling		fn=classic_GetIndADB ptrs=none

@@ -158,7 +158,7 @@ TEHandle GetDialogTextEditHandle(DialogRef dialog);
 OSErr GetStdFilterProc(ModalFilterUPP* theProc);
 Boolean StdFilterProc(DialogRef theDialog, EventRecord* event, DialogItemIndex* itemHit);
 void SetPortDialogPort(DialogRef dialog);
-void SetDialogTracksCursor(DialogRef dialog, Boolean tracks);
+OSStatus SetDialogTracksCursor(DialogRef dialog, Boolean tracks);
 SInt16 GetAlertStage(void);
 void ResetAlertStage(void);
 OSStatus GetDialogItemAsControl(DialogRef inDialog, SInt16 inItemNo, ControlRef* outControl);

@@ -11,6 +11,7 @@
 // (parameters and attributes). Sending and handler dispatch are in AEEvents.c.
 
 #include <AE/AE.h>
+#include <CarbonCore/MacRecordHeap.h>
 #ifndef __LP64__
 #include <CarbonCore/Endian.h>
 #include <CarbonCore/Files.h>
@@ -88,15 +89,18 @@ static Boolean isEvent(const AEStorage* storage)
 
 static OSErr newStorage(DescType type, AEKind kind, const void* dataPtr, Size dataSize, AEDesc* result)
 {
-	AEStorage* storage = calloc(1, sizeof(*storage));
+	// what dataHandle points at is what a program holds on to: it is made in the heap of the records (MacRecordHeap.h), which an application
+	// with 24-bit addressing can address
+	AEStorage* storage = _RecordNewPtr(sizeof(*storage));
 	if (storage == NULL)
 		return memFullErr;
+	memset(storage, 0, sizeof(*storage));
 	storage->magic = AE_STORAGE_MAGIC;
 	storage->kind = kind;
 	if (dataSize > 0) {
 		storage->bytes = malloc(dataSize);
 		if (storage->bytes == NULL) {
-			free(storage);
+			_RecordDisposePtr(storage);
 			return memFullErr;
 		}
 		if (dataPtr)
@@ -516,7 +520,7 @@ OSErr AEDisposeDesc(AEDesc* desc)
 		freeItems(storage->items, storage->itemCount);
 		freeItems(storage->attributes, storage->attributeCount);
 		storage->magic = 0;
-		free(storage);
+		_RecordDisposePtr(storage);
 	}
 	AEInitializeDesc(desc);
 	return noErr;

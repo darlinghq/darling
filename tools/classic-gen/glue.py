@@ -27,6 +27,14 @@ DISPATCHER_EXTRAS = {"SaveA1D1D2", "CCFromD0"}
 
 
 CB_POOL = 8  # native thunks per procedure pointer type: the 68k routines of that type in use at once
+# Handlers an application installs and keeps for the run (Apple event handlers, the Drag Manager's tracking and receive handlers, one per
+# window): a routine that is evicted from a pool is called no more, so these types have room for more of them.
+CB_POOL_REGISTERED = 32
+REGISTERED_UPPS = {"AEEventHandlerUPP", "AECoerceDescUPP", "AECoercePtrUPP", "DragTrackingHandlerUPP", "DragReceiveHandlerUPP"}
+
+
+def pool_size(upp):
+    return CB_POOL_REGISTERED if upp in REGISTERED_UPPS else CB_POOL
 SCALARS_PLAIN = {"INTEGER", "LONGINT", "Byte", "SignedByte", "Boolean", "char", "uint8_t", "int8_t", "uint16_t", "int16_t", "uint32_t",
                  "int32_t", "short", "long", "int"}
 IDENT = re.compile(r"[A-Za-z_]\w*")
@@ -323,7 +331,12 @@ class Glue:
         rec_ret = h.get("retrec") is not None
         if rec_ret and (h["retrec"] != "4" or not t["ret"] or ty.size(ty.resolve(t["ret"])[0]) != 4 or not pascal):
             raise GlueError("%s: retrec=4 is for the Pascal function whose result is 4 bytes" % name)
-        ret = "struct classic_rec4" if rec_ret else "void *" if retupp else ty.ctype(t["ret"]) if t["ret"] else "void"
+        # status=ok: the Darling function returns the 32-bit OSStatus of Carbon's header where the trap has the 16-bit OSErr; every Toolbox
+        # error code fits in 16 bits, and the result slot takes the low half
+        wide = h.get("status") is not None
+        if wide and (h["status"] != "ok" or not t["ret"] or ty.size(ty.resolve(t["ret"])[0]) != 2):
+            raise GlueError("%s: status=ok is for a function whose result is a 2-byte OSErr" % name)
+        ret = "struct classic_rec4" if rec_ret else "void *" if retupp else "int32_t" if wide else ty.ctype(t["ret"]) if t["ret"] else "void"
         chk["ret"] = ret
         chk["rec"] = rec_ret
         self.checks.append(chk)
@@ -424,11 +437,12 @@ class Glue:
         out = []
         for upp, cb in sorted(self.callbacks.items()):
             ps = cb["params"]
+            n = pool_size(upp)
             sig = ", ".join(decl(c, "a%d" % i) for i, (c, _, _) in enumerate(ps)) or "void"
             names = ", ".join("a%d" % i for i in range(len(ps)))
             bufs = [(i, p) for i, p in enumerate(ps) if p[1]]
-            out += ["/* the procedure pointer type %s: %d native thunks, each calling the 68k routine of its slot */" % (upp, CB_POOL),
-                    "static struct classic_cb_slot cbs_%s[%d];" % (upp, CB_POOL), "static unsigned cbc_%s;" % upp,
+            out += ["/* the procedure pointer type %s: %d native thunks, each calling the 68k routine of its slot */" % (upp, n),
+                    "static struct classic_cb_slot cbs_%s[%d];" % (upp, n), "static unsigned cbc_%s;" % upp,
                     "static %s" % decl(cb["ret"], "cbr_%s(const struct classic_cb_slot *s%s)" % (upp, ", " + sig if ps else "")), "{",
                     "\tuint32_t args[%d];" % max(len(ps), 1)]
             if bufs:
@@ -439,16 +453,16 @@ class Glue:
                 out.append("\tbufs[%d] = (struct classic_cb_buf){%d, a%d, %d, %d};" % (k, i, i, size, int(ro)))
             call = "classic_cb_invoke(s, 0x%08Xu, args, %s, %d)" % (cb["info"], "bufs" if bufs else "NULL", len(bufs))
             out += ["\t%s;" % call if cb["ret"] == "void" else "\treturn (%s)%s;" % (cb["ret"], call), "}"]
-            for i in range(CB_POOL):
+            for i in range(n):
                 out.append("static %s\n{\n\t%scbr_%s(&cbs_%s[%d]%s);\n}" % (
                     decl(cb["ret"], "cbt_%s_%d(%s)" % (upp, i, sig)), "" if cb["ret"] == "void" else "return ", upp, upp, i,
                     ", " + names if ps else ""))
-            out += ["static void *const cbp_%s[%d] = {%s};" % (upp, CB_POOL, ", ".join("(void *)cbt_%s_%d" % (upp, i) for i in range(CB_POOL))),
+            out += ["static void *const cbp_%s[%d] = {%s};" % (upp, n, ", ".join("(void *)cbt_%s_%d" % (upp, i) for i in range(n))),
                     "static void *cb_bind_%s(const struct classic_glue_env *e, uint32_t proc)\n{\n\treturn classic_cb_bind(cbs_%s, cbp_%s, %d, "
-                    "&cbc_%s, e, proc);\n}\n" % (upp, upp, upp, CB_POOL, upp)]
+                    "&cbc_%s, e, proc);\n}\n" % (upp, upp, upp, n, upp)]
             if upp in self.unbind:
                 out += ["static uint32_t cb_unbind_%s(const struct classic_glue_env *e, void *thunk)\n{\n\treturn classic_cb_unbind("
-                        "cbs_%s, cbp_%s, %d, e, thunk);\n}\n" % (upp, upp, upp, CB_POOL)]
+                        "cbs_%s, cbp_%s, %d, e, thunk);\n}\n" % (upp, upp, upp, n)]
         return out
 
     def extras(self, t):
