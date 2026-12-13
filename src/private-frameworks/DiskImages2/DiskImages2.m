@@ -42,9 +42,11 @@ static void reportError(NSError **error, int code)
 	BOOL _autoMount;
 	BOOL _hasShadowURLs;
 	BOOL _onDiskCache;
+	uint64_t _readPassphraseFlags;
 }
 @property(nonatomic) BOOL autoMount;
 @property(nonatomic) BOOL onDiskCache;
+@property(nonatomic) uint64_t readPassphraseFlags;
 - (instancetype)initWithURL:(NSURL *)url error:(NSError **)error;
 - (instancetype)initWithURL:(NSURL *)url shadowURLs:(NSArray<NSURL *> *)shadowURLs error:(NSError **)error;
 - (DIDeviceHandle *)newAttachWithError:(NSError **)error;
@@ -53,6 +55,7 @@ static void reportError(NSError **error, int code)
 @implementation DIAttachParams
 @synthesize autoMount = _autoMount;
 @synthesize onDiskCache = _onDiskCache;
+@synthesize readPassphraseFlags = _readPassphraseFlags;
 
 - (instancetype)initWithURL:(NSURL *)url error:(NSError **)error
 {
@@ -71,6 +74,9 @@ static void reportError(NSError **error, int code)
 		return nil;
 	}
 	_autoMount = YES;
+	// QUIRK: native local attach parameters start with flags 7. The local
+	// backend opens unencrypted images and retains flags for the caller.
+	_readPassphraseFlags = 7;
 	return self;
 }
 

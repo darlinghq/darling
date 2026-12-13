@@ -7,6 +7,7 @@
 #import <Foundation/NSURL.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -16,6 +17,8 @@
 - (BOOL)autoMount;
 - (BOOL)onDiskCache;
 - (void)setOnDiskCache:(BOOL)enabled;
+- (uint64_t)readPassphraseFlags;
+- (void)setReadPassphraseFlags:(uint64_t)flags;
 + (BOOL)attachWithParams:(NSObject *)params handle:(NSObject **)handle error:(NSError **)error;
 @end
 
@@ -60,6 +63,13 @@ int main(int argc, char **argv)
 		[params setOnDiskCache:NO];
 		if ([params onDiskCache])
 			return 16;
+
+		if ([params readPassphraseFlags] != 7)
+			return 17;
+		uint64_t flags = UINT64_C(0x100000001);
+		[params setReadPassphraseFlags:flags];
+		if ([params readPassphraseFlags] != flags)
+			return 18;
 
 		params = [[type alloc] initWithURL:source shadowURLs:@[shadow] error:&error];
 		if (!params || ![params autoMount] || error)
