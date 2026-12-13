@@ -444,6 +444,36 @@ Boolean EventAvail(EventMask eventMask, EventRecord* theEvent)
 	return true;
 }
 
+// GetOSEvent and OSEventAvail ask for the events of the Operating System event queue, which belongs to the application, not to
+// a thread (Inside Macintosh: Toolbox Essentials, "Event Manager"): a Time Manager task, which runs on a thread of its own here,
+// polls the keyboard and the mouse through it. The queue of the main event loop is that queue, and only the main thread runs the
+// loop that fills it. The main thread asks as WaitNextEvent() does (GetNextEvent() takes the event, EventAvail() leaves it); any
+// other thread looks at the queue as it is, takes nothing that is not an event of the mask, and dispatches nothing.
+Boolean _HIClassicOSEvent(EventMask eventMask, EventRecord* theEvent, Boolean remove)
+{
+	if (_HIEventLoopForCurrentThread() == _HIMainEventLoop())
+		return remove ? GetNextEvent(eventMask, theEvent) : EventAvail(eventMask, theEvent);
+
+	EventRecord scratch;
+	struct MatchInfo match = { eventMask, false };
+
+	if (!theEvent)
+		theEvent = &scratch;
+	enable();
+	EventRef event = _HIQueueTakeMatching(GetMainEventQueue(), matchEvent, &match, false, remove);
+	if (!event)
+	{
+		nullRecord(theEvent, NULL, &g_lastMouse);
+		return false;
+	}
+	Boolean found = recordOf(event, theEvent);
+	if (remove)
+		ReleaseEvent(event);
+	if (!found)
+		nullRecord(theEvent, NULL, &g_lastMouse);
+	return found;
+}
+
 #pragma mark Apple events
 
 // The Apple event of a high-level event record waits in the Apple Event Manager, which dispatches it here. The
