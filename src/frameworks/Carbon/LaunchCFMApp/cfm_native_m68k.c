@@ -7,6 +7,7 @@
 
 #include "cfm_mm68k.h"
 #include "classic_controls.h"
+#include "classic_files.h"
 #include "classic_glue.h"
 #include "classic_toolbox.h"
 #include "classic_trapcall.h"
@@ -166,5 +167,6 @@ const char *cfm_native_attach_m68k(struct cfm_native *n)
 	   Toolbox call that reaches them (a guest address is a host address in this process) */
 	definitions_env = (struct classic_glue_env){ .base = NULL, .lowmem = cfm_mm68k_lowmem(&mm), .call68k = call_back_68k, .call_ctx = &mm };
 	classic_controls_bind(&definitions_env);
+	classic_files_publish_tables(&definitions_env);
 	return NULL;
 }
