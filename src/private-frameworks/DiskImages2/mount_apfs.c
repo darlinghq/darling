@@ -111,8 +111,13 @@ static int mountImage(const char *disk, const char *path, const struct darling_d
 	}
 	if (!error) {
 		struct darling_dmg_attach_options options = { .mount_point = mountPoint };
+		struct darling_dmg_mount_options namedOptions = *mountOptions;
+		char devicePath[64];
+		const char *name = strncmp(disk, "/dev/", 5) == 0 ? disk + 5 : disk;
+		snprintf(devicePath, sizeof(devicePath), "/dev/%s", name);
+		namedOptions.source_name = devicePath;
 		char actual[PATH_MAX];
-		error = darling_dmg_attach_with_mount_options(image, &options, mountOptions, actual, sizeof(actual));
+		error = darling_dmg_attach_with_mount_options(image, &options, &namedOptions, actual, sizeof(actual));
 		if (!error && strcmp(actual, mountPoint) != 0)
 			error = EBUSY;
 		if (!error)

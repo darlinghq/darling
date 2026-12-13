@@ -29,6 +29,7 @@
 #include <sys/file.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
+#include <sys/xattr.h>
 #include <unistd.h>
 #include <uuid/uuid.h>
 
@@ -331,7 +332,7 @@ static void insertMedia(DAMedia* media, const struct statfs* volume, const char*
 	}
 }
 
-static void appear(const struct statfs* volume, bool root, const DAModelEvents* events)
+static void appear(const struct statfs* volume, bool root, const char* source, const DAModelEvents* events)
 {
 	DAMedia* media = calloc(1, sizeof(DAMedia));
 	if (media == NULL)
@@ -343,7 +344,7 @@ static void appear(const struct statfs* volume, bool root, const DAModelEvents* 
 	media->seen = true;
 	media->owner = volume->f_owner;
 	strlcpy(media->mountPoint, volume->f_mntonname, sizeof(media->mountPoint));
-	strlcpy(media->source, volume->f_mntfromname, sizeof(media->source));
+	strlcpy(media->source, source, sizeof(media->source));
 	insertMedia(media, volume, NULL, NULL, events);
 }
 
@@ -451,23 +452,34 @@ static void destroy(DAMedia* media, const DAModelEvents* events)
 	free(media);
 }
 
-// A disk image's volume: mounted from a file (an absolute path outside /dev) by a file system that names its macOS
-// kind, as darling-dmg does through the kernel layer ("hfs"). Another FUSE file system with a file as its source
-// reports its Linux type ("fuse" or "fuse.<subtype>") and is not a disk.
-static bool isImageVolume(const struct statfs* volume)
+// Disk image mounts report a macOS file system kind. A mount with a BSD device label
+// exposes its backing file through darling-dmg's private root attribute.
+static bool imagePathForMount(const struct statfs* volume, char path[MAXPATHLEN])
 {
-	return volume->f_mntfromname[0] == '/' && strncmp(volume->f_mntfromname, "/dev/", 5) != 0
-		&& strncmp(volume->f_fstypename, "fuse", 4) != 0;
+	if (volume->f_mntfromname[0] != '/' || strncmp(volume->f_fstypename, "fuse", 4) == 0)
+		return false;
+	if (strncmp(volume->f_mntfromname, "/dev/", 5) != 0)
+	{
+		strlcpy(path, volume->f_mntfromname, MAXPATHLEN);
+		return true;
+	}
+	if (strncmp(volume->f_mntfromname, "/dev/disk", 9) != 0 || strcmp(volume->f_fstypename, "apfs") != 0)
+		return false;
+	const ssize_t size = getxattr(volume->f_mntonname, "org.darlinghq.disk-image-path", path, MAXPATHLEN - 1, 0, 0);
+	if (size <= 0 || path[0] != '/' || memchr(path, '\0', size) != NULL)
+		return false;
+	path[size] = '\0';
+	return true;
 }
 
-static DAMedia* findAttachedImageForMount(const struct statfs* volume)
+static DAMedia* findAttachedImageForMount(const struct statfs* volume, const char* source)
 {
 	for (DAMedia* media = g_media; media != NULL; media = media->next)
 	{
 		if (media->mounted || media->imageFD < 0)
 			continue;
 		char path[MAXPATHLEN];
-		if (fcntl(media->imageFD, F_GETPATH, path) == 0 && strcmp(path, volume->f_mntfromname) == 0)
+		if (fcntl(media->imageFD, F_GETPATH, path) == 0 && strcmp(path, source) == 0)
 		{
 			media->mounted = true;
 			strlcpy(media->mountPoint, volume->f_mntonname, sizeof(media->mountPoint));
@@ -503,12 +515,10 @@ void DAModelRescan(const DAModelEvents* events)
 	{
 		const struct statfs* volume = &volumes[i];
 		bool root = strcmp(volume->f_mntonname, "/") == 0;
-		bool image = !root && isImageVolume(volume);
-		if (!root && !image)
-			continue;
-
 		DAMedia* media = DAModelFindMountPoint(volume->f_mntonname);
-		if (media != NULL && strcmp(media->source, volume->f_mntfromname) == 0)
+		char imagePath[MAXPATHLEN];
+		if (media != NULL && (root || imagePathForMount(volume, imagePath))
+			&& strcmp(media->source, root ? volume->f_mntfromname : imagePath) == 0)
 		{
 			media->seen = true;
 			refresh(media, volume, events);
@@ -537,14 +547,15 @@ void DAModelRescan(const DAModelEvents* events)
 	{
 		const struct statfs* volume = &volumes[i];
 		bool root = strcmp(volume->f_mntonname, "/") == 0;
-		if ((!root && !isImageVolume(volume)) || DAModelFindMountPoint(volume->f_mntonname) != NULL)
+		char imagePath[MAXPATHLEN];
+		if (DAModelFindMountPoint(volume->f_mntonname) != NULL || (!root && !imagePathForMount(volume, imagePath)))
 			continue;
 
-		DAMedia* media = root ? NULL : findAttachedImageForMount(volume);
+		DAMedia* media = root ? NULL : findAttachedImageForMount(volume, imagePath);
 		if (media)
 			refresh(media, volume, events);
 		else
-			appear(volume, root, events);
+			appear(volume, root, root ? volume->f_mntfromname : imagePath, events);
 	}
 
 	free(volumes);
