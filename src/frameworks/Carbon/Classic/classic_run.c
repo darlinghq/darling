@@ -24,6 +24,7 @@
 #include "classic_strings.h"
 #include "classic_trapaddr.h"
 #include "classic_zone.h"
+#include "classic_callable.h"
 #include "emu_m68k.h"
 #include "classic_trace.h"
 
@@ -75,6 +76,7 @@ struct run {
 	struct classic_cfm cfm;
 	int cfm_ready;
 	int term_started;       /* the application's term routine has been called (or is being): a quit inside it does not call it again */
+	volatile int ended;     /* the run is over: a routine that waits to run (run_call68k_irq) gives up, under the lock */
 };
 
 static uint32_t engine_model(enum classic_model m)
@@ -1126,6 +1128,10 @@ static const char *run_call68k_irq(void *ctx, uint32_t proc, uint32_t proc_info,
 		__sync_fetch_and_add(&r->waiting, 1);
 		engine_lock(r);
 		__sync_fetch_and_sub(&r->waiting, 1);
+		if (r->ended) {
+			engine_unlock(r);
+			return NULL;
+		}
 		if (!interrupts_masked(r))
 			break;
 		engine_unlock(r);
@@ -1157,8 +1163,8 @@ static int run_is_68k_address(void *ctx, uint32_t address)
 		engine_lock(r);
 		__sync_fetch_and_sub(&r->waiting, 1);
 	}
-	yes = classic_image_at(&r->l->img, address, 1) != NULL || classic_segload_locate(&r->l->seg, address, &id, &offset)
-		|| (r->l->mem.zone != NULL && classic_zone_owns(r->l->mem.zone, address));
+	yes = !r->ended && (classic_image_at(&r->l->img, address, 1) != NULL || classic_segload_locate(&r->l->seg, address, &id, &offset)
+		|| (r->l->mem.zone != NULL && classic_zone_owns(r->l->mem.zone, address)));
 	if (took)
 		engine_unlock(r);
 	return yes;
@@ -1237,7 +1243,9 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 			status = 0;
 		}
 	}
+	r.ended = 1;
 	engine_unlock(&r);
+	classic_callable_end();  /* Timer's service thread may be inside run_is_68k_address or a fire that waits for the mask */
 	l->env.call68k = NULL;
 	l->env.call68k_irq = NULL;
 	l->env.is_68k_address = NULL;

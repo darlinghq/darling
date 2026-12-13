@@ -40,6 +40,16 @@ int pthread_mutex_lock(pthread_mutex_t *m)
 	return real(m);
 }
 
+static volatile int ended;
+
+static void *end_thread(void *p)
+{
+	(void)p;
+	classic_callable_end();
+	ended = 1;
+	return NULL;
+}
+
 static void *convert(uintptr_t proc) { return hook.callable(hook.ctx, (void *)proc); }
 
 static void tm_fire(void) {}
@@ -97,11 +107,11 @@ int main(void)
 	classic_callable_install(&env);
 	CHECK("the launcher installs the hook", installs == 1 && hook.callable != NULL);
 
-	n = locks;
 	CHECK("NULL stays NULL", convert(0) == NULL);
-	CHECK("a conversion takes the registry's lock once", locks == n + 1);
 	CHECK("a pointer nobody registered, outside the program's memory, is returned unchanged", convert(0x70001234u) == (void *)0x70001234u);
-	CHECK("a registered routine gives its native function", classic_callable_register(0x1000, (void *)tm_fire) == NULL && convert(0x1000) == (void *)tm_fire);
+	CHECK("a registered routine gives its native function", classic_callable_register(0x1000, (void *)tm_fire) == NULL);
+	n = locks;
+	CHECK("and the conversion takes the registry's lock once", convert(0x1000) == (void *)tm_fire && locks == n + 1);
 	n = locks;
 	(void)classic_callable_register(0x1000, (void *)tm_fire);
 	CHECK("a registration takes the registry's lock once", locks == n + 1);
@@ -144,6 +154,16 @@ int main(void)
 	CHECK("the 65th is refused with a message", why != NULL && strstr(why, "64") != NULL);
 	CHECK("and is not found", convert(0x3009) == (void *)0x3009);
 	CHECK("a routine that is already registered can still be registered again", classic_callable_register(0x3002, (void *)tm_fire) == NULL);
+
+	/* the environment is held by a thread until it leaves; the end waits for it, and nothing enters after */
+	CHECK("a thread enters while the engine runs", classic_callable_enter() == &env);
+	pthread_create(&th[0], NULL, end_thread, NULL);
+	usleep(100000);
+	CHECK("the end waits for the thread that holds the environment", !ended);
+	classic_callable_leave();
+	pthread_join(th[0], NULL);
+	CHECK("and goes on when it has left", ended);
+	CHECK("no thread enters after the end", classic_callable_enter() == NULL);
 
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures ? 1 : 0;

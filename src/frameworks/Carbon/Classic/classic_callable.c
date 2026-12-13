@@ -19,8 +19,11 @@ struct callable_hook {
 #include "classic_late.h"
 
 CLASSIC_LATE_VOID(_MixedModeSetCallableHook, (const struct callable_hook *hook), (hook))
+#define set_hook(h) _MixedModeSetCallableHook(h)
 #else
-extern void _MixedModeSetCallableHook(const struct callable_hook *hook);
+/* a host test that links no CarbonCore has no such function (weak), and installs nothing */
+extern void _MixedModeSetCallableHook(const struct callable_hook *hook) __attribute__((weak));
+#define set_hook(h) do { if (_MixedModeSetCallableHook != NULL) _MixedModeSetCallableHook(h); } while (0)
 #endif
 
 enum { MAX_ROUTINES = 64 };
@@ -29,17 +32,53 @@ static struct {
 	pthread_mutex_t lock;
 	struct { uint32_t proc; void *native; } entry[MAX_ROUTINES];
 	unsigned n;
+	pthread_cond_t idle;
 	const struct classic_glue_env *env;
-} reg = { .lock = PTHREAD_MUTEX_INITIALIZER };
+	unsigned users;  /* the threads that hold env (classic_callable_enter) */
+	int ending;
+} reg = { .lock = PTHREAD_MUTEX_INITIALIZER, .idle = PTHREAD_COND_INITIALIZER };
+
+const struct classic_glue_env *classic_callable_enter(void)
+{
+	const struct classic_glue_env *env;
+
+	pthread_mutex_lock(&reg.lock);
+	env = reg.ending ? NULL : reg.env;
+	if (env != NULL)
+		reg.users++;
+	pthread_mutex_unlock(&reg.lock);
+	return env;
+}
+
+void classic_callable_leave(void)
+{
+	pthread_mutex_lock(&reg.lock);
+	if (--reg.users == 0)
+		pthread_cond_broadcast(&reg.idle);
+	pthread_mutex_unlock(&reg.lock);
+}
+
+void classic_callable_end(void)
+{
+	pthread_mutex_lock(&reg.lock);
+	reg.ending = 1;
+	while (reg.users != 0)
+		pthread_cond_wait(&reg.idle, &reg.lock);
+	pthread_mutex_unlock(&reg.lock);
+}
 
 /* Whether the address is memory of the 68k program that no native code can be in: the engine says (classic_glue_env.is_68k_address, which takes
    the engine lock: this runs on Timer's service thread); once the engine has ended, nothing is */
 static int in_68k_memory(uint32_t address)
 {
-	int (*is_68k)(void *, uint32_t) = reg.env != NULL ? reg.env->is_68k_address : NULL;
-	void *ctx = reg.env != NULL ? reg.env->call_ctx : NULL;
+	const struct classic_glue_env *env = classic_callable_enter();
+	int yes;
 
-	return is_68k != NULL && ctx != NULL && is_68k(ctx, address);
+	if (env == NULL)
+		return 0;
+	yes = env->is_68k_address != NULL && env->call_ctx != NULL && env->is_68k_address(env->call_ctx, address);
+	classic_callable_leave();
+	return yes;
 }
 
 static void *callable(void *ctx, void *proc)
@@ -72,7 +111,8 @@ void classic_callable_install(const struct classic_glue_env *env)
 	static const struct callable_hook hook = { NULL, callable };
 
 	reg.env = env;
-	_MixedModeSetCallableHook(&hook);
+	reg.ending = 0;
+	set_hook(&hook);
 }
 
 const char *classic_callable_register(uint32_t proc, void *native)

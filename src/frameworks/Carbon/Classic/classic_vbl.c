@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <time.h>
 
+#include "classic_callable.h"
 #include "classic_glue.h"
 #include "classic_toolbox.h"
 
@@ -57,13 +58,19 @@ static int still_queued(void *ctx)
 
 static int run_task(void *ctx, uint32_t task, uint32_t proc)
 {
-	const struct classic_glue_env *e = ctx;
+	const struct classic_glue_env *e = classic_callable_enter();  /* the run's end waits until this thread has left (classic_callable_end) */
 	uint32_t args[1] = { task }, result = 0;
 
-	if (e->call68k_irq == NULL || proc == 0)
+	(void)ctx;
+	if (e == NULL)
 		return 0;
+	if (e->call68k_irq == NULL || proc == 0) {
+		classic_callable_leave();
+		return 0;
+	}
 	pthread_mutex_unlock(&lock);   /* the task may install or remove tasks itself */
 	e->call68k_irq(e->call_ctx, proc, VBL_PROC_INFO, args, NULL, 0, &result, still_queued, &task);
+	classic_callable_leave();
 	pthread_mutex_lock(&lock);
 	return 1;
 }

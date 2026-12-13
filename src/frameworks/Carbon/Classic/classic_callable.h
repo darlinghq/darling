@@ -24,4 +24,12 @@ void classic_callable_install(const struct classic_glue_env *env);
    already. Any thread. */
 const char *classic_callable_register(uint32_t proc, void *native);
 
+/* The engine's environment for a thread of Darling's (Timer's service thread), or NULL once the engine has ended; every call that returns it
+   is paired with classic_callable_leave, and the engine's end waits for the pairs that are open. */
+const struct classic_glue_env *classic_callable_enter(void);
+void classic_callable_leave(void);
+/* The engine is ending: no new enter succeeds, and this returns when the threads that hold the environment have left it. Called by classic_run
+   after it let go of the engine, before the environment goes. */
+void classic_callable_end(void);
+
 #endif

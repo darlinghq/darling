@@ -23,6 +23,7 @@
 #include "classic_mm.h"
 #include "classic_run.h"
 #include "classic_vbl.h"
+#include "classic_callable.h"
 #include "events_mock.h"
 
 #define APP(s) (REGS(s) + 0x1000)
@@ -197,6 +198,44 @@ static struct { uint32_t task; int16_t err; uint32_t in_trap; } vbl;
 
 static struct { uint32_t at[4]; int yes[4]; } is68k;
 
+/* SysBeep(16) puts a wrapper in front of env.call68k_irq that stays inside for 300 ms, as a VBL tick thread is when the run ends: the run's end must wait
+   for it (it must not return, and free the engine, while the thread is inside) */
+static const char *(*vbl_real)(void *, uint32_t, uint32_t, const uint32_t *, const struct classic_cb_buf *, unsigned, uint32_t *, int (*)(void *), void *);
+static volatile int vbl_in, vbl_done;
+
+static const char *vbl_wrap(void *ctx, uint32_t proc, uint32_t pi, const uint32_t *args, const struct classic_cb_buf *bufs, unsigned nbufs, uint32_t *res,
+	int (*go)(void *), void *go_ctx)
+{
+	const char *m;
+
+	if (vbl_in)
+		return vbl_real(ctx, proc, pi, args, bufs, nbufs, res, go, go_ctx);
+	vbl_in = 1;
+	usleep(300000);
+	m = vbl_real(ctx, proc, pi, args, bufs, nbufs, res, go, go_ctx);
+	vbl_done = 1;
+	return m;
+}
+
+/* A thread of Darling's (Timer's service thread) that asks for the engine the way classic_tmgr.c does: it holds the environment while it waits to run */
+static volatile int gate_done, gate_run_over, gate_late;
+
+static void *gate_thread(void *p)
+{
+	const struct classic_glue_env *env = classic_callable_enter();
+	uint32_t arg = 0x1111u, result = 0;
+
+	(void)p;
+	if (env != NULL) {
+		(void)env->call68k_irq(env->call_ctx, irq.proc, IRQ_PROC_INFO, &arg, NULL, 0, &result, NULL, NULL);
+		usleep(200000);  /* still holding the environment: the run must not be over */
+		gate_late = gate_run_over;
+		classic_callable_leave();
+	}
+	gate_done = 1;
+	return NULL;
+}
+
 static void irq_trap(void)
 {
 	unsigned k = irq.traps++;
@@ -229,6 +268,21 @@ void SysBeep(int16_t n)
 	beeps++;
 	if (n == 9)
 		irq_trap();
+	if (n == 16) {  /* the VBL thread's wrapper, and the task: 100 ms for a tick to reach it */
+		vbl_real = l->env.call68k_irq;
+		l->env.call68k_irq = vbl_wrap;
+		(void)classic_VInstall((void *)(uintptr_t)vbl.task);
+		usleep(100000);
+	}
+	if (n == 14) {
+		pthread_t th;
+
+		gate_done = 0;
+		if (pthread_create(&th, NULL, gate_thread, NULL) == 0) {
+			pthread_detach(th);
+			usleep(100000);
+		}
+	}
 	if (n == 12) {  /* what the engine says is the 68k program's memory, asked from the thread that serves the trap (the lock let go of) */
 		unsigned i;
 
@@ -1339,6 +1393,28 @@ static void check_irq(enum classic_model model, const char *label)
 	}
 	teardown(&s);
 
+	/* the run ends while a task waits for the mask: the run ends, the waiting thread comes back without running the routine, and the engine did not
+	   go while that thread held it (it would wait on a lock that is gone) */
+	if (setup(&s, model)) {
+		unsigned i;
+
+		irq_reset(&s);
+		classic_callable_install(&s.l.env);
+		put_irq_routine(&s, CB_B(&s), OUT(&s));
+		PUT(&s, APP(&s), 0x46FC, 0x2700, 0x3F3C, 14, 0xA9C8, 0x4E75);  /* mask 7; SysBeep(14); RTS */
+		gate_run_over = 0;
+		snprintf(what, sizeof what, "%s: a run that ends while a task waits for the mask ends", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0);
+		gate_run_over = 1;
+		for (i = 0; i < 300 && !gate_done; i++)
+			usleep(10000);
+		snprintf(what, sizeof what, "%s: and the waiting thread returned without running the routine", label);
+		CHECK(what, gate_done && rd32(&s, OUT(&s)) == 0);
+		snprintf(what, sizeof what, "%s: the run did not end before the thread let go of the environment", label);
+		CHECK(what, !gate_late);
+	}
+	teardown(&s);
+
 	/* a task that is inside a trap runs with mask 1: a second task waits for it to return */
 	if (setup(&s, model)) {
 		irq_reset(&s);
@@ -1373,12 +1449,39 @@ static void check_vbl_irq(enum classic_model model, const char *label)
 	put_irq_routine(&s, CB_B(&s), OUT(&s));
 	put_irq_app(&s, 0x2700, 11, OUT(&s));
 	classic_vbl_bind(&s.l.env);
+	classic_callable_install(&s.l.env);  /* the VBL timer thread holds the environment while it runs a task */
 	snprintf(what, sizeof what, "%s: a VBL task runs once the application lowers the mask, with its task in A0 and mask 1", label);
 	CHECK(what, run_at(&s, APP(&s)) == 0 && vbl.err == 0 && rd32(&s, OUT(&s)) == vbl.task && (rd16(&s, OUT(&s) + 4) & 0x0700) == 0x0100 && rd32(&s, OUT(&s) + 0x10) == 0);
 	snprintf(what, sizeof what, "%s: not while the application, inside a trap, had the mask at 7", label);
 	CHECK(what, vbl.in_trap == 0);
 	snprintf(what, sizeof what, "%s: VRemove stops the timer", label);
 	CHECK(what, classic_VRemove((void *)(uintptr_t)vbl.task) == 0);
+	teardown(&s);
+}
+
+static void check_vbl_end(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[160];
+
+	if (!setup(&s, model))
+		return;
+	irq_reset(&s);
+	vbl_in = vbl_done = 0;
+	vbl.task = OUT(&s) + 0x40;
+	memset(eng_must_at(&s.e, vbl.task, 16), 0, 16);
+	wr16(&s, vbl.task + 4, 1);
+	wr32(&s, vbl.task + 6, CB_B(&s));
+	wr16(&s, vbl.task + 10, 1);
+	put_irq_routine(&s, CB_B(&s), OUT(&s));
+	PUT(&s, APP(&s), 0x3F3C, 16, 0xA9C8, 0x4E75);  /* SysBeep(16); RTS */
+	classic_vbl_bind(&s.l.env);
+	classic_callable_install(&s.l.env);
+	snprintf(what, sizeof what, "%s: the run ends", label);
+	CHECK(what, run_at(&s, APP(&s)) == 0);
+	snprintf(what, sizeof what, "%s: the run did not end while a VBL tick thread was inside call68k_irq", label);
+	CHECK(what, vbl_in && vbl_done);
+	(void)classic_VRemove((void *)(uintptr_t)vbl.task);
 	teardown(&s);
 }
 
@@ -1441,6 +1544,7 @@ int main(void)
 	check_is_68k_address(CLASSIC_MODEL_68000, "68000");
 	check_is_68k_address(CLASSIC_MODEL_68030, "68030");
 	check_vbl_irq(CLASSIC_MODEL_68000, "68000");
+	check_vbl_end(CLASSIC_MODEL_68000, "68000");
 	check_vbl_irq(CLASSIC_MODEL_68030, "68030");
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;
