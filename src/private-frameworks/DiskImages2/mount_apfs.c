@@ -67,6 +67,17 @@ static int readOptions(const char *options, uint32_t *flags)
 	return error;
 }
 
+static void refreshMountedVolume(DASessionRef session, const char *path)
+{
+	CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)path, strlen(path), true);
+	if (!url)
+		return;
+	DADiskRef volume = DADiskCreateFromVolumePath(NULL, session, url);
+	if (volume)
+		CFRelease(volume);
+	CFRelease(url);
+}
+
 static int mountImage(const char *disk, const char *path, const struct darling_dmg_mount_options *mountOptions)
 {
 	char mountPoint[PATH_MAX];
@@ -77,16 +88,19 @@ static int mountImage(const char *disk, const char *path, const struct darling_d
 	if (!session)
 		return EIO;
 	int fd = _DADiskCopyImageDescriptor(session, disk);
-	int error = fd < 0 ? errno : 0;
-	CFRelease(session);
-	if (error)
+	if (fd < 0) {
+		int error = errno;
+		CFRelease(session);
 		return error;
+	}
 
 	darling_dmg_image *image;
-	error = darling_dmg_open_fd(fd, &image);
+	int error = darling_dmg_open_fd(fd, &image);
 	close(fd);
-	if (error)
+	if (error) {
+		CFRelease(session);
 		return error;
+	}
 
 	struct darling_dmg_attachment_info info;
 	error = darling_dmg_copy_attachment_info(image, &fd, &info);
@@ -101,6 +115,8 @@ static int mountImage(const char *disk, const char *path, const struct darling_d
 		error = darling_dmg_attach_with_mount_options(image, &options, mountOptions, actual, sizeof(actual));
 		if (!error && strcmp(actual, mountPoint) != 0)
 			error = EBUSY;
+		if (!error)
+			refreshMountedVolume(session, mountPoint);
 	}
 	if (error) {
 		const char *message = darling_dmg_attach_messages(image);
@@ -108,6 +124,7 @@ static int mountImage(const char *disk, const char *path, const struct darling_d
 			fprintf(stderr, "mount_apfs: %s\n", message);
 	}
 	darling_dmg_close(image);
+	CFRelease(session);
 	return error;
 }
 

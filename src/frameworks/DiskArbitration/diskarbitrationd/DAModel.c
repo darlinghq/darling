@@ -407,7 +407,8 @@ static void refresh(DAMedia* media, const struct statfs* volume, const DAModelEv
 {
 	CFMutableArrayRef wholeKeys, leafKeys;
 
-	media->owner = volume->f_owner;
+	if (media->imageFD < 0)
+		media->owner = volume->f_owner;
 	CFMutableDictionaryRef whole = describeWhole(media, volume);
 	CFTypeRef scheme = CFDictionaryGetValue(media->whole, KEY_MEDIA_CONTENT);
 	if (scheme != NULL)
@@ -507,16 +508,10 @@ void DAModelRescan(const DAModelEvents* events)
 			continue;
 
 		DAMedia* media = DAModelFindMountPoint(volume->f_mntonname);
-		if (media == NULL && image)
-			media = findAttachedImageForMount(volume);
 		if (media != NULL && strcmp(media->source, volume->f_mntfromname) == 0)
 		{
 			media->seen = true;
 			refresh(media, volume, events);
-		}
-		else if (media == NULL)
-		{
-			appear(volume, root, events);
 		}
 	}
 
@@ -536,13 +531,20 @@ void DAModelRescan(const DAModelEvents* events)
 			DAModelRemoveMountPoint(mountPoint);
 	}
 
-	// A volume mounted where a vanished one was is found by the next pass, now that the old disk is gone.
+	// Reconcile new mounts after retiring vanished ones. A registered image can be unmounted
+	// and mounted at a new path between scans, and must keep its disk identity.
 	for (int i = 0; i < count; i++)
 	{
 		const struct statfs* volume = &volumes[i];
-		bool image = strcmp(volume->f_mntonname, "/") != 0 && isImageVolume(volume);
-		if (image && DAModelFindMountPoint(volume->f_mntonname) == NULL)
-			appear(volume, false, events);
+		bool root = strcmp(volume->f_mntonname, "/") == 0;
+		if ((!root && !isImageVolume(volume)) || DAModelFindMountPoint(volume->f_mntonname) != NULL)
+			continue;
+
+		DAMedia* media = root ? NULL : findAttachedImageForMount(volume);
+		if (media)
+			refresh(media, volume, events);
+		else
+			appear(volume, root, events);
 	}
 
 	free(volumes);
