@@ -89,7 +89,7 @@ if [ "$MODE" != arm64 ]; then
 	cp "$LIBSYS_DIR/libSystem_x86_64.tbd" "$LIBSYS/tbd/libSystem.tbd"
 	build_x86 "$HERE" "$RUN" || { echo "FAIL: x86_64 guest build"; exit 2; }
 	[ "$(lipo -archs "$RUN/g1_x86")" = x86_64 ] || { echo "FAIL: guest is not x86_64"; exit 5; }
-	[ "$(nm -u "$RUN/g1_x86" | grep -v ':$' | sed 's/^ *//' | sort | tr '\n' ' ')" = "_exit _mmap _munmap _nanosleep _open _write " ] || { echo "FAIL: unexpected imports"; nm -u "$RUN/g1_x86"; exit 5; }
+	[ "$(nm -u "$RUN/g1_x86" | grep -v ':$' | sed 's/^ *//' | sort | tr '\n' ' ')" = "_exit _mmap _nanosleep _open _write " ] || { echo "FAIL: unexpected imports"; nm -u "$RUN/g1_x86"; exit 5; }
 	scene "$RUN" "$FEXHOST" --libsystem "$LIBSYS/libSystem.B.dylib" "$RUN/g1_x86" || { echo "FAIL: x86_64 scene"; exit 4; }
 	grep -q '^fex_host: host arch=arm64 rosetta_translated=0$' "$RUN/err" || { echo "FAIL: not native arm64 FEX"; exit 4; }
 	cp "$RUN/g1.raw" "$RUN/x86_64.raw"

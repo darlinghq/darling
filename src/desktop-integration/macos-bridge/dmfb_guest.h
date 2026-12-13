@@ -36,16 +36,16 @@ static inline void sleep_ms(long ms) {
 	long tv[2] = {0, ms * 1000};
 	sc6(SYS_select, 0, 0, 0, 0, (long)tv, 0);
 }
-#elif defined(__x86_64__) /* under FEX, through the private libSystem: only open, mmap, munmap, write, _exit, nanosleep */
+#elif defined(__x86_64__) /* under FEX, through the private libSystem: only open, mmap, write, _exit, nanosleep */
 extern int dmg_c_open(const char *, int, ...) __asm__("_open");
 extern void *dmg_c_mmap(void *, unsigned long, int, int, int, long) __asm__("_mmap");
-extern int dmg_c_munmap(void *, unsigned long) __asm__("_munmap");
 extern long dmg_c_write(int, const void *, unsigned long) __asm__("_write");
 extern void dmg_c_exit(int) __asm__("_exit");
 extern int dmg_c_nanosleep(const long *, long *) __asm__("_nanosleep");
 static inline long dmg_open(const char *p) { return dmg_c_open(p, 2 /* O_RDWR */); }
 static inline long dmg_mmap(unsigned long n, long fd) { return (long)dmg_c_mmap(0, n, 3, 1 /* MAP_SHARED */, (int)fd, 0); }
-static inline void dmg_munmap(void *p, unsigned long n) { dmg_c_munmap(p, n); }
+// No unmap here: a guest munmap followed by the second mmap faults under FEX (SIGBUS), so the 16 KiB stays mapped.
+static inline void dmg_munmap(void *p, unsigned long n) { (void)p; (void)n; }
 static inline void dmg_write(int fd, const char *s, long n) { dmg_c_write(fd, s, (unsigned long)n); }
 static inline void dmg_exit(int code) { dmg_c_exit(code); }
 static inline void sleep_ms(long ms) {
