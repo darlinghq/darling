@@ -23,6 +23,7 @@ add_framework(LaunchServices
 	SOURCES
 		IconsCore.c
 		LaunchServices.c
+		LSClassic.c
 		LaunchServices.cpp
 		LSApplicationProxy.m
 		LSBundleProxy.m
