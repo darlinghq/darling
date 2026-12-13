@@ -6,6 +6,7 @@
 // architectures, a table or slice that does not fit the file, empty slices,
 // slices inside the table, offsets that wrap).
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
 #include "fat_slice.h"
@@ -268,6 +269,29 @@ int main(void)
 			n = build(buf, 1, 1, 2, bad[i], 2);
 			snprintf(name, sizeof name, "strict: %s is fatal, later row not used, out untouched", names[i]);
 			check(mldr_fat_find_strict(buf, n, 0x10000, ARM64, pg, &s) == want[i] && s.offset == 0x1234, name);
+		}
+		// the matched row's subtype is reported, and 64-bit rows are 32 bytes wide in the table-size checks
+		{
+			struct arch sub[] = { { ARM64, 5, 0x4000, 0x10 } };
+			n = build(buf, 1, 0, 1, sub, 1);
+			check(mldr_fat_find_strict(buf, n, 0x8000, ARM64, pg, &s) == MLDR_FAT_STRICT_OK && s.cpusubtype == 5,
+					"strict: cpusubtype of the matched row");
+			struct arch w2[] = { { X86, 0, 0x4000, 0x10 }, { ARM64, 0, 0x4000, 0x10 } };
+			n = build(buf, 1, 1, 2, w2, 2); // table ends at 72
+			check(mldr_fat_find_strict(buf, n, 60, ARM64, pg, &s) == MLDR_FAT_STRICT_BAD_HEADER,
+					"strict: 64-bit table longer than the file (but 20-byte rows would fit)");
+			check(mldr_fat_find_strict(buf, 60, 0x8000, ARM64, pg, &s) == MLDR_FAT_STRICT_BAD_HEADER,
+					"strict: 64-bit table longer than the bytes given (but 20-byte rows would fit)");
+		}
+		// exact-size heap buffers so a sanitizer sees any read past `len`
+		for (size_t len = 4; len < 8; len++)
+		{
+			uint8_t* h = malloc(len);
+			memcpy(h, "\xca\xfe\xba\xbe\0\0\0\1", len);
+			char name[64];
+			snprintf(name, sizeof name, "strict: %zu-byte header is bad, not read past", len);
+			check(mldr_fat_find_strict(h, len, 0x10000, ARM64, pg, &s) == (len < 8 ? MLDR_FAT_STRICT_BAD_HEADER : MLDR_FAT_STRICT_OK), name);
+			free(h);
 		}
 		// exact boundaries (page 1: no alignment)
 		{
