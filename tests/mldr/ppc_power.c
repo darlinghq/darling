@@ -158,16 +158,27 @@ int main(void)
 	check(cpu.gpr[8] == 9 && (int32_t) cpu.gpr[9] == -25, "abs and nabs");
 	check(cpu.gpr[10] == 9 && (cpu.cr >> 28) == 4, "abs. sets CR0 (greater than zero)");
 
-	// what is not carried out stays an illegal instruction: OE forms, a divide by zero, a POWER instruction of another kind
+	// a divide that has no result: rD is 0 and the overflow is reported by the OE form (OV and SO of XER); without OE nothing is said
 	memset(&cpu, 0, sizeof(cpu));
 	cpu.gpr[3] = 0;
 	cpu.gpr[4] = 9;
+	cpu.gpr[5] = 77;
 	const uint32_t zero[] = { DIVS(5, 4, 3) };
 	run(zero, 1, &cpu);
-	check(program_exceptions == 1 && cpu.pc == CODE, "a divide by zero is left to the program's signal");
-	const uint32_t oe[] = { DIV(5, 4, 3) | OE };
+	check(program_exceptions == 1 && cpu.pc == CODE + 8 && cpu.gpr[5] == 0 && cpu.xer == 0, "a divide by zero has no result and no signal");
+	const uint32_t oe[] = { DIVS(6, 4, 3) | OE };
+	cpu.gpr[3] = 0;
 	run(oe, 1, &cpu);
-	check(program_exceptions == 1 && cpu.pc == CODE, "the OE form is not carried out");
+	check(program_exceptions == 1 && (cpu.xer & 0xc0000000u) == 0xc0000000u, "divs with OE sets OV and SO for a divide by zero");
+	const uint32_t oe_ok[] = { DIVS(7, 4, 4) | OE };
+	run(oe_ok, 1, &cpu);
+	check(cpu.gpr[7] == 1 && (cpu.xer & 0xc0000000u) == 0x80000000u, "and the next one clears OV, while SO stays");
+	cpu.xer = 0;
+	cpu.gpr[3] = 0x80000000u;
+	const uint32_t abso[] = { ABS(8, 3) | OE };
+	run(abso, 1, &cpu);
+	check(cpu.gpr[8] == 0x80000000u && (cpu.xer & 0xc0000000u) == 0xc0000000u, "abso of the most negative number overflows");
+	// what is not carried out stays an illegal instruction
 	const uint32_t clcs[] = { X_FORM(531u, 5, 4, 0u) };
 	run(clcs, 1, &cpu);
 	check(program_exceptions == 1 && cpu.pc == CODE, "clcs is not carried out");

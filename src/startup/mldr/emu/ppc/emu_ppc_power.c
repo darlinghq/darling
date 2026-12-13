@@ -5,9 +5,9 @@
 // The 601 has the MQ register (SPR 0) and instructions of the POWER architecture that later PowerPC processors dropped: mul, div,
 // divs, doz, abs and nabs, which compilers of the time used (a 64-bit multiply-divide helper, for example). The later processors
 // raise the illegal-instruction exception for them, and the Mac OS kernel emulated them, so that programs that use them ran on every
-// Power Macintosh. The semantics are those of the PowerPC 601 RISC Microprocessor User's Manual, "POWER instructions". Only the
-// forms with OE = 0 are carried out; a program that uses the others, or another POWER instruction, still gets the illegal
-// instruction.
+// Power Macintosh. The semantics are those of the PowerPC 601 RISC Microprocessor User's Manual, "POWER instructions". A result that
+// the manual leaves undefined (the quotient of a divide by zero or one that does not fit) is 0, with MQ unchanged; the other POWER
+// instructions still get the illegal instruction.
 #include <stdint.h>
 #include <stdbool.h>
 
@@ -63,8 +63,8 @@ enum emu_ppc_power_result emu_ppc_emulate_power(struct emu_ppc_cpu* cpu)
 		cpu->pc += 4;
 		return EMU_PPC_POWER_DONE;
 	}
-	if (oe)
-		return EMU_PPC_POWER_NOT_EMULATED;
+	bool overflow = false;
+
 	switch (xo10 & 0x1ff)
 	{
 		case 107:  // mul: rD gets the high word of the signed 64-bit product, MQ the low word
@@ -73,6 +73,7 @@ enum emu_ppc_power_result emu_ppc_emulate_power(struct emu_ppc_cpu* cpu)
 
 			g_mq = (uint32_t) product;
 			result = (uint32_t) (product >> 32);
+			overflow = product != (int64_t) (int32_t) product;
 			break;
 		}
 		case 331:  // div: (rA : MQ) / rB, quotient in rD and remainder in MQ
@@ -80,23 +81,24 @@ enum emu_ppc_power_result emu_ppc_emulate_power(struct emu_ppc_cpu* cpu)
 		{
 			const int64_t dividend = (xo10 & 0x1ff) == 331 ? (int64_t) (((uint64_t) cpu->gpr[ra] << 32) | g_mq) : (int64_t) a;
 
-			// no result is defined for a divide by zero or a quotient that does not fit; the registers stay as they are
-			if (b == 0 || (dividend == INT64_MIN && b == -1))
-				return EMU_PPC_POWER_NOT_EMULATED;
-
-			const int64_t quotient = dividend / b;
-
-			if (quotient > INT32_MAX || quotient < INT32_MIN)
-				return EMU_PPC_POWER_NOT_EMULATED;
+			// no result is defined for a divide by zero or a quotient that does not fit: overflow
+			if (b == 0 || (dividend == INT64_MIN && b == -1) || dividend / b > INT32_MAX || dividend / b < INT32_MIN)
+			{
+				overflow = true;
+				result = 0;
+				break;
+			}
 			g_mq = (uint32_t) (dividend % b);
-			result = (uint32_t) quotient;
+			result = (uint32_t) (dividend / b);
 			break;
 		}
 		case 264:  // doz: the difference rB - rA, or 0 if rB is not greater
 			result = b > a ? (uint32_t) b - (uint32_t) a : 0;
+			overflow = b > a && (int64_t) b - (int64_t) a > INT32_MAX;
 			break;
 		case 360:  // abs
 			result = a < 0 ? 0u - (uint32_t) a : (uint32_t) a;
+			overflow = (uint32_t) a == 0x80000000u;
 			break;
 		case 488:  // nabs
 			result = a < 0 ? (uint32_t) a : 0u - (uint32_t) a;
@@ -105,6 +107,11 @@ enum emu_ppc_power_result emu_ppc_emulate_power(struct emu_ppc_cpu* cpu)
 			return EMU_PPC_POWER_NOT_EMULATED;
 	}
 	cpu->gpr[rd] = result;
+	if (oe)
+	{
+		// OV is this instruction's overflow, SO stays once set
+		cpu->xer = (cpu->xer & ~0x40000000u) | (overflow ? 0xc0000000u : 0u);
+	}
 	if (rc)
 		set_cr0(cpu, result);
 	cpu->pc += 4;
