@@ -125,12 +125,12 @@ reexport(Network libnetwork ${CMAKE_BINARY_DIR}/src/external/libnetwork/libnetwo
 # links Network itself, so the build uses a placeholder with its install name.
 # At runtime the re-export loads Darling's installed Swift overlay.
 #
-# Without a Swift toolchain this build installs no overlay, so Network is built without the re-export unless the
-# overlay is provided some other way (built from source in a separate build, as in a mixed slot): set
-# DARLING_REEXPORT_SWIFT_OVERLAYS=ON (declared in src/external/cocotron/CMakeLists.txt, which is added before this
-# directory, and a cache variable once declared) then. The re-export is a non-weak load command, so only turn it on
-# when the overlay is installed at its install name. Without it, Swift symbols that applications bind to Network, such
-# as $s7Network13NWPathMonitorCMa, are collected as missing and dyld aborts when they are called.
+# Without a Swift toolchain this build installs no overlay, so Network is built without the re-export unless the overlay
+# is provided some other way (built from source in a separate build, as in a mixed slot): set
+# DARLING_REEXPORT_SWIFT_OVERLAYS=ON (declared in the root CMakeLists.txt) then. The re-export is a non-weak load
+# command, so only turn it on when the overlay is installed at its install name. Without it, Swift symbols that
+# applications bind to Network, such as $s7Network13NWPathMonitorCMa, are collected as missing and dyld aborts when they
+# are called.
 if ((SWIFT_TOOLCHAIN_FOUND OR DARLING_REEXPORT_SWIFT_OVERLAYS) AND BUILD_TARGET_64BIT)
     set(DYLIB_INSTALL_NAME "/usr/lib/swift/libswiftNetwork.dylib")
     set(DARLING_LIB_64BIT_ONLY TRUE)
