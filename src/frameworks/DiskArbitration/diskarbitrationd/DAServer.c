@@ -33,6 +33,44 @@ static dispatch_queue_t g_queue;
 static xpc_connection_t* g_subscribers;
 static size_t g_subscriberCount;
 
+// State is confined to the daemon queue, like subscriptions and the disk model.
+static bool g_idle = true;
+static bool g_idleCheckPending;
+static size_t g_activeOperations;
+
+static void setIdle(bool idle)
+{
+	if (g_idle == idle)
+		return;
+	g_idle = idle;
+	if (g_subscriberCount == 0)
+		return;
+
+	xpc_object_t event = xpc_dictionary_create(NULL, NULL, 0);
+	xpc_dictionary_set_string(event, DA_KEY_EVENT, idle ? DA_EVENT_IDLE : DA_EVENT_BUSY);
+	for (size_t i = 0; i < g_subscriberCount; ++i)
+		xpc_connection_send_message(g_subscribers[i], event);
+	xpc_release(event);
+}
+
+static void checkIdleAfterBatch(void)
+{
+	if (g_idleCheckPending || g_activeOperations != 0)
+		return;
+	g_idleCheckPending = true;
+	dispatch_async(g_queue, ^{
+		g_idleCheckPending = false;
+		if (g_activeOperations == 0)
+			setIdle(true);
+	});
+}
+
+void DAServerOperationComplete(void)
+{
+	--g_activeOperations;
+	checkIdleAfterBatch();
+}
+
 dispatch_queue_t DAServerQueue(void)
 {
 	return g_queue;
@@ -56,6 +94,10 @@ bool DAServerSetDescription(xpc_object_t message, CFDictionaryRef description)
 
 static void broadcast(const char* event, const char* name, CFArrayRef keys, CFDictionaryRef description)
 {
+	if (g_queue == NULL)
+		return; // the initial model scan precedes listener startup
+	setIdle(false);
+	checkIdleAfterBatch();
 	if (g_subscriberCount == 0)
 		return;
 
@@ -192,6 +234,7 @@ static void handleHello(xpc_connection_t peer, xpc_object_t reply)
 		appendDisk(disks, media, true);
 	}
 	xpc_dictionary_set_value(reply, DA_KEY_DISKS, disks);
+	xpc_dictionary_set_bool(reply, DA_KEY_IDLE, g_idle);
 	xpc_release(disks);
 }
 
@@ -239,12 +282,16 @@ static void handleMessage(xpc_connection_t peer, xpc_object_t message)
 		handleHello(peer, reply);
 	else if (op != NULL && strcmp(op, DA_OP_UNMOUNT) == 0)
 	{
+		++g_activeOperations;
+		setIdle(false);
 		DAOperationUnmount(peer, message, reply); // replies when it is done
 		xpc_release(reply);
 		return;
 	}
 	else if (op != NULL && strcmp(op, DA_OP_EJECT) == 0)
 	{
+		++g_activeOperations;
+		setIdle(false);
 		DAOperationEject(peer, message, reply);
 		xpc_release(reply);
 		return;
