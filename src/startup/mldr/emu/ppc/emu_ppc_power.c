@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Lubos Dolezel
 //
-// The POWER instructions of the PowerPC 601 that the system carries out for a program that runs on a processor without them.
-// The 601 has the MQ register (SPR 0) and instructions of the POWER architecture that later PowerPC processors dropped: mul, div,
-// divs, doz, abs and nabs, which compilers of the time used (a 64-bit multiply-divide helper, for example). The later processors
-// raise the illegal-instruction exception for them, and the Mac OS kernel emulated them, so that programs that use them ran on every
-// Power Macintosh. The semantics are those of the PowerPC 601 RISC Microprocessor User's Manual, "POWER instructions". A result that
-// the manual leaves undefined (the quotient of a divide by zero or one that does not fit) is 0, with MQ unchanged; the other POWER
-// instructions still get the illegal instruction.
+// QUIRK: the POWER instructions of the PowerPC 601 are carried out for a program that runs on a processor without them.
+// The 601 has the MQ register (SPR 0) and instructions of the POWER architecture (mul, div, divs, doz, abs, nabs, ...) that later
+// PowerPC processors dropped (Apple Technote PT38, "PowerPC 601 vs. 603/604" differences; PowerPC 601 RISC Microprocessor User's
+// Manual, "POWER instructions", gives the semantics). Not documented: that the system carries them out when a program executes
+// one on a 603 or 604. Evidence: INFERENCE only (tier 5, needs maintainer approval): programs built for the first Power
+// Macintoshes use these instructions (a 64-bit multiply-divide helper with MQ and div) and ran on every later Power Macintosh,
+// which cannot be if the instruction were a fatal illegal instruction there; no Apple source for the mechanism was found. Kept to
+// the instructions whose semantics are certain: mfspr/mtspr of MQ, mul, div, divs, doz, abs, nabs (OE and Rc forms). A result that
+// the manual leaves undefined (a divide by zero, or a quotient that does not fit) is 0, with MQ unchanged. Other POWER instructions
+// (the MQ shifts, rlmi, maskg, clcs, ...) still get the illegal instruction.
+// Test: tests/mldr/ppc_power.c
 #include <stdint.h>
 #include <stdbool.h>
 

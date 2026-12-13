@@ -2,7 +2,7 @@
 //
 // Host-side test of the POWER instructions of the PowerPC 601 (emu/ppc/emu_ppc_power.c): a guest program in low memory, run by the
 // backend (libdarling-ppc.so), uses MQ (mfspr and mtspr of SPR 0), mul, div, divs, doz, abs and nabs. A processor without them raises
-// the illegal-instruction exception, and the system carries the instruction out for the program, as the Mac OS kernel did; the results
+// the illegal-instruction exception, and the system carries the instruction out for the program (a QUIRK, see emu_ppc_power.c); the results
 // are those of the PowerPC 601 RISC Microprocessor User's Manual ("POWER instructions"). The forms that are not carried out (OE = 1,
 // a divide by zero, other POWER instructions) stay illegal instructions.
 #include <stdio.h>
