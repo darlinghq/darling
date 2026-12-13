@@ -37,6 +37,14 @@ struct fake {
 	uint32_t call_tvect[4], call_arg[4];
 	uint32_t init_returns;
 	uint32_t init_at;
+	/* the hooks and the init and term calls, in order: L loaded, I init, T term, R released */
+	char order[16];
+	unsigned loaded_calls, released_calls;
+	int loaded_result;
+	const struct cfm_fragment *loaded_frag, *released_frag;
+	struct cfm_fragments *table;
+	size_t count_at_released;
+	int lock_free_at_released;
 };
 
 static const uint8_t zeros[8192];  /* stands in for a region that was never mapped, so a check can fail, not crash */
@@ -132,17 +140,57 @@ static void fake_flush(void *ctx, uint32_t address, uint32_t length)
 	(void)ctx; (void)address; (void)length;
 }
 
+static void note(struct fake *f, char what)
+{
+	size_t n = strlen(f->order);
+
+	if (n < sizeof f->order - 1)
+		f->order[n] = what;
+}
+
 /* records each call of a fragment routine; the initialization routine (the one called with a nonzero argument) returns init_returns */
 static uint32_t fake_call(void *ctx, uint32_t tvect, uint32_t arg)
 {
 	struct fake *f = ctx;
 
+	note(f, arg != 0 ? 'I' : 'T');
 	if (f->call_count < 4) {
 		f->call_tvect[f->call_count] = tvect;
 		f->call_arg[f->call_count] = arg;
 	}
 	f->call_count++;
 	return arg != 0 ? f->init_returns : 0;
+}
+
+static int fake_loaded(void *ctx, const struct cfm_fragment *frag)
+{
+	struct fake *f = ctx;
+
+	f->loaded_calls++;
+	f->loaded_frag = frag;
+	note(f, 'L');
+	return f->loaded_result;
+}
+
+static void fake_released(void *ctx, const struct cfm_fragment *frag)
+{
+	struct fake *f = ctx;
+
+	f->released_calls++;
+	f->released_frag = frag;
+	f->count_at_released = f->table->count;
+	if ((f->lock_free_at_released = pthread_mutex_trylock(&f->table->lock) == 0))
+		pthread_mutex_unlock(&f->table->lock);
+	note(f, 'R');
+}
+
+static void hook(struct cfm_fragments *fr, struct fake *fk)
+{
+	fk->table = fr;
+	fk->loaded_result = 1;
+	fr->hook_ctx = fk;
+	fr->loaded = fake_loaded;
+	fr->released = fake_released;
 }
 
 static struct cfm_host host_of(struct fake *f)
@@ -233,6 +281,54 @@ static void test_counts(void)
 	fake_release(&fk);
 }
 
+/* the hooks of a front end that keeps state per fragment: loaded before init, released after term, once per fragment */
+static void test_hooks(void)
+{
+	struct fake fk;
+	struct cfm_host h;
+	struct cfm_fragments fr;
+	struct cfm_connection *c = NULL, *c2 = NULL;
+	uint8_t file[CAP];
+	uint32_t main_at = 0;
+	size_t len = fixture_build("lifecycle", file, sizeof file);
+
+	fake_init(&fk);
+	h = host_of(&fk);
+	cfm_fragments_init(&fr, &h);
+	hook(&fr, &fk);
+	fk.loaded_result = 0;
+	CHECK("a load the hook refuses fails with fragNoMem and calls no init", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib",
+		CFM_LOAD_REFERENCE, &c, &main_at) == CFM_FRAG_NO_MEMORY && c == NULL && fr.count == 0 && strcmp(fk.order, "L") == 0
+		&& fk.call_count == 0 && fk.loaded_frag != NULL);
+	CHECK("and released is not called for it", fk.released_calls == 0);
+	fk.loaded_result = 1;
+	fk.order[0] = 0;
+	CHECK("loaded runs before init", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib", CFM_LOAD_REFERENCE, &c, &main_at) == CFM_FRAG_OK
+		&& strcmp(fk.order, "LI") == 0 && fk.loaded_calls == 2);
+	CHECK("a second reference calls neither hook", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib", CFM_LOAD_REFERENCE, &c2, &main_at)
+		== CFM_FRAG_OK && fk.loaded_calls == 2 && fk.released_calls == 0);
+	CHECK("the first close does not release", cfm_close_connection(&fr, c) == CFM_FRAG_OK && fk.released_calls == 0
+		&& strcmp(fk.order, "LI") == 0);
+	CHECK("the last close runs term, then released, with the connection out of the table", cfm_close_connection(&fr, c) == CFM_FRAG_OK
+		&& strcmp(fk.order, "LITR") == 0 && fk.released_calls == 1 && fk.released_frag == fk.loaded_frag && fk.count_at_released == 0 && fk.lock_free_at_released);
+	cfm_fragments_destroy(&fr);
+	fake_release(&fk);
+
+	len = fixture_build("init-fails", file, sizeof file);
+	fake_init(&fk);
+	fk.init_returns = 1;
+	h = host_of(&fk);
+	cfm_fragments_init(&fr, &h);
+	hook(&fr, &fk);
+	fk.count_at_released = 99;
+	CHECK("an init that fails after loaded calls released once, and no term", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Bad",
+		CFM_LOAD_REFERENCE, &c, &main_at) == 1 && fr.count == 0 && strcmp(fk.order, "LIR") == 0 && fk.released_calls == 1
+		&& fk.released_frag == fk.loaded_frag);
+	CHECK("released then sees the connection out of the table and the lock free", fk.count_at_released == 0 && fk.lock_free_at_released);
+	cfm_fragments_destroy(&fr);
+	fake_release(&fk);
+}
+
 static void test_failures(void)
 {
 	struct fake fk;
@@ -269,6 +365,7 @@ int main(void)
 {
 	test_lifecycle();
 	test_counts();
+	test_hooks();
 	test_failures();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;

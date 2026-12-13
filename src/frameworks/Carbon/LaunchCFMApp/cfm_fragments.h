@@ -66,6 +66,15 @@ struct cfm_fragments {
 	struct pef_resolver resolver;
 	struct cfm_connection **connections;
 	size_t count, capacity;
+	/* For a front end that keeps state per fragment (the classic layer registers its sections); set after cfm_fragments_init, both
+	   may be NULL. loaded: a fragment was prepared and is in the table, its initialization routine has not run; the table's lock is
+	   held, so it must not call back in. Zero fails the load with CFM_FRAG_NO_MEMORY and the fragment is dropped, with no init call
+	   and no released. released: the fragment's last use ended, or its initialization routine failed after loaded succeeded; it runs
+	   after the termination routine (which can still use what loaded set up) and before the fragment is freed, with the connection
+	   already out of the table. Fragments still open at cfm_fragments_destroy get no released. */
+	void *hook_ctx;
+	int (*loaded)(void *hook_ctx, const struct cfm_fragment *fragment);
+	void (*released)(void *hook_ctx, const struct cfm_fragment *fragment);
 };
 
 /* Nonzero on success. host must stay valid until cfm_fragments_destroy. */
