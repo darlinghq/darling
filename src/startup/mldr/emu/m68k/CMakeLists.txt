@@ -173,7 +173,7 @@ if (TARGET classic_image)
 	target_compile_options(classic_run_test PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
 	target_link_libraries(classic_run_test PRIVATE classic_run_host)
 	add_test(NAME classic_run COMMAND classic_run_test)
-	set_tests_properties(classic_run PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
+	set_tests_properties(classic_run PROPERTIES PASS_REGULAR_EXPRESSION "PASS: [0-9]+ checks" ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
 
 	# The Code Fragment Manager's API for 68k code on the engine (plan task C7-4b): a fragment loaded, found, called and closed by hand-encoded
 	# code, its init and term routines, and a callback thread that enters the API during an init routine (it must end, not wait: the timeout)
@@ -182,7 +182,7 @@ if (TARGET classic_image)
 	target_compile_options(classic_cfm_run_test PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
 	target_link_libraries(classic_cfm_run_test PRIVATE classic_run_host)
 	add_test(NAME classic_cfm_run COMMAND classic_cfm_run_test)
-	set_tests_properties(classic_cfm_run PROPERTIES TIMEOUT 60 ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
+	set_tests_properties(classic_cfm_run PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "PASS: [0-9]+ checks" ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
 
 	# The start of a CFM-68K application by classic_run (plan task C5-3b1a): init with the init block, then main, through cfm_run
 	add_executable(classic_cfm68k_start_test ${M68K_ROOT}/tests/m68k-classic/check_cfm68k_start.c)

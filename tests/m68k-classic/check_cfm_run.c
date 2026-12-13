@@ -460,6 +460,6 @@ int main(void)
 	check_library();
 	check_init_term();
 	check_foreign_thread();
-	printf("%d checks, %d failures\n", checks, failures);
+	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;
 }

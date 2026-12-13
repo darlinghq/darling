@@ -1005,7 +1005,6 @@ int main(void)
 	check_mm_imports(CLASSIC_MODEL_68030, "68030");
 	check_cfm_dispatch(CLASSIC_MODEL_68000, "68000");
 	check_cfm_dispatch(CLASSIC_MODEL_68030, "68030");
-	if (failures)
-		printf("FAIL: %d of %d checks\n", failures, checks);
+	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;
 }
