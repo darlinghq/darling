@@ -142,8 +142,8 @@ enum {
 		int status = darling_dmg_license_count(_image) != 0 ? EACCES
 			: darling_dmg_copy_attachment_info(_image, &fd, &info);
 		if (status == 0) {
-			status = _DADiskAttachImage(session, fd, info.volume_kind, info.volume_name, info.volume_size,
-				info.volume_block_size, name, sizeof(name));
+			status = _DADiskAttachImage(session, fd, info.volume_kind, darling_dmg_partition_scheme(_image),
+				info.volume_name, info.volume_size, info.volume_block_size, name, sizeof(name));
 			close(fd);
 		}
 		CFRelease(session);
@@ -215,10 +215,23 @@ enum {
 @property(nonatomic, readonly, copy) NSString *BSDName;
 @property(nonatomic, readonly, copy) NSURL *imageURL;
 - (instancetype)initWithBSDName:(NSString *)name error:(NSError **)error;
+- (NSArray<NSDictionary *> *)copyEntitiesList;
 @end
 
 @implementation DIAttachedDeviceInfo
 @synthesize BSDName = _BSDName, imageURL = _imageURL;
+
+- (NSArray<NSDictionary *> *)copyEntitiesList
+{
+	// QUIRK: the native method returns dictionaries keyed by BSD Name and Content.
+	// Verified with unmounted APFS and HFS+ images on macOS 26.7.3.
+	DASessionRef session = DASessionCreate(kCFAllocatorDefault);
+	if (!session)
+		return nil;
+	NSArray *entities = CFBridgingRelease(_DADiskCopyImageEntities(session, _BSDName.UTF8String));
+	CFRelease(session);
+	return entities;
+}
 
 - (instancetype)initWithBSDName:(NSString *)name error:(NSError **)error
 {

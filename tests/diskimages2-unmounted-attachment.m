@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 Lubos Dolezel */
 #import <DiskArbitration/DiskArbitration.h>
 #import <Foundation/NSArray.h>
+#import <Foundation/NSDictionary.h>
 #import <Foundation/NSError.h>
 #import <Foundation/NSObject.h>
 #import <Foundation/NSString.h>
@@ -19,6 +20,7 @@
 - (instancetype)initWithBSDName:(NSString *)name error:(NSError **)error;
 - (NSString *)BSDName;
 - (NSURL *)imageURL;
+- (NSArray<NSDictionary *> *)copyEntitiesList;
 @end
 
 struct EjectResult {
@@ -68,6 +70,14 @@ int main(int argc, char **argv)
 		Class infoClass = NSClassFromString(@"DIAttachedDeviceInfo");
 		NSObject *device = [[infoClass alloc] initWithBSDName:name error:&error];
 		BOOL sourceMatches = sameFile([device imageURL], source);
+		NSArray<NSDictionary *> *entities = [device copyEntitiesList];
+		NSDictionary *first = [entities firstObject];
+		NSDictionary *last = [entities lastObject];
+		BOOL listedEntities = [entities count] == 2 &&
+			[[first objectForKey:@"BSD Name"] isEqualToString:name] &&
+			[[last objectForKey:@"BSD Name"] isEqualToString:[name stringByAppendingString:@"s1"]] &&
+			[[last objectForKey:@"Content"] isEqualToString:@"41504653-0000-11AA-AA11-00306543ECAC"];
+
 
 		DASessionRef session = DASessionCreate(kCFAllocatorDefault);
 		if (!session || !name)
@@ -97,7 +107,8 @@ int main(int argc, char **argv)
 		CFRelease(disk);
 		CFRelease(session);
 
-		printf("reused=%d sourceMatches=%d unmounted=%d removed=%d\n", reused, sourceMatches, unmounted, removed);
-		return reused && sourceMatches && unmounted && removed ? 0 : 7;
+		printf("reused=%d sourceMatches=%d unmounted=%d entities=%d removed=%d\n",
+			reused, sourceMatches, unmounted, listedEntities, removed);
+		return reused && sourceMatches && unmounted && listedEntities && removed ? 0 : 7;
 	}
 }

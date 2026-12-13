@@ -60,6 +60,7 @@
 
 // The GPT partition type of an HFS+ volume (the leaf's media content macOS reports).
 #define HFS_PLUS_PARTITION_TYPE "48465300-0000-11AA-AA11-00306543ECAC"
+#define APFS_VOLUME_TYPE "41504653-0000-11AA-AA11-00306543ECAC"
 
 static DAMedia* g_media;
 static unsigned long g_lastMediaId;
@@ -213,6 +214,7 @@ static CFMutableDictionaryRef describeLeaf(const DAMedia* media, const struct st
 	}
 	else if (apfs)
 	{
+		setString(d, KEY_MEDIA_CONTENT, APFS_VOLUME_TYPE);
 		setString(d, KEY_VOLUME_TYPE, "APFS");
 	}
 	setString(d, KEY_VOLUME_KIND, volume->f_fstypename);
@@ -303,13 +305,15 @@ static void reportChange(const DAModelEvents* events, const DAMedia* media, bool
 	CFRelease(keys);
 }
 
-static void insertMedia(DAMedia* media, const struct statfs* volume, const char* volumeName,
+static void insertMedia(DAMedia* media, const struct statfs* volume, const char* volumeName, const char* scheme,
 	const DAModelEvents* events)
 {
 	media->id = ++g_lastMediaId;
 	media->unit = media->root ? 0 : freeUnit();
 	media->whole = describeWhole(media, volume);
 	media->leaf = describeLeaf(media, volume);
+	if (scheme != NULL)
+		setString(media->whole, KEY_MEDIA_CONTENT, scheme);
 	if (volumeName != NULL)
 		setString(media->leaf, KEY_VOLUME_NAME, volumeName);
 	stampAppearance(media->whole);
@@ -340,15 +344,18 @@ static void appear(const struct statfs* volume, bool root, const DAModelEvents* 
 	media->owner = volume->f_owner;
 	strlcpy(media->mountPoint, volume->f_mntonname, sizeof(media->mountPoint));
 	strlcpy(media->source, volume->f_mntfromname, sizeof(media->source));
-	insertMedia(media, volume, NULL, events);
+	insertMedia(media, volume, NULL, NULL, events);
 }
 
-int DAModelAttachImage(int fd, uid_t owner, const char* kind, const char* volumeName, uint64_t volumeSize,
+int DAModelAttachImage(int fd, uid_t owner, const char* kind, const char* scheme, const char* volumeName,
+	uint64_t volumeSize,
 	uint32_t blockSize, const DAModelEvents* events, DAMedia** result)
 {
 	*result = NULL;
-	if (fd < 0 || kind == NULL || volumeName == NULL || strlen(volumeName) > MAXPATHLEN ||
+	if (fd < 0 || kind == NULL || scheme == NULL || volumeName == NULL || strlen(volumeName) > MAXPATHLEN ||
 		(strcmp(kind, "apfs") != 0 && strcmp(kind, "hfs") != 0) ||
+		(scheme[0] != '\0' && strcmp(scheme, "GUID_partition_scheme") != 0 &&
+			strcmp(scheme, "Apple_partition_scheme") != 0) ||
 		blockSize == 0 || volumeSize > LLONG_MAX || volumeSize % blockSize != 0)
 		return EINVAL;
 
@@ -391,7 +398,7 @@ int DAModelAttachImage(int fd, uid_t owner, const char* kind, const char* volume
 		.f_flags = MNT_RDONLY,
 	};
 	strlcpy(geometry.f_fstypename, kind, sizeof(geometry.f_fstypename));
-	insertMedia(media, &geometry, volumeName, events);
+	insertMedia(media, &geometry, volumeName, scheme, events);
 	*result = media;
 	return 0;
 }

@@ -76,7 +76,8 @@ DAMedia* DAModelFindName(const char* name, bool* whole);
 DAMedia* DAModelFindMountPoint(const char* path);
 
 // Registers the already-open file. The model duplicates it on success; callers keep ownership of fd.
-int DAModelAttachImage(int fd, uid_t owner, const char* kind, const char* volumeName, uint64_t volumeSize,
+int DAModelAttachImage(int fd, uid_t owner, const char* kind, const char* scheme, const char* volumeName,
+	uint64_t volumeSize,
 	uint32_t blockSize, const DAModelEvents* events, DAMedia** result);
 
 // The first media; walk on with ->next.

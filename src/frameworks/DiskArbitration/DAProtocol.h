@@ -38,8 +38,12 @@
 // Register an open local image without mounting it. Replies carry a POSIX error and, on success, its BSD name.
 #define DA_OP_ATTACH_IMAGE  "attach-image"
 #define DA_OP_IMAGE_SOURCE  "image-source"
+#define DA_OP_IMAGE_ENTITIES "image-entities"
 #define DA_KEY_IMAGE_FD     "image-fd"
 #define DA_KEY_IMAGE_KIND   "image-kind"
+#define DA_KEY_IMAGE_SCHEME "image-scheme"
+#define DA_KEY_ENTITIES     "entities"
+#define DA_KEY_CONTENT      "content"
 #define DA_KEY_VOLUME_NAME  "volume-name"
 #define DA_KEY_VOLUME_SIZE  "volume-size"
 #define DA_KEY_VOLUME_BLOCK "volume-block"
