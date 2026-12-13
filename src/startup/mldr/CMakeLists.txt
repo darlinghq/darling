@@ -51,6 +51,7 @@ if (DARLING_EMU_GUESTS)
 		emu/hostlib/gen/fontconfig.c
 		emu/hostlib/gen/png.c
 		emu/hostlib/gen/jpeg.c
+		emu/hostlib/gen/jpeg62.c
 		emu/hostlib/gen/gif.c
 		emu/hostlib/gen/tiff.c
 		emu/hostlib/gen/X11.c
@@ -68,6 +69,9 @@ if (DARLING_EMU_GUESTS)
 		emu/hostlib/gen/pulse.c
 		emu/hostlib/gen/pipewire.c
 		emu/hostlib/gen/ffmpeg.c
+		emu/hostlib/gen/ffmpeg8.c
+		emu/hostlib/gen/ffmpeg7.c
+		emu/hostlib/gen/ffmpeg6.c
 		emu/hostlib/gen/m68k.c
 		emu/emu_hostlib_x11.c
 		emu/emu_hostlib32.c
@@ -408,12 +412,12 @@ if (DARLING_EMU_GUESTS)
 	if (FREETYPE_FOUND AND PNG_FOUND AND JPEG_FOUND AND GIF_FOUND AND TIFF_FOUND AND MLDR_TEST_FONTCONFIG_FOUND)
 		add_executable(mldr_emu_hostlib_layout_test ${CMAKE_SOURCE_DIR}/tests/mldr/hostlib_layout.c emu/emu_hostlib.c
 			emu/emu_hostlib_x11.c emu/hostlib/gen/FreeType.c emu/hostlib/gen/fontconfig.c emu/hostlib/gen/png.c
-			emu/hostlib/gen/jpeg.c emu/hostlib/gen/gif.c emu/hostlib/gen/tiff.c emu/hostlib/gen/X11.c
+			emu/hostlib/gen/jpeg.c emu/hostlib/gen/jpeg62.c emu/hostlib/gen/gif.c emu/hostlib/gen/tiff.c emu/hostlib/gen/X11.c
 			emu/hostlib/gen/XRandR.c emu/hostlib/gen/Xi.c emu/hostlib/gen/Xcursor.c emu/hostlib/gen/Xext.c
 			emu/hostlib/gen/xkbfile.c emu/hostlib/gen/EGL.c emu/hostlib/gen/dbus.c
 			emu/hostlib/gen/wayland_client.c emu/hostlib/gen/wayland_cursor.c emu/hostlib/gen/wayland_egl.c
 			emu/hostlib/gen/xkbcommon.c emu/hostlib/gen/pulse.c emu/hostlib/gen/pipewire.c
-			emu/hostlib/gen/ffmpeg.c emu/hostlib/gen/m68k.c)
+			emu/hostlib/gen/ffmpeg.c emu/hostlib/gen/ffmpeg8.c emu/hostlib/gen/ffmpeg7.c emu/hostlib/gen/ffmpeg6.c emu/hostlib/gen/m68k.c)
 		target_include_directories(mldr_emu_hostlib_layout_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
 			${FREETYPE_INCLUDE_DIRS} ${PNG_INCLUDE_DIRS} ${JPEG_INCLUDE_DIRS} ${GIF_INCLUDE_DIRS} ${TIFF_INCLUDE_DIRS}
 			${MLDR_TEST_FONTCONFIG_INCLUDE_DIRS})

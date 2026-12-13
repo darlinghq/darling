@@ -95,6 +95,10 @@ static void check_i386_size(const struct emu_hl_library* lib, const char* name, 
 #define TYPE(lib, name, ctype) check_type(&emu_hl_lib_##lib, name, sizeof(ctype))
 #define FIELD(lib, name, ctype, field) check_field(&emu_hl_lib_##lib, name, #field, offsetof(ctype, field))
 
+#if JPEG_LIB_VERSION == 62
+#define emu_hl_lib_jpeg emu_hl_lib_jpeg_62
+#endif
+
 extern const struct emu_hl_library emu_hl_lib_FreeType, emu_hl_lib_fontconfig, emu_hl_lib_png, emu_hl_lib_jpeg,
 	emu_hl_lib_gif, emu_hl_lib_tiff;
 #if MLDR_TEST_DBUS

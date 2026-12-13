@@ -101,6 +101,9 @@ jobs:
           build-essential clang libbsd-dev uuid-dev libgmp-dev libmpfr-dev libmpc-dev xz-utils curl libfmt-dev g++-14
         sudo mk-build-deps -i -r -t "apt-get --no-install-recommends -y" debian/control
 
+    - name: Check host media ABI descriptions
+      run: tests/mldr/hostlib-media.sh
+
     # GCC bakes its install prefix in, so the toolchain is restored to the path it was built in. The key is what the
     # build reads: the recipe, the cctools-port gitlink, the SDK headers and ppc headers as the sysroot stage copies them
     # (dereferenced, most are links into submodules), and the host that compiles it (image, compilers, and the GMP, MPFR
