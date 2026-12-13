@@ -1267,9 +1267,9 @@ static int code_signing_gate(int fd, uint64_t image_offset, struct load_results*
 	if (policy > dserver_code_signing_policy_enforce)
 		policy = dserver_code_signing_policy_enforce;
 
-	// A server from before launch requirements can only have accepted an ordinary checkout.
+	// A failed policy query must not admit an image whose checkout has a requirement.
 	if (dserver_rpc_cs_has_launch_requirement(&launch_requirement) < 0)
-		launch_requirement = false;
+		refuse_executable("launch requirement could not be read");
 
 	if (launch_requirement || policy == dserver_code_signing_policy_enforce) {
 		int snapshot = mldr_snapshot_image(fd);
