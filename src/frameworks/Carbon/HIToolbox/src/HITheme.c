@@ -1683,6 +1683,16 @@ Boolean IsThemeInColor(SInt16 inDepth, Boolean inIsColorDevice)
 	(void) inIsColorDevice;
 	return inDepth > 1;
 }
+
+// Registration is a process flag only; the calls that register for the mapping of old definition functions are not served
+OSStatus RegisterAppearanceClient(void)
+{
+	static Boolean registered;
+	if (registered)
+		return themeProcessRegisteredErr;
+	registered = true;
+	return noErr;
+}
 #endif
 
 static void monoBegin(CGContextRef c)
