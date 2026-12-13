@@ -56,6 +56,12 @@ PaletteHandle NewPalette(short entries, CTabHandle srcColors, short srcUsage, sh
 	if (!p)
 		return NULL;
 	(*p)->pmEntries = entries;
+	// every entry has the usage and tolerance given (Inside Macintosh: Advanced Color Imaging, "Palette Manager", NewPalette), with the colors of the
+	// table, or black where there is none
+	for (short i = 0; i < entries; i++) {
+		(*p)->pmInfo[i].ciUsage = srcUsage;
+		(*p)->pmInfo[i].ciTolerance = srcTolerance;
+	}
 	if (srcColors && *srcColors)
 		CTab2Palette(srcColors, p, srcUsage, srcTolerance);
 	return p;
