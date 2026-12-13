@@ -41,8 +41,10 @@ static void reportError(NSError **error, int code)
 	darling_dmg_image *_image;
 	BOOL _autoMount;
 	BOOL _hasShadowURLs;
+	BOOL _onDiskCache;
 }
 @property(nonatomic) BOOL autoMount;
+@property(nonatomic) BOOL onDiskCache;
 - (instancetype)initWithURL:(NSURL *)url error:(NSError **)error;
 - (instancetype)initWithURL:(NSURL *)url shadowURLs:(NSArray<NSURL *> *)shadowURLs error:(NSError **)error;
 - (DIDeviceHandle *)newAttachWithError:(NSError **)error;
@@ -50,6 +52,7 @@ static void reportError(NSError **error, int code)
 
 @implementation DIAttachParams
 @synthesize autoMount = _autoMount;
+@synthesize onDiskCache = _onDiskCache;
 
 - (instancetype)initWithURL:(NSURL *)url error:(NSError **)error
 {
@@ -100,8 +103,8 @@ static void reportError(NSError **error, int code)
 - (DIDeviceHandle *)newAttachWithError:(NSError **)error
 {
 	// The local disk image backend currently mounts the base image read-only.
-	// Refuse a shadow-backed attachment instead of mounting the wrong contents.
-	if (!_image || !_autoMount || _hasShadowURLs) {
+	// Shadows and a persistent cache require storage the local backend cannot provide.
+	if (!_image || !_autoMount || _hasShadowURLs || _onDiskCache) {
 		reportError(error, _image ? ENOTSUP : EINVAL);
 		return nil;
 	}

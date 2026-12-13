@@ -1,5 +1,10 @@
 /* Copyright (C) 2026 Lubos Dolezel */
-#import <Foundation/Foundation.h>
+#import <Foundation/NSArray.h>
+#import <Foundation/NSError.h>
+#import <Foundation/NSException.h>
+#import <Foundation/NSObject.h>
+#import <Foundation/NSString.h>
+#import <Foundation/NSURL.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <stdio.h>
@@ -9,6 +14,8 @@
 - (instancetype)initWithURL:(NSURL *)url error:(NSError **)error;
 - (instancetype)initWithURL:(NSURL *)url shadowURLs:(NSArray<NSURL *> *)shadows error:(NSError **)error;
 - (BOOL)autoMount;
+- (BOOL)onDiskCache;
+- (void)setOnDiskCache:(BOOL)enabled;
 + (BOOL)attachWithParams:(NSObject *)params handle:(NSObject **)handle error:(NSError **)error;
 @end
 
@@ -45,6 +52,15 @@ int main(int argc, char **argv)
 		params = [[type alloc] initWithURL:source shadowURLs:@[] error:&error];
 		if (!params || ![params autoMount] || error)
 			return 7;
+		if ([params onDiskCache])
+			return 14;
+		[params setOnDiskCache:YES];
+		if (![params onDiskCache])
+			return 15;
+		[params setOnDiskCache:NO];
+		if ([params onDiskCache])
+			return 16;
+
 		params = [[type alloc] initWithURL:source shadowURLs:@[shadow] error:&error];
 		if (!params || ![params autoMount] || error)
 			return 8;
