@@ -21,7 +21,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <sys/xattr.h>
 #include <CoreServices/FileManager.h>
 #include <CoreFoundation/CFString.h>
-#include <CoreFoundation/CFBundle.h>
+#include <CoreFoundation/CFBundlePriv.h>
 #include <CoreFoundation/CFURL.h>
 #include <climits>
 #include <cerrno>
@@ -187,6 +187,27 @@ ResFileRefNum FSOpenResFile(const FSRef* ref, SInt8 permissions)
 	return refNum;
 }
 
+// Called with g_resourcesLock held. The caller retains ownership if insertion fails.
+static OSErr registerResourceFile(std::unique_ptr<Resources>& resources, ResFileRefNum& refNum)
+{
+	const auto maximum = std::numeric_limits<ResFileRefNum>::max();
+	if (g_resources.size() >= static_cast<size_t>(maximum))
+		return tmfoErr;
+
+	while (g_resources.count(g_nextRefNum))
+		g_nextRefNum = g_nextRefNum == maximum ? 1 : g_nextRefNum + 1;
+
+	if (g_chain.size() == g_chain.capacity())
+		g_chain.reserve(g_chain.size() * 2 + 1);
+	g_resources.emplace(g_nextRefNum, resources.get());
+	g_chain.insert(g_chain.begin(), g_nextRefNum);
+	resources.release();
+	refNum = g_nextRefNum;
+	g_nextRefNum = g_nextRefNum == maximum ? 1 : g_nextRefNum + 1;
+	clearCaches();
+	return noErr;
+}
+
 // Should return eofErr if given fork doesn't exist / is empty
 OSErr FSOpenResourceFile(const FSRef* ref, UniCharCount forkNameLength, const UniChar* forkName, SInt8 permissions, ResFileRefNum* refNum)
 {
@@ -210,31 +231,181 @@ OSErr FSOpenResourceFile(const FSRef* ref, UniCharCount forkNameLength, const Un
 		if (rv != noErr)
 			throw rv;
 
-		Resources* r = new Resources(path, permissions, resourceFork);
-
+		auto resources = std::make_unique<Resources>(path, permissions, resourceFork);
 		std::unique_lock<std::mutex> l(g_resourcesLock);
-		while (g_resources.find(g_nextRefNum) != g_resources.end())
-		{
-			if (g_nextRefNum == std::numeric_limits<short>::max())
-				g_nextRefNum = 1;
-			else
-				g_nextRefNum++;
-		}
-
-		g_resources.insert(std::make_pair(g_nextRefNum, r));
-		// A newly opened file goes on top of the chain
-		g_chain.insert(g_chain.begin(), g_nextRefNum);
-		*refNum = g_nextRefNum;
-		g_nextRefNum++;
-		clearCaches();
-
-		return noErr;
+		*refNum = kResFileNotOpened;
+		return registerResourceFile(resources, *refNum);
 	}
 	catch (OSErr e)
 	{
 		*refNum = kResFileNotOpened;
 		return e;
 	}
+}
+
+
+struct BundleResourceFiles
+{
+	std::unique_ptr<Resources> global;
+	std::unique_ptr<Resources> localized;
+	OSErr error = resFNotFound;
+
+	std::unique_ptr<Resources> open(CFURLRef url)
+	{
+		if (!url)
+			return nullptr;
+
+		char path[PATH_MAX];
+		bool hasPath = CFURLGetFileSystemRepresentation(url, true, reinterpret_cast<UInt8*>(path), sizeof(path));
+		CFRelease(url);
+		if (!hasPath)
+			return nullptr;
+
+		try
+		{
+			return std::make_unique<Resources>(path, fsRdPerm, false);
+		}
+		catch (OSErr failure)
+		{
+			if (failure != fnfErr)
+				error = failure;
+			return nullptr;
+		}
+	}
+
+	explicit BundleResourceFiles(CFBundleRef bundle)
+	{
+		// See Apple's Bundle Programming Guide, “Bundles and the Resource Manager”.
+		CFURLRef directory = CFBundleCopyResourcesDirectoryURL(bundle);
+		if (!directory)
+			return;
+
+		CFTypeRef executableName = CFBundleGetValueForInfoDictionaryKey(bundle, kCFBundleExecutableKey);
+		if (executableName && CFGetTypeID(executableName) == CFStringGetTypeID())
+		{
+			CFURLRef executable = CFURLCreateCopyAppendingPathComponent(
+				nullptr, directory, static_cast<CFStringRef>(executableName), false);
+			if (executable)
+			{
+				CFURLRef resource = CFURLCreateCopyAppendingPathExtension(nullptr, executable, CFSTR("rsrc"));
+				CFRelease(executable);
+				global = open(resource);
+			}
+		}
+
+		CFArrayRef available = CFBundleCopyBundleLocalizations(bundle);
+		CFArrayRef preferred = available ? CFBundleCopyPreferredLocalizationsFromArray(available) : nullptr;
+		for (CFIndex index = 0; preferred && index < CFArrayGetCount(preferred) && !localized; ++index)
+		{
+			auto language = static_cast<CFStringRef>(CFArrayGetValueAtIndex(preferred, index));
+			CFStringRef lprojName = CFStringCreateWithFormat(nullptr, nullptr, CFSTR("%@.lproj"), language);
+			if (!lprojName)
+				break;
+			CFURLRef lproj = CFURLCreateCopyAppendingPathComponent(nullptr, directory, lprojName, true);
+			CFRelease(lprojName);
+			if (lproj)
+			{
+				CFURLRef resource = CFURLCreateCopyAppendingPathComponent(nullptr, lproj, CFSTR("Localized.rsrc"), false);
+				CFRelease(lproj);
+				localized = open(resource);
+			}
+		}
+		if (preferred)
+			CFRelease(preferred);
+		if (available)
+			CFRelease(available);
+		CFRelease(directory);
+	}
+};
+
+static void makeBundleResourceCurrent(ResFileRefNum refNum)
+{
+	g_currentResFile = refNum;
+	g_currentResources = g_resources.at(refNum);
+	g_lastError = noErr;
+}
+
+static CFBundleRefNum openBundleResourceMap(CFBundleRef bundle)
+{
+	try
+	{
+		ensureAppResourceFile();
+		BundleResourceFiles files(bundle);
+		if (files.localized && files.global)
+		{
+			// QUIRK: localized resources take precedence for duplicate type and ID pairs.
+			// Evidence: public API observation on macOS 10.14.4 i386 (tier 2).
+			// Test: carboncore_bundle_resource_maps.
+			files.localized->addMissingResourcesFrom(*files.global);
+		}
+
+		auto& resources = files.localized ? files.localized : files.global;
+		if (!resources)
+			return kResFileNotOpened;
+
+		std::unique_lock<std::mutex> lock(g_resourcesLock);
+		ResFileRefNum refNum;
+		if (registerResourceFile(resources, refNum) != noErr)
+			return kResFileNotOpened;
+		makeBundleResourceCurrent(refNum);
+		return refNum;
+	}
+	catch (const std::bad_alloc&)
+	{
+		return kResFileNotOpened;
+	}
+}
+
+static SInt32 openBundleResourceFiles(CFBundleRef bundle, CFBundleRefNum* globalRef, CFBundleRefNum* localizedRef)
+{
+	try
+	{
+		ensureAppResourceFile();
+		BundleResourceFiles files(bundle);
+		if (!files.global && !files.localized)
+			return files.error;
+
+		std::unique_lock<std::mutex> lock(g_resourcesLock);
+		bool succeeded = false;
+		auto openFile = [&](std::unique_ptr<Resources>& resource, CFBundleRefNum* result) {
+			if (!resource)
+				return;
+			if (result)
+			{
+				ResFileRefNum refNum;
+				OSErr status = registerResourceFile(resource, refNum);
+				if (status != noErr)
+				{
+					files.error = status;
+					return;
+				}
+				*result = refNum;
+				makeBundleResourceCurrent(refNum);
+			}
+			succeeded = true;
+		};
+		openFile(files.global, globalRef);
+		openFile(files.localized, localizedRef);
+		return succeeded ? noErr : files.error;
+	}
+	catch (const std::bad_alloc&)
+	{
+		return (globalRef && *globalRef != kResFileNotOpened) ? noErr : memFullErr;
+	}
+}
+
+static void closeBundleResourceMap(CFBundleRefNum refNum)
+{
+	if (refNum <= std::numeric_limits<ResFileRefNum>::max())
+		CloseResFile(static_cast<ResFileRefNum>(refNum));
+}
+
+const _CFBundleResourceMapProvider* _DarlingCarbonCoreBundleResourceMapProvider(void)
+{
+	static const _CFBundleResourceMapProvider provider = {
+		openBundleResourceMap, openBundleResourceFiles, closeBundleResourceMap
+	};
+	return &provider;
 }
 
 OSErr FSOpenResourceFileMapped(const FSRef* ref, UniCharCount forkNameLength, const UniChar* forkName, void** mappedData, ResFileRefNum* refNum)
