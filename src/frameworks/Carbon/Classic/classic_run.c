@@ -70,7 +70,7 @@ struct run {
 	struct classic_cfm68k_adapter cfm_adapter;
 	struct classic_cfm cfm;
 	int cfm_ready;
-	int quit_started;       /* the application's term routine has been called (or is being): a quit inside it runs nothing again */
+	int term_started;       /* the application's term routine has been called (or is being): a quit inside it does not call it again */
 };
 
 static uint32_t engine_model(enum classic_model m)
@@ -921,14 +921,20 @@ static uint32_t app_call(void *ctx, uint32_t tvect, uint32_t arg)
 		: call_vector(ctx, tvect, CFM_MAIN_PROC_INFO, 0, "the application's main routine");
 }
 
-/* The application's quit (RT 9-8 step 5: the clean-up that ExitToShell performs): its term routine runs once, if its init succeeded (it is
-   registered only then, so a quit during init runs none, GUESS C107). A quit inside the term routine finds it started and runs nothing again. */
+/* The quit of a process (RT 9-8 step 5: the clean-up that ExitToShell performs; RT 1-36: the application's closure is released first, then
+   the others oldest first), for CFM-68K and CODE applications alike: the application's term routine runs once, if its init succeeded (it is
+   registered only then, so a quit during init runs none, GUESS C107), then the connections the program made with GetMemFragment are released
+   with their terms. Only the term has a flag: a quit inside the application's term skips the term and still releases. A quit inside a
+   library's init or term finds the table locked (cfm_get_mem_fragment holds the lock across init): nothing is released (GUESS C107). */
 static void run_app_term(struct run *r)
 {
-	if (r->l->app_term == 0 || r->quit_started)
-		return;
-	r->quit_started = 1;
-	call_vector(r, r->l->app_term, CFM_TERM_PROC_INFO, 0, "the application's termination routine");
+	if (!r->term_started) {
+		r->term_started = 1;
+		if (r->l->app_term != 0)
+			call_vector(r, r->l->app_term, CFM_TERM_PROC_INFO, 0, "the application's termination routine");
+	}
+	if (r->cfm_ready && !cfm_fragments_busy(&r->cfm.fragments))
+		cfm_fragments_release_all(&r->cfm.fragments);
 }
 
 /* The end of the process by ExitToShell: the quit, then exit. The one place that ends the process for a quit, so that no path skips the term. */
@@ -1093,7 +1099,8 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 		case PUMP_FAIL:
 			status = CLASSIC_EXIT_FAILURE;
 			break;
-		default:
+		default:  /* the entry point returned or called ExitToShell: either way the process quits */
+			run_app_term(&r);
 			status = 0;
 		}
 	}

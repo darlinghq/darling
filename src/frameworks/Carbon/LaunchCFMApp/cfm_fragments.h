@@ -132,4 +132,8 @@ int16_t cfm_get_mem_fragment(struct cfm_fragments *f, const uint8_t *memory, uin
    not in the table. */
 int16_t cfm_close_connection(struct cfm_fragments *f, struct cfm_connection *connection);
 
+/* Releases every connection prepared from a container, oldest first, each with its termination routine and the released hook (RT 1-36: the
+   closures of a process are released in the order they were prepared). For a front end whose process ends; the PowerPC one does not call it. */
+void cfm_fragments_release_all(struct cfm_fragments *f);
+
 #endif

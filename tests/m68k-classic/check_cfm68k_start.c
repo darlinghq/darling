@@ -24,7 +24,9 @@
 #include "classic_trapaddr.h"
 #include "events_mock.h"
 #include "cfm68k_fixture_test.h"
+#include "../../src/frameworks/Carbon/LaunchCFMApp/cfm_fragments.h"
 #include "../../src/frameworks/Carbon/LaunchCFMApp/cfm_initblock.h"
+#include "fixture_m68k.h"
 
 /* The fixture's layout (cfm68k.inc), copied as check_cfm68k_load.c does */
 #define BELOW_A5 88u
@@ -327,6 +329,17 @@ static void hand_coded(const char *gen, const char *prebuilt)
 /* The quit (task C5-4a): the application's term routine runs once on every way the application ends except a crash and a quit during init. Each case
    is a child (ExitToShell ends the process), and its exit handler writes what the cells hold. The routines are hand-coded: the term adds 1 to cell 3. */
 #define CELL_TERMS 3
+#define CELL_SAW 4      /* the first library's marker as the application's term saw it */
+#define CELL_MAIN1 8    /* the main vectors GetMemFragment gave: its init leaves its argument 8 below, its term FX68_TERM_MARK */
+#define CELL_CID1 10    /* and CELL_CID1 + 1, for a second library, likewise CELL_MAIN1 + 1 */
+#define CELL_LAST 14    /* what a patched term routine writes: 1 from the first library's, and the second's copies it to CELL_SEEN */
+#define CELL_SEEN 15
+#define CONTAINER(s, k) (REGS(s) + 0x4000 + 0x800 * (uint32_t)(k))
+#define LIBNAME(s) (REGS(s) + 0x3800)
+static const uint8_t *q_container[2];  /* the case's library containers, NULL for none */
+static size_t q_container_len[2];
+static unsigned q_saw, q_m1, q_last, q_seen;
+static char q_said[1024];
 #define EXIT_TO_SHELL 0xA9F4
 #define ADDQ_1_ABS 0x52B9
 #define RTS 0x4E75
@@ -335,8 +348,11 @@ static int child_returned;
 
 static void quit_report(void)
 {
-	char line[64];
-	int n = snprintf(line, sizeof line, "T=%u R=%d\n", rd32(&child, CELL(&child, CELL_TERMS)), child_returned);
+	char line[128];
+	uint32_t m1 = rd32(&child, CELL(&child, CELL_MAIN1));
+	int n = snprintf(line, sizeof line, "T=%u R=%d S=%x M1=%x L=%u N=%u\n", rd32(&child, CELL(&child, CELL_TERMS)), child_returned,
+		rd32(&child, CELL(&child, CELL_SAW)), m1 != 0 ? rd32(&child, m1 - 8) : 0, rd32(&child, CELL(&child, CELL_LAST)),
+		rd32(&child, CELL(&child, CELL_SEEN)));
 
 	if (write(child_fd, line, (size_t)n) < 0)
 		_exit(99);
@@ -350,8 +366,8 @@ static void install(struct sc *s, const uint16_t *init, size_t ni, const uint16_
 
 	for (k = 0; k < 3; k++) {
 		for (size_t i = 0; i < n[k]; i++)
-			wr16(s, code + 0x40 * k + 2 * (uint32_t)i, w[k][i]);
-		wr32(s, vec + 8 * k, code + 0x40 * k);
+			wr16(s, code + 0x100 * k + 2 * (uint32_t)i, w[k][i]);
+		wr32(s, vec + 8 * k, code + 0x100 * k);
 		wr32(s, vec + 8 * k + 4, a5);
 	}
 	wr32(s, CELL(s, CELL_TERMS), 0);
@@ -366,7 +382,7 @@ static void install(struct sc *s, const uint16_t *init, size_t ni, const uint16_
 static int quit_case(const char *gen, const char *prebuilt, const uint16_t *init, size_t ni, const uint16_t *main_, size_t nm,
 	const uint16_t *term, size_t nt, unsigned *terms, int *returned)
 {
-	char out[256] = "";
+	char out[1024] = "";
 	int fds[2], status = 0;
 	unsigned r = 0;
 	const char *p;
@@ -374,6 +390,7 @@ static int quit_case(const char *gen, const char *prebuilt, const uint16_t *init
 	size_t len = 0;
 	pid_t pid;
 
+	q_saw = q_m1 = q_last = q_seen = 0;
 	*terms = 99;
 	*returned = -1;
 	if (pipe(fds) != 0)
@@ -390,7 +407,15 @@ static int quit_case(const char *gen, const char *prebuilt, const uint16_t *init
 		if (!setup(&child, gen, prebuilt, "rseg1_noimports.bin"))
 			_exit(98);
 		install(&child, init, ni, main_, nm, term, nt);
-		f = fopen("/dev/null", "w");
+		for (unsigned k = 0; k < 2; k++) {
+			if (q_container[k] == NULL)
+				continue;
+			memcpy((void *)(uintptr_t)CONTAINER(&child, k), q_container[k], q_container_len[k]);
+			memcpy((void *)(uintptr_t)(LIBNAME(&child) + 0x10 * k), k == 0 ? "\x04Lib1" : "\x04Lib2", 5);
+		}
+		alarm(20);  /* a run that hangs fails the case */
+		f = fdopen(fds[1], "w");
+		setvbuf(f, NULL, _IONBF, 0);
 		atexit(quit_report);
 		rc = classic_run(&child.l, &h, "app", f);
 		child_returned = 1;
@@ -403,10 +428,67 @@ static int quit_case(const char *gen, const char *prebuilt, const uint16_t *init
 	close(fds[0]);
 	waitpid(pid, &status, 0);
 	out[len] = 0;
+	snprintf(q_said, sizeof q_said, "%s", out);
 	p = strstr(out, "T=");
-	if (p && sscanf(p, "T=%u R=%u", terms, &r) == 2)
+	if (p && sscanf(p, "T=%u R=%u S=%x M1=%x L=%u N=%u", terms, &r, &q_saw, &q_m1, &q_last, &q_seen) == 6)
 		*returned = (int)r;
+	if (failures)
+		printf("  the child said: %s", out);
 	return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+/* main: GetMemFragment of the container, then ExitToShell or an RTS with D0 = 0 or a jump to 0 */
+static size_t get_mem_main(struct sc *s, uint16_t *w, unsigned nlibs, const uint16_t *ending, size_t nend)
+{
+	size_t n = 0, k;
+	unsigned lib;
+
+	for (lib = 0; lib < nlibs; lib++) {
+		const uint32_t imm[4] = { CONTAINER(s, lib), (uint32_t)q_container_len[lib], LIBNAME(s) + 0x10 * lib, CFM_LOAD_REFERENCE };
+		const uint32_t cid = CELL(s, CELL_CID1 + lib), mainv = CELL(s, CELL_MAIN1 + lib);
+
+		w[n++] = 0x4267;  /* CLR.W -(A7): the result slot */
+		for (k = 0; k < 4; k++) {
+			w[n++] = 0x2F3C; w[n++] = HI(imm[k]); w[n++] = LO(imm[k]);  /* MOVE.L #imm,-(A7) */
+		}
+		w[n++] = 0x4879; w[n++] = HI(cid); w[n++] = LO(cid);        /* PEA the ConnectionID's variable */
+		w[n++] = 0x4879; w[n++] = HI(mainv); w[n++] = LO(mainv);    /* PEA the main vector's variable */
+		w[n++] = 0x2F3C; w[n++] = 0; w[n++] = 0;                    /* the error message buffer: none */
+		w[n++] = 0x3F3C; w[n++] = 3; w[n++] = 0xAA5A;               /* selector 3: GetMemFragment, _CodeFragmentDispatch */
+		w[n++] = 0x544F;                                            /* ADDQ.W #2,A7: the OSErr is dropped */
+	}
+	for (k = 0; k < nend; k++)
+		w[n++] = ending[k];
+	return n;
+}
+
+/* Replaces the first run of the words `from` in a container by `to` (the same length); 0 if it is not there */
+static int patch(uint8_t *file, size_t len, const uint16_t *from, const uint16_t *to, size_t n)
+{
+	for (size_t at = 0; at + 2 * n <= len; at++) {
+		size_t i;
+
+		for (i = 0; i < n && file[at + 2 * i] == (from[i] >> 8) && file[at + 2 * i + 1] == (from[i] & 0xFF); i++)
+			;
+		if (i == n) {
+			for (i = 0; i < n; i++) {
+				file[at + 2 * i] = (uint8_t)(to[i] >> 8);
+				file[at + 2 * i + 1] = (uint8_t)to[i];
+			}
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* the application's term: count, and copy the first library's marker (the long 8 below its main vector) as it is now */
+static size_t saw_term(struct sc *s, uint16_t *w)
+{
+	const uint32_t terms = CELL(s, CELL_TERMS), main1 = CELL(s, CELL_MAIN1), saw = CELL(s, CELL_SAW);
+	const uint16_t code[] = { ADDQ_1_ABS, HI(terms), LO(terms), 0x2079, HI(main1), LO(main1), 0x2828, 0xFFF8, 0x23C4, HI(saw), LO(saw), RTS };
+
+	memcpy(w, code, sizeof code);
+	return sizeof code / 2;
 }
 
 static void quit_paths(const char *gen, const char *prebuilt)
@@ -423,11 +505,13 @@ static void quit_paths(const char *gen, const char *prebuilt)
 
 	/* the term's counter cell address is the child's own; the same in every child, so it is known here from a dry setup */
 	static struct sc s;
+	static struct sc view;
 	uint32_t cell;
 
 	if (!setup(&s, gen, prebuilt, "rseg1_noimports.bin"))
 		return;
 	cell = CELL(&s, CELL_TERMS);
+	view.e.w = REGS(&s);  /* the addresses of the cells, which teardown clears */
 	teardown(&s);
 	memcpy(tm, term, sizeof tm);
 	memcpy(te, term_exit, sizeof te);
@@ -444,6 +528,70 @@ static void quit_paths(const char *gen, const char *prebuilt)
 	CHECK("a term that calls ExitToShell: it ran once, not again", st == 0 && returned == 0 && terms == 1);
 	st = quit_case(gen, prebuilt, ok_init, 2, crash, 3, tm, 4, &terms, &returned);
 	CHECK("a crash in main exits with CLASSIC_EXIT_FAILURE and runs no term", st == CLASSIC_EXIT_FAILURE && returned == 0 && terms == 0);
+
+	/* the program's own connection (GetMemFragment, C7): released with its term at the quit, after the application's term (RT 1-36) */
+	{
+		uint8_t file[FX68_MAX];
+		uint16_t m[160], t[16], ret[2] = { 0x7000, RTS }, shell[1] = { EXIT_TO_SHELL }, jump[3] = { JMP_ABS, 0, 0 };
+		size_t flen = fx68_build(file, sizeof file, FX68_APP | FX68_TERM), nm, nt;
+
+		q_container[0] = file;
+		q_container_len[0] = flen;
+		nt = saw_term(&view, t);
+		nm = get_mem_main(&view, m, 1, ret, 2);
+		st = quit_case(gen, prebuilt, ok_init, 2, m, nm, t, nt, &terms, &returned);
+		CHECK("main returns with a library open: the application's term ran once, before the library's", st == 0 && returned == 1 && terms == 1
+			&& q_saw != FX68_TERM_MARK && q_saw != 0);
+		CHECK("and the library's term ran at the quit", q_m1 == FX68_TERM_MARK);
+		nm = get_mem_main(&view, m, 1, shell, 1);
+		st = quit_case(gen, prebuilt, ok_init, 2, m, nm, t, nt, &terms, &returned);
+		CHECK("ExitToShell with a library open: the application's term first, then the library's", st == 0 && returned == 0 && terms == 1
+			&& q_saw != FX68_TERM_MARK && q_saw != 0 && q_m1 == FX68_TERM_MARK);
+		nm = get_mem_main(&view, m, 1, jump, 3);
+		st = quit_case(gen, prebuilt, ok_init, 2, m, nm, t, nt, &terms, &returned);
+		CHECK("a crash releases nothing: the library's term did not run", st == CLASSIC_EXIT_FAILURE && terms == 0 && q_m1 != FX68_TERM_MARK && q_m1 != 0);
+
+		/* the library's own routines are replaced to make the order and the absence of a release observable (the term writes where the test can see) */
+		{
+			const uint16_t term_old[6] = { 0x2A51, 0x2B7C, 0x7E57, 0xC0DE, 0x0008, RTS }, init_old[6] = { 0x2A51, 0x2B6F, 0x0004, 0x0008, 0x7000, RTS };
+			const uint16_t init_exit[6] = { EXIT_TO_SHELL, 0x2B6F, 0x0004, 0x0008, 0x7000, RTS };
+			const uint32_t last = CELL(&view, CELL_LAST), seen = CELL(&view, CELL_SEEN);
+			/* the first library's term sets LAST to 1, the second's copies LAST to SEEN: SEEN is 1 only if the first one's term ran first */
+			const uint16_t term_a[6] = { 0x23FC, 0, 1, HI(last), LO(last), RTS }, term_b[6] = { 0x23F9, HI(last), LO(last), HI(seen), LO(seen), RTS };
+			uint8_t a[FX68_MAX], b[FX68_MAX];
+
+			memcpy(a, file, flen);
+			memcpy(b, file, flen);
+			CHECK("the fixture's init and term routines are found to be replaced", patch(a, flen, term_old, term_a, 6) && patch(b, flen, term_old, term_b, 6));
+			q_container[0] = a;
+			q_container[1] = b;
+			q_container_len[0] = q_container_len[1] = flen;
+			nm = get_mem_main(&view, m, 2, ret, 2);
+			st = quit_case(gen, prebuilt, ok_init, 2, m, nm, tm, 4, &terms, &returned);
+			CHECK("two libraries open at the quit: the first one's term runs before the second's", st == 0 && returned == 1 && terms == 1 && q_last == 1 && q_seen == 1);
+			/* a library whose init calls ExitToShell: the quit finds the table locked and busy, and releases nothing (it would deadlock) */
+			CHECK("the init to replace is found", patch(a, flen, init_old, init_exit, 6));
+			q_container[1] = NULL;
+			nm = get_mem_main(&view, m, 1, ret, 2);
+			st = quit_case(gen, prebuilt, ok_init, 2, m, nm, tm, 4, &terms, &returned);
+			CHECK("ExitToShell in a library's init: exit 0, the application's term once, no library term and no hang", st == 0 && returned == 0 && terms == 1
+				&& q_last == 0);
+			/* the application's term calls ExitToShell with a library open: the nested quit skips the term but still releases the library,
+			   whose term (counting into SEEN) runs once */
+			{
+				const uint16_t term_cnt[6] = { ADDQ_1_ABS, HI(seen), LO(seen), RTS, 0x4E71, 0x4E71 };
+
+				memcpy(a, file, flen);
+				CHECK("the library's term to replace is found", patch(a, flen, term_old, term_cnt, 6));
+				nm = get_mem_main(&view, m, 1, ret, 2);
+				st = quit_case(gen, prebuilt, ok_init, 2, m, nm, te, 4, &terms, &returned);
+				CHECK("a term that calls ExitToShell with a library open: the application's term once, the library's term once", st == 0
+					&& returned == 0 && terms == 1 && q_seen == 1);
+			}
+			q_container[1] = NULL;
+		}
+		q_container[0] = NULL;
+	}
 }
 
 /* The whole container, with CallUniversalProc and NewGestalt: main's nine checks all hold and it returns 0x1FF (one bit each: _BitXor; the jump table
