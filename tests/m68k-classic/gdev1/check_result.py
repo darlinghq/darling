@@ -19,10 +19,10 @@ try:
     data = open(path, "rb").read()
 except OSError:
     data = b""
-if len(data) != 32:
-    bad.append("the result record is %d bytes, not 32 (the application did not reach its end)" % len(data))
+if len(data) != 44:
+    bad.append("the result record is %d bytes, not 44 (the application did not reach its end)" % len(data))
 else:
-    (magic, main, ptr, pmap, flags, width, height, depth, in_list, is_cur, attr_main, attr_active) = struct.unpack(">4sLLLHHHHHHHH", data)
+    (magic, main, ptr, pmap, flags, width, height, depth, in_list, is_cur, attr_main, attr_active, ctab, ctptr, ctsize, _pad) = struct.unpack(">4sLLLHHHHHHHHLLHH", data)
     if magic != b"GDV1":
         bad.append("bad magic %r" % magic)
     if main == 0:
@@ -36,6 +36,12 @@ else:
             bad.append("the device's rectangle is %dx%d" % (width, height))
         if depth != 1:
             bad.append("the pixel map of a 68k application's main screen is 1 bit, not %d" % depth)
+        if ctab == 0:
+            bad.append("the pixel map has no color table (pmTable is NIL)")
+        elif ctab >= 1 << 24 or ctptr & 0xFFFFFF == 0:
+            bad.append("the color table (handle 0x%08x, master pointer 0x%08x) is out of the reach of 24 address bits" % (ctab, ctptr))
+        elif ctsize != 1:
+            bad.append("the 1-bit color table has ctSize %d, not 1 (two entries)" % ctsize)
         if not in_list:
             bad.append("GetDeviceList did not return the main device")
         if not is_cur:

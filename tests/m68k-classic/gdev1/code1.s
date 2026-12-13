@@ -1,6 +1,6 @@
 | SPDX-License-Identifier: GPL-3.0-only
 | Copyright (C) 2026 Lubos Dolezel
-| 'CODE' 1 of the gdev1 fixture: main. Calls the four device routines, reads the main device's record and pixel map. Writes the 32-byte result record to the file "GDEV1.result" in the default
+| 'CODE' 1 of the gdev1 fixture: main. Calls the four device routines, reads the main device's record, pixel map and color table. Writes the 44-byte result record to the file "GDEV1.result" in the default
 | directory, then _ExitToShell.
 	.include "gdev1.inc"
 	.text
@@ -44,6 +44,13 @@ main:
 	move.l d1,a1
 	move.l (a1),a1			| the PixMap
 	move.w PM_PIXELSIZE(a1),G_RECORD + R_DEPTH(a5)
+	move.l PM_PMTABLE(a1),d2		| the color table, read through the pixel map as a program does
+	move.l d2,G_RECORD + R_CTAB(a5)
+	beq 1f
+	move.l d2,a2
+	move.l (a2),a2			| the ColorTable
+	move.l a2,G_RECORD + R_CTPTR(a5)
+	move.w CT_SIZE(a2),G_RECORD + R_CTSIZE(a5)
 1:
 	clr.l -(sp)
 	.word _GetDeviceList

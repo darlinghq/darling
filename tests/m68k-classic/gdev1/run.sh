@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Lubos Dolezel
 #
 # The main graphics device test: a pure 68k application (gdev1) with 24-bit addressing calls _GetMainDevice, _GetDeviceList, _GetGDevice and
-# _TestDeviceAttribute, reads the GDevice record and its pixel map through the handle (as a program of the era does, with only 24 address bits),
+# _TestDeviceAttribute, reads the GDevice record, its pixel map and the pixel map's color table through the handles (as a program of the era does, with only 24 address bits),
 # and writes what it saw to a result record that check_result.py checks. Needs a window system (DISPLAY, or WAYLAND_DISPLAY with
 # DARLING_APPKIT_BACKEND=wayland, in the environment).
 #

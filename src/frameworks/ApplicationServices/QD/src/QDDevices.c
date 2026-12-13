@@ -360,13 +360,18 @@ static void describeDepth(struct QDDevice *d, short depth)
 	if (screensTakeOtherDepths())
 		_CGSDisplaySetFramebufferDepth(d->display, (uint32_t) depth);
 	if (depth == 8 || depth == 1) {
-		// the standard table of the depth (GetCTable(1) is white and black); the handle is kept for the life of the device
+		// the standard table of the depth (GetCTable(1) is white and black); the handle is kept for the life of the device. A program
+		// reads it through the pixel map (pmTable), so it is a record of the record heap like the device, not a handle of the Memory
+		// Manager that GetCTable makes: that one is out of reach of a 24-bit program.
 		CTabHandle fresh = GetCTable(depth);
-		if (d->clut == NULL)
-			d->clut = fresh;
-		else if (fresh) {
-			SetHandleSize((Handle) d->clut, GetHandleSize((Handle) fresh));
-			memcpy(*d->clut, *fresh, (size_t) GetHandleSize((Handle) fresh));
+		if (fresh) {
+			size_t size = (size_t) GetHandleSize((Handle) fresh);
+			if (d->clut == NULL)
+				d->clut = (CTabHandle) _RecordNewMMHandle(size);
+			else
+				_RecordSetMMHandleSize((Handle) d->clut, size);
+			if (d->clut && *d->clut)
+				memcpy(*d->clut, *fresh, size);
 			DisposeCTable(fresh);
 		}
 		if (d->clut)

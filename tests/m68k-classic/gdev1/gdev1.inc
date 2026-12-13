@@ -25,6 +25,8 @@
 	.set GD_RECT, 34		| gdRect (top, left, bottom, right)
 	.set PM_BOUNDS, 6		| PixMap: bounds
 	.set PM_PIXELSIZE, 32		| pixelSize
+	.set PM_PMTABLE, 42		| pmTable, the ColorTable handle
+	.set CT_SIZE, 6			| ColorTable: ctSize
 
 | The jump table: A5 offset of the table (CODE 0 header), one 8-byte entry (main, segment 1).
 	.set JT_OFFSET, 32
@@ -49,7 +51,11 @@
 	.set R_CUR, 26			| word: 1 if GetGDevice returned the main device
 	.set R_ATTR_MAIN, 28		| word: TestDeviceAttribute(main, mainScreen) as the stack gave it
 	.set R_ATTR_ACTIVE, 30		| word: TestDeviceAttribute(main, screenActive)
-	.set RECORD_SIZE, 32
+	.set R_CTAB, 32			| long: pmTable, the color table handle
+	.set R_CTPTR, 36			| long: its master pointer, the ColorTable record's address
+	.set R_CTSIZE, 40		| word: ctSize read through it
+	.set R_PAD, 42
+	.set RECORD_SIZE, 44
 	.set RECORD_MAGIC, 0x47445631
 	.set PB_SIZE, 128
 	.set IO_NAMEPTR, 18
