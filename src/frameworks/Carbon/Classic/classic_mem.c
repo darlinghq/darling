@@ -837,7 +837,10 @@ void classic24_HUnlock(void *h)
 
 int32_t classic24_GetHandleSize(void *h)
 {
-	return zs_handle_size(NULL, h);
+	int32_t size = zs_handle_size(NULL, h);
+
+	/* the function result is 0 when there is an error (MemError says which), as for GetPtrSize */
+	return size < 0 ? 0 : size;
 }
 
 int32_t classic24_GetPtrSize(void *p)
