@@ -1,0 +1,116 @@
+// Copyright (C) 2026 Lubos Dolezel
+//
+// The Display Manager's mode calls for the screens of the process (32-bit only): the display ID of a screen device, the list of the display modes
+// of a screen and what an entry holds (the resolution is the screen's, the depths are the ones HasDepth gives), the check of a mode and a depth
+// mode, the switch to the mode the screen is in, and SetDeviceAttribute. The declarations are those of the Display Manager SDK's Displays.h (the
+// Carbon headers of this tree do not have them).
+#include <stdio.h>
+
+#if __LP64__
+
+int main(void)
+{
+	printf("SKIP: the Display Manager is 32-bit only\n");
+	return 0;
+}
+
+#else
+
+#include <Carbon/Carbon.h>
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+
+#pragma pack(push, 2)
+typedef struct { SInt16 csMode; UInt32 csData; UInt16 csPage; void* csBaseAddr; UInt32 csReserved; } VDSwitchInfoRec;
+typedef struct { UInt32 csPreviousDisplayModeID, csDisplayModeID, csHorizontalPixels, csVerticalLines; Fixed csRefreshRate; UInt16 csMaxDepthMode;
+	UInt32 csResolutionFlags, csReserved[2]; } VDResolutionInfoRec;
+typedef struct { UInt32 depthBlockCount; void* depthVPBlock; UInt32 depthBlockFlags, depthBlockReserved1, depthBlockReserved2; } DMDepthInfoBlockRec;
+typedef struct {
+	UInt32 displayModeFlags;
+	VDSwitchInfoRec* displayModeSwitchInfo;
+	VDResolutionInfoRec* displayModeResolutionInfo;
+	void* displayModeTimingInfo;
+	DMDepthInfoBlockRec* displayModeDepthBlockInfo;
+	UInt32 displayModeVersion;
+	unsigned char* displayModeName;
+	void* displayModeDisplayInfo;
+} DMDisplayModeListEntryRec;
+#pragma pack(pop)
+
+typedef void (*IteratorProc)(void* userData, unsigned long itemIndex, DMDisplayModeListEntryRec* entry);
+
+OSErr DMGetDisplayIDByGDevice(GDHandle displayDevice, unsigned long* displayID, Boolean failToMain);
+OSErr DMNewDisplayModeList(unsigned long displayID, unsigned long modeListFlags, unsigned long reserved, unsigned long* count, void** list);
+OSErr DMGetIndexedDisplayModeFromList(void* list, unsigned long itemIndex, unsigned long reserved, IteratorProc iterator, void* userData);
+OSErr DMDisposeList(void* list);
+OSErr DMCheckDisplayMode(GDHandle device, unsigned long mode, unsigned long depthMode, unsigned long* switchFlags, unsigned long reserved, Boolean* modeOk);
+OSErr DMSetDisplayMode(GDHandle device, unsigned long mode, unsigned long* depthMode, unsigned long reserved, Handle displayState);
+void SetDeviceAttribute(GDHandle gdh, short attribute, Boolean value);
+
+static int g_failures;
+#define CHECK(cond) do { if (!(cond)) { printf("FAIL line %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
+
+struct seen { unsigned count; unsigned long index; unsigned width, height; unsigned long id, depthModes; unsigned char name[32]; };
+
+static void iterator(void* userData, unsigned long itemIndex, DMDisplayModeListEntryRec* entry)
+{
+	struct seen* s = userData;
+
+	s->count++;
+	s->index = itemIndex;
+	s->width = entry->displayModeResolutionInfo->csHorizontalPixels;
+	s->height = entry->displayModeResolutionInfo->csVerticalLines;
+	s->id = entry->displayModeResolutionInfo->csDisplayModeID;
+	s->depthModes = entry->displayModeDepthBlockInfo->depthBlockCount;
+	memcpy(s->name, entry->displayModeName, 1 + entry->displayModeName[0]);
+}
+
+int main(void)
+{
+	GDHandle main = GetMainDevice();
+	unsigned long id = 0, count = 0, flags = 0xFF, depthMode;
+	void* list = NULL;
+	Boolean ok;
+	struct seen seen = { 0 };
+	short savedFlags;
+
+	setbuf(stdout, NULL);
+	CHECK(DMGetDisplayIDByGDevice(main, &id, false) == noErr && id != 0);
+	// a device that is no screen has no display; the main display answers for it when asked to
+	{
+		GDHandle none = (GDHandle) NewHandleClear(sizeof(GDevice));
+		unsigned long other = 0;
+
+		CHECK(none && DMGetDisplayIDByGDevice(none, &other, false) == -6004 && other == 0);
+		CHECK(none && DMGetDisplayIDByGDevice(none, &other, true) == noErr && other == id);
+	}
+	CHECK(DMNewDisplayModeList(id, 0, 0, &count, &list) == noErr && count >= 1 && list != NULL);
+	CHECK(DMGetIndexedDisplayModeFromList(list, 0, 0, iterator, &seen) == noErr);
+	CHECK(seen.count == 1 && seen.index == 0);
+	CHECK(seen.width == (unsigned) ((*main)->gdRect.right - (*main)->gdRect.left) && seen.height == (unsigned) ((*main)->gdRect.bottom - (*main)->gdRect.top));
+	CHECK(seen.id != 0 && seen.depthModes >= 1 && seen.name[0] > 0);
+	CHECK(DMGetIndexedDisplayModeFromList(list, count, 0, iterator, &seen) == -6005);
+	CHECK(DMGetIndexedDisplayModeFromList(NULL, 0, 0, iterator, &seen) == paramErr);
+
+	// the mode the screen is in, and the depth it has, are fine; a mode that is not in the list is not
+	CHECK(DMCheckDisplayMode(main, seen.id, 0, &flags, 0, &ok) == noErr && ok && flags == 0);
+	CHECK(DMCheckDisplayMode(main, 0, 0, &flags, 0, &ok) == noErr && ok);
+	CHECK(DMCheckDisplayMode(main, seen.id + 100, 0, &flags, 0, &ok) == noErr && !ok);
+	CHECK(DMCheckDisplayMode(NULL, 0, 0, &flags, 0, &ok) == paramErr);
+
+	depthMode = 0;
+	CHECK(DMSetDisplayMode(main, seen.id, &depthMode, 0, NULL) == noErr && depthMode >= 128 && depthMode < 134);
+	CHECK(DMSetDisplayMode(main, seen.id + 100, &depthMode, 0, NULL) == -6000);
+
+	// SetDeviceAttribute sets and clears a bit that TestDeviceAttribute reads
+	savedFlags = (*main)->gdFlags;
+	SetDeviceAttribute(main, 3, true);
+	CHECK(TestDeviceAttribute(main, 3));
+	SetDeviceAttribute(main, 3, false);
+	CHECK(!TestDeviceAttribute(main, 3));
+	(*main)->gdFlags = savedFlags;
+
+	CHECK(DMDisposeList(list) == noErr);
+	printf(g_failures ? "FAILED\n" : "PASS\n");
+	return g_failures != 0;
+}
+#endif

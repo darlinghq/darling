@@ -59,7 +59,7 @@ static const struct cfm_library_group navigation = GROUP(navigation_images);
 static const struct cfm_library_group printing = GROUP(printing_images);
 static const struct cfm_library_group quicktime = GROUP(quicktime_images);
 
-/* NameRegistryLib, InputSprocketLib, DisplayLib and the Internet Config library have no
+/* NameRegistryLib, InputSprocketLib and the Internet Config library have no
    row: no framework of the tree that has a PowerPC slice provides them, and a name with no row is a missing library. */
 static const struct { const char *name; const struct cfm_library_group *group; } rows[] = {
 	{ "StdCLib", &libc },
@@ -67,6 +67,8 @@ static const struct { const char *name; const struct cfm_library_group *group; }
 	{ "CarbonLib", &toolbox },
 	{ "InterfaceLib", &toolbox },
 	{ "AppearanceLib", &toolbox },
+	/* the Display Manager: its calls are in QD, over the devices of the screens */
+	{ "DisplayLib", &toolbox },
 	{ "ControlsLib", &toolbox },
 	{ "WindowsLib", &toolbox },
 	{ "DragLib", &toolbox },
