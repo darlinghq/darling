@@ -122,6 +122,9 @@ struct classic_stub {
 	const char *name;  /* the trap name, or the dispatcher's, for a trap stub; NULL otherwise */
 };
 
+/* The most extra regions an image keeps: one stack for each thread that runs a 68k routine called back by the Toolbox */
+#define CLASSIC_IMAGE_EXTRA 16
+
 struct classic_image {
 	struct classic_region lowmem;  /* address is where the host put the block, not 0 */
 	uint64_t address_limit;        /* the end no region may pass: 16 MiB for a 24-bit application (always on a 68000 or 68010), else 4 GiB */
@@ -137,6 +140,8 @@ struct classic_image {
 	struct classic_region world;  /* the A5 world: the globals below A5, the application parameters and jump table above */
 	struct classic_region stack;
 	struct classic_region app_files;  /* the Finder information of an empty list of files, mapped by classic_segload_init */
+	struct classic_region extra[CLASSIC_IMAGE_EXTRA];  /* the stacks of the threads that run 68k routines the Toolbox calls back (classic_image_add_region) */
+	size_t nextra;
 	uint32_t a5, stack_base, appl_limit, jt_offset, jt_length, identity;  /* what the low-memory globals are set from */
 	/* The registers the 68k starts with: the first jump table entry, the top of the stack, supervisor mode with the
 	   interrupt mask clear (plan section 3); A5 is in a5 and every other register is 0. */
@@ -162,6 +167,10 @@ void classic_image_free(struct classic_image *img);
 
 /* The host pointer for [address, address + length) of the guest as the 68k sees it: addresses below 64 KiB
    are the low-memory block, as in the engine. NULL if the range is not inside one region of img. */
+/* Makes the length bytes at host, guest address address, a region of the image (the stack of a thread of its own, which the native traps read the return address
+   from); 0 when there is no room for another */
+int classic_image_add_region(struct classic_image *img, uint8_t *host, uint32_t address, uint32_t length);
+
 uint8_t *classic_image_at(const struct classic_image *img, uint32_t address, uint32_t length);
 
 #endif
