@@ -44,18 +44,14 @@
 - **Helper entries no dyld-driven test reaches**: `malloc`, `free`, `malloc_size` (dyld uses the pool until libSystem is up and the tests
   never grow it), `cxa_finalize` and `cxa_finalize_ranges` (only `dlclose` calls them), `vm_alloc`, `mmap`, the dlerror helpers,
   the pthread key helpers and `isLaunchdOwned`. `lazy_unit.c` calls each through the table on the host, so their code runs, but dyld
-  itself has not been seen calling them; that needs `dlopen`/`dlclose` (not this stage).
+  itself had not been seen calling them when this was written (stage 3); stage 5 adds `dlopen`/`dlclose` but did not trace which entries they use.
 - The libSystem initializer writes a message to fd 2 and exits 70 or 71 if dyld's lookup fails; it cannot be reached under dyld
   (the `__dyld` slot is filled before any initializer runs), so that path is untested.
 - **Main's return goes through `exit` in libSystem** (`startGlueToCallExit`); a guest linked without libSystem still uses `rt_start_glue_exit`.
 - **libSystem links with SDK version 10.13 on purpose**: dyld refuses the `__dyld` section of any other dylib built against SDK 10.14
   or later. The slot is what lets libSystem call `_dyld_func_lookup`; a split into a separate `/usr/lib/system/libdyld.dylib`
   would avoid the old version, at the cost of a second dylib and a re-export.
-- **Missing for `dlopen`/`dlsym`/`dlerror` and the `_dyld_*` APIs (not this stage):** libSystem exports only `__dyld_func_lookup`.
-  A guest `dlopen` needs C wrappers that look up `__dyld_dlopen`, `__dyld_dlsym`, `__dyld_dlclose`, `__dyld_dlerror` and the `__dyld_get_image_*`,
-  `__dyld_register_func_for_add_image` families by name (dyld's table lists them) and return their results, with `dlerror`
-  using the per-thread buffer helper; `_dyld_get_image_header` and friends need `dyld_all_image_infos`. `dlopen` also runs initializers of
-  loaded images, which now works, and needs the global lock, which is a no-op.
+- **`dlopen`/`dlsym`/`dlerror` and the `_dyld_*` APIs**: see Stage 5 (libSystem forwards to the entry points dyld publishes). The dlerror helpers are now exercised by dyld itself (the golden texts in `dl.sh`); which of the other helper entries listed above dlopen and dlclose reach was not traced.
 - **Thread-local variables**: see Stage 5.
 - **Program variables**: see Stage 4 (`environ`, `getenv`, `__progname`, `_NSGet*` now come from the initialiser's arguments; the `__dyld` section
   is still 16 bytes, so dyld takes no `ProgramVars` from it).
