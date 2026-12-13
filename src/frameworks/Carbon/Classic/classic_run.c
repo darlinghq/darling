@@ -14,6 +14,7 @@
 #include "classic_be.h"
 #include "classic_callback.h"
 #include "classic_cfm.h"
+#include "../LaunchCFMApp/cfm_run.h"
 #include "classic_cfm68k_load.h"
 #include "classic_events.h"
 #include "classic_internal.h"
@@ -69,6 +70,7 @@ struct run {
 	struct classic_cfm68k_adapter cfm_adapter;
 	struct classic_cfm cfm;
 	int cfm_ready;
+	uint32_t app_term;      /* the vector of the application's termination routine, registered by cfm_run once its init succeeded (0: none) */
 };
 
 static uint32_t engine_model(enum classic_model m)
@@ -877,14 +879,13 @@ static int serve_mm_import(struct run *r, struct tstate *t, const struct classic
 /* The procedure information of the routines of a fragment (RT 2-13, C convention): an initialization routine takes the init block and returns an
    OSErr, a termination routine is void (void): no parameter and no result (IM PPCSoftware-63). Each is entered through a descriptor over its transition vector (the
    fragment's worlds were registered before init runs, so Mixed Mode reads the vector as a CFM-68K routine). */
-enum { CFM_INIT_PROC_INFO = 0xF1, CFM_TERM_PROC_INFO = 0x01 };
+enum { CFM_INIT_PROC_INFO = 0xF1, CFM_TERM_PROC_INFO = 0x01, CFM_MAIN_PROC_INFO = 0x31 };
 
-/* host.call of the fragments the program loads: the engine runs the routine at the vector tvect, nested in the trap being served */
-static uint32_t cfm_call_vector(void *ctx, uint32_t tvect, uint32_t arg)
+/* Runs the routine at the vector tvect with proc_info and the one argument arg, nested in what is running, and returns its result. A routine that
+   cannot run ends the process, naming what. */
+static uint32_t call_vector(struct run *r, uint32_t tvect, uint32_t proc_info, uint32_t arg, const char *what)
 {
-	struct run *r = ctx;
 	const struct classic_mm_mem mem = { r, descriptor_alloc };
-	const uint32_t proc_info = arg != 0 ? CFM_INIT_PROC_INFO : CFM_TERM_PROC_INFO;
 	struct tstate *t = tstate_of(r);
 	enum classic_mm_status status;
 	const char *why;
@@ -897,10 +898,46 @@ static uint32_t cfm_call_vector(void *ctx, uint32_t tvect, uint32_t arg)
 	else
 		why = call_routine_on(r, t, upp, proc_info, &arg, NULL, 0, &result);
 	if (why != NULL) {
-		fprintf(r->err, "LaunchCFMApp: %s: a fragment's %s routine: %s\n", r->path, arg != 0 ? "initialization" : "termination", why);
+		fprintf(r->err, "LaunchCFMApp: %s: %s: %s\n", r->path, what, why);
 		exit(CLASSIC_EXIT_FAILURE);
 	}
 	return result;
+}
+
+/* host.call of the fragments the program loads: the init routine takes the init block, the term routine nothing */
+static uint32_t cfm_call_vector(void *ctx, uint32_t tvect, uint32_t arg)
+{
+	return arg != 0 ? call_vector(ctx, tvect, CFM_INIT_PROC_INFO, arg, "a fragment's initialization routine")
+		: call_vector(ctx, tvect, CFM_TERM_PROC_INFO, 0, "a fragment's termination routine");
+}
+
+/* host.m68k_call of the application's own fragment (cfm_run): its init routine (arg = the init block) and its main (arg 0) only; the term goes
+   to at_exit_m68k, and what a library's init or term does goes through host.call above. Not cfm_call_vector, which takes arg 0 for a term. */
+static uint32_t app_call(void *ctx, uint32_t tvect, uint32_t arg)
+{
+	return arg != 0 ? call_vector(ctx, tvect, CFM_INIT_PROC_INFO, arg, "the application's initialization routine")
+		: call_vector(ctx, tvect, CFM_MAIN_PROC_INFO, 0, "the application's main routine");
+}
+
+static void app_at_exit(void *ctx, uint32_t tvect)
+{
+	((struct run *)ctx)->app_term = tvect;
+}
+
+/* The start of a CFM-68K application (RT 9-8 steps 4 to 6): cfm_run calls its init routine with the init block, registers its term and calls main.
+   Returns the status of the run; main's result goes to the launch. */
+static int run_cfm_app(struct run *r)
+{
+	const struct cfm_host h = { .ctx = r, .runs_m68k = 1, .m68k_ctx = r, .m68k_call = app_call, .at_exit_m68k = app_at_exit };
+	struct cfm_error ce;
+	uint32_t result = 0;
+
+	if (cfm_run(&r->l->cfm68k->fragment, &h, r->l->init_block.address, &result, &ce) != CFM_OK) {
+		fprintf(r->err, "LaunchCFMApp: %s: the application's initialization routine returned the error %d\n", r->path, (int)(int64_t)ce.value);
+		return CLASSIC_EXIT_FAILURE;
+	}
+	r->l->main_result = result;
+	return 0;
 }
 
 static struct classic_cfm *cfm_of(struct run *r)
@@ -1023,12 +1060,16 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	l->env.host_leave = host_leave;
 	l->env.host_enter = host_enter;
 	engine_lock(&r);
-	switch (pump(&r, &r.main)) {
-	case PUMP_FAIL:
-		status = CLASSIC_EXIT_FAILURE;
-		break;
-	default:
-		status = 0;
+	if (l->kind == CLASSIC_KIND_CFM68K) {
+		status = run_cfm_app(&r);
+	} else {
+		switch (pump(&r, &r.main)) {
+		case PUMP_FAIL:
+			status = CLASSIC_EXIT_FAILURE;
+			break;
+		default:
+			status = 0;
+		}
 	}
 	engine_unlock(&r);
 	l->env.call68k = NULL;

@@ -349,7 +349,7 @@ static const char *fake_call68k(void *ctx, uint32_t proc, uint32_t proc_info, co
 	return "not an engine";
 }
 
-/* A CFM-68K application is prepared on a classic image and then refused loudly: nothing starts it before task C5. */
+/* A CFM-68K application is prepared on a classic image; classic_run starts it, which the host test does not link */
 static void check_cfm68k_launch(void)
 {
 	static uint8_t fork[16384];
@@ -366,10 +366,8 @@ static void check_cfm68k_launch(void)
 	tmp_write("cfm68k_app", NULL, 0, path);
 	tmp_write("cfm68k_app.rsrc", fork, cfm68k_fork(fork, "rseg1_noimports.bin"), side);
 	new_host(&h);
-	CHECK("a CFM-68K application stops loudly after it is prepared, naming the C5 start glue and where its main vector is",
-		run_main(path, &h) == 1 && said("CFM-68K application prepared (A5 0x") && said("main vector 0x")
-		&& said("starting it needs the start glue of task C5") && pef_calls == calls);
-	CHECK("and the host-test stop before the run loop is not reached", !said("68k run loop not built yet"));
+	CHECK("a CFM-68K application is prepared and stops where a classic 68k one does in the host test, which has no run loop (classic_run starts it)",
+		run_main(path, &h) == CLASSIC_EXIT_RUN_LOOP_PENDING && said("68k run loop not built yet") && !said("start glue") && pef_calls == calls);
 	new_host(&h);
 	f = tmpfile();
 	CHECK("classic_launch_prepare prepares it as kind CFM68K", classic_launch_prepare(&l, path, NULL, &h, f) == 0
@@ -406,7 +404,7 @@ static void check_cfm68k_launch(void)
 	tmp_write("cfm68k_app.rsrc", fork, cfm68k_fork(fork, "rseg1.bin"), side);
 	new_host(&h);
 	CHECK("a CFM-68K application whose imports are CallUniversalProc and NewGestalt prepares: both have import stubs (C5-1)",
-		run_main(path, &h) == 1 && said("CFM-68K application prepared (A5 0x") && !said("NewGestalt") && !said("CallUniversalProc"));
+		run_main(path, &h) == CLASSIC_EXIT_RUN_LOOP_PENDING && !said("NewGestalt") && !said("CallUniversalProc"));
 	setenv(CLASSIC_MODEL_ENV, "68000", 1);
 	tmp_write("cfm68k_app.rsrc", fork, cfm68k_fork(fork, "rseg1_noimports.bin"), side);
 	new_host(&h);

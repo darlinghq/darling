@@ -600,12 +600,7 @@ int classic_launch(const char *path, const struct cfm_file *file, const struct c
 	status = classic_launch_prepare(&state, path, file, host, err);
 	if (status != 0)
 		return status;
-	if (state.kind == CLASSIC_KIND_CFM68K) {
-		/* the application's start-up is the C5 glue's: CODE 0's start entry would run into CODE 6 (CFM68K.md 7.5) */
-		fprintf(err, "LaunchCFMApp: %s: CFM-68K application prepared (A5 0x%08x, main vector 0x%08x); starting it needs the start glue "
-			"of task C5\n", path, state.img.a5, state.cfm68k->fragment.entries.main.address);
-		return CLASSIC_EXIT_FAILURE;
-	}
+	/* a CFM-68K application starts at its init and main vectors (classic_run), not at CODE 0's entry, which runs into CODE 6 (CFM68K.md 7.5) */
 #ifdef CLASSIC_RUN_LOOP
 	/* the launcher's process is the application's: the run loop's status is the process's exit status */
 	return classic_run(&state, host, path, err);

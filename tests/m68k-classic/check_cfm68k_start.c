@@ -1,0 +1,302 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* The start of a CFM-68K application by classic_run (task C5-3b1a): its init routine with the fragment initialization block, then its main, both
+   through their transition vectors and Mixed Mode (cfm_run over the hooks of classic_run.c). The application is the fixture of
+   tests/m68k-classic/cfm68k without its imports (rseg1_noimports.bin): its init installs the _LoadSeg and _UnloadSeg patches, its main runs
+   the checks that need no import and then calls the first import pointer, which the loader left 0, so the run ends with a fault. The second case
+   replaces the init and main vectors by two hand-encoded routines to see what each is given and what main returns.
+
+   The %_segLoader, the init routine and main are the fixture's own code (a model, not Apple's); RT gives no timing for the patches (GUESS CG2).
+   GetResource, HLock and BitXor are the test's: the Resource Manager and the Memory Manager of Darling, which the patched _LoadSeg calls, and the Toolbox's BitXor. */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+
+#include <signal.h>
+#include <sys/wait.h>
+
+#include "classic_cfm68k_load.h"
+#include "classic_engine_test.h"
+#include "classic_internal.h"
+#include "classic_launch.h"
+#include "classic_mm.h"
+#include "classic_run.h"
+#include "classic_trapaddr.h"
+#include "events_mock.h"
+#include "cfm68k_fixture_test.h"
+#include "../../src/frameworks/Carbon/LaunchCFMApp/cfm_initblock.h"
+
+/* The fixture's layout (cfm68k.inc), copied as check_cfm68k_load.c does */
+#define BELOW_A5 88u
+#define LOADSEG_PATCH_OFF 0x40u
+#define TN_LOADSEG 0x1F0u
+#define GET_TOOL_TRAP 0xA746u
+#define G_R_XOR (-44)
+#define G_R_SEG2 (-48)
+#define G_R_TRIPLE (-52)
+#define G_R_TRIPLE2 (-56)
+#define XOR_RESULT 0x0FF00FF0u
+#define SEG2_RESULT 0x3333u
+#define TRIPLE_RESULT 21u
+#define TRIPLE_RESULT2 24u
+
+struct sc {
+	struct eng e;
+	struct app_fixture x;
+	struct classic_cfm68k_adapter a;
+	struct classic_cfm68k_app app;
+	struct classic_launch l;
+	struct classic_mem mem;
+	struct classic_region block;
+	uint32_t code_at[8];
+	char *msg;
+	size_t msglen;
+	struct classic_error err;
+};
+
+static struct sc *current;
+static uint32_t pool_next;
+
+/* what NewRoutineDescriptor, and so the descriptors of the init and main routines, allocate through: a bump allocator in the work region */
+static void *pool_new_ptr(void *ctx, int32_t size, int clear)
+{
+	uint32_t at = REGS(ctx) + 0x8000 + pool_next;
+
+	(void)clear;
+	pool_next += ((uint32_t)size + 3u) & ~3u;
+	memset((void *)(uintptr_t)at, 0, (size_t)size);
+	return (void *)(uintptr_t)at;
+}
+
+#define APP(s) (REGS(s) + 0x1000)
+#define MASTERS(s) (REGS(s) + 0x2000)  /* one master pointer per CODE id */
+
+/* the weak stand-ins of the generated glue that the fixture's model reaches: _GetResource('CODE', id) gives a handle over the resource copied into
+   guest memory once, and _HLock does nothing (the blocks do not move) */
+void *GetResource(int32_t type, int16_t id)
+{
+	struct sc *s = current;
+	struct classic_res seam = fake_res_seam(&s->x.res);
+	const uint8_t *bytes;
+	uint32_t length;
+
+	if ((uint32_t)type != CLASSIC_RES_CODE || id <= 0 || id >= 8 || !seam.get(seam.ctx, CLASSIC_RES_CODE, id, &bytes, &length))
+		return NULL;
+	if (!s->code_at[id]) {
+		uint8_t *host;
+
+		if (!real_map(&s->e.host, length, &host, &s->code_at[id]))
+			return NULL;
+		memcpy(host, bytes, length);
+	}
+	wr32(s, MASTERS(s) + 4u * (uint32_t)id, s->code_at[id]);
+	return (void *)(uintptr_t)(MASTERS(s) + 4u * (uint32_t)id);
+}
+
+void HLock(void *h) { (void)h; }
+
+/* BitXor(a, b), the first thing main does (a Toolbox trap with a Pascal frame): Darling serves it, here the exclusive or */
+int32_t BitXor(int32_t a, int32_t b) { return a ^ b; }
+
+static int16_t c_mem_error(void *ctx) { (void)ctx; return 0; }
+static void c_set_err(void *ctx, int16_t e) { (void)ctx; (void)e; }
+static int16_t c_cur_res_file(void *ctx) { (void)ctx; return 0; }
+static void c_use_res_file(void *ctx, int16_t r) { (void)ctx; (void)r; }
+static int c_res_load(void *ctx) { (void)ctx; return 1; }
+static void c_set_res_load(void *ctx, int l) { (void)ctx; (void)l; }
+
+static const struct classic_carbon mock_carbon = {
+	.mem_error = c_mem_error, .set_mem_error = c_set_err, .res_error = c_mem_error, .set_res_error = c_set_err,
+	.cur_res_file = c_cur_res_file, .use_res_file = c_use_res_file, .res_load = c_res_load, .set_res_load = c_set_res_load,
+};
+
+void (*classic_glue_import(const char *name))(void)
+{
+	(void)name;
+	return NULL;
+}
+
+static void teardown(struct sc *s)
+{
+	if (failures != 0 && s->msg)
+		printf("  the run said: %s", s->msg);
+	free(s->msg);
+	classic_cfm68k_free(&s->app);
+	eng_release(s);
+	memset(s, 0, sizeof *s);
+	current = NULL;
+}
+
+static int setup(struct sc *s, const char *gen, const char *prebuilt)
+{
+	struct classic_host h = { &s->e.host, real_map, real_warn };
+	struct classic_options opt;
+
+	memset(s, 0, sizeof *s);
+	s->e.host.next = 0x00800000u;
+	app_fixture(&s->x, gen, prebuilt, BELOW_A5, BELOW_A5, 0, "rseg1_noimports.bin");
+	opt = (struct classic_options){ .model = CLASSIC_MODEL_68030, .app_name = "CFM68K", .refnum = 2, .res = &s->x.seam };
+	if (classic_build_image(&h, &opt, &s->e.img, &s->err) != CLASSIC_OK) {
+		printf("FAIL: build: %s\n", s->err.message);
+		failures++;
+		return 0;
+	}
+	classic_cfm68k_host_init(&s->a, &s->e.img, &h);
+	if (classic_cfm68k_load(&s->e.img, &s->x.seam, &s->a.host, &s->app, &s->err) != CLASSIC_OK) {
+		printf("FAIL: load: %s\n", s->err.message);
+		failures++;
+		return 0;
+	}
+	if (!real_map(&s->e.host, WORK_SIZE, &s->e.work, &s->e.w) || !real_map(&s->e.host, 0x1000, &s->block.host, &s->block.address)) {
+		printf("FAIL: no memory for the work region\n");
+		failures++;
+		return 0;
+	}
+	s->block.length = 0x1000;
+	cfm_init_block_fill(s->block.host, s->block.address, s->block.address, 0, "start");
+	s->l.model = CLASSIC_MODEL_68030;
+	s->l.kind = CLASSIC_KIND_CFM68K;
+	s->l.img = s->e.img;
+	s->l.seam = (struct classic_carbon){ .ctx = s, .new_ptr = pool_new_ptr };
+	pool_next = 0;
+	s->l.cfm68k = &s->app;
+	s->l.init_block = s->block;
+	s->l.env = (struct classic_glue_env){ .base = NULL, .lowmem = s->e.img.lowmem.address };
+	if (classic_lm_bind(&s->l.lm, s->e.img.lowmem.host, &s->err) != CLASSIC_OK) {
+		printf("FAIL: lm: %s\n", s->err.message);
+		failures++;
+		return 0;
+	}
+	classic_mirror_init(&s->l.mirror, &mock_carbon, &s->l.lm, &s->mem);
+	current = s;
+	return 1;
+}
+
+static int run(struct sc *s)
+{
+	struct classic_host h = { &s->e.host, real_map, real_warn };
+	FILE *f = open_memstream(&s->msg, &s->msglen);
+	int rc = classic_run(&s->l, &h, "app", f);
+
+	fclose(f);
+	return rc;
+}
+
+static int said(const struct sc *s, const char *what) { return s->msg != NULL && strstr(s->msg, what) != NULL; }
+static uint32_t code_base(const struct sc *s) { return s->app.fragment.section_address[0]; }
+
+static uint32_t tool_trap(struct sc *s, uint32_t number)
+{
+	struct classic_trapaddr_regs r = { number, GET_TOOL_TRAP, 0 };
+
+	return classic_trapaddr(&s->e.img, &r) == CLASSIC_TRAPADDR_OK ? r.a0 : 0xDEADBEEFu;
+}
+
+/* The fixture itself: init installs the patches, main runs its first four checks and then calls the import pointer that is 0. The run does not
+   return: the fault ends the process (call_routine_on, already reported), so it runs in a child whose exit handler writes what the engine's memory
+   holds to a pipe, after the message the run printed. */
+static struct sc child;
+static int child_fd;
+
+static void child_report(void)
+{
+	char line[200];
+	uint32_t a5 = child.e.img.a5;
+	int n = snprintf(line, sizeof line, "RESULT trap=%x base=%x xor=%x seg2=%x triple=%x triple2=%x main=%x\n", tool_trap(&child, TN_LOADSEG),
+		code_base(&child), rd32(&child, a5 + (uint32_t)G_R_XOR), rd32(&child, a5 + (uint32_t)G_R_SEG2), rd32(&child, a5 + (uint32_t)G_R_TRIPLE),
+		rd32(&child, a5 + (uint32_t)G_R_TRIPLE2), child.l.main_result);
+
+	if (write(child_fd, line, (size_t)n) < 0)
+		_exit(99);
+}
+
+static void fixture_runs(const char *gen, const char *prebuilt)
+{
+	char out[2048] = "";
+	int fds[2], status = 0;
+	unsigned trap = 0, base = 0, xor_ = 0, seg2 = 0, triple = 0, triple2 = 0, main_ = 1;
+	const char *p;
+	ssize_t n;
+	size_t len = 0;
+	pid_t pid;
+
+	if (pipe(fds) != 0)
+		return;
+	fflush(stdout);
+	pid = fork();
+	if (pid == 0) {
+		struct classic_host h = { &child.e.host, real_map, real_warn };
+		FILE *f;
+
+		close(fds[0]);
+		child_fd = fds[1];
+		if (!setup(&child, gen, prebuilt))
+			_exit(98);
+		f = fdopen(fds[1], "w");
+		setvbuf(f, NULL, _IONBF, 0);
+		atexit(child_report);
+		_exit(classic_run(&child.l, &h, "app", f));  /* not reached on a fault: exit() in the run runs child_report */
+	}
+	close(fds[1]);
+	while ((n = read(fds[0], out + len, sizeof out - 1 - len)) > 0)
+		len += (size_t)n;
+	close(fds[0]);
+	waitpid(pid, &status, 0);
+	out[len] = 0;
+	p = strstr(out, "RESULT ");
+	if (p)
+		sscanf(p, "RESULT trap=%x base=%x xor=%x seg2=%x triple=%x triple2=%x main=%x", &trap, &base, &xor_, &seg2, &triple, &triple2, &main_);
+	CHECK("the run ends loudly, with CLASSIC_EXIT_FAILURE", WIFEXITED(status) && WEXITSTATUS(status) == CLASSIC_EXIT_FAILURE && p != NULL);
+	CHECK("the init routine ran: _LoadSeg leads to the model's patch in the container's code section", base != 0 && trap == base + LOADSEG_PATCH_OFF);
+	CHECK("main was entered, not CODE 0's start (CODE 6): its first four checks ran, through the patched _LoadSeg and the vector",
+		xor_ == XOR_RESULT && seg2 == SEG2_RESULT && triple == TRIPLE_RESULT && triple2 == TRIPLE_RESULT2);
+	CHECK("then it called its import pointer, which is 0: the run says where it stopped", strstr(out, "LaunchCFMApp: app: memory fault") != NULL
+		&& strstr(out, "at pc 0x") != NULL);
+	if (failures)
+		printf("  the child said: %s", out);
+	CHECK("and main returned nothing", main_ == 0);
+}
+
+/* The init and main vectors replaced by two routines of the test, to see what each is given and what main returns */
+#define CELL_INIT_ARG 0
+#define CELL_MAIN_ARG 1
+static void hand_coded(const char *gen, const char *prebuilt)
+{
+	static struct sc s;
+	uint32_t a5, vec, code;
+
+	if (!setup(&s, gen, prebuilt))
+		return;
+	a5 = s.e.img.a5;
+	vec = s.e.img.world.address + s.e.img.world.length - 0x40;  /* two vectors of the data section: code address, A5 */
+	code = APP(&s);
+	/* init: the one argument at 4(SP) goes to cell 0, D0 = 0; main: D0 = 0x1234, the word above its return address (nothing was pushed) is left alone */
+	PUT(&s, code, 0x23EF, 0x0004, HI(CELL(&s, CELL_INIT_ARG)), LO(CELL(&s, CELL_INIT_ARG)), 0x7000, 0x4E75);
+	PUT(&s, code + 0x40, 0x203C, 0, 0x1234, 0x23EF, 0x0004, HI(CELL(&s, CELL_MAIN_ARG)), LO(CELL(&s, CELL_MAIN_ARG)), 0x4E75);
+	wr32(&s, vec, code);
+	wr32(&s, vec + 4, a5);
+	wr32(&s, vec + 8, code + 0x40);
+	wr32(&s, vec + 12, a5);
+	wr32(&s, CELL(&s, CELL_MAIN_ARG), 0xA5A5A5A5u);
+	s.app.fragment.entries.init.present = 1;
+	s.app.fragment.entries.init.address = vec;
+	s.app.fragment.entries.main.address = vec + 8;
+	s.app.fragment.entries.term.present = 0;
+	CHECK("the run ends with status 0", run(&s) == 0 && s.msglen == 0);
+	CHECK("init was given the address of the init block, not 0", rd32(&s, CELL(&s, CELL_INIT_ARG)) == s.block.address && s.block.address != 0);
+	CHECK("main's result is the launch's main_result", s.l.main_result == 0x1234);
+	CHECK("main was called with no argument pushed: what 4(SP) holds there is not an argument of the test's making",
+		rd32(&s, CELL(&s, CELL_MAIN_ARG)) != 0 && rd32(&s, CELL(&s, CELL_MAIN_ARG)) != s.block.address);
+	teardown(&s);
+}
+
+int main(int argc, char **argv)
+{
+	if (argc != 3) {
+		fprintf(stderr, "usage: check_cfm68k_start GENERATED_DIR PREBUILT_DIR\n");
+		return 2;
+	}
+	fixture_runs(argv[1], argv[2]);
+	hand_coded(argv[1], argv[2]);
+	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
+	return failures != 0;
+}

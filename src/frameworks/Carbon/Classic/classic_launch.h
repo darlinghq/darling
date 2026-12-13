@@ -65,7 +65,7 @@ struct classic_launch {
    run, CLASSIC_LAUNCH_NOT_CLASSIC, or CLASSIC_EXIT_FAILURE after a message on err ("LaunchCFMApp: <path>: <what>"). Warnings of the
    image builder (a SIZE without the 32-bit flag) go to err too. A classic application is a file with a resource fork that has CODE 0
    and either no cfrg 0 (kind CODE) or one whose fragments are all 68k (CFM-68K, kind CFM68K: its container is prepared here by
-   classic_cfm68k_load, with its initialization block; nothing starts it yet, task C5). A cfrg with a PowerPC fragment is the CFM path's; a file with no CODE 0
+   classic_cfm68k_load, with its initialization block; classic_run starts it at its init and main vectors). A cfrg with a PowerPC fragment is the CFM path's; a file with no CODE 0
    is not an application. */
 int classic_launch_prepare(struct classic_launch *l, const char *path, const struct cfm_file *file, const struct cfm_host *host,
 	FILE *err);
