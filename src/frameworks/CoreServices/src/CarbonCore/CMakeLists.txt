@@ -7,6 +7,7 @@ set(CarbonCore_SRCS
 	StringCompare.cpp
 	MacMemory.cpp
 	MacRecordHeap.c
+	MixedModeCallable.c
 	MacLocales.cpp
 	UnicodeUtilities.cpp
 	Script.cpp
