@@ -173,6 +173,16 @@ int classic_mm_import_find(const char *library, const char *symbol)
 	return -1;
 }
 
+int classic_mm_import_has_library(const char *library)
+{
+	int i;
+
+	for (i = 0; i < CLASSIC_MM_IMPORT_COUNT; i++)
+		if (strcmp(library, imports[i].library) == 0)
+			return 1;
+	return 0;
+}
+
 int classic_mm_import_find_symbol(const char *symbol)
 {
 	int i;

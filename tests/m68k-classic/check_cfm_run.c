@@ -242,6 +242,8 @@ static void check_library(void)
 	put_pstring(&s, SYM(&s), "sub3");
 	put_pstring(&s, SYM(&s) + 0x20, "geta5");
 	put_pstring(&s, LIB(&s), "NavigationLib");
+	put_pstring(&s, LIB(&s) + 0x20, "InterfaceLib");
+	put_pstring(&s, SYM(&s) + 0x10, "nosuch");
 	put_descriptor(&s, DESC(&s), C_3_LONGS_TO_LONG);
 	put_descriptor(&s, DESC2(&s), C_NONE_TO_LONG);
 	c = (struct code){ &s, APP(&s) };
@@ -254,11 +256,15 @@ static void check_library(void)
 		const struct arg gone[] = { { VAL, V(&s, SAVED) }, { IMM, SYM(&s) }, { PTR, V(&s, ADDR) }, { PTR, V(&s, CLS) } };
 		const struct arg table[] = { { IMM, LIB(&s) }, { IMM, M68K }, { IMM, CFM_LOAD_REFERENCE }, { PTR, V(&s, TID) }, { IMM, 0 }, { IMM, 0 } };
 		const struct arg ppc[] = { { IMM, LIB(&s) }, { IMM, PWPC }, { IMM, CFM_LOAD_REFERENCE }, { PTR, V(&s, TID) }, { IMM, 0 }, { IMM, 0 } };
+		const struct arg missing[] = { { VAL, V(&s, CID) }, { IMM, SYM(&s) + 0x10 }, { PTR, V(&s, ADDR) }, { PTR, V(&s, CLS) } };
+		const struct arg iface[] = { { IMM, LIB(&s) + 0x20 }, { IMM, M68K }, { IMM, CFM_LOAD_REFERENCE }, { PTR, V(&s, 18) }, { IMM, 0 }, { IMM, 0 } };
+		const struct arg iface_find[] = { { VAL, V(&s, 18) }, { IMM, SYM(&s) }, { PTR, V(&s, ADDR) }, { PTR, V(&s, CLS) } };
 		const struct arg geta5[] = { { VAL, V(&s, CID) }, { IMM, SYM(&s) + 0x20 }, { PTR, V(&s, ADDR) }, { PTR, V(&s, CLS) } };
 
 		cfm_call(&c, 3, get, 7, V(&s, R0));            /* GetMemFragment */
 		cfm_call(&c, 1, again, 6, V(&s, R0 + 1));      /* GetSharedLibrary of the same name, kFindCFrag */
 		cfm_call(&c, 5, find, 4, V(&s, R0 + 2));       /* FindSymbol sub3 */
+		cfm_call(&c, 5, missing, 4, V(&s, 17));        /* FindSymbol of a name the library does not export */
 		copy_long(&c, V(&s, ADDR), DESC(&s) + DESC_PROC);
 		call_descriptor(&c, DESC(&s), 10, 4, 2, RES);
 		cfm_call(&c, 5, geta5, 4, V(&s, R0 + 3));
@@ -270,6 +276,9 @@ static void check_library(void)
 		cfm_call(&c, 5, gone, 4, V(&s, R0 + 5));       /* FindSymbol of the closed ID */
 		cfm_call(&c, 1, table, 6, V(&s, R0 + 6));      /* GetSharedLibrary of a library of the table */
 		cfm_call(&c, 1, ppc, 6, V(&s, R0 + 7));        /* and for 'pwpc' */
+		cfm_call(&c, 1, iface, 6, V(&s, 19));          /* GetSharedLibrary of a library with import-table names */
+		cfm_call(&c, 5, iface_find, 4, V(&s, 20));     /* and FindSymbol of a name in it */
+		w16(&c, 0x23FC); w32(&c, 0x600D); w32(&c, V(&s, 21));   /* the program went on to its end */
 		finish(&c);
 	}
 	err = open_memstream(&msg, &msglen);
@@ -286,7 +295,12 @@ static void check_library(void)
 	CHECK("a descriptor over its vector runs it: (10 - 4) + (2 << 16)", rd_var(&s, RES) == 6u + (2u << 16));
 	CHECK("FindSymbol, then the closed ID: fragConnectionIDNotFound", (uint16_t)rd_var(&s, R0 + 5) == (uint16_t)CFM_FRAG_CONNECTION);
 	CHECK("CloseConnection of the library is noErr", rd_var(&s, R0 + 4) == 0);
-	CHECK("a library of the table connects for 'm68k'", rd_var(&s, R0 + 6) == 0 && rd_var(&s, TID) != 0);
+	CHECK("FindSymbol of a name the library does not export is cfragNoSymbolErr", (uint16_t)rd_var(&s, 17) == (uint16_t)CFM_FRAG_NO_SYMBOL);
+	CHECK("a library of the table that no stub could serve is fragLibNotFound, and the ID is not written (GUESS C94)",
+		(uint16_t)rd_var(&s, R0 + 6) == (uint16_t)CFM_FRAG_NO_LIBRARY && rd_var(&s, TID) == 0);
+	CHECK("a library with names in the import table connects, and FindSymbol of a name in it is cfragNoSymbolErr", rd_var(&s, 19) == 0
+		&& rd_var(&s, 18) != 0 && (uint16_t)rd_var(&s, 20) == (uint16_t)CFM_FRAG_NO_SYMBOL);
+	CHECK("the program went on past the failed calls", rd_var(&s, 21) == 0x600D);
 	CHECK("and is not found for 'pwpc': fragLibNotFound", (uint16_t)rd_var(&s, R0 + 7) == (uint16_t)CFM_FRAG_NO_LIBRARY);
 	data = rd_var(&s, ADDR) - FX68_V(FX68_GETA5);
 	CHECK("and so does geta5, which returns the A5 its vector names (MOVE.L (A1),A5 with A1 the vector + 4)", rd_var(&s, R0 + 3) == 0
