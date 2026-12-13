@@ -10,3 +10,7 @@
 - G1a draws only integer, non-antialiased shapes and a 5x7 ASCII bitmap font; antialiasing, gradients
   and real fonts wait for G1b (literal CoreGraphics). Drawing is clipped to the frame only (no clip regions);
   unsupported text bytes draw a solid 5x7 block.
+- FEX (x86_64 guests): an unaligned 8-byte store into a MAP_SHARED mapping, for example `*(uint64_t *)(m + 0x4c) = 1`,
+  raises a guest SIGBUS ("guest memory fault"), with or without a prior munmap. clang merges neighbouring 4-byte
+  header stores into such a store, so `set_frame` uses volatile 4-byte stores. Fix belongs in the FEX harness or
+  JIT; no failing guest is committed.
