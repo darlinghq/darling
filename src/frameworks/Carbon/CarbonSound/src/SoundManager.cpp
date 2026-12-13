@@ -131,10 +131,49 @@ std::shared_ptr<Channel> findChannel(SndChannelPtr chan)
 	return it == g_channels.end() ? nullptr : it->second;
 }
 
-// The buffer flags are written by the application's double-back routine on another thread, and read here.
+// The buffer flags are written by the application's double-back routine on another thread, and read here. A 68k application places its
+// buffers at any even address, and a read-modify-write of a long that is not aligned to 4 bytes is an alignment fault on PowerPC (lwarx), so
+// such a flags word is handled through its two aligned halves.
+static inline bool flagsAligned(const SndDoubleBuffer* buffer)
+{
+	return ((uintptr_t) &buffer->dbFlags & 3) == 0;
+}
+
+// the halves of the word, most significant first, in the order they have in memory
+static inline UInt16* flagsHigh(SndDoubleBuffer* buffer)
+{
+#ifdef __BIG_ENDIAN__
+	return (UInt16*) &buffer->dbFlags;
+#else
+	return (UInt16*) &buffer->dbFlags + 1;
+#endif
+}
+
+static inline UInt16* flagsLow(SndDoubleBuffer* buffer)
+{
+#ifdef __BIG_ENDIAN__
+	return (UInt16*) &buffer->dbFlags + 1;
+#else
+	return (UInt16*) &buffer->dbFlags;
+#endif
+}
+
 SInt32 loadFlags(SndDoubleBufferPtr buffer)
 {
-	return __atomic_load_n(&buffer->dbFlags, __ATOMIC_ACQUIRE);
+	if (flagsAligned(buffer))
+		return __atomic_load_n(&buffer->dbFlags, __ATOMIC_ACQUIRE);
+	UInt32 high = __atomic_load_n(flagsHigh(buffer), __ATOMIC_ACQUIRE);
+	UInt32 low = __atomic_load_n(flagsLow(buffer), __ATOMIC_ACQUIRE);
+	return (SInt32) (high << 16 | low);
+}
+
+// Clears the dbBufferReady bit (in the low half of the word)
+static inline void clearBufferReady(SndDoubleBufferPtr buffer)
+{
+	if (flagsAligned(buffer))
+		__atomic_and_fetch(&buffer->dbFlags, ~(SInt32) dbBufferReady, __ATOMIC_RELEASE);
+	else
+		__atomic_and_fetch(flagsLow(buffer), (UInt16) ~dbBufferReady, __ATOMIC_RELEASE);
 }
 
 // Plays the double-buffered sound into out; returns the frames produced. A buffer is played when the application has marked it ready; when
@@ -158,7 +197,7 @@ UInt32 renderDoubleBuffering(Channel* ch, float* out, UInt32 frames)
 		if (total <= 0 || at >= (size_t) total)
 		{
 			// Played: the buffer is the application's again.
-			__atomic_and_fetch(&buffer->dbFlags, ~(SInt32) dbBufferReady, __ATOMIC_RELEASE);
+			clearBufferReady(buffer);
 			if (flags & dbLastBuffer)
 			{
 				ch->doubleBuffering.reset();
