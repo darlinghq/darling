@@ -15,12 +15,16 @@ struct classic_cfm68k_adapter {
 	const struct classic_image *img;
 	const struct classic_host *ch;
 	struct classic_error map_err;  /* why the last map failed: classic_map's message, which cfm_error quotes */
+	uint8_t *tvect_host;           /* the page the imports' transition vectors are carved from, and what is left of it */
+	uint32_t tvect_address, tvect_left;
 };
 
 /* Fills a: runs_m68k set; map is classic_map (page aligned, at or above the low-memory block, ending below img->address_limit,
    so a 24-bit image gets regions below 16 MiB); protect succeeds and does nothing (guest memory is not host-protected under
-   the 68k engine, GUESS C73); flush does nothing (the engine decodes every instruction as it runs); everything else NULL, in
-   particular m68k_stub, so a container that imports is still refused (CFM_ERR_M68K_IMPORTS) until the 68k import stubs of C5.
+   the 68k engine, GUESS C73); flush does nothing (the engine decodes every instruction as it runs); alloc_tvect carves the transition
+   vectors of imports out of a page it maps; open_library succeeds and lookup finds nothing; m68k_stub answers the three Mixed Mode imports (NewRoutineDescriptor, DisposeRoutineDescriptor
+   and CallUniversalProc, from InterfaceLib) with the image's import stubs and m68k_mixedmode is set, so any other import is still refused
+   by name (CFM_MISS_MARSHAL) until the import stubs of C5; everything else NULL.
    The regions it maps are not tracked by classic_image_free: they live until the process exits, as the launcher runs one
    application per process. */
 void classic_cfm68k_host_init(struct classic_cfm68k_adapter *a, const struct classic_image *img, const struct classic_host *ch);

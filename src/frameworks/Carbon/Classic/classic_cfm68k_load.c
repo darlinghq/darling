@@ -20,6 +20,50 @@ static int adapter_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *add
 	return 1;
 }
 
+/* The libraries an import names are InterfaceLib's images, which the application's own process has no use for: m68k_stub stands for them, so
+   there is nothing to open, and a symbol that is not a bridged routine is not found */
+static int adapter_open_library(void *ctx, const char *path)
+{
+	(void)ctx; (void)path;
+	return 1;
+}
+
+static int adapter_lookup(void *ctx, const char *path, const char *name, uint32_t *address)
+{
+	(void)ctx; (void)path; (void)name; (void)address;
+	return 0;
+}
+
+static int adapter_alloc_tvect(void *ctx, uint8_t **host, uint32_t *address)
+{
+	struct classic_cfm68k_adapter *a = ctx;
+
+	if (a->tvect_left < 8 && !adapter_map(ctx, CFM_PAGE_SIZE, &a->tvect_host, &a->tvect_address))
+		return 0;
+	if (a->tvect_left < 8)
+		a->tvect_left = CFM_PAGE_SIZE;
+	*host = a->tvect_host;
+	*address = a->tvect_address;
+	a->tvect_host += 8;
+	a->tvect_address += 8;
+	a->tvect_left -= 8;
+	return 1;
+}
+
+/* The three Mixed Mode routines are served by the run loop through the image's import stubs; every other import has no stub yet */
+static enum cfm_m68k_stub_status adapter_m68k_stub(void *ctx, const char *library, const char *symbol, uint32_t target,
+	const struct cfm_bridge_routine *routine, uint32_t *stub)
+{
+	const struct classic_cfm68k_adapter *a = ctx;
+	int which = classic_mm_import_find(library, symbol);
+
+	(void)target; (void)routine;
+	if (which < 0)
+		return CFM_M68K_STUB_UNKNOWN;
+	*stub = classic_stub_address(a->img, a->img->import_first + (uint32_t)which);
+	return CFM_M68K_STUB_OK;
+}
+
 static const char *adapter_map_failure(void *ctx)
 {
 	struct classic_cfm68k_adapter *a = ctx;
@@ -49,6 +93,11 @@ void classic_cfm68k_host_init(struct classic_cfm68k_adapter *a, const struct cla
 	a->host.protect = adapter_protect;
 	a->host.flush = adapter_flush;
 	a->host.map_failure = adapter_map_failure;
+	a->host.open_library = adapter_open_library;
+	a->host.lookup = adapter_lookup;
+	a->host.alloc_tvect = adapter_alloc_tvect;
+	a->host.m68k_stub = adapter_m68k_stub;
+	a->host.m68k_mixedmode = 1;
 }
 
 #define VECTOR_BYTES 12u  /* an application transition vector: code, A5, third word (RT Figure 9-3) */

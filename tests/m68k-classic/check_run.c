@@ -694,6 +694,156 @@ static void check_track_nested(enum classic_model model, const char *label)
 	teardown(&s);
 }
 
+/* C6-6: the three Mixed Mode routines that a CFM-68K program imports by name, served at their import stubs. The caller is hand-encoded 68k code
+   that JSRs to the stub as the fixture's main does through its import vector (seg1.s): D4 is SP before the pushes, D5 SP right after the call
+   returns, D3 the result; OUT, OUT+4 and OUT+8 hold D3, D4 and D5. NewRoutineDescriptor allocates through the seam, here a bump allocator in POOL. */
+#define POOL(s) (REGS(s) + 0x3000)
+static uint32_t pool_next;
+
+static void *pool_new_ptr(void *ctx, int32_t size, int clear)
+{
+	uint32_t at = pool_next;
+
+	(void)clear;
+	pool_next += ((uint32_t)size + 3u) & ~3u;
+	memset((void *)(uintptr_t)(POOL((struct sc *)ctx) + at), 0, (size_t)size);
+	return (void *)(uintptr_t)(POOL((struct sc *)ctx) + at);
+}
+
+static uint32_t import_stub(const struct sc *s, enum classic_mm_import which)
+{
+	return classic_stub_address(&s->e.img, s->e.img.import_first + (uint32_t)which);
+}
+
+static int import_setup(struct sc *s, enum classic_model model, const char *label)
+{
+	if (!setup(s, model))
+		return 0;
+	world_ready(s, label);
+	pool_next = 0;
+	s->l.seam = (struct classic_carbon){ .ctx = s, .new_ptr = pool_new_ptr };
+	put_callee(s);
+	wr32(s, VEC(s), CALLEE(s));
+	wr32(s, VEC(s) + 4, WORLD_A5(s));
+	return 1;
+}
+
+/* emits the words at at and moves at past them */
+#define EMIT(s, at, ...) do { const uint16_t e_[] = { __VA_ARGS__ }; PUT(s, at, __VA_ARGS__); at += sizeof e_; } while (0)
+
+/* the tail every caller ends with: OUT = D3, OUT+4 = D4, OUT+8 = D5; RTS */
+static void put_tail(struct sc *s, uint32_t at)
+{
+	EMIT(s, at, 0x23C3, HI(OUT(s)), LO(OUT(s)), 0x23C4, HI(OUT(s) + 4), LO(OUT(s) + 4), 0x23C5, HI(OUT(s) + 8), LO(OUT(s) + 8), 0x4E75);
+}
+
+/* CallUniversalProc(upp, procInfo, arg1, 2) with A5 cleared across the call: the caller pops its four longs, the result is in D0 */
+static void put_cup_caller(struct sc *s, uint32_t upp, uint32_t proc_info, uint32_t arg1)
+{
+	uint32_t at = APP(s);
+	const uint32_t stub = import_stub(s, CLASSIC_MM_CALL_UNIVERSAL_PROC);
+
+	EMIT(s, at, 0x280F, 0x2F3C, 0, 2, 0x2F3C, HI(arg1), LO(arg1), 0x2F3C, HI(proc_info), LO(proc_info), 0x2F3C, HI(upp), LO(upp), 0x9BCD,
+		0x4EB9, HI(stub), LO(stub), 0x2A0F, 0x4FEF, 0x0010, 0x2600);  /* D5 = SP after the call; LEA 16(A7),A7; MOVE.L D0,D3 */
+	put_tail(s, at);
+}
+
+/* NewRoutineDescriptor(proc, procInfo, isa): the Pascal frame, the result space first, then proc, procInfo and the isa word; D3 = the result */
+static void put_new_caller(struct sc *s, uint32_t proc, uint32_t proc_info, uint16_t isa)
+{
+	uint32_t at = APP(s);
+	const uint32_t stub = import_stub(s, CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR);
+
+	/* the isa is a byte: MOVE.B #isa,-(A7) drops SP by 2 and writes the first byte of the slot, so the low byte is what was there; a word of
+	   A5A5 is pushed and dropped first, so that it is stale data and the callee must not read it */
+	EMIT(s, at, 0x280F, 0x42A7, 0x2F3C, HI(proc), LO(proc), 0x2F3C, HI(proc_info), LO(proc_info), 0x3F3C, 0xA5A5, 0x548F, 0x1F3C, isa,
+		0x4EB9, HI(stub), LO(stub), 0x2A0F, 0x261F);  /* D5 = SP after the call: the result space is still pushed; MOVE.L (A7)+,D3 */
+	put_tail(s, at);
+}
+
+static void check_mm_imports(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[200];
+	uint32_t made;
+
+	/* CallUniversalProc of a descriptor of a CFM-68K vector, A5 cleared: the callee loads its own from the vector, gets A1 = vector + 4 and its
+	   two parameters as C longs, and returns the sum in D0; CallUniversalProc takes only the return address off, the caller the four longs */
+	if (import_setup(&s, model, label)) {
+		put_descriptor(&s, DESC(&s), C_LONGS_TO_LONG, VEC(&s));
+		put_cup_caller(&s, DESC(&s), C_LONGS_TO_LONG, 1);
+		snprintf(what, sizeof what, "%s: CallUniversalProc runs a CFM-68K routine, which sets its own A5 from the vector", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0 && rd32(&s, WORLD_A5(&s) + 4) == WORLD_A5(&s)
+			&& rd32(&s, WORLD_A5(&s) + 8) == VEC(&s) + 4);
+		snprintf(what, sizeof what, "%s: it gets the parameters first nearest and the result comes back in D0", label);
+		CHECK(what, rd32(&s, WORLD_A5(&s) + 12) == 1 && rd32(&s, WORLD_A5(&s) + 16) == 2 && rd32(&s, OUT(&s)) == 3);
+		snprintf(what, sizeof what, "%s: CallUniversalProc leaves its parameters to the caller (variadic): SP is 16 below after the call, balanced after the pop", label);
+		CHECK(what, rd32(&s, OUT(&s) + 8) == rd32(&s, OUT(&s) + 4) - 16);
+	}
+	teardown(&s);
+
+	/* a routine of another convention than C: the caller's longs become the routine's own frame (a Pascal word to word routine) */
+	if (import_setup(&s, model, label)) {
+		PUT(&s, CB_B(&s), 0x7800, 0x302F, 0x0004, 0x5240, 0x3F40, 0x0006, 0x4E75);  /* result = parameter + 1 */
+		put_cup_caller(&s, CB_B(&s), WORD_TO_WORD, 41);
+		snprintf(what, sizeof what, "%s: CallUniversalProc of a bare 68k pointer calls it with the frame its procInfo names", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && rd32(&s, OUT(&s)) == 42 && rd32(&s, OUT(&s) + 8) == rd32(&s, OUT(&s) + 4) - 16);
+	}
+	teardown(&s);
+
+	if (import_setup(&s, model, label)) {
+		put_new_caller(&s, VEC(&s), C_LONGS_TO_LONG, 0);
+		snprintf(what, sizeof what, "%s: NewRoutineDescriptor returns a descriptor of the vector and pops its parameters", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0 && (made = rd32(&s, OUT(&s))) != 0 && rd32(&s, made) == 0xAAFE0700
+			&& rd32(&s, made + 12) == C_LONGS_TO_LONG && rd32(&s, made + 20) == VEC(&s) && rd32(&s, OUT(&s) + 8) == rd32(&s, OUT(&s) + 4) - 4);
+	}
+	teardown(&s);
+
+	if (import_setup(&s, model, label)) {
+		uint32_t at = APP(&s);
+
+		/* made = NewRoutineDescriptor(VEC, C_LONGS_TO_LONG, 0); then CallUniversalProc(made, C_LONGS_TO_LONG, 1, 2): the app's own round trip */
+		const uint32_t nrd = import_stub(&s, CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR), cup = import_stub(&s, CLASSIC_MM_CALL_UNIVERSAL_PROC);
+
+		EMIT(&s, at, 0x42A7, 0x2F3C, HI(VEC(&s)), LO(VEC(&s)), 0x2F3C, 0, C_LONGS_TO_LONG, 0x3F3C, 0xA5A5, 0x548F, 0x1F3C, 0, 0x4EB9, HI(nrd), LO(nrd),
+			0x261F, 0x280F,  /* MOVE.L (A7)+,D3; MOVE.L A7,D4 */
+			0x2F3C, 0, 2, 0x2F3C, 0, 1, 0x2F3C, 0, C_LONGS_TO_LONG, 0x2F03, 0x9BCD,  /* the longs, then the descriptor (D3) */
+			0x4EB9, HI(cup), LO(cup), 0x2A0F, 0x4FEF, 0x0010, 0x2600);
+		put_tail(&s, at);
+		snprintf(what, sizeof what, "%s: a descriptor that NewRoutineDescriptor made is called through CallUniversalProc: the callee ran with its own A5 and gave 3", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && rd32(&s, OUT(&s)) == 3 && rd32(&s, WORLD_A5(&s) + 4) == WORLD_A5(&s)
+			&& rd32(&s, WORLD_A5(&s) + 8) == VEC(&s) + 4);
+	}
+	teardown(&s);
+
+	if (import_setup(&s, model, label)) {
+		put_new_caller(&s, 0, 0xF, 99);
+		snprintf(what, sizeof what, "%s: NewRoutineDescriptor of NULL returns NULL before the procInfo or the ISA is looked at", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && rd32(&s, OUT(&s)) == 0 && pool_next == 0);
+	}
+	teardown(&s);
+
+	if (import_setup(&s, model, label)) {
+		put_new_caller(&s, VEC(&s), C_LONGS_TO_LONG, 1);
+		snprintf(what, sizeof what, "%s: NewRoutineDescriptor of a PowerPC routine ends the run, saying so", label);
+		CHECK(what, run_at(&s, APP(&s)) != 0 && said(&s, "NewRoutineDescriptor") && said(&s, "PowerPC"));
+	}
+	teardown(&s);
+
+	if (import_setup(&s, model, label)) {
+		uint32_t at = APP(&s);
+
+		/* DisposeRoutineDescriptor(upp): a Pascal procedure, which pops its one parameter and leaves nothing */
+		const uint32_t dispose = import_stub(&s, CLASSIC_MM_DISPOSE_ROUTINE_DESCRIPTOR);
+
+		EMIT(&s, at, 0x280F, 0x2F3C, HI(DESC(&s)), LO(DESC(&s)), 0x4EB9, HI(dispose), LO(dispose), 0x2A0F, 0x7600);  /* D5 = SP after the call; MOVEQ #0,D3 */
+		put_tail(&s, at);
+		snprintf(what, sizeof what, "%s: DisposeRoutineDescriptor returns with its parameter popped and nothing freed", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0 && rd32(&s, OUT(&s) + 8) == rd32(&s, OUT(&s) + 4));
+	}
+	teardown(&s);
+}
+
 int main(void)
 {
 	check_model(CLASSIC_MODEL_68000, "68000");
@@ -706,6 +856,8 @@ int main(void)
 	check_modal_filter(CLASSIC_MODEL_68030, "68030");
 	check_track_nested(CLASSIC_MODEL_68000, "68000");
 	check_track_nested(CLASSIC_MODEL_68030, "68030");
+	check_mm_imports(CLASSIC_MODEL_68000, "68000");
+	check_mm_imports(CLASSIC_MODEL_68030, "68030");
 	if (failures)
 		printf("FAIL: %d of %d checks\n", failures, checks);
 	return failures != 0;

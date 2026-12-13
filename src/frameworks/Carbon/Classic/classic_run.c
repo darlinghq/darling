@@ -60,6 +60,7 @@ struct run {
 	volatile int waiting;   /* threads that wait for the lock to run a routine */
 	pthread_key_t key;      /* a foreign thread's tstate */
 	struct tstate *free_states;
+	struct classic_mm_pool descriptors;  /* what NewRoutineDescriptor made, for a CFM-68K program */
 };
 
 static uint32_t engine_model(enum classic_model m)
@@ -279,6 +280,7 @@ static int serve_strings(struct run *r, struct tstate *t, const struct classic_s
 }
 
 static int serve_modeswitch(struct run *r, struct tstate *t);
+static int serve_mm_import(struct run *r, struct tstate *t, const struct classic_stub *st);
 
 /* 1 when the stub was served, 0 when nothing serves it (reported by the caller), -1 for an exit, -2 for a failure already reported */
 static int serve_native(struct run *r, struct tstate *t, uint32_t n)
@@ -303,6 +305,8 @@ static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 	case CLASSIC_NATIVE_UNHANDLED:
 		break;
 	}
+	if (st->kind == CLASSIC_STUB_IMPORT)
+		return serve_mm_import(r, t, st);
 	if (st->kind != CLASSIC_STUB_TOOLBOX && st->kind != CLASSIC_STUB_OS)
 		return 0;
 	if (st->kind == CLASSIC_STUB_TOOLBOX && st->word == CFM_RD_TRAP_WORD)
@@ -787,6 +791,59 @@ static int serve_modeswitch(struct run *r, struct tstate *t)
 	return 1;
 }
 
+static int descriptor_alloc(void *ctx, uint32_t size, uint8_t **host, uint32_t *guest)
+{
+	struct run *r = ctx;
+	void *p = r->l->seam.new_ptr(r->l->seam.ctx, (int32_t)size, 1);
+
+	if (p == NULL)
+		return 0;
+	*host = p;
+	*guest = (uint32_t)(uintptr_t)p;  /* a guest address is a host address */
+	return 1;
+}
+
+_Static_assert(CLASSIC_IMPORT_STUBS == CLASSIC_MM_IMPORT_COUNT, "an import stub for each Mixed Mode import");
+
+/* NewRoutineDescriptor, DisposeRoutineDescriptor and CallUniversalProc, which a CFM-68K program calls through the vectors of its imports
+   (plan task C6-6): entered by a JSR, so the stack holds the return address and then the parameters. The result of the Pascal ones goes in
+   the caller's result space and the callee pops its parameters; CallUniversalProc leaves them to its caller and returns in D0 (GUESS C91). */
+static int serve_mm_import(struct run *r, struct tstate *t, const struct classic_stub *st)
+{
+	const struct classic_glue_env *env = &r->l->env;
+	struct classic_regs *regs = (struct classic_regs *)t->regs;
+	const struct classic_mm_mem mem = { r, descriptor_alloc };
+	struct classic_mm_import_call c;
+	enum classic_mm_status status;
+	const char *why = NULL;
+	uint32_t sp = cg_a(regs, 7), result = 0;
+
+	if ((status = classic_mm_import_args(guest_read, (void *)env, st->index, sp, &c)) != CLASSIC_MM_OK) {
+		fprintf(r->err, "LaunchCFMApp: %s: %s: %s\n", r->path, classic_mm_import_name(st->index), classic_mm_message(status));
+		return -2;
+	}
+	switch (st->index) {
+	case CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR:
+		if ((status = classic_mm_new_descriptor(&r->descriptors, &mem, c.a.args[0], c.a.args[1], c.a.args[2], &result)) == CLASSIC_MM_OK)
+			put_sized(env, c.a.result_at, 4, result);
+		else
+			why = classic_mm_message(status);
+		break;
+	case CLASSIC_MM_DISPOSE_ROUTINE_DESCRIPTOR:  /* nothing is freed: every descriptor lives to the end of the program, as on the PowerPC side (GUESS U2) */
+		break;
+	default:
+		why = call_routine_on(r, t, c.upp, c.proc_info, c.a.args, NULL, 0, &result);
+		cg_set_d(regs, 0, result);
+	}
+	if (why != NULL) {
+		fprintf(r->err, "LaunchCFMApp: %s: %s: %s\n", r->path, classic_mm_import_name(st->index), why);
+		return -2;
+	}
+	classic_put32((uint8_t *)&regs->pc, classic_get32(cg_host(env, sp)));
+	cg_set_a(regs, 7, sp + 4 + c.a.pop);
+	return 1;
+}
+
 /* The routine of a Toolbox function that a thread calls back: on the engine's thread (nested in the trap it is serving) or on another thread (a
    Sound Manager completion or double-back routine), which waits until the engine's thread is not running 68k code and then runs the routine on
    a stack of its own. Only one thread runs 68k code at a time. */
@@ -882,5 +939,6 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	l->env.host_leave = NULL;
 	l->env.host_enter = NULL;
 	m68k_destroy(r.ctx);
+	classic_mm_pool_free(&r.descriptors);
 	return status;
 }

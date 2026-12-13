@@ -150,12 +150,17 @@ static int resolve_m68k_stub(struct cfm_resolve *r, const struct pef_import_libr
 	return 0;
 }
 
+static int is_mixed_mode_routine(const char *name)
+{
+	return strcmp(name, "NewRoutineDescriptor") == 0 || strcmp(name, "DisposeRoutineDescriptor") == 0
+		|| strcmp(name, "CallUniversalProc") == 0;
+}
+
 static int is_mixed_mode_or_upp_ctor(const char *name)
 {
 	size_t len;
 
-	if (strcmp(name, "NewRoutineDescriptor") == 0 || strcmp(name, "DisposeRoutineDescriptor") == 0
-		|| strcmp(name, "CallUniversalProc") == 0)
+	if (is_mixed_mode_routine(name))
 		return 1;
 	len = strlen(name);
 	return len >= 7 && strncmp(name, "New", 3) == 0 && strcmp(name + len - 3, "UPP") == 0;
@@ -167,6 +172,8 @@ static int check_m68k_callbacks(struct cfm_resolve *r, const struct pef_import_l
 	unsigned param;
 	const struct cfm_adapter *a;
 
+	if (r->host->m68k_mixedmode && is_mixed_mode_routine(sym->name))
+		return 1;
 	if (is_mixed_mode_or_upp_ctor(sym->name)) {
 		if (!sym->weak) {
 			miss(r, CFM_MISS_CALLBACK, lib, sym);

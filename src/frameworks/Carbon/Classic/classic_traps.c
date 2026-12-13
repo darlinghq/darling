@@ -113,6 +113,8 @@ enum classic_status classic_build_traps(const struct classic_host *host, enum cl
 	for (i = 0; i < CLASSIC_OS_SLOTS + CLASSIC_TOOLBOX_SLOTS; i++)
 		if (slots[i].rank >= 1)
 			slots[i].stub = n++;
+	img->import_first = n;
+	n += CLASSIC_IMPORT_STUBS;
 	img->nstubs = n;
 	img->stubs = calloc(n, sizeof *img->stubs);
 	if (!img->stubs) {
@@ -132,6 +134,10 @@ enum classic_status classic_build_traps(const struct classic_host *host, enum cl
 	memcpy(img->support.host + CLASSIC_IDENT_OFFSET, CLASSIC_IDENT_TEXT, sizeof CLASSIC_IDENT_TEXT);
 
 	img->stubs[0].kind = CLASSIC_STUB_RETURN;
+	for (id = 0; id < CLASSIC_IMPORT_STUBS; id++) {
+		img->stubs[img->import_first + id].kind = CLASSIC_STUB_IMPORT;
+		img->stubs[img->import_first + id].index = (uint16_t)id;
+	}
 	for (id = 1; id <= CLASSIC_VECTORS; id++) {
 		img->stubs[id].kind = CLASSIC_STUB_VECTOR;
 		img->stubs[id].index = (uint16_t)(id - 1);

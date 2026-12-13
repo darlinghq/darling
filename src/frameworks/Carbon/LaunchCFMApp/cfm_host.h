@@ -98,6 +98,9 @@ struct cfm_host {
 	   imports (m68k-classic C4). */
 	enum cfm_m68k_stub_status (*m68k_stub)(void *ctx, const char *library, const char *symbol,
 		uint32_t target_address, const struct cfm_bridge_routine *routine, uint32_t *stub_address);
+	/* Nonzero when m68k_stub serves NewRoutineDescriptor, DisposeRoutineDescriptor and CallUniversalProc itself (the classic image does,
+	   m68k-classic C6-6): cfm_resolve passes those three on to it instead of refusing them as callbacks. The cfm_m68k host leaves it 0. */
+	int m68k_mixedmode;
 	/* Context and entry point for CFM-68K calls on single- or dual-architecture hosts (m68k-classic C4). */
 	void *m68k_ctx;
 	uint32_t (*m68k_call)(void *ctx, uint32_t tvect, uint32_t arg);

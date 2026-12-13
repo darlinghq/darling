@@ -53,6 +53,10 @@ int main(void)
 	CHECK("stub 0 returns", img.stubs[0].kind == CLASSIC_STUB_RETURN);
 	CHECK("vectors 0 and 1, the reset stack pointer and program counter, read as zero, the null link of an empty queue",
 		classic_get32(classic_image_at(&img, 0, 4)) == 0 && classic_get32(classic_image_at(&img, 4, 4)) == 0);
+	CHECK("the three import stubs of Mixed Mode follow the trap stubs, in the order of enum classic_mm_import", img.import_first + CLASSIC_IMPORT_STUBS == img.nstubs
+		&& img.stubs[img.import_first].kind == CLASSIC_STUB_IMPORT && img.stubs[img.import_first].index == 0
+		&& img.stubs[img.import_first + 2].kind == CLASSIC_STUB_IMPORT && img.stubs[img.import_first + 2].index == 2
+		&& img.stubs[img.import_first - 1].kind != CLASSIC_STUB_IMPORT);
 	for (i = 2; i < CLASSIC_VECTORS; i++) {
 		const struct classic_stub *s = stub_of(&img, classic_get32(classic_image_at(&img, 4 * i, 4)));
 
