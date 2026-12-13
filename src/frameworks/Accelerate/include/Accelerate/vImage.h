@@ -198,6 +198,11 @@ vImage_Error vImageConvert_AnyToAny(const vImageConverterRef converter, const vI
 
 // ---- pixel format conversion, filtering and scaling of 8-bit ARGB images and planes
 
+vImage_Error vImageSelectChannels_ARGB8888(const vImage_Buffer *newSrc, const vImage_Buffer *origSrc,
+                                           const vImage_Buffer *dest, uint8_t copyMask, vImage_Flags flags);
+vImage_Error vImagePremultipliedAlphaBlend_BGRA8888(const vImage_Buffer *srcTop, const vImage_Buffer *srcBottom,
+                                                    const vImage_Buffer *dest, vImage_Flags flags);
+
 vImage_Error vImageBoxConvolve_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, vImagePixelCount srcOffsetToROI_X,
                                         vImagePixelCount srcOffsetToROI_Y, uint32_t kernel_height, uint32_t kernel_width,
                                         const uint8_t *backgroundColor, vImage_Flags flags);
