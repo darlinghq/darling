@@ -350,7 +350,7 @@ add_test(NAME classic_mm COMMAND test_classic_mm)
 add_library(classic_cfm STATIC classic_cfm.c)
 target_include_directories(classic_cfm PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CLASSIC_CFM_DIR})
 target_compile_options(classic_cfm PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
-target_link_libraries(classic_cfm PUBLIC classic_glue ${CLASSIC_CFM_LIB})
+target_link_libraries(classic_cfm PUBLIC classic_glue classic_cfm68k_load ${CLASSIC_CFM_LIB})
 
 add_executable(test_classic_cfm ${CLASSIC_TESTS}/check_cfm.c)
 add_dependencies(test_classic_cfm classic_gen_tables)

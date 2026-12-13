@@ -15,6 +15,7 @@
 #include <stdint.h>
 
 #include "classic_glue.h"
+#include "classic_mm.h"
 #include "../LaunchCFMApp/cfm_fragments.h"
 
 enum { CLASSIC_CFM_MAX_SELECTOR = 7 };
@@ -29,10 +30,18 @@ struct classic_cfm {
 	struct classic_cfm_id *ids;
 	size_t count, capacity;
 	uint32_t last_id;   /* the ConnectionIDs come from this counter and are never reused (GUESS C93) */
+	cfm_rd_read read;   /* guest memory, for the A5 word of a vector */
+	void *read_ctx;
+	char load_error[200];   /* why the last load that the hook refused was refused */
 };
 
-/* Nonzero on success. host must stay valid until classic_cfm_destroy. */
-int classic_cfm_init(struct classic_cfm *c, const struct cfm_host *host);
+/* Nonzero on success. host must stay valid until classic_cfm_destroy. read reads guest memory (the sections the host maps).
+   The table's hooks are set here (GUESS C98): when a fragment is loaded, before its initialization routine runs, the section that holds
+   each of its transition vectors (every exported one, and its main, init and term) is registered with Mixed Mode as a world whose A5 is
+   the vector's second long, so that a descriptor over a vector is entered as a CFM-68K routine; they are unregistered when the last
+   use is closed, after the termination routine. A load whose vectors disagree about a section's A5, whose vector code is not in
+   another section, or that does not fit the registry is refused (fragNoMem) with load_error set. */
+int classic_cfm_init(struct classic_cfm *c, const struct cfm_host *host, cfm_rd_read read, void *read_ctx);
 void classic_cfm_destroy(struct classic_cfm *c);
 
 /* The routine of a selector (1 to CLASSIC_CFM_MAX_SELECTOR) and the number of 4-byte parameters of its frame; NULL and 0 for any other */

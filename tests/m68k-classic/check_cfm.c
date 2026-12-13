@@ -5,6 +5,7 @@
 
 #include "classic_cfm.h"
 #include "fixture_m68k.h"
+#include <pef/pef.h>
 /* the generated table is a build product, which the pre-commit syntax check does not have: the build defines this */
 #ifdef CLASSIC_CFM_DRIFT
 #include "classic_traps.h"
@@ -31,7 +32,7 @@ static int fake_open(void *ctx, const char *path)
 	return 1;
 }
 
-#define REGIONS 16
+#define REGIONS 64
 #define REGION_AT 0x10000000u
 
 /* the regions of the host's map: real memory at fake guest addresses, so a symbol's address can be read back */
@@ -71,6 +72,95 @@ static uint32_t read_guest32(uint32_t address)
 	return 0;
 }
 
+/* guest memory as the 68k sees it: the sections the fake host mapped, else the flat memory */
+static int guest_read(void *ctx, uint32_t addr, unsigned size, uint32_t *value)
+{
+	unsigned i;
+	uint32_t v = 0, k;
+
+	(void)ctx;
+	for (i = 0; i < region_count; i++)
+		if (addr >= regions[i].at && addr - regions[i].at + size <= regions[i].length) {
+			for (k = 0; k < size; k++)
+				v = v << 8 | regions[i].host[addr - regions[i].at + k];
+			*value = v;
+			return 1;
+		}
+	if (addr + size > MEM_SIZE)
+		return 0;
+	for (k = 0; k < size; k++)
+		v = v << 8 | mem[addr + k];
+	*value = v;
+	return 1;
+}
+
+#define DESC_AT 0x11000u
+
+/* a RoutineDescriptor of one 68k record whose procDescriptor is proc (the layout of check_mm.c), and what the resolver makes of it */
+static enum classic_mm_status resolve_over(uint32_t proc, struct classic_mm_target *t)
+{
+	memset(mem + DESC_AT, 0, 32);
+	classic_put16(mem + DESC_AT, 0xAAFE);
+	mem[DESC_AT + 2] = 7;
+	classic_put32(mem + DESC_AT + 12, 1);        /* procInfo: C convention, no parameters */
+	classic_put32(mem + DESC_AT + 12 + 8, proc);
+	return classic_mm_resolve(guest_read, NULL, 0, DESC_AT, t);
+}
+
+static int resolves_as_vector(uint32_t vector)
+{
+	struct classic_mm_target t;
+
+	return resolve_over(vector, &t) == CLASSIC_MM_OK && t.cframe == 1 && t.a1 == vector + 4;
+}
+
+static int resolves_as_code(uint32_t address)
+{
+	struct classic_mm_target t;
+
+	return resolve_over(address, &t) == CLASSIC_MM_OK && t.cframe == 0 && t.pc == address;
+}
+
+/* what the fake host's call of an initialization or termination routine saw: the routine's own vector resolved as a vector or not */
+static struct {
+	unsigned n;
+	struct { uint32_t tvect, arg; int as_vector; } c[8];
+} calls;
+static uint32_t init_result;
+static struct classic_cfm *the_cfm;
+static uint32_t term_probe_id;   /* when set, a term routine's call also runs FindSymbol "sub3" through this ID, at its own frame */
+static int term_probe_result = 0x7FFF;
+
+#define PROBE_SP 0x19000u
+#define PROBE_NAME 0x19100u
+
+static uint32_t host_call(void *ctx, uint32_t tvect, uint32_t arg)
+{
+	(void)ctx;
+	if (calls.n < 8) {
+		calls.c[calls.n].tvect = tvect;
+		calls.c[calls.n].arg = arg;
+		calls.c[calls.n].as_vector = resolves_as_vector(tvect);
+	}
+	calls.n++;
+	if (arg == 0 && term_probe_id != 0) {
+		uint32_t pop;
+		char why[64];
+
+		classic_put32(mem + PROBE_SP, 0);
+		classic_put16(mem + PROBE_SP + 4, 5);
+		classic_put32(mem + PROBE_SP + 6, 0);          /* *class */
+		classic_put32(mem + PROBE_SP + 10, 0);         /* *address */
+		classic_put32(mem + PROBE_SP + 14, PROBE_NAME);
+		classic_put32(mem + PROBE_SP + 18, term_probe_id);
+		mem[PROBE_NAME] = 4;
+		memcpy(mem + PROBE_NAME + 1, "sub3", 4);
+		term_probe_result = classic_cfm_serve(the_cfm, &env, PROBE_SP, &pop, why, sizeof why)
+			? (int16_t)classic_get16(mem + PROBE_SP + 22) : 0x10000;
+	}
+	return arg != 0 ? init_result : 0;
+}
+
 static int fake_lookup(void *ctx, const char *path, const char *name, uint32_t *address)
 {
 	(void)ctx; (void)path; (void)name; (void)address;
@@ -88,6 +178,7 @@ static struct cfm_host fake_host(void)
 	h.map = region_map;
 	h.protect = region_protect;
 	h.flush = region_flush;
+	h.call = host_call;
 	return h;
 }
 
@@ -254,6 +345,128 @@ static void check_fragment(struct classic_cfm *c, uint32_t table_id)
 		&& classic_cfm_connection(c, table_id) != NULL);
 }
 
+/* a world is registered iff a second one cannot be registered over its first byte */
+static int world_registered(uint32_t start)
+{
+	int r = classic_mm_register_world(start, 1, 0);
+
+	if (r)
+		classic_mm_unregister_world(start);
+	return !r;
+}
+
+#define DUMMY_AT 0xA0000000u
+
+/* every slot of the registry is free: fills it and empties it again */
+static int registry_empty(void)
+{
+	unsigned i, ok = 0;
+
+	for (i = 0; i < CLASSIC_MM_MAX_WORLDS; i++)
+		ok += classic_mm_register_world(DUMMY_AT + i * 0x1000u, 0x100, 0);
+	for (i = 0; i < CLASSIC_MM_MAX_WORLDS; i++)
+		classic_mm_unregister_world(DUMMY_AT + i * 0x1000u);
+	return ok == CLASSIC_MM_MAX_WORLDS;
+}
+
+static uint32_t data_of(const struct cfm_connection *c)
+{
+	return c->fragment->section_address[1];
+}
+
+static uint32_t vector_of(const struct cfm_connection *c, const char *name)
+{
+	uint32_t v = 0;
+
+	return cfm_find_export(c->fragment, name, &v) ? v : 0;
+}
+
+/* the worlds of a fragment (GUESS C98): registered by the table's loaded hook, before init; unregistered by released, after term */
+static void check_worlds(struct classic_cfm *c)
+{
+	uint8_t lib[FX68_MAX], app[FX68_MAX], bad[FX68_MAX];
+	size_t lib_len = fx68_build(lib, sizeof lib, FX68_LIBRARY), app_len = fx68_build(app, sizeof app, FX68_APP | FX68_TERM);
+	size_t bad_len = fx68_build(bad, sizeof bad, FX68_LIBRARY);
+	struct cfm_connection *a = NULL, *b = NULL, *again = NULL, *copy = NULL;
+	struct pef_container pc;
+	struct pef_section sec;
+	uint32_t main_at, sub3, copy_sub3, data, copy_data, i, other_data = 0;
+	unsigned dummies;
+	const size_t table_connections = c->fragments.count;   /* the libraries of the table, which have no fragment */
+
+	CHECK("the registry starts empty", registry_empty());
+	CHECK("a library is made", cfm_get_mem_fragment(&c->fragments, lib, (uint32_t)lib_len, "WorldLib", CFM_LOAD_REFERENCE, &a, &main_at)
+		== CFM_FRAG_OK && calls.n == 0);
+	sub3 = vector_of(a, "sub3");
+	data = data_of(a);
+	CHECK("its data section is a world and a descriptor over its vector is a CFM-68K routine", world_registered(data) && resolves_as_vector(sub3));
+	CHECK("a second request shares the connection and the world", cfm_get_mem_fragment(&c->fragments, lib, (uint32_t)lib_len, "WorldLib",
+		CFM_LOAD_REFERENCE, &again, &main_at) == CFM_FRAG_OK && again == a && world_registered(data));
+	CHECK("the first close keeps the world", cfm_close_connection(&c->fragments, a) == CFM_FRAG_OK && world_registered(data) && resolves_as_vector(sub3));
+	CHECK("a private copy registers a second world at other addresses", cfm_get_mem_fragment(&c->fragments, lib, (uint32_t)lib_len,
+		"WorldLib", CFM_LOAD_PRIVATE, &copy, &main_at) == CFM_FRAG_OK && copy != a && data_of(copy) != data && world_registered(data_of(copy))
+		&& world_registered(data));
+	copy_sub3 = vector_of(copy, "sub3");
+	copy_data = data_of(copy);
+	CHECK("the copy's vector is a routine too", resolves_as_vector(copy_sub3));
+	CHECK("closing the copy unregisters its world only", cfm_close_connection(&c->fragments, copy) == CFM_FRAG_OK && !world_registered(copy_data)
+		&& !resolves_as_vector(copy_sub3) && world_registered(data));
+	CHECK("the last close unregisters the world: the same descriptor is plain code again", cfm_close_connection(&c->fragments, a) == CFM_FRAG_OK
+		&& !world_registered(data) && resolves_as_code(sub3) && registry_empty());
+
+	calls.n = 0;
+	put_pstring(NAME_AT + 0x140, "AppLib");
+	CHECK("a library with init, term and main is made", cfm_get_mem_fragment(&c->fragments, app, (uint32_t)app_len, "AppLib", CFM_LOAD_REFERENCE, &b,
+		&main_at) == CFM_FRAG_OK);
+	CHECK("its init ran once, with its own vector already a routine", calls.n == 1 && calls.c[0].arg != 0 && calls.c[0].as_vector
+		&& calls.c[0].tvect == b->fragment->entries.init.address);
+	CHECK("its main vector is a routine", resolves_as_vector(main_at) && main_at == b->fragment->entries.main.address);
+	data = data_of(b);
+	CHECK("closing it runs term while the world is still there, and then drops it", cfm_close_connection(&c->fragments, b) == CFM_FRAG_OK
+		&& calls.n == 2 && calls.c[1].arg == 0 && calls.c[1].as_vector && !world_registered(data) && registry_empty());
+
+	/* a term routine that asks for a symbol of its own connection: its ID maps but the connection is already out of the table */
+	b = NULL;
+	CHECK("the library is made again", cfm_get_mem_fragment(&c->fragments, app, (uint32_t)app_len, "AppLib", CFM_LOAD_REFERENCE, &b, &main_at)
+		== CFM_FRAG_OK && get_shared(c, NAME_AT + 0x140, M68K, CFM_LOAD_REFERENCE, CID_AT, 0, 0) == 0);
+	term_probe_id = cid();
+	calls.n = 0;
+	CHECK("the first close of two keeps it", close_conn(c, CID_AT) == 0 && calls.n == 0);
+	classic_put32(mem + CID_AT, term_probe_id);
+	CHECK("the last runs term, whose FindSymbol through its own ID is fragConnectionIDNotFound", close_conn(c, CID_AT) == 0 && calls.n == 1
+		&& calls.c[0].as_vector && term_probe_result == CFM_FRAG_CONNECTION && registry_empty());
+	term_probe_id = 0;
+
+	calls.n = 0;
+	init_result = 1;
+	b = NULL;
+	CHECK("an init that fails leaves no world, though it ran with one", cfm_get_mem_fragment(&c->fragments, app, (uint32_t)app_len, "AppLib",
+		CFM_LOAD_REFERENCE, &b, &main_at) == 1 && b == NULL && calls.n == 1 && calls.c[0].as_vector && registry_empty());
+	init_result = 0;
+
+	CHECK("the broken fixture opens", pef_open(bad, bad_len, &pc) == PEF_OK);
+	for (i = 0; i < pc.section_count; i++)
+		if (pef_section(&pc, i, &sec) == PEF_OK && sec.kind == PEF_SECTION_UNPACKED_DATA)
+			other_data = sec.container_offset;
+	classic_put32(bad + other_data + FX68_V(FX68_SUB3) + 4, FX68_A5_OFF + 0x10);
+	c->load_error[0] = 0;
+	b = NULL;
+	b = NULL;
+	CHECK("two vectors of one section with different A5 fail the load and register nothing", other_data != 0 && cfm_get_mem_fragment(&c->fragments,
+		bad, (uint32_t)bad_len, "BadLib", CFM_LOAD_REFERENCE, &b, &main_at) == CFM_FRAG_NO_MEMORY && b == NULL && c->fragments.count == table_connections
+		&& strstr(c->load_error, "hold A5") != NULL && registry_empty());
+
+	for (dummies = 0; dummies < CLASSIC_MM_MAX_WORLDS; dummies++)
+		classic_mm_register_world(DUMMY_AT + dummies * 0x1000u, 0x100, 0);
+	c->load_error[0] = 0;
+	CHECK("a full registry fails the load with fragNoMem and a message, and leaves no connection", cfm_get_mem_fragment(&c->fragments, lib,
+		(uint32_t)lib_len, "WorldLib", CFM_LOAD_REFERENCE, &b, &main_at) == CFM_FRAG_NO_MEMORY && c->fragments.count == table_connections
+		&& strstr(c->load_error, "cannot be registered") != NULL);
+	for (dummies = 0; dummies < CLASSIC_MM_MAX_WORLDS; dummies++)
+		classic_mm_unregister_world(DUMMY_AT + dummies * 0x1000u);
+	CHECK("and nothing of its own stays registered", registry_empty());
+}
+
 /* No ID left to give (the counter is spent: an ID is never reused): the call fails with fragNoMem and the use it took is given back */
 static void check_no_id(struct classic_cfm *c)
 {
@@ -284,7 +497,7 @@ int main(void)
 
 	env.base = mem;
 	check_drift();
-	if (!classic_cfm_init(&c, &host)) {
+	if (!classic_cfm_init(&c, &host, guest_read, NULL)) {
 		printf("classic_cfm_init failed\n");
 		return 2;
 	}
@@ -342,6 +555,9 @@ int main(void)
 	CHECK("GetDiskFragment is named and not served", serve(&c, 2, a, 8, &pop, why) == 0x10000 && strstr(why, "GetDiskFragment") != NULL
 		&& classic_get16(mem + SP + 6 + 4 * 8) == RESULT_MARK);
 	CHECK("a selector not yet served is named too", serve(&c, 6, a, 2, &pop, why) == 0x10000 && strstr(why, "CountSymbols") != NULL);
+
+	the_cfm = &c;
+	check_worlds(&c);
 
 	classic_cfm_destroy(&c);
 	printf("%d checks, %d failed\n", checks, failures);

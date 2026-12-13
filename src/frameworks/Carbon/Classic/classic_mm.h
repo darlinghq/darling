@@ -41,7 +41,7 @@ struct classic_mm_target {
 
 /* Registers the data section of a prepared CFM-68K fragment: [data_start, data_start + length) with its A5. Zero (and nothing
    registered) when length is 0, the range wraps past 4 GiB, overlaps a registered world or the table (CLASSIC_MM_MAX_WORLDS) is full. */
-enum { CLASSIC_MM_MAX_WORLDS = 8 };
+enum { CLASSIC_MM_MAX_WORLDS = 32 };  /* one per fragment with vectors: the application's, and a library's for each connection with a plug-in's */
 int classic_mm_register_world(uint32_t data_start, uint32_t length, uint32_t a5);
 
 /* Removes the world that was registered with data_start (a closed fragment's, or a test's before the next one). 1 when it was there, 0

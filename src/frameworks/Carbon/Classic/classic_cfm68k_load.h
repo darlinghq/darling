@@ -29,6 +29,9 @@ struct classic_cfm68k_adapter {
    application per process. */
 void classic_cfm68k_host_init(struct classic_cfm68k_adapter *a, const struct classic_image *img, const struct classic_host *ch);
 
+/* Whether address is in a section of f other than the one at data_at (the data section): what the code address of a transition vector must be */
+int classic_cfm68k_in_other_section(const struct cfm_fragment *f, uint32_t data_at, uint32_t address);
+
 /* A CFM-68K application prepared on a classic image. */
 struct classic_cfm68k_app {
 	struct cfm_fragment fragment;  /* main, init and term vectors (fragment.entries) and the sections; the caller frees it with

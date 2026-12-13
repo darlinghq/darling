@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "classic_cfm.h"
+#include "classic_cfm68k_load.h"
+#include "classic_mm.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,10 +26,110 @@ unsigned classic_cfm_nargs(unsigned selector)
 	return selector >= 1 && selector <= CLASSIC_CFM_MAX_SELECTOR ? selectors[selector].nargs : 0;
 }
 
-int classic_cfm_init(struct classic_cfm *c, const struct cfm_host *host)
+struct world_spec {
+	uint32_t start, length, a5;
+};
+
+/* One transition vector of f: its section becomes a world with the vector's A5, once */
+static int add_vector(const struct classic_cfm *c, const struct cfm_fragment *f, uint32_t vector, struct world_spec *w, unsigned *n,
+	char *why, size_t cap)
+{
+	uint32_t code, a5, i;
+
+	for (i = 0; i < f->section_count; i++) {
+		unsigned j;
+
+		if (f->section_address[i] == 0 || vector < f->section_address[i] || vector - f->section_address[i] >= f->section_size[i])
+			continue;
+		if (!c->read(c->read_ctx, vector, 4, &code) || !c->read(c->read_ctx, vector + 4, 4, &a5)) {
+			snprintf(why, cap, "the transition vector at 0x%08x cannot be read", vector);
+			return 0;
+		}
+		if (!classic_cfm68k_in_other_section(f, f->section_address[i], code)) {
+			snprintf(why, cap, "the code address 0x%08x of the transition vector at 0x%08x is not in a section other than the one that holds it",
+				code, vector);
+			return 0;
+		}
+		for (j = 0; j < *n; j++)
+			if (w[j].start == f->section_address[i]) {
+				if (w[j].a5 == a5)
+					return 1;
+				snprintf(why, cap, "the transition vectors of the section at 0x%08x hold A5 0x%08x and 0x%08x", w[j].start, w[j].a5, a5);
+				return 0;
+			}
+		if (*n == CLASSIC_MM_MAX_WORLDS) {
+			snprintf(why, cap, "the fragment has vectors in more than %d sections", CLASSIC_MM_MAX_WORLDS);
+			return 0;
+		}
+		w[*n].start = f->section_address[i];
+		w[*n].length = f->section_size[i];
+		w[(*n)++].a5 = a5;
+		return 1;
+	}
+	snprintf(why, cap, "the transition vector at 0x%08x is in no section of the fragment", vector);
+	return 0;
+}
+
+/* The worlds of f: the sections of its exported vectors and of its main, init and term */
+static int worlds_of(const struct classic_cfm *c, const struct cfm_fragment *f, struct world_spec *w, unsigned *n, char *why, size_t cap)
+{
+	char name[CFM_EXPORT_NAME_MAX];
+	uint32_t i, address;
+	uint8_t symbol_class;
+
+	*n = 0;
+	for (i = 0; i < cfm_export_count(f); i++)
+		if (cfm_export_at(f, i, name, &address, &symbol_class) && symbol_class == CFM_SYMBOL_TVECT
+			&& !add_vector(c, f, address, w, n, why, cap))
+			return 0;
+	return (!f->entries.main.present || add_vector(c, f, f->entries.main.address, w, n, why, cap))
+		&& (!f->entries.init.present || add_vector(c, f, f->entries.init.address, w, n, why, cap))
+		&& (!f->entries.term.present || add_vector(c, f, f->entries.term.address, w, n, why, cap));
+}
+
+static int fragment_loaded(void *ctx, const struct cfm_fragment *f)
+{
+	struct classic_cfm *c = ctx;
+	struct world_spec w[CLASSIC_MM_MAX_WORLDS];
+	unsigned n, i;
+
+	if (!worlds_of(c, f, w, &n, c->load_error, sizeof c->load_error))
+		return 0;
+	for (i = 0; i < n; i++)
+		if (!classic_mm_register_world(w[i].start, w[i].length, w[i].a5)) {
+			snprintf(c->load_error, sizeof c->load_error,
+				"the section at 0x%08x (%u bytes) cannot be registered for Mixed Mode: it overlaps a registered one or the table is full",
+				w[i].start, w[i].length);
+			while (i-- > 0)
+				classic_mm_unregister_world(w[i].start);
+			return 0;
+		}
+	return 1;
+}
+
+static void fragment_released(void *ctx, const struct cfm_fragment *f)
+{
+	struct classic_cfm *c = ctx;
+	struct world_spec w[CLASSIC_MM_MAX_WORLDS];
+	char why[sizeof c->load_error];
+	unsigned n, i;
+
+	if (worlds_of(c, f, w, &n, why, sizeof why))
+		for (i = 0; i < n; i++)
+			classic_mm_unregister_world(w[i].start);
+}
+
+int classic_cfm_init(struct classic_cfm *c, const struct cfm_host *host, cfm_rd_read read, void *read_ctx)
 {
 	memset(c, 0, sizeof *c);
-	return cfm_fragments_init(&c->fragments, host);
+	c->read = read;
+	c->read_ctx = read_ctx;
+	if (!cfm_fragments_init(&c->fragments, host))
+		return 0;
+	c->fragments.hook_ctx = c;
+	c->fragments.loaded = fragment_loaded;
+	c->fragments.released = fragment_released;
+	return 1;
 }
 
 void classic_cfm_destroy(struct classic_cfm *c)
