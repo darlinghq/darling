@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // dmdraw: freestanding integer 2D drawing into a BGRA8 premultiplied buffer (no libc, no float, no antialiasing).
-// Pixels are 0xAARRGGBB values, colours already premultiplied. Pixels outside the frame are skipped.
+// Pixels are 0xAARRGGBB values, colours already premultiplied. Outside the frame is clipped, huge sizes are clamped;
+// lines with an endpoint beyond +-2^20 and circles with r beyond 2^20 draw nothing. No UB, bounded time for any input.
 #ifndef DMDRAW_H
 #define DMDRAW_H
 #include <stdint.h>
 
 typedef struct { uint32_t *px; uint32_t stride, w, h; } dm_fb; /* stride in pixels */
+
+#define DM_LIMIT (1 << 20)
 
 // Premultiplied source-over, each channel: min(255, s + (d * (255 - sa) + 127) / 255).
 static inline void dm_put(dm_fb *f, int32_t x, int32_t y, uint32_t s) {
@@ -25,24 +28,36 @@ static inline void dm_clear(dm_fb *f, uint32_t argb) {
 		for (uint32_t x = 0; x < f->w; x++) f->px[y * f->stride + x] = argb;
 }
 
+// Wide-integer rectangle: the box is clamped to the frame before any loop, so nothing can overflow or run long.
+static inline void dm_rect64(dm_fb *f, int64_t x, int64_t y, int64_t w, int64_t h, uint32_t argb) {
+	int64_t x1 = x + w, y1 = y + h;
+	if (x < 0) x = 0;
+	if (y < 0) y = 0;
+	if (x1 > (int64_t)f->w) x1 = f->w;
+	if (y1 > (int64_t)f->h) y1 = f->h;
+	for (int64_t j = y; j < y1; j++)
+		for (int64_t i = x; i < x1; i++) dm_put(f, (int32_t)i, (int32_t)j, argb);
+}
+
 static inline void dm_rect(dm_fb *f, int32_t x, int32_t y, int32_t w, int32_t h, uint32_t argb) {
-	for (int32_t j = 0; j < h; j++)
-		for (int32_t i = 0; i < w; i++) dm_put(f, x + i, y + j, argb);
+	dm_rect64(f, x, y, w, h, argb);
 }
 
 // One-pixel border of the w x h rectangle at x,y; each pixel is blended once.
 static inline void dm_outline(dm_fb *f, int32_t x, int32_t y, int32_t w, int32_t h, uint32_t argb) {
 	if (w <= 0 || h <= 0) return;
-	dm_rect(f, x, y, w, 1, argb);
-	if (h > 1) dm_rect(f, x, y + h - 1, w, 1, argb);
+	dm_rect64(f, x, y, w, 1, argb);
+	if (h > 1) dm_rect64(f, x, (int64_t)y + h - 1, w, 1, argb);
 	if (h > 2) {
-		dm_rect(f, x, y + 1, 1, h - 2, argb);
-		if (w > 1) dm_rect(f, x + w - 1, y + 1, 1, h - 2, argb);
+		dm_rect64(f, x, (int64_t)y + 1, 1, h - 2, argb);
+		if (w > 1) dm_rect64(f, (int64_t)x + w - 1, (int64_t)y + 1, 1, h - 2, argb);
 	}
 }
 
 // Bresenham, all octants, both end points drawn.
 static inline void dm_line(dm_fb *f, int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint32_t argb) {
+	if (x0 < -DM_LIMIT || x0 > DM_LIMIT || x1 < -DM_LIMIT || x1 > DM_LIMIT) return;
+	if (y0 < -DM_LIMIT || y0 > DM_LIMIT || y1 < -DM_LIMIT || y1 > DM_LIMIT) return;
 	int32_t dx = x1 > x0 ? x1 - x0 : x0 - x1, sx = x0 < x1 ? 1 : -1;
 	int32_t dy = y1 > y0 ? y0 - y1 : y1 - y0, sy = y0 < y1 ? 1 : -1;
 	int32_t err = dx + dy;
@@ -55,13 +70,14 @@ static inline void dm_line(dm_fb *f, int32_t x0, int32_t y0, int32_t x1, int32_t
 	}
 }
 
-static inline void dm_span(dm_fb *f, int32_t x, int32_t y, int32_t hw, uint32_t argb) {
-	dm_rect(f, x - hw, y, 2 * hw + 1, 1, argb);
+static inline void dm_span(dm_fb *f, int64_t x, int64_t y, int64_t hw, uint32_t argb) {
+	dm_rect64(f, x - hw, y, 2 * hw + 1, 1, argb);
 }
 
 // Filled circle by the midpoint algorithm; every pixel is blended once.
-static inline void dm_circle(dm_fb *f, int32_t cx, int32_t cy, int32_t r, uint32_t argb) {
-	if (r < 0) return;
+static inline void dm_circle(dm_fb *f, int32_t cx32, int32_t cy32, int32_t r, uint32_t argb) {
+	if (r < 0 || r > DM_LIMIT) return;
+	int64_t cx = cx32, cy = cy32;
 	int32_t x = r, y = 0, e = 1 - r;
 	while (y <= x) {
 		dm_span(f, cx, cy + y, x, argb);
@@ -124,9 +140,11 @@ static const uint8_t dm_glyphs[39][7] = {
 };
 
 // Text at x,y: each cell is 5x7 font pixels, advance 6 font pixels, every font pixel a scale x scale block.
-// A space leaves the cell empty; any other unsupported byte draws a solid 5x7 block.
-static inline void dm_text(dm_fb *f, int32_t x, int32_t y, int32_t scale, const char *s, uint32_t argb) {
-	for (int32_t i = 0; s[i]; i++, x += 6 * scale) {
+// A space leaves the cell empty; any other unsupported byte draws a solid 5x7 block. scale <= 0 draws nothing.
+static inline void dm_text(dm_fb *f, int32_t x32, int32_t y, int32_t scale, const char *s, uint32_t argb) {
+	int64_t x = x32, sc = scale;
+	if (scale <= 0) return;
+	for (int32_t i = 0; s[i] && x < (int64_t)f->w; i++, x += 6 * sc) {
 		uint32_t c = (uint8_t)s[i];
 		int32_t g = -2;
 		if (c >= 'a' && c <= 'z') c -= 'a' - 'A';
@@ -139,7 +157,7 @@ static inline void dm_text(dm_fb *f, int32_t x, int32_t y, int32_t scale, const 
 		for (int32_t row = 0; row < 7; row++)
 			for (int32_t col = 0; col < 5; col++)
 				if (g < 0 || (dm_glyphs[g][row] >> (4 - col)) & 1)
-					dm_rect(f, x + col * scale, y + row * scale, scale, scale, argb);
+					dm_rect64(f, x + col * sc, (int64_t)y + row * sc, sc, sc, argb);
 	}
 }
 #endif

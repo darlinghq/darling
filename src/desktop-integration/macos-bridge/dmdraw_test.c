@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Host unit test for dmdraw.h: hand-computed pixels on tiny frames. Build: clang -fsanitize=address,undefined.
 #include "dmdraw.h"
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -101,6 +102,90 @@ int main(void) {
 	dm_circle(&f, 11, 8, 4, 0x80804000u);
 	for (uint32_t i = 0; i < 256; i++)
 		if (f.px[i] != 0 && f.px[i] != 0x80804000u) { printf("FAIL double blend at %u,%u: %08x\n", i % 16, i / 16, f.px[i]); fails++; break; }
+	free(f.px);
+
+	/* stride wider than the width: clear touches exactly w x h, put honours the stride, padding stays zero */
+	f = (dm_fb){calloc(8 * 3, 4), 8, 5, 3};
+	dm_clear(&f, 0xFF112233u);
+	dm_put(&f, 4, 2, 0xFF445566u);
+	for (uint32_t y = 0; y < 3; y++)
+		for (uint32_t x = 0; x < 8; x++) {
+			uint32_t want = x >= 5 ? 0 : (x == 4 && y == 2 ? 0xFF445566u : 0xFF112233u);
+			if (f.px[y * 8 + x] != want) { printf("FAIL stride at %u,%u: %08x\n", x, y, f.px[y * 8 + x]); fails++; }
+		}
+	free(f.px);
+
+	f = fresh(3, 3); /* r = 0 is the centre pixel, r < 0 nothing */
+	dm_circle(&f, 1, 1, 0, WHITE);
+	expect("circle r0", &f, (const char *const[]){"...", ".#.", "..."});
+	free(f.px);
+	f = fresh(3, 3);
+	dm_circle(&f, 1, 1, -1, WHITE);
+	expect("circle r-1", &f, (const char *const[]){"...", "...", "..."});
+	free(f.px);
+
+	f = fresh(2, 2); /* alpha 0 changes nothing; put outside the frame writes nothing */
+	dm_clear(&f, 0xFF112233u);
+	dm_put(&f, 0, 0, 0x00000000u);
+	dm_put(&f, 2, 0, WHITE);
+	dm_put(&f, 0, 2, WHITE);
+	dm_put(&f, -1, 0, WHITE);
+	dm_put(&f, 0, -1, WHITE);
+	for (uint32_t i = 0; i < 4; i++)
+		if (f.px[i] != 0xFF112233u) { printf("FAIL alpha 0 or clip at %u: %08x\n", i, f.px[i]); fails++; }
+	free(f.px);
+
+	f = fresh(4, 4); /* negative or zero sizes draw nothing; scale 0 and -1 draw nothing */
+	dm_rect(&f, 1, 1, -3, 2, WHITE);
+	dm_rect(&f, 1, 1, 2, -3, WHITE);
+	dm_rect(&f, 1, 1, 0, 2, WHITE);
+	dm_text(&f, 0, 0, 0, "A", WHITE);
+	dm_text(&f, 0, 0, -1, "A", WHITE);
+	expect("empty", &f, (const char *const[]){"....", "....", "....", "...."});
+	free(f.px);
+
+	f = fresh(5, 7); /* lowercase folds to uppercase, '.' is its own glyph */
+	dm_text(&f, 0, 0, 1, "a", WHITE);
+	expect("text a", &f, (const char *const[]){".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"});
+	free(f.px);
+	f = fresh(5, 7);
+	dm_text(&f, 0, 0, 1, ".", WHITE);
+	expect("text dot", &f, (const char *const[]){".....", ".....", ".....", ".....", ".....", ".##..", ".##.."});
+	free(f.px);
+
+	f = fresh(12, 7); /* text running past the right edge is clipped, a string starting far left shows its tail */
+	dm_text(&f, 8, 0, 1, "AA", WHITE);
+	expect("text edge", &f, (const char *const[]){".........###", "........#...", "........#...", "........####", "........#...", "........#...", "........#..."});
+	free(f.px);
+	f = fresh(5, 7);
+	dm_text(&f, -6, 0, 1, "BA", WHITE);
+	expect("text left", &f, (const char *const[]){".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"});
+	free(f.px);
+
+	/* hostile arguments: no UB under UBSan, no hang (the alarm), no write outside the exact-size frame */
+	f = fresh(2, 2);
+	dm_rect(&f, INT_MIN, INT_MIN, INT_MAX, INT_MAX, WHITE);
+	dm_rect(&f, INT_MAX, INT_MAX, INT_MAX, INT_MAX, WHITE);
+	for (int i = 0; i < 8; i++) dm_rect(&f, INT_MIN, 0, INT_MAX, 1, WHITE); /* a wide span left of the frame */
+	dm_rect(&f, 2, 2, INT_MAX, INT_MAX, WHITE);
+	dm_outline(&f, INT_MAX, INT_MIN, INT_MAX, INT_MAX, WHITE);
+	dm_line(&f, INT_MIN, INT_MIN, INT_MAX, INT_MAX, WHITE);
+	dm_line(&f, 0, 0, INT_MAX, 0, WHITE);
+	dm_line(&f, 0, DM_LIMIT + 1, 1, 1, WHITE);
+	dm_circle(&f, 0, 0, INT_MAX, WHITE);
+	dm_circle(&f, INT_MAX, INT_MIN, 7, WHITE);
+	dm_circle(&f, INT_MIN, INT_MAX, DM_LIMIT, WHITE);
+	dm_text(&f, INT_MAX, INT_MIN, INT_MAX, "AB", WHITE);
+	expect("hostile none", &f, (const char *const[]){"..", ".."});
+	dm_rect(&f, INT_MIN, INT_MIN, INT_MAX, INT_MAX, WHITE); /* sums to -1: still nothing */
+	dm_rect(&f, -5, -5, INT_MAX, INT_MAX, WHITE);
+	dm_line(&f, 0, 0, DM_LIMIT, DM_LIMIT, WHITE);
+	dm_circle(&f, 0, 0, DM_LIMIT, WHITE);
+	expect("hostile fills", &f, (const char *const[]){"##", "##"});
+	free(f.px);
+	f = fresh(2, 2); /* a glyph pixel scaled by INT_MAX really covers the frame */
+	dm_text(&f, INT_MIN, 0, INT_MAX, "AB", WHITE);
+	expect("hostile text", &f, (const char *const[]){"##", "##"});
 	free(f.px);
 
 	puts(fails ? "dmdraw_test FAIL" : "dmdraw_test OK");
