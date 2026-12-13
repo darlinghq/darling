@@ -42,6 +42,18 @@ scene() {
 	python3 -I "$HERE/check_g1.py" png "$o/g1.png" || return 1
 }
 
+# hostile OUT BRIDGE CASE REASON: real frame 1, then one bad frame; rc 3, the reason, 1 accepted and 1 rejected, frame 1 kept
+hostile() {
+	local o="$1" br="$2" c="$3" want="$4"
+	NSHM=$((NSHM + 1)); rc=0
+	MallocGuardEdges=1 MallocScribble=1 perl -e 'alarm 60; exec @ARGV' "$br" --shm "$o/h$NSHM.shm" --dump-bgra "$o/h.raw" -- "$RUN/g1_guest" '{shm}' "$c" 2> "$o/err" || rc=$?
+	[ "$rc" = 3 ] || { echo "$c: rc=$rc (want 3): $(head -c 300 "$o/err")"; return 1; }
+	grep -qF "REJECT: $want" "$o/err" || { echo "$c: no 'REJECT: $want': $(head -c 300 "$o/err")"; return 1; }
+	grep -q '1 accepted, 1 rejected' "$o/err" || { echo "$c: wrong counts: $(tail -1 "$o/err")"; return 1; }
+	python3 -I "$HERE/check_g1.py" raw "$o/h.raw" frame1 > /dev/null || { echo "$c: frame 1 was not kept"; return 1; }
+}
+HOSTILE_CASES=("stride_small|stride too small" "seq_back|sequence went backwards" "truncate|shared memory truncated by the guest")
+
 echo "===== G1a scene (dmdraw.h, offscreen)"
 echo "== build and golden self-test"
 clang -arch arm64 -O1 -Wall -Wextra -Werror -fobjc-arc "${FW[@]}" "$HERE/bridge.m" -o "$RUN/bridge" && codesign -s - -f "$RUN/bridge" 2> /dev/null || { echo "FAIL: bridge build"; exit 2; }
@@ -54,6 +66,9 @@ if [ "$MODE" != x86_64 ]; then
 	echo "== arm64 scene: 3 frames, dirty rects, exact pixels"
 	scene "$RUN" "$RUN/g1_guest" || { echo "FAIL: arm64 scene"; exit 4; }
 	cp "$RUN/g1.raw" "$RUN/arm64.raw"
+	echo "== hostile frames after real content: rejected with a message, frame 1 stays"
+	for c in "${HOSTILE_CASES[@]}"; do hostile "$RUN" "$RUN/bridge" "${c%%|*}" "${c#*|}" || { echo "FAIL: hostile ${c%%|*}"; exit 4; }; done
+	echo "  ok: ${#HOSTILE_CASES[@]} cases"
 fi
 
 if [ "$MODE" != arm64 ]; then
@@ -94,6 +109,17 @@ if [ "$MODE" != x86_64 ]; then
 		build_guest "$d" "$d" || { echo "FAIL: deleting line $n does not build"; exit 2; }
 		if scene "$d" "$d/g1_guest" > "$d/out" 2>&1; then echo "  SURVIVED: delete g1_guest.c:$n"; survived=$((survived + 1)); else echo "  killed: delete g1_guest.c:$n"; fi
 	done < <(grep -n -E '^	dm_(clear|rect|circle|line|outline|text)\(f,|^	dm_text\(&f,' "$HERE/g1_guest.c" | cut -d: -f1)
+	# bmut NAME FILE OLD NEW CASE: the bridge side is mutated and rebuilt, the guest is the original
+	bmut() {
+		local d="$RUN/mut/$1" w="" e
+		python3 -I "$HERE/mutate.py" "$HERE" "$d" "$2" "$3" "$4" || { echo "FAIL: mutation $1 did not apply"; exit 2; }
+		clang -arch arm64 -O1 -Wall -Wextra -Werror -fobjc-arc "${FW[@]}" "$d/bridge.m" -o "$d/bridge" && codesign -s - -f "$d/bridge" 2> /dev/null || { echo "FAIL: mutation $1 does not build"; exit 2; }
+		for e in "${HOSTILE_CASES[@]}"; do [ "${e%%|*}" = "$5" ] && w="${e#*|}"; done
+		if hostile "$d" "$d/bridge" "$5" "$w" > "$d/out" 2>&1; then echo "  SURVIVED: $1"; survived=$((survived + 1)); else echo "  killed: $1"; fi
+	}
+	bmut bridge-no-stride-check dmfb.h 'DMFB_FAIL("stride too small")' '(void)0' stride_small
+	bmut bridge-no-seq-check bridge.m 'if (seq < b->last_ok) {' 'if (0) {' seq_back
+	bmut bridge-no-sigbus-handler bridge.m 'sigaction(SIGBUS, &sa, NULL);' '(void)sa;' truncate
 	mut frame3-declared g1_guest.c 'H->dirty[0] = (dmfb_rect){1, 1, 1, 1};' 'H->dirty[0] = (dmfb_rect){100, 30, 16, 16};'
 	mut dirty-too-narrow g1_guest.c '(dmfb_rect){60, 160, 130, 14}' '(dmfb_rect){60, 160, 129, 14}'
 	mut dirty-too-narrow2 g1_guest.c '(dmfb_rect){200, 172, 23, 7}' '(dmfb_rect){200, 172, 22, 7}'

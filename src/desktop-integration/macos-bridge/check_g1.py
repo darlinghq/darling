@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 """Golden for the G1a scene: an independent Python rasteriser written from the spec below, not from g1_guest.c
-or dmdraw.h. Usage (python3 -I): check_g1.py raw|png FILE | emit FILE | selftest. Stdlib only.
+or dmdraw.h. Usage (python3 -I): check_g1.py raw|png FILE [frame1] | emit FILE | selftest. Stdlib only.
 
 Frame 256x192, pixels are premultiplied ARGB, written here as (R, G, B, A). Blend of a source with alpha sa
 over a destination, per channel including A: min(255, s + (d * (255 - sa) + 127) // 255); sa = 255 replaces.
@@ -217,10 +217,10 @@ def main():
     elif mode == "raw":
         gw, gh, got = g0.read_raw(sys.argv[2], W, H)
     else:
-        raise SystemExit("usage: check_g1.py raw|png FILE | emit FILE | selftest")
+        raise SystemExit("usage: check_g1.py raw|png FILE [frame1] | emit FILE | selftest")
     if (gw, gh) != (W, H):
         raise SystemExit("size %dx%d, want %dx%d" % (gw, gh, W, H))
-    bad = compare(got, expected(), mode)
+    bad = compare(got, frame1().px if sys.argv[3:] == ["frame1"] else expected(), mode)
     if bad:
         raise SystemExit("%d of %d pixels differ" % (bad, W * H))
     print("  ok: %s matches the G1a scene (%d pixels)" % (mode, W * H))
