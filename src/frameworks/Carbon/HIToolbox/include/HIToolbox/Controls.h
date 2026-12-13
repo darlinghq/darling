@@ -91,6 +91,28 @@ typedef ControlFontStyleRec* ControlFontStylePtr;
 typedef void (*ControlActionProcPtr)(ControlRef theControl, ControlPartCode partCode);
 typedef ControlActionProcPtr ControlActionUPP;
 
+// Custom controls: a control definition function (Control Manager Reference, "Defining Your Own Controls"). The messages are
+// the ones of the classic control definition procedure.
+typedef SInt16 ControlDefProcMessage;
+enum {
+	drawCntl = 0, testCntl = 1, calcCRgns = 2, initCntl = 3, dispCntl = 4, posCntl = 5, thumbCntl = 6, dragCntl = 7,
+	autoTrack = 8, calcCntlRgn = 10, calcThumbRgn = 11, drawThumbOutline = 12
+};
+typedef SInt32 (*ControlDefProcPtr)(SInt16 varCode, ControlRef theControl, ControlDefProcMessage message, SInt32 param);
+typedef ControlDefProcPtr ControlDefUPP;
+enum { kControlDefProcPtr = 0 };
+typedef UInt32 ControlDefType;
+typedef struct ControlDefSpec {
+	ControlDefType defType;
+	union { ControlDefUPP defProc; } u;
+} ControlDefSpec;
+typedef void* ControlCNTLToCollectionUPP;
+#ifndef __LP64__
+// A control whose definition ID (NewControl's procID, 16 times a resource ID plus a variation code) names inCDEFResID is drawn, hit
+// tested and disposed of by the registered function (kControlDefProcPtr), as one of a 'CDEF' resource would be
+OSStatus RegisterControlDefinition(SInt16 inCDEFResID, const ControlDefSpec* inControlDef, ControlCNTLToCollectionUPP inConversionProc);
+#endif
+
 // Control parts
 enum {
 	kControlNoPart = 0,
