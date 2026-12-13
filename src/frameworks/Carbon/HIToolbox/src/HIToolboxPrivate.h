@@ -103,6 +103,7 @@ void _HISetEventTargetNext(EventTargetRef target, EventTargetRef next);
 
 // The standard commands of the Window menu and of the application menu (see Menus.c, MacWindows.c)
 #include <HIToolbox/MacWindows.h>
+#include <HIToolbox/HIObject.h>
 OSStatus _HIWindowCommand(UInt32 command, WindowRef window);
 Boolean _HIWindowCommandEnabled(UInt32 command);
 // The visible windows that can be active, front to back, minimized ones included; the caller frees the array
@@ -138,6 +139,14 @@ enum {
 typedef Boolean (*HIClassicWindowDefResolver)(SInt16 procID, HIClassicWindowDefProc* proc, WindowClass* cls,
 	WindowAttributes* attributes);
 void _HISetClassicWindowDefinitions(HIClassicWindowDefResolver resolver);
+
+// The 'CDEF' resources of a classic environment (the classic launcher): a control whose definition ID (NewControl's procID) is
+// not registered (RegisterControlDefinition) is looked up there, as the classic Control Manager loaded the 'CDEF' resource of ID
+// procID / 16 from the resource chain (Macintosh Toolbox Essentials, Control Manager, "Defining Your Own Controls"). The loader
+// registers the resource's code through RegisterControlDefinition and answers true, or answers false: no such resource
+// (NewControl then makes no control). NULL removes it.
+typedef Boolean (*HIClassicControlDefLoader)(SInt16 definitionID);
+void _HISetClassicControlDefinitions(HIClassicControlDefLoader loader);
 
 #ifdef __cplusplus
 }
