@@ -7,6 +7,7 @@ import os, shutil, subprocess, sys, tempfile
 
 # Printed at the end: mutants that are equivalent or not observable, so "all caught" is not read as "all behaviour pinned".
 UNPROBED = [
+    "harness: pipe close(p[1]) when own_fd(p[0]) fails: it only releases a host fd the guest never sees, so no guest result differs; a test would need the harness's own fd count",
     "harness: fcntl stdio mask 0 for F_SETFL: redundant with the shares_stdio refusal, and F_SETFD on stdio changes only per-fd flags that no test reads",
     "harness: pread and pwrite stdio masks (1 and 6): reading fd 0 or writing fd 1 or 2 through them is not exercised by a guest",
     "harness: F_GETPATH out-length (strlen + 1 against the full buffer): the guest buffers are always large enough or wholly unmapped",
@@ -152,7 +153,10 @@ M = [
  ("harness: only fd 0 to 2 count as stdio", "host", "return fd < 3 || (fd < sizeof g_stdio_dup && g_stdio_dup[fd]);", "return fd < 3;"),
  ("harness: open of /dev/fd entries allowed", "host", "if (opens_dev_fd(path, AT_FDCWD, 0)) return fail(cpu, EACCES);", ""),
  ("harness: openat of /dev/fd entries allowed", "host", "if (opens_dev_fd(path, dirfd, 0)) return fail(cpu, EACCES);", ""),
- ("harness: /dev/fd symlinks not followed", "host", "const ssize_t n = depth < 8 ? readlink(full, link, sizeof link - 1) : -1;", "const ssize_t n = -1;"),
+ ("harness: /dev/fd symlinks not followed", "host", "const ssize_t n = readlink(full, link, sizeof link - 1);", "const ssize_t n = -1;"),
+ ("harness: /dev/fd symlink depth limit 1", "host", "if (depth >= 8) return true;", "if (depth >= 1) return true;"),
+ ("harness: /dev/fd symlink chain too long fails open", "host", "if (depth >= 8) return true;", "if (depth >= 8) return false;"),
+ ("harness: bare name checked as a full path, not in the cwd", "host", 'dlen ? full : "."', 'full'),
  ("harness: relative symlink target taken from the cwd", "host", 'snprintf(tgt, sizeof tgt, "%.*s%s", dlen, full, link);', 'snprintf(tgt, sizeof tgt, "%s", link);'),
  ("harness: directory fd not joined to the path", "host", 'snprintf(full, sizeof full, "%s/%s", dir, path);', 'snprintf(full, sizeof full, "%s", path);'),
  ("harness: FIOCLEX allowed on stdio", "host", "a1 == FIOCLEX_ || a1 == FIONCLEX_ ? 0 : 7", "7"),

@@ -154,7 +154,11 @@ int main(int argc, char **argv, char **envp)
 		n += argc > 2 && raw5(5, (long)argv[2], 1, 0, 0, 0) == 13; /* argv[2]: a symlink to /dev/fd/1 */
 		n += d >= 3 && raw5(463, d, (long)"stdin", 0, 0, 0) == 13;
 		n += raw5(12, (long)"/dev", 0, 0, 0, 0) == 0 && raw5(5, (long)"fd/0", 0, 0, 0, 0) == 13;
-		fin("devfd: EACCES\n", n == 6 ? 13 : 41);
+		n += argc > 3 && raw5(5, (long)argv[3], 1, 0, 0, 0) == 13; /* argv[3]: three symlinks to /dev/fd/1 */
+		n += argc > 4 && raw5(5, (long)argv[4], 1, 0, 0, 0) == 13; /* argv[4]: nine of them, past the follow limit */
+		n += argc > 5 && raw5(5, (long)argv[5], 0, 0, 0, 0) >= 3; /* argv[5]: three symlinks to a plain file stay openable */
+		n += raw5(90, 1, 20, 0, 0, 0) == 20 && raw5(12, (long)"/dev/fd", 0, 0, 0, 0) == 0 && raw5(5, (long)"1", 1, 0, 0, 0) == 13 && raw5(5, (long)"20", 1, 0, 0, 0) == 13; /* bare names in cwd /dev/fd */
+		fin("devfd: EACCES\n", n == 10 ? 13 : 41);
 	}
 	if (is(m, "pipefail")) { /* no descriptor slot left: pipe fails with EMFILE, CR0.SO and errno intact, and writes nothing */
 		int p[2] = { -1, -1 };

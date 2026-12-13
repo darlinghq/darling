@@ -5,6 +5,7 @@ import os, shutil, subprocess, sys, tempfile
 
 # Printed at the end: mutants that are equivalent or not observable, so "all caught" is not read as "all behaviour pinned".
 UNPROBED = [
+    "harness: pipe close(p[1]) when own_fd(p[0]) fails: it only releases a host fd the guest never sees, so no guest result differs; a test would need the harness's own fd count",
     "harness: fcntl stdio mask 0 for F_SETFL: redundant with the shares_stdio refusal, and F_SETFD on stdio changes only per-fd flags that no test reads",
     "harness: pread and pwrite stdio masks (1 and 6): reading fd 0 or writing fd 1 or 2 through them is not exercised by a guest",
     "harness: F_GETPATH out-length (strlen + 1 against the full buffer): the guest buffers are always large enough or wholly unmapped",
@@ -120,7 +121,7 @@ M = _nums() + _st32() + [
  ("harness: stat inode high word dropped", "host", "put(kSt32Ino, st.st_ino, 8);", "put(kSt32Ino, static_cast<uint32_t>(st.st_ino), 8);"),
  ("harness: open of /dev/fd entries allowed", "host", "if (opens_dev_fd(path, AT_FDCWD)) {", "if (false) {"),
  ("harness: openat of /dev/fd entries allowed", "host", "if (opens_dev_fd(path, dirfd)) {", "if (false) {"),
- ("harness: /dev/fd symlinks not followed", "host", "const ssize_t n = depth < 8 ? readlink(full, link, sizeof link - 1) : -1;", "const ssize_t n = -1;"),
+ ("harness: /dev/fd symlinks not followed", "host", "const ssize_t n = readlink(full, link, sizeof link - 1);", "const ssize_t n = -1;"),
  ("harness: relative symlink target taken from the cwd", "host", 'snprintf(tgt, sizeof tgt, "%.*s%s", dlen, full, link);', 'snprintf(tgt, sizeof tgt, "%s", link);'),
  ("harness: directory fd not joined to the path", "host", 'snprintf(full, sizeof full, "%s/%s", dir, path);', 'snprintf(full, sizeof full, "%s", path);'),
  ("harness: FIOCLEX allowed on stdio", "host", "cmd == kFioclex || cmd == kFionclex ? 0 : 7", "7"),

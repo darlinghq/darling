@@ -169,7 +169,12 @@ nm_expect gtod3 70 "unsupported guest gettimeofday with a third argument"
 nm_expect dup2stdio 9 "dup2stdio: EBADF" "$OUT/in.txt"
 nm_expect setflstdio 9 "setflstdio: EBADF"
 ln -sf /dev/fd/1 "$OUT/devlink"
-nm_expect devfd 13 "devfd: EACCES" "$OUT/devlink"
+mkchain() { # prefix hops target: prefix1 -> prefix2 -> ... -> target
+	local i
+	for ((i = $2; i >= 1; i--)); do ln -sf "$([ "$i" = "$2" ] && echo "$3" || echo "$1$((i + 1))")" "$OUT/$1$i"; done
+}
+mkchain devc3_ 3 /dev/fd/1; mkchain devc9_ 9 /dev/fd/1; mkchain okc3_ 3 "$OUT/in.txt"
+nm_expect devfd 13 "devfd: EACCES" "$OUT/devlink" "$OUT/devc3_1" "$OUT/devc9_1" "$OUT/okc3_1"
 nm_expect pipefail 24 "pipefail: EMFILE"
 nm_expect getcwdfit 0 "getcwdfit: ok"
 nm_expect stdioflags 9 "stdioflags: EBADF"

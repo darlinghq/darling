@@ -177,7 +177,8 @@ static bool opens_dev_fd(const char *path, int dirfd, int depth)
 	const int dlen = slash ? (int)(slash - full) + 1 : 0; /* the directory part, with its slash */
 	snprintf(dir, sizeof dir, "%.*s", dlen ? dlen : 1, dlen ? full : ".");
 	if (realpath(dir, res) && strcmp(res, "/dev/fd") == 0) return true;
-	const ssize_t n = depth < 8 ? readlink(full, link, sizeof link - 1) : -1;
+	if (depth >= 8) return true; /* the kernel follows up to 32 hops: a chain this long is refused, not trusted */
+	const ssize_t n = readlink(full, link, sizeof link - 1);
 	if (n <= 0) return false;
 	link[n] = 0;
 	if (link[0] == '/') snprintf(tgt, sizeof tgt, "%s", link); else snprintf(tgt, sizeof tgt, "%.*s%s", dlen, full, link);

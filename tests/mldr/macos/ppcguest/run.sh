@@ -167,7 +167,12 @@ nm_expect fcntl_unlisted 70 "unsupported guest fcntl command 8"
 nm_expect gtod3 70 "unsupported guest gettimeofday with a third argument"
 nm_expect setflstdio 9 "setflstdio: EBADF"
 ln -sf /dev/fd/1 "$OUT/devlink"
-run "$G/neg" devfd "$OUT/devlink"; { [ "$rc" = 13 ] && grep -q "devfd: EACCES" "$OUT/o.err"; } || fail "$core /dev/fd entries must be EACCES: rc=$rc"
+mkchain() { # prefix hops target: prefix1 -> prefix2 -> ... -> target
+	local i
+	for ((i = $2; i >= 1; i--)); do ln -sf "$([ "$i" = "$2" ] && echo "$3" || echo "$1$((i + 1))")" "$OUT/$1$i"; done
+}
+mkchain devc3_ 3 /dev/fd/1; mkchain devc9_ 9 /dev/fd/1; mkchain okc3_ 3 "$OUT/in.txt"
+run "$G/neg" devfd "$OUT/devlink" "$OUT/devc3_1" "$OUT/devc9_1" "$OUT/okc3_1"; { [ "$rc" = 13 ] && grep -q "devfd: EACCES" "$OUT/o.err"; } || fail "$core /dev/fd entries must be EACCES: rc=$rc"
 nm_expect pipefail 24 "pipefail: EMFILE"
 nm_expect getcwdfit 0 "getcwdfit: ok"
 if [ "$(stat -f %i /usr/bin/true)" -gt 4294967295 ]; then # EOVERFLOW (84) for an inode the 96-byte struct cannot hold
