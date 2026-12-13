@@ -80,7 +80,7 @@ int main(void)
 		GDHandle none = (GDHandle) NewHandleClear(sizeof(GDevice));
 		unsigned long other = 0;
 
-		CHECK(none && DMGetDisplayIDByGDevice(none, &other, false) == -6004 && other == 0);
+		CHECK(none && DMGetDisplayIDByGDevice(none, &other, false) == kDMDisplayNotFoundErr && other == 0);
 		CHECK(none && DMGetDisplayIDByGDevice(none, &other, true) == noErr && other == id);
 	}
 	CHECK(DMNewDisplayModeList(id, 0, 0, &count, &list) == noErr && count >= 1 && list != NULL);
@@ -88,7 +88,7 @@ int main(void)
 	CHECK(seen.count == 1 && seen.index == 0);
 	CHECK(seen.width == (unsigned) ((*main)->gdRect.right - (*main)->gdRect.left) && seen.height == (unsigned) ((*main)->gdRect.bottom - (*main)->gdRect.top));
 	CHECK(seen.id != 0 && seen.depthModes >= 1 && seen.name[0] > 0);
-	CHECK(DMGetIndexedDisplayModeFromList(list, count, 0, iterator, &seen) == -6005);
+	CHECK(DMGetIndexedDisplayModeFromList(list, count, 0, iterator, &seen) == kDMNotFoundErr);
 	CHECK(DMGetIndexedDisplayModeFromList(NULL, 0, 0, iterator, &seen) == paramErr);
 
 	// the mode the screen is in, and the depth it has, are fine; a mode that is not in the list is not
@@ -99,7 +99,7 @@ int main(void)
 
 	depthMode = 0;
 	CHECK(DMSetDisplayMode(main, seen.id, &depthMode, 0, NULL) == noErr && depthMode >= 128 && depthMode < 134);
-	CHECK(DMSetDisplayMode(main, seen.id + 100, &depthMode, 0, NULL) == -6000);
+	CHECK(DMSetDisplayMode(main, seen.id + 100, &depthMode, 0, NULL) == kDMGenErr);
 
 	// SetDeviceAttribute sets and clears a bit that TestDeviceAttribute reads
 	savedFlags = (*main)->gdFlags;

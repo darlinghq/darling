@@ -8,8 +8,7 @@
 // classic program that has the classic screen sees at the size of that screen), and a switch to that mode succeeds (with the depth set by SetDepth);
 // any other switch is not made, as the screen of a process is not the host's display.
 // Reference: the Display Manager Reference (Technical Note and SDK header Displays.h, the Mac OS Display Manager 2.0), Inside Macintosh: Imaging With
-// QuickDraw, "Graphics Devices". The result codes are those of Displays.h as the Display Manager SDK lists them (GUESS: values from the SDK's
-// error list, not from a document of this project's sources).
+// QuickDraw, "Graphics Devices". The result codes are those of MacErrors.h.
 #ifndef __LP64__
 
 #include <CarbonCore/MixedModeCallable.h>
@@ -53,9 +52,6 @@ typedef void (*DMDisplayModeListIteratorProcPtr)(void* userData, DMListIndexType
 typedef DMDisplayModeListIteratorProcPtr DMDisplayModeListIteratorUPP;
 
 enum {
-	kDMGenErr = -6000,
-	kDMDisplayNotFoundErr = -6004,
-	kDMNotFoundErr = -6005,
 	kDepthMode1 = 128,            // Video.h: the depth modes, 1, 2, 4, 8, 16 and 32 bits a pixel
 	kDisplayModeEntryVersionOne = 1,
 	kDisplayTimingInfoVersionZero = 1,
