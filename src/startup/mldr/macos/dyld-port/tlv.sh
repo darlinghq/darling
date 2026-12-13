@@ -56,7 +56,7 @@ echo "== differential: ours against the host"
 check_all "$R" || die "the differential run"
 echo "ok: __thread variables (initialised, zero filled, array, a rebased pointer in the template) in the program, in a linked dylib and in a dlopen'ed dylib: identical stdout to the host"
 echo "ok: _tlv_atexit destructors run newest first before the atexit handlers, on main's return (status 4) and on exit(3): same stdout and status as the host"
-echo "ok: the thunk preserves x1-x15, x17 and q0-q7, q16-q31 (sentinel check, ours only)"
+echo "ok: the thunk preserves x1-x17 (x16, x17 are scratch in the platform ABI; ours keeps them anyway) and all 128 bits of v0-v31 (sentinel check, ours only)"
 
 echo "== mutation probes (each breaks one piece of the TLV runtime and the suite must notice)"
 mutate() { # name file sed-expression
@@ -91,6 +91,14 @@ mutate thunk_q31_clobbered libsystem_tlv.s 's/ldp q30, q31, \[sp, #512\]/ldr q30
 mutate thunk_x8_clobbered libsystem_tlv.s 's/ldp x7, x8, \[sp, #64\]/ldr x7, [sp, #64]\
 \tmov x8, #0/'
 mutate thunk_x17_clobbered libsystem_tlv.s 's/ldr x17, \[sp, #144\]/mov x17, #0/'
+mutate thunk_x16_clobbered libsystem_tlv.s 's/ldp x15, x16, \[sp, #128\]/ldr x15, [sp, #128]\
+\tmov x16, #0/'
+mutate thunk_v8_clobbered libsystem_tlv.s 's/ldp q8, q9, \[sp, #544\]/movi v8.16b, #0\
+\tldr q9, [sp, #560]/'
+mutate thunk_v12_high_half libsystem_tlv.s 's/ldp q12, q13, \[sp, #608\]/ldr q12, [sp, #608]\
+\tmov v12.d[1], xzr\
+\tldr q13, [sp, #624]/'
+mutate v15_not_saved libsystem_tlv.s 's/stp q14, q15, \[sp, #640\]/stp q14, q14, [sp, #640]/'
 mutate thunk_x1_clobbered libsystem_tlv.s 's/ldp x1, x2, \[sp, #16\]/ldr x2, [sp, #24]\
 \tmov x1, #0/'
 echo "tlv PASS"

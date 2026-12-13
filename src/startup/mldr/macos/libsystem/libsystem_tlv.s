@@ -4,7 +4,7 @@
 	.p2align 2
 	.globl _tlv_get_addr
 _tlv_get_addr:
-	sub sp, sp, #544
+	sub sp, sp, #672
 	stp x29, x30, [sp]
 	mov x29, sp
 	stp x1, x2, [sp, #16]
@@ -28,7 +28,15 @@ _tlv_get_addr:
 	stp q26, q27, [sp, #448]
 	stp q28, q29, [sp, #480]
 	stp q30, q31, [sp, #512]
+	stp q8, q9, [sp, #544]
+	stp q10, q11, [sp, #576]
+	stp q12, q13, [sp, #608]
+	stp q14, q15, [sp, #640]
 	bl _tlv_resolve
+	ldp q14, q15, [sp, #640]
+	ldp q12, q13, [sp, #608]
+	ldp q10, q11, [sp, #576]
+	ldp q8, q9, [sp, #544]
 	ldp q30, q31, [sp, #512]
 	ldp q28, q29, [sp, #480]
 	ldp q26, q27, [sp, #448]
@@ -51,5 +59,5 @@ _tlv_get_addr:
 	ldp x3, x4, [sp, #32]
 	ldp x1, x2, [sp, #16]
 	ldp x29, x30, [sp]
-	add sp, sp, #544
+	add sp, sp, #672
 	ret

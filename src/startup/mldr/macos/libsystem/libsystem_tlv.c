@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Thread-local variables for the private libSystem, single-threaded: one storage block per image, made on first use.
-// Format facts (PROVENANCE.md, stage 5): a __thread_vars section is an array of three-word descriptors {thunk, key, offset};
-// the template is the __thread_data bytes followed by the zero-filled __thread_bss; code calls descriptor->thunk(descriptor).
+// Thread-local variables, single-threaded: one block per image, made on first use. Descriptors are {thunk, key, offset} words;
+// the template is __thread_data then zero-filled __thread_bss (facts and sources: PROVENANCE.md, stage 5).
 typedef unsigned long size_t;
 typedef unsigned long u64;
 typedef unsigned int u32;
