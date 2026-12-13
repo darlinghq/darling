@@ -57,11 +57,15 @@ jobs:
     - name: Checkout Darling
       uses: actions/checkout@v4
 
+    # The submodule URLs are relative, so a fork resolves them to its own, missing, repositories. Point
+    # them at darlinghq, where the pinned commits are (a no-op in darlinghq/darling itself).
     # LFS objects of icu and swift are cached as in webkit.yaml.
     - name: Checkout submodules
       env:
         GIT_LFS_SKIP_SMUDGE: 1
-      run: git submodule update --init --recursive --depth 1 --jobs 8
+      run: |
+        git config --global url."https://github.com/darlinghq/".insteadOf "https://github.com/${{ github.repository_owner }}/"
+        git submodule update --init --recursive --depth 1 --jobs 8
 
     - name: Identify LFS-backed submodule revisions
       id: lfs
