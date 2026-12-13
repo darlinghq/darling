@@ -13,6 +13,8 @@
 #include "../LaunchCFMApp/cfm_mixedmode.h"
 #include "classic_be.h"
 #include "classic_callback.h"
+#include "classic_cfm.h"
+#include "classic_cfm68k_load.h"
 #include "classic_events.h"
 #include "classic_internal.h"
 #include "classic_fixconv.h"
@@ -60,7 +62,12 @@ struct run {
 	volatile int waiting;   /* threads that wait for the lock to run a routine */
 	pthread_key_t key;      /* a foreign thread's tstate */
 	struct tstate *free_states;
-	struct classic_mm_pool descriptors;  /* what NewRoutineDescriptor made, for a CFM-68K program */
+	struct classic_mm_pool descriptors;  /* what NewRoutineDescriptor made, for a CFM-68K program, and the descriptors of the init and term routines of its fragments */
+	/* The Code Fragment Manager's API for the program (C7), made on its first call: the host the fragments are prepared with and the connections. The
+	   adapter must outlive the connections, so it lives here, not in classic_launch_prepare. */
+	struct classic_cfm68k_adapter cfm_adapter;
+	struct classic_cfm cfm;
+	int cfm_ready;
 };
 
 static uint32_t engine_model(enum classic_model m)
@@ -279,7 +286,10 @@ static int serve_strings(struct run *r, struct tstate *t, const struct classic_s
 	return 1;
 }
 
+enum { CFM_DISPATCH_TRAP_WORD = 0xAA5A };  /* _CodeFragmentDispatch */
+
 static int serve_modeswitch(struct run *r, struct tstate *t);
+static int serve_cfm(struct run *r, struct tstate *t);
 static int serve_mm_import(struct run *r, struct tstate *t, const struct classic_stub *st);
 
 /* 1 when the stub was served, 0 when nothing serves it (reported by the caller), -1 for an exit, -2 for a failure already reported */
@@ -311,6 +321,8 @@ static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 		return 0;
 	if (st->kind == CLASSIC_STUB_TOOLBOX && st->word == CFM_RD_TRAP_WORD)
 		return serve_modeswitch(r, t);
+	if (st->kind == CLASSIC_STUB_TOOLBOX && st->word == CFM_DISPATCH_TRAP_WORD)
+		return serve_cfm(r, t);
 	if (is_trapaddr(st))
 		return serve_trapaddr(r, t, st);
 	if (is_strings(st))
@@ -844,6 +856,73 @@ static int serve_mm_import(struct run *r, struct tstate *t, const struct classic
 	return 1;
 }
 
+/* The procedure information of the routines of a fragment (RT 2-13, C convention): an initialization routine takes the init block and returns an
+   OSErr, a termination routine takes nothing and returns nothing. Each is entered through a descriptor over its transition vector (the
+   fragment's worlds were registered before init runs, so Mixed Mode reads the vector as a CFM-68K routine). */
+enum { CFM_INIT_PROC_INFO = 0xF1, CFM_TERM_PROC_INFO = 0x01 };
+
+/* host.call of the fragments the program loads: the engine runs the routine at the vector tvect, nested in the trap being served */
+static uint32_t cfm_call_vector(void *ctx, uint32_t tvect, uint32_t arg)
+{
+	struct run *r = ctx;
+	const struct classic_mm_mem mem = { r, descriptor_alloc };
+	const uint32_t proc_info = arg != 0 ? CFM_INIT_PROC_INFO : CFM_TERM_PROC_INFO;
+	struct tstate *t = tstate_of(r);
+	enum classic_mm_status status;
+	const char *why;
+	uint32_t upp, result = 0;
+
+	if (t == NULL)
+		why = "no memory for the registers of the thread";
+	else if ((status = classic_mm_new_descriptor(&r->descriptors, &mem, tvect, proc_info, CFM_ISA_M68K, &upp)) != CLASSIC_MM_OK)
+		why = classic_mm_message(status);
+	else
+		why = call_routine_on(r, t, upp, proc_info, &arg, NULL, 0, &result);
+	if (why != NULL) {
+		fprintf(r->err, "LaunchCFMApp: %s: a fragment's %s routine: %s\n", r->path, arg != 0 ? "initialization" : "termination", why);
+		exit(CLASSIC_EXIT_FAILURE);
+	}
+	return result;
+}
+
+static struct classic_cfm *cfm_of(struct run *r)
+{
+	if (!r->cfm_ready) {
+		classic_cfm68k_host_init(&r->cfm_adapter, &r->l->img, r->host);
+		classic_cfm68k_adapter_set_call(&r->cfm_adapter, cfm_call_vector, r);
+		if (!classic_cfm_init(&r->cfm, &r->cfm_adapter.host, guest_read, (void *)&r->l->env))
+			return NULL;
+		r->cfm_ready = 1;
+	}
+	return &r->cfm;
+}
+
+/* _CodeFragmentDispatch (0xAA5A), entered by the trap's RTS with the return address on top of the stack (classic_cfm.h: the frame). A call that is
+   not served ends the run with the sentence classic_cfm gives. It runs on the engine thread with the engine lock held: the table's init and term
+   routines run nested in this call, and a call the API gets from inside one is refused there (GUESS C99). */
+static int serve_cfm(struct run *r, struct tstate *t)
+{
+	struct classic_regs *regs = (struct classic_regs *)t->regs;
+	struct classic_cfm *c;
+	char why[240];
+	uint32_t pop = 0;
+
+	if (!engine_held_by_me(r)) {
+		fprintf(r->err, "LaunchCFMApp: %s: the Code Fragment Manager was entered without the engine lock\n", r->path);
+		abort();
+	}
+	if ((c = cfm_of(r)) == NULL) {
+		fprintf(r->err, "LaunchCFMApp: %s: no memory for the Code Fragment Manager's connection table\n", r->path);
+		return -2;
+	}
+	if (!classic_cfm_serve(c, &r->l->env, cg_a(regs, 7), &pop, why, sizeof why)) {
+		fprintf(r->err, "LaunchCFMApp: %s: %s\n", r->path, why);
+		return -2;
+	}
+	cg_rts(&r->l->env, regs, pop);
+	return 1;
+}
+
 /* The routine of a Toolbox function that a thread calls back: on the engine's thread (nested in the trap it is serving) or on another thread (a
    Sound Manager completion or double-back routine), which waits until the engine's thread is not running 68k code and then runs the routine on
    a stack of its own. Only one thread runs 68k code at a time. */
@@ -939,6 +1018,8 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	l->env.host_leave = NULL;
 	l->env.host_enter = NULL;
 	m68k_destroy(r.ctx);
+	if (r.cfm_ready)
+		classic_cfm_destroy(&r.cfm);
 	classic_mm_pool_free(&r.descriptors);
 	return status;
 }

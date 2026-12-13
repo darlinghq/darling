@@ -844,6 +844,48 @@ static void check_mm_imports(enum classic_model model, const char *label)
 	teardown(&s);
 }
 
+/* _CodeFragmentDispatch (0xAA5A) through the run loop: the Pascal frame (result slot, parameters, selector word), the selector served by classic_cfm, and
+   the stack as the trap leaves it. The fragments themselves are classic_cfm's own test; the engine proof is check_cfm_run. */
+#define MARK(s) (OUT(s) + 0x20)  /* written by the code after the trap: set only when the trap returned to the program */
+
+static void check_cfm_dispatch(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[200];
+
+	/* CloseConnection(&id) of an ID nothing gave: fragConnectionIDNotFound (-2801) in the result slot, which the caller pops, the stack balanced */
+	if (setup(&s, model)) {
+		uint32_t at = APP(&s);
+
+		wr32(&s, OUT(&s) + 16, 1234);
+		EMIT(&s, at, 0x280F, 0x4267, 0x4879, HI(OUT(&s) + 16), LO(OUT(&s) + 16), 0x3F3C, 4, 0xAA5A, 0x23FC, 0, 1, HI(MARK(&s)), LO(MARK(&s)),
+			0x4283, 0x361F, 0x2A0F);  /* the marker is written when the trap returns to the program */
+		put_tail(&s, at);
+		snprintf(what, sizeof what, "%s: CloseConnection of an unknown ID is -2801 in the result slot and leaves the stack balanced", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0 && rd32(&s, OUT(&s)) == 0xF50Fu && rd32(&s, OUT(&s) + 8) == rd32(&s, OUT(&s) + 4)
+			&& rd32(&s, OUT(&s) + 16) == 1234
+			&& rd32(&s, MARK(&s)) == 1);
+	}
+	teardown(&s);
+
+	/* selector 0 is not a routine of the Code Fragment Manager: the run ends and says so */
+	if (setup(&s, model)) {
+		PUT(&s, APP(&s), 0x4267, 0x3F3C, 0, 0xAA5A, 0x23FC, 0, 1, HI(MARK(&s)), LO(MARK(&s)), 0x4E75);
+		snprintf(what, sizeof what, "%s: selector 0 ends the run with a message, and nothing after the trap runs", label);
+		CHECK(what, run_at(&s, APP(&s)) != 0 && said(&s, "selector 0") && said(&s, "CodeFragmentDispatch")
+			&& rd32(&s, MARK(&s)) == 0);
+	}
+	teardown(&s);
+
+	/* GetDiskFragment is not served: the run ends naming it */
+	if (setup(&s, model)) {
+		PUT(&s, APP(&s), 0x4267, 0x3F3C, 2, 0xAA5A, 0x23FC, 0, 1, HI(MARK(&s)), LO(MARK(&s)), 0x4E75);
+		snprintf(what, sizeof what, "%s: GetDiskFragment ends the run naming it, and nothing after the trap runs", label);
+		CHECK(what, run_at(&s, APP(&s)) != 0 && said(&s, "GetDiskFragment") && said(&s, "not served") && rd32(&s, MARK(&s)) == 0);
+	}
+	teardown(&s);
+}
+
 int main(void)
 {
 	check_model(CLASSIC_MODEL_68000, "68000");
@@ -858,6 +900,8 @@ int main(void)
 	check_track_nested(CLASSIC_MODEL_68030, "68030");
 	check_mm_imports(CLASSIC_MODEL_68000, "68000");
 	check_mm_imports(CLASSIC_MODEL_68030, "68030");
+	check_cfm_dispatch(CLASSIC_MODEL_68000, "68000");
+	check_cfm_dispatch(CLASSIC_MODEL_68030, "68030");
 	if (failures)
 		printf("FAIL: %d of %d checks\n", failures, checks);
 	return failures != 0;

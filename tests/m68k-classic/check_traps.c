@@ -74,8 +74,9 @@ int main(void)
 	CHECK("a todo trap has a stub that names it", is_stub(stub_of(&img, tb_entry(&img, 0xA982 & 0x3FF)), CLASSIC_STUB_TOOLBOX, "CloseDialog", CLASSIC_STATUS_TODO));
 	CHECK("a todo trap is not _Unimplemented", tb_entry(&img, 0xA982 & 0x3FF) != unimpl);
 	CHECK("a trap with no mapping line is a reporting stub too", is_stub(stub_of(&img, os_entry(&img, 0x61)), CLASSIC_STUB_OS, "MaxBlock", CLASSIC_STATUS_UNMAPPED));
-	CHECK("an absent trap shares _Unimplemented's entry", tb_entry(&img, 0xAA5A & 0x3FF) == unimpl);
-	CHECK("a slot with no name shares _Unimplemented's entry", os_entry(&img, 0xFF) == unimpl);
+	CHECK("a slot with no name shares _Unimplemented's entry", tb_entry(&img, 0xA819 & 0x3FF) == unimpl);
+	CHECK("_CodeFragmentDispatch is a Toolbox trap served by the classic layer", is_stub(stub_of(&img, tb_entry(&img, 0xAA5A & 0x3FF)), CLASSIC_STUB_TOOLBOX, "CodeFragmentDispatch", CLASSIC_STATUS_CLASSIC));
+	CHECK("so does an OS slot with no name", os_entry(&img, 0xFF) == unimpl);
 	CHECK("an OS and a Toolbox slot of the same number differ", os_entry(&img, 0x22) != tb_entry(&img, 0x22));
 
 	bad = 0;

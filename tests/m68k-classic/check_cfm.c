@@ -900,7 +900,18 @@ int main(void)
 	check_worlds(&c);
 	check_hooks_direct(&c);
 
-	classic_cfm_destroy(&c);
+	/* a connection still open at the end of a run leaves no world behind for the next run of the process */
+	{
+		uint8_t file[FX68_MAX];
+		size_t len = fx68_build(file, sizeof file, FX68_LIBRARY);
+		struct cfm_connection *open_one = NULL;
+		uint32_t main_at;
+
+		CHECK("a library is left open", cfm_get_mem_fragment(&c.fragments, file, (uint32_t)len, "LeftOpen", CFM_LOAD_REFERENCE, &open_one, &main_at)
+			== CFM_FRAG_OK && !registry_empty());
+		classic_cfm_destroy(&c);
+		CHECK("destroying the table unregisters its worlds", registry_empty());
+	}
 	printf("%d checks, %d failed\n", checks, failures);
 	return failures != 0;
 }

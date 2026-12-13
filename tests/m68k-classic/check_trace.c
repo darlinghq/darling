@@ -144,7 +144,7 @@ static void test_disabled(enum classic_model model)
 	unsetenv("DARLING_M68K_TRACE_OUT");
 }
 
-/* Exercises patched 68k trap, native traps, exact-word OS variant, todo/unmapped/absent traps,
+/* Exercises patched 68k trap, native traps, exact-word OS variant, todo/unmapped traps,
    listed vs unlisted low-memory reads, deduplication with first PC, and sort order. */
 static void test_traps_and_lowmem(enum classic_model model)
 {
@@ -203,7 +203,7 @@ static void test_traps_and_lowmem(enum classic_model model)
 	CHECK("main traced run returned to stub 0", returned(&s));
 
 	/* 2) Execute unimplemented / not-yet-done traps: Delay (0xA03B unmapped->todo x4), CloseDialog (0xA982 todo x1),
-	      and CodeFragmentDispatch (0xAA5A absent in trap-status.tsv x1). Each stops at its reporting stub. */
+	      and a slot no name has (0xA819, x1). Each stops at its reporting stub. */
 	for (i = 0; i < 4; i++) {
 		PUT(&s, APP(&s), 0xA03B, 0x4E75);
 		eng_start(&s, APP(&s), 0);
@@ -215,10 +215,10 @@ static void test_traps_and_lowmem(enum classic_model model)
 	run_until_stop(&s);
 	CHECK("CloseDialog stopped at reporting stub", !returned(&s) && s.e.stopped != 0);
 
-	PUT(&s, APP(&s), 0xAA5A, 0x4E75);
+	PUT(&s, APP(&s), 0xA819, 0x4E75);
 	eng_start(&s, APP(&s), 0);
 	run_until_stop(&s);
-	CHECK("absent slot stopped at _Unimplemented stub", !returned(&s) && s.e.stopped != 0);
+	CHECK("a slot nothing names stopped at _Unimplemented stub", !returned(&s) && s.e.stopped != 0);
 
 	/* Shared-slot unmapped OS variants must stay todo, never inherit their slot winner's status. */
 	PUT(&s, APP(&s), 0xA607, 0x4E75);
@@ -252,7 +252,6 @@ static void test_traps_and_lowmem(enum classic_model model)
 	const char *p_newgest = strstr(report, "0xA3AD  todo      count=1  NewGestalt");
 	const char *p_badget = strstr(report, "0xA546  todo      count=1  INVALID_GetTrapAddress");
 	const char *p_newwin = strstr(report, "0xA982  todo      count=1  CloseDialog");
-	const char *p_absent = strstr(report, "0xAA5A  absent    count=1  CodeFragmentDispatch");
 	const char *p_gettrap = strstr(report, "0xA146  classic   count=3  GetTrapAddress");
 	const char *p_drawstr = strstr(report, "0xA884  darling   count=2  DrawString");
 	const char *p_newh = strstr(report, "0xA322  darling   count=1  NewHandleClear");
@@ -264,7 +263,6 @@ static void test_traps_and_lowmem(enum classic_model model)
 	CHECK("NewGestalt classified as todo", p_newgest != NULL);
 	CHECK("INVALID_GetTrapAddress classified as todo", p_badget != NULL);
 	CHECK("CloseDialog counted 1 time", p_newwin != NULL);
-	CHECK("0xAA5A absent CodeFragmentDispatch counted 1 time", p_absent != NULL);
 	CHECK("GetTrapAddress counted 3 times", p_gettrap != NULL);
 	CHECK("68k-patched DrawString counted 2 times", p_drawstr != NULL);
 	CHECK("exact-word NewHandleClear named and counted 1 time", p_newh != NULL);
@@ -273,10 +271,10 @@ static void test_traps_and_lowmem(enum classic_model model)
 
 	/* Verify not-yet-done/unimplemented traps sort before implemented traps, and descending by count within each group */
 	CHECK("Delay (todo count=4) before CloseDialog (todo count=1)", p_hpurge && p_newwin && p_hpurge < p_newwin);
-	CHECK("todo/absent traps (CloseDialog, PBHGetVInfoAsync, NewGestalt, INVALID_GetTrapAddress, absent) before GetTrapAddress",
-		p_newwin && p_pbopen && p_newgest && p_badget && p_absent && p_gettrap
+	CHECK("todo traps (CloseDialog, PBHGetVInfoAsync, NewGestalt, INVALID_GetTrapAddress) before GetTrapAddress",
+		p_newwin && p_pbopen && p_newgest && p_badget && p_gettrap
 		&& p_newwin < p_gettrap && p_pbopen < p_gettrap && p_newgest < p_gettrap
-		&& p_badget < p_gettrap && p_absent < p_gettrap);
+		&& p_badget < p_gettrap);
 	CHECK("GetTrapAddress (count=3) before DrawString (count=2) before SetToolTrapAddress (count=1)",
 		p_gettrap && p_drawstr && p_settool && p_gettrap < p_drawstr && p_drawstr < p_settool);
 

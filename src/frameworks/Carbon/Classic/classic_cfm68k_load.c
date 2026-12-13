@@ -100,6 +100,20 @@ void classic_cfm68k_host_init(struct classic_cfm68k_adapter *a, const struct cla
 	a->host.m68k_mixedmode = 1;
 }
 
+static uint32_t adapter_call(void *ctx, uint32_t tvect, uint32_t arg)
+{
+	struct classic_cfm68k_adapter *a = ctx;
+
+	return a->call(a->call_ctx, tvect, arg);
+}
+
+void classic_cfm68k_adapter_set_call(struct classic_cfm68k_adapter *a, uint32_t (*call)(void *ctx, uint32_t tvect, uint32_t arg), void *call_ctx)
+{
+	a->call = call;
+	a->call_ctx = call_ctx;
+	a->host.call = adapter_call;
+}
+
 #define VECTOR_BYTES 12u  /* an application transition vector: code, A5, third word (RT Figure 9-3) */
 
 int classic_cfm68k_in_other_section(const struct cfm_fragment *f, uint32_t data_at, uint32_t address)

@@ -157,6 +157,13 @@ int classic_cfm_init(struct classic_cfm *c, const struct cfm_host *host, cfm_rd_
 
 void classic_cfm_destroy(struct classic_cfm *c)
 {
+	size_t i;
+	unsigned j;
+
+	/* the fragments still open get no released (no term either), so their worlds go here: a later run in the process starts with none */
+	for (i = 0; i < c->registered_count; i++)
+		for (j = 0; j < c->registered[i].count; j++)
+			classic_mm_unregister_world(c->registered[i].starts[j]);
 	cfm_fragments_destroy(&c->fragments);
 	free(c->ids);
 	free(c->registered);
