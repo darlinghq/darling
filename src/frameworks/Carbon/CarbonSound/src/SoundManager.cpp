@@ -29,6 +29,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <CoreAudio/CoreAudio.h>
 #include <CoreServices/CoreServices.h>
 #include <CarbonCore/MacRecordHeap.h>
+#include <CarbonCore/MixedModeCallable.h>
 #include <unistd.h>
 #include <time.h>
 
@@ -435,7 +436,7 @@ void callbackLoop(std::shared_ptr<Channel> ch)
 			SndDoubleBackUPP doubleBack = ch->doubleBuffering ? ch->doubleBuffering->header.dbhDoubleBack : nullptr;
 			lock.unlock();
 			if (doubleBack)
-				doubleBack(ch->chan, buffer);
+				InvokeSndDoubleBackUPP(ch->chan, buffer, doubleBack);
 			lock.lock();
 			continue;
 		}
@@ -445,8 +446,9 @@ void callbackLoop(std::shared_ptr<Channel> ch)
 			ch->due.pop_front();
 			ch->changed.notify_all();
 			lock.unlock();
-			if (ch->callback)
-				ch->callback(ch->chan, &cmd);
+			// the channel's callBack field is the program's to set, so the routine is read from it
+			if (SndCallBackUPP callback = ch->chan->callBack)
+				InvokeSndCallBackUPP(ch->chan, &cmd, callback);
 			lock.lock();
 			continue;
 		}
@@ -743,7 +745,8 @@ void DisposeSndCallBackUPP(SndCallBackUPP userUPP)
 
 void InvokeSndCallBackUPP(SndChannelPtr chan, SndCommand* cmd, SndCallBackUPP userUPP)
 {
-	userUPP(chan, cmd);
+	// the callback is a program's UPP: a PowerPC program's is a transition vector (MixedModeCallable.h)
+	_MixedModeCallableProc(userUPP)(chan, cmd);
 }
 
 SndDoubleBackUPP NewSndDoubleBackUPP(SndDoubleBackProcPtr userRoutine)
@@ -758,7 +761,7 @@ void DisposeSndDoubleBackUPP(SndDoubleBackUPP userUPP)
 
 void InvokeSndDoubleBackUPP(SndChannelPtr inSP, SndDoubleBufferPtr inDoubleBufferPtr, SndDoubleBackUPP userUPP)
 {
-	userUPP(inSP, inDoubleBufferPtr);
+	_MixedModeCallableProc(userUPP)(inSP, inDoubleBufferPtr);
 }
 
 SoundParamUPP NewSoundParamUPP(SoundParamProcPtr userRoutine) { return userRoutine; }
