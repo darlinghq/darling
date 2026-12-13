@@ -5,6 +5,7 @@
 # - ppc_carboncore (carboncore.c), linked with CarbonCore and CoreFoundation;
 # - ppc_mp_contention (../src/mp_contention.c, the Multiprocessing Services objects used by several tasks), linked with
 #   CarbonCore and CoreFoundation; the arguments "300 300" make it run a shorter round on the emulated processor;
+# - ppc_blockmove_linkage (blockmove_linkage.c), linked with CarbonCore: the block-move routines over the caller's linkage area;
 # - ppc_carboncore_fp (../src/carboncore_fp.c) and ppc_carbon_numerics_link (../src/carbon_numerics_link.c, linked with Carbon alone): the
 #   numerics of fp.h;
 # - ppc_carboncore_string_compare (../src/carboncore_string_compare.c) and ppc_carbon_string_link (../src/carbon_string_link.c, linked with Carbon alone):
@@ -87,6 +88,12 @@ clang -target x86_64-apple-macos11 -isysroot "$SDK" -B "$W" -D__DARWIN_ONLY_UNIX
 clang -target x86_64-apple-macos11 -isysroot "$SDK" -B "$W" -D__DARWIN_ONLY_UNIX_CONFORMANCE=1 -w \
 	-o "$OUT/x86_64_ae" "$HERE/ae.c" "$CS/AE.framework/Versions/A/AE" \
 	"$ROOT/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation"
+
+# the block-move routines over the caller's own linkage area (blockmove_linkage.c)
+ppc_cc "$HERE/blockmove_linkage.c" "$2" "$W/blockmove_linkage.o"
+"$LD" -arch ppc -macosx_version_min 10.5 -syslibroot "$ROOT" -o "$OUT/ppc_blockmove_linkage" \
+	"$B/src/external/csu/ppc/crt1.10.5.o" "$W/blockmove_linkage.o" $HELPERS "$CS/CarbonCore.framework/Versions/A/CarbonCore" \
+	-lSystem "$("$T-gcc" -print-libgcc-file-name)"
 
 # the numerics of fp.h (tests/src/carboncore_fp.c) linked with CarbonCore, and the same symbols reached through Carbon alone
 # (tests/src/carbon_numerics_link.c: a program that references pi loads only if Carbon re-exports it from CarbonCore)
