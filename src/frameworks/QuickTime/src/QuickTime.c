@@ -1023,11 +1023,13 @@ void* AddSoundDescriptionExtension(void)
     return NULL;
 }
 
+#if __LP64__
 void* AddTime(void)
 {
     if (verbose) puts("STUB: AddTime called");
     return NULL;
 }
+#endif
 
 void* AddTrackReference(void)
 {
@@ -2329,11 +2331,13 @@ void* ConvertTimeAtRate1(void)
     return NULL;
 }
 
+#if __LP64__
 void* ConvertTimeScale(void)
 {
     if (verbose) puts("STUB: ConvertTimeScale called");
     return NULL;
 }
+#endif
 
 void* ConvertTimeToClockTime(void)
 {
@@ -27554,11 +27558,13 @@ void* SubLeafAtomNoSkip(void)
     return NULL;
 }
 
+#if __LP64__
 void* SubtractTime(void)
 {
     if (verbose) puts("STUB: SubtractTime called");
     return NULL;
 }
+#endif
 
 void* SuggestIntermediatePixelFormatForRecompression(void)
 {

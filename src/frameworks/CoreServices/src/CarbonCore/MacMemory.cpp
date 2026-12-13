@@ -266,6 +266,14 @@ void DisposeHandle(Handle handle)
 	setMemErr(noErr);
 }
 
+// Whether the Memory Manager made this handle (NewHandle and the calls that make handles, Resource Manager handles among them).
+// Not an Apple API: a private interface to MacRecordHeap.c, which tells a program's handle from a record of Darling's frameworks.
+extern "C" int _MemoryHandleKnown(Handle h)
+{
+	std::lock_guard<std::mutex> guard(g_handlesMutex);
+	return h && handleFlags().find(h) != handleFlags().end();
+}
+
 // QUIRK: asking for the size of an empty handle (one whose master pointer is nil) gives 0 and sets
 // nilHandleErr. Not documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2),
 // vd-upstream/mac-probes/rl1202-memmgr-probe.c.
