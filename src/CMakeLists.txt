@@ -491,6 +491,8 @@ if (COMPONENT_system)
 
 	darling_add_unit(libiconv external/libiconv)
 	darling_add_unit(bzip2 external/bzip2)
+	# unar and lsar and the private XADMaster framework (needs Foundation, zlib, bzip2 and libiconv)
+	darling_add_unit(unar external/unar)
 	darling_add_unit(libressl-2.8.3 external/libressl-2.8.3)
 	darling_add_unit(libressl-3.3.6 external/libressl-3.3.6)
 	darling_add_unit(libarchive external/libarchive/libarchive)
