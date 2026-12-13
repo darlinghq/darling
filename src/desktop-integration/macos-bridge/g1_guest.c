@@ -49,6 +49,6 @@ int main(int argc, char **argv) {
 	set_frame(W, Hh, W * 4, 1);
 	H->dirty[0] = (dmfb_rect){1, 1, 1, 1};
 	publish(++seq);
-	sc6(SYS_exit, 0, 0, 0, 0, 0, 0);
+	dmg_exit(0);
 	return 0;
 }

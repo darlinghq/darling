@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// dmfb_guest: guest-side dmfb client over raw BSD syscalls (no libc): open and map the file, publish frames.
+// dmfb_guest: guest-side dmfb client, no libc (raw BSD syscalls on arm64, private libSystem on x86_64 under FEX).
 // Define DMG_NAME (a "prog: " prefix for messages) before including; DMW_HOSTILE keeps a publish timeout silent.
 #ifndef DMFB_GUEST_H
 #define DMFB_GUEST_H
@@ -8,6 +8,7 @@
 #define DMG_NAME "dmfb-guest: "
 #endif
 
+#if defined(__aarch64__)
 static inline long sc6(long n, long a, long b, long c, long d, long e, long f) {
 	register long x16 __asm__("x16") = n;
 	register long x0 __asm__("x0") = a, x1 __asm__("x1") = b, x2 __asm__("x2") = c;
@@ -25,21 +26,43 @@ static inline long sc6(long n, long a, long b, long c, long d, long e, long f) {
 #define SYS_ftruncate 201
 #define SYS_mmap 197
 
+static inline long dmg_open(const char *p) { return sc6(SYS_open, (long)p, 2 /* O_RDWR */, 0, 0, 0, 0); }
+static inline long dmg_mmap(unsigned long n, long fd) { return sc6(SYS_mmap, 0, (long)n, 3, 1 /* MAP_SHARED */, fd, 0); }
+static inline void dmg_write(int fd, const char *s, long n) { sc6(SYS_write, fd, (long)s, n, 0, 0, 0); }
+static inline void dmg_exit(int code) { sc6(SYS_exit, code, 0, 0, 0, 0, 0); }
+static inline void sleep_ms(long ms) {
+	long tv[2] = {0, ms * 1000};
+	sc6(SYS_select, 0, 0, 0, 0, (long)tv, 0);
+}
+#elif defined(__x86_64__) /* under FEX, through the private libSystem: only open, mmap, write, _exit, nanosleep */
+extern int dmg_c_open(const char *, int, ...) __asm__("_open");
+extern void *dmg_c_mmap(void *, unsigned long, int, int, int, long) __asm__("_mmap");
+extern long dmg_c_write(int, const void *, unsigned long) __asm__("_write");
+extern void dmg_c_exit(int) __asm__("_exit");
+extern int dmg_c_nanosleep(const long *, long *) __asm__("_nanosleep");
+static inline long dmg_open(const char *p) { return dmg_c_open(p, 2 /* O_RDWR */); }
+static inline long dmg_mmap(unsigned long n, long fd) { return (long)dmg_c_mmap(0, n, 3, 1 /* MAP_SHARED */, (int)fd, 0); }
+static inline void dmg_write(int fd, const char *s, long n) { dmg_c_write(fd, s, (unsigned long)n); }
+static inline void dmg_exit(int code) { dmg_c_exit(code); }
+static inline void sleep_ms(long ms) {
+	long ts[2] = {0, ms * 1000000};
+	dmg_c_nanosleep(ts, 0);
+}
+#else
+#error "dmfb_guest.h supports aarch64 and x86_64"
+#endif
+
 static inline void say(const char *s) {
 	long n = 0;
 	while (s[n]) n++;
-	sc6(SYS_write, 2, (long)s, n, 0, 0, 0);
+	dmg_write(2, s, n);
 }
 static inline void die(const char *s, int code) {
 	say(DMG_NAME);
 	say(s);
 	say("\n");
-	sc6(SYS_exit, code, 0, 0, 0, 0, 0);
+	dmg_exit(code);
 	for (;;) {}
-}
-static inline void sleep_ms(long ms) {
-	long tv[2] = {0, ms * 1000};
-	sc6(SYS_select, 0, 0, 0, 0, (long)tv, 0);
 }
 static inline int streq(const char *a, const char *b) {
 	while (*a && *a == *b) a++, b++;
@@ -73,9 +96,9 @@ static inline void set_frame(uint32_t w, uint32_t h, uint32_t stride, uint32_t n
 
 // Open the bridge's file and map it. Returns the pixel base; *fd, *W, *Hh are the file and the configured frame size.
 static inline uint32_t *dmg_map(const char *path, long *fd, uint32_t *W, uint32_t *Hh) {
-	*fd = sc6(SYS_open, (long)path, 2 /* O_RDWR */, 0, 0, 0, 0);
+	*fd = dmg_open(path);
 	if (*fd < 0) die("open failed", 3);
-	long m = sc6(SYS_mmap, 0, DMFB_HEADER_BYTES, 3, 1 /* MAP_SHARED */, *fd, 0);
+	long m = dmg_mmap(DMFB_HEADER_BYTES, *fd);
 	if ((unsigned long)m > (unsigned long)-4096) die("mmap of the header failed", 3);
 	dmfb_header *hd = (dmfb_header *)m;
 	if (hd->magic != DMFB_MAGIC || hd->version != DMFB_VERSION || hd->format != DMFB_FORMAT_BGRA8_PREMUL)
@@ -84,7 +107,7 @@ static inline uint32_t *dmg_map(const char *path, long *fd, uint32_t *W, uint32_
 	*W = hd->max_width;
 	*Hh = hd->max_height;
 	if (map_bytes < DMFB_HEADER_BYTES + (uint64_t)*W * *Hh * 4) die("mapping smaller than the frame", 3);
-	m = sc6(SYS_mmap, 0, (long)map_bytes, 3, 1, *fd, 0);
+	m = dmg_mmap(map_bytes, *fd);
 	if ((unsigned long)m > (unsigned long)-4096) die("mmap failed", 3);
 	H = (dmfb_header *)m;
 	return (uint32_t *)((char *)m + DMFB_HEADER_BYTES);

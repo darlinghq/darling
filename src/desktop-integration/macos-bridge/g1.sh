@@ -1,14 +1,19 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # G1a: the guest draws a scene with dmdraw.h into the dmfb mapping, the bridge dumps it offscreen (no window),
-# check_g1.py compares exact pixels. Usage: g1.sh [arm64]. Fresh run dir under <repo>/build-macos/gui; nothing is deleted.
+# check_g1.py compares exact pixels. Usage: g1.sh [arm64|x86_64|all] (default all). Fresh run dir under <repo>/build-macos/gui; nothing is deleted.
 set -euo pipefail
+MODE="${1:-all}"
+case "$MODE" in arm64 | x86_64 | all) ;; *) echo "usage: g1.sh [arm64|x86_64|all]"; exit 2 ;; esac
 export LC_ALL=C
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../../.." && pwd)"
 BUILD="$ROOT/build-macos/gui"
 [ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
 SDK="$(xcrun --show-sdk-path)"
+LIBSYS_DIR="$ROOT/src/startup/mldr/macos/libsystem"
+FEX_RUN="$ROOT/src/startup/mldr/emu/fex/macos/run.sh"
+FEX_OUT="$ROOT/build-macos/fex"
 mkdir -p "$BUILD"
 RUN="$(mktemp -d "$BUILD/g1.XXXXXX")"
 NSHM=0
@@ -18,6 +23,12 @@ FW=(-framework AppKit -framework QuartzCore -framework ImageIO -framework CoreGr
 build_guest() {
 	clang -arch arm64 -O1 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fno-stack-protector -nostdlib -Wl,-e,_main \
 		-L"$SDK/usr/lib" -lSystem "$1/g1_guest.c" -o "$2/g1_guest" && codesign -s - -f "$2/g1_guest" 2> /dev/null
+}
+
+# build_x86 SRC OUT: the x86_64 guest, linked against the private libSystem stubs in $LIBSYS (see the x86_64 section)
+build_x86() {
+	clang -arch x86_64 -O1 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -nostdlib -Wl,-e,_main \
+		-Wl,-no_fixup_chains -Wl,-bind_at_load -L"$LIBSYS/tbd" -lSystem "$1/g1_guest.c" -o "$2/g1_x86" && codesign -s - -f "$2/g1_x86" 2> /dev/null
 }
 
 # scene OUT GUEST...: bridge spawns the guest (after --), dumps the raw frame and the PNG, both must match the golden
@@ -32,46 +43,88 @@ scene() {
 }
 
 echo "===== G1a scene (dmdraw.h, offscreen)"
-echo "== build"
+echo "== build and golden self-test"
 clang -arch arm64 -O1 -Wall -Wextra -Werror -fobjc-arc "${FW[@]}" "$HERE/bridge.m" -o "$RUN/bridge" && codesign -s - -f "$RUN/bridge" 2> /dev/null || { echo "FAIL: bridge build"; exit 2; }
-build_guest "$HERE" "$RUN" || { echo "FAIL: guest build"; exit 2; }
-echo "== golden self-test"
 python3 -I "$HERE/check_g1.py" selftest || { echo "FAIL: selftest"; exit 4; }
-echo "== arm64 guest is raw syscalls only"
-[ -z "$(nm -u "$RUN/g1_guest" | grep -v ':$' || true)" ] || { echo "FAIL: guest imports symbols"; exit 5; }
-echo "== arm64 scene: 3 frames, dirty rects, exact pixels"
-scene "$RUN" "$RUN/g1_guest" || { echo "FAIL: arm64 scene"; exit 4; }
-cp "$RUN/g1.raw" "$RUN/arm64.raw"
+
+if [ "$MODE" != x86_64 ]; then
+	build_guest "$HERE" "$RUN" || { echo "FAIL: guest build"; exit 2; }
+	echo "== arm64 guest is raw syscalls only"
+	[ -z "$(nm -u "$RUN/g1_guest" | grep -v ':$' || true)" ] || { echo "FAIL: guest imports symbols"; exit 5; }
+	echo "== arm64 scene: 3 frames, dirty rects, exact pixels"
+	scene "$RUN" "$RUN/g1_guest" || { echo "FAIL: arm64 scene"; exit 4; }
+	cp "$RUN/g1.raw" "$RUN/arm64.raw"
+fi
+
+if [ "$MODE" != arm64 ]; then
+	echo "== x86_64 guest under FEX on the private libSystem (no Rosetta)"
+	mkdir -p /tmp/agent-locks
+	lockf -t 1200 /tmp/agent-locks/darling-fex-build.lock env BUILD_ONLY=1 OUT="$FEX_OUT" bash "$FEX_RUN" > "$RUN/fex.log" 2>&1 || { tail -20 "$RUN/fex.log"; echo "FAIL: cannot build the FEX harness"; exit 1; }
+	FEXHOST="$FEX_OUT/fex_host"
+	LIBSYS="$RUN/libsys"; mkdir -p "$LIBSYS/tbd"
+	"$LIBSYS_DIR/build.sh" "$LIBSYS_DIR" "$LIBSYS" x86_64 > "$LIBSYS/build.log" 2>&1 || { cat "$LIBSYS/build.log"; echo "FAIL: libSystem build"; exit 1; }
+	cp "$LIBSYS_DIR/libSystem_x86_64.tbd" "$LIBSYS/tbd/libSystem.tbd"
+	build_x86 "$HERE" "$RUN" || { echo "FAIL: x86_64 guest build"; exit 2; }
+	[ "$(lipo -archs "$RUN/g1_x86")" = x86_64 ] || { echo "FAIL: guest is not x86_64"; exit 5; }
+	[ "$(nm -u "$RUN/g1_x86" | grep -v ':$' | sed 's/^ *//' | sort | tr '\n' ' ')" = "_exit _mmap _nanosleep _open _write " ] || { echo "FAIL: unexpected imports"; nm -u "$RUN/g1_x86"; exit 5; }
+	scene "$RUN" "$FEXHOST" --libsystem "$LIBSYS/libSystem.B.dylib" "$RUN/g1_x86" || { echo "FAIL: x86_64 scene"; exit 4; }
+	grep -q '^fex_host: host arch=arm64 rosetta_translated=0$' "$RUN/err" || { echo "FAIL: not native arm64 FEX"; exit 4; }
+	cp "$RUN/g1.raw" "$RUN/x86_64.raw"
+	if [ "$MODE" = all ]; then
+		cmp "$RUN/arm64.raw" "$RUN/x86_64.raw" || { echo "FAIL: arm64 and x86_64 frames differ"; exit 4; }
+		echo "  ok: the arm64 and x86_64 raw frames are byte-identical"
+	fi
+fi
 
 echo "== mutation probes: each edited guest copy must fail the scene check"
 survived=0
-# mut NAME FILE OLD NEW: the edit is made in a scratch copy of the sources, the original bridge is reused
-mut() {
-	local d="$RUN/mut/$1"
-	python3 -I "$HERE/mutate.py" "$HERE" "$d" "$2" "$3" "$4" || { echo "FAIL: mutation $1 did not apply"; exit 2; }
-	build_guest "$d" "$d" || { echo "FAIL: mutation $1 does not build"; exit 2; }
-	if scene "$d" "$d/g1_guest" > "$d/out" 2>&1; then echo "  SURVIVED: $1"; survived=$((survived + 1)); else echo "  killed: $1"; fi
-}
-# every drawing call of frames 1 and 2 removed in turn
-while IFS= read -r n; do
-	d="$RUN/mut/del$n"; mkdir -p "$d"
-	for f in "$HERE"/*.[chm]; do cp "$f" "$d/"; done
-	sed "${n}d" "$HERE/g1_guest.c" > "$d/g1_guest.c"
-	build_guest "$d" "$d" || { echo "FAIL: deleting line $n does not build"; exit 2; }
-	if scene "$d" "$d/g1_guest" > "$d/out" 2>&1; then echo "  SURVIVED: delete g1_guest.c:$n"; survived=$((survived + 1)); else echo "  killed: delete g1_guest.c:$n"; fi
-done < <(grep -n -E '^	dm_(clear|rect|circle|line|outline|text)\(f,|^	dm_text\(&f,' "$HERE/g1_guest.c" | cut -d: -f1)
-mut frame3-declared g1_guest.c 'H->dirty[0] = (dmfb_rect){1, 1, 1, 1};' 'H->dirty[0] = (dmfb_rect){100, 30, 16, 16};'
-mut dirty-too-narrow g1_guest.c '(dmfb_rect){60, 160, 130, 14}' '(dmfb_rect){60, 160, 129, 14}'
-mut dirty-too-narrow2 g1_guest.c '(dmfb_rect){200, 172, 23, 7}' '(dmfb_rect){200, 172, 22, 7}'
-mut dirty-too-short g1_guest.c '(dmfb_rect){200, 172, 23, 7}' '(dmfb_rect){200, 172, 23, 6}'
-mut one-dirty-rect g1_guest.c 'set_frame(W, Hh, W * 4, 2);' 'set_frame(W, Hh, W * 4, 1);'
-mut circle-body dmdraw.h '		dm_span(f, cx, cy + y, x, argb);
+if [ "$MODE" != x86_64 ]; then
+	# mut NAME FILE OLD NEW: the edit is made in a scratch copy of the sources, the original bridge is reused
+	mut() {
+		local d="$RUN/mut/$1"
+		python3 -I "$HERE/mutate.py" "$HERE" "$d" "$2" "$3" "$4" || { echo "FAIL: mutation $1 did not apply"; exit 2; }
+		build_guest "$d" "$d" || { echo "FAIL: mutation $1 does not build"; exit 2; }
+		if scene "$d" "$d/g1_guest" > "$d/out" 2>&1; then echo "  SURVIVED: $1"; survived=$((survived + 1)); else echo "  killed: $1"; fi
+	}
+	# every drawing call of frames 1 and 2 removed in turn
+	while IFS= read -r n; do
+		d="$RUN/mut/del$n"; mkdir -p "$d"
+		for f in "$HERE"/*.[chm]; do cp "$f" "$d/"; done
+		sed "${n}d" "$HERE/g1_guest.c" > "$d/g1_guest.c"
+		build_guest "$d" "$d" || { echo "FAIL: deleting line $n does not build"; exit 2; }
+		if scene "$d" "$d/g1_guest" > "$d/out" 2>&1; then echo "  SURVIVED: delete g1_guest.c:$n"; survived=$((survived + 1)); else echo "  killed: delete g1_guest.c:$n"; fi
+	done < <(grep -n -E '^	dm_(clear|rect|circle|line|outline|text)\(f,|^	dm_text\(&f,' "$HERE/g1_guest.c" | cut -d: -f1)
+	mut frame3-declared g1_guest.c 'H->dirty[0] = (dmfb_rect){1, 1, 1, 1};' 'H->dirty[0] = (dmfb_rect){100, 30, 16, 16};'
+	mut dirty-too-narrow g1_guest.c '(dmfb_rect){60, 160, 130, 14}' '(dmfb_rect){60, 160, 129, 14}'
+	mut dirty-too-narrow2 g1_guest.c '(dmfb_rect){200, 172, 23, 7}' '(dmfb_rect){200, 172, 22, 7}'
+	mut dirty-too-short g1_guest.c '(dmfb_rect){200, 172, 23, 7}' '(dmfb_rect){200, 172, 23, 6}'
+	mut one-dirty-rect g1_guest.c 'set_frame(W, Hh, W * 4, 2);' 'set_frame(W, Hh, W * 4, 1);'
+	mut circle-body dmdraw.h '		dm_span(f, cx, cy + y, x, argb);
+	' '		(void)0;
+	'
+	mut line-dx dmdraw.h 'int32_t dx = x1 > x0 ? x1 - x0 : x0 - x1,' 'int32_t dx = x1 > x0 ? x1 - x0 + 1 : x0 - x1,'
+	mut blend-no-rounding dmdraw.h '* inv + 127u)' '* inv + 0u)'
+	mut glyph-row dmdraw.h '{0b11110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11110}, /* D */' '{0b11110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11100}, /* D */'
+	mut text-advance dmdraw.h 'x += 6 * scale' 'x += 5 * scale'
+	mut scale-loops dmdraw.h 'x + col * scale, y + row * scale, scale, scale' 'x + row * scale, y + col * scale, scale, scale'
+fi
+
+if [ "$MODE" != arm64 ]; then
+	# xmut NAME FILE OLD NEW: as mut, but the guest is x86_64 and runs under FEX; the harness or the guest must say why in err
+	xmut() {
+		local d="$RUN/mut/$1"
+		python3 -I "$HERE/mutate.py" "$HERE" "$d" "$2" "$3" "$4" || { echo "FAIL: mutation $1 did not apply"; exit 2; }
+		build_x86 "$d" "$d" || { echo "FAIL: mutation $1 does not build"; exit 2; }
+		if scene "$d" "$FEXHOST" --libsystem "$LIBSYS/libSystem.B.dylib" "$d/g1_x86" > "$d/out" 2>&1; then
+			echo "  SURVIVED: $1"; survived=$((survived + 1))
+		else echo "  killed: $1"; fi
+	}
+	xmut x86-signed-alpha-shift dmdraw.h 'uint32_t inv = 255u - (s >> 24)' 'uint32_t inv = 255u - (uint32_t)((int32_t)s >> 24)'
+	xmut x86-circle-body dmdraw.h '		dm_span(f, cx, cy + y, x, argb);
 ' '		(void)0;
 '
-mut line-dx dmdraw.h 'int32_t dx = x1 > x0 ? x1 - x0 : x0 - x1,' 'int32_t dx = x1 > x0 ? x1 - x0 + 1 : x0 - x1,'
-mut blend-no-rounding dmdraw.h '* inv + 127u)' '* inv + 0u)'
-mut glyph-row dmdraw.h '{0b11110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11110}, /* D */' '{0b11110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11100}, /* D */'
-mut text-advance dmdraw.h 'x += 6 * scale' 'x += 5 * scale'
-mut scale-loops dmdraw.h 'x + col * scale, y + row * scale, scale, scale' 'x + row * scale, y + col * scale, scale, scale'
+	xmut x86-map-short dmfb_guest.h 'm = dmg_mmap(map_bytes, *fd);' 'm = dmg_mmap(map_bytes - 16384, *fd);'
+	grep -q 'guest memory fault' "$RUN/mut/x86-map-short/err" || { echo "  FAIL: the short mapping did not end in a reported guest fault"; survived=$((survived + 1)); }
+fi
 [ "$survived" = 0 ] || { echo "FAIL: $survived mutation(s) survived"; exit 4; }
 echo "g1 OK"
