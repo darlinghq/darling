@@ -127,7 +127,7 @@ if (DARLING_EMU_GUESTS)
 	endif()
 	if (DARLING_EMU_PPC)
 		# PowerPC guests: their i386 Linux syscalls translated, as on aarch64 hosts, and the PowerPC backend
-		target_sources(mldr PRIVATE emu/ppc/emu_ppc.c emu/ppc/emu_ppc_align.c emu/ppc/emu_ppc_lowmem.c emu/ppc/emu_ppc_commpage.c
+		target_sources(mldr PRIVATE emu/ppc/emu_ppc.c emu/ppc/emu_ppc_align.c emu/ppc/emu_ppc_power.c emu/ppc/emu_ppc_lowmem.c emu/ppc/emu_ppc_commpage.c
 			emu/ppc/emu_ppc_hostlib.c emu/ppc/emu_ppc_signals.c emu/ppc/emu_ppc_trace.c)
 		if (DARLING_EMU_COMPAT32)
 			target_sources(mldr PRIVATE
@@ -537,6 +537,14 @@ if (DARLING_EMU_PPC)
 	target_link_libraries(mldr_ppc_align_test PRIVATE darling-ppc)
 	add_test(NAME mldr_ppc_align COMMAND mldr_ppc_align_test)
 	set_tests_properties(mldr_ppc_align PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>")
+
+	# the POWER instructions of the PowerPC 601 (MQ, mul, div, divs, doz, abs, nabs): the backend raises the illegal-instruction
+	# exception, and mldr's emu_ppc_power.c carries the instruction out
+	add_executable(mldr_ppc_power_test ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_power.c emu/ppc/emu_ppc_power.c)
+	target_include_directories(mldr_ppc_power_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_link_libraries(mldr_ppc_power_test PRIVATE darling-ppc)
+	add_test(NAME mldr_ppc_power COMMAND mldr_ppc_power_test)
+	set_tests_properties(mldr_ppc_power PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>")
 
 	# the low-memory window of a classic process: the backend raises the data exception for an access below the first page,
 	# and mldr's emu_ppc_lowmem.c carries it out against the backing store the process registered; on each core
