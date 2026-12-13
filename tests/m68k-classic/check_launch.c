@@ -342,6 +342,13 @@ static size_t cfm68k_fork(uint8_t *out, const char *rseg1_file)
 	}, 7);
 }
 
+static const char *fake_call68k(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs,
+	unsigned nbufs, uint32_t *result)
+{
+	(void)ctx; (void)proc; (void)proc_info; (void)args; (void)bufs; (void)nbufs; (void)result;
+	return "not an engine";
+}
+
 /* A CFM-68K application is prepared on a classic image and then refused loudly: nothing starts it before task C5. */
 static void check_cfm68k_launch(void)
 {
@@ -352,6 +359,8 @@ static void check_cfm68k_launch(void)
 	const uint8_t *vec;
 	uint32_t world;
 	unsigned calls = pef_calls;
+	struct classic_glue_env genv = { .call68k = fake_call68k };
+	int32_t sel_response = 7;
 	FILE *f;
 
 	tmp_write("cfm68k_app", NULL, 0, path);
@@ -370,7 +379,11 @@ static void check_cfm68k_launch(void)
 	CHECK("its main vector is in the A5 world and holds the image's A5", vec != NULL && classic_get32(vec + 4) == l.img.a5);
 	world = l.cfm68k ? l.cfm68k->world_start : 0;
 	CHECK("its data section is registered for Mixed Mode while the launch is open", world != 0 && classic_mm_register_world(world, 1, l.img.a5) == 0);
+	CHECK("a selector function is registered during the launch", classic_gestalt_new(&genv, CLASSIC_FOURCC('t', 'e', 's', 't'), 0x5000, 0x3E0) == 0
+		&& classic_gestalt_new(&genv, CLASSIC_FOURCC('t', 'e', 's', 't'), 0x5000, 0x3E0) == -5552);
 	classic_launch_free(&l);
+	CHECK("classic_launch_free forgot it: the engine it would run on is gone", ClassicGestalt((int32_t)CLASSIC_FOURCC('t', 'e', 's', 't'), &sel_response) == -5551
+		&& sel_response == 0);
 	CHECK("classic_launch_free unregistered the world", world != 0 && classic_mm_unregister_world(world) == 0);
 	new_host(&h);
 	f = tmpfile();

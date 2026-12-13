@@ -15,6 +15,7 @@
 #include <sys/mman.h>
 
 #include "classic_engine_test.h"
+#include "classic_gestalt.h"
 #include "classic_glue.h"
 #include "classic_launch.h"
 #include "classic_mm.h"
@@ -152,6 +153,13 @@ static int setup(struct sc *s, enum classic_model model)
 	return 1;
 }
 
+static const char *fake_call68k(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs,
+	unsigned nbufs, uint32_t *result)
+{
+	(void)ctx; (void)proc; (void)proc_info; (void)args; (void)bufs; (void)nbufs; (void)result;
+	return "not an engine";
+}
+
 /* Runs the routine at `pc` to its end and returns classic_run's status; what it said is in s->msg. */
 static int run_at(struct sc *s, uint32_t pc)
 {
@@ -219,6 +227,19 @@ static void check_model(enum classic_model model, const char *label)
 		PUT(&s, APP(&s), 0xA9F4);
 		snprintf(what, sizeof what, "%s: _ExitToShell exits with status 0", label);
 		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0);
+	}
+	teardown(&s);
+
+	/* the selector functions registered while the engine ran hold the engine's frame: classic_run forgets them when it ends */
+	if (setup(&s, model)) {
+		struct classic_glue_env genv = { .call68k = fake_call68k };
+		int32_t resp = 5;
+
+		PUT(&s, APP(&s), 0x4E75);
+		classic_gestalt_init(CLASSIC_KIND_CODE, model);
+		classic_gestalt_new(&genv, 0x74657374u, 0x5000, 0x3E0);
+		snprintf(what, sizeof what, "%s: classic_run forgets the registered selector functions when it ends", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && ClassicGestalt(0x74657374, &resp) == -5551 && resp == 0);
 	}
 	teardown(&s);
 

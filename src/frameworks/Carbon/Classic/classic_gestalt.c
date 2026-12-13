@@ -2,12 +2,16 @@
 /* The classic Gestalt front and SysEnvirons. The values are those of Inside Macintosh: Operating System Utilities,
    Gestalt Manager (the selector list and its response values, then SysEnvRec and SysEnvirons); every choice the book
    leaves open is a row of GUESS.tsv. */
+#include <string.h>
+
 #include "classic_be.h"
+#include "classic_callback.h"
 #include "classic_gestalt.h"
 
 enum {
 	noErr = 0, paramErr = -50,
-	gestaltUnknownErr = -5550, gestaltUndefSelectorErr = -5551,
+	memFullErr = -108,
+	gestaltUnknownErr = -5550, gestaltUndefSelectorErr = -5551, gestaltDupSelectorErr = -5552,
 	envNotPresent = -5500, envBadVers = -5501, envVersTooBig = -5502,
 };
 
@@ -51,12 +55,37 @@ static struct {
 	size_t model;
 } env;
 
+/* The selector functions that NewGestalt registered. A real System's registry is unbounded; 16 is more than a program of the period registers (GUESS C105). */
+enum { MAX_REGISTERED = 16 };
+static struct registered {
+	uint32_t selector, proc_info;
+	struct classic_cb_slot slot;
+} registry[MAX_REGISTERED];
+static unsigned registered_count;
+
+void classic_gestalt_reset(void)
+{
+	memset(registry, 0, sizeof registry);
+	registered_count = 0;
+}
+
+static const struct registered *registered_for(uint32_t selector)
+{
+	unsigned i;
+
+	for (i = 0; i < registered_count; i++)
+		if (registry[i].selector == selector)
+			return &registry[i];
+	return NULL;
+}
+
 enum classic_status classic_gestalt_init(enum classic_kind kind, enum classic_model model)
 {
 	size_t i;
 
 	if (kind == CLASSIC_KIND_PPC)
 		return CLASSIC_ERR_ARG;
+	classic_gestalt_reset();
 	for (i = 0; i < sizeof MODELS / sizeof MODELS[0]; i++)
 		if (MODELS[i].model == model) {
 			env.model = i;
@@ -93,6 +122,45 @@ static int serves(uint32_t sel, int32_t *v)
 	}
 }
 
+int16_t classic_gestalt_new(const struct classic_glue_env *genv, uint32_t selector, uint32_t proc, uint32_t proc_info)
+{
+	int32_t v;
+
+	if (!env.ready)
+		return gestaltUnknownErr;
+	if (proc == 0 || genv->call68k == NULL)  /* no routine to call, or no engine to call it on (as classic_cb_bind) */
+		return paramErr;
+	if (serves(selector, &v) || registered_for(selector))
+		return gestaltDupSelectorErr;
+	if (registered_count == MAX_REGISTERED)
+		return memFullErr;
+	registry[registered_count].selector = selector;
+	registry[registered_count].proc_info = proc_info;
+	registry[registered_count].slot.proc = proc;
+	registry[registered_count].slot.env = *genv;
+	registered_count++;
+	return noErr;
+}
+
+/* Runs the selector function: the response goes to it by address, in a 4-byte block in guest byte order that the engine copies back */
+static int16_t run_selector_function(const struct registered *f, int32_t *response)
+{
+	uint8_t block[4] = { 0 };
+	const uint32_t args[2] = { f->selector, 0 };  /* argument 1 is the block's guest address, which the engine fills in */
+	const struct classic_cb_buf buf = { 1, block, sizeof block, 0 };
+	uint32_t result = 0;
+	int16_t err;
+
+	/* not classic_cb_invoke, which answers 0 when the engine could not run the routine: that would read as noErr (IM: Could not obtain the response) */
+	if (f->slot.env.call68k(f->slot.env.call_ctx, f->slot.proc, f->proc_info, args, &buf, 1, &result) != NULL) {
+		*response = 0;
+		return gestaltUnknownErr;
+	}
+	err = (int16_t)result;
+	*response = err == noErr ? (int32_t)classic_get32(block) : 0;
+	return err;
+}
+
 /* Every selector the table does not answer is undefined, as on a System without that manager: an app told that a manager is
    present, even with 0, goes on to call it (GUESS C36). A selector joins the table when the classic traps of its manager
    are served. */
@@ -105,8 +173,11 @@ int16_t ClassicGestalt(int32_t selector, int32_t *response)
 	*response = 0;
 	if (!env.ready)
 		return gestaltUnknownErr;
-	if (!serves((uint32_t)selector, &v))
-		return gestaltUndefSelectorErr;
+	if (!serves((uint32_t)selector, &v)) {
+		const struct registered *f = registered_for((uint32_t)selector);
+
+		return f ? run_selector_function(f, response) : gestaltUndefSelectorErr;
+	}
 	*response = v;
 	return noErr;
 }

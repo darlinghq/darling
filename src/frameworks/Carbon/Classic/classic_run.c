@@ -18,6 +18,7 @@
 #include "classic_events.h"
 #include "classic_internal.h"
 #include "classic_fixconv.h"
+#include "classic_gestalt.h"
 #include "classic_mm.h"
 #include "classic_strings.h"
 #include "classic_trapaddr.h"
@@ -1021,6 +1022,7 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	l->env.call_ctx = NULL;
 	l->env.host_leave = NULL;
 	l->env.host_enter = NULL;
+	classic_gestalt_reset();  /* its selector functions hold &r, which ends here */
 	m68k_destroy(r.ctx);
 	if (r.cfm_ready)
 		classic_cfm_destroy(&r.cfm);

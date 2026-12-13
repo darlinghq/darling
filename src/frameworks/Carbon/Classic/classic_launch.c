@@ -279,6 +279,7 @@ static void app_name(const char *path, char out[NAME_MAX_BYTES + 1], struct laun
 
 void classic_launch_free(struct classic_launch *l)
 {
+	classic_gestalt_reset();  /* the selector functions it registered run on its engine */
 #ifdef CLASSIC_RUN_LOOP
 	classic_grafport_free(&l->qd);
 	classic_grafport_install(NULL);
