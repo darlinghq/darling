@@ -77,6 +77,7 @@ private:
 	bool isResourceFork() const { return m_resourceFork; }
 	SInt8 openMode() const { return m_openMode; }
 
+	void addMissingResourcesFrom(Resources& fallback);
 	void save();
 	void add(ResType type, ResID id, const char* name, Handle data);
 	void remove(Handle data);
