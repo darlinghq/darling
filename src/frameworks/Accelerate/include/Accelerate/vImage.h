@@ -196,6 +196,28 @@ const vImageBufferTypeCode *vImageConverter_GetDestinationBufferOrder(vImageConv
 vImage_Error vImageConvert_AnyToAny(const vImageConverterRef converter, const vImage_Buffer *srcs, const vImage_Buffer *dests,
                                     void *tempBuffer, vImage_Flags flags);
 
+// ---- resampling filters and single-axis transforms
+
+typedef struct vImageResamplingFilter *ResamplingFilter;
+typedef void (*vImageResamplingKernel)(const float *positions, float *weights, unsigned long count, void *userData);
+
+size_t vImageGetResamplingFilterSize(float scale, vImageResamplingKernel kernel, float kernelWidth, vImage_Flags flags);
+vImage_Error vImageNewResamplingFilterForFunctionUsingBuffer(ResamplingFilter filter, float scale,
+                                                            vImageResamplingKernel kernel, float kernelWidth,
+                                                            void *userData, vImage_Flags flags);
+ResamplingFilter vImageNewResamplingFilter(float scale, vImage_Flags flags);
+void vImageDestroyResamplingFilter(ResamplingFilter filter);
+vImagePixelCount vImageGetResamplingFilterExtent(ResamplingFilter filter, vImage_Flags flags);
+
+vImage_Error vImageHorizontalShear_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest,
+                                           vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y,
+                                           float xTranslate, float shearSlope, ResamplingFilter filter,
+                                           const Pixel_8888 backColor, vImage_Flags flags);
+vImage_Error vImageVerticalShear_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest,
+                                         vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y,
+                                         float yTranslate, float shearSlope, ResamplingFilter filter,
+                                         const Pixel_8888 backColor, vImage_Flags flags);
+
 // ---- pixel format conversion, filtering and scaling of 8-bit ARGB images and planes
 
 vImage_Error vImageSelectChannels_ARGB8888(const vImage_Buffer *newSrc, const vImage_Buffer *origSrc,
