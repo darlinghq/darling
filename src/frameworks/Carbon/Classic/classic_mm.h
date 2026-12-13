@@ -88,6 +88,9 @@ const char *classic_mm_import_name(enum classic_mm_import which);
 /* Which import the library and symbol name are, or -1 when they are not one of the table (enum classic_mm_import) */
 int classic_mm_import_find(const char *library, const char *symbol);
 
+/* Whether the library has a name in the import table (InterfaceLib, AppearanceLib), so that a symbol of it could be served */
+int classic_mm_import_has_library(const char *library);
+
 /* The same by the symbol alone, whatever its library: for a caller that has no library name (GUESS C109) */
 int classic_mm_import_find_symbol(const char *symbol);
 
