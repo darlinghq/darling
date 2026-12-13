@@ -260,39 +260,73 @@ static void fixture_runs(const char *gen, const char *prebuilt)
 /* The init and main vectors replaced by two routines of the test, to see what each is given and what main returns */
 #define CELL_INIT_ARG 0
 #define CELL_MAIN_ARG 1
+#define CELL_MAIN_RAN 2
+
+/* init returns init_d0 in D0 and main main_d0; the term routine is a bare RTS, registered by cfm_run once init succeeded and not run yet */
+static void hand_coded_run(struct sc *s, uint32_t init_d0, uint32_t main_d0, int *status)
+{
+	uint32_t a5 = s->e.img.a5, vec = s->e.img.world.address + s->e.img.world.length - 0x40;  /* three vectors of the data section: code address, A5 */
+	uint32_t code = APP(s);
+
+	/* init: the one argument at 4(SP) goes to cell 0; main: cell 2 marks that it ran, the word above its return address (nothing was pushed) goes to cell 1 */
+	PUT(s, code, 0x23EF, 0x0004, HI(CELL(s, CELL_INIT_ARG)), LO(CELL(s, CELL_INIT_ARG)), 0x203C, HI(init_d0), LO(init_d0), 0x4E75);
+	PUT(s, code + 0x40, 0x203C, HI(main_d0), LO(main_d0), 0x23FC, 0, 1, HI(CELL(s, CELL_MAIN_RAN)), LO(CELL(s, CELL_MAIN_RAN)),
+		0x23EF, 0x0004, HI(CELL(s, CELL_MAIN_ARG)), LO(CELL(s, CELL_MAIN_ARG)), 0x4E75);
+	PUT(s, code + 0x80, 0x4E75);
+	wr32(s, vec, code);
+	wr32(s, vec + 4, a5);
+	wr32(s, vec + 8, code + 0x40);
+	wr32(s, vec + 12, a5);
+	wr32(s, vec + 16, code + 0x80);
+	wr32(s, vec + 20, a5);
+	wr32(s, CELL(s, CELL_MAIN_ARG), 0xA5A5A5A5u);
+	s->app.fragment.entries.init.present = 1;
+	s->app.fragment.entries.init.address = vec;
+	s->app.fragment.entries.main.address = vec + 8;
+	s->app.fragment.entries.term.present = 1;
+	s->app.fragment.entries.term.address = vec + 16;
+	*status = run(s);
+}
+
 static void hand_coded(const char *gen, const char *prebuilt)
 {
 	static struct sc s;
-	uint32_t a5, vec, code;
+	int status;
 
+	/* init succeeds, main returns 0x1234: the status is its low 8 bits and the run says what it returned */
 	if (!setup(&s, gen, prebuilt, "rseg1_noimports.bin"))
 		return;
-	a5 = s.e.img.a5;
-	vec = s.e.img.world.address + s.e.img.world.length - 0x40;  /* two vectors of the data section: code address, A5 */
-	code = APP(&s);
-	/* init: the one argument at 4(SP) goes to cell 0, D0 = 0; main: D0 = 0x1234, the word above its return address (nothing was pushed) is left alone */
-	PUT(&s, code, 0x23EF, 0x0004, HI(CELL(&s, CELL_INIT_ARG)), LO(CELL(&s, CELL_INIT_ARG)), 0x7000, 0x4E75);
-	PUT(&s, code + 0x40, 0x203C, 0, 0x1234, 0x23EF, 0x0004, HI(CELL(&s, CELL_MAIN_ARG)), LO(CELL(&s, CELL_MAIN_ARG)), 0x4E75);
-	wr32(&s, vec, code);
-	wr32(&s, vec + 4, a5);
-	wr32(&s, vec + 8, code + 0x40);
-	wr32(&s, vec + 12, a5);
-	wr32(&s, CELL(&s, CELL_MAIN_ARG), 0xA5A5A5A5u);
-	s.app.fragment.entries.init.present = 1;
-	s.app.fragment.entries.init.address = vec;
-	s.app.fragment.entries.main.address = vec + 8;
-	s.app.fragment.entries.term.present = 0;
-	CHECK("the run ends with status 0", run(&s) == 0 && s.msglen == 0);
+	hand_coded_run(&s, 0, 0x1234, &status);
+	CHECK("the run's status is the low 8 bits of main's D0 (0x34)", status == 0x34);
+	CHECK("and it says what main returned, to the eight digits", said(&s, "LaunchCFMApp: app: main returned 0x00001234\n"));
 	CHECK("init was given the address of the init block, not 0", rd32(&s, CELL(&s, CELL_INIT_ARG)) == s.block.address && s.block.address != 0);
 	CHECK("main's result is the launch's main_result", s.l.main_result == 0x1234);
 	CHECK("main was called with no argument pushed: what 4(SP) holds there is not an argument of the test's making",
 		rd32(&s, CELL(&s, CELL_MAIN_ARG)) != 0 && rd32(&s, CELL(&s, CELL_MAIN_ARG)) != s.block.address);
+	CHECK("the term routine was registered after init succeeded", s.l.app_term == s.e.img.world.address + s.e.img.world.length - 0x40 + 16);
+	teardown(&s);
+
+	/* main returns 0: status 0 and nothing said */
+	if (!setup(&s, gen, prebuilt, "rseg1_noimports.bin"))
+		return;
+	hand_coded_run(&s, 0, 0, &status);
+	CHECK("a main that returns 0 gives status 0 and the run says nothing", status == 0 && s.msglen == 0 && rd32(&s, CELL(&s, CELL_MAIN_RAN)) == 1);
+	teardown(&s);
+
+	/* init returns 0xFFFF0000 | (uint16_t)-50: the low word is the OSErr (RT 1-35 asks for 0), and preparation fails */
+	if (!setup(&s, gen, prebuilt, "rseg1_noimports.bin"))
+		return;
+	hand_coded_run(&s, 0xFFFF0000u | (uint16_t)-50, 0x1234, &status);
+	CHECK("an init that returns an error ends the run with CLASSIC_EXIT_FAILURE", status == CLASSIC_EXIT_FAILURE);
+	CHECK("naming the error", said(&s, "the application's initialization routine returned the error -50"));
+	CHECK("main was not called, and returned nothing", rd32(&s, CELL(&s, CELL_MAIN_RAN)) == 0 && s.l.main_result == 0 && !said(&s, "main returned"));
+	CHECK("and no term routine was registered", s.l.app_term == 0);
 	teardown(&s);
 }
 
 /* The whole container, with CallUniversalProc and NewGestalt: main's nine checks all hold and it returns 0x1FF (one bit each: _BitXor; the jump table
    to segment 2 and back; the vector twice; the callback through CallUniversalProc with A5 cleared and its own A5; the selector function's A5, NewGestalt
-   and Gestalt). The run returns, so it is in this process. */
+   and Gestalt). The run returns, so it is in this process; the status is the low 8 bits of main's D0. */
 #define PASS_ALL 0x1FFu
 static void full_container(const char *gen, const char *prebuilt)
 {
@@ -333,9 +367,9 @@ static void full_container(const char *gen, const char *prebuilt)
 	CHECK("the run returned to its caller, which reports it", WIFEXITED(status) && WEXITSTATUS(status) == 0 && p != NULL);
 	if (p)
 		sscanf(p, "DONE status=%u main=%x", &run_status, &main_);
-	CHECK("the run's status is 0", p != NULL && run_status == 0);
+	CHECK("the run's status is main's 0x1FF & 0xFF = 255", p != NULL && run_status == 255);
 	CHECK("main returned 0x1FF: every check of the fixture's main passed", p != NULL && main_ == PASS_ALL);
-	CHECK("and the run says nothing", strstr(out, "LaunchCFMApp") == NULL);
+	CHECK("and the run says so", strstr(out, "LaunchCFMApp: app: main returned 0x000001ff\n") != NULL);
 	if (failures)
 		printf("  the child said: %s", out);
 }

@@ -70,7 +70,6 @@ struct run {
 	struct classic_cfm68k_adapter cfm_adapter;
 	struct classic_cfm cfm;
 	int cfm_ready;
-	uint32_t app_term;      /* the vector of the application's termination routine, registered by cfm_run once its init succeeded (0: none) */
 };
 
 static uint32_t engine_model(enum classic_model m)
@@ -921,11 +920,12 @@ static uint32_t app_call(void *ctx, uint32_t tvect, uint32_t arg)
 
 static void app_at_exit(void *ctx, uint32_t tvect)
 {
-	((struct run *)ctx)->app_term = tvect;
+	((struct run *)ctx)->l->app_term = tvect;
 }
 
 /* The start of a CFM-68K application (RT 9-8 steps 4 to 6): cfm_run calls its init routine with the init block, registers its term and calls main.
-   Returns the status of the run; main's result goes to the launch. */
+   An init that returns an error ends the run with no term registered and main never called (RT 1-35: preparation fails; GUESS C104, C107). The
+   status of the run is the low 8 bits of main's D0, as for a PowerPC application (cfm_main.c); a D0 other than 0 is also said (GUESS C104). */
 static int run_cfm_app(struct run *r)
 {
 	const struct cfm_host h = { .ctx = r, .runs_m68k = 1, .m68k_ctx = r, .m68k_call = app_call, .at_exit_m68k = app_at_exit };
@@ -933,11 +933,16 @@ static int run_cfm_app(struct run *r)
 	uint32_t result = 0;
 
 	if (cfm_run(&r->l->cfm68k->fragment, &h, r->l->init_block.address, &result, &ce) != CFM_OK) {
-		fprintf(r->err, "LaunchCFMApp: %s: the application's initialization routine returned the error %d\n", r->path, (int)(int64_t)ce.value);
+		if (ce.status == CFM_ERR_INIT)
+			fprintf(r->err, "LaunchCFMApp: %s: the application's initialization routine returned the error %d\n", r->path, (int)(int64_t)ce.value);
+		else
+			fprintf(r->err, "LaunchCFMApp: %s: the application cannot be started (CFM status %d)\n", r->path, (int)ce.status);
 		return CLASSIC_EXIT_FAILURE;
 	}
 	r->l->main_result = result;
-	return 0;
+	if (result != 0)
+		fprintf(r->err, "LaunchCFMApp: %s: main returned 0x%08x\n", r->path, result);
+	return (int)(result & 0xFFu);
 }
 
 static struct classic_cfm *cfm_of(struct run *r)

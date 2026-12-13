@@ -50,6 +50,7 @@ struct classic_launch {
 	struct classic_cfm68k_app *cfm68k;      /* a CFM-68K application's prepared container (kind CFM68K only; allocated, freed by classic_launch_free) */
 	struct classic_region init_block;       /* CFM68K: the fragment initialization block at its start (cfm_initblock.h), then a copy of the container it locates */
 	uint32_t main_result;                   /* CFM68K: what the application's main returned (D0), once it has run */
+	uint32_t app_term;                      /* CFM68K: the vector of the application's termination routine, once its init succeeded (0: none yet); task C5-4a runs it at quit */
 	struct classic_lm lm;
 	struct classic_glue_env env;
 	struct classic_mem mem;
