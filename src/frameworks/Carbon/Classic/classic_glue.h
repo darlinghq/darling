@@ -208,6 +208,9 @@ struct classic_glue {
 	   (sel_bytes of them, popped by the trap with its arguments); selector is compared under sel_mask. */
 	uint8_t sel_loc, sel_bytes;
 	uint32_t sel_mask, selector;
+	/* 1 when the call does not draw and does not read or write the pixels of the screen or of a port (trap-status.tsv screen=none): the classic
+	   screen's block is not compared with the program's writes before it, nor accepted after it, which each cost a pass over the whole screen. */
+	uint8_t screen_free;
 };
 
 /* Generated: the entries, ended by an all-zero row, and their count. */
