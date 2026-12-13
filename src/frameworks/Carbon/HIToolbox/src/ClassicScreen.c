@@ -1448,6 +1448,33 @@ Boolean _HIClassicScreenCheck(void)
 
 #pragma mark Starting
 
+// For the layer that launches a classic program whose windows are windows of the window system (it does not get the classic
+// screen): its main screen (qd.screenBits, the main device, the low-memory screen globals, the pointer and the windows'
+// global coordinates) is width by height, centred on the host display, instead of the host display's size. The windows stay windows
+// of the window system; the Window Manager and the Menu Manager add the screen's place (_HIClassicHostOffset) to the places they
+// give the window system and take it from the ones they are told. Before any window of the program is made and before the program
+// looks at the screen. noErr; paramErr when the size does not fit the host display (the program then has the host display's size).
+static CGPoint g_hostOffset;
+
+CGPoint _HIClassicHostOffset(void)
+{
+	return g_hostOffset;
+}
+
+OSStatus _HIClassicDisplaySetSize(SInt16 width, SInt16 height)
+{
+	CGDirectDisplayID display = CGMainDisplayID();
+	CGPoint origin;
+
+	if (g_screen.on || width <= 0 || height <= 0)
+		return noErr;
+	if (_CGSDisplaySetLogicalSize(display, CGSizeMake(width, height)) != kCGErrorSuccess ||
+		_CGSDisplayGetLogicalOrigin(display, &origin) != kCGErrorSuccess)
+		return paramErr;
+	g_hostOffset = origin;
+	return noErr;
+}
+
 // For the layer that launches a classic program (the classic layer): the program gets the classic screen, width by height
 // (0 for the size of the main display), shown at scale (1 to 4: each pixel of the screen is scale by scale pixels of the window;
 // a scale at which the screen does not fit the display is stepped down) as a window titled title (a C string in Mac OS Roman, may be NULL), with the
@@ -1527,6 +1554,11 @@ OSStatus _HIClassicScreenBegin(SInt16 width, SInt16 height, SInt16 scale, const 
 #else
 
 // 64-bit programs have no classic Window Manager
+CGPoint _HIClassicHostOffset(void)
+{
+	return CGPointZero;
+}
+
 Boolean _HIClassicScreenOn(void)
 {
 	return false;
