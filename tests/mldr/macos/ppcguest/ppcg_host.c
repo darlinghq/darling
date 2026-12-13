@@ -163,6 +163,27 @@ static int guest_mmap(uint32_t addr, uint32_t len, uint32_t prot, uint32_t flags
 /* fd 0 to 2, or a guest fd duplicated from one: its file description is the harness's own stdio. */
 static bool shares_stdio(uint32_t fd) { return fd < 3 || (fd < sizeof g_stdio_dup && g_stdio_dup[fd]); }
 
+/* True if `path` (relative to dirfd, or the cwd) names an entry of /dev/fd, directly or through symlinks: opening one shares a stdio description. */
+static bool opens_dev_fd(const char *path, int dirfd, int depth)
+{
+	char full[2048], dir[PATH_MAX], res[PATH_MAX], link[1024], tgt[2048];
+	if (path[0] != '/' && dirfd != AT_FDCWD) {
+		if (fcntl(dirfd, F_GETPATH, dir) != 0) return false;
+		snprintf(full, sizeof full, "%s/%s", dir, path);
+	} else {
+		snprintf(full, sizeof full, "%s", path);
+	}
+	const char *slash = strrchr(full, '/');
+	const int dlen = slash ? (int)(slash - full) + 1 : 0; /* the directory part, with its slash */
+	snprintf(dir, sizeof dir, "%.*s", dlen ? dlen : 1, dlen ? full : ".");
+	if (realpath(dir, res) && strcmp(res, "/dev/fd") == 0) return true;
+	const ssize_t n = depth < 8 ? readlink(full, link, sizeof link - 1) : -1;
+	if (n <= 0) return false;
+	link[n] = 0;
+	if (link[0] == '/') snprintf(tgt, sizeof tgt, "%s", link); else snprintf(tgt, sizeof tgt, "%.*s%s", dlen, full, link);
+	return opens_dev_fd(tgt, AT_FDCWD, depth + 1);
+}
+
 /* Records a new host fd as the guest's; the fd is closed and EMFILE returned when the table has no slot for it. */
 static int own_fd(int hfd, uint32_t *ret)
 {
@@ -232,6 +253,7 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 		char path[1024];
 		int err = guest_path(a0, path, sizeof path);
 		if (err) return fail(cpu, err);
+		if (opens_dev_fd(path, AT_FDCWD, 0)) return fail(cpu, EACCES); /* a /dev/fd entry shares one of the harness's own descriptions */
 		fd = open(path, (int)a1, (mode_t)a2);
 		if (fd < 0) return fail(cpu, errno);
 		uint32_t r = 0;
@@ -258,6 +280,7 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 		int err = guest_path(a1, path, sizeof path), dirfd = AT_FDCWD; /* Darwin's AT_FDCWD is -2; an absolute path ignores the directory fd */
 		if (err) return fail(cpu, err);
 		if (path[0] != '/' && (int32_t)a0 != AT_FDCWD && (dirfd = host_fd(a0, 0)) < 0) return fail(cpu, EBADF);
+		if (opens_dev_fd(path, dirfd, 0)) return fail(cpu, EACCES);
 		fd = openat(dirfd, path, (int)a2, (mode_t)a3);
 		uint32_t r = 0;
 		if (fd < 0) return fail(cpu, errno);
@@ -339,7 +362,8 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 	}
 	case SYS_ioctl: {
 		/* Only the plain fd controls below; the number encodes direction and argument size. The arguments are big-endian ints (winsize: 4 shorts). */
-		if ((fd = host_fd(a0, 7)) < 0 || (a1 == FIONBIO_ && shares_stdio(a0))) return fail(cpu, EBADF); /* FIONBIO sets O_NONBLOCK on the description */
+		/* FIONBIO sets O_NONBLOCK on the description; FIOCLEX and FIONCLEX are F_SETFD, refused on stdio too */
+		if ((fd = host_fd(a0, a1 == FIOCLEX_ || a1 == FIONCLEX_ ? 0 : 7)) < 0 || (a1 == FIONBIO_ && shares_stdio(a0))) return fail(cpu, EBADF);
 		if (a1 != FIONREAD_ && a1 != FIONBIO_ && a1 != FIOCLEX_ && a1 != FIONCLEX_ && a1 != TIOCGWINSZ_)
 			die("unsupported guest ioctl 0x%x at pc 0x%08x", a1, cpu->pc - 4);
 		const uint32_t len = (a1 >> 16) & 0x1fff;

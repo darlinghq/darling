@@ -6,6 +6,10 @@ static long (*volatile wtab[3])(int, const void *, unsigned long) = { write, wri
 static struct { long (*volatile w)(int, const void *, unsigned long); int pad; void (*volatile e)(int); } prs[3] = { /* interleaved runs, a gap */
 	{ write, 0, exit }, { write, 0, exit }, { write, 0, exit } };
 #include "sys_ppc.h"
+IMPORT(int, pipe, (int *));
+IMPORT(char *, getcwd, (char *, unsigned long));
+#define pipe pipe_imp
+#define getcwd getcwd_imp
 
 static int is(const char *a, const char *b) { while (*a && *a == *b) { a++; b++; } return *a == *b; }
 
@@ -136,9 +140,33 @@ int main(int argc, char **argv, char **envp)
 		n += raw5(92, e, 4, 4, 0, 0) == 9;
 		n += raw5(92, f, 4, 4, 0, 0) == 9;
 		n += raw5(92, g, 4, 4, 0, 0) == 9;
-		fin("stdioflags: EBADF\n", n == 6 ? 9 : 41);
+		n += raw5(54, 1, 0x20006601, 0, 0, 0) == 9; /* FIOCLEX and FIONCLEX are F_SETFD: refused on stdio as well */
+		n += raw5(54, 1, 0x20006602, 0, 0, 0) == 9;
+		fin("stdioflags: EBADF\n", n == 8 ? 9 : 41);
 	}
 	if (is(m, "statbig")) { static char sb[96]; fin("statbig: EOVERFLOW\n", argc > 2 ? (int)raw5(188, (long)argv[2], (long)sb, 0, 0, 0) : 40); } /* argv[2]: an inode above 32 bits */
+	if (is(m, "devfd")) { /* /dev/fd entries share the harness's stdio descriptions: refused by name, symlink, dot segment, cwd and directory fd */
+		int n = 0;
+		long d = raw5(5, (long)"/dev", 0, 0, 0, 0);
+		n += raw5(5, (long)"/dev/stdout", 1, 0, 0, 0) == 13;
+		n += raw5(5, (long)"/dev/fd/1", 1, 0, 0, 0) == 13;
+		n += raw5(5, (long)"/dev/./fd/2", 1, 0, 0, 0) == 13;
+		n += argc > 2 && raw5(5, (long)argv[2], 1, 0, 0, 0) == 13; /* argv[2]: a symlink to /dev/fd/1 */
+		n += d >= 3 && raw5(463, d, (long)"stdin", 0, 0, 0) == 13;
+		n += raw5(12, (long)"/dev", 0, 0, 0, 0) == 0 && raw5(5, (long)"fd/0", 0, 0, 0, 0) == 13;
+		fin("devfd: EACCES\n", n == 6 ? 13 : 41);
+	}
+	if (is(m, "pipefail")) { /* no descriptor slot left: pipe fails with EMFILE, CR0.SO and errno intact, and writes nothing */
+		int p[2] = { -1, -1 };
+		for (int i = 0; i < 100000; i++) if (open("/dev/null", 0) == -1) break;
+		if (*__error() != 24) exit(40);
+		fin("pipefail: EMFILE\n", pipe(p) == -1 && *__error() == 24 && p[0] == -1 && p[1] == -1 ? 24 : 41);
+	}
+	if (is(m, "getcwdfit")) { /* a buffer of exactly the path's size ("/" and its NUL) is filled to its last byte and not beyond */
+		char b[4] = { 0x55, 0x55, 0x55, 0x55 };
+		if (raw5(12, (long)"/", 0, 0, 0, 0) != 0 || getcwd(b, 2) != b) exit(40);
+		fin("getcwdfit: ok\n", b[0] == '/' && b[1] == 0 && b[2] == 0x55 ? 0 : 41);
+	}
 	if (is(m, "setflstdio")) fin("setflstdio: EBADF\n", raw5(92, 1, 4, 4, 0, 0) == 9 ? 9 : 41);
 	if (is(m, "fstatfd3")) { char st[96]; fin("fstatfd3: EBADF\n", raw5(189, 3, (long)st, 0, 0, 0) == 9 ? 9 : 41); } /* a host fd the guest did not open */
 	if (is(m, "stathole")) { /* the 96-byte struct ends in an unmapped 4K page: EFAULT and nothing written to the first page */

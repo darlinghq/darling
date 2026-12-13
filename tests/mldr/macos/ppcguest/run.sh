@@ -166,6 +166,10 @@ nm_expect ioctl_unlisted 70 "unsupported guest ioctl 0x20007401"
 nm_expect fcntl_unlisted 70 "unsupported guest fcntl command 8"
 nm_expect gtod3 70 "unsupported guest gettimeofday with a third argument"
 nm_expect setflstdio 9 "setflstdio: EBADF"
+ln -sf /dev/fd/1 "$OUT/devlink"
+run "$G/neg" devfd "$OUT/devlink"; { [ "$rc" = 13 ] && grep -q "devfd: EACCES" "$OUT/o.err"; } || fail "$core /dev/fd entries must be EACCES: rc=$rc"
+nm_expect pipefail 24 "pipefail: EMFILE"
+nm_expect getcwdfit 0 "getcwdfit: ok"
 if [ "$(stat -f %i /usr/bin/true)" -gt 4294967295 ]; then # EOVERFLOW (84) for an inode the 96-byte struct cannot hold
 	run "$G/neg" statbig /usr/bin/true; { [ "$rc" = 84 ] && grep -q "statbig: EOVERFLOW" "$OUT/o.err"; } || fail "$core stat of a 64-bit inode must be EOVERFLOW: rc=$rc"
 fi
