@@ -235,6 +235,12 @@ target_include_directories(test_classic_zone PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_zone PRIVATE classic_zone classic_image)
 add_test(NAME classic_zone COMMAND test_classic_zone)
 
+# The decoder of classic QuickDraw region data (QD's QDClassicRegion.h).
+add_executable(test_classic_region ${CLASSIC_TESTS}/check_classic_region.c)
+target_compile_options(test_classic_region PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_classic_region PRIVATE ${CMAKE_SOURCE_DIR}/src/frameworks/ApplicationServices/QD/src)
+add_test(NAME classic_region COMMAND test_classic_region)
+
 # The Memory Manager over the SIZE partition and the low-memory mirror (plan task M3s), on a mock of the Carbon calls.
 add_library(classic_mem STATIC classic_mem.c classic_zone.c classic_reshandle.c classic_mirror.c classic_menus.c classic_menus_record.c classic_scrap.c)
 target_include_directories(classic_mem PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
