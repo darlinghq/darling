@@ -23,6 +23,7 @@
 #include "classic_mm.h"
 #include "classic_strings.h"
 #include "classic_trapaddr.h"
+#include "classic_zone.h"
 #include "emu_m68k.h"
 #include "classic_trace.h"
 
@@ -1141,6 +1142,28 @@ static const char *run_call68k_irq(void *ctx, uint32_t proc, uint32_t proc_info,
 	return why;
 }
 
+/* Whether the address is memory of the 68k program that no native code is in. Under the engine lock: Timer's service thread asks, with no lock
+   (Timer.cpp:110-117), and the engine's thread appends image regions (tstate_of) and loads and unloads segments meanwhile. A 32-bit program's heap is
+   Carbon's own memory, which no range tells from a native pointer, so a routine of it that nobody registered is not found. */
+static int run_is_68k_address(void *ctx, uint32_t address)
+{
+	struct run *r = ctx;
+	int took = !engine_held_by_me(r), yes;
+	int16_t id;
+	uint32_t offset;
+
+	if (took) {
+		__sync_fetch_and_add(&r->waiting, 1);
+		engine_lock(r);
+		__sync_fetch_and_sub(&r->waiting, 1);
+	}
+	yes = classic_image_at(&r->l->img, address, 1) != NULL || classic_segload_locate(&r->l->seg, address, &id, &offset)
+		|| (r->l->mem.zone != NULL && classic_zone_owns(r->l->mem.zone, address));
+	if (took)
+		engine_unlock(r);
+	return yes;
+}
+
 /* The traps that the engine serves itself (libdarling-m68k): the three SANE packages, FP68K (_Pack4), Elems68K (_Pack5) and DecStr68K
    (_Pack7), and the stub that a SANE halt handler returns to, which the engine reaches only through the halt frame it builds: the stub
    of exception vector 0, the initial stack pointer of a reset, which an application never takes. A package call that the engine does
@@ -1197,6 +1220,7 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	start_registers(&r);
 	l->env.call68k = run_call68k;
 	l->env.call68k_irq = run_call68k_irq;
+	l->env.is_68k_address = run_is_68k_address;
 	l->env.call_ctx = &r;
 	l->env.host_leave = host_leave;
 	l->env.host_enter = host_enter;
@@ -1216,6 +1240,7 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	engine_unlock(&r);
 	l->env.call68k = NULL;
 	l->env.call68k_irq = NULL;
+	l->env.is_68k_address = NULL;
 	l->env.call_ctx = NULL;
 	l->env.host_leave = NULL;
 	l->env.host_enter = NULL;

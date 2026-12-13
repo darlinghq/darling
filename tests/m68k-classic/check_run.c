@@ -195,6 +195,8 @@ static void *plain_thread(void *p)
    (put_irq_routine, storing its A0) fills */
 static struct { uint32_t task; int16_t err; uint32_t in_trap; } vbl;
 
+static struct { uint32_t at[4]; int yes[4]; } is68k;
+
 static void irq_trap(void)
 {
 	unsigned k = irq.traps++;
@@ -227,6 +229,12 @@ void SysBeep(int16_t n)
 	beeps++;
 	if (n == 9)
 		irq_trap();
+	if (n == 12) {  /* what the engine says is the 68k program's memory, asked from the thread that serves the trap (the lock let go of) */
+		unsigned i;
+
+		for (i = 0; i < sizeof is68k.at / sizeof is68k.at[0]; i++)
+			is68k.yes[i] = l->env.is_68k_address(l->env.call_ctx, is68k.at[i]);
+	}
 	if (n == 11) {  /* a VBL task whose count is 1 is queued with the application's mask at 7: the next tick would run it */
 		vbl.err = classic_VInstall((void *)(uintptr_t)vbl.task);
 		usleep(100000);
@@ -1374,6 +1382,40 @@ static void check_vbl_irq(enum classic_model model, const char *label)
 	teardown(&s);
 }
 
+/* classic_glue_env.is_68k_address: the stack region, a loaded code segment and the zone of a 24-bit program are the 68k's, other memory is not */
+static void check_is_68k_address(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	static struct classic_zone zone;
+	char what[160];
+
+	if (!setup(&s, model))
+		return;
+	zone.base = 0x00A00000u;
+	zone.reserve = 0x1000u;
+	zone.count = 1;
+	s.l.mem.zone = &zone;
+	is68k.at[0] = s.e.img.stack.address + 0x10;
+	is68k.at[1] = APP(&s) + 0x10;
+	is68k.at[2] = zone.base + 0x20;
+	is68k.at[3] = 0x7F000000u;
+	memset(is68k.yes, 0xFF, sizeof is68k.yes);
+	PUT(&s, APP(&s), 0x3F3C, 12, 0xA9C8, 0x4E75);
+	snprintf(what, sizeof what, "%s: the engine answers the question from a trap", label);
+	CHECK(what, run_at(&s, APP(&s)) == 0);
+	/* APP is the work region, which is no region of the image: only the loaded CODE segment (s.seg) makes it the 68k's */
+	snprintf(what, sizeof what, "%s: a region of the image is the 68k's", label);
+	CHECK(what, is68k.yes[0] == 1);
+	snprintf(what, sizeof what, "%s: a loaded code segment outside the image's regions is the 68k's", label);
+	CHECK(what, classic_image_at(&s.e.img, APP(&s) + 0x10, 1) == NULL && is68k.yes[1] == 1);
+	snprintf(what, sizeof what, "%s: the 24-bit program's zone is the 68k's", label);
+	CHECK(what, is68k.yes[2] == 1);
+	snprintf(what, sizeof what, "%s: other memory is not", label);
+	CHECK(what, is68k.yes[3] == 0);
+	s.l.mem.zone = NULL;
+	teardown(&s);
+}
+
 int main(void)
 {
 	check_model(CLASSIC_MODEL_68000, "68000");
@@ -1396,6 +1438,8 @@ int main(void)
 	check_cfm_dispatch(CLASSIC_MODEL_68030, "68030");
 	check_irq(CLASSIC_MODEL_68000, "68000");
 	check_irq(CLASSIC_MODEL_68030, "68030");
+	check_is_68k_address(CLASSIC_MODEL_68000, "68000");
+	check_is_68k_address(CLASSIC_MODEL_68030, "68030");
 	check_vbl_irq(CLASSIC_MODEL_68000, "68000");
 	check_vbl_irq(CLASSIC_MODEL_68030, "68030");
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
