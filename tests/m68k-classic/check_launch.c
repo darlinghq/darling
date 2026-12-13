@@ -377,6 +377,18 @@ static void check_cfm68k_launch(void)
 	fclose(f);
 	vec = l.img.lowmem.host && l.cfm68k ? classic_image_at(&l.img, l.cfm68k->fragment.entries.main.address, 8) : NULL;
 	CHECK("its main vector is in the A5 world and holds the image's A5", vec != NULL && classic_get32(vec + 4) == l.img.a5);
+	{
+		const uint8_t *b = l.init_block.host;
+		const uint8_t *name = b ? b + (classic_get32(b + 28) - l.init_block.address) : NULL;
+
+		CHECK("its fragment initialization block is in the guest's memory: the ids 1, kInMem, a container of the rseg's length, and the base name",
+			b != NULL && classic_get32(b) == 1 && classic_get32(b + 4) == 1 && classic_get32(b + 8) == 1 && classic_get32(b + 12) == 0
+			&& classic_get32(b + 20) > 12 && name[0] == strlen("cfm68k_app") && memcmp(name + 1, "cfm68k_app", name[0]) == 0);
+		CHECK("and its locator names a copy of the PEF container in the same region",
+			b != NULL && classic_get32(b + 16) > l.init_block.address && classic_get32(b + 16) + classic_get32(b + 20) <= l.init_block.address + l.init_block.length
+			&& memcmp(b + (classic_get32(b + 16) - l.init_block.address), "Joy!peff", 8) == 0);
+		CHECK("and main_result starts at 0", l.main_result == 0);
+	}
 	world = l.cfm68k ? l.cfm68k->world_start : 0;
 	CHECK("its data section is registered for Mixed Mode while the launch is open", world != 0 && classic_mm_register_world(world, 1, l.img.a5) == 0);
 	CHECK("a selector function is registered during the launch", classic_gestalt_new(&genv, CLASSIC_FOURCC('t', 'e', 's', 't'), 0x5000, 0x3E0) == 0
