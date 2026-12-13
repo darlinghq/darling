@@ -19,8 +19,8 @@ sources here and nothing else. `prebuilt/SOURCES.sha256` records the sha256 of t
 alone. After editing `segloader.s`, `code0.s`, `seg1.s`, `seg2.s` or `cfm68k.inc`, run `build.sh --update-prebuilt` and
 commit `prebuilt/`; `build.sh --check-prebuilt` recompiles and `cmp`s them (needs the binutils only).
 
-`gen_container.py` also writes `rseg1_noimports.bin`: the container without its two imports (the loader section has no
-library or symbol, and the two `RelocSmByImport` blocks become one `RelocIncrPosition` over the same eight bytes). The
+`gen_container.py` also writes `rseg1_noimports.bin`: the container without its four imports (the loader section has no
+library or symbol, the first two `RelocSmByImport` blocks become one `RelocIncrPosition` over the same eight bytes and the last two are left out). The
 production resolver refuses the first import, `CallUniversalProc`, until Mixed Mode is wired, so the loader tests of C3 prepare
 the variant; `main`, which uses the imports, never runs there. ctest `classic_cfm68k_noimports` (`check_noimports.py`) fails if the
 variant differs from the original in anything but those imports. Nothing else reads the variant; `build.sh`, `check_structure.py`,
@@ -38,7 +38,7 @@ variant differs from the original in anything but those imports. Nothing else re
 | `SIZE` -1 | 32-bit compatible, 128 KB | Process Manager |
 
 The A5 world holds the jump table with its `$FFFD` flag entry (Figure 9-2), five 12-byte application transition vectors
-(Figure 9-3), two imported pointers and two static routine descriptors (Mixed Mode Manager, Listing 2-5). `main` returns
+(Figure 9-3), four imported pointers, two static routine descriptors (Mixed Mode Manager, Listing 2-5) and a block for the QuickDraw globals. `main` returns
 `PASS_ALL` (0x1FF) in D0, one bit per check, after it:
 - calls the A-line trap `_BitXor`;
 - calls segment 2 through the jump table, which calls segment 1 back;
@@ -49,7 +49,8 @@ The A5 world holds the jump table with its `$FFFD` flag entry (Figure 9-2), five
 - calls the second import, `NewGestalt` (fixed arguments, the callee pops), with a descriptor for a selector function,
   then the `_Gestalt` trap, so the Gestalt Manager calls that function through its descriptor with a Pascal frame.
 
-Both imports are from `InterfaceLib`. The fragment's init function takes a pointer to the initialization block and
+The first two imports are from `InterfaceLib`; `RegisterAppearanceClient` and `SetThemeWindowBackground` are imported from `AppearanceLib`
+(GUESS C109 of the classic layer) and are not called yet. The fragment's init function takes a pointer to the initialization block and
 returns noErr, as RT 1-35 requires.
 
 **The model.** `segloader.s` is OUR MODEL of the app's own `%_segLoader`, not Apple's routine (RT says only that it
@@ -90,6 +91,6 @@ RT is silent on these. Each is a fixture choice, not a fact. Rows CG1 to CG24 of
 | CF12 | the rseg 0 fields | $20 and $22 copy the container's counts, $24 and $2C zero, $28 the export count (0), $30 = 1, $32 the highest CODE ID, $34 the below-A5 size | CG7 |
 | CF13 | which relocations fix the vectors | `RelocTVector12` over the five vectors (first word + code base, second + data base, third untouched), `RelocSmByImport` for each imported pointer, `RelocBySectD` for each descriptor; the code section is position independent and has none | CG22 |
 | CF14 | the data section's storage | pattern data: one zero run, one block copy | CG19 |
-| CF15 | the imports | one library, two symbols (`CallUniversalProc`, `NewGestalt`), class transition vector; the pointers live in the A5 world, start 0 and are filled with the vectors' addresses (RT 2-11, 8-21). `CallUniversalProc` is the variadic import a callback needs (RT 6-6); `NewGestalt` is a fixed-argument one that takes a descriptor the Toolbox then calls synchronously (`_Gestalt`) | |
+| CF15 | the imports | two libraries with two symbols each (`InterfaceLib`: `CallUniversalProc`, `NewGestalt`; `AppearanceLib`: `RegisterAppearanceClient`, `SetThemeWindowBackground`), class transition vector; the pointers live in the A5 world, start 0 and are filled with the vectors' addresses (RT 2-11, 8-21). `CallUniversalProc` is the variadic import a callback needs (RT 6-6); `NewGestalt` is a fixed-argument one that takes a descriptor the Toolbox then calls synchronously (`_Gestalt`) | |
 | CF16 | section share kinds, names | code global (4), data process (1), loader global (4), no names | RT 8-8 |
 | CF17 | the convention of a Toolbox-called CFM-68K routine | the selector function is a plain C routine (`rtd #8`) and its descriptor's procInfo is the Pascal one the Gestalt Manager uses (0x3E0); Mixed Mode converts the Pascal frame to the C frame (selector at 4(sp), response pointer at 8(sp), result in D0.W). The Mixed Mode doc does not say which convention a descriptor's procInfo names for CFM-68K code. Open | CG13 |

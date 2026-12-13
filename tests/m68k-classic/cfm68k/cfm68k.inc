@@ -101,7 +101,12 @@
 	.set RD_OFF, G_IMPORT_NG + 4	| the callback's static routine descriptor (MMM Listing 2-5)
 	.set RD_SIZE, 32
 	.set RD_GN_OFF, RD_OFF + RD_SIZE	| the selector function's
-	.set ABOVE_A5, RD_GN_OFF + RD_SIZE
+	.set G_IMPORT_REG, RD_GN_OFF + RD_SIZE	| pointer to the imported RegisterAppearanceClient vector (AppearanceLib)
+	.set G_IMPORT_STWB, G_IMPORT_REG + 4	| pointer to the imported SetThemeWindowBackground vector
+	.set QD_OFF, G_IMPORT_STWB + 4	| the QuickDraw globals that InitGraf fills (cfm_qd.h: 130 bytes, thePort last), kept above A5 so that no offset below moves
+	.set QD_SPAN, 132		| 4-aligned
+	.set QD_THEPORT, QD_OFF + 126	| the address InitGraf is given
+	.set ABOVE_A5, QD_OFF + QD_SPAN
 	.set DATA_SIZE, BELOW_A5 + ABOVE_A5
 
 | What main computes (all values are ours).
