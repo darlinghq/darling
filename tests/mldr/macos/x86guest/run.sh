@@ -32,7 +32,7 @@ mkdir -p "$L/tbdb"; sed 's/symbols: *\[/symbols:         [ _dyld_stub_bindX,/' "
 sed 's#/usr/lib/libSystem.B.dylib#/usr/lib/libother.dylib#' "$L/tbd/libSystem.tbd" > "$L/tbd/libother.tbd"
 CF=(-arch x86_64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -Wl,-bind_at_load)
 G="$OUT/g"; rm -rf "$G"; mkdir -p "$G"
-for g in hello:"$HERE/../libsystem_hello.c" io:"$HERE/io.c" neg:"$HERE/neg.c"; do
+for g in hello:"$HERE/../libsystem_hello.c" io:"$HERE/io.c" neg:"$HERE/neg.c" unalign:"$HERE/unalign.c"; do
 	clang "${CF[@]}" -Wl,-headerpad,0x1000 -L"$L/tbd$([ "${g%%:*}" = neg ] && echo b)" -lSystem "${g#*:}" -o "$G/${g%%:*}"
 done
 clang "${CF[@]}" -L"$L/tbd" -lother "$HERE/../libsystem_hello.c" -o "$G/hello_other"
@@ -83,6 +83,12 @@ run "$G/io" "$OUT/in.txt" "$OUT/out.txt"
 [ "$(cat "$OUT/o.out")" = "$(printf 'table-0 table-1\nfile content\nio ok')" ] || fail "io stdout: $(cat "$OUT/o.out")"
 [ "$(cat "$OUT/out.txt")" = "written by guest" ] && [ "$(stat -f %Lp "$OUT/out.txt")" = 600 ] || fail "io output file wrong"
 echo "  ok: io guest exits 0, stdout and the file it wrote are exact"
+
+echo "== unaligned guest accesses: movl/movq/movdqu, anonymous and shared file mappings, in a page and across 4K and 16K boundaries"
+head -c 65536 /dev/zero > "$OUT/ua.bin"
+run "$G/unalign" "$OUT/ua.bin"
+{ [ "$rc" = 0 ] && grep -qx 'unalign: ok' "$OUT/o.err"; } || fail "unalign rc=$rc: $(tail -2 "$OUT/o.err")"
+echo "  ok: the JIT's atomic stores and loads that fault on a misaligned address are emulated; the guest reads back every value"
 
 echo "== BSD calls: libsystem_bsd.c on this libSystem vs the same source on the arm64 host libSystem (stdout, status)"
 bsd_scratch() { rm -rf "$1"; mkdir -p "$1"; (cd "$1" && pwd -P); }

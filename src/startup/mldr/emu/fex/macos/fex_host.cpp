@@ -7,6 +7,7 @@
 #include <FEXCore/Core/CoreState.h>
 #include <FEXCore/Core/HostFeatures.h>
 #include <FEXCore/Core/SignalDelegator.h>
+#include <FEXCore/Utils/ArchHelpers/Arm64.h>
 #include <FEXCore/Core/X86Enums.h>
 #include <FEXCore/Debug/InternalThreadState.h>
 #include <FEXCore/HLE/SyscallHandler.h>
@@ -713,8 +714,17 @@ void on_signal(int sig, siginfo_t* si, void* uc) {
     put("fex_host: guest ran too long (alarm)\n");
     _exit(70);
   }
-  const auto* ctx = static_cast<ucontext_t*>(uc);
+  auto* ctx = static_cast<ucontext_t*>(uc);
   const uint64_t pc = ctx->uc_mcontext->__ss.__pc;
+  if (sig == SIGBUS && si->si_code == BUS_ADRALN && g_ctx && g_ctx->IsAddressInCodeBuffer(g_thread, pc)) {
+    // x86 allows misaligned accesses; the JIT's atomic ones (stlr, ldapr) fault on them, as on Linux where FEX backpatches or emulates them.
+    static_assert(offsetof(__darwin_arm_thread_state64, __sp) == 31 * sizeof(uint64_t), "x0..x30 and sp must be contiguous");
+    auto* gprs = reinterpret_cast<uint64_t*>(&ctx->uc_mcontext->__ss.__x[0]);
+    if (auto skip = FEXCore::ArchHelpers::Arm64::HandleUnalignedAccess(g_thread, FEXCore::ArchHelpers::Arm64::UnalignedHandlerType::HalfBarrier, pc, gprs)) {
+      ctx->uc_mcontext->__ss.__pc = pc + *skip;
+      return;
+    }
+  }
   if (sig == SIGILL) {
     put("fex_host: host illegal instruction at pc ");
     puthex(pc);

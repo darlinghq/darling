@@ -20,6 +20,8 @@ UNPROBED = [
     "harness: dup2 `to < 3` clause: redundant while the harness holds the stdio fds open (the other clause refuses the same calls)",
     "libsystem getcwd: F_GETPATH carry ignored: only a failing F_GETPATH on an open directory shows it, and there is no rmdir stub to make one",
     "libsystem sched_yield: eax zeroed after the trap: the harness already returns 0 there",
+    "harness: HalfBarrier unaligned handler type vs NonAtomic: both resume correctly on one thread, only cross-thread ordering of backpatched code differs",
+    "harness: IsAddressInCodeBuffer guard on the misaligned handler: no guest raises a SIGBUS from outside JIT code",
     "harness: getuid/geteuid/getgid/getegid/getppid swapped with each other: the values are equal on the test host or only range-checked",
 ]
 
@@ -61,6 +63,8 @@ M = _nums() + [
  ("binder: rebase skipped for the x86_64 row", "binder", "if (img->rebase_size) rebase(img);", "if (img->rebase_size && !img->arch->guest_mem) rebase(img);"),
  ("binder: ignores the guest window base", "binder", "(uint8_t *)(img->host_base + s->vmaddr + off)", "(uint8_t *)(s->vmaddr + off)"),
  ("binder: failure exits 1, not the harness status", "binder", "sys_exit(macho_die_status);", "sys_exit(1);"),
+ ("harness: misaligned JIT access not handled", "host", "sig == SIGBUS && si->si_code == BUS_ADRALN", "false && si->si_code == BUS_ADRALN"),
+ ("harness: misaligned JIT access resumes past the retry", "host", "__ss.__pc = pc + *skip;", "__ss.__pc = pc + 4;"),
  ("harness: error does not set CF", "host", "set_carry(r.err != 0);", "set_carry(false);"),
  ("harness: errno not returned in rax", "host", "= r.err ? static_cast<uint64_t>(r.err) : r.ret;", "= r.err ? 0 : r.ret;"),
  ("harness: 4th argument from rcx, not r10", "host", "s.gregs[FEXCore::X86State::REG_R10]", "s.gregs[FEXCore::X86State::REG_RCX]"),
