@@ -179,6 +179,7 @@ static uint8_t give_event(int16_t mask, void *event)
 	return event_got;
 }
 
+static uint8_t mock_HIClassicScreenOn(void) { return 0; }  /* no classic screen here: GetNextEvent does not wait (da2cbfd85) */
 static uint8_t mock_GetNextEvent(int16_t mask, void *event) { return give_event(mask, event); }
 static uint8_t mock_WaitNextEvent(int16_t mask, void *event, int32_t sleep, void *rgn) { (void)sleep; (void)rgn; return give_event(mask, event); }
 static void *mock_FrontWindow(void) { return front; }
@@ -196,7 +197,8 @@ void (*classic_glue_import(const char *name))(void)
 	static const struct { const char *n; void (*f)(void); } t[] = {
 #define E(n) { #n, (void (*)(void))mock_##n }
 		E(NewWindow), E(GetNewWindow), E(NewCWindow), E(GetNewCWindow), E(DisposeWindow), E(SetWindowKind), E(SetWRefCon), E(GetNextEvent), E(WaitNextEvent), E(FrontWindow), E(FindWindow), E(GetResource), E(HLock), E(HNoPurge),
-		{ "_HISetClassicWindowDefinitions", (void (*)(void))mock_SetClassicWindowDefinitions } };
+		{ "_HISetClassicWindowDefinitions", (void (*)(void))mock_SetClassicWindowDefinitions },
+		{ "_HIClassicScreenOn", (void (*)(void))mock_HIClassicScreenOn } };
 	size_t i;
 
 	for (i = 0; i < sizeof t / sizeof t[0]; i++)

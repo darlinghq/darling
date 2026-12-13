@@ -54,10 +54,13 @@ int main(void)
 	for (i = 0; i < CLASSIC_VECTORS; i++) {
 		const struct classic_stub *s = stub_of(&img, classic_get32(classic_image_at(&img, 4 * i, 4)));
 
-		if (i != CLASSIC_LINE_A_VECTOR && !(s && s->kind == CLASSIC_STUB_VECTOR && s->index == i))
+		if (i < 2) {
+			if (classic_get32(classic_image_at(&img, 4 * i, 4)) != 0)
+				bad++;
+		} else if (i != CLASSIC_LINE_A_VECTOR && !(s && s->kind == CLASSIC_STUB_VECTOR && s->index == i))
 			bad++;
 	}
-	CHECK("every other vector reports itself", bad == 0);
+	CHECK("vectors 0 and 1 read as zero, the null link of an empty queue (33a3e7b16), and every other vector reports itself", bad == 0);
 
 	CHECK("_Unimplemented's stub is named and native", is_stub(stub_of(&img, unimpl), CLASSIC_STUB_TOOLBOX, "Unimplemented", CLASSIC_STATUS_CLASSIC));
 	CHECK("NewHandle is an OS trap served by Darling", is_stub(stub_of(&img, os_entry(&img, 0x22)), CLASSIC_STUB_OS, "NewHandle", CLASSIC_STATUS_DARLING));
