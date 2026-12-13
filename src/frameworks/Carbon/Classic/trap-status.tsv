@@ -823,3 +823,8 @@ IULangOrder	darling		fn=LanguageOrder
 IUTextOrder	darling		fn=TextOrder
 SetIntlResource	todo	IUSetIntl is obsolete (it sets 'INTL' resources, IM Text Appendix D) and the book says no more about it (GUESS IU1)
 IUMystery	todo	Multiversal's name for the undocumented selector 0x0012
+# The Apple Desktop Bus Manager (classic_adb.c): a keyboard and a mouse (GUESS C81)
+CountADBs	darling		fn=classic_CountADBs ptrs=none
+GetIndADB	darling		fn=classic_GetIndADB ptrs=none
+GetADBInfo	darling		fn=classic_GetADBInfo ptrs=none
+SetADBInfo	darling		fn=classic_SetADBInfo ptrs=none
