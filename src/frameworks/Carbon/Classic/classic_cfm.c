@@ -277,8 +277,6 @@ static int16_t get_mem_fragment(struct classic_cfm *c, const struct classic_glue
 	char name[CFM_NAME_MAX + 1] = "";
 	int16_t result;
 
-	if (env->addr_mask && (a[0] == 0xFFFFFFFFu || a[2] == 0xFFFFFFFFu || a[4] == 0xFFFFFFFFu || a[5] == 0xFFFFFFFFu || a[6] == 0xFFFFFFFFu))
-		return CFM_FRAG_PARAM;   /* cg_ptr passes -1 through as a value, not an address: it would reach the core as a host pointer */
 	if (cidp != NULL)
 		classic_put32(cidp, 0);
 	if (mainp != NULL)
@@ -329,6 +327,14 @@ static int16_t close_connection(struct classic_cfm *c, const struct classic_glue
 	return result;
 }
 
+/* A connection to a library of the table is connected but not searched or listed (GUESS C94): the sentence that ends the run, naming the routine,
+   the symbol it was asked for (NULL when it has none) and the library */
+static void unserved_table_library(const struct cfm_connection *connection, const char *routine, const char *symbol, char *why, size_t cap)
+{
+	snprintf(why, cap, "%s%s%s%s of the library %s: the classic image has no import stubs for its symbols yet", routine, symbol ? " \"" : "",
+		symbol ? symbol : "", symbol ? "\"" : "", connection->library);
+}
+
 /* FindSymbol(connID, name, *address, *class); 0 for a call that is not served, with why */
 static int find_symbol(struct classic_cfm *c, const struct classic_glue_env *env, const uint32_t a[], int16_t *result, char *why, size_t cap)
 {
@@ -344,8 +350,7 @@ static int find_symbol(struct classic_cfm *c, const struct classic_glue_env *env
 	else if (connection == NULL)
 		*result = CFM_FRAG_CONNECTION;
 	else if (connection->fragment == NULL) {
-		snprintf(why, cap, "FindSymbol \"%s\" of the library %s: the classic image has no import stubs for its symbols yet", name,
-			connection->library);
+		unserved_table_library(connection, "FindSymbol", name, why, cap);
 		return 0;
 	} else if ((*result = cfm_find_symbol(&c->fragments, connection, name, &address, &symbol_class)) == CFM_FRAG_OK) {
 		if (addressp != NULL)
@@ -354,6 +359,65 @@ static int find_symbol(struct classic_cfm *c, const struct classic_glue_env *env
 			*classp = symbol_class;
 	}
 	return 1;
+}
+
+/* CountSymbols(connID, *count); 0 for a call that is not served, with why */
+static int count_symbols(struct classic_cfm *c, const struct classic_glue_env *env, const uint32_t a[], int16_t *result, char *why, size_t cap)
+{
+	uint8_t *countp = cg_ptr(env, a[1]);
+	struct cfm_connection *connection = classic_cfm_connection(c, a[0]);
+	uint32_t count;
+
+	if (countp == NULL)
+		*result = CFM_FRAG_PARAM;
+	else if (connection == NULL)
+		*result = CFM_FRAG_CONNECTION;
+	else if (connection->fragment == NULL) {
+		unserved_table_library(connection, "CountSymbols", NULL, why, cap);
+		return 0;
+	} else if ((*result = cfm_count_symbols(&c->fragments, connection, &count)) == CFM_FRAG_OK)
+		classic_put32(countp, count);
+	return 1;
+}
+
+/* GetIndSymbol(connID, index, *name, *address, *class): the index runs from 0 (GUESS C97); the name is a Pascal string of at most 255 bytes */
+static int get_ind_symbol(struct classic_cfm *c, const struct classic_glue_env *env, const uint32_t a[], int16_t *result, char *why, size_t cap)
+{
+	uint8_t *namep = cg_ptr(env, a[2]), *addressp = cg_ptr(env, a[3]), *classp = cg_ptr(env, a[4]);
+	struct cfm_connection *connection = classic_cfm_connection(c, a[0]);
+	char name[CFM_EXPORT_NAME_MAX];
+	uint32_t address;
+	uint8_t symbol_class;
+
+	if (connection == NULL)
+		*result = CFM_FRAG_CONNECTION;
+	else if (connection->fragment == NULL) {
+		unserved_table_library(connection, "GetIndSymbol", NULL, why, cap);
+		return 0;
+	} else if ((*result = cfm_get_ind_symbol(&c->fragments, connection, a[1], name, &address, &symbol_class)) == CFM_FRAG_OK) {
+		if (namep != NULL) {
+			namep[0] = (uint8_t)strlen(name);
+			memcpy(namep + 1, name, namep[0]);
+		}
+		if (addressp != NULL)
+			classic_put32(addressp, address);
+		if (classp != NULL)
+			*classp = symbol_class;
+	}
+	return 1;
+}
+
+/* The parameters that are pointers, by selector (bit i is parameter i in the order the call lists them): cg_ptr passes -1 through as a value under a
+   24-bit mask, so a program that passes it for one of these would have the core write through host address 0xFFFFFFFF */
+static int wild_pointer(unsigned selector, const uint32_t a[], unsigned n)
+{
+	static const uint8_t pointers[CLASSIC_CFM_MAX_SELECTOR + 1] = { 0, 0x39, 0, 0x75, 0x01, 0x0E, 0x02, 0x1C };
+	unsigned i;
+
+	for (i = 0; i < n; i++)
+		if ((pointers[selector] >> i & 1) && a[i] == 0xFFFFFFFFu)
+			return 1;
+	return 0;
 }
 
 int classic_cfm_serve(struct classic_cfm *c, const struct classic_glue_env *env, uint32_t sp, uint32_t *pop, char *why, size_t cap)
@@ -371,19 +435,22 @@ int classic_cfm_serve(struct classic_cfm *c, const struct classic_glue_env *env,
 			classic_cfm_name(selector));
 		return 0;
 	}
-	if (selector != 1 && selector != 3 && selector != 4 && selector != 5) {
+	if (selector == 2) {
 		snprintf(why, cap, "%s (CodeFragmentDispatch selector %u) is not served", classic_cfm_name(selector), selector);
 		return 0;
 	}
 	for (i = 0; i < n; i++)
 		a[i] = classic_get32(cg_host(env, sp + 6 + 4 * (n - 1 - i)));
-	if (selector == 1)
+	if (env->addr_mask && wild_pointer(selector, a, n))
+		result = CFM_FRAG_PARAM;   /* nothing is written: a pointer of -1 under a 24-bit mask would reach the core as a host pointer */
+	else if (selector == 1)
 		result = get_shared_library(c, env, a);
 	else if (selector == 3)
 		result = get_mem_fragment(c, env, a);
 	else if (selector == 4)
 		result = close_connection(c, env, a);
-	else if (!find_symbol(c, env, a, &result, why, cap))
+	else if (selector == 5 ? !find_symbol(c, env, a, &result, why, cap) : selector == 6 ? !count_symbols(c, env, a, &result, why, cap)
+		: !get_ind_symbol(c, env, a, &result, why, cap))
 		return 0;
 	classic_put16(cg_host(env, sp + 6 + 4 * n), (uint16_t)result);
 	*pop = 2 + 4 * n;

@@ -343,7 +343,7 @@ static void check_fragment(struct classic_cfm *c, uint32_t table_id)
 
 		why[0] = 0;
 		CHECK("FindSymbol of a table library ends the run naming it (no import stubs yet), and leaves the slot", serve(c, 5, b, 4, &pop, why)
-			== 0x10000 && strstr(why, "StdCLib") != NULL && classic_get16(mem + SP + 6 + 16) == RESULT_MARK);
+			== 0x10000 && strstr(why, "StdCLib") != NULL && strstr(why, "\"sub3\"") != NULL && classic_get16(mem + SP + 6 + 16) == RESULT_MARK);
 	}
 
 	/* closing */
@@ -487,6 +487,116 @@ static void check_get_mem(struct classic_cfm *c)
 	CHECK("a library that imports a symbol fails, naming the import and its library: no import stubs yet", get_mem(c, CONT_AT, (uint32_t)len, MNAME_AT,
 		CFM_LOAD_REFERENCE, MCID_AT, 0, MERR_AT) != 0 && classic_get32(mem + MCID_AT) == 0 && c->load_error[0] != 0
 		&& strstr(c->load_error, "other_routine") != NULL && strstr(c->load_error, "OtherLib") != NULL);
+}
+
+static int count_symbols(struct classic_cfm *c, uint32_t id, uint32_t countp)
+{
+	const uint32_t a[2] = { id, countp };
+	uint32_t pop;
+	char why[160];
+	int r = serve(c, 6, a, 2, &pop, why);
+
+	CHECK("CountSymbols pops the selector and two parameters", r == 0x10000 || pop == 2 + 2 * 4);
+	return r;
+}
+
+static int get_ind(struct classic_cfm *c, uint32_t id, uint32_t index, uint32_t namep, uint32_t addrp, uint32_t classp)
+{
+	const uint32_t a[5] = { id, index, namep, addrp, classp };
+	uint32_t pop;
+	char why[160];
+	int r = serve(c, 7, a, 5, &pop, why);
+
+	CHECK("GetIndSymbol pops the selector and five parameters", r == 0x10000 || pop == 2 + 5 * 4);
+	return r;
+}
+
+#define COUNT_AT 0x10B00u
+#define IND_NAME_AT 0x10C00u
+
+/* A 24-bit program's -1 is a value to cg_ptr, which would hand the core the host pointer 0xFFFFFFFF: every pointer parameter of every selector
+   refuses it with paramErr before anything is written */
+static void check_wild_pointers(struct classic_cfm *c, uint32_t id)
+{
+	const uint32_t W = 0xFFFFFFFFu;
+	int ok;
+
+	env.addr_mask = 0x00FFFFFFu;
+	put_pstring(SYM_AT, "sub3");
+	classic_put32(mem + ADDR_AT, UNTOUCHED);
+	classic_put32(mem + CID_AT, id);
+	ok = get_shared(c, W, M68K, CFM_LOAD_FIND, CID_AT, 0, 0) == CFM_FRAG_PARAM && get_shared(c, NAME_AT, M68K, CFM_LOAD_FIND, W, 0, 0) == CFM_FRAG_PARAM
+		&& get_shared(c, NAME_AT, M68K, CFM_LOAD_FIND, CID_AT, W, 0) == CFM_FRAG_PARAM && get_shared(c, NAME_AT, M68K, CFM_LOAD_FIND, CID_AT, 0, W)
+		== CFM_FRAG_PARAM;
+	CHECK("GetSharedLibrary refuses -1 for its name and each output", ok);
+	CHECK("CloseConnection refuses -1", close_conn(c, W) == CFM_FRAG_PARAM && cid() == id);
+	CHECK("FindSymbol refuses -1 for its name and each output, and writes nothing", find_symbol(c, id, W, ADDR_AT, CLASS_AT) == CFM_FRAG_PARAM
+		&& find_symbol(c, id, SYM_AT, W, 0) == CFM_FRAG_PARAM && find_symbol(c, id, SYM_AT, ADDR_AT, W) == CFM_FRAG_PARAM
+		&& classic_get32(mem + ADDR_AT) == UNTOUCHED);
+	CHECK("CountSymbols refuses -1", count_symbols(c, id, W) == CFM_FRAG_PARAM);
+	CHECK("GetIndSymbol refuses -1 for the name, the address and the class", get_ind(c, id, 0, W, ADDR_AT, CLASS_AT) == CFM_FRAG_PARAM
+		&& get_ind(c, id, 0, IND_NAME_AT, W, CLASS_AT) == CFM_FRAG_PARAM && get_ind(c, id, 0, IND_NAME_AT, ADDR_AT, W) == CFM_FRAG_PARAM
+		&& classic_get32(mem + ADDR_AT) == UNTOUCHED);
+	env.addr_mask = 0;
+}
+
+/* CountSymbols and GetIndSymbol of a library of the byte-built fixture, and what they say for a library of the table */
+static void check_symbol_lists(struct classic_cfm *c, uint32_t table_id)
+{
+	uint8_t file[FX68_MAX];
+	size_t len = fx68_build(file, sizeof file, FX68_LIBRARY);
+	struct cfm_connection *made = NULL;
+	uint32_t main_at, id, count, i, uniq = 0, data = 0, vectors = 0, pop;
+	char names[FX68_COUNT + 1][256], why[160];
+	int agree = 1;
+
+	CHECK("a library is made", cfm_get_mem_fragment(&c->fragments, file, (uint32_t)len, "ListLib", CFM_LOAD_REFERENCE, &made, &main_at) == CFM_FRAG_OK);
+	put_pstring(NAME_AT + 0x180, "ListLib");
+	CHECK("and has an ID", get_shared(c, NAME_AT + 0x180, M68K, CFM_LOAD_FIND, CID_AT, 0, 0) == 0);
+	id = cid();
+	classic_put32(mem + COUNT_AT, UNTOUCHED);
+	CHECK("CountSymbols counts the vectors and the data export", count_symbols(c, id, COUNT_AT) == 0 && classic_get32(mem + COUNT_AT) == FX68_COUNT + 1);
+	count = classic_get32(mem + COUNT_AT);
+	for (i = 0; i < count && i < FX68_COUNT + 1; i++) {
+		uint32_t j, address;
+		uint8_t cls;
+
+		classic_put32(mem + ADDR_AT, UNTOUCHED);
+		mem[CLASS_AT] = 0xEE;
+		agree = agree && get_ind(c, id, i, IND_NAME_AT, ADDR_AT, CLASS_AT) == 0 && mem[IND_NAME_AT] > 0
+			&& classic_get32(mem + ADDR_AT) != UNTOUCHED;
+		memcpy(names[i], mem + IND_NAME_AT + 1, mem[IND_NAME_AT]);
+		names[i][mem[IND_NAME_AT]] = 0;
+		address = classic_get32(mem + ADDR_AT);
+		cls = mem[CLASS_AT];
+		put_pstring(SYM_AT, names[i]);
+		agree = agree && find_symbol(c, id, SYM_AT, ADDR_AT, CLASS_AT) == 0 && classic_get32(mem + ADDR_AT) == address && mem[CLASS_AT] == cls;
+		data += cls == 1;
+		vectors += cls == 2;
+		for (j = 0; j < i; j++)
+			uniq += strcmp(names[j], names[i]) == 0;
+	}
+	CHECK("every index from 0 names a symbol that FindSymbol finds at the same address and class", agree && uniq == 0);
+	CHECK("one is data and the others vectors", data == 1 && vectors == FX68_COUNT);
+	classic_put32(mem + ADDR_AT, UNTOUCHED);
+	mem[IND_NAME_AT] = 0x77;
+	CHECK("the index count is past the end: fragSymbolNotFound, the outputs stay", get_ind(c, id, count, IND_NAME_AT, ADDR_AT, CLASS_AT)
+		== CFM_FRAG_NO_SYMBOL && classic_get32(mem + ADDR_AT) == UNTOUCHED && mem[IND_NAME_AT] == 0x77);
+	CHECK("NIL outputs are accepted", get_ind(c, id, 0, 0, 0, 0) == 0);
+	CHECK("a NIL count pointer is paramErr", count_symbols(c, id, 0) == CFM_FRAG_PARAM);
+	CHECK("an ID that was never given is fragConnectionIDNotFound, for both", count_symbols(c, id + 1000, COUNT_AT) == CFM_FRAG_CONNECTION
+		&& get_ind(c, id + 1000, 0, IND_NAME_AT, ADDR_AT, CLASS_AT) == CFM_FRAG_CONNECTION);
+	{
+		const uint32_t a[2] = { table_id, COUNT_AT }, b[5] = { table_id, 0, IND_NAME_AT, ADDR_AT, CLASS_AT };
+
+		classic_put16(mem + SP + 6 + 8, RESULT_MARK);
+		CHECK("CountSymbols of a table library ends the run naming it", serve(c, 6, a, 2, &pop, why) == 0x10000 && strstr(why, "StdCLib") != NULL
+			&& strstr(why, "CountSymbols") != NULL && classic_get16(mem + SP + 6 + 8) == RESULT_MARK);
+		CHECK("so does GetIndSymbol", serve(c, 7, b, 5, &pop, why) == 0x10000 && strstr(why, "StdCLib") != NULL && strstr(why, "GetIndSymbol") != NULL);
+	}
+	classic_put32(mem + CID_AT, id);
+	CHECK("the library is closed", close_conn(c, CID_AT) == 0);
+	CHECK("and its ID lists nothing", count_symbols(c, id, COUNT_AT) == CFM_FRAG_CONNECTION);
 }
 
 /* the guard (GUESS C99): an initialization routine that calls the API is refused, where it would wait for the lock it is holding */
@@ -774,6 +884,8 @@ int main(void)
 
 	check_no_id(&c);
 	check_fragment(&c, id);
+	check_symbol_lists(&c, id);
+	check_wild_pointers(&c, id);
 
 	a[0] = a[1] = 0;
 	CHECK("selector 0 ends the run with a sentence", serve(&c, 0, a, 0, &pop, why) == 0x10000 && strstr(why, "selector 0") != NULL
@@ -781,7 +893,6 @@ int main(void)
 	CHECK("selector 8 the same", serve(&c, 8, a, 0, &pop, why) == 0x10000 && strstr(why, "selector 8") != NULL);
 	CHECK("GetDiskFragment is named and not served", serve(&c, 2, a, 8, &pop, why) == 0x10000 && strstr(why, "GetDiskFragment") != NULL
 		&& classic_get16(mem + SP + 6 + 4 * 8) == RESULT_MARK);
-	CHECK("a selector not yet served is named too", serve(&c, 6, a, 2, &pop, why) == 0x10000 && strstr(why, "CountSymbols") != NULL);
 
 	the_cfm = &c;
 	check_get_mem(&c);
