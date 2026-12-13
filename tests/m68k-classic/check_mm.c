@@ -438,9 +438,21 @@ static void check_imports(void)
 	struct classic_mm_mem mem = { &pm, pool_alloc };
 	struct classic_mm_target t;
 	struct cfm_rd_record r;
+	struct cfm_procinfo pi;
 	uint32_t upp, upp2;
 	enum classic_mm_status st;
 
+	CHECK("the two Appearance imports are found in AppearanceLib and nowhere else, and the others are not there",
+		classic_mm_import_find("AppearanceLib", "RegisterAppearanceClient") == CLASSIC_MM_REGISTER_APPEARANCE_CLIENT
+		&& classic_mm_import_find("AppearanceLib", "SetThemeWindowBackground") == CLASSIC_MM_SET_THEME_WINDOW_BACKGROUND
+		&& classic_mm_import_find("InterfaceLib", "RegisterAppearanceClient") == -1
+		&& classic_mm_import_find("InterfaceLib", "SetThemeWindowBackground") == -1
+		&& classic_mm_import_find("AppearanceLib", "NewGestalt") == -1
+		&& classic_mm_import_find("AppearanceLib", "UnregisterAppearanceClient") == -1
+		&& classic_mm_import_find("AppearanceLib", "GetThemeMetric") == -1
+		&& classic_mm_import_find_symbol("SetThemeWindowBackground") == CLASSIC_MM_SET_THEME_WINDOW_BACKGROUND
+		&& classic_mm_import_find_symbol("NewGestalt") == CLASSIC_MM_NEW_GESTALT && classic_mm_import_find_symbol("GetThemeMetric") == -1
+		&& strcmp(classic_mm_import_name(CLASSIC_MM_SET_THEME_WINDOW_BACKGROUND), "SetThemeWindowBackground") == 0);
 	CHECK("the four imports are found by name in InterfaceLib only", classic_mm_import_find("InterfaceLib", "NewRoutineDescriptor") == CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR
 		&& classic_mm_import_find("InterfaceLib", "DisposeRoutineDescriptor") == CLASSIC_MM_DISPOSE_ROUTINE_DESCRIPTOR
 		&& classic_mm_import_find("InterfaceLib", "CallUniversalProc") == CLASSIC_MM_CALL_UNIVERSAL_PROC
@@ -509,6 +521,30 @@ static void check_imports(void)
 		&& c.a.args[1] == 0x3000 && c.a.pop == 8 && c.a.result_size == 0 && c.a.result_at == 0);
 	m.length = 11;
 	CHECK("a NewGestalt frame cut off is refused", classic_mm_import_args(mem_read, &m, CLASSIC_MM_NEW_GESTALT, BASE, &c) == CLASSIC_MM_ERR_STACK);
+
+	/* The Appearance calls (Inside Macintosh: Mac OS 8 Toolbox Reference): both pascal. SetThemeWindowBackground (WindowPtr, ThemeBrush, Boolean)
+	   leaves the Boolean (a byte in the high byte of its slot) nearest the return address, then the brush, then the window, then the result space */
+	memset(&m, 0, sizeof m);
+	m.base = BASE;
+	m.length = 64;
+	put(&m, 4, 2, 0x0100);
+	put(&m, 6, 2, 0xFFFF);
+	put(&m, 8, 4, 0x2468);
+	CHECK("SetThemeWindowBackground's Pascal frame: window, brush -1 as a signed 16-bit value, update from the high byte, 8 popped, a 4-byte result space above",
+		classic_mm_import_args(mem_read, &m, CLASSIC_MM_SET_THEME_WINDOW_BACKGROUND, BASE, &c) == CLASSIC_MM_OK && c.a.count == 3
+		&& c.a.args[0] == 0x2468 && (int16_t)c.a.args[1] == -1 && c.a.args[2] == 1 && c.a.pop == 8 && c.a.result_at == BASE + 12
+		&& c.a.result_size == 4 && c.a.pascal);
+	CHECK("its table procedure information is that of the printed declaration (result 4; 4, 2, 1; Pascal)",
+		cfm_procinfo_decode(c.proc_info, &pi) == CFM_MM_OK && pi.convention == CFM_CONV_PASCAL && pi.count == 3 && pi.size[0] == 4 && pi.size[1] == 2
+		&& pi.size[2] == 1 && pi.result_size == 4);
+	CHECK("RegisterAppearanceClient's frame has no parameter and a 4-byte result space right above the return address",
+		classic_mm_import_args(mem_read, &m, CLASSIC_MM_REGISTER_APPEARANCE_CLIENT, BASE, &c) == CLASSIC_MM_OK && c.a.count == 0 && c.a.pop == 0
+		&& c.a.result_at == BASE + 4 && c.a.result_size == 4 && c.a.pascal);
+	CHECK("and its table procedure information has no parameter, a 4-byte result and the Pascal convention",
+		cfm_procinfo_decode(c.proc_info, &pi) == CFM_MM_OK && pi.convention == CFM_CONV_PASCAL && pi.count == 0 && pi.result_size == 4);
+	m.length = 11;
+	CHECK("an Appearance frame cut off is refused", classic_mm_import_args(mem_read, &m, CLASSIC_MM_SET_THEME_WINDOW_BACKGROUND, BASE, &c)
+		== CLASSIC_MM_ERR_STACK);
 
 	/* NewRoutineDescriptor */
 	memset(&m, 0, sizeof m);

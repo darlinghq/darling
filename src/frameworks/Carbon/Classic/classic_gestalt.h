@@ -12,9 +12,9 @@
 #include "classic_glue.h"
 #include "classic_image.h"
 
-/* Set to 1 when task A1 serves Appearance by name. CFM-68K processes then see Mac OS 8.1 ('sysv' $0810) with 'appr' and
+/* Set to 1 when task A1b serves Appearance by name. CFM-68K processes then see Mac OS 8.1 ('sysv' $0810) with 'appr' and
    'apvr'; until then they see System 7.6.1 without Appearance, like classic 68k apps, because 8.1 without Appearance is
-   a combination no real Mac had (plan 11.2). Task A1 deletes this macro and its branches rather than flipping it. */
+   a combination no real Mac had (plan 11.2). Task A1b deletes this macro and its branches rather than flipping it. */
 #ifndef CLASSIC_APPEARANCE_SERVED
 #define CLASSIC_APPEARANCE_SERVED 0
 #endif

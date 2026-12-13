@@ -12,7 +12,9 @@
 #define _GNU_SOURCE
 #endif
 
+#include <pthread.h>
 #include <sys/mman.h>
+#include <unistd.h>
 
 #include "classic_engine_test.h"
 #include "classic_gestalt.h"
@@ -56,9 +58,78 @@ static const struct classic_carbon mock_carbon = {
 
 /* The one function the cases need from the application's own side of the process: LaunchCFMApp's classic_glue_import finds Darling's
    functions by name, and the cases serve only traps whose functions are linked in. */
+static struct {
+	unsigned register_calls, background_calls;
+	void *window;
+	int16_t brush;
+	unsigned char update;
+	int32_t status;  /* what both answer */
+} appearance;
+
+/* The engine lock: Darling's function runs without it (host_leave) so that a thread that Darling waits for can call a 68k routine back. While one of the
+   mocks runs, a thread of its own calls the routine at CB_B (result = parameter + 1) through env.call68k; it can only finish if the engine thread let go
+   of the lock, so a mock that waits for it in vain (3 seconds) says the lock was held. The thread is detached: a call that is still waiting then
+   ends with the process. */
+static struct {
+	int armed;
+	unsigned calls, finished;
+	uint32_t arg, result;
+	volatile int done;
+} lock_probe;
+
+static void *lock_probe_thread(void *p)
+{
+	struct classic_launch *l = &current->l;
+
+	(void)p;
+	if (l->env.call68k(l->env.call_ctx, CB_B(current), 0xA0, &lock_probe.arg, NULL, 0, &lock_probe.result) == NULL)
+		lock_probe.done = 1;
+	return NULL;
+}
+
+static void run_lock_probe(void)
+{
+	pthread_t th;
+	unsigned i;
+
+	if (!lock_probe.armed)
+		return;
+	lock_probe.calls++;
+	lock_probe.arg = 41;
+	lock_probe.result = 0;
+	lock_probe.done = 0;
+	if (pthread_create(&th, NULL, lock_probe_thread, NULL) != 0)
+		return;
+	pthread_detach(th);
+	for (i = 0; i < 300 && !lock_probe.done; i++)
+		usleep(10000);
+	if (lock_probe.done && lock_probe.result == 42)
+		lock_probe.finished++;
+}
+
+static int32_t mock_register_appearance_client(void)
+{
+	appearance.register_calls++;
+	run_lock_probe();
+	return appearance.status;
+}
+
+static int32_t mock_set_theme_window_background(void *window, int16_t brush, unsigned char update)
+{
+	appearance.background_calls++;
+	appearance.window = window;
+	appearance.brush = brush;
+	appearance.update = update;
+	run_lock_probe();
+	return appearance.status;
+}
+
 void (*classic_glue_import(const char *name))(void)
 {
-	(void)name;
+	if (strcmp(name, "RegisterAppearanceClient") == 0)
+		return (void (*)(void))mock_register_appearance_client;
+	if (strcmp(name, "SetThemeWindowBackground") == 0)
+		return (void (*)(void))mock_set_theme_window_background;
 	return NULL;
 }
 
@@ -862,6 +933,90 @@ static void check_new_gestalt_import(enum classic_model model, const char *label
 	teardown(&s);
 }
 
+/* RegisterAppearanceClient(): the Pascal frame, a 4-byte result space and nothing else; D3 = the result, D4 and D5 the SP before and after the call */
+static void put_register_caller(struct sc *s)
+{
+	uint32_t at = APP(s);
+
+	EMIT(s, at, 0x280F, 0x42A7, 0x4EB9, HI(import_stub(s, CLASSIC_MM_REGISTER_APPEARANCE_CLIENT)), LO(import_stub(s, CLASSIC_MM_REGISTER_APPEARANCE_CLIENT)),
+		0x2A0F, 0x261F);
+	put_tail(s, at);
+}
+
+/* SetThemeWindowBackground(window, brush, update): the result space, the window, the brush word and the Boolean, which MOVE.B writes into the first byte
+   of its slot over a stale A5A5 */
+static void put_background_caller(struct sc *s, uint32_t window, uint16_t brush, uint16_t update)
+{
+	uint32_t at = APP(s);
+	const uint32_t stub = import_stub(s, CLASSIC_MM_SET_THEME_WINDOW_BACKGROUND);
+
+	EMIT(s, at, 0x280F, 0x42A7, 0x2F3C, HI(window), LO(window), 0x3F3C, brush, 0x3F3C, 0xA5A5, 0x548F, 0x1F3C, update, 0x4EB9, HI(stub), LO(stub),
+		0x2A0F, 0x261F);
+	put_tail(s, at);
+}
+
+static void check_appearance_imports(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[200];
+
+	memset(&appearance, 0, sizeof appearance);
+	memset(&lock_probe, 0, sizeof lock_probe);
+	if (import_setup(&s, model, label)) {
+		put_register_caller(&s);
+		PUT(&s, CB_B(&s), 0x7800, 0x302F, 0x0004, 0x5240, 0x3F40, 0x0006, 0x4E75);  /* result = parameter + 1, for the lock probe */
+		lock_probe.armed = 1;
+		snprintf(what, sizeof what, "%s: RegisterAppearanceClient calls Darling's once and its OSStatus lands in the 4-byte result space", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0 && appearance.register_calls == 1 && rd32(&s, OUT(&s)) == 0);
+		snprintf(what, sizeof what, "%s: Darling's function runs without the engine lock: a thread calling a 68k routine back meanwhile gets through", label);
+		CHECK(what, lock_probe.calls == 1 && lock_probe.finished == 1);
+		lock_probe.armed = 0;
+		snprintf(what, sizeof what, "%s: it has no parameter: the callee pops only the return address, the result space is left to the caller", label);
+		CHECK(what, rd32(&s, OUT(&s) + 8) == rd32(&s, OUT(&s) + 4) - 4);
+	}
+	teardown(&s);
+
+	if (import_setup(&s, model, label)) {
+		appearance.status = -30561;  /* appearanceProcessRegisteredErr */
+		put_register_caller(&s);
+		snprintf(what, sizeof what, "%s: an error of Darling's reaches the program whole, in all four bytes", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && rd32(&s, OUT(&s)) == 0xFFFF889Fu);
+	}
+	teardown(&s);
+
+	appearance.status = 0;
+	if (import_setup(&s, model, label)) {
+		static uint8_t darling_window[256];  /* Darling's window, of which the program's storage at OUT + 0x200 is the alias */
+		const uint32_t storage = OUT(&s) + 0x200;
+
+		classic_alias_add(cg_host(&s.l.env, storage), darling_window);
+		PUT(&s, CB_B(&s), 0x7800, 0x302F, 0x0004, 0x5240, 0x3F40, 0x0006, 0x4E75);
+		memset(&lock_probe, 0, sizeof lock_probe);
+		lock_probe.armed = 1;
+		put_background_caller(&s, storage, 0xFFFF, 1);
+		snprintf(what, sizeof what, "%s: SetThemeWindowBackground gets Darling's window for the program's storage, brush -1 as a signed 16-bit value and update true", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0 && appearance.background_calls == 1
+			&& appearance.window == (void *)darling_window && appearance.brush == -1 && appearance.update == 1);
+		classic_alias_remove(darling_window);
+		snprintf(what, sizeof what, "%s: the same holds for SetThemeWindowBackground", label);
+		CHECK(what, lock_probe.calls == 1 && lock_probe.finished == 1);
+		lock_probe.armed = 0;
+		snprintf(what, sizeof what, "%s: it gives noErr and the callee pops its 8 bytes of parameters, leaving the result space", label);
+		CHECK(what, rd32(&s, OUT(&s)) == 0 && rd32(&s, OUT(&s) + 8) == rd32(&s, OUT(&s) + 4) - 4);
+	}
+	teardown(&s);
+
+	if (import_setup(&s, model, label)) {
+		appearance.status = -30560;  /* appearanceBadBrushIndexErr */
+		put_background_caller(&s, DESC(&s) + 0x100, 999, 0);
+		snprintf(what, sizeof what, "%s: a bad-brush error reaches the program, and update false is read as false whatever the slot's low byte holds", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && rd32(&s, OUT(&s)) == 0xFFFF88A0u && appearance.brush == 999 && appearance.update == 0
+			&& rd32(&s, OUT(&s) + 8) == rd32(&s, OUT(&s) + 4) - 4);
+	}
+	teardown(&s);
+	appearance.status = 0;
+}
+
 static void check_mm_imports(enum classic_model model, const char *label)
 {
 	static struct sc s;
@@ -1001,6 +1156,8 @@ int main(void)
 	check_track_nested(CLASSIC_MODEL_68030, "68030");
 	check_new_gestalt_import(CLASSIC_MODEL_68000, "68000");
 	check_new_gestalt_import(CLASSIC_MODEL_68030, "68030");
+	check_appearance_imports(CLASSIC_MODEL_68000, "68000");
+	check_appearance_imports(CLASSIC_MODEL_68030, "68030");
 	check_mm_imports(CLASSIC_MODEL_68000, "68000");
 	check_mm_imports(CLASSIC_MODEL_68030, "68030");
 	check_cfm_dispatch(CLASSIC_MODEL_68000, "68000");
