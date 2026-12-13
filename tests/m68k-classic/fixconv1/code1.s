@@ -1,6 +1,6 @@
 | SPDX-License-Identifier: GPL-3.0-only
 | Copyright (C) 2026 Lubos Dolezel
-| 'CODE' 1 of the fixconv1 fixture: main. Calls _FlushCodeCache with values in D2 and A2. Writes the 32-byte result record to the file "FIXCONV1.result" in the default
+| 'CODE' 1 of the fixconv1 fixture: main. Calls _FlushCodeCache with values in D2 and A2. Writes the 36-byte result record to the file "FIXCONV1.result" in the default
 | directory, then _ExitToShell.
 	.include "fixconv1.inc"
 	.text
@@ -12,9 +12,13 @@ main:
 1:	clr.l (a0)+
 	dbra d0,1b
 	move.l #RECORD_MAGIC,G_RECORD + R_MAGIC(a5)
+	move.l sp,d5
 	pea G_EXT(a5)
 	move.l #0x00018000,-(sp)
 	.word _Fix2X
+	sub.l sp,d5
+	move.l d5,G_RECORD + R_STACK(a5)
+	addq.l #4,sp		| the result address stays on the stack for the caller to pop
 	lea G_RECORD + R_ONE_HALF(a5),a1
 	lea G_EXT(a5),a0
 	moveq #9,d0
@@ -27,6 +31,7 @@ main:
 	pea G_EXT(a5)
 	move.l #-65536,-(sp)
 	.word _Fix2X
+	addq.l #4,sp
 	lea G_RECORD + R_NEG(a5),a1
 	lea G_EXT(a5),a0
 	moveq #9,d0
@@ -35,6 +40,7 @@ main:
 	pea G_EXT(a5)
 	move.l #0x20000000,-(sp)
 	.word _Frac2X
+	addq.l #4,sp
 	clr.l -(sp)
 	pea G_EXT(a5)
 	.word _X2Frac

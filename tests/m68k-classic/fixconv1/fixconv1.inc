@@ -38,7 +38,8 @@
 	.set R_NEG, 14			| 10 bytes: Fix2X(-65536), -1
 	.set R_FIX_BACK, 24		| long: X2Fix of the 1.5 extended number (0x00018000)
 	.set R_FRAC_BACK, 28		| long: X2Frac of Frac2X(0x20000000) (0x20000000)
-	.set RECORD_SIZE, 32
+	.set R_STACK, 32		| long: the stack pointer before the Fix2X call minus after it (4: the trap pops the number and leaves the result address)
+	.set RECORD_SIZE, 36
 	.set RECORD_MAGIC, 0x46584331
 	.set PB_SIZE, 128
 	.set IO_NAMEPTR, 18

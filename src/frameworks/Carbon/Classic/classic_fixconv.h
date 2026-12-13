@@ -3,7 +3,7 @@
 /* The conversions of the Toolbox Utilities between Fixed or Fract and a SANE extended number: _Fix2X (0xA843), _X2Fix (0xA844), _Frac2X (0xA845)
    and _X2Frac (0xA846) (Inside Macintosh: More Macintosh Toolbox, Toolbox Utilities, "Fixed-Point Arithmetic").
    Fix2X and Frac2X are SANE-style stack calls: the address of the extended result is pushed first and the number last, so the number is on
-   top of the stack, above the address, and the trap pops both. X2Fix and X2Frac are Pascal functions that take the extended number by address:
+   top of the stack, above the address, and the trap pops the number and leaves the address for the caller to pop, as a Pascal function with a result that does not fit a register does. X2Fix and X2Frac are Pascal functions that take the extended number by address:
    the result slot is pushed first, then the address, and the trap pops the address and leaves the result. The extended number is the 80-bit SANE format of 10 bytes (sign and 15-bit exponent in the
    first two bytes, then the 64-bit significand with its integer bit written out), as the 68881 stores one in the first 10 of its 12 bytes.
 

@@ -54,7 +54,7 @@ int classic_fixconv(const struct classic_glue_env *env, struct classic_regs *reg
 		int32_t number = (int32_t)classic_get32(sp + 4);
 
 		classic_put_extended(cg_host(env, classic_get32(sp + 8)), word == 0xA843u ? ops->fix2x(number) : ops->frac2x(number));
-		cg_rts(env, regs, 8);
+		cg_rts(env, regs, 4);
 	} else {
 		double value = classic_get_extended(cg_host(env, classic_get32(sp + 4)));
 
