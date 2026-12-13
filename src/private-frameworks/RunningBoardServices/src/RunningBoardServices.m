@@ -22,6 +22,9 @@ NSString *const RBSAssertionErrorDomain = @"RBSAssertionErrorDomain";
 @end
 
 @implementation RBSDomainAttribute
+@synthesize domain = _domain;
+@synthesize name = _name;
+
 + (instancetype)attributeWithDomain:(NSString *)domain name:(NSString *)name
 {
 	RBSDomainAttribute *attribute = [[[self alloc] init] autorelease];
@@ -61,13 +64,14 @@ static uint64_t processIdentity(pid_t pid)
 		? info.p_uniqueid : 0;
 }
 
-@interface RBSTarget () {
-	uint64_t _identity;
-}
+@interface RBSTarget ()
 - (BOOL)identifiesLiveProcess;
 @end
 
 @implementation RBSTarget
+@synthesize pid = _pid;
+@synthesize environmentIdentifier = _environmentIdentifier;
+
 + (instancetype)targetWithPid:(pid_t)pid environmentIdentifier:(NSString *)environment
 {
 	if (pid <= 0)
@@ -136,10 +140,10 @@ static NSError *assertionFailure(RBSAssertionFailure code, NSString *reason)
 	                      userInfo:@{NSLocalizedFailureReasonErrorKey: reason}];
 }
 
-@implementation RBSAssertion {
-	vproc_transaction_t _transaction;
-	BOOL _invalidated;
-}
+@implementation RBSAssertion
+@synthesize explanation = _explanation;
+@synthesize target = _target;
+@synthesize attributes = _attributes;
 
 - (instancetype)initWithExplanation:(NSString *)explanation target:(RBSTarget *)target
                          attributes:(NSArray<RBSAttribute *> *)attributes
