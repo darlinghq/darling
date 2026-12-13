@@ -22,4 +22,4 @@ add_framework(RunningBoardServices
 )
 
 target_include_directories(RunningBoardServices PRIVATE include)
-target_compile_definitions(RunningBoardServices PRIVATE PRIVATE)
+target_compile_definitions(RunningBoardServices PRIVATE PRIVATE=1)

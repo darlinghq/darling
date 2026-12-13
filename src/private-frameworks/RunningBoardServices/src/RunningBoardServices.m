@@ -3,6 +3,7 @@
  */
 
 #import <RunningBoardServices/RunningBoardServices.h>
+#import <Foundation/NSDictionary.h>
 #import <Foundation/NSError.h>
 #import <Foundation/NSException.h>
 #import <Foundation/NSString.h>
