@@ -34,6 +34,32 @@ main:
 	clr.w -(sp)			| noWait false
 	.word _SndDoCommand
 	move.w (sp)+,G_RECORD + R_CMD(a5)
+	| a header whose samples are at samplePtr 0x24, in low memory, and whose length runs on far past it
+	move.w #81,G_CMD(a5)
+	clr.w G_CMD + 2(a5)
+	lea sound_header_low(pc),a0
+	move.l a0,G_CMD + 4(a5)
+	clr.w -(sp)
+	move.l G_CHAN(a5),-(sp)
+	pea G_CMD(a5)
+	clr.w -(sp)
+	.word _SndDoCommand
+	move.w (sp)+,G_RECORD + R_CMD2(a5)
+	| a header whose samplePtr is the address of the samples with the flag byte of a master pointer
+	move.w #81,G_CMD(a5)
+	clr.w G_CMD + 2(a5)
+	lea sound_header_flag(pc),a0
+	lea sound_data(pc),a1
+	move.l a1,d0
+	or.l #0x80000000,d0
+	move.l d0,(a0)			| samplePtr
+	move.l a0,G_CMD + 4(a5)
+	clr.w -(sp)
+	move.l G_CHAN(a5),-(sp)
+	pea G_CMD(a5)
+	clr.w -(sp)
+	.word _SndDoCommand
+	move.w (sp)+,G_RECORD + R_CMD3(a5)
 	clr.w -(sp)
 	move.l G_CHAN(a5),-(sp)
 	move.w #0x100,-(sp)		| quietNow true (a Pascal Boolean is the high byte of its word)
@@ -92,6 +118,27 @@ sound_header:
 	.long 0				| loopEnd
 	.byte 0				| encode: stdSH
 	.byte 60			| baseFrequency
+	.byte 128,128,128,128,128,128,128,128
+	.even
+sound_header_low:
+	.long 0x24			| samplePtr: low memory
+	.long 0x050a0041		| length: far more than the block of low memory has
+	.long 0x56220000		| sampleRate: 22050 Hz
+	.long 0				| loopStart
+	.long 0				| loopEnd
+	.byte 0				| encode: stdSH
+	.byte 60			| baseFrequency
+	.even
+sound_header_flag:
+	.long 0				| samplePtr: filled in by the program
+	.long 8				| length
+	.long 0x56220000		| sampleRate: 22050 Hz
+	.long 0				| loopStart
+	.long 0				| loopEnd
+	.byte 0				| encode: stdSH
+	.byte 60			| baseFrequency
+	.even
+sound_data:
 	.byte 128,128,128,128,128,128,128,128
 	.even
 result_name:	.byte 15
