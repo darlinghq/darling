@@ -279,11 +279,13 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_lm_set_sys_evt_mask)
 	return NULL;
 }
 
-/* GetOSEvent(mask, event) and OSEventAvail(mask, event): GetNextEvent and EventAvail for the events that the operating system's event queue holds
-   (Inside Macintosh: Toolbox Essentials, "Event Manager"): the null, mouse, key and disk events, not the update, activate or high-level ones. */
+/* GetOSEvent(mask, event) and OSEventAvail(mask, event): the events that the operating system's event queue holds (Inside Macintosh:
+   Toolbox Essentials, "Event Manager"): the null, mouse, key and disk events, not the update, activate or high-level ones. The
+   queue is the application's, whichever thread asks (a Time Manager task polls it from a thread of its own), which is what HIToolbox's
+   _HIClassicOSEvent does; GetNextEvent and EventAvail would look at the calling thread's own queue. */
 enum { OS_EVENT_MASK = 0x00BF };
 
-static const char *os_event(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result, const char *routine, const char *carbon)
+static const char *os_event(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result, const char *routine, uint32_t remove)
 {
 	uint32_t a[CFM_BRIDGE_ARGS];
 	unsigned i;
@@ -291,19 +293,20 @@ static const char *os_event(const struct cfm_bridge_env *env, const uint32_t arg
 	for (i = 0; i < CFM_BRIDGE_ARGS; i++)
 		a[i] = args[i];
 	a[0] = args[0] & OS_EVENT_MASK;
-	if (tbe_carbon((void *)(uintptr_t)env, carbon, a, result))
+	a[2] = remove;
+	if (tbe_carbon((void *)(uintptr_t)env, "_HIClassicOSEvent", a, result))
 		return NULL;
 	return refusal(routine, "Carbon has no such routine");
 }
 
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_os_event)
 {
-	return os_event(env, args, result, "GetOSEvent", "GetNextEvent");
+	return os_event(env, args, result, "GetOSEvent", 1);
 }
 
 CFM_TOOLBOX_ROUTINE(cfm_tb_os_event_avail)
 {
-	return os_event(env, args, result, "OSEventAvail", "EventAvail");
+	return os_event(env, args, result, "OSEventAvail", 0);
 }
 
 /* HandleZone(h): the zone of a handle; the process has the one zone of the classic layer */
