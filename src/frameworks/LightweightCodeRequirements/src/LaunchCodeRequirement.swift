@@ -1,5 +1,8 @@
 /* Copyright (C) 2026 Lubos Dolezel. */
 
+import Foundation
+import ObjectiveC
+
 public enum ConstraintError: Error {
     case duplicateKey
     case malformedConstraint
@@ -47,6 +50,13 @@ private enum Fact: String, Codable, Sendable {
 private enum Comparison<Value: Codable & Equatable & Sendable>: Codable, Equatable, Sendable {
     case equal(Value)
     case member([Value])
+
+    var values: [Value] {
+        switch self {
+        case let .equal(value): [value]
+        case let .member(values): values
+        }
+    }
 
     private enum CodingKeys: String, CodingKey {
         case key, valueArray
@@ -342,3 +352,68 @@ public struct LaunchCodeRequirement: Codable, Sendable {
 }
 
 extension LaunchCodeRequirement: Equatable {}
+
+
+extension LaunchCodeRequirement {
+    fileprivate var spawnData: NSData {
+        // The spawn policy wire format is defined in darlingserver/launch-requirement.h.
+        var bytes = Data([1, value.key == .and ? 1 : 2])
+        for expression in value.value {
+            let kind: UInt8
+            let values: [[UInt8]]
+            switch expression {
+            case let .signingIdentifier(comparison):
+                kind = 1
+                values = comparison.values.map { Array($0.utf8) }
+            case let .teamIdentifier(comparison):
+                kind = 2
+                values = comparison.values.map { Array($0.utf8) }
+            case let .validationCategory(comparison):
+                kind = 3
+                let categories = comparison.values.compactMap { UInt8(exactly: $0) }
+                guard categories.count == comparison.values.count, categories.allSatisfy({ $0 <= 10 }) else {
+                    return NSData(data: Data([0, 0]))
+                }
+                values = categories.map { [$0] }
+            }
+
+            var payload = Data()
+            for item in values {
+                guard item.count + payload.count + 2 <= 4096 else {
+                    return NSData(data: Data([0, 0]))
+                }
+                payload.append(contentsOf: [UInt8(item.count >> 8), UInt8(truncatingIfNeeded: item.count)])
+                payload.append(contentsOf: item)
+            }
+            guard bytes.count + 3 + payload.count <= 4096 else {
+                return NSData(data: Data([0, 0]))
+            }
+            bytes.append(contentsOf: [kind, UInt8(payload.count >> 8), UInt8(truncatingIfNeeded: payload.count)])
+            bytes.append(payload)
+        }
+        return NSData(data: bytes)
+    }
+}
+
+private final class TaskLaunchRequirement: NSObject {
+    let requirement: LaunchCodeRequirement
+    @objc let darlingLaunchRequirementData: NSData
+
+    init(_ requirement: LaunchCodeRequirement) {
+        self.requirement = requirement
+        self.darlingLaunchRequirementData = requirement.spawnData
+    }
+}
+
+extension Process {
+    public var launchRequirement: LaunchCodeRequirement? {
+        get {
+            let key = UnsafeRawPointer(sel_getName(NSSelectorFromString("_darlingNSTaskLaunchRequirement")))
+            return (objc_getAssociatedObject(self, key) as? TaskLaunchRequirement)?.requirement
+        }
+        set {
+            let key = UnsafeRawPointer(sel_getName(NSSelectorFromString("_darlingNSTaskLaunchRequirement")))
+            objc_setAssociatedObject(self, key, newValue.map(TaskLaunchRequirement.init), .OBJC_ASSOCIATION_RETAIN)
+        }
+    }
+}
