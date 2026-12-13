@@ -45,6 +45,7 @@
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MacMemory.h>
 #include <CarbonCore/MacRecordHeap.h>
+#include <CarbonCore/MixedModeCallable.h>
 #include <CarbonCore/Resources.h>
 #include <AE/AEDataModel.h>
 #include <CoreText/CoreText.h>
@@ -77,7 +78,7 @@ void DisposeUserItemUPP(UserItemUPP userUPP)
 void InvokeUserItemUPP(DialogRef theDialog, DialogItemIndex itemNo, UserItemUPP userUPP)
 {
 	if (userUPP)
-		userUPP(theDialog, itemNo);
+		_MixedModeCallableProc(userUPP)(theDialog, itemNo);
 }
 
 #ifndef __LP64__
@@ -602,7 +603,7 @@ static void drawItems(Dialog* d, int only)
 			SetClip(clip);
 		}
 		else if (kindOf(item) == userItem && item->proc)
-			item->proc(refOf(d), (DialogItemIndex) (i + 1));
+			InvokeUserItemUPP(refOf(d), (DialogItemIndex) (i + 1), item->proc);
 		else if (kindOf(item) == editText && d->te && d->teItem == i)
 		{
 			TEUpdate(&item->bounds, d->te);

@@ -33,6 +33,7 @@
 	.set R_NEW, 4			| word: SndNewChannel's result (0)
 	.set R_CMD, 6			| word: SndDoCommand's result for a bufferCmd whose header pointer has a flag in its high byte (0)
 	.set R_AFTER, 8			| word: 0xABCD, written after the calls
+	.set R_CMD3, 12			| word: SndDoCommand's result for a header whose samplePtr has a flag in its high byte (0)
 	.set _SndDisposeChannel, 0xA801
 	.set _SndDoCommand, 0xA803
 	.set _SndNewChannel, 0xA807

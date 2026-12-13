@@ -73,6 +73,9 @@ with tempfile.TemporaryDirectory(prefix='quicktime-tests-') as directory:
                      *common, '-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free', '-o', edits])
     for case in ['terminal', 'rounding', 'imports', 'interesting', 'allocation']:
         run([edits, case])
+    playback = temp/'playback'
+    run(cc + flags + [root/'tests/src/quicktime_timeline_playback.c', src/'qt_timeline.c', '-o', playback])
+    run([playback])
     writer = temp/'writer'
     run(cc + flags + ['-DPCM_NATIVE', root/'tests/src/quicktime_movie_writer.c',
                      src/'qt_mov_probe.c', src/'qt_mov_writer.c', '-o', writer])

@@ -7,6 +7,7 @@
    are the port's state (QDPortPrivate.h in QD), big-endian in the PowerPC process. The pen, text and colour state is therefore read
    and written in the record through the offsets of classic_grafport.h; the calls are for what the record does not say (creating
    and disposing a port, the current port, the port's bounds). */
+#include "classic_mem.h"
 #include "classic_qd_carbon.h"
 
 #include "classic_be.h"
@@ -305,25 +306,27 @@ const struct classic_qd_host *classic_qd_carbon_host(void)
 	return &carbon_qd;
 }
 
-/* PackBits and UnpackBits of an application with 24-bit addressing. The two parameters are the application's own pointer variables, which
-   the routine reads and advances; such a program may have taken one from a locked handle's master pointer, whose high byte holds the
-   Memory Manager's flags and which the CPU ignores (Inside Macintosh volume II, Memory Manager, "Master Pointers"). The routine works
-   on copies without the flag bytes and stores the advanced addresses back with the flag bytes the variables had. */
-#define ADDR24 0x00FFFFFFu
-
+/* PackBits and UnpackBits of an application whose heap is a zone (the glue's second table). The two parameters are the application's own
+   pointer variables, which the routine reads and advances; with 24-bit addressing such a program may have taken one from a locked handle's
+   master pointer, whose high byte holds the Memory Manager's flags and which the CPU ignores (Inside Macintosh volume II, Memory Manager,
+   "Master Pointers"). The routine works on copies without the flag bytes and stores the advanced addresses back with the flag bytes the
+   variables had. With 32-bit addressing every bit is address (the zone is below 2 GiB, the windows' pixels may be anywhere), and the
+   pointers are used as they are. */
 static void bits24(void (*run)(void **, void **, int16_t), void *srcp, void *dstp, int16_t count)
 {
 	uint8_t *sv = srcp, *dv = dstp;
-	uint32_t src = classic_get32(sv), dst = classic_get32(dv);
+	uint32_t src = classic_get32(sv), dst = classic_get32(dv), mask = classic_mem_addr_mask();
 	void *s, *d;
 
 	if (!sv || !dv)
 		return;
-	s = (void *)(uintptr_t)(src & ADDR24);
-	d = (void *)(uintptr_t)(dst & ADDR24);
+	if (mask == 0)
+		mask = 0xFFFFFFFFu;
+	s = (void *)(uintptr_t)(src & mask);
+	d = (void *)(uintptr_t)(dst & mask);
 	run(&s, &d, count);
-	classic_put32(sv, (src & ~ADDR24) | ((uint32_t)(uintptr_t)s & ADDR24));
-	classic_put32(dv, (dst & ~ADDR24) | ((uint32_t)(uintptr_t)d & ADDR24));
+	classic_put32(sv, (src & ~mask) | ((uint32_t)(uintptr_t)s & mask));
+	classic_put32(dv, (dst & ~mask) | ((uint32_t)(uintptr_t)d & mask));
 }
 
 void classic24_PackBits(void *srcp, void *dstp, int16_t count)

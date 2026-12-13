@@ -11,8 +11,10 @@
 #include "cfm_bridge.h"
 #include "cfm_toolbox.h"
 #include "cfm_upp.h"
+#include "classic_be.h"
 #include "classic_stdfile.h"
 #include "classic_toolbox.h"
+#include "classic_video.h"
 
 static const char *refusal(const char *routine, const char *what)
 {
@@ -148,78 +150,6 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_device_loop)
 	return refusal("DeviceLoop", "Carbon has no such routine");
 }
 
-/* SetDialogItem(theDialog, itemNo, itemType, item, box): the item of a user item (type 0, with or without the disabled bit) is the drawing
-   procedure, which the dialog calls when it draws: a UPP, so Carbon gets the thunk (Inside Macintosh: Toolbox Essentials, "Dialog Manager") */
-CFM_TOOLBOX_ROUTINE(cfm_tb_set_dialog_item)
-{
-	uint32_t a[CFM_BRIDGE_ARGS];
-	const char *m;
-	unsigned i;
-
-	for (i = 0; i < CFM_BRIDGE_ARGS; i++)
-		a[i] = args[i];
-	if ((args[2] & 0x7Fu) == 0 && (m = upp_to_thunk(env, "SetDialogItem", &a[3])) != NULL)
-		return m;
-	if (tbe_carbon((void *)(uintptr_t)env, "SetDialogItem", a, result))
-		return NULL;
-	return refusal("SetDialogItem", "Carbon has no such routine");
-}
-
-/* InsTime(tmTaskPtr) and InsXTime(tmTaskPtr): the task's routine, tmAddr at offset 6 of the TMTask (a UPP), is what Carbon's Time Manager
-   calls when the task fires, as a Mach-O function; the program's TMTask holds the transition vector or static descriptor of its routine,
-   so the field gets the thunk before Carbon is called (Inside Macintosh: Processes, "Time Manager") */
-enum { TM_TASK_BYTES = 16, TM_TASK_ADDR = 6 };
-
-static const char *tm_install(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result, const char *routine)
-{
-	uint8_t *task = env->guest != NULL ? env->guest(env->ctx, args[0], TM_TASK_BYTES) : NULL;
-	uint32_t routine_at, a[CFM_BRIDGE_ARGS];
-	const char *m;
-	unsigned i;
-
-	if (task == NULL)
-		return refusal(routine, "the task is not in guest memory");
-	routine_at = (uint32_t) task[TM_TASK_ADDR] << 24 | (uint32_t) task[TM_TASK_ADDR + 1] << 16 | (uint32_t) task[TM_TASK_ADDR + 2] << 8 | task[TM_TASK_ADDR + 3];
-	if ((m = upp_to_thunk(env, routine, &routine_at)) != NULL)
-		return m;
-	task[TM_TASK_ADDR] = (uint8_t) (routine_at >> 24);
-	task[TM_TASK_ADDR + 1] = (uint8_t) (routine_at >> 16);
-	task[TM_TASK_ADDR + 2] = (uint8_t) (routine_at >> 8);
-	task[TM_TASK_ADDR + 3] = (uint8_t) routine_at;
-	for (i = 0; i < CFM_BRIDGE_ARGS; i++)
-		a[i] = args[i];
-	if (tbe_carbon((void *)(uintptr_t) env, routine, a, result))
-		return NULL;
-	return refusal(routine, "Carbon has no such routine");
-}
-
-CFM_TOOLBOX_ROUTINE(cfm_tb_ins_time)
-{
-	return tm_install(env, args, result, "InsTime");
-}
-
-CFM_TOOLBOX_ROUTINE(cfm_tb_ins_xtime)
-{
-	return tm_install(env, args, result, "InsXTime");
-}
-
-/* SndNewChannel(chan, synth, init, userRoutine): the callback is a UPP that Carbon's Sound Manager calls from its own thread, as a function
-   (Inside Macintosh: Sound, "Sound Manager"): it gets the thunk of the program's procedure pointer */
-CFM_TOOLBOX_ROUTINE(cfm_tb_snd_new_channel)
-{
-	uint32_t a[CFM_BRIDGE_ARGS];
-	const char *m;
-	unsigned i;
-
-	for (i = 0; i < CFM_BRIDGE_ARGS; i++)
-		a[i] = args[i];
-	if ((m = upp_to_thunk(env, "SndNewChannel", &a[3])) != NULL)
-		return m;
-	if (tbe_carbon((void *)(uintptr_t)env, "SndNewChannel", a, result))
-		return NULL;
-	return refusal("SndNewChannel", "Carbon has no such routine");
-}
-
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_zone)
 {
 	NEED_CLASSIC("GetZone");
@@ -349,11 +279,13 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_lm_set_sys_evt_mask)
 	return NULL;
 }
 
-/* GetOSEvent(mask, event) and OSEventAvail(mask, event): GetNextEvent and EventAvail for the events that the operating system's event queue holds
-   (Inside Macintosh: Toolbox Essentials, "Event Manager"): the null, mouse, key and disk events, not the update, activate or high-level ones. */
+/* GetOSEvent(mask, event) and OSEventAvail(mask, event): the events that the operating system's event queue holds (Inside Macintosh:
+   Toolbox Essentials, "Event Manager"): the null, mouse, key and disk events, not the update, activate or high-level ones. The
+   queue is the application's, whichever thread asks (a Time Manager task polls it from a thread of its own), which is what HIToolbox's
+   _HIClassicOSEvent does; GetNextEvent and EventAvail would look at the calling thread's own queue. */
 enum { OS_EVENT_MASK = 0x00BF };
 
-static const char *os_event(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result, const char *routine, const char *carbon)
+static const char *os_event(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result, const char *routine, uint32_t remove)
 {
 	uint32_t a[CFM_BRIDGE_ARGS];
 	unsigned i;
@@ -361,19 +293,20 @@ static const char *os_event(const struct cfm_bridge_env *env, const uint32_t arg
 	for (i = 0; i < CFM_BRIDGE_ARGS; i++)
 		a[i] = args[i];
 	a[0] = args[0] & OS_EVENT_MASK;
-	if (tbe_carbon((void *)(uintptr_t)env, carbon, a, result))
+	a[2] = remove;
+	if (tbe_carbon((void *)(uintptr_t)env, "_HIClassicOSEvent", a, result))
 		return NULL;
 	return refusal(routine, "Carbon has no such routine");
 }
 
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_os_event)
 {
-	return os_event(env, args, result, "GetOSEvent", "GetNextEvent");
+	return os_event(env, args, result, "GetOSEvent", 1);
 }
 
 CFM_TOOLBOX_ROUTINE(cfm_tb_os_event_avail)
 {
-	return os_event(env, args, result, "OSEventAvail", "EventAvail");
+	return os_event(env, args, result, "OSEventAvail", 0);
 }
 
 /* HandleZone(h): the zone of a handle; the process has the one zone of the classic layer */
@@ -406,21 +339,40 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_pb_get_wd_info)
 	return m;
 }
 
+/* The Device Manager's control and status calls: the driver of a screen device answers the video driver calls (classic_video.h; the
+   parameter block is in the program's memory, which is the host's), any other unit has no driver (classic_tb_pb_control). Says whether
+   a screen's driver took the call, with its result in ioResult and *err. */
+static int video_driver_pb(uint32_t pb, int is_status, int32_t *err)
+{
+	uint8_t *p = (uint8_t *)(uintptr_t)pb;
+	int16_t e;
+
+	if (p == NULL || !classic_video_driver_call(is_status, (int16_t)classic_get16(p + 24), (int16_t)classic_get16(p + 26), p + 28, &e))
+		return 0;
+	classic_put16(p + 16, (uint16_t)e);
+	*err = e;
+	return 1;
+}
+
 CFM_TOOLBOX_ROUTINE(cfm_tb_pb_control)
 {
 	NEED_CLASSIC("PBControlSync");
 
-	m = classic_tb_pb_control(tb, &ce, args[0], &err);
+	m = NULL;
+	if (!video_driver_pb(args[0], 0, &err))
+		m = classic_tb_pb_control(tb, &ce, args[0], &err);
 	os_err(result, err);
 	return m;
 }
 
-/* PBStatusSync(paramBlock): the Device Manager's Status call, which has no driver to ask either (the same answer as PBControlSync) */
+/* PBStatusSync(paramBlock): the Device Manager's Status call (the same units as PBControlSync) */
 CFM_TOOLBOX_ROUTINE(cfm_tb_pb_status)
 {
 	NEED_CLASSIC("PBStatusSync");
 
-	m = classic_tb_pb_control(tb, &ce, args[0], &err);
+	m = NULL;
+	if (!video_driver_pb(args[0], 1, &err))
+		m = classic_tb_pb_control(tb, &ce, args[0], &err);
 	os_err(result, err);
 	return m;
 }
@@ -467,6 +419,15 @@ static const char *file_call(const struct cfm_bridge_env *env, const uint32_t *a
 	NEED_CLASSIC(routine);
 
 	m = classic_tb_file_call(tb, &ce, which, args[0], (int16_t)low16(args[1]), args[2], &err);
+	os_err(result, err);
+	return m;
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_create)
+{
+	NEED_CLASSIC("Create");
+
+	m = classic_tb_create(tb, &ce, args[0], (int16_t)low16(args[1]), args[2], args[3], &err);
 	os_err(result, err);
 	return m;
 }

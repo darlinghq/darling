@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "cfm_resolve.h"
+#include "cfm_trap_export.h"
 
 #include <string.h>
 
@@ -191,6 +192,20 @@ static int check_m68k_callbacks(struct cfm_resolve *r, const struct pef_import_l
 	return 1;
 }
 
+/* The system heaps names of the Memory Managers routines: a process has one heap, so RecoverHandleSys is RecoverHandle (Inside Macintosh: Memory,
+   "Memory Manager Routines": the routines with Sys at the end differ only in the heap they work on) */
+static const char *system_heap_name(const char *name)
+{
+	static const char *const names[][2] = { { "RecoverHandleSys", "RecoverHandle" }, { "NewPtrSys", "NewPtr" },
+		{ "NewPtrSysClear", "NewPtrClear" }, { "NewHandleSys", "NewHandle" }, { "NewHandleSysClear", "NewHandleClear" } };
+	unsigned i;
+
+	for (i = 0; i < sizeof names / sizeof names[0]; i++)
+		if (strcmp(name, names[i][0]) == 0)
+			return names[i][1];
+	return name;
+}
+
 static int find_symbol(void *ctx, const struct pef_import_library *lib, const struct pef_import_symbol *sym,
 	uint32_t *address)
 {
@@ -219,7 +234,11 @@ static int find_symbol(void *ctx, const struct pef_import_library *lib, const st
 			found = r->host->bridge != NULL && r->host->bridge(r->host->ctx, routine, &p);
 		}
 	} else {
-		found = group != NULL && cfm_lookup_in_group(r->host, group, sym->name, &p);
+		found = group != NULL && cfm_lookup_in_group(r->host, group, system_heap_name(sym->name), &p);
+		/* a Toolbox routine that nothing of Darling has but the classic layer serves as a trap for 68K code: the last resort */
+		if (!found && !m68k && group == cfm_library_group("InterfaceLib") && sym->symbol_class != PEF_SYMBOL_DATA
+			&& (routine = cfm_trap_export_find(sym->name)) != NULL)
+			found = r->host->bridge != NULL && r->host->bridge(r->host->ctx, routine, &p);
 		if (found && sym->symbol_class != PEF_SYMBOL_DATA) {
 			if (m68k) {
 				if (!check_m68k_class(r, lib, sym) || !check_m68k_callbacks(r, lib, sym)

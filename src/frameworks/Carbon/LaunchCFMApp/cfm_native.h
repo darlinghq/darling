@@ -7,6 +7,7 @@
 #define CFM_NATIVE_H
 
 #include "cfm_bridge.h"
+#include "cfm_callable.h"
 #include "cfm_upp.h"
 
 /* The routines of QD.h (ApplicationServices/QD/include/QD/QD.h), Dialogs.h and MacWindows.h (HIToolbox) that the bridge needs: their C names, in the order of
@@ -49,6 +50,8 @@ struct cfm_native {
 	uint32_t block_at;   /* its guest address */
 	int has_name;        /* whether CurApName was set from app_path */
 	struct cfm_upp upp;
+	struct cfm_callable callable;  /* the converter that CarbonCore's hook calls (cfm_callable.h) */
+	struct cfm_callable_hook callable_hook;
 	struct cfm_vectors vectors;  /* the transition vectors of the Mach-O function pointers a routine gives to PEF code */
 	uint8_t *trap_block;
 	uint32_t system_zone_at, trap_at;  /* the guest addresses of the system zone record and of the trap stub area */
