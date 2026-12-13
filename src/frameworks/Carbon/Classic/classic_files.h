@@ -74,6 +74,8 @@ int16_t classic_PBFlushVolSync(void *pb);
 
 /* the Device Manager (no drivers) */
 int16_t classic_PBControlSync(void *pb);
+int16_t classic_PBStatusSync(void *pb);
+int16_t classic_PBKillIOSync(void *pb);
 
 /* the Resource Manager's calls that name a file relative to the default directory */
 int16_t classic_OpenRFPerm(const void *name, int16_t vref, uint8_t permission);

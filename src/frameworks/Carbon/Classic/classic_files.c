@@ -11,9 +11,12 @@
 #include "classic_glue.h"
 #include "classic_late.h"
 #include "classic_toolbox.h"
+#include "classic_video.h"
 
 enum {
 	PB_IORESULT = 16, PB_IONAMEPTR = 18, PB_IOVREFNUM = 22, PB_IOREFNUM = 24,
+	PB_CSCODE = 26, PB_CSPARAM = 28,                       /* the control and status calls: csCode and csParam (which holds the address of the call's record) */
+	PB_KILL_IO_CODE = 1,                                    /* cscKillIO: what PBKillIO does to a video driver */
 	PB_IODIRID = 48,                                        /* ioDirID of the HFS records; ioFlNum of the old file record, ioWDDirID */
 	PB_IOWDPROCID = 28, PB_IOWDINDEX = 26, PB_IOWDVREFNUM = 32,
 	PB_VOLSLOTS_FIRST = 24, PB_VOLSLOTS_END = 52,           /* the fields PBHGetVol writes beyond the name and the volume */
@@ -303,15 +306,39 @@ int16_t classic_PBCloseWDSync(void *block)
 	return finish(pb, (int16_t)err);
 }
 
-/* PBControl, the Device Manager call (a 68k application; the reference number of the driver is at the offset of ioRefNum): Darling has no
-   drivers, so the answer is classic_tb_close_driver's: unitEmptyErr for a number that names an empty unit and badUnitErr for any other. */
-int16_t classic_PBControlSync(void *block)
+/* PBControl, PBStatus and PBKillIO, the Device Manager calls (the reference number of the driver is at the offset of ioRefNum, the call's
+   csCode and csParam after it): the driver of a screen device (its gdRefNum) answers the video driver calls (classic_video.h). Darling has no
+   other drivers, so the answer for any other number is classic_tb_close_driver's: unitEmptyErr for a number that names an empty unit and
+   badUnitErr for any other. */
+enum { DEVICE_CONTROL, DEVICE_STATUS, DEVICE_KILL_IO };
+
+static int16_t device_call(void *block, int kind)
 {
 	uint8_t *pb = block;
+	int16_t ref, err;
 
 	if (pb == NULL)
 		return PARAM_ERR;
-	return finish(pb, (int16_t)classic_tb_close_driver(classic_tb_process(), (int16_t)classic_get16(pb + PB_IOREFNUM)));
+	ref = (int16_t)classic_get16(pb + PB_IOREFNUM);
+	if (classic_video_driver_call(kind == DEVICE_STATUS, ref, kind == DEVICE_KILL_IO ? PB_KILL_IO_CODE : (int16_t)classic_get16(pb + PB_CSCODE),
+		pb + PB_CSPARAM, &err))
+		return finish(pb, err);
+	return finish(pb, (int16_t)classic_tb_close_driver(classic_tb_process(), ref));
+}
+
+int16_t classic_PBControlSync(void *block)
+{
+	return device_call(block, DEVICE_CONTROL);
+}
+
+int16_t classic_PBStatusSync(void *block)
+{
+	return device_call(block, DEVICE_STATUS);
+}
+
+int16_t classic_PBKillIOSync(void *block)
+{
+	return device_call(block, DEVICE_KILL_IO);
 }
 
 /* PBGetWDInfo: classic_tb_wd_info (the answers and the errors are described there); the volume's name goes to ioNamePtr. */
@@ -431,8 +458,8 @@ ASYNC(PBGetCatInfo, classic_PBGetCatInfoSync)
 ASYNC(PBFlushVol, classic_PBFlushVolSync)
 ASYNC(PBGetVInfo, classic_PBGetVInfoSync)
 ASYNC(PBControl, classic_PBControlSync)
-ASYNC(PBStatus, classic_PBControlSync)
-ASYNC(PBKillIO, classic_PBControlSync)
+ASYNC(PBStatus, classic_PBStatusSync)
+ASYNC(PBKillIO, classic_PBKillIOSync)
 
 /* ---- file specifications ---- */
 
