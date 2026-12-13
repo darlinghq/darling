@@ -708,6 +708,11 @@ void puthex(uint64_t v) {
   (void)!write(2, b, static_cast<size_t>(n));
 }
 
+// Darwin reports a protection fault as BUS_ADRALN too. A plain load or store never faults on alignment, so it is a retry after a backpatch.
+bool is_plain_ldst(uint32_t i) {
+  return (i & 0x3B000000) == 0x39000000 || (i & 0x3B200000) == 0x38000000 || (i & 0x3B200C00) == 0x38200800 || (i & 0x3A000000) == 0x28000000;
+}
+
 // A host fault while running translated code, or a runaway guest (SIGALRM): fatal, exit 70.
 void on_signal(int sig, siginfo_t* si, void* uc) {
   if (sig == SIGALRM) {
@@ -716,7 +721,8 @@ void on_signal(int sig, siginfo_t* si, void* uc) {
   }
   auto* ctx = static_cast<ucontext_t*>(uc);
   const uint64_t pc = ctx->uc_mcontext->__ss.__pc;
-  if (sig == SIGBUS && si->si_code == BUS_ADRALN && g_ctx && g_ctx->IsAddressInCodeBuffer(g_thread, pc)) {
+  if (sig == SIGBUS && si->si_code == BUS_ADRALN && g_ctx && g_ctx->IsAddressInCodeBuffer(g_thread, pc) &&
+      !is_plain_ldst(*reinterpret_cast<const uint32_t*>(pc))) {
     // x86 allows misaligned accesses; the JIT's atomic ones (stlr, ldapr) fault on them, as on Linux where FEX backpatches or emulates them.
     static_assert(offsetof(__darwin_arm_thread_state64, __sp) == 31 * sizeof(uint64_t), "x0..x30 and sp must be contiguous");
     auto* gprs = reinterpret_cast<uint64_t*>(&ctx->uc_mcontext->__ss.__x[0]);
@@ -1031,7 +1037,7 @@ int main(int argc, char** argv) {
   sigaltstack(&ss, nullptr);
   struct sigaction sa {};
   sa.sa_sigaction = on_signal;
-  sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
+  sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER; // NODEFER: a fault inside the emulation reports instead of killing
   sigemptyset(&sa.sa_mask);
   sigaction(SIGSEGV, &sa, nullptr);
   sigaction(SIGBUS, &sa, nullptr);

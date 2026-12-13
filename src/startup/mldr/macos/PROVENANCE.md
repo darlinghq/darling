@@ -583,3 +583,5 @@ sources at the pinned SHA only for the interface facts below. Nothing in `dyld-p
   by `__thread_bss`. That the offset is relative to the start of that template, and that the compiler's call preserves every register but
   x0, were established by black-box runs against the host (`tlv.sh`), not by reading Apple code. Our design rewrites each descriptor at
   image load (thunk to our `tlv_get_addr`, key to an image index) and allocates one block per image on first use with `malloc`. That dyld never unloads an image whose header has `MH_HAS_TLV_DESCRIPTORS` was read in darling-dyld `src/ImageLoaderMachO.cpp`, `doRebase` (`setNeverUnload`); known-issues.md relies on it, and `tlv_main` shows a closed TLV library stays usable on both. `_tlv_atexit` is our own list, run first by `exit`; its order against the atexit handlers (newest first, before them) was read off the host by a probe program.
+
+FEX harness, misaligned locked operations: `StrictInProcessSplitLocks` is not set, so a misaligned locked read-modify-write that splits a cache line is emulated with FEX's dual CAS, which is not atomic across threads. The harness runs one guest thread, so nothing observes it.

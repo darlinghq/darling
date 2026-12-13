@@ -158,6 +158,11 @@ nm_expect exit256 70 "guest exit status 256 is out of range or reserved"
 nm_expect ret5 5 ""
 nm_expect hole 14 "hole: EFAULT" # write from an unmapped 4K page that shares a populated host page: EFAULT, nothing written
 nm_expect roread 14 "roread: EFAULT" # read into a read-only 4K page next to a writable one
+for m in pnone_store pnone_load pnone_cross pnone_lock; do # a protection fault is not an alignment fault: no retry loop, the report and status 70
+	rc=0; perl -e 'alarm 25; exec @ARGV' "$HOST" --libsystem "$LIB" --alarm 5 "$G/neg" "$m" > "$OUT/o.out" 2> "$OUT/o.err" < /dev/null || rc=$?
+	{ [ "$rc" = 70 ] && grep -q '^fex_host: guest memory fault: signal' "$OUT/o.err"; } || fail "$m: rc=$rc $(tail -2 "$OUT/o.err")"
+	echo "  ok: guest '$m' -> 70 with the fault report"
+done
 nm_expect wx 13 "wx: EACCES"
 nm_expect badflags 22 "badflags: EINVAL"
 nm_expect closestdio 9 "closestdio: EBADF"

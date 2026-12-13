@@ -72,6 +72,15 @@ int main(int argc, char **argv)
 		if (read(0, p + 4096, 1) != -1) exit(41);
 		fin("roread: EFAULT\n", *__error());
 	}
+	if (is(m, "pnone_store") || is(m, "pnone_load") || is(m, "pnone_cross") || is(m, "pnone_lock")) { /* JIT access to a PROT_NONE host page: aligned, then a misaligned one that runs into it */
+		unsigned x = 1;
+		p = mmap(0, 0x8000, 3, 0x1002, -1, 0);
+		if ((long)p == -1 || mprotect(p + 0x4000, 0x4000, 0) != 0) exit(40);
+		if (is(m, "pnone_load")) __asm__ volatile("movl (%1), %0" : "=r"(x) : "r"(p + 0x4000) : "memory");
+		else if (is(m, "pnone_lock")) __asm__ volatile("lock xaddl %0, (%1)" : "+r"(x) : "r"(p + 0x4000 - 2) : "memory", "cc");
+		else __asm__ volatile("movl %1, (%0)" ::"r"(p + (is(m, "pnone_cross") ? 0x4000 - 2 : 0x4000)), "r"(x) : "memory");
+		exit(41); /* the harness must have stopped the guest */
+	}
 	if (is(m, "wx")) fin("wx: EACCES\n", mmap(0, 4096, 7, 0x1002, -1, 0) == (void *)-1 ? *__error() : 41);
 	if (is(m, "badflags")) fin("badflags: EINVAL\n", mmap(0, 4096, 3, 0x1002 | 0x8000, -1, 0) == (void *)-1 ? *__error() : 41);
 	if (is(m, "closestdio")) fin("closestdio: EBADF\n", close(1) == -1 ? *__error() : 41);

@@ -21,7 +21,6 @@ UNPROBED = [
     "libsystem getcwd: F_GETPATH carry ignored: only a failing F_GETPATH on an open directory shows it, and there is no rmdir stub to make one",
     "libsystem sched_yield: eax zeroed after the trap: the harness already returns 0 there",
     "harness: HalfBarrier unaligned handler type vs NonAtomic: both resume correctly on one thread, only cross-thread ordering of backpatched code differs",
-    "harness: IsAddressInCodeBuffer guard on the misaligned handler: no guest raises a SIGBUS from outside JIT code",
     "harness: getuid/geteuid/getgid/getegid/getppid swapped with each other: the values are equal on the test host or only range-checked",
 ]
 
@@ -65,6 +64,10 @@ M = _nums() + [
  ("binder: failure exits 1, not the harness status", "binder", "sys_exit(macho_die_status);", "sys_exit(1);"),
  ("harness: misaligned JIT access not handled", "host", "sig == SIGBUS && si->si_code == BUS_ADRALN", "false && si->si_code == BUS_ADRALN"),
  ("harness: misaligned JIT access resumes past the retry", "host", "__ss.__pc = pc + *skip;", "__ss.__pc = pc + 4;"),
+ ("harness: misaligned handler reads GPRs from x1", "host", "&ctx->uc_mcontext->__ss.__x[0]", "&ctx->uc_mcontext->__ss.__x[1]"),
+ ("harness: misaligned handler retries plain loads and stores", "host", "!is_plain_ldst(*reinterpret_cast<const uint32_t*>(pc))", "true"),
+ ("harness: misaligned handler also for faults outside JIT code", "host", "BUS_ADRALN && g_ctx && g_ctx->IsAddressInCodeBuffer(g_thread, pc) &&", "BUS_ADRALN &&"),
+ ("harness: faults inside the emulation stay blocked", "host", " | SA_NODEFER", ""),
  ("harness: error does not set CF", "host", "set_carry(r.err != 0);", "set_carry(false);"),
  ("harness: errno not returned in rax", "host", "= r.err ? static_cast<uint64_t>(r.err) : r.ret;", "= r.err ? 0 : r.ret;"),
  ("harness: 4th argument from rcx, not r10", "host", "s.gregs[FEXCore::X86State::REG_R10]", "s.gregs[FEXCore::X86State::REG_RCX]"),
@@ -179,7 +182,7 @@ def main():
         if rc != 0:
             print("baseline FAILED", tail); return 1
         for i, (name, key, old, new) in enumerate(M):
-            if os.environ.get("PROBE_ONLY") and os.environ["PROBE_ONLY"] not in name: continue # a subset, by name substring
+            if os.environ.get("PROBE_ONLY") and not any(t in name for t in os.environ["PROBE_ONLY"].split("|")): continue # a subset, by name substrings joined with |
             n = texts[key].count(old)
             if n != 1:
                 print("BAD PROBE %-48s pattern occurs %d times" % (name, n)); return 2
