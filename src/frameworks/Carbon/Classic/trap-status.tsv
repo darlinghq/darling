@@ -701,6 +701,9 @@ SaveOld	darling		fn=_HIWindowSaveOld ptrs=none
 DrawNew	darling		fn=_HIWindowDrawNew ptrs=none
 # The Vertical Retrace Manager (classic_vbl.c): a thread calls the tasks' 68k routines 60 times a second
 VInstall	darling		fn=classic_VInstall ptrs=none
+InsTime	darling	registers tmAddr with classic_callable, then Darling's (task T3)	fn=classic_InsTime ptrs=none
+PrimeTime	darling	registers tmAddr, then Darling's (task T3)	fn=classic_PrimeTime ptrs=none
+RmvTime	darling	cancels a waiting fire, then Darling's; tmCount 0 for a task that was not active (GUESS C116)	fn=classic_RmvTime ptrs=none
 VRemove	darling		fn=classic_VRemove ptrs=none
 SlotVInstall	darling	the slot VBL queue is the system VBL queue (GUESS C108)	fn=classic_SlotVInstall ptrs=none
 SlotVRemove	darling	same (GUESS C108)	fn=classic_SlotVRemove ptrs=none

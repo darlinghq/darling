@@ -24,6 +24,8 @@
 #include "classic_run.h"
 #include "classic_vbl.h"
 #include "classic_callable.h"
+#include "classic_tmgr.h"
+#include <sys/wait.h>
 #include "events_mock.h"
 
 #define APP(s) (REGS(s) + 0x1000)
@@ -132,6 +134,60 @@ void (*classic_glue_import(const char *name))(void)
 		return (void (*)(void))mock_register_appearance_client;
 	if (strcmp(name, "SetThemeWindowBackground") == 0)
 		return (void (*)(void))mock_set_theme_window_background;
+	return NULL;
+}
+
+/* The Time Manager (plan task T3). Darling's InsTime, PrimeTime and RmvTime are faked as Timer.cpp's are on a record in big-endian memory (the
+   active flag is bit 15 of qType, PrimeTime sets it, RmvTime of an active task clears it and leaves -4500 in tmCount); a thread plays the
+   service thread: it clears the flag, asks the hook for the native function of tmAddr and calls it with the record (Timer.cpp:112-117). */
+enum { TM_QTYPE = 4, TM_ADDR = 6, TM_COUNT = 10, TM_ACTIVE = 0x8000, TM_TRAILER = 22 };
+static struct { unsigned ins, prime, rmv; int queued; } tmfake;
+static struct { void *ctx; void *(*callable)(void *ctx, void *proc); } tmhook;
+static struct { uint32_t rec, done_at; volatile int finished; pthread_t th; } tmfire;
+
+void _MixedModeSetCallableHook(const void *hook) { memcpy(&tmhook, hook, sizeof tmhook); }
+
+void InsTime(void *task) { (void)task; tmfake.ins++; }
+
+void PrimeTime(void *task, long count)
+{
+	uint8_t *t = task;
+
+	tmfake.prime++;
+	if (classic_get16(t + TM_QTYPE) & TM_ACTIVE)  /* Timer.cpp: a task that looks active is left alone */
+		return;
+	tmfake.queued = 1;
+	classic_put16(t + TM_QTYPE, classic_get16(t + TM_QTYPE) | TM_ACTIVE);
+	classic_put32(t + TM_COUNT, (uint32_t)count);
+}
+
+void RmvTime(void *task)
+{
+	uint8_t *t = task;
+
+	tmfake.rmv++;
+	if (classic_get16(t + TM_QTYPE) & TM_ACTIVE) {
+		classic_put16(t + TM_QTYPE, classic_get16(t + TM_QTYPE) & ~TM_ACTIVE);
+		classic_put32(t + TM_COUNT, (uint32_t)-4500);
+		tmfake.queued = 0;
+	}
+}
+
+static void *fire_thread(void *p)
+{
+	uint8_t *t = (uint8_t *)(uintptr_t)tmfire.rec;
+	void *native = tmhook.callable(tmhook.ctx, (void *)(uintptr_t)classic_get32(t + TM_ADDR));
+
+	(void)p;
+	if (!tmfake.queued) {  /* nothing was queued: nothing fires */
+		tmfire.finished = 1;
+		return NULL;
+	}
+	classic_put16(t + TM_QTYPE, classic_get16(t + TM_QTYPE) & ~TM_ACTIVE);
+	((void (*)(void *))native)(t);
+	if (tmfire.done_at != 0)
+		classic_put32((uint8_t *)(uintptr_t)tmfire.done_at, 1);
+	tmfire.finished = 1;
 	return NULL;
 }
 
@@ -280,6 +336,13 @@ void SysBeep(int16_t n)
 		gate_done = 0;
 		if (pthread_create(&th, NULL, gate_thread, NULL) == 0) {
 			pthread_detach(th);
+			usleep(100000);
+		}
+	}
+	if (n == 13) {  /* the service thread fires the task in tmfire.rec; 100 ms for it to run or to wait */
+		tmfire.finished = 0;
+		if (pthread_create(&tmfire.th, NULL, fire_thread, NULL) == 0) {
+			pthread_detach(tmfire.th);
 			usleep(100000);
 		}
 	}
@@ -1519,6 +1582,189 @@ static void check_is_68k_address(enum classic_model model, const char *label)
 	teardown(&s);
 }
 
+/* The Time Manager wrappers on the engine (task T3): the record is 26 bytes (a TMInfo) at REC; the routine R stores its A1 (OUT), its SR (OUT+4), counts
+   its runs (OUT+8) and stores D4 (OUT+12), and with reprime primes its own task again and removes another that was never installed */
+#define REC(s) (OUT(s) + 0x100)
+#define OTHER(s) (OUT(s) + 0x180)
+#define FLAG(s) (OUT(s) + 0x20)
+
+static void put_tm_routine(struct sc *s, uint32_t at, int reprime)
+{
+	EMIT(s, at, 0x23C9, HI(OUT(s)), LO(OUT(s)), 0x40C0, 0x33C0, HI(OUT(s) + 4), LO(OUT(s) + 4), 0x52B9, HI(OUT(s) + 8), LO(OUT(s) + 8),
+		0x23C4, HI(OUT(s) + 12), LO(OUT(s) + 12));
+	if (reprime)  /* A0 = A1; PrimeTime(1); A0 = OTHER; RmvTime */
+		EMIT(s, at, 0x2049, 0x7001, 0xA05A, 0x41F9, HI(OTHER(s)), LO(OTHER(s)), 0xA059);
+	EMIT(s, at, 0x4E75);
+}
+
+/* waits (bounded: OUT+0x10 is set if the wait runs out) until the long at wait_at is not zero; returns where the code goes on */
+static uint32_t put_wait(struct sc *s, uint32_t at, uint32_t wait_at)
+{
+	EMIT(s, at, 0x223C, 0x0400, 0x0000, 0x4AB9, HI(wait_at), LO(wait_at), 0x660E, 0x5381, 0x66F4, 0x23FC, 0x0000, 0x0001,
+		HI(OUT(s) + 0x10), LO(OUT(s) + 0x10));
+	return at;
+}
+
+static void tm_reset(struct sc *s, uint32_t tmaddr)
+{
+	memset(&tmfake, 0, sizeof tmfake);
+	memset(&irq, 0, sizeof irq);
+	memset(eng_must_at(&s->e, OUT(s), 0x200), 0, 0x200);
+	wr32(s, REC(s) + TM_ADDR, tmaddr);
+	wr32(s, REC(s) + TM_TRAILER, 0xCAFEF00Du);
+	s->l.img.sr = 0x2000;
+	tmfire.rec = REC(s);
+	tmfire.done_at = FLAG(s);
+	tmfire.finished = 0;
+	classic_callable_install(&s->l.env);
+}
+
+/* `lea REC,A0; trap` and, for PrimeTime, `moveq #5,D0` between */
+#define TM_CALL(s, at, trap) EMIT(s, at, 0x41F9, HI(REC(s)), LO(REC(s)), trap)
+#define TM_PRIME(s, at) EMIT(s, at, 0x41F9, HI(REC(s)), LO(REC(s)), 0x7005, 0xA05A)
+#define TM_SET_ADDR(s, at, proc) EMIT(s, at, 0x23FC, HI(proc), LO(proc), HI(REC(s) + TM_ADDR), LO(REC(s) + TM_ADDR))
+#define TM_BEEP(s, at, n) EMIT(s, at, 0x3F3C, n, 0xA9C8)
+
+static void check_tmgr(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[200];
+	uint32_t at;
+	int reprime;
+
+	(void)classic_RmvTime;  /* the generated glue reaches the wrappers: keeps their object in the static link */
+
+	/* run in a child: a routine nobody registered ends the process (classic_callable's hook), which must fail the check, not the test */
+	for (reprime = 0; reprime < 2; reprime++) {
+	int st = 0, f0 = failures;
+	pid_t pid;
+
+	fflush(stdout);
+	if ((pid = fork()) < 0)
+		continue;
+	if (pid == 0) {
+	/* a task whose tmAddr is set after InsTime (a routine registered only at InsTime would not be found) is fired: the routine ran once at
+	   interrupt level with A1 = the task, with the registers it did not receive as the application had them; tmAddr is still the 68k address and the
+	   record's trailing long untouched; RmvTime of a task that fired leaves tmCount 0 */
+	if (setup(&s, model)) {
+		tm_reset(&s, 0);
+		classic_put16((uint8_t *)(uintptr_t)REC(&s) + TM_QTYPE, TM_ACTIVE);  /* garbage in a fresh record: InsTime clears it (P-66) */
+		put_tm_routine(&s, CB_B(&s), reprime);
+		at = APP(&s);
+		TM_CALL(&s, at, 0xA058);
+		TM_SET_ADDR(&s, at, CB_B(&s));
+		TM_PRIME(&s, at);
+		EMIT(&s, at, 0x283C, 0x4444, 0x4444);
+		TM_BEEP(&s, at, 13);
+		at = put_wait(&s, at, FLAG(&s));
+		if (!reprime)
+			TM_CALL(&s, at, 0xA059);
+		EMIT(&s, at, 0x4E75);
+		snprintf(what, sizeof what, "%s: Time Manager: a primed task fires and the run ends", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && rd32(&s, OUT(&s) + 0x10) == 0);
+		snprintf(what, sizeof what, "%s: the routine ran once, with the task in A1", label);
+		CHECK(what, rd32(&s, OUT(&s) + 8) == 1 && rd32(&s, OUT(&s)) == REC(&s));
+		snprintf(what, sizeof what, "%s: at interrupt level (mask 1), with D4 as the application had it", label);
+		CHECK(what, (rd16(&s, OUT(&s) + 4) & 0x0700) == 0x0100 && rd32(&s, OUT(&s) + 12) == 0x44444444u);
+		snprintf(what, sizeof what, "%s: tmAddr is still the 68k address, the trailing long of the record is untouched", label);
+		CHECK(what, rd32(&s, REC(&s) + TM_ADDR) == CB_B(&s) && rd32(&s, REC(&s) + TM_TRAILER) == 0xCAFEF00Du);
+		snprintf(what, sizeof what, "%s: Darling's InsTime, PrimeTime (also by the routine) and RmvTime were called", label);
+		CHECK(what, tmfake.ins == 1 && tmfake.prime == 1u + (unsigned)reprime && tmfake.rmv == 1);
+		if (!reprime) {
+			snprintf(what, sizeof what, "%s: RmvTime of a task that fired leaves tmCount 0", label);
+			CHECK(what, rd32(&s, REC(&s) + TM_COUNT) == 0);
+		}
+	}
+	teardown(&s);
+	fflush(stdout);  /* _exit drops what a pipe has buffered: the FAIL lines of this child */
+	fflush(stderr);
+	_exit(failures > f0 ? 100 : 0);
+	}
+	waitpid(pid, &st, 0);
+	snprintf(what, sizeof what, reprime ? "%s: a routine that primes its own task again is not re-entered (exit status %d)"
+		: "%s: the routine is registered at PrimeTime, after InsTime (exit status %d)", label, WIFEXITED(st) ? WEXITSTATUS(st) : -1);
+	CHECK(what, WIFEXITED(st) && WEXITSTATUS(st) == 0);
+	}
+
+	/* InsTime alone: bit 15 of a fresh record's qType (garbage) is cleared (P-66), which Darling's InsTime does not do */
+	if (setup(&s, model)) {
+		tm_reset(&s, 0);
+		classic_put16((uint8_t *)(uintptr_t)REC(&s) + TM_QTYPE, TM_ACTIVE);
+		at = APP(&s);
+		TM_CALL(&s, at, 0xA058);
+		EMIT(&s, at, 0x4E75);
+		snprintf(what, sizeof what, "%s: InsTime clears bit 15 (P-66)", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && !(rd16(&s, REC(&s) + TM_QTYPE) & TM_ACTIVE));
+	}
+	teardown(&s);
+
+	/* a NIL tmAddr is registered nowhere and fires nothing; RmvTime of an active task leaves what Darling wrote */
+	if (setup(&s, model)) {
+		tm_reset(&s, 0);
+		at = APP(&s);
+		TM_CALL(&s, at, 0xA058);
+		TM_PRIME(&s, at);
+		TM_CALL(&s, at, 0xA059);
+		EMIT(&s, at, 0x4E75);
+		snprintf(what, sizeof what, "%s: a task with no routine is installed, primed and removed", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && rd32(&s, REC(&s) + TM_ADDR) == 0 && rd32(&s, OUT(&s) + 8) == 0);
+		snprintf(what, sizeof what, "%s: RmvTime of an active task leaves the remaining time Darling wrote (-4500) and the flag clear", label);
+		CHECK(what, rd32(&s, REC(&s) + TM_COUNT) == (uint32_t)-4500 && !(rd16(&s, REC(&s) + TM_QTYPE) & TM_ACTIVE));
+	}
+	teardown(&s);
+
+	/* RmvTime while a fire waits for the mask to go down: the routine never runs */
+	if (setup(&s, model)) {
+		tm_reset(&s, CB_B(&s));
+		put_tm_routine(&s, CB_B(&s), 0);
+		at = APP(&s);
+		TM_PRIME(&s, at);
+		EMIT(&s, at, 0x46FC, 0x2700);
+		TM_BEEP(&s, at, 13);
+		TM_CALL(&s, at, 0xA059);
+		EMIT(&s, at, 0x46FC, 0x2000);
+		at = put_wait(&s, at, FLAG(&s));
+		EMIT(&s, at, 0x4E75);
+		snprintf(what, sizeof what, "%s: a fire cancelled by RmvTime while interrupts are masked never runs the routine, and its call returns", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && rd32(&s, FLAG(&s)) == 1 && rd32(&s, OUT(&s) + 8) == 0 && rd32(&s, OUT(&s) + 0x10) == 0);
+	}
+	teardown(&s);
+}
+
+/* a routine that cannot be registered ends the run with the message: a child that fills the registry and then primes a task with one more */
+static void check_tmgr_refused(void)
+{
+	static uint8_t rec[26];
+	int fds[2], status = 0;
+	char msg[256] = "";
+	ssize_t n = 0;
+	pid_t pid;
+
+	if (pipe(fds) != 0)
+		return;
+	fflush(stdout);
+	pid = fork();
+	if (pid == 0) {
+		uint32_t proc;
+
+		dup2(fds[1], 2);
+		for (proc = 0x5000; classic_callable_register(proc, (void *)classic_tm_fire) == NULL; proc += 2)
+			;
+		classic_put32(rec + TM_ADDR, proc);
+		classic_PrimeTime(rec, 1);
+		fflush(stdout);
+		fflush(stderr);
+		_exit(77);
+	}
+	close(fds[1]);
+	n = read(fds[0], msg, sizeof msg - 1);
+	waitpid(pid, &status, 0);
+	close(fds[0]);
+	msg[n > 0 ? n : 0] = 0;
+	CHECK("Time Manager: a routine that cannot be registered ends the run with the message", WIFEXITED(status) && WEXITSTATUS(status) == CLASSIC_EXIT_FAILURE
+		&& strstr(msg, "64") != NULL);
+}
+
 int main(void)
 {
 	check_model(CLASSIC_MODEL_68000, "68000");
@@ -1543,6 +1789,9 @@ int main(void)
 	check_irq(CLASSIC_MODEL_68030, "68030");
 	check_is_68k_address(CLASSIC_MODEL_68000, "68000");
 	check_is_68k_address(CLASSIC_MODEL_68030, "68030");
+	check_tmgr(CLASSIC_MODEL_68000, "68000");
+	check_tmgr(CLASSIC_MODEL_68030, "68030");
+	check_tmgr_refused();
 	check_vbl_irq(CLASSIC_MODEL_68000, "68000");
 	check_vbl_end(CLASSIC_MODEL_68000, "68000");
 	check_vbl_irq(CLASSIC_MODEL_68030, "68030");
