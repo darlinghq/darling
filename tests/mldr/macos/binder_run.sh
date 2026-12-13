@@ -35,7 +35,7 @@ run_binder() {
 	otool -l "$d/libsys.dylib" | grep -q 'vmaddr 0x0000000000000000' || { echo "FAIL: dylib is not linked at 0, slide untested"; exit 5; }
 	echo "  ok: test images built, no system dylib dependency, dylib linked at 0 (slid by the mapper)"
 
-	local cflags=(-arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR")
+	local cflags=(-arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
 	for f in "$MLDR/macho_map.c" "$MLDR/gmem.c" "$MLDR/binder.c" "$HERE/binder_driver.c"; do
 		clang "${cflags[@]}" -Wall ${BINDER_WERROR--Werror} -c "$f" -o "$d/$(basename "$f" .c).o"
 	done

@@ -5,7 +5,7 @@
 run_map32() {
 	local d="$OUT/map32"; mkdir -p "$d"
 	echo "===== guest rows (i386, x86_64-fex)"
-	local mk="$HERE/../../../src/startup/mldr/emu/fex/macos/mkguest.py" cf=(-arch arm64 -O1 -Wall -Wextra -Werror -fno-builtin -fno-stack-protector -ffreestanding -I"$MLDR")
+	local mk="$HERE/../../../src/startup/mldr/emu/fex/macos/mkguest.py" cf=(-arch arm64 -O1 -Wall -Wextra -Werror -fno-builtin -fno-stack-protector -ffreestanding -I"$MLDR" -I"$HERE/../../../src/startup/mldr")
 	python3 -I "$mk" "$d/i386" --format i386
 	python3 -I "$mk" "$d/x64" --format x86_64
 	python3 -I "$mk" "$d/fat" --format fat

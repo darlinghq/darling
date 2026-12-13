@@ -8,6 +8,7 @@
  * skipped in favour of a later row. The code is written fresh. */
 #include <stddef.h>
 #include "macho_map.h"
+#include "loader.h" /* Mach-O constants shared with the Linux loader */
 #include "gmem.h"
 #include "sys_host.h"
 
@@ -54,26 +55,6 @@ struct seg64 {
 	uint64_t vmaddr, vmsize, fileoff, filesize; uint32_t maxprot, initprot, nsects, flags;
 };
 
-#define MH_MAGIC_64 0xfeedfacfu
-#define LC_SEGMENT 0x1u
-#define LC_SEGMENT_64 0x19u
-#define LC_UNIXTHREAD 0x5u
-#define LC_SYMTAB 0x2u
-#define LC_DYSYMTAB 0xbu
-#define LC_ID_DYLIB 0xdu
-#define LC_DYLD_INFO 0x22u
-#define LC_DYLD_INFO_ONLY 0x80000022u
-#define LC_MAIN 0x80000028u
-#define LC_DYLD_CHAINED_FIXUPS 0x80000034u
-#define MH_EXECUTE 2u
-#define MH_DYLIB 6u
-#define MH_DYLINKER 7u
-#define MH_PIE 0x200000u
-#define LC_LOAD_DYLIB 0xcu
-#define LC_LOAD_WEAK_DYLIB 0x80000018u
-#define LC_REEXPORT_DYLIB 0x8000001fu
-#define LC_LAZY_LOAD_DYLIB 0x20u
-#define LC_LOAD_UPWARD_DYLIB 0x80000023u
 #define HDR_BUF 4096
 #define MAX_FAT_ARCHES 64 /* 8 + 64 * 32 fits in HDR_BUF */
 #define MAX_RANGES 64

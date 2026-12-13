@@ -49,7 +49,7 @@ run_arch() { # arch: arm64 | x86_64
 		-Wl,-pagezero_size,0x4000 "$HERE/images.c" -I"$MLDR" -o "$d/imga_other" # foreign slice, never run
 
 	# launcher: the mapper must have no undefined symbols (no host libc), checked on the object
-	local cflags=(-arch "$arch" -O1 -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR")
+	local cflags=(-arch "$arch" -O1 -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
 	clang "${cflags[@]}" -c "$MLDR/macho_map.c" -o "$d/macho_map.o"
 	clang "${cflags[@]}" -c "$HERE/driver.c" -o "$d/driver.o"
 	clang "${cflags[@]}" -c "$MLDR/gmem.c" -o "$d/gmem.o"

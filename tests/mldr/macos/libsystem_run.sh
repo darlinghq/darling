@@ -47,7 +47,7 @@ libsys_build() {
 	install_name_tool -id /usr/lib/libother.dylib "$d/libother.dylib" 2> /dev/null || return 1
 	codesign -s - -f "$d/libother.dylib" 2> /dev/null || return 1
 	libsys_bsd_build "$d" || return 1
-	local cflags=(-arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" ${DRIVER_DEFS:-})
+	local cflags=(-arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr" ${DRIVER_DEFS:-})
 	for f in "$MLDR/macho_map.c" "$MLDR/gmem.c" "$MLDR/binder.c" "$DRIVER_SRC"; do
 		clang "${cflags[@]}" -Wall -Werror -c "$f" -o "$d/$(basename "$f" .c).o" || return 1
 	done

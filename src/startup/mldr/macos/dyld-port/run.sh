@@ -16,7 +16,7 @@ cat > "$T/ent.plist" <<'PL'
 <plist version="1.0"><dict><key>com.apple.security.get-task-allow</key><true/></dict></plist>
 PL
 MLDR="$REPO/src/startup/mldr/macos"
-CF=(-arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR")
+CF=(-arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
 clang "${CF[@]}" -c "$MLDR/macho_map.c" -o "$T/macho_map.o"
 clang "${CF[@]}" -c "$MLDR/gmem.c" -o "$T/gmem.o"
 clang "${CF[@]}" -c "$HERE/launch.c" -o "$T/launch.o"
