@@ -58,8 +58,7 @@ static void teardown(struct sc *s)
 {
 	if (s->use_sl)
 		classic_segload_free(&s->sl);
-	(void)classic_mm_unregister_world(s->e.img.a5 - 88u);  /* the registry of Mixed Mode has no reset: the next case maps its world at the same place */
-	cfm_fragment_free(&s->app.fragment);
+	classic_cfm68k_free(&s->app);
 	eng_release(s);
 	memset(s, 0, sizeof *s);
 }

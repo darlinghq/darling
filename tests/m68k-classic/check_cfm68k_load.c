@@ -183,7 +183,7 @@ static enum classic_status load_with_data_vector(const char *gen, const char *pr
 	patch.code = img.a5 - 8;
 	memset(&app, 0xAA, sizeof app);
 	st = classic_cfm68k_load(&img, &x.seam, &a.host, &app, err);
-	cfm_fragment_free(&app.fragment);
+	classic_cfm68k_free(&app);
 	classic_image_free(&img);
 	return st;
 }
@@ -195,7 +195,7 @@ static void test_load(const char *gen, const char *prebuilt)
 	struct classic_error err;
 	struct classic_host h;
 	struct classic_cfm68k_adapter a;
-	struct classic_cfm68k_app app;
+	struct classic_cfm68k_app app, again;
 	struct classic_options opt;
 	uint8_t jt_before[JT_ENTRY];
 	struct classic_mm_target mm;
@@ -233,9 +233,14 @@ static void test_load(const char *gen, const char *prebuilt)
 		JT_ENTRY), JT_ENTRY));
 	CHECK("the section's own jump table has the $FFFD flag entry", classic_get16(classic_image_at(&img, img.a5 + JT_FLAG, JT_ENTRY) + 2)
 		== 0xFFFDu);
-	CHECK("closing it unregisters the world, and its vector is plain code to Mixed Mode again", classic_mm_unregister_world(img.a5 - BELOW_A5) == 1
+	CHECK("loading again at the same address while it is open is refused: the world is registered", classic_cfm68k_load(&img, &x.seam, &a.host,
+		&again, &err) == CLASSIC_ERR_RESOURCE && strstr(err.message, "overlaps"));
+	classic_cfm68k_free(&again);
+	classic_cfm68k_free(&app);
+	CHECK("closing it unregistered the world, and its vector is plain code to Mixed Mode again", app.world_start == 0
 		&& mm_resolve(&img, img.a5 + VEC_MAIN, &mm) == CLASSIC_MM_OK && mm.cframe == 0);
-	cfm_fragment_free(&app.fragment);  /* a no-op for a fragment that never loaded: free(NULL) */
+	CHECK("and it loads again at the same address once closed", loads(&img, &x, &a, &app, &err) && app.world_start == img.a5 - BELOW_A5);
+	classic_cfm68k_free(&app);
 	classic_image_free(&img);
 
 	/* CODE 0 asks for 8 bytes more below A5 than rseg 0: A5 is still where the image says, and the data section's A5 is there too */
@@ -248,8 +253,7 @@ static void test_load(const char *gen, const char *prebuilt)
 	CHECK("it loads", loads(&img, &x, &a, &app, &err));
 	CHECK("the vectors hold the image's A5, not the world's start plus the A5 offset", at32(&img, img.a5 + VEC_MAIN + 4) == img.a5
 		&& img.a5 - img.world.address == BELOW_A5 + 8);
-	(void)classic_mm_unregister_world(img.a5 - BELOW_A5);
-	cfm_fragment_free(&app.fragment);
+	classic_cfm68k_free(&app);
 	classic_image_free(&img);
 
 	/* the container's A5 offset (88) and rseg 0's below-A5 size (80) disagree: the vectors would hold an A5 8 bytes above the image's */
@@ -265,7 +269,7 @@ static void test_load(const char *gen, const char *prebuilt)
 	CHECK("and the failed load left the fragment zeroed", app.fragment.section_address == NULL && app.fragment.section_count == 0);
 	CHECK("and registered nothing for Mixed Mode: the vector it prepared is plain code to it",
 		mm_resolve(&img, img.a5 + VEC_MAIN, &mm) == CLASSIC_MM_OK && mm.cframe == 0 && mm.pc == img.a5 + VEC_MAIN);
-	cfm_fragment_free(&app.fragment);
+	classic_cfm68k_free(&app);
 	classic_image_free(&img);
 
 	/* the original container imports, which the adapter does not resolve (C5): refused naming that, nothing left to free */
@@ -278,7 +282,7 @@ static void test_load(const char *gen, const char *prebuilt)
 	memset(&app, 0xAA, sizeof app);
 	CHECK("the container with imports is refused", classic_cfm68k_load(&img, &x.seam, &a.host, &app, &err) == CLASSIC_ERR_RESOURCE
 		&& strstr(err.message, "import"));
-	cfm_fragment_free(&app.fragment);
+	classic_cfm68k_free(&app);
 	classic_image_free(&img);
 }
 

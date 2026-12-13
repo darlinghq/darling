@@ -28,8 +28,9 @@ void classic_cfm68k_host_init(struct classic_cfm68k_adapter *a, const struct cla
 /* A CFM-68K application prepared on a classic image. */
 struct classic_cfm68k_app {
 	struct cfm_fragment fragment;  /* main, init and term vectors (fragment.entries) and the sections; the caller frees it with
-	                                  cfm_fragment_free, and C5 reads term from it at exit */
+	                                  classic_cfm68k_free, and C5 reads term from it at exit */
 	uint16_t last_code;            /* rseg 0's last valid CODE resource ID */
+	uint32_t world_start;          /* the data section's address, as registered with Mixed Mode; 0 when nothing is registered */
 };
 
 /* Prepares the application of res on img: finds its rseg descriptor and PEF container (classic_cfm68k_find), prepares the container
@@ -37,10 +38,14 @@ struct classic_cfm68k_app {
    A5 minus the descriptor's below-A5 size inside img's world (so the jump table CODE 0 copied there is overwritten by the
    section's own, RT Figures 9-2 and 9-4; the two are not compared), and checks what the world and the container must
    agree on: the main vector (and the init vector, if there is one) name a code address inside a section other than the data section and hold img->a5 as
-   their A5 (CFM68K.md CG9). Every failure is CLASSIC_ERR_RESOURCE naming what is wrong, and leaves *app zeroed, so cfm_fragment_free(&app->fragment) is safe after
+   their A5 (CFM68K.md CG9). Every failure is CLASSIC_ERR_RESOURCE naming what is wrong, and leaves *app zeroed, so classic_cfm68k_free(app) is safe after
    any outcome. Nothing runs the application. Imports
    are the host's to resolve; the production adapter refuses a container that has them (C5). */
 enum classic_status classic_cfm68k_load(const struct classic_image *img, const struct classic_res *res, const struct cfm_host *host,
 	struct classic_cfm68k_app *app, struct classic_error *err);
+
+/* Closes a prepared application: unregisters its data section from Mixed Mode and frees the fragment, then zeroes *app. Safe on a zeroed
+   app (a failed or never-run load). The one place an app's fragment is freed, so a second load at the same address is not refused as an overlap. */
+void classic_cfm68k_free(struct classic_cfm68k_app *app);
 
 #endif

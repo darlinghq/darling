@@ -131,5 +131,14 @@ enum classic_status classic_cfm68k_load(const struct classic_image *img, const s
 	}
 	app->fragment = frag;
 	app->last_code = r.last_code;
+	app->world_start = pl.address;
 	return CLASSIC_OK;
+}
+
+void classic_cfm68k_free(struct classic_cfm68k_app *app)
+{
+	if (app->world_start)
+		classic_mm_unregister_world(app->world_start);
+	cfm_fragment_free(&app->fragment);
+	memset(app, 0, sizeof *app);
 }
