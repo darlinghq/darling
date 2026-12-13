@@ -121,11 +121,72 @@ static void reportError(NSError **error, int code)
 }
 @end
 
+@interface DIBaseParams : NSObject {
+	NSURL *_inputURL;
+}
+@property(nonatomic, readonly, copy) NSURL *inputURL;
+- (instancetype)initWithInputURL:(NSURL *)input;
+@end
+
+@implementation DIBaseParams
+@synthesize inputURL = _inputURL;
+
+- (instancetype)initWithInputURL:(NSURL *)input
+{
+	self = [super init];
+	if (self)
+		_inputURL = [input copy];
+	return self;
+}
+@end
+
+@interface DIConvertParams : DIBaseParams {
+	NSURL *_outputURL;
+	long long _outputFormat;
+	unsigned long long _conversionMethod;
+}
+@property(nonatomic, copy) NSURL *outputURL;
+@property(nonatomic) long long outputFormat;
+@property(nonatomic) unsigned long long conversionMethod;
+@property(nonatomic, readonly) BOOL inPlaceConversion;
+- (instancetype)initWithInputURL:(NSURL *)input outputURL:(NSURL *)output error:(NSError **)error;
+@end
+
+@implementation DIConvertParams
+@synthesize outputURL = _outputURL;
+@synthesize outputFormat = _outputFormat;
+@synthesize conversionMethod = _conversionMethod;
+
+- (instancetype)initWithInputURL:(NSURL *)input outputURL:(NSURL *)output error:(NSError **)error
+{
+	(void)error;
+	self = [super initWithInputURL:input];
+	if (self)
+		_outputURL = [output copy];
+	return self;
+}
+
+- (BOOL)inPlaceConversion
+{
+	return NO;
+}
+@end
+
 @interface DiskImages2 : NSObject
 + (BOOL)attachWithParams:(DIAttachParams *)params handle:(DIDeviceHandle **)handle error:(NSError **)error;
++ (BOOL)convertWithParams:(DIConvertParams *)params error:(NSError **)error;
 @end
 
 @implementation DiskImages2
++ (BOOL)convertWithParams:(DIConvertParams *)params error:(NSError **)error
+{
+	// A conversion requires an output format. No writer is installed yet.
+	int status = (!params || !params.inputURL || !params.outputURL || !params.outputFormat)
+		? EINVAL : ENOTSUP;
+	reportError(error, status);
+	return NO;
+}
+
 + (BOOL)attachWithParams:(DIAttachParams *)params handle:(DIDeviceHandle **)handle error:(NSError **)error
 {
 	if (handle)
