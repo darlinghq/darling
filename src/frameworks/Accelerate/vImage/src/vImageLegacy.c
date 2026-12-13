@@ -956,7 +956,7 @@ static vImage_Error checkCompositeBuffers(const vImage_Buffer *first, const vIma
         return kvImageNullPointerArgument;
     if (dest->width > first->width || dest->width > second->width ||
         dest->height > first->height || dest->height > second->height)
-        return kvImageBufferSizeMismatch;
+        return kvImageRoiLargerThanInputBuffer;
     if (dest->width == 0 || dest->height == 0)
         return kvImageNoError;
     if (!first->data || !second->data || !dest->data)

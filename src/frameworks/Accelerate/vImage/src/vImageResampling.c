@@ -131,13 +131,13 @@ static bool validRows(const vImage_Buffer *buffer)
 }
 
 static void sample(const uint8_t *line, size_t step, size_t length, double position, ResamplingFilter filter,
-                   const uint8_t *background, bool extend, uint8_t *output, unsigned firstChannel)
+                   const uint8_t *background, bool extend, uint8_t *output)
 {
     if (position < -(double)filter->extent - 1 || position >= (double)length + filter->extent + 1) {
         const uint8_t *pixel = background;
         if (extend)
             pixel = position < 0 ? line : line + (length - 1) * step;
-        memcpy(output + firstChannel, pixel + firstChannel, 4 - firstChannel);
+        memcpy(output, pixel, 4);
         return;
     }
 
@@ -158,10 +158,10 @@ static void sample(const uint8_t *line, size_t step, size_t length, double posit
             pixel = line + (size_t)index * step;
         else if (extend)
             pixel = index < 0 ? line : line + (length - 1) * step;
-        for (unsigned c = firstChannel; c < 4; ++c)
+        for (unsigned c = 0; c < 4; ++c)
             channels[c] += pixel[c] * (double)weights[tap];
     }
-    for (unsigned c = firstChannel; c < 4; ++c)
+    for (unsigned c = 0; c < 4; ++c)
         output[c] = (uint8_t)fmin(255, fmax(0, floor(channels[c] + 0.5)));
 }
 
@@ -188,10 +188,6 @@ static vImage_Error shear(const vImage_Buffer *src, const vImage_Buffer *dest, s
     size_t lineOffset = vertical ? offsetX : offsetY;
     if (lineOffset > sourceLines || lines > sourceLines - lineOffset)
         return kvImageBufferSizeMismatch;
-    if ((flags & (kvImageBackgroundColorFill | kvImageEdgeExtend)) ==
-        (kvImageBackgroundColorFill | kvImageEdgeExtend))
-        return kvImageInvalidEdgeStyle;
-
     ResamplingFilter defaultFilter = NULL;
     if (!filter) {
         defaultFilter = vImageNewResamplingFilter(1, flags);
@@ -206,8 +202,10 @@ static vImage_Error shear(const vImage_Buffer *src, const vImage_Buffer *dest, s
     size_t dstLine = vertical ? 4 : dest->rowBytes;
     size_t srcStep = vertical ? src->rowBytes : 4;
     size_t dstStep = vertical ? dest->rowBytes : 4;
-    const uint8_t *background = (flags & kvImageBackgroundColorFill) && backColor ? backColor : clear;
-    unsigned firstChannel = flags & kvImageLeaveAlphaUnchanged ? 1 : 0;
+    // QUIRK: the shear uses a supplied background without the fill flag.
+    // Extension takes priority if both flags are set, and LeaveAlphaUnchanged
+    // is ignored. Black-box macOS 26.7.3, covered by vImageRendererTest.
+    const uint8_t *background = backColor ? backColor : clear;
     for (size_t i = 0; i < lines; ++i) {
         const uint8_t *input = (const uint8_t *)src->data + (lineOffset + i) * srcLine;
         uint8_t *output = (uint8_t *)dest->data + i * dstLine;
@@ -223,7 +221,7 @@ static vImage_Error shear(const vImage_Buffer *src, const vImage_Buffer *dest, s
         for (size_t j = 0; j < pixels; ++j) {
             double position = origin + j / filter->scale;
             sample(input, srcStep, length, position, filter, background, flags & kvImageEdgeExtend,
-                   output + j * dstStep, firstChannel);
+                   output + j * dstStep);
         }
     }
     vImageDestroyResamplingFilter(defaultFilter);

@@ -66,6 +66,12 @@ static int testFilters(void)
     const uint8_t verticalUnits[] = {35, 49, 63, 77, 91};
     for (unsigned x = 0; x < 5; ++x)
         CHECK(output[0][x * 4] == verticalUnits[x]);
+    CHECK(horizontal(&in, &out, 0, 0, 1, 0, filter, background, kvImageNoFlags) == kvImageNoError);
+    CHECK(output[0][0] == 5 && output[0][4] == 20);
+    memset(output, 0xee, sizeof(output));
+    CHECK(horizontal(&in, &out, 0, 0, 1, 0, filter, background,
+                     fill | kvImageEdgeExtend | kvImageLeaveAlphaUnchanged) == kvImageNoError);
+    CHECK(output[0][0] == 20 && output[0][4] == 20);
     CHECK(evaluations == initializedSamples);
     free(filter);
 
@@ -102,6 +108,9 @@ static int testCompositing(void)
     CHECK(memcmp(output, composited, sizeof(composited)) == 0 && output[12] == 0xee);
     CHECK(selectChannels(&a, &b, &b, 9, kvImageNoFlags) == kvImageNoError);
     CHECK(memcmp(bottom, mixed, sizeof(mixed)) == 0);
+    dest.width = 4;
+    CHECK(selectChannels(&a, &b, &dest, 9, kvImageNoFlags) == kvImageRoiLargerThanInputBuffer);
+    CHECK(blend(&a, &b, &dest, kvImageNoFlags) == kvImageRoiLargerThanInputBuffer);
     return 0;
 }
 
