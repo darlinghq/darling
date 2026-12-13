@@ -338,8 +338,14 @@ static void draw_bitmap_text(struct QDPort *p, const struct QDBitmapFont *f, con
 	}
 }
 
-static void draw_text(struct QDPort *p, const void *text, short byteCount)
+static void draw_text(struct QDPort *p, const void *text, short byteCount, short advance)
 {
+	// the place the text can be drawn in (the pen location on the baseline, the glyphs above it and below): what the program wrote into the
+	// screen's memory there comes first
+	short reach = (short) ((p->txSize > 12 ? p->txSize : 12) * 2);
+	Rect box = { (short) (p->penLoc.v - reach), (short) (p->penLoc.h - reach), (short) (p->penLoc.v + reach), (short) (p->penLoc.h + advance + reach) };
+
+	QDPortTakeScreenWrites(p, &box);
 	struct QDBitmapFont bf;
 	if (QDBitmapFontOpen(p->txFont, p->txSize, p->txFace, &bf)) {
 		draw_bitmap_text(p, &bf, (const unsigned char *) text, byteCount);
@@ -363,7 +369,7 @@ static void draw_text(struct QDPort *p, const void *text, short byteCount)
 		CGColorSpaceRelease(space);
 		return;
 	}
-	if (QDBeginCGContext((CGrafPtr) gCurrentPort, &ctx) != noErr || !ctx)
+	if (QDBeginCGContextIn((CGrafPtr) gCurrentPort, &ctx, &box) != noErr || !ctx)
 		return;
 	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
 	CGFloat fg[4] = { p->fgColor.red / 65535.0, p->fgColor.green / 65535.0, p->fgColor.blue / 65535.0, 1 };
@@ -411,7 +417,7 @@ void StdText(short byteCount, const void *textAddr, Point numer, Point denom)
 		return;
 	short advance = measure(p, textAddr, 0, byteCount, NULL);
 	if (!QDStdDrawingHidden(p))
-		draw_text(p, textAddr, byteCount);
+		draw_text(p, textAddr, byteCount, advance);
 	p->penLoc.h = (short) (p->penLoc.h + advance);
 }
 

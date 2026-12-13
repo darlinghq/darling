@@ -5359,6 +5359,67 @@ void _HIWindowCalcVis(WindowRef window)
 	DisposeRgn(vis);
 }
 
+// What of a window of the window system is shown: its content less the structure of every window in front of it (windows of the window
+// system are stacked by it in the order of this list). QuickDraw asks for it to decide which window a pixel that the program wrote into
+// the screen's memory belongs to (_QDSetPortShownRegionProc). In the port's coordinates, the top left of the content at (0, 0); a new
+// region, which the caller disposes of; empty for a window that is not shown, NULL for a port that is not a window's.
+#ifndef __LP64__
+extern void _QDSetPortShownRegionProc(RgnHandle (*proc)(CGrafPtr port));
+
+static RgnHandle windowShownRegion(CGrafPtr port)
+{
+	RgnHandle shown = NewRgn(), one = NewRgn();
+
+	if (!shown || !one)
+	{
+		if (shown)
+			DisposeRgn(shown);
+		if (one)
+			DisposeRgn(one);
+		return NULL;
+	}
+	Boolean found = false;
+
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)
+	{
+		if (w->port != port)
+			continue;
+		found = true;
+		if (w->visible && !w->collapsed && !w->appHidden)
+		{
+			RectRgn(shown, &w->content);
+			// from the front, down to the window
+			for (struct OpaqueWindowPtr* in_front = g_windows; in_front && in_front != w; in_front = in_front->next)
+			{
+				if (in_front->screen || !in_front->visible || in_front->collapsed || in_front->appHidden)
+					continue;
+
+				Rect structure = structureOf(in_front);
+
+				RectRgn(one, &structure);
+				DiffRgn(shown, one, shown);
+			}
+			OffsetRgn(shown, (short) -w->content.left, (short) -w->content.top);
+		}
+		break;
+	}
+	pthread_mutex_unlock(&g_lock);
+	DisposeRgn(one);
+	if (!found)
+	{
+		DisposeRgn(shown);
+		return NULL;
+	}
+	return shown;
+}
+
+__attribute__((constructor)) static void registerShownRegion(void)
+{
+	_QDSetPortShownRegionProc(windowShownRegion);
+}
+#endif
+
 // CalcVisBehind: CalcVis for the window and every window behind it (clobbered, the part of the desktop that changed, in global
 // coordinates, only says which of them can have changed)
 void _HIWindowCalcVisBehind(WindowRef start, RgnHandle clobbered)
