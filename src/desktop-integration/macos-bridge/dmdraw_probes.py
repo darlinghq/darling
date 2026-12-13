@@ -11,6 +11,8 @@ MUTANTS = [
     ("circle-body-removed", "\t\tdm_span(f, cx, cy + y, x, argb);\n", "\t\t(void)0;\n"),
     ("circle-centre-row-twice", "\t\tif (y) dm_span(f, cx, cy - y, x, argb);", "\t\tdm_span(f, cx, cy - y, x, argb);"),
     ("line-dx-plus-one", "int32_t dx = x1 > x0 ? x1 - x0 : x0 - x1,", "int32_t dx = x1 > x0 ? x1 - x0 + 1 : x0 - x1,"),
+    ("blend-rounding-126", "* inv + 127u)", "* inv + 126u)"),
+    ("blend-rounding-128", "* inv + 127u)", "* inv + 128u)"),
     ("blend-no-rounding", "(d >> sh) & 255u) * inv + 127u)", "(d >> sh) & 255u) * inv + 0u)"),
     ("blend-no-clamp", "(c > 255u ? 255u : c)", "c"),
     ("clip-y-missing", "if ((uint32_t)x >= f->w || (uint32_t)y >= f->h) return;", "if ((uint32_t)x >= f->w) return;"),

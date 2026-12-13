@@ -65,6 +65,9 @@ int main(void) {
 	f.px[0] = 0xFF204060u;
 	dm_put(&f, 0, 0, 0x80804000u);
 	if (f.px[0] != 0xFF906030u) { printf("FAIL blend: %08x\n", f.px[0]); fails++; }
+	f.px[0] = 0xFF00FE01u; /* 254*127 and 1*127 sit just either side of a rounding step: 126.5 up, 0.5 down */
+	dm_put(&f, 0, 0, 0x80000000u);
+	if (f.px[0] != 0xFF007F00u) { printf("FAIL rounding: %08x\n", f.px[0]); fails++; }
 	f.px[0] = 0x11223344u;
 	dm_put(&f, 0, 0, 0xFFABCDEFu); /* opaque replaces */
 	if (f.px[0] != 0xFFABCDEFu) { printf("FAIL opaque: %08x\n", f.px[0]); fails++; }
