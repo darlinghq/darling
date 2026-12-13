@@ -51,13 +51,15 @@ int main(void)
 	CHECK("its S = 0 report is vector 10's stub", img.support.address + CLASSIC_DISPATCH_OFFSET + CLASSIC_DISPATCH_REPORT_AT == classic_stub_address(&img, 1 + CLASSIC_LINE_A_VECTOR)
 		&& img.stubs[1 + CLASSIC_LINE_A_VECTOR].kind == CLASSIC_STUB_VECTOR && img.stubs[1 + CLASSIC_LINE_A_VECTOR].index == CLASSIC_LINE_A_VECTOR);
 	CHECK("stub 0 returns", img.stubs[0].kind == CLASSIC_STUB_RETURN);
-	for (i = 0; i < CLASSIC_VECTORS; i++) {
+	CHECK("vectors 0 and 1, the reset stack pointer and program counter, read as zero, the null link of an empty queue",
+		classic_get32(classic_image_at(&img, 0, 4)) == 0 && classic_get32(classic_image_at(&img, 4, 4)) == 0);
+	for (i = 2; i < CLASSIC_VECTORS; i++) {
 		const struct classic_stub *s = stub_of(&img, classic_get32(classic_image_at(&img, 4 * i, 4)));
 
 		if (i != CLASSIC_LINE_A_VECTOR && !(s && s->kind == CLASSIC_STUB_VECTOR && s->index == i))
 			bad++;
 	}
-	CHECK("every other vector reports itself", bad == 0);
+	CHECK("every other vector (2 and up) reports itself", bad == 0);
 
 	CHECK("_Unimplemented's stub is named and native", is_stub(stub_of(&img, unimpl), CLASSIC_STUB_TOOLBOX, "Unimplemented", CLASSIC_STATUS_CLASSIC));
 	CHECK("NewHandle is an OS trap served by Darling", is_stub(stub_of(&img, os_entry(&img, 0x22)), CLASSIC_STUB_OS, "NewHandle", CLASSIC_STATUS_DARLING));
