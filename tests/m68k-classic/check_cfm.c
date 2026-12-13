@@ -94,6 +94,17 @@ static int guest_read(void *ctx, uint32_t addr, unsigned size, uint32_t *value)
 	return 1;
 }
 
+static void write_guest32(uint32_t address, uint32_t value)
+{
+	unsigned i;
+
+	for (i = 0; i < region_count; i++)
+		if (address >= regions[i].at && address + 4 <= regions[i].at + regions[i].length) {
+			classic_put32(regions[i].host + (address - regions[i].at), value);
+			return;
+		}
+}
+
 #define DESC_AT 0x11000u
 
 /* a RoutineDescriptor of one 68k record whose procDescriptor is proc (the layout of check_mm.c), and what the resolver makes of it */
@@ -127,6 +138,7 @@ static struct {
 	struct { uint32_t tvect, arg; int as_vector; } c[8];
 } calls;
 static uint32_t init_result;
+static int corrupt_vectors;   /* a routine overwrites the vector it was called through, as a program may */
 static struct classic_cfm *the_cfm;
 static uint32_t term_probe_id;   /* when set, a term routine's call also runs FindSymbol "sub3" through this ID, at its own frame */
 static int term_probe_result = 0x7FFF;
@@ -143,6 +155,10 @@ static uint32_t host_call(void *ctx, uint32_t tvect, uint32_t arg)
 		calls.c[calls.n].as_vector = resolves_as_vector(tvect);
 	}
 	calls.n++;
+	if (corrupt_vectors) {
+		write_guest32(tvect, 0x20);        /* the vector now names code that is in no section ... */
+		write_guest32(tvect + 4, 0x30);    /* ... and another A5 */
+	}
 	if (arg == 0 && term_probe_id != 0) {
 		uint32_t pop;
 		char why[64];
@@ -381,6 +397,56 @@ static uint32_t vector_of(const struct cfm_connection *c, const char *name)
 	return cfm_find_export(c->fragment, name, &v) ? v : 0;
 }
 
+#define F_CODE 0x13000u
+#define F_DATA1 0x13100u
+#define F_DATA2 0x13200u
+
+/* a fragment of our own making, with no exports: sections of 0x100 bytes at F_CODE, F_DATA1 and F_DATA2 in the flat memory; main and term
+   vectors in the first data section (A5 0x13120), init in the second (A5 0x13220). The hooks are called as the table calls them. */
+static void check_hooks_direct(struct classic_cfm *c)
+{
+	uint32_t address[3] = { F_CODE, F_DATA1, F_DATA2 }, size[3] = { 0x100, 0x100, 0x100 };
+	struct cfm_fragment f;
+	unsigned dummies;
+
+	memset(&f, 0, sizeof f);
+	f.section_count = 3;
+	f.section_address = address;
+	f.section_size = size;
+	f.entries.main.present = f.entries.init.present = f.entries.term.present = 1;
+	f.entries.main.address = F_DATA1 + 0x10;
+	f.entries.term.address = F_DATA1 + 0x18;
+	f.entries.init.address = F_DATA2 + 0x10;
+	classic_put32(mem + F_DATA1 + 0x10, F_CODE + 0x10); classic_put32(mem + F_DATA1 + 0x14, F_DATA1 + 0x20);
+	classic_put32(mem + F_DATA1 + 0x18, F_CODE + 0x30); classic_put32(mem + F_DATA1 + 0x1C, F_DATA1 + 0x20);
+	classic_put32(mem + F_DATA2 + 0x10, F_CODE + 0x20); classic_put32(mem + F_DATA2 + 0x14, F_DATA2 + 0x20);
+
+	CHECK("a fragment with no exports registers the sections of its main, init and term", c->fragments.loaded(c->fragments.hook_ctx, &f)
+		&& world_registered(F_DATA1) && world_registered(F_DATA2) && resolves_as_vector(F_DATA1 + 0x10) && resolves_as_vector(F_DATA2 + 0x10)
+		&& !world_registered(F_CODE));
+	classic_put32(mem + F_DATA1 + 0x14, 0);
+	classic_put32(mem + F_DATA2 + 0x10, 0);
+	c->fragments.released(c->fragments.hook_ctx, &f);
+	CHECK("released unregisters what loaded registered, though the vectors were overwritten since", registry_empty());
+
+	for (dummies = 0; dummies < CLASSIC_MM_MAX_WORLDS - 1; dummies++)
+		classic_mm_register_world(DUMMY_AT + dummies * 0x1000u, 0x100, 0);
+	classic_put32(mem + F_DATA1 + 0x14, F_DATA1 + 0x20);
+	classic_put32(mem + F_DATA2 + 0x10, F_CODE + 0x20);
+	c->load_error[0] = 0;
+	CHECK("when the second world does not fit the first is taken back", !c->fragments.loaded(c->fragments.hook_ctx, &f)
+		&& !world_registered(F_DATA1) && !world_registered(F_DATA2) && strstr(c->load_error, "cannot be registered") != NULL);
+	for (dummies = 0; dummies < CLASSIC_MM_MAX_WORLDS - 1; dummies++)
+		classic_mm_unregister_world(DUMMY_AT + dummies * 0x1000u);
+	CHECK("and nothing stays", registry_empty());
+
+	f.entries.main.address = F_DATA1 + 0xFC;
+	classic_put32(mem + F_DATA1 + 0xFC, F_CODE + 0x10);
+	classic_put32(mem + F_DATA2, F_DATA1 + 0x20);
+	CHECK("a vector that starts inside a section but ends outside it is refused", !c->fragments.loaded(c->fragments.hook_ctx, &f)
+		&& strstr(c->load_error, "in no section") != NULL && registry_empty());
+}
+
 /* the worlds of a fragment (GUESS C98): registered by the table's loaded hook, before init; unregistered by released, after term */
 static void check_worlds(struct classic_cfm *c)
 {
@@ -451,10 +517,21 @@ static void check_worlds(struct classic_cfm *c)
 	classic_put32(bad + other_data + FX68_V(FX68_SUB3) + 4, FX68_A5_OFF + 0x10);
 	c->load_error[0] = 0;
 	b = NULL;
-	b = NULL;
 	CHECK("two vectors of one section with different A5 fail the load and register nothing", other_data != 0 && cfm_get_mem_fragment(&c->fragments,
 		bad, (uint32_t)bad_len, "BadLib", CFM_LOAD_REFERENCE, &b, &main_at) == CFM_FRAG_NO_MEMORY && b == NULL && c->fragments.count == table_connections
 		&& strstr(c->load_error, "hold A5") != NULL && registry_empty());
+
+	corrupt_vectors = 1;
+	b = NULL;
+	CHECK("a fragment whose init and term overwrite their vectors", cfm_get_mem_fragment(&c->fragments, app, (uint32_t)app_len, "AppLib",
+		CFM_LOAD_REFERENCE, &b, &main_at) == CFM_FRAG_OK);
+	CHECK("is still unregistered at the last close: the worlds are those of the load, not of what memory holds now",
+		cfm_close_connection(&c->fragments, b) == CFM_FRAG_OK && registry_empty());
+	init_result = 1;
+	CHECK("and when its init overwrites them and fails", cfm_get_mem_fragment(&c->fragments, app, (uint32_t)app_len, "AppLib",
+		CFM_LOAD_REFERENCE, &b, &main_at) == 1 && registry_empty());
+	init_result = 0;
+	corrupt_vectors = 0;
 
 	for (dummies = 0; dummies < CLASSIC_MM_MAX_WORLDS; dummies++)
 		classic_mm_register_world(DUMMY_AT + dummies * 0x1000u, 0x100, 0);
@@ -558,6 +635,7 @@ int main(void)
 
 	the_cfm = &c;
 	check_worlds(&c);
+	check_hooks_direct(&c);
 
 	classic_cfm_destroy(&c);
 	printf("%d checks, %d failed\n", checks, failures);

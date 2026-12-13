@@ -25,11 +25,21 @@ struct classic_cfm_id {
 	struct cfm_connection *connection;
 };
 
+/* The sections registered for one fragment, as they were at load time: released unregisters exactly these, whatever init or term did to the
+   vectors in guest memory since */
+struct classic_cfm_worlds {
+	const struct cfm_fragment *fragment;
+	unsigned count;
+	uint32_t starts[CLASSIC_MM_MAX_WORLDS];
+};
+
 struct classic_cfm {
 	struct cfm_fragments fragments;
 	struct classic_cfm_id *ids;
 	size_t count, capacity;
 	uint32_t last_id;   /* the ConnectionIDs come from this counter and are never reused (GUESS C93) */
+	struct classic_cfm_worlds *registered;
+	size_t registered_count, registered_capacity;
 	cfm_rd_read read;   /* guest memory, for the A5 word of a vector */
 	void *read_ctx;
 	char load_error[200];   /* why the last load that the hook refused was refused */

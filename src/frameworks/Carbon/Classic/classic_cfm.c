@@ -39,7 +39,8 @@ static int add_vector(const struct classic_cfm *c, const struct cfm_fragment *f,
 	for (i = 0; i < f->section_count; i++) {
 		unsigned j;
 
-		if (f->section_address[i] == 0 || vector < f->section_address[i] || vector - f->section_address[i] >= f->section_size[i])
+		if (f->section_address[i] == 0 || vector < f->section_address[i] || f->section_size[i] < 8
+			|| vector - f->section_address[i] > f->section_size[i] - 8)   /* the whole vector, 8 bytes, lies in the section */
 			continue;
 		if (!c->read(c->read_ctx, vector, 4, &code) || !c->read(c->read_ctx, vector + 4, 4, &a5)) {
 			snprintf(why, cap, "the transition vector at 0x%08x cannot be read", vector);
@@ -91,10 +92,22 @@ static int fragment_loaded(void *ctx, const struct cfm_fragment *f)
 {
 	struct classic_cfm *c = ctx;
 	struct world_spec w[CLASSIC_MM_MAX_WORLDS];
+	struct classic_cfm_worlds *set;
 	unsigned n, i;
 
 	if (!worlds_of(c, f, w, &n, c->load_error, sizeof c->load_error))
 		return 0;
+	if (c->registered_count == c->registered_capacity) {
+		size_t capacity = c->registered_capacity != 0 ? 2 * c->registered_capacity : 8;
+		struct classic_cfm_worlds *grown = realloc(c->registered, capacity * sizeof *grown);
+
+		if (grown == NULL) {
+			snprintf(c->load_error, sizeof c->load_error, "no memory for the worlds of a fragment");
+			return 0;
+		}
+		c->registered = grown;
+		c->registered_capacity = capacity;
+	}
 	for (i = 0; i < n; i++)
 		if (!classic_mm_register_world(w[i].start, w[i].length, w[i].a5)) {
 			snprintf(c->load_error, sizeof c->load_error,
@@ -104,19 +117,29 @@ static int fragment_loaded(void *ctx, const struct cfm_fragment *f)
 				classic_mm_unregister_world(w[i].start);
 			return 0;
 		}
+	set = &c->registered[c->registered_count++];
+	set->fragment = f;
+	set->count = n;
+	for (i = 0; i < n; i++)
+		set->starts[i] = w[i].start;
 	return 1;
 }
 
 static void fragment_released(void *ctx, const struct cfm_fragment *f)
 {
 	struct classic_cfm *c = ctx;
-	struct world_spec w[CLASSIC_MM_MAX_WORLDS];
-	char why[sizeof c->load_error];
-	unsigned n, i;
+	size_t i;
+	unsigned j;
 
-	if (worlds_of(c, f, w, &n, why, sizeof why))
-		for (i = 0; i < n; i++)
-			classic_mm_unregister_world(w[i].start);
+	for (i = 0; i < c->registered_count; i++) {
+		if (c->registered[i].fragment != f)
+			continue;
+		for (j = 0; j < c->registered[i].count; j++)
+			classic_mm_unregister_world(c->registered[i].starts[j]);
+		memmove(c->registered + i, c->registered + i + 1, (c->registered_count - i - 1) * sizeof *c->registered);
+		c->registered_count--;
+		return;
+	}
 }
 
 int classic_cfm_init(struct classic_cfm *c, const struct cfm_host *host, cfm_rd_read read, void *read_ctx)
@@ -136,6 +159,7 @@ void classic_cfm_destroy(struct classic_cfm *c)
 {
 	cfm_fragments_destroy(&c->fragments);
 	free(c->ids);
+	free(c->registered);
 }
 
 struct cfm_connection *classic_cfm_connection(const struct classic_cfm *c, uint32_t id)
