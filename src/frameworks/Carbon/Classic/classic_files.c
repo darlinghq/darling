@@ -27,6 +27,8 @@ enum {
 	PB_VOLSLOTS_FIRST = 24, PB_VOLSLOTS_END = 52,           /* the fields PBHGetVol writes beyond the name and the volume */
 	ROOT_DIR_ID = 2,                                        /* fsRtDirID */
 	FSSPEC_SIZE = 70,
+	PB_IOVDRVINFO = 72,                                     /* ioVDrvInfo of VolumeParam: the drive number of the volume */
+	VOL_ONLIN_ERR = -55, NS_DRV_ERR = -56,
 	NSV_ERR = -35, FNF_ERR = -43, PARAM_ERR = -50, TMWDO_ERR = -121,
 };
 
@@ -72,7 +74,28 @@ CLASSIC_LATE(int16_t, FSpDirCreate, (const void *spec, int16_t script, int32_t *
 CLASSIC_LATE(int16_t, FSpDelete, (const void *spec), (spec))
 CLASSIC_LATE(int16_t, FSpGetFInfo, (const void *spec, void *info), (spec, info))
 CLASSIC_LATE(int16_t, FSpSetFInfo, (const void *spec, const void *info), (spec, info))
+CLASSIC_LATE(int16_t, PBHGetVolParmsSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBGetFCBInfoSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBHOpenDenySync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBExchangeFilesSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBHCopyFileSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBHMoveRenameSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBLockRangeSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBUnlockRangeSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBHGetDirAccessSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBHSetDirAccessSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBHMapIDSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBHMapNameSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBCreateFileIDRefSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBResolveFileIDRefSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBDeleteFileIDRefSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, FSpSetFLock, (const void *spec), (spec))
+CLASSIC_LATE(int16_t, FSpRstFLock, (const void *spec), (spec))
+CLASSIC_LATE(int16_t, FSpCatMove, (const void *source, const void *dest), (source, dest))
+CLASSIC_LATE(int16_t, FSpExchangeFiles, (const void *source, const void *dest), (source, dest))
 CLASSIC_LATE(int16_t, FSpRename, (const void *spec, const void *new_name), (spec, new_name))
+
+static const struct classic_glue_env *files_env;
 
 static int16_t finish(uint8_t *pb, int16_t err)
 {
@@ -197,6 +220,53 @@ HFS_STYLE(PBGetCatInfoSync, PBGetCatInfoSync)
 HFS_STYLE(PBSetCatInfoSync, PBSetCatInfoSync)
 HFS_STYLE(PBDirCreateSync, PBDirCreateSync)
 HFS_STYLE(PBCatMoveSync, PBCatMoveSync)
+HFS_STYLE(PBHOpenDenySync, PBHOpenDenySync)
+HFS_STYLE(PBHGetDirAccessSync, PBHGetDirAccessSync)
+HFS_STYLE(PBHSetDirAccessSync, PBHSetDirAccessSync)
+
+/* Parameter blocks of the HFS dispatch calls whose pointer fields are not in the record the generated glue translates (ioNamePtr and the other
+   fields of every call's header are): the second name of PBExchangeFiles and of the file ID calls (ioDestNamePtr), the destination and new
+   names of PBHCopyFile and PBHMoveRename (ioNewName, ioCopyName), the name of PBHMapID and PBHMapName (ioObjNamePtr). Each is a 68k address
+   (a 24-bit one may carry flag bits) that is turned into the address Darling's File Manager reads, for the call only. */
+enum { PB_IODESTNAMEPTR = 28, PB_IONEWNAME = 28, PB_IOCOPYNAME = 32, PB_IOOBJNAMEPTR = 28 };
+
+static int16_t extra_ptrs(int16_t (*call)(void *), void *block, const uint8_t *offsets, int count)
+{
+	uint8_t *pb = block;
+	uint32_t saved[2];
+	int16_t err;
+	int i;
+
+	if (pb == NULL)
+		return PARAM_ERR;
+	for (i = 0; i < count; i++) {
+		saved[i] = classic_get32(pb + offsets[i]);
+		if (files_env != NULL)
+			classic_put32(pb + offsets[i], (uint32_t)(uintptr_t)cg_ptr(files_env, saved[i]));
+	}
+	err = call(pb);
+	for (i = 0; i < count; i++)
+		classic_put32(pb + offsets[i], saved[i]);
+	return err;
+}
+
+static int16_t hfs_copy(void *pb) { return hfs_style(PBHCopyFileSync, pb); }
+static int16_t hfs_move_rename(void *pb) { return hfs_style(PBHMoveRenameSync, pb); }
+
+#define EXTRA_PTRS(name, darling, ...) \
+	int16_t classic_##name(void *pb) \
+	{ \
+		static const uint8_t offsets[] = { __VA_ARGS__ }; \
+		return extra_ptrs(darling, pb, offsets, (int)sizeof offsets); \
+	}
+EXTRA_PTRS(PBExchangeFilesSync, PBExchangeFilesSync, PB_IODESTNAMEPTR)
+EXTRA_PTRS(PBHCopyFileSync, hfs_copy, PB_IONEWNAME, PB_IOCOPYNAME)
+EXTRA_PTRS(PBHMoveRenameSync, hfs_move_rename, PB_IONEWNAME, PB_IOCOPYNAME)
+EXTRA_PTRS(PBHMapIDSync, PBHMapIDSync, PB_IOOBJNAMEPTR)
+EXTRA_PTRS(PBHMapNameSync, PBHMapNameSync, PB_IOOBJNAMEPTR)
+EXTRA_PTRS(PBCreateFileIDRefSync, PBCreateFileIDRefSync, PB_IODESTNAMEPTR)
+EXTRA_PTRS(PBResolveFileIDRefSync, PBResolveFileIDRefSync, PB_IODESTNAMEPTR)
+EXTRA_PTRS(PBDeleteFileIDRefSync, PBDeleteFileIDRefSync, PB_IODESTNAMEPTR)
 
 /* The System Folder of a classic program. The first word of a volume's Finder information is the directory ID of the volume's blessed folder, the
    System Folder that a program keeps its preferences in and puts its extensions in, which it may write to. Darling's File Manager answers with the
@@ -257,11 +327,35 @@ static int16_t system_folder_answer(int16_t err, void *block)
 int16_t classic_PBGetVInfoSync(void *pb) { return system_folder_answer(volume_style(PBGetVInfoSync, pb, 1), pb); }
 int16_t classic_PBHGetVInfoSync(void *pb) { return system_folder_answer(volume_style(PBHGetVInfoSync, pb, 1), pb); }
 int16_t classic_PBFlushVolSync(void *pb) { return volume_style(PBFlushVolSync, pb, 0); }
+int16_t classic_PBHGetVolParmsSync(void *pb) { return volume_style(PBHGetVolParmsSync, pb, 0); }
 
 /* Eject takes the volume away and ejects its media, as UnmountVol does and then asks the drive. Darling's volume is the startup volume, which
    cannot be taken away while the system runs from it, and a fixed disk has no media to eject: the call answers what UnmountVol answers
    (GUESS.tsv F2). */
 int16_t classic_PBEject(void *pb) { return volume_style(PBUnmountVol, pb, 0); }
+
+/* OffLine takes a volume off line (its files must be closed; the volume stays in the volume queue). Darling's volume is the startup volume,
+   which stays on line while the system runs from it: the call answers what UnmountVol answers (fBsyErr for the startup volume, nsvErr for a volume
+   that is not there), the result codes the book lists for OffLine (GUESS.tsv F4). */
+int16_t classic_PBOffLine(void *pb) { return volume_style(PBUnmountVol, pb, 0); }
+
+/* MountVol mounts the volume in the drive that ioVRefNum numbers. Darling has no disk drives: the only drive number that exists is the one the
+   startup volume reports in ioVDrvInfo (when it is not 0), and that volume is on line already (volOnLinErr); any other number names no drive
+   (nsDrvErr), both result codes of the book's list for MountVol (GUESS.tsv F5). */
+int16_t classic_PBMountVol(void *block)
+{
+	uint8_t *pb = block, info[128];
+	int16_t drive, err;
+
+	if (pb == NULL)
+		return PARAM_ERR;
+	drive = (int16_t)classic_get16(pb + PB_IOVREFNUM);
+	memset(info, 0, sizeof info);
+	err = PBHGetVInfoSync(info);
+	if (err == 0 && drive != 0 && drive == (int16_t)classic_get16(info + PB_IOVDRVINFO))
+		return finish(pb, VOL_ONLIN_ERR);
+	return finish(pb, NS_DRV_ERR);
+}
 
 /* PBGetVol: the default volume's name (at ioNamePtr) and its reference number: the working directory reference number of the default directory
    (that of any user, or one for user 0 made when it has none), or the volume reference number when that is the root directory. The other fields of the HFS call that serves it are
@@ -492,12 +586,11 @@ void classic_CreateResFile(const void *name)
 
 /* The asynchronous forms of the File Manager's calls (Inside Macintosh: Files, "Using the File Manager": the trap with the async bit set).
    Darling's File Manager has no queue of requests, so the call is made at once, by the synchronous form, and is complete when the trap returns:
-   ioResult holds the final result (never inProgress, which a program that polls it for a positive value would wait on only if the call had
-   not finished), and the completion routine in ioCompletion, if there is one, is called before the trap returns, with the result in D0 and
-   the parameter block's address in A0 as the book says. Its register-based procedure information is uppIOCompletionProcInfo. */
-enum { PB_IOCOMPLETION = 12, IO_COMPLETION_PROC_INFO = 0x261002 };
-
-static const struct classic_glue_env *files_env;
+   ioResult is set to inProgress (1) on entry, as the book says of a request that is queued, and holds the final result when the call returns (a program
+   that polls it for a positive value finds the call finished), and the completion routine in ioCompletion, if there is one, is called before the trap returns, with the result in D0 and
+   the parameter block's address in A0 as the book says. Its register-based procedure information is uppIOCompletionProcInfo (Mixed Mode: kRegisterBased, a two byte parameter in D0 and a four byte
+   parameter in A0, whose register code is 4 as in classic_vbl.c). */
+enum { PB_IOCOMPLETION = 12, IO_COMPLETION_PROC_INFO = 0x131002, IN_PROGRESS = 1 };
 
 void classic_files_bind(const struct classic_glue_env *env)
 {
@@ -513,6 +606,7 @@ static int16_t async(int16_t (*call)(void *), void *block)
 	if (pb == NULL)
 		return PARAM_ERR;
 	proc = classic_get32(pb + PB_IOCOMPLETION);
+	classic_put16(pb + PB_IORESULT, IN_PROGRESS);
 	err = call(pb);
 	if (proc != 0 && files_env != NULL && files_env->call68k != NULL) {
 		args[0] = (uint32_t)(uint16_t)err;
@@ -552,6 +646,38 @@ ASYNC(PBGetVInfo, classic_PBGetVInfoSync)
 ASYNC(PBControl, classic_PBControlSync)
 ASYNC(PBStatus, classic_PBStatusSync)
 ASYNC(PBKillIO, classic_PBKillIOSync)
+ASYNC(PBHGetVInfo, classic_PBHGetVInfoSync)
+ASYNC(PBHRename, classic_PBHRenameSync)
+ASYNC(PBGetVol, classic_PBGetVolSync)
+ASYNC(PBHGetVol, PBHGetVolSync)
+ASYNC(PBSetVol, classic_PBSetVolSync)
+ASYNC(PBHSetVol, classic_PBHSetVolSync)
+ASYNC(PBSetFLock, classic_PBSetFLockSync)
+ASYNC(PBHSetFLock, classic_PBHSetFLockSync)
+ASYNC(PBRstFLock, classic_PBRstFLockSync)
+ASYNC(PBHRstFLock, classic_PBHRstFLockSync)
+ASYNC(PBOpenWD, classic_PBOpenWDSync)
+ASYNC(PBCloseWD, classic_PBCloseWDSync)
+ASYNC(PBGetWDInfo, classic_PBGetWDInfoSync)
+ASYNC(PBCatMove, classic_PBCatMoveSync)
+ASYNC(PBDirCreate, classic_PBDirCreateSync)
+ASYNC(PBGetFCBInfo, PBGetFCBInfoSync)
+ASYNC(PBSetCatInfo, classic_PBSetCatInfoSync)
+ASYNC(PBOpenDF, classic_PBOpenDFSync)
+ASYNC(PBHGetVolParms, classic_PBHGetVolParmsSync)
+ASYNC(PBHOpenDeny, classic_PBHOpenDenySync)
+ASYNC(PBExchangeFiles, classic_PBExchangeFilesSync)
+ASYNC(PBHCopyFile, classic_PBHCopyFileSync)
+ASYNC(PBHMoveRename, classic_PBHMoveRenameSync)
+ASYNC(PBLockRange, PBLockRangeSync)
+ASYNC(PBUnlockRange, PBUnlockRangeSync)
+ASYNC(PBHGetDirAccess, classic_PBHGetDirAccessSync)
+ASYNC(PBHSetDirAccess, classic_PBHSetDirAccessSync)
+ASYNC(PBHMapID, classic_PBHMapIDSync)
+ASYNC(PBHMapName, classic_PBHMapNameSync)
+ASYNC(PBCreateFileIDRef, classic_PBCreateFileIDRefSync)
+ASYNC(PBResolveFileIDRef, classic_PBResolveFileIDRefSync)
+ASYNC(PBDeleteFileIDRef, classic_PBDeleteFileIDRefSync)
 
 /* ---- file specifications ---- */
 
@@ -613,3 +739,32 @@ int16_t classic_FSpDelete(const void *spec) { WITH_SPEC(FSpDelete(s)); }
 int16_t classic_FSpGetFInfo(const void *spec, void *info) { WITH_SPEC(FSpGetFInfo(s, info)); }
 int16_t classic_FSpSetFInfo(const void *spec, const void *info) { WITH_SPEC(FSpSetFInfo(s, info)); }
 int16_t classic_FSpRename(const void *spec, const void *new_name) { WITH_SPEC(FSpRename(s, new_name)); }
+int16_t classic_FSpSetFLock(const void *spec) { WITH_SPEC(FSpSetFLock(s)); }
+int16_t classic_FSpRstFLock(const void *spec) { WITH_SPEC(FSpRstFLock(s)); }
+
+/* The two-specification calls: both specifications are turned into the volume and directory they stand for. */
+int16_t classic_FSpCatMove(const void *source, const void *dest)
+{
+	uint8_t copy1[FSSPEC_SIZE], copy2[FSSPEC_SIZE];
+	int16_t err;
+	const uint8_t *a = spec_of(source, copy1, &err), *b;
+
+	if (a == NULL)
+		return err;
+	if ((b = spec_of(dest, copy2, &err)) == NULL)
+		return err;
+	return FSpCatMove(a, b);
+}
+
+int16_t classic_FSpExchangeFiles(const void *source, const void *dest)
+{
+	uint8_t copy1[FSSPEC_SIZE], copy2[FSSPEC_SIZE];
+	int16_t err;
+	const uint8_t *a = spec_of(source, copy1, &err), *b;
+
+	if (a == NULL)
+		return err;
+	if ((b = spec_of(dest, copy2, &err)) == NULL)
+		return err;
+	return FSpExchangeFiles(a, b);
+}

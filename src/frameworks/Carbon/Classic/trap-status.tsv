@@ -482,7 +482,7 @@ FSpSetFInfo	darling		fn=classic_FSpSetFInfo ptrs=none
 FSpRename	darling		fn=classic_FSpRename ptrs=none
 PBHOpenDFSync	darling		fn=classic_PBHOpenDFSync ptrs=ioNamePtr,ioBuffer
 PBGetFCBInfoSync	darling		ptrs=ioNamePtr
-PBHGetVolParmsSync	darling		ptrs=ioNamePtr,ioBuffer
+PBHGetVolParmsSync	darling		fn=classic_PBHGetVolParmsSync ptrs=ioNamePtr,ioBuffer
 # The asynchronous forms of the File Manager's calls: the synchronous call is made at once and the completion routine is called before the trap returns (classic_files.c)
 PBReadAsync	darling		fn=classic_PBReadAsync ptrs=ioNamePtr,ioBuffer
 PBWriteAsync	darling		fn=classic_PBWriteAsync ptrs=ioNamePtr,ioBuffer
@@ -831,3 +831,54 @@ GetIndADB	darling		fn=classic_GetIndADB ptrs=none
 GetADBInfo	darling		fn=classic_GetADBInfo ptrs=none
 SetADBInfo	darling		fn=classic_SetADBInfo ptrs=none
 modeswitch	classic	Mixed Mode goMixedModeTrap 0xAAFE: a JSR to a descriptor (classic_run.c, plan task C6-4)
+PBHOpenDenySync	darling		fn=classic_PBHOpenDenySync ptrs=ioNamePtr,ioBuffer
+PBExchangeFilesSync	darling		fn=classic_PBExchangeFilesSync ptrs=ioNamePtr
+PBHCopyFileSync	darling		fn=classic_PBHCopyFileSync ptrs=ioNamePtr
+PBHMoveRenameSync	darling		fn=classic_PBHMoveRenameSync ptrs=ioNamePtr
+PBLockRangeSync	darling	a local file: an advisory lock of the byte range, as Darling of the File Manager does	ptrs=ioNamePtr,ioBuffer
+PBUnlockRangeSync	darling		ptrs=ioNamePtr,ioBuffer
+PBHGetDirAccessSync	darling		fn=classic_PBHGetDirAccessSync ptrs=ioNamePtr
+PBHSetDirAccessSync	darling		fn=classic_PBHSetDirAccessSync ptrs=ioNamePtr
+PBHMapIDSync	darling		fn=classic_PBHMapIDSync ptrs=ioNamePtr
+PBHMapNameSync	darling		fn=classic_PBHMapNameSync ptrs=ioNamePtr
+PBCreateFileIDRefSync	darling		fn=classic_PBCreateFileIDRefSync ptrs=ioNamePtr
+PBResolveFileIDRefSync	darling		fn=classic_PBResolveFileIDRefSync ptrs=ioNamePtr
+PBDeleteFileIDRefSync	darling		fn=classic_PBDeleteFileIDRefSync ptrs=ioNamePtr
+FSpSetFLock	darling		fn=classic_FSpSetFLock ptrs=none
+FSpRstFLock	darling		fn=classic_FSpRstFLock ptrs=none
+FSpCatMove	darling		fn=classic_FSpCatMove ptrs=none,none
+FSpExchangeFiles	darling		fn=classic_FSpExchangeFiles ptrs=none,none
+PBOffLine	darling	the startup volume stays on line (GUESS F4)	fn=classic_PBOffLine ptrs=ioNamePtr
+PBMountVol	darling	Darling has no disk drives (GUESS F5)	fn=classic_PBMountVol ptrs=ioNamePtr
+PBHGetVInfoAsync	darling		fn=classic_PBHGetVInfoAsync ptrs=ioNamePtr
+PBHRenameAsync	darling		fn=classic_PBHRenameAsync ptrs=ioNamePtr,ioMisc
+PBGetVolAsync	darling		fn=classic_PBGetVolAsync ptrs=ioNamePtr
+PBHGetVolAsync	darling		fn=classic_PBHGetVolAsync ptrs=ioNamePtr
+PBSetVolAsync	darling		fn=classic_PBSetVolAsync ptrs=ioNamePtr
+PBHSetVolAsync	darling		fn=classic_PBHSetVolAsync ptrs=ioNamePtr
+PBSetFLockAsync	darling		fn=classic_PBSetFLockAsync ptrs=ioNamePtr
+PBHSetFLockAsync	darling		fn=classic_PBHSetFLockAsync ptrs=ioNamePtr
+PBRstFLockAsync	darling		fn=classic_PBRstFLockAsync ptrs=ioNamePtr
+PBHRstFLockAsync	darling		fn=classic_PBHRstFLockAsync ptrs=ioNamePtr
+PBOpenWDAsync	darling		fn=classic_PBOpenWDAsync ptrs=ioNamePtr
+PBCloseWDAsync	darling		fn=classic_PBCloseWDAsync ptrs=ioNamePtr
+PBGetWDInfoAsync	darling		fn=classic_PBGetWDInfoAsync ptrs=ioNamePtr
+PBCatMoveAsync	darling		fn=classic_PBCatMoveAsync ptrs=ioNamePtr,ioNewName
+PBDirCreateAsync	darling		fn=classic_PBDirCreateAsync ptrs=ioNamePtr
+PBGetFCBInfoAsync	darling		fn=classic_PBGetFCBInfoAsync ptrs=ioNamePtr
+PBSetCatInfoAsync	darling		fn=classic_PBSetCatInfoAsync ptrs=ioNamePtr
+PBOpenDFAsync	darling		fn=classic_PBOpenDFAsync ptrs=ioNamePtr,ioBuffer
+PBHGetVolParmsAsync	darling		fn=classic_PBHGetVolParmsAsync ptrs=ioNamePtr,ioBuffer
+PBHOpenDenyAsync	darling		fn=classic_PBHOpenDenyAsync ptrs=ioNamePtr,ioBuffer
+PBExchangeFilesAsync	darling		fn=classic_PBExchangeFilesAsync ptrs=ioNamePtr
+PBHCopyFileAsync	darling		fn=classic_PBHCopyFileAsync ptrs=ioNamePtr
+PBHMoveRenameAsync	darling		fn=classic_PBHMoveRenameAsync ptrs=ioNamePtr
+PBLockRangeAsync	darling		fn=classic_PBLockRangeAsync ptrs=ioNamePtr,ioBuffer
+PBUnlockRangeAsync	darling		fn=classic_PBUnlockRangeAsync ptrs=ioNamePtr,ioBuffer
+PBHGetDirAccessAsync	darling		fn=classic_PBHGetDirAccessAsync ptrs=ioNamePtr
+PBHSetDirAccessAsync	darling		fn=classic_PBHSetDirAccessAsync ptrs=ioNamePtr
+PBHMapIDAsync	darling		fn=classic_PBHMapIDAsync ptrs=ioNamePtr
+PBHMapNameAsync	darling		fn=classic_PBHMapNameAsync ptrs=ioNamePtr
+PBCreateFileIDRefAsync	darling		fn=classic_PBCreateFileIDRefAsync ptrs=ioNamePtr
+PBResolveFileIDRefAsync	darling		fn=classic_PBResolveFileIDRefAsync ptrs=ioNamePtr
+PBDeleteFileIDRefAsync	darling		fn=classic_PBDeleteFileIDRefAsync ptrs=ioNamePtr
