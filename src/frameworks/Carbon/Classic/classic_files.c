@@ -324,13 +324,39 @@ int16_t classic_PBSetVolSync(void *block)
 	return err;
 }
 
-/* PBOpenWD(ioVRefNum, ioWDDirID, ioWDProcID): a working directory for the directory, which must exist; ioVRefNum answers its reference number
-   (the volume reference number for the root directory). A directory ID of 0 is the directory of the volume specification. */
+/* The directory ID of the directory that the pathname name names, relative to the directory dir of the volume vol (a bare name or a partial
+   pathname, as every HFS call takes it; Inside Macintosh: Files, "Specifying a File or a Directory"). fnfErr when there is no such item or it is not a
+   directory. */
+static int16_t named_dir(int16_t vol, int32_t dir, const uint8_t *name, int32_t *out)
+{
+	enum { CAT_SIZE = 128, CAT_IOFDIRINDEX = 28, CAT_IOFLATTRIB = 30, FS_DIRECTORY_BIT = 0x10 };
+	uint8_t spec[FSSPEC_SIZE], cat[CAT_SIZE];
+	int16_t err;
+
+	if ((err = FSMakeFSSpec(vol, dir, name, spec)) != 0)
+		return err == NSV_ERR ? NSV_ERR : FNF_ERR;
+	memset(cat, 0, sizeof cat);
+	classic_put32(cat + PB_IONAMEPTR, (uint32_t)(uintptr_t)(spec + 6));
+	classic_put16(cat + PB_IOVREFNUM, classic_get16(spec));
+	classic_put16(cat + CAT_IOFDIRINDEX, 0);
+	classic_put32(cat + PB_IODIRID, classic_get32(spec + 2));
+	if ((err = PBGetCatInfoSync(cat)) != 0)
+		return err;
+	if ((cat[CAT_IOFLATTRIB] & FS_DIRECTORY_BIT) == 0)
+		return FNF_ERR;
+	*out = (int32_t)classic_get32(cat + PB_IODIRID);
+	return 0;
+}
+
+/* PBOpenWD(ioNamePtr, ioVRefNum, ioWDDirID, ioWDProcID): a working directory for the directory, which must exist; ioVRefNum answers its
+   reference number (the volume reference number for the root directory). The directory is the one that the name (if there is one) names
+   relative to ioWDDirID: a directory ID of 0 is the directory of the volume specification. */
 int16_t classic_PBOpenWDSync(void *block)
 {
 	uint8_t *pb = block;
 	uint8_t spec[FSSPEC_SIZE];
 	static const uint8_t empty[1] = { 0 };
+	const uint8_t *name;
 	int16_t vref, vol, err, ref;
 	int32_t dir, base;
 
@@ -346,9 +372,14 @@ int16_t classic_PBOpenWDSync(void *block)
 	}
 	if (dir == 0)
 		dir = base;
+	name = (const uint8_t *)(uintptr_t)classic_get32(pb + PB_IONAMEPTR);
 	/* the directory must exist: the specification of its (empty) name is made, which fnfErr refuses */
-	if ((err = FSMakeFSSpec(vol, dir, empty, spec)) != 0)
-		return finish(pb, err == NSV_ERR ? NSV_ERR : FNF_ERR);
+	if (name != NULL && name[0] != 0)
+		err = named_dir(vol, dir, name, &dir);
+	else if ((err = FSMakeFSSpec(vol, dir, empty, spec)) != 0)
+		err = err == NSV_ERR ? NSV_ERR : FNF_ERR;
+	if (err != 0)
+		return finish(pb, err);
 	if ((ref = classic_tb_wd_ref(classic_tb_process(), vol, dir, (int32_t)classic_get32(pb + PB_IOWDPROCID))) == 0)
 		return finish(pb, TMWDO_ERR);
 	classic_put16(pb + PB_IOVREFNUM, (uint16_t)ref);
