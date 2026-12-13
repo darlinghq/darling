@@ -2385,6 +2385,7 @@ OSStatus FNNotifyAll(FNMessage message, OptionBits flags)
 FNSubscriptionUPP NewFNSubscriptionUPP(FNSubscriptionProcPtr userRoutine) { return userRoutine; }
 void DisposeFNSubscriptionUPP(FNSubscriptionUPP userUPP) { (void) userUPP; }
 
+#if !__LP64__
 
 // ---- The file control block table and the volume control block ------------------------------------------------
 //
@@ -2393,7 +2394,7 @@ void DisposeFNSubscriptionUPP(FNSubscriptionUPP userUPP) { (void) userUPP; }
 // names, in the queue VCBQHdr heads (Inside Macintosh: Files, "Volume Control Blocks"). The blocks are made from the same state as
 // PBGetFCBInfo, so that both answer alike.
 
-static const int kFCBTableSize = 0x8000 + kFCBSize;
+static const int kFCBTableSize = kFirstForkRefNum + kFCBSize * kForkRefNumCount;
 static const int kVCBSize = 178;
 static std::mutex g_fcbLock;
 static uint8_t* g_fcbTable;
@@ -2457,11 +2458,13 @@ static void fillFCB(FSIORefNum refNum)
 	fcb[62] = name[0] > 31 ? 31 : name[0];
 }
 
+// (the table is made when a program first asks for it, in the memory a program of its kind gets its records in: forks that are open
+// by then are put into it then)
 void fcbForkOpened(FSIORefNum refNum)
 {
 	std::lock_guard<std::mutex> lock(g_fcbLock);
-	ensureFCBStructures();
-	fillFCB(refNum);
+	if (g_fcbTable)
+		fillFCB(refNum);
 }
 
 void fcbForkClosed(FSIORefNum refNum)
@@ -2491,3 +2494,8 @@ extern "C" void* _FSGetVCBQHdr(void)
 	ensureFCBStructures();
 	return g_vcbQueue;
 }
+
+#else
+void fcbForkOpened(FSIORefNum) {}
+void fcbForkClosed(FSIORefNum) {}
+#endif

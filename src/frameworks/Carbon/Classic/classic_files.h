@@ -89,6 +89,8 @@ int16_t classic_PBGetWDInfoSync(void *pb);
 
 /* the asynchronous forms: made at once, with the completion routine called before the trap returns */
 void classic_files_bind(const struct classic_glue_env *env);
+/* Publishes FCBSPtr, VCBQHdr and DefVCBPtr in low memory (classic_files.c) */
+void classic_files_publish_tables(const struct classic_glue_env *env);
 int16_t classic_PBReadAsync(void *pb);
 int16_t classic_PBWriteAsync(void *pb);
 int16_t classic_PBCloseAsync(void *pb);

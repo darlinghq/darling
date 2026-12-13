@@ -693,7 +693,7 @@ OSErr PBMakeFSRefUnicodeSync(FSRefParam *paramBlock)
 
 // Forks opened with FSOpenFork. The data fork is the file itself; the resource fork is the
 // com.apple.ResourceFork extended attribute (as used by the Resource Manager), read into memory.
-// Refnums start high so they don't collide with Resource Manager refnums, which FSCloseFork also accepts.
+// Refnums start above the resource files' so they don't collide with Resource Manager refnums, which FSCloseFork also accepts.
 struct OpenFork
 {
 	int fd = -1;
@@ -706,12 +706,12 @@ struct OpenFork
 
 static std::map<FSIORefNum, OpenFork> g_openForks;
 static std::mutex g_openForksLock;
-static FSIORefNum g_nextForkRefNum = 0x4000;
+static FSIORefNum g_nextForkRefNum = kFirstForkRefNum;
 
 // The next reference number: they are kFCBSize apart, as the offsets of file control blocks in the table are
 static FSIORefNum nextForkRefNum(FSIORefNum current)
 {
-	return current + kFCBSize > 0x7fff ? 0x4000 : (FSIORefNum) (current + kFCBSize);
+	return current + kFCBSize >= kFirstForkRefNum + kFCBSize * kForkRefNumCount ? kFirstForkRefNum : (FSIORefNum) (current + kFCBSize);
 }
 
 // QUIRK: opening the resource fork of a file that has none fails with eofErr, a fork name other than
@@ -783,7 +783,7 @@ OSErr FSOpenFork(const FSRef* ref, UniCharCount forkNameLength, const UniChar* f
 		std::lock_guard<std::mutex> lock(g_openForksLock);
 		FSIORefNum tries = 0;
 
-		while (g_openForks.count(g_nextForkRefNum) && ++tries < 200)
+		while (g_openForks.count(g_nextForkRefNum) && ++tries < kForkRefNumCount)
 			g_nextForkRefNum = nextForkRefNum(g_nextForkRefNum);
 		if (g_openForks.count(g_nextForkRefNum))
 		{

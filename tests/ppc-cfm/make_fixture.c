@@ -7,6 +7,7 @@
 #include "fixture_first.h"
 #include "fixture_alert.h"
 #include "fixture_cdef.h"
+#include "fixture_fcb.h"
 #include "fixture_mace.h"
 #include "fixture_carbonlib.h"
 #include "fixture_port.h"
@@ -22,7 +23,7 @@ int main(int argc, char **argv)
 	FILE *f;
 
 	if (argc != 3) {
-		fprintf(stderr, "usage: make_fixture <hello|lifecycle|init-fails|missing-lib|missing-sym|weak-lib|setjmp|foreign-range|foreign-key|slots|toolbox-first|mace|carbonlib|port|window|sysres|cdef|alert|stdfile|screenmode> <out.pef>\n");
+		fprintf(stderr, "usage: make_fixture <hello|lifecycle|init-fails|missing-lib|missing-sym|weak-lib|setjmp|foreign-range|foreign-key|slots|toolbox-first|mace|carbonlib|port|window|sysres|cdef|fcb|alert|stdfile|screenmode> <out.pef>\n");
 		return 2;
 	}
 	if (strcmp(argv[1], "toolbox-first") == 0)
@@ -37,6 +38,8 @@ int main(int argc, char **argv)
 		len = fx_sysres(b);
 	else if (strcmp(argv[1], "alert") == 0)
 		len = fx_alert(b);
+	else if (strcmp(argv[1], "fcb") == 0)
+		len = fx_fcb(b);
 	else if (strcmp(argv[1], "cdef") == 0)
 		len = fx_cdef(b);
 	else if (strcmp(argv[1], "stdfile") == 0)

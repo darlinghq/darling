@@ -41,6 +41,10 @@ bool dirNodeIDToPath(uint32_t nodeID, std::string& path);
 // open fork's 94-byte block in the table (whose first word is its length), so the reference numbers of forks are
 // kFCBSize apart. A fork's block is made when it is opened and cleared when it is closed.
 static const int kFCBSize = 94;
+// The reference numbers of forks: the first, and how many there are (the table has a block for each). They are above the reference
+// numbers of resource files, which count up from 1.
+static const int kFirstForkRefNum = 0x100;
+static const int kForkRefNumCount = 64;
 void fcbForkOpened(FSIORefNum refNum);
 void fcbForkClosed(FSIORefNum refNum);
 
