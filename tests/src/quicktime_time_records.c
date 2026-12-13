@@ -32,6 +32,45 @@ static unsigned checks, failures;
     } \
 } while (0)
 
+#if defined(QT_TIME_MATH_NATIVE) || !__LP64__
+#include "quicktime_time_records_vectors.h"
+
+#define QT_RECORD_COUNT (sizeof(qt_record_vectors) / sizeof(qt_record_vectors[0]))
+#define QT_DIFFERENCE_COUNT (sizeof(qt_record_differences) / sizeof(qt_record_differences[0]))
+
+static void check_corpus_result(size_t index, int64_t actual, int32_t scale,
+                                int base_is_null, size_t *next_difference)
+{
+    const struct qt_record_vector *v = &qt_record_vectors[index];
+    int64_t expected = v->apple;
+    int32_t expected_scale = v->apple_scale;
+    if (*next_difference < QT_DIFFERENCE_COUNT &&
+        qt_record_differences[*next_difference].index == index) {
+        const struct qt_record_difference *d =
+            &qt_record_differences[*next_difference];
+        expected = d->value;
+        expected_scale = d->scale;
+        ++*next_difference;
+        CHECK(expected != v->apple || expected_scale != v->apple_scale);
+    }
+
+    int ok = actual == expected && scale == expected_scale && base_is_null;
+    if (!ok && failures < 10)
+        fprintf(stderr, "TimeRecord corpus vector %zu (%s) changed\n",
+                index, v->id);
+    CHECK(ok);
+}
+
+static void check_corpus_complete(size_t next_difference)
+{
+    CHECK(QT_RECORD_COUNT == 3771);
+    CHECK(QT_DIFFERENCE_COUNT == 616);
+    CHECK(next_difference == QT_DIFFERENCE_COUNT);
+    printf("QT_TIMERECORD_CORPUS vectors=%zu known_differences=%zu\n",
+           (size_t)QT_RECORD_COUNT, next_difference);
+}
+#endif
+
 #ifdef QT_TIME_MATH_NATIVE
 #include "qt_time_math.h"
 
@@ -103,10 +142,28 @@ static void test_quirk_timescale_int64_min(void)
     CHECK(!qt_time_convert(INT64_MIN, 600, 0, &out) && out == 12345);
 }
 
+static void test_recorded_timescale_corpus(void)
+{
+    size_t next_difference = 0;
+    for (size_t i = 0; i < QT_RECORD_COUNT; ++i) {
+        const struct qt_record_vector *v = &qt_record_vectors[i];
+        int64_t result = v->input;
+        int32_t scale = v->from;
+        int64_t converted;
+        if (qt_time_convert(v->input, v->from, v->to, &converted)) {
+            result = converted;
+            scale = v->to;
+        }
+        check_corpus_result(i, result, scale, 1, &next_difference);
+    }
+    check_corpus_complete(next_difference);
+}
+
 int main(void)
 {
     test_quirk_timescale_rounding();
     test_quirk_timescale_int64_min();
+    test_recorded_timescale_corpus();
     const int64_t v[] = {
         INT64_MIN, INT64_MIN+1, -4294967296LL, -1,
         0, 1, 4294967296LL, INT64_MAX-1, INT64_MAX
@@ -190,11 +247,24 @@ static void test_quirk_timescale_int64_min(void)
     CHECK(value(a) == INT64_MIN && a.scale == 600 && !a.base);
 }
 
+static void test_recorded_timescale_corpus(void)
+{
+    size_t next_difference = 0;
+    for (size_t i = 0; i < QT_RECORD_COUNT; ++i) {
+        const struct qt_record_vector *v = &qt_record_vectors[i];
+        TimeRecord a = record(v->input, v->from);
+        ConvertTimeScale(&a, v->to);
+        check_corpus_result(i, value(a), a.scale, !a.base, &next_difference);
+    }
+    check_corpus_complete(next_difference);
+}
+
 int main(void)
 {
     TimeRecord a, b;
     test_quirk_timescale_rounding();
     test_quirk_timescale_int64_min();
+    test_recorded_timescale_corpus();
 
     CHECK(sizeof(TimeRecord)==16);
     CHECK(offsetof(TimeRecord,scale)==8);
