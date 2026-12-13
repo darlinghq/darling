@@ -84,6 +84,8 @@ enum : DescType {
 	typeEnumerated = 'enum',
 	typeKeyword = 'keyw',
 	typeFSS = 'fss ',
+	typeAlias = 'alis',
+	typeApplSignature = 'sign',
 	typeFSRef = 'fsrf',
 	typeFileURL = 'furl',
 	typeBookmarkData = 'bmrk',
