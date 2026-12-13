@@ -1,0 +1,36 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Lubos Dolezel */
+#include <stdint.h>
+#include <string.h>
+
+#include "classic_be.h"
+#include "classic_files.h"
+#include "classic_glue.h"
+#include "classic_internal.h"
+#include "classic_late.h"
+
+CLASSIC_LATE(void *, _FSGetFCBTable, (void), ())
+CLASSIC_LATE(void *, _FSGetVCBQHdr, (void), ())
+
+/* The low-memory globals of the file system (Inside Macintosh: Files, "File Control Blocks" and "Volume Control Blocks"): FCBSPtr, the
+   table of the File Manager's file control blocks, and VCBQHdr and DefVCBPtr, the queue of its volume control blocks and the startup volume's.
+   The tables are the File Manager's (CarbonCore) and stay where they are, so a program that reads them finds the blocks as files open and close. */
+void classic_files_publish_tables(const struct classic_glue_env *env)
+{
+	struct classic_error err = { 0 };
+	uint8_t *block, *queue = _FSGetVCBQHdr();
+	void *table = _FSGetFCBTable();
+	uint32_t at;
+
+	if (env == NULL || (block = cg_host(env, env->lowmem)) == NULL || table == NULL || queue == NULL)
+		return;
+	/* a program with 24-bit addressing reaches only what is below 16 MiB, where the records are only if the program's records are in its zone */
+	if (env->addr_mask != 0 && (((uintptr_t)table | (uintptr_t)queue) & ~(uintptr_t)env->addr_mask) != 0)
+		return;
+	if (classic_lowmem_address("FCBSPtr", 4, &at, &err) == CLASSIC_OK)
+		classic_put32(block + at, cg_guest(env, table));
+	if (classic_lowmem_address("VCBQHdr", 10, &at, &err) == CLASSIC_OK)
+		memcpy(block + at, queue, 10);
+	if (classic_lowmem_address("DefVCBPtr", 4, &at, &err) == CLASSIC_OK)
+		memcpy(block + at, queue + 2, 4);
+}

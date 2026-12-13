@@ -47,7 +47,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <unistd.h>
 #include "emu/emu_compat32.h"
 #include "emu/emu_compat32_internal.h"
-#include "emu/emu_dlsym32.h"
+#include "emu/emu_host_call.h"
 #include "emu/emu_guest_alloc32.h"
 
 static int failures = 0;
@@ -423,25 +423,30 @@ static void test_escape(void)
 	check(ok, "a guest callback left by a jump out of it is dropped at the next call into mldr, with its host stack");
 }
 
-static void test_sysv64_invoke(void)
+static uint64_t sum_args(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f,
+	uint64_t g, double x1, double x2, double x3, double x4, double x5, double x6, double x7, double x8,
+	double x9, uint64_t h)
 {
-	// eight integer arguments (two on the stack) and two doubles, through the dlsym marshaller's invoker
-	uint64_t gp[8] = { 1, 2, 3, 4, 5, 6, 0, 0 };
-	uint64_t fp[8] = { 0 };
-	const double x = 1.5, y = 0.25;
-	memcpy(&fp[0], &x, 8);
-	memcpy(&fp[1], &y, 8);
-	const uint64_t stack[2] = { 7, 8 };
-	extern uint64_t sum_args(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, double, double, uint64_t, uint64_t);
-	const struct emu_aapcs64_ret r = emu_sysv64_invoke((const void*)sum_args, gp, fp, stack, 2);
-	check(r.x0 == 1 + 2 * 2 + 3 * 3 + 4 * 4 + 5 * 5 + 6 * 6 + 7 * 7 + 8 * 8 + 175,
-		"the SysV invoker passes six register, two stack and two floating-point arguments");
+	return a + 2 * b + 3 * c + 4 * d + 5 * e + 6 * f + 7 * g + 8 * h +
+		(uint64_t)(100 * (x1 + 2 * x2 + 3 * x3 + 4 * x4 + 5 * x5 + 6 * x6 + 7 * x7 + 8 * x8 + 9 * x9));
 }
 
-uint64_t sum_args(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f, double x, double y,
-	uint64_t g, uint64_t h)
+static void test_sysv64_invoke(void)
 {
-	return a + 2 * b + 3 * c + 4 * d + 5 * e + 6 * f + 7 * g + 8 * h + (uint64_t)(x * 100 + y * 100);
+	struct emu_host_call call = {0};
+	for (uint64_t i = 1; i <= 7; ++i)
+		emu_host_call_add(&call, false, i);
+	for (int i = 1; i <= 9; ++i) {
+		const double value = i / 4.0;
+		uint64_t bits;
+		memcpy(&bits, &value, sizeof(bits));
+		emu_host_call_add(&call, true, bits);
+	}
+	emu_host_call_add(&call, false, 8);
+
+	const struct emu_aapcs64_ret result = emu_host_call_run(&call, sum_args);
+	check(result.x0 == 204 + 25 * 285,
+		"the SysV host call preserves argument order when both register classes spill to the stack");
 }
 
 int main(int argc, char** argv)

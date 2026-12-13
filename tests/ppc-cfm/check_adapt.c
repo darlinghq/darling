@@ -6,6 +6,7 @@
 #include "cfm_adapt.h"
 #include "cfm_resolve.h"
 #include "cfm_test.h"
+#include "cfm_upp.h"
 
 static const struct cfm_adapter *row(const char *library, const char *name)
 {
@@ -241,6 +242,18 @@ static void test_refusals(void)
 		&& strstr(msg, "qsort") && invoked.calls == 0 && flushes == 0);
 }
 
+static void test_static_descriptor(void)
+{
+	uint8_t d[24] = { 0xAA, 0xFE, 7, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0x12, 0x34, 0x56, 0x78 };
+
+	CHECK("a static routine descriptor of PowerPC code gives the address of its transition vector", cfm_upp_static_descriptor_vector(d) == 0x12345678u);
+	d[17] = 0;
+	CHECK("a static routine descriptor of 68K code gives none", cfm_upp_static_descriptor_vector(d) == 0);
+	d[17] = 1;
+	d[0] = 0;
+	CHECK("a transition vector is not a routine descriptor", cfm_upp_static_descriptor_vector(d) == 0);
+}
+
 static void test_tables(void)
 {
 	unsigned i;
@@ -316,6 +329,7 @@ int main(void)
 	test_other_rows();
 	test_signal();
 	test_tables();
+	test_static_descriptor();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;
 }

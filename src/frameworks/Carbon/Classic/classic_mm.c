@@ -1,0 +1,302 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#include "classic_mm.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+struct world {
+	uint32_t start, length, a5;
+};
+
+static struct world worlds[CLASSIC_MM_MAX_WORLDS];
+static unsigned world_count;
+
+int classic_mm_register_world(uint32_t data_start, uint32_t length, uint32_t a5)
+{
+	unsigned i;
+	uint64_t end = (uint64_t)data_start + length;
+
+	if (length == 0 || end > 0x100000000ull || world_count == CLASSIC_MM_MAX_WORLDS)
+		return 0;
+	for (i = 0; i < world_count; i++)
+		if (data_start < worlds[i].start + (uint64_t)worlds[i].length && worlds[i].start < end)
+			return 0;
+	worlds[world_count].start = data_start;
+	worlds[world_count].length = length;
+	worlds[world_count].a5 = a5;
+	world_count++;
+	return 1;
+}
+
+int classic_mm_unregister_world(uint32_t data_start)
+{
+	unsigned i;
+
+	for (i = 0; i < world_count; i++) {
+		if (worlds[i].start != data_start)
+			continue;
+		memmove(&worlds[i], &worlds[i + 1], (world_count - i - 1) * sizeof worlds[0]);
+		world_count--;
+		return 1;
+	}
+	return 0;
+}
+
+static const struct world *world_of(uint32_t address)
+{
+	unsigned i;
+
+	for (i = 0; i < world_count; i++)
+		if (address >= worlds[i].start && address - worlds[i].start < worlds[i].length)
+			return &worlds[i];
+	return NULL;
+}
+
+/* What a 68k record's procDescriptor is: a vector (*vector = 1, target filled), code (0) or half prepared (an error) */
+static enum classic_mm_status classify(cfm_rd_read read, void *ctx, uint32_t addr_mask, uint32_t proc, struct classic_mm_target *t, int *vector)
+{
+	/* the address the program means: a 24-bit pointer's high byte holds Memory Manager flags */
+	const uint32_t at = addr_mask ? proc & addr_mask : proc;
+	const struct world *w = (at & 1) == 0 ? world_of(at) : NULL;
+	uint32_t code, a5;
+
+	*vector = 0;
+	if (w == NULL) {
+		t->pc = proc; t->a1 = 0; t->cframe = 0;
+		return CLASSIC_MM_OK;
+	}
+	/* the vector (two longs) has to lie wholly in its world, whose A5 its second long holds */
+	if ((uint64_t)at + 8 > (uint64_t)w->start + w->length || !read(ctx, at, 4, &code) || !read(ctx, at + 4, 4, &a5) || a5 != w->a5)
+		return CLASSIC_MM_ERR_HALF_PREPARED;
+	t->pc = code; t->a1 = at + 4; t->cframe = 1;
+	*vector = 1;
+	return CLASSIC_MM_OK;
+}
+
+enum classic_mm_status classic_mm_resolve(cfm_rd_read read, void *ctx, uint32_t addr_mask, uint32_t upp, struct classic_mm_target *out)
+{
+	struct cfm_rd_record r;
+	struct classic_mm_target t = { 0 }, first = { 0 }, vec = { 0 };
+	unsigned n, known = 0, n68 = 0, nvec = 0;
+	uint32_t word, proc;
+	int rc, is_vector;
+
+	/* not a RoutineDescriptor (or not readable: the engine faults on the call itself): a classic 68k pointer, RT 6-5, 6-6 */
+	if (!read(ctx, upp, 2, &word) || word != CFM_RD_TRAP_WORD) {
+		out->pc = upp; out->a1 = 0; out->cframe = 0; out->proc_info = 0; out->is_descriptor = 0;
+		return CLASSIC_MM_OK;
+	}
+	for (n = 0; (rc = cfm_rd_nth(read, ctx, upp, n, &r)) == 1; n++) {
+		enum classic_mm_status st;
+
+		if (r.isa != CFM_ISA_M68K && r.isa != CFM_ISA_POWERPC)
+			continue;
+		known++;
+		if (r.isa != CFM_ISA_M68K)
+			continue;
+		/* kProcDescriptorIsRelative: procDescriptor is an offset from the start of the descriptor (PPC System Software, Routine Flags) */
+		proc = (r.flags & CFM_RD_FLAG_PROC_IS_RELATIVE) ? upp + r.proc : r.proc;
+		if ((st = classify(read, ctx, addr_mask, proc, &t, &is_vector)) != CLASSIC_MM_OK)
+			return st;
+		t.proc_info = r.proc_info;
+		t.is_descriptor = 1;
+		if (n68++ == 0)
+			first = t;
+		if (is_vector && nvec++ == 0)
+			vec = t;
+	}
+	if (rc < 0 || known == 0)
+		return CLASSIC_MM_ERR_RECORD;
+	if (n68 == 0)
+		return CLASSIC_MM_ERR_POWERPC;
+	/* several 68k records: a CFM-68K plus a classic 68k resource, RT 7-6 (the vector); more than one vector, or none, is the
+	   selector-dispatched form (RoutineRecord.selector) */
+	if (n68 > 1 && nvec != 1)
+		return CLASSIC_MM_ERR_AMBIGUOUS;
+	*out = n68 == 1 ? first : vec;
+	return CLASSIC_MM_OK;
+}
+
+enum classic_mm_status classic_mm_collect_args(cfm_rd_read read, void *ctx, uint32_t sp, uint32_t proc_info, struct classic_mm_args *out)
+{
+	struct cfm_procinfo info;
+	struct classic_mm_args a;
+
+	if (cfm_procinfo_decode(proc_info, &info) != CFM_MM_OK)
+		return CLASSIC_MM_ERR_PROCINFO;
+	if (info.convention != CFM_CONV_PASCAL && info.convention != CFM_CONV_C && info.convention != CFM_CONV_THINK_C)
+		return CLASSIC_MM_ERR_PROCINFO;
+	memset(&a, 0, sizeof a);
+	a.count = info.count;
+	a.result_size = info.result_size;
+	a.pascal = info.convention == CFM_CONV_PASCAL;
+	if (!cfm_mm_read_stack_args(read, ctx, sp + 4, &info, a.args, &a.pop))
+		return CLASSIC_MM_ERR_STACK;
+	if (a.pascal && info.result_size != 0)
+		a.result_at = sp + 4 + a.pop;
+	*out = a;
+	return CLASSIC_MM_OK;
+}
+
+/* The procedure information of the two Pascal ones (Figure 2-6): a result of 4 bytes (code 3 at bit 4), then 2 bits for each parameter from bit
+   6, a 4-byte one 3, a 1-byte one 1. New: UniversalProcPtr (ProcPtr, ProcInfoType, ISAType); Dispose: void (UniversalProcPtr). ISAType is
+   a byte (MixedMode.yaml), so a 68k Pascal caller pushes it with MOVE.B: it lands in the first byte of its 2-byte slot, the high byte, and the
+   low byte is whatever was on the stack (the classic layer's own Pascal rule, GUESS C88). */
+enum { PROC_INFO_NEW = 0x30 | 3 << 6 | 3 << 8 | 1 << 10, PROC_INFO_DISPOSE = 3 << 6 };
+
+/* The same for the two Appearance calls (GUESS C109), both pascal: RegisterAppearanceClient is OSStatus (void), SetThemeWindowBackground
+   OSStatus (WindowPtr, ThemeBrush, Boolean): a 4-byte result, then a 4-byte, a 2-byte and a 1-byte parameter. */
+enum { PROC_INFO_REGISTER_APPEARANCE = 0x30, PROC_INFO_SET_THEME_WINDOW_BACKGROUND = 0x30 | 3 << 6 | 2 << 8 | 1 << 10 };
+
+/* proc_info is the Pascal procedure information of a call that the import table collects the arguments of; 0 for the ones that read their own */
+static const struct { const char *library, *symbol; uint32_t proc_info; } imports[CLASSIC_MM_IMPORT_COUNT] = {
+	[CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR] = { "InterfaceLib", "NewRoutineDescriptor", PROC_INFO_NEW },
+	[CLASSIC_MM_DISPOSE_ROUTINE_DESCRIPTOR] = { "InterfaceLib", "DisposeRoutineDescriptor", PROC_INFO_DISPOSE },
+	[CLASSIC_MM_CALL_UNIVERSAL_PROC] = { "InterfaceLib", "CallUniversalProc", 0 },
+	[CLASSIC_MM_NEW_GESTALT] = { "InterfaceLib", "NewGestalt", 0 },
+	[CLASSIC_MM_REGISTER_APPEARANCE_CLIENT] = { "AppearanceLib", "RegisterAppearanceClient", PROC_INFO_REGISTER_APPEARANCE },
+	[CLASSIC_MM_SET_THEME_WINDOW_BACKGROUND] = { "AppearanceLib", "SetThemeWindowBackground", PROC_INFO_SET_THEME_WINDOW_BACKGROUND },
+};
+
+const char *classic_mm_import_name(enum classic_mm_import which)
+{
+	return which < CLASSIC_MM_IMPORT_COUNT ? imports[which].symbol : "";
+}
+
+int classic_mm_import_find(const char *library, const char *symbol)
+{
+	int i;
+
+	for (i = 0; i < CLASSIC_MM_IMPORT_COUNT; i++)
+		if (strcmp(library, imports[i].library) == 0 && strcmp(symbol, imports[i].symbol) == 0)
+			return i;
+	return -1;
+}
+
+int classic_mm_import_has_library(const char *library)
+{
+	int i;
+
+	for (i = 0; i < CLASSIC_MM_IMPORT_COUNT; i++)
+		if (strcmp(library, imports[i].library) == 0)
+			return 1;
+	return 0;
+}
+
+int classic_mm_import_find_symbol(const char *symbol)
+{
+	int i;
+
+	for (i = 0; i < CLASSIC_MM_IMPORT_COUNT; i++)
+		if (strcmp(symbol, imports[i].symbol) == 0)
+			return i;
+	return -1;
+}
+
+enum classic_mm_status classic_mm_import_args(cfm_rd_read read, void *ctx, enum classic_mm_import which, uint32_t sp,
+	struct classic_mm_import_call *out)
+{
+	struct classic_mm_import_call c;
+	struct cfm_procinfo info;
+	uint32_t pop;
+
+	memset(&c, 0, sizeof c);
+	switch (which) {
+	case CLASSIC_MM_CALL_UNIVERSAL_PROC:
+		if (!read(ctx, sp + 4, 4, &c.upp) || !read(ctx, sp + 8, 4, &c.proc_info))
+			return CLASSIC_MM_ERR_STACK;
+		if (cfm_procinfo_decode(c.proc_info, &info) != CFM_MM_OK)
+			return CLASSIC_MM_ERR_PROCINFO;
+		info.convention = CFM_CONV_C;  /* the caller is C code whatever the routine's own convention is */
+		c.a.count = info.count;
+		c.a.result_size = info.result_size;
+		if (!cfm_mm_read_stack_args(read, ctx, sp + 12, &info, c.a.args, &pop))
+			return CLASSIC_MM_ERR_STACK;
+		break;
+	case CLASSIC_MM_NEW_GESTALT:  /* the C frame (RT 5-5, GUESS C105): selector then the routine's pointer, as longs; the callee pops them, OSErr in D0 */
+		if (!read(ctx, sp + 4, 4, &c.a.args[0]) || !read(ctx, sp + 8, 4, &c.a.args[1]))
+			return CLASSIC_MM_ERR_STACK;
+		c.a.count = 2;
+		c.a.pop = 8;
+		break;
+	default:  /* the Pascal ones: the table's procedure information gives the frame */
+		if (which >= CLASSIC_MM_IMPORT_COUNT || imports[which].proc_info == 0)
+			return CLASSIC_MM_ERR_RECORD;
+		if (classic_mm_collect_args(read, ctx, sp, imports[which].proc_info, &c.a) != CLASSIC_MM_OK)
+			return CLASSIC_MM_ERR_STACK;
+		c.proc_info = imports[which].proc_info;
+	}
+	*out = c;
+	return CLASSIC_MM_OK;
+}
+
+void classic_mm_pool_free(struct classic_mm_pool *pool)
+{
+	free(pool->made);
+	memset(pool, 0, sizeof *pool);
+}
+
+enum classic_mm_status classic_mm_new_descriptor(struct classic_mm_pool *pool, const struct classic_mm_mem *mem, uint32_t proc,
+	uint32_t proc_info, uint32_t isa, uint32_t *upp)
+{
+	struct cfm_procinfo info;
+	struct classic_mm_made *grown;
+	uint8_t *host;
+	uint32_t guest;
+	size_t i;
+
+	*upp = 0;
+	if (proc == 0)
+		return CLASSIC_MM_OK;
+	if (isa == CFM_ISA_POWERPC)
+		return CLASSIC_MM_ERR_NEW_POWERPC;
+	if (isa != CFM_ISA_M68K)
+		return CLASSIC_MM_ERR_ISA;
+	if (cfm_procinfo_decode(proc_info, &info) != CFM_MM_OK)
+		return CLASSIC_MM_ERR_PROCINFO;
+	for (i = 0; i < pool->count; i++)
+		if (pool->made[i].proc == proc && pool->made[i].proc_info == proc_info) {
+			*upp = pool->made[i].upp;
+			return CLASSIC_MM_OK;
+		}
+	if (pool->count == pool->capacity) {
+		size_t cap = pool->capacity ? 2 * pool->capacity : 16;
+
+		if (!(grown = realloc(pool->made, cap * sizeof *grown)))
+			return CLASSIC_MM_ERR_MEMORY;
+		pool->made = grown;
+		pool->capacity = cap;
+	}
+	if (!mem->alloc(mem->ctx, CFM_RD_HEADER + CFM_RD_RECORD, &host, &guest))
+		return CLASSIC_MM_ERR_MEMORY;
+	host[0] = CFM_RD_TRAP_WORD >> 8;
+	host[1] = CFM_RD_TRAP_WORD & 0xFF;
+	host[2] = 7;  /* kRoutineDescriptorVersion */
+	host[CFM_RD_COUNT_AT + 1] = 0;  /* routineCount is one less than the records */
+	for (i = 0; i < 4; i++) {
+		host[CFM_RD_HEADER + CFM_RD_RECORD_PROCINFO + i] = (uint8_t)(proc_info >> (24 - 8 * i));
+		host[CFM_RD_HEADER + CFM_RD_RECORD_PROC + i] = (uint8_t)(proc >> (24 - 8 * i));
+	}
+	host[CFM_RD_HEADER + CFM_RD_RECORD_ISA] = CFM_ISA_M68K;
+	host[CFM_RD_HEADER + CFM_RD_RECORD_FLAGS + 1] = 0x04;  /* kUseNativeISA */
+	pool->made[pool->count++] = (struct classic_mm_made){ proc, proc_info, guest };
+	*upp = guest;
+	return CLASSIC_MM_OK;
+}
+
+const char *classic_mm_message(enum classic_mm_status status)
+{
+	switch (status) {
+	case CLASSIC_MM_OK: return "ok";
+	case CLASSIC_MM_ERR_RECORD: return "Mixed Mode: a routine descriptor that cannot be read";
+	case CLASSIC_MM_ERR_POWERPC: return "Mixed Mode: a routine descriptor of a PowerPC routine called from 68k code";
+	case CLASSIC_MM_ERR_AMBIGUOUS: return "Mixed Mode: a routine descriptor with several 68k records that are not one CFM-68K vector and classic code (selector-dispatched) is not supported";
+	case CLASSIC_MM_ERR_PROCINFO: return "Mixed Mode: the procedure information of a call through a descriptor is not a stack-based convention";
+	case CLASSIC_MM_ERR_STACK: return "Mixed Mode: the arguments of a call through a descriptor cannot be read";
+	case CLASSIC_MM_ERR_ISA: return "the instruction set architecture is neither 68K (0) nor PowerPC (1)";
+	case CLASSIC_MM_ERR_NEW_POWERPC: return "a descriptor of a PowerPC routine is not made here: a 68k process cannot run PowerPC code";
+	case CLASSIC_MM_ERR_MEMORY: return "no memory for a routine descriptor";
+	case CLASSIC_MM_ERR_HALF_PREPARED: return "Mixed Mode: a transition vector inside a CFM-68K data section that does not lie in it or hold that section's A5";
+	}
+	return "Mixed Mode: unknown failure";
+}

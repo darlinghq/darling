@@ -225,14 +225,19 @@ static int deliver_chain(struct emu_ppc_cpu* cpu, const struct emu_signal_reques
 	return true;
 }
 
-int emu_ppc_signals_syscall_return(struct emu_ppc_cpu* cpu, const struct emu_signal_request* req, long ret)
+int emu_ppc_signals_syscall_return(struct emu_ppc_cpu* cpu, const struct emu_signal_request* req, long ret,
+	bool frame_restored)
 {
-	// A call that is to be made again after the handler leaves its registers as they were, and the program counter
-	// at the sc; any other gives the handler's context its result
-	if (req->restart_syscall)
-		cpu->pc -= 4;
-	else
-		cpu->gpr[3] = (uint32_t)ret;
+	// After rt_sigreturn the registers are those of the context that the returning handler interrupted, and the next
+	// handler interrupts that context in turn: they stay as they are. Otherwise a call that is to be made again after
+	// the handler leaves its registers as they were, and the program counter at the sc; any other gives the handler's
+	// context its result.
+	if (!frame_restored) {
+		if (req->restart_syscall)
+			cpu->pc -= 4;
+		else
+			cpu->gpr[3] = (uint32_t)ret;
+	}
 	return deliver_chain(cpu, req);
 }
 

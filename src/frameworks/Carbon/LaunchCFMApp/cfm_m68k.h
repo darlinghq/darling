@@ -177,7 +177,7 @@ void cfm_m68k_close(struct cfm_m68k *m);
    - SR is 0x2000 (supervisor mode), and VBR points at a read-only table sending every exception to a stub, so a divide by
      zero or a trap ends the call with CFM_M68K_ERR_EXCEPTION and the vector.
    - A1 is tvect + 4 (pp. 2-13, 5-8); the entry trampoline reads A5 and the routine address under the engine's fault guard.
-   - Not reentrant: a call from a native routine that this call serves is task C6's. */
+   - Not reentrant: a call from a native routine that this call serves is not supported. PowerPC-to-68k calls are served by cfm_mm68k; Mixed Mode for a CFM-68K application runs on the classic image (task C6). */
 enum cfm_m68k_status cfm_m68k_call(struct cfm_m68k *m, uint32_t tvect, const uint32_t *args, unsigned nargs,
 	uint32_t result_ptr, uint32_t *d0, struct cfm_m68k_error *err);
 

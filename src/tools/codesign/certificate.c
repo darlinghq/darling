@@ -1,0 +1,262 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Lubos Dolezel */
+
+#include "certificate.h"
+
+#include <CommonCrypto/CommonDigest.h>
+#include <Security/SecBase.h>
+#include <Security/SecCertificate.h>
+#include <Security/SecIdentity.h>
+#include <Security/SecItem.h>
+#include <Security/SecKeychain.h>
+#include <Security/SecStaticCode.h>
+#include <limits.h>
+#include <stdio.h>
+#include <string.h>
+#include <strings.h>
+
+#include "../../buildtools/adhoc-sign.h"
+
+static void report_status(const char* subject, const char* operation, OSStatus status) {
+	char message[256];
+	CFStringRef description = SecCopyErrorMessageString(status, NULL);
+	if (!description || !CFStringGetCString(description, message, sizeof(message), kCFStringEncodingUTF8))
+		snprintf(message, sizeof(message), "OSStatus %d", (int)status);
+	if (description)
+		CFRelease(description);
+	fprintf(stderr, "%s: %s: %s\n", subject, operation, message);
+}
+
+static bool fingerprint_query(const char* selector) {
+	return strlen(selector) == CC_SHA1_DIGEST_LENGTH * 2 &&
+	       strspn(selector, "0123456789abcdefABCDEF") == CC_SHA1_DIGEST_LENGTH * 2;
+}
+
+static int match_certificate(SecCertificateRef certificate, CFStringRef selector, const char* fingerprint) {
+	if (fingerprint) {
+		CFDataRef der = SecCertificateCopyData(certificate);
+		if (!der)
+			return 0;
+
+		unsigned char digest[CC_SHA1_DIGEST_LENGTH];
+		char encoded[CC_SHA1_DIGEST_LENGTH * 2 + 1];
+		CFIndex length = CFDataGetLength(der);
+		bool valid_length = length >= 0 && (uint64_t)length <= UINT32_MAX;
+		if (valid_length)
+			CC_SHA1(CFDataGetBytePtr(der), (CC_LONG)length, digest);
+		CFRelease(der);
+		if (!valid_length)
+			return 0;
+
+		for (size_t i = 0; i < sizeof(digest); ++i)
+			snprintf(encoded + i * 2, 3, "%02x", (unsigned)digest[i]);
+		return strcasecmp(encoded, fingerprint) == 0 ? 2 : 0;
+	}
+
+	CFStringRef common_name = NULL;
+	if (SecCertificateCopyCommonName(certificate, &common_name) != errSecSuccess || !common_name)
+		return 0;
+
+	int match = 0;
+	if (CFEqual(common_name, selector))
+		match = 2;
+	else if (CFStringFind(common_name, selector, 0).location != kCFNotFound)
+		match = 1;
+	CFRelease(common_name);
+	return match;
+}
+
+static SecIdentityRef select_identity(const char* selector, const char* keychain_path) {
+	SecKeychainRef keychain = NULL;
+	CFArrayRef search_list = NULL;
+	CFTypeRef matches = NULL;
+	SecCertificateRef selected_certificate = NULL;
+	SecIdentityRef selected = NULL;
+	CFStringRef name = CFStringCreateWithCString(NULL, selector, kCFStringEncodingUTF8);
+	if (!name || CFStringGetLength(name) == 0) {
+		fprintf(stderr, "codesign: invalid signing identity\n");
+		if (name)
+			CFRelease(name);
+		return NULL;
+	}
+
+	const void* keys[] = { kSecClass, kSecMatchLimit, kSecReturnRef, kSecMatchSearchList };
+	const void* values[] = { kSecClassIdentity, kSecMatchLimitAll, kCFBooleanTrue, NULL };
+	if (keychain_path) {
+		OSStatus status = SecKeychainOpen(keychain_path, &keychain);
+		if (status != errSecSuccess) {
+			report_status(keychain_path, "unable to open keychain", status);
+			goto done;
+		}
+		const void* keychains[] = { keychain };
+		search_list = CFArrayCreate(NULL, keychains, 1, &kCFTypeArrayCallBacks);
+		if (!search_list)
+			goto done;
+		values[3] = search_list;
+	}
+
+	CFDictionaryRef query = CFDictionaryCreate(NULL, keys, values, keychain_path ? 4 : 3,
+		&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	if (!query)
+		goto done;
+	OSStatus status = SecItemCopyMatching(query, &matches);
+	CFRelease(query);
+	if (status == errSecItemNotFound) {
+		fprintf(stderr, "%s: no matching signing identity found\n", selector);
+		goto done;
+	}
+	if (status != errSecSuccess || !matches || CFGetTypeID(matches) != CFArrayGetTypeID()) {
+		report_status(selector, "unable to search for signing identities",
+			status != errSecSuccess ? status : errSecInternalComponent);
+		goto done;
+	}
+
+	const char* fingerprint = fingerprint_query(selector) ? selector : NULL;
+	int best = 0;
+	bool ambiguous = false;
+	for (CFIndex i = 0; i < CFArrayGetCount(matches); ++i) {
+		SecIdentityRef identity = (SecIdentityRef)CFArrayGetValueAtIndex(matches, i);
+		SecCertificateRef certificate = NULL;
+		if (CFGetTypeID(identity) != SecIdentityGetTypeID() ||
+		    SecIdentityCopyCertificate(identity, &certificate) != errSecSuccess)
+			continue;
+
+		int match = match_certificate(certificate, name, fingerprint);
+		if (match > best) {
+			best = match;
+			ambiguous = false;
+			if (selected_certificate)
+				CFRelease(selected_certificate);
+			selected_certificate = certificate;
+			selected = identity;
+		} else {
+			if (match != 0 && match == best && !CFEqual(certificate, selected_certificate))
+				ambiguous = true;
+			CFRelease(certificate);
+		}
+	}
+
+	if (ambiguous) {
+		fprintf(stderr, "%s: ambiguous signing identity, specify the certificate SHA-1 fingerprint\n", selector);
+		selected = NULL;
+	} else if (!selected) {
+		fprintf(stderr, "%s: no matching signing identity found\n", selector);
+	} else {
+		CFRetain(selected);
+	}
+
+done:
+	if (selected_certificate)
+		CFRelease(selected_certificate);
+	if (matches)
+		CFRelease(matches);
+	if (search_list)
+		CFRelease(search_list);
+	if (keychain)
+		CFRelease(keychain);
+	CFRelease(name);
+	return selected;
+}
+
+SecCodeSignerRef certificate_create_signer(const char* identity, const char* keychain,
+                                          const char* identifier, int timestamp,
+                                          const uint8_t* entitlements, size_t entitlements_length) {
+	SecIdentityRef selected = select_identity(identity, keychain);
+	if (!selected)
+		return NULL;
+
+	CFMutableDictionaryRef parameters = CFDictionaryCreateMutable(NULL, 0,
+		&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	SecCodeSignerRef signer = NULL;
+	if (!parameters)
+		goto done;
+	CFDictionarySetValue(parameters, kSecCodeSignerIdentity, selected);
+	if (timestamp >= 0)
+		CFDictionarySetValue(parameters, kSecCodeSignerRequireTimestamp, timestamp ? kCFBooleanTrue : kCFBooleanFalse);
+	if (identifier) {
+		CFStringRef value = CFStringCreateWithCString(NULL, identifier, kCFStringEncodingUTF8);
+		if (!value) {
+			fprintf(stderr, "codesign: invalid signing identifier\n");
+			goto done;
+		}
+		CFDictionarySetValue(parameters, kSecCodeSignerIdentifier, value);
+		CFRelease(value);
+	}
+
+	if (entitlements) {
+		/* Security expects the embedded XML slot, including its network-order header. */
+		uint8_t header[8];
+		if (entitlements_length > UINT32_MAX - sizeof(header) || entitlements_length > LONG_MAX - sizeof(header)) {
+			fprintf(stderr, "codesign: entitlements are too large\n");
+			goto done;
+		}
+		uint32_t total = (uint32_t)(entitlements_length + sizeof(header));
+		header[0] = 0xfa;
+		header[1] = 0xde;
+		header[2] = 0x71;
+		header[3] = 0x71;
+		header[4] = (uint8_t)(total >> 24);
+		header[5] = (uint8_t)(total >> 16);
+		header[6] = (uint8_t)(total >> 8);
+		header[7] = (uint8_t)total;
+
+		CFMutableDataRef blob = CFDataCreateMutable(NULL, (CFIndex)total);
+		if (!blob)
+			goto done;
+		CFDataAppendBytes(blob, header, sizeof(header));
+		CFDataAppendBytes(blob, entitlements, (CFIndex)entitlements_length);
+		CFDictionarySetValue(parameters, kSecCodeSignerEntitlements, blob);
+		CFRelease(blob);
+	}
+
+	OSStatus status = SecCodeSignerCreate(parameters, kSecCSSignGenerateEntitlementDER, &signer);
+	if (status != errSecSuccess)
+		report_status(identity, "unable to create certificate signer", status);
+
+done:
+	if (parameters)
+		CFRelease(parameters);
+	CFRelease(selected);
+	return signer;
+}
+
+static OSStatus open_code(const char* path, SecStaticCodeRef* code) {
+	CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const uint8_t*)path, strlen(path), false);
+	if (!url)
+		return errSecParam;
+	OSStatus status = SecStaticCodeCreateWithPath(url, kSecCSDefaultFlags, code);
+	CFRelease(url);
+	return status;
+}
+
+int certificate_sign(SecCodeSignerRef signer, const char* path) {
+	SecStaticCodeRef code = NULL;
+	OSStatus status = open_code(path, &code);
+	if (status == errSecSuccess) {
+		status = SecCodeSignerAddSignature(signer, code, kSecCSDefaultFlags);
+		CFRelease(code);
+	}
+	if (status == errSecSuccess)
+		return 0;
+	report_status(path, "certificate signing failed", status);
+	return -1;
+}
+
+int certificate_verify(const char* path, char* error, size_t error_size) {
+	SecStaticCodeRef code = NULL;
+	OSStatus status = open_code(path, &code);
+	if (status == errSecSuccess) {
+		status = SecStaticCodeCheckValidity(code, kSecCSCheckAllArchitectures | kSecCSCheckNestedCode, NULL);
+		CFRelease(code);
+	}
+	if (status == errSecSuccess)
+		return 0;
+	char message[256];
+	CFStringRef description = SecCopyErrorMessageString(status, NULL);
+	if (!description || !CFStringGetCString(description, message, sizeof(message), kCFStringEncodingUTF8))
+		snprintf(message, sizeof(message), "OSStatus %d", (int)status);
+	if (description)
+		CFRelease(description);
+	snprintf(error, error_size, "%s: certificate signature verification failed: %s", path, message);
+	return -1;
+}

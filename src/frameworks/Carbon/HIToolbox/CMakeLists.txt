@@ -22,6 +22,8 @@ add_framework(HIToolbox
 		src/HIShortcuts.c
 		src/Events.cpp
 		src/ClassicEvents.c
+		src/HelpManager.c
+		src/CursorDevices.c
 		src/ListManager.c
 		src/ScrapManager.c
 		src/CarbonEventsCore.c
@@ -77,7 +79,7 @@ if (DARLING_PPC)
 	set(cg_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/cocotron/CoreGraphics/ppc-mirror/coregraphics")
 	set(o2_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/cocotron/Onyx2D/ppc-mirror/onyx2d")
 	set(hit_ppc_sources "")
-	foreach (source IN ITEMS HIShortcuts.c ClassicEvents.c ListManager.c ScrapManager.c CarbonEventsCore.c
+	foreach (source IN ITEMS HIShortcuts.c ClassicEvents.c HelpManager.c CursorDevices.c ListManager.c ScrapManager.c CarbonEventsCore.c
 			CarbonEventQueue.c CarbonEventLoop.c CarbonEventStream.c CarbonEvents.c CarbonEventTargets.c
 			CarbonApplicationEvents.c MacWindows.c ClassicScreen.c ClassicText.c TextInputSources.c TextServices.c IBCarbonRuntime.c IBCarbonNib.c
 			IBCarbonWindows.c Controls.c Dialogs.c TextEdit.c Menus.c MenusClassic.c MenusFonts.c MenuTracking.m

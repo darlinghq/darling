@@ -56,6 +56,9 @@ static int packedSystemVersion(int maj, int min, int patch)
 // The Thread Manager attributes (thds) were not among those 349: an x86_64 binary built for 10.14 is answered noErr
 // and 7 (present, specific match, ThreadsLib) on macOS 10.14.4 and 26.7.3, and so is a native arm64 one on 26.1
 // (tier 2). No i386 binary was asked.
+// The QuickTime version (qtim, a NumVersion) is answered the same way: 0x07738000, QuickTime 7.7.3, noErr, to an
+// i386 and an x86_64 process of macOS 10.14.4 that has not loaded QuickTime (black-box observation, tier 2). It is
+// the version the QuickTime framework of this implementation stands for.
 // Test: tests/src/gestalt_standard_selectors.c
 static const struct { OSType selector; SInt32 value; } kStandardSelectors[] = {
 	{ 'addr', 0x00000007 },
@@ -78,6 +81,7 @@ static const struct { OSType selector; SInt32 value; } kStandardSelectors[] = {
 	{ 'pgsz', 0x00001000 },
 	{ 'qd  ', 0x00000330 },
 	{ 'qdrw', 0x0000002f },
+	{ 'qtim', 0x07738000 },
 	{ 'ram ', 0x7fffffff },
 	{ 'rsrc', 0x00000003 },
 	{ 'snd ', 0x00001fff },

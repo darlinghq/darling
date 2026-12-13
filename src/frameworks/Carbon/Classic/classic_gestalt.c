@@ -2,12 +2,16 @@
 /* The classic Gestalt front and SysEnvirons. The values are those of Inside Macintosh: Operating System Utilities,
    Gestalt Manager (the selector list and its response values, then SysEnvRec and SysEnvirons); every choice the book
    leaves open is a row of GUESS.tsv. */
+#include <string.h>
+
 #include "classic_be.h"
+#include "classic_callback.h"
 #include "classic_gestalt.h"
 
 enum {
 	noErr = 0, paramErr = -50,
-	gestaltUnknownErr = -5550, gestaltUndefSelectorErr = -5551,
+	memFullErr = -108,
+	gestaltUnknownErr = -5550, gestaltUndefSelectorErr = -5551, gestaltDupSelectorErr = -5552,
 	envNotPresent = -5500, envBadVers = -5501, envVersTooBig = -5502,
 };
 
@@ -15,6 +19,8 @@ enum {
 enum { NO_FPU = 0, FPU_68881 = 1, FPU_68882 = 2, FPU_68040 = 3 };
 enum { NO_MMU = 0, MMU_68030 = 3, MMU_68040 = 4 };
 enum { ADDR_32_BIT_ADDRESSING = 1u << 0, ADDR_32_BIT_SYS_ZONE = 1u << 1, ADDR_32_BIT_CAPABLE = 1u << 2 };
+/* gestaltMachineType values (Inside Macintosh Operating System Utilities, Gestalt Manager, "Machine Type") */
+enum { MACH_PLUS = 4, MACH_II = 6, MACH_II_CI = 11, MACH_QUADRA_700 = 22 };
 enum { SYSA_68K = 1 };  /* Multiversal Gestalt.yaml: gestalt68k */
 enum { QD_32_BIT_13 = 0x0230 };  /* IM: version 1.3 of 32-Bit QuickDraw is revision 2.3, response $0230 */
 enum { QDRW_COLOR_DEEP_DIRECT = 1u << 0 | 1u << 1 | 1u << 2 };  /* gestaltHasColor, HasDeepGWorlds, HasDirectPixMaps */
@@ -34,12 +40,13 @@ static const struct {
 	enum classic_model model;
 	uint8_t cput, proc, fpu, mmu;
 	uint8_t addr;
+	uint8_t machine;  /* 'mach': the machine type that the model stands for, GUESS C79 */
 } MODELS[] = {
-	{ CLASSIC_MODEL_68000, 0, 1, NO_FPU, NO_MMU, 0 },
-	{ CLASSIC_MODEL_68010, 1, 2, NO_FPU, NO_MMU, 0 },
-	{ CLASSIC_MODEL_68020, 2, 3, FPU_68881, NO_MMU, ADDR_32_BIT_ADDRESSING | ADDR_32_BIT_SYS_ZONE | ADDR_32_BIT_CAPABLE },
-	{ CLASSIC_MODEL_68030, 3, 4, FPU_68882, MMU_68030, ADDR_32_BIT_ADDRESSING | ADDR_32_BIT_SYS_ZONE | ADDR_32_BIT_CAPABLE },
-	{ CLASSIC_MODEL_68040, 4, 5, FPU_68040, MMU_68040, ADDR_32_BIT_ADDRESSING | ADDR_32_BIT_SYS_ZONE | ADDR_32_BIT_CAPABLE },
+	{ CLASSIC_MODEL_68000, 0, 1, NO_FPU, NO_MMU, 0, MACH_PLUS },
+	{ CLASSIC_MODEL_68010, 1, 2, NO_FPU, NO_MMU, 0, MACH_PLUS },
+	{ CLASSIC_MODEL_68020, 2, 3, FPU_68881, NO_MMU, ADDR_32_BIT_ADDRESSING | ADDR_32_BIT_SYS_ZONE | ADDR_32_BIT_CAPABLE, MACH_II },
+	{ CLASSIC_MODEL_68030, 3, 4, FPU_68882, MMU_68030, ADDR_32_BIT_ADDRESSING | ADDR_32_BIT_SYS_ZONE | ADDR_32_BIT_CAPABLE, MACH_II_CI },
+	{ CLASSIC_MODEL_68040, 4, 5, FPU_68040, MMU_68040, ADDR_32_BIT_ADDRESSING | ADDR_32_BIT_SYS_ZONE | ADDR_32_BIT_CAPABLE, MACH_QUADRA_700 },
 };
 
 static struct {
@@ -48,12 +55,37 @@ static struct {
 	size_t model;
 } env;
 
+/* The selector functions that NewGestalt registered. A real System's registry is unbounded; 16 is more than a program of the period registers (GUESS C105). */
+enum { MAX_REGISTERED = 16 };
+static struct registered {
+	uint32_t selector, proc_info;
+	struct classic_cb_slot slot;
+} registry[MAX_REGISTERED];
+static unsigned registered_count;
+
+void classic_gestalt_reset(void)
+{
+	memset(registry, 0, sizeof registry);
+	registered_count = 0;
+}
+
+static const struct registered *registered_for(uint32_t selector)
+{
+	unsigned i;
+
+	for (i = 0; i < registered_count; i++)
+		if (registry[i].selector == selector)
+			return &registry[i];
+	return NULL;
+}
+
 enum classic_status classic_gestalt_init(enum classic_kind kind, enum classic_model model)
 {
 	size_t i;
 
 	if (kind == CLASSIC_KIND_PPC)
 		return CLASSIC_ERR_ARG;
+	classic_gestalt_reset();
 	for (i = 0; i < sizeof MODELS / sizeof MODELS[0]; i++)
 		if (MODELS[i].model == model) {
 			env.model = i;
@@ -71,6 +103,7 @@ static int serves(uint32_t sel, int32_t *v)
 
 	switch (sel) {
 	case SEL('s', 'y', 's', 'v'): *v = appearance ? SYSV_81 : SYSV_761; return 1;
+	case SEL('m', 'a', 'c', 'h'): *v = MODELS[env.model].machine; return 1;
 	case SEL('c', 'p', 'u', 't'): *v = MODELS[env.model].cput; return 1;
 	case SEL('p', 'r', 'o', 'c'): *v = MODELS[env.model].proc; return 1;
 	case SEL('f', 'p', 'u', ' '): *v = MODELS[env.model].fpu; return 1;
@@ -84,9 +117,48 @@ static int serves(uint32_t sel, int32_t *v)
 	case SEL('k', 'b', 'd', ' '): *v = KBD_EXT_ADB; return 1;
 	case SEL('a', 'p', 'p', 'r'): *v = APPEARANCE_EXISTS; return appearance;
 	case SEL('a', 'p', 'v', 'r'): *v = APPEARANCE_101; return appearance;
-	case SEL('c', 'f', 'r', 'g'): *v = CFM_PRESENT; return env.cfm68k;  /* a CODE-only app gets it with C7 (GUESS C35) */
+	case SEL('c', 'f', 'r', 'g'): *v = CFM_PRESENT; return 1;  /* every classic kind: _CodeFragmentDispatch is served (C7, GUESS C35) */
 	default: return 0;
 	}
+}
+
+int16_t classic_gestalt_new(const struct classic_glue_env *genv, uint32_t selector, uint32_t proc, uint32_t proc_info)
+{
+	int32_t v;
+
+	if (!env.ready)
+		return gestaltUnknownErr;
+	if (proc == 0 || genv->call68k == NULL)  /* no routine to call, or no engine to call it on (as classic_cb_bind) */
+		return paramErr;
+	if (serves(selector, &v) || registered_for(selector))
+		return gestaltDupSelectorErr;
+	if (registered_count == MAX_REGISTERED)
+		return memFullErr;
+	registry[registered_count].selector = selector;
+	registry[registered_count].proc_info = proc_info;
+	registry[registered_count].slot.proc = proc;
+	registry[registered_count].slot.env = *genv;
+	registered_count++;
+	return noErr;
+}
+
+/* Runs the selector function: the response goes to it by address, in a 4-byte block in guest byte order that the engine copies back */
+static int16_t run_selector_function(const struct registered *f, int32_t *response)
+{
+	uint8_t block[4] = { 0 };
+	const uint32_t args[2] = { f->selector, 0 };  /* argument 1 is the block's guest address, which the engine fills in */
+	const struct classic_cb_buf buf = { 1, block, sizeof block, 0 };
+	uint32_t result = 0;
+	int16_t err;
+
+	/* not classic_cb_invoke, which answers 0 when the engine could not run the routine: that would read as noErr (IM: Could not obtain the response) */
+	if (f->slot.env.call68k(f->slot.env.call_ctx, f->slot.proc, f->proc_info, args, &buf, 1, &result) != NULL) {
+		*response = 0;
+		return gestaltUnknownErr;
+	}
+	err = (int16_t)result;
+	*response = err == noErr ? (int32_t)classic_get32(block) : 0;
+	return err;
 }
 
 /* Every selector the table does not answer is undefined, as on a System without that manager: an app told that a manager is
@@ -101,8 +173,11 @@ int16_t ClassicGestalt(int32_t selector, int32_t *response)
 	*response = 0;
 	if (!env.ready)
 		return gestaltUnknownErr;
-	if (!serves((uint32_t)selector, &v))
-		return gestaltUndefSelectorErr;
+	if (!serves((uint32_t)selector, &v)) {
+		const struct registered *f = registered_for((uint32_t)selector);
+
+		return f ? run_selector_function(f, response) : gestaltUndefSelectorErr;
+	}
 	*response = v;
 	return noErr;
 }

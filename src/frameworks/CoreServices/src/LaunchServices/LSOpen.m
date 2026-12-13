@@ -22,6 +22,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <CarbonCore/MacErrors.h>
 #include <LaunchServices/LaunchServicesPriv.h>
 #include <stdio.h>
+#include <sys/stat.h>
 
 OSStatus
 LSOpenURLsWithRole(
@@ -58,8 +59,10 @@ LSOpenURLsWithRole(
 			CFStringRef urlStr = CFStringCreateWithCString(NULL, path, kCFStringEncodingUTF8);
 			if (!urlStr)
 				return coreFoundationUnknownErr;
-			// Application bundles (.app) are directories
-			appURL = CFURLCreateWithFileSystemPath(NULL, urlStr, kCFURLPOSIXPathStyle, TRUE);
+			// Application bundles (.app) are directories; a classic application is a file.
+			struct stat appStat;
+			Boolean isDirectory = stat(path, &appStat) != 0 || S_ISDIR(appStat.st_mode);
+			appURL = CFURLCreateWithFileSystemPath(NULL, urlStr, kCFURLPOSIXPathStyle, isDirectory);
 			CFRelease(urlStr);
 			if (!appURL)
 				return coreFoundationUnknownErr;

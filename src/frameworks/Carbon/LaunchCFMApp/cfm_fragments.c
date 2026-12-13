@@ -2,6 +2,9 @@
 #include "cfm_fragments.h"
 
 #include <stdlib.h>
+
+#include "cfm_initblock.h"
+#include "cfm_run.h"
 #include <string.h>
 
 static char *copy_string(const char *s)
@@ -22,6 +25,11 @@ int cfm_fragments_init(struct cfm_fragments *f, const struct cfm_host *host)
 	return 1;
 }
 
+int cfm_fragments_busy(const struct cfm_fragments *f)
+{
+	return atomic_load((atomic_int *)&f->in_routine) > 0;
+}
+
 void cfm_fragments_destroy(struct cfm_fragments *f)
 {
 	size_t i, j;
@@ -31,6 +39,10 @@ void cfm_fragments_destroy(struct cfm_fragments *f)
 			free(f->connections[i]->symbols[j].name);
 		free(f->connections[i]->symbols);
 		free(f->connections[i]->library);
+		if (f->connections[i]->fragment != NULL) {
+			cfm_fragment_free(f->connections[i]->fragment);
+			free(f->connections[i]->fragment);
+		}
 		free(f->connections[i]);
 	}
 	free(f->connections);
@@ -42,7 +54,7 @@ static struct cfm_connection *connection_of(struct cfm_fragments *f, const char 
 	size_t i;
 
 	for (i = 0; i < f->count; i++)
-		if (strcmp(f->connections[i]->library, name) == 0)
+		if (!f->connections[i]->private_copy && strcmp(f->connections[i]->library, name) == 0)
 			return f->connections[i];
 	return NULL;
 }
@@ -82,7 +94,8 @@ int16_t cfm_get_shared_library(struct cfm_fragments *f, const char *name, uint32
 
 	if (options != CFM_LOAD_REFERENCE && options != CFM_LOAD_FIND && options != CFM_LOAD_PRIVATE)
 		return CFM_FRAG_PARAM;
-	if (arch != CFM_ARCH_POWERPC && arch != CFM_ARCH_ANY)
+	if (arch != CFM_ARCH_ANY && !(arch == CFM_ARCH_POWERPC && !f->resolve.host->runs_m68k)
+		&& !(arch == CFM_ARCH_M68K && (f->resolve.host->runs_m68k || f->resolve.host->m68k_call != NULL)))
 		return CFM_FRAG_NO_LIBRARY;
 	memset(&lib, 0, sizeof lib);
 	lib.name = name;
@@ -96,7 +109,10 @@ int16_t cfm_get_shared_library(struct cfm_fragments *f, const char *name, uint32
 			result = f->resolve.miss.reason == CFM_MISS_LOAD ? CFM_FRAG_LIB_CONN : CFM_FRAG_NO_LIBRARY;
 		else if ((c = add_connection(f, name)) == NULL)
 			result = CFM_FRAG_NO_MEMORY;
-	}
+		else
+			c->private_copy = options == CFM_LOAD_PRIVATE;
+	} else if (options == CFM_LOAD_REFERENCE && c->fragment != NULL)
+		c->uses++;
 	pthread_mutex_unlock(&f->lock);
 	if (result == CFM_FRAG_OK)
 		*connection = c;
@@ -139,6 +155,7 @@ int16_t cfm_find_symbol(struct cfm_fragments *f, const struct cfm_connection *co
 	struct pef_import_symbol sym;
 	struct cfm_connection *c = NULL;
 	uint32_t found = 0;
+	uint8_t found_class = CFM_SYMBOL_TVECT;
 	int16_t result = CFM_FRAG_OK;
 	size_t i;
 
@@ -152,6 +169,8 @@ int16_t cfm_find_symbol(struct cfm_fragments *f, const struct cfm_connection *co
 			c = f->connections[i];
 	if (c == NULL)
 		result = CFM_FRAG_CONNECTION;
+	else if (c->fragment != NULL)
+		result = cfm_find_symbol_export(c->fragment, name, &found, &found_class) ? CFM_FRAG_OK : CFM_FRAG_NO_SYMBOL;
 	else if (is_runtime_name(c, name))
 		result = CFM_FRAG_NO_SYMBOL;
 	else {
@@ -169,7 +188,228 @@ int16_t cfm_find_symbol(struct cfm_fragments *f, const struct cfm_connection *co
 	pthread_mutex_unlock(&f->lock);
 	if (result == CFM_FRAG_OK) {
 		*address = found;
-		*symbol_class = CFM_SYMBOL_TVECT;
+		*symbol_class = found_class;
 	}
 	return result;
+}
+
+/* the fragment behind a connection, under the table's lock; NULL (and the result) if it is not a fragment of the table */
+static const struct cfm_fragment *fragment_of(struct cfm_fragments *f, const struct cfm_connection *connection, int16_t *result)
+{
+	const struct cfm_fragment *frag = NULL;
+	size_t i;
+
+	*result = CFM_FRAG_CONNECTION;
+	for (i = 0; i < f->count; i++)
+		if (f->connections[i] == connection) {
+			*result = f->connections[i]->fragment != NULL ? CFM_FRAG_OK : CFM_FRAG_PARAM;
+			frag = f->connections[i]->fragment;
+		}
+	return frag;
+}
+
+int16_t cfm_count_symbols(struct cfm_fragments *f, const struct cfm_connection *connection, uint32_t *count)
+{
+	int16_t result;
+	const struct cfm_fragment *frag;
+
+	pthread_mutex_lock(&f->lock);
+	frag = fragment_of(f, connection, &result);
+	if (frag != NULL)
+		*count = cfm_export_count(frag);
+	pthread_mutex_unlock(&f->lock);
+	return result;
+}
+
+int16_t cfm_get_ind_symbol(struct cfm_fragments *f, const struct cfm_connection *connection, uint32_t index, char *name,
+	uint32_t *address, uint8_t *symbol_class)
+{
+	int16_t result;
+	const struct cfm_fragment *frag;
+
+	pthread_mutex_lock(&f->lock);
+	frag = fragment_of(f, connection, &result);
+	if (frag != NULL && (index >= cfm_export_count(frag) || !cfm_export_at(frag, index, name, address, symbol_class)))
+		result = CFM_FRAG_NO_SYMBOL;
+	pthread_mutex_unlock(&f->lock);
+	return result;
+}
+
+/* a zeroed region of the host's that holds length bytes, with its guest address; the length is rounded up to whole pages */
+static uint8_t *map_bytes(const struct cfm_host *host, uint32_t length, uint32_t *address)
+{
+	uint8_t *at;
+	uint64_t pages = ((uint64_t)length + CFM_PAGE_SIZE - 1) / CFM_PAGE_SIZE * CFM_PAGE_SIZE;
+
+	if (pages == 0 || pages > 0xFFFF0000u || !host->map(host->ctx, (uint32_t)pages, &at, address))
+		return NULL;
+	return at;
+}
+
+static void free_connection(struct cfm_connection *c)
+{
+	free(c->library);
+	cfm_fragment_free(c->fragment);
+	free(c->fragment);
+	free(c);
+}
+
+/* Takes the connection just added, the last one, out of the table again, and frees it */
+static void drop_last(struct cfm_fragments *f, struct cfm_connection *c)
+{
+	f->count--;
+	free_connection(c);
+}
+
+int16_t cfm_get_mem_fragment(struct cfm_fragments *f, const uint8_t *memory, uint32_t length, const char *name, uint32_t options,
+	struct cfm_connection **connection, uint32_t *main_address)
+{
+	const struct cfm_host *host = f->resolve.host;
+	struct cfm_connection *c = NULL;
+	struct cfm_fragment *frag;
+	struct cfm_error err;
+	uint32_t container_at, block_at;
+	uint8_t *container, *block;
+	int16_t result = CFM_FRAG_OK;
+	size_t i;
+
+	if (options != CFM_LOAD_REFERENCE && options != CFM_LOAD_FIND && options != CFM_LOAD_PRIVATE)
+		return CFM_FRAG_PARAM;
+	pthread_mutex_lock(&f->lock);
+	f->last_error[0] = 0;
+	if (options != CFM_LOAD_PRIVATE && name[0] != 0)
+		for (i = 0; i < f->count && c == NULL; i++)
+			if (f->connections[i]->fragment != NULL && !f->connections[i]->private_copy && strcmp(f->connections[i]->library, name) == 0)
+				c = f->connections[i];
+	if (c != NULL) {
+		if (options == CFM_LOAD_REFERENCE)
+			c->uses++;
+		goto done;
+	}
+	if (options == CFM_LOAD_FIND) {
+		result = CFM_FRAG_NO_LIBRARY;
+		goto out;
+	}
+	/* the names the resolver keeps point into the container, so it lives in memory of its own */
+	container = map_bytes(host, length, &container_at);
+	block = map_bytes(host, CFM_INIT_BLOCK_AREA, &block_at);
+	frag = calloc(1, sizeof *frag);
+	if (container == NULL || block == NULL || frag == NULL) {
+		free(frag);
+		result = CFM_FRAG_NO_MEMORY;
+		goto out;
+	}
+	memcpy(container, memory, length);
+	if (cfm_prepare_library(container, length, host, frag, &err) != CFM_OK) {
+		cfm_error_message(&err, f->last_error, sizeof f->last_error);
+		free(frag);
+		/* an import that is not found is the library or the symbol that is missing (cfragNoLibraryErr, cfragNoSymbolErr: Mac OS Runtime
+		   Architectures, "Code Fragment Manager Reference"); a container libpef refuses is a format error */
+		if (err.miss.reason == CFM_MISS_LIBRARY)
+			result = CFM_FRAG_NO_LIBRARY;
+		else if (err.miss.reason == CFM_MISS_SYMBOL)
+			result = CFM_FRAG_NO_SYMBOL;
+		else
+			result = err.status == CFM_ERR_PEF && err.pef != PEF_ERR_SECTION_CONTENTS_BOUNDS ? CFM_FRAG_FORMAT : CFM_FRAG_LIB_CONN;
+		goto out;
+	}
+	if ((c = add_connection(f, name)) == NULL) {
+		cfm_fragment_free(frag);
+		free(frag);
+		result = CFM_FRAG_NO_MEMORY;
+		goto out;
+	}
+	c->fragment = frag;
+	c->uses = 1;
+	c->private_copy = options == CFM_LOAD_PRIVATE;
+	c->term = frag->entries.term.present ? frag->entries.term.address : 0;
+	if (f->loaded != NULL && !f->loaded(f->hook_ctx, frag)) {
+		drop_last(f, c);
+		result = CFM_FRAG_NO_MEMORY;
+		goto out;
+	}
+	if (frag->entries.init.present) {
+		int code;
+
+		cfm_init_block_fill(block, block_at, container_at, length, name);
+		atomic_fetch_add(&f->in_routine, 1);
+		code = cfm_init_error(host->call(host->ctx, frag->entries.init.address, block_at));
+		atomic_fetch_sub(&f->in_routine, 1);
+		if (code != 0) {
+			/* out of the table and the lock let go before the hook, as on the close path */
+			f->count--;
+			pthread_mutex_unlock(&f->lock);
+			if (f->released != NULL)
+				f->released(f->hook_ctx, frag);
+			free_connection(c);
+			return (int16_t)code;
+		}
+	}
+done:
+	*connection = c;
+	*main_address = c->fragment->entries.main.present ? c->fragment->entries.main.address : 0;
+out:
+	pthread_mutex_unlock(&f->lock);
+	return result;
+}
+
+int16_t cfm_close_connection(struct cfm_fragments *f, struct cfm_connection *connection)
+{
+	const struct cfm_host *host = f->resolve.host;
+	int16_t result = CFM_FRAG_CONNECTION;
+	struct cfm_connection *gone = NULL;
+	size_t i;
+
+	pthread_mutex_lock(&f->lock);
+	for (i = 0; i < f->count; i++) {
+		struct cfm_connection *c = f->connections[i];
+
+		if (c != connection)
+			continue;
+		result = CFM_FRAG_OK;
+		if (c->fragment != NULL && --c->uses == 0) {
+			gone = c;
+			memmove(f->connections + i, f->connections + i + 1, (f->count - i - 1) * sizeof *f->connections);
+			f->count--;
+		}
+		break;
+	}
+	pthread_mutex_unlock(&f->lock);
+	if (gone == NULL)
+		return result;
+	/* out of the table, so nobody finds it; the termination routine and the hook still see its fragment */
+	if (gone->term != 0) {
+		atomic_fetch_add(&f->in_routine, 1);
+		host->call(host->ctx, gone->term, 0);
+		atomic_fetch_sub(&f->in_routine, 1);
+	}
+	if (f->released != NULL)
+		f->released(f->hook_ctx, gone->fragment);
+	cfm_fragment_free(gone->fragment);
+	free(gone->fragment);
+	for (size_t j = 0; j < gone->symbol_count; j++)
+		free(gone->symbols[j].name);
+	free(gone->symbols);
+	free(gone->library);
+	free(gone);
+	return result;
+}
+
+/* The process quits (RT 1-36, 1-37): the connections prepared from containers are released oldest first, each with its termination routine
+   whatever its use count (each pass drops one use, and the connection goes with its last). The table's own libraries have no fragment and no term, and stay. */
+void cfm_fragments_release_all(struct cfm_fragments *f)
+{
+	for (;;) {
+		struct cfm_connection *oldest = NULL;
+		size_t i;
+
+		pthread_mutex_lock(&f->lock);
+		for (i = 0; i < f->count && oldest == NULL; i++)
+			if (f->connections[i]->fragment != NULL)
+				oldest = f->connections[i];
+		pthread_mutex_unlock(&f->lock);
+		if (oldest == NULL)
+			return;
+		cfm_close_connection(f, oldest);
+	}
 }

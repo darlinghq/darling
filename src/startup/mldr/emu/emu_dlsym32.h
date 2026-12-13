@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "emu_bridge.h"
+#include "emu_host_call.h"
 
 #ifndef DARLING_EMU_DLSYM_SYSCALL_BASE
 #define DARLING_EMU_DLSYM_SYSCALL_BASE 0x44420000U
@@ -17,9 +18,7 @@
 extern "C" {
 #endif
 
-#define EMU_DLSYM32_MAX_ARGS 32U
-
-struct emu_aapcs64_ret { uint64_t x0; uint64_t d0_bits; };
+#define EMU_DLSYM32_MAX_ARGS EMU_HOST_CALL_MAX_ARGS
 
 struct emu_dlsym32_sig {
 	const char* name;
@@ -33,22 +32,6 @@ typedef int (*emu_dlsym32_thunk_fn)(struct emu_i386_state* st, void* host_target
 
 typedef uint32_t (*emu_dlsym32_wrap_fn_t)(void* host_sym, const char* sym_name, const char* sig);
 
-struct emu_aapcs64_ret emu_aapcs64_invoke(const void* fn, const uint64_t gp_regs[8], const uint64_t fp_regs[8],
-	const uint64_t* stack_args, size_t n_stack);
-// The same call under the SysV x86_64 convention, which has 6 integer argument registers (gp_regs[6] and [7] are
-// not used) and returns %rax and %xmm0 in x0 and d0_bits.
-struct emu_aapcs64_ret emu_sysv64_invoke(const void* fn, const uint64_t gp_regs[8], const uint64_t fp_regs[8],
-	const uint64_t* stack_args, size_t n_stack);
-
-// The host's calling convention for the marshaller: how many integer and floating-point arguments go in registers.
-#if defined(__x86_64__)
-#define emu_host_invoke emu_sysv64_invoke
-#define EMU_HOST_GP_ARG_REGS 6U
-#else
-#define emu_host_invoke emu_aapcs64_invoke
-#define EMU_HOST_GP_ARG_REGS 8U
-#endif
-#define EMU_HOST_FP_ARG_REGS 8U
 const char* emu_dlsym32_lookup_sig(const char* name);
 const char* emu_dlsym32_gl_lookup_sig(const char* name);
 struct emu_dlsym32_thunk;

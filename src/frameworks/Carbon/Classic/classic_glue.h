@@ -7,6 +7,7 @@
 #ifndef CLASSIC_GLUE_H
 #define CLASSIC_GLUE_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -92,6 +93,8 @@ void classic_alias_sync(void);                       /* copies each window recor
 struct classic_alias_ops {
 	void (*set_window_kind)(void *window, int16_t kind);
 	void (*set_ref_con)(void *window, int32_t ref_con);
+	/* the application stored a BitMap into the portBits of the storage (baseAddr, rowBytes, bounds as top, left, bottom, right) */
+	bool (*set_port_bits)(void *window, uint32_t base, uint16_t row_bytes, const int16_t *bounds);
 };
 void classic_alias_set_ops(const struct classic_alias_ops *ops);
 void classic_alias_before(void);                     /* before a trap: applies what the application wrote into a storage since the last copy */
@@ -205,6 +208,9 @@ struct classic_glue {
 	   (sel_bytes of them, popped by the trap with its arguments); selector is compared under sel_mask. */
 	uint8_t sel_loc, sel_bytes;
 	uint32_t sel_mask, selector;
+	/* 1 when the call does not draw and does not read or write the pixels of the screen or of a port (trap-status.tsv screen=none): the classic
+	   screen's block is not compared with the program's writes before it, nor accepted after it, which each cost a pass over the whole screen. */
+	uint8_t screen_free;
 };
 
 /* Generated: the entries, ended by an all-zero row, and their count. */

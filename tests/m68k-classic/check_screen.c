@@ -27,6 +27,8 @@ static int16_t begun_width, begun_height, begun_scale;
 static char begun_title[64];
 static uint8_t begun_pattern[8];
 static int32_t begin_result;
+static int sized;
+static int16_t sized_width, sized_height;
 
 static void set_pref(const char *key, enum kind kind, int number, const char *text)
 {
@@ -42,6 +44,7 @@ static void reset(void)
 	nprefs = 0;
 	have_size_m1 = have_size_0 = have_bndl = 0;
 	begun = 0;
+	sized = 0;
 	begin_result = 0;
 	memset(begun_title, 0, sizeof begun_title);
 }
@@ -122,6 +125,14 @@ static int32_t f_screen_begin(int16_t width, int16_t height, int16_t scale, cons
 	return begin_result;
 }
 
+static int32_t f_display_size(int16_t width, int16_t height)
+{
+	sized++;
+	sized_width = width;
+	sized_height = height;
+	return 0;
+}
+
 static cfm_routine find(void *ctx, const char *name)
 {
 	static const struct { const char *name; void *fn; } table[] = {
@@ -131,7 +142,7 @@ static cfm_routine find(void *ctx, const char *name)
 		{ "CFNumberGetValue", (void *)f_number_value }, { "CFStringGetTypeID", (void *)f_string_type },
 		{ "CFStringGetCString", (void *)f_string_text }, { "CFRelease", (void *)f_release },
 		{ "Get1Resource", (void *)f_get1_resource }, { "Get1IndResource", (void *)f_get1_ind_resource },
-		{ "GetHandleSize", (void *)f_handle_size }, { "_HIClassicScreenBegin", (void *)f_screen_begin },
+		{ "GetHandleSize", (void *)f_handle_size }, { "_HIClassicScreenBegin", (void *)f_screen_begin }, { "_HIClassicDisplaySetSize", (void *)f_display_size },
 	};
 	size_t i;
 
@@ -272,6 +283,81 @@ int main(void)
 	reset();
 	begin_result = -50;
 	CHECK("a screen that cannot be made: not started", choose() == 0 && begun == 1);
+
+	/* the size of the screen of an application with windows of the window system: 640x480 unless a setting says otherwise */
+	reset();
+	size_resource(size_0, &have_size_0, 0x4000);
+	CHECK("windows of the window system: not started, the screen is 640x480", choose() == 0 && begun == 0 && sized == 1
+		&& sized_width == 640 && sized_height == 480);
+	reset();
+	size_resource(size_0, &have_size_0, 0x4000);
+	set_pref(CLASSIC_SCREEN_SIZE_KEY, K_STRING, 0, "800x600");
+	CHECK("ClassicScreenSize 800x600 is the windowed screen", choose() == 0 && sized == 1 && sized_width == 800 && sized_height == 600);
+	reset();
+	size_resource(size_0, &have_size_0, 0x4000);
+	set_pref(CLASSIC_SCREEN_SIZE_KEY, K_STRING, 0, "display");
+	CHECK("ClassicScreenSize display: the host display's size", choose() == 0 && sized == 0);
+	reset();
+	size_resource(size_0, &have_size_0, 0x4000);
+	set_pref(CLASSIC_SCREEN_SIZE_KEY, K_STRING, 0, "tiny");
+	CHECK("a size that is not one is 640x480 in the windowed mode", choose() == 0 && sized == 1 && sized_width == 640 && sized_height == 480);
+	reset();
+	size_resource(size_0, &have_size_0, 0x4000);
+	memcpy(bndl, "TEST", 4);
+	have_bndl = 1;
+	set_pref(CLASSIC_SCREEN_SIZE_KEY, K_STRING, 0, "800x600");
+	set_pref("ClassicScreenSize.TEST", K_STRING, 0, "1024x768");
+	CHECK("ClassicScreenSize.<creator> beats ClassicScreenSize", choose() == 0 && sized == 1 && sized_width == 1024 && sized_height == 768);
+	reset();
+	size_resource(size_0, &have_size_0, 0x4000);
+	memcpy(bndl, "TEST", 4);
+	have_bndl = 1;
+	set_pref(CLASSIC_SCREEN_SIZE_KEY, K_STRING, 0, "800x600");
+	set_pref("ClassicScreenSize.TEST", K_STRING, 0, "display");
+	CHECK("ClassicScreenSize.<creator> display beats a size", choose() == 0 && sized == 0);
+	reset();
+	size_resource(size_0, &have_size_0, 0x4000);
+	memcpy(bndl, "TEST", 4);
+	have_bndl = 1;
+	set_pref(CLASSIC_SCREEN_SIZE_KEY, K_STRING, 0, "800x600");
+	set_pref("ClassicScreenSize.TEST", K_STRING, 0, "tiny");
+	CHECK("an invalid ClassicScreenSize.<creator> is ignored", choose() == 0 && sized == 1 && sized_width == 800 && sized_height == 600);
+	reset();
+	size_resource(size_0, &have_size_0, 0x4000);
+	memcpy(bndl, "TEST", 4);
+	have_bndl = 1;
+	set_pref("ClassicScreenSize.OTHR", K_STRING, 0, "1024x768");
+	CHECK("another application's size does not count", choose() == 0 && sized == 1 && sized_width == 640 && sized_height == 480);
+	reset();
+	memcpy(bndl, "TEST", 4);
+	have_bndl = 1;
+	set_pref(CLASSIC_SCREEN_SIZE_KEY, K_STRING, 0, "800x600");
+	set_pref("ClassicScreenSize.TEST", K_STRING, 0, "640x480");
+	CHECK("ClassicScreenSize.<creator> on the classic screen", choose() == 1 && sized == 0 && begun_width == 640 && begun_height == 480);
+	reset();
+	memcpy(bndl, "TEST", 4);
+	have_bndl = 1;
+	set_pref(CLASSIC_SCREEN_SCALE_KEY, K_NUMBER, 3, NULL);
+	set_pref("ClassicScreenScale.TEST", K_NUMBER, 1, NULL);
+	CHECK("ClassicScreenScale.<creator> beats ClassicScreenScale", choose() == 1 && begun_scale == 1);
+	reset();
+	memcpy(bndl, "TEST", 4);
+	have_bndl = 1;
+	set_pref(CLASSIC_SCREEN_SCALE_KEY, K_NUMBER, 3, NULL);
+	set_pref("ClassicScreenScale.TEST", K_NUMBER, 9, NULL);
+	CHECK("an invalid ClassicScreenScale.<creator> is ignored", choose() == 1 && begun_scale == 3);
+	have_bndl = 0;
+
+	/* the decision helpers */
+	CHECK("pick: the application's size first", classic_screen_pick_size("640x480", "800x600", 0, &w, &h) == 1 && w == 640 && h == 480);
+	CHECK("pick: then the global one", classic_screen_pick_size(NULL, "800x600", 0, &w, &h) == 1 && w == 800 && h == 600);
+	CHECK("pick: an invalid one is passed over", classic_screen_pick_size("1x1", "800x600", 1, &w, &h) == 1 && w == 800 && h == 600);
+	CHECK("pick: display", classic_screen_pick_size("display", "800x600", 1, &w, &h) == 1 && w == 0 && h == 0);
+	CHECK("pick: the windowed default", classic_screen_pick_size(NULL, NULL, 0, &w, &h) == 0 && w == 640 && h == 480);
+	CHECK("pick: the classic screen default", classic_screen_pick_size(NULL, NULL, 1, &w, &h) == 0 && w == 512 && h == 342);
+	CHECK("pick scale: the application's first", classic_screen_pick_scale(1, 4) == 1);
+	CHECK("pick scale: then the global one", classic_screen_pick_scale(0, 4) == 4);
+	CHECK("pick scale: the default", classic_screen_pick_scale(0, 0) == 2 && classic_screen_pick_scale(5, -1) == 2);
 
 	/* low memory: the menu bar height and the desk pattern of the classic screen */
 	reset();

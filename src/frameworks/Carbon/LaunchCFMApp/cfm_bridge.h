@@ -64,6 +64,8 @@ struct cfm_bridge_routine {
 	const char *library;  /* the CFM library name that the import names, matched exactly */
 	const char *name;
 	cfm_bridge_fn fn;
+	/* A routine with no fn is one of the exported classic traps (cfm_trap_export.h): data is its entry, and cfm_bridge_call runs it. */
+	const void *data;
 };
 
 /* Runs routine as above, and then stores Darling's current port in the application's thePort, if InitGraf has said

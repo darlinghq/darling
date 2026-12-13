@@ -169,12 +169,19 @@ static void followPort(CGContextRef context, struct QDPort *port, short oldLeft,
 // x, y runs up with the port's lower left corner at y = -(local y of the top). The port is flushed when the context is
 // given back with QDEndCGContext().
 OSStatus QDBeginCGContext(CGrafPtr inPort, CGContextRef *outContext) {
+	return QDBeginCGContextIn(inPort, outContext, NULL);
+}
+
+// QDBeginCGContext for a caller that draws only in `area` of the port (in the port's coordinates; NULL: anywhere in it): what the
+// program wrote into the screen's memory is applied to that part first
+OSStatus QDBeginCGContextIn(CGrafPtr inPort, CGContextRef *outContext, const Rect *area) {
 	if (outContext == NULL)
 		return paramErr;
 	*outContext = NULL;
 	if (inPort == NULL || !QDPortIsLive(PORT_FROM(inPort)))
 		return paramErr;
 	struct QDPort *port = PORT_FROM(inPort);
+	QDPortTakeScreenWrites(port, area);
 	// The 8-bit gray ports have no Quartz context: Quartz draws 0 as black, these ports have it white. The window ports that have
 	// a color table are given one over a copy in 32 bits (see IndexedShadow).
 	struct IndexedShadow shadow = { 0 };

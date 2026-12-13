@@ -172,6 +172,15 @@ static uint32_t run_rewritten(void)
 	return cpu.gpr[3];
 }
 
+static int warm_rewritten(uint32_t expected)
+{
+	// Dolphin's JIT interprets the first three entries after a block is invalidated.
+	int ok = 1;
+	for (int entry = 0; entry < 4; entry++)
+		ok &= run_rewritten() == expected;
+	return ok;
+}
+
 // a thread that never ran guest code, as mldr's reports of mappings can come from
 static void* invalidate_main(void* range)
 {
@@ -342,7 +351,7 @@ int main(void)
 		return 1;
 	}
 	rewrite(rewritten, 1);
-	check(run_rewritten() == 1, "the code of a read-only page runs");
+	check(warm_rewritten(1), "the code of a read-only page runs");
 	rewrite(rewritten, 2);
 	if (translates)
 		check(run_rewritten() == 1, "translated code of a read-only page stays until it is invalidated");
@@ -350,7 +359,7 @@ int main(void)
 	check(run_rewritten() == 2, "the rewritten code runs after darling_ppc_invalidate");
 	rewrite(rewritten, 3);
 	invalidate_on_other_thread(REWRITTEN, 4096);
-	check(run_rewritten() == 3, "a thread that never ran guest code can invalidate for the others");
+	check(warm_rewritten(3), "a thread that never ran guest code can invalidate for the others");
 	rewrite(rewritten, 4);
 	invalidate_on_other_thread((uint64_t) 1 << 32 | REWRITTEN, 4096);
 	invalidate_on_other_thread(REWRITTEN, 0);
@@ -374,7 +383,7 @@ int main(void)
 	darling_ppc_protect(REWRITTEN, 4096, PROT_READ | PROT_WRITE | PROT_EXEC);
 	darling_ppc_invalidate(REWRITTEN, 4096);
 	put(rewritten, (const uint32_t[]) { LI(3, 5), LI(0, 252), SC1 }, 3);
-	check(run_rewritten() == 5, "remapped code at the same address runs");
+	check(warm_rewritten(5), "remapped code at the same address runs");
 	put(rewritten, (const uint32_t[]) { LI(3, 6), LI(0, 252), SC1 }, 3);
 	check(run_rewritten() == 6, "writable page runs verified without invalidation");
 

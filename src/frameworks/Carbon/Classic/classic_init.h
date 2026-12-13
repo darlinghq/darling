@@ -22,10 +22,15 @@ void classic_init_bind(struct classic_grafport *gp, uint32_t a5, uint8_t *lowmem
 /* InitGraf also makes the screen what classic QuickDraw knows: a 1-bit BitMap (GUESS S1 in GUESS.tsv). */
 void classic_InitGraf(void *the_port_address);
 void classic_InitFonts(void);
+/* SetDepth; the low-memory globals ScrnBase and ScreenRow follow the main device's pixel map */
+int16_t classic_SetDepth(void *device, int16_t depth, int16_t which_flags, int16_t flags);
 void classic_InitWindows(void);
 void classic_InitMenus(void);
 /* SetFontLock(lockFlag): keeps the font resources in memory; Darling does not purge them, so the call has nothing to do (Imaging With
    QuickDraw, Fonts: SetFontLock) */
 void classic_SetFontLock(uint8_t lock);
+/* DebugStr(message): hands a message to the debugger. There is none in Darling's classic environment, and a Macintosh without a debugger
+   installed ignores the call, so it returns at once (GUESS C80) */
+void classic_DebugStr(const uint8_t *message);
 
 #endif

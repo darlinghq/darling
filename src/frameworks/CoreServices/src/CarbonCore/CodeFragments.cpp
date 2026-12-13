@@ -19,6 +19,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <CarbonCore/CodeFragments.h>
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/Files.h>
+#include <stdlib.h>
 
 #if defined(__ppc__)
 // The PowerPC slice follows the Mac OS X 10.5 contract (Mac OS Runtime Architectures, chapter 3, "Calling the Code
@@ -52,6 +54,83 @@ OSErr FindSymbol(CFragConnectionID connID, ConstStr255Param symName, Ptr* symAdd
 		*symAddr = static_cast<Ptr>(address);
 	return err;
 }
+
+OSErr GetMemFragment(void* memAddr, UInt32 length, ConstStr63Param fragName, CFragLoadOptions options, CFragConnectionID* connID,
+	Ptr* mainAddr, Str255 errMessage)
+{
+	void* connection;
+	void* main;
+	OSErr err = __cfm_get_mem_fragment(memAddr, length, fragName, options, &connection, &main, errMessage);
+
+	if (connID)
+		*connID = static_cast<CFragConnectionID>(connection);
+	if (mainAddr)
+		*mainAddr = err == noErr && main ? static_cast<Ptr>(main) : reinterpret_cast<Ptr>(kUnresolvedCFragSymbolAddress);
+	return err;
+}
+
+// The container is read from the data fork (length bytes from offset, or to the end of the file for kCFragGoesToEOF) and prepared like a
+// container in memory; the loader keeps its own copy, so the buffer is released again.
+OSErr GetDiskFragment(const FSSpec* fileSpec, UInt32 offset, UInt32 length, ConstStr63Param fragName, CFragLoadOptions options,
+	CFragConnectionID* connID, Ptr* mainAddr, Str255 errMessage)
+{
+	FSRef ref;
+	FSIORefNum fork;
+	SInt64 size = 0;
+	OSErr err;
+
+	if (connID)
+		*connID = nullptr;
+	if (mainAddr)
+		*mainAddr = reinterpret_cast<Ptr>(kUnresolvedCFragSymbolAddress);
+	if (errMessage)
+		errMessage[0] = 0;
+	if (!fileSpec)
+		return paramErr;
+	if ((err = FSpMakeFSRef(fileSpec, &ref)) != noErr)
+		return err;
+	if ((err = FSOpenFork(&ref, 0, nullptr, fsRdPerm, &fork)) != noErr)
+		return err;
+	if ((err = FSGetForkSize(fork, &size)) != noErr || offset > size) {
+		FSCloseFork(fork);
+		return err != noErr ? err : eofErr;
+	}
+	if (length == kCFragGoesToEOF)
+		length = static_cast<UInt32>(size - offset);
+	else if (static_cast<SInt64>(offset) + length > size) {
+		FSCloseFork(fork);
+		return eofErr;
+	}
+	void* buffer = length ? malloc(length) : nullptr;
+	ByteCount got = 0;
+
+	if (!buffer) {
+		FSCloseFork(fork);
+		return length ? memFullErr : paramErr;
+	}
+	err = FSReadFork(fork, fsFromStart, offset, length, buffer, &got);
+	FSCloseFork(fork);
+	if (err == noErr || err == eofErr) {
+		if (got != length)
+			err = eofErr;
+		else
+			err = GetMemFragment(buffer, length, fragName, options, connID, mainAddr, errMessage);
+	}
+	free(buffer);
+	return err;
+}
+
+OSErr CloseConnection(CFragConnectionID* connID)
+{
+	OSErr err;
+
+	if (!connID)
+		return paramErr;
+	err = __cfm_close_connection(*connID);
+	if (err == noErr)
+		*connID = nullptr;
+	return err;
+}
 #elif !__LP64__
 // QUIRK: GetSharedLibrary and FindSymbol answer unimpErr for any library and connection, with the
 // error message string left empty and the connection ID, main address and symbol outputs not touched
@@ -71,6 +150,37 @@ OSErr GetSharedLibrary(ConstStr63Param libName, CFragArchitecture archType, CFra
 }
 
 OSErr FindSymbol(CFragConnectionID connID, ConstStr255Param symName, Ptr* symAddr, CFragSymbolClass* symClass)
+{
+	return unimpErr;
+}
+
+// The i386 slice has no PEF loader: like GetSharedLibrary and FindSymbol, the three calls answer unimpErr (inference from those two; the
+// new calls were not observed on macOS).
+OSErr GetMemFragment(void* memAddr, UInt32 length, ConstStr63Param fragName, CFragLoadOptions options, CFragConnectionID* connID,
+	Ptr* mainAddr, Str255 errMessage)
+{
+	if (errMessage)
+		errMessage[0] = 0;
+	if (connID)
+		*connID = nullptr;
+	if (mainAddr)
+		*mainAddr = nullptr;
+	return unimpErr;
+}
+
+OSErr GetDiskFragment(const struct FSSpec* fileSpec, UInt32 offset, UInt32 length, ConstStr63Param fragName, CFragLoadOptions options,
+	CFragConnectionID* connID, Ptr* mainAddr, Str255 errMessage)
+{
+	if (errMessage)
+		errMessage[0] = 0;
+	if (connID)
+		*connID = nullptr;
+	if (mainAddr)
+		*mainAddr = nullptr;
+	return unimpErr;
+}
+
+OSErr CloseConnection(CFragConnectionID* connID)
 {
 	return unimpErr;
 }
