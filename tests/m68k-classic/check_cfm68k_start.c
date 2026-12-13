@@ -324,6 +324,128 @@ static void hand_coded(const char *gen, const char *prebuilt)
 	teardown(&s);
 }
 
+/* The quit (task C5-4a): the application's term routine runs once on every way the application ends except a crash and a quit during init. Each case
+   is a child (ExitToShell ends the process), and its exit handler writes what the cells hold. The routines are hand-coded: the term adds 1 to cell 3. */
+#define CELL_TERMS 3
+#define EXIT_TO_SHELL 0xA9F4
+#define ADDQ_1_ABS 0x52B9
+#define RTS 0x4E75
+#define JMP_ABS 0x4EF9
+static int child_returned;
+
+static void quit_report(void)
+{
+	char line[64];
+	int n = snprintf(line, sizeof line, "T=%u R=%d\n", rd32(&child, CELL(&child, CELL_TERMS)), child_returned);
+
+	if (write(child_fd, line, (size_t)n) < 0)
+		_exit(99);
+}
+
+static void install(struct sc *s, const uint16_t *init, size_t ni, const uint16_t *main_, size_t nm, const uint16_t *term, size_t nt)
+{
+	uint32_t a5 = s->e.img.a5, vec = s->e.img.world.address + s->e.img.world.length - 0x40, code = APP(s), k;
+	const uint16_t *w[3] = { init, main_, term };
+	size_t n[3] = { ni, nm, nt };
+
+	for (k = 0; k < 3; k++) {
+		for (size_t i = 0; i < n[k]; i++)
+			wr16(s, code + 0x40 * k + 2 * (uint32_t)i, w[k][i]);
+		wr32(s, vec + 8 * k, code + 0x40 * k);
+		wr32(s, vec + 8 * k + 4, a5);
+	}
+	wr32(s, CELL(s, CELL_TERMS), 0);
+	s->app.fragment.entries.init.present = 1;
+	s->app.fragment.entries.init.address = vec;
+	s->app.fragment.entries.main.address = vec + 8;
+	s->app.fragment.entries.term.present = 1;
+	s->app.fragment.entries.term.address = vec + 16;
+}
+
+/* Runs the three routines in a child; *terms is the count of the term routine's runs, *returned 1 if classic_run returned, the result is the exit status */
+static int quit_case(const char *gen, const char *prebuilt, const uint16_t *init, size_t ni, const uint16_t *main_, size_t nm,
+	const uint16_t *term, size_t nt, unsigned *terms, int *returned)
+{
+	char out[256] = "";
+	int fds[2], status = 0;
+	unsigned r = 0;
+	const char *p;
+	ssize_t n;
+	size_t len = 0;
+	pid_t pid;
+
+	*terms = 99;
+	*returned = -1;
+	if (pipe(fds) != 0)
+		return -1;
+	fflush(stdout);
+	pid = fork();
+	if (pid == 0) {
+		struct classic_host h = { &child.e.host, real_map, real_warn };
+		FILE *f;
+		int rc;
+
+		close(fds[0]);
+		child_fd = fds[1];
+		if (!setup(&child, gen, prebuilt, "rseg1_noimports.bin"))
+			_exit(98);
+		install(&child, init, ni, main_, nm, term, nt);
+		f = fopen("/dev/null", "w");
+		atexit(quit_report);
+		rc = classic_run(&child.l, &h, "app", f);
+		child_returned = 1;
+		quit_report();
+		_exit(rc);
+	}
+	close(fds[1]);
+	while ((n = read(fds[0], out + len, sizeof out - 1 - len)) > 0)
+		len += (size_t)n;
+	close(fds[0]);
+	waitpid(pid, &status, 0);
+	out[len] = 0;
+	p = strstr(out, "T=");
+	if (p && sscanf(p, "T=%u R=%u", terms, &r) == 2)
+		*returned = (int)r;
+	return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+static void quit_paths(const char *gen, const char *prebuilt)
+{
+	const uint16_t ok_init[] = { 0x7000, RTS };  /* MOVEQ #0,D0 */
+	const uint16_t main0[] = { 0x7000, RTS };
+	const uint16_t exit_[] = { EXIT_TO_SHELL };
+	const uint16_t crash[] = { JMP_ABS, 0, 0 };
+	const uint16_t term[] = { ADDQ_1_ABS, 0, 0, RTS };
+	const uint16_t term_exit[] = { ADDQ_1_ABS, 0, 0, EXIT_TO_SHELL };
+	uint16_t tm[sizeof term / 2], te[sizeof term_exit / 2];
+	unsigned terms;
+	int returned, st;
+
+	/* the term's counter cell address is the child's own; the same in every child, so it is known here from a dry setup */
+	static struct sc s;
+	uint32_t cell;
+
+	if (!setup(&s, gen, prebuilt, "rseg1_noimports.bin"))
+		return;
+	cell = CELL(&s, CELL_TERMS);
+	teardown(&s);
+	memcpy(tm, term, sizeof tm);
+	memcpy(te, term_exit, sizeof te);
+	tm[1] = te[1] = HI(cell);
+	tm[2] = te[2] = LO(cell);
+
+	st = quit_case(gen, prebuilt, ok_init, 2, main0, 2, tm, 4, &terms, &returned);
+	CHECK("main returns: classic_run returns, status 0, and the term ran once", st == 0 && returned == 1 && terms == 1);
+	st = quit_case(gen, prebuilt, ok_init, 2, exit_, 1, tm, 4, &terms, &returned);
+	CHECK("ExitToShell in main: the process exits with 0 and the term ran once", st == 0 && returned == 0 && terms == 1);
+	st = quit_case(gen, prebuilt, exit_, 1, main0, 2, tm, 4, &terms, &returned);
+	CHECK("ExitToShell during init: exit 0 and no term ran, none being registered yet", st == 0 && returned == 0 && terms == 0);
+	st = quit_case(gen, prebuilt, ok_init, 2, main0, 2, te, 4, &terms, &returned);
+	CHECK("a term that calls ExitToShell: it ran once, not again", st == 0 && returned == 0 && terms == 1);
+	st = quit_case(gen, prebuilt, ok_init, 2, crash, 3, tm, 4, &terms, &returned);
+	CHECK("a crash in main exits with CLASSIC_EXIT_FAILURE and runs no term", st == CLASSIC_EXIT_FAILURE && returned == 0 && terms == 0);
+}
+
 /* The whole container, with CallUniversalProc and NewGestalt: main's nine checks all hold and it returns 0x1FF (one bit each: _BitXor; the jump table
    to segment 2 and back; the vector twice; the callback through CallUniversalProc with A5 cleared and its own A5; the selector function's A5, NewGestalt
    and Gestalt). The run returns, so it is in this process; the status is the low 8 bits of main's D0. */
@@ -382,6 +504,7 @@ int main(int argc, char **argv)
 	}
 	fixture_runs(argv[1], argv[2]);
 	hand_coded(argv[1], argv[2]);
+	quit_paths(argv[1], argv[2]);
 	full_container(argv[1], argv[2]);
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;

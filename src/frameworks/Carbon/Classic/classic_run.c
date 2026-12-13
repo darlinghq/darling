@@ -70,6 +70,7 @@ struct run {
 	struct classic_cfm68k_adapter cfm_adapter;
 	struct classic_cfm cfm;
 	int cfm_ready;
+	int quit_started;       /* the application's term routine has been called (or is being): a quit inside it runs nothing again */
 };
 
 static uint32_t engine_model(enum classic_model m)
@@ -659,6 +660,8 @@ static int guest_read(void *ctx, uint32_t addr, unsigned size, uint32_t *value)
 	return 1;
 }
 
+static void quit_exit(struct run *r, int status);
+
 /* Runs the 68k routine at proc, which the Toolbox called through a procedure pointer the application gave, on the engine again
    (m68k_run takes another register block for a nested run): the registers of the trap that is being served are the starting point, the
    parameters are laid out as the procInfo says (Pascal: result space first, then the parameters left to right; C: right to left as
@@ -749,9 +752,9 @@ static const char *call_routine_on(struct run *r, struct tstate *t, uint32_t pro
 	t->regs = saved_regs;
 	t->regs_at = saved_at;
 	if (st == PUMP_EXIT)
-		exit(0);  /* ExitToShell ends the process, from inside a routine called back as from the application itself */
+		quit_exit(r, 0);  /* ExitToShell ends the process, from inside a routine called back as from the application itself */
 	if (st != PUMP_RETURN)
-		exit(CLASSIC_EXIT_FAILURE);  /* already reported */
+		exit(CLASSIC_EXIT_FAILURE);  /* already reported: a crash runs no clean-up (RT 9-8 ties it to ExitToShell, GUESS C107) */
 	for (k = 0; k < nbufs; k++)
 		if (!bufs[k].read_only)
 			memcpy(bufs[k].host, cg_host(env, copies[k]), bufs[k].size);
@@ -918,6 +921,23 @@ static uint32_t app_call(void *ctx, uint32_t tvect, uint32_t arg)
 		: call_vector(ctx, tvect, CFM_MAIN_PROC_INFO, 0, "the application's main routine");
 }
 
+/* The application's quit (RT 9-8 step 5: the clean-up that ExitToShell performs): its term routine runs once, if its init succeeded (it is
+   registered only then, so a quit during init runs none, GUESS C107). A quit inside the term routine finds it started and runs nothing again. */
+static void run_app_term(struct run *r)
+{
+	if (r->l->app_term == 0 || r->quit_started)
+		return;
+	r->quit_started = 1;
+	call_vector(r, r->l->app_term, CFM_TERM_PROC_INFO, 0, "the application's termination routine");
+}
+
+/* The end of the process by ExitToShell: the quit, then exit. The one place that ends the process for a quit, so that no path skips the term. */
+static void quit_exit(struct run *r, int status)
+{
+	run_app_term(r);
+	exit(status);
+}
+
 static void app_at_exit(void *ctx, uint32_t tvect)
 {
 	((struct run *)ctx)->l->app_term = tvect;
@@ -940,6 +960,7 @@ static int run_cfm_app(struct run *r)
 		return CLASSIC_EXIT_FAILURE;
 	}
 	r->l->main_result = result;
+	run_app_term(r);
 	if (result != 0)
 		fprintf(r->err, "LaunchCFMApp: %s: main returned 0x%08x\n", r->path, result);
 	return (int)(result & 0xFFu);
