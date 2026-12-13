@@ -68,6 +68,9 @@ jobs:
         sudo apt-get update && sudo apt-get install devscripts equivs debhelper ccache
         sudo mk-build-deps -i -r -t "apt-get --no-install-recommends -y" debian/control
 
+    - name: Check host wrapper package dependencies
+      run: tools/debian/test-elf-wrapper-deps
+
     # see https://github.com/actions/virtual-environments/issues/2606#issuecomment-772683150
     - name: Free up space
       run: |
