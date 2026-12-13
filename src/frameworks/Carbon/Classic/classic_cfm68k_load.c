@@ -28,10 +28,12 @@ static int adapter_open_library(void *ctx, const char *path)
 	return 1;
 }
 
+/* The names of the import table are found, so that the resolver goes on to m68k_stub, which gives each its stub; the address stays unused */
 static int adapter_lookup(void *ctx, const char *path, const char *name, uint32_t *address)
 {
-	(void)ctx; (void)path; (void)name; (void)address;
-	return 0;
+	(void)ctx; (void)path;
+	*address = 0;
+	return classic_mm_import_find("InterfaceLib", name) >= 0;
 }
 
 static int adapter_alloc_tvect(void *ctx, uint8_t **host, uint32_t *address)
@@ -50,7 +52,7 @@ static int adapter_alloc_tvect(void *ctx, uint8_t **host, uint32_t *address)
 	return 1;
 }
 
-/* The three Mixed Mode routines are served by the run loop through the image's import stubs; every other import has no stub yet */
+/* The routines of the import table are served by the run loop through the image's import stubs; every other import has no stub yet */
 static enum cfm_m68k_stub_status adapter_m68k_stub(void *ctx, const char *library, const char *symbol, uint32_t target,
 	const struct cfm_bridge_routine *routine, uint32_t *stub)
 {

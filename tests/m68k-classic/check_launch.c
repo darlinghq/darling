@@ -380,8 +380,8 @@ static void check_cfm68k_launch(void)
 	classic_launch_free(&l);
 	tmp_write("cfm68k_app.rsrc", fork, cfm68k_fork(fork, "rseg1.bin"), side);
 	new_host(&h);
-	CHECK("a CFM-68K application whose import has no stub is refused naming it (the other 68k import stubs are task C5)",
-		run_main(path, &h) == 1 && said("NewGestalt") && !said("CallUniversalProc") && !said("prepared (A5"));
+	CHECK("a CFM-68K application whose imports are CallUniversalProc and NewGestalt prepares: both have import stubs (C5-1)",
+		run_main(path, &h) == 1 && said("CFM-68K application prepared (A5 0x") && !said("NewGestalt") && !said("CallUniversalProc"));
 	setenv(CLASSIC_MODEL_ENV, "68000", 1);
 	tmp_write("cfm68k_app.rsrc", fork, cfm68k_fork(fork, "rseg1_noimports.bin"), side);
 	new_host(&h);

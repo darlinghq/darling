@@ -137,10 +137,11 @@ enum classic_mm_status classic_mm_collect_args(cfm_rd_read read, void *ctx, uint
 	return CLASSIC_MM_OK;
 }
 
-static const char *const import_names[CLASSIC_MM_IMPORT_COUNT] = {
-	[CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR] = "NewRoutineDescriptor",
-	[CLASSIC_MM_DISPOSE_ROUTINE_DESCRIPTOR] = "DisposeRoutineDescriptor",
-	[CLASSIC_MM_CALL_UNIVERSAL_PROC] = "CallUniversalProc",
+static const struct { const char *library, *symbol; } imports[CLASSIC_MM_IMPORT_COUNT] = {
+	[CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR] = { "InterfaceLib", "NewRoutineDescriptor" },
+	[CLASSIC_MM_DISPOSE_ROUTINE_DESCRIPTOR] = { "InterfaceLib", "DisposeRoutineDescriptor" },
+	[CLASSIC_MM_CALL_UNIVERSAL_PROC] = { "InterfaceLib", "CallUniversalProc" },
+	[CLASSIC_MM_NEW_GESTALT] = { "InterfaceLib", "NewGestalt" },
 };
 
 /* The procedure information of the two Pascal ones (Figure 2-6): a result of 4 bytes (code 3 at bit 4), then 2 bits for each parameter from bit
@@ -151,17 +152,15 @@ enum { PROC_INFO_NEW = 0x30 | 3 << 6 | 3 << 8 | 1 << 10, PROC_INFO_DISPOSE = 3 <
 
 const char *classic_mm_import_name(enum classic_mm_import which)
 {
-	return which < CLASSIC_MM_IMPORT_COUNT ? import_names[which] : "";
+	return which < CLASSIC_MM_IMPORT_COUNT ? imports[which].symbol : "";
 }
 
 int classic_mm_import_find(const char *library, const char *symbol)
 {
 	int i;
 
-	if (strcmp(library, "InterfaceLib") != 0)
-		return -1;
 	for (i = 0; i < CLASSIC_MM_IMPORT_COUNT; i++)
-		if (strcmp(symbol, import_names[i]) == 0)
+		if (strcmp(library, imports[i].library) == 0 && strcmp(symbol, imports[i].symbol) == 0)
 			return i;
 	return -1;
 }

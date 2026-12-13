@@ -439,10 +439,13 @@ static void check_imports(void)
 	uint32_t upp, upp2;
 	enum classic_mm_status st;
 
-	CHECK("the three imports are found by name in InterfaceLib only", classic_mm_import_find("InterfaceLib", "NewRoutineDescriptor") == CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR
+	CHECK("the four imports are found by name in InterfaceLib only", classic_mm_import_find("InterfaceLib", "NewRoutineDescriptor") == CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR
 		&& classic_mm_import_find("InterfaceLib", "DisposeRoutineDescriptor") == CLASSIC_MM_DISPOSE_ROUTINE_DESCRIPTOR
 		&& classic_mm_import_find("InterfaceLib", "CallUniversalProc") == CLASSIC_MM_CALL_UNIVERSAL_PROC
-		&& classic_mm_import_find("CarbonLib", "CallUniversalProc") == -1 && classic_mm_import_find("InterfaceLib", "NewGestalt") == -1);
+		&& classic_mm_import_find("InterfaceLib", "NewGestalt") == CLASSIC_MM_NEW_GESTALT
+		&& classic_mm_import_find("CarbonLib", "CallUniversalProc") == -1 && classic_mm_import_find("CarbonLib", "NewGestalt") == -1
+		&& classic_mm_import_find("InterfaceLib", "Gestalt") == -1
+		&& strcmp(classic_mm_import_name(CLASSIC_MM_NEW_GESTALT), "NewGestalt") == 0);
 
 	/* New: return address, then isa (a byte in the first byte of a 2-byte slot, the low byte stale), procInfo, proc, and the result space above them:
 	   the Pascal frame, the first parameter farthest */

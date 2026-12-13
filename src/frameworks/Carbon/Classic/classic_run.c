@@ -815,7 +815,7 @@ static int descriptor_alloc(void *ctx, uint32_t size, uint8_t **host, uint32_t *
 	return 1;
 }
 
-_Static_assert(CLASSIC_IMPORT_STUBS == CLASSIC_MM_IMPORT_COUNT, "an import stub for each Mixed Mode import");
+_Static_assert(CLASSIC_IMPORT_STUBS == CLASSIC_MM_IMPORT_COUNT, "an import stub for each import of the table");
 
 /* NewRoutineDescriptor, DisposeRoutineDescriptor and CallUniversalProc, which a CFM-68K program calls through the vectors of its imports
    (plan task C6-6): entered by a JSR, so the stack holds the return address and then the parameters. The result of the Pascal ones goes in
@@ -830,6 +830,10 @@ static int serve_mm_import(struct run *r, struct tstate *t, const struct classic
 	const char *why = NULL;
 	uint32_t sp = cg_a(regs, 7), result = 0;
 
+	if (st->index == CLASSIC_MM_NEW_GESTALT) {  /* its C frame is task C5-2b's */
+		fprintf(r->err, "LaunchCFMApp: %s: NewGestalt: not served yet (task C5-2b)\n", r->path);
+		return -2;
+	}
 	if ((status = classic_mm_import_args(guest_read, (void *)env, st->index, sp, &c)) != CLASSIC_MM_OK) {
 		fprintf(r->err, "LaunchCFMApp: %s: %s: %s\n", r->path, classic_mm_import_name(st->index), classic_mm_message(status));
 		return -2;
