@@ -486,6 +486,9 @@ static enum emu_ppc_next ppc_exception(struct emu_ppc_cpu* cpu, enum emu_ppc_exc
 	const char* what;
 	switch (kind) {
 	case EMU_PPC_EXCEPTION_PROGRAM:
+		// the POWER instructions of the 601 that the system carries out for the program (emu_ppc_power.c)
+		if ((cause & (EMU_PPC_CAUSE_ILLEGAL | EMU_PPC_CAUSE_PRIVILEGED)) && emu_ppc_emulate_power(cpu) == EMU_PPC_POWER_DONE)
+			return EMU_PPC_CONTINUE;
 		fault.exception = VECTOR_PROGRAM;
 		fault.dar = 0;
 		fault.addr = cpu->pc;
