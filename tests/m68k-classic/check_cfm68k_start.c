@@ -15,6 +15,7 @@
 #include <sys/wait.h>
 
 #include "classic_cfm68k_load.h"
+#include "classic_gestalt.h"
 #include "classic_engine_test.h"
 #include "classic_internal.h"
 #include "classic_launch.h"
@@ -126,14 +127,14 @@ static void teardown(struct sc *s)
 	current = NULL;
 }
 
-static int setup(struct sc *s, const char *gen, const char *prebuilt)
+static int setup(struct sc *s, const char *gen, const char *prebuilt, const char *rseg1)
 {
 	struct classic_host h = { &s->e.host, real_map, real_warn };
 	struct classic_options opt;
 
 	memset(s, 0, sizeof *s);
 	s->e.host.next = 0x00800000u;
-	app_fixture(&s->x, gen, prebuilt, BELOW_A5, BELOW_A5, 0, "rseg1_noimports.bin");
+	app_fixture(&s->x, gen, prebuilt, BELOW_A5, BELOW_A5, 0, rseg1);
 	opt = (struct classic_options){ .model = CLASSIC_MODEL_68030, .app_name = "CFM68K", .refnum = 2, .res = &s->x.seam };
 	if (classic_build_image(&h, &opt, &s->e.img, &s->err) != CLASSIC_OK) {
 		printf("FAIL: build: %s\n", s->err.message);
@@ -229,7 +230,7 @@ static void fixture_runs(const char *gen, const char *prebuilt)
 
 		close(fds[0]);
 		child_fd = fds[1];
-		if (!setup(&child, gen, prebuilt))
+		if (!setup(&child, gen, prebuilt, "rseg1_noimports.bin"))
 			_exit(98);
 		f = fdopen(fds[1], "w");
 		setvbuf(f, NULL, _IONBF, 0);
@@ -264,7 +265,7 @@ static void hand_coded(const char *gen, const char *prebuilt)
 	static struct sc s;
 	uint32_t a5, vec, code;
 
-	if (!setup(&s, gen, prebuilt))
+	if (!setup(&s, gen, prebuilt, "rseg1_noimports.bin"))
 		return;
 	a5 = s.e.img.a5;
 	vec = s.e.img.world.address + s.e.img.world.length - 0x40;  /* two vectors of the data section: code address, A5 */
@@ -289,6 +290,56 @@ static void hand_coded(const char *gen, const char *prebuilt)
 	teardown(&s);
 }
 
+/* The whole container, with CallUniversalProc and NewGestalt: main's nine checks all hold and it returns 0x1FF (one bit each: _BitXor; the jump table
+   to segment 2 and back; the vector twice; the callback through CallUniversalProc with A5 cleared and its own A5; the selector function's A5, NewGestalt
+   and Gestalt). The run returns, so it is in this process. */
+#define PASS_ALL 0x1FFu
+static void full_container(const char *gen, const char *prebuilt)
+{
+	static struct sc s;
+	char out[2048] = "";
+	int fds[2], status = 0;
+	unsigned run_status = 0, main_ = 0;
+	const char *p;
+	ssize_t n;
+	size_t len = 0;
+	pid_t pid;
+
+	if (pipe(fds) != 0)
+		return;
+	fflush(stdout);
+	pid = fork();
+	if (pid == 0) {
+		char line[64];
+		int rc, k;
+
+		close(fds[0]);
+		if (!setup(&s, gen, prebuilt, "rseg1.bin") || classic_gestalt_init(CLASSIC_KIND_CFM68K, CLASSIC_MODEL_68030) != CLASSIC_OK)
+			_exit(98);
+		rc = run(&s);
+		k = snprintf(line, sizeof line, "DONE status=%d main=%x\n", rc, s.l.main_result);
+		if (write(fds[1], line, (size_t)k) < 0 || (s.msglen > 0 && write(fds[1], s.msg, s.msglen) < 0))
+			_exit(99);
+		_exit(0);
+	}
+	close(fds[1]);
+	while ((n = read(fds[0], out + len, sizeof out - 1 - len)) > 0)
+		len += (size_t)n;
+	close(fds[0]);
+	waitpid(pid, &status, 0);
+	out[len] = 0;
+	p = strstr(out, "DONE ");
+	/* a run that ends the process before returning (ExitToShell's exit(0) in a nested call) writes no DONE line, so it cannot pass */
+	CHECK("the run returned to its caller, which reports it", WIFEXITED(status) && WEXITSTATUS(status) == 0 && p != NULL);
+	if (p)
+		sscanf(p, "DONE status=%u main=%x", &run_status, &main_);
+	CHECK("the run's status is 0", p != NULL && run_status == 0);
+	CHECK("main returned 0x1FF: every check of the fixture's main passed", p != NULL && main_ == PASS_ALL);
+	CHECK("and the run says nothing", strstr(out, "LaunchCFMApp") == NULL);
+	if (failures)
+		printf("  the child said: %s", out);
+}
+
 int main(int argc, char **argv)
 {
 	if (argc != 3) {
@@ -297,6 +348,7 @@ int main(int argc, char **argv)
 	}
 	fixture_runs(argv[1], argv[2]);
 	hand_coded(argv[1], argv[2]);
+	full_container(argv[1], argv[2]);
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;
 }
