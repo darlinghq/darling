@@ -43,6 +43,7 @@ CLASSIC_LATE(uint8_t, _QDPortSetBitMap, (void *port, char *baseAddr, int16_t row
 /* The classic screen (HIToolbox ClassicScreen.c) and the window ports' buffers (QDDrawing.c) */
 CLASSIC_LATE(uint8_t, _HIClassicScreenOn, (void), ())
 CLASSIC_LATE(uint8_t, _HIClassicScreenCheck, (void), ())
+CLASSIC_LATE(uint8_t, _HIClassicScreenRepaintChanged, (void), ())
 CLASSIC_LATE_VOID(_HIClassicScreenAcceptBlock, (void), ())
 CLASSIC_LATE(uint8_t, _QDFlushChangedPorts, (void), ())
 
@@ -70,6 +71,10 @@ void classic_screen_after(void)
 	if (screen_depth > 0)
 		screen_depth--;
 	if (screen_depth == 0 && _HIClassicScreenOn()) {
+		/* a call that changed the screen's depth (SetDepth) has the screen painted again now, not at the next call, where it would clear
+		   what the program wrote into the new screen in between */
+		if (_HIClassicScreenRepaintChanged())
+			screen_changed = 1;
 		if (_QDFlushChangedPorts())
 			screen_changed = 1;
 		_HIClassicScreenAcceptBlock();
