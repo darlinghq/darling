@@ -533,6 +533,10 @@ static Boolean gWindowPortsOnScreen;
 // the pixel size of the display are left as they are.
 extern CGError _CGSDisplaySetFramebufferDamageHandler(CGDirectDisplayID display,
 		void (*handler)(CGDirectDisplayID display, CGRect damage, const void *before, size_t beforeRowBytes));
+extern CGError _CGSDisplayCollectFramebufferDamage(CGDirectDisplayID display, CGRect area);
+
+// Whether what the program wrote is applied to the window ports (the handler is installed)
+static Boolean gScreenWritesTaken;
 
 static void screenWritesDamage(CGDirectDisplayID display, CGRect damage, const void *before, size_t beforeRowBytes) {
 	const char *screen = CGDisplayBaseAddress(display);
@@ -547,7 +551,22 @@ static void screenWritesDamage(CGDirectDisplayID display, CGRect damage, const v
 void _QDSetWindowPortsOnScreen(Boolean on) {
 	gWindowPortsOnScreen = on;
 	if (on)
-		_CGSDisplaySetFramebufferDamageHandler(CGMainDisplayID(), screenWritesDamage);
+		gScreenWritesTaken = _CGSDisplaySetFramebufferDamageHandler(CGMainDisplayID(), screenWritesDamage) == kCGErrorSuccess;
+}
+
+// What the program wrote into the screen's memory before this moment is applied to the window ports now, in the part of the port
+// that is about to be drawn into or read (`local`, in the port's coordinates; NULL: the whole port), instead of when the display next
+// shows it: the order of the writes and the drawing in time decides what is there, so a QuickDraw call that follows a write
+// replaces it and a write that follows the call replaces the drawing. Only the window ports that are on the screen have anything
+// to take; the cost follows the size of the part, and is nothing for a program that does not write to the screen's memory.
+void QDPortTakeScreenWrites(struct QDPort *p, const Rect *local) {
+	if (!gScreenWritesTaken || !gWindowPortsOnScreen || !p->isWindowPort || p->pixMapOverride || p->bitsRedirected)
+		return;
+	Rect area = local != NULL ? *local : p->portRect;
+	int dh = p->globalOrigin.h - p->portRect.left, dv = p->globalOrigin.v - p->portRect.top;
+	if (area.right <= area.left || area.bottom <= area.top)
+		return;
+	_CGSDisplayCollectFramebufferDamage(CGMainDisplayID(), CGRectMake(area.left + dh, area.top + dv, area.right - area.left, area.bottom - area.top));
 }
 
 // A program of Mac OS before Color QuickDraw, or one that makes its windows with NewWindow rather than NewCWindow, reads the port of

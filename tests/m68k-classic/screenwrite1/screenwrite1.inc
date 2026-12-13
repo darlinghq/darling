@@ -18,6 +18,10 @@
 	.set _SetPort, 0xA873
 	.set _PaintRect, 0xA8A2
 	.set _EraseRect, 0xA8A3
+	.set _FillRect, 0xA8A5
+	.set _MoveTo, 0xA893
+	.set _TextMode, 0xA889
+	.set _DrawString, 0xA884
 	.set _ShowWindow, 0xA915
 	.set _HideWindow, 0xA916
 	.set _TickCount, 0xA975
@@ -54,7 +58,7 @@
 
 | The result record, written big-endian to the file SWR1.result: the step word only.
 	.set R_MAGIC, 0			| 'SWR1'
-	.set R_STEP, 4			| word: 1 while a window that was never shown has drawn and the program waits, 2 once it showed that window and waits, 3 at the end
+	.set R_STEP, 4			| word: 1 while a window that was never shown has drawn and the program waits, 2 once it showed that window and waits, 3 after drawing in it, 4 to 6 after the ordered writes and drawing, 7 at the end
 	.set RECORD_SIZE, 8
 	.set RECORD_MAGIC, 0x53575231
 

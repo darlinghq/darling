@@ -9,7 +9,8 @@ MODE is x11 (the X server in $DISPLAY, with a window manager, xdotool and ImageM
 sway of $SWAYSOCK; the screen is read with grim). The fixture has two windows, the second in front of the first over part of it. In step 1 it has written a black bar of 80 x 40 pixels
 straight into the screen's memory, over both (a program that shares the screen: its windows are windows of the window system); the part over the
 window in front must show in it. In step 2 the window in front is hidden: the window behind must show the bar only where it was over it (a pixel belongs to the window that
-showed the place). In step 3 the program drew in the window behind with QuickDraw, which replaces the bar. The checks count the black pixels in the window's rectangle and are printed as
+showed the place). In step 3 the program drew in the window behind with QuickDraw, which replaces the bar. In steps 4 to 6 the order in time decides: it writes a bar and
+draws right after it (EraseRect, then DrawString) without an event call between, and the drawing is on top; then it draws a gray pattern and writes a bar over it, and the bar is on top. The checks count the black pixels in the window's rectangle and are printed as
 "OK ..." and "FAIL ..." lines, which check_result.py reads; the application writes SWR1.result while it waits (the step word). Needs python3 with PIL.
 """
 import io
@@ -28,6 +29,7 @@ import drive  # noqa: E402  the launcher's path, shared with the Standard File f
 BAR = 80 * 40  # pixels of the black bar: 22 columns over the window behind, 58 over the one in front
 BEHIND = 22 * 40  # of them over the window behind
 FRONT = BAR - BEHIND  # and over the one in front
+ORDER_BAR = 64 * 20  # pixels of the bars of the order checks
 
 
 def step_of(path):
@@ -141,7 +143,26 @@ def main():
             else:
                 n = black(image)
                 print(("OK" if n <= BEHIND * 0.1 else "FAIL") + " the window's own drawing replaces the bar (%d black pixels)" % n)
-        wait_step(result, 4, guest, 60)
+        # QuickDraw drawn into the window right after the program wrote into the screen's memory (no event call between): the drawing is the later
+        # of the two, so the half of the bar that it erased is white. In the other order (drawn first, written after) the whole area is black.
+        for step, ok, text in (
+                (4, lambda n: ORDER_BAR * 0.45 <= n <= ORDER_BAR * 0.55,
+                 "QuickDraw drawn right after a write to the screen's memory replaces it (the half of the bar that was erased is white, {n} black pixels, %d expected)" % (ORDER_BAR // 2)),
+                (5, lambda n: 600 <= n <= ORDER_BAR * 0.94,
+                 "a string drawn right after a write to the screen's memory has its box over the bar ({n} black pixels, a whole bar is %d)" % ORDER_BAR),
+                (6, lambda n: n >= ORDER_BAR * 0.97,
+                 "a write to the screen's memory after QuickDraw drew shows over it ({n} black pixels, %d expected)" % ORDER_BAR)):
+            if not wait_step(result, step, guest):
+                print("FAIL: the application never reached step %d" % step)
+                continue
+            time.sleep(4)
+            image = screen.shot("screenwrite1")
+            if image is None:
+                print("FAIL the document window is not up after step %d" % step)
+                continue
+            n = black(image)
+            print(("OK " if ok(n) else "FAIL ") + text.format(n=n))
+        wait_step(result, 7, guest, 60)
     finally:
         try:
             guest.wait(timeout=30)

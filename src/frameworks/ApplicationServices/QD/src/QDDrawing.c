@@ -478,6 +478,7 @@ static void fill_rect(struct QDPort *p, const Rect *r, const QDPattern *pat, sho
 	Rect area;
 	if (r == NULL || !SectRect(r, &p->pixMap.bounds, &area))
 		return;
+	QDPortTakeScreenWrites(p, &area);
 	if (fill_solid_rows(p, &area, pat, mode, fg, bg))
 		return;
 	for (int y = area.top; y < area.bottom; y++)
@@ -755,6 +756,11 @@ static void std_line(struct QDPort *p, short h, short v)
 		return;
 	}
 	if (QDStdDrawingHidden(p) || p->penSize.h <= 0 || p->penSize.v <= 0) return;
+	{
+		Rect box = { (short) ((y0 < y1 ? y0 : y1) - p->penSize.v), (short) ((x0 < x1 ? x0 : x1) - p->penSize.h),
+			(short) ((y0 < y1 ? y1 : y0) + 2 * p->penSize.v), (short) ((x0 < x1 ? x1 : x0) + 2 * p->penSize.h) };
+		QDPortTakeScreenWrites(p, &box);
+	}
 	draw_line(p, x0, y0, x1, y1);
 }
 
@@ -795,6 +801,12 @@ static void std_rgn(struct QDPort *p, int verb, RgnHandle rgn)
 	if (!rgn) return;
 	if (p->rgnDef) { if (verb == kVerbFrame) QDRgnDefRgn(p, rgn); return; }
 	if (QDStdDrawingHidden(p)) return;
+	if (*rgn != NULL) {
+		Rect box = (*rgn)->rgnBBox;
+
+		InsetRect(&box, (short) -p->penSize.h, (short) -p->penSize.v);
+		QDPortTakeScreenWrites(p, &box);
+	}
 	switch (verb) {
 		case kVerbFrame: {
 			// The outline of the region is drawn with the pen inside the region: what is left of the region when it is
@@ -882,6 +894,7 @@ void ScrollRect(const Rect *r, short dh, short dv, RgnHandle updateRgn)
 	if (!p || !r) return;
 	Rect area;
 	if (!SectRect(r, &p->pixMap.bounds, &area)) return;
+	QDPortTakeScreenWrites(p, &area);
 	Rect moved = area, source;
 	OffsetRect(&moved, dh, dv);
 	Boolean any = SectRect(&moved, &area, &moved);
@@ -955,6 +968,8 @@ void SetCPixel(short h, short v, const RGBColor *c)
 	struct QDPort *p = current();
 	if (!p || !c) return;
 	int shift;
+	Rect pixel = { v, h, (short) (v + 1), (short) (h + 1) };
+	QDPortTakeScreenWrites(p, &pixel);
 	uint8_t *a = pixel_at(p, h, v, &shift);
 	if (a && clipped_in(p, h, v)) store(p, a, shift, *c);
 }
@@ -1176,6 +1191,10 @@ static void copy_core(const BitMap *srcBits, const BitMap *dstBits, const Rect *
 	int sw = srcRect->right - srcRect->left, sh = srcRect->bottom - srcRect->top;
 	int dw = dstRect->right - dstRect->left, dh = dstRect->bottom - dstRect->top;
 	if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return;
+	if (QDPortFromPixMap(srcBits))
+		QDPortTakeScreenWrites(s, srcRect);
+	if (QDPortFromPixMap(dstBits))
+		QDPortTakeScreenWrites(d, dstRect);
 	int mw = maskBits ? maskRect->right - maskRect->left : 0, mh = maskBits ? maskRect->bottom - maskRect->top : 0;
 	if (maskBits && (mw <= 0 || mh <= 0)) return;
 	// The destination clip applies when copying into the current port.

@@ -82,9 +82,65 @@ main:
 	move.w #3,G_RECORD + R_STEP(a5)
 	bsr write_result
 	bsr wait
+	| screen memory written, then QuickDraw drawn over it at once (no event call between): the later call comes later in time, so it is
+	| what shows. A bar of 64 x 20 pixels (global rows 200 to 219) and the left half of it erased.
+	move.w #200,d6
+	moveq #19,d7
+	bsr screen_bar
+	pea rect_erase_half(pc)
+	.word _EraseRect
 	move.w #4,G_RECORD + R_STEP(a5)
 	bsr write_result
+	bsr wait
+	| the same with text: a bar (global rows 230 to 249), then a string drawn over it at once; the box of the text is its background color
+	pea rect_all(pc)
+	.word _EraseRect
+	move.w #230,d6
+	moveq #19,d7
+	bsr screen_bar
+	clr.w -(sp)			| srcCopy: the text has a background of its own
+	.word _TextMode
+	move.w #28,-(sp)
+	move.w #184,-(sp)
+	.word _MoveTo
+	pea string_text(pc)
+	.word _DrawString
+	move.w #5,G_RECORD + R_STEP(a5)
+	bsr write_result
+	bsr wait
+	| the other order: QuickDraw first (a gray pattern over 64 x 20 pixels at global rows 80 to 99), then the program writes a black bar over
+	| the same pixels: the write is the later, so the whole area is black
+	pea rect_all(pc)
+	.word _EraseRect
+	pea rect_gray(pc)
+	pea G_QD_GRAY(a5)
+	.word _FillRect
+	move.w #80,d6
+	moveq #19,d7
+	bsr screen_bar
+	move.w #6,G_RECORD + R_STEP(a5)
+	bsr write_result
+	bsr wait
+	move.w #7,G_RECORD + R_STEP(a5)
+	bsr write_result
 	.word _ExitToShell
+
+| writes black (0xFF) into the screen's memory: d7 + 1 rows from the global row d6, in each the bytes 8 to 15 (pixels 64 to 127)
+screen_bar:
+	move.l G_QD_SCREENBITS(a5),a0
+	moveq #0,d1
+	move.w G_QD_SCREENBITS + 4(a5),d1
+	move.l d1,d2
+	mulu.w d6,d2
+	add.l d2,a0
+	add.l #8,a0
+1:	move.l a0,a1
+	moveq #7,d0
+2:	move.b #0xFF,(a1)+
+	dbra d0,2b
+	add.l d1,a0
+	dbra d7,1b
+	rts
 
 | runs the event loop for about two seconds
 wait_short:
@@ -153,10 +209,15 @@ set_name:
 rect_doc:	.word 60, 40, 260, 300		| top, left, bottom, right (global)
 rect_front:	.word 100, 150, 220, 350
 rect_local:	.word 0, 0, 200, 260
+rect_all:	.word 0, 0, 200, 260
+rect_erase_half:	.word 140, 24, 160, 56	| local: the left half of the bar at global rows 200 to 219 (the window's top left is at 60, 40)
+rect_gray:	.word 20, 24, 40, 88
 title_doc:	.byte 12
 	.ascii "screenwrite1"
 title_front:	.byte 8
 	.ascii "frontwin"
+string_text:	.byte 6
+	.ascii "HELLOW"
 	.even
 result_name:	.byte 11
 	.ascii "SWR1.result"
