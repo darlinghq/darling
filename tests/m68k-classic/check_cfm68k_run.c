@@ -16,6 +16,7 @@
 #include "classic_cfm68k_load.h"
 #include "classic_engine_test.h"
 #include "classic_internal.h"
+#include "classic_mm.h"
 #include "classic_segload.h"
 #include "classic_trapaddr.h"
 #include "cfm68k_fixture_test.h"
@@ -57,7 +58,7 @@ static void teardown(struct sc *s)
 {
 	if (s->use_sl)
 		classic_segload_free(&s->sl);
-	cfm_fragment_free(&s->app.fragment);
+	classic_cfm68k_free(&s->app);
 	eng_release(s);
 	memset(s, 0, sizeof *s);
 }

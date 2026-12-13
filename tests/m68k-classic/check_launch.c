@@ -21,6 +21,7 @@
 #ifdef CFM68K_GEN_DIR
 #include "cfm68k_fixture_test.h"
 #include "classic_cfm68k_load.h"
+#include "classic_mm.h"
 #endif
 
 enum { HIGH_HINT = 0x40000000u, LOW_HINT = 0x00200000u, HINT_STEP = 0x01000000u, ARENA_BYTES = 0x40000u, MAX_BLOCKS = 64,
@@ -349,6 +350,7 @@ static void check_cfm68k_launch(void)
 	struct cfm_host h;
 	struct classic_launch l;
 	const uint8_t *vec;
+	uint32_t world;
 	unsigned calls = pef_calls;
 	FILE *f;
 
@@ -366,11 +368,20 @@ static void check_cfm68k_launch(void)
 	fclose(f);
 	vec = l.img.lowmem.host && l.cfm68k ? classic_image_at(&l.img, l.cfm68k->fragment.entries.main.address, 8) : NULL;
 	CHECK("its main vector is in the A5 world and holds the image's A5", vec != NULL && classic_get32(vec + 4) == l.img.a5);
+	world = l.cfm68k ? l.cfm68k->world_start : 0;
+	CHECK("its data section is registered for Mixed Mode while the launch is open", world != 0 && classic_mm_register_world(world, 1, l.img.a5) == 0);
+	classic_launch_free(&l);
+	CHECK("classic_launch_free unregistered the world", world != 0 && classic_mm_unregister_world(world) == 0);
+	new_host(&h);
+	f = tmpfile();
+	CHECK("and the application prepares again in the same process", classic_launch_prepare(&l, path, NULL, &h, f) == 0 && l.cfm68k
+		&& l.cfm68k->world_start != 0);
+	fclose(f);
 	classic_launch_free(&l);
 	tmp_write("cfm68k_app.rsrc", fork, cfm68k_fork(fork, "rseg1.bin"), side);
 	new_host(&h);
-	CHECK("a CFM-68K application that imports is refused naming its first import (the 68k import stubs are task C5)",
-		run_main(path, &h) == 1 && said("first import is \"CallUniversalProc\"") && !said("prepared (A5"));
+	CHECK("a CFM-68K application whose import has no stub is refused naming it (the other 68k import stubs are task C5)",
+		run_main(path, &h) == 1 && said("NewGestalt") && !said("CallUniversalProc") && !said("prepared (A5"));
 	setenv(CLASSIC_MODEL_ENV, "68000", 1);
 	tmp_write("cfm68k_app.rsrc", fork, cfm68k_fork(fork, "rseg1_noimports.bin"), side);
 	new_host(&h);

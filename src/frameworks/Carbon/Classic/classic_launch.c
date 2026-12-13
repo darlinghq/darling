@@ -288,7 +288,7 @@ void classic_launch_free(struct classic_launch *l)
 	if (l->mem.carbon)
 		classic_mem_install(NULL);
 	if (l->cfm68k)
-		cfm_fragment_free(&l->cfm68k->fragment);
+		classic_cfm68k_free(l->cfm68k);
 	free(l->cfm68k);
 	free(l->code);
 	classic_mem_free(&l->mem);

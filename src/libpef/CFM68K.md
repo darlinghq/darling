@@ -132,6 +132,7 @@ Registers (Table 5-2, RT 5-8 for D0 to A4, RT 5-9 for the rest):
 | The first instruction of a routine descriptor is an A-line instruction invoking Mixed Mode; Mixed Mode does the switch from the descriptor's data, then calls the CFM code's **transition vector** | RT 6-7, 6-8 (Figure 6-1) |
 | Constructing descriptors in classic code for CFM code you cannot change is allowed | RT 6-9 |
 | The routine record fields `procDescriptor` (offset from the start of the resource when `kProcDescriptorIsRelative` is set) and the flag `kFragmentNeedsPreparing` (set for CFM code that Mixed Mode must have prepared) are the only descriptor fields RT names; a fat resource holds one routine record per architecture; a CFM-68K plus classic 68k fat resource is allowed | RT 7-5, 7-6 |
+| The routine flags word (RoutineFlagsType): `kProcDescriptorIsAbsolute` = 0x00; `kProcDescriptorIsRelative` = 0x01 (the entry point address is relative to the beginning of the routine descriptor); `kFragmentNeedsPreparing` = 0x02; `kUseNativeISA` = 0x04; `kDontPassSelector` = 0x08 (not for 680x0 routines); `kRoutineIsDispatchedDefaultRoutine` = 0x10; only 5 of the 16 bits are defined | Inside Macintosh: PowerPC System Software, Mixed Mode Manager Reference, "Routine Flags" (https://developer.apple.com/library/archive/documentation/mac/PPCSoftware/PPCSoftware-24.html; public documentation, rung 3) |
 
 Switch frames (RT 6-15 to 6-17). Both are shown top (high address) to bottom.
 

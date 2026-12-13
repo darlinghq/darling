@@ -828,3 +828,4 @@ CountADBs	darling		fn=classic_CountADBs ptrs=none
 GetIndADB	darling		fn=classic_GetIndADB ptrs=none
 GetADBInfo	darling		fn=classic_GetADBInfo ptrs=none
 SetADBInfo	darling		fn=classic_SetADBInfo ptrs=none
+modeswitch	classic	Mixed Mode goMixedModeTrap 0xAAFE: a JSR to a descriptor (classic_run.c, plan task C6-4)

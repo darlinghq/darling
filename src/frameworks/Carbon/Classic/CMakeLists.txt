@@ -321,7 +321,7 @@ else()
 endif()
 
 # The host adapter that prepares a CFM-68K container over a classic image (plan task C3).
-add_library(classic_cfm68k_load STATIC classic_cfm68k_load.c)
+add_library(classic_cfm68k_load STATIC classic_cfm68k_load.c classic_mm.c)
 target_include_directories(classic_cfm68k_load PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CLASSIC_CFM_DIR})
 target_compile_options(classic_cfm68k_load PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 target_link_libraries(classic_cfm68k_load PUBLIC classic_image ${CLASSIC_CFM_LIB})
@@ -338,6 +338,13 @@ target_compile_definitions(test_classic_launch PRIVATE CLASSIC_M1_DIR="${CLASSIC
 target_include_directories(test_classic_launch PRIVATE ${CLASSIC_TESTS} ${CLASSIC_ROOT}/tests/ppc-cfm)
 target_link_libraries(test_classic_launch PRIVATE ${CLASSIC_CFM_LIB} classic_launch)
 add_test(NAME classic_launch COMMAND test_classic_launch)
+
+# Mixed Mode on the classic image (plan task C6): the RoutineDescriptor parser shared with the PowerPC side and the resolver of a UPP
+add_executable(test_classic_mm ${CLASSIC_TESTS}/check_mm.c classic_mm.c)
+target_compile_options(test_classic_mm PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_classic_mm PRIVATE ${CLASSIC_TESTS} ${CLASSIC_CFM_DIR} ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_classic_mm PRIVATE ${CLASSIC_CFM_LIB})
+add_test(NAME classic_mm COMMAND test_classic_mm)
 
 # The choice of the classic screen (classic_screen.h) on a fake of the host's routines
 add_executable(test_classic_screen ${CLASSIC_TESTS}/check_screen.c classic_screen.c)

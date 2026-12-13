@@ -2,6 +2,7 @@
 /* Copyright (C) 2026 Lubos Dolezel */
 #include "classic_run.h"
 
+#include <fcntl.h>
 #include <pthread.h>
 #include <stddef.h>
 #include <string.h>
@@ -15,6 +16,7 @@
 #include "classic_events.h"
 #include "classic_internal.h"
 #include "classic_fixconv.h"
+#include "classic_mm.h"
 #include "classic_strings.h"
 #include "classic_trapaddr.h"
 #include "emu_m68k.h"
@@ -58,6 +60,7 @@ struct run {
 	volatile int waiting;   /* threads that wait for the lock to run a routine */
 	pthread_key_t key;      /* a foreign thread's tstate */
 	struct tstate *free_states;
+	struct classic_mm_pool descriptors;  /* what NewRoutineDescriptor made, for a CFM-68K program */
 };
 
 static uint32_t engine_model(enum classic_model m)
@@ -276,6 +279,9 @@ static int serve_strings(struct run *r, struct tstate *t, const struct classic_s
 	return 1;
 }
 
+static int serve_modeswitch(struct run *r, struct tstate *t);
+static int serve_mm_import(struct run *r, struct tstate *t, const struct classic_stub *st);
+
 /* 1 when the stub was served, 0 when nothing serves it (reported by the caller), -1 for an exit, -2 for a failure already reported */
 static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 {
@@ -299,8 +305,12 @@ static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 	case CLASSIC_NATIVE_UNHANDLED:
 		break;
 	}
+	if (st->kind == CLASSIC_STUB_IMPORT)
+		return serve_mm_import(r, t, st);
 	if (st->kind != CLASSIC_STUB_TOOLBOX && st->kind != CLASSIC_STUB_OS)
 		return 0;
+	if (st->kind == CLASSIC_STUB_TOOLBOX && st->word == CFM_RD_TRAP_WORD)
+		return serve_modeswitch(r, t);
 	if (is_trapaddr(st))
 		return serve_trapaddr(r, t, st);
 	if (is_strings(st))
@@ -605,6 +615,36 @@ static uint32_t narrow(uint32_t v, unsigned size)
 	return size == 1 ? v & 0xFFu : size == 2 ? v & 0xFFFFu : v;
 }
 
+/* classic_mm's view of guest memory, as a read that fails on an unmapped address instead of faulting, so that a stray pointer is the
+   call's own error: the bytes go through a pipe, whose write fails with EFAULT on an unmapped source (Linux behaviour: POSIX does not specify it; the host is Linux, and a write of at most 4 bytes never blocks). Under the engine lock. */
+static int guest_read(void *ctx, uint32_t addr, unsigned size, uint32_t *value)
+{
+	static int fds[2] = { -1, -1 };
+	const struct classic_glue_env *env = ctx;
+	uint8_t b[4];
+	unsigned i;
+	uint32_t v = 0;
+	ssize_t n;
+
+	if (fds[0] < 0) {
+		if (pipe(fds) != 0)
+			return 0;
+		fcntl(fds[0], F_SETFD, FD_CLOEXEC);  /* a child process does not inherit it */
+		fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+	}
+	if (env->addr_mask)
+		addr &= env->addr_mask;  /* as cg_ptr does: a 24-bit program's pointer may carry Memory Manager flag bits in its high byte */
+	n = write(fds[1], cg_host(env, addr), size);
+	if (n > 0 && read(fds[0], b, (size_t)n) != n)
+		return 0;
+	if (n != (ssize_t)size)
+		return 0;  /* an unmapped byte: EFAULT, or a short write whose bytes were just drained */
+	for (i = 0; i < size; i++)
+		v = v << 8 | b[i];
+	*value = v;
+	return 1;
+}
+
 /* Runs the 68k routine at proc, which the Toolbox called through a procedure pointer the application gave, on the engine again
    (m68k_run takes another register block for a nested run): the registers of the trap that is being served are the starting point, the
    parameters are laid out as the procInfo says (Pascal: result space first, then the parameters left to right; C: right to left as
@@ -615,6 +655,9 @@ static const char *call_routine_on(struct run *r, struct tstate *t, uint32_t pro
 {
 	const struct classic_glue_env *env = &r->l->env;
 	struct cfm_procinfo info;
+	struct classic_mm_target target;
+	enum classic_mm_status mm_status;
+	unsigned convention;
 	struct m68k_regs *regs;
 	uint8_t *saved_regs = t->regs;
 	uint32_t saved_at = t->regs_at, sp, result_at = 0, words[CFM_MM_MAX_PARAMS] = { 0 }, copies[CFM_MM_MAX_PARAMS] = { 0 };
@@ -623,6 +666,11 @@ static const char *call_routine_on(struct run *r, struct tstate *t, uint32_t pro
 
 	if (cfm_procinfo_decode(proc_info, &info) != CFM_MM_OK)
 		return "the procedure information of the routine is not one that is served";
+	/* a universal procedure pointer is a classic pointer, or a descriptor of code or of a CFM-68K vector, whose routine takes the C convention
+	   whatever the caller's procInfo says (classic_mm.h) */
+	if ((mm_status = classic_mm_resolve(guest_read, (void *)env, env->addr_mask, proc, &target)) != CLASSIC_MM_OK)
+		return classic_mm_message(mm_status);
+	convention = target.cframe ? (unsigned)CFM_CONV_C : info.convention;
 	/* a thread that is not the engine's starts on a stack of its own, with the registers the engine's thread has now (the application's A5 world
 	   and the rest are the application's) */
 	if (t != &r->main && t->depth == 0) {
@@ -644,7 +692,7 @@ static const char *call_routine_on(struct run *r, struct tstate *t, uint32_t pro
 		memcpy(cg_host(env, sp), bufs[k].host, bufs[k].size);
 		words[bufs[k].arg] = copies[k] = sp;
 	}
-	switch (info.convention) {
+	switch (convention) {
 	case CFM_CONV_PASCAL:
 		if (info.result_size != 0) {
 			sp -= slot_of(info.result_size);
@@ -676,7 +724,9 @@ static const char *call_routine_on(struct run *r, struct tstate *t, uint32_t pro
 	sp -= 4;
 	classic_put32(cg_host(env, sp), classic_stub_address(&r->l->img, 0));
 	classic_put32((uint8_t *)&regs->a[7], sp);
-	classic_put32((uint8_t *)&regs->pc, proc);
+	classic_put32((uint8_t *)&regs->pc, target.pc);
+	if (target.cframe)
+		classic_put32((uint8_t *)&regs->a[1], target.a1);  /* RT 2-13: the callee's glue loads its own A5 from (A1); ours is left as the caller's */
 	t->regs = (uint8_t *)regs;
 	t->regs_at = t->nest[t->depth].regs_at;
 	t->depth++;
@@ -693,15 +743,105 @@ static const char *call_routine_on(struct run *r, struct tstate *t, uint32_t pro
 			memcpy(bufs[k].host, cg_host(env, copies[k]), bufs[k].size);
 	*result = 0;
 	if (info.result_size != 0) {
-		if (info.convention == CFM_CONV_PASCAL)
+		if (convention == CFM_CONV_PASCAL)
 			*result = get_sized(env, result_at, info.result_size == 1 ? 1 : info.result_size);
-		else if (info.convention == CFM_CONV_REGISTER)
+		else if (convention == CFM_CONV_REGISTER)
 			*result = narrow(classic_get32((const uint8_t *)(info.result_reg < 4 ? &regs->d[info.result_reg] : &regs->a[info.result_reg - 4])),
 				info.result_size);
 		else
 			*result = narrow(classic_get32((const uint8_t *)&regs->d[0]), info.result_size);
 	}
 	return NULL;
+}
+
+/* A JSR to a routine descriptor executes the descriptor's first word, the trap goMixedModeTrap 0xAAFE (RT 6-15 to 6-17), so the stub
+   sees, from sp up: the trap's return address (the descriptor + 2), the JSR's return address, then the caller's frame. The routine is
+   called as call_routine_on does for the Toolbox (a switch, not a jump to the vector), with the arguments read from the caller's frame by
+   the record's procInfo; then the frame is finished for the caller: a Pascal result goes in the caller's result space (a byte in the high
+   byte of its slot), a C result in D0, and the Pascal parameters, the JSR's return address and the trap's are popped (GUESS C88). */
+static int serve_modeswitch(struct run *r, struct tstate *t)
+{
+	const struct classic_glue_env *env = &r->l->env;
+	struct classic_regs *regs = (struct classic_regs *)t->regs;
+	struct classic_mm_target target;
+	struct classic_mm_args a;
+	enum classic_mm_status status;
+	const char *why;
+	uint32_t sp = cg_a(regs, 7), upp = classic_get32(cg_host(env, sp)) - 2, result = 0;
+
+	if ((status = classic_mm_resolve(guest_read, (void *)env, env->addr_mask, upp, &target)) != CLASSIC_MM_OK
+		|| (status = classic_mm_collect_args(guest_read, (void *)env, sp + 4, target.proc_info, &a)) != CLASSIC_MM_OK) {
+		fprintf(r->err, "LaunchCFMApp: %s: %s\n", r->path, classic_mm_message(status));
+		return -2;
+	}
+	if ((why = call_routine_on(r, t, upp, target.proc_info, a.args, NULL, 0, &result)) != NULL) {
+		fprintf(r->err, "LaunchCFMApp: %s: %s\n", r->path, why);
+		return -2;
+	}
+	if (a.result_size != 0) {
+		if (!a.pascal)
+			cg_set_d(regs, 0, result);
+		else if (a.result_size == 1)
+			put_sized(env, a.result_at, 2, (result & 0xFFu) << 8);
+		else
+			put_sized(env, a.result_at, a.result_size, result);
+	}
+	classic_put32((uint8_t *)&regs->pc, classic_get32(cg_host(env, sp + 4)));
+	cg_set_a(regs, 7, sp + 8 + a.pop);
+	return 1;
+}
+
+static int descriptor_alloc(void *ctx, uint32_t size, uint8_t **host, uint32_t *guest)
+{
+	struct run *r = ctx;
+	void *p = r->l->seam.new_ptr(r->l->seam.ctx, (int32_t)size, 1);
+
+	if (p == NULL)
+		return 0;
+	*host = p;
+	*guest = (uint32_t)(uintptr_t)p;  /* a guest address is a host address */
+	return 1;
+}
+
+_Static_assert(CLASSIC_IMPORT_STUBS == CLASSIC_MM_IMPORT_COUNT, "an import stub for each Mixed Mode import");
+
+/* NewRoutineDescriptor, DisposeRoutineDescriptor and CallUniversalProc, which a CFM-68K program calls through the vectors of its imports
+   (plan task C6-6): entered by a JSR, so the stack holds the return address and then the parameters. The result of the Pascal ones goes in
+   the caller's result space and the callee pops its parameters; CallUniversalProc leaves them to its caller and returns in D0 (GUESS C91). */
+static int serve_mm_import(struct run *r, struct tstate *t, const struct classic_stub *st)
+{
+	const struct classic_glue_env *env = &r->l->env;
+	struct classic_regs *regs = (struct classic_regs *)t->regs;
+	const struct classic_mm_mem mem = { r, descriptor_alloc };
+	struct classic_mm_import_call c;
+	enum classic_mm_status status;
+	const char *why = NULL;
+	uint32_t sp = cg_a(regs, 7), result = 0;
+
+	if ((status = classic_mm_import_args(guest_read, (void *)env, st->index, sp, &c)) != CLASSIC_MM_OK) {
+		fprintf(r->err, "LaunchCFMApp: %s: %s: %s\n", r->path, classic_mm_import_name(st->index), classic_mm_message(status));
+		return -2;
+	}
+	switch (st->index) {
+	case CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR:
+		if ((status = classic_mm_new_descriptor(&r->descriptors, &mem, c.a.args[0], c.a.args[1], c.a.args[2], &result)) == CLASSIC_MM_OK)
+			put_sized(env, c.a.result_at, 4, result);
+		else
+			why = classic_mm_message(status);
+		break;
+	case CLASSIC_MM_DISPOSE_ROUTINE_DESCRIPTOR:  /* nothing is freed: every descriptor lives to the end of the program, as on the PowerPC side (GUESS U2) */
+		break;
+	default:
+		why = call_routine_on(r, t, c.upp, c.proc_info, c.a.args, NULL, 0, &result);
+		cg_set_d(regs, 0, result);
+	}
+	if (why != NULL) {
+		fprintf(r->err, "LaunchCFMApp: %s: %s: %s\n", r->path, classic_mm_import_name(st->index), why);
+		return -2;
+	}
+	classic_put32((uint8_t *)&regs->pc, classic_get32(cg_host(env, sp)));
+	cg_set_a(regs, 7, sp + 4 + c.a.pop);
+	return 1;
 }
 
 /* The routine of a Toolbox function that a thread calls back: on the engine's thread (nested in the trap it is serving) or on another thread (a
@@ -799,5 +939,6 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	l->env.host_leave = NULL;
 	l->env.host_enter = NULL;
 	m68k_destroy(r.ctx);
+	classic_mm_pool_free(&r.descriptors);
 	return status;
 }
