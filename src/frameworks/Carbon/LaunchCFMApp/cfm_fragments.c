@@ -150,6 +150,7 @@ int16_t cfm_find_symbol(struct cfm_fragments *f, const struct cfm_connection *co
 	struct pef_import_symbol sym;
 	struct cfm_connection *c = NULL;
 	uint32_t found = 0;
+	uint8_t found_class = CFM_SYMBOL_TVECT;
 	int16_t result = CFM_FRAG_OK;
 	size_t i;
 
@@ -164,7 +165,7 @@ int16_t cfm_find_symbol(struct cfm_fragments *f, const struct cfm_connection *co
 	if (c == NULL)
 		result = CFM_FRAG_CONNECTION;
 	else if (c->fragment != NULL)
-		result = cfm_find_export(c->fragment, name, &found) ? CFM_FRAG_OK : CFM_FRAG_NO_SYMBOL;
+		result = cfm_find_symbol_export(c->fragment, name, &found, &found_class) ? CFM_FRAG_OK : CFM_FRAG_NO_SYMBOL;
 	else if (is_runtime_name(c, name))
 		result = CFM_FRAG_NO_SYMBOL;
 	else {
@@ -182,8 +183,50 @@ int16_t cfm_find_symbol(struct cfm_fragments *f, const struct cfm_connection *co
 	pthread_mutex_unlock(&f->lock);
 	if (result == CFM_FRAG_OK) {
 		*address = found;
-		*symbol_class = CFM_SYMBOL_TVECT;
+		*symbol_class = found_class;
 	}
+	return result;
+}
+
+/* the fragment behind a connection, under the table's lock; NULL (and the result) if it is not a fragment of the table */
+static const struct cfm_fragment *fragment_of(struct cfm_fragments *f, const struct cfm_connection *connection, int16_t *result)
+{
+	const struct cfm_fragment *frag = NULL;
+	size_t i;
+
+	*result = CFM_FRAG_CONNECTION;
+	for (i = 0; i < f->count; i++)
+		if (f->connections[i] == connection) {
+			*result = f->connections[i]->fragment != NULL ? CFM_FRAG_OK : CFM_FRAG_PARAM;
+			frag = f->connections[i]->fragment;
+		}
+	return frag;
+}
+
+int16_t cfm_count_symbols(struct cfm_fragments *f, const struct cfm_connection *connection, uint32_t *count)
+{
+	int16_t result;
+	const struct cfm_fragment *frag;
+
+	pthread_mutex_lock(&f->lock);
+	frag = fragment_of(f, connection, &result);
+	if (frag != NULL)
+		*count = cfm_export_count(frag);
+	pthread_mutex_unlock(&f->lock);
+	return result;
+}
+
+int16_t cfm_get_ind_symbol(struct cfm_fragments *f, const struct cfm_connection *connection, uint32_t index, char *name,
+	uint32_t *address, uint8_t *symbol_class)
+{
+	int16_t result;
+	const struct cfm_fragment *frag;
+
+	pthread_mutex_lock(&f->lock);
+	frag = fragment_of(f, connection, &result);
+	if (frag != NULL && (index >= cfm_export_count(frag) || !cfm_export_at(frag, index, name, address, symbol_class)))
+		result = CFM_FRAG_NO_SYMBOL;
+	pthread_mutex_unlock(&f->lock);
 	return result;
 }
 

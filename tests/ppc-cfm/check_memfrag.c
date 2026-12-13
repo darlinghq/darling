@@ -9,6 +9,7 @@
 #include <stdlib.h>
 
 #include "fixture.h"
+#include "fixture_m68k.h"
 
 #define LIBSYSTEM "/usr/lib/libSystem.B.dylib"
 #define CARBONCORE \
@@ -329,6 +330,69 @@ static void test_hooks(void)
 	fake_release(&fk);
 }
 
+static uint32_t read_guest32(const struct fake *f, uint32_t address)
+{
+	unsigned i;
+
+	for (i = 0; i < f->map_calls && i < FAKE_MAPS; i++)
+		if (address >= f->map_addr[i] && address + 4 <= f->map_addr[i] + f->map_len[i]) {
+			const uint8_t *p = f->mem[i] + (address - f->map_addr[i]);
+
+			return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+		}
+	return 0;
+}
+
+/* CountSymbols, GetIndSymbol and the class FindSymbol reports, on the byte-built CFM-68K library of fixture_m68k.h */
+static void test_symbols(void)
+{
+	struct fake fk;
+	struct cfm_host h;
+	struct cfm_fragments fr;
+	struct cfm_connection *c = NULL, *table_lib = NULL;
+	uint8_t file[FX68_MAX];
+	char name[CFM_EXPORT_NAME_MAX], seen[FX68_COUNT + 1][CFM_EXPORT_NAME_MAX];
+	uint32_t main_at = 0, count = 0, address, found_address;
+	uint8_t cls, found_cls;
+	unsigned i, j, data = 0, vectors = 0, agree = 1, distinct = 1;
+	size_t len = fx68_build(file, sizeof file, FX68_LIBRARY);
+
+	fake_init(&fk);
+	h = host_of(&fk);
+	h.runs_m68k = 1;
+	cfm_fragments_init(&fr, &h);
+	CHECK("a CFM-68K library is made", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "FixLib", CFM_LOAD_REFERENCE, &c, &main_at)
+		== CFM_FRAG_OK);
+	CHECK("CountSymbols counts the vectors and the data export", cfm_count_symbols(&fr, c, &count) == CFM_FRAG_OK
+		&& count == FX68_COUNT + 1);
+	for (i = 0; i < count && i < FX68_COUNT + 1; i++) {
+		address = found_address = 0; cls = found_cls = 0xEE;
+		agree = agree && cfm_get_ind_symbol(&fr, c, i, name, &address, &cls) == CFM_FRAG_OK
+			&& cfm_find_symbol(&fr, c, name, &found_address, &found_cls) == CFM_FRAG_OK && address == found_address
+			&& cls == found_cls && address != 0;
+		data += cls == PEF_SYMBOL_DATA;
+		vectors += cls == CFM_SYMBOL_TVECT;
+		strcpy(seen[i], name);
+		for (j = 0; j < i; j++)
+			distinct = distinct && strcmp(seen[j], name) != 0;
+	}
+	CHECK("every index 0 to count - 1 names a symbol that FindSymbol finds at the same address and class", agree && distinct);
+	CHECK("one is data and the rest are vectors", data == 1 && vectors == FX68_COUNT);
+	CHECK("magic_data is class 1, at the data the fixture stores its magic in", cfm_find_symbol(&fr, c, "magic_data", &address, &cls)
+		== CFM_FRAG_OK && cls == PEF_SYMBOL_DATA && read_guest32(&fk, address) == FX68_MAGIC);
+	CHECK("sub3 is a vector", cfm_find_symbol(&fr, c, "sub3", &address, &cls) == CFM_FRAG_OK && cls == CFM_SYMBOL_TVECT);
+	address = 0xDEADBEEFu; cls = 0xEE; strcpy(name, "untouched");
+	CHECK("the index count is past the end, and the outputs stay", cfm_get_ind_symbol(&fr, c, count, name, &address, &cls)
+		== CFM_FRAG_NO_SYMBOL && address == 0xDEADBEEFu && cls == 0xEE && strcmp(name, "untouched") == 0);
+	CHECK("a connection that is not in the table", cfm_count_symbols(&fr, NULL, &count) == CFM_FRAG_CONNECTION
+		&& cfm_get_ind_symbol(&fr, NULL, 0, name, &address, &cls) == CFM_FRAG_CONNECTION);
+	CHECK("a library of the table has no list", cfm_get_shared_library(&fr, "StdCLib", CFM_ARCH_M68K, CFM_LOAD_REFERENCE, &table_lib)
+		== CFM_FRAG_OK && cfm_count_symbols(&fr, table_lib, &count) == CFM_FRAG_PARAM
+		&& cfm_get_ind_symbol(&fr, table_lib, 0, name, &address, &cls) == CFM_FRAG_PARAM);
+	cfm_fragments_destroy(&fr);
+	fake_release(&fk);
+}
+
 static void test_failures(void)
 {
 	struct fake fk;
@@ -366,6 +430,7 @@ int main(void)
 	test_lifecycle();
 	test_counts();
 	test_hooks();
+	test_symbols();
 	test_failures();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;

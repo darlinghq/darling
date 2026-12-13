@@ -40,7 +40,8 @@ enum {
 	CFM_ARCH_ANY = 0x3F3F3F3F,
 };
 
-/* The class FindSymbol reports: a transition vector (the reference says kCodeSymbol is never returned on PowerPC) */
+/* The class FindSymbol reports: a transition vector (the reference says kCodeSymbol is never returned on PowerPC); a fragment's
+   data export is PEF_SYMBOL_DATA, 1 */
 enum { CFM_SYMBOL_TVECT = 2 };
 
 struct cfm_symbol_cache {
@@ -94,8 +95,17 @@ int16_t cfm_get_shared_library(struct cfm_fragments *f, const char *name, uint32
 /* FindSymbol: the guest address of a new or earlier transition vector for the symbol called name of the connection,
    with its class. A symbol of the library behind the connection that the resolver finds (a Mach-O export, a bridge
    routine) is reported as CFM_SYMBOL_TVECT, whatever it is in Mach-O (GUESS G2). The four names of cfm_stdclib.h
-   of StdCLib are CFM_FRAG_NO_SYMBOL (GUESS G3). On any result but CFM_FRAG_OK the outputs are not written. */
+   of StdCLib are CFM_FRAG_NO_SYMBOL (GUESS G3). A fragment's own export keeps its class: CFM_SYMBOL_TVECT, or
+   PEF_SYMBOL_DATA for data (an export of any other class is not found). On any result but CFM_FRAG_OK the outputs are not written. */
 int16_t cfm_find_symbol(struct cfm_fragments *f, const struct cfm_connection *connection, const char *name,
+	uint32_t *address, uint8_t *symbol_class);
+
+/* CountSymbols and GetIndSymbol of a fragment made by cfm_get_mem_fragment (a library of the table has no list: CFM_FRAG_PARAM).
+   The index is 0 to count - 1 (RT p. 3-7, GUESS C97 of the classic layer); name gets the symbol's name as a C string, at least
+   CFM_EXPORT_NAME_MAX bytes. A re-exported import is counted, and its index is CFM_FRAG_NO_SYMBOL, like an index past the count.
+   On any result but CFM_FRAG_OK the outputs are not written. */
+int16_t cfm_count_symbols(struct cfm_fragments *f, const struct cfm_connection *connection, uint32_t *count);
+int16_t cfm_get_ind_symbol(struct cfm_fragments *f, const struct cfm_connection *connection, uint32_t index, char *name,
 	uint32_t *address, uint8_t *symbol_class);
 
 /* GetMemFragment: the PEF container in the length bytes at memory is copied into guest memory of the host's, prepared by cfm_prepare_library

@@ -26,6 +26,16 @@ struct cfm_fragment {
    section's totalSize is not found. */
 int cfm_find_export(const struct cfm_fragment *f, const char *name, uint32_t *tvect);
 
+/* The symbols a fragment exports, as FindSymbol, CountSymbols and GetIndSymbol report them (Inside Macintosh: PowerPC System Software,
+   chapter 3): the guest address and the class (PEF_SYMBOL_CODE, _DATA or _TVECT; an export of another class is not found). The
+   re-exported imports are counted but have no address here, so cfm_export_at does not find them. */
+enum { CFM_EXPORT_NAME_MAX = 256 };  /* a Str255's bytes and the NUL */
+int cfm_find_symbol_export(const struct cfm_fragment *f, const char *name, uint32_t *address, uint8_t *symbol_class);
+uint32_t cfm_export_count(const struct cfm_fragment *f);
+/* Export number index (0 to cfm_export_count - 1, in the container's table order) with its name as a C string in name, which has
+   CFM_EXPORT_NAME_MAX bytes. Zero for a re-export or a name that is too long. */
+int cfm_export_at(const struct cfm_fragment *f, uint32_t index, char *name, uint32_t *address, uint8_t *symbol_class);
+
 void cfm_fragment_free(struct cfm_fragment *f);
 
 /* Takes the PEF file in file (len bytes, which must stay alive: the names the resolver keeps point into it)
