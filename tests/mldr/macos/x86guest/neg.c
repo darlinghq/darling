@@ -9,6 +9,9 @@ extern int munmap(void *addr, unsigned long len);
 extern int mprotect(void *addr, unsigned long len, int prot);
 extern int *__error(void);
 extern int getpid(void);
+extern int chdir(const char *path);
+extern int pipe(int *fds);
+extern char *getcwd(char *buf, unsigned long size);
 extern int ioctl(int fd, unsigned long cmd, ...);
 extern int dup(int fd);
 extern int openat(int fd, const char *path, int flags, ...);
@@ -129,7 +132,30 @@ int main(int argc, char **argv)
 		n += fcntl(e, 4, 4) == -1 && *__error() == 9;
 		n += fcntl(f, 4, 4) == -1 && *__error() == 9;
 		n += fcntl(g, 4, 4) == -1 && *__error() == 9;
-		fin("stdioflags: EBADF\n", n == 6 ? 9 : 41);
+		n += ioctl(1, 0x20006601) == -1 && *__error() == 9; /* FIOCLEX and FIONCLEX are F_SETFD: refused on stdio as well */
+		n += ioctl(1, 0x20006602) == -1 && *__error() == 9;
+		fin("stdioflags: EBADF\n", n == 8 ? 9 : 41);
+	}
+	if (is(m, "devfd")) { /* /dev/fd entries share the harness's stdio descriptions: refused by name, symlink, dot segment, cwd and directory fd */
+		int n = 0, d = open("/dev", 0);
+		n += open("/dev/stdout", 1) == -1 && *__error() == 13;
+		n += open("/dev/fd/1", 1) == -1 && *__error() == 13;
+		n += open("/dev/./fd/2", 1) == -1 && *__error() == 13;
+		n += argc > 2 && open(argv[2], 1) == -1 && *__error() == 13; /* argv[2]: a symlink to /dev/fd/1 */
+		n += d >= 3 && openat(d, "stdin", 0) == -1 && *__error() == 13;
+		n += chdir("/dev") == 0 && open("fd/0", 0) == -1 && *__error() == 13;
+		fin("devfd: EACCES\n", n == 6 ? 13 : 41);
+	}
+	if (is(m, "pipefail")) { /* no descriptor slot left: pipe fails with EMFILE, carry and errno intact, and writes nothing */
+		int p[2] = { -1, -1 };
+		for (int i = 0; i < 100000; i++) if (open("/dev/null", 0) == -1) break;
+		if (*__error() != 24) exit(40);
+		fin("pipefail: EMFILE\n", pipe(p) == -1 && *__error() == 24 && p[0] == -1 && p[1] == -1 ? 24 : 41);
+	}
+	if (is(m, "getcwdfit")) { /* a buffer of exactly the path's size ("/" and its NUL) is filled to its last byte and not beyond */
+		char b[4] = { 0x55, 0x55, 0x55, 0x55 };
+		if (chdir("/") != 0 || getcwd(b, 2) != b) exit(40);
+		fin("getcwdfit: ok\n", b[0] == '/' && b[1] == 0 && b[2] == 0x55 ? 0 : 41);
 	}
 	if (is(m, "setflstdio")) fin("setflstdio: EBADF\n", fcntl(1, 4, 4) == -1 ? *__error() : 41);
 	if (is(m, "stathole")) { /* the 144-byte struct ends in an unmapped 4K page: EFAULT and nothing written to the first page */

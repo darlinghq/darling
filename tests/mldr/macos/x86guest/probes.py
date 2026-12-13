@@ -131,6 +131,14 @@ M = _nums() + [
  ("harness: FIONBIO allowed on stdio", "host", " || (cmd == kFionbio && shares_stdio(fdarg(a0)))", ""),
  ("harness: F_SETFL allowed on stdio dups", "host", " || (cmd == F_SETFL && shares_stdio(fdarg(a0)))", ""),
  ("harness: only fd 0 to 2 count as stdio", "host", "return fd < 3 || (fd < sizeof g_stdio_dup && g_stdio_dup[fd]);", "return fd < 3;"),
+ ("harness: open of /dev/fd entries allowed", "host", "if (opens_dev_fd(path, AT_FDCWD)) {", "if (false) {"),
+ ("harness: openat of /dev/fd entries allowed", "host", "if (opens_dev_fd(path, dirfd)) {", "if (false) {"),
+ ("harness: /dev/fd symlinks not followed", "host", "const ssize_t n = depth < 8 ? readlink(full, link, sizeof link - 1) : -1;", "const ssize_t n = -1;"),
+ ("harness: relative symlink target taken from the cwd", "host", 'snprintf(tgt, sizeof tgt, "%.*s%s", dlen, full, link);', 'snprintf(tgt, sizeof tgt, "%s", link);'),
+ ("harness: directory fd not joined to the path", "host", 'snprintf(full, sizeof full, "%s/%s", dir, path);', 'snprintf(full, sizeof full, "%s", path);'),
+ ("harness: FIOCLEX allowed on stdio", "host", "cmd == kFioclex || cmd == kFionclex ? 0 : 7", "7"),
+ ("libsystem: pipe carry ignored", "asm", "\tpopq %rcx\n\tjc Lseterr\n", "\tpopq %rcx\n"),
+ ("libsystem: getcwd copies one byte too many", "asm", "\tcmpq %rcx, %rdx\n\tjb 3b\n", "\tcmpq %rcx, %rdx\n\tjbe 3b\n"),
  ("harness: dependency check accepts any name", "host", '|| !g_libsystem) die("no mapping', '&& 0) die("no mapping'),
 ]
 

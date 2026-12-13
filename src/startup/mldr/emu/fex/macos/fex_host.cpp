@@ -194,6 +194,26 @@ struct SysResult {
 // fd 0 to 2, or a guest fd duplicated from one: its file description is the harness's own stdio.
 bool shares_stdio(uint64_t fd) { return fd < 3 || (fd < sizeof g_stdio_dup && g_stdio_dup[fd]); }
 
+// True if `path` (relative to dirfd, or the cwd) names an entry of /dev/fd, directly or through symlinks: opening one shares a stdio description.
+bool opens_dev_fd(const char* path, int dirfd, int depth = 0) {
+  char full[2048], dir[PATH_MAX], res[PATH_MAX], link[1024], tgt[2048];
+  if (path[0] != '/' && dirfd != AT_FDCWD) {
+    if (fcntl(dirfd, F_GETPATH, dir) != 0) return false;
+    snprintf(full, sizeof full, "%s/%s", dir, path);
+  } else {
+    snprintf(full, sizeof full, "%s", path);
+  }
+  const char* slash = strrchr(full, '/');
+  const int dlen = slash ? static_cast<int>(slash - full) + 1 : 0; // the directory part, with its slash
+  snprintf(dir, sizeof dir, "%.*s", dlen ? dlen : 1, dlen ? full : ".");
+  if (realpath(dir, res) && strcmp(res, "/dev/fd") == 0) return true;
+  const ssize_t n = depth < 8 ? readlink(full, link, sizeof link - 1) : -1;
+  if (n <= 0) return false;
+  link[n] = 0;
+  if (link[0] == '/') snprintf(tgt, sizeof tgt, "%s", link); else snprintf(tgt, sizeof tgt, "%.*s%s", dlen, full, link);
+  return opens_dev_fd(tgt, AT_FDCWD, depth + 1);
+}
+
 // Records a new host fd as the guest's; the fd is closed and EMFILE returned when the table has no slot for it.
 int own_fd(int hfd, uint64_t* ret) {
   if (static_cast<size_t>(hfd) >= sizeof g_fds) {
@@ -301,6 +321,10 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
   case kSysOpen: {
     char path[1024];
     if ((err = guest_path(a0, path, sizeof path))) break;
+    if (opens_dev_fd(path, AT_FDCWD)) { // a /dev/fd entry shares one of the harness's own descriptions
+      err = EACCES;
+      break;
+    }
     fd = open(path, static_cast<int>(a1), static_cast<mode_t>(a2));
     if (fd < 0) err = errno; else err = own_fd(fd, &ret);
     break;
@@ -327,6 +351,10 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
     int dirfd = AT_FDCWD; // Darwin's AT_FDCWD is -2; an absolute path ignores the directory fd
     if (path[0] != '/' && static_cast<int32_t>(a0) != AT_FDCWD && (dirfd = host_fd(fdarg(a0), 0)) < 0) {
       err = EBADF;
+      break;
+    }
+    if (opens_dev_fd(path, dirfd)) {
+      err = EACCES;
       break;
     }
     fd = openat(dirfd, path, static_cast<int>(a2), static_cast<mode_t>(a3));
@@ -439,7 +467,8 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
   case kSysIoctl: {
     // Only the plain fd controls below; the number encodes direction and argument size (IOC_VOID, IOC_OUT, IOC_IN).
     const uint32_t cmd = static_cast<uint32_t>(a1);
-    if ((fd = host_fd(fdarg(a0), 7)) < 0 || (cmd == kFionbio && shares_stdio(fdarg(a0)))) { // FIONBIO sets O_NONBLOCK on the description
+    // FIONBIO sets O_NONBLOCK on the description; FIOCLEX and FIONCLEX are F_SETFD, refused on stdio too
+    if ((fd = host_fd(fdarg(a0), cmd == kFioclex || cmd == kFionclex ? 0 : 7)) < 0 || (cmd == kFionbio && shares_stdio(fdarg(a0)))) {
       err = EBADF;
       break;
     }
