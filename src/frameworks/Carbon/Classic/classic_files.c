@@ -4,8 +4,12 @@
    slots that the old-style and HFS records share. */
 #include "classic_files.h"
 
+#include <errno.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #include "classic_be.h"
 #include "classic_glue.h"
@@ -19,6 +23,7 @@ enum {
 	PB_KILL_IO_CODE = 1,                                    /* cscKillIO: what PBKillIO does to a video driver */
 	PB_IODIRID = 48,                                        /* ioDirID of the HFS records; ioFlNum of the old file record, ioWDDirID */
 	PB_IOWDPROCID = 28, PB_IOWDINDEX = 26, PB_IOWDVREFNUM = 32,
+	PB_IOVFNDRINFO = 90,                                    /* ioVFndrInfo of HVolumeParam: the volume's Finder information, 32 bytes */
 	PB_VOLSLOTS_FIRST = 24, PB_VOLSLOTS_END = 52,           /* the fields PBHGetVol writes beyond the name and the volume */
 	ROOT_DIR_ID = 2,                                        /* fsRtDirID */
 	FSSPEC_SIZE = 70,
@@ -193,8 +198,64 @@ HFS_STYLE(PBSetCatInfoSync, PBSetCatInfoSync)
 HFS_STYLE(PBDirCreateSync, PBDirCreateSync)
 HFS_STYLE(PBCatMoveSync, PBCatMoveSync)
 
-int16_t classic_PBGetVInfoSync(void *pb) { return volume_style(PBGetVInfoSync, pb, 1); }
-int16_t classic_PBHGetVInfoSync(void *pb) { return volume_style(PBHGetVInfoSync, pb, 1); }
+/* The System Folder of a classic program. The first word of a volume's Finder information is the directory ID of the volume's blessed folder, the
+   System Folder that a program keeps its preferences in and puts its extensions in, which it may write to. Darling's File Manager answers with the
+   blessed folder of the system, /System/Library/CoreServices (as on macOS), which a user cannot write to. The classic programs have a System Folder
+   of their own that is the user's, as the Classic environment of Mac OS X gave them a Mac OS 9 System Folder that was not part of /System: a
+   directory of the user's home, with the folders that Mac OS keeps in a System Folder. It is made when first asked for. The ID is that of the
+   directory in Darling's File Manager (a catalog lookup of its path). Zero when the folder cannot be made. */
+#define CLASSIC_SYSTEM_FOLDER "Library/Classic/System Folder"
+
+static int32_t classic_system_folder_id(void)
+{
+	static int32_t id;
+	static int done;
+	static const char *const subfolders[] = { "Preferences", "Extensions", "Control Panels", "Fonts", "Startup Items", "Apple Menu Items" };
+	const char *home = getenv("HOME");
+	char path[1024], sub[1100];
+	uint8_t pb[128], name[256];
+	size_t i, len;
+
+	if (done)
+		return id;
+	done = 1;
+	if (home == NULL || home[0] != '/')
+		return 0;
+	snprintf(path, sizeof path, "%s/Library", home);
+	mkdir(path, 0755);
+	snprintf(path, sizeof path, "%s/Library/Classic", home);
+	mkdir(path, 0755);
+	snprintf(path, sizeof path, "%s/%s", home, CLASSIC_SYSTEM_FOLDER);
+	if (mkdir(path, 0755) != 0 && errno != EEXIST)
+		return 0;
+	for (i = 0; i < sizeof subfolders / sizeof subfolders[0]; i++) {
+		snprintf(sub, sizeof sub, "%s/%s", path, subfolders[i]);
+		mkdir(sub, 0755);
+	}
+	len = strlen(path);
+	if (len > 255)
+		return 0;
+	name[0] = (uint8_t)len;
+	memcpy(name + 1, path, len);
+	memset(pb, 0, sizeof pb);
+	classic_put32(pb + PB_IONAMEPTR, (uint32_t)(uintptr_t)name);
+	if (PBGetCatInfoSync(pb) == 0)
+		id = (int32_t)classic_get32(pb + PB_IODIRID);
+	return id;
+}
+
+static int16_t system_folder_answer(int16_t err, void *block)
+{
+	uint8_t *pb = block;
+	int32_t id;
+
+	if (err == 0 && (id = classic_system_folder_id()) != 0)
+		classic_put32(pb + PB_IOVFNDRINFO, (uint32_t)id);
+	return err;
+}
+
+int16_t classic_PBGetVInfoSync(void *pb) { return system_folder_answer(volume_style(PBGetVInfoSync, pb, 1), pb); }
+int16_t classic_PBHGetVInfoSync(void *pb) { return system_folder_answer(volume_style(PBHGetVInfoSync, pb, 1), pb); }
 int16_t classic_PBFlushVolSync(void *pb) { return volume_style(PBFlushVolSync, pb, 0); }
 
 /* Eject takes the volume away and ejects its media, as UnmountVol does and then asks the drive. Darling's volume is the startup volume, which
