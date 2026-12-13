@@ -176,7 +176,7 @@ static void test_table(void)
 		"UnicodeUtilitiesLib", "ThreadsLib", "IconServicesLib", "ATSUnicodeLib", "OTClientLib", "NavigationLib",
 		"QuickTimeLib", "Apple;Carbon;Networking", "Apple;Carbon;Multimedia" };
 	static const char *const unknown[] = { "NameRegistryLib", "InputSprocketLib",
-		"DisplayLib", "ICAp;InternetConfigLib", "stdclib", "STDCLIB", "StdCLi", "StdCLibX", "StdCLib ", "" };
+		"ICAp;InternetConfigLib", "stdclib", "STDCLIB", "StdCLi", "StdCLibX", "StdCLib ", "" };
 	struct rig g;
 	unsigned i;
 

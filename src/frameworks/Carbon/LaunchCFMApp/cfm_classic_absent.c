@@ -16,7 +16,9 @@ enum {
 	NO_MPP_ERR = -94,      /* the AppleTalk driver (MPP) is not installed (Inside Macintosh: Networking, "Result Codes") */
 	UNIT_TBL_FULL_ERR = -29,  /* a driver cannot be installed: there is no unit table to put it in (Inside Macintosh: Devices) */
 	EDITION_MGR_INIT_ERR = -450,  /* the Edition Manager is not initialized (Inside Macintosh: Interapplication Communication, "Result Codes") */
-	PARAM_ERR = -50
+	PARAM_ERR = -50,
+	UNIMP_ERR = -4,         /* unimpErr: unimplemented core routine */
+	SLOT_OOB_ERR = -300     /* smSlotOOBErr: the slot number is out of bounds (Inside Macintosh: Devices, "Slot Manager") */
 };
 
 /* ---- AppleTalk Manager: there is no MPP driver, so every call that needs it fails with noMPPErr ---- */
@@ -235,5 +237,25 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_current_a5)
 {
 	(void)env; (void)args;
 	*result = 0;
+	return NULL;
+}
+
+/* ---- Services of the classic system that this one does not have (Comm Toolbox, NetSprocket, the Slot Manager,
+   playing a file with the Sound Manager): the call says so with unimpErr, the result of an unimplemented core routine (Inside Macintosh:
+   Operating System Utilities, "Result Codes"), or with the answer of a system that has none of what the call works on ---- */
+
+/* An OSErr call of a service that is not there: unimpErr */
+CFM_TOOLBOX_ROUTINE(cfm_tb_unimplemented)
+{
+	(void)env; (void)args;
+	*result = (uint32_t)(int32_t)UNIMP_ERR;
+	return NULL;
+}
+
+/* Slot Manager calls: this system has no NuBus slots, so any slot is out of bounds (smSlotOOBErr) */
+CFM_TOOLBOX_ROUTINE(cfm_tb_slot_out_of_bounds)
+{
+	(void)env; (void)args;
+	*result = (uint32_t)(int32_t)SLOT_OOB_ERR;
 	return NULL;
 }

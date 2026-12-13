@@ -5,6 +5,7 @@
    no entry, and a low-memory accessor gives back what its setter was given. */
 #include "cfm_bridge.h"
 #include "cfm_test.h"
+#include "classic_toolbox.h"
 
 enum { GUEST_BASE = 0x20000u, GUEST_SIZE = 256 };
 
@@ -19,10 +20,10 @@ static uint8_t *guest(void *ctx, uint32_t address, uint32_t length)
 }
 
 /* the result r3 of the routine called name with the arguments, or an invalid value if there is no such routine or it refuses */
-static uint32_t call(const char *name, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3)
+static uint32_t call_in(const char *library, const char *name, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3)
 {
-	const struct cfm_bridge_routine *r = cfm_bridge_find("InterfaceLib", name);
-	struct cfm_bridge_env env = { .guest = guest };
+	const struct cfm_bridge_routine *r = cfm_bridge_find(library, name);
+	struct cfm_bridge_env env = { .guest = guest, .classic = classic_tb_process() };
 	uint32_t args[CFM_BRIDGE_ARGS] = { a0, a1, a2, a3 }, result = a0;
 
 	if (r == NULL || r->fn == NULL || r->fn(&env, args, &result) != NULL) {
@@ -31,6 +32,11 @@ static uint32_t call(const char *name, uint32_t a0, uint32_t a1, uint32_t a2, ui
 		return 0xDEADBEEFu;
 	}
 	return result;
+}
+
+static uint32_t call(const char *name, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3)
+{
+	return call_in("InterfaceLib", name, a0, a1, a2, a3);
 }
 
 static int16_t as_short(uint32_t r)
@@ -80,6 +86,19 @@ int main(void)
 	call("LMSetSEvtEnb", 0, 0, 0, 0);
 	CHECK("SEvtEnb gives back what was set", call("LMGetSEvtEnb", 0, 0, 0, 0) == 0);
 	CHECK("CurrentA5 is 0 for a PowerPC program", call("LMGetCurrentA5", 0, 0, 0, 0) == 0);
+
+	/* the services that are not there */
+	CHECK("InitCM: unimpErr", as_short(call("InitCM", 0, 0, 0, 0)) == -4);
+	CHECK("CMNew gives NIL", call("CMNew", 1, 2, 3, 4) == 0);
+	CHECK("SGetSRsrc: smSlotOOBErr", as_short(call("SGetSRsrc", 0, 0, 0, 0)) == -300);
+	CHECK("POpenATPSkt: noMPPErr", as_short(call("POpenATPSkt", 0, 0, 0, 0)) == -94);
+	CHECK("Control of a driver number in the unit table: unitEmptyErr", as_short(call("Control", (uint32_t)(int16_t)-6, 1, 0, 0)) == -22);
+	CHECK("SerReset of a number that names no unit: badUnitErr", as_short(call("SerReset", 5, 0, 0, 0)) == -21);
+	CHECK("NSpInitialize: unimpErr", as_short(call_in("NetSprocketLib", "NSpInitialize", 0, 0, 0, 0)) == -4);
+	CHECK("NSpDoModalJoinDialog: cancelled", call_in("NetSprocketLib", "NSpDoModalJoinDialog", 0, 0, 0, 0) == 0);
+	/* QuickTime is the framework's own: the bridge has no routine for its movie calls */
+	CHECK("EnterMovies is not bridged", cfm_bridge_find("QuickTimeLib", "EnterMovies") == NULL);
+	CHECK("IsMovieDone is not bridged", cfm_bridge_find("QuickTimeLib", "IsMovieDone") == NULL);
 
 	printf("%d checks, %d failed\n", checks, failures);
 	return failures != 0;
