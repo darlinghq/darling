@@ -83,8 +83,8 @@ PBCloseSync	darling		ptrs=ioNamePtr
 SysBeep	darling	over Darling's SoundManager
 SndNewChannel	darling	the Sound Manager's channels over Darling's CarbonSound; the completion routine of the channel is a 68k routine called back through a thunk	procs=userroutinep
 SndDisposeChannel	darling		ptrs=none
-SndDoCommand	darling	the command's second parameter is the sound header's address for a bufferCmd: 68k memory, which Darling reads as it is	ptrs=none
-SndDoImmediate	darling		ptrs=none
+SndDoCommand	darling	the command's second parameter is the sound header's address for a bufferCmd or soundCmd: 68k memory, which Darling reads as it is once the flag bits of a 24-bit pointer are cleared (classic_sound.c)	fn=classic_SndDoCommand ptrs=none
+SndDoImmediate	darling		fn=classic_SndDoImmediate ptrs=none
 SndChannelStatus	darling		ptrs=none
 SndPlay	darling		ptrs=none
 SndPlayDoubleBuffer	darling	the header's double-back routine is a 68k routine called back through a thunk, from the sound's thread	ptrs=none procrec=paramp:dbhDoubleBack
@@ -154,6 +154,10 @@ FracSqrt	darling
 FracSin	darling
 FracCos	darling
 FixATan2	darling
+Fix2X	classic	Fixed to a SANE extended number, the SANE-style stack call (classic_fixconv.c)
+Frac2X	classic	Fract to a SANE extended number, the same call (classic_fixconv.c)
+R_X2Fix	classic	SANE extended number to Fixed, a Pascal function that takes the number by address (classic_fixconv.c)
+R_X2Frac	classic	SANE extended number to Fract, the same call (classic_fixconv.c)
 NewString	darling
 SetString	darling
 GetString	darling		fn24=classic24_GetString
@@ -467,8 +471,18 @@ PBStatusAsync	darling	the Device Manager has no drivers: the unit is empty or do
 PBKillIOAsync	darling	the Device Manager has no drivers: the unit is empty or does not exist (GUESS TB3)	fn=classic_PBKillIOAsync ptrs=ioNamePtr
 PBDirCreateSync	darling		fn=classic_PBDirCreateSync ptrs=ioNamePtr
 PBCatMoveSync	darling		fn=classic_PBCatMoveSync ptrs=ioNamePtr,ioNewName
+FSMakeFSSpec	darling		fn=classic_FSMakeFSSpec ptrs=none
+FSpOpenDF	darling		fn=classic_FSpOpenDF ptrs=none
+FSpOpenRF	darling		fn=classic_FSpOpenRF ptrs=none
+FSpCreate	darling		fn=classic_FSpCreate ptrs=none
+FSpDirCreate	darling		fn=classic_FSpDirCreate ptrs=none
+FSpDelete	darling		fn=classic_FSpDelete ptrs=none
+FSpGetFInfo	darling		fn=classic_FSpGetFInfo ptrs=none
+FSpSetFInfo	darling		fn=classic_FSpSetFInfo ptrs=none
+FSpRename	darling		fn=classic_FSpRename ptrs=none
 PBHOpenDFSync	darling		fn=classic_PBHOpenDFSync ptrs=ioNamePtr,ioBuffer
 PBGetFCBInfoSync	darling		ptrs=ioNamePtr
+PBHGetVolParmsSync	darling		ptrs=ioNamePtr,ioBuffer
 # The asynchronous forms of the File Manager's calls: the synchronous call is made at once and the completion routine is called before the trap returns (classic_files.c)
 PBReadAsync	darling		fn=classic_PBReadAsync ptrs=ioNamePtr,ioBuffer
 PBWriteAsync	darling		fn=classic_PBWriteAsync ptrs=ioNamePtr,ioBuffer
@@ -750,6 +764,7 @@ ShowDialogItem	darling		ptrs=none
 # PrDrvrVers and the dialog extension calls (PrJobInit, PrStlInit, PrDlgMain) stay todo: they ask for a printer driver that Darling does not have
 # (Inside Macintosh: Imaging With QuickDraw, Printing; Devices). Rows with no line here are todo.
 TETextBox	darling	TextEdit: TextBox, the text drawn in a rectangle (the Carbon call has the same arguments)	ptrs=none
+DebugStr	darling	classic_init.c: no debugger is installed, so the call returns at once (GUESS C80)	fn=classic_DebugStr ptrs=none
 SetFontLock	darling	classic_init.c: Darling's fonts are never purged, so there is nothing to lock	fn=classic_SetFontLock ptrs=none
 GetPattern	darling	QuickDraw: the 'PAT ' resource	fn24=classic24_GetPattern
 ZeroScrap	darling	classic_scrap.c: the scrap of Darling's Scrap Manager (the clipboard), with ScrapStuff kept in step	fn=classic_scrap_ZeroScrap

@@ -14,6 +14,7 @@
 #include "classic_callback.h"
 #include "classic_events.h"
 #include "classic_internal.h"
+#include "classic_fixconv.h"
 #include "classic_strings.h"
 #include "classic_trapaddr.h"
 #include "emu_m68k.h"
@@ -174,6 +175,47 @@ static void carbon_upper(uint8_t *s, int diac_sens)
    the address of the string in A0; StringToNum takes the address of the string in A0 and returns the number in D0. The selector is the word
    on top of the stack, which the trap pops. The two selectors of the Standard Apple Numerics Environment's scanner and formatter (2 to 4) are
    DecStr68K's, which the engine serves itself. */
+static int is_fixconv(const struct classic_stub *st)
+{
+	return st->kind == CLASSIC_STUB_TOOLBOX && st->name != NULL && (!strcmp(st->name, "Fix2X") || !strcmp(st->name, "Frac2X") || !strcmp(st->name, "R_X2Fix") || !strcmp(st->name, "R_X2Frac"));
+}
+
+static double carbon_fix2x(int32_t fixed)
+{
+	static double (*fn)(int32_t);
+
+	if (!fn)
+		fn = (double (*)(int32_t))classic_glue_import("Fix2X");
+	return fn(fixed);
+}
+
+static double carbon_frac2x(int32_t fract)
+{
+	static double (*fn)(int32_t);
+
+	if (!fn)
+		fn = (double (*)(int32_t))classic_glue_import("Frac2X");
+	return fn(fract);
+}
+
+static int32_t carbon_x2fix(double value)
+{
+	static int32_t (*fn)(double);
+
+	if (!fn)
+		fn = (int32_t (*)(double))classic_glue_import("X2Fix");
+	return fn(value);
+}
+
+static int32_t carbon_x2frac(double value)
+{
+	static int32_t (*fn)(double);
+
+	if (!fn)
+		fn = (int32_t (*)(double))classic_glue_import("X2Frac");
+	return fn(value);
+}
+
 static int is_pack7(const struct classic_stub *st)
 {
 	return st->kind == CLASSIC_STUB_TOOLBOX && st->name != NULL && !strcmp(st->name, "Pack7");
@@ -265,6 +307,12 @@ static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 		return serve_strings(r, t, st);
 	if (is_pack7(st) && serve_pack7(r, t))
 		return 1;
+	if (is_fixconv(st)) {
+		static const struct classic_fixconv_ops fops = { carbon_fix2x, carbon_frac2x, carbon_x2fix, carbon_x2frac };
+
+		if (classic_fixconv(&env, (struct classic_regs *)t->regs, trap_word(t, st), &fops))
+			return 1;
+	}
 	if (is_memutil(st)) {
 		classic_memutil(st->name, (struct classic_regs *)t->regs);
 		cg_rts(&env, (struct classic_regs *)t->regs, 0);

@@ -27,5 +27,8 @@ void classic_InitMenus(void);
 /* SetFontLock(lockFlag): keeps the font resources in memory; Darling does not purge them, so the call has nothing to do (Imaging With
    QuickDraw, Fonts: SetFontLock) */
 void classic_SetFontLock(uint8_t lock);
+/* DebugStr(message): hands a message to the debugger. There is none in Darling's classic environment, and a Macintosh without a debugger
+   installed ignores the call, so it returns at once (GUESS C80) */
+void classic_DebugStr(const uint8_t *message);
 
 #endif

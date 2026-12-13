@@ -57,6 +57,14 @@ CLASSIC_LATE(int16_t, PBFlushFileSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, HOpenResFile, (int16_t volume, int32_t dir, const void *name, int8_t permission), (volume, dir, name, permission))
 CLASSIC_LATE_VOID(HCreateResFile, (int16_t volume, int32_t dir, const void *name), (volume, dir, name))
 CLASSIC_LATE(int16_t, FSMakeFSSpec, (int16_t volume, int32_t dir, const void *name, void *spec), (volume, dir, name, spec))
+CLASSIC_LATE(int16_t, FSpOpenDF, (const void *spec, int8_t permission, int16_t *ref), (spec, permission, ref))
+CLASSIC_LATE(int16_t, FSpOpenRF, (const void *spec, int8_t permission, int16_t *ref), (spec, permission, ref))
+CLASSIC_LATE(int16_t, FSpCreate, (const void *spec, uint32_t creator, uint32_t type, int16_t script), (spec, creator, type, script))
+CLASSIC_LATE(int16_t, FSpDirCreate, (const void *spec, int16_t script, int32_t *created), (spec, script, created))
+CLASSIC_LATE(int16_t, FSpDelete, (const void *spec), (spec))
+CLASSIC_LATE(int16_t, FSpGetFInfo, (const void *spec, void *info), (spec, info))
+CLASSIC_LATE(int16_t, FSpSetFInfo, (const void *spec, const void *info), (spec, info))
+CLASSIC_LATE(int16_t, FSpRename, (const void *spec, const void *new_name), (spec, new_name))
 
 static int16_t finish(uint8_t *pb, int16_t err)
 {
@@ -425,3 +433,64 @@ ASYNC(PBGetVInfo, classic_PBGetVInfoSync)
 ASYNC(PBControl, classic_PBControlSync)
 ASYNC(PBStatus, classic_PBControlSync)
 ASYNC(PBKillIO, classic_PBControlSync)
+
+/* ---- file specifications ---- */
+
+/* FSMakeFSSpec(vRefNum, dirID, fileName, spec): a working directory reference number with a dirID of 0 stands for the working directory's
+   directory (the same rule as an HFS parameter block's). */
+int16_t classic_FSMakeFSSpec(int16_t volume, int32_t dir, const void *name, void *spec)
+{
+	int32_t wd_dir, proc;
+	int16_t vol;
+
+	if (classic_tb_is_wd_ref(volume)) {
+		if (!classic_tb_wd_lookup(classic_tb_process(), volume, &vol, &wd_dir, &proc))
+			return NSV_ERR;
+		volume = vol;
+		if (dir == 0)
+			dir = wd_dir;
+	}
+	return FSMakeFSSpec(volume, dir, name, spec);
+}
+
+/* The specification as Darling's File Manager takes it: a working directory reference number in its volume slot is replaced by the volume,
+   and a parent directory ID of 0 by the working directory's directory. Returns the specification to pass on (the argument itself when
+   it needs no change, else copy), or NULL with *err set for a working directory that is not open. */
+static const uint8_t *spec_of(const void *spec, uint8_t copy[FSSPEC_SIZE], int16_t *err)
+{
+	const uint8_t *in = spec;
+	int16_t vol;
+	int32_t dir, proc;
+
+	if (in == NULL || !classic_tb_is_wd_ref((int16_t)classic_get16(in))) {
+		*err = in == NULL ? PARAM_ERR : 0;
+		return in;
+	}
+	if (!classic_tb_wd_lookup(classic_tb_process(), (int16_t)classic_get16(in), &vol, &dir, &proc)) {
+		*err = NSV_ERR;
+		return NULL;
+	}
+	memcpy(copy, in, FSSPEC_SIZE);
+	classic_put16(copy, (uint16_t)vol);
+	if (classic_get32(in + 2) == 0)
+		classic_put32(copy + 2, (uint32_t)dir);
+	*err = 0;
+	return copy;
+}
+
+#define WITH_SPEC(call) \
+	uint8_t copy[FSSPEC_SIZE]; \
+	int16_t err; \
+	const uint8_t *s = spec_of(spec, copy, &err); \
+	if (s == NULL) \
+		return err; \
+	return call
+
+int16_t classic_FSpOpenDF(const void *spec, int8_t permission, int16_t *ref) { WITH_SPEC(FSpOpenDF(s, permission, ref)); }
+int16_t classic_FSpOpenRF(const void *spec, int8_t permission, int16_t *ref) { WITH_SPEC(FSpOpenRF(s, permission, ref)); }
+int16_t classic_FSpCreate(const void *spec, uint32_t creator, uint32_t type, int16_t script) { WITH_SPEC(FSpCreate(s, creator, type, script)); }
+int16_t classic_FSpDirCreate(const void *spec, int16_t script, int32_t *created) { WITH_SPEC(FSpDirCreate(s, script, created)); }
+int16_t classic_FSpDelete(const void *spec) { WITH_SPEC(FSpDelete(s)); }
+int16_t classic_FSpGetFInfo(const void *spec, void *info) { WITH_SPEC(FSpGetFInfo(s, info)); }
+int16_t classic_FSpSetFInfo(const void *spec, const void *info) { WITH_SPEC(FSpSetFInfo(s, info)); }
+int16_t classic_FSpRename(const void *spec, const void *new_name) { WITH_SPEC(FSpRename(s, new_name)); }

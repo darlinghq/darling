@@ -2,6 +2,7 @@
 #include "classic_launch.h"
 #include "classic_files.h"
 #include "classic_vbl.h"
+#include "classic_sound.h"
 #include "classic_toolbox.h"
 
 #include <stdlib.h>
@@ -422,6 +423,16 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	l->carbon.carbon.set_mem_error(l->carbon.carbon.ctx, 0);
 	l->carbon.carbon.set_res_error(l->carbon.carbon.ctx, 0);
 	classic_mirror_init(&l->mirror, &l->carbon.carbon, &l->lm, &l->mem);
+	/* SysMap is the reference number of the System resource file, the file below the application's own in the chain (the launcher opens the
+	   System resources first); programs ask the File Manager about that access path to find the System Folder */
+	if (host->find_routine) {
+		typedef int16_t (*next_fn)(int16_t, int16_t *);
+		next_fn next = (next_fn)host->find_routine(host->ctx, "GetNextResourceFile");
+		int16_t sys = 0;
+
+		if (next && cur_ref > 0 && next(cur_ref, &sys) == 0 && sys > 0)
+			classic_LMSetSysMap(&l->lm, sys);
+	}
 #ifdef CLASSIC_RUN_LOOP
 	/* the application's QuickDraw ports: shadow records over Darling's QuickDraw, which InitGraf points at the application's globals */
 	if (classic_grafport_init(&l->qd, classic_qd_carbon_host(), &l->seam, &l->env, &e) != CLASSIC_OK) {
@@ -442,6 +453,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	classic_windows_bind(&l->env, l->img.lowmem.host);
 	classic_files_bind(&l->env);
 	classic_vbl_bind(&l->env);
+	classic_sound_bind(&l->env);
 #endif
 	if (l->mem.zone)  /* the master pointers the setup made carry their flag bytes when the 68k first looks */
 		classic_zone_publish(l->mem.zone);
