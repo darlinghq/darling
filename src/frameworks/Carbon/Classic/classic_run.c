@@ -530,6 +530,7 @@ static struct tstate *tstate_of(struct run *r)
 			return NULL;
 		}
 		t->stack_top = stack_at + FOREIGN_STACK_BYTES;
+		classic_image_add_region(&r->l->img, stack, stack_at, FOREIGN_STACK_BYTES);
 	}
 	t->next = NULL;
 	pthread_setspecific(r->key, t);
