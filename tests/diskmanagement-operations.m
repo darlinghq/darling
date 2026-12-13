@@ -38,7 +38,7 @@ extern char **environ;
 int main(int argc, char **argv)
 {
 	@autoreleasepool {
-		if (argc != 3 || !dlopen("/System/Library/PrivateFrameworks/DiskImages2.framework/Versions/A/DiskImages2", RTLD_LAZY))
+		if ((argc != 3 && argc != 4) || !dlopen("/System/Library/PrivateFrameworks/DiskImages2.framework/Versions/A/DiskImages2", RTLD_LAZY))
 			return 2;
 		if (!dlopen("/System/Library/PrivateFrameworks/DiskManagement.framework/Versions/A/DiskManagement", RTLD_NOW))
 			return 8;
@@ -104,6 +104,23 @@ int main(int argc, char **argv)
 		DADiskRef publicWhole = DADiskCopyWholeDisk(volume);
 		BOOL sameWhole = whole && publicWhole && wholeError == 0 && CFEqual(whole, publicWhole);
 		NSDictionary *details = nil;
+		if (argc == 4 && strcmp(argv[3], "eject-mounted") == 0) {
+			BOOL ejectedMounted = sameWhole && [manager ejectDisk:whole errorDict:&details] &&
+				[[details objectForKey:@"Action"] isEqual:@"Eject"] &&
+				[[details objectForKey:@"Error"] isEqual:@0];
+			BOOL removed = statfs(argv[2], &fs) == 0 && strcmp(fs.f_mntfromname, devicePath.UTF8String) != 0;
+			if (!removed)
+				unmount(argv[2], 0);
+			if (whole)
+				CFRelease(whole);
+			if (publicWhole)
+				CFRelease(publicWhole);
+			CFRelease(volume);
+			CFRelease(session);
+			[manager release];
+			printf("mountedEject=%d removed=%d\n", ejectedMounted, removed);
+			return ejectedMounted && removed ? 0 : 7;
+		}
 		BOOL unmounted = [manager unmountDisk:volume entireDisk:NO force:NO timeout:20 errorDict:&details];
 		BOOL unmountDetails = [[details objectForKey:@"Action"] isEqual:@"Unmount"] &&
 			[[details objectForKey:@"Dissenter"] isEqual:@NO];
