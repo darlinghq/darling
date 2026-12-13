@@ -1143,6 +1143,18 @@ static Boolean sample_source(struct QDPort *rs, const Rect *srcRect, int sw, int
 	return true;
 }
 
+// Whether the pixel values of the two maps mean the same colors: both are 8-bit indexed and their color tables are the same table or
+// carry the same seed. QuickDraw copies the pixel values as they are then, without a trip through colors (Imaging With QuickDraw,
+// "Color Tables" and the table seed). A trip through colors would give an index that has the same color as the pixel's, which is a
+// different pixel when the program gives entries of equal colors different meanings later (palette changes).
+static Boolean same_indexes(const struct QDPort *s, const struct QDPort *d)
+{
+	if (s->pixMap.pixelSize != 8 || d->pixMap.pixelSize != 8 || !s->pixMap.pmTable || !d->pixMap.pmTable ||
+			!*s->pixMap.pmTable || !*d->pixMap.pmTable)
+		return false;
+	return s->pixMap.pmTable == d->pixMap.pmTable || (*s->pixMap.pmTable)->ctSeed == (*d->pixMap.pmTable)->ctSeed;
+}
+
 // The copy: pixels of the source rectangle, scaled to the destination rectangle by taking the nearest source pixel,
 // in the transfer mode, where the region contains the pixel (in destination coordinates) and, when there is a mask, where the
 // mask does (CopyMask) or in proportion to it (CopyDeepMask). The mask is sampled over the destination rectangle the
@@ -1183,10 +1195,23 @@ static void copy_core(const BitMap *srcBits, const BitMap *dstBits, const Rect *
 	struct QDPort snap;
 	struct QDPort *rs = s;
 	if (tmp) { snap = *s; snap.pixels = (Ptr) tmp; rs = &snap; }
+	Boolean raw = !m && m_ == kSrcCopy && !ss.plain && same_indexes(s, d);
 	for (int y = 0; y < dh; y++)
 		for (int x = 0; x < dw; x++) {
 			int dx = dstRect->left + x, dy = dstRect->top + y;
 			RGBColor o;
+			if (raw) {
+				int shift_;
+				uint8_t *da = pixel_at(d, dx, dy, &shift_);
+				if (!da) continue;
+				if (useClip && !clipped_in(d, dx, dy)) continue;
+				if (maskRgn) { Point pt = {(short) dy, (short) dx}; if (!PtInRgn(pt, maskRgn)) continue; }
+				uint8_t *sa = pixel_at(rs, srcRect->left + (int) ((int64_t) x * sw / dw), srcRect->top + (int) ((int64_t) y * sh / dh), &shift_);
+				if (!sa) continue;
+				*da = *sa;
+				d->changed = true;
+				continue;
+			}
 			if (!surf_get(d, dx, dy, &o)) continue;
 			if (useClip && !clipped_in(d, dx, dy)) continue;
 			if (maskRgn) { Point pt = {(short) dy, (short) dx}; if (!PtInRgn(pt, maskRgn)) continue; }
