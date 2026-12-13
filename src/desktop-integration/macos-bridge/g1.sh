@@ -143,8 +143,8 @@ if [ "$MODE" != x86_64 ]; then
 	mut glyph-K-row dmdraw.h '0b10010, 0b10001}, /* K */' '0b10010, 0b10011}, /* K */'
 	mut glyph-9-row dmdraw.h '0b00010, 0b01100}, /* 9 */' '0b00010, 0b01101}, /* 9 */'
 	mut glyph-row dmdraw.h '{0b11110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11110}, /* D */' '{0b11110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11100}, /* D */'
-	mut text-advance dmdraw.h 'x += 6 * scale' 'x += 5 * scale'
-	mut scale-loops dmdraw.h 'x + col * scale, y + row * scale, scale, scale' 'x + row * scale, y + col * scale, scale, scale'
+	mut text-advance dmdraw.h 'x += 6 * sc' 'x += 5 * sc'
+	mut scale-loops dmdraw.h 'x + col * sc, (int64_t)y + row * sc, sc, sc' 'x + row * sc, (int64_t)y + col * sc, sc, sc'
 fi
 
 if [ "$MODE" != arm64 ]; then
