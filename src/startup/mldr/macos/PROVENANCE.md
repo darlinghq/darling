@@ -574,3 +574,12 @@ sources at the pinned SHA only for the interface facts below. Nothing in `dyld-p
 - Image list (`libsystem_dl.c`). From the same name table: `__dyld_image_count()`, `__dyld_get_image_header(index)`, `__dyld_get_image_name(index)`,
   `__dyld_get_image_vmaddr_slide(index)`, and `__dyld_register_func_for_add_image(cb)` / `__dyld_register_func_for_remove_image(cb)` with
   `cb(const struct mach_header *, intptr_t slide)`; each is forwarded unchanged. Our `mach-o/dyld.h` declares only these six, from the public API names.
+- Thread-local variables (`libsystem_tlv.c`, `libsystem_tlv.s`). No APSL source was read for this part: neither `threadLocalVariables.c` nor
+  `threadLocalHelpers.S` of darling-dyld was opened, and dyld's TLV handling was not consulted beyond the one fact that dyld needs nothing
+  of libSystem for it except the add-image callback and the symbol `__tlv_bootstrap`. Format facts come from the public Mach-O file format
+  (section types 0x11 `S_THREAD_LOCAL_REGULAR`, 0x12 `S_THREAD_LOCAL_ZEROFILL`, 0x13 `S_THREAD_LOCAL_VARIABLES`, header flag 0x800000
+  `MH_HAS_TLV_DESCRIPTORS`) and from reading the sections of guests we linked ourselves (`otool -l` of our own binaries): a descriptor is three
+  words {thunk, key, offset}, the thunk is called with the descriptor in x0 and returns the address in x0, and `__thread_data` is followed
+  by `__thread_bss`. That the offset is relative to the start of that template, and that the compiler's call preserves every register but
+  x0, were established by black-box runs against the host (`tlv.sh`), not by reading Apple code. Our design rewrites each descriptor at
+  image load (thunk to our `tlv_get_addr`, key to an image index) and allocates one block per image on first use with `malloc`.

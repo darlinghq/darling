@@ -56,9 +56,7 @@
   `__dyld_register_func_for_add_image` families by name (dyld's table lists them) and return their results, with `dlerror`
   using the per-thread buffer helper; `_dyld_get_image_header` and friends need `dyld_all_image_infos`. `dlopen` also runs initializers of
   loaded images, which now works, and needs the global lock, which is a no-op.
-- **Missing for thread-local variables:** nothing implements `_tlv_bootstrap`, `_tlv_atexit` or `tlv_initializer`; a guest with a
-  `__thread_vars` section would need `__tlv_bootstrap` from libSystem, which has none (not tested). TLV also needs a per-thread key store (the single
-  `pthread_key` table here would back one thread) and the `tlv_get_addr` thunk contract from dyld's `ImageLoader` TLV setup.
+- **Thread-local variables**: see Stage 5.
 - **Program variables**: see Stage 4 (`environ`, `getenv`, `__progname`, `_NSGet*` now come from the initialiser's arguments; the `__dyld` section
   is still 16 bytes, so dyld takes no `ProgramVars` from it).
 
@@ -111,3 +109,8 @@ defaults and the host libSystem are the D0 reference (stdout, stderr and exit st
 - **Image list**: `_dyld_image_count`, `_dyld_get_image_header|name|vmaddr_slide` and the add and remove callbacks forward to dyld. Without a shared cache the
   list is the program, libSystem and what was loaded since, so counts differ from the host's (the test compares facts that hold on both). `_dyld_get_image_slide`,
   `_dyld_get_image_header_containing_address` and the `dyld_process_info` family are not exported. The remove callback runs while the image is still listed.
+- **Thread-local variables** (`libsystem_tlv.c`, `libsystem_tlv.s`): one storage block per image with `__thread_vars`, allocated on first use, so exactly one thread
+  (the main one) is supported; a second thread would share it. At most 32 images may carry them (the process stops with a message past that). Sections aligned
+  beyond 16 bytes stop the process. Descriptors are rewritten when dyld reports the image, so a variable touched by an initialiser that runs before libSystem's own
+  (none can: libSystem initialises first) would stop with `used before its image was registered`. `_tlv_atexit` (C++ `thread_local` destructors) does not exist,
+  nothing runs a variable's destructor, and dyld never unloads an image that has thread-local variables (a dlclose keeps them usable, as on the host).
