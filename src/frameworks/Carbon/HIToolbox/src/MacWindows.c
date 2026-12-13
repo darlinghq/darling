@@ -778,8 +778,10 @@ static void cgsWindowEvent(CGSWindowEventKind kind, CGSWindowID wid, CGRect rect
 			break;
 		case kCGSWindowEventBounds:
 		{
-			Rect now = { (short) rect.origin.y + window->stripHeight, (short) rect.origin.x,
-				(short) (rect.origin.y + rect.size.height), (short) (rect.origin.x + rect.size.width) };
+			// the window system's frame is in its own space; the program's global space may be a part of it
+			CGPoint offset = _HIClassicHostOffset();
+			Rect now = { (short) (rect.origin.y - offset.y) + window->stripHeight, (short) (rect.origin.x - offset.x),
+				(short) (rect.origin.y - offset.y + rect.size.height), (short) (rect.origin.x - offset.x + rect.size.width) };
 
 			windowBoundsChanged(window, &now, 0);
 			break;
@@ -1255,7 +1257,9 @@ OSStatus CreateNewWindow(WindowClass cls, WindowAttributes attr, const Rect* rec
 	// black-box observation on macOS 26.7.3 x86_64 (tier 2, probe-windows64.c); Mojave not observed (the window
 	// system was not available to it). The window system gets at least one pixel.
 	// Test: test_quirk_empty_window_rect in tests/src/carbon_windows.c
-	CGRect frame = CGRectMake(rect->left, rect->top, MAX(1, rect->right - rect->left), MAX(1, rect->bottom - rect->top));
+	CGPoint hostOffset = _HIClassicHostOffset();
+	CGRect frame = CGRectMake(rect->left + hostOffset.x, rect->top + hostOffset.y, MAX(1, rect->right - rect->left),
+		MAX(1, rect->bottom - rect->top));
 	CGSRegionRef region = NULL;
 	CGSWindowID wid = 0;
 	// A window of the classic screen has no window of the window system: the Window Manager paints it into the screen
@@ -3001,8 +3005,9 @@ static OSStatus applyBounds(WindowRef window, const Rect* content, UInt32 flags)
 	}
 
 	// The window system's window holds the strip above the content
-	CGRect frame = CGRectMake(content->left, content->top - window->stripHeight, content->right - content->left,
-		content->bottom - content->top + window->stripHeight);
+	CGPoint hostOffset = _HIClassicHostOffset();
+	CGRect frame = CGRectMake(content->left + hostOffset.x, content->top - window->stripHeight + hostOffset.y,
+		content->right - content->left, content->bottom - content->top + window->stripHeight);
 	CGSRegionRef region = NULL;
 
 	if (CGSNewRegionWithRect(&frame, &region) != kCGErrorSuccess)
@@ -3026,8 +3031,8 @@ static OSStatus applyBounds(WindowRef window, const Rect* content, UInt32 flags)
 				CGSSetWindowShape(connection(), window->cgsWindow, 0, 0, region);
 				CGSRegionRelease(region);
 			}
-			now = (Rect) { (short) frame.origin.y + window->stripHeight, (short) frame.origin.x,
-				(short) (frame.origin.y + frame.size.height), (short) (frame.origin.x + frame.size.width) };
+			now = (Rect) { (short) (frame.origin.y - hostOffset.y) + window->stripHeight, (short) (frame.origin.x - hostOffset.x),
+				(short) (frame.origin.y - hostOffset.y + frame.size.height), (short) (frame.origin.x - hostOffset.x + frame.size.width) };
 		}
 	}
 
