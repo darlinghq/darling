@@ -31,7 +31,7 @@ if (EXISTS ${classic_defs})
 			set(classic_check_header_args "")
 			foreach (h CarbonCore/MacMemory.h CarbonCore/Resources.h CarbonCore/Files.h CarbonSound/Sound.h HIToolbox/Events.h QD/QD.h
 					classic_gestalt.h classic_mem.h classic_events.h classic_grafport.h CarbonCore/ToolUtils.h CarbonCore/FixMath.h
-					CarbonCore/TextUtils.h HIServices/Icons.h HIServices/Processes.h HIToolbox/Menus.h HIToolbox/MacWindows.h HIToolbox/TextEdit.h HIToolbox/Dialogs.h HIToolbox/Controls.h HIToolbox/Help.h classic_init.h classic_menus.h classic_scrap.h classic_qdprocs.h classic_stdfile.h classic_print.h classic_files.h classic_adb.h classic_vbl.h classic_sound.h classic_windows.h classic_pack6.h CarbonCore/StringCompare.h AE/AE.h CarbonCore/Aliases.h CarbonCore/Folders.h HIToolbox/Drag.h HIToolbox/Lists.h CommonPanels/ColorPicker.h)
+					CarbonCore/TextUtils.h HIServices/Icons.h HIServices/Processes.h HIToolbox/Menus.h HIToolbox/MacWindows.h HIToolbox/TextEdit.h HIToolbox/Dialogs.h HIToolbox/Controls.h HIToolbox/Help.h classic_init.h classic_menus.h classic_scrap.h classic_qdprocs.h classic_stdfile.h classic_print.h classic_files.h classic_adb.h classic_vbl.h classic_sound.h classic_windows.h classic_pack6.h CarbonCore/StringCompare.h AE/AE.h CarbonCore/Aliases.h CarbonCore/Folders.h HIToolbox/Drag.h HIToolbox/Lists.h CommonPanels/ColorPicker.h classic_time.h)
 				list(APPEND classic_check_header_args --check-header ${h})
 			endforeach ()
 			# The glue of the traps a Darling function serves is compiled into LaunchCFMApp, late bound: the Darling functions it calls are
@@ -55,7 +55,7 @@ if (EXISTS ${classic_defs})
 				${classic_dir}/classic_addressing.c ${classic_dir}/classic_mem.c ${classic_dir}/classic_mirror.c
 				${classic_dir}/classic_grafport.c ${classic_dir}/classic_grafport_traps.c ${classic_dir}/classic_grafport_sync.c ${classic_dir}/classic_qdprocs.c
 				${classic_dir}/classic_menus.c ${classic_dir}/classic_menus_record.c ${classic_dir}/classic_scrap.c ${classic_dir}/classic_stdfile.c ${classic_dir}/classic_print.c ${classic_dir}/classic_files.c ${classic_dir}/classic_video.c ${classic_dir}/classic_pack6.c
-				${classic_dir}/classic_trapcall.c ${CMAKE_CURRENT_SOURCE_DIR}/cfm_trap_export.c ${classic_dir}/classic_glue.c ${classic_dir}/classic_callback.c ${classic_dir}/classic_events.c
+				${classic_dir}/classic_trapcall.c ${CMAKE_CURRENT_SOURCE_DIR}/cfm_trap_export.c ${classic_dir}/classic_glue.c ${classic_dir}/classic_callback.c ${classic_dir}/classic_events.c ${classic_dir}/classic_time.c
 				${classic_dir}/classic_adb.c ${classic_dir}/classic_vbl.c ${classic_dir}/classic_sound.c ${classic_dir}/classic_run.c ${classic_dir}/classic_mm.c ${classic_dir}/classic_trace.c ${classic_dir}/classic_windows.c ${classic_dir}/classic_controls.c ${classic_dir}/classic_fstables.c ${classic_dir}/classic_init.c ${classic_dir}/classic_qd_carbon.c ${classic_dir}/classic_trapaddr.c ${classic_dir}/classic_strings.c ${classic_dir}/classic_fixconv.c
 				${classic_gen_dir}/classic_glue_gen.c)
 			list(APPEND classic_includes ${classic_gen_dir})
