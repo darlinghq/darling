@@ -12,9 +12,12 @@
 #define _GNU_SOURCE
 #endif
 
+#include <sys/mman.h>
+
 #include "classic_engine_test.h"
 #include "classic_glue.h"
 #include "classic_launch.h"
+#include "classic_mm.h"
 #include "classic_run.h"
 #include "events_mock.h"
 
@@ -58,6 +61,12 @@ void (*classic_glue_import(const char *name))(void)
 	return NULL;
 }
 
+/* SysBeep(7) calls the universal procedure pointer mm.upp the way Carbon does for a callback it was given: with mm.proc_info and mm.args */
+static struct {
+	uint32_t upp, proc_info, args[2], result;
+	const char *why;
+} mm;
+
 /* SysBeep(5) runs the routine at CB_A with the parameter 5 on the engine again, which traps SysBeep(6) itself and so runs CB_B: two
    levels of nesting. Any other call is only counted. A Pascal routine with a word parameter and a word result: procInfo 0xA0. */
 void SysBeep(int16_t n)
@@ -67,8 +76,41 @@ void SysBeep(int16_t n)
 	struct classic_launch *l = &current->l;
 
 	beeps++;
+	if (n == 7 && l->env.call68k)
+		mm.why = l->env.call68k(l->env.call_ctx, mm.upp, mm.proc_info, mm.args, NULL, 0, &mm.result);
 	if ((n == 5 || n == 6) && l->env.call68k)
 		cb_why = l->env.call68k(l->env.call_ctx, n == 5 ? CB_A(current) : CB_B(current), PASCAL_WORD_TO_WORD, &arg, NULL, 0, result);
+}
+
+/* ModalDialog(filterProc, itemHit) as Carbon would run it: the filter the generated glue bound (cg_ModalDialog -> classic_cb_bind) is a native
+   thunk; it is called with a dialog, an event record of 16 bytes and the item number, whose blocks are modal.event and modal.item */
+static struct {
+	uint8_t *event, *item;
+	int called;
+	uint8_t result;
+} modal;
+
+void ModalDialog(void *filter, void *item)
+{
+	(void)item;
+	modal.called = filter != NULL;
+	if (filter != NULL)
+		modal.result = ((uint8_t (*)(void *, void *, void *))filter)((void *)(uintptr_t)0x1234, modal.event, modal.item);
+}
+
+/* TrackControl(control, point, actionProc) as Carbon runs it: the action procedure the generated glue bound is a native thunk, called once
+   for each of ten part codes (more than the nesting limit, so that a depth that is not given back shows) */
+static struct { int called; int16_t result; } track;
+
+int16_t TrackControl(void *control, uint32_t point, void *action)
+{
+	int16_t part;
+
+	(void)point;
+	track.called = action != NULL;
+	for (part = 0; part < 10 && action != NULL; part++)
+		((void (*)(void *, int16_t))action)(control, part);
+	return track.result;
 }
 
 static void teardown(struct sc *s)
@@ -345,10 +387,325 @@ static void check_model(enum classic_model model, const char *label)
 	teardown(&s);
 }
 
+/* Mixed Mode (plan task C6-3): a universal procedure pointer that a Toolbox function calls back, resolved by classic_mm.c. The world of a
+   CFM-68K fragment is at WORLD with its A5 at WORLD_A5; the routine behind its transition vector is the glue of CF1: it loads its own A5 from
+   (A1) (RT 2-13), then stores A5, A1 and its two C parameters in its world, adds them and returns with RTS (the caller pops, RT 5-4..5-7). */
+#define DESC(s) (APP(s) + 0x300)
+#define WORLD(s) (APP(s) + 0x400)
+#define WORLD_LEN 0x100u
+#define WORLD_A5(s) (WORLD(s) + 0x80)
+#define VEC(s) (WORLD(s) + 0x10)
+#define VEC_HALF(s) (WORLD(s) + 0x30)
+#define CALLEE(s) (APP(s) + 0x200)
+enum { TWO_WORDS_TO_WORD = 0x2A0, WORD_TO_WORD = 0xA0, CALLER_A5 = 0x555 };
+
+/* a RoutineDescriptor of one 68k record (MixedMode.yaml): the trap word, version 7, no flags, count 0, procInfo, ISA 0, flags 4, proc */
+static void put_descriptor(struct sc *s, uint32_t at, uint32_t proc_info, uint32_t proc)
+{
+	PUT(s, at, 0xAAFE, 0x0700, 0, 0, 0, 0, HI(proc_info), LO(proc_info), 0x0000, 0x0004, HI(proc), LO(proc), 0, 0, 0, 0);
+}
+
+/* the application: A5 = CALLER_A5; SysBeep(7); OUT = A5; RTS */
+static void put_caller(struct sc *s)
+{
+	PUT(s, APP(s), 0x2A7C, 0x0000, CALLER_A5, 0x3F3C, 0x0007, 0xA9C8, 0x23CD, HI(OUT(s)), LO(OUT(s)), 0x4E75);
+}
+
+static void put_callee(struct sc *s)
+{
+	PUT(s, CALLEE(s), 0x2A51,                        /* MOVEA.L (A1),A5 */
+		0x2B4D, 0x0004, 0x2B49, 0x0008,              /* MOVE.L A5,4(A5); MOVE.L A1,8(A5) */
+		0x2B6F, 0x0004, 0x000C, 0x2B6F, 0x0008, 0x0010,  /* MOVE.L 4(SP),12(A5); MOVE.L 8(SP),16(A5) */
+		0x202F, 0x0004, 0xD0AF, 0x0008, 0x4E75);     /* MOVE.L 4(SP),D0; ADD.L 8(SP),D0; RTS */
+}
+
+/* The registry of classic_mm has no reset and refuses a range that overlaps a registered one, and the work region of every case is mapped at
+   the same address: each world is registered once per process, and a refusal is a failure of its own (not a later A1 or A5 mismatch) */
+static void world_ready(const struct sc *s, const char *label)
+{
+	static uint32_t done[CLASSIC_MM_MAX_WORLDS];
+	static unsigned ndone;
+	unsigned i;
+	char what[160];
+
+	for (i = 0; i < ndone; i++)
+		if (done[i] == WORLD(s))
+			return;
+	snprintf(what, sizeof what, "%s: classic_mm_register_world accepts the test world", label);
+	CHECK(what, ndone < CLASSIC_MM_MAX_WORLDS && classic_mm_register_world(WORLD(s), WORLD_LEN, WORLD_A5(s)) == 1);
+	if (ndone < CLASSIC_MM_MAX_WORLDS)
+		done[ndone++] = WORLD(s);
+}
+
+static void mm_case(struct sc *s, uint32_t upp, uint32_t proc_info, uint32_t a0, uint32_t a1)
+{
+	beeps = 0;
+	mm.upp = upp; mm.proc_info = proc_info; mm.args[0] = a0; mm.args[1] = a1; mm.result = 0xDEADBEEF; mm.why = NULL;
+	wr32(s, OUT(s), 0);
+	put_caller(s);
+}
+
+static void check_mixedmode(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[160];
+
+	if (setup(&s, model)) {
+		world_ready(&s, label);
+		put_callee(&s);
+		wr32(&s, VEC(&s), CALLEE(&s));
+		wr32(&s, VEC(&s) + 4, WORLD_A5(&s));
+		put_descriptor(&s, DESC(&s), 0, VEC(&s));
+		mm_case(&s, DESC(&s), TWO_WORDS_TO_WORD, 0xA0001, 0xFFFF);
+		snprintf(what, sizeof what, "%s: a descriptor of a CFM-68K vector runs the callee, which loads its own A5 from (A1)", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && mm.why == NULL && rd32(&s, WORLD_A5(&s) + 4) == WORLD_A5(&s));
+		snprintf(what, sizeof what, "%s: A1 is the vector + 4", label);
+		CHECK(what, rd32(&s, WORLD_A5(&s) + 8) == VEC(&s) + 4);
+		snprintf(what, sizeof what, "%s: Pascal word parameters arrive as zero-extended C longs, first parameter first", label);
+		CHECK(what, rd32(&s, WORLD_A5(&s) + 12) == 1 && rd32(&s, WORLD_A5(&s) + 16) == 0xFFFF);
+		snprintf(what, sizeof what, "%s: the result comes back in D0 narrowed to the Pascal result's size", label);
+		CHECK(what, mm.result == 0);
+		snprintf(what, sizeof what, "%s: the caller's A5 is back after the call", label);
+		CHECK(what, rd32(&s, OUT(&s)) == CALLER_A5);
+	}
+	teardown(&s);
+
+	/* the classic cases: a callee of the plain 68k kind, Pascal frame kept */
+	if (setup(&s, model)) {
+		PUT(&s, CB_B(&s), 0x7800, 0x302F, 0x0004, 0x5240, 0x3F40, 0x0006, 0x4E75);  /* result = parameter + 1 */
+		mm_case(&s, CB_B(&s), WORD_TO_WORD, 41, 0);
+		snprintf(what, sizeof what, "%s: a bare 68k pointer is called directly with the Pascal frame", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && mm.why == NULL && mm.result == 42);
+	}
+	teardown(&s);
+
+	if (setup(&s, model)) {
+		PUT(&s, CB_B(&s), 0x7800, 0x302F, 0x0004, 0x5240, 0x3F40, 0x0006, 0x4E75);
+		put_descriptor(&s, DESC(&s), 0, CB_B(&s));
+		mm_case(&s, DESC(&s), WORD_TO_WORD, 41, 0);
+		snprintf(what, sizeof what, "%s: a descriptor of classic 68k code calls its code with the Pascal frame", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && mm.why == NULL && mm.result == 42);
+	}
+	teardown(&s);
+
+	if (setup(&s, model)) {
+		world_ready(&s, label);
+		put_callee(&s);
+		wr32(&s, VEC_HALF(&s), CALLEE(&s));
+		wr32(&s, VEC_HALF(&s) + 4, 0xBAD);
+		put_descriptor(&s, DESC(&s), 0, VEC_HALF(&s));
+		mm_case(&s, DESC(&s), TWO_WORDS_TO_WORD, 1, 2);
+		wr32(&s, WORLD_A5(&s) + 4, 0);
+		snprintf(what, sizeof what, "%s: a half-prepared vector is refused with its message and nothing runs", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && mm.why != NULL && strstr(mm.why, "A5") != NULL && rd32(&s, WORLD_A5(&s) + 4) == 0);
+	}
+	teardown(&s);
+
+	/* a 24-bit program's pointer may carry flag bits in its high byte (the Memory Manager's): the descriptor is read through the address mask */
+	if (model == CLASSIC_MODEL_68000 && setup(&s, model)) {
+		world_ready(&s, label);
+		s.l.env.addr_mask = 0x00FFFFFFu;
+		put_callee(&s);
+		wr32(&s, VEC(&s), CALLEE(&s));
+		wr32(&s, VEC(&s) + 4, WORLD_A5(&s));
+		put_descriptor(&s, DESC(&s), 0, VEC(&s));
+		mm_case(&s, DESC(&s) | 0x80000000u, TWO_WORDS_TO_WORD, 0xA0001, 0xFFFF);
+		snprintf(what, sizeof what, "%s: a descriptor address with a flag in its high byte is read through the 24-bit mask", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && mm.why == NULL && rd32(&s, WORLD_A5(&s) + 8) == VEC(&s) + 4);
+	}
+	teardown(&s);
+
+	/* a descriptor whose record is in memory that cannot be read is refused with its message, not a fault of the host */
+	if (setup(&s, model)) {
+		uint32_t page = (uint32_t)sysconf(_SC_PAGESIZE), end = REGS(&s) + WORK_SIZE - page, at = end - 12;
+
+		PUT(&s, at, 0xAAFE, 0x0700, 0, 0, 0, 0);
+		mm_case(&s, at, WORD_TO_WORD, 1, 0);
+		CHECK("the last page of the work region is protected", mprotect((void *)(uintptr_t)end, page, PROT_NONE) == 0);
+		snprintf(what, sizeof what, "%s: a descriptor cut off by unreadable memory is refused", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && mm.why != NULL && strstr(mm.why, "cannot be read") != NULL);
+		mprotect((void *)(uintptr_t)end, page, PROT_READ | PROT_WRITE);
+	}
+	teardown(&s);
+}
+
+/* Mixed Mode (plan task C6-4b): classic 68k code JSRs to a descriptor, so the A-line word 0xAAFE of its first word is executed (the trap
+   goMixedModeTrap, RT 6-15 to 6-17). The caller pushes a Pascal frame (result space, then the parameters) or a C frame, saves SP before
+   and after the call in D4 and D5, and the call's result in D3, which go to OUT. Hand-encoded; the words are our own. */
+enum { C_LONGS_TO_LONG = 0x3F1, PASCAL_NONE_TO_BYTE = 0x10 };
+
+static void put_jsr_caller(struct sc *s, int pascal_frame, uint32_t desc, int byte_result)
+{
+	uint32_t at = APP(s);
+
+	PUT(s, at, 0x280F);  /* MOVE.L A7,D4 */
+	at += 2;
+	if (pascal_frame) {
+		PUT(s, at, 0x4267);  /* CLR.W -(A7): the result space */
+		at += 2;
+		if (!byte_result) {
+			PUT(s, at, 0x3F3C, 1, 0x3F3C, 2);  /* MOVE.W #1,-(A7); MOVE.W #2,-(A7) */
+			at += 8;
+		}
+		PUT(s, at, 0x4EB9, HI(desc), LO(desc), 0x361F);  /* JSR desc; MOVE.W (A7)+,D3 */
+		at += 8;
+	} else {
+		PUT(s, at, 0x2F3C, 0, 2, 0x2F3C, 0, 1);  /* MOVE.L #2,-(A7); MOVE.L #1,-(A7): right to left */
+		at += 12;
+		PUT(s, at, 0x4EB9, HI(desc), LO(desc), 0x508F, 0x2600);  /* JSR desc; ADDQ.L #8,A7; MOVE.L D0,D3 */
+		at += 10;
+	}
+	PUT(s, at, 0x2A0F, 0x23C3, HI(OUT(s)), LO(OUT(s)), 0x23C4, HI(OUT(s) + 4), LO(OUT(s) + 4),  /* MOVE.L A7,D5; D3, D4 -> OUT, OUT+4 */
+		0x23C5, HI(OUT(s) + 8), LO(OUT(s) + 8), 0x4E75);
+}
+
+static void check_jsr_descriptor(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[160];
+	int pascal_case;
+
+	for (pascal_case = 0; pascal_case < 4; pascal_case++) {
+		if (!setup(&s, model))
+			continue;
+		world_ready(&s, label);
+		put_callee(&s);
+		wr32(&s, VEC(&s), CALLEE(&s));
+		wr32(&s, VEC(&s) + 4, WORLD_A5(&s));
+		/* 0: Pascal, two words to a word; 1: C, two longs to a long; 2: Pascal, no parameters to a byte (the callee's D0 = 0x7B) */
+		if (pascal_case == 2)
+			PUT(&s, CALLEE(&s), 0x707B, 0x4E75);  /* MOVEQ #0x7B,D0; RTS */
+		/* 3: the record is classic 68k code, not a vector: the Pascal frame is kept and the routine puts its own result in the result space */
+		if (pascal_case == 3)
+			PUT(&s, CALLEE(&s), 0x302F, 0x0004, 0xD06F, 0x0006, 0x3F40, 0x0008, 0x4E75);  /* MOVE.W 4(SP),D0; ADD.W 6(SP),D0; MOVE.W D0,8(SP); RTS */
+		put_descriptor(&s, DESC(&s), pascal_case == 1 ? C_LONGS_TO_LONG : pascal_case == 2 ? PASCAL_NONE_TO_BYTE : TWO_WORDS_TO_WORD,
+			pascal_case == 3 ? CALLEE(&s) : VEC(&s));
+		put_jsr_caller(&s, pascal_case != 1, DESC(&s), pascal_case == 2);
+		wr32(&s, OUT(&s), 0xFEEDFEED);
+		wr32(&s, OUT(&s) + 8, 0xFEEDFEED);
+		snprintf(what, sizeof what, "%s: a JSR to a descriptor of %s runs the callee and the caller resumes", label,
+			pascal_case == 0 ? "a Pascal word routine" : pascal_case == 1 ? "a C long routine" : pascal_case == 2 ? "a Pascal byte routine"
+			: "classic 68k code");
+		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0);
+		if (pascal_case < 2) {
+			snprintf(what, sizeof what, "%s: the callee ran with the vector's A5 and its parameters in C order", label);
+			CHECK(what, rd32(&s, WORLD_A5(&s) + 4) == WORLD_A5(&s) && rd32(&s, WORLD_A5(&s) + 8) == VEC(&s) + 4
+				&& rd32(&s, WORLD_A5(&s) + 12) == 1 && rd32(&s, WORLD_A5(&s) + 16) == 2);
+		}
+		snprintf(what, sizeof what, "%s: the result is %s", label, pascal_case == 1 ? "in D0" : pascal_case == 2 ? "in the high byte of the Pascal result slot" : "in the Pascal result space");
+		CHECK(what, rd32(&s, OUT(&s)) == (pascal_case == 2 ? 0x7B00u : 3u));
+		snprintf(what, sizeof what, "%s: %s", label, pascal_case == 1 ? "the C caller pops its own parameters and the trap pops only the return address"
+			: "the trap pops the Pascal parameters and the return address, the caller pops the result");
+		CHECK(what, rd32(&s, OUT(&s) + 8) == rd32(&s, OUT(&s) + 4));
+		teardown(&s);
+	}
+	if (setup(&s, model)) {
+		PUT(&s, DESC(&s), 0xAAFE, 0x0700, 0, 0, 0, 0, 0, 0, 0x0001, 0x0004, 0, 0, 0, 0, 0, 0);  /* ISA 1: a PowerPC record only */
+		put_jsr_caller(&s, 1, DESC(&s), 1);
+		snprintf(what, sizeof what, "%s: a JSR to a descriptor that has no 68k record ends the run with the message", label);
+		CHECK(what, run_at(&s, APP(&s)) != 0 && s.msg != NULL && strstr(s.msg, "PowerPC") != NULL);
+	}
+	teardown(&s);
+}
+
+/* C6-5a: a ModalDialog-style filter through the real generated thunk (classic_cb_bind): the application traps ModalDialog with a descriptor
+   of a CFM-68K filter, the thunk calls it with copies of the event record and the item number on the 68k stack, and it sees its own A5. */
+#define EVENT_AT(s) (REGS(s) + 0x900)
+#define ITEM_AT(s) (REGS(s) + 0x940)
+
+static void check_modal_filter(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[160];
+
+	if (!setup(&s, model))
+		return;
+	world_ready(&s, label);
+	PUT(&s, CALLEE(&s), 0x2A51, 0x2B4D, 0x0004, 0x2B49, 0x0008,  /* MOVEA.L (A1),A5; MOVE.L A5,4(A5); MOVE.L A1,8(A5) */
+		0x2B6F, 0x0004, 0x000C, 0x2B6F, 0x0008, 0x0010, 0x2B6F, 0x000C, 0x0014,  /* the three parameters to 12, 16, 20(A5) */
+		0x206F, 0x0008, 0x3B50, 0x0018,   /* MOVEA.L 8(SP),A0; MOVE.W (A0),24(A5): the event's what */
+		0x30BC, 0x7777,                   /* MOVE.W #$7777,(A0): the filter changes the event */
+		0x206F, 0x000C, 0x30BC, 0x0005,   /* MOVEA.L 12(SP),A0; MOVE.W #5,(A0): itemHit */
+		0x7001, 0x4E75);                  /* MOVEQ #1,D0; RTS: the event is handled */
+	wr32(&s, VEC(&s), CALLEE(&s));
+	wr32(&s, VEC(&s) + 4, WORLD_A5(&s));
+	put_descriptor(&s, DESC(&s), 0x0FD0, VEC(&s));
+	/* MOVE.L #DESC,-(A7); MOVE.L #ITEM,-(A7); _ModalDialog; RTS */
+	PUT(&s, APP(&s), 0x2F3C, HI(DESC(&s)), LO(DESC(&s)), 0x2F3C, HI(ITEM_AT(&s)), LO(ITEM_AT(&s)), 0xA991, 0x4E75);
+	modal.event = (uint8_t *)(uintptr_t)EVENT_AT(&s);
+	modal.item = (uint8_t *)(uintptr_t)ITEM_AT(&s);
+	modal.called = 0;
+	modal.result = 0;
+	wr16(&s, EVENT_AT(&s), 0x0003);
+	wr16(&s, ITEM_AT(&s), 0);
+	snprintf(what, sizeof what, "%s: the filter descriptor of a ModalDialog call runs through the generated thunk", label);
+	CHECK(what, run_at(&s, APP(&s)) == 0 && modal.called && s.msglen == 0);
+	snprintf(what, sizeof what, "%s: the filter returned its result byte and saw its own A5 and A1 = vector + 4", label);
+	CHECK(what, modal.result == 1 && rd32(&s, WORLD_A5(&s) + 4) == WORLD_A5(&s) && rd32(&s, WORLD_A5(&s) + 8) == VEC(&s) + 4);
+	snprintf(what, sizeof what, "%s: it was given the dialog and read the event record's what from its copy", label);
+	CHECK(what, rd32(&s, WORLD_A5(&s) + 12) == 0x1234 && rd16(&s, WORLD_A5(&s) + 24) == 3);
+	snprintf(what, sizeof what, "%s: its changes to the event record and item number are copied back to the caller's buffers", label);
+	CHECK(what, rd16(&s, EVENT_AT(&s)) == 0x7777 && rd16(&s, ITEM_AT(&s)) == 5);
+	teardown(&s);
+}
+
+/* C6-5b: a ControlActionUPP action procedure (a CFM-68K descriptor) called ten times through the thunk, each call making the application's
+   routine trap SysBeep, which calls a second descriptor (a nested run), and TrackControl's result back in the Pascal result space. A routine
+   that is not given its nesting depth back fails at the ninth nested run. */
+#define CALLEE_A(s) (APP(s) + 0x240)
+#define DESC_A(s) (APP(s) + 0x340)
+#define VEC_A(s) (WORLD(s) + 0x50)
+
+static void check_track_nested(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[160];
+
+	if (!setup(&s, model))
+		return;
+	world_ready(&s, label);
+	put_callee(&s);   /* the sum routine at CALLEE, behind VEC, is the nested one */
+	wr32(&s, VEC(&s), CALLEE(&s));
+	wr32(&s, VEC(&s) + 4, WORLD_A5(&s));
+	put_descriptor(&s, DESC(&s), TWO_WORDS_TO_WORD, VEC(&s));
+	PUT(&s, CALLEE_A(&s), 0x2A51, 0x5295,            /* MOVEA.L (A1),A5; ADDQ.L #1,(A5): a call counter in the world */
+		0x2B6F, 0x0004, 0x0014, 0x2B6F, 0x0008, 0x0018,  /* the control and the part code to 20 and 24(A5) */
+		0x3F3C, 0x0007, 0xA9C8, 0x4E75);           /* MOVE.W #7,-(SP); _SysBeep (calls mm.upp); RTS */
+	wr32(&s, VEC_A(&s), CALLEE_A(&s));
+	wr32(&s, VEC_A(&s) + 4, WORLD_A5(&s));
+	put_descriptor(&s, DESC_A(&s), 0x2C0, VEC_A(&s));
+	/* CLR.W -(A7); MOVE.L #0x123456,-(A7); MOVE.L #0,-(A7); MOVE.L #DESC_A,-(A7); _TrackControl; MOVE.W (A7)+,D3; D3 -> OUT; RTS */
+	PUT(&s, APP(&s), 0x4267, 0x2F3C, 0x0012, 0x3456, 0x2F3C, 0, 0, 0x2F3C, HI(DESC_A(&s)), LO(DESC_A(&s)), 0xA968, 0x361F,
+		0x23C3, HI(OUT(&s)), LO(OUT(&s)), 0x4E75);
+	beeps = 0;
+	mm.upp = DESC(&s); mm.proc_info = TWO_WORDS_TO_WORD; mm.args[0] = 3; mm.args[1] = 4; mm.result = 0; mm.why = NULL;
+	track.called = 0;
+	track.result = 42;
+	wr32(&s, OUT(&s), 0);
+	wr32(&s, WORLD_A5(&s), 0);
+	snprintf(what, sizeof what, "%s: TrackControl's action procedure, a descriptor, runs ten times through the generated thunk", label);
+	CHECK(what, run_at(&s, APP(&s)) == 0 && track.called && s.msglen == 0 && rd32(&s, WORLD_A5(&s)) == 10);
+	snprintf(what, sizeof what, "%s: it was given the control and the last part code (a word, zero-extended)", label);
+	CHECK(what, rd32(&s, WORLD_A5(&s) + 20) == 0x123456 && rd32(&s, WORLD_A5(&s) + 24) == 9);
+	snprintf(what, sizeof what, "%s: each call ran a nested descriptor, with its result, and every nesting depth was given back", label);
+	CHECK(what, beeps == 10 && mm.why == NULL && mm.result == 7 && rd32(&s, WORLD_A5(&s) + 12) == 3 && rd32(&s, WORLD_A5(&s) + 16) == 4);
+	snprintf(what, sizeof what, "%s: TrackControl's result is in the application's Pascal result space", label);
+	CHECK(what, (rd32(&s, OUT(&s)) & 0xFFFFu) == 42);
+	teardown(&s);
+}
+
 int main(void)
 {
 	check_model(CLASSIC_MODEL_68000, "68000");
 	check_model(CLASSIC_MODEL_68030, "68030");
+	check_mixedmode(CLASSIC_MODEL_68000, "68000");
+	check_mixedmode(CLASSIC_MODEL_68030, "68030");
+	check_jsr_descriptor(CLASSIC_MODEL_68000, "68000");
+	check_jsr_descriptor(CLASSIC_MODEL_68030, "68030");
+	check_modal_filter(CLASSIC_MODEL_68000, "68000");
+	check_modal_filter(CLASSIC_MODEL_68030, "68030");
+	check_track_nested(CLASSIC_MODEL_68000, "68000");
+	check_track_nested(CLASSIC_MODEL_68030, "68030");
 	if (failures)
 		printf("FAIL: %d of %d checks\n", failures, checks);
 	return failures != 0;
