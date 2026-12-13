@@ -642,6 +642,25 @@ class GenTest(unittest.TestCase):
         rc, _, _ = check("MenuKey\tdarling\t\tsign=never\n")
         self.assertIn("sign=never", str(rc))
 
+    def test_status_hint_takes_the_low_half_of_a_32_bit_status(self):
+        """status=ok: a Darling function returning Carbon's 32-bit OSStatus serves a trap whose result is the 16-bit OSErr: the glue calls it as
+        returning a 32-bit value and stores the low 16 bits in the result slot; it is refused for a result of another size."""
+        rc, text, err = self.glue("SetDialogDefaultItem\tdarling\t\tptrs=none status=ok\n")
+        self.assertEqual(rc, 0, err)
+        body = text[text.index("static void cg_SetDialogDefaultItem("):].split("\n}\n")[0]
+        self.assertIn("int32_t res = SetDialogDefaultItem(", body)
+        self.assertIn("classic_put16(", body)
+        rc, _, err = self.glue("NewHandle\tdarling\t\tstatus=ok\n")
+        self.assertIn("status=ok is for a function whose result is a 2-byte OSErr", str(rc) + err)
+
+    def test_handlers_an_application_keeps_have_a_larger_pool_of_thunks(self):
+        """The Apple event and Drag Manager handlers an application installs stay registered, so their thunk pools hold more routines than
+        the pools of the procedures a call only uses while it runs."""
+        rc, text, err = self.glue("AEInstallEventHandler\tdarling\t\tprocs=hdlr\nModalDialog\tdarling\t\tprocs=fp\n")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("static struct classic_cb_slot cbs_AEEventHandlerUPP[32];", text)
+        self.assertIn("static struct classic_cb_slot cbs_ModalFilterUPP[8];", text)
+
     def test_ptrs_none_passes_a_record_whose_contents_the_callee_never_reads(self):
         rc, text, err = self.glue("SetZone\tdarling\t\tptrs=none fn=classic_SetZone\n")
         self.assertEqual(rc, 0, err)
