@@ -57,6 +57,7 @@ int main(void) {
 	dm_rect(&f, 1, 1, 9, 9, WHITE);
 	dm_line(&f, -9, -9, 9, 9, WHITE);
 	dm_circle(&f, 0, 0, 5, WHITE);
+	dm_text(&f, -4, -4, 3, "A", WHITE);
 	expect("clip", &f, (const char *const[]){"##", "##"});
 	free(f.px);
 
@@ -70,6 +71,25 @@ int main(void) {
 	f.px[0] = 0xFFFFFFFFu;
 	dm_put(&f, 0, 0, 0x80FFFFFFu); /* over-bright premultiplied input clamps at 255 */
 	if (f.px[0] != 0xFFFFFFFFu) { printf("FAIL clamp: %08x\n", f.px[0]); fails++; }
+	free(f.px);
+
+	f = fresh(18, 7); /* scale 1: "1 D" with a blank cell between */
+	dm_text(&f, 0, 0, 1, "1 D", WHITE);
+	expect("text 1 D", &f, (const char *const[]){"..#.........####..", ".##.........#...#.", "..#.........#...#.", "..#.........#...#.",
+		"..#.........#...#.", "..#.........#...#.", ".###........####.."});
+	free(f.px);
+
+	static const char *const one_d[] = {"..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."};
+	f = fresh(10, 14); /* scale 2 doubles every pixel of the scale 1 glyph */
+	dm_text(&f, 0, 0, 2, "1", WHITE);
+	for (uint32_t y = 0; y < 14; y++)
+		for (uint32_t x = 0; x < 10; x++)
+			if ((f.px[y * 10 + x] != 0) != (one_d[y / 2][x / 2] == '#')) { printf("FAIL scale 2 at %u,%u\n", x, y); fails++; }
+	free(f.px);
+
+	f = fresh(5, 7); /* unsupported byte: solid block */
+	dm_text(&f, 0, 0, 1, "~", WHITE);
+	expect("unknown", &f, (const char *const[]){"#####", "#####", "#####", "#####", "#####", "#####", "#####"});
 	free(f.px);
 
 	/* blended once: on a zero frame a half-transparent shape keeps its source value; a second blend would change it */

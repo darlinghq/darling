@@ -14,6 +14,10 @@ MUTANTS = [
     ("blend-no-rounding", "(d >> sh) & 255u) * inv + 127u)", "(d >> sh) & 255u) * inv + 0u)"),
     ("blend-no-clamp", "(c > 255u ? 255u : c)", "c"),
     ("clip-y-missing", "if ((uint32_t)x >= f->w || (uint32_t)y >= f->h) return;", "if ((uint32_t)x >= f->w) return;"),
+    ("glyph-1-bit-flipped", "{0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110}", "{0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01100}"),
+    ("text-scale-x-ignored", "x + col * scale, y + row * scale, scale, scale", "x + col, y + row * scale, scale, scale"),
+    ("text-unknown-skipped", "if (g < 0 ||", "if (g >= 0 &&"),
+    ("text-advance-5", "x += 6 * scale", "x += 5 * scale"),
     ("outline-corner-twice", "if (h > 2) {\n\t\tdm_rect(f, x, y + 1, 1, h - 2, argb);", "if (h > 2) {\n\t\tdm_rect(f, x, y, 1, h, argb);"),
 ]
 
