@@ -346,6 +346,8 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "LMSetSEvtEnb", cfm_tb_lm_set_sevt_enb },
 	{ "InterfaceLib", "LMGetEventQueue", cfm_tb_lm_get_event_queue },
 	{ "InterfaceLib", "LMGetFCBSPtr", cfm_tb_lm_get_fcbs_ptr },
+	{ "InterfaceLib", "LMGetVCBQHdr", cfm_tb_get_vcb_q_hdr },
+	{ "InterfaceLib", "GetVCBQHdr", cfm_tb_get_vcb_q_hdr },
 	{ "InterfaceLib", "LMGetCurrentA5", cfm_tb_lm_get_current_a5 },
 	{ "InterfaceLib", "InitCM", cfm_tb_unimplemented },
 	{ "InterfaceLib", "InitCRM", cfm_tb_unimplemented },

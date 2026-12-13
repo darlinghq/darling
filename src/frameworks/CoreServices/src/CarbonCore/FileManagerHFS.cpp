@@ -27,6 +27,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/DateTimeUtils.h>
 #include <CarbonCore/Resources.h>
+#include <CarbonCore/MacRecordHeap.h>
 #include "FileManagerInternal.h"
 #include <CoreServices/FileManager.h>
 #include <CoreFoundation/CoreFoundation.h>
@@ -2371,3 +2372,110 @@ OSStatus FNNotifyAll(FNMessage message, OptionBits flags)
 
 FNSubscriptionUPP NewFNSubscriptionUPP(FNSubscriptionProcPtr userRoutine) { return userRoutine; }
 void DisposeFNSubscriptionUPP(FNSubscriptionUPP userUPP) { (void) userUPP; }
+
+
+// ---- The file control block table and the volume control block ------------------------------------------------
+//
+// Programs of the classic system read the table that FCBSPtr points to (Inside Macintosh: Files, "File Control Blocks": the first
+// word is the table's length; the block of an open fork is at the fork's reference number) and the volume control block the block
+// names, in the queue VCBQHdr heads (Inside Macintosh: Files, "Volume Control Blocks"). The blocks are made from the same state as
+// PBGetFCBInfo, so that both answer alike.
+
+static const int kFCBTableSize = 0x8000 + kFCBSize;
+static const int kVCBSize = 178;
+static std::mutex g_fcbLock;
+static uint8_t* g_fcbTable;
+static uint8_t* g_vcb;
+static uint8_t* g_vcbQueue;
+
+static void putBE16(uint8_t* p, uint32_t v) { p[0] = (uint8_t) (v >> 8); p[1] = (uint8_t) v; }
+static void putBE32(uint8_t* p, uint32_t v) { putBE16(p, v >> 16); putBE16(p + 2, v); }
+
+static void ensureFCBStructures()
+{
+	if (g_fcbTable)
+		return;
+	g_fcbTable = (uint8_t*) _RecordNewPtr(kFCBTableSize);
+	g_vcb = (uint8_t*) _RecordNewPtr(kVCBSize);
+	g_vcbQueue = (uint8_t*) _RecordNewPtr(10);
+	if (!g_fcbTable || !g_vcb || !g_vcbQueue)
+		return;
+	memset(g_fcbTable, 0, kFCBTableSize);
+	putBE16(g_fcbTable, kFCBTableSize);
+	// the volume: HFS, named, the startup volume
+	memset(g_vcb, 0, kVCBSize);
+	putBE16(g_vcb + 8, 0x4244);                      // vcbSigWord, 'BD': an HFS volume
+	putBE32(g_vcb + 28, 512);                        // vcbAlBlkSiz
+	g_vcb[44] = (uint8_t) strlen(kBootVolumeName);   // vcbVN
+	memcpy(g_vcb + 45, kBootVolumeName, strlen(kBootVolumeName));
+	putBE16(g_vcb + 72, 1);                          // vcbDrvNum
+	putBE16(g_vcb + 74, 0xFFFF);                     // vcbDRefNum
+	putBE16(g_vcb + 78, (uint16_t) kBootVolumeRefNum);  // vcbVRefNum
+	// the queue header: qFlags, qHead, qTail
+	memset(g_vcbQueue, 0, 10);
+	putBE32(g_vcbQueue + 2, (uint32_t) (uintptr_t) g_vcb);
+	putBE32(g_vcbQueue + 6, (uint32_t) (uintptr_t) g_vcb);
+}
+
+static void fillFCB(FSIORefNum refNum)
+{
+	if (!g_fcbTable || refNum < 2 || refNum + kFCBSize > kFCBTableSize)
+		return;
+
+	uint8_t* fcb = g_fcbTable + refNum;
+	FCBPBRec pb;
+	Str255 name;
+
+	memset(fcb, 0, kFCBSize);
+	memset(&pb, 0, sizeof pb);
+	pb.ioNamePtr = name;
+	pb.ioRefNum = refNum;
+	if (PBGetFCBInfoSync(&pb) != noErr)
+		return;
+	putBE32(fcb + 0, (uint32_t) pb.ioFCBFlNm);        // fcbFlNm
+	putBE16(fcb + 4, (uint16_t) pb.ioFCBFlags);       // fcbFlags
+	putBE16(fcb + 6, (uint16_t) pb.ioFCBStBlk);       // fcbSBlk
+	putBE32(fcb + 8, (uint32_t) pb.ioFCBEOF);         // fcbEOF
+	putBE32(fcb + 12, (uint32_t) pb.ioFCBPLen);       // fcbPLen
+	putBE32(fcb + 16, (uint32_t) pb.ioFCBCrPs);       // fcbCrPs
+	putBE32(fcb + 20, (uint32_t) (uintptr_t) g_vcb);  // fcbVPtr
+	putBE32(fcb + 30, (uint32_t) pb.ioFCBClpSiz);     // fcbClmpSize
+	putBE32(fcb + 58, (uint32_t) pb.ioFCBParID);      // fcbDirID
+	memcpy(fcb + 62, name, 1 + (name[0] > 31 ? 31 : name[0]));  // fcbCName
+	fcb[62] = name[0] > 31 ? 31 : name[0];
+}
+
+void fcbForkOpened(FSIORefNum refNum)
+{
+	std::lock_guard<std::mutex> lock(g_fcbLock);
+	ensureFCBStructures();
+	fillFCB(refNum);
+}
+
+void fcbForkClosed(FSIORefNum refNum)
+{
+	std::lock_guard<std::mutex> lock(g_fcbLock);
+	if (g_fcbTable && refNum >= 2 && refNum + kFCBSize <= kFCBTableSize)
+		memset(g_fcbTable + refNum, 0, kFCBSize);
+}
+
+// The table FCBSPtr points to, with the blocks of the open forks as they are now (the end of file and the mark change as the fork is used)
+extern "C" void* _FSGetFCBTable(void)
+{
+	std::vector<FSIORefNum> all = openForkRefNums();
+	std::lock_guard<std::mutex> lock(g_fcbLock);
+
+	ensureFCBStructures();
+	for (FSIORefNum refNum : all)
+		fillFCB(refNum);
+	return g_fcbTable;
+}
+
+// The queue header VCBQHdr names, which holds the volume control block of the startup volume (also DefVCBPtr)
+extern "C" void* _FSGetVCBQHdr(void)
+{
+	std::lock_guard<std::mutex> lock(g_fcbLock);
+
+	ensureFCBStructures();
+	return g_vcbQueue;
+}

@@ -708,6 +708,12 @@ static std::map<FSIORefNum, OpenFork> g_openForks;
 static std::mutex g_openForksLock;
 static FSIORefNum g_nextForkRefNum = 0x4000;
 
+// The next reference number: they are kFCBSize apart, as the offsets of file control blocks in the table are
+static FSIORefNum nextForkRefNum(FSIORefNum current)
+{
+	return current + kFCBSize > 0x7fff ? 0x4000 : (FSIORefNum) (current + kFCBSize);
+}
+
 // QUIRK: opening the resource fork of a file that has none fails with eofErr, a fork name other than
 // the data and resource fork names with errFSBadForkName, and closing a reference number that is not
 // open with fnOpnErr (FSGetForkSize reports rfNumErr for it).
@@ -772,12 +778,25 @@ OSErr FSOpenFork(const FSRef* ref, UniCharCount forkNameLength, const UniChar* f
 			return ioErr;
 	}
 
-	std::lock_guard<std::mutex> lock(g_openForksLock);
-	while (g_openForks.count(g_nextForkRefNum))
-		g_nextForkRefNum = (g_nextForkRefNum == 0x7fff) ? 0x4000 : g_nextForkRefNum + 1;
-	*forkRefNum = g_nextForkRefNum;
-	g_openForks.emplace(g_nextForkRefNum, std::move(fork));
-	g_nextForkRefNum = (g_nextForkRefNum == 0x7fff) ? 0x4000 : g_nextForkRefNum + 1;
+	FSIORefNum opened;
+	{
+		std::lock_guard<std::mutex> lock(g_openForksLock);
+		FSIORefNum tries = 0;
+
+		while (g_openForks.count(g_nextForkRefNum) && ++tries < 200)
+			g_nextForkRefNum = nextForkRefNum(g_nextForkRefNum);
+		if (g_openForks.count(g_nextForkRefNum))
+		{
+			if (fork.fd != -1)
+				::close(fork.fd);
+			return tmfoErr;
+		}
+		opened = g_nextForkRefNum;
+		g_openForks.emplace(opened, std::move(fork));
+		g_nextForkRefNum = nextForkRefNum(g_nextForkRefNum);
+	}
+	*forkRefNum = opened;
+	fcbForkOpened(opened);
 	return noErr;
 }
 
@@ -806,6 +825,7 @@ OSErr FSGetForkSize(FSIORefNum forkRefNum, SInt64* forkSize)
 
 OSErr FSCloseFork(FSIORefNum forkRefNum)
 {
+	bool closed = false;
 	{
 		std::lock_guard<std::mutex> lock(g_openForksLock);
 		auto it = g_openForks.find(forkRefNum);
@@ -814,8 +834,13 @@ OSErr FSCloseFork(FSIORefNum forkRefNum)
 			if (it->second.fd != -1)
 				::close(it->second.fd);
 			g_openForks.erase(it);
-			return noErr;
+			closed = true;
 		}
+	}
+	if (closed)
+	{
+		fcbForkClosed(forkRefNum);
+		return noErr;
 	}
 
 	// Resource files opened with FSOpenResourceFile(Mapped) are closed with FSCloseFork too.

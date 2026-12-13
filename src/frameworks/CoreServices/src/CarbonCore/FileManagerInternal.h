@@ -37,6 +37,13 @@ static const char kBootVolumeName[] = "Macintosh HD";
 void nodeIDsForPath(const std::string& path, const struct stat& st, uint32_t* nodeID, uint32_t* parentID);
 bool dirNodeIDToPath(uint32_t nodeID, std::string& path);
 
+// The file control block table of Inside Macintosh: Files ("File Control Blocks"): a reference number is the offset of the
+// open fork's 94-byte block in the table (whose first word is its length), so the reference numbers of forks are
+// kFCBSize apart. A fork's block is made when it is opened and cleared when it is closed.
+static const int kFCBSize = 94;
+void fcbForkOpened(FSIORefNum refNum);
+void fcbForkClosed(FSIORefNum refNum);
+
 // The default directory, which HSetVol sets and a directory ID of 0 names in the calls that take one: the working directory of the
 // process until HSetVol is called (FileManagerHFS.cpp).
 std::string hfsDefaultDirectory();
