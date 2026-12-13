@@ -1725,8 +1725,10 @@ void ShowWindow(WindowRef window)
 	_HIMenuStripsChanged();
 	sendWindowEvent(window, kEventWindowShown);
 
-	// With no active window the window that appears is it
-	if (!g_activeWindow)
+	// A window that is shown in front of the others is highlighted and activated, and the one that was active is deactivated
+	// (Window Manager Reference, ShowWindow: the frontmost window that becomes visible is activated, one that is not frontmost
+	// is not). With no active window the window that appears is it.
+	if (!g_activeWindow || frontActivatable() == window)
 		activateWindow(window);
 }
 

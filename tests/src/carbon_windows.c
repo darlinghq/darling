@@ -438,6 +438,40 @@ static void test_set_window_class(void)
 	DisposeWindow(b);
 }
 
+// ShowWindow() activates a window that becomes visible in front of the others, and deactivates the one that was active; a window that becomes
+// visible behind another one is not activated (Window Manager Reference, ShowWindow). It does not change the order of the windows.
+static void test_show_window_activates(void)
+{
+	WindowRef a = NULL, b = NULL, c = NULL;
+	Rect ra = { 60, 60, 160, 160 }, rb = { 80, 80, 180, 180 }, rc = { 100, 100, 200, 200 };
+
+	CHECK(CreateNewWindow(kDocumentWindowClass, kWindowStandardDocumentAttributes | COMP, &ra, &a) == noErr);
+	CHECK(CreateNewWindow(kDocumentWindowClass, kWindowStandardDocumentAttributes | COMP, &rb, &b) == noErr);
+	CHECK(CreateNewWindow(kDocumentWindowClass, kWindowStandardDocumentAttributes | COMP, &rc, &c) == noErr);
+	if (!a || !b || !c)
+		return;
+
+	ShowWindow(a);
+	spin(300);
+	CHECK(IsWindowActive(a));
+	// b is brought in front of a: showing it activates it and deactivates a
+	BringToFront(b);
+	ShowWindow(b);
+	// at once: a window system that gives the new window the focus activates it later too, which this does not wait for
+	CHECK(IsWindowActive(b) && !IsWindowActive(a));
+	CHECK(FrontNonFloatingWindow() == b);
+	CHECK(GetNextWindow(b) == a);
+	// c is put behind the others and then shown: it stays inactive, and the order is as it was
+	SendBehind(c, NULL);
+	ShowWindow(c);
+	CHECK(!IsWindowActive(c) && IsWindowActive(b));
+	CHECK(FrontNonFloatingWindow() == b);
+
+	DisposeWindow(c);
+	DisposeWindow(b);
+	DisposeWindow(a);
+}
+
 static void test_disposed_window_events(void)
 {
 	WindowRef window = NULL;
@@ -469,6 +503,7 @@ int main(int argc, char** argv)
 	runQuirkTests();
 	test_disposed_window_events();
 	test_set_window_class();
+	test_show_window_activates();
 
 	// Arguments
 	w = sentinel;
