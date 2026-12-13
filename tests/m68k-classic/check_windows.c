@@ -171,6 +171,12 @@ static void mock_SetWRefCon(void *window, int32_t ref_con)
 static unsigned unresolved;
 static void unresolved_import(void) { unresolved++; }
 
+/* Not on the classic screen (HIToolbox ClassicScreen.c): the windows are Darling windows, and nothing is taken from or painted into a screen block */
+static uint8_t mock__HIClassicScreenOn(void) { return 0; }
+static uint8_t mock__HIClassicScreenCheck(void) { return 0; }
+static void mock__HIClassicScreenAcceptBlock(void) { }
+static uint8_t mock__QDFlushChangedPorts(void) { return 0; }
+
 static uint8_t give_event(int16_t mask, void *event)
 {
 	(void)mask;
@@ -196,6 +202,7 @@ void (*classic_glue_import(const char *name))(void)
 	static const struct { const char *n; void (*f)(void); } t[] = {
 #define E(n) { #n, (void (*)(void))mock_##n }
 		E(NewWindow), E(GetNewWindow), E(NewCWindow), E(GetNewCWindow), E(DisposeWindow), E(SetWindowKind), E(SetWRefCon), E(GetNextEvent), E(WaitNextEvent), E(FrontWindow), E(FindWindow), E(GetResource), E(HLock), E(HNoPurge),
+		E(_HIClassicScreenOn), E(_HIClassicScreenCheck), E(_HIClassicScreenAcceptBlock), E(_QDFlushChangedPorts),
 		{ "_HISetClassicWindowDefinitions", (void (*)(void))mock_SetClassicWindowDefinitions } };
 	size_t i;
 
