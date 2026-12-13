@@ -1,0 +1,95 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+# dlopen, dlsym, dlclose, dlerror and dladdr from a guest through the ported dyld and our libSystem, diffed against the same source on the
+# host, golden error texts, and mutation probes. Needs run.sh's $OUT/test/{launch,dyld}. Env: OUT, MUSL. Prints "dl PASS".
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(cd "$HERE/../../../../.." && pwd)"
+OUT="${OUT:-$REPO/build-macos/dyld/out}"
+T="$OUT/test"
+D="$OUT/dl" # only ever written, never deleted: every output below is overwritten in place
+LS="$REPO/src/startup/mldr/macos/libsystem"
+export MUSL="${MUSL:-$REPO/build-macos/musl}"
+[ -x "$T/launch" ] && [ -x "$T/dyld" ] || { echo "FAIL: $T/launch and $T/dyld are missing; run run.sh"; exit 2; }
+limit() { perl -e 'alarm 30; exec @ARGV' -- "$@"; }
+mkdir -p "$D/ls" "$D/root/usr/lib" "$D/root/app/lib" "$D/ref/lib" "$D/work"
+R="$(cd "$D/root" && pwd -P)"; REF="$(cd "$D/ref" && pwd -P)"
+sign() { codesign -s - -f "$@" 2> /dev/null; }
+
+# --- build: the private libSystem, two dylibs and the guest for our root; the same sources for the host
+"$LS/build.sh" "$LS" "$D/ls"
+cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
+RES="$(clang -print-resource-dir)/include"
+OLCF=(-arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -nostdlib)
+dylib() { # out install_name src [dependency dylib]
+	clang "${OLCF[@]}" -dynamiclib -Wl,-no_fixup_chains -Wl,-not_for_dyld_shared_cache -install_name "$2" -L"$LS" -lSystem "$3" ${4:+"$4"} -o "$1"; sign "$1"
+}
+dylib "$R/app/lib/libX.dylib" /app/lib/libX.dylib "$HERE/dl_libx.c"
+dylib "$R/app/lib/libY.dylib" /app/lib/libY.dylib "$HERE/dl_liby.c" "$R/app/lib/libX.dylib"
+clang -arch arm64 -O1 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$LS" -lSystem "$HERE/dl_main.c" -o "$R/app/dl_main"
+sign "$R/app/dl_main"
+clang -arch arm64 -O1 -dynamiclib -install_name "$REF/lib/libX.dylib" "$HERE/dl_libx.c" -o "$REF/lib/libX.dylib"
+clang -arch arm64 -O1 -dynamiclib -install_name "$REF/lib/libY.dylib" "$HERE/dl_liby.c" "$REF/lib/libX.dylib" -o "$REF/lib/libY.dylib"
+clang -arch arm64 -O1 -Wall "$HERE/dl_main.c" -o "$REF/dl_main"
+sign "$REF/lib/libX.dylib" "$REF/lib/libY.dylib" "$REF/dl_main"
+[ "$(otool -L "$R/app/dl_main" | tail -n +2 | wc -l | tr -d ' ')" = 1 ] || { echo "FAIL: the guest has other dependencies"; exit 1; }
+echo "ok: built the private root (libSystem, libX, libY, dl_main) and the host reference from the same sources"
+
+rc=0
+run_ours() { # root args...
+	local root="$1"; shift; rc=0
+	(cd "$D/work" && limit env -i "$T/launch" --root "$root" "$T/dyld" "$root/app/dl_main" "$@" < /dev/null > "$D/ours.out" 2> "$D/ours.err") || rc=$?
+}
+run_ref() { rc=0; (cd "$D/work" && limit env -i "$REF/dl_main" "$@" < /dev/null > "$D/ref.out" 2> "$D/ref.err") || rc=$?; }
+die() { echo "FAIL: $*"; echo "--- rc=$rc"; cat "$D/ours.out" "$D/ours.err"; exit 1; }
+has() { grep -qxF -- "$1" "$D/ours.out"; }
+
+check_all() { # root: nonzero on the first failed check
+	local root="$1"
+	run_ours "$root" /app/lib; [ "$rc" = 0 ] || { echo "dl_main rc=$rc: $(cat "$D/ours.err")"; return 1; }
+	run_ref "$REF/lib"; [ "$rc" = 0 ] || { echo "host reference rc=$rc"; return 1; }
+	cmp -s "$D/ours.out" "$D/ref.out" || { echo "differs from the host:"; diff "$D/ref.out" "$D/ours.out" | head -10; return 1; }
+	[ "$(grep -c . "$D/ours.out")" -ge 25 ] || { echo "too little output"; return 1; }
+	return 0
+}
+echo "== differential: ours against the host"
+check_all "$R" || die "the differential run"
+echo "ok: dlopen/dlsym/dlclose/dlerror/dladdr (open with a constructor, symbol and data lookup, RTLD_DEFAULT and RTLD_SELF, a dependency pulled in, refcounts and unload, missing file and symbol, bad handle): identical stdout to the host"
+# the ordering of the constructor against the open is part of that output; check it explicitly as well
+[ "$(sed -n '/^opening$/,/^opened X/p' "$D/ours.out" | tr '\n' ' ')" = "opening x ctor opened X: ok " ] || die "the constructor of X did not run inside dlopen"
+echo "ok: X's constructor runs after 'opening' and before dlopen returns"
+
+echo "== golden error texts (ours only: the host's wording differs)"
+run_ours "$R" /app/lib text; [ "$rc" = 0 ] || die "text run"
+has "start: no error" && has "closes: no error" && has "bad handle: [invalid handle passed to dlclose()]" &&
+	has "open missing: [dlopen(/app/lib/libNone.dylib, 2): image not found]" && has "probes: [dlsym(RTLD_DEFAULT, x_add): symbol not found]" &&
+	grep -q '^missing symbol: \[dlsym(0x[0-9a-f]*, x_nothere): symbol not found\]$' "$D/ours.out" || die "dlerror texts: wrong"
+echo "ok: dlerror is empty at start and after clean calls; exact texts for a missing symbol, an unknown RTLD_DEFAULT symbol, a missing file and a bad handle; a second dlerror is empty"
+run_ours "$R" /app/lib confine; [ "$rc" = 0 ] && has "confined: refused" || die "confinement"
+echo "ok: dlopen of a host path outside the root is refused"
+
+echo "== mutation probes (each breaks one forwarder and the suite must notice)"
+mutate() { # name file sed-expression: a libSystem built from a mutated copy, run against the same guests and libraries
+	local name="$1" file="$2" expr="$3" M="$D/mut/$1"
+	mkdir -p "$M/src" "$M/out" "$M/root/usr/lib" "$M/root/app"
+	cp "$LS"/*.s "$LS"/*.c "$LS"/*.tbd "$LS"/strip_dep.py "$LS"/tbd_symbols.py "$LS"/build.sh "$M/src/"
+	cp -R "$LS/libc" "$M/src/libc"
+	cp "$M/src/$file" "$M/src/$file.orig"
+	sed -i '' -e "$expr" "$M/src/$file"
+	cmp -s "$M/src/$file" "$M/src/$file.orig" && { echo "FAIL: mutation $name changed nothing"; exit 1; }
+	"$M/src/build.sh" "$M/src" "$M/out"
+	cp "$M/out/libSystem.B.dylib" "$M/root/usr/lib/"
+	cp -R "$R/app/." "$M/root/app/"
+	if check_all "$(cd "$M/root" && pwd -P)" > "$D/mut/$name.log" 2>&1; then echo "FAIL: mutation '$name' survived the suite"; exit 1; fi
+	echo "ok: mutation '$name' is caught ($(head -1 "$D/mut/$name.log"))"
+}
+mkdir -p "$D/mut"
+check_all "$R" || die "the unmutated suite fails"
+mutate dlerror_always_null libsystem_dl.c 's/^\treturn ((char \*(\*)(void))dl_error_fn)();/\treturn 0;/'
+mutate dlopen_mode_dropped libsystem_dl.c 's/(path, mode, __builtin_return_address(0))/(path, 0, __builtin_return_address(0))/'
+mutate dlsym_no_caller libsystem_dl.c 's/(handle, name, __builtin_return_address(0))/(handle, name, 0)/'
+mutate dlsym_handle_ignored libsystem_dl.c 's/(handle, name, __builtin_return_address(0))/((void *)-2, name, __builtin_return_address(0))/'
+mutate dlclose_noop libsystem_dl.c 's/^\treturn ((int (\*)(void \*))dl_close_fn)(handle);/\treturn 0;/'
+mutate dladdr_fails libsystem_dl.c 's/^\treturn ((int (\*)(const void \*, Dl_info \*))dl_addr_fn)(addr, info);/\treturn 0;/'
+mutate dlopen_wrong_entry libsystem_dl.c 's/__dyld_dlopen_internal/__dyld_dlopen_internalx/'
+echo "dl PASS"

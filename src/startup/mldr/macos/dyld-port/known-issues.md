@@ -92,7 +92,7 @@ defaults and the host libSystem are the D0 reference (stdout, stderr and exit st
 - **No signals**: `abort` is `kill(getpid(), SIGABRT)` then `_exit(134)`; `setjmp` does not save the signal mask (`sigsetjmp` is the same code).
   `__stack_chk_fail` writes a line and aborts.
 - **Not exported yet** (a real program will want them): `getopt`, `time` and `clock`, `rand`/`srand`, `qsort_r` (the platform's argument order differs from musl's),
-  `strerror_r`, `sscanf`/`scanf`/`fscanf`, `fgetpos`, `tmpfile`, `popen`, `system`, `setenv`/`putenv`/`unsetenv`, `dlopen`, the `mem*`
+  `strerror_r`, `sscanf`/`scanf`/`fscanf`, `fgetpos`, `tmpfile`, `popen`, `system`, `setenv`/`putenv`/`unsetenv`, the `mem*`
   functions of `<malloc/malloc.h>` other than `malloc_size`, `stat` family wrappers beyond the BSD stubs, `readdir`, `mkdir`, `sleep`.
 - **`getline` after EOF** leaves the buffer as it was, where the platform's NUL-terminates it (unspecified by POSIX; the D0 test does not print it).
 - **The stack guard** comes from `getentropy` at initialisation, so code that runs before the libSystem initialiser (none today) sees a zero guard.
@@ -101,3 +101,10 @@ defaults and the host libSystem are the D0 reference (stdout, stderr and exit st
 - **Paths with spaces**: `build.sh`, `build_libc.sh` and `libc.sh` expand object lists unquoted; run them from a path without spaces.
 - **Heap limits**: a double free of a block over 128 KiB (unmapped) is not detected, and the 256 KiB bump arena can waste up to 128 KiB of its tail
   when a request does not fit.
+
+## Stage 5 (dlopen family, image list, thread-local variables)
+
+- **dlopen family**: `dlopen`, `dlsym`, `dlclose`, `dlerror`, `dladdr` forward to the entry points dyld publishes (`libsystem_dl.c`). dlerror texts are dyld-852's, for
+  example `dlopen(/app/lib/libNone.dylib, 2): image not found` (the platform's current dyld words some of them differently and lists the paths it tried).
+  The calls run under the no-op global lock: single-threaded only. `dlopen_preflight` and `dlopen_audited` are not exported. Paths are confined to the root
+  as for startup loads, and a path outside it is refused.

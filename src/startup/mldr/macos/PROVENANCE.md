@@ -560,3 +560,14 @@ The stub was run once by hand under FEX: assemble `libsystem_i386.s` (`clang -ta
 `fex_host --mode i386 IMAGE`: expected status 71 and the message on stderr. It stays unpinned in CI until a host with an i386
 toolchain runs the i386guest suite with a `binder` mode like the x86_64 one.
 No guest can check argument registers across a lazy call on these arches, since no lazy call can happen.
+
+## Guest dyld, stage 5: dlopen family, image list, thread-local variables (`libsystem/libsystem_dl.c`, `dyld-port/dl*.{sh,c}`, checked 2026-12-13)
+
+Same licence split as stage 3: `libsystem_dl.c` is GPL-3.0-only, holds no APSL text, and was written after reading the APSL-2.0 darling-dyld
+sources at the pinned SHA only for the interface facts below. Nothing in `dyld-port/` that enters the dyld binary changed.
+
+- dlopen family (`libsystem_dl.c`). Facts read in `src/dyldAPIs.cpp`: the `dyld_funcs` name table that `_dyld_func_lookup` serves lists
+  `__dyld_dlopen_internal(path, mode, callerAddress)`, `__dyld_dlsym_internal(handle, name, callerAddress)` (the caller address is what
+  resolves RTLD_NEXT and RTLD_SELF), `__dyld_dlclose(handle)`, `__dyld_dlerror()` and `__dyld_dladdr(addr, info)`. `dlerror` keeps its text in the
+  buffer from the helper table's `dlerror_buf` entry (first byte a validity flag), so libSystem only forwards. The `RTLD_*` constants and `Dl_info`
+  in our `dlfcn.h` are the public BSD values and layout, written from the POSIX and platform documentation, not copied from a header.

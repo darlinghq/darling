@@ -50,4 +50,5 @@ grep -q "^dyld: warning: could not load inserted library '/nonexistent/x.dylib' 
 "$HERE/deps.sh"
 "$HERE/lazy.sh"
 "$HERE/libc.sh"
+"$HERE/dl.sh"
 echo PASS

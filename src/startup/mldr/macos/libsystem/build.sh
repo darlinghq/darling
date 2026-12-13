@@ -33,11 +33,11 @@ if [ "$ARCH" = arm64 ]; then
 	# MUSL_UNPINNED=1 skips the pin check: only the mutation probes use it, on a copy they changed on purpose
 	[ "${MUSL_UNPINNED:-0}" = 1 ] || "$SRC/libc/fetch.sh" "$MUSL"
 	"$SRC/libc/build_libc.sh" "$MUSL" "$OUT" > /dev/null
-	for c in libsystem_dyld libsystem_malloc; do
+	for c in libsystem_dyld libsystem_malloc libsystem_dl; do
 		clang -target arm64-apple-macos11 -O1 -ffreestanding -fno-builtin -fno-stack-protector -c "$SRC/$c.c" -o "$OUT/$c.o"
 	done
 	python3 -I "$SRC/tbd_symbols.py" "$SRC/libSystem.tbd" > "$OUT/exports.txt"
-	EXTRA=("$OUT/libsystem_dyld.o" "$OUT/libsystem_malloc.o" $(cat "$OUT/libc/gen/objs.txt") "$SRC/libc/glue/setjmp.s")
+	EXTRA=("$OUT/libsystem_dyld.o" "$OUT/libsystem_malloc.o" "$OUT/libsystem_dl.o" $(cat "$OUT/libc/gen/objs.txt") "$SRC/libc/glue/setjmp.s")
 	LF=(-Wl,-platform_version,macos,11.0,10.13 -Wl,-init_offsets -Wl,-exported_symbols_list,"$OUT/exports.txt"); TGT=(-target arm64-apple-macos11)
 fi
 clang "${TGT[@]}" -dynamiclib -nostdlib -Wl,-no_fixup_chains -Wl,-not_for_dyld_shared_cache ${LF[@]+"${LF[@]}"} \
