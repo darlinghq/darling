@@ -35,6 +35,10 @@ int qt_timeline_init(struct qt_timeline *t, int32_t scale, int32_t duration)
     t->begin = 0;
     t->end = duration;
     t->position = 0;
+    t->rate = 0;
+    t->preferred_rate = 0x00010000;
+    t->clock = 0;
+    t->fraction = 0;
     return 0;
 }
 
@@ -71,4 +75,50 @@ int qt_timeline_rescale(struct qt_timeline *t, int32_t scale)
     t->end = (int32_t)end;
     t->position = (int32_t)position;
     return 0;
+}
+
+void qt_timeline_advance(struct qt_timeline *t, uint64_t now)
+{
+    uint64_t elapsed = now > t->clock ? now - t->clock : 0;
+    t->clock = now;
+    if (t->rate == 0 || elapsed == 0)
+        return;
+
+    /* A double keeps the sub-unit fraction; one position change never needs
+     * more than 53 bits of precision. */
+    double units = (double)elapsed * 1e-9 * ((double)t->rate / 65536.0) *
+                   (double)t->scale + t->fraction;
+    double target = (double)t->position + units;
+    if (target >= (double)t->end) {
+        t->position = t->end;
+        t->fraction = 0;
+    } else if (target <= (double)t->begin) {
+        t->position = t->begin;
+        t->fraction = 0;
+    } else {
+        double whole = (double)(int64_t)target;
+        if (target < 0)
+            whole -= 1;
+        t->position = (int32_t)whole;
+        t->fraction = target - whole;
+    }
+}
+
+void qt_timeline_set_rate(struct qt_timeline *t, int32_t rate, uint64_t now)
+{
+    qt_timeline_advance(t, now);
+    t->rate = rate;
+}
+
+void qt_timeline_seek(struct qt_timeline *t, int32_t position, uint64_t now)
+{
+    t->clock = now;
+    t->fraction = 0;
+    t->position = position < t->begin ? t->begin
+                : position > t->end ? t->end : position;
+}
+
+int qt_timeline_done(const struct qt_timeline *t)
+{
+    return t->rate < 0 ? t->position <= t->begin : t->position >= t->end;
 }
