@@ -11,8 +11,10 @@
 #include "cfm_bridge.h"
 #include "cfm_toolbox.h"
 #include "cfm_upp.h"
+#include "classic_be.h"
 #include "classic_stdfile.h"
 #include "classic_toolbox.h"
+#include "classic_video.h"
 
 static const char *refusal(const char *routine, const char *what)
 {
@@ -334,21 +336,40 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_pb_get_wd_info)
 	return m;
 }
 
+/* The Device Manager's control and status calls: the driver of a screen device answers the video driver calls (classic_video.h; the
+   parameter block is in the program's memory, which is the host's), any other unit has no driver (classic_tb_pb_control). Says whether
+   a screen's driver took the call, with its result in ioResult and *err. */
+static int video_driver_pb(uint32_t pb, int is_status, int32_t *err)
+{
+	uint8_t *p = (uint8_t *)(uintptr_t)pb;
+	int16_t e;
+
+	if (p == NULL || !classic_video_driver_call(is_status, (int16_t)classic_get16(p + 24), (int16_t)classic_get16(p + 26), p + 28, &e))
+		return 0;
+	classic_put16(p + 16, (uint16_t)e);
+	*err = e;
+	return 1;
+}
+
 CFM_TOOLBOX_ROUTINE(cfm_tb_pb_control)
 {
 	NEED_CLASSIC("PBControlSync");
 
-	m = classic_tb_pb_control(tb, &ce, args[0], &err);
+	m = NULL;
+	if (!video_driver_pb(args[0], 0, &err))
+		m = classic_tb_pb_control(tb, &ce, args[0], &err);
 	os_err(result, err);
 	return m;
 }
 
-/* PBStatusSync(paramBlock): the Device Manager's Status call, which has no driver to ask either (the same answer as PBControlSync) */
+/* PBStatusSync(paramBlock): the Device Manager's Status call (the same units as PBControlSync) */
 CFM_TOOLBOX_ROUTINE(cfm_tb_pb_status)
 {
 	NEED_CLASSIC("PBStatusSync");
 
-	m = classic_tb_pb_control(tb, &ce, args[0], &err);
+	m = NULL;
+	if (!video_driver_pb(args[0], 1, &err))
+		m = classic_tb_pb_control(tb, &ce, args[0], &err);
 	os_err(result, err);
 	return m;
 }
