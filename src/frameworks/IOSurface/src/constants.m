@@ -19,6 +19,7 @@
 #import <IOSurface/IOSurfaceRef.h>
 #import <IOSurface/IOSurfaceObjC.h>
 
+const CFStringRef kIOSurfaceCreationProperties = CFSTR("CreationProperties");
 const CFStringRef kIOSurfaceAllocSize = CFSTR("IOSurfaceAllocSize");
 const CFStringRef kIOSurfaceWidth = CFSTR("IOSurfaceWidth");
 const CFStringRef kIOSurfaceHeight = CFSTR("IOSurfaceHeight");
