@@ -23,6 +23,8 @@ static void frame1(dm_fb *f) {
 	dm_outline(f, 0, 0, 256, 192, 0xFFFFD000u);
 	dm_text(f, 8, 5, 1, "DARLING G1 0123", WHITE);
 	dm_text(f, 8, 120, 2, "DARLING G1 0123", WHITE);
+	dm_text(f, 8, 179, 1, "0123456789 ABCDEFGHIJKLM", WHITE);
+	dm_text(f, 154, 179, 1, "NOPQRSTUVWXYZ.-:", WHITE);
 }
 
 #ifdef __aarch64__

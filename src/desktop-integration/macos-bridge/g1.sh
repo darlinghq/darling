@@ -31,6 +31,9 @@ build_x86() {
 		-Wl,-no_fixup_chains -Wl,-bind_at_load -L"$LIBSYS/tbd" -lSystem "$1/g1_guest.c" -o "$2/g1_x86" && codesign -s - -f "$2/g1_x86" 2> /dev/null
 }
 
+# publish_stlr BIN: publish() of an arm64 guest has a release store (a proxy: it does not prove the target is seq_ready)
+publish_stlr() { local t; t="$(otool -tv "$1" | awk '/^_publish:/{p=1; next} /^_[A-Za-z0-9_]+:$/{p=0} p')"; [ -n "$t" ] && grep -qw stlr <<< "$t"; }
+
 # scene OUT GUEST...: bridge spawns the guest (after --), dumps the raw frame and the PNG, both must match the golden
 scene() {
 	local o="$1"; shift
@@ -59,10 +62,15 @@ echo "== build and golden self-test"
 clang -arch arm64 -O1 -Wall -Wextra -Werror -fobjc-arc "${FW[@]}" "$HERE/bridge.m" -o "$RUN/bridge" && codesign -s - -f "$RUN/bridge" 2> /dev/null || { echo "FAIL: bridge build"; exit 2; }
 python3 -I "$HERE/check_g1.py" selftest || { echo "FAIL: selftest"; exit 4; }
 
+echo "== font table: dmdraw.h glyphs equal the golden's independent table"
+clang -arch arm64 -O1 -Wall -Wextra -Werror -I"$HERE" "$HERE/dmdraw_test.c" -o "$RUN/dmdraw_glyphs" && "$RUN/dmdraw_glyphs" glyphs > "$RUN/glyphs.txt" || { echo "FAIL: glyph dump"; exit 2; }
+python3 -I "$HERE/check_g1.py" glyphs "$RUN/glyphs.txt" || { echo "FAIL: glyph tables differ"; exit 4; }
+
 if [ "$MODE" != x86_64 ]; then
 	build_guest "$HERE" "$RUN" || { echo "FAIL: guest build"; exit 2; }
 	echo "== arm64 guest is raw syscalls only"
 	[ -z "$(nm -u "$RUN/g1_guest" | grep -v ':$' || true)" ] || { echo "FAIL: guest imports symbols"; exit 5; }
+	publish_stlr "$RUN/g1_guest" || { echo "FAIL: no release store in publish()"; exit 5; }
 	echo "== arm64 scene: 3 frames, dirty rects, exact pixels"
 	scene "$RUN" "$RUN/g1_guest" || { echo "FAIL: arm64 scene"; exit 4; }
 	cp "$RUN/g1.raw" "$RUN/arm64.raw"
@@ -81,7 +89,7 @@ if [ "$MODE" != arm64 ]; then
 	cp "$LIBSYS_DIR/libSystem_x86_64.tbd" "$LIBSYS/tbd/libSystem.tbd"
 	build_x86 "$HERE" "$RUN" || { echo "FAIL: x86_64 guest build"; exit 2; }
 	[ "$(lipo -archs "$RUN/g1_x86")" = x86_64 ] || { echo "FAIL: guest is not x86_64"; exit 5; }
-	[ "$(nm -u "$RUN/g1_x86" | grep -v ':$' | sed 's/^ *//' | sort | tr '\n' ' ')" = "_exit _mmap _nanosleep _open _write " ] || { echo "FAIL: unexpected imports"; nm -u "$RUN/g1_x86"; exit 5; }
+	[ "$(nm -u "$RUN/g1_x86" | grep -v ':$' | sed 's/^ *//' | sort | tr '\n' ' ')" = "_exit _mmap _munmap _nanosleep _open _write " ] || { echo "FAIL: unexpected imports"; nm -u "$RUN/g1_x86"; exit 5; }
 	scene "$RUN" "$FEXHOST" --libsystem "$LIBSYS/libSystem.B.dylib" "$RUN/g1_x86" || { echo "FAIL: x86_64 scene"; exit 4; }
 	grep -q '^fex_host: host arch=arm64 rosetta_translated=0$' "$RUN/err" || { echo "FAIL: not native arm64 FEX"; exit 4; }
 	cp "$RUN/g1.raw" "$RUN/x86_64.raw"
@@ -120,6 +128,8 @@ if [ "$MODE" != x86_64 ]; then
 	bmut bridge-no-stride-check dmfb.h 'DMFB_FAIL("stride too small")' '(void)0' stride_small
 	bmut bridge-no-seq-check bridge.m 'if (seq < b->last_ok) {' 'if (0) {' seq_back
 	bmut bridge-no-sigbus-handler bridge.m 'sigaction(SIGBUS, &sa, NULL);' '(void)sa;' truncate
+	python3 -I "$HERE/mutate.py" "$HERE" "$RUN/mut/plain" dmfb_guest.h '__atomic_store_n(&H->seq_ready, s, __ATOMIC_RELEASE);' 'H->seq_ready = s;' && build_guest "$RUN/mut/plain" "$RUN/mut/plain" || { echo "FAIL: plain-store mutation"; exit 2; }
+	if publish_stlr "$RUN/mut/plain/g1_guest"; then echo "  SURVIVED: plain-store"; survived=$((survived + 1)); else echo "  killed: plain-store"; fi
 	mut frame3-declared g1_guest.c 'H->dirty[0] = (dmfb_rect){1, 1, 1, 1};' 'H->dirty[0] = (dmfb_rect){100, 30, 16, 16};'
 	mut dirty-too-narrow g1_guest.c '(dmfb_rect){60, 160, 130, 14}' '(dmfb_rect){60, 160, 129, 14}'
 	mut dirty-too-narrow2 g1_guest.c '(dmfb_rect){200, 172, 23, 7}' '(dmfb_rect){200, 172, 22, 7}'
@@ -130,6 +140,8 @@ if [ "$MODE" != x86_64 ]; then
 	'
 	mut line-dx dmdraw.h 'int32_t dx = x1 > x0 ? x1 - x0 : x0 - x1,' 'int32_t dx = x1 > x0 ? x1 - x0 + 1 : x0 - x1,'
 	mut blend-no-rounding dmdraw.h '* inv + 127u)' '* inv + 0u)'
+	mut glyph-K-row dmdraw.h '0b10010, 0b10001}, /* K */' '0b10010, 0b10011}, /* K */'
+	mut glyph-9-row dmdraw.h '0b00010, 0b01100}, /* 9 */' '0b00010, 0b01101}, /* 9 */'
 	mut glyph-row dmdraw.h '{0b11110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11110}, /* D */' '{0b11110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11100}, /* D */'
 	mut text-advance dmdraw.h 'x += 6 * scale' 'x += 5 * scale'
 	mut scale-loops dmdraw.h 'x + col * scale, y + row * scale, scale, scale' 'x + row * scale, y + col * scale, scale, scale'

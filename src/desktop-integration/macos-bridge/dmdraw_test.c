@@ -26,7 +26,17 @@ static dm_fb fresh(uint32_t w, uint32_t h) {
 	return f;
 }
 
-int main(void) {
+// "glyphs": print the font table as rows of '#' and '.', for check_g1.py to compare with its own table
+static int dump_glyphs(void) {
+	for (int g = 0; g < 39; g++) {
+		for (int r = 0; r < 7; r++, putchar(r < 7 ? ' ' : '\n'))
+			for (int c = 0; c < 5; c++) putchar((dm_glyphs[g][r] >> (4 - c)) & 1 ? '#' : '.');
+	}
+	return 0;
+}
+
+int main(int argc, char **argv) {
+	if (argc > 1 && !strcmp(argv[1], "glyphs")) return dump_glyphs();
 	alarm(10); /* a non-terminating primitive fails the test instead of hanging */
 	dm_fb f = fresh(7, 7);
 	dm_circle(&f, 3, 3, 2, WHITE);

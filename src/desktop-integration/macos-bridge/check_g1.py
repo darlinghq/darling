@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 """Golden for the G1a scene: an independent Python rasteriser written from the spec below, not from g1_guest.c
-or dmdraw.h. Usage (python3 -I): check_g1.py raw|png FILE [frame1] | emit FILE | selftest. Stdlib only.
+or dmdraw.h. Usage (python3 -I): check_g1.py raw|png FILE [frame1] | glyphs FILE | emit FILE | selftest. Stdlib only.
 
 Frame 256x192, pixels are premultiplied ARGB, written here as (R, G, B, A). Blend of a source with alpha sa
 over a destination, per channel including A: min(255, s + (d * (255 - sa) + 127) // 255); sa = 255 replaces.
@@ -13,7 +13,8 @@ Anything outside the frame is skipped. Operations, in order (colours are 0xAARRG
       (90,116)-(250,131) 0xFFFFFF00; (100,120)-(112,180) 0xFF00FFFF; (250,186)-(130,150) 0xFFFF00FF;
       (120,184)-(76,140) 0xFFFF8000
     outline rect (0,0,256,192), one pixel wide, 0xFFFFD000
-    text "DARLING G1 0123" 0xFFFFFFFF at (8,5) scale 1 and at (8,120) scale 2
+    text "DARLING G1 0123" 0xFFFFFFFF at (8,5) scale 1 and at (8,120) scale 2; scale 1 at (8,179)
+      "0123456789 ABCDEFGHIJKLM" and at (154,179) "NOPQRSTUVWXYZ.-:" (every glyph of the font appears)
   frame 2 (declared dirty rects (60,160,130,14) and (200,172,23,7)): text "G1 DIRTY 42" 0xFF80FF80 at (60,160)
     scale 2; text "DONE" 0xFFFF8080 at (200,172) scale 1
   frame 3 (declares only (1,1,1,1)): the guest paints (100,30,16,16) 0xFF00FF00, which must NOT show.
@@ -31,7 +32,7 @@ import sys
 import tempfile
 
 W, H = 256, 192
-GOLDEN_SHA256 = "3fa489b252817eba8b5633bfd1886ff299bf8848fb712552fa7aaf509c279d20"  # of the raw BGRA bytes of the final image; pins the spec against silent edits
+GOLDEN_SHA256 = "211c62dbea52b4387f5ccca04d64de6c749a1d6ea5686695dca9545e4167a593"  # of the raw BGRA bytes of the final image; pins the spec against silent edits
 
 _spec = importlib.util.spec_from_file_location("g0check", os.path.join(os.path.dirname(os.path.abspath(__file__)), "check.py"))
 g0 = importlib.util.module_from_spec(_spec)
@@ -54,6 +55,29 @@ ART = {  # '#' is a lit font pixel
     "T": "##### ..#.. ..#.. ..#.. ..#.. ..#.. ..#..",
     "E": "##### #.... #.... ####. #.... #.... #####",
     "O": ".###. #...# #...# #...# #...# #...# .###.",
+    "B": "####. #...# #...# ####. #...# #...# ####.",
+    "C": ".###. #...# #.... #.... #.... #...# .###.",
+    "F": "##### #.... #.... ####. #.... #.... #....",
+    "H": "#...# #...# #...# ##### #...# #...# #...#",
+    "J": "..### ...#. ...#. ...#. ...#. #..#. .##..",
+    "K": "#...# #..#. #.#.. ##... #.#.. #..#. #...#",
+    "M": "#...# ##.## #.#.# #.#.# #...# #...# #...#",
+    "P": "####. #...# #...# ####. #.... #.... #....",
+    "Q": ".###. #...# #...# #...# #.#.# #..#. .##.#",
+    "S": ".#### #.... #.... .###. ....# ....# ####.",
+    "U": "#...# #...# #...# #...# #...# #...# .###.",
+    "V": "#...# #...# #...# #...# #...# .#.#. ..#..",
+    "W": "#...# #...# #...# #.#.# #.#.# ##.## #...#",
+    "X": "#...# #...# .#.#. ..#.. .#.#. #...# #...#",
+    "Z": "##### ....# ...#. ..#.. .#... #.... #####",
+    "5": "##### #.... ####. ....# ....# #...# .###.",
+    "6": "..##. .#... #.... ####. #...# #...# .###.",
+    "7": "##### ....# ...#. ..#.. .#... .#... .#...",
+    "8": ".###. #...# #...# .###. #...# #...# .###.",
+    "9": ".###. #...# #...# .#### ....# ...#. .##..",
+    ".": "..... ..... ..... ..... ..... .##.. .##..",
+    "-": "..... ..... ..... ##### ..... ..... .....",
+    ":": "..... .##.. .##.. ..... .##.. .##.. .....",
 }
 
 
@@ -147,6 +171,8 @@ def frame1():
     im.rect(W - 1, 1, 1, H - 2, 0xFFFFD000)
     im.text(8, 5, 1, "DARLING G1 0123", 0xFFFFFFFF)
     im.text(8, 120, 2, "DARLING G1 0123", 0xFFFFFFFF)
+    im.text(8, 179, 1, "0123456789 ABCDEFGHIJKLM", 0xFFFFFFFF)
+    im.text(154, 179, 1, "NOPQRSTUVWXYZ.-:", 0xFFFFFFFF)
     return im
 
 
@@ -170,6 +196,19 @@ def compare(got, want, label, quiet=False):
                     print("%s mismatch at (%d,%d): got RGBA %s want %s" % (label, x, y, got[y][x], want[y][x]))
                 bad += 1
     return bad
+
+
+GLYPH_ORDER = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ.-:"
+
+
+def glyph_check(path):
+    """dmdraw_test glyphs prints one line per glyph in GLYPH_ORDER: 7 rows of '#' and '.', space separated."""
+    lines = open(path).read().split("\n")[:-1]
+    assert len(ART) == len(GLYPH_ORDER) == len(lines) == 39, "need all 39 glyphs"
+    for ch, line in zip(GLYPH_ORDER, lines):
+        if ART[ch] != line:
+            raise SystemExit("glyph %r: C table %r, golden %r" % (ch, line, ART[ch]))
+    print("  ok: all 39 glyphs of dmdraw.h equal the golden's table")
 
 
 def selftest():
@@ -209,6 +248,8 @@ def main():
     mode = sys.argv[1]
     if mode == "selftest":
         return selftest()
+    if mode == "glyphs":
+        return glyph_check(sys.argv[2])
     if mode == "emit":
         open(sys.argv[2], "wb").write(flat(expected()))
         return
@@ -217,7 +258,7 @@ def main():
     elif mode == "raw":
         gw, gh, got = g0.read_raw(sys.argv[2], W, H)
     else:
-        raise SystemExit("usage: check_g1.py raw|png FILE [frame1] | emit FILE | selftest")
+        raise SystemExit("usage: check_g1.py raw|png FILE [frame1] | glyphs FILE | emit FILE | selftest")
     if (gw, gh) != (W, H):
         raise SystemExit("size %dx%d, want %dx%d" % (gw, gh, W, H))
     bad = compare(got, frame1().px if sys.argv[3:] == ["frame1"] else expected(), mode)

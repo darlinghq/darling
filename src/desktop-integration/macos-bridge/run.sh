@@ -83,8 +83,16 @@ HOSTILE_CASES=(
 	"dirty_zero_h|dirty rect outside frame" "truncate|shared memory truncated by the guest" "seq_back|sequence went backwards"
 )
 
-# stlr_check OUT: the writer publishes with a release store (stlr); a race cannot be tested deterministically
-stlr_check() { local t; t="$(otool -tv "$1/writer")"; grep -qw stlr <<< "$t" || { echo "no stlr in the writer"; return 1; }; }
+# stlr_check OUT: in the arm64 writer and g1 guest, publish() must contain a release store (stlr). A race is not
+# testable deterministically, so this is a proxy: it does not prove the store targets seq_ready. x86_64 is TSO.
+stlr_check() {
+	local b t
+	for b in writer g1_guest; do
+		[ -f "$1/$b" ] || continue
+		t="$(otool -tv "$1/$b" | awk '/^_publish:/{p=1; next} /^_[A-Za-z0-9_]+:$/{p=0} p')"
+		[ -n "$t" ] && grep -qw stlr <<< "$t" || { echo "no stlr in publish() of $b"; return 1; }
+	done
+}
 
 # cli OUT: size caps and shm creation refuse bad input
 cli() {
@@ -100,9 +108,16 @@ cli() {
 	[ "$rc" = 4 ] || { echo "writer that publishes nothing: rc=$rc"; return 1; }
 	"$o/writer" "$o/nonexistent" 2> "$o/err" && rc=0 || rc=$?
 	[ "$rc" = 3 ] && grep -q 'open failed' "$o/err" || { echo "writer on a missing file: rc=$rc"; return 1; }
-	python3 -I -c 'import struct,sys; open(sys.argv[1], "wb").write(struct.pack("<IIII IIII Q", 0x42464D44, 1, 16384, 1, 256, 192, 16384, 0, 16384).ljust(16384, b"\0"))' "$o/short.shm"
-	"$o/writer" "$o/short.shm" 2> "$o/err" && rc=0 || rc=$?
-	[ "$rc" = 3 ] && grep -q 'mapping smaller than the frame' "$o/err" || { echo "writer on a header-only file: rc=$rc: $(head -c 200 "$o/err")"; return 1; }
+	# crafted FILE W H HEADER_BYTES FB_OFFSET MAP_BYTES WANT: a header-only file the writer must refuse, rc 3 with WANT
+	crafted() {
+		python3 -I -c 'import struct,sys; a = [int(v) for v in sys.argv[2:]]; open(sys.argv[1], "wb").write(struct.pack("<IIII IIII Q", 0x42464D44, 1, a[2], 1, a[0], a[1], a[3], 0, a[4]).ljust(16384, b"\0"))' "$o/short.shm" "$2" "$3" "$4" "$5" "$6"
+		"$o/writer" "$o/short.shm" 2> "$o/err" && rc=0 || rc=$?
+		[ "$rc" = 3 ] && grep -q "$7" "$o/err" || { echo "writer on a crafted file ($7): rc=$rc: $(head -c 200 "$o/err")"; return 1; }
+	}
+	crafted x 256 192 16384 16384 16384 'mapping smaller than the frame' || return 1
+	crafted x 2147483648 2147483648 16384 16384 16384 'frame size out of range' || return 1 # W*H*4 wraps to 0 in 64 bits
+	crafted x 256 192 4096 16384 212992 'unsupported header layout' || return 1
+	crafted x 256 192 16384 4096 212992 'unsupported header layout' || return 1
 }
 
 echo "===== gui (dmfb v1, dmac-bridge)"
@@ -186,6 +201,8 @@ mut no-exclusive-create bridge.m ' | O_EXCL' '' cli
 mut writer-border-color writer.c 'return 0xFFFFFF00u;' 'return 0xFFFFFF01u;' func
 mut writer-alpha-region writer.c 'return 0x80804000u;' 'return 0x80804010u;' func
 mut no-guest-map-check dmfb_guest.h 'die("mapping smaller than the frame", 3);' '(void)0;' cli
+mut no-dim-check dmfb_guest.h '*W > DMFB_MAX_DIM || *Hh > DMFB_MAX_DIM' '0' cli
+mut no-layout-check dmfb_guest.h 'if (hd->header_bytes != DMFB_HEADER_BYTES || hd->fb_offset != DMFB_HEADER_BYTES) die("unsupported header layout", 3);' '(void)0;' cli
 mut publish-plain-store dmfb_guest.h '__atomic_store_n(&H->seq_ready, s, __ATOMIC_RELEASE);' 'H->seq_ready = s;' stlr
 mut no-sigbus-handler bridge.m 'sigaction(SIGBUS, &sa, NULL);' '(void)sa;' hostile:truncate
 MUT2_OLD='posix_spawnattr_setflags(&at, POSIX_SPAWN_CLOEXEC_DEFAULT);' MUT2_NEW='(void)at;' \

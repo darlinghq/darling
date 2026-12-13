@@ -25,23 +25,27 @@ static inline long sc6(long n, long a, long b, long c, long d, long e, long f) {
 #define SYS_select 93
 #define SYS_ftruncate 201
 #define SYS_mmap 197
+#define SYS_munmap 73
 
 static inline long dmg_open(const char *p) { return sc6(SYS_open, (long)p, 2 /* O_RDWR */, 0, 0, 0, 0); }
 static inline long dmg_mmap(unsigned long n, long fd) { return sc6(SYS_mmap, 0, (long)n, 3, 1 /* MAP_SHARED */, fd, 0); }
+static inline void dmg_munmap(void *p, unsigned long n) { sc6(SYS_munmap, (long)p, (long)n, 0, 0, 0, 0); }
 static inline void dmg_write(int fd, const char *s, long n) { sc6(SYS_write, fd, (long)s, n, 0, 0, 0); }
 static inline void dmg_exit(int code) { sc6(SYS_exit, code, 0, 0, 0, 0, 0); }
 static inline void sleep_ms(long ms) {
 	long tv[2] = {0, ms * 1000};
 	sc6(SYS_select, 0, 0, 0, 0, (long)tv, 0);
 }
-#elif defined(__x86_64__) /* under FEX, through the private libSystem: only open, mmap, write, _exit, nanosleep */
+#elif defined(__x86_64__) /* under FEX, through the private libSystem: only open, mmap, munmap, write, _exit, nanosleep */
 extern int dmg_c_open(const char *, int, ...) __asm__("_open");
 extern void *dmg_c_mmap(void *, unsigned long, int, int, int, long) __asm__("_mmap");
+extern int dmg_c_munmap(void *, unsigned long) __asm__("_munmap");
 extern long dmg_c_write(int, const void *, unsigned long) __asm__("_write");
 extern void dmg_c_exit(int) __asm__("_exit");
 extern int dmg_c_nanosleep(const long *, long *) __asm__("_nanosleep");
 static inline long dmg_open(const char *p) { return dmg_c_open(p, 2 /* O_RDWR */); }
 static inline long dmg_mmap(unsigned long n, long fd) { return (long)dmg_c_mmap(0, n, 3, 1 /* MAP_SHARED */, (int)fd, 0); }
+static inline void dmg_munmap(void *p, unsigned long n) { dmg_c_munmap(p, n); }
 static inline void dmg_write(int fd, const char *s, long n) { dmg_c_write(fd, s, (unsigned long)n); }
 static inline void dmg_exit(int code) { dmg_c_exit(code); }
 static inline void sleep_ms(long ms) {
@@ -72,7 +76,7 @@ static inline int streq(const char *a, const char *b) {
 static dmfb_header *H; /* the mapped header, set by dmg_map */
 
 // Release-store the sequence after the pixels and header fields, then wait (bounded) for the ack or a reject.
-static inline void publish(uint64_t s) {
+static __attribute__((noinline)) void publish(uint64_t s) { /* noinline: run.sh inspects this one function */
 	uint64_t ack;
 	uint32_t rej = __atomic_load_n(&H->rejects, __ATOMIC_ACQUIRE);
 	__atomic_store_n(&H->seq_ready, s, __ATOMIC_RELEASE);
@@ -103,9 +107,12 @@ static inline uint32_t *dmg_map(const char *path, long *fd, uint32_t *W, uint32_
 	dmfb_header *hd = (dmfb_header *)m;
 	if (hd->magic != DMFB_MAGIC || hd->version != DMFB_VERSION || hd->format != DMFB_FORMAT_BGRA8_PREMUL)
 		die("not a dmfb v1 BGRA8 premultiplied file", 3);
+	if (hd->header_bytes != DMFB_HEADER_BYTES || hd->fb_offset != DMFB_HEADER_BYTES) die("unsupported header layout", 3);
 	uint64_t map_bytes = hd->map_bytes;
 	*W = hd->max_width;
 	*Hh = hd->max_height;
+	dmg_munmap(hd, DMFB_HEADER_BYTES); /* everything needed is copied; the full mapping replaces this one */
+	if (*W < 1 || *Hh < 1 || *W > DMFB_MAX_DIM || *Hh > DMFB_MAX_DIM) die("frame size out of range", 3);
 	if (map_bytes < DMFB_HEADER_BYTES + (uint64_t)*W * *Hh * 4) die("mapping smaller than the frame", 3);
 	m = dmg_mmap(map_bytes, *fd);
 	if ((unsigned long)m > (unsigned long)-4096) die("mmap failed", 3);

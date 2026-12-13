@@ -8,4 +8,5 @@
   `--dump-bgra` or render shows that mix. A SIGBUS outside the mapping is not recovered, and no test
   triggers one safely, so that branch is covered by review only.
 - G1a draws only integer, non-antialiased shapes and a 5x7 ASCII bitmap font; antialiasing, gradients
-  and real fonts wait for G1b (literal CoreGraphics). Pixels outside the frame are skipped, not clipped to a region.
+  and real fonts wait for G1b (literal CoreGraphics). Drawing is clipped to the frame only (no clip regions);
+  unsupported text bytes draw a solid 5x7 block.

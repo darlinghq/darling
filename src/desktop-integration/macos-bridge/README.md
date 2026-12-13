@@ -27,5 +27,7 @@ requires the two raw dumps to be byte-identical, rejects hostile frames sent aft
 probes (each must fail the check). Needs an arm64 macOS host with Xcode command line tools, cmake and ninja (for the
 FEX harness; the first x86_64 run builds it under `build-macos/fex`).
 
-Limits: integer shapes only, pixels outside the frame are skipped, the font covers 0-9, A-Z, `.`, `-`, `:`.
+Limits: integer shapes only; anything outside the frame is clipped (huge sizes are clamped, far-away lines and
+circles draw nothing, never UB or a hang). The font covers 0-9, A-Z (a-z fold to A-Z), `.`, `-`, `:`; a space is
+blank and any other byte draws a solid 5x7 block. Text is clipped at the right edge.
 See `known-issues.md` and `PROVENANCE.md`.
