@@ -28,7 +28,7 @@ dylib "$R/app/lib/libX.dylib" /app/lib/libX.dylib "$HERE/dl_libx.c"
 dylib "$R/app/lib/libY.dylib" /app/lib/libY.dylib "$HERE/dl_liby.c" "$R/app/lib/libX.dylib"
 dylib "$R/app/lib/libZ.dylib" /app/lib/libZ.dylib "$HERE/dl_libz.c"
 dylib "$R/app/lib/libW.dylib" /app/lib/libW.dylib "$HERE/dl_libw.c"
-for l in Z W; do clang -arch arm64 -O1 -dynamiclib -install_name "$REF/lib/lib$l.dylib" "$HERE/dl_lib${l,,}.c" -o "$REF/lib/lib$l.dylib"; sign "$REF/lib/lib$l.dylib"; done
+for l in z:Z w:W; do clang -arch arm64 -O1 -dynamiclib -install_name "$REF/lib/lib${l#*:}.dylib" "$HERE/dl_lib${l%:*}.c" -o "$REF/lib/lib${l#*:}.dylib"; sign "$REF/lib/lib${l#*:}.dylib"; done
 ln -sfn /usr/lib "$R/app/lib/escape" # inside the root, leads outside it
 for g in dl_main dl_images; do
 	clang -arch arm64 -O1 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$LS" -lSystem "$HERE/$g.c" -o "$R/app/$g"
