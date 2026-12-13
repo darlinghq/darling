@@ -36,6 +36,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <fcntl.h>
 #include <map>
 #include <memory>
+#include <atomic>
+#include <thread>
 #include <mutex>
 #include <set>
 #include <string.h>
@@ -1177,14 +1179,60 @@ OSErr HSetVol(ConstStr63Param volName, FSVolumeRefNum vRefNum, SInt32 dirID)
 
 
 
+// The volume flush that runs behind FlushVol. 0: none running; 1: one running; 2: one running and another wanted once it
+// ends, so any number of requests while one runs cost at most one more flush.
+static std::atomic<int> g_volumeFlushState(0);
+
+static void startBackgroundVolumeFlush()
+{
+	int state = g_volumeFlushState.load();
+	for (;;)
+	{
+		if (state == 2)
+			return;
+		if (state == 1)
+		{
+			if (g_volumeFlushState.compare_exchange_weak(state, 2))
+				return;
+		}
+		else if (g_volumeFlushState.compare_exchange_weak(state, 1))
+			break;
+	}
+
+	try
+	{
+		std::thread([] {
+			for (;;)
+			{
+				// This thread is the one that waits for the volume's data; the error of a flush nobody waits for has no caller.
+				::sync_volume_np("/", SYNC_VOLUME_WAIT);
+				int running = 1;
+				if (g_volumeFlushState.compare_exchange_strong(running, 0))
+					return;
+				g_volumeFlushState.store(1);
+			}
+		}).detach();
+	}
+	catch (...)
+	{
+		// No thread could be made: write the volume out here, which is what a waiting flush does.
+		::sync_volume_np("/", SYNC_VOLUME_WAIT);
+		g_volumeFlushState.store(0);
+	}
+}
+
 OSErr FlushVol(ConstStr63Param volName, FSVolumeRefNum vRefNum)
 {
 	if (!volumeMatches(vRefNum, volName))
 		return nsvErr;
-	// Only the volume's own buffered data is written out (Inside Macintosh: Files, FlushVol), not the whole machine's, which
-	// sync() would wait for. The only volume is the boot volume, whose root is "/".
-	int err = ::sync_volume_np("/", SYNC_VOLUME_WAIT);
-	return err == 0 ? noErr : osErrFromErrno(err);
+	// QUIRK: FlushVol returns before the volume's data is on disk; the flush runs on a background thread, one at a time
+	// with at most one more queued. The volume is the host file system holding the prefix, which the kernel writes back
+	// on its own, and a waiting flush makes every save wait for all other writes of the host (a save of about a second
+	// took tens of seconds on a busy host). Given up: durability for the few seconds after a save if the host crashes.
+	// Evidence: the maintainer's decision, plus timings of a classic program's Save As on a busy host. Per-file flushes
+	// (FSFlushFork, PBFlushFile) still wait for fsync. Test: tests/src/carboncore_flush_vol_async.c
+	startBackgroundVolumeFlush();
+	return noErr;
 }
 
 OSErr PBFlushVolSync(ParmBlkPtr paramBlock)
