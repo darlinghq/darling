@@ -14,7 +14,7 @@ Anything outside the frame is skipped. Operations, in order (colours are 0xAARRG
       (120,184)-(76,140) 0xFFFF8000
     outline rect (0,0,256,192), one pixel wide, 0xFFFFD000
     text "DARLING G1 0123" 0xFFFFFFFF at (8,5) scale 1 and at (8,120) scale 2
-  frame 2 (declared dirty rects (60,160,132,14) and (200,172,24,7)): text "G1 DIRTY 42" 0xFF80FF80 at (60,160)
+  frame 2 (declared dirty rects (60,160,130,14) and (200,172,23,7)): text "G1 DIRTY 42" 0xFF80FF80 at (60,160)
     scale 2; text "DONE" 0xFFFF8080 at (200,172) scale 1
   frame 3 (declares only (1,1,1,1)): the guest paints (100,30,16,16) 0xFF00FF00, which must NOT show.
 Line rule: dx, dy = |x1-x0|, |y1-y0|; if dx >= dy then for i in 0..dx the pixel is (x0 + sx*i, y0 + sy*r) with
