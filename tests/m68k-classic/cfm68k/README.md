@@ -10,7 +10,7 @@ flock -w 900 /tmp/agent-locks/darling-build.lock bash -c 'ulimit -v 4000000; tes
 
 It prints `PASS` after assembling the 68k sources (`tools/m68k-toolchain`), writing the resources (`gen_container.py`),
 building the resource fork with Darling's Rez (`common/rez.sh`), and running `check_structure.py`, the libpef round trip
-`roundtrip.c` and `test_mutations.py`. Running the application needs C2, C3, C6, L5 and the engine, and is not part of it.
+`roundtrip.c` and `test_mutations.py`. Running the application needs the engine and an installed Darling; `run.sh` does it by hand (plan task C5-6), and the engine tests `classic_cfm68k_start` and `classic_cfm68k_run` run it in CI without Darling.
 
 `prebuilt/` holds the four assembled 68k blobs (`segloader.bin code0.bin seg1.bin seg2.bin`) because CI has no m68k-elf
 binutils or Rez; the engine tests of C3 load them and run `gen_container.py` over `segloader.bin`. They are built from the
@@ -68,7 +68,7 @@ An out-of-tree run exists: a scratch harness (not committed, it needs the unmerg
 with poisoned memory and registers, called init with an init-block pointer and checked its result and the stack
 balance, and got `PASS_ALL`. It emulated the traps, the two import stubs and the Gestalt Manager's descriptor call
 natively, so it did not model real Mixed Mode, `GetResource`, the `_LoadSeg` dispatch or a real `%_segLoader`. Those need
-C2, C3, C6, L5 and the engine. The fat 68k+PPC `cfrg` of C5 is not built.
+the engine, which C5 (`classic_cfm68k_start`, `run.sh`) now covers. The fat 68k+PPC `cfrg` of C5 is not built.
 
 ## GUESS rows
 
