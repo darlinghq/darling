@@ -951,7 +951,6 @@ AERemoveSpecialHandler	darling		procs=hdlr
 AEProcessAppleEvent	darling		ptrs=none
 ReadDateTime	darling
 LongDateToSeconds	darling
-Delay	darling
 GetWTitle	darling		ptrs=none
 PinRect	darling
 GetNextProcess	darling
