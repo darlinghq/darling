@@ -111,6 +111,9 @@ set_tests_properties(classic_dispatch_array PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME classic_cfm68k_prebuilt COMMAND ${Python3_EXECUTABLE} -I ${CLASSIC_ROOT}/tests/m68k-classic/cfm68k/check_prebuilt.py)
 # The no-import variant of the fixture container (what the loader tests prepare) is still the original minus its imports.
 add_test(NAME classic_cfm68k_noimports COMMAND ${Python3_EXECUTABLE} -B -I ${CLASSIC_ROOT}/tests/m68k-classic/cfm68k/check_noimports.py)
+# The checker of the fixture's run through the launcher (tests/m68k-classic/cfm68k/run.sh, run by hand per host) fails on a wrong status,
+# a missing "main returned" line and a trace that does not name BitXor, Gestalt and LoadSeg.
+add_test(NAME classic_cfm68k_run_check COMMAND ${Python3_EXECUTABLE} -B -I ${CLASSIC_ROOT}/tests/m68k-classic/cfm68k/check_result.py --self-test)
 
 # The generated trap glue (plan task G2): the glue of the traps trap-status.tsv serves with a Darling function. It calls
 # those functions by name and leaves them undefined; the tests link mocks, the ppc slice links Carbon.
@@ -143,7 +146,7 @@ target_include_directories(test_classic_strings PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_strings PRIVATE classic_glue)
 add_test(NAME classic_strings COMMAND test_classic_strings)
 # The same test against the front built as it will be when task A1 serves Appearance (CLASSIC_APPEARANCE_SERVED).
-add_executable(test_classic_gestalt_a1 ${CLASSIC_TESTS}/check_gestalt.c classic_gestalt.c)
+add_executable(test_classic_gestalt_a1 ${CLASSIC_TESTS}/check_gestalt.c classic_gestalt.c classic_callback.c)
 target_include_directories(test_classic_gestalt_a1 PRIVATE ${CLASSIC_TESTS} ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(test_classic_gestalt_a1 PRIVATE CLASSIC_APPEARANCE_SERVED=1)
 target_compile_options(test_classic_gestalt_a1 PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)

@@ -394,3 +394,22 @@ int16_t cfm_close_connection(struct cfm_fragments *f, struct cfm_connection *con
 	free(gone);
 	return result;
 }
+
+/* The process quits (RT 1-36, 1-37): the connections prepared from containers are released oldest first, each with its termination routine
+   whatever its use count (each pass drops one use, and the connection goes with its last). The table's own libraries have no fragment and no term, and stay. */
+void cfm_fragments_release_all(struct cfm_fragments *f)
+{
+	for (;;) {
+		struct cfm_connection *oldest = NULL;
+		size_t i;
+
+		pthread_mutex_lock(&f->lock);
+		for (i = 0; i < f->count && oldest == NULL; i++)
+			if (f->connections[i]->fragment != NULL)
+				oldest = f->connections[i];
+		pthread_mutex_unlock(&f->lock);
+		if (oldest == NULL)
+			return;
+		cfm_close_connection(f, oldest);
+	}
+}

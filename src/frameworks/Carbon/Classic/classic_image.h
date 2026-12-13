@@ -101,9 +101,9 @@ struct classic_region {
    vectors (stub 1 + n for vector n, a report that the app took an exception nobody handles; vector 10's, stub 11, is also
    where the dispatcher ends when the application runs in user mode), and one stub follows
    for every OS and Toolbox trap slot that exists, in table order, and then CLASSIC_IMPORT_STUBS stubs of kind IMPORT (index n: the
-   n-th of enum classic_mm_import), the three Mixed Mode routines that a CFM-68K program imports by name (classic_mm.h). */
+   n-th of enum classic_mm_import), the routines that a CFM-68K program imports by name and the engine serves (classic_mm.h). */
 enum classic_stub_kind { CLASSIC_STUB_RETURN, CLASSIC_STUB_VECTOR, CLASSIC_STUB_OS, CLASSIC_STUB_TOOLBOX, CLASSIC_STUB_IMPORT };
-enum { CLASSIC_IMPORT_STUBS = 3 };
+enum { CLASSIC_IMPORT_STUBS = 4 };
 
 /* The status of a trap in trap-status.tsv (the generator's enum, which traps.c asserts equal). */
 enum classic_trap_status {

@@ -76,14 +76,14 @@ static enum classic_mm_status classify(cfm_rd_read read, void *ctx, uint32_t add
 enum classic_mm_status classic_mm_resolve(cfm_rd_read read, void *ctx, uint32_t addr_mask, uint32_t upp, struct classic_mm_target *out)
 {
 	struct cfm_rd_record r;
-	struct classic_mm_target t, first, vec;
+	struct classic_mm_target t = { 0 }, first = { 0 }, vec = { 0 };
 	unsigned n, known = 0, n68 = 0, nvec = 0;
 	uint32_t word, proc;
 	int rc, is_vector;
 
 	/* not a RoutineDescriptor (or not readable: the engine faults on the call itself): a classic 68k pointer, RT 6-5, 6-6 */
 	if (!read(ctx, upp, 2, &word) || word != CFM_RD_TRAP_WORD) {
-		out->pc = upp; out->a1 = 0; out->cframe = 0; out->proc_info = 0;
+		out->pc = upp; out->a1 = 0; out->cframe = 0; out->proc_info = 0; out->is_descriptor = 0;
 		return CLASSIC_MM_OK;
 	}
 	for (n = 0; (rc = cfm_rd_nth(read, ctx, upp, n, &r)) == 1; n++) {
@@ -99,6 +99,7 @@ enum classic_mm_status classic_mm_resolve(cfm_rd_read read, void *ctx, uint32_t 
 		if ((st = classify(read, ctx, addr_mask, proc, &t, &is_vector)) != CLASSIC_MM_OK)
 			return st;
 		t.proc_info = r.proc_info;
+		t.is_descriptor = 1;
 		if (n68++ == 0)
 			first = t;
 		if (is_vector && nvec++ == 0)
@@ -137,10 +138,11 @@ enum classic_mm_status classic_mm_collect_args(cfm_rd_read read, void *ctx, uint
 	return CLASSIC_MM_OK;
 }
 
-static const char *const import_names[CLASSIC_MM_IMPORT_COUNT] = {
-	[CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR] = "NewRoutineDescriptor",
-	[CLASSIC_MM_DISPOSE_ROUTINE_DESCRIPTOR] = "DisposeRoutineDescriptor",
-	[CLASSIC_MM_CALL_UNIVERSAL_PROC] = "CallUniversalProc",
+static const struct { const char *library, *symbol; } imports[CLASSIC_MM_IMPORT_COUNT] = {
+	[CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR] = { "InterfaceLib", "NewRoutineDescriptor" },
+	[CLASSIC_MM_DISPOSE_ROUTINE_DESCRIPTOR] = { "InterfaceLib", "DisposeRoutineDescriptor" },
+	[CLASSIC_MM_CALL_UNIVERSAL_PROC] = { "InterfaceLib", "CallUniversalProc" },
+	[CLASSIC_MM_NEW_GESTALT] = { "InterfaceLib", "NewGestalt" },
 };
 
 /* The procedure information of the two Pascal ones (Figure 2-6): a result of 4 bytes (code 3 at bit 4), then 2 bits for each parameter from bit
@@ -151,17 +153,15 @@ enum { PROC_INFO_NEW = 0x30 | 3 << 6 | 3 << 8 | 1 << 10, PROC_INFO_DISPOSE = 3 <
 
 const char *classic_mm_import_name(enum classic_mm_import which)
 {
-	return which < CLASSIC_MM_IMPORT_COUNT ? import_names[which] : "";
+	return which < CLASSIC_MM_IMPORT_COUNT ? imports[which].symbol : "";
 }
 
 int classic_mm_import_find(const char *library, const char *symbol)
 {
 	int i;
 
-	if (strcmp(library, "InterfaceLib") != 0)
-		return -1;
 	for (i = 0; i < CLASSIC_MM_IMPORT_COUNT; i++)
-		if (strcmp(symbol, import_names[i]) == 0)
+		if (strcmp(library, imports[i].library) == 0 && strcmp(symbol, imports[i].symbol) == 0)
 			return i;
 	return -1;
 }
@@ -191,6 +191,12 @@ enum classic_mm_status classic_mm_import_args(cfm_rd_read read, void *ctx, enum 
 		c.a.result_size = info.result_size;
 		if (!cfm_mm_read_stack_args(read, ctx, sp + 12, &info, c.a.args, &pop))
 			return CLASSIC_MM_ERR_STACK;
+		break;
+	case CLASSIC_MM_NEW_GESTALT:  /* the C frame (RT 5-5, GUESS C105): selector then the routine's pointer, as longs; the callee pops them, OSErr in D0 */
+		if (!read(ctx, sp + 4, 4, &c.a.args[0]) || !read(ctx, sp + 8, 4, &c.a.args[1]))
+			return CLASSIC_MM_ERR_STACK;
+		c.a.count = 2;
+		c.a.pop = 8;
 		break;
 	default:
 		return CLASSIC_MM_ERR_RECORD;

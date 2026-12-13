@@ -199,6 +199,7 @@ static void check_resolve(void)
 	t = keep;
 	CHECK("a 4-aligned vector of a registered world is a vector", resolve_one(0, VEC4, &t) == CLASSIC_MM_OK
 		&& t.pc == CODE && t.a1 == VEC4 + 4 && t.cframe == 1);
+	CHECK("a descriptor says so, whatever its procInfo", resolve_one(0, VEC4, &t) == CLASSIC_MM_OK && t.is_descriptor == 1);
 	CHECK("a vector at an address that is only 2-aligned is a vector", resolve_one(0, VEC2, &t) == CLASSIC_MM_OK
 		&& t.pc == CODE + 2 && t.a1 == VEC2 + 4 && t.cframe == 1);
 	CHECK("a vector whose code word was rewritten is still a vector", resolve_one(0, VEC_REWRITTEN, &t) == CLASSIC_MM_OK
@@ -252,7 +253,8 @@ static void check_resolve(void)
 	CHECK("a descriptor cut off by the end of memory is refused", classic_mm_resolve(g_read, NULL, 0, MEM - 4, &t) == CLASSIC_MM_ERR_RECORD);
 
 	gput(CODE, 2, 0x4E75);
-	CHECK("a bare 68k pointer is code", classic_mm_resolve(g_read, NULL, 0, CODE, &t) == CLASSIC_MM_OK && is_plain(&t, CODE));
+	CHECK("a bare 68k pointer is code, not a descriptor", classic_mm_resolve(g_read, NULL, 0, CODE, &t) == CLASSIC_MM_OK && is_plain(&t, CODE)
+		&& t.is_descriptor == 0);
 	CHECK("a bare pointer to unreadable memory is still code (the engine faults on it)", classic_mm_resolve(g_read, NULL, 0, TRAP_ADDRESS, &t) == CLASSIC_MM_OK
 		&& is_plain(&t, TRAP_ADDRESS));
 
@@ -439,10 +441,13 @@ static void check_imports(void)
 	uint32_t upp, upp2;
 	enum classic_mm_status st;
 
-	CHECK("the three imports are found by name in InterfaceLib only", classic_mm_import_find("InterfaceLib", "NewRoutineDescriptor") == CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR
+	CHECK("the four imports are found by name in InterfaceLib only", classic_mm_import_find("InterfaceLib", "NewRoutineDescriptor") == CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR
 		&& classic_mm_import_find("InterfaceLib", "DisposeRoutineDescriptor") == CLASSIC_MM_DISPOSE_ROUTINE_DESCRIPTOR
 		&& classic_mm_import_find("InterfaceLib", "CallUniversalProc") == CLASSIC_MM_CALL_UNIVERSAL_PROC
-		&& classic_mm_import_find("CarbonLib", "CallUniversalProc") == -1 && classic_mm_import_find("InterfaceLib", "NewGestalt") == -1);
+		&& classic_mm_import_find("InterfaceLib", "NewGestalt") == CLASSIC_MM_NEW_GESTALT
+		&& classic_mm_import_find("CarbonLib", "CallUniversalProc") == -1 && classic_mm_import_find("CarbonLib", "NewGestalt") == -1
+		&& classic_mm_import_find("InterfaceLib", "Gestalt") == -1
+		&& strcmp(classic_mm_import_name(CLASSIC_MM_NEW_GESTALT), "NewGestalt") == 0);
 
 	/* New: return address, then isa (a byte in the first byte of a 2-byte slot, the low byte stale), procInfo, proc, and the result space above them:
 	   the Pascal frame, the first parameter farthest */
@@ -492,6 +497,18 @@ static void check_imports(void)
 	put(&m, 8, 4, 0x0FD0);
 	m.length = 22;
 	CHECK("a routine's parameters cut off are refused", classic_mm_import_args(mem_read, &m, CLASSIC_MM_CALL_UNIVERSAL_PROC, BASE, &c) == CLASSIC_MM_ERR_STACK);
+
+	/* NewGestalt: the C frame, selector at 4(sp), the selector function's UPP at 8(sp), the callee pops both and the return address */
+	memset(&m, 0, sizeof m);
+	m.base = BASE;
+	m.length = 64;
+	put(&m, 4, 4, 0x74657374);
+	put(&m, 8, 4, 0x3000);
+	CHECK("NewGestalt's C frame: the selector first, then the UPP, no result space, 8 bytes popped by the callee",
+		classic_mm_import_args(mem_read, &m, CLASSIC_MM_NEW_GESTALT, BASE, &c) == CLASSIC_MM_OK && c.a.count == 2 && c.a.args[0] == 0x74657374
+		&& c.a.args[1] == 0x3000 && c.a.pop == 8 && c.a.result_size == 0 && c.a.result_at == 0);
+	m.length = 11;
+	CHECK("a NewGestalt frame cut off is refused", classic_mm_import_args(mem_read, &m, CLASSIC_MM_NEW_GESTALT, BASE, &c) == CLASSIC_MM_ERR_STACK);
 
 	/* NewRoutineDescriptor */
 	memset(&m, 0, sizeof m);

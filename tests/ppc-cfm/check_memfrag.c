@@ -297,6 +297,41 @@ static void test_counts(void)
 	fake_release(&fk);
 }
 
+/* a process that quits releases its connections oldest first, each with its term, whatever its uses (RT 1-36) */
+static void test_release_all(void)
+{
+	struct fake fk;
+	struct cfm_host h;
+	struct cfm_fragments fr;
+	struct cfm_connection *a = NULL, *a2 = NULL, *b = NULL;
+	uint8_t file[CAP];
+	uint32_t main_at = 0, term_a, term_b;
+	size_t len = fixture_build("lifecycle", file, sizeof file);
+
+	fake_init(&fk);
+	h = host_of(&fk);
+	cfm_fragments_init(&fr, &h);
+	hook(&fr, &fk);
+	fk.loaded_result = 1;
+	CHECK("two fragments are made, the first used twice", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "First", CFM_LOAD_REFERENCE, &a, &main_at)
+		== CFM_FRAG_OK && cfm_get_mem_fragment(&fr, file, (uint32_t)len, "First", CFM_LOAD_REFERENCE, &a2, &main_at) == CFM_FRAG_OK
+		&& cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Second", CFM_LOAD_REFERENCE, &b, &main_at) == CFM_FRAG_OK && a == a2 && a != b);
+	term_a = a->term;
+	term_b = b->term;
+	CHECK("their terms are different vectors", term_a != 0 && term_b != 0 && term_a != term_b);
+	memset(fk.order, 0, sizeof fk.order);
+	fk.call_count = 0;
+	fk.released_calls = 0;
+	cfm_fragments_release_all(&fr);
+	CHECK("the first one's term runs first, then the second's, each followed by its released", strcmp(fk.order, "TRTR") == 0 && fk.call_count == 2
+		&& fk.call_tvect[0] == term_a && fk.call_tvect[1] == term_b && fk.call_arg[0] == 0 && fk.call_arg[1] == 0);
+	CHECK("the table is empty although the first had two uses", fr.count == 0 && fk.released_calls == 2);
+	cfm_fragments_release_all(&fr);
+	CHECK("releasing again does nothing", fk.call_count == 2 && fk.released_calls == 2);
+	cfm_fragments_destroy(&fr);
+	fake_release(&fk);
+}
+
 /* the hooks of a front end that keeps state per fragment: loaded before init, released after term, once per fragment */
 static void test_hooks(void)
 {
@@ -456,6 +491,7 @@ int main(void)
 	test_lifecycle();
 	test_counts();
 	test_hooks();
+	test_release_all();
 	test_symbols();
 	test_failures();
 	printf("%d checks, %d failures\n", checks, failures);
