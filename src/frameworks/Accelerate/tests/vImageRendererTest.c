@@ -20,8 +20,15 @@ static void triangle(const float *position, float *weight, unsigned long count, 
 {
     size_t *evaluations = data;
     *evaluations += count;
-    for (unsigned long i = 0; i < count; ++i)
+    float sum = 0;
+    for (unsigned long i = 0; i < count; ++i) {
         weight[i] = fmaxf(0, 1 - fabsf(position[i]));
+        sum += weight[i];
+    }
+    if (sum != 0) {
+        for (unsigned long i = 0; i < count; ++i)
+            weight[i] /= sum;
+    }
 }
 
 static int testFilters(void)
@@ -84,6 +91,18 @@ static int testFilters(void)
     CHECK(output[0][0] == 9 && output[0][4] == 16 && output[0][8] == 22);
     CHECK(vertical(&in, &out, 0, 0, 1, 0, filter, background, fill) == kvImageNoError);
     CHECK(output[0][0] == 62 && output[1][0] == 74 && output[2][0] == 86);
+    free(filter);
+
+    bytes = sizeForFilter(0.5f, triangle, 2, fill);
+    CHECK(bytes > 0);
+    filter = malloc(bytes);
+    CHECK(filter);
+    CHECK(createFilter(filter, 0.5f, triangle, 2, &evaluations, fill) == kvImageNoError);
+    vImage_Buffer half = {output, 3, 3, sizeof(output[0])};
+    CHECK(horizontal(&in, &half, 0, 0, 0, 0, filter, background, fill) == kvImageNoError);
+    CHECK(output[0][0] == 23 && output[0][4] == 40 && output[0][8] == 56);
+    CHECK(vertical(&in, &half, 0, 0, 1.5f, 0, filter, background, fill) == kvImageNoError);
+    CHECK(output[0][0] == 33 && output[1][0] == 80 && output[2][0] == 108);
     free(filter);
 
     const vImage_Flags defaultFlags[] = {fill, fill | kvImageHighQualityResampling};
