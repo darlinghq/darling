@@ -34,29 +34,16 @@ void classic_sound_bind(const struct classic_glue_env *env)
 enum { STD_HEADER = 22, EXT_HEADER = 64, SAMPLE_PTR = 0, LENGTH = 4, ENCODE = 20, STD_SH = 0 };
 
 /* The sound header of a command as a copy whose samplePtr is a host address. samplePtr is a pointer inside the record, so the glue has not
-   translated it: a 24-bit program may leave the flag byte of a master pointer on it, and an address below 64 KiB is low memory, which is
-   a block of its own on this host. A header with no samplePtr has its samples after it, and is read where it is. Returns the copy (in buf) or NULL.
-
-   GUESS: a standard header whose samples start in low memory has no more samples than the block has (the length is cut to the end of the
-   block): on a Macintosh the sound reads on through the memory that follows, which does not exist here and nothing sensible is in. */
+   translated it: a 24-bit program may leave the flag byte of a master pointer on it. A header with no samplePtr has its samples after it, and
+   is read where it is. Returns the copy (in buf) or NULL. */
 static const uint8_t *host_header(const uint8_t *header, uint8_t *buf)
 {
-	uint32_t sample_ptr, length, left;
 	size_t size;
 
 	if (sound_env == NULL || header == NULL || classic_get32(header + SAMPLE_PTR) == 0)
 		return NULL;
 	size = header[ENCODE] == STD_SH ? STD_HEADER : EXT_HEADER;
 	memcpy(buf, header, size);
-	sample_ptr = classic_get32(header + SAMPLE_PTR);
-	if (sound_env->addr_mask != 0)
-		sample_ptr &= sound_env->addr_mask;
-	if (header[ENCODE] == STD_SH && sample_ptr != 0 && sample_ptr < CLASSIC_GLUE_LOWMEM_SIZE) {
-		length = classic_get32(header + LENGTH);
-		left = CLASSIC_GLUE_LOWMEM_SIZE - sample_ptr;
-		if (length > left)
-			classic_put32(buf + LENGTH, left);
-	}
 	classic_put32(buf + SAMPLE_PTR, (uint32_t)(uintptr_t)cg_ptr(sound_env, classic_get32(header + SAMPLE_PTR)));
 	return buf;
 }

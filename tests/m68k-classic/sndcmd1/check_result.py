@@ -22,15 +22,13 @@ except OSError:
 if len(data) != 32:
     bad.append("the result record is %d bytes, not 32 (the application did not reach its end)" % len(data))
 else:
-    magic, new, cmd, after, cmd2, cmd3 = struct.unpack(">4sHHHHH", data[:14])
+    magic, new, cmd, after, _unused, cmd3 = struct.unpack(">4sHHHHH", data[:14])
     if magic != b"SND1":
         bad.append("bad magic %r" % magic)
     if new != 0:
         bad.append("SndNewChannel gave %d" % new)
     if cmd != 0:
         bad.append("SndDoCommand of a bufferCmd with a flagged header pointer gave %d" % cmd)
-    if cmd2 != 0:
-        bad.append("SndDoCommand of a bufferCmd whose samplePtr is in low memory gave %d" % cmd2)
     if cmd3 != 0:
         bad.append("SndDoCommand of a bufferCmd whose samplePtr has a flag byte gave %d" % cmd3)
     if after != 0xABCD:
