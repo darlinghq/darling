@@ -19,6 +19,8 @@
 - (void)setOnDiskCache:(BOOL)enabled;
 - (uint64_t)readPassphraseFlags;
 - (void)setReadPassphraseFlags:(uint64_t)flags;
+- (int64_t)fileMode;
+- (void)setFileMode:(int64_t)mode;
 + (BOOL)attachWithParams:(NSObject *)params handle:(NSObject **)handle error:(NSError **)error;
 @end
 
@@ -70,6 +72,12 @@ int main(int argc, char **argv)
 		[params setReadPassphraseFlags:flags];
 		if ([params readPassphraseFlags] != flags)
 			return 18;
+
+		if ([params fileMode] != 1)
+			return 19;
+		[params setFileMode:2];
+		if ([params fileMode] != 2)
+			return 20;
 
 		params = [[type alloc] initWithURL:source shadowURLs:@[shadow] error:&error];
 		if (!params || ![params autoMount] || error)
