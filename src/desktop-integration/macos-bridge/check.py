@@ -100,4 +100,5 @@ def main():
     print("  ok: %s %dx%d matches the expected pattern (%d pixels)" % (kind, w, h, w * h))
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -116,6 +116,8 @@ echo "== dmdraw: host unit test (ASan, UBSan) and mutation probes"
 clang -arch arm64 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -I"$HERE" "$HERE/dmdraw_test.c" -o "$RUN/dmdraw_test" || { echo "FAIL: dmdraw build"; exit 2; }
 "$RUN/dmdraw_test" || { echo "FAIL: dmdraw unit test"; exit 4; }
 python3 -I "$HERE/dmdraw_probes.py" "$HERE" "$RUN/dmprobes" || { echo "FAIL: a dmdraw probe survived"; exit 4; }
+echo "== G1a golden self-test"
+python3 -I "$HERE/check_g1.py" selftest || { echo "FAIL: check_g1 self-test"; exit 4; }
 echo "== writer is raw syscalls only"
 [ -z "$(nm -u "$RUN/writer" "$RUN/hostile" | grep -v ':$' || true)" ] || { echo "FAIL: writer imports symbols"; nm -u "$RUN/writer"; exit 5; }
 [ "$(otool -L "$RUN/writer" | tail -n +2 | wc -l | tr -d ' ')" = 1 ] || { echo "FAIL: writer links more than libSystem"; exit 5; }
