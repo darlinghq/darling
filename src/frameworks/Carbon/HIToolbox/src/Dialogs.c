@@ -1993,12 +1993,14 @@ void SetPortDialogPort(DialogRef dialog)
 		SetPort((GrafPtr) port);
 }
 
-void SetDialogTracksCursor(DialogRef dialog, Boolean tracks)
+OSStatus SetDialogTracksCursor(DialogRef dialog, Boolean tracks)
 {
 	Dialog* d = dialogOf(dialog);
 
-	if (d)
-		d->tracksCursor = tracks;
+	if (!d)
+		return paramErr;
+	d->tracksCursor = tracks;
+	return noErr;
 }
 
 SInt16 GetAlertStage(void)
