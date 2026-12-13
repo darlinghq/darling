@@ -653,6 +653,27 @@ const char *classic_tb_file_call(struct classic_tb *tb, const struct classic_tb_
 	return NULL;
 }
 
+/* Create(fileName, vRefNum, creator, fileType): an empty file, made with FSpCreate in the directory the volume specification stands for. The
+   spec of a name that is not there is made all the same (FSMakeFSSpec answers fnfErr with the spec filled in), so that fnfErr is the way to a new
+   file; a file that is there is dupFNErr (Inside Macintosh: Files, "Create") and the other errors are Carbon's. */
+const char *classic_tb_create(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t name, int16_t vref, uint32_t creator,
+	uint32_t file_type, int32_t *err)
+{
+	uint32_t spec, a[8] = { 0 }, r3;
+	const char *m;
+
+	if ((m = make_spec(tb, env, "Create", name, vref, &spec, err)) != NULL || (*err != CLASSIC_TB_NOERR && *err != CLASSIC_TB_FNFERR))
+		return m;
+	a[0] = spec;
+	a[1] = creator;
+	a[2] = file_type;
+	a[3] = 0;  /* smSystemScript */
+	if ((m = carbon(env, "Create", "FSpCreate", a, &r3)) != NULL)
+		return m;
+	*err = as_short(r3);
+	return NULL;
+}
+
 /* PBDeleteSync(paramBlock): FSDelete on ioNamePtr and ioVRefNum; ioResult gets the result */
 const char *classic_tb_pb_delete(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t pb, int32_t *err)
 {
