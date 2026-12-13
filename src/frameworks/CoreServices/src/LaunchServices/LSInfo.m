@@ -21,6 +21,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <LaunchServices/LaunchServices.h>
 #include <CarbonCore/MacErrors.h>
 #include "LSHostOpen.h"
+#include "LSClassic.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1300,6 +1301,9 @@ OSStatus LSCopyItemInfoForURL(CFURLRef inURL, LSRequestedInfo inWhichInfo, LSIte
 		else
 		{
 			outItemInfo->flags |= kLSItemInfoIsPlainFile;
+			// A single-file application of the classic system (Finder type 'APPL').
+			if (_LSIsClassicApplicationURL(inURL))
+				outItemInfo->flags |= kLSItemInfoIsApplication | kLSItemInfoIsClassicApp;
 		}
 		const char *slash = strrchr((const char *) path, '/');
 		if ((slash ? slash[1] : path[0]) == '.')
