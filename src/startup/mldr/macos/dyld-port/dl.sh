@@ -21,11 +21,15 @@ sign() { codesign -s - -f "$@" 2> /dev/null; }
 cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
 RES="$(clang -print-resource-dir)/include"
 OLCF=(-arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -nostdlib)
-dylib() { # out install_name src [dependency dylib]
-	clang "${OLCF[@]}" -dynamiclib -Wl,-no_fixup_chains -Wl,-not_for_dyld_shared_cache -install_name "$2" -L"$LS" -lSystem "$3" ${4:+"$4"} -o "$1"; sign "$1"
+dylib() { # out install_name src [dependency dylib] [extra link flag]
+	clang "${OLCF[@]}" -dynamiclib -Wl,-no_fixup_chains -Wl,-not_for_dyld_shared_cache -install_name "$2" -L"$LS" -lSystem "$3" ${4:+"$4"} ${5:+"$5"} -o "$1"; sign "$1"
 }
 dylib "$R/app/lib/libX.dylib" /app/lib/libX.dylib "$HERE/dl_libx.c"
 dylib "$R/app/lib/libY.dylib" /app/lib/libY.dylib "$HERE/dl_liby.c" "$R/app/lib/libX.dylib"
+dylib "$R/app/lib/libZ.dylib" /app/lib/libZ.dylib "$HERE/dl_libz.c"
+dylib "$R/app/lib/libW.dylib" /app/lib/libW.dylib "$HERE/dl_libw.c"
+for l in Z W; do clang -arch arm64 -O1 -dynamiclib -install_name "$REF/lib/lib$l.dylib" "$HERE/dl_lib${l,,}.c" -o "$REF/lib/lib$l.dylib"; sign "$REF/lib/lib$l.dylib"; done
+ln -sfn /usr/lib "$R/app/lib/escape" # inside the root, leads outside it
 for g in dl_main dl_images; do
 	clang -arch arm64 -O1 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$LS" -lSystem "$HERE/$g.c" -o "$R/app/$g"
 	clang -arch arm64 -O1 -Wall "$HERE/$g.c" -o "$REF/$g"
@@ -73,8 +77,14 @@ has "start: no error" && has "closes: no error" && has "bad handle: [invalid han
 	has "open missing: [dlopen(/app/lib/libNone.dylib, 2): image not found]" && has "probes: [dlsym(RTLD_DEFAULT, x_add): symbol not found]" &&
 	grep -q '^missing symbol: \[dlsym(0x[0-9a-f]*, x_nothere): symbol not found\]$' "$D/ours.out" || die "dlerror texts: wrong"
 echo "ok: dlerror is empty at start and after clean calls; exact texts for a missing symbol, an unknown RTLD_DEFAULT symbol, a missing file and a bad handle; a second dlerror is empty"
-run_ours "$R" /app/lib confine; [ "$rc" = 0 ] && has "confined: refused" || die "confinement"
-echo "ok: dlopen of a host path outside the root is refused"
+run_ours "$R" /app/lib confine; [ "$rc" = 0 ] && has "confined: refused" && has "confined through a symlink: refused" || die "confinement"
+echo "ok: dlopen of a host path outside the root, and of one through a symlink in the root that leads outside it, is refused"
+echo "== host unit test of the forwarders (a dyld without the entry, a null entry, caching)"
+unit() { # source: build and run dl_unit against that copy of libsystem_dl.c
+	clang -arch arm64 -O1 -Wno-everything -c "$1" -o "$D/unit_dl.o" && clang -arch arm64 -O1 -Wno-everything "$HERE/dl_unit.c" "$D/unit_dl.o" -o "$D/dl_unit" && "$D/dl_unit"
+}
+unit "$LS/libsystem_dl.c" > "$D/unit.log" 2>&1 || { cat "$D/unit.log"; die "forwarder unit test"; }
+echo "ok: all 11 forwarders exit 72 with 'dyld has no <entry>' when the lookup fails or returns null, and look the entry up once"
 
 echo "== mutation probes (each breaks one forwarder and the suite must notice)"
 mutate() { # name file sed-expression: a libSystem built from a mutated copy, run against the same guests and libraries
@@ -99,6 +109,16 @@ mutate dlsym_no_caller libsystem_dl.c 's/(handle, name, __builtin_return_address
 mutate dlsym_handle_ignored libsystem_dl.c 's/(handle, name, __builtin_return_address(0))/((void *)-2, name, __builtin_return_address(0))/'
 mutate dlclose_noop libsystem_dl.c 's/^\treturn ((int (\*)(void \*))dl_close_fn)(handle);/\treturn 0;/'
 mutate dladdr_fails libsystem_dl.c 's/^\treturn ((int (\*)(const void \*, Dl_info \*))dl_addr_fn)(addr, info);/\treturn 0;/'
+mutate dlopen_no_caller libsystem_dl.c 's/(path, mode, __builtin_return_address(0))/(path, mode, 0)/'
+umutate() { # name sed-expression: a copy of libsystem_dl.c changed on purpose must fail the unit test
+	mkdir -p "$D/mut"; cp "$LS/libsystem_dl.c" "$D/mut/$1.c"; sed -i '' -e "$2" "$D/mut/$1.c"
+	cmp -s "$LS/libsystem_dl.c" "$D/mut/$1.c" && { echo "FAIL: mutation $1 changed nothing"; exit 1; }
+	if unit "$D/mut/$1.c" > "$D/mut/$1.log" 2>&1; then echo "FAIL: mutation '$1' survived the unit test"; exit 1; fi
+	echo "ok: mutation '$1' is caught by the unit test ($(head -1 "$D/mut/$1.log" | cut -c1-100))"
+}
+umutate entry_exit_code 's/_exit(72)/_exit(1)/'
+umutate entry_null_unchecked 's/if (!_dyld_func_lookup(name, \&f) || !f) {/if (!_dyld_func_lookup(name, \&f)) {/'
+umutate entry_not_cached 's/if (!dl_open_fn) dl_open_fn/dl_open_fn/'
 mutate dlopen_wrong_entry libsystem_dl.c 's/__dyld_dlopen_internal/__dyld_dlopen_internalx/'
 mutate image_name_shifted libsystem_dl.c '/im_name_fn)(index)/s/(index)/(index + 1)/'
 mutate image_slide_zero libsystem_dl.c '/^long _dyld_get_image_vmaddr_slide/,/^}/s/^\treturn ((long (\*)(u32))im_slide_fn)(index);/\treturn 0;/'

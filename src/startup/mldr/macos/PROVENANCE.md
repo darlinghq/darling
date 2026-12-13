@@ -570,7 +570,7 @@ sources at the pinned SHA only for the interface facts below. Nothing in `dyld-p
   `__dyld_dlopen_internal(path, mode, callerAddress)`, `__dyld_dlsym_internal(handle, name, callerAddress)` (the caller address is what
   resolves RTLD_NEXT and RTLD_SELF), `__dyld_dlclose(handle)`, `__dyld_dlerror()` and `__dyld_dladdr(addr, info)`. `dlerror` keeps its text in the
   buffer from the helper table's `dlerror_buf` entry (first byte a validity flag), so libSystem only forwards. The `RTLD_*` constants and `Dl_info`
-  in our `dlfcn.h` are the public BSD values and layout, written from the POSIX and platform documentation, not copied from a header.
+  in our `dlfcn.h` are the host SDK's: a probe program including the SDK `dlfcn.h` printed the `RTLD_*` values and the `Dl_info` field offsets and size, and only those numbers were taken (no comment, wording or other text of the header).
 - Image list (`libsystem_dl.c`). From the same name table: `__dyld_image_count()`, `__dyld_get_image_header(index)`, `__dyld_get_image_name(index)`,
   `__dyld_get_image_vmaddr_slide(index)`, and `__dyld_register_func_for_add_image(cb)` / `__dyld_register_func_for_remove_image(cb)` with
   `cb(const struct mach_header *, intptr_t slide)`; each is forwarded unchanged. Our `mach-o/dyld.h` declares only these six, from the public API names.
@@ -582,4 +582,4 @@ sources at the pinned SHA only for the interface facts below. Nothing in `dyld-p
   words {thunk, key, offset}, the thunk is called with the descriptor in x0 and returns the address in x0, and `__thread_data` is followed
   by `__thread_bss`. That the offset is relative to the start of that template, and that the compiler's call preserves every register but
   x0, were established by black-box runs against the host (`tlv.sh`), not by reading Apple code. Our design rewrites each descriptor at
-  image load (thunk to our `tlv_get_addr`, key to an image index) and allocates one block per image on first use with `malloc`. `_tlv_atexit` is our own list, run first by `exit`; its order against the atexit handlers (newest first, before them) was read off the host by a probe program.
+  image load (thunk to our `tlv_get_addr`, key to an image index) and allocates one block per image on first use with `malloc`. That dyld never unloads an image whose header has `MH_HAS_TLV_DESCRIPTORS` was read in darling-dyld `src/ImageLoaderMachO.cpp`, `doRebase` (`setNeverUnload`); known-issues.md relies on it, and `tlv_main` shows a closed TLV library stays usable on both. `_tlv_atexit` is our own list, run first by `exit`; its order against the atexit handlers (newest first, before them) was read off the host by a probe program.

@@ -17,7 +17,7 @@ static void err(const char *what)
 }
 int main(int argc, char **argv)
 {
-	char px[512], py[512];
+	char px[512], py[512], pw[512];
 	if (argc < 2) return 2;
 	text = argc > 2 && !strcmp(argv[2], "text");
 	snprintf(px, sizeof px, "%s/libX.dylib", argv[1]);
@@ -26,6 +26,8 @@ int main(int argc, char **argv)
 		void *h = dlopen("/usr/lib/libgmalloc.dylib", RTLD_NOW);
 		P("confined: %s\n", h ? "LOADED" : "refused");
 		err("confined");
+		h = dlopen("/app/lib/escape/libgmalloc.dylib", RTLD_NOW); /* a symlink inside the root that points outside it */
+		P("confined through a symlink: %s\n", h ? "LOADED" : "refused");
 		return 0;
 	}
 	err("start");
@@ -54,6 +56,12 @@ int main(int argc, char **argv)
 	int (*yx)(int) = (int (*)(int))dlsym(y, "y_via_x");
 	P("y_via_x(10) = %d\n", yx ? yx(10) : -1);
 	P("dlopen X again: %s\n", dlopen(px, RTLD_NOW) == x ? "same handle" : "other handle");
+	snprintf(pw, sizeof pw, "%s/libW.dylib", argv[1]);
+	void *w = dlopen(pw, RTLD_NOW | RTLD_GLOBAL);
+	void *(*wo)(void) = w ? (void *(*)(void))dlsym(w, "w_open") : 0;
+	void *z = wo ? wo() : 0;
+	int (*zv)(void) = z ? (int (*)(void))dlsym(z, "z_val") : 0;
+	P("dlopen from inside a dylib by @loader_path: %d\n", zv ? zv() : -1);
 	P("close X (2nd ref): %d\n", dlclose(x));
 	P("close Y: %d\n", dlclose(y));
 	P("noload after Y: %s\n", dlopen(py, RTLD_NOW | RTLD_NOLOAD) ? "found" : "null");
