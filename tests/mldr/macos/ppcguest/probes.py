@@ -18,7 +18,8 @@ UNPROBED = [
 HERE = os.path.dirname(os.path.abspath(__file__))
 MLDR = os.path.join(HERE, "..", "..", "..", "..", "src", "startup", "mldr", "macos")
 FILES = {"host": os.path.join(HERE, "ppcg_host.c"), "asm": os.path.join(HERE, "libsystem_ppc.s"),
-         "binder": os.path.join(MLDR, "binder.c"), "mapper": os.path.join(MLDR, "macho_map.c")}
+         "binder": os.path.join(MLDR, "binder.c"), "mapper": os.path.join(MLDR, "macho_map.c"),
+         "fatwalk": os.path.join(MLDR, "..", "fat_slice.c")}  # macho_map.c includes it; the scratch copy beside macho_map.c wins the quoted include
 # (name, file key, old, new); old must occur exactly once
 M = [
  ("libsystem: write number wrong", "asm", "STUB write, 4\n", "STUB write, 20\n"),
@@ -85,7 +86,7 @@ M = [
  ("mapper: thread state pc word index", "mapper", '"ppc", 18u, 1 /* PPC_THREAD_STATE */, 40, 0, 0x1000ull,', '"ppc", 18u, 1 /* PPC_THREAD_STATE */, 40, 1, 0x1000ull,'),
  ("mapper: end of stream is not an end (ppc row)", "mapper", "\t0xfeedfaceu, 1, 1, 1,\n};", "\t0xfeedfaceu, 1, 1, 0,\n};"),
  ("mapper: cputype not checked", "mapper", "if (mh.magic != arch->magic || mh.cputype != arch->cputype)", "if (mh.magic != arch->magic)"),
- ("mapper: fat row cputype ignored", "mapper", "if (rd32(row, big) != arch->cputype) continue;", ""),
+ ("mapper: fat row cputype ignored", "fatwalk", "if (rd32(row, big) != cputype)\n\t\t\tcontinue;\n", ""),
 ]
 
 def run(edits, out):
@@ -96,7 +97,7 @@ def run(edits, out):
     shutil.copytree(MLDR, os.path.join(d, "mldr"), ignore=lambda d, names: [n for n in names if os.path.isdir(os.path.join(d, n))])
     shutil.copytree(HERE, os.path.join(d, "ppcguest"), ignore=shutil.ignore_patterns("__pycache__"))
     paths = {"host": os.path.join(d, "ppcguest", "ppcg_host.c"), "asm": os.path.join(d, "ppcguest", "libsystem_ppc.s"),
-             "binder": os.path.join(d, "mldr", "binder.c"), "mapper": os.path.join(d, "mldr", "macho_map.c")}
+             "binder": os.path.join(d, "mldr", "binder.c"), "mapper": os.path.join(d, "mldr", "macho_map.c"), "fatwalk": os.path.join(d, "mldr", "fat_slice.c")}
     for k, p in paths.items():
         open(p, "w").write(src[k])
     env = dict(os.environ, OUT=os.path.join(out, "run"), SRC_DIR=os.path.join(d, "ppcguest"), PPCG_HOST_SRC=paths["host"], PPCG_MLDR_DIR=os.path.join(d, "mldr"))
