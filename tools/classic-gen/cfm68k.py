@@ -29,6 +29,11 @@ GUESS rows (RT leaves these open; CG15 is CFM68K.md's):
   is not said, so the table gives the pointer slot and the value size only.
 - G1b-7 Pascal parameter and result slots are Types.slot's (layout.py, IM I-90 and I-91), with its
   pascal-byte1 and pascal-enum1 GUESS kinds for one-byte types.
+- G1b-8 library of a row: Multiversal records no shared library on a function entry. A row's library follows its
+  file: NavigationLib for Navigation.yaml (the names navigation-10.yaml declares under that library) and InterfaceLib
+  for every other file. The last is a guess for the files whose routines Apple shipped in a library of their own
+  (QuickTime.yaml, DragMgr.yaml, Displays.yaml and others), so the label is no test of the library an import names:
+  the table is one namespace of symbol names, and its consumer uses the label only to refuse NavigationLib's rows.
 - Every function with no row (register-based, inline-only, Executor-only, carbon: only) has a `cfm68k` row
   in GUESS.tsv saying why.
 """
@@ -37,6 +42,7 @@ import os
 import layout
 
 ALIGN = 4
+FILE_LIBRARY = {"Navigation.yaml": "NavigationLib"}  # the files of Multiversal that are not InterfaceLib's (G1b-8)
 EXTENDED = {"x80_t": 10, "extended96": 12}  # Multiversal's 10-byte and 12-byte extended records
 
 
@@ -157,7 +163,9 @@ def imports(entries, ty, guessed):
             guessed.append(("cfm68k", name, e["file"], skip_reason(e)))
             continue
         try:
-            rows.append(dict(marshal(ty, usable[0]["body"]), name=name, file=usable[0]["file"]))
+            e = usable[0]
+            rows.append(dict(marshal(ty, e["body"]), name=name, file=e["file"],
+                             library=FILE_LIBRARY.get(e["file"], "InterfaceLib")))
         except Open as ex:
             guessed.append(("cfm68k", name, usable[0]["file"], str(ex)))
     return sorted(rows, key=lambda r: r["name"])
@@ -184,13 +192,14 @@ def emit(out, rows):
              "struct classic_cfm68k_slot { const char *name, *type; unsigned char kind; unsigned short offset, slot_size, value_offset, value_size, by_pointer; };",
              "/* arg_bytes: everything above the return address (result space included); callee_pops: bytes the callee",
              "   pops after the return address (C: all, 0 when variadic; Pascal: the parameters, the caller pops the result) */",
-             "struct classic_cfm68k_import { const char *name; unsigned short index, first_slot, nslots, arg_bytes, callee_pops;",
+             "/* library: the shared library the row's file stands for, which need not be the one an import names (G1b-8 in cfm68k.py) */",
+             "struct classic_cfm68k_import { const char *name, *library; unsigned short index, first_slot, nslots, arg_bytes, callee_pops;",
              "  unsigned char variadic, convention, result; unsigned short result_size, result_offset, result_slot_size,",
              "  result_value_offset, result_by_pointer; const char *result_type; const char *file; unsigned int callback_mask; };", ""]
     slots, imps = [], []
     for i, r in enumerate(rows):
-        imps.append("  {%s, %d, %d, %d, %d, %d, %d, CFM68K_%s, CFM68K_RESULT_%s, %d, %d, %d, %d, %d, %s, %s, 0x%xu}," % (
-            q(r["name"]), i, len(slots), len(r["slots"]), r["bytes"], r["pops"], r["variadic"], r["conv"], r["result"],
+        imps.append("  {%s, %s, %d, %d, %d, %d, %d, %d, CFM68K_%s, CFM68K_RESULT_%s, %d, %d, %d, %d, %d, %s, %s, 0x%xu}," % (
+            q(r["name"]), q(r["library"]), i, len(slots), len(r["slots"]), r["bytes"], r["pops"], r["variadic"], r["conv"], r["result"],
             r["rsize"], r["roff"], r["rslot"], r["rvoff"], r["rptr"], q(r["ret"]), q(r["file"]), r["cbmask"]))
         slots += ["  {%s, %s, CFM68K_%s, %d, %d, %d, %d, %d}," % (q(n), q(t), k, o, s, v, z, p) for n, t, k, o, s, v, z, p in r["slots"]]
     lines += ["static const struct classic_cfm68k_slot classic_cfm68k_slots[] = {"] + slots + ["  {0}", "};",
