@@ -10,3 +10,6 @@
 	.word 0
 	move.w #1,-(sp)
 	.word _LoadSeg
+	.word 0
+	move.w #2,-(sp)
+	.word _LoadSeg

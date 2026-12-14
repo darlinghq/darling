@@ -339,6 +339,8 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 
 	memset(l, 0, sizeof *l);
 	l->opened_res_ref = -1;
+	l->res_path = path;
+	l->res_file = file;
 	res_guard_save(&guard, host);
 	rfs = cfm_resfork_open(path, file, host, why, sizeof why);
 	if (rfs == CFM_RESFORK_NONE) {

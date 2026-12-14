@@ -1,7 +1,12 @@
 | SPDX-License-Identifier: GPL-3.0-only
 | Copyright (C) 2026 Lubos Dolezel
-| 'CODE' 1 of the rsrchook1 fixture: main. Patches the Resource Manager's check-load vector ($A0FC) with a routine of its own, gets three
-| resources and writes what it found (see rsrchook1.inc) to the file "RSRCHOOK1.result", then _ExitToShell.
+| 'CODE' 1 of the rsrchook1 fixture: main. Patches the Resource Manager's check-load vector ($A0FC) with a routine of its own and gets
+| resources through it: the routine is entered with A2 at the reference of the resource in the map of the file and A4 at the handle of the map,
+| as a Mac's Resource Manager does (the routine of a program that keeps its resources packed reads the bytes from the file itself, with a Read call
+| on the file reference number of the map, at the offset of the data in the map's first long plus the offset in the reference), gives an empty
+| handle a block with ReallocateHandle and leaves the handle in the reference. It also runs for the segment that _LoadSeg gets and for LoadResource
+| of an empty handle, and not for a look-up with ResLoad off. Writes what it found (see rsrchook1.inc) to the file "RSRCHOOK1.result", then
+| calls _ExitToShell.
 	.include "rsrchook1.inc"
 	.text
 seg1_start:
@@ -20,22 +25,21 @@ main:
 	move.w #0xFC,d0
 	.word _SetOSTrapAddress
 
-	clr.l -(sp)			| GetResource('TEST', 128): the hook changes the resource in place
+	clr.l -(sp)			| 'TEST' 128: the hook calls the default routine and changes the resource in place
 	move.l #0x54455354,-(sp)
 	move.w #128,-(sp)
 	.word _GetResource
 	move.l (sp)+,a0
-	move.l a0,G_RECORD + R_H1(a5)
 	move.l (a0),a1
-	move.b (a1),G_RECORD + R_B1(a5)
+	move.b (a1),G_RECORD + R_B128(a5)
 
-	clr.l -(sp)			| 129: the hook gives another handle
+	clr.l -(sp)			| 129: the hook reads the packed bytes from the file and unpacks them into the handle
 	move.l #0x54455354,-(sp)
 	move.w #129,-(sp)
 	.word _GetResource
 	move.l (sp)+,a0
 	move.l (a0),a1
-	move.l (a1),G_RECORD + R_L2(a5)
+	move.l (a1),G_RECORD + R_UNPACKED(a5)
 
 	clr.l -(sp)			| 130: the hook chains to the default routine
 	move.l #0x54455354,-(sp)
@@ -43,7 +47,39 @@ main:
 	.word _GetResource
 	move.l (sp)+,a0
 	move.l (a0),a1
-	move.b (a1),G_RECORD + R_B3(a5)
+	move.b (a1),G_RECORD + R_B130(a5)
+
+	clr.w -(sp)			| SetResLoad(false): 131 is looked up and the hook does not run
+	.word _SetResLoad
+	move.l G_CALLS(a5),d6
+	clr.l -(sp)
+	move.l #0x54455354,-(sp)
+	move.w #131,-(sp)
+	.word _GetResource
+	move.l (sp)+,a4
+	move.l G_CALLS(a5),d0
+	sub.l d6,d0
+	move.w d0,G_RECORD + R_NOLOAD_CALLS(a5)
+	tst.l (a4)
+	bne 2f
+	move.b #1,G_RECORD + R_NOLOAD_EMPTY(a5)
+2:	move.w #0x0100,-(sp)		| SetResLoad(true)
+	.word _SetResLoad
+	move.l G_CALLS(a5),d6
+	move.l a4,-(sp)			| LoadResource of the empty handle: the hook chains to the default routine
+	.word _LoadResource
+	move.l G_CALLS(a5),d0
+	sub.l d6,d0
+	move.w d0,G_RECORD + R_LOAD_CALLS(a5)
+	move.l (a4),d0
+	beq 3f
+	move.l d0,a1
+	move.b (a1),G_RECORD + R_LOAD_B(a5)
+3:
+	.ifndef NO_SEGMENT
+	jsr 40(a5)			| the routine of segment 2, which the hook unpacks as _LoadSeg gets it
+	move.l d0,G_RECORD + R_SEG(a5)
+	.endif
 	move.l G_CALLS(a5),G_RECORD + R_CALLS(a5)
 
 	| the result file
@@ -74,26 +110,126 @@ main:
 finish:
 	.word _ExitToShell
 
-| The routine in the $A0FC vector: A2 is the resource reference, the handle at 8(A2); it returns the handle in A0.
+| The routine in the $A0FC vector: A2 is the reference of the resource in the map (the ID at 0, the attribute byte at 4 and the 3-byte offset of
+| the data in the file after it, the handle at 8), A4 is the handle of the map (the offset of the data in its first long, the file reference
+| number at 20). It leaves the handle in 8(A2) and in A0.
 hook:
 	addq.l #1,G_CALLS(a5)
-	move.l G_CALLS(a5),d0
-	move.l 8(a2),a0
-	cmp.l #1,d0
-	bne 1f
+	move.w (a2),d0
+	cmp.w #2,d0
+	beq segment_hook
+	cmp.w #128,d0
+	beq hook128
+	cmp.w #129,d0
+	beq hook129
+chain:
+	move.l G_OLD(a5),a1
+	jmp (a1)
+
+hook128:
+	move.l G_OLD(a5),a1		| the default routine loads the resource and gives the handle in A0
+	jsr (a1)
 	move.l (a0),a1
 	move.b #0x5A,(a1)		| 'Z'
 	rts
-1:	cmp.l #2,d0
-	bne 2f
+
+hook129:
+	movem.l d2-d4/a3,-(sp)
+	link a6,#FRAME
+	move.l (a4),a1
+	move.b 4(a2),G_RECORD + R_ATTR(a5)
+	move.w (a2),G_RECORD + R_ID(a5)
+	move.l (a1),G_RECORD + R_DATAOFF(a5)
+	bsr data_position		| d1: the position of the data in the file, after its length
+	moveq #4,d2
+	lea -8(a6),a3
+	bsr read_at
+	tst.w d0
+	bne hook_fail
+	move.l -8(a6),G_RECORD + R_RAW(a5)
+	move.l 8(a2),a0			| the empty handle gets a block
 	moveq #4,d0
-	.word _NewHandle
+	.word _ReallocateHandle
+	tst.w d0
+	bne hook_fail
+	move.l 8(a2),a0
 	move.l (a0),a1
-	move.l #0x4E455721,(a1)		| 'NEW!'
-	move.l a0,8(a2)
+	lea -8(a6),a3
+	moveq #3,d2
+1:	move.b (a3)+,d0			| each byte one more
+	addq.b #1,d0
+	move.b d0,(a1)+
+	dbra d2,1b
+	move.l 8(a2),a0
+	unlk a6
+	movem.l (sp)+,d2-d4/a3
 	rts
-2:	move.l G_OLD(a5),a1
-	jmp (a1)
+
+segment_hook:
+	movem.l d2-d4/a3,-(sp)
+	link a6,#FRAME
+	bsr data_position
+	subq.l #4,d1			| the length is where the data position is not: 4 bytes before it
+	moveq #4,d2
+	lea -8(a6),a3
+	bsr read_at
+	tst.w d0
+	bne hook_fail
+	move.l -8(a6),d4		| the length of the resource data
+	move.l 8(a2),a0
+	move.l d4,d0
+	.word _ReallocateHandle
+	tst.w d0
+	bne hook_fail
+	bsr data_position
+	move.l d4,d2
+	move.l 8(a2),a0
+	move.l (a0),a3
+	bsr read_at			| the bytes go into the handle's block
+	tst.w d0
+	bne hook_fail
+	move.l 8(a2),a0
+	move.l (a0),a1
+	move.l d4,d2
+	subq.l #1,d2
+2:	not.b (a1)+			| every bit flipped back
+	dbra d2,2b
+	move.l 8(a2),a0
+	unlk a6
+	movem.l (sp)+,d2-d4/a3
+	rts
+
+hook_fail:
+	unlk a6
+	movem.l (sp)+,d2-d4/a3
+	sub.l a0,a0
+	rts
+
+| The position of the data in the file after its length: the offset in the reference plus the map's first long, plus 4.
+data_position:
+	move.l (a4),a1
+	move.l 4(a2),d1
+	and.l #0x00FFFFFF,d1
+	add.l (a1),d1
+	addq.l #4,d1
+	rts
+
+| Read d2 bytes at the position d1 of the file of the map (a Read call on the file reference number at offset 20 of the map) into a3;
+| the result in d0. The parameter block is in the frame of A6.
+read_at:
+	lea FRAME(a6),a0
+	moveq #PB_SIZE / 4 - 1,d3
+1:	clr.l (a0)+
+	dbra d3,1b
+	lea FRAME(a6),a0
+	move.l (a4),a1
+	move.w 20(a1),IO_REFNUM(a0)
+	move.l a3,IO_BUFFER(a0)
+	move.l d2,IO_REQCOUNT(a0)
+	move.w #FS_FROM_START,IO_POSMODE(a0)
+	move.l d1,IO_POSOFFSET(a0)
+	.word _Read
+	rts
 
 clear_pb:
 	lea G_PB(a5),a0

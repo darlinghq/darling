@@ -7,6 +7,7 @@
 #define CFM_RESFORK_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 #include "cfm_file.h"
 #include "cfm_host.h"
@@ -23,6 +24,11 @@
    is not a resource file, or any other trouble, CFM_RESFORK_FAILED with a sentence in err (at most cap bytes, with no file name). */
 enum cfm_resfork_status cfm_resfork_open(const char *path, const struct cfm_file *file, const struct cfm_host *host,
 	char *err, size_t cap);
+
+/* The bytes of the application's resource fork as cfm_resfork_open finds them (the same file, MacBinary fork, extended attribute or .rsrc
+   sidecar, AppleDouble or not), in memory that the caller frees; NULL if there is none. The classic layer shows them to a program that reads
+   its own resource file through the check-load vector (classic_rfork.h). */
+uint8_t *cfm_resfork_read(const char *path, const struct cfm_file *file, size_t *length);
 
 /* The fixed place of Darling's System resources (the install directory of src/frameworks/Carbon/Classic/resources) */
 #define CFM_SYSTEM_RESOURCES_PATH "/System/Library/Frameworks/Carbon.framework/Versions/A/Resources/ClassicSystem.rsrc"

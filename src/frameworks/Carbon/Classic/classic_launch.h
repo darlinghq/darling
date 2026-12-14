@@ -43,6 +43,8 @@ struct classic_cfm68k_app;
 struct classic_launch {
 	enum classic_model model;
 	int16_t opened_res_ref;
+	const char *res_path;                   /* the application's path and file as classic_launch_prepare got them, which the caller keeps: where its resource fork is read from (cfm_resfork_read) */
+	const struct cfm_file *res_file;
 	struct classic_carbon_host carbon;
 	struct classic_image img;
 	struct classic_segloader seg;

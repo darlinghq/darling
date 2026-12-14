@@ -37,7 +37,7 @@ GetAppParms	classic	segment loader, plan task L3
 ExitToShell	classic	segment loader, plan task L3 (the run loop ends the run)
 HWPriv	classic	cache flushes succeed as no-ops, plan task L3
 FlushCodeCache	classic	the interpreter has no caches to flush (classic_segload.c)
-ResourceStub	classic	the check-load vector of the Resource Manager: a program may patch it (classic_run.c, resource_hook_after); the default routine returns the handle of the reference
+ResourceStub	classic	the default routine of the check-load vector of the Resource Manager: the program may patch the vector, which runs when a resource is handed out (classic_run.c, serve_resource); the default loads an empty handle and returns the handle
 SwapMMUMode	classic	the mode in force comes back, nothing is switched (classic_segload.c, GUESS C67)
 NewHandle	darling	Memory Manager over Darling's MacMemory	fn=classic_NewHandle
 NewHandleClear	darling	a flag variant: the same slot as NewHandle, which names it	fn=classic_NewHandleClear
