@@ -44,6 +44,8 @@ static const struct { const char *path, *name; uint32_t address; } symbols[] = {
 /* a host that has the images and symbols above and counts and records every call */
 struct fake {
 	const char *fail_path;  /* the one image that open_library refuses, or NULL */
+	const char *absent;     /* the one library that has_library refuses, or NULL */
+	unsigned has_calls;
 	int fail_tvect, bridge_refuses, m68k_unknown, m68k_oom, m68k_cb, m68k_hooked;
 	uint32_t m68k_cb_param;
 	unsigned open_calls, lookup_calls, tvect_calls, bridge_calls, m68k_stub_calls;
@@ -65,6 +67,14 @@ static int fake_open(void *ctx, const char *path)
 	f->open_calls++;
 	f->open_path = path;
 	return f->fail_path == NULL || strcmp(path, f->fail_path) != 0;
+}
+
+static int fake_has_library(void *ctx, const char *name)
+{
+	struct fake *f = ctx;
+
+	f->has_calls++;
+	return f->absent == NULL || strcmp(name, f->absent) != 0;
 }
 
 static int fake_lookup(void *ctx, const char *path, const char *name, uint32_t *address)
@@ -249,6 +259,24 @@ static void test_find_library(void)
 
 	rig_init(&g);
 	CHECK("a weak library that exists is found", find_lib(&g, "MathLib", 1) == 1 && g.r.miss.reason == CFM_MISS_NONE);
+
+	/* a host that says which libraries it has (cfm_host.h has_library): the classic image, which opens no image */
+	rig_init(&g); g.host.has_library = fake_has_library; g.f.absent = "MathLib";
+	CHECK("a library the host has nothing of is not found, and none of its images is opened", find_lib(&g, "MathLib", 0) == 0
+		&& g.f.has_calls == 1 && g.f.open_calls == 0);
+	CHECK("and is recorded as absent, by its name", g.r.miss.reason == CFM_MISS_ABSENT && streq(g.r.miss.library, "MathLib")
+		&& g.r.miss.symbol == NULL && g.r.miss.image == NULL);
+	rig_init(&g); g.host.has_library = fake_has_library; g.f.absent = "MathLib";
+	CHECK("a weak one is not found and is not recorded", find_lib(&g, "MathLib", 1) == 0 && g.r.miss.reason == CFM_MISS_NONE);
+	rig_init(&g); g.host.has_library = fake_has_library; g.f.absent = "MathLib";
+	CHECK("a library the host has is found by its images as in any host", find_lib(&g, "StdCLib", 0) == 1 && g.f.has_calls == 1
+		&& g.f.open_calls == 1);
+	rig_init(&g); g.host.has_library = fake_has_library; g.f.absent = "MathLib"; g.f.fail_path = LIBSYSTEM;
+	CHECK("and an image of it that does not open is still the load failure", find_lib(&g, "StdCLib", 0) == 0
+		&& g.r.miss.reason == CFM_MISS_LOAD);
+	rig_init(&g); g.host.has_library = fake_has_library;
+	CHECK("a name with no group stays a library with no mapping: the host is not asked", find_lib(&g, "NameRegistryLib", 0) == 0
+		&& g.r.miss.reason == CFM_MISS_LIBRARY && g.f.has_calls == 0);
 }
 
 /* find_symbol asks the images of the group in order and takes the first that has the name */

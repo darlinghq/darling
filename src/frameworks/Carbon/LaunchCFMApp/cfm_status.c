@@ -56,6 +56,8 @@ int cfm_miss_message(const struct cfm_miss *m, char *buf, size_t cap)
 			m->symbol, m->library);
 	case CFM_MISS_NO_STUB:
 		return snprintf(buf, cap, "its first import is \"%s\" of \"%s\", which has no 68k stub", m->symbol, m->library);
+	case CFM_MISS_ABSENT:
+		return snprintf(buf, cap, "library \"%s\" is absent: this host serves nothing of it", m->library);
 	case CFM_MISS_NONE:
 		break;
 	}

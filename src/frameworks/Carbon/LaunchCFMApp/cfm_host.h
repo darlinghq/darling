@@ -107,6 +107,10 @@ struct cfm_host {
 	/* A sentence on why the last map call failed, valid until the next call of the host; NULL or "" if there is none. cfm_map_sections
 	   quotes it in the error of a failed map. May be NULL. */
 	const char *(*map_failure)(void *ctx);
+	/* Whether the host has anything of the CFM library called name (the name a fragment imports it by, not an image path). A library it
+	   refuses is not found, whatever its images. May be NULL: a library is then found by its images alone. For a host that opens no
+	   image (the classic image, whose import stubs stand for the libraries). */
+	int (*has_library)(void *ctx, const char *name);
 };
 
 /* The window ports of a classic application are the main display's memory (Imaging With QuickDraw, "The PixMap Record"): their

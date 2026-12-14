@@ -337,7 +337,7 @@ int16_t cfm_get_mem_fragment(struct cfm_fragments *f, const uint8_t *memory, uin
 		free(frag);
 		/* an import that is not found is the library or the symbol that is missing (cfragNoLibraryErr, cfragNoSymbolErr: Mac OS Runtime
 		   Architectures, "Code Fragment Manager Reference"); a container libpef refuses is a format error */
-		if (err.miss.reason == CFM_MISS_LIBRARY)
+		if (err.miss.reason == CFM_MISS_LIBRARY || err.miss.reason == CFM_MISS_ABSENT)
 			result = CFM_FRAG_NO_LIBRARY;
 		else if (err.miss.reason == CFM_MISS_SYMBOL)
 			result = CFM_FRAG_NO_SYMBOL;
