@@ -807,6 +807,17 @@ static uint32_t import_stub(const struct sc *s, enum classic_mm_import which)
 	return classic_stub_address(&s->e.img, s->e.img.import_first + (uint32_t)which);
 }
 
+/* the stub of an AppearanceLib import, by name: the table is generated, so no enum names it */
+static uint32_t app_stub(const struct sc *s, const char *name)
+{
+	const int which = classic_mm_import_find("AppearanceLib", name);
+	char what[120];
+
+	snprintf(what, sizeof what, "AppearanceLib has an import %s", name);
+	CHECK(what, which >= 0);
+	return import_stub(s, (enum classic_mm_import)(which < 0 ? 0 : which));
+}
+
 static int import_setup(struct sc *s, enum classic_model model, const char *label)
 {
 	if (!setup(s, model))
@@ -938,7 +949,7 @@ static void put_register_caller(struct sc *s)
 {
 	uint32_t at = APP(s);
 
-	EMIT(s, at, 0x280F, 0x42A7, 0x4EB9, HI(import_stub(s, CLASSIC_MM_REGISTER_APPEARANCE_CLIENT)), LO(import_stub(s, CLASSIC_MM_REGISTER_APPEARANCE_CLIENT)),
+	EMIT(s, at, 0x280F, 0x42A7, 0x4EB9, HI(app_stub(s, "RegisterAppearanceClient")), LO(app_stub(s, "RegisterAppearanceClient")),
 		0x2A0F, 0x261F);
 	put_tail(s, at);
 }
@@ -948,7 +959,7 @@ static void put_register_caller(struct sc *s)
 static void put_background_caller(struct sc *s, uint32_t window, uint16_t brush, uint16_t update)
 {
 	uint32_t at = APP(s);
-	const uint32_t stub = import_stub(s, CLASSIC_MM_SET_THEME_WINDOW_BACKGROUND);
+	const uint32_t stub = app_stub(s, "SetThemeWindowBackground");
 
 	EMIT(s, at, 0x280F, 0x42A7, 0x2F3C, HI(window), LO(window), 0x3F3C, brush, 0x3F3C, 0xA5A5, 0x548F, 0x1F3C, update, 0x4EB9, HI(stub), LO(stub),
 		0x2A0F, 0x261F);

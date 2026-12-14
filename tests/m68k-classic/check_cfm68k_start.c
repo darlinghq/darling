@@ -28,6 +28,20 @@
 #include "../../src/frameworks/Carbon/LaunchCFMApp/cfm_initblock.h"
 #include "fixture_m68k.h"
 
+/* the Appearance imports are generated rows, found by name */
+static enum classic_mm_import app_import(const char *name)
+{
+	const int which = classic_mm_import_find("AppearanceLib", name);
+	char what[120];
+
+	snprintf(what, sizeof what, "AppearanceLib has an import %s", name);
+	CHECK(what, which >= 0);
+	return (enum classic_mm_import)(which < 0 ? 0 : which);  /* a missing one fails the check above; no stub before the table is indexed */
+}
+#define APP_IMPORT(name) app_import(name)
+#define APP_REG APP_IMPORT("RegisterAppearanceClient")
+#define APP_STWB APP_IMPORT("SetThemeWindowBackground")
+
 /* The fixture's layout (cfm68k.inc), copied as check_cfm68k_load.c does */
 #define BELOW_A5 88u
 #define LOADSEG_PATCH_OFF 0x40u
@@ -157,7 +171,7 @@ void classic_InitWindows(void) { }
 static int32_t register_appearance_client(void)
 {
 	appearance.registers++;
-	note_a5(CLASSIC_MM_REGISTER_APPEARANCE_CLIENT);
+	note_a5(APP_REG);
 	return 0;
 }
 
@@ -167,7 +181,7 @@ static int32_t set_theme_window_background(void *window, int16_t brush, unsigned
 	appearance.seen_window = window;
 	appearance.brush = brush;
 	appearance.update = update;
-	note_a5(CLASSIC_MM_SET_THEME_WINDOW_BACKGROUND);
+	note_a5(APP_STWB);
 	return 0;
 }
 

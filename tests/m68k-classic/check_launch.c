@@ -22,6 +22,13 @@
 #include "cfm68k_fixture_test.h"
 #include "classic_cfm68k_load.h"
 #include "classic_mm.h"
+
+/* classic_mm.c's generated Appearance wrappers find Darling's functions here; this test serves none of them */
+void (*classic_glue_import(const char *name))(void)
+{
+	(void)name;
+	return NULL;
+}
 #endif
 
 enum { HIGH_HINT = 0x40000000u, LOW_HINT = 0x00200000u, HINT_STEP = 0x01000000u, ARENA_BYTES = 0x40000u, MAX_BLOCKS = 64,

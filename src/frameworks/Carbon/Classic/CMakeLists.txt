@@ -333,10 +333,12 @@ else()
 endif()
 
 # The host adapter that prepares a CFM-68K container over a classic image (plan task C3).
+# classic_mm.c includes the generated AppearanceLib imports: their thunk pools and cg_ptr are classic_glue's, and the late-bound wrappers
+# find Darling's functions through classic_glue_import, which the program or test that links this library defines
 add_library(classic_cfm68k_load STATIC classic_cfm68k_load.c classic_mm.c)
-target_include_directories(classic_cfm68k_load PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CLASSIC_CFM_DIR})
+target_include_directories(classic_cfm68k_load PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CLASSIC_CFM_DIR} ${CLASSIC_GEN_DIR})
 target_compile_options(classic_cfm68k_load PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
-target_link_libraries(classic_cfm68k_load PUBLIC classic_image ${CLASSIC_CFM_LIB})
+target_link_libraries(classic_cfm68k_load PUBLIC classic_image classic_glue ${CLASSIC_CFM_LIB})
 add_dependencies(classic_cfm68k_load classic_gen_tables)
 
 add_library(classic_launch STATIC classic_launch.c classic_carbon_host.c classic_screen.c)
@@ -353,9 +355,10 @@ add_test(NAME classic_launch COMMAND test_classic_launch)
 
 # Mixed Mode on the classic image (plan task C6): the RoutineDescriptor parser shared with the PowerPC side and the resolver of a UPP
 add_executable(test_classic_mm ${CLASSIC_TESTS}/check_mm.c classic_mm.c)
+add_dependencies(test_classic_mm classic_gen_tables)
 target_compile_options(test_classic_mm PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
-target_include_directories(test_classic_mm PRIVATE ${CLASSIC_TESTS} ${CLASSIC_CFM_DIR} ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(test_classic_mm PRIVATE ${CLASSIC_CFM_LIB})
+target_include_directories(test_classic_mm PRIVATE ${CLASSIC_TESTS} ${CLASSIC_CFM_DIR} ${CMAKE_CURRENT_SOURCE_DIR} ${CLASSIC_GEN_DIR})
+target_link_libraries(test_classic_mm PRIVATE classic_glue ${CLASSIC_CFM_LIB})
 add_test(NAME classic_mm COMMAND test_classic_mm)
 
 # The Code Fragment Manager's API for 68k code (plan task C7) over the connection table of LaunchCFMApp, on a fake host and fake memory
