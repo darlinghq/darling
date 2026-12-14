@@ -16,4 +16,10 @@
 - library: NavigationLib
   function: {name: NavPutFile, return: OSErr, callconv: C, native: classic_nav.h, args: [{name: defaultLocation, type: const AEDesc *}, {name: reply, type: NavReplyRecord *}, {name: dialogOptions, type: const NavDialogOptions *}, {name: eventProc, type: NavEventUPP}, {name: fileType, type: OSType}, {name: fileCreator, type: OSType}, {name: callBackUD, type: void *}]}
 - library: NavigationLib
+  function: {name: NavGetFile, return: OSErr, callconv: C, native: classic_nav.h, args: [{name: defaultLocation, type: const AEDesc *}, {name: reply, type: NavReplyRecord *}, {name: dialogOptions, type: const NavDialogOptions *}, {name: eventProc, type: NavEventUPP}, {name: previewProc, type: NavPreviewUPP}, {name: filterProc, type: NavObjectFilterUPP}, {name: typeList, type: NavTypeListHandle}, {name: callBackUD, type: void *}]}
+- library: NavigationLib
+  function: {name: NavChooseFile, return: OSErr, callconv: C, native: classic_nav.h, args: [{name: defaultLocation, type: const AEDesc *}, {name: reply, type: NavReplyRecord *}, {name: dialogOptions, type: const NavDialogOptions *}, {name: eventProc, type: NavEventUPP}, {name: previewProc, type: NavPreviewUPP}, {name: filterProc, type: NavObjectFilterUPP}, {name: typeList, type: NavTypeListHandle}, {name: callBackUD, type: void *}]}
+- library: NavigationLib
   function: {name: NavChooseFolder, return: OSErr, callconv: C, native: classic_nav.h, args: [{name: defaultLocation, type: const AEDesc *}, {name: reply, type: NavReplyRecord *}, {name: dialogOptions, type: const NavDialogOptions *}, {name: eventProc, type: NavEventUPP}, {name: filterProc, type: NavObjectFilterUPP}, {name: callBackUD, type: void *}]}
+- library: NavigationLib
+  function: {name: NavServicesCanRun, return: Boolean, callconv: C, native: classic_nav.h}

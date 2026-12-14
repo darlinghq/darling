@@ -161,12 +161,37 @@ static uint8_t nav_filter(void *item, void *info, void *ud, int16_t mode)
 	return (uint8_t)classic_cb_invoke(&c->filter, NAVFILTER_PROC_INFO, args, NULL, 0);
 }
 
-/* What the dialogs share: the 68k options in, Darling's own reply scratch, the context. `run` calls Darling's routine with the converted arguments. */
+/* The type list a program gave (a handle to a NavTypeList) as a native handle of at most NAVTYPELIST_MAX of its types (GUESS C144): NULL when it gave
+   none or the handle does not lead to a list. */
+struct nav_types {
+	uint8_t *master;
+	uint8_t data[NAVTYPELIST_TYPES + 4 * NAVTYPELIST_MAX];
+};
+
+static void *nav_types_in(const struct classic_glue_env *e, uint32_t handle, struct nav_types *t)
+{
+	const uint8_t *h = cg_ptr(e, handle), *list;
+	int16_t count;
+
+	if (h == NULL || (list = cg_ptr(e, classic_get32(h))) == NULL)
+		return NULL;
+	count = (int16_t)classic_get16(list + NAVTYPELIST_COUNT);
+	count = count < 0 ? 0 : count > NAVTYPELIST_MAX ? NAVTYPELIST_MAX : count;
+	memset(t->data, 0, sizeof t->data);
+	memcpy(t->data, list, NAVTYPELIST_TYPES + 4u * (unsigned)count);
+	classic_put16(t->data + NAVTYPELIST_COUNT, (uint16_t)count);
+	t->master = t->data;
+	return &t->master;
+}
+
+/* What the four dialogs share: the 68k options in, Darling's own reply scratch, the context. `run` calls Darling's routine with the converted arguments. */
 struct nav_args {
 	const struct classic_glue_env *e;
-	uint32_t location, reply, options, event, filter, user_data;
+	uint32_t location, reply, options, event, filter, types, user_data;
 	int put;                 /* NavPutFile: fileType and fileCreator follow in `type`, `creator` */
 	uint32_t type, creator;
+	int folder;              /* NavChooseFolder: Darling's routine has neither a preview procedure nor a type list */
+	int choose;              /* NavChooseFile rather than NavGetFile */
 };
 
 static int16_t nav_dialog(const struct nav_args *a)
@@ -175,6 +200,7 @@ static int16_t nav_dialog(const struct nav_args *a)
 	uint8_t *r = cg_ptr(e, a->reply), darling_reply[NAVREPLY_SIZE] = { 0 }, darling_options[NAVOPT_SIZE];
 	const uint8_t *o = cg_ptr(e, a->options);
 	struct nav_call call = { .event = { .proc = a->event, .env = *e }, .filter = { .proc = a->filter, .env = *e }, .user_data = a->user_data };
+	struct nav_types types;
 	void *event = a->event != 0 ? (void *)(uintptr_t)nav_event : NULL, *filter = a->filter != 0 ? (void *)(uintptr_t)nav_filter : NULL;
 	const void *location = cg_ptr(e, a->location), *opts = o != NULL ? (void *)darling_options : NULL;
 	int16_t err;
@@ -185,8 +211,12 @@ static int16_t nav_dialog(const struct nav_args *a)
 		classic_nav_options_in(darling_options, o);
 	if (a->put)
 		err = NavPutFile(location, darling_reply, opts, event, a->type, a->creator, &call);
-	else
+	else if (a->folder)
 		err = NavChooseFolder(location, darling_reply, opts, event, filter, &call);
+	else if (a->choose)
+		err = NavChooseFile(location, darling_reply, opts, event, NULL, filter, nav_types_in(e, a->types, &types), &call);
+	else
+		err = NavGetFile(location, darling_reply, opts, event, NULL, filter, nav_types_in(e, a->types, &types), &call);
 	classic_nav_reply_out(r, darling_reply);
 	return err;
 }
@@ -200,11 +230,31 @@ int16_t classic_nav_NavPutFile(const struct classic_glue_env *e, uint32_t locati
 	return nav_dialog(&a);
 }
 
+int16_t classic_nav_NavGetFile(const struct classic_glue_env *e, uint32_t location, uint32_t reply, uint32_t options, uint32_t event, uint32_t preview,
+	uint32_t filter, uint32_t types, uint32_t user_data)
+{
+	const struct nav_args a = { .e = e, .location = location, .reply = reply, .options = options, .event = event, .filter = filter, .types = types,
+		.user_data = user_data };
+
+	(void)preview;
+	return nav_dialog(&a);
+}
+
+int16_t classic_nav_NavChooseFile(const struct classic_glue_env *e, uint32_t location, uint32_t reply, uint32_t options, uint32_t event,
+	uint32_t preview, uint32_t filter, uint32_t types, uint32_t user_data)
+{
+	const struct nav_args a = { .e = e, .location = location, .reply = reply, .options = options, .event = event, .filter = filter, .types = types,
+		.user_data = user_data, .choose = 1 };
+
+	(void)preview;
+	return nav_dialog(&a);
+}
+
 int16_t classic_nav_NavChooseFolder(const struct classic_glue_env *e, uint32_t location, uint32_t reply, uint32_t options, uint32_t event, uint32_t filter,
 	uint32_t user_data)
 {
 	const struct nav_args a = { .e = e, .location = location, .reply = reply, .options = options, .event = event, .filter = filter,
-		.user_data = user_data };
+		.user_data = user_data, .folder = 1 };
 
 	return nav_dialog(&a);
 }

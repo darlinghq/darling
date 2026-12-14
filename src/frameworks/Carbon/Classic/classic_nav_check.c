@@ -38,3 +38,5 @@ _Static_assert(__builtin_offsetof(NavFileOrFolderInfo, fileAndFolder.folderInfo.
 _Static_assert(__builtin_offsetof(NavFileOrFolderInfo, fileAndFolder.folderInfo.folderType) == NAVINFO_FTYPE, "folderInfo.folderType");
 _Static_assert(__builtin_offsetof(NavFileOrFolderInfo, fileAndFolder.folderInfo.folderCreator) == NAVINFO_FCREATOR, "folderInfo.folderCreator");
 _Static_assert(sizeof(DInfo) == NAVINFO_FINDER_INFO && sizeof(DXInfo) == NAVINFO_FINDER_INFO, "DInfo and DXInfo are 16 bytes");
+_Static_assert(__builtin_offsetof(NavTypeList, osTypeCount) == NAVTYPELIST_COUNT && __builtin_offsetof(NavTypeList, osType) == NAVTYPELIST_TYPES,
+	"NavTypeList");

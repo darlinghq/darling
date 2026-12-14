@@ -74,12 +74,18 @@ static int16_t mock_put_file(const void *location, void *reply, const void *opti
 	return script.result;
 }
 
+static int16_t mock_get_file(const void *, void *, const void *, void *, void *, void *, void *, void *);
+static int16_t mock_choose_file(const void *, void *, const void *, void *, void *, void *, void *, void *);
 static int16_t mock_choose_folder(const void *, void *, const void *, void *, void *, void *);
 
 void (*classic_glue_import(const char *name))(void)
 {
 	if (!strcmp(name, "NavDisposeReply"))
 		return (void (*)(void))mock_dispose;
+	if (!strcmp(name, "NavGetFile"))
+		return (void (*)(void))mock_get_file;
+	if (!strcmp(name, "NavChooseFile"))
+		return (void (*)(void))mock_choose_file;
 	if (!strcmp(name, "NavChooseFolder"))
 		return (void (*)(void))mock_choose_folder;
 	if (!strcmp(name, "NavPutFile"))
@@ -90,11 +96,16 @@ void (*classic_glue_import(const char *name))(void)
 }
 
 
-/* Darling's NavChooseFolder: it runs the object filter it was given 1000 times on a Darling-layout NavFileOrFolderInfo (a folder or a file) and notes
+/* The choosers of Darling: each runs the object filter it was given 1000 times on a Darling-layout NavFileOrFolderInfo (a folder or a file) and notes
    what else it was given. The addresses are native stack addresses, which the 68k side of the mock reads back through fenv. */
 static struct classic_glue_env fenv;
 static struct {
-	const void *loc, *filter, *event;
+	int kind;                       /* 1 NavGetFile, 2 NavChooseFile, 3 NavChooseFolder */
+	const void *loc;
+	const void *preview, *types, *filter, *event;
+	int16_t count;
+	uint32_t first, last;
+	int folder;                     /* the filter is shown a folder */
 	unsigned results, bad_results, calls, good, bad;
 	uint8_t darling_info[NAVINFO_SIZE], expected[NAVINFO_GUEST_SIZE];
 	const void *item;
@@ -117,10 +128,38 @@ static void run_filter(void *filter, void *ud)
 	}
 }
 
+static int16_t note_types(const void *types)
+{
+	if (types != NULL) {
+		const uint8_t *list = *(uint8_t *const *)types;
+
+		chooser.count = (int16_t)classic_get16(list + NAVTYPELIST_COUNT);
+		chooser.first = classic_get32(list + NAVTYPELIST_TYPES);
+		chooser.last = classic_get32(list + NAVTYPELIST_TYPES + 4 * (chooser.count - 1));
+	}
+	return 0;
+}
+
+static int16_t mock_get_file(const void *loc, void *reply, const void *opts, void *event, void *preview, void *filter, void *types, void *ud)
+{
+	(void)reply; (void)opts;
+	chooser.kind = 1, chooser.loc = loc, chooser.preview = preview, chooser.types = types, chooser.filter = filter, chooser.event = event;
+	note_types(types);
+	run_filter(filter, ud);
+	return 0;
+}
+
+static int16_t mock_choose_file(const void *loc, void *reply, const void *opts, void *event, void *preview, void *filter, void *types, void *ud)
+{
+	mock_get_file(loc, reply, opts, event, preview, filter, types, ud);
+	chooser.kind = 2;
+	return 0;
+}
+
 static int16_t mock_choose_folder(const void *loc, void *reply, const void *opts, void *event, void *filter, void *ud)
 {
 	(void)reply; (void)opts;
-	chooser.loc = loc, chooser.filter = filter, chooser.event = event;
+	chooser.kind = 3, chooser.loc = loc, chooser.filter = filter, chooser.event = event, chooser.types = chooser.preview = NULL;
 	run_filter(filter, ud);
 	return 0;
 }
@@ -191,17 +230,24 @@ static int canaries(const uint8_t *record, unsigned size)
 }
 
 
-/* NavChooseFolder and the object filter (GUESS C145) */
+/* The object filter, the type list and the three choosers (GUESS C135, C144, C145) */
 static void check_choosers(void)
 {
-	uint8_t reply[NAVREPLY_GUEST_SIZE + 16], file_info[NAVINFO_GUEST_SIZE], anchor;
+	uint8_t reply[NAVREPLY_GUEST_SIZE + 16], list[NAVTYPELIST_TYPES + 4 * 100], master[4], file_info[NAVINFO_GUEST_SIZE], anchor;
 	unsigned i;
-	uint32_t user_data = 0xCAFE0001u;
-	uint8_t where[8];
+	uint32_t handle, hole, user_data = 0xCAFE0001u;
+	uint8_t no_master[4] = { 0 }, where[8], neg_list[NAVTYPELIST_TYPES + 4], neg_master[4];
 
 	fenv.base = (uint8_t *)((uintptr_t)&anchor & ~(uintptr_t)0xFFFFFFFFu);
 	fenv.call68k = chooser_call68k;
 	memset(reply, 0xEE, sizeof reply);
+	memset(list, 0, sizeof list);
+	classic_put16(list + NAVTYPELIST_COUNT, 100);
+	for (i = 0; i < 100; i++)
+		classic_put32(list + NAVTYPELIST_TYPES + 4 * i, 0x1000u + i);
+	classic_put32(master, cg_guest(&fenv, list));
+	handle = cg_guest(&fenv, master);
+	hole = cg_guest(&fenv, no_master);
 
 	/* a folder, built as Darling's header lays it out */
 	memset(chooser.darling_info, 0, sizeof chooser.darling_info);
@@ -227,13 +273,17 @@ static void check_choosers(void)
 	memcpy(chooser.expected + NAVINFO_GUEST_DXINFO, chooser.darling_info + NAVINFO_DXINFO, NAVINFO_FINDER_INFO);
 	classic_put32(chooser.expected + NAVINFO_GUEST_FTYPE, 0x666C6472u);
 	classic_put32(chooser.expected + NAVINFO_GUEST_FCREATOR, 0x63726561u);
-	CHECK("a NIL reply is paramErr for NavChooseFolder", classic_nav_NavChooseFolder(&fenv, 0, 0, 0, 0, 0, 0) == -50);
+	CHECK("a NIL reply is paramErr for NavGetFile too", classic_nav_NavGetFile(&fenv, 0, 0, 0, 0, 0, 0, 0, 0) == -50);
 	chooser.ud = user_data;
 	reset_counts();
-	CHECK("NavChooseFolder calls the program's filter through Darling's own routine, and the event routine stays NIL",
-		classic_nav_NavChooseFolder(&fenv, cg_guest(&fenv, where), cg_guest(&fenv, reply), 0, 0, 0x7000, user_data) == 0 && chooser.filter != NULL
-		&& chooser.event == NULL);
-	CHECK("NavChooseFolder: the location AEDesc reaches Darling in place", chooser.loc == where);
+	chooser.loc = NULL;
+	i = (unsigned)classic_nav_NavGetFile(&fenv, cg_guest(&fenv, where), cg_guest(&fenv, reply), 0, 0, 0x8000, 0x7000, handle, user_data);
+	CHECK("NavGetFile: noErr, the preview procedure is not passed on, the filter is Darling's own routine, the event routine stays NIL", i == 0
+		&& chooser.kind == 1 && chooser.preview == NULL && chooser.filter != NULL && chooser.event == NULL);
+	CHECK("NavGetFile: the location AEDesc reaches Darling in place", chooser.loc == where);
+	CHECK("the type list is a native copy of the first 64 types, its count 64 (100 given)", chooser.types != NULL && chooser.types != (void *)master
+		&& chooser.count == 64 && chooser.first == 0x1000u && chooser.last == 0x1000u + 63);
+	CHECK("the program's own list is as it was", classic_get16(list + NAVTYPELIST_COUNT) == 100);
 	CHECK("the filter ran 1000 times: the 68k routine got a 268-byte folder info (Booleans built, fields two bytes up), the item, the user data and filterMode 3 as a long",
 		chooser.results == 1000 && chooser.calls == 1000 && chooser.good == 1000 && chooser.bad == 0);
 	CHECK("and its Boolean answers reached Darling", chooser.bad_results == 0);
@@ -249,9 +299,32 @@ static void check_choosers(void)
 	classic_nav_info_out(chooser.expected, chooser.darling_info);
 	CHECK("a file's info is the head and the file half whole, and nothing else", memcmp(chooser.expected, file_info, NAVINFO_GUEST_SIZE) == 0);
 
+	/* NavChooseFile, a NIL filter and a NIL type list stay NIL */
 	reset_counts();
-	CHECK("a NIL filter stays NIL: Darling gets none and nothing is called", classic_nav_NavChooseFolder(&fenv, 0, cg_guest(&fenv, reply), 0, 0, 0, 0) == 0
-		&& chooser.filter == NULL && chooser.results == 0 && chooser.calls == 0);
+	CHECK("NavChooseFile with no filter and no type list gives Darling neither, and calls nothing", classic_nav_NavChooseFile(&fenv, 0, cg_guest(&fenv, reply), 0, 0, 0, 0, 0, 0) == 0
+		&& chooser.kind == 2 && chooser.filter == NULL && chooser.types == NULL && chooser.results == 0 && chooser.calls == 0);
+	chooser.loc = NULL;
+	CHECK("NavChooseFile: the location AEDesc reaches Darling in place", classic_nav_NavChooseFile(&fenv, cg_guest(&fenv, where), cg_guest(&fenv, reply), 0, 0, 0, 0, 0, 0) == 0
+		&& chooser.loc == where);
+	memset(neg_list, 0, sizeof neg_list);
+	classic_put16(neg_list + NAVTYPELIST_COUNT, (uint16_t)-1);
+	classic_put32(neg_master, cg_guest(&fenv, neg_list));
+	chooser.count = 99;
+	CHECK("a negative type count is an empty list, not a negative count for Darling", classic_nav_NavGetFile(&fenv, 0, cg_guest(&fenv, reply), 0, 0, 0, 0,
+		cg_guest(&fenv, neg_master), 0) == 0 && chooser.types != NULL && chooser.count == 0);
+	CHECK("a handle that leads nowhere is no type list", classic_nav_NavChooseFile(&fenv, 0, cg_guest(&fenv, reply), 0, 0, 0, 0, hole, 0) == 0
+		&& chooser.types == NULL);
+
+	/* NavChooseFolder takes a filter too */
+	reset_counts();
+	memset(chooser.darling_info, 0, sizeof chooser.darling_info);
+	chooser.darling_info[NAVINFO_ISFOLDER] = 1;
+	memset(chooser.expected, 0, sizeof chooser.expected);
+	chooser.expected[NAVINFO_ISFOLDER] = 1;
+	chooser.loc = NULL;
+	CHECK("NavChooseFolder calls the program's filter too", classic_nav_NavChooseFolder(&fenv, cg_guest(&fenv, where), cg_guest(&fenv, reply), 0, 0, 0x7000,
+		user_data) == 0 && chooser.kind == 3 && chooser.filter != NULL && chooser.calls == 1000 && chooser.good == 1000);
+	CHECK("NavChooseFolder: the location AEDesc reaches Darling in place", chooser.loc == where);
 	CHECK("the 20 bytes of the reply were written and not a byte past them", memcmp(reply + NAVREPLY_GUEST_SIZE, (uint8_t[16]){ 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE,
 		0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE }, 16) == 0);
 }

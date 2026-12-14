@@ -22,7 +22,7 @@ enum {
 	NAVREPLY_TRANSLATION = 16, NAVREPLY_GUEST_SIZE = 20, NAVREPLY_SAVENAME = 24, NAVREPLY_SIZE = 256, NAVREPLY_BUFFER = 512,
 	NAVINFO_ISFOLDER = 2, NAVINFO_CREATED = 4, NAVINFO_MODIFIED = 8, NAVINFO_DATASIZE = 16, NAVINFO_TYPE = 24,
 	NAVINFO_CREATOR = 28, NAVINFO_FLAGS = 32,
-	NAVTYPELIST_COUNT = 6, NAVTYPELIST_TYPES = 8,
+	NAVTYPELIST_COUNT = 6, NAVTYPELIST_TYPES = 8, NAVTYPELIST_MAX = 64,   /* the most types a dialog is given (GUESS C144) */
 	/* NavFileOrFolderInfo: Darling's 266 bytes and the 68k's 268 (Multiversal). The 12-byte head and the file half (to 56) are the same; the folder half
 	   moves: two more Booleans (shareable, sharePoint, mounted, readable, writeable, a spare against Darling's shared, readable, writeable, a spare). */
 	NAVINFO_SIZE = 266, NAVINFO_GUEST_SIZE = 268, NAVINFO_HEAD = 12, NAVINFO_FILE_END = 56,
@@ -43,6 +43,8 @@ CLASSIC_LATE(int16_t, NavGetFile, (const void *location, void *reply, const void
 	void *types, void *user_data), (location, reply, options, event, preview, filter, types, user_data))
 CLASSIC_LATE(int16_t, NavPutFile, (const void *location, void *reply, const void *options, void *event, uint32_t type, uint32_t creator,
 	void *user_data), (location, reply, options, event, type, creator, user_data))
+CLASSIC_LATE(int16_t, NavChooseFile, (const void *location, void *reply, const void *options, void *event, void *preview, void *filter,
+	void *types, void *user_data), (location, reply, options, event, preview, filter, types, user_data))
 CLASSIC_LATE(int16_t, NavChooseFolder, (const void *location, void *reply, const void *options, void *event, void *filter, void *user_data),
 	(location, reply, options, event, filter, user_data))
 CLASSIC_LATE(int16_t, NavDisposeReply, (void *reply), (reply))
@@ -63,8 +65,13 @@ int16_t classic_nav_NavGetDefaultDialogOptions(const struct classic_glue_env *e,
    stack (the Pascal frame: selector, NavCBRec pointer, the program's callBackUD) with kNavCBUserAction turned into kNavCBAccept or kNavCBCancel. */
 int16_t classic_nav_NavPutFile(const struct classic_glue_env *e, uint32_t location, uint32_t reply, uint32_t options, uint32_t event, uint32_t type,
 	uint32_t creator, uint32_t user_data);
-/* NavChooseFolder: as NavPutFile, and the object filter is called through the same kind of context with a 268-byte NavFileOrFolderInfo built from
-   Darling's 266 (classic_nav_info_out) and its filterMode as a long. */
+/* NavGetFile, NavChooseFile (the preview procedure is accepted and never called, GUESS C135) and NavChooseFolder: as NavPutFile, and the object filter
+   is called through the same kind of context with a 268-byte NavFileOrFolderInfo built from Darling's 266 (classic_nav_info_out) and its filterMode as a
+   long; a type list is copied into a native handle of at most NAVTYPELIST_MAX types. */
+int16_t classic_nav_NavGetFile(const struct classic_glue_env *e, uint32_t location, uint32_t reply, uint32_t options, uint32_t event, uint32_t preview,
+	uint32_t filter, uint32_t types, uint32_t user_data);
+int16_t classic_nav_NavChooseFile(const struct classic_glue_env *e, uint32_t location, uint32_t reply, uint32_t options, uint32_t event,
+	uint32_t preview, uint32_t filter, uint32_t types, uint32_t user_data);
 int16_t classic_nav_NavChooseFolder(const struct classic_glue_env *e, uint32_t location, uint32_t reply, uint32_t options, uint32_t event, uint32_t filter,
 	uint32_t user_data);
 /* Darling's NavFileOrFolderInfo (NAVINFO_SIZE bytes) into the 68k's (NAVINFO_GUEST_SIZE, written whole): the file half as it is, the folder half moved,
