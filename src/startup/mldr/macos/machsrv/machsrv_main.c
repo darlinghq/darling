@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// machsrv --run [--allowlist FILE] CMD [ARGS...]: runs CMD (the launcher) as the child whose bootstrap port is ours, serves its
-// lookups until it exits, and exits with its status (128 + signal if it was killed). A SIGTERM or SIGINT is forwarded to the child.
+// machsrv [--allowlist FILE] [--lock FILE] --run CMD [ARGS...]: runs CMD as the child whose bootstrap port is ours, serves it until it
+// exits and returns its status (128 + signal); SIGTERM and SIGINT are forwarded. --lock: exclusive flock, exit 5 if taken, not inherited.
 #include "machsrv.h"
+#include <fcntl.h>
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -13,12 +15,21 @@ static void forward(int sig) { if (child > 0) kill(child, sig); }
 
 int main(int argc, char **argv)
 {
-	const char *allow = 0;
+	const char *allow = 0, *lock = 0;
 	int i = 1;
-	if (i < argc && !strcmp(argv[i], "--allowlist") && i + 1 < argc) { allow = argv[i + 1]; i += 2; }
+	for (; i + 1 < argc; i += 2) {
+		if (!strcmp(argv[i], "--allowlist")) allow = argv[i + 1];
+		else if (!strcmp(argv[i], "--lock")) lock = argv[i + 1];
+		else break;
+	}
 	if (i >= argc || strcmp(argv[i], "--run") || i + 1 >= argc) {
-		fprintf(stderr, "usage: machsrv [--allowlist FILE] --run CMD [ARGS...]\n");
+		fprintf(stderr, "usage: machsrv [--allowlist FILE] [--lock FILE] --run CMD [ARGS...]\n");
 		return 2;
+	}
+	if (lock) {
+		int fd = open(lock, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+		if (fd < 0) { fprintf(stderr, "machsrv: cannot open the lock %s\n", lock); return 2; }
+		if (flock(fd, LOCK_EX | LOCK_NB)) { fprintf(stderr, "machsrv: another helper holds %s\n", lock); return 5; }
 	}
 	struct machsrv s;
 	pid_t pid;

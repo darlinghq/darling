@@ -48,6 +48,47 @@ kv "$OUT/ghost.out" ghost_error 0x44e && kv "$OUT/ghost.out" ghost_port_nonzero 
 echo "  ok: a fresh server does not know the name"
 no_strays
 
+echo "== machsrv --lock: one helper per lock file"
+PIDS=""
+cleanup() { for p in $PIDS; do kill -9 "$p" 2> /dev/null || true; done; }
+trap cleanup EXIT
+lock_ok() { # BIN NAME: two helpers on one lock, then a start after a SIGKILLed helper whose guest is still alive; sets $why
+	local bin="$1" L="$OUT/$2.lock" a b ra=0 rb=0 hp gp="" i r3=0
+	why=""
+	bound "$bin" --lock "$L" --run /bin/sleep 2 > /dev/null 2>&1 & a=$!
+	bound "$bin" --lock "$L" --run /bin/sleep 2 > /dev/null 2>&1 & b=$!
+	wait "$a" || ra=$?; wait "$b" || rb=$?
+	[ "$(printf '%s\n' "$ra" "$rb" | sort | tr '\n' ' ')" = "0 5 " ] || { why="two helpers on one lock exited $ra and $rb, want one 0 and one 5"; return 1; }
+	perl -e 'alarm 30; exec @ARGV' -- "$bin" --lock "$L" --run /bin/sleep 8 > /dev/null 2>&1 & hp=$!
+	PIDS="$PIDS $hp"
+	for i in $(seq 1 50); do gp="$(ps -axo pid=,ppid= | awk -v p="$hp" '$2 == p { print $1 }')"; [ -z "$gp" ] || break; sleep 0.1; done
+	[ -n "$gp" ] || { why="the helper started no guest"; return 1; }
+	PIDS="$PIDS $gp"
+	kill -9 "$hp"; wait "$hp" 2> /dev/null || true
+	kill -0 "$gp" 2> /dev/null || { why="the guest died with the helper"; return 1; }
+	bound "$bin" --lock "$L" --run /usr/bin/true > /dev/null 2>&1 || r3=$?
+	kill -9 "$gp" 2> /dev/null || true
+	for i in $(seq 1 50); do kill -0 "$gp" 2> /dev/null || break; sleep 0.1; done
+	[ "$r3" = 0 ] || { why="a start while the old guest lives exited $r3: the guest kept the lock"; return 1; }
+}
+build_real() { "$1/build.sh" "$1" "$2" > "$2.build" 2>&1; } # SRC OUTDIR
+build_real "$SRC" "$OUT/real" || { echo "FAIL: machsrv build"; cat "$OUT/real.build"; exit 2; }
+lock_ok "$OUT/real/machsrv" lock || { echo "FAIL: $why"; exit 4; }
+echo "  ok: of two helpers on one lock one serves and one exits 5; after a SIGKILLed helper the lock is free while its guest lives"
+no_strays
+lock_probe() { # NAME SED: the lock test must fail against the mutated helper
+	local d; d="$(mktemp -d "$OUT/mut_$1.XXXXXX")"; cp -R "$SRC/." "$d"
+	sed -i '' -e "$2" "$d/machsrv_main.c"
+	cmp -s "$SRC/machsrv_main.c" "$d/machsrv_main.c" && { echo "FAIL: probe $1 changed nothing"; exit 6; }
+	build_real "$d" "$d/obj" || { echo "FAIL: probe $1 did not build"; exit 6; }
+	lock_ok "$d/obj/machsrv" "lk_$1" && { echo "FAIL: probe $1 was not caught"; exit 6; }
+	echo "  ok: probe $1 caught ($why)"
+	return 0
+}
+lock_probe nolock 's/if (flock(fd, LOCK_EX | LOCK_NB)) {/if (0) {/'
+lock_probe blocking 's/LOCK_EX | LOCK_NB/LOCK_EX/'
+lock_probe cloexec 's/O_CREAT | O_RDWR | O_CLOEXEC/O_CREAT | O_RDWR/'
+
 probe() { # NAME FILE SED: the guest flow must fail against the mutated server
 	local d; d="$(mktemp -d "$OUT/mut_$1.XXXXXX")"; cp -R "$SRC/." "$d"
 	sed -i '' -e "$3" "$d/$2"
