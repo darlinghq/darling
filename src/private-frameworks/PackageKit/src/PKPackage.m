@@ -22,6 +22,22 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 @implementation PKPackage
 
+// GUESS: the real +packageWithPath: contract is not public. Callers (Xcode's first-launch package check)
+// are assumed to pass the path of a package they expect to exist and to treat nil as "no such package".
++ (instancetype)packageWithPath:(NSString *)path {
+    return [[self alloc] initWithPath:path];
+}
+
+- (instancetype)initWithPath:(NSString *)path {
+    if (![path isKindOfClass:[NSString class]] || ![[NSFileManager defaultManager] fileExistsAtPath:path]) {
+        return nil;
+    }
+    if ((self = [super init])) {
+        _path = [path copy];
+    }
+    return self;
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
 }

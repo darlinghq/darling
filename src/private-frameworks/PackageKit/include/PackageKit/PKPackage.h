@@ -19,4 +19,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 @interface PKPackage : NSObject
 
+// Returns nil when path is nil or names nothing on disk.
++ (instancetype)packageWithPath:(NSString *)path;
+- (instancetype)initWithPath:(NSString *)path;
+@property (readonly, copy) NSString *path;
+
 @end
