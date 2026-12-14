@@ -24,7 +24,9 @@ struct classic_cfm68k_adapter {
 /* Fills a: runs_m68k set; map is classic_map (page aligned, at or above the low-memory block, ending below img->address_limit,
    so a 24-bit image gets regions below 16 MiB); protect succeeds and does nothing (guest memory is not host-protected under
    the 68k engine, GUESS C73); flush does nothing (the engine decodes every instruction as it runs); alloc_tvect carves the transition
-   vectors of imports out of a page it maps; open_library succeeds and lookup finds the names of the import table (classic_mm.h) and nothing else; m68k_stub answers the
+   vectors of imports out of a page it maps; open_library succeeds, has_library has the libraries the import table (classic_mm.h)
+   has a name of and no other (a weak import of another is absent, a strong one is refused), and lookup finds the names of that table
+   and nothing else; m68k_stub answers the
    imports of that table (NewRoutineDescriptor, DisposeRoutineDescriptor, CallUniversalProc and NewGestalt, from InterfaceLib) with the image's
    import stubs and m68k_mixedmode is set, so any other import is still refused by name (CFM_MISS_MARSHAL); everything else NULL.
    The regions it maps are not tracked by classic_image_free: they live until the process exits, as the launcher runs one
