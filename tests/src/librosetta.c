@@ -8,16 +8,17 @@
 // directly, and the sysctl the implementation reads reports no translation, so
 // the answer has to be false. A caller uses that result to pick between the
 // native and the translated code path.
+#include <stdbool.h>
 #include <stdio.h>
 
-int rosetta_is_current_process_translated(void);
+bool rosetta_is_current_process_translated(void);
 
 int main(void)
 {
-	int translated = rosetta_is_current_process_translated();
+	bool translated = rosetta_is_current_process_translated();
 
 	printf("%s rosetta_is_current_process_translated reports no translation\n",
-		translated == 0 ? "PASS" : "FAIL");
-	printf("%d failure(s)\n", translated == 0 ? 0 : 1);
-	return translated == 0 ? 0 : 1;
+		!translated ? "PASS" : "FAIL");
+	printf("%d failure(s)\n", !translated ? 0 : 1);
+	return !translated ? 0 : 1;
 }
