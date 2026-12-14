@@ -109,7 +109,10 @@
 	.set G_IMPORT_MBH, G_IMPORT_STWB + 4	| pointer to the imported GetThemeMenuBarHeight vector
 	.set G_IMPORT_ITIC, G_IMPORT_MBH + 4	| pointer to the imported IsThemeInColor vector
 	.set G_IMPORT_FRECT, G_IMPORT_ITIC + 4	| pointer to the imported DrawThemeFocusRect vector
-	.set QD_OFF, G_IMPORT_FRECT + 4	| the QuickDraw globals that InitGraf fills (cfm_qd.h: 130 bytes, thePort last), kept above A5 so that no offset below moves
+	.set G_IMPORT_NVER, G_IMPORT_FRECT + 4	| pointer to the imported NavLibraryVersion vector (NavigationLib)
+	.set G_IMPORT_NOPT, G_IMPORT_NVER + 4	| pointer to the imported NavGetDefaultDialogOptions vector
+	.set G_IMPORT_NDISP, G_IMPORT_NOPT + 4	| pointer to the imported NavDisposeReply vector
+	.set QD_OFF, G_IMPORT_NDISP + 4	| the QuickDraw globals that InitGraf fills (cfm_qd.h: 130 bytes, thePort last), kept above A5 so that no offset below moves
 	.set QD_SPAN, 132		| 4-aligned
 	.set QD_THEPORT, QD_OFF + 126	| the address InitGraf is given
 	.set ABOVE_A5, QD_OFF + QD_SPAN
