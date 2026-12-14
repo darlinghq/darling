@@ -2,6 +2,7 @@
 // Test-only: machsrv with one private service, darling.test.echo, that answers each simple message with its own bytes (id + 1).
 // Usage: echo_service CLIENT [ARGS...]: runs CLIENT with the machsrv port as its bootstrap port and serves until it exits.
 #include "../machsrv.h"
+#include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
 
@@ -27,6 +28,7 @@ int main(int argc, char **argv)
 	int status = 0;
 	if (argc < 2 || machsrv_init(&s)) return 2;
 	if (mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &q) || mach_port_insert_right(mach_task_self(), q, q, MACH_MSG_TYPE_MAKE_SEND)) return 2;
+	if (getenv("ECHO_ALLOWLIST") && machsrv_allow_load(&s, getenv("ECHO_ALLOWLIST"))) return 2;
 	if (machsrv_add(&s, "darling.test.echo", q) || machsrv_watch(&s, q)) return 2;
 	s.on_queue = echo; s.log = stderr;
 	if (machsrv_spawn(&s, argv + 1, &pid)) return 3;

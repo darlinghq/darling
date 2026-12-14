@@ -70,7 +70,15 @@ static int lookup(struct machsrv *s, mach_msg_header_t *m)
 	if (st == XL_OK)
 		for (int i = 0; i < s->ntable; i++)
 			if (!strcmp(s->table[i].name, name)) found = s->table[i].port;
+	mach_port_t proxied = MACH_PORT_NULL;
+	if (!found && st == XL_OK) found = proxied = machsrv_proxy(s, name);
 	send_reply(s, reply, found ? xl_reply_ok(reply, sizeof reply, rp, found, getpid()) : xl_reply_error(reply, sizeof reply, rp, MACHSRV_BAD_NAME, getpid()));
+	if (proxied) {
+		mach_port_urefs_t refs = 0;
+		mach_port_deallocate(mach_task_self(), proxied);
+		mach_port_get_refs(mach_task_self(), proxied, MACH_PORT_RIGHT_SEND, &refs); // 0 once released; a leak shows as growth
+		if (s->log) fprintf(s->log, "proxy refs=%u\n", refs);
+	}
 	return 1;
 }
 

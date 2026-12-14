@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Host client of machsrv with public APIs only (task_get_special_port, mach_msg): sends one lookup request for argv[1] to its
- * bootstrap port and prints reply_id, descriptor, error. With argv[2] "echo" it then sends a message to the port it got. */
+/* Host client of machsrv, public APIs only: looks up argv[1] through its bootstrap port, prints reply_id, descriptor and error;
+ * "echo" as argv[2] then messages the port it got. REPS=n repeats the lookup. */
 #include <mach/mach.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static unsigned *key(unsigned *p, const char *k) { size_t n = strlen(k) + 1; memset(p, 0, (n + 3) & ~3u); memcpy(p, k, n); return p + ((n + 3) >> 2); }
@@ -13,6 +14,8 @@ int main(int argc, char **argv)
 	if (argc < 2 || task_get_special_port(mach_task_self(), TASK_BOOTSTRAP_PORT, &bs)) return 2;
 	mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &rp);
 	static union { mach_msg_header_t h; unsigned w[512]; } m;
+	for (int rep = 0, reps = getenv("REPS") ? atoi(getenv("REPS")) : 1; rep < reps; rep++) {
+	memset(&m, 0, sizeof m);
 	unsigned *p = m.w + 6, *len;
 	*p++ = 1; *p++ = 0; *p++ = 0; *p++ = 19u << 16; /* one null-port descriptor, as the observed client sends */
 	*p++ = 0x40585043; *p++ = 5; *p++ = 0xf000; len = p++; *p++ = 2;
@@ -40,6 +43,7 @@ int main(int argc, char **argv)
 			kr = mach_msg(&e2.h, MACH_SEND_MSG | MACH_RCV_MSG | MACH_RCV_TIMEOUT, 28, sizeof e2, rp, 3000, 0);
 			printf("echo_kr=%x\necho_id=%d\necho_payload=%x\n", kr, e2.h.msgh_id, e2.v);
 		}
+	}
 	}
 	return 0;
 }

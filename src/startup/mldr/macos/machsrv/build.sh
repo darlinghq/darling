@@ -4,6 +4,6 @@
 set -euo pipefail
 SRC="$1"; OUT="$2"
 mkdir -p "$OUT"
-for c in xpc_lookup machsrv; do
+for c in xpc_lookup machsrv proxy; do
 	clang -arch arm64 -O1 -Wall -Werror -c "$SRC/$c.c" -o "$OUT/$c.o"
 done

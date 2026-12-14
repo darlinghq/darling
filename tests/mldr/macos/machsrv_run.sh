@@ -12,7 +12,7 @@ bound() { perl -e 'alarm 30; exec @ARGV' -- "$@"; }
 fail=0; check() { echo "FAIL: $*"; fail=1; }
 
 build_echo() { # SRC_DIR NAME: echo_service from that source into $OUT/NAME
-	clang -arch arm64 -O1 -Wall -Werror -I"$1" "$1/test/echo_service.c" "$1/machsrv.c" "$1/xpc_lookup.c" -o "$OUT/$2" || return 99
+	clang -arch arm64 -O1 -Wall -Werror -I"$1" "$1/test/echo_service.c" "$1/machsrv.c" "$1/xpc_lookup.c" "$1/proxy.c" -o "$OUT/$2" || return 99
 }
 clang -arch arm64 -O1 -Wall -Werror -Wno-deprecated-declarations "$HERE/host_lookup.c" -o "$OUT/host_lookup"
 clang -arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -Wall -Werror -nostdlib -Wl,-e,_main -lSystem "$PROBES/e2_hostile.c" -o "$OUT/e2_hostile"
@@ -41,6 +41,27 @@ grep -qx "final_kr=0x0000000000000000" "$OUT/hos.out" && grep -qx "warmup_kr=0x0
 echo "  ok: private name answered (reply id 0x20000000, echo works), unknown name error 1102, 5 hostile lookups refused, server kept serving"
 no_strays
 
+echo "== machsrv: allowlist proxy to the real launchd"
+export ECHO_ALLOWLIST="$SRC/allowlist.txt"
+NC=com.apple.system.notification_center LG=com.apple.system.logger
+clang -arch arm64 -O1 -Wall -Werror "$PROBES/e2_hostclient.c" -o "$OUT/e2_hostclient"
+for n in $NC $LG; do # precondition: the real launchd knows both names (this process's own bootstrap port is the real one)
+	bound "$OUT/e2_hostclient" "$n" > "$OUT/direct.out" 2> /dev/null; grep -qx "$n kr=0" "$OUT/direct.out" || { echo "FAIL: real launchd does not know $n here"; exit 7; }
+done
+serve prx echo_service "$OUT/host_lookup" $NC
+grep -qx "port_nonzero=1" "$OUT/prx.out" || check "allowed host name not proxied: $(tr '\n' ' ' < "$OUT/prx.out")"
+serve ref echo_service "$OUT/host_lookup" $LG
+grep -qx "error=1102" "$OUT/ref.out" || check "name outside the allowlist was forwarded: $(tr '\n' ' ' < "$OUT/ref.out")"
+serve pad echo_service "$OUT/host_lookup" "$NC@x"
+grep -qx "error=1102" "$OUT/pad.out" || check "NUL-padded allowed name was forwarded: $(tr '\n' ' ' < "$OUT/pad.out")"
+long="$(perl -e 'print "a" x 255')"
+serve lng echo_service "$OUT/host_lookup" "$long"
+grep -qx "error=1102" "$OUT/lng.out" || check "255-byte name was not refused: $(tr '\n' ' ' < "$OUT/lng.out")"
+REPS=2 serve rel echo_service "$OUT/host_lookup" $NC
+[ "$(grep -c '^proxy refs=0$' "$OUT/rel.log")" = 2 ] || check "a proxied right was not released after each reply: $(grep 'proxy refs' "$OUT/rel.log" | tr '\n' ' ')"
+echo "  ok: notification_center proxied, logger refused, NUL-padded and 255-byte names refused"
+no_strays
+
 probe() { # NAME FILE SED CHECK_FN: the scratch build must fail CHECK_FN
 	local d="$OUT/mut_$1"; rm -rf "$d"; cp -R "$SRC" "$d"
 	sed -i '' -e "$3" "$d/$2"
@@ -52,8 +73,14 @@ probe() { # NAME FILE SED CHECK_FN: the scratch build must fail CHECK_FN
 }
 unknown_ok() { serve "$2" "$1" "$OUT/host_lookup" no.such.service; grep -qx "error=1102" "$OUT/$2.out"; }
 good_ok() { serve "$2" "$1" "$OUT/host_lookup" darling.test.echo; grep -qx "reply_id=20000000" "$OUT/$2.out"; }
+proxied_ok() { serve "$2" "$1" "$OUT/host_lookup" $NC; grep -qx "port_nonzero=1" "$OUT/$2.out"; }
+refused_ok() { serve "$2" "$1" "$OUT/host_lookup" $LG; grep -qx "error=1102" "$OUT/$2.out"; }
+leak_ok() { REPS=2 serve "$2" "$1" "$OUT/host_lookup" $NC; [ "$(grep -c '^proxy refs=0$' "$OUT/$2.log")" = 2 ]; }
 echo "== deletion and mutation probes (each must be caught)"
 probe noerror machsrv.c 's/xl_reply_error(reply, sizeof reply, rp, MACHSRV_BAD_NAME, getpid())/0/' unknown_ok
 probe rcvsize machsrv.c 's/MACH_RCV_TIMEOUT, 0, sizeof m, s->set/MACH_RCV_TIMEOUT, 0, 64, s->set/' good_ok
+probe leak machsrv.c 's/mach_port_deallocate(mach_task_self(), proxied);/;/' leak_ok
+probe emptyallow proxy.c 's/if (!strcmp(s->allow\[i\], name)) found = 1;/;/' proxied_ok
+probe defaultallow proxy.c 's/if (!found) return MACH_PORT_NULL;/if (found) return MACH_PORT_NULL;/' refused_ok
 no_strays
 [ "$fail" = 0 ] && echo "machsrv_run OK"
