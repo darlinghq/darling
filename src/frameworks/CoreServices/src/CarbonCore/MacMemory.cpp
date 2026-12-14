@@ -135,24 +135,36 @@ static inline void leafMove(const void* src, void* dst, size_t count)
 }
 #endif
 
-BLOCKMOVE_LEAF void BlockMove(const void* src, void* dst, size_t count)
+BLOCKMOVE_LEAF // QUIRK: a byteCount that is negative as a Size (high bit set) copies nothing, like 0, and MemError stays noErr.
+// Not documented (the book says only that 0 does nothing). Evidence: black-box observation on macOS 10.14.4 (i386, tier 2),
+// BlockMove(src, dst, -1) and (-2147483647) left the destination alone; a 68k list definition of a third-party program
+// computes the length of an empty cell as 0 - 1 and passes it, and works.
+// Test: tests/src/memory_manager_blockmove_negative.c
+static void moveBlock(const void* src, void* dst, size_t count)
 {
-	leafMove(src, dst, count);
+	if (count <= (size_t) (SIZE_MAX >> 1))
+		memmove(dst, src, count);
+	setMemErr(noErr);
 }
 
-BLOCKMOVE_LEAF void BlockMoveData(const void* src, void* dst, size_t count)
+void BlockMove(const void* src, void* dst, size_t count)
 {
-	leafMove(src, dst, count);
+	moveBlock(src, dst, count);
 }
 
-BLOCKMOVE_LEAF void BlockMoveUncached(const void* src, void* dst, size_t count)
+void BlockMoveData(const void* src, void* dst, size_t count)
 {
-	leafMove(src, dst, count);
+	moveBlock(src, dst, count);
 }
 
-BLOCKMOVE_LEAF void BlockMoveDataUncached(const void* src, void* dst, size_t count)
+void BlockMoveUncached(const void* src, void* dst, size_t count)
 {
-	leafMove(src, dst, count);
+	moveBlock(src, dst, count);
+}
+
+void BlockMoveDataUncached(const void* src, void* dst, size_t count)
+{
+	moveBlock(src, dst, count);
 }
 
 void BlockZero(void* dst, size_t count)
