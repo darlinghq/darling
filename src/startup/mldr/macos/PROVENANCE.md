@@ -222,6 +222,7 @@ convention (`svc #0x80`, trap number negated in x16, result in x0) is a fact, ob
 | option bit `0x200000000` (kernel-object destination) | recalled | `e1_traps`: MIG reply id 3509 from the task port |
 | option bit `0x1000000000` (vector form) | recalled, NOT confirmed: killed with our arguments (`killed v 137`) | not shipped in our header |
 | header fields repeated in registers x2 to x5 and descriptor count and receive name in x5 | found by trial | `e1_traps` `recv_id`, `recv_payload` |
+| bootstrap lookup request id `0x400000cf`, reply id `0x20000000`, XPC tags and magic | observed: bytes sent by a public-API client to a port we served (`capture.c`), and launchd's reply | `tests/mldr/macos/machsrv_unit.sh` fixture (228 captured bytes); its limits (names over 4096 bytes refused) are our own choice, not observed |
 | MIG ids 3409 and 3410 (`task_get_special_port`, `task_set_special_port`) | recalled from the public task MIG order | `e1_traps` reply id 3509; `-304` for bad arguments |
 
 ## Guest dynamic linker probe (retired: `tests/mldr/macos/probes/dyld/probe.sh`)
