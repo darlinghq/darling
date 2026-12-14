@@ -124,8 +124,58 @@ static int32_t mock_set_theme_window_background(void *window, int16_t brush, uns
 	return appearance.status;
 }
 
+/* One routine of each shape that needs no region or callback: narrow signed and Boolean parameters with a Boolean result (IsThemeInColor), an
+   out pointer the function writes (GetThemeMenuBarHeight) and a pointer to a record with a Boolean (DrawThemeFocusRect). Each notes what the
+   mirror and the engine lock had done by the time it ran. */
+static struct {
+	int16_t depth, top, left, bottom, right;
+	unsigned char color, focus;
+	unsigned calls, before, after;
+	int before_at_call, after_at_call;
+} shapes;
+
+static void note_call(void)
+{
+	shapes.calls++;
+	shapes.before_at_call = (int)shapes.before;
+	shapes.after_at_call = (int)shapes.after;
+	run_lock_probe();
+}
+
+static unsigned char mock_is_theme_in_color(int16_t depth, unsigned char color)
+{
+	note_call();
+	shapes.depth = depth;
+	shapes.color = color;
+	return depth < 0 && color;  /* true only when the narrow parameter was sign-extended */
+}
+
+static int32_t mock_get_theme_menu_bar_height(void *out)
+{
+	note_call();
+	classic_put16(out, 22);
+	return 0;
+}
+
+static int32_t mock_draw_theme_focus_rect(const void *rect, unsigned char focus)
+{
+	const uint8_t *r = rect;
+
+	note_call();
+	shapes.top = (int16_t)classic_get16(r), shapes.left = (int16_t)classic_get16(r + 2);
+	shapes.bottom = (int16_t)classic_get16(r + 4), shapes.right = (int16_t)classic_get16(r + 6);
+	shapes.focus = focus;
+	return -30560;
+}
+
 void (*classic_glue_import(const char *name))(void)
 {
+	if (strcmp(name, "IsThemeInColor") == 0)
+		return (void (*)(void))mock_is_theme_in_color;
+	if (strcmp(name, "GetThemeMenuBarHeight") == 0)
+		return (void (*)(void))mock_get_theme_menu_bar_height;
+	if (strcmp(name, "DrawThemeFocusRect") == 0)
+		return (void (*)(void))mock_draw_theme_focus_rect;
 	if (strcmp(name, "RegisterAppearanceClient") == 0)
 		return (void (*)(void))mock_register_appearance_client;
 	if (strcmp(name, "SetThemeWindowBackground") == 0)
@@ -1028,6 +1078,83 @@ static void check_appearance_imports(enum classic_model model, const char *label
 	appearance.status = 0;
 }
 
+static void count_before(void) { shapes.before++; }
+static void count_after(void) { shapes.after++; }
+
+/* the three shapes of AppearanceLib import (GUESS C125) from a 68k caller that pushes each as the printed Pascal declaration says */
+static void check_appearance_shapes(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[200];
+
+	memset(&shapes, 0, sizeof shapes);
+	if (import_setup(&s, model, label)) {
+		uint32_t at = APP(&s);
+
+		s.l.mirror.screen_before = count_before;
+		s.l.mirror.screen_after = count_after;
+		memset(&lock_probe, 0, sizeof lock_probe);
+		lock_probe.armed = 1;
+		PUT(&s, CB_B(&s), 0x7800, 0x302F, 0x0004, 0x5240, 0x3F40, 0x0006, 0x4E75);
+		/* IsThemeInColor(-8, true): Boolean result (a word, the byte in its high half), SInt16, Boolean (MOVE.B over a stale A5A5) */
+		EMIT(&s, at, 0x280F, 0x4267, 0x3F3C, 0xFFF8, 0x3F3C, 0xA5A5, 0x548F, 0x1F3C, 1, 0x4EB9, HI(app_stub(&s, "IsThemeInColor")),
+			LO(app_stub(&s, "IsThemeInColor")), 0x2A0F, 0x361F);
+		put_tail(&s, at);
+		snprintf(what, sizeof what, "%s: IsThemeInColor gets the SInt16 sign-extended and the Boolean from the high byte", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0 && shapes.calls == 1 && shapes.depth == -8 && shapes.color == 1);
+		snprintf(what, sizeof what, "%s: its Boolean result goes in the high byte of the 2-byte result space, 2 bytes of the frame popped by the callee", label);
+		CHECK(what, (rd32(&s, OUT(&s)) & 0xFFFFu) == 0x0100u && rd32(&s, OUT(&s) + 8) == rd32(&s, OUT(&s) + 4) - 2);
+	}
+	teardown(&s);
+
+	memset(&shapes, 0, sizeof shapes);
+	if (import_setup(&s, model, label)) {
+		const uint32_t cell = OUT(&s) + 0x200;
+		uint32_t at = APP(&s);
+
+		s.l.mirror.screen_before = count_before;
+		s.l.mirror.screen_after = count_after;
+		memset(&lock_probe, 0, sizeof lock_probe);
+		lock_probe.armed = 1;
+		PUT(&s, CB_B(&s), 0x7800, 0x302F, 0x0004, 0x5240, 0x3F40, 0x0006, 0x4E75);
+		wr32(&s, cell, 0xFFFFFFFFu);
+		/* GetThemeMenuBarHeight(&h) */
+		EMIT(&s, at, 0x280F, 0x42A7, 0x2F3C, HI(cell), LO(cell), 0x4EB9, HI(app_stub(&s, "GetThemeMenuBarHeight")),
+			LO(app_stub(&s, "GetThemeMenuBarHeight")), 0x2A0F, 0x261F);
+		put_tail(&s, at);
+		snprintf(what, sizeof what, "%s: GetThemeMenuBarHeight writes the SInt16 the program's pointer names, and not the next two bytes", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0 && shapes.calls == 1 && rd32(&s, cell) == 0x0016FFFFu && rd32(&s, OUT(&s)) == 0);
+		snprintf(what, sizeof what, "%s: Darling's function ran between the mirror's two syncs and outside the engine", label);
+		CHECK(what, shapes.before_at_call == 1 && shapes.after_at_call == 0 && shapes.before == 1 && shapes.after == 1
+			&& lock_probe.finished == 1);
+	}
+	teardown(&s);
+
+	memset(&shapes, 0, sizeof shapes);
+	if (import_setup(&s, model, label)) {
+		const uint32_t rect = OUT(&s) + 0x210;
+		uint32_t at = APP(&s);
+
+		s.l.mirror.screen_before = count_before;
+		s.l.mirror.screen_after = count_after;
+		memset(&lock_probe, 0, sizeof lock_probe);
+		lock_probe.armed = 1;
+		PUT(&s, CB_B(&s), 0x7800, 0x302F, 0x0004, 0x5240, 0x3F40, 0x0006, 0x4E75);
+		/* DrawThemeFocusRect(&r, true): an error of Darling's reaches the program, the pointer is read in place */
+		wr32(&s, rect, 0x00010002u);
+		wr32(&s, rect + 4, 0x00030004u);
+		EMIT(&s, at, 0x280F, 0x42A7, 0x2F3C, HI(rect), LO(rect), 0x3F3C, 0xA5A5, 0x548F, 0x1F3C, 1, 0x4EB9, HI(app_stub(&s, "DrawThemeFocusRect")),
+			LO(app_stub(&s, "DrawThemeFocusRect")), 0x2A0F, 0x261F);
+		put_tail(&s, at);
+		snprintf(what, sizeof what, "%s: DrawThemeFocusRect reads the rectangle in place and the Boolean, and its error reaches the program whole", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && shapes.calls == 1 && shapes.top == 1 && shapes.left == 2 && shapes.bottom == 3
+			&& shapes.right == 4 && shapes.focus == 1 && rd32(&s, OUT(&s)) == 0xFFFF88A0u && rd32(&s, OUT(&s) + 8) == rd32(&s, OUT(&s) + 4) - 4);
+		snprintf(what, sizeof what, "%s: the call was between its own pair of syncs and outside the engine", label);
+		CHECK(what, shapes.before == 1 && shapes.after == 1 && shapes.before_at_call == 1 && shapes.after_at_call == 0 && lock_probe.finished == 1);
+	}
+	teardown(&s);
+}
+
 static void check_mm_imports(enum classic_model model, const char *label)
 {
 	static struct sc s;
@@ -1169,6 +1296,8 @@ int main(void)
 	check_new_gestalt_import(CLASSIC_MODEL_68030, "68030");
 	check_appearance_imports(CLASSIC_MODEL_68000, "68000");
 	check_appearance_imports(CLASSIC_MODEL_68030, "68030");
+	check_appearance_shapes(CLASSIC_MODEL_68000, "68000");
+	check_appearance_shapes(CLASSIC_MODEL_68030, "68030");
 	check_mm_imports(CLASSIC_MODEL_68000, "68000");
 	check_mm_imports(CLASSIC_MODEL_68030, "68030");
 	check_cfm_dispatch(CLASSIC_MODEL_68000, "68000");
