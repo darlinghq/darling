@@ -188,6 +188,16 @@ MUTATIONS = [
      [in_rseg1(container.index(b"RegisterAppearanceClient"), b"X")], "imported symbols"),
     ("second AppearanceLib symbol renamed",
      [in_rseg1(container.index(b"SetThemeWindowBackground"), b"X")], "imported symbols"),
+    ("relocation: the last AppearanceLib import dropped",
+     [in_rseg1(reloc_at(13), b"\x80\x03")], "relocated words differ"),
+    ("relocation: the fifth and sixth AppearanceLib imports swapped",
+     [in_rseg1(reloc_at(11), b"\x60\x05\x60\x04")], "relocated words differ"),
+    ("third AppearanceLib symbol renamed",
+     [in_rseg1(container.index(b"GetThemeMenuBarHeight"), b"X")], "imported symbols"),
+    ("fourth AppearanceLib symbol renamed",
+     [in_rseg1(container.index(b"IsThemeInColor"), b"X")], "imported symbols"),
+    ("fifth AppearanceLib symbol renamed",
+     [in_rseg1(container.index(b"DrawThemeFocusRect"), b"X")], "imported symbols"),
     ("AppearanceLib renamed",
      [in_rseg1(container.index(b"AppearanceLib"), b"X")], "imported libraries"),
     ("library count wrong",
@@ -271,6 +281,9 @@ expect_rt("the import not relocated", [(reloc_at(2), b"\x80\x03")], "FAIL: impor
 expect_rt("the second import not relocated", [(reloc_at(3), b"\x80\x03")], "FAIL: imported pointer NewGestalt")
 expect_rt("the third import not relocated", [(reloc_at(9), b"\x80\x03")], "FAIL: imported pointer RegisterAppearanceClient")
 expect_rt("the fourth import not relocated", [(reloc_at(10), b"\x80\x03")], "FAIL: imported pointer SetThemeWindowBackground")
+expect_rt("the fifth import not relocated", [(reloc_at(11), b"\x80\x03")], "FAIL: imported pointer GetThemeMenuBarHeight")
+expect_rt("the sixth import not relocated", [(reloc_at(12), b"\x80\x03")], "FAIL: imported pointer IsThemeInColor")
+expect_rt("the seventh import not relocated", [(reloc_at(13), b"\x80\x03")], "FAIL: imported pointer DrawThemeFocusRect")
 expect_rt("the descriptor relocated by the code base", [(reloc_at(5), b"\x40\x00")], "FAIL: descriptor procDescriptor")
 expect_rt("the second descriptor relocated by the code base", [(reloc_at(7), b"\x40\x00")], "FAIL: selector function descriptor")
 expect_rt("the descriptor's position skip is 8 bytes short", [(reloc_at(4), b"\x80\x0b")], "FAIL: descriptor procDescriptor")

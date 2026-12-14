@@ -132,6 +132,7 @@ struct OpaqueControlRef
 	ControlFontStyleRec fontStyle;
 	bool hasFontStyle;
 	SInt16 popupTitleWidth;
+	SInt16 popupTitleJust;  // 0 or -2 left, 1 centered, -1 right
 	// root views: the control that has the keyboard focus and the part of it that has it
 	struct OpaqueControlRef* focusControl;
 	ControlPartCode focusPart;
@@ -2279,6 +2280,21 @@ static void drawButtonLike(ControlRef c, CGContextRef ctx)
 	HIThemeButtonDrawInfo info;
 	HIRect label = bounds;
 	bool dim = !c->enabled;
+	// A pop-up control with a title and a title width draws the title as a label at the left (Macintosh Toolbox Essentials, pop-up
+	// menu control; Control Manager, CreatePopupButtonControl) and the box, in the rest of the width, shows the current item
+	HIRect titleRect = CGRectZero;
+	bool titled = c->cls == kClassPopupButton && c->menu && c->title && CFStringGetLength(c->title) > 0 && c->popupTitleWidth > 0;
+	int titleJust = c->popupTitleJust == 1 ? 0 : (c->popupTitleJust == -1 ? 1 : -1);
+
+	if (titled)
+	{
+		CGFloat width = c->popupTitleWidth < bounds.size.width ? c->popupTitleWidth : bounds.size.width;
+
+		titleRect = CGRectMake(bounds.origin.x, bounds.origin.y, width, bounds.size.height);
+		bounds.origin.x += width;
+		bounds.size.width -= width;
+		label = bounds;
+	}
 
 	memset(&info, 0, sizeof(info));
 	info.version = 0;
@@ -2324,8 +2340,10 @@ static void drawButtonLike(ControlRef c, CGContextRef ctx)
 	if (monochromeOf(c) && _HIThemeDrawMonochromeButton(&bounds, &info, ctx, &label) == noErr)
 	{
 		// The title in black (white in a pressed push button), dimmed with the whole control when it is inactive or disabled
-		CFStringRef title = c->title, text = NULL;
+		CFStringRef title = titled ? NULL : c->title, text = NULL;
 
+		if (titled)
+			drawStringIn(ctx, c->title, titleRect, titleJust, c, 0, true);
 		if (c->cls == kClassPopupButton && !title && c->menu && c->value > 0 && c->value <= (SInt32) CountMenuItems(c->menu))
 		{
 			CopyMenuItemTextAsCFString(c->menu, (MenuItemIndex) c->value, &text);
@@ -2335,22 +2353,25 @@ static void drawButtonLike(ControlRef c, CGContextRef ctx)
 		if (text)
 			CFRelease(text);
 		if (!c->enabled || hiliteInactive(c) || hiliteDisabled(c))
-			_HIThemeDimMonochrome(ctx, &bounds);
+		{
+			CGRect whole = localRect(c);
+
+			_HIThemeDimMonochrome(ctx, &whole);
+		}
 		return;
 	}
 	HIThemeDrawButton(&bounds, &info, ctx, kHIThemeOrientationNormal, &label);
 
 	if (c->cls == kClassCheckBox || c->cls == kClassRadioButton || c->cls == kClassPushButton || c->cls == kClassPopupButton)
 	{
-		CFStringRef title = c->title;
+		CFStringRef title = titled ? NULL : c->title;
+
+		if (titled)
+			drawString(ctx, c->title, titleRect, titleJust, c, dim);
 
 		if (c->cls == kClassPopupButton && c->menu)
 		{
 			// The title of a pop-up button is its current item
-			static __thread CFStringRef item;
-
-			(void) item;
-			title = c->title;
 			if (!title && c->value > 0 && c->value <= (SInt32) CountMenuItems(c->menu))
 			{
 				CFStringRef text = NULL;
@@ -3967,6 +3988,7 @@ static OSStatus createPopupButton(WindowRef window, const Rect* boundsRect, CFSt
 	c->min = 0;
 	c->max = c->menu ? CountMenuItems(c->menu) : 0;
 	c->popupTitleWidth = titleWidth;
+	c->popupTitleJust = titleJustification;
 	return finishControl(window, c, boundsRect, outControl);
 }
 
@@ -4075,7 +4097,7 @@ static ControlRef newPopupControl(WindowRef owningWindow, const Rect* boundsRect
 		if (menu)
 			InsertMenu(menu, kInsertHierarchicalMenu);
 	}
-	if (createPopupButton(owningWindow, boundsRect, title, menuID, (procID & kControlPopupVariableWidthVariant) != 0, titleWidth, 0, (UInt8) titleStyle, &c) != noErr || !c)
+	if (createPopupButton(owningWindow, boundsRect, title, menuID, (procID & kControlPopupVariableWidthVariant) != 0, titleWidth, (SInt8) (titleStyle & 0xFF), (UInt8) (titleStyle >> 8), &c) != noErr || !c)
 		return NULL;
 	c->refCon = controlReference;
 	if (!initiallyVisible)

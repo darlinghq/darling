@@ -46,31 +46,34 @@ set(CLASSIC_GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/gen)
 set(CLASSIC_GEN_HEADERS ${CLASSIC_GEN_DIR}/classic_traps.h ${CLASSIC_GEN_DIR}/classic_lowmem.h
 	${CLASSIC_GEN_DIR}/classic_layouts.h ${CLASSIC_GEN_DIR}/classic_procinfo.h)
 set(CLASSIC_CFM68K_MARSHAL_HEADER ${CLASSIC_GEN_DIR}/classic_cfm68k_marshal.h)
+# The AppearanceLib imports, declared in-tree (Multiversal's schema): a second --defs, generated into their own header
+set(CLASSIC_IMPORT_DEFS ${CLASSIC_ROOT}/tools/classic-gen/appearance-101.yaml)
+set(CLASSIC_APPEARANCE_IMPORTS_HEADER ${CLASSIC_GEN_DIR}/classic_appearance_imports.h)
 file(GLOB CLASSIC_DEFS_FILES ${CLASSIC_DEFS}/*.yaml)
 set(CLASSIC_GEN_TOOL ${CLASSIC_ROOT}/tools/classic-gen/gen.py ${CLASSIC_ROOT}/tools/classic-gen/layout.py
 	${CLASSIC_ROOT}/tools/classic-gen/glue.py ${CLASSIC_ROOT}/tools/classic-gen/cfm68k.py)
 # The Darling headers that declare the functions the glue calls, for the ppc check of the glue (see below).
 set(CLASSIC_DARLING_HEADERS CarbonCore/MacMemory.h CarbonCore/Resources.h CarbonCore/Files.h
-	CarbonSound/Sound.h HIToolbox/Events.h QD/QD.h classic_gestalt.h
+	CarbonSound/Sound.h HIToolbox/Events.h HIToolbox/Appearance.h HIToolbox/HITheme.h QD/QD.h classic_gestalt.h
 	classic_mem.h classic_events.h classic_grafport.h
 	CarbonCore/ToolUtils.h CarbonCore/FixMath.h CarbonCore/TextUtils.h HIServices/Icons.h HIServices/Processes.h HIToolbox/Menus.h HIToolbox/MacWindows.h HIToolbox/TextEdit.h HIToolbox/Dialogs.h HIToolbox/Controls.h HIToolbox/Help.h classic_init.h classic_menus.h classic_scrap.h classic_qdprocs.h classic_stdfile.h classic_print.h classic_files.h classic_adb.h classic_vbl.h classic_sound.h classic_pack6.h CarbonCore/StringCompare.h classic_windows.h AE/AE.h CarbonCore/Aliases.h CarbonCore/Folders.h HIToolbox/Drag.h HIToolbox/Lists.h CommonPanels/ColorPicker.h classic_time.h classic_tmgr.h classic_notify.h)  # the functions the glue calls that the classic layer itself serves
 set(CLASSIC_CHECK_HEADER_ARGS "")
 foreach(h IN LISTS CLASSIC_DARLING_HEADERS)
 	list(APPEND CLASSIC_CHECK_HEADER_ARGS --check-header ${h})
 endforeach()
-add_custom_command(OUTPUT ${CLASSIC_GEN_HEADERS} ${CLASSIC_CFM68K_MARSHAL_HEADER} ${CLASSIC_GEN_DIR}/GUESS.tsv
+add_custom_command(OUTPUT ${CLASSIC_GEN_HEADERS} ${CLASSIC_CFM68K_MARSHAL_HEADER} ${CLASSIC_APPEARANCE_IMPORTS_HEADER} ${CLASSIC_GEN_DIR}/GUESS.tsv
 		${CLASSIC_GEN_DIR}/classic_glue_gen.c ${CLASSIC_GEN_DIR}/classic_glue_check.c ${CLASSIC_GEN_DIR}/classic_glue_mocks.c
-	COMMAND ${Python3_EXECUTABLE} -I ${CLASSIC_ROOT}/tools/classic-gen/gen.py --defs ${CLASSIC_DEFS}
+	COMMAND ${Python3_EXECUTABLE} -I ${CLASSIC_ROOT}/tools/classic-gen/gen.py --defs ${CLASSIC_DEFS} --defs ${CLASSIC_IMPORT_DEFS}
 		--out ${CLASSIC_GEN_DIR} --mapping ${CMAKE_CURRENT_SOURCE_DIR}/trap-status.tsv
 		--glue ${CLASSIC_GEN_DIR}/classic_glue_gen.c --check ${CLASSIC_GEN_DIR}/classic_glue_check.c
 		--mocks ${CLASSIC_GEN_DIR}/classic_glue_mocks.c ${CLASSIC_CHECK_HEADER_ARGS}
 	DEPENDS ${CLASSIC_GEN_TOOL}
-		${CMAKE_CURRENT_SOURCE_DIR}/trap-status.tsv ${CLASSIC_DEFS_FILES}
+		${CMAKE_CURRENT_SOURCE_DIR}/trap-status.tsv ${CLASSIC_DEFS_FILES} ${CLASSIC_IMPORT_DEFS}
 	COMMENT "classic-gen: trap and low-memory tables"
 	VERBATIM)
-add_custom_target(classic_gen_tables DEPENDS ${CLASSIC_GEN_HEADERS} ${CLASSIC_CFM68K_MARSHAL_HEADER} ${CLASSIC_GEN_DIR}/GUESS.tsv
+add_custom_target(classic_gen_tables DEPENDS ${CLASSIC_GEN_HEADERS} ${CLASSIC_CFM68K_MARSHAL_HEADER} ${CLASSIC_APPEARANCE_IMPORTS_HEADER} ${CLASSIC_GEN_DIR}/GUESS.tsv
 	${CLASSIC_GEN_DIR}/classic_glue_gen.c ${CLASSIC_GEN_DIR}/classic_glue_check.c ${CLASSIC_GEN_DIR}/classic_glue_mocks.c)
-set_source_files_properties(${CLASSIC_GEN_HEADERS} ${CLASSIC_GEN_DIR}/classic_glue_gen.c ${CLASSIC_GEN_DIR}/classic_glue_mocks.c ${CLASSIC_CFM68K_MARSHAL_HEADER} PROPERTIES GENERATED TRUE)
+set_source_files_properties(${CLASSIC_GEN_HEADERS} ${CLASSIC_GEN_DIR}/classic_glue_gen.c ${CLASSIC_GEN_DIR}/classic_glue_mocks.c ${CLASSIC_CFM68K_MARSHAL_HEADER} ${CLASSIC_APPEARANCE_IMPORTS_HEADER} PROPERTIES GENERATED TRUE)
 
 add_library(classic_cfm68k_marshal INTERFACE)
 add_dependencies(classic_cfm68k_marshal classic_gen_tables)
@@ -148,12 +151,6 @@ add_executable(test_classic_strings ${CLASSIC_TESTS}/check_strings.c)
 target_include_directories(test_classic_strings PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_strings PRIVATE classic_glue)
 add_test(NAME classic_strings COMMAND test_classic_strings)
-# The same test against the front built as it will be when task A1 serves Appearance (CLASSIC_APPEARANCE_SERVED).
-add_executable(test_classic_gestalt_a1 ${CLASSIC_TESTS}/check_gestalt.c classic_gestalt.c classic_callback.c)
-target_include_directories(test_classic_gestalt_a1 PRIVATE ${CLASSIC_TESTS} ${CMAKE_CURRENT_SOURCE_DIR})
-target_compile_definitions(test_classic_gestalt_a1 PRIVATE CLASSIC_APPEARANCE_SERVED=1)
-target_compile_options(test_classic_gestalt_a1 PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
-add_test(NAME classic_gestalt_a1 COMMAND test_classic_gestalt_a1)
 
 # The same generator over the lines of trap-status.tsv that serve the classic Event Manager (plan task T7) and Delay (plan task
 # T5c, which shares the Ticks offset), copied unchanged, so that its tests link only the mocks of these and not those of every other trap.
@@ -345,10 +342,12 @@ else()
 endif()
 
 # The host adapter that prepares a CFM-68K container over a classic image (plan task C3).
+# classic_mm.c includes the generated AppearanceLib imports: their thunk pools and cg_ptr are classic_glue's, and the late-bound wrappers
+# find Darling's functions through classic_glue_import, which the program or test that links this library defines
 add_library(classic_cfm68k_load STATIC classic_cfm68k_load.c classic_mm.c)
-target_include_directories(classic_cfm68k_load PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CLASSIC_CFM_DIR})
+target_include_directories(classic_cfm68k_load PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CLASSIC_CFM_DIR} ${CLASSIC_GEN_DIR})
 target_compile_options(classic_cfm68k_load PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
-target_link_libraries(classic_cfm68k_load PUBLIC classic_image ${CLASSIC_CFM_LIB})
+target_link_libraries(classic_cfm68k_load PUBLIC classic_image classic_glue ${CLASSIC_CFM_LIB})
 add_dependencies(classic_cfm68k_load classic_gen_tables)
 
 add_library(classic_launch STATIC classic_launch.c classic_carbon_host.c classic_screen.c)
@@ -365,10 +364,18 @@ add_test(NAME classic_launch COMMAND test_classic_launch)
 
 # Mixed Mode on the classic image (plan task C6): the RoutineDescriptor parser shared with the PowerPC side and the resolver of a UPP
 add_executable(test_classic_mm ${CLASSIC_TESTS}/check_mm.c classic_mm.c)
+add_dependencies(test_classic_mm classic_gen_tables)
 target_compile_options(test_classic_mm PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
-target_include_directories(test_classic_mm PRIVATE ${CLASSIC_TESTS} ${CLASSIC_CFM_DIR} ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(test_classic_mm PRIVATE ${CLASSIC_CFM_LIB})
+target_include_directories(test_classic_mm PRIVATE ${CLASSIC_TESTS} ${CLASSIC_CFM_DIR} ${CMAKE_CURRENT_SOURCE_DIR} ${CLASSIC_GEN_DIR})
+target_link_libraries(test_classic_mm PRIVATE classic_glue ${CLASSIC_CFM_LIB})
 add_test(NAME classic_mm COMMAND test_classic_mm)
+
+# The 30 imports of Appearance 1.0.1 against declarations written apart from the generator's input, the ten names of 1.1 absent, and SetControlFontStyle pinned
+add_executable(test_classic_appearance101 ${CLASSIC_TESTS}/check_appearance101.c)
+target_compile_options(test_classic_appearance101 PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_classic_appearance101 PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_appearance101 PRIVATE classic_cfm68k_load classic_image)
+add_test(NAME classic_appearance101 COMMAND test_classic_appearance101)
 
 # The Code Fragment Manager's API for 68k code (plan task C7) over the connection table of LaunchCFMApp, on a fake host and fake memory
 add_library(classic_cfm STATIC classic_cfm.c)

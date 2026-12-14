@@ -25,11 +25,15 @@
 // (a filter that is not a list of event types, a run loop mode, posting in front of the queue).
 
 #include <HIToolbox/CarbonEventsCore.h>
+#include <HIToolbox/Appearance.h>
 #include <CoreGraphics/CGEvent.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+// The RGBA of a text color (kThemeTextColor*), as HIThemeSetTextFill() sets it; paramErr for an index outside the enum
+OSStatus _HIThemeTextColorRGBA(ThemeTextColor inColor, CGFloat outRGBA[4]);
 
 typedef Boolean (*HIEventMatchProc)(EventRef event, void* info);
 

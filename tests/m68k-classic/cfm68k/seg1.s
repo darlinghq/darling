@@ -14,13 +14,14 @@ seg1_start:
 	.long 3				| number of transition vectors: main, callback, selector function
 	.long 0, 0, 0, 0, 0		| reserved
 
-| main, the fragment's main entry (CG20: through a vector). Checks twelve things and returns PASS_ALL in D0 when all hold.
+| main, the fragment's main entry (CG20: through a vector). Checks fifteen things and returns PASS_ALL in D0 when all hold.
 main:
 	.if main - seg1_start != SEG1_MAIN
 	.err
 	.endif
 	movea.l (a1),a5			| external entry
-	link a6,#-48			| -12 the caller's A5, -16 the window, -20 and -24 the Appearance results, -32 the window's Rect, -34 its title
+	link a6,#-52			| -12 the caller's A5, -16 the window, -20 and -24 the Appearance results, -32 the window's Rect, -34 its title,
+					| -38 the menu bar's height, -42 IsThemeInColor's result slot, -46 and -50 the results of the two other routines
 	move.l a5,-12(a6)
 
 	| 1. An A-line trap: FUNCTION BitXor(a, b: LONGINT): LONGINT, a Toolbox trap with a Pascal frame.
@@ -120,6 +121,38 @@ main:
 	movea.l -12(a6),a5
 	move.l (sp)+,-24(a6)
 
+	| 7. One routine of each other frame shape of Appearance 1.0.1, through the three more AppearanceLib imports (Pascal frames, A5 cleared across each
+	| call): OSStatus GetThemeMenuBarHeight(SInt16 *outHeight) with an out pointer, Boolean IsThemeInColor(SInt16 depth, Boolean isColorDevice) with a
+	| Boolean result (the high byte of a 2-byte result space) and a Boolean parameter after a word, and OSStatus DrawThemeFocusRect(const Rect *, Boolean)
+	| with a rectangle (the window's) and a Boolean.
+	clr.w -38(a6)
+	clr.l -(sp)
+	pea -38(a6)
+	movea.l G_IMPORT_MBH(a5),a1
+	move.l (a1)+,a0
+	suba.l a5,a5
+	jsr (a0)
+	movea.l -12(a6),a5
+	move.l (sp)+,-46(a6)
+	clr.w -(sp)
+	move.w #8,-(sp)			| the depth
+	move.b #1,-(sp)			| isColorDevice
+	movea.l G_IMPORT_ITIC(a5),a1
+	move.l (a1)+,a0
+	suba.l a5,a5
+	jsr (a0)
+	movea.l -12(a6),a5
+	move.w (sp)+,-42(a6)
+	clr.l -(sp)
+	pea -32(a6)			| the rectangle
+	move.b #1,-(sp)			| inHasFocus
+	movea.l G_IMPORT_FRECT(a5),a1
+	move.l (a1)+,a0
+	suba.l a5,a5
+	jsr (a0)
+	movea.l -12(a6),a5
+	move.l (sp)+,-50(a6)
+
 	moveq #0,d2
 	cmpi.l #XOR_RESULT,G_R_XOR(a5)
 	bne.s 1f
@@ -163,7 +196,18 @@ main:
 11:	tst.l -24(a6)			| SetThemeWindowBackground returned noErr
 	bne.s 12f
 	bset #11,d2
-12:	move.l d2,d0
+12:	tst.l -46(a6)			| GetThemeMenuBarHeight returned noErr and wrote a height
+	bne.s 13f
+	tst.w -38(a6)
+	beq.s 13f
+	bset #12,d2
+13:	tst.b -42(a6)			| IsThemeInColor(8, true) is true
+	beq.s 14f
+	bset #13,d2
+14:	tst.l -50(a6)			| DrawThemeFocusRect returned noErr
+	bne.s 15f
+	bset #14,d2
+15:	move.l d2,d0
 	unlk a6
 	rts
 

@@ -12,7 +12,7 @@ usage: gen_container.py OUTDIR      reads OUTDIR/segloader.bin, writes cfrg.bin,
            PEF header has 'peff', the secondary resource ID (1) and the rest
   rseg 1   a PEF container, RT chapter 8: section 0 code (the model %_segLoader, segloader.s), section 1 pattern
            initialized data (the A5 world: jump table, application vectors, imported pointer, routine descriptor),
-           section 2 loader (two imported libraries with two symbols each, the relocations of section 1, no exports)
+           section 2 loader (two imported libraries, two and five symbols, the relocations of section 1, no exports)
 
 The numbers come from cfm68k.inc through common/incparse.py. Where RT is silent, the choice is a GUESS row in README.md.
 """
@@ -35,9 +35,11 @@ RELOC_TVECTOR12 = 0x22 << 9
 RELOC_SM_BY_IMPORT = 0x30 << 9
 RELOC_INCR_POSITION = 0x8 << 12
 
-# The imported libraries in order, each with its symbols; import indexes 0 to 3: G_IMPORT_CUP, G_IMPORT_NG, G_IMPORT_REG, G_IMPORT_STWB
+# The imported libraries in order, each with its symbols; import indexes 0 to 6: G_IMPORT_CUP, G_IMPORT_NG, G_IMPORT_REG, G_IMPORT_STWB, G_IMPORT_MBH,
+# G_IMPORT_ITIC, G_IMPORT_FRECT (one routine of each frame shape of Appearance 1.0.1: an out pointer, a Boolean result, a rectangle and a Boolean)
 IMPORT_LIBRARIES = ((b"InterfaceLib", (b"CallUniversalProc", b"NewGestalt")),
-                    (b"AppearanceLib", (b"RegisterAppearanceClient", b"SetThemeWindowBackground")))
+                    (b"AppearanceLib", (b"RegisterAppearanceClient", b"SetThemeWindowBackground", b"GetThemeMenuBarHeight", b"IsThemeInColor",
+                                        b"DrawThemeFocusRect")))
 SYMBOL_CLASS_TVECT = 2  # RT Table 8-3: transition vector
 
 PEF_CODE, PEF_PATTERN_DATA, PEF_LOADER = 0, 2, 4  # RT Table 8-1
@@ -101,8 +103,8 @@ def a5_world():
 
 def relocations(imports=True):
     """The relocation blocks of the data section (RT Listing 8-6; relocAddress starts at 0, sectionC and sectionD at
-    sections 0 and 1). The code section needs none: it is position independent. Without imports the four RelocSmByImport blocks
-    are one RelocIncrPosition over the first eight bytes (the import slots stay zero) and the last two, with the skip to them, are left out."""
+    sections 0 and 1). The code section needs none: it is position independent. Without imports the RelocSmByImport blocks
+    are one RelocIncrPosition over the first eight bytes (the import slots stay zero) and the last five, with the skip to them, are left out."""
     first = A5_OFF + VEC_MAIN
     blocks = [
         RELOC_INCR_POSITION | (first - 1),              # to the vector table
@@ -116,15 +118,19 @@ def relocations(imports=True):
         RELOC_BY_SECT_D | (1 - 1),
         *([RELOC_INCR_POSITION | (8 - 1),               # over the second descriptor's last eight bytes to the AppearanceLib pointers
            RELOC_SM_BY_IMPORT | 2,                      # + import 2
-           RELOC_SM_BY_IMPORT | 3] if imports else []),  # + import 3
+           RELOC_SM_BY_IMPORT | 3,                      # + import 3
+           RELOC_SM_BY_IMPORT | 4,                      # the three after them: imports 4 to 6
+           RELOC_SM_BY_IMPORT | 5,
+           RELOC_SM_BY_IMPORT | 6] if imports else []),
     ]
     assert first + 5 * VEC_SIZE == A5_OFF + G_IMPORT_CUP and G_IMPORT_NG + 4 == RD_OFF and RD_OFF + RD_SIZE == RD_GN_OFF
     assert RD_GN_OFF + RD_SIZE == G_IMPORT_REG and G_IMPORT_REG + 4 == G_IMPORT_STWB
+    assert G_IMPORT_STWB + 4 == G_IMPORT_MBH and G_IMPORT_MBH + 4 == G_IMPORT_ITIC and G_IMPORT_ITIC + 4 == G_IMPORT_FRECT
     return b"".join(struct.pack(">H", b) for b in blocks), len(blocks)
 
 
 def loader_section(reloc_bytes, reloc_count, imports=True):
-    """RT Listing 8-3 to 8-5 and Figures 8-6 to 8-8: header, two libraries, four symbols, one relocation header for
+    """RT Listing 8-3 to 8-5 and Figures 8-6 to 8-8: header, two libraries, seven symbols, one relocation header for
     section 1, the relocation blocks, the strings, and a one-slot export hash table with no exports."""
     libraries = IMPORT_LIBRARIES if imports else ()
     nsyms = sum(len(syms) for _, syms in libraries)
@@ -151,7 +157,7 @@ def loader_section(reloc_bytes, reloc_count, imports=True):
                       1, A5_OFF + VEC_MAIN,   # main: a vector in section 1 (CG20)
                       1, A5_OFF + VEC_INIT,   # init: the install vector
                       -1, 0,                  # no term
-                      len(libraries), nsyms,  # two libraries, four imported symbols (none in the variant)
+                      len(libraries), nsyms,  # two libraries, seven imported symbols (none in the variant)
                       1, reloc_at,            # one relocation header, relocation instructions offset
                       strings_at, hash_at,
                       0,                      # hash table power: 1 slot

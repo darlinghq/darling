@@ -69,7 +69,7 @@ struct classic_mm_args {
 enum classic_mm_status classic_mm_collect_args(cfm_rd_read read, void *ctx, uint32_t sp, uint32_t proc_info, struct classic_mm_args *out);
 
 /* The routines that a CFM-68K program imports by name and the classic engine serves itself: from InterfaceLib the three of Mixed Mode (plan C6-6,
-   GUESS C90 and C91) and NewGestalt (plan C5), from AppearanceLib RegisterAppearanceClient and SetThemeWindowBackground (GUESS C109). The two
+   GUESS C90 and C91) and NewGestalt (plan C5), from AppearanceLib the 30 of Appearance 1.0.1 (GUESS C109, C124, C125). The two
    Mixed Mode ones that the book declares pascal take the Pascal frame (the callee pops its
    parameters, a function's result is left in the caller's result space), as the two Appearance ones do; CallUniversalProc is variadic C: the caller
    pops, the result is in D0. NewGestalt takes the C frame with a callee that pops: selector, then the selector function's UPP, as longs, the OSErr in D0. */
@@ -78,9 +78,9 @@ enum classic_mm_import {
 	CLASSIC_MM_DISPOSE_ROUTINE_DESCRIPTOR,
 	CLASSIC_MM_CALL_UNIVERSAL_PROC,
 	CLASSIC_MM_NEW_GESTALT,
-	CLASSIC_MM_REGISTER_APPEARANCE_CLIENT,
-	CLASSIC_MM_SET_THEME_WINDOW_BACKGROUND,
-	CLASSIC_MM_IMPORT_COUNT,
+	CLASSIC_MM_APPEARANCE_FIRST,  /* the 30 AppearanceLib imports follow, in the order of the generated rows (by name) */
+	CLASSIC_MM_APPEARANCE_COUNT = 30,
+	CLASSIC_MM_IMPORT_COUNT = CLASSIC_MM_APPEARANCE_FIRST + CLASSIC_MM_APPEARANCE_COUNT,
 };
 
 const char *classic_mm_import_name(enum classic_mm_import which);
@@ -127,6 +127,12 @@ struct classic_mm_mem {
    it does any other, whatever proc is. A procInfo that does not decode, an ISA that is not 68k and a PowerPC routine are refused. */
 enum classic_mm_status classic_mm_new_descriptor(struct classic_mm_pool *pool, const struct classic_mm_mem *mem, uint32_t proc,
 	uint32_t proc_info, uint32_t isa, uint32_t *upp);
+
+/* Calls the Darling function of the AppearanceLib import `which` (CLASSIC_MM_APPEARANCE_FIRST or later) with the narrowed parameters of its frame
+   (struct classic_mm_args.args) and returns its result as the 32-bit value that goes in the result space. The wrapper is generated
+   (classic_appearance_imports.h, included here and nowhere else: it defines the thunk pools); the caller leaves the engine around the call. */
+struct classic_glue_env;
+uint32_t classic_mm_appearance_call(enum classic_mm_import which, const struct classic_glue_env *env, const uint32_t *args);
 
 /* One line for a refusal, to print before the run ends */
 const char *classic_mm_message(enum classic_mm_status status);

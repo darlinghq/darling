@@ -99,7 +99,7 @@ enum classic_status classic_gestalt_init(enum classic_kind kind, enum classic_mo
 /* Nonzero and *v set when the classic environment answers the selector itself. */
 static int serves(uint32_t sel, int32_t *v)
 {
-	int appearance = CLASSIC_APPEARANCE_SERVED && env.cfm68k;
+	int appearance = env.cfm68k;  /* CFM-68K programs see Mac OS 8.1 with the 30 Appearance 1.0.1 routines served; classic 68k stays 7.6.1 (Q11) */
 
 	switch (sel) {
 	case SEL('s', 'y', 's', 'v'): *v = appearance ? SYSV_81 : SYSV_761; return 1;
