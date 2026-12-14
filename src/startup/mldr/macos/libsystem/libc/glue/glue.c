@@ -165,7 +165,7 @@ int isatty(int fd)
 size_t __ctype_get_mb_cur_max(void) { return 4; } // UTF-8 only, no locales
 const char *__lctrans_cur(const char *msg) { return msg; }
 
-#ifdef __aarch64__ /* the clock, sleep and rand glue below reads arm64 system registers and needs 64-bit division */
+#ifdef __aarch64__ /* the clock, sleep and rand_r glue below reads arm64 system registers and needs 64-bit division */
 unsigned int arc4random(void)
 {
 	unsigned int v = 0;
@@ -226,19 +226,6 @@ unsigned int sleep(unsigned int seconds)
 	if (!start || now <= start) return seconds;
 	uint64_t elapsed = (now - start) / 1000000000ULL;
 	return elapsed >= seconds ? 0 : (unsigned int)(seconds - elapsed);
-}
-
-static uint64_t rand_state; // stored xor 1 so .bss (0) seeds as 1 with zero fixups
-
-int rand(void)
-{
-	uint64_t cur = __atomic_load_n(&rand_state, __ATOMIC_RELAXED);
-	uint64_t next;
-	do {
-		uint64_t s = (cur ^ 1ULL) * 6364136223846793005ULL + 1442695040888963407ULL;
-		next = s ^ 1ULL;
-	} while (!__atomic_compare_exchange_n(&rand_state, &cur, next, 1, __ATOMIC_RELAXED, __ATOMIC_RELAXED));
-	return (int)(((next ^ 1ULL) >> 33) & 0x7fffffffULL);
 }
 
 int rand_r(unsigned int *ctx)

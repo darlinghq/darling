@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # -O2 guest test under dyld + launch for aligned_alloc, valloc, reallocf, rand_r,
-# strings.h include guard safety, export parity (337), and mutation probes.
+# strings.h include guard safety, export parity (339), and mutation probes.
 . "$(dirname "$0")/mach_common.sh"
 DYLD_DIR="$REPO/src/startup/mldr/macos/dyld-port"
 PREBUILT_DYLD_DIR="${PREBUILT_DYLD_DIR:-${DYLD_OUT:-$REPO/build-macos/dyld/out}}"
@@ -24,11 +24,11 @@ tbd_cnt="$(python3 -I "$LIBSYS_DIR/tbd_symbols.py" "$LIBSYS_DIR/libSystem.tbd" |
 exp_cnt="$(nm -gU "$MD/libSystem.B.dylib" | wc -l | tr -d ' ')"
 tbd_syms="$(python3 -I "$LIBSYS_DIR/tbd_symbols.py" "$LIBSYS_DIR/libSystem.tbd" | LC_ALL=C sort | tr '\n' ' ')"
 exp_syms="$(nm -gU "$MD/libSystem.B.dylib" | awk '{print $3}' | LC_ALL=C sort | tr '\n' ' ')"
-[ "$tbd_cnt" = 337 ] && [ "$exp_cnt" = 337 ] && [ "$tbd_syms" = "$exp_syms" ] && [ "$tbd_syms" = "$LIBSYS_EXPORTS " ] || {
+[ "$tbd_cnt" = 339 ] && [ "$exp_cnt" = 339 ] && [ "$tbd_syms" = "$exp_syms" ] && [ "$tbd_syms" = "$LIBSYS_EXPORTS " ] || {
 	echo "FAIL: tbd($tbd_cnt)/dylib($exp_cnt)/LIBSYS_EXPORTS mismatch"
 	exit 5
 }
-echo "  ok: rebase_size=0 bind_size=0 nm_u=0 exports/tbd/LIBSYS_EXPORTS parity 337/337/337 OK"
+echo "  ok: rebase_size=0 bind_size=0 nm_u=0 exports/tbd/LIBSYS_EXPORTS parity 339/339/339 OK"
 
 mkdir -p "$TM" "$R/usr/lib" "$R/app"
 echo "== header check: strings.h double-include and stdlib.h declarations"

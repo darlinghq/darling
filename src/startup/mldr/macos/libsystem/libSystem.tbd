@@ -52,5 +52,6 @@ exports:
                        _malloc_zone_realloc, _malloc_zone_free, _malloc_zone_memalign, _malloc_zone_from_ptr, _malloc_zone_batch_malloc,
                        _malloc_good_size,
                        _getopt, _optarg, _optind, _opterr, _optopt, _optreset,
-                       _setenv, _unsetenv ]
+                       _setenv, _unsetenv,
+                       _qsort_r, _srand ]
 ...

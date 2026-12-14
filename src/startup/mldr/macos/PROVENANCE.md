@@ -154,7 +154,7 @@ wording, recorded as a golden list in `libc/strerror_own.tsv` that is compared o
 | 92 | EILSEQ | Illegal byte sequence | `tr` and `awk` on invalid input (`Illegal byte sequence`) |
 
 Behaviour notes: `strerror(0)` is "No error" (the host's text differs); an unknown number is formatted into one static buffer, so it is not thread-safe and the
-next call overwrites it; `strerror_r` does not exist in the private libSystem, so nothing tests it. `libc/strerr_probe.c` asserts 108 non-empty, distinct entries,
+next call overwrites it; `strerror_r` answers as the platform does when the buffer is short (`EINVAL` for an unknown number, else `ERANGE`); `libc/strerr_probe.c` compares its rows with the host. `libc/strerr_probe.c` asserts 108 non-empty, distinct entries,
 the kept texts, the golden own texts and the `Unknown error: N` format; `libc.sh` mutates the table (dropped, repeated, changed, swapped and missing entries, the
 unknown format) and requires each mutation to fail.
 
@@ -734,7 +734,7 @@ No Apple SDK header, xnu source, libpthread source, or disassembly is used. `lib
 | 40 `libcxx` `.cpp` sources and headers (`libcxx/build.sh`) | `darlinghq/darling-libcxx` `df392543c42c6eb9e149331d1ed4c767f685d14e` (sparse `/include /src`) | Apache-2.0 WITH LLVM-exception (`src/ryu/{d2fixed,d2s,f2s}.cpp` also carry BSL-1.0 notices) |
 | Clean-room headers (`uchar.h`, partial ISO C99 `math.h` incl. `nexttoward{,f,l}`, `stdio.h` `remove`, `stdlib.h` `arc4random`, `string.h` `strerror_r`, `time.h` `clock_gettime`/`clockid_t`/`CLOCK_*`, `libcxx/__config_site`) | ISO C99/C11 and POSIX standards; Darwin arm64 ABI constants (`CLOCK_*`, `FP_*`, 128-byte `__mbstate_t` layout/mangling) verified by toolchain assertions; zero Apple header text copied | GPL-3.0-only |
 | `clock_gettime` (`libc/glue/glue.c`) | `CLOCK_REALTIME` over `gettimeofday`; `CLOCK_MONOTONIC`/`CLOCK_MONOTONIC_RAW` over arm64 EL0 generic timer (`cntfrq_el0`/`cntvct_el0`; ad-hoc host probe saw `24000000 Hz` across 10 ms `nanosleep`, `libcxx_sys_main.c` asserts `>= 15 ms` across 20 ms `nanosleep`) | GPL-3.0-only |
-| `strerror_r` (`libc/glue/strerror.c`) | POSIX XSI `int` return over our existing fixed-width `strerror` table (`0`, `EINVAL` unknown, `ERANGE` with NUL-termination on short buffer) | GPL-3.0-only |
+| `strerror_r` (`libc/glue/strerror.c`) | POSIX XSI `int` return over our existing fixed-width `strerror` table (`0`, `EINVAL` unknown even when cut, `ERANGE` with NUL-termination on short buffer) | GPL-3.0-only |
 | `arc4random` (`libc/glue/glue.c`) | 32-bit entropy draw over existing `getentropy_` (`SYS_getentropy`) | GPL-3.0-only |
 | `libcxx/{build.sh,README.md}`, `dyld-port/libcxx_sys*.{c,sh}`, `dyld-port/libcxx*.{cpp,sh,txt}` | zero-SDK build script with anchored `-MD` allowlist, token-exact `LC_REEXPORT_DYLIB` and `LC_ALL=C comm -23` import checks, host-differential / threaded / mutation test suites | GPL-3.0-only |
 

@@ -90,7 +90,7 @@ int main(void) {
 	int ok_tiny = (r_tiny == ERANGE && tiny[3] == '\0');
 	tiny2[3] = 'X';
 	int r_tiny_unk = strerror_r(999, tiny2, sizeof tiny2);
-	int ok_tiny_unk = (r_tiny_unk == ERANGE && tiny2[3] == '\0');
+	int ok_tiny_unk = (r_tiny_unk == EINVAL && tiny2[3] == '\0');
 	int r_zero = strerror_r(ENOENT, buf, 0);
 	int r_null = strerror_r(ENOENT, 0, sizeof buf);
 	if (ok_known && ok_edges && ok_unk && ok_bounds && ok_tiny && ok_tiny_unk && r_zero == ERANGE && r_null == ERANGE)

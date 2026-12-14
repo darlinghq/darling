@@ -86,7 +86,7 @@ mut_ls() {
 	echo "ok: mutation '$name' is caught ($(head -1 "$D/mut/$name.log" | cut -c1-110))"
 }
 mut_ls steady_clock_flat libc/glue/glue.c 's/tp->tv_sec = (time_t)(ticks \/ freq);/tp->tv_sec = 0; ticks = 0;/' 'thr [01] [01] [01] [01] [01] [01] 0 |rc=142'
-mut_ls strerror_r_broken libc/glue/strerror.c 's/memcpy(buf, table\[e\], len + 1);/buf[0] = 0;/' 'err 1 1 0 '
+mut_ls strerror_r_broken libc/glue/strerror.c 's/memcpy(buf, s, len + 1);/if (r == 0) buf[0] = 0; else memcpy(buf, s, len + 1);/' 'err 1 1 0 '
 
 # Mutation 4: barrier __arrive returns true immediately -> barrier phase invariant fails.
 M4="$D/mut/barrier_noop"

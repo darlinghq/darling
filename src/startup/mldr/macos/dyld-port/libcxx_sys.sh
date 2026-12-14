@@ -51,6 +51,6 @@ mut_probe() {
 	echo "ok: mutation '$name' is caught ($(head -1 "$D/mut/$name.log" | cut -c1-110))"
 }
 mut_probe clock_monotonic_zero libc/glue/glue.c 's/tp->tv_sec = (time_t)(ticks \/ freq);/tp->tv_sec = 0; ticks = 0;/' 'mono 0'
-mut_probe strerror_r_always_zero libc/glue/strerror.c 's/return EINVAL;/return 0;/' 'err 0'
+mut_probe strerror_r_always_zero libc/glue/strerror.c 's/int r = KNOWN(e) ? 0 : EINVAL;/int r = 0;/' 'err 0'
 mut_probe arc4random_const libc/glue/glue.c 's/return v;/return 0x12345678U;/' 'rng 0'
 echo "libcxx_sys PASS"

@@ -73,7 +73,7 @@ defaults and the host libSystem are the D0 reference (stdout, stderr and exit st
 - **Floating point**: printf and strtod work (musl's, with `long double` = double as on arm64 Darwin); `math.h` is not exported (only the few helpers
   printf needs, unexported). `%a` is musl's format. `printf("%Lf")` takes a 64-bit long double like the platform's.
 - **Locale and wide characters**: C locale only, `MB_CUR_MAX` is 4 (UTF-8), `setlocale`, `wchar` functions, `iconv`, `wprintf` and `scanf`/`sscanf`
-  are absent; `isalpha(200)` is 0. `strerror` covers errno 0 to 107 in our own wording, with the conventional phrase kept for 27 of them (`glue/strerror.c`, `libc/strerror_kept.tsv`); the other texts differ from the platform's by design (`strerror(0)` is "No error"). The unknown-number buffer is static and not thread-safe, and `strerror_r` does not exist.
+  are absent; `isalpha(200)` is 0. `strerror` covers errno 0 to 107 in our own wording, with the conventional phrase kept for 27 of them (`glue/strerror.c`, `libc/strerror_kept.tsv`); the other texts differ from the platform's by design (`strerror(0)` is "No error"). The unknown-number buffer of `strerror` is static and not thread-safe; `strerror_r` (XSI form) is thread-safe.
 - **stdio buffering**: musl's policy: stdout is line buffered only when `isatty(1)` at startup, otherwise fully buffered (1024 bytes, `BUFSIZ`), stderr unbuffered, stdin
   buffered; `exit` flushes after the `atexit` handlers, `_exit` and `abort` do not (same as the platform). `fflush(NULL)` walks only streams opened with `fopen`/`fdopen` plus the three standard streams.
 - **malloc (one lock for the whole heap since stage 6) never coalesces or splits and never returns small blocks to the system**: a freed block goes back to its size class (quarter-octave
@@ -92,10 +92,12 @@ defaults and the host libSystem are the D0 reference (stdout, stderr and exit st
   platform's returns `p` itself in place (measured for 16, 48 and 200 bytes): a deviation.
 - **No signals**: `abort` is `kill(getpid(), SIGABRT)` then `_exit(134)`; `setjmp` does not save the signal mask (`sigsetjmp` is the same code).
   `__stack_chk_fail` writes a line and aborts.
-- **Not exported yet** (a real program will want them): `time` and `clock`, `srand`, `qsort_r` (the platform's argument order differs from musl's),
-  `strerror_r`, `sscanf`/`scanf`/`fscanf`, `fgetpos`, `tmpfile`, `popen`, `system`, `putenv`, the `mem*`
+- **Not exported yet** (a real program will want them): `time` and `clock`, 
+  `sscanf`/`scanf`/`fscanf`, `fgetpos`, `tmpfile`, `popen`, `system`, `putenv`, the `mem*`
   functions of `<malloc/malloc.h>` other than `malloc_size`, `malloc_good_size` and the zone calls above, `stat` family wrappers beyond the BSD stubs, `readdir`, `mkdir`, `sleep`.
 - **setenv and unsetenv** (musl's) are not thread-safe: nothing locks the environment array, so two threads changing it at once can corrupt it. Values set are never freed on exit.
+- **rand and srand** are Park and Miller's minimal standard generator (`glue/rand.c`), as the platform's: seed 1 by default, a zero state acts as 123459876. `srandom` and `random` are absent. `rand` is not thread-safe.
+  `qsort_r` takes the platform's argument order (`glue/qsort_r.c`); musl's GNU-order one is removed by `libc/patches/0005-qsort-no-gnu-qsort_r.patch`.
 - **getopt** (`getopt`, `optarg`, `optind`, `opterr`, `optopt`, `optreset`; musl's file plus `libc/patches/0003-getopt-darwin.patch`) follows the platform: the messages read `NAME: illegal option -- C` and
   `NAME: option requires an argument -- C` with argv[0] as given, `optreset` clears only the position inside a bundle (it does not reset `optind`), `optopt` is set for every option returned, a `-` or `+` in the option
   string is an ordinary character (a lone `-` argument is returned as the option `-` when the string lists it, and ends the options otherwise), and `getopt_long` is absent. A non-ASCII option character is read as a multibyte character, where the platform reads one byte at a time.
@@ -204,7 +206,7 @@ What exists: arm64 `libc++.1.dylib` built from 40 non-localization/non-filesyste
 - **`std::atomic::wait` uses timed-backoff polling**: `-D_LIBCPP_SRC_INCLUDE_APPLE_AVAILABILITY_H` suppresses `_LIBCPP_USE_ULOCK` in `atomic.cpp`, so `atomic::wait`/`notify_*` use libc++'s portable polling fallback rather than `ulock`.
 - **`std::thread::hardware_concurrency()` returns `0`**: `sysconf(_SC_NPROCESSORS_ONLN)` is not provided by the private `libSystem.B.dylib`.
 - **No floating-point `std::from_chars`**: LLVM 19.1.7 `libc++` provides `std::to_chars` (Ryu) for floating-point (`float`, `double`, `long double`) and integer `std::from_chars`, not floating-point `std::from_chars`.
-- **`strerror_r` and `clock_gettime` edge precedence**: when both `e` is unknown and `buflen` is too short (or 0), `strerror_r` returns `ERANGE` (POSIX allows either; host Darwin returns `EINVAL`). `clock_gettime(CLOCK_REALTIME, NULL)` returns `-1`/`EFAULT` rather than crashing.
+- **`clock_gettime` edge**: `clock_gettime(CLOCK_REALTIME, NULL)` returns `-1`/`EFAULT` rather than crashing.
 - **No math library implementation**: `libc/include/math.h` provides declarations only for libc++ headers (no `libm` functions exported).
 - **Thread-local variables** (`libsystem_tlv.c`, `libsystem_tlv.s`): one storage block per image with `__thread_vars`, allocated on first use, so exactly one thread
   (the main one) is supported; a second thread would share it. At most 32 images may carry them (the process stops with a message past that). Sections aligned
