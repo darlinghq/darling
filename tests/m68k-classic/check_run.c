@@ -168,8 +168,77 @@ static int32_t mock_draw_theme_focus_rect(const void *rect, unsigned char focus)
 	return -30560;
 }
 
+/* The four routines of the region and callback shapes (GUESS C125, C131): what the native side was handed, and, for the two that draw through a
+   program's routine, a call of that routine the way Darling does (its own copy of the rectangle, depth 8, a color device, the program's data). */
+static struct {
+	unsigned calls, called_back;
+	int observe_only;  /* record the procedure pointer and do not call it: a thunk bound for a NIL one has no routine behind it */
+	const void *bar_or_menu, *rect;
+	uint16_t state, type;
+	uint32_t attributes, data;
+	int16_t top, bottom;
+	void *proc;
+	unsigned char focus;
+	int16_t bbox[4];
+	uint8_t native_rect[8];
+} cbk;
+
+static void call_proc(void *proc, const void *rect, uint32_t data)
+{
+	cbk.proc = proc;
+	if (proc == NULL || (uintptr_t)proc == 0xFFFFFFFFu || cbk.observe_only)
+		return;
+	memcpy(cbk.native_rect, rect, sizeof cbk.native_rect);
+	((void (*)(const void *, int16_t, unsigned char, int32_t))proc)(cbk.native_rect, 8, 1, (int32_t)data);
+	cbk.called_back++;
+}
+
+static int32_t mock_draw_theme_menu_title(const void *bar, const void *title, uint16_t state, uint32_t attributes, void *proc, uint32_t data)
+{
+	cbk.calls++, cbk.bar_or_menu = bar, cbk.rect = title, cbk.state = state, cbk.attributes = attributes, cbk.data = data;
+	call_proc(proc, title, data);
+	return 0;
+}
+
+static int32_t mock_draw_theme_menu_item(const void *menu, const void *item, int16_t top, int16_t bottom, uint16_t state, uint16_t type, void *proc,
+	uint32_t data)
+{
+	cbk.calls++, cbk.bar_or_menu = menu, cbk.rect = item, cbk.top = top, cbk.bottom = bottom, cbk.state = state, cbk.type = type, cbk.data = data;
+	call_proc(proc, item, data);
+	return 0;
+}
+
+/* a region handle is read and written in place: the program's master pointer is the one the native side follows */
+static int32_t mock_draw_theme_focus_region(void *handle, unsigned char focus)
+{
+	const uint8_t *rgn = (const uint8_t *)(uintptr_t)classic_get32(handle);
+	unsigned i;
+
+	cbk.calls++, cbk.focus = focus;
+	for (i = 0; i < 4; i++)
+		cbk.bbox[i] = (int16_t)classic_get16(rgn + 2 + 2 * i);
+	return 0;
+}
+
+static int32_t mock_get_theme_menu_background_region(const void *menu_rect, uint16_t type, void *handle)
+{
+	uint8_t *rgn = (uint8_t *)(uintptr_t)classic_get32(handle);
+
+	cbk.calls++, cbk.type = type;
+	memcpy(rgn + 2, menu_rect, 8);
+	return 0;
+}
+
 void (*classic_glue_import(const char *name))(void)
 {
+	if (strcmp(name, "DrawThemeMenuTitle") == 0)
+		return (void (*)(void))mock_draw_theme_menu_title;
+	if (strcmp(name, "DrawThemeMenuItem") == 0)
+		return (void (*)(void))mock_draw_theme_menu_item;
+	if (strcmp(name, "DrawThemeFocusRegion") == 0)
+		return (void (*)(void))mock_draw_theme_focus_region;
+	if (strcmp(name, "GetThemeMenuBackgroundRegion") == 0)
+		return (void (*)(void))mock_get_theme_menu_background_region;
 	if (strcmp(name, "IsThemeInColor") == 0)
 		return (void (*)(void))mock_is_theme_in_color;
 	if (strcmp(name, "GetThemeMenuBarHeight") == 0)
@@ -1155,6 +1224,165 @@ static void check_appearance_shapes(enum classic_model model, const char *label)
 	teardown(&s);
 }
 
+/* A classic 68k routine of the MenuTitleDrawingUPP and MenuItemDrawingUPP type (Pascal: rect pointer, depth, Boolean, SInt32 data; the last one nearest
+   the return address), which writes what it was given to base: the data, depth, the Boolean's slot, the 8 bytes its rectangle points at, the
+   rectangle's address, and counts its calls. */
+static void put_menu_callee(struct sc *s, uint32_t at, uint32_t base)
+{
+	EMIT(s, at, 0x206F, 0x000C, 0x23EF, 0x0004, HI(base), LO(base), 0x33EF, 0x000A, HI(base + 4), LO(base + 4), 0x33EF, 0x0008, HI(base + 6), LO(base + 6),
+		0x23D0, HI(base + 8), LO(base + 8), 0x23E8, 0x0004, HI(base + 12), LO(base + 12), 0x23C8, HI(base + 16), LO(base + 16),
+		0x52B9, HI(base + 20), LO(base + 20), 0x4E75);
+}
+
+#define CBK_OUT(s) (OUT(s) + 0x300)   /* where a callee writes: one block of 0x20 bytes for each */
+#define RECT_A(s) (OUT(s) + 0x500)
+#define RECT_B(s) (OUT(s) + 0x510)
+
+static int callee_got(const struct sc *s, uint32_t base, uint32_t data, uint32_t rect_at, uint32_t rect_hi, uint32_t rect_lo)
+{
+	return rd32(s, base) == data && rd16(s, base + 4) == 8 && rd16(s, base + 6) == 0x0100 && rd32(s, base + 8) == rect_hi && rd32(s, base + 12) == rect_lo
+		&& rd32(s, base + 16) != rect_at && rd32(s, base + 20) == 1;
+}
+
+static void check_menu_callbacks(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[200];
+	enum { N = 9 };
+	uint32_t at, i;
+
+	/* the rectangle the routine gets is a copy in guest memory: a callee that only records A0, so that a dropped copy fails by name before anything dereferences it */
+	memset(&cbk, 0, sizeof cbk);
+	if (import_setup(&s, model, label)) {
+		const uint32_t got = CBK_OUT(&s) + 16;
+		uint32_t routine = APP(&s) + 0x400, addr;
+		const uint8_t *p;
+
+		{ uint32_t w = routine; EMIT(&s, w, 0x206F, 0x000C, 0x23C8, HI(got), LO(got), 0x4E75); }
+		wr32(&s, got, 0);
+		wr32(&s, RECT_A(&s), 0x00010002u), wr32(&s, RECT_A(&s) + 4, 0x00030004u);
+		wr32(&s, RECT_B(&s), 0x00050006u), wr32(&s, RECT_B(&s) + 4, 0x00070008u);
+		at = APP(&s);
+		EMIT(&s, at, 0x280F, 0x42A7, 0x2F3C, HI(RECT_A(&s)), LO(RECT_A(&s)), 0x2F3C, HI(RECT_B(&s)), LO(RECT_B(&s)), 0x3F3C, 2, 0x2F3C, 0, 0x1234, 0x2F3C, HI(routine),
+			LO(routine), 0x2F3C, 0, 0x5678, 0x4EB9, HI(app_stub(&s, "DrawThemeMenuTitle")), LO(app_stub(&s, "DrawThemeMenuTitle")), 0x2A0F, 0x261F);
+		put_tail(&s, at);
+		run_at(&s, APP(&s));
+		addr = rd32(&s, got);
+		p = eng_at((struct eng *)&s, addr, 8);
+		snprintf(what, sizeof what, "%s: the rectangle the routine got is a guest copy", label);
+		CHECK(what, p != NULL && addr != RECT_B(&s) && classic_get32(p) == 0x00050006u && classic_get32(p + 4) == 0x00070008u);
+	}
+	teardown(&s);
+
+	/* DrawThemeMenuTitle with a classic 68k routine as the MenuTitleDrawingUPP */
+	memset(&cbk, 0, sizeof cbk);
+	if (import_setup(&s, model, label)) {
+		const uint32_t routine = APP(&s) + 0x400;
+
+		put_menu_callee(&s, routine, CBK_OUT(&s));
+		wr32(&s, RECT_A(&s), 0x00010002u), wr32(&s, RECT_A(&s) + 4, 0x00030004u);
+		wr32(&s, RECT_B(&s), 0x00050006u), wr32(&s, RECT_B(&s) + 4, 0x00070008u);
+		at = APP(&s);
+		EMIT(&s, at, 0x280F, 0x42A7, 0x2F3C, HI(RECT_A(&s)), LO(RECT_A(&s)), 0x2F3C, HI(RECT_B(&s)), LO(RECT_B(&s)), 0x3F3C, 2, 0x2F3C, 0, 0x1234, 0x2F3C, HI(routine),
+			LO(routine), 0x2F3C, 0, 0x5678, 0x4EB9, HI(app_stub(&s, "DrawThemeMenuTitle")), LO(app_stub(&s, "DrawThemeMenuTitle")), 0x2A0F, 0x261F);
+		put_tail(&s, at);
+		snprintf(what, sizeof what, "%s: DrawThemeMenuTitle gets the two rectangles in place, the state, the attributes and the data from the frame", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0 && cbk.calls == 1 && cbk.bar_or_menu == (void *)(uintptr_t)RECT_A(&s)
+			&& cbk.rect == (void *)(uintptr_t)RECT_B(&s) && cbk.state == 2 && cbk.attributes == 0x1234 && cbk.data == 0x5678 && rd32(&s, OUT(&s)) == 0);
+		snprintf(what, sizeof what, "%s: the 68k routine is bound to a native thunk, not handed on as its address", label);
+		CHECK(what, cbk.proc != NULL && (uintptr_t)cbk.proc != routine && cbk.called_back == 1);
+		snprintf(what, sizeof what, "%s: the 68k routine ran with its Pascal frame in order (data, depth, color flag in the high byte) and a copy of the rectangle", label);
+		CHECK(what, callee_got(&s, CBK_OUT(&s), 0x5678, RECT_B(&s), 0x00050006u, 0x00070008u));
+	}
+	teardown(&s);
+
+	/* a NIL procedure stays NIL */
+	memset(&cbk, 0, sizeof cbk);
+	cbk.observe_only = 1;
+	if (import_setup(&s, model, label)) {
+		put_menu_callee(&s, APP(&s) + 0x400, CBK_OUT(&s));
+		wr32(&s, RECT_A(&s), 1), wr32(&s, RECT_A(&s) + 4, 2);
+		at = APP(&s);
+		EMIT(&s, at, 0x280F, 0x42A7, 0x2F3C, HI(RECT_A(&s)), LO(RECT_A(&s)), 0x2F3C, HI(RECT_A(&s)), LO(RECT_A(&s)), 0x3F3C, 0, 0x2F3C, 0, 0, 0x2F3C, 0, 0,
+			0x2F3C, 0, 0, 0x4EB9, HI(app_stub(&s, "DrawThemeMenuTitle")), LO(app_stub(&s, "DrawThemeMenuTitle")), 0x2A0F, 0x261F);
+		put_tail(&s, at);
+		snprintf(what, sizeof what, "%s: a NIL MenuTitleDrawingUPP reaches Darling's function as NULL and no routine runs", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && cbk.calls == 1 && cbk.proc == NULL && cbk.called_back == 0 && rd32(&s, CBK_OUT(&s) + 20) == 0);
+	}
+	teardown(&s);
+
+	/* DrawThemeMenuItem with nine different routines in one run: more than the pool of 8 thunks of the type. The pool does not fail when it is full: a
+	   thunk is held for the length of one call, so the one bound longest ago is given to the ninth routine, and each call runs its own routine */
+	memset(&cbk, 0, sizeof cbk);
+	if (import_setup(&s, model, label)) {
+		wr32(&s, RECT_A(&s), 0x00010002u), wr32(&s, RECT_A(&s) + 4, 0x00030004u);
+		wr32(&s, RECT_B(&s), 0x00050006u), wr32(&s, RECT_B(&s) + 4, 0x00070008u);
+		at = APP(&s);
+		for (i = 0; i < N; i++) {
+			const uint32_t routine = APP(&s) + 0x400 + 0x40 * i;
+
+			put_menu_callee(&s, routine, CBK_OUT(&s) + 0x20 * i);
+			EMIT(&s, at, 0x42A7, 0x2F3C, HI(RECT_A(&s)), LO(RECT_A(&s)), 0x2F3C, HI(RECT_B(&s)), LO(RECT_B(&s)), 0x3F3C, 0xFFF0 + i, 0x3F3C, 100 + i, 0x3F3C, 3,
+				0x3F3C, 0x0100, 0x2F3C, HI(routine), LO(routine), 0x2F3C, 0, 0x9000 + i, 0x4EB9, HI(app_stub(&s, "DrawThemeMenuItem")),
+				LO(app_stub(&s, "DrawThemeMenuItem")), 0x588F);
+		}
+		put_tail(&s, at);
+		snprintf(what, sizeof what, "%s: DrawThemeMenuItem passes its two signed words, two unsigned words and the data on, nine times", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0 && cbk.calls == N && cbk.top == -16 + 8 && cbk.bottom == 108 && cbk.state == 3 && cbk.type == 0x0100
+			&& cbk.data == 0x9008u && cbk.called_back == N);
+		for (i = 0; i < N; i++) {
+			snprintf(what, sizeof what, "%s: nine routines, each bound in turn, ran once each with its own data (routine %u)", label, i);
+			CHECK(what, callee_got(&s, CBK_OUT(&s) + 0x20 * i, 0x9000 + i, RECT_B(&s), 0x00050006u, 0x00070008u));
+		}
+	}
+	teardown(&s);
+}
+
+/* the region shapes: the handle is the program's own, read and written in place (a master pointer to a region record: size, then the bounding box) */
+static void check_region_handles(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[200];
+
+	memset(&cbk, 0, sizeof cbk);
+	if (import_setup(&s, model, label)) {
+		const uint32_t handle = OUT(&s) + 0x600, rgn = OUT(&s) + 0x610, menu = OUT(&s) + 0x620;
+		uint32_t at = APP(&s);
+
+		wr32(&s, handle, rgn);
+		wr16(&s, rgn, 10), wr32(&s, rgn + 2, 0x000A0014u), wr32(&s, rgn + 6, 0x001E0028u);
+		wr32(&s, menu, 0x00110022u), wr32(&s, menu + 4, 0x00330044u);
+		/* DrawThemeFocusRegion(h, true) */
+		EMIT(&s, at, 0x280F, 0x42A7, 0x2F3C, HI(handle), LO(handle), 0x3F3C, 0xA5A5, 0x548F, 0x1F3C, 1, 0x4EB9, HI(app_stub(&s, "DrawThemeFocusRegion")),
+			LO(app_stub(&s, "DrawThemeFocusRegion")), 0x2A0F, 0x261F);
+		put_tail(&s, at);
+		snprintf(what, sizeof what, "%s: DrawThemeFocusRegion follows the program's handle to its region and reads the box and the Boolean", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && cbk.calls == 1 && cbk.focus == 1 && cbk.bbox[0] == 10 && cbk.bbox[1] == 20 && cbk.bbox[2] == 30 && cbk.bbox[3] == 40
+			&& rd32(&s, OUT(&s)) == 0);
+	}
+	teardown(&s);
+
+	memset(&cbk, 0, sizeof cbk);
+	if (import_setup(&s, model, label)) {
+		const uint32_t handle = OUT(&s) + 0x600, rgn = OUT(&s) + 0x610, menu = OUT(&s) + 0x620;
+		uint32_t at = APP(&s);
+
+		wr32(&s, handle, rgn);
+		wr16(&s, rgn, 10), wr32(&s, rgn + 2, 0), wr32(&s, rgn + 6, 0);
+		wr32(&s, menu, 0x00110022u), wr32(&s, menu + 4, 0x00330044u);
+		/* GetThemeMenuBackgroundRegion(&menu, 1, h) */
+		EMIT(&s, at, 0x280F, 0x42A7, 0x2F3C, HI(menu), LO(menu), 0x3F3C, 1, 0x2F3C, HI(handle), LO(handle), 0x4EB9, HI(app_stub(&s, "GetThemeMenuBackgroundRegion")),
+			LO(app_stub(&s, "GetThemeMenuBackgroundRegion")), 0x2A0F, 0x261F);
+		put_tail(&s, at);
+		snprintf(what, sizeof what, "%s: GetThemeMenuBackgroundRegion writes the box into the region the program's handle names", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && cbk.calls == 1 && cbk.type == 1 && rd32(&s, rgn + 2) == 0x00110022u && rd32(&s, rgn + 6) == 0x00330044u
+			&& rd16(&s, rgn) == 10);
+		snprintf(what, sizeof what, "%s: the handle still holds the master pointer, so the program's region is the same one", label);
+		CHECK(what, rd32(&s, handle) == rgn && rd32(&s, OUT(&s)) == 0 && rd32(&s, OUT(&s) + 8) == rd32(&s, OUT(&s) + 4) - 4);
+	}
+	teardown(&s);
+}
+
 static void check_mm_imports(enum classic_model model, const char *label)
 {
 	static struct sc s;
@@ -1298,6 +1526,10 @@ int main(void)
 	check_appearance_imports(CLASSIC_MODEL_68030, "68030");
 	check_appearance_shapes(CLASSIC_MODEL_68000, "68000");
 	check_appearance_shapes(CLASSIC_MODEL_68030, "68030");
+	check_menu_callbacks(CLASSIC_MODEL_68000, "68000");
+	check_menu_callbacks(CLASSIC_MODEL_68030, "68030");
+	check_region_handles(CLASSIC_MODEL_68000, "68000");
+	check_region_handles(CLASSIC_MODEL_68030, "68030");
 	check_mm_imports(CLASSIC_MODEL_68000, "68000");
 	check_mm_imports(CLASSIC_MODEL_68030, "68030");
 	check_cfm_dispatch(CLASSIC_MODEL_68000, "68000");
