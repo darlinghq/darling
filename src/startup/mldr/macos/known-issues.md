@@ -6,3 +6,19 @@
   exiting 70). The misaligned-access fix does not change this.
 - Misaligned locked operations that split a cache line use FEX's dual CAS (`StrictInProcessSplitLocks` is not set), which is not
   atomic across threads. See PROVENANCE.md. The harness runs a single guest thread, so nothing observes it.
+
+# Known issues: Mach layer M0 (`machsrv`, `libsystem_mach.c`)
+
+- machsrv's allowlist is accident prevention, not a security boundary: guest and launcher share one IPC space. The scan in
+  `tests/mldr/macos/machlaunch_run.sh` found no send right to the real launchd behind `machsrv --run` (the only send right to a
+  message queue is machsrv's), but host libSystem in that process could acquire one later.
+- A host client using the public `bootstrap_look_up` against our server got kr 22 (`probes/mach/run.sh`, `e2_hostclient`); the cause
+  is unexplained and nothing in M0 depends on it. Our own request and reply bytes work.
+- Services launchd hands out SIGKILL a sender whose reply port is a plain receive port (see PROVENANCE, reply-port kind). Our
+  `mach_reply_port` gives such a port, so a guest cannot yet message a proxied service; M1 needs `MPO_REPLY_PORT` reply ports.
+- `bootstrap_port` and `mach_task_self_` are not exported as variables: the test launcher runs no initialiser, so they could not
+  be filled or tested. Guests use `task_get_special_port` and `mach_task_self()`.
+- `mach_msg` to a kernel object needs a reply port and a receive size (a send-only call returns KERN_INVALID_ARGUMENT), and every
+  send costs one extra `mach_port_kobject` round trip to classify the destination.
+- `dyld-port/run.sh` does not start its guest through machsrv yet (needs the full dyld build, not run here).
+- Deliberate-kill probes (`MACH_KILLS=1`) leave crash reports in `~/Library/Logs/DiagnosticReports`.

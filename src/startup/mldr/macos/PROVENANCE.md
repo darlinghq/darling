@@ -225,6 +225,8 @@ convention (`svc #0x80`, trap number negated in x16, result in x0) is a fact, ob
 | bootstrap lookup request id `0x400000cf`, reply id `0x20000000`, XPC tags and magic | observed: bytes sent by a public-API client to a port we served (`capture.c`), and launchd's reply | `tests/mldr/macos/machsrv_unit.sh` fixture (228 captured bytes); its limits (names over 4096 bytes refused) are our own choice, not observed |
 | guest lookup request keys (`handle`, `name`, `type` = 7, `domain-port` with one descriptor) | observed (see the lookup row); the real launchd needs handle, name, type (key ablation in `probes/mach/run.sh`), machsrv checks only the name | `libsystem_bootstrap.sh` |
 | MIG id 3230 (`mach_port_kobject`) | NOT recalled: found by sending ids 3200 to 3260 from forked, alarm-bounded children to their own task port; 3230 returns the public API's type for queue (~0), task (2), thread (1), host (3); 3239 does too but with a longer reply (a variant) | `libsystem_machbs.sh` against `probes/mach/e3_kobject_id.c`; a semaphore (type 23) and a clock (25) are kernel objects too, so only ~0 means queue |
+| MIG ids 3200 (`mach_port_names`) and 3201 (`mach_port_type`) | not recalled: found in the same id sweep (`e3_kobject_id.c` output: 3201 with a valid name answers rc 0 and the type bits 0x20000 for a receive right; 3200 with an argument is -304, without one it returns two out-of-line arrays plus counts). The scan uses 3200; types 0x10000 send, 0x20000 receive are the public `mach_port_type_t` values | `machlaunch_run.sh` via `rights_scan.c` |
+| reply-port kind enforced by system service ports | observed with public APIs only: a message to a port launchd handed out (logger, notification_center) is SIGKILLed (rc 137) when its reply right is made from a plain `mach_port_allocate` receive port, and delivered (kr 0) with no reply port, with the thread reply port, or with a port from `mach_port_construct` with `MPO_REPLY_PORT` (0x1000, public `<mach/port.h>`). Cause: those destinations check the kind of reply port; our `mach_reply_port` trap gives a plain port | `machlaunch_run.sh` (`MACH_KILLS=1` for the kill) |
 | BSD syscalls 2, 7, 202 (fork, wait4, sysctl) and the sysctl name `{1, 65}` (kern.osversion) | recalled | `libsystem_machbs.sh`: the self-test message carries the same string `sysctl -n kern.osversion` prints |
 | MIG ids 3409 and 3410 (`task_get_special_port`, `task_set_special_port`) | recalled from the public task MIG order | `e1_traps` reply id 3509; `-304` for bad arguments |
 
@@ -607,3 +609,13 @@ sources at the pinned SHA only for the interface facts below. Nothing in `dyld-p
   image load (thunk to our `tlv_get_addr`, key to an image index) and allocates one block per image on first use with `malloc`. That dyld never unloads an image whose header has `MH_HAS_TLV_DESCRIPTORS` was read in darling-dyld `src/ImageLoaderMachO.cpp`, `doRebase` (`setNeverUnload`); known-issues.md relies on it, and `tlv_main` shows a closed TLV library stays usable on both. `_tlv_atexit` is our own list, run first by `exit`; its order against the atexit handlers (newest first, before them) was read off the host by a probe program.
 
 FEX harness, misaligned locked operations: `StrictInProcessSplitLocks` is not set, so a misaligned locked read-modify-write that splits a cache line is emulated with FEX's dual CAS, which is not atomic across threads. The harness runs one guest thread, so nothing observes it.
+
+### M0 deviations from the plan (2026-12-14)
+
+- `bootstrap_port` and `mach_task_self_` are not exported variables (the test launcher runs no initialiser to fill them); guests use
+  `task_get_special_port` and `mach_task_self()`.
+- The `dyld-port/run.sh` hook that starts a guest through machsrv is not wired: it needs the full dyld build, which was not run.
+  T6b proves the same path with the launcher guest.
+- The private libSystem's initialiser (`libsystem_init`) now runs the forked mach_msg2 self-test; that path is built but only the
+  self-test function itself is exercised here (no dyld run).
+- machsrv does not require the `type` key of a lookup (the unchanged hostile probe lacks it); the real launchd does.
