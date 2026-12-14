@@ -8,9 +8,12 @@
 #import <Foundation/Foundation.h>
 #include <CarbonCore/MacErrors.h>
 #include <LaunchServices/LSInfo.h>
+#include <libkern/OSByteOrder.h>
+#include <string.h>
 #import "LSDatabase.h"
 
 @interface LSRecord : NSObject
+@property (nonatomic, readonly) NSData *persistentIdentifier;
 @end
 
 @interface LSBundleRecord : LSRecord {
@@ -23,9 +26,12 @@
 - (instancetype)_initWithBundleURL:(NSURL *)url;
 @end
 
-@interface LSApplicationRecord : LSBundleRecord
+@interface LSApplicationRecord : LSBundleRecord {
+	NSData *_persistentIdentifier;
+}
 - (instancetype)initWithURL:(NSURL *)url allowPlaceholder:(BOOL)allowPlaceholder error:(NSError **)error;
 - (instancetype)initWithBundleIdentifier:(NSString *)identifier allowPlaceholder:(BOOL)allowPlaceholder error:(NSError **)error;
+- (instancetype)initWithPersistentIdentifier:(NSData *)identifier;
 @end
 
 @interface LSApplicationExtensionRecord : LSBundleRecord {
@@ -39,6 +45,98 @@
 - (instancetype)initWithBundleIdentifier:(NSString *)identifier error:(NSError **)error;
 - (instancetype)initWithBundleIdentifier:(NSString *)identifier requireValid:(BOOL)requireValid error:(NSError **)error;
 @end
+
+// Local, opaque identifier wire format. The database UUID distinguishes
+// registries and the sequence identifies the committed bundle revision.
+static const uint8_t identifierMagic[] = { 'D', 'L', 'S', 1 };
+enum { recordUUIDLength = 16, recordSequenceLength = 8 };
+
+static BOOL decodeIdentifier(NSData *identifier, NSData **uuid, uint64_t *sequence)
+{
+	if (![identifier isKindOfClass:[NSData class]] ||
+	    [identifier length] != sizeof(identifierMagic) + recordUUIDLength + recordSequenceLength)
+		return NO;
+	const uint8_t *bytes = [identifier bytes];
+	if (memcmp(bytes, identifierMagic, sizeof(identifierMagic)) != 0)
+		return NO;
+	bytes += sizeof(identifierMagic);
+
+	uint64_t encoded;
+	memcpy(&encoded, bytes + recordUUIDLength, sizeof(encoded));
+	uint64_t value = OSSwapBigToHostInt64(encoded);
+	if (!value || value > INT64_MAX)
+		return NO;
+	if (uuid)
+		*uuid = [NSData dataWithBytes:bytes length:recordUUIDLength];
+	if (sequence)
+		*sequence = value;
+	return YES;
+}
+
+NSUUID *_LSPersistentIdentifierGetKnowledgeUUID4CoreDevice(NSData *identifier)
+{
+	NSData *uuid;
+	if (!decodeIdentifier(identifier, &uuid, NULL))
+		return nil;
+	return [[[NSUUID alloc] initWithUUIDBytes:[uuid bytes]] autorelease];
+}
+
+uint64_t _LSPersistentIdentifierGetSequenceNumber4CoreDevice(NSData *identifier)
+{
+	uint64_t sequence = 0;
+	decodeIdentifier(identifier, NULL, &sequence);
+	return sequence;
+}
+
+static NSData *copyIdentifierForBundleURL(NSURL *url)
+{
+	LSDatabaseRef queue = getDatabaseQueue();
+	__block NSData *identifier = nil;
+	NSString *path = [[url path] stringByStandardizingPath];
+	LS_IN_DATABASE(queue, db) {
+		FMResultSet *rows = [db executeQuery:
+		    @"SELECT i.sequence, g.value AS knowledge FROM bundle AS b "
+		     "JOIN bundle_identifier AS i ON i.bundle = b.id "
+		     "JOIN globals AS g ON g.key = 'knowledge_uuid' "
+		     "WHERE b.path = ? AND b.package_type = 'APPL'", path];
+		if ([rows next]) {
+			int64_t sequence = [rows longLongIntForColumn:@"sequence"];
+			NSData *uuid = [rows dataForColumn:@"knowledge"];
+			if (sequence > 0 && [uuid length] == recordUUIDLength) {
+				uint8_t bytes[sizeof(identifierMagic) + recordUUIDLength + recordSequenceLength];
+				uint64_t encoded = OSSwapHostToBigInt64((uint64_t)sequence);
+				memcpy(bytes, identifierMagic, sizeof(identifierMagic));
+				memcpy(bytes + sizeof(identifierMagic), [uuid bytes], recordUUIDLength);
+				memcpy(bytes + sizeof(identifierMagic) + recordUUIDLength, &encoded, sizeof(encoded));
+				identifier = [[NSData alloc] initWithBytes:bytes length:sizeof(bytes)];
+			}
+		}
+		[rows close];
+	} LS_END_DATABASE;
+	return identifier;
+}
+
+static NSURL *copyBundleURLForIdentifier(NSData *identifier)
+{
+	NSData *uuid;
+	uint64_t sequence;
+	if (!decodeIdentifier(identifier, &uuid, &sequence))
+		return nil;
+
+	LSDatabaseRef queue = getDatabaseQueue();
+	__block NSURL *url = nil;
+	LS_IN_DATABASE(queue, db) {
+		FMResultSet *rows = [db executeQuery:
+		    @"SELECT b.path FROM bundle_identifier AS i JOIN bundle AS b ON b.id = i.bundle "
+		     "JOIN globals AS g ON g.key = 'knowledge_uuid' "
+		     "WHERE i.sequence = ? AND g.value = ? AND b.package_type = 'APPL'",
+		    [NSNumber numberWithLongLong:(int64_t)sequence], uuid];
+		if ([rows next])
+			url = [[NSURL alloc] initFileURLWithPath:[rows stringForColumn:@"path"] isDirectory:YES];
+		[rows close];
+	} LS_END_DATABASE;
+	return url;
+}
 
 static BOOL isRegisteredApplication(NSBundle *bundle)
 {
@@ -91,6 +189,10 @@ static NSArray *applicationExtensionBundles(NSBundle *application)
 }
 
 @implementation LSRecord
+- (NSData *)persistentIdentifier
+{
+	return nil;
+}
 @end
 
 @implementation LSBundleRecord
@@ -130,6 +232,41 @@ static NSArray *applicationExtensionBundles(NSBundle *application)
 
 @implementation LSApplicationRecord
 
+- (instancetype)_initWithBundleURL:(NSURL *)url
+{
+	self = [super _initWithBundleURL:url];
+	if (self)
+		_persistentIdentifier = copyIdentifierForBundleURL(url);
+	return self;
+}
+
+- (void)dealloc
+{
+	[_persistentIdentifier release];
+	[super dealloc];
+}
+
+- (NSData *)persistentIdentifier
+{
+	return _persistentIdentifier;
+}
+
+- (instancetype)initWithPersistentIdentifier:(NSData *)identifier
+{
+	NSURL *url = copyBundleURLForIdentifier(identifier);
+	if (!url) {
+		[self release];
+		return nil;
+	}
+	self = [self initWithURL:url allowPlaceholder:NO error:NULL];
+	[url release];
+	if (self && ![[self persistentIdentifier] isEqualToData:identifier]) {
+		[self release];
+		return nil;
+	}
+	return self;
+}
+
 - (instancetype)initWithURL:(NSURL *)url allowPlaceholder:(BOOL)allowPlaceholder error:(NSError **)error
 {
 	if (error)
@@ -155,7 +292,7 @@ static NSArray *applicationExtensionBundles(NSBundle *application)
 		return nil;
 	}
 
-	return [super _initWithBundleURL:[NSURL fileURLWithPath:path isDirectory:YES]];
+	return [self _initWithBundleURL:[NSURL fileURLWithPath:path isDirectory:YES]];
 }
 
 - (instancetype)initWithBundleIdentifier:(NSString *)identifier allowPlaceholder:(BOOL)allowPlaceholder error:(NSError **)error
