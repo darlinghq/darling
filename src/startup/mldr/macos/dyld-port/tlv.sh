@@ -29,12 +29,12 @@ clang -arch arm64 -O1 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES
 	"$HERE/tlv_main.c" "$HERE/tlv_regs.s" "$R/app/lib/libTL.dylib" -o "$R/app/tlv_main"
 clang -arch arm64 -O1 -Wall "$HERE/tlv_main.c" "$HERE/tlv_regs.s" "$REF/lib/libTL.dylib" -o "$REF/tlv_main"
 sign "$R/app/lib/libTL.dylib" "$R/app/lib/libTD.dylib" "$R/app/tlv_main" "$REF/lib/libTL.dylib" "$REF/lib/libTD.dylib" "$REF/tlv_main"
-# edge guests (ours only): a template one byte past a heap class, a 32-aligned variable, and 32 / 33 dlopen'ed dylibs that carry variables
+# edge guests (ours only): a template one byte past a heap class, a 32-aligned variable, and 40 dlopen'ed dylibs that carry variables
 for g in tlv_edge tlv_align; do
 	clang -arch arm64 -O1 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$LS" -lSystem "$HERE/$g.c" -o "$R/app/$g"
 	sign "$R/app/$g"
 done
-for i in $(seq 0 32); do
+for i in $(seq 0 39); do
 	clang "${OLCF[@]}" -dynamiclib -Wl,-no_fixup_chains -Wl,-not_for_dyld_shared_cache -install_name "/app/lib/libM$i.dylib" -DFN=m_get_$i -DVAL=$((i + 1)) -L"$LS" -lSystem "$HERE/tlv_many_lib.c" -o "$R/app/lib/libM$i.dylib"
 	sign "$R/app/lib/libM$i.dylib"
 done
@@ -68,16 +68,16 @@ check_all() { # root: nonzero on the first failed check
 run_edge() { # ours-only guests; each run leaves its output in $D/ours.*
 	local root="$1"
 	run_ours_prog "$root" tlv_edge; [ "$rc" = 0 ] && [ "$(cat "$D/ours.out")" = "storage holds the template: yes" ] || { echo "tlv_edge: rc=$rc $(cat "$D/ours.out")"; return 1; }
-	run_ours_prog "$root" tlv_align; [ "$rc" = 73 ] && grep -q "aligned beyond 16" "$D/ours.err" || { echo "tlv_align: rc=$rc $(head -c 200 "$D/ours.err")"; return 1; }
+	run_ours_prog "$root" tlv_align; [ "$rc" = 0 ] && [ "$(cat "$D/ours.out")" = "aligned: yes yes" ] || { echo "tlv_align: rc=$rc $(cat "$D/ours.out") $(head -c 200 "$D/ours.err")"; return 1; }
 	run_ours_prog "$root" tlv_many 32; [ "$rc" = 0 ] && [ "$(cat "$D/ours.out")" = "sum 528" ] || { echo "many32: rc=$rc $(cat "$D/ours.out") $(head -c 200 "$D/ours.err")"; return 1; }
-	run_ours_prog "$root" tlv_many 33; [ "$rc" = 73 ] && grep -q "too many images" "$D/ours.err" || { echo "many33: rc=$rc $(head -c 200 "$D/ours.err")"; return 1; }
+	run_ours_prog "$root" tlv_many 40; [ "$rc" = 0 ] && [ "$(cat "$D/ours.out")" = "sum 820" ] || { echo "many40: rc=$rc $(cat "$D/ours.out") $(head -c 200 "$D/ours.err")"; return 1; }
 	return 0
 }
 echo "== differential: ours against the host"
 check_all "$R" || die "the differential run"
 echo "ok: __thread variables (initialised, zero filled, array, a rebased pointer in the template) in the program, in a linked dylib and in a dlopen'ed dylib: identical stdout to the host"
 echo "ok: _tlv_atexit destructors run newest first before the atexit handlers, on main's return (status 4) and on exit(3): same stdout and status as the host"
-echo "ok: fail-loud limits: the block holds a template one byte past a heap class, a 32-aligned variable stops the process (73), 32 images with variables work (sum 528) and the 33rd stops it (73)"
+echo "ok: the block holds a template one byte past a heap class, variables aligned to 32 and 4096 are, and 40 dlopen'ed images with variables work (sum 820)"
 echo "ok: the thunk preserves x1-x17 (x16, x17 are scratch in the platform ABI; ours keeps them anyway) and all 128 bits of v0-v31 (sentinel check, ours only)"
 
 echo "== mutation probes (each breaks one piece of the TLV runtime and the suite must notice)"
@@ -102,7 +102,7 @@ mutate bss_not_zeroed libsystem_tlv.c '/^\t\tmemset(im->block + im->init, 0/d'
 mutate init_tail_lost libsystem_tlv.c 's/im->init = e.init_end > e.lo ? e.init_end - e.lo : 0;/im->init = e.init_end > e.lo ? e.init_end - e.lo - 8 : 0;/'
 mutate key_shared libsystem_tlv.c 's/d\[n\].key = key;/d[n].key = 0;/'
 mutate hook_not_registered libsystem_tlv.c 's/^__attribute__((visibility("hidden"))) void libsystem_tlv_init(void) { .*/__attribute__((visibility("hidden"))) void libsystem_tlv_init(void) {}/'
-mutate third_image_skipped libsystem_tlv.c 's/^\tif (nimages == MAX_IMAGES)/\tif (nimages >= 2) return;\n&/'
+mutate third_image_skipped libsystem_tlv.c 's/^\tif (nimages == CHUNK \* CHUNKS)/\tif (nimages >= 2) return;\n&/'
 mutate dtors_fifo libsystem_tlv.c 's/d->fn = fn; d->arg = arg; d->next = dtors;/d->fn = fn; d->arg = arg; d->next = 0; { struct dtor **q = \&dtors; while (*q) q = \&(*q)->next; *q = d; return; }/'
 mutate dtors_not_run libsystem_dyld.c '/^\tlibsystem_tlv_run_dtors();$/d'
 mutate dtors_after_atexit libsystem_dyld.c 's/^\tlibsystem_tlv_run_dtors();$/\t(void)0;/;s/^\t__stdio_exit();$/\tlibsystem_tlv_run_dtors();\n&/'
@@ -113,11 +113,9 @@ mutate thunk_q31_clobbered libsystem_tlv.s 's/ldp q30, q31, \[sp, #512\]/ldr q30
 mutate thunk_x8_clobbered libsystem_tlv.s 's/ldp x7, x8, \[sp, #64\]/ldr x7, [sp, #64]\
 \tmov x8, #0/'
 mutate thunk_x17_clobbered libsystem_tlv.s 's/ldr x17, \[sp, #144\]/mov x17, #0/'
-mutate block_undersized libsystem_tlv.c 's/malloc(im->total ? im->total : 1)/malloc(im->total - 8)/'
-mutate align_check_lax libsystem_tlv.c 's/s->align > 4/s->align > 5/'
-mutate image_limit_33 libsystem_tlv.c 's/MAX_IMAGES = 32/MAX_IMAGES = 33/'
-mutate image_limit_31 libsystem_tlv.c 's/MAX_IMAGES = 32/MAX_IMAGES = 31/'
-mutate image_limit_unchecked libsystem_tlv.c 's/if (nimages == MAX_IMAGES) die(.*/(void)0;/'
+mutate block_undersized libsystem_tlv.c 's/malloc(im->total + im->align + 16)/malloc(im->total - 8)/'
+mutate align_ignored libsystem_tlv.c 's/im->align = e.align;/im->align = 16;/'
+mutate image_table_fixed_32 libsystem_tlv.c 's/CHUNKS = 128/CHUNKS = 1/'
 mutate thunk_x16_clobbered libsystem_tlv.s 's/ldp x15, x16, \[sp, #128\]/ldr x15, [sp, #128]\
 \tmov x16, #0/'
 mutate thunk_v8_clobbered libsystem_tlv.s 's/ldp q8, q9, \[sp, #544\]/movi v8.16b, #0\
