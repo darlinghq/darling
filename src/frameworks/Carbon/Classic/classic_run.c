@@ -22,6 +22,7 @@
 #include "classic_gestalt.h"
 #include "classic_mm.h"
 #include "classic_mem.h"
+#include "classic_lists.h"
 #include "classic_rfork.h"
 #include "classic_reshandle.h"
 #include "classic_mirror.h"
@@ -314,6 +315,7 @@ enum { CFM_DISPATCH_TRAP_WORD = 0xAA5A };  /* _CodeFragmentDispatch */
 
 static int serve_modeswitch(struct run *r, struct tstate *t);
 static int serve_cfm(struct run *r, struct tstate *t);
+static int serve_standard_ldef(struct run *r, struct tstate *t, const struct classic_stub *st);
 static int serve_gestalt_register(struct run *r, struct tstate *t, const struct classic_stub *st);
 static int serve_mm_import(struct run *r, struct tstate *t, const struct classic_stub *st);
 
@@ -386,7 +388,7 @@ static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 		cg_rts(&env, (struct classic_regs *)t->regs, 4);
 		return 1;
 	}
-	if (resource_stub_serve(r, t, st) || serve_checkload_read(r, t, st))
+	if (resource_stub_serve(r, t, st) || serve_checkload_read(r, t, st) || serve_standard_ldef(r, t, st))
 		return 1;
 	switch (serve_resource(r, t, st)) {
 	case 1:
@@ -1509,6 +1511,31 @@ static const char *run_call68k(void *ctx, uint32_t proc, uint32_t proc_info, con
 	if (took)
 		engine_unlock(r);
 	return why;
+}
+
+/* The stub of the System's 'LDEF' 0 (ClassicSystem.rsrc, Lists.r) reaches Darling's standard list definition through _Pack0 with a selector that is not
+   one of the List Manager package's. The stack on entry: the stub's return address, the selector, the return address of the caller of the definition and
+   its parameters (a list definition procedure, Pascal order: the message, selected, the cell's rectangle, the cell, dataOffset, dataLen, the list). The
+   two words of the stub's own are popped; the stub then returns to the caller and pops the parameters. 1 when it was that call. */
+enum { STANDARD_LDEF_SELECTOR = 0x7FFF };
+
+static int serve_standard_ldef(struct run *r, struct tstate *t, const struct classic_stub *st)
+{
+	struct classic_regs *regs = (struct classic_regs *)t->regs;
+	const struct classic_glue_env env = r->l->env;
+	uint8_t *sp;
+
+	if (st->kind != CLASSIC_STUB_TOOLBOX || st->name == NULL || strcmp(st->name, "Pack0"))
+		return 0;
+	sp = cg_host(&env, cg_a(regs, 7));
+	if (classic_get16(sp + 4) != STANDARD_LDEF_SELECTOR)
+		return 0;
+	classic_mirror_before(&r->l->mirror);
+	classic_standard_ldef((int16_t)classic_get16(sp + 28), sp[26], cg_ptr(&env, classic_get32(sp + 22)), classic_get32(sp + 18),
+		(int16_t)classic_get16(sp + 16), (int16_t)classic_get16(sp + 14), cg_ptr(&env, classic_get32(sp + 10)));
+	classic_mirror_after(&r->l->mirror);
+	cg_rts(&env, regs, 2);
+	return 1;
 }
 
 /* A register-based routine on the engine, for classic_gestalt.h: D0 in, D0 and A0 out. The registers of the trap being served are the starting
