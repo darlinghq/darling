@@ -142,6 +142,23 @@ int main(void)
 	CHECK(pixel(50, 69) == white && pixel(50, 40) != white);
 	CHECK(DrawThemeWindowListViewHeader(&r, kThemeStatePressed) == paramErr);
 
+	// Nothing is drawn outside the port's clip region, a region of two rectangles (an L) here
+	RgnHandle arm = NewRgn(), leg = NewRgn(), ell = NewRgn();
+	Rect armRect = { 30, 30, 50, 70 }, legRect = { 30, 30, 70, 50 };
+	RectRgn(arm, &armRect);
+	RectRgn(leg, &legRect);
+	UnionRgn(arm, leg, ell);
+	paintBackground(0xFFFF);
+	SetClip(ell);
+	CHECK(DrawThemePlacard(&r, kThemeStateActive) == noErr);
+	CHECK(pixel(60, 40) != white && pixel(40, 60) != white && pixel(60, 60) == white && pixel(65, 65) == white);
+	CHECK(DrawThemeFocusRect(&r, true) == noErr && pixel(60, 28) == white && pixel(28, 40) == white);
+	Rect everything = { -32000, -32000, 32000, 32000 };
+	ClipRect(&everything);
+	DisposeRgn(arm);
+	DisposeRgn(leg);
+	DisposeRgn(ell);
+
 	UnlockPixels(g_pix);
 	DisposeGWorld(g_world);
 

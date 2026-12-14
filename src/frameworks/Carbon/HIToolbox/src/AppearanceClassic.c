@@ -146,8 +146,43 @@ OSStatus GetThemeAccentColors(CTabHandle *outColors)
 }
 
 // The drawing calls act on the current port, in its coordinates and inside its clip: a CG context with y down from
-// the top left of the port's bounds (as Dialogs.c does), clipped to the rectangle and a margin around it.
+// the top left of the port's bounds (as Dialogs.c does), clipped to the port's clip and visible regions and to the
+// rectangle and a margin around it.
 typedef OSStatus (*DrawProc)(CGContextRef context, CGRect rect, ThemeDrawState state, Boolean flag);
+
+// Adds the rectangles of the part of area that lies in the region to the context's path, by halving the area until a
+// piece is all in or all out of the region (QuickDraw has no call that lists a region's rectangles). Returns whether
+// any piece was added.
+static Boolean addRegionRects(CGContextRef context, RgnHandle region, RgnHandle scratch, Rect area)
+{
+	if (!RectInRgn(&area, region))
+		return false;
+	RectRgn(scratch, &area);
+	DiffRgn(scratch, region, scratch);
+	int width = area.right - area.left, height = area.bottom - area.top;
+	if (EmptyRgn(scratch) || (width <= 1 && height <= 1))
+	{
+		CGContextAddRect(context, CGRectMake(area.left, area.top, width, height));
+		return true;
+	}
+	Rect first = area, second = area;
+	if (width >= height)
+		first.right = second.left = area.left + width / 2;
+	else
+		first.bottom = second.top = area.top + height / 2;
+	Boolean added = addRegionRects(context, region, scratch, first);
+	return addRegionRects(context, region, scratch, second) || added;
+}
+
+// Clips the context to the region within area; false when none of area is left
+static Boolean clipToRegion(CGContextRef context, RgnHandle region, RgnHandle scratch, Rect area)
+{
+	CGContextBeginPath(context);
+	if (!addRegionRects(context, region, scratch, area))
+		return false;
+	CGContextClip(context);
+	return true;
+}
 
 // The page of every draw routine says it draws only an active or an inactive element, and does not name the error
 // for another state (GUESS C126: paramErr).
@@ -159,19 +194,40 @@ static OSStatus drawInPort(const Rect *rect, ThemeDrawState state, Boolean flag,
 		return paramErr;
 	GrafPtr port;
 	GetPort(&port);
-	CGContextRef context = NULL;
-	if (port == NULL || QDBeginCGContext(port, &context) != noErr || context == NULL)
+	if (port == NULL)
 		return paramErr;
-	Rect bounds;
-	GetPortBounds(port, &bounds);
-	CGContextSaveGState(context);
-	CGContextTranslateCTM(context, -bounds.left, bounds.bottom);
-	CGContextScaleCTM(context, 1, -1);
-	CGRect r = CGRectMake(rect->left, rect->top, rect->right - rect->left, rect->bottom - rect->top);
-	CGContextClipToRect(context, CGRectInset(r, -margin, -margin));
-	OSStatus status = draw(context, r, state, flag);
-	CGContextRestoreGState(context);
-	QDEndCGContext(port, &context);
+	RgnHandle visible = NewRgn(), clip = NewRgn(), scratch = NewRgn();
+	CGContextRef context = NULL;
+	OSStatus status = memFullErr;
+	if (visible != NULL && clip != NULL && scratch != NULL)
+	{
+		status = QDBeginCGContext(port, &context);
+		if (status == noErr)
+		{
+			Rect bounds, area = { rect->top - margin, rect->left - margin, rect->bottom + margin, rect->right + margin };
+			GetPortBounds(port, &bounds);
+			GetPortVisibleRegion(port, visible);
+			GetPortClipRegion(port, clip);
+			SectRgn(visible, clip, clip);
+			CGContextSaveGState(context);
+			CGContextTranslateCTM(context, -bounds.left, bounds.bottom);
+			CGContextScaleCTM(context, 1, -1);
+			CGRect r = CGRectMake(rect->left, rect->top, rect->right - rect->left, rect->bottom - rect->top);
+			if (clipToRegion(context, clip, scratch, area))
+			{
+				CGContextClipToRect(context, CGRectInset(r, -margin, -margin));
+				status = draw(context, r, state, flag);
+			}
+			CGContextRestoreGState(context);
+			QDEndCGContext(port, &context);
+		}
+	}
+	if (visible != NULL)
+		DisposeRgn(visible);
+	if (clip != NULL)
+		DisposeRgn(clip);
+	if (scratch != NULL)
+		DisposeRgn(scratch);
 	return status;
 }
 
