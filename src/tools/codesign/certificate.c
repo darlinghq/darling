@@ -160,8 +160,9 @@ done:
 
 SecCodeSignerRef certificate_create_signer(const char* identity, const char* keychain,
                                           const char* identifier, int timestamp,
-                                          const uint8_t* entitlements, size_t entitlements_length) {
-	SecIdentityRef selected = select_identity(identity, keychain);
+                                          const uint8_t* entitlements, size_t entitlements_length,
+                                          uint32_t preserve_metadata, const uint32_t* code_flags) {
+	CFTypeRef selected = strcmp(identity, "-") == 0 ? CFRetain(kCFNull) : select_identity(identity, keychain);
 	if (!selected)
 		return NULL;
 
@@ -171,6 +172,22 @@ SecCodeSignerRef certificate_create_signer(const char* identity, const char* key
 	if (!parameters)
 		goto done;
 	CFDictionarySetValue(parameters, kSecCodeSignerIdentity, selected);
+	if (preserve_metadata) {
+		int64_t bits = preserve_metadata;
+		CFNumberRef value = CFNumberCreate(NULL, kCFNumberSInt64Type, &bits);
+		if (!value)
+			goto done;
+		CFDictionarySetValue(parameters, kSecCodeSignerPreserveMetadata, value);
+		CFRelease(value);
+	}
+	if (code_flags) {
+		int64_t bits = *code_flags;
+		CFNumberRef value = CFNumberCreate(NULL, kCFNumberSInt64Type, &bits);
+		if (!value)
+			goto done;
+		CFDictionarySetValue(parameters, kSecCodeSignerFlags, value);
+		CFRelease(value);
+	}
 	if (timestamp >= 0)
 		CFDictionarySetValue(parameters, kSecCodeSignerRequireTimestamp, timestamp ? kCFBooleanTrue : kCFBooleanFalse);
 	if (identifier) {
