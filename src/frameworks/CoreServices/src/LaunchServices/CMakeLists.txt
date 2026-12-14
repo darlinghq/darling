@@ -27,6 +27,7 @@ add_framework(LaunchServices
 		LaunchServices.cpp
 		LSApplicationProxy.m
 		LSBundleProxy.m
+		LSRecord.m
 		LSApplicationWorkspace.m
 		LSRunning.m
 		constants.c
