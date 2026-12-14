@@ -62,6 +62,10 @@ struct classic_glue_env {
 	   the result in *result and returns NULL, or says why the routine could not run. NULL where there is no 68k engine to call. */
 	const char *(*call68k)(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs,
 		unsigned nbufs, uint32_t *result);
+	/* Optional: a resource of the program's own file as the program gets it, which is what the routine that the program put in the Resource
+	   Manager's check-load vector makes of it (a program that keeps its resources packed): 1 with the bytes (in the program's zone, locked, valid
+	   while the program runs), 0 when there is no such routine or the resource is not there, and the caller reads the resource itself. */
+	int (*checked_resource)(void *ctx, uint32_t type, int16_t id, const uint8_t **data, uint32_t *size);
 	/* Optional: call68k for an interrupt-level routine (a VBL task): from a thread that is not the engine's, it waits until no context that runs
 	   68k code has the interrupt mask of its SR set, then calls go(go_ctx) (NULL: always) and returns without running the routine when that
 	   says 0, else runs it with mask 1. */

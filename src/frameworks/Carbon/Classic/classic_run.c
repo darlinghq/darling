@@ -1112,7 +1112,7 @@ static uint32_t check_load(struct run *r, struct tstate *t, uint32_t hook, uint3
    looked up with ResLoad off in the application's file, which gives the zone handle with no block, and the routine in the vector (or the
    default routine) loads it. 1 with the bytes of the resource, 0 when no routine is in the vector or the resource is not there (the loader
    reads it as it does without one). */
-static int segment_code_hook(void *ctx, int16_t id, const uint8_t **data, uint32_t *size)
+static int hooked_resource(void *ctx, uint32_t type, int16_t id, const uint8_t **data, uint32_t *size)
 {
 	struct run *r = ctx;
 	struct classic_launch *l = r->l;
@@ -1131,7 +1131,7 @@ static int segment_code_hook(void *ctx, int16_t id, const uint8_t **data, uint32
 	current = c->cur_res_file(c->ctx);
 	if (current != l->carbon.app_ref)
 		c->use_res_file(c->ctx, l->carbon.app_ref);
-	zone_handle = classic24_Get1Resource((int32_t)CLASSIC_RES_CODE, id);
+	zone_handle = classic24_Get1Resource((int32_t)type, id);
 	if (current != l->carbon.app_ref)
 		c->use_res_file(c->ctx, current);
 	classic_mirror_after(&l->mirror);
@@ -1140,11 +1140,34 @@ static int segment_code_hook(void *ctx, int16_t id, const uint8_t **data, uint32
 		return 0;
 	handle = cg_guest(&l->env, zone_handle);
 	check_load(r, t, hook, handle);
+	classic24_HLock(zone_handle);  /* a program that runs the resource as code needs it to stay */
 	if (master_of(r, handle) == 0)
 		return 0;
 	*data = cg_host(&l->env, master_of(r, handle));
 	*size = (uint32_t)classic_zone_handle_size(l->mem.zone, handle);
 	return 1;
+}
+
+/* for the Toolbox functions that run without the engine lock (classic_glue_env checked_resource): the lock is taken for the routine in the vector */
+static int checked_resource(void *ctx, uint32_t type, int16_t id, const uint8_t **data, uint32_t *size)
+{
+	struct run *r = ctx;
+	int took = !engine_held_by_me(r), found;
+
+	if (took) {
+		__sync_fetch_and_add(&r->waiting, 1);
+		engine_lock(r);
+		__sync_fetch_and_sub(&r->waiting, 1);
+	}
+	found = hooked_resource(ctx, type, id, data, size);
+	if (took)
+		engine_unlock(r);
+	return found;
+}
+
+static int segment_code_hook(void *ctx, int16_t id, const uint8_t **data, uint32_t *size)
+{
+	return hooked_resource(ctx, CLASSIC_RES_CODE, id, data, size);
 }
 
 /* The Resource Manager's calls that hand out a handle while the program has patched $A0FC. A look-up goes with ResLoad off, which gives the
@@ -1625,6 +1648,7 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	l->env.host_leave = host_leave;
 	l->env.host_enter = host_enter;
 	l->code_hook = segment_code_hook;
+	l->env.checked_resource = checked_resource;
 	l->code_hook_ctx = &r;
 	engine_lock(&r);
 	if (l->kind == CLASSIC_KIND_CFM68K) {
@@ -1649,6 +1673,7 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	l->env.host_leave = NULL;
 	l->env.host_enter = NULL;
 	l->code_hook = NULL;
+	l->env.checked_resource = NULL;
 	l->code_hook_ctx = NULL;
 	free(r.cl.fork);
 	classic_gestalt_reset();  /* its selector functions hold &r, which ends here */

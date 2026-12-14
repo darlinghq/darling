@@ -73,15 +73,22 @@ static void *ldef_resolve(int16_t id)
 	void *h;
 	uint32_t code;
 	unsigned i;
+	const uint8_t *bytes;
+	uint32_t size;
 
 	if (!ldef_env || ldef_env->addr_mask)
 		return NULL;
-	/* the code stays where it is while lists use it (a locked block is neither moved nor purged) */
-	if ((h = GetResource(LDEF_TYPE, id)) == NULL)
-		return NULL;
-	HNoPurge(h);
-	HLock(h);
-	code = classic_get32(h);  /* the master pointer, as the 68k code sees it */
+	/* a program that keeps its resources packed has the routine in the Resource Manager's check-load vector unpack the code (classic_run.c) */
+	if (ldef_env->checked_resource != NULL && ldef_env->checked_resource(ldef_env->call_ctx, LDEF_TYPE, id, &bytes, &size)) {
+		code = cg_guest(ldef_env, bytes);
+	} else {
+		/* the code stays where it is while lists use it (a locked block is neither moved nor purged) */
+		if ((h = GetResource(LDEF_TYPE, id)) == NULL)
+			return NULL;
+		HNoPurge(h);
+		HLock(h);
+		code = classic_get32(h);  /* the master pointer, as the 68k code sees it */
+	}
 	if (code == 0)
 		return NULL;
 	for (i = 0; i < LDEF_POOL && ldef_code[i] != code; i++)
