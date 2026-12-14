@@ -6,7 +6,7 @@
 # DARLING_EMU_GUESTS. It makes a window and a list in it and writes a result record that this script checks. Needs no display.
 #
 #   run.sh <scratch directory> [model]          model is DARLING_M68K_MODEL: 68000, 68030 (default), 68040
-#   SIZE_FLAGS      the SIZE flags in hex: 0080 (default, 32-bit addressing) or 4000 (24-bit addressing)
+#   SIZE_FLAGS      the SIZE flags in hex: 0080 (default, 32-bit addressing); with 4000 (24-bit addressing) a program gets no list of its own definition, as before, and this test fails
 #   M68K_TC_PREFIX  the m68k-elf binutils (default $HOME/opt/m68k-toolchain)
 # Prints PASS (exit 0) or FAIL.
 set -e
