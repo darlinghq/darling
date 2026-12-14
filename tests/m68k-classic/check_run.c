@@ -1519,7 +1519,7 @@ static void check_appearance_shapes(enum classic_model model, const char *label)
 	teardown(&s);
 }
 
-/* The Navigation Services imports take the C frame (GUESS N8): the parameters as longs above the return address, the result in D0 whole, and the callee pops
+/* The Navigation Services imports take the C frame (GUESS C143): the parameters as longs above the return address, the result in D0 whole, and the callee pops
    the parameters and the return address. D4 = SP before the pushes, D5 = SP after the call, D3 = D0. */
 static void check_navigation_imports(enum classic_model model, const char *label)
 {

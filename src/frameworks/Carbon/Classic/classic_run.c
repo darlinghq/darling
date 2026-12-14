@@ -851,7 +851,7 @@ _Static_assert(CLASSIC_IMPORT_STUBS == CLASSIC_MM_IMPORT_COUNT, "an import stub 
 /* The procedure information of a selector function, OSErr (OSType, long *) in the Pascal form (Figure 2-6: a 2-byte result, two 4-byte parameters) */
 enum { SELECTOR_FUNCTION_PROC_INFO = 0x3E0 };
 
-/* An Appearance Manager call (GUESS C109, C125) or a Navigation Services one (GUESS N8, served by classic_nav.c), by the name of the routine: the
+/* An Appearance Manager call (GUESS C109, C125) or a Navigation Services one (GUESS C143, served by classic_nav.c), by the name of the routine: the
    generated wrapper of classic_mm.c takes the frame's parameters at their own types (an Appearance window or rectangle is a guest pointer through
    cg_ptr, a Navigation pointer a guest address) and returns the result. Out of the engine lock, between the mirror's syncs, as a Toolbox trap's
    Darling function is. */
@@ -875,7 +875,7 @@ static uint32_t call_import(struct run *r, enum classic_mm_import which, const s
    the stack holds the return address and then the parameters. NewRoutineDescriptor and DisposeRoutineDescriptor take the Pascal frame (the
    result in the caller's result space, the callee pops its parameters), as do the Appearance calls (GUESS C109, C125); CallUniversalProc leaves them to
    its caller and returns in D0 (GUESS C91, plan
-   task C6-6); NewGestalt and the Navigation calls take the C frame with a callee that pops, the result in D0 (GUESS C105, plan task C5-2b; GUESS N8). */
+   task C6-6); NewGestalt and the Navigation calls take the C frame with a callee that pops, the result in D0 (GUESS C105, plan task C5-2b; GUESS C143). */
 static int serve_mm_import(struct run *r, struct tstate *t, const struct classic_stub *st)
 {
 	const struct classic_glue_env *env = &r->l->env;
@@ -913,7 +913,7 @@ static int serve_mm_import(struct run *r, struct tstate *t, const struct classic
 		break;
 	}
 	default:
-		if (st->index >= CLASSIC_MM_NAVIGATION_FIRST) {  /* the C frame: the result is in D0, the callee pops (GUESS N8) */
+		if (st->index >= CLASSIC_MM_NAVIGATION_FIRST) {  /* the C frame: the result is in D0, the callee pops (GUESS C143) */
 			cg_set_d(regs, 0, call_import(r, st->index, &c.a));
 			break;
 		}

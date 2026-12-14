@@ -4,6 +4,7 @@
 #include "classic_test.h"
 
 #include "cfm_mixedmode.h"
+#include "classic_glue.h"
 #include "classic_mm.h"
 
 struct mem {
@@ -442,8 +443,8 @@ static void check_imports(void)
 	uint32_t upp, upp2;
 	enum classic_mm_status st;
 
-	CHECK("the table is the four of InterfaceLib, the 30 of AppearanceLib and the 5 of NavigationLib", CLASSIC_MM_IMPORT_COUNT == 39 && CLASSIC_MM_APPEARANCE_FIRST == 4
-		&& CLASSIC_MM_NAVIGATION_FIRST == 34 && CLASSIC_MM_NAVIGATION_COUNT == 5);
+	CHECK("the table is the four of InterfaceLib, the 30 of AppearanceLib and the 6 of NavigationLib", CLASSIC_MM_IMPORT_COUNT == 40 && CLASSIC_MM_APPEARANCE_FIRST == 4
+		&& CLASSIC_MM_NAVIGATION_FIRST == 34 && CLASSIC_MM_NAVIGATION_COUNT == 6);
 	CHECK("an Appearance import is found in AppearanceLib and nowhere else, and the others are not there",
 		classic_mm_import_find("AppearanceLib", "RegisterAppearanceClient") >= CLASSIC_MM_APPEARANCE_FIRST
 		&& classic_mm_import_find("AppearanceLib", "UnregisterAppearanceClient") >= CLASSIC_MM_APPEARANCE_FIRST
@@ -553,18 +554,18 @@ static void check_imports(void)
 
 	/* The Navigation Services calls (Programming With Navigation Services 1.1): the C frame, the parameters as longs, a callee that pops them, the result in D0 */
 	{
-		static const char *const names[] = { "NavDisposeReply", "NavGetDefaultDialogOptions", "NavLibraryVersion", "NavLoad", "NavUnload" };
+		static const char *const names[] = { "NavDisposeReply", "NavGetDefaultDialogOptions", "NavLibraryVersion", "NavLoad", "NavPutFile", "NavUnload" };
 		unsigned i;
 		int found = 1, wrong_library = 0;
 
-		for (i = 0; i < 5; i++) {
+		for (i = 0; i < 6; i++) {
 			int w = classic_mm_import_find("NavigationLib", names[i]);
 
 			found = found && w >= CLASSIC_MM_NAVIGATION_FIRST && w < CLASSIC_MM_IMPORT_COUNT && strcmp(classic_mm_import_name((enum classic_mm_import)w), names[i]) == 0
 				&& classic_mm_import_find_symbol(names[i]) == w;
 			wrong_library += classic_mm_import_find("AppearanceLib", names[i]) != -1 || classic_mm_import_find("InterfaceLib", names[i]) != -1;
 		}
-		CHECK("the 5 Navigation imports are found in NavigationLib, by name and by symbol, and under no other library", found && wrong_library == 0
+		CHECK("the 6 Navigation imports are found in NavigationLib, by name and by symbol, and under no other library", found && wrong_library == 0
 			&& classic_mm_import_has_library("NavigationLib") && classic_mm_import_find("NavigationLib", "NavServicesCanRun") == -1
 			&& classic_mm_import_find("NavigationLib", "RegisterAppearanceClient") == -1 && classic_mm_import_find("NavigationLib", "NewGestalt") == -1);
 	}
@@ -587,6 +588,18 @@ static void check_imports(void)
 			&& c.a.count == 0 && c.a.pop == 0 && c.a.result_size == 2
 		&& classic_mm_import_args(mem_read, &m, (enum classic_mm_import)classic_mm_import_find("NavigationLib", "NavUnload"), BASE, &c) == CLASSIC_MM_OK
 			&& c.a.count == 0 && c.a.pop == 0 && c.a.result_size == 2);
+	memset(&m, 0, sizeof m);
+	m.base = BASE;
+	m.length = 64;
+	{
+		unsigned k;
+
+		for (k = 0; k < 7; k++)
+			put(&m, 4 + 4 * k, 4, 0x1000u + k);
+	}
+	CHECK("NavPutFile's C frame: seven longs, first nearest the return address, 28 popped by the callee, the OSErr in D0",
+		classic_mm_import_args(mem_read, &m, (enum classic_mm_import)classic_mm_import_find("NavigationLib", "NavPutFile"), BASE, &c) == CLASSIC_MM_OK
+		&& c.a.count == 7 && c.a.args[0] == 0x1000 && c.a.args[6] == 0x1006 && c.a.pop == 28 && c.a.result_at == 0 && c.a.result_size == 2 && !c.a.pascal);
 	m.length = 7;
 	CHECK("a Navigation frame cut off is refused", classic_mm_import_args(mem_read, &m, (enum classic_mm_import)classic_mm_import_find("NavigationLib", "NavDisposeReply"),
 		BASE, &c) == CLASSIC_MM_ERR_STACK);
@@ -629,11 +642,61 @@ static void check_imports(void)
 	CHECK("the pool is empty after it is freed", pool.count == 0 && pool.made == NULL);
 }
 
-/* the late-bound wrappers of the generated Appearance imports find Darling's functions here; this test never calls one */
+/* Darling's NavPutFile: it notes each argument as it arrives and, given an event routine, sends it Terminate with the user data it was given. The
+   late-bound wrappers of the generated Appearance imports find Darling's functions here too; this test calls no other one. */
+static struct { const void *location, *reply, *options; uint32_t type, creator; unsigned calls; } put_seen;
+static uint32_t log68k[3], proc68k;
+
+static int16_t mock_put_file(const void *location, void *reply, const void *options, void *event, uint32_t type, uint32_t creator, void *ud)
+{
+	put_seen.location = location, put_seen.reply = reply, put_seen.options = options, put_seen.type = type, put_seen.creator = creator;
+	put_seen.calls++;
+	if (event != NULL) {
+		uint8_t cb[256] = { 0 };
+
+		((void (*)(uint32_t, void *, void *))(uintptr_t)event)(3, cb, ud);
+	}
+	return -128;
+}
+
+static int16_t mock_dispose_reply(void *reply)
+{
+	(void)reply;
+	return 0;
+}
+
 void (*classic_glue_import(const char *name))(void)
 {
-	(void)name;
+	if (strcmp(name, "NavDisposeReply") == 0)   /* the reply's own storage is released when it is copied out */
+		return (void (*)(void))mock_dispose_reply;
+	return strcmp(name, "NavPutFile") == 0 ? (void (*)(void))mock_put_file : NULL;
+}
+
+static const char *mock_call68k(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs, unsigned nbufs,
+	uint32_t *result)
+{
+	(void)ctx; (void)proc_info; (void)bufs; (void)nbufs;
+	proc68k = proc;
+	memcpy(log68k, args, sizeof log68k);
+	*result = 0;
 	return NULL;
+}
+
+/* NavPutFile's seven longs through the import table to Darling: each lands in its own parameter (the wrapper is generated from the YAML, so a swap of
+   two of the same width would pass every check of the frame) */
+static void check_navigation_put_file(void)
+{
+	static uint8_t mem[0x1000];
+	struct classic_glue_env env = { .base = mem, .call68k = mock_call68k };
+	const uint32_t args[7] = { 0x100, 0x200, 0x300, 0x400, 0x11111111u, 0x22222222u, 0x33333333u };
+	uint32_t result = classic_mm_navigation_call((enum classic_mm_import)classic_mm_import_find("NavigationLib", "NavPutFile"), &env, args);
+
+	CHECK("NavPutFile through the import table: the location reaches Darling in place, the reply and the options as Darling-sized copies",
+		put_seen.calls == 1 && put_seen.location == mem + 0x100 && put_seen.reply != NULL && put_seen.reply != mem + 0x200 && put_seen.options != NULL
+		&& put_seen.options != mem + 0x300);
+	CHECK("fileType and fileCreator are the fifth and sixth long, and the program's user data is the seventh, given to the event routine",
+		put_seen.type == 0x11111111u && put_seen.creator == 0x22222222u && proc68k == 0x400 && log68k[0] == 3 && log68k[2] == 0x33333333u);
+	CHECK("the OSErr comes back whole", (int16_t)result == -128);
 }
 
 int main(void)
@@ -643,6 +706,7 @@ int main(void)
 	check_collect();
 	check_shared_reader();
 	check_imports();
+	check_navigation_put_file();
 	if (failures)
 		printf("%d of %d checks failed\n", failures, checks);
 	return failures != 0;

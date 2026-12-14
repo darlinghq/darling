@@ -22,3 +22,7 @@ _Static_assert(__builtin_offsetof(NavDialogOptions, savedFileName) == NAVOPT_SAV
 _Static_assert(__builtin_offsetof(NavDialogOptions, message) == NAVOPT_MESSAGE, "NavDialogOptions.message");
 _Static_assert(__builtin_offsetof(NavDialogOptions, popupExtension) == NAVOPT_POPUP, "NavDialogOptions.popupExtension");
 _Static_assert(__builtin_offsetof(NavDialogOptions, reserved) == NAVOPT_GUEST_SIZE, "the 16 bytes Darling adds follow the 68k record");
+_Static_assert(__builtin_offsetof(NavCBRec, context) == NAVCB_CONTEXT, "NavCBRec.context");
+_Static_assert(kNavCBUserAction == NAVCB_USER_ACTION && kNavCBCancel == NAVCB_CANCEL && kNavCBAccept == NAVCB_ACCEPT, "the event messages");
+_Static_assert(kNavUserActionCancel == NAVUSER_CANCEL && kNavUserActionOpen == NAVUSER_OPEN && kNavUserActionSaveAs == NAVUSER_SAVEAS
+	&& kNavUserActionChoose == NAVUSER_CHOOSE, "the user actions");

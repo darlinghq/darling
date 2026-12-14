@@ -288,7 +288,7 @@ add_test(NAME classic_stdfile COMMAND test_classic_stdfile)
 set_source_files_properties(classic_nav.c PROPERTIES COMPILE_DEFINITIONS CLASSIC_LATE_BIND)
 # Navigation Services for a CFM-68K program (classic_nav.c) on a mock of Darling's NavDisposeReply: the 68k records are smaller than Darling's, so the
 # canaries after each guest record must stay, the defaults are 0xE4 and the saveFileName of Darling's reply is released.
-add_executable(test_classic_nav ${CLASSIC_TESTS}/check_nav.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_nav.c)
+add_executable(test_classic_nav ${CLASSIC_TESTS}/check_nav.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_nav.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_callback.c)
 target_compile_definitions(test_classic_nav PRIVATE CLASSIC_LATE_BIND)
 target_compile_options(test_classic_nav PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_classic_nav PRIVATE ${CLASSIC_TESTS} ${CMAKE_CURRENT_SOURCE_DIR})

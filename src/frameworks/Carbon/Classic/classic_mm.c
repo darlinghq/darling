@@ -159,7 +159,7 @@ _Static_assert(CLASSIC_APPEARANCE_IMPORT_COUNT == CLASSIC_MM_APPEARANCE_COUNT, "
 _Static_assert(sizeof classic_appearance_imports / sizeof classic_appearance_imports[0] == CLASSIC_MM_APPEARANCE_COUNT,
 	"the rows import_row reads are the count it bounds by");
 
-/* The 5 of NavigationLib: the same, from navigation-10.yaml (GUESS N8, C convention); the callee pops the figure of the row. */
+/* The NavigationLib rows: the same, from navigation-10.yaml (GUESS C143, C convention); the callee pops the figure of the row. */
 #include "classic_navigation_imports.h"
 _Static_assert(CLASSIC_NAVIGATION_IMPORT_COUNT == CLASSIC_MM_NAVIGATION_COUNT, "an import of the table for each generated row");
 _Static_assert(sizeof classic_navigation_imports / sizeof classic_navigation_imports[0] == CLASSIC_MM_NAVIGATION_COUNT,

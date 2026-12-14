@@ -23,6 +23,9 @@ enum {
 	NAVINFO_ISFOLDER = 2, NAVINFO_CREATED = 4, NAVINFO_MODIFIED = 8, NAVINFO_DATASIZE = 16, NAVINFO_TYPE = 24,
 	NAVINFO_CREATOR = 28, NAVINFO_FLAGS = 32,
 	NAVTYPELIST_COUNT = 6, NAVTYPELIST_TYPES = 8,
+	NAVCB_CONTEXT = 2,                /* NavCBRec.context, Darling's NavDialogRef, in the record the event procedure is given */
+	NAVCB_START = 2, NAVCB_TERMINATE = 3, NAVCB_ACCEPT = 9, NAVCB_CANCEL = 10, NAVCB_USER_ACTION = 12,
+	NAVUSER_CANCEL = 1, NAVUSER_OPEN = 2, NAVUSER_SAVEAS = 3, NAVUSER_CHOOSE = 4,   /* NavUserAction */
 	NAVOPT_FLAGS_1_0 = 0x0FFF,        /* the dialog option flags of Navigation Services 1.x: the bits above are Carbon-era (Navigation.h) */
 	NAVOPT_DEFAULT_FLAGS = 0xE4,      /* kNavDefaultNavDlogOptions as the options page prints it (Darling's is 0x93E4) */
 };
@@ -36,6 +39,7 @@ CLASSIC_LATE(int16_t, NavPutFile, (const void *location, void *reply, const void
 	void *user_data), (location, reply, options, event, type, creator, user_data))
 CLASSIC_LATE(int16_t, NavDisposeReply, (void *reply), (reply))
 CLASSIC_LATE(int16_t, NavGetDefaultDialogOptions, (void *options), (options))
+CLASSIC_LATE(uint32_t, NavDialogGetUserAction, (void *dialog), (dialog))
 #pragma GCC diagnostic pop
 #endif
 
@@ -46,6 +50,11 @@ void classic_nav_options_in(uint8_t *darling, const uint8_t *guest);
 void classic_nav_reply_out(uint8_t *guest, uint8_t *darling);
 
 int16_t classic_nav_NavGetDefaultDialogOptions(const struct classic_glue_env *e, uint32_t options);
+/* NavPutFile(defaultLocation, reply, options, eventProc, fileType, fileCreator, callBackUD): the 68k options copied in, the 20-byte reply copied out
+   (also on an error: userCanceledErr, and unimpErr when no panel can be shown, GUESS C138), the event procedure called through a context on this call's
+   stack (the Pascal frame: selector, NavCBRec pointer, the program's callBackUD) with kNavCBUserAction turned into kNavCBAccept or kNavCBCancel. */
+int16_t classic_nav_NavPutFile(const struct classic_glue_env *e, uint32_t location, uint32_t reply, uint32_t options, uint32_t event, uint32_t type,
+	uint32_t creator, uint32_t user_data);
 int16_t classic_nav_NavDisposeReply(const struct classic_glue_env *e, uint32_t reply);
 int16_t classic_nav_NavLoad(const struct classic_glue_env *e);
 int16_t classic_nav_NavUnload(const struct classic_glue_env *e);

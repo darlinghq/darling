@@ -281,7 +281,7 @@ static void check_library(void)
 		cfm_call(&c, 1, ppc, 6, V(&s, R0 + 7));        /* and for 'pwpc' */
 		cfm_call(&c, 1, iface, 6, V(&s, 19));          /* GetSharedLibrary of a library with import-table names */
 		cfm_call(&c, 5, iface_find, 4, V(&s, 20));     /* and FindSymbol of a name in it */
-		cfm_call(&c, 1, navlib, 6, V(&s, 23));         /* GetSharedLibrary of NavigationLib, which serves imports since N4 */
+		cfm_call(&c, 1, navlib, 6, V(&s, 23));         /* GetSharedLibrary of NavigationLib, which serves imports since the first Navigation row (C94) */
 		cfm_call(&c, 5, nav_find, 4, V(&s, 24));       /* and FindSymbol of a name in it */
 		w16(&c, 0x23FC); w32(&c, 0x600D); w32(&c, V(&s, 21));   /* the program went on to its end */
 		finish(&c);
