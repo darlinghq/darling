@@ -399,7 +399,7 @@ static inline id mutableCopyWithZone(NSParagraphStyle *self, NSZone *zone) {
     return UIF_EXTRA_NSParagraphStyle(self)->_compositionLanguage;
 }
 
-- (BOOL) fullyJustified {
+- (BOOL) isFullyJustified {
     return UIF_EXTRA_NSParagraphStyle(self)->_fullyJustified;
 }
 
