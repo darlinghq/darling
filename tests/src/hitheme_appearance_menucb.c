@@ -69,58 +69,6 @@ static int finish(const char *name)
 	return 0;
 }
 
-#include <Carbon/Carbon.h>
-#include <stdio.h>
-#include <stdlib.h>
-
-#ifndef __LP64__
-
-static int g_failures;
-
-#define CHECK(cond) do { if (!(cond)) { printf("FAIL %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
-
-static GWorldPtr g_world;
-static PixMapHandle g_pix;
-
-// The port is 100 by 100 pixels with its origin at (10, 10): local (x, y) is pixel (x - 10, y - 10)
-static UInt32 pixel(int x, int y)
-{
-	const UInt8 *row = (const UInt8 *) GetPixBaseAddr(g_pix) + (long) (y - 10) * GetPixRowBytes(g_pix);
-	return ((const UInt32 *) row)[x - 10] & 0xFFFFFF;
-}
-
-static void paintWhite(void)
-{
-	RGBColor c = { 0xFFFF, 0xFFFF, 0xFFFF };
-	Rect all = { 10, 10, 110, 110 };
-	RGBForeColor(&c);
-	PaintRect(&all);
-}
-
-static void openPort(void)
-{
-	Rect bounds = { 0, 0, 100, 100 };
-	if (NewGWorld(&g_world, 32, &bounds, NULL, NULL, 0) != noErr)
-		exit(1);
-	g_pix = GetGWorldPixMap(g_world);
-	LockPixels(g_pix);
-	SetGWorld(g_world, NULL);
-	SetOrigin(10, 10);
-}
-
-static int finish(const char *name)
-{
-	UnlockPixels(g_pix);
-	DisposeGWorld(g_world);
-	if (g_failures != 0)
-	{
-		printf("%s: %d failure(s)\n", name, g_failures);
-		return 1;
-	}
-	printf("PASS %s\n", name);
-	return 0;
-}
-
 // The menu callbacks of Appearance 1.0.1 (Inside Macintosh: Mac OS 8 Toolbox Reference, Appearance Manager):
 // DrawThemeMenuTitle and DrawThemeMenuItem draw the background, then call the program's function with the rectangle it
 // draws in, the port's depth, whether it is a color device and the caller's data, with the clip held to that rectangle
