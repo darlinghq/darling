@@ -302,6 +302,10 @@ static int serve_cfm(struct run *r, struct tstate *t);
 static int serve_mm_import(struct run *r, struct tstate *t, const struct classic_stub *st);
 
 /* 1 when the stub was served, 0 when nothing serves it (reported by the caller), -1 for an exit, -2 for a failure already reported */
+static void resource_hook_after(struct run *r, struct tstate *t, const struct classic_stub *st, uint32_t loaded);
+static int resource_stub_serve(struct run *r, struct tstate *t, const struct classic_stub *st);
+static uint32_t resource_loaded_arg(struct run *r, struct tstate *t, const struct classic_stub *st);
+
 static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 {
 	struct classic_launch *l = r->l;
@@ -364,7 +368,15 @@ static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 		cg_rts(&env, (struct classic_regs *)t->regs, 4);
 		return 1;
 	}
-	g = classic_mirror_call(&l->mirror, &env, trap_word(t, st), (struct classic_regs *)t->regs);
+	if (resource_stub_serve(r, t, st))
+		return 1;
+	{
+		uint32_t loaded = resource_loaded_arg(r, t, st);
+
+		g = classic_mirror_call(&l->mirror, &env, trap_word(t, st), (struct classic_regs *)t->regs);
+		if (g != NULL)
+			resource_hook_after(r, t, st, loaded);
+	}
 	return g != NULL;
 }
 
@@ -789,6 +801,155 @@ static const char *call_routine_on(struct run *r, struct tstate *t, uint32_t pro
 			*result = narrow(classic_get32((const uint8_t *)&regs->d[0]), info.result_size);
 	}
 	return NULL;
+}
+
+/* ---- the Resource Manager's check-load hook, trap $A0FC ---- */
+
+/* QUIRK: the Resource Manager calls through the vector of the OS trap $A0FC (named ResourceStub, jCheckLoad in the Resource Manager's own
+   sources) each time it hands out a resource, and a program may patch that vector with SetTrapAddress to look at the resource, or change it,
+   before the caller gets it: a program that stores its resources packed uses it to unpack them as they are loaded. The Trap Manager
+   documents SetTrapAddress; the vector's calling convention is not in the public documentation. What is observed: the routine is entered with
+   A2 pointing at a 12-byte resource reference (the ID in the first word, the name offset, the attributes byte, the 3-byte data offset, and at
+   offset 8 the handle) and A4 holding the handle of the resource map; it returns the handle of the resource in A0 and the Resource Manager
+   uses the handle that is then in the reference (a hook that replaces the resource's handle stores the new one there); the default routine
+   (the original vector) loads the resource if it is not loaded and returns the handle. It is called for GetResource, Get1Resource,
+   GetNamedResource, Get1NamedResource, GetIndResource, Get1IndResource and LoadResource, once for each handle that is not NIL.
+   Evidence (tier 4, other compatibility project behaviour, summarised in our own words): the systemless project, https://github.com/benletchford/systemless
+   (GPL-3.0-or-later; read for behaviour only, src/systems/macintosh/trap/resource.rs, where the vector is called "jCheckLoad" and is run
+   with A2 = the reference and A4 = the map handle after the lookups above and LoadResource); and the use of a program that patches this
+   vector to unpack its code and data resources, seen in its own startup code (a third-party program, inspected for diagnosis only). Not
+   Mac-observed: no 68k Macintosh was available. Reference attributes and the map handle are not kept here: the attribute byte is 0 and
+   A4 is 0.
+   Test: tests/m68k-classic/rsrchook1 (a program patches $A0FC, loads a resource and finds that the hook ran and that its handle is used). */
+static int resource_getter(const struct classic_stub *st, int *takes_handle)
+{
+	static const char *const getters[] = { "GetResource", "Get1Resource", "GetNamedResource", "Get1NamedResource", "GetIndResource",
+		"Get1IndResource" };
+	size_t i;
+
+	*takes_handle = 0;
+	if (st->kind != CLASSIC_STUB_TOOLBOX || st->name == NULL)
+		return 0;
+	for (i = 0; i < sizeof getters / sizeof getters[0]; i++)
+		if (!strcmp(st->name, getters[i]))
+			return 1;
+	if (!strcmp(st->name, "LoadResource")) {
+		*takes_handle = 1;
+		return 1;
+	}
+	return 0;
+}
+
+/* The handle LoadResource gets, read before the trap pops it (return address, then the handle); 0 for the others */
+static uint32_t resource_loaded_arg(struct run *r, struct tstate *t, const struct classic_stub *st)
+{
+	int takes_handle;
+	const uint8_t *p;
+
+	if (!resource_getter(st, &takes_handle) || !takes_handle)
+		return 0;
+	p = guest_word(r, reg32(t, offsetof(struct m68k_regs, a) + 4 * 7) + 4);
+	return p != NULL ? classic_get32(p) : 0;
+}
+
+/* The stub of $A0FC and the routine the program put in the vector, 0 when it is the stub's own */
+static uint32_t resource_hook_routine(struct run *r)
+{
+	const struct classic_image *img = &r->l->img;
+	struct classic_trapaddr_regs ta = { 0xFC, 0xA346, 0 };  /* GetOSTrapAddress */
+	uint32_t i, stub = 0;
+
+	if (classic_trapaddr(img, &ta) != CLASSIC_TRAPADDR_OK)
+		return 0;
+	for (i = 0; i < img->nstubs; i++)
+		if (img->stubs[i].kind == CLASSIC_STUB_OS && img->stubs[i].name != NULL && !strcmp(img->stubs[i].name, "ResourceStub"))
+			stub = classic_stub_address(img, i);
+	return ta.a0 != stub ? ta.a0 : 0;
+}
+
+/* The default routine of $A0FC, as a program that chains to the old vector gets it: the handle of the reference in A0 */
+static int resource_stub_serve(struct run *r, struct tstate *t, const struct classic_stub *st)
+{
+	struct classic_regs *regs = (struct classic_regs *)t->regs;
+	const struct classic_glue_env env = r->l->env;
+	const uint8_t *ref;
+
+	if (st->kind != CLASSIC_STUB_OS || st->name == NULL || strcmp(st->name, "ResourceStub"))
+		return 0;
+	ref = guest_word(r, cg_a(regs, 2) + 8);
+	cg_set_a(regs, 0, ref != NULL ? classic_get32(ref) : 0);
+	cg_rts(&env, regs, 0);
+	return 1;
+}
+
+/* Runs the program's routine for $A0FC with A2 at a reference that holds the handle, on the nested register block, and returns the handle
+   that the reference holds afterwards. The caller's registers are not touched: a Toolbox trap keeps D3-D7 and A2-A6, and the rest is its own. */
+static uint32_t run_resource_hook(struct run *r, struct tstate *t, uint32_t hook, uint32_t handle)
+{
+	const struct classic_glue_env *env = &r->l->env;
+	struct m68k_regs *regs;
+	uint8_t *saved_regs = t->regs;
+	uint32_t saved_at = t->regs_at, sp, ref, result;
+	int st;
+
+	if (t != &r->main || t->depth >= NEST_MAX)
+		return handle;
+	if (t->nest[t->depth].regs == NULL
+		&& !r->host->map(r->host->ctx, REG_BLOCK_BYTES, &t->nest[t->depth].regs, &t->nest[t->depth].regs_at))
+		return handle;
+	regs = (struct m68k_regs *)t->nest[t->depth].regs;
+	memcpy(regs, saved_regs, sizeof *regs);
+	sp = classic_get32((const uint8_t *)&regs->a[7]);
+	sp = (sp - 12) & ~1u;
+	ref = sp;
+	memset(cg_host(env, ref), 0, 12);
+	classic_put16(cg_host(env, ref + 2), 0xFFFF);  /* no name */
+	classic_put32(cg_host(env, ref + 8), handle);
+	sp -= 4;
+	classic_put32(cg_host(env, sp), classic_stub_address(&r->l->img, 0));
+	classic_put32((uint8_t *)&regs->a[7], sp);
+	classic_put32((uint8_t *)&regs->a[2], ref);
+	classic_put32((uint8_t *)&regs->a[4], 0);
+	classic_put32((uint8_t *)&regs->a[0], handle);
+	classic_put32((uint8_t *)&regs->pc, hook);
+	t->regs = (uint8_t *)regs;
+	t->regs_at = t->nest[t->depth].regs_at;
+	t->depth++;
+	st = pump(r, t);
+	t->depth--;
+	t->regs = saved_regs;
+	t->regs_at = saved_at;
+	if (st == PUMP_EXIT)
+		quit_exit(r, 0);
+	if (st != PUMP_RETURN)
+		exit(CLASSIC_EXIT_FAILURE);
+	result = classic_get32(cg_host(env, ref + 8));
+	return result;
+}
+
+/* After a Resource Manager call that hands out a handle: the hook the program put in $A0FC runs, and the handle it leaves in the reference
+   is the result (in the result slot of the Pascal function, which is on top of the stack now, or, for LoadResource, nothing more) */
+static void resource_hook_after(struct run *r, struct tstate *t, const struct classic_stub *st, uint32_t loaded)
+{
+	int takes_handle;
+	uint32_t hook, handle;
+	uint8_t *slot;
+
+	if (!resource_getter(st, &takes_handle))
+		return;
+	hook = resource_hook_routine(r);
+	if (hook == 0)
+		return;
+	if (takes_handle) {
+		if (loaded != 0)
+			run_resource_hook(r, t, hook, loaded);
+		return;
+	}
+	slot = cg_host(&r->l->env, reg32(t, offsetof(struct m68k_regs, a) + 4 * 7));
+	handle = classic_get32(slot);
+	if (handle == 0)
+		return;
+	classic_put32(slot, run_resource_hook(r, t, hook, handle));
 }
 
 /* The result of a routine served to its caller: D0 for a C one, else in the caller's result space (a byte in the high byte of its slot, GUESS C88) */
