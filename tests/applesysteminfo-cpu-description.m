@@ -29,8 +29,15 @@ int main(void)
 		Boolean (*upgradable)(void) = dlsym(h, "ASI_PhysicalMemoryIsUpgradable");
 		CFStringRef (*localized)(CFStringRef) = dlsym(h, "ASI_GetLocalizedCPUDescriptionForCPUDescription");
 		int (*ncpu)(void) = dlsym(h, "ASI_NumberOfCPUs");
-		expect(dlsym(h, "ASI_GetComputerUniqueIdentfier") != NULL, "ASI_GetComputerUniqueIdentfier exported");
-		expect(dlsym(h, "ASI_GetLocalizedMarketingName") != NULL, "ASI_GetLocalizedMarketingName exported");
+		CFStringRef (*ident)(void) = dlsym(h, "ASI_GetComputerUniqueIdentfier");
+		CFStringRef (*marketing)(void) = dlsym(h, "ASI_GetLocalizedMarketingName");
+		expect(ident && marketing, "ASI_GetComputerUniqueIdentfier and ASI_GetLocalizedMarketingName exported");
+		if (ident && marketing) {
+			CFStringRef i1 = ident(), i2 = ident(), m = marketing();
+			expect(i1 != NULL && CFGetTypeID(i1) == CFStringGetTypeID() && CFStringGetLength(i1) == 7, "the unique identifier is a 7 character CFString");
+			expect(i1 != NULL && i1 == i2, "the unique identifier is the same object on every call");
+			expect(m != NULL && CFGetTypeID(m) == CFStringGetTypeID() && CFStringGetLength(m) > 0, "the marketing name is a non-empty CFString");
+		}
 		expect(describe && upgradable && localized && ncpu, "the four functions are exported");
 		if (!(describe && upgradable && localized && ncpu))
 			return 1;
@@ -48,8 +55,7 @@ int main(void)
 		d = describe(0);
 		expect(d != NULL && CFStringGetLength(d) > 0, "the description survives balanced releases");
 		CFStringRef l = localized(d);
-		expect(l != NULL && CFEqual(l, d), "the localized description is the description");
-		CFRelease(l);
+		expect(l == d, "the localized description is the description itself, not retained");
 		CFRelease(d);
 		expect(localized(NULL) == NULL, "a NULL description gives NULL");
 		expect(!upgradable(), "memory is not upgradable");

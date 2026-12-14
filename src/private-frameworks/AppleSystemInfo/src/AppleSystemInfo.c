@@ -2,6 +2,9 @@
 #include <mach/host_info.h>
 #include <sys/sysctl.h>
 #include <dispatch/dispatch.h>
+#include <unistd.h>
+#include <uuid/uuid.h>
+#include <time.h>
 
 CFStringRef ASI_CopyComputerModelName(int arg0) {
 	return CFSTR("UNIMPLEMENTED");
@@ -11,7 +14,7 @@ static int cpu_count(void) {
 	int n = 0;
 	size_t len = sizeof(n);
 	if (sysctlbyname("hw.ncpu", &n, &len, NULL, 0) != 0 || n < 1) {
-		return 0;
+		return 1; // a running process has at least one CPU
 	}
 	return n;
 }
@@ -54,19 +57,59 @@ Boolean ASI_PhysicalMemoryIsUpgradable(void) {
 
 CFStringRef ASI_GetLocalizedCPUDescriptionForCPUDescription(CFStringRef cpuDescription) {
 	// INFERENCE: unknown contract; no localization table is available, so the description is returned
-	// as is (retained, as in ASI_GetCurrentCPUDescriptionWithFormat).
-	return cpuDescription ? CFRetain(cpuDescription) : NULL;
+	// as is. Not retained: a get-rule caller never releases it, and it is the caller's own string.
+	return cpuDescription;
 }
 
 // Observed on a real Mac (runtime probe, macOS 26.1): both return a CFString and take no required
-// argument (called as f(void) and f(int)). INFERENCE: the values below are approximations: the real
-// marketing name is e.g. "MacBook Pro (14-inch, 2021)" and the real identifier is a short (7 character)
-// string, while hw.model and kern.uuid are the closest values the system gives.
+// argument (called as f(void) and f(int)). Each result is cached once and retained per return, like the
+// CPU description. INFERENCE for the values below: the real identifier is a 7 character string and the
+// real marketing name looks like "MacBook Pro (14-inch, 2021)"; neither derivation is public.
 CFStringRef ASI_GetComputerUniqueIdentfier(void) {
 	// The misspelling is the name of the symbol clients import.
-	return copy_sysctl_string("kern.uuid");
+	static CFStringRef identifier;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		// INFERENCE: 7 characters of [0-9A-Z] taken from a hash of the persistent host UUID; when the
+		// host UUID is unavailable, the boot session UUID is used (stable only until reboot), and then a
+		// constant.
+		char text[64] = "";
+		uuid_t uuid;
+		struct timespec wait = { 1, 0 };
+		if (gethostuuid(uuid, &wait) == 0) {
+			uuid_unparse(uuid, text);
+		} else {
+			size_t len = sizeof(text);
+			if (sysctlbyname("kern.bootsessionuuid", text, &len, NULL, 0) != 0) {
+				text[0] = '\0';
+			}
+		}
+		unsigned long long h = 1469598103934665603ULL; // FNV-1a
+		for (const char *c = text; *c; c++) {
+			h = (h ^ (unsigned char)*c) * 1099511628211ULL;
+		}
+		char id[8];
+		for (int i = 0; i < 7; i++) {
+			unsigned d = (unsigned)(h % 36);
+			h /= 36;
+			id[i] = d < 10 ? '0' + d : 'A' + (d - 10);
+		}
+		id[7] = '\0';
+		identifier = CFStringCreateWithCString(kCFAllocatorDefault, id, kCFStringEncodingASCII);
+	});
+	return CFRetain(identifier);
 }
 
 CFStringRef ASI_GetLocalizedMarketingName(void) {
-	return copy_sysctl_string("hw.model");
+	static CFStringRef name;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		// INFERENCE: hw.model (e.g. "MacBookPro18,3") is the closest value the system gives; without it a
+		// constant stands in.
+		name = copy_sysctl_string("hw.model");
+		if (name == NULL) {
+			name = CFSTR("Mac");
+		}
+	});
+	return CFRetain(name);
 }
