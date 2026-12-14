@@ -258,7 +258,9 @@ static void test_resource_fork(void)
 		run(path, &h) == 0 && call_count == 1 && rf.calls == 1 && rf.data_fork == 1 && strcmp(rf.path, path) != 0
 		&& rf.guest_calls == 0);
 	CHECK("which held the fork's bytes", rf.seen_length == sizeof rsrc && memcmp(rf.seen, rsrc, sizeof rsrc) == 0);
-	CHECK("and is gone", access(rf.path, F_OK) != 0);
+	CHECK("and stays while the fork is open", access(rf.path, F_OK) == 0);
+	cfm_resfork_remove_temporaries();
+	CHECK("and is gone when the temporaries are removed (at exit)", access(rf.path, F_OK) != 0);
 	unsetenv("TMPDIR");
 
 	new_host(&h);
