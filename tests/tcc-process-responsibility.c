@@ -15,10 +15,19 @@ int main(void)
                        RTLD_LOCAL | RTLD_LAZY);
     bool (*set_responsible)(pid_t, pid_t) =
         tcc ? dlsym(tcc, "TCCAccessSetPidResponsibleForPid") : NULL;
-    int (*get_responsible)(pid_t, pid_t *) =
-        dlsym(RTLD_DEFAULT, "__darling_get_process_responsibility");
-    if (!set_responsible || !get_responsible)
+    if (!set_responsible) {
+        fprintf(stderr, "Cannot load TCC responsibility setter: %s\n", dlerror());
         return 2;
+    }
+    void *kernel = dlopen("/usr/lib/system/libsystem_kernel.dylib", RTLD_LOCAL | RTLD_LAZY);
+    int (*get_responsible)(pid_t, pid_t *) =
+        kernel ? dlsym(kernel, "__darling_get_process_responsibility") : NULL;
+    int (*set_responsible_rpc)(pid_t, pid_t) =
+        kernel ? dlsym(kernel, "__darling_set_process_responsibility") : NULL;
+    if (!get_responsible || !set_responsible_rpc) {
+        fprintf(stderr, "Cannot load responsibility RPC: %s\n", dlerror());
+        return 2;
+    }
 
     int release_child[2];
     int child_ready[2];
@@ -45,6 +54,7 @@ int main(void)
     bool passed = read(child_ready[0], &byte, 1) == 1 &&
                   get_responsible(child, &responsible) == 0 && responsible == child &&
                   !set_responsible(child, getpid()) &&
+                  set_responsible_rpc(child, getpid()) == EPERM &&
                   get_responsible(child, &responsible) == 0 && responsible == child &&
                   get_responsible(0, &responsible) == EINVAL;
     close(child_ready[0]);
