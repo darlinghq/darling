@@ -16,8 +16,27 @@
 #define DMFB_RING_CAPACITY 64u
 
 typedef struct { uint32_t x, y, w, h; } dmfb_rect;
-// Input event, written by the bridge into the ring (guest consumes). Layout fixed now, unused for now.
+// Input event, written by the bridge into the ring (guest consumes). x,y: frame pixels, top-left origin; scroll
+// units for DMFB_EV_SCROLL. code: raw key code, Unicode scalar (text), button number, or 1/0 for focus gained/lost.
 typedef struct { uint32_t type, flags; int32_t x, y; uint32_t code, mods; uint64_t time_ns; } dmfb_event;
+
+#define DMFB_EV_MOUSE_MOVE 1u
+#define DMFB_EV_MOUSE_DOWN 2u
+#define DMFB_EV_MOUSE_UP 3u
+#define DMFB_EV_MOUSE_DRAG 4u
+#define DMFB_EV_SCROLL 5u
+#define DMFB_EV_KEY_DOWN 6u
+#define DMFB_EV_KEY_UP 7u
+#define DMFB_EV_TEXT 8u
+#define DMFB_EV_FOCUS 9u
+#define DMFB_EV_CLOSE 10u
+#define DMFB_EVF_REPEAT 1u /* flags: key auto-repeat */
+#define DMFB_EVF_INSIDE 2u /* flags: the pointer was inside the frame before clamping */
+#define DMFB_MOD_SHIFT 1u
+#define DMFB_MOD_CTRL 2u
+#define DMFB_MOD_ALT 4u
+#define DMFB_MOD_CMD 8u
+#define DMFB_MOD_CAPS 16u
 
 typedef struct {
 	uint32_t magic, version, header_bytes, format;          /* 0..15   bridge */
@@ -34,7 +53,8 @@ typedef struct {
 	dmfb_rect dirty[DMFB_MAX_DIRTY];                        /* 128..383 guest */
 	uint8_t pad2[128];                                      /* 384..511 */
 	uint32_t ring_head, ring_tail;                          /* 512..519 head: bridge writes, tail: guest */
-	uint8_t pad3[56];                                       /* 520..575 */
+	uint32_t ring_dropped;                                  /* 520     bridge, events dropped on a full ring */
+	uint8_t pad3[52];                                       /* 524..575 */
 	dmfb_event ring[DMFB_RING_CAPACITY];                    /* 576..2623 */
 } dmfb_header;
 
@@ -42,6 +62,7 @@ _Static_assert(offsetof(dmfb_header, width) == 64, "layout");
 _Static_assert(offsetof(dmfb_header, seq_ready) == 88, "layout");
 _Static_assert(offsetof(dmfb_header, dirty) == 128, "layout");
 _Static_assert(offsetof(dmfb_header, ring_head) == 512, "layout");
+_Static_assert(offsetof(dmfb_header, ring_dropped) == 520, "layout");
 _Static_assert(offsetof(dmfb_header, ring) == 576, "layout");
 _Static_assert(sizeof(dmfb_event) == 32, "layout");
 _Static_assert(sizeof(dmfb_header) == 2624, "layout");
@@ -100,6 +121,37 @@ static inline int dmfb_check(const dmfb_header *h, const dmfb_cfg *cfg, dmfb_sna
 			DMFB_FAIL("dirty rect outside frame");
 		out->dirty[i] = r;
 	}
+	return 1;
+}
+
+// Event ring: free-running 32-bit counters, slot = counter % capacity. The bridge keeps its own head and counts
+// (the mapping is guest-writable); the guest owns the tail but the bridge validates it before every push.
+typedef struct { uint32_t head, delivered, dropped; } dmfb_ring_tx;
+
+// Bridge side. Returns 1 pushed, 0 dropped (ring full, never overwrites), -1 the guest's tail is invalid.
+static inline int dmfb_ring_push(dmfb_header *h, dmfb_ring_tx *tx, const dmfb_event *e) {
+	uint32_t tail = __atomic_load_n(&h->ring_tail, __ATOMIC_ACQUIRE);
+	if (tx->head - tail > DMFB_RING_CAPACITY) return -1;
+	if (tx->head - tail == DMFB_RING_CAPACITY) {
+		__atomic_store_n(&h->ring_dropped, ++tx->dropped, __ATOMIC_RELAXED);
+		return 0;
+	}
+	h->ring[tx->head % DMFB_RING_CAPACITY] = *e;
+	__atomic_store_n(&h->ring_head, ++tx->head, __ATOMIC_RELEASE);
+	tx->delivered++;
+	return 1;
+}
+
+// Guest side. Returns 1 and fills *e, 0 when empty, -1 when the bridge's head is impossible (head - tail > capacity).
+static inline int dmfb_ring_pop(dmfb_header *h, dmfb_event *e) {
+	uint32_t head = __atomic_load_n(&h->ring_head, __ATOMIC_ACQUIRE);
+	uint32_t tail = __atomic_load_n(&h->ring_tail, __ATOMIC_RELAXED);
+	if (head - tail > DMFB_RING_CAPACITY) return -1;
+	if (head == tail) return 0;
+	const dmfb_event *s = &h->ring[tail % DMFB_RING_CAPACITY];
+	e->type = s->type; e->flags = s->flags; e->x = s->x; e->y = s->y;
+	e->code = s->code; e->mods = s->mods; e->time_ns = s->time_ns;
+	__atomic_store_n(&h->ring_tail, tail + 1, __ATOMIC_RELEASE);
 	return 1;
 }
 #endif

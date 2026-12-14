@@ -21,6 +21,7 @@ int main(void) {
 	CHK(sizeof(dmfb_rect), 16);
 	CHK(offsetof(dmfb_header, ring_head), 512);
 	CHK(offsetof(dmfb_header, ring_tail), 516);
+	CHK(offsetof(dmfb_header, ring_dropped), 520);
 	CHK(offsetof(dmfb_header, ring), 576);
 	CHK(sizeof(dmfb_event), 32);
 	CHK(offsetof(dmfb_event, time_ns), 24);
@@ -30,6 +31,14 @@ int main(void) {
 	CHK(DMFB_HEADER_BYTES, 16384);
 	CHK(DMFB_MAX_DIRTY, 16);
 	CHK(DMFB_RING_CAPACITY, 64);
+	CHK(DMFB_EV_MOUSE_MOVE, 1);
+	CHK(DMFB_EV_MOUSE_DRAG, 4);
+	CHK(DMFB_EV_KEY_DOWN, 6);
+	CHK(DMFB_EV_TEXT, 8);
+	CHK(DMFB_EV_CLOSE, 10);
+	CHK(DMFB_MOD_SHIFT | DMFB_MOD_CTRL << 8 | DMFB_MOD_ALT << 16 | DMFB_MOD_CMD << 24, 0x08040201);
+	CHK(DMFB_MOD_CAPS, 16);
+	CHK(DMFB_EVF_REPEAT | DMFB_EVF_INSIDE << 4, 0x21);
 	if (!bad) puts("  ok: dmfb v1 layout pinned");
 	return bad != 0;
 }
