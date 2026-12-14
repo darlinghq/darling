@@ -266,6 +266,8 @@ typedef NavObjectFilterProcPtr NavObjectFilterUPP;
 /* The defaults of the options of the dialogs below */
 OSErr NavGetDefaultDialogOptions(NavDialogOptions *dialogOptions);
 Boolean NavServicesAvailable(void);
+Boolean NavServicesCanRun(void);
+UInt32 NavLibraryVersion(void);
 OSErr NavLoad(void);
 OSErr NavUnload(void);
 

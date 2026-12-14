@@ -108,6 +108,40 @@ int main(void)
 	CHECK(GetThemeAccentColors(&accents) == -30564 && accents == NULL);
 	CHECK(GetThemeAccentColors(NULL) == paramErr);
 
+	// GetThemeDrawingState / SetThemeDrawingState / DisposeThemeDrawingState / NormalizeThemeDrawingState (the reference, Appearance
+	// Manager): the state of the port is saved, what a Theme call did is undone by putting it back, and Normalize gives the
+	// default state: a white background, a black pen of 1 by 1 pixel, patCopy, text mode srcOr.
+	{
+		RGBColor red = { 0xFFFF, 0, 0 }, blue = { 0, 0, 0xFFFF }, got;
+		ThemeDrawingState state = NULL;
+		PenState pen;
+
+		RGBForeColor(&red);
+		RGBBackColor(&blue);
+		PenSize(4, 3);
+		TextMode(srcXor);
+		CHECK(GetThemeDrawingState(NULL) == paramErr);
+		CHECK(GetThemeDrawingState(&state) == noErr && state != NULL);
+		CHECK(NormalizeThemeDrawingState() == noErr);
+		GetForeColor(&got);
+		CHECK(got.red == 0 && got.green == 0 && got.blue == 0);
+		GetBackColor(&got);
+		CHECK(got.red == 0xFFFF && got.green == 0xFFFF && got.blue == 0xFFFF);
+		GetPenState(&pen);
+		CHECK(pen.pnSize.h == 1 && pen.pnSize.v == 1 && pen.pnMode == patCopy);
+		CHECK(GetPortTextMode(GetWindowPort(window)) == srcOr);
+		CHECK(SetThemeDrawingState(state, true) == noErr);
+		GetForeColor(&got);
+		CHECK(same(got, red));
+		GetBackColor(&got);
+		CHECK(same(got, blue));
+		GetPenState(&pen);
+		CHECK(pen.pnSize.h == 4 && pen.pnSize.v == 3);
+		CHECK(GetPortTextMode(GetWindowPort(window)) == srcXor);
+		CHECK(SetThemeDrawingState(NULL, false) == paramErr && DisposeThemeDrawingState(NULL) == paramErr);
+		NormalizeThemeDrawingState();
+	}
+
 	DisposeWindow(window);
 
 	if (g_failures != 0)

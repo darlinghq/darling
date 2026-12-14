@@ -66,6 +66,7 @@ enum {
 	kClassSeparator,
 	kClassPopupButton,
 	kClassProgressBar,
+	kClassDisclosureTriangle,
 	kClassCustom,      // a control of a definition function of the classic environment ('CDEF', _HISetClassicControlDefinitions)
 };
 
@@ -116,7 +117,9 @@ struct OpaqueControlRef
 	bool live;              // scroll bars and sliders track live
 	UInt16 ticks;           // slider
 	bool horizontal;        // slider
-	bool autoToggle;        // check boxes and radio buttons
+	bool autoToggle;        // check boxes, radio buttons and disclosure triangles
+	bool leftFacing;        // disclosure triangle: closed it points to the left
+	bool drawTitle;         // disclosure triangle: draws its title beside the triangle
 	bool showsArrows;       // scroll bars
 	bool primary;           // group box
 	bool indeterminate;     // progress bar
@@ -1582,7 +1585,7 @@ static const struct { int cls; OSType kind; } kKinds[] = {
 	{ kClassRoot, 'root' }, { kClassUserPane, 'upan' }, { kClassPushButton, 'push' }, { kClassCheckBox, 'cbox' },
 	{ kClassRadioButton, 'rdio' }, { kClassBevelButton, 'bevl' }, { kClassSlider, 'sldr' }, { kClassScrollBar, 'sbar' },
 	{ kClassStaticText, 'stxt' }, { kClassGroupBox, 'grpb' }, { kClassSeparator, 'sepa' }, { kClassPopupButton, 'popb' },
-	{ kClassProgressBar, 'prgb' },
+	{ kClassProgressBar, 'prgb' }, { kClassDisclosureTriangle, 'dist' },
 };
 
 OSStatus GetControlKind(ControlRef inControl, ControlKind* outControlKind)
@@ -2316,6 +2319,10 @@ static void drawButtonLike(ControlRef c, CGContextRef ctx)
 		case kClassRadioButton:
 			info.kind = kThemeRadioButton;
 			break;
+		case kClassDisclosureTriangle:
+			info.kind = kThemeDisclosureTriangle;
+			info.value = c->value ? kThemeDisclosureDown : (c->leftFacing ? kThemeDisclosureLeft : kThemeDisclosureRight);
+			break;
 		case kClassPopupButton:
 			info.kind = kThemePopupButton;
 			break;
@@ -2365,6 +2372,12 @@ static void drawButtonLike(ControlRef c, CGContextRef ctx)
 	}
 	HIThemeDrawButton(&bounds, &info, ctx, kHIThemeOrientationNormal, &label);
 
+	if (c->cls == kClassDisclosureTriangle)
+	{
+		if (c->drawTitle)
+			drawString(ctx, c->title, label, -1, c, dim);
+		return;
+	}
 	if (c->cls == kClassCheckBox || c->cls == kClassRadioButton || c->cls == kClassPushButton || c->cls == kClassPopupButton)
 	{
 		CFStringRef title = titled || popupShowsItem ? NULL : c->title;
@@ -2489,6 +2502,7 @@ static OSStatus defaultDraw(ControlRef c, CGContextRef ctx)
 		case kClassRadioButton:
 		case kClassBevelButton:
 		case kClassPopupButton:
+		case kClassDisclosureTriangle:
 			drawButtonLike(c, ctx);
 			break;
 		case kClassSlider:
@@ -2679,6 +2693,8 @@ static ControlPartCode defaultHitTest(ControlRef c, CGPoint local)
 		case kClassCheckBox:
 		case kClassRadioButton:
 			return kControlCheckBoxPart;
+		case kClassDisclosureTriangle:
+			return kControlTrianglePart;
 		case kClassSlider:
 		{
 			HIThemeTrackDrawInfo info;
@@ -3232,6 +3248,7 @@ static ControlPartCode trackControlDefault(ControlRef c, CGPoint start, ControlP
 		case kClassPushButton:
 		case kClassCheckBox:
 		case kClassRadioButton:
+		case kClassDisclosureTriangle:
 			return trackButton(c, start, part, action);
 		case kClassBevelButton:
 			if (c->menu)
@@ -3353,6 +3370,8 @@ static OSStatus defaultHit(ControlRef c, EventRef event)
 	if ((c->cls == kClassCheckBox || c->cls == kClassRadioButton) && c->autoToggle)
 		// (a mixed check box becomes checked)
 		HIViewSetValue(c, c->value == 1 ? 0 : 1);
+	else if (c->cls == kClassDisclosureTriangle && c->autoToggle)
+		HIViewSetValue(c, c->value ? 0 : 1);
 	else if (c->cls == kClassBevelButton && !c->menu && (c->behavior & kControlBehaviorToggles))
 		HIViewSetValue(c, c->value ? 0 : 1);
 	else if (c->cls == kClassBevelButton && !c->menu && (c->behavior & kControlBehaviorSticky))
@@ -3863,6 +3882,28 @@ static OSStatus createToggle(int cls, WindowRef window, const Rect* boundsRect, 
 	return finishControl(window, c, boundsRect, outControl);
 }
 
+// A disclosure triangle: value 0 is closed (pointing right, or left when it was made left-facing), 1 is open (pointing down), and a
+// click toggles it when it was made to (Control Manager Reference, CreateDisclosureTriangleControl)
+OSStatus CreateDisclosureTriangleControl(WindowRef window, const Rect* boundsRect, ControlDisclosureTriangleOrientation orientation, CFStringRef title, SInt32 initialValue, Boolean drawTitle, Boolean autoToggles, ControlRef* outControl)
+{
+	ControlRef c;
+	OSStatus status;
+
+	if (!outControl)
+		return paramErr;
+	status = makeControl(window, boundsRect, kClassDisclosureTriangle, outControl, &c);
+	if (status != noErr)
+		return status;
+	setTitle(c, title);
+	c->min = 0;
+	c->max = 1;
+	c->value = initialValue ? 1 : 0;
+	c->autoToggle = autoToggles;
+	c->leftFacing = orientation == kControlDisclosureTrianglePointLeft;
+	c->drawTitle = drawTitle;
+	return finishControl(window, c, boundsRect, outControl);
+}
+
 OSStatus CreateCheckBoxControl(WindowRef window, const Rect* boundsRect, CFStringRef title, SInt32 initialValue, Boolean autoToggle, ControlRef* outControl)
 {
 	return createToggle(kClassCheckBox, window, boundsRect, title, initialValue, autoToggle, outControl);
@@ -4192,6 +4233,10 @@ ControlRef NewControl(WindowRef owningWindow, const Rect* boundsRect, ConstStr25
 		status = CreatePushButtonControl(owningWindow, boundsRect, title, &c);
 	else if (procID == kControlCheckBoxProc)
 		status = CreateCheckBoxControl(owningWindow, boundsRect, title, initialValue, true, &c);
+	else if (procID >= kControlTriangleProc && procID <= kControlTriangleLeftFacingAutoToggleProc)
+		// the left-facing ones are the odd ids, the auto-tracking ones have the 2 bit
+		status = CreateDisclosureTriangleControl(owningWindow, boundsRect, (procID & 1) ? kControlDisclosureTrianglePointLeft : kControlDisclosureTrianglePointRight,
+			title, initialValue, title && CFStringGetLength(title) > 0, (procID & 2) != 0, &c);
 	else if (procID == kControlRadioButtonProc)
 		status = createRadioButton(owningWindow, boundsRect, title, initialValue, true, &c);
 	else if (procID >= kControlUserPaneProc && procID < kControlUserPaneProc + 8)

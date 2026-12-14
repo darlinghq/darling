@@ -113,6 +113,8 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_rom85);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_window_list);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_ticks);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_mbar_height);
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_key_thresh);
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_key_rep_thresh);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_main_device);
 CFM_TOOLBOX_ROUTINE(cfm_tb_return_zero);
 /* cfm_classic_absent.c */
