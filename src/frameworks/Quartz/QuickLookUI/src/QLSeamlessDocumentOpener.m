@@ -21,14 +21,16 @@
 #import <Foundation/Foundation.h>
 #import <darling-stub-forwarding.h>
 
+// The instance variable is declared in the interface: the 32-bit Objective-C runtime (i386, which Darling builds QuickLookUI for)
+// has no instance variables in an @implementation block.
 @interface QLSeamlessDocumentOpener : NSObject
+{
+	NSURL *_url;
+}
 + (id)seamlessDocumentOpenerForURL:(NSURL *)url;
 @end
 
 @implementation QLSeamlessDocumentOpener
-{
-	NSURL *_url;
-}
 
 // Observed on macOS 26.1: the class method exists and returns a non-nil opener for a file, a
 // directory and an empty .xcodeproj. Xcode calls it at launch from -[NSApplication finishLaunching].
