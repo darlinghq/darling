@@ -62,6 +62,9 @@ struct classic_glue_env {
 	   the result in *result and returns NULL, or says why the routine could not run. NULL where there is no 68k engine to call. */
 	const char *(*call68k)(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs,
 		unsigned nbufs, uint32_t *result);
+	/* Optional: runs the 68k routine at proc with D0 = d0 and gives the D0 and A0 it returns (a register-based routine of the Gestalt Manager,
+	   whose answer is in A0); NULL on success, else why not. NULL where there is no 68k engine to call. */
+	const char *(*call68k_regs)(void *ctx, uint32_t proc, uint32_t d0, uint32_t *d0_out, uint32_t *a0_out);
 	/* Optional: call68k for an interrupt-level routine (a VBL task): from a thread that is not the engine's, it waits until no context that runs
 	   68k code has the interrupt mask of its SR set, then calls go(go_ctx) (NULL: always) and returns without running the routine when that
 	   says 0, else runs it with mask 1. */
