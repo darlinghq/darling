@@ -238,6 +238,23 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_mbar_height)
 	return lm_from_carbon(env, args, result, "LMGetMBarHeight", "GetMBarHeight");
 }
 
+/* LMGetKeyThresh and LMGetKeyRepThresh: the low-memory globals KeyThresh and KeyRepThresh, the keyboard repeat delay and the repeat interval in
+   ticks. Darling has no key repeat setting of this form, so they are the values Mac OS X 10.14.4 (i386) answers on a default account: 30 and 5
+   (observed by calling the Carbon accessors; the user's key repeat settings change them on a Mac). */
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_key_thresh)
+{
+	(void)env; (void)args;
+	*result = 30;
+	return NULL;
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_key_rep_thresh)
+{
+	(void)env; (void)args;
+	*result = 5;
+	return NULL;
+}
+
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_main_device)
 {
 	return lm_from_carbon(env, args, result, "LMGetMainDevice", "GetMainDevice");
