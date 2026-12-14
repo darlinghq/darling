@@ -3,6 +3,7 @@
 #include <LaunchServices/LaunchServices.h>
 #include <CoreFoundation/CFDictionary.h>
 #include <CoreFoundation/CFString.h>
+#include <mach/message.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -116,6 +117,7 @@ CFTypeRef _LSCopyApplicationInformationItem(LSSessionID sessionID, CFTypeRef asn
 CFDictionaryRef _LSCopyApplicationInformation(LSSessionID sessionID, CFTypeRef asn, int);
 
 LSASNRef _LSASNCreateWithPid(CFAllocatorRef allocator, pid_t pid);
+LSASNRef _LSCopyLSASNForAuditToken(LSSessionID sessionID, audit_token_t token);
 
 OSStatus _LSLaunchApplication(CFURLRef appPath);
 
