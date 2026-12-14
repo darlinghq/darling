@@ -15,6 +15,7 @@
 #define LS_UNIT_TEST 1
 #include "../libsystem/libsystem_dyld.c"
 #include "../libsystem/libsystem_malloc.c"
+#include "../libsystem/libsystem_lock.c"
 
 extern unsigned mach_task_self_;
 extern long write(int, const void *, unsigned long);
@@ -62,7 +63,10 @@ int main(void)
 	check(helpers.key_set(k1, "a") == 0 && helpers.key_set(k2, "b") == 0, "key set\n");
 	check(*(char *)helpers.key_get(k1) == 'a' && *(char *)helpers.key_get(k2) == 'b' && helpers.key_get(999) == 0, "key get\n");
 	check(!helpers.is_launchd_owned(), "launchd\n");
-	helpers.lock(); helpers.unlock(); helpers.init_lock(); helpers.init_unlock(); helpers.cache_missing(); helpers.cache_out_of_date();
+	helpers.lock(); helpers.lock(); helpers.init_lock();
+	check(dyld_lock.d == 2 && dyld_lock.w == 1 && init_lock.d == 1, "lock slots take the dyld lock and the initialiser lock, recursively\n");
+	helpers.unlock(); helpers.unlock(); helpers.init_unlock(); helpers.cache_missing(); helpers.cache_out_of_date();
+	check(dyld_lock.d == 0 && dyld_lock.w == 0 && init_lock.w == 0, "lock slots release\n");
 	unsigned long va = 0;
 	check(helpers.vm_alloc(mach_task_self_, &va, 16384, 1) == 0 && va, "vm_alloc\n");
 	void *m = helpers.mmap(0, 16384, 3, 0x1002, -1, 0);

@@ -5,6 +5,8 @@ typedef struct { const char *dli_fname; void *dli_fbase; const char *dli_sname; 
 
 extern int _dyld_func_lookup(const char *, void **);
 extern long write(int, const void *, size_t);
+extern void libsystem_dyld_lock(void); // the global dyld lock dlopen itself takes through the helper table
+extern void libsystem_dyld_unlock(void);
 extern void _exit(int);
 
 // Resolved on first use and kept; the slots are zero-initialised data, so the image needs no rebase.
@@ -33,13 +35,19 @@ void *dlopen(const char *path, int mode)
 void *dlsym(void *handle, const char *name)
 {
 	if (!dl_sym_fn) dl_sym_fn = libsystem_dyld_entry("__dyld_dlsym_internal");
-	return ((void *(*)(void *, const char *, void *))dl_sym_fn)(handle, name, __builtin_return_address(0));
+	libsystem_dyld_lock();
+	void *r = ((void *(*)(void *, const char *, void *))dl_sym_fn)(handle, name, __builtin_return_address(0));
+	libsystem_dyld_unlock();
+	return r;
 }
 
 int dlclose(void *handle)
 {
 	if (!dl_close_fn) dl_close_fn = libsystem_dyld_entry("__dyld_dlclose");
-	return ((int (*)(void *))dl_close_fn)(handle);
+	libsystem_dyld_lock();
+	int r = ((int (*)(void *))dl_close_fn)(handle);
+	libsystem_dyld_unlock();
+	return r;
 }
 
 char *dlerror(void)
@@ -51,7 +59,10 @@ char *dlerror(void)
 int dladdr(const void *addr, Dl_info *info)
 {
 	if (!dl_addr_fn) dl_addr_fn = libsystem_dyld_entry("__dyld_dladdr");
-	return ((int (*)(const void *, Dl_info *))dl_addr_fn)(addr, info);
+	libsystem_dyld_lock();
+	int r = ((int (*)(const void *, Dl_info *))dl_addr_fn)(addr, info);
+	libsystem_dyld_unlock();
+	return r;
 }
 
 // ---- the image list: forwarders to the dyld entry points of the same names (PROVENANCE.md, stage 5)

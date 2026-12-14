@@ -107,8 +107,8 @@ mutate dlerror_always_null libsystem_dl.c 's/^\treturn ((char \*(\*)(void))dl_er
 mutate dlopen_mode_dropped libsystem_dl.c 's/(path, mode, __builtin_return_address(0))/(path, 0, __builtin_return_address(0))/'
 mutate dlsym_no_caller libsystem_dl.c 's/(handle, name, __builtin_return_address(0))/(handle, name, 0)/'
 mutate dlsym_handle_ignored libsystem_dl.c 's/(handle, name, __builtin_return_address(0))/((void *)-2, name, __builtin_return_address(0))/'
-mutate dlclose_noop libsystem_dl.c 's/^\treturn ((int (\*)(void \*))dl_close_fn)(handle);/\treturn 0;/'
-mutate dladdr_fails libsystem_dl.c 's/^\treturn ((int (\*)(const void \*, Dl_info \*))dl_addr_fn)(addr, info);/\treturn 0;/'
+mutate dlclose_noop libsystem_dl.c 's/^\tint r = ((int (\*)(void \*))dl_close_fn)(handle);/\tint r = 0;/'
+mutate dladdr_fails libsystem_dl.c 's/^\tint r = ((int (\*)(const void \*, Dl_info \*))dl_addr_fn)(addr, info);/\tint r = 0;/'
 mutate dlopen_no_caller libsystem_dl.c 's/(path, mode, __builtin_return_address(0))/(path, mode, 0)/'
 umutate() { # name sed-expression: a copy of libsystem_dl.c changed on purpose must fail the unit test
 	mkdir -p "$D/mut"; cp "$LS/libsystem_dl.c" "$D/mut/$1.c"; sed -i '' -e "$2" "$D/mut/$1.c"

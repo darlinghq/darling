@@ -114,7 +114,16 @@ void exit(int status)
 }
 
 // ---- the helper table dyld wants (versions 1 to 13), as the interface header lays it out
-static void lock_noop(void) {}
+extern void libsystem_rlock(void *);
+extern void libsystem_runlock(void *);
+struct lockmem { unsigned w, d; unsigned long o; }; // the recursive lock of libsystem_lock.c, at rest
+static struct lockmem dyld_lock, init_lock;
+static void dyld_lock_acquire(void) { libsystem_rlock(&dyld_lock); }
+static void dyld_lock_release(void) { libsystem_runlock(&dyld_lock); }
+__attribute__((visibility("hidden"))) void libsystem_dyld_lock(void) { dyld_lock_acquire(); }
+__attribute__((visibility("hidden"))) void libsystem_dyld_unlock(void) { dyld_lock_release(); }
+static void init_lock_acquire(void) { libsystem_rlock(&init_lock); }
+static void init_lock_release(void) { libsystem_runlock(&init_lock); }
 
 static char *dlerr_buf;
 static size_t dlerr_size;
@@ -180,7 +189,10 @@ static struct helpers helpers;
 static void fill_helpers(void)
 {
 	helpers.version = 13;
-	helpers.lock = helpers.unlock = helpers.init_lock = helpers.init_unlock = lock_noop;
+	helpers.lock = dyld_lock_acquire;
+	helpers.unlock = dyld_lock_release;
+	helpers.init_lock = init_lock_acquire;
+	helpers.init_unlock = init_lock_release;
 	helpers.dlerror_buf = dlerror_buffer;
 	helpers.malloc = malloc;
 	helpers.free = free;
