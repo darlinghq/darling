@@ -106,7 +106,7 @@ int main(void)
 	CHECK(FSOpenResourceFile(&ref, dataFork.length, dataFork.unicode, fsRdPerm, &rf) == noErr);
 	UseResFile(rf);
 
-	Rect bounds = { 100, 100, 300, 400 };
+	Rect bounds = { 100, 100, 360, 400 };
 	WindowRef window = NULL;
 	CHECK(CreateNewWindow(kDocumentWindowClass, 0, &bounds, &window) == noErr && window);
 	ControlRef root = NULL;
@@ -149,6 +149,13 @@ int main(void)
 	ControlRef second = NewControl(window, &rB, "\pFormat:", true, 0, 200, 60, 1008, 9);
 	CHECK(first != NULL && second != NULL);
 	SetControlValue(first, 3);    // item 3 ("Three"); the other control shows item 1 ("One")
+	// A pop-up control with an empty title has no label and shows the current item in its box (a 'CNTL' with a zero-length title is the
+	// usual way a pop-up without a label is made): two such controls with different values differ in the box
+	Rect rC = { 200, 10, 220, 200 }, rD = { 230, 10, 250, 200 };
+	ControlRef third = NewControl(window, &rC, "\p", true, 0, 200, 0, 1008, 10);
+	ControlRef fourth = NewControl(window, &rD, "\p", true, 0, 200, 0, 1008, 11);
+	CHECK(third != NULL && fourth != NULL);
+	SetControlValue(third, 3);
 	ShowWindow(window);
 	spin(700);
 
@@ -166,7 +173,7 @@ int main(void)
 		CGContextRelease(ctx);
 		CGColorSpaceRelease(space);
 		CGImageRelease(image);
-		CHECK(w >= 200 && h >= 190);
+		CHECK(w >= 200 && h >= 250);
 
 		// the title area (x 10 to 70) of the two controls is the same; the box (x 70 to 200) differs by the item
 		int titleInk = 0, titleDiff = 0, boxDiff = 0;
@@ -184,6 +191,18 @@ int main(void)
 		CHECK(titleInk > 10);       // the title "Format:" is drawn at the left
 		CHECK(titleDiff == 0);      // the same title on both controls
 		CHECK(boxDiff > 20);        // the box shows the item, which differs
+
+		// the untitled pop-up controls: the box shows the item, and it differs with the value
+		int untitledInk = 0, untitledDiff = 0;
+		for (int y = 0; y < 20; y++) {
+			for (int x = 14; x < 170; x++) {
+				const unsigned char *a = pixels + ((size_t) (200 + y) * w + (size_t) x) * 4, *b = pixels + ((size_t) (230 + y) * w + (size_t) x) * 4;
+				untitledInk += a[0] < 100;
+				untitledDiff += memcmp(a, b, 4) != 0;
+			}
+		}
+		CHECK(untitledInk > 15);     // the item "Three" is drawn in the box
+		CHECK(untitledDiff > 20);    // and the control with item 1 shows another one
 		free(pixels);
 	}
 

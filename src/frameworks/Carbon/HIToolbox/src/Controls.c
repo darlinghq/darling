@@ -2285,6 +2285,9 @@ static void drawButtonLike(ControlRef c, CGContextRef ctx)
 	HIRect titleRect = CGRectZero;
 	bool titled = c->cls == kClassPopupButton && c->menu && c->title && CFStringGetLength(c->title) > 0 && c->popupTitleWidth > 0;
 	int titleJust = c->popupTitleJust == 1 ? 0 : (c->popupTitleJust == -1 ? 1 : -1);
+	// A pop-up control made with an empty title (a 'CNTL' with a zero-length title, or an empty string) has no label, and its box shows the
+	// current item like any other: the title is not the item's text
+	bool popupShowsItem = c->cls == kClassPopupButton && c->menu && !titled && (!c->title || CFStringGetLength(c->title) == 0);
 
 	if (titled)
 	{
@@ -2340,7 +2343,7 @@ static void drawButtonLike(ControlRef c, CGContextRef ctx)
 	if (monochromeOf(c) && _HIThemeDrawMonochromeButton(&bounds, &info, ctx, &label) == noErr)
 	{
 		// The title in black (white in a pressed push button), dimmed with the whole control when it is inactive or disabled
-		CFStringRef title = titled ? NULL : c->title, text = NULL;
+		CFStringRef title = titled || popupShowsItem ? NULL : c->title, text = NULL;
 
 		if (titled)
 			drawStringIn(ctx, c->title, titleRect, titleJust, c, 0, true);
@@ -2364,7 +2367,7 @@ static void drawButtonLike(ControlRef c, CGContextRef ctx)
 
 	if (c->cls == kClassCheckBox || c->cls == kClassRadioButton || c->cls == kClassPushButton || c->cls == kClassPopupButton)
 	{
-		CFStringRef title = titled ? NULL : c->title;
+		CFStringRef title = titled || popupShowsItem ? NULL : c->title;
 
 		if (titled)
 			drawString(ctx, c->title, titleRect, titleJust, c, dim);
