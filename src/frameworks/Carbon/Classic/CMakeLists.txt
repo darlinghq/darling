@@ -114,8 +114,9 @@ add_test(NAME classic_cfm68k_noimports COMMAND ${Python3_EXECUTABLE} -B -I ${CLA
 # The checker of the fixture's run through the launcher (tests/m68k-classic/cfm68k/run.sh, run by hand per host) fails on a wrong status,
 # a missing "main returned" line and a trace that does not name BitXor, Gestalt and LoadSeg.
 add_test(NAME classic_cfm68k_run_check COMMAND ${Python3_EXECUTABLE} -B -I ${CLASSIC_ROOT}/tests/m68k-classic/cfm68k/check_result.py --self-test)
-# The checker of the Time Manager fixture (tm1: run by hand per host, like vbl1) fails on each wrong value of its result record.
+# The checkers of the Time Manager and Notification Manager fixtures (tm1, nm1: run by hand per host, like vbl1) fail on each wrong value of their result record.
 add_test(NAME classic_tm1_check COMMAND ${Python3_EXECUTABLE} -B -I ${CLASSIC_ROOT}/tests/m68k-classic/tm1/check_result.py --self-test)
+add_test(NAME classic_nm1_check COMMAND ${Python3_EXECUTABLE} -B -I ${CLASSIC_ROOT}/tests/m68k-classic/nm1/check_result.py --self-test)
 
 # The generated trap glue (plan task G2): the glue of the traps trap-status.tsv serves with a Darling function. It calls
 # those functions by name and leaves them undefined; the tests link mocks, the ppc slice links Carbon.
