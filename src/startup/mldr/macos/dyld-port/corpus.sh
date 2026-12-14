@@ -16,7 +16,7 @@ R="$(cd "$D/root" && pwd -P)"
 . "$HERE/lib_d0.sh"
 "$LS/build.sh" "$LS" "$D/ls"
 cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
-PROGS="gwc genv gsortcfg randprobe gdate optprobe"
+PROGS="gwc genv gsortcfg randprobe gdate gcalc scanprobe optprobe"
 rebuild_guests() { for p in $PROGS; do INC="$2" guest "$1/$p" "$HERE/libc/corpus/$p.c"; done; }
 for p in $PROGS; do
 	guest "$R/app/$p" "$HERE/libc/corpus/$p.c"
@@ -110,6 +110,12 @@ corpus_rows() {
 	crow gdate "gdate an empty buffer" gdate -n 0 1234567890 "%Y" || return 1
 	crow gdate "gdate an empty format" gdate 1234567890 "" || return 1
 	crow gdate "gdate zeroed tm, tm_gmtoff and explicit tm_zone" gdate --zones || return 1
+	crow scanprobe "sscanf over 54 format and input pairs" scanprobe || return 1
+	crow gcalc "gcalc precedence" gcalc "1 + 2 * 3" "(1+2)*3" "10 - 4 - 3" "2*3*4" "100 / 8 / 5" || return 1
+	crow gcalc "gcalc unary minus and spaces" gcalc "-4/ 2" " - ( 3 + 4 ) * 2 " "1 - -1" "  7  " || return 1
+	crow gcalc "gcalc fractions and exponents" gcalc "0.1 + 0.2" "3.5e1 - 1" "1e3 / 1e-3" ".5 * 4" || return 1
+	crow gcalc "gcalc errors go through strerror_r" gcalc "1/0" "2 +" "(1" "1 2" "x" "" || return 1
+	crow gcalc "gcalc no arguments" gcalc || return 1
 	crow genv "genv set, get and print" genv -s G_A:1 -g G_A -p || return 1
 	crow genv "genv overwrite 0 and 1" genv -s G_A:1 -k G_A:2 -g G_A -s G_A:3 -g G_A -k G_NEW:x -g G_NEW || return 1
 	crow genv "genv unset of an absent name and of a launch variable" genv -u G_NONE -u LIBC_T -g LIBC_T -g LIBC_E -p || return 1
@@ -135,7 +141,7 @@ timed() { # MIN_S MAX_S LABEL WANT PROG ARGS: our run alone prints WANT and take
 MUT_CHECK=corpus_rows
 corpus_rows "$R" || die "the corpus rows"
 nm -m "$D/ls/libSystem.B.dylib" | grep -E "external _qsort_r$" | grep -qv weak || die "qsort_r in the dylib is not our strong definition"
-echo "ok: gwc, genv, gsortcfg, randprobe and gdate (time and sleep by relation; flags and bundles, getopt errors, optreset, argv[0] forms, environment edits, sorting with a context and seeded shuffles, rand checkpoints): stdout, stderr and status equal the host's; qsort_r is ours and not weak"
+echo "ok: gwc, genv, gsortcfg, randprobe, gdate, gcalc and scanprobe (sscanf conversions, an expression calculator, time and sleep by relation; flags and bundles, getopt errors, optreset, argv[0] forms, environment edits, sorting with a context and seeded shuffles, rand checkpoints): stdout, stderr and status equal the host's; qsort_r is ours and not weak"
 
 RUN="$(date +%Y%m%d-%H%M%S)-$$"
 mkdir -p "$D/mut/$RUN"
@@ -164,5 +170,9 @@ mutate utc_named_gmt ours libc/glue/tz.c 's/"UTC"/"GMT"/'
 mutate tz_null_zone_deref ours libc/glue/tz.c 's/tm->__tm_zone ? tm->__tm_zone : __utc/tm->__tm_zone/'
 mutate strftime_z_uses_gmtoff ours libc/patches/0006-strftime-z-utc.patch 's/return "+0000";/*l = snprintf(*s, sizeof *s, "%+.4ld", tm->__tm_gmtoff\/3600*100 + tm->__tm_gmtoff%3600\/60); return *s;/'
 mutate strftime_counts_the_nul musl src/time/strftime.c 's/if (l==n) l=n-1;/if (l==n) l=n;/'
+mutate scan_i_base_detection musl src/stdio/vfscanf.c 's/^\t\t\tbase = 0;$/\t\t\tbase = 10;/'
+mutate scan_width_ignored musl src/stdio/vfscanf.c "s/width = 10\*width + \*p - '0';/width = 0;/"
+mutate scan_n_not_counted musl src/stdio/vfscanf.c 's/store_int(dest, size, pos);/store_int(dest, size, 0);/'
+mutate scan_eof_as_zero musl src/stdio/vfscanf.c 's/if (!matches) matches--;/;/'
 mutate lctrans_null ours libc/glue/locale.c 's/return (char \*)s;/return 0;/'
 echo "corpus PASS"
