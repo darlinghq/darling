@@ -467,20 +467,20 @@ static void check_imports(void)
 		&& classic_mm_import_find("InterfaceLib", "Gestalt") == -1
 		&& strcmp(classic_mm_import_name(CLASSIC_MM_NEW_GESTALT), "NewGestalt") == 0);
 
-	/* New: return address, then isa (a byte in the first byte of a 2-byte slot, the low byte stale), procInfo, proc, and the result space above them:
+	/* New: return address, then isa (an unsigned char: a word, the value in its low byte), procInfo, proc, and the result space above them:
 	   the Pascal frame, the first parameter farthest */
 	memset(&m, 0, sizeof m);
 	m.base = BASE;
 	m.length = 64;
 	put(&m, 0, 4, 0xDEAD0001);
-	put(&m, 4, 2, 0x00A5);
+	put(&m, 4, 2, 0xA500);
 	put(&m, 6, 4, 0x0FD0);
 	put(&m, 10, 4, 0x2468);
 	CHECK("NewRoutineDescriptor's Pascal frame gives proc, procInfo and isa, pops 10 and leaves the result space above them",
 		classic_mm_import_args(mem_read, &m, CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR, BASE, &c) == CLASSIC_MM_OK && c.a.count == 3
 		&& c.a.args[0] == 0x2468 && c.a.args[1] == 0x0FD0 && c.a.pop == 10 && c.a.result_at == BASE + 14 && c.a.result_size == 4);
-	CHECK("its isa is the high byte of the slot: kM68kISA there is read as 0 whatever the low byte holds (a MOVE.B leaves it stale)", c.a.args[2] == 0);
-	put(&m, 4, 2, 0x0100);
+	CHECK("its isa is the low byte of the word: kM68kISA there is read as 0 whatever the high byte holds", c.a.args[2] == 0);
+	put(&m, 4, 2, 0x0001);
 	CHECK("and kPowerPCISA there is 1", classic_mm_import_args(mem_read, &m, CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR, BASE, &c) == CLASSIC_MM_OK
 		&& c.a.args[2] == 1);
 	m.length = 13;

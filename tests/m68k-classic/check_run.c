@@ -1265,15 +1265,14 @@ static void put_cup_caller(struct sc *s, uint32_t upp, uint32_t proc_info, uint3
 	put_tail(s, at);
 }
 
-/* NewRoutineDescriptor(proc, procInfo, isa): the Pascal frame, the result space first, then proc, procInfo and the isa word; D3 = the result */
+/* NewRoutineDescriptor(proc, procInfo, isa): the Pascal frame, the result space first, then proc, procInfo and the isa, a word (an unsigned
+   char is passed as one, the value in its low byte); D3 = the result */
 static void put_new_caller(struct sc *s, uint32_t proc, uint32_t proc_info, uint16_t isa)
 {
 	uint32_t at = APP(s);
 	const uint32_t stub = import_stub(s, CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR);
 
-	/* the isa is a byte: MOVE.B #isa,-(A7) drops SP by 2 and writes the first byte of the slot, so the low byte is what was there; a word of
-	   A5A5 is pushed and dropped first, so that it is stale data and the callee must not read it */
-	EMIT(s, at, 0x280F, 0x42A7, 0x2F3C, HI(proc), LO(proc), 0x2F3C, HI(proc_info), LO(proc_info), 0x3F3C, 0xA5A5, 0x548F, 0x1F3C, isa,
+	EMIT(s, at, 0x280F, 0x42A7, 0x2F3C, HI(proc), LO(proc), 0x2F3C, HI(proc_info), LO(proc_info), 0x3F3C, isa,  /* MOVE.W #isa,-(A7) */
 		0x4EB9, HI(stub), LO(stub), 0x2A0F, 0x261F);  /* D5 = SP after the call: the result space is still pushed; MOVE.L (A7)+,D3 */
 	put_tail(s, at);
 }
@@ -1787,7 +1786,7 @@ static void check_mm_imports(enum classic_model model, const char *label)
 		/* made = NewRoutineDescriptor(VEC, C_LONGS_TO_LONG, 0); then CallUniversalProc(made, C_LONGS_TO_LONG, 1, 2): the app's own round trip */
 		const uint32_t nrd = import_stub(&s, CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR), cup = import_stub(&s, CLASSIC_MM_CALL_UNIVERSAL_PROC);
 
-		EMIT(&s, at, 0x42A7, 0x2F3C, HI(VEC(&s)), LO(VEC(&s)), 0x2F3C, 0, C_LONGS_TO_LONG, 0x3F3C, 0xA5A5, 0x548F, 0x1F3C, 0, 0x4EB9, HI(nrd), LO(nrd),
+		EMIT(&s, at, 0x42A7, 0x2F3C, HI(VEC(&s)), LO(VEC(&s)), 0x2F3C, 0, C_LONGS_TO_LONG, 0x3F3C, 0, 0x4EB9, HI(nrd), LO(nrd),  /* the isa is a word */
 			0x261F, 0x280F,  /* MOVE.L (A7)+,D3; MOVE.L A7,D4 */
 			0x2F3C, 0, 2, 0x2F3C, 0, 1, 0x2F3C, 0, C_LONGS_TO_LONG, 0x2F03, 0x9BCD,  /* the longs, then the descriptor (D3) */
 			0x4EB9, HI(cup), LO(cup), 0x2A0F, 0x4FEF, 0x0010, 0x2600);
