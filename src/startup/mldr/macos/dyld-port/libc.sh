@@ -11,25 +11,14 @@ D="$OUT/libc" # only ever written, never deleted: every output below is overwrit
 LS="$REPO/src/startup/mldr/macos/libsystem"
 export MUSL="${MUSL:-$REPO/build-macos/musl}"
 [ -x "$T/launch" ] && [ -x "$T/dyld" ] || { echo "FAIL: $T/launch and $T/dyld are missing; run run.sh"; exit 2; }
-limit() { perl -e 'alarm 30; exec @ARGV' -- "$@"; }
 mkdir -p "$D/ls" "$D/root/usr/lib" "$D/root/app" "$D/ref" "$D/work"
 R="$(cd "$D/root" && pwd -P)"
-sign() { codesign -s - -f "$@" 2> /dev/null; }
+
+. "$HERE/lib_d0.sh"
 
 # --- build: our libSystem, and every test program twice (our headers + our libSystem, host defaults + host libSystem)
 "$LS/build.sh" "$LS" "$D/ls"
 cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
-RES="$(clang -print-resource-dir)/include"
-guest() { # out source [extra clang flags]: no platform header or library is read
-	local out="$1" src="$2"; shift 2
-	clang -arch arm64 -O1 -Wall -Wno-unused-value -Wno-format-truncation -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains \
-		-L"$LS" -lSystem "$@" "$src" -o "$out"
-	sign "$out"
-}
-ref_build() { # out source: the same probe against the platform's own libSystem, the reference
-	# the reference runs the same arm64 probe natively, so it takes the guest arch, not $HOST_ARCH
-	clang -arch arm64 -O1 -Wall -Wno-unused-value -Wno-format-truncation "$2" -o "$1"; sign "$1" # arch-lint: guest
-}
 for p in wcsort printf_conf malloc_stress libc_misc tty_probe strerr_probe; do
 	guest "$R/app/$p" "$HERE/libc/$p.c"
 	ref_build "$D/ref/$p" "$HERE/libc/$p.c"
@@ -39,35 +28,6 @@ for p in wcsort printf_conf malloc_stress libc_misc tty_probe strerr_probe; do
 	[ "$(otool -L "$R/app/$p" | tail -n +2 | wc -l | tr -d ' ')" = 1 ] && otool -L "$R/app/$p" | grep -q '^	/usr/lib/libSystem.B.dylib ' || { echo "FAIL: $p has other dependencies"; exit 1; }
 done
 echo "ok: built 6 programs against our headers and our libSystem (one dependency each), and 6 host references from the same sources"
-
-# --- run helpers: a fixed environment and directory, so the two builds see the same world
-rc=0
-run_ours() { # root prog args...
-	local root="$1" prog="$2"; shift 2; rc=0
-	(cd "$D/work" && limit env -i LIBC_T=abc LIBC_E= ${XENV[@]+"${XENV[@]}"} "$T/launch" --root "$root" "$T/dyld" "$root/app/$prog" "$@" < /dev/null > "$D/ours.out" 2> "$D/ours.err") || rc=$?
-	echo "$rc" > "$D/ours.rc"
-}
-run_ref() { # prog args...
-	local prog="$1"; shift; rc=0
-	(cd "$D/work" && limit env -i LIBC_T=abc LIBC_E= ${XENV[@]+"${XENV[@]}"} "${REFDIR:-$D/ref}/$prog" "$@" < /dev/null > "$D/ref.out" 2> "$D/ref.err") || rc=$?
-	echo "$rc" > "$D/ref.rc"
-}
-XENV=()
-die() { echo "FAIL: $*"; exit 1; }
-same() { # root label prog args...: ours and the host reference agree on stdout, stderr and exit status
-	local root="$1" label="$2" prog="$3"; shift 3
-	run_ours "$root" "$prog" "$@"; run_ref "$prog" "$@"
-	# a probe that reports FAIL (or the self-checking ones exiting nonzero) on either side is a broken probe or host, not a match
-	if grep -q '^FAIL' "$D/ref.out" "$D/ref.err"; then echo "FAIL: $label: the host run itself reports FAIL (harness error)"; grep -h '^FAIL' "$D/ref.out" "$D/ref.err" | head -5; return 1; fi
-	if grep -q '^FAIL' "$D/ours.out" "$D/ours.err"; then echo "FAIL: $label: our run reports FAIL"; grep -h '^FAIL' "$D/ours.out" "$D/ours.err" | head -5; return 1; fi
-	case "$prog" in malloc_stress|strerr_probe) [ "$(cat "$D/ref.rc")" = 0 ] || { echo "FAIL: $label: the host run exits $(cat "$D/ref.rc") (harness error)"; return 1; }
-		[ "$(cat "$D/ours.rc")" = 0 ] || { echo "FAIL: $label: our run exits $(cat "$D/ours.rc")"; return 1; } ;; esac
-	for k in out err rc; do
-		cmp -s "$D/ours.$k" "$D/ref.$k" || { echo "FAIL: $label differs on $k"; diff "$D/ref.$k" "$D/ours.$k" | head -10; return 1; }
-	done
-}
-# the programs' own sizes: a 'missing' result would also compare equal, so each run must have produced output
-nonempty() { [ -s "$D/ours.out" ] || [ -s "$D/ours.err" ] || die "$1 produced no output at all"; }
 
 # --- inputs
 W="$D/work"
@@ -155,27 +115,8 @@ echo "ok: no syscall wrapper keeps a value in x1 across the svc (disassembly che
 # --- mutation probes: a libSystem built from a mutated copy of its sources (or of musl) must fail the suite
 RUN="$(date +%Y%m%d-%H%M%S)-$$" # each run gets fresh probe trees: nothing is deleted, nothing stale is reused
 mkdir -p "$D/mut/$RUN"
-mutate() { # name where file sed-expression: where is ours (this repo's libsystem dir) or musl (the fetched tree)
-	local name="$1" where="$2" file="$3" expr="$4" M="$D/mut/$RUN/$1"
-	mkdir -p "$M/root/usr/lib" "$M/root/app"
-	local src="$M/src" mus="$MUSL"
-	mkdir -p "$src"; cp -R "$LS/." "$src/"
-	if [ "$where" = musl ]; then
-		mus="$M/musl"; mkdir -p "$mus"; cp -R "$MUSL/src" "$MUSL/include" "$MUSL/arch" "$MUSL/tools" "$mus/"
-		cp "$mus/$file" "$mus/$file.orig"; sed -i '' -e "$expr" "$mus/$file"
-		cmp -s "$mus/$file" "$mus/$file.orig" && { echo "FAIL: mutation $name changed nothing"; exit 1; }
-	else
-		cp "$src/$file" "$src/$file.orig"; sed -i '' -e "$expr" "$src/$file"
-		cmp -s "$src/$file" "$src/$file.orig" && { echo "FAIL: mutation $name changed nothing"; exit 1; }
-	fi
-	rm -f "$src/$file.orig" 2> /dev/null || true # a copy this function made
-	MUSL="$mus" MUSL_UNPINNED=1 "$src/build.sh" "$src" "$M/out" > "$M/build.log" 2>&1 || { echo "FAIL: mutation $name does not build (a probe error, not a catch)"; tail -5 "$M/build.log"; exit 1; }
-	cp "$M/out/libSystem.B.dylib" "$M/root/usr/lib/"
-	cp -R "$R/app/." "$M/root/app/"
-	local mr; mr="$(cd "$M/root" && pwd -P)"
-	if { check_all "$mr" && check_ours "$mr"; } > "$M.log" 2>&1; then echo "FAIL: mutation '$name' survived the suite"; exit 1; fi
-	echo "ok: mutation '$name' is caught ($(head -1 "$M.log" | cut -c1-90))"
-}
+libc_check() { check_all "$1" && check_ours "$1"; }
+MUT_CHECK=libc_check
 check_all "$R" > /dev/null && check_ours "$R" > /dev/null || die "the unmutated suite fails"
 mutate realloc_too_small ours libsystem_malloc.c 's/^\tvoid \*q = malloc(n);$/\tvoid *q = malloc(n \/ 2 + 1);/'
 # caught only by the malloc stress row's own errno checks, which the host-side FAILs used to mask

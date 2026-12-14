@@ -50,5 +50,6 @@ exports:
                        _aligned_alloc, _rand_r, _reallocf, _valloc,
                        _malloc_default_zone, _malloc_zone_malloc, _malloc_zone_calloc,
                        _malloc_zone_realloc, _malloc_zone_free, _malloc_zone_memalign, _malloc_zone_from_ptr, _malloc_zone_batch_malloc,
-                       _malloc_good_size ]
+                       _malloc_good_size,
+                       _getopt, _optarg, _optind, _opterr, _optopt, _optreset ]
 ...
