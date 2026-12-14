@@ -252,10 +252,16 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_return_zero)
 	return NULL;
 }
 
-/* LMSetMBarHeight(height): the height of the menu bar is what the system's menu bar is; it is not set */
+/* LMSetMBarHeight(height): the low-memory global MBarHeight, which GetMBarHeight reads, is how a classic program hides the menu bar (0) and
+   shows it again (the bar's height; Inside Macintosh: Macintosh Toolbox Essentials, Menu Manager). The height of the menu bar itself is the
+   system's: the global's value only decides whether the bar is shown, as HideMenuBar and ShowMenuBar do, which GetMBarHeight answers (0 while
+   it is hidden). */
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_set_mbar_height)
 {
-	(void)env;
+	uint32_t ignored;
+
+	if (!tbe_carbon((void *)(uintptr_t)env, (int16_t)args[0] == 0 ? "HideMenuBar" : "ShowMenuBar", args, &ignored))
+		return refusal("LMSetMBarHeight", "Carbon has no such routine");
 	*result = args[0];
 	return NULL;
 }
