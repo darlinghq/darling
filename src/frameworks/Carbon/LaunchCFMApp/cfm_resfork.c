@@ -25,6 +25,34 @@ static int write_all(int fd, const uint8_t *b, size_t length)
 	return 1;
 }
 
+/* The temporary files of the forks that are open: the Resource Manager describes an open resource file by its path, so the file has to be there
+   while it is open (a program asks the File Manager about its own resource file, PBGetFCBInfo, and got fnfErr when the file was gone). They
+   are removed when the process exits. */
+enum { KEPT_MAX = 8 };
+static char kept[KEPT_MAX][1024];
+static unsigned kept_count;
+
+void cfm_resfork_remove_temporaries(void)
+{
+	while (kept_count > 0)
+		unlink(kept[--kept_count]);
+}
+
+static void keep_temporary(const char *path)
+{
+	static int registered;
+
+	if (kept_count == KEPT_MAX || strlen(path) >= sizeof kept[0]) {
+		unlink(path);  /* no room to remember it: it goes at once, as it did before */
+		return;
+	}
+	strcpy(kept[kept_count++], path);
+	if (!registered) {
+		registered = 1;
+		atexit(cfm_resfork_remove_temporaries);
+	}
+}
+
 /* A resource fork in memory, written to a temporary file that the host opens as a resource file kept in a data fork. what
    names the container of the fork in the message for a fork that is not a resource file. */
 static enum cfm_resfork_status open_bytes(const uint8_t *fork, size_t length, const char *what, const struct cfm_host *host,
@@ -56,7 +84,10 @@ static enum cfm_resfork_status open_bytes(const uint8_t *fork, size_t length, co
 		return CFM_RESFORK_FAILED;
 	}
 	status = host->open_resource_file(host->ctx, tmp, 1, err, cap);
-	unlink(tmp);
+	if (status == CFM_RESFORK_OPENED)
+		keep_temporary(tmp);  /* the open resource file is an access path to it (PBGetFCBInfo): it stays until the process ends */
+	else
+		unlink(tmp);
 	if (status == CFM_RESFORK_NONE) {
 		snprintf(err, cap, "the resource fork in %s is not a resource file", what);
 		return CFM_RESFORK_FAILED;

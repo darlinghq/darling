@@ -166,7 +166,9 @@ static void test_appledouble(void)
 		cfm_resfork_open(app, NULL, &h, err, sizeof err) == CFM_RESFORK_OPENED && fake.calls == 2
 		&& strcmp(fake.path, sidecar) != 0 && fake.data_fork == 1 && fake.seen_length == sizeof fork
 		&& memcmp(fake.seen, fork, sizeof fork) == 0);
-	CHECK("and the temporary file is gone again", files_in(tmp_dir) == 2);
+	CHECK("and the temporary file stays, as the path of the open resource file", files_in(tmp_dir) == 3);
+	cfm_resfork_remove_temporaries();
+	CHECK("until it is removed (at exit)", files_in(tmp_dir) == 2);
 	new_host(&h, CFM_RESFORK_NONE);
 	fake.sidecar_answer = CFM_RESFORK_NONE;
 	CHECK("an AppleDouble resource fork that is not a resource file is a failure",
@@ -199,6 +201,7 @@ static void test_appledouble(void)
 	new_host(&h, CFM_RESFORK_NONE);
 	CHECK("so is an entry count larger than the descriptors in the file",
 		cfm_resfork_open(app, NULL, &h, err, sizeof err) == CFM_RESFORK_FAILED && fake.calls == 1);
+	cfm_resfork_remove_temporaries();
 	unlink(app);
 	unlink(sidecar);
 	unsetenv("TMPDIR");
@@ -225,7 +228,9 @@ static void test_carried(void)
 		&& fake.data_fork == 1 && strncmp(fake.path, prefix, strlen(prefix)) == 0);
 	CHECK("the file held exactly the fork's bytes when the host looked", fake.seen_length == sizeof fork
 		&& memcmp(fake.seen, fork, fake.seen_length) == 0);
-	CHECK("and is gone afterwards", access(fake.path, F_OK) != 0 && files_in(tmp_dir) == 0);
+	CHECK("and stays while the file is open", access(fake.path, F_OK) == 0 && files_in(tmp_dir) == 1);
+	cfm_resfork_remove_temporaries();
+	CHECK("and is gone when the temporaries are removed (at exit)", access(fake.path, F_OK) != 0 && files_in(tmp_dir) == 0);
 
 	new_host(&h, CFM_RESFORK_FAILED);
 	CHECK("a host that fails is a failure, with its sentence, and the file is gone too",
@@ -249,7 +254,8 @@ static void test_carried(void)
 	setenv("TMPDIR", "", 1);
 	CHECK("an empty $TMPDIR is /tmp",
 		cfm_resfork_open("/the/app", &file, &h, err, sizeof err) == CFM_RESFORK_OPENED && strncmp(fake.path, "/tmp/LaunchCFMApp-", 18) == 0
-		&& access(fake.path, F_OK) != 0);
+		&& access(fake.path, F_OK) == 0);
+	cfm_resfork_remove_temporaries();
 	{
 		char longdir[1100];
 
@@ -264,6 +270,7 @@ static void test_carried(void)
 	new_host(&h, CFM_RESFORK_OPENED);
 	CHECK("with no $TMPDIR it is /tmp too",
 		cfm_resfork_open("/the/app", &file, &h, err, sizeof err) == CFM_RESFORK_OPENED && strncmp(fake.path, "/tmp/LaunchCFMApp-", 18) == 0);
+	cfm_resfork_remove_temporaries();
 }
 
 static struct { unsigned calls; char path[TMP_PATH]; enum cfm_resfork_status answer; } sys;
