@@ -155,6 +155,8 @@ run_binder
 run_libsystem
 . "$HERE/map32_run.sh"
 run_map32
+# Mach layer M0: each script is standalone (MACH_KILLS=1 adds the probes that end in SIGKILL and leave crash reports)
+for t in machsrv_unit libsystem_mach libsystem_machmsg libsystem_machbs libsystem_bootstrap machsrv_run machlaunch_run; do "$HERE/$t.sh"; done
 if [ "${RUN_X86_ROSETTA:-0}" = "1" ]; then
 	arch -x86_64 /usr/bin/true 2> /dev/null || { echo "FAIL: RUN_X86_ROSETTA=1 but Rosetta is not installed"; exit 7; }
 	run_arch x86_64
