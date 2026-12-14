@@ -137,3 +137,4 @@ src/stdio/perror.c
 src/stdio/__stdio_exit.c
 src/stdlib/qsort_nr.c
 src/math/copysign.c
+src/misc/getopt.c

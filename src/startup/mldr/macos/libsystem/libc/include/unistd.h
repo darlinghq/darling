@@ -20,4 +20,7 @@ int isatty(int);
 pid_t getpid(void);
 void _exit(int) __attribute__((__noreturn__));
 extern char **environ;
+int getopt(int, char *const *, const char *);
+extern char *optarg;
+extern int optind, opterr, optopt, optreset;
 #endif
