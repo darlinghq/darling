@@ -3,9 +3,9 @@
 # Copyright (C) 2026 Lubos Dolezel
 #
 # The CFM-68K application fixture through the launcher (plan task C5-6): the application that build.sh makes is launched by LaunchCFMApp in the
-# guest of an installed Darling that has ppc in DARLING_EMU_GUESTS. Its main runs twelve checks (one bit each: _BitXor, the jump table to segment 2
-# and back, the vector twice, the callback through CallUniversalProc, the selector function, NewGestalt and Gestalt, a window, RegisterAppearanceClient and SetThemeWindowBackground) and returns 0xFFF, so the
-# launcher ends with status 255 and says "main returned 0x00000fff". check_result.py checks both and the engine's trap trace. This is the only
+# guest of an installed Darling that has ppc in DARLING_EMU_GUESTS. Its main runs fifteen checks (one bit each: _BitXor, the jump table to segment 2
+# and back, the vector twice, the callback through CallUniversalProc, the selector function, NewGestalt and Gestalt, a window, RegisterAppearanceClient, SetThemeWindowBackground, GetThemeMenuBarHeight, IsThemeInColor and DrawThemeFocusRect) and returns 0x7FFF, so the
+# launcher ends with status 255 and says "main returned 0x00007fff". check_result.py checks both and the engine's trap trace. This is the only
 # test that runs the PowerPC launcher binary on a CFM-68K application: no CI job installs Darling, so it is run by hand, once per host.
 #
 #   run.sh <scratch directory> [model]          model is DARLING_M68K_MODEL: 68020, 68030 (default), 68040 (68000 and 68010 are refused)

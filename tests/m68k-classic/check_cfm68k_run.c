@@ -21,6 +21,13 @@
 #include "classic_trapaddr.h"
 #include "cfm68k_fixture_test.h"
 
+/* classic_mm.c's generated Appearance wrappers find Darling's functions here; this test serves none of them */
+void (*classic_glue_import(const char *name))(void)
+{
+	(void)name;
+	return NULL;
+}
+
 /* The fixture's layout, copied from cfm68k/cfm68k.inc as check_cfm68k_load.c does. */
 #define JT_SEG2_VALUE 64u
 #define VEC_TRIPLE 108u

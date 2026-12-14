@@ -43,11 +43,11 @@
 | Routines in the segments. One entry per routine; a routine's offset in bytes is twice its word offset.
 	.set SEG1_MAIN_W, 0x14		| main, the fragment's main entry (CG20)
 	.set SEG1_MAIN, SEG1_MAIN_W * 2
-	.set SEG1_BASE_W, 0xF8		| seg1_base, called through the jump table
+	.set SEG1_BASE_W, 0x138		| seg1_base, called through the jump table
 	.set SEG1_BASE, SEG1_BASE_W * 2
-	.set SEG1_CB_W, 0x108		| callback, called through a routine descriptor
+	.set SEG1_CB_W, 0x148		| callback, called through a routine descriptor
 	.set SEG1_CB, SEG1_CB_W * 2
-	.set SEG1_GN_W, 0x118		| gestalt_fn, the selector function Gestalt calls through a routine descriptor
+	.set SEG1_GN_W, 0x158		| gestalt_fn, the selector function Gestalt calls through a routine descriptor
 	.set SEG1_GN, SEG1_GN_W * 2
 	.set SEG2_VALUE_W, 0x14		| seg2_value, called through the jump table
 	.set SEG2_VALUE, SEG2_VALUE_W * 2
@@ -106,7 +106,10 @@
 	.set RD_GN_OFF, RD_OFF + RD_SIZE	| the selector function's
 	.set G_IMPORT_REG, RD_GN_OFF + RD_SIZE	| pointer to the imported RegisterAppearanceClient vector (AppearanceLib)
 	.set G_IMPORT_STWB, G_IMPORT_REG + 4	| pointer to the imported SetThemeWindowBackground vector
-	.set QD_OFF, G_IMPORT_STWB + 4	| the QuickDraw globals that InitGraf fills (cfm_qd.h: 130 bytes, thePort last), kept above A5 so that no offset below moves
+	.set G_IMPORT_MBH, G_IMPORT_STWB + 4	| pointer to the imported GetThemeMenuBarHeight vector
+	.set G_IMPORT_ITIC, G_IMPORT_MBH + 4	| pointer to the imported IsThemeInColor vector
+	.set G_IMPORT_FRECT, G_IMPORT_ITIC + 4	| pointer to the imported DrawThemeFocusRect vector
+	.set QD_OFF, G_IMPORT_FRECT + 4	| the QuickDraw globals that InitGraf fills (cfm_qd.h: 130 bytes, thePort last), kept above A5 so that no offset below moves
 	.set QD_SPAN, 132		| 4-aligned
 	.set QD_THEPORT, QD_OFF + 126	| the address InitGraf is given
 	.set ABOVE_A5, QD_OFF + QD_SPAN
@@ -131,7 +134,7 @@
 	.set GN_PROCINFO, 0x3E0		| MMM: kPascalStackBased 0, 2-byte result 2 * 0x10, two 4-byte arguments 3 * 0x40 + 3 * 0x100
 	.set WIN_TOPLEFT, 0x00640064	| the window's Rect, top and left then bottom and right as words (ours)
 	.set WIN_BOTRIGHT, 0x012C012C
-	.set PASS_ALL, 0xFFF		| main returns this in D0 when every check passed, one bit each
+	.set PASS_ALL, 0x7FFF		| main returns this in D0 when every check passed, one bit each
 
 | The routine descriptors (MMM, RoutineDescriptor and RoutineRecord): the A-line instruction, version, flags, then one
 | routine record. Byte offsets inside one. RD_ROUTINE_FLAGS is Listing 2-5's kProcDescriptorIsAbsolute (0) +

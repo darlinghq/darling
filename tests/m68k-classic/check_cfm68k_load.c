@@ -17,6 +17,30 @@
 
 #include "fixture_m68k.h"
 
+/* classic_mm.c's generated Appearance wrappers find Darling's functions here; this test serves none of them */
+void (*classic_glue_import(const char *name))(void)
+{
+	(void)name;
+	return NULL;
+}
+
+/* the Appearance imports are generated rows, found by name */
+static enum classic_mm_import app_import(const char *name)
+{
+	const int which = classic_mm_import_find("AppearanceLib", name);
+	char what[120];
+
+	snprintf(what, sizeof what, "AppearanceLib has an import %s", name);
+	CHECK(what, which >= 0);
+	return (enum classic_mm_import)(which < 0 ? 0 : which);  /* a missing one fails the check above; no stub before the table is indexed */
+}
+#define APP_IMPORT(name) app_import(name)
+#define APP_REG APP_IMPORT("RegisterAppearanceClient")
+#define APP_STWB APP_IMPORT("SetThemeWindowBackground")
+#define APP_MBH APP_IMPORT("GetThemeMenuBarHeight")
+#define APP_ITIC APP_IMPORT("IsThemeInColor")
+#define APP_FRECT APP_IMPORT("DrawThemeFocusRect")
+
 /* The fixture's layout, copied from tests/m68k-classic/cfm68k/cfm68k.inc (a drift makes the checks below fail: they read the
    prepared bytes at these places). */
 #define BELOW_A5 88u
@@ -32,12 +56,15 @@
 #define G_IMPORT_NG (G_IMPORT_CUP + 4u)
 #define G_IMPORT_REG (G_IMPORT_NG + 4u + 64u)  /* after the two routine descriptors */
 #define G_IMPORT_STWB (G_IMPORT_REG + 4u)
+#define G_IMPORT_MBH (G_IMPORT_STWB + 4u)
+#define G_IMPORT_ITIC (G_IMPORT_MBH + 4u)
+#define G_IMPORT_FRECT (G_IMPORT_ITIC + 4u)
 #define SEGLOADER_OFF 0u
 #define INSTALL_OFF 0xC0u
 #define SEGNO_UNIT 0x200000u
 #define SEG1_MAIN_W 0x14u
-#define SEG1_CB_W 0x108u
-#define SEG1_GN_W 0x118u
+#define SEG1_CB_W 0x148u
+#define SEG1_GN_W 0x158u
 #define SEG2_TRIPLE_W 0x30u
 
 static int sections_below(const struct cfm_fragment *f, uint64_t limit)
@@ -313,30 +340,36 @@ static void test_load(const char *gen, const char *prebuilt)
 	CHECK("the adapter finds and stubs the names of the table and no other InterfaceLib name", a.host.lookup(&a, "InterfaceLib", "NewGestalt", &imp) == 1
 		&& a.host.lookup(&a, "InterfaceLib", "Gestalt", &imp) == 0 && a.host.m68k_stub(&a, "InterfaceLib", "Gestalt", 0, NULL, &imp) == CFM_M68K_STUB_UNKNOWN);
 	CHECK("the container loads with no stand-in for NewGestalt", loads(&img, &x, &a, &app, &err));
-	/* the adapter carves the vectors out of one page, in the order of the imports: CallUniversalProc's, NewGestalt's, then the two of AppearanceLib */
+	/* the adapter carves the vectors out of one page, in the order of the imports: CallUniversalProc's, NewGestalt's, then the five of AppearanceLib */
 	imp = classic_get32(classic_image_at(&img, img.a5 + G_IMPORT_CUP, 4));
-	vec8 = a.tvect_host - 32;
+	vec8 = a.tvect_host - 56;
 	CHECK("its CallUniversalProc pointer holds the first vector, whose code is the image's import stub and which has no A5 of its own",
-		imp == a.tvect_address - 32 && classic_get32(vec8) == classic_stub_address(&img, img.import_first + CLASSIC_MM_CALL_UNIVERSAL_PROC)
+		imp == a.tvect_address - 56 && classic_get32(vec8) == classic_stub_address(&img, img.import_first + CLASSIC_MM_CALL_UNIVERSAL_PROC)
 		&& classic_get32(vec8 + 4) == 0);
 	CHECK("its NewGestalt pointer holds the second vector, whose code is NewGestalt's import stub",
-		classic_get32(classic_image_at(&img, img.a5 + G_IMPORT_NG, 4)) == a.tvect_address - 24
+		classic_get32(classic_image_at(&img, img.a5 + G_IMPORT_NG, 4)) == a.tvect_address - 48
 		&& classic_get32(vec8 + 8) == classic_stub_address(&img, img.import_first + CLASSIC_MM_NEW_GESTALT));
-	CHECK("its AppearanceLib pointers hold the third and fourth vectors, whose code is the two Appearance import stubs",
-		classic_get32(classic_image_at(&img, img.a5 + G_IMPORT_REG, 4)) == a.tvect_address - 16
-		&& classic_get32(vec8 + 16) == classic_stub_address(&img, img.import_first + CLASSIC_MM_REGISTER_APPEARANCE_CLIENT)
-		&& classic_get32(classic_image_at(&img, img.a5 + G_IMPORT_STWB, 4)) == a.tvect_address - 8
-		&& classic_get32(vec8 + 24) == classic_stub_address(&img, img.import_first + CLASSIC_MM_SET_THEME_WINDOW_BACKGROUND));
+	CHECK("its AppearanceLib pointers hold the third to seventh vectors, whose code is the five Appearance import stubs",
+		classic_get32(classic_image_at(&img, img.a5 + G_IMPORT_REG, 4)) == a.tvect_address - 40
+		&& classic_get32(vec8 + 16) == classic_stub_address(&img, img.import_first + APP_REG)
+		&& classic_get32(classic_image_at(&img, img.a5 + G_IMPORT_STWB, 4)) == a.tvect_address - 32
+		&& classic_get32(vec8 + 24) == classic_stub_address(&img, img.import_first + APP_STWB)
+		&& classic_get32(classic_image_at(&img, img.a5 + G_IMPORT_MBH, 4)) == a.tvect_address - 24
+		&& classic_get32(vec8 + 32) == classic_stub_address(&img, img.import_first + APP_MBH)
+		&& classic_get32(classic_image_at(&img, img.a5 + G_IMPORT_ITIC, 4)) == a.tvect_address - 16
+		&& classic_get32(vec8 + 40) == classic_stub_address(&img, img.import_first + APP_ITIC)
+		&& classic_get32(classic_image_at(&img, img.a5 + G_IMPORT_FRECT, 4)) == a.tvect_address - 8
+		&& classic_get32(vec8 + 48) == classic_stub_address(&img, img.import_first + APP_FRECT));
 	{
 		struct cfm_miss miss;
 		uint32_t stub = 0;
 
 		CHECK("an AppearanceLib import of RegisterAppearanceClient resolves to the image's import stub",
 			resolve_import(&a, "AppearanceLib", "RegisterAppearanceClient", &stub, &miss)
-			&& stub == classic_stub_address(&img, img.import_first + CLASSIC_MM_REGISTER_APPEARANCE_CLIENT));
+			&& stub == classic_stub_address(&img, img.import_first + APP_REG));
 		CHECK("and one of SetThemeWindowBackground to its own",
 			resolve_import(&a, "AppearanceLib", "SetThemeWindowBackground", &stub, &miss)
-			&& stub == classic_stub_address(&img, img.import_first + CLASSIC_MM_SET_THEME_WINDOW_BACKGROUND));
+			&& stub == classic_stub_address(&img, img.import_first + APP_STWB));
 		CHECK("the same symbol under InterfaceLib is refused, naming it",
 			!resolve_import(&a, "InterfaceLib", "RegisterAppearanceClient", &stub, &miss) && miss.reason == CFM_MISS_MARSHAL
 			&& strcmp(miss.library, "InterfaceLib") == 0 && strcmp(miss.symbol, "RegisterAppearanceClient") == 0);

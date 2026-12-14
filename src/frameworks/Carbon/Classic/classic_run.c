@@ -832,35 +832,27 @@ _Static_assert(CLASSIC_IMPORT_STUBS == CLASSIC_MM_IMPORT_COUNT, "an import stub 
 /* The procedure information of a selector function, OSErr (OSType, long *) in the Pascal form (Figure 2-6: a 2-byte result, two 4-byte parameters) */
 enum { SELECTOR_FUNCTION_PROC_INFO = 0x3E0 };
 
-/* The two Appearance Manager calls (GUESS C109, C110 to C112), by the name of Darling's function: the window is a guest pointer through cg_ptr
-   (a program's window storage maps to Darling's window), the brush a signed 16-bit value, the update flag a byte. Returns the OSStatus. */
+/* An Appearance Manager call (GUESS C109, C125), by the name of Darling's function: the generated wrapper of classic_mm.c takes the frame's
+   parameters at their own types (a window or rectangle is a guest pointer through cg_ptr) and returns the result. Out of the engine lock,
+   between the mirror's syncs, as a Toolbox trap's Darling function is. */
 static uint32_t call_appearance(struct run *r, enum classic_mm_import which, const struct classic_mm_args *a)
 {
 	const struct classic_glue_env *env = &r->l->env;
-	static int32_t (*registerClient)(void);
-	static int32_t (*setBackground)(void *, int16_t, unsigned char);
-	int32_t status;
+	uint32_t result;
 
-	if (!registerClient)
-		registerClient = (int32_t (*)(void))classic_glue_import("RegisterAppearanceClient");
-	if (!setBackground)
-		setBackground = (int32_t (*)(void *, int16_t, unsigned char))classic_glue_import("SetThemeWindowBackground");
 	classic_mirror_before(&r->l->mirror);
 	if (env->host_leave)
 		env->host_leave(env->call_ctx);
-	if (which == CLASSIC_MM_REGISTER_APPEARANCE_CLIENT)
-		status = registerClient();
-	else
-		status = setBackground(cg_ptr(env, a->args[0]), (int16_t)a->args[1], (unsigned char)a->args[2]);
+	result = classic_mm_appearance_call(which, env, a->args);
 	if (env->host_enter)
 		env->host_enter(env->call_ctx);
 	classic_mirror_after(&r->l->mirror);
-	return (uint32_t)status;
+	return result;
 }
 
 /* The routines that a CFM-68K program calls through the vectors of its imports, served by the import table (classic_mm.h): entered by a JSR, so
    the stack holds the return address and then the parameters. NewRoutineDescriptor and DisposeRoutineDescriptor take the Pascal frame (the
-   result in the caller's result space, the callee pops its parameters), as do the two Appearance calls (GUESS C109); CallUniversalProc leaves them to
+   result in the caller's result space, the callee pops its parameters), as do the Appearance calls (GUESS C109, C125); CallUniversalProc leaves them to
    its caller and returns in D0 (GUESS C91, plan
    task C6-6); NewGestalt takes the C frame with a callee that pops, the OSErr in D0 (GUESS C105, plan task C5-2b). */
 static int serve_mm_import(struct run *r, struct tstate *t, const struct classic_stub *st)
@@ -899,12 +891,12 @@ static int serve_mm_import(struct run *r, struct tstate *t, const struct classic
 			cg_set_d(regs, 0, (uint16_t)classic_gestalt_new(env, c.a.args[0], c.a.args[1], target.proc_info));
 		break;
 	}
-	case CLASSIC_MM_REGISTER_APPEARANCE_CLIENT:
-	case CLASSIC_MM_SET_THEME_WINDOW_BACKGROUND:  /* Darling's own function, as a Toolbox trap calls it: out of the engine lock, between the mirror's syncs */
-		result = call_appearance(r, st->index, &c.a);
-		put_result(env, regs, &c.a, result);
-		break;
 	default:
+		if (st->index >= CLASSIC_MM_APPEARANCE_FIRST) {
+			result = call_appearance(r, st->index, &c.a);
+			put_result(env, regs, &c.a, result);
+			break;
+		}
 		why = call_routine_on(r, t, c.upp, c.proc_info, c.a.args, NULL, 0, &result);
 		cg_set_d(regs, 0, result);
 	}
