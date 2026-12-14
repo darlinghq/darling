@@ -9,6 +9,8 @@
 #include "classic_internal.h"
 #include "classic_late.h"
 
+enum { FCB_BYTES = 94 };  /* the File Manager's block (kFCBSize in CarbonCore's FileManagerInternal.h) */
+
 CLASSIC_LATE(void *, _FSGetFCBTable, (void), ())
 CLASSIC_LATE(void *, _FSGetVCBQHdr, (void), ())
 
@@ -29,6 +31,10 @@ void classic_files_publish_tables(const struct classic_glue_env *env)
 		return;
 	if (classic_lowmem_address("FCBSPtr", 4, &at, &err) == CLASSIC_OK)
 		classic_put32(block + at, cg_guest(env, table));
+	/* FSFCBLen: the size of one block of the table, 94 bytes (Inside Macintosh: Files, "File Control Blocks"); a program that checks a reference
+	   number divides by it */
+	if (classic_lowmem_address("FSFCBLen", 2, &at, &err) == CLASSIC_OK)
+		classic_put16(block + at, FCB_BYTES);
 	if (classic_lowmem_address("VCBQHdr", 10, &at, &err) == CLASSIC_OK)
 		memcpy(block + at, queue, 10);
 	if (classic_lowmem_address("DefVCBPtr", 4, &at, &err) == CLASSIC_OK)
