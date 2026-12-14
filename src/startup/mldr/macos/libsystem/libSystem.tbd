@@ -55,5 +55,6 @@ exports:
                        _setenv, _unsetenv,
                        _qsort_r, _srand,
                        _time, _clock, _difftime, _usleep,
-                       _gmtime, _gmtime_r, _timegm, _strftime ]
+                       _gmtime, _gmtime_r, _timegm, _strftime,
+                       _sscanf ]
 ...
