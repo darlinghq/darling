@@ -48,6 +48,12 @@ int main(void)
 		}
 		expect(!raised, "unimplemented instance and class messages do not raise");
 
+		const char* classes[] = {"PKBundleCodeSigning", "PKCoreShove", "PKTrie", "PKURLSession", "_PKURLSessionDelegate", "PKURLTransport"};
+		for (unsigned i = 0; i < sizeof(classes) / sizeof(classes[0]); i++) {
+			Class c = NSClassFromString([NSString stringWithUTF8String:classes[i]]);
+			expect(c != Nil && [[c new] isKindOfClass:[NSObject class]], classes[i]);
+		}
+		expect(dlsym(h, "PKDistributionChoiceTitle") != NULL, "PKDistributionChoiceTitle exported");
 		expect(dlsym(h, "PKInstallErrorDomain") != NULL, "PKInstallErrorDomain exported");
 		expect(dlsym(h, "PKInstallRequestItemDate") != NULL, "PKInstallRequestItemDate exported");
 		expect(dlsym(h, "PKInstallClientWillRetryFailedPackageExtractionNotification") != NULL,
