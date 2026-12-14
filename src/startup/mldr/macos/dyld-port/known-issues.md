@@ -1,11 +1,7 @@
 # Guest dyld: known issues
 
-- **No real locking (needed before a threaded guest runs).** `rt/rt_libc.c` `pthread_mutex_lock/unlock` do not lock, so dyld's global
-  dlopen lock (`dyldLock.cpp:49,56`) protects nothing. They only stop the process (exit 70) if a second thread
-  enters while the lock is held. The check is best-effort, not atomic: two threads can race past it. Real locks must come from
-  libSystem's helper table before a threaded guest runs.
 - Exceptions and the C++ runtime are built single-threaded (`_LIBCXXABI_HAS_NO_THREADS`, `_LIBUNWIND_HAS_NO_THREADS`):
-  one global exception state, safe only under the dyld lock above.
+  one global exception state, safe only while dyld's own throws happen under the dyld lock (stage 6 keeps dlopen under it).
 - `mach_msg` and `mach_msg_overwrite` always fail (`rt/rt_mach.c`): no observer notification yet.
 - `DYLD_PRINT_STATISTICS` prints meaningless times (cause not investigated).
 - A missing inserted library is reported twice by dyld (two load attempts); not investigated.
@@ -37,9 +33,7 @@
 - **Stage 3 (lazy binding and the handshake) works for the cases in `lazy.sh`.** `dyld_stub_binder` binds through dyld's fast stub
   entry, libSystem registers a version 13 helper table from an `__init_offsets` initializer, and initializers and exit handlers run
   (libSystem's `exit`, `atexit`, `__cxa_atexit`, `__cxa_finalize`). Remaining gaps below.
-- **Single-threaded libSystem.** The helper table has no locks (the global dyld lock and the initializer lock are no-ops), one global
-  heap and handler list, and `pthread_key_*` is one table with no destructors and no thread exit to run them. The dyld-side check in
-  `rt/rt_libc.c` stays the only guard. Nothing starts a second thread yet; real locks are needed before a threaded guest.
+- **Single-threaded libSystem**: fixed in stage 6 (locks, a thread table, per-thread keys, errno and thread-local storage).
 - **malloc**: see Stage 4 (it is now a size-class heap that guests import; this stage's bump-and-free-list heap is gone).
 - **Helper entries no dyld-driven test reaches**: `malloc`, `free`, `malloc_size` (dyld uses the pool until libSystem is up and the tests
   never grow it), `cxa_finalize` and `cxa_finalize_ranges` (only `dlclose` calls them), `vm_alloc`, `mmap`, the dlerror helpers,
@@ -71,15 +65,14 @@ defaults and the host libSystem are the D0 reference (stdout, stderr and exit st
   here (the SDK headers are deliberately not read by this build) and the guests run so far use none. Two routes, undecided: a header set written to be
   ABI-compatible with the platform's (struct layouts, macros, renames), or exports for whatever internal symbols the platform's headers reach, found by
   linking real programs and reading the linker's undefined-symbol list. Either way `FILE`, `errno`, the ctype macros and `stdout` must then agree between header and library.
-- **Single-threaded.** `libc.threaded` is 0, FILE locks and `__lock` are no-ops, `__lockfile` traps if a FILE ever asks for a lock, `pthread` does not exist, `errno` is one
-  global (`___error`), setjmp has no thread state. A threaded guest needs a thread pointer, a per-thread errno, real locks and a thread-safe heap first.
+- **Single-threaded**: fixed in stage 6 (stdio and heap locks, per-thread errno; `setjmp` still has no thread state, which a signal-free libc does not need).
 - **Floating point**: printf and strtod work (musl's, with `long double` = double as on arm64 Darwin); `math.h` is not exported (only the few helpers
   printf needs, unexported). `%a` is musl's format. `printf("%Lf")` takes a 64-bit long double like the platform's.
 - **Locale and wide characters**: C locale only, `MB_CUR_MAX` is 4 (UTF-8), `setlocale`, `wchar` functions, `iconv`, `wprintf` and `scanf`/`sscanf`
   are absent; `isalpha(200)` is 0. `strerror` covers errno 0 to 107 in our own wording, with the conventional phrase kept for 27 of them (`glue/strerror.c`, `libc/strerror_kept.tsv`); the other texts differ from the platform's by design (`strerror(0)` is "No error"). The unknown-number buffer is static and not thread-safe, and `strerror_r` does not exist.
 - **stdio buffering**: musl's policy: stdout is line buffered only when `isatty(1)` at startup, otherwise fully buffered (1024 bytes, `BUFSIZ`), stderr unbuffered, stdin
   buffered; `exit` flushes after the `atexit` handlers, `_exit` and `abort` do not (same as the platform). `fflush(NULL)` walks only streams opened with `fopen`/`fdopen` plus the three standard streams.
-- **malloc is not thread-safe, never coalesces or splits and never returns small blocks to the system**: a freed block goes back to its size class (quarter-octave
+- **malloc never coalesces or splits or splits and never returns small blocks to the system**: a freed block goes back to its size class (quarter-octave
   classes up to 128 KiB), blocks over 128 KiB are mapped and unmapped directly. Fragmentation across classes is possible. `free` of a block that is already free or of a
   pointer malloc did not return aborts with a message; there is no `posix_memalign`, `aligned_alloc`, `memalign`, `valloc`, `reallocf` or `malloc_zone_*`.
   `realloc(p, 0)` returns a minimum block and frees `p` (the platform's behaviour).
@@ -100,13 +93,39 @@ defaults and the host libSystem are the D0 reference (stdout, stderr and exit st
 
 - **dlopen family**: `dlopen`, `dlsym`, `dlclose`, `dlerror`, `dladdr` forward to the entry points dyld publishes (`libsystem_dl.c`). dlerror texts are dyld-852's, for
   example `dlopen(/app/lib/libNone.dylib, 2): image not found` (the platform's current dyld words some of them differently and lists the paths it tried).
-  The calls run under the no-op global lock: single-threaded only. `dlopen_preflight` and `dlopen_audited` are not exported. Paths are confined to the root
+  `dlopen_preflight` and `dlopen_audited` are not exported. Paths are confined to the root
   as for startup loads, and a path outside it is refused.
 - **Image list**: `_dyld_image_count`, `_dyld_get_image_header|name|vmaddr_slide` and the add and remove callbacks forward to dyld. Without a shared cache the
   list is the program, libSystem and what was loaded since, so counts differ from the host's (the test compares facts that hold on both). `_dyld_get_image_slide`,
   `_dyld_get_image_header_containing_address` and the `dyld_process_info` family are not exported. The remove callback runs while the image is still listed.
-- **Thread-local variables** (`libsystem_tlv.c`, `libsystem_tlv.s`): one storage block per image with `__thread_vars`, allocated on first use, so exactly one thread
-  (the main one) is supported; a second thread would share it. At most 32 images may carry them (the process stops with a message past that). Sections aligned
-  beyond 16 bytes stop the process. Descriptors are rewritten when dyld reports the image, so a variable touched by an initialiser that runs before libSystem's own
-  (none can: libSystem initialises first) would stop with `used before its image was registered`. `_tlv_atexit` destructors run at `exit` (the only thread's exit), newest first, before the atexit handlers as on the host; a C++ runtime
+- **Thread-local variables** (`libsystem_tlv.c`, `libsystem_tlv.s`): per thread since stage 6 (one block per image and thread, allocated on first use, freed at thread exit). Descriptors are rewritten when dyld reports the image, so a variable touched by an initialiser that runs before libSystem's own
+  (none can: libSystem initialises first) would stop with `used before its image was registered`. `_tlv_atexit` destructors run at the exit of the thread that registered them, newest first, and on `exit` before the atexit handlers as on the host; a C++ runtime
   that registers them per variable has not been tried (no C++ guest yet). dyld never unloads an image that has thread-local variables (a dlclose keeps them usable, as on the host).
+
+## Stage 6 (threads in the private libSystem, arm64)
+
+What exists: `pthread_create/join/detach/self/equal/exit`, attributes (stack size, detach state), mutexes (normal, errorcheck, recursive), condition
+variables (no timed wait), `pthread_once`, 64 thread-specific keys with destructors; per-thread errno, thread-local storage and dlerror buffer; locks for the
+heap, stdio, the exit-handler list and the global dyld lock; 4096 images with thread-local variables, aligned up to 16 KiB. Tests: `threads.sh`, `lock.sh`,
+`pthread.sh`, `libc_threads.sh`, `tlv.sh`, `dl.sh` (each with mutation probes), run by `run.sh`.
+
+- **The guest runtime now depends on the host libpthread.** A thread is started by the launcher's thread service (`launch.c`, `thread_service=HEX` in the apple
+  vector) through the host's public `pthread_create`; the guest never links libpthread, but its threads run on host-created threads (`thr_lldb.py` shows the
+  guest entry above `_pthread_start`). A launcher that is not a host process would need another start routine. Rejected: raw `bsdthread_create` (enters host code)
+  and Mach thread creation (needs xnu MIG definitions, APSL).
+- **`rt/rt_libc.c` keeps its stage-5 mutex stand-ins and no guest path reaches them.** dyld's `LockHelper` and fork hooks live in `dyldAPIsInLibSystem.cpp`, which
+  this build does not compile, and `dlopen` takes the global lock through the helper table, that is libSystem's lock. A real lock there would be dead code in an APSL file.
+- **`dlopen` takes dyld's lock the way dyld does, and drops it before initialisers.** In an ad hoc test (two threads loading, calling and unloading different
+  dylibs, with `dlsym` and `dlclose` unlocked) 2 runs in 40 failed with `invalid handle passed to dlsym()` / `dlclose()`; with `dlsym`/`dlclose` locked, 100 later runs
+  of the same test with `dlopen` unlocked were clean, so no probe pins a lock around `dlopen` and it is not held across initialisers. `dlsym`, `dlclose`, `dladdr` and the
+  image-callback registrations hold the dyld lock; `_dyld_image_count` and `_dyld_get_image_*` do not.
+- **Limits**: 256 live threads (a static table keyed by `tpidrro_el0`, searched linearly, so errno and key access cost a scan), 64 keys, 4096 images with
+  thread-local variables. Past them the process stops with a message (or `pthread_create` returns EAGAIN for keys).
+- **Not provided**: `pthread_cond_timedwait`, rwlocks, barriers, `pthread_attr_setguardsize`, thread names, cancellation, `pthread_kill`, process-shared
+  mutexes, `fork` in a threaded guest, `pthread_exit` on the main thread. `pthread.h` types are our own layouts (not the platform ABI, same open question as the
+  stage 4 headers). Mutex fairness is not promised.
+- **A freed thread-local block is not reused by its thread**: blocks of an image that was dlclosed stay until thread exit (dyld never unloads such images).
+- **Not covered by a threaded test**: FILEs made by `fopen` (all FILEs take `__libc.threaded = 1` locks, only the standard streams are tested under threads),
+  `calloc` and `realloc` under threads (they call the locked `malloc` and `free`), the helper-table dlerror buffer on a thread that exits while holding one
+  (the key destructor frees it; run by `dl_threads.c`'s `err` mode only through normal exit).
+- x86_64, i386 and ppc guests (in-launcher binder, FEX) are unchanged and single-threaded.

@@ -585,3 +585,36 @@ sources at the pinned SHA only for the interface facts below. Nothing in `dyld-p
   image load (thunk to our `tlv_get_addr`, key to an image index) and allocates one block per image on first use with `malloc`. That dyld never unloads an image whose header has `MH_HAS_TLV_DESCRIPTORS` was read in darling-dyld `src/ImageLoaderMachO.cpp`, `doRebase` (`setNeverUnload`); known-issues.md relies on it, and `tlv_main` shows a closed TLV library stays usable on both. `_tlv_atexit` is our own list, run first by `exit`; its order against the atexit handlers (newest first, before them) was read off the host by a probe program.
 
 FEX harness, misaligned locked operations: `StrictInProcessSplitLocks` is not set, so a misaligned locked read-modify-write that splits a cache line is emulated with FEX's dual CAS, which is not atomic across threads. The harness runs one guest thread, so nothing observes it.
+
+## Guest dyld, stage 6: threads in the private libSystem (`libsystem/libsystem_{thread,lock,pthread}.c`, `dyld-port/{threads,lock,pthread,libc_threads}.sh`, checked 2026-12-14)
+
+The APSL legal review item stays open and the PR series stays draft: nothing here closes or narrows it. libSystem files are GPL-3.0-only and hold no APSL
+text. Statement for this stage: **the libpthread and xnu pthread sources were not opened**. Each fact below has its source.
+
+- Thread start (`launch.c`, `libsystem_thread.c`). The launcher calls the public POSIX `pthread_create`, `pthread_join`, `pthread_detach`, `pthread_exit` and
+  `pthread_self` of the host and passes the table's address as `thread_service=HEX` in the apple vector (our own key). That a host thread start routine sits
+  under the guest entry was shown by `dyld-port/thr_lldb.py` on our own probe `thr_probe.c`: the lldb listing of the thread's frames names `_pthread_start`
+  and a frame inside our `libsystem_thread_entry`. Interface fact: the kernel gives each thread a read-only `tpidrro_el0` (low 3 bits hold the CPU number),
+  which `dyld-port/rt/rt_sys.c` already read; we read it and never write it. dyld's own build includes xnu `os/tsd.h` through a wrapper (`dyld-port/build.sh`,
+  `wrapper os/tsd.h`): that is dyld-side and APSL, and no libSystem file includes it.
+- Locks (`libsystem_lock.c`). Syscall numbers 515, 516 and 544 are the `SYS_ulock_*` macros of the public `<sys/syscall.h>` shipped with the toolchain. The
+  operation code and flags are not in any public header; they were found by observation only: `dyld-port/ulock_obs.c` calls the syscalls itself and, by
+  watching them block, return and wake, derives wait operation 1 (blocks while the word holds the value, returns at once when it does not, is released by a
+  wake of the same code), the flag 0x1000000 (an error comes back as a negative result without the carry flag) and the flag 0x100 (a wake releases every waiter).
+  `lock.sh` re-runs the probe and compares its findings with the constants in `libsystem_lock.c`. **An earlier revision of this stage read the same numbers by
+  setting debugger breakpoints on Apple's `__ulock_wait2` and `__ulock_wake` stubs in the host libsystem_kernel and disassembling their first instruction. That was
+  outside the clean-room rules (disassembly of an Apple binary). It was removed before anything was pushed, together with the files that held the result, and the
+  numbers were re-derived from the sources above; no value in the tree comes from that dump. The owner and the legal review will be told.** The lock algorithm
+  (three-state word lock) is the textbook one.
+- Condition variables, once and keys (`libsystem_pthread.c`, `libsystem_thread.c`): written from POSIX; the behaviour was fixed by running the same test source
+  on the host (`pthread_main.c`, `pthread_cond_main.c`, identical stdout), not by reading libpthread.
+- FILE locks (`libc/glue/glue.c`): the lock word holds an owner number and the waiters flag of musl's `stdio_impl.h` (MIT, vendored); musl's `__lockfile.c`
+  was read for that protocol and the code is ours.
+- dyld-side facts read in the APSL-2.0 darling-dyld sources at the pinned SHA, for interface facts only: `dyldAPIs.cpp` (`dlopen_internal` takes the lock
+  through the helper table and drops it before initialisers; `dlsym_internal` and `dlclose` take none), `dyldAPIsInLibSystem.cpp` (the libdyld wrappers take the
+  lock around the other calls; this file is not built here), `dyldLock.cpp` (what the dyld-side mutex is used for) and `dyldLibSystemInterface.h` (slots 1 and 2 of
+  the helper table are `acquireGlobalDyldLock` and `releaseGlobalDyldLock`). Nothing was copied.
+- `dyld-port/rt/rt_libc.c` (APSL-2.0 file) is unchanged from stage 5: its mutex stand-ins are never reached by a guest (see `dyld-port/known-issues.md`, stage 6).
+
+To review (may follow an APSL source closely): none known beyond the disassembly episode above; the ulock operation codes are interface facts about the kernel, now observed rather than read.
+
