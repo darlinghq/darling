@@ -146,6 +146,33 @@ static void recordAndPaint(const Rect *inBounds, SInt16 inDepth, Boolean inIsCol
 	PaintRect(&g_everything);
 }
 
+// A routine given as a token that only the converter knows, as a PEF program's transition vector is: the toolbox must
+// ask _MixedModeCallable for the function before it calls (a direct call would jump to the token's bytes)
+struct MixedModeCallableHook
+{
+	void *ctx;
+	void *(*callable)(void *ctx, void *proc);
+};
+void _MixedModeSetCallableHook(const struct MixedModeCallableHook *hook);
+
+static char g_token[16];
+static int g_conversions;
+
+static void *convert(void *ctx, void *proc)
+{
+	if (proc != (void *) g_token)
+		return proc;
+	g_conversions++;
+	return ctx;
+}
+
+static GWorldPtr g_switchTo;
+
+static void switchPort(const Rect *inBounds, SInt16 inDepth, Boolean inIsColorDevice, SInt32 inUserData)
+{
+	SetGWorld(g_switchTo, NULL);
+}
+
 static int same(RGBColor a, RGBColor b)
 {
 	return a.red == b.red && a.green == b.green && a.blue == b.blue;
@@ -225,6 +252,31 @@ int main(void)
 	CHECK(DrawThemeMenuItem(NULL, &item, 20, 120, kThemeMenuActive, kThemeMenuItemPlain, recordAndPaint, 0) == paramErr);
 	CHECK(DrawThemeMenuItem(&menu, NULL, 20, 120, kThemeMenuActive, kThemeMenuItemPlain, recordAndPaint, 0) == paramErr);
 	CHECK(g_calls == 0);
+
+	// Through the converter: a token is turned into the function, for the title and for the item, and NIL stays NIL
+	struct MixedModeCallableHook hook = { (void *) recordAndPaint, convert };
+	_MixedModeSetCallableHook(&hook);
+	g_calls = 0;
+	paintWhite();
+	CHECK(DrawThemeMenuTitle(&bar, &title, kThemeMenuActive, 0, (MenuTitleDrawingUPP) (void *) g_token, 5) == noErr);
+	CHECK(g_conversions == 1 && g_calls == 1 && g_data == 5);
+	CHECK(DrawThemeMenuItem(&menu, &item, 20, 120, kThemeMenuActive, kThemeMenuItemPlain, (MenuItemDrawingUPP) (void *) g_token, 6) == noErr);
+	CHECK(g_conversions == 2 && g_calls == 2 && g_data == 6);
+	CHECK(DrawThemeMenuItem(&menu, &item, 20, 120, kThemeMenuActive, kThemeMenuItemPlain, NULL, 0) == noErr && g_calls == 2);
+	_MixedModeSetCallableHook(NULL);
+
+	// The callback may change the port; the call puts it back
+	GWorldPtr other = NULL;
+	Rect otherBounds = { 0, 0, 10, 10 };
+	CHECK(NewGWorld(&other, 32, &otherBounds, NULL, NULL, 0) == noErr);
+	g_switchTo = other;
+	CGrafPtr before;
+	GetPort((GrafPtr *) &before);
+	CHECK(DrawThemeMenuTitle(&bar, &title, kThemeMenuActive, 0, switchPort, 0) == noErr);
+	CGrafPtr afterPort;
+	GetPort((GrafPtr *) &afterPort);
+	CHECK(afterPort == before);
+	DisposeGWorld(other);
 
 	return finish("hitheme_appearance_menucb");
 }

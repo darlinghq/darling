@@ -24,6 +24,7 @@
 
 #include <HIToolbox/HITheme.h>
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/MixedModeCallable.h>
 #include "HIToolboxPrivate.h"
 #include "HIToolboxInternal.h"
 #include <stdint.h>
@@ -568,8 +569,9 @@ typedef void (*MenuContentProc)(const Rect *inBounds, SInt16 inDepth, Boolean in
 
 // Calls the program's drawing function as its page says: the rectangle it draws in, the port's depth, whether that is a
 // color device, the caller's data; the port's clip is the content rectangle less what the port clips already, and the
-// text color is the theme's for the state, in the port's depth (mode srcOr). What the call changes of the port is put
-// back after it.
+// text color is the theme's for the state, in the port's depth (mode srcOr). The port, the clip, the color and the mode
+// are put back after it. The UPP goes through _MixedModeCallableProc first: a PEF program gives a transition vector,
+// which a direct call cannot run.
 static OSStatus callContentProc(MenuContentProc proc, Rect content, ThemeTextColor color, UInt32 data)
 {
 	GrafPtr port;
@@ -593,8 +595,9 @@ static OSStatus callContentProc(MenuContentProc proc, Rect content, ThemeTextCol
 		if (status == noErr)
 		{
 			TextMode(srcOr);
-			proc(&content, depth, isColor, (SInt32) data);
+			_MixedModeCallableProc(proc)(&content, depth, isColor, (SInt32) data);
 		}
+		SetPort(port);
 		TextMode(mode);
 		RGBForeColor(&fore);
 		SetClip(oldClip);
@@ -673,9 +676,10 @@ static OSStatus drawMenuItem(CGContextRef context, CGRect r, ThemeDrawState stat
 }
 
 // Both rectangles are in the port's coordinates. The item's background (and the arrow of a hierarchical item) is drawn
-// in the item rectangle, then the program's function is called in the item less GetThemeMenuItemExtra's padding (the
-// width from the left, the height from the middle), unless it is NIL or the item is a scroll arrow, which has no
-// content (the page says to pass NIL). The virtual top and bottom of the menu say where a scrolled menu really ends,
+// in the item rectangle, then the program's function is called in the item less GetThemeMenuItemExtra's padding,
+// unless it is NIL or the item is a scroll arrow, which has no content (the page says to pass NIL). The page gives the
+// padding only as a total (of the top and bottom, of the left and right): the height is taken half from each side, the
+// whole width from the right, as the theme's width is the room of the submenu arrow there. The virtual top and bottom of the menu say where a scrolled menu really ends,
 // which the theme's flat items do not show (GUESS C134).
 OSStatus DrawThemeMenuItem(const Rect *inMenuRect, const Rect *inItemRect, SInt16 inVirtualMenuTop,
 	SInt16 inVirtualMenuBottom, ThemeMenuState inState, ThemeMenuItemType inItemType, MenuItemDrawingUPP inDrawProc,
