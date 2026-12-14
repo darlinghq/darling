@@ -28,6 +28,7 @@ printf '%s\n' 'move 40 30' 'down 0 41 31' 'drag 0 90 70' 'up 0 90 70' 'key down 
 	'move 12 185' 'move 250 3' 'down 2 150 60' 'close' > "$RUN/scene.ev"
 printf '%s\n' 'move 10 10' 'move 20 20' 'close' > "$RUN/badtail.ev"
 printf '%s\n' 'burst 100' 'close' > "$RUN/burst.ev"
+printf '%s\n' 'move 300 10' 'down 0 -7 500' 'move 128 96' 'close' > "$RUN/clamp.ev" # outside the frame: clamped, never a rejected frame
 
 build_guest() { # SRC OUT: the arm64 guest, freestanding, raw syscalls
 	clang -arch arm64 -O1 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fno-stack-protector -nostdlib -Wl,-e,_main \
@@ -82,6 +83,14 @@ overflow() {
 }
 
 echo "===== G2 input (dmfb ring, offscreen)"
+# clamp OUT GUEST...: pointer events outside the frame are clamped by the bridge, so no frame is rejected
+clamp() {
+	local o="$1"; shift
+	run_bridge "$o" "$BRIDGE" "$RUN/clamp.ev" "" "$@"
+	[ "$rc" = 0 ] && grep -qF "dmac-bridge: 4 accepted, 0 rejected" "$o/err" || { echo "clamp: rc=$rc: $(head -c 300 "$o/err")"; return 1; }
+	python3 -I "$CHK" raw "$o/g2.raw" "$RUN/clamp.ev" > /dev/null || { echo "clamp: wrong picture"; return 1; }
+}
+
 echo "== build, golden self-test and host tests"
 build_bridge "$HERE" "$RUN/bridge" || { echo "FAIL: bridge build"; exit 2; }
 BRIDGE="$RUN/bridge"
@@ -99,6 +108,8 @@ if [ "$MODE" != x86_64 ]; then
 	echo "== arm64 scene: lockstep events, dirty rects, exact pixels"
 	scene "$RUN" "$RUN/g2_guest" || { echo "FAIL: arm64 scene"; exit 4; }
 	cp "$RUN/g2.raw" "$RUN/arm64.raw"
+	echo "== out-of-frame pointer coordinates are clamped"
+	clamp "$RUN" "$RUN/g2_guest" || { echo "FAIL: arm64 clamp"; exit 4; }
 	echo "== hostile tail and ring overflow"
 	badtail "$RUN" "$RUN/g2_guest" || { echo "FAIL: arm64 badtail"; exit 4; }
 	overflow "$RUN" "$RUN/g2_guest" || { echo "FAIL: arm64 overflow"; exit 4; }
@@ -121,6 +132,7 @@ if [ "$MODE" != arm64 ]; then
 	grep -q '^fex_host: host arch=arm64 rosetta_translated=0$' "$RUN/err" || { echo "FAIL: not native arm64 FEX"; exit 4; }
 	cp "$RUN/g2.raw" "$RUN/x86_64.raw"
 	badtail "$RUN" "${XG[@]}" || { echo "FAIL: x86_64 badtail"; exit 4; }
+	clamp "$RUN" "${XG[@]}" || { echo "FAIL: x86_64 clamp"; exit 4; }
 	overflow "$RUN" "${XG[@]}" || { echo "FAIL: x86_64 overflow"; exit 4; }
 	echo "  ok: x86_64 scene, badtail and overflow"
 	if [ "$MODE" = all ]; then
@@ -171,6 +183,7 @@ if [ "$MODE" != x86_64 ]; then
 	python3 -I "$HERE/mutate.py" "$HERE" "$RUN/mut/plain" dmfb.h '__atomic_store_n(&h->ring_tail, tail + 1, __ATOMIC_RELEASE);' 'h->ring_tail = tail + 1;' && build_guest "$RUN/mut/plain" "$RUN/mut/plain" || { echo "FAIL: plain-store mutation"; exit 2; }
 	fn_stlr "$RUN/mut/plain/g2_guest" && verdict plain-tail-store 0 || verdict plain-tail-store 1
 	bmut bridge-no-head-release dmfb.h '__atomic_store_n(&h->ring_head, ++tx->head, __ATOMIC_RELEASE);' '++tx->head;' scene
+	bmut bridge-no-script-clamp bridge.m 'x = x < 0 ? 0 : x >= (int32_t)sc->fw ? (int32_t)sc->fw - 1 : x;' '(void)0;' clamp
 	bmut bridge-no-tail-check dmfb.h 'if (tx->head - tail > DMFB_RING_CAPACITY) return -1;' '' badtail
 	bmut bridge-ring-holds-32 dmfb.h 'if (tx->head - tail == DMFB_RING_CAPACITY) {' 'if (tx->head - tail == 32) {' overflow
 	bmut bridge-wrong-slot dmfb.h 'h->ring[tx->head % DMFB_RING_CAPACITY] = *e;' 'h->ring[(tx->head + 1) % DMFB_RING_CAPACITY] = *e;' scene
