@@ -106,7 +106,10 @@
 	.set RD_GN_OFF, RD_OFF + RD_SIZE	| the selector function's
 	.set G_IMPORT_REG, RD_GN_OFF + RD_SIZE	| pointer to the imported RegisterAppearanceClient vector (AppearanceLib)
 	.set G_IMPORT_STWB, G_IMPORT_REG + 4	| pointer to the imported SetThemeWindowBackground vector
-	.set QD_OFF, G_IMPORT_STWB + 4	| the QuickDraw globals that InitGraf fills (cfm_qd.h: 130 bytes, thePort last), kept above A5 so that no offset below moves
+	.set G_IMPORT_MBH, G_IMPORT_STWB + 4	| pointer to the imported GetThemeMenuBarHeight vector
+	.set G_IMPORT_ITIC, G_IMPORT_MBH + 4	| pointer to the imported IsThemeInColor vector
+	.set G_IMPORT_FRECT, G_IMPORT_ITIC + 4	| pointer to the imported DrawThemeFocusRect vector
+	.set QD_OFF, G_IMPORT_FRECT + 4	| the QuickDraw globals that InitGraf fills (cfm_qd.h: 130 bytes, thePort last), kept above A5 so that no offset below moves
 	.set QD_SPAN, 132		| 4-aligned
 	.set QD_THEPORT, QD_OFF + 126	| the address InitGraf is given
 	.set ABOVE_A5, QD_OFF + QD_SPAN
