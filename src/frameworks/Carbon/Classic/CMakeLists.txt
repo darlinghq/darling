@@ -409,7 +409,7 @@ target_include_directories(test_classic_cfm PRIVATE ${CLASSIC_TESTS} ${CLASSIC_G
 target_compile_definitions(test_classic_cfm PRIVATE CLASSIC_CFM_DRIFT=1)
 target_link_libraries(test_classic_cfm PRIVATE classic_cfm classic_image)
 add_test(NAME classic_cfm COMMAND test_classic_cfm)
-# a re-entry that is not refused waits for a lock its own caller holds: the test must end, not hang
+# a test that hangs must end
 set_tests_properties(classic_cfm PROPERTIES TIMEOUT 60)
 
 # The choice of the classic screen (classic_screen.h) on a fake of the host's routines
