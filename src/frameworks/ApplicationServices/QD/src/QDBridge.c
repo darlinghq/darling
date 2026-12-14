@@ -16,6 +16,18 @@ enum {
 	kRowBytesFlag = 0x8000
 };
 
+// The part of the port's rectangle, in the port's coordinates, that has pixels: all of it for a port with pixels of its own, the part
+// that is on the display for one that has the display's memory laid out for it (see QDPortOriginPixels). False when there is none.
+static Boolean portPixelArea(const struct QDPort *port, Rect *area) {
+	Boolean mapped = port->bitsRedirected ? port->ownBits.screenMapped : port->screenMapped;
+	const PixMap *map = port->bitsRedirected ? &port->ownBits.pixMap : &port->pixMap;
+
+	*area = port->portRect;
+	if (!mapped)
+		return true;
+	return SectRect(&port->portRect, &map->bounds, area);
+}
+
 // The bitmap layout of the port's pixels for Quartz: the 32-bit ports are premultiplied ARGB, big-endian
 // (the alpha first in memory) or, at the display depth, BGRA, which is the little-endian ARGB value; the
 // 16-bit ones 1-5-5-5, big-endian.
@@ -23,20 +35,47 @@ static CGContextRef createPortContext(struct QDPort *port) {
 	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
 	if (space == NULL)
 		return NULL;
+	// The context draws into the pixels the port has. A window that is partly or wholly off the display, or larger than it, has the
+	// display's memory laid out for it and pixels only for the part on the display; a context of the whole rectangle would address
+	// memory past it (or before it), so the context covers that part and its coordinates are moved to follow the port's.
 	size_t width = (size_t) (port->portRect.right - port->portRect.left);
 	size_t height = (size_t) (port->portRect.bottom - port->portRect.top);
+	Rect area;
+	Boolean hasPixels = portPixelArea(port, &area);
+	size_t depthBytes = port->pixMap.pixelSize == 16 ? 2 : 4;
+	char *data = QDPortOriginPixels(port);
+	size_t left = 0, top = 0, areaWidth = width, areaHeight = height;
+	if (!hasPixels) {
+		// nothing of the port is on the display: what is drawn goes to a pixel of the context's own
+		data = NULL;
+		left = 0;
+		top = height > 0 ? height - 1 : 0;
+		areaWidth = 1;
+		areaHeight = 1;
+	} else if (area.left != port->portRect.left || area.top != port->portRect.top || area.right != port->portRect.right
+			|| area.bottom != port->portRect.bottom) {
+		left = (size_t) (area.left - port->portRect.left);
+		top = (size_t) (area.top - port->portRect.top);
+		areaWidth = (size_t) (area.right - area.left);
+		areaHeight = (size_t) (area.bottom - area.top);
+		data += (ptrdiff_t) top * (ptrdiff_t) port->rowBytes + (ptrdiff_t) (left * depthBytes);
+	}
 	CGContextRef context;
 	if (port->pixMap.pixelSize == 16) {
-		context = CGBitmapContextCreate(QDPortOriginPixels(port), width, height, 5, port->rowBytes, space,
+		context = CGBitmapContextCreate(data, areaWidth, areaHeight, 5, data != NULL ? port->rowBytes : 0, space,
 				(port->pixMap.pixelFormat == 0x4C353535 ? kCGBitmapByteOrder16Little : kCGBitmapByteOrder16Big) | kCGImageAlphaNoneSkipFirst);
 	} else if (port->pixMap.pixelFormat == kBGRAPixelFormat) {
-		context = CGBitmapContextCreate(QDPortOriginPixels(port), width, height, 8, port->rowBytes, space,
+		context = CGBitmapContextCreate(data, areaWidth, areaHeight, 8, data != NULL ? port->rowBytes : 0, space,
 				kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst);
 	} else {
-		context = CGBitmapContextCreate(QDPortOriginPixels(port), width, height, 8, port->rowBytes, space,
+		context = CGBitmapContextCreate(data, areaWidth, areaHeight, 8, data != NULL ? port->rowBytes : 0, space,
 				kCGBitmapByteOrder32Big | kCGImageAlphaPremultipliedFirst);
 	}
 	CGColorSpaceRelease(space);
+	// The coordinates are the port's: x is the local x, y runs up from the port's bottom edge. The context's rows start at the local
+	// row `top`, so its bottom edge is `height - top - areaHeight` rows above the port's.
+	if (context != NULL && (left != 0 || top + areaHeight != height))
+		CGContextTranslateCTM(context, -(CGFloat) left, -(CGFloat) (height - top - areaHeight));
 	return context;
 }
 
@@ -88,12 +127,15 @@ static uint32_t *createIndexedShadow(struct QDPort *port, size_t width, size_t h
 		QDPortIndexedColor(port, i, &c);
 		palette[i] = packColor(c);
 	}
-	uint32_t *pixels = malloc(width * height * 4);
+	uint32_t *pixels = calloc(width * height, 4);
 	if (pixels == NULL)
 		return NULL;
+	Rect area;
+	if (!portPixelArea(port, &area))
+		return pixels;
 	const uint8_t *from = (const uint8_t *) QDPortOriginPixels(port);
-	for (size_t y = 0; y < height; y++)
-		for (size_t x = 0; x < width; x++)
+	for (size_t y = (size_t) (area.top - port->portRect.top); y < (size_t) (area.bottom - port->portRect.top); y++)
+		for (size_t x = (size_t) (area.left - port->portRect.left); x < (size_t) (area.right - port->portRect.left); x++)
 			pixels[y * width + x] = palette[pixelAt(port, from, x, y)];
 	return pixels;
 }
@@ -132,8 +174,13 @@ static void commitIndexedShadow(struct IndexedShadow *shadow) {
 	uint32_t lastColor = 0;
 	unsigned lastIndex = 0;
 	Boolean haveLast = false;
-	for (size_t y = 0; y < shadow->height; y++)
-		for (size_t x = 0; x < shadow->width; x++) {
+	Rect area;
+	if (!portPixelArea(port, &area)) {
+		port->changed = true;
+		return;
+	}
+	for (size_t y = (size_t) (area.top - port->portRect.top); y < (size_t) (area.bottom - port->portRect.top); y++)
+		for (size_t x = (size_t) (area.left - port->portRect.left); x < (size_t) (area.right - port->portRect.left); x++) {
 			uint32_t color = shadow->pixels[y * shadow->width + x];
 			if (color == palette[pixelAt(port, to, x, y)])
 				continue;
