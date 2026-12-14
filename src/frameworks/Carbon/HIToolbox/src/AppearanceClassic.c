@@ -25,6 +25,7 @@
 #include <HIToolbox/HITheme.h>
 #include <CarbonCore/MacErrors.h>
 #include "HIToolboxPrivate.h"
+#include <string.h>
 
 // The reference names these codes appearance*Err; MacErrors.h has them as theme*Err
 #define appearanceBadBrushIndexErr themeInvalidBrushErr
@@ -142,6 +143,129 @@ OSStatus GetThemeAccentColors(CTabHandle *outColors)
 		return paramErr;
 	*outColors = NULL;
 	return appearanceThemeHasNoAccents;
+}
+
+// The drawing calls act on the current port, in its coordinates and inside its clip: a CG context with y down from
+// the top left of the port's bounds (as Dialogs.c does), clipped to the rectangle and a margin around it.
+typedef OSStatus (*DrawProc)(CGContextRef context, CGRect rect, ThemeDrawState state, Boolean flag);
+
+// The page of every draw routine says it draws only an active or an inactive element, and does not name the error
+// for another state (GUESS C126: paramErr).
+static OSStatus drawInPort(const Rect *rect, ThemeDrawState state, Boolean flag, int margin, DrawProc draw)
+{
+	if (rect == NULL || rect->right < rect->left || rect->bottom < rect->top)
+		return paramErr;
+	if (state != kThemeStateInactive && state != kThemeStateActive)
+		return paramErr;
+	GrafPtr port;
+	GetPort(&port);
+	CGContextRef context = NULL;
+	if (port == NULL || QDBeginCGContext(port, &context) != noErr || context == NULL)
+		return paramErr;
+	Rect bounds;
+	GetPortBounds(port, &bounds);
+	CGContextSaveGState(context);
+	CGContextTranslateCTM(context, -bounds.left, bounds.bottom);
+	CGContextScaleCTM(context, 1, -1);
+	CGRect r = CGRectMake(rect->left, rect->top, rect->right - rect->left, rect->bottom - rect->top);
+	CGContextClipToRect(context, CGRectInset(r, -margin, -margin));
+	OSStatus status = draw(context, r, state, flag);
+	CGContextRestoreGState(context);
+	QDEndCGContext(port, &context);
+	return status;
+}
+
+// Clips to the ring between a rectangle and the same rectangle inset by a width (even-odd)
+static void clipToRing(CGContextRef context, CGRect outer, CGFloat width)
+{
+	CGContextBeginPath(context);
+	CGContextAddRect(context, outer);
+	CGContextAddRect(context, CGRectInset(outer, width, width));
+	CGContextEOClip(context);
+}
+
+static OSStatus drawFrame(CGContextRef context, CGRect r, HIThemeFrameKind kind, ThemeDrawState state)
+{
+	HIThemeFrameDrawInfo info = { 0, kind, state, false };
+	return HIThemeDrawFrame(&r, &info, context, kHIThemeOrientationNormal);
+}
+
+// Drawn outside the rectangle (the pages of DrawThemeEditTextFrame and DrawThemeListBoxFrame): one pixel around it
+static OSStatus drawEditText(CGContextRef context, CGRect r, ThemeDrawState state, Boolean flag)
+{
+	return drawFrame(context, CGRectInset(r, -1, -1), kHIThemeFrameTextFieldSquare, state);
+}
+
+static OSStatus drawListBox(CGContextRef context, CGRect r, ThemeDrawState state, Boolean flag)
+{
+	return drawFrame(context, CGRectInset(r, -1, -1), kHIThemeFrameListBox, state);
+}
+
+// The pages give no look for a modeless dialog frame: the square frame of the theme, inside the rectangle (GUESS C126)
+static OSStatus drawModeless(CGContextRef context, CGRect r, ThemeDrawState state, Boolean flag)
+{
+	return drawFrame(context, r, kHIThemeFrameTextFieldSquare, state);
+}
+
+// The frame of the well only, inside the rectangle; the center is white when the caller asks (the page of
+// DrawThemeGenericWell does not say what false leaves, so it leaves what is there: GUESS C126)
+static OSStatus drawWell(CGContextRef context, CGRect r, ThemeDrawState state, Boolean fillCenter)
+{
+	CGContextSaveGState(context);
+	clipToRing(context, r, 2);
+	HIThemeButtonDrawInfo info;
+	memset(&info, 0, sizeof(info));
+	info.state = state;
+	OSStatus status = HIThemeDrawGenericWell(&r, &info, context, kHIThemeOrientationNormal);
+	CGContextRestoreGState(context);
+	if (status == noErr && fillCenter)
+	{
+		CGContextSetRGBFillColor(context, 1, 1, 1, 1);
+		CGContextFillRect(context, CGRectInset(r, 2, 2));
+	}
+	return status;
+}
+
+// Draws the ring outside the rectangle, or erases it with the port's background color
+static OSStatus drawFocus(CGContextRef context, CGRect r, ThemeDrawState state, Boolean hasFocus)
+{
+	CGRect outer = CGRectInset(r, -3, -3);
+	CGContextBeginPath(context);
+	CGContextAddRect(context, outer);
+	CGContextAddRect(context, r);
+	CGContextEOClip(context);
+	if (hasFocus)
+		return HIThemeDrawFocusRect(&r, true, context, kHIThemeOrientationNormal);
+	RGBColor back;
+	GetBackColor(&back);
+	CGContextSetRGBFillColor(context, back.red / 65535.0, back.green / 65535.0, back.blue / 65535.0, 1);
+	CGContextFillRect(context, outer);
+	return noErr;
+}
+
+OSStatus DrawThemeEditTextFrame(const Rect *inRect, ThemeDrawState inState)
+{
+	return drawInPort(inRect, inState, false, 2, drawEditText);
+}
+
+OSStatus DrawThemeListBoxFrame(const Rect *inRect, ThemeDrawState inState)
+{
+	return drawInPort(inRect, inState, false, 2, drawListBox);
+}
+
+OSStatus DrawThemeFocusRect(const Rect *inRect, Boolean inHasFocus)
+{
+	return drawInPort(inRect, kThemeStateActive, inHasFocus, 3, drawFocus);
+}
+
+OSStatus DrawThemeGenericWell(const Rect *inRect, ThemeDrawState inState, Boolean inFillCenter)
+{
+	return drawInPort(inRect, inState, inFillCenter, 0, drawWell);
+}
+
+OSStatus DrawThemeModelessDialogFrame(const Rect *inRect, ThemeDrawState inState)
+{
+	return drawInPort(inRect, inState, false, 0, drawModeless);
 }
 
 #endif
