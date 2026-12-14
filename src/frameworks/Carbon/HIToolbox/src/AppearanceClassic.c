@@ -28,6 +28,7 @@
 #include "HIToolboxPrivate.h"
 #include "HIToolboxInternal.h"
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 // The reference names these codes appearance*Err; MacErrors.h has them as theme*Err
@@ -137,6 +138,86 @@ OSStatus SetThemeTextColor(ThemeTextColor inColor, SInt16 inDepth, Boolean inIsC
 		return appearanceBadTextColorIndexErr;
 	RGBColor color = toRGBColor(rgba, inDepth, inIsColorDevice);
 	RGBForeColor(&color);
+	return noErr;
+}
+
+// The drawing state of a port: what the reference lists for NormalizeThemeDrawingState (the pen, the colors, the background
+// pattern and the text mode) with the text font, size and face. GetThemeDrawingState() copies it out of the current port into a block
+// that the program owns, SetThemeDrawingState() puts it back in the current port.
+struct OpaqueThemeDrawingState
+{
+	PenState pen;
+	RGBColor fore, back;
+	PixPatHandle backPat;
+	short textFont, textSize, textMode;
+	Style textFace;
+};
+
+void GetPort(GrafPtr *port);
+
+OSStatus GetThemeDrawingState(ThemeDrawingState *outState)
+{
+	if (outState == NULL)
+		return paramErr;
+	ThemeDrawingState state = calloc(1, sizeof *state);
+	GrafPtr port;
+	if (state == NULL)
+		return memFullErr;
+	GetPort(&port);
+	GetPenState(&state->pen);
+	GetForeColor(&state->fore);
+	GetBackColor(&state->back);
+	state->backPat = NewPixPat();
+	if (state->backPat != NULL)
+		GetPortBackPixPat((CGrafPtr) port, state->backPat);
+	state->textFont = GetPortTextFont((CGrafPtr) port);
+	state->textSize = GetPortTextSize((CGrafPtr) port);
+	state->textMode = GetPortTextMode((CGrafPtr) port);
+	state->textFace = GetPortTextFace((CGrafPtr) port);
+	*outState = state;
+	return noErr;
+}
+
+OSStatus DisposeThemeDrawingState(ThemeDrawingState inState)
+{
+	if (inState == NULL)
+		return paramErr;
+	if (inState->backPat != NULL)
+		DisposePixPat(inState->backPat);
+	free(inState);
+	return noErr;
+}
+
+OSStatus SetThemeDrawingState(ThemeDrawingState inState, Boolean inDisposeNow)
+{
+	GrafPtr port;
+	if (inState == NULL)
+		return paramErr;
+	GetPort(&port);
+	SetPenState(&inState->pen);
+	RGBForeColor(&inState->fore);
+	RGBBackColor(&inState->back);
+	if (inState->backPat != NULL)
+		SetPortBackPixPat((CGrafPtr) port, inState->backPat);
+	TextFont(inState->textFont);
+	TextSize(inState->textSize);
+	TextFace(inState->textFace);
+	TextMode(inState->textMode);
+	return inDisposeNow ? DisposeThemeDrawingState(inState) : noErr;
+}
+
+// White background, a pen of 1 by 1 pixel with patCopy and a black pattern, text mode srcOr (the reference, NormalizeThemeDrawingState)
+OSStatus NormalizeThemeDrawingState(void)
+{
+	Pattern white, black;
+	RGBColor whiteColor = { 0xFFFF, 0xFFFF, 0xFFFF }, blackColor = { 0, 0, 0 };
+
+	BackPat(GetQDGlobalsWhite(&white));
+	RGBBackColor(&whiteColor);
+	RGBForeColor(&blackColor);
+	PenNormal();
+	PenPat(GetQDGlobalsBlack(&black));
+	TextMode(srcOr);
 	return noErr;
 }
 
