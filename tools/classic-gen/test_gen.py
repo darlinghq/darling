@@ -610,8 +610,8 @@ class GenTest(unittest.TestCase):
         "args": [{"name": "loc", "type": "const void *"}, {"name": "event", "type": "NavEventUPP"},
                  {"name": "opts", "type": "NavDialogOptions *"},
                  {"name": "mode", "type": "SInt16"}, {"name": "type", "type": "OSType"}]}}
-    NAV_H = ("#include <stdint.h>\n#include \"classic_glue.h\"\ntypedef int16_t SInt16;\ntypedef int16_t OSErr;\ntypedef int32_t OSType;\n"
-             "OSErr classic_nav_NavFoo(const struct classic_glue_env *e, uint32_t loc, uint32_t event, uint32_t opts, SInt16 mode, OSType type);\n")
+    NAV_H = ("#include <stdint.h>\n#include \"classic_glue.h\"\n"
+             "int16_t classic_nav_NavFoo(const struct classic_glue_env *e, uint32_t loc, uint32_t event, uint32_t opts, int16_t mode, int32_t type);\n")
     CLASSIC = os.path.join(HERE, "..", "..", "src", "frameworks", "Carbon", "Classic")
 
     def nav(self, entries, name="x", appearance=True, header="classic_nav.h", extra=()):
@@ -673,13 +673,13 @@ class GenTest(unittest.TestCase):
         with open(os.path.join(out, "chk.c")) as f:
             chk = f.read()
         self.assertIn("#include <classic_nav.h>", chk)
-        self.assertIn('__builtin_types_compatible_p(__typeof__(classic_nav_NavFoo), OSErr(const struct classic_glue_env *, uint32_t, uint32_t, uint32_t, '
-                      'SInt16, OSType))', chk)
+        self.assertIn('__builtin_types_compatible_p(__typeof__(classic_nav_NavFoo), int16_t(const struct classic_glue_env *, uint32_t, uint32_t, uint32_t, '
+                      'int16_t, int32_t))', chk)
         inc = os.path.join(out, "inc")
         os.makedirs(inc, exist_ok=True)
         for why, header, ok in (("the header as the check expects it", self.NAV_H, True),
                                 ("a name that is not in the header", self.NAV_H.replace("classic_nav_NavFoo", "classic_nav_NavBar"), False),
-                                ("a type that differs", self.NAV_H.replace("SInt16 mode", "int32_t mode"), False),
+                                ("a type that differs", self.NAV_H.replace("int16_t mode", "int32_t mode"), False),
                                 ("a procedure pointer that is not a guest address", self.NAV_H.replace("uint32_t event", "void *event"), False),
                                 ("a record pointer that is not a guest address", self.NAV_H.replace("uint32_t opts", "void *opts"), False)):
             write(os.path.join(inc, "classic_nav.h"), header)

@@ -568,7 +568,9 @@ class Glue:
             raise GlueError("%s: a record result is not supported" % name)
         chk["ret"] = ret
         if native:
-            chk["proto"] = (chk["proto"][0], [env] + chk["proto"][1])
+            # classic_nav.h spells every integer as the stdint type the glue passes (on the ppc slice UInt32 and OSType are unsigned long,
+            # a different type from uint32_t), so the routine is compared with what the glue calls it with
+            chk["proto"] = (ret, [env] + protos)
             call.insert(0, "e")
         self.checks.append(chk)
         if not native:
