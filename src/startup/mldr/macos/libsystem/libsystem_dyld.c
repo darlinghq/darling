@@ -125,22 +125,28 @@ __attribute__((visibility("hidden"))) void libsystem_dyld_unlock(void) { dyld_lo
 static void init_lock_acquire(void) { libsystem_rlock(&init_lock); }
 static void init_lock_release(void) { libsystem_runlock(&init_lock); }
 
-static char *dlerr_buf;
-static size_t dlerr_size;
-static char *dlerror_buffer(size_t need)
-{
-	if (need > dlerr_size) {
-		free(dlerr_buf);
-		dlerr_buf = malloc(need);
-		dlerr_size = dlerr_buf ? need : 0;
-	}
-	return dlerr_buf;
-}
-static _Bool dlerror_has_buffer(void) { return dlerr_buf != 0; }
-
 extern int pthread_key_create(unsigned long *, void (*)(void *));
 extern int pthread_setspecific(unsigned long, const void *);
 extern void *pthread_getspecific(unsigned long);
+
+// dlerror's message lives in a buffer of the calling thread: a size, then the text. The key frees it at thread exit.
+struct dlerr { size_t size; char text[]; };
+static unsigned long dlerr_key;
+static char *dlerror_buffer(size_t need)
+{
+	struct dlerr *b = pthread_getspecific(dlerr_key);
+	if (!b || b->size < need) {
+		struct dlerr *n = malloc(sizeof *n + need);
+		if (!n) return 0;
+		n->size = need;
+		free(b);
+		pthread_setspecific(dlerr_key, n);
+		b = n;
+	}
+	return b->text;
+}
+static _Bool dlerror_has_buffer(void) { return pthread_getspecific(dlerr_key) != 0; }
+
 static int vm_alloc(unsigned task, unsigned long *addr, unsigned long size, int flags)
 {
 	register long x0 __asm__("x0") = task, x1 __asm__("x1") = (long)addr, x2 __asm__("x2") = (long)size, x3 __asm__("x3") = flags;
@@ -176,8 +182,10 @@ struct helpers {
 
 // Filled at run time: a static table of pointers would need rebase opcodes, which the in-launcher mapper (no dyld) refuses.
 static struct helpers helpers;
+static void die(int code, const char *msg);
 static void fill_helpers(void)
 {
+	if (pthread_key_create(&dlerr_key, free)) die(70, "libSystem: no key for dlerror\n");
 	helpers.version = 13;
 	helpers.lock = dyld_lock_acquire;
 	helpers.unlock = dyld_lock_release;

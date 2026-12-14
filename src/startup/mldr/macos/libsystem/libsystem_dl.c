@@ -97,11 +97,15 @@ const char *_dyld_get_image_name(u32 index)
 void _dyld_register_func_for_add_image(void (*fn)(const struct mach_header *, long))
 {
 	if (!im_add_fn) im_add_fn = libsystem_dyld_entry("__dyld_register_func_for_add_image");
+	libsystem_dyld_lock(); // the callback runs for every loaded image: no image may load or unload meanwhile
 	((void (*)(void (*)(const struct mach_header *, long)))im_add_fn)(fn);
+	libsystem_dyld_unlock();
 }
 
 void _dyld_register_func_for_remove_image(void (*fn)(const struct mach_header *, long))
 {
 	if (!im_remove_fn) im_remove_fn = libsystem_dyld_entry("__dyld_register_func_for_remove_image");
+	libsystem_dyld_lock(); // the callback runs for every loaded image: no image may load or unload meanwhile
 	((void (*)(void (*)(const struct mach_header *, long)))im_remove_fn)(fn);
+	libsystem_dyld_unlock();
 }

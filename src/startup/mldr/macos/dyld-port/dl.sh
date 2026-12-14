@@ -28,8 +28,11 @@ dylib "$R/app/lib/libX.dylib" /app/lib/libX.dylib "$HERE/dl_libx.c"
 dylib "$R/app/lib/libY.dylib" /app/lib/libY.dylib "$HERE/dl_liby.c" "$R/app/lib/libX.dylib"
 dylib "$R/app/lib/libZ.dylib" /app/lib/libZ.dylib "$HERE/dl_libz.c"
 dylib "$R/app/lib/libW.dylib" /app/lib/libW.dylib "$HERE/dl_libw.c"
+for i in 1 2 3 4; do dylib "$R/app/lib/libZ$i.dylib" "/app/lib/libZ$i.dylib" "$HERE/dl_libz.c"; done # copies of Z for the threaded tests
 for l in z:Z w:W; do clang -arch arm64 -O1 -dynamiclib -install_name "$REF/lib/lib${l#*:}.dylib" "$HERE/dl_lib${l%:*}.c" -o "$REF/lib/lib${l#*:}.dylib"; sign "$REF/lib/lib${l#*:}.dylib"; done
 ln -sfn /usr/lib "$R/app/lib/escape" # inside the root, leads outside it
+clang -arch arm64 -O1 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$LS" -lSystem "$HERE/dl_threads.c" -o "$R/app/dl_threads"
+sign "$R/app/dl_threads"
 for g in dl_main dl_images; do
 	clang -arch arm64 -O1 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$LS" -lSystem "$HERE/$g.c" -o "$R/app/$g"
 	clang -arch arm64 -O1 -Wall "$HERE/$g.c" -o "$REF/$g"
@@ -62,6 +65,13 @@ check_all() { # root: nonzero on the first failed check
 	[ "$r1" = 0 ] && [ "$rc" = 0 ] || { echo "dl_images rc ours=$r1 host=$rc: $(cat "$D/ours.err")"; return 1; }
 	cmp -s "$D/ours.out" "$D/ref.out" || { echo "dl_images differs from the host:"; diff "$D/ref.out" "$D/ours.out" | head -10; return 1; }
 	! grep -q "NO\|?" "$D/ours.out" && [ "$(grep -c . "$D/ours.out")" -ge 10 ] || { echo "dl_images reports a failure:"; cat "$D/ours.out"; return 1; }
+	PROG=dl_threads
+	run_ours "$root" load; [ "$rc" = 0 ] && [ "$(cat "$D/ours.out")" = "loads: bad 0 0, images back to the start: yes" ] || { PROG=dl_main; echo "dl_threads load: rc=$rc $(head -c 200 "$D/ours.out") $(head -c 200 "$D/ours.err")"; return 1; }
+	run_ours "$root" err; [ "$rc" = 0 ] && [ "$(cat "$D/ours.out")" = "dlerror per thread: bad 0 0" ] || { PROG=dl_main; echo "dl_threads err: rc=$rc $(head -c 200 "$D/ours.out") $(head -c 200 "$D/ours.err")"; return 1; }
+	for _ in 1 2 3 4 5 6 7 8 9 10; do
+		run_ours "$root" cb; [ "$rc" = 0 ] && grep -q "other: 0$" "$D/ours.out" || { PROG=dl_main; echo "dl_threads cb: rc=$rc $(head -c 200 "$D/ours.out") $(head -c 200 "$D/ours.err")"; return 1; }
+	done
+	PROG=dl_main
 	return 0
 }
 echo "== differential: ours against the host"
@@ -71,6 +81,7 @@ echo "ok: dlopen/dlsym/dlclose/dlerror/dladdr (open with a constructor, symbol a
 [ "$(sed -n '/^opening$/,/^opened X/p' "$D/dl_main.out" | tr '\n' ' ')" = "opening x ctor opened X: ok " ] || die "the constructor of X did not run inside dlopen"
 echo "ok: X's constructor runs after 'opening' and before dlopen returns"
 
+echo "ok: 2 threads x 2000 dlopen/dlsym/dlclose of different dylibs (no failure, image count back), a failed dlopen's message names its own thread's path while another thread succeeds, 4 threads registering image callbacks during dlopens see every image once"
 echo "== golden error texts (ours only: the host's wording differs)"
 run_ours "$R" /app/lib text; [ "$rc" = 0 ] || die "text run"
 has "start: no error" && has "closes: no error" && has "bad handle: [invalid handle passed to dlclose()]" &&
@@ -126,4 +137,6 @@ mutate image_header_wrong_index libsystem_dl.c '/im_header_fn)(index)/s/(index)/
 mutate add_image_dropped libsystem_dl.c '/^void _dyld_register_func_for_add_image/,/^}/s/^\t((void (\*)(void (\*)(const struct mach_header \*, long)))im_add_fn)(fn);/\t(void)fn;/'
 mutate remove_image_dropped libsystem_dl.c '/^void _dyld_register_func_for_remove_image/,/^}/s/^\t((void (\*)(void (\*)(const struct mach_header \*, long)))im_remove_fn)(fn);/\t(void)fn;/'
 mutate image_count_off libsystem_dl.c 's/^\treturn ((u32(\*)(void))im_count_fn)();/\treturn ((u32(*)(void))im_count_fn)() + 1;/'
+mutate dlerror_buffer_global libsystem_dyld.c 's/struct dlerr \*b = pthread_getspecific(dlerr_key);/static struct dlerr *gb; struct dlerr *b = gb;/;s/pthread_setspecific(dlerr_key, n);/gb = n;/;s/return pthread_getspecific(dlerr_key) != 0;/return 1;/'
+mutate callbacks_unlocked libsystem_dl.c '/^void _dyld_register_func_for_add_image/,/^}/{/libsystem_dyld_lock/d;/libsystem_dyld_unlock/d;}'
 echo "dl PASS"

@@ -83,6 +83,6 @@ gmutate() { # name file sed-expression: a libSystem built with the change; the g
 	echo "ok: mutation '$1' is caught (rc=$rc $(head -c 60 "$D/g.out" | tr '\n' ' '))"
 }
 mkdir -p "$D/gmut"
-gmutate dyld_lock_noop libsystem_dyld.c 's/^\thelpers.lock = dyld_lock_acquire;/\thelpers.lock = lock_noop;/;s/^\thelpers.unlock = dyld_lock_release;/\thelpers.unlock = lock_noop;/;s/^static void dyld_lock_acquire(void)/static void lock_noop(void) {}\n&/'
+gmutate dyld_lock_noop libsystem_dyld.c 's/libsystem_rlock(&dyld_lock);/(void)0;/;s/libsystem_runlock(&dyld_lock);/(void)0;/'
 gmutate dlclose_unlocked libsystem_dl.c '/^int dlclose/,/^}/{/libsystem_dyld_lock/d;/libsystem_dyld_unlock/d;}'
 echo "lock PASS"
