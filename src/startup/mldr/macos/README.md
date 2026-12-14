@@ -100,6 +100,28 @@ Scripts source `host/host_arch.sh`: it sets `HOST_ARCH` (arm64 or x86_64, fails 
 
 `tests/mldr/macos/arch_lint.sh` fails on arm64-host idioms (`tpidrro_el0`, `cntvct_el0`, `cntfrq_el0`, `svc #0x80`, `dc cvau`, `ic ivau`, 16 KiB page constants, `__darwin_arm_`, `hw.optional.arm`, `__aarch64__`, `uname -m`, `-arch arm64`, `-target arm64`, `/opt/homebrew`) outside `host/`, the guest trees (`libsystem/`, `libcxx*/`, `libdispatch/`, `dyld-port/{rt,shim,shim-sdk,patches}/`) and lines marked `arch-lint: guest`. Hits already in `arch_lint.baseline` (file plus whitespace-normalised line, counted per occurrence) pass; a new one fails. The baseline only shrinks: fix a hit by taking the value from a seam, then run `arch_lint.sh --update`. `arch_lint.sh --self-test` proves a planted hit fails and a fixed one passes.
 
+## dmac: one front end for the engines
+
+`dmac run [--arch arm64|x86_64|i386|ppc] [--engines DIR] [--root DIR] [--libsystem DYLIB] [--alarm S] [--print-engine] PROG [ARG...]`
+reads the Mach-O header (thin or fat) of PROG, picks the engine, and `execv`s it, so the PID and the engine's
+status are the status. Build it with `dmac/build.sh`; tests are `tests/mldr/macos/dmac/{pick.sh,argv_test.sh,run.sh}`.
+
+- Engines come from `--engines`, `$DMAC_ENGINES` or `build-macos`: arm64 `dyld/out/test/launch` with `dyld`
+  (`--root` goes to `launch`), x86_64 and i386 `fex/fex_host --mode M`, ppc `ppc/build/ppcg_host`.
+  A missing engine exits 67 and names the build command. dmac never builds, searches PATH or uses Rosetta.
+- A fat file is tried in the order arm64, x86_64, i386, ppc; only the first row of a cputype counts and a defective
+  row is an error, never a fallback. `--arch` forces one. arm64e is passed through to the launcher.
+- `fex_host` and `ppcg_host` stop a guest after 10 s with status 70; `--alarm S` changes it and
+  `--print-engine` shows the exact argv and the default.
+- Exit codes, each with a `dmac:` prefix on stderr (guests may exit 64-69 too; the prefix tells them apart):
+  64 usage (also `--libsystem` or `--alarm` on arm64, `--root` elsewhere, a PROG starting with `--`),
+  65 unrunnable (68k, PEF, ppc64, ELF, scripts, unknown cputype, no runnable slice), 66 malformed (truncated header,
+  defective fat row, slice header that is not the row's arch or has the wrong byte order or width),
+  67 engine not found, 68 PROG unreadable, 69 `execv` failed.
+- Verified with all four engines built on an arm64 Mac: `run.sh` runs an arm64 hello, an x86_64 and an i386 hello,
+  a fat i386+x86_64 file, and a ppc hello through the engine directly and through dmac with equal stdout, status and
+  banner. Guests linked to libSystem for i386 and ppc are not covered (they need the B1 toolchain).
+
 ## Known limitations
 
 - Experimental and a proof of concept: no dyld, no libSystem beyond seven functions, no Darling userland,

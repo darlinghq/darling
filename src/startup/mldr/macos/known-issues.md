@@ -43,3 +43,14 @@
 - `dyld-port/rt/rt_mach.c` honors `darling_mach_mode=fallback` when passed via `apple[]`, whereas automatic failover on trap `-47` drift runs in `libsystem/libsystem_mach.c:libsystem_mach_init()` (guest `dyld` only uses `mach_msg` for optional observer notifications and runs before `libsystem_init()`). On a kernel where `-47` breaks in `dyld` itself, invoke the launcher with `GUEST_DARLING_MACH_MSG_MODE=fallback`.
 - Host `-lSystem` 7-arg `mach_msg()` handles queue IPC in `fallback` mode, whereas kobject MIG sends (e.g. `3409`) via 7-arg `mach_msg()` still trigger `SIGKILL` (`EXC_GUARD`) on macOS 26.1. `task_get_special_port`, `task_set_special_port`, `semaphore_create`, `semaphore_destroy`, `host_get_special_port`, `host_request_notification`, `mach_port_request_notification`, `mach_make_memory_entry_64`, and `thread_policy` therefore route via dedicated public host function pointers in `darling_mach_ops`; other future kobject MIG routines would similarly need host wrappers if fallback mode is active.
 - The fallback table assumes the launcher links host `-lSystem` (which `dyld-port/launch.c` already does) and keeps `g_mach_ops` readable in the shared address space across the `br dyld.entry` handoff.
+
+# Known issues: dmac front end (`dmac/`)
+
+- A guest can exit 64 to 69 like dmac does; only the `dmac:` stderr prefix tells them apart.
+- dmac and the engine each parse the fat header. A file dmac accepts and an engine rejects fails loud with the
+  engine's own status (66 or 70 from the engine, not from dmac).
+- `fex/macos/mkguest.py` builds an x86_64 Mach-O for hello only, so `run.sh` checks engine status passthrough with
+  the i386 exit 3 guest and the arm64 exit 7 and 3 guests.
+- Not run: libSystem-linked i386 and ppc guests (need the B1 ld64 toolchain), `--libsystem` through a real engine
+  (the argv is tested with stub engines only), 68k (refused by design) and hardened or quarantined downloaded binaries.
+- The guest alarm default of 10 s (status 70) belongs to `fex_host` and `ppcg_host`; dmac forwards `--alarm` only.
