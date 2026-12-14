@@ -63,6 +63,13 @@ int main(void)
 	SInt16 height = 0;
 	CHECK(GetThemeMenuBarHeight(&height) == noErr && height == 22);
 	CHECK(GetThemeMenuBarHeight(NULL) == paramErr);
+	// The preferred height is the one GetMBarHeight gives while the bar is shown, and stays when the bar is hidden
+	CHECK(height == GetMBarHeight());
+	HideMenuBar();
+	SInt16 hidden = 0;
+	CHECK(GetMBarHeight() == 0 && GetThemeMenuBarHeight(&hidden) == noErr && hidden == height);
+	ShowMenuBar();
+	CHECK(GetMBarHeight() == height);
 
 	// The bar background fills its rectangle, given in global coordinates (local plus the origin offset of 10), with the
 	// theme's bar color, and nothing around it
@@ -90,6 +97,11 @@ int main(void)
 		CHECK(fill != white && pixel(69, 79) == fill && pixel(40, 50) == fill);
 		CHECK(pixel(19, 50) == white && pixel(70, 50) == white && pixel(40, 19) == white && pixel(40, 80) == white);
 	}
+	// A rectangle shorter than the theme's margin of 8 is still filled, and only it
+	Rect shortMenu = { 40, 20, 46, 70 };
+	paintWhite();
+	CHECK(DrawThemeMenuBackground(&shortMenu, kThemeMenuTypePullDown) == noErr);
+	CHECK(pixel(20, 40) != white && pixel(69, 45) != white && pixel(40, 39) == white && pixel(40, 46) == white);
 	CHECK(DrawThemeMenuBackground(&menu, 3) == paramErr);
 	CHECK(DrawThemeMenuBackground(NULL, kThemeMenuTypePullDown) == paramErr);
 

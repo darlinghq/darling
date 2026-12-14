@@ -25,6 +25,7 @@
 #include <HIToolbox/HITheme.h>
 #include <CarbonCore/MacErrors.h>
 #include "HIToolboxPrivate.h"
+#include "HIToolboxInternal.h"
 #include <string.h>
 
 // The reference names these codes appearance*Err; MacErrors.h has them as theme*Err
@@ -408,14 +409,12 @@ OSStatus DrawThemePlacard(const Rect *inRect, ThemeDrawState inState)
 	return drawInPort(inRect, inState, false, 0, drawPlacard);
 }
 
-// The pages print no height for the menu bar: the one the theme's bar background fills (HITheme.c, "a 22 point bar")
-enum { kThemeBarHeight = 22 };
-
+// The page prints no height: the optimal one is the one the menu bar is laid out with, whether it is shown or not
 OSStatus GetThemeMenuBarHeight(SInt16 *outHeight)
 {
 	if (outHeight == NULL)
 		return paramErr;
-	*outHeight = kThemeBarHeight;
+	*outHeight = _HIMenuBarPreferredHeight();
 	return noErr;
 }
 
@@ -448,7 +447,8 @@ static OSStatus drawMenuBackground(CGContextRef context, CGRect r, ThemeDrawStat
 	HIThemeMenuDrawInfo info;
 	memset(&info, 0, sizeof(info));
 	info.menuType = (ThemeMenuType) menuType;
-	CGRect menu = CGRectMake(r.origin.x, r.origin.y + 4, r.size.width, r.size.height - 8);
+	CGFloat inner = r.size.height > 8 ? r.size.height - 8 : 0;
+	CGRect menu = CGRectMake(r.origin.x, r.origin.y + (r.size.height - inner) / 2, r.size.width, inner);
 	return HIThemeDrawMenuBackground(&menu, &info, context, kHIThemeOrientationNormal);
 }
 
