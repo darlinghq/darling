@@ -51,7 +51,9 @@ for pf in "$HERE"/patches/*.patch; do
 	patch -s -p1 -d "$P" < "$pf"
 done
 {
-	grep -v '^#' "$HERE/musl-files.txt" | while read -r rel; do if [ -e "$P/$rel" ]; then echo "$P/$rel"; else echo "$M/$rel"; fi; done
+	lists=("$HERE/musl-files.txt")
+	if [ "$ARCH" = arm64 ]; then lists+=("$HERE/musl-files-arm64.txt"); fi
+	cat "${lists[@]}" | grep -v '^#' | while read -r rel; do if [ -e "$P/$rel" ]; then echo "$P/$rel"; else echo "$M/$rel"; fi; done
 	if [ "$ARCH" = i386 ] || [ "$ARCH" = x86_64 ]; then
 		echo "$M/src/math/__fpclassifyl.c"
 		echo "$M/src/math/__signbitl.c"

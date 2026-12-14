@@ -1,0 +1,4 @@
+# musl sources for the arm64 libSystem only, on top of musl-files.txt: the other dylibs do not export what they define
+src/env/setenv.c
+src/env/unsetenv.c
+src/env/putenv.c

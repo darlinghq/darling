@@ -1,0 +1,22 @@
+--- a/src/env/putenv.c
++++ b/src/env/putenv.c
+@@ -2,8 +2,6 @@
+ #include <string.h>
+ #include <unistd.h>
+ 
+-static void dummy(char *old, char *new) {}
+-weak_alias(dummy, __env_rm_add);
+ 
+ int __putenv(char *s, size_t l, char *r)
+ {
+--- a/src/env/unsetenv.c
++++ b/src/env/unsetenv.c
+@@ -3,8 +3,6 @@
+ #include <errno.h>
+ #include <unistd.h>
+ 
+-static void dummy(char *old, char *new) {}
+-weak_alias(dummy, __env_rm_add);
+ 
+ int unsetenv(const char *name)
+ {
