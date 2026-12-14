@@ -22,6 +22,12 @@ Boolean ASI_PhysicalMemoryIsUpgradable(void);
 CF_EXPORT
 CFStringRef ASI_GetLocalizedCPUDescriptionForCPUDescription(CFStringRef cpuDescription);
 
+CF_EXPORT
+CFStringRef ASI_GetComputerUniqueIdentfier(void);
+
+CF_EXPORT
+CFStringRef ASI_GetLocalizedMarketingName(void);
+
 CF_EXTERN_C_END
 CF_IMPLICIT_BRIDGING_DISABLED
 

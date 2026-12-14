@@ -28,6 +28,8 @@ int main(void)
 		Boolean (*upgradable)(void) = dlsym(h, "ASI_PhysicalMemoryIsUpgradable");
 		CFStringRef (*localized)(CFStringRef) = dlsym(h, "ASI_GetLocalizedCPUDescriptionForCPUDescription");
 		int (*ncpu)(void) = dlsym(h, "ASI_NumberOfCPUs");
+		expect(dlsym(h, "ASI_GetComputerUniqueIdentfier") != NULL, "ASI_GetComputerUniqueIdentfier exported");
+		expect(dlsym(h, "ASI_GetLocalizedMarketingName") != NULL, "ASI_GetLocalizedMarketingName exported");
 		expect(describe && upgradable && localized && ncpu, "the four functions are exported");
 		if (!(describe && upgradable && localized && ncpu))
 			return 1;

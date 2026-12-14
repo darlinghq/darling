@@ -68,3 +68,14 @@ CFStringRef ASI_GetLocalizedCPUDescriptionForCPUDescription(CFStringRef cpuDescr
 	// as is (retained, as in ASI_GetCurrentCPUDescriptionWithFormat).
 	return cpuDescription ? CFRetain(cpuDescription) : NULL;
 }
+
+// INFERENCE for the next two: the contracts are not public. Both are assumed to take no meaningful
+// argument and to return a CFString (retained, as above), or NULL when the system does not say.
+CFStringRef ASI_GetComputerUniqueIdentfier(void) {
+	// The misspelling is the name of the symbol clients import.
+	return copy_sysctl_string("kern.uuid");
+}
+
+CFStringRef ASI_GetLocalizedMarketingName(void) {
+	return copy_sysctl_string("hw.model");
+}
