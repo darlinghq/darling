@@ -5448,13 +5448,27 @@ void DrawGrowIcon(WindowRef window)
 	short depth = GetPixDepth(pixMap);
 	int bytes = depth / 8;
 
+	// A window that reaches past the display has pixels only for the part of it on the display (its pixel map is the display's
+	// rectangle in the port's coordinates), and the pixels of the icon that are not on it are left out
+	Rect portBounds, pixelBounds = (*pixMap)->bounds;
+
+	GetPortBounds(window->port, &portBounds);
 	for (int y = 0; y < kGrowSize; y++)
 	{
+		int localY = portBounds.top + height - kGrowSize + y;
+
+		if (localY < pixelBounds.top || localY >= pixelBounds.bottom)
+			continue;
+
 		unsigned char* row = base + (long) (height - kGrowSize + y) * rowBytes + (width - kGrowSize) * bytes;
 
 		for (int x = 0; x < kGrowSize; x++)
 		{
+			int localX = portBounds.left + width - kGrowSize + x;
 			unsigned char gray = kIcon[y][x];
+
+			if (localX < pixelBounds.left || localX >= pixelBounds.right)
+				continue;
 
 			if (depth == 32)
 			{
