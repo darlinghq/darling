@@ -15,11 +15,13 @@
 #include "classic_late.h"
 
 CLASSIC_LATE_VOID(InsTime, (void *task), (task))
+CLASSIC_LATE_VOID(InsXTime, (void *task), (task))
 CLASSIC_LATE_VOID(PrimeTime, (void *task, long count), (task, count))
 CLASSIC_LATE_VOID(RmvTime, (void *task), (task))
 #else
 /* Darling's, declared as the generated glue declares what it calls */
 extern void InsTime(void *task);
+extern void InsXTime(void *task);
 extern void PrimeTime(void *task, long count);
 extern void RmvTime(void *task);
 #endif
@@ -86,13 +88,24 @@ void classic_tm_fire(void *task)
 	classic_callable_leave();
 }
 
-void classic_InsTime(void *task)
+static void install(void *task)
 {
 	if (task != NULL) {
 		register_routine(task);
-		classic_put16((uint8_t *)task + TM_QTYPE, classic_get16((uint8_t *)task + TM_QTYPE) & ~TM_ACTIVE);  /* P-66; Darling's leaves the bit */
+		classic_put16((uint8_t *)task + TM_QTYPE, classic_get16((uint8_t *)task + TM_QTYPE) & ~TM_ACTIVE);  /* P-66, 67; Darling's leaves the bit */
 	}
+}
+
+void classic_InsTime(void *task)
+{
+	install(task);
 	InsTime(task);
+}
+
+void classic_InsXTime(void *task)
+{
+	install(task);  /* tmWakeUp and tmReserved are the application's to use (P-57), not written */
+	InsXTime(task);
 }
 
 void classic_PrimeTime(void *task, int32_t count)

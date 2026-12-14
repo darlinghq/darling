@@ -141,13 +141,19 @@ void (*classic_glue_import(const char *name))(void)
    active flag is bit 15 of qType, PrimeTime sets it, RmvTime of an active task clears it and leaves -4500 in tmCount); a thread plays the
    service thread: it clears the flag, asks the hook for the native function of tmAddr and calls it with the record (Timer.cpp:112-117). */
 enum { TM_QTYPE = 4, TM_ADDR = 6, TM_COUNT = 10, TM_ACTIVE = 0x8000, TM_TRAILER = 22 };
-static struct { unsigned ins, prime, rmv; int queued; } tmfake;
+static struct { unsigned ins, xins, prime, rmv; int queued; } tmfake;
 static struct { void *ctx; void *(*callable)(void *ctx, void *proc); } tmhook;
 static struct { uint32_t rec, done_at; volatile int finished; pthread_t th; } tmfire;
 
 void _MixedModeSetCallableHook(const void *hook) { memcpy(&tmhook, hook, sizeof tmhook); }
 
 void InsTime(void *task) { (void)task; tmfake.ins++; }
+
+void InsXTime(void *task)
+{
+	tmfake.xins++;
+	classic_put16((uint8_t *)task + TM_QTYPE, classic_get16((uint8_t *)task + TM_QTYPE) | 0x4000);
+}
 
 void PrimeTime(void *task, long count)
 {
@@ -1731,6 +1737,33 @@ static void check_tmgr(enum classic_model model, const char *label)
 	teardown(&s);
 }
 
+/* InsXTime (task T4) from real 68k code with trap word 0xA458, on a 22-byte record with garbage in the flag, tmWakeUp and tmReserved */
+static void check_xtime(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[200];
+	uint32_t at;
+
+	if (setup(&s, model)) {
+		tm_reset(&s, CB_B(&s) + 0x40);  /* an address no other test registers */
+		classic_put16((uint8_t *)(uintptr_t)REC(&s) + TM_QTYPE, TM_ACTIVE);
+		wr32(&s, REC(&s) + 14, 0x11223344u);
+		wr32(&s, REC(&s) + 18, 0x55667788u);
+		at = APP(&s);
+		TM_CALL(&s, at, 0xA458);
+		EMIT(&s, at, 0x4E75);
+		snprintf(what, sizeof what, "%s: trap 0xA458 reaches Darling's InsXTime and not InsTime", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && tmfake.xins == 1 && tmfake.ins == 0);
+		snprintf(what, sizeof what, "%s: InsXTime clears bit 15 (P-67) and Darling's marks the extended task", label);
+		CHECK(what, (rd16(&s, REC(&s) + TM_QTYPE) & 0xC000) == 0x4000);
+		snprintf(what, sizeof what, "%s: InsXTime leaves tmWakeUp and tmReserved alone", label);
+		CHECK(what, rd32(&s, REC(&s) + 14) == 0x11223344u && rd32(&s, REC(&s) + 18) == 0x55667788u);
+		snprintf(what, sizeof what, "%s: InsXTime registers the routine", label);
+		CHECK(what, tmhook.callable(tmhook.ctx, (void *)(uintptr_t)(CB_B(&s) + 0x40)) == (void *)classic_tm_fire);
+	}
+	teardown(&s);
+}
+
 /* a routine that cannot be registered ends the run with the message: a child that fills the registry and then primes a task with one more */
 static void check_tmgr_refused(void)
 {
@@ -1791,6 +1824,8 @@ int main(void)
 	check_is_68k_address(CLASSIC_MODEL_68030, "68030");
 	check_tmgr(CLASSIC_MODEL_68000, "68000");
 	check_tmgr(CLASSIC_MODEL_68030, "68030");
+	check_xtime(CLASSIC_MODEL_68000, "68000");
+	check_xtime(CLASSIC_MODEL_68030, "68030");
 	check_tmgr_refused();
 	check_vbl_irq(CLASSIC_MODEL_68000, "68000");
 	check_vbl_end(CLASSIC_MODEL_68000, "68000");

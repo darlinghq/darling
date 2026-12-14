@@ -13,6 +13,7 @@ void classic_tm_fire(void *task);
 /* Register the routine of the record (tmAddr, when it is not NIL) and call Darling's. A routine that cannot be registered ends the run
    with a message on stderr. */
 void classic_InsTime(void *task);
+void classic_InsXTime(void *task);
 void classic_PrimeTime(void *task, int32_t count);
 /* Darling's, then tmCount = 0 for a task that was not active (it had fired, or was never primed: P-69), and a fire that waits for interrupts
    to be unmasked is cancelled */
