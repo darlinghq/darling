@@ -2,16 +2,20 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # G2: input events from the host reach a guest over the dmfb ring. The bridge replays an --events script in lockstep,
 # the reactive guest redraws after each event, check_g2.py compares exact pixels. No window is ever shown.
-# Usage: g2.sh [arm64]. Fresh run dir under <repo>/build-macos/gui; nothing is deleted.
+# Usage: g2.sh [arm64|x86_64|all] (default all). Fresh run dir under <repo>/build-macos/gui; nothing is deleted.
+# The build and FEX steps follow g1.sh; they are copied, not shared, because only about 25 lines repeat.
 set -euo pipefail
-MODE="${1:-arm64}"
-case "$MODE" in arm64) ;; *) echo "usage: g2.sh [arm64]"; exit 2 ;; esac
+MODE="${1:-all}"
+case "$MODE" in arm64 | x86_64 | all) ;; *) echo "usage: g2.sh [arm64|x86_64|all]"; exit 2 ;; esac
 export LC_ALL=C
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../../.." && pwd)"
 BUILD="$ROOT/build-macos/gui"
 [ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
 SDK="$(xcrun --show-sdk-path)"
+LIBSYS_DIR="$ROOT/src/startup/mldr/macos/libsystem"
+FEX_RUN="$ROOT/src/startup/mldr/emu/fex/macos/run.sh"
+FEX_OUT="$ROOT/build-macos/fex"
 mkdir -p "$BUILD"
 RUN="$(mktemp -d "$BUILD/g2.XXXXXX")"
 NSHM=0
@@ -28,6 +32,10 @@ printf '%s\n' 'burst 100' 'close' > "$RUN/burst.ev"
 build_guest() { # SRC OUT: the arm64 guest, freestanding, raw syscalls
 	clang -arch arm64 -O1 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fno-stack-protector -nostdlib -Wl,-e,_main \
 		-L"$SDK/usr/lib" -lSystem "$1/g2_guest.c" -o "$2/g2_guest" && codesign -s - -f "$2/g2_guest" 2> /dev/null
+}
+build_x86() { # SRC OUT: the x86_64 guest on the private libSystem stubs in $LIBSYS
+	clang -arch x86_64 -O1 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -nostdlib -Wl,-e,_main \
+		-Wl,-no_fixup_chains -Wl,-bind_at_load -L"$LIBSYS/tbd" -lSystem "$1/g2_guest.c" -o "$2/g2_x86" && codesign -s - -f "$2/g2_x86" 2> /dev/null
 }
 build_bridge() { clang -arch arm64 -O1 -Wall -Wextra -Werror -fobjc-arc "${FW[@]}" "$1/bridge.m" -o "$2" && codesign -s - -f "$2" 2> /dev/null; }
 
@@ -97,6 +105,34 @@ if [ "$MODE" != x86_64 ]; then
 	echo "  ok: badtail rejected with frames kept, 64 delivered and 36 dropped"
 fi
 
+if [ "$MODE" != arm64 ]; then
+	echo "== x86_64 guest under FEX on the private libSystem (no Rosetta)"
+	mkdir -p /tmp/agent-locks
+	lockf -t 1200 /tmp/agent-locks/darling-fex-build.lock env BUILD_ONLY=1 OUT="$FEX_OUT" bash "$FEX_RUN" > "$RUN/fex.log" 2>&1 || { tail -20 "$RUN/fex.log"; echo "FAIL: cannot build the FEX harness"; exit 1; }
+	FEXHOST="$FEX_OUT/fex_host"
+	LIBSYS="$RUN/libsys"; mkdir -p "$LIBSYS/tbd"
+	"$LIBSYS_DIR/build.sh" "$LIBSYS_DIR" "$LIBSYS" x86_64 > "$LIBSYS/build.log" 2>&1 || { cat "$LIBSYS/build.log"; echo "FAIL: libSystem build"; exit 1; }
+	cp "$LIBSYS_DIR/libSystem_x86_64.tbd" "$LIBSYS/tbd/libSystem.tbd"
+	build_x86 "$HERE" "$RUN" || { echo "FAIL: x86_64 guest build"; exit 2; }
+	[ "$(lipo -archs "$RUN/g2_x86")" = x86_64 ] || { echo "FAIL: guest is not x86_64"; exit 5; }
+	[ "$(nm -u "$RUN/g2_x86" | grep -v ':$' | sed 's/^ *//' | sort | tr '\n' ' ')" = "_exit _mmap _munmap _nanosleep _open _write " ] || { echo "FAIL: unexpected imports"; nm -u "$RUN/g2_x86"; exit 5; }
+	XG=("$FEXHOST" --libsystem "$LIBSYS/libSystem.B.dylib" "$RUN/g2_x86")
+	scene "$RUN" "${XG[@]}" || { echo "FAIL: x86_64 scene"; exit 4; }
+	grep -q '^fex_host: host arch=arm64 rosetta_translated=0$' "$RUN/err" || { echo "FAIL: not native arm64 FEX"; exit 4; }
+	cp "$RUN/g2.raw" "$RUN/x86_64.raw"
+	badtail "$RUN" "${XG[@]}" || { echo "FAIL: x86_64 badtail"; exit 4; }
+	overflow "$RUN" "${XG[@]}" || { echo "FAIL: x86_64 overflow"; exit 4; }
+	echo "  ok: x86_64 scene, badtail and overflow"
+	if [ "$MODE" = all ]; then
+		cmp "$RUN/arm64.raw" "$RUN/x86_64.raw" || { echo "FAIL: arm64 and x86_64 frames differ"; exit 4; }
+		echo "  ok: the arm64 and x86_64 raw frames are byte-identical"
+		cp "$RUN/x86_64.raw" "$RUN/flip.raw"
+		printf '\001' | dd of="$RUN/flip.raw" bs=1 seek=1000 conv=notrunc 2> /dev/null
+		if cmp -s "$RUN/arm64.raw" "$RUN/flip.raw"; then echo "FAIL: cmp missed a one-byte difference"; exit 4; fi
+		echo "  ok: a one-byte edit of the x86_64 frame makes cmp fail"
+	fi
+fi
+
 echo "== mutation probes: each edited copy must fail its check"
 survived=0
 TMO=6
@@ -141,5 +177,18 @@ if [ "$MODE" != x86_64 ]; then
 	bmut bridge-no-drop-count dmfb.h '++tx->dropped, __ATOMIC_RELAXED' 'tx->dropped, __ATOMIC_RELAXED' overflow
 fi
 
+if [ "$MODE" != arm64 ]; then
+	# xbmut NAME FILE OLD NEW: a bridge-side edit, the guest is the original x86_64 one under FEX
+	xbmut() {
+		local d="$RUN/mut/$1"
+		python3 -I "$HERE/mutate.py" "$HERE" "$d" "$2" "$3" "$4" || { echo "FAIL: mutation $1 did not apply"; exit 2; }
+		build_bridge "$d" "$d/bridge" || { echo "FAIL: mutation $1 does not build"; exit 2; }
+		BRIDGE="$d/bridge"
+		scene "$d" "${XG[@]}" > "$d/out" 2>&1 && verdict "$1" 0 || verdict "$1" 1
+		BRIDGE="$RUN/bridge"
+	}
+	xbmut x86-bridge-wrong-slot dmfb.h 'h->ring[tx->head % DMFB_RING_CAPACITY] = *e;' 'h->ring[(tx->head + 1) % DMFB_RING_CAPACITY] = *e;'
+	xbmut x86-bridge-no-head-release dmfb.h '__atomic_store_n(&h->ring_head, ++tx->head, __ATOMIC_RELEASE);' '++tx->head;'
+fi
 [ "$survived" = 0 ] || { echo "FAIL: $survived mutation(s) survived"; exit 4; }
 echo "g2 OK"
