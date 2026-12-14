@@ -31,15 +31,15 @@ if (EXISTS ${classic_defs})
 			set(classic_check_header_args "")
 			foreach (h CarbonCore/MacMemory.h CarbonCore/Resources.h CarbonCore/Files.h CarbonSound/Sound.h HIToolbox/Events.h HIToolbox/Appearance.h HIToolbox/HITheme.h QD/QD.h
 					classic_gestalt.h classic_mem.h classic_events.h classic_grafport.h CarbonCore/ToolUtils.h CarbonCore/FixMath.h
-					CarbonCore/TextUtils.h HIServices/Icons.h HIServices/Processes.h HIToolbox/Menus.h HIToolbox/MacWindows.h HIToolbox/TextEdit.h HIToolbox/Dialogs.h HIToolbox/Controls.h HIToolbox/Help.h classic_init.h classic_menus.h classic_scrap.h classic_qdprocs.h classic_stdfile.h classic_print.h classic_files.h classic_adb.h classic_vbl.h classic_sound.h classic_windows.h classic_pack6.h CarbonCore/StringCompare.h AE/AE.h CarbonCore/Aliases.h CarbonCore/Folders.h HIToolbox/Drag.h HIToolbox/Lists.h CommonPanels/ColorPicker.h classic_time.h classic_tmgr.h classic_notify.h HIToolbox/Notification.h)
+					CarbonCore/TextUtils.h HIServices/Icons.h HIServices/Processes.h HIToolbox/Menus.h HIToolbox/MacWindows.h HIToolbox/TextEdit.h HIToolbox/Dialogs.h HIToolbox/Controls.h HIToolbox/Help.h classic_init.h classic_menus.h classic_scrap.h classic_qdprocs.h classic_stdfile.h classic_print.h classic_files.h classic_adb.h classic_vbl.h classic_sound.h classic_windows.h classic_pack6.h classic_nav.h CarbonCore/StringCompare.h AE/AE.h CarbonCore/Aliases.h CarbonCore/Folders.h HIToolbox/Drag.h HIToolbox/Lists.h CommonPanels/ColorPicker.h classic_time.h classic_tmgr.h classic_notify.h HIToolbox/Notification.h)
 				list(APPEND classic_check_header_args --check-header ${h})
 			endforeach ()
 			# The glue of the traps a Darling function serves is compiled into LaunchCFMApp, late bound: the Darling functions it calls are
 			# found by name when a trap first needs one (cfm_native_m68k.c), as LaunchCFMApp links no framework.
-			set(classic_import_defs ${CMAKE_SOURCE_DIR}/tools/classic-gen/appearance-101.yaml)
+			set(classic_import_defs ${CMAKE_SOURCE_DIR}/tools/classic-gen/appearance-101.yaml ${CMAKE_SOURCE_DIR}/tools/classic-gen/navigation-10.yaml)
 			add_custom_command(OUTPUT ${classic_gen_headers} ${classic_gen_dir}/GUESS.tsv ${classic_gen_dir}/classic_glue_gen.c
-					${classic_gen_dir}/classic_glue_check.c ${classic_gen_dir}/classic_appearance_imports.h
-				COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/classic-gen/gen.py --defs ${classic_defs} --defs ${classic_import_defs}
+					${classic_gen_dir}/classic_glue_check.c ${classic_gen_dir}/classic_appearance_imports.h ${classic_gen_dir}/classic_navigation_imports.h
+				COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/classic-gen/gen.py --defs ${classic_defs} --defs ${CMAKE_SOURCE_DIR}/tools/classic-gen/appearance-101.yaml --defs ${CMAKE_SOURCE_DIR}/tools/classic-gen/navigation-10.yaml
 					--out ${classic_gen_dir} --mapping ${classic_dir}/trap-status.tsv
 					--glue ${classic_gen_dir}/classic_glue_gen.c --late-bind --check ${classic_gen_dir}/classic_glue_check.c
 					${classic_check_header_args}
@@ -61,7 +61,7 @@ if (EXISTS ${classic_defs})
 				${classic_gen_dir}/classic_glue_gen.c)
 			list(APPEND classic_includes ${classic_gen_dir})
 			set(classic_depends ${classic_gen_headers} ${classic_gen_dir}/classic_glue_gen.c ${classic_gen_dir}/classic_glue_check.c
-				${classic_gen_dir}/classic_appearance_imports.h)
+				${classic_gen_dir}/classic_appearance_imports.h ${classic_gen_dir}/classic_navigation_imports.h)
 		endif ()
 	endif ()
 endif ()

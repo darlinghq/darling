@@ -72,6 +72,8 @@ def load(defs, strict=False):
     """Return (entries, guessed): entries are dicts {kind, body, file, filt}. strict (an in-tree declaration file): an entry that
     names no kind, or that the guess rules would drop, is an error, not skipped."""
     entries, guessed = [], []
+    if strict and not os.path.isfile(defs):
+        sys.exit("classic-gen: %s: import declaration file not found" % defs)
     for path in [defs] if os.path.isfile(defs) else sorted(glob.glob(os.path.join(defs, "*.yaml"))):
         for e in yaml.safe_load(open(path)) or []:
             kind = next((k for k in KINDS if k in e), None)
@@ -365,8 +367,13 @@ def main(argv=None):
     os.makedirs(a.out, exist_ok=True)
     entries, guessed = load(a.defs[0])
     declared = []  # the import declaration files: types for the imports only, nothing of them reaches the other tables
+    groups = {}  # header prefix -> that file's entries: appearance-101.yaml gives classic_appearance_imports.h
     for d in a.defs[1:]:
         more, gone = load(d, strict=True)
+        prefix = re.match(r"[A-Za-z0-9_]+", os.path.basename(d))[0]
+        if prefix in groups:
+            ap.error("two import declaration files give the same header prefix %r" % prefix)
+        groups[prefix] = more
         declared += more
         guessed += gone
     ty = Types(entries, {g[1] for g in guessed})
@@ -381,10 +388,11 @@ def main(argv=None):
             glue = Glue(ty, hints, late_bind=a.late_bind, procinfo=lambda f: procinfo(f, ty),
                         dispatchers={d["name"]: d["selector-location"] for d in disps})
             text = glue.emit(traps)
-            if declared:
+            imports_text = {}
+            for prefix, group in groups.items():
                 iglue = Glue(ty, {}, late_bind=True, procinfo=lambda f: procinfo(f, ty))
-                imports_text = iglue.emit_imports(declared, cfm68k.imports(declared, ty, guessed),
-                                                    {g[1]: g[3] for g in guessed if g[0] == "cfm68k"})
+                imports_text[prefix] = iglue.emit_imports(group, cfm68k.imports(group, ty, guessed),
+                                                          {g[1]: g[3] for g in guessed if g[0] == "cfm68k"}, prefix)
                 glue.absorb(iglue)
             check = glue.emit_check(a.check_header) if a.check else None
             mocks = glue.emit_mocks() if a.mocks else None
@@ -394,9 +402,9 @@ def main(argv=None):
             sys.exit("classic-gen: glue: unknown type %s in an import declaration" % ex)
         with open(a.glue, "w") as g:
             g.write(text)
-        if declared:
-            with open(os.path.join(a.out, "classic_appearance_imports.h"), "w") as g:
-                g.write(imports_text)
+        for prefix, text in imports_text.items():
+            with open(os.path.join(a.out, "classic_%s_imports.h" % prefix), "w") as g:
+                g.write(text)
         if check:
             with open(a.check, "w") as g:
                 g.write(check)

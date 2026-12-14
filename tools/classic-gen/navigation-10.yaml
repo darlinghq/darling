@@ -1,0 +1,4 @@
+# The routines of Navigation Services 1.0 that a CFM-68K program imports from NavigationLib, as Multiversal-schema entries (see
+# appearance-101.yaml), each `callconv: C` with `native: classic_nav.h`: the classic layer's own classic_nav_<name>(e, ...) serves it,
+# converting the 68k records to Darling's. gen.py reads this as a --defs and writes classic_navigation_imports.h; with no entry the
+# header has a count of 0 and no table. The entries arrive with the code that serves them.
