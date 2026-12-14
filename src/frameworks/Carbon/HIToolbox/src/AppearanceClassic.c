@@ -207,6 +207,53 @@ static OSStatus drawModeless(CGContextRef context, CGRect r, ThemeDrawState stat
 	return drawFrame(context, r, kHIThemeFrameTextFieldSquare, state);
 }
 
+static OSStatus drawGroup(CGContextRef context, CGRect r, ThemeDrawState state, HIThemeGroupBoxKind kind)
+{
+	HIThemeGroupBoxDrawInfo info = { 0, state, kind };
+	return HIThemeDrawGroupBox(&r, &info, context, kHIThemeOrientationNormal);
+}
+
+static OSStatus drawPrimary(CGContextRef context, CGRect r, ThemeDrawState state, Boolean flag)
+{
+	return drawGroup(context, r, state, kHIThemeGroupBoxKindPrimary);
+}
+
+static OSStatus drawSecondary(CGContextRef context, CGRect r, ThemeDrawState state, Boolean flag)
+{
+	return drawGroup(context, r, state, kHIThemeGroupBoxKindSecondary);
+}
+
+// A line along the long side of the rectangle: horizontal if it is wider than tall (the page of DrawThemeSeparator)
+static OSStatus drawSeparator(CGContextRef context, CGRect r, ThemeDrawState state, Boolean flag)
+{
+	HIThemeSeparatorDrawInfo info = { 0, state };
+	return HIThemeDrawSeparator(&r, &info, context, kHIThemeOrientationNormal);
+}
+
+static OSStatus drawHeader(CGContextRef context, CGRect r, ThemeDrawState state, HIThemeHeaderKind kind)
+{
+	HIThemeHeaderDrawInfo info = { 0, state, kind };
+	return HIThemeDrawHeader(&r, &info, context, kHIThemeOrientationNormal);
+}
+
+static OSStatus drawWindowHeader(CGContextRef context, CGRect r, ThemeDrawState state, Boolean flag)
+{
+	return drawHeader(context, r, state, kHIThemeHeaderKindWindow);
+}
+
+// Without a line on its bottom edge (the page of DrawThemeWindowListViewHeader): the theme's line is the last row
+static OSStatus drawListViewHeader(CGContextRef context, CGRect r, ThemeDrawState state, Boolean flag)
+{
+	CGContextClipToRect(context, CGRectMake(r.origin.x, r.origin.y, r.size.width, r.size.height - 1));
+	return drawHeader(context, r, state, kHIThemeHeaderKindList);
+}
+
+static OSStatus drawPlacard(CGContextRef context, CGRect r, ThemeDrawState state, Boolean flag)
+{
+	HIThemePlacardDrawInfo info = { 0, state };
+	return HIThemeDrawPlacard(&r, &info, context, kHIThemeOrientationNormal);
+}
+
 // The frame of the well only, inside the rectangle; the center is white when the caller asks (the page of
 // DrawThemeGenericWell does not say what false leaves, so it leaves what is there: GUESS C126)
 static OSStatus drawWell(CGContextRef context, CGRect r, ThemeDrawState state, Boolean fillCenter)
@@ -266,6 +313,36 @@ OSStatus DrawThemeGenericWell(const Rect *inRect, ThemeDrawState inState, Boolea
 OSStatus DrawThemeModelessDialogFrame(const Rect *inRect, ThemeDrawState inState)
 {
 	return drawInPort(inRect, inState, false, 0, drawModeless);
+}
+
+OSStatus DrawThemePrimaryGroup(const Rect *inRect, ThemeDrawState inState)
+{
+	return drawInPort(inRect, inState, false, 0, drawPrimary);
+}
+
+OSStatus DrawThemeSecondaryGroup(const Rect *inRect, ThemeDrawState inState)
+{
+	return drawInPort(inRect, inState, false, 0, drawSecondary);
+}
+
+OSStatus DrawThemeSeparator(const Rect *inRect, ThemeDrawState inState)
+{
+	return drawInPort(inRect, inState, false, 0, drawSeparator);
+}
+
+OSStatus DrawThemeWindowHeader(const Rect *inRect, ThemeDrawState inState)
+{
+	return drawInPort(inRect, inState, false, 0, drawWindowHeader);
+}
+
+OSStatus DrawThemeWindowListViewHeader(const Rect *inRect, ThemeDrawState inState)
+{
+	return drawInPort(inRect, inState, false, 0, drawListViewHeader);
+}
+
+OSStatus DrawThemePlacard(const Rect *inRect, ThemeDrawState inState)
+{
+	return drawInPort(inRect, inState, false, 0, drawPlacard);
 }
 
 #endif

@@ -112,6 +112,36 @@ int main(void)
 	CHECK(pixel(30, 50) != white);
 	CHECK(DrawThemeModelessDialogFrame(&r, 7) == paramErr);
 
+	// The groups, separator, headers and placard draw inside the rectangle
+	paintBackground(0xFFFF);
+	CHECK(DrawThemePrimaryGroup(&r, kThemeStateActive) == noErr && pixel(30, 50) != white && pixel(29, 50) == white);
+	paintBackground(0xFFFF);
+	CHECK(DrawThemeSecondaryGroup(&r, kThemeStateDisabled) == noErr && pixel(30, 50) != white && pixel(29, 50) == white);
+	CHECK(DrawThemePrimaryGroup(&r, kThemeStatePressed) == paramErr);
+
+	// Wider than tall is a horizontal line along the top row, taller than wide a vertical one along the left column
+	paintBackground(0xFFFF);
+	Rect wide = { 30, 30, 36, 70 }, tall = { 30, 80, 70, 86 };
+	CHECK(DrawThemeSeparator(&wide, kThemeStateActive) == noErr);
+	CHECK(pixel(50, 30) != white && pixel(50, 33) == white);
+	CHECK(DrawThemeSeparator(&tall, kThemeStateActive) == noErr);
+	CHECK(pixel(80, 50) != white && pixel(83, 50) == white);
+
+	// The placard is lighter at the top than at the bottom (no vertical flip)
+	paintBackground(0xFFFF);
+	CHECK(DrawThemePlacard(&r, kThemeStateActive) == noErr);
+	CHECK(pixel(50, 29) == white && brightness(50, 33) > brightness(50, 66));
+	CHECK(DrawThemePlacard(&r, kThemeStatePressed) == paramErr);
+
+	// The window header has a line on its bottom row, the list view header does not
+	paintBackground(0xFFFF);
+	CHECK(DrawThemeWindowHeader(&r, kThemeStateActive) == noErr);
+	CHECK(pixel(50, 69) != white && brightness(50, 32) > brightness(50, 68));
+	paintBackground(0xFFFF);
+	CHECK(DrawThemeWindowListViewHeader(&r, kThemeStateActive) == noErr);
+	CHECK(pixel(50, 69) == white && pixel(50, 40) != white);
+	CHECK(DrawThemeWindowListViewHeader(&r, kThemeStatePressed) == paramErr);
+
 	UnlockPixels(g_pix);
 	DisposeGWorld(g_world);
 
