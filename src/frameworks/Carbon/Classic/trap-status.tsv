@@ -771,7 +771,7 @@ FindDialogItem	darling		ptrs=none
 UpdateDialog	darling		ptrs=none
 ParamText	darling	
 ErrorSound	darling		ptrs=none procs=sp
-GetDialogItem	darling		ptrs=none
+GetDialogItem	darling	the item of a userItem is the 68k procedure that SetDialogItem was given, not its thunk (procout=)	ptrs=none procout=item:itype:UserItemUPP
 GetDialogItemText	darling	
 SetDialogItemText	darling	
 SelectDialogItemText	darling		ptrs=none
