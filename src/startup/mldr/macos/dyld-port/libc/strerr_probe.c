@@ -2,6 +2,7 @@
 /* strerror table checks that hold on any libc whose conventional texts match: count, no empty or repeated entry, the kept texts, the
  * out-of-range format. Prints no table text, so ours and the host's output are identical. Usage: strerr_probe KEPT_TSV [OWN_TSV]
  * (OWN_TSV is our golden wording, so only ours may be given it). */
+#include <errno.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,6 +29,15 @@ static int list(const char *path, const char *what) /* rows N<TAB>text must equa
 	return rows;
 }
 
+static void r_row(int e, size_t n) /* strerror_r into a 64 byte buffer of 'X': return value, the text written, a guard byte, errno untouched */
+{
+	char b[64];
+	memset(b, 'X', sizeof b);
+	errno = 77;
+	int r = strerror_r(e, b, n);
+	printf("strerror_r(%d, %zu) = %d [%.*s] guard %d errno %d\n", e, n, r, (int)n, b, b[n] == 'X', errno);
+}
+
 int main(int argc, char **argv)
 {
 	if (argc < 2) return 2;
@@ -43,6 +53,10 @@ int main(int argc, char **argv)
 		char want[40]; snprintf(want, sizeof want, "Unknown error: %d", odd[i]);
 		if (strcmp(strerror(odd[i]), want) != 0) fail("unknown format", odd[i]);
 	}
+	for (size_t n = 0; n < 4; n++) r_row(2, n);
+	r_row(2, 24); r_row(2, 25); r_row(2, 26); r_row(2, 64); r_row(22, 18); r_row(22, 17);
+	for (size_t n = 0; n < 3; n++) r_row(9999, n);
+	r_row(9999, 5); r_row(9999, 64); r_row(-1, 64);
 	printf("entries %d distinct, kept %d, unknown format ok, status %d\n", COUNT, kept, bad);
 	if (own >= 0) printf("own %d status %d\n", own, bad);
 	return bad;

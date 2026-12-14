@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // strerror for the Darwin errno numbers 0 to 107. Own wording; the texts in strerror_kept.tsv are the common POSIX phrases (see PROVENANCE.md).
 // Fixed-width rows, not a pointer table: pointers would need rebase opcodes.
+#include <errno.h>
 #include <stdio.h>
+#include <string.h>
 
 #define WIDTH 48
 
@@ -116,10 +118,26 @@ static const char table[][WIDTH] = {
 	[107] = "Insufficient capabilities", /* ENOTCAPABLE */
 };
 
+#define KNOWN(e) ((e) >= 0 && (e) < (int)(sizeof table / sizeof *table))
+
+// XSI form: 0, or ERANGE when the text was cut (the buffer holds the cut, NUL-ended text), or EINVAL with "Unknown error: N" for a number outside the table.
+int strerror_r(int e, char *buf, size_t n)
+{
+	char unknown[32];
+	const char *s = table[KNOWN(e) ? e : 0];
+	int r = KNOWN(e) ? 0 : EINVAL;
+	if (!KNOWN(e)) { snprintf(unknown, sizeof unknown, "Unknown error: %d", e); s = unknown; }
+	size_t len = strlen(s);
+	if (n == 0) return r ? r : ERANGE;
+	if (len >= n) { memcpy(buf, s, n - 1); buf[n - 1] = 0; return r ? r : ERANGE; }
+	memcpy(buf, s, len + 1);
+	return r;
+}
+
 char *strerror(int e)
 {
 	static char unknown[32];
-	if (e >= 0 && e < (int)(sizeof table / sizeof *table)) return (char *)table[e];
-	snprintf(unknown, sizeof unknown, "Unknown error: %d", e);
+	if (KNOWN(e)) return (char *)table[e];
+	strerror_r(e, unknown, sizeof unknown);
 	return unknown;
 }
