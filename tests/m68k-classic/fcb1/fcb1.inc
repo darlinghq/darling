@@ -19,6 +19,7 @@
 	.set BELOW_A5, 480
 | Low memory (Inside Macintosh: Files): FCBSPtr, VCBQHdr (qFlags, qHead, qTail) and DefVCBPtr
 	.set LM_FCBSPTR, 0x34E
+	.set LM_FSFCBLEN, 0x3F6
 	.set LM_DEFVCB, 0x352
 	.set LM_VCBQHDR, 0x356
 | The result record, written big-endian to the file FCB1.result.
@@ -35,7 +36,8 @@
 	.set R_VSIG, 36			| word: vcbSigWord of the volume the block points to
 	.set R_AFTER, 38		| long: fcbFlNm after Close
 	.set R_TABLE, 42		| long: FCBSPtr
-	.set RECORD_SIZE, 46
+	.set R_FCBLEN, 46		| word: FSFCBLen
+	.set RECORD_SIZE, 48
 	.set RECORD_MAGIC, 0x46434231
 	.set PB_SIZE, 128
 	.set IO_NAMEPTR, 18

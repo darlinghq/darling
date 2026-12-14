@@ -22,6 +22,7 @@
 #include "classic_gestalt.h"
 #include "classic_mm.h"
 #include "classic_mem.h"
+#include "classic_lists.h"
 #include "classic_rfork.h"
 #include "classic_reshandle.h"
 #include "classic_mirror.h"
@@ -314,6 +315,8 @@ enum { CFM_DISPATCH_TRAP_WORD = 0xAA5A };  /* _CodeFragmentDispatch */
 
 static int serve_modeswitch(struct run *r, struct tstate *t);
 static int serve_cfm(struct run *r, struct tstate *t);
+static int serve_standard_ldef(struct run *r, struct tstate *t, const struct classic_stub *st);
+static int serve_gestalt_register(struct run *r, struct tstate *t, const struct classic_stub *st);
 static int serve_mm_import(struct run *r, struct tstate *t, const struct classic_stub *st);
 
 /* 1 when the stub was served, 0 when nothing serves it (reported by the caller), -1 for an exit, -2 for a failure already reported */
@@ -385,7 +388,7 @@ static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 		cg_rts(&env, (struct classic_regs *)t->regs, 4);
 		return 1;
 	}
-	if (resource_stub_serve(r, t, st) || serve_checkload_read(r, t, st))
+	if (resource_stub_serve(r, t, st) || serve_checkload_read(r, t, st) || serve_standard_ldef(r, t, st))
 		return 1;
 	switch (serve_resource(r, t, st)) {
 	case 1:
@@ -395,6 +398,8 @@ static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 	default:
 		break;
 	}
+	if (serve_gestalt_register(r, t, st))
+		return 1;
 	g = classic_mirror_call(&l->mirror, &env, trap_word(t, st), (struct classic_regs *)t->regs);
 	return g != NULL;
 }
@@ -1112,7 +1117,7 @@ static uint32_t check_load(struct run *r, struct tstate *t, uint32_t hook, uint3
    looked up with ResLoad off in the application's file, which gives the zone handle with no block, and the routine in the vector (or the
    default routine) loads it. 1 with the bytes of the resource, 0 when no routine is in the vector or the resource is not there (the loader
    reads it as it does without one). */
-static int segment_code_hook(void *ctx, int16_t id, const uint8_t **data, uint32_t *size)
+static int hooked_resource(void *ctx, uint32_t type, int16_t id, const uint8_t **data, uint32_t *size)
 {
 	struct run *r = ctx;
 	struct classic_launch *l = r->l;
@@ -1131,7 +1136,7 @@ static int segment_code_hook(void *ctx, int16_t id, const uint8_t **data, uint32
 	current = c->cur_res_file(c->ctx);
 	if (current != l->carbon.app_ref)
 		c->use_res_file(c->ctx, l->carbon.app_ref);
-	zone_handle = classic24_Get1Resource((int32_t)CLASSIC_RES_CODE, id);
+	zone_handle = classic24_Get1Resource((int32_t)type, id);
 	if (current != l->carbon.app_ref)
 		c->use_res_file(c->ctx, current);
 	classic_mirror_after(&l->mirror);
@@ -1140,11 +1145,34 @@ static int segment_code_hook(void *ctx, int16_t id, const uint8_t **data, uint32
 		return 0;
 	handle = cg_guest(&l->env, zone_handle);
 	check_load(r, t, hook, handle);
+	classic24_HLock(zone_handle);  /* a program that runs the resource as code needs it to stay */
 	if (master_of(r, handle) == 0)
 		return 0;
 	*data = cg_host(&l->env, master_of(r, handle));
 	*size = (uint32_t)classic_zone_handle_size(l->mem.zone, handle);
 	return 1;
+}
+
+/* for the Toolbox functions that run without the engine lock (classic_glue_env checked_resource): the lock is taken for the routine in the vector */
+static int checked_resource(void *ctx, uint32_t type, int16_t id, const uint8_t **data, uint32_t *size)
+{
+	struct run *r = ctx;
+	int took = !engine_held_by_me(r), found;
+
+	if (took) {
+		__sync_fetch_and_add(&r->waiting, 1);
+		engine_lock(r);
+		__sync_fetch_and_sub(&r->waiting, 1);
+	}
+	found = hooked_resource(ctx, type, id, data, size);
+	if (took)
+		engine_unlock(r);
+	return found;
+}
+
+static int segment_code_hook(void *ctx, int16_t id, const uint8_t **data, uint32_t *size)
+{
+	return hooked_resource(ctx, CLASSIC_RES_CODE, id, data, size);
 }
 
 /* The Resource Manager's calls that hand out a handle while the program has patched $A0FC. A look-up goes with ResLoad off, which gives the
@@ -1485,6 +1513,112 @@ static const char *run_call68k(void *ctx, uint32_t proc, uint32_t proc_info, con
 	return why;
 }
 
+/* The stub of the System's 'LDEF' 0 (ClassicSystem.rsrc, Lists.r) reaches Darling's standard list definition through _Pack0 with a selector that is not
+   one of the List Manager package's. The stack on entry: the stub's return address, the selector, the return address of the caller of the definition and
+   its parameters (a list definition procedure, Pascal order: the message, selected, the cell's rectangle, the cell, dataOffset, dataLen, the list). The
+   two words of the stub's own are popped; the stub then returns to the caller and pops the parameters. 1 when it was that call. */
+enum { STANDARD_LDEF_SELECTOR = 0x7FFF };
+
+static int serve_standard_ldef(struct run *r, struct tstate *t, const struct classic_stub *st)
+{
+	struct classic_regs *regs = (struct classic_regs *)t->regs;
+	const struct classic_glue_env env = r->l->env;
+	uint8_t *sp;
+
+	if (st->kind != CLASSIC_STUB_TOOLBOX || st->name == NULL || strcmp(st->name, "Pack0"))
+		return 0;
+	sp = cg_host(&env, cg_a(regs, 7));
+	if (classic_get16(sp + 4) != STANDARD_LDEF_SELECTOR)
+		return 0;
+	classic_mirror_before(&r->l->mirror);
+	classic_standard_ldef((int16_t)classic_get16(sp + 28), sp[26], cg_ptr(&env, classic_get32(sp + 22)), classic_get32(sp + 18),
+		(int16_t)classic_get16(sp + 16), (int16_t)classic_get16(sp + 14), cg_ptr(&env, classic_get32(sp + 10)));
+	classic_mirror_after(&r->l->mirror);
+	cg_rts(&env, regs, 2);
+	return 1;
+}
+
+/* A register-based routine on the engine, for classic_gestalt.h: D0 in, D0 and A0 out. The registers of the trap being served are the starting
+   point, as in call_routine_on; like run_call68k it takes the engine lock if the Toolbox function that called it runs without it. */
+static const char *call_register_routine(struct run *r, struct tstate *t, uint32_t proc, uint32_t d0, uint32_t *d0_out, uint32_t *a0_out)
+{
+	const struct classic_glue_env *env = &r->l->env;
+	struct m68k_regs *regs;
+	uint8_t *saved_regs = t->regs;
+	uint32_t saved_at = t->regs_at, sp;
+	int st;
+
+	if (t != &r->main || t->depth >= NEST_MAX)
+		return "the routine cannot be run from here";
+	if (t->nest[t->depth].regs == NULL
+		&& !r->host->map(r->host->ctx, REG_BLOCK_BYTES, &t->nest[t->depth].regs, &t->nest[t->depth].regs_at))
+		return "no memory for the engine's registers";
+	regs = (struct m68k_regs *)t->nest[t->depth].regs;
+	memcpy(regs, saved_regs, sizeof *regs);
+	sp = (classic_get32((const uint8_t *)&regs->a[7]) - 4) & ~1u;
+	classic_put32(cg_host(env, sp), classic_stub_address(&r->l->img, 0));
+	classic_put32((uint8_t *)&regs->a[7], sp);
+	classic_put32((uint8_t *)&regs->d[0], d0);
+	classic_put32((uint8_t *)&regs->pc, proc);
+	t->regs = (uint8_t *)regs;
+	t->regs_at = t->nest[t->depth].regs_at;
+	t->depth++;
+	st = pump(r, t);
+	t->depth--;
+	t->regs = saved_regs;
+	t->regs_at = saved_at;
+	if (st == PUMP_EXIT)
+		quit_exit(r, 0);
+	if (st != PUMP_RETURN)
+		exit(CLASSIC_EXIT_FAILURE);
+	*d0_out = classic_get32((const uint8_t *)&regs->d[0]);
+	*a0_out = classic_get32((const uint8_t *)&regs->a[0]);
+	return NULL;
+}
+
+static const char *run_call68k_regs(void *ctx, uint32_t proc, uint32_t d0, uint32_t *d0_out, uint32_t *a0_out)
+{
+	struct run *r = ctx;
+	int took = !engine_held_by_me(r);
+	struct tstate *t;
+	const char *why;
+
+	if (took) {
+		__sync_fetch_and_add(&r->waiting, 1);
+		engine_lock(r);
+		__sync_fetch_and_sub(&r->waiting, 1);
+	}
+	t = tstate_of(r);
+	why = t != NULL ? call_register_routine(r, t, proc, d0, d0_out, a0_out) : "no memory for the registers of the thread";
+	if (took)
+		engine_unlock(r);
+	return why;
+}
+
+/* NewGestalt ($A3AD) and ReplaceGestalt ($A5AD) of a 68k program share the stub of Gestalt (the slot of the trap number); the trap word in D1
+   tells them apart. D0 is the selector, A0 the address of the selector function; D0 gives the result, and ReplaceGestalt gives the old
+   function's address in A0. 1 when it was one of the two. */
+static int serve_gestalt_register(struct run *r, struct tstate *t, const struct classic_stub *st)
+{
+	struct classic_regs *regs = (struct classic_regs *)t->regs;
+	const struct classic_glue_env env = r->l->env;
+	unsigned op = trap_word(t, st) & 0x0FFFu;
+	uint32_t old = 0;
+	int16_t err;
+
+	if (st->kind != CLASSIC_STUB_OS || st->name == NULL || strcmp(st->name, "Gestalt") || (op != 0x3AD && op != 0x5AD))
+		return 0;
+	if (op == 0x3AD) {
+		err = classic_gestalt_new_reg(&env, cg_d(regs, 0), cg_a(regs, 0));
+	} else {
+		err = classic_gestalt_replace(&env, cg_d(regs, 0), cg_a(regs, 0), &old);
+		cg_set_a(regs, 0, old);
+	}
+	cg_set_d(regs, 0, (uint32_t)(int32_t)err);
+	cg_rts(&env, regs, 0);
+	return 1;
+}
+
 /* The interrupt mask (SR bits 8 to 10) of a context, from its current register block: the engine stored it at the last POLL, trap or
    return, and the A-line exception and the dispatcher leave the mask as the application had it (classic_dispatch.s restores the SR; Moira
    changes the mask only for an interrupt). A nested call's block starts as its caller's, so a mask raised in a callback lives in the block that t->regs names. */
@@ -1620,11 +1754,13 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	start_registers(&r);
 	l->env.call68k = run_call68k;
 	l->env.call68k_irq = run_call68k_irq;
+	l->env.call68k_regs = run_call68k_regs;
 	l->env.is_68k_address = run_is_68k_address;
 	l->env.call_ctx = &r;
 	l->env.host_leave = host_leave;
 	l->env.host_enter = host_enter;
 	l->code_hook = segment_code_hook;
+	l->env.checked_resource = checked_resource;
 	l->code_hook_ctx = &r;
 	engine_lock(&r);
 	if (l->kind == CLASSIC_KIND_CFM68K) {
@@ -1644,11 +1780,13 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	classic_callable_end();  /* Timer's service thread may be inside run_is_68k_address or a fire that waits for the mask */
 	l->env.call68k = NULL;
 	l->env.call68k_irq = NULL;
+	l->env.call68k_regs = NULL;
 	l->env.is_68k_address = NULL;
 	l->env.call_ctx = NULL;
 	l->env.host_leave = NULL;
 	l->env.host_enter = NULL;
 	l->code_hook = NULL;
+	l->env.checked_resource = NULL;
 	l->code_hook_ctx = NULL;
 	free(r.cl.fork);
 	classic_gestalt_reset();  /* its selector functions hold &r, which ends here */
