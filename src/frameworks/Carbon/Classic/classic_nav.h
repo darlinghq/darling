@@ -64,8 +64,8 @@ int16_t classic_nav_NavGetDefaultDialogOptions(const struct classic_glue_env *e,
 /* NavPutFile(defaultLocation, reply, options, eventProc, fileType, fileCreator, callBackUD): the 68k options copied in, the 20-byte reply copied out
    (also on an error: userCanceledErr, and unimpErr when no panel can be shown, GUESS C138), the event procedure called through a context on this call's
    stack (the Pascal frame: selector, NavCBRec pointer, the program's callBackUD) with kNavCBUserAction turned into kNavCBAccept or kNavCBCancel. */
-int16_t classic_nav_NavPutFile(const struct classic_glue_env *e, uint32_t location, uint32_t reply, uint32_t options, uint32_t event, uint32_t type,
-	uint32_t creator, uint32_t user_data);
+int16_t classic_nav_NavPutFile(const struct classic_glue_env *e, uint32_t location, uint32_t reply, uint32_t options, uint32_t event, int32_t type,
+	int32_t creator, uint32_t user_data);
 /* NavGetFile, NavChooseFile (the preview procedure is accepted and never called, GUESS C135) and NavChooseFolder: as NavPutFile, and the object filter
    is called through the same kind of context with a 268-byte NavFileOrFolderInfo built from Darling's 266 (classic_nav_info_out) and its filterMode as a
    long; a type list is copied into a native handle of at most NAVTYPELIST_MAX types. */

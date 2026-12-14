@@ -232,11 +232,11 @@ static int16_t nav_dialog(const struct nav_args *a)
 	return err;
 }
 
-int16_t classic_nav_NavPutFile(const struct classic_glue_env *e, uint32_t location, uint32_t reply, uint32_t options, uint32_t event, uint32_t type,
-	uint32_t creator, uint32_t user_data)
+int16_t classic_nav_NavPutFile(const struct classic_glue_env *e, uint32_t location, uint32_t reply, uint32_t options, uint32_t event, int32_t type,
+	int32_t creator, uint32_t user_data)
 {
 	const struct nav_args a = { .e = e, .location = location, .reply = reply, .options = options, .event = event, .user_data = user_data,
-		.put = 1, .type = type, .creator = creator };
+		.put = 1, .type = (uint32_t)type, .creator = (uint32_t)creator };
 
 	return nav_dialog(&a);
 }
