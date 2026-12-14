@@ -1414,6 +1414,15 @@ static OSStatus windowClassOf(SInt16 procID, bool closeBox, WindowClass* cls, Wi
 			*attributes = 0;
 			return noErr;
 	}
+	// The other window definitions (floating windows, the Appearance ones) are the Window Manager's: a dialog is made
+	// with the window definition ID that NewWindow() takes
+	WindowAttributes windowAttributes;
+
+	if (_HIWindowClassOfProcID(procID, cls, &windowAttributes))
+	{
+		*attributes |= windowAttributes;
+		return noErr;
+	}
 	return paramErr;
 }
 
