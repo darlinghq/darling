@@ -794,17 +794,37 @@ static void cgsWindowEvent(CGSWindowEventKind kind, CGSWindowID wid, CGRect rect
 #ifndef __LP64__
 static CFStringRef kQDFlushName = CFSTR("com.darlinghq.QD.PortFlushed");
 extern void _QDPaletteWindowDisposed(WindowRef window);
+extern Boolean _QDScreenShownColors(short pixelSize, uint32_t* rgb);
 
 // The colors of a port's color table as the table of an indexed color space: three bytes an entry, in the order of the
 // pixel values (a device table is indexed by position, any other by the value field of its entries)
-static CGColorSpaceRef createIndexedSpace(CTabHandle table)
+static CGColorSpaceRef createIndexedSpace(CTabHandle table, short depth)
 {
+	unsigned char colors[256 * 3] = { 0 };
+	uint32_t shown[256];
+
+	// The pixels of a window are in the screen's memory on a Mac, and the screen shows them through its hardware palette, which a program
+	// can set apart from the device's table (the video driver's SetEntries): the window's pixels are shown with the screen's colors
+	if (_QDScreenShownColors(depth, shown))
+	{
+		for (size_t i = 0; i < (size_t) 1 << depth; i++)
+		{
+			colors[i * 3] = (shown[i] >> 16) & 0xFF;
+			colors[i * 3 + 1] = (shown[i] >> 8) & 0xFF;
+			colors[i * 3 + 2] = shown[i] & 0xFF;
+		}
+
+		CGColorSpaceRef base = CGColorSpaceCreateDeviceRGB();
+		CGColorSpaceRef space = base ? CGColorSpaceCreateIndexed(base, 255, colors) : NULL;
+
+		CGColorSpaceRelease(base);
+		return space;
+	}
 	if (!table || !*table)
 		return NULL;
 	size_t entries = (size_t) (*table)->ctSize + 1;
 	if (entries > 256)
 		return NULL;
-	unsigned char colors[256 * 3] = { 0 };
 	bool byPosition = ((*table)->ctFlags & 0x8000) != 0;
 
 	for (size_t i = 0; i < entries; i++)
@@ -847,7 +867,7 @@ static CGImageRef createImageOfPort(CGrafPtr port)
 	// A port of 8 bits or fewer (1, 2, 4 and 8) is indexed: Quartz looks the colors up in the port's color table, which is the
 	// screen's own table at the display depth, so a change of the table shows when the port is flushed again
 	bool indexed = depth == 1 || depth == 2 || depth == 4 || depth == 8;
-	CGColorSpaceRef space = indexed ? createIndexedSpace((*pixMap)->pmTable) : CGColorSpaceCreateDeviceRGB();
+	CGColorSpaceRef space = indexed ? createIndexedSpace((*pixMap)->pmTable, depth) : CGColorSpaceCreateDeviceRGB();
 
 	if (provider && space)
 	{
