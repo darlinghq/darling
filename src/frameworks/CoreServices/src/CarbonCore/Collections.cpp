@@ -271,5 +271,149 @@ OSErr GetCollectionItemInfo(Collection c, CollectionTag tag, SInt32 id, SInt32* 
 	return noErr;
 }
 
+OSErr ReplaceIndexedCollectionItem(Collection c, SInt32 itemIndex, SInt32 itemSize, const void* itemData)
+{
+	WITH(c);
+	Item* item = indexed(c, itemIndex);
+	return item ? writeData(*item, itemSize, itemData) : collectionIndexRangeErr;
+}
+
+OSErr GetIndexedCollectionItem(Collection c, SInt32 itemIndex, SInt32* itemSize, void* itemData)
+{
+	WITH(c);
+	Item* item = indexed(c, itemIndex);
+	if (!item)
+		return collectionIndexRangeErr;
+	readData(*item, itemSize, itemData);
+	return noErr;
+}
+
+OSErr RemoveIndexedCollectionItem(Collection c, SInt32 itemIndex)
+{
+	WITH(c);
+	Item* item = indexed(c, itemIndex);
+	if (!item)
+		return collectionIndexRangeErr;
+	if (locked(*item))
+		return collectionItemLockedErr;
+	c->items.erase(c->items.begin() + (itemIndex - 1));
+	return noErr;
+}
+
+OSErr SetIndexedCollectionItemInfo(Collection c, SInt32 itemIndex, SInt32 whichAttributes, SInt32 newAttributes)
+{
+	WITH(c);
+	Item* item = indexed(c, itemIndex);
+	if (!item)
+		return collectionIndexRangeErr;
+	item->attributes = mergeAttributes(item->attributes, whichAttributes, newAttributes);
+	return noErr;
+}
+
+OSErr GetIndexedCollectionItemInfo(Collection c, SInt32 itemIndex, CollectionTag* tag, SInt32* id, SInt32* itemSize, SInt32* attributes)
+{
+	WITH(c);
+	Item* item = indexed(c, itemIndex);
+	if (!item)
+		return collectionIndexRangeErr;
+	if (tag)
+		*tag = item->tag;
+	if (id)
+		*id = item->id;
+	report(*item, itemIndex, nullptr, itemSize, attributes);
+	return noErr;
+}
+
+Boolean CollectionTagExists(Collection c, CollectionTag tag)
+{
+	return CountTaggedCollectionItems(c, tag) > 0;
+}
+
+// The tags in the order of their first item
+static std::vector<CollectionTag> distinctTags(const OpaqueCollection* c)
+{
+	std::vector<CollectionTag> tags;
+	for (const Item& item : c->items)
+		if (std::find(tags.begin(), tags.end(), item.tag) == tags.end())
+			tags.push_back(item.tag);
+	return tags;
+}
+
+SInt32 CountCollectionTags(Collection c)
+{
+	if (!c)
+		return 0;
+	std::lock_guard<std::mutex> guard(c->lock);
+	return (SInt32) distinctTags(c).size();
+}
+
+OSErr GetIndexedCollectionTag(Collection c, SInt32 tagIndex, CollectionTag* tag)
+{
+	WITH(c);
+	std::vector<CollectionTag> tags = distinctTags(c);
+	if (tagIndex < 1 || (size_t) tagIndex > tags.size())
+		return collectionIndexRangeErr;
+	if (tag)
+		*tag = tags[tagIndex - 1];
+	return noErr;
+}
+
+SInt32 CountTaggedCollectionItems(Collection c, CollectionTag tag)
+{
+	if (!c)
+		return 0;
+	std::lock_guard<std::mutex> guard(c->lock);
+	return (SInt32) std::count_if(c->items.begin(), c->items.end(), [&](const Item& i) { return i.tag == tag; });
+}
+
+OSErr GetTaggedCollectionItem(Collection c, CollectionTag tag, SInt32 whichItem, SInt32* itemSize, void* itemData)
+{
+	WITH(c);
+	Item* item = tagged(c, tag, whichItem, nullptr);
+	if (!item)
+		return collectionIndexRangeErr;
+	readData(*item, itemSize, itemData);
+	return noErr;
+}
+
+OSErr GetTaggedCollectionItemInfo(Collection c, CollectionTag tag, SInt32 whichItem, SInt32* id, SInt32* itemIndex, SInt32* itemSize, SInt32* attributes)
+{
+	WITH(c);
+	SInt32 index = 0;
+	Item* item = tagged(c, tag, whichItem, &index);
+	if (!item)
+		return collectionIndexRangeErr;
+	if (id)
+		*id = item->id;
+	report(*item, index, itemIndex, itemSize, attributes);
+	return noErr;
+}
+
+void PurgeCollection(Collection c, SInt32 whichAttributes, SInt32 matchingAttributes)
+{
+	if (!c)
+		return;
+	std::lock_guard<std::mutex> guard(c->lock);
+	c->items.erase(std::remove_if(c->items.begin(), c->items.end(), [&](const Item& i) {
+		return !locked(i) && (i.attributes & whichAttributes) == (matchingAttributes & whichAttributes);
+	}), c->items.end());
+}
+
+void PurgeCollectionTag(Collection c, CollectionTag tag)
+{
+	if (!c)
+		return;
+	std::lock_guard<std::mutex> guard(c->lock);
+	c->items.erase(std::remove_if(c->items.begin(), c->items.end(), [&](const Item& i) { return i.tag == tag && !locked(i); }),
+		c->items.end());
+}
+
+void EmptyCollection(Collection c)
+{
+	if (!c)
+		return;
+	std::lock_guard<std::mutex> guard(c->lock);
+	c->items.erase(std::remove_if(c->items.begin(), c->items.end(), [](const Item& i) { return !locked(i); }), c->items.end());
+}
 
 }
