@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/xattr.h>
 #include <unistd.h>
 
 static int write_all(int fd, const uint8_t *b, size_t length)
@@ -180,6 +181,92 @@ enum cfm_resfork_status cfm_resfork_open(const char *path, const struct cfm_file
 		return CFM_RESFORK_FAILED;
 	}
 	return status;
+}
+
+/* The whole of the file at path, malloc'd, NULL if it cannot be read */
+static uint8_t *read_file(const char *path, size_t *length)
+{
+	FILE *f = fopen(path, "rb");
+	uint8_t *b = NULL;
+	long end;
+
+	if (f == NULL)
+		return NULL;
+	if (fseek(f, 0, SEEK_END) == 0 && (end = ftell(f)) >= 0 && fseek(f, 0, SEEK_SET) == 0) {
+		b = malloc(end > 0 ? (size_t)end : 1);
+		if (b != NULL && fread(b, 1, (size_t)end, f) != (size_t)end) {
+			free(b);
+			b = NULL;
+		}
+		*length = (size_t)end;
+	}
+	fclose(f);
+	return b;
+}
+
+/* The extended attribute that carries a bare file's resource fork, malloc'd, NULL if there is none */
+static uint8_t *read_fork_attribute(const char *path, size_t *length)
+{
+	static const char name[] = "com.apple.ResourceFork";
+	uint8_t *b;
+	ssize_t size, got;
+
+#ifdef __APPLE__
+	size = getxattr(path, name, NULL, 0, 0, 0);
+#else
+	size = getxattr(path, name, NULL, 0);
+#endif
+	if (size <= 0)
+		return NULL;
+	b = malloc((size_t)size);
+	if (b == NULL)
+		return NULL;
+#ifdef __APPLE__
+	got = getxattr(path, name, b, (size_t)size, 0, 0);
+#else
+	got = getxattr(path, name, b, (size_t)size);
+#endif
+	if (got != size) {
+		free(b);
+		return NULL;
+	}
+	*length = (size_t)size;
+	return b;
+}
+
+uint8_t *cfm_resfork_read(const char *path, const struct cfm_file *file, size_t *length)
+{
+	char sidecar[4096];
+	uint8_t *b, *copy;
+	const uint8_t *fork;
+	size_t size, fork_length;
+	int n;
+
+	if (file != NULL && file->fork != NULL) {
+		copy = malloc(file->fork_length > 0 ? file->fork_length : 1);
+		if (copy == NULL)
+			return NULL;
+		memcpy(copy, file->fork, file->fork_length);
+		*length = file->fork_length;
+		return copy;
+	}
+	if (file != NULL && file->wrapped)
+		return NULL;
+	if ((b = read_fork_attribute(path, length)) != NULL)
+		return b;
+	n = snprintf(sidecar, sizeof sidecar, "%s.rsrc", path);
+	if (n < 0 || n >= (int)sizeof sidecar || (b = read_file(sidecar, &size)) == NULL)
+		return NULL;
+	if (size >= 4 && (be32(b) == APPLEDOUBLE_MAGIC || be32(b) == APPLESINGLE_MAGIC)) {
+		if (appledouble_resource_fork(b, size, &fork, &fork_length) != 1) {
+			free(b);
+			return NULL;
+		}
+		memmove(b, fork, fork_length);
+		size = fork_length;
+	}
+	*length = size;
+	return b;
 }
 
 enum cfm_resfork_status cfm_system_resources_open(const char *path, const struct cfm_host *host, char *err, size_t cap)
