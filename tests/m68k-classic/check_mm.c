@@ -442,17 +442,21 @@ static void check_imports(void)
 	uint32_t upp, upp2;
 	enum classic_mm_status st;
 
-	CHECK("the two Appearance imports are found in AppearanceLib and nowhere else, and the others are not there",
-		classic_mm_import_find("AppearanceLib", "RegisterAppearanceClient") == CLASSIC_MM_REGISTER_APPEARANCE_CLIENT
-		&& classic_mm_import_find("AppearanceLib", "SetThemeWindowBackground") == CLASSIC_MM_SET_THEME_WINDOW_BACKGROUND
+	CHECK("the table is the four of InterfaceLib and the 30 of AppearanceLib", CLASSIC_MM_IMPORT_COUNT == 34 && CLASSIC_MM_APPEARANCE_FIRST == 4);
+	CHECK("an Appearance import is found in AppearanceLib and nowhere else, and the others are not there",
+		classic_mm_import_find("AppearanceLib", "RegisterAppearanceClient") >= CLASSIC_MM_APPEARANCE_FIRST
+		&& classic_mm_import_find("AppearanceLib", "UnregisterAppearanceClient") >= CLASSIC_MM_APPEARANCE_FIRST
 		&& classic_mm_import_find("InterfaceLib", "RegisterAppearanceClient") == -1
 		&& classic_mm_import_find("InterfaceLib", "SetThemeWindowBackground") == -1
 		&& classic_mm_import_find("AppearanceLib", "NewGestalt") == -1
-		&& classic_mm_import_find("AppearanceLib", "UnregisterAppearanceClient") == -1
 		&& classic_mm_import_find("AppearanceLib", "GetThemeMetric") == -1
-		&& classic_mm_import_find_symbol("SetThemeWindowBackground") == CLASSIC_MM_SET_THEME_WINDOW_BACKGROUND
+		&& classic_mm_import_find("AppearanceLib", "GetThemeTextColor") == -1
+		&& classic_mm_import_find_symbol("SetThemeWindowBackground") == classic_mm_import_find("AppearanceLib", "SetThemeWindowBackground")
 		&& classic_mm_import_find_symbol("NewGestalt") == CLASSIC_MM_NEW_GESTALT && classic_mm_import_find_symbol("GetThemeMetric") == -1
-		&& strcmp(classic_mm_import_name(CLASSIC_MM_SET_THEME_WINDOW_BACKGROUND), "SetThemeWindowBackground") == 0);
+		&& strcmp(classic_mm_import_name((enum classic_mm_import)classic_mm_import_find("AppearanceLib", "SetThemeWindowBackground")),
+			"SetThemeWindowBackground") == 0);
+	CHECK("one past the last import, and -1, are not imports (no name)", classic_mm_import_name((enum classic_mm_import)CLASSIC_MM_IMPORT_COUNT)[0] == 0
+		&& classic_mm_import_name((enum classic_mm_import)-1)[0] == 0);
 	CHECK("the four imports are found by name in InterfaceLib only", classic_mm_import_find("InterfaceLib", "NewRoutineDescriptor") == CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR
 		&& classic_mm_import_find("InterfaceLib", "DisposeRoutineDescriptor") == CLASSIC_MM_DISPOSE_ROUTINE_DESCRIPTOR
 		&& classic_mm_import_find("InterfaceLib", "CallUniversalProc") == CLASSIC_MM_CALL_UNIVERSAL_PROC
@@ -531,19 +535,19 @@ static void check_imports(void)
 	put(&m, 6, 2, 0xFFFF);
 	put(&m, 8, 4, 0x2468);
 	CHECK("SetThemeWindowBackground's Pascal frame: window, brush -1 as a signed 16-bit value, update from the high byte, 8 popped, a 4-byte result space above",
-		classic_mm_import_args(mem_read, &m, CLASSIC_MM_SET_THEME_WINDOW_BACKGROUND, BASE, &c) == CLASSIC_MM_OK && c.a.count == 3
+		classic_mm_import_args(mem_read, &m, (enum classic_mm_import)classic_mm_import_find("AppearanceLib", "SetThemeWindowBackground"), BASE, &c) == CLASSIC_MM_OK && c.a.count == 3
 		&& c.a.args[0] == 0x2468 && (int16_t)c.a.args[1] == -1 && c.a.args[2] == 1 && c.a.pop == 8 && c.a.result_at == BASE + 12
 		&& c.a.result_size == 4 && c.a.pascal);
 	CHECK("its table procedure information is that of the printed declaration (result 4; 4, 2, 1; Pascal)",
 		cfm_procinfo_decode(c.proc_info, &pi) == CFM_MM_OK && pi.convention == CFM_CONV_PASCAL && pi.count == 3 && pi.size[0] == 4 && pi.size[1] == 2
 		&& pi.size[2] == 1 && pi.result_size == 4);
 	CHECK("RegisterAppearanceClient's frame has no parameter and a 4-byte result space right above the return address",
-		classic_mm_import_args(mem_read, &m, CLASSIC_MM_REGISTER_APPEARANCE_CLIENT, BASE, &c) == CLASSIC_MM_OK && c.a.count == 0 && c.a.pop == 0
+		classic_mm_import_args(mem_read, &m, (enum classic_mm_import)classic_mm_import_find("AppearanceLib", "RegisterAppearanceClient"), BASE, &c) == CLASSIC_MM_OK && c.a.count == 0 && c.a.pop == 0
 		&& c.a.result_at == BASE + 4 && c.a.result_size == 4 && c.a.pascal);
 	CHECK("and its table procedure information has no parameter, a 4-byte result and the Pascal convention",
 		cfm_procinfo_decode(c.proc_info, &pi) == CFM_MM_OK && pi.convention == CFM_CONV_PASCAL && pi.count == 0 && pi.result_size == 4);
 	m.length = 11;
-	CHECK("an Appearance frame cut off is refused", classic_mm_import_args(mem_read, &m, CLASSIC_MM_SET_THEME_WINDOW_BACKGROUND, BASE, &c)
+	CHECK("an Appearance frame cut off is refused", classic_mm_import_args(mem_read, &m, (enum classic_mm_import)classic_mm_import_find("AppearanceLib", "SetThemeWindowBackground"), BASE, &c)
 		== CLASSIC_MM_ERR_STACK);
 
 	/* NewRoutineDescriptor */
@@ -582,6 +586,13 @@ static void check_imports(void)
 	CHECK("the world is unregistered again", classic_mm_unregister_world(BASE + 160) == 1);
 	classic_mm_pool_free(&pool);
 	CHECK("the pool is empty after it is freed", pool.count == 0 && pool.made == NULL);
+}
+
+/* the late-bound wrappers of the generated Appearance imports find Darling's functions here; this test never calls one */
+void (*classic_glue_import(const char *name))(void)
+{
+	(void)name;
+	return NULL;
 }
 
 int main(void)

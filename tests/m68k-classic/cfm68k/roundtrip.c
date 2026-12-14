@@ -20,8 +20,11 @@
 #define DATA_BASE 0x00200000u
 #define STUB_VECTOR 0x00400000u  /* where the resolver says CallUniversalProc's vector is */
 #define STUB_VECTOR_NG 0x00400010u  /* and NewGestalt's */
-#define STUB_VECTOR_REG 0x00400020u  /* and the two AppearanceLib ones */
+#define STUB_VECTOR_REG 0x00400020u  /* and the five AppearanceLib ones */
 #define STUB_VECTOR_STWB 0x00400030u
+#define STUB_VECTOR_MBH 0x00400040u
+#define STUB_VECTOR_ITIC 0x00400050u
+#define STUB_VECTOR_FRECT 0x00400060u
 
 static int checks, failures;
 
@@ -67,6 +70,12 @@ static int find_symbol(void *ctx, const struct pef_import_library *lib, const st
 		*address = STUB_VECTOR_REG;
 	else if (strcmp(lib->name, "AppearanceLib") == 0 && strcmp(sym->name, "SetThemeWindowBackground") == 0)
 		*address = STUB_VECTOR_STWB;
+	else if (strcmp(lib->name, "AppearanceLib") == 0 && strcmp(sym->name, "GetThemeMenuBarHeight") == 0)
+		*address = STUB_VECTOR_MBH;
+	else if (strcmp(lib->name, "AppearanceLib") == 0 && strcmp(sym->name, "IsThemeInColor") == 0)
+		*address = STUB_VECTOR_ITIC;
+	else if (strcmp(lib->name, "AppearanceLib") == 0 && strcmp(sym->name, "DrawThemeFocusRect") == 0)
+		*address = STUB_VECTOR_FRECT;
 	else
 		return 0;
 	return 1;
@@ -78,7 +87,7 @@ struct prepared {
 	uint8_t *hosts[3];
 	struct pef_reloc_section sections[3];
 	struct pef_reloc_header headers[3];
-	uint32_t imports[4];
+	uint32_t imports[7];
 	struct pef_prepare_io io;
 };
 
@@ -106,7 +115,7 @@ static enum pef_status prepare(const uint8_t *b, size_t len, struct prepared *p)
 	p->io.sections = p->sections;
 	p->io.headers = p->headers;
 	p->io.imports = p->imports;
-	p->io.import_capacity = 4;
+	p->io.import_capacity = 7;
 	p->io.resolver.find_library = find_library;
 	p->io.resolver.find_symbol = find_symbol;
 	return pef_prepare(&p->c, &p->io);
@@ -161,6 +170,9 @@ static void test_prepare(const uint8_t *b, size_t len)
 	CHECK("imported pointer NewGestalt", at(&p, G_IMPORT_NG) == STUB_VECTOR_NG);
 	CHECK("imported pointer RegisterAppearanceClient", at(&p, G_IMPORT_REG) == STUB_VECTOR_REG);
 	CHECK("imported pointer SetThemeWindowBackground", at(&p, G_IMPORT_STWB) == STUB_VECTOR_STWB);
+	CHECK("imported pointer GetThemeMenuBarHeight", at(&p, G_IMPORT_MBH) == STUB_VECTOR_MBH);
+	CHECK("imported pointer IsThemeInColor", at(&p, G_IMPORT_ITIC) == STUB_VECTOR_ITIC);
+	CHECK("imported pointer DrawThemeFocusRect", at(&p, G_IMPORT_FRECT) == STUB_VECTOR_FRECT);
 	CHECK("descriptor magic", at16(&p, RD_OFF) == RD_MAGIC && at16(&p, RD_GN_OFF) == RD_MAGIC);
 	CHECK("descriptor procDescriptor", at(&p, RD_OFF + RD_PROCDESC) == DATA_BASE + A5_OFF + VEC_CB);
 	CHECK("selector function descriptor procDescriptor", at(&p, RD_GN_OFF + RD_PROCDESC) == DATA_BASE + A5_OFF + VEC_GN);
@@ -186,9 +198,10 @@ static void test_prepare(const uint8_t *b, size_t len)
 
 	CHECK("loader", pef_loader_open(&p.c, &l) == PEF_OK);
 	CHECK("no exports", pef_exports_check(&l) == PEF_OK && l.exported_symbol_count == 0);
-	CHECK("four imports from two libraries", l.library_count == 2 && l.symbol_count == 4);
+	CHECK("seven imports from two libraries", l.library_count == 2 && l.symbol_count == 7);
 	CHECK("imports resolved", p.imports[0] == STUB_VECTOR && p.imports[1] == STUB_VECTOR_NG && p.imports[2] == STUB_VECTOR_REG
-		&& p.imports[3] == STUB_VECTOR_STWB);
+		&& p.imports[3] == STUB_VECTOR_STWB && p.imports[4] == STUB_VECTOR_MBH && p.imports[5] == STUB_VECTOR_ITIC
+		&& p.imports[6] == STUB_VECTOR_FRECT);
 }
 
 static void test_refusals(const uint8_t *b, size_t len, const uint8_t *r0, size_t r0len)
@@ -202,8 +215,9 @@ static void test_refusals(const uint8_t *b, size_t len, const uint8_t *r0, size_
 	CHECK("rseg 0 is not a container", pef_open(r0, r0len, &c) == PEF_ERR_BAD_TAG2);
 
 	/* an import the resolver cannot find is refused by name, never silently zero */
-	for (i = 0; i < 4; i++) {
-		const char *const names[4] = { "CallUniversalProc", "NewGestalt", "RegisterAppearanceClient", "SetThemeWindowBackground" };
+	for (i = 0; i < 7; i++) {
+		const char *const names[7] = { "CallUniversalProc", "NewGestalt", "RegisterAppearanceClient", "SetThemeWindowBackground",
+			"GetThemeMenuBarHeight", "IsThemeInColor", "DrawThemeFocusRect" };
 		const uint8_t *name;
 
 		memcpy(mut, b, len);

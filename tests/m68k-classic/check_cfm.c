@@ -9,6 +9,13 @@
 /* the generated table is a build product, which the pre-commit syntax check does not have: the build defines this */
 #ifdef CLASSIC_CFM_DRIFT
 #include "classic_traps.h"
+
+/* classic_mm.c's generated Appearance wrappers find Darling's functions here; this test serves none of them */
+void (*classic_glue_import(const char *name))(void)
+{
+	(void)name;
+	return NULL;
+}
 #endif
 
 #define MEM_SIZE 0x20000u

@@ -1,8 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The classic Gestalt environment (plan task T9): the answers per process kind and CPU model, what is absent, and
    SysEnvirons. The expected values are typed in from Inside Macintosh: Operating System Utilities, Gestalt Manager, not
-   taken from the code under test. Built twice: with CLASSIC_APPEARANCE_SERVED 0 (today) and 1 (what task A1 will switch
-   on). */
+   taken from the code under test. */
 #include "classic_be.h"
 #include "classic_gestalt.h"
 #include "classic_test.h"
@@ -104,13 +103,9 @@ static void check_cfm68k(void)
 	CHECK("the Code Fragment Manager is present", is("cfrg", 1));
 	CHECK("Navigation is still absent", undefined("nav "));
 	CHECK("the CPU is the same", is("cput", 3) && is("fpu ", 2));
-#if CLASSIC_APPEARANCE_SERVED
-	CHECK("'sysv' is Mac OS 8.1 once Appearance is served", is("sysv", 0x0810));
-	CHECK("Appearance is present once it is served", is("appr", 1) && is("apvr", 0x0101));
-#else
-	CHECK("'sysv' is System 7.6.1 until Appearance is served", is("sysv", 0x0761));
-	CHECK("Appearance is absent until it is served", undefined("appr") && undefined("apvr"));
-#endif
+	CHECK("'sysv' is Mac OS 8.1, which includes Appearance", is("sysv", 0x0810));
+	CHECK("'appr' is 1: present, with the compatibility-mode bit 1 clear", is("appr", 1));
+	CHECK("'apvr' is 0x0101 (Appearance 1.0.1)", is("apvr", 0x0101));
 }
 
 static void check_null_response(void)
@@ -172,7 +167,7 @@ static void check_sysenvirons(void)
 	CHECK("68000: processor env68000, no FPU", classic_get16(w + 6) == 1 && w[8] == 0);
 	configure(CLASSIC_KIND_CFM68K, CLASSIC_MODEL_68030);
 	w = world(2, &r, b);
-	CHECK("CFM-68K: systemVersion follows 'sysv'", classic_get16(w + 4) == (CLASSIC_APPEARANCE_SERVED ? 0x0810 : 0x0761));
+	CHECK("CFM-68K: systemVersion follows 'sysv'", classic_get16(w + 4) == 0x0810);
 }
 
 /* NewGestalt's registry (task C5): the engine is a mock that records the call and fills the response block as the 68k routine would, in guest byte order */

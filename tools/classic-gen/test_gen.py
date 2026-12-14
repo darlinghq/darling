@@ -521,6 +521,91 @@ class GenTest(unittest.TestCase):
                                 g, "-o", os.path.join(self.tmp, "late-glue.o")], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
 
+    APPEARANCE = os.path.join(HERE, "appearance-101.yaml")
+
+    def imports(self, entries=None, name="x"):
+        """Runs the generator with a second --defs (the committed file, or the given entries) and the glue; returns (rc, err, out dir)."""
+        out = os.path.join(self.tmp, "imp-" + name)
+        path = self.APPEARANCE
+        if entries is not None:
+            path = os.path.join(self.tmp, "imp-%s.yaml" % name)
+            write(path, json.dumps(entries))  # JSON is YAML
+        rc, _, err = run(DEFS, out, "--defs", path, "--glue", os.path.join(out, "g.c"), "--late-bind",
+                         "--check", os.path.join(out, "chk.c"), "--check-header", "HIToolbox/Appearance.h")
+        return rc, err, out
+
+    def test_the_30_appearance_imports_get_typed_wrappers_and_frames(self):
+        rc, err, out = self.imports()
+        self.assertEqual(rc, 0, err)
+        text = self.read("classic_appearance_imports.h", out)
+        rows = re.findall(r'^\t\{"AppearanceLib", "(\w+)", 0x([0-9A-F]{8})U, classic_appimp_\1\},$', text, re.M)
+        self.assertEqual(len(rows), 30)
+        self.assertIn("enum { CLASSIC_APPEARANCE_IMPORT_COUNT = 30 };", text)
+        info = {n: int(p, 16) for n, p in rows}
+        self.assertEqual(info["RegisterAppearanceClient"], 0x30)  # OSStatus (void): a 4-byte result and no parameter
+        self.assertEqual(info["IsThemeInColor"], 0x190)  # Boolean (SInt16, Boolean): the result is one byte, the parameters 2 + 2
+        self.assertEqual(info["SetThemeWindowBackground"], 0x6F0)  # (WindowRef, SInt16, Boolean): 4 + 2 + 2
+        self.assertEqual(info["DrawThemeMenuItem"], 0x3EABF0)  # two Rect pointers, two SInt16, two UInt16, a UPP and a UInt32
+        # the true types: an out pointer and a region are guest addresses, a Boolean is a byte, the callback a native thunk
+        self.assertIn("static uint8_t classic_late_IsThemeInColor(int16_t a0, uint8_t a1)", text)
+        self.assertIn("return (uint32_t)IsThemeInColor((int16_t)args[0], (uint8_t)args[1]);", text)
+        self.assertIn("return (uint32_t)GetThemeMenuBarHeight(cg_ptr(e, args[0]));", text)
+        self.assertIn("return (uint32_t)DrawThemeFocusRegion(cg_ptr(e, args[0]), (uint8_t)args[1]);", text)
+        self.assertIn("cb_bind_MenuItemDrawingUPP(e, args[6]), (uint32_t)args[7]);", text)
+        self.assertIn("classic_cb_invoke(s, 0x000036C0u", text)  # MenuItemDrawingUPP: (const Rect *, SInt16, Boolean, SInt32), a Pascal procedure
+        self.assertIn("(void)args;", text.split("classic_appimp_RegisterAppearanceClient(")[1].split("}")[0])
+        # the ppc check compares each wrapper with Darling's prototype by the declaration's own spellings (the pointers are void * above)
+        chk = self.read("chk.c", out)
+        self.assertIn('_Static_assert(__builtin_types_compatible_p(__typeof__(GetThemeMenuBarHeight), OSStatus(SInt16 *)), "GetThemeMenuBarHeight differs '
+                      'from its HIToolbox prototype");', chk)
+        self.assertIn('_Static_assert(__builtin_types_compatible_p(MenuItemDrawingUPP, void (*)(const Rect *, SInt16, Boolean, SInt32)), '
+                      '"MenuItemDrawingUPP differs from its HIToolbox typedef");', chk)
+        self.assertIn("__typeof__(DrawThemeMenuItem), OSStatus(const Rect *, const Rect *, SInt16, SInt16, ThemeMenuState, ThemeMenuItemType, "
+                      "MenuItemDrawingUPP, UInt32))", chk)
+        cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+        if cc:  # the header compiles warning-free (the callback pools hold function pointers as data pointers, as the glue's do)
+            src = os.path.join(out, "use.c")
+            write(src, '#include "classic_appearance_imports.h"\nint main(void) { return CLASSIC_APPEARANCE_IMPORT_COUNT != 30; }\n')
+            r = subprocess.run([cc, "-std=c11", "-Wall", "-Wextra", "-Wconversion", "-Wno-sign-conversion", "-Werror", "-I", out,
+                                "-I", os.path.join(HERE, "..", "..", "src", "frameworks", "Carbon", "Classic"), "-c", src, "-o", src + ".o"],
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_the_imports_do_not_reach_the_cfm68k_marshal_header(self):
+        """The 30 are rows of classic_appearance_imports.h only: the PPC-hosted bridge's table is byte-identical with and without them."""
+        rc, err, out = self.imports()
+        self.assertEqual(rc, 0, err)
+        plain = self.read("classic_cfm68k_marshal.h")
+        self.assertEqual(self.read("classic_cfm68k_marshal.h", out), plain)
+        self.assertNotIn("DrawThemeFocusRect", plain)
+        self.assertNotIn("classic_appearance_imports.h", [f for f in os.listdir(self.out)])  # nor is the header written without the file
+
+    def test_an_import_declaration_is_checked(self):
+        fn = lambda **kw: {"function": dict({"name": "Frob", "return": "OSStatus", "args": [{"name": "a", "type": "SInt16"}]}, **kw),
+                           "library": "AppearanceLib"}
+        for why, entry, msg in (
+                ("no library", {"function": fn()["function"]}, "no library: key"),
+                ("C convention", fn(callconv="C"), "Pascal, not C"),
+                ("variadic", fn(args=[{"type": "..."}]), "Pascal, not C or variadic"),
+                ("unknown type", fn(args=[{"name": "a", "type": "NoSuchType"}]), "NoSuchType"),
+                ("record by value", fn(args=[{"name": "a", "type": "Rect"}]), "not supported")):
+            rc, err, _ = self.imports([entry], why.replace(" ", "-"))
+            self.assertIn(msg, str(rc) + err, why)
+            self.assertNotEqual(rc, 0, why)
+        body = fn()["function"]
+        for why, entry, msg in (
+                ("misspelled kind", {"fucntion": body, "library": "AppearanceLib"}, "names no kind"),
+                ("guess comment", {"function": dict(body, comment="made up"), "library": "AppearanceLib"}, "would be dropped"),
+                ("no frame", {"function": body, "library": "AppearanceLib", "only-for": "Executor"}, "Frob: no frame: declared only for Executor")):
+            rc, err, _ = self.imports([entry], why.replace(" ", "-"))
+            self.assertIn(msg, str(rc) + err, why)
+            self.assertNotEqual(rc, 0, why)
+        rc, err, out = self.imports([fn()], "ok")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("static int32_t classic_late_Frob(int16_t a0)", self.read("classic_appearance_imports.h", out))
+        rc, _, err = run(DEFS, os.path.join(self.tmp, "imp-noglue"), "--defs", self.APPEARANCE)
+        self.assertIn("give --glue", str(rc) + err)
+
     def test_glue_event_manager_register_conventions(self):
         # IM Toolbox Essentials 2-93, 2-97, 2-98, 2-105: FlushEvents D0 = mask (low) and stop mask (high); GetOSEvent and
         # OSEventAvail D0 = mask, A0 = record, D0 out = 0 for an event and -1 for a null event; PostEvent A0 = code, D0 = message
