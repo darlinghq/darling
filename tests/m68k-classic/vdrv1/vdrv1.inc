@@ -16,6 +16,7 @@
 	.set _InitMenus, 0xA930
 	.set _TEInit, 0xA9CC
 	.set _InitDialogs, 0xA97B
+	.set _NewWindow, 0xA913
 	.set _GetMainDevice, 0xAA2A
 	.set _TickCount, 0xA975
 	.set _WaitNextEvent, 0xA860

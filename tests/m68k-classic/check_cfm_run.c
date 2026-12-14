@@ -242,6 +242,8 @@ static void check_library(void)
 	put_pstring(&s, SYM(&s), "sub3");
 	put_pstring(&s, SYM(&s) + 0x20, "geta5");
 	put_pstring(&s, LIB(&s), "NavigationLib");
+	put_pstring(&s, LIB(&s) + 0x20, "InterfaceLib");
+	put_pstring(&s, SYM(&s) + 0x10, "nosuch");
 	put_descriptor(&s, DESC(&s), C_3_LONGS_TO_LONG);
 	put_descriptor(&s, DESC2(&s), C_NONE_TO_LONG);
 	c = (struct code){ &s, APP(&s) };
@@ -254,11 +256,15 @@ static void check_library(void)
 		const struct arg gone[] = { { VAL, V(&s, SAVED) }, { IMM, SYM(&s) }, { PTR, V(&s, ADDR) }, { PTR, V(&s, CLS) } };
 		const struct arg table[] = { { IMM, LIB(&s) }, { IMM, M68K }, { IMM, CFM_LOAD_REFERENCE }, { PTR, V(&s, TID) }, { IMM, 0 }, { IMM, 0 } };
 		const struct arg ppc[] = { { IMM, LIB(&s) }, { IMM, PWPC }, { IMM, CFM_LOAD_REFERENCE }, { PTR, V(&s, TID) }, { IMM, 0 }, { IMM, 0 } };
+		const struct arg missing[] = { { VAL, V(&s, CID) }, { IMM, SYM(&s) + 0x10 }, { PTR, V(&s, ADDR) }, { PTR, V(&s, CLS) } };
+		const struct arg iface[] = { { IMM, LIB(&s) + 0x20 }, { IMM, M68K }, { IMM, CFM_LOAD_REFERENCE }, { PTR, V(&s, 18) }, { IMM, 0 }, { IMM, 0 } };
+		const struct arg iface_find[] = { { VAL, V(&s, 18) }, { IMM, SYM(&s) }, { PTR, V(&s, ADDR) }, { PTR, V(&s, CLS) } };
 		const struct arg geta5[] = { { VAL, V(&s, CID) }, { IMM, SYM(&s) + 0x20 }, { PTR, V(&s, ADDR) }, { PTR, V(&s, CLS) } };
 
 		cfm_call(&c, 3, get, 7, V(&s, R0));            /* GetMemFragment */
 		cfm_call(&c, 1, again, 6, V(&s, R0 + 1));      /* GetSharedLibrary of the same name, kFindCFrag */
 		cfm_call(&c, 5, find, 4, V(&s, R0 + 2));       /* FindSymbol sub3 */
+		cfm_call(&c, 5, missing, 4, V(&s, 17));        /* FindSymbol of a name the library does not export */
 		copy_long(&c, V(&s, ADDR), DESC(&s) + DESC_PROC);
 		call_descriptor(&c, DESC(&s), 10, 4, 2, RES);
 		cfm_call(&c, 5, geta5, 4, V(&s, R0 + 3));
@@ -270,6 +276,9 @@ static void check_library(void)
 		cfm_call(&c, 5, gone, 4, V(&s, R0 + 5));       /* FindSymbol of the closed ID */
 		cfm_call(&c, 1, table, 6, V(&s, R0 + 6));      /* GetSharedLibrary of a library of the table */
 		cfm_call(&c, 1, ppc, 6, V(&s, R0 + 7));        /* and for 'pwpc' */
+		cfm_call(&c, 1, iface, 6, V(&s, 19));          /* GetSharedLibrary of a library with import-table names */
+		cfm_call(&c, 5, iface_find, 4, V(&s, 20));     /* and FindSymbol of a name in it */
+		w16(&c, 0x23FC); w32(&c, 0x600D); w32(&c, V(&s, 21));   /* the program went on to its end */
 		finish(&c);
 	}
 	err = open_memstream(&msg, &msglen);
@@ -286,7 +295,12 @@ static void check_library(void)
 	CHECK("a descriptor over its vector runs it: (10 - 4) + (2 << 16)", rd_var(&s, RES) == 6u + (2u << 16));
 	CHECK("FindSymbol, then the closed ID: fragConnectionIDNotFound", (uint16_t)rd_var(&s, R0 + 5) == (uint16_t)CFM_FRAG_CONNECTION);
 	CHECK("CloseConnection of the library is noErr", rd_var(&s, R0 + 4) == 0);
-	CHECK("a library of the table connects for 'm68k'", rd_var(&s, R0 + 6) == 0 && rd_var(&s, TID) != 0);
+	CHECK("FindSymbol of a name the library does not export is cfragNoSymbolErr", (uint16_t)rd_var(&s, 17) == (uint16_t)CFM_FRAG_NO_SYMBOL);
+	CHECK("a library of the table that no stub could serve is fragLibNotFound, and the ID is not written (GUESS C94)",
+		(uint16_t)rd_var(&s, R0 + 6) == (uint16_t)CFM_FRAG_NO_LIBRARY && rd_var(&s, TID) == 0);
+	CHECK("a library with names in the import table connects, and FindSymbol of a name in it is cfragNoSymbolErr", rd_var(&s, 19) == 0
+		&& rd_var(&s, 18) != 0 && (uint16_t)rd_var(&s, 20) == (uint16_t)CFM_FRAG_NO_SYMBOL);
+	CHECK("the program went on past the failed calls", rd_var(&s, 21) == 0x600D);
 	CHECK("and is not found for 'pwpc': fragLibNotFound", (uint16_t)rd_var(&s, R0 + 7) == (uint16_t)CFM_FRAG_NO_LIBRARY);
 	data = rd_var(&s, ADDR) - FX68_V(FX68_GETA5);
 	CHECK("and so does geta5, which returns the A5 its vector names (MOVE.L (A1),A5 with A1 the vector + 4)", rd_var(&s, R0 + 3) == 0
@@ -454,12 +468,123 @@ static void check_foreign_thread(void)
 		printf("  the child's status 0x%x, it said: %s\n", (unsigned)status, text);
 }
 
+/* ---- the quit of a CODE application ---- */
+
+#define EXIT_TO_SHELL 0xA9F4
+#define QUIT_TERMS 12  /* variable: what the library's patched term routine counts */
+#define NOP 0x4E71
+static struct sc quit_sc;
+static int quit_fd;
+
+static void quit_report(void)
+{
+	char line[32];
+	int n = snprintf(line, sizeof line, "T=%u\n", rd_var(&quit_sc, QUIT_TERMS));
+
+	if (write(quit_fd, line, (size_t)n) < 0)
+		_exit(99);
+}
+
+/* In a child: a CODE application opens a library with GetMemFragment (its term routine replaced by one that adds 1 to a variable) and quits by
+   ending: 0 its entry point returns, 1 ExitToShell, 2 a jump to 0 (a crash). The child reports the count when the process ends, however it ends. */
+static void quit_child(int fd, unsigned ending)
+{
+	uint8_t file[FX68_MAX];
+	size_t len = fx68_build(file, sizeof file, FX68_APP | FX68_TERM), i;
+	const uint16_t term_old[6] = { 0x2A51, 0x2B7C, 0x7E57, 0xC0DE, 0x0008, 0x4E75 };
+	uint16_t term_new[6] = { 0x52B9, 0, 0, 0x4E75, NOP, NOP };
+	uint8_t *term_at = NULL;
+	struct code c;
+	FILE *err = fdopen(fd, "w");
+
+	alarm(20);
+	if (!setup(&quit_sc))
+		_exit(98);
+	term_new[1] = HI(V(&quit_sc, QUIT_TERMS));  /* the address is known only now */
+	term_new[2] = LO(V(&quit_sc, QUIT_TERMS));
+	for (i = 0; i + 12 <= len && term_at == NULL; i++) {
+		unsigned k;
+
+		for (k = 0; k < 6 && file[i + 2 * k] == (term_old[k] >> 8) && file[i + 2 * k + 1] == (term_old[k] & 0xFF); k++)
+			;
+		if (k == 6)
+			term_at = file + i;
+	}
+	if (term_at == NULL)
+		_exit(97);
+	for (i = 0; i < 6; i++) {
+		term_at[2 * i] = (uint8_t)(term_new[i] >> 8);
+		term_at[2 * i + 1] = (uint8_t)term_new[i];
+	}
+	memcpy(at(&quit_sc, CONT(&quit_sc), (uint32_t)len), file, len);
+	put_pstring(&quit_sc, NAME(&quit_sc), "AppFrag");
+	c = (struct code){ &quit_sc, APP(&quit_sc) };
+	{
+		const struct arg get[] = { { IMM, CONT(&quit_sc) }, { IMM, (uint32_t)len }, { IMM, NAME(&quit_sc) }, { IMM, CFM_LOAD_REFERENCE },
+			{ PTR, V(&quit_sc, CID) }, { PTR, V(&quit_sc, MAIN) }, { IMM, 0 } };
+
+		cfm_call(&c, 3, get, 7, V(&quit_sc, R0));
+	}
+	if (ending == 1) {
+		w16(&c, EXIT_TO_SHELL);
+	} else if (ending == 2) {
+		w16(&c, 0x4EF9);  /* JMP 0 */
+		w32(&c, 0);
+	} else {
+		finish(&c);
+	}
+	quit_fd = fd;
+	setvbuf(err, NULL, _IONBF, 0);
+	atexit(quit_report);
+	exit(run_at(&quit_sc, err));
+}
+
+/* the child's exit status, or -1; *terms is the library's term count it reported, 99 if it reported none */
+static int quit_by(unsigned ending, unsigned *terms)
+{
+	int fds[2], status = 0;
+	char text[128] = "";
+	ssize_t n, got = 0;
+	pid_t pid;
+
+	*terms = 99;
+	if (pipe(fds) != 0)
+		return -1;
+	fflush(stdout);
+	if ((pid = fork()) < 0)
+		return -1;
+	if (pid == 0) {
+		close(fds[0]);
+		quit_child(fds[1], ending);
+	}
+	close(fds[1]);
+	while ((n = read(fds[0], text + got, sizeof text - 1 - (size_t)got)) > 0)
+		got += n;
+	close(fds[0]);
+	waitpid(pid, &status, 0);
+	if (strstr(text, "T=") != NULL)
+		sscanf(strstr(text, "T="), "T=%u", terms);
+	return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+/* Every quit of a process releases its connections, each with its term (RT 1-36), CODE applications included; a crash releases nothing. Once each:
+   classic_cfm_destroy, which runs at the end of classic_run, runs no term, so a count of 1 also shows that nothing is released twice. */
+static void check_quit(void)
+{
+	unsigned terms;
+
+	CHECK("the entry point returns with a library open: its term ran once", quit_by(0, &terms) == 0 && terms == 1);
+	CHECK("ExitToShell from the entry point with a library open: its term ran once", quit_by(1, &terms) == 0 && terms == 1);
+	CHECK("a crash with a library open: no term ran", quit_by(2, &terms) == CLASSIC_EXIT_FAILURE && terms == 0);
+}
+
 int main(void)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);
 	check_library();
 	check_init_term();
 	check_foreign_thread();
-	printf("%d checks, %d failures\n", checks, failures);
+	check_quit();
+	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;
 }

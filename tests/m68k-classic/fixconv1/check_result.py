@@ -19,8 +19,8 @@ try:
     data = open(path, "rb").read()
 except OSError:
     data = b""
-if len(data) != 32:
-    bad.append("the result record is %d bytes, not 32 (the application did not reach its end)" % len(data))
+if len(data) != 36:
+    bad.append("the result record is %d bytes, not 36 (the application did not reach its end)" % len(data))
 else:
     magic = data[:4]
     if magic != b"FXC1":
@@ -29,7 +29,9 @@ else:
         bad.append("Fix2X(1.5) gave %s, not 3fffc000000000000000" % data[4:14].hex())
     if data[14:24] != bytes.fromhex("bfff8000000000000000"):
         bad.append("Fix2X(-1) gave %s, not bfff8000000000000000" % data[14:24].hex())
-    fix_back, frac_back = struct.unpack(">LL", data[24:32])
+    fix_back, frac_back, stack = struct.unpack(">LLL", data[24:36])
+    if stack != 4:
+        bad.append("Fix2X left the stack %d bytes lower than before the call, not 4 (it pops the number and leaves the result address)" % stack)
     if fix_back != 0x00018000:
         bad.append("X2Fix of 1.5 gave %08x, not 00018000" % fix_back)
     if frac_back != 0x20000000:

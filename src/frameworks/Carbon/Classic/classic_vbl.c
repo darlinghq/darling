@@ -6,8 +6,11 @@
 #include <pthread.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <time.h>
 
+#include "classic_callable.h"
 #include "classic_glue.h"
 #include "classic_toolbox.h"
 
@@ -35,15 +38,39 @@ static uint8_t *tb_guest(void *ctx, uint32_t address, uint32_t length)
 	return cg_host(e, address);
 }
 
+/* Whether the task is still queued: asked by call68k_irq once the routine may run, without the VBL lock (run_task let go of it) */
+static int still_queued(void *ctx)
+{
+	uint32_t task = *(const uint32_t *)ctx;
+	struct classic_tb_env env = { .ctx = (void *)vbl_env, .guest = tb_guest };
+	int queued;
+	const char *m;
+
+	pthread_mutex_lock(&lock);
+	m = classic_tb_vbl_queued(classic_tb_process(), &env, task, &queued);
+	pthread_mutex_unlock(&lock);
+	if (m != NULL) {
+		fprintf(stderr, "classic_vbl: %s\n", m);
+		abort();
+	}
+	return queued;
+}
+
 static int run_task(void *ctx, uint32_t task, uint32_t proc)
 {
-	const struct classic_glue_env *e = ctx;
+	const struct classic_glue_env *e = classic_callable_enter();  /* the run's end waits until this thread has left (classic_callable_end) */
 	uint32_t args[1] = { task }, result = 0;
 
-	if (e->call68k == NULL || proc == 0)
+	(void)ctx;
+	if (e == NULL)
 		return 0;
+	if (e->call68k_irq == NULL || proc == 0) {
+		classic_callable_leave();
+		return 0;
+	}
 	pthread_mutex_unlock(&lock);   /* the task may install or remove tasks itself */
-	e->call68k(e->call_ctx, proc, VBL_PROC_INFO, args, NULL, 0, &result);
+	e->call68k_irq(e->call_ctx, proc, VBL_PROC_INFO, args, NULL, 0, &result, still_queued, &task);
+	classic_callable_leave();
 	pthread_mutex_lock(&lock);
 	return 1;
 }
@@ -107,5 +134,18 @@ int16_t classic_VInstall(void *task)
 
 int16_t classic_VRemove(void *task)
 {
+	return queue_call(task, 0);
+}
+
+/* GUESS C108: the slot VBL queues are the one VBL queue, whatever the slot */
+int16_t classic_SlotVInstall(void *task, int16_t slot)
+{
+	(void)slot;
+	return queue_call(task, 1);
+}
+
+int16_t classic_SlotVRemove(void *task, int16_t slot)
+{
+	(void)slot;
 	return queue_call(task, 0);
 }

@@ -168,9 +168,15 @@ bool _HIWindowsStripAtPoint(CGPoint point, CGRect* strip);
 // Puts the image (as wide as the content) in the strip of the window
 void _HIWindowDrawStrip(WindowRef window, CGImageRef image);
 
+// The place of the program's screen in the window system when the screen is only a part of the host display (_HIClassicDisplaySetSize
+// in ClassicScreen.c), as an offset to add to a global place that goes to the window system and to take from one that comes from it
+// (the windows' frames, the menus' places); {0, 0} when the program's screen is the host display or a window of its own.
+CGPoint _HIClassicHostOffset(void);
 // The classic screen (ClassicScreen.c): one window of the window system that is the program's screen, into which the
 // Window Manager paints the desk, the menu bar and its windows. Whether it is on
 Boolean _HIClassicScreenOn(void);
+// The height GetMBarHeight() gives while the menu bar is shown, which it gives as 0 while the bar is hidden
+SInt16 _HIMenuBarPreferredHeight(void);
 // Paints the part of the screen (global coordinates) again: the desk, then the windows from the back to the front
 void _HIClassicScreenInvalidate(const Rect* global);
 // The window's port changed in the part (global coordinates, in its content): that part, and the windows in front of it

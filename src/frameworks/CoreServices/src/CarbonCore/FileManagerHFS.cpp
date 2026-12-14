@@ -1763,8 +1763,6 @@ OSErr PBSetForeignPrivsSync(HParmBlkPtr paramBlock) { return paramBlock ? (param
 OSErr PBHGetLogInInfoSync(HParmBlkPtr paramBlock) { return paramBlock ? (paramBlock->ioParam.ioResult = unimpErr) : (OSErr) paramErr; }
 OSErr PBShareSync(HParmBlkPtr paramBlock) { return paramBlock ? (paramBlock->ioParam.ioResult = unimpErr) : (OSErr) paramErr; }
 OSErr PBUnshareSync(HParmBlkPtr paramBlock) { return paramBlock ? (paramBlock->ioParam.ioResult = unimpErr) : (OSErr) paramErr; }
-OSErr PBHSetDirAccessSync(HParmBlkPtr paramBlock) { return paramBlock ? (paramBlock->ioParam.ioResult = unimpErr) : (OSErr) paramErr; }
-
 // The owner, the group and the access of a directory are those of its file system permissions
 OSErr PBHGetDirAccessSync(HParmBlkPtr paramBlock)
 {
@@ -1781,6 +1779,35 @@ OSErr PBHGetDirAccessSync(HParmBlkPtr paramBlock)
 		p->ioACOwnerID = (SInt32) st.st_uid;
 		p->ioACGroupID = (SInt32) st.st_gid;
 		p->ioACAccess = (SInt32) (st.st_mode & 0777);
+	}
+	return p->ioResult = err;
+}
+
+// Sets the access of a directory: the permission bits of the directory become ioACAccess & 0777, the
+// inverse of PBHGetDirAccessSync, so that a Get after a Set answers what was set. The owner and group IDs
+// are not applied (nothing is chown'ed). A directory that cannot be found gives the error the lookup gave.
+// Safety choice: the owner's read, write and search bits are always kept, so that a Set can never lock the
+// owner out of the directory.
+// QUIRK: the call answers noErr even when the directory's mode could not be changed (for instance a directory
+// that belongs to another user), so that a caller that sets the access of a directory it cannot chmod
+// carries on; the change is limited to what chmod allows. Not documented. Evidence: black-box observation
+// on macOS 10.14.4 i386 (tier 2), vd-upstream/mac-probes/rl1202-filemgr-probe.c, where Set on a local
+// directory changed its mode and answered noErr.
+// Test: tests/src/file_manager_hfs.c (hfs_quirk_set_dir_access)
+OSErr PBHSetDirAccessSync(HParmBlkPtr paramBlock)
+{
+	std::string path;
+	struct stat st;
+	if (!paramBlock)
+		return paramErr;
+	AccessParam* p = &paramBlock->accessParam;
+	OSErr err = hfsPath(p->ioVRefNum, p->ioDirID, p->ioNamePtr, path);
+	if (err == noErr && ::stat(path.c_str(), &st) != 0)
+		err = osErrFromErrno(errno);
+	if (err == noErr)
+	{
+		mode_t mode = (mode_t) (p->ioACAccess & 0777) | S_IRWXU;
+		(void) ::chmod(path.c_str(), mode);
 	}
 	return p->ioResult = err;
 }

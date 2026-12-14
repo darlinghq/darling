@@ -4,7 +4,8 @@
 """Checks the result of the classic Apple menu fixture (applemenu1): usage check_result.py WORK [first|id128].
 WORK has APPLE.m1 (see code1.s): the Apple menu as the program reads it back after AddResMenu(menu, 'DRVR'): two items, its "About"
 item and a separator (there are no desk accessories). APPLE.m2 is written after MenuSelect, and held.ppm is the picture of the screen's
-window (at scale 2) while the Apple menu was held down over a black window, held-file.ppm while the File menu (ID 2 or 128) was: each menu
+window (at scale 2) of the bar with no menu down (bar.ppm: the Apple menu's title shows Darling's own logo, the system font's character $14,
+not a missing-glyph box) and while the Apple menu was held down over a black window, held-file.ppm while the File menu (ID 2 or 128) was: each menu
 shows the program's items only, so below them the window stays black (no Services, Hide, Show All or Quit items of an application
 menu, which a Carbon application's menu of ID 128, or else its first menu, gets). Prints PASS or FAIL lines and exits 0 or 1."""
 import os
@@ -98,6 +99,44 @@ def check_menu(picture, name, left, right, items):
                    % (name, black, len(below), items))
 
 
+LOGO = ["....###....",
+        "...#####...",
+        ".#########.",
+        ".#.......#.",
+        ".#.#####.#.",
+        ".#.#####.#.",
+        ".#.#####.#.",
+        ".#.......#.",
+        ".#.......#.",
+        "###########",
+        "###.....###"]
+
+
+def check_title(picture):
+    """the Apple menu's title in the bar with no menu down: the 11 by 11 pixels of the logo (the system font's $14; PROVENANCE.md FONT-1)
+    at x 22, y 3 (the bar's first title, 21 pixels in from the left, the baseline at row 14), the pixels around it white"""
+    try:
+        w, h, rgb = read_ppm(os.path.join(work, picture))
+    except (OSError, ValueError) as e:
+        bad.append("no picture of the bar with no menu down: %s" % e)
+        return
+    scale = h // 342
+    if scale < 1 or w < 200 * scale:
+        bad.append("the picture %s is %dx%d, not the 512x342 screen at a scale" % (picture, w, h))
+        return
+    wrong = []
+    for y in range(2, 16):
+        for x in range(20, 35):
+            o = ((y * scale) * w + x * scale) * 3
+            ink = sum(rgb[o:o + 3]) < 384
+            want = 0 <= y - 3 < len(LOGO) and 0 <= x - 22 < 11 and LOGO[y - 3][x - 22] == "#"
+            if ink != want:
+                wrong.append((x, y))
+    if wrong:
+        bad.append("the Apple menu's title is not Darling's logo: %d of %d pixels differ, such as %s" % (len(wrong), 14 * 15, wrong[:6]))
+
+
+check_title("bar.ppm")
 # the Apple menu (ID 1) below its title at the left of the bar, and the File menu (ID 2 or 128) below its title
 check_menu("held.ppm", "Apple", 20, 90, "two items")
 check_menu("held-file.ppm", "File", 55, 120, "item")

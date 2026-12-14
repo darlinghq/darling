@@ -37,6 +37,7 @@ struct classic_mm_target {
 	uint32_t a1;
 	int cframe;
 	uint32_t proc_info;
+	int is_descriptor;  /* the pointer was a routine descriptor (its procInfo may be 0 too), not a classic 68k pointer */
 };
 
 /* Registers the data section of a prepared CFM-68K fragment: [data_start, data_start + length) with its A5. Zero (and nothing
@@ -67,25 +68,39 @@ struct classic_mm_args {
 };
 enum classic_mm_status classic_mm_collect_args(cfm_rd_read read, void *ctx, uint32_t sp, uint32_t proc_info, struct classic_mm_args *out);
 
-/* The three routines of Mixed Mode that a CFM-68K program imports by name from InterfaceLib (plan C6-6, GUESS C90 and C91). The two that the
-   book declares pascal take the Pascal frame (the callee pops its parameters, a function's result is left in the caller's result space);
-   CallUniversalProc is variadic C: the caller pops, the result is in D0. */
+/* The routines that a CFM-68K program imports by name and the classic engine serves itself: from InterfaceLib the three of Mixed Mode (plan C6-6,
+   GUESS C90 and C91) and NewGestalt (plan C5), from AppearanceLib the 30 of Appearance 1.0.1 (GUESS C109, C124, C125). The two
+   Mixed Mode ones that the book declares pascal take the Pascal frame (the callee pops its
+   parameters, a function's result is left in the caller's result space), as the two Appearance ones do; CallUniversalProc is variadic C: the caller
+   pops, the result is in D0. NewGestalt takes the C frame with a callee that pops: selector, then the selector function's UPP, as longs, the OSErr in D0. */
 enum classic_mm_import {
 	CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR,
 	CLASSIC_MM_DISPOSE_ROUTINE_DESCRIPTOR,
 	CLASSIC_MM_CALL_UNIVERSAL_PROC,
-	CLASSIC_MM_IMPORT_COUNT,
+	CLASSIC_MM_NEW_GESTALT,
+	CLASSIC_MM_APPEARANCE_FIRST,  /* the 30 AppearanceLib imports follow, in the order of the generated rows (by name) */
+	CLASSIC_MM_APPEARANCE_COUNT = 30,
+	CLASSIC_MM_IMPORT_COUNT = CLASSIC_MM_APPEARANCE_FIRST + CLASSIC_MM_APPEARANCE_COUNT,
 };
 
 const char *classic_mm_import_name(enum classic_mm_import which);
 
-/* Which import library and symbol name, or -1 when they are not one of the three */
+/* Which import the library and symbol name are, or -1 when they are not one of the table (enum classic_mm_import) */
 int classic_mm_import_find(const char *library, const char *symbol);
+
+/* Whether the library has a name in the import table (InterfaceLib, AppearanceLib), so that a symbol of it could be served */
+int classic_mm_import_has_library(const char *library);
+
+/* The same by the symbol alone, whatever its library: for a caller that has no library name (GUESS C109) */
+int classic_mm_import_find_symbol(const char *symbol);
 
 /* The parameters of a call of an import, read from the stack. sp is the address of the return address the call pushed.
    New and DisposeRoutineDescriptor: a holds their parameters (proc, procInfo, isa; the descriptor) in a.args with the Pascal frame's pop and
    result_at (New's 4-byte result space). CallUniversalProc: upp and proc_info are its own two parameters and a.args the routine's, which the
-   caller pushed as C longs whatever the routine's own convention is (narrow ones in the low bytes), narrowed to the sizes proc_info names. */
+   caller pushed as C longs whatever the routine's own convention is (narrow ones in the low bytes), narrowed to the sizes proc_info names.
+   NewGestalt: a.args holds the selector and the UPP, a.pop is 8. The Appearance ones: a.args the parameters of their Pascal frame (window,
+   brush, update), with the pop and result_at. Every import served by the Pascal default (New, Dispose and the Appearance ones) gets the
+   table's own proc_info. */
 struct classic_mm_import_call {
 	struct classic_mm_args a;
 	uint32_t upp, proc_info;
@@ -112,6 +127,12 @@ struct classic_mm_mem {
    it does any other, whatever proc is. A procInfo that does not decode, an ISA that is not 68k and a PowerPC routine are refused. */
 enum classic_mm_status classic_mm_new_descriptor(struct classic_mm_pool *pool, const struct classic_mm_mem *mem, uint32_t proc,
 	uint32_t proc_info, uint32_t isa, uint32_t *upp);
+
+/* Calls the Darling function of the AppearanceLib import `which` (CLASSIC_MM_APPEARANCE_FIRST or later) with the narrowed parameters of its frame
+   (struct classic_mm_args.args) and returns its result as the 32-bit value that goes in the result space. The wrapper is generated
+   (classic_appearance_imports.h, included here and nowhere else: it defines the thunk pools); the caller leaves the engine around the call. */
+struct classic_glue_env;
+uint32_t classic_mm_appearance_call(enum classic_mm_import which, const struct classic_glue_env *env, const uint32_t *args);
 
 /* One line for a refusal, to print before the run ends */
 const char *classic_mm_message(enum classic_mm_status status);

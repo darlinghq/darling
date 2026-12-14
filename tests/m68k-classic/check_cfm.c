@@ -9,6 +9,13 @@
 /* the generated table is a build product, which the pre-commit syntax check does not have: the build defines this */
 #ifdef CLASSIC_CFM_DRIFT
 #include "classic_traps.h"
+
+/* classic_mm.c's generated Appearance wrappers find Darling's functions here; this test serves none of them */
+void (*classic_glue_import(const char *name))(void)
+{
+	(void)name;
+	return NULL;
+}
 #endif
 
 #define MEM_SIZE 0x20000u
@@ -342,8 +349,9 @@ static void check_fragment(struct classic_cfm *c, uint32_t table_id)
 		const uint32_t b[4] = { table_id, SYM_AT, ADDR_AT, CLASS_AT };
 
 		why[0] = 0;
-		CHECK("FindSymbol of a table library ends the run naming it (no import stubs yet), and leaves the slot", serve(c, 5, b, 4, &pop, why)
-			== 0x10000 && strstr(why, "StdCLib") != NULL && strstr(why, "\"sub3\"") != NULL && classic_get16(mem + SP + 6 + 16) == RESULT_MARK);
+		classic_put32(mem + ADDR_AT, UNTOUCHED);
+		CHECK("FindSymbol of a table library is cfragNoSymbolErr, writes nothing and does not end the run (GUESS C94)", serve(c, 5, b, 4, &pop, why)
+			== CFM_FRAG_NO_SYMBOL && classic_get32(mem + ADDR_AT) == UNTOUCHED);
 	}
 
 	/* closing */
@@ -590,9 +598,10 @@ static void check_symbol_lists(struct classic_cfm *c, uint32_t table_id)
 		const uint32_t a[2] = { table_id, COUNT_AT }, b[5] = { table_id, 0, IND_NAME_AT, ADDR_AT, CLASS_AT };
 
 		classic_put16(mem + SP + 6 + 8, RESULT_MARK);
-		CHECK("CountSymbols of a table library ends the run naming it", serve(c, 6, a, 2, &pop, why) == 0x10000 && strstr(why, "StdCLib") != NULL
-			&& strstr(why, "CountSymbols") != NULL && classic_get16(mem + SP + 6 + 8) == RESULT_MARK);
-		CHECK("so does GetIndSymbol", serve(c, 7, b, 5, &pop, why) == 0x10000 && strstr(why, "StdCLib") != NULL && strstr(why, "GetIndSymbol") != NULL);
+		classic_put32(mem + COUNT_AT, UNTOUCHED);
+		CHECK("CountSymbols of a table library is noErr with 0, and does not end the run (GUESS C94)", serve(c, 6, a, 2, &pop, why)
+			== 0 && classic_get32(mem + COUNT_AT) == 0);
+		CHECK("GetIndSymbol of a table library is cfragNoSymbolErr", serve(c, 7, b, 5, &pop, why) == CFM_FRAG_NO_SYMBOL);
 	}
 	classic_put32(mem + CID_AT, id);
 	CHECK("the library is closed", close_conn(c, CID_AT) == 0);
@@ -838,7 +847,7 @@ int main(void)
 		printf("classic_cfm_init failed\n");
 		return 2;
 	}
-	put_pstring(NAME_AT, "StdCLib");
+	put_pstring(NAME_AT, "InterfaceLib");
 
 	classic_put32(mem + CID_AT, UNTOUCHED);
 	classic_put32(mem + MAIN_AT, UNTOUCHED);
@@ -860,6 +869,17 @@ int main(void)
 	id_private = cid();
 	CHECK("the two connections are the two IDs'", classic_cfm_connection(&c, id) != classic_cfm_connection(&c, id_private)
 		&& classic_cfm_connection(&c, id_find) == classic_cfm_connection(&c, id));
+
+	put_pstring(NAME_AT + 0x40, "StdCLib");
+	classic_put32(mem + CID_AT, UNTOUCHED);
+	memset(mem + ERR_AT, 0xEE, 8);
+	{
+		CHECK("a library of the table with no name in the import table is fragLibNotFound, errName holds its name, the ID is not written (GUESS C94)",
+			get_shared(&c, NAME_AT + 0x40, M68K, CFM_LOAD_REFERENCE, CID_AT, MAIN_AT, ERR_AT) == CFM_FRAG_NO_LIBRARY && mem[ERR_AT] == 7
+			&& memcmp(mem + ERR_AT + 1, "StdCLib", 7) == 0 && cid() == UNTOUCHED);
+		CHECK("and so does kFindCFrag of it afterwards", get_shared(&c, NAME_AT + 0x40, M68K, CFM_LOAD_FIND, CID_AT, 0, 0) == CFM_FRAG_NO_LIBRARY
+			&& cid() == UNTOUCHED);
+	}
 
 	put_pstring(NAME_AT + 0x40, "NoSuchLib");
 	classic_put32(mem + CID_AT, UNTOUCHED);

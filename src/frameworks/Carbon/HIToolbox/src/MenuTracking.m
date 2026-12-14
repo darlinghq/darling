@@ -178,6 +178,10 @@ static struct MenuWindow* createMenuWindow(CGRect frame, CGWindowLevel level)
 		return NULL;
 	win->connection = connection;
 	win->frame = frame;
+	// the window system's place of the menu: the program's global space may be a part of the host display
+	CGPoint hostOffset = _HIClassicHostOffset();
+
+	frame = CGRectOffset(frame, hostOffset.x, hostOffset.y);
 	win->width = (size_t) ceil(frame.size.width);
 	win->height = (size_t) ceil(frame.size.height);
 

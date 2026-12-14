@@ -238,28 +238,44 @@ void ActivatePalette(WindowRef srcWindow)
 	QDDeviceTableChanged(gd);
 }
 
-// Changes the color of an animated entry of the window's palette, and that of the screen.
-void AnimateEntry(WindowRef dstWindow, short dstEntry, const RGBColor *srcRGB)
+// Changes the color of an animated entry of the window's palette, and that of the screen's color table, without telling the
+// screen's users: true when the screen's table changed (and *device is its device).
+static Boolean animateEntryQuietly(WindowRef dstWindow, short dstEntry, const RGBColor *srcRGB, GDHandle *device)
 {
 	PaletteHandle p = GetPalette(dstWindow);
 	if (!p || !*p || !srcRGB || dstEntry < 0 || dstEntry >= (*p)->pmEntries || !((*p)->pmInfo[dstEntry].ciUsage & pmAnimated))
-		return;
+		return false;
 	(*p)->pmInfo[dstEntry].ciRGB = *srcRGB;
-	GDHandle gd;
-	CTabHandle table = screenTable(&gd);
-	if (table && dstEntry <= (*table)->ctSize && !_QDDeviceEntryMarked(gd, dstEntry, kQDEntryProtected)) {
+	CTabHandle table = screenTable(device);
+	if (table && dstEntry <= (*table)->ctSize && !_QDDeviceEntryMarked(*device, dstEntry, kQDEntryProtected)) {
 		(*table)->ctTable[dstEntry].rgb = *srcRGB;
-		QDDeviceTableChanged(gd);
+		return true;
 	}
+	return false;
 }
 
-// The colors srcIndex ... of the table go to the animated entries dstEntry ... (dstLength + 1 of them).
+// Changes the color of an animated entry of the window's palette, and that of the screen.
+void AnimateEntry(WindowRef dstWindow, short dstEntry, const RGBColor *srcRGB)
+{
+	GDHandle gd;
+	if (animateEntryQuietly(dstWindow, dstEntry, srcRGB, &gd))
+		QDDeviceTableChanged(gd);
+}
+
+// The colors srcIndex ... of the table go to the animated entries dstEntry ... (dstLength + 1 of them). The screen is told once
+// for all of them: what it does about a change of its table (the framebuffer's palette, every window shown again) is the same
+// work however many entries changed, and a program that fades the whole palette calls this many times a second.
 void AnimatePalette(WindowRef dstWindow, CTabHandle srcCTab, short srcIndex, short dstEntry, short dstLength)
 {
 	if (!srcCTab || !*srcCTab || dstLength < 0 || srcIndex < 0 || srcIndex + dstLength > (*srcCTab)->ctSize)
 		return;
+	GDHandle gd = NULL;
+	Boolean changed = false;
 	for (short i = 0; i <= dstLength; i++)
-		AnimateEntry(dstWindow, (short) (dstEntry + i), &(*srcCTab)->ctTable[srcIndex + i].rgb);
+		if (animateEntryQuietly(dstWindow, (short) (dstEntry + i), &(*srcCTab)->ctTable[srcIndex + i].rgb, &gd))
+			changed = true;
+	if (changed)
+		QDDeviceTableChanged(gd);
 }
 
 // The color table of the screen is put back to the standard one of its depth.

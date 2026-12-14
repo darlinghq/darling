@@ -20,18 +20,22 @@ static int adapter_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *add
 	return 1;
 }
 
-/* The libraries an import names are InterfaceLib's images, which the application's own process has no use for: m68k_stub stands for them, so
-   there is nothing to open, and a symbol that is not a bridged routine is not found */
+/* The libraries an import names are InterfaceLib's and AppearanceLib's images, which the application's own process has no use for: m68k_stub
+   stands for them, so there is nothing to open, and a symbol that is not a bridged routine is not found */
 static int adapter_open_library(void *ctx, const char *path)
 {
 	(void)ctx; (void)path;
 	return 1;
 }
 
+/* The names of the import table are found, so that the resolver goes on to m68k_stub, which gives each its stub; the address stays unused. The
+   path is an image path of the library group, not the library's name, so the name alone is looked up here; m68k_stub holds the library name and
+   refuses a symbol under the wrong one */
 static int adapter_lookup(void *ctx, const char *path, const char *name, uint32_t *address)
 {
-	(void)ctx; (void)path; (void)name; (void)address;
-	return 0;
+	(void)ctx; (void)path;
+	*address = 0;
+	return classic_mm_import_find_symbol(name) >= 0;
 }
 
 static int adapter_alloc_tvect(void *ctx, uint8_t **host, uint32_t *address)
@@ -50,7 +54,7 @@ static int adapter_alloc_tvect(void *ctx, uint8_t **host, uint32_t *address)
 	return 1;
 }
 
-/* The three Mixed Mode routines are served by the run loop through the image's import stubs; every other import has no stub yet */
+/* The routines of the import table are served by the run loop through the image's import stubs; every other import has no stub yet */
 static enum cfm_m68k_stub_status adapter_m68k_stub(void *ctx, const char *library, const char *symbol, uint32_t target,
 	const struct cfm_bridge_routine *routine, uint32_t *stub)
 {

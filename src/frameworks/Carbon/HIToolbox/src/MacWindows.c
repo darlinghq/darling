@@ -155,6 +155,10 @@ struct OpaqueWindowPtr
 	bool classic;            // made by NewWindow(): the program takes its events from the classic Event Manager
 	bool screen;             // a window of the classic screen (ClassicScreen.c): it has no window of the window system,
 	                         // the Window Manager paints it into the screen
+	bool clamped;            // the window system's window is smaller than the window's frame: only the part of the frame that the
+	                         // screens can show is there (hostFrame), the window keeps the size it was given
+	CGRect hostFrame;        // the frame of the window system's window, in the window system's space, while clamped
+	CGPoint hostShift;       // where hostFrame starts in the window's frame (the strip, if any, at its top), while clamped
 	short roundDiameter;     // a window of the classic screen made with rDocProc: the diameter of its corners (else 0)
 	HIClassicWindowDefProc defProc;   // the window definition function of the classic environment, NULL for none
 	SInt16 defVariation;     // the variation code it is called with (the low 4 bits of the window definition ID)
@@ -194,6 +198,76 @@ static OSStatus applyBounds(WindowRef window, const Rect* content, UInt32 flags)
 static CGSConnectionID connection(void)
 {
 	return CGSMainConnectionID();
+}
+
+#pragma mark The window system's window
+
+// The part of the window system's space that the screens of the program show: its active displays, in the space of the window
+// system (the program's own screen may be a part of the host display, see _HIClassicHostOffset).
+static CGRect screensBounds(void)
+{
+	CGDirectDisplayID displays[16];
+	uint32_t count = 0;
+	CGRect all = CGRectNull;
+
+	if (CGGetActiveDisplayList(16, displays, &count) != kCGErrorSuccess)
+		return CGRectNull;
+	for (uint32_t i = 0; i < count; i++)
+		all = CGRectUnion(all, CGDisplayBounds(displays[i]));
+
+	CGPoint offset = _HIClassicHostOffset();
+
+	return CGRectIsNull(all) ? all : CGRectOffset(all, offset.x, offset.y);
+}
+
+// The frame that the window system's window of a window gets for the frame the window has (both in the window system's space). The
+// Window Manager of the classic Mac OS gives a window no pixels of its own: its port is a view of the screen, so a window that is
+// larger than the screens (a program that makes one of 16000 by 16000 points to be sure to cover every screen) shows what the
+// screens can show of it, and the window system is not asked for a window it cannot place on a screen. The window keeps its size,
+// its port and its regions; only the window system's window is limited to the part of the frame that is on a screen. A frame that
+// is not on any screen keeps its place and is limited in size.
+static CGRect hostFrameOfFrame(CGRect frame, CGPoint* shift)
+{
+	CGRect limit = screensBounds();
+	CGRect shown = CGRectIntersection(frame, limit);
+
+	*shift = CGPointZero;
+	if (CGRectIsNull(limit))
+		return frame;
+	if (CGRectIsNull(shown))
+		shown = CGRectMake(frame.origin.x, frame.origin.y, MIN(frame.size.width, limit.size.width), MIN(frame.size.height, limit.size.height));
+	*shift = CGPointMake(shown.origin.x - frame.origin.x, shown.origin.y - frame.origin.y);
+	return shown;
+}
+
+// Remembers the frame of the window system's window of a window for the frame the window has, and gives it
+static CGRect setHostFrame(WindowRef window, CGRect frame)
+{
+	CGPoint shift;
+	CGRect host = hostFrameOfFrame(frame, &shift);
+
+	window->clamped = !CGSizeEqualToSize(host.size, frame.size);
+	window->hostFrame = host;
+	window->hostShift = window->clamped ? shift : CGPointZero;
+	return host;
+}
+
+// The part of a rectangle of the window's frame (its top left is the frame's origin, the strip is at the top) that the window system's
+// window shows, and the place in the window system's window where it goes. False when there is none.
+static bool clipToHostWindow(WindowRef window, CGRect* rect, CGPoint* place)
+{
+	if (window->clamped)
+	{
+		CGRect shown = CGRectMake(window->hostShift.x, window->hostShift.y, window->hostFrame.size.width, window->hostFrame.size.height);
+
+		*rect = CGRectIntersection(*rect, shown);
+		if (CGRectIsNull(*rect) || CGRectIsEmpty(*rect))
+			return false;
+		*place = CGPointMake(rect->origin.x - window->hostShift.x, rect->origin.y - window->hostShift.y);
+	}
+	else
+		*place = rect->origin;
+	return true;
 }
 
 #pragma mark Layers
@@ -778,8 +852,30 @@ static void cgsWindowEvent(CGSWindowEventKind kind, CGSWindowID wid, CGRect rect
 			break;
 		case kCGSWindowEventBounds:
 		{
-			Rect now = { (short) rect.origin.y + window->stripHeight, (short) rect.origin.x,
-				(short) (rect.origin.y + rect.size.height), (short) (rect.origin.x + rect.size.width) };
+			// the window system's frame is in its own space; the program's global space may be a part of it
+			CGPoint offset = _HIClassicHostOffset();
+
+			if (window->clamped)
+			{
+				if (CGRectEqualToRect(rect, window->hostFrame))
+					break;   // the frame that was asked for
+				if (CGSizeEqualToSize(rect.size, window->hostFrame.size))
+				{
+					// the window system moved the window: the window moves with it and keeps its size
+					Rect moved = window->content;
+
+					OffsetRect(&moved, (short) (rect.origin.x - window->hostFrame.origin.x), (short) (rect.origin.y - window->hostFrame.origin.y));
+					window->hostFrame = rect;
+					windowBoundsChanged(window, &moved, 0);
+					break;
+				}
+				// the window system sized the window: it is the size of the window now
+				window->clamped = false;
+				window->hostShift = CGPointZero;
+			}
+
+			Rect now = { (short) (rect.origin.y - offset.y) + window->stripHeight, (short) (rect.origin.x - offset.x),
+				(short) (rect.origin.y - offset.y + rect.size.height), (short) (rect.origin.x - offset.x + rect.size.width) };
 
 			windowBoundsChanged(window, &now, 0);
 			break;
@@ -792,17 +888,38 @@ static void cgsWindowEvent(CGSWindowEventKind kind, CGSWindowID wid, CGRect rect
 #ifndef __LP64__
 static CFStringRef kQDFlushName = CFSTR("com.darlinghq.QD.PortFlushed");
 extern void _QDPaletteWindowDisposed(WindowRef window);
+extern void _QDPortClearToWhite(CGrafPtr port);
+extern Boolean _QDScreenShownColors(short pixelSize, uint32_t* rgb);
 
 // The colors of a port's color table as the table of an indexed color space: three bytes an entry, in the order of the
 // pixel values (a device table is indexed by position, any other by the value field of its entries)
-static CGColorSpaceRef createIndexedSpace(CTabHandle table)
+static CGColorSpaceRef createIndexedSpace(CTabHandle table, short depth)
 {
+	unsigned char colors[256 * 3] = { 0 };
+	uint32_t shown[256];
+
+	// The pixels of a window are in the screen's memory on a Mac, and the screen shows them through its hardware palette, which a program
+	// can set apart from the device's table (the video driver's SetEntries): the window's pixels are shown with the screen's colors
+	if (_QDScreenShownColors(depth, shown))
+	{
+		for (size_t i = 0; i < (size_t) 1 << depth; i++)
+		{
+			colors[i * 3] = (shown[i] >> 16) & 0xFF;
+			colors[i * 3 + 1] = (shown[i] >> 8) & 0xFF;
+			colors[i * 3 + 2] = shown[i] & 0xFF;
+		}
+
+		CGColorSpaceRef base = CGColorSpaceCreateDeviceRGB();
+		CGColorSpaceRef space = base ? CGColorSpaceCreateIndexed(base, 255, colors) : NULL;
+
+		CGColorSpaceRelease(base);
+		return space;
+	}
 	if (!table || !*table)
 		return NULL;
 	size_t entries = (size_t) (*table)->ctSize + 1;
 	if (entries > 256)
 		return NULL;
-	unsigned char colors[256 * 3] = { 0 };
 	bool byPosition = ((*table)->ctFlags & 0x8000) != 0;
 
 	for (size_t i = 0; i < entries; i++)
@@ -827,7 +944,9 @@ static void releaseUnpacked(void* info, const void* data, size_t size)
 	free((void*) data);
 }
 
-static CGImageRef createImageOfPort(CGrafPtr port)
+// The image of a part of a port (in the port's coordinates), or of all of it for a NULL part. A port can be much larger than what is shown
+// of it (see hostFrameOfFrame), and only the pixels asked for are looked at.
+static CGImageRef createImageOfPort(CGrafPtr port, const Rect* part)
 {
 	PixMapHandle pixMap = _QDPortPixMap(port);
 	Rect bounds;
@@ -837,15 +956,29 @@ static CGImageRef createImageOfPort(CGrafPtr port)
 		return NULL;
 	GetPortBounds(port, &bounds);
 
-	size_t width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
+	Rect shown = bounds;
+
+	if (part)
+		SectRect(&bounds, part, &shown);
+	// a port that has the display's memory laid out for it has pixels for the part of its rectangle on the display
+	if (!SectRect(&shown, &(*pixMap)->bounds, &shown) || shown.right <= shown.left || shown.bottom <= shown.top)
+		return NULL;
+
+	size_t width = shown.right - shown.left, height = shown.bottom - shown.top;
 	size_t rowBytes = GetPixRowBytes(pixMap);
-	const void* pixels = _QDPortOriginPixels(port);
-	CGDataProviderRef provider = CGDataProviderCreateWithData(NULL, pixels, rowBytes * height, NULL);
 	short depth = (*pixMap)->pixelSize;
+	size_t firstColumn = (size_t) (shown.left - bounds.left);
+	// at 1, 2 and 4 bits the first pixel of a port that has the display's memory laid out for it can start inside a byte
+	ptrdiff_t shiftBits = ((ptrdiff_t) (bounds.left - (*pixMap)->bounds.left) * depth) % 8;
+	size_t skip = depth < 8 ? (size_t) (shiftBits < 0 ? shiftBits + 8 : shiftBits) / (size_t) depth : 0;
+	// the first pixel of the part; at 1, 2 and 4 bits the pixels of a row are packed, so the column is counted in bits below
+	const unsigned char* pixels = (const unsigned char*) _QDPortOriginPixels(port) + (size_t) (shown.top - bounds.top) * rowBytes +
+		(depth >= 8 ? firstColumn * (size_t) (depth / 8) : 0);
+	CGDataProviderRef provider = CGDataProviderCreateWithData(NULL, pixels, rowBytes * height, NULL);
 	// A port of 8 bits or fewer (1, 2, 4 and 8) is indexed: Quartz looks the colors up in the port's color table, which is the
 	// screen's own table at the display depth, so a change of the table shows when the port is flushed again
 	bool indexed = depth == 1 || depth == 2 || depth == 4 || depth == 8;
-	CGColorSpaceRef space = indexed ? createIndexedSpace((*pixMap)->pmTable) : CGColorSpaceCreateDeviceRGB();
+	CGColorSpaceRef space = indexed ? createIndexedSpace((*pixMap)->pmTable, depth) : CGColorSpaceCreateDeviceRGB();
 
 	if (provider && space)
 	{
@@ -869,7 +1002,7 @@ static CGImageRef createImageOfPort(CGrafPtr port)
 				for (size_t y = 0; y < height; y++)
 					for (size_t x = 0; x < width; x++)
 					{
-						size_t bit = x * (size_t) depth;
+						size_t bit = (x + firstColumn + skip) * (size_t) depth;
 						unsigned byte = src[y * rowBytes + bit / 8];
 
 						unpacked[y * width + x] = (byte >> (8 - depth - bit % 8)) & mask;
@@ -946,31 +1079,51 @@ static void portFlushed(CFNotificationCenterRef center, void* observer, CFNotifi
 		return;
 	}
 
-	CGImageRef image = createImageOfPort((CGrafPtr) object);
+	// The part of the port that changed (in the port's coordinates), or all of it
+	Rect part = { 0, 0, 0, 0 };
+	bool whole = true;
 
-	if (!image)
-		return;
-
-	CGPoint origin = CGPointZero;
 	if (userInfo)
 	{
 		short edges[4] = { 0 };
 		CFStringRef keys[4] = { CFSTR("top"), CFSTR("left"), CFSTR("bottom"), CFSTR("right") };
+		int found = 0;
 
 		for (int i = 0; i < 4; i++)
 		{
 			CFNumberRef number = CFDictionaryGetValue(userInfo, keys[i]);
-			if (number)
-				CFNumberGetValue(number, kCFNumberShortType, &edges[i]);
+
+			if (number && CFNumberGetValue(number, kCFNumberShortType, &edges[i]))
+				found++;
 		}
-		CGImageRef part = CGImageCreateWithImageInRect(image, CGRectMake(edges[1], edges[0], edges[3] - edges[1], edges[2] - edges[0]));
-		CGImageRelease(image);
-		image = part;
-		origin = CGPointMake(edges[1], edges[0]);
+		// a notification without the edges names the port as a whole, as it did before this one carried a part
+		if (found)
+		{
+			part = (Rect) { edges[0], edges[1], edges[2], edges[3] };
+			whole = false;
+		}
 	}
+
+	// The changed part is in the port's coordinates, whose origin a program can move (SetOrigin): the window's frame starts at the top left of
+	// the port's rectangle. The window system's window shows only the part of the frame that is on a screen.
+	Rect portRect;
+
+	GetPortBounds((CGrafPtr) object, &portRect);
+
+	CGRect area = whole ? CGRectMake(0, window->stripHeight, portRect.right - portRect.left, portRect.bottom - portRect.top) :
+		CGRectMake(part.left - portRect.left, part.top - portRect.top + window->stripHeight, part.right - part.left, part.bottom - part.top);
+	CGPoint origin;
+
+	area = CGRectIntersection(area, CGRectMake(0, window->stripHeight, portRect.right - portRect.left, portRect.bottom - portRect.top));
+	if (CGRectIsNull(area) || !clipToHostWindow(window, &area, &origin))
+		return;
+	part = (Rect) { (short) (area.origin.y - window->stripHeight + portRect.top), (short) (area.origin.x + portRect.left),
+		(short) (area.origin.y - window->stripHeight + portRect.top + area.size.height), (short) (area.origin.x + portRect.left + area.size.width) };
+
+	CGImageRef image = createImageOfPort((CGrafPtr) object, &part);
+
 	if (image)
 	{
-		origin.y += window->stripHeight;
 		_CGSWindowDrawImage(connection(), window->cgsWindow, image, origin);
 		CGImageRelease(image);
 	}
@@ -1255,15 +1408,21 @@ OSStatus CreateNewWindow(WindowClass cls, WindowAttributes attr, const Rect* rec
 	// black-box observation on macOS 26.7.3 x86_64 (tier 2, probe-windows64.c); Mojave not observed (the window
 	// system was not available to it). The window system gets at least one pixel.
 	// Test: test_quirk_empty_window_rect in tests/src/carbon_windows.c
-	CGRect frame = CGRectMake(rect->left, rect->top, MAX(1, rect->right - rect->left), MAX(1, rect->bottom - rect->top));
+	CGPoint hostOffset = _HIClassicHostOffset();
+	CGRect frame = CGRectMake(rect->left + hostOffset.x, rect->top + hostOffset.y, MAX(1, rect->right - rect->left),
+		MAX(1, rect->bottom - rect->top));
 	CGSRegionRef region = NULL;
 	CGSWindowID wid = 0;
 	// A window of the classic screen has no window of the window system: the Window Manager paints it into the screen
 	bool onScreen = _HIClassicScreenOn();
 
+	CGRect hostFrame = frame;
+	CGPoint hostShift = CGPointZero;
+
 	if (!onScreen)
 	{
-		if (CGSNewRegionWithRect(&frame, &region) != kCGErrorSuccess)
+		hostFrame = hostFrameOfFrame(frame, &hostShift);
+		if (CGSNewRegionWithRect(&hostFrame, &region) != kCGErrorSuccess)
 			return memFullErr;
 		CGError error = CGSNewWindow(connection(), 0, 0, 0, region, &wid);
 		CGSRegionRelease(region);
@@ -1281,6 +1440,9 @@ OSStatus CreateNewWindow(WindowClass cls, WindowAttributes attr, const Rect* rec
 	}
 	window->magic = kWindowMagic;
 	window->screen = onScreen;
+	window->hostFrame = hostFrame;
+	window->clamped = !onScreen && !CGSizeEqualToSize(hostFrame.size, frame.size);
+	window->hostShift = window->clamped ? hostShift : CGPointZero;
 	atomic_init(&window->retainCount, 1);
 	window->cgsWindow = wid;
 	window->windowClass = cls;
@@ -1314,14 +1476,14 @@ OSStatus CreateNewWindow(WindowClass cls, WindowAttributes attr, const Rect* rec
 	{
 		PixMapHandle pixMap = _QDPortPixMap(window->port);
 
+		// The place first: the pixels of a window are the part of it that is on the screen (see the QD ports)
+		QDPortSetGlobalOrigin(window->port, rect->left, rect->top);
 		if (cls != kOverlayWindowClass && pixMap)
 		{
 			// White: all bits set in the direct depths; at 8 bits the first entry of the table, which is white in the
 			// standard one (an indexed port cannot be transparent, so an overlay window is white too)
-			// white: index 0 of the standard table at 8 bits and fewer, all ones in the direct depths
-			memset(_QDPortOriginPixels(window->port), GetPixDepth(pixMap) <= 8 ? 0 : 0xFF, GetPixRowBytes(pixMap) * portHeight);
+			_QDPortClearToWhite(window->port);
 		}
-		QDPortSetGlobalOrigin(window->port, rect->left, rect->top);
 		observePorts();
 	}
 #endif
@@ -1725,8 +1887,10 @@ void ShowWindow(WindowRef window)
 	_HIMenuStripsChanged();
 	sendWindowEvent(window, kEventWindowShown);
 
-	// With no active window the window that appears is it
-	if (!g_activeWindow)
+	// A window that is shown in front of the others is highlighted and activated, and the one that was active is deactivated
+	// (Window Manager Reference, ShowWindow: the frontmost window that becomes visible is activated, one that is not frontmost
+	// is not). With no active window the window that appears is it.
+	if (!g_activeWindow || frontActivatable() == window)
 		activateWindow(window);
 }
 
@@ -2999,11 +3163,13 @@ static OSStatus applyBounds(WindowRef window, const Rect* content, UInt32 flags)
 	}
 
 	// The window system's window holds the strip above the content
-	CGRect frame = CGRectMake(content->left, content->top - window->stripHeight, content->right - content->left,
-		content->bottom - content->top + window->stripHeight);
+	CGPoint hostOffset = _HIClassicHostOffset();
+	CGRect frame = CGRectMake(content->left + hostOffset.x, content->top - window->stripHeight + hostOffset.y,
+		content->right - content->left, content->bottom - content->top + window->stripHeight);
 	CGSRegionRef region = NULL;
+	CGRect asked = setHostFrame(window, frame);
 
-	if (CGSNewRegionWithRect(&frame, &region) != kCGErrorSuccess)
+	if (CGSNewRegionWithRect(&asked, &region) != kCGErrorSuccess)
 		return memFullErr;
 	CGError error = CGSSetWindowShape(connection(), window->cgsWindow, 0, 0, region);
 	CGSRegionRelease(region);
@@ -3018,14 +3184,26 @@ static OSStatus applyBounds(WindowRef window, const Rect* content, UInt32 flags)
 
 		if (CGSGetWindowBounds(connection(), window->cgsWindow, &realized) == kCGErrorSuccess)
 		{
-			frame = CGRectMake(realized.origin.x, realized.origin.y, frame.size.width, frame.size.height);
-			if (CGSNewRegionWithRect(&frame, &region) == kCGErrorSuccess)
+			CGRect place = CGRectMake(realized.origin.x, realized.origin.y, asked.size.width, asked.size.height);
+
+			if (CGSNewRegionWithRect(&place, &region) == kCGErrorSuccess)
 			{
 				CGSSetWindowShape(connection(), window->cgsWindow, 0, 0, region);
 				CGSRegionRelease(region);
 			}
-			now = (Rect) { (short) frame.origin.y + window->stripHeight, (short) frame.origin.x,
-				(short) (frame.origin.y + frame.size.height), (short) (frame.origin.x + frame.size.width) };
+			if (window->clamped)
+			{
+				// the window keeps its size; the place the window system gave moves the window as far as it moved the frame
+				now = *content;
+				OffsetRect(&now, (short) (place.origin.x - asked.origin.x), (short) (place.origin.y - asked.origin.y));
+				window->hostFrame = place;
+			}
+			else
+			{
+				window->hostFrame = place;
+				now = (Rect) { (short) (place.origin.y - hostOffset.y) + window->stripHeight, (short) (place.origin.x - hostOffset.x),
+					(short) (place.origin.y - hostOffset.y + place.size.height), (short) (place.origin.x - hostOffset.x + place.size.width) };
+			}
 		}
 	}
 
@@ -3313,13 +3491,16 @@ void _HIWindowEndDrawing(WindowRef window, CGContextRef context, CGRect drawn)
 		{
 			CGRect part = CGRectIntersection(CGRectIntegral(drawn), CGRectMake(0, 0, window->backingWidth, window->backingHeight));
 
-			if (!CGRectIsNull(part))
+			CGRect inFrame = CGRectOffset(part, 0, window->stripHeight);
+			CGPoint place;
+
+			if (!CGRectIsNull(part) && clipToHostWindow(window, &inFrame, &place))
 			{
-				CGImageRef piece = CGImageCreateWithImageInRect(image, part);
+				CGImageRef piece = CGImageCreateWithImageInRect(image, CGRectOffset(inFrame, 0, -window->stripHeight));
 
 				if (piece)
 				{
-					_CGSWindowDrawImage(connection(), window->cgsWindow, piece, CGPointMake(part.origin.x, part.origin.y + window->stripHeight));
+					_CGSWindowDrawImage(connection(), window->cgsWindow, piece, place);
 					CGImageRelease(piece);
 				}
 			}
@@ -3448,6 +3629,11 @@ OSStatus SetThemeWindowBackground(WindowRef window, ThemeBrush brush, Boolean up
 {
 	if (!IsValidWindowPtr(window))
 		return errInvalidWindowPtr;
+	// paramErr (brush 0) and kHIThemeNoBrushErr (unknown brush) are both the Appearance Manager's bad brush
+	CGColorRef color = NULL;
+	if (HIThemeBrushCreateCGColor(brush, &color) != noErr)
+		return themeInvalidBrushErr;
+	CGColorRelease(color);
 	_HIWindowSetBackgroundBrush(window, brush);
 	if (update)
 		_HIWindowInvalidateRect(window, CGRectMake(0, 0, contentSize(window).width, contentSize(window).height));
@@ -4006,7 +4192,25 @@ bool _HIWindowsStripAtPoint(CGPoint point, CGRect* strip)
 void _HIWindowDrawStrip(WindowRef window, CGImageRef image)
 {
 	if (IsValidWindowPtr(window) && window->stripHeight && window->visible)
-		_CGSWindowDrawImage(connection(), window->cgsWindow, image, CGPointZero);
+	{
+		CGRect strip = CGRectMake(0, 0, CGImageGetWidth(image), CGImageGetHeight(image));
+		CGPoint place;
+
+		if (!clipToHostWindow(window, &strip, &place))
+			return;
+		if (!CGRectEqualToRect(strip, CGRectMake(0, 0, CGImageGetWidth(image), CGImageGetHeight(image))))
+		{
+			CGImageRef piece = CGImageCreateWithImageInRect(image, strip);
+
+			if (piece)
+			{
+				_CGSWindowDrawImage(connection(), window->cgsWindow, piece, place);
+				CGImageRelease(piece);
+			}
+			return;
+		}
+		_CGSWindowDrawImage(connection(), window->cgsWindow, image, place);
+	}
 }
 
 #pragma mark Other
@@ -5356,6 +5560,67 @@ void _HIWindowCalcVis(WindowRef window)
 	SetPortVisibleRegion(window->port, vis);
 	DisposeRgn(vis);
 }
+
+// What of a window of the window system is shown: its content less the structure of every window in front of it (windows of the window
+// system are stacked by it in the order of this list). QuickDraw asks for it to decide which window a pixel that the program wrote into
+// the screen's memory belongs to (_QDSetPortShownRegionProc). In the port's coordinates, the top left of the content at (0, 0); a new
+// region, which the caller disposes of; empty for a window that is not shown, NULL for a port that is not a window's.
+#ifndef __LP64__
+extern void _QDSetPortShownRegionProc(RgnHandle (*proc)(CGrafPtr port));
+
+static RgnHandle windowShownRegion(CGrafPtr port)
+{
+	RgnHandle shown = NewRgn(), one = NewRgn();
+
+	if (!shown || !one)
+	{
+		if (shown)
+			DisposeRgn(shown);
+		if (one)
+			DisposeRgn(one);
+		return NULL;
+	}
+	Boolean found = false;
+
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)
+	{
+		if (w->port != port)
+			continue;
+		found = true;
+		if (w->visible && !w->collapsed && !w->appHidden)
+		{
+			RectRgn(shown, &w->content);
+			// from the front, down to the window
+			for (struct OpaqueWindowPtr* in_front = g_windows; in_front && in_front != w; in_front = in_front->next)
+			{
+				if (in_front->screen || !in_front->visible || in_front->collapsed || in_front->appHidden)
+					continue;
+
+				Rect structure = structureOf(in_front);
+
+				RectRgn(one, &structure);
+				DiffRgn(shown, one, shown);
+			}
+			OffsetRgn(shown, (short) -w->content.left, (short) -w->content.top);
+		}
+		break;
+	}
+	pthread_mutex_unlock(&g_lock);
+	DisposeRgn(one);
+	if (!found)
+	{
+		DisposeRgn(shown);
+		return NULL;
+	}
+	return shown;
+}
+
+__attribute__((constructor)) static void registerShownRegion(void)
+{
+	_QDSetPortShownRegionProc(windowShownRegion);
+}
+#endif
 
 // CalcVisBehind: CalcVis for the window and every window behind it (clobbered, the part of the desktop that changed, in global
 // coordinates, only says which of them can have changed)

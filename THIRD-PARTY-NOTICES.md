@@ -217,3 +217,18 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
   (MIT). Darling uses the system fmt package. The Dynarmic repository pins
   the bundled versions of the other dependencies, and each
   dependency carries its own license and copyright notices.
+
+## unar, lsar and XADMaster, `src/external/unar` (submodule)
+
+- Source: <https://github.com/MacPaw/unar> (XADMaster and UniversalDetector, `darlinghq/darling-unar` is a
+  fork with a CMake build for Darling). Copyright MacPaw Inc. and Dag Agren.
+- Licence: GNU LGPL version 2.1 or later, compatible with the GPL 3. The parts it bundles that carry licences
+  of their own, all of them built: libxad (LGPL 2.1 or later); Brian Gladman's AES code (BSD-style); Alexander
+  Peslyak's MD5 (public domain); Aaron D. Gifford's SHA-2 and HMAC (BSD 3-clause); Igor Pavlov's LZMA decoder
+  (public domain); WavPack (BSD, Conifer Software and David Bryant); the PMArc -pm1- handle (ISC, Simon Howard);
+  the Mozilla character set detector inside UniversalDetector (MPL 1.1, GPL 2 or later, or LGPL 2.1 or later).
+- Not built, for lack of a licence statement: `XADMaster/Crypto/des.c` (replaced by a small adapter on
+  CommonCrypto's DES) and `XADMaster/StuffItXEnglishDictionary.c` (the dictionary of the StuffIt X "English"
+  method, which therefore fails with an error). `src/external/unar/DARLING-NOTES.md` lists all of this.
+- Use: `/usr/bin/unar` and `/usr/bin/lsar` in the prefix, and `XADMaster.framework` as a private framework.
+

@@ -256,6 +256,12 @@ static int16_t get_shared_library(struct classic_cfm *c, const struct classic_gl
 	if (cidp == NULL || !pascal_name(library, CFM_NAME_MAX, name))
 		return CFM_FRAG_PARAM;
 	result = cfm_get_shared_library(&c->fragments, name, a[1], a[2], &connection);
+	if (result == CFM_FRAG_OK && connection->fragment == NULL && !classic_mm_import_has_library(connection->library)) {
+		/* GUESS C94: nothing of this library can be served to 68k code, so it is absent; the use the call took is given back */
+		if (a[2] != CFM_LOAD_FIND)
+			cfm_close_connection(&c->fragments, connection);
+		result = CFM_FRAG_NO_LIBRARY;
+	}
 	if (result == CFM_FRAG_OK) {
 		if ((id = id_or_release(c, connection, a[2])) == 0)
 			return CFM_FRAG_NO_MEMORY;
@@ -334,16 +340,8 @@ static int16_t close_connection(struct classic_cfm *c, const struct classic_glue
 	return result;
 }
 
-/* A connection to a library of the table is connected but not searched or listed (GUESS C94): the sentence that ends the run, naming the routine,
-   the symbol it was asked for (NULL when it has none) and the library */
-static void unserved_table_library(const struct cfm_connection *connection, const char *routine, const char *symbol, char *why, size_t cap)
-{
-	snprintf(why, cap, "%s%s%s%s of the library %s: the classic image has no import stubs for its symbols yet", routine, symbol ? " \"" : "",
-		symbol ? symbol : "", symbol ? "\"" : "", connection->library);
-}
-
-/* FindSymbol(connID, name, *address, *class); 0 for a call that is not served, with why */
-static int find_symbol(struct classic_cfm *c, const struct classic_glue_env *env, const uint32_t a[], int16_t *result, char *why, size_t cap)
+/* FindSymbol(connID, name, *address, *class) */
+static void find_symbol(struct classic_cfm *c, const struct classic_glue_env *env, const uint32_t a[], int16_t *result)
 {
 	const uint8_t *symbol = cg_ptr(env, a[1]);
 	uint8_t *addressp = cg_ptr(env, a[2]), *classp = cg_ptr(env, a[3]);
@@ -356,20 +354,18 @@ static int find_symbol(struct classic_cfm *c, const struct classic_glue_env *env
 		*result = CFM_FRAG_PARAM;
 	else if (connection == NULL)
 		*result = CFM_FRAG_CONNECTION;
-	else if (connection->fragment == NULL) {
-		unserved_table_library(connection, "FindSymbol", name, why, cap);
-		return 0;
-	} else if ((*result = cfm_find_symbol(&c->fragments, connection, name, &address, &symbol_class)) == CFM_FRAG_OK) {
+	else if (connection->fragment == NULL)
+		*result = CFM_FRAG_NO_SYMBOL;   /* a table library lists and serves nothing (GUESS C94) */
+	else if ((*result = cfm_find_symbol(&c->fragments, connection, name, &address, &symbol_class)) == CFM_FRAG_OK) {
 		if (addressp != NULL)
 			classic_put32(addressp, address);
 		if (classp != NULL)
 			*classp = symbol_class;
 	}
-	return 1;
 }
 
-/* CountSymbols(connID, *count); 0 for a call that is not served, with why */
-static int count_symbols(struct classic_cfm *c, const struct classic_glue_env *env, const uint32_t a[], int16_t *result, char *why, size_t cap)
+/* CountSymbols(connID, *count) */
+static void count_symbols(struct classic_cfm *c, const struct classic_glue_env *env, const uint32_t a[], int16_t *result)
 {
 	uint8_t *countp = cg_ptr(env, a[1]);
 	struct cfm_connection *connection = classic_cfm_connection(c, a[0]);
@@ -380,15 +376,14 @@ static int count_symbols(struct classic_cfm *c, const struct classic_glue_env *e
 	else if (connection == NULL)
 		*result = CFM_FRAG_CONNECTION;
 	else if (connection->fragment == NULL) {
-		unserved_table_library(connection, "CountSymbols", NULL, why, cap);
-		return 0;
+		classic_put32(countp, 0);   /* a table library lists nothing (GUESS C94) */
+		*result = CFM_FRAG_OK;
 	} else if ((*result = cfm_count_symbols(&c->fragments, connection, &count)) == CFM_FRAG_OK)
 		classic_put32(countp, count);
-	return 1;
 }
 
 /* GetIndSymbol(connID, index, *name, *address, *class): the index runs from 0 (GUESS C97); the name is a Pascal string of at most 255 bytes */
-static int get_ind_symbol(struct classic_cfm *c, const struct classic_glue_env *env, const uint32_t a[], int16_t *result, char *why, size_t cap)
+static void get_ind_symbol(struct classic_cfm *c, const struct classic_glue_env *env, const uint32_t a[], int16_t *result)
 {
 	uint8_t *namep = cg_ptr(env, a[2]), *addressp = cg_ptr(env, a[3]), *classp = cg_ptr(env, a[4]);
 	struct cfm_connection *connection = classic_cfm_connection(c, a[0]);
@@ -398,10 +393,9 @@ static int get_ind_symbol(struct classic_cfm *c, const struct classic_glue_env *
 
 	if (connection == NULL)
 		*result = CFM_FRAG_CONNECTION;
-	else if (connection->fragment == NULL) {
-		unserved_table_library(connection, "GetIndSymbol", NULL, why, cap);
-		return 0;
-	} else if ((*result = cfm_get_ind_symbol(&c->fragments, connection, a[1], name, &address, &symbol_class)) == CFM_FRAG_OK) {
+	else if (connection->fragment == NULL)
+		*result = CFM_FRAG_NO_SYMBOL;   /* a table library has no symbol at any index (GUESS C94) */
+	else if ((*result = cfm_get_ind_symbol(&c->fragments, connection, a[1], name, &address, &symbol_class)) == CFM_FRAG_OK) {
 		if (namep != NULL) {
 			namep[0] = (uint8_t)strlen(name);
 			memcpy(namep + 1, name, namep[0]);
@@ -411,7 +405,6 @@ static int get_ind_symbol(struct classic_cfm *c, const struct classic_glue_env *
 		if (classp != NULL)
 			*classp = symbol_class;
 	}
-	return 1;
 }
 
 /* The parameters that are pointers, by selector (bit i is parameter i in the order the call lists them): cg_ptr passes -1 through as a value under a
@@ -456,9 +449,12 @@ int classic_cfm_serve(struct classic_cfm *c, const struct classic_glue_env *env,
 		result = get_mem_fragment(c, env, a);
 	else if (selector == 4)
 		result = close_connection(c, env, a);
-	else if (selector == 5 ? !find_symbol(c, env, a, &result, why, cap) : selector == 6 ? !count_symbols(c, env, a, &result, why, cap)
-		: !get_ind_symbol(c, env, a, &result, why, cap))
-		return 0;
+	else if (selector == 5)
+		find_symbol(c, env, a, &result);
+	else if (selector == 6)
+		count_symbols(c, env, a, &result);
+	else
+		get_ind_symbol(c, env, a, &result);
 	classic_put16(cg_host(env, sp + 6 + 4 * n), (uint16_t)result);
 	*pop = 2 + 4 * n;
 	return 1;

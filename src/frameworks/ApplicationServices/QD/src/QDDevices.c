@@ -705,7 +705,11 @@ OSErr _QDVideoSetEntries(short refNum, short start, short count, const ColorSpec
 		showHardwarePalette(d);
 		err = noErr;
 	}
+	Boolean isMain = d == gScreens;
 	pthread_mutex_unlock(&gLock);
+	// the windows show the pixels of their ports through the hardware palette too (_QDScreenShownColors)
+	if (err == noErr && isMain)
+		QDWindowPortsFlush();
 	return err;
 }
 
@@ -733,6 +737,30 @@ OSErr _QDVideoGetEntries(short refNum, short start, short count, ColorSpec *tabl
 	}
 	pthread_mutex_unlock(&gLock);
 	return noErr;
+}
+
+// The colors that the main screen shows for the pixel values of its depth, for the Window Manager to show the pixels of a window port
+// that is on the screen: the hardware palette through the gamma ramp, which is what the CLUT of a Mac shows for every pixel in the
+// screen's memory, windows included, and which differs from the device's table once a program set it through the video driver.
+// False when the screen is not at that depth or has no hardware palette (a program of the SDKs that get a screen of the display's
+// depth only); the caller then uses the table of the pixel map. rgb has room for 256 entries, 0x00RRGGBB.
+Boolean _QDScreenShownColors(short pixelSize, uint32_t *rgb)
+{
+	Boolean shown = false;
+	pthread_mutex_lock(&gLock);
+	struct QDDevice *d = gScreens;
+	if (d && d->pixMap.pixelSize == pixelSize && paletteDepth(pixelSize) && d->hwPaletteSet) {
+		for (unsigned i = 0; i < (1u << pixelSize); i++) {
+			uint32_t c = d->hwPalette[i];
+			if (d->gammaSet)
+				c = ((uint32_t) d->gamma[0][(c >> 16) & 0xFF] << 16) | ((uint32_t) d->gamma[1][(c >> 8) & 0xFF] << 8) |
+					(uint32_t) d->gamma[2][c & 0xFF];
+			rgb[i] = c;
+		}
+		shown = true;
+	}
+	pthread_mutex_unlock(&gLock);
+	return shown;
 }
 
 // The depth (bits per pixel) and base address of the screen.
@@ -772,7 +800,10 @@ OSErr _QDVideoSetGamma(short refNum, const unsigned char *ramp)
 		d->gammaSet = false;
 	}
 	showHardwarePalette(d);
+	Boolean isMain = d == gScreens;
 	pthread_mutex_unlock(&gLock);
+	if (isMain)
+		QDWindowPortsFlush();
 	return noErr;
 }
 

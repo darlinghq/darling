@@ -8,7 +8,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../LaunchCFMApp/cfm_initblock.h"
 #include "../LaunchCFMApp/cfm_resfork.h"
+#include "classic_cfm68k.h"
 #include "classic_cfm68k_load.h"
 #include "classic_gestalt.h"
 #include "classic_internal.h"
@@ -22,6 +24,7 @@
 #include "classic_qd_carbon.h"
 #include "classic_windows.h"
 #include "classic_controls.h"
+#include "classic_callable.h"
 #endif
 
 #define NAME_MAX_BYTES 31  /* CurApName is a Str31 */
@@ -279,6 +282,7 @@ static void app_name(const char *path, char out[NAME_MAX_BYTES + 1], struct laun
 
 void classic_launch_free(struct classic_launch *l)
 {
+	classic_gestalt_reset();  /* the selector functions it registered run on its engine */
 #ifdef CLASSIC_RUN_LOOP
 	classic_grafport_free(&l->qd);
 	classic_grafport_install(NULL);
@@ -297,6 +301,23 @@ void classic_launch_free(struct classic_launch *l)
 	if (l->opened_res_ref > 0)
 		classic_carbon_host_close_res_file(&l->carbon, l->opened_res_ref);
 	memset(l, 0, sizeof *l);
+}
+
+/* The block that the application's initialization routine receives (RT 1-35, layout GUESS L1; GUESS C106 for what locates a CFM-68K fragment): the
+   container is in memory, so a copy of rseg 1's PEF container follows the block in the guest's memory for the locator to name */
+static enum classic_status make_init_block(struct classic_launch *l, const struct classic_host *ch, const struct classic_res *res, const char *path, struct classic_error *err)
+{
+	enum { CONTAINER_AT = (CFM_INIT_BLOCK_AREA + 15) & ~15 };
+	struct classic_cfm68k_rseg r;
+	const char *base = strrchr(path, '/');
+
+	if (classic_cfm68k_find(res, &r, err) != CLASSIC_OK)
+		return err->status;
+	if (classic_map(ch, l->img.address_limit, CONTAINER_AT + r.length, &l->init_block, err) != CLASSIC_OK)
+		return err->status;
+	memcpy(l->init_block.host + CONTAINER_AT, r.container, r.length);
+	cfm_init_block_fill(l->init_block.host, l->init_block.address, l->init_block.address + CONTAINER_AT, r.length, base != NULL ? base + 1 : path);
+	return CLASSIC_OK;
 }
 
 int classic_launch_prepare(struct classic_launch *l, const char *path, const struct cfm_file *file, const struct cfm_host *host,
@@ -362,6 +383,11 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 		if (!l->cfm68k)
 			classic_fail(&e, CLASSIC_ERR_HOST, "out of memory");
 		if (!l->cfm68k || classic_cfm68k_load(&l->img, &res, &adapter.host, l->cfm68k, &e)) {
+			classic_launch_free(l);
+			res_guard_restore(&guard, 1);
+			return fail(&io, e.message);
+		}
+		if (make_init_block(l, &ch, &res, path, &e) != CLASSIC_OK) {
 			classic_launch_free(l);
 			res_guard_restore(&guard, 1);
 			return fail(&io, e.message);
@@ -457,6 +483,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	classic_files_bind(&l->env);
 	classic_files_publish_tables(&l->env);
 	classic_vbl_bind(&l->env);
+	classic_callable_install(&l->env);
 	classic_sound_bind(&l->env);
 #endif
 	if (l->mem.zone)  /* the master pointers the setup made carry their flag bytes when the 68k first looks */
@@ -575,12 +602,7 @@ int classic_launch(const char *path, const struct cfm_file *file, const struct c
 	status = classic_launch_prepare(&state, path, file, host, err);
 	if (status != 0)
 		return status;
-	if (state.kind == CLASSIC_KIND_CFM68K) {
-		/* the application's start-up is the C5 glue's: CODE 0's start entry would run into CODE 6 (CFM68K.md 7.5) */
-		fprintf(err, "LaunchCFMApp: %s: CFM-68K application prepared (A5 0x%08x, main vector 0x%08x); starting it needs the start glue "
-			"of task C5\n", path, state.img.a5, state.cfm68k->fragment.entries.main.address);
-		return CLASSIC_EXIT_FAILURE;
-	}
+	/* a CFM-68K application starts at its init and main vectors (classic_run), not at CODE 0's entry, which runs into CODE 6 (CFM68K.md 7.5) */
 #ifdef CLASSIC_RUN_LOOP
 	/* the launcher's process is the application's: the run loop's status is the process's exit status */
 	return classic_run(&state, host, path, err);

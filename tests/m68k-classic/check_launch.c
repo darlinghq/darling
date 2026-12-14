@@ -24,6 +24,14 @@
 #include "classic_mm.h"
 #endif
 
+/* classic_mm.c (linked through classic_launch) has generated Appearance wrappers that find Darling's functions here; this test serves none of
+   them. Outside the #ifdef: the Classic directory's own build links classic_mm.c without the fixture too. */
+void (*classic_glue_import(const char *name))(void)
+{
+	(void)name;
+	return NULL;
+}
+
 enum { HIGH_HINT = 0x40000000u, LOW_HINT = 0x00200000u, HINT_STEP = 0x01000000u, ARENA_BYTES = 0x40000u, MAX_BLOCKS = 64,
 	MAX_MAP_RES = 16, MAX_RES_FILES = 8 };
 
@@ -342,7 +350,14 @@ static size_t cfm68k_fork(uint8_t *out, const char *rseg1_file)
 	}, 7);
 }
 
-/* A CFM-68K application is prepared on a classic image and then refused loudly: nothing starts it before task C5. */
+static const char *fake_call68k(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs,
+	unsigned nbufs, uint32_t *result)
+{
+	(void)ctx; (void)proc; (void)proc_info; (void)args; (void)bufs; (void)nbufs; (void)result;
+	return "not an engine";
+}
+
+/* A CFM-68K application is prepared on a classic image; classic_run starts it, which the host test does not link */
 static void check_cfm68k_launch(void)
 {
 	static uint8_t fork[16384];
@@ -352,15 +367,15 @@ static void check_cfm68k_launch(void)
 	const uint8_t *vec;
 	uint32_t world;
 	unsigned calls = pef_calls;
+	struct classic_glue_env genv = { .call68k = fake_call68k };
+	int32_t sel_response = 7;
 	FILE *f;
 
 	tmp_write("cfm68k_app", NULL, 0, path);
 	tmp_write("cfm68k_app.rsrc", fork, cfm68k_fork(fork, "rseg1_noimports.bin"), side);
 	new_host(&h);
-	CHECK("a CFM-68K application stops loudly after it is prepared, naming the C5 start glue and where its main vector is",
-		run_main(path, &h) == 1 && said("CFM-68K application prepared (A5 0x") && said("main vector 0x")
-		&& said("starting it needs the start glue of task C5") && pef_calls == calls);
-	CHECK("and the host-test stop before the run loop is not reached", !said("68k run loop not built yet"));
+	CHECK("a CFM-68K application is prepared and stops where a classic 68k one does in the host test, which has no run loop (classic_run starts it)",
+		run_main(path, &h) == CLASSIC_EXIT_RUN_LOOP_PENDING && said("68k run loop not built yet") && !said("start glue") && pef_calls == calls);
 	new_host(&h);
 	f = tmpfile();
 	CHECK("classic_launch_prepare prepares it as kind CFM68K", classic_launch_prepare(&l, path, NULL, &h, f) == 0
@@ -368,9 +383,25 @@ static void check_cfm68k_launch(void)
 	fclose(f);
 	vec = l.img.lowmem.host && l.cfm68k ? classic_image_at(&l.img, l.cfm68k->fragment.entries.main.address, 8) : NULL;
 	CHECK("its main vector is in the A5 world and holds the image's A5", vec != NULL && classic_get32(vec + 4) == l.img.a5);
+	{
+		const uint8_t *b = l.init_block.host;
+		const uint8_t *name = b ? b + (classic_get32(b + 28) - l.init_block.address) : NULL;
+
+		CHECK("its fragment initialization block is in the guest's memory: the ids 1, kInMem, a container of the rseg's length, and the base name",
+			b != NULL && classic_get32(b) == 1 && classic_get32(b + 4) == 1 && classic_get32(b + 8) == 1 && classic_get32(b + 12) == 0
+			&& classic_get32(b + 20) > 12 && name[0] == strlen("cfm68k_app") && memcmp(name + 1, "cfm68k_app", name[0]) == 0);
+		CHECK("and its locator names a copy of the PEF container in the same region",
+			b != NULL && classic_get32(b + 16) > l.init_block.address && classic_get32(b + 16) + classic_get32(b + 20) <= l.init_block.address + l.init_block.length
+			&& memcmp(b + (classic_get32(b + 16) - l.init_block.address), "Joy!peff", 8) == 0);
+		CHECK("and main_result starts at 0", l.main_result == 0);
+	}
 	world = l.cfm68k ? l.cfm68k->world_start : 0;
 	CHECK("its data section is registered for Mixed Mode while the launch is open", world != 0 && classic_mm_register_world(world, 1, l.img.a5) == 0);
+	CHECK("a selector function is registered during the launch", classic_gestalt_new(&genv, CLASSIC_FOURCC('t', 'e', 's', 't'), 0x5000, 0x3E0) == 0
+		&& classic_gestalt_new(&genv, CLASSIC_FOURCC('t', 'e', 's', 't'), 0x5000, 0x3E0) == -5552);
 	classic_launch_free(&l);
+	CHECK("classic_launch_free forgot it: the engine it would run on is gone", ClassicGestalt((int32_t)CLASSIC_FOURCC('t', 'e', 's', 't'), &sel_response) == -5551
+		&& sel_response == 0);
 	CHECK("classic_launch_free unregistered the world", world != 0 && classic_mm_unregister_world(world) == 0);
 	new_host(&h);
 	f = tmpfile();
@@ -380,8 +411,10 @@ static void check_cfm68k_launch(void)
 	classic_launch_free(&l);
 	tmp_write("cfm68k_app.rsrc", fork, cfm68k_fork(fork, "rseg1.bin"), side);
 	new_host(&h);
-	CHECK("a CFM-68K application whose import has no stub is refused naming it (the other 68k import stubs are task C5)",
-		run_main(path, &h) == 1 && said("NewGestalt") && !said("CallUniversalProc") && !said("prepared (A5"));
+	CHECK("a CFM-68K application whose seven imports (CallUniversalProc, NewGestalt and the five of AppearanceLib) prepares: each has an import stub",
+		run_main(path, &h) == CLASSIC_EXIT_RUN_LOOP_PENDING && !said("NewGestalt") && !said("CallUniversalProc") && !said("RegisterAppearanceClient")
+		&& !said("SetThemeWindowBackground")
+		&& !said("GetThemeMenuBarHeight") && !said("IsThemeInColor") && !said("DrawThemeFocusRect"));
 	setenv(CLASSIC_MODEL_ENV, "68000", 1);
 	tmp_write("cfm68k_app.rsrc", fork, cfm68k_fork(fork, "rseg1_noimports.bin"), side);
 	new_host(&h);
