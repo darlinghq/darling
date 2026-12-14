@@ -22,14 +22,15 @@
 #include "cfm68k_fixture_test.h"
 #include "classic_cfm68k_load.h"
 #include "classic_mm.h"
+#endif
 
-/* classic_mm.c's generated Appearance wrappers find Darling's functions here; this test serves none of them */
+/* classic_mm.c (linked through classic_launch) has generated Appearance wrappers that find Darling's functions here; this test serves none of
+   them. Outside the #ifdef: the Classic directory's own build links classic_mm.c without the fixture too. */
 void (*classic_glue_import(const char *name))(void)
 {
 	(void)name;
 	return NULL;
 }
-#endif
 
 enum { HIGH_HINT = 0x40000000u, LOW_HINT = 0x00200000u, HINT_STEP = 0x01000000u, ARENA_BYTES = 0x40000u, MAX_BLOCKS = 64,
 	MAX_MAP_RES = 16, MAX_RES_FILES = 8 };
