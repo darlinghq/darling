@@ -1,0 +1,15 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+# The exit codes the README documents for dmac are exactly the ones argv_test.sh asserts, and the paths it names exist.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(cd "$HERE/../../../.." && pwd)"
+R="${README:-$REPO/src/startup/mldr/macos/README.md}"
+sec="$(sed -n '/^## dmac: one front end/,/^## Known limitations/p' "$R")"
+doc="$(echo "$sec" | grep -oE '(^|[ ,(])6[4-9] (usage|unrunnable|malformed|engine|PROG|`execv`)' | grep -oE '6[4-9]' | sort -u | tr '\n' ' ')"
+tst="$(grep -oE 'neg "[^"]*" 6[4-9] ' "$HERE/argv_test.sh" | grep -oE ' 6[4-9] ' | tr -d ' ' | sort -u | tr '\n' ' ')"
+[ "$doc" = "$tst" ] || { echo "FAIL: README exit codes ($doc) differ from the ones argv_test.sh asserts ($tst)"; exit 1; }
+for p in dmac/build.sh tests/mldr/macos/dmac/pick.sh tests/mldr/macos/dmac/argv_test.sh tests/mldr/macos/dmac/run.sh; do
+	[ -e "$REPO/src/startup/mldr/macos/$p" ] || [ -e "$REPO/$p" ] || { echo "FAIL: $p is named but missing"; exit 1; }
+done
+echo "ok: README exit codes ($doc) match argv_test.sh, named files exist"
