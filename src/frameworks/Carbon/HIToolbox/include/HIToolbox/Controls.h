@@ -341,6 +341,14 @@ OSStatus CreateBevelButtonControl(WindowRef window, const Rect* boundsRect, CFSt
 #endif
 OSStatus CreatePushButtonControl(WindowRef window, const Rect* boundsRect, CFStringRef title, ControlRef* outControl);
 OSStatus CreateCheckBoxControl(WindowRef window, const Rect* boundsRect, CFStringRef title, SInt32 initialValue, Boolean autoToggle, ControlRef* outControl);
+
+enum {
+	kControlDisclosureTrianglePointDefault = 0,
+	kControlDisclosureTrianglePointRight = 1,
+	kControlDisclosureTrianglePointLeft = 2
+};
+typedef UInt16 ControlDisclosureTriangleOrientation;
+OSStatus CreateDisclosureTriangleControl(WindowRef window, const Rect* boundsRect, ControlDisclosureTriangleOrientation orientation, CFStringRef title, SInt32 initialValue, Boolean drawTitle, Boolean autoToggles, ControlRef* outControl);
 #ifndef __LP64__
 OSStatus CreateRadioButtonControl(WindowRef window, const Rect* boundsRect, CFStringRef title, SInt32 initialValue, Boolean autoToggle, ControlRef* outControl);
 #endif
