@@ -760,6 +760,7 @@ NoteAlert	darling		procs=fp
 CautionAlert	darling		procs=fp
 ModalDialog	darling		procs=fp
 NewDialog	darling		ptrs=none
+NewColorDialog	darling	the Color Dialog Manager call, over Darling dialogs	ptrs=none
 GetNewDialog	darling		ptrs=none
 DisposeDialog	darling		ptrs=none
 IsDialogEvent	darling	
