@@ -18,6 +18,7 @@
 
 #include "config.h"
 #include "core.h"
+#include "service_stats.h"
 #ifdef DARLING
 #include "darling_session_user.h"
 #endif
@@ -562,6 +563,7 @@ struct job_s {
 	uint32_t exit_timeout;
 	uint64_t sent_signal_time;
 	uint64_t start_time;
+	uint64_t stats_last_exit;
 	uint32_t min_run_time;
 	bool unthrottle;
 	uint32_t start_interval;
@@ -3730,6 +3732,15 @@ job_reap(job_t j)
 				if ((r = wait4(j->p, &j->last_exit_status, 0, NULL)) == -1) {
 					job_log(j, LOG_ERR, "Reap failed. Assuming job exited: %d: %s", errno, strerror(errno));
 					j->last_exit_status = W_EXITCODE(-1, SIGSEGV);
+				} else {
+					uint64_t spawn_ms = runtime_opaque_time_to_nano(j->start_time) / NSEC_PER_MSEC;
+					uint64_t exit_ms = runtime_opaque_time_to_nano(runtime_get_opaque_time()) / NSEC_PER_MSEC;
+					uint64_t interval = j->stats_last_exit && spawn_ms >= j->stats_last_exit ?
+					    spawn_ms - j->stats_last_exit : UINT32_MAX;
+					uint32_t last_ttr = interval < UINT32_MAX ? (uint32_t)interval : UINT32_MAX;
+					launch_service_stats_record_exit(j->label, r, j->last_exit_status,
+					    spawn_ms, exit_ms, last_ttr);
+					j->stats_last_exit = exit_ms;
 				}
 
 				if (j->idle_exit && j->jettisoned) {
@@ -12037,6 +12048,11 @@ xpc_process_demux(mach_port_t p, xpc_object_t request, xpc_object_t *reply)
 		break;
 	case XPC_PROCESS_SERVICE_KICKSTART:
 		error = xpc_process_service_kickstart(j, request, reply);
+		break;
+	case XPC_LAUNCH_SERVICE_STATS_COPY:
+	case XPC_LAUNCH_SERVICE_STATS_ENABLE:
+	case XPC_LAUNCH_SERVICE_STATS_DISABLE:
+		error = launch_service_stats_demux(op, &token, request, reply);
 		break;
 	default:
 		job_log(j, LOG_ERR, "Bogus process opcode.");
