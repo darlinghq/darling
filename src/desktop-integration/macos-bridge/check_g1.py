@@ -267,4 +267,5 @@ def main():
     print("  ok: %s matches the G1a scene (%d pixels)" % (mode, W * H))
 
 
-main()
+if __name__ == "__main__":
+    main()
