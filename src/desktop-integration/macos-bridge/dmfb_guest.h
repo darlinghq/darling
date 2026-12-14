@@ -90,6 +90,13 @@ static __attribute__((noinline)) void publish(uint64_t s) { /* noinline: run.sh 
 #endif
 }
 
+// Non-blocking: 1 and *e filled, 0 when empty. A head more than a ring ahead of the tail is a lying bridge (exit 7).
+static __attribute__((noinline, unused)) int dmg_next_event(dmfb_event *e) { /* noinline: g2.sh inspects this function */
+	int r = dmfb_ring_pop(H, e);
+	if (r < 0) die("event ring head is invalid", 7);
+	return r;
+}
+
 // Volatile 4-byte stores: FEX raises SIGBUS on an unaligned 8-byte store to a shared mapping, which clang makes
 // by merging frame_format and dirty_count (offset 0x4c). Do not let the compiler merge header fields.
 static inline void set_frame(uint32_t w, uint32_t h, uint32_t stride, uint32_t ndirty) {
