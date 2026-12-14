@@ -8,6 +8,7 @@ spawns the guest after `--`. Nothing here opens a window unless `--show` is give
 
 - `run.sh`: G0. Protocol layout, offscreen render, hostile writers (also under ASan), mutation probes.
 - `g1.sh [arm64|x86_64|all]`: G1a, below.
+- `g2.sh [arm64|x86_64|all]`: G2, input events, at the end.
 
 ## G1a: the guest draws, the host compares exact pixels
 
@@ -31,3 +32,23 @@ Limits: integer shapes only; anything outside the frame is clipped (huge sizes a
 circles draw nothing, never UB or a hang). The font covers 0-9, A-Z (a-z fold to A-Z), `.`, `-`, `:`; a space is
 blank and any other byte draws a solid 5x7 block. Text is clipped at the right edge.
 See `known-issues.md` and `PROVENANCE.md`.
+
+## G2: input events reach the guest
+
+The ring in `dmfb.h` carries 32-byte `dmfb_event` records from the bridge to the guest: mouse move, down, up and
+drag, scroll, key down and up, text, focus and close. Counters are free-running 32-bit values (slot = counter % 64);
+the bridge writes the head and the guest the tail, each with release stores. A full ring drops the newest event and
+counts it in `ring_dropped`. The bridge keeps its own head and counts and validates the guest's tail before every
+push (`REJECT: ring tail invalid`, exit 3); the guest exits 7 on an impossible head.
+
+- `dmfb_host_input.h`: public `NSEvent` to `dmfb_event` translation (top-left origin, scaling, clamping, modifiers,
+  repeat flag). `input_test.m` tests it on synthetic events with no window.
+- `bridge.m --events FILE`: replays a script in lockstep, one event per accepted guest frame; `FrameView` overrides
+  feed the same push under `--show` (not exercised by the suite).
+- `dmg_next_event()` in `dmfb_guest.h`: non-blocking consumer for arm64 and x86_64 guests.
+- `g2_guest.c` and `check_g2.py`: a reactive guest and its independent golden. `ring_test.c` covers the ring.
+
+`g2.sh` runs the host tests (also ring_test under ThreadSanitizer), the scripted scene, a hostile tail, a ring overflow
+(64 delivered, 36 dropped) and mutation probes, as arm64 and as x86_64 under FEX with byte-identical frames.
+Scroll units follow `hasPreciseScrollingDeltas` (pixels for trackpads, lines for wheels). Scripted pointer
+coordinates are clamped to the frame. Not covered: real window input, key repeat timing and focus changes. See `known-issues.md`.
