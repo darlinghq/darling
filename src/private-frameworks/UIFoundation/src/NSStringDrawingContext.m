@@ -56,14 +56,13 @@ NS_EXTRA_SYNTHESIZE_ASSIGN(NSStringDrawingContext, wantsScaledLineHeight, _wants
 NS_EXTRA_SYNTHESIZE_ASSIGN(NSStringDrawingContext, scaledLineHeight, _scaledLineHeight, CGFloat, scaledLineHeight, setScaledLineHeight:)
 NS_EXTRA_SYNTHESIZE_ASSIGN(NSStringDrawingContext, cachesLayout, _cachesLayout, BOOL, cachesLayout, setCachesLayout:)
 NS_EXTRA_SYNTHESIZE_RETAIN(NSStringDrawingContext, layout, _layout, id, layout, setLayout:)
-NS_EXTRA_SYNTHESIZE_RETAIN(NSStringDrawingContext, activeRenderers, _activeRenderers, id, activeRenderers, setActiveRenderers:)
+NS_EXTRA_SYNTHESIZE_ASSIGN(NSStringDrawingContext, activeRenderers, _activeRenderers, NSUInteger, activeRenderers, setActiveRenderers:)
 NS_EXTRA_SYNTHESIZE_COPY(NSStringDrawingContext, linkTextAttributesProvider, _linkTextAttributesProvider, id, linkTextAttributesProvider, setLinkTextAttributesProvider:)
 
 - (void)dealloc
 {
     if (NS_EXTRA_ALLOCATED(NSStringDrawingContext, self)) {
         [NS_EXTRA(NSStringDrawingContext, self)->_layout release];
-        [NS_EXTRA(NSStringDrawingContext, self)->_activeRenderers release];
         [NS_EXTRA(NSStringDrawingContext, self)->_linkTextAttributesProvider release];
     }
     NS_EXTRA_FREE(NSStringDrawingContext, self);

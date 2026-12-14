@@ -411,6 +411,11 @@ static inline id mutableCopyWithZone(NSParagraphStyle *self, NSZone *zone) {
     return UIF_EXTRA_NSParagraphStyle(self)->_spansAllLines;
 }
 
+// The getter of the BOOL property is spelled isFullyJustified on macOS (its setter is setFullyJustified:).
+- (BOOL) isFullyJustified {
+    return UIF_EXTRA_NSParagraphStyle(self)->_fullyJustified;
+}
+
 - (BOOL) isEqual: (id) object {
     if (self == object) {
         return YES;

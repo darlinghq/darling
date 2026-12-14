@@ -45,7 +45,7 @@
         CGFloat _scaledLineHeight;
         id _layout;
         BOOL _cachesLayout;
-        id _activeRenderers;
+        NSUInteger _activeRenderers;
         id _linkTextAttributesProvider;
     NS_EXTRA_IVARS_END(NSStringDrawingContext)
 }
@@ -68,8 +68,8 @@
 @property(readonly) BOOL hasTruncatedRanges;
 
 // Not in the public header; SwiftUI sets and reads them. Stored only: nothing here computes the results (the baseline
-// offsets and the scaled line height stay what was set, 0 until then). The object types are inference; the block of
-// linkTextAttributesProvider is copied.
+// offsets and the scaled line height stay what was set, 0 until then). The types of the layout and of the provider (a block, copied) are inference;
+// activeRenderers is an unsigned integer, as the type encoding of macOS's own accessor says.
 @property BOOL wantsBaselineOffset;
 @property CGFloat baselineOffset;
 @property CGFloat firstBaselineOffset;
@@ -79,7 +79,7 @@
 @property CGFloat scaledLineHeight;
 @property(retain) id layout;
 @property BOOL cachesLayout;
-@property(retain) id activeRenderers;
+@property NSUInteger activeRenderers;
 @property(copy) id linkTextAttributesProvider;
 
 @end
