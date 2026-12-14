@@ -18,6 +18,7 @@ add_framework(Metadata
 		MDItem.c
 		MDLabel.c
 		MDSchema.c
+		MDPrivate.c
 	RESOURCES
 		Info.plist Info.plist
 
