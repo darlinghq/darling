@@ -29,3 +29,14 @@ Rules: Darling's `AGENTS.md` sections 4, 5 and 7 apply (clean-room). The platfor
 - Tearing: the guest publishes one frame at a time and waits for the bridge's ack, so the bridge never
   copies while an honest guest writes. A hostile guest can still change pixels during the copy; the bridge
   stays memory-safe (see `known-issues.md`) but may show a mixed frame.
+
+## G2: input events
+
+- The event layout, the ring and the counters are our own design (`dmfb.h`); nothing is taken from another
+  windowing or event protocol. The host translation uses only the public `NSEvent` API documentation.
+- Key codes are the raw hardware virtual key codes of the public `NSEvent.keyCode` contract; the guest maps
+  them itself. Characters arrive as separate text events (Unicode scalars), so no layout table lives here.
+- Event timestamps are the bridge's monotonic clock at push time, not the `NSEvent` timestamp, so a scripted
+  and a live run are comparable.
+- Scripted injection is lockstep: one event, then wait for the guest's next accepted frame. The golden
+  `check_g2.py` is a separate rasteriser written from the script spec, never captured from a renderer.

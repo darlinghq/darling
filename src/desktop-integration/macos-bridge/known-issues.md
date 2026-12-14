@@ -14,3 +14,6 @@
   raises a guest SIGBUS ("guest memory fault"), with or without a prior munmap. clang merges neighbouring 4-byte
   header stores into such a store, so `set_frame` uses volatile 4-byte stores. Fix belongs in the FEX harness or
   JIT; no failing guest is committed.
+- G2 input: a full ring drops the newest event and counts it in `ring_dropped` (offset 520); the guest is not
+  told which event was lost. The key repeat flag only comes from AppKit, scripted events never set it.
+- G2 input: no IME, clipboard, drag and drop or cursor shape; resize and DPI scaling of coordinates wait for G3.
