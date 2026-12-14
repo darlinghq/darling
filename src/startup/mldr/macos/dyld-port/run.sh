@@ -20,7 +20,7 @@ CF=(-arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -
 clang "${CF[@]}" -c "$MLDR/macho_map.c" -o "$T/macho_map.o"
 clang "${CF[@]}" -c "$MLDR/gmem.c" -o "$T/gmem.o"
 clang "${CF[@]}" -c "$HERE/launch.c" -o "$T/launch.o"
-[ -z "$(nm -u "$T/gmem.o")" ] && [ -z "$(nm -u "$T/macho_map.o" | grep -v _gmem_)" ] && [ -z "$(nm -u "$T/launch.o" | grep -v '_macho_\|_pthread_\|_malloc$\|_free$')" ] ||
+[ -z "$(nm -u "$T/gmem.o")" ] && [ -z "$(nm -u "$T/macho_map.o" | grep -v _gmem_)" ] && [ -z "$(nm -u "$T/launch.o" | grep -vE '_macho_|_pthread_|_malloc$|_free$')" ] ||
 	{ echo "FAIL: launcher has undefined symbols"; nm -u "$T"/*.o; exit 5; }
 clang -arch arm64 -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$T/macho_map.o" "$T/gmem.o" "$T/launch.o" -o "$T/launch"
 codesign -s - -f --entitlements "$T/ent.plist" "$T/launch"

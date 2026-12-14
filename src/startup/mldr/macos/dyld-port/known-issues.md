@@ -113,6 +113,8 @@ heap, stdio, the exit-handler list and the global dyld lock; 4096 images with th
   vector) through the host's public `pthread_create`; the guest never links libpthread, but its threads run on host-created threads (`thr_lldb.py` shows the
   guest entry above `_pthread_start`). A launcher that is not a host process would need another start routine. Rejected: raw `bsdthread_create` (enters host code)
   and Mach thread creation (needs xnu MIG definitions, APSL).
+- **A launcher without a thread service** (the in-launcher driver of `tests/mldr/macos`) still runs the private libSystem: `pthread_create` returns ENOSYS and
+  everything else works on the main thread.
 - **`rt/rt_libc.c` keeps its stage-5 mutex stand-ins and no guest path reaches them.** dyld's `LockHelper` and fork hooks live in `dyldAPIsInLibSystem.cpp`, which
   this build does not compile, and `dlopen` takes the global lock through the helper table, that is libSystem's lock. A real lock there would be dead code in an APSL file.
 - **`dlopen` takes dyld's lock the way dyld does, and drops it before initialisers.** In an ad hoc test (two threads loading, calling and unloading different

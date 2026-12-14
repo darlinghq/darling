@@ -7,6 +7,7 @@ typedef unsigned long u64;
 
 extern long write(int, const void *, size_t);
 extern void _exit(int);
+extern void exit(int);
 
 struct service {
 	int (*create)(void **t, void *(*entry)(void *, void *), void *fn, void *arg, size_t stack);
@@ -46,7 +47,7 @@ static void register_self(void)
 	u64 k = self_key();
 	tlock();
 	for (int i = 0; i < SLOTS; i++)
-		if (!table[i].key) { table[i].key = k; table[i].host = svc->self(); for (int v = 0; v < KEYS; v++) table[i].vals[v] = 0; table[i].err = fallback_errno; table[i].tlv = (struct tlv_state){ 0, 0, 0 }; tunlock(); return; }
+		if (!table[i].key) { table[i].key = k; table[i].host = svc ? svc->self() : 0; for (int v = 0; v < KEYS; v++) table[i].vals[v] = 0; table[i].err = fallback_errno; table[i].tlv = (struct tlv_state){ 0, 0, 0 }; tunlock(); return; }
 	tunlock();
 	die("libSystem: too many live threads\n");
 }
@@ -179,20 +180,23 @@ void *libsystem_thread_entry(void *fn, void *arg)
 
 __attribute__((noreturn)) void libsystem_thread_exit(void *ret)
 {
+	if (!svc) exit(0); // the only thread, in a launcher without a thread service
 	thread_cleanup();
 	svc->exit(ret);
 	__builtin_unreachable();
 }
 
+// Without a thread service (a launcher that offers none) every call that needs one fails: create with ENOSYS, the others with ESRCH.
 int libsystem_thread_create(void *(*fn)(void *), void *arg, size_t stack, void **h)
 {
+	if (!svc) return 78;
 	return svc->create(h, libsystem_thread_entry, (void *)fn, arg, stack);
 }
-int libsystem_thread_join(void *h, void **ret) { return svc->join(h, ret); }
-int libsystem_thread_detach(void *h) { return svc->detach(h); }
-void *libsystem_thread_host_self(void) { return svc->self(); }
+int libsystem_thread_join(void *h, void **ret) { return svc ? svc->join(h, ret) : 3; }
+int libsystem_thread_detach(void *h) { return svc ? svc->detach(h) : 3; }
+void *libsystem_thread_host_self(void) { return svc ? svc->self() : 0; }
 
-// Reads thread_service=HEX from the apple vector and registers the main thread.
+// Reads thread_service=HEX from the apple vector (if any) and registers the main thread.
 __attribute__((visibility("hidden"))) void libsystem_thread_init(char **apple)
 {
 	for (char **a = apple; a && *a; a++) {
@@ -203,6 +207,5 @@ __attribute__((visibility("hidden"))) void libsystem_thread_init(char **apple)
 		for (; *s; s++) v = v * 16 + (u64)(*s <= '9' ? *s - '0' : *s - 'a' + 10);
 		svc = (struct service *)v;
 	}
-	if (!svc) die("libSystem: no thread service in the apple vector\n");
 	register_self();
 }

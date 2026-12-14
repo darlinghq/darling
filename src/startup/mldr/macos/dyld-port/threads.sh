@@ -58,16 +58,22 @@ v="$(lldb_check 1000)"; [ "$v" = THR_FAIL ] || { echo "FAIL: the lldb check pass
 echo "ok: control: the same check with a wrong entry address fails"
 
 echo "== mutation probes"
-LM="$D/mut_launch.c"
-sed 's/int r = pthread_create(t, attr, host_start, c);/int r = 0; *t = (void *)1; host_start(c);/' "$HERE/launch.c" > "$LM"
-cmp -s "$LM" "$HERE/launch.c" && { echo "FAIL: mutation inline_service changed nothing"; exit 1; }
-MD="$(clang -print-resource-dir >/dev/null; echo "$REPO/src/startup/mldr")"
+MD="$REPO/src/startup/mldr"
 CF=(-arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -I"$REPO/src/startup/mldr/macos" -I"$MD")
-clang "${CF[@]}" -I"$HERE" -c "$LM" -o "$D/mut_launch.o"
-clang -arch arm64 -nostdlib -Wl,-e,_start "$T/macho_map.o" "$T/gmem.o" "$D/mut_launch.o" -L"$(xcrun --show-sdk-path)/usr/lib" -lSystem -o "$D/mut_launch"
-codesign -s - -f --entitlements "$T/ent.plist" "$D/mut_launch" 2> /dev/null
+variant() { # name sed-expression: a launcher built from a changed copy of launch.c, in $D/NAME
+	sed "$2" "$HERE/launch.c" > "$D/$1.c"
+	cmp -s "$D/$1.c" "$HERE/launch.c" && { echo "FAIL: launcher variant $1 changed nothing"; exit 1; }
+	clang "${CF[@]}" -I"$HERE" -c "$D/$1.c" -o "$D/$1.o"
+	clang -arch arm64 -nostdlib -Wl,-e,_start "$T/macho_map.o" "$T/gmem.o" "$D/$1.o" -L"$(xcrun --show-sdk-path)/usr/lib" -lSystem -o "$D/$1"
+	codesign -s - -f --entitlements "$T/ent.plist" "$D/$1" 2> /dev/null
+}
+variant mut_launch 's/int r = pthread_create(t, attr, host_start, c);/int r = 0; *t = (void *)1; host_start(c);/'
 if check "$D/mut_launch" "$R" > "$D/mut1.log" 2>&1; then echo "FAIL: mutation 'inline_service' survived"; exit 1; fi
 echo "ok: mutation 'inline_service' (the service runs the function on the calling thread) is caught ($(head -1 "$D/mut1.log" | cut -c1-100))"
+variant noservice '/vec\[k++\] = put(&str, str_end, service_var);/d'
+run "$D/noservice" "$R"
+[ "$rc" = 1 ] && [ "$(cat "$D/ours.out")" = "spawn failed" ] || { echo "FAIL: without a thread service pthread_create must fail and the guest still run (rc=$rc $(cat "$D/ours.out") $(head -c 200 "$D/ours.err"))"; exit 1; }
+echo "ok: a launcher without a thread service: libSystem still initialises and pthread_create fails (the in-launcher driver is such a launcher)"
 mutate() { # name file sed-expression
 	local name="$1" file="$2" expr="$3" M="$D/mut/$1"
 	mkdir -p "$M/src" "$M/out" "$M/root/usr/lib" "$M/root/app"

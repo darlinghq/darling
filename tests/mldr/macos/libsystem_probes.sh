@@ -35,12 +35,12 @@ run_libsystem_probes() {
 	probe_src exit_number libsystem_dyld.c 's/_exit(status);/_exit(status + 1);/'
 	probe_src _exit_number libsystem.s 's/^STUB _exit, 1$/STUB _exit, 999/'
 	probe_src nanosleep_number libsystem.s 's/mov x16, #93/mov x16, #999/'
-	probe_src errno_not_stored libsystem.s 's/str w0, \[x1\]/str wzr, [x1]/'
-	probe_src errno_wrong_slot libsystem.s '/^___error:/,/ret/ s/add x0, x0, Lerrno@PAGEOFF/add x0, x0, Lerrno@PAGEOFF+4/'
+	probe_src errno_not_stored libsystem_thread.c 's/^\t\*libsystem_errno_ptr() = e;/\t*libsystem_errno_ptr() = 0;/'
+	probe_src errno_wrong_slot libsystem.s 's/^\tb _libsystem_errno_ptr/\tb _libsystem_thread_key/'
 	probe_src nanosleep_nsec_dropped libsystem.s 's/udiv x3, x3, x4/mov x3, #0/'
 	probe_src nanosleep_no_range_check libsystem.s 's/b.hs Lnsec_bad/nop/'
 	probe_src carry_ignored libsystem.s 's/b.cs Lseterr/b.cc Lseterr/'
-	probe_src error_return_value libsystem.s 's/mov x0, #-1$/mov x0, #0/'
+	probe_src error_return_value libsystem_thread.c 's/^\treturn -1;/\treturn 0;/'
 
 	# the strip_dep.py tests must notice a removed check
 	local sd="$OUT/libsystem/strip_mut"; rm -rf "$sd"; mkdir -p "$sd"
