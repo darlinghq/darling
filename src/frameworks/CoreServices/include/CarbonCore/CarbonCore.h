@@ -19,6 +19,7 @@
 
 #include <CarbonCore/Aliases.h>
 #include <CarbonCore/Collections.h>
+#include <CarbonCore/LowMem.h>
 #include <CarbonCore/Components.h>
 #include <CarbonCore/CodeFragments.h>
 #include <CarbonCore/DateTimeUtils.h>
