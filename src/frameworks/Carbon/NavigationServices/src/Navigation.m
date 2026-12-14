@@ -328,6 +328,17 @@ Boolean NavServicesAvailable(void)
 	return true;
 }
 
+// The version of the library as a NumVersion word: 3.1.0, final, the value Mac OS X 10.14.4 answers (observed by calling it).
+UInt32 NavLibraryVersion(void)
+{
+	return 0x03108000;
+}
+
+Boolean NavServicesCanRun(void)
+{
+	return true;
+}
+
 OSErr NavLoad(void)
 {
 	return noErr;
