@@ -4558,6 +4558,11 @@ static bool classicWindowOfProc(short procID, WindowClass* cls, WindowAttributes
 	return false;
 }
 
+bool _HIWindowClassOfProcID(SInt16 procID, WindowClass* cls, WindowAttributes* attributes)
+{
+	return classicWindowOfProc(procID, cls, attributes);
+}
+
 // The window definitions of the classic environment, if there is one (_HISetClassicWindowDefinitions)
 static HIClassicWindowDefResolver g_classicDefinitions;
 

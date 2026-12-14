@@ -67,6 +67,9 @@ enum {
 	kClassPopupButton,
 	kClassProgressBar,
 	kClassDisclosureTriangle,
+	kClassEditText,
+	kClassPicture,
+	kClassIcon,
 	kClassCustom,      // a control of a definition function of the classic environment ('CDEF', _HISetClassicControlDefinitions)
 };
 
@@ -134,6 +137,12 @@ struct OpaqueControlRef
 	UInt32 features;        // user panes
 	ControlFontStyleRec fontStyle;
 	bool hasFontStyle;
+	// edit text: the selection (the owner of the text keeps it when there is one) and whether the text is a password
+	SInt16 selStart, selEnd;
+	bool password;
+	// static and edit text: who keeps the text (HIControlTextOwner in ControlsInternal.h), or NULL for the control itself
+	const HIControlTextOwner* textOwner;
+	void* textOwnerRef;
 	SInt16 popupTitleWidth;
 	SInt16 popupTitleJust;  // 0 or -2 left, 1 centered, -1 right
 	// root views: the control that has the keyboard focus and the part of it that has it
@@ -1434,10 +1443,40 @@ void SetControl32BitMaximum(ControlRef theControl, SInt32 newMaximum)
 // Title, command, properties, kind
 // ------------------------------------------------------------------------------------------------
 
+void _HIControlSetTextOwner(ControlRef control, const HIControlTextOwner* owner, void* refCon)
+{
+	if (isControl(control))
+	{
+		control->textOwner = owner;
+		control->textOwnerRef = refCon;
+	}
+}
+
+// The text of the control (the caller releases it): the owner's text, or the control's title
+static CFStringRef copyText(ControlRef c)
+{
+	CFStringRef text = c->textOwner && c->textOwner->copyText ? c->textOwner->copyText(c, c->textOwnerRef) : NULL;
+
+	if (text)
+		return text;
+	return CFRetain(c->title ? c->title : CFSTR(""));
+}
+
 OSStatus SetControlTitleWithCFString(ControlRef inControl, CFStringRef inString)
 {
 	if (!isControl(inControl))
 		return paramErr;
+	if (inControl->textOwner && inControl->textOwner->setText)
+	{
+		OSStatus status = inControl->textOwner->setText(inControl, inString ? inString : CFSTR(""), inControl->textOwnerRef);
+
+		if (status == noErr)
+		{
+			sendNotification(inControl, kEventControlTitleChanged);
+			changed(inControl);
+		}
+		return status;
+	}
 
 	CFStringRef copy = inString ? CFStringCreateCopy(NULL, inString) : NULL;
 
@@ -1453,7 +1492,7 @@ OSStatus CopyControlTitleAsCFString(ControlRef inControl, CFStringRef* outString
 {
 	if (!isControl(inControl) || !outString)
 		return paramErr;
-	*outString = CFRetain(inControl->title ? inControl->title : CFSTR(""));
+	*outString = copyText(inControl);
 	return noErr;
 }
 
@@ -1473,8 +1512,13 @@ void SetControlTitle(ControlRef theControl, ConstStr255Param title)
 void GetControlTitle(ControlRef theControl, Str255 title)
 {
 	title[0] = 0;
-	if (isControl(theControl) && theControl->title)
-		CFStringGetPascalString(theControl->title, title, 256, kCFStringEncodingMacRoman);
+	if (isControl(theControl))
+	{
+		CFStringRef text = copyText(theControl);
+
+		CFStringGetPascalString(text, title, 256, kCFStringEncodingMacRoman);
+		CFRelease(text);
+	}
 }
 #endif
 
@@ -1585,7 +1629,8 @@ static const struct { int cls; OSType kind; } kKinds[] = {
 	{ kClassRoot, 'root' }, { kClassUserPane, 'upan' }, { kClassPushButton, 'push' }, { kClassCheckBox, 'cbox' },
 	{ kClassRadioButton, 'rdio' }, { kClassBevelButton, 'bevl' }, { kClassSlider, 'sldr' }, { kClassScrollBar, 'sbar' },
 	{ kClassStaticText, 'stxt' }, { kClassGroupBox, 'grpb' }, { kClassSeparator, 'sepa' }, { kClassPopupButton, 'popb' },
-	{ kClassProgressBar, 'prgb' }, { kClassDisclosureTriangle, 'dist' },
+	{ kClassProgressBar, 'prgb' }, { kClassDisclosureTriangle, 'dist' }, { kClassEditText, 'etxt' }, { kClassPicture, 'pict' },
+	{ kClassIcon, 'icon' },
 };
 
 OSStatus GetControlKind(ControlRef inControl, ControlKind* outControlKind)
@@ -2528,6 +2573,37 @@ static OSStatus defaultDraw(ControlRef c, CGContextRef ctx)
 			if (c->hasFontStyle && (c->fontStyle.flags & (1 << 3)))
 				just = c->fontStyle.just == 0 ? -1 : (c->fontStyle.just == 1 ? 0 : 1);
 			drawString(ctx, c->title, bounds, just, c, !c->enabled);
+			break;
+		}
+		case kClassEditText:
+		{
+			CFStringRef text = copyText(c);
+			CFStringRef shown = text;
+
+			if (c->password)
+			{
+				// the characters of a password are not shown
+				CFMutableStringRef dots = CFStringCreateMutable(NULL, 0);
+
+				for (CFIndex i = 0; i < CFStringGetLength(text); i++)
+				{
+					UniChar bullet = 0x2022;
+
+					CFStringAppendCharacters(dots, &bullet, 1);
+				}
+				shown = dots;
+			}
+			CGContextSaveGState(ctx);
+			CGContextSetRGBFillColor(ctx, 1, 1, 1, 1);
+			CGContextFillRect(ctx, bounds);
+			CGContextSetRGBStrokeColor(ctx, 0.35, 0.35, 0.35, 1);
+			CGContextSetLineWidth(ctx, 1);
+			CGContextStrokeRect(ctx, CGRectInset(bounds, 0.5, 0.5));
+			CGContextRestoreGState(ctx);
+			drawString(ctx, shown, CGRectInset(bounds, 3, 2), -1, c, !c->enabled);
+			if (shown != text)
+				CFRelease(shown);
+			CFRelease(text);
 			break;
 		}
 		case kClassGroupBox:
@@ -3584,6 +3660,50 @@ static OSStatus copyData(const void* source, Size size, Size bufferSize, void* b
 	return noErr;
 }
 
+// The text tags of static and edit text (MacRoman bytes: what fits is copied, and the length of all of it is the size)
+static OSStatus getTextData(ControlRef c, Size bufferSize, void* buffer, Size* actualSize)
+{
+	CFStringRef text = copyText(c);
+	CFIndex length = 0, capacity = CFStringGetMaximumSizeForEncoding(CFStringGetLength(text), kCFStringEncodingMacRoman) + 1;
+	UInt8* bytes = malloc(capacity);
+
+	if (!bytes)
+	{
+		CFRelease(text);
+		return memFullErr;
+	}
+	if (CFStringGetBytes(text, CFRangeMake(0, CFStringGetLength(text)), kCFStringEncodingMacRoman, '?', false, bytes, capacity, &length) <= 0)
+		length = 0;
+	if (actualSize)
+		*actualSize = (Size) length;
+	if (buffer && bufferSize > 0)
+		memcpy(buffer, bytes, length < bufferSize ? length : bufferSize);
+	free(bytes);
+	CFRelease(text);
+	return noErr;
+}
+
+// The CFString tags: a reference the caller releases
+static OSStatus copyTextData(ControlRef c, Size bufferSize, void* buffer, Size* actualSize)
+{
+	CFStringRef text = copyText(c);
+	OSStatus status = copyData(&text, sizeof(text), bufferSize, buffer, actualSize);
+
+	if (status != noErr || !buffer)
+		CFRelease(text);
+	return status;
+}
+
+static OSStatus setTextData(ControlRef c, const void* bytes, Size size)
+{
+	CFStringRef text = CFStringCreateWithBytes(NULL, bytes ? bytes : (const UInt8*) "", size, kCFStringEncodingMacRoman, false);
+	OSStatus status = SetControlTitleWithCFString(c, text);
+
+	if (text)
+		CFRelease(text);
+	return status;
+}
+
 static OSStatus checkPart(ControlRef c, ControlPartCode part)
 {
 	return part == kControlEntireControl ? noErr : errDataNotSupported;
@@ -3661,15 +3781,71 @@ OSStatus SetControlData(ControlRef inControl, ControlPartCode inPart, ResType in
 				return SetControlTitleWithCFString(c, *(const CFStringRef*) inData);
 			}
 			if (inTagName == kControlStaticTextTextTag)
-			{
-				CFStringRef text = CFStringCreateWithBytes(NULL, inData, inSize, kCFStringEncodingMacRoman, false);
-				OSStatus status = SetControlTitleWithCFString(c, text);
-
-				if (text)
-					CFRelease(text);
-				return status;
-			}
+				return setTextData(c, inData, inSize);
 			if (inTagName == kControlStaticTextTruncTag || inTagName == kControlStaticTextTextHeightTag)
+				return noErr;
+			break;
+		case kClassEditText:
+			if (inTagName == kControlEditTextCFStringTag || inTagName == kControlEditTextPasswordCFStringTag)
+			{
+				if (inSize != sizeof(CFStringRef))
+					return errDataSizeMismatch;
+				return SetControlTitleWithCFString(c, *(const CFStringRef*) inData);
+			}
+			if (inTagName == kControlEditTextTextTag || inTagName == kControlEditTextPasswordTag)
+				return setTextData(c, inData, inSize);
+			if (inTagName == kControlEditTextSelectionTag)
+			{
+				const ControlEditTextSelectionRec* selection = inData;
+
+				if (inSize != sizeof(ControlEditTextSelectionRec))
+					return errDataSizeMismatch;
+				if (c->textOwner && c->textOwner->setSelection)
+					return c->textOwner->setSelection(c, selection->selStart, selection->selEnd, c->textOwnerRef);
+				c->selStart = selection->selStart;
+				c->selEnd = selection->selEnd;
+				changed(c);
+				return noErr;
+			}
+			break;
+		case kClassPicture:
+			if (inTagName == kControlPictureHandleTag)
+			{
+				if (inSize != sizeof(Handle))
+					return errDataSizeMismatch;
+				c->content.contentType = kControlContentPictHandle;
+				c->content.u.picture = *(Handle const*) inData;
+				changed(c);
+				return noErr;
+			}
+			if (inTagName == kControlIconContentTag)
+			{
+				if (inSize != sizeof(ControlButtonContentInfo))
+					return errDataSizeMismatch;
+				c->content = *(const ControlButtonContentInfo*) inData;
+				changed(c);
+				return noErr;
+			}
+			break;
+		case kClassIcon:
+			if (inTagName == kControlIconContentTag)
+			{
+				if (inSize != sizeof(ControlButtonContentInfo))
+					return errDataSizeMismatch;
+				c->content = *(const ControlButtonContentInfo*) inData;
+				changed(c);
+				return noErr;
+			}
+			if (inTagName == kControlIconResourceIDTag)
+			{
+				if (inSize != sizeof(SInt16))
+					return errDataSizeMismatch;
+				c->content.contentType = kControlContentIconSuiteRes;
+				c->content.u.resID = *(const SInt16*) inData;
+				changed(c);
+				return noErr;
+			}
+			if (inTagName == kControlIconTransformTag || inTagName == kControlIconAlignmentTag)
 				return noErr;
 			break;
 		case kClassScrollBar:
@@ -3732,24 +3908,42 @@ OSStatus GetControlData(ControlRef inControl, ControlPartCode inPart, ResType in
 			break;
 		case kClassStaticText:
 			if (inTagName == kControlStaticTextCFStringTag)
-			{
-				CFStringRef text = CFRetain(c->title ? c->title : CFSTR(""));
-
-				return copyData(&text, sizeof(text), inBufferSize, inBuffer, outActualSize);
-			}
+				return copyTextData(c, inBufferSize, inBuffer, outActualSize);
 			if (inTagName == kControlStaticTextTextTag)
+				return getTextData(c, inBufferSize, inBuffer, outActualSize);
+			break;
+		case kClassEditText:
+			if (inTagName == kControlEditTextCFStringTag || inTagName == kControlEditTextPasswordCFStringTag)
+				return copyTextData(c, inBufferSize, inBuffer, outActualSize);
+			if (inTagName == kControlEditTextTextTag || inTagName == kControlEditTextPasswordTag)
+				return getTextData(c, inBufferSize, inBuffer, outActualSize);
+			if (inTagName == kControlEditTextSelectionTag)
 			{
-				char buffer[1024];
-				Size length = 0;
+				ControlEditTextSelectionRec selection = { c->selStart, c->selEnd };
 
-				if (c->title && CFStringGetBytes(c->title, CFRangeMake(0, CFStringGetLength(c->title)), kCFStringEncodingMacRoman, '?', false, (UInt8*) buffer, sizeof(buffer), (CFIndex*) &length) <= 0)
-					length = 0;
-				if (outActualSize)
-					*outActualSize = length;
-				if (inBuffer)
-					memcpy(inBuffer, buffer, length < inBufferSize ? length : inBufferSize);
-				return noErr;
+				if (c->textOwner && c->textOwner->getSelection &&
+					c->textOwner->getSelection(c, &selection.selStart, &selection.selEnd, c->textOwnerRef) != noErr)
+					return errDataNotSupported;
+				return copyData(&selection, sizeof(selection), inBufferSize, inBuffer, outActualSize);
 			}
+			break;
+		case kClassPicture:
+			if (inTagName == kControlPictureHandleTag)
+			{
+				Handle picture = c->content.contentType == kControlContentPictHandle ? c->content.u.picture :
+					c->content.contentType == kControlContentPictRes ? GetResource('PICT', c->content.u.resID) : NULL;
+
+				return copyData(&picture, sizeof(picture), inBufferSize, inBuffer, outActualSize);
+			}
+			if (inTagName == kControlIconContentTag)
+				return copyData(&c->content, sizeof(ControlButtonContentInfo), inBufferSize, inBuffer, outActualSize);
+			break;
+		case kClassIcon:
+			if (inTagName == kControlIconContentTag)
+				return copyData(&c->content, sizeof(ControlButtonContentInfo), inBufferSize, inBuffer, outActualSize);
+			if (inTagName == kControlIconResourceIDTag &&
+				(c->content.contentType == kControlContentIconSuiteRes || c->content.contentType == kControlContentCIconRes))
+				return copyData(&c->content.u.resID, sizeof(SInt16), inBufferSize, inBuffer, outActualSize);
 			break;
 		default:
 			break;
@@ -3970,6 +4164,51 @@ OSStatus CreateStaticTextControl(WindowRef window, const Rect* boundsRect, CFStr
 		c->hasFontStyle = true;
 	}
 	return finishControl(window, c, boundsRect, outControl);
+}
+
+OSStatus CreateEditTextControl(WindowRef window, const Rect* boundsRect, CFStringRef text, Boolean isPassword, Boolean useInlineInput, const ControlFontStyleRec* style, ControlRef* outControl)
+{
+	ControlRef c;
+	OSStatus status;
+
+	if (!outControl)
+		return paramErr;
+	status = makeControl(window, boundsRect, kClassEditText, outControl, &c);
+	if (status != noErr)
+		return status;
+	setTitle(c, text);
+	c->password = isPassword != 0;
+	if (style)
+	{
+		c->fontStyle = *style;
+		c->hasFontStyle = true;
+	}
+	return finishControl(window, c, boundsRect, outControl);
+}
+
+static OSStatus createContentControl(int cls, WindowRef window, const Rect* boundsRect, const ControlButtonContentInfo* content, ControlRef* outControl)
+{
+	ControlRef c;
+	OSStatus status;
+
+	if (!outControl)
+		return paramErr;
+	status = makeControl(window, boundsRect, cls, outControl, &c);
+	if (status != noErr)
+		return status;
+	if (content)
+		c->content = *content;
+	return finishControl(window, c, boundsRect, outControl);
+}
+
+OSStatus CreatePictureControl(WindowRef window, const Rect* boundsRect, const ControlButtonContentInfo* content, Boolean dontTrack, ControlRef* outControl)
+{
+	return createContentControl(kClassPicture, window, boundsRect, content, outControl);
+}
+
+OSStatus CreateIconControl(WindowRef window, const Rect* boundsRect, const ControlButtonContentInfo* icon, Boolean dontTrack, ControlRef* outControl)
+{
+	return createContentControl(kClassIcon, window, boundsRect, icon, outControl);
 }
 
 static OSStatus createGroupBox(WindowRef window, const Rect* boundsRect, CFStringRef title, Boolean primary, ControlRef* outControl)
@@ -4241,6 +4480,22 @@ ControlRef NewControl(WindowRef owningWindow, const Rect* boundsRect, ConstStr25
 		status = createRadioButton(owningWindow, boundsRect, title, initialValue, true, &c);
 	else if (procID >= kControlUserPaneProc && procID < kControlUserPaneProc + 8)
 		status = createUserPane(owningWindow, boundsRect, kControlSupportsEmbedding, &c);
+	else if (procID == kControlEditTextProc || procID == kControlEditTextPasswordProc || procID == kControlEditTextInlineInputProc)
+		status = CreateEditTextControl(owningWindow, boundsRect, title, procID == kControlEditTextPasswordProc, procID == kControlEditTextInlineInputProc, NULL, &c);
+	else if (procID == kControlPictureProc || procID == kControlPictureNoTrackProc)
+	{
+		// the value is the ID of the 'PICT' resource
+		ControlButtonContentInfo content = { kControlContentPictRes, { initialValue } };
+
+		status = CreatePictureControl(owningWindow, boundsRect, &content, procID == kControlPictureNoTrackProc, &c);
+	}
+	else if (procID >= kControlIconProc && procID <= kControlIconSuiteNoTrackProc)
+	{
+		// the value is the ID of the 'cicn' resource, or of the icon suite
+		ControlButtonContentInfo content = { procID >= kControlIconSuiteProc ? kControlContentIconSuiteRes : kControlContentCIconRes, { initialValue } };
+
+		status = CreateIconControl(owningWindow, boundsRect, &content, (procID & 1) != 0, &c);
+	}
 	else if (procID == kControlSeparatorLineProc)
 		status = createSeparator(owningWindow, boundsRect, &c);
 	else if (procID >= kControlGroupBoxTextTitleProc && procID < kControlGroupBoxTextTitleProc + 8)
