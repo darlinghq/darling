@@ -47,7 +47,7 @@ set(CLASSIC_GEN_HEADERS ${CLASSIC_GEN_DIR}/classic_traps.h ${CLASSIC_GEN_DIR}/cl
 	${CLASSIC_GEN_DIR}/classic_layouts.h ${CLASSIC_GEN_DIR}/classic_procinfo.h)
 set(CLASSIC_CFM68K_MARSHAL_HEADER ${CLASSIC_GEN_DIR}/classic_cfm68k_marshal.h)
 # The AppearanceLib and NavigationLib imports, declared in-tree (Multiversal's schema): a second and third --defs, each generated into
-# its own header (classic_<name before the dash>_imports.h). navigation-10.yaml has no entry yet: its header then has a count of 0.
+# its own header (classic_<name before the dash>_imports.h).
 set(CLASSIC_IMPORT_DEFS ${CLASSIC_ROOT}/tools/classic-gen/appearance-101.yaml ${CLASSIC_ROOT}/tools/classic-gen/navigation-10.yaml)
 set(CLASSIC_APPEARANCE_IMPORTS_HEADER ${CLASSIC_GEN_DIR}/classic_appearance_imports.h)
 set(CLASSIC_NAVIGATION_IMPORTS_HEADER ${CLASSIC_GEN_DIR}/classic_navigation_imports.h)
@@ -284,6 +284,8 @@ target_compile_options(test_classic_stdfile PRIVATE -std=c11 -Wall -Wextra -Wped
 target_include_directories(test_classic_stdfile PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_stdfile PRIVATE classic_mem)
 add_test(NAME classic_stdfile COMMAND test_classic_stdfile)
+# classic_nav.c is late bound wherever it is compiled (here, in classic_cfm68k_load and test_classic_mm), as in LaunchCFMApp.
+set_source_files_properties(classic_nav.c PROPERTIES COMPILE_DEFINITIONS CLASSIC_LATE_BIND)
 # Navigation Services for a CFM-68K program (classic_nav.c) on a mock of Darling's NavDisposeReply: the 68k records are smaller than Darling's, so the
 # canaries after each guest record must stay, the defaults are 0xE4 and the saveFileName of Darling's reply is released.
 add_executable(test_classic_nav ${CLASSIC_TESTS}/check_nav.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_nav.c)
@@ -351,9 +353,9 @@ else()
 endif()
 
 # The host adapter that prepares a CFM-68K container over a classic image (plan task C3).
-# classic_mm.c includes the generated AppearanceLib imports: their thunk pools and cg_ptr are classic_glue's, and the late-bound wrappers
+# classic_mm.c includes the generated AppearanceLib and NavigationLib imports: their thunk pools and cg_ptr are classic_glue's, and the late-bound wrappers
 # find Darling's functions through classic_glue_import, which the program or test that links this library defines
-add_library(classic_cfm68k_load STATIC classic_cfm68k_load.c classic_mm.c)
+add_library(classic_cfm68k_load STATIC classic_cfm68k_load.c classic_mm.c classic_nav.c)
 target_include_directories(classic_cfm68k_load PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CLASSIC_CFM_DIR} ${CLASSIC_GEN_DIR})
 target_compile_options(classic_cfm68k_load PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 target_link_libraries(classic_cfm68k_load PUBLIC classic_image classic_glue ${CLASSIC_CFM_LIB})
@@ -369,10 +371,11 @@ target_compile_options(test_classic_launch PRIVATE -std=c11 -Wall -Wextra -Wpeda
 target_compile_definitions(test_classic_launch PRIVATE CLASSIC_M1_DIR="${CLASSIC_TESTS}/m1")
 target_include_directories(test_classic_launch PRIVATE ${CLASSIC_TESTS} ${CLASSIC_ROOT}/tests/ppc-cfm)
 target_link_libraries(test_classic_launch PRIVATE ${CLASSIC_CFM_LIB} classic_launch)
+target_sources(test_classic_launch PRIVATE ${CLASSIC_TESTS}/glue_import_data.c)  # the real resolver is the program's own (cfm_native_m68k.c)
 add_test(NAME classic_launch COMMAND test_classic_launch)
 
 # Mixed Mode on the classic image (plan task C6): the RoutineDescriptor parser shared with the PowerPC side and the resolver of a UPP
-add_executable(test_classic_mm ${CLASSIC_TESTS}/check_mm.c classic_mm.c)
+add_executable(test_classic_mm ${CLASSIC_TESTS}/check_mm.c classic_mm.c classic_nav.c ${CLASSIC_TESTS}/glue_import_data.c)
 add_dependencies(test_classic_mm classic_gen_tables)
 target_compile_options(test_classic_mm PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_classic_mm PRIVATE ${CLASSIC_TESTS} ${CLASSIC_CFM_DIR} ${CMAKE_CURRENT_SOURCE_DIR} ${CLASSIC_GEN_DIR})
@@ -380,7 +383,7 @@ target_link_libraries(test_classic_mm PRIVATE classic_glue ${CLASSIC_CFM_LIB})
 add_test(NAME classic_mm COMMAND test_classic_mm)
 
 # The 30 imports of Appearance 1.0.1 against declarations written apart from the generator's input, the ten names of 1.1 absent, and SetControlFontStyle pinned
-add_executable(test_classic_appearance101 ${CLASSIC_TESTS}/check_appearance101.c)
+add_executable(test_classic_appearance101 ${CLASSIC_TESTS}/check_appearance101.c ${CLASSIC_TESTS}/glue_import_data.c)
 target_compile_options(test_classic_appearance101 PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_classic_appearance101 PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_appearance101 PRIVATE classic_cfm68k_load classic_image)
@@ -392,7 +395,7 @@ target_include_directories(classic_cfm PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CLAS
 target_compile_options(classic_cfm PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 target_link_libraries(classic_cfm PUBLIC classic_glue classic_cfm68k_load ${CLASSIC_CFM_LIB})
 
-add_executable(test_classic_cfm ${CLASSIC_TESTS}/check_cfm.c)
+add_executable(test_classic_cfm ${CLASSIC_TESTS}/check_cfm.c ${CLASSIC_TESTS}/glue_import_data.c)
 add_dependencies(test_classic_cfm classic_gen_tables)
 target_compile_options(test_classic_cfm PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_classic_cfm PRIVATE ${CLASSIC_TESTS} ${CLASSIC_GEN_DIR} ${CLASSIC_ROOT}/tests/ppc-cfm)

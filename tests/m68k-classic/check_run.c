@@ -234,6 +234,19 @@ static int32_t mock_get_theme_menu_background_region(const void *menu_rect, uint
 	return 0;
 }
 
+/* Darling's NavDisposeReply, which classic_nav.c calls with a Darling-sized reply built from the guest's: it notes the selection descriptor it was
+   given (the guest's 8 bytes at offset 6) and answers an error of its own. */
+static struct { unsigned calls; uint32_t type, handle; } nav_dispose;
+
+static int16_t mock_nav_dispose_reply(void *reply)
+{
+	note_call();
+	nav_dispose.calls++;
+	nav_dispose.type = classic_get32((uint8_t *)reply + 6);
+	nav_dispose.handle = classic_get32((uint8_t *)reply + 10);
+	return -128;  /* userCanceledErr: any nonzero answer that is not the stale one of a Pascal result space */
+}
+
 void (*classic_glue_import(const char *name))(void)
 {
 	if (strcmp(name, "DrawThemeMenuTitle") == 0)
@@ -250,6 +263,8 @@ void (*classic_glue_import(const char *name))(void)
 		return (void (*)(void))mock_get_theme_menu_bar_height;
 	if (strcmp(name, "DrawThemeFocusRect") == 0)
 		return (void (*)(void))mock_draw_theme_focus_rect;
+	if (strcmp(name, "NavDisposeReply") == 0)
+		return (void (*)(void))mock_nav_dispose_reply;
 	if (strcmp(name, "RegisterAppearanceClient") == 0)
 		return (void (*)(void))mock_register_appearance_client;
 	if (strcmp(name, "SetThemeWindowBackground") == 0)
@@ -1206,6 +1221,17 @@ static uint32_t app_stub(const struct sc *s, const char *name)
 	return import_stub(s, (enum classic_mm_import)(which < 0 ? 0 : which));
 }
 
+/* the stub of a NavigationLib import, by name */
+static uint32_t nav_stub(const struct sc *s, const char *name)
+{
+	const int which = classic_mm_import_find("NavigationLib", name);
+	char what[120];
+
+	snprintf(what, sizeof what, "NavigationLib has an import %s", name);
+	CHECK(what, which >= 0);
+	return import_stub(s, (enum classic_mm_import)(which < 0 ? 0 : which));
+}
+
 static int import_setup(struct sc *s, enum classic_model model, const char *label)
 {
 	if (!setup(s, model))
@@ -1489,6 +1515,71 @@ static void check_appearance_shapes(enum classic_model model, const char *label)
 			&& shapes.right == 4 && shapes.focus == 1 && rd32(&s, OUT(&s)) == 0xFFFF88A0u && rd32(&s, OUT(&s) + 8) == rd32(&s, OUT(&s) + 4) - 4);
 		snprintf(what, sizeof what, "%s: the call was between its own pair of syncs and outside the engine", label);
 		CHECK(what, shapes.before == 1 && shapes.after == 1 && shapes.before_at_call == 1 && shapes.after_at_call == 0 && lock_probe.finished == 1);
+	}
+	teardown(&s);
+}
+
+/* The Navigation Services imports take the C frame (GUESS N8): the parameters as longs above the return address, the result in D0 whole, and the callee pops
+   the parameters and the return address. D4 = SP before the pushes, D5 = SP after the call, D3 = D0. */
+static void check_navigation_imports(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[200];
+
+	memset(&shapes, 0, sizeof shapes);
+	memset(&nav_dispose, 0, sizeof nav_dispose);
+	memset(&lock_probe, 0, sizeof lock_probe);
+	if (import_setup(&s, model, label)) {
+		const uint32_t reply = OUT(&s) + 0x200;
+		uint32_t at = APP(&s);
+		const uint32_t stub = nav_stub(&s, "NavDisposeReply");
+
+		s.l.mirror.screen_before = count_before;
+		s.l.mirror.screen_after = count_after;
+		PUT(&s, CB_B(&s), 0x7800, 0x302F, 0x0004, 0x5240, 0x3F40, 0x0006, 0x4E75);
+		lock_probe.armed = 1;
+		wr32(&s, reply + 6, 0x61646472u);   /* the selection's descriptorType and dataHandle */
+		wr32(&s, reply + 10, 0x00AB0000u);
+		wr32(&s, reply + 20, 0xCAFEF00Du);  /* what follows the 20 bytes of the 68k record */
+		EMIT(&s, at, 0x280F, 0x2F3C, HI(reply), LO(reply), 0x4EB9, HI(stub), LO(stub), 0x2A0F, 0x2600);
+		put_tail(&s, at);
+		snprintf(what, sizeof what, "%s: NavDisposeReply reads its pointer as a long and calls Darling's once, between the mirror's two syncs, outside the engine", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0 && nav_dispose.calls == 1 && nav_dispose.type == 0x61646472u
+			&& nav_dispose.handle == 0x00AB0000u && shapes.before_at_call == 1 && shapes.after_at_call == 0 && shapes.before == 1
+			&& shapes.after == 1 && lock_probe.finished == 1);
+		snprintf(what, sizeof what, "%s: its OSErr is in D0 (the low word), not in a result space", label);
+		CHECK(what, (rd32(&s, OUT(&s)) & 0xFFFFu) == 0xFF80u);
+		snprintf(what, sizeof what, "%s: the callee pops the long and the return address: SP is as before the push", label);
+		CHECK(what, rd32(&s, OUT(&s) + 8) == rd32(&s, OUT(&s) + 4));
+		snprintf(what, sizeof what, "%s: the 20 bytes of the reply are cleared and the long after them is untouched", label);
+		CHECK(what, rd32(&s, reply + 6) == 0 && rd32(&s, reply + 10) == 0 && rd32(&s, reply + 20) == 0xCAFEF00Du);
+	}
+	teardown(&s);
+
+	if (import_setup(&s, model, label)) {
+		const uint32_t options = REGS(&s) + 0x2000;  /* 1554 bytes: clear of the code at APP and the pool at POOL */
+		uint32_t at = APP(&s);
+		const uint32_t stub = nav_stub(&s, "NavGetDefaultDialogOptions");
+
+		wr32(&s, options + 1554, 0xCAFEF00Du);  /* after the 1554 bytes of the 68k record, where Darling's record has 16 more */
+		EMIT(&s, at, 0x280F, 0x2F3C, HI(options), LO(options), 0x4EB9, HI(stub), LO(stub), 0x2A0F, 0x2600);
+		put_tail(&s, at);
+		snprintf(what, sizeof what, "%s: NavGetDefaultDialogOptions fills the 68k record (flags 0xE4), answers noErr in D0 and leaves the long after it", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0 && rd32(&s, OUT(&s)) == 0 && rd32(&s, options + 2) == 0x000000E4u
+			&& rd32(&s, options + 1554) == 0xCAFEF00Du);
+		snprintf(what, sizeof what, "%s: it pops one long and the return address", label);
+		CHECK(what, rd32(&s, OUT(&s) + 8) == rd32(&s, OUT(&s) + 4));
+	}
+	teardown(&s);
+
+	if (import_setup(&s, model, label)) {
+		uint32_t at = APP(&s);
+		const uint32_t stub = nav_stub(&s, "NavLibraryVersion");
+
+		EMIT(&s, at, 0x280F, 0x4EB9, HI(stub), LO(stub), 0x2A0F, 0x2600);
+		put_tail(&s, at);
+		snprintf(what, sizeof what, "%s: NavLibraryVersion, with no parameter, has the whole version long in D0 and pops only the return address", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0 && rd32(&s, OUT(&s)) == 0x00000100u && rd32(&s, OUT(&s) + 8) == rd32(&s, OUT(&s) + 4));
 	}
 	teardown(&s);
 }
@@ -2352,6 +2443,8 @@ int main(void)
 	check_appearance_imports(CLASSIC_MODEL_68030, "68030");
 	check_appearance_shapes(CLASSIC_MODEL_68000, "68000");
 	check_appearance_shapes(CLASSIC_MODEL_68030, "68030");
+	check_navigation_imports(CLASSIC_MODEL_68000, "68000");
+	check_navigation_imports(CLASSIC_MODEL_68030, "68030");
 	check_menu_callbacks(CLASSIC_MODEL_68000, "68000");
 	check_menu_callbacks(CLASSIC_MODEL_68030, "68030");
 	check_region_handles(CLASSIC_MODEL_68000, "68000");

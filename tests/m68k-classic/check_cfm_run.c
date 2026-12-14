@@ -241,8 +241,9 @@ static void check_library(void)
 	put_pstring(&s, NAME(&s), "FixLib");
 	put_pstring(&s, SYM(&s), "sub3");
 	put_pstring(&s, SYM(&s) + 0x20, "geta5");
-	put_pstring(&s, LIB(&s), "NavigationLib");
+	put_pstring(&s, LIB(&s), "QuickTimeLib");
 	put_pstring(&s, LIB(&s) + 0x20, "InterfaceLib");
+	put_pstring(&s, LIB(&s) + 0x40, "NavigationLib");
 	put_pstring(&s, SYM(&s) + 0x10, "nosuch");
 	put_descriptor(&s, DESC(&s), C_3_LONGS_TO_LONG);
 	put_descriptor(&s, DESC2(&s), C_NONE_TO_LONG);
@@ -259,6 +260,8 @@ static void check_library(void)
 		const struct arg missing[] = { { VAL, V(&s, CID) }, { IMM, SYM(&s) + 0x10 }, { PTR, V(&s, ADDR) }, { PTR, V(&s, CLS) } };
 		const struct arg iface[] = { { IMM, LIB(&s) + 0x20 }, { IMM, M68K }, { IMM, CFM_LOAD_REFERENCE }, { PTR, V(&s, 18) }, { IMM, 0 }, { IMM, 0 } };
 		const struct arg iface_find[] = { { VAL, V(&s, 18) }, { IMM, SYM(&s) }, { PTR, V(&s, ADDR) }, { PTR, V(&s, CLS) } };
+		const struct arg navlib[] = { { IMM, LIB(&s) + 0x40 }, { IMM, M68K }, { IMM, CFM_LOAD_REFERENCE }, { PTR, V(&s, 22) }, { IMM, 0 }, { IMM, 0 } };
+		const struct arg nav_find[] = { { VAL, V(&s, 22) }, { IMM, SYM(&s) }, { PTR, V(&s, ADDR) }, { PTR, V(&s, CLS) } };
 		const struct arg geta5[] = { { VAL, V(&s, CID) }, { IMM, SYM(&s) + 0x20 }, { PTR, V(&s, ADDR) }, { PTR, V(&s, CLS) } };
 
 		cfm_call(&c, 3, get, 7, V(&s, R0));            /* GetMemFragment */
@@ -278,6 +281,8 @@ static void check_library(void)
 		cfm_call(&c, 1, ppc, 6, V(&s, R0 + 7));        /* and for 'pwpc' */
 		cfm_call(&c, 1, iface, 6, V(&s, 19));          /* GetSharedLibrary of a library with import-table names */
 		cfm_call(&c, 5, iface_find, 4, V(&s, 20));     /* and FindSymbol of a name in it */
+		cfm_call(&c, 1, navlib, 6, V(&s, 23));         /* GetSharedLibrary of NavigationLib, which serves imports since N4 */
+		cfm_call(&c, 5, nav_find, 4, V(&s, 24));       /* and FindSymbol of a name in it */
 		w16(&c, 0x23FC); w32(&c, 0x600D); w32(&c, V(&s, 21));   /* the program went on to its end */
 		finish(&c);
 	}
@@ -300,6 +305,8 @@ static void check_library(void)
 		(uint16_t)rd_var(&s, R0 + 6) == (uint16_t)CFM_FRAG_NO_LIBRARY && rd_var(&s, TID) == 0);
 	CHECK("a library with names in the import table connects, and FindSymbol of a name in it is cfragNoSymbolErr", rd_var(&s, 19) == 0
 		&& rd_var(&s, 18) != 0 && (uint16_t)rd_var(&s, 20) == (uint16_t)CFM_FRAG_NO_SYMBOL);
+	CHECK("NavigationLib has import stubs now: it connects, and FindSymbol of a name in it is cfragNoSymbolErr (GUESS C94)", rd_var(&s, 23) == 0
+		&& rd_var(&s, 22) != 0 && (uint16_t)rd_var(&s, 24) == (uint16_t)CFM_FRAG_NO_SYMBOL);
 	CHECK("the program went on past the failed calls", rd_var(&s, 21) == 0x600D);
 	CHECK("and is not found for 'pwpc': fragLibNotFound", (uint16_t)rd_var(&s, R0 + 7) == (uint16_t)CFM_FRAG_NO_LIBRARY);
 	data = rd_var(&s, ADDR) - FX68_V(FX68_GETA5);
@@ -413,7 +420,7 @@ static void foreign_child(int fd)
 	}
 	memcpy(at(&s, CONT(&s), (uint32_t)len), file, len);
 	put_pstring(&s, NAME(&s), "AppFrag");
-	put_pstring(&s, LIB(&s), "NavigationLib");
+	put_pstring(&s, LIB(&s), "QuickTimeLib");
 	c = (struct code){ &s, FOREIGN(&s) };
 	{
 		const struct arg table[] = { { IMM, LIB(&s) }, { IMM, M68K }, { IMM, CFM_LOAD_REFERENCE }, { PTR, V(&s, TID) }, { IMM, 0 }, { IMM, 0 } };

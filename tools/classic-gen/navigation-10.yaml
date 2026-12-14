@@ -1,4 +1,15 @@
 # The routines of Navigation Services 1.0 that a CFM-68K program imports from NavigationLib, as Multiversal-schema entries (see
 # appearance-101.yaml), each `callconv: C` with `native: classic_nav.h`: the classic layer's own classic_nav_<name>(e, ...) serves it,
-# converting the 68k records to Darling's. gen.py reads this as a --defs and writes classic_navigation_imports.h; with no entry the
-# header has a count of 0 and no table. The entries arrive with the code that serves them.
+# converting the 68k records to Darling's. gen.py reads this as a --defs and writes classic_navigation_imports.h. A routine has its entry
+# here in the commit that adds the code serving it: NavServicesCanRun waits for the dialogs, so that NavServicesAvailable is never true
+# while NavGetFile is refused.
+- library: NavigationLib
+  function: {name: NavDisposeReply, return: OSErr, callconv: C, native: classic_nav.h, args: [{name: reply, type: NavReplyRecord *}]}
+- library: NavigationLib
+  function: {name: NavGetDefaultDialogOptions, return: OSErr, callconv: C, native: classic_nav.h, args: [{name: dialogOptions, type: NavDialogOptions *}]}
+- library: NavigationLib
+  function: {name: NavLibraryVersion, return: UInt32, callconv: C, native: classic_nav.h}
+- library: NavigationLib
+  function: {name: NavLoad, return: OSErr, callconv: C, native: classic_nav.h}
+- library: NavigationLib
+  function: {name: NavUnload, return: OSErr, callconv: C, native: classic_nav.h}

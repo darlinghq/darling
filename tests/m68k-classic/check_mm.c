@@ -442,7 +442,8 @@ static void check_imports(void)
 	uint32_t upp, upp2;
 	enum classic_mm_status st;
 
-	CHECK("the table is the four of InterfaceLib and the 30 of AppearanceLib", CLASSIC_MM_IMPORT_COUNT == 34 && CLASSIC_MM_APPEARANCE_FIRST == 4);
+	CHECK("the table is the four of InterfaceLib, the 30 of AppearanceLib and the 5 of NavigationLib", CLASSIC_MM_IMPORT_COUNT == 39 && CLASSIC_MM_APPEARANCE_FIRST == 4
+		&& CLASSIC_MM_NAVIGATION_FIRST == 34 && CLASSIC_MM_NAVIGATION_COUNT == 5);
 	CHECK("an Appearance import is found in AppearanceLib and nowhere else, and the others are not there",
 		classic_mm_import_find("AppearanceLib", "RegisterAppearanceClient") >= CLASSIC_MM_APPEARANCE_FIRST
 		&& classic_mm_import_find("AppearanceLib", "UnregisterAppearanceClient") >= CLASSIC_MM_APPEARANCE_FIRST
@@ -549,6 +550,46 @@ static void check_imports(void)
 	m.length = 11;
 	CHECK("an Appearance frame cut off is refused", classic_mm_import_args(mem_read, &m, (enum classic_mm_import)classic_mm_import_find("AppearanceLib", "SetThemeWindowBackground"), BASE, &c)
 		== CLASSIC_MM_ERR_STACK);
+
+	/* The Navigation Services calls (Programming With Navigation Services 1.1): the C frame, the parameters as longs, a callee that pops them, the result in D0 */
+	{
+		static const char *const names[] = { "NavDisposeReply", "NavGetDefaultDialogOptions", "NavLibraryVersion", "NavLoad", "NavUnload" };
+		unsigned i;
+		int found = 1, wrong_library = 0;
+
+		for (i = 0; i < 5; i++) {
+			int w = classic_mm_import_find("NavigationLib", names[i]);
+
+			found = found && w >= CLASSIC_MM_NAVIGATION_FIRST && w < CLASSIC_MM_IMPORT_COUNT && strcmp(classic_mm_import_name((enum classic_mm_import)w), names[i]) == 0
+				&& classic_mm_import_find_symbol(names[i]) == w;
+			wrong_library += classic_mm_import_find("AppearanceLib", names[i]) != -1 || classic_mm_import_find("InterfaceLib", names[i]) != -1;
+		}
+		CHECK("the 5 Navigation imports are found in NavigationLib, by name and by symbol, and under no other library", found && wrong_library == 0
+			&& classic_mm_import_has_library("NavigationLib") && classic_mm_import_find("NavigationLib", "NavServicesCanRun") == -1
+			&& classic_mm_import_find("NavigationLib", "RegisterAppearanceClient") == -1 && classic_mm_import_find("NavigationLib", "NewGestalt") == -1);
+	}
+	memset(&m, 0, sizeof m);
+	m.base = BASE;
+	m.length = 64;
+	put(&m, 4, 4, 0x2468);
+	put(&m, 8, 4, 0x7777);  /* stale data above the one parameter */
+	CHECK("NavDisposeReply's C frame: one long, 4 popped by the callee, no result space (the OSErr is in D0), the table's procedure information C",
+		classic_mm_import_args(mem_read, &m, (enum classic_mm_import)classic_mm_import_find("NavigationLib", "NavDisposeReply"), BASE, &c) == CLASSIC_MM_OK
+		&& c.a.count == 1 && c.a.args[0] == 0x2468 && c.a.pop == 4 && c.a.result_at == 0 && c.a.result_size == 2 && !c.a.pascal
+		&& cfm_procinfo_decode(c.proc_info, &pi) == CFM_MM_OK && pi.convention == CFM_CONV_C && pi.count == 1 && pi.size[0] == 4 && pi.result_size == 2);
+	CHECK("NavGetDefaultDialogOptions pops 4 too, and NavLibraryVersion, with no parameter and a long result, pops nothing",
+		classic_mm_import_args(mem_read, &m, (enum classic_mm_import)classic_mm_import_find("NavigationLib", "NavGetDefaultDialogOptions"), BASE, &c)
+			== CLASSIC_MM_OK && c.a.count == 1 && c.a.pop == 4 && c.a.args[0] == 0x2468
+		&& classic_mm_import_args(mem_read, &m, (enum classic_mm_import)classic_mm_import_find("NavigationLib", "NavLibraryVersion"), BASE, &c)
+			== CLASSIC_MM_OK && c.a.count == 0 && c.a.pop == 0 && c.a.result_size == 4 && c.a.result_at == 0);
+	CHECK("NavLoad and NavUnload have no parameter and an OSErr result, and pop nothing",
+		classic_mm_import_args(mem_read, &m, (enum classic_mm_import)classic_mm_import_find("NavigationLib", "NavLoad"), BASE, &c) == CLASSIC_MM_OK
+			&& c.a.count == 0 && c.a.pop == 0 && c.a.result_size == 2
+		&& classic_mm_import_args(mem_read, &m, (enum classic_mm_import)classic_mm_import_find("NavigationLib", "NavUnload"), BASE, &c) == CLASSIC_MM_OK
+			&& c.a.count == 0 && c.a.pop == 0 && c.a.result_size == 2);
+	m.length = 7;
+	CHECK("a Navigation frame cut off is refused", classic_mm_import_args(mem_read, &m, (enum classic_mm_import)classic_mm_import_find("NavigationLib", "NavDisposeReply"),
+		BASE, &c) == CLASSIC_MM_ERR_STACK);
 
 	/* NewRoutineDescriptor */
 	memset(&m, 0, sizeof m);

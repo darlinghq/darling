@@ -159,6 +159,12 @@ _Static_assert(CLASSIC_APPEARANCE_IMPORT_COUNT == CLASSIC_MM_APPEARANCE_COUNT, "
 _Static_assert(sizeof classic_appearance_imports / sizeof classic_appearance_imports[0] == CLASSIC_MM_APPEARANCE_COUNT,
 	"the rows import_row reads are the count it bounds by");
 
+/* The 5 of NavigationLib: the same, from navigation-10.yaml (GUESS N8, C convention); the callee pops the figure of the row. */
+#include "classic_navigation_imports.h"
+_Static_assert(CLASSIC_NAVIGATION_IMPORT_COUNT == CLASSIC_MM_NAVIGATION_COUNT, "an import of the table for each generated row");
+_Static_assert(sizeof classic_navigation_imports / sizeof classic_navigation_imports[0] == CLASSIC_MM_NAVIGATION_COUNT,
+	"the rows import_row reads are the count it bounds by");
+
 /* The library, symbol and procedure information of an import, 0 when `which` is none */
 static int import_row(int which, const char **library, const char **symbol, uint32_t *proc_info)
 {
@@ -166,10 +172,14 @@ static int import_row(int which, const char **library, const char **symbol, uint
 		return 0;
 	if (which < CLASSIC_MM_APPEARANCE_FIRST) {
 		*library = imports[which].library, *symbol = imports[which].symbol, *proc_info = imports[which].proc_info;
-	} else {
+	} else if (which < CLASSIC_MM_NAVIGATION_FIRST) {
 		const struct classic_appearance_import *a = &classic_appearance_imports[which - CLASSIC_MM_APPEARANCE_FIRST];
 
 		*library = a->library, *symbol = a->name, *proc_info = a->proc_info;
+	} else {
+		const struct classic_navigation_import *n = &classic_navigation_imports[which - CLASSIC_MM_NAVIGATION_FIRST];
+
+		*library = n->library, *symbol = n->name, *proc_info = n->proc_info;
 	}
 	return 1;
 }
@@ -223,6 +233,11 @@ uint32_t classic_mm_appearance_call(enum classic_mm_import which, const struct c
 	return classic_appearance_imports[which - CLASSIC_MM_APPEARANCE_FIRST].call(env, args);
 }
 
+uint32_t classic_mm_navigation_call(enum classic_mm_import which, const struct classic_glue_env *env, const uint32_t *args)
+{
+	return classic_navigation_imports[which - CLASSIC_MM_NAVIGATION_FIRST].call(env, args);
+}
+
 enum classic_mm_status classic_mm_import_args(cfm_rd_read read, void *ctx, enum classic_mm_import which, uint32_t sp,
 	struct classic_mm_import_call *out)
 {
@@ -249,7 +264,7 @@ enum classic_mm_status classic_mm_import_args(cfm_rd_read read, void *ctx, enum 
 		c.a.count = 2;
 		c.a.pop = 8;
 		break;
-	default: {  /* the Pascal ones: the table's procedure information gives the frame */
+	default: {  /* the others: the table's procedure information gives the frame (Pascal for Appearance, C for Navigation) */
 		const char *library, *symbol;
 		uint32_t proc_info;
 
@@ -258,6 +273,8 @@ enum classic_mm_status classic_mm_import_args(cfm_rd_read read, void *ctx, enum 
 		if (classic_mm_collect_args(read, ctx, sp, proc_info, &c.a) != CLASSIC_MM_OK)
 			return CLASSIC_MM_ERR_STACK;
 		c.proc_info = proc_info;
+		if (which >= CLASSIC_MM_NAVIGATION_FIRST)  /* a C frame: collect_args read longs and pops none; the callee pops the generated figure */
+			c.a.pop = classic_navigation_imports[which - CLASSIC_MM_NAVIGATION_FIRST].callee_pops;
 	}
 	}
 	*out = c;
