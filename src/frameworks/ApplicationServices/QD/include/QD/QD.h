@@ -204,6 +204,7 @@ Boolean EmptyRgn(RgnHandle rgn);
 Boolean EqualRgn(RgnHandle rgnA, RgnHandle rgnB);
 Boolean PtInRgn(Point pt, RgnHandle rgn);
 Boolean RectInRgn(const Rect *r, RgnHandle rgn);
+Boolean IsRegionRectangular(RgnHandle region);
 Rect *GetRegionBounds(RgnHandle region, Rect *bounds);
 Boolean EqualPt(Point a, Point b);
 /* The smallest rectangle that has both points as corners */

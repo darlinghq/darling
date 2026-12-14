@@ -51,6 +51,10 @@ enum {
 	kControlTabSmallProc = 129,
 	kControlImageWellProc = 176,
 	kControlChasingArrowsProc = 112,
+	kControlTriangleProc = 64,
+	kControlTriangleLeftFacingProc = 65,
+	kControlTriangleAutoToggleProc = 66,
+	kControlTriangleLeftFacingAutoToggleProc = 67,
 };
 
 enum {
