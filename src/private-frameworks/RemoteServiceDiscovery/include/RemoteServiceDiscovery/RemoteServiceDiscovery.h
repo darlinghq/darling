@@ -20,6 +20,10 @@
 #ifndef _RemoteServiceDiscovery_H_
 #define _RemoteServiceDiscovery_H_
 
+#include <stdint.h>
+
+typedef uint32_t remote_device_state_t __attribute__((swift_wrapper(struct)));
+
 /* The argument lists are not known; the implementations ignore their arguments. */
 void *remote_device_copy_unique_of_type();
 void *remote_device_copy_property();
