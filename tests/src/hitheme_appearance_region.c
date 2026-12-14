@@ -70,7 +70,8 @@ static int finish(const char *name)
 }
 
 // The region routines of Appearance 1.0.1 (Inside Macintosh: Mac OS 8 Toolbox Reference, Appearance Manager):
-// DrawThemeFocusRegion draws or erases a ring around a region, outside it. Hand-run under Darling: no CI builds
+// DrawThemeFocusRegion draws or erases a ring around a region, outside it; GetThemeMenuBackgroundRegion sets the region
+// the menu background fills. Hand-run under Darling: no CI builds
 // tests/src.
 
 int main(void)
@@ -117,6 +118,25 @@ int main(void)
 	CHECK(pixel(28, 40) != white && pixel(71, 40) == white);
 	Rect everything = { -32000, -32000, 32000, 32000 };
 	ClipRect(&everything);
+
+	// The menu background region is what DrawThemeMenuBackground fills, for each type, and is set, not added to
+	Rect menu = { 20, 20, 80, 70 }, bounds;
+	RgnHandle background = NewRgn();
+	RectRgn(background, &legRect);
+	for (int type = kThemeMenuTypePullDown; type <= kThemeMenuTypeHierarchical; type++)
+	{
+		CHECK(GetThemeMenuBackgroundRegion(&menu, type, background) == noErr);
+		GetRegionBounds(background, &bounds);
+		CHECK(bounds.top == 20 && bounds.left == 20 && bounds.bottom == 80 && bounds.right == 70);
+		CHECK(PtInRgn((Point) { 79, 69 }, background) && !PtInRgn((Point) { 80, 69 }, background) && !PtInRgn((Point) { 50, 19 }, background));
+	}
+	paintWhite();
+	CHECK(DrawThemeMenuBackground(&menu, kThemeMenuTypePullDown) == noErr);
+	CHECK(pixel(20, 20) != white && pixel(69, 79) != white && pixel(19, 50) == white && pixel(40, 80) == white);
+	CHECK(GetThemeMenuBackgroundRegion(&menu, 3, background) == paramErr);
+	CHECK(GetThemeMenuBackgroundRegion(NULL, kThemeMenuTypePullDown, background) == paramErr);
+	CHECK(GetThemeMenuBackgroundRegion(&menu, kThemeMenuTypePullDown, NULL) == paramErr);
+	DisposeRgn(background);
 
 	DisposeRgn(arm);
 	DisposeRgn(leg);

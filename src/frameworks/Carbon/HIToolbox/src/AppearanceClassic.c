@@ -539,4 +539,15 @@ OSStatus DrawThemeFocusRegion(RgnHandle inRegion, Boolean inHasFocus)
 	return drawInPort(&bounds, kThemeStateActive, (uintptr_t) &focus, 3, drawFocusRegion);
 }
 
+// The region DrawThemeMenuBackground fills: the rectangle, in the caller's coordinates (GUESS C133)
+OSStatus GetThemeMenuBackgroundRegion(const Rect *inMenuRect, ThemeMenuType inMenuType, RgnHandle outRegion)
+{
+	if (inMenuRect == NULL || outRegion == NULL || inMenuRect->right < inMenuRect->left || inMenuRect->bottom < inMenuRect->top)
+		return paramErr;
+	if (inMenuType != kThemeMenuTypePullDown && inMenuType != kThemeMenuTypePopUp && inMenuType != kThemeMenuTypeHierarchical)
+		return paramErr;
+	RectRgn(outRegion, inMenuRect);
+	return noErr;
+}
+
 #endif
