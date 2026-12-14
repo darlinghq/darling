@@ -23,7 +23,7 @@ bound() { perl -e 'alarm 30; exec @ARGV' -- "$@"; } # every guest run is bounded
 
 mach_build() { # build the dylib, launcher and tbd into $MD once per run
 	mkdir -p "$OUT/libsystem"
-	[ -s "$MD/libSystem.B.dylib" ] && [ "${MACH_REBUILD:-0}" != 1 ] && return 0
+	[ "${MACH_SKIP_BUILD:-0}" = 1 ] && [ -s "$MD/libSystem.B.dylib" ] && return 0
 	libsys_build mach > "$OUT/libsystem/mach.build" 2>&1 || { echo "FAIL: libsystem build"; tail -5 "$OUT/libsystem/mach.build"; exit 2; }
 }
 mach_guest() { # NAME SRC [clang args]: guest linked against the private libSystem stub into $MD/NAME

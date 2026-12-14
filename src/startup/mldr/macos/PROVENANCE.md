@@ -218,7 +218,7 @@ convention (`svc #0x80`, trap number negated in x16, result in x0) is a fact, ob
 |---|---|---|
 | trap numbers -10 -12 -16 -18 -19 -21 -24 -25 -26 -27 -28 -29 | recalled from the public numbering | `e1_traps`: `vm_allocate_kr`, `dealloc_kr`, `mod_refs_drop_kr`, `insert_right_kr`, `port_construct_kr`, `names_distinct`; `tests/mldr/macos/libsystem_mach.sh` on our own wrappers |
 | `mach_msg2` trap -47 | recalled | `e1_traps`: `send_kr=0`, `recv_payload=feedbeef` |
-| option bit `0x400000000` (queue destination) | recalled | `e1_traps` loopback `send_kr=0`; leaving it off is SIGKILL (rc 137) |
+| option bit `0x400000000` (queue destination) | recalled | `e1_traps` loopback `send_kr=0`; `libsystem_machmsg.sh` (MACH_KILLS=1): leaving it off is SIGKILL (rc 137); a send to a name whose receive right is gone returns 0x10000010 |
 | option bit `0x200000000` (kernel-object destination) | recalled | `e1_traps`: MIG reply id 3509 from the task port |
 | option bit `0x1000000000` (vector form) | recalled, NOT confirmed: killed with our arguments (`killed v 137`) | not shipped in our header |
 | header fields repeated in registers x2 to x5 and descriptor count and receive name in x5 | found by trial | `e1_traps` `recv_id`, `recv_payload` |

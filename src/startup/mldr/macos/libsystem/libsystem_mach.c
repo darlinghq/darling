@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Self ports, port lifecycle and vm_allocate for the private libSystem: thin wrappers over the Mach traps. Interface
 // facts only, see PROVENANCE.md. No state, so they work without any initialiser having run.
-#include "mach_trap.h"
+#include "mach_msg.h"
 
 typedef int kern_return_t;
 typedef mach_u32 mach_port_t;
@@ -35,3 +35,10 @@ kern_return_t mach_port_destruct(mach_port_t task, mach_port_t name, int srdelta
 
 kern_return_t vm_allocate(mach_port_t task, mach_u64 *addr, mach_u64 size, int flags) { return mach_vm_allocate_trap(task, addr, size, flags); }
 kern_return_t vm_deallocate(mach_port_t task, mach_u64 addr, mach_u64 size) { return (kern_return_t)MACH_T3(MACH_N_VM_DEALLOCATE, task, addr, size); }
+
+// Queue destinations only until the destination classifier arrives: a send to a kernel object would be killed.
+kern_return_t mach_msg(void *msg, int option, mach_u32 send_size, mach_u32 rcv_size, mach_port_t rcv_name, mach_u32 timeout, mach_port_t notify)
+{
+	(void)notify;
+	return mach_msg2_trap(msg, (mach_u64)(mach_u32)option | MACH_CLASS_QUEUE, send_size, rcv_size, rcv_name, timeout);
+}

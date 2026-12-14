@@ -26,5 +26,5 @@ exports:
                        __dyld_register_func_for_add_image, __dyld_register_func_for_remove_image,
                        __tlv_bootstrap, __tlv_atexit,
                        _mach_task_self, _mach_thread_self, _mach_host_self, _mach_reply_port, _mach_port_allocate, _mach_port_deallocate,
-                       _mach_port_mod_refs, _mach_port_insert_right, _mach_port_construct, _mach_port_destruct, _vm_allocate, _vm_deallocate ]
+                       _mach_port_mod_refs, _mach_port_insert_right, _mach_port_construct, _mach_port_destruct, _vm_allocate, _vm_deallocate, _mach_msg ]
 ...
