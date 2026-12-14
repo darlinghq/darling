@@ -591,6 +591,16 @@ static void init_while_another_asks(struct fake *f)
 	re.done_during_init = atomic_load(&re.thread_done);
 }
 
+/* a second thread asks for the fragment while its init runs, and the init then fails */
+static void init_fails_while_another_asks(struct fake *f)
+{
+	const struct timespec wait = { 0, 150 * 1000 * 1000 };
+
+	re.thread_started = pthread_create(&re.thread, NULL, second_thread, f->table) == 0;
+	nanosleep(&wait, NULL);
+	re.done_during_init = atomic_load(&re.thread_done);
+}
+
 /* An initialization routine may call the API (RT 1-35: it runs when the fragment's imports are resolved, and FindSymbol and GetSharedLibrary
    are imports like any other): the table's lock is not held across it, its own fragment is found and not initialized again, and a second
    thread's call waits for the routine's end (GUESS G7, G8, G9). Before, the first such call waited for the lock its caller held. */
@@ -675,6 +685,22 @@ static void test_init_reentry(void)
 		cfm_fragments_destroy(&fr);
 		fake_release(&fk);
 	}
+
+	fake_init(&fk);
+	h = host_of(&fk);
+	h.runs_m68k = 1;
+	cfm_fragments_init(&fr, &h);
+	memset(&re, 0, sizeof re);
+	re.thread_call = THREAD_FINDS;
+	fk.table = &fr;
+	fk.on_init = init_fails_while_another_asks;
+	fk.init_returns = 1;
+	CHECK("an init fails while a second thread asks for its fragment", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Self", CFM_LOAD_REFERENCE,
+		&c, &main_at) == 1 && re.thread_started && pthread_join(re.thread, NULL) == 0);
+	CHECK("the second thread waited, was woken, and found no such library", !re.done_during_init && atomic_load(&re.thread_done)
+		&& re.thread_result == CFM_FRAG_NO_LIBRARY && re.thread_connection == NULL && fr.count == 0);
+	cfm_fragments_destroy(&fr);
+	fake_release(&fk);
 }
 
 int main(void)
