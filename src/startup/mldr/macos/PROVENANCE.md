@@ -645,3 +645,8 @@ Register and check_in handling (`machsrv.c`, `xpc_lookup.c`; unit test `tests/ml
   1101 name in use, 1102 unknown or malformed, 1103 already checked in, 1105 table full (numbers from the public `bootstrap.h`, meanings
   ours), and the check_in ok-reply (the lookup reply shape with the port descriptor's disposition set to move-receive, 16). The table cap
   of 64 names is ours. The tests assert these only against the server itself.
+
+`probes/mach/miniserver.c` (the E2 test server named in the probe section above) is retired in M1: nothing builds or runs it. The two
+rows it served that no other test covers (fork child reaches the server, host client gets kr 22) now run against the test-only
+`machsrv/test/echo_service.c`; its proxy and hostile rows are covered by `machsrv_run.sh` and its wrong-tag row by `libsystem_bootstrap.sh` (probe `strtag`). The file stays in the tree until
+its deletion is confirmed.

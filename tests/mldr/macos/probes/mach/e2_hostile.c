@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* malformed lookup requests to our bootstrap port (run it behind miniserver). Each must be refused
+/* malformed lookup requests to our bootstrap port (run it behind machsrv). Each must be refused
  * with an error reply and the server must keep serving; "evil" in a log line means a parser check failed. */
 #include "mach_raw.h"
 
