@@ -136,7 +136,9 @@ static int lookup_marshal(const struct cfm_m68k *m, const char *library, const c
 		const struct classic_cfm68k_import *found = bsearch(symbol, classic_cfm68k_imports,
 			sizeof classic_cfm68k_imports / sizeof classic_cfm68k_imports[0],
 			sizeof classic_cfm68k_imports[0], cmp_classic_import);
-		if (found != NULL) {
+		/* nor may a NavigationLib row serve an import that names another library, or that one in another case (G1b-8 in
+		   tools/classic-gen/cfm68k.py) */
+		if (found != NULL && strcmp(found->library, "NavigationLib") != 0) {
 			if (found->nslots > CFM_M68K_MAX_ARGS)
 				return 0;
 			out->imp.name = found->name;
