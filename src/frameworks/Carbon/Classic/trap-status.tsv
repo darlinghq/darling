@@ -667,6 +667,7 @@ TEGetText	darling
 NewWindow	darling	a window in the application's own storage (classic_windows.c)	fn=classic_NewWindow ptrs=none
 GetNewWindow	darling		fn=classic_GetNewWindow ptrs=none
 NewCWindow	darling	a color window in the application's own storage, as NewWindow (classic_windows.c)	fn=classic_NewCWindow ptrs=none
+SetWinColor	darling	the window color table is accepted and has no effect (classic_windows.c)	fn=classic_SetWinColor ptrs=none
 GetNewCWindow	darling		fn=classic_GetNewCWindow ptrs=none
 ShowWindow	darling		ptrs=none
 HideWindow	darling		ptrs=none
@@ -760,6 +761,7 @@ NoteAlert	darling		procs=fp
 CautionAlert	darling		procs=fp
 ModalDialog	darling		procs=fp
 NewDialog	darling		ptrs=none
+NewColorDialog	darling	the Color Dialog Manager call, over Darling dialogs	ptrs=none
 GetNewDialog	darling		ptrs=none
 DisposeDialog	darling		ptrs=none
 IsDialogEvent	darling	

@@ -411,6 +411,15 @@ void classic_GetCWMgrPort(void *port_out)
 		classic_put32(port_out, (uint32_t)(uintptr_t)port);
 }
 
+/* SetWinColor (Inside Macintosh: Imaging With QuickDraw, Color Window Manager): the window color table of a window. The windows here keep no color
+   table and the Window Manager draws them in the standard colors, so the table is accepted and has no effect, as for a PowerPC application
+   (LaunchCFMApp's cfm_tb_set_win_color). */
+void classic_SetWinColor(void *window, void *color_table)
+{
+	(void)window;
+	(void)color_table;
+}
+
 void classic_windows_bind(const struct classic_glue_env *env, uint8_t *low)
 {
 	wdef_env = env;

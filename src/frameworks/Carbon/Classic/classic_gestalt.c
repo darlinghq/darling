@@ -59,6 +59,7 @@ static struct {
 enum { MAX_REGISTERED = 16 };
 static struct registered {
 	uint32_t selector, proc_info;
+	uint8_t reg;  /* a register-based 68k selector function (NewGestalt trap): D0 in, A0 and D0 out; else proc_info says (CFM-68K) */
 	struct classic_cb_slot slot;
 } registry[MAX_REGISTERED];
 static unsigned registered_count;
@@ -142,15 +143,85 @@ int16_t classic_gestalt_new(const struct classic_glue_env *genv, uint32_t select
 	return noErr;
 }
 
+/* NewGestalt as the trap $A3AD makes it (Inside Macintosh: Operating System Utilities, Gestalt Manager, "NewGestalt" and "MySelectorFunction"):
+   proc is the address of a selector function that takes the selector in D0 and gives the response in A0 and the OSErr in D0. The registry is
+   the one of classic_gestalt_new; the function runs on the engine through env->call68k_regs. Not enforced: the book wants the function in the
+   system heap (gestaltLocationErr otherwise), and a program that keeps it in its own heap is served too (GUESS C147). */
+int16_t classic_gestalt_new_reg(const struct classic_glue_env *genv, uint32_t selector, uint32_t proc)
+{
+	int32_t v;
+
+	if (!env.ready)
+		return gestaltUnknownErr;
+	if (proc == 0 || genv->call68k_regs == NULL)
+		return paramErr;
+	if (serves(selector, &v) || registered_for(selector))
+		return gestaltDupSelectorErr;
+	if (registered_count == MAX_REGISTERED)
+		return memFullErr;
+	registry[registered_count].selector = selector;
+	registry[registered_count].reg = 1;
+	registry[registered_count].slot.proc = proc;
+	registry[registered_count].slot.env = *genv;
+	registered_count++;
+	return noErr;
+}
+
+/* ReplaceGestalt ($A5AD): a registered selector function is replaced and the old one's address comes back. A selector that the table answers
+   gets a registered function too, which then answers first; its "old function" has no address, so *old is 0 (GUESS C148). A selector nobody
+   answers is gestaltUndefSelectorErr. */
+int16_t classic_gestalt_replace(const struct classic_glue_env *genv, uint32_t selector, uint32_t proc, uint32_t *old)
+{
+	int32_t v;
+	struct registered *f = NULL;
+	unsigned i;
+
+	*old = 0;
+	if (!env.ready)
+		return gestaltUnknownErr;
+	if (proc == 0 || genv->call68k_regs == NULL)
+		return paramErr;
+	for (i = 0; i < registered_count; i++)
+		if (registry[i].selector == selector)
+			f = &registry[i];
+	if (f == NULL) {
+		if (!serves(selector, &v))
+			return gestaltUndefSelectorErr;
+		if (registered_count == MAX_REGISTERED)
+			return memFullErr;
+		f = &registry[registered_count++];
+		f->selector = selector;
+	} else if (f->reg) {
+		*old = f->slot.proc;
+	} else {
+		return paramErr;  /* a CFM-68K descriptor: not replaced by an address */
+	}
+	f->reg = 1;
+	f->proc_info = 0;
+	f->slot.proc = proc;
+	f->slot.env = *genv;
+	return noErr;
+}
+
 /* Runs the selector function: the response goes to it by address, in a 4-byte block in guest byte order that the engine copies back */
 static int16_t run_selector_function(const struct registered *f, int32_t *response)
 {
 	uint8_t block[4] = { 0 };
+	uint32_t d0 = 0, a0 = 0;
 	const uint32_t args[2] = { f->selector, 0 };  /* argument 1 is the block's guest address, which the engine fills in */
 	const struct classic_cb_buf buf = { 1, block, sizeof block, 0 };
 	uint32_t result = 0;
 	int16_t err;
 
+	if (f->reg) {  /* the registers of the 68k interface: the selector in D0, the response in A0 and the result in D0 on return */
+		if (f->slot.env.call68k_regs(f->slot.env.call_ctx, f->slot.proc, f->selector, &d0, &a0) != NULL) {
+			*response = 0;
+			return gestaltUnknownErr;
+		}
+		err = (int16_t)d0;
+		*response = err == noErr ? (int32_t)a0 : 0;
+		return err;
+	}
 	/* not classic_cb_invoke, which answers 0 when the engine could not run the routine: that would read as noErr (IM: Could not obtain the response) */
 	if (f->slot.env.call68k(f->slot.env.call_ctx, f->slot.proc, f->proc_info, args, &buf, 1, &result) != NULL) {
 		*response = 0;
@@ -173,11 +244,14 @@ int16_t ClassicGestalt(int32_t selector, int32_t *response)
 	*response = 0;
 	if (!env.ready)
 		return gestaltUnknownErr;
-	if (!serves((uint32_t)selector, &v)) {
+	{
 		const struct registered *f = registered_for((uint32_t)selector);
 
-		return f ? run_selector_function(f, response) : gestaltUndefSelectorErr;
+		if (f)  /* a registered function answers first, so that ReplaceGestalt can take over a selector of the table */
+			return run_selector_function(f, response);
 	}
+	if (!serves((uint32_t)selector, &v))
+		return gestaltUndefSelectorErr;
 	*response = v;
 	return noErr;
 }
