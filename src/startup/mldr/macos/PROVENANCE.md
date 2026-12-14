@@ -619,3 +619,20 @@ FEX harness, misaligned locked operations: `StrictInProcessSplitLocks` is not se
 - The private libSystem's initialiser (`libsystem_init`) now runs the forked mach_msg2 self-test; that path is built but only the
   self-test function itself is exercised here (no dyld run).
 - machsrv does not require the `type` key of a lookup (the unchanged hostile probe lacks it); the real launchd does.
+
+## Mach layer M1 (`machsrv/`, `tests/mldr/macos/probes/mach/e4_regcap.c`, checked 2026-12-14)
+
+Clean-room as in M0: public SDK headers and black-box observation only; no xnu, launchd or libxpc source, no disassembly; the APSL
+`dyld-port/rt/rt_mach.c` is never read, linked or copied. "bootstrapd" in FEASIBILITY is an alias of `machsrv` (one server, not two).
+
+| Item | Recalled or observed | Re-confirmed by |
+|---|---|---|
+| register request: id `0x400000cc`, 2 descriptors, keys handle, flags, name, type, port, domain-port | observed: bytes the public `bootstrap_register` (deprecated, `<servers/bootstrap.h>`) sent to a port we served (`capture.c`) | `probes/mach/run.sh` row E4 against `fixtures/register.hex` |
+| check_in request: id `0x400000ce`, 1 descriptor, keys handle, flags, name, type, domain-port | observed: same method, `bootstrap_check_in` | row E4, `fixtures/check_in.hex` |
+| `type` value | observed: 7 in register, check_in and lookup alike, so it does not discriminate; the message id does | row E4 compares the three |
+| register descriptor order (service port 0, domain port 1) | observed: descriptor 1 is the receiving port, the client's bootstrap port; the other of the two is the service port | row E4 (`domdesc=1`) |
+| `bootstrap_register2` | not in the public header; never called | n/a |
+
+No register or check_in reached the real launchd: the client's bootstrap port was ours. Replies to register and check_in are NOT
+observed (answering them for real changes launchd state): they are ours, arbitrary and unverified, and a test that passes proves
+self-consistency only, never a match with launchd.
