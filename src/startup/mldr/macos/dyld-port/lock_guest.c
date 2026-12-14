@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Ours only: two threads load, call and unload the same 16 dylibs in the same order: each load holds dyld's global lock for a while, so they meet there. */
+/* Ours only: two threads load, call and unload the same 16 dylibs, four rounds, in the same order: each load holds dyld's global lock for a while, so they meet there. */
 #include <dlfcn.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -13,8 +13,8 @@ static void *worker(void *p)
 	(void)p;
 	__atomic_add_fetch(&ready, 1, __ATOMIC_SEQ_CST);
 	while (ready < 2) {} /* both threads start together */
-	for (int i = 0; i < 16; i++) {
-		snprintf(path, sizeof path, "/app/lib/libLK%d.dylib", i);
+	for (int i = 0; i < 64; i++) {
+		snprintf(path, sizeof path, "/app/lib/libLK%d.dylib", i % 16);
 		void *h = dlopen(path, RTLD_NOW);
 		int (*f)(void) = h ? (int (*)(void))dlsym(h, "lock_lib_value") : 0;
 		if (!f || f() != 7 || dlclose(h)) bad++;

@@ -55,7 +55,7 @@ guest() { # dyld root: runs the guest, rc in $rc
 }
 guest "$T/dyld" "$R"
 [ "$rc" = 0 ] && [ "$(cat "$D/g.out")" = "failed loads: 0 0" ] || { echo "FAIL: rc=$rc $(cat "$D/g.out") $(head -c 200 "$D/g.err")"; exit 1; }
-echo "ok: 2 threads load, call and unload the same 16 dylibs in the same order: no failed load, no crash"
+echo "ok: 2 threads load, call and unload the same 16 dylibs, four rounds, in the same order: no failed load, no crash"
 echo "== mutation probes"
 mutate() { # name sed-expression: edits a copy of libsystem_lock.c; the unit test must fail
 	cp "$LS/libsystem_lock.c" "$D/mut/$1.c"
@@ -67,7 +67,7 @@ mutate() { # name sed-expression: edits a copy of libsystem_lock.c; the unit tes
 mutate lock_noop 's/^\tif (__atomic_compare_exchange_n(w, &c, 1, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return;/\treturn;/'
 mutate unlock_without_wake 's/libsystem_wake_word(w, 0);/(void)0;/'
 mutate recursion_not_counted 's/{ l->depth++; return; }/return;/'
-gmutate() { # name file sed-expression: a libSystem built with the change; the guest must fail in one of 8 runs
+gmutate() { # name file sed-expression: a libSystem built with the change; the guest must fail in one of 30 runs
 	local M="$D/gmut/$1"
 	mkdir -p "$M/src" "$M/out" "$M/root/usr/lib" "$M/root/app/lib"
 	cp "$LS"/*.s "$LS"/*.c "$LS"/*.h "$LS"/*.tbd "$LS"/strip_dep.py "$LS"/tbd_symbols.py "$LS"/build.sh "$M/src/"
@@ -78,8 +78,8 @@ gmutate() { # name file sed-expression: a libSystem built with the change; the g
 	"$M/src/build.sh" "$M/src" "$M/out"
 	cp "$M/out/libSystem.B.dylib" "$M/root/usr/lib/"; cp -R "$R/app/." "$M/root/app/"
 	local root; root="$(cd "$M/root" && pwd -P)" bad=0
-	for _ in 1 2 3 4 5 6 7 8; do guest "$T/dyld" "$root"; [ "$rc" = 0 ] && [ "$(cat "$D/g.out")" = "failed loads: 0 0" ] || { bad=1; break; }; done
-	[ "$bad" = 1 ] || { echo "FAIL: mutation '$1' survived 8 runs"; exit 1; }
+	for _ in $(seq 1 30); do guest "$T/dyld" "$root"; [ "$rc" = 0 ] && [ "$(cat "$D/g.out")" = "failed loads: 0 0" ] || { bad=1; break; }; done
+	[ "$bad" = 1 ] || { echo "FAIL: mutation '$1' survived 30 runs"; exit 1; }
 	echo "ok: mutation '$1' is caught (rc=$rc $(head -c 60 "$D/g.out" | tr '\n' ' '))"
 }
 mkdir -p "$D/gmut"
