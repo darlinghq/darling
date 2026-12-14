@@ -8,6 +8,7 @@ set(CarbonCore_SRCS
 	MacMemory.cpp
 	MacRecordHeap.c
 	Collections.cpp
+	LegacyText.cpp
 	MixedModeCallable.c
 	MacLocales.cpp
 	UnicodeUtilities.cpp
