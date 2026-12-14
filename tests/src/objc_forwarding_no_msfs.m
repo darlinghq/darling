@@ -1,7 +1,9 @@
 // Copyright (C) 2026 Lubos Dolezel
 // A message to an object whose root class implements neither -methodSignatureForSelector: nor
-// -doesNotRecognizeSelector: must log the NSForwarding warnings and abort (SIGABRT), not forward
-// those two sends back into ___forwarding___ until the stack overflows (SIGSEGV).
+// -doesNotRecognizeSelector: must log the two NSForwarding warnings and end the process with a fatal signal other
+// than SIGSEGV, not forward those two sends back into ___forwarding___ until the stack overflows (SIGSEGV).
+// The wording of the warnings and the signal are macOS's (observed on macOS 10.14.4: the process ends with SIGILL; Darling
+// aborts with SIGABRT), and the test runs unchanged on macOS.
 // Run in a Darling guest: clang -framework Foundation objc_forwarding_no_msfs.m -o t && ./t
 #import <Foundation/Foundation.h>
 #include <objc/message.h>
@@ -57,12 +59,12 @@ int main(void)
 	waitpid(pid, &status, 0);
 
 	int failures = 0;
-	if (!WIFSIGNALED(status) || WTERMSIG(status) != SIGABRT)
+	if (!WIFSIGNALED(status) || WTERMSIG(status) == SIGSEGV || WTERMSIG(status) == SIGBUS || WTERMSIG(status) == SIGALRM)
 	{
-		printf("FAIL: child did not abort with SIGABRT (status 0x%x)\n", status);
+		printf("FAIL: child did not end with a diagnosed fatal signal (status 0x%x)\n", status);
 		failures++;
 	}
-	if (!strstr(buf, "does not implement methodSignatureForSelector: -- trouble ahead"))
+	if (!strstr(buf, "does not implement methodSignatureForSelector: -- did you forget to declare the superclass of"))
 	{
 		printf("FAIL: missing methodSignatureForSelector warning; stderr was:\n%s\n", buf);
 		failures++;
@@ -70,11 +72,6 @@ int main(void)
 	if (!strstr(buf, "does not implement doesNotRecognizeSelector: -- abort"))
 	{
 		printf("FAIL: missing doesNotRecognizeSelector warning; stderr was:\n%s\n", buf);
-		failures++;
-	}
-	if (!strstr(buf, "Unrecognized selector -[ForwardingRootNoMSFS someUnknownSelector]"))
-	{
-		printf("FAIL: abort was not for someUnknownSelector; stderr was:\n%s\n", buf);
 		failures++;
 	}
 	if (!failures)
