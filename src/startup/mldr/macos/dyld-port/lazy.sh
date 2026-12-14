@@ -105,8 +105,8 @@ check_all "$R" || die "the unmutated suite fails"
 mutate() { # name file sed-expression: a libSystem built from a mutated copy, run against the same guests
 	local name="$1" file="$2" expr="$3" M="$D/mut/$1"
 	mkdir -p "$M/src" "$M/out" "$M/root/usr/lib"
-	cp "$LS"/*.s "$LS"/*.c "$LS"/*.tbd "$LS"/strip_dep.py "$LS"/tbd_symbols.py "$LS"/build.sh "$M/src/"
-	cp -R "$LS/libc" "$M/src/libc"
+	cp "$LS"/*.s "$LS"/*.c "$LS"/*.h "$LS"/*.tbd "$LS"/strip_dep.py "$LS"/tbd_symbols.py "$LS"/build.sh "$M/src/"
+	cp -R "$LS/libc/." "$M/src/libc/"
 	cp "$M/src/$file" "$M/src/$file.orig"
 	sed -i '' -e "$expr" "$M/src/$file"
 	cmp -s "$M/src/$file" "$M/src/$file.orig" && { echo "FAIL: mutation $name changed nothing"; exit 1; }
