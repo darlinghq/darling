@@ -31,5 +31,6 @@ exports:
                        _pthread_mutex_lock, _pthread_mutex_trylock, _pthread_mutex_unlock, _pthread_cond_init, _pthread_cond_destroy,
                        _pthread_cond_wait, _pthread_cond_signal, _pthread_cond_broadcast, _pthread_once, _pthread_key_create,
                        _pthread_key_delete, _pthread_setspecific, _pthread_getspecific,
-                       _getopt, _optarg, _optind, _opterr, _optopt, _optreset ]
+                       _getopt, _optarg, _optind, _opterr, _optopt, _optreset,
+                       _setenv, _unsetenv ]
 ...
