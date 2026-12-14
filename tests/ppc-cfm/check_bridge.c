@@ -132,12 +132,26 @@ static void test_table(void)
 {
 	static const char *const names[] = { "InitGraf", "InitFonts", "InitWindows", "InitMenus", "InitDialogs",
 		"InitCursor", "MaxApplZone", "LMGetTicks", "DeviceLoop", "LMGetMBarHeight", "LMGetMainDevice",
-		"SetA5", "SetCurrentA5", "FlushFonts", "SystemEvent", "LMSetMBarHeight", "LMGetSysEvtMask", "LMSetSysEvtMask", "GetOSEvent", "OSEventAvail", "HandleZone", "PBStatusSync" };
+		"SetA5", "SetCurrentA5", "FlushFonts", "SystemEvent", "LMSetMBarHeight", "LMGetSysEvtMask", "LMSetSysEvtMask", "GetOSEvent", "OSEventAvail", "HandleZone", "PBStatusSync", "LMGetKeyThresh", "LMGetKeyRepThresh" };
 	unsigned i;
 
 	for (i = 0; i < sizeof names / sizeof names[0]; i++)
 		CHECK(names[i], cfm_bridge_find("InterfaceLib", names[i]) != NULL
 			&& cfm_bridge_find("InterfaceLib", names[i])->fn != NULL);
+}
+
+/* The keyboard repeat globals: 30 ticks of delay and 5 between repeats (observed on Mac OS X 10.14.4) */
+static void test_key_thresholds(void)
+{
+	struct rig g;
+	uint32_t result = 0;
+
+	rig_init(&g);
+	CHECK("LMGetKeyThresh succeeds", call(&g, "LMGetKeyThresh", 0, &result) == NULL);
+	CHECK("and answers 30", result == 30);
+	CHECK("LMGetKeyRepThresh succeeds", call(&g, "LMGetKeyRepThresh", 0, &result) == NULL);
+	CHECK("and answers 5", result == 5);
+	CHECK("CarbonLib has them too", cfm_bridge_find("CarbonLib", "LMGetKeyThresh") != NULL && cfm_bridge_find("CarbonLib", "LMGetKeyRepThresh") != NULL);
 }
 
 static void test_init_graf(void)
@@ -348,6 +362,7 @@ int main(void)
 	test_second_init_graf();
 	test_the_port_refresh_limits();
 	test_table();
+	test_key_thresholds();
 	test_init_graf();
 	test_init_graf_failures();
 	test_others();
