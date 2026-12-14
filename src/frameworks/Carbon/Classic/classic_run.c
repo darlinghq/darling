@@ -981,7 +981,7 @@ static uint32_t app_call(void *ctx, uint32_t tvect, uint32_t arg)
    the others oldest first), for CFM-68K and CODE applications alike: the application's term routine runs once, if its init succeeded (it is
    registered only then, so a quit during init runs none, GUESS C107), then the connections the program made with GetMemFragment are released
    with their terms. Only the term has a flag: a quit inside the application's term skips the term and still releases. A quit inside a
-   library's init or term finds the table locked (cfm_get_mem_fragment holds the lock across init): nothing is released (GUESS C107). */
+   library's init or term finds the table busy: nothing is released (GUESS C107). */
 static void run_app_term(struct run *r)
 {
 	if (!r->term_started) {
