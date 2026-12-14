@@ -71,6 +71,8 @@ HLock	darling		fn24=classic24_HLock
 HUnlock	darling		fn24=classic24_HUnlock
 GetHandleSize	darling		fn24=classic24_GetHandleSize
 SetHandleSize	darling		fn=classic_SetHandleSize
+ReallocateHandle	darling	gives an empty handle a block, charged to the partition (classic_mem.c)	fn=classic_ReallocateHandle
+EmptyHandle	darling	frees a handle's block and leaves it empty (classic_mem.c)	fn=classic_EmptyHandle
 BlockMove	darling
 BlockMoveData	darling
 HandToHand	classic	Memory Manager Utilities on the classic heap, registers in and out (classic_mem.c classic_memutil)
@@ -327,7 +329,7 @@ SetCPixel	darling
 FillCRect	darling
 FillCRgn	darling
 # The Memory Manager calls on a handle or pointer that need no account of the SIZE partition (Darling's MacMemory.cpp). The calls that allocate,
-# resize or empty a block (SetPtrSize, ReallocateHandle, EmptyHandle, NewEmptyHandle) would leave the partition charge wrong without a
+# resize or empty a block (SetPtrSize, NewEmptyHandle) would leave the partition charge wrong without a
 # wrapper in classic_mem.c; MaxBlock, PurgeSpace and StackSpace report Darling's fixed figure or the host stack, not the partition's or the 68k's.
 GetPtrSize	darling		fn24=classic24_GetPtrSize
 HGetState	darling	classic_mem.c: the purgeable bit is kept here (GUESS MM1)	fn=classic_HGetState ptrs=none
