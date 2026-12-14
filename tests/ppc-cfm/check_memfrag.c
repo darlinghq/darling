@@ -503,7 +503,9 @@ static struct {
 	struct cfm_connection *other;   /* a fragment loaded before */
 	int found_self, found_own_symbol, found_other_symbol, last_use_kept, shared, gave_back, table_library, nested, released_others;
 	pthread_t thread;
-	int thread_finds;               /* the second thread asks by GetSharedLibrary, else by GetMemFragment */
+	int thread_started;
+	int thread_call;                /* which call the second thread makes: one of the THREAD_ values */
+	struct cfm_connection *self;
 	atomic_int thread_done;
 	int done_during_init;
 	int16_t thread_result;
@@ -546,33 +548,52 @@ static void init_loads_then_fails(struct fake *f)
 	f->init_returns = 1;
 }
 
+enum { THREAD_LOADS, THREAD_FINDS, THREAD_RELEASES_ALL, THREAD_FINDS_SYMBOL, THREAD_CLOSES, THREAD_COUNTS, THREAD_INDEXES, THREAD_CALLS };
+
 static void *second_thread(void *arg)
 {
 	struct cfm_fragments *fr = arg;
 	uint32_t at = 0;
 
-	if (re.thread_finds)
-		re.thread_result = cfm_get_shared_library(fr, "Self", CFM_ARCH_M68K, CFM_LOAD_FIND, &re.thread_connection);
-	else
-		re.thread_result = cfm_get_mem_fragment(fr, re.file, re.len, "Self", CFM_LOAD_REFERENCE, &re.thread_connection, &at);
+	char name[CFM_EXPORT_NAME_MAX];
+	uint32_t count = 0;
+	uint8_t cls = 0;
+
+	re.thread_result = CFM_FRAG_OK;
+	switch (re.thread_call) {
+	case THREAD_LOADS: re.thread_result = cfm_get_mem_fragment(fr, re.file, re.len, "Self", CFM_LOAD_REFERENCE, &re.thread_connection, &at); break;
+	case THREAD_FINDS: re.thread_result = cfm_get_shared_library(fr, "Self", CFM_ARCH_M68K, CFM_LOAD_FIND, &re.thread_connection); break;
+	case THREAD_RELEASES_ALL: cfm_fragments_release_all(fr); break;
+	case THREAD_FINDS_SYMBOL: re.thread_result = cfm_find_symbol(fr, re.self, "sub3", &at, &cls); break;
+	case THREAD_CLOSES: re.thread_result = cfm_close_connection(fr, re.self); break;
+	case THREAD_COUNTS: re.thread_result = cfm_count_symbols(fr, re.self, &count); break;
+	default: re.thread_result = cfm_get_ind_symbol(fr, re.self, 0, name, &at, &cls); break;
+	}
 	atomic_store(&re.thread_done, 1);
 	return NULL;
 }
 
-/* a second thread asks for the fragment while its init runs: it has time to end, and must not */
+/* a second thread calls while the init runs, and while a fragment that the init loads starts and ends an init of its own: it has time to
+   end, and must not */
 static void init_while_another_asks(struct fake *f)
 {
-	const struct timespec wait = { 0, 200 * 1000 * 1000 };
+	const struct timespec wait = { 0, 150 * 1000 * 1000 };
+	struct cfm_connection *inner = NULL;
+	uint32_t at = 0;
 
-	if (pthread_create(&re.thread, NULL, second_thread, f->table) != 0)
+	if (cfm_get_shared_library(f->table, "Self", CFM_ARCH_M68K, CFM_LOAD_FIND, &re.self) != CFM_FRAG_OK
+		|| pthread_create(&re.thread, NULL, second_thread, f->table) != 0)
 		return;
+	re.thread_started = 1;
+	nanosleep(&wait, NULL);
+	re.nested = cfm_get_mem_fragment(f->table, re.file, re.len, "Nested", CFM_LOAD_REFERENCE, &inner, &at) == CFM_FRAG_OK;
 	nanosleep(&wait, NULL);
 	re.done_during_init = atomic_load(&re.thread_done);
 }
 
 /* An initialization routine may call the API (RT 1-35: it runs when the fragment's imports are resolved, and FindSymbol and GetSharedLibrary
    are imports like any other): the table's lock is not held across it, its own fragment is found and not initialized again, and a second
-   thread that asks for the fragment waits for the routine's end. Before, the first such call waited for the lock its caller held. */
+   thread's call waits for the routine's end (GUESS G7, G8, G9). Before, the first such call waited for the lock its caller held. */
 static void test_init_reentry(void)
 {
 	struct fake fk;
@@ -582,7 +603,7 @@ static void test_init_reentry(void)
 	uint8_t file[FX68_MAX], lib[FX68_MAX];
 	uint32_t main_at = 0;
 	size_t len = fx68_build(file, sizeof file, FX68_APP), lib_len = fx68_build(lib, sizeof lib, FX68_LIBRARY);
-	int finds;
+	int call;
 
 	fake_init(&fk);
 	h = host_of(&fk);
@@ -630,7 +651,9 @@ static void test_init_reentry(void)
 	cfm_fragments_destroy(&fr);
 	fake_release(&fk);
 
-	for (finds = 0; finds < 2; finds++) {
+	for (call = 0; call < THREAD_CALLS; call++) {
+		const size_t left = call == THREAD_RELEASES_ALL ? 0 : call == THREAD_CLOSES ? 1 : 2;
+
 		fake_init(&fk);
 		h = host_of(&fk);
 		h.runs_m68k = 1;
@@ -639,15 +662,16 @@ static void test_init_reentry(void)
 		memset(&re, 0, sizeof re);
 		re.file = file;
 		re.len = (uint32_t)len;
-		re.thread_finds = finds;
+		re.thread_call = call;
 		re.thread_result = -1;
 		fk.on_init = init_while_another_asks;
 		c = NULL;
-		CHECK("a fragment is loaded while a second thread asks for it", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Self", CFM_LOAD_REFERENCE,
-			&c, &main_at) == CFM_FRAG_OK && pthread_join(re.thread, NULL) == 0);
-		CHECK("the second thread waited for the end of init", !re.done_during_init && atomic_load(&re.thread_done));
-		CHECK("and then got the same connection, with no second init", re.thread_result == CFM_FRAG_OK && re.thread_connection == c
-			&& fk.call_count == 1 && fr.count == 1 && c->uses == (finds ? 1u : 2u));
+		CHECK("a fragment is loaded while a second thread calls", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Self", CFM_LOAD_REFERENCE,
+			&c, &main_at) == CFM_FRAG_OK && re.nested && re.thread_started && pthread_join(re.thread, NULL) == 0);
+		CHECK("the second thread waited for the end of the outer init, past the nested one", !re.done_during_init && atomic_load(&re.thread_done));
+		CHECK("and then its call was served, with no further init", re.thread_result == CFM_FRAG_OK && fk.call_count == 2 && fr.count == left);
+		if (call == THREAD_LOADS || call == THREAD_FINDS)
+			CHECK("with the same connection", re.thread_connection == c && c->uses == (call == THREAD_LOADS ? 2u : 1u));
 		cfm_fragments_destroy(&fr);
 		fake_release(&fk);
 	}

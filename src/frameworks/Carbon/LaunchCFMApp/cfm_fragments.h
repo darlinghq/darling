@@ -80,7 +80,7 @@ struct cfm_fragments {
 	   (cfm_fragments_busy), for a front end that cannot serve such a routine's own call. */
 	atomic_int in_routine;
 	/* The one thread that is inside initialization routines, and how many deep (a routine can load a fragment with one of its own);
-	   under the lock. Until the depth is 0 again, GetSharedLibrary and GetMemFragment of every other thread wait on init_done. */
+	   under the lock. Until the depth is 0 again, every call of another thread waits on init_done. */
 	pthread_t init_thread;
 	unsigned init_depth;
 	pthread_cond_t init_done;
@@ -132,7 +132,7 @@ int16_t cfm_get_ind_symbol(struct cfm_fragments *f, const struct cfm_connection 
    container libpef refuses, CFM_FRAG_LIB_CONN for the other failures of preparing it, an initialization routine's error code as it is.
    The initialization routine may call this API: its fragment is in the table by then, so it finds its own connection by name (taking
    a use with CFM_LOAD_REFERENCE), finds its exports and loads other fragments. A routine that fails takes its fragment out again
-   whatever uses it took. Another thread's GetSharedLibrary or GetMemFragment waits until the routine has returned. */
+   whatever uses it took. Every call of another thread waits until the routine has returned (GUESS G7 to G9). */
 int16_t cfm_get_mem_fragment(struct cfm_fragments *f, const uint8_t *memory, uint32_t length, const char *name, uint32_t options,
 	struct cfm_connection **connection, uint32_t *main_address);
 
