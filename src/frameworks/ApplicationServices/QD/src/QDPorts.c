@@ -89,14 +89,15 @@ static QDErr portSetup(struct QDPort *port, short PixelDepth, const Rect *bounds
 	port->ownsPixels = true;
 	port->screenMapped = false;
 	port->screenMappedByMmap = false;
-	// The pixels of a window belong to the screen (see updateScreenMapping): a window of the classic launcher that is larger than
-	// the display's memory has the display's memory laid out for it from the start, not a buffer of its own that would be larger
-	// than the screen it can only show a part of. Its place is not known yet, so the layout is for a window at the display's origin.
+	// The pixels of a window are the screen's (see updateScreenMapping): a window port of the classic launcher has the display's memory
+	// laid out for it from the start, whatever its size (the Window Manager of the classic Mac OS gives a window no pixels of its own, and a
+	// window larger than the display would otherwise get a buffer larger than anything that can be shown). Its place is not known yet, so
+	// the layout is for a window at the display's origin.
 	if (window && gWindowPortsOnScreen) {
 		size_t screenWidth = CGDisplayPixelsWide(CGMainDisplayID()), screenHeight = CGDisplayPixelsHigh(CGMainDisplayID());
 		size_t screenRowBytes = QDPortRowBytes(screenWidth, pixelSize);
 
-		if (screenWidth > 0 && screenHeight > 0 && screenRowBytes * screenHeight < port->length) {
+		if (screenWidth > 0 && screenHeight > 0) {
 			pixelBounds = (Rect) { boundsRect->top, boundsRect->left, (short) (boundsRect->top + (short) screenHeight),
 				(short) (boundsRect->left + (short) screenWidth) };
 			if (!mapScreenLayout(port, screenRowBytes, screenRowBytes * screenHeight))
@@ -874,28 +875,35 @@ static void portAdopt(struct QDPort *p, Ptr pixels, size_t length, size_t rowByt
 	p->pixMap.bounds = *bounds;
 }
 
-// A window port with a place on the screen that lies in the main display has the display's memory as its pixels, laid out as the
-// comment above says. Anywhere else (a window that is not on the main display, a program of another kind)
-// the port has pixels of its own, the size of its rectangle. Called whenever the position, the size or the format of the port
-// changes.
+// The memory for a layout of the display of `length` bytes: in the record heap when it fits there (it is within the reach of a program that
+// addresses 24 bits, and the screen of a classic program of that kind is placed there too) and in a mapping of its own otherwise (a
+// screen too large for the heap). NULL when there is no memory; *byMmap tells which kind it is.
+static void *screenLayoutMemory(size_t length, Boolean *byMmap) {
+	void *region = _RecordNewPtr(length);
+
+	*byMmap = false;
+	if (region != NULL) {
+		memset(region, 0, length);
+		return region;
+	}
+	region = mmap(NULL, length, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	if (region == MAP_FAILED)
+		return NULL;
+	*byMmap = true;
+	return region;
+}
+
+// A window port of the classic launcher has the display's memory as its pixels, laid out as the comment above says, from the moment it is
+// made (portSetup) and wherever it is later. A program of another kind has pixels of its own, the size of the port's rectangle. Called
+// whenever the position, the size or the format of the port changes.
 static void updateScreenMapping(struct QDPort *p) {
 	if (!p->isWindowPort || p->pixMapOverride || p->bitsRedirected)
 		return;
 	CGDirectDisplayID display = CGMainDisplayID();
 	size_t screenWidth = CGDisplayPixelsWide(display), screenHeight = CGDisplayPixelsHigh(display);
-	int width = p->portRect.right - p->portRect.left, height = p->portRect.bottom - p->portRect.top;
-	Boolean fits = gWindowPortsOnScreen && width > 0 && height > 0 && screenWidth > 0 && screenHeight > 0
-		&& p->globalOrigin.h >= 0 && p->globalOrigin.v >= 0
-		&& (size_t) (p->globalOrigin.h + width) <= screenWidth && (size_t) (p->globalOrigin.v + height) <= screenHeight;
-
-	// The pixels of a window belong to the screen: a window that is larger than the display's memory (one that a program makes to
-	// cover every screen there is) keeps the display's memory laid out for it, wherever it is, and its pixels are the part of it that
-	// is on the display; a buffer of its own for the rest would be larger than any screen it can be shown on.
-	if (!fits && gWindowPortsOnScreen && width > 0 && height > 0 && screenWidth > 0 && screenHeight > 0
-		&& QDPortRowBytes((size_t) width, p->pixMap.pixelSize) * (size_t) height > QDPortRowBytes(screenWidth, p->pixMap.pixelSize) * screenHeight)
-		fits = true;
-
-	if (fits) {
+	// The pixels of a window are the screen's: whatever its size or place (also one that is partly or wholly off the display, or larger
+	// than it), the display's memory is laid out for the window, and its pixels are the part of it that is on the display.
+	if (gWindowPortsOnScreen && screenWidth > 0 && screenHeight > 0) {
 		size_t rowBytes = QDPortRowBytes(screenWidth, p->pixMap.pixelSize), length = rowBytes * screenHeight;
 		Rect bounds;
 
@@ -906,18 +914,11 @@ static void updateScreenMapping(struct QDPort *p) {
 		if (p->screenMapped && p->rowBytes == rowBytes && p->length == length
 			&& memcmp(&bounds, &p->pixMap.bounds, sizeof bounds) == 0)
 			return;
-		// The record heap is within the reach of a program that addresses 24 bits (the screen of a classic program of that kind is
-		// placed there too); a screen too large for it gets a mapping of its own
-		void *region = _RecordNewPtr(length);
-		Boolean byMmap = false;
-		if (region != NULL) {
-			memset(region, 0, length);
-		} else {
-			region = mmap(NULL, length, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
-			if (region == MAP_FAILED)
-				return; // the window keeps the pixels it has
-			byMmap = true;
-		}
+		Boolean byMmap;
+		void *region = screenLayoutMemory(length, &byMmap);
+
+		if (region == NULL)
+			return; // the window keeps the pixels it has
 		portAdopt(p, region, length, rowBytes, &bounds, true);
 		p->screenMappedByMmap = byMmap;
 	} else if (p->screenMapped) {
@@ -931,19 +932,13 @@ void QDPortUpdateScreenMapping(struct QDPort *p) {
 }
 
 // The display's memory for a port that is being set up: a layout of `length` bytes with rows of `rowBytes` bytes (see
-// updateScreenMapping), in the record heap when it fits there and in a mapping of its own otherwise. False when there is no memory.
+// updateScreenMapping). False when there is no memory.
 static Boolean mapScreenLayout(struct QDPort *p, size_t rowBytes, size_t length) {
-	void *region = _RecordNewPtr(length);
-	Boolean byMmap = false;
+	Boolean byMmap;
+	void *region = screenLayoutMemory(length, &byMmap);
 
-	if (region != NULL) {
-		memset(region, 0, length);
-	} else {
-		region = mmap(NULL, length, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
-		if (region == MAP_FAILED)
-			return false;
-		byMmap = true;
-	}
+	if (region == NULL)
+		return false;
 	p->pixels = region;
 	p->length = length;
 	p->rowBytes = rowBytes;
