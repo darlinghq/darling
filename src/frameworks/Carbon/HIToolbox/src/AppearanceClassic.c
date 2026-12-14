@@ -26,6 +26,7 @@
 #include <CarbonCore/MacErrors.h>
 #include "HIToolboxPrivate.h"
 #include "HIToolboxInternal.h"
+#include <stdint.h>
 #include <string.h>
 
 // The reference names these codes appearance*Err; MacErrors.h has them as theme*Err
@@ -149,13 +150,22 @@ OSStatus GetThemeAccentColors(CTabHandle *outColors)
 // The drawing calls act on the current port, in its coordinates and inside its clip: a CG context with y down from
 // the top left of the port's bounds (as Dialogs.c does), clipped to the port's clip and visible regions and to the
 // rectangle and a margin around it.
-typedef OSStatus (*DrawProc)(CGContextRef context, CGRect rect, ThemeDrawState state, UInt32 flag);
+typedef OSStatus (*DrawProc)(CGContextRef context, CGRect rect, ThemeDrawState state, uintptr_t flag);
 
-// Adds the rectangles of the part of area that lies in the region to the context's path. The walk is local because
-// QD's region decoder (QDClassicRegion.h) is private to QD/src, so exporting a rectangle list is a cross-framework
-// change. The part is found by halving its bounding box until a piece is all in the region: a rectangular clip costs a
-// few region operations, whatever its size. Returns whether any piece was added.
-static Boolean addRegionRects(CGContextRef context, RgnHandle region, RgnHandle part, RgnHandle box, Rect area)
+// Called for each rectangle of a region's part
+typedef void (*RectVisitor)(CGContextRef context, CGRect rect, uintptr_t arg);
+
+static void addPathRect(CGContextRef context, CGRect rect, uintptr_t arg)
+{
+	CGContextAddRect(context, rect);
+}
+
+// Calls visit for the rectangles of the part of area that lies in the region. The walk is local because QD's region
+// decoder (QDClassicRegion.h) is private to QD/src, so exporting a rectangle list is a cross-framework change. The part
+// is found by halving its bounding box until a piece is all in the region: a rectangular clip costs a few region
+// operations, whatever its size. Returns whether any piece was visited.
+static Boolean walkRegionRects(CGContextRef context, RgnHandle region, RgnHandle part, RgnHandle box, Rect area,
+	RectVisitor visit, uintptr_t arg)
 {
 	RectRgn(part, &area);
 	SectRgn(region, part, part);
@@ -167,7 +177,7 @@ static Boolean addRegionRects(CGContextRef context, RgnHandle region, RgnHandle 
 	DiffRgn(box, part, box);
 	if (EmptyRgn(box))
 	{
-		CGContextAddRect(context, CGRectMake(bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top));
+		visit(context, CGRectMake(bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top), arg);
 		return true;
 	}
 	int width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
@@ -176,15 +186,15 @@ static Boolean addRegionRects(CGContextRef context, RgnHandle region, RgnHandle 
 		first.right = second.left = bounds.left + width / 2;
 	else
 		first.bottom = second.top = bounds.top + height / 2;
-	Boolean added = addRegionRects(context, region, part, box, first);
-	return addRegionRects(context, region, part, box, second) || added;
+	Boolean visited = walkRegionRects(context, region, part, box, first, visit, arg);
+	return walkRegionRects(context, region, part, box, second, visit, arg) || visited;
 }
 
 // Clips the context to the region within area; false when none of area is left
 static Boolean clipToRegion(CGContextRef context, RgnHandle region, RgnHandle part, RgnHandle box, Rect area)
 {
 	CGContextBeginPath(context);
-	if (!addRegionRects(context, region, part, box, area))
+	if (!walkRegionRects(context, region, part, box, area, addPathRect, 0))
 		return false;
 	CGContextClip(context);
 	return true;
@@ -192,7 +202,7 @@ static Boolean clipToRegion(CGContextRef context, RgnHandle region, RgnHandle pa
 
 // The page of every draw routine says it draws only an active or an inactive element, and does not name the error
 // for another state (GUESS C126: paramErr).
-static OSStatus drawInPort(const Rect *rect, ThemeDrawState state, UInt32 flag, int margin, DrawProc draw)
+static OSStatus drawInPort(const Rect *rect, ThemeDrawState state, uintptr_t flag, int margin, DrawProc draw)
 {
 	if (rect == NULL || rect->right < rect->left || rect->bottom < rect->top)
 		return paramErr;
@@ -255,18 +265,18 @@ static OSStatus drawFrame(CGContextRef context, CGRect r, HIThemeFrameKind kind,
 }
 
 // Drawn outside the rectangle (the pages of DrawThemeEditTextFrame and DrawThemeListBoxFrame): one pixel around it
-static OSStatus drawEditText(CGContextRef context, CGRect r, ThemeDrawState state, UInt32 flag)
+static OSStatus drawEditText(CGContextRef context, CGRect r, ThemeDrawState state, uintptr_t flag)
 {
 	return drawFrame(context, CGRectInset(r, -1, -1), kHIThemeFrameTextFieldSquare, state);
 }
 
-static OSStatus drawListBox(CGContextRef context, CGRect r, ThemeDrawState state, UInt32 flag)
+static OSStatus drawListBox(CGContextRef context, CGRect r, ThemeDrawState state, uintptr_t flag)
 {
 	return drawFrame(context, CGRectInset(r, -1, -1), kHIThemeFrameListBox, state);
 }
 
 // The pages give no look for a modeless dialog frame: the square frame of the theme, inside the rectangle (GUESS C126)
-static OSStatus drawModeless(CGContextRef context, CGRect r, ThemeDrawState state, UInt32 flag)
+static OSStatus drawModeless(CGContextRef context, CGRect r, ThemeDrawState state, uintptr_t flag)
 {
 	return drawFrame(context, r, kHIThemeFrameTextFieldSquare, state);
 }
@@ -277,18 +287,18 @@ static OSStatus drawGroup(CGContextRef context, CGRect r, ThemeDrawState state, 
 	return HIThemeDrawGroupBox(&r, &info, context, kHIThemeOrientationNormal);
 }
 
-static OSStatus drawPrimary(CGContextRef context, CGRect r, ThemeDrawState state, UInt32 flag)
+static OSStatus drawPrimary(CGContextRef context, CGRect r, ThemeDrawState state, uintptr_t flag)
 {
 	return drawGroup(context, r, state, kHIThemeGroupBoxKindPrimary);
 }
 
-static OSStatus drawSecondary(CGContextRef context, CGRect r, ThemeDrawState state, UInt32 flag)
+static OSStatus drawSecondary(CGContextRef context, CGRect r, ThemeDrawState state, uintptr_t flag)
 {
 	return drawGroup(context, r, state, kHIThemeGroupBoxKindSecondary);
 }
 
 // A line along the long side of the rectangle: horizontal if it is wider than tall (the page of DrawThemeSeparator)
-static OSStatus drawSeparator(CGContextRef context, CGRect r, ThemeDrawState state, UInt32 flag)
+static OSStatus drawSeparator(CGContextRef context, CGRect r, ThemeDrawState state, uintptr_t flag)
 {
 	HIThemeSeparatorDrawInfo info = { 0, state };
 	return HIThemeDrawSeparator(&r, &info, context, kHIThemeOrientationNormal);
@@ -300,19 +310,19 @@ static OSStatus drawHeader(CGContextRef context, CGRect r, ThemeDrawState state,
 	return HIThemeDrawHeader(&r, &info, context, kHIThemeOrientationNormal);
 }
 
-static OSStatus drawWindowHeader(CGContextRef context, CGRect r, ThemeDrawState state, UInt32 flag)
+static OSStatus drawWindowHeader(CGContextRef context, CGRect r, ThemeDrawState state, uintptr_t flag)
 {
 	return drawHeader(context, r, state, kHIThemeHeaderKindWindow);
 }
 
 // Without a line on its bottom edge (the page of DrawThemeWindowListViewHeader): the theme's line is the last row
-static OSStatus drawListViewHeader(CGContextRef context, CGRect r, ThemeDrawState state, UInt32 flag)
+static OSStatus drawListViewHeader(CGContextRef context, CGRect r, ThemeDrawState state, uintptr_t flag)
 {
 	CGContextClipToRect(context, CGRectMake(r.origin.x, r.origin.y, r.size.width, r.size.height - 1));
 	return drawHeader(context, r, state, kHIThemeHeaderKindList);
 }
 
-static OSStatus drawPlacard(CGContextRef context, CGRect r, ThemeDrawState state, UInt32 flag)
+static OSStatus drawPlacard(CGContextRef context, CGRect r, ThemeDrawState state, uintptr_t flag)
 {
 	HIThemePlacardDrawInfo info = { 0, state };
 	return HIThemeDrawPlacard(&r, &info, context, kHIThemeOrientationNormal);
@@ -320,7 +330,7 @@ static OSStatus drawPlacard(CGContextRef context, CGRect r, ThemeDrawState state
 
 // The frame of the well only, inside the rectangle; the center is white when the caller asks (the page of
 // DrawThemeGenericWell does not say what false leaves, so it leaves what is there: GUESS C126)
-static OSStatus drawWell(CGContextRef context, CGRect r, ThemeDrawState state, UInt32 fillCenter)
+static OSStatus drawWell(CGContextRef context, CGRect r, ThemeDrawState state, uintptr_t fillCenter)
 {
 	CGContextSaveGState(context);
 	clipToRing(context, r, 2);
@@ -338,7 +348,7 @@ static OSStatus drawWell(CGContextRef context, CGRect r, ThemeDrawState state, U
 }
 
 // Draws the ring outside the rectangle, or erases it with the port's background color
-static OSStatus drawFocus(CGContextRef context, CGRect r, ThemeDrawState state, UInt32 hasFocus)
+static OSStatus drawFocus(CGContextRef context, CGRect r, ThemeDrawState state, uintptr_t hasFocus)
 {
 	CGRect outer = CGRectInset(r, -3, -3);
 	CGContextBeginPath(context);
@@ -419,7 +429,7 @@ OSStatus GetThemeMenuBarHeight(SInt16 *outHeight)
 }
 
 // The theme has one look for the normal and the selected bar and no rounded corners, so the square bit changes nothing
-static OSStatus drawMenuBar(CGContextRef context, CGRect r, ThemeDrawState state, UInt32 attributes)
+static OSStatus drawMenuBar(CGContextRef context, CGRect r, ThemeDrawState state, uintptr_t attributes)
 {
 	HIThemeMenuBarDrawInfo info = { 0, (ThemeMenuBarState) state, attributes };
 	return HIThemeDrawMenuBarBackground(&r, &info, context, kHIThemeOrientationNormal);
@@ -442,7 +452,7 @@ OSStatus DrawThemeMenuBarBackground(const Rect *inBounds, ThemeMenuBarState inSt
 
 // HITheme's menu background reaches 4 above and below the menu rectangle it is given; the page says the background is
 // drawn in the rectangle, which should contain the whole menu, so the theme gets the rectangle less that margin
-static OSStatus drawMenuBackground(CGContextRef context, CGRect r, ThemeDrawState state, UInt32 menuType)
+static OSStatus drawMenuBackground(CGContextRef context, CGRect r, ThemeDrawState state, uintptr_t menuType)
 {
 	HIThemeMenuDrawInfo info;
 	memset(&info, 0, sizeof(info));
@@ -460,7 +470,7 @@ OSStatus DrawThemeMenuBackground(const Rect *inMenuRect, ThemeMenuType inMenuTyp
 }
 
 // The rectangle should be as high as GetThemeMenuSeparatorHeight says; the line is drawn in the middle of whatever is given
-static OSStatus drawMenuSeparator(CGContextRef context, CGRect r, ThemeDrawState state, UInt32 flag)
+static OSStatus drawMenuSeparator(CGContextRef context, CGRect r, ThemeDrawState state, uintptr_t flag)
 {
 	HIThemeMenuItemDrawInfo info = { 0, kThemeMenuItemPlain, kThemeMenuActive };
 	return HIThemeDrawMenuSeparator(&r, &r, &info, context, kHIThemeOrientationNormal);
@@ -469,6 +479,64 @@ static OSStatus drawMenuSeparator(CGContextRef context, CGRect r, ThemeDrawState
 OSStatus DrawThemeMenuSeparator(const Rect *inItemRect)
 {
 	return drawInPort(inItemRect, kThemeStateActive, 0, 0, drawMenuSeparator);
+}
+
+struct FocusRegion
+{
+	RgnHandle region;
+	Boolean hasFocus;
+};
+
+// The ring of one piece of the region: the theme's ring, or the port's background color over the margin it covers
+static void focusPiece(CGContextRef context, CGRect piece, uintptr_t hasFocus)
+{
+	if (hasFocus)
+	{
+		HIThemeDrawFocusRect(&piece, true, context, kHIThemeOrientationNormal);
+		return;
+	}
+	RGBColor back;
+	GetBackColor(&back);
+	CGContextSetRGBFillColor(context, back.red / 65535.0, back.green / 65535.0, back.blue / 65535.0, 1);
+	CGContextFillRect(context, CGRectInset(piece, -3, -3));
+}
+
+// The ring lies outside the region: the context is clipped to the outside of its pieces (even-odd), then each piece
+// draws its ring, so the rings of neighboring pieces do not show inside the region
+static OSStatus drawFocusRegion(CGContextRef context, CGRect r, ThemeDrawState state, uintptr_t arg)
+{
+	const struct FocusRegion *focus = (const struct FocusRegion *) arg;
+	RgnHandle part = NewRgn(), box = NewRgn();
+	OSStatus status = memFullErr;
+	if (part != NULL && box != NULL)
+	{
+		Rect bounds = { (short) r.origin.y, (short) r.origin.x, (short) (r.origin.y + r.size.height), (short) (r.origin.x + r.size.width) };
+		CGContextBeginPath(context);
+		CGContextAddRect(context, CGRectInset(r, -3, -3));
+		walkRegionRects(context, focus->region, part, box, bounds, addPathRect, 0);
+		CGContextEOClip(context);
+		walkRegionRects(context, focus->region, part, box, bounds, focusPiece, focus->hasFocus);
+		status = noErr;
+	}
+	if (part != NULL)
+		DisposeRgn(part);
+	if (box != NULL)
+		DisposeRgn(box);
+	return status;
+}
+
+// A ring around the region, outside it (as DrawThemeFocusRect's is outside its rectangle), or its erasure with the
+// port's background color; the region is in the port's coordinates (GUESS C132)
+OSStatus DrawThemeFocusRegion(RgnHandle inRegion, Boolean inHasFocus)
+{
+	if (inRegion == NULL)
+		return paramErr;
+	if (EmptyRgn(inRegion))
+		return noErr;
+	struct FocusRegion focus = { inRegion, inHasFocus };
+	Rect bounds;
+	GetRegionBounds(inRegion, &bounds);
+	return drawInPort(&bounds, kThemeStateActive, (uintptr_t) &focus, 3, drawFocusRegion);
 }
 
 #endif
