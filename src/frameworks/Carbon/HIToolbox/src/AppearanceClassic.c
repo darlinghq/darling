@@ -550,4 +550,111 @@ OSStatus GetThemeMenuBackgroundRegion(const Rect *inMenuRect, ThemeMenuType inMe
 	return noErr;
 }
 
+// A ThemeMenuState of the reference: active 0, selected 1, disabled 2; the header's own constant for disabled (3) is
+// taken as well (GUESS C134). The theme's constants are the same but for disabled.
+static OSStatus themeMenuState(ThemeMenuState in, ThemeMenuState *out)
+{
+	switch (in)
+	{
+		case 0: *out = kThemeMenuActive; return noErr;
+		case 1: *out = kThemeMenuSelected; return noErr;
+		case 2:
+		case kThemeMenuDisabled: *out = kThemeMenuDisabled; return noErr;
+		default: return paramErr;
+	}
+}
+
+typedef void (*MenuContentProc)(const Rect *inBounds, SInt16 inDepth, Boolean inIsColorDevice, SInt32 inUserData);
+
+// Calls the program's drawing function as its page says: the rectangle it draws in, the port's depth, whether that is a
+// color device, the caller's data; the port's clip is the content rectangle less what the port clips already, and the
+// text color is the theme's for the state, in the port's depth (mode srcOr). What the call changes of the port is put
+// back after it.
+static OSStatus callContentProc(MenuContentProc proc, Rect content, ThemeTextColor color, UInt32 data)
+{
+	GrafPtr port;
+	GetPort(&port);
+	if (port == NULL)
+		return paramErr;
+	RgnHandle oldClip = NewRgn(), newClip = NewRgn();
+	OSStatus status = memFullErr;
+	if (oldClip != NULL && newClip != NULL)
+	{
+		SInt16 depth = GetPixDepth(GetPortPixMap(port));
+		Boolean isColor = IsThemeInColor(depth, true);
+		RGBColor fore;
+		short mode = GetPortTextMode(port);
+		GetForeColor(&fore);
+		GetClip(oldClip);
+		RectRgn(newClip, &content);
+		SectRgn(newClip, oldClip, newClip);
+		SetClip(newClip);
+		status = SetThemeTextColor(color, depth, isColor);
+		if (status == noErr)
+		{
+			TextMode(srcOr);
+			proc(&content, depth, isColor, (SInt32) data);
+		}
+		TextMode(mode);
+		RGBForeColor(&fore);
+		SetClip(oldClip);
+	}
+	if (oldClip != NULL)
+		DisposeRgn(oldClip);
+	if (newClip != NULL)
+		DisposeRgn(newClip);
+	return status;
+}
+
+struct MenuTitle
+{
+	Rect title;
+	ThemeMenuState state;
+};
+
+static OSStatus drawMenuTitle(CGContextRef context, CGRect r, ThemeDrawState state, uintptr_t arg)
+{
+	const struct MenuTitle *t = (const struct MenuTitle *) arg;
+	HIThemeMenuBarDrawInfo bar = { 0, kThemeMenuBarNormal, 0 };
+	OSStatus status = HIThemeDrawMenuBarBackground(&r, &bar, context, kHIThemeOrientationNormal);
+	if (status != noErr)
+		return status;
+	CGRect title = CGRectMake(t->title.left, t->title.top, t->title.right - t->title.left, t->title.bottom - t->title.top);
+	HIThemeMenuTitleDrawInfo info = { 0, t->state, 0, 0 };
+	return HIThemeDrawMenuTitle(&r, &title, &info, context, kHIThemeOrientationNormal, NULL);
+}
+
+// Both rectangles are in global coordinates, as the menu bar's is for DrawThemeMenuBarBackground, and the title's top
+// and bottom must be the bar's (the page). The bar is drawn, then the title's background, then the program's function
+// in the title less its padding, if there is one. A title with no content to draw in does not call it (GUESS C134).
+OSStatus DrawThemeMenuTitle(const Rect *inMenuBarRect, const Rect *inTitleRect, ThemeMenuState inState,
+	UInt32 inAttributes, MenuTitleDrawingUPP inTitleProc, UInt32 inTitleData)
+{
+	ThemeMenuState state;
+	if (inMenuBarRect == NULL || inTitleRect == NULL || inAttributes != 0 || themeMenuState(inState, &state) != noErr)
+		return paramErr;
+	if (inTitleRect->top != inMenuBarRect->top || inTitleRect->bottom != inMenuBarRect->bottom)
+		return paramErr;
+	GrafPtr port;
+	GetPort(&port);
+	if (port == NULL)
+		return paramErr;
+	Rect bar = *inMenuBarRect;
+	struct MenuTitle title = { *inTitleRect, state };
+	QDGlobalToLocalRect(port, &bar);
+	QDGlobalToLocalRect(port, &title.title);
+	OSStatus status = drawInPort(&bar, kThemeStateActive, (uintptr_t) &title, 0, drawMenuTitle);
+	if (status != noErr || inTitleProc == NULL)
+		return status;
+	SInt16 extra;
+	status = GetThemeMenuTitleExtra(&extra, false);
+	if (status != noErr)
+		return status;
+	Rect content = { title.title.top, (short) (title.title.left + extra / 2), title.title.bottom, (short) (title.title.right - extra / 2) };
+	if (content.right <= content.left)
+		return noErr;
+	static const ThemeTextColor colors[] = { kThemeTextColorRootMenuActive, kThemeTextColorRootMenuSelected, kThemeTextColorRootMenuDisabled };
+	return callContentProc(inTitleProc, content, colors[state == kThemeMenuDisabled ? 2 : state], inTitleData);
+}
+
 #endif
