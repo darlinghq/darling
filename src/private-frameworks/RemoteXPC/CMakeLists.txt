@@ -24,6 +24,7 @@ add_framework(RemoteXPC
 
     DEPENDENCIES
         Foundation
+        RemoteServiceDiscovery
         objc
         system
         xpc

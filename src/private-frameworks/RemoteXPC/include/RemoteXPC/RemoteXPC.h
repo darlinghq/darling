@@ -2,6 +2,7 @@
 #ifndef DARLING_REMOTE_XPC_H
 #define DARLING_REMOTE_XPC_H
 
+#include <RemoteServiceDiscovery/RemoteServiceDiscovery.h>
 #include <dispatch/dispatch.h>
 #include <stdint.h>
 #include <xpc/xpc.h>
@@ -22,6 +23,8 @@ __BEGIN_DECLS
 
 xpc_remote_connection_t xpc_remote_connection_create_with_connected_fd(int fd, dispatch_queue_t queue,
     uint64_t version_flags, uint64_t connection_mode) XPC_RETURNS_RETAINED;
+xpc_remote_connection_t xpc_remote_connection_create_with_remote_service(remote_service_t service,
+    dispatch_queue_t queue) XPC_RETURNS_RETAINED;
 void xpc_remote_connection_set_event_handler(xpc_remote_connection_t connection, xpc_handler_t handler);
 void xpc_remote_connection_activate(xpc_remote_connection_t connection);
 void xpc_remote_connection_cancel(xpc_remote_connection_t connection);
