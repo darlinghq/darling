@@ -57,6 +57,21 @@ def find_bar(image):
     return None
 
 
+def stray_dark(image, where):
+    """The number of dark pixels of the screen outside the bar at `where` (and a margin of 4 pixels around it): the program's windows show
+    the screen's memory, so the bar shows once; a second surface of the window system with a copy of the screen shows it a second time"""
+    w, h = image.size
+    x0, y0 = where
+    count = 0
+    data = image.tobytes()
+    for y in range(h):
+        row = data[y * w:(y + 1) * w]
+        if y0 - 4 <= y < y0 + BAR_H + 4:
+            row = row[:max(x0 - 4, 0)] + row[min(x0 + BAR_W + 4, w):]
+        count += sum(1 for v in row if v < 64)
+    return count
+
+
 def main():
     mode, appdir = sys.argv[1], os.path.abspath(sys.argv[2])
     model = sys.argv[3] if len(sys.argv) > 3 else "68030"
@@ -88,6 +103,10 @@ def main():
             image.save(os.path.join(appdir, "shot.png"))
             where = find_bar(image)
             print(("OK" if where else "FAIL") + " the bar written to the screen's memory shows on the host's screen (%s)" % ("at %d,%d" % where if where else "not found, a window of the program covers it"))
+            if where:
+                stray = stray_dark(image, where)
+                print(("OK" if stray < 64 else "FAIL") + " the screen's memory is shown by the program's windows only (%d dark pixels outside the bar%s)" % (
+                    stray, "" if stray < 64 else ": a second surface shows a copy of the screen"))
     finally:
         try:
             guest.wait(timeout=int(os.environ.get("HOLD_WAIT", "200")))
