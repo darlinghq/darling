@@ -41,6 +41,20 @@ static enum classic_mm_import app_import(const char *name)
 #define APP_ITIC APP_IMPORT("IsThemeInColor")
 #define APP_FRECT APP_IMPORT("DrawThemeFocusRect")
 
+/* and the NavigationLib ones likewise */
+static enum classic_mm_import nav_import(const char *name)
+{
+	const int which = classic_mm_import_find("NavigationLib", name);
+	char what[120];
+
+	snprintf(what, sizeof what, "NavigationLib has an import %s", name);
+	CHECK(what, which >= 0);
+	return (enum classic_mm_import)(which < 0 ? 0 : which);
+}
+#define NAV_VER nav_import("NavLibraryVersion")
+#define NAV_OPT nav_import("NavGetDefaultDialogOptions")
+#define NAV_DISP nav_import("NavDisposeReply")
+
 /* The fixture's layout, copied from tests/m68k-classic/cfm68k/cfm68k.inc (a drift makes the checks below fail: they read the
    prepared bytes at these places). */
 #define BELOW_A5 88u
@@ -59,12 +73,15 @@ static enum classic_mm_import app_import(const char *name)
 #define G_IMPORT_MBH (G_IMPORT_STWB + 4u)
 #define G_IMPORT_ITIC (G_IMPORT_MBH + 4u)
 #define G_IMPORT_FRECT (G_IMPORT_ITIC + 4u)
+#define G_IMPORT_NVER (G_IMPORT_FRECT + 4u)
+#define G_IMPORT_NOPT (G_IMPORT_NVER + 4u)
+#define G_IMPORT_NDISP (G_IMPORT_NOPT + 4u)
 #define SEGLOADER_OFF 0u
 #define INSTALL_OFF 0xC0u
 #define SEGNO_UNIT 0x200000u
 #define SEG1_MAIN_W 0x14u
-#define SEG1_CB_W 0x148u
-#define SEG1_GN_W 0x158u
+#define SEG1_CB_W 0x1A8u
+#define SEG1_GN_W 0x1B8u
 #define SEG2_TRIPLE_W 0x30u
 
 static int sections_below(const struct cfm_fragment *f, uint64_t limit)
@@ -340,26 +357,33 @@ static void test_load(const char *gen, const char *prebuilt)
 	CHECK("the adapter finds and stubs the names of the table and no other InterfaceLib name", a.host.lookup(&a, "InterfaceLib", "NewGestalt", &imp) == 1
 		&& a.host.lookup(&a, "InterfaceLib", "Gestalt", &imp) == 0 && a.host.m68k_stub(&a, "InterfaceLib", "Gestalt", 0, NULL, &imp) == CFM_M68K_STUB_UNKNOWN);
 	CHECK("the container loads with no stand-in for NewGestalt", loads(&img, &x, &a, &app, &err));
-	/* the adapter carves the vectors out of one page, in the order of the imports: CallUniversalProc's, NewGestalt's, then the five of AppearanceLib */
+	/* the adapter carves the vectors out of one page, in the order of the imports: CallUniversalProc's, NewGestalt's, then the five of AppearanceLib and the three of NavigationLib */
 	imp = classic_get32(classic_image_at(&img, img.a5 + G_IMPORT_CUP, 4));
-	vec8 = a.tvect_host - 56;
+	vec8 = a.tvect_host - 80;
 	CHECK("its CallUniversalProc pointer holds the first vector, whose code is the image's import stub and which has no A5 of its own",
-		imp == a.tvect_address - 56 && classic_get32(vec8) == classic_stub_address(&img, img.import_first + CLASSIC_MM_CALL_UNIVERSAL_PROC)
+		imp == a.tvect_address - 80 && classic_get32(vec8) == classic_stub_address(&img, img.import_first + CLASSIC_MM_CALL_UNIVERSAL_PROC)
 		&& classic_get32(vec8 + 4) == 0);
 	CHECK("its NewGestalt pointer holds the second vector, whose code is NewGestalt's import stub",
-		classic_get32(classic_image_at(&img, img.a5 + G_IMPORT_NG, 4)) == a.tvect_address - 48
+		classic_get32(classic_image_at(&img, img.a5 + G_IMPORT_NG, 4)) == a.tvect_address - 72
 		&& classic_get32(vec8 + 8) == classic_stub_address(&img, img.import_first + CLASSIC_MM_NEW_GESTALT));
 	CHECK("its AppearanceLib pointers hold the third to seventh vectors, whose code is the five Appearance import stubs",
-		classic_get32(classic_image_at(&img, img.a5 + G_IMPORT_REG, 4)) == a.tvect_address - 40
+		classic_get32(classic_image_at(&img, img.a5 + G_IMPORT_REG, 4)) == a.tvect_address - 64
 		&& classic_get32(vec8 + 16) == classic_stub_address(&img, img.import_first + APP_REG)
-		&& classic_get32(classic_image_at(&img, img.a5 + G_IMPORT_STWB, 4)) == a.tvect_address - 32
+		&& classic_get32(classic_image_at(&img, img.a5 + G_IMPORT_STWB, 4)) == a.tvect_address - 56
 		&& classic_get32(vec8 + 24) == classic_stub_address(&img, img.import_first + APP_STWB)
-		&& classic_get32(classic_image_at(&img, img.a5 + G_IMPORT_MBH, 4)) == a.tvect_address - 24
+		&& classic_get32(classic_image_at(&img, img.a5 + G_IMPORT_MBH, 4)) == a.tvect_address - 48
 		&& classic_get32(vec8 + 32) == classic_stub_address(&img, img.import_first + APP_MBH)
-		&& classic_get32(classic_image_at(&img, img.a5 + G_IMPORT_ITIC, 4)) == a.tvect_address - 16
+		&& classic_get32(classic_image_at(&img, img.a5 + G_IMPORT_ITIC, 4)) == a.tvect_address - 40
 		&& classic_get32(vec8 + 40) == classic_stub_address(&img, img.import_first + APP_ITIC)
-		&& classic_get32(classic_image_at(&img, img.a5 + G_IMPORT_FRECT, 4)) == a.tvect_address - 8
+		&& classic_get32(classic_image_at(&img, img.a5 + G_IMPORT_FRECT, 4)) == a.tvect_address - 32
 		&& classic_get32(vec8 + 48) == classic_stub_address(&img, img.import_first + APP_FRECT));
+	CHECK("its NavigationLib pointers hold the eighth to tenth vectors, whose code is the three Navigation import stubs",
+		classic_get32(classic_image_at(&img, img.a5 + G_IMPORT_NVER, 4)) == a.tvect_address - 24
+		&& classic_get32(vec8 + 56) == classic_stub_address(&img, img.import_first + NAV_VER)
+		&& classic_get32(classic_image_at(&img, img.a5 + G_IMPORT_NOPT, 4)) == a.tvect_address - 16
+		&& classic_get32(vec8 + 64) == classic_stub_address(&img, img.import_first + NAV_OPT)
+		&& classic_get32(classic_image_at(&img, img.a5 + G_IMPORT_NDISP, 4)) == a.tvect_address - 8
+		&& classic_get32(vec8 + 72) == classic_stub_address(&img, img.import_first + NAV_DISP));
 	{
 		struct cfm_miss miss;
 		uint32_t stub = 0;
