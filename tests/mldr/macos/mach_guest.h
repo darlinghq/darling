@@ -14,6 +14,8 @@ i32 mach_port_insert_right(u32, u32, u32, u32), mach_port_construct(u32, const v
 i32 vm_allocate(u32, u64 *, u64, i32), vm_deallocate(u32, u64, u64);
 
 i32 mach_msg(void *, i32, u32, u32, u32, u32, u32);
+i32 task_get_special_port(u32, i32, u32 *), task_set_special_port(u32, i32, u32);
+void mach_msg_selftest(void);
 typedef struct { u32 bits, size, remote, local, voucher; i32 id; } hdr_t;
 enum { SEND = 1, RCV = 2, SEND_TIMEOUT = 0x10, RCV_TIMEOUT = 0x100 };
 enum { RIGHT_RECEIVE = 1, COPY_SEND = 19, MAKE_SEND = 20, MAKE_ONCE = 21 };

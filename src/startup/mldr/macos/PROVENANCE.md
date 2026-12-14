@@ -223,6 +223,8 @@ convention (`svc #0x80`, trap number negated in x16, result in x0) is a fact, ob
 | option bit `0x1000000000` (vector form) | recalled, NOT confirmed: killed with our arguments (`killed v 137`) | not shipped in our header |
 | header fields repeated in registers x2 to x5 and descriptor count and receive name in x5 | found by trial | `e1_traps` `recv_id`, `recv_payload` |
 | bootstrap lookup request id `0x400000cf`, reply id `0x20000000`, XPC tags and magic | observed: bytes sent by a public-API client to a port we served (`capture.c`), and launchd's reply | `tests/mldr/macos/machsrv_unit.sh` fixture (228 captured bytes); its limits (names over 4096 bytes refused) are our own choice, not observed |
+| MIG id 3230 (`mach_port_kobject`) | NOT recalled: found by sending ids 3200 to 3260 from forked, alarm-bounded children to their own task port; 3230 returns the public API's type for queue (~0), task (2), thread (1), host (3); 3239 does too but with a longer reply (a variant) | `libsystem_machbs.sh` against `probes/mach/e3_kobject_id.c`; a semaphore (type 23) and a clock (25) are kernel objects too, so only ~0 means queue |
+| BSD syscalls 2, 7, 202 (fork, wait4, sysctl) and the sysctl name `{1, 65}` (kern.osversion) | recalled | `libsystem_machbs.sh`: the self-test message carries the same string `sysctl -n kern.osversion` prints |
 | MIG ids 3409 and 3410 (`task_get_special_port`, `task_set_special_port`) | recalled from the public task MIG order | `e1_traps` reply id 3509; `-304` for bad arguments |
 
 ## Guest dynamic linker probe (retired: `tests/mldr/macos/probes/dyld/probe.sh`)

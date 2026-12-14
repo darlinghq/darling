@@ -208,6 +208,7 @@ static void die(int code, const char *msg)
 #ifndef LS_UNIT_TEST
 extern void libc_init(int, char **, char **, char **);
 extern void libsystem_tlv_init(void);
+extern void mach_msg_selftest(void);
 #endif
 
 // dyld runs this first of all initialisers, with the program's arguments; registering the table is what tells it libSystem is ready.
@@ -221,6 +222,7 @@ CTOR static void libsystem_init(int argc, char **argv, char **envp, char **apple
 #ifndef LS_UNIT_TEST
 	libc_init(argc, argv, envp, apple);
 	libsystem_tlv_init(); // after libc_init: the add-image callbacks run now for the images already loaded
+	mach_msg_selftest(); // a kernel whose mach_msg2 layout differs ends the process here (exit 70), not later and silently
 #else
 	(void)argc; (void)argv; (void)envp; (void)apple;
 #endif
