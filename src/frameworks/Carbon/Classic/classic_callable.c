@@ -115,6 +115,17 @@ void classic_callable_install(const struct classic_glue_env *env)
 	set_hook(&hook);
 }
 
+void classic_callable_register_or_end(uint32_t proc, void *native)
+{
+	const char *why = classic_callable_register(proc, native);
+
+	if (why != NULL) {
+		fprintf(stderr, "LaunchCFMApp: %s\n", why);
+		fflush(stderr);
+		exit(CLASSIC_EXIT_FAILURE);
+	}
+}
+
 const char *classic_callable_register(uint32_t proc, void *native)
 {
 	const char *why = NULL;

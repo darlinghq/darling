@@ -25,6 +25,7 @@
 #include "classic_vbl.h"
 #include "classic_callable.h"
 #include "classic_tmgr.h"
+#include "classic_notify.h"
 #include <sys/wait.h>
 #include "events_mock.h"
 
@@ -197,6 +198,55 @@ static void *fire_thread(void *p)
 	return NULL;
 }
 
+/* The Notification Manager (plan task T5): Darling's NMInstall and NMRemove faked as NotificationManager.c's are (qType 8 or -299, a request
+   queued once, qErr for one that is not queued), and the timer function of its notice: the response is called through the hook, -1 removes. */
+enum { NM_QTYPE = 4, NM_MARK = 14, NM_RESP = 28, NM_REFCON = 32 };
+static struct { uint8_t *queue[4]; unsigned n, most; } nmfake;
+
+static int nm_find(void *r)
+{
+	unsigned i;
+
+	for (i = 0; i < nmfake.n; i++)
+		if (nmfake.queue[i] == r)
+			return (int)i;
+	return -1;
+}
+
+int16_t NMRemove(void *r)
+{
+	int i = nm_find(r);
+
+	if (classic_get16((uint8_t *)r + NM_QTYPE) != 8)
+		return -299;
+	if (i < 0)
+		return -1;
+	nmfake.queue[i] = nmfake.queue[--nmfake.n];
+	return 0;
+}
+
+int16_t NMInstall(void *r)
+{
+	if (classic_get16((uint8_t *)r + NM_QTYPE) != 8)
+		return -299;
+	if (nm_find(r) < 0)
+		nmfake.queue[nmfake.n++] = r;
+	if (nmfake.n > nmfake.most)
+		nmfake.most = nmfake.n;
+	return 0;
+}
+
+static void nm_notify(void)  /* the request in the queue, as Darling's timer function gives it */
+{
+	uint8_t *r = nmfake.n != 0 ? nmfake.queue[0] : NULL;
+	uint32_t resp = r != NULL ? classic_get32(r + NM_RESP) : 0;
+
+	if (resp == 0xFFFFFFFFu)
+		(void)NMRemove(r);
+	else if (resp != 0)
+		((void (*)(void *))tmhook.callable(tmhook.ctx, (void *)(uintptr_t)resp))(r);
+}
+
 /* Interrupt-level entry (plan task T1). SysBeep(9) is the point where the application is inside a trap with the engine lock let go of: the
    first call starts a thread that calls irq.proc through env.call68k_irq (the second, made by that routine itself, starts irq.proc2), and for
    the first, optionally, one that calls irq.proc through the plain env.call68k. The mock waits 100 ms and notes what had finished by then.
@@ -345,6 +395,8 @@ void SysBeep(int16_t n)
 			usleep(100000);
 		}
 	}
+	if (n == 15)
+		nm_notify();
 	if (n == 13) {  /* the service thread fires the task in tmfire.rec; 100 ms for it to run or to wait */
 		tmfire.finished = 0;
 		if (pthread_create(&tmfire.th, NULL, fire_thread, NULL) == 0) {
@@ -1764,6 +1816,124 @@ static void check_xtime(enum classic_model model, const char *label)
 	teardown(&s);
 }
 
+/* The response routine at CB_A: Pascal, the record the one parameter; it stores the record (OUT), nmRefCon (OUT+4) and counts its runs (OUT+8),
+   and with remove it calls NMRemove on the record, whose result goes to OUT+0x18 */
+static void put_nm_routine(struct sc *s, uint32_t at, int remove)
+{
+	EMIT(s, at, 0x225F, 0x205F, 0x23C8, HI(OUT(s)), LO(OUT(s)), 0x23E8, 0x0020, HI(OUT(s) + 4), LO(OUT(s) + 4), 0x52B9, HI(OUT(s) + 8), LO(OUT(s) + 8));
+	if (remove)
+		EMIT(s, at, 0xA05F, 0x33C0, HI(OUT(s) + 0x18), LO(OUT(s) + 0x18));
+	EMIT(s, at, 0x4ED1);
+}
+
+/* `lea REC,A0; <trap>; move.w D0,OUT+off`: the call of the trap, its OSErr stored */
+#define NM_CALL(s, at, trap, off) EMIT(s, at, 0x41F9, HI(REC(s)), LO(REC(s)), trap, 0x33C0, HI(OUT(s) + (off)), LO(OUT(s) + (off)))
+#define NM_INSTALL(s, at, off) NM_CALL(s, at, 0xA05E, off)
+#define NM_REMOVE(s, at, off) NM_CALL(s, at, 0xA05F, off)
+
+static void nm_scene(struct sc *s, uint16_t qtype, uint32_t resp, int remove_inside, const char *label, const char *what, int kind)
+{
+	char name[200];
+	uint32_t at = APP(s);
+	int16_t r0, r1, r2, r3;
+
+	memset(&nmfake, 0, sizeof nmfake);
+	memset(eng_must_at(&s->e, OUT(s), 0x200), 0, 0x200);
+	memset(eng_must_at(&s->e, REC(s), 40), 0, 40);
+	classic_put16((uint8_t *)(uintptr_t)REC(s) + NM_QTYPE, qtype);
+	classic_put16((uint8_t *)(uintptr_t)REC(s) + NM_MARK, (uint16_t)(kind == 3));
+	wr32(s, REC(s) + NM_RESP, resp);
+	wr32(s, REC(s) + NM_REFCON, 0x1234);
+	classic_callable_install(&s->l.env);
+	put_nm_routine(s, CB_A(s), remove_inside);
+	NM_INSTALL(s, at, 0x20);
+	NM_INSTALL(s, at, 0x22);
+	EMIT(s, at, 0x3F3C, 15, 0xA9C8);  /* SysBeep(15): the notice's timer fires */
+	NM_REMOVE(s, at, 0x24);
+	NM_REMOVE(s, at, 0x26);
+	EMIT(s, at, 0x4E75);
+	snprintf(name, sizeof name, "%s: %s: the run ends", label, what);
+	CHECK(name, run_at(s, APP(s)) == 0);
+	r0 = (int16_t)rd16(s, OUT(s) + 0x20); r1 = (int16_t)rd16(s, OUT(s) + 0x22); r2 = (int16_t)rd16(s, OUT(s) + 0x24); r3 = (int16_t)rd16(s, OUT(s) + 0x26);
+	snprintf(name, sizeof name, "%s: %s: the results of the calls", label, what);
+	if (kind == 2)  /* qType 0: nmTypErr from both, queued never */
+		CHECK(name, r0 == -299 && r1 == -299 && r2 == -299 && r3 == -299 && nmfake.most == 0);
+	else  /* queued once by two installs; the first remove finds it (not after the removal by -1 or by the response itself), the second does not */
+		CHECK(name, r0 == 0 && r1 == 0 && nmfake.most == 1 && r2 == (kind == 3 || remove_inside ? -1 : 0) && r3 == -1);
+	snprintf(name, sizeof name, "%s: %s: the response ran %s", label, what, kind == 1 || remove_inside ? "once, with the record and nmRefCon" : "not at all");
+	if (kind == 1 || remove_inside)
+		CHECK(name, rd32(s, OUT(s) + 8) == 1 && rd32(s, OUT(s)) == REC(s) && rd32(s, OUT(s) + 4) == 0x1234);
+	else
+		CHECK(name, rd32(s, OUT(s) + 8) == 0);
+	if (remove_inside) {
+		snprintf(name, sizeof name, "%s: %s: NMRemove from inside the response removed it", label, what);
+		CHECK(name, rd16(s, OUT(s) + 0x18) == 0 && r2 == -1);
+	}
+}
+
+/* the scenes run in a child: a response nobody registered ends the process (the hook) and must fail the check, not the test */
+static void check_nmgr(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	int st = 0, f0 = failures;
+	pid_t pid;
+	char what[200];
+
+	fflush(stdout);
+	if ((pid = fork()) < 0)
+		return;
+	if (pid == 0) {
+		if (setup(&s, model)) nm_scene(&s, 8, CB_A(&s), 0, label, "a response routine", 1);
+		teardown(&s);
+		if (setup(&s, model)) nm_scene(&s, 0, CB_A(&s), 0, label, "a request that is not of type 8", 2);
+		teardown(&s);
+		if (setup(&s, model)) nm_scene(&s, 8, 0xFFFFFFFFu, 0, label, "a response of -1 with nmMark 1", 3);
+		teardown(&s);
+		if (setup(&s, model)) nm_scene(&s, 8, 0, 0, label, "no response routine", 4);
+		teardown(&s);
+		if (setup(&s, model)) nm_scene(&s, 8, CB_A(&s), 1, label, "a response that removes its own request", 1);
+		teardown(&s);
+		fflush(stdout);
+		fflush(stderr);
+		_exit(failures > f0 ? 100 : 0);
+	}
+	waitpid(pid, &st, 0);
+	snprintf(what, sizeof what, "%s: the Notification Manager scenes pass, nmResp registered at NMInstall (exit status %d)", label, WIFEXITED(st) ? WEXITSTATUS(st) : -1);
+	CHECK(what, WIFEXITED(st) && WEXITSTATUS(st) == 0);
+}
+
+/* a request whose response is registered as a Time Manager task routine ends the run with the message */
+static void check_nmgr_refused(void)
+{
+	static uint8_t rec[40];
+	int fds[2], status = 0;
+	char msg[256] = "";
+	ssize_t n = 0;
+	pid_t pid;
+
+	if (pipe(fds) != 0)
+		return;
+	fflush(stdout);
+	pid = fork();
+	if (pid == 0) {
+		dup2(fds[1], 2);
+		(void)classic_callable_register(0x5000, (void *)classic_tm_fire);
+		classic_put16(rec + NM_QTYPE, 8);
+		classic_put32(rec + NM_RESP, 0x5000);
+		(void)classic_NMInstall(rec);
+		fflush(stdout);
+		fflush(stderr);
+		_exit(77);
+	}
+	close(fds[1]);
+	n = read(fds[0], msg, sizeof msg - 1);
+	waitpid(pid, &status, 0);
+	close(fds[0]);
+	msg[n > 0 ? n : 0] = 0;
+	CHECK("Notification Manager: a response registered as a Time Manager routine ends the run with the message",
+		WIFEXITED(status) && WEXITSTATUS(status) == CLASSIC_EXIT_FAILURE && strstr(msg, "both") != NULL);
+}
+
 /* a routine that cannot be registered ends the run with the message: a child that fills the registry and then primes a task with one more */
 static void check_tmgr_refused(void)
 {
@@ -1827,6 +1997,9 @@ int main(void)
 	check_xtime(CLASSIC_MODEL_68000, "68000");
 	check_xtime(CLASSIC_MODEL_68030, "68030");
 	check_tmgr_refused();
+	check_nmgr(CLASSIC_MODEL_68000, "68000");
+	check_nmgr(CLASSIC_MODEL_68030, "68030");
+	check_nmgr_refused();
 	check_vbl_irq(CLASSIC_MODEL_68000, "68000");
 	check_vbl_end(CLASSIC_MODEL_68000, "68000");
 	check_vbl_irq(CLASSIC_MODEL_68030, "68030");

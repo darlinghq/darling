@@ -3,13 +3,10 @@
 #include "classic_tmgr.h"
 
 #include <pthread.h>
-#include <stdio.h>
-#include <stdlib.h>
 
 #include "classic_be.h"
 #include "classic_callable.h"
 #include "classic_glue.h"
-#include "classic_launch.h"
 
 #ifdef CLASSIC_LATE_BIND
 #include "classic_late.h"
@@ -38,20 +35,12 @@ static struct {
 	int cancelled;
 } flight = { .lock = PTHREAD_MUTEX_INITIALIZER };
 
-static void refused(const char *why)
-{
-	fprintf(stderr, "LaunchCFMApp: %s\n", why);
-	fflush(stderr);
-	exit(CLASSIC_EXIT_FAILURE);
-}
-
 static void register_routine(void *task)
 {
 	uint32_t proc = classic_get32((uint8_t *)task + TM_ADDR);
-	const char *why;
 
-	if (proc != 0 && (why = classic_callable_register(proc, (void *)classic_tm_fire)) != NULL)
-		refused(why);
+	if (proc != 0)
+		classic_callable_register_or_end(proc, (void *)classic_tm_fire);
 }
 
 static int still_wanted(void *ctx)

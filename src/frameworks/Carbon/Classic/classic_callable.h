@@ -23,6 +23,8 @@ void classic_callable_install(const struct classic_glue_env *env);
    a routine registered with two different natives (a Time Manager task and a Notification Manager response), or 64 distinct routines
    already. Any thread. */
 const char *classic_callable_register(uint32_t proc, void *native);
+/* The same, but a refusal ends the run: the message on stderr and exit(CLASSIC_EXIT_FAILURE) */
+void classic_callable_register_or_end(uint32_t proc, void *native);
 
 /* The engine's environment for a thread of Darling's (Timer's service thread), or NULL once the engine has ended; every call that returns it
    is paired with classic_callable_leave, and the engine's end waits for the pairs that are open. */

@@ -702,6 +702,8 @@ DrawNew	darling		fn=_HIWindowDrawNew ptrs=none
 # The Vertical Retrace Manager (classic_vbl.c): a thread calls the tasks' 68k routines 60 times a second
 VInstall	darling		fn=classic_VInstall ptrs=none
 InsTime	darling	registers tmAddr with classic_callable, then Darling's (task T3)	fn=classic_InsTime ptrs=none
+NMInstall	darling	registers nmResp with classic_callable, then Darling's (task T5)	fn=classic_NMInstall ptrs=none
+NMRemove	darling	Darling's on the application's own record (task T5)	fn=NMRemove ptrs=none
 InsXTime	darling	same as InsTime, then Darling's InsXTime (task T4; the drift-free delay is not served, GUESS C115)	fn=classic_InsXTime ptrs=none
 PrimeTime	darling	registers tmAddr, then Darling's (task T3)	fn=classic_PrimeTime ptrs=none
 RmvTime	darling	cancels a waiting fire, then Darling's; tmCount 0 for a task that was not active (GUESS C116)	fn=classic_RmvTime ptrs=none
