@@ -139,10 +139,11 @@ enum classic_mm_status classic_mm_collect_args(cfm_rd_read read, void *ctx, uint
 }
 
 /* The procedure information of the two Pascal ones (Figure 2-6): a result of 4 bytes (code 3 at bit 4), then 2 bits for each parameter from bit
-   6, a 4-byte one 3, a 1-byte one 1. New: UniversalProcPtr (ProcPtr, ProcInfoType, ISAType); Dispose: void (UniversalProcPtr). ISAType is
-   a byte (MixedMode.yaml), so a 68k Pascal caller pushes it with MOVE.B: it lands in the first byte of its 2-byte slot, the high byte, and the
-   low byte is whatever was on the stack (the classic layer's own Pascal rule, GUESS C88). */
-enum { PROC_INFO_NEW = 0x30 | 3 << 6 | 3 << 8 | 1 << 10, PROC_INFO_DISPOSE = 3 << 6 };
+   6, a 4-byte one 3, a 2-byte one 2. New: UniversalProcPtr (ProcPtr, ProcInfoType, ISAType); Dispose: void (UniversalProcPtr). ISAType is
+   an unsigned char (PowerPC System Software, Summary of the Mixed Mode Manager), which is neither a Boolean, an enumeration nor a signed
+   byte, so it is passed as a word with the value in the low-order byte (IM: Operating System Utilities, Trap Manager, the text after Table 8-1; GUESS M6),
+   as the generated tables have it: the frame is read as a word and classic_mm_import_args keeps the low byte. */
+enum { PROC_INFO_NEW = 0x30 | 3 << 6 | 3 << 8 | 2 << 10, PROC_INFO_DISPOSE = 3 << 6 };
 
 /* proc_info is the Pascal procedure information of a call that the import table collects the arguments of; 0 for the ones that read their own */
 static const struct { const char *library, *symbol; uint32_t proc_info; } imports[CLASSIC_MM_APPEARANCE_FIRST] = {
@@ -273,6 +274,8 @@ enum classic_mm_status classic_mm_import_args(cfm_rd_read read, void *ctx, enum 
 		if (classic_mm_collect_args(read, ctx, sp, proc_info, &c.a) != CLASSIC_MM_OK)
 			return CLASSIC_MM_ERR_STACK;
 		c.proc_info = proc_info;
+		if (which == CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR)
+			c.a.args[2] &= 0xFFu;  /* the isa: the low-order byte of its word (PROC_INFO_NEW) */
 		if (which >= CLASSIC_MM_NAVIGATION_FIRST)  /* a C frame: collect_args read longs and pops none; the callee pops the generated figure */
 			c.a.pop = classic_navigation_imports[which - CLASSIC_MM_NAVIGATION_FIRST].callee_pops;
 	}
