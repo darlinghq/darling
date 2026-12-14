@@ -43,7 +43,26 @@ main:
 	move.l 20(a3),G_RECORD + R_BOUNDS + 4(a5)
 	move.l 8(a3),G_RECORD + R_PBOUNDS(a5)		| portBits.bounds
 	move.l 12(a3),G_RECORD + R_PBOUNDS + 4(a5)
-1:	moveq #120,d5			| about two seconds of events: the window is on the screen and has been painted
+1:	| a small window, partly off the screen: on a Mac every window's pixels are the screen's, so its port has the screen's rectangle
+	| for the bounds of its BitMap whatever the size of the window
+	clr.l -(sp)
+	clr.l -(sp)
+	pea rect_small(pc)
+	pea title_small(pc)
+	move.w #0x0100,-(sp)		| visible
+	move.w #2,-(sp)			| plainDBox
+	move.l #-1,-(sp)		| in front
+	clr.w -(sp)
+	clr.l -(sp)
+	.word _NewWindow
+	move.l (sp)+,a4
+	move.l a4,d0
+	beq.s 2f
+	move.l 16(a4),G_RECORD + R_SBOUNDS(a5)		| portRect
+	move.l 20(a4),G_RECORD + R_SBOUNDS + 4(a5)
+	move.l 8(a4),G_RECORD + R_SPBOUNDS(a5)		| portBits.bounds
+	move.l 12(a4),G_RECORD + R_SPBOUNDS + 4(a5)
+2:	moveq #120,d5			| about two seconds of events: the window is on the screen and has been painted
 	bsr wait_n
 	| the bar, written straight into the screen's memory
 	move.l G_QD_SCREENBITS(a5),a0
@@ -130,6 +149,10 @@ set_name:
 rect_huge:	.word -8000, -8000, 8000, 8000	| top, left, bottom, right (global)
 title:		.byte 7
 	.ascii "hugewin"
+	.even
+rect_small:	.word -50, -50, 50, 50		| top, left, bottom, right (global)
+title_small:	.byte 5
+	.ascii "small"
 	.even
 result_name:	.byte 11
 	.ascii "HWN1.result"

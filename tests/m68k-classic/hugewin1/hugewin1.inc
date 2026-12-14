@@ -42,7 +42,9 @@
 	.set R_WINPTR, 6		| word: 1 when NewWindow gave a window
 	.set R_BOUNDS, 8		| the window's portRect, 8 bytes (top, left, bottom, right)
 	.set R_PBOUNDS, 16		| the port's portBits.bounds, 8 bytes (minus the global place of its top left corner)
-	.set RECORD_SIZE, 24
+	.set R_SBOUNDS, 24		| the portRect of the small window, 8 bytes
+	.set R_SPBOUNDS, 32		| the bounds of the BitMap of its port, 8 bytes
+	.set RECORD_SIZE, 40
 	.set RECORD_MAGIC, 0x48574E31
 
 	.set PB_SIZE, 128

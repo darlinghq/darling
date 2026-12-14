@@ -14,7 +14,7 @@ try:
     data = open(sys.argv[1], "rb").read()
 except OSError:
     data = b""
-if len(data) < 24 or data[:4] != b"HWN1":
+if len(data) < 40 or data[:4] != b"HWN1":
     bad.append("the program did not write its result")
 else:
     step, win = struct.unpack(">HH", data[4:8])
@@ -26,6 +26,14 @@ else:
         bad.append("the portRect is %r, not (0, 0, 16000, 16000)" % (rect,))
     # the BitMap of a window's port is the screen's: its bounds are the screen's rectangle in the window's coordinates, so the top left
     # corner of the screen is at 8000, 8000 in a window that starts at -8000, -8000
+    small = struct.unpack(">hhhh", data[24:32])
+    spb = struct.unpack(">hhhh", data[32:40])
+    # a window of 100 x 100 that is partly off the screen has the screen's memory laid out for it as well: the bounds of its BitMap are the
+    # screen's rectangle (the main screen of a program that shares the screen is 640 x 480 unless a setting says otherwise)
+    if small != (0, 0, 100, 100):
+        bad.append("the portRect of the small window is %r, not (0, 0, 100, 100)" % (small,))
+    if (spb[2] - spb[0], spb[3] - spb[1]) != (480, 640):
+        bad.append("the BitMap of the small window's port is %r, not the screen's 640 x 480" % (spb,))
     if pb[:2] != (8000, 8000):
         bad.append("the port's bounds start at %r, not 8000, 8000 (the place of the screen in the window)" % (pb[:2],))
 try:
