@@ -43,11 +43,11 @@
 | Routines in the segments. One entry per routine; a routine's offset in bytes is twice its word offset.
 	.set SEG1_MAIN_W, 0x14		| main, the fragment's main entry (CG20)
 	.set SEG1_MAIN, SEG1_MAIN_W * 2
-	.set SEG1_BASE_W, 0xF8		| seg1_base, called through the jump table
+	.set SEG1_BASE_W, 0x138		| seg1_base, called through the jump table
 	.set SEG1_BASE, SEG1_BASE_W * 2
-	.set SEG1_CB_W, 0x108		| callback, called through a routine descriptor
+	.set SEG1_CB_W, 0x148		| callback, called through a routine descriptor
 	.set SEG1_CB, SEG1_CB_W * 2
-	.set SEG1_GN_W, 0x118		| gestalt_fn, the selector function Gestalt calls through a routine descriptor
+	.set SEG1_GN_W, 0x158		| gestalt_fn, the selector function Gestalt calls through a routine descriptor
 	.set SEG1_GN, SEG1_GN_W * 2
 	.set SEG2_VALUE_W, 0x14		| seg2_value, called through the jump table
 	.set SEG2_VALUE, SEG2_VALUE_W * 2
@@ -134,7 +134,7 @@
 	.set GN_PROCINFO, 0x3E0		| MMM: kPascalStackBased 0, 2-byte result 2 * 0x10, two 4-byte arguments 3 * 0x40 + 3 * 0x100
 	.set WIN_TOPLEFT, 0x00640064	| the window's Rect, top and left then bottom and right as words (ours)
 	.set WIN_BOTRIGHT, 0x012C012C
-	.set PASS_ALL, 0xFFF		| main returns this in D0 when every check passed, one bit each
+	.set PASS_ALL, 0x7FFF		| main returns this in D0 when every check passed, one bit each
 
 | The routine descriptors (MMM, RoutineDescriptor and RoutineRecord): the A-line instruction, version, flags, then one
 | routine record. Byte offsets inside one. RD_ROUTINE_FLAGS is Listing 2-5's kProcDescriptorIsAbsolute (0) +

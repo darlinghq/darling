@@ -63,8 +63,8 @@ static enum classic_mm_import app_import(const char *name)
 #define INSTALL_OFF 0xC0u
 #define SEGNO_UNIT 0x200000u
 #define SEG1_MAIN_W 0x14u
-#define SEG1_CB_W 0x108u
-#define SEG1_GN_W 0x118u
+#define SEG1_CB_W 0x148u
+#define SEG1_GN_W 0x158u
 #define SEG2_TRIPLE_W 0x30u
 
 static int sections_below(const struct cfm_fragment *f, uint64_t limit)
