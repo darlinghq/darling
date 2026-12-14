@@ -64,6 +64,17 @@ int16_t classic_nav_NavDisposeReply(const struct classic_glue_env *e, uint32_t r
 	return err;
 }
 
+int16_t classic_nav_NavCompleteSave(const struct classic_glue_env *e, uint32_t reply, uint32_t translate)
+{
+	const uint8_t *r = cg_ptr(e, reply);
+	uint8_t darling[NAVREPLY_SIZE] = { 0 };
+
+	if (r == NULL)
+		return PARAM_ERR;
+	memcpy(darling, r, NAVREPLY_TRANSLATION);
+	return (int16_t)NavCompleteSave(darling, translate);
+}
+
 int16_t classic_nav_NavLoad(const struct classic_glue_env *e)
 {
 	(void)e;

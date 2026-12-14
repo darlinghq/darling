@@ -17,6 +17,17 @@ static uint8_t dispose_seen[NAVREPLY_SIZE];
 static unsigned dispose_calls;
 static int16_t dispose_result;
 static int have_get_file = 1;
+static struct { uint8_t seen[NAVREPLY_SIZE]; uint32_t translate; unsigned calls; int32_t result; } complete;
+
+/* Darling's NavCompleteSave takes the reply const; the mock scribbles over its own copy, which must not reach the guest */
+static int32_t mock_complete_save(const void *reply, uint32_t translate)
+{
+	memcpy(complete.seen, reply, NAVREPLY_SIZE);
+	memset((void *)(uintptr_t)reply, 0x99, NAVREPLY_SIZE);
+	complete.translate = translate;
+	complete.calls++;
+	return complete.result;
+}
 
 static int16_t mock_dispose(void *reply)
 {
@@ -82,6 +93,8 @@ void (*classic_glue_import(const char *name))(void)
 {
 	if (!strcmp(name, "NavDisposeReply"))
 		return (void (*)(void))mock_dispose;
+	if (!strcmp(name, "NavCompleteSave"))
+		return (void (*)(void))mock_complete_save;
 	if (!strcmp(name, "NavGetFile"))
 		return (void (*)(void))mock_get_file;
 	if (!strcmp(name, "NavChooseFile"))
@@ -392,6 +405,23 @@ int main(void)
 	dispose_result = -128;
 	CHECK("an error of Darling's reaches the guest", classic_nav_NavDisposeReply(&e, 0x900) == -128);
 	CHECK("NavDisposeReply(NIL) is paramErr", classic_nav_NavDisposeReply(&e, 0) == -50);
+
+	/* NavCompleteSave: Darling gets a zeroed Darling-sized reply with the 68k record up to fileTranslation, the option, and its result back; the guest's
+	   record is not written */
+	r = place(0xA00, NAVREPLY_GUEST_SIZE);
+	memset(r, 0x33, NAVREPLY_GUEST_SIZE);
+	complete.result = -2000;
+	CHECK("NavCompleteSave is Darling's result", classic_nav_NavCompleteSave(&e, 0xA00, 1) == -2000 && complete.calls == 1 && complete.translate == 1);
+	for (i = 0; i < NAVREPLY_TRANSLATION && complete.seen[i] == 0x33; i++)
+		;
+	CHECK("NavCompleteSave gives Darling the 68k record up to fileTranslation", i == NAVREPLY_TRANSLATION);
+	for (i = NAVREPLY_TRANSLATION; i < NAVREPLY_SIZE && complete.seen[i] == 0; i++)
+		;
+	CHECK("and the rest of Darling's reply is zero: fileTranslation is NIL", i == NAVREPLY_SIZE);
+	for (i = 0; i < NAVREPLY_GUEST_SIZE && r[i] == 0x33; i++)
+		;
+	CHECK("the guest's record is not written, nor a byte past it", i == NAVREPLY_GUEST_SIZE && canaries(r, NAVREPLY_GUEST_SIZE));
+	CHECK("NavCompleteSave(NIL) is paramErr and Darling is not called", classic_nav_NavCompleteSave(&e, 0, 0) == -50 && complete.calls == 1);
 
 	/* the trivial routines */
 	CHECK("NavLoad and NavUnload are noErr", classic_nav_NavLoad(&e) == 0 && classic_nav_NavUnload(&e) == 0);

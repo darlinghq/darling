@@ -59,10 +59,10 @@ int main(void)
 		&& img.stubs[img.import_first + 2].kind == CLASSIC_STUB_IMPORT && img.stubs[img.import_first + 2].index == 2
 		&& img.stubs[img.import_first + CLASSIC_MM_NEW_GESTALT].kind == CLASSIC_STUB_IMPORT
 		&& img.stubs[img.import_first + CLASSIC_MM_NEW_GESTALT].index == CLASSIC_MM_NEW_GESTALT
-		&& CLASSIC_IMPORT_STUBS == 44 && img.stubs[img.import_first - 1].kind != CLASSIC_STUB_IMPORT);
-	CHECK("the 30 stubs of AppearanceLib follow the four of InterfaceLib and the 10 of NavigationLib the 30, each of kind import with its own index", img.stubs[img.import_first + 43].kind == CLASSIC_STUB_IMPORT
-		&& img.stubs[img.import_first + 43].index == 43 && img.stubs[img.import_first + CLASSIC_MM_APPEARANCE_FIRST].index == CLASSIC_MM_APPEARANCE_FIRST
-		&& img.stubs[img.import_first + CLASSIC_MM_NAVIGATION_FIRST].index == CLASSIC_MM_NAVIGATION_FIRST && img.import_first + 44 == img.nstubs);
+		&& CLASSIC_IMPORT_STUBS == 45 && img.stubs[img.import_first - 1].kind != CLASSIC_STUB_IMPORT);
+	CHECK("the 30 stubs of AppearanceLib follow the four of InterfaceLib and the 11 of NavigationLib the 30, each of kind import with its own index", img.stubs[img.import_first + 44].kind == CLASSIC_STUB_IMPORT
+		&& img.stubs[img.import_first + 44].index == 44 && img.stubs[img.import_first + CLASSIC_MM_APPEARANCE_FIRST].index == CLASSIC_MM_APPEARANCE_FIRST
+		&& img.stubs[img.import_first + CLASSIC_MM_NAVIGATION_FIRST].index == CLASSIC_MM_NAVIGATION_FIRST && img.import_first + 45 == img.nstubs);
 	for (i = 2; i < CLASSIC_VECTORS; i++) {
 		const struct classic_stub *s = stub_of(&img, classic_get32(classic_image_at(&img, 4 * i, 4)));
 

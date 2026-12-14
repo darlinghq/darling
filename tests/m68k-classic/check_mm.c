@@ -443,8 +443,8 @@ static void check_imports(void)
 	uint32_t upp, upp2;
 	enum classic_mm_status st;
 
-	CHECK("the table is the four of InterfaceLib, the 30 of AppearanceLib and the 10 of NavigationLib", CLASSIC_MM_IMPORT_COUNT == 44 && CLASSIC_MM_APPEARANCE_FIRST == 4
-		&& CLASSIC_MM_NAVIGATION_FIRST == 34 && CLASSIC_MM_NAVIGATION_COUNT == 10);
+	CHECK("the table is the four of InterfaceLib, the 30 of AppearanceLib and the 11 of NavigationLib", CLASSIC_MM_IMPORT_COUNT == 45 && CLASSIC_MM_APPEARANCE_FIRST == 4
+		&& CLASSIC_MM_NAVIGATION_FIRST == 34 && CLASSIC_MM_NAVIGATION_COUNT == 11);
 	CHECK("an Appearance import is found in AppearanceLib and nowhere else, and the others are not there",
 		classic_mm_import_find("AppearanceLib", "RegisterAppearanceClient") >= CLASSIC_MM_APPEARANCE_FIRST
 		&& classic_mm_import_find("AppearanceLib", "UnregisterAppearanceClient") >= CLASSIC_MM_APPEARANCE_FIRST
@@ -554,18 +554,18 @@ static void check_imports(void)
 
 	/* The Navigation Services calls (Programming With Navigation Services 1.1): the C frame, the parameters as longs, a callee that pops them, the result in D0 */
 	{
-		static const char *const names[] = { "NavDisposeReply", "NavGetDefaultDialogOptions", "NavLibraryVersion", "NavLoad", "NavPutFile", "NavUnload", "NavGetFile", "NavChooseFile", "NavChooseFolder", "NavServicesCanRun" };
+		static const char *const names[] = { "NavDisposeReply", "NavGetDefaultDialogOptions", "NavLibraryVersion", "NavLoad", "NavPutFile", "NavUnload", "NavGetFile", "NavChooseFile", "NavChooseFolder", "NavServicesCanRun", "NavCompleteSave" };
 		unsigned i;
 		int found = 1, wrong_library = 0;
 
-		for (i = 0; i < 10; i++) {
+		for (i = 0; i < 11; i++) {
 			int w = classic_mm_import_find("NavigationLib", names[i]);
 
 			found = found && w >= CLASSIC_MM_NAVIGATION_FIRST && w < CLASSIC_MM_IMPORT_COUNT && strcmp(classic_mm_import_name((enum classic_mm_import)w), names[i]) == 0
 				&& classic_mm_import_find_symbol(names[i]) == w;
 			wrong_library += classic_mm_import_find("AppearanceLib", names[i]) != -1 || classic_mm_import_find("InterfaceLib", names[i]) != -1;
 		}
-		CHECK("the 10 Navigation imports are found in NavigationLib, by name and by symbol, and under no other library", found && wrong_library == 0
+		CHECK("the 11 Navigation imports are found in NavigationLib, by name and by symbol, and under no other library", found && wrong_library == 0
 			&& classic_mm_import_has_library("NavigationLib")
 			&& classic_mm_import_find("NavigationLib", "RegisterAppearanceClient") == -1 && classic_mm_import_find("NavigationLib", "NewGestalt") == -1);
 	}
@@ -727,8 +727,21 @@ static int16_t mock_choose_file(const void *location, void *reply, const void *o
 	return mock_file(1, location, reply, options, event, preview, filter, types, ud);
 }
 
+/* Darling's NavCompleteSave: it notes the reply it was given (the first 16 bytes, which the 68k record holds) and the translation option. */
+static struct { const void *reply; uint8_t head[16]; uint32_t translate; unsigned calls; } complete_seen;
+
+static int32_t mock_complete_save(const void *reply, uint32_t translate)
+{
+	complete_seen.reply = reply, complete_seen.translate = translate;
+	memcpy(complete_seen.head, reply, sizeof complete_seen.head);
+	complete_seen.calls++;
+	return -2000;
+}
+
 void (*classic_glue_import(const char *name))(void)
 {
+	if (strcmp(name, "NavCompleteSave") == 0)
+		return (void (*)(void))mock_complete_save;
 	if (strcmp(name, "NavGetFile") == 0)
 		return (void (*)(void))mock_get_file;
 	if (strcmp(name, "NavChooseFile") == 0)
@@ -828,6 +841,24 @@ static void check_navigation_file(const char *name, unsigned which, int16_t err)
 	CHECK(what, (int16_t)result == err);
 }
 
+/* NavCompleteSave's two longs through the import table to Darling: the reply is a Darling-sized copy of the 68k record's first bytes and the second long
+   the translation option, whole */
+static void check_navigation_complete_save(void)
+{
+	static uint8_t mem[0x1000];
+	struct classic_glue_env env = { .base = mem };
+	const uint32_t args[2] = { 0x200, 0x00000001u };
+	uint32_t result;
+	unsigned i;
+
+	for (i = 0; i < 20; i++)
+		mem[0x200 + i] = (uint8_t)(0x40 + i);
+	result = classic_mm_navigation_call((enum classic_mm_import)classic_mm_import_find("NavigationLib", "NavCompleteSave"), &env, args);
+	CHECK("NavCompleteSave through the import table: the reply is a Darling-sized copy, the record's bytes up to fileTranslation, and nothing of it past those",
+		complete_seen.calls == 1 && complete_seen.reply != NULL && complete_seen.reply != mem + 0x200 && memcmp(complete_seen.head, mem + 0x200, 16) == 0);
+	CHECK("the translation option is the second long, and Darling's result comes back as the OSErr", complete_seen.translate == 1 && (int16_t)result == -2000);
+}
+
 int main(void)
 {
 	check_parser();
@@ -839,6 +870,7 @@ int main(void)
 	check_navigation_choose_folder();
 	check_navigation_file("NavGetFile", 0, -121);
 	check_navigation_file("NavChooseFile", 1, -122);
+	check_navigation_complete_save();
 	if (failures)
 		printf("%d of %d checks failed\n", failures, checks);
 	return failures != 0;

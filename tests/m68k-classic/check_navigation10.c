@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The Navigation Services 1.0 imports of a CFM-68K program (plan m68k-a4, task N7): the table holds exactly the ten routines served, each under
-   NavigationLib with the C frame its declaration gives (the callee pops the longs, the result is in D0), and none of the ten routines that are
+/* The Navigation Services 1.0 imports of a CFM-68K program (plan m68k-a4, task N7): the table holds exactly the eleven routines served, each under
+   NavigationLib with the C frame its declaration gives (the callee pops the longs, the result is in D0), and none of the eight routines that are
    printed but not served, nor NavCreatePreview, under any library. The declarations are written here from Programming With Navigation Services 1.1 (the
    prototypes print no `pascal`, GUESS N8) and not taken from tools/classic-gen/navigation-10.yaml, so that a slip in the YAML fails here. 'navg' is not a
    Gestalt selector of either process kind (plan section 3.6), and the selectors that are there are unchanged. */
@@ -31,7 +31,7 @@ struct decl {
 #define UNDEF_SELECTOR (-5551)
 
 /* The result and the parameters of a C frame: a Boolean result is a byte, an OSErr a word, a UInt32 a long. Every parameter is a pointer, a UPP,
-   an OSType or a handle: one long in the frame. */
+   an OSType, a handle or an enum (NavTranslationOptions): one long in the frame. */
 static const struct decl DECLS[] = {
 	{ "NavLibraryVersion", "UInt32", { NULL } },
 	{ "NavLoad", "OSErr", { NULL } },
@@ -43,13 +43,14 @@ static const struct decl DECLS[] = {
 	{ "NavGetFile", "OSErr", { "AEDesc *", "NavReplyRecord *", "NavDialogOptions *", "NavEventUPP", "NavPreviewUPP", "NavObjectFilterUPP", "NavTypeListHandle", "void *" } },
 	{ "NavChooseFile", "OSErr", { "AEDesc *", "NavReplyRecord *", "NavDialogOptions *", "NavEventUPP", "NavPreviewUPP", "NavObjectFilterUPP", "NavTypeListHandle", "void *" } },
 	{ "NavChooseFolder", "OSErr", { "AEDesc *", "NavReplyRecord *", "NavDialogOptions *", "NavEventUPP", "NavObjectFilterUPP", "void *" } },
+	{ "NavCompleteSave", "OSErr", { "NavReplyRecord *", "NavTranslationOptions" } },
 };
 #define N_DECLS (sizeof DECLS / sizeof DECLS[0])
 
 /* Printed in the book's list of routines but not served by A4 (plan section 3.1), and NavCreatePreview (on no page read): absent under every library */
 static const char *const UNSERVED[] = {
 	"NavChooseVolume", "NavChooseObject", "NavNewFolder", "NavTranslateFile", "NavAskSaveChanges", "NavCustomAskSaveChanges", "NavAskDiscardChanges",
-	"NavCompleteSave", "NavCustomControl", "NavCreatePreview",
+	"NavCustomControl", "NavCreatePreview",
 };
 #define N_UNSERVED (sizeof UNSERVED / sizeof UNSERVED[0])
 
@@ -138,7 +139,7 @@ int main(void)
 	img.native_base = 0x00001000u;
 	classic_cfm68k_host_init(&a, &img, &h);
 
-	CHECK("there are 10 declarations, each name once", N_DECLS == 10 && CLASSIC_MM_NAVIGATION_COUNT == 10);
+	CHECK("there are 11 declarations, each name once", N_DECLS == 11 && CLASSIC_MM_NAVIGATION_COUNT == 11);
 	for (i = 0; i < N_DECLS; i++)
 		for (j = 0; j < i; j++)
 			CHECK("no routine is declared twice", strcmp(DECLS[i].name, DECLS[j].name) != 0);
@@ -163,7 +164,7 @@ int main(void)
 			&& !resolve(&a, &img, "AppearanceLib", d->name, 0, &which, &miss) && miss.reason == CFM_MISS_MARSHAL);
 	}
 
-	/* the table's NavigationLib names are the 10 and no others */
+	/* the table's NavigationLib names are the 11 and no others */
 	for (which = 0; which < CLASSIC_MM_IMPORT_COUNT; which++) {
 		const char *name = classic_mm_import_name((enum classic_mm_import)which);
 		size_t k;
@@ -173,10 +174,10 @@ int main(void)
 			declared |= strcmp(DECLS[k].name, name) == 0;
 		if (classic_mm_import_find("NavigationLib", name) == which)
 			table_names++;
-		snprintf(what, sizeof what, "the table's import '%s' is %s", name, which >= CLASSIC_MM_NAVIGATION_FIRST ? "one of the 10" : "not a Navigation routine");
+		snprintf(what, sizeof what, "the table's import '%s' is %s", name, which >= CLASSIC_MM_NAVIGATION_FIRST ? "one of the 11" : "not a Navigation routine");
 		CHECK(what, (which >= CLASSIC_MM_NAVIGATION_FIRST) == declared && classic_mm_import_find("NavigationLib", name) == (declared ? which : -1));
 	}
-	CHECK("the table holds 10 NavigationLib names", table_names == 10);
+	CHECK("the table holds 11 NavigationLib names", table_names == 11);
 	CHECK("NavServicesAvailable is inline in the header: it is not a name of the table", classic_mm_import_find_symbol("NavServicesAvailable") < 0
 		&& classic_mm_import_find("NavigationLib", "NavServicesAvailable") < 0);
 

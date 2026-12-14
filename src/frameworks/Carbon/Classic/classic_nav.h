@@ -48,6 +48,7 @@ CLASSIC_LATE(int16_t, NavChooseFile, (const void *location, void *reply, const v
 CLASSIC_LATE(int16_t, NavChooseFolder, (const void *location, void *reply, const void *options, void *event, void *filter, void *user_data),
 	(location, reply, options, event, filter, user_data))
 CLASSIC_LATE(int16_t, NavDisposeReply, (void *reply), (reply))
+CLASSIC_LATE(int32_t, NavCompleteSave, (const void *reply, uint32_t translate), (reply, translate))
 CLASSIC_LATE(int16_t, NavGetDefaultDialogOptions, (void *options), (options))
 CLASSIC_LATE(uint32_t, NavDialogGetUserAction, (void *dialog), (dialog))
 #pragma GCC diagnostic pop
@@ -78,6 +79,9 @@ int16_t classic_nav_NavChooseFolder(const struct classic_glue_env *e, uint32_t l
    readable and writeable kept, the other Booleans false (GUESS C145). */
 void classic_nav_info_out(uint8_t *guest, const uint8_t *darling);
 int16_t classic_nav_NavDisposeReply(const struct classic_glue_env *e, uint32_t reply);
+/* NavCompleteSave(reply, howToTranslate): Darling's routine is given a zeroed Darling-sized reply holding the 68k record's bytes up to fileTranslation
+   (which is left NIL) and the program's long as it is. Darling takes the reply const, so nothing is copied back. */
+int16_t classic_nav_NavCompleteSave(const struct classic_glue_env *e, uint32_t reply, uint32_t translate);
 int16_t classic_nav_NavLoad(const struct classic_glue_env *e);
 int16_t classic_nav_NavUnload(const struct classic_glue_env *e);
 uint32_t classic_nav_NavLibraryVersion(const struct classic_glue_env *e);
