@@ -47,17 +47,23 @@ void *memcpy(void *d, const void *s, size_t n)
 extern void *malloc(size_t);
 extern void free(void *);
 extern size_t malloc_size(const void *);
+extern void libsystem_lock(volatile unsigned *);
+extern void libsystem_unlock(volatile unsigned *);
+extern void libsystem_rlock(void *);
 
 // ---- exit handlers: a LIFO list, run by exit and by the dyld finalize helpers
 struct handler { void (*fn)(void *); void *arg; void *dso; struct handler *next; };
 static struct handler *handlers;
+static volatile unsigned handlers_lock; // guards the list; a handler itself runs outside it
 
 int __cxa_atexit(void (*fn)(void *), void *arg, void *dso)
 {
 	struct handler *h = malloc(sizeof *h);
 	if (!h) return -1;
+	libsystem_lock(&handlers_lock);
 	h->fn = fn; h->arg = arg; h->dso = dso; h->next = handlers;
 	handlers = h;
+	libsystem_unlock(&handlers_lock);
 	return 0;
 }
 
@@ -66,14 +72,16 @@ int atexit(void (*fn)(void)) { return __cxa_atexit((void (*)(void *))fn, 0, 0); 
 // Runs and removes, newest first, every handler `match` accepts; a handler may register more, so the list is re-read each step.
 static void run_handlers(int (*match)(const struct handler *, const void *), const void *key)
 {
-	struct handler **pp = &handlers;
-	while (*pp) {
+	for (;;) {
+		libsystem_lock(&handlers_lock);
+		struct handler **pp = &handlers;
+		while (*pp && !match(*pp, key)) pp = &(*pp)->next;
 		struct handler *h = *pp;
-		if (!match(h, key)) { pp = &h->next; continue; }
-		*pp = h->next;
+		if (h) *pp = h->next;
+		libsystem_unlock(&handlers_lock);
+		if (!h) return;
 		h->fn(h->arg);
 		free(h);
-		pp = &handlers;
 	}
 }
 
@@ -105,8 +113,11 @@ extern void libsystem_tlv_run_dtors(void);
 #define libsystem_tlv_run_dtors() ((void)0)
 #endif
 
+static struct { unsigned w, d; unsigned long o; } exit_lock; // taken once and never released: a second thread calling exit waits for the first to end the process
+
 void exit(int status)
 {
+	libsystem_rlock(&exit_lock);
 	libsystem_tlv_run_dtors();
 	run_handlers(match_all, 0);
 	__stdio_exit();

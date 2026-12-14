@@ -16,7 +16,7 @@ mkdir -p "$D/ls" "$D/root/usr/lib" "$D/root/app" "$D/work" "$D/mut" "$D/ref"
 R="$(cd "$D/root" && pwd -P)"
 sign() { codesign -s - -f "$@" 2> /dev/null; }
 RES="$(clang -print-resource-dir)/include"
-TESTS="pthread_main pthread_cond_main"
+TESTS="pthread_main pthread_cond_main thr_exit"
 "$LS/build.sh" "$LS" "$D/ls"
 cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
 for t in $TESTS; do
@@ -41,13 +41,25 @@ check_own() { # root: the lines only ours can print
 	run_ours "$1" pthread_main own
 	[ "$rc" = 0 ] && [ "$(tail -2 "$D/ours.out")" = "$(own_want)" ] || { echo "own checks: rc=$rc $(tail -2 "$D/ours.out" | tr '\n' '|') $(head -c 200 "$D/ours.err")"; return 1; }
 }
-check_all() { check "$1" pthread_main && check_own "$1" && { [ ! -e "$R/app/pthread_cond_main" ] || check "$1" pthread_cond_main; }; }
+check_exit() { # root: exit from a worker, main returning past a detached worker, and two threads calling exit at once
+	local root="$1" m ro want
+	for m in "exit:5" "detached:6"; do
+		run_ours "$root" thr_exit "${m%:*}"; ro=$rc; run_ref thr_exit "${m%:*}"
+		[ "$ro" = "${m#*:}" ] && [ "$rc" = "$ro" ] && cmp -s "$D/ours.out" "$D/ref.out" || { echo "thr_exit ${m%:*}: rc ours=$ro host=$rc want ${m#*:}, ours: $(tr '\n' '|' < "$D/ours.out")"; return 1; }
+	done
+	for _ in $(seq 1 20); do
+		run_ours "$root" thr_exit race
+		{ [ "$rc" = 7 ] || [ "$rc" = 8 ]; } && [ "$(cat "$D/ours.out")" = atexit ] || { echo "thr_exit race: rc=$rc, ours: $(tr '\n' '|' < "$D/ours.out")"; return 1; }
+	done
+}
+check_all() { check "$1" pthread_main && check_own "$1" && check_exit "$1" && { [ ! -e "$R/app/pthread_cond_main" ] || check "$1" pthread_cond_main; }; }
 echo "== ours against the host"
 check_all "$R" || { echo "FAIL: the differential run"; exit 1; }
 echo "ok: create/join value, detach, self, mutex kinds (EDEADLK, EPERM, recursion, exclusion): identical stdout to the host"
 echo "ok: a stack size of 0x14001 reads back as 98304 (a 16K multiple); pthread_exit from inside the function removes its table entry"
 [ ! -e "$R/app/pthread_cond_main" ] || echo "ok: condition variables, once and thread-specific keys with destructors: identical stdout to the host"
 
+echo "ok: exit from a worker runs that thread's TLV destructor, then the atexit handler once, with its status; main returning past a detached worker ends the process with main's status; 20 runs of two threads calling exit at once run the handler once: same as the host"
 echo "== mutation probes"
 mutate() { # name file sed-expression
 	local name="$1" file="$2" expr="$3" M="$D/mut/$1"
@@ -74,4 +86,6 @@ mutate signal_lost libsystem_pthread.c 's/libsystem_wake_word(&c->seq, [01]);//'
 mutate once_runs_twice libsystem_pthread.c 's/if (__atomic_compare_exchange_n(&o->state, &z, 1, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {/if (z == 0) {/'
 mutate key_dtor_skipped libsystem_thread.c 's/key_dtor\[i\]((void \*)v);//'
 mutate key_values_shared libsystem_thread.c 's/^\tt->vals\[key\] = v;/\ttable[0].vals[key] = v;/'
+mutate exit_runs_twice libsystem_dyld.c 's/^\tlibsystem_rlock(&exit_lock);//;/^static void run_handlers/,/^}/{/libsystem_lock(&handlers_lock);/d;/libsystem_unlock(&handlers_lock);/d;}'
+mutate exit_ends_one_thread libsystem_dyld.c 's/^\t_exit(status);/\tpthread_exit((void *)0);/;s/^void exit(int status)$/extern void pthread_exit(void *);\nvoid exit(int status)/'
 echo "pthread PASS"
