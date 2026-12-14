@@ -59,6 +59,14 @@ static void SimCallCompletionHandlerWithNothing(id handler)
     });
 }
 
+// No disk images exist, so the handler is never called: "nothing changed" is a valid state.
+// GUESS: the real return type is not in any public source. The stub already answered 0 and Xcode started with it,
+// so 0 (no token, nothing to unregister) is kept; pointer-width, so it is also safe if the caller expects an object.
+- (unsigned long long)registerDiskImagesUpdatedHandlerOnQueue:(dispatch_queue_t)queue handler:(id)handler
+{
+    return 0;
+}
+
 + (instancetype)sharedManager
 {
     static SimDiskImageManager *shared = nil;

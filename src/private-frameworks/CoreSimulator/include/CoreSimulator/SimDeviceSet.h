@@ -27,5 +27,6 @@
 - (NSArray *)devicePairs;
 - (NSDictionary *)devicePairsByUUID;
 - (NSString *)setPath;
+- (unsigned long long)registerNotificationHandlerOnQueue:(dispatch_queue_t)queue handler:(id)handler;
 
 @end

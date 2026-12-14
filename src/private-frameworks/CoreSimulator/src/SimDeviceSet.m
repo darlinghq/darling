@@ -53,6 +53,14 @@
     return [path length] > 0 ? path : @"/Library/Developer/CoreSimulator/Devices";
 }
 
+// No simulator devices or disk images exist, so the handler is never called: "nothing to report" is a valid state.
+// GUESS: the real return type is not in any public source. The stub already answered 0 and Xcode started with it,
+// so 0 (no token, nothing to unregister) is kept; pointer-width, so it is also safe if the caller expects an object.
+- (unsigned long long)registerNotificationHandlerOnQueue:(dispatch_queue_t)queue handler:(id)handler
+{
+    return 0;
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
