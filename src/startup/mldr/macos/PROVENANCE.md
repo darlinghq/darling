@@ -194,8 +194,9 @@ this task (the xnu submodule is not checked out); the public SDK headers were gr
 - Mach trap numbers (`mach_raw.h`): written from general knowledge of the public XNU numbering (numbers are facts),
   each then confirmed by a call that behaved as that trap should; unprobed ones are not listed.
 - `mach_msg2` (trap -47), its option bits `0x400000000` / `0x200000000` / `0x1000000000` and the register layout:
-  the values match what public APSL xnu uses, as far as we remember it; the layout of the registers was found by
-  trial against the kernel (sends that were killed, sends that worked, bytes that arrived). Our own structs and names.
+  the bits were RECALLED from public APSL xnu, not observed to be defined anywhere; the layout of the registers was
+  found by trial against the kernel (sends that were killed, sends that worked, bytes that arrived). Our own structs
+  and names. The M0 table below says which observation re-confirms each recalled item.
 - MIG ids 3409, 3410, 3418, 200: recalled from the public task and host MIG ordering, confirmed by reply ids,
   return codes and returned ports. Message layout (header, NDR, descriptors) is the documented public format.
 - Launchd lookup message (XPC wire format) and its reply: the request was observed from the bytes a public-API
@@ -205,6 +206,23 @@ this task (the xnu submodule is not checked out); the public SDK headers were gr
   0x3000 0x9000 0xa000 0xd000`, magic `0x40585043`, version 5 and routine id `0x400000cf` come from those bytes only.
   Key ablation (`run.sh`) shows which request keys launchd needs.
 Reproduce nothing from Apple text: structs and comments here are ours.
+
+## Mach layer M0 (`libsystem/{mach_trap.h,libsystem_mach.c}`, `machsrv/`, checked 2026-12-14)
+
+Clean-room as above: public SDK headers and black-box observation only, no xnu, launchd or libxpc source read, the APSL
+`dyld-port/rt/rt_mach.c` is never included, linked or copied. `mach_trap.h` is written independently: the register
+convention (`svc #0x80`, trap number negated in x16, result in x0) is a fact, observed by every probe in
+`tests/mldr/macos/probes/mach/run.sh`.
+
+| Item | Recalled or observed | Re-confirmed by |
+|---|---|---|
+| trap numbers -10 -12 -16 -18 -19 -21 -24 -25 -26 -27 -28 -29 | recalled from the public numbering | `e1_traps`: `vm_allocate_kr`, `dealloc_kr`, `mod_refs_drop_kr`, `insert_right_kr`, `port_construct_kr`, `names_distinct`; `tests/mldr/macos/libsystem_mach.sh` on our own wrappers |
+| `mach_msg2` trap -47 | recalled | `e1_traps`: `send_kr=0`, `recv_payload=feedbeef` |
+| option bit `0x400000000` (queue destination) | recalled | `e1_traps` loopback `send_kr=0`; leaving it off is SIGKILL (rc 137) |
+| option bit `0x200000000` (kernel-object destination) | recalled | `e1_traps`: MIG reply id 3509 from the task port |
+| option bit `0x1000000000` (vector form) | recalled, NOT confirmed: killed with our arguments (`killed v 137`) | not shipped in our header |
+| header fields repeated in registers x2 to x5 and descriptor count and receive name in x5 | found by trial | `e1_traps` `recv_id`, `recv_payload` |
+| MIG ids 3409 and 3410 (`task_get_special_port`, `task_set_special_port`) | recalled from the public task MIG order | `e1_traps` reply id 3509; `-304` for bad arguments |
 
 ## Guest dynamic linker probe (retired: `tests/mldr/macos/probes/dyld/probe.sh`)
 
