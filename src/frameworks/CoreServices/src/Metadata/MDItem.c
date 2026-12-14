@@ -1,5 +1,6 @@
 #include <CoreServices/MDItem.h>
 #include <pthread.h>
+#include <dispatch/dispatch.h>
 #include <CoreFoundation/CFRuntime.h>
 
 struct __MDItem {
@@ -7,6 +8,10 @@ struct __MDItem {
 
 	// TODO: do stuff with this
 };
+
+// XMP attributes
+const CFStringRef kMDItemXMPCredit               = CFSTR("kMDItemXMPCredit");
+const CFStringRef kMDItemXMPDigitalSourceType    = CFSTR("kMDItemXMPDigitalSourceType");
 
 // common attributes
 const CFStringRef kMDItemAttributeChangeDate     = CFSTR("kMDItemAttributeChangeDate");
@@ -274,6 +279,18 @@ Boolean MDItemSetAttribute(MDItemRef item, CFStringRef name, CFTypeRef value) {
 	// i'm guessing falsy return indicates error? (this is a private function, and the code calling it does no error checking)
 	return false;
 };
+
+// No item has a cache file descriptor without an index; the handler still gets its answer.
+void MDItemGetCacheFileDescriptors(CFArrayRef items, void (^completionHandler)(CFArrayRef array)) {
+	if (!completionHandler) {
+		return;
+	}
+	dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+		CFArrayRef none = CFArrayCreate(kCFAllocatorSystemDefault, NULL, 0, &kCFTypeArrayCallBacks);
+		completionHandler(none);
+		CFRelease(none);
+	});
+}
 
 // Private SPI used by Mail. Signatures are inferred from callers; Darling has no Spotlight store,
 // so nothing is recorded and the functions report that nothing was done.
