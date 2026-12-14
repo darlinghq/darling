@@ -8,10 +8,11 @@
 MODE is x11 (the X server in $DISPLAY, ImageMagick's import) or wayland ($WAYLAND_DISPLAY, $XDG_RUNTIME_DIR, grim and the headless sway of
 $SWAYSOCK). The fixture has a window as large as its screen and then, with no event call, writes a black bar of 80 x 40 pixels into the screen's
 memory that moves eight pixels every tenth of a second, polling only the keyboard and the clock between the frames. The host's screen is photographed
-four times, 1.3 seconds apart; the bar must show (black, with white around it) at three places at least. Prints "OK ..." and "FAIL ..." lines for
+four times, 1.3 seconds apart; the bar must show (black, with white around it) in the program's window at three places at least. Prints "OK ..." and "FAIL ..." lines for
 check_result.py, and keeps the shots as APPDIR/shotN.png.
 Needs python3 with PIL."""
 import io
+import json
 import os
 import subprocess
 import sys
@@ -37,6 +38,27 @@ def step_of(path):
 def shoot(mode):
     cmd = ["grim", "-t", "png", "-"] if mode == "wayland" else ["import", "-window", "root", "png:-"]
     return Image.open(io.BytesIO(subprocess.run(cmd, capture_output=True, timeout=60).stdout)).convert("L")
+
+
+def window_rect(mode, title):
+    """The place on the host's screen of the window with the given title: x11 asks xdotool, wayland asks the sway of $SWAYSOCK"""
+    if mode == "wayland":
+        tree = json.loads(subprocess.run(["swaymsg", "-t", "get_tree"], capture_output=True, text=True, timeout=30).stdout)
+        found = []
+
+        def walk(node):
+            if node.get("name") == title and node.get("rect", {}).get("width", 0) > 0:
+                found.append(node["rect"])
+            for child in node.get("nodes", []) + node.get("floating_nodes", []):
+                walk(child)
+        walk(tree)
+        return (found[-1]["x"], found[-1]["y"], found[-1]["width"], found[-1]["height"]) if found else None
+    ids = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^%s$" % title], capture_output=True, text=True, timeout=30).stdout.split()
+    if not ids:
+        return None
+    geo = subprocess.run(["xdotool", "getwindowgeometry", "--shell", ids[-1]], capture_output=True, text=True, timeout=30).stdout
+    v = dict(line.split("=") for line in geo.split())
+    return int(v["X"]), int(v["Y"]), int(v["WIDTH"]), int(v["HEIGHT"])
 
 
 def find_bar(image):
@@ -89,7 +111,9 @@ def main():
             for n in range(4):
                 image = shoot(mode)
                 image.save(os.path.join(appdir, "shot%d.png" % n))
-                places.append(find_bar(image))
+                # only the program's own window counts: the host may show the screen's memory in a surface of its own as well
+                rect = window_rect(mode, "pollwrite")
+                places.append(find_bar(image.crop((rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]))) if rect else None)
                 time.sleep(1.3)
             xs = sorted(set(p[0] for p in places if p))
             ok = len(xs) >= 3
