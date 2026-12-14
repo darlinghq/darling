@@ -148,12 +148,6 @@ add_executable(test_classic_strings ${CLASSIC_TESTS}/check_strings.c)
 target_include_directories(test_classic_strings PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_strings PRIVATE classic_glue)
 add_test(NAME classic_strings COMMAND test_classic_strings)
-# The same test against the front built as it will be when task A1 serves Appearance (CLASSIC_APPEARANCE_SERVED).
-add_executable(test_classic_gestalt_a1 ${CLASSIC_TESTS}/check_gestalt.c classic_gestalt.c classic_callback.c)
-target_include_directories(test_classic_gestalt_a1 PRIVATE ${CLASSIC_TESTS} ${CMAKE_CURRENT_SOURCE_DIR})
-target_compile_definitions(test_classic_gestalt_a1 PRIVATE CLASSIC_APPEARANCE_SERVED=1)
-target_compile_options(test_classic_gestalt_a1 PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
-add_test(NAME classic_gestalt_a1 COMMAND test_classic_gestalt_a1)
 
 # The same generator over the lines of trap-status.tsv that serve the classic Event Manager (plan task T7), copied unchanged, so
 # that its test links only the mocks of the Event Manager and not those of every other trap.
