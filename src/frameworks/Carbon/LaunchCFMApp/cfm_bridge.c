@@ -271,6 +271,7 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "GetWTitle", cfm_tb_get_wtitle },
 	{ "InterfaceLib", "UpdateDialog", cfm_tb_update_dialog },
 	{ "AppearanceLib", "SetControlFontStyle", cfm_tb_set_control_font_style },
+	{ "CarbonLib", "SetControlFontStyle", cfm_tb_set_control_font_style },
 	{ "InterfaceLib", "GetVRefNum", cfm_tb_get_vrefnum },
 	{ "InterfaceLib", "PBDTAddAPPLSync", cfm_tb_dt_add_appl },
 	{ "InterfaceLib", "PBDTAddIconSync", cfm_tb_dt_add_icon },

@@ -140,6 +140,14 @@ static void test_table(void)
 			&& cfm_bridge_find("InterfaceLib", names[i])->fn != NULL);
 }
 
+/* SetControlFontStyle is an Appearance Manager call that CarbonLib exports too: a Carbon program imports it from CarbonLib. */
+static void test_carbonlib_set_control_font_style(void)
+{
+	CHECK("CarbonLib has SetControlFontStyle", cfm_bridge_find("CarbonLib", "SetControlFontStyle") != NULL
+		&& cfm_bridge_find("CarbonLib", "SetControlFontStyle")->fn != NULL);
+	CHECK("AppearanceLib still has it", cfm_bridge_find("AppearanceLib", "SetControlFontStyle") != NULL);
+}
+
 static void test_init_graf(void)
 {
 	struct rig g;
@@ -348,6 +356,7 @@ int main(void)
 	test_second_init_graf();
 	test_the_port_refresh_limits();
 	test_table();
+	test_carbonlib_set_control_font_style();
 	test_init_graf();
 	test_init_graf_failures();
 	test_others();
