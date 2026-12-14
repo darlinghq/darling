@@ -311,6 +311,36 @@ static void test_classic_window_misc(void)
 	CHECK(!PtInRgn((Point) { 0, 10 }, gray));
 }
 
+// SetWindowStandardState / GetWindowStandardState: the standard zoom rectangle the program gave is the one the window zooms to
+// (the size of it: a window system that does not place windows keeps the origin). HideFloatingWindows / ShowFloatingWindows /
+// AreFloatingWindowsVisible: floating windows go off the screen as a group but stay visible windows.
+static void test_classic_standard_state_and_floating_windows(void)
+{
+	Rect bounds = { 100, 100, 300, 400 }, standard = { 60, 50, 260, 650 }, got = { 0, 0, 0, 0 }, content;
+	WindowRef window = NewWindow(NULL, &bounds, (ConstStr255Param) "\1z", true, zoomDocProc, (WindowRef) -1, true, 0);
+	WindowRef floater = NewWindow(NULL, &bounds, (ConstStr255Param) "\1f", true, floatProc, (WindowRef) -1, false, 0);
+
+	CHECK(window != NULL && floater != NULL);
+	if (!window || !floater)
+		return;
+	CHECK(GetWindowStandardState(window, &got) == &got);
+	SetWindowStandardState(window, &standard);
+	CHECK(GetWindowStandardState(window, &got) == &got && EqualRect(&got, &standard));
+	ZoomWindow(window, inZoomOut, false);
+	GetWindowBounds(window, kWindowContentRgn, &content);
+	CHECK(content.right - content.left == standard.right - standard.left && content.bottom - content.top == standard.bottom - standard.top);
+
+	CHECK(AreFloatingWindowsVisible());
+	CHECK(HideFloatingWindows() == noErr);
+	CHECK(!AreFloatingWindowsVisible());
+	CHECK(IsWindowVisible(floater));
+	CHECK(IsWindowVisible(window));
+	CHECK(ShowFloatingWindows() == noErr);
+	CHECK(AreFloatingWindowsVisible());
+	DisposeWindow(floater);
+	DisposeWindow(window);
+}
+
 int main(void)
 {
 	ProcessSerialNumber psn = { 0, kCurrentProcess };
@@ -324,6 +354,7 @@ int main(void)
 	test_classic_send_behind_activation();
 	test_classic_window_groups();
 	test_classic_window_misc();
+	test_classic_standard_state_and_floating_windows();
 	if (g_failures == 0)
 		printf("PASS\n");
 	return g_failures != 0;
