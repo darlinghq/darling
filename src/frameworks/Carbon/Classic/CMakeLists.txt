@@ -284,6 +284,13 @@ target_compile_options(test_classic_stdfile PRIVATE -std=c11 -Wall -Wextra -Wped
 target_include_directories(test_classic_stdfile PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_stdfile PRIVATE classic_mem)
 add_test(NAME classic_stdfile COMMAND test_classic_stdfile)
+# Navigation Services for a CFM-68K program (classic_nav.c) on a mock of Darling's NavDisposeReply: the 68k records are smaller than Darling's, so the
+# canaries after each guest record must stay, the defaults are 0xE4 and the saveFileName of Darling's reply is released.
+add_executable(test_classic_nav ${CLASSIC_TESTS}/check_nav.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_nav.c)
+target_compile_definitions(test_classic_nav PRIVATE CLASSIC_LATE_BIND)
+target_compile_options(test_classic_nav PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_classic_nav PRIVATE ${CLASSIC_TESTS} ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME classic_nav COMMAND test_classic_nav)
 # The Printing Manager (classic_print.c) on mocks of PrintCore, Core Graphics and the classic QuickDraw's port calls: the TPrint record, the dialogs,
 # a document of pages and the errors.
 add_executable(test_classic_print ${CLASSIC_TESTS}/check_print.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_print.c)

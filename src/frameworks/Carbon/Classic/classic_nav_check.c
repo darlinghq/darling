@@ -1,0 +1,24 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Lubos Dolezel */
+/* The check of classic_nav.h's sizes against Darling's own Navigation.h: it compiles only if Darling's records are the size the constants say
+   (nothing in it runs). Compiled into LaunchCFMApp's build as classic_nav_check, like the generated check of the glue. */
+/* Navigation.h declares what classic_nav.h declares late bound, so the late-bound lines are left out here. */
+#undef CLASSIC_LATE_BIND
+#include <NavigationServices/Navigation.h>
+
+#include "classic_nav.h"
+
+_Static_assert(sizeof(NavReplyRecord) == NAVREPLY_SIZE, "NavReplyRecord is not the size classic_nav.h says");
+_Static_assert(sizeof(NavDialogOptions) == NAVOPT_SIZE, "NavDialogOptions is not the size classic_nav.h says");
+_Static_assert(__builtin_offsetof(NavReplyRecord, validRecord) == NAVREPLY_VALID, "NavReplyRecord.validRecord");
+_Static_assert(__builtin_offsetof(NavReplyRecord, replacing) == NAVREPLY_REPLACING, "NavReplyRecord.replacing");
+_Static_assert(__builtin_offsetof(NavReplyRecord, selection) == NAVREPLY_SELECTION, "NavReplyRecord.selection");
+_Static_assert(__builtin_offsetof(NavReplyRecord, keyScript) == NAVREPLY_SCRIPT, "NavReplyRecord.keyScript");
+_Static_assert(__builtin_offsetof(NavReplyRecord, fileTranslation) == NAVREPLY_TRANSLATION, "NavReplyRecord.fileTranslation");
+_Static_assert(__builtin_offsetof(NavReplyRecord, saveFileName) == NAVREPLY_SAVENAME, "NavReplyRecord.saveFileName");
+_Static_assert(__builtin_offsetof(NavDialogOptions, dialogOptionFlags) == NAVOPT_FLAGS, "NavDialogOptions.dialogOptionFlags");
+_Static_assert(__builtin_offsetof(NavDialogOptions, location) == NAVOPT_LOCATION, "NavDialogOptions.location");
+_Static_assert(__builtin_offsetof(NavDialogOptions, savedFileName) == NAVOPT_SAVEDNAME, "NavDialogOptions.savedFileName");
+_Static_assert(__builtin_offsetof(NavDialogOptions, message) == NAVOPT_MESSAGE, "NavDialogOptions.message");
+_Static_assert(__builtin_offsetof(NavDialogOptions, popupExtension) == NAVOPT_POPUP, "NavDialogOptions.popupExtension");
+_Static_assert(__builtin_offsetof(NavDialogOptions, reserved) == NAVOPT_GUEST_SIZE, "the 16 bytes Darling adds follow the 68k record");

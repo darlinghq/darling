@@ -55,7 +55,7 @@ if (EXISTS ${classic_defs})
 				${classic_dir}/classic_blocks.c ${classic_dir}/classic_zone.c ${classic_dir}/classic_reshandle.c
 				${classic_dir}/classic_addressing.c ${classic_dir}/classic_mem.c ${classic_dir}/classic_mirror.c
 				${classic_dir}/classic_grafport.c ${classic_dir}/classic_grafport_traps.c ${classic_dir}/classic_grafport_sync.c ${classic_dir}/classic_qdprocs.c
-				${classic_dir}/classic_menus.c ${classic_dir}/classic_menus_record.c ${classic_dir}/classic_scrap.c ${classic_dir}/classic_stdfile.c ${classic_dir}/classic_print.c ${classic_dir}/classic_files.c ${classic_dir}/classic_video.c ${classic_dir}/classic_pack6.c
+				${classic_dir}/classic_menus.c ${classic_dir}/classic_menus_record.c ${classic_dir}/classic_scrap.c ${classic_dir}/classic_stdfile.c ${classic_dir}/classic_nav.c ${classic_dir}/classic_print.c ${classic_dir}/classic_files.c ${classic_dir}/classic_video.c ${classic_dir}/classic_pack6.c
 				${classic_dir}/classic_trapcall.c ${CMAKE_CURRENT_SOURCE_DIR}/cfm_trap_export.c ${classic_dir}/classic_glue.c ${classic_dir}/classic_callback.c ${classic_dir}/classic_events.c ${classic_dir}/classic_time.c
 				${classic_dir}/classic_adb.c ${classic_dir}/classic_vbl.c ${classic_dir}/classic_callable.c ${classic_dir}/classic_tmgr.c ${classic_dir}/classic_notify.c ${classic_dir}/classic_sound.c ${classic_dir}/classic_run.c ${classic_dir}/classic_mm.c ${classic_dir}/classic_trace.c ${classic_dir}/classic_windows.c ${classic_dir}/classic_controls.c ${classic_dir}/classic_fstables.c ${classic_dir}/classic_init.c ${classic_dir}/classic_qd_carbon.c ${classic_dir}/classic_trapaddr.c ${classic_dir}/classic_strings.c ${classic_dir}/classic_fixconv.c
 				${classic_gen_dir}/classic_glue_gen.c)
@@ -95,6 +95,14 @@ if (classic_depends)
 		SOURCES ${classic_gen_dir}/classic_glue_check.c
 		OUTPUT_NAME classic_glue_check.o
 		INCLUDE_DIRECTORIES ${classic_includes} ${CMAKE_SOURCE_DIR}/src/frameworks/CoreServices/src/CarbonCore)
+endif ()
+
+# The same for the sizes and offsets classic_nav.h holds of Navigation Services' records (Darling's are larger than the 68k ones).
+if (classic_depends)
+	darling_ppc_object_file(classic_nav_check
+		SOURCES ${classic_dir}/classic_nav_check.c
+		OUTPUT_NAME classic_nav_check.o
+		INCLUDE_DIRECTORIES ${classic_includes} ${CMAKE_CURRENT_SOURCE_DIR}/../NavigationServices/include)
 endif ()
 
 # darling_ppc_executable() makes a target that is not part of all
