@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* make_fixture <name> <out.pef>: writes one fixture of fixture.h (or toolbox-first, of fixture_first.h, mace, of fixture_mace.h, carbonlib, of fixture_carbonlib.h, port, of fixture_port.h, window, of fixture_window.h, sysres, of fixture_sysres.h, cdef, of fixture_cdef.h, alert, of fixture_alert.h, stdfile, of fixture_stdfile.h, or screenmode, of fixture_screenmode.h) to a file. */
+/* make_fixture <name> <out.pef>: writes one fixture of fixture.h (or toolbox-first, of fixture_first.h, mace, of fixture_mace.h, carbonlib, of fixture_carbonlib.h, port, of fixture_port.h, window, of fixture_window.h, sysres, of fixture_sysres.h, cdef, of fixture_cdef.h, alert, of fixture_alert.h, stdfile, of fixture_stdfile.h, screenmode, of fixture_screenmode.h, or mbar, of fixture_mbar.h) to a file. */
 #include <stdio.h>
 #include <string.h>
 
@@ -9,6 +9,7 @@
 #include "fixture_cdef.h"
 #include "fixture_fcb.h"
 #include "fixture_mace.h"
+#include "fixture_mbar.h"
 #include "fixture_carbonlib.h"
 #include "fixture_port.h"
 #include "fixture_screenmode.h"
@@ -23,7 +24,7 @@ int main(int argc, char **argv)
 	FILE *f;
 
 	if (argc != 3) {
-		fprintf(stderr, "usage: make_fixture <hello|lifecycle|init-fails|missing-lib|missing-sym|weak-lib|setjmp|foreign-range|foreign-key|slots|toolbox-first|mace|carbonlib|port|window|sysres|cdef|fcb|alert|stdfile|screenmode> <out.pef>\n");
+		fprintf(stderr, "usage: make_fixture <hello|lifecycle|init-fails|missing-lib|missing-sym|weak-lib|setjmp|foreign-range|foreign-key|slots|toolbox-first|mace|carbonlib|port|window|sysres|cdef|fcb|alert|stdfile|screenmode|mbar> <out.pef>\n");
 		return 2;
 	}
 	if (strcmp(argv[1], "toolbox-first") == 0)
@@ -46,6 +47,8 @@ int main(int argc, char **argv)
 		len = fx_stdfile(b);
 	else if (strcmp(argv[1], "screenmode") == 0)
 		len = fx_screenmode(b);
+	else if (strcmp(argv[1], "mbar") == 0)
+		len = fx_mbar(b);
 	else if (strcmp(argv[1], "port") == 0) {
 		unsigned bctrl[FXP_STEPS];
 
