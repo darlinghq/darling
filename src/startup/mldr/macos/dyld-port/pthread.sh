@@ -1,0 +1,73 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+# The POSIX thread calls of the private libSystem against the host (same test sources, equal stdout), checks only ours can make, and
+# mutation probes. Needs run.sh's $OUT/test/{launch,dyld}. Env: OUT, MUSL. Prints "pthread PASS".
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(cd "$HERE/../../../../.." && pwd)"
+OUT="${OUT:-$REPO/build-macos/dyld/out}"
+T="$OUT/test"
+D="$OUT/pthread" # only ever written, never deleted
+LS="$REPO/src/startup/mldr/macos/libsystem"
+export MUSL="${MUSL:-$REPO/build-macos/musl}"
+[ -x "$T/launch" ] && [ -x "$T/dyld" ] || { echo "FAIL: $T/launch and $T/dyld are missing; run run.sh"; exit 2; }
+limit() { perl -e 'alarm 30; exec @ARGV' -- "$@"; }
+mkdir -p "$D/ls" "$D/root/usr/lib" "$D/root/app" "$D/work" "$D/mut" "$D/ref"
+R="$(cd "$D/root" && pwd -P)"
+sign() { codesign -s - -f "$@" 2> /dev/null; }
+RES="$(clang -print-resource-dir)/include"
+TESTS="pthread_main pthread_cond_main"
+"$LS/build.sh" "$LS" "$D/ls"
+cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
+for t in $TESTS; do
+	[ -e "$HERE/$t.c" ] || continue
+	clang -arch arm64 -O1 -Wall -DGUEST -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$LS" -lSystem "$HERE/$t.c" -o "$R/app/$t"
+	clang -arch arm64 -O1 -Wall "$HERE/$t.c" -o "$D/ref/$t"
+	sign "$R/app/$t" "$D/ref/$t"
+done
+echo "ok: built the private root and, from the same sources, the host references"
+
+rc=0
+run_ours() { local root="$1" t="$2"; shift 2; rc=0; (cd "$D/work" && limit env -i "$T/launch" --root "$root" "$T/dyld" "$root/app/$t" "$@" < /dev/null > "$D/ours.out" 2> "$D/ours.err") || rc=$?; }
+run_ref() { local t="$1"; shift; rc=0; (cd "$D/work" && limit env -i "$D/ref/$t" "$@" < /dev/null > "$D/ref.out" 2> "$D/ref.err") || rc=$?; }
+check() { # root test: nonzero when ours differs from the host (stdout and status)
+	local root="$1" t="$2" ro
+	run_ours "$root" "$t"; ro=$rc; run_ref "$t"
+	[ "$ro" = "$rc" ] && [ "$ro" = 0 ] || { echo "$t: rc ours=$ro host=$rc $(head -c 200 "$D/ours.err")"; return 1; }
+	cmp -s "$D/ours.out" "$D/ref.out" || { echo "$t differs from the host:"; diff "$D/ref.out" "$D/ours.out" | head -8; return 1; }
+}
+own_want() { printf 'stack rounded to 98304\npthread_exit value 5, live threads before 1 after 1\n'; }
+check_own() { # root: the lines only ours can print
+	run_ours "$1" pthread_main own
+	[ "$rc" = 0 ] && [ "$(tail -2 "$D/ours.out")" = "$(own_want)" ] || { echo "own checks: rc=$rc $(tail -2 "$D/ours.out" | tr '\n' '|') $(head -c 200 "$D/ours.err")"; return 1; }
+}
+check_all() { check "$1" pthread_main && check_own "$1" && { [ ! -e "$R/app/pthread_cond_main" ] || check "$1" pthread_cond_main; }; }
+echo "== ours against the host"
+check_all "$R" || { echo "FAIL: the differential run"; exit 1; }
+echo "ok: create/join value, detach, self, mutex kinds (EDEADLK, EPERM, recursion, exclusion): identical stdout to the host"
+echo "ok: a stack size of 0x14001 reads back as 98304 (a 16K multiple); pthread_exit from inside the function removes its table entry"
+[ ! -e "$R/app/pthread_cond_main" ] || echo "ok: condition variables, once and thread-specific keys with destructors: identical stdout to the host"
+
+echo "== mutation probes"
+mutate() { # name file sed-expression
+	local name="$1" file="$2" expr="$3" M="$D/mut/$1"
+	mkdir -p "$M/src" "$M/out" "$M/root/usr/lib" "$M/root/app"
+	cp "$LS"/*.s "$LS"/*.c "$LS"/*.tbd "$LS"/strip_dep.py "$LS"/tbd_symbols.py "$LS"/build.sh "$M/src/"
+	cp -R "$LS/libc" "$M/src/libc"
+	cp "$M/src/$file" "$M/src/$file.orig"
+	sed -i '' -e "$expr" "$M/src/$file"
+	cmp -s "$M/src/$file" "$M/src/$file.orig" && { echo "FAIL: mutation $name changed nothing"; exit 1; }
+	"$M/src/build.sh" "$M/src" "$M/out"
+	cp "$M/out/libSystem.B.dylib" "$M/root/usr/lib/"
+	cp -R "$R/app/." "$M/root/app/"
+	if check_all "$(cd "$M/root" && pwd -P)" > "$D/mut/$name.log" 2>&1; then echo "FAIL: mutation '$name' survived the suite"; exit 1; fi
+	echo "ok: mutation '$name' is caught ($(head -1 "$D/mut/$name.log" | cut -c1-110))"
+}
+mutate exit_skips_cleanup libsystem_thread.c '/^__attribute__((noreturn)) void libsystem_thread_exit/,/^}/{/thread_cleanup();/d;}'
+mutate stack_not_rounded libsystem_pthread.c 's/a->stack = (n + STACK_UNIT - 1) & ~(size_t)(STACK_UNIT - 1);/a->stack = n;/'
+mutate join_returns_zero libsystem_pthread.c 's/^int pthread_join(pthread_t t, void \*\*ret) { return libsystem_thread_join(t, ret); }/int pthread_join(pthread_t t, void **ret) { libsystem_thread_join(t, ret); if (ret) *ret = 0; return 0; }/'
+mutate recursive_as_normal libsystem_pthread.c 's/if (m->type == T_RECURSIVE) { m->depth++; return 0; }//'
+mutate self_always_equal libsystem_pthread.c 's/^pthread_t pthread_self(void) { return libsystem_thread_host_self(); }/pthread_t pthread_self(void) { return (pthread_t)1; }/'
+mutate errorcheck_relock_allowed libsystem_pthread.c 's/if (m->type == T_ERRORCHECK) return EDEADLK;//'
+mutate unlock_any_thread libsystem_pthread.c 's/if (m->type != T_NORMAL \&\& __atomic_load_n(&m->owner, __ATOMIC_RELAXED) != libsystem_thread_key()) return EPERM;//'
+echo "pthread PASS"

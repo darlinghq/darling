@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Threads of the private libSystem: the launcher's thread service starts them (public POSIX calls, launch.c), this file registers each
-// one under its tpidrro_el0 value (read only, set by the kernel), runs its function and its cleanup. Sources: PROVENANCE.md, stage 6.
+// Threads of the private libSystem: the launcher's thread service starts them (launch.c); each is registered under its tpidrro_el0 value
+// (read only, kernel-set), runs its function, then its cleanup.
 typedef unsigned long size_t;
 typedef unsigned long u64;
 
@@ -72,21 +72,42 @@ int libsystem_thread_registered(void)
 
 u64 libsystem_thread_key(void) { return self_key(); }
 
+// The number of threads in the table.
+int libsystem_thread_live(void)
+{
+	int n = 0;
+	tlock();
+	for (int i = 0; i < SLOTS; i++) n += table[i].key != 0;
+	tunlock();
+	return n;
+}
+
+// What every thread runs last, whether its function returned or called pthread_exit.
+static void thread_cleanup(void) { unregister_self(); }
+
 // The first code of every new thread, called by the launcher's start routine.
 void *libsystem_thread_entry(void *fn, void *arg)
 {
 	register_self();
 	void *r = ((void *(*)(void *))fn)(arg);
-	unregister_self();
+	thread_cleanup();
 	return r;
 }
 
-int libsystem_thread_spawn(void *(*fn)(void *), void *arg, void **h)
+__attribute__((noreturn)) void libsystem_thread_exit(void *ret)
 {
-	return svc->create(h, libsystem_thread_entry, (void *)fn, arg, 0);
+	thread_cleanup();
+	svc->exit(ret);
+	__builtin_unreachable();
 }
 
+int libsystem_thread_create(void *(*fn)(void *), void *arg, size_t stack, void **h)
+{
+	return svc->create(h, libsystem_thread_entry, (void *)fn, arg, stack);
+}
 int libsystem_thread_join(void *h, void **ret) { return svc->join(h, ret); }
+int libsystem_thread_detach(void *h) { return svc->detach(h); }
+void *libsystem_thread_host_self(void) { return svc->self(); }
 
 // Reads thread_service=HEX from the apple vector and registers the main thread.
 __attribute__((visibility("hidden"))) void libsystem_thread_init(char **apple)
