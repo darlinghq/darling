@@ -5,7 +5,7 @@
 . "$(dirname "$0")/mach_common.sh"
 MS="$REPO/src/startup/mldr/macos/machsrv"; EO="$OUT/machsrv"; mkdir -p "$EO"
 mach_build
-clang -arch arm64 -O1 -Wall -Werror -I"$MS" "$MS/test/echo_service.c" "$MS/machsrv.c" "$MS/xpc_lookup.c" "$MS/proxy.c" -o "$EO/echo_service"
+clang -arch arm64 -O1 -Wall -Werror -I"$MS" "$MS/test/echo_service.c" "$MS/machsrv.c" "$MS/xpc_lookup.c" "$MS/xpc_dict.c" "$MS/proxy.c" -o "$EO/echo_service"
 mach_guest m4 "$HERE/libsystem_bootstrap.c"
 L4=(bootstrap_nonzero=1 lookup_kr=0 service_nonzero=1 echo_kr=0 echo_id=8 echo_payload=abcd lookup_unknown_kr=44e unknown_port_untouched=1 long_name_kr=4)
 t4_ok() { # DYLIB: guest as the child of machsrv; the server log must show exactly the two lookups that were sent

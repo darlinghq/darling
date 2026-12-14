@@ -12,7 +12,7 @@ bound() { perl -e 'alarm 30; exec @ARGV' -- "$@"; }
 fail=0; check() { echo "FAIL: $*"; fail=1; }
 
 build_echo() { # SRC_DIR NAME: echo_service from that source into $OUT/NAME
-	clang -arch arm64 -O1 -Wall -Werror -I"$1" "$1/test/echo_service.c" "$1/machsrv.c" "$1/xpc_lookup.c" "$1/proxy.c" -o "$OUT/$2" || return 99
+	clang -arch arm64 -O1 -Wall -Werror -I"$1" "$1/test/echo_service.c" "$1/machsrv.c" "$1/xpc_lookup.c" "$1/xpc_dict.c" "$1/proxy.c" -o "$OUT/$2" || return 99
 }
 clang -arch arm64 -O1 -Wall -Werror -Wno-deprecated-declarations "$HERE/host_lookup.c" -o "$OUT/host_lookup"
 clang -arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -Wall -Werror -nostdlib -Wl,-e,_main -lSystem "$PROBES/e2_hostile.c" -o "$OUT/e2_hostile"
