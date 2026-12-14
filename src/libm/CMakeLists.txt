@@ -42,6 +42,9 @@ set_source_files_properties(Source/exp10.c PROPERTIES COMPILE_FLAGS "-fno-builti
 # without SSE4.1 the compiler expands round() and trunc() into arithmetic that
 # depends on the rounding direction; roundeven must not
 set_source_files_properties(Source/roundeven.c PROPERTIES COMPILE_FLAGS "-fno-builtin")
+# Lower __builtin_fma/__builtin_rint/__builtin_round/__builtin_sqrt to
+# ARM64 hardware FP instructions without libcalls.
+set_source_files_properties(Source/ARM/arm64_float_math.c PROPERTIES COMPILE_FLAGS "-O2")
 
 # The sources of the Intel slices (i386, x86_64)
 set(libm_intel_sources
@@ -208,9 +211,9 @@ set(libm_intel_sources
 		Source/ARM/cosh_freeBSD.c
 		Source/ARM/coshf_freeBSD.c
 		Source/ARM/exp_freeBSD.c
-		Source/ARM/expf_freeBSD.c
+		# Source/ARM/expf_freeBSD.c (superseded by arm64_float_math.c)
 		Source/ARM/exp2_freeBSD.c
-		Source/ARM/exp2f_freeBSD.c
+		# Source/ARM/exp2f_freeBSD.c (superseded by arm64_float_math.c)
 		Source/ARM/expm1_freeBSD.c
 		Source/ARM/expm1f_freeBSD.c
 		# fma / fmaf now come from arm64_builtins.c (__builtin_fma → FMADD).
@@ -219,26 +222,26 @@ set(libm_intel_sources
 		Source/ARM/fmod_freeBSD.c
 		Source/ARM/fmodf.c
 		Source/ARM/e_hypot.c
-		Source/ARM/e_hypotf.c
+		# Source/ARM/e_hypotf.c (superseded by arm64_float_math.c)
 		Source/ARM/log.c		# Apple: log10 + log1p (table-based)
 		Source/ARM/log_freeBSD.c
-		Source/ARM/logf_freeBSD.c
+		# Source/ARM/logf_freeBSD.c (superseded by arm64_float_math.c)
 		Source/ARM/log2_freeBSD.c
-		Source/ARM/log10f_freeBSD.c
+		# Source/ARM/log10f_freeBSD.c (superseded by arm64_float_math.c)
 		Source/ARM/log2f_freeBSD.c
 		Source/ARM/log1pf_freeBSD.c
 		Source/ARM/e_pow.c
-		Source/ARM/e_powf.c
+		# Source/ARM/e_powf.c (superseded by arm64_float_math.c)
 		Source/ARM/sinh_freeBSD.c
 		Source/ARM/sinhf_freeBSD.c
 		Source/ARM/s_sin.c
 		Source/ARM/s_cos.c
 		Source/ARM/s_tan.c
-		Source/ARM/s_sinf.c
-		Source/ARM/s_cosf.c
-		Source/ARM/s_tanf.c
+		# Source/ARM/s_sinf.c (superseded by arm64_float_math.c)
+		# Source/ARM/s_cosf.c (superseded by arm64_float_math.c)
+		# Source/ARM/s_tanf.c (superseded by arm64_float_math.c)
 		Source/ARM/tanh_freeBSD.c
-		Source/ARM/tanhf_freeBSD.c
+		# Source/ARM/tanhf_freeBSD.c (superseded by arm64_float_math.c)
 		# bessel / gamma / error
 		Source/ARM/erf.c
 		Source/ARM/erfc.c
@@ -307,6 +310,9 @@ set(libm_intel_sources
 		# copysign SIMD) — each __builtin_* verified at -O2 to lower to
 		# hardware. Self-recursing builtins (sin, exp, log, ...) are NOT here.
 		Source/ARM/arm64_builtins.c
+		# Clean-room bit-exact ARM64 single-precision math implementations
+		# (expf, exp2f, tanhf, logf, log10f, sinf, cosf, tanf, powf, hypotf).
+		Source/ARM/arm64_float_math.c
 		# math.h classification family backings (___isnan, ___isinf, ...,
 		# ___fpclassify variants) implemented via clang predicate builtins.
 		Source/ARM/arm64_classify.c

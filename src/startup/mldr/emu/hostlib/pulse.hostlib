@@ -32,9 +32,10 @@ field struct pa_server_info server_name string
 field struct pa_server_info default_sink_name string
 field struct pa_server_info default_source_name string
 
-# the context keeps the main loop API it is created with and calls its functions
-fn pa_context_new 1:keep
-fn pa_context_new_with_proplist 1:keep
+# the context keeps the main loop API it is created with and calls its functions. It only reads the API (the main loop
+# fills it in), and after the context is gone the memory belongs to the program again: nothing is written back to it.
+fn pa_context_new 1:keep 1:in
+fn pa_context_new_with_proplist 1:keep 1:in
 # audio data is not converted: the guest's buffers are host memory (pa_stream_begin_write, _peek and _write have
 # thunks for the library's own buffers)
 fn pa_stream_write 2:asis

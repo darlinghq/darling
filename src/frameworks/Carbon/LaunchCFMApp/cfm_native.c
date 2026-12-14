@@ -317,6 +317,17 @@ const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, c
 		snprintf(n->message, sizeof n->message, "no routine descriptor pool (the host has no flush, or the lock cannot be made)");
 		return n->message;
 	}
+	/* the Toolbox calls the program's procedure pointers (a dialog's user items, a Time Manager task, a sound channel's callbacks) from its
+	   own threads as functions: it asks this process for what it can call (CarbonCore's MixedModeCallable.h) */
+	n->callable = (struct cfm_callable){ .upp = &n->upp };
+	n->callable_hook = (struct cfm_callable_hook){ .ctx = &n->callable, .callable = cfm_callable_proc };
+	{
+		void (*set_hook)(const struct cfm_callable_hook *) = (void (*)(const struct cfm_callable_hook *))(uintptr_t)find(find_ctx, "_MixedModeSetCallableHook");
+
+		/* a CarbonCore without the hook calls the pointers as they are */
+		if (set_hook != NULL)
+			set_hook(&n->callable_hook);
+	}
 	if (!host->map(host->ctx, CFM_PAGE_SIZE, &n->block, &n->block_at)) {
 		cfm_upp_destroy(&n->upp);
 		snprintf(n->message, sizeof n->message, "no guest memory for the zone, the application name and the scratch of the Toolbox calls");
@@ -359,6 +370,20 @@ cfm_native_fn cfm_native_find_in_toolbox(void *ctx, const char *name)
 {
 	const struct cfm_host *host = ctx;
 	const struct cfm_library_group *group = cfm_library_group("InterfaceLib");
+	unsigned i;
+	uint32_t address;
+
+	for (i = 0; group != NULL && i < group->image_count; i++)
+		if (host->lookup(host->ctx, group->images[i], name, &address))
+			return (cfm_native_fn)(uintptr_t)address;
+	return NULL;
+}
+
+/* The Carbon Printing Manager's calls (PrintCore and Print), which only the classic layer's Printing Manager asks for */
+cfm_native_fn cfm_native_find_in_printing(void *ctx, const char *name)
+{
+	const struct cfm_host *host = ctx;
+	const struct cfm_library_group *group = cfm_library_group("Darling;Printing");
 	unsigned i;
 	uint32_t address;
 

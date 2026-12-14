@@ -13,6 +13,10 @@
 /* ROM85 on a Mac Plus, per Multiversal's LowMem.yaml comment; bit 15 clear means a ROM newer than the 64K ROM. */
 #define CLASSIC_ROM85 0x7FFF
 #define CLASSIC_APNAME_MAX 31
+/* Lo3Bytes (0x31A): the constant 0x00FFFFFF that Inside Macintosh volume I (Memory Manager) lists among the Memory Manager globals. 68k code of
+   the era strips the flag bits of an address with "AND.L Lo3Bytes" when the ROM85 test says that the machine has no StripAddress trap, so
+   a zero here turns every stripped pointer into 0. */
+#define CLASSIC_LO3BYTES 0x00FFFFFFu
 /* The system event mask of a new application: the Operating System Event Manager posts mouse-up, mouse-down, key-down,
    auto-key and disk-inserted events (Toolbox Essentials 2-99, SetEventMask): the kinds 1, 2, 3, 5 and 7. GUESS.tsv C41. */
 /* The double-click time and the caret blink time, in ticks, as a new application finds them: the Mouse and General Controls settings
@@ -23,11 +27,12 @@
    the low-memory global is the one the Sound Driver and the 68k programs that mix sound by themselves read). Darling's own sound output volume
    is the host's, so the global says full volume, and 0, which such a program takes for a muted speaker, never appears (GUESS.tsv C65). */
 #define CLASSIC_SD_VOLUME 7
-/* The globals that have no documented initial value or a book that gives only the meaning (GUESS.tsv C44): MonkeyLives clear (no test
-   tool is running), the mouse scaling an identity (the position ANDed with an all-ones mask, plus a zero offset) and PaintWhite TRUE (the
+/* The globals that have no documented initial value or a book that gives only the meaning (GUESS.tsv C44): MonkeyLives all ones (no test
+   tool is running; a program takes a value of 0 or more for one), the mouse scaling an identity (the position ANDed with an all-ones mask, plus a zero offset) and PaintWhite TRUE (the
    Window Manager paints a new window's contents white; Inside Macintosh volume I, Window Manager). */
 #define CLASSIC_MOUSE_MASK 0xFFFFFFFFu
 #define CLASSIC_PAINT_WHITE 0xFFFFu
+#define CLASSIC_MONKEY_LIVES 0xFFFFu
 #define CLASSIC_SYS_EVT_MASK ((1u << 1) | (1u << 2) | (1u << 3) | (1u << 5) | (1u << 7))
 
 enum classic_status classic_lowmem_address(const char *name, uint32_t size, uint32_t *address, struct classic_error *err)
@@ -82,11 +87,12 @@ enum classic_status classic_lowmem_init(struct classic_image *img, const struct 
 	LM32("Ticks", 0);  /* the engine computes the real value on every read (plan section 3) */
 	LM16("ROM85", CLASSIC_ROM85);
 	LM32("ROMBase", img->identity);
+	LM32("Lo3Bytes", CLASSIC_LO3BYTES);
 	LM32("WindowList", 0);  /* no windows yet */
 	LM16("SysEvtMask", CLASSIC_SYS_EVT_MASK);
 	LM32("DoubleTime", CLASSIC_DOUBLE_TIME);
 	LM32("CaretTime", CLASSIC_CARET_TIME);
-	LM16("monkeylives", 0);
+	LM16("monkeylives", CLASSIC_MONKEY_LIVES);
 	LM32("mousemask", CLASSIC_MOUSE_MASK);
 	LM32("mouseoffset", 0);
 	LM16("PaintWhite", CLASSIC_PAINT_WHITE);
@@ -121,6 +127,9 @@ enum classic_status classic_lowmem_fill_process(uint8_t *block, const char *app_
 	if (!(p = block_global(block, "ROM85", 2, err)))
 		return err->status;
 	classic_put16(p, CLASSIC_ROM85);
+	if (!(p = block_global(block, "Lo3Bytes", 4, err)))
+		return err->status;
+	classic_put32(p, CLASSIC_LO3BYTES);
 	if (!(p = block_global(block, "SysEvtMask", 2, err)))
 		return err->status;
 	classic_put16(p, CLASSIC_SYS_EVT_MASK);
@@ -133,6 +142,9 @@ enum classic_status classic_lowmem_fill_process(uint8_t *block, const char *app_
 	if (!(p = block_global(block, "PaintWhite", 2, err)))
 		return err->status;
 	classic_put16(p, CLASSIC_PAINT_WHITE);
+	if (!(p = block_global(block, "monkeylives", 2, err)))
+		return err->status;
+	classic_put16(p, CLASSIC_MONKEY_LIVES);
 	return CLASSIC_OK;
 }
 

@@ -68,6 +68,7 @@ sourceFrameOnScreenForPreviewItem: (id<QLPreviewItem>) item;
 @property(nonatomic, readonly) id<QLPreviewItem> currentPreviewItem;
 
 - (void) reloadData;
+- (void) refreshCurrentPreviewItem;
 - (void) updateController;
 
 @end

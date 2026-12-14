@@ -27,6 +27,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/DateTimeUtils.h>
 #include <CarbonCore/Resources.h>
+#include <CarbonCore/MacRecordHeap.h>
 #include "FileManagerInternal.h"
 #include <CoreServices/FileManager.h>
 #include <CoreFoundation/CoreFoundation.h>
@@ -36,6 +37,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <fcntl.h>
 #include <map>
 #include <memory>
+#include <atomic>
+#include <thread>
 #include <mutex>
 #include <set>
 #include <string.h>
@@ -71,8 +74,20 @@ static std::string pascalToString(ConstStr255Param name)
 	return name ? std::string((const char*) name + 1, name[0]) : std::string();
 }
 
-static bool stringToPascal(const std::string& s, StringPtr out)
+// The characters of a name that the two sides of the File Manager swap: the Carbon File Manager's name "a/b" is the BSD name
+// "a:b" (the colon separates the names of an HFS path, so a name cannot have one, and the slash cannot be in a BSD name). A
+// name that a call is given has the slash made a colon; a name that is given back has the colon made a slash.
+static std::string bsdNameOfHFSName(std::string name)
 {
+	std::replace(name.begin(), name.end(), '/', ':');
+	return name;
+}
+
+static bool stringToPascal(const std::string& s0, StringPtr out)
+{
+	std::string s = s0;
+
+	std::replace(s.begin(), s.end(), ':', '/');
 	if (s.size() > 255)
 		return false;
 	out[0] = (unsigned char) s.size();
@@ -142,7 +157,7 @@ OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& 
 	{
 		if (err != noErr)
 			return err;
-		out = normalizePath(base + "/" + n);
+		out = normalizePath(base + "/" + bsdNameOfHFSName(n));
 		return noErr;
 	}
 
@@ -179,7 +194,7 @@ OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& 
 			}
 		}
 		else
-			current = normalizePath(current + "/" + component);
+			current = normalizePath(current + "/" + bsdNameOfHFSName(component));
 		if (next == std::string::npos)
 			break;
 		pos = next;
@@ -1177,11 +1192,59 @@ OSErr HSetVol(ConstStr63Param volName, FSVolumeRefNum vRefNum, SInt32 dirID)
 
 
 
+// The volume flush that runs behind FlushVol. 0: none running; 1: one running; 2: one running and another wanted once it
+// ends, so any number of requests while one runs cost at most one more flush.
+static std::atomic<int> g_volumeFlushState(0);
+
+static void startBackgroundVolumeFlush()
+{
+	int state = g_volumeFlushState.load();
+	for (;;)
+	{
+		if (state == 2)
+			return;
+		if (state == 1)
+		{
+			if (g_volumeFlushState.compare_exchange_weak(state, 2))
+				return;
+		}
+		else if (g_volumeFlushState.compare_exchange_weak(state, 1))
+			break;
+	}
+
+	try
+	{
+		std::thread([] {
+			for (;;)
+			{
+				// This thread is the one that waits for the volume's data; the error of a flush nobody waits for has no caller.
+				::sync_volume_np("/", SYNC_VOLUME_WAIT);
+				int running = 1;
+				if (g_volumeFlushState.compare_exchange_strong(running, 0))
+					return;
+				g_volumeFlushState.store(1);
+			}
+		}).detach();
+	}
+	catch (...)
+	{
+		// No thread could be made: write the volume out here, which is what a waiting flush does.
+		::sync_volume_np("/", SYNC_VOLUME_WAIT);
+		g_volumeFlushState.store(0);
+	}
+}
+
 OSErr FlushVol(ConstStr63Param volName, FSVolumeRefNum vRefNum)
 {
 	if (!volumeMatches(vRefNum, volName))
 		return nsvErr;
-	::sync();
+	// QUIRK: FlushVol returns before the volume's data is on disk; the flush runs on a background thread, one at a time
+	// with at most one more queued. The volume is the host file system holding the prefix, which the kernel writes back
+	// on its own, and a waiting flush makes every save wait for all other writes of the host (a save of about a second
+	// took tens of seconds on a busy host). Given up: durability for the few seconds after a save if the host crashes.
+	// Evidence: the maintainer's decision, plus timings of a classic program's Save As on a busy host. Per-file flushes
+	// (FSFlushFork, PBFlushFile) still wait for fsync. Test: tests/src/carboncore_flush_vol_async.c
+	startBackgroundVolumeFlush();
 	return noErr;
 }
 
@@ -1243,9 +1306,10 @@ static OSErr volumeInfo(SInt16 vRefNum, SInt16 index, StringPtr name, FSVolumeIn
 
 static void fillAllocationBlocks(const FSVolumeInfo& info, UInt16* numBlocks, UInt32* blockSize, UInt16* freeBlocks)
 {
-	uint64_t blockBytes = 512;
-	while (info.totalBytes / blockBytes > 0xFFFF)
-		blockBytes += 512;
+	// the smallest multiple of 512 bytes with which the volume's blocks fit in 16 bits: more than the volume's size over 65536
+	uint64_t blockBytes = ((info.totalBytes / 0x10000 + 1 + 511) / 512) * 512;
+	if (blockBytes < 512)
+		blockBytes = 512;
 	*blockSize = (UInt32) blockBytes;
 	*numBlocks = (UInt16) std::min<uint64_t>(info.totalBytes / blockBytes, 0xFFFF);
 	*freeBlocks = (UInt16) std::min<uint64_t>(info.freeBytes / blockBytes, 0xFFFF);
@@ -1592,7 +1656,15 @@ OSErr PBGetFCBInfoSync(FCBPBPtr paramBlock)
 	}
 	ForkSnapshot snapshot;
 	if (!forkSnapshotForRefNum(refNum, &snapshot))
-		return paramBlock->ioResult = rfNumErr;
+	{
+		// not a fork of the File Manager: a resource file open in the Resource Manager is an access path too
+		snapshot = ForkSnapshot();
+		if (!_ResourceFileForRefNum(refNum, &snapshot.path, &snapshot.resourceFork, &snapshot.permissions))
+			return paramBlock->ioResult = rfNumErr;
+		struct stat rst;
+		if (::stat(snapshot.path.c_str(), &rst) == 0)
+			snapshot.logicalSize = rst.st_size;
+	}
 	struct stat st;
 	if (::stat(snapshot.path.c_str(), &st) != 0)
 		return paramBlock->ioResult = osErrFromErrno(errno);
@@ -1691,8 +1763,6 @@ OSErr PBSetForeignPrivsSync(HParmBlkPtr paramBlock) { return paramBlock ? (param
 OSErr PBHGetLogInInfoSync(HParmBlkPtr paramBlock) { return paramBlock ? (paramBlock->ioParam.ioResult = unimpErr) : (OSErr) paramErr; }
 OSErr PBShareSync(HParmBlkPtr paramBlock) { return paramBlock ? (paramBlock->ioParam.ioResult = unimpErr) : (OSErr) paramErr; }
 OSErr PBUnshareSync(HParmBlkPtr paramBlock) { return paramBlock ? (paramBlock->ioParam.ioResult = unimpErr) : (OSErr) paramErr; }
-OSErr PBHSetDirAccessSync(HParmBlkPtr paramBlock) { return paramBlock ? (paramBlock->ioParam.ioResult = unimpErr) : (OSErr) paramErr; }
-
 // The owner, the group and the access of a directory are those of its file system permissions
 OSErr PBHGetDirAccessSync(HParmBlkPtr paramBlock)
 {
@@ -1709,6 +1779,35 @@ OSErr PBHGetDirAccessSync(HParmBlkPtr paramBlock)
 		p->ioACOwnerID = (SInt32) st.st_uid;
 		p->ioACGroupID = (SInt32) st.st_gid;
 		p->ioACAccess = (SInt32) (st.st_mode & 0777);
+	}
+	return p->ioResult = err;
+}
+
+// Sets the access of a directory: the permission bits of the directory become ioACAccess & 0777, the
+// inverse of PBHGetDirAccessSync, so that a Get after a Set answers what was set. The owner and group IDs
+// are not applied (nothing is chown'ed). A directory that cannot be found gives the error the lookup gave.
+// Safety choice: the owner's read, write and search bits are always kept, so that a Set can never lock the
+// owner out of the directory.
+// QUIRK: the call answers noErr even when the directory's mode could not be changed (for instance a directory
+// that belongs to another user), so that a caller that sets the access of a directory it cannot chmod
+// carries on; the change is limited to what chmod allows. Not documented. Evidence: black-box observation
+// on macOS 10.14.4 i386 (tier 2), vd-upstream/mac-probes/rl1202-filemgr-probe.c, where Set on a local
+// directory changed its mode and answered noErr.
+// Test: tests/src/file_manager_hfs.c (hfs_quirk_set_dir_access)
+OSErr PBHSetDirAccessSync(HParmBlkPtr paramBlock)
+{
+	std::string path;
+	struct stat st;
+	if (!paramBlock)
+		return paramErr;
+	AccessParam* p = &paramBlock->accessParam;
+	OSErr err = hfsPath(p->ioVRefNum, p->ioDirID, p->ioNamePtr, path);
+	if (err == noErr && ::stat(path.c_str(), &st) != 0)
+		err = osErrFromErrno(errno);
+	if (err == noErr)
+	{
+		mode_t mode = (mode_t) (p->ioACAccess & 0777) | S_IRWXU;
+		(void) ::chmod(path.c_str(), mode);
 	}
 	return p->ioResult = err;
 }
@@ -2312,3 +2411,118 @@ OSStatus FNNotifyAll(FNMessage message, OptionBits flags)
 
 FNSubscriptionUPP NewFNSubscriptionUPP(FNSubscriptionProcPtr userRoutine) { return userRoutine; }
 void DisposeFNSubscriptionUPP(FNSubscriptionUPP userUPP) { (void) userUPP; }
+
+#if !__LP64__
+
+// ---- The file control block table and the volume control block ------------------------------------------------
+//
+// Programs of the classic system read the table that FCBSPtr points to (Inside Macintosh: Files, "File Control Blocks": the first
+// word is the table's length; the block of an open fork is at the fork's reference number) and the volume control block the block
+// names, in the queue VCBQHdr heads (Inside Macintosh: Files, "Volume Control Blocks"). The blocks are made from the same state as
+// PBGetFCBInfo, so that both answer alike.
+
+static const int kFCBTableSize = kFirstForkRefNum + kFCBSize * kForkRefNumCount;
+static const int kVCBSize = 178;
+static std::mutex g_fcbLock;
+static uint8_t* g_fcbTable;
+static uint8_t* g_vcb;
+static uint8_t* g_vcbQueue;
+
+static void putBE16(uint8_t* p, uint32_t v) { p[0] = (uint8_t) (v >> 8); p[1] = (uint8_t) v; }
+static void putBE32(uint8_t* p, uint32_t v) { putBE16(p, v >> 16); putBE16(p + 2, v); }
+
+static void ensureFCBStructures()
+{
+	if (g_fcbTable)
+		return;
+	g_fcbTable = (uint8_t*) _RecordNewPtr(kFCBTableSize);
+	g_vcb = (uint8_t*) _RecordNewPtr(kVCBSize);
+	g_vcbQueue = (uint8_t*) _RecordNewPtr(10);
+	if (!g_fcbTable || !g_vcb || !g_vcbQueue)
+		return;
+	memset(g_fcbTable, 0, kFCBTableSize);
+	putBE16(g_fcbTable, kFCBTableSize);
+	// the volume: HFS, named, the startup volume
+	memset(g_vcb, 0, kVCBSize);
+	putBE16(g_vcb + 8, 0x4244);                      // vcbSigWord, 'BD': an HFS volume
+	putBE32(g_vcb + 28, 512);                        // vcbAlBlkSiz
+	g_vcb[44] = (uint8_t) strlen(kBootVolumeName);   // vcbVN
+	memcpy(g_vcb + 45, kBootVolumeName, strlen(kBootVolumeName));
+	putBE16(g_vcb + 72, 1);                          // vcbDrvNum
+	putBE16(g_vcb + 74, 0xFFFF);                     // vcbDRefNum
+	putBE16(g_vcb + 78, (uint16_t) kBootVolumeRefNum);  // vcbVRefNum
+	// the queue header: qFlags, qHead, qTail
+	memset(g_vcbQueue, 0, 10);
+	putBE32(g_vcbQueue + 2, (uint32_t) (uintptr_t) g_vcb);
+	putBE32(g_vcbQueue + 6, (uint32_t) (uintptr_t) g_vcb);
+}
+
+static void fillFCB(FSIORefNum refNum)
+{
+	if (!g_fcbTable || refNum < 2 || refNum + kFCBSize > kFCBTableSize)
+		return;
+
+	uint8_t* fcb = g_fcbTable + refNum;
+	FCBPBRec pb;
+	Str255 name;
+
+	memset(fcb, 0, kFCBSize);
+	memset(&pb, 0, sizeof pb);
+	pb.ioNamePtr = name;
+	pb.ioRefNum = refNum;
+	if (PBGetFCBInfoSync(&pb) != noErr)
+		return;
+	putBE32(fcb + 0, (uint32_t) pb.ioFCBFlNm);        // fcbFlNm
+	putBE16(fcb + 4, (uint16_t) pb.ioFCBFlags);       // fcbFlags
+	putBE16(fcb + 6, (uint16_t) pb.ioFCBStBlk);       // fcbSBlk
+	putBE32(fcb + 8, (uint32_t) pb.ioFCBEOF);         // fcbEOF
+	putBE32(fcb + 12, (uint32_t) pb.ioFCBPLen);       // fcbPLen
+	putBE32(fcb + 16, (uint32_t) pb.ioFCBCrPs);       // fcbCrPs
+	putBE32(fcb + 20, (uint32_t) (uintptr_t) g_vcb);  // fcbVPtr
+	putBE32(fcb + 30, (uint32_t) pb.ioFCBClpSiz);     // fcbClmpSize
+	putBE32(fcb + 58, (uint32_t) pb.ioFCBParID);      // fcbDirID
+	memcpy(fcb + 62, name, 1 + (name[0] > 31 ? 31 : name[0]));  // fcbCName
+	fcb[62] = name[0] > 31 ? 31 : name[0];
+}
+
+// (the table is made when a program first asks for it, in the memory a program of its kind gets its records in: forks that are open
+// by then are put into it then)
+void fcbForkOpened(FSIORefNum refNum)
+{
+	std::lock_guard<std::mutex> lock(g_fcbLock);
+	if (g_fcbTable)
+		fillFCB(refNum);
+}
+
+void fcbForkClosed(FSIORefNum refNum)
+{
+	std::lock_guard<std::mutex> lock(g_fcbLock);
+	if (g_fcbTable && refNum >= 2 && refNum + kFCBSize <= kFCBTableSize)
+		memset(g_fcbTable + refNum, 0, kFCBSize);
+}
+
+// The table FCBSPtr points to, with the blocks of the open forks as they are now (the end of file and the mark change as the fork is used)
+extern "C" void* _FSGetFCBTable(void)
+{
+	std::vector<FSIORefNum> all = openForkRefNums();
+	std::lock_guard<std::mutex> lock(g_fcbLock);
+
+	ensureFCBStructures();
+	for (FSIORefNum refNum : all)
+		fillFCB(refNum);
+	return g_fcbTable;
+}
+
+// The queue header VCBQHdr names, which holds the volume control block of the startup volume (also DefVCBPtr)
+extern "C" void* _FSGetVCBQHdr(void)
+{
+	std::lock_guard<std::mutex> lock(g_fcbLock);
+
+	ensureFCBStructures();
+	return g_vcbQueue;
+}
+
+#else
+void fcbForkOpened(FSIORefNum) {}
+void fcbForkClosed(FSIORefNum) {}
+#endif

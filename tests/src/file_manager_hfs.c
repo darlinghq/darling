@@ -4,6 +4,7 @@
 // arguments, on the FSSpec and FSRef code. The behaviour of the calls is that of macOS 10.14.4 (i386).
 #include <CoreServices/CoreServices.h>
 #include <stdio.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -73,6 +74,24 @@ int main(void)
 	CHECK(HSetFLock(vRef, dirID, name2) == noErr);
 	CHECK(HDelete(vRef, dirID, name2) == fLckdErr);
 	CHECK(HRstFLock(vRef, dirID, name2) == noErr);
+
+	// A slash in the name of the File Manager is a colon in the BSD name (the colon separates the names of an HFS path): the
+	// item a:b of the file system is "a/b" to the File Manager, and is not the item b of a directory a
+	{
+		char slashPath[PATH_MAX];
+		Str255 slashName;
+		SInt16 slashRef = 0;
+		FInfo slashInfo;
+
+		snprintf(slashPath, sizeof slashPath, "%s/a:b", dir);
+		close(open(slashPath, O_CREAT | O_WRONLY, 0644));
+		pstr(slashName, "a/b");
+		CHECK(HGetFInfo(vRef, dirID, slashName, &slashInfo) == noErr);
+		CHECK(HOpenDF(vRef, dirID, slashName, fsRdPerm, &slashRef) == noErr);
+		if (slashRef)
+			FSClose(slashRef);
+		unlink(slashPath);
+	}
 
 	// Reading and writing through the access path calls
 	FSIORefNum refNum;
@@ -366,6 +385,60 @@ int main(void)
 
 	// Notifications of a directory
 	CHECK(FNNotify(&dirRef, kFNDirectoryModifiedMessage, 0) == noErr);
+
+	// QUIRK file_manager_hfs_quirk_set_dir_access: PBHSetDirAccess applies ioACAccess & 0777 with chmod, keeps the
+	// owner's rwx bits, ignores the owner and group IDs and answers noErr when chmod fails
+	{
+		HParamBlockRec acc;
+		struct stat ast;
+		char accPath[400];
+		SInt32 accID = 0;
+		CHECK(DirCreate(vRef, dirID, "\paccsub", &accID) == noErr && accID != 0);
+		static const int modes[] = { 0755, 0700, 0750 };
+		for (int i = 0; i < 3; i++)
+		{
+			memset(&acc, 0, sizeof(acc));
+			acc.accessParam.ioVRefNum = vRef;
+			acc.accessParam.ioDirID = accID;
+			acc.accessParam.ioACOwnerID = 0x7fff;   // ignored
+			acc.accessParam.ioACGroupID = 0x7fff;
+			acc.accessParam.ioACAccess = modes[i];
+			CHECK(PBHSetDirAccessSync(&acc) == noErr && acc.accessParam.ioResult == noErr);
+			snprintf(accPath, sizeof(accPath), "%s/accsub", dir);
+			CHECK(stat(accPath, &ast) == 0 && (ast.st_mode & 0777) == (mode_t) modes[i] && ast.st_uid == getuid());
+			memset(&acc, 0, sizeof(acc));
+			acc.accessParam.ioVRefNum = vRef;
+			acc.accessParam.ioDirID = accID;
+			CHECK(PBHGetDirAccessSync(&acc) == noErr && acc.accessParam.ioACAccess == modes[i] && acc.accessParam.ioACOwnerID == (SInt32) getuid());
+		}
+		memset(&acc, 0, sizeof(acc));
+		acc.accessParam.ioVRefNum = vRef;
+		acc.accessParam.ioDirID = accID;
+		acc.accessParam.ioACAccess = 0;
+		CHECK(PBHSetDirAccessSync(&acc) == noErr);
+		CHECK(stat(accPath, &ast) == 0 && (ast.st_mode & 0777) == 0700);
+		memset(&acc, 0, sizeof(acc));
+		acc.accessParam.ioVRefNum = vRef;
+		acc.accessParam.ioDirID = dirID;
+		acc.accessParam.ioNamePtr = (StringPtr) "\pno-such-dir";
+		acc.accessParam.ioACAccess = 0700;
+		CHECK(PBHSetDirAccessSync(&acc) == fnfErr);
+		// a directory of another user, whose mode cannot be changed, still answers noErr
+		struct stat rst;
+		FSRef procRef;
+		FSCatalogInfo procCat;
+		if (getuid() != 0 && stat("/proc", &rst) == 0 && rst.st_uid != getuid()
+			&& FSPathMakeRef((const UInt8*) "/proc", &procRef, NULL) == noErr
+			&& FSGetCatalogInfo(&procRef, kFSCatInfoNodeID | kFSCatInfoVolume, &procCat, NULL, NULL, NULL) == noErr)
+		{
+			memset(&acc, 0, sizeof(acc));
+			acc.accessParam.ioVRefNum = procCat.volume;
+			acc.accessParam.ioDirID = procCat.nodeID;
+			acc.accessParam.ioACAccess = 0;
+			CHECK(chmod("/proc", 0) != 0);
+			CHECK(PBHSetDirAccessSync(&acc) == noErr);
+		}
+	}
 
 	// clean up
 	char cmd[300];

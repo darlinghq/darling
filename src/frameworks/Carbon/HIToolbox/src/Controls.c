@@ -44,6 +44,7 @@
 #include "HIToolboxPrivate.h"
 #include "MenusInternal.h"
 #include <math.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -65,6 +66,7 @@ enum {
 	kClassSeparator,
 	kClassPopupButton,
 	kClassProgressBar,
+	kClassCustom,      // a control of a definition function of the classic environment ('CDEF', _HISetClassicControlDefinitions)
 };
 
 struct ControlProperty
@@ -78,6 +80,10 @@ struct ControlProperty
 
 struct OpaqueControlRef
 {
+	// A ControlHandle is a pointer to a pointer to the ControlRecord (Macintosh Toolbox Essentials, Control Manager, "Control
+	// Records"): this field makes a control a handle. Only a control of a definition function of the classic environment keeps
+	// a record, which that function reads and writes; it is NULL for the others.
+	void* master;
 	UInt32 magic;
 	int cls;
 	WindowRef window;
@@ -126,12 +132,16 @@ struct OpaqueControlRef
 	ControlFontStyleRec fontStyle;
 	bool hasFontStyle;
 	SInt16 popupTitleWidth;
+	SInt16 popupTitleJust;  // 0 or -2 left, 1 centered, -1 right
 	// root views: the control that has the keyboard focus and the part of it that has it
 	struct OpaqueControlRef* focusControl;
 	ControlPartCode focusPart;
 	// root views: the window's default button (Return and Enter click it) and cancel button (Escape and Command-period)
 	struct OpaqueControlRef* defaultButton;
 	struct OpaqueControlRef* cancelButton;
+	// controls of a definition function of the classic environment
+	ControlDefProcPtr defProc;
+	SInt16 varCode;
 };
 
 // ------------------------------------------------------------------------------------------------
@@ -238,13 +248,198 @@ static void invalidateControl(ControlRef c)
 }
 
 // Draws what is invalid now. A window that is not a compositing window shows the control as it changes.
+static void drawCustom(ControlRef c);
+
 static void changed(ControlRef c)
 {
 	if (!c->window)
 		return;
+#ifndef __LP64__
+	// a control of a definition function draws itself over what the application drew, with no background under it
+	if (c->cls == kClassCustom)
+	{
+		drawCustom(c);
+		return;
+	}
+#endif
 	invalidateControl(c);
 	_HIWindowRenderNow(c->window);
 }
+
+#ifndef __LP64__
+// ------------------------------------------------------------------------------------------------
+// Control definition functions of the classic environment
+// ------------------------------------------------------------------------------------------------
+
+// The control record of Macintosh Toolbox Essentials, Control Manager, "Control Records"
+struct ControlRecordClassic
+{
+	ControlRef nextControl;
+	WindowRef contrlOwner;
+	Rect contrlRect;
+	UInt8 contrlVis;
+	UInt8 contrlHilite;
+	SInt16 contrlValue;
+	SInt16 contrlMin;
+	SInt16 contrlMax;
+	Handle contrlDefProc;
+	Handle contrlData;
+	ControlActionUPP contrlAction;
+	SInt32 contrlRfCon;
+	Str255 contrlTitle;
+};
+_Static_assert(offsetof(struct ControlRecordClassic, contrlRect) == 8 && offsetof(struct ControlRecordClassic, contrlVis) == 16 &&
+	offsetof(struct ControlRecordClassic, contrlValue) == 18 && offsetof(struct ControlRecordClassic, contrlData) == 28 &&
+	offsetof(struct ControlRecordClassic, contrlRfCon) == 36 && offsetof(struct ControlRecordClassic, contrlTitle) == 40 &&
+	sizeof(struct ControlRecordClassic) == 296, "the layout of the control record");
+
+static HIClassicControlDefLoader g_classicControlLoader;
+
+void _HISetClassicControlDefinitions(HIClassicControlDefLoader loader)
+{
+	g_classicControlLoader = loader;
+}
+
+// The registered control definition functions (RegisterControlDefinition), by the resource ID of the definition
+static struct { SInt16 id; ControlDefProcPtr proc; } *g_definitions;
+static size_t g_definitionCount;
+
+OSStatus RegisterControlDefinition(SInt16 inCDEFResID, const ControlDefSpec* inControlDef, ControlCNTLToCollectionUPP inConversionProc)
+{
+	if (!inControlDef || inControlDef->defType != kControlDefProcPtr || !inControlDef->u.defProc)
+		return paramErr;
+	for (size_t i = 0; i < g_definitionCount; i++)
+	{
+		if (g_definitions[i].id == inCDEFResID)
+		{
+			g_definitions[i].proc = inControlDef->u.defProc;
+			return noErr;
+		}
+	}
+	void* grown = realloc(g_definitions, (g_definitionCount + 1) * sizeof(g_definitions[0]));
+
+	if (!grown)
+		return memFullErr;
+	g_definitions = grown;
+	g_definitions[g_definitionCount].id = inCDEFResID;
+	g_definitions[g_definitionCount].proc = inControlDef->u.defProc;
+	g_definitionCount++;
+	return noErr;
+}
+
+static ControlDefProcPtr findDefinition(SInt16 id)
+{
+	for (size_t i = 0; i < g_definitionCount; i++)
+	{
+		if (g_definitions[i].id == id)
+			return g_definitions[i].proc;
+	}
+	return NULL;
+}
+
+static void rectToQD(CGRect r, Rect* out);
+static CGRect windowFrame(ControlRef c);
+static bool latentVisible(ControlRef c);
+void GetPort(GrafPtr* port);
+void SetPort(GrafPtr port);
+RgnHandle NewRgn(void);
+void DisposeRgn(RgnHandle region);
+void RectRgn(RgnHandle region, const Rect* rect);
+void SectRgn(RgnHandle a, RgnHandle b, RgnHandle dest);
+void GetClip(RgnHandle region);
+void SetClip(RgnHandle region);
+
+// What the definition function reads: the record as the Control Manager keeps it
+static void recordFromControl(ControlRef c)
+{
+	struct ControlRecordClassic* r = c->master;
+
+	if (!r)
+		return;
+	r->nextControl = c->next;
+	r->contrlOwner = c->window;
+	rectToQD(windowFrame(c), &r->contrlRect);
+	r->contrlVis = c->visible ? 255 : 0;
+	r->contrlHilite = (UInt8) c->hilite;
+	r->contrlValue = (SInt16) c->value;
+	r->contrlMin = (SInt16) c->min;
+	r->contrlMax = (SInt16) c->max;
+	r->contrlAction = c->action;
+	r->contrlRfCon = (SInt32) c->refCon;
+	r->contrlTitle[0] = 0;
+	if (c->title)
+	{
+		CFIndex used = 0;
+		CFRange all = CFRangeMake(0, CFStringGetLength(c->title));
+
+		if (CFStringGetBytes(c->title, all, kCFStringEncodingMacRoman, '?', false, r->contrlTitle + 1, 255, &used) > 0)
+			r->contrlTitle[0] = (UInt8) used;
+	}
+}
+
+// What the definition function wrote: the state of the control that it may change
+static void controlFromRecord(ControlRef c)
+{
+	const struct ControlRecordClassic* r = c->master;
+
+	if (!r)
+		return;
+	c->hilite = r->contrlHilite;
+	c->value = r->contrlValue;
+	c->min = r->contrlMin;
+	c->max = r->contrlMax;
+}
+
+static SInt32 callDefinition(ControlRef c, SInt16 message, SInt32 param)
+{
+	SInt32 result;
+
+	if (!c->defProc)
+		return 0;
+	recordFromControl(c);
+	result = c->defProc(c->varCode, c, message, param);
+	if (isControl(c))
+		controlFromRecord(c);
+	return result;
+}
+
+// The control draws itself (the definition function's drawCntl) into the window's port, clipped to the control's rectangle
+static void drawCustom(ControlRef c)
+{
+	GrafPtr saved = NULL, port;
+	RgnHandle clip, box;
+	Rect r;
+
+	if (c->cls != kClassCustom || !c->defProc || !c->window || !latentVisible(c) || !_HIWindowIsShown(c->window))
+		return;
+	port = (GrafPtr) GetWindowPort(c->window);
+	if (!port)
+		return;
+	GetPort(&saved);
+	SetPort(port);
+	clip = NewRgn();
+	box = NewRgn();
+	GetClip(clip);
+	rectToQD(windowFrame(c), &r);
+	RectRgn(box, &r);
+	SectRgn(clip, box, box);
+	SetClip(box);
+	callDefinition(c, drawCntl, kControlEntireControl);
+	SetClip(clip);
+	DisposeRgn(clip);
+	DisposeRgn(box);
+	SetPort(saved);
+}
+
+// The part of the control that a point of the window (local coordinates) is in: the definition function's testCntl
+static ControlPartCode testCustom(ControlRef c, CGPoint windowPoint)
+{
+	Point where = { (short) floor(windowPoint.y), (short) floor(windowPoint.x) };
+	SInt32 packed = (SInt32) (((UInt32) (UInt16) where.v << 16) | (UInt16) where.h);
+
+	return (ControlPartCode) (SInt16) callDefinition(c, testCntl, packed);
+}
+#endif
 
 // The control and its superviews are visible
 static bool latentVisible(ControlRef c)
@@ -539,6 +734,13 @@ static void disposeTree(ControlRef c)
 			root->cancelButton = NULL;
 	}
 	sendNotification(c, kEventControlDispose);
+#ifndef __LP64__
+	if (c->cls == kClassCustom)
+	{
+		callDefinition(c, dispCntl, 0);
+		c->defProc = NULL;
+	}
+#endif
 	unlinkControl(c);
 	while (c->properties)
 	{
@@ -553,6 +755,8 @@ static void disposeTree(ControlRef c)
 		CFRelease((CFTypeRef) c->menu);
 	_HIDestroyEventTarget(c->target);
 	c->magic = 0;
+	if (c->master)
+		_RecordDisposePtr(c->master);
 	_RecordDisposePtr(c);
 }
 
@@ -876,11 +1080,15 @@ OSStatus HIViewSetVisible(HIViewRef inView, Boolean inVisible)
 	if (!inVisible)
 		invalidateControl(inView);
 	inView->visible = inVisible != 0;
-	if (inVisible)
+	if (inVisible && inView->cls != kClassCustom)
 		invalidateControl(inView);
 	sendNotification(inView, kEventControlVisibilityChanged);
 	if (inView->window)
 		_HIWindowRenderNow(inView->window);
+#ifndef __LP64__
+	if (inVisible && inView->cls == kClassCustom)
+		drawCustom(inView);
+#endif
 	return noErr;
 }
 
@@ -1757,6 +1965,18 @@ static ControlRef embeddingRoot(WindowRef window)
 }
 
 #ifndef __LP64__
+// KillControls: disposes of every control that belongs to the window (Inside Macintosh: Macintosh Toolbox Essentials, Control
+// Manager, "KillControls"). The window's controls are the ones in its embedding view and their descendants.
+void KillControls(WindowRef theWindow)
+{
+	ControlRef container = IsValidWindowPtr(theWindow) ? embeddingRoot(theWindow) : NULL;
+
+	while (container && container->lastChild)
+		disposeOne(container->lastChild);
+}
+#endif
+
+#ifndef __LP64__
 OSStatus AutoEmbedControl(ControlRef inControl, WindowRef inWindow)
 {
 	if (!isControl(inControl))
@@ -2060,6 +2280,24 @@ static void drawButtonLike(ControlRef c, CGContextRef ctx)
 	HIThemeButtonDrawInfo info;
 	HIRect label = bounds;
 	bool dim = !c->enabled;
+	// A pop-up control with a title and a title width draws the title as a label at the left (Macintosh Toolbox Essentials, pop-up
+	// menu control; Control Manager, CreatePopupButtonControl) and the box, in the rest of the width, shows the current item
+	HIRect titleRect = CGRectZero;
+	bool titled = c->cls == kClassPopupButton && c->menu && c->title && CFStringGetLength(c->title) > 0 && c->popupTitleWidth > 0;
+	int titleJust = c->popupTitleJust == 1 ? 0 : (c->popupTitleJust == -1 ? 1 : -1);
+	// A pop-up control made with an empty title (a 'CNTL' with a zero-length title, or an empty string) has no label, and its box shows the
+	// current item like any other: the title is not the item's text
+	bool popupShowsItem = c->cls == kClassPopupButton && c->menu && !titled && (!c->title || CFStringGetLength(c->title) == 0);
+
+	if (titled)
+	{
+		CGFloat width = c->popupTitleWidth < bounds.size.width ? c->popupTitleWidth : bounds.size.width;
+
+		titleRect = CGRectMake(bounds.origin.x, bounds.origin.y, width, bounds.size.height);
+		bounds.origin.x += width;
+		bounds.size.width -= width;
+		label = bounds;
+	}
 
 	memset(&info, 0, sizeof(info));
 	info.version = 0;
@@ -2105,8 +2343,10 @@ static void drawButtonLike(ControlRef c, CGContextRef ctx)
 	if (monochromeOf(c) && _HIThemeDrawMonochromeButton(&bounds, &info, ctx, &label) == noErr)
 	{
 		// The title in black (white in a pressed push button), dimmed with the whole control when it is inactive or disabled
-		CFStringRef title = c->title, text = NULL;
+		CFStringRef title = titled || popupShowsItem ? NULL : c->title, text = NULL;
 
+		if (titled)
+			drawStringIn(ctx, c->title, titleRect, titleJust, c, 0, true);
 		if (c->cls == kClassPopupButton && !title && c->menu && c->value > 0 && c->value <= (SInt32) CountMenuItems(c->menu))
 		{
 			CopyMenuItemTextAsCFString(c->menu, (MenuItemIndex) c->value, &text);
@@ -2116,22 +2356,25 @@ static void drawButtonLike(ControlRef c, CGContextRef ctx)
 		if (text)
 			CFRelease(text);
 		if (!c->enabled || hiliteInactive(c) || hiliteDisabled(c))
-			_HIThemeDimMonochrome(ctx, &bounds);
+		{
+			CGRect whole = localRect(c);
+
+			_HIThemeDimMonochrome(ctx, &whole);
+		}
 		return;
 	}
 	HIThemeDrawButton(&bounds, &info, ctx, kHIThemeOrientationNormal, &label);
 
 	if (c->cls == kClassCheckBox || c->cls == kClassRadioButton || c->cls == kClassPushButton || c->cls == kClassPopupButton)
 	{
-		CFStringRef title = c->title;
+		CFStringRef title = titled || popupShowsItem ? NULL : c->title;
+
+		if (titled)
+			drawString(ctx, c->title, titleRect, titleJust, c, dim);
 
 		if (c->cls == kClassPopupButton && c->menu)
 		{
 			// The title of a pop-up button is its current item
-			static __thread CFStringRef item;
-
-			(void) item;
-			title = c->title;
 			if (!title && c->value > 0 && c->value <= (SInt32) CountMenuItems(c->menu))
 			{
 				CFStringRef text = NULL;
@@ -2236,6 +2479,11 @@ static OSStatus defaultDraw(ControlRef c, CGContextRef ctx)
 		case kClassRoot:
 			drawBackgroundOf(c, ctx, bounds);
 			break;
+#ifndef __LP64__
+		case kClassCustom:
+			drawCustom(c);
+			break;
+#endif
 		case kClassPushButton:
 		case kClassCheckBox:
 		case kClassRadioButton:
@@ -2444,6 +2692,14 @@ static ControlPartCode defaultHitTest(ControlRef c, CGPoint local)
 		}
 		case kClassScrollBar:
 			return scrollBarPartAt(c, local);
+#ifndef __LP64__
+		case kClassCustom:
+		{
+			CGRect f = windowFrame(c);
+
+			return testCustom(c, CGPointMake(local.x + f.origin.x - c->boundsOrigin.x, local.y + f.origin.y - c->boundsOrigin.y));
+		}
+#endif
 		default:
 			return kControlNoPart;
 	}
@@ -2935,10 +3191,44 @@ done:
 	return part;
 }
 
+#ifndef __LP64__
+// Tracks a part of a control of a definition function until the mouse is released (Macintosh Toolbox Essentials, Control Manager,
+// TrackControl): the part is highlighted while the pointer is in it, which the definition function's testCntl says, and the action
+// function runs repeatedly meanwhile
+static ControlPartCode trackCustom(ControlRef c, CGPoint start, ControlPartCode part, ControlActionUPP action)
+{
+	CGPoint p = start;
+	bool inside = true;
+	UInt32 kind;
+
+	setHilite(c, part);
+	for (;;)
+	{
+		if (inside)
+			callAction(c, action, part);
+		if (!nextMouseEvent(c, (action || c->action) ? 0.03 : kEventDurationForever, &kind, &p))
+			break;
+		if (kind == 0)
+			continue;
+		inside = testCustom(c, p) == part;
+		if (isMouseUp(kind))
+			break;
+		setHilite(c, inside ? part : kControlNoPart);
+	}
+	setHilite(c, kControlNoPart);
+	_HIWindowReleaseMouseGrab();
+	return inside ? part : kControlNoPart;
+}
+#endif
+
 static ControlPartCode trackControlDefault(ControlRef c, CGPoint start, ControlPartCode part, ControlActionUPP action)
 {
 	switch (c->cls)
 	{
+#ifndef __LP64__
+		case kClassCustom:
+			return trackCustom(c, start, part, action);
+#endif
 		case kClassPushButton:
 		case kClassCheckBox:
 		case kClassRadioButton:
@@ -3701,6 +3991,7 @@ static OSStatus createPopupButton(WindowRef window, const Rect* boundsRect, CFSt
 	c->min = 0;
 	c->max = c->menu ? CountMenuItems(c->menu) : 0;
 	c->popupTitleWidth = titleWidth;
+	c->popupTitleJust = titleJustification;
 	return finishControl(window, c, boundsRect, outControl);
 }
 
@@ -3809,7 +4100,7 @@ static ControlRef newPopupControl(WindowRef owningWindow, const Rect* boundsRect
 		if (menu)
 			InsertMenu(menu, kInsertHierarchicalMenu);
 	}
-	if (createPopupButton(owningWindow, boundsRect, title, menuID, (procID & kControlPopupVariableWidthVariant) != 0, titleWidth, 0, (UInt8) titleStyle, &c) != noErr || !c)
+	if (createPopupButton(owningWindow, boundsRect, title, menuID, (procID & kControlPopupVariableWidthVariant) != 0, titleWidth, (SInt8) (titleStyle & 0xFF), (UInt8) (titleStyle >> 8), &c) != noErr || !c)
 		return NULL;
 	c->refCon = controlReference;
 	if (!initiallyVisible)
@@ -3830,6 +4121,44 @@ static SInt16 appearanceProcID(SInt16 procID)
 		case 16: return kControlScrollBarProc;
 	}
 	return procID;
+}
+
+// A control whose definition function is the environment's ('CDEF' code): the record is made and filled, the definition function
+// gets initCntl, and a visible control in a shown window is drawn (Macintosh Toolbox Essentials, Control Manager, NewControl)
+static ControlRef newCustomControl(WindowRef owningWindow, const Rect* boundsRect, CFStringRef title, Boolean visible, SInt16 value,
+	SInt16 minimum, SInt16 maximum, SInt16 procID, SInt32 refCon)
+{
+	SInt16 definition = (SInt16) (procID >> 4);
+	ControlDefProcPtr proc = findDefinition(definition);
+	ControlRef c = NULL, placed = NULL;
+
+	// a 'CDEF' resource of the classic environment registers itself
+	if (!proc && g_classicControlLoader && g_classicControlLoader(definition))
+		proc = findDefinition(definition);
+	if (!proc)
+		return NULL;
+	if (makeControl(owningWindow, boundsRect, kClassCustom, &placed, &c) != noErr)
+		return NULL;
+	c->master = _RecordNewPtr(sizeof(struct ControlRecordClassic));
+	if (!c->master)
+	{
+		disposeTree(c);
+		return NULL;
+	}
+	memset(c->master, 0, sizeof(struct ControlRecordClassic));
+	c->varCode = (SInt16) (procID & 15);
+	c->refCon = refCon;
+	c->value = value;
+	c->min = minimum;
+	c->max = maximum;
+	c->visible = visible != 0;
+	setTitle(c, title);
+	if (finishControl(owningWindow, c, boundsRect, &placed) != noErr)
+		return NULL;
+	c->defProc = proc;
+	callDefinition(c, initCntl, 0);
+	drawCustom(c);
+	return c;
 }
 
 ControlRef NewControl(WindowRef owningWindow, const Rect* boundsRect, ConstStr255Param controlTitle, Boolean initiallyVisible, SInt16 initialValue, SInt16 minimumValue, SInt16 maximumValue, SInt16 procID, SInt32 controlReference)
@@ -3873,6 +4202,14 @@ ControlRef NewControl(WindowRef owningWindow, const Rect* boundsRect, ConstStr25
 		status = createGroupBox(owningWindow, boundsRect, title, true, &c);
 	else if (procID == kControlProgressBarProc)
 		status = createProgressBar(owningWindow, boundsRect, initialValue, minimumValue, maximumValue, false, &c);
+	else
+	{
+		// a definition function of the classic environment ('CDEF' resource procID / 16)
+		c = newCustomControl(owningWindow, boundsRect, title, initiallyVisible, initialValue, minimumValue, maximumValue, procID, controlReference);
+		if (title)
+			CFRelease(title);
+		return c;
+	}
 	if (title)
 		CFRelease(title);
 	if (status != noErr || !c)

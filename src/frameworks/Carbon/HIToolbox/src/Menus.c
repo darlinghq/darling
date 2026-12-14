@@ -634,13 +634,18 @@ OSStatus SetRootMenu(MenuRef inMenu)
 	return noErr;
 }
 
+// The height of the menu bar of 10.14, in points; on the classic screen that of the classic Mac OS, 20 pixels (Inside
+// Macintosh volume I, Menu Manager, "The Menu Bar"), whether the bar is shown or not
+SInt16 _HIMenuBarPreferredHeight(void)
+{
+	return _HIClassicScreenOn() ? 20 : 22;
+}
+
 SInt16 GetMBarHeight(void)
 {
-	// The height of the menu bar of 10.14, in points; on the classic screen that of the classic Mac OS, 20 pixels (Inside
-	// Macintosh volume I, Menu Manager, "The Menu Bar")
 	if (!g_menuBarVisible)
 		return 0;
-	return _HIClassicScreenOn() ? 20 : 22;
+	return _HIMenuBarPreferredHeight();
 }
 
 void HideMenuBar(void)

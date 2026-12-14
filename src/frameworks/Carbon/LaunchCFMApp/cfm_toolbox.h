@@ -43,7 +43,7 @@ struct cfm_toolbox_source {
 
 /* The Carbon routines (C names) that the routines below ask struct cfm_toolbox_source for, so that a host binds them all at
    start instead of at the first call that needs one. A routine that asks for a name that is not here fails check_toolbox.c. */
-enum { CFM_TOOLBOX_CARBON_COUNT = 59 };
+enum { CFM_TOOLBOX_CARBON_COUNT = 68 };
 extern const char *const cfm_toolbox_carbon_names[CFM_TOOLBOX_CARBON_COUNT];
 
 /* The bridge routines. All have the signature of cfm_bridge_fn; the table is in cfm_bridge.c. */
@@ -104,12 +104,49 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_new_ptr_sys_clear);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lock_memory);
 CFM_TOOLBOX_ROUTINE(cfm_tb_unlock_memory);
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_zone);
+CFM_TOOLBOX_ROUTINE(cfm_tb_device_loop);
 CFM_TOOLBOX_ROUTINE(cfm_tb_set_zone);
 CFM_TOOLBOX_ROUTINE(cfm_tb_system_zone);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_cur_dir_store);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_sf_save_disk);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_rom85);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_window_list);
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_ticks);
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_mbar_height);
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_main_device);
+CFM_TOOLBOX_ROUTINE(cfm_tb_return_zero);
+/* cfm_classic_absent.c */
+CFM_TOOLBOX_ROUTINE(cfm_tb_angle_from_slope);
+CFM_TOOLBOX_ROUTINE(cfm_tb_appletalk_no_driver);
+CFM_TOOLBOX_ROUTINE(cfm_tb_unimplemented);
+CFM_TOOLBOX_ROUTINE(cfm_tb_slot_out_of_bounds);
+CFM_TOOLBOX_ROUTINE(cfm_tb_delta_point);
+CFM_TOOLBOX_ROUTINE(cfm_tb_di_bad_mount);
+CFM_TOOLBOX_ROUTINE(cfm_tb_di_load);
+CFM_TOOLBOX_ROUTINE(cfm_tb_drvr_install);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_dctl_entry);
+CFM_TOOLBOX_ROUTINE(cfm_tb_init_edition_pack_version);
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_current_a5);
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_event_queue);
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_fcbs_ptr);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_vcb_q_hdr);
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_sevt_enb);
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_te_scrp_handle);
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_te_scrp_length);
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_set_sevt_enb);
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_set_te_scrp_handle);
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_set_te_scrp_length);
+CFM_TOOLBOX_ROUTINE(cfm_tb_nbp_extract);
+CFM_TOOLBOX_ROUTINE(cfm_tb_nbp_set_entity);
+CFM_TOOLBOX_ROUTINE(cfm_tb_nothing_to_fill);
+CFM_TOOLBOX_ROUTINE(cfm_tb_set_win_color);
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_set_mbar_height);
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_sys_evt_mask);
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_set_sys_evt_mask);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_os_event);
+CFM_TOOLBOX_ROUTINE(cfm_tb_os_event_avail);
+CFM_TOOLBOX_ROUTINE(cfm_tb_handle_zone);
+CFM_TOOLBOX_ROUTINE(cfm_tb_pb_status);
 CFM_TOOLBOX_ROUTINE(cfm_tb_pb_delete);
 CFM_TOOLBOX_ROUTINE(cfm_tb_pb_get_wd_info);
 CFM_TOOLBOX_ROUTINE(cfm_tb_pb_control);
@@ -119,6 +156,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_get_vol);
 CFM_TOOLBOX_ROUTINE(cfm_tb_set_vol);
 CFM_TOOLBOX_ROUTINE(cfm_tb_fs_open);
 CFM_TOOLBOX_ROUTINE(cfm_tb_fs_delete);
+CFM_TOOLBOX_ROUTINE(cfm_tb_create);
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_finfo);
 CFM_TOOLBOX_ROUTINE(cfm_tb_set_finfo);
 CFM_TOOLBOX_ROUTINE(cfm_tb_sf_get_file);

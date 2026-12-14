@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include "cfm_run.h"
+#include "cfm_callable.h"
 #include "cfm_upp.h"
 #include "fixture.h"
 #include "pefrun.h"
@@ -384,6 +385,65 @@ static void run_thunk(void)
 	cfm_upp_destroy(&u);
 }
 
+/* The procedure pointers the Toolbox calls later (a dialog's user item, a Time Manager task, a sound channel's callback): the converter of
+   cfm_callable.c gives the Mach-O caller something it can call as a function. A transition vector and a static routine descriptor give
+   the thunk that runs the procedure (the one a bridge routine would have made), a thunk, NULL and a function of a Mach-O image stay as
+   they are, and the answer for the same pointer is always the same. The callback runs here on the interpreter, as the Toolbox's thread
+   would run it. */
+static const void *native_function_marker;
+
+static int fake_is_native(const void *address)
+{
+	return address == native_function_marker;
+}
+
+static void run_callable(void)
+{
+	uint8_t b[FX_MAX];
+	struct cfm_fragment f;
+	struct cfm_upp u;
+	struct cfm_callable c;
+	uint32_t vector, toc, descriptor_at, result;
+	uint8_t *descriptor;
+	void *vector_thunk, *descriptor_thunk;
+	char native_function;
+
+	scenario = "callable";
+	prepare_ok("thunk", b, &f);
+	vector = f.entries.main.address;
+	toc = pefrun_be32(pefrun_host(vector) + 4);
+	CHECK("the thunk pool is set up", cfm_upp_init(&u, pefrun_cfm_host()));
+	c = (struct cfm_callable){ .upp = &u, .is_native = fake_is_native };
+	native_function_marker = &native_function;
+
+	CHECK("NULL stays NULL", cfm_callable_proc(&c, NULL) == NULL);
+	CHECK("a function of a Mach-O image stays as it is", cfm_callable_proc(&c, &native_function) == &native_function);
+	vector_thunk = cfm_callable_proc(&c, (void *)(uintptr_t)vector);
+	CHECK("a transition vector gives a thunk", vector_thunk != NULL && (uintptr_t)vector_thunk != vector && cfm_upp_is_thunk(&u, (uint32_t)(uintptr_t)vector_thunk));
+	CHECK("the same vector gives the same thunk", cfm_callable_proc(&c, (void *)(uintptr_t)vector) == vector_thunk);
+	CHECK("a thunk stays as it is", cfm_callable_proc(&c, vector_thunk) == vector_thunk);
+	result = pefrun_call_macho((uint32_t)(uintptr_t)vector_thunk, 1000);
+	CHECK("the thunk runs the procedure with its TOC and the caller's argument: 1000 + 16", result == 1016);
+	CHECK("inside the procedure r2 was the vector's TOC base", pefrun_be32(pefrun.regions[1].host + 8) == toc);
+
+	/* a routine descriptor built as static data: the trap word of the Mixed Mode Manager, the ISA at 17, the vector of the routine at 20 */
+	descriptor_at = f.entries.main.address + 64 * 1024;
+	if (pefrun_host(descriptor_at) == NULL)
+		descriptor_at = vector + 256;
+	descriptor = pefrun_host(descriptor_at);
+	CHECK("room for a descriptor in guest memory", descriptor != NULL);
+	if (descriptor != NULL) {
+		memset(descriptor, 0, 24);
+		descriptor[0] = 0xAA;
+		descriptor[1] = 0xFE;
+		descriptor[17] = 1;  /* kPowerPCISA */
+		pefrun_put32(descriptor + 20, vector);
+		descriptor_thunk = cfm_callable_proc(&c, (void *)(uintptr_t)descriptor_at);
+		CHECK("a static descriptor gives the thunk of its vector", descriptor_thunk == vector_thunk);
+	}
+	cfm_upp_destroy(&u);
+}
+
 static void scenario_run(const char *name)
 {
 	if (strcmp(name, "hello") == 0)
@@ -402,6 +462,8 @@ static void scenario_run(const char *name)
 		run_weak();
 	else if (strcmp(name, "thunk") == 0)
 		run_thunk();
+	else if (strcmp(name, "callable") == 0)
+		run_callable();
 	else if (strcmp(name, "setjmp") == 0)
 		run_setjmp();
 	else if (strcmp(name, "foreign-range") == 0 || strcmp(name, "foreign-key") == 0)
@@ -416,7 +478,7 @@ static void scenario_run(const char *name)
 
 int main(int argc, char **argv)
 {
-	static const char *all[] = { "hello", "lifecycle", "init-high", "init-fails", "missing-lib", "missing-sym", "weak-lib", "thunk", "setjmp", "foreign-range", "foreign-key", "slots" };
+	static const char *all[] = { "hello", "lifecycle", "init-high", "init-fails", "missing-lib", "missing-sym", "weak-lib", "thunk", "callable", "setjmp", "foreign-range", "foreign-key", "slots" };
 	int i, from = 1;
 
 	setvbuf(stdout, NULL, _IOLBF, 0);  /* a crash must not lose the lines before it */

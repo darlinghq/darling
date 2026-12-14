@@ -363,7 +363,7 @@ static int jpeg_create(struct emu_i386_state* st, void* host_fn, const char* nam
 	if (guest_args(st, a, 3) != 0)
 		return -EFAULT;
 	const struct emu_hl_library* lib = NULL;
-	const struct emu_hl_func* fn = emu_hl_find(name, &lib);
+	const struct emu_hl_func* fn = emu_hl_find_provider(name, host_fn, &lib);
 	if (fn == NULL)
 		return -ENOSYS;
 	const uint32_t err_at = guest_field_offset(lib, type, "err");

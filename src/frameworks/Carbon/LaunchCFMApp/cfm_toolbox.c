@@ -42,10 +42,11 @@ const char *const cfm_toolbox_carbon_names[] = {
 	"InitOpenTransportInContext", "CloseOpenTransportInContext", "OTAllocMemInContext", "OTOpenEndpointInContext", "OTCloseProvider",
 	"SndSoundManagerVersion", "SPBVersion",
 	/* the classic-only calls of cfm_classic_calls.c (the classic layer, Classic/classic_toolbox.c, runs them) */
-	"HGetVol", "HSetVol", "FSMakeFSSpec", "FSpOpenDF", "FSpDelete", "FSpGetFInfo", "FSpSetFInfo", "NewPtrClear", "LMSetMemErr", "Gestalt",
+	"HGetVol", "HSetVol", "FSMakeFSSpec", "FSpOpenDF", "FSpDelete", "FSpCreate", "GetMBarHeight", "GetMainDevice", "FSpGetFInfo", "FSpSetFInfo", "NewPtrClear", "LMSetMemErr", "Gestalt",
 	"FrontWindow", "GetNextWindow", "IsWindowVisible", "GetPortBounds", "RectRgn", "SetPortVisibleRegion", "NewRgn", "DisposeRgn",
 	"GetWindowPortBounds", "GetWindowBounds", "CopyRgn", "OffsetRgn", "InvalWindowRgn", "GetQDGlobalsScreenBits", "NewGWorld",
 	"_HIWindowCalcVis", "_HIWindowCalcVisBehind", "_HIWindowPaintOne", "_HIWindowPaintBehind",
+	"GetNextEvent", "EventAvail", "DeviceLoop", "_HIClassicOSEvent", "HideMenuBar", "ShowMenuBar",
 };
 _Static_assert(sizeof cfm_toolbox_carbon_names / sizeof cfm_toolbox_carbon_names[0] == CFM_TOOLBOX_CARBON_COUNT,
 	"CFM_TOOLBOX_CARBON_COUNT is the number of names");
@@ -96,15 +97,16 @@ static const char *scratch_block(const struct cfm_bridge_env *env, const char *r
 
 /* ---- Sound Manager: results that are structures ---- */
 
-/* A NumVersion is four bytes. A classic caller (the PEF calling convention of Mac OS 9) gets a result of four bytes or fewer in r3,
-   but Darling's Carbon is Mach-O code, which returns every structure in memory at the address its caller passes in r3 (Mac OS X
-   ABI Function Call Guide, "Returning Results": composite values are placed at the location pointed to by GPR3). The routine
-   gives Carbon a block of guest memory for the result and returns its four bytes in r3, as the version word: major revision
-   (BCD), minor and bug fix revisions (a nibble each), stage, and non-release revision, from the first byte on. */
-static const char *version_result(const struct cfm_bridge_env *env, const char *routine, uint32_t *result)
+/* A NumVersion is four bytes, a structure: a PowerPC caller passes the address of the place for the result in r3 and reads the four bytes there
+   (Mac OS Runtime Architectures, "Function Results": a structure result is placed in memory at the address the caller passes in r3, which is
+   what the Mac OS X ABI Function Call Guide says too), and the routine returns that address. Darling's Carbon is Mach-O code with the same
+   convention, so it is given a block of guest memory of its own, and the four bytes it left are copied to the caller's place (the major revision
+   (BCD), minor and bug fix revisions (a nibble each), stage, and non-release revision, from the first byte on). The caller's pointer may not be
+   guest memory (a program that takes the result as a long in r3 passes none): then the bytes are only returned in r3, as before. */
+static const char *version_result(const struct cfm_bridge_env *env, const char *routine, const uint32_t *args, uint32_t *result)
 {
 	uint32_t block_address, ignored;
-	uint8_t *block;
+	uint8_t *block, *place;
 	uint32_t a[CFM_INVOKE_ARGS];
 	const char *m = scratch_block(env, routine, 4, &block_address, &block);
 
@@ -113,23 +115,28 @@ static const char *version_result(const struct cfm_bridge_env *env, const char *
 	memset(a, 0, sizeof a);
 	a[0] = block_address;
 	m = carbon(env, routine, routine, a, &ignored);
-	if (m == NULL)
+	if (m != NULL)
+		return m;
+	place = args[0] != 0 && env->guest != NULL ? env->guest(env->ctx, args[0], 4) : NULL;
+	if (place != NULL) {
+		memcpy(place, block, 4);
+		*result = args[0];
+	} else {
 		*result = get32(block);
-	return m;
+	}
+	return NULL;
 }
 
 /* SndSoundManagerVersion(): the version of the Sound Manager */
 CFM_TOOLBOX_ROUTINE(cfm_tb_snd_sound_manager_version)
 {
-	(void)args;
-	return version_result(env, "SndSoundManagerVersion", result);
+	return version_result(env, "SndSoundManagerVersion", args, result);
 }
 
 /* SPBVersion(): the version of the Sound Input Manager */
 CFM_TOOLBOX_ROUTINE(cfm_tb_spb_version)
 {
-	(void)args;
-	return version_result(env, "SPBVersion", result);
+	return version_result(env, "SPBVersion", args, result);
 }
 
 /* ---- Menu Manager ---- */

@@ -41,28 +41,25 @@ int main(void)
 	const struct cfm_gestalt_answer *a = cfm_gestalt_answers(&count);
 	int found;
 
-	CHECK("two answers", count == 2 && a != NULL);
+	CHECK("one answer", count == 1 && a != NULL);
 
 	memset(result_for, 0, sizeof result_for);
 	installed = 0;
-	CHECK("all accepted: nothing refused", cfm_gestalt_install(record_install) == 0 && installed == 2);
-	CHECK("a selector is installed once", installed_selector[0] != installed_selector[1]);
+	CHECK("all accepted: nothing refused", cfm_gestalt_install(record_install) == 0 && installed == 1);
 
-	/* ssheven's safety_checks: bit 0 of 'thds'; 'cput' not 0 (Open Transport's 'otan' and 'otvr' are Gestalt.cpp's) */
-	CHECK("'thds': present, specific match, ThreadsLib", value_of(0x74686473u, &found) == 7 && found);
+	/* ssheven's safety_checks: 'cput' not 0 ('thds', 'otan' and 'otvr' are Gestalt.cpp's) */
+	CHECK("'thds' is not installed here", value_of(0x74686473u, &found) == 0 && !found);
 	CHECK("'cput' is gestaltCPUG4", value_of(0x63707574u, &found) == 0x010C && found);
 
 	memset(result_for, 0, sizeof result_for);
 	result_for[0] = DUP_SELECTOR_ERR;
-	result_for[1] = DUP_SELECTOR_ERR;
 	installed = 0;
-	CHECK("a selector the system answers itself is not an error", cfm_gestalt_install(record_install) == 0 && installed == 2);
+	CHECK("a selector the system answers itself is not an error", cfm_gestalt_install(record_install) == 0 && installed == 1);
 
 	memset(result_for, 0, sizeof result_for);
 	result_for[0] = PARAM_ERR;
-	result_for[1] = PARAM_ERR;
 	installed = 0;
-	CHECK("another error is counted, and the rest is still installed", cfm_gestalt_install(record_install) == 2 && installed == 2);
+	CHECK("another error is counted", cfm_gestalt_install(record_install) == 1 && installed == 1);
 
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;

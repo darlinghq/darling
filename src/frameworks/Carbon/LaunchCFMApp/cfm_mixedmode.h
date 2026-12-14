@@ -75,6 +75,44 @@ struct cfm_mm68k_ops {
 	const char *(*call_direct)(void *ctx, const uint32_t regs[CFM_INVOKE_ARGS], uint32_t *result);
 };
 
+/* The RoutineDescriptor record of MixedMode.h (Multiversal MixedMode.yaml: RoutineDescriptor, RoutineRecord; MIXED_MODE_TRAP 0xAAFE;
+   "Inside Macintosh: PowerPC System Software", Mixed Mode Manager): a 12-byte header whose routineCount (at 10) is one less than the
+   number of RoutineRecords, then records of 20 bytes. */
+enum {
+	CFM_RD_TRAP_WORD = 0xAAFE,                  /* goMixedModeTrap: the first word */
+	CFM_RD_HEADER = 12, CFM_RD_RECORD = 20,
+	CFM_RD_COUNT_AT = 10,
+	CFM_RD_RECORD_PROCINFO = 0, CFM_RD_RECORD_ISA = 5, CFM_RD_RECORD_FLAGS = 6, CFM_RD_RECORD_PROC = 8,
+	CFM_RD_FLAG_PROC_IS_RELATIVE = 0x01,        /* routineFlags: kProcDescriptorIsRelative, procDescriptor is an offset from the descriptor (PPC System Software, Routine Flags) */
+	CFM_RD_MAX_RECORDS = 8,                     /* the records looked at; the rest are ignored */
+};
+
+/* One RoutineRecord: procInfo, ISA, routineFlags (2 bytes) and procDescriptor, as the record holds them */
+struct cfm_rd_record {
+	uint32_t proc, proc_info, flags;
+	uint8_t isa;
+};
+
+/* Reads size (1, 2 or 4) bytes at addr, big-endian, into *value. Zero when the address cannot be read. */
+typedef int (*cfm_rd_read)(void *ctx, uint32_t addr, unsigned size, uint32_t *value);
+
+/* The parameters of a call that 68K code made with a stack-based convention (Pascal, C or Think C), read through read: args_at is the first
+   byte above the return address that the call pushed. Pascal: the parameters last to first (a byte in the first byte of its 2-byte slot, a
+   word, a long), the first the farthest, so *pop (the bytes the callee removes) is their total and a function's result space is at
+   args_at + *pop; args has info->count entries; C and Think C: longs, the first nearest, narrowed to their sizes, *pop 0. Zero when a read fails; the callers of both
+   sides (classic_mm_collect_args, cfm_mm68k.c call_powerpc) share it. */
+int cfm_mm_read_stack_args(cfm_rd_read read, void *ctx, uint32_t args_at, const struct cfm_procinfo *info, uint32_t *args,
+	uint32_t *pop);
+
+/* The record n (from 0) of the RoutineDescriptor at upp, whatever its ISA, in *out: 1; 0 when n is past the last record or the eighth;
+   -1 when upp is not a descriptor (first word not 0xAAFE) or a read fails. */
+int cfm_rd_nth(cfm_rd_read read, void *ctx, uint32_t upp, unsigned n, struct cfm_rd_record *out);
+
+/* Parses the RoutineDescriptor record at upp (its first word is 0xAAFE) and stores in *out the LAST record of the ISA want_isa or, when
+   none has it, the FIRST record of a known ISA (kM68kISA or kPowerPCISA); a record of another ISA is skipped. Zero when upp is not a
+   record, a read fails or no record has a known ISA. */
+int cfm_rd_parse(cfm_rd_read read, void *ctx, uint32_t upp, uint32_t want_isa, struct cfm_rd_record *out);
+
 /* NewRoutineDescriptor(proc, procInfo, isa): a NULL proc gives NULL (before anything else is checked, as the book orders it). Otherwise stores the descriptor, a reverse thunk
    for the transition vector at proc, in *descriptor; one per vector, so nothing is allocated twice and
    DisposeRoutineDescriptor has nothing to free. A procInfo that does not decode is refused here, not at the first

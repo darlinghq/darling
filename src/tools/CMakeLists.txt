@@ -11,6 +11,7 @@ if (COMPONENT_cli)
 		codesign/codesign.c
 		codesign/signature.c
 		codesign/bundle.c
+		codesign/certificate.c
 		codesign/rules.c
 		../buildtools/adhoc-sign.c
 		entitlements/entitlements-der.c
@@ -28,7 +29,7 @@ if (COMPONENT_cli)
 	target_link_libraries(sw_vers CoreFoundation)
 	target_link_libraries(system_profiler CoreFoundation)
 	target_link_libraries(derq CoreFoundation)
-	target_link_libraries(codesign CoreFoundation)
+	target_link_libraries(codesign CoreFoundation Security)
 endif()
 
 if (COMPONENT_gui)

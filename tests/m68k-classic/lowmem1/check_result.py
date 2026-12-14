@@ -14,19 +14,19 @@ try:
     data = open(path, "rb").read()
 except OSError:
     data = b""
-if len(data) != 52:
-    bad.append("the result record is %d bytes, not 52 (the application did not reach its end)" % len(data))
+if len(data) != 60:
+    bad.append("the result record is %d bytes, not 60 (the application did not reach its end)" % len(data))
 else:
-    (magic, dbl, caret, row, rowbytes, monkey, paint, mask, offset, aph, msg, count, theport, black, white, gray) = \
-        struct.unpack(">4sIIHHHHIIIHHIIII", data)
+    (magic, dbl, caret, row, rowbytes, monkey, paint, mask, offset, aph, msg, count, theport, black, white, gray, lo3, strip) = \
+        struct.unpack(">4sIIHHHHIIIHHIIIIII", data)
     if magic != b"LMG1":
         bad.append("bad magic %r" % magic)
     if dbl != 32 or caret != 32:
         bad.append("DoubleTime is %d and CaretTime %d, not 32 and 32 ticks" % (dbl, caret))
     if row == 0 or row != rowbytes:
         bad.append("ScreenRow is %d but qd.screenBits.rowBytes is %d" % (row, rowbytes))
-    if monkey != 0:
-        bad.append("MonkeyLives is %d, not 0" % monkey)
+    if monkey != 0xFFFF:
+        bad.append("MonkeyLives is 0x%04x, not 0xffff (GUESS.tsv C44: a program reads a word of 0 or more as a test tool running)" % monkey)
     if paint != 0xFFFF:
         bad.append("PaintWhite is 0x%04x, not TRUE (0xffff)" % paint)
     if (mask, offset) != (0xFFFFFFFF, 0):
@@ -37,6 +37,10 @@ else:
         bad.append("the Finder information of AppParmHandle has message %d and %d files, not appOpen (0) and none" % (msg, count))
     if theport != 0:
         bad.append("qd.thePort is 0x%08x after InitGraf, not NIL" % theport)
+    if lo3 != 0x00FFFFFF:
+        bad.append("Lo3Bytes is 0x%08x, not 0x00ffffff (Inside Macintosh volume I, Memory Manager)" % lo3)
+    if strip != 0x00123456:
+        bad.append("0x80123456 stripped with the ROM85 test and Lo3Bytes is 0x%08x, not 0x00123456" % strip)
     if black != 0xFFFFFFFF or white != 0 or gray != 0xAA55AA55:
         bad.append("qd.black, qd.white and qd.gray start with 0x%08x, 0x%08x and 0x%08x, not 0xffffffff, 0 and 0xaa55aa55" % (black, white, gray))
 if bad:

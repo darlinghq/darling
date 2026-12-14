@@ -693,7 +693,7 @@ OSErr PBMakeFSRefUnicodeSync(FSRefParam *paramBlock)
 
 // Forks opened with FSOpenFork. The data fork is the file itself; the resource fork is the
 // com.apple.ResourceFork extended attribute (as used by the Resource Manager), read into memory.
-// Refnums start high so they don't collide with Resource Manager refnums, which FSCloseFork also accepts.
+// Refnums start above the resource files' so they don't collide with Resource Manager refnums, which FSCloseFork also accepts.
 struct OpenFork
 {
 	int fd = -1;
@@ -706,7 +706,13 @@ struct OpenFork
 
 static std::map<FSIORefNum, OpenFork> g_openForks;
 static std::mutex g_openForksLock;
-static FSIORefNum g_nextForkRefNum = 0x4000;
+static FSIORefNum g_nextForkRefNum = kFirstForkRefNum;
+
+// The next reference number: they are kFCBSize apart, as the offsets of file control blocks in the table are
+static FSIORefNum nextForkRefNum(FSIORefNum current)
+{
+	return current + kFCBSize >= kFirstForkRefNum + kFCBSize * kForkRefNumCount ? kFirstForkRefNum : (FSIORefNum) (current + kFCBSize);
+}
 
 // QUIRK: opening the resource fork of a file that has none fails with eofErr, a fork name other than
 // the data and resource fork names with errFSBadForkName, and closing a reference number that is not
@@ -772,12 +778,25 @@ OSErr FSOpenFork(const FSRef* ref, UniCharCount forkNameLength, const UniChar* f
 			return ioErr;
 	}
 
-	std::lock_guard<std::mutex> lock(g_openForksLock);
-	while (g_openForks.count(g_nextForkRefNum))
-		g_nextForkRefNum = (g_nextForkRefNum == 0x7fff) ? 0x4000 : g_nextForkRefNum + 1;
-	*forkRefNum = g_nextForkRefNum;
-	g_openForks.emplace(g_nextForkRefNum, std::move(fork));
-	g_nextForkRefNum = (g_nextForkRefNum == 0x7fff) ? 0x4000 : g_nextForkRefNum + 1;
+	FSIORefNum opened;
+	{
+		std::lock_guard<std::mutex> lock(g_openForksLock);
+		FSIORefNum tries = 0;
+
+		while (g_openForks.count(g_nextForkRefNum) && ++tries < kForkRefNumCount)
+			g_nextForkRefNum = nextForkRefNum(g_nextForkRefNum);
+		if (g_openForks.count(g_nextForkRefNum))
+		{
+			if (fork.fd != -1)
+				::close(fork.fd);
+			return tmfoErr;
+		}
+		opened = g_nextForkRefNum;
+		g_openForks.emplace(opened, std::move(fork));
+		g_nextForkRefNum = nextForkRefNum(g_nextForkRefNum);
+	}
+	*forkRefNum = opened;
+	fcbForkOpened(opened);
 	return noErr;
 }
 
@@ -806,6 +825,7 @@ OSErr FSGetForkSize(FSIORefNum forkRefNum, SInt64* forkSize)
 
 OSErr FSCloseFork(FSIORefNum forkRefNum)
 {
+	bool closed = false;
 	{
 		std::lock_guard<std::mutex> lock(g_openForksLock);
 		auto it = g_openForks.find(forkRefNum);
@@ -814,13 +834,25 @@ OSErr FSCloseFork(FSIORefNum forkRefNum)
 			if (it->second.fd != -1)
 				::close(it->second.fd);
 			g_openForks.erase(it);
-			return noErr;
+			closed = true;
 		}
+	}
+	if (closed)
+	{
+		fcbForkClosed(forkRefNum);
+		return noErr;
 	}
 
 	// Resource files opened with FSOpenResourceFile(Mapped) are closed with FSCloseFork too.
 	CloseResFile(forkRefNum);
 	return (ResError() == noErr) ? noErr : fnOpnErr;
+}
+
+// Not implemented: reports unimpErr. No header declares it, so the definition is not given a prototype;
+// only the symbol name matters to callers.
+extern "C" OSErr GetForkPhysicalInfo(void)
+{
+	return unimpErr;
 }
 
 OSErr PBOpenForkSync(FSForkIOParam *paramBlock)
@@ -1475,7 +1507,21 @@ OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefN
 		if (whichInfo & kFSVolInfoNextID)
 			info->nextCatalogID = 2;
 		if (whichInfo & kFSVolInfoFinderInfo)
+		{
 			memset(info->finderInfo, 0, sizeof(info->finderInfo));
+			// The first word of a volume's Finder information is the ID of its blessed folder, the System Folder of the volume that the
+			// system starts from. Here that is /System/Library/CoreServices, as on macOS (Inside Macintosh: Files, volume information).
+			struct stat blessed;
+			uint32_t blessedID, blessedParent;
+			if (::stat("/System/Library/CoreServices", &blessed) == 0)
+			{
+				nodeIDsForPath("/System/Library/CoreServices", blessed, &blessedID, &blessedParent);
+				info->finderInfo[0] = (UInt8) (blessedID >> 24);
+				info->finderInfo[1] = (UInt8) (blessedID >> 16);
+				info->finderInfo[2] = (UInt8) (blessedID >> 8);
+				info->finderInfo[3] = (UInt8) blessedID;
+			}
+		}
 		if (whichInfo & kFSVolInfoFlags)
 			info->flags = kFSVolFlagDefaultVolumeMask | kFSVolFlagJournalingActiveMask;
 		if (whichInfo & kFSVolInfoFSInfo)
@@ -2157,10 +2203,19 @@ void fillRootFSSpec(FSSpec* spec)
 	memcpy(spec->name + 1, kBootVolumeName, length);
 }
 
+// The name of an FSSpec may be a partial path (with colons) relative to parID, and a spec with parID 0 names an item of the default
+// directory (a program may fill an FSSpec in itself: zero volume and directory, a name or a partial path). Observed on macOS 10.14.4 i386
+// (tier 2): a spec made by FSMakeFSSpec for a directory, with its name replaced by ":Top:Sub:DATA.txt" (Top being that directory), opens the
+// file through FSpOpenDF; a spec of volume 0 and parID 0 with the name "Python" or ":Python" opens that item of the default directory, and
+// ":MacOS:Python" (a folder that is not in it) gives dirNFErr.
+// Test: tests/src/fsspec_partial_paths.c
 bool fsSpecPath(const FSSpec* spec, std::string& path)
 {
 	bool ok;
 
+	if (spec && spec->parID != fsRtParID && spec->name[0] > 0 && spec->name[0] <= sizeof(spec->name) - 1 && spec->name[1] != '/'
+		&& (spec->parID == 0 || memchr(spec->name + 1, ':', spec->name[0]) != nullptr))
+		return hfsPath(spec->vRefNum, spec->parID, spec->name, path) == noErr;
 	if (!spec || spec->name[0] == 0 || spec->name[0] > sizeof(spec->name) - 1)
 		return false;
 	if (spec->parID == fsRtParID)
@@ -2426,7 +2481,14 @@ static OSErr openForkOfSpec(const FSSpec* spec, bool resourceFork, SInt8 permiss
 		return fnfErr;
 	OSStatus status = fsRefOfItem((const uint8_t*) path.c_str(), &ref, nullptr);
 	if (status != noErr)
+	{
+		// a folder of a partial path that is not there is dirNFErr (observed on macOS 10.14.4 i386: tests/src/fsspec_partial_paths.c)
+		struct stat parent;
+		size_t slash = path.find_last_of('/');
+		if (status == fnfErr && slash != std::string::npos && slash > 0 && ::stat(path.substr(0, slash).c_str(), &parent) != 0)
+			return dirNFErr;
 		return (OSErr) status;
+	}
 	if (resourceFork)
 		FSGetResourceForkName(&forkName);
 	else

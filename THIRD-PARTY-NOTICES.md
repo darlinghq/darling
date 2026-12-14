@@ -180,6 +180,16 @@ is Darling's own sources built for ppc.
   > TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
   > SOFTWARE.
 
+## Swift System, `src/external/swift-system` (submodule)
+
+- Source: <https://github.com/apple/swift-system>, tag `1.4.0`, commit
+  `c8a44d836fe7913603e246acab7c528c2e780168`.
+- Copyright (c) Apple Inc. and the Swift System project authors. Apache License 2.0 with Runtime Library
+  Exception (`LICENSE.txt`).
+- Built as `/usr/lib/swift/libswiftSystem.dylib`. The build adapts the Mach import in a copy of
+  `MachPort.swift`. The source checkout retains its original notices and the build installs
+  `LICENSE.txt` under `share/licenses/darling-swift-system`.
+
 ## SwiftUI sources, `src/external/OpenSwiftUI` and its companions (submodules)
 
 Not part of this repository's own files; listed here because `SwiftUI.framework` is built from them
@@ -207,3 +217,18 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
   (MIT). Darling uses the system fmt package. The Dynarmic repository pins
   the bundled versions of the other dependencies, and each
   dependency carries its own license and copyright notices.
+
+## unar, lsar and XADMaster, `src/external/unar` (submodule)
+
+- Source: <https://github.com/MacPaw/unar> (XADMaster and UniversalDetector, `darlinghq/darling-unar` is a
+  fork with a CMake build for Darling). Copyright MacPaw Inc. and Dag Agren.
+- Licence: GNU LGPL version 2.1 or later, compatible with the GPL 3. The parts it bundles that carry licences
+  of their own, all of them built: libxad (LGPL 2.1 or later); Brian Gladman's AES code (BSD-style); Alexander
+  Peslyak's MD5 (public domain); Aaron D. Gifford's SHA-2 and HMAC (BSD 3-clause); Igor Pavlov's LZMA decoder
+  (public domain); WavPack (BSD, Conifer Software and David Bryant); the PMArc -pm1- handle (ISC, Simon Howard);
+  the Mozilla character set detector inside UniversalDetector (MPL 1.1, GPL 2 or later, or LGPL 2.1 or later).
+- Not built, for lack of a licence statement: `XADMaster/Crypto/des.c` (replaced by a small adapter on
+  CommonCrypto's DES) and `XADMaster/StuffItXEnglishDictionary.c` (the dictionary of the StuffIt X "English"
+  method, which therefore fails with an error). `src/external/unar/DARLING-NOTES.md` lists all of this.
+- Use: `/usr/bin/unar` and `/usr/bin/lsar` in the prefix, and `XADMaster.framework` as a private framework.
+

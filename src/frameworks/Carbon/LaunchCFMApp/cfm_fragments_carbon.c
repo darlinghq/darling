@@ -21,7 +21,26 @@ static int16_t find_symbol(void *ctx, void *connection, const char *name, void *
 	return err;
 }
 
-static struct cfm_fragment_loader loader = { NULL, get_shared_library, find_symbol };
+static int16_t get_mem_fragment(void *ctx, const void *memory, uint32_t length, const char *name, uint32_t options, void **connection,
+	void **main_address)
+{
+	struct cfm_connection *c;
+	uint32_t main_found = 0;
+	int16_t err = cfm_get_mem_fragment(ctx, memory, length, name, options, &c, &main_found);
+
+	if (err == 0) {
+		*connection = c;
+		*main_address = (void *)(uintptr_t)main_found;
+	}
+	return err;
+}
+
+static int16_t close_connection(void *ctx, void *connection)
+{
+	return cfm_close_connection(ctx, connection);
+}
+
+static struct cfm_fragment_loader loader = { NULL, get_shared_library, find_symbol, get_mem_fragment, close_connection };
 
 void cfm_fragments_register_with_carbon(struct cfm_fragments *f, cfm_register_loader_fn register_loader)
 {

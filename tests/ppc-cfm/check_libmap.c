@@ -41,6 +41,8 @@ static const struct { const char *name; const char *const *images; size_t count;
 	{ "CarbonLib", toolbox, N(toolbox) },
 	{ "InterfaceLib", toolbox, N(toolbox) },
 	{ "AppearanceLib", toolbox, N(toolbox) },
+	{ "DisplayLib", toolbox, N(toolbox) },
+	{ "NetSprocketLib", carboncore, N(carboncore) },
 	{ "ControlsLib", toolbox, N(toolbox) },
 	{ "WindowsLib", toolbox, N(toolbox) },
 	{ "DragLib", toolbox, N(toolbox) },
@@ -111,7 +113,7 @@ static void test_shape(void)
 static void test_missing(void)
 {
 	static const char *const names[] = { "NameRegistryLib", "InputSprocketLib",
-		"DisplayLib", "ICAp;InternetConfigLib", "NoSuchLib" };
+		"ICAp;InternetConfigLib", "NoSuchLib" };
 	size_t i;
 
 	for (i = 0; i < N(names); i++)
