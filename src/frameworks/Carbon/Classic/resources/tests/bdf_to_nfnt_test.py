@@ -20,6 +20,19 @@ import unittest
 CONVERTER = None
 SHIPPED = None
 
+# Darling's logo glyph: SystemFontSymbols.bdf, U+E800, which the system font has at $14 and $F0
+LOGO = ["....###....",
+        "...#####...",
+        ".#########.",
+        ".#.......#.",
+        ".#.#####.#.",
+        ".#.#####.#.",
+        ".#.#####.#.",
+        ".#.......#.",
+        ".#.......#.",
+        "###########",
+        "###.....###"]
+
 
 def load_converter():
     spec = importlib.util.spec_from_file_location("bdf_to_nfnt", CONVERTER)
@@ -159,10 +172,13 @@ class ConverterTest(unittest.TestCase):
         self.assertEqual(len(fond), 60)
 
     def test_marks_fallback_and_no_apple_logo(self):
+        # $14 (kAppleLogoCharCode) and $F0 (the Apple logo's place in Mac OS Roman) take Darling's own logo, U+E800 of a BDF; U+F8FF, the
+        # Apple logo of other fonts, is never taken
         dot = ["#"]
         main = bdf({0x2318: (7, 0, 0, ["#.#", ".#.", "#.#"]), 0xF8FF: (8, 0, 0, ["####"] * 4), 0xC4: (6, 0, 0, dot),
                     0: (3, 0, 0, dot)}, default=0)
-        more = bdf({0x2713: (8, 0, 0, ["..#", "##."]), 0x2318: (9, 0, 0, dot), 0xC4: (2, 0, 0, dot)})
+        more = bdf({0x2713: (8, 0, 0, ["..#", "##."]), 0x2318: (9, 0, 0, dot), 0xC4: (2, 0, 0, dot),
+                    0xE800: (10, 1, 0, ["#.#", ".#."])})
         rc, text = self.convert([main, more], "--family", "0", "--name", "Sys", "--size", "12", "--nfnt-id", "12")
         self.assertEqual(rc, 0)
         f = Font(resources(text)[("NFNT", 12)][1])
@@ -170,7 +186,9 @@ class ConverterTest(unittest.TestCase):
         self.assertEqual(f.advance(0x11), 7)          # from the first font that has it
         self.assertEqual(f.advance(0x12), 8)          # kCheckCharCode from the second font
         self.assertEqual(f.advance(0x80), 6)          # Mac OS Roman $80 is A with diaeresis
-        self.assertTrue(f.lastChar < 0xF0 or f.ow[0xF0 - f.firstChar] == 0xFFFF)   # U+F8FF, the Apple logo, is not taken
+        for code in (0x14, 0xF0):                      # the logo of the project, not the main font's U+F8FF (advance 8)
+            self.assertEqual(f.advance(code), 10, "$%02X" % code)
+            self.assertEqual(f.picture(code)[6:8], [".#.#", "..#"], "$%02X" % code)   # drawn one pixel in from the origin
 
     def test_errors(self):
         no_default = bdf({0x41: (6, 0, 0, ["#"])})
@@ -201,8 +219,12 @@ class ShippedFontTest(unittest.TestCase):
         self.assertEqual(f.ascent + f.descent + f.leading, 16)   # a classic menu item's line (MenuTracking.m)
         for code in (0x11, 0x12, 0x13, 0x20, 0x41, 0x61, 0x80, 0xA5):
             self.assertNotEqual(f.ow[code - f.firstChar], 0xFFFF, "no glyph for $%02X" % code)
-        if f.lastChar >= 0xF0:
-            self.assertEqual(f.ow[0xF0 - f.firstChar], 0xFFFF, "a glyph at $F0, the Apple logo")
+        # $14 and $F0 draw Darling's own logo (SystemFontSymbols.bdf), 11 by 11 pixels on the baseline, advance 13: a Macintosh with
+        # a screen on a penguin's feet, a head above it
+        expected = [""] * 2 + ["." + r.rstrip(".") for r in LOGO] + [""] * 3
+        for code in (0x14, 0xF0):
+            self.assertEqual(f.advance(code), 13, "$%02X" % code)
+            self.assertEqual(f.picture(code), expected, "$%02X" % code)
 
 
 if __name__ == "__main__":
