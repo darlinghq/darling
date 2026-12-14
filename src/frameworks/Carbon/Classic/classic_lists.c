@@ -14,6 +14,8 @@
 #include "classic_late.h"
 #include "classic_lists.h"
 
+CLASSIC_LATE_VOID(_HIListStandardDefinition, (int16_t message, uint8_t selected, void *rect, uint32_t cell, int16_t offset, int16_t length, void *list),
+	(message, selected, rect, cell, offset, length, list))
 CLASSIC_LATE(void *, GetResource, (uint32_t type, int16_t id), (type, id))
 CLASSIC_LATE_VOID(HNoPurge, (void *h), (h))
 CLASSIC_LATE_VOID(HLock, (void *h), (h))
@@ -118,4 +120,9 @@ void *classic_LNew(void *view, void *bounds, uint32_t cell_size, int16_t proc, v
 void classic_lists_bind(const struct classic_glue_env *env)
 {
 	ldef_env = env;
+}
+
+void classic_standard_ldef(int16_t message, uint8_t selected, void *rect, uint32_t cell, int16_t offset, int16_t length, void *list)
+{
+	_HIListStandardDefinition(message, selected, rect, cell, offset, length, list);
 }
