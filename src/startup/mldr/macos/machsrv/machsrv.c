@@ -19,12 +19,32 @@ int machsrv_init(struct machsrv *s)
 	return mach_port_move_member(t, s->service, s->set) ? -1 : 0;
 }
 
-int machsrv_add(struct machsrv *s, const char *name, mach_port_t port)
+static int find(struct machsrv *s, const char *name)
+{
+	for (int i = 0; i < s->ntable; i++)
+		if (!strcmp(s->table[i].name, name)) return i;
+	return -1;
+}
+
+static int put(struct machsrv *s, const char *name, mach_port_t port, enum machsrv_kind kind, int owned)
 {
 	if (s->ntable == MACHSRV_NAMES || strlen(name) >= MACHSRV_NAME_LEN) return -1;
 	strcpy(s->table[s->ntable].name, name);
-	s->table[s->ntable++].port = port;
+	s->table[s->ntable].port = port;
+	s->table[s->ntable].kind = kind;
+	s->table[s->ntable++].owned = owned;
 	return 0;
+}
+
+int machsrv_add(struct machsrv *s, const char *name, mach_port_t port) { return put(s, name, port, MS_SEND, 0); }
+
+mach_port_t machsrv_declare(struct machsrv *s, const char *name)
+{
+	mach_port_t t = mach_task_self(), p;
+	if (find(s, name) >= 0 || s->ntable == MACHSRV_NAMES || strlen(name) >= MACHSRV_NAME_LEN) return MACH_PORT_NULL;
+	if (mach_port_allocate(t, MACH_PORT_RIGHT_RECEIVE, &p)) return MACH_PORT_NULL;
+	if (mach_port_insert_right(t, p, p, MACH_MSG_TYPE_MAKE_SEND) || put(s, name, p, MS_CHECKIN, 1)) { mach_port_mod_refs(t, p, MACH_PORT_RIGHT_RECEIVE, -1); return MACH_PORT_NULL; }
+	return p;
 }
 
 int machsrv_watch(struct machsrv *s, mach_port_t rcv) { return mach_port_move_member(mach_task_self(), rcv, s->set) ? -1 : 0; }
@@ -67,9 +87,7 @@ static int lookup(struct machsrv *s, mach_msg_header_t *m)
 	}
 	if (!rp) return 0;
 	mach_port_t found = MACH_PORT_NULL;
-	if (st == XL_OK)
-		for (int i = 0; i < s->ntable; i++)
-			if (!strcmp(s->table[i].name, name)) found = s->table[i].port;
+	if (st == XL_OK && find(s, name) >= 0) found = s->table[find(s, name)].port;
 	mach_port_t proxied = MACH_PORT_NULL;
 	if (!found && st == XL_OK) found = proxied = machsrv_proxy(s, name);
 	send_reply(s, reply, found ? xl_reply_ok(reply, sizeof reply, rp, found, getpid()) : xl_reply_error(reply, sizeof reply, rp, MACHSRV_BAD_NAME, getpid()));
@@ -82,25 +100,64 @@ static int lookup(struct machsrv *s, mach_msg_header_t *m)
 	return 1;
 }
 
-int machsrv_serve(struct machsrv *s, pid_t pid, int *status)
+// Register and check_in. Returns 1 when the request's reply right was used. Replies are ours (PROVENANCE): an error code or, for
+// check_in, the receive right moved out; the stored send right stays so later lookups work.
+static int service(struct machsrv *s, mach_msg_header_t *m)
+{
+	int reg = m->msgh_id == XL_REGISTER_ID;
+	const char *name = 0;
+	unsigned len = 0, port = 0, rp = m->msgh_remote_port;
+	enum xl_status st = xl_parse_service(m, m->msgh_size, reg, &name, &len, &port);
+	unsigned char reply[512];
+	long err = st == XL_OK ? 0 : MACHSRV_BAD_NAME;
+	int i = st == XL_OK ? find(s, name) : -1;
+	if (s->log) {
+		fprintf(s->log, "%s status=%d name=", reg ? "register" : "check_in", st);
+		if (st == XL_OK) show(s->log, name, len); else fputs("(none)", s->log);
+		fputc('\n', s->log);
+	}
+	if (!rp) return 0;
+	unsigned size = 0;
+	if (st != XL_OK) err = MACHSRV_BAD_NAME;
+	else if (reg && i >= 0) err = MACHSRV_NAME_IN_USE;
+	else if (reg && put(s, name, port, MS_SEND, 1)) err = len >= MACHSRV_NAME_LEN ? MACHSRV_BAD_NAME : MACHSRV_NO_ROOM;
+	else if (reg) ((mach_msg_port_descriptor_t *)((char *)m + 28))->name = MACH_PORT_NULL; // the table owns the right now
+	else if (i < 0 || s->table[i].kind == MS_SEND) err = MACHSRV_BAD_NAME;
+	else if (s->table[i].kind == MS_CHECKED_IN) err = MACHSRV_ACTIVE;
+	else {
+		s->table[i].kind = MS_CHECKED_IN; // moved out, or destroyed with the reply if it cannot be sent
+		size = xl_reply_right(reply, sizeof reply, rp, s->table[i].port, MACH_MSG_TYPE_MOVE_RECEIVE, getpid());
+	}
+	if (!size) size = xl_reply_error(reply, sizeof reply, rp, err, getpid());
+	send_reply(s, reply, size);
+	return 1;
+}
+
+kern_return_t machsrv_step(struct machsrv *s, unsigned ms)
 {
 	static union { mach_msg_header_t h; char b[MACHSRV_RCV_MAX]; } m;
+	kern_return_t kr = mach_msg(&m.h, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0, sizeof m, s->set, ms, 0);
+	if (kr == MACH_RCV_TIMED_OUT) return kr;
+	if (kr) { if (s->log) fprintf(s->log, "rcv kr=%x\n", kr); return kr; } // e.g. too large: already dropped, keep serving
+	int used = 0;
+	int svc = m.h.msgh_local_port == s->service;
+	if (svc && m.h.msgh_id == XL_LOOKUP_ID) used = lookup(s, &m.h);
+	else if (svc && (m.h.msgh_id == XL_REGISTER_ID || m.h.msgh_id == XL_CHECK_IN_ID)) used = service(s, &m.h);
+	else if (!svc && s->on_queue) { s->on_queue(s, &m.h); used = 1; }
+	else if (s->log) fprintf(s->log, "ignored id=%x\n", m.h.msgh_id);
+	if (!used && m.h.msgh_remote_port) mach_port_deallocate(mach_task_self(), m.h.msgh_remote_port);
+	m.h.msgh_bits &= MACH_MSGH_BITS_COMPLEX;
+	m.h.msgh_remote_port = m.h.msgh_local_port = MACH_PORT_NULL;
+	mach_msg_destroy(&m.h); // only the descriptors are left to release
+	return KERN_SUCCESS;
+}
+
+int machsrv_serve(struct machsrv *s, pid_t pid, int *status)
+{
 	for (;;) {
-		kern_return_t kr = mach_msg(&m.h, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0, sizeof m, s->set, 300, 0);
-		if (kr == MACH_RCV_TIMED_OUT) {
-			pid_t w = waitpid(pid, status, WNOHANG);
-			if (w == pid) return 0;
-			if (w < 0 && errno != EINTR) return -1;
-			continue;
-		}
-		if (kr) { if (s->log) fprintf(s->log, "rcv kr=%x\n", kr); continue; } // e.g. too large: already dropped, keep serving
-		int used = 0;
-		if (m.h.msgh_local_port == s->service && m.h.msgh_id == XL_LOOKUP_ID) used = lookup(s, &m.h);
-		else if (m.h.msgh_local_port != s->service && s->on_queue) { s->on_queue(s, &m.h); used = 1; }
-		else if (s->log) fprintf(s->log, "ignored id=%x\n", m.h.msgh_id);
-		if (!used && m.h.msgh_remote_port) mach_port_deallocate(mach_task_self(), m.h.msgh_remote_port);
-		m.h.msgh_bits &= MACH_MSGH_BITS_COMPLEX;
-		m.h.msgh_remote_port = m.h.msgh_local_port = MACH_PORT_NULL;
-		mach_msg_destroy(&m.h); // only the descriptors are left to release
+		if (machsrv_step(s, 300) != MACH_RCV_TIMED_OUT) continue;
+		pid_t w = waitpid(pid, status, WNOHANG);
+		if (w == pid) return 0;
+		if (w < 0 && errno != EINTR) return -1;
 	}
 }

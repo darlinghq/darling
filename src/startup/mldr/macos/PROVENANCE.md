@@ -636,3 +636,12 @@ Clean-room as in M0: public SDK headers and black-box observation only; no xnu, 
 No register or check_in reached the real launchd: the client's bootstrap port was ours. Replies to register and check_in are NOT
 observed (answering them for real changes launchd state): they are ours, arbitrary and unverified, and a test that passes proves
 self-consistency only, never a match with launchd.
+
+Register and check_in handling (`machsrv.c`, `xpc_lookup.c`; unit test `tests/mldr/macos/machsrv_table_unit.c`):
+- dispatch is by message id, because the observed `type` is 7 in all three requests; a `type` present and not 7 is refused.
+- the service port of a register is taken from descriptor 0 (descriptor 1 is observed to be the domain port, see the table above) and must be a send
+  right as received (disposition 17, a port descriptor); anything else is an error reply and the right is destroyed with the message.
+- OURS, arbitrary, unverified, with no launchd observation behind them: the register ok-reply (an `error` key of 0), the error codes
+  1101 name in use, 1102 unknown or malformed, 1103 already checked in, 1105 table full (numbers from the public `bootstrap.h`, meanings
+  ours), and the check_in ok-reply (the lookup reply shape with the port descriptor's disposition set to move-receive, 16). The table cap
+  of 64 names is ours. The tests assert these only against the server itself.

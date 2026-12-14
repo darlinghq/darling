@@ -25,6 +25,39 @@ enum xl_status xl_parse_lookup(const void *msg, unsigned size, const char **name
 	return st == XD_END ? XL_NO_NAME : st == XD_COUNT ? XL_DICT_LENGTH : (enum xl_status)st;
 }
 
+static unsigned rd(const unsigned char *b, unsigned off) { unsigned v; memcpy(&v, b + off, 4); return v; }
+
+enum xl_status xl_parse_service(const void *msg, unsigned size, int with_port, const char **name, unsigned *len, unsigned *port)
+{
+	struct xd d;
+	struct xd_item it;
+	int sawname = 0, sawport = 0;
+	enum xd_status st = xd_open(&d, msg, size);
+	if (st) return st == XD_COUNT ? XL_DICT_LENGTH : (enum xl_status)st;
+	if (d.ndesc != (with_port ? 2u : 1u)) return XL_DESCRIPTORS;
+	while ((st = xd_next(&d, &it)) == XD_OK) {
+		if (!strcmp(it.key, "name")) {
+			if (it.tag != XD_STR || sawname++) return XL_REQUEST;
+			if (it.slen > XL_NAME_MAX) return XL_NAME_TOO_LONG;
+			if (strlen(it.str) != it.slen) return XL_NAME_NUL;
+			*name = it.str;
+			*len = it.slen;
+		} else if (!strcmp(it.key, "type")) {
+			if (it.tag != XD_U64 || it.num != XL_TYPE_VALUE) return XL_TYPE;
+		} else if (!strcmp(it.key, "port")) {
+			if (!with_port || it.tag != XD_SEND || sawport++) return XL_REQUEST;
+		}
+	}
+	if (st != XD_END) return st == XD_COUNT ? XL_DICT_LENGTH : (enum xl_status)st;
+	if (!sawname || sawport != with_port) return XL_REQUEST;
+	if (with_port) { // descriptor 0 as received: {name, pad, disposition byte 10, type byte 11}; 17 is a send right, type 0 a port
+		const unsigned char *b = msg;
+		if (!rd(b, 28) || b[38] != 17 || b[39] != 0) return XL_PORT;
+		*port = rd(b, 28);
+	}
+	return XL_OK;
+}
+
 static unsigned *put_u32(unsigned *p, unsigned v) { *p++ = v; return p; }
 static unsigned *put_key(unsigned *p, const char *k)
 {
@@ -42,13 +75,13 @@ static unsigned *put_u64(unsigned *p, const char *k, unsigned tag, long v)
 }
 
 // words: 6 header, optional count and descriptor (4 words), then the dictionary
-static unsigned reply(void *buf, size_t cap, unsigned reply_port, int with_port, unsigned svc, const char *k3, unsigned tag3, long v3, long pid)
+static unsigned reply(void *buf, size_t cap, unsigned reply_port, int with_port, unsigned svc, unsigned disp, const char *k3, unsigned tag3, long v3, long pid)
 {
 	unsigned w[96], *p = w + 6, *len;
 	memset(w, 0, sizeof w);
 	if (with_port) {
-		*p++ = 1; // descriptor count, then {name, pad, disposition 19 (copy send) at byte 10, type 0 (port) at byte 11}
-		*p++ = svc; *p++ = 0; *p++ = 19u << 16;
+		*p++ = 1; // descriptor count, then {name, pad, disposition at byte 10 (19 copy send for lookups), type 0 (port) at byte 11}
+		*p++ = svc; *p++ = 0; *p++ = disp << 16;
 	}
 	p = put_u32(p, XD_MAGIC); p = put_u32(p, XD_VERSION); p = put_u32(p, XD_T_DICT);
 	len = p++;
@@ -66,5 +99,6 @@ static unsigned reply(void *buf, size_t cap, unsigned reply_port, int with_port,
 	return size;
 }
 
-unsigned xl_reply_ok(void *buf, size_t cap, unsigned reply_port, unsigned svc, long pid) { return reply(buf, cap, reply_port, 1, svc, 0, 0, 0, pid); }
-unsigned xl_reply_error(void *buf, size_t cap, unsigned reply_port, long error, long pid) { return reply(buf, cap, reply_port, 0, 0, "error", T_I64, error, pid); }
+unsigned xl_reply_ok(void *buf, size_t cap, unsigned reply_port, unsigned svc, long pid) { return reply(buf, cap, reply_port, 1, svc, 19, 0, 0, 0, pid); }
+unsigned xl_reply_right(void *buf, size_t cap, unsigned reply_port, unsigned port, unsigned disposition, long pid) { return reply(buf, cap, reply_port, 1, port, disposition, 0, 0, 0, pid); }
+unsigned xl_reply_error(void *buf, size_t cap, unsigned reply_port, long error, long pid) { return reply(buf, cap, reply_port, 0, 0, 0, "error", T_I64, error, pid); }
