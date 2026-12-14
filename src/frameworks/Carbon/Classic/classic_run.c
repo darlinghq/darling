@@ -911,6 +911,11 @@ static int serve_mm_import(struct run *r, struct tstate *t, const struct classic
 		break;
 	}
 	default:
+		if (st->index >= CLASSIC_MM_APPEARANCE_FIRST) {  /* an AppearanceLib import: Darling's own function, out of the engine lock, between the mirror's syncs */
+			result = call_appearance(r, st->index, &c.a);
+			put_result(env, regs, &c.a, result);
+			break;
+		}
 		why = call_routine_on(r, t, c.upp, c.proc_info, c.a.args, NULL, 0, &result, 0);
 		cg_set_d(regs, 0, result);
 	}
