@@ -166,6 +166,13 @@ int main(void)
 	DisposeRgn(leg);
 	DisposeRgn(ell);
 
+	// A rectangle at the top of the coordinate range does not wrap around: the margin is clamped, and the draw is clipped
+	// by the port as usual (nothing of it is in the port, so nothing changes)
+	paintBackground(0xFFFF);
+	Rect edge = { -32768, 30, -32760, 70 };
+	CHECK(DrawThemePlacard(&edge, kThemeStateActive) == noErr && DrawThemeFocusRect(&edge, true) == noErr);
+	CHECK(pixel(50, 10) == white && pixel(50, 109) == white);
+
 	UnlockPixels(g_pix);
 	DisposeGWorld(g_world);
 

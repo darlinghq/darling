@@ -92,11 +92,12 @@ static OSStatus brushRGBColor(ThemeBrush brush, SInt16 depth, Boolean isColorDev
 		return appearanceBadBrushIndexErr;
 	const CGFloat *comp = CGColorGetComponents(color);
 	CGFloat rgba[4];
-	if (CGColorGetNumberOfComponents(color) == 2)
+	size_t n = CGColorGetNumberOfComponents(color);
+	if (n == 2)
 		rgba[0] = rgba[1] = rgba[2] = comp[0];
 	else
 		rgba[0] = comp[0], rgba[1] = comp[1], rgba[2] = comp[2];
-	rgba[3] = 1;
+	rgba[3] = comp[n - 1];
 	*out = toRGBColor(rgba, depth, isColorDevice);
 	CGColorRelease(color);
 	return noErr;
@@ -201,6 +202,11 @@ static Boolean clipToRegion(CGContextRef context, RgnHandle region, RgnHandle pa
 	return true;
 }
 
+static short clampShort(int v)
+{
+	return v < -32768 ? -32768 : (v > 32767 ? 32767 : (short) v);
+}
+
 // The page of every draw routine says it draws only an active or an inactive element, and does not name the error
 // for another state (GUESS C126: paramErr).
 static OSStatus drawInPort(const Rect *rect, ThemeDrawState state, uintptr_t flag, int margin, DrawProc draw)
@@ -221,7 +227,8 @@ static OSStatus drawInPort(const Rect *rect, ThemeDrawState state, uintptr_t fla
 		status = QDBeginCGContext(port, &context);
 		if (status == noErr)
 		{
-			Rect bounds, area = { rect->top - margin, rect->left - margin, rect->bottom + margin, rect->right + margin };
+			Rect bounds, area = { clampShort(rect->top - margin), clampShort(rect->left - margin), clampShort(rect->bottom + margin),
+				clampShort(rect->right + margin) };
 			GetPortBounds(port, &bounds);
 			GetPortVisibleRegion(port, visible);
 			GetPortClipRegion(port, clip);
@@ -647,17 +654,20 @@ OSStatus DrawThemeMenuTitle(const Rect *inMenuBarRect, const Rect *inTitleRect, 
 	QDGlobalToLocalRect(port, &bar);
 	QDGlobalToLocalRect(port, &title.title);
 	OSStatus status = drawInPort(&bar, kThemeStateActive, (uintptr_t) &title, 0, drawMenuTitle);
-	if (status != noErr || inTitleProc == NULL)
+	// A port with no Quartz context (cDepthErr) cannot show the background, but the program's text must still be drawn,
+	// so the function is called and the depth status is returned after it (GUESS C126)
+	if ((status != noErr && status != cDepthErr) || inTitleProc == NULL)
 		return status;
 	SInt16 extra;
-	status = GetThemeMenuTitleExtra(&extra, false);
-	if (status != noErr)
-		return status;
+	OSStatus extraStatus = GetThemeMenuTitleExtra(&extra, false);
+	if (extraStatus != noErr)
+		return extraStatus;
 	Rect content = { title.title.top, (short) (title.title.left + extra / 2), title.title.bottom, (short) (title.title.right - extra / 2) };
 	if (content.right <= content.left)
-		return noErr;
+		return status;
 	static const ThemeTextColor colors[] = { kThemeTextColorRootMenuActive, kThemeTextColorRootMenuSelected, kThemeTextColorRootMenuDisabled };
-	return callContentProc(inTitleProc, content, colors[state == kThemeMenuDisabled ? 2 : state], inTitleData);
+	OSStatus called = callContentProc(inTitleProc, content, colors[state == kThemeMenuDisabled ? 2 : state], inTitleData);
+	return called != noErr ? called : status;
 }
 
 struct MenuItem
@@ -691,18 +701,21 @@ OSStatus DrawThemeMenuItem(const Rect *inMenuRect, const Rect *inItemRect, SInt1
 		return paramErr;
 	struct MenuItem item = { *inMenuRect, state, inItemType };
 	OSStatus status = drawInPort(inItemRect, kThemeStateActive, (uintptr_t) &item, 0, drawMenuItem);
-	if (status != noErr || inDrawProc == NULL || inItemType == kThemeMenuItemScrollUpArrow || inItemType == kThemeMenuItemScrollDownArrow)
+	// As for the title: with no Quartz context the function is still called and cDepthErr comes back after it (GUESS C126)
+	if ((status != noErr && status != cDepthErr) || inDrawProc == NULL || inItemType == kThemeMenuItemScrollUpArrow ||
+		inItemType == kThemeMenuItemScrollDownArrow)
 		return status;
 	SInt16 extraHeight, extraWidth;
-	status = GetThemeMenuItemExtra(inItemType, &extraHeight, &extraWidth);
-	if (status != noErr)
-		return status;
+	OSStatus extraStatus = GetThemeMenuItemExtra(inItemType, &extraHeight, &extraWidth);
+	if (extraStatus != noErr)
+		return extraStatus;
 	Rect content = { (short) (inItemRect->top + extraHeight / 2), inItemRect->left, (short) (inItemRect->bottom - extraHeight / 2),
 		(short) (inItemRect->right - extraWidth) };
 	if (content.right <= content.left || content.bottom <= content.top)
-		return noErr;
+		return status;
 	static const ThemeTextColor colors[] = { kThemeTextColorMenuItemActive, kThemeTextColorMenuItemSelected, kThemeTextColorMenuItemDisabled };
-	return callContentProc(inDrawProc, content, colors[state == kThemeMenuDisabled ? 2 : state], inUserData);
+	OSStatus called = callContentProc(inDrawProc, content, colors[state == kThemeMenuDisabled ? 2 : state], inUserData);
+	return called != noErr ? called : status;
 }
 
 #endif

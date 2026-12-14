@@ -201,6 +201,22 @@ int main(void)
 	CHECK(DrawThemeMenuItem(&menu, NULL, 20, 120, kThemeMenuActive, kThemeMenuItemPlain, recordAndPaint, 0) == paramErr);
 	CHECK(g_calls == 0);
 
+	// A port with no Quartz context (8 bits, not a window's) cannot show the background, but the program's function is
+	// still called, with the depth, and the status comes back after it
+	GWorldPtr lowWorld = NULL;
+	Rect lowBounds = { 0, 0, 100, 100 };
+	CHECK(NewGWorld(&lowWorld, 8, &lowBounds, NULL, NULL, 0) == noErr);
+	CGrafPtr savedPort;
+	GDHandle savedDevice;
+	GetGWorld(&savedPort, &savedDevice);
+	SetGWorld(lowWorld, NULL);
+	g_calls = 0;
+	CHECK(DrawThemeMenuTitle(&bar, &title, kThemeMenuActive, 0, recordAndPaint, 3) == cDepthErr && g_calls == 1 && g_depth == 8 && g_data == 3);
+	CHECK(DrawThemeMenuItem(&menu, &item, 20, 120, kThemeMenuActive, kThemeMenuItemPlain, recordAndPaint, 4) == cDepthErr && g_calls == 2 && g_data == 4);
+	CHECK(DrawThemeMenuTitle(&bar, &title, kThemeMenuActive, 1, recordAndPaint, 0) == paramErr && g_calls == 2);
+	SetGWorld(savedPort, savedDevice);
+	DisposeGWorld(lowWorld);
+
 	// Through the converter: a token is turned into the function, for the title and for the item, and NIL stays NIL
 	struct MixedModeCallableHook hook = { (void *) recordAndPaint, convert };
 	_MixedModeSetCallableHook(&hook);
