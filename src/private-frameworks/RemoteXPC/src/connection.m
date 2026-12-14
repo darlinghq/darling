@@ -310,6 +310,10 @@ static int receive_message(const struct rxpc_message *message, void *context)
         }
         struct rxpc_message envelope = { .flags = RXPC_FLAG_BASE | RXPC_FLAG_PAYLOAD, .payload = message };
         if (_xpc_dictionary_take_remote_reply_token(message, state->connection_token, &envelope.identifier)) {
+            if (reply) {
+                [reply complete:XPC_ERROR_CONNECTION_INVALID];
+                return;
+            }
             envelope.flags |= RXPC_FLAG_REPLY;
         } else {
             envelope.identifier = state->next_id;
@@ -318,8 +322,12 @@ static int receive_message(const struct rxpc_message *message, void *context)
                 envelope.flags |= RXPC_FLAG_EXPECT_REPLY;
         }
         int status = rxpc_stream_send(state->stream, &envelope);
-        if (status || (reply && (envelope.flags & RXPC_FLAG_REPLY))) {
+        if (status) {
             [reply complete:XPC_ERROR_CONNECTION_INVALID];
+            if (status != ENOTSUP && status != EMSGSIZE && status != ENOTCONN) {
+                [self finish];
+                return;
+            }
         } else if (reply) {
             [state->replies setObject:reply forKey:[NSNumber numberWithUnsignedLongLong:envelope.identifier]];
         }
