@@ -110,5 +110,38 @@ int main(int argc, char **argv)
 	r = call(LOOK, nm(b, 1), 0, 0);
 	expect("lookup_still_served_when_full", r.complex && r.port != 0, 1);
 	expect("full_name_not_stored", call(LOOK, nm(b, 901), 0, 0).err, MACHSRV_BAD_NAME);
+	// dead names: a fresh server; an entry whose receive right is destroyed is purged on the next access and its right released
+	if (machsrv_init(&s)) return 2;
+	mach_port_t Y, Z;
+	mach_port_urefs_t refs = 0;
+	mach_port_allocate(t, MACH_PORT_RIGHT_RECEIVE, &Y);
+	mach_port_insert_right(t, Y, Y, MACH_MSG_TYPE_MAKE_SEND);
+	call(REG, nm(b, 1), Y, 0);
+	mach_port_get_refs(t, Y, MACH_PORT_RIGHT_SEND, &refs);
+	expect("registered_right_held", refs, 2); // ours and the table's
+	mach_port_mod_refs(t, Y, MACH_PORT_RIGHT_RECEIVE, -1);
+	expect("dead_name_not_handed_out", call(LOOK, nm(b, 1), 0, 0).err, MACHSRV_BAD_NAME);
+	mach_port_get_refs(t, Y, MACH_PORT_RIGHT_DEAD_NAME, &refs);
+	expect("dead_entry_released", refs, 1);
+	mach_port_allocate(t, MACH_PORT_RIGHT_RECEIVE, &Z);
+	mach_port_insert_right(t, Z, Z, MACH_MSG_TYPE_MAKE_SEND);
+	for (int i = 0; i < MACHSRV_NAMES; i++) call(REG, nm(b, 100 + i), Z, 0);
+	expect("table_full_of_live_entries", call(REG, nm(b, 900), Z, 0).err, MACHSRV_NO_ROOM);
+	mach_port_mod_refs(t, Z, MACH_PORT_RIGHT_RECEIVE, -1);
+	expect("full_table_of_dead_entries_accepts", call(REG, nm(b, 901), X, 0).err, 0);
+	mach_port_get_refs(t, Z, MACH_PORT_RIGHT_DEAD_NAME, &refs);
+	expect("all_dead_entries_released", refs, 1);
+	expect("live_entry_kept", call(LOOK, nm(b, 901), 0, 0).complex, 1);
+	{ // an entry the table does not own (machsrv_add): purged when dead, but its right is the caller's and must not be released
+		mach_port_t Q;
+		mach_port_allocate(t, MACH_PORT_RIGHT_RECEIVE, &Q);
+		mach_port_insert_right(t, Q, Q, MACH_MSG_TYPE_MAKE_SEND);
+		expect("add_unowned", machsrv_add(&s, nm(b, 950), Q), 0);
+		mach_port_mod_refs(t, Q, MACH_PORT_RIGHT_RECEIVE, -1);
+		expect("unowned_dead_entry_purged", call(LOOK, nm(b, 950), 0, 0).err, MACHSRV_BAD_NAME);
+		refs = 99;
+		mach_port_get_refs(t, Q, MACH_PORT_RIGHT_DEAD_NAME, &refs);
+		expect("unowned_right_not_released", refs, 1);
+	}
 	return bad;
 }

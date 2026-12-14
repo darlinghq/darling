@@ -32,4 +32,8 @@ probe nodup machsrv.c 's/else if (reg \&\& i >= 0) err = MACHSRV_NAME_IN_USE;/el
 probe cap machsrv.c 's/if (s->ntable == MACHSRV_NAMES || strlen(name) >= MACHSRV_NAME_LEN) return -1;/if (s->ntable > MACHSRV_NAMES || strlen(name) >= MACHSRV_NAME_LEN) return -1;/'
 probe notype xpc_lookup.c 's/if (it.tag != XD_U64 || it.num != XL_TYPE_VALUE) return XL_TYPE;//'
 probe checkedin machsrv.c 's/else if (s->table\[i\].kind == MS_CHECKED_IN) err = MACHSRV_ACTIVE;//'
+probe nopurge machsrv.c 's/^\tpurge(s);$/\t(void)purge;/'
+probe purgeonlookup machsrv.c '/enum xl_status st = xl_parse_service/,/long err/ s/purge(s);/(void)purge;/'
+probe releaseunowned machsrv.c 's/if (s->table\[i\].owned) //'
+probe noreleased machsrv.c 's/if (s->table\[i\].owned) mach_port_deallocate(mach_task_self(), s->table\[i\].port);//'
 echo "machsrv_table_unit OK"

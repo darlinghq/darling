@@ -36,6 +36,19 @@ static int put(struct machsrv *s, const char *name, mach_port_t port, enum machs
 	return 0;
 }
 
+// Drops the entries whose right has become a dead name (its receive right is gone), releasing what the table holds. Checked on
+// access instead of with notifications, so there is no extra port to leak and nothing to deadlock in the receive loop.
+static void purge(struct machsrv *s)
+{
+	mach_port_type_t ty;
+	for (int i = 0; i < s->ntable;) {
+		if (!mach_port_type(mach_task_self(), s->table[i].port, &ty) && !(ty & MACH_PORT_TYPE_DEAD_NAME)) { i++; continue; }
+		if (s->log) fprintf(s->log, "purge name=%s\n", s->table[i].name);
+		if (s->table[i].owned) mach_port_deallocate(mach_task_self(), s->table[i].port);
+		s->table[i] = s->table[--s->ntable];
+	}
+}
+
 int machsrv_add(struct machsrv *s, const char *name, mach_port_t port) { return put(s, name, port, MS_SEND, 0); }
 
 mach_port_t machsrv_declare(struct machsrv *s, const char *name)
@@ -80,6 +93,7 @@ static int lookup(struct machsrv *s, mach_msg_header_t *m)
 	unsigned len = 0, rp = m->msgh_remote_port;
 	enum xl_status st = xl_parse_lookup(m, m->msgh_size, &name, &len);
 	unsigned char reply[512];
+	purge(s);
 	if (s->log) {
 		fprintf(s->log, "lookup status=%d name=", st);
 		if (st == XL_OK) show(s->log, name, len); else fputs("(none)", s->log);
@@ -109,6 +123,7 @@ static int service(struct machsrv *s, mach_msg_header_t *m)
 	unsigned len = 0, port = 0, rp = m->msgh_remote_port;
 	enum xl_status st = xl_parse_service(m, m->msgh_size, reg, &name, &len, &port);
 	unsigned char reply[512];
+	purge(s);
 	long err = st == XL_OK ? 0 : MACHSRV_BAD_NAME;
 	int i = st == XL_OK ? find(s, name) : -1;
 	if (s->log) {
