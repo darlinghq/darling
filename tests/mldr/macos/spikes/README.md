@@ -10,11 +10,11 @@ mapper is built the way it is, and they are safe to drop: nothing in the build o
   from a libSystem control (54 against 419 regions on the last run). Proved: a Mach-O can be
   mapped and run from a process dyld never touched, on the host kernel, with no host libSystem code.
 - `t1a-arm64/` (arm64, no Rosetta). The kernel rejects static arm64 Mach-O, so the launcher is a
-  dynamic executable with its own entry and raw `svc` syscalls. It maps in a 1 TB guest window at 16K
-  pages, refuses W+X, and rejects 11 bad inputs, 5 of them crafted by `mutate.py`.
+  dynamic executable with its own entry and raw `svc` syscalls. It maps in a 64 GB guest window at 0x10000000000
+  at 16K pages, refuses W+X, and rejects 11 bad inputs, 5 of them crafted by `mutate.py`.
   Findings: a direct `PROT_EXEC` file mmap returns EPERM while map-then-mprotect works
-  (`quirk_exec_mmap.c` pins it), and the launcher does not enforce code signatures on mapped
-  images, so signing is not a guard.
+  (`quirk_exec_mmap.c` pins it), and by hand the launcher was seen not to enforce code signatures
+  (tampered signed data still mapped and ran; run.sh does not pin this), so signing is not a guard.
 
 Superseded by the mapper in `src/startup/mldr/macos/macho_map.c` (and its tests in `tests/mldr/macos/`),
 which maps and validates images the same way; whether it covers every check of these spikes was

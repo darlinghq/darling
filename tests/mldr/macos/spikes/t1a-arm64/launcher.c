@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* T1a-arm64 spike: arm64 launcher that file-maps two static Mach-O images and calls them.
- * It is a dynamic executable (the kernel rejects static arm64 ones) with its own entry point; its
- * code never calls into the host libSystem. Input files are untrusted. */
+/* T1a-arm64 spike: dynamic arm64 launcher (kernel rejects static ones) that file-maps two
+ * static Mach-O images and calls them, never using host libSystem. Inputs are untrusted. */
 #include <stdint.h>
 #include <stddef.h>
 #include "sys_arm64.h"
@@ -23,7 +22,7 @@ struct thr { uint32_t cmd, cmdsize, flavor, count; uint64_t regs[34]; };
 #define ARM_THREAD_STATE64_COUNT 68u
 #define PAGE 0x4000ull /* Apple Silicon host page size */
 
-/* Guest images must stay inside this window (checked against a region listing in run.sh). */
+/* Guest images must stay inside this window (run.sh only greps the two image bases, not a region listing). */
 #define GUEST_LO 0x10000000000ull
 #define GUEST_HI 0x11000000000ull
 #define MAX_RANGES 64
@@ -91,10 +90,8 @@ static uint64_t map_image(const char *path)
 			claim_range(s->vmaddr, vm_end);
 			uint64_t file_pages_end = s->vmaddr + ((s->filesize + PAGE - 1) & ~(PAGE - 1));
 			if (s->filesize) {
-				/* QUIRK: a file mmap that asks for PROT_EXEC directly fails with EPERM, while the same
-				 * map without PROT_EXEC followed by mprotect(PROT_EXEC) succeeds. Not documented.
-				 * Evidence: black-box probe, macOS 26.1 arm64 (tier 2), independent of file signature.
-				 * Test: quirk_exec_mmap in run.sh. */
+				/* QUIRK: file mmap with PROT_EXEC fails EPERM; map without it, then mprotect works.
+				 * Undocumented; macOS 26.1 arm64 probe, pinned by quirk_exec_mmap in run.sh. */
 				long len = file_pages_end - s->vmaddr;
 				int tail = s->vmsize > s->filesize && (s->filesize & (PAGE - 1));
 				long r = sys_mmap((void *)s->vmaddr, len, (prot | (tail ? PROT_WRITE : 0)) & ~PROT_EXEC, MAP_PRIVATE | MAP_FIXED, fd, s->fileoff);
