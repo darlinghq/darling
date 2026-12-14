@@ -135,6 +135,9 @@ struct OpaqueWindowPtr
 	bool appHidden;          // taken off the screen by Hide of the application
 	Rect userContent;        // the content area of the user state, which ZoomWindow() goes back to
 	bool zoomedOut;          // ZoomWindow() put the window in its standard state, and it was not resized since
+	bool hasStandardState;   // SetWindowStandardState() gave the standard state of the window
+	Rect standardState;      // the content area of that standard state, in global coordinates
+	bool floatingHidden;     // HideFloatingWindows() took this floating window off the screen (appHidden is set with it)
 	Rect appContent;         // the content area that the program (or this framework) put the window in last; what the
 	                         // content area differs from it by, the window system changed: the user moved the window
 	bool updatePending;      // a kEventWindowUpdate is queued
@@ -2324,6 +2327,9 @@ OSStatus CollapseAllWindows(Boolean collapse)
 static Rect standardContentOf(WindowRef window)
 {
 	enum { kZoomInset = 3 };
+
+	if (window->hasStandardState)
+		return window->standardState;
 	CGRect screen = CGDisplayBounds(CGMainDisplayID());
 	Rect frame = frameOfWindow(window);
 	short bar = GetMBarHeight();
@@ -2565,7 +2571,7 @@ void _HIHideApplicationWindows(Boolean hide)
 			w->appHidden = true;
 			orderWindowSystem(w, kCGSOrderOut);
 		}
-		else if (!hide && w->appHidden)
+		else if (!hide && w->appHidden && !w->floatingHidden)
 		{
 			w->appHidden = false;
 			if (w->visible && !w->collapsed)
@@ -5158,6 +5164,96 @@ Boolean TrackBox(WindowRef window, Point thePt, WindowPartCode partCode)
 // observation on Mojave 10.14.4 i386 (tier 2, probe-wm.c: a window behind another zoomed out with front true; a
 // document window made without zoom box).
 // Test: test_classic_zoom_window in tests/src/classic_window_manager.c
+// The standard state is the content bounds of the window zoomed out as far as it goes; the program may give it, otherwise it is
+// what the Window Manager works out for the screen
+Rect* GetWindowStandardState(WindowRef window, Rect* rect)
+{
+	if (!IsValidWindowPtr(window) || !rect)
+		return rect;
+	*rect = standardContentOf(window);
+	return rect;
+}
+
+void SetWindowStandardState(WindowRef window, const Rect* rect)
+{
+	if (!IsValidWindowPtr(window) || !rect)
+		return;
+	window->standardState = *rect;
+	window->hasStandardState = true;
+}
+
+// Floating windows (the windows of the class kFloatingWindowClass) go off the screen and come back as a group. A suspend or a
+// Hide of the application does it too; HideFloatingWindows() and ShowFloatingWindows() do it on the program's call.
+static bool g_floatingWindowsHidden;
+
+OSStatus HideFloatingWindows(void)
+{
+	WindowRef* list;
+	ItemCount count = 0;
+
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)
+		count++;
+	list = malloc((count + 1) * sizeof(WindowRef));
+	count = 0;
+	for (struct OpaqueWindowPtr* w = g_windows; list && w; w = w->next)
+		list[count++] = w;
+	g_floatingWindowsHidden = true;
+	pthread_mutex_unlock(&g_lock);
+	if (!list)
+		return memFullErr;
+	for (ItemCount i = count; i > 0; i--)
+	{
+		WindowRef w = list[i - 1];
+
+		if (w->windowClass == kFloatingWindowClass && w->visible && !w->appHidden)
+		{
+			w->appHidden = true;
+			w->floatingHidden = true;
+			orderWindowSystem(w, kCGSOrderOut);
+		}
+	}
+	free(list);
+	return noErr;
+}
+
+OSStatus ShowFloatingWindows(void)
+{
+	WindowRef* list;
+	ItemCount count = 0;
+
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)
+		count++;
+	list = malloc((count + 1) * sizeof(WindowRef));
+	count = 0;
+	for (struct OpaqueWindowPtr* w = g_windows; list && w; w = w->next)
+		list[count++] = w;
+	g_floatingWindowsHidden = false;
+	pthread_mutex_unlock(&g_lock);
+	if (!list)
+		return memFullErr;
+	for (ItemCount i = count; i > 0; i--)
+	{
+		WindowRef w = list[i - 1];
+
+		if (w->floatingHidden)
+		{
+			w->floatingHidden = false;
+			w->appHidden = false;
+			if (w->visible && !w->collapsed)
+				orderWindowSystem(w, kCGSOrderAbove);
+		}
+	}
+	free(list);
+	return noErr;
+}
+
+Boolean AreFloatingWindowsVisible(void)
+{
+	return !g_floatingWindowsHidden;
+}
+
 void ZoomWindow(WindowRef window, WindowPartCode partCode, Boolean front)
 {
 	if (!IsValidWindowPtr(window) || !canZoom(window))
