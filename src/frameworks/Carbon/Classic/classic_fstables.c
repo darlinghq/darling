@@ -26,15 +26,15 @@ void classic_files_publish_tables(const struct classic_glue_env *env)
 
 	if (env == NULL || (block = cg_host(env, env->lowmem)) == NULL || table == NULL || queue == NULL)
 		return;
+	/* FSFCBLen: the size of one block of the table, 94 bytes (Inside Macintosh: Files, "File Control Blocks"); a program that checks a reference
+	   number divides by it, whatever its addressing */
+	if (classic_lowmem_address("FSFCBLen", 2, &at, &err) == CLASSIC_OK)
+		classic_put16(block + at, FCB_BYTES);
 	/* a program with 24-bit addressing reaches only what is below 16 MiB, where the records are only if the program's records are in its zone */
 	if (env->addr_mask != 0 && (((uintptr_t)table | (uintptr_t)queue) & ~(uintptr_t)env->addr_mask) != 0)
 		return;
 	if (classic_lowmem_address("FCBSPtr", 4, &at, &err) == CLASSIC_OK)
 		classic_put32(block + at, cg_guest(env, table));
-	/* FSFCBLen: the size of one block of the table, 94 bytes (Inside Macintosh: Files, "File Control Blocks"); a program that checks a reference
-	   number divides by it */
-	if (classic_lowmem_address("FSFCBLen", 2, &at, &err) == CLASSIC_OK)
-		classic_put16(block + at, FCB_BYTES);
 	if (classic_lowmem_address("VCBQHdr", 10, &at, &err) == CLASSIC_OK)
 		memcpy(block + at, queue, 10);
 	if (classic_lowmem_address("DefVCBPtr", 4, &at, &err) == CLASSIC_OK)
