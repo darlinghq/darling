@@ -24,6 +24,7 @@
 #include "classic_qd_carbon.h"
 #include "classic_windows.h"
 #include "classic_controls.h"
+#include "classic_callable.h"
 #endif
 
 #define NAME_MAX_BYTES 31  /* CurApName is a Str31 */
@@ -482,6 +483,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	classic_files_bind(&l->env);
 	classic_files_publish_tables(&l->env);
 	classic_vbl_bind(&l->env);
+	classic_callable_install(&l->env);
 	classic_sound_bind(&l->env);
 #endif
 	if (l->mem.zone)  /* the master pointers the setup made carry their flag bytes when the 68k first looks */

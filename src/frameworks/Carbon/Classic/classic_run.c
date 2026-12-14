@@ -23,11 +23,14 @@
 #include "classic_mm.h"
 #include "classic_strings.h"
 #include "classic_trapaddr.h"
+#include "classic_zone.h"
+#include "classic_callable.h"
 #include "emu_m68k.h"
 #include "classic_trace.h"
 
 enum { REG_BLOCK_BYTES = CLASSIC_PAGE_SIZE };
 enum { NEST_MAX = 8 };
+enum { SR_MASK_BITS = 0x0700, SR_MASK_ONE = 0x0100 };  /* the interrupt mask of the status register */
 enum { FOREIGN_STACK_BYTES = 0x10000 };  /* the 68k stack of a thread that a Toolbox function calls a routine back from */
   /* 68k routines that Toolbox calls have called back at once (a filter procedure that opens an alert, ...) */
 
@@ -41,6 +44,7 @@ struct tstate {
 	uint32_t regs_at;
 	uint32_t stack_top; /* a foreign thread's own 68k stack: where its first routine starts; 0 for the main state */
 	unsigned depth;     /* nested calls of 68k routines in progress (run_call68k) */
+	struct tstate *anext;  /* in the list of foreign threads that run a routine now (run.active) */
 	struct {
 		uint8_t *regs;
 		uint32_t regs_at;
@@ -64,6 +68,7 @@ struct run {
 	volatile int waiting;   /* threads that wait for the lock to run a routine */
 	pthread_key_t key;      /* a foreign thread's tstate */
 	struct tstate *free_states;
+	struct tstate *active;  /* the foreign threads that run a routine now, under the lock: with main, the contexts whose interrupt mask run_call68k_irq reads */
 	struct classic_mm_pool descriptors;  /* what NewRoutineDescriptor made, for a CFM-68K program, and the descriptors of the init and term routines of its fragments */
 	/* The Code Fragment Manager's API for the program (C7), made on its first call: the host the fragments are prepared with and the connections. The
 	   adapter must outlive the connections, so it lives here, not in classic_launch_prepare. */
@@ -71,6 +76,7 @@ struct run {
 	struct classic_cfm cfm;
 	int cfm_ready;
 	int term_started;       /* the application's term routine has been called (or is being): a quit inside it does not call it again */
+	volatile int ended;     /* the run is over: a routine that waits to run (run_call68k_irq) gives up, under the lock */
 };
 
 static uint32_t engine_model(enum classic_model m)
@@ -669,7 +675,7 @@ static void quit_exit(struct run *r, int status);
    longs; register-based: in the registers it names), and a return from the routine ends the nested run. Blocks the routine reads or fills
    go on its stack, so that it reaches them with 24-bit addressing too. */
 static const char *call_routine_on(struct run *r, struct tstate *t, uint32_t proc, uint32_t proc_info, const uint32_t *args,
-	const struct classic_cb_buf *bufs, unsigned nbufs, uint32_t *result)
+	const struct classic_cb_buf *bufs, unsigned nbufs, uint32_t *result, int irq)
 {
 	const struct classic_glue_env *env = &r->l->env;
 	struct cfm_procinfo info;
@@ -702,6 +708,8 @@ static const char *call_routine_on(struct run *r, struct tstate *t, uint32_t pro
 		return "no memory for the engine's registers";
 	regs = (struct m68k_regs *)t->nest[t->depth].regs;
 	memcpy(regs, saved_regs, sizeof *regs);
+	if (irq)  /* GUESS C114: an interrupt routine runs with mask 1 in its own block, so that a task that arrives meanwhile waits for it */
+		classic_put16((uint8_t *)&regs->sr, (uint16_t)((classic_get16((const uint8_t *)&regs->sr) & ~SR_MASK_BITS) | SR_MASK_ONE));
 	sp = classic_get32((const uint8_t *)&regs->a[7]);
 	for (i = 0; i < info.count && i < CFM_MM_MAX_PARAMS; i++)
 		words[i] = args[i];
@@ -747,9 +755,20 @@ static const char *call_routine_on(struct run *r, struct tstate *t, uint32_t pro
 		classic_put32((uint8_t *)&regs->a[1], target.a1);  /* RT 2-13: the callee's glue loads its own A5 from (A1); ours is left as the caller's */
 	t->regs = (uint8_t *)regs;
 	t->regs_at = t->nest[t->depth].regs_at;
+	if (t != &r->main && t->depth == 0) {
+		t->anext = r->active;
+		r->active = t;
+	}
 	t->depth++;
 	st = pump(r, t);
 	t->depth--;
+	if (t != &r->main && t->depth == 0) {
+		struct tstate **p;
+
+		for (p = &r->active; *p != t; p = &(*p)->anext)
+			;
+		*p = t->anext;
+	}
 	t->regs = saved_regs;
 	t->regs_at = saved_at;
 	if (st == PUMP_EXIT)
@@ -805,7 +824,7 @@ static int serve_modeswitch(struct run *r, struct tstate *t)
 		fprintf(r->err, "LaunchCFMApp: %s: %s\n", r->path, classic_mm_message(status));
 		return -2;
 	}
-	if ((why = call_routine_on(r, t, upp, target.proc_info, a.args, NULL, 0, &result)) != NULL) {
+	if ((why = call_routine_on(r, t, upp, target.proc_info, a.args, NULL, 0, &result, 0)) != NULL) {
 		fprintf(r->err, "LaunchCFMApp: %s: %s\n", r->path, why);
 		return -2;
 	}
@@ -892,12 +911,7 @@ static int serve_mm_import(struct run *r, struct tstate *t, const struct classic
 		break;
 	}
 	default:
-		if (st->index >= CLASSIC_MM_APPEARANCE_FIRST) {
-			result = call_appearance(r, st->index, &c.a);
-			put_result(env, regs, &c.a, result);
-			break;
-		}
-		why = call_routine_on(r, t, c.upp, c.proc_info, c.a.args, NULL, 0, &result);
+		why = call_routine_on(r, t, c.upp, c.proc_info, c.a.args, NULL, 0, &result, 0);
 		cg_set_d(regs, 0, result);
 	}
 	if (why != NULL) {
@@ -929,7 +943,7 @@ static uint32_t call_vector(struct run *r, uint32_t tvect, uint32_t proc_info, u
 	else if ((status = classic_mm_new_descriptor(&r->descriptors, &mem, tvect, proc_info, CFM_ISA_M68K, &upp)) != CLASSIC_MM_OK)
 		why = classic_mm_message(status);
 	else
-		why = call_routine_on(r, t, upp, proc_info, &arg, NULL, 0, &result);
+		why = call_routine_on(r, t, upp, proc_info, &arg, NULL, 0, &result, 0);
 	if (why != NULL) {
 		fprintf(r->err, "LaunchCFMApp: %s: %s: %s\n", r->path, what, why);
 		exit(CLASSIC_EXIT_FAILURE);
@@ -1058,10 +1072,89 @@ static const char *run_call68k(void *ctx, uint32_t proc, uint32_t proc_info, con
 		__sync_fetch_and_sub(&r->waiting, 1);
 	}
 	t = tstate_of(r);
-	why = t != NULL ? call_routine_on(r, t, proc, proc_info, args, bufs, nbufs, result) : "no memory for the registers of the thread";
+	why = t != NULL ? call_routine_on(r, t, proc, proc_info, args, bufs, nbufs, result, 0) : "no memory for the registers of the thread";
 	if (took)
 		engine_unlock(r);
 	return why;
+}
+
+/* The interrupt mask (SR bits 8 to 10) of a context, from its current register block: the engine stored it at the last POLL, trap or
+   return, and the A-line exception and the dispatcher leave the mask as the application had it (classic_dispatch.s restores the SR; Moira
+   changes the mask only for an interrupt). A nested call's block starts as its caller's, so a mask raised in a callback lives in the block that t->regs names. */
+static unsigned sr_mask(const struct tstate *t)
+{
+	return classic_get16(t->regs + offsetof(struct m68k_regs, sr)) & SR_MASK_BITS;
+}
+
+/* Under the lock: whether any context that runs 68k code has interrupts masked (GUESS C113: any non-zero mask blocks level-1 tasks) */
+static int interrupts_masked(const struct run *r)
+{
+	const struct tstate *t;
+
+	if (sr_mask(&r->main) != 0)
+		return 1;
+	for (t = r->active; t != NULL; t = t->anext)
+		if (sr_mask(t) != 0)
+			return 1;
+	return 0;
+}
+
+/* The routine of an interrupt task (a VBL task) from a thread that is not the engine's: it waits, with the lock let go of and without
+   counting as a waiter (a counted waiter makes the engine's thread sleep between its slices), until no context masks interrupts, then asks
+   go whether the task is still wanted (it may have been removed meanwhile) and runs the routine with mask 1. */
+static const char *run_call68k_irq(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs,
+	unsigned nbufs, uint32_t *result, int (*go)(void *go_ctx), void *go_ctx)
+{
+	struct run *r = ctx;
+	struct tstate *t;
+	const char *why;
+
+	if (pthread_equal(pthread_self(), r->main_thread))  /* not engine_held_by_me: the engine's thread is in host_leave inside a trap */
+		return "an interrupt routine is called from the thread that runs the application";
+	for (;;) {
+		__sync_fetch_and_add(&r->waiting, 1);
+		engine_lock(r);
+		__sync_fetch_and_sub(&r->waiting, 1);
+		if (r->ended) {
+			engine_unlock(r);
+			return NULL;
+		}
+		if (!interrupts_masked(r))
+			break;
+		engine_unlock(r);
+		usleep(1000);
+	}
+	*result = 0;
+	if (go != NULL && !go(go_ctx)) {
+		engine_unlock(r);
+		return NULL;
+	}
+	t = tstate_of(r);
+	why = t != NULL ? call_routine_on(r, t, proc, proc_info, args, bufs, nbufs, result, 1) : "no memory for the registers of the thread";
+	engine_unlock(r);
+	return why;
+}
+
+/* Whether the address is memory of the 68k program that no native code is in. Under the engine lock: Timer's service thread asks, with no lock
+   (Timer.cpp:110-117), and the engine's thread appends image regions (tstate_of) and loads and unloads segments meanwhile. A 32-bit program's heap is
+   Carbon's own memory, which no range tells from a native pointer, so a routine of it that nobody registered is not found. */
+static int run_is_68k_address(void *ctx, uint32_t address)
+{
+	struct run *r = ctx;
+	int took = !engine_held_by_me(r), yes;
+	int16_t id;
+	uint32_t offset;
+
+	if (took) {
+		__sync_fetch_and_add(&r->waiting, 1);
+		engine_lock(r);
+		__sync_fetch_and_sub(&r->waiting, 1);
+	}
+	yes = !r->ended && (classic_image_at(&r->l->img, address, 1) != NULL || classic_segload_locate(&r->l->seg, address, &id, &offset)
+		|| (r->l->mem.zone != NULL && classic_zone_owns(r->l->mem.zone, address)));
+	if (took)
+		engine_unlock(r);
+	return yes;
 }
 
 /* The traps that the engine serves itself (libdarling-m68k): the three SANE packages, FP68K (_Pack4), Elems68K (_Pack5) and DecStr68K
@@ -1119,6 +1212,8 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 		fprintf(err, "LaunchCFMApp: %s: the trace tables could not be made: %s\n", path, e.message);
 	start_registers(&r);
 	l->env.call68k = run_call68k;
+	l->env.call68k_irq = run_call68k_irq;
+	l->env.is_68k_address = run_is_68k_address;
 	l->env.call_ctx = &r;
 	l->env.host_leave = host_leave;
 	l->env.host_enter = host_enter;
@@ -1135,8 +1230,12 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 			status = 0;
 		}
 	}
+	r.ended = 1;
 	engine_unlock(&r);
+	classic_callable_end();  /* Timer's service thread may be inside run_is_68k_address or a fire that waits for the mask */
 	l->env.call68k = NULL;
+	l->env.call68k_irq = NULL;
+	l->env.is_68k_address = NULL;
 	l->env.call_ctx = NULL;
 	l->env.host_leave = NULL;
 	l->env.host_enter = NULL;

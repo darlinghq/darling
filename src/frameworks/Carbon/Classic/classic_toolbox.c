@@ -989,6 +989,27 @@ const char *classic_tb_vremove(struct classic_tb *tb, const struct classic_tb_en
 	return NULL;
 }
 
+const char *classic_tb_vbl_queued(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t task, int *queued)
+{
+	uint8_t *q = vbl_queue(tb), *e;
+	uint32_t at;
+	size_t hops;
+
+	*queued = 0;
+	for (at = classic_get32(q + QHDR_QHEAD), hops = 0; at != 0; hops++) {
+		if (at == task) {
+			*queued = 1;
+			return NULL;
+		}
+		if (hops >= 65536)
+			return "the VBL queue has more than 65536 elements or loops";
+		if ((e = guest(env, at, VBL_SIZE)) == NULL)
+			return "the VBL queue has a link that is not guest memory";
+		at = classic_get32(e + VBL_QLINK);
+	}
+	return NULL;
+}
+
 void classic_tb_vbl_tick(struct classic_tb *tb, const struct classic_tb_env *env, classic_tb_vbl_run_fn run, void *run_ctx)
 {
 	uint8_t *q = vbl_queue(tb), *e;

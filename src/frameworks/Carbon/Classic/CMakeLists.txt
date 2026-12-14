@@ -56,7 +56,7 @@ set(CLASSIC_GEN_TOOL ${CLASSIC_ROOT}/tools/classic-gen/gen.py ${CLASSIC_ROOT}/to
 set(CLASSIC_DARLING_HEADERS CarbonCore/MacMemory.h CarbonCore/Resources.h CarbonCore/Files.h
 	CarbonSound/Sound.h HIToolbox/Events.h HIToolbox/Appearance.h HIToolbox/HITheme.h QD/QD.h classic_gestalt.h
 	classic_mem.h classic_events.h classic_grafport.h
-	CarbonCore/ToolUtils.h CarbonCore/FixMath.h CarbonCore/TextUtils.h HIServices/Icons.h HIServices/Processes.h HIToolbox/Menus.h HIToolbox/MacWindows.h HIToolbox/TextEdit.h HIToolbox/Dialogs.h HIToolbox/Controls.h HIToolbox/Help.h classic_init.h classic_menus.h classic_scrap.h classic_qdprocs.h classic_stdfile.h classic_print.h classic_files.h classic_adb.h classic_vbl.h classic_sound.h classic_pack6.h CarbonCore/StringCompare.h classic_windows.h AE/AE.h CarbonCore/Aliases.h CarbonCore/Folders.h HIToolbox/Drag.h HIToolbox/Lists.h CommonPanels/ColorPicker.h)  # the functions the glue calls that the classic layer itself serves
+	CarbonCore/ToolUtils.h CarbonCore/FixMath.h CarbonCore/TextUtils.h HIServices/Icons.h HIServices/Processes.h HIToolbox/Menus.h HIToolbox/MacWindows.h HIToolbox/TextEdit.h HIToolbox/Dialogs.h HIToolbox/Controls.h HIToolbox/Help.h classic_init.h classic_menus.h classic_scrap.h classic_qdprocs.h classic_stdfile.h classic_print.h classic_files.h classic_adb.h classic_vbl.h classic_sound.h classic_pack6.h CarbonCore/StringCompare.h classic_windows.h AE/AE.h CarbonCore/Aliases.h CarbonCore/Folders.h HIToolbox/Drag.h HIToolbox/Lists.h CommonPanels/ColorPicker.h classic_time.h classic_tmgr.h classic_notify.h HIToolbox/Notification.h)  # the functions the glue calls that the classic layer itself serves
 set(CLASSIC_CHECK_HEADER_ARGS "")
 foreach(h IN LISTS CLASSIC_DARLING_HEADERS)
 	list(APPEND CLASSIC_CHECK_HEADER_ARGS --check-header ${h})
@@ -117,6 +117,9 @@ add_test(NAME classic_cfm68k_noimports COMMAND ${Python3_EXECUTABLE} -B -I ${CLA
 # The checker of the fixture's run through the launcher (tests/m68k-classic/cfm68k/run.sh, run by hand per host) fails on a wrong status,
 # a missing "main returned" line and a trace that does not name BitXor, Gestalt and LoadSeg.
 add_test(NAME classic_cfm68k_run_check COMMAND ${Python3_EXECUTABLE} -B -I ${CLASSIC_ROOT}/tests/m68k-classic/cfm68k/check_result.py --self-test)
+# The checkers of the Time Manager and Notification Manager fixtures (tm1, nm1: run by hand per host, like vbl1) fail on each wrong value of their result record.
+add_test(NAME classic_tm1_check COMMAND ${Python3_EXECUTABLE} -B -I ${CLASSIC_ROOT}/tests/m68k-classic/tm1/check_result.py --self-test)
+add_test(NAME classic_nm1_check COMMAND ${Python3_EXECUTABLE} -B -I ${CLASSIC_ROOT}/tests/m68k-classic/nm1/check_result.py --self-test)
 
 # The generated trap glue (plan task G2): the glue of the traps trap-status.tsv serves with a Darling function. It calls
 # those functions by name and leaves them undefined; the tests link mocks, the ppc slice links Carbon.
@@ -149,10 +152,10 @@ target_include_directories(test_classic_strings PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_strings PRIVATE classic_glue)
 add_test(NAME classic_strings COMMAND test_classic_strings)
 
-# The same generator over the lines of trap-status.tsv that serve the classic Event Manager (plan task T7), copied unchanged, so
-# that its test links only the mocks of the Event Manager and not those of every other trap.
+# The same generator over the lines of trap-status.tsv that serve the classic Event Manager (plan task T7) and Delay (plan task
+# T5c, which shares the Ticks offset), copied unchanged, so that its tests link only the mocks of these and not those of every other trap.
 set(CLASSIC_EVENT_TRAPS GetKeys Button StillDown WaitMouseUp GetMouse TickCount SystemTask SystemClick SystemEdit OpenDeskAcc KeyTranslate
-	PostEvent GetOSEvent OSEventAvail FlushEvents)
+	PostEvent GetOSEvent OSEventAvail FlushEvents Delay)
 set(CLASSIC_EVENTS_DIR ${CMAKE_CURRENT_BINARY_DIR}/gen-events)
 file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/trap-status.tsv CLASSIC_STATUS_LINES)
 set(CLASSIC_EVENTS_MAPPING "")
@@ -174,7 +177,7 @@ add_custom_command(OUTPUT ${CLASSIC_EVENTS_DIR}/classic_glue_gen.c
 	DEPENDS ${CLASSIC_GEN_TOOL} ${CLASSIC_EVENTS_DIR}/trap-status.tsv ${CLASSIC_DEFS_FILES}
 	COMMENT "classic-gen: glue of the Event Manager traps"
 	VERBATIM)
-add_library(classic_glue_events STATIC classic_glue.c classic_events.c ${CLASSIC_EVENTS_DIR}/classic_glue_gen.c)
+add_library(classic_glue_events STATIC classic_glue.c classic_events.c classic_time.c ${CLASSIC_EVENTS_DIR}/classic_glue_gen.c)
 target_link_libraries(classic_glue_events PUBLIC classic_image)
 target_include_directories(classic_glue_events PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${CLASSIC_ROOT}/src/startup/mldr/emu/m68k)
 target_compile_options(classic_glue_events PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
@@ -182,6 +185,18 @@ add_executable(test_classic_events ${CLASSIC_TESTS}/check_events.c)
 target_include_directories(test_classic_events PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_events PRIVATE classic_glue_events)
 add_test(NAME classic_events COMMAND test_classic_events)
+add_executable(test_classic_time ${CLASSIC_TESTS}/check_time.c)
+target_include_directories(test_classic_time PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_time PRIVATE classic_glue_events)
+add_test(NAME classic_time COMMAND test_classic_time)
+if(NOT TARGET Threads::Threads)
+	find_package(Threads REQUIRED)
+endif()
+add_executable(test_classic_callable ${CLASSIC_TESTS}/check_callable.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_callable.c)
+target_include_directories(test_classic_callable PRIVATE ${CLASSIC_TESTS} ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(test_classic_callable PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(test_classic_callable PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+add_test(NAME classic_callable COMMAND test_classic_callable)
 
 # The same generator over a mapping that picks one trap per stack-slot class (tests/m68k-classic/glue-classes.tsv).
 set(CLASSIC_CLASSES_DIR ${CMAKE_CURRENT_BINARY_DIR}/gen-classes)
