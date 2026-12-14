@@ -150,35 +150,40 @@ OSStatus GetThemeAccentColors(CTabHandle *outColors)
 // rectangle and a margin around it.
 typedef OSStatus (*DrawProc)(CGContextRef context, CGRect rect, ThemeDrawState state, Boolean flag);
 
-// Adds the rectangles of the part of area that lies in the region to the context's path, by halving the area until a
-// piece is all in or all out of the region (QuickDraw has no call that lists a region's rectangles). Returns whether
-// any piece was added.
-static Boolean addRegionRects(CGContextRef context, RgnHandle region, RgnHandle scratch, Rect area)
+// Adds the rectangles of the part of area that lies in the region to the context's path. The walk is local because
+// QD's region decoder (QDClassicRegion.h) is private to QD/src, so exporting a rectangle list is a cross-framework
+// change. The part is found by halving its bounding box until a piece is all in the region: a rectangular clip costs a
+// few region operations, whatever its size. Returns whether any piece was added.
+static Boolean addRegionRects(CGContextRef context, RgnHandle region, RgnHandle part, RgnHandle box, Rect area)
 {
-	if (!RectInRgn(&area, region))
+	RectRgn(part, &area);
+	SectRgn(region, part, part);
+	if (EmptyRgn(part))
 		return false;
-	RectRgn(scratch, &area);
-	DiffRgn(scratch, region, scratch);
-	int width = area.right - area.left, height = area.bottom - area.top;
-	if (EmptyRgn(scratch) || (width <= 1 && height <= 1))
+	Rect bounds;
+	GetRegionBounds(part, &bounds);
+	RectRgn(box, &bounds);
+	DiffRgn(box, part, box);
+	if (EmptyRgn(box))
 	{
-		CGContextAddRect(context, CGRectMake(area.left, area.top, width, height));
+		CGContextAddRect(context, CGRectMake(bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top));
 		return true;
 	}
-	Rect first = area, second = area;
+	int width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
+	Rect first = bounds, second = bounds;
 	if (width >= height)
-		first.right = second.left = area.left + width / 2;
+		first.right = second.left = bounds.left + width / 2;
 	else
-		first.bottom = second.top = area.top + height / 2;
-	Boolean added = addRegionRects(context, region, scratch, first);
-	return addRegionRects(context, region, scratch, second) || added;
+		first.bottom = second.top = bounds.top + height / 2;
+	Boolean added = addRegionRects(context, region, part, box, first);
+	return addRegionRects(context, region, part, box, second) || added;
 }
 
 // Clips the context to the region within area; false when none of area is left
-static Boolean clipToRegion(CGContextRef context, RgnHandle region, RgnHandle scratch, Rect area)
+static Boolean clipToRegion(CGContextRef context, RgnHandle region, RgnHandle part, RgnHandle box, Rect area)
 {
 	CGContextBeginPath(context);
-	if (!addRegionRects(context, region, scratch, area))
+	if (!addRegionRects(context, region, part, box, area))
 		return false;
 	CGContextClip(context);
 	return true;
@@ -196,10 +201,10 @@ static OSStatus drawInPort(const Rect *rect, ThemeDrawState state, Boolean flag,
 	GetPort(&port);
 	if (port == NULL)
 		return paramErr;
-	RgnHandle visible = NewRgn(), clip = NewRgn(), scratch = NewRgn();
+	RgnHandle visible = NewRgn(), clip = NewRgn(), part = NewRgn(), box = NewRgn();
 	CGContextRef context = NULL;
 	OSStatus status = memFullErr;
-	if (visible != NULL && clip != NULL && scratch != NULL)
+	if (visible != NULL && clip != NULL && part != NULL && box != NULL)
 	{
 		status = QDBeginCGContext(port, &context);
 		if (status == noErr)
@@ -213,7 +218,7 @@ static OSStatus drawInPort(const Rect *rect, ThemeDrawState state, Boolean flag,
 			CGContextTranslateCTM(context, -bounds.left, bounds.bottom);
 			CGContextScaleCTM(context, 1, -1);
 			CGRect r = CGRectMake(rect->left, rect->top, rect->right - rect->left, rect->bottom - rect->top);
-			if (clipToRegion(context, clip, scratch, area))
+			if (clipToRegion(context, clip, part, box, area))
 			{
 				CGContextClipToRect(context, CGRectInset(r, -margin, -margin));
 				status = draw(context, r, state, flag);
@@ -226,8 +231,10 @@ static OSStatus drawInPort(const Rect *rect, ThemeDrawState state, Boolean flag,
 		DisposeRgn(visible);
 	if (clip != NULL)
 		DisposeRgn(clip);
-	if (scratch != NULL)
-		DisposeRgn(scratch);
+	if (part != NULL)
+		DisposeRgn(part);
+	if (box != NULL)
+		DisposeRgn(box);
 	return status;
 }
 

@@ -153,6 +153,13 @@ int main(void)
 	CHECK(DrawThemePlacard(&r, kThemeStateActive) == noErr);
 	CHECK(pixel(60, 40) != white && pixel(40, 60) != white && pixel(60, 60) == white && pixel(65, 65) == white);
 	CHECK(DrawThemeFocusRect(&r, true) == noErr && pixel(60, 28) == white && pixel(28, 40) == white);
+	// A rectangular clip cuts the draw at its edges
+	paintBackground(0xFFFF);
+	Rect cut = { 40, 40, 60, 60 };
+	ClipRect(&cut);
+	CHECK(DrawThemePlacard(&r, kThemeStateActive) == noErr);
+	CHECK(pixel(50, 50) != white && pixel(40, 40) != white && pixel(59, 59) != white);
+	CHECK(pixel(39, 50) == white && pixel(50, 39) == white && pixel(60, 50) == white && pixel(50, 60) == white);
 	Rect everything = { -32000, -32000, 32000, 32000 };
 	ClipRect(&everything);
 	DisposeRgn(arm);
