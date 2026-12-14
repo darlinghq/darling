@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The parts of the private libc that are ours: the pieces musl expects from its platform layer, the Darwin names for
-// stdio, environ and the program variables, and the process-level calls. Single-threaded: no locks, no TLS.
+// stdio, environ and the program variables, and the process-level calls. Locks come from libsystem_lock.c.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,17 +23,39 @@ struct __libc __libc;
 
 int *___errno_location(void) { return __error(); }
 
-void __lock(volatile int *l) { (void)l; }
-void __unlock(volatile int *l) { (void)l; }
+extern void libsystem_lock(volatile unsigned *);
+extern void libsystem_unlock(volatile unsigned *);
+extern void libsystem_wait_word(volatile unsigned *, unsigned);
+extern void libsystem_wake_word(volatile unsigned *, int);
+extern int libsystem_thread_id(void);
 
-// A FILE only takes the lock path when its lock field is >= 0, which nothing sets without threads.
-int __lockfile(FILE *f) { (void)f; __builtin_trap(); }
-void __unlockfile(FILE *f) { (void)f; __builtin_trap(); }
+void __lock(volatile int *l) { libsystem_lock((volatile unsigned *)l); }
+void __unlock(volatile int *l) { libsystem_unlock((volatile unsigned *)l); }
+
+// A FILE lock word holds the owner's thread number, with MAYBE_WAITERS (musl's stdio_impl.h) set while someone sleeps on it; 1 means this call took it.
+int __lockfile(FILE *f)
+{
+	volatile unsigned *w = (volatile unsigned *)&f->lock;
+	unsigned tid = (unsigned)libsystem_thread_id(), mine = tid, cur;
+	if ((*w & ~(unsigned)MAYBE_WAITERS) == tid) return 0;
+	for (;;) {
+		cur = 0;
+		if (__atomic_compare_exchange_n(w, &cur, mine, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return 1;
+		if (!(cur & MAYBE_WAITERS) && !__atomic_compare_exchange_n(w, &cur, cur | MAYBE_WAITERS, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) continue;
+		mine = tid | MAYBE_WAITERS; // once it has slept it keeps the flag, so the next waiter is woken in turn
+		libsystem_wait_word(w, cur | MAYBE_WAITERS);
+	}
+}
+void __unlockfile(FILE *f)
+{
+	if (__atomic_exchange_n((volatile unsigned *)&f->lock, 0, __ATOMIC_RELEASE) & MAYBE_WAITERS) libsystem_wake_word((volatile unsigned *)&f->lock, 0);
+}
 
 // The list of open FILEs, walked by fflush(0) and at exit. musl's ofl.c holds a const pointer to its lock, which needs a rebase.
 static FILE *ofl_head;
-FILE **__ofl_lock(void) { return &ofl_head; }
-void __ofl_unlock(void) {}
+static volatile unsigned ofl_lock_word;
+FILE **__ofl_lock(void) { libsystem_lock(&ofl_lock_word); return &ofl_head; }
+void __ofl_unlock(void) { libsystem_unlock(&ofl_lock_word); }
 
 off_t __lseek(int fd, off_t off, int whence) { return syscall(SYS_lseek, fd, off, whence); }
 
@@ -48,11 +70,11 @@ FILE *__stdinp, *__stdoutp, *__stderrp;
 static void stdio_init(void)
 {
 	__stdin_FILE = (FILE){ .buf = in_buf + UNGET, .buf_size = sizeof in_buf - UNGET, .fd = 0, .flags = F_PERM | F_NOWR,
-		.read = __stdio_read, .seek = __stdio_seek, .close = __stdio_close, .lock = -1 };
+		.read = __stdio_read, .seek = __stdio_seek, .close = __stdio_close };
 	__stdout_FILE = (FILE){ .buf = out_buf + UNGET, .buf_size = sizeof out_buf - UNGET, .fd = 1, .flags = F_PERM | F_NORD, .lbf = isatty(1) ? '\n' : -1,
-		.write = __stdout_write, .seek = __stdio_seek, .close = __stdio_close, .lock = -1 };
+		.write = __stdout_write, .seek = __stdio_seek, .close = __stdio_close };
 	__stderr_FILE = (FILE){ .buf = err_buf + UNGET, .buf_size = 0, .fd = 2, .flags = F_PERM | F_NORD, .lbf = -1,
-		.write = __stdio_write, .seek = __stdio_seek, .close = __stdio_close, .lock = -1 };
+		.write = __stdio_write, .seek = __stdio_seek, .close = __stdio_close };
 	__stdinp = __stdin_used = &__stdin_FILE;
 	__stdoutp = __stdout_used = &__stdout_FILE;
 	__stderrp = __stderr_used = &__stderr_FILE;
@@ -97,6 +119,7 @@ void libc_init(int argc, char **argv, char **envp, char **apple)
 	for (char **a = apple; a && *a; a++)
 		if (!strncmp(*a, "executable_path=", 16)) exec_path = *a + 16;
 	__libc.page_size = 16384;
+	__libc.threaded = 1; // every FILE made from here on takes its lock
 	int saved_errno = *__error(); // isatty in stdio_init leaves ENOTTY behind; main starts with errno 0
 	stdio_init();
 	*__error() = saved_errno;

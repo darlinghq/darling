@@ -16,7 +16,8 @@ struct service {
 };
 
 enum { SLOTS = 256, KEYS = 64, DTOR_ROUNDS = 4 };
-struct thr { u64 key; void *host; const void *vals[KEYS]; };
+struct thr { u64 key; void *host; int err; const void *vals[KEYS]; };
+static int fallback_errno; // before the thread is registered
 static struct thr table[SLOTS]; // key 0 marks a free slot
 static volatile int table_lock;  // short critical sections that never block
 static struct service *svc;
@@ -44,7 +45,7 @@ static void register_self(void)
 	u64 k = self_key();
 	tlock();
 	for (int i = 0; i < SLOTS; i++)
-		if (!table[i].key) { table[i].key = k; table[i].host = svc->self(); for (int v = 0; v < KEYS; v++) table[i].vals[v] = 0; tunlock(); return; }
+		if (!table[i].key) { table[i].key = k; table[i].host = svc->self(); for (int v = 0; v < KEYS; v++) table[i].vals[v] = 0; table[i].err = fallback_errno; tunlock(); return; }
 	tunlock();
 	die("libSystem: too many live threads\n");
 }
@@ -88,6 +89,24 @@ static struct thr *self_thr(void)
 	for (int i = 0; i < SLOTS; i++)
 		if (__atomic_load_n(&table[i].key, __ATOMIC_RELAXED) == k) return &table[i];
 	return 0;
+}
+
+// errno lives in the thread's table entry; the syscall stubs reach it through these.
+__attribute__((visibility("hidden"))) int *libsystem_errno_ptr(void)
+{
+	struct thr *t = self_thr();
+	return t ? &t->err : &fallback_errno;
+}
+__attribute__((visibility("hidden"))) long libsystem_set_errno(int e)
+{
+	*libsystem_errno_ptr() = e;
+	return -1;
+}
+// A small number unique among the live threads, never 0: the owner word of a stdio lock.
+__attribute__((visibility("hidden"))) int libsystem_thread_id(void)
+{
+	struct thr *t = self_thr();
+	return t ? (int)(t - table) + 1 : 0x3fffffff;
 }
 
 // Thread-specific keys: 64 per process, each with an optional destructor that runs at thread exit.
