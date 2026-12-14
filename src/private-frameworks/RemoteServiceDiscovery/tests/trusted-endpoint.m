@@ -55,6 +55,7 @@ static xpc_object_t make_catalog(uint16_t port)
 
     xpc_object_t properties = xpc_dictionary_create(NULL, NULL, 0);
     xpc_dictionary_set_string(properties, "UniqueDeviceID", device_name);
+    xpc_dictionary_set_bool(properties, "AppleInternal", true);
     xpc_dictionary_set_string(properties, "ProductType", "DarlingFixture1,1");
     xpc_dictionary_set_string(properties, "OSVersion", "1.0");
     xpc_dictionary_set_string(properties, "BuildVersion", "1234");
@@ -127,6 +128,7 @@ int main(void)
         assert(device);
         wait_event(added);
         assert(remote_device_get_state(device) == 2);
+        assert(remote_device_copy_internal_build(device));
         uuid_t found_uuid;
         remote_device_copy_uuid(device, found_uuid);
         assert(uuid_compare(found_uuid, device_uuid) == 0);

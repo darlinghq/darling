@@ -247,9 +247,9 @@ static char *copy_string_property(remote_device_t device, const char *key)
     return value ? strdup(value) : NULL;
 }
 
-char *remote_device_copy_internal_build(remote_device_t device)
+bool remote_device_copy_internal_build(remote_device_t device)
 {
-    return copy_string_property(device, "InternalBuild");
+    return device && xpc_dictionary_get_bool(device->properties, "AppleInternal");
 }
 
 char *remote_device_copy_os_build(remote_device_t device)

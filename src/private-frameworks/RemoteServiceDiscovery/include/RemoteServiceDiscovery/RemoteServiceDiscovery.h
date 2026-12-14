@@ -53,7 +53,7 @@ remote_device_state_t remote_device_get_state(remote_device_t device);
 uint64_t remote_device_get_xpc_remote_connection_version_flags(remote_device_t device);
 void remote_device_copy_uuid(remote_device_t device, uuid_t uuid);
 xpc_object_t remote_device_copy_property(remote_device_t device, const char *key) XPC_RETURNS_RETAINED;
-char *remote_device_copy_internal_build(remote_device_t device);
+bool remote_device_copy_internal_build(remote_device_t device);
 char *remote_device_copy_os_build(remote_device_t device);
 char *remote_device_copy_os_version(remote_device_t device);
 char *remote_device_copy_product_type(remote_device_t device);
