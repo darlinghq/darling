@@ -76,10 +76,8 @@ main:
 	move.l d0,a1
 	move.b (a1),G_RECORD + R_LOAD_B(a5)
 3:
-	.ifndef NO_SEGMENT
-	jsr 40(a5)			| the routine of segment 2, which the hook unpacks as _LoadSeg gets it
+	jsr 42(a5)			| the routine of segment 2 (the entry is 8 bytes at A5+40: its offset word, then the code that calls _LoadSeg), which the hook unpacks as _LoadSeg gets it
 	move.l d0,G_RECORD + R_SEG(a5)
-	.endif
 	move.l G_CALLS(a5),G_RECORD + R_CALLS(a5)
 
 	| the result file

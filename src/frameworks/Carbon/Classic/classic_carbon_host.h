@@ -24,12 +24,6 @@ struct classic_carbon_host {
 	uint64_t address_limit;
 	/* the reference number of the application's own resource file (CurApRefNum), 0 until the launcher has opened it */
 	int16_t app_ref;
-	/* Set by the run loop for an application with 32-bit addressing: a CODE resource that the Resource Manager finds but has not read
-	   (a look-up with ResLoad off gives an empty handle) is loaded through this routine, which gives it the check-load vector of the
-	   application if it has patched one (classic_run.c) and loads it otherwise; nonzero if the handle holds the resource afterwards.
-	   NULL: the resource is read by Get1Resource as it is. */
-	int (*check_load)(void *ctx, void *handle);
-	void *check_ctx;
 };
 
 /* Looks up every routine the seam needs. CLASSIC_ERR_HOST naming the routine that CarbonCore lacks, or if the host has no

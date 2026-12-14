@@ -228,17 +228,7 @@ static void **get_app_code(struct classic_carbon_host *c, int16_t id)
 		FN(c, USE_RES_FILE, void (*)(int16_t))(c->app_ref);
 	else
 		current = 0;
-	if (c->check_load) {
-		uint8_t load = c->fn[LM_GET_RES_LOAD] ? FN(c, LM_GET_RES_LOAD, uint8_t (*)(void))() : 1;
-
-		FN(c, SET_RES_LOAD, void (*)(uint8_t))(0);
-		h = FN(c, GET_1_RESOURCE, void **(*)(uint32_t, int16_t))(CLASSIC_RES_CODE, id);
-		FN(c, SET_RES_LOAD, void (*)(uint8_t))(load);
-		if (h && !*h && !c->check_load(c->check_ctx, h))
-			h = NULL;
-	} else {
-		h = FN(c, GET_1_RESOURCE, void **(*)(uint32_t, int16_t))(CLASSIC_RES_CODE, id);
-	}
+	h = FN(c, GET_1_RESOURCE, void **(*)(uint32_t, int16_t))(CLASSIC_RES_CODE, id);
 	if (current != 0)
 		FN(c, USE_RES_FILE, void (*)(int16_t))(current);
 	return h;

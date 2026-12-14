@@ -185,7 +185,10 @@ static int seg_load_copy(struct classic_launch *l, int16_t id, uint8_t **host, u
 	const uint8_t *data;
 	uint32_t size, at;
 
-	if (!classic_carbon_host_get_code(&l->carbon, id, &data, &size) || size == 0)
+	if (!(l->code_hook != NULL && l->code_hook(l->code_hook_ctx, id, &data, &size))
+		&& !classic_carbon_host_get_code(&l->carbon, id, &data, &size))
+		return 0;
+	if (size == 0)
 		return 0;
 	at = classic_zone_new_ptr(l->mem.zone, (int32_t)size, 0);
 	if (!at)

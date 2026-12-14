@@ -841,7 +841,7 @@ static const char *call_routine_on(struct run *r, struct tstate *t, uint32_t pro
    Darling keeps the map of the application's own resource file in the form of the file (classic_rfork.h: the bytes are read as the launcher
    found them, cfm_resfork_read) and a file reference number for it that a Read call is answered on from the fork; a resource of another file
    is loaded by the default routine, as nothing can show its map. A resource of the application's file is looked up with ResLoad off (an
-   empty handle) and the routine runs on it; a CODE resource of a program with 32-bit addressing goes the same way for _LoadSeg.
+   empty handle) and the routine runs on it; the CODE resource that _LoadSeg gets goes the same way.
    Evidence (tier 4, other compatibility project behaviour, summarised in our own words): the systemless project, https://github.com/benletchford/systemless
    (GPL-3.0-or-later; read for behaviour only, src/systems/macintosh/trap/resource.rs, where the vector is called "jCheckLoad" and is run
    with A2 = the reference and A4 = the map handle after the lookups above and LoadResource); and a third-party program that patches this
@@ -927,12 +927,13 @@ static void resource_default_load(struct run *r, uint32_t handle)
 {
 	struct classic_launch *l = r->l;
 
-	classic_mirror_before(&l->mirror);
-	if (l->mem.zone != NULL)
+	if (l->mem.zone != NULL) {
+		classic_mirror_before(&l->mirror);  /* the zone's flag bytes the program stored */
 		classic24_LoadResource(cg_host(&l->env, handle));
-	else if (checkload_ops(r)->load != NULL)
+		classic_mirror_after(&l->mirror);
+	} else if (checkload_ops(r)->load != NULL) {
 		checkload_ops(r)->load(checkload_ops(r)->ctx, cg_host(&l->env, handle));
-	classic_mirror_after(&l->mirror);
+	}
 }
 
 /* The default routine as the program reaches it by chaining to the old vector: A2 at the reference, the handle loaded, in A0 */
@@ -945,7 +946,7 @@ static int resource_stub_serve(struct run *r, struct tstate *t, const struct cla
 
 	if (st->kind != CLASSIC_STUB_OS || st->name == NULL || strcmp(st->name, "ResourceStub"))
 		return 0;
-	ref = guest_word(r, cg_a(regs, 2) + 8);
+	ref = cg_ptr(&env, cg_a(regs, 2) + 8);  /* the reference is in the copy of the map, in the heap */
 	handle = ref != NULL ? classic_get32(ref) : 0;
 	if (handle != 0 && master_of(r, handle) == 0)
 		resource_default_load(r, handle);
@@ -1107,14 +1108,43 @@ static uint32_t check_load(struct run *r, struct tstate *t, uint32_t hook, uint3
 	return handle;
 }
 
-/* The CODE resource of _LoadSeg of a program with 32-bit addressing (classic_carbon_host.h, check_load): 1 if it is in memory */
-static int segment_check_load(void *ctx, void *carbon)
+/* The CODE resource of _LoadSeg (classic_launch.c, seg_load_copy): the segment loader reads it through the same vector. The resource is
+   looked up with ResLoad off in the application's file, which gives the zone handle with no block, and the routine in the vector (or the
+   default routine) loads it. 1 with the bytes of the resource, 0 when no routine is in the vector or the resource is not there (the loader
+   reads it as it does without one). */
+static int segment_code_hook(void *ctx, int16_t id, const uint8_t **data, uint32_t *size)
 {
 	struct run *r = ctx;
-	uint32_t handle = cg_guest(&r->l->env, carbon);
+	struct classic_launch *l = r->l;
+	const struct classic_carbon *c = &l->carbon.carbon;
+	struct tstate *t = r->serving != NULL ? r->serving : &r->main;
+	uint32_t hook = resource_hook_routine(r), handle;
+	uint8_t program_load;
+	int16_t current;
+	void *zone_handle;
 
-	check_load(r, r->serving != NULL ? r->serving : &r->main, resource_hook_routine(r), handle);
-	return master_of(r, handle) != 0;
+	if (hook == 0 || l->mem.zone == NULL || t != &r->main)
+		return 0;
+	program_load = classic_LMGetResLoad(&l->lm);
+	classic_LMSetResLoad(&l->lm, 0);
+	classic_mirror_before(&l->mirror);
+	current = c->cur_res_file(c->ctx);
+	if (current != l->carbon.app_ref)
+		c->use_res_file(c->ctx, l->carbon.app_ref);
+	zone_handle = classic24_Get1Resource((int32_t)CLASSIC_RES_CODE, id);
+	if (current != l->carbon.app_ref)
+		c->use_res_file(c->ctx, current);
+	classic_mirror_after(&l->mirror);
+	classic_LMSetResLoad(&l->lm, program_load);
+	if (zone_handle == NULL)
+		return 0;
+	handle = cg_guest(&l->env, zone_handle);
+	check_load(r, t, hook, handle);
+	if (master_of(r, handle) == 0)
+		return 0;
+	*data = cg_host(&l->env, master_of(r, handle));
+	*size = (uint32_t)classic_zone_handle_size(l->mem.zone, handle);
+	return 1;
 }
 
 /* The Resource Manager's calls that hand out a handle while the program has patched $A0FC. A look-up goes with ResLoad off, which gives the
@@ -1594,10 +1624,8 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	l->env.call_ctx = &r;
 	l->env.host_leave = host_leave;
 	l->env.host_enter = host_enter;
-	if (l->mem.zone == NULL) {
-		l->carbon.check_load = segment_check_load;
-		l->carbon.check_ctx = &r;
-	}
+	l->code_hook = segment_code_hook;
+	l->code_hook_ctx = &r;
 	engine_lock(&r);
 	if (l->kind == CLASSIC_KIND_CFM68K) {
 		status = run_cfm_app(&r);
@@ -1620,8 +1648,8 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	l->env.call_ctx = NULL;
 	l->env.host_leave = NULL;
 	l->env.host_enter = NULL;
-	l->carbon.check_load = NULL;
-	l->carbon.check_ctx = NULL;
+	l->code_hook = NULL;
+	l->code_hook_ctx = NULL;
 	free(r.cl.fork);
 	classic_gestalt_reset();  /* its selector functions hold &r, which ends here */
 	m68k_destroy(r.ctx);

@@ -8,7 +8,7 @@
 # with ReallocateHandle; it also chains to the default routine. check_result.py checks the result record.
 #
 #   run.sh <scratch directory> [model]     model is DARLING_M68K_MODEL: 68000, 68010, 68020, 68030 (default), 68040
-#   SIZE_FLAGS      the SIZE flags in hex: 0080 (default, 32-bit addressing) or 4000 (24-bit addressing; the packed segment is not called)
+#   SIZE_FLAGS      the SIZE flags in hex: 0080 (default, 32-bit addressing) or 4000 (24-bit addressing)
 #   M68K_TC_PREFIX  the m68k-elf binutils (default $HOME/opt/m68k-toolchain)
 # Prints PASS (exit 0) or FAIL.
 set -e
@@ -24,4 +24,4 @@ set +e
 DARLING_M68K_MODEL=$MODEL timeout 180 darling shell "$LAUNCH" "/Volumes/SystemRoot$WORK/rsrchook1" > "$WORK/run.log" 2>&1
 rc=$?
 set -e
-python3 -B -I "$HERE/check_result.py" "$WORK/RSRCHOOK1.result" $rc "$WORK/run.log" "$WORK/rsrchook1.rsrc" "${SIZE_FLAGS:-0080}"
+python3 -B -I "$HERE/check_result.py" "$WORK/RSRCHOOK1.result" $rc "$WORK/run.log" "$WORK/rsrchook1.rsrc"

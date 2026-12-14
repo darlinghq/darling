@@ -45,6 +45,10 @@ struct classic_launch {
 	int16_t opened_res_ref;
 	const char *res_path;                   /* the application's path and file as classic_launch_prepare got them, which the caller keeps: where its resource fork is read from (cfm_resfork_read) */
 	const struct cfm_file *res_file;
+	/* Set by the run loop: the CODE resource that _LoadSeg gets comes through the routine in the Resource Manager's check-load vector, if the program has
+	   patched one (classic_run.c, segment_code_hook): 1 with the bytes of the resource (valid until the next trap), 0 to read it as usual. */
+	int (*code_hook)(void *ctx, int16_t id, const uint8_t **data, uint32_t *size);
+	void *code_hook_ctx;
 	struct classic_carbon_host carbon;
 	struct classic_image img;
 	struct classic_segloader seg;

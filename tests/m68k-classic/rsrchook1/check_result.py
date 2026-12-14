@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Lubos Dolezel
-"""Checks the result record of the rsrchook1 fixture: usage check_result.py RESULT EXIT_STATUS RUN_LOG RSRC SIZE_FLAGS. RSRC is the resource file of the
-fixture (the first long of its header is what the map's first long must be) and SIZE_FLAGS is the SIZE flags in hex (4000: 24-bit addressing, no
-segment). Prints PASS or FAIL lines and exits 0 or 1."""
+"""Checks the result record of the rsrchook1 fixture: usage check_result.py RESULT EXIT_STATUS RUN_LOG RSRC. RSRC is the resource file of the fixture (the first
+long of its header is what the map's first long must be). Prints PASS or FAIL lines and exits 0 or 1."""
 import struct
 import sys
 
-path, rc, log, rsrc, flags = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5]
+path, rc, log, rsrc = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
 bad = []
 if rc != 0:
     bad.append("the launcher exited with status %d (ExitToShell must end the process with 0)" % rc)
@@ -51,12 +50,10 @@ else:
         bad.append("the routine ran %d times for LoadResource of an empty handle, not 1" % load_calls)
     if load_b != 0x44:
         bad.append("LoadResource through the default routine left the resource starting with 0x%02x, not 0x44" % load_b)
-    if flags != "4000" and seg != 0x53454732:
+    if seg != 0x53454732:
         bad.append("the routine of the segment that the _LoadSeg got through the vector gave 0x%08x, not 'SEG2'" % seg)
-    expected_calls = 5 if flags != "4000" else 4
-    if calls != expected_calls:
-        bad.append("the routine in the vector ran %d times, not %d (four resources and the segment; the look-up with ResLoad off does not count)" % (
-            calls, expected_calls))
+    if calls != 5:
+        bad.append("the routine in the vector ran %d times, not 5 (four resources and the segment; the look-up with ResLoad off does not count)" % calls)
 if bad:
     print("FAIL: rsrchook1")
     for b in bad:
