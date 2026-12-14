@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 Lubos Dolezel */
 
 #include <dlfcn.h>
+#include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <sys/types.h>
@@ -14,30 +15,42 @@ int main(void)
                        RTLD_LOCAL | RTLD_LAZY);
     bool (*set_responsible)(pid_t, pid_t) =
         tcc ? dlsym(tcc, "TCCAccessSetPidResponsibleForPid") : NULL;
-    if (!set_responsible)
+    int (*get_responsible)(pid_t, pid_t *) =
+        dlsym(RTLD_DEFAULT, "__darling_get_process_responsibility");
+    if (!set_responsible || !get_responsible)
         return 2;
 
-    int alive[2];
-    if (pipe(alive) != 0)
+    int release_child[2];
+    int child_ready[2];
+    if (pipe(release_child) != 0 || pipe(child_ready) != 0)
         return 2;
     pid_t child = fork();
     if (child == 0) {
-        close(alive[1]);
-        char byte;
-        (void) read(alive[0], &byte, 1);
+        close(release_child[1]);
+        close(child_ready[0]);
+        char byte = 0;
+        if (write(child_ready[1], &byte, 1) != 1)
+            _exit(2);
+        (void) read(release_child[0], &byte, 1);
         _exit(0);
     }
 
-    close(alive[0]);
-    if (child < 0) {
-        close(alive[1]);
+    close(release_child[0]);
+    close(child_ready[1]);
+    if (child < 0)
         return 2;
-    }
 
-    bool denied = !set_responsible(child, getpid());
-    close(alive[1]);
+    char byte;
+    pid_t responsible = 0;
+    bool passed = read(child_ready[0], &byte, 1) == 1 &&
+                  get_responsible(child, &responsible) == 0 && responsible == child &&
+                  !set_responsible(child, getpid()) &&
+                  get_responsible(child, &responsible) == 0 && responsible == child &&
+                  get_responsible(0, &responsible) == EINVAL;
+    close(child_ready[0]);
+    close(release_child[1]);
     waitpid(child, NULL, 0);
-    puts(denied ? "PASS: unentitled parent cannot set responsibility" :
-                  "FAIL: unentitled parent gained process responsibility");
-    return denied ? 0 : 1;
+    puts(passed ? "PASS: untrusted caller cannot change the child's responsibility" :
+                  "FAIL: process responsibility checks did not match expectations");
+    return passed ? 0 : 1;
 }
