@@ -15,8 +15,8 @@ struct service {
 	void *(*self)(void);
 };
 
-struct thr { u64 key; void *host; };
-enum { SLOTS = 256 };
+enum { SLOTS = 256, KEYS = 64, DTOR_ROUNDS = 4 };
+struct thr { u64 key; void *host; const void *vals[KEYS]; };
 static struct thr table[SLOTS]; // key 0 marks a free slot
 static volatile int table_lock;  // short critical sections that never block
 static struct service *svc;
@@ -44,7 +44,7 @@ static void register_self(void)
 	u64 k = self_key();
 	tlock();
 	for (int i = 0; i < SLOTS; i++)
-		if (!table[i].key) { table[i].key = k; table[i].host = svc->self(); tunlock(); return; }
+		if (!table[i].key) { table[i].key = k; table[i].host = svc->self(); for (int v = 0; v < KEYS; v++) table[i].vals[v] = 0; tunlock(); return; }
 	tunlock();
 	die("libSystem: too many live threads\n");
 }
@@ -82,8 +82,63 @@ int libsystem_thread_live(void)
 	return n;
 }
 
-// What every thread runs last, whether its function returned or called pthread_exit.
-static void thread_cleanup(void) { unregister_self(); }
+static struct thr *self_thr(void)
+{
+	u64 k = self_key();
+	for (int i = 0; i < SLOTS; i++)
+		if (__atomic_load_n(&table[i].key, __ATOMIC_RELAXED) == k) return &table[i];
+	return 0;
+}
+
+// Thread-specific keys: 64 per process, each with an optional destructor that runs at thread exit.
+static void (*key_dtor[KEYS])(void *);
+static char key_used[KEYS];
+static volatile int key_lock;
+
+int libsystem_key_create(unsigned long *key, void (*dtor)(void *))
+{
+	while (__atomic_exchange_n(&key_lock, 1, __ATOMIC_ACQUIRE)) {}
+	for (int i = 0; i < KEYS; i++)
+		if (!key_used[i]) { key_used[i] = 1; key_dtor[i] = dtor; *key = (unsigned long)i; __atomic_store_n(&key_lock, 0, __ATOMIC_RELEASE); return 0; }
+	__atomic_store_n(&key_lock, 0, __ATOMIC_RELEASE);
+	return 35; // EAGAIN
+}
+int libsystem_key_delete(unsigned long key)
+{
+	if (key >= KEYS || !key_used[key]) return 22;
+	key_used[key] = 0; key_dtor[key] = 0;
+	return 0;
+}
+int libsystem_key_set(unsigned long key, const void *v)
+{
+	struct thr *t = self_thr();
+	if (key >= KEYS || !key_used[key] || !t) return 22;
+	t->vals[key] = v;
+	return 0;
+}
+void *libsystem_key_get(unsigned long key)
+{
+	struct thr *t = self_thr();
+	return key < KEYS && key_used[key] && t ? (void *)t->vals[key] : 0;
+}
+
+// What every thread runs last, whether its function returned or called pthread_exit: key destructors, then the table entry.
+static void thread_cleanup(void)
+{
+	struct thr *t = self_thr();
+	for (int round = 0; round < DTOR_ROUNDS; round++) {
+		int ran = 0;
+		for (int i = 0; i < KEYS; i++) {
+			const void *v = t->vals[i];
+			if (!v || !key_used[i] || !key_dtor[i]) continue;
+			t->vals[i] = 0;
+			key_dtor[i]((void *)v);
+			ran = 1;
+		}
+		if (!ran) break;
+	}
+	unregister_self();
+}
 
 // The first code of every new thread, called by the launcher's start routine.
 void *libsystem_thread_entry(void *fn, void *arg)

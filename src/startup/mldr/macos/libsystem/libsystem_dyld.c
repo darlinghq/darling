@@ -138,19 +138,9 @@ static char *dlerror_buffer(size_t need)
 }
 static _Bool dlerror_has_buffer(void) { return dlerr_buf != 0; }
 
-enum { KEYS = 64 };
-static const void *key_value[KEYS];
-static unsigned keys_used;
-static int key_create(unsigned long *key, void (*destructor)(void *))
-{
-	(void)destructor; // single thread: no thread exit to run it at
-	if (keys_used == KEYS) return 35; // EAGAIN
-	*key = keys_used++;
-	return 0;
-}
-static int key_set(unsigned long key, const void *v) { if (key >= keys_used) return 22; key_value[key] = v; return 0; }
-static void *key_get(unsigned long key) { return key < keys_used ? (void *)key_value[key] : 0; }
-
+extern int pthread_key_create(unsigned long *, void (*)(void *));
+extern int pthread_setspecific(unsigned long, const void *);
+extern void *pthread_getspecific(unsigned long);
 static int vm_alloc(unsigned task, unsigned long *addr, unsigned long size, int flags)
 {
 	register long x0 __asm__("x0") = task, x1 __asm__("x1") = (long)addr, x2 __asm__("x2") = (long)size, x3 __asm__("x3") = flags;
@@ -198,10 +188,10 @@ static void fill_helpers(void)
 	helpers.free = free;
 	helpers.cxa_atexit = __cxa_atexit;
 	helpers.cache_missing = helpers.cache_out_of_date = cache_noop;
-	helpers.key_create = key_create;
-	helpers.key_set = key_set;
+	helpers.key_create = pthread_key_create;
+	helpers.key_set = pthread_setspecific;
 	helpers.malloc_size = malloc_size;
-	helpers.key_get = key_get;
+	helpers.key_get = pthread_getspecific;
 	helpers.cxa_finalize = __cxa_finalize;
 	helpers.start_glue = (void *)exit;
 	helpers.has_dlerror_buf = dlerror_has_buffer;
@@ -232,13 +222,15 @@ extern void libsystem_thread_init(char **);
 CTOR static void libsystem_init(int argc, char **argv, char **envp, char **apple)
 {
 	void (*reg)(struct helpers *);
+#ifndef LS_UNIT_TEST
+	libsystem_thread_init(apple); // the helper keys need a registered main thread
+#endif
 	if (!_dyld_func_lookup("__dyld_fast_stub_entry", &libsystem_fast_stub_entry) || !libsystem_fast_stub_entry) die(70, "libSystem: no __dyld_fast_stub_entry\n");
 	if (!_dyld_func_lookup("__dyld_register_thread_helpers", (void **)&reg) || !reg) die(71, "libSystem: no __dyld_register_thread_helpers\n");
 	fill_helpers();
 	reg(&helpers);
 #ifndef LS_UNIT_TEST
 	libc_init(argc, argv, envp, apple);
-	libsystem_thread_init(apple);
 	libsystem_tlv_init(); // after libc_init: the add-image callbacks run now for the images already loaded
 #else
 	(void)argc; (void)argv; (void)envp; (void)apple;

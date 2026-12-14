@@ -29,5 +29,7 @@ exports:
                        _pthread_equal, _pthread_exit, _pthread_attr_init, _pthread_attr_destroy, _pthread_attr_setstacksize,
                        _pthread_attr_getstacksize, _pthread_attr_setdetachstate, _pthread_attr_getdetachstate, _pthread_mutexattr_init,
                        _pthread_mutexattr_destroy, _pthread_mutexattr_settype, _pthread_mutex_init, _pthread_mutex_destroy,
-                       _pthread_mutex_lock, _pthread_mutex_trylock, _pthread_mutex_unlock ]
+                       _pthread_mutex_lock, _pthread_mutex_trylock, _pthread_mutex_unlock, _pthread_cond_init, _pthread_cond_destroy,
+                       _pthread_cond_wait, _pthread_cond_signal, _pthread_cond_broadcast, _pthread_once, _pthread_key_create,
+                       _pthread_key_delete, _pthread_setspecific, _pthread_getspecific ]
 ...

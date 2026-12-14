@@ -70,4 +70,8 @@ mutate recursive_as_normal libsystem_pthread.c 's/if (m->type == T_RECURSIVE) { 
 mutate self_always_equal libsystem_pthread.c 's/^pthread_t pthread_self(void) { return libsystem_thread_host_self(); }/pthread_t pthread_self(void) { return (pthread_t)1; }/'
 mutate errorcheck_relock_allowed libsystem_pthread.c 's/if (m->type == T_ERRORCHECK) return EDEADLK;//'
 mutate unlock_any_thread libsystem_pthread.c 's/if (m->type != T_NORMAL \&\& __atomic_load_n(&m->owner, __ATOMIC_RELAXED) != libsystem_thread_key()) return EPERM;//'
+mutate signal_lost libsystem_pthread.c 's/libsystem_wake_word(&c->seq, [01]);//'
+mutate once_runs_twice libsystem_pthread.c 's/if (__atomic_compare_exchange_n(&o->state, &z, 1, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {/if (z == 0) {/'
+mutate key_dtor_skipped libsystem_thread.c 's/key_dtor\[i\]((void \*)v);//'
+mutate key_values_shared libsystem_thread.c 's/^\tt->vals\[key\] = v;/\ttable[0].vals[key] = v;/'
 echo "pthread PASS"
