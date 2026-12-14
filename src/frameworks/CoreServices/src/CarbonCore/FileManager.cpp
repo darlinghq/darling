@@ -2575,7 +2575,7 @@ OSErr FSClose(FSIORefNum refNum)
 }
 #endif
 
-#ifndef __LP64__
+// In the 64-bit CarbonCore as well, although the header of Apple hides it there
 #include <stdint.h>
 #include <CoreServices/FileManager.h>
 
@@ -2622,5 +2622,3 @@ OSErr FindFolder(
 
     return noErr;
 }
-
-#endif

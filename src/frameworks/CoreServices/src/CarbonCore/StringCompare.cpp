@@ -24,6 +24,21 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <string.h>
 #include <CarbonCore/Script.h>
 
+// In the 64-bit CarbonCore as well, although the header of Apple hides it there
+static short sign(long v)
+{
+	return v < 0 ? -1 : (v > 0 ? 1 : 0);
+}
+
+// QUIRK: the order of two scripts or two languages is the order of their codes (script 0 before script 1,
+// language 0 before language 11), -1 for first before second. Not documented. Evidence: black-box
+// observation on macOS 10.14.4 i386 (tier 2), vd-upstream/mac-probes/rl1202-script-probe.c.
+// Test: tests/src/text_utilities.c (text_utilities_quirk_script_order_is_code_order)
+extern "C" short ScriptOrder(ScriptCode script1, ScriptCode script2)
+{
+	return sign((long) script1 - (long) script2);
+}
+
 #if !__LP64__
 // The order of two different bytes that the earlier levels found equal (so they are two forms of one letter): the upper
 // case form first, and between two lower case forms (the i and the dotless i of Mac Roman, both with the upper case I) the
@@ -35,20 +50,6 @@ static short caseOrder(unsigned char x, unsigned char y)
 	if (xUpper != yUpper)
 		return xUpper ? -1 : 1;
 	return x < y ? -1 : 1;
-}
-
-static short sign(long v)
-{
-	return v < 0 ? -1 : (v > 0 ? 1 : 0);
-}
-
-// QUIRK: the order of two scripts or two languages is the order of their codes (script 0 before script 1,
-// language 0 before language 11), -1 for first before second. Not documented. Evidence: black-box
-// observation on macOS 10.14.4 i386 (tier 2), vd-upstream/mac-probes/rl1202-script-probe.c.
-// Test: tests/src/text_utilities.c (text_utilities_quirk_script_order_is_code_order)
-short ScriptOrder(ScriptCode script1, ScriptCode script2)
-{
-	return sign((long) script1 - (long) script2);
 }
 
 short LanguageOrder(LangCode language1, LangCode language2)

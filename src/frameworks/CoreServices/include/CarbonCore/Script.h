@@ -129,10 +129,11 @@ enum {
 
 #if !__LP64__
 short CharacterByteType(Ptr textBuf, short textOffset, ScriptCode script);
-short FontToScript(short fontNumber);
 short GetSysDirection(void);
-long GetScriptVariable(short script, short selector);
 #endif
+// In the 64-bit CarbonCore as well, although the header of Apple hides them there
+short FontToScript(short fontNumber);
+long GetScriptVariable(short script, short selector);
 
 #ifdef __cplusplus
 }
