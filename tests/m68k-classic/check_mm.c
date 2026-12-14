@@ -443,8 +443,8 @@ static void check_imports(void)
 	uint32_t upp, upp2;
 	enum classic_mm_status st;
 
-	CHECK("the table is the four of InterfaceLib, the 30 of AppearanceLib and the 6 of NavigationLib", CLASSIC_MM_IMPORT_COUNT == 40 && CLASSIC_MM_APPEARANCE_FIRST == 4
-		&& CLASSIC_MM_NAVIGATION_FIRST == 34 && CLASSIC_MM_NAVIGATION_COUNT == 6);
+	CHECK("the table is the four of InterfaceLib, the 30 of AppearanceLib and the 7 of NavigationLib", CLASSIC_MM_IMPORT_COUNT == 41 && CLASSIC_MM_APPEARANCE_FIRST == 4
+		&& CLASSIC_MM_NAVIGATION_FIRST == 34 && CLASSIC_MM_NAVIGATION_COUNT == 7);
 	CHECK("an Appearance import is found in AppearanceLib and nowhere else, and the others are not there",
 		classic_mm_import_find("AppearanceLib", "RegisterAppearanceClient") >= CLASSIC_MM_APPEARANCE_FIRST
 		&& classic_mm_import_find("AppearanceLib", "UnregisterAppearanceClient") >= CLASSIC_MM_APPEARANCE_FIRST
@@ -554,19 +554,19 @@ static void check_imports(void)
 
 	/* The Navigation Services calls (Programming With Navigation Services 1.1): the C frame, the parameters as longs, a callee that pops them, the result in D0 */
 	{
-		static const char *const names[] = { "NavDisposeReply", "NavGetDefaultDialogOptions", "NavLibraryVersion", "NavLoad", "NavPutFile", "NavUnload" };
+		static const char *const names[] = { "NavDisposeReply", "NavGetDefaultDialogOptions", "NavLibraryVersion", "NavLoad", "NavPutFile", "NavUnload", "NavChooseFolder" };
 		unsigned i;
 		int found = 1, wrong_library = 0;
 
-		for (i = 0; i < 6; i++) {
+		for (i = 0; i < 7; i++) {
 			int w = classic_mm_import_find("NavigationLib", names[i]);
 
 			found = found && w >= CLASSIC_MM_NAVIGATION_FIRST && w < CLASSIC_MM_IMPORT_COUNT && strcmp(classic_mm_import_name((enum classic_mm_import)w), names[i]) == 0
 				&& classic_mm_import_find_symbol(names[i]) == w;
 			wrong_library += classic_mm_import_find("AppearanceLib", names[i]) != -1 || classic_mm_import_find("InterfaceLib", names[i]) != -1;
 		}
-		CHECK("the 6 Navigation imports are found in NavigationLib, by name and by symbol, and under no other library", found && wrong_library == 0
-			&& classic_mm_import_has_library("NavigationLib") && classic_mm_import_find("NavigationLib", "NavServicesCanRun") == -1
+		CHECK("the 7 Navigation imports are found in NavigationLib, by name and by symbol, and under no other library", found && wrong_library == 0
+			&& classic_mm_import_has_library("NavigationLib")
 			&& classic_mm_import_find("NavigationLib", "RegisterAppearanceClient") == -1 && classic_mm_import_find("NavigationLib", "NewGestalt") == -1);
 	}
 	memset(&m, 0, sizeof m);
@@ -600,6 +600,9 @@ static void check_imports(void)
 	CHECK("NavPutFile's C frame: seven longs, first nearest the return address, 28 popped by the callee, the OSErr in D0",
 		classic_mm_import_args(mem_read, &m, (enum classic_mm_import)classic_mm_import_find("NavigationLib", "NavPutFile"), BASE, &c) == CLASSIC_MM_OK
 		&& c.a.count == 7 && c.a.args[0] == 0x1000 && c.a.args[6] == 0x1006 && c.a.pop == 28 && c.a.result_at == 0 && c.a.result_size == 2 && !c.a.pascal);
+	CHECK("NavChooseFolder takes six longs (24 popped by the callee), the program's user data last",
+		classic_mm_import_args(mem_read, &m, (enum classic_mm_import)classic_mm_import_find("NavigationLib", "NavChooseFolder"), BASE, &c) == CLASSIC_MM_OK
+			&& c.a.count == 6 && c.a.pop == 24 && c.a.args[5] == 0x1005);
 	m.length = 7;
 	CHECK("a Navigation frame cut off is refused", classic_mm_import_args(mem_read, &m, (enum classic_mm_import)classic_mm_import_find("NavigationLib", "NavDisposeReply"),
 		BASE, &c) == CLASSIC_MM_ERR_STACK);
@@ -665,11 +668,45 @@ static int16_t mock_dispose_reply(void *reply)
 	return 0;
 }
 
+/* Darling's NavChooseFolder: it notes each argument and sends the event routine Terminate, then asks the filter about an item, so that the routine of
+   each is logged with the longs it was given. */
+static struct { const void *location, *reply, *options; unsigned calls; } folder_seen;
+static struct { uint32_t proc, args[4]; } calls68k[4];
+static unsigned ncalls68k;
+
+static int16_t mock_choose_folder(const void *location, void *reply, const void *options, void *event, void *filter, void *ud)
+{
+	static uint8_t item[16], info[266], cb[256];
+
+	folder_seen.location = location, folder_seen.reply = reply, folder_seen.options = options;
+	folder_seen.calls++;
+	if (event != NULL)
+		((void (*)(uint32_t, void *, void *))(uintptr_t)event)(3, cb, ud);
+	if (filter != NULL)
+		((uint8_t (*)(void *, void *, void *, int16_t))(uintptr_t)filter)(item, info, ud, 7);
+	return -123;
+}
+
 void (*classic_glue_import(const char *name))(void)
 {
 	if (strcmp(name, "NavDisposeReply") == 0)   /* the reply's own storage is released when it is copied out */
 		return (void (*)(void))mock_dispose_reply;
+	if (strcmp(name, "NavChooseFolder") == 0)
+		return (void (*)(void))mock_choose_folder;
 	return strcmp(name, "NavPutFile") == 0 ? (void (*)(void))mock_put_file : NULL;
+}
+
+static const char *mock_call68k_log(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs, unsigned nbufs,
+	uint32_t *result)
+{
+	(void)ctx; (void)proc_info; (void)bufs; (void)nbufs;
+	if (ncalls68k < sizeof calls68k / sizeof calls68k[0]) {
+		calls68k[ncalls68k].proc = proc;
+		memcpy(calls68k[ncalls68k].args, args, sizeof calls68k[0].args);
+	}
+	ncalls68k++;
+	*result = 1;
+	return NULL;
 }
 
 static const char *mock_call68k(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs, unsigned nbufs,
@@ -699,6 +736,26 @@ static void check_navigation_put_file(void)
 	CHECK("the OSErr comes back whole", (int16_t)result == -128);
 }
 
+/* NavChooseFolder's six longs through the import table to Darling, each distinct: the two routines are both UPPs and the user data and the options are
+   both pointers, so a swap in the generated wrapper would pass every check of the frame. The event routine, then the filter, are called with the user data. */
+static void check_navigation_choose_folder(void)
+{
+	static uint8_t mem[0x1000];
+	struct classic_glue_env env = { .base = mem, .call68k = mock_call68k_log };
+	const uint32_t args[6] = { 0x100, 0x200, 0x300, 0x400, 0x600, 0x33333333u };
+	uint32_t result;
+
+	ncalls68k = 0;
+	result = classic_mm_navigation_call((enum classic_mm_import)classic_mm_import_find("NavigationLib", "NavChooseFolder"), &env, args);
+	CHECK("NavChooseFolder through the import table: the location reaches Darling in place, the reply and the options as Darling-sized copies",
+		folder_seen.calls == 1 && folder_seen.location == mem + 0x100 && folder_seen.reply != NULL && folder_seen.reply != mem + 0x200
+		&& folder_seen.options != NULL && folder_seen.options != mem + 0x300);
+	CHECK("its event routine is the fourth long and its filter the fifth: each is the one called, with the sixth, the user data",
+		ncalls68k == 2 && calls68k[0].proc == 0x400 && calls68k[0].args[0] == 3 && calls68k[0].args[2] == 0x33333333u
+		&& calls68k[1].proc == 0x600 && calls68k[1].args[2] == 0x33333333u && calls68k[1].args[3] == 7);
+	CHECK("the OSErr comes back whole", (int16_t)result == -123);
+}
+
 int main(void)
 {
 	check_parser();
@@ -707,6 +764,7 @@ int main(void)
 	check_shared_reader();
 	check_imports();
 	check_navigation_put_file();
+	check_navigation_choose_folder();
 	if (failures)
 		printf("%d of %d checks failed\n", failures, checks);
 	return failures != 0;

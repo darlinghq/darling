@@ -88,13 +88,15 @@ uint8_t classic_nav_NavServicesCanRun(const struct classic_glue_env *e)
 	return classic_glue_import_data("NavGetFile") != NULL;
 }
 
-/* NavEventUPP, pascal void (UInt32 selector, NavCBRecPtr parms, void *callBackUD): three longs (the API is C, GUESS C143; the callbacks print pascal) */
-enum { NAVEVENT_PROC_INFO = 3 << 6 | 3 << 8 | 3 << 10 };
+/* NavEventUPP, pascal void (UInt32 selector, NavCBRecPtr parms, void *callBackUD): three longs (the API is C, GUESS C143; the callbacks print pascal);
+   NavObjectFilterUPP, pascal Boolean (AEDesc *item, void *info, void *callBackUD, UInt32 filterMode): a 1-byte result and four longs */
+enum { NAVEVENT_PROC_INFO = 3 << 6 | 3 << 8 | 3 << 10, NAVFILTER_PROC_INFO = 1 << 4 | 3 << 6 | 3 << 8 | 3 << 10 | 3 << 12 };
 
-/* What one NavPutFile call hands Darling as callBackUD: its own event routine and the program's user data, on the wrapper's stack, so that a nested
-   call or a program that calls NavPutFile from its event routine has a context of its own and no pool slot is ever reused under a live call. */
+/* What one Nav call hands Darling as callBackUD: its own routines for the program's event and filter routines and the program's user data, on the
+   wrapper's stack, so that a nested call, or a program that calls Navigation Services from its event routine, has a context of its own and no pool slot is
+   shared (a thunk of classic_callback.c's pool could be bound over by a ninth routine while a dialog is up). */
 struct nav_call {
-	struct classic_cb_slot event;
+	struct classic_cb_slot event, filter;
 	uint32_t user_data;
 };
 
@@ -126,20 +128,83 @@ static void nav_event(uint32_t message, void *parms, void *ud)
 	classic_cb_invoke(&c->event, NAVEVENT_PROC_INFO, args, NULL, 0);
 }
 
-int16_t classic_nav_NavPutFile(const struct classic_glue_env *e, uint32_t location, uint32_t reply, uint32_t options, uint32_t event, uint32_t type,
-	uint32_t creator, uint32_t user_data)
+void classic_nav_info_out(uint8_t *guest, const uint8_t *darling)
 {
-	uint8_t *r = cg_ptr(e, reply), darling_reply[NAVREPLY_SIZE] = { 0 }, darling_options[NAVOPT_SIZE];
-	const uint8_t *o = cg_ptr(e, options);
-	struct nav_call call = { .event = { .proc = event, .env = *e }, .user_data = user_data };
+	memset(guest, 0, NAVINFO_GUEST_SIZE);
+	memcpy(guest, darling, NAVINFO_HEAD);
+	if (darling[NAVINFO_ISFOLDER] == 0) {
+		memcpy(guest + NAVINFO_HEAD, darling + NAVINFO_HEAD, NAVINFO_FILE_END - NAVINFO_HEAD);
+		return;
+	}
+	guest[NAVINFO_GUEST_READABLE] = darling[NAVINFO_READABLE];
+	guest[NAVINFO_GUEST_WRITEABLE] = darling[NAVINFO_WRITEABLE];
+	memcpy(guest + NAVINFO_GUEST_COUNT, darling + NAVINFO_COUNT, 4);
+	memcpy(guest + NAVINFO_GUEST_DINFO, darling + NAVINFO_DINFO, NAVINFO_FINDER_INFO);
+	memcpy(guest + NAVINFO_GUEST_DXINFO, darling + NAVINFO_DXINFO, NAVINFO_FINDER_INFO);
+	memcpy(guest + NAVINFO_GUEST_FTYPE, darling + NAVINFO_FTYPE, 4);
+	memcpy(guest + NAVINFO_GUEST_FCREATOR, darling + NAVINFO_FCREATOR, 4);
+}
+
+/* Darling's NavObjectFilterProcPtr (the item AEDesc and info are Darling's, native memory the 68k routine reads by address): asks the program's routine.
+   The filter is hot, so nothing is allocated. */
+static uint8_t nav_filter(void *item, void *info, void *ud, int16_t mode)
+{
+	const struct nav_call *c = ud;
+	uint8_t guest_info[NAVINFO_GUEST_SIZE];
+	uint32_t args[4];
+
+	classic_nav_info_out(guest_info, info);
+	args[0] = cg_guest(&c->filter.env, item);
+	args[1] = cg_guest(&c->filter.env, guest_info);
+	args[2] = c->user_data;
+	args[3] = (uint16_t)mode;   /* NavFilterModes is a long in the 68k header; Darling's is an SInt16 */
+	return (uint8_t)classic_cb_invoke(&c->filter, NAVFILTER_PROC_INFO, args, NULL, 0);
+}
+
+/* What the dialogs share: the 68k options in, Darling's own reply scratch, the context. `run` calls Darling's routine with the converted arguments. */
+struct nav_args {
+	const struct classic_glue_env *e;
+	uint32_t location, reply, options, event, filter, user_data;
+	int put;                 /* NavPutFile: fileType and fileCreator follow in `type`, `creator` */
+	uint32_t type, creator;
+};
+
+static int16_t nav_dialog(const struct nav_args *a)
+{
+	const struct classic_glue_env *e = a->e;
+	uint8_t *r = cg_ptr(e, a->reply), darling_reply[NAVREPLY_SIZE] = { 0 }, darling_options[NAVOPT_SIZE];
+	const uint8_t *o = cg_ptr(e, a->options);
+	struct nav_call call = { .event = { .proc = a->event, .env = *e }, .filter = { .proc = a->filter, .env = *e }, .user_data = a->user_data };
+	void *event = a->event != 0 ? (void *)(uintptr_t)nav_event : NULL, *filter = a->filter != 0 ? (void *)(uintptr_t)nav_filter : NULL;
+	const void *location = cg_ptr(e, a->location), *opts = o != NULL ? (void *)darling_options : NULL;
 	int16_t err;
 
 	if (r == NULL)
 		return PARAM_ERR;
 	if (o != NULL)
 		classic_nav_options_in(darling_options, o);
-	err = NavPutFile(cg_ptr(e, location), darling_reply, o != NULL ? darling_options : NULL, event != 0 ? (void *)(uintptr_t)nav_event : NULL, type,
-		creator, &call);
+	if (a->put)
+		err = NavPutFile(location, darling_reply, opts, event, a->type, a->creator, &call);
+	else
+		err = NavChooseFolder(location, darling_reply, opts, event, filter, &call);
 	classic_nav_reply_out(r, darling_reply);
 	return err;
+}
+
+int16_t classic_nav_NavPutFile(const struct classic_glue_env *e, uint32_t location, uint32_t reply, uint32_t options, uint32_t event, uint32_t type,
+	uint32_t creator, uint32_t user_data)
+{
+	const struct nav_args a = { .e = e, .location = location, .reply = reply, .options = options, .event = event, .user_data = user_data,
+		.put = 1, .type = type, .creator = creator };
+
+	return nav_dialog(&a);
+}
+
+int16_t classic_nav_NavChooseFolder(const struct classic_glue_env *e, uint32_t location, uint32_t reply, uint32_t options, uint32_t event, uint32_t filter,
+	uint32_t user_data)
+{
+	const struct nav_args a = { .e = e, .location = location, .reply = reply, .options = options, .event = event, .filter = filter,
+		.user_data = user_data };
+
+	return nav_dialog(&a);
 }

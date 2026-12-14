@@ -1037,6 +1037,24 @@ class GenTest(unittest.TestCase):
         self.assertIn('"-Wsign-conversion"', check)
         self.assertIn("BlockMove(arg0, arg1, arg2);", check)                      # fn=: the check calls what the glue calls
 
+    def test_nav_info_offsets_of_the_68k_record_are_the_ones_classic_nav_h_says(self):
+        """The 68k side of NavFileOrFolderInfo (Multiversal, 2-byte packing) against the NAVINFO_GUEST_* constants of classic_nav.h; the Darling side is
+        asserted by the ppc check (classic_nav_check.c)."""
+        ty = layout.Types(gen.load(DEFS)[0])
+        kind, body = ty.records["NavFileOrFolderInfo"]
+        top = {m["name"]: off for m, _, _, off in ty.places(kind, body, False)}
+        union = [m for m in body["members"] if m["name"] == "fileAndFolder"][0]["union"]
+        folder = [m for m in union if m["name"] == "folderInfo"][0]["struct"]
+        got = {m["name"]: top["fileAndFolder"] + off for m, _, _, off in ty.places("struct", {"members": folder}, False)}
+        with open(os.path.join(self.CLASSIC, "classic_nav.h")) as f:
+            consts = {k: int(v) for k, v in re.findall(r"\b(NAVINFO_\w+) = (\d+)", f.read())}
+        self.assertEqual(ty.size("NavFileOrFolderInfo"), consts["NAVINFO_GUEST_SIZE"])
+        for member, name in (("readable", "READABLE"), ("writeable", "WRITEABLE"), ("numberOfFiles", "COUNT"), ("finderDInfo", "DINFO"),
+                             ("finderDXInfo", "DXINFO"), ("folderType", "FTYPE"), ("folderCreator", "FCREATOR")):
+            self.assertEqual(got[member], consts["NAVINFO_GUEST_" + name], member)
+        self.assertEqual(ty.size("DInfo"), consts["NAVINFO_FINDER_INFO"])
+        self.assertEqual(ty.size("DXInfo"), consts["NAVINFO_FINDER_INFO"])
+
     def test_ctype_and_pointer_fields(self):
         ty = layout.Types(gen.load(DEFS)[0])
         self.assertEqual([ty.ctype(t) for t in ("INTEGER", "Boolean", "Byte", "SignedByte", "Point", "Handle", "OSType", "ULONGINT")],

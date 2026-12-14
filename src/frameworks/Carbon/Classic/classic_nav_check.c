@@ -26,3 +26,15 @@ _Static_assert(__builtin_offsetof(NavCBRec, context) == NAVCB_CONTEXT, "NavCBRec
 _Static_assert(kNavCBUserAction == NAVCB_USER_ACTION && kNavCBCancel == NAVCB_CANCEL && kNavCBAccept == NAVCB_ACCEPT, "the event messages");
 _Static_assert(kNavUserActionCancel == NAVUSER_CANCEL && kNavUserActionOpen == NAVUSER_OPEN && kNavUserActionSaveAs == NAVUSER_SAVEAS
 	&& kNavUserActionChoose == NAVUSER_CHOOSE, "the user actions");
+_Static_assert(sizeof(NavFileOrFolderInfo) == NAVINFO_SIZE, "NavFileOrFolderInfo is not the size classic_nav.h says");
+_Static_assert(__builtin_offsetof(NavFileOrFolderInfo, isFolder) == NAVINFO_ISFOLDER, "NavFileOrFolderInfo.isFolder");
+_Static_assert(__builtin_offsetof(NavFileOrFolderInfo, fileAndFolder.fileInfo.finderXInfo) + sizeof(FXInfo) == NAVINFO_FILE_END,
+	"the file half of NavFileOrFolderInfo ends where classic_nav.h says");
+_Static_assert(__builtin_offsetof(NavFileOrFolderInfo, fileAndFolder.folderInfo.readable) == NAVINFO_READABLE, "folderInfo.readable");
+_Static_assert(__builtin_offsetof(NavFileOrFolderInfo, fileAndFolder.folderInfo.writeable) == NAVINFO_WRITEABLE, "folderInfo.writeable");
+_Static_assert(__builtin_offsetof(NavFileOrFolderInfo, fileAndFolder.folderInfo.numberOfFiles) == NAVINFO_COUNT, "folderInfo.numberOfFiles");
+_Static_assert(__builtin_offsetof(NavFileOrFolderInfo, fileAndFolder.folderInfo.finderDInfo) == NAVINFO_DINFO, "folderInfo.finderDInfo");
+_Static_assert(__builtin_offsetof(NavFileOrFolderInfo, fileAndFolder.folderInfo.finderDXInfo) == NAVINFO_DXINFO, "folderInfo.finderDXInfo");
+_Static_assert(__builtin_offsetof(NavFileOrFolderInfo, fileAndFolder.folderInfo.folderType) == NAVINFO_FTYPE, "folderInfo.folderType");
+_Static_assert(__builtin_offsetof(NavFileOrFolderInfo, fileAndFolder.folderInfo.folderCreator) == NAVINFO_FCREATOR, "folderInfo.folderCreator");
+_Static_assert(sizeof(DInfo) == NAVINFO_FINDER_INFO && sizeof(DXInfo) == NAVINFO_FINDER_INFO, "DInfo and DXInfo are 16 bytes");

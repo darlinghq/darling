@@ -74,14 +74,73 @@ static int16_t mock_put_file(const void *location, void *reply, const void *opti
 	return script.result;
 }
 
+static int16_t mock_choose_folder(const void *, void *, const void *, void *, void *, void *);
+
 void (*classic_glue_import(const char *name))(void)
 {
 	if (!strcmp(name, "NavDisposeReply"))
 		return (void (*)(void))mock_dispose;
+	if (!strcmp(name, "NavChooseFolder"))
+		return (void (*)(void))mock_choose_folder;
 	if (!strcmp(name, "NavPutFile"))
 		return (void (*)(void))mock_put_file;
 	if (!strcmp(name, "NavDialogGetUserAction"))
 		return (void (*)(void))mock_user_action;
+	return NULL;
+}
+
+
+/* Darling's NavChooseFolder: it runs the object filter it was given 1000 times on a Darling-layout NavFileOrFolderInfo (a folder or a file) and notes
+   what else it was given. The addresses are native stack addresses, which the 68k side of the mock reads back through fenv. */
+static struct classic_glue_env fenv;
+static struct {
+	const void *loc, *filter, *event;
+	unsigned results, bad_results, calls, good, bad;
+	uint8_t darling_info[NAVINFO_SIZE], expected[NAVINFO_GUEST_SIZE];
+	const void *item;
+	uint32_t ud;
+} chooser;
+
+typedef uint8_t (*filter_fn)(void *, void *, void *, int16_t);
+
+static void run_filter(void *filter, void *ud)
+{
+	uint8_t item[8] = { 0 };
+	unsigned i;
+
+	chooser.item = item;
+	for (i = 0; filter != NULL && i < 1000; i++) {
+		uint8_t got = ((filter_fn)(uintptr_t)filter)(item, chooser.darling_info, ud, 3);
+
+		chooser.results++;
+		chooser.bad_results += got != (i & 1);
+	}
+}
+
+static int16_t mock_choose_folder(const void *loc, void *reply, const void *opts, void *event, void *filter, void *ud)
+{
+	(void)reply; (void)opts;
+	chooser.loc = loc, chooser.filter = filter, chooser.event = event;
+	run_filter(filter, ud);
+	return 0;
+}
+
+static void reset_counts(void)
+{
+	chooser.results = chooser.bad_results = chooser.calls = chooser.good = chooser.bad = 0;
+}
+
+static const char *chooser_call68k(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs, unsigned nbufs,
+	uint32_t *result)
+{
+	(void)ctx; (void)bufs; (void)nbufs;
+	chooser.calls++;
+	if (proc == 0x7000 && proc_info == 0x3FD0u && args[0] == cg_guest(&fenv, chooser.item) && args[2] == chooser.ud && args[3] == 3
+		&& memcmp(cg_host(&fenv, args[1]), chooser.expected, NAVINFO_GUEST_SIZE) == 0)
+		chooser.good++;
+	else
+		chooser.bad++;
+	*result = chooser.calls & 1 ? 0 : 1;   /* the first answer is false: i & 1 for the call number i */
 	return NULL;
 }
 
@@ -129,6 +188,72 @@ static int canaries(const uint8_t *record, unsigned size)
 		if (record[size + i] != 0xEE)
 			return 0;
 	return 1;
+}
+
+
+/* NavChooseFolder and the object filter (GUESS C145) */
+static void check_choosers(void)
+{
+	uint8_t reply[NAVREPLY_GUEST_SIZE + 16], file_info[NAVINFO_GUEST_SIZE], anchor;
+	unsigned i;
+	uint32_t user_data = 0xCAFE0001u;
+	uint8_t where[8];
+
+	fenv.base = (uint8_t *)((uintptr_t)&anchor & ~(uintptr_t)0xFFFFFFFFu);
+	fenv.call68k = chooser_call68k;
+	memset(reply, 0xEE, sizeof reply);
+
+	/* a folder, built as Darling's header lays it out */
+	memset(chooser.darling_info, 0, sizeof chooser.darling_info);
+	memcpy(chooser.darling_info, (uint8_t[]){ 0, 1, 1, 1, 0xA1, 0xA2, 0xA3, 0xA4, 0xB1, 0xB2, 0xB3, 0xB4 }, NAVINFO_HEAD);   /* version, isFolder, visible, dates */
+	chooser.darling_info[12] = 1;                       /* shared: not carried over */
+	chooser.darling_info[NAVINFO_READABLE] = 1;
+	chooser.darling_info[NAVINFO_WRITEABLE] = 0;
+	chooser.darling_info[15] = 0xEE;                    /* Darling's spare */
+	classic_put32(chooser.darling_info + NAVINFO_COUNT, 7);
+	for (i = 0; i < NAVINFO_FINDER_INFO; i++) {
+		chooser.darling_info[NAVINFO_DINFO + i] = (uint8_t)(0x30 + i);
+		chooser.darling_info[NAVINFO_DXINFO + i] = (uint8_t)(0x50 + i);
+	}
+	classic_put32(chooser.darling_info + NAVINFO_FTYPE, 0x666C6472u);
+	classic_put32(chooser.darling_info + NAVINFO_FCREATOR, 0x63726561u);
+	memset(chooser.darling_info + 60, 0x99, 20);        /* inside reserved3 */
+	/* what the 68k routine must see: the head, then the five Booleans of its record, the spare, and each field two bytes further up */
+	memset(chooser.expected, 0, sizeof chooser.expected);
+	memcpy(chooser.expected, chooser.darling_info, NAVINFO_HEAD);
+	chooser.expected[NAVINFO_GUEST_READABLE] = 1;
+	classic_put32(chooser.expected + NAVINFO_GUEST_COUNT, 7);
+	memcpy(chooser.expected + NAVINFO_GUEST_DINFO, chooser.darling_info + NAVINFO_DINFO, NAVINFO_FINDER_INFO);
+	memcpy(chooser.expected + NAVINFO_GUEST_DXINFO, chooser.darling_info + NAVINFO_DXINFO, NAVINFO_FINDER_INFO);
+	classic_put32(chooser.expected + NAVINFO_GUEST_FTYPE, 0x666C6472u);
+	classic_put32(chooser.expected + NAVINFO_GUEST_FCREATOR, 0x63726561u);
+	CHECK("a NIL reply is paramErr for NavChooseFolder", classic_nav_NavChooseFolder(&fenv, 0, 0, 0, 0, 0, 0) == -50);
+	chooser.ud = user_data;
+	reset_counts();
+	CHECK("NavChooseFolder calls the program's filter through Darling's own routine, and the event routine stays NIL",
+		classic_nav_NavChooseFolder(&fenv, cg_guest(&fenv, where), cg_guest(&fenv, reply), 0, 0, 0x7000, user_data) == 0 && chooser.filter != NULL
+		&& chooser.event == NULL);
+	CHECK("NavChooseFolder: the location AEDesc reaches Darling in place", chooser.loc == where);
+	CHECK("the filter ran 1000 times: the 68k routine got a 268-byte folder info (Booleans built, fields two bytes up), the item, the user data and filterMode 3 as a long",
+		chooser.results == 1000 && chooser.calls == 1000 && chooser.good == 1000 && chooser.bad == 0);
+	CHECK("and its Boolean answers reached Darling", chooser.bad_results == 0);
+
+	/* a file: the head and the 44 bytes of the file half are as they were, nothing else is set */
+	memset(chooser.darling_info, 0, sizeof chooser.darling_info);
+	for (i = 0; i < NAVINFO_FILE_END; i++)
+		chooser.darling_info[i] = (uint8_t)(i + 1);
+	chooser.darling_info[NAVINFO_ISFOLDER] = 0;
+	chooser.darling_info[NAVINFO_FILE_END] = 0x77;      /* past the file half: not carried */
+	memset(file_info, 0, sizeof file_info);
+	memcpy(file_info, chooser.darling_info, NAVINFO_FILE_END);
+	classic_nav_info_out(chooser.expected, chooser.darling_info);
+	CHECK("a file's info is the head and the file half whole, and nothing else", memcmp(chooser.expected, file_info, NAVINFO_GUEST_SIZE) == 0);
+
+	reset_counts();
+	CHECK("a NIL filter stays NIL: Darling gets none and nothing is called", classic_nav_NavChooseFolder(&fenv, 0, cg_guest(&fenv, reply), 0, 0, 0, 0) == 0
+		&& chooser.filter == NULL && chooser.results == 0 && chooser.calls == 0);
+	CHECK("the 20 bytes of the reply were written and not a byte past them", memcmp(reply + NAVREPLY_GUEST_SIZE, (uint8_t[16]){ 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE,
+		0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE }, 16) == 0);
 }
 
 int main(void)
@@ -249,6 +374,7 @@ int main(void)
 	CHECK("the outermost routine gets its Cancel and Terminate last, after the eight inner ones", log_[nlog - 1].proc == LEVEL_PROC && log_[nlog - 1].args[0] == 3
 		&& log_[nlog - 2].proc == LEVEL_PROC && log_[nlog - 2].args[0] == 10);
 
+	check_choosers();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;
 }
