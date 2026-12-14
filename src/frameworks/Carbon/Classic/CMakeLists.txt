@@ -389,6 +389,13 @@ target_include_directories(test_classic_appearance101 PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_appearance101 PRIVATE classic_cfm68k_load classic_image)
 add_test(NAME classic_appearance101 COMMAND test_classic_appearance101)
 
+# The 10 imports of Navigation Services 1.0 against declarations written apart from the generator's input, the unserved names absent, and 'navg' undefined
+add_executable(test_classic_navigation10 ${CLASSIC_TESTS}/check_navigation10.c ${CLASSIC_TESTS}/glue_import_data.c)
+target_compile_options(test_classic_navigation10 PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_classic_navigation10 PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_navigation10 PRIVATE classic_cfm68k_load classic_image)
+add_test(NAME classic_navigation10 COMMAND test_classic_navigation10)
+
 # The Code Fragment Manager's API for 68k code (plan task C7) over the connection table of LaunchCFMApp, on a fake host and fake memory
 add_library(classic_cfm STATIC classic_cfm.c)
 target_include_directories(classic_cfm PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CLASSIC_CFM_DIR})
