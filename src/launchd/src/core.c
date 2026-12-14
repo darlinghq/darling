@@ -65,6 +65,7 @@
 #include <unistd.h>
 #include <signal.h>
 #include <errno.h>
+#include <limits.h>
 #include <libgen.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -11832,6 +11833,166 @@ xpc_process_add_services_directory(job_t j, xpc_object_t request, xpc_object_t *
 	return 0;
 }
 
+static int
+xpc_process_find_kickstart_job(job_t caller, struct ldcred *credentials, uint64_t domain,
+	uint64_t handle, const char *label, job_t *target)
+{
+	jobmgr_t manager = NULL;
+
+	switch (domain) {
+	case XPC_SERVICE_DOMAIN_SYSTEM:
+		if (handle != 0) {
+			return EINVAL;
+		}
+		manager = _s_xpc_system_domain;
+		*target = manager ? job_find(manager, label) : NULL;
+		if (!*target) {
+			*target = job_find(root_jobmgr, label);
+		}
+		if (*target && credentials->euid != 0 && credentials->euid != geteuid()) {
+			return EPERM;
+		}
+		break;
+	case XPC_SERVICE_DOMAIN_USER:
+		if (handle > UINT32_MAX) {
+			return EINVAL;
+		}
+		if (credentials->euid != 0 && credentials->euid != (uid_t)handle) {
+			return EPERM;
+		}
+		LIST_FOREACH(manager, &_s_xpc_user_domains, xpc_le) {
+			if (manager->req_euid == (uid_t)handle) {
+				break;
+			}
+		}
+		if (!manager && !pid1_magic && geteuid() == (uid_t)handle) {
+			manager = root_jobmgr;
+		}
+		*target = manager ? job_find(manager, label) : NULL;
+		break;
+	case XPC_SERVICE_DOMAIN_GUI:
+		if (handle > UINT32_MAX) {
+			return EINVAL;
+		}
+		if (credentials->euid != (uid_t)handle) {
+			return EPERM;
+		}
+		LIST_FOREACH(manager, &_s_xpc_session_domains, xpc_le) {
+			if (manager->req_asid == credentials->asid) {
+				break;
+			}
+		}
+		if (!manager) {
+			return XPC_SERVICE_KICKSTART_NO_DOMAIN;
+		}
+		*target = job_find(manager, label);
+		break;
+	case XPC_SERVICE_DOMAIN_PROCESS: {
+		if (handle == 0 || handle > INT_MAX) {
+			return EINVAL;
+		}
+		if (credentials->euid != 0 && handle != (uint64_t)credentials->pid) {
+			return EPERM;
+		}
+		job_t owner = handle == (uint64_t)credentials->pid ? caller :
+			jobmgr_find_by_pid_deep(root_jobmgr, (pid_t)handle, true);
+		if (owner) {
+			job_domain_setup(owner);
+			struct machservice *service = job_domain_lookup_service(owner, label);
+			*target = service ? service->job : NULL;
+		}
+		break;
+	}
+	case XPC_SERVICE_DOMAIN_CURRENT:
+		if (credentials->euid != 0 && credentials->euid != geteuid()) {
+			return EPERM;
+		}
+		*target = job_find(caller->mgr, label);
+		break;
+	default:
+		return EINVAL;
+	}
+
+	return *target ? 0 : XPC_SERVICE_KICKSTART_NO_SERVICE;
+}
+
+static int
+xpc_process_service_kickstart(job_t caller, xpc_object_t request, xpc_object_t *reply)
+{
+	if (!caller) {
+		return ESRCH;
+	}
+
+	const char *label = xpc_dictionary_get_string(request, XPC_PROCESS_ROUTINE_KEY_NAME);
+	if (!label || !*label || strnlen(label, sizeof(name_t)) == sizeof(name_t)) {
+		return EINVAL;
+	}
+
+	xpc_object_t domain = xpc_dictionary_get_value(request, XPC_PROCESS_ROUTINE_KEY_TYPE);
+	xpc_object_t handle = xpc_dictionary_get_value(request, XPC_PROCESS_ROUTINE_KEY_HANDLE);
+	xpc_object_t flags = xpc_dictionary_get_value(request, XPC_PROCESS_ROUTINE_KEY_FLAGS);
+	if (!domain || !handle || !flags || xpc_get_type(domain) != XPC_TYPE_UINT64 ||
+		xpc_get_type(handle) != XPC_TYPE_UINT64 || xpc_get_type(flags) != XPC_TYPE_UINT64) {
+		return EINVAL;
+	}
+
+	struct ldcred *credentials = runtime_get_caller_creds();
+#if HAVE_SANDBOX
+	if (sandbox_check(credentials->pid, "job-creation", SANDBOX_FILTER_NONE) > 0) {
+		return EPERM;
+	}
+#endif
+
+	job_t target = NULL;
+	int error = xpc_process_find_kickstart_job(caller, credentials, xpc_uint64_get_value(domain),
+		xpc_uint64_get_value(handle), label, &target);
+	if (error) {
+		return error;
+	}
+	if (target->anonymous || target->alias || target->removing || target->mgr->shutting_down) {
+		return EPERM;
+	}
+
+	bool suspended = xpc_uint64_get_value(flags) & XPC_SERVICE_KICKSTART_SUSPENDED;
+	bool replace = xpc_uint64_get_value(flags) & XPC_SERVICE_KICKSTART_REPLACE;
+	if (target->p && suspended && !replace) {
+		return EBUSY;
+	}
+
+	xpc_object_t response = xpc_dictionary_create_reply(request);
+	if (!response) {
+		return ENOMEM;
+	}
+
+	if (target->p && replace) {
+		if (kill2(target->p, SIGKILL) < 0) {
+			error = errno;
+		} else {
+			target->sent_sigkill = true;
+			target->sent_signal_time = runtime_get_opaque_time();
+			(void)job_assumes_zero_p(target, kevent_mod((uintptr_t)&target->exit_timeout, EVFILT_TIMER,
+				EV_ADD | EV_ONESHOT, NOTE_SECONDS, LAUNCHD_SIGKILL_TIMER, target));
+			target->stall_before_exec = suspended;
+			target->start_pending = true;
+			target->unthrottle = true;
+		}
+	} else if (!target->p) {
+		target->stall_before_exec = suspended;
+		target->unthrottle = true;
+		target = job_dispatch(target, true);
+		if (!target || !target->p) {
+			error = EIO;
+			if (target) {
+				target->stall_before_exec = false;
+			}
+		}
+	}
+
+	xpc_dictionary_set_uint64(response, XPC_PROCESS_ROUTINE_KEY_ERROR, error);
+	*reply = response;
+	return 0;
+}
+
 bool
 xpc_process_demux(mach_port_t p, xpc_object_t request, xpc_object_t *reply)
 {
@@ -11873,6 +12034,9 @@ xpc_process_demux(mach_port_t p, xpc_object_t request, xpc_object_t *reply)
 		break;
 	case XPC_PROCESS_ADD_SERVICES_DIRECTORY:
 		error = xpc_process_add_services_directory(j, request, reply);
+		break;
+	case XPC_PROCESS_SERVICE_KICKSTART:
+		error = xpc_process_service_kickstart(j, request, reply);
 		break;
 	default:
 		job_log(j, LOG_ERR, "Bogus process opcode.");
