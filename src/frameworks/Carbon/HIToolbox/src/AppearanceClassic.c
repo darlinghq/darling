@@ -67,6 +67,12 @@ static RGBColor toRGBColor(const CGFloat rgba[4], SInt16 depth, Boolean isColorD
 		CGFloat white = (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) >= 0.5 ? 1 : 0;
 		c[0] = c[1] = c[2] = white;
 	}
+	else
+	{
+		// QuickDraw colors are opaque: a translucent theme color shows as it does over a white window
+		for (int i = 0; i < 3; i++)
+			c[i] = c[i] * rgba[3] + (1 - rgba[3]);
+	}
 	RGBColor out;
 	out.red = (UInt16) (c[0] * 65535 + 0.5);
 	out.green = (UInt16) (c[1] * 65535 + 0.5);

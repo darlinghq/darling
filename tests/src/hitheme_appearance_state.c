@@ -92,6 +92,11 @@ int main(void)
 	// Text colors 1 to 38; 0, 39 and black and white are not Appearance 1.0.1 text colors
 	CHECK(SetThemePen(-2, 32, true) == noErr);
 	CHECK(SetThemeTextColor(kThemeTextColorDialogActive, 32, true) == noErr && !same(foreColor(), white));
+	// Inactive text is black at 50%: over white that is a mid gray (32768 of 65535), not black
+	CHECK(SetThemeTextColor(kThemeTextColorDialogInactive, 32, true) == noErr);
+	RGBColor inactive = foreColor();
+	CHECK(inactive.red == inactive.green && inactive.green == inactive.blue);
+	CHECK(inactive.red > 32000 && inactive.red < 33500);
 	CHECK(SetThemeTextColor(kThemeTextColorPopupLabelInactive, 32, true) == noErr);
 	CHECK(SetThemePen(-2, 32, true) == noErr);
 	CHECK(SetThemeTextColor(0, 32, true) == -30563 && same(foreColor(), white));
