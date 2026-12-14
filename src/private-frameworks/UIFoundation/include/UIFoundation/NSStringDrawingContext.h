@@ -36,6 +36,17 @@
         BOOL _wantsNumberOfLineFragments;
         NSInteger _numberOfLineFragments;
         BOOL _hasTruncatedRanges;
+        BOOL _wantsBaselineOffset;
+        CGFloat _baselineOffset;
+        CGFloat _firstBaselineOffset;
+        BOOL _wantsScaledBaselineOffset;
+        CGFloat _scaledBaselineOffset;
+        BOOL _wantsScaledLineHeight;
+        CGFloat _scaledLineHeight;
+        id _layout;
+        BOOL _cachesLayout;
+        id _activeRenderers;
+        id _linkTextAttributesProvider;
     NS_EXTRA_IVARS_END(NSStringDrawingContext)
 }
 
@@ -55,5 +66,20 @@
 @property BOOL wantsNumberOfLineFragments;
 @property(readonly) NSInteger numberOfLineFragments;
 @property(readonly) BOOL hasTruncatedRanges;
+
+// Not in the public header; SwiftUI sets and reads them. Stored only: nothing here computes the results (the baseline
+// offsets and the scaled line height stay what was set, 0 until then). The object types are inference; the block of
+// linkTextAttributesProvider is copied.
+@property BOOL wantsBaselineOffset;
+@property CGFloat baselineOffset;
+@property CGFloat firstBaselineOffset;
+@property BOOL wantsScaledBaselineOffset;
+@property CGFloat scaledBaselineOffset;
+@property BOOL wantsScaledLineHeight;
+@property CGFloat scaledLineHeight;
+@property(retain) id layout;
+@property BOOL cachesLayout;
+@property(retain) id activeRenderers;
+@property(copy) id linkTextAttributesProvider;
 
 @end
