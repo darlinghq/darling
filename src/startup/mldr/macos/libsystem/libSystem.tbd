@@ -53,5 +53,6 @@ exports:
                        _malloc_good_size,
                        _getopt, _optarg, _optind, _opterr, _optopt, _optreset,
                        _setenv, _unsetenv,
-                       _qsort_r, _srand ]
+                       _qsort_r, _srand,
+                       _time, _clock, _difftime, _usleep ]
 ...

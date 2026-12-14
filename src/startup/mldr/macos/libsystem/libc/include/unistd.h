@@ -32,6 +32,7 @@ off_t lseek(int, off_t, int);
 int unlink(const char *);
 int rmdir(const char *);
 int isatty(int);
+int usleep(unsigned);
 pid_t getpid(void);
 int getpagesize(void);
 unsigned int sleep(unsigned int);

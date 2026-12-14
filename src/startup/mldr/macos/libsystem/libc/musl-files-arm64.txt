@@ -2,3 +2,4 @@
 src/env/setenv.c
 src/env/unsetenv.c
 src/env/putenv.c
+src/time/difftime.c
