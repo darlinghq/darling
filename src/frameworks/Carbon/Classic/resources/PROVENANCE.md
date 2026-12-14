@@ -162,9 +162,9 @@ protected bits. The launcher must not rely on any of them.
   with software under any licence; it does not allow selling the font by itself.
   Eight glyphs that font lacks are Darling's own drawings in `SystemFontSymbols.bdf`, put under the OFL as well because they
   become part of the font: the check mark (U+2713, for the Menu Manager's `kCheckCharCode`), less-than or equal, greater-than
-  or equal, not equal, almost equal, infinity, and the single guillemets. The Apple logo ($F0, U+F8FF) is never taken from a
-  font (the Ark Pixel font has one; the converter leaves it out), so $F0 and $14 (`kAppleLogoCharCode`) draw the missing glyph,
-  the box of the Ark Pixel font. The other characters without a glyph are listed at the top of SystemFont.r.
+  or equal, not equal, almost equal, infinity, and the single guillemets. A ninth glyph is Darling's logo (FONT-2 below). The
+  Apple logo ($F0, U+F8FF) is never taken from a font (the Ark Pixel font has one; the converter leaves it out). The other
+  characters without a glyph are listed at the top of SystemFont.r.
   To make SystemFont.r again: download the release above, check the SHA-256, and run
   `bdf_to_nfnt.py --family 0 --name "Ark Pixel" --size 12 --nfnt-id 12 --notice ... SystemFont.r ark-pixel-12px-proportional-latin.bdf SystemFontSymbols.bdf`
   (the notice lines are those at the top of the file). The build does not do it: CMake downloads nothing, and the source font
@@ -177,6 +177,17 @@ protected bits. The launcher must not rely on any of them.
   the font type $1000 (proportional, 1 bit, no optional tables; bit 12 is the reserved bit IM says to set); the family flags
   $4000 (no fractional width table) and version 0 (no width tables); only the 12-point size (other sizes of family 0 stay the
   host's outline font).
+
+- **FONT-2 (own drawing)**: the glyph at $14 (`kAppleLogoCharCode`, the title of the Apple menu) and at $F0 (the Apple logo's place in
+  Mac OS Roman) is Darling's own project logo, not the Apple logo: a silhouette, drawn here pixel by pixel in 11 by 11 pixels
+  (advance 13, one pixel of space on each side, the feet on the baseline), of the logo in `misc/darling.svg` (a penguin behind
+  an old Macintosh): a head above a compact Macintosh with a screen, and the penguin's feet at the bottom corners. It is
+  glyph U+E800 (a private use code point the Ark Pixel font has no glyph for; it is not U+F8FF) of `SystemFontSymbols.bdf`,
+  under the OFL like the other drawings there, and `bdf_to_nfnt.py` maps $14 and $F0 to it. It replaces the missing-glyph box
+  those two codes drew before. No Apple artwork, font or resource was used or looked at for it. The Menu Manager on the classic
+  screen (`ClassicText.c`) hands the control character $14 of a menu title to the system font as that character. The tests:
+  `bdf_to_nfnt_test.py` (the converter's mapping on small fonts and the shipped file), `classic_system_test.py` (the bitmap and
+  the advance in the 'NFNT') and `tests/m68k-classic/applemenu1` (the title in the menu bar of the classic screen).
 
 - **SND-1 (own, GUESS)**: a short beep for a program that loads `'snd '` 65 from the System file. The sound is synthesised
   by `gen_snd.py` (0.15 s of an 880 Hz square wave falling linearly to silence, 8-bit unsigned samples at 22254.54 Hz,

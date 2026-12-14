@@ -704,7 +704,27 @@ def font_checks(res):
     check("NFNT 12: from kCommandCharCode ($11)", first == 0x11, first)
     check("NFNT 12: the command, check and diamond marks and the letters have glyphs",
           all(ow[c - first] != 0xFFFF for c in (0x11, 0x12, 0x13, 0x41, 0x61, 0x80)))
-    check("NFNT 12: no glyph at $F0 (the Apple logo)", last < 0xF0 or ow[0xF0 - first] == 0xFFFF)
+    # $14 (kAppleLogoCharCode, the Apple menu's title) and $F0 (the Apple logo's place in Mac OS Roman) draw Darling's own logo, not
+    # the missing-glyph box and not the Apple logo: 11 by 11 pixels with the foot row on the baseline, advance 13, drawn one pixel in
+    # from the origin (SystemFontSymbols.bdf; PROVENANCE.md FONT-1)
+    logo = ["....###....",
+            "...#####...",
+            ".#########.",
+            ".#.......#.",
+            ".#.#####.#.",
+            ".#.#####.#.",
+            ".#.#####.#.",
+            ".#.......#.",
+            ".#.......#.",
+            "###########",
+            "###.....###"]
+    for code in (0x14, 0xF0):
+        i = code - first
+        left, right = struct.unpack(">2H", d[loc_at + 2 * i:loc_at + 2 * i + 4])
+        picture = ["".join("#" if d[26 + y * row_words * 2 + x // 8] & (0x80 >> (x % 8)) else "." for x in range(left, right))
+                   for y in range(rect_h)]
+        check("NFNT 12: $%02X draws Darling's logo, advance 13" % code,
+              ow[i] == 0x010D and picture == ["." * 11] * 2 + logo + ["." * 11] * 3, (hex(ow[i]), picture))
     check("NFNT 12: the offset/width table ends with -1", ow[-1] == 0xFFFF)
 
 
