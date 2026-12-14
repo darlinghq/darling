@@ -7,6 +7,7 @@
 // Exits non-zero on failure.
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
+#include <sys/sysctl.h>
 
 static int fail;
 
@@ -38,6 +39,10 @@ int main(void)
 		expect(d != NULL && CFStringGetLength(d) > 0, "CPU description is a non-empty string");
 		CFStringRef d2 = describe(1);
 		expect(d2 != NULL && CFEqual(d, d2), "the description does not depend on the format");
+		char brand[256] = "";
+		size_t blen = sizeof(brand);
+		sysctlbyname("machdep.cpu.brand_string", brand, &blen, NULL, 0);
+		expect(brand[0] != '\0' && [(NSString*)d isEqualToString:[NSString stringWithUTF8String:brand]], "the description is the CPU brand string");
 		CFRelease(d);
 		CFRelease(d2);
 		d = describe(0);

@@ -31,28 +31,17 @@ static CFStringRef copy_sysctl_string(const char *name) {
 }
 
 CFStringRef ASI_GetCurrentCPUDescriptionWithFormat(unsigned long format) {
-	// INFERENCE: the contract of this private function is not public. The format argument is assumed to be
-	// a small selector for the description style; it is not interpreted, so every format gets the same text
-	// "<brand string> (<n> cores)". The name suggests a get-style (unowned) result, but a caller using the
-	// create rule would release it, so the cached string is retained once per return: a caller that never
-	// releases leaks a count on an immortal string, and one that does release stays balanced.
+	// Observed on a real Mac (runtime probe, macOS 26.1): formats 0, 1 and 2 each return just the brand
+	// string, e.g. "Apple M1 Pro". INFERENCE: every other format does the same, and the result follows
+	// the get rule. A create-rule caller would release it, so the cached string is retained once per
+	// return: a caller that never releases leaks a count on an immortal string, one that does stays balanced.
 	static CFStringRef description;
 	static dispatch_once_t once;
 	(void)format;
 	dispatch_once(&once, ^{
-		CFStringRef brand = copy_sysctl_string("machdep.cpu.brand_string");
-		if (brand == NULL) {
-			brand = copy_sysctl_string("hw.machine");
-		}
-		if (brand == NULL) {
-			return;
-		}
-		int n = cpu_count();
-		if (n > 0) {
-			description = CFStringCreateWithFormat(kCFAllocatorDefault, NULL, CFSTR("%@ (%d cores)"), brand, n);
-			CFRelease(brand);
-		} else {
-			description = brand;
+		description = copy_sysctl_string("machdep.cpu.brand_string");
+		if (description == NULL) {
+			description = copy_sysctl_string("hw.machine");
 		}
 	});
 	return description ? CFRetain(description) : NULL;
@@ -69,8 +58,10 @@ CFStringRef ASI_GetLocalizedCPUDescriptionForCPUDescription(CFStringRef cpuDescr
 	return cpuDescription ? CFRetain(cpuDescription) : NULL;
 }
 
-// INFERENCE for the next two: the contracts are not public. Both are assumed to take no meaningful
-// argument and to return a CFString (retained, as above), or NULL when the system does not say.
+// Observed on a real Mac (runtime probe, macOS 26.1): both return a CFString and take no required
+// argument (called as f(void) and f(int)). INFERENCE: the values below are approximations: the real
+// marketing name is e.g. "MacBook Pro (14-inch, 2021)" and the real identifier is a short (7 character)
+// string, while hw.model and kern.uuid are the closest values the system gives.
 CFStringRef ASI_GetComputerUniqueIdentfier(void) {
 	// The misspelling is the name of the symbol clients import.
 	return copy_sysctl_string("kern.uuid");
