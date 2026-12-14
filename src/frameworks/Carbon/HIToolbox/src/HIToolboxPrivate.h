@@ -119,6 +119,9 @@ Boolean _HIWindowsFlushPorts(void);
 // Puts the window where the position word that ends a 'WIND', 'DLOG' or 'ALRT' resource says (0 and the words that
 // the Window Manager does not know leave it where it is); parent is the window to position on, if any
 void _HIWindowPositionByWord(WindowRef window, WindowRef parent, UInt16 position);
+// The class and attributes of the window that a window definition ID (the procID of NewWindow(), 'WIND', 'DLOG' and
+// 'ALRT' resources) stands for; false for an ID the Window Manager has no window for
+bool _HIWindowClassOfProcID(SInt16 procID, WindowClass* cls, WindowAttributes* attributes);
 // Sends the application the quit Apple event; without a handler for it the application event loop ends
 void _HIQuitApplication(void);
 
