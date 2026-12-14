@@ -78,3 +78,4 @@ FOUNDATION_EXPORT NSString * const PKReceiptStandardReceiptsPath;
 FOUNDATION_EXPORT NSString * const PKReceiptSystemContentReceiptsPath;
 FOUNDATION_EXPORT NSString * const PKReceiptSystemDataContentReceiptsPath;
 FOUNDATION_EXPORT NSString * const PKURLTransportErrorDomain;
+FOUNDATION_EXPORT const NSInteger kPackageInfoMaximumSupportedFormatVersion;

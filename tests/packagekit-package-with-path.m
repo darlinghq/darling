@@ -53,6 +53,16 @@ int main(void)
 			Class c = NSClassFromString([NSString stringWithUTF8String:classes[i]]);
 			expect(c != Nil && [[c new] isKindOfClass:[NSObject class]], classes[i]);
 		}
+		const NSInteger* maxVersion = dlsym(h, "kPackageInfoMaximumSupportedFormatVersion");
+		expect(maxVersion != NULL && *maxVersion == 2, "kPackageInfoMaximumSupportedFormatVersion is the integer 2");
+		NSString* const* mime = dlsym(h, "PKDistributionResourceMIMEType");
+		expect(mime != NULL && [*mime isEqualToString:@"mime-type"], "PKDistributionResourceMIMEType is mime-type");
+		const char* receiptNames[] = {"PKReceiptStandardReceiptsPath", "PKReceiptSystemContentReceiptsPath", "PKReceiptSystemDataContentReceiptsPath"};
+		NSString* receiptValues[] = {@"private/var/db/receipts", @"System/Library/Receipts", @"Library/Apple/System/Library/Receipts"};
+		for (unsigned i = 0; i < 3; i++) {
+			NSString* const* v = dlsym(h, receiptNames[i]);
+			expect(v != NULL && [*v isEqualToString:receiptValues[i]], receiptNames[i]);
+		}
 		expect(dlsym(h, "PKDistributionChoiceTitle") != NULL, "PKDistributionChoiceTitle exported");
 		expect(dlsym(h, "PKInstallErrorDomain") != NULL, "PKInstallErrorDomain exported");
 		expect(dlsym(h, "PKInstallRequestItemDate") != NULL, "PKInstallRequestItemDate exported");

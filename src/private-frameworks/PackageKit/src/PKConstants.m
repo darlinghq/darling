@@ -21,7 +21,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 // INFERENCE: the values of these string constants are not public; each is its own name, the usual
 // convention for string keys and notification names. Constants that are really paths or MIME types
-// (PKReceipt*ReceiptsPath, PKDistributionResourceMIMEType) therefore carry a wrong value until probed.
+// (PKReceipt*ReceiptsPath) are set from a probe below.
 NSString * const PKCoreShoveDstAttributesKey = @"PKCoreShoveDstAttributesKey";
 NSString * const PKCoreShoveFailingCallKey = @"PKCoreShoveFailingCallKey";
 NSString * const PKCoreShoveLineNumberKey = @"PKCoreShoveLineNumberKey";
@@ -62,7 +62,8 @@ NSString * const PKDistributionPackageRestartAction = @"PKDistributionPackageRes
 NSString * const PKDistributionPackageScriptSuffix = @"PKDistributionPackageScriptSuffix";
 NSString * const PKDistributionPackageVersion = @"PKDistributionPackageVersion";
 NSString * const PKDistributionReadme = @"PKDistributionReadme";
-NSString * const PKDistributionResourceMIMEType = @"PKDistributionResourceMIMEType";
+// Observed on a real Mac (runtime probe, macOS 26.1): the value is "mime-type".
+NSString * const PKDistributionResourceMIMEType = @"mime-type";
 NSString * const PKDownloaderAdditionalReferenceOptionChunklistSize = @"PKDownloaderAdditionalReferenceOptionChunklistSize";
 NSString * const PKDownloaderAdditionalReferenceOptionChunklistURL = @"PKDownloaderAdditionalReferenceOptionChunklistURL";
 NSString * const PKDownloadError = @"PKDownloadError";
@@ -77,7 +78,14 @@ NSString * const PKPayloadNameLargeAndSegmented = @"PKPayloadNameLargeAndSegment
 NSString * const PKPayloadNameRegular = @"PKPayloadNameRegular";
 NSString * const PKProductNetEnabledType = @"PKProductNetEnabledType";
 NSString * const PKProductSecureNetEnabledType = @"PKProductSecureNetEnabledType";
-NSString * const PKReceiptStandardReceiptsPath = @"PKReceiptStandardReceiptsPath";
-NSString * const PKReceiptSystemContentReceiptsPath = @"PKReceiptSystemContentReceiptsPath";
-NSString * const PKReceiptSystemDataContentReceiptsPath = @"PKReceiptSystemDataContentReceiptsPath";
+// Observed on macOS 26.1 (X20): relative path, no leading slash.
+NSString * const PKReceiptStandardReceiptsPath = @"private/var/db/receipts";
+// Observed on macOS 26.1 (X20): relative path, no leading slash.
+NSString * const PKReceiptSystemContentReceiptsPath = @"System/Library/Receipts";
+// Observed on macOS 26.1 (X20): relative path, no leading slash.
+NSString * const PKReceiptSystemDataContentReceiptsPath = @"Library/Apple/System/Library/Receipts";
 NSString * const PKURLTransportErrorDomain = @"PKURLTransportErrorDomain";
+
+// Observed on a real Mac (runtime probe, macOS 26.1): a non-object holding the integer 2, so a plain
+// integer constant, not an object pointer.
+const NSInteger kPackageInfoMaximumSupportedFormatVersion = 2;
