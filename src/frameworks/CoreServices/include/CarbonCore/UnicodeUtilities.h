@@ -197,6 +197,49 @@ extern OSStatus  UCKeyTranslate(
   UniCharCount *            actualStringLength,
   UniChar                   unicodeString[]);
 
+// Unicode type select: the keystrokes typed in a list are buffered, and the item that the buffer is closest to is found
+typedef struct OpaqueUCTypeSelectRef* UCTypeSelectRef;
+typedef UInt16 UCTypeSelectOptions;
+enum {
+	kUCTSOptionsNoneMask = 0,
+	kUCTSOptionsReleaseStringMask = 1,
+	kUCTSOptionsDataIsOrderedMask = 2
+};
+enum {
+	kUCTypeSelectMaxListSize = (UInt32) 0xFFFFFFFF
+};
+typedef Boolean (*IndexToUCStringProcPtr)(UInt32 index, void* listDataPtr, void* refcon, CFStringRef* outString, UCTypeSelectOptions* tsOptions);
+typedef IndexToUCStringProcPtr IndexToUCStringUPP;
+
+OSStatus UCTypeSelectCreateSelector(LocaleRef locale, LocaleOperationVariant opVariant, uint32_t options, UCTypeSelectRef* newSelector);
+OSStatus UCTypeSelectFlushSelectorData(UCTypeSelectRef ref);
+OSStatus UCTypeSelectReleaseSelector(UCTypeSelectRef* ref);
+Boolean UCTypeSelectWouldResetBuffer(UCTypeSelectRef inRef, CFStringRef inText, double inEventTime);
+OSStatus UCTypeSelectAddKeyToSelector(UCTypeSelectRef inRef, CFStringRef inText, double inEventTime, Boolean* updateFlag);
+OSStatus UCTypeSelectFindItem(UCTypeSelectRef ref, UInt32 listSize, void* listDataPtr, void* refcon, IndexToUCStringUPP userUPP, UInt32* closestItem);
+
+// Text boundaries (deprecated since Mac OS X 10.6)
+typedef struct OpaqueTextBreakLocatorRef* TextBreakLocatorRef;
+typedef UInt32 UCTextBreakType;
+enum {
+	kUCTextBreakCharMask = 1L << 0,
+	kUCTextBreakClusterMask = 1L << 2,
+	kUCTextBreakWordMask = 1L << 4,
+	kUCTextBreakLineMask = 1L << 6,
+	kUCTextBreakParagraphMask = 1L << 8
+};
+typedef UInt32 UCTextBreakOptions;
+enum {
+	kUCTextBreakLeadingEdgeMask = 1L << 0,
+	kUCTextBreakGoBackwardsMask = 1L << 1,
+	kUCTextBreakIterateMask = 1L << 2
+};
+typedef UInt32 UniCharArrayOffset;
+
+OSStatus UCCreateTextBreakLocator(LocaleRef locale, LocaleOperationVariant opVariant, UCTextBreakType breakTypes, TextBreakLocatorRef* breakRef);
+OSStatus UCFindTextBreak(TextBreakLocatorRef breakRef, UCTextBreakType breakType, UCTextBreakOptions options, const UniChar* textPtr, UniCharCount textLength, UniCharArrayOffset startOffset, UniCharArrayOffset* breakOffset);
+OSStatus UCDisposeTextBreakLocator(TextBreakLocatorRef* breakRef);
+
 
 #ifdef __cplusplus
 }
