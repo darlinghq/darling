@@ -54,8 +54,7 @@ GPL-3.0 harness combine under GPL-3.
 | Moira (Dirk W. Hoffmann), submodule `src/external/moira` = `darlinghq/darling-moira` at e9180ba7 ("Moira core at upstream 6fe859828f40") | MIT, `Moira/LICENSE`: "Copyright (c) 2019 - 2026 Dirk W. Hoffmann"; root `LICENSE` says the core is MIT and the upstream testing apps carry other licences | Compatible with GPL-3.0-only. Not copied into our tree: `src/startup/mldr/emu/m68k/macos/run.sh` compiles the submodule's core files (the list in its `CMakeLists.txt`) with `-DMOIRA_EMULATE_ADDRESS_ERROR=true`, the caches off as in Darling's `emu/m68k/CMakeLists.txt`. Only the `Moira/` core dir is vendored, so the upstream testing apps (Musashi, UAE, MAME, binutils) are not present. |
 | `src/startup/mldr/emu/m68k/macos/` harness and `gen_guests.py` | GPL-3.0-only (ours) | Hand-assembled guests from the public M68000 programmer's reference bit layouts; encodings are cross-checked against Moira's disassembler. No Apple ROM, system software or tools. The harness enables Moira's address-error emulation and its disassembler, which Darling's own build does not. |
 
-Darling's `THIRD-PARTY-NOTICES.md` has no Moira entry as of this fork point. A shipped binary that
-links Moira needs the MIT notice added there (follow-up, not done in this PR).
+Darling's `THIRD-PARTY-NOTICES.md` carries the Moira MIT notice (section "Moira, the 68k interpreter").
 
 ## x86_64 engine (`src/startup/mldr/emu/fex/macos/`)
 
@@ -68,7 +67,7 @@ links Moira needs the MIT notice added there (follow-up, not done in this PR).
 | `mkguest.py`, `run.sh`, `fetch.sh` | written for this fork from the public x86-64 opcode encodings and the Darwin x86_64 syscall convention | GPL-3.0-only |
 
 MIT code linked into a GPL-3 executable is compatible; the MIT notice must travel with any shipped binary
-(add FEX, SoftFloat, cephes, tiny-json, fmt, xxHash, unordered_dense and range-v3 to Darling's `THIRD-PARTY-NOTICES.md`, follow-up, not done in this PR). Rejected forks: `willfaust/FEX` (its
+(`THIRD-PARTY-NOTICES.md` lists FEX, SoftFloat, cephes, tiny-json, fmt, xxHash, unordered_dense and range-v3; the cephes caveat stays flagged for legal review). Rejected forks: `willfaust/FEX` (its
 own changes are GPL-3.0-or-later, iOS/Wine-ARM64EC oriented, 1131 commits behind FEX main) and
 `alamshafil/fexcore-darwin` (July FEX base, vendored dependency trees, written for a PS5 emulator, its README
 says its own commits were AI-assisted). No Apple binary, header dump or disassembly is involved; the guests

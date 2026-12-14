@@ -255,3 +255,27 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
   method, which therefore fails with an error). `src/external/unar/DARLING-NOTES.md` lists all of this.
 - Use: `/usr/bin/unar` and `/usr/bin/lsar` in the prefix, and `XADMaster.framework` as a private framework.
 
+
+## Moira, the 68k interpreter, `src/external/moira` (submodule)
+
+- Source: <https://github.com/dirkwhoffmann/Moira>, through the unmodified `darlinghq/darling-moira` fork (`master` is
+  upstream plus Darling's changes as commits). Only the `Moira/` core directory is built, by
+  `src/startup/mldr/emu/m68k/CMakeLists.txt` and by `src/startup/mldr/emu/m68k/macos/run.sh`.
+- Licence: MIT. Copyright (c) 2019 - 2026 Dirk W. Hoffmann (`Moira/LICENSE`). The upstream testing apps carry other licences
+  and are not present. A binary that links Moira must carry the MIT notice, which is the text printed under FEX above with
+  this copyright line.
+
+## FEX on macOS, the pinned fork and its externals (`src/startup/mldr/emu/fex/macos/`)
+
+- What: the macOS harness `fex_host` builds FEXCore from `Zagrios/FEX` at commit `ea5cd565957966dd12e8404cd955861b459e332f`
+  (a fork of FEX-Emu/FEX; its `LICENSE` is the MIT text of the FEX section above, Copyright (c) 2019 Ryan Houdek). The
+  tree is fetched by `fetch.sh` at exact commits, never stored in this repository, with no local patch. `PROVENANCE.md` in
+  `src/startup/mldr/macos/` records the pin and the fork choice.
+- Externals the build compiles, each fetched at the fork's gitlink commit: unordered_dense (MIT, Copyright (c) 2022 Martin
+  Leitner-Ankerl), xxHash (BSD 2-clause, Copyright (c) 2012-2021 Yann Collet), fmt (MIT, Copyright (c) 2012 - present Victor
+  Zverovich and {fmt} contributors) and range-v3 (Boost Software License 1.0).
+- Externals vendored inside the fork and linked into FEXCore: Berkeley SoftFloat 3e (BSD 3-clause, notices in its source
+  files, no LICENSE file), tiny-json (MIT, Copyright (c) 2018 Rafa Garcia) and cephes (its `LICENSE` says "BSD licensed" and
+  quotes the netlib notice). The cephes relicensing rests on an email from the author reproduced in that file, not a signed
+  grant: flag it for legal review before a binary that links it ships.
+- A shipped binary must carry each notice above. Nothing here has shipped yet.
