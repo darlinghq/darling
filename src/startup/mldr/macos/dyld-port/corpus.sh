@@ -37,10 +37,10 @@ IN=/dev/null
 crow() {
 	local root="$CROOT" a0="$1" label="$2" prog="$3"; shift 3; rc=0
 	ln -sf "$root/app/$prog" "$W/$a0"
-	(cd "$W" && limit env -i LIBC_T=abc "$T/launch" --root "$root" "$T/dyld" "$a0" "$@" < "$IN" > "$D/ours.out" 2> "$D/ours.err") || rc=$?
+	(cd "$W" && limit env -i LIBC_T=abc TZ=UTC "$T/launch" --root "$root" "$T/dyld" "$a0" "$@" < "$IN" > "$D/ours.out" 2> "$D/ours.err") || rc=$?
 	echo "$rc" > "$D/ours.rc"; rc=0
 	[ -z "${SKIP_REF:-}" ] || return 0
-	(cd "$W" && limit env -i LIBC_T=abc perl -e 'exec {shift} @ARGV' "$D/ref/$prog" "$a0" "$@" < "$IN" > "$D/ref.out" 2> "$D/ref.err") || rc=$?
+	(cd "$W" && limit env -i LIBC_T=abc TZ=UTC perl -e 'exec {shift} @ARGV' "$D/ref/$prog" "$a0" "$@" < "$IN" > "$D/ref.out" 2> "$D/ref.err") || rc=$?
 	echo "$rc" > "$D/ref.rc"
 	for k in out err rc; do
 		[ "$k" = out ] && [ -n "${SKIP_OUT:-}" ] && continue
@@ -96,6 +96,20 @@ corpus_rows() {
 		v="$(cut -d' ' -f1 "$D/$f.out")"
 		{ [ "$v" -ge $((before - 1)) ] && [ "$v" -le $((after + 1)) ] && [ "$(cut -d' ' -f2 "$D/$f.out")" = 1 ]; } || { echo "FAIL: gdate --now ($f) is $(cat "$D/$f.out") but the host clock read $before to $after"; return 1; }
 	done
+	local fmt="%Y-%m-%d %H:%M:%S %a %b %j %Z %z" e
+	for e in 0 -1 1 59 3600 86399 86400 -86400 -2208988800 -2203977600 -2203891200 951782399 951782400 951868800 68256000 1330473600 1356998399 1388534400 \
+		1582934400 1609459199 1609459200 1700000000 1234567890 1893456000 2147483647 2147483648 -2147483648 -2147483649 4107456000 4107542399 4107542400 \
+		4294967296 8589934592 7258118400 32503680000 253402300799 100000000000 \
+		1000000000000000000 9223372036854775807; do
+		crow gdate "gdate epoch $e" gdate "$e" "$fmt" || return 1
+	done
+	crow gdate "gdate every letter of the corpus" gdate 1234567890 "%A %B %e %y %d %H %M %S %% %Y" || return 1
+	crow gdate "gdate a buffer exactly full" gdate -n 11 1234567890 "%Y-%m-%d" || return 1
+	crow gdate "gdate a buffer one byte short" gdate -n 10 1234567890 "%Y-%m-%d" || return 1
+	crow gdate "gdate a one byte buffer" gdate -n 1 1234567890 "%Y" || return 1
+	crow gdate "gdate an empty buffer" gdate -n 0 1234567890 "%Y" || return 1
+	crow gdate "gdate an empty format" gdate 1234567890 "" || return 1
+	crow gdate "gdate zeroed tm, tm_gmtoff and explicit tm_zone" gdate --zones || return 1
 	crow genv "genv set, get and print" genv -s G_A:1 -g G_A -p || return 1
 	crow genv "genv overwrite 0 and 1" genv -s G_A:1 -k G_A:2 -g G_A -s G_A:3 -g G_A -k G_NEW:x -g G_NEW || return 1
 	crow genv "genv unset of an absent name and of a launch variable" genv -u G_NONE -u LIBC_T -g LIBC_T -g LIBC_E -p || return 1
@@ -144,5 +158,11 @@ mutate tm_gmtoff_zone_swapped ours libc/include/time.h 's/long tm_gmtoff; const 
 mutate clock_seconds_underscaled ours libc/glue/time.c 's/(u.utime.sec + u.stime.sec) \* 1000000/(u.utime.sec + u.stime.sec) * 1000/'
 mutate clock_seconds_overscaled ours libc/glue/time.c 's/(u.utime.sec + u.stime.sec) \* 1000000/(u.utime.sec + u.stime.sec) * 1000000000/'
 mutate clock_ignores_system_time ours libc/glue/time.c 's/(u.utime.sec + u.stime.sec) \* 1000000 + (unsigned long)(u.utime.usec + u.stime.usec)/0/'
+mutate leap_century_rule_dropped musl src/time/__year_to_secs.c 's/^\t\t\t\*is_leap = 0;$/\t\t\t*is_leap = 1;/'
+mutate yday_off_by_one musl src/time/strftime.c 's/tm->tm_yday+1/tm->tm_yday+2/'
+mutate utc_named_gmt ours libc/glue/tz.c 's/"UTC"/"GMT"/'
+mutate tz_null_zone_deref ours libc/glue/tz.c 's/tm->__tm_zone ? tm->__tm_zone : __utc/tm->__tm_zone/'
+mutate strftime_z_uses_gmtoff ours libc/patches/0006-strftime-z-utc.patch 's/return "+0000";/*l = snprintf(*s, sizeof *s, "%+.4ld", tm->__tm_gmtoff\/3600*100 + tm->__tm_gmtoff%3600\/60); return *s;/'
+mutate strftime_counts_the_nul musl src/time/strftime.c 's/if (l==n) l=n-1;/if (l==n) l=n;/'
 mutate lctrans_null ours libc/glue/locale.c 's/return (char \*)s;/return 0;/'
 echo "corpus PASS"
