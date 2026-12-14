@@ -32,5 +32,6 @@ exports:
                        _pthread_cond_wait, _pthread_cond_signal, _pthread_cond_broadcast, _pthread_once, _pthread_key_create,
                        _pthread_key_delete, _pthread_setspecific, _pthread_getspecific,
                        _getopt, _optarg, _optind, _opterr, _optopt, _optreset,
-                       _setenv, _unsetenv, _qsort_r, _rand, _srand, _strerror_r ]
+                       _setenv, _unsetenv, _qsort_r, _rand, _srand, _strerror_r,
+                       _time, _clock, _difftime, _sleep, _usleep ]
 ...

@@ -7,7 +7,7 @@ sign() { codesign -s - -f "$@" 2> /dev/null; }
 RES="$(clang -print-resource-dir)/include"
 guest() { # out source [extra clang flags]: no platform header or library is read
 	local out="$1" src="$2"; shift 2
-	clang -arch arm64 -O1 -Wall -Wno-unused-value -Wno-format-truncation -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains \
+	clang -arch arm64 -O1 -Wall -Wno-unused-value -Wno-format-truncation -nostdinc -isystem "${INC:-$LS/libc/include}" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains \
 		-L"$LS" -lSystem "$@" "$src" -o "$out"
 	sign "$out"
 }
@@ -53,6 +53,7 @@ mutate() { # name where file sed-expression: where is ours (this repo's libsyste
 	MUSL="$mus" MUSL_UNPINNED=1 "$src/build.sh" "$src" "$M/out" > "$M/build.log" 2>&1 || { echo "FAIL: mutation $name does not build (a probe error, not a catch)"; tail -5 "$M/build.log"; exit 1; }
 	cp "$M/out/libSystem.B.dylib" "$M/root/usr/lib/"
 	cp -R "$R/app/." "$M/root/app/"
+	case "$file" in libc/include/*) declare -F rebuild_guests > /dev/null && rebuild_guests "$M/root/app" "$src/libc/include" ;; esac # a header mutation needs guests built with it
 	local mr; mr="$(cd "$M/root" && pwd -P)"
 	if $MUT_CHECK "$mr" > "$M.log" 2>&1; then echo "FAIL: mutation '$name' survived the suite"; exit 1; fi
 	echo "ok: mutation '$name' is caught ($(head -1 "$M.log" | cut -c1-90))"

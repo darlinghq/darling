@@ -78,12 +78,14 @@ defaults and the host libSystem are the D0 reference (stdout, stderr and exit st
   `realloc(p, 0)` returns a minimum block and frees `p` (the platform's behaviour).
 - **No signals**: `abort` is `kill(getpid(), SIGABRT)` then `_exit(134)`; `setjmp` does not save the signal mask (`sigsetjmp` is the same code).
   `__stack_chk_fail` writes a line and aborts.
-- **Not exported yet** (a real program will want them): `time` and `clock`, 
+- **Not exported yet** (a real program will want them): 
   `sscanf`/`scanf`/`fscanf`, `fgetpos`, `tmpfile`, `popen`, `system`, `putenv`, the `mem*`
-  functions of `<malloc/malloc.h>` other than `malloc_size`, `stat` family wrappers beyond the BSD stubs, `readdir`, `mkdir`, `sleep`.
+  functions of `<malloc/malloc.h>` other than `malloc_size`, `stat` family wrappers beyond the BSD stubs, `readdir`, `mkdir`.
 - **setenv and unsetenv** (musl's) are not thread-safe: nothing locks the environment array, so two threads changing it at once can corrupt it. Values set are never freed on exit.
 - **rand and srand** are Park and Miller's minimal standard generator (`glue/rand.c`), as the platform's: seed 1 by default, a zero state acts as 123459876. `srandom`, `random` and `rand_r` are absent.
   `qsort_r` takes the platform's argument order (`glue/qsort_r.c`); musl's GNU-order one is removed by `libc/patches/0005-qsort-no-gnu-qsort_r.patch`.
+- **time, clock, sleep and usleep**: `time` is `gettimeofday` seconds, `clock` is user plus system CPU time from `getrusage` in microseconds (`CLOCKS_PER_SEC` is 1000000), `sleep` and `usleep` sit on `nanosleep`
+  and are never cut short (there are no signals), so `sleep` returns 0. No timezone code: `localtime`, `mktime` and `tzset` are absent.
 - **getopt** (`getopt`, `optarg`, `optind`, `opterr`, `optopt`, `optreset`; musl's file plus `libc/patches/0003-getopt-darwin.patch`) follows the platform: the messages read `NAME: illegal option -- C` and
   `NAME: option requires an argument -- C` with argv[0] as given, `optreset` clears only the position inside a bundle (it does not reset `optind`), `optopt` is set for every option returned, a `-` or `+` in the option
   string is an ordinary character (a lone `-` argument is returned as the option `-` when the string lists it, and ends the options otherwise), and `getopt_long` is absent. A non-ASCII option character is read as a multibyte character, where the platform reads one byte at a time.

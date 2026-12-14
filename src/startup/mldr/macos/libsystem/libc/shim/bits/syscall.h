@@ -27,3 +27,5 @@
 #define SYS_futex_time64 0x7fff0000
 #define __NR_getentropy 500
 #define SYS_getentropy __NR_getentropy
+#define __NR_getrusage 117
+#define SYS_getrusage __NR_getrusage

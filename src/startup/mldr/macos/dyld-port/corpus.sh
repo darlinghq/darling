@@ -16,7 +16,8 @@ R="$(cd "$D/root" && pwd -P)"
 . "$HERE/lib_d0.sh"
 "$LS/build.sh" "$LS" "$D/ls"
 cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
-PROGS="gwc genv gsortcfg randprobe optprobe"
+PROGS="gwc genv gsortcfg randprobe gdate optprobe"
+rebuild_guests() { for p in $PROGS; do INC="$2" guest "$1/$p" "$HERE/libc/corpus/$p.c"; done; }
 for p in $PROGS; do
 	guest "$R/app/$p" "$HERE/libc/corpus/$p.c"
 	clang -arch arm64 -O1 -Wall "$HERE/libc/corpus/$p.c" -o "$D/ref/$p"; sign "$D/ref/$p"
@@ -38,9 +39,11 @@ crow() {
 	ln -sf "$root/app/$prog" "$W/$a0"
 	(cd "$W" && limit env -i LIBC_T=abc "$T/launch" --root "$root" "$T/dyld" "$a0" "$@" < "$IN" > "$D/ours.out" 2> "$D/ours.err") || rc=$?
 	echo "$rc" > "$D/ours.rc"; rc=0
+	[ -z "${SKIP_REF:-}" ] || return 0
 	(cd "$W" && limit env -i LIBC_T=abc perl -e 'exec {shift} @ARGV' "$D/ref/$prog" "$a0" "$@" < "$IN" > "$D/ref.out" 2> "$D/ref.err") || rc=$?
 	echo "$rc" > "$D/ref.rc"
 	for k in out err rc; do
+		[ "$k" = out ] && [ -n "${SKIP_OUT:-}" ] && continue
 		cmp -s "$D/ours.$k" "$D/ref.$k" || { echo "FAIL: $label differs on $k"; diff "$D/ref.$k" "$D/ours.$k" | head -10; return 1; }
 	done
 }
@@ -84,6 +87,15 @@ corpus_rows() {
 	for seed in 1 7 0 2147483647 4294967295; do crow gsortcfg "gsortcfg -s $seed" gsortcfg -s $seed sortmix.txt || return 1; done
 	crow gsortcfg "gsortcfg -s 5 over 100000 lines" gsortcfg -s 5 sortbig.txt || return 1
 	crow randprobe "rand checkpoints for nine seeds" randprobe || return 1
+	crow gdate "gdate struct tm, clock_t, time_t and CLOCKS_PER_SEC" gdate --layout || return 1
+	crow gdate "gdate difftime" gdate --diff 1700000000 3 || return 1
+	crow gdate "gdate difftime negative" gdate --diff -5 4000000000 || return 1
+	local before after v
+	before="$(date +%s)"; SKIP_OUT=1 crow gdate "gdate --now" gdate --now || return 1; after="$(date +%s)"
+	for f in ours ref; do
+		v="$(cut -d' ' -f1 "$D/$f.out")"
+		{ [ "$v" -ge $((before - 1)) ] && [ "$v" -le $((after + 1)) ] && [ "$(cut -d' ' -f2 "$D/$f.out")" = 1 ]; } || { echo "FAIL: gdate --now ($f) is $(cat "$D/$f.out") but the host clock read $before to $after"; return 1; }
+	done
 	crow genv "genv set, get and print" genv -s G_A:1 -g G_A -p || return 1
 	crow genv "genv overwrite 0 and 1" genv -s G_A:1 -k G_A:2 -g G_A -s G_A:3 -g G_A -k G_NEW:x -g G_NEW || return 1
 	crow genv "genv unset of an absent name and of a launch variable" genv -u G_NONE -u LIBC_T -g LIBC_T -g LIBC_E -p || return 1
@@ -91,11 +103,25 @@ corpus_rows() {
 	crow genv "genv an empty value" genv -s G_E: -g G_E -p || return 1
 	crow genv "genv 200 sets and 100 unsets" genv -b 200 -B 200 -p || return 1
 	crow genv "genv growth, unset and growth again" genv -b 40 -B 40 -b 120 -u G_B3 -s G_B7:short -p || return 1
+	timed 1 3 "gdate sleep(1)" "sleep returned 0" gdate --sleep 1 || return 1
+	timed 0.25 1.5 "gdate usleep(250000)" "usleep returned 0" gdate --usleep 250000 || return 1
+	timed 1.1 30 "gdate 1.1 s of CPU time by clock(), never backwards or jumping" "spun" gdate --spin 1100000 || return 1
+	SKIP_OUT=1 crow gdate "gdate --cpu" gdate --cpu 3000000 || return 1
+	for f in ours ref; do grep -q "^monotone 1 cpu_us [0-9]*$" "$D/$f.out" || { echo "FAIL: gdate --cpu ($f): $(cat "$D/$f.out")"; return 1; }; done
+	local co cr
+	co="$(awk '{print $4}' "$D/ours.out")"; cr="$(awk '{print $4}' "$D/ref.out")"
+	{ [ "$co" -le $((cr * 4 + 50000)) ] && [ $((co * 4 + 50000)) -ge "$cr" ]; } || { echo "FAIL: clock() over the same loop: ours $co us, host $cr us"; return 1; }
+}
+timed() { # MIN_S MAX_S LABEL WANT PROG ARGS: our run alone prints WANT and takes MIN_S to MAX_S seconds of wall time
+	local lo="$1" hi="$2" label="$3" want="$4" prog="$5" t0 t1; shift 5
+	t0="$(perl -MTime::HiRes=time -e 'printf "%.3f", time')"; SKIP_REF=1 crow "$prog" "$label" "$prog" "$@" || return 1; t1="$(perl -MTime::HiRes=time -e 'printf "%.3f", time')"
+	[ "$(cat "$D/ours.out")" = "$want" ] || { echo "FAIL: $label printed [$(cat "$D/ours.out")], expected [$want]"; return 1; }
+	perl -e '($a, $b, $lo, $hi) = @ARGV; exit(($b - $a >= $lo && $b - $a < $hi) ? 0 : 1)' "$t0" "$t1" "$lo" "$hi" || { echo "FAIL: $label took $(perl -e 'printf "%.2f", $ARGV[1] - $ARGV[0]' "$t0" "$t1") s, expected $lo to $hi"; return 1; }
 }
 MUT_CHECK=corpus_rows
 corpus_rows "$R" || die "the corpus rows"
 nm -m "$D/ls/libSystem.B.dylib" | grep -E "external _qsort_r$" | grep -qv weak || die "qsort_r in the dylib is not our strong definition"
-echo "ok: gwc, genv, gsortcfg and randprobe (flags and bundles, getopt errors, optreset, argv[0] forms, environment edits, sorting with a context and seeded shuffles, rand checkpoints): stdout, stderr and status equal the host's; qsort_r is ours and not weak"
+echo "ok: gwc, genv, gsortcfg, randprobe and gdate (time and sleep by relation; flags and bundles, getopt errors, optreset, argv[0] forms, environment edits, sorting with a context and seeded shuffles, rand checkpoints): stdout, stderr and status equal the host's; qsort_r is ours and not weak"
 
 RUN="$(date +%Y%m%d-%H%M%S)-$$"
 mkdir -p "$D/mut/$RUN"
@@ -111,5 +137,12 @@ mutate unsetenv_hole musl src/env/unsetenv.c 's/\*eo++ = \*e;/eo++;/'
 mutate qsort_r_args_swapped ours libc/glue/qsort_r.c 's/return t->cmp(t->ctx, a, b);/return t->cmp((void *)a, b, t->ctx);/'
 mutate rand_multiplier ours libc/glue/rand.c 's/\* 16807 %/* 48271 %/'
 mutate rand_zero_state ours libc/glue/rand.c 's/state = 123459876;/state = 1;/'
+mutate time_in_microseconds ours libc/glue/time.c 's/long s = t.sec;/long s = t.sec * 1000000 + t.usec;/'
+mutate usleep_read_as_ms ours libc/glue/sleep.c 's/us \/ 1000000, (long)(us % 1000000) \* 1000/us \/ 1000, (long)(us % 1000) * 1000000/'
+mutate clocks_per_sec_wrong ours libc/include/time.h 's/CLOCKS_PER_SEC 1000000/CLOCKS_PER_SEC 1000/'
+mutate tm_gmtoff_zone_swapped ours libc/include/time.h 's/long tm_gmtoff; const char \*tm_zone;/const char *tm_zone; long tm_gmtoff;/'
+mutate clock_seconds_underscaled ours libc/glue/time.c 's/(u.utime.sec + u.stime.sec) \* 1000000/(u.utime.sec + u.stime.sec) * 1000/'
+mutate clock_seconds_overscaled ours libc/glue/time.c 's/(u.utime.sec + u.stime.sec) \* 1000000/(u.utime.sec + u.stime.sec) * 1000000000/'
+mutate clock_ignores_system_time ours libc/glue/time.c 's/(u.utime.sec + u.stime.sec) \* 1000000 + (unsigned long)(u.utime.usec + u.stime.usec)/0/'
 mutate lctrans_null ours libc/glue/locale.c 's/return (char \*)s;/return 0;/'
 echo "corpus PASS"
