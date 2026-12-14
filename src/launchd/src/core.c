@@ -11807,7 +11807,7 @@ xpc_process_service_kill(job_t j, xpc_object_t request, xpc_object_t *reply)
 static int
 xpc_process_add_services_directory(job_t j, xpc_object_t request, xpc_object_t *reply)
 {
-	if (!j || j->p <= 0 || j->domain_owner) {
+	if (!j || j->p <= 0) {
 		return EPERM;
 	}
 
@@ -11822,6 +11822,10 @@ xpc_process_add_services_directory(job_t j, xpc_object_t request, xpc_object_t *
 	if (error) {
 		return error;
 	}
+
+	// An XPC service can explicitly load bundles into its own process domain.
+	// Track those jobs for teardown even if implicit discovery skipped the service.
+	j->domain_checked = true;
 
 	xpc_object_t reply2 = xpc_dictionary_create_reply(request);
 	if (!reply2) {
