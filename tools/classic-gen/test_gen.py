@@ -528,7 +528,7 @@ class GenTest(unittest.TestCase):
         out = os.path.join(self.tmp, "imp-" + name)
         path = self.APPEARANCE
         if entries is not None:
-            path = os.path.join(self.tmp, "imp-%s.yaml" % name)
+            path = os.path.join(self.tmp, "appearance-%s.yaml" % name)
             write(path, json.dumps(entries))  # JSON is YAML
         rc, _, err = run(DEFS, out, "--defs", path, "--glue", os.path.join(out, "g.c"), "--late-bind",
                          "--check", os.path.join(out, "chk.c"), "--check-header", "HIToolbox/Appearance.h")
@@ -538,7 +538,7 @@ class GenTest(unittest.TestCase):
         rc, err, out = self.imports()
         self.assertEqual(rc, 0, err)
         text = self.read("classic_appearance_imports.h", out)
-        rows = re.findall(r'^\t\{"AppearanceLib", "(\w+)", 0x([0-9A-F]{8})U, classic_appimp_\1\},$', text, re.M)
+        rows = re.findall(r'^\t\{"AppearanceLib", "(\w+)", 0x([0-9A-F]{8})U, 0, classic_appimp_\1\},$', text, re.M)
         self.assertEqual(len(rows), 30)
         self.assertIn("enum { CLASSIC_APPEARANCE_IMPORT_COUNT = 30 };", text)
         info = {n: int(p, 16) for n, p in rows}
@@ -585,8 +585,7 @@ class GenTest(unittest.TestCase):
                            "library": "AppearanceLib"}
         for why, entry, msg in (
                 ("no library", {"function": fn()["function"]}, "no library: key"),
-                ("C convention", fn(callconv="C"), "Pascal, not C"),
-                ("variadic", fn(args=[{"type": "..."}]), "Pascal, not C or variadic"),
+                ("variadic", fn(args=[{"type": "..."}]), "variadic import declaration is not supported"),
                 ("unknown type", fn(args=[{"name": "a", "type": "NoSuchType"}]), "NoSuchType"),
                 ("record by value", fn(args=[{"name": "a", "type": "Rect"}]), "not supported")):
             rc, err, _ = self.imports([entry], why.replace(" ", "-"))
@@ -605,6 +604,120 @@ class GenTest(unittest.TestCase):
         self.assertIn("static int32_t classic_late_Frob(int16_t a0)", self.read("classic_appearance_imports.h", out))
         rc, _, err = run(DEFS, os.path.join(self.tmp, "imp-noglue"), "--defs", self.APPEARANCE)
         self.assertIn("give --glue", str(rc) + err)
+
+    NAV_FOO = {"library": "NavigationLib", "function": {
+        "name": "NavFoo", "return": "OSErr", "callconv": "C", "native": "classic_nav.h",
+        "args": [{"name": "loc", "type": "const void *"}, {"name": "event", "type": "NavEventUPP"},
+                 {"name": "opts", "type": "NavDialogOptions *"},
+                 {"name": "mode", "type": "SInt16"}, {"name": "type", "type": "OSType"}]}}
+    NAV_H = ("#include <stdint.h>\n#include \"classic_glue.h\"\n"
+             "int16_t classic_nav_NavFoo(const struct classic_glue_env *e, uint32_t loc, uint32_t event, uint32_t opts, int16_t mode, int32_t type);\n")
+    CLASSIC = os.path.join(HERE, "..", "..", "src", "frameworks", "Carbon", "Classic")
+
+    def nav(self, entries, name="x", appearance=True, header="classic_nav.h", extra=()):
+        """Runs the generator with the third --defs, navigation-<name>.yaml (the header prefix is the file name up to the dash)."""
+        out = os.path.join(self.tmp, "nav-" + name)
+        os.makedirs(out, exist_ok=True)
+        path = os.path.join(out, "navigation-%s.yaml" % name)
+        write(path, json.dumps(entries))
+        defs = ["--defs", self.APPEARANCE] if appearance else []
+        rc, _, err = run(DEFS, os.path.join(out, "gen"), *defs, "--defs", path, "--glue", os.path.join(out, "g.c"), "--late-bind",
+                         "--check", os.path.join(out, "chk.c"), "--check-header", header, *extra)
+        return rc, err, os.path.join(out, "gen"), out
+
+    def syntax(self, src, include):
+        cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+        if not cc:
+            self.skipTest("no host C compiler")
+        return subprocess.run([cc, "-std=c11", "-Wall", "-Wextra", "-Wconversion", "-Wno-sign-conversion", "-Werror", "-fsyntax-only",
+                               "-I", include, "-I", self.CLASSIC, src], capture_output=True, text=True)
+
+    def test_a_native_c_import_has_its_own_header_and_a_callee_pops_figure(self):
+        rc, err, gen_out, out = self.nav([self.NAV_FOO])
+        self.assertEqual(rc, 0, err)
+        text = self.read("classic_navigation_imports.h", gen_out)
+        # C: the callee pops every slot: 4 + 4 + 4 + a 2-byte SInt16 in a 4-byte slot + 4
+        rows = re.findall(r'^\t\{"NavigationLib", "NavFoo", 0x([0-9A-F]{8})U, (\d+), classic_appimp_NavFoo\},$', text, re.M)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0][1], "20")
+        self.assertEqual(int(rows[0][0], 16) & 1, 1)  # procInfo kCStackBased
+        self.assertIn("enum { CLASSIC_NAVIGATION_IMPORT_COUNT = 1 };", text)
+        self.assertIn("struct classic_navigation_import {", text)
+        self.assertIn('#include "classic_nav.h"', text)
+        # the native routine is called with the environment, a guest address for the procedure pointer, no thunk, no Darling function
+        self.assertIn("return (uint32_t)classic_nav_NavFoo(e, args[0], args[1], args[2], (int16_t)args[3], (int32_t)args[4]);", text)
+        self.assertNotIn("cg_ptr", text.split("classic_appimp_NavFoo")[1].split("}")[0])  # a guest address, not a Darling-typed pointer
+        self.assertNotIn("classic_late_NavFoo", text)
+        self.assertNotIn("cb_bind_NavEventUPP", text)
+        # the other import header is the one it was without the navigation file, and holds no navigation row
+        app = self.read("classic_appearance_imports.h", gen_out)
+        self.assertNotIn("NavFoo", app)
+        self.assertIn("CLASSIC_APPEARANCE_IMPORT_COUNT = 30", app)
+        self.assertEqual(len(re.findall(r'^\t\{"AppearanceLib", "\w+", 0x[0-9A-F]{8}U, 0, ', app, re.M)), 30)
+        self.assertNotIn("Appearance", text)
+        # the PPC-hosted bridge's table has none of it
+        self.assertEqual(self.read("classic_cfm68k_marshal.h", gen_out), self.read("classic_cfm68k_marshal.h"))
+        nav_h = os.path.join(out, "inc")
+        os.makedirs(nav_h, exist_ok=True)
+        write(os.path.join(nav_h, "classic_nav.h"), self.NAV_H)
+        write(os.path.join(out, "use.c"), '#include "classic_navigation_imports.h"\nint main(void) { return CLASSIC_NAVIGATION_IMPORT_COUNT != 1; }\n')
+        r = self.syntax(os.path.join(out, "use.c"), gen_out)
+        self.assertNotEqual(r.returncode, 0)  # without classic_nav.h on the include path the header does not compile
+        r = subprocess.run([shutil.which("cc") or "cc", "-std=c11", "-Wall", "-Wextra", "-Wconversion", "-Wno-sign-conversion", "-Werror", "-fsyntax-only",
+                            "-I", gen_out, "-I", nav_h, "-I", self.CLASSIC, os.path.join(out, "use.c")], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_the_ppc_check_of_a_native_import_compares_its_prototype(self):
+        rc, err, gen_out, out = self.nav([self.NAV_FOO], "chk", appearance=False)
+        self.assertEqual(rc, 0, err)
+        with open(os.path.join(out, "chk.c")) as f:
+            chk = f.read()
+        self.assertIn("#include <classic_nav.h>", chk)
+        self.assertIn('__builtin_types_compatible_p(__typeof__(classic_nav_NavFoo), int16_t(const struct classic_glue_env *, uint32_t, uint32_t, uint32_t, '
+                      'int16_t, int32_t))', chk)
+        inc = os.path.join(out, "inc")
+        os.makedirs(inc, exist_ok=True)
+        for why, header, ok in (("the header as the check expects it", self.NAV_H, True),
+                                ("a name that is not in the header", self.NAV_H.replace("classic_nav_NavFoo", "classic_nav_NavBar"), False),
+                                ("a type that differs", self.NAV_H.replace("int16_t mode", "int32_t mode"), False),
+                                ("a procedure pointer that is not a guest address", self.NAV_H.replace("uint32_t event", "void *event"), False),
+                                ("a record pointer that is not a guest address", self.NAV_H.replace("uint32_t opts", "void *opts"), False)):
+            write(os.path.join(inc, "classic_nav.h"), header)
+            r = self.syntax(os.path.join(out, "chk.c"), inc)
+            self.assertEqual(r.returncode == 0, ok, "%s: %s" % (why, r.stderr))
+
+    def test_an_empty_navigation_file_gives_a_header_with_no_rows(self):
+        rc, err, gen_out, out = self.nav([], "empty")
+        self.assertEqual(rc, 0, err)
+        text = self.read("classic_navigation_imports.h", gen_out)
+        self.assertIn("enum { CLASSIC_NAVIGATION_IMPORT_COUNT = 0 };", text)
+        self.assertNotIn("classic_navigation_imports[]", text)
+        write(os.path.join(out, "use.c"), '#include "classic_navigation_imports.h"\nint main(void) { return CLASSIC_NAVIGATION_IMPORT_COUNT; }\n')
+        r = self.syntax(os.path.join(out, "use.c"), gen_out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_a_native_c_import_is_checked(self):
+        body = self.NAV_FOO["function"]
+        mk = lambda **kw: dict(self.NAV_FOO, function=dict(body, **kw))
+        for why, entry, msg in (
+                ("variadic", mk(args=[{"type": "..."}]), "variadic import declaration is not supported"),
+                ("a double argument", mk(args=[{"name": "d", "type": "double"}]), "at most 4-byte arguments"),
+                ("a path as the header", mk(native="../classic_nav.h"), "is not a header file name"),
+                ("a record result", mk(**{"return": "Rect"}), "")):
+            rc, err, _, _ = self.nav([entry], why.replace(" ", "-"))
+            self.assertNotEqual(rc, 0, why)
+            self.assertIn(msg, str(rc) + err, why)
+
+    def test_two_import_files_cannot_share_a_header_prefix(self):
+        out = os.path.join(self.tmp, "nav-dup")
+        os.makedirs(out, exist_ok=True)
+        a, b = os.path.join(out, "navigation-10.yaml"), os.path.join(out, "navigation-11.yaml")
+        write(a, "[]")
+        write(b, "[]")
+        rc, _, err = run(DEFS, os.path.join(out, "gen"), "--defs", a, "--defs", b, "--glue", os.path.join(out, "g.c"))
+        self.assertIn("the same header prefix", str(rc) + err)
+        rc, _, err = run(DEFS, os.path.join(out, "gen2"), "--defs", os.path.join(out, "navigation-none.yaml"), "--glue", os.path.join(out, "g.c"))
+        self.assertIn("import declaration file not found", str(rc) + err)
 
     def test_glue_event_manager_register_conventions(self):
         # IM Toolbox Essentials 2-93, 2-97, 2-98, 2-105: FlushEvents D0 = mask (low) and stop mask (high); GetOSEvent and
@@ -923,6 +1036,24 @@ class GenTest(unittest.TestCase):
         self.assertIn("sizeof(NewHandle(arg0)) == sizeof(void *)", check)
         self.assertIn('"-Wsign-conversion"', check)
         self.assertIn("BlockMove(arg0, arg1, arg2);", check)                      # fn=: the check calls what the glue calls
+
+    def test_nav_info_offsets_of_the_68k_record_are_the_ones_classic_nav_h_says(self):
+        """The 68k side of NavFileOrFolderInfo (Multiversal, 2-byte packing) against the NAVINFO_GUEST_* constants of classic_nav.h; the Darling side is
+        asserted by the ppc check (classic_nav_check.c)."""
+        ty = layout.Types(gen.load(DEFS)[0])
+        kind, body = ty.records["NavFileOrFolderInfo"]
+        top = {m["name"]: off for m, _, _, off in ty.places(kind, body, False)}
+        union = [m for m in body["members"] if m["name"] == "fileAndFolder"][0]["union"]
+        folder = [m for m in union if m["name"] == "folderInfo"][0]["struct"]
+        got = {m["name"]: top["fileAndFolder"] + off for m, _, _, off in ty.places("struct", {"members": folder}, False)}
+        with open(os.path.join(self.CLASSIC, "classic_nav.h")) as f:
+            consts = {k: int(v) for k, v in re.findall(r"\b(NAVINFO_\w+) = (\d+)", f.read())}
+        self.assertEqual(ty.size("NavFileOrFolderInfo"), consts["NAVINFO_GUEST_SIZE"])
+        for member, name in (("readable", "READABLE"), ("writeable", "WRITEABLE"), ("numberOfFiles", "COUNT"), ("finderDInfo", "DINFO"),
+                             ("finderDXInfo", "DXINFO"), ("folderType", "FTYPE"), ("folderCreator", "FCREATOR")):
+            self.assertEqual(got[member], consts["NAVINFO_GUEST_" + name], member)
+        self.assertEqual(ty.size("DInfo"), consts["NAVINFO_FINDER_INFO"])
+        self.assertEqual(ty.size("DXInfo"), consts["NAVINFO_FINDER_INFO"])
 
     def test_ctype_and_pointer_fields(self):
         ty = layout.Types(gen.load(DEFS)[0])

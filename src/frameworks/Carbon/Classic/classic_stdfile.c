@@ -15,6 +15,7 @@
 #include "classic_internal.h"
 #include "classic_late.h"
 #include "classic_mem.h"
+#include "classic_nav.h"
 #include "classic_toolbox.h"
 
 #define TYPE_FSS 0x66737320u        /* 'fss ' */
@@ -34,15 +35,6 @@ enum {
 	HOOK_FIRST_CALL = -1, HOOK_LAST_CALL = -2,
 };
 
-/* The structures of Navigation Services that are used, as Navigation.h lays them out (2-byte packing) */
-enum {
-	NAVOPT_SIZE = 1570, NAVOPT_VERSION = 0, NAVOPT_FLAGS = 2, NAVOPT_SAVEDNAME = 1034, NAVOPT_MESSAGE = 1290, NAVOPT_BUFFER = 1600,
-	NAVREPLY_VALID = 2, NAVREPLY_REPLACING = 3, NAVREPLY_SELECTION = 6, NAVREPLY_SIZE = 256, NAVREPLY_BUFFER = 512,
-	NAVINFO_ISFOLDER = 2, NAVINFO_CREATED = 4, NAVINFO_MODIFIED = 8, NAVINFO_DATASIZE = 16, NAVINFO_TYPE = 24,
-	NAVINFO_CREATOR = 28, NAVINFO_FLAGS = 32,
-	NAVTYPELIST_COUNT = 6, NAVTYPELIST_TYPES = 8,
-};
-
 typedef uint8_t (*sf_filter_fn)(void *pb);
 typedef uint8_t (*sf_filter_yd_fn)(void *pb, void *your_data);
 typedef int16_t (*sf_hook_fn)(int16_t item, void *dialog);
@@ -50,12 +42,6 @@ typedef int16_t (*sf_hook_yd_fn)(int16_t item, void *dialog, void *your_data);
 typedef uint8_t (*sf_modal_fn)(void *dialog, void *event, int16_t *item);
 
 #ifdef CLASSIC_LATE_BIND
-CLASSIC_LATE(int16_t, NavGetFile, (const void *location, void *reply, const void *options, void *event, void *preview, void *filter,
-	void *types, void *user_data), (location, reply, options, event, preview, filter, types, user_data))
-CLASSIC_LATE(int16_t, NavPutFile, (const void *location, void *reply, const void *options, void *event, uint32_t type, uint32_t creator,
-	void *user_data), (location, reply, options, event, type, creator, user_data))
-CLASSIC_LATE(int16_t, NavDisposeReply, (void *reply), (reply))
-CLASSIC_LATE(int16_t, NavGetDefaultDialogOptions, (void *options), (options))
 CLASSIC_LATE(int16_t, AEGetNthPtr, (const void *list, int32_t index, uint32_t desired, uint32_t *keyword, uint32_t *type, void *ptr,
 	int32_t maximum, int32_t *actual), (list, index, desired, keyword, type, ptr, maximum, actual))
 CLASSIC_LATE(int16_t, AEGetDescData, (const void *desc, void *ptr, int32_t maximum), (desc, ptr, maximum))

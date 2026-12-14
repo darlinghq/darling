@@ -177,7 +177,7 @@ int main(void)
 			&& strcmp(miss.library, "InterfaceLib") == 0 && strcmp(miss.symbol, d->name) == 0);
 	}
 
-	/* the table's AppearanceLib names are the 30 and no others: each name of the table is declared above, and there are as many as declarations */
+	/* the table's AppearanceLib names are the 30 and no others (the Navigation ones of the end of the table are checked as not Appearance): each name of the table is declared above, and there are as many as declarations */
 	for (which = 0; which < CLASSIC_MM_IMPORT_COUNT; which++) {
 		const char *name = classic_mm_import_name((enum classic_mm_import)which);
 		size_t k;
@@ -187,6 +187,11 @@ int main(void)
 			declared |= strcmp(DECLS[k].name, name) == 0;
 		if (classic_mm_import_find("AppearanceLib", name) == which)
 			table_names++;
+		if (which >= CLASSIC_MM_NAVIGATION_FIRST) {  /* served by classic_nav.c: none of them is an Appearance routine, under any other library */
+			snprintf(what, sizeof what, "the table's import '%s' is a NavigationLib one, not declared here", name);
+			CHECK(what, !declared && classic_mm_import_find("NavigationLib", name) == which && classic_mm_import_find("AppearanceLib", name) == -1);
+			continue;
+		}
 		snprintf(what, sizeof what, "the table's import '%s' is %s", name, which < CLASSIC_MM_APPEARANCE_FIRST ? "an InterfaceLib one, not declared here" : "one of the 30");
 		CHECK(what, which < CLASSIC_MM_APPEARANCE_FIRST ? !declared && classic_mm_import_find("InterfaceLib", name) == which
 			: declared && classic_mm_import_find("AppearanceLib", name) == which);

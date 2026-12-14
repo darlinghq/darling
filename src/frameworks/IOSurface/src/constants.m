@@ -80,3 +80,7 @@ IOSurfacePropertyKey IOSurfacePropertyKeyPixelFormat = @"IOSurfacePixelFormat";
 IOSurfacePropertyKey IOSurfacePropertyKeyPixelSizeCastingAllowed = @"IOSurfacePixelSizeCastingAllowed";
 IOSurfacePropertyKey IOSurfacePropertyAllocSizeKey = @"IOSurfaceAllocSize";
 
+
+// Values printed from the constants of macOS's own IOSurface; names from the public SDK headers.
+const CFStringRef kIOSurfaceContentHeadroom = CFSTR("IOSurfaceContentHeadroom");
+const CFStringRef kIOSurfaceICCProfile = CFSTR("IOSurfaceICCProfile");

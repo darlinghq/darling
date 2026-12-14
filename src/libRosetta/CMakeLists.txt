@@ -10,3 +10,13 @@ target_link_libraries(Rosetta system)
 make_fat(Rosetta)
 
 install(TARGETS Rosetta DESTINATION libexec/darling/usr/lib)
+
+# Guest regression test, run by ctest in a prefix: ctest -R libRosetta
+if(ENABLE_TESTS)
+	set(DARLING_TEST_RUNNER "darling;exec" CACHE STRING
+		"Command list used to execute Darwin regression programs")
+	add_darling_executable(libRosetta_test "${CMAKE_SOURCE_DIR}/tests/src/librosetta.c")
+	target_link_libraries(libRosetta_test Rosetta)
+	add_test(NAME libRosetta COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:libRosetta_test>)
+	set_tests_properties(libRosetta PROPERTIES TIMEOUT 60)
+endif()

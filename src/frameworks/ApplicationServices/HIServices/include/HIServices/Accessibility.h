@@ -24,5 +24,6 @@
 #include <HIServices/AXUIElement.h>
 #include <HIServices/AXAttributeConstants.h>
 #include <HIServices/AXNotificationConstants.h>
+#include <HIServices/AXTextAttributedString.h>
 
 #endif

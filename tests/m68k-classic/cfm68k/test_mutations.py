@@ -198,6 +198,18 @@ MUTATIONS = [
      [in_rseg1(container.index(b"IsThemeInColor"), b"X")], "imported symbols"),
     ("fifth AppearanceLib symbol renamed",
      [in_rseg1(container.index(b"DrawThemeFocusRect"), b"X")], "imported symbols"),
+    ("first NavigationLib symbol renamed",
+     [in_rseg1(container.index(b"NavLibraryVersion"), b"X")], "imported symbols"),
+    ("second NavigationLib symbol renamed",
+     [in_rseg1(container.index(b"NavGetDefaultDialogOptions"), b"X")], "imported symbols"),
+    ("third NavigationLib symbol renamed",
+     [in_rseg1(container.index(b"NavDisposeReply"), b"X")], "imported symbols"),
+    ("relocation: the last NavigationLib import dropped",
+     [in_rseg1(reloc_at(16), b"\x80\x03")], "relocated words differ"),
+    ("relocation: the first two NavigationLib imports swapped",
+     [in_rseg1(reloc_at(14), b"\x60\x08\x60\x07")], "relocated words differ"),
+    ("NavigationLib renamed",
+     [in_rseg1(container.index(b"NavigationLib"), b"X")], "imported libraries"),
     ("AppearanceLib renamed",
      [in_rseg1(container.index(b"AppearanceLib"), b"X")], "imported libraries"),
     ("library count wrong",
@@ -284,11 +296,15 @@ expect_rt("the fourth import not relocated", [(reloc_at(10), b"\x80\x03")], "FAI
 expect_rt("the fifth import not relocated", [(reloc_at(11), b"\x80\x03")], "FAIL: imported pointer GetThemeMenuBarHeight")
 expect_rt("the sixth import not relocated", [(reloc_at(12), b"\x80\x03")], "FAIL: imported pointer IsThemeInColor")
 expect_rt("the seventh import not relocated", [(reloc_at(13), b"\x80\x03")], "FAIL: imported pointer DrawThemeFocusRect")
+expect_rt("the eighth import not relocated", [(reloc_at(14), b"\x80\x03")], "FAIL: imported pointer NavLibraryVersion")
+expect_rt("the ninth import not relocated", [(reloc_at(15), b"\x80\x03")], "FAIL: imported pointer NavGetDefaultDialogOptions")
+expect_rt("the tenth import not relocated", [(reloc_at(16), b"\x80\x03")], "FAIL: imported pointer NavDisposeReply")
 expect_rt("the descriptor relocated by the code base", [(reloc_at(5), b"\x40\x00")], "FAIL: descriptor procDescriptor")
 expect_rt("the second descriptor relocated by the code base", [(reloc_at(7), b"\x40\x00")], "FAIL: selector function descriptor")
 expect_rt("the descriptor's position skip is 8 bytes short", [(reloc_at(4), b"\x80\x0b")], "FAIL: descriptor procDescriptor")
 expect_rt("the imported library renamed", [(container.index(b"InterfaceLib"), b"X")], "FAIL: prepare")
 expect_rt("the second imported library renamed", [(container.index(b"AppearanceLib"), b"X")], "FAIL: prepare")
+expect_rt("the third imported library renamed", [(container.index(b"NavigationLib"), b"X")], "FAIL: prepare")
 expect_rt("the container handed over is rseg 0's twin", [], "FAIL: rseg 0 is not a container", rseg0_bytes=container)
 
 if failures:
