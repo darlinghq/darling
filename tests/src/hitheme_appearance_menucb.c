@@ -197,6 +197,35 @@ int main(void)
 	CHECK(DrawThemeMenuTitle(&bar, NULL, kThemeMenuActive, 0, recordAndPaint, 0) == paramErr);
 	CHECK(g_calls == 0);
 
+	// An item: the content is the item less the padding (2 high, none wide for a plain item, 39 wide for a hierarchical
+	// one), called with the data, the color of the item text for the state, and clipped to it
+	Rect menu = { 20, 20, 120, 100 }, item = { 40, 20, 56, 100 };
+	paintWhite();
+	g_calls = 0;
+	CHECK(DrawThemeMenuItem(&menu, &item, 20, 120, kThemeMenuActive, kThemeMenuItemPlain, NULL, 0) == noErr && g_calls == 0);
+	UInt32 itemPixel = pixel(30, 48), outsidePixel = pixel(30, 39);
+	paintWhite();
+	CHECK(DrawThemeMenuItem(&menu, &item, 20, 120, kThemeMenuActive, kThemeMenuItemPlain, recordAndPaint, 77) == noErr);
+	CHECK(g_calls == 1 && g_depth == 32 && g_color && g_data == 77);
+	CHECK(g_bounds.top == 41 && g_bounds.left == 20 && g_bounds.bottom == 55 && g_bounds.right == 100);
+	CHECK(!same(g_fore, black));
+	GetForeColor(&after);
+	CHECK(same(after, black));
+	// The paint stays in the content: the rows of padding keep the item's own background
+	CHECK(pixel(30, 40) == itemPixel && pixel(30, 55) == itemPixel && pixel(30, 39) == outsidePixel && pixel(30, 48) != itemPixel);
+	CHECK(DrawThemeMenuItem(&menu, &item, 20, 120, kThemeMenuSelected, kThemeMenuItemPlain, recordAndPaint, 0) == noErr && same(g_fore, whiteColor));
+	CHECK(DrawThemeMenuItem(&menu, &item, 20, 120, kThemeMenuActive, kThemeMenuItemHierarchical, recordAndPaint, 0) == noErr && g_bounds.right == 61);
+
+	// A scroll arrow has no content: the function is not called, and bad arguments call nothing
+	g_calls = 0;
+	CHECK(DrawThemeMenuItem(&menu, &item, 20, 120, kThemeMenuActive, kThemeMenuItemScrollUpArrow, recordAndPaint, 0) == noErr && g_calls == 0);
+	CHECK(DrawThemeMenuItem(&menu, &item, 20, 120, kThemeMenuActive, kThemeMenuItemScrollDownArrow, recordAndPaint, 0) == noErr && g_calls == 0);
+	CHECK(DrawThemeMenuItem(&menu, &item, 20, 120, 4, kThemeMenuItemPlain, recordAndPaint, 0) == paramErr);
+	CHECK(DrawThemeMenuItem(&menu, &item, 20, 120, kThemeMenuActive, 4, recordAndPaint, 0) == paramErr);
+	CHECK(DrawThemeMenuItem(NULL, &item, 20, 120, kThemeMenuActive, kThemeMenuItemPlain, recordAndPaint, 0) == paramErr);
+	CHECK(DrawThemeMenuItem(&menu, NULL, 20, 120, kThemeMenuActive, kThemeMenuItemPlain, recordAndPaint, 0) == paramErr);
+	CHECK(g_calls == 0);
+
 	return finish("hitheme_appearance_menucb");
 }
 

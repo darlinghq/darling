@@ -657,4 +657,48 @@ OSStatus DrawThemeMenuTitle(const Rect *inMenuBarRect, const Rect *inTitleRect, 
 	return callContentProc(inTitleProc, content, colors[state == kThemeMenuDisabled ? 2 : state], inTitleData);
 }
 
+struct MenuItem
+{
+	Rect menu;
+	ThemeMenuState state;
+	ThemeMenuItemType type;
+};
+
+static OSStatus drawMenuItem(CGContextRef context, CGRect r, ThemeDrawState state, uintptr_t arg)
+{
+	const struct MenuItem *i = (const struct MenuItem *) arg;
+	CGRect menu = CGRectMake(i->menu.left, i->menu.top, i->menu.right - i->menu.left, i->menu.bottom - i->menu.top);
+	HIThemeMenuItemDrawInfo info = { 0, i->type, i->state };
+	return HIThemeDrawMenuItem(&menu, &r, &info, context, kHIThemeOrientationNormal, NULL);
+}
+
+// Both rectangles are in the port's coordinates. The item's background (and the arrow of a hierarchical item) is drawn
+// in the item rectangle, then the program's function is called in the item less GetThemeMenuItemExtra's padding (the
+// width from the left, the height from the middle), unless it is NIL or the item is a scroll arrow, which has no
+// content (the page says to pass NIL). The virtual top and bottom of the menu say where a scrolled menu really ends,
+// which the theme's flat items do not show (GUESS C134).
+OSStatus DrawThemeMenuItem(const Rect *inMenuRect, const Rect *inItemRect, SInt16 inVirtualMenuTop,
+	SInt16 inVirtualMenuBottom, ThemeMenuState inState, ThemeMenuItemType inItemType, MenuItemDrawingUPP inDrawProc,
+	UInt32 inUserData)
+{
+	ThemeMenuState state;
+	if (inMenuRect == NULL || inItemRect == NULL || inItemType > kThemeMenuItemScrollDownArrow ||
+		themeMenuState(inState, &state) != noErr)
+		return paramErr;
+	struct MenuItem item = { *inMenuRect, state, inItemType };
+	OSStatus status = drawInPort(inItemRect, kThemeStateActive, (uintptr_t) &item, 0, drawMenuItem);
+	if (status != noErr || inDrawProc == NULL || inItemType == kThemeMenuItemScrollUpArrow || inItemType == kThemeMenuItemScrollDownArrow)
+		return status;
+	SInt16 extraHeight, extraWidth;
+	status = GetThemeMenuItemExtra(inItemType, &extraHeight, &extraWidth);
+	if (status != noErr)
+		return status;
+	Rect content = { (short) (inItemRect->top + extraHeight / 2), inItemRect->left, (short) (inItemRect->bottom - extraHeight / 2),
+		(short) (inItemRect->right - extraWidth) };
+	if (content.right <= content.left || content.bottom <= content.top)
+		return noErr;
+	static const ThemeTextColor colors[] = { kThemeTextColorMenuItemActive, kThemeTextColorMenuItemSelected, kThemeTextColorMenuItemDisabled };
+	return callContentProc(inDrawProc, content, colors[state == kThemeMenuDisabled ? 2 : state], inUserData);
+}
+
 #endif
