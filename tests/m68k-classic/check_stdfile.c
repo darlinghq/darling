@@ -191,6 +191,10 @@ static void *mock_newdialog(void *storage, const void *bounds, const uint8_t *ti
 
 static struct mdialog app_dialog_template;
 static int app_dialog_id;
+static int window_moves, window_centers;
+static void mock_movewindow(void) { window_moves++; }
+static int16_t mock_repositionwindow(void) { window_centers++; return 0; }
+
 static void *mock_getnewdialog(int16_t id, void *storage, void *behind)
 {
 	struct mdialog *d;
@@ -381,8 +385,8 @@ static void (*dialog_mock(const char *name))(void)
 		{ "GetDialogItemText", (void (*)(void))mock_getitemtext }, { "SetDialogItemText", (void (*)(void))mock_setitemtext },
 		{ "SelectDialogItemText", (void (*)(void))mock_selecttext }, { "DrawDialog", (void (*)(void))mock_drawdialog },
 		{ "SetDialogDefaultItem", (void (*)(void))mock_ok }, { "SetDialogCancelItem", (void (*)(void))mock_ok },
-		{ "GetDialogWindow", (void (*)(void))mock_ok }, { "ShowWindow", mock_nop }, { "SelectWindow", mock_nop }, { "MoveWindow", mock_nop },
-		{ "RepositionWindow", (void (*)(void))mock_ok }, { "SetPortDialogPort", mock_nop }, { "GlobalToLocal", (void (*)(void))mock_globaltolocal },
+		{ "GetDialogWindow", (void (*)(void))mock_ok }, { "ShowWindow", mock_nop }, { "SelectWindow", mock_nop }, { "MoveWindow", mock_movewindow },
+		{ "RepositionWindow", (void (*)(void))mock_repositionwindow }, { "SetPortDialogPort", mock_nop }, { "GlobalToLocal", (void (*)(void))mock_globaltolocal },
 		{ "TextFont", mock_nop }, { "TextSize", mock_nop }, { "EraseRect", mock_nop }, { "FrameRect", mock_nop }, { "InvertRect", mock_nop },
 		{ "PaintRect", mock_nop }, { "ClipRect", mock_nop }, { "NewRgn", (void (*)(void))mock_newrgn }, { "GetClip", (void (*)(void))mock_getclip },
 		{ "SetClip", (void (*)(void))mock_setclip }, { "DisposeRgn", mock_nop }, { "MoveTo", mock_nop }, { "DrawString", (void (*)(void))mock_drawstring },
@@ -447,6 +451,25 @@ static int16_t dhook_yd(int16_t item, void *dialog, void *yd)
 	if (nhook < 16)
 		hook_items[nhook++] = item + *(int *)yd;
 	(void)dialog;
+	return item;
+}
+
+/* A hook that reads the reply record the Custom call was given (it is the data pointer): what it describes at each call */
+static struct { uint8_t is_folder; uint8_t name[16]; uint32_t parent; int16_t vol; uint32_t type; } reply_seen[16];
+static int nreply_seen;
+static int16_t dhook_reply(int16_t item, void *dialog, void *yd)
+{
+	const uint8_t *r = yd;
+
+	(void)dialog;
+	if (nreply_seen < 16) {
+		reply_seen[nreply_seen].is_folder = r[80];
+		memcpy(reply_seen[nreply_seen].name, r + 12, 1u + (r[12] < 15 ? r[12] : 15u));
+		reply_seen[nreply_seen].parent = classic_get32(r + 8);
+		reply_seen[nreply_seen].vol = (int16_t)classic_get16(r + 6);
+		reply_seen[nreply_seen].type = classic_get32(r + 2);
+		nreply_seen++;
+	}
 	return item;
 }
 
@@ -577,6 +600,24 @@ static void dialog_tests(void)
 		}
 		CHECK("the file in the folder is chosen: the specification has directory 200 and the name", std[0] == 1 && last_spec_dir == 200 && std[12] == 3
 			&& !memcmp(std + 13, "inn", 3));
+	/* the reply of a Custom call describes the selection while its hook runs (sfFile, sfIsFolder), and (-1,-1) centers the dialog */
+	{
+		struct step look[] = { { S_CLICK, 0, NULL, 70, 20, 100 }, { S_CLICK, 0, NULL, 56, 20, 500 }, { S_ITEM, 2 } };
+
+		nreply_seen = 0;
+		window_moves = window_centers = 0;
+		begin(look, 3);
+		memset(std, 0xEE, sizeof std);
+		classic_sf_CustomGetFile(NULL, 1, types, std, 128, 0xFFFFFFFFu, (void *)dhook_reply, NULL, NULL, NULL, std);
+		CHECK("the hook is called with the first call, two clicks, the cancel button and the last call", nreply_seen == 5);
+		CHECK("nothing selected: sfFile has the folder shown as its parent and an empty name, sfIsFolder is FALSE",
+			reply_seen[0].is_folder == 0 && reply_seen[0].name[0] == 0 && reply_seen[0].parent == 100 && reply_seen[0].type == 0);
+		CHECK("a folder selected: sfIsFolder is TRUE and sfFile is the folder (named, its parent the folder shown)",
+			reply_seen[1].is_folder == 1 && reply_seen[1].name[0] == 3 && !memcmp(reply_seen[1].name + 1, "sub", 3) && reply_seen[1].parent == 100);
+		CHECK("a file selected: sfIsFolder is FALSE, sfFile is the file and sfType its Finder type",
+			reply_seen[2].is_folder == 0 && reply_seen[2].name[0] == 4 && !memcmp(reply_seen[2].name + 1, "hide", 4) && reply_seen[2].type == 0x54455854u);
+		CHECK("the point (-1,-1) centers the dialog on the screen: it is repositioned, not moved to a place", window_centers == 1 && window_moves == 0);
+	}
 		begin((struct step[]){ { S_KEY, 0x1F }, { S_ITEM, 3 } }, 2);
 		memset(sf, 0xEE, sizeof sf);
 		classic_sf_SFGetFile(0, NULL, NULL, 1, types, (void *)dhook, sf);
