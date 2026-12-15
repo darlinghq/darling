@@ -185,11 +185,11 @@ bool isResetKey(CFStringRef text)
 
 double eventTime(double given)
 {
-	// GetCurrentEventTime: seconds since boot
+	// GetCurrentEventTime: seconds since boot, not counting sleep
 	if (given != 0)
 		return given;
 	struct timespec now;
-	clock_gettime(CLOCK_MONOTONIC, &now);
+	clock_gettime(CLOCK_UPTIME_RAW, &now);
 	return now.tv_sec + now.tv_nsec / 1e9;
 }
 
@@ -334,7 +334,7 @@ bool afterParagraphEnd(const UniChar* text, UniCharCount length, UniCharCount of
 
 // The boundary of the kind: at or after offset (forward), at or before it (backward); strictly after or before when iterating.
 // Offsets are in 16-bit units; 0 and the length are always boundaries.
-EXPORT OSStatus findBreak(UCTextBreakType type, UCTextBreakOptions options, const UniChar* text, UniCharCount length, UniCharCount start, UniCharCount* result)
+OSStatus findBreak(UCTextBreakType type, UCTextBreakOptions options, const UniChar* text, UniCharCount length, UniCharCount start, UniCharCount* result)
 {
 	bool backwards = options & kUCTextBreakGoBackwardsMask, iterate = options & kUCTextBreakIterateMask;
 	if (type == kUCTextBreakParagraphMask)
