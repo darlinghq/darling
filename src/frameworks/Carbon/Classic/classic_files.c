@@ -23,7 +23,7 @@ enum {
 	PB_KILL_IO_CODE = 1,                                    /* cscKillIO: what PBKillIO does to a video driver */
 	PB_IODIRID = 48,                                        /* ioDirID of the HFS records; ioFlNum of the old file record, ioWDDirID */
 	PB_IOWDPROCID = 28, PB_IOWDINDEX = 26, PB_IOWDVREFNUM = 32,
-	PB_IOVFNDRINFO = 90,                                    /* ioVFndrInfo of HVolumeParam: the volume's Finder information, 32 bytes */
+	PB_IOVOLINDEX = 28, PB_IOVFNDRINFO = 90,                                    /* ioVFndrInfo of HVolumeParam: the volume's Finder information, 32 bytes */
 	PB_VOLSLOTS_FIRST = 24, PB_VOLSLOTS_END = 52,           /* the fields PBHGetVol writes beyond the name and the volume */
 	ROOT_DIR_ID = 2,                                        /* fsRtDirID */
 	FSSPEC_SIZE = 70,
@@ -327,6 +327,23 @@ static int16_t system_folder_answer(int16_t err, void *block)
 int16_t classic_PBGetVInfoSync(void *pb) { return system_folder_answer(volume_style(PBGetVInfoSync, pb, 1), pb); }
 int16_t classic_PBHGetVInfoSync(void *pb) { return system_folder_answer(volume_style(PBHGetVInfoSync, pb, 1), pb); }
 int16_t classic_PBFlushVolSync(void *pb) { return volume_style(PBFlushVolSync, pb, 0); }
+
+/* PBSetVInfo (HFSDispatch selector 11) changes the volume's dates, attributes, backup date and Finder information (Inside Macintosh: Files, "Volume
+   Information"). Darling's volume is the root file system of the host, which keeps none of these, and Carbon's file manager has no call that sets them.
+   GUESS: the call answers what a look-up of the volume answers (a volume that is not there: nsvErr) and then succeeds without changing anything, so that a
+   program that touches the volume's modification date after changing a folder goes on. The look-up runs on a copy of the parameter block, which keeps what
+   the program put in its fields.
+   Test: tests/m68k-classic/setvinfo1 */
+int16_t classic_PBSetVInfoSync(void *pb)
+{
+	uint8_t copy[PB_IOVFNDRINFO + 32];
+
+	if (pb == NULL)
+		return PARAM_ERR;
+	memcpy(copy, pb, sizeof copy);
+	classic_put16(copy + PB_IOVOLINDEX, 0);  /* the look-up is by the volume, not by an index */
+	return volume_style(PBHGetVInfoSync, copy, 0);
+}
 int16_t classic_PBHGetVolParmsSync(void *pb) { return volume_style(PBHGetVolParmsSync, pb, 0); }
 
 /* Eject takes the volume away and ejects its media, as UnmountVol does and then asks the drive. Darling's volume is the startup volume, which
@@ -647,6 +664,7 @@ ASYNC(PBControl, classic_PBControlSync)
 ASYNC(PBStatus, classic_PBStatusSync)
 ASYNC(PBKillIO, classic_PBKillIOSync)
 ASYNC(PBHGetVInfo, classic_PBHGetVInfoSync)
+ASYNC(PBSetVInfo, classic_PBSetVInfoSync)
 ASYNC(PBHRename, classic_PBHRenameSync)
 ASYNC(PBGetVol, classic_PBGetVolSync)
 ASYNC(PBHGetVol, PBHGetVolSync)
