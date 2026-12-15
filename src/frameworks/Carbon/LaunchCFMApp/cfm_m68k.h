@@ -215,7 +215,7 @@ enum cfm_m68k_status cfm_m68k_read_guest(struct cfm_m68k *m, uint32_t addr, void
 enum cfm_m68k_status cfm_m68k_write_guest(struct cfm_m68k *m, uint32_t addr, const void *src, uint32_t len,
 	struct cfm_m68k_error *err);
 
-/* Makes m the single-arch 68k engine (sets runs_m68k, m68k_ctx, m68k_call, m68k_stub). */
+/* Makes m the single-arch 68k engine (sets runs_m68k, m68k_ctx, m68k_call, m68k_term, m68k_stub). */
 void cfm_m68k_attach(struct cfm_m68k *m, struct cfm_host *host);
 
 /* Attaches m as the 68k execution side of a dual-architecture host (leaves runs_m68k == 0). */
@@ -224,5 +224,9 @@ void cfm_m68k_attach_dual(struct cfm_host *host, struct cfm_m68k *m);
 /* cfm_host.m68k_call for a CFM-68K fragment: ctx is struct cfm_m68k *, tvect gets arg, and D0 comes back.
    A failure or missing/closed engine prints to stderr and exits with status 1. */
 uint32_t cfm_m68k_host_call(void *ctx, uint32_t tvect, uint32_t arg);
+
+/* cfm_host.m68k_term: the termination routine at tvect is entered with no argument on the stack, only the return address
+   (IM PPCSoftware-63: void (void)). Fails as cfm_m68k_host_call does. */
+void cfm_m68k_host_term(void *ctx, uint32_t tvect);
 
 #endif

@@ -372,7 +372,8 @@ static void test_term(struct cfm_m68k *m)
 	struct cfm_fragment frag;
 	struct cfm_error err;
 	size_t len = fx68_build(file, sizeof file, FX68_APP | FX68_TERM);
-	uint32_t data, main_result;
+	struct cfm_m68k_error e;
+	uint32_t data, main_result, sp = 0;
 
 	host.runs_m68k = 1;
 	cfm_m68k_attach(m, &host);
@@ -387,6 +388,9 @@ static void test_term(struct cfm_m68k *m)
 		&& read32(data + FX68_INIT_STORE_AT) == 0x12345678u);
 	cfm_posix_run_term();
 	CHECK("the term routine ran on the engine", read32(data + FX68_INIT_STORE_AT) == FX68_TERM_MARK);
+	/* IM PPCSoftware-63, void (void): its A7 at entry is that of a call with no argument, the top less the return address only */
+	CHECK("with no argument pushed", call(m, data + FX68_V(FX68_GETSP), NULL, 0, &sp, &e) == CFM_M68K_OK
+		&& read32(data + FX68_TERM_SP_AT) == sp);
 	fx68_put32((uint8_t *)(uintptr_t)(data + FX68_INIT_STORE_AT), 0x12345678u);
 	cfm_posix_run_term();
 	CHECK("and only once", read32(data + FX68_INIT_STORE_AT) == 0x12345678u);
