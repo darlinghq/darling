@@ -176,6 +176,7 @@ if (COMPONENT_gui_stubs)
 	darling_add_unit(fw-VideoDecodeAcceleration VideoDecodeAcceleration)
 	darling_add_unit(fw-Vision Vision)
 	darling_add_unit(fw-VisionKit VisionKit)
+	add_subdirectory(ImmersiveMediaSupport)
 	add_subdirectory(WidgetKit)
 endif()
 
