@@ -501,7 +501,6 @@ static void dialog_tests(void)
 	memset(sf, 0xEE, sizeof sf);
 	classic_sf_SFPutFile(0, prompt, orig, (void *)dhook, sf);
 	CHECK("a hook gets a Dialog Manager dialog: the dialog pointer is not NIL", hook_dialog != NULL && ndlg == 1);
-	CHECK("the file list draws with the clip region of its box and gives the port's clip region back", clip_gets > 0 && clip_gets == clip_sets);
 	CHECK("the hook is called with the first call, a null event, the name item, the save button and the last call",
 		nhook == 5 && hook_items[0] == -1 && hook_items[1] == 100 && hook_items[2] == 7 && hook_items[3] == 1 && hook_items[4] == -2);
 	CHECK("the name item (7) of SFPutFile holds the original name at the first call", hook_name_first[0] == 4 && !memcmp(hook_name_first + 1, "orig", 4));
@@ -557,6 +556,7 @@ static void dialog_tests(void)
 		classic_sf_SFGetFile(0, NULL, (void *)hide_hide, -1, types, (void *)dhook, sf);
 		CHECK("the open dialog's list item is a user item and its draw procedure ran: files shown, the file the filter hides is not",
 			drawn_has("alpha") && drawn_has("beta") && drawn_has("sub") && !drawn_has("hide"));
+		CHECK("the file list draws with the clip region of its box and gives the port's clip region back", clip_gets > 0 && clip_gets == clip_sets);
 			CHECK("the down arrow selects the first entry, a click the second; Open (1) answers the selected file",
 			sf[0] == 1 && sf[10] == 4 && !memcmp(sf + 11, "beta", 4));
 		CHECK("the hook saw the first call, the clicks on the list (7), the open item and the last call",
