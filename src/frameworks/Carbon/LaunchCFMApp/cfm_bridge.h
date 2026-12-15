@@ -21,6 +21,7 @@ enum { CFM_BRIDGE_ARGS = CFM_INVOKE_ARGS };  /* r3 to r10: a bridge routine sees
 enum cfm_port_change { CFM_PORT_SET_PORT, CFM_PORT_SET_GWORLD, CFM_PORT_SET_WINDOW_PORT, CFM_PORT_SET_DIALOG_PORT };
 
 struct classic_tb;
+struct cfm_fragments;
 
 /* What a routine reaches: guest memory and the Darling state it maps onto. */
 struct cfm_bridge_env {
@@ -52,6 +53,9 @@ struct cfm_bridge_env {
 	struct classic_tb *classic;
 	/* The 68K engine's side of Mixed Mode (cfm_mm68k.h), or NULL where there is no engine: a 68K routine is then refused */
 	const struct cfm_mm68k_ops *m68k;
+	/* The table of code fragment connections (GetMemFragment's), or NULL: CallUniversalProc of a static routine descriptor whose
+	   PowerPC fragment needs preparing prepares it there. */
+	struct cfm_fragments *fragments;
 };
 
 /* Runs the routine for one call: args are r3 to r10; *result is r3 on return, set to args[0] first, so a routine
