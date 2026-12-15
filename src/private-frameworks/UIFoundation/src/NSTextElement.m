@@ -151,12 +151,8 @@
     id<NSTextContentStorageDelegate> delegate = [self delegate];
     if ([delegate respondsToSelector: @selector(textContentStorage:textParagraphWithRange:)])
         paragraph = [delegate textContentStorage: self textParagraphWithRange: NSMakeRange(start, end - start)];
-    // A nil answer gets the default paragraph. One whose text is not the characters of the range would break the offsets
-    // of every element after it, so it is an error (Darling's choice).
-    if (paragraph != nil && [[paragraph attributedString] length] != end - start)
-        [NSException raise: NSInternalInconsistencyException
-                    format: @"-[%@ textContentStorage:textParagraphWithRange:] of %@ returned %@ whose text is not the %lu characters at %lu",
-                            [delegate class], delegate, paragraph, (unsigned long) (end - start), (unsigned long) start];
+    // A nil answer gets the default paragraph. The delegate may answer a paragraph of other (display) text: the element still
+    // takes the range of the characters it stands for (Darling's choice; the documentation sets no length rule).
     if (paragraph == nil)
         paragraph = [[[NSTextParagraph alloc]
                 initWithAttributedString: [[self textStorage] attributedSubstringFromRange: NSMakeRange(start, end - start)]]

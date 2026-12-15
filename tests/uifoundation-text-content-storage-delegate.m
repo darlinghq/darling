@@ -4,7 +4,7 @@
 // documentation: the delegate is weak (not retained, nil once it is gone); textContentStorage:textParagraphWithRange: supplies
 // the paragraph element of each paragraph; textContentManager:shouldEnumerateTextElement:options: skips the elements it
 // rejects in -enumerateTextElementsFromLocation:options:usingBlock:. Darling's choices, not probed: nil gets the default
-// paragraph, a paragraph whose text is not the range raises, and layout does not consult shouldEnumerate.
+// paragraph, a paragraph of other text keeps the storage range, and layout does not consult shouldEnumerate.
 // No display needed. Built without ARC: clang -framework AppKit uifoundation-text-content-storage-delegate.m
 #import <AppKit/AppKit.h>
 #import <UIFoundation/NSTextElement.h>
@@ -32,7 +32,7 @@ static int failures;
 @interface ParagraphDelegate : NSObject {
 @public
     BOOL custom;
-    BOOL wrongText;      // answers a paragraph of other text, which is an error
+    BOOL wrongText;      // answers a paragraph of other (display) text
     BOOL rejectSecond;   // shouldEnumerate answers NO for the second paragraph
     NSMutableArray *asked;
 }
@@ -145,17 +145,25 @@ int main(void) {
             printf("  got %s\n", [[seen description] UTF8String]);
         delegate->rejectSecond = NO;
 
-        // A paragraph whose text is not the range raises instead of breaking the offsets after it.
+        // A paragraph of other text is accepted: the element keeps the range of the characters it stands for.
         delegate->wrongText = YES;
-        BOOL raised = NO;
+        seen = elements(cs);
+        CHECK([seen isEqual: customs], "a paragraph of other text keeps the storage ranges (Darling's choice)");
+        if (![seen isEqual: customs])
+            printf("  got %s\n", [[seen description] UTF8String]);
+        BOOL laidOut = NO;
         @autoreleasepool {
-            @try {
-                elements(cs);
-            } @catch (NSException *e) {
-                raised = [[e name] isEqualToString: NSInternalInconsistencyException];
-            }
+            NSTextLayoutManager *lm = [[NSTextLayoutManager alloc] init];
+            [cs addTextLayoutManager: lm];
+            NSTextContainer *c = [[NSTextContainer alloc] initWithSize: NSMakeSize(300, 1e7)];
+            lm.textContainer = c;
+            [lm ensureLayoutForRange: [lm documentRange]];
+            laidOut = YES;
+            [cs removeTextLayoutManager: lm];
+            [c release];
+            [lm release];
         }
-        CHECK(raised, "a paragraph of other text raises NSInternalInconsistencyException (Darling's choice)");
+        CHECK(laidOut, "layout with a paragraph of other text does not crash");
         delegate->wrongText = NO;
 
         // A delegate without the methods gets the default paragraphs.
