@@ -63,7 +63,7 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location);
     id _viewportLayoutController;
     void *_activeWalks;              // innermost running fragment enumeration (TextLayoutFragmentWalk)
     BOOL _adoptedLayoutManager;      // _layoutManager belongs to a text view
-    id _delegate;                    // unretained
+    id _delegate;                    // weak: objc_storeWeak / objc_loadWeak only
 }
 @end
 
@@ -150,7 +150,7 @@ typedef struct TextLayoutFragmentWalk {
 @end
 
 @interface NSTextLayoutManager (UIFoundationDelegate)
-// Unretained: Apple documents the delegate as weak, and MRR code here has no weak references.
+// Weak, as documented (the runtime's objc_storeWeak, since this is MRR code).
 - (id<NSTextLayoutManagerDelegate>) delegate;
 - (void) setDelegate: (id<NSTextLayoutManagerDelegate>) delegate;
 @end

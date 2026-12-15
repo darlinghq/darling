@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Darling developers
 //
 // NSTextLayoutManager.delegate (public API, macOS 12), tested against the public documentation: the delegate is weak (not
-// retained), and textLayoutManager:textLayoutFragmentForLocation:inTextElement: supplies the layout fragment of each
+// retained, and nil once it is gone), and textLayoutManager:textLayoutFragmentForLocation:inTextElement: supplies the layout fragment of each
 // paragraph. A nil answer gets the default fragment; that is Darling's choice, since the Swift signature allows no nil.
 // The other two delegate methods are declared but Darling's layout does not consult them yet.
 // No display needed. Built without ARC: clang -framework AppKit uifoundation-text-layout-manager-delegate.m
@@ -32,6 +32,7 @@ static int failures;
 @interface FragmentDelegate : NSObject  {
 @public
     BOOL custom;
+    BOOL badRange; // answers a fragment that covers no text, which is an error (Darling's choice)
     NSMutableArray *offsets;
     NSMutableArray *elementLengths;
 }
@@ -58,8 +59,19 @@ static int failures;
     [elementLengths addObject: [NSNumber numberWithInteger: [[(NSTextParagraph *) element attributedString] length]]];
     if (!custom)
         return nil;
+    if (badRange) {
+        NSTextRange *empty = [[[NSTextRange alloc] initWithLocation: location] autorelease];
+        return [[[CustomFragment alloc] initWithTextElement: element range: empty] autorelease];
+    }
     return [[[CustomFragment alloc] initWithTextElement: element range: nil] autorelease];
 }
+@end
+
+// Has no delegate method at all.
+@interface PlainDelegate : NSObject
+@end
+
+@implementation PlainDelegate
 @end
 
 static NSArray *fragmentClasses(NSTextLayoutManager *lm) {
@@ -103,7 +115,7 @@ int main(void) {
         CHECK([lm delegate] == delegate, "delegate round trip");
         CHECK([delegate retainCount] == retains, "the delegate is not retained");
 
-        // The fragments made before the delegate was set are kept; a text change makes new ones.
+        // The fragments made before the delegate was set are kept until the layout is invalidated.
         [lm invalidateLayoutForRange: [lm documentRange]];
         NSArray *classes = fragmentClasses(lm);
         NSArray *custom = [NSArray arrayWithObjects: @"CustomFragment", @"CustomFragment", @"CustomFragment", nil];
@@ -117,12 +129,35 @@ int main(void) {
         [lm invalidateLayoutForRange: [lm documentRange]];
         CHECK([fragmentClasses(lm) isEqual: expected], "delegate answering nil: default fragments (Darling's choice)");
 
-        // Weak: the delegate going away elsewhere does not crash a later set to nil.
+        // A delegate that answers a fragment covering no text raises instead of laying out for ever.
+        delegate->custom = YES;
+        delegate->badRange = YES;
+        [lm invalidateLayoutForRange: [lm documentRange]];
+        BOOL raised = NO;
+        @try {
+            fragmentClasses(lm);
+        } @catch (NSException *e) {
+            raised = [[e name] isEqualToString: NSInternalInconsistencyException];
+        }
+        CHECK(raised, "a delegate fragment with a bad range raises NSInternalInconsistencyException (Darling's choice)");
+        delegate->badRange = NO;
+
+        // A delegate without the method gets the default fragments.
+        PlainDelegate *plain = [[PlainDelegate alloc] init];
+        [lm setDelegate: plain];
+        [lm invalidateLayoutForRange: [lm documentRange]];
+        CHECK([fragmentClasses(lm) isEqual: expected], "a delegate without the method: default fragments");
+        [plain release];
+        [lm setDelegate: nil];
+
+        // Weak: once the delegate is deallocated the layout manager's delegate is nil and layout goes on with defaults.
         [lm setDelegate: delegate];
         [delegate release];
+        CHECK([lm delegate] == nil, "a deallocated delegate reads back as nil");
+        [lm invalidateLayoutForRange: [lm documentRange]];
+        CHECK([fragmentClasses(lm) isEqual: expected], "layout after the delegate went away: default fragments");
         [lm setDelegate: nil];
         CHECK([lm delegate] == nil, "nil after setting nil");
-        CHECK([fragmentClasses(lm) isEqual: expected], "no delegate again: default fragments");
 
         [lm release];
         [cs release];

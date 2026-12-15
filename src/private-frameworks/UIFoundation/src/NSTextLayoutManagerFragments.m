@@ -84,21 +84,29 @@
 }
 
 - (BOOL) _layOutNextFragment {
-    NSTextParagraph *paragraph = [[self _contentStorage] _paragraphElementAtOffset: TLM_LAYOUT(self)->_laidOutLength];
+    NSUInteger startOffset = TLM_LAYOUT(self)->_laidOutLength;
+    NSTextParagraph *paragraph = [[self _contentStorage] _paragraphElementAtOffset: startOffset];
     if (paragraph == nil)
         return NO;
     NSTextLayoutFragment *fragment = nil;
-    id<NSTextLayoutManagerDelegate> delegate = TLM_LAYOUT(self)->_delegate;
+    id<NSTextLayoutManagerDelegate> delegate = [self delegate];
     if ([delegate respondsToSelector: @selector(textLayoutManager:textLayoutFragmentForLocation:inTextElement:)])
         fragment = [delegate textLayoutManager: self textLayoutFragmentForLocation: [[paragraph elementRange] location] inTextElement: paragraph];
     // A nil answer gets the default fragment (Darling's choice; the Swift signature does not allow nil).
     if (fragment == nil)
         fragment = [[[NSTextLayoutFragment alloc] initWithTextElement: paragraph range: nil] autorelease];
+    NSUInteger end = _NSTextOffsetOfLocation([[fragment rangeInElement] endLocation]);
+    // A delegate's fragment that does not end past the start would make the layout loop or corrupt offsets, so it is an
+    // error (Darling's choice).
+    if (end == NSNotFound || end <= startOffset)
+        [NSException raise: NSInternalInconsistencyException
+                    format: @"-[%@ textLayoutManager:textLayoutFragmentForLocation:inTextElement:] of %@ returned %@ whose range ends at %@, not past offset %lu",
+                            [delegate class], delegate, fragment, [[fragment rangeInElement] endLocation], (unsigned long) startOffset];
     [fragment _setTextLayoutManager: self];
     [fragment _layoutForContainerWidth: TLM_LAYOUT(self)->_layoutWidth padding: TLM_LAYOUT(self)->_layoutPadding originY: 0];
     [fragment _setOriginY: ([TLM_LAYOUT(self)->_laidOutFragments count] > 0 ? TLM_LAYOUT(self)->_laidOutBottom + TLM_LAYOUT(self)->_laidOutBottomMargin : 0) + [fragment topMargin]];
     [TLM_LAYOUT(self)->_laidOutFragments addObject: fragment];
-    TLM_LAYOUT(self)->_laidOutLength = _NSTextOffsetOfLocation([[fragment rangeInElement] endLocation]);
+    TLM_LAYOUT(self)->_laidOutLength = end;
     TLM_LAYOUT(self)->_laidOutBottom = CGRectGetMaxY([fragment layoutFragmentFrame]);
     TLM_LAYOUT(self)->_laidOutBottomMargin = [fragment bottomMargin];
     [self _validateRenderingAttributesForFragment: fragment];

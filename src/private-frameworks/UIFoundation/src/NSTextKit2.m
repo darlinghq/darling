@@ -523,6 +523,7 @@ _NSTextLayoutManagerLayout *_NSTextLayoutManagerLayoutOf(NSTextLayoutManager *ma
     [TLM_LAYOUT(self)->_renderingAttributes release];
     [TLM_LAYOUT(self)->_renderingAttributesValidator release];
     [TLM_LAYOUT(self)->_viewportLayoutController release];
+    objc_storeWeak(&TLM_LAYOUT(self)->_delegate, nil);
     [_textContentManager removeTextLayoutManager: self];
     if (!TLM_LAYOUT(self)->_adoptedLayoutManager)
         [[_layoutManager textStorage] removeLayoutManager: _layoutManager];
@@ -599,11 +600,11 @@ _NSTextLayoutManagerLayout *_NSTextLayoutManagerLayoutOf(NSTextLayoutManager *ma
 }
 
 - (id<NSTextLayoutManagerDelegate>) delegate {
-    return TLM_LAYOUT(self)->_delegate;
+    return objc_loadWeak(&TLM_LAYOUT(self)->_delegate);
 }
 
 - (void) setDelegate: (id<NSTextLayoutManagerDelegate>) delegate {
-    TLM_LAYOUT(self)->_delegate = delegate;
+    objc_storeWeak(&TLM_LAYOUT(self)->_delegate, delegate);
 }
 
 - (NSLayoutManager *) _textKit1LayoutManager {
