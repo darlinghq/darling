@@ -5639,6 +5639,26 @@ RgnHandle GetGrayRgn(void)
 	return gray;
 }
 
+// The GrayRgn low-memory global (Carbon's LowMem.h spelling): the region of the desktop, which GetGrayRgn() answers
+RgnHandle LMGetGrayRgn(void)
+{
+	return GetGrayRgn();
+}
+
+// The GhostWindow low-memory global: the window that the Window Manager hides and brings back as the front window, with no effect of its own
+// here (a window is hidden by HideWindow); a program that stores one reads it back
+static WindowRef g_ghostWindow;
+
+WindowRef LMGetGhostWindow(void)
+{
+	return g_ghostWindow;
+}
+
+void LMSetGhostWindow(WindowRef value)
+{
+	g_ghostWindow = value;
+}
+
 long PinRect(const Rect* theRect, Point thePt)
 {
 	if (!theRect)

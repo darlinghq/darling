@@ -410,6 +410,7 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "CarbonLib", "LMGetKeyThresh", cfm_tb_lm_get_key_thresh },
 	{ "CarbonLib", "LMGetKeyRepThresh", cfm_tb_lm_get_key_rep_thresh },
 	{ "InterfaceLib", "LMGetMainDevice", cfm_tb_lm_get_main_device },
+	{ "InterfaceLib", "LMGetApplZone", cfm_tb_application_zone },
 	{ "InterfaceLib", "LMGetWindowList", cfm_tb_lm_get_window_list },
 	{ "InterfaceLib", "PBDeleteSync", cfm_tb_pb_delete },
 	{ "InterfaceLib", "PBGetWDInfoSync", cfm_tb_pb_get_wd_info },
