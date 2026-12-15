@@ -19,9 +19,19 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <AppKit/NSFont.h>
 #import <AppKit/NSParagraphStyle.h>
+#import <AppKit/NSTextContainer.h>
 #import <AppKit/NSTypesetter.h>
 
-@class NSTextContainer, NSRangeArray, NSParagraphStyle;
+@class NSRangeArray;
+
+// AppKit's NSTextContainer.h does not declare the macOS 10.11+ variant yet; UIFoundation
+// implements it in NSTextContainer.m.
+@interface NSTextContainer (UIFoundationLineFragment)
+- (NSRect) lineFragmentRectForProposedRect: (NSRect) proposedRect
+                                   atIndex: (NSUInteger) characterIndex
+                          writingDirection: (NSWritingDirection) baseWritingDirection
+                             remainingRect: (NSRect *) remainingRect;
+@end
 
 @interface NSTypesetter_concrete : NSTypesetter {
     IMP _layoutNextFragment;
@@ -81,6 +91,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
                     remainingRect: (NSRectPointer) remainingRect
                  forTextContainer: (NSTextContainer *) container
                      proposedRect: (NSRect) proposedRect
+                          atIndex: (NSUInteger) characterIndex
+                 writingDirection: (NSWritingDirection) writingDirection
                       lineSpacing: (CGFloat) lineSpacing
            paragraphSpacingBefore: (CGFloat) paragraphSpacingBefore
             paragraphSpacingAfter: (CGFloat) paragraphSpacingAfter;

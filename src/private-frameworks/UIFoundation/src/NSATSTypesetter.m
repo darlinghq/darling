@@ -58,11 +58,21 @@ static void makeSharedTypesetter(void) {
         return;
     }
 
+    NSLayoutManager *lm = [self layoutManager];
+    NSUInteger charIndex = (lm != nil && startingGlyphIndex < [lm numberOfGlyphs])
+            ? [lm characterIndexForGlyphAtIndex: startingGlyphIndex]
+            : startingGlyphIndex;
+    NSParagraphStyle *ps = [self currentParagraphStyle];
+    NSWritingDirection dir = (ps != nil && [ps baseWritingDirection] == NSWritingDirectionRightToLeft)
+            ? NSWritingDirectionRightToLeft
+            : NSWritingDirectionLeftToRight;
     [NSTypesetter_concrete _computeLineFragmentRect: lineFragmentRect
                                            usedRect: lineFragmentUsedRect
                                       remainingRect: remainingRect
                                    forTextContainer: [self currentTextContainer]
                                        proposedRect: proposedRect
+                                            atIndex: charIndex
+                                   writingDirection: dir
                                         lineSpacing: lineSpacing
                              paragraphSpacingBefore: paragraphSpacingBefore
                               paragraphSpacingAfter: paragraphSpacingAfter];

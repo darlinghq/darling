@@ -23,6 +23,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSTextStorage.h>
 #import <AppKit/NSTextView.h>
 #import <Foundation/NSKeyedArchiver.h>
+#import "NSTypesetter_concrete.h"
 
 static const CGFloat NSTextContainerDefaultLineFragmentPadding = 5.0;
 
@@ -296,7 +297,11 @@ static NSString *const _NSTextContainerViewFrameDidChangeNotification =
 }
 
 - (BOOL) isSimpleRectangularTextContainer {
-    return YES;
+    SEL modernSel = @selector(lineFragmentRectForProposedRect:atIndex:writingDirection:remainingRect:);
+    SEL legacySel = @selector(lineFragmentRectForProposedRect:sweepDirection:movementDirection:remainingRect:);
+    Class base = [NSTextContainer class];
+    return [self methodForSelector: modernSel] == [base instanceMethodForSelector: modernSel] &&
+           [self methodForSelector: legacySel] == [base instanceMethodForSelector: legacySel];
 }
 
 - (BOOL) containsPoint: (NSPoint) point {
@@ -324,8 +329,24 @@ static NSString *const _NSTextContainerViewFrameDidChangeNotification =
     if (result.size.height <= 0)
         result = NSZeroRect;
 
-    *remaining = NSZeroRect;
+    if (remaining != NULL)
+        *remaining = NSZeroRect;
 
+    return result;
+}
+
+- (NSRect) lineFragmentRectForProposedRect: (NSRect) proposedRect
+                                   atIndex: (NSUInteger) characterIndex
+                          writingDirection: (NSWritingDirection) baseWritingDirection
+                             remainingRect: (NSRect *) remainingRect
+{
+    NSRect localRem = NSZeroRect;
+    NSRect result = [self lineFragmentRectForProposedRect: proposedRect
+                                           sweepDirection: NSLineSweepRight
+                                        movementDirection: NSLineMovesDown
+                                            remainingRect: &localRem];
+    if (remainingRect != NULL)
+        *remainingRect = localRem;
     return result;
 }
 

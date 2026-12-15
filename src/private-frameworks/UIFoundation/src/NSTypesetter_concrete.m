@@ -88,11 +88,28 @@ static void setActiveTypesetterHead(struct _UIFActiveTypesetter *head) {
     return nil;
 }
 
+static NSUInteger characterIndexForLayoutGlyph(NSLayoutManager *lm, NSUInteger glyphIndex) {
+    if (lm != nil && glyphIndex < [lm numberOfGlyphs])
+        return [lm characterIndexForGlyphAtIndex: glyphIndex];
+    return glyphIndex;
+}
+
+static NSWritingDirection resolvedWritingDirection(NSParagraphStyle *ps, uint8_t paraBidiLevel) {
+    NSWritingDirection dir = ps != nil ? [ps baseWritingDirection] : NSWritingDirectionNatural;
+    if (dir == NSWritingDirectionRightToLeft)
+        return NSWritingDirectionRightToLeft;
+    if (dir == NSWritingDirectionNatural && (paraBidiLevel & 1))
+        return NSWritingDirectionRightToLeft;
+    return NSWritingDirectionLeftToRight;
+}
+
 + (void) _computeLineFragmentRect: (NSRectPointer) lineFragmentRect
                          usedRect: (NSRectPointer) lineFragmentUsedRect
                     remainingRect: (NSRectPointer) remainingRect
                  forTextContainer: (NSTextContainer *) container
                      proposedRect: (NSRect) proposedRect
+                          atIndex: (NSUInteger) characterIndex
+                 writingDirection: (NSWritingDirection) writingDirection
                       lineSpacing: (CGFloat) lineSpacing
            paragraphSpacingBefore: (CGFloat) paragraphSpacingBefore
             paragraphSpacingAfter: (CGFloat) paragraphSpacingAfter
@@ -102,8 +119,8 @@ static void setActiveTypesetterHead(struct _UIFActiveTypesetter *head) {
     *remPtr = NSZeroRect;
     NSRect rect = container != nil
             ? [container lineFragmentRectForProposedRect: proposedRect
-                                          sweepDirection: NSLineSweepRight
-                                       movementDirection: NSLineMovesDown
+                                                 atIndex: characterIndex
+                                        writingDirection: writingDirection
                                            remainingRect: remPtr]
             : NSZeroRect;
     if (lineFragmentUsedRect != NULL && !NSIsEmptyRect(rect)) {
@@ -141,11 +158,17 @@ static void setActiveTypesetterHead(struct _UIFActiveTypesetter *head) {
             paragraphSpacingAfter: (CGFloat) paragraphSpacingAfter
 {
     NSTextContainer *container = _container != nil ? _container : [self currentTextContainer];
+    NSUInteger charIndex = characterIndexForLayoutGlyph(UIF_EXTRA_NSTypesetter(self)->_layoutManager,
+                                                        startingGlyphIndex);
+    NSWritingDirection dir = resolvedWritingDirection(UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle,
+                                                      _currentParagraphBidiLevel);
     [NSTypesetter_concrete _computeLineFragmentRect: lineFragmentRect
                                            usedRect: lineFragmentUsedRect
                                       remainingRect: remainingRect
                                    forTextContainer: container
                                        proposedRect: proposedRect
+                                            atIndex: charIndex
+                                   writingDirection: dir
                                         lineSpacing: lineSpacing
                              paragraphSpacingBefore: paragraphSpacingBefore
                               paragraphSpacingAfter: paragraphSpacingAfter];
@@ -250,9 +273,13 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             _scanRect = NSZeroRect;
         _lineInitialRect = _scanRect;
     } else {
+        NSUInteger charIndex = characterIndexForLayoutGlyph(UIF_EXTRA_NSTypesetter(self)->_layoutManager,
+                                                            _nextGlyphLocation);
+        NSWritingDirection dir = resolvedWritingDirection(UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle,
+                                                          _currentParagraphBidiLevel);
         _scanRect = [_container lineFragmentRectForProposedRect: _scanRect
-                                                 sweepDirection: NSLineSweepRight
-                                              movementDirection: NSLineMovesDown
+                                                        atIndex: charIndex
+                                               writingDirection: dir
                                                   remainingRect: remainingRect];
         if (_scanRect.origin.y > proposedRect.origin.y || _scanRect.size.height <= 0) {
 #if DEBUG_GETLINEFRAGMENTRECT
@@ -697,12 +724,17 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             NSLog(@"_scanRect height changed");
 #endif
             // Check we still fit if something changed our height
+            NSUInteger lineGlyph = [_glyphRangesInLine count] > 0
+                    ? [_glyphRangesInLine rangeAtIndex: 0].location
+                    : fragmentRange.location;
+            NSUInteger charIndex = characterIndexForLayoutGlyph(UIF_EXTRA_NSTypesetter(self)->_layoutManager, lineGlyph);
+            NSWritingDirection dir = resolvedWritingDirection(UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle,
+                                                              _currentParagraphBidiLevel);
             _scanRect.size.height = height;
-            _scanRect = [_container
-                    lineFragmentRectForProposedRect: _scanRect
-                                     sweepDirection: NSLineSweepRight
-                                  movementDirection: NSLineMovesDown
-                                      remainingRect: remainingRect];
+            _scanRect = [_container lineFragmentRectForProposedRect: _scanRect
+                                                            atIndex: charIndex
+                                                   writingDirection: dir
+                                                      remainingRect: remainingRect];
         }
         if (!NSEqualRects(_scanRect, NSZeroRect)) {
 #if DEBUG_GETLINEFRAGMENTRECT
@@ -1330,10 +1362,13 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                         MAX(_scanRect.size.height,
                             UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle.minimumLineHeight);
             }
+            NSUInteger extraCharIndex = [UIF_EXTRA_NSTypesetter(self)->_string length];
+            NSWritingDirection dir = resolvedWritingDirection(UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle,
+                                                              _currentParagraphBidiLevel);
             _scanRect =
                     [_container lineFragmentRectForProposedRect: _scanRect
-                                                 sweepDirection: NSLineSweepRight
-                                              movementDirection: NSLineMovesDown
+                                                        atIndex: extraCharIndex
+                                               writingDirection: dir
                                                   remainingRect: &remainingRect];
             NSRect usedRect = _scanRect;
             usedRect.origin.x += _container.lineFragmentPadding;
