@@ -920,6 +920,18 @@ void HCreateResFile(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileN
 	FSpCreateResFile(&spec, 0x3F3F3F3F, 0x3F3F3F3F, 0);
 }
 
+// CreateResFile and OpenResFile (Inside Macintosh: More Macintosh Toolbox, Resource Manager): the file is named in the default directory
+// (volume 0, directory 0: the same as HCreateResFile and HOpenResFile with those), a new file gets the creator and type '????'
+void CreateResFile(ConstStr255Param fileName)
+{
+	HCreateResFile(0, 0, fileName);
+}
+
+ResFileRefNum OpenResFile(ConstStr255Param fileName)
+{
+	return HOpenResFile(0, 0, fileName, 0);
+}
+
 #endif
 
 ResAttributes GetResAttrs(Handle res)

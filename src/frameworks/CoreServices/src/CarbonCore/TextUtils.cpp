@@ -205,6 +205,12 @@ short IdenticalText(const void* aPtr, const void* bPtr, short aLen, short bLen, 
 	}
 	return 0;
 }
+
+// IUMagIDString: IdenticalText with the current international resources (0 when the strings are identical, 1 when not)
+short IUMagIDString(const void* aPtr, const void* bPtr, short aLen, short bLen)
+{
+	return IdenticalText(aPtr, bPtr, aLen, bLen, NULL);
+}
 // The classes of Mac Roman bytes for word selection: letters and digits make words, a run of spaces and tabs is one word,
 // and every other byte is a word of its own
 enum WordClass { kWordLetter, kWordSpace, kWordOther };
