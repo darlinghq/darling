@@ -68,8 +68,8 @@
     return _viewportRange;
 }
 
-// macOS calls the updater from -layoutViewport (P38); what it passes is not probed yet (P39), so Darling stores it only
-// (Darling's choice). A copy of a heap block is the same object, so the getter returns what was set (P38).
+// What the updater is passed is not probed yet (P39), so Darling stores it only. Copying is Darling's choice: a copy of a
+// heap block is the same object, which is what P38 saw.
 - (void) setRenderingSurfaceUpdater: (void (^)(void)) updater {
     void (^copied)(void) = [updater copy];
     [_renderingSurfaceUpdater release];

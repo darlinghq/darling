@@ -17,6 +17,12 @@ static int failures;
         failures += !ok; \
     } while (0)
 
+// Not in the public headers: the selectors are private, as in UIFoundation's own sources.
+@interface NSTextViewportLayoutController (RenderingSurfaceUpdaterTest)
+- (void) setRenderingSurfaceUpdater: (void (^)(void)) updater;
+- (void (^)(void)) renderingSurfaceUpdater;
+@end
+
 @interface ViewportDelegate : NSObject <NSTextViewportLayoutControllerDelegate>
 @end
 
@@ -28,6 +34,13 @@ static int failures;
         configureRenderingSurfaceForTextLayoutFragment: (NSTextLayoutFragment *) fragment {
 }
 @end
+
+// Darling's choice (P38 probed only a heap block): a stack block is copied, so it is still callable after its scope ended.
+static void setStackBlock(NSTextViewportLayoutController *vc, int *calls, BOOL *differs) {
+    void (^stack)(void) = ^{ (*calls)++; };
+    vc.renderingSurfaceUpdater = stack;
+    *differs = (void *) vc.renderingSurfaceUpdater != (void *) stack;
+}
 
 int main(void) {
     @autoreleasepool {
@@ -57,6 +70,14 @@ int main(void) {
         vc.renderingSurfaceUpdater = nil;
         CHECK(vc.renderingSurfaceUpdater == nil, "nil after setting nil");
         [heap release];
+
+        int calls = 0;
+        BOOL differs = NO;
+        setStackBlock(vc, &calls, &differs);
+        CHECK(differs, "a stack block is copied: the getter returns another object (Darling's choice)");
+        vc.renderingSurfaceUpdater();
+        CHECK(calls == 1, "the stored copy is callable after the enclosing scope ended (Darling's choice)");
+        vc.renderingSurfaceUpdater = nil;
 
         vc.delegate = nil;
         [delegate release];

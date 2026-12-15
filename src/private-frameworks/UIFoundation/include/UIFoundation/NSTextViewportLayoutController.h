@@ -58,9 +58,6 @@
 // The text of the fragments the last layoutViewport reported; nil before any.
 @property(readonly, retain) NSTextRange *viewportRange;
 
-// The block macOS calls from -layoutViewport (black-box probe P38). Darling only keeps it, a copy as with any block property.
-@property(copy) void (^renderingSurfaceUpdater)(void);
-
 // Reports the fragments that intersect the viewport: willLayout, the configure call for each fragment, didLayout.
 - (void) layoutViewport;
 // Moves the viewport so that the fragment holding the location starts at its top. Returns how far the top moved, which is

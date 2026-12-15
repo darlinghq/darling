@@ -22,6 +22,7 @@
 #import <AppKit/NSTextRange.h>
 #import <UIFoundation/NSTextElement.h>
 #import <UIFoundation/NSTextLayoutFragment.h>
+#import <UIFoundation/NSTextViewportLayoutController.h>
 #import "NSTextContainer-Private.h"
 
 // A character offset into an NSTextContentStorage.
@@ -120,4 +121,11 @@ typedef struct TextLayoutFragmentWalk {
 @interface NSTextLayoutManager (UIFoundationClientStack)
 // The TextKit 1 layout manager this one lays out with.
 - (NSLayoutManager *) _textKit1LayoutManager;
+@end
+
+@interface NSTextViewportLayoutController (UIFoundationRenderingSurfaceUpdater)
+// macOS calls the block from -layoutViewport (probe P38); Darling only stores it. P38 shows that a heap block comes back as
+// the same object; copying the block is Darling's choice.
+- (void) setRenderingSurfaceUpdater: (void (^)(void)) updater;
+- (void (^)(void)) renderingSurfaceUpdater;
 @end
