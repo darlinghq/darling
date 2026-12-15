@@ -787,7 +787,7 @@ void cfm_m68k_attach(struct cfm_m68k *m, struct cfm_host *host)
 	host->runs_m68k = 1;
 	host->m68k_ctx = m;
 	host->m68k_call = cfm_m68k_host_call;
-	host->m68k_term = cfm_m68k_host_term;
+	host->m68k_call0 = cfm_m68k_host_call0;
 	host->m68k_stub = cfm_m68k_host_stub;
 }
 
@@ -796,7 +796,7 @@ void cfm_m68k_attach_dual(struct cfm_host *host, struct cfm_m68k *m)
 	host->runs_m68k = 0;
 	host->m68k_ctx = m;
 	host->m68k_call = cfm_m68k_host_call;
-	host->m68k_term = cfm_m68k_host_term;
+	host->m68k_call0 = cfm_m68k_host_call0;
 	host->m68k_stub = cfm_m68k_host_stub;
 }
 
@@ -824,7 +824,7 @@ uint32_t cfm_m68k_host_call(void *ctx, uint32_t tvect, uint32_t arg)
 	return host_call(ctx, tvect, &arg, 1);
 }
 
-void cfm_m68k_host_term(void *ctx, uint32_t tvect)
+uint32_t cfm_m68k_host_call0(void *ctx, uint32_t tvect)
 {
-	host_call(ctx, tvect, NULL, 0);
+	return host_call(ctx, tvect, NULL, 0);
 }

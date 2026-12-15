@@ -48,7 +48,7 @@ struct cfm_host {
 	uint32_t (*call)(void *ctx, uint32_t tvect, uint32_t arg);
 	/* Arranges for the routine at tvect to be called, with no argument, when the process exits normally. */
 	void (*at_exit)(void *ctx, uint32_t tvect);
-	/* The same for a CFM-68K termination routine, which is called with m68k_term, not call. cfm_run uses it for a fragment of that
+	/* The same for a CFM-68K termination routine, which is called with m68k_call0, not call. cfm_run uses it for a fragment of that
 	   architecture when it is set, and at_exit otherwise (a host that runs one architecture). */
 	void (*at_exit_m68k)(void *ctx, uint32_t tvect);
 	/* The guest address of an entry for the bridge routine (cfm_bridge.h): a guest call to it must run
@@ -104,8 +104,9 @@ struct cfm_host {
 	/* Context and entry point for CFM-68K calls on single- or dual-architecture hosts (m68k-classic C4). */
 	void *m68k_ctx;
 	uint32_t (*m68k_call)(void *ctx, uint32_t tvect, uint32_t arg);
-	/* Calls a CFM-68K termination routine, which takes no parameter and gives no result (IM PPCSoftware-63): nothing is pushed for it. */
-	void (*m68k_term)(void *ctx, uint32_t tvect);
+	/* Calls a CFM-68K routine that takes no parameter, with nothing pushed for it, and returns D0: a termination routine (IM PPCSoftware-63)
+	   and a main (GUESS L3). */
+	uint32_t (*m68k_call0)(void *ctx, uint32_t tvect);
 	/* A sentence on why the last map call failed, valid until the next call of the host; NULL or "" if there is none. cfm_map_sections
 	   quotes it in the error of a failed map. May be NULL. */
 	const char *(*map_failure)(void *ctx);
