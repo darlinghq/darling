@@ -15,6 +15,8 @@
 
 #include <CoreGraphics/CoreGraphics.h>
 #include <CoreText/CoreText.h>
+#include <pthread.h>
+#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 #include "QDPortPrivate.h"
@@ -33,7 +35,7 @@ static struct QDPort *text_port(void)
 
 // The font of a family number, size (0: 12 points) and style (bold and italic); *styleOut, when not NULL, gets the
 // styles of the face that the font has (bold and italic: those whose font exists)
-static CTFontRef create_font_for(short familyID, short pointSize, Style face, Style *styleOut)
+static CTFontRef make_font_for(short familyID, short pointSize, Style face, Style *styleOut)
 {
 	CGFloat size = pointSize > 0 ? pointSize : 12;
 	CTFontRef font = NULL;
@@ -67,6 +69,75 @@ static CTFontRef create_font_for(short familyID, short pointSize, Style face, St
 				*styleOut = face & (kQDBold | kQDItalic);
 		}
 	}
+	return font;
+}
+
+// The fonts that make_font_for made, so that a program that draws text over and over in the same few fonts does not
+// make a new Core Text font for each call: finding a bold or italic face of a family looks at every face the family
+// has, which takes long with many installed fonts. A font is immutable, so the cached one is handed out again
+// (retained). The key is what the font was made from: the family's name (the number only for the system and
+// application fonts, which have no looked-up name), the size and the style.
+enum { kFontCacheSize = 32 };
+
+static struct {
+	CFStringRef family;   // NULL for the system font, the application font and numbers that name no family
+	short familyID;       // used when family is NULL
+	short pointSize;
+	Style face;
+	Style provided;
+	CTFontRef font;
+} g_fontCache[kFontCacheSize];
+static unsigned g_fontCacheNext;
+static pthread_mutex_t g_fontCacheLock = PTHREAD_MUTEX_INITIALIZER;
+
+static CTFontRef create_font_for(short familyID, short pointSize, Style face, Style *styleOut)
+{
+	Str255 name;
+	CFStringRef family = NULL;
+	if (familyID != kQDSystemFont && familyID != kQDApplFont && _QDFamilyName(familyID, name))
+		family = CFStringCreateWithPascalString(NULL, name, kCFStringEncodingMacRoman);
+
+	pthread_mutex_lock(&g_fontCacheLock);
+	for (unsigned i = 0; i < kFontCacheSize; i++) {
+		if (!g_fontCache[i].font || g_fontCache[i].pointSize != pointSize || g_fontCache[i].face != face)
+			continue;
+		bool same = family ? (g_fontCache[i].family && CFEqual(g_fontCache[i].family, family))
+		                   : (!g_fontCache[i].family && g_fontCache[i].familyID == familyID);
+		if (!same)
+			continue;
+		CTFontRef hit = (CTFontRef) CFRetain(g_fontCache[i].font);
+		if (styleOut)
+			*styleOut = g_fontCache[i].provided;
+		pthread_mutex_unlock(&g_fontCacheLock);
+		if (family)
+			CFRelease(family);
+		return hit;
+	}
+	pthread_mutex_unlock(&g_fontCacheLock);
+
+	Style provided = 0;
+	CTFontRef font = make_font_for(familyID, pointSize, face, &provided);
+	if (styleOut)
+		*styleOut = provided;
+	if (font) {
+		pthread_mutex_lock(&g_fontCacheLock);
+		unsigned slot = g_fontCacheNext++ % kFontCacheSize;
+		CTFontRef oldFont = g_fontCache[slot].font;
+		CFStringRef oldFamily = g_fontCache[slot].family;
+		g_fontCache[slot].family = family ? (CFStringRef) CFRetain(family) : NULL;
+		g_fontCache[slot].familyID = familyID;
+		g_fontCache[slot].pointSize = pointSize;
+		g_fontCache[slot].face = face;
+		g_fontCache[slot].provided = provided;
+		g_fontCache[slot].font = (CTFontRef) CFRetain(font);
+		pthread_mutex_unlock(&g_fontCacheLock);
+		if (oldFont)
+			CFRelease(oldFont);
+		if (oldFamily)
+			CFRelease(oldFamily);
+	}
+	if (family)
+		CFRelease(family);
 	return font;
 }
 
