@@ -78,6 +78,19 @@ int main(void)
 		CHECK(g_actions == 0);
 		CHECK(part == kControlNoPart || part == kControlCheckBoxPart);
 	}
+	// GetAuxiliaryControlRecord (Control Manager Reference): FALSE for a control whose color table was not changed, the handle of its
+	// auxiliary control record all the same, owned by the control, with a cleared acRefCon the program may use; the same handle every time
+	if (push) {
+		AuxCtlHandle ac = NULL, again = NULL;
+
+		CHECK(GetAuxiliaryControlRecord(push, &ac) == false && ac != NULL && *ac != NULL && (*ac)->acOwner == push && (*ac)->acRefCon == 0);
+		if (ac)
+			(*ac)->acRefCon = 4711;
+		CHECK(GetAuxiliaryControlRecord(push, &again) == false && again == ac && (*again)->acRefCon == 4711);
+		ac = (AuxCtlHandle) 1;
+		CHECK(GetAuxiliaryControlRecord(NULL, &ac) == false && ac == NULL);
+		CHECK(GetAuxiliaryControlRecord(push, NULL) == false);
+	}
 	// an ID that is none of the classic ones and no Appearance one is still refused
 	CHECK(NewControl(window, &r, pEmpty, true, 0, 0, 1, 7, 0) == NULL);
 	DisposeWindow(window);

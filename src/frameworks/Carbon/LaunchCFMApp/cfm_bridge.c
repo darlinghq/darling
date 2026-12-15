@@ -11,6 +11,18 @@
 #include "cfm_upp.h"
 #include "classic_toolbox.h"
 
+static _Thread_local const uint32_t *gate_args;
+
+void cfm_bridge_set_stack_args(const uint32_t *args)
+{
+	gate_args = args;
+}
+
+const uint32_t *cfm_bridge_stack_args(const uint32_t *args)
+{
+	return args != NULL && args == gate_args ? args + 24 : NULL;
+}
+
 static void put32(uint8_t *p, uint32_t v)
 {
 	p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16); p[2] = (uint8_t)(v >> 8); p[3] = (uint8_t)v;
@@ -286,6 +298,7 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "ApplicationZone", cfm_tb_application_zone },
 	{ "InterfaceLib", "LMGetApplLimit", cfm_tb_get_appl_limit },
 	{ "InterfaceLib", "LMGetCurApName", cfm_tb_get_cur_ap_name },
+	{ "InterfaceLib", "LMGetFinderName", cfm_tb_get_finder_name },
 	{ "InterfaceLib", "GetDefFontSize", cfm_tb_get_def_font_size },
 	{ "InterfaceLib", "MeasureText", cfm_tb_measure_text },
 	{ "InterfaceLib", "SystemTask", nothing_to_do },  /* no desk accessories (GUESS T5) */
@@ -428,10 +441,18 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "SFPutFile", cfm_tb_sf_put_file },
 	{ "InterfaceLib", "SFPGetFile", cfm_tb_sfp_get_file },
 	{ "InterfaceLib", "SFPPutFile", cfm_tb_sfp_put_file },
+	{ "InterfaceLib", "CustomGetFile", cfm_tb_custom_get_file },
+	{ "InterfaceLib", "CustomPutFile", cfm_tb_custom_put_file },
 	{ "InterfaceLib", "OpenDriver", cfm_tb_open_driver },
 	{ "InterfaceLib", "CloseDriver", cfm_tb_close_driver },
 	{ "InterfaceLib", "VInstall", cfm_tb_vinstall },
 	{ "InterfaceLib", "VRemove", cfm_tb_vremove },
+	{ "InterfaceLib", "SlotVInstall", cfm_tb_slot_vinstall },
+	{ "InterfaceLib", "SlotVRemove", cfm_tb_slot_vremove },
+	{ "InterfaceLib", "PtrZone", cfm_tb_ptr_zone },
+	{ "InterfaceLib", "Rename", cfm_tb_rename },
+	{ "InterfaceLib", "SetFLock", cfm_tb_set_flock },
+	{ "InterfaceLib", "RstFLock", cfm_tb_rst_flock },
 	{ "InterfaceLib", "SysEnvirons", cfm_tb_sys_environs },
 	{ "InterfaceLib", "NGetTrapAddress", cfm_tb_n_get_trap_address },
 	{ "InterfaceLib", "GetToolTrapAddress", cfm_tb_get_tool_trap_address },
