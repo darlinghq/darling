@@ -327,6 +327,14 @@ OSStatus FSGetCatalogInfo(const FSRef* ref, uint32_t infoBits, FSCatalogInfo* in
 			infoOut->dataLogicalSize = st.st_size;
 			infoOut->dataPhysicalSize = st.st_blocks*512;
 		}
+
+		if (infoBits & kFSCatInfoRsrcSizes)
+		{
+			// the resource fork is the extended attribute (a directory has none)
+			const ssize_t rsrc = S_ISDIR(st.st_mode) ? -1 : ::getxattr(path.c_str(), "com.apple.ResourceFork", nullptr, 0, 0, 0);
+			infoOut->rsrcLogicalSize = rsrc > 0 ? (UInt64) rsrc : 0;
+			infoOut->rsrcPhysicalSize = rsrc > 0 ? (((UInt64) rsrc + 4095) & ~(UInt64) 4095) : 0;
+		}
 		
 		int uaccess;
 		
@@ -692,7 +700,8 @@ OSErr PBMakeFSRefUnicodeSync(FSRefParam *paramBlock)
 }
 
 // Forks opened with FSOpenFork. The data fork is the file itself; the resource fork is the
-// com.apple.ResourceFork extended attribute (as used by the Resource Manager), read into memory.
+// com.apple.ResourceFork extended attribute (as used by the Resource Manager), read into memory; a resource fork that is
+// written to is written back to the attribute when it is flushed or closed.
 // Refnums start above the resource files' so they don't collide with Resource Manager refnums, which FSCloseFork also accepts.
 struct OpenFork
 {
@@ -702,6 +711,7 @@ struct OpenFork
 	SInt8 permissions = 0;
 	std::vector<uint8_t> data;
 	SInt64 position = 0; // current mark of an in-memory (resource) fork; a data fork uses the fd offset
+	bool dirty = false; // an in-memory fork that has been written to and not stored yet
 };
 
 static std::map<FSIORefNum, OpenFork> g_openForks;
@@ -714,12 +724,19 @@ static FSIORefNum nextForkRefNum(FSIORefNum current)
 	return current + kFCBSize >= kFirstForkRefNum + kFCBSize * kForkRefNumCount ? kFirstForkRefNum : (FSIORefNum) (current + kFCBSize);
 }
 
-// QUIRK: opening the resource fork of a file that has none fails with eofErr, a fork name other than
+// QUIRK: opening the resource fork of a file that has none for reading fails with eofErr, a fork name other than
 // the data and resource fork names with errFSBadForkName, and closing a reference number that is not
 // open with fnOpnErr (FSGetForkSize reports rfNumErr for it).
 // Not documented. Evidence: black-box observation on macOS 27.0.1, arm64 and x86_64 (tier 2),
 // vd-upstream/mac-probes/v123-fork-probe.c.
 // Test: tests/src/file_manager_forks.c
+//
+// QUIRK: opening the resource fork of a file that has none with write permission (fsWrPerm or fsRdWrPerm) succeeds: the
+// fork is empty, and what is written to it is the file's resource fork afterwards (on an HFS+ volume even a read-only open
+// succeeds, with an empty fork). Not documented. Evidence: black-box observation on macOS 10.14.4 i386 (FSOpenFork and
+// PBHOpenRF) and macOS 26.7.3 x86_64 (FSOpenFork), on the startup volume and a mounted HFS+ disk image (tier 2),
+// vd-upstream/mac-probes/rf.c.
+// Test: tests/src/file_manager_rsrc_write.c
 OSErr FSOpenFork(const FSRef* ref, UniCharCount forkNameLength, const UniChar* forkName, SInt8 permissions, FSIORefNum* forkRefNum)
 {
 	std::string path;
@@ -771,7 +788,9 @@ OSErr FSOpenFork(const FSRef* ref, UniCharCount forkNameLength, const UniChar* f
 			return errFSBadForkName;
 
 		ssize_t size = ::getxattr(path.c_str(), "com.apple.ResourceFork", nullptr, 0, 0, 0);
-		if (size < 0)
+		if (size < 0 && errno == ENOATTR && (permissions & 3) >= fsWrPerm)
+			size = 0;
+		else if (size < 0)
 			return (errno == ENOATTR) ? eofErr : makeOSStatus(errno);
 		fork.data.resize(size);
 		if (size > 0 && ::getxattr(path.c_str(), "com.apple.ResourceFork", fork.data.data(), size, 0, 0) != size)
@@ -823,9 +842,33 @@ OSErr FSGetForkSize(FSIORefNum forkRefNum, SInt64* forkSize)
 	return noErr;
 }
 
+// Stores a resource fork that was written to (as the extended attribute). The caller holds g_openForksLock.
+static OSErr storeResourceFork(OpenFork& fork)
+{
+	if (fork.fd != -1 || !fork.resourceFork || !fork.dirty)
+		return noErr;
+	// setxattr writes the value over the attribute's start (a resource fork attribute is written at a position), it does not shorten the
+	// attribute: one that is to be shorter is removed first
+	const ssize_t current = ::getxattr(fork.path.c_str(), "com.apple.ResourceFork", nullptr, 0, 0, 0);
+	if (current > (ssize_t) fork.data.size())
+		::removexattr(fork.path.c_str(), "com.apple.ResourceFork", 0);
+	if (::setxattr(fork.path.c_str(), "com.apple.ResourceFork", fork.data.data(), fork.data.size(), 0, 0) != 0)
+		return errno == ENOSPC ? (OSErr) dskFulErr : (errno == EROFS || errno == EACCES || errno == EPERM ? (OSErr) wrPermErr : (OSErr) ioErr);
+	fork.dirty = false;
+	return noErr;
+}
+
+OSErr fsFlushResourceFork(FSIORefNum forkRefNum)
+{
+	std::lock_guard<std::mutex> lock(g_openForksLock);
+	auto it = g_openForks.find(forkRefNum);
+	return it == g_openForks.end() ? (OSErr) noErr : storeResourceFork(it->second);
+}
+
 OSErr FSCloseFork(FSIORefNum forkRefNum)
 {
 	bool closed = false;
+	OSErr stored = noErr;
 	{
 		std::lock_guard<std::mutex> lock(g_openForksLock);
 		auto it = g_openForks.find(forkRefNum);
@@ -833,6 +876,7 @@ OSErr FSCloseFork(FSIORefNum forkRefNum)
 		{
 			if (it->second.fd != -1)
 				::close(it->second.fd);
+			stored = storeResourceFork(it->second);
 			g_openForks.erase(it);
 			closed = true;
 		}
@@ -840,7 +884,7 @@ OSErr FSCloseFork(FSIORefNum forkRefNum)
 	if (closed)
 	{
 		fcbForkClosed(forkRefNum);
-		return noErr;
+		return stored;
 	}
 
 	// Resource files opened with FSOpenResourceFile(Mapped) are closed with FSCloseFork too.
@@ -1076,7 +1120,9 @@ OSErr FSWriteFork(FSIORefNum forkRefNum, UInt16 positionMode, SInt64 positionOff
 		return paramErr;
 
 	OpenFork& fork = it->second;
-	if (fork.fd == -1)
+	const bool inMemory = fork.fd == -1;
+	// a resource fork is in memory and is written there, when it was opened for writing
+	if (inMemory && (!fork.resourceFork || (fork.permissions & 3) < fsWrPerm))
 		return wrPermErr;
 	const SInt64 size = forkSize(fork);
 	if (size < 0)
@@ -1085,6 +1131,19 @@ OSErr FSWriteFork(FSIORefNum forkRefNum, UInt16 positionMode, SInt64 positionOff
 	SInt64 start;
 	if (resolveForkPosition(forkMark(fork), size, positionMode, positionOffset, &start) == kForkPosBeforeStart)
 		return posErr;
+
+	if (inMemory)
+	{
+		if (start + (SInt64) requestCount > size)
+			fork.data.resize((size_t) (start + requestCount), 0);
+		if (requestCount)
+			memcpy(fork.data.data() + start, buffer, requestCount);
+		fork.dirty = fork.dirty || requestCount > 0;
+		forkSetMark(fork, start + (SInt64) requestCount);
+		if (actualCount)
+			*actualCount = requestCount;
+		return noErr;
+	}
 
 	ssize_t done = requestCount ? ::pwrite(fork.fd, buffer, requestCount, (off_t) start) : 0;
 	if (done < 0)
@@ -1104,7 +1163,8 @@ OSErr FSSetForkSize(FSIORefNum forkRefNum, UInt16 positionMode, SInt64 positionO
 		return fnOpnErr;
 
 	OpenFork& fork = it->second;
-	if (fork.fd == -1)
+	const bool inMemory = fork.fd == -1;
+	if (inMemory && (!fork.resourceFork || (fork.permissions & 3) < fsWrPerm))
 		return wrPermErr;
 	const SInt64 size = forkSize(fork);
 	if (size < 0)
@@ -1114,6 +1174,17 @@ OSErr FSSetForkSize(FSIORefNum forkRefNum, UInt16 positionMode, SInt64 positionO
 	if (resolveForkPosition(forkMark(fork), size, positionMode, positionOffset, &target) == kForkPosBeforeStart)
 		return posErr;
 	const SInt64 mark = forkMark(fork);
+	if (inMemory)
+	{
+		if (target != size)
+		{
+			fork.data.resize((size_t) target, 0);
+			fork.dirty = true;
+		}
+		if (mark > target)
+			forkSetMark(fork, target);
+		return noErr;
+	}
 	if (::ftruncate(fork.fd, (off_t) target) != 0)
 		return errno == EBADF || errno == EINVAL ? wrPermErr : ioErr;
 	if (mark > target)

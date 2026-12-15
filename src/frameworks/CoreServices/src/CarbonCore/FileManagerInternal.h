@@ -56,6 +56,9 @@ OSErr fsSpecError(int err);
 // The path an FSRef stands for (FileManager.cpp)
 bool FSRefMakePath(const FSRef* fsref, std::string& out);
 
+// Stores what was written to an open resource fork (FileManager.cpp), for FSFlushFork
+OSErr fsFlushResourceFork(FSIORefNum forkRefNum);
+
 // A reference to the item at a path, taking a symbolic link at the end of the path for the item itself. The public
 // FSPathMakeRef() follows such a link, but a reference the File Manager makes for an item it created, moved or
 // listed must name that item and not what a link points to.

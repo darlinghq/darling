@@ -665,7 +665,6 @@ static OSErr openPathFork(const std::string& path, bool resourceFork, SInt8 perm
 	if (resourceFork)
 	{
 		FSGetResourceForkName(&forkName);
-		permission = fsRdPerm; // the resource fork is held in memory and cannot be written back
 	}
 	else
 		forkName.length = 0;
@@ -1942,7 +1941,8 @@ OSErr FSFlushFork(FSIORefNum forkRefNum)
 	int fd = openForkDescriptor(forkRefNum);
 	if (fd >= 0 && ::fsync(fd) != 0)
 		return osErrFromErrno(errno);
-	return noErr;
+	// a resource fork is in memory until it is stored
+	return fsFlushResourceFork(forkRefNum);
 }
 
 // ---- Calls on FSRefs ------------------------------------------------------------------------------------
