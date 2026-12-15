@@ -244,6 +244,13 @@ _NSTextLayoutManagerLayout *_NSTextLayoutManagerLayoutOf(NSTextLayoutManager *ma
 - (void) _setTextContentManager: (NSTextContentManager *) manager;
 @end
 
+// A factory view's own manager stays on its old storage (see _adoptLayoutManager:), and a manager whose container another
+// manager took no longer works for its views.
+static void updateClientTextViews(NSTextLayoutManager *manager, NSTextStorage *storage) {
+    if (!TLM_LAYOUT(manager)->_adoptedLayoutManager && [[manager textContainer] textLayoutManager] == manager)
+        [[manager _textKit1LayoutManager] _updateTextViewsForTextStorage: storage];
+}
+
 #pragma mark - NSTextContentManager
 
 @implementation _NSTextContentManagerDelegateBox
@@ -336,15 +343,28 @@ static const char contentManagerDelegateKey;
         [_textLayoutManagers indexOfObjectIdenticalTo: manager] != NSNotFound)
         return;
 
-    // The old content manager may hold the only reference, so keep the manager
-    // alive while it moves.
+    // Detachment notifies client text views synchronously, which can re-enter;
+    // keep both self and manager alive across it and re-check membership afterwards.
+    [self retain];
     [manager retain];
-    [manager.textContentManager removeTextLayoutManager: manager];
-    [_textLayoutManagers addObject: manager];
-    if (_primaryTextLayoutManager == nil)
-        _primaryTextLayoutManager = manager;
-    [manager _setTextContentManager: self];
+    for (int attempts = 0; attempts < 8 && manager.textContentManager != nil && manager.textContentManager != self; attempts++) {
+        NSTextContentManager *old = manager.textContentManager;
+        [old removeTextLayoutManager: manager];
+        if (manager.textContentManager == old)
+            break;
+    }
+    if (manager.textContentManager == nil &&
+        [_textLayoutManagers indexOfObjectIdenticalTo: manager] == NSNotFound) {
+        [_textLayoutManagers addObject: manager];
+        if (_primaryTextLayoutManager == nil)
+            _primaryTextLayoutManager = manager;
+        [manager _setTextContentManager: self];
+        updateClientTextViews(manager, [self isKindOfClass: [NSTextContentStorage class]]
+                                               ? [(NSTextContentStorage *) self textStorage]
+                                               : nil);
+    }
     [manager release];
+    [self release];
 }
 
 - (void) removeTextLayoutManager: (NSTextLayoutManager *) manager {
@@ -357,6 +377,7 @@ static const char contentManagerDelegateKey;
     if (_primaryTextLayoutManager == manager)
         _primaryTextLayoutManager = [_textLayoutManagers firstObject];
     [manager _setTextContentManager: nil];
+    updateClientTextViews(manager, nil);
     [manager release];
 }
 
@@ -429,12 +450,8 @@ static const char contentManagerDelegateKey;
     _textStorage = textStorage;
     for (NSTextLayoutManager *manager in _textLayoutManagers)
         [manager _setTextContentManager: self];
-    // A factory view's own manager stays on its old storage (see _adoptLayoutManager:), so its view is left alone.
-    for (NSTextLayoutManager *manager in [self textLayoutManagers]) {
-        // A manager whose container another manager took no longer works for its views.
-        if (!TLM_LAYOUT(manager)->_adoptedLayoutManager && [[manager textContainer] textLayoutManager] == manager)
-            [[manager _textKit1LayoutManager] _updateTextViewsForTextStorage: _textStorage];
-    }
+    for (NSTextLayoutManager *manager in [self textLayoutManagers])
+        updateClientTextViews(manager, _textStorage);
 }
 
 - (NSAttributedString *) attributedString {

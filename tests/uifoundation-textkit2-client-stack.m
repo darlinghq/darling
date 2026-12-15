@@ -6,7 +6,9 @@
 // another text storage moves the text views of its layout managers to it, as -[NSLayoutManager replaceTextStorage:] does.
 // Provenance: macOS 26.1.0 (arm64) black-box probe P37 (p37-out.txt) for the view following textContentStorage.textStorage
 // (cases 3 and 4) and for case 1, where a +textViewUsingTextLayoutManager: view follows it too; Darling does not follow
-// there, and the check marked GAP records that. Checks marked "Darling's choice" were not probed.
+// there, and the check marked GAP records that. Probe P43 (p43-out.txt) for moving a layout manager between content storages
+// via removeTextLayoutManager:, addTextLayoutManager: and replaceTextContentManager:. Checks marked "Darling's choice" were
+// not probed.
 // No display needed. Built without ARC: clang -framework AppKit uifoundation-textkit2-client-stack.m
 #import <AppKit/AppKit.h>
 #include <stdio.h>
@@ -91,6 +93,14 @@ static void factoryViewIsNotAClientStack(void) {
     view.textContentStorage.textStorage = s;
     // GAP: macOS follows the content storage here (P37 case 1); Darling points the content storage back at the view's.
     CHECK(view.textStorage == before, "GAP P37 case 1: factory view keeps its storage after cs.textStorage = S");
+
+    NSTextContentStorage *other = [[NSTextContentStorage alloc] init];
+    other.textStorage = s;
+    [view.textContentStorage removeTextLayoutManager: view.textLayoutManager];
+    CHECK(view.textStorage == before, "factory view keeps its storage after removeTextLayoutManager:");
+    [other addTextLayoutManager: view.textLayoutManager];
+    CHECK(view.textStorage == before, "factory view keeps its storage after addTextLayoutManager:");
+    [other release];
     [s release];
 }
 
@@ -145,6 +155,18 @@ static void containerTakenByAnotherManager(void) {
     cs1.textStorage = x;
     CHECK(view.textStorage == s2, "a manager whose container was taken leaves the view alone");
 
+    NSTextContentStorage *cs3 = [[NSTextContentStorage alloc] init];
+    NSTextStorage *s3 = [[NSTextStorage alloc] initWithString: @"three"];
+    cs3.textStorage = s3;
+    [cs1 removeTextLayoutManager: lm1];
+    CHECK(view.textStorage == s2 && view.textContentStorage == cs2,
+          "removing a manager whose container was taken leaves the view alone");
+    [cs3 addTextLayoutManager: lm1];
+    CHECK(view.textStorage == s2 && view.textContentStorage == cs2,
+          "adding a manager whose container was taken leaves the view alone");
+
+    [s3 release];
+    [cs3 release];
     [x release];
     [s2 release];
     [view release];
@@ -153,6 +175,76 @@ static void containerTakenByAnotherManager(void) {
     [lm1 release];
     [cs2 release];
     [cs1 release];
+}
+
+static void clientStackMovesBetweenContentStorages(void) {
+    NSTextContentStorage *a = [[NSTextContentStorage alloc] init];
+    NSTextContentStorage *b = [[NSTextContentStorage alloc] init];
+    NSTextContentStorage *c = [[NSTextContentStorage alloc] init];
+    NSTextStorage *s1 = [[NSTextStorage alloc] initWithString: @"abc"];
+    NSTextStorage *s2 = [[NSTextStorage alloc] initWithString: @"xyz"];
+    NSTextStorage *s3 = [[NSTextStorage alloc] initWithString: @"q"];
+    a.textStorage = s1;
+    b.textStorage = s2;
+    c.textStorage = s3;
+
+    NSTextLayoutManager *lm = [[NSTextLayoutManager alloc] init];
+    [a addTextLayoutManager: lm];
+    NSTextContainer *container = newContainer([NilLayoutManagerContainer class]);
+    lm.textContainer = container;
+    NSTextView *view = [[NSTextView alloc] initWithFrame: NSMakeRect(0, 0, 300, 200) textContainer: container];
+    CHECK(view.textStorage == s1 && view.textContentStorage == a && [view.string isEqualToString: @"abc"],
+          "P43 A: initial client stack matches content storage A");
+
+    [a removeTextLayoutManager: lm];
+    CHECK(lm.textContentManager == nil, "P43 B1: removeTextLayoutManager clears textContentManager");
+    CHECK(view.textStorage == nil && view.textContentStorage == nil,
+          "P43 B2: removeTextLayoutManager clears view.textStorage and view.textContentStorage");
+    CHECK(view.string != nil && [view.string isEqualToString: @""],
+          "P43 B2: removeTextLayoutManager leaves view.string empty");
+
+    [b addTextLayoutManager: lm];
+    CHECK(lm.textContentManager == b, "P43 C1: addTextLayoutManager sets textContentManager to B");
+    CHECK(view.textStorage == s2 && view.textContentStorage == b,
+          "P43 C3-C4: addTextLayoutManager moves view to B and s2");
+    CHECK([view.string isEqualToString: @"xyz"], "P43 C5: view.string reflects s2");
+
+    [lm replaceTextContentManager: c];
+    CHECK(lm.textContentManager == c, "P43 D1: replaceTextContentManager sets textContentManager to C");
+    CHECK(view.textStorage == s3 && view.textContentStorage == c,
+          "P43 D1: replaceTextContentManager moves view to C and s3");
+    CHECK([view.string isEqualToString: @"q"], "P43 D2: view.string reflects s3");
+
+    // Direct addTextLayoutManager: while still attached to another content storage clamps a longer selection (Darling's choice).
+    [a addTextLayoutManager: lm];
+    view.selectedRange = NSMakeRange(3, 0);
+    [c addTextLayoutManager: lm];
+    CHECK(lm.textContentManager == c && [[a textLayoutManagers] indexOfObjectIdenticalTo: lm] == NSNotFound,
+          "direct addTextLayoutManager: detaches from old content storage (Darling's choice)");
+    CHECK(view.textStorage == s3 && view.textContentStorage == c && [view.string isEqualToString: @"q"],
+          "direct addTextLayoutManager: moves view to C and s3 (Darling's choice)");
+    CHECK(view.selectedRange.location <= 1 && view.selectedRange.length == 0,
+          "direct addTextLayoutManager: clamps selection to shorter storage (Darling's choice)");
+
+    // Moving to a plain NSTextContentManager (not an NSTextContentStorage) clears view storage (Darling's choice).
+    NSTextContentManager *plain = [[NSTextContentManager alloc] init];
+    [plain addTextLayoutManager: lm];
+    CHECK(lm.textContentManager == plain, "plain NSTextContentManager sets textContentManager (Darling's choice)");
+    CHECK(view.textContentStorage == nil && view.textStorage == nil,
+          "plain NSTextContentManager clears view.textContentStorage and view.textStorage (Darling's choice)");
+    CHECK(view.string != nil && [view.string isEqualToString: @""],
+          "plain NSTextContentManager leaves view.string empty (Darling's choice)");
+    [plain release];
+
+    [view release];
+    [container release];
+    [lm release];
+    [s3 release];
+    [s2 release];
+    [s1 release];
+    [c release];
+    [b release];
+    [a release];
 }
 
 static void replaceTextStorageUnchanged(void) {
@@ -190,6 +282,7 @@ int main(void) {
         factoryViewIsNotAClientStack();
         clientStackFollowsContentStorage();
         containerTakenByAnotherManager();
+        clientStackMovesBetweenContentStorages();
         replaceTextStorageUnchanged();
     }
     if (failures == 0)
