@@ -509,6 +509,24 @@ static BOOL makeSpecOfPath(NSString* path, FSSpec* spec)
 	return err == noErr || err == fnfErr;
 }
 
+// The specification that the object filter gets for a folder: the folder's own directory ID as the parent and no name. The version
+// of the information record that goes with it is 1. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2), the filter of
+// vd-upstream/mac-probes/pp598c/nav_filter_folders.c saw both for every folder of a listing. Test: tests/src/carbon_navigation_filter_items.c
+static BOOL makeSpecOfFolder(NSString* path, FSSpec* spec)
+{
+	FSRef folderRef;
+	FSCatalogInfo info;
+
+	if (FSPathMakeRef((const UInt8*) [path fileSystemRepresentation], &folderRef, NULL) != noErr
+		|| FSGetCatalogInfo(&folderRef, kFSCatInfoVolume | kFSCatInfoNodeID, &info, NULL, NULL, NULL) != noErr)
+		return NO;
+	memset(spec, 0, sizeof(*spec));
+	spec->vRefNum = info.volume;
+	spec->parID = (SInt32) info.nodeID;
+	spec->name[0] = 0;
+	return YES;
+}
+
 // Seconds from 1904 to 1970, which Macintosh dates count from
 enum { kSecondsFrom1904To1970 = 2082844800U };
 
@@ -528,9 +546,10 @@ static BOOL offeredByObjectFilter(NSURL* url, BOOL directory, NavObjectFilterUPP
 	unsigned char finderInfo[32];
 	BOOL offered;
 
-	if (!path || stat(path, &st) != 0 || !makeSpecOfPath([url path], &spec))
+	if (!path || stat(path, &st) != 0 || !(directory ? makeSpecOfFolder([url path], &spec) : makeSpecOfPath([url path], &spec)))
 		return NO;
 	memset(&info, 0, sizeof(info));
+	info.version = 1;
 	info.isFolder = directory;
 	info.visible = [[[url path] lastPathComponent] hasPrefix: @"."] ? false : true;
 	info.creationDate = macDateOfTime(st.st_birthtimespec.tv_sec ? st.st_birthtimespec.tv_sec : st.st_ctime);

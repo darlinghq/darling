@@ -2571,6 +2571,10 @@ OSErr FSpGetFInfo(const FSSpec* spec, FInfo* fndrInfo)
 		return fnfErr;
 	if (::stat(path.c_str(), &st) != 0)
 		return fsSpecError(errno);
+	// QUIRK: a directory is not a file here: fnfErr, as PBHGetFInfo answers (see fileInfoCall in FileManagerHFS.cpp for the
+	// evidence). Test: tests/src/file_manager_finfo_folder.c (quirk_finfo_of_a_folder_is_fnfErr)
+	if (S_ISDIR(st.st_mode))
+		return fnfErr;
 	memset(raw, 0, sizeof(raw));
 	if (getxattr(path.c_str(), kFinderInfoAttribute, raw, sizeof(raw), 0, 0) < 0 && errno != ENOATTR)
 		return fsSpecError(errno);

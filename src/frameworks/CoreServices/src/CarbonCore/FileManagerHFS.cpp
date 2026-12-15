@@ -1024,8 +1024,13 @@ static OSErr fileInfoCall(HFileParam* p, bool useDirID, bool set)
 	struct stat st;
 	if (::stat(path.c_str(), &st) != 0)
 		return p->ioResult = osErrFromErrno(errno);
+	// QUIRK: the Finder information calls (PBHGetFInfo, HGetFInfo and the others that go through here) answer fnfErr for a
+	// directory, not notAFileErr. The documented result for these calls is fnfErr (file not found) and there is none for
+	// a directory, so a directory is a name with no file. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2),
+	// vd-upstream/mac-probes/pp598c/nav_filter_folders.c (PBHGetFInfoSync and FSpGetFInfo of an existing folder both
+	// answered -43). Test: tests/src/file_manager_finfo_folder.c (quirk_finfo_of_a_folder_is_fnfErr)
 	if (S_ISDIR(st.st_mode))
-		return p->ioResult = notAFileErr;
+		return p->ioResult = fnfErr;
 
 	if (set)
 	{
