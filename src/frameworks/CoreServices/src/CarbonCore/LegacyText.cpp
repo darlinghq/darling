@@ -29,12 +29,10 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <unicode/ubrk.h>
 #include <math.h>
 #include <time.h>
-#include <mutex>
-#include <vector>
-
 // The library exports the calls only: everything else, templates included, is hidden
 #define EXPORT __attribute__((visibility("default")))
 #pragma GCC visibility push(hidden)
+#include <mutex>
 
 // The scripts and the encodings are the same numbers up to the last Mac script (the base encodings 0 to 32 are the
 // Script Manager's script codes). Inference (TextCommon.h documents the base encodings only).
@@ -169,19 +167,13 @@ static const double kTypeSelectTimeout = 1.0;
 struct OpaqueUCTypeSelectRef
 {
 	std::mutex lock;
-	std::vector<UniChar> buffer;
+	CFMutableStringRef buffer = CFStringCreateMutable(nullptr, 0);
+	~OpaqueUCTypeSelectRef() { CFRelease(buffer); }
 	double lastEventTime = 0;
 };
 
 namespace
 {
-std::vector<UniChar> utf16(CFStringRef text)
-{
-	std::vector<UniChar> out(CFStringGetLength(text));
-	CFStringGetCharacters(text, CFRangeMake(0, out.size()), out.data());
-	return out;
-}
-
 // The text of Backspace, Enter, Clear and Escape (and the other control characters below space) resets the buffer
 bool isResetKey(CFStringRef text)
 {
@@ -204,8 +196,8 @@ double eventTime(double given)
 bool wouldReset(OpaqueUCTypeSelectRef* ref, CFStringRef text, double time)
 {
 	if (isResetKey(text))
-		return !ref->buffer.empty();
-	return !ref->buffer.empty() && time - ref->lastEventTime > kTypeSelectTimeout;
+		return CFStringGetLength(ref->buffer) != 0;
+	return CFStringGetLength(ref->buffer) != 0 && time - ref->lastEventTime > kTypeSelectTimeout;
 }
 }
 
@@ -224,7 +216,7 @@ EXPORT OSStatus UCTypeSelectFlushSelectorData(UCTypeSelectRef ref)
 	if (!ref)
 		return paramErr;
 	std::lock_guard<std::mutex> guard(ref->lock);
-	ref->buffer.clear();
+	CFStringDelete(ref->buffer, CFRangeMake(0, CFStringGetLength(ref->buffer)));
 	ref->lastEventTime = 0;
 	return noErr;
 }
@@ -253,14 +245,11 @@ EXPORT OSStatus UCTypeSelectAddKeyToSelector(UCTypeSelectRef inRef, CFStringRef 
 	std::lock_guard<std::mutex> guard(inRef->lock);
 	double time = eventTime(inEventTime);
 	if (wouldReset(inRef, inText, time) || isResetKey(inText))
-		inRef->buffer.clear();
+		CFStringDelete(inRef->buffer, CFRangeMake(0, CFStringGetLength(inRef->buffer)));
 	// a reset key only flushes: the selection stays where it is
 	*updateFlag = !isResetKey(inText);
 	if (*updateFlag)
-	{
-		std::vector<UniChar> add = utf16(inText);
-		inRef->buffer.insert(inRef->buffer.end(), add.begin(), add.end());
-	}
+		CFStringAppend(inRef->buffer, inText);
 	inRef->lastEventTime = time;
 	return noErr;
 }
@@ -272,9 +261,9 @@ EXPORT OSStatus UCTypeSelectFindItem(UCTypeSelectRef ref, UInt32 listSize, void*
 	CFStringRef typed;
 	{
 		std::lock_guard<std::mutex> guard(ref->lock);
-		if (ref->buffer.empty())
+		if (CFStringGetLength(ref->buffer) == 0)
 			return kUCTSNoKeysAddedToObjectErr;
-		typed = CFStringCreateWithCharacters(nullptr, (const UniChar*) ref->buffer.data(), ref->buffer.size());
+		typed = CFStringCreateCopy(nullptr, ref->buffer);
 	}
 	// The closest item is the first, in alphabetical order, that is not before the typed text; when every item is before
 	// it, the last one. The list is walked whole, so that it does not have to be ordered.
