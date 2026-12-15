@@ -255,7 +255,9 @@ static CGRect windowFrame(ControlRef c)
 
 static void invalidateControl(ControlRef c)
 {
-	if (c->window && c->visible)
+	// A view that draws nothing (HIViewSetDrawingEnabled: the Dialog Manager draws the items of a dialog that are not controls) has
+	// nothing to erase and draw again: the area is its owner's, who draws it
+	if (c->window && c->visible && c->drawingEnabled)
 		_HIWindowInvalidateRect(c->window, windowFrame(c));
 }
 
@@ -818,12 +820,30 @@ void _HIControlsWindowResized(WindowRef window, int width, int height)
 	}
 }
 
+// The views below c that draw something: each is drawn again by itself
+static void invalidateTree(ControlRef c)
+{
+	for (ControlRef child = c->firstChild; child; child = child->next)
+	{
+		invalidateControl(child);
+		invalidateTree(child);
+	}
+}
+
 void _HIControlsWindowActivationChanged(WindowRef window)
 {
 	ControlRef root = _HIWindowGetRootControl(window);
 
-	if (root)
+	if (!root)
+		return;
+	if (_HIWindowIsCompositing(window))
 		_HIWindowInvalidateRect(window, windowFrame(root));
+	else
+	{
+		// The controls are drawn again to show whether the window is active. What the application drew between them (the items of
+		// a dialog that are not controls) is not drawn over: only the application knows how to draw it
+		invalidateTree(root);
+	}
 }
 
 // ------------------------------------------------------------------------------------------------
