@@ -57,7 +57,7 @@ int main(void)
 	CFStringRef c = CFSTR("c");
 	CHECK(UCTypeSelectAddKeyToSelector(select, c, 10.0, &update) == noErr && update);
 	CHECK(UCTypeSelectFindItem(select, 5, NULL, NULL, itemString, &closest) == noErr && closest == 2);
-	CHECK(UCTypeSelectAddKeyToSelector(select, CFSTR("e"), 10.5, &update) == noErr && update);	// "ce": next is "date"
+	CHECK(UCTypeSelectAddKeyToSelector(select, CFSTR("x"), 10.5, &update) == noErr && update);	// "cx" sorts after "Cherry": the next item is "date"
 	CHECK(UCTypeSelectFindItem(select, 5, NULL, NULL, itemString, &closest) == noErr && closest == 3);
 	CHECK(UCTypeSelectWouldResetBuffer(select, CFSTR("x"), 12.0));
 	CHECK(!UCTypeSelectWouldResetBuffer(select, CFSTR("x"), 10.9));
