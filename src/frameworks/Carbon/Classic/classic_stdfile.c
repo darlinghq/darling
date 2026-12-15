@@ -828,8 +828,18 @@ static int process_item(struct sfdlg *s, int item)
 		s->good = 1;
 		return 1;
 	}
-	if (s->sel < 0 || s->sel >= s->count)
-		return 0;
+	if (s->sel < 0 || s->sel >= s->count) {
+		/* Open with nothing selected. The dialog has the button dimmed then (Inside Macintosh: Files, Standard File Package, "Selecting
+		   Volumes and Directories": a dialog that lets the user choose the folder shown has the hook enable it), so the item comes here only
+		   when a dialog hook enabled the button. The hook was passed the item, as for any item ModalDialog returns ("Writing a Dialog Hook
+		   Function"), and answered it as the Open item: the dialog is done, and its choice is the folder shown, with no name. */
+		if (rq->hook == NULL && rq->hook_yd == NULL)
+			return 0;
+		s->chosen[0] = 0;
+		s->chosen_type = 0;
+		s->good = 1;
+		return 1;
+	}
 	if (s->entries[s->sel].is_dir) {
 		s->dir = s->entries[s->sel].dir_id;
 		show_directory(s);
@@ -946,8 +956,19 @@ static int run_dialog_manager(struct request *rq, uint8_t spec[FSSPEC_SIZE], uin
 	call_hook_dialog(rq, HOOK_LAST_CALL, s.dialog);
 	current_dialog = NULL;
 	DisposeDialog(s.dialog);
-	made = s.good ? FSMakeFSSpec(s.vol, s.dir, s.chosen, spec) : -1;
-	if (s.good && (made == 0 || made == FNF_ERR) && spec[FSS_NAME] != 0) {
+	if (s.good && s.chosen[0] == 0) {
+		/* the folder shown, as a specification with no name (an item of that folder with the empty name) */
+		memset(spec, 0, FSSPEC_SIZE);
+		classic_put16(spec + FSS_VREF, (uint16_t)s.vol);
+		classic_put32(spec + FSS_PARID, (uint32_t)s.dir);
+		ok = 1;
+		*replacing = 0;
+		*type = 0;
+		made = 0;
+	} else {
+		made = s.good ? FSMakeFSSpec(s.vol, s.dir, s.chosen, spec) : -1;
+	}
+	if (!ok && s.good && (made == 0 || made == FNF_ERR) && spec[FSS_NAME] != 0) {
 		ok = 1;
 		*replacing = rq->put && name_exists(&s, s.chosen);
 		*type = s.chosen_type;
