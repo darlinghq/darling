@@ -39,12 +39,13 @@ static unsigned checks, failures;
 #define QT_DIFFERENCE_COUNT (sizeof(qt_record_differences) / sizeof(qt_record_differences[0]))
 
 static void check_corpus_result(size_t index, int64_t actual, int32_t scale,
-                                int base_is_null, size_t *next_difference)
+                                int base_is_null, size_t *next_difference,
+                                int legacy)
 {
     const struct qt_record_vector *v = &qt_record_vectors[index];
     int64_t expected = v->apple;
     int32_t expected_scale = v->apple_scale;
-    if (*next_difference < QT_DIFFERENCE_COUNT &&
+    if (legacy && *next_difference < QT_DIFFERENCE_COUNT &&
         qt_record_differences[*next_difference].index == index) {
         const struct qt_record_difference *d =
             &qt_record_differences[*next_difference];
@@ -61,18 +62,20 @@ static void check_corpus_result(size_t index, int64_t actual, int32_t scale,
     CHECK(ok);
 }
 
-static void check_corpus_complete(size_t next_difference)
+static void check_corpus_complete(size_t next_difference, int legacy)
 {
     CHECK(QT_RECORD_COUNT == 3771);
     CHECK(QT_DIFFERENCE_COUNT == 616);
-    CHECK(next_difference == QT_DIFFERENCE_COUNT);
-    printf("QT_TIMERECORD_CORPUS vectors=%zu known_differences=%zu\n",
+    CHECK(next_difference == (legacy ? QT_DIFFERENCE_COUNT : 0));
+    printf("QT_TIMERECORD_CORPUS mode=%s vectors=%zu known_differences=%zu\n",
+           legacy ? "legacy" : "compatibility",
            (size_t)QT_RECORD_COUNT, next_difference);
 }
 #endif
 
 #ifdef QT_TIME_MATH_NATIVE
 #include "qt_time_math.h"
+#include "qt29_policy.h"
 
 static uint64_t seed = UINT64_C(0xb7e151628aed2a6b);
 
@@ -154,9 +157,26 @@ static void test_recorded_timescale_corpus(void)
             result = converted;
             scale = v->to;
         }
-        check_corpus_result(i, result, scale, 1, &next_difference);
+        check_corpus_result(i, result, scale, 1, &next_difference, 1);
     }
-    check_corpus_complete(next_difference);
+    check_corpus_complete(next_difference, 1);
+}
+
+static void test_compat_timescale_corpus(void)
+{
+    size_t next_difference = 0;
+    for (size_t i = 0; i < QT_RECORD_COUNT; ++i) {
+        const struct qt_record_vector *v = &qt_record_vectors[i];
+        int64_t result = v->input;
+        int32_t scale = v->from;
+        int64_t converted;
+        if (qt29_convert(v->input, v->from, v->to, &converted)) {
+            result = converted;
+            scale = v->to;
+        }
+        check_corpus_result(i, result, scale, 1, &next_difference, 0);
+    }
+    check_corpus_complete(next_difference, 0);
 }
 
 int main(void)
@@ -164,6 +184,12 @@ int main(void)
     test_quirk_timescale_rounding();
     test_quirk_timescale_int64_min();
     test_recorded_timescale_corpus();
+    test_compat_timescale_corpus();
+    /* The old unmeasured overflow assumption is still a legacy helper
+     * contract, not an asserted Apple public-API observation. */
+    int64_t legacy_overflow = INT64_MAX;
+    CHECK(!qt_time_convert(INT64_MAX, 1, 2, &legacy_overflow)
+          && legacy_overflow == INT64_MAX);
     const int64_t v[] = {
         INT64_MIN, INT64_MIN+1, -4294967296LL, -1,
         0, 1, 4294967296LL, INT64_MAX-1, INT64_MAX
@@ -254,9 +280,9 @@ static void test_recorded_timescale_corpus(void)
         const struct qt_record_vector *v = &qt_record_vectors[i];
         TimeRecord a = record(v->input, v->from);
         ConvertTimeScale(&a, v->to);
-        check_corpus_result(i, value(a), a.scale, !a.base, &next_difference);
+        check_corpus_result(i, value(a), a.scale, !a.base, &next_difference, 0);
     }
-    check_corpus_complete(next_difference);
+    check_corpus_complete(next_difference, 0);
 }
 
 int main(void)
@@ -291,9 +317,16 @@ int main(void)
     ConvertTimeScale(&a,1);
     CHECK(value(a)==INT64_MIN);
 
+    /* Recorded Apple overflow witness, direct-fresh:27:1. The old
+     * (INT64_MAX, 1, 2) assumption is tested as a legacy helper contract
+     * above. Its Apple result is now covered by the additional witness. */
+    a = record(INT64_MAX,1);
+    ConvertTimeScale(&a,3);
+    CHECK(value(a)==INT64_C(9223372032559808514) && a.scale==3);
+
     a = record(INT64_MAX,1);
     ConvertTimeScale(&a,2);
-    CHECK(value(a)==INT64_MAX && a.scale==1);
+    CHECK(value(a)==INT64_C(9223372032559808512) && a.scale==2 && !a.base);
 
     a = record(-INT64_MAX,2);
     b = record(INT64_MAX,1);
