@@ -348,6 +348,7 @@ int main(void)
 	DTPBRec dtp;
 	memset(&dtp, 0, sizeof(dtp));
 	CHECK(PBDTGetPath(&dtp) == extFSErr && PBDTOpenInform(&dtp) == extFSErr && PBDTGetAPPLSync(&dtp) == rfNumErr && PBDTGetIconSync(&dtp) == rfNumErr);
+	CHECK(PBDTGetIconInfoSync(&dtp) == rfNumErr && dtp.ioResult == rfNumErr && PBDTGetIconInfoSync(NULL) == paramErr);
 
 	// File ID references; a volume without them (APFS) gives paramErr for all three calls
 	HParamBlockRec fid;
