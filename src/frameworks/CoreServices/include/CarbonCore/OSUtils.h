@@ -111,6 +111,16 @@ OSErr Dequeue(QElemPtr qElement, QHdrPtr qHeader);
 #endif
 void ReadLocation(MachineLocation* loc);
 #if !__LP64__
+// The default video device parameter block of the Start Manager (Inside Macintosh: Operating System Utilities, Start Manager)
+struct DefVideoRec
+{
+	SInt8 sdSlot;
+	SInt8 sdSResource;
+};
+typedef struct DefVideoRec DefVideoRec;
+typedef DefVideoRec* DefVideoPtr;
+void GetVideoDefault(DefVideoPtr paramBlock);
+void SetVideoDefault(DefVideoPtr paramBlock);
 #endif
 
 #if !defined(CARBONCORE_EXPORT_UPP_FUNCTIONS)
