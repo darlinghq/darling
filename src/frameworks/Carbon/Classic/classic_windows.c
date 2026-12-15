@@ -296,8 +296,9 @@ static int32_t wdef_call(unsigned n, int16_t var_code, void *window, int16_t mes
 	args[2] = (uint32_t)(uint16_t)message;
 	args[3] = (uint32_t)param;
 	/* thePort is the port the Window Manager made current for the definition (the Window Manager port when it draws the frame, the
-	   window's own for its regions and size box), and what it was again afterwards */
-	gp = classic_grafport_active();
+	   window's own for its regions and size box), and what it was again afterwards; a PowerPC application's 68K routines have no shadow
+	   ports to keep (its ports are Carbon's) */
+	gp = classic_grafport_installed();
 	slot = gp ? gp->the_port_slot : NULL;
 	if (slot) {
 		port_was = classic_get32(slot);

@@ -1638,7 +1638,7 @@ static void positionWindow(WindowRef window, WindowRef parent, UInt16 position)
 
 // A dialog with the items of a list: in memory, or from a 'DITL' resource (itemsID)
 static Dialog* makeDialogOfItems(const Rect* bounds, WindowClass cls, WindowAttributes attributes, const unsigned char* title,
-	const unsigned char* items, Size size, int big, UInt16 position, bool visible, WindowRef behind, SRefCon refCon)
+	const unsigned char* items, Size size, int big, UInt16 position, bool visible, WindowRef behind, SRefCon refCon, SInt16 procID)
 {
 	WindowRef parent = FrontNonFloatingWindow();
 	Dialog* d = items ? calloc(1, sizeof(Dialog)) : NULL;
@@ -1673,6 +1673,9 @@ static Dialog* makeDialogOfItems(const Rect* bounds, WindowClass cls, WindowAttr
 		}
 	}
 	SetWRefCon(d->window, refCon);
+	// A window definition function of the classic environment is the window's own, as NewWindow() gives it
+	if (procID >= 0)
+		_HIWindowUseClassicDefinition(d->window, procID);
 
 	// The first edit text item has the focus
 	for (int i = 0; i < d->count && d->focus < 0; i++)
@@ -1708,11 +1711,11 @@ static Dialog* makeDialogOfItems(const Rect* bounds, WindowClass cls, WindowAttr
 }
 
 static Dialog* makeDialog(const Rect* bounds, WindowClass cls, WindowAttributes attributes, const unsigned char* title, SInt16 itemsID,
-	UInt16 position, bool visible, WindowRef behind, SRefCon refCon)
+	UInt16 position, bool visible, WindowRef behind, SRefCon refCon, SInt16 procID)
 {
 	Size size = 0;
 	unsigned char* items = copyResource('DITL', itemsID, &size);
-	Dialog* d = items ? makeDialogOfItems(bounds, cls, attributes, title, items, size, 1, position, visible, behind, refCon) : NULL;
+	Dialog* d = items ? makeDialogOfItems(bounds, cls, attributes, title, items, size, 1, position, visible, behind, refCon, procID) : NULL;
 
 	free(items);
 	return d;
@@ -1742,7 +1745,7 @@ DialogRef GetNewDialog(SInt16 dialogID, void* dStorage, WindowRef behind)
 		{
 			SRefCon refCon = (SRefCon) (uintptr_t) ((UInt32) be16(raw + 14) << 16 | be16(raw + 16));
 
-			d = makeDialog(&bounds, cls, attributes, raw + 20, (SInt16) be16(raw + 18), position, raw[10] != 0, behind, refCon);
+			d = makeDialog(&bounds, cls, attributes, raw + 20, (SInt16) be16(raw + 18), position, raw[10] != 0, behind, refCon, (SInt16) be16(raw + 8));
 		}
 	}
 	free(raw);
@@ -2010,7 +2013,7 @@ DialogItemIndex Alert(SInt16 alertID, ModalFilterUPP modalFilter)
 	if (!(stage & 4))
 		return -1;
 
-	Dialog* d = makeDialog(&bounds, kAlertWindowClass, 0, NULL, itemsID, position, false, (WindowRef) -1, 0);
+	Dialog* d = makeDialog(&bounds, kAlertWindowClass, 0, NULL, itemsID, position, false, (WindowRef) -1, 0, -1);
 
 	if (!d)
 		return -1;
@@ -2078,7 +2081,7 @@ static DialogRef newDialog(const Rect* boundsRect, ConstStr255Param title, Boole
 	if (!copy)
 		return NULL;
 	memcpy(copy, *items, size);
-	d = makeDialogOfItems(boundsRect, cls, attributes, title, copy, size, -1, 0, visible, behind, (SRefCon) refCon);
+	d = makeDialogOfItems(boundsRect, cls, attributes, title, copy, size, -1, 0, visible, behind, (SRefCon) refCon, procID);
 	free(copy);
 	// The list is the dialog's from now on (macOS disposes of it with the dialog, and the program must not)
 	if (d)
@@ -2582,7 +2585,7 @@ static OSStatus createStandardAlert(AlertType alertType, CFStringRef error, CFSt
 	// The window class of a movable alert; the position is at a third of the screen's height
 	Rect bounds = { 0, 0, height, kAlertWidth };
 	Dialog* d = makeDialogOfItems(&bounds, kMovableModalWindowClass, 0, NULL, list, (Size) length, 1,
-		param.position ? param.position : 0x300A, false, (WindowRef) -1, 0);
+		param.position ? param.position : 0x300A, false, (WindowRef) -1, 0, -1);
 
 	if (!d)
 		return memFullErr;
