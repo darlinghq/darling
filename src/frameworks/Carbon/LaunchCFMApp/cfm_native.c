@@ -33,7 +33,8 @@ typedef void *(*fill_fn)(void *record);
 enum {
 	BLOCK_ZONE = 0, ZONE_SIZE = 64,       /* the book's Zone record is 54 bytes, bkLim to heapData */
 	BLOCK_NAME = ZONE_SIZE, NAME_SIZE = 32,  /* a Str31 */
-	BLOCK_SYSZONE = BLOCK_NAME + NAME_SIZE,  /* the system zone record, as long as the application's */
+	BLOCK_FINDER = BLOCK_NAME + NAME_SIZE, FINDER_SIZE = 16,  /* FinderName, a Str15 */
+	BLOCK_SYSZONE = BLOCK_FINDER + FINDER_SIZE,  /* the system zone record, as long as the application's */
 	BLOCK_SCRATCH = BLOCK_SYSZONE + ZONE_SIZE, SCRATCH_SIZE = CFM_PAGE_SIZE - BLOCK_SCRATCH,
 };
 
@@ -249,6 +250,11 @@ const char *cfm_native_set_default_directory(struct cfm_native *n, const char *a
 	return "the Toolbox has no HSetVol";
 }
 
+static uint32_t native_finder_name(void *ctx)
+{
+	return ((const struct cfm_native *)ctx)->block_at + BLOCK_FINDER;
+}
+
 static uint32_t native_application_name(void *ctx)
 {
 	const struct cfm_native *n = ctx;
@@ -343,13 +349,14 @@ const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, c
 		return n->message;
 	}
 	n->system_zone_at = n->block_at + BLOCK_SYSZONE;
+	memcpy(n->block + BLOCK_FINDER, "\006Finder", 7);
 	n->has_name = app_path != NULL;
 	if (n->has_name)
 		set_pascal_name(n->block + BLOCK_NAME, app_path);
 	n->qd = (struct cfm_qd_source){ .ctx = n, .the_port = native_the_port, .pattern = native_pattern,
 		.arrow = native_arrow, .screen_bits = native_screen_bits };
 	n->tb = (struct cfm_toolbox_source){ .ctx = n, .carbon = native_carbon, .scratch = native_scratch,
-		.application_zone = native_application_zone, .application_name = native_application_name,
+		.application_zone = native_application_zone, .application_name = native_application_name, .finder_name = native_finder_name,
 		.system_zone = native_system_zone, .trap_area = native_trap_area, .vbl_timer = native_vbl_timer };
 	n->env = (struct cfm_bridge_env){ .ctx = n, .guest = native_guest, .qd = &n->qd, .init_cursor = native_init_cursor,
 		.upp = &n->upp, .vectors = &n->vectors, .call = native_invoke, .change_port = native_change_port, .the_port_at = &n->the_port_at,
