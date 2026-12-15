@@ -285,9 +285,15 @@ static void loadTE(Dialog* d, int index)
 	TESetSelect(0, 32767, d->te);
 }
 
-// A copy of a resource's data; the resource itself stays loaded for others that use it
+// A copy of a resource's data; the resource itself stays loaded for others that use it. A classic program that keeps its
+// resources packed has them unpacked by its own check-load routine first (_HISetClassicResourceLoader).
 static unsigned char* copyResource(ResType type, SInt16 id, Size* length)
 {
+	unsigned char* checked = _HICopyClassicResource(type, id, length);
+
+	if (checked)
+		return checked;
+
 	Handle h = GetResource(type, id);
 
 	*length = 0;
@@ -688,12 +694,23 @@ static CGRect cgRect(const Rect* r)
 // An 'ICON' resource: 32 by 32 pixels, one bit each, scaled to the rectangle
 static void drawIcon(CGContextRef ctx, const DialogItem* item)
 {
-	Handle icon = GetResource('ICON', item->resourceID);
+	Size size;
+	unsigned char* checked = _HICopyClassicResource('ICON', item->resourceID, &size);
+	Handle icon = checked ? NULL : GetResource('ICON', item->resourceID);
 
-	if (!icon || !*icon || GetHandleSize(icon) < 128)
+	if (!checked)
+	{
+		if (!icon || !*icon)
+			return;
+		size = GetHandleSize(icon);
+	}
+	if (size < 128)
+	{
+		free(checked);
 		return;
+	}
 
-	const unsigned char* bits = (const unsigned char*) *icon;
+	const unsigned char* bits = checked ? checked : (const unsigned char*) *icon;
 	CGFloat w = (item->bounds.right - item->bounds.left) / 32.0, h = (item->bounds.bottom - item->bounds.top) / 32.0;
 
 	CGContextSetRGBFillColor(ctx, 0, 0, 0, 1);
@@ -705,6 +722,7 @@ static void drawIcon(CGContextRef ctx, const DialogItem* item)
 				CGContextFillRect(ctx, CGRectMake(item->bounds.left + x * w, item->bounds.top + y * h, w, h));
 		}
 	}
+	free(checked);
 }
 
 // The items the Dialog Manager draws (not the controls), into the dialog's port; only: one item, or -1 for all
@@ -730,12 +748,15 @@ static void drawItems(Dialog* d, int only)
 			continue;
 		if (kindOf(item) == picItem)
 		{
-			Handle picture = (Handle) GetPicture(item->resourceID);
+			Handle checked = _HINewClassicResourceHandle('PICT', item->resourceID);   // unpacked by the classic program's check-load routine
+			Handle picture = checked ? checked : (Handle) GetPicture(item->resourceID);
 
 			ClipRect(&item->bounds);
 			if (picture)
 				DrawPicture((PicHandle) picture, &item->bounds);
 			SetClip(clip);
+			if (checked)
+				DisposeHandle(checked);
 		}
 		else if (kindOf(item) == userItem && item->proc)
 			InvokeUserItemUPP(refOf(d), (DialogItemIndex) (i + 1), item->proc);
