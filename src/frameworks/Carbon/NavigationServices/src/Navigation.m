@@ -120,16 +120,33 @@ OSStatus NavCreatePutFileDialog(const NavDialogCreationOptions* inOptions, OSTyp
 	return noErr;
 }
 
+// The dialog whose event procedure is being called (per thread: NavCustomControl is valid only from the procedure)
+static __thread NavDialogRef g_inCallback;
+
 static void sendEvent(NavDialogRef dialog, NavEventCallbackMessage message)
 {
 	NavCBRec parameters;
+	NavDialogRef outer = g_inCallback;
 
 	if (!dialog->eventProc)
 		return;
 	memset(&parameters, 0, sizeof(parameters));
 	parameters.version = 0;
 	parameters.context = dialog;
+	g_inCallback = dialog;
 	InvokeNavEventUPP(message, &parameters, dialog->clientData, dialog->eventProc);
+	g_inCallback = outer;
+}
+
+// The dialog is the system's file panel, which has no area for a program's own controls and no way to be driven from
+// here: a message of a dialog that is being called back is valid but cannot be carried out
+OSErr NavCustomControl(NavDialogRef dialog, NavCustomControlMessage selector, void* parms)
+{
+	if (!dialog || dialog != g_inCallback)
+		return kNavWrongDialogStateErr;
+	if (selector < kNavCtlShowDesktop || selector > kNavCtlTerminate)
+		return kNavInvalidCustomControlMessageErr;
+	return kNavCustomControlMessageFailedErr;
 }
 
 static void clearReply(NavDialogRef dialog)
