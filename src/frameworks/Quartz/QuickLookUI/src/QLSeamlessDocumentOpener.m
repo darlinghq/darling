@@ -19,6 +19,7 @@
 
 // QLSeamlessDocumentOpener is not in Apple's public headers, so it has no header here.
 #import <Foundation/Foundation.h>
+#import <AppKit/AppKit.h>
 #import <darling-stub-forwarding.h>
 
 // The instance variable is declared in the interface: the 32-bit Objective-C runtime (i386, which Darling builds QuickLookUI for)
@@ -28,6 +29,7 @@
 	NSURL *_url;
 }
 + (id)seamlessDocumentOpenerForURL:(NSURL *)url;
+- (void)showWindow:(NSWindow *)window contentFrame:(NSRect)frame withBlock:(void (^)(void))block;
 @end
 
 @implementation QLSeamlessDocumentOpener
@@ -40,6 +42,21 @@
 	QLSeamlessDocumentOpener *opener = [[[self alloc] init] autorelease];
 	opener->_url = [url copy];
 	return opener;
+}
+
+// GUESS: both the signature and the behaviour are inferred from the selector name and from Xcode
+// calling it (observed as an unimplemented stub) before its workspace window appears; the macOS
+// implementation was not inspected. Darling has no seamless open animation, so make the window key and
+// front, then run the block as the completion. contentFrame is ignored: Xcode already sets the
+// window frame, and what the frame means here is itself a guess.
+- (void)showWindow:(NSWindow *)window contentFrame:(NSRect)frame withBlock:(void (^)(void))block
+{
+	if (window != nil) {
+		[window makeKeyAndOrderFront: nil];
+	}
+	if (block != NULL) {
+		block();
+	}
 }
 
 - (void)dealloc
