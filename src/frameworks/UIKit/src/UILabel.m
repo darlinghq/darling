@@ -79,8 +79,9 @@
 - (NSDictionary *)textAttributes
 {
 	NSMutableDictionary *attributes = [NSMutableDictionary dictionary];
-	if (_font != nil)
-		[attributes setObject:[_font nsFont] forKey:NSFontAttributeName];
+	NSFont *nsFont = [_font _wrappedFont];
+	if (nsFont != nil)
+		[attributes setObject:nsFont forKey:NSFontAttributeName];
 	if (_textColor != nil)
 		[attributes setObject:[_textColor nsColor] forKey:NSForegroundColorAttributeName];
 	return attributes;
