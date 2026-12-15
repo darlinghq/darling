@@ -278,7 +278,10 @@ const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, c
 
 	for (i = 0; group != NULL && i < group->image_count; i++)
 		if (!host->open_library(host->ctx, group->images[i])) {
-			snprintf(n->message, sizeof n->message, "cannot load %s, an image of InterfaceLib's group", group->images[i]);
+			const char *why = host->library_error != NULL ? host->library_error(host->ctx) : NULL;
+
+			snprintf(n->message, sizeof n->message, "cannot load %s, an image of InterfaceLib's group%s%s", group->images[i],
+				why != NULL ? ": " : "", why != NULL ? why : "");
 			return n->message;
 		}
 	for (i = 0; i < CFM_NATIVE_COUNT; i++) {
