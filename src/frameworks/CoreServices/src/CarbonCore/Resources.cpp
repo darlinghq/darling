@@ -744,13 +744,22 @@ Boolean FSResourceFileAlreadyOpen(const FSRef* resourceFileRef, Boolean* inChain
 void CloseResFile(ResFileRefNum refNum)
 {
 	std::unique_lock<std::mutex> l(g_resourcesLock);
+	auto it = g_resources.find(refNum);
+
 	if (g_currentResFile == refNum)
 	{
-		g_currentResFile = kResFileNotOpened;
-		g_currentResources = nullptr;
-	}
+		// Closing the current file makes the next file of the chain (the one opened before it) current, or none
+		// when no file is left.
+		ResFileRefNum next = kResFileNotOpened;
+		auto inChain = std::find(g_chain.begin(), g_chain.end(), refNum);
 
-	auto it = g_resources.find(refNum);
+		if (inChain != g_chain.end() && inChain + 1 != g_chain.end())
+			next = *(inChain + 1);
+		auto nextIt = g_resources.find(next);
+
+		g_currentResFile = (nextIt != g_resources.end()) ? next : kResFileNotOpened;
+		g_currentResources = (nextIt != g_resources.end()) ? nextIt->second : nullptr;
+	}
 
 	if (it != g_resources.end())
 	{
