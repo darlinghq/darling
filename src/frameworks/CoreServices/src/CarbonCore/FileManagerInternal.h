@@ -89,5 +89,7 @@ bool forkSnapshotForRefNum(FSIORefNum refNum, ForkSnapshot* out);
 bool _ResourceFileForRefNum(short refNum, std::string* path, bool* resourceFork, SInt8* permissions);
 std::vector<FSIORefNum> openForkRefNums();
 int openForkDescriptor(FSIORefNum refNum);
+// Stores what was written to an open resource fork (FileManager.cpp), for FSFlushFork
+OSErr fsFlushResourceFork(FSIORefNum forkRefNum);
 
 #endif
