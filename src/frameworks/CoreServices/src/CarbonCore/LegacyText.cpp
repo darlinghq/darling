@@ -29,11 +29,12 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <unicode/ubrk.h>
 #include <math.h>
 #include <time.h>
-// the library exports the calls only: the templates stay private
-#pragma GCC visibility push(hidden)
 #include <mutex>
 #include <vector>
-#pragma GCC visibility pop
+
+// The library exports the calls only: everything else, templates included, is hidden
+#define EXPORT __attribute__((visibility("default")))
+#pragma GCC visibility push(hidden)
 
 // The scripts and the encodings are the same numbers up to the last Mac script (the base encodings 0 to 32 are the
 // Script Manager's script codes). Inference (TextCommon.h documents the base encodings only).
@@ -43,17 +44,17 @@ extern "C" {
 
 // The Script Manager variables are the fixed values of GetScriptVariable: the call can store nothing, and says so
 // (deprecated since Mac OS X 10.4; the verbs are not supported on 64-bit Mac OS X either: inference).
-OSErr SetScriptVariable(short script, short selector, long param)
+EXPORT OSErr SetScriptVariable(short script, short selector, long param)
 {
 	return paramErr;
 }
 
-OSErr SetScriptManagerVariable(short selector, long param)
+EXPORT OSErr SetScriptManagerVariable(short selector, long param)
 {
 	return paramErr;
 }
 
-OSStatus GetScriptInfoFromTextEncoding(TextEncoding iEncoding, ScriptCode* oTextScriptID, LangCode* oTextLanguageID)
+EXPORT OSStatus GetScriptInfoFromTextEncoding(TextEncoding iEncoding, ScriptCode* oTextScriptID, LangCode* oTextLanguageID)
 {
 	TextEncodingBase base = GetTextEncodingBase(iEncoding);
 	if (!oTextScriptID || base > kLastMacScriptBase)
@@ -65,7 +66,7 @@ OSStatus GetScriptInfoFromTextEncoding(TextEncoding iEncoding, ScriptCode* oText
 	return noErr;
 }
 
-OSStatus GetTextEncodingFromScriptInfo(ScriptCode iTextScriptID, LangCode iTextLanguageID, RegionCode iTextRegionID, TextEncoding* oEncoding)
+EXPORT OSStatus GetTextEncodingFromScriptInfo(ScriptCode iTextScriptID, LangCode iTextLanguageID, RegionCode iTextRegionID, TextEncoding* oEncoding)
 {
 	// smSystemScript (-1) and kTextScriptDontCare (-128) stand for the Roman script, the only one Darling has
 	if (iTextScriptID == -1 || iTextScriptID == -128)
@@ -76,7 +77,7 @@ OSStatus GetTextEncodingFromScriptInfo(ScriptCode iTextScriptID, LangCode iTextL
 	return noErr;
 }
 
-OSStatus RevertTextEncodingToScriptInfo(TextEncoding iEncoding, ScriptCode* oTextScriptID, LangCode* oTextLanguageID, Str255 oTextFontname)
+EXPORT OSStatus RevertTextEncodingToScriptInfo(TextEncoding iEncoding, ScriptCode* oTextScriptID, LangCode* oTextLanguageID, Str255 oTextFontname)
 {
 	OSStatus status = GetScriptInfoFromTextEncoding(iEncoding, oTextScriptID, oTextLanguageID);
 	if (status == noErr && oTextFontname)
@@ -103,7 +104,7 @@ static ItemCount availableEncodings(TextEncoding* out, ItemCount max)
 	return count;
 }
 
-OSStatus TECCountAvailableTextEncodings(ItemCount* numberEncodings)
+EXPORT OSStatus TECCountAvailableTextEncodings(ItemCount* numberEncodings)
 {
 	if (!numberEncodings)
 		return paramErr;
@@ -111,7 +112,7 @@ OSStatus TECCountAvailableTextEncodings(ItemCount* numberEncodings)
 	return noErr;
 }
 
-OSStatus TECGetAvailableTextEncodings(TextEncoding available[], ItemCount maxAvailableEncodings, ItemCount* actualAvailableEncodings)
+EXPORT OSStatus TECGetAvailableTextEncodings(TextEncoding available[], ItemCount maxAvailableEncodings, ItemCount* actualAvailableEncodings)
 {
 	if (!actualAvailableEncodings || (!available && maxAvailableEncodings))
 		return paramErr;
@@ -120,7 +121,7 @@ OSStatus TECGetAvailableTextEncodings(TextEncoding available[], ItemCount maxAva
 	return noErr;
 }
 
-OSStatus TECCountMailTextEncodings(RegionCode locale, ItemCount* numberEncodings)
+EXPORT OSStatus TECCountMailTextEncodings(RegionCode locale, ItemCount* numberEncodings)
 {
 	if (!numberEncodings)
 		return paramErr;
@@ -128,31 +129,31 @@ OSStatus TECCountMailTextEncodings(RegionCode locale, ItemCount* numberEncodings
 	return kTECMissingTableErr;
 }
 
-OSStatus TECGetMailTextEncodings(RegionCode locale, TextEncoding available[], ItemCount maxAvailableEncodings, ItemCount* actualAvailableEncodings)
+EXPORT OSStatus TECGetMailTextEncodings(RegionCode locale, TextEncoding available[], ItemCount maxAvailableEncodings, ItemCount* actualAvailableEncodings)
 {
 	if (actualAvailableEncodings)
 		*actualAvailableEncodings = 0;
 	return kTECMissingTableErr;
 }
 
-OSStatus TECCreateSniffer(TECSnifferObjectRef* encodingSniffer, const TextEncoding testEncodings[], ItemCount numTextEncodings)
+EXPORT OSStatus TECCreateSniffer(TECSnifferObjectRef* encodingSniffer, const TextEncoding testEncodings[], ItemCount numTextEncodings)
 {
 	if (encodingSniffer)
 		*encodingSniffer = nullptr;
 	return kTECMissingTableErr;
 }
 
-OSStatus TECSniffTextEncoding(TECSnifferObjectRef encodingSniffer, ConstTextPtr inputBuffer, ByteCount inputBufferLength, TextEncoding testEncodings[], ItemCount numTextEncodings, ItemCount numErrsArray[], ItemCount maxErrs, ItemCount numFeaturesArray[], ItemCount maxFeatures)
+EXPORT OSStatus TECSniffTextEncoding(TECSnifferObjectRef encodingSniffer, ConstTextPtr inputBuffer, ByteCount inputBufferLength, TextEncoding testEncodings[], ItemCount numTextEncodings, ItemCount numErrsArray[], ItemCount maxErrs, ItemCount numFeaturesArray[], ItemCount maxFeatures)
 {
 	return paramErr;
 }
 
-OSStatus TECDisposeSniffer(TECSnifferObjectRef encodingSniffer)
+EXPORT OSStatus TECDisposeSniffer(TECSnifferObjectRef encodingSniffer)
 {
 	return paramErr;
 }
 
-OSStatus TECClearSnifferContextInfo(TECSnifferObjectRef encodingSniffer)
+EXPORT OSStatus TECClearSnifferContextInfo(TECSnifferObjectRef encodingSniffer)
 {
 	return paramErr;
 }
@@ -210,7 +211,7 @@ bool wouldReset(OpaqueUCTypeSelectRef* ref, CFStringRef text, double time)
 
 extern "C" {
 
-OSStatus UCTypeSelectCreateSelector(LocaleRef locale, LocaleOperationVariant opVariant, uint32_t options, UCTypeSelectRef* newSelector)
+EXPORT OSStatus UCTypeSelectCreateSelector(LocaleRef locale, LocaleOperationVariant opVariant, uint32_t options, UCTypeSelectRef* newSelector)
 {
 	if (!newSelector)
 		return paramErr;
@@ -218,7 +219,7 @@ OSStatus UCTypeSelectCreateSelector(LocaleRef locale, LocaleOperationVariant opV
 	return noErr;
 }
 
-OSStatus UCTypeSelectFlushSelectorData(UCTypeSelectRef ref)
+EXPORT OSStatus UCTypeSelectFlushSelectorData(UCTypeSelectRef ref)
 {
 	if (!ref)
 		return paramErr;
@@ -228,7 +229,7 @@ OSStatus UCTypeSelectFlushSelectorData(UCTypeSelectRef ref)
 	return noErr;
 }
 
-OSStatus UCTypeSelectReleaseSelector(UCTypeSelectRef* ref)
+EXPORT OSStatus UCTypeSelectReleaseSelector(UCTypeSelectRef* ref)
 {
 	if (!ref || !*ref)
 		return paramErr;
@@ -237,7 +238,7 @@ OSStatus UCTypeSelectReleaseSelector(UCTypeSelectRef* ref)
 	return noErr;
 }
 
-Boolean UCTypeSelectWouldResetBuffer(UCTypeSelectRef inRef, CFStringRef inText, double inEventTime)
+EXPORT Boolean UCTypeSelectWouldResetBuffer(UCTypeSelectRef inRef, CFStringRef inText, double inEventTime)
 {
 	if (!inRef)
 		return false;
@@ -245,7 +246,7 @@ Boolean UCTypeSelectWouldResetBuffer(UCTypeSelectRef inRef, CFStringRef inText, 
 	return wouldReset(inRef, inText, eventTime(inEventTime));
 }
 
-OSStatus UCTypeSelectAddKeyToSelector(UCTypeSelectRef inRef, CFStringRef inText, double inEventTime, Boolean* updateFlag)
+EXPORT OSStatus UCTypeSelectAddKeyToSelector(UCTypeSelectRef inRef, CFStringRef inText, double inEventTime, Boolean* updateFlag)
 {
 	if (!inRef || !inText || !updateFlag)
 		return paramErr;
@@ -264,7 +265,7 @@ OSStatus UCTypeSelectAddKeyToSelector(UCTypeSelectRef inRef, CFStringRef inText,
 	return noErr;
 }
 
-OSStatus UCTypeSelectFindItem(UCTypeSelectRef ref, UInt32 listSize, void* listDataPtr, void* refcon, IndexToUCStringUPP userUPP, UInt32* closestItem)
+EXPORT OSStatus UCTypeSelectFindItem(UCTypeSelectRef ref, UInt32 listSize, void* listDataPtr, void* refcon, IndexToUCStringUPP userUPP, UInt32* closestItem)
 {
 	if (!ref || !closestItem || !userUPP)
 		return paramErr;
@@ -344,7 +345,7 @@ bool afterParagraphEnd(const UniChar* text, UniCharCount length, UniCharCount of
 
 // The boundary of the kind: at or after offset (forward), at or before it (backward); strictly after or before when iterating.
 // Offsets are in 16-bit units; 0 and the length are always boundaries.
-OSStatus findBreak(UCTextBreakType type, UCTextBreakOptions options, const UniChar* text, UniCharCount length, UniCharCount start, UniCharCount* result)
+EXPORT OSStatus findBreak(UCTextBreakType type, UCTextBreakOptions options, const UniChar* text, UniCharCount length, UniCharCount start, UniCharCount* result)
 {
 	bool backwards = options & kUCTextBreakGoBackwardsMask, iterate = options & kUCTextBreakIterateMask;
 	if (type == kUCTextBreakParagraphMask)
@@ -376,7 +377,7 @@ OSStatus findBreak(UCTextBreakType type, UCTextBreakOptions options, const UniCh
 
 extern "C" {
 
-OSStatus UCCreateTextBreakLocator(LocaleRef locale, LocaleOperationVariant opVariant, UCTextBreakType breakTypes, TextBreakLocatorRef* breakRef)
+EXPORT OSStatus UCCreateTextBreakLocator(LocaleRef locale, LocaleOperationVariant opVariant, UCTextBreakType breakTypes, TextBreakLocatorRef* breakRef)
 {
 	if (!breakRef)
 		return paramErr;
@@ -386,7 +387,7 @@ OSStatus UCCreateTextBreakLocator(LocaleRef locale, LocaleOperationVariant opVar
 	return noErr;
 }
 
-OSStatus UCFindTextBreak(TextBreakLocatorRef breakRef, UCTextBreakType breakType, UCTextBreakOptions options, const UniChar* textPtr, UniCharCount textLength, UniCharArrayOffset startOffset, UniCharArrayOffset* breakOffset)
+EXPORT OSStatus UCFindTextBreak(TextBreakLocatorRef breakRef, UCTextBreakType breakType, UCTextBreakOptions options, const UniChar* textPtr, UniCharCount textLength, UniCharArrayOffset startOffset, UniCharArrayOffset* breakOffset)
 {
 	if (!breakRef || !breakOffset || (!textPtr && textLength) || startOffset > textLength)
 		return paramErr;
@@ -402,7 +403,7 @@ OSStatus UCFindTextBreak(TextBreakLocatorRef breakRef, UCTextBreakType breakType
 	return status;
 }
 
-OSStatus UCDisposeTextBreakLocator(TextBreakLocatorRef* breakRef)
+EXPORT OSStatus UCDisposeTextBreakLocator(TextBreakLocatorRef* breakRef)
 {
 	if (!breakRef || !*breakRef)
 		return paramErr;
