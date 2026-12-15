@@ -273,6 +273,10 @@ static void mock_setdialogitem(void *dialog, int16_t n, int16_t type, void *hand
 static void mock_getitemtext(void *handle, uint8_t *text) { memcpy(text, ((struct mitem *)handle)->text, ((struct mitem *)handle)->text[0] + 1u); }
 static void mock_setitemtext(void *handle, const uint8_t *text) { memcpy(((struct mitem *)handle)->text, text, text[0] + 1u); }
 static void mock_nop(void) {}
+static int clip_gets, clip_sets;  /* the port's clip region: copies taken and put back */
+static void *mock_newrgn(void) { static int region; return &region; }
+static void mock_getclip(void *r) { (void)r; clip_gets++; }
+static void mock_setclip(const void *r) { (void)r; clip_sets++; }
 static int32_t mock_ok(void) { return 0; }
 static void mock_selecttext(void *d, int16_t i, int16_t s, int16_t e) { (void)d; (void)i; (void)s; (void)e; }
 static int drawn_count;
@@ -380,7 +384,8 @@ static void (*dialog_mock(const char *name))(void)
 		{ "GetDialogWindow", (void (*)(void))mock_ok }, { "ShowWindow", mock_nop }, { "SelectWindow", mock_nop }, { "MoveWindow", mock_nop },
 		{ "RepositionWindow", (void (*)(void))mock_ok }, { "SetPortDialogPort", mock_nop }, { "GlobalToLocal", (void (*)(void))mock_globaltolocal },
 		{ "TextFont", mock_nop }, { "TextSize", mock_nop }, { "EraseRect", mock_nop }, { "FrameRect", mock_nop }, { "InvertRect", mock_nop },
-		{ "PaintRect", mock_nop }, { "ClipRect", mock_nop }, { "MoveTo", mock_nop }, { "DrawString", (void (*)(void))mock_drawstring },
+		{ "PaintRect", mock_nop }, { "ClipRect", mock_nop }, { "NewRgn", (void (*)(void))mock_newrgn }, { "GetClip", (void (*)(void))mock_getclip },
+		{ "SetClip", (void (*)(void))mock_setclip }, { "DisposeRgn", mock_nop }, { "MoveTo", mock_nop }, { "DrawString", (void (*)(void))mock_drawstring },
 		{ "PBGetCatInfoSync", (void (*)(void))mock_getcatinfo }, { "FSGetVolumeInfo", (void (*)(void))mock_volinfo },
 		{ "FSMakeFSSpec", (void (*)(void))mock_makespec2 } };
 	size_t i;
@@ -468,6 +473,7 @@ static void begin(const struct step *steps, int n)
 	nhook = 0;
 	cat_dirs_seen = 0;
 	drawn_count = 0;
+	clip_gets = clip_sets = 0;
 	hook_cancel_on_save = 0;
 }
 
@@ -495,6 +501,7 @@ static void dialog_tests(void)
 	memset(sf, 0xEE, sizeof sf);
 	classic_sf_SFPutFile(0, prompt, orig, (void *)dhook, sf);
 	CHECK("a hook gets a Dialog Manager dialog: the dialog pointer is not NIL", hook_dialog != NULL && ndlg == 1);
+	CHECK("the file list draws with the clip region of its box and gives the port's clip region back", clip_gets > 0 && clip_gets == clip_sets);
 	CHECK("the hook is called with the first call, a null event, the name item, the save button and the last call",
 		nhook == 5 && hook_items[0] == -1 && hook_items[1] == 100 && hook_items[2] == 7 && hook_items[3] == 1 && hook_items[4] == -2);
 	CHECK("the name item (7) of SFPutFile holds the original name at the first call", hook_name_first[0] == 4 && !memcmp(hook_name_first + 1, "orig", 4));
