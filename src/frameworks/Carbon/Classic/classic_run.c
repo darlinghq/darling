@@ -1117,7 +1117,7 @@ static uint32_t check_load(struct run *r, struct tstate *t, uint32_t hook, uint3
    looked up with ResLoad off in the application's file, which gives the zone handle with no block, and the routine in the vector (or the
    default routine) loads it. 1 with the bytes of the resource, 0 when no routine is in the vector or the resource is not there (the loader
    reads it as it does without one). */
-static int hooked_resource(void *ctx, uint32_t type, int16_t id, const uint8_t **data, uint32_t *size)
+static int hooked_resource(void *ctx, uint32_t type, int16_t id, const uint8_t **data, uint32_t *size, uint32_t *out_handle)
 {
 	struct run *r = ctx;
 	struct classic_launch *l = r->l;
@@ -1150,11 +1150,13 @@ static int hooked_resource(void *ctx, uint32_t type, int16_t id, const uint8_t *
 		return 0;
 	*data = cg_host(&l->env, master_of(r, handle));
 	*size = (uint32_t)classic_zone_handle_size(l->mem.zone, handle);
+	if (out_handle != NULL)
+		*out_handle = handle;
 	return 1;
 }
 
 /* for the Toolbox functions that run without the engine lock (classic_glue_env checked_resource): the lock is taken for the routine in the vector */
-static int checked_resource(void *ctx, uint32_t type, int16_t id, const uint8_t **data, uint32_t *size)
+static int checked_resource(void *ctx, uint32_t type, int16_t id, const uint8_t **data, uint32_t *size, uint32_t *handle)
 {
 	struct run *r = ctx;
 	int took = !engine_held_by_me(r), found;
@@ -1164,7 +1166,7 @@ static int checked_resource(void *ctx, uint32_t type, int16_t id, const uint8_t 
 		engine_lock(r);
 		__sync_fetch_and_sub(&r->waiting, 1);
 	}
-	found = hooked_resource(ctx, type, id, data, size);
+	found = hooked_resource(ctx, type, id, data, size, handle);
 	if (took)
 		engine_unlock(r);
 	return found;
@@ -1172,7 +1174,7 @@ static int checked_resource(void *ctx, uint32_t type, int16_t id, const uint8_t 
 
 static int segment_code_hook(void *ctx, int16_t id, const uint8_t **data, uint32_t *size)
 {
-	return hooked_resource(ctx, CLASSIC_RES_CODE, id, data, size);
+	return hooked_resource(ctx, CLASSIC_RES_CODE, id, data, size, NULL);
 }
 
 /* The Resource Manager's calls that hand out a handle while the program has patched $A0FC. A look-up goes with ResLoad off, which gives the

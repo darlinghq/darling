@@ -327,7 +327,7 @@ static uint8_t wdef_resolve(int16_t proc_id, void **proc, uint32_t *cls, uint32_
 {
 	int16_t id = (int16_t)(proc_id >> 4);
 	void *h;
-	uint32_t code;
+	uint32_t code, checked_handle;
 	unsigned i;
 
 	*proc = NULL;
@@ -337,21 +337,24 @@ static uint8_t wdef_resolve(int16_t proc_id, void **proc, uint32_t *cls, uint32_
 		return 1;
 	if (id == 0 || !wdef_env)
 		return 0;
-	/* the code stays where it is while windows use it (a locked block is neither moved nor purged). With 24-bit addressing it is the
-	   copy in the application zone that the 68k code can reach (classic_reshandle.h). */
-	if (wdef_env->addr_mask) {
-		if ((h = classic24_GetResource((int32_t)WDEF_TYPE, id)) == NULL)
-			return 0;
-		classic24_HLock(h);
-	} else {
-		if ((h = GetResource(WDEF_TYPE, id)) == NULL)
-			return 0;
-		HNoPurge(h);
-		HLock(h);
+	/* a program that keeps its resources packed has the routine in the Resource Manager's check-load vector unpack the code (classic_glue.h) */
+	if (!classic_checked_code(wdef_env, WDEF_TYPE, id, &code, &checked_handle)) {
+		/* the code stays where it is while windows use it (a locked block is neither moved nor purged). With 24-bit addressing it is the
+		   copy in the application zone that the 68k code can reach (classic_reshandle.h). */
+		if (wdef_env->addr_mask) {
+			if ((h = classic24_GetResource((int32_t)WDEF_TYPE, id)) == NULL)
+				return 0;
+			classic24_HLock(h);
+		} else {
+			if ((h = GetResource(WDEF_TYPE, id)) == NULL)
+				return 0;
+			HNoPurge(h);
+			HLock(h);
+		}
+		code = classic_get32(h);  /* the master pointer, as the 68k code sees it */
+		if (wdef_env->addr_mask)
+			code &= wdef_env->addr_mask;
 	}
-	code = classic_get32(h);  /* the master pointer, as the 68k code sees it */
-	if (wdef_env->addr_mask)
-		code &= wdef_env->addr_mask;
 	if (code == 0)
 		return 0;
 	for (i = 0; i < WDEF_POOL && wdef_code[i] != code; i++)
