@@ -851,6 +851,9 @@ NumVersion SndSoundManagerVersion(void);
 OSErr SndManagerStatus(short theLength, SMStatusPtr theStatus);
 void SndGetSysBeepState(short* sysBeepState);
 OSErr SndSetSysBeepState(short sysBeepState);
+// The speaker volume of the Sound Driver's interface, 0 (softest) to 7 (loudest) (Inside Macintosh volume II, the Sound Driver)
+void GetSoundVol(short* level);
+void SetSoundVol(short level);
 OSErr GetSysBeepVolume(long* level);
 OSErr SetSysBeepVolume(long level);
 OSErr GetDefaultOutputVolume(long* level);
