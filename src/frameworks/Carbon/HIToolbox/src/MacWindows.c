@@ -4448,6 +4448,14 @@ Boolean _HIWindowIsClassic(WindowRef window)
 	return window && window->classic;
 }
 
+// A window of the Dialog Manager is a Window Manager window the program owns, as one made by NewWindow: the events of
+// its mouse, keys, updates and activation go to the program (WaitNextEvent), which hands them to DialogSelect
+void _HIWindowSetClassic(WindowRef window)
+{
+	if (IsValidWindowPtr(window))
+		window->classic = true;
+}
+
 void _HIWindowUpdateReported(WindowRef window)
 {
 	if (IsValidWindowPtr(window))
