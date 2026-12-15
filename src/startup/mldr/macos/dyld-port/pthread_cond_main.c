@@ -73,6 +73,7 @@ static void *key_thread(void *a)
 
 #ifdef GUEST
 static pthread_mutex_t rmu;
+static void *try_other(void *a) { (void)a; int r = pthread_mutex_trylock(&rmu); if (!r) pthread_mutex_unlock(&rmu); return (void *)(long)r; }
 static pthread_cond_t rcv = PTHREAD_COND_INITIALIZER;
 static int rflag;
 static void *rsignal(void *a)
@@ -119,9 +120,12 @@ int main(int argc, char **argv)
 	pthread_mutex_lock(&rmu); pthread_mutex_lock(&rmu);
 	pthread_create(&k, 0, rsignal, 0);
 	while (!rflag) pthread_cond_wait(&rcv, &rmu);
-	pthread_mutex_unlock(&rmu); pthread_mutex_unlock(&rmu);
+	int u1 = pthread_mutex_unlock(&rmu);
+	pthread_create(&p, 0, try_other, 0); /* still held once: another thread must not get it */
+	pthread_join(p, &r);
+	int u2 = pthread_mutex_unlock(&rmu);
 	pthread_join(k, 0);
-	printf("cond wait on a mutex held twice: %d\n", rflag);
+	printf("cond wait on a mutex held twice: %d (unlocks %d %d, trylock elsewhere in between %ld)\n", rflag, u1, u2, (long)r);
 		return 0;
 	}
 #else

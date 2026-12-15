@@ -1,7 +1,7 @@
 # Guest dyld: known issues
 
 - Exceptions and the C++ runtime are built single-threaded (`_LIBCXXABI_HAS_NO_THREADS`, `_LIBUNWIND_HAS_NO_THREADS`):
-  one global exception state, safe only while dyld's own throws happen under the dyld lock (stage 6 keeps dlopen under it).
+  one global exception state, safe only while dyld's own throws happen under the dyld lock; dlopen drops that lock before initialisers, as dyld does (stage 6, below).
 - `mach_msg` and `mach_msg_overwrite` always fail (`rt/rt_mach.c`): no observer notification yet.
 - `DYLD_PRINT_STATISTICS` prints meaningless times (cause not investigated).
 - A missing inserted library is reported twice by dyld (two load attempts); not investigated.
@@ -117,10 +117,20 @@ heap, stdio, the exit-handler list and the global dyld lock; 4096 images with th
   everything else works on the main thread.
 - **`rt/rt_libc.c` keeps its stage-5 mutex stand-ins and no guest path reaches them.** dyld's `LockHelper` and fork hooks live in `dyldAPIsInLibSystem.cpp`, which
   this build does not compile, and `dlopen` takes the global lock through the helper table, that is libSystem's lock. A real lock there would be dead code in an APSL file.
-- **`dlopen` takes dyld's lock the way dyld does, and drops it before initialisers.** In an ad hoc test (two threads loading, calling and unloading different
-  dylibs, with `dlsym` and `dlclose` unlocked) 2 runs in 40 failed with `invalid handle passed to dlsym()` / `dlclose()`; with `dlsym`/`dlclose` locked, 100 later runs
-  of the same test with `dlopen` unlocked were clean, so no probe pins a lock around `dlopen` and it is not held across initialisers. `dlsym`, `dlclose`, `dladdr` and the
-  image-callback registrations hold the dyld lock; `_dyld_image_count` and `_dyld_get_image_*` do not.
+- **dlopen against dlclose, and `dl_gate`.** dyld drops its lock before it runs a dlopen's initialisers (`dlopen_internal`, "release global dyld lock early"), and
+  the initialiser phase then writes the image's state (`fState`) without the lock. That field shares a 32-bit word with the mark bit (`fMarkedInUse`) that a
+  `dlclose` on another thread rewrites for every image while it collects garbage, so the unlocked store can erase the mark of an image that is still in use; dyld
+  then deletes it and a later `dlsym` or `dlclose` of its handle says `invalid handle`. Two threads loading, calling and unloading different dylibs hit this in 1
+  to 4 of 100 runs of the old test. libSystem's guard (`libsystem_dl.c`): `dlopen` claims "in flight" before it takes dyld's lock; `dlsym` and `dlopen` wait until no
+  other thread's dlopen is in flight; `dlclose` takes the lock first and checks the count while holding it (checking first leaves a gap, `dl_threads closerace` pins
+  that with a test hook), and lets go and retries until the count is zero. The same window exists in upstream dyld; the thorough fix is a dyld patch that moves
+  `fMarkedInUse` out of the `fState` word, not made here.
+  A wait gives up after 10 s (a cold first load of a fresh dylib took 2.6 s; 1 s failed cold runs) and then fails loudly instead of racing: `dlclose` returns -1, `dlsym` and `dlopen` return NULL, with the dlerror text `dlclose: timed
+  out waiting for a concurrent dlopen` (or `dlsym:` or `dlopen:`; `dl_threads timeout`). So an initialiser that waits on another thread's dlopen, dlsym or dlclose gets
+  an error after the limit, not a deadlock and not a corrupted image list. Left over: a `dlclose` from a caller that already holds dyld's lock (an add-image callback,
+  say) cannot let go of it and spins the full limit, then fails, while another thread's dlopen is in an initialiser. `dlsym`, `dlclose`, `dladdr` and the callback
+  registrations also hold dyld's lock; `_dyld_image_count` and `_dyld_get_image_*` do not. `dlclose`'s own lock is not pinned by a probe (dyld's `removeImage` waits
+  for the image-list lock itself while a callback runs, which masks it); the check order (lock, then count) is pinned by `dl_threads closerace`.
 - **Limits**: 256 live threads (a static table keyed by `tpidrro_el0`, searched linearly, so errno and key access cost a scan), 64 keys, 4096 images with
   thread-local variables. Past them the process stops with a message (or `pthread_create` returns EAGAIN for keys).
 - **Not provided**: `pthread_cond_timedwait`, rwlocks, barriers, `pthread_attr_setguardsize`, thread names, cancellation, `pthread_kill`, process-shared

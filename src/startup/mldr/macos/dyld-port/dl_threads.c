@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Ours only: dlopen, dlsym, dlclose, dlerror and image callbacks under threads. Usage: dl_threads load|err|cb. */
+/* Ours only: dlopen, dlsym, dlclose, dlerror and image callbacks under threads. Usage: dl_threads load|err|cb|gate|join|lock|closerace|timeout. */
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
 #include <pthread.h>
@@ -7,6 +7,14 @@
 #include <string.h>
 
 extern int sched_yield(void);
+extern int pipe(int *);
+extern long read(int, void *, unsigned long);
+extern int fcntl(int, int, ...);
+extern void (*libsystem_dl_test_pause)(void); /* test-only exports */
+extern unsigned libsystem_dl_test_wait_ms;
+extern int dup2(int, int);
+extern long write(int, const void *, unsigned long);
+extern int nanosleep(const void *, void *);
 static volatile int arrived;
 static void gather(int n) { __atomic_add_fetch(&arrived, 1, __ATOMIC_SEQ_CST); while (arrived < n) {} }
 
@@ -51,6 +59,35 @@ static void *succeeding(void *a) /* a thread that never fails sees no error, wha
 	return (void *)bad;
 }
 
+static volatile int started;
+static void *opener(void *a)
+{
+	started = 1;
+	return dlopen((const char *)a, RTLD_NOW | RTLD_GLOBAL);
+}
+static void nap_ms(long ms) { struct { long s, n; } t = { 0, ms * 1000000 }; nanosleep(&t, 0); }
+
+static volatile int cb_armed, cb_active;
+static void slow_cb(const struct mach_header *m, intptr_t s)
+{
+	(void)m; (void)s;
+	if (cb_armed && !cb_active) { cb_active = 1; nap_ms(250); cb_active = 0; cb_armed = 0; } /* runs inside the loading thread's dlopen, under dyld's lock */
+}
+static void *armed_open(void *a) { cb_armed = 1; return dlopen((const char *)a, RTLD_NOW); }
+
+/* closerace: B's dlclose is held (by the test hook) after its check and before its lock until A's initialiser runs; the image B's dlclose removes
+ * must not be removed while that initialiser still runs. */
+static volatile int b_in_hook, release_b, removed_early, in_pipe;
+static int pipe_rd;
+static void hold_b(void) { b_in_hook = 1; while (!release_b) {} libsystem_dl_test_pause = 0; }
+static void on_remove(const struct mach_header *m, intptr_t s)
+{
+	char c;
+	(void)m; (void)s;
+	if (in_pipe && read(pipe_rd, &c, 1) != 1) removed_early = 1; /* the end byte is not there yet */
+}
+static void *closer(void *a) { return (void *)(long)dlclose(a); }
+
 enum { CBS = 4, MAXIMG = 64 };
 static const struct mach_header *img[MAXIMG];
 static int count[CBS][MAXIMG], nimg;
@@ -81,7 +118,79 @@ int main(int argc, char **argv)
 	pthread_t t[CBS];
 	void *r[CBS];
 	const char *mode = argc > 1 ? argv[1] : "load";
-	if (!strcmp(mode, "load")) {
+	if (!strcmp(mode, "gate")) { /* a dlsym during another thread's initialiser waits for it */
+		pthread_create(&t[0], 0, opener, "/app/lib/libCg.dylib");
+		while (!started) {}
+		nap_ms(100);
+		int *done = dlsym(RTLD_DEFAULT, "ctor_done");
+		printf("dlsym waited for the other thread's initialiser: %s\n", done && *done ? "yes" : "NO");
+		pthread_join(t[0], 0);
+	} else if (!strcmp(mode, "lock")) { /* while a thread is inside dlopen's locked region, dlopen, dlsym, dlclose and dladdr of another wait */
+		const char *op[4] = { "dlopen", "dlsym", "dlclose", "dladdr" };
+		_dyld_register_func_for_add_image(slow_cb);
+		for (int k = 0; k < 4; k++) {
+			void *keep = dlopen("/app/lib/libZ4.dylib", RTLD_NOW), *other = 0;
+			pthread_create(&t[0], 0, armed_open, "/app/lib/libZ3.dylib");
+			while (!cb_active) {}
+			if (k == 0) other = dlopen("/app/lib/libZ1.dylib", RTLD_NOW);
+			else if (k == 1) other = dlsym(keep, "z_val");
+			else if (k == 2) other = (void *)(long)(dlclose(keep) == 0);
+			else { Dl_info di; other = (void *)(long)dladdr((void *)main, &di); }
+			printf("%s waited for the load: %s\n", op[k], !cb_active && other ? "yes" : "NO");
+			pthread_join(t[0], &r[0]);
+			if (r[0]) dlclose(r[0]);
+			if (k != 2) dlclose(keep);
+			if (k == 0 && other) dlclose(other);
+		}
+	} else if (!strcmp(mode, "closerace")) {
+		int p[2];
+		char c;
+		void *keep = dlopen("/app/lib/libZ4.dylib", RTLD_NOW);
+		pipe(p);
+		dup2(p[1], 100); /* the initialiser writes here */
+		pipe_rd = p[0];
+		_dyld_register_func_for_remove_image(on_remove);
+		libsystem_dl_test_pause = hold_b;
+		pthread_create(&t[1], 0, closer, keep);
+		while (!b_in_hook) {}
+		pthread_create(&t[0], 0, opener, "/app/lib/libCs.dylib");
+		read(pipe_rd, &c, 1); /* the initialiser has started */
+		fcntl(pipe_rd, 4 /* F_SETFL */, 4 /* O_NONBLOCK */);
+		in_pipe = 1;
+		release_b = 1;
+		pthread_join(t[1], &r[1]);
+		pthread_join(t[0], &r[0]);
+		printf("dlclose collected images only after the other thread's initialiser finished: %s\n", removed_early ? "NO" : "yes");
+	} else if (!strcmp(mode, "timeout")) { /* a wait that runs out fails the call loudly, naming the cause */
+		void *keep = dlopen("/app/lib/libZ4.dylib", RTLD_NOW);
+		pthread_create(&t[0], 0, opener, "/app/lib/libCg.dylib");
+		while (!started) {}
+		nap_ms(60);
+		libsystem_dl_test_wait_ms = 30;
+		char e1[80], e2[80], e3[80];
+		int c = dlclose(keep);
+		snprintf(e1, sizeof e1, "%s", dlerror() ?: "-"); /* dlerror's buffer is one per thread: copy each text at once */
+		void *sy = dlsym(RTLD_DEFAULT, "puts");
+		snprintf(e2, sizeof e2, "%s", dlerror() ?: "-");
+		void *o = dlopen("/app/lib/libZ1.dylib", RTLD_NOW);
+		snprintf(e3, sizeof e3, "%s", dlerror() ?: "-");
+		printf("dlclose %d [%s]\ndlsym %s [%s]\ndlopen %s [%s]\n", c, e1, sy ? "found" : "NULL", e2, o ? "opened" : "NULL", e3);
+		pthread_join(t[0], 0);
+		libsystem_dl_test_wait_ms = 10000;
+		printf("afterwards dlclose %d\n", dlclose(keep));
+	} else if (!strcmp(mode, "join")) { /* an initialiser that waits for another thread's dlsym still finishes */
+		int p[2];
+		libsystem_dl_test_wait_ms = 1000; /* the real limit is longer */
+		pipe(p);
+		dup2(p[0], 100);
+		pthread_create(&t[0], 0, opener, "/app/lib/libCj.dylib");
+		while (!started) {}
+		nap_ms(100);
+		dlsym(RTLD_DEFAULT, "puts");
+		write(p[1], "x", 1);
+		pthread_join(t[0], &r[0]);
+		printf("an initialiser waiting for another thread's dlsym finished: %s\n", r[0] ? "yes" : "NO");
+	} else if (!strcmp(mode, "load")) {
 		uint32_t start = _dyld_image_count();
 		pthread_create(&t[0], 0, loader, (void *)1);
 		pthread_create(&t[1], 0, loader, (void *)2);

@@ -15,6 +15,8 @@ static int mode, lookups, exited;
 static char msg[256]; static unsigned msglen;
 static jmp_buf env;
 static void *fake_open(const char *p, int m, void *caller) { return (void *)(long)(m + 1000 + (caller != 0)); }
+void libsystem_dlerror_set(const char *m) { (void)m; }
+int libsystem_dl_depth_add(int d) { static int depth; return depth += d; }
 void libsystem_dyld_lock(void) {}
 void libsystem_dyld_unlock(void) {}
 int _dyld_func_lookup(const char *name, void **addr)

@@ -18,7 +18,7 @@ struct service {
 };
 
 enum { SLOTS = 256, KEYS = 64, DTOR_ROUNDS = 4 };
-struct thr { u64 key; void *host; int err; struct tlv_state tlv; const void *vals[KEYS]; };
+struct thr { u64 key; void *host; int err; int dl_depth; struct tlv_state tlv; const void *vals[KEYS]; };
 static int fallback_errno; // before the thread is registered
 static struct thr table[SLOTS]; // key 0 marks a free slot
 static volatile int table_lock;  // short critical sections that never block
@@ -47,7 +47,7 @@ static void register_self(void)
 	u64 k = self_key();
 	tlock();
 	for (int i = 0; i < SLOTS; i++)
-		if (!table[i].key) { table[i].key = k; table[i].host = svc ? svc->self() : 0; for (int v = 0; v < KEYS; v++) table[i].vals[v] = 0; table[i].err = fallback_errno; table[i].tlv = (struct tlv_state){ 0, 0, 0 }; tunlock(); return; }
+		if (!table[i].key) { table[i].key = k; table[i].host = svc ? svc->self() : 0; for (int v = 0; v < KEYS; v++) table[i].vals[v] = 0; table[i].err = fallback_errno; table[i].dl_depth = 0; table[i].tlv = (struct tlv_state){ 0, 0, 0 }; tunlock(); return; }
 	tunlock();
 	die("libSystem: too many live threads\n");
 }
@@ -109,6 +109,15 @@ __attribute__((visibility("hidden"))) int libsystem_thread_id(void)
 {
 	struct thr *t = self_thr();
 	return t ? (int)(t - table) + 1 : 0x3fffffff;
+}
+
+// How many dlopen calls the calling thread is inside (an initialiser may dlopen or dlclose again).
+__attribute__((visibility("hidden"))) int libsystem_dl_depth_add(int d)
+{
+	static int fallback;
+	struct thr *t = self_thr();
+	int *p = t ? &t->dl_depth : &fallback;
+	return *p += d;
 }
 
 static struct tlv_state fallback_tlv; // before the thread is registered

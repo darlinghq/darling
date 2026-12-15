@@ -616,5 +616,10 @@ text. Statement for this stage: **the libpthread and xnu pthread sources were no
   the helper table are `acquireGlobalDyldLock` and `releaseGlobalDyldLock`). Nothing was copied.
 - `dyld-port/rt/rt_libc.c` (APSL-2.0 file) is unchanged from stage 5: its mutex stand-ins are never reached by a guest (see `dyld-port/known-issues.md`, stage 6).
 
+- The dlopen/dlclose race (`libsystem_dl.c`). Found by our own logging build of dyld (a throwaway copy with extra output around the lock and the state store,
+  not part of this tree) and by reading the APSL-2.0 darling-dyld sources at the pinned SHA only to find where the state word and the lock are used
+  (`ImageLoader.h` bitfield, `dyldAPIs.cpp` early release, `ImageLoader.cpp` state store, `dyld2.cpp` garbage collection). The diagnosis and the guard are
+  ours; nothing was copied, and no dyld change is in this branch.
+
 To review (may follow an APSL source closely): none known beyond the disassembly episode above; the ulock operation codes are interface facts about the kernel, now observed rather than read.
 
