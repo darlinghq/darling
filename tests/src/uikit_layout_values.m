@@ -55,13 +55,21 @@ int main(void)
         CHECK(((NSCollectionLayoutSpacing *)[spacing fixedSpacing:-4]).spacing == -4);
 
         UIFont *(*makeFont)(id, SEL, CGFloat) = (UIFont *(*)(id, SEL, CGFloat))objc_msgSend;
+        UIFont *(*makeNamedFont)(id, SEL, NSString *, CGFloat) =
+            (UIFont *(*)(id, SEL, NSString *, CGFloat))objc_msgSend;
         UIFont *sysFont = makeFont(fontClass, @selector(systemFontOfSize:), 17);
         UIFont *boldFont = makeFont(fontClass, @selector(boldSystemFontOfSize:), 28);
-        UIFont *unknownFont = ((UIFont *(*)(id, SEL, NSString *, CGFloat))objc_msgSend)(
-            fontClass, @selector(fontWithName:size:), @"NoSuchDarlingFontXYZ", 14);
-        CHECK(sysFont != nil && fabs(sysFont.pointSize - 17.0) < 0.001 && sysFont.fontName != nil);
-        CHECK(boldFont != nil && fabs(boldFont.pointSize - 28.0) < 0.001 && boldFont.fontName != nil);
-        CHECK(unknownFont == nil);
+        CHECK(sysFont != nil && [sysFont isKindOfClass:fontClass] &&
+              fabs(sysFont.pointSize - 17.0) < 0.001 && sysFont.fontName != nil);
+        CHECK(boldFont != nil && [boldFont isKindOfClass:fontClass] &&
+              fabs(boldFont.pointSize - 28.0) < 0.001 && boldFont.fontName != nil);
+        UIFont *namedFont = makeNamedFont(fontClass, @selector(fontWithName:size:), @"Courier", 14);
+        UIFont *nilNameFont = makeNamedFont(fontClass, @selector(fontWithName:size:), nil, 14);
+        CHECK(namedFont != nil && [namedFont isKindOfClass:fontClass] &&
+              fabs(namedFont.pointSize - 14.0) < 0.001 &&
+              [namedFont.fontName length] > 0 &&
+              ![namedFont.fontName isEqualToString:sysFont.fontName]);
+        CHECK(nilNameFont == nil);
         CHECK(isfinite(sysFont.ascender) && isfinite(sysFont.descender));
 
         Class labelClass = NSClassFromString(@"UILabel");
@@ -71,6 +79,9 @@ int main(void)
         label.font = boldFont;
         CGSize fitBold = [label sizeThatFits:CGSizeMake(200, 40)];
         CHECK(fitBold.width > 0 && fitBold.height > 0);
+        label.font = namedFont;
+        CGSize fitNamed = [label sizeThatFits:CGSizeMake(200, 40)];
+        CHECK(fitNamed.width > 0 && fitNamed.height > 0);
         label.font = nil;
         CGSize fitNil = [label sizeThatFits:CGSizeMake(200, 40)];
         CHECK(fitNil.width > 0 && fitNil.height > 0);
