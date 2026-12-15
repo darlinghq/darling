@@ -54,6 +54,21 @@ const CFStringRef kMDQueryResultMenuRelevance = CFSTR("kMDQueryResultMenuRelevan
 const CFStringRef kMDQueryResultNewMatchedExtraQueriesField = CFSTR("kMDQueryResultNewMatchedExtraQueriesField");
 const CFStringRef kMDQueryScopeMyFiles = CFSTR("kMDQueryScopeMyFiles");
 
+// Observed on macOS 26.1 (X23): CFStrings whose text equals the symbol name, except where noted.
+const CFStringRef kMDQueryHasUpdateNotification = CFSTR("kMDQueryHasUpdateNotification");
+const CFStringRef kMDQueryOptionContextIdentifier = CFSTR("kMDQueryOptionContextIdentifier");
+const CFStringRef kMDConfigCurrentSearchLevel = CFSTR("kMDConfigCurrentSearchLevel");
+const CFStringRef kMDConfigSearchLevelReadWrite = CFSTR("kMDConfigSearchLevelReadWrite");
+const CFStringRef _kMDQueryItemInScopeForRankingOnly = CFSTR("_kMDQueryItemInScopeForRankingOnly");
+const CFStringRef _kMDQueryScope = CFSTR("_kMDQueryScope");
+const CFStringRef kMDIndexingNotificationCurrentlyIndexing = CFSTR("CurrentlyIndexing");
+const CFStringRef kMDServerPortName = CFSTR("com.apple.metadata.mds.legacy");
+const CFStringRef kMDSPreferencesName = CFSTR("com.apple.SpotlightServer");
+// An integer, not an object (unit not observed).
+const int64_t kMDSTimeoutLong = 10000;
+// Exported but NULL on macOS.
+const CFStringRef kMDQueryStringMatchAllMetadataOrContent = NULL;
+
 // NSString constant exported from Metadata; sibling of NSMetadataQueryLocalComputerScope (kMDQueryScopeComputer), inferred.
 const CFStringRef NSMetadataQueryIndexedNetworkScope = CFSTR("kMDQueryScopeNetworkIndexed");
 
