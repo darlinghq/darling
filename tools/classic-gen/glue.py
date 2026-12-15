@@ -311,12 +311,12 @@ class Glue:
                     body.append("void *%s = cg_ptr(e, %s);" % (v, value))
                 if aname in procout:  # the handle of a userItem is the thunk of the routine the application gave: back to the routine
                     tname, upp = procout[aname]
-                    if tname not in argvar or list(argvar).index(tname) >= i:
+                    if tname not in argvar or list(argvar).index(tname) >= i or ty.ctype(t["args"][list(argvar).index(tname)][1]) != "void *":
                         raise GlueError("%s: procout=%s needs the earlier pointer argument %s" % (name, aname, tname))
                     self.callback(name, upp)
                     self.unbind.add(upp)
                     used_procout.add(aname)
-                    post.append("if (%s && cg_ptr(e, %s) && (classic_get16(cg_ptr(e, %s)) & 0x7F) == 0)\n\t\tclassic_put32(%s, cb_unbind_%s(e, (void *)(uintptr_t)classic_get32(%s)));"
+                    post.append("if (%s && %s && (classic_get16(%s) & 0x7F) == 0)\n\t\tclassic_put32(%s, cb_unbind_%s(e, (void *)(uintptr_t)classic_get32(%s)));"
                                 % (v, argvar[tname], argvar[tname], v, upp, v))
                 rec, fields = self.ptr_fields(name, typ, names, used, opaque)
                 if fields:  # the pointer fields of the record it points at: translated in place for the call
