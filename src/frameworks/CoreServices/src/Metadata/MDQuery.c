@@ -1,16 +1,19 @@
 #include <CoreServices/MDQuery.h>
 #include <CoreFoundation/CFRuntime.h>
 #include <CoreFoundation/CFNotificationCenter.h>
+#include <dlfcn.h>
 
 // Darling has no Spotlight index, so every query behaves like one against an empty index: it
 // starts, delivers no results and posts kMDQueryDidFinishNotification (on the dispatch queue if
 // one was set, otherwise on the executing thread's run loop, inline for synchronous queries).
-// Notification names follow the existing "k"-less convention; kMDQueryProgressNotification,
-// kMDQueryResultContentRelevance and the kMDQueryScope* values are inferred from it, not observed.
+// Observed on macOS 26.1 (X23): every notification and scope constant is a CFString whose text equals
+// its symbol name (including the leading "k"); the first execute returns true and the finish
+// notification is posted once, with the query as object, on the dispatch queue that was set. The
+// kMDQueryUpdate* keys were not probed and keep their earlier values.
 
-const CFStringRef kMDQueryProgressNotification = CFSTR("MDQueryProgressNotification");
-const CFStringRef kMDQueryDidFinishNotification = CFSTR("MDQueryDidFinishNotification");
-const CFStringRef kMDQueryDidUpdateNotification = CFSTR("MDQueryDidUpdateNotification");
+const CFStringRef kMDQueryProgressNotification = CFSTR("kMDQueryProgressNotification");
+const CFStringRef kMDQueryDidFinishNotification = CFSTR("kMDQueryDidFinishNotification");
+const CFStringRef kMDQueryDidUpdateNotification = CFSTR("kMDQueryDidUpdateNotification");
 const CFStringRef kMDQueryUpdateAddedItems = CFSTR("MDQueryUpdateAddedItems");
 const CFStringRef kMDQueryUpdateChangedItems = CFSTR("MDQueryUpdateChangedItems");
 const CFStringRef kMDQueryUpdateRemovedItems = CFSTR("MDQueryUpdateRemovedItems");
@@ -142,17 +145,44 @@ void MDQuerySetMaxCount(MDQueryRef query, CFIndex size) {
 	// Nothing is ever returned, so the limit cannot be exceeded.
 }
 
+// On macOS CFNotificationCenterGetLocalCenter() and +[NSNotificationCenter defaultCenter] are the
+// same center. Darling's are not bridged (CFNotificationCenter.c vs NSNotificationCenter), so
+// observers added through Foundation would never hear a CF-posted notification; post to both.
+// Foundation is looked up at runtime so Metadata gains no link dependency on it. When the centers
+// are bridged, drop the second post.
+static void __MDQueryPostNotification(MDQueryRef query, CFStringRef name) {
+	CFNotificationCenterPostNotification(CFNotificationCenterGetLocalCenter(), name, query, NULL, true);
+
+	void *(*getClass)(const char *) = dlsym(RTLD_DEFAULT, "objc_getClass");
+	void *(*lookup)(const char *) = dlsym(RTLD_DEFAULT, "sel_registerName");
+	void *msgSend = dlsym(RTLD_DEFAULT, "objc_msgSend");
+	if (!getClass || !lookup || !msgSend) {
+		return;
+	}
+	void *center = getClass("NSNotificationCenter");
+	if (!center) {
+		return;
+	}
+	center = ((void *(*)(void *, void *))msgSend)(center, lookup("defaultCenter"));
+	((void (*)(void *, void *, CFStringRef, void *, void *))msgSend)(center, lookup("postNotificationName:object:userInfo:"), name, query, NULL);
+}
+
 static void __MDQueryFinishGathering(MDQueryRef query) {
 	if (__atomic_load_n(&query->stopped, __ATOMIC_ACQUIRE)) {
 		return;
 	}
 	__atomic_store_n(&query->finished, 1, __ATOMIC_RELEASE);
-	CFNotificationCenterPostNotification(CFNotificationCenterGetLocalCenter(), kMDQueryDidFinishNotification, query, NULL, true);
+	__MDQueryPostNotification(query, kMDQueryDidFinishNotification);
 }
 
 Boolean MDQueryExecute(MDQueryRef query, CFOptionFlags optionFlags) {
-	if (__atomic_exchange_n(&query->executed, 1, __ATOMIC_ACQ_REL)) {
+	// A stopped query cannot be restarted (MDQuery.h; not observed). A second execute returns true
+	// on macOS 26.1 (X23); whether it posts again was not observed, so it posts nothing here.
+	if (__atomic_load_n(&query->stopped, __ATOMIC_ACQUIRE)) {
 		return false;
+	}
+	if (__atomic_exchange_n(&query->executed, 1, __ATOMIC_ACQ_REL)) {
+		return true;
 	}
 	if (optionFlags & kMDQuerySynchronous) {
 		__MDQueryFinishGathering(query);
