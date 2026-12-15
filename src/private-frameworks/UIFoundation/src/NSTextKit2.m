@@ -246,7 +246,35 @@ _NSTextLayoutManagerLayout *_NSTextLayoutManagerLayoutOf(NSTextLayoutManager *ma
 
 #pragma mark - NSTextContentManager
 
+@implementation _NSTextContentManagerDelegateBox
+
+- (void) dealloc {
+    objc_storeWeak(&_delegate, nil);
+    [super dealloc];
+}
+
+@end
+
+static const char contentManagerDelegateKey;
+
 @implementation NSTextContentManager
+
+- (id<NSTextContentManagerDelegate>) delegate {
+    _NSTextContentManagerDelegateBox *box = objc_getAssociatedObject(self, &contentManagerDelegateKey);
+    return box ? objc_loadWeak(&box->_delegate) : nil;
+}
+
+- (void) setDelegate: (id<NSTextContentManagerDelegate>) delegate {
+    _NSTextContentManagerDelegateBox *box = objc_getAssociatedObject(self, &contentManagerDelegateKey);
+    if (box == nil) {
+        if (delegate == nil)
+            return;
+        box = [[_NSTextContentManagerDelegateBox alloc] init];
+        objc_setAssociatedObject(self, &contentManagerDelegateKey, box, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [box release];
+    }
+    objc_storeWeak(&box->_delegate, delegate);
+}
 
 - (instancetype) init {
     self = [super init];

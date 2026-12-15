@@ -147,9 +147,20 @@
         return nil;
     NSUInteger start, end;
     [string getParagraphStart: &start end: &end contentsEnd: NULL forRange: NSMakeRange(offset, 0)];
-    NSTextParagraph *paragraph = [[[NSTextParagraph alloc]
-            initWithAttributedString: [[self textStorage] attributedSubstringFromRange: NSMakeRange(start, end - start)]]
-            autorelease];
+    NSTextParagraph *paragraph = nil;
+    id<NSTextContentStorageDelegate> delegate = [self delegate];
+    if ([delegate respondsToSelector: @selector(textContentStorage:textParagraphWithRange:)])
+        paragraph = [delegate textContentStorage: self textParagraphWithRange: NSMakeRange(start, end - start)];
+    // A nil answer gets the default paragraph. One whose text is not the characters of the range would break the offsets
+    // of every element after it, so it is an error (Darling's choice).
+    if (paragraph != nil && [[paragraph attributedString] length] != end - start)
+        [NSException raise: NSInternalInconsistencyException
+                    format: @"-[%@ textContentStorage:textParagraphWithRange:] of %@ returned %@ whose text is not the %lu characters at %lu",
+                            [delegate class], delegate, paragraph, (unsigned long) (end - start), (unsigned long) start];
+    if (paragraph == nil)
+        paragraph = [[[NSTextParagraph alloc]
+                initWithAttributedString: [[self textStorage] attributedSubstringFromRange: NSMakeRange(start, end - start)]]
+                autorelease];
     [paragraph setTextContentManager: self];
     [paragraph setElementRange: _NSTextRangeForCharacterRange(NSMakeRange(start, end - start))];
     return paragraph;
@@ -178,7 +189,11 @@
             break;
         NSTextRange *range = [paragraph elementRange];
         stopped = reverse ? [range location] : [range endLocation];
-        if (!block(paragraph))
+        // An element the delegate rejects is skipped; the enumeration goes on past it.
+        id<NSTextContentManagerDelegate> delegate = [self delegate];
+        BOOL wanted = ![delegate respondsToSelector: @selector(textContentManager:shouldEnumerateTextElement:options:)] ||
+                      [delegate textContentManager: self shouldEnumerateTextElement: paragraph options: options];
+        if (wanted && !block(paragraph))
             break;
         NSUInteger start = _NSTextOffsetOfLocation([range location]);
         if (reverse) {

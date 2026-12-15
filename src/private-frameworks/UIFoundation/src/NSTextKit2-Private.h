@@ -154,3 +154,44 @@ typedef struct TextLayoutFragmentWalk {
 - (id<NSTextLayoutManagerDelegate>) delegate;
 - (void) setDelegate: (id<NSTextLayoutManagerDelegate>) delegate;
 @end
+
+// The delegates of NSTextContentManager and NSTextContentStorage (public API, macOS 12), written from the public
+// documentation. All methods are optional.
+@protocol NSTextContentManagerDelegate <NSObject>
+@optional
+// Not used by Darling yet: elements are made from the text only.
+- (NSTextElement *) textContentManager: (NSTextContentManager *) textContentManager
+                 textElementAtLocation: (id<NSTextLocation>) location;
+// An element it answers NO for is skipped by the content storage's -enumerateTextElementsFromLocation:options:usingBlock:.
+// Layout makes a fragment for every paragraph whatever this says (Darling's choice, not probed).
+- (BOOL) textContentManager: (NSTextContentManager *) textContentManager
+        shouldEnumerateTextElement: (NSTextElement *) textElement
+                           options: (NSTextContentManagerEnumerationOptions) options;
+@end
+
+@protocol NSTextContentStorageDelegate <NSTextContentManagerDelegate>
+@optional
+// The paragraph element for the characters in the range, or nil for the default one. The content storage sets the element's
+// content manager and range; its text must be the characters of the range.
+- (NSTextParagraph *) textContentStorage: (NSTextContentStorage *) textContentStorage
+                  textParagraphWithRange: (NSRange) range;
+@end
+
+// The delegate lives in an object of its own, since the class's variables are declared in AppKit's header. The box is
+// released with the content manager; the weak reference is cleared with it.
+@interface _NSTextContentManagerDelegateBox : NSObject {
+@public
+    id _delegate; // weak: objc_storeWeak / objc_loadWeak only
+}
+@end
+
+@interface NSTextContentManager (UIFoundationDelegate)
+// Weak, as documented (the runtime's objc_storeWeak, since this is MRR code).
+- (id<NSTextContentManagerDelegate>) delegate;
+- (void) setDelegate: (id<NSTextContentManagerDelegate>) delegate;
+@end
+
+@interface NSTextContentStorage (UIFoundationDelegate)
+- (id<NSTextContentStorageDelegate>) delegate;
+- (void) setDelegate: (id<NSTextContentStorageDelegate>) delegate;
+@end
