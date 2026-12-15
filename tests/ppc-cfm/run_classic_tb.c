@@ -124,8 +124,14 @@ static uint32_t fake_call(void *ctx, uint32_t code, const uint32_t args[CFM_INVO
 	return pefrun_invoke(ctx, code, args);
 }
 
-static const struct cfm_toolbox_source tb_source = { NULL, fake_carbon_find, fake_scratch_block, fake_zone, NULL, fake_sys_zone,
-	fake_trap_area, fake_timer };
+static const struct cfm_toolbox_source tb_source = {
+	.carbon = fake_carbon_find,
+	.scratch = fake_scratch_block,
+	.application_zone = fake_zone,
+	.system_zone = fake_sys_zone,
+	.trap_area = fake_trap_area,
+	.vbl_timer = fake_timer,
+};
 
 static void fake_reset(void)
 {
