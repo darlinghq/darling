@@ -183,6 +183,8 @@ compression_decode_buffer(uint8_t * __restrict dst_buffer, size_t dst_size,
 #define LZFSE_STREAM_IN_SLACK 8
 // Longest single LZVN instruction: lrg_l (2-byte op + 271 literal bytes + 1 next-op lookahead).
 #define LZFSE_STREAM_LZVN_LOOKAHEAD 274
+#define LZFSE_STREAM_ENC_BLOCK 262144
+#define LZFSE_STREAM_ENC_OUT_CAP (LZFSE_STREAM_ENC_BLOCK + 65536)
 
 struct lzfse_stream_decode {
     lzfse_decoder_state *dec;
@@ -198,6 +200,16 @@ struct lzfse_stream_decode {
     bool ended;
 };
 
+struct lzfse_stream_encode {
+    uint8_t *in_buf;
+    size_t in_len, in_cap;
+    uint8_t *out_buf;
+    size_t out_read, out_write, out_cap;
+    void *scratch;
+    bool emitted_any;
+    bool finished;
+};
+
 // The state of a stream (compression_stream.state).
 struct stream_state {
     compression_algorithm algorithm;
@@ -209,6 +221,7 @@ struct stream_state {
         BrotliEncoderState *brotli_encoder;
         BrotliDecoderState *brotli_decoder;
         struct lzfse_stream_decode lzfse_dec;
+        struct lzfse_stream_encode lzfse_enc;
     };
 };
 
@@ -229,7 +242,7 @@ compression_stream_init(compression_stream * stream,
     switch (algorithm) {
     case COMPRESSION_LZFSE:
         if (encode) {
-            ok = false;
+            ok = true;
         } else {
             state->lzfse_dec.dec = calloc(1, sizeof(*state->lzfse_dec.dec));
             ok = state->lzfse_dec.dec != NULL;
@@ -699,6 +712,76 @@ lzfse_decode_process(struct lzfse_stream_decode *d, compression_stream *stream) 
     }
 }
 
+static compression_status
+lzfse_encode_process(struct lzfse_stream_encode *e, compression_stream *stream, bool finalize) {
+    for (;;) {
+        lzfse_drain_bytes(e->out_buf, &e->out_read, e->out_write, stream);
+        if (e->out_read < e->out_write)
+            return COMPRESSION_STATUS_OK;
+        if (e->finished)
+            return COMPRESSION_STATUS_END;
+        e->out_read = 0;
+        e->out_write = 0;
+
+        if (stream->src_size > 0 && e->in_len < LZFSE_STREAM_ENC_BLOCK) {
+            size_t space = LZFSE_STREAM_ENC_BLOCK - e->in_len;
+            size_t take = stream->src_size < space ? stream->src_size : space;
+            if (!lzfse_buf_reserve(&e->in_buf, &e->in_cap, e->in_len, take, LZFSE_STREAM_ENC_BLOCK))
+                return COMPRESSION_STATUS_ERROR;
+            memcpy(e->in_buf + e->in_len, stream->src_ptr, take);
+            e->in_len += take;
+            stream->src_ptr += take;
+            stream->src_size -= take;
+        }
+
+        bool is_final = finalize && stream->src_size == 0;
+        if (!is_final && e->in_len < LZFSE_STREAM_ENC_BLOCK)
+            return COMPRESSION_STATUS_OK;
+
+        if (e->out_buf == NULL) {
+            e->out_buf = malloc(LZFSE_STREAM_ENC_OUT_CAP);
+            if (e->out_buf == NULL)
+                return COMPRESSION_STATUS_ERROR;
+            e->out_cap = LZFSE_STREAM_ENC_OUT_CAP;
+        }
+        if (e->scratch == NULL) {
+            e->scratch = malloc(lzfse_encode_scratch_size() + 1);
+            if (e->scratch == NULL)
+                return COMPRESSION_STATUS_ERROR;
+        }
+
+        if (is_final && e->in_len == 0 && e->emitted_any) {
+            store4(e->out_buf, LZFSE_ENDOFSTREAM_BLOCK_MAGIC);
+            e->out_write = 4;
+            e->finished = true;
+            continue;
+        }
+
+        size_t n = lzfse_encode_buffer(e->out_buf, e->out_cap,
+                                       e->in_buf != NULL ? e->in_buf : (const uint8_t *) "",
+                                       e->in_len, e->scratch);
+        if (n < 4)
+            return COMPRESSION_STATUS_ERROR;
+        e->in_len = 0;
+        if (!is_final) {
+            if (load4(e->out_buf + n - 4) != LZFSE_ENDOFSTREAM_BLOCK_MAGIC)
+                return COMPRESSION_STATUS_ERROR;
+            n -= 4;
+            e->emitted_any = true;
+        } else {
+            e->finished = true;
+        }
+        e->out_write = n;
+    }
+}
+
+static compression_status
+lzfse_process(struct stream_state *state, compression_stream *stream, bool finalize) {
+    if (state->operation == COMPRESSION_STREAM_ENCODE)
+        return lzfse_encode_process(&state->lzfse_enc, stream, finalize);
+    return lzfse_decode_process(&state->lzfse_dec, stream);
+}
+
 compression_status
 compression_stream_process(compression_stream * stream,
                            int flags) {
@@ -719,7 +802,7 @@ compression_stream_process(compression_stream * stream,
     compression_status status;
     switch (state->algorithm) {
     case COMPRESSION_LZFSE:
-        status = lzfse_decode_process(&state->lzfse_dec, stream);
+        status = lzfse_process(state, stream, finalize);
         break;
     case COMPRESSION_ZLIB:
         status = zlib_process(state, stream, finalize);
@@ -754,9 +837,15 @@ compression_stream_destroy(compression_stream * stream) {
     bool encode = state->operation == COMPRESSION_STREAM_ENCODE;
     switch (state->algorithm) {
     case COMPRESSION_LZFSE:
-        free(state->lzfse_dec.dec);
-        free(state->lzfse_dec.in_buf);
-        free(state->lzfse_dec.out_buf);
+        if (encode) {
+            free(state->lzfse_enc.in_buf);
+            free(state->lzfse_enc.out_buf);
+            free(state->lzfse_enc.scratch);
+        } else {
+            free(state->lzfse_dec.dec);
+            free(state->lzfse_dec.in_buf);
+            free(state->lzfse_dec.out_buf);
+        }
         break;
     case COMPRESSION_ZLIB:
         if (encode)
