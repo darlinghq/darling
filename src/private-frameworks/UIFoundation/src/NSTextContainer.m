@@ -24,7 +24,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSTextView.h>
 #import <Foundation/NSKeyedArchiver.h>
 #import <objc/runtime.h>
-#import "NSTextKit2-Private.h"
+#import "NSTextContainer-Private.h"
 
 static const CGFloat NSTextContainerDefaultLineFragmentPadding = 5.0;
 

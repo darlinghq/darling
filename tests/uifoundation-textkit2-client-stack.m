@@ -7,7 +7,7 @@
 // Provenance: macOS 26.1.0 (arm64) black-box probe P37 (p37-out.txt) for the view following textContentStorage.textStorage
 // (cases 3 and 4) and for case 1, where a +textViewUsingTextLayoutManager: view follows it too; Darling does not follow
 // there, and the check marked GAP records that. Checks marked "Darling's choice" were not probed.
-// No display needed. MRC.
+// No display needed. Built without ARC: clang -framework AppKit uifoundation-textkit2-client-stack.m
 #import <AppKit/AppKit.h>
 #include <stdio.h>
 
@@ -127,6 +127,34 @@ static void clientStackFollowsContentStorage(void) {
     [s release];
 }
 
+static void containerTakenByAnotherManager(void) {
+    NSTextContentStorage *cs1 = [[NSTextContentStorage alloc] init];
+    NSTextContentStorage *cs2 = [[NSTextContentStorage alloc] init];
+    NSTextLayoutManager *lm1 = [[NSTextLayoutManager alloc] init];
+    NSTextLayoutManager *lm2 = [[NSTextLayoutManager alloc] init];
+    [cs1 addTextLayoutManager: lm1];
+    [cs2 addTextLayoutManager: lm2];
+    NSTextContainer *c = newContainer([NilLayoutManagerContainer class]);
+    lm1.textContainer = c;
+    lm2.textContainer = c;
+    NSTextView *view = [[NSTextView alloc] initWithFrame: NSMakeRect(0, 0, 300, 200) textContainer: c];
+    NSTextStorage *s2 = [[NSTextStorage alloc] initWithString: @"two"];
+    cs2.textStorage = s2;
+    CHECK(view.textStorage == s2, "the manager that has the container moves the view");
+    NSTextStorage *x = [[NSTextStorage alloc] initWithString: @"x"];
+    cs1.textStorage = x;
+    CHECK(view.textStorage == s2, "a manager whose container was taken leaves the view alone");
+
+    [x release];
+    [s2 release];
+    [view release];
+    [c release];
+    [lm2 release];
+    [lm1 release];
+    [cs2 release];
+    [cs1 release];
+}
+
 static void replaceTextStorageUnchanged(void) {
     NSTextStorage *s1 = [[NSTextStorage alloc] initWithString: @"hello world"];
     NSTextStorage *s2 = [[NSTextStorage alloc] initWithString: @"ab"];
@@ -161,6 +189,7 @@ int main(void) {
         textLayoutManagerBackPointer();
         factoryViewIsNotAClientStack();
         clientStackFollowsContentStorage();
+        containerTakenByAnotherManager();
         replaceTextStorageUnchanged();
     }
     if (failures == 0)

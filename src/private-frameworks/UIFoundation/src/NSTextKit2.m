@@ -403,7 +403,8 @@ _NSTextLayoutManagerLayout *_NSTextLayoutManagerLayoutOf(NSTextLayoutManager *ma
         [manager _setTextContentManager: self];
     // A factory view's own manager stays on its old storage (see _adoptLayoutManager:), so its view is left alone.
     for (NSTextLayoutManager *manager in [self textLayoutManagers]) {
-        if (!TLM_LAYOUT(manager)->_adoptedLayoutManager)
+        // A manager whose container another manager took no longer works for its views.
+        if (!TLM_LAYOUT(manager)->_adoptedLayoutManager && [[manager textContainer] textLayoutManager] == manager)
             [[manager _textKit1LayoutManager] _updateTextViewsForTextStorage: _textStorage];
     }
 }

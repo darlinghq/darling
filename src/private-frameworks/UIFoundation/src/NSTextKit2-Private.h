@@ -22,6 +22,7 @@
 #import <AppKit/NSTextRange.h>
 #import <UIFoundation/NSTextElement.h>
 #import <UIFoundation/NSTextLayoutFragment.h>
+#import "NSTextContainer-Private.h"
 
 // A character offset into an NSTextContentStorage.
 @interface _NSTextOffsetLocation : NSObject <NSTextLocation, NSCopying> {
@@ -114,15 +115,6 @@ typedef struct TextLayoutFragmentWalk {
 - (void) _ensureFragmentsForRange: (NSTextRange *) range;
 // The union of the lines of the fragments laid out so far, in container coordinates; zero when there are none.
 - (NSRect) _usageBoundsOfLaidOutFragments;
-@end
-
-// AppKit's NSTextContainer header does not declare these; UIFoundation implements them in NSTextContainer.m.
-@interface NSTextContainer (UIFoundationTextLayoutManager)
-// The TextKit 2 layout manager whose container this is (macOS 12); nil for a container of a text view's own layout manager.
-- (NSTextLayoutManager *) textLayoutManager;
-// The layout manager calls these: the pointer is unretained, and only the manager it points at may clear it.
-- (void) _darlingSetTextLayoutManager: (NSTextLayoutManager *) textLayoutManager;
-- (void) _darlingDetachFromTextLayoutManager: (NSTextLayoutManager *) textLayoutManager;
 @end
 
 @interface NSTextLayoutManager (UIFoundationClientStack)
