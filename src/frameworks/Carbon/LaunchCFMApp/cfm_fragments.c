@@ -34,21 +34,28 @@ int cfm_fragments_busy(const struct cfm_fragments *f)
 	return atomic_load((atomic_int *)&f->in_routine) > 0;
 }
 
+/* A connection with all it owns: the cached symbols of a library of the table, or its fragment */
+static void free_connection(struct cfm_connection *c)
+{
+	size_t i;
+
+	for (i = 0; i < c->symbol_count; i++)
+		free(c->symbols[i].name);
+	free(c->symbols);
+	free(c->library);
+	if (c->fragment != NULL) {
+		cfm_fragment_free(c->fragment);
+		free(c->fragment);
+	}
+	free(c);
+}
+
 void cfm_fragments_destroy(struct cfm_fragments *f)
 {
-	size_t i, j;
+	size_t i;
 
-	for (i = 0; i < f->count; i++) {
-		for (j = 0; j < f->connections[i]->symbol_count; j++)
-			free(f->connections[i]->symbols[j].name);
-		free(f->connections[i]->symbols);
-		free(f->connections[i]->library);
-		if (f->connections[i]->fragment != NULL) {
-			cfm_fragment_free(f->connections[i]->fragment);
-			free(f->connections[i]->fragment);
-		}
-		free(f->connections[i]);
-	}
+	for (i = 0; i < f->count; i++)
+		free_connection(f->connections[i]);
 	free(f->connections);
 	pthread_cond_destroy(&f->init_done);
 	pthread_mutex_destroy(&f->lock);
@@ -264,14 +271,6 @@ static uint8_t *map_bytes(const struct cfm_host *host, uint32_t length, uint32_t
 	return at;
 }
 
-static void free_connection(struct cfm_connection *c)
-{
-	free(c->library);
-	cfm_fragment_free(c->fragment);
-	free(c->fragment);
-	free(c);
-}
-
 /* Takes the connection just added, the last one, out of the table again, and frees it */
 static void drop_last(struct cfm_fragments *f, struct cfm_connection *c)
 {
@@ -407,13 +406,7 @@ static void end_connection(struct cfm_fragments *f, struct cfm_connection *gone)
 	}
 	if (f->released != NULL)
 		f->released(f->hook_ctx, gone->fragment);
-	cfm_fragment_free(gone->fragment);
-	free(gone->fragment);
-	for (size_t j = 0; j < gone->symbol_count; j++)
-		free(gone->symbols[j].name);
-	free(gone->symbols);
-	free(gone->library);
-	free(gone);
+	free_connection(gone);
 }
 
 int16_t cfm_close_connection(struct cfm_fragments *f, struct cfm_connection *connection)
