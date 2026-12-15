@@ -73,7 +73,7 @@ extern Boolean _QDFlushDirtyPorts(void);
 
 // The room that the window's record has for its port (the port record is what QuickDraw says it needs, which
 // _QDPortInitInStorage checks), and where the WindowRecord fields are in it
-enum { kWindowPortStorage = 704, kClassicWindowFieldsAt = 108 };
+enum { kWindowPortStorage = 720, kClassicWindowFieldsAt = 108, kClassicDialogFieldsAt = 156 };
 
 // The fields of a WindowRecord that follow its GrafPort (Inside Macintosh: Macintosh Toolbox Essentials, "Window Manager",
 // "Window Records"), 2-byte aligned as the record is
@@ -331,6 +331,13 @@ static struct HIClassicFrame classicFrameOf(WindowRef window);
 #ifndef __LP64__
 static void (*g_windowListObserver)(WindowRef front);
 
+// The bytes after the WindowRecord fields that a DialogRecord has (items, textH, editField, editOpen, aDefItem; 14 bytes of
+// the 16 the port keeps for them), for the Dialog Manager to fill: a program that uses a DialogPtr as a record reads them
+void* _HIWindowDialogFields(WindowRef window)
+{
+	return window ? (char*) window + kClassicDialogFieldsAt : NULL;
+}
+
 static struct ClassicWindowFields* classicFields(WindowRef window)
 {
 	return (struct ClassicWindowFields*) ((char*) window + kClassicWindowFieldsAt);
@@ -450,6 +457,10 @@ ItemCount _HIWindowsCopyScreenList(struct HIScreenWindow** list)
 Boolean _HIWindowsFlushPorts(void)
 {
 	return false;
+}
+void* _HIWindowDialogFields(WindowRef window)
+{
+	return NULL;
 }
 #endif
 
