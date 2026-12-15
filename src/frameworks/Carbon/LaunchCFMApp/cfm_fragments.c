@@ -394,9 +394,30 @@ out:
 	return result;
 }
 
-int16_t cfm_close_connection(struct cfm_fragments *f, struct cfm_connection *connection)
+/* Ends a connection that the caller took out of the table with the lock held, so that no other thread finds it and it is the caller's
+   alone; without the lock. The termination routine and the hook still see its fragment. */
+static void end_connection(struct cfm_fragments *f, struct cfm_connection *gone)
 {
 	const struct cfm_host *host = f->resolve.host;
+
+	if (gone->term != 0) {
+		atomic_fetch_add(&f->in_routine, 1);
+		host->call(host->ctx, gone->term, 0);
+		atomic_fetch_sub(&f->in_routine, 1);
+	}
+	if (f->released != NULL)
+		f->released(f->hook_ctx, gone->fragment);
+	cfm_fragment_free(gone->fragment);
+	free(gone->fragment);
+	for (size_t j = 0; j < gone->symbol_count; j++)
+		free(gone->symbols[j].name);
+	free(gone->symbols);
+	free(gone->library);
+	free(gone);
+}
+
+int16_t cfm_close_connection(struct cfm_fragments *f, struct cfm_connection *connection)
+{
 	int16_t result = CFM_FRAG_CONNECTION;
 	struct cfm_connection *gone = NULL;
 	size_t i;
@@ -419,29 +440,15 @@ int16_t cfm_close_connection(struct cfm_fragments *f, struct cfm_connection *con
 		break;
 	}
 	pthread_mutex_unlock(&f->lock);
-	if (gone == NULL)
-		return result;
-	/* out of the table, so nobody finds it; the termination routine and the hook still see its fragment */
-	if (gone->term != 0) {
-		atomic_fetch_add(&f->in_routine, 1);
-		host->call(host->ctx, gone->term, 0);
-		atomic_fetch_sub(&f->in_routine, 1);
-	}
-	if (f->released != NULL)
-		f->released(f->hook_ctx, gone->fragment);
-	cfm_fragment_free(gone->fragment);
-	free(gone->fragment);
-	for (size_t j = 0; j < gone->symbol_count; j++)
-		free(gone->symbols[j].name);
-	free(gone->symbols);
-	free(gone->library);
-	free(gone);
+	if (gone != NULL)
+		end_connection(f, gone);
 	return result;
 }
 
 /* The process quits (RT 1-36, 1-37): the connections prepared from containers are released oldest first, each with its termination routine
-   whatever its use count (each pass drops one use, and the connection goes with its last). The table's own libraries have no fragment and no term, and stay;
-   so does a fragment whose initialization routine is still running, when that routine is the caller (GUESS G9). */
+   whatever its use count. The table's own libraries have no fragment and no term, and stay; so does a fragment whose initialization routine
+   is still running, when that routine is the caller (GUESS G9). Each one is chosen and taken out of the table in one hold of the lock: a
+   connection that is only chosen there can be closed by another thread before it is looked up again, and its address given to a new one (GUESS G10). */
 void cfm_fragments_release_all(struct cfm_fragments *f)
 {
 	for (;;) {
@@ -453,9 +460,11 @@ void cfm_fragments_release_all(struct cfm_fragments *f)
 		for (i = 0; i < f->count && oldest == NULL; i++)
 			if (f->connections[i]->fragment != NULL && !f->connections[i]->initializing)
 				oldest = f->connections[i];
+		if (oldest != NULL)
+			take_out(f, oldest);
 		pthread_mutex_unlock(&f->lock);
 		if (oldest == NULL)
 			return;
-		cfm_close_connection(f, oldest);
+		end_connection(f, oldest);
 	}
 }
