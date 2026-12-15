@@ -16,6 +16,7 @@ static void report(const char *name, BOOL ok)
         failures++;
 }
 
+#if !__has_include(<LaunchServices/LSRecord.h>)
 @interface LSApplicationRecord : NSObject
 - (instancetype)initWithURL:(NSURL *)url allowPlaceholder:(BOOL)allowPlaceholder error:(NSError **)outError;
 - (instancetype)initWithBundleIdentifier:(NSString *)bundleIdentifier allowPlaceholder:(BOOL)allowPlaceholder error:(NSError **)outError;
@@ -25,6 +26,7 @@ static void report(const char *name, BOOL ok)
 @property (readonly) NSString *localizedName;
 @property (readonly) BOOL isPlaceholder;
 @end
+#endif
 
 int main(void)
 {

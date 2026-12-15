@@ -78,7 +78,12 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
     NSURL *url = [coder decodeObjectOfClass:[NSURL class] forKey:@"URL"];
-    return url != nil ? [self _initWithURL:url] : nil;
+    if (url == nil)
+    {
+        [self release];
+        return nil;
+    }
+    return [self _initWithURL:url];
 }
 
 @end

@@ -23,8 +23,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 NS_ASSUME_NONNULL_BEGIN
 
-// The records of the LaunchServices database (public since macOS 10.15), here read from the bundle on disk: a record is
-// made for a bundle that exists, and its values are those of the bundle's Info.plist.
+// Record classes of the LaunchServices database. They are not in the macOS SDK (Apple callers may send selectors these
+// lack); here a record is read from the bundle on disk: it is made for a bundle that exists, and its values are those of
+// the bundle's Info.plist.
 
 @interface LSRecord : NSObject <NSSecureCoding, NSCopying>
 @property (nonatomic, readonly, copy) NSURL *URL;
