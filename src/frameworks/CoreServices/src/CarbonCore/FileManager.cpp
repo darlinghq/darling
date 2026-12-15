@@ -2583,9 +2583,9 @@ OSErr FSClose(FSIORefNum refNum)
 extern "C"
 #endif
 OSErr FindFolder(
-    short volume,OSType folderType,
+    FSVolumeRefNum volume,OSType folderType,
     Boolean createFolder,
-    short* foundVolume,long* foundDirectory)
+    FSVolumeRefNum* foundVolume,SInt32* foundDirectory)
 {
     if (!foundVolume || !foundDirectory)
         return paramErr;
@@ -2618,7 +2618,7 @@ OSErr FindFolder(
     *foundVolume=info.volume;
 
     // Preserve the legacy 32-bit catalog identifier.
-    *foundDirectory=(long)(int32_t)info.nodeID;
+    *foundDirectory=(SInt32)info.nodeID;
 
     return noErr;
 }
