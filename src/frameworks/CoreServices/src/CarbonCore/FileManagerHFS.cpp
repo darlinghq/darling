@@ -581,7 +581,7 @@ static OSErr fillCatInfo(const std::string& path, CInfoPBRec* pb)
 
 // The item a catalog information block asks about: by name (index 0), by index in the directory (index > 0) or,
 // with a negative index, the directory itself that the directory ID names.
-static OSErr catInfoPath(CInfoPBRec* pb, std::string& path)
+static OSErr catInfoPath(CInfoPBRec* pb, std::string& path, std::string* rootEntryName = nullptr)
 {
 	const SInt16 index = pb->hFileInfo.ioFDirIndex;
 	const SInt32 dirID = pb->hFileInfo.ioDirID; // the same place in a directory block
@@ -594,9 +594,10 @@ static OSErr catInfoPath(CInfoPBRec* pb, std::string& path)
 		OSErr err;
 		if (dirID == fsRtParID)
 		{
-			// QUIRK: the items of the parent of the root directory, by index, are the items of the root directory of the volume
-			// (the volume number 0 is nsvErr). Not documented. Evidence: black-box observation on macOS 10.14.4 i386
-			// (tier 2), vd-upstream/mac-probes/vols.c. (macOS fills the answer with the root directory's own information; the items' own is given here.)
+			// QUIRK: the items of the parent of the root directory, by index, are the names of the items of the root directory of the
+			// volume (the volume number 0 is nsvErr), but the rest of the answer is the root directory's own information, not the item's.
+			// Not documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2), vd-upstream/mac-probes/vols.c (every index
+			// answers directory ID 2, parent 1 and the root's item count, with the item's name).
 			// Test: tests/src/file_manager_volumes.c
 			FSVolume vol;
 			if (vRef == 0)
@@ -615,6 +616,13 @@ static OSErr catInfoPath(CInfoPBRec* pb, std::string& path)
 		std::vector<std::string> names = directoryEntries(dir);
 		if ((size_t) index > names.size())
 			return fnfErr;
+		if (dirID == fsRtParID && rootEntryName)
+		{
+			// the answer is the root directory's own information under the item's name (see the QUIRK above)
+			*rootEntryName = names[index - 1];
+			path = normalizePath(dir);
+			return noErr;
+		}
 		path = normalizePath(dir + "/" + names[index - 1]);
 		return noErr;
 	}
@@ -628,9 +636,12 @@ OSErr PBGetCatInfoSync(CInfoPBPtr paramBlock)
 	std::string path;
 	if (!paramBlock)
 		return paramErr;
-	OSErr err = catInfoPath(paramBlock, path);
+	std::string rootEntryName;
+	OSErr err = catInfoPath(paramBlock, path, &rootEntryName);
 	if (err == noErr)
 		err = fillCatInfo(path, paramBlock);
+	if (err == noErr && !rootEntryName.empty() && paramBlock->hFileInfo.ioNamePtr && !stringToPascal(rootEntryName, paramBlock->hFileInfo.ioNamePtr))
+		err = bdNamErr;
 	return paramBlock->hFileInfo.ioResult = err;
 }
 
@@ -1377,13 +1388,14 @@ static OSErr volumeInfo(SInt16 vRefNum, SInt16 index, StringPtr name, FSVolumeIn
 	else if (index < 0)
 	{
 		// By name. QUIRK: when the name is not that of a volume but a name that could be a partial pathname (no colon), the volume
-		// reference number decides (0 is the default volume), also when it is 0. The name of a program's own folder reaches the call this
-		// way. A path that starts with a volume's name and a colon names that volume. Evidence: black-box observation on macOS 10.14.4
-		// i386 (tier 2), vd-upstream/mac-probes/vols2.c: a name without a colon is not looked for, whatever the number is (an unknown name with
-		// number 0 answers the default volume); the 64-bit File Manager has no such call.
+		// reference number decides (0 is the default volume), also when it is 0, and also when the name is that of a volume: the
+		// bare name of a volume is not looked for, as on the Mac. The name of a program's own folder reaches the call this way. A path that starts with a volume's name and a colon names that volume. Evidence: black-box observation on macOS 10.14.4
+		// i386 (tier 2), vd-upstream/mac-probes/vols2.c: a name without a colon is not looked for, whatever the number is (a volume's own name or an unknown
+		// one with number 0 answers the default volume); the 64-bit File Manager has no such call.
 		// Test: file_manager_hfs (the PBHGetVInfoSync checks), file_manager_volumes
 		const bool partialName = name && name[0] && pascalToString(name).find(':') == std::string::npos;
-		const bool named = name && name[0] && findVolume(vRefNum, name, vol);
+		// (only a name with a colon is looked for as a volume)
+		const bool named = name && name[0] && !partialName && findVolume(vRefNum, name, vol);
 		if (!named)
 		{
 			if (!partialName || volumeOfRefNum(vRefNum, vol) != noErr)

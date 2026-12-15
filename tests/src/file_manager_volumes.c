@@ -198,6 +198,13 @@ static void testVolume(const char* volumeName, int classic)
 		pb.volumeParam.ioVolIndex = -1;
 		CHECK_ERR(PBHGetVInfoSync(&pb), noErr);
 		CHECK(pb.volumeParam.ioVRefNum == vRef);
+		// QUIRK: the bare name of a volume is not looked for (macOS 10.14.4): the number decides, 0 is the default volume
+		memset(&pb, 0, sizeof(pb));
+		pstr(pn, volumeName);
+		pb.volumeParam.ioNamePtr = pn;
+		pb.volumeParam.ioVolIndex = -1;
+		CHECK_ERR(PBHGetVInfoSync(&pb), noErr);
+		CHECK(pb.volumeParam.ioVRefNum == -100);
 		// a number that names no volume
 		memset(&pb, 0, sizeof(pb));
 		pb.volumeParam.ioVRefNum = (short) (vRef - 1000);
@@ -231,6 +238,28 @@ static void testVolume(const char* volumeName, int classic)
 		pb.dirInfo.ioDrDirID = fsRtParID;
 		pb.dirInfo.ioFDirIndex = -1;
 		CHECK_ERR(PBGetCatInfoSync(&pb), fnfErr);
+		// QUIRK: by index under fsRtParID the name is the items, the rest is the root directorys own information
+		{
+			Str255 itemName, under;
+			memset(&pb, 0, sizeof(pb));
+			memcpy(itemName, "\x05XXXXX", 6);
+			pb.dirInfo.ioNamePtr = itemName;
+			pb.dirInfo.ioVRefNum = vRef;
+			pb.dirInfo.ioDrDirID = fsRtDirID;
+			pb.dirInfo.ioFDirIndex = 1;
+			CHECK_ERR(PBGetCatInfoSync(&pb), noErr);
+			memset(&pb, 0, sizeof(pb));
+			memcpy(under, "\x05XXXXX", 6);
+			pb.dirInfo.ioNamePtr = under;
+			pb.dirInfo.ioVRefNum = vRef;
+			pb.dirInfo.ioDrDirID = fsRtParID;
+			pb.dirInfo.ioFDirIndex = 1;
+			CHECK_ERR(PBGetCatInfoSync(&pb), noErr);
+			CHECK(under[0] == itemName[0] && memcmp(under, itemName, under[0] + 1) == 0);
+			CHECK((pb.dirInfo.ioFlAttrib & 0x10) != 0);
+			CHECK(pb.dirInfo.ioDrDirID == fsRtDirID && pb.dirInfo.ioDrParID == fsRtParID);
+			CHECK(pb.dirInfo.ioDrNmFls == count);
+		}
 		for (short i = 1; i <= count + 1; i++)
 		{
 			memset(&pb, 0, sizeof(pb));
