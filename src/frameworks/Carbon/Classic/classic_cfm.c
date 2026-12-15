@@ -286,6 +286,7 @@ static int16_t get_mem_fragment(struct classic_cfm *c, const struct classic_glue
 	const uint32_t guest = env->addr_mask ? a[0] & env->addr_mask : a[0];
 	struct cfm_connection *connection = NULL;
 	uint32_t main_at = 0, id, probe;
+	const unsigned load = ++c->loads;
 	char name[CFM_NAME_MAX + 1] = "";
 	int16_t result;
 
@@ -312,6 +313,8 @@ static int16_t get_mem_fragment(struct classic_cfm *c, const struct classic_glue
 		return result;
 	}
 	forget_gone(c);
+	if (c->loads != load)
+		c->load_error[0] = 0;   /* its init routine ran and loaded something: what is there is that load's reason, and this one's is init's error */
 	if (c->load_error[0] == 0)
 		snprintf(c->load_error, sizeof c->load_error, "%s", c->fragments.last_error);
 	if (err_name != NULL && fragment_name != NULL) {

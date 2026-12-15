@@ -383,6 +383,7 @@ int16_t cfm_get_mem_fragment(struct cfm_fragments *f, const uint8_t *memory, uin
 		code = cfm_init_error(host->call(host->ctx, frag->entries.init.address, block_at));
 		atomic_fetch_sub(&f->in_routine, 1);
 		pthread_mutex_lock(&f->lock);
+		f->last_error[0] = 0;   /* a load the routine made may have left its reason: this container was not refused by preparing it */
 		c->initializing = 0;
 		if (--f->init_depth == 0)
 			pthread_cond_broadcast(&f->init_done);

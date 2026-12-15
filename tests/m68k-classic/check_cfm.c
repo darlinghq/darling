@@ -686,6 +686,8 @@ static void check_guard(struct classic_cfm *c)
 		MCID_AT, MMAIN_AT, 0) == 1 && probe_runs == 2 && init_saw.self == 0 && init_saw.id != 0);
 	CHECK("and its ID stands for nothing any more", classic_cfm_connection(c, init_saw.id) == NULL && c->count == ids
 		&& c->fragments.count == connections);
+	CHECK("the reason of the junk its init tried to load is not given as this load's", init_saw.load == CFM_FRAG_FORMAT && c->load_error[0] == 0
+		&& c->fragments.last_error[0] == 0);
 	init_probe = 0;
 	init_result = 0;
 	CHECK("the API works again", get_shared(c, NAME_AT, M68K, CFM_LOAD_REFERENCE, CID_AT, 0, 0) == 0);

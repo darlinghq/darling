@@ -42,6 +42,7 @@ struct classic_cfm {
 	size_t registered_count, registered_capacity;
 	cfm_rd_read read;   /* guest memory, for the A5 word of a vector */
 	void *read_ctx;
+	unsigned loads;         /* the calls of GetMemFragment so far: one that sees it move had its init routine load something */
 	char load_error[200];   /* why the last GetMemFragment failed that had a reason to give: the hook's, or what preparing the container said (an import is named) */
 };
 
