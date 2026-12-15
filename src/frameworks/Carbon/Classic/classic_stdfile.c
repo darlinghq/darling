@@ -224,6 +224,10 @@ CLASSIC_LATE_VOID(FrameRect, (const void *rect), (rect))
 CLASSIC_LATE_VOID(InvertRect, (const void *rect), (rect))
 CLASSIC_LATE_VOID(PaintRect, (const void *rect), (rect))
 CLASSIC_LATE_VOID(ClipRect, (const void *rect), (rect))
+CLASSIC_LATE(void *, NewRgn, (void), ())
+CLASSIC_LATE_VOID(GetClip, (void *region), (region))
+CLASSIC_LATE_VOID(SetClip, (const void *region), (region))
+CLASSIC_LATE_VOID(DisposeRgn, (void *region), (region))
 CLASSIC_LATE_VOID(MoveTo, (int16_t h, int16_t v), (h, v))
 CLASSIC_LATE_VOID(DrawString, (const uint8_t *text), (text))
 CLASSIC_LATE(int16_t, PBGetCatInfoSync, (void *pb), (pb))
@@ -544,7 +548,10 @@ static void draw_directory(const uint8_t *box, const struct sfdlg *s)
 static void draw_list(const uint8_t *box, const struct sfdlg *s)
 {
 	int row, rows = (rect_at(box, 2) - rect_at(box, 0) - 2) / ROW_H;
+	void *clip = NewRgn();  /* the port keeps its clip region after the call: the box clips only the list's own drawing */
 
+	if (clip != NULL)
+		GetClip(clip);
 	ClipRect(box);
 	EraseRect(box);
 	FrameRect(box);
@@ -565,6 +572,10 @@ static void draw_list(const uint8_t *box, const struct sfdlg *s)
 			rect_set(line, top, rect_at(box, 1) + 1, top + ROW_H, rect_at(box, 3) - 1);
 			InvertRect(line);
 		}
+	}
+	if (clip != NULL) {
+		SetClip(clip);
+		DisposeRgn(clip);
 	}
 }
 
