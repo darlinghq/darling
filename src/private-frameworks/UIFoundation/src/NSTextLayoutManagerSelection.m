@@ -143,8 +143,10 @@ static NSRange documentRangeOfLine(NSTextLayoutFragment *fragment, NSTextLineFra
     return NSTextSelectionNavigationLayoutOrientationHorizontal;
 }
 
-// The caret offsets of the line that holds the location, one per character position of the line, then the end of the line
-// as the trailing edge of its last character. Offsets are x in the layout fragment's coordinates, as the text segments are.
+// The caret offsets of the line that holds the location: one per character position of the line, then the end of the line as
+// the trailing edge of its last character (Darling's choice, not probed). The paragraph separator is not a position of the
+// line, so the last caret is before it. The empty line after a final separator, and the line of an empty text, have the one
+// caret. Offsets are x in the layout fragment's coordinates, as the text segments are.
 - (void) enumerateCaretOffsetsInLineFragmentAtLocation: (id<NSTextLocation>) location
                                             usingBlock: (void (^)(CGFloat caretOffset, id<NSTextLocation> caretLocation,
                                                                   BOOL leadingEdge, BOOL *stop)) block
@@ -154,20 +156,47 @@ static NSRange documentRangeOfLine(NSTextLayoutFragment *fragment, NSTextLineFra
     NSTextLineFragment *line;
     if (offset == NSNotFound || !lineAtOffset(self, offset, &fragment, &line))
         return;
-    NSUInteger elementStart = _NSTextOffsetOfLocation([[fragment textElement] elementRange].location);
-    NSRange characters = [line characterRange];
     CGFloat left = [line typographicBounds].origin.x;
     BOOL stop = NO;
+    if ([[fragment rangeInElement] isEmpty]) {
+        block(left, [[fragment rangeInElement] location], NO, &stop);
+        return;
+    }
+    NSRange characters = documentRangeOfLine(fragment, line);
+    NSTextRange *separator = [(NSTextParagraph *) [fragment textElement] paragraphSeparatorRange];
+    if (separator != nil && NSMaxRange(characters) == _NSTextOffsetOfLocation([separator endLocation]))
+        characters.length -= _NSTextOffsetOfLocation([separator endLocation]) - _NSTextOffsetOfLocation([separator location]);
+    NSUInteger elementStart = _NSTextOffsetOfLocation([[fragment textElement] elementRange].location);
     for (NSUInteger index = characters.location; index <= NSMaxRange(characters) && !stop; index++) {
         BOOL end = index == NSMaxRange(characters);
-        block(left + [line locationForCharacterAtIndex: (NSInteger) index].x,
-              [_NSTextRangeForCharacterRange(NSMakeRange(elementStart + index, 0)) location], !end, &stop);
+        block(left + [line locationForCharacterAtIndex: (NSInteger) (index - elementStart)].x,
+              [_NSTextRangeForCharacterRange(NSMakeRange(index, 0)) location], !end, &stop);
     }
 }
 
-// The line at the point, in text container coordinates: the first line whose bottom is below it, or the last line.
+// The line at the point, in text container coordinates: the first line whose bottom is below it, or the last line. A point
+// above the text is on the first line, and one below it on the last, which is the empty line after a final separator when
+// there is one; an empty text has an empty range at the document start (Darling's choice, not probed).
 - (NSTextRange *) lineFragmentRangeForPoint: (CGPoint) point inContainerAtLocation: (id<NSTextLocation>) location {
+    if ([self textContentManager] == nil || [self textContainer] == nil)
+        return nil;
     NSTextLayoutFragment *fragment = [self textLayoutFragmentForPosition: point];
+    if (fragment == nil) {
+        __block NSTextLayoutFragment *first = nil, *last = nil;
+        [self enumerateTextLayoutFragmentsFromLocation: nil
+                                               options: NSTextLayoutFragmentEnumerationOptionsEnsuresExtraLineFragment
+                                            usingBlock: ^BOOL (NSTextLayoutFragment *candidate) {
+            if (first == nil)
+                first = candidate;
+            last = candidate;
+            return YES;
+        }];
+        fragment = first != nil && point.y < CGRectGetMinY([first layoutFragmentFrame]) ? first : last;
+    }
+    if (fragment == nil)
+        return _NSTextRangeForCharacterRange(NSMakeRange(0, 0));
+    if ([[fragment rangeInElement] isEmpty])
+        return [[[NSTextRange alloc] initWithLocation: [[fragment rangeInElement] location]] autorelease];
     NSArray *lines = [fragment textLineFragments];
     if ([lines count] == 0)
         return nil;

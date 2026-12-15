@@ -108,8 +108,10 @@ int main(void) {
             CHECK([rangeText(lm, line2) isEqualToString: @"{4,6}"], "line fragment range of the second line");
             if (![rangeText(lm, line2) isEqualToString: @"{4,6}"])
                 printf("  got %s\n", [rangeText(lm, line2) UTF8String]);
-            CHECK([lm lineFragmentRangeForPoint: CGPointMake(5, -50) inContainerAtLocation: at(lm, 0)] == nil,
-                  "no line above the text");
+            CHECK([rangeText(lm, [lm lineFragmentRangeForPoint: CGPointMake(5, -50) inContainerAtLocation: at(lm, 0)]) isEqualToString: @"{0,4}"],
+                  "a point above the text is on the first line (Darling's choice)");
+            CHECK([rangeText(lm, [lm lineFragmentRangeForPoint: CGPointMake(5, 5e5) inContainerAtLocation: at(lm, 0)]) isEqualToString: @"{10,5}"],
+                  "a point below the text is on the last line (Darling's choice)");
 
             __block NSUInteger count = 0;
             __block BOOL increasing = YES;
@@ -128,9 +130,10 @@ int main(void) {
             }];
             NSInteger lineStart = [lm offsetFromLocation: [[lm documentRange] location] toLocation: [line2 location]];
             NSInteger lineEnd = [lm offsetFromLocation: [[lm documentRange] location] toLocation: [line2 endLocation]];
-            CHECK(count == (NSUInteger) (lineEnd - lineStart + 1), "one caret offset per character of the line plus the end (Darling's choice)");
+            // "two22\n": the separator is not a caret position, so the carets are before 't' ... after the last '2'.
+            CHECK(count == (NSUInteger) (lineEnd - lineStart), "one caret offset per character of the line without its separator, plus the end (Darling's choice)");
             CHECK(increasing, "caret offsets do not decrease");
-            CHECK(firstOffset == lineStart && lastOffset == lineEnd, "caret locations run from the line start to its end");
+            CHECK(firstOffset == lineStart && lastOffset == lineEnd - 1, "caret locations run from the line start to the end of its text");
 
             count = 0;
             [lm enumerateCaretOffsetsInLineFragmentAtLocation: at(lm, 5)
@@ -175,6 +178,39 @@ int main(void) {
         [s release];
         [lm release];
         [cs release];
+
+        // The empty line after a final separator, and an empty text, have one caret and an empty line range.
+        @autoreleasepool {
+            NSString *texts[2] = { @"a\n", @"" };
+            for (int i = 0; i < 2; i++) {
+                NSTextContentStorage *cs2 = [[NSTextContentStorage alloc] init];
+                NSTextLayoutManager *lm2 = [[NSTextLayoutManager alloc] init];
+                [cs2 addTextLayoutManager: lm2];
+                NSTextContainer *c2 = [[NSTextContainer alloc] initWithSize: NSMakeSize(300, 1e7)];
+                lm2.textContainer = c2;
+                [c2 release];
+                NSTextStorage *s2 = [[NSTextStorage alloc] initWithString: texts[i]];
+                cs2.textStorage = s2;
+                [lm2 ensureLayoutForRange: [lm2 documentRange]];
+                NSUInteger end = [texts[i] length];
+                NSString *want = [NSString stringWithFormat: @"{%lu,0}", (unsigned long) end];
+                NSTextRange *line = [lm2 lineFragmentRangeForPoint: CGPointMake(5, 5e5) inContainerAtLocation: at(lm2, 0)];
+                CHECK([rangeText(lm2, line) isEqualToString: want], i == 0 ? "the empty line after a final separator: empty range at the end"
+                                                                           : "empty text: empty range at the document start");
+                __block NSUInteger carets = 0;
+                __block NSInteger caretOffset = -1;
+                [lm2 enumerateCaretOffsetsInLineFragmentAtLocation: at(lm2, end)
+                                                        usingBlock: ^(CGFloat x, id<NSTextLocation> caret, BOOL leadingEdge, BOOL *stop) {
+                    carets++;
+                    caretOffset = [lm2 offsetFromLocation: [[lm2 documentRange] location] toLocation: caret];
+                }];
+                CHECK(carets == 1 && caretOffset == (NSInteger) end, i == 0 ? "the empty line after a final separator has one caret"
+                                                                            : "empty text has one caret");
+                [s2 release];
+                [lm2 release];
+                [cs2 release];
+            }
+        }
     }
     if (failures == 0)
         printf("PASS uifoundation-text-layout-manager-selection-data-source\n");

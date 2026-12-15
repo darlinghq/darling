@@ -223,6 +223,7 @@ typedef NS_ENUM(NSInteger, NSTextSelectionNavigationLayoutOrientation) {
                                             usingBlock: (void (^)(CGFloat caretOffset, id<NSTextLocation> location,
                                                                   BOOL leadingEdge, BOOL *stop)) block;
 - (NSTextRange *) lineFragmentRangeForPoint: (CGPoint) point inContainerAtLocation: (id<NSTextLocation>) location;
+@optional
 - (void) enumerateContainerBoundariesFromLocation: (id<NSTextLocation>) location
                                           reverse: (BOOL) reverse
                                        usingBlock: (void (^)(id<NSTextLocation> boundaryLocation, BOOL *stop)) block;
