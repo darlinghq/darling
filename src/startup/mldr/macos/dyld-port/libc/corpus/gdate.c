@@ -88,6 +88,12 @@ int main(int argc, char **argv)
 		z.tm_zone = "XYZ";
 		strftime(buf, sizeof buf, "%Z|%z", &z);
 		printf("named [%s]\n", buf);
+		z.tm_isdst = -1;
+		strftime(buf, sizeof buf, "%Z|%z", &z);
+		printf("negdst-named [%s]\n", buf);
+		z.tm_zone = NULL;
+		strftime(buf, sizeof buf, "%Z|%z", &z);
+		printf("negdst-null [%s]\n", buf);
 	} else if (argc == 3 && strncmp(m, "--", 2)) {
 		return calendar(argv[1], argv[2], 128);
 	} else if (argc == 5 && !strcmp(m, "-n")) {

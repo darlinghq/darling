@@ -68,6 +68,7 @@ corpus_rows() {
 	crow optprobe "getopt: a lone - ends the options otherwise" optprobe lw -l - -w || return 1
 	crow optprobe "getopt: a lone - as an option argument" optprobe l: -l - || return 1
 	crow optprobe "getopt: an unlisted lone - after an option" optprobe a: -a - -b || return 1
+	crow optprobe "getopt: optarg cleared on a non-argument option" optprobe a:b -a val -b || return 1
 	IN="$W/mixed.txt"; crow gwc "gwc stdin" gwc -lwc || return 1
 	IN="$W/empty.txt"; crow gwc "gwc empty stdin" gwc || return 1
 	IN="$W/nonl.txt"; crow gwc "gwc stdin without a final newline" gwc -wL || return 1
@@ -119,18 +120,18 @@ corpus_rows() {
 	crow genv "genv set, get and print" genv -s G_A:1 -g G_A -p || return 1
 	crow genv "genv overwrite 0 and 1" genv -s G_A:1 -k G_A:2 -g G_A -s G_A:3 -g G_A -k G_NEW:x -g G_NEW || return 1
 	crow genv "genv unset of an absent name and of a launch variable" genv -u G_NONE -u LIBC_T -g LIBC_T -g LIBC_E -p || return 1
-	crow genv "genv EINVAL for an empty name and a name with =" genv -s :x -s a=b:x -k a=b:x -u a=b -u '' || return 1
+	crow genv "genv EINVAL for an empty name, a name with =, and NULL" genv -s :x -s a=b:x -k a=b:x -u a=b -u '' -N || return 1
 	crow genv "genv an empty value" genv -s G_E: -g G_E -p || return 1
 	crow genv "genv 200 sets and 100 unsets" genv -b 200 -B 200 -p || return 1
 	crow genv "genv growth, unset and growth again" genv -b 40 -B 40 -b 120 -u G_B3 -s G_B7:short -p || return 1
-	timed 1 3 "gdate sleep(1)" "sleep returned 0" gdate --sleep 1 || return 1
-	timed 0.25 1.5 "gdate usleep(250000)" "usleep returned 0" gdate --usleep 250000 || return 1
-	timed 1.1 30 "gdate 1.1 s of CPU time by clock(), never backwards or jumping" "spun" gdate --spin 1100000 || return 1
 	SKIP_OUT=1 crow gdate "gdate --cpu" gdate --cpu 3000000 || return 1
 	for f in ours ref; do grep -q "^monotone 1 cpu_us [0-9]*$" "$D/$f.out" || { echo "FAIL: gdate --cpu ($f): $(cat "$D/$f.out")"; return 1; }; done
 	local co cr
 	co="$(awk '{print $4}' "$D/ours.out")"; cr="$(awk '{print $4}' "$D/ref.out")"
 	{ [ "$co" -le $((cr * 4 + 50000)) ] && [ $((co * 4 + 50000)) -ge "$cr" ]; } || { echo "FAIL: clock() over the same loop: ours $co us, host $cr us"; return 1; }
+	timed 1 3 "gdate sleep(1)" "sleep returned 0" gdate --sleep 1 || return 1
+	timed 0.25 1.5 "gdate usleep(250000)" "usleep returned 0" gdate --usleep 250000 || return 1
+	timed 1.1 30 "gdate 1.1 s of CPU time by clock(), never backwards or jumping" "spun" gdate --spin 1100000 || return 1
 }
 timed() { # MIN_S MAX_S LABEL WANT PROG ARGS: our run alone prints WANT and takes MIN_S to MAX_S seconds of wall time
 	local lo="$1" hi="$2" label="$3" want="$4" prog="$5" t0 t1; shift 5
@@ -178,8 +179,10 @@ mutate getopt_dashdash_continues musl src/misc/getopt.c "s/if (argv\[optind\]\[1
 mutate getopt_colon_ignored musl src/misc/getopt.c "s/if (optstring\[0\] == ':') return ':';//"
 mutate putc_owner_bad_address ours libc/shim/pthread_impl.h 's/^#define __pthread_self() .*/#define __pthread_self() ((struct pthread *)16)/'
 mutate getopt_lone_dash_always_ends ours libc/patches/0003-getopt-darwin.patch "s/ \\&\\& !strchr(optstring, '-')//"
+mutate getopt_stale_optarg ours libc/patches/0003-getopt-darwin.patch 's/^+\toptarg = 0;/+\t(void)0;/'
 mutate setenv_overwrite_ignored musl src/env/setenv.c 's/if (!overwrite && getenv(var)) return 0;/(void)overwrite;/'
 mutate setenv_einval_dropped musl src/env/setenv.c 's/ || var\[l1\]) {/) {/'
+mutate unsetenv_null_deref ours libc/patches/0004-env-one-rm-add.patch 's/!name || //'
 mutate unsetenv_hole musl src/env/unsetenv.c 's/\*eo++ = \*e;/eo++;/'
 mutate qsort_r_args_swapped ours libc/glue/qsort_r.c 's/return t->cmp(t->ctx, a, b);/return t->cmp((void *)a, b, t->ctx);/'
 mutate rand_multiplier ours libc/glue/rand.c 's/\* 16807 %/* 48271 %/'
@@ -190,12 +193,13 @@ mutate clocks_per_sec_wrong ours libc/include/time.h 's/CLOCKS_PER_SEC 1000000/C
 mutate tm_gmtoff_zone_swapped ours libc/include/time.h 's/long tm_gmtoff; const char \*tm_zone;/const char *tm_zone; long tm_gmtoff;/'
 mutate clock_seconds_underscaled ours libc/glue/time.c 's/(u.utime.sec + u.stime.sec) \* 1000000/(u.utime.sec + u.stime.sec) * 1000/'
 mutate clock_seconds_overscaled ours libc/glue/time.c 's/(u.utime.sec + u.stime.sec) \* 1000000/(u.utime.sec + u.stime.sec) * 1000000000/'
-mutate clock_ignores_system_time ours libc/glue/time.c 's/(u.utime.sec + u.stime.sec) \* 1000000 + (unsigned long)(u.utime.usec + u.stime.usec)/0/'
+mutate clock_returns_zero ours libc/glue/time.c 's/(u.utime.sec + u.stime.sec) \* 1000000 + (unsigned long)(u.utime.usec + u.stime.usec)/0/'
 mutate leap_century_rule_dropped musl src/time/__year_to_secs.c 's/^\t\t\t\*is_leap = 0;$/\t\t\t*is_leap = 1;/'
 mutate yday_off_by_one musl src/time/strftime.c 's/tm->tm_yday+1/tm->tm_yday+2/'
 mutate utc_named_gmt ours libc/glue/tz.c 's/"UTC"/"GMT"/'
 mutate tz_null_zone_deref ours libc/glue/tz.c 's/tm->__tm_zone ? tm->__tm_zone : __utc/tm->__tm_zone/'
 mutate strftime_z_uses_gmtoff ours libc/patches/0006-strftime-z-utc.patch 's/return "+0000";/*l = snprintf(*s, sizeof *s, "%+.4ld", tm->__tm_gmtoff\/3600*100 + tm->__tm_gmtoff%3600\/60); return *s;/'
+mutate strftime_Z_drops_zone_negdst ours libc/patches/0006-strftime-z-utc.patch 's/ \&\& !tm->__tm_zone//'
 mutate strftime_counts_the_nul musl src/time/strftime.c 's/if (l==n) l=n-1;/if (l==n) l=n;/'
 mutate scan_i_base_detection musl src/stdio/vfscanf.c 's/^\t\t\tbase = 0;$/\t\t\tbase = 10;/'
 mutate scan_width_ignored musl src/stdio/vfscanf.c "s/width = 10\*width + \*p - '0';/width = 0;/"

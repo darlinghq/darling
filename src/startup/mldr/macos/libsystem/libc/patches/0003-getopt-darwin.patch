@@ -33,15 +33,16 @@
 -		optstring++;
 -
  	i = 0;
-@@ -83,5 +74,6 @@
+@@ -83,5 +74,7 @@
  		if (optstring[0] != ':' && opterr)
 -			__getopt_msg(argv[0], ": unrecognized option: ", optchar, k);
 +			__getopt_msg(argv[0], ": illegal option -- ", optchar, k);
  		return '?';
  	}
 +	optopt = c;
++	optarg = 0;
  	if (optstring[i] == ':') {
-@@ -97,3 +89,3 @@
+@@ -97,3 +90,3 @@
  			if (opterr) __getopt_msg(argv[0],
 -				": option requires an argument: ",
 +				": option requires an argument -- ",
