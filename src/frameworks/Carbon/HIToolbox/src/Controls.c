@@ -109,6 +109,9 @@ struct OpaqueControlRef
 	CFStringRef title;
 	ControlID id;
 	long refCon;
+#ifndef __LP64__
+	AuxCtlHandle auxRecord;  // made by GetAuxiliaryControlRecord, the first time a program asks
+#endif
 	UInt32 command;
 	ControlPartCode hilite;
 	ControlActionUPP action;
@@ -788,6 +791,10 @@ static void disposeTree(ControlRef c)
 		c->properties = p->next;
 		free(p);
 	}
+#ifndef __LP64__
+	if (c->auxRecord)
+		DisposeHandle((Handle) c->auxRecord);
+#endif
 	if (c->title)
 		CFRelease(c->title);
 	if (c->menu && c->menuOwned)
@@ -1459,6 +1466,30 @@ void SetControlReference(ControlRef theControl, SInt32 data)
 {
 	if (isControl(theControl))
 		theControl->refCon = data;
+}
+
+// Control Manager Reference, GetAuxiliaryControlRecord (also GetAuxCtl): the handle of the control's auxiliary control record, whose
+// acRefCon is the program's. No control here has a color table of its own (there is no SetControlColor), so the
+// answer is FALSE, which is the documented answer for a control whose color table was not changed. The record is made when
+// first asked for (cleared, owned by the control) and stays the same handle until the control is disposed of.
+Boolean GetAuxiliaryControlRecord(ControlRef theControl, AuxCtlHandle* acHndl)
+{
+	if (!acHndl)
+		return false;
+	*acHndl = NULL;
+	if (!isControl(theControl))
+		return false;
+	if (!theControl->auxRecord)
+	{
+		AuxCtlHandle h = (AuxCtlHandle) NewHandleClear(sizeof(AuxCtlRec));
+
+		if (!h)
+			return false;
+		(*h)->acOwner = theControl;
+		theControl->auxRecord = h;
+	}
+	*acHndl = theControl->auxRecord;
+	return false;
 }
 #endif
 

@@ -5118,6 +5118,93 @@ void DragWindow(WindowRef window, Point startPt, const Rect* boundsRect)
 		MoveWindow(window, origin.left, origin.top, false);
 }
 
+// CloseWindow (Macintosh Toolbox Essentials, Window Manager): the window goes away without its record being released, for a program that
+// gave its own storage; the records of the windows here are Darling's, so it is DisposeWindow (the program's storage is left alone)
+void CloseWindow(WindowRef window)
+{
+	DisposeWindow(window);
+}
+
+DragGrayRgnUPP NewDragGrayRgnUPP(DragGrayRgnProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+void DisposeDragGrayRgnUPP(DragGrayRgnUPP userUPP)
+{
+}
+
+void InvokeDragGrayRgnUPP(DragGrayRgnUPP userUPP)
+{
+	if (userUPP)
+		userUPP();
+}
+
+// DragGrayRgn (Macintosh Toolbox Essentials, Window Manager): a gray outline of the region follows the mouse while the button is down.
+// The region's offset point (the one that starts at startPt) is kept inside limitRect, and the outline is shown only while the mouse is
+// inside slopRect (both optional here: no rectangle limits nothing). An axis constraint ignores the motion along the other axis. The
+// action procedure is called as long as the button is down. The result has the vertical distance the offset point moved in the high
+// word and the horizontal distance in the low word; 0x80008000 when the button goes up outside slopRect. The outline is drawn on the
+// classic screen only (the window system draws the outline of a window it moves itself).
+// The offset point of DragGrayRgn for the mouse at where: pinned inside limitRect, and kept on its axis
+static Point dragGrayOffset(Point where, Point startPt, const Rect* limitRect, DragConstraint axis)
+{
+	Point target = where;
+
+	if (limitRect)
+	{
+		long pinned = PinRect(limitRect, where);
+
+		target.v = (short) (pinned >> 16);
+		target.h = (short) (pinned & 0xFFFF);
+	}
+	if (axis == hAxisOnly)
+		target.v = startPt.v;
+	else if (axis == vAxisOnly)
+		target.h = startPt.h;
+	return target;
+}
+
+long DragGrayRgn(RgnHandle theRgn, Point startPt, const Rect* limitRect, const Rect* slopRect, DragConstraint axis, DragGrayRgnUPP actionProc)
+{
+	Rect box = { 0, 0, 0, 0 }, shown = { 0, 0, 0, 0 };
+	Point where = startPt;
+	bool showing = false;
+
+	if (theRgn)
+		GetRegionBounds(theRgn, &box);
+	for (bool down = true; down;)
+	{
+		bool inSlop = !slopRect || PtInRect(where, slopRect);
+		Point offset = dragGrayOffset(where, startPt, limitRect, axis);
+		Rect next = box;
+
+		OffsetRect(&next, (short) (offset.h - startPt.h), (short) (offset.v - startPt.v));
+		if (showing && (!inSlop || !EqualRect(&next, &shown)))
+		{
+			_HIClassicScreenGrayOutline(&shown, -1, -1, -1);
+			showing = false;
+		}
+		if (inSlop && !showing && theRgn)
+		{
+			_HIClassicScreenGrayOutline(&next, -1, -1, -1);
+			shown = next;
+			showing = true;
+		}
+		if (actionProc)
+			actionProc();
+		down = trackMouseStep(&where);
+	}
+	if (showing)
+		_HIClassicScreenGrayOutline(&shown, -1, -1, -1);
+	if (slopRect && !PtInRect(where, slopRect))
+		return (long) 0x80008000;
+
+	Point offset = dragGrayOffset(where, startPt, limitRect, axis);
+
+	return (long) (((unsigned long) (unsigned short) (offset.v - startPt.v) << 16) | (unsigned short) (offset.h - startPt.h));
+}
+
 // A box of the title bar on the classic screen (Inside Macintosh volume I, TrackGoAway; volume IV, TrackBox): highlighted (here
 // inverted inside its outline) while the mouse is in it with the button down; true when the button goes up in it
 static Boolean trackBoxOnScreen(WindowRef window, Point start, WindowPartCode part)
