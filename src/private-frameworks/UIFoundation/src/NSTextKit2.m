@@ -598,6 +598,14 @@ _NSTextLayoutManagerLayout *_NSTextLayoutManagerLayoutOf(NSTextLayoutManager *ma
     return _textContainer;
 }
 
+- (id<NSTextLayoutManagerDelegate>) delegate {
+    return TLM_LAYOUT(self)->_delegate;
+}
+
+- (void) setDelegate: (id<NSTextLayoutManagerDelegate>) delegate {
+    TLM_LAYOUT(self)->_delegate = delegate;
+}
+
 - (NSLayoutManager *) _textKit1LayoutManager {
     return _layoutManager;
 }

@@ -63,6 +63,7 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location);
     id _viewportLayoutController;
     void *_activeWalks;              // innermost running fragment enumeration (TextLayoutFragmentWalk)
     BOOL _adoptedLayoutManager;      // _layoutManager belongs to a text view
+    id _delegate;                    // unretained
 }
 @end
 
@@ -128,4 +129,28 @@ typedef struct TextLayoutFragmentWalk {
 // the same object; copying the block is Darling's choice.
 - (void) setRenderingSurfaceUpdater: (void (^)(void)) updater;
 - (void (^)(void)) renderingSurfaceUpdater;
+@end
+
+// The delegate of NSTextLayoutManager (public API, macOS 12), written from the public documentation. All methods are optional.
+@protocol NSTextLayoutManagerDelegate <NSObject>
+@optional
+// The layout fragment to use for the text element; the layout manager makes the default fragment when this is not implemented.
+- (NSTextLayoutFragment *) textLayoutManager: (NSTextLayoutManager *) textLayoutManager
+               textLayoutFragmentForLocation: (id<NSTextLocation>) location
+                               inTextElement: (NSTextElement *) textElement;
+// Not used by Darling's layout yet: the typesetter decides where lines break.
+- (BOOL) textLayoutManager: (NSTextLayoutManager *) textLayoutManager
+        shouldBreakLineBeforeLocation: (id<NSTextLocation>) location
+                          hyphenating: (BOOL) hyphenating;
+// Not used by Darling's layout yet: links get the rendering attributes they were given.
+- (NSDictionary *) textLayoutManager: (NSTextLayoutManager *) textLayoutManager
+        renderingAttributesForLink: (id) link
+                        atLocation: (id<NSTextLocation>) location
+                 defaultAttributes: (NSDictionary *) renderingAttributes;
+@end
+
+@interface NSTextLayoutManager (UIFoundationDelegate)
+// Unretained: Apple documents the delegate as weak, and MRR code here has no weak references.
+- (id<NSTextLayoutManagerDelegate>) delegate;
+- (void) setDelegate: (id<NSTextLayoutManagerDelegate>) delegate;
 @end

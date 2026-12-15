@@ -87,7 +87,13 @@
     NSTextParagraph *paragraph = [[self _contentStorage] _paragraphElementAtOffset: TLM_LAYOUT(self)->_laidOutLength];
     if (paragraph == nil)
         return NO;
-    NSTextLayoutFragment *fragment = [[[NSTextLayoutFragment alloc] initWithTextElement: paragraph range: nil] autorelease];
+    NSTextLayoutFragment *fragment = nil;
+    id<NSTextLayoutManagerDelegate> delegate = TLM_LAYOUT(self)->_delegate;
+    if ([delegate respondsToSelector: @selector(textLayoutManager:textLayoutFragmentForLocation:inTextElement:)])
+        fragment = [delegate textLayoutManager: self textLayoutFragmentForLocation: [[paragraph elementRange] location] inTextElement: paragraph];
+    // A nil answer gets the default fragment (Darling's choice; the Swift signature does not allow nil).
+    if (fragment == nil)
+        fragment = [[[NSTextLayoutFragment alloc] initWithTextElement: paragraph range: nil] autorelease];
     [fragment _setTextLayoutManager: self];
     [fragment _layoutForContainerWidth: TLM_LAYOUT(self)->_layoutWidth padding: TLM_LAYOUT(self)->_layoutPadding originY: 0];
     [fragment _setOriginY: ([TLM_LAYOUT(self)->_laidOutFragments count] > 0 ? TLM_LAYOUT(self)->_laidOutBottom + TLM_LAYOUT(self)->_laidOutBottomMargin : 0) + [fragment topMargin]];
