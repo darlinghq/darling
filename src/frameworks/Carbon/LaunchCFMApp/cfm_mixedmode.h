@@ -113,6 +113,11 @@ int cfm_rd_nth(cfm_rd_read read, void *ctx, uint32_t upp, unsigned n, struct cfm
    record, a read fails or no record has a known ISA. */
 int cfm_rd_parse(cfm_rd_read read, void *ctx, uint32_t upp, uint32_t want_isa, struct cfm_rd_record *out);
 
+/* The address that the procDescriptor of record r of the descriptor at upp stands for: with the kProcDescriptorIsRelative flag it is an offset
+   from the start of the descriptor, otherwise an absolute address (PPC System Software, Routine Flags). Every reader of a record that goes on to
+   run its routine takes the address from here. */
+uint32_t cfm_rd_proc_address(uint32_t upp, const struct cfm_rd_record *r);
+
 /* NewRoutineDescriptor(proc, procInfo, isa): a NULL proc gives NULL (before anything else is checked, as the book orders it). Otherwise stores the descriptor, a reverse thunk
    for the transition vector at proc, in *descriptor; one per vector, so nothing is allocated twice and
    DisposeRoutineDescriptor has nothing to free. A procInfo that does not decode is refused here, not at the first
