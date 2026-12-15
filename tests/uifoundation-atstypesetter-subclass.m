@@ -330,6 +330,100 @@ int main(void) {
         [tc release];
         [ts release];
     }
+
+    // P48 C3: setting *lineFragmentRect origin.y after super moves line1 and line2, ignores height+=8
+    {
+        ShiftOutATS *ts = [[ShiftOutATS alloc] init];
+        NSTextStorage *storage = nil;
+        NSLayoutManager *lm = nil;
+        NSTextContainer *tc = nil;
+        layoutCase(@"Line 0\nLine 1\nLine 2", nil, ts, &storage, &lm, &tc);
+
+        NSRect lf0 = [lm lineFragmentRectForGlyphAtIndex: 0 effectiveRange: NULL];
+        NSRect lf1 = [lm lineFragmentRectForGlyphAtIndex: 7 effectiveRange: NULL];
+        NSRect lf2 = [lm lineFragmentRectForGlyphAtIndex: 14 effectiveRange: NULL];
+        CHECK(near(lf0.origin.y, 0.0) && near(lf1.origin.y, 60.0) &&
+              near(lf1.size.height, baseH) && near(lf2.origin.y, 60.0 + baseH),
+              "P48 C3 lineFragmentRect origin.y out-param moves line1 and line2 without height inflation");
+
+        [storage release];
+        [lm release];
+        [tc release];
+        [ts release];
+    }
+
+    // P48 C4: modifying spacing args passed to super has no effect on stored fragment heights
+    {
+        SpacingArgATS *ts = [[SpacingArgATS alloc] init];
+        NSTextStorage *storage = nil;
+        NSLayoutManager *lm = nil;
+        NSTextContainer *tc = nil;
+        layoutCase(@"Row0\nRow1\nRow2", nil, ts, &storage, &lm, &tc);
+
+        NSRect lf0 = [lm lineFragmentRectForGlyphAtIndex: 0 effectiveRange: NULL];
+        NSRect lf1 = [lm lineFragmentRectForGlyphAtIndex: 5 effectiveRange: NULL];
+        NSRect lf2 = [lm lineFragmentRectForGlyphAtIndex: 10 effectiveRange: NULL];
+        CHECK(near(lf0.size.height, baseH) && near(lf1.origin.y, baseH) && near(lf2.origin.y, 2.0 * baseH),
+              "P48 C4 modified spacing args in super call leave layout heights unchanged");
+
+        [storage release];
+        [lm release];
+        [tc release];
+        [ts release];
+    }
+
+    // P48 C5: paragraphSpacingBefore/AfterGlyphAtIndex overrides run and apply spacing (even at glyph 0)
+    {
+        HookATS *ts = [[HookATS alloc] init];
+        NSTextStorage *storage = nil;
+        NSLayoutManager *lm = nil;
+        NSTextContainer *tc = nil;
+        layoutCase(@"Row0\nRow1", nil, ts, &storage, &lm, &tc);
+
+        CHECK(ts->beforeCount == 2 && ts->beforeGlyphs[0] == 0 && ts->beforeGlyphs[1] == 5 &&
+              ts->afterCount == 1 && ts->afterGlyphs[0] == 4 && ts->hookStyleNonNil,
+              "P48 C5 paragraphSpacingBefore/After hooks invoked at glyph 0, 4, 5 with style");
+
+        NSRect lf0 = [lm lineFragmentRectForGlyphAtIndex: 0 effectiveRange: NULL];
+        NSRect u0 = [lm lineFragmentUsedRectForGlyphAtIndex: 0 effectiveRange: NULL];
+        NSRect lf1 = [lm lineFragmentRectForGlyphAtIndex: 5 effectiveRange: NULL];
+        NSRect u1 = [lm lineFragmentUsedRectForGlyphAtIndex: 5 effectiveRange: NULL];
+        CHECK(near(lf0.origin.y, 0.0) && near(lf0.size.height, baseH + 20.0) &&
+              near(u0.origin.y, 6.0) && near(u0.size.height, baseH) &&
+              near(lf1.origin.y, baseH + 20.0) && near(lf1.size.height, baseH + 6.0) &&
+              near(u1.origin.y, baseH + 26.0) && near(u1.size.height, baseH),
+              "P48 C5 hook values control line heights and usedRect y origins");
+
+        // Direct calls: NULL out-pointers and nil container non-NULL remainingRect
+        [ts getLineFragmentRect: NULL
+                       usedRect: NULL
+                  remainingRect: NULL
+        forStartingGlyphAtIndex: 0
+                   proposedRect: NSMakeRect(0, 0, 100, 20)
+                    lineSpacing: 0.0
+         paragraphSpacingBefore: 0.0
+          paragraphSpacingAfter: 0.0];
+        NSRect dirLF = NSMakeRect(1, 2, 3, 4);
+        NSRect dirUsed = NSMakeRect(5, 6, 7, 8);
+        NSRect dirRem = NSMakeRect(9, 10, 11, 12);
+        [ts getLineFragmentRect: &dirLF
+                       usedRect: &dirUsed
+                  remainingRect: &dirRem
+        forStartingGlyphAtIndex: 0
+                   proposedRect: NSMakeRect(0, 0, 100, 20)
+                    lineSpacing: 0.0
+         paragraphSpacingBefore: 0.0
+          paragraphSpacingAfter: 0.0];
+        CHECK(NSEqualRects(dirLF, NSZeroRect) && NSEqualRects(dirUsed, NSZeroRect) &&
+              NSEqualRects(dirRem, NSZeroRect),
+              "Direct NSATSTypesetter getLineFragmentRect with NULL/nil container zeros outputs");
+
+        [storage release];
+        [lm release];
+        [tc release];
+        [ts release];
+    }
+
     [pool release];
     printf("uifoundation-atstypesetter-subclass: %s (%d failures)\n",
            failures ? "FAIL" : "PASS", failures);
