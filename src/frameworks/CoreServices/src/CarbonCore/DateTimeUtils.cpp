@@ -114,6 +114,15 @@ void GetDateTime(unsigned long* secs)
 	*secs = t + 2082844800l + offset;
 }
 
+// The Time low-memory global (Carbon's LowMem.h spelling): the date and time in seconds since 1904, which GetDateTime() answers
+UInt32 LMGetTime(void)
+{
+	unsigned long secs = 0;
+
+	GetDateTime(&secs);
+	return (UInt32) secs;
+}
+
 #if !__LP64__
 // The calendar of the seconds-since-1904 calls: the proleptic Gregorian calendar, with no time zone.
 // The days are counted from 1 January 1904, which was a Friday.

@@ -307,6 +307,9 @@ WindowRef GetFrontWindowOfClass(WindowClass inWindowClass, Boolean mustBeVisible
 Boolean IsWindowUpdatePending(WindowRef window);
 Boolean IsWindowHilited(WindowRef window);
 RgnHandle GetGrayRgn(void);
+RgnHandle LMGetGrayRgn(void);
+WindowRef LMGetGhostWindow(void);
+void LMSetGhostWindow(WindowRef value);
 long PinRect(const Rect* theRect, Point thePt);
 #endif
 OSStatus HIWindowFlush(WindowRef inWindow);

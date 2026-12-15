@@ -45,6 +45,7 @@ OSErr UCConvertCFAbsoluteTimeToLongDateTime(CFAbsoluteTime in, LongDateTime* out
 
 // Seconds since 1.1.1904
 void GetDateTime(unsigned long* secs);
+UInt32 LMGetTime(void);
 
 #ifndef __LP64__
 // A date and time broken into fields; dayOfWeek is 1 for Sunday to 7 for Saturday.
