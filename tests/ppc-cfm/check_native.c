@@ -147,6 +147,12 @@ static int fake_open(void *ctx, const char *path)
 	return refused_image == NULL || strcmp(path, refused_image) != 0;
 }
 
+static const char *fake_library_error(void *ctx)
+{
+	(void)ctx;
+	return "no matching architecture in the universal file";
+}
+
 static struct cfm_host fake_host(void)
 {
 	struct cfm_host h;
@@ -251,6 +257,11 @@ static void test_missing(void)
 		const char *why = init_native(&n, &h, fake_find, "/Apps/Fixture");
 
 		CHECK("an image that does not load is named, with its path", why != NULL && strstr(why, refused_image) != NULL);
+		h.library_error = fake_library_error;
+		why = init_native(&n, &h, fake_find, "/Apps/Fixture");
+		CHECK("and with the host's reason when the host has one", why != NULL && strstr(why, refused_image) != NULL
+			&& strstr(why, ": no matching architecture in the universal file") != NULL);
+		h.library_error = NULL;
 	}
 	refused_image = NULL;
 	h.flush = NULL;
