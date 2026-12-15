@@ -3,10 +3,12 @@
 #include "cfm_toolbox.h"
 #include "cfm_trap_export.h"
 
+#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "cfm_adapt.h"
+#include "cfm_fragments.h"
 #include "cfm_libmap.h"
 #include "cfm_upp.h"
 #include "classic_toolbox.h"
@@ -152,6 +154,112 @@ static const char *call_trap(const struct cfm_bridge_env *env, const struct clas
 	return NULL;
 }
 
+static int guest_read(void *ctx, uint32_t address, unsigned size, uint32_t *value)
+{
+	const struct cfm_bridge_env *env = ctx;
+	const uint8_t *p = env->guest(env->ctx, address, size);
+	uint32_t v = 0;
+	unsigned i;
+
+	if (p == NULL)
+		return 0;
+	for (i = 0; i < size; i++)
+		v = v << 8 | p[i];
+	*value = v;
+	return 1;
+}
+
+/* The fragments that static descriptors prepared (kFragmentNeedsPreparing), by the place of the container: a descriptor is called
+   again and again, and a container is prepared once. The headers of the container (up to 512 bytes: its header and section table)
+   are kept with the entry, so a container that a code resource's memory was reused for is prepared afresh. */
+enum { PREPARED_MAX = 32, PREPARED_KEY = 512 };
+static struct prepared {
+	uint32_t at, length, main_vector;
+	uint8_t key[PREPARED_KEY];
+} prepared[PREPARED_MAX];
+static unsigned prepared_count, prepared_next;
+static pthread_mutex_t prepared_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static uint32_t prepared_main(uint32_t at, uint32_t length, const uint8_t *container)
+{
+	unsigned i, key = length < PREPARED_KEY ? length : PREPARED_KEY;
+	uint32_t vector = 0;
+
+	pthread_mutex_lock(&prepared_lock);
+	for (i = 0; i < prepared_count && vector == 0; i++)
+		if (prepared[i].at == at && prepared[i].length == length && memcmp(prepared[i].key, container, key) == 0)
+			vector = prepared[i].main_vector;
+	pthread_mutex_unlock(&prepared_lock);
+	return vector;
+}
+
+static void prepared_add(uint32_t at, uint32_t length, const uint8_t *container, uint32_t vector)
+{
+	struct prepared *p;
+
+	pthread_mutex_lock(&prepared_lock);
+	if (prepared_count < PREPARED_MAX)
+		p = &prepared[prepared_count++];
+	else {
+		p = &prepared[prepared_next];
+		prepared_next = (prepared_next + 1) % PREPARED_MAX;
+	}
+	memset(p, 0, sizeof *p);
+	p->at = at; p->length = length; p->main_vector = vector;
+	memcpy(p->key, container, length < PREPARED_KEY ? length : PREPARED_KEY);
+	pthread_mutex_unlock(&prepared_lock);
+}
+
+/* CallUniversalProc of a static RoutineDescriptor: a descriptor that is data in a code resource or a fragment's data section and not one
+   that NewRoutineDescriptor made ("Inside Macintosh: PowerPC System Software", Mixed Mode Manager, "Routine Descriptors" and "Routine
+   Flags"). The PowerPC record is the routine (the descriptor of a 68K routine alone was served earlier, by the 68K engine); its
+   procDescriptor, an offset from the descriptor when kProcDescriptorIsRelative is set, is the transition vector of the routine, or, when
+   kFragmentNeedsPreparing is set, a PEF container to prepare first, as GetMemFragment does, whose main symbol is the routine. The routine
+   is called with the record's procedure information. *handled is zero when upp is no descriptor at all. */
+static const char *call_static_descriptor(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result, int *handled)
+{
+	static _Thread_local char message[240];
+	struct cfm_rd_record r;
+	uint32_t proc, vector, thunk, length, at;
+	const uint8_t *container;
+	enum cfm_mm_status st;
+
+	*handled = 0;
+	if (env->guest == NULL || !cfm_rd_parse(guest_read, (void *)env, args[0], CFM_ISA_POWERPC, &r))
+		return NULL;
+	*handled = 1;
+	if (r.isa != CFM_ISA_POWERPC)
+		return "CallUniversalProc: the descriptor holds a 68K routine only, and there is no 68K emulator here";
+	proc = cfm_rd_proc_address(args[0], &r);
+	vector = proc;
+	if (r.flags & CFM_RD_FLAG_NEEDS_PREPARING) {
+		struct cfm_connection *connection = NULL;
+		int16_t err;
+
+		length = cfm_pef_container_length(guest_read, (void *)env, proc);
+		container = length != 0 ? env->guest(env->ctx, proc, length) : NULL;
+		if (container == NULL)
+			return "CallUniversalProc: the routine descriptor needs its fragment prepared, and its procDescriptor is not a PEF container";
+		if ((vector = prepared_main(proc, length, container)) == 0) {
+			if (env->fragments == NULL)
+				return "CallUniversalProc: the routine descriptor needs its fragment prepared, and this environment has no fragment table";
+			err = cfm_get_mem_fragment(env->fragments, container, length, "", CFM_LOAD_PRIVATE, &connection, &at);
+			if (err != CFM_FRAG_OK || at == 0) {
+				snprintf(message, sizeof message, err != CFM_FRAG_OK
+					? "CallUniversalProc: the fragment of the routine descriptor cannot be prepared (error %d)"
+					: "CallUniversalProc: the fragment of the routine descriptor has no main symbol", (int)err);
+				return message;
+			}
+			vector = at;
+			prepared_add(proc, length, container, vector);
+		}
+	}
+	if (!cfm_upp_thunk(env->upp, vector, &thunk))
+		return "CallUniversalProc: out of memory for a routine descriptor";
+	st = cfm_call_universal(env->upp, env->call, env->ctx, thunk, r.proc_info, args + 2, result);
+	return st == CFM_MM_OK ? NULL : mm_refusal("CallUniversalProc", st);
+}
+
 /* CallUniversalProc(proc, procInfo, ...): the parameters are r5 to r10 */
 static const char *call_universal_proc(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS],
 	uint32_t *result)
@@ -167,6 +275,13 @@ static const char *call_universal_proc(const struct cfm_bridge_env *env, const u
 	   too (a RoutineDescriptor record is looked at, a bare address is not run: nothing says it is code) */
 	if (env->m68k != NULL && env->m68k->is_68k(env->m68k->ctx, args[0]))
 		return env->m68k->call(env->m68k->ctx, args[0], args[1], args + 2, result);
+	if (!cfm_upp_is_thunk(env->upp, args[0])) {
+		int handled;
+		const char *why = call_static_descriptor(env, args, result, &handled);
+
+		if (handled)
+			return why;
+	}
 	st = cfm_call_universal(env->upp, env->call, env->ctx, args[0], args[1], args + 2, result);
 	return st == CFM_MM_OK ? NULL : mm_refusal("CallUniversalProc", st);
 }
