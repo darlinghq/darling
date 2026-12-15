@@ -96,4 +96,12 @@ const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char
 unsigned cfm_bridge_index(const struct cfm_bridge_routine *routine);
 const struct cfm_bridge_routine *cfm_bridge_at(unsigned index);
 
+/* The parameters of a call that are on the stack (the ninth on, as the PowerPC runtime puts them): the gate (cfm_gate.c) tells the bridge where
+   the arguments of the call it is running are in its frame, and the parameters after the eighth are in the caller's frame, 24 words after
+   them (the linkage area and the parameter area of the eight registers lie between). cfm_bridge_stack_args returns the ninth parameter's
+   address for the args of the call that is being run through the gate, and NULL for any other array (a call made by a host or a test, which has no
+   caller's frame), so a routine that needs more than eight parameters refuses a call that does not have them. */
+void cfm_bridge_set_stack_args(const uint32_t *args);
+const uint32_t *cfm_bridge_stack_args(const uint32_t *args);
+
 #endif

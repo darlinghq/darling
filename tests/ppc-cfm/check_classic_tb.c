@@ -355,6 +355,23 @@ static void test_files(void)
 	CHECK("GetFInfo with no record is paramErr", classic_tb_file_call(&tb, &env, CLASSIC_TB_GETFINFO, name, (int16_t)wd, 0, &err) == NULL && err == -50);
 	CHECK("FSDelete of a file that is not there is fnfErr", classic_tb_file_call(&tb, &env, CLASSIC_TB_FSDELETE, name, (int16_t)wd, 0, &err) == NULL && err == -43);
 	put_pstr(name, "Data");
+	CHECK("SetFLock locks the file (FSpSetFLock)", classic_tb_file_call(&tb, &env, CLASSIC_TB_SETFLOCK, name, (int16_t)wd, 0, &err) == NULL && err == 0
+		&& files[0].locked);
+	CHECK("RstFLock unlocks it (FSpRstFLock)", classic_tb_file_call(&tb, &env, CLASSIC_TB_RSTFLOCK, name, (int16_t)wd, 0, &err) == NULL && err == 0
+		&& !files[0].locked);
+	put_pstr(name, "Missing");
+	CHECK("RstFLock of a file that is not there is fnfErr", classic_tb_file_call(&tb, &env, CLASSIC_TB_RSTFLOCK, name, (int16_t)wd, 0, &err) == NULL
+		&& err == -43);
+	put_pstr(name, "Data");
+	put_pstr(info, "Renamed");
+	CHECK("Rename gives the file the new name (FSpRename)", classic_tb_file_call(&tb, &env, CLASSIC_TB_RENAME, name, (int16_t)wd, info, &err) == NULL
+		&& err == 0 && strcmp(files[0].name, "Renamed") == 0);
+	CHECK("and the old name is gone", classic_tb_file_call(&tb, &env, CLASSIC_TB_RENAME, name, (int16_t)wd, info, &err) == NULL && err == -43);
+	CHECK("Rename with no new name is paramErr", classic_tb_file_call(&tb, &env, CLASSIC_TB_RENAME, name, (int16_t)wd, 0, &err) == NULL && err == -50);
+	put_pstr(name, "Renamed");
+	put_pstr(info, "Data");
+	CHECK("Rename back", classic_tb_file_call(&tb, &env, CLASSIC_TB_RENAME, name, (int16_t)wd, info, &err) == NULL && err == 0);
+	put_pstr(name, "Data");
 	CHECK("FSDelete deletes it (FSpDelete)", classic_tb_file_call(&tb, &env, CLASSIC_TB_FSDELETE, name, (int16_t)wd, 0, &err) == NULL && err == 0 && !files[0].present);
 	CHECK("and a second FSDelete is fnfErr", classic_tb_file_call(&tb, &env, CLASSIC_TB_FSDELETE, name, (int16_t)wd, 0, &err) == NULL && err == -43);
 

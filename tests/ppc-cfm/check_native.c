@@ -301,6 +301,11 @@ static void test_toolbox_source(void)
 	CHECK("every Carbon routine of the list is the stub table's", found == CFM_TOOLBOX_CARBON_COUNT);
 	CHECK("a name that is not in the list is not Carbon's", !n.tb.carbon(n.tb.ctx, "GetPort", &address)
 		&& !n.tb.carbon(n.tb.ctx, "", &address));
+	{
+		const uint8_t *f = in_block(&n, n.tb.finder_name(n.tb.ctx));
+
+		CHECK("FinderName is the Pascal string Finder", f != NULL && f[0] == 6 && memcmp(f + 1, "Finder", 6) == 0);
+	}
 	zone = n.tb.application_zone(n.tb.ctx);
 	name = n.tb.application_name(n.tb.ctx);
 	scratch = n.tb.scratch(n.tb.ctx, 62);
