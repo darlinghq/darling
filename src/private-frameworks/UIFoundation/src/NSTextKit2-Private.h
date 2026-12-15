@@ -18,6 +18,7 @@
 */
 
 #import <AppKit/NSTextContentManager.h>
+#import <AppKit/NSTextSelection.h>
 #import <AppKit/NSTextLayoutManager.h>
 #import <AppKit/NSTextRange.h>
 #import <UIFoundation/NSTextElement.h>
@@ -194,4 +195,40 @@ typedef struct TextLayoutFragmentWalk {
 @interface NSTextContentStorage (UIFoundationDelegate)
 - (id<NSTextContentStorageDelegate>) delegate;
 - (void) setDelegate: (id<NSTextContentStorageDelegate>) delegate;
+@end
+
+// The data source of text selection navigation (public API, macOS 12), written from the public documentation.
+typedef NS_ENUM(NSInteger, NSTextSelectionNavigationWritingDirection) {
+    NSTextSelectionNavigationWritingDirectionLeftToRight = 0,
+    NSTextSelectionNavigationWritingDirectionRightToLeft = 1,
+};
+
+typedef NS_ENUM(NSInteger, NSTextSelectionNavigationLayoutOrientation) {
+    NSTextSelectionNavigationLayoutOrientationHorizontal = 0,
+    NSTextSelectionNavigationLayoutOrientationVertical = 1,
+};
+
+@protocol NSTextSelectionDataSource <NSObject>
+- (NSTextRange *) documentRange;
+- (void) enumerateSubstringsFromLocation: (id<NSTextLocation>) location
+                                 options: (NSStringEnumerationOptions) options
+                              usingBlock: (void (^)(NSString *substring, NSTextRange *substringRange,
+                                                    NSTextRange *enclosingRange, BOOL *stop)) block;
+- (NSTextRange *) textRangeForSelectionGranularity: (NSTextSelectionGranularity) selectionGranularity
+                                 enclosingLocation: (id<NSTextLocation>) location;
+- (id<NSTextLocation>) locationFromLocation: (id<NSTextLocation>) location withOffset: (NSInteger) offset;
+- (NSInteger) offsetFromLocation: (id<NSTextLocation>) from toLocation: (id<NSTextLocation>) to;
+- (NSTextSelectionNavigationWritingDirection) baseWritingDirectionAtLocation: (id<NSTextLocation>) location;
+- (void) enumerateCaretOffsetsInLineFragmentAtLocation: (id<NSTextLocation>) location
+                                            usingBlock: (void (^)(CGFloat caretOffset, id<NSTextLocation> location,
+                                                                  BOOL leadingEdge, BOOL *stop)) block;
+- (NSTextRange *) lineFragmentRangeForPoint: (CGPoint) point inContainerAtLocation: (id<NSTextLocation>) location;
+- (void) enumerateContainerBoundariesFromLocation: (id<NSTextLocation>) location
+                                          reverse: (BOOL) reverse
+                                       usingBlock: (void (^)(id<NSTextLocation> boundaryLocation, BOOL *stop)) block;
+- (NSTextSelectionNavigationLayoutOrientation) textLayoutOrientationAtLocation: (id<NSTextLocation>) location;
+@end
+
+// The layout manager is its own data source (NSTextLayoutManagerSelection.m).
+@interface NSTextLayoutManager (UIFoundationSelectionDataSource) <NSTextSelectionDataSource>
 @end
