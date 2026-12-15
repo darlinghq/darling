@@ -26,6 +26,7 @@ enum {
 	PB_IOVOLINDEX = 28, PB_IOVFNDRINFO = 90,                                    /* ioVFndrInfo of HVolumeParam: the volume's Finder information, 32 bytes */
 	PB_VOLSLOTS_FIRST = 24, PB_VOLSLOTS_END = 52,           /* the fields PBHGetVol writes beyond the name and the volume */
 	ROOT_DIR_ID = 2,                                        /* fsRtDirID */
+	STARTUP_VREF = -100,                                    /* kBootVolumeRefNum: the startup volume */
 	FSSPEC_SIZE = 70,
 	PB_IOVDRVINFO = 72,                                     /* ioVDrvInfo of VolumeParam: the drive number of the volume */
 	VOL_ONLIN_ERR = -55, NS_DRV_ERR = -56,
@@ -346,7 +347,8 @@ static int16_t system_folder_answer(int16_t err, void *block)
 	uint8_t *pb = block;
 	int32_t id;
 
-	if (err == 0 && (id = classic_system_folder_id()) != 0)
+	/* only the startup volume has a System Folder of the program's own (the other volumes answer with their own Finder information) */
+	if (err == 0 && (int16_t)classic_get16(pb + PB_IOVREFNUM) == STARTUP_VREF && (id = classic_system_folder_id()) != 0)
 		classic_put32(pb + PB_IOVFNDRINFO, (uint32_t)id);
 	return err;
 }
@@ -373,9 +375,9 @@ int16_t classic_PBSetVInfoSync(void *pb)
 }
 int16_t classic_PBHGetVolParmsSync(void *pb) { return volume_style(PBHGetVolParmsSync, pb, 0); }
 
-/* Eject takes the volume away and ejects its media, as UnmountVol does and then asks the drive. Darling's volume is the startup volume, which
-   cannot be taken away while the system runs from it, and a fixed disk has no media to eject: the call answers what UnmountVol answers
-   (GUESS.tsv F2). */
+/* Eject takes the volume away and ejects its media, as UnmountVol does and then asks the drive. The startup volume cannot be taken away while
+   the system runs from it, and a fixed disk has no media to eject: the call answers what UnmountVol answers (GUESS.tsv F2); a disk image is
+   unmounted and ejected by the File Manager. */
 int16_t classic_PBEject(void *pb) { return volume_style(PBUnmountVol, pb, 0); }
 
 /* OffLine takes a volume off line (its files must be closed; the volume stays in the volume queue). Darling's volume is the startup volume,
@@ -587,6 +589,20 @@ int16_t classic_PBGetWDInfoSync(void *block)
 	/* the volume, which names the one volume (and fills the name asked for) */
 	if ((err = HGetVol((void *)(uintptr_t)classic_get32(pb + PB_IONAMEPTR), &def_vol, &def_dir)) != 0)
 		return finish(pb, err);
+	/* the number of another volume that the File Manager knows names that volume (its root directory): it is the volume of the answer then, and
+	   its name is the one asked for */
+	vref = classic_startup_volume_alias(vref);
+	if (vref < 0 && !classic_tb_is_wd_ref(vref) && vref != def_vol) {
+		uint8_t info[PB_IOVFNDRINFO + 32];
+
+		memset(info, 0, sizeof info);
+		classic_put32(info + PB_IONAMEPTR, classic_get32(pb + PB_IONAMEPTR));
+		classic_put16(info + PB_IOVREFNUM, (uint16_t)vref);
+		if (PBHGetVInfoSync(info) == 0) {
+			def_vol = vref;
+			def_dir = ROOT_DIR_ID;
+		}
+	}
 	if ((err = (int16_t)classic_tb_wd_info(classic_tb_process(), vref, index, def_vol, def_dir, &answer, &vol, &dir, &proc)) != 0)
 		return finish(pb, err);
 	classic_put16(pb + PB_IOVREFNUM, (uint16_t)answer);

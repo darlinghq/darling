@@ -191,17 +191,21 @@ OSStatus FSRefMakePath(const FSRef* fsref, uint8_t* path, uint32_t maxSize)
 // number and name).
 
 // Node IDs of directories handed out by FSGetCatalogInfo, so that a directory ID can be turned
-// back into a path (PBMakeFSRefSync). Only directories this process has looked at can be found.
-static std::map<uint32_t, std::string> g_dirNodeIDs;
+// back into a path (PBMakeFSRefSync). Only directories this process has looked at can be found. The IDs of
+// directories on different volumes can be the same (the root directory of every volume is fsRtDirID), so the
+// paths seen for an ID are kept, the newest last.
+static std::map<uint32_t, std::vector<std::string>> g_dirNodeIDs;
 static std::mutex g_dirNodeIDsLock;
 
-// The catalog node IDs below kFirstUserNodeID are reserved: the parent of the root (fsRtParID, 1), the root directory
-// (fsRtDirID, 2) and the files of the volume's own structures (Apple Technical Note TN1150, "Reserved CNIDs"). An inode
-// number is not a catalog node ID of the right range: the root directory of a file system that is mounted below / has the
-// inode number 2 on most Linux file systems and 1 on others (procfs, sysfs, tmpfs), and would pass for the root of the
-// volume, and the roots of two such file systems have the same number. Such numbers are moved to a range above the inode
-// numbers that file systems hand out, with the device the file system is on mixed in, so that an item's ID never names a
-// reserved ID or another file system's root.
+static void rememberDirectory(uint32_t nodeID, const std::string& path)
+{
+	std::vector<std::string>& paths = g_dirNodeIDs[nodeID];
+	paths.erase(std::remove(paths.begin(), paths.end(), path), paths.end());
+	paths.push_back(path);
+	if (paths.size() > 8)
+		paths.erase(paths.begin());
+}
+
 static const uint32_t kFirstUserNodeID = 16;
 static const uint32_t kMovedNodeIDBase = 0x40000000;
 
@@ -214,49 +218,78 @@ static uint32_t catalogNodeID(const struct stat& st)
 	return kMovedNodeIDBase + (device << 4) + id;
 }
 
-// The root directory has node ID fsRtDirID and parent ID fsRtParID; other items use their inode
+// The root directory of a volume has node ID fsRtDirID and parent ID fsRtParID; other items use their inode
 // number (catalogNodeID), the closest thing to a catalog node ID.
 void nodeIDsForPath(const std::string& path, const struct stat& st, uint32_t* nodeID, uint32_t* parentID)
 {
+	// (the mount point test looks at the file system, so it runs outside the lock)
+	const bool root = fsPathIsVolumeRoot(path, st);
+	size_t slash = path.find_last_of('/');
+	std::string parent = (slash == std::string::npos || slash == 0) ? std::string("/") : path.substr(0, slash);
+	struct stat pst;
+	bool parentIsRoot = false, parentKnown = false;
+	if (!root)
+	{
+		parentKnown = ::stat(parent.c_str(), &pst) == 0;
+		parentIsRoot = parentKnown && fsPathIsVolumeRoot(parent, pst);
+	}
+
 	std::lock_guard<std::mutex> lock(g_dirNodeIDsLock);
 
-	if (path == "/")
+	if (root)
 	{
 		*nodeID = fsRtDirID;
 		*parentID = fsRtParID;
-		g_dirNodeIDs[fsRtDirID] = path;
+		rememberDirectory(fsRtDirID, path);
 		return;
 	}
 
 	*nodeID = catalogNodeID(st);
 	if (S_ISDIR(st.st_mode))
-		g_dirNodeIDs[*nodeID] = path;
+		rememberDirectory(*nodeID, path);
 
-	size_t slash = path.find_last_of('/');
-	std::string parent = (slash == std::string::npos || slash == 0) ? std::string("/") : path.substr(0, slash);
-	struct stat pst;
-	if (parent == "/")
+	if (parentIsRoot)
 	{
 		*parentID = fsRtDirID;
-		g_dirNodeIDs[fsRtDirID] = parent;
+		rememberDirectory(fsRtDirID, parent);
 	}
-	else if (::stat(parent.c_str(), &pst) == 0)
+	else if (parentKnown)
 	{
 		*parentID = catalogNodeID(pst);
-		g_dirNodeIDs[*parentID] = parent;
+		rememberDirectory(*parentID, parent);
 	}
 	else
 		*parentID = 0;
 }
 
-bool dirNodeIDToPath(uint32_t nodeID, std::string& path)
+// The directory with the ID. Of several directories with the same ID, the newest one on the given volume
+// (the newest one on any volume when none is given).
+bool dirNodeIDToPath(uint32_t nodeID, std::string& path, const FSVolume* volume)
 {
-	std::lock_guard<std::mutex> lock(g_dirNodeIDsLock);
-	auto it = g_dirNodeIDs.find(nodeID);
-	if (it == g_dirNodeIDs.end())
-		return false;
-	path = it->second;
-	return true;
+	if (volume && nodeID == (uint32_t) fsRtDirID)
+	{
+		path = volume->mountPoint;
+		return true;
+	}
+
+	std::vector<std::string> candidates;
+	{
+		std::lock_guard<std::mutex> lock(g_dirNodeIDsLock);
+		auto it = g_dirNodeIDs.find(nodeID);
+		if (it == g_dirNodeIDs.end())
+			return false;
+		candidates = it->second;
+	}
+	for (size_t i = candidates.size(); i-- > 0;)
+	{
+		FSVolume holder;
+		if (!volume || (fsVolumeForPath(candidates[i], holder) && holder.mountPoint == volume->mountPoint))
+		{
+			path = candidates[i];
+			return true;
+		}
+	}
+	return false;
 }
 
 OSStatus FSGetCatalogInfo(const FSRef* ref, uint32_t infoBits, FSCatalogInfo* infoOut, HFSUniStr255* nameOut, FSSpecPtr fsspec, FSRef* parentDir)
@@ -310,7 +343,7 @@ OSStatus FSGetCatalogInfo(const FSRef* ref, uint32_t infoBits, FSCatalogInfo* in
 		}
 
 		if (infoBits & kFSCatInfoVolume)
-			infoOut->volume = kBootVolumeRefNum;
+			infoOut->volume = fsVolumeRefNumForPath(path);
 
 		if (infoBits & (kFSCatInfoParentDirID|kFSCatInfoNodeID))
 		{
@@ -1221,10 +1254,7 @@ static std::mutex g_iteratorsLock;
 // A directory is a volume root when it is the file system root or the mount point of another file system.
 static bool isVolumeRootDirectory(const std::string& path, const struct stat& st)
 {
-	if (path == "/")
-		return true;
-	struct stat parent;
-	return ::stat((path + "/..").c_str(), &parent) == 0 && parent.st_dev != st.st_dev;
+	return fsPathIsMountPoint(path, st);
 }
 
 // QUIRK: only kFSIterateFlat (0) and kFSIterateDelete (2) are accepted on an ordinary directory;
@@ -1452,27 +1482,42 @@ void PBCatalogSearchAsync(FSCatalogBulkParam* paramBlock)
 
 // ---- Volumes ---------------------------------------------------------------------------------
 
-// Darling has one volume, the root file system. With no volume index it is found by the reference
-// number -100 only (0, kFSInvalidVolumeRefNum, is nsvErr); with an index it is volume number 1.
+// The volumes are the root file system, the startup volume (number -100), and the mounted volumes below /Volumes (disk
+// images), which get the numbers -101 and below in the order they are first seen (FileManagerVolumes.cpp); the index counts them in
+// that order. Without an index a volume is found by its reference number only (0, kFSInvalidVolumeRefNum, is nsvErr).
 //
 // QUIRK: the fields not named by whichInfo are left alone. The values a local volume gets on macOS
 // 10.14.4 (tier 2, black-box, vd-upstream/mac-probes/v665-vi2.c and v665-vi.c): sizes and block
 // counts from statfs (total and free bytes are blocks times the block size), the file count the
 // used inodes, a folder count of 0, resource and data clump size 4096, next allocation 0, next
 // catalog ID 2, flags default-volume plus journaling-active (0x4020), signature 0x4244, file system
-// ID 25461, drive number 1, driver reference number 0, backup and checked dates 0. The Mac listed a
-// second volume at index 2; Darling has one.
-// Test: tests/src/file_manager_iterators.c (volume info test)
+// ID 25461, drive number 1, driver reference number 0, backup and checked dates 0. A disk image mounted
+// as an HFS+ volume answers (vd-upstream/mac-probes/vols.c, macOS 10.14.4 i386 and macOS 26.7.3): flags 0, or
+// kFSVolFlagSoftwareLockedMask (0x8000) when it is read-only, signature 0x482b ('H+'), file system ID 0, next catalog ID 0, drive number
+// 1; every listed volume has the next number below the one before, starting with the startup volume at -100.
+// Test: tests/src/file_manager_iterators.c (volume info test), tests/src/file_manager_volumes.c
 OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefNum* actualVolume, FSVolumeInfoBitmap whichInfo, FSVolumeInfo* info, HFSUniStr255* volumeName, FSRef* rootDirectory)
 {
-	if (volumeIndex == 0 ? volume != kBootVolumeRefNum : volumeIndex != 1)
-		return nsvErr;
+	FSVolume vol;
+	if (volumeIndex == 0)
+	{
+		if (!fsVolumeByRefNum(volume, vol))
+			return nsvErr;
+	}
+	else
+	{
+		std::vector<FSVolume> all;
+		if (!fsVolumeList(all) || volumeIndex > all.size())
+			return nsvErr;
+		vol = all[volumeIndex - 1];
+	}
+	const bool startup = vol.vRefNum == kBootVolumeRefNum;
 
 	if (info && whichInfo != kFSVolInfoNone)
 	{
-		struct statfs sf;
+		const struct statfs& sf = vol.info;
 		struct stat st;
-		if (::statfs("/", &sf) != 0 || ::stat("/", &st) != 0)
+		if (::stat(vol.mountPoint.c_str(), &st) != 0)
 			return makeOSStatus(errno);
 
 		if (whichInfo & kFSVolInfoCreateDate)
@@ -1505,7 +1550,7 @@ OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefN
 		if (whichInfo & kFSVolInfoDataClump)
 			info->dataClumpSize = 4096;
 		if (whichInfo & kFSVolInfoNextID)
-			info->nextCatalogID = 2;
+			info->nextCatalogID = startup ? 2 : 0;
 		if (whichInfo & kFSVolInfoFinderInfo)
 		{
 			memset(info->finderInfo, 0, sizeof(info->finderInfo));
@@ -1513,7 +1558,7 @@ OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefN
 			// system starts from. Here that is /System/Library/CoreServices, as on macOS (Inside Macintosh: Files, volume information).
 			struct stat blessed;
 			uint32_t blessedID, blessedParent;
-			if (::stat("/System/Library/CoreServices", &blessed) == 0)
+			if (startup && ::stat("/System/Library/CoreServices", &blessed) == 0)
 			{
 				nodeIDsForPath("/System/Library/CoreServices", blessed, &blessedID, &blessedParent);
 				info->finderInfo[0] = (UInt8) (blessedID >> 24);
@@ -1523,11 +1568,16 @@ OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefN
 			}
 		}
 		if (whichInfo & kFSVolInfoFlags)
-			info->flags = kFSVolFlagDefaultVolumeMask | kFSVolFlagJournalingActiveMask;
+		{
+			if (startup)
+				info->flags = kFSVolFlagDefaultVolumeMask | kFSVolFlagJournalingActiveMask;
+			else
+				info->flags = vol.readOnly ? kFSVolFlagSoftwareLockedMask : 0;
+		}
 		if (whichInfo & kFSVolInfoFSInfo)
 		{
-			info->filesystemID = 25461;
-			info->signature = 0x4244;
+			info->filesystemID = startup ? 25461 : 0;
+			info->signature = startup ? 0x4244 : 0x482b;
 		}
 		if (whichInfo & kFSVolInfoDriveInfo)
 		{
@@ -1537,50 +1587,63 @@ OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefN
 	}
 
 	if (actualVolume)
-		*actualVolume = kBootVolumeRefNum;
+		*actualVolume = vol.vRefNum;
 	if (volumeName)
 	{
-		const size_t length = strlen(kBootVolumeName);
-		volumeName->length = (uint16_t) length;
-		for (size_t i = 0; i < length; i++)
-			volumeName->unicode[i] = (uint8_t) kBootVolumeName[i];
+		volumeName->length = 0;
+		// (the colon of a name in the file system is the slash of an HFS name)
+		std::string hfsName = vol.name;
+		std::replace(hfsName.begin(), hfsName.end(), ':', '/');
+		CFStringRef str = CFStringCreateWithCString(nullptr, hfsName.c_str(), kCFStringEncodingUTF8);
+		if (str)
+		{
+			volumeName->length = (UniChar) std::min<CFIndex>(CFStringGetLength(str), 255);
+			CFStringGetCharacters(str, CFRangeMake(0, volumeName->length), volumeName->unicode);
+			CFRelease(str);
+		}
 	}
 	if (rootDirectory)
-		return fsRefOfItem((const uint8_t*) "/", rootDirectory, nullptr);
+		return fsRefOfItem((const uint8_t*) vol.mountPoint.c_str(), rootDirectory, nullptr);
 	return noErr;
 }
 
-// QUIRK: the volume reference numbers FSEjectVolumeSync and PBHGetVolParmsSync accept: the startup
-// volume (-100), 0 and positive numbers for PBHGetVolParmsSync, and anything else fails with
-// nsvErr. Ejecting never succeeds here: the only volume is the root file system, which cannot be
-// ejected, and the call reports errFSOperationNotSupported for it. Evidence for the nsvErr cases:
-// black-box observation on macOS 10.14.4, i386 and x86_64 (tier 2),
-// vd-upstream/mac-probes/v665-fs1.c; the startup-volume result is not observed (ejecting a startup
-// volume was not tried) and follows the error's documented meaning.
-// Test: tests/src/file_manager_iterators.c (volume tests)
+// QUIRK: the volume reference numbers FSEjectVolumeSync and PBHGetVolParmsSync accept: the numbers of the
+// volumes (FileManagerVolumes.cpp), 0 and positive numbers for PBHGetVolParmsSync, and anything else
+// fails with nsvErr. The startup volume cannot be ejected: the call answers fBsyErr for it. Evidence:
+// black-box observation on macOS 10.14.4, i386 and x86_64 (tier 2), vd-upstream/mac-probes/v665-fs1.c for the
+// nsvErr cases and vd-upstream/mac-probes/vols2.c for ejecting the startup volume (fBsyErr) and a mounted disk image (noErr; the
+// volume is gone afterwards and its number is nsvErr).
+// Other volumes are unmounted and ejected through DiskArbitration, as NSWorkspace does (fsEjectVolumeMount).
+// Test: tests/src/file_manager_iterators.c (volume tests), tests/src/file_manager_volumes.c
 OSStatus FSEjectVolumeSync(FSVolumeRefNum vRefNum, OptionBits flags, pid_t* dissenter)
 {
-	if (vRefNum != kBootVolumeRefNum)
+	FSVolume vol;
+	if (!fsVolumeByRefNum(vRefNum, vol))
 		return nsvErr;
-	return errFSOperationNotSupported;
+	if (vol.vRefNum == kBootVolumeRefNum)
+		return fBsyErr;
+	return fsEjectVolumeMount(vol.mountPoint);
 }
 
 // Values reported for the volume by version 5 of the volume parameters buffer, as observed for a
-// local startup volume on macOS 10.14.4 (tier 2), vd-upstream/mac-probes/v665-fs1.c.
+// local startup volume on macOS 10.14.4 (tier 2), vd-upstream/mac-probes/v665-fs1.c. A mounted HFS+ disk image
+// answers other values (vd-upstream/mac-probes/vols.c, macOS 10.14.4 and 26.7.3 x86_64).
 static const SInt32 kVolParmsAttrib = 0x28084408;
 static const SInt32 kVolParmsExtendedAttributes = 0x10ac2432;
+static const SInt32 kImageVolParmsAttrib = 0x000004c8;
+static const SInt32 kImageVolParmsExtendedAttributes = 0x128c243f;
 static const UniCharCount kVolParmsMaxNameLength = 85;
 static const char kVolParmsDeviceID[] = "";
 
 // Copies the leading bytes of the version 5 volume parameters that fit in a buffer of the given
 // size, and returns how many were copied.
-static size_t copyVolParms(void* buffer, size_t size)
+static size_t copyVolParms(void* buffer, size_t size, bool startup)
 {
 	GetVolParmsInfoBuffer parms;
 	memset(&parms, 0, sizeof(parms));
 	parms.vMVersion = 5;
-	parms.vMAttrib = kVolParmsAttrib;
-	parms.vMExtendedAttributes = kVolParmsExtendedAttributes;
+	parms.vMAttrib = startup ? kVolParmsAttrib : kImageVolParmsAttrib;
+	parms.vMExtendedAttributes = startup ? kVolParmsExtendedAttributes : kImageVolParmsExtendedAttributes;
 	parms.vMDeviceID = (void*) kVolParmsDeviceID;
 	parms.vMMaxNameLength = kVolParmsMaxNameLength;
 
@@ -1598,13 +1661,20 @@ OSErr PBHGetVolParmsSync(HParmBlkPtr paramBlock)
 	io.ioActCount = 0;
 
 	OSErr err = noErr;
-	if (io.ioVRefNum < 0 && io.ioVRefNum != kBootVolumeRefNum)
-		err = nsvErr;
-	else if (!io.ioBuffer || io.ioReqCount <= 0)
+	FSVolume vol;
+	bool startup = true;
+	if (io.ioVRefNum < 0)
+	{
+		if (!fsVolumeByRefNum(io.ioVRefNum, vol))
+			err = nsvErr;
+		else
+			startup = vol.vRefNum == kBootVolumeRefNum;
+	}
+	if (err == noErr && (!io.ioBuffer || io.ioReqCount <= 0))
 		err = paramErr;
 
 	if (err == noErr)
-		io.ioActCount = (SInt32) copyVolParms(io.ioBuffer, io.ioReqCount);
+		io.ioActCount = (SInt32) copyVolParms(io.ioBuffer, io.ioReqCount, startup);
 
 	io.ioResult = err;
 	return err;
@@ -1612,18 +1682,19 @@ OSErr PBHGetVolParmsSync(HParmBlkPtr paramBlock)
 
 // QUIRK: fills as many leading bytes of the version 5 buffer as bufferSize allows, and succeeds
 // with nothing written when bufferSize is 0 (no error for a short buffer). Only the startup
-// volume (-100) is accepted: 0, other negative numbers and positive numbers (which
+// volume (-100) and the numbers of mounted volumes are accepted: 0, other negative numbers and positive numbers (which
 // PBHGetVolParmsSync accepts) fail with nsvErr and leave the buffer alone. Not documented.
 // Evidence: black-box observation on macOS 26.7.3 x86_64 and macOS 10.14.4 i386 (tier 2).
 // Test: tests/src/file_manager_volume_parms.c
 OSStatus FSGetVolumeParms(FSVolumeRefNum volume, GetVolParmsInfoBuffer* buffer, ByteCount bufferSize)
 {
-	if (volume != kBootVolumeRefNum)
+	FSVolume vol;
+	if (!fsVolumeByRefNum(volume, vol))
 		return nsvErr;
 	if (!buffer)
 		return paramErr;
 
-	copyVolParms(buffer, bufferSize);
+	copyVolParms(buffer, bufferSize, vol.vRefNum == kBootVolumeRefNum);
 	return noErr;
 }
 
@@ -1657,9 +1728,10 @@ static OSErr makeFSRefFromHFSPath(const FSRefParam* param, std::string& out)
 	if (fullPath)
 	{
 		size_t colon = name.find(':');
-		if (name.compare(0, colon, kBootVolumeName) != 0)
+		FSVolume vol;
+		if (!fsVolumeByName(name.substr(0, colon), vol))
 			return nsvErr;
-		path = "/";
+		path = vol.mountPoint;
 		pos = colon + 1;
 	}
 	else
@@ -1668,8 +1740,14 @@ static OSErr makeFSRefFromHFSPath(const FSRefParam* param, std::string& out)
 			path = hfsDefaultDirectory();
 		else if (param->ioDirID == fsRtParID)
 			return nsvErr;
-		else if (!dirNodeIDToPath(param->ioDirID, path))
-			return fnfErr;
+		else
+		{
+			// (the volume reference number only tells which volume's directory is meant when the ID is a root's)
+			FSVolume hint;
+			const bool haveHint = param->ioVRefNum < 0 && fsVolumeByRefNum(param->ioVRefNum, hint);
+			if (!dirNodeIDToPath(param->ioDirID, path, haveHint ? &hint : nullptr))
+				return fnfErr;
+		}
 		pos = (!name.empty() && name[0] == ':') ? 1 : 0;
 	}
 
@@ -2172,35 +2250,32 @@ std::string fsSpecDirectory(SInt16 vRefNum, SInt32 dirID, bool* ok)
 {
 	std::string path;
 
-	*ok = true;
-	if (dirID == 0)
-	{
-		// The default directory, which HSetVol changes
-		return hfsDefaultDirectory();
-	}
-	if (dirID == fsRtDirID)
-		return "/";
-	if (!dirNodeIDToPath(dirID, path))
-		*ok = false;
+	// The default directory (ID 0, which HSetVol changes), the root of a volume or a directory seen before
+	*ok = hfsBaseDirectory(vRefNum, dirID, path) == noErr;
 	return path;
 }
 
-bool fsSpecIsRootName(ConstStr255Param name)
+// The volume a name under fsRtParID stands for: the volume's name names the volume's root directory
+bool fsSpecIsRootName(ConstStr255Param name, FSVolume* volume)
 {
-	const size_t length = strlen(kBootVolumeName);
-	return name[0] == length && memcmp(name + 1, kBootVolumeName, length) == 0;
+	FSVolume vol;
+	if (!name || name[0] == 0 || !fsVolumeByName(std::string((const char*) name + 1, name[0]), vol))
+		return false;
+	if (volume)
+		*volume = vol;
+	return true;
 }
 
 // The root directory of a volume is described by the volume's name, with fsRtParID as its parent.
-void fillRootFSSpec(FSSpec* spec)
+void fillRootFSSpec(FSSpec* spec, const FSVolume& volume)
 {
-	const size_t length = strlen(kBootVolumeName);
+	const size_t length = std::min<size_t>(volume.name.size(), sizeof(spec->name) - 1);
 
 	memset(spec, 0, sizeof(*spec));
-	spec->vRefNum = kBootVolumeRefNum;
+	spec->vRefNum = volume.vRefNum;
 	spec->parID = fsRtParID;
 	spec->name[0] = (unsigned char) length;
-	memcpy(spec->name + 1, kBootVolumeName, length);
+	memcpy(spec->name + 1, volume.name.data(), length);
 }
 
 // The name of an FSSpec may be a partial path (with colons) relative to parID, and a spec with parID 0 names an item of the default
@@ -2221,8 +2296,11 @@ bool fsSpecPath(const FSSpec* spec, std::string& path)
 	if (spec->parID == fsRtParID)
 	{
 		// The volume's name under fsRtParID names the root directory of the volume
-		path = "/";
-		return fsSpecIsRootName(spec->name);
+		FSVolume vol;
+		if (!fsSpecIsRootName(spec->name, &vol))
+			return false;
+		path = vol.mountPoint;
+		return true;
 	}
 	path = fsSpecDirectory(spec->vRefNum, spec->parID, &ok);
 	if (!ok)
@@ -2242,18 +2320,22 @@ OSErr fsSpecForPath(const std::string& path, FSSpec* spec)
 	uint32_t nodeID, parentID;
 
 	memset(spec, 0, sizeof(*spec));
-	if (path == "/")
+	if (::stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode) && fsPathIsVolumeRoot(path, st))
 	{
-		fillRootFSSpec(spec);
-		return noErr;
+		FSVolume vol;
+		if (fsVolumeForPath(path, vol))
+		{
+			fillRootFSSpec(spec, vol);
+			return noErr;
+		}
 	}
 	if (leaf.empty() || leaf.size() > sizeof(spec->name) - 1)
 		return bdNamErr;
 	if (::stat(parent.c_str(), &st) != 0 || !S_ISDIR(st.st_mode))
 		return dirNFErr;
 	nodeIDsForPath(parent, st, &nodeID, &parentID);
-	spec->vRefNum = kBootVolumeRefNum;
-	spec->parID = parent == "/" ? fsRtDirID : (SInt32) nodeID;
+	spec->vRefNum = fsVolumeRefNumForPath(parent);
+	spec->parID = (SInt32) nodeID;
 	spec->name[0] = (unsigned char) leaf.size();
 	memcpy(spec->name + 1, leaf.data(), leaf.size());
 	return noErr;
@@ -2290,18 +2372,27 @@ OSErr FSMakeFSSpec(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileNa
 		// The parent of the root directory is no directory: the only item it holds, by the volume's
 		// name, is the root directory. Any other name is a volume that does not exist (the same error
 		// PBMakeFSRefSync gives for this ID).
-		if (!fileName || !fsSpecIsRootName(fileName))
+		FSVolume vol;
+		if (!fsSpecIsRootName(fileName, &vol))
 			return nsvErr;
-		fillRootFSSpec(spec);
+		fillRootFSSpec(spec, vol);
 		return noErr;
 	}
-	dir = fsSpecDirectory(vRefNum, dirID, &ok);
-	// QUIRK: a directory ID that names no directory gives fnfErr, not dirNFErr. Not documented. Evidence:
-	// black-box observation on macOS 10.14.4 i386 (tier 2).
-	// Test: tests/src/fsspec_calls.c (the call with directory ID 0x7fffff00)
-	if (!ok)
-		return fnfErr;
-	if (nameLength > 0 && fileName[1] == '/')
+	const bool fullPath = nameLength > 0 && fileName[1] == '/';
+	if (!fullPath)
+	{
+		// a volume reference number that names no volume
+		FSVolume unused;
+		if (vRefNum < 0 && (dirID == 0 || dirID == fsRtDirID) && !fsVolumeByRefNum(vRefNum, unused))
+			return nsvErr;
+		dir = fsSpecDirectory(vRefNum, dirID, &ok);
+		// QUIRK: a directory ID that names no directory gives fnfErr, not dirNFErr. Not documented. Evidence:
+		// black-box observation on macOS 10.14.4 i386 (tier 2).
+		// Test: tests/src/fsspec_calls.c (the call with directory ID 0x7fffff00)
+		if (!ok)
+			return fnfErr;
+	}
+	if (fullPath)
 		path.assign((const char*) fileName + 1, nameLength);	// a full path
 	else
 	{
@@ -2322,11 +2413,15 @@ OSErr FSMakeFSSpec(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileNa
 	std::string parent = (slash == std::string::npos || slash == 0) ? std::string("/") : path.substr(0, slash);
 	std::string leaf = path == "/" ? std::string() : path.substr(slash + 1);
 
-	if (path == "/")
+	if (::stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode) && fsPathIsVolumeRoot(path, st))
 	{
-		// The root directory itself (fsRtDirID with an empty name)
-		fillRootFSSpec(spec);
-		return noErr;
+		// The root directory of a volume itself (fsRtDirID with an empty name)
+		FSVolume vol;
+		if (fsVolumeForPath(path, vol))
+		{
+			fillRootFSSpec(spec, vol);
+			return noErr;
+		}
 	}
 	if (::stat(parent.c_str(), &st) != 0 || !S_ISDIR(st.st_mode))
 		return dirNFErr;
@@ -2336,8 +2431,8 @@ OSErr FSMakeFSSpec(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileNa
 	// Registers the node ID of the directory
 	uint32_t nodeID, parentID;
 	nodeIDsForPath(parent, st, &nodeID, &parentID);
-	spec->vRefNum = kBootVolumeRefNum;
-	spec->parID = parent == "/" ? fsRtDirID : (SInt32) nodeID;
+	spec->vRefNum = fsVolumeRefNumForPath(parent);
+	spec->parID = (SInt32) nodeID;
 	spec->name[0] = (unsigned char) leaf.size();
 	memcpy(spec->name + 1, leaf.data(), leaf.size());
 	return ::lstat(path.c_str(), &st) == 0 ? noErr : fnfErr;
