@@ -16,6 +16,8 @@ typedef void *Q;
 static int fail;
 static dispatch_semaphore_t finished;
 static int notifications;
+static const void *lastObject;
+static char lastName[128];
 
 // CoreServices re-exports Metadata; fall back to the global namespace if the handle misses it.
 static void *sym(void *h, const char *name)
@@ -33,6 +35,8 @@ static void expect(int ok, const char *what)
 static void observer(CFNotificationCenterRef c, void *o, CFNotificationName n, const void *obj, CFDictionaryRef u)
 {
 	notifications++;
+	lastObject = obj;
+	CFStringGetCString(n, lastName, sizeof lastName, kCFStringEncodingUTF8);
 	dispatch_semaphore_signal(finished);
 }
 
@@ -83,24 +87,78 @@ int main(void)
 	setQueue(q, dq);
 	expect(!isComplete(q), "not complete before execute");
 	expect(execute(q, 0), "MDQueryExecute starts the query");
+	// The caller drops its reference at once: delivery must keep the query alive.
+	const void *qptr = q;
+	CFRelease(q);
 	expect(dispatch_semaphore_wait(finished, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0, "finish notification arrives within 5s");
-	expect(isComplete(q), "gathering is complete after the notification");
-	expect(count(q) == 0, "no results");
-	expect(!execute(q, 0), "a query cannot be executed twice");
-	stop(q);
+	expect(lastObject == qptr, "notification object is the query");
+	expect(!strcmp(lastName, "kMDQueryDidFinishNotification"), "notification name is kMDQueryDidFinishNotification");
+	dispatch_release(dq);
+
+	// Asynchronous query without a dispatch queue: delivered by the run loop.
+	int before;
+	Q r = create(NULL, CFSTR("kMDItemFSName == \"r\""), NULL, NULL);
+	before = notifications;
+	expect(execute(r, 0), "run loop query starts");
+	expect(!isComplete(r), "run loop query is not complete before the run loop runs");
+	CFRunLoopRunInMode(kCFRunLoopDefaultMode, 5, true);
+	expect(isComplete(r) && notifications == before + 1 && lastObject == r, "run loop query finished and notified");
+	expect(count(r) == 0, "no results");
+	before = notifications;
+	expect(execute(r, 0), "a second execute returns true (observed on macOS 26.1)");
+	CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.2, false);
+	expect(notifications == before, "a second execute posts nothing");
+
+	// A stopped query cannot be executed.
+	Q st = create(NULL, CFSTR("kMDItemFSName == \"s\""), NULL, NULL);
+	stop(st);
+	before = notifications;
+	expect(!execute(st, 0), "a stopped query cannot be executed");
+	CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.2, false);
+	expect(notifications == before, "a stopped query posts nothing");
 
 	// Synchronous query: finished when MDQueryExecute returns.
 	Q s = create(NULL, CFSTR("kMDItemFSName == \"y\""), NULL, NULL);
-	int before = notifications;
+	before = notifications;
 	expect(execute(s, 1 /* kMDQuerySynchronous */), "synchronous execute succeeds");
 	expect(isComplete(s) && notifications == before + 1, "synchronous query finished and notified");
 
-	checkConst(h, "kMDQueryProgressNotification", "MDQueryProgressNotification");
+	// One entry per item (XPC null for every item without a cache file).
+	void (*getFds)(CFArrayRef, void (^)(CFArrayRef)) = sym(h, "MDItemGetCacheFileDescriptors");
+	if (getFds) {
+		CFStringRef strs[3] = {CFSTR("a"), CFSTR("b"), CFSTR("c")};
+		CFArrayRef items = CFArrayCreate(NULL, (const void **)strs, 3, &kCFTypeArrayCallBacks);
+		__block CFIndex got = -1;
+		dispatch_semaphore_t done = dispatch_semaphore_create(0);
+		getFds(items, ^(CFArrayRef a) {
+			got = a ? CFArrayGetCount(a) : -2;
+			dispatch_semaphore_signal(done);
+		});
+		expect(dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0, "cache descriptor handler is called");
+		expect(got == 3, "one cache descriptor entry per item");
+		getFds(NULL, ^(CFArrayRef a) {
+			got = a ? CFArrayGetCount(a) : -2;
+			dispatch_semaphore_signal(done);
+		});
+		dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
+		expect(got == 0, "NULL items gives an empty array");
+	}
+
+	checkConst(h, "kMDQueryProgressNotification", "kMDQueryProgressNotification");
 	checkConst(h, "kMDQueryScopeHome", "kMDQueryScopeHome");
 	checkConst(h, "kMDQueryScopeComputer", "kMDQueryScopeComputer");
 	checkConst(h, "kMDQueryScopeNetwork", "kMDQueryScopeNetwork");
 	checkConst(h, "kMDQueryScopeAllIndexed", "kMDQueryScopeAllIndexed");
 	checkConst(h, "kMDQueryScopeComputerIndexed", "kMDQueryScopeComputerIndexed");
+	checkConst(h, "kMDQueryDidUpdateNotification", "kMDQueryDidUpdateNotification");
+	checkConst(h, "kMDIndexingNotificationCurrentlyIndexing", "CurrentlyIndexing");
+	checkConst(h, "kMDServerPortName", "com.apple.metadata.mds.legacy");
+	checkConst(h, "kMDSPreferencesName", "com.apple.SpotlightServer");
+	checkConst(h, "kMDQueryHasUpdateNotification", "kMDQueryHasUpdateNotification");
+	{
+		long long *t = sym(h, "kMDSTimeoutLong");
+		expect(t && *t == 10000, "kMDSTimeoutLong == 10000 (integer)");
+	}
 	checkConst(h, "kMDQueryResultContentRelevance", "kMDQueryResultContentRelevance");
 	checkConst(h, "kMDItemXMPCredit", "kMDItemXMPCredit");
 	checkConst(h, "kMDItemXMPDigitalSourceType", "kMDItemXMPDigitalSourceType");
