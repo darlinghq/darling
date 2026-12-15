@@ -27,7 +27,7 @@ extern "C" {
 
 // Accessors of the low-memory globals of Classic that CarbonCore keeps as ordinary variables. The first value of each is
 // the one of a Mac OS 9 system at start (inference, no public source): the application font is 1, the system font is
-// family 0 at 12 points, the boot volume is -1 (the volume of the system).
+// family 0, the boot volume is -1 (the volume of the system).
 SInt16 LMGetApFontID(void);
 void LMSetApFontID(SInt16 value);
 // The same value; the NoInit variants of the private interface read it without setting up the Script Manager first

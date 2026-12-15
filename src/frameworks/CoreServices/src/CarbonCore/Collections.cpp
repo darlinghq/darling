@@ -20,6 +20,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <CarbonCore/Collections.h>
 #include <CarbonCore/MacErrors.h>
 #include <string.h>
+// the library exports the calls only: the templates and the record type stay private
+#pragma GCC visibility push(hidden)
 #include <algorithm>
 #include <memory>
 #include <mutex>
@@ -114,6 +116,8 @@ OSErr writeData(Item& item, SInt32 itemSize, const void* itemData)
 	return noErr;
 }
 }
+
+#pragma GCC visibility pop
 
 #define WITH(c) if (!(c)) return paramErr; std::lock_guard<std::mutex> guard((c)->lock)
 

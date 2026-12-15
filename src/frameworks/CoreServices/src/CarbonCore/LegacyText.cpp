@@ -28,8 +28,12 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <CoreFoundation/CoreFoundation.h>
 #include <unicode/ubrk.h>
 #include <math.h>
+#include <time.h>
+// the library exports the calls only: the templates stay private
+#pragma GCC visibility push(hidden)
 #include <mutex>
 #include <string>
+#pragma GCC visibility pop
 
 // The scripts and the encodings are the same numbers up to the last Mac script (the base encodings 0 to 32 are the
 // Script Manager's script codes). Inference (TextCommon.h documents the base encodings only).
@@ -52,15 +56,20 @@ OSErr SetScriptManagerVariable(short selector, long param)
 OSStatus GetScriptInfoFromTextEncoding(TextEncoding iEncoding, ScriptCode* oTextScriptID, LangCode* oTextLanguageID)
 {
 	TextEncodingBase base = GetTextEncodingBase(iEncoding);
-	if (!oTextScriptID || !oTextLanguageID || base > kLastMacScriptBase)
+	if (!oTextScriptID || base > kLastMacScriptBase)
 		return paramErr;
 	*oTextScriptID = (ScriptCode) base;
-	*oTextLanguageID = (LangCode) -1;	// kTextLanguageDontCare
+	// the language is not derived from the encoding (inference): kTextLanguageDontCare
+	if (oTextLanguageID)
+		*oTextLanguageID = (LangCode) -128;
 	return noErr;
 }
 
 OSStatus GetTextEncodingFromScriptInfo(ScriptCode iTextScriptID, LangCode iTextLanguageID, RegionCode iTextRegionID, TextEncoding* oEncoding)
 {
+	// smSystemScript (-1) and kTextScriptDontCare (-128) stand for the Roman script, the only one Darling has
+	if (iTextScriptID == -1 || iTextScriptID == -128)
+		iTextScriptID = 0;
 	if (!oEncoding || iTextScriptID < 0 || iTextScriptID > (ScriptCode) kLastMacScriptBase)
 		return paramErr;
 	*oEncoding = CreateTextEncoding((TextEncodingBase) iTextScriptID, 0, 0);
@@ -183,7 +192,12 @@ bool isResetKey(CFStringRef text)
 
 double eventTime(double given)
 {
-	return given != 0 ? given : CFAbsoluteTimeGetCurrent();
+	// GetCurrentEventTime: seconds since boot
+	if (given != 0)
+		return given;
+	struct timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return now.tv_sec + now.tv_nsec / 1e9;
 }
 
 bool wouldReset(OpaqueUCTypeSelectRef* ref, CFStringRef text, double time)

@@ -50,7 +50,7 @@ int main(void)
 
 	// Unicode type select
 	UCTypeSelectRef select = NULL;
-	CHECK(UCTypeSelectCreateSelector(NULL, 0, (kUCCollateComposeInsensitiveMask | kUCCollateWidthInsensitiveMask), &select) == noErr && select != NULL);
+	CHECK(UCTypeSelectCreateSelector(0, 0, (kUCCollateComposeInsensitiveMask | kUCCollateWidthInsensitiveMask), &select) == noErr && select != NULL);
 	UInt32 closest = 99;
 	CHECK(UCTypeSelectFindItem(select, 5, NULL, NULL, itemString, &closest) == kUCTSNoKeysAddedToObjectErr);
 	Boolean update = false;
@@ -69,7 +69,7 @@ int main(void)
 
 	// Text breaks
 	TextBreakLocatorRef locator = NULL;
-	CHECK(UCCreateTextBreakLocator(NULL, 0, kUCTextBreakWordMask | kUCTextBreakParagraphMask, &locator) == noErr);
+	CHECK(UCCreateTextBreakLocator(0, 0, kUCTextBreakWordMask | kUCTextBreakParagraphMask, &locator) == noErr);
 	UniChar text[] = { 'h', 'e', 'l', 'l', 'o', ' ', 'w', 'o', 'r', 'l', 'd', '\n', 'x' };
 	UniCharArrayOffset offset = 99;
 	CHECK(UCFindTextBreak(locator, kUCTextBreakWordMask, kUCTextBreakIterateMask, text, 13, 0, &offset) == noErr && offset == 5);

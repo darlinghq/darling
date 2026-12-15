@@ -306,10 +306,8 @@ OSErr GetComponentResource(Component aComponent, OSType resType, SInt16 resID, H
 	{
 		// a copy, so that closing the file does not take the data away from the caller
 		Handle copy = res;
-		HandToHand(&copy);
-		*theResource = copy;
-		if (!copy)
-			err = MemError();
+		err = HandToHand(&copy);
+		*theResource = err == noErr ? copy : nullptr;
 		ReleaseResource(res);
 	}
 	else if (err == noErr)
