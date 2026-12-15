@@ -74,7 +74,7 @@ static int failures;
 @implementation PlainDelegate
 @end
 
-static NSArray *fragmentClasses(NSTextLayoutManager *lm) {
+static NSArray *layoutClasses(NSTextLayoutManager *lm) {
     NSMutableArray *classes = [NSMutableArray array];
     [lm ensureLayoutForRange: [lm documentRange]];
     [lm enumerateTextLayoutFragmentsFromLocation: [[lm documentRange] location]
@@ -84,6 +84,22 @@ static NSArray *fragmentClasses(NSTextLayoutManager *lm) {
         return YES;
     }];
     return classes;
+}
+
+// Reading the weak delegate (and a layout, which reads it) leaves an autorelease pending, as objc_loadWeak does, so each runs in
+// a pool of its own: counting retains or deallocating the delegate afterwards would otherwise see it.
+static NSArray *fragmentClasses(NSTextLayoutManager *lm) {
+    NSArray *classes = nil;
+    @autoreleasepool {
+        classes = [layoutClasses(lm) retain];
+    }
+    return [classes autorelease];
+}
+
+static BOOL delegateIs(NSTextLayoutManager *lm, id expected) {
+    @autoreleasepool {
+        return [lm delegate] == expected;
+    }
 }
 
 static NSTextLayoutManager *newManager(NSTextContentStorage **csOut) {
@@ -106,14 +122,16 @@ int main(void) {
         NSTextLayoutManager *lm = newManager(&cs);
         NSArray *expected = [NSArray arrayWithObjects: @"NSTextLayoutFragment", @"NSTextLayoutFragment", @"NSTextLayoutFragment", nil];
 
-        CHECK([lm delegate] == nil, "no delegate before any set");
+        CHECK(delegateIs(lm, nil), "no delegate before any set");
         CHECK([fragmentClasses(lm) isEqual: expected], "no delegate: default fragments");
 
         FragmentDelegate *delegate = [[FragmentDelegate alloc] init];
         NSUInteger retains = [delegate retainCount];
         [lm setDelegate: delegate];
-        CHECK([lm delegate] == delegate, "delegate round trip");
+        CHECK(delegateIs(lm, delegate), "delegate round trip");
         CHECK([delegate retainCount] == retains, "the delegate is not retained");
+        if ([delegate retainCount] != retains)
+            printf("  retainCount %lu, was %lu\n", (unsigned long) [delegate retainCount], (unsigned long) retains);
 
         // The fragments made before the delegate was set are kept until the layout is invalidated.
         [lm invalidateLayoutForRange: [lm documentRange]];
@@ -134,10 +152,13 @@ int main(void) {
         delegate->badRange = YES;
         [lm invalidateLayoutForRange: [lm documentRange]];
         BOOL raised = NO;
-        @try {
-            fragmentClasses(lm);
-        } @catch (NSException *e) {
-            raised = [[e name] isEqualToString: NSInternalInconsistencyException];
+        // The pool of its own pops whatever the raise left pending.
+        @autoreleasepool {
+            @try {
+                fragmentClasses(lm);
+            } @catch (NSException *e) {
+                raised = [[e name] isEqualToString: NSInternalInconsistencyException];
+            }
         }
         CHECK(raised, "a delegate fragment with a bad range raises NSInternalInconsistencyException (Darling's choice)");
         delegate->badRange = NO;
@@ -153,11 +174,11 @@ int main(void) {
         // Weak: once the delegate is deallocated the layout manager's delegate is nil and layout goes on with defaults.
         [lm setDelegate: delegate];
         [delegate release];
-        CHECK([lm delegate] == nil, "a deallocated delegate reads back as nil");
+        CHECK(delegateIs(lm, nil), "a deallocated delegate reads back as nil");
         [lm invalidateLayoutForRange: [lm documentRange]];
         CHECK([fragmentClasses(lm) isEqual: expected], "layout after the delegate went away: default fragments");
         [lm setDelegate: nil];
-        CHECK([lm delegate] == nil, "nil after setting nil");
+        CHECK(delegateIs(lm, nil), "nil after setting nil");
 
         [lm release];
         [cs release];
