@@ -148,15 +148,23 @@ static uint32_t init_result;
 static int corrupt_vectors;   /* a routine overwrites the vector it was called through, as a program may */
 static struct classic_cfm *the_cfm;
 static uint32_t term_probe_id;   /* when set, a term routine's call also calls the API at a frame of its own: all of it must be refused */
-static int init_probe;           /* the same for an initialization routine */
+static int init_probe;           /* an initialization routine calls the API at a frame of its own: all of it must be served */
 static int term_probe_result, probe_refused[3];
 static unsigned probe_runs;
+/* what the initialization routine's calls gave: the OSErr of each, 0x10000 for one that was not served */
+static struct { int self, find, count, ind, close, load; uint32_t id, id_after_close, address, symbols; } init_saw;
 
 #define PROBE_SP 0x19000u
 #define PROBE_NAME 0x19100u
+#define PROBE_LIB 0x19140u
+#define PROBE_CID 0x19180u
+#define PROBE_ADDR 0x19184u
+#define PROBE_COUNT 0x19188u
+#define PROBE_IND 0x19200u
 
-/* a call of the API from inside a routine of a fragment, at a frame of its own: whether it was refused (the run would end) */
-static int nested_refused(unsigned selector, const uint32_t *a, unsigned n)
+/* a call of the API from inside a routine of a fragment, at a frame of its own: its OSErr, 0x10000 when it was refused as not reentrant (the
+   run would end) and 0x20000 when it was not served for another reason */
+static int nested_call(unsigned selector, const uint32_t *a, unsigned n)
 {
 	uint32_t pop;
 	char why[200];
@@ -166,7 +174,39 @@ static int nested_refused(unsigned selector, const uint32_t *a, unsigned n)
 	classic_put16(mem + PROBE_SP + 4, (uint16_t)selector);
 	for (i = 0; i < n; i++)
 		classic_put32(mem + PROBE_SP + 6 + 4 * (n - 1 - i), a[i]);
-	return !classic_cfm_serve(the_cfm, &env, PROBE_SP, &pop, why, sizeof why) && strstr(why, "not reentrant") != NULL;
+	if (!classic_cfm_serve(the_cfm, &env, PROBE_SP, &pop, why, sizeof why))
+		return strstr(why, "not reentrant") != NULL ? 0x10000 : 0x20000;
+	return (int16_t)classic_get16(mem + PROBE_SP + 6 + 4 * n);
+}
+
+static int nested_refused(unsigned selector, const uint32_t *a, unsigned n)
+{
+	return nested_call(selector, a, n) == 0x10000;
+}
+
+/* what an initialization routine may do (GUESS C99): find its own connection by the name the load gave it, look its symbols up, fail to end the
+   load's own use (LaunchCFMApp GUESS G7) and load something else, here junk that is refused as a container */
+static void init_calls_api(void)
+{
+	const uint32_t self[6] = { PROBE_LIB, M68K, CFM_LOAD_FIND, PROBE_CID, 0, 0 };
+	const uint32_t load[7] = { 0x19300u, 64, 0, CFM_LOAD_REFERENCE, 0, 0, 0 };
+	uint32_t find[4] = { 0, PROBE_NAME, PROBE_ADDR, 0 }, count[2] = { 0, PROBE_COUNT }, ind[5] = { 0, 0, PROBE_IND, 0, 0 };
+	const uint32_t close_[1] = { PROBE_CID };
+
+	memset(&init_saw, 0, sizeof init_saw);
+	memset(mem + PROBE_CID, 0, 12);
+	mem[PROBE_LIB] = 8;
+	memcpy(mem + PROBE_LIB + 1, "ProbeLib", 8);
+	init_saw.self = nested_call(1, self, 6);
+	init_saw.id = find[0] = count[0] = ind[0] = classic_get32(mem + PROBE_CID);
+	init_saw.find = nested_call(5, find, 4);
+	init_saw.count = nested_call(6, count, 2);
+	init_saw.ind = nested_call(7, ind, 5);
+	init_saw.close = nested_call(4, close_, 1);
+	init_saw.load = nested_call(3, load, 7);
+	init_saw.id_after_close = classic_get32(mem + PROBE_CID);
+	init_saw.address = classic_get32(mem + PROBE_ADDR);
+	init_saw.symbols = classic_get32(mem + PROBE_COUNT);
 }
 
 static uint32_t host_call(void *ctx, uint32_t tvect, uint32_t arg)
@@ -182,7 +222,13 @@ static uint32_t host_call(void *ctx, uint32_t tvect, uint32_t arg)
 		write_guest32(tvect, 0x20);        /* the vector now names code that is in no section ... */
 		write_guest32(tvect + 4, 0x30);    /* ... and another A5 */
 	}
-	if ((arg == 0 && term_probe_id != 0) || (arg != 0 && init_probe)) {
+	if (arg != 0 && init_probe) {
+		mem[PROBE_NAME] = 4;
+		memcpy(mem + PROBE_NAME + 1, "sub3", 4);
+		init_calls_api();
+		probe_runs++;
+	}
+	if (arg == 0 && term_probe_id != 0) {
 		const uint32_t get_shared_args[6] = { NAME_AT, M68K, CFM_LOAD_REFERENCE, CID_AT, 0, 0 };
 		const uint32_t find_args[4] = { term_probe_id, PROBE_NAME, 0, 0 };
 		const uint32_t get_mem_args[7] = { 0x12000u, 64, 0, CFM_LOAD_REFERENCE, 0, 0, 0 };
@@ -608,23 +654,40 @@ static void check_symbol_lists(struct classic_cfm *c, uint32_t table_id)
 	CHECK("and its ID lists nothing", count_symbols(c, id, COUNT_AT) == CFM_FRAG_CONNECTION);
 }
 
-/* the guard (GUESS C99): an initialization routine that calls the API is refused */
+/* the guard (GUESS C99): an initialization routine's own calls of the API are served, on its thread */
 static void check_guard(struct classic_cfm *c)
 {
 	uint8_t file[FX68_MAX];
 	size_t len = fx68_build(file, sizeof file, FX68_APP);
-	struct cfm_connection *conn = NULL;
-	uint32_t main_at;
+	const size_t ids = c->count, connections = c->fragments.count;
 
-	CHECK("not busy outside a routine", !cfm_fragments_busy(&c->fragments));
+	CHECK("not busy outside a routine, and no init of the caller's runs", !cfm_fragments_busy(&c->fragments)
+		&& !cfm_fragments_own_init(&c->fragments));
+	memcpy(mem + CONT_AT, file, len);
+	put_pstring(MNAME_AT, "ProbeLib");
 	init_probe = 1;
 	probe_runs = 0;
-	term_probe_result = 0;
-	CHECK("a library whose init calls GetSharedLibrary, FindSymbol and GetMemFragment still loads: every call was refused", cfm_get_mem_fragment(
-		&c->fragments, file, (uint32_t)len, "ProbeLib", CFM_LOAD_REFERENCE, &conn, &main_at) == CFM_FRAG_OK && probe_runs == 1
-		&& probe_refused[0] && probe_refused[1] && probe_refused[2]);
+	CHECK("a library whose init calls the API loads", get_mem(c, CONT_AT, (uint32_t)len, MNAME_AT, CFM_LOAD_REFERENCE, MCID_AT, MMAIN_AT, 0) == 0
+		&& probe_runs == 1);
+	CHECK("its init found its own connection by name with kFindCFrag: the ID the load then gives", init_saw.self == 0 && init_saw.id != 0
+		&& init_saw.id == classic_get32(mem + MCID_AT));
+	CHECK("and a symbol of its own, the count of them and the first by index", init_saw.find == 0 && init_saw.address != 0
+		&& init_saw.count == 0 && init_saw.symbols == FX68_COUNT + 1 && init_saw.ind == 0);
+	CHECK("it could not end the load's own use: fragConnectionIDNotFound, the ID not zeroed", init_saw.close == CFM_FRAG_CONNECTION
+		&& init_saw.id_after_close == init_saw.id);
+	CHECK("its GetMemFragment of junk was served too: a format error", init_saw.load == CFM_FRAG_FORMAT);
 	init_probe = 0;
-	CHECK("and the guard is down again", !cfm_fragments_busy(&c->fragments) && cfm_close_connection(&c->fragments, conn) == CFM_FRAG_OK);
+	CHECK("and the guard is down again", !cfm_fragments_busy(&c->fragments) && close_conn(c, MCID_AT) == 0 && c->count == ids);
+
+	/* the routine asked for an ID of its connection and then failed: the connection is gone, and so is the ID */
+	init_probe = 1;
+	init_result = 1;
+	CHECK("an init that took an ID of itself and fails: the load gives its error", get_mem(c, CONT_AT, (uint32_t)len, MNAME_AT, CFM_LOAD_REFERENCE,
+		MCID_AT, MMAIN_AT, 0) == 1 && probe_runs == 2 && init_saw.self == 0 && init_saw.id != 0);
+	CHECK("and its ID stands for nothing any more", classic_cfm_connection(c, init_saw.id) == NULL && c->count == ids
+		&& c->fragments.count == connections);
+	init_probe = 0;
+	init_result = 0;
 	CHECK("the API works again", get_shared(c, NAME_AT, M68K, CFM_LOAD_REFERENCE, CID_AT, 0, 0) == 0);
 }
 

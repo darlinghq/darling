@@ -34,6 +34,16 @@ int cfm_fragments_busy(const struct cfm_fragments *f)
 	return atomic_load((atomic_int *)&f->in_routine) > 0;
 }
 
+int cfm_fragments_own_init(struct cfm_fragments *f)
+{
+	int own;
+
+	pthread_mutex_lock(&f->lock);
+	own = f->init_depth != 0 && pthread_equal(f->init_thread, pthread_self()) && (unsigned)atomic_load(&f->in_routine) == f->init_depth;
+	pthread_mutex_unlock(&f->lock);
+	return own;
+}
+
 void cfm_fragments_destroy(struct cfm_fragments *f)
 {
 	size_t i, j;

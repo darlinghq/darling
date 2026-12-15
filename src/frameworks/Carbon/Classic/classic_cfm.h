@@ -61,9 +61,10 @@ unsigned classic_cfm_nargs(unsigned selector);
 /* The connection a ConnectionID stands for, NULL for 0 and for one that was never given */
 struct cfm_connection *classic_cfm_connection(const struct classic_cfm *c, uint32_t id);
 
-/* Refused (with a message) while a fragment's initialization or termination routine runs, on any thread: another thread's call
-   would wait for the end of init, whose thread may be waiting for the engine lock (GUESS C99). The core serves a call of the routine's own
-   thread (cfm_fragments.h); the flag here does not tell the threads apart.
+/* Refused (with a message) while a fragment's initialization or termination routine runs, but for the call an initialization routine
+   makes itself, on its own thread, which is served (cfm_fragments_own_init): another thread's call would wait in the core for the end of
+   init with the engine lock held, and init's thread needs that lock to go on (GUESS C99). A termination routine's call is refused on
+   every thread.
    Serves the call whose return address is at the guest address sp. Returns 1 when it did: the result is in the frame's slot and
    *pop is the bytes above the return address that the trap removes (the selector and the parameters). Returns 0 and writes a
    sentence to why (at most cap bytes) for a selector that is not served, with nothing changed: the run ends with it. */

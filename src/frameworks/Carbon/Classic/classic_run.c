@@ -1468,7 +1468,8 @@ static struct classic_cfm *cfm_of(struct run *r)
 
 /* _CodeFragmentDispatch (0xAA5A), entered by the trap's RTS with the return address on top of the stack (classic_cfm.h: the frame). A call that is
    not served ends the run with the sentence classic_cfm gives. It runs on the engine thread with the engine lock held: the table's init and term
-   routines run nested in this call, and a call the API gets from inside one is refused there (GUESS C99). */
+   routines run nested in this call; a call the API gets from inside an init is served, one from a term or from another thread meanwhile is
+   refused there (GUESS C99). */
 static int serve_cfm(struct run *r, struct tstate *t)
 {
 	struct classic_regs *regs = (struct classic_regs *)t->regs;
