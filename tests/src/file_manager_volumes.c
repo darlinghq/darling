@@ -162,6 +162,24 @@ static void testVolume(const char* volumeName, int classic)
 	CHECK(parms.vMExtendedAttributes == 0x128c243f);
 
 #ifndef __LP64__
+	// file_manager_quirk_volume_size_below_2gb: whatever the size of the volume, the blocks and the free blocks times the block size
+	// are below 2^31 (a larger volume is reported as just under 2 GB), and the free blocks are not more than the blocks
+	for (short i = 1; i < 64; i++)
+	{
+		HParamBlockRec pb;
+		Str255 pn;
+		memset(&pb, 0, sizeof(pb));
+		pb.volumeParam.ioNamePtr = pn;
+		pb.volumeParam.ioVolIndex = i;
+		if (PBHGetVInfoSync(&pb) != noErr)
+			break;
+		if (pb.volumeParam.ioVNmAlBlks == 0)
+			continue;
+		CHECK((uint64_t) pb.volumeParam.ioVNmAlBlks * pb.volumeParam.ioVAlBlkSiz <= 0x7FFFFFFFull);
+		CHECK((uint64_t) pb.volumeParam.ioVFrBlk * pb.volumeParam.ioVAlBlkSiz <= 0x7FFFFFFFull);
+		CHECK(pb.volumeParam.ioVFrBlk <= pb.volumeParam.ioVNmAlBlks);
+	}
+
 	// volume information by index and by number
 	for (short i = 1; i < 64; i++)
 	{
