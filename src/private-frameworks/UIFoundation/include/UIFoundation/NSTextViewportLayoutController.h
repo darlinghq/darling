@@ -45,6 +45,7 @@
     NSTextRange *_viewportRange;
     CGFloat _verticalOffset;
     CGFloat _offsetBase; // the delegate's viewport top when the offset was set
+    void (^_renderingSurfaceUpdater)(void);
 }
 
 - (instancetype) initWithTextLayoutManager: (NSTextLayoutManager *) textLayoutManager;
@@ -56,6 +57,9 @@
 @property(readonly) CGRect viewportBounds;
 // The text of the fragments the last layoutViewport reported; nil before any.
 @property(readonly, retain) NSTextRange *viewportRange;
+
+// The block macOS calls from -layoutViewport (black-box probe P38). Darling only keeps it, a copy as with any block property.
+@property(copy) void (^renderingSurfaceUpdater)(void);
 
 // Reports the fragments that intersect the viewport: willLayout, the configure call for each fragment, didLayout.
 - (void) layoutViewport;
