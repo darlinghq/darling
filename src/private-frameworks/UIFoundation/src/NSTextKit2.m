@@ -30,6 +30,7 @@
 #import <AppKit/NSTextLayoutManager.h>
 #import <AppKit/NSTextRange.h>
 #import <AppKit/NSTextStorage.h>
+#import "NSLayoutManager-Private.h"
 #import "NSTextKit2-Private.h"
 #import <objc/runtime.h>
 
@@ -400,6 +401,11 @@ _NSTextLayoutManagerLayout *_NSTextLayoutManagerLayoutOf(NSTextLayoutManager *ma
     _textStorage = textStorage;
     for (NSTextLayoutManager *manager in _textLayoutManagers)
         [manager _setTextContentManager: self];
+    // A factory view's own manager stays on its old storage (see _adoptLayoutManager:), so its view is left alone.
+    for (NSTextLayoutManager *manager in [self textLayoutManagers]) {
+        if (!TLM_LAYOUT(manager)->_adoptedLayoutManager)
+            [[manager _textKit1LayoutManager] _updateTextViewsForTextStorage: _textStorage];
+    }
 }
 
 - (NSAttributedString *) attributedString {
@@ -519,6 +525,7 @@ _NSTextLayoutManagerLayout *_NSTextLayoutManagerLayoutOf(NSTextLayoutManager *ma
     [_textContentManager removeTextLayoutManager: self];
     if (!TLM_LAYOUT(self)->_adoptedLayoutManager)
         [[_layoutManager textStorage] removeLayoutManager: _layoutManager];
+    [_textContainer _darlingDetachFromTextLayoutManager: self];
     [_textContainer release];
     [_templateTextContainer release];
     [_layoutManager release];
@@ -590,6 +597,10 @@ _NSTextLayoutManagerLayout *_NSTextLayoutManagerLayoutOf(NSTextLayoutManager *ma
     return _textContainer;
 }
 
+- (NSLayoutManager *) _textKit1LayoutManager {
+    return _layoutManager;
+}
+
 // For a text view that has TextKit 2 objects: this layout manager works for the view's own layout manager and container,
 // which stay attached to the view's text storage; none of them is changed or detached by this object.
 - (void) _adoptLayoutManager: (NSLayoutManager *) layoutManager textContainer: (NSTextContainer *) container {
@@ -625,10 +636,13 @@ _NSTextLayoutManagerLayout *_NSTextLayoutManagerLayoutOf(NSTextLayoutManager *ma
         if (index != NSNotFound)
             [_layoutManager removeTextContainerAtIndex: index];
     }
+    [_textContainer _darlingDetachFromTextLayoutManager: self];
     [_textContainer release];
     _textContainer = container;
-    if (container != nil)
+    if (container != nil) {
         [_layoutManager addTextContainer: container];
+        [container _darlingSetTextLayoutManager: self];
+    }
 }
 
 // The text laid out so far, without laying out more: the union of the layout fragments' lines.

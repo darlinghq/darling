@@ -391,21 +391,27 @@ static BOOL typesetterLaysOutParts(NSTypesetter *typesetter) {
     if ([layoutManagers indexOfObjectIdenticalTo: self] == NSNotFound)
         [layoutManagers addObject: self];
 
-    NSUInteger length = [textStorage length];
     for (NSLayoutManager *layoutManager in layoutManagers) {
         [textStorage addLayoutManager: layoutManager];
         [oldStorage removeLayoutManager: layoutManager];
-        for (NSTextContainer *container in [layoutManager textContainers]) {
-            NSTextView *textView = [container textView];
-            [textView _setTextStorage: textStorage];
-            NSRange selection = [textView selectedRange];
-            if (textView && NSMaxRange(selection) > length)
-                [textView setSelectedRange: NSMakeRange(MIN(selection.location, length), 0)];
-        }
-        [layoutManager invalidateDisplayForCharacterRange: NSMakeRange(0, length)];
-        [layoutManager _sizeTextViews];
+        [layoutManager _updateTextViewsForTextStorage: textStorage];
     }
     [oldStorage release];
+}
+
+- (void) _updateTextViewsForTextStorage: (NSTextStorage *) textStorage {
+    NSUInteger length = [textStorage length];
+    for (NSTextContainer *container in [self textContainers]) {
+        NSTextView *textView = [container textView];
+        [textView _setTextStorage: textStorage];
+        NSRange selection = [textView selectedRange];
+        if (textView && NSMaxRange(selection) > length)
+            [textView setSelectedRange: NSMakeRange(MIN(selection.location, length), 0)];
+    }
+    [self invalidateDisplayForCharacterRange: NSMakeRange(0, length)];
+    // sizeToFit measures the text: with no storage there is none to measure.
+    if (textStorage != nil)
+        [self _sizeTextViews];
 }
 
 - (void) setGlyphGenerator: (NSGlyphGenerator *) generator {
