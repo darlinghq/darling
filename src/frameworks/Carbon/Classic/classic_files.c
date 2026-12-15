@@ -103,12 +103,26 @@ static int16_t finish(uint8_t *pb, int16_t err)
 	return err;
 }
 
+/* QUIRK: the volume reference number -1 names the startup volume, which Darling's File Manager numbers -100 (kBootVolumeRefNum).
+   In the classic System that Darling emulates the startup volume is -1, as in System 7, where volumes were numbered from -1 in the order they were
+   mounted; programs of that period hard-code it and keep it, negated, in SFSaveDisk (an installer starts the Standard File dialog on SFSaveDisk 1 and asks
+   _HGetVInfo about vRefNum -1). macOS 10.14.4's Carbon File Manager answers nsvErr for -1 (black-box observation on mac148, tier 2), so the Carbon
+   layer is left alone and only this classic layer translates the number, for every call that takes a volume reference number (a working directory
+   reference number is not a volume reference number and is handled before). Evidence for the classic numbering: inference (tier 5), approved by the
+   maintainer. Test: tests/m68k-classic/vref1 */
+static int16_t classic_startup_volume_alias(int16_t vref)
+{
+	return vref == -1 && !classic_tb_is_wd_ref(vref) ? -100 : vref;
+}
+
 /* The volume and directory a volume specification stands for, as an old-style call takes them: 0 is the default volume and directory (ID 0 for
    Darling's File Manager), a working directory reference number is its directory, and a volume reference number is the root directory
    of the volume. A working directory number that is not open names no volume. */
 static int16_t resolve(int16_t vref, int16_t *vol, int32_t *dir)
 {
 	int32_t proc;
+
+	vref = classic_startup_volume_alias(vref);
 
 	if (vref == 0) {
 		*vol = 0;
@@ -159,8 +173,14 @@ static int16_t hfs_style(int16_t (*call)(void *), void *block)
 	if (pb == NULL)
 		return PARAM_ERR;
 	vref = (int16_t)classic_get16(pb + PB_IOVREFNUM);
-	if (!classic_tb_is_wd_ref(vref))
-		return call(pb);
+	if (!classic_tb_is_wd_ref(vref)) {
+		if (classic_startup_volume_alias(vref) == vref)
+			return call(pb);
+		classic_put16(pb + PB_IOVREFNUM, (uint16_t)classic_startup_volume_alias(vref));
+		err = call(pb);
+		classic_put16(pb + PB_IOVREFNUM, (uint16_t)vref);
+		return err;
+	}
 	if (!classic_tb_wd_lookup(classic_tb_process(), vref, &vol, &dir, &proc))
 		return finish(pb, NSV_ERR);
 	if (classic_get32(pb + PB_IODIRID) == 0)
@@ -181,8 +201,15 @@ static int16_t volume_style(int16_t (*call)(void *), void *block, int answers_vr
 	if (pb == NULL)
 		return PARAM_ERR;
 	vref = (int16_t)classic_get16(pb + PB_IOVREFNUM);
-	if (!classic_tb_is_wd_ref(vref))
-		return call(pb);
+	if (!classic_tb_is_wd_ref(vref)) {
+		if (classic_startup_volume_alias(vref) == vref)
+			return call(pb);
+		classic_put16(pb + PB_IOVREFNUM, (uint16_t)classic_startup_volume_alias(vref));
+		err = call(pb);
+		if (!answers_vref)
+			classic_put16(pb + PB_IOVREFNUM, (uint16_t)vref);
+		return err;
+	}
 	if (!classic_tb_wd_lookup(classic_tb_process(), vref, &vol, &dir, &proc))
 		return finish(pb, NSV_ERR);
 	classic_put16(pb + PB_IOVREFNUM, (uint16_t)vol);
