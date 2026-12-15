@@ -32,7 +32,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // the library exports the calls only: the templates stay private
 #pragma GCC visibility push(hidden)
 #include <mutex>
-#include <string>
+#include <vector>
 #pragma GCC visibility pop
 
 // The scripts and the encodings are the same numbers up to the last Mac script (the base encodings 0 to 32 are the
@@ -168,16 +168,16 @@ static const double kTypeSelectTimeout = 1.0;
 struct OpaqueUCTypeSelectRef
 {
 	std::mutex lock;
-	std::u16string buffer;
+	std::vector<UniChar> buffer;
 	double lastEventTime = 0;
 };
 
 namespace
 {
-std::u16string utf16(CFStringRef text)
+std::vector<UniChar> utf16(CFStringRef text)
 {
-	std::u16string out(CFStringGetLength(text), 0);
-	CFStringGetCharacters(text, CFRangeMake(0, out.size()), (UniChar*) &out[0]);
+	std::vector<UniChar> out(CFStringGetLength(text));
+	CFStringGetCharacters(text, CFRangeMake(0, out.size()), out.data());
 	return out;
 }
 
@@ -256,7 +256,10 @@ OSStatus UCTypeSelectAddKeyToSelector(UCTypeSelectRef inRef, CFStringRef inText,
 	// a reset key only flushes: the selection stays where it is
 	*updateFlag = !isResetKey(inText);
 	if (*updateFlag)
-		inRef->buffer += utf16(inText);
+	{
+		std::vector<UniChar> add = utf16(inText);
+		inRef->buffer.insert(inRef->buffer.end(), add.begin(), add.end());
+	}
 	inRef->lastEventTime = time;
 	return noErr;
 }
