@@ -77,6 +77,13 @@ static int fake_has_library(void *ctx, const char *name)
 	return f->absent == NULL || strcmp(name, f->absent) != 0;
 }
 
+/* the loader's reason for the last refusal, for the hosts that have one */
+static const char *fake_library_error(void *ctx)
+{
+	(void)ctx;
+	return "no matching architecture in the universal file";
+}
+
 static int fake_lookup(void *ctx, const char *path, const char *name, uint32_t *address)
 {
 	struct fake *f = ctx;
@@ -228,6 +235,14 @@ static void test_find_library(void)
 	CHECK("the message names both", (cfm_miss_message(&g.r.miss, msg, sizeof msg), strcmp(msg,
 		"image \"" LIBSYSTEM "\" of library \"StdCLib\" could not be loaded") == 0));
 
+	rig_init(&g); g.f.fail_path = LIBSYSTEM; g.host.library_error = fake_library_error;
+	find_lib(&g, "StdCLib", 0);
+	CHECK("a host that knows why the image did not load has its reason in the message",
+		(cfm_miss_message(&g.r.miss, msg, sizeof msg), strcmp(msg, "image \"" LIBSYSTEM "\" of library \"StdCLib\" could not be "
+		"loaded: no matching architecture in the universal file") == 0));
+	find_sym(&g, "StdCLib", "nosuch", PEF_SYMBOL_TVECT, 0, &(uint32_t){ 0 });
+	CHECK("and a later miss of another kind does not keep it", g.r.miss.why == NULL);
+
 	rig_init(&g); g.f.fail_path = CARBONCORE;
 	CHECK("one image of several that fails makes the library a miss naming that image", find_lib(&g, "CarbonLib", 0) == 0
 		&& g.r.miss.reason == CFM_MISS_LOAD && streq(g.r.miss.library, "CarbonLib")
@@ -265,7 +280,7 @@ static void test_find_library(void)
 	CHECK("a library the host has nothing of is not found, and none of its images is opened", find_lib(&g, "MathLib", 0) == 0
 		&& g.f.has_calls == 1 && g.f.open_calls == 0);
 	CHECK("and is recorded as absent, by its name", g.r.miss.reason == CFM_MISS_ABSENT && streq(g.r.miss.library, "MathLib")
-		&& g.r.miss.symbol == NULL && g.r.miss.image == NULL);
+		&& g.r.miss.symbol == NULL && g.r.miss.image == NULL && g.r.miss.why == NULL);
 	rig_init(&g); g.host.has_library = fake_has_library; g.f.absent = "MathLib";
 	CHECK("a weak one is not found and is not recorded", find_lib(&g, "MathLib", 1) == 0 && g.r.miss.reason == CFM_MISS_NONE);
 	rig_init(&g); g.host.has_library = fake_has_library; g.f.absent = "MathLib";

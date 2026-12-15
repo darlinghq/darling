@@ -30,7 +30,8 @@ int cfm_miss_message(const struct cfm_miss *m, char *buf, size_t cap)
 	case CFM_MISS_LIBRARY:
 		return snprintf(buf, cap, "library \"%s\" has no Mach-O mapping", m->library);
 	case CFM_MISS_LOAD:
-		return snprintf(buf, cap, "image \"%s\" of library \"%s\" could not be loaded", m->image, m->library);
+		return snprintf(buf, cap, "image \"%s\" of library \"%s\" could not be loaded%s%s", m->image, m->library,
+			m->why != NULL ? ": " : "", m->why != NULL ? m->why : "");
 	case CFM_MISS_SYMBOL:
 		return snprintf(buf, cap, "symbol \"%s\" not found in \"%s\" (class %u)", m->symbol, m->library,
 			m->symbol_class);

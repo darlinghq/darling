@@ -148,7 +148,9 @@ struct OpaqueWindowPtr
 	bool compositing;
 	bool hasBrush;           // the background is a theme brush
 	SInt16 brush;
-	CGRect controlsDirty;    // classic windows: what the controls changed in (window coordinates)
+	enum { kMaxControlsDirty = 32 };
+	CGRect controlsDirty[kMaxControlsDirty];   // classic windows: the areas the controls changed in (window coordinates)
+	int controlsDirtyCount;
 	int stripHeight;         // the menu strip above the content (part of the window system's window), 0 for none
 	CGContextRef backing;    // 64-bit: the window's pixels
 	int backingWidth, backingHeight;
@@ -1454,7 +1456,7 @@ OSStatus CreateNewWindow(WindowClass cls, WindowAttributes attr, const Rect* rec
 	window->updateRegion = NewRgn();
 	window->target = _HICreateEventTarget(GetApplicationEventTarget());
 	window->compositing = (attr & kWindowCompositingAttribute) != 0;
-	window->controlsDirty = CGRectNull;
+	window->controlsDirtyCount = 0;
 	window->kind = 8;   // userKind
 	// QUIRK: the user state of a new window is its content rectangle moved up by the height of the frame above
 	// the content (the title bar), so that the window is where its structure was after a zoom to the user
@@ -3532,8 +3534,23 @@ void _HIWindowInvalidateRect(WindowRef window, CGRect rect)
 		DisposeRgn(region);
 		scheduleUpdate(window);
 	}
-	else
-		window->controlsDirty = CGRectUnion(CGRectIsNull(window->controlsDirty) ? rect : window->controlsDirty, rect);
+	else if (window->visible)
+	{
+		// A window that is not shown has nothing to repaint (ShowWindow draws all of it). For one that is, each control that changed has
+		// its own area: the window is not drawn over in the space between them, where the application drew (the items of a dialog that
+		// are not controls). With more areas than there is room for, the last one grows to take the others.
+		for (int i = 0; i < window->controlsDirtyCount; i++)
+		{
+			if (CGRectContainsRect(window->controlsDirty[i], rect))
+				return;
+		}
+		if (window->controlsDirtyCount == kMaxControlsDirty)
+		{
+			window->controlsDirty[kMaxControlsDirty - 1] = CGRectUnion(window->controlsDirty[kMaxControlsDirty - 1], rect);
+			return;
+		}
+		window->controlsDirty[window->controlsDirtyCount++] = rect;
+	}
 }
 
 static void renderCompositing(WindowRef window)
@@ -3579,29 +3596,35 @@ void _HIWindowRenderNow(WindowRef window)
 		return;
 	}
 #ifndef __LP64__
-	if (CGRectIsNull(window->controlsDirty) || !window->rootControl)
+	if (window->controlsDirtyCount == 0 || !window->rootControl)
 		return;
 
-	CGRect dirty = window->controlsDirty;
+	CGRect areas[kMaxControlsDirty], all = CGRectNull;
+	int count = window->controlsDirtyCount;
 	CGContextRef context = _HIWindowBeginDrawing(window);
 
-	window->controlsDirty = CGRectNull;
+	memcpy(areas, window->controlsDirty, count * sizeof(CGRect));
+	window->controlsDirtyCount = 0;
 	if (!context)
 		return;
 	// The controls erase what they draw over with the window's background
 	CGColorRef color = _HIWindowCopyBackgroundColor(window);
 
-	CGContextSaveGState(context);
-	CGContextClipToRect(context, dirty);
-	if (color)
-		CGContextSetFillColorWithColor(context, color);
-	else
-		CGContextSetRGBFillColor(context, 1, 1, 1, 1);
-	CGContextFillRect(context, dirty);
-	CGContextRestoreGState(context);
+	for (int i = 0; i < count; i++)
+	{
+		CGContextSaveGState(context);
+		CGContextClipToRect(context, areas[i]);
+		if (color)
+			CGContextSetFillColorWithColor(context, color);
+		else
+			CGContextSetRGBFillColor(context, 1, 1, 1, 1);
+		CGContextFillRect(context, areas[i]);
+		CGContextRestoreGState(context);
+		_HIControlsDrawWindow(window, context, areas[i]);
+		all = CGRectUnion(all, areas[i]);
+	}
 	CGColorRelease(color);
-	_HIControlsDrawWindow(window, context, dirty);
-	_HIWindowEndDrawing(window, context, dirty);
+	_HIWindowEndDrawing(window, context, all);
 #endif
 }
 
@@ -5614,6 +5637,26 @@ RgnHandle GetGrayRgn(void)
 	}
 	DisposeRgn(one);
 	return gray;
+}
+
+// The GrayRgn low-memory global (Carbon's LowMem.h spelling): the region of the desktop, which GetGrayRgn() answers
+RgnHandle LMGetGrayRgn(void)
+{
+	return GetGrayRgn();
+}
+
+// The GhostWindow low-memory global: the window that the Window Manager hides and brings back as the front window, with no effect of its own
+// here (a window is hidden by HideWindow); a program that stores one reads it back
+static WindowRef g_ghostWindow;
+
+WindowRef LMGetGhostWindow(void)
+{
+	return g_ghostWindow;
+}
+
+void LMSetGhostWindow(WindowRef value)
+{
+	g_ghostWindow = value;
 }
 
 long PinRect(const Rect* theRect, Point thePt)

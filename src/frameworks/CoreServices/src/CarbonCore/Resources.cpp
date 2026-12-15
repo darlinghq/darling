@@ -453,8 +453,13 @@ OSErr ResError(void)
 	return g_lastError;
 }
 
-// The ResErr low-memory global as a setter (Carbon's LowMem.h spelling, as LMSetMemErr is for MemErr): what ResError reports
+// The ResErr low-memory global as a getter and a setter (Carbon's LowMem.h spelling, as LMSetMemErr is for MemErr): what ResError reports
 // next, for code that stores the global itself.
+SInt16 LMGetResErr(void)
+{
+	return g_lastError;
+}
+
 void LMSetResErr(SInt16 value)
 {
 	g_lastError = value;

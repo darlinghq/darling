@@ -493,6 +493,7 @@ GDHandle GetDeviceList(void);
 GDHandle GetNextDevice(GDHandle curDevice);
 GDHandle GetMaxDevice(const Rect *globalRect);
 GDHandle GetGDevice(void);
+GDHandle LMGetTheGDevice(void);
 void SetGDevice(GDHandle gd);
 GDHandle GetGWorldDevice(GWorldPtr offscreenGWorld);
 Boolean TestDeviceAttribute(GDHandle gdh, short attribute);

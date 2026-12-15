@@ -164,6 +164,17 @@ class Glue:
         if "procif" in h and not procif:
             raise GlueError("%s: procif= names no argument" % name)
         used_procif = set()
+        # procout=<arg>:<type argument>:<UPP>: <arg> points at the handle a function stores (GetDialogItem's item); when the item type that the
+        # function stored through the pointer <type argument> says userItem it is the thunk of a 68k routine and the 68k side gets the routine
+        procout = {}
+        for spec in filter(None, h.get("procout", "").split(",")):
+            parts = spec.split(":")
+            if len(parts) != 3 or parts[2] not in ty.ptrs:
+                raise GlueError("%s: procout=%s is not <argument>:<type argument>:<procedure pointer type>" % (name, spec))
+            procout[parts[0]] = parts[1:]
+        if "procout" in h and not procout:
+            raise GlueError("%s: procout= names no argument" % name)
+        used_procout = set()
         argvar = {a[0]: "arg%d" % i for i, a in enumerate(t["args"])}
         procrec = {}  # argument -> (record field, offset, procedure pointer type) of procrec=<argument>:<field>
         for item in (x for x in h.get("procrec", "").split(",") if x):
@@ -298,6 +309,15 @@ class Glue:
                     body.append("void *%s = (%s & 0x7F) == 0 ? cb_bind_%s(e, %s) : cg_ptr(e, %s);" % (v, argvar[tname], upp, value, value))
                 else:
                     body.append("void *%s = cg_ptr(e, %s);" % (v, value))
+                if aname in procout:  # the handle of a userItem is the thunk of the routine the application gave: back to the routine
+                    tname, upp = procout[aname]
+                    if tname not in argvar or list(argvar).index(tname) >= i:
+                        raise GlueError("%s: procout=%s needs the earlier pointer argument %s" % (name, aname, tname))
+                    self.callback(name, upp)
+                    self.unbind.add(upp)
+                    used_procout.add(aname)
+                    post.append("if (%s && cg_ptr(e, %s) && (classic_get16(cg_ptr(e, %s)) & 0x7F) == 0)\n\t\tclassic_put32(%s, cb_unbind_%s(e, (void *)(uintptr_t)classic_get32(%s)));"
+                                % (v, argvar[tname], argvar[tname], v, upp, v))
                 rec, fields = self.ptr_fields(name, typ, names, used, opaque)
                 if fields:  # the pointer fields of the record it points at: translated in place for the call
                     body.append("static const uint8_t %s_off[] = {%s}; /* %s */" % (
@@ -312,6 +332,8 @@ class Glue:
         if opaque is not None and len(opaque) > 1 and len(opaque) != len(nones):
             raise GlueError("%s: ptrs=none is ambiguous, %d arguments point at records with data pointers (%s): name the fields"
                             % (name, len(opaque), ", ".join(opaque)))
+        if set(procout) - used_procout:
+            raise GlueError("%s: procout= names %s, which is not a pointer argument" % (name, ", ".join(sorted(set(procout) - used_procout))))
         if set(procif) - used_procif:
             raise GlueError("%s: procif= names %s, which is not a pointer argument" % (name, ", ".join(sorted(set(procif) - used_procif))))
         if set(procrec) - used_recs:

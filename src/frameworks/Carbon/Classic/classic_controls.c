@@ -11,6 +11,8 @@
    68k code with the control as a ControlHandle. */
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include "classic_be.h"
 #include "classic_controls.h"
@@ -26,6 +28,7 @@ CLASSIC_LATE(void *, GetResource, (uint32_t type, int16_t id), (type, id))
 CLASSIC_LATE_VOID(HLock, (void *h), (h))
 CLASSIC_LATE_VOID(HNoPurge, (void *h), (h))
 CLASSIC_LATE_VOID(_HISetClassicControlDefinitions, (void *loader), (loader))
+CLASSIC_LATE_VOID(_HISetClassicResourceLoader, (void *loader), (loader))
 /* the public registration of a control definition function (HIToolbox Controls.h): kControlDefProcPtr is 0 */
 CLASSIC_LATE(int32_t, RegisterControlDefinition, (int16_t id, const void *spec, void *conversion), (id, spec, conversion))
 
@@ -81,26 +84,29 @@ static void *const cdef_thunks[CDEF_POOL] = { (void *)cdef_thunk_0, (void *)cdef
 static uint8_t cdef_load(int16_t id)
 {
 	void *h;
-	uint32_t code;
+	uint32_t code, checked_handle;
 	unsigned i;
 
 	if (!cdef_env)
 		return 0;
-	/* the code stays where it is while controls use it (a locked block is neither moved nor purged). With 24-bit addressing it is the
-	   copy in the application zone that the 68k code can reach (classic_reshandle.h). */
-	if (cdef_env->addr_mask) {
-		if ((h = classic24_GetResource((int32_t)CDEF_TYPE, id)) == NULL)
-			return 0;
-		classic24_HLock(h);
-	} else {
-		if ((h = GetResource(CDEF_TYPE, id)) == NULL)
-			return 0;
-		HNoPurge(h);
-		HLock(h);
+	/* a program that keeps its resources packed has the routine in the Resource Manager's check-load vector unpack the code (classic_glue.h) */
+	if (!classic_checked_code(cdef_env, CDEF_TYPE, id, &code, &checked_handle)) {
+		/* the code stays where it is while controls use it (a locked block is neither moved nor purged). With 24-bit addressing it is the
+		   copy in the application zone that the 68k code can reach (classic_reshandle.h). */
+		if (cdef_env->addr_mask) {
+			if ((h = classic24_GetResource((int32_t)CDEF_TYPE, id)) == NULL)
+				return 0;
+			classic24_HLock(h);
+		} else {
+			if ((h = GetResource(CDEF_TYPE, id)) == NULL)
+				return 0;
+			HNoPurge(h);
+			HLock(h);
+		}
+		code = classic_get32(h);  /* the master pointer, as the 68k code sees it */
+		if (cdef_env->addr_mask)
+			code &= cdef_env->addr_mask;
 	}
-	code = classic_get32(h);  /* the master pointer, as the 68k code sees it */
-	if (cdef_env->addr_mask)
-		code &= cdef_env->addr_mask;
 	if (code == 0)
 		return 0;
 	for (i = 0; i < CDEF_POOL && cdef_code[i] != code; i++)
@@ -121,8 +127,27 @@ static uint8_t cdef_load(int16_t id)
 	}
 }
 
+/* The resources that the Control and Dialog Managers read ('CNTL', 'DLOG', 'DITL', 'ALRT', 'PICT', 'ICON'), as the program that keeps its resources
+   packed gets them: its check-load routine unpacks them, whoever loads them (classic_glue.h, _HISetClassicResourceLoader). A malloc'ed copy of the
+   bytes, or NULL where there is no routine in the vector or the resource is not in the program's file (the manager reads it itself). */
+static uint8_t *resource_loader(uint32_t type, int16_t id, int32_t *size)
+{
+	const uint8_t *bytes;
+	uint32_t length;
+	uint8_t *copy;
+
+	if (cdef_env == NULL || cdef_env->checked_resource == NULL || !cdef_env->checked_resource(cdef_env->call_ctx, type, id, &bytes, &length, NULL))
+		return NULL;
+	if ((copy = malloc(length ? length : 1)) == NULL)
+		return NULL;
+	memcpy(copy, bytes, length);
+	*size = (int32_t)length;
+	return copy;
+}
+
 void classic_controls_bind(const struct classic_glue_env *env)
 {
 	cdef_env = env;
 	_HISetClassicControlDefinitions((void *)cdef_load);
+	_HISetClassicResourceLoader((void *)resource_loader);
 }

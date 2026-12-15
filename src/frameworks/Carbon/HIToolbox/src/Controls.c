@@ -255,7 +255,9 @@ static CGRect windowFrame(ControlRef c)
 
 static void invalidateControl(ControlRef c)
 {
-	if (c->window && c->visible)
+	// A view that draws nothing (HIViewSetDrawingEnabled: the Dialog Manager draws the items of a dialog that are not controls) has
+	// nothing to erase and draw again: the area is its owner's, who draws it
+	if (c->window && c->visible && c->drawingEnabled)
 		_HIWindowInvalidateRect(c->window, windowFrame(c));
 }
 
@@ -310,6 +312,31 @@ static HIClassicControlDefLoader g_classicControlLoader;
 void _HISetClassicControlDefinitions(HIClassicControlDefLoader loader)
 {
 	g_classicControlLoader = loader;
+}
+
+static HIClassicResourceLoader g_classicResourceLoader;
+
+void _HISetClassicResourceLoader(HIClassicResourceLoader loader)
+{
+	g_classicResourceLoader = loader;
+}
+
+unsigned char* _HICopyClassicResource(ResType type, SInt16 resourceID, Size* size)
+{
+	*size = 0;
+	return g_classicResourceLoader ? g_classicResourceLoader(type, resourceID, size) : NULL;
+}
+
+Handle _HINewClassicResourceHandle(ResType type, SInt16 resourceID)
+{
+	Size size;
+	unsigned char* bytes = _HICopyClassicResource(type, resourceID, &size);
+	Handle h = NULL;
+
+	if (bytes && (h = NewHandle(size)) != NULL)
+		memcpy(*h, bytes, size);
+	free(bytes);
+	return h;
 }
 
 // The registered control definition functions (RegisterControlDefinition), by the resource ID of the definition
@@ -818,12 +845,30 @@ void _HIControlsWindowResized(WindowRef window, int width, int height)
 	}
 }
 
+// The views below c that draw something: each is drawn again by itself
+static void invalidateTree(ControlRef c)
+{
+	for (ControlRef child = c->firstChild; child; child = child->next)
+	{
+		invalidateControl(child);
+		invalidateTree(child);
+	}
+}
+
 void _HIControlsWindowActivationChanged(WindowRef window)
 {
 	ControlRef root = _HIWindowGetRootControl(window);
 
-	if (root)
+	if (!root)
+		return;
+	if (_HIWindowIsCompositing(window))
 		_HIWindowInvalidateRect(window, windowFrame(root));
+	else
+	{
+		// The controls are drawn again to show whether the window is active. What the application drew between them (the items of
+		// a dialog that are not controls) is not drawn over: only the application knows how to draw it
+		invalidateTree(root);
+	}
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -2258,10 +2303,8 @@ void SetClip(RgnHandle region);
 
 // The picture of a bevel button (a resource, or a handle the application keeps), drawn at its own size in the middle
 // of the button, into the window's port
-static void drawBevelPicture(ControlRef c, CGRect rect)
+static void drawBevelPictureOf(ControlRef c, CGRect rect, Handle picture)
 {
-	Handle picture = c->content.contentType == kControlContentPictRes ? (Handle) GetPicture(c->content.u.resID) : c->content.u.picture;
-
 	if (!picture || !*picture || _RecordGetMMHandleSize(picture) < 10)
 		return;
 
@@ -2296,6 +2339,22 @@ static void drawBevelPicture(ControlRef c, CGRect rect)
 	SetClip(clip);
 	DisposeRgn(clip);
 	SetPort(saved);
+}
+
+static void drawBevelPicture(ControlRef c, CGRect rect)
+{
+	if (c->content.contentType != kControlContentPictRes)
+	{
+		drawBevelPictureOf(c, rect, c->content.u.picture);
+		return;
+	}
+
+	// a classic program that keeps its resources packed has the picture unpacked (_HISetClassicResourceLoader)
+	Handle checked = _HINewClassicResourceHandle('PICT', c->content.u.resID);
+
+	drawBevelPictureOf(c, rect, checked ? checked : (Handle) GetPicture(c->content.u.resID));
+	if (checked)
+		DisposeHandle(checked);
 }
 #endif
 
@@ -4530,15 +4589,25 @@ ControlRef NewControl(WindowRef owningWindow, const Rect* boundsRect, ConstStr25
 // title, made with NewControl. (Macintosh Toolbox Essentials, 5-115.)
 ControlRef GetNewControl(SInt16 resourceID, WindowRef owningWindow)
 {
-	Handle h = GetResource('CNTL', resourceID);
+	// a classic program that keeps its resources packed has them unpacked (_HISetClassicResourceLoader)
+	Size size;
+	unsigned char* checked = _HICopyClassicResource('CNTL', resourceID, &size);
+	Handle h = checked ? NULL : GetResource('CNTL', resourceID);
 
-	if (!h || !*h || GetHandleSize(h) < 23)
-		return NULL;
+	if (!checked)
+	{
+		if (!h || !*h)
+			return NULL;
+		size = GetHandleSize(h);
+	}
 
-	const UInt8* p = (const UInt8*) *h;
-	Size size = GetHandleSize(h);
-	if (p[22] > size - 23)
+	const UInt8* p = checked ? checked : (const UInt8*) *h;
+
+	if (size < 23 || p[22] > size - 23)
+	{
+		free(checked);
 		return NULL;
+	}
 
 	Rect bounds = { (SInt16) (p[0] << 8 | p[1]), (SInt16) (p[2] << 8 | p[3]), (SInt16) (p[4] << 8 | p[5]), (SInt16) (p[6] << 8 | p[7]) };
 	Str255 title;
@@ -4548,6 +4617,7 @@ ControlRef GetNewControl(SInt16 resourceID, WindowRef owningWindow)
 	SInt16 max = (SInt16) (p[12] << 8 | p[13]), min = (SInt16) (p[14] << 8 | p[15]), procID = (SInt16) (p[16] << 8 | p[17]);
 	SInt32 refCon = (SInt32) ((UInt32) p[18] << 24 | (UInt32) p[19] << 16 | (UInt32) p[20] << 8 | p[21]);
 
+	free(checked);
 	return NewControl(owningWindow, &bounds, title, visible, value, min, max, procID, refCon);
 }
 #endif

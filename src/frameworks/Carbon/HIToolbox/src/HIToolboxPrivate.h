@@ -155,6 +155,16 @@ void _HISetClassicWindowDefinitions(HIClassicWindowDefResolver resolver);
 typedef Boolean (*HIClassicControlDefLoader)(SInt16 definitionID);
 void _HISetClassicControlDefinitions(HIClassicControlDefLoader loader);
 
+// The resources of a classic program that keeps them packed: the Resource Manager's check-load vector of such a program (trap $A0FC)
+// unpacks a resource each time it is loaded, and the Dialog and Control Managers load the resources they read ('DLOG', 'DITL', 'ALRT',
+// 'CNTL', 'PICT', 'ICON') through the same routine as the program's own GetResource. The loader answers a malloc'ed copy of the resource
+// as that routine gives it (its size in *size), or NULL: the program has no such routine or the resource is not in its files, and the
+// managers read the resource from the Resource Manager themselves. NULL removes it.
+typedef unsigned char* (*HIClassicResourceLoader)(ResType type, SInt16 resourceID, Size* size);
+void _HISetClassicResourceLoader(HIClassicResourceLoader loader);
+unsigned char* _HICopyClassicResource(ResType type, SInt16 resourceID, Size* size);
+Handle _HINewClassicResourceHandle(ResType type, SInt16 resourceID);  // the copy in a new handle (DisposeHandle), or NULL
+
 #ifdef __cplusplus
 }
 #endif

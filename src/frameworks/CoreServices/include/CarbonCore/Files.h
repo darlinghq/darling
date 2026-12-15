@@ -215,7 +215,8 @@ enum {
 	kFSVolFlagDefaultVolumeMask = 0x0020,
 	kFSVolFlagFilesOpenMask = 0x0040,
 	kFSVolFlagHardwareLockedMask = 0x0080,
-	kFSVolFlagJournalingActiveMask = 0x4000
+	kFSVolFlagJournalingActiveMask = 0x4000,
+	kFSVolFlagSoftwareLockedMask = 0x8000
 };
 
 enum {
