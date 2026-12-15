@@ -150,6 +150,11 @@ int cfm_rd_parse(cfm_rd_read read, void *ctx, uint32_t upp, uint32_t want_isa, s
 	return rc == 0 && found;
 }
 
+uint32_t cfm_rd_proc_address(uint32_t upp, const struct cfm_rd_record *r)
+{
+	return (r->flags & CFM_RD_FLAG_PROC_IS_RELATIVE) ? upp + r->proc : r->proc;
+}
+
 static unsigned stack_slot(unsigned size)
 {
 	return size <= 2 ? 2 : 4;  /* a byte or a word takes 2 bytes on the 68K stack in the Pascal convention, a long 4 */

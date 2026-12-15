@@ -4,6 +4,7 @@
 #include <CoreFoundation/CFBase.h>
 #include <CoreFoundation/CFRunLoop.h>
 #include <CoreServices/MacTypes.h>
+#include <AE/AEDataModel.h>
 #include <HIToolbox/Menus.h>
 #include <HIToolbox/HIGeometry.h>
 #include <CoreGraphics/CGEventTypes.h>
@@ -98,7 +99,6 @@ enum {
 // kEventParamProcessID of kEventAppFrontSwitched: the ProcessSerialNumber of the new front process
 enum {
 	kEventParamProcessID = 'psn ',
-	typeProcessSerialNumber = 'psn ',
 };
 
 // Parameters of the menu events

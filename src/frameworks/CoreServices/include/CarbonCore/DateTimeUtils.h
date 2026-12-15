@@ -94,6 +94,8 @@ typedef union LongDateRec LongDateRec;
 typedef SInt8 DateForm;
 enum { shortDate = 0, longDate = 1, abbrevDate = 2 };
 void DateString(long dateTime, DateForm longFlag, Str255 result, Handle intlHandle);
+void IUDateString(long dateTime, DateForm longFlag, Str255 result);
+void IUTimeString(long dateTime, Boolean wantSeconds, Str255 result);
 void TimeString(long dateTime, Boolean wantSeconds, Str255 result, Handle intlHandle);
 void LongDateString(const LongDateTime* dateTime, DateForm longFlag, Str255 result, Handle intlHandle);
 void LongTimeString(const LongDateTime* dateTime, Boolean wantSeconds, Str255 result, Handle intlHandle);

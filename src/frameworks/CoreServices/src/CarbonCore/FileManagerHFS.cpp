@@ -1024,8 +1024,13 @@ static OSErr fileInfoCall(HFileParam* p, bool useDirID, bool set)
 	struct stat st;
 	if (::stat(path.c_str(), &st) != 0)
 		return p->ioResult = osErrFromErrno(errno);
+	// QUIRK: the Finder information calls (PBHGetFInfo, HGetFInfo and the others that go through here) answer fnfErr for a
+	// directory, not notAFileErr. The documented result for these calls is fnfErr (file not found) and there is none for
+	// a directory, so a directory is a name with no file. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2),
+	// vd-upstream/mac-probes/pp598c/nav_filter_folders.c (PBHGetFInfoSync and FSpGetFInfo of an existing folder both
+	// answered -43). Test: tests/src/file_manager_finfo_folder.c (quirk_finfo_of_a_folder_is_fnfErr)
 	if (S_ISDIR(st.st_mode))
-		return p->ioResult = notAFileErr;
+		return p->ioResult = fnfErr;
 
 	if (set)
 	{
@@ -1417,8 +1422,15 @@ static void fillAllocationBlocks(const FSVolumeInfo& info, UInt16* numBlocks, UI
 	if (blockBytes < 512)
 		blockBytes = 512;
 	*blockSize = (UInt32) blockBytes;
-	*numBlocks = (UInt16) std::min<uint64_t>(info.totalBytes / blockBytes, 0xFFFF);
-	*freeBlocks = (UInt16) std::min<uint64_t>(info.freeBytes / blockBytes, 0xFFFF);
+	// QUIRK: the volume is reported as at most 2 GB: the number of blocks and the number of free blocks are cut so that each times the
+	// block size stays below 2^31, which a program that multiplies them in a signed long (the old calls' own arithmetic) needs. The
+	// block size is the one for 16-bit block counts all the same, so a volume of 270 GB has 512 blocks of about 4 MB, all of them free
+	// when 2 GB are. Not documented beyond the 2 GB limit of the old calls. Evidence: black-box observation on macOS 10.14.4 i386
+	// (tier 2), vd-upstream/mac-probes/vols.c and vols2.c (a 274 GB volume: 512 blocks of 4191232 bytes, 512 free).
+	// Test: tests/src/file_manager_volumes.c (file_manager_quirk_volume_size_below_2gb)
+	uint64_t limit = 0x7FFFFFFFull / blockBytes;
+	*numBlocks = (UInt16) std::min<uint64_t>(std::min<uint64_t>(info.totalBytes / blockBytes, 0xFFFF), limit);
+	*freeBlocks = (UInt16) std::min<uint64_t>(std::min<uint64_t>(info.freeBytes / blockBytes, 0xFFFF), limit);
 }
 
 static uint32_t utcToHfsSeconds(const UTCDateTime& t)
@@ -1980,6 +1992,7 @@ OSErr PBHMapIDSync(HParmBlkPtr paramBlock)
 OSErr PBDTGetPath(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = extFSErr) : (OSErr) paramErr; }
 OSErr PBDTOpenInform(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = extFSErr) : (OSErr) paramErr; }
 OSErr PBDTGetIconSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
+OSErr PBDTGetIconInfoSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
 OSErr PBDTGetAPPLSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
 OSErr PBDTGetCommentSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
 OSErr PBDTSetCommentSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }

@@ -135,7 +135,7 @@ typedef struct Dialog
 	int modal;						// ModalDialog() is running for this dialog
 	SInt16 font;
 	EventHandlerRef handler;
-	TEHandle te;					// the record that edits the edit text; NULL when there is no edit text
+	TEHandle te;					// the record that edits the edit text; made with the dialog, covers the window when there is none
 	int teItem;						// the item the record is over, or -1
 	Handle ownedItems;				// the list of items NewDialog() was given: the dialog owns it
 	SInt16 alertIcon;				// the icon drawn in the corner of a standard alert, or -1
@@ -146,6 +146,32 @@ typedef struct Dialog
 	bool tracksCursor;
 	struct Dialog* next;
 } Dialog;
+
+// What a DialogRecord has after its WindowRecord (Inside Macintosh: Macintosh Toolbox Essentials, "Dialog Manager", "Dialog
+// Records"; DialogRecord in Dialogs.h). The dialog's window has room for it right after the fields of a WindowRecord, so a
+// program that uses a DialogPtr as a record (reading textH to call TEIdle, for one) finds them there.
+#pragma pack(push, 2)
+typedef struct DialogRecordFields
+{
+	Handle items;
+	TEHandle textH;
+	SInt16 editField;	// the number of the edit text item that has the focus, less one; -1 for none
+	SInt16 editOpen;
+	SInt16 aDefItem;
+} DialogRecordFields;
+#pragma pack(pop)
+
+static void syncRecordFields(Dialog* d)
+{
+	DialogRecordFields* f = _HIWindowDialogFields(d->window);
+
+	if (!f)
+		return;
+	f->items = d->ownedItems;
+	f->textH = d->te;
+	f->editField = (SInt16) d->focus;
+	f->aDefItem = (SInt16) d->defaultItem;
+}
 
 static Dialog* g_dialogs;
 static SInt16 g_dialogFont;
@@ -221,7 +247,7 @@ static bool isTextItem(const DialogItem* item)
 
 static CTFontRef copyDialogFont(SInt16 font);
 
-// The record that edits the edit text (made when the dialog has some)
+// The record that edits the edit text (a DialogRecord\x27s textH)
 static void ensureTE(Dialog* d)
 {
 	if (d->te)
@@ -234,18 +260,22 @@ static void ensureTE(Dialog* d)
 		if (kindOf(&d->items[i]) == editText)
 			first = i;
 	}
-	if (first < 0)
-		return;
-
 	GrafPtr saved = NULL, port = (GrafPtr) GetWindowPort(d->window);
+	Rect bounds;
 
+	// A dialog without edit text has a record too (a DialogRecord\x27s textH is not NULL); it covers the window
+	if (first >= 0)
+		bounds = d->items[first].bounds;
+	else
+		GetWindowPortBounds(d->window, &bounds);
 	GetPort(&saved);
 	SetPort(port);
 	TextFont(d->font);
 	TextSize(kTextSize);
-	d->te = TENew(&d->items[first].bounds, &d->items[first].bounds);
+	d->te = TENew(&bounds, &bounds);
 	SetPort(saved);
 	d->teItem = -1;
+	syncRecordFields(d);
 }
 
 // The text of the record goes back to the item it is over
@@ -948,6 +978,7 @@ static void setFocus(Dialog* d, int index)
 		saveTE(d);
 	}
 	d->focus = index;
+	syncRecordFields(d);
 	if (index >= 0)
 	{
 		loadTE(d, index);
@@ -1626,6 +1657,11 @@ static Dialog* makeDialogOfItems(const Rect* bounds, WindowClass cls, WindowAttr
 		discard(d);
 		return NULL;
 	}
+#ifndef __LP64__
+	// Like the windows of NewWindow, the program gets the events of a dialog (WaitNextEvent) and passes them on to
+	// DialogSelect; a modal dialog is run by ModalDialog, which takes them itself
+	_HIWindowSetClassic(d->window);
+#endif
 	if (title && title[0])
 	{
 		CFStringRef string = CFStringCreateWithPascalString(NULL, title, kCFStringEncodingMacRoman);
@@ -1647,6 +1683,8 @@ static Dialog* makeDialogOfItems(const Rect* bounds, WindowClass cls, WindowAttr
 		if (kindOf(&d->items[i]) == editText)
 			d->focus = i;
 	}
+	ensureTE(d);
+	syncRecordFields(d);
 
 	static const EventTypeSpec kEvents[] = {
 		{ kEventClassWindow, kEventWindowDrawContent }, { kEventClassWindow, kEventWindowClickContentRgn },
@@ -1894,6 +1932,7 @@ OSStatus SetDialogDefaultItem(DialogRef theDialog, DialogItemIndex newItem)
 	if (!d || newItem < 0 || newItem > d->count)
 		return paramErr;
 	d->defaultItem = newItem;
+	syncRecordFields(d);
 	if (IsWindowVisible(d->window))
 		InvalWindowRect(d->window, &(Rect) { -32768, -32768, 32767, 32767 });
 	return noErr;
