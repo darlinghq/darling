@@ -91,10 +91,38 @@ static int gProviderDeallocs;
 }
 @end
 
+// Subclass that overrides -location with its own ivar and ignores _setLocation:.
+@interface FixedLocationProvider : CountingProvider {
+    id<NSTextLocation> _fixedLocation;
+}
+@end
+
+static int gFixedLocationInitCalls;
+
+@implementation FixedLocationProvider
+- (instancetype) initWithTextAttachment: (NSTextAttachment *) att parentView: (NSView *) pv
+                      textLayoutManager: (NSTextLayoutManager *) lm location: (id<NSTextLocation>) loc
+{
+    if ((self = [super initWithTextAttachment: att parentView: pv textLayoutManager: lm location: loc])) {
+        gFixedLocationInitCalls++;
+        _fixedLocation = [(id) loc retain];
+    }
+    return self;
+}
+- (void) dealloc {
+    [(id) _fixedLocation release];
+    [super dealloc];
+}
+- (id<NSTextLocation>) location {
+    return _fixedLocation;
+}
+@end
+
 // Overrides viewProviderForParentView: without registering a fileType (P45b Case 2 shape).
 @interface DirectProviderAttachment : NSTextAttachment {
 @public
     int createCount;
+    Class providerClass;
     NSView *seenParentView;
     NSTextLayoutManager *seenLayoutManager;
     CGRect providerBounds;
@@ -106,6 +134,7 @@ static int gProviderDeallocs;
 @implementation DirectProviderAttachment
 - (instancetype) init {
     if ((self = [super initWithData: nil ofType: nil])) {
+        providerClass = [CountingProvider class];
         providerBounds = CGRectMake(0, 0, 180, 72);
         providerUsesCustomBounds = YES;
         providerTracksBounds = YES;
@@ -121,8 +150,9 @@ static int gProviderDeallocs;
     seenParentView = parentView;
     seenLayoutManager = [textContainer respondsToSelector: @selector(textLayoutManager)]
             ? [textContainer textLayoutManager] : nil;
-    CountingProvider *p = [[CountingProvider alloc] initWithTextAttachment: self parentView: parentView
-                                                         textLayoutManager: seenLayoutManager location: location];
+    Class cls = providerClass != Nil ? providerClass : [CountingProvider class];
+    CountingProvider *p = [[cls alloc] initWithTextAttachment: self parentView: parentView
+                                            textLayoutManager: seenLayoutManager location: location];
     p->createViewInLoad = YES;
     p->useCustomBounds = providerUsesCustomBounds;
     p->customBounds = providerBounds;
@@ -385,6 +415,74 @@ static void testProviderCacheReuseAndEviction(void) {
     [att release]; [tc release]; [lm release]; [cs release];
 }
 
+static void testFixedLocationProviderShiftAndReuse(void) {
+    NSTextContentStorage *cs;
+    NSTextContainer *tc;
+    NSTextLayoutManager *lm = newStack(300, &cs, &tc);
+
+    DirectProviderAttachment *att = [[DirectProviderAttachment alloc] init];
+    att->providerClass = [FixedLocationProvider class];
+    gFixedLocationInitCalls = 0;
+    gProviderDeallocs = 0;
+
+    NSTextAttachmentViewProvider *initialProv = nil;
+    @autoreleasepool {
+        NSMutableAttributedString *doc = [[NSMutableAttributedString alloc] initWithString: @"Hello\n"];
+        [doc appendAttributedString: [NSAttributedString attributedStringWithAttachment: att]];
+        [cs setAttributedString: doc];
+        [doc release];
+        [lm ensureLayoutForRange: [lm documentRange]];
+
+        id<NSTextLocation> loc6 = [cs locationFromLocation: [[cs documentRange] location] withOffset: 6];
+        NSTextLayoutFragment *f1 = [lm textLayoutFragmentForLocation: loc6];
+        initialProv = [[f1 textAttachmentViewProviders] objectAtIndex: 0];
+        CGRect r1 = [f1 frameForTextAttachmentAtLocation: [initialProv location]];
+        CHECK(gFixedLocationInitCalls == 1 && [[initialProv location] isEqual: loc6],
+              "fixed-location provider: initial layout at offset 6");
+        CHECK(near(r1.size.width, 180.0) && near(r1.size.height, 72.0),
+              "fixed-location provider: initial frameForTextAttachmentAtLocation: is 180x72");
+    }
+
+    NSTextAttachmentViewProvider *shiftedProv = nil;
+    @autoreleasepool {
+        NSTextStorage *ts = [cs textStorage];
+        [ts beginEditing];
+        [ts replaceCharactersInRange: NSMakeRange(0, 0) withString: @"Prefix "];
+        [ts endEditing];
+        [lm ensureLayoutForRange: [lm documentRange]];
+
+        id<NSTextLocation> loc13 = [cs locationFromLocation: [[cs documentRange] location] withOffset: 13];
+        NSTextLayoutFragment *f2 = [lm textLayoutFragmentForLocation: loc13];
+        shiftedProv = [[f2 textAttachmentViewProviders] objectAtIndex: 0];
+        CGRect r2 = [f2 frameForTextAttachmentAtLocation: [shiftedProv location]];
+        CHECK(gFixedLocationInitCalls == 2 && shiftedProv != initialProv && [[shiftedProv location] isEqual: loc13],
+              "fixed-location provider: edit above recreates provider with offset 13");
+        CHECK(near(r2.size.width, 180.0) && near(r2.size.height, 72.0),
+              "fixed-location provider: shifted frameForTextAttachmentAtLocation: stays 180x72");
+    }
+    CHECK(gProviderDeallocs == 1,
+          "fixed-location provider: replaced stale provider is released from cache");
+
+    @autoreleasepool {
+        NSTextStorage *ts = [cs textStorage];
+        [ts beginEditing];
+        [ts replaceCharactersInRange: NSMakeRange([ts length], 0) withString: @" tail"];
+        [ts endEditing];
+        [lm ensureLayoutForRange: [lm documentRange]];
+
+        id<NSTextLocation> loc13 = [cs locationFromLocation: [[cs documentRange] location] withOffset: 13];
+        NSTextLayoutFragment *f3 = [lm textLayoutFragmentForLocation: loc13];
+        NSTextAttachmentViewProvider *reusedProv = [[f3 textAttachmentViewProviders] objectAtIndex: 0];
+        CGRect r3 = [f3 frameForTextAttachmentAtLocation: [reusedProv location]];
+        CHECK(gFixedLocationInitCalls == 2 && reusedProv == shiftedProv && [[reusedProv location] isEqual: loc13],
+              "fixed-location provider: edit after attachment reuses provider without recreating");
+        CHECK(near(r3.size.width, 180.0) && near(r3.size.height, 72.0),
+              "fixed-location provider: reused frameForTextAttachmentAtLocation: stays 180x72");
+    }
+
+    [att release]; [tc release]; [lm release]; [cs release];
+}
+
 int main(void) {
     @autoreleasepool {
         testBaseProviderP45();
@@ -392,6 +490,7 @@ int main(void) {
         testInlineGeometryAndWrapping();
         testRenderingAttributesSkipsAttachmentGlyph();
         testProviderCacheReuseAndEviction();
+        testFixedLocationProviderShiftAndReuse();
     }
     if (failures == 0)
         printf("PASS uifoundation-text-attachment-view-provider\n");

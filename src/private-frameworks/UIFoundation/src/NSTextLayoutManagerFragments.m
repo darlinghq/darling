@@ -90,6 +90,7 @@ static BOOL providerInUse(_NSTextLayoutManagerLayout *layout, NSArray *excluding
     if (attachment == nil)
         return nil;
     _NSTextLayoutManagerLayout *layout = TLM_LAYOUT(self);
+    NSTextAttachmentViewProvider *stale = nil;
     if (layout->_cachedAttachments != nil) {
         NSUInteger count = [layout->_cachedAttachments count];
         for (NSUInteger i = 0; i < count; i++) {
@@ -100,26 +101,47 @@ static BOOL providerInUse(_NSTextLayoutManagerLayout *layout, NSArray *excluding
                 continue;
             if ([cached respondsToSelector: @selector(_setLocation:)])
                 [cached _setLocation: location];
-            return cached;
+            id<NSTextLocation> cachedLoc = [cached location];
+            if (cachedLoc == location || [cachedLoc isEqual: location])
+                return cached;
+            if (stale == nil)
+                stale = cached;
         }
     }
     if (![attachment respondsToSelector: @selector(viewProviderForParentView:location:textContainer:)])
         return nil;
+    // Keep stale alive across viewProviderForParentView: so re-entrant cache mutation cannot free and reuse its address.
+    [stale retain];
     NSTextAttachmentViewProvider *provider = [attachment viewProviderForParentView: parentView
                                                                           location: location
                                                                      textContainer: textContainer];
     if (provider != nil) {
+        NSUInteger staleIndex = NSNotFound;
         if (layout->_cachedAttachments != nil) {
             NSUInteger count = [layout->_cachedAttachments count];
             for (NSUInteger i = 0; i < count; i++) {
                 NSTextAttachmentViewProvider *existing = [layout->_cachedAttachmentProviders objectAtIndex: i];
-                if (existing == provider)
+                if (existing == provider) {
+                    [stale release];
                     return provider;
+                }
+                id<NSTextLocation> existingLoc = [existing location];
                 if ([layout->_cachedAttachments objectAtIndex: i] == attachment &&
                     !providerInUse(layout, excludingProviders, existing) &&
-                    [[existing location] isEqual: location])
+                    (existingLoc == location || [existingLoc isEqual: location])) {
+                    [stale release];
                     return existing;
+                }
+                if (stale != nil && existing == stale &&
+                    [layout->_cachedAttachments objectAtIndex: i] == attachment &&
+                    !providerInUse(layout, excludingProviders, existing))
+                    staleIndex = i;
             }
+        }
+        [stale release];
+        if (staleIndex != NSNotFound) {
+            [layout->_cachedAttachmentProviders replaceObjectAtIndex: staleIndex withObject: provider];
+            return provider;
         }
         if (layout->_cachedAttachments == nil) {
             layout->_cachedAttachments = [[NSMutableArray alloc] init];
@@ -127,6 +149,20 @@ static BOOL providerInUse(_NSTextLayoutManagerLayout *layout, NSArray *excluding
         }
         [layout->_cachedAttachments addObject: attachment];
         [layout->_cachedAttachmentProviders addObject: provider];
+    } else if (stale != nil) {
+        if (layout->_cachedAttachments != nil) {
+            NSUInteger count = [layout->_cachedAttachments count];
+            for (NSUInteger i = 0; i < count; i++) {
+                if ([layout->_cachedAttachments objectAtIndex: i] == attachment &&
+                    [layout->_cachedAttachmentProviders objectAtIndex: i] == stale &&
+                    !providerInUse(layout, excludingProviders, stale)) {
+                    [layout->_cachedAttachments removeObjectAtIndex: i];
+                    [layout->_cachedAttachmentProviders removeObjectAtIndex: i];
+                    break;
+                }
+            }
+        }
+        [stale release];
     }
     return provider;
 }
