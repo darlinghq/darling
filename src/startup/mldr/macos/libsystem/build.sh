@@ -37,6 +37,11 @@ if [ "$ARCH" = arm64 ]; then
 		clang -target arm64-apple-macos11 -O1 -ffreestanding -fno-builtin -fno-stack-protector -c "$SRC/$c.c" -o "$OUT/$c.o"
 	done
 	python3 -I "$SRC/tbd_symbols.py" "$SRC/libSystem.tbd" > "$OUT/exports.txt"
+	# LS_TEST_HOOKS=1 also exports the names in test_hooks.txt, and writes a link stub that lists them to $OUT/libSystem.tbd; the shipped tbd never does
+	if [ -n "${LS_TEST_HOOKS:-}" ]; then
+		cat "$SRC/test_hooks.txt" >> "$OUT/exports.txt"
+		sed "s/\[ dyld_stub_binder,/[ dyld_stub_binder, $(paste -sd, "$SRC/test_hooks.txt" | sed 's/,/, /g'),/" "$SRC/libSystem.tbd" > "$OUT/libSystem.tbd"
+	fi
 	EXTRA=("$OUT/libsystem_dyld.o" "$OUT/libsystem_malloc.o" "$OUT/libsystem_dl.o" "$OUT/libsystem_tlv.o" "$OUT/libsystem_thread.o" "$OUT/libsystem_lock.o" "$OUT/libsystem_pthread.o" "$SRC/libsystem_tlv.s" $(cat "$OUT/libc/gen/objs.txt") "$SRC/libc/glue/setjmp.s")
 	LF=(-Wl,-platform_version,macos,11.0,10.13 -Wl,-init_offsets -Wl,-exported_symbols_list,"$OUT/exports.txt"); TGT=(-target arm64-apple-macos11)
 fi

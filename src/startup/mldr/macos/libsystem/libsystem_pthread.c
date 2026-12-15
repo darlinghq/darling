@@ -100,10 +100,13 @@ int pthread_cond_init(cond_t *c, const void *a) { (void)a; c->seq = 0; return 0;
 int pthread_cond_destroy(cond_t *c) { (void)c; return 0; }
 int pthread_cond_wait(cond_t *c, mutex_t *m)
 {
-	u32 seen = __atomic_load_n(&c->seq, __ATOMIC_ACQUIRE);
+	u32 seen = __atomic_load_n(&c->seq, __ATOMIC_ACQUIRE), depth = m->depth;
+	m->depth = 1; // a recursive mutex held more than once is released in full while waiting
 	pthread_mutex_unlock(m);
 	libsystem_wait_word(&c->seq, seen);
-	return pthread_mutex_lock(m);
+	int r = pthread_mutex_lock(m);
+	m->depth = depth;
+	return r;
 }
 int pthread_cond_signal(cond_t *c) { __atomic_add_fetch(&c->seq, 1, __ATOMIC_RELEASE); libsystem_wake_word(&c->seq, 0); return 0; }
 int pthread_cond_broadcast(cond_t *c) { __atomic_add_fetch(&c->seq, 1, __ATOMIC_RELEASE); libsystem_wake_word(&c->seq, 1); return 0; }

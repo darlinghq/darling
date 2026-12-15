@@ -42,7 +42,7 @@ echo "== mutation probes (a racy probe must fail in at least one of 20 runs)"
 gmutate() { # name file sed-expression
 	local M="$D/mut/$1"
 	mkdir -p "$M/src" "$M/out" "$M/root/usr/lib" "$M/root/app"
-	cp "$LS"/*.s "$LS"/*.c "$LS"/*.h "$LS"/*.tbd "$LS"/strip_dep.py "$LS"/tbd_symbols.py "$LS"/build.sh "$M/src/"
+	cp "$LS"/*.s "$LS"/*.c "$LS"/*.h "$LS"/*.tbd "$LS"/test_hooks.txt "$LS"/strip_dep.py "$LS"/tbd_symbols.py "$LS"/build.sh "$M/src/"
 	cp -R "$LS/libc/." "$M/src/libc/"
 	cp "$M/src/$2" "$M/src/$2.orig"
 	sed -i '' -e "$3" "$M/src/$2"

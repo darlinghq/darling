@@ -29,6 +29,7 @@ int main(int argc, char **argv)
 	atexit(handler);
 	if (!strcmp(mode, "exit")) { pthread_create(&t, 0, exiter, (void *)5); pthread_join(t, 0); return 1; }
 	if (!strcmp(mode, "detached")) { pthread_create(&t, 0, sleeper, 0); pthread_detach(t); return 6; }
+	for (int i = 0; i < 15; i++) atexit(handler); /* sixteen handlers: two threads popping one list at once would repeat or skip some */
 	pthread_create(&t, 0, racer, (void *)7);
 	pthread_create(&u, 0, racer, (void *)8);
 	pthread_join(t, 0);

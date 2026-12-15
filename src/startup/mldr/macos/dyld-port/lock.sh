@@ -70,7 +70,7 @@ mutate recursion_not_counted 's/{ l->depth++; return; }/return;/'
 gmutate() { # name file sed-expression: a libSystem built with the change; the guest must fail in one of 30 runs
 	local M="$D/gmut/$1"
 	mkdir -p "$M/src" "$M/out" "$M/root/usr/lib" "$M/root/app/lib"
-	cp "$LS"/*.s "$LS"/*.c "$LS"/*.h "$LS"/*.tbd "$LS"/strip_dep.py "$LS"/tbd_symbols.py "$LS"/build.sh "$M/src/"
+	cp "$LS"/*.s "$LS"/*.c "$LS"/*.h "$LS"/*.tbd "$LS"/test_hooks.txt "$LS"/strip_dep.py "$LS"/tbd_symbols.py "$LS"/build.sh "$M/src/"
 	cp -R "$LS/libc/." "$M/src/libc/"
 	cp "$M/src/$2" "$M/src/$2.orig"
 	sed -i '' -e "$3" "$M/src/$2"

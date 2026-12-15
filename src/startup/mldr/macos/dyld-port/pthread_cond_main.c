@@ -68,10 +68,25 @@ static void *key_thread(void *a)
 	static char x = 'x', y = 'y';
 	pthread_setspecific(k1, &x);
 	pthread_setspecific(k2, &y);
-	return (void *)(pthread_getspecific(k1) == &x && pthread_getspecific(k2) == &y && !a);
+	return (void *)(long)(pthread_getspecific(k1) == &x && pthread_getspecific(k2) == &y && !a);
 }
 
-int main(void)
+#ifdef GUEST
+static pthread_mutex_t rmu;
+static pthread_cond_t rcv = PTHREAD_COND_INITIALIZER;
+static int rflag;
+static void *rsignal(void *a)
+{
+	(void)a;
+	pthread_mutex_lock(&rmu); /* only possible if the waiter gave the mutex up in full */
+	rflag = 1;
+	pthread_cond_signal(&rcv);
+	pthread_mutex_unlock(&rmu);
+	return 0;
+}
+#endif
+
+int main(int argc, char **argv)
 {
 	pthread_t p, c[3], o[8], k;
 	void *r;
@@ -88,6 +103,30 @@ int main(void)
 	pthread_create(&k, 0, key_thread, 0);
 	pthread_join(k, &r);
 	printf("values per thread %ld, main sees %s\n", (long)r, pthread_getspecific(k1) ? "a value" : "none");
+	pthread_key_t ka, kb;
+	static char xx;
+	pthread_key_create(&ka, 0);
+	pthread_setspecific(ka, &xx);
+	pthread_key_delete(ka);
+	pthread_key_create(&kb, 0);
+	printf("a key created after a delete starts empty: %s\n", pthread_getspecific(kb) ? "NO" : "yes");
+#ifdef GUEST
+	if (argc > 1 && argv[1][0] == 'o') { /* ours only: the host releases one level, and the signaller would wait for ever */
+	pthread_mutexattr_t ma;
+	pthread_mutexattr_init(&ma);
+	pthread_mutexattr_settype(&ma, PTHREAD_MUTEX_RECURSIVE);
+	pthread_mutex_init(&rmu, &ma);
+	pthread_mutex_lock(&rmu); pthread_mutex_lock(&rmu);
+	pthread_create(&k, 0, rsignal, 0);
+	while (!rflag) pthread_cond_wait(&rcv, &rmu);
+	pthread_mutex_unlock(&rmu); pthread_mutex_unlock(&rmu);
+	pthread_join(k, 0);
+	printf("cond wait on a mutex held twice: %d\n", rflag);
+		return 0;
+	}
+#else
+	(void)argc; (void)argv;
+#endif
 	printf("destructors ran %d times, order %.*s\n", norder, norder, order);
 	return 0;
 }

@@ -131,11 +131,18 @@ int libsystem_key_create(unsigned long *key, void (*dtor)(void *))
 	__atomic_store_n(&key_lock, 0, __ATOMIC_RELEASE);
 	return 35; // EAGAIN
 }
-int libsystem_key_delete(unsigned long key)
+int libsystem_key_delete(unsigned long key) // a later key with the same number must start empty in every thread
 {
-	if (key >= KEYS || !key_used[key]) return 22;
-	key_used[key] = 0; key_dtor[key] = 0;
-	return 0;
+	int r = 22;
+	if (key >= KEYS) return r;
+	while (__atomic_exchange_n(&key_lock, 1, __ATOMIC_ACQUIRE)) {}
+	if (key_used[key]) {
+		key_used[key] = 0; key_dtor[key] = 0;
+		for (int i = 0; i < SLOTS; i++) table[i].vals[key] = 0;
+		r = 0;
+	}
+	__atomic_store_n(&key_lock, 0, __ATOMIC_RELEASE);
+	return r;
 }
 int libsystem_key_set(unsigned long key, const void *v)
 {

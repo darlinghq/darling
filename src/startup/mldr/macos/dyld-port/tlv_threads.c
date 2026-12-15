@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Thread-local variables under eight threads, in the program, a linked dylib and a dlopen'ed one; the host and ours run the same file.
- * Usage: tlv_threads LIBDIR [leak]. "leak" (ours only) runs 500 threads one after the other and prints whether the heap stayed bounded. */
+/* Thread-local variables under eight threads (program, linked and dlopen'ed dylib); host and ours run the same file.
+ * Usage: tlv_threads LIBDIR [leak]; "leak" (ours only) runs 500 threads in turn and checks the heap stayed bounded. */
 #include <dlfcn.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -17,7 +17,7 @@ extern unsigned long libsystem_heap_bumped(void);
 #endif
 static int (*dget)(void);
 static void (*dset)(int);
-static volatile int arrived;
+static volatile int arrived, registered;
 static int fresh[N], values[N], dtor_here[N], dtor_order[N];
 static pthread_t selves[N];
 static int seq[N];
@@ -40,6 +40,8 @@ static void *worker(void *a)
 	values[i] = t_val == 100 + i && l_get() == 7000 + 200 + i + 3 && dget() == 300 + i + 5;
 	_tlv_atexit(second, a);
 	_tlv_atexit(first, a);
+	__atomic_add_fetch(&registered, 1, __ATOMIC_SEQ_CST);
+	while (registered < N) {} /* every list is full before any thread exits */
 	return 0;
 }
 #ifdef GUEST

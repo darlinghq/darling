@@ -9,6 +9,7 @@ OUT="${OUT:-$REPO/build-macos/dyld/out}"
 T="$OUT/test"
 D="$OUT/threads" # only ever written, never deleted: every output below is overwritten in place
 LS="$REPO/src/startup/mldr/macos/libsystem"
+export LS_TEST_HOOKS=1 # the probes below use the test-only exports
 export MUSL="${MUSL:-$REPO/build-macos/musl}"
 [ -x "$T/launch" ] && [ -x "$T/dyld" ] || { echo "FAIL: $T/launch and $T/dyld are missing; run run.sh"; exit 2; }
 limit() { perl -e 'alarm 40; exec @ARGV' -- "$@"; }
@@ -18,7 +19,7 @@ sign() { codesign -s - -f "$@" 2> /dev/null; }
 RES="$(clang -print-resource-dir)/include"
 guest() { # name source...: a guest linked against the private libSystem
 	local n="$1"; shift
-	clang -arch arm64 -O1 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$LS" -lSystem "$@" -o "$R/app/$n"
+	clang -arch arm64 -O1 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$D/ls" -lSystem "$@" -o "$R/app/$n"
 	sign "$R/app/$n"
 }
 "$LS/build.sh" "$LS" "$D/ls"
@@ -57,6 +58,15 @@ echo "ok: a thread's stack holds the guest entry above the host's _pthread_start
 v="$(lldb_check 1000)"; [ "$v" = THR_FAIL ] || { echo "FAIL: the lldb check passed with a wrong entry address ('$v')"; exit 1; }
 echo "ok: control: the same check with a wrong entry address fails"
 
+echo "== the thread table under eight simultaneous registrations (host unit test)"
+tunit() { clang -arch arm64 -O1 -w "$HERE/thread_unit.c" "$1" -I"$LS" -o "$D/thread_unit" && limit "$D/thread_unit" > "$D/tunit.out" 2>&1; }
+tunit "$LS/libsystem_thread.c" || { echo "FAIL: $(cat "$D/tunit.out")"; exit 1; }
+echo "ok: 300 rounds of 8 threads registering together each find themselves ($(cat "$D/tunit.out"))"
+sed 's/^static void tlock(void) .*/static void tlock(void) {}/' "$LS/libsystem_thread.c" > "$D/mut_thread_nolock.c"
+cmp -s "$D/mut_thread_nolock.c" "$LS/libsystem_thread.c" && { echo "FAIL: mutation table_lock_noop changed nothing"; exit 1; }
+if tunit "$D/mut_thread_nolock.c"; then echo "FAIL: mutation 'table_lock_noop' survived"; exit 1; fi
+echo "ok: mutation 'table_lock_noop' is caught ($(head -c 60 "$D/tunit.out" | tr '\n' ' '))"
+
 echo "== mutation probes"
 MD="$REPO/src/startup/mldr"
 CF=(-arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -I"$REPO/src/startup/mldr/macos" -I"$MD")
@@ -77,7 +87,7 @@ echo "ok: a launcher without a thread service: libSystem still initialises and p
 mutate() { # name file sed-expression
 	local name="$1" file="$2" expr="$3" M="$D/mut/$1"
 	mkdir -p "$M/src" "$M/out" "$M/root/usr/lib" "$M/root/app"
-	cp "$LS"/*.s "$LS"/*.c "$LS"/*.h "$LS"/*.tbd "$LS"/strip_dep.py "$LS"/tbd_symbols.py "$LS"/build.sh "$M/src/"
+	cp "$LS"/*.s "$LS"/*.c "$LS"/*.h "$LS"/*.tbd "$LS"/test_hooks.txt "$LS"/strip_dep.py "$LS"/tbd_symbols.py "$LS"/build.sh "$M/src/"
 	cp -R "$LS/libc/." "$M/src/libc/"
 	cp "$M/src/$file" "$M/src/$file.orig"
 	sed -i '' -e "$expr" "$M/src/$file"
