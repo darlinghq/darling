@@ -21,7 +21,7 @@
 #include <CoreGraphics/CoreGraphics.h>
 #import <AppKit/NSTextRange.h>
 
-@class NSTextElement, NSTextLayoutManager, NSTextLineFragment;
+@class NSTextAttachmentViewProvider, NSTextElement, NSTextLayoutManager, NSTextLineFragment;
 
 typedef NS_ENUM(NSInteger, NSTextLayoutFragmentState) {
     NSTextLayoutFragmentStateNone = 0,
@@ -48,6 +48,8 @@ typedef NS_ENUM(NSInteger, NSTextLayoutFragmentState) {
     CGFloat _bottomMargin;
     NSTextLayoutFragmentState _state;
     NSAttributedString *_displayText; // the element's text with the default font where it has none
+    NSArray *_textAttachmentViewProviders;
+    NSDictionary *_attachmentFrames;
 }
 
 // A nil range is the whole element.
@@ -67,6 +69,9 @@ typedef NS_ENUM(NSInteger, NSTextLayoutFragmentState) {
 @property(readonly) CGFloat trailingPadding;
 @property(readonly) CGFloat topMargin;
 @property(readonly) CGFloat bottomMargin;
+@property(readonly, copy) NSArray *textAttachmentViewProviders;
+
+- (CGRect) frameForTextAttachmentAtLocation: (id<NSTextLocation>) location;
 
 // Drops the lines; the layout manager lays the fragment out again when it is next asked for.
 - (void) invalidateLayout;

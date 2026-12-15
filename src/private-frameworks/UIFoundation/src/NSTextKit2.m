@@ -568,6 +568,8 @@ static const char contentManagerDelegateKey;
     [TLM_LAYOUT(self)->_renderingAttributes release];
     [TLM_LAYOUT(self)->_renderingAttributesValidator release];
     [TLM_LAYOUT(self)->_viewportLayoutController release];
+    [TLM_LAYOUT(self)->_cachedAttachments release];
+    [TLM_LAYOUT(self)->_cachedAttachmentProviders release];
     objc_storeWeak(&TLM_LAYOUT(self)->_delegate, nil);
     [_textContentManager removeTextLayoutManager: self];
     if (!TLM_LAYOUT(self)->_adoptedLayoutManager)
@@ -595,6 +597,10 @@ static const char contentManagerDelegateKey;
     [self _invalidateFragmentsFromOffset: 0];
     [TLM_LAYOUT(self)->_renderingAttributes release];
     TLM_LAYOUT(self)->_renderingAttributes = nil;
+    [TLM_LAYOUT(self)->_cachedAttachments release];
+    TLM_LAYOUT(self)->_cachedAttachments = nil;
+    [TLM_LAYOUT(self)->_cachedAttachmentProviders release];
+    TLM_LAYOUT(self)->_cachedAttachmentProviders = nil;
     [[NSNotificationCenter defaultCenter] removeObserver: self];
     TLM_LAYOUT(self)->_observedStorage = nil;
     if (newStorage != nil) {
@@ -627,6 +633,8 @@ static const char contentManagerDelegateKey;
              !([storage changeInLength] != 0 && [TLM_LAYOUT(self)->_renderingAttributes length] == [storage length]))
         [self _adjustRenderingAttributesForEditedRange: [storage editedRange] changeInLength: [storage changeInLength]];
     [self _shiftWalksForEditAt: [storage editedRange].location editedLength: [storage editedRange].length changeInLength: [storage changeInLength]];
+    if ([TLM_LAYOUT(self)->_cachedAttachments count] > 0)
+        [self _pruneCachedAttachmentProvidersInStorage: storage];
     [self _invalidateFragmentsFromOffset: [storage editedRange].location];
 }
 
@@ -675,6 +683,10 @@ static const char contentManagerDelegateKey;
     if (container == _textContainer)
         return;
     [self _invalidateFragmentsFromOffset: 0];
+    [TLM_LAYOUT(self)->_cachedAttachments release];
+    TLM_LAYOUT(self)->_cachedAttachments = nil;
+    [TLM_LAYOUT(self)->_cachedAttachmentProviders release];
+    TLM_LAYOUT(self)->_cachedAttachmentProviders = nil;
 
     [container retain];
     // An adopted layout manager is the text view's own; its containers are not ours to move.
