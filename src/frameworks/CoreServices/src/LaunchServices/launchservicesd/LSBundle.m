@@ -652,6 +652,7 @@ static void upgradeDBSchemaTo3(void)
 		");"
 		"CREATE INDEX `app_doc_ostype_doc_index` ON `app_doc_ostype`(`doc`);"
 		"CREATE INDEX `app_doc_ostype_index` ON `app_doc_ostype`(`ostype`);"
+		"CREATE INDEX `app_doc_ostype_nocase_index` ON `app_doc_ostype`(`ostype` COLLATE NOCASE);"
 		"UPDATE `bundle` SET `checksum` = 0;"
 		"UPDATE `globals` SET `value` = '3' WHERE `key` = 'version';"
 		"COMMIT;",
@@ -666,11 +667,30 @@ static void upgradeDBSchemaTo3(void)
 	}
 }
 
+// Existing v3 databases lack the COLLATE NOCASE lookup indexes; add them in place without forcing a rescan.
+static void ensureSearchIndexes(void)
+{
+	char* errorMessage = NULL;
+
+	sqlite3_exec(g_database.sqliteHandle,
+		"CREATE INDEX IF NOT EXISTS `app_doc_uti_nocase_index` ON `app_doc_uti`(`uti` COLLATE NOCASE);"
+		"CREATE INDEX IF NOT EXISTS `app_doc_ostype_nocase_index` ON `app_doc_ostype`(`ostype` COLLATE NOCASE);"
+		"CREATE INDEX IF NOT EXISTS `app_doc_extension_nocase_index` ON `app_doc_extension`(`extension` COLLATE NOCASE);",
+		NULL, NULL, &errorMessage);
+
+	if (errorMessage != NULL)
+	{
+		NSLog(@"launchservicesd: ensureSearchIndexes error: %s\n", errorMessage);
+		sqlite3_free(errorMessage);
+	}
+}
+
 static void setupDBSchema(void)
 {
 	FMResultSet* rs = [g_database executeQuery:@"select value from `globals` where key = ?", @"version"];
 	if (![rs next])
 	{
+		[rs close];
 		createDBSchema();
 	}
 	else
@@ -685,6 +705,7 @@ static void setupDBSchema(void)
 		{
 			// TODO: This is where we'll do DB schema updates or possibly just delete everything and index from scratch
 		}
+		ensureSearchIndexes();
 	}
 }
 
