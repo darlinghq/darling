@@ -235,6 +235,19 @@ void SetControl32BitMaximum(ControlRef theControl, SInt32 newMaximum);
 #ifndef __LP64__
 SInt32 GetControlViewSize(ControlRef theControl);
 void SetControlViewSize(ControlRef theControl, SInt32 newViewSize);
+typedef struct AuxCtlRec AuxCtlRec;
+typedef AuxCtlRec* AuxCtlPtr;
+typedef AuxCtlPtr* AuxCtlHandle;
+struct AuxCtlRec
+{
+	Handle acNext;
+	ControlRef acOwner;
+	Handle acCTable;
+	SInt16 acFlags;
+	SInt32 acReserved;
+	SInt32 acRefCon;
+};
+Boolean GetAuxiliaryControlRecord(ControlRef theControl, AuxCtlHandle* acHndl);
 SInt32 GetControlReference(ControlRef theControl);
 void SetControlReference(ControlRef theControl, SInt32 data);
 #endif
