@@ -1626,6 +1626,11 @@ static Dialog* makeDialogOfItems(const Rect* bounds, WindowClass cls, WindowAttr
 		discard(d);
 		return NULL;
 	}
+#ifndef __LP64__
+	// Like the windows of NewWindow, the program gets the events of a dialog (WaitNextEvent) and passes them on to
+	// DialogSelect; a modal dialog is run by ModalDialog, which takes them itself
+	_HIWindowSetClassic(d->window);
+#endif
 	if (title && title[0])
 	{
 		CFStringRef string = CFStringCreateWithPascalString(NULL, title, kCFStringEncodingMacRoman);
