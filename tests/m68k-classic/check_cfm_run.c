@@ -602,7 +602,8 @@ static void quit_report(void)
 }
 
 /* In a child: a CODE application opens a library with GetMemFragment (its term routine replaced by one that adds 1 to a variable) and quits by
-   ending: 0 its entry point returns, 1 ExitToShell, 2 a jump to 0 (a crash). The child reports the count when the process ends, however it ends. */
+   ending: 0 its entry point returns, 1 ExitToShell, 2 a jump to 0 (a crash), 3 a second fragment with the same term routine is loaded and its
+   init routine calls ExitToShell. The child reports the count when the process ends, however it ends. */
 static void quit_child(int fd, unsigned ending)
 {
 	uint8_t file[FX68_MAX];
@@ -641,7 +642,18 @@ static void quit_child(int fd, unsigned ending)
 
 		cfm_call(&c, 3, get, 7, V(&quit_sc, R0));
 	}
-	if (ending == 1) {
+	if (ending == 3) {
+		const struct arg second[] = { { IMM, CONT2(&quit_sc) }, { IMM, (uint32_t)len }, { IMM, NAME(&quit_sc) + 0x20 }, { IMM, CFM_LOAD_REFERENCE },
+			{ PTR, V(&quit_sc, CID + 1) }, { IMM, 0 }, { IMM, 0 } };
+
+		if (!init_jumps_to(file, len, FOREIGN(&quit_sc)))
+			_exit(96);
+		memcpy(at(&quit_sc, CONT2(&quit_sc), (uint32_t)len), file, len);
+		put_pstring(&quit_sc, NAME(&quit_sc) + 0x20, "InitQuit");
+		wr16(&quit_sc, FOREIGN(&quit_sc), EXIT_TO_SHELL);
+		cfm_call(&c, 3, second, 7, V(&quit_sc, R0 + 1));
+		finish(&c);
+	} else if (ending == 1) {
 		w16(&c, EXIT_TO_SHELL);
 	} else if (ending == 2) {
 		w16(&c, 0x4EF9);  /* JMP 0 */
@@ -692,6 +704,8 @@ static void check_quit(void)
 	CHECK("the entry point returns with a library open: its term ran once", quit_by(0, &terms) == 0 && terms == 1);
 	CHECK("ExitToShell from the entry point with a library open: its term ran once", quit_by(1, &terms) == 0 && terms == 1);
 	CHECK("a crash with a library open: no term ran", quit_by(2, &terms) == CLASSIC_EXIT_FAILURE && terms == 0);
+	CHECK("ExitToShell from a second fragment's init: the library's term ran once, and not the term of the fragment whose init is running "
+		"(GUESS C107)", quit_by(3, &terms) == 0 && terms == 1);
 }
 
 int main(void)
