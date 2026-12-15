@@ -67,6 +67,7 @@ struct request {
 	int package;                   /* a call of the Dialog Manager's package (SF*GetFile, SF*PutFile, Custom*): always its dialog */
 	void *your_data;
 	uint8_t *pb, *pb_name;         /* the CInfoPBRec and the name it points at, in memory the 68K can reach */
+	uint8_t *live_reply;           /* the program's StandardFileReply, which describes the selection while its dialog hook runs */
 	const struct classic_glue_env *env;
 };
 
@@ -864,6 +865,9 @@ static int16_t call_hook_dialog(const struct request *rq, int16_t item, void *di
 static void *make_dialog(struct sfdlg *s)
 {
 	struct request *rq = s->rq;
+	/* where is the upper-left corner of the dialog: the point (-1,-1) of CustomGetFile and CustomPutFile centers it on the screen (Inside Macintosh: Files,
+	   Standard File Package), and so does 0 here (the calls that take no place) */
+	int centered = rq->where == 0 || (rq->custom && rq->where == 0xFFFFFFFFu);
 	void *dialog = NULL;
 	uint8_t bounds[8], title[1] = { 0 };
 	int height = 0, top = rq->where >> 16 & 0xFFFF, left = rq->where & 0xFFFF;
@@ -875,7 +879,7 @@ static void *make_dialog(struct sfdlg *s)
 		items = make_items(s, &height);
 		if (items == NULL)
 			return NULL;
-		if (rq->where == 0) {
+		if (centered) {
 			top = 60;
 			left = 40;
 		}
@@ -886,11 +890,43 @@ static void *make_dialog(struct sfdlg *s)
 			return NULL;
 		}
 	}
-	if (rq->where == 0)
+	if (centered)
 		RepositionWindow(GetDialogWindow(dialog), NULL, WIN_CENTER_ON_MAIN_SCREEN);
 	else if (rq->dialog_id != 0)
 		MoveWindow(GetDialogWindow(dialog), (int16_t)left, (int16_t)top, 0);
 	return dialog;
+}
+
+/* While the dialog hook of an enhanced call (StandardGetFile, CustomGetFile and the put calls) runs, the reply record describes the selection:
+   sfFile is the selected item (its parent is the folder shown) with sfIsFolder or sfIsVolume set, and with nothing selected it has the folder shown
+   as its parent and an empty name (Inside Macintosh: Files, Standard File Package: sfIsFolder and sfIsVolume are meaningful only during a dialog
+   hook, and the directory selection hook takes the folder shown from sfFile.parID). The hook reaches it through the data pointer of the Custom calls. */
+static void sync_live_reply(const struct sfdlg *s)
+{
+	uint8_t *reply = s->rq->live_reply;
+	const struct entry *e = s->sel >= 0 && s->sel < s->count ? &s->entries[s->sel] : NULL;
+	uint8_t *file;
+
+	if (reply == NULL)
+		return;
+	file = reply + STD_FILE;
+	memset(file, 0, FSSPEC_SIZE);
+	classic_put32(reply + STD_TYPE, 0);
+	classic_put16(file + FSS_VREF, (uint16_t)s->vol);
+	classic_put32(file + FSS_PARID, (uint32_t)s->dir);
+	if (e != NULL) {
+		memcpy(file + FSS_NAME, e->name, e->name[0] + 1u);
+		if (!s->rq->put && !e->is_dir)
+			classic_put32(reply + STD_TYPE, e->type);
+	}
+	reply[STD_ISFOLDER] = e != NULL && e->is_dir;
+	reply[STD_ISVOLUME] = 0;
+}
+
+static int16_t call_hook_synced(const struct sfdlg *s, int16_t item)
+{
+	sync_live_reply(s);
+	return call_hook_dialog(s->rq, item, s->dialog);
 }
 
 /* Runs the Standard File dialog of the Dialog Manager (a hook, a modal filter or a dialog ID was given); returns 1 with the choice in spec */
@@ -942,18 +978,18 @@ static int run_dialog_manager(struct request *rq, uint8_t spec[FSSPEC_SIZE], uin
 		if (get_text(&s, s.it_name, text) && text[0] != 0)
 			SelectDialogItemText(s.dialog, (int16_t)s.it_name, 0, 255);
 	}
-	call_hook_dialog(rq, HOOK_FIRST_CALL, s.dialog);
+	call_hook_synced(&s, HOOK_FIRST_CALL);
 	ShowWindow(GetDialogWindow(s.dialog));
 	SelectWindow(GetDialogWindow(s.dialog));
 	for (;;) {
 		item = 0;
 		ModalDialog((void *)(uintptr_t)sf_modal_filter, &item);
-		item = call_hook_dialog(rq, item, s.dialog);
+		item = call_hook_synced(&s, item);
 		if (process_item(&s, item))
 			break;
 		s.enter = 0;
 	}
-	call_hook_dialog(rq, HOOK_LAST_CALL, s.dialog);
+	call_hook_synced(&s, HOOK_LAST_CALL);
 	current_dialog = NULL;
 	DisposeDialog(s.dialog);
 	if (s.good && s.chosen[0] == 0) {
@@ -1117,6 +1153,7 @@ static void ask(struct request *rq, uint8_t *reply, int standard)
 
 	if (reply == NULL)
 		return;
+	rq->live_reply = standard ? reply : NULL;
 	if (!run_dialog(rq, spec, &type, &flags, &replacing)) {
 		memset(reply, 0, standard ? STD_SIZE : SFREPLY_SIZE);
 		return;
