@@ -67,6 +67,38 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     NSRange _wordWrapRange;
     CGFloat _wordWrapWidth;
     NSGlyph _wordWrapPreviousGlyph;
+
+    NSTypesetter *_targetTypesetter;
+    NSRect _lineProposedRect;
+    NSRect _lineInitialRect;
+    NSRange _paragraphGlyphRange;
+    NSRange _paragraphSeparatorGlyphRange;
 }
+
++ (NSTypesetter_concrete *) _activeEngineForTypesetter: (NSTypesetter *) target;
++ (void) _computeLineFragmentRect: (NSRectPointer) lineFragmentRect
+                         usedRect: (NSRectPointer) lineFragmentUsedRect
+                    remainingRect: (NSRectPointer) remainingRect
+                 forTextContainer: (NSTextContainer *) container
+                     proposedRect: (NSRect) proposedRect
+                      lineSpacing: (CGFloat) lineSpacing
+           paragraphSpacingBefore: (CGFloat) paragraphSpacingBefore
+            paragraphSpacingAfter: (CGFloat) paragraphSpacingAfter;
+- (NSRange) _activeParagraphGlyphRange;
+- (NSRange) _activeParagraphSeparatorGlyphRange;
+- (void) _layoutGlyphsInLayoutManager: (NSLayoutManager *) layoutManager
+                 startingAtGlyphIndex: (NSUInteger) glyphIndex
+               endingBeforeGlyphIndex: (NSUInteger) endGlyphIndex
+             maxNumberOfLineFragments: (NSUInteger) maxNumLines
+                       nextGlyphIndex: (NSUInteger *) nextGlyph
+                        forTypesetter: (NSTypesetter *) target;
+- (void) _computeLineFragmentRect: (NSRectPointer) lineFragmentRect
+                         usedRect: (NSRectPointer) lineFragmentUsedRect
+                    remainingRect: (NSRectPointer) remainingRect
+          forStartingGlyphAtIndex: (NSUInteger) startingGlyphIndex
+                     proposedRect: (NSRect) proposedRect
+                      lineSpacing: (CGFloat) lineSpacing
+           paragraphSpacingBefore: (CGFloat) paragraphSpacingBefore
+            paragraphSpacingAfter: (CGFloat) paragraphSpacingAfter;
 
 @end
