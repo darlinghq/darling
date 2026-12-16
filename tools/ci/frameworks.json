@@ -262,6 +262,7 @@
   "pfw-LinkServices": {"dirs": ["src/private-frameworks/LinkServices"], "deps": []},
   "pfw-LocalAuthenticationRecoveryUI": {"dirs": ["src/private-frameworks/LocalAuthenticationRecoveryUI"], "deps": []},
   "pfw-LoggingSupport": {"dirs": ["src/private-frameworks/LoggingSupport"], "deps": []},
+  "pfw-MSUDataAccessor": {"dirs": ["src/private-frameworks/MSUDataAccessor"], "deps": []},
   "pfw-Marco": {"dirs": ["src/private-frameworks/Marco"], "deps": []},
   "pfw-MediaExperience": {"dirs": ["src/private-frameworks/MediaExperience"], "deps": []},
   "pfw-MessagesKit": {"dirs": ["src/private-frameworks/MessagesKit"], "deps": []},
