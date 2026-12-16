@@ -90,18 +90,7 @@ function(darling_bybylang_add_object out_object out_target)
 		set(_bybylang_root "${BYBYLANG_ROOT}")
 		set(_compiler_dir "${CMAKE_CURRENT_BINARY_DIR}/bybylang-tool")
 		set(_compiler "${_compiler_dir}/bybylang")
-		file(GLOB_RECURSE _bybylang_sources CONFIGURE_DEPENDS
-			"${_bybylang_root}/*.nim"
-			"${_bybylang_root}/*.c"
-			"${_bybylang_root}/*.h"
-			"${_bybylang_root}/*.m"
-			"${_bybylang_root}/*.inc"
-			"${_bybylang_root}/*.metal"
-			"${_bybylang_root}/*.comp"
-			"${_bybylang_root}/*.glsl"
-		)
-		list(FILTER _bybylang_sources EXCLUDE REGEX "/tests/")
-		list(FILTER _bybylang_sources EXCLUDE REGEX "/demo/")
+		set(_bybylang_sources "${_bybylang_root}/bybylang.nim")
 		add_custom_command(OUTPUT "${_compiler}"
 			COMMAND "${CMAKE_COMMAND}" -E make_directory "${_compiler_dir}"
 			COMMAND "${_nim_executable}" c -d:release --hints:off --colors:off
@@ -130,7 +119,8 @@ function(darling_bybylang_add_object out_object out_target)
 			set(_cache "${CMAKE_CURRENT_BINARY_DIR}/bybylang-cache-${_arch}")
 			set(_cctools "${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/misc")
 			set(_sdk "${CMAKE_SOURCE_DIR}/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk")
-			set(_pass_c "${CMAKE_C_FLAGS} -arch ${_arch} -B ${_cctools} -isysroot ${_sdk}")
+			set(_libc_includes "-I${CMAKE_SOURCE_DIR}/src/external/libc/include -I${CMAKE_SOURCE_DIR}/src/external/libc/generated/private-include -I${CMAKE_SOURCE_DIR}/src/external/libc/generated/derived")
+			set(_pass_c "${CMAKE_C_FLAGS} ${_libc_includes} -arch ${_arch} -B ${_cctools} -isysroot ${_sdk}")
 			set(_deployment_target_flag "")
 			if (CMAKE_OSX_DEPLOYMENT_TARGET)
 				set(_deployment_target_flag "-mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET}")
