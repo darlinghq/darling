@@ -3,8 +3,9 @@
 # Copyright (C) 2026 Lubos Dolezel
 # Runs the screen mode fixture (fixture_screenmode.h) through the installed LaunchCFMApp three times: with no resource file (no SIZE
 # resource), with a SIZE resource whose flags lack acceptSuspendResumeEvents (bit 14), and with one that has it. The first two get the
-# classic screen, 512 by 342, as qd.screenBits.bounds; the third the main display (Inside Macintosh: Processes, the SIZE resource: an
-# application that sets the flag shares the screen with the others). The user's defaults must not set ClassicScreen in the domain
+# classic screen, 640 by 480 for a PowerPC application, as qd.screenBits.bounds; the third the screen of an application with windows of the
+# window system (Inside Macintosh: Processes, the SIZE resource: an application that sets the flag shares the screen with the others), which
+# has the same default size: that the mode differs is checked by test_classic_screen, this checks the size every case sees. The user's defaults must not set ClassicScreen in the domain
 # org.darlinghq.classic. Needs a Darling with DARLING_PPC, the `darling` command on PATH (DPREFIX set), and a window system: pass its
 # environment, for example DISPLAY=:93, or DARLING_APPKIT_BACKEND=wayland WAYLAND_DISPLAY=... XDG_RUNTIME_DIR=... for Wayland.
 #
@@ -34,11 +35,8 @@ d = open(sys.argv[1], "rb").read()
 if len(d) != 8:
     print("FAIL: %s: expected 8 bytes, got %d" % (sys.argv[2], len(d))); sys.exit(1)
 top, left, bottom, right = struct.unpack(">4h", d)
-classic = (top, left, bottom, right) == (0, 0, 342, 512)
-want = sys.argv[2] != "set"
-if classic != want or top != 0 or left != 0 or bottom <= 0 or right <= 0:
-    print("FAIL: %s: qd.screenBits.bounds is (%d, %d, %d, %d): %s" % (sys.argv[2], top, left, bottom, right,
-        "not the classic screen (0, 0, 342, 512)" if want else "the classic screen, not the main display"))
+if (top, left, bottom, right) != (0, 0, 480, 640):
+    print("FAIL: %s: qd.screenBits.bounds is (%d, %d, %d, %d), not (0, 0, 480, 640)" % (sys.argv[2], top, left, bottom, right))
     sys.exit(1)
 print("PASS: %s: qd.screenBits.bounds is (%d, %d, %d, %d)" % (sys.argv[2], top, left, bottom, right))
 PY

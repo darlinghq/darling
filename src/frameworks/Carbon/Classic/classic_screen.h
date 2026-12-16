@@ -15,7 +15,8 @@
    globals, the global coordinate space) is a setting of its own, the same in both modes. ClassicScreenSize.<creator> (a string:
    WIDTHxHEIGHT, at least 512x342) for the application whose creator code that is, then ClassicScreenSize for every application,
    give it; "display" is the main display's size. A value that is not valid is ignored, and the next one down decides. Without a
-   setting, the classic screen is 512x342, the screen of the Macs those applications were written for, and the screen of an
+   setting, the classic screen of a 68K application is 512x342, the screen of the Macs those applications were written for (a PowerPC application's
+   is 640x480: the smallest screen of any PowerPC Mac), and the screen of an
    application with windows of the window system is 640x480, the 13-inch colour Mac's. With windows of the window system the
    windows stay windows of the host (each one a toplevel window): only the screen they are placed on is of that size, centred on
    the host display, so that a window the application puts relative to the screen's bounds is on the host display; a size that
@@ -62,9 +63,9 @@ int classic_screen_wanted(enum classic_setting app, enum classic_setting global,
 int classic_screen_parse_size(const char *spec, int *width, int *height);
 
 /* The size of the main screen from the application's ClassicScreenSize.<creator> (app) and the global ClassicScreenSize (global), each
-   a string or NULL: the first that classic_screen_parse_size accepts, else the default of the mode (512x342 for the classic screen,
-   640x480 otherwise). 1 when a setting gave it. *width and *height are 0 and 0 for "display". */
-int classic_screen_pick_size(const char *app, const char *global, int classic_screen, int *width, int *height);
+   a string or NULL: the first that classic_screen_parse_size accepts, else the default of the mode (512x342 for the classic screen of a 68K
+   application, 640x480 otherwise: a PowerPC application's classic screen is that size too). 1 when a setting gave it. *width and *height are 0 and 0 for "display". */
+int classic_screen_pick_size(const char *app, const char *global, int classic_screen, int powerpc, int *width, int *height);
 
 /* The scale from the application's setting (app) and the global one (global), each 1 to 4, or 0 for none or an invalid one: the
    first valid one, else CLASSIC_SCREEN_SCALE. */
@@ -80,6 +81,6 @@ uint32_t classic_screen_creator(const char *path, const struct cfm_file *file, c
    MBarHeight and DeskPattern of the classic screen. Nonzero when the classic screen was started.
    Nothing happens in a host without the routines (the host tests). */
 int classic_screen_choose(const char *path, const struct cfm_file *file, const struct cfm_host *host, const char *name,
-	uint8_t *lowmem);
+	uint8_t *lowmem, int powerpc);
 
 #endif
