@@ -1260,13 +1260,18 @@ static int code_signing_gate(int fd, uint64_t image_offset, struct load_results*
 	uint32_t policy = dserver_code_signing_policy_off;
 	uint32_t flags = 0;
 	int code;
+	bool launch_requirement = false;
 
 	if (own_code_signing_state(&state))
 		policy = state.code_signing_policy;
 	if (policy > dserver_code_signing_policy_enforce)
 		policy = dserver_code_signing_policy_enforce;
 
-	if (policy == dserver_code_signing_policy_enforce) {
+	// A failed policy query must not admit an image whose checkout has a requirement.
+	if (dserver_rpc_cs_has_launch_requirement(&launch_requirement) < 0)
+		refuse_executable("launch requirement could not be read");
+
+	if (launch_requirement || policy == dserver_code_signing_policy_enforce) {
 		int snapshot = mldr_snapshot_image(fd);
 		if (snapshot < 0) {
 			char problem[128];
@@ -1278,7 +1283,13 @@ static int code_signing_gate(int fd, uint64_t image_offset, struct load_results*
 		fd = snapshot;
 	}
 
-	code = dserver_rpc_cs_register_image(fd, image_offset, &flags);
+	if (launch_requirement) {
+		code = dserver_rpc_cs_register_launch_image(fd, image_offset, &flags);
+		if (code < 0 || !(flags & CS_VALID))
+			refuse_executable("does not satisfy the launch requirement");
+	} else {
+		code = dserver_rpc_cs_register_image(fd, image_offset, &flags);
+	}
 
 	if (policy == dserver_code_signing_policy_enforce) {
 		// under enforce, darlingserver reports CS_VALID only for a valid signature
