@@ -19,8 +19,7 @@ execute from a host page while a neighbour is changed (the zero fill briefly mak
   Consequence: a guest that mixes RW data and RX code in one 16K page (x86_64 segments with 4K alignment may
   do) fails at the second request. The loader must pad such segments to 16K, or the engine must be
   allowed to keep X off the host and rely on `gmem_check` (not done here).
-- PROT_NONE on a 4K page whose host page stays accessible: the host allows the access, `gmem_check`
-  denies it. The same holds for a write to a read-only 4K page next to a writable one.
+- PROT_NONE or read-only on a 4K page whose host page stays accessible: under default union mode (`g_strict == 0`), the host allows the access and `gmem_check` denies it. Under opt-in strict mode (`gmem_set_strict(1)`), mixed 16K host pages use the intersection of their 4K pages (`hinter`, unmapped slots count as `0`), so permitted accesses on neighbouring 4K pages fault into `fex_host` and are checked/emulated at 4K granularity (`gmem_host_prot`, `gmem_host_sync`, `fex_mem_emu.h`) while forbidden accesses exit 70. The same strict check covers write-to-read-only 4K pages next to writable ones.
 - Private file mappings are copies (pread into anonymous memory, any 4K offset, EOF reads zero),
   so they see no later file changes and cost a read. `MAP_SHARED` needs addr, len and offset
   multiples of 16K, a file, and unmaps whole host pages only (`GMEM_EINVAL` otherwise).
@@ -41,15 +40,15 @@ execute from a host page while a neighbour is changed (the zero fill briefly mak
 
 ## FEX hook points (`FEXCore/HLE/SyscallHandler.h`)
 
-Wired in `src/startup/mldr/emu/fex/macos/fex_host.cpp` for Mach-O guests: the mapper maps segments through gmem without PROT_EXEC, and the syscall
-path (stack arguments, write buffers) uses `gmem_check`. Not wired: the JIT's own loads and stores, so a 4K page that is unmapped or
-read-only inside a populated host page stays accessible to guest code; and the items below.
+Wired in `src/startup/mldr/emu/fex/macos/fex_host.cpp` for Mach-O `x86_64` and `i386` guests:
+- After initial load, `load_macho` enables strict 4K intersection (`gmem_set_strict(1)`).
+- Every host syscall access to guest memory checks `gmem_check` and temporarily lifts/restores mixed host pages via `GuestMemAccess` (`gmem_host_sync`).
+- JIT loads/stores/atomics hitting a mixed 16K host page fault into `on_signal()`, which checks `gmem_check` first and emulates permitted ARM64 memory instructions in `emu_mixed_access` (`fex_mem_emu.h`) or fails loud (exit 70) on denial.
 
 - `NeedsCodeValidation`: false for guest X pages, which never share a host page with W. True for
   X pages mapped from a shared file (the file can change under us).
-- `CanReadGuestCode(start, len)`: `gmem_check(start, len, GMEM_PROT_READ) == 0`.
-- `GuardedCodeViews`: a host page whose union is 0 but has mapped pages is guarded; the frontend
-  would copy the bytes out through a temporary RW window (not implemented in gmem).
+- `CanReadGuestCode(start, len)`: true when `[start, start+len)` is inside the window, readable by `gmem_check`, and every covered 16K host page's intersection allows read.
+- `GuardedCodeViews(GuestHostPage, Views)`: for a mixed 16K host page whose intersection lacks read, copies readable 4K pieces under transient `gmem_host_sync(..., 1)` into a 16K scratch buffer and restores the host page before decoding.
 - Syscall path (read, write, mmap arguments): `gmem_check` before touching guest memory.
 - Engine loads and stores: the interpreter engines (PPC, 68k) call `gmem_check` per access;
   cost is one table byte per touched 4K page, so a per-access call is the hot-path concern.
