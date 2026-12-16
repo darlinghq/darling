@@ -21,6 +21,9 @@ int main(int argc, char **argv)
     if (argc != 2)
         return 2;
 
+    assert(CFGetTypeID(_kLSOpenOptionArchitectureSubtypeKey) == CFStringGetTypeID());
+    assert(CFEqual(_kLSOpenOptionArchitectureSubtypeKey, CFSTR("_kLSOpenOptionArchitectureSubtypeKey")));
+
     CFArrayRef empty = CFArrayCreate(NULL, NULL, 0, &kCFTypeArrayCallBacks);
     CFURLRef application = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)argv[1],
         strlen(argv[1]), true);

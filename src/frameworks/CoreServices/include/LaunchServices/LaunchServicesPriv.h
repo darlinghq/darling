@@ -68,6 +68,7 @@ extern const CFStringRef _kLSOpenOptionBackgroundLaunchKey;
 // Declared as in WebKit's LaunchServicesSPI.h.
 extern const CFStringRef _kLSOpenOptionActivateKey;
 extern const CFStringRef _kLSOpenOptionPreferRunningInstanceKey;
+extern const CFStringRef _kLSOpenOptionArchitectureSubtypeKey;
 extern const CFStringRef _kLSOpenOptionArgumentsKey;
 extern const CFStringRef _kLSOpenOptionEnvironmentVariablesKey;
 extern const CFStringRef _kLSAuditTokenKey;
