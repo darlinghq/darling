@@ -256,12 +256,6 @@ static int16_t get_shared_library(struct classic_cfm *c, const struct classic_gl
 	if (cidp == NULL || !pascal_name(library, CFM_NAME_MAX, name))
 		return CFM_FRAG_PARAM;
 	result = cfm_get_shared_library(&c->fragments, name, a[1], a[2], &connection);
-	if (result == CFM_FRAG_OK && connection->fragment == NULL && !classic_mm_import_has_library(connection->library)) {
-		/* GUESS C94: nothing of this library can be served to 68k code, so it is absent; the use the call took is given back */
-		if (a[2] != CFM_LOAD_FIND)
-			cfm_close_connection(&c->fragments, connection);
-		result = CFM_FRAG_NO_LIBRARY;
-	}
 	if (result == CFM_FRAG_OK) {
 		if ((id = id_or_release(c, connection, a[2])) == 0)
 			return CFM_FRAG_NO_MEMORY;

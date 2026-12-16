@@ -1195,6 +1195,24 @@ OSErr SndSetSysBeepState(short sysBeepState)
 	return noErr;
 }
 
+// The level of the Sound Driver's GetSoundVol and SetSoundVol, 0 to 7; a program that never sets it finds the loudest (GUESS.tsv C65). A level
+// outside the range is clamped to it. The host's own volume is not changed: it stays what the user set.
+static short g_soundVol = 7;
+
+void GetSoundVol(short* level)
+{
+	if (!level)
+		return;
+	std::lock_guard<std::mutex> lock(g_settingsLock);
+	*level = g_soundVol;
+}
+
+void SetSoundVol(short level)
+{
+	std::lock_guard<std::mutex> lock(g_settingsLock);
+	g_soundVol = level < 0 ? 0 : level > 7 ? 7 : level;
+}
+
 OSErr GetSysBeepVolume(long* level)
 {
 	if (!level)

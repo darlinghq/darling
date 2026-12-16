@@ -620,18 +620,20 @@ static const char *make_spec(struct classic_tb *tb, const struct classic_tb_env 
 
 /* FSOpen(fileName, vRefNum, *refNum), FSDelete(fileName, vRefNum), GetFInfo(fileName, vRefNum, *fndrInfo) and SetFInfo(fileName,
    vRefNum, *fndrInfo): the file the name, the volume and the default directory give is found with FSMakeFSSpec and the work is done
-   by FSpOpenDF (permission fsCurPerm, the data fork, as the book has FSOpen do), FSpDelete, FSpGetFInfo and FSpSetFInfo, so
+   by FSpOpenDF (permission fsCurPerm, the data fork, as the book has FSOpen do), FSpDelete, FSpGetFInfo and FSpSetFInfo (Rename,
+   SetFLock and RstFLock: FSpRename, FSpSetFLock and FSpRstFLock), so
    that their errors are Carbon's: fnfErr for a file that is not there and the rest. */
 const char *classic_tb_file_call(struct classic_tb *tb, const struct classic_tb_env *env, enum classic_tb_file_call which,
 	uint32_t name, int16_t vref, uint32_t arg, int32_t *err)
 {
-	static const char *const routines[] = { "FSOpen", "FSDelete", "GetFInfo", "SetFInfo" };
-	static const char *const carbons[] = { "FSpOpenDF", "FSpDelete", "FSpGetFInfo", "FSpSetFInfo" };
+	static const char *const routines[] = { "FSOpen", "FSDelete", "GetFInfo", "SetFInfo", "Rename", "SetFLock", "RstFLock" };
+	static const char *const carbons[] = { "FSpOpenDF", "FSpDelete", "FSpGetFInfo", "FSpSetFInfo", "FSpRename", "FSpSetFLock", "FSpRstFLock" };
 	uint32_t spec, a[8] = { 0 }, r3;
 	const char *m;
 
-	if (which != CLASSIC_TB_FSDELETE && guest(env, arg, which == CLASSIC_TB_FSOPEN ? 2 : 16) == NULL) {
-		*err = CLASSIC_TB_PARAMERR;  /* no place for the answer, or no information to set */
+	if (which != CLASSIC_TB_FSDELETE && which != CLASSIC_TB_SETFLOCK && which != CLASSIC_TB_RSTFLOCK
+		&& guest(env, arg, which == CLASSIC_TB_FSOPEN ? 2 : which == CLASSIC_TB_RENAME ? 1 : 16) == NULL) {
+		*err = CLASSIC_TB_PARAMERR;  /* no place for the answer, or no information or new name to set */
 		return NULL;
 	}
 	if ((m = make_spec(tb, env, routines[which], name, vref, &spec, err)) != NULL || *err != CLASSIC_TB_NOERR)
@@ -643,6 +645,8 @@ const char *classic_tb_file_call(struct classic_tb *tb, const struct classic_tb_
 		a[2] = arg;
 		break;
 	case CLASSIC_TB_FSDELETE:
+	case CLASSIC_TB_SETFLOCK:
+	case CLASSIC_TB_RSTFLOCK:
 		break;
 	default:
 		a[1] = arg;

@@ -19,15 +19,10 @@
 
 #import <UIKit/UIKit.h>
 #import <AppKit/NSColor.h>
-#import <AppKit/NSFont.h>
 #import <AppKit/NSWindow.h>
 
 @interface UIColor (DarlingPrivate)
 - (NSColor *)nsColor;
-@end
-
-@interface UIFont (DarlingPrivate)
-- (NSFont *)nsFont;
 @end
 
 @interface UIView (DarlingPrivate)

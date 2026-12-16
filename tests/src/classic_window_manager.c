@@ -302,6 +302,16 @@ static void test_classic_window_misc(void)
 	pinned = PinRect(&r, (Point) { 30, 40 });
 	CHECK((short) (pinned >> 16) == 30 && (short) pinned == 40);
 
+	// CloseWindow takes the window away (its storage is the program's own)
+	{
+		Rect bounds = { 100, 100, 200, 300 };
+		WindowRef w = NewWindow(NULL, &bounds, (ConstStr255Param) "\1t", false, 0, (WindowRef) -1, false, 0);
+
+		CHECK(w != NULL && IsValidWindowPtr(w));
+		CloseWindow(w);
+		CHECK(!IsValidWindowPtr(w));
+	}
+
 	RgnHandle gray = GetGrayRgn();
 	Rect box;
 	CHECK(gray != NULL);

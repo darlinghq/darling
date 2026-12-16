@@ -25,6 +25,7 @@
 #include <CoreFoundation/CFBag.h>
 #include <FSEvents/FSEvents.h>
 #include <dispatch/dispatch.h>
+#include <pthread.h>
 
 // Returns the next event ID of the counter shared by all streams.
 extern uint64_t _FSEventsAllocateEventID(void) __attribute__((visibility("hidden")));
@@ -50,7 +51,11 @@ extern uint64_t _FSEventsAllocateEventID(void) __attribute__((visibility("hidden
 	CFMutableBagRef _runloops;
 	CFRunLoopSourceRef _rlSource;
 	int _fd;
+	FSEventStreamEventId _sinceWhen;
 	FSEventStreamEventId _lastEventID;
+	pthread_mutex_t _lastEventIDLock;
+	bool _lastEventIDLockInitialized;
+	bool _historyPending;
 	bool _running;
 	CFTimeInterval _latency;
 	bool _deliveryArmed;
@@ -68,6 +73,7 @@ extern uint64_t _FSEventsAllocateEventID(void) __attribute__((visibility("hidden
 -(instancetype)initWithPaths:(NSArray*)pathsToWatch
 					device:(dev_t)device
 					mountPath:(NSString*)mountPath
+					sinceWhen:(FSEventStreamEventId)sinceWhen
 					latency:(CFTimeInterval)latency
 						flags:(FSEventStreamCreateFlags)flags
 					context:(FSEventStreamContext*)context

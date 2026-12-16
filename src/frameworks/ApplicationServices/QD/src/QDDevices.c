@@ -543,6 +543,12 @@ GDHandle GetGDevice(void)
 	return h ? h : GetMainDevice();
 }
 
+// The TheGDevice low-memory global (Carbon's LowMem.h spelling): the current device, which GetGDevice() answers
+GDHandle LMGetTheGDevice(void)
+{
+	return GetGDevice();
+}
+
 void SetGDevice(GDHandle gd)
 {
 	pthread_mutex_lock(&gLock);

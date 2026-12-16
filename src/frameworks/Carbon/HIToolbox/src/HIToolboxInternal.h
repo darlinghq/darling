@@ -140,6 +140,7 @@ EventTargetRef _HIApplicationEventTarget(void);
 // The classic Event Manager (ClassicEvents.c, MacWindows.c)
 Boolean _HIClassicEventsEnabled(void);
 Boolean _HIWindowIsClassic(WindowRef window);
+void _HIWindowSetClassic(WindowRef window);
 void _HIWindowUpdateReported(WindowRef window);
 Boolean _HIEventIsForClassicWindow(EventRef event);
 

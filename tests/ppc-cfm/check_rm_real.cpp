@@ -26,6 +26,7 @@
 extern "C" {
 #include "cfm_file.h"
 #include "cfm_host_posix.h"
+#include "cfm_low_probe.h"
 #include "cfm_resfork.h"
 #include "cfm_tmp.h"
 }
@@ -230,6 +231,8 @@ static void check_found(const char *what)
 
 int main()
 {
+	if (!cfm_test_has_low_space(0x50000000u))
+		return 77;
 	char path[TMP_PATH], err[200];
 	std::vector<uint8_t> fork = app_fork_bytes(), file;
 

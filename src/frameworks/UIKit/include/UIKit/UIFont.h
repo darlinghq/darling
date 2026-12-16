@@ -12,27 +12,7 @@
 #ifndef UIKIT_UIFONT_H
 #define UIKIT_UIFONT_H
 
-#import <Foundation/NSObject.h>
-#import <CoreGraphics/CGGeometry.h>
-
-@class NSString;
-
-@interface UIFont : NSObject {
-@private
-	CGFloat _pointSize;
-	NSString *_fontName;
-	BOOL _bold;
-}
-
-+ (UIFont *)systemFontOfSize:(CGFloat)size;
-+ (UIFont *)boldSystemFontOfSize:(CGFloat)size;
-+ (UIFont *)fontWithName:(NSString *)name size:(CGFloat)size;
-
-@property (nonatomic, readonly) CGFloat pointSize;
-@property (nonatomic, readonly) NSString *fontName;
-@property (nonatomic, readonly) CGFloat ascender;
-@property (nonatomic, readonly) CGFloat descender;
-
-@end
+/* UIFont and UIFontDescriptor are implemented in AppKit for both AppKit and UIKit clients. */
+#import <AppKit/UIFont.h>
 
 #endif /* UIKIT_UIFONT_H */
