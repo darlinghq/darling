@@ -1,6 +1,8 @@
 #include <CoreServices/MDItem.h>
 #include <limits.h>
 #include <pthread.h>
+#include <dispatch/dispatch.h>
+#include <dlfcn.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -21,6 +23,10 @@ struct __MDItem {
 	CFStringRef path;
 	CFStringRef name;
 };
+
+// XMP attributes
+const CFStringRef kMDItemXMPCredit               = CFSTR("kMDItemXMPCredit");
+const CFStringRef kMDItemXMPDigitalSourceType    = CFSTR("kMDItemXMPDigitalSourceType");
 
 // common attributes
 const CFStringRef kMDItemAttributeChangeDate     = CFSTR("kMDItemAttributeChangeDate");
@@ -524,6 +530,29 @@ Boolean MDItemSetAttribute(MDItemRef item, CFStringRef name, CFTypeRef value) {
 	// i'm guessing falsy return indicates error? (this is a private function, and the code calling it does no error checking)
 	return false;
 };
+
+// No item has a cache file: per MDItem.h the handler gets one XPC null per item. xpc_null_create
+// is looked up at runtime and is a singleton, so the array needs no retain callbacks.
+#if __BLOCKS__  // the ppc slice is built by a compiler without blocks
+void MDItemGetCacheFileDescriptors(CFArrayRef items, void (^completionHandler)(CFArrayRef array)) {
+	if (!completionHandler) {
+		return;
+	}
+	CFIndex n = items ? CFArrayGetCount(items) : 0;
+	void *(*xpcNull)(void) = dlsym(RTLD_DEFAULT, "xpc_null_create");
+	const void **nulls = calloc(n ? n : 1, sizeof(void *));
+	for (CFIndex i = 0; i < n; i++) {
+		nulls[i] = xpcNull ? xpcNull() : kCFNull;
+	}
+	static const CFArrayCallBacks noCallBacks;
+	CFArrayRef result = CFArrayCreate(kCFAllocatorSystemDefault, nulls, n, &noCallBacks);
+	free(nulls);
+	dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+		completionHandler(result);
+		CFRelease(result);
+	});
+}
+#endif
 
 // Private SPI used by Mail. Signatures are inferred from callers; Darling has no Spotlight store,
 // so nothing is recorded and the functions report that nothing was done.

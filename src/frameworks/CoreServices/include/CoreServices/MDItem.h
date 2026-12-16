@@ -31,6 +31,10 @@
 extern "C" {
 #endif
 
+// XMP attributes
+extern const CFStringRef kMDItemXMPCredit;
+extern const CFStringRef kMDItemXMPDigitalSourceType;
+
 // common attributes
 extern const CFStringRef kMDItemAttributeChangeDate;
 extern const CFStringRef kMDItemAudiences;
@@ -236,6 +240,10 @@ CFDictionaryRef MDItemCopyAttributeList(MDItemRef item, ...);
 CFArrayRef MDItemCopyAttributeNames(MDItemRef item);
 
 Boolean MDItemSetAttribute(MDItemRef item, CFStringRef name, CFTypeRef value);
+
+#if __BLOCKS__
+void MDItemGetCacheFileDescriptors(CFArrayRef items, void (^completionHandler)(CFArrayRef array));
+#endif
 
 // Private SPI (signatures inferred from callers)
 void _MDRegisterMailClient(void);
