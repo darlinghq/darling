@@ -26,6 +26,7 @@
 #include <CoreMedia/CMTimeRange.h>
 #include <CoreMedia/CMTimeMapping.h>
 #include <CoreMedia/CMFormatDescription.h>
+#include <CoreMedia/CMMetadata.h>
 #include <CoreMedia/CMBlockBuffer.h>
 #include <CoreMedia/CMSimpleQueue.h>
 #include <CoreMedia/CMSampleBuffer.h>

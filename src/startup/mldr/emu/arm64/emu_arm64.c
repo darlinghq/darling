@@ -21,6 +21,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/ioctl.h>
 #include <sys/epoll.h>
 #include <sys/mman.h>
@@ -35,6 +36,7 @@
 #include <sys/sysinfo.h>
 #include <sys/stat.h>
 #include <sys/time.h>
+#include <sys/vfs.h>
 #include <unistd.h>
 #if defined(SYS_openat2) && __has_include(<linux/openat2.h>)
 #include <linux/openat2.h>
@@ -453,6 +455,19 @@ static long dispatch_elfcall(uint32_t index, struct darling_emu_arm64_state* sta
 		return host_elfcalls->darling_thread_terminate((void*)x[0], x[1], x[2]);
 	case ELFCALL_INDEX(get_errno):
 		return host_elfcalls->get_errno();
+	case ELFCALL_INDEX(shm_open):
+	case ELFCALL_INDEX(shm_unlink): {
+		// libsystem_kernel already converted the flags and scoped the name.
+		char name[PATH_MAX];
+		const int error = emu_arm64_vm_read_string(&guest_vm, x[0], name, sizeof(name));
+		if (error) {
+			errno = -error;
+			return -1;
+		}
+		if (index == ELFCALL_INDEX(shm_open))
+			return host_elfcalls->shm_open(name, (int)x[1], (unsigned short)x[2]);
+		return host_elfcalls->shm_unlink(name);
+	}
 	case ELFCALL_INDEX(dserver_socket_address):
 		return (uintptr_t)&elfcalls->socket_address;
 	case ELFCALL_INDEX(dserver_per_thread_socket):
@@ -515,7 +530,7 @@ static long fd_pair_result(int result, uintptr_t address, const int fds[2])
 	return -EFAULT;
 }
 
-enum arm64_file_op { ARM64_READ, ARM64_PREAD, ARM64_WRITE, ARM64_GETDENTS64 };
+enum arm64_file_op { ARM64_READ, ARM64_PREAD, ARM64_WRITE, ARM64_PWRITE, ARM64_GETDENTS64 };
 
 static size_t max_rw_count(void)
 {
@@ -529,7 +544,7 @@ static long file_io(enum arm64_file_op operation, const uint64_t* x)
 	const size_t max_io = max_rw_count();
 	const uint64_t count = operation == ARM64_GETDENTS64 ? (uint32_t)x[2] : x[2];
 	const size_t size = count > max_io ? max_io : (size_t)count;
-	const bool writing = operation == ARM64_WRITE;
+	const bool writing = operation == ARM64_WRITE || operation == ARM64_PWRITE;
 	if (!emu_arm64_vm_access(&guest_vm, x[1], size, writing ? PROT_READ : PROT_WRITE))
 		return -EFAULT;
 
@@ -550,7 +565,8 @@ static long file_io(enum arm64_file_op operation, const uint64_t* x)
 		if (!emu_arm64_vm_read(&guest_vm, x[1], buffer, size, false))
 			result = -EFAULT;
 		else
-			result = io_result(write(fd, buffer, size));
+			result = io_result(operation == ARM64_WRITE ? write(fd, buffer, size) :
+				pwrite(fd, buffer, size, (off_t)x[3]));
 	} else {
 		if (operation == ARM64_GETDENTS64) {
 			// The two Linux ABIs share the linux_dirent64 layout.
@@ -713,15 +729,52 @@ static long socket_sendto(const uint64_t* x)
 	return result;
 }
 
-// These four flag bits differ between AArch64 and x86 Linux.
-static uint64_t host_open_flags(uint64_t guest)
+static long socket_recvfrom(const uint64_t* x)
 {
-	uint64_t flags = guest & ~UINT64_C(0740000);
-	if (guest & 0040000) flags |= 0200000; // O_DIRECTORY
-	if (guest & 0100000) flags |= 0400000; // O_NOFOLLOW
-	if (guest & 0200000) flags |= 0040000; // O_DIRECT
-	if (guest & 0400000) flags |= 0100000; // O_LARGEFILE
-	return flags;
+	struct sockaddr_storage address;
+	socklen_t address_size = sizeof(address);
+	socklen_t guest_address_size = 0;
+	if (x[4]) {
+		if (!emu_arm64_vm_read(&guest_vm, x[5], &guest_address_size, sizeof(guest_address_size), false) ||
+			!emu_arm64_vm_access(&guest_vm, x[5], sizeof(guest_address_size), PROT_WRITE))
+			return -EFAULT;
+		if (guest_address_size > INT_MAX)
+			return -EINVAL;
+	}
+
+	const size_t limit = max_rw_count();
+	const size_t size = x[2] > limit ? limit : (size_t)x[2];
+	if (!emu_arm64_vm_access(&guest_vm, x[1], size, PROT_WRITE))
+		return -EFAULT;
+	void* payload = size ? malloc(size) : NULL;
+	if (size && !payload)
+		return -ENOMEM;
+
+	long result = io_result(recvfrom((int)x[0], payload, size, (int)x[3],
+		x[4] ? (struct sockaddr*)&address : NULL, x[4] ? &address_size : NULL));
+	if (result >= 0) {
+		size_t copied = address_size < guest_address_size ? address_size : guest_address_size;
+		const struct emu_arm64_vm_output outputs[] = {
+			{x[1], payload, (size_t)result < size ? (size_t)result : size},
+			{x[4], &address, copied < sizeof(address) ? copied : sizeof(address)},
+			{x[5], &address_size, x[4] ? sizeof(address_size) : 0},
+		};
+		if (!emu_arm64_vm_write_outputs(&guest_vm, outputs, 3))
+			result = -EFAULT;
+	}
+	free(payload);
+	return result;
+}
+
+// The AArch64 and x86 Linux encodings swap these two pairs in either direction.
+static uint64_t swap_open_flags(uint64_t flags)
+{
+	uint64_t translated = flags & ~UINT64_C(0740000);
+	if (flags & 0040000) translated |= 0200000;
+	if (flags & 0100000) translated |= 0400000;
+	if (flags & 0200000) translated |= 0040000;
+	if (flags & 0400000) translated |= 0100000;
+	return translated;
 }
 
 // The Linux asm-generic/stat.h LP64 wire layout used by AArch64.
@@ -762,6 +815,33 @@ static long file_stat(const uint64_t* x, bool by_fd)
 		.atime_sec = st.st_atim.tv_sec, .atime_nsec = st.st_atim.tv_nsec,
 		.mtime_sec = st.st_mtim.tv_sec, .mtime_nsec = st.st_mtim.tv_nsec,
 		.ctime_sec = st.st_ctim.tv_sec, .ctime_nsec = st.st_ctim.tv_nsec,
+	};
+	return emu_arm64_vm_write(&guest_vm, dest, &guest, sizeof(guest)) ? 0 : -EFAULT;
+}
+
+// Linux asm-generic/statfs.h with 64-bit words and the AArch64 alignment rules.
+struct arm64_linux_statfs {
+	int64_t type, bsize;
+	uint64_t blocks, bfree, bavail, files, ffree;
+	int32_t fsid[2];
+	int64_t namelen, frsize, flags, spare[4];
+};
+_Static_assert(sizeof(struct arm64_linux_statfs) == 120, "AArch64 statfs layout");
+
+static long file_statfs(int fd, uint64_t dest)
+{
+	if (!emu_arm64_vm_access(&guest_vm, dest, sizeof(struct arm64_linux_statfs), PROT_WRITE))
+		return -EFAULT;
+
+	struct statfs info;
+	if (fstatfs(fd, &info) < 0)
+		return -errno;
+
+	const struct arm64_linux_statfs guest = {
+		.type = info.f_type, .bsize = info.f_bsize, .blocks = info.f_blocks,
+		.bfree = info.f_bfree, .bavail = info.f_bavail, .files = info.f_files,
+		.ffree = info.f_ffree, .fsid = { info.f_fsid.__val[0], info.f_fsid.__val[1] },
+		.namelen = info.f_namelen, .frsize = info.f_frsize, .flags = info.f_flags,
 	};
 	return emu_arm64_vm_write(&guest_vm, dest, &guest, sizeof(guest)) ? 0 : -EFAULT;
 }
@@ -1051,6 +1131,14 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 		return epoll_ctl_guest(x);
 	case 25: // fcntl
 		switch ((int)x[1]) {
+		case F_GETFL: {
+			const long flags = io_result(syscall(SYS_fcntl, (int)x[0], F_GETFL));
+			return flags < 0 ? flags : (long)swap_open_flags((unsigned long)flags);
+		}
+		case F_SETFL:
+			return io_result(syscall(SYS_fcntl, (int)x[0], F_SETFL, swap_open_flags((unsigned int)x[2])));
+		case F_DUPFD:
+		case F_DUPFD_CLOEXEC:
 		case F_GETFD:
 		case F_SETFD:
 		case F_ADD_SEALS:
@@ -1069,6 +1157,12 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 			return -EFAULT;
 		return result;
 	}
+	case 32: // flock
+		return io_result(flock((int)x[0], (int)x[1]));
+	case 44: // fstatfs
+		return file_statfs((int)x[0], x[1]);
+	case 46: // ftruncate
+		return io_result(ftruncate((int)x[0], (off_t)x[1]));
 	case 48: { // faccessat
 		char path[PATH_MAX];
 		int error = emu_arm64_vm_read_string(&guest_vm, x[1], path, sizeof(path));
@@ -1081,7 +1175,7 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 		int error = emu_arm64_vm_read_string(&guest_vm, x[1], path, sizeof(path));
 		if (error)
 			return error;
-		return io_result(syscall(SYS_openat, (int)x[0], path, host_open_flags(x[2]), x[3]));
+		return io_result(syscall(SYS_openat, (int)x[0], path, swap_open_flags(x[2]), x[3]));
 	}
 	case 57: // close
 		return io_result(close((int)x[0]));
@@ -1089,7 +1183,7 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 		int fds[2];
 		if (!emu_arm64_vm_access(&guest_vm, x[0], sizeof(fds), PROT_WRITE))
 			return -EFAULT;
-		return fd_pair_result(pipe2(fds, (int)host_open_flags((uint32_t)x[1])), x[0], fds);
+		return fd_pair_result(pipe2(fds, (int)swap_open_flags((uint32_t)x[1])), x[0], fds);
 	}
 	case 61: // getdents64
 		return file_io(ARM64_GETDENTS64, x);
@@ -1101,6 +1195,8 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 		return file_io(ARM64_WRITE, x);
 	case 67: // pread64
 		return file_io(ARM64_PREAD, x);
+	case 68: // pwrite64
+		return file_io(ARM64_PWRITE, x);
 	case 78: { // readlinkat
 		char path[PATH_MAX];
 		int error = emu_arm64_vm_read_string(&guest_vm, x[1], path, sizeof(path));
@@ -1169,6 +1265,14 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 			(int)x[0], x[1], x[2], x[3]);
 	case 136: // rt_sigpending
 		return emu_arm64_signal_pending_mask(&guest_vm, &current_thread->signals, x[0], x[1]);
+	case 154: // setpgid
+		return io_result(syscall(SYS_setpgid, (pid_t)x[0], (pid_t)x[1]));
+	case 155: // getpgid
+		return io_result(syscall(SYS_getpgid, (pid_t)x[0]));
+	case 156: // getsid
+		return io_result(syscall(SYS_getsid, (pid_t)x[0]));
+	case 157: // setsid
+		return io_result(syscall(SYS_setsid));
 	case 168: { // getcpu
 		// The ARM64 commpage describes one guest CPU. Guest pthreads
 		// can move between host CPUs without changing that topology.
@@ -1216,6 +1320,8 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 	}
 	case 206: // sendto
 		return socket_sendto(x);
+	case 207: // recvfrom
+		return socket_recvfrom(x);
 	case 211: // sendmsg
 	case 212: // recvmsg
 		return socket_message(x, x[8] == 212);
@@ -1302,7 +1408,7 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 			if (bytes[i])
 				return -E2BIG;
 		}
-		how.flags = host_open_flags(how.flags);
+		how.flags = swap_open_flags(how.flags);
 		return io_result(syscall(SYS_openat2, (int)x[0], path, &how, sizeof(how)));
 	}
 

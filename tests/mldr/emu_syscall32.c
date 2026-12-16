@@ -107,7 +107,7 @@ static const uint32_t g_translated[] = {
 	20, 64, 158, 199, 200, 201, 202, 220, 224, 240, 318, 355,
 	9, 10, 12, 15, 33, 36, 38, 39, 40, 60, 83, 85, 94, 118, 133, 148,
 	195, 196, 197, 198, 207, 212, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237,
-	271, 296, 297, 298, 300, 301, 302, 303, 304, 305, 306, 307, 320, 353, 437,
+	271, 296, 297, 298, 300, 301, 302, 303, 304, 305, 306, 307, 320, 344, 353, 437,
 	13, 78, 104, 105, 162, 265, 266, 267,
 	41, 42, 63, 142, 145, 146, 168, 254, 255, 256, 291, 292, 293, 308, 309, 319, 322, 323, 325, 326, 327, 328, 329, 330, 331, 332,
 	45, 75, 77, 91, 116, 125, 144, 150, 151, 163, 191, 192, 218, 219, 268, 269, 340,
@@ -115,6 +115,7 @@ static const uint32_t g_translated[] = {
 	55, 143, 221,
 	243, 244,
 	2, 7, 11, 37, 57, 65, 66, 96, 97, 114, 132, 136, 147, 172, 173, 174, 175, 176, 177, 179, 186, 270, 284,
+	187, 239, 383,
 };
 
 static void test_table(void)
@@ -521,6 +522,22 @@ static void test_socket(void)
 	check(SYS(102, 1, 0xfffffff0u, 0, 0, 0, 0) == -EFAULT, "a bad argument array is EFAULT");
 	val[0] = 1;
 	check(sc(14, a, 1, 2 /* SO_REUSEADDR */, guest(val), 4, 0) == 0, "an option with the same layout on both ABIs is passed on (setsockopt SO_REUSEADDR)");
+	// TCP_INFO of a socket that never connected: the state is TCP_CLOSE and no segment went either way (the probe
+	// of select() on macOS's never-connected sockets), and it neither gets ENOSYS nor the message.
+	int tcp = socket(AF_INET, SOCK_STREAM, 0);
+	uint8_t* info = gbuf(256);
+	uint32_t* infolen = (uint32_t*)gbuf(4);
+	memset(info, 0xff, 256);
+	infolen[0] = 256;
+	long info_rc = sc(15, tcp, 6 /* IPPROTO_TCP */, 11 /* TCP_INFO */, guest(info), guest(infolen), 0);
+	check(info_rc == 0 && infolen[0] >= 104 && info[0] == 7 /* TCP_CLOSE */, "getsockopt(TCP_INFO) is passed on");
+	uint32_t segs[2];
+	memcpy(segs, info + 136, sizeof(segs));
+	check(info_rc == 0 && segs[0] == 0 && segs[1] == 0, "getsockopt(TCP_INFO) of a never-connected socket reports no segments");
+	infolen[0] = 4;
+	check(sc(15, tcp, 6, 11, guest(info), guest(infolen), 0) == 0 && infolen[0] == 4, "getsockopt(TCP_INFO) with a short buffer is cut short");
+	check(sc(14, tcp, 6, 11, guest(info), 8, 0) != -ENOSYS, "setsockopt(TCP_INFO) reaches the kernel, which refuses it");
+	close(tcp);
 	int null = open("/dev/null", O_WRONLY);
 	pid_t pid = fork();
 	if (pid == 0) {
@@ -2342,6 +2359,7 @@ static void* dlsym_proc_lookup(void* handle, const char* name)
 	if (strcmp(name, "glXGetProcAddress") == 0) return (void*)h_fake_get_proc;
 	if (strcmp(name, "lrint") == 0) return (void*)h_L_over;
 	if (strcmp(name, "printf") == 0) return dlsym(RTLD_DEFAULT, "printf");
+	if (strcmp(name, "free") == 0) return dlsym(RTLD_DEFAULT, "free");
 	return NULL;
 }
 

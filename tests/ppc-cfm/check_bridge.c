@@ -131,12 +131,35 @@ static uint32_t be32(const uint8_t *p)
 static void test_table(void)
 {
 	static const char *const names[] = { "InitGraf", "InitFonts", "InitWindows", "InitMenus", "InitDialogs",
-		"InitCursor", "MaxApplZone" };
+		"InitCursor", "MaxApplZone", "LMGetTicks", "DeviceLoop", "LMGetMBarHeight", "LMGetMainDevice",
+		"SetA5", "SetCurrentA5", "FlushFonts", "SystemEvent", "LMSetMBarHeight", "LMGetSysEvtMask", "LMSetSysEvtMask", "GetOSEvent", "OSEventAvail", "HandleZone", "PBStatusSync", "LMGetKeyThresh", "LMGetKeyRepThresh", "LMGetApplZone", "SlotVInstall", "SlotVRemove", "PtrZone", "CustomGetFile", "CustomPutFile", "Rename", "SetFLock", "RstFLock" };
 	unsigned i;
 
 	for (i = 0; i < sizeof names / sizeof names[0]; i++)
 		CHECK(names[i], cfm_bridge_find("InterfaceLib", names[i]) != NULL
 			&& cfm_bridge_find("InterfaceLib", names[i])->fn != NULL);
+}
+
+/* SetControlFontStyle is an Appearance Manager call that CarbonLib exports too: a Carbon program imports it from CarbonLib. */
+static void test_carbonlib_set_control_font_style(void)
+{
+	CHECK("CarbonLib has SetControlFontStyle", cfm_bridge_find("CarbonLib", "SetControlFontStyle") != NULL
+		&& cfm_bridge_find("CarbonLib", "SetControlFontStyle")->fn != NULL);
+	CHECK("AppearanceLib still has it", cfm_bridge_find("AppearanceLib", "SetControlFontStyle") != NULL);
+}
+
+/* The keyboard repeat globals: 30 ticks of delay and 5 between repeats (observed on Mac OS X 10.14.4) */
+static void test_key_thresholds(void)
+{
+	struct rig g;
+	uint32_t result = 0;
+
+	rig_init(&g);
+	CHECK("LMGetKeyThresh succeeds", call(&g, "LMGetKeyThresh", 0, &result) == NULL);
+	CHECK("and answers 30", result == 30);
+	CHECK("LMGetKeyRepThresh succeeds", call(&g, "LMGetKeyRepThresh", 0, &result) == NULL);
+	CHECK("and answers 5", result == 5);
+	CHECK("CarbonLib has them too", cfm_bridge_find("CarbonLib", "LMGetKeyThresh") != NULL && cfm_bridge_find("CarbonLib", "LMGetKeyRepThresh") != NULL);
 }
 
 static void test_init_graf(void)
@@ -347,6 +370,8 @@ int main(void)
 	test_second_init_graf();
 	test_the_port_refresh_limits();
 	test_table();
+	test_carbonlib_set_control_font_style();
+	test_key_thresholds();
 	test_init_graf();
 	test_init_graf_failures();
 	test_others();

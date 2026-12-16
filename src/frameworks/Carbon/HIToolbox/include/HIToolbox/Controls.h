@@ -91,6 +91,28 @@ typedef ControlFontStyleRec* ControlFontStylePtr;
 typedef void (*ControlActionProcPtr)(ControlRef theControl, ControlPartCode partCode);
 typedef ControlActionProcPtr ControlActionUPP;
 
+// Custom controls: a control definition function (Control Manager Reference, "Defining Your Own Controls"). The messages are
+// the ones of the classic control definition procedure.
+typedef SInt16 ControlDefProcMessage;
+enum {
+	drawCntl = 0, testCntl = 1, calcCRgns = 2, initCntl = 3, dispCntl = 4, posCntl = 5, thumbCntl = 6, dragCntl = 7,
+	autoTrack = 8, calcCntlRgn = 10, calcThumbRgn = 11, drawThumbOutline = 12
+};
+typedef SInt32 (*ControlDefProcPtr)(SInt16 varCode, ControlRef theControl, ControlDefProcMessage message, SInt32 param);
+typedef ControlDefProcPtr ControlDefUPP;
+enum { kControlDefProcPtr = 0 };
+typedef UInt32 ControlDefType;
+typedef struct ControlDefSpec {
+	ControlDefType defType;
+	union { ControlDefUPP defProc; } u;
+} ControlDefSpec;
+typedef void* ControlCNTLToCollectionUPP;
+#ifndef __LP64__
+// A control whose definition ID (NewControl's procID, 16 times a resource ID plus a variation code) names inCDEFResID is drawn, hit
+// tested and disposed of by the registered function (kControlDefProcPtr), as one of a 'CDEF' resource would be
+OSStatus RegisterControlDefinition(SInt16 inCDEFResID, const ControlDefSpec* inControlDef, ControlCNTLToCollectionUPP inConversionProc);
+#endif
+
 // Control parts
 enum {
 	kControlNoPart = 0,
@@ -172,6 +194,7 @@ enum {
 ControlRef NewControl(WindowRef owningWindow, const Rect* boundsRect, ConstStr255Param controlTitle, Boolean initiallyVisible, SInt16 initialValue, SInt16 minimumValue, SInt16 maximumValue, SInt16 procID, SInt32 controlReference);
 ControlRef GetNewControl(SInt16 resourceID, WindowRef owningWindow);
 void DisposeControl(ControlRef theControl);
+void KillControls(WindowRef theWindow);
 #endif
 OSStatus CreateRootControl(WindowRef inWindow, ControlRef* outControl);
 OSStatus GetRootControl(WindowRef inWindow, ControlRef* outControl);
@@ -212,6 +235,19 @@ void SetControl32BitMaximum(ControlRef theControl, SInt32 newMaximum);
 #ifndef __LP64__
 SInt32 GetControlViewSize(ControlRef theControl);
 void SetControlViewSize(ControlRef theControl, SInt32 newViewSize);
+typedef struct AuxCtlRec AuxCtlRec;
+typedef AuxCtlRec* AuxCtlPtr;
+typedef AuxCtlPtr* AuxCtlHandle;
+struct AuxCtlRec
+{
+	Handle acNext;
+	ControlRef acOwner;
+	Handle acCTable;
+	SInt16 acFlags;
+	SInt32 acReserved;
+	SInt32 acRefCon;
+};
+Boolean GetAuxiliaryControlRecord(ControlRef theControl, AuxCtlHandle* acHndl);
 SInt32 GetControlReference(ControlRef theControl);
 void SetControlReference(ControlRef theControl, SInt32 data);
 #endif
@@ -318,6 +354,14 @@ OSStatus CreateBevelButtonControl(WindowRef window, const Rect* boundsRect, CFSt
 #endif
 OSStatus CreatePushButtonControl(WindowRef window, const Rect* boundsRect, CFStringRef title, ControlRef* outControl);
 OSStatus CreateCheckBoxControl(WindowRef window, const Rect* boundsRect, CFStringRef title, SInt32 initialValue, Boolean autoToggle, ControlRef* outControl);
+
+enum {
+	kControlDisclosureTrianglePointDefault = 0,
+	kControlDisclosureTrianglePointRight = 1,
+	kControlDisclosureTrianglePointLeft = 2
+};
+typedef UInt16 ControlDisclosureTriangleOrientation;
+OSStatus CreateDisclosureTriangleControl(WindowRef window, const Rect* boundsRect, ControlDisclosureTriangleOrientation orientation, CFStringRef title, SInt32 initialValue, Boolean drawTitle, Boolean autoToggles, ControlRef* outControl);
 #ifndef __LP64__
 OSStatus CreateRadioButtonControl(WindowRef window, const Rect* boundsRect, CFStringRef title, SInt32 initialValue, Boolean autoToggle, ControlRef* outControl);
 #endif
@@ -334,6 +378,9 @@ OSStatus CreateGroupBoxControl(WindowRef window, const Rect* boundsRect, CFStrin
 #ifndef __LP64__
 OSStatus CreateSeparatorControl(WindowRef window, const Rect* boundsRect, ControlRef* outControl);
 #endif
+OSStatus CreateEditTextControl(WindowRef window, const Rect* boundsRect, CFStringRef text, Boolean isPassword, Boolean useInlineInput, const ControlFontStyleRec* style, ControlRef* outControl);
+OSStatus CreatePictureControl(WindowRef window, const Rect* boundsRect, const ControlButtonContentInfo* content, Boolean dontTrack, ControlRef* outControl);
+OSStatus CreateIconControl(WindowRef window, const Rect* boundsRect, const ControlButtonContentInfo* icon, Boolean dontTrack, ControlRef* outControl);
 #ifndef __LP64__
 OSStatus CreateUserPaneControl(WindowRef window, const Rect* boundsRect, UInt32 features, ControlRef* outControl);
 #endif

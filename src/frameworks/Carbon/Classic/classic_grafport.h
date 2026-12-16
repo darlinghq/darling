@@ -68,10 +68,18 @@ struct classic_qd_rect { int16_t top, left, bottom, right; };
 struct classic_qd_point { int16_t v, h; };
 struct classic_qd_rgb { uint16_t red, green, blue; };
 
+/* The main screen as the main graphics device describes it: its pixel map record (CLASSIC_PIXMAP_SIZE bytes, with the screen's own
+   baseAddr, rowBytes, bounds and depth) and its rectangle */
+struct classic_qd_screen {
+	const uint8_t *pixmap;
+	struct classic_qd_rect rect;
+};
+
 /* Seam to Darling's QuickDraw (ppc slice) or a mock in host tests. */
 struct classic_qd_host {
 	void *ctx;
-	void *(*new_port)(void *ctx, struct classic_qd_rect *initial_bounds);
+	/* is_color: the port of OpenCPort (a pixel map of the screen's depth) rather than that of OpenPort (a 1-bit BitMap) */
+	void *(*new_port)(void *ctx, struct classic_qd_rect *initial_bounds, int is_color);
 	void (*dispose_port)(void *ctx, void *port);
 	void (*set_port)(void *ctx, void *port);
 	void *(*get_port)(void *ctx);
@@ -117,6 +125,13 @@ struct classic_qd_host {
 	   to dispose_pixels when the port goes. Returns nonzero when the port took the image. */
 	int (*set_port_pixels)(void *ctx, void *port, void **cookie, void *base, uint16_t row_bytes, const struct classic_qd_rect *bounds);
 	void (*dispose_pixels)(void *ctx, void *cookie);
+	/* optional: SetPortBits for a port that is a record (a window of the Window Manager): the port draws into the 1-bit image at base, or into
+	   its own pixels again when base is where they are. Returns nonzero when the port took it. */
+	int (*set_record_bits)(void *ctx, void *port, void *base, uint16_t row_bytes, const struct classic_qd_rect *bounds);
+	/* optional: the main screen (nonzero when the main device has pixels), and the port drawing into those pixels: the portBits of a new
+	   port are the screen (Inside Macintosh: Imaging With QuickDraw, "OpenPort" and "OpenCPort") */
+	int (*screen_view)(void *ctx, struct classic_qd_screen *out);
+	int (*use_screen)(void *ctx, void *port);
 };
 
 struct classic_qd_state {

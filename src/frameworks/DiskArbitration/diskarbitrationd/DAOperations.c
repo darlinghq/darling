@@ -126,6 +126,7 @@ static void sendReply(xpc_connection_t peer, xpc_object_t reply, DAReturn status
 	if (string != NULL)
 		xpc_dictionary_set_string(reply, DA_KEY_STRING, string);
 	xpc_connection_send_message(peer, reply);
+	DAServerOperationComplete();
 }
 
 // QUIRK: when unmount(2) fails, the request fails with 0xC000 | errno (0xC010 for EBUSY), not a kDAReturn code.

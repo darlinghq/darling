@@ -454,11 +454,12 @@ int qtn_proc_init_with_data(qtn_proc_t proc, void* data, size_t data_len) {
 	return 0;
 };
 
-/* Process responsibility. Nothing here tracks who launched whom, so every process is
- * responsible for itself and disclaiming responsibility for a child is accepted. */
+extern int __darling_get_process_responsibility(pid_t pid, pid_t* responsible_pid);
+
 int responsibility_get_pid_responsible_for_pid(int pid)
 {
-	return pid;
+	pid_t responsible_pid;
+	return __darling_get_process_responsibility(pid, &responsible_pid) == 0 ? responsible_pid : pid;
 }
 
 int responsibility_spawnattrs_setdisclaim(void* attrs, int disclaim)

@@ -34,19 +34,39 @@ bool printElfdepMH64(const struct mach_header_64* mhdr);
 bool printFat(const struct fat_header* fhdr);
 bool printTaf(const struct fat_header* fhdr);
 
+static bool classify;
+static const char* sectionKind(const char* name)
+{
+	if (strncmp(name, "__elfname", 16) == 0)
+		return "required";
+	if (strncmp(name, "__elfoptional", 16) == 0)
+		return "optional";
+	return NULL;
+}
+
+static void printName(const char* kind, const char* name)
+{
+	if (classify)
+		printf("%s %s\n", kind, name);
+	else
+		printf("%s\n", name);
+}
+
 int main(int argc, const char** argv)
 {
-	if (argc != 2)
+	classify = argc == 3 && strcmp(argv[1], "--classify") == 0;
+	if (argc != 2 && !classify)
 	{
 		fprintf(stderr, "elfdep: Prints the ELF dependency (SONAME) of a Mach-O file, if any\n");
-		fprintf(stderr, "Usage: elfdep <macho-file>\n");
+		fprintf(stderr, "Usage: elfdep [--classify] <macho-file>\n");
 		return EXIT_FAILURE;
 	}
 
-	int fd = open(argv[1], O_RDONLY);
+	const char* path = argv[argc - 1];
+	int fd = open(path, O_RDONLY);
 	if (fd == -1)
 	{
-		fprintf(stderr, "Cannot open %s: %s", argv[1], strerror(errno));
+		fprintf(stderr, "Cannot open %s: %s", path, strerror(errno));
 		return EXIT_FAILURE;
 	}
 
@@ -91,37 +111,29 @@ bool printElfdep(const struct load_command* lc, const void* base)
 {
 	if (lc->cmd == LC_SEGMENT)
 	{
-		const struct segment_command* sc = (const struct segment_command*) lc;
-
-		if (strcmp(sc->segname, "__TEXT") == 0)
+		const struct segment_command* sc = (const struct segment_command*)lc;
+		const struct section* sect = (const struct section*)(sc + 1);
+		for (uint32_t i = 0; i < sc->nsects; i++, sect++)
 		{
-			const struct section* sect = (const struct section*)(sc+1);
-			for (int i = 0; i < sc->nsects; i++)
+			const char* kind = sectionKind(sect->sectname);
+			if (kind && strncmp(sect->segname, "__TEXT", sizeof(sect->segname)) == 0)
 			{
-				if (strcmp(sect->sectname, "__elfname") == 0)
-				{
-					printf("%s\n", ((const char*)base) + sect->offset);
-					return true;
-				}
-				sect++;
+				printName(kind, (const char*)base + sect->offset);
+				return true;
 			}
 		}
 	}
 	else if (lc->cmd == LC_SEGMENT_64)
 	{
-		const struct segment_command_64* sc = (const struct segment_command_64*) lc;
-
-		if (strcmp(sc->segname, "__TEXT") == 0)
+		const struct segment_command_64* sc = (const struct segment_command_64*)lc;
+		const struct section_64* sect = (const struct section_64*)(sc + 1);
+		for (uint32_t i = 0; i < sc->nsects; i++, sect++)
 		{
-			const struct section_64* sect = (const struct section_64*)(sc+1);
-			for (int i = 0; i < sc->nsects; i++)
+			const char* kind = sectionKind(sect->sectname);
+			if (kind && strncmp(sect->segname, "__TEXT", sizeof(sect->segname)) == 0)
 			{
-				if (strcmp(sect->sectname, "__elfname") == 0)
-				{
-					printf("%s\n", ((const char*)base) + sect->offset);
-					return true;
-				}
-				sect++;
+				printName(kind, (const char*)base + sect->offset);
+				return true;
 			}
 		}
 	}

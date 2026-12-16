@@ -194,7 +194,7 @@ public:
 
 // The exact decimal digits of an extended number are those of mantissa * 2^(e - 16383 - 63); the digit string is then rounded as
 // the decform asks (the shared arithmetic of CarbonCore's num2dec).
-bool BinaryToDecimal(const M68kSaneIO& io, const MFloat80& x, uint32_t dec_addr, uint32_t form_addr)
+bool BinaryToDecimal(const M68kSaneIO& io, const MFloat80& x, uint32_t dec_addr, uint32_t form_addr, RoundingMode mode)
 {
 	const bool fixed = io.read8(io.ctx, form_addr) != 0;
 	const long count = static_cast<int16_t>(io.read16(io.ctx, form_addr + 2));
@@ -218,9 +218,14 @@ bool BinaryToDecimal(const M68kSaneIO& io, const MFloat80& x, uint32_t dec_addr,
 
 	sane_decimal::String exact;
 	long exp10;
-	sane_decimal::exactDecimalOf(x.mantissa(), static_cast<int>(std::max<uint16_t>(x.biasedExponent(), 1)) - MFloat80::bias - 63,
-		&exact, &exp10);
-	const sane_decimal::Digits r = sane_decimal::finiteDigits(fixed, count, kMaxDigits, exact, exp10);
+	sane_decimal::exactDecimalOf(x.mantissa(), static_cast<int>(x.biasedExponent()) - MFloat80::bias - 63, &exact, &exp10);
+	// upward and downward go away from zero or toward it, as the number is negative or positive
+	sane_decimal::Rounding rounding = sane_decimal::Rounding::Nearest;
+	if (mode == RoundingMode::ZERO || (mode == RoundingMode::UP && negative) || (mode == RoundingMode::DOWN && !negative))
+		rounding = sane_decimal::Rounding::TowardZero;
+	else if (mode != RoundingMode::NEAREST)
+		rounding = sane_decimal::Rounding::AwayFromZero;
+	const sane_decimal::Digits r = sane_decimal::finiteDigits(fixed, count, kMaxDigits, exact, exp10, rounding);
 	if (r.tooBig)
 	{
 		WriteDecimal(io, dec_addr, negative, 0, "?");

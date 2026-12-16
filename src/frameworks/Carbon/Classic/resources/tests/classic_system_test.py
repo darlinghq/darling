@@ -704,8 +704,62 @@ def font_checks(res):
     check("NFNT 12: from kCommandCharCode ($11)", first == 0x11, first)
     check("NFNT 12: the command, check and diamond marks and the letters have glyphs",
           all(ow[c - first] != 0xFFFF for c in (0x11, 0x12, 0x13, 0x41, 0x61, 0x80)))
-    check("NFNT 12: no glyph at $F0 (the Apple logo)", last < 0xF0 or ow[0xF0 - first] == 0xFFFF)
+    # $14 (kAppleLogoCharCode, the Apple menu's title) and $F0 (the Apple logo's place in Mac OS Roman) draw Darling's own logo, not
+    # the missing-glyph box and not the Apple logo: 11 by 11 pixels with the foot row on the baseline, advance 13, drawn one pixel in
+    # from the origin (SystemFontSymbols.bdf; PROVENANCE.md FONT-1)
+    logo = ["....###....",
+            "...#####...",
+            ".#########.",
+            ".#.......#.",
+            ".#.#####.#.",
+            ".#.#####.#.",
+            ".#.#####.#.",
+            ".#.......#.",
+            ".#.......#.",
+            "###########",
+            "###.....###"]
+    for code in (0x14, 0xF0):
+        i = code - first
+        left, right = struct.unpack(">2H", d[loc_at + 2 * i:loc_at + 2 * i + 4])
+        picture = ["".join("#" if d[26 + y * row_words * 2 + x // 8] & (0x80 >> (x % 8)) else "." for x in range(left, right))
+                   for y in range(rect_h)]
+        check("NFNT 12: $%02X draws Darling's logo, advance 13" % code,
+              ow[i] == 0x010D and picture == ["." * 11] * 2 + logo + ["." * 11] * 3, (hex(ow[i]), picture))
     check("NFNT 12: the offset/width table ends with -1", ow[-1] == 0xFFFF)
+
+
+# --- 'snd ' -------------------------------------------------------------------------------------------------------
+def snd_checks(res):
+    name, attrs, d = res[("snd ", 65)]
+    check("snd 65: name", name == "Darling beep", name)
+    # Inside Macintosh: Sound, "Sound Resource Formats": format 1 = format, number of synthesizers, (id, init option)
+    # per synthesizer, number of commands, 8 bytes per command; then the data the commands point to.
+    fmt, n_synth, synth, init, n_cmds = struct.unpack(">HHHIH", d[:12])
+    check("snd 65: format 1", fmt == 1, fmt)
+    check("snd 65: one synthesizer, sampledSynth (5), initMono ($80)", (n_synth, synth, init) == (1, 5, 0x80), (n_synth, synth, init))
+    check("snd 65: one command", n_cmds == 1, n_cmds)
+    cmd, p1, p2 = struct.unpack(">HHI", d[12:20])
+    check("snd 65: bufferCmd (81) with the data offset bit", cmd == 0x8000 | 81, hex(cmd))
+    check("snd 65: parameter 2 is the offset of the sound header, right after the command", p2 == 20, p2)
+    sample_ptr, length, rate, loop_start, loop_end, encode, base = struct.unpack(">IIIIIBB", d[20:42])
+    check("snd 65: standard sound header (encode 0), data follows (samplePtr 0)", (sample_ptr, encode) == (0, 0), (sample_ptr, encode))
+    check("snd 65: sample rate is rate22khz (22254.54 Hz)", rate == 0x56EE8BA3, hex(rate))
+    check("snd 65: no loop", (loop_start, loop_end) == (0, 0), (loop_start, loop_end))
+    check("snd 65: base frequency is middle C (60)", base == 60, base)
+    data = d[42:]
+    check("snd 65: length matches the samples", length == len(data), (length, len(data)))
+    check("snd 65: about 0.15 s", abs(length / (rate / 65536.0) - 0.15) < 0.001, length)
+    check("snd 65: the tone is not silent and swings both ways", max(data) > 160 and min(data) < 96)
+    check("snd 65: it decays: the last quarter is quieter than the first",
+          max(abs(b - 128) for b in data[-length // 4:]) < max(abs(b - 128) for b in data[:length // 4]))
+
+
+def ldef_checks(res):
+    # 'LDEF' 0: the stub of Lists.r (LDEF-1 in PROVENANCE.md): move.w #$7FFF,-(sp); _Pack0; move.l (sp)+,a0; lea 20(sp),sp; jmp (a0). The 20 bytes
+    # are the parameters of a list definition procedure (IM Macintosh Toolbox Essentials, List Manager): 2 + 2 + 4 + 4 + 2 + 2 + 4.
+    n, _, d = res[("LDEF", 0)]
+    check("LDEF 0: name", n == "standard list definition", n)
+    check("LDEF 0: the stub", d == bytes.fromhex("3F3C7FFFA9E7205F4FEF00144ED0"), d.hex())
 
 
 EXPECTED = {
@@ -718,8 +772,10 @@ EXPECTED = {
     "itl2": ([0], itl2_checks),
     "itl4": ([0], itl4_checks),
     "DLOG": ([-4000, -3999], dlog_checks),
+    "LDEF": ([0], ldef_checks),
     "FOND": ([0], font_checks),
     "NFNT": ([12], lambda res: None),
+    "snd ": ([65], snd_checks),
 }
 
 

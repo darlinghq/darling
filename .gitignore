@@ -133,3 +133,4 @@ debian/*.substvars
 .idea
 cmake-build-*
 .worktrees/
+build-macos/

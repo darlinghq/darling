@@ -177,8 +177,12 @@ int32_t classic_tb_wd_info(struct classic_tb *tb, int16_t vref, int16_t index, i
 	int16_t *vol, int32_t *dir, int32_t *proc);
 const char *classic_tb_get_vol(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t name, uint32_t vref_out, int32_t *err);
 const char *classic_tb_set_vol(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t name, int16_t vref, int32_t *err);
-/* FSOpen, FSDelete, GetFInfo and SetFInfo: name and vref as the call has them, arg the pointer the call's third parameter holds */
-enum classic_tb_file_call { CLASSIC_TB_FSOPEN, CLASSIC_TB_FSDELETE, CLASSIC_TB_GETFINFO, CLASSIC_TB_SETFINFO };
+/* FSOpen, FSDelete, GetFInfo, SetFInfo, Rename, SetFLock and RstFLock: name and vref as the call has them, arg the pointer the call's third parameter holds */
+const char *classic_tb_create(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t name, int16_t vref, uint32_t creator,
+	uint32_t file_type, int32_t *err);
+/* Rename(oldName, vRefNum, newName) is the same call with the new name as arg; SetFLock and RstFLock take no arg */
+enum classic_tb_file_call { CLASSIC_TB_FSOPEN, CLASSIC_TB_FSDELETE, CLASSIC_TB_GETFINFO, CLASSIC_TB_SETFINFO, CLASSIC_TB_RENAME, CLASSIC_TB_SETFLOCK,
+	CLASSIC_TB_RSTFLOCK };
 const char *classic_tb_file_call(struct classic_tb *tb, const struct classic_tb_env *env, enum classic_tb_file_call which,
 	uint32_t name, int16_t vref, uint32_t arg, int32_t *err);
 const char *classic_tb_pb_delete(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t pb, int32_t *err);
@@ -210,6 +214,9 @@ uint32_t classic_tb_unimplemented_address(const struct classic_tb *tb);
 typedef int (*classic_tb_vbl_run_fn)(void *ctx, uint32_t task, uint32_t proc);
 const char *classic_tb_vinstall(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t task, int32_t *err);
 const char *classic_tb_vremove(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t task, int32_t *err);
+/* Whether the task is in the VBL queue now (a task removed while it waited to run must not run) */
+/* NULL, or what is wrong with the queue (a loop, a link outside guest memory) */
+const char *classic_tb_vbl_queued(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t task, int *queued);
 /* One 60 Hz tick: every task with a nonzero vblCount counts down and runs when it reaches zero (the task may reload it) */
 void classic_tb_vbl_tick(struct classic_tb *tb, const struct classic_tb_env *env, classic_tb_vbl_run_fn run, void *run_ctx);
 

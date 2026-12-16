@@ -45,6 +45,7 @@ OSErr UCConvertCFAbsoluteTimeToLongDateTime(CFAbsoluteTime in, LongDateTime* out
 
 // Seconds since 1.1.1904
 void GetDateTime(unsigned long* secs);
+UInt32 LMGetTime(void);
 
 #ifndef __LP64__
 // A date and time broken into fields; dayOfWeek is 1 for Sunday to 7 for Saturday.
@@ -93,6 +94,8 @@ typedef union LongDateRec LongDateRec;
 typedef SInt8 DateForm;
 enum { shortDate = 0, longDate = 1, abbrevDate = 2 };
 void DateString(long dateTime, DateForm longFlag, Str255 result, Handle intlHandle);
+void IUDateString(long dateTime, DateForm longFlag, Str255 result);
+void IUTimeString(long dateTime, Boolean wantSeconds, Str255 result);
 void TimeString(long dateTime, Boolean wantSeconds, Str255 result, Handle intlHandle);
 void LongDateString(const LongDateTime* dateTime, DateForm longFlag, Str255 result, Handle intlHandle);
 void LongTimeString(const LongDateTime* dateTime, Boolean wantSeconds, Str255 result, Handle intlHandle);
