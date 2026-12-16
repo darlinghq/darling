@@ -20,6 +20,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #import <PackageKit/PackageKit.h>
 #import <darling-stub-forwarding.h>
 
+// GUESS: a notification name whose value is its own name (the usual convention).
+NSNotificationName const PKInstallClientWillRetryFailedPackageExtractionNotification = @"PKInstallClientWillRetryFailedPackageExtractionNotification";
+
 @implementation PKInstallClient
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
