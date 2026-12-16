@@ -6,6 +6,7 @@ set(DYLIB_CURRENT_VERSION "1.0.0")
 
 add_darling_library(LAPACK SHARED
     src/LAPACK.c
+    src/lapack_posv_syev.c
 )
 make_fat(LAPACK)
 target_link_libraries(LAPACK system)
