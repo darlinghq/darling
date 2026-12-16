@@ -1509,7 +1509,7 @@ void _HIClassicScreenCloseRequested(void)
 	switch (HIClassicCloseRequest(&g_close, now))
 	{
 		case kHIClassicCloseSendQuit:
-			if (_HISendQuitAppleEvent() == noErr)
+			if (_HISendQuitAppleEvent(true) == noErr)
 				scheduleClose(now + kHIClassicCloseWait, waitedForQuit);
 			else
 			{

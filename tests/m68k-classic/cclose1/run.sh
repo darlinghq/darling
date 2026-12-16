@@ -13,7 +13,8 @@
 #               and then Force Quit as above
 # Whether the question is on the screen is read from what the keys do: Return is Force Quit (the default button) and Escape is Cancel, so
 # the program ends on Return only if the question is there. Needs a window system (DISPLAY, or WAYLAND_DISPLAY with
-# DARLING_APPKIT_BACKEND=wayland and swaymsg + wtype, in the environment), xdotool for X11.
+# DARLING_APPKIT_BACKEND=wayland, SWAYSOCK and swaymsg, in the environment), xdotool for X11. On Wayland the keys come from KEYS_INJECTOR, the
+# virtual-keyboard-keys helper of the CoreGraphics tests (see its header for how to build it; it waits for a client to bind the keyboard, which wtype does not).
 #
 #   run.sh <scratch directory> <case>
 #   M68K_TC_PREFIX  the m68k-elf binutils (default $HOME/opt/m68k-toolchain)
@@ -57,7 +58,9 @@ close_window() {
 press() { # press KEY (Return or Escape)
 	if [ $WAYLAND = 1 ]; then
 		swaymsg '[title="cclose1"] focus' > /dev/null
-		wtype -k "$1"
+		# evdev codes: Return 28, Escape 1
+		case $1 in Return) code=28 ;; Escape) code=1 ;; esac
+		"${KEYS_INJECTOR:?KEYS_INJECTOR (virtual-keyboard-keys) is needed on Wayland}" 100 $code:1 $code:0
 	else
 		xdotool windowfocus "$WID"
 		xdotool key "$1"
@@ -87,8 +90,8 @@ case $CASE in
 		if [ $CASE = ignores ]; then
 			close_window
 			sleep 2
-			press Return
-			alive || fail "the question came before the wait ended (or the application quit)"
+			# (no key now: before the question is there it would reach the program's own event queue, and the question would take it as its answer)
+			alive || fail "the application quit although it ignores the quit Apple event"
 			sleep 5
 		else
 			close_window

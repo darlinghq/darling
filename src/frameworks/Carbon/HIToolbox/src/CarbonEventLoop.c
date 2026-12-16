@@ -31,6 +31,7 @@
 #include "HIToolboxPrivate.h"
 #include <CarbonCore/MacErrors.h>
 #include <AE/AE.h>
+#include <AE/AEPrivate.h>
 #include <HIServices/Processes.h>
 #include <unistd.h>
 
@@ -355,7 +356,7 @@ void QuitApplicationEventLoop(void)
 // application that handles it receives (Carbon Event Manager documentation: "the standard application
 // event handler calls the default Quit Apple event handler"). The default handler ends the application
 // event loop.
-OSStatus _HISendQuitAppleEvent(void)
+OSStatus _HISendQuitAppleEvent(Boolean fromOutside)
 {
 	AEDesc target;
 	AppleEvent event;
@@ -369,7 +370,12 @@ OSStatus _HISendQuitAppleEvent(void)
 	}
 	if (status == noErr)
 	{
-		status = AESendMessage(&event, NULL, kAENoReply, kAEDefaultTimeout);
+		// A request from outside (the window system's close button) reaches the program the way the quit event of the
+		// Finder does: through its event loop. The own quit command runs the handler at once, as AESendMessage does.
+		if (fromOutside)
+			status = _AEReceiveEvent(&event);
+		else
+			status = AESendMessage(&event, NULL, kAENoReply, kAEDefaultTimeout);
 		AEDisposeDesc(&event);
 	}
 	return status;
@@ -377,7 +383,7 @@ OSStatus _HISendQuitAppleEvent(void)
 
 void _HIQuitApplication(void)
 {
-	if (_HISendQuitAppleEvent() != noErr)
+	if (_HISendQuitAppleEvent(false) != noErr)
 		QuitApplicationEventLoop();
 }
 

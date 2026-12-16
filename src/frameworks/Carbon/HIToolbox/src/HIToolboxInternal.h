@@ -195,7 +195,7 @@ void _HIClassicScreenCloseRequested(void);
 // Has the window system's events of the windows go to this layer (done once a window exists)
 void _HIWindowsObserveWindowSystem(void);
 // Sends the program the quit Apple event (kCoreEventClass, kAEQuitApplication), as the Finder asks a program to quit
-OSStatus _HISendQuitAppleEvent(void);
+OSStatus _HISendQuitAppleEvent(Boolean fromOutside);
 void _HIClassicScreenAcceptBlock(void);
 // The frame that the Window Manager draws around a window of the classic screen: the standard window definitions of Inside
 // Macintosh volume I (Window Manager, "Window Definition IDs")
