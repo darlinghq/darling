@@ -17,6 +17,26 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#import <DiskArbitration/DiskArbitration.h>
+#import <Foundation/NSObject.h>
+
+@class NSDictionary;
+
 @interface DMManager : NSObject
+{
+@private
+    DASessionRef _defaultSession;
+}
+
+- (void)setDefaultDASession:(DASessionRef)session;
+- (DASessionRef)defaultDASession;
+- (DADiskRef)copyWholeDiskForDisk:(DADiskRef)disk error:(int *)error CF_RETURNS_RETAINED;
+
+- (BOOL)unmountDisk:(DADiskRef)disk entireDisk:(BOOL)entireDisk force:(BOOL)force;
+- (BOOL)unmountDisk:(DADiskRef)disk entireDisk:(BOOL)entireDisk force:(BOOL)force errorDict:(NSDictionary **)error;
+- (BOOL)unmountDisk:(DADiskRef)disk entireDisk:(BOOL)entireDisk force:(BOOL)force timeout:(double)timeout errorDict:(NSDictionary **)error;
+
+- (BOOL)ejectDisk:(DADiskRef)disk;
+- (BOOL)ejectDisk:(DADiskRef)disk errorDict:(NSDictionary **)error;
 
 @end

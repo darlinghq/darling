@@ -45,6 +45,25 @@ struct mldr_arm_thread_state64 {
 #endif
 #endif
 
+#if defined(GEN_64BIT) || (!defined(__x86_64__) && !defined(__aarch64__))
+static uint32_t mldr_legacy_platform(uint32_t command, cpu_type_t cpu)
+{
+	const bool intel = cpu == CPU_TYPE_X86 || cpu == CPU_TYPE_X86_64;
+	switch (command) {
+		case LC_VERSION_MIN_MACOSX:
+			return PLATFORM_MACOS;
+		case LC_VERSION_MIN_IPHONEOS:
+			return intel ? PLATFORM_IOSSIMULATOR : PLATFORM_IOS;
+		case LC_VERSION_MIN_TVOS:
+			return intel ? PLATFORM_TVOSSIMULATOR : PLATFORM_TVOS;
+		case LC_VERSION_MIN_WATCHOS:
+			return intel ? PLATFORM_WATCHOSSIMULATOR : PLATFORM_WATCHOS;
+		default:
+			return 0;
+	}
+}
+#endif
+
 static int native_prot(int prot);
 static void load(const char* path, cpu_type_t cpu, bool expect_dylinker, char** argv, struct load_results* lr);
 static void setup_space(struct load_results* lr, bool is_64_bit);
@@ -1020,6 +1039,22 @@ no_slide:;
 				}
 				break;
 			}
+			case LC_BUILD_VERSION:
+				if (header.filetype == MH_EXECUTE && lc->cmdsize >= sizeof(struct build_version_command) &&
+				    p <= header.sizeofcmds &&
+				    sizeof(struct build_version_command) <= header.sizeofcmds - p)
+					lr->platform = ((struct build_version_command*)lc)->platform;
+				break;
+			case LC_VERSION_MIN_MACOSX:
+			case LC_VERSION_MIN_IPHONEOS:
+			case LC_VERSION_MIN_TVOS:
+			case LC_VERSION_MIN_WATCHOS:
+				if (header.filetype == MH_EXECUTE && lr->platform == 0 &&
+				    lc->cmdsize >= sizeof(struct version_min_command) &&
+				    p <= header.sizeofcmds &&
+				    sizeof(struct version_min_command) <= header.sizeofcmds - p)
+					lr->platform = mldr_legacy_platform(lc->cmd, header.cputype);
+				break;
 		}
 
 		p += lc->cmdsize;

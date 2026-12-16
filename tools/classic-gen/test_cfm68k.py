@@ -213,6 +213,14 @@ class Marshal(unittest.TestCase):
         n = imps["NavGetFile"]  # no trap word: still an import by name; 8 parameters, OSErr result above them
         self.assertEqual((n["conv"], n["result"], n["roff"], n["arg_bytes"], n["pops"], n["cbmask"]), ("PASCAL", "STACK", 32, 34, 32, 0x38))
         self.assertEqual((imps["ModalDialog"]["cbmask"], imps["TrackControl"]["cbmask"], c["cbmask"]), (0x1, 0x4, 0x1))
+        slots = lambda name: [(s["offset"], s["slot"], s["voff"], s["size"]) for s in imps[name]["slots"]]
+        # pascal NewRoutineDescriptor(ProcPtr, ProcInfoType, ISAType): the isa is an unsigned char, a word with the value in its
+        # low-order byte, where classic_mm.c reads it (GUESS M6)
+        self.assertEqual(slots("NewRoutineDescriptor"), [(6, 4, 0, 4), (2, 4, 0, 4), (0, 2, 1, 1)])
+        # TrapType = (OSTrap, ToolTrap) is an enumeration (IM: Operating System Utilities, Summary of the Trap Manager): the
+        # high-order byte, though Multiversal spells it SignedByte
+        self.assertEqual(slots("NGetTrapAddress")[-1], (0, 2, 0, 1))
+        self.assertEqual(slots("NSetTrapAddress")[-1], (0, 2, 0, 1))
         self.assertGreater(len(imps), 1000)
 
     def test_mutations_fail_the_rules(self):
@@ -261,6 +269,8 @@ class Marshal(unittest.TestCase):
             (cfm68k, "classify", classify_arrays_by_size),
             (cfm68k, "is_callback", lambda ty, t: False),
             (layout.Types, "slot", tslot(lambda self, t, s: (2, 1, 0) if self.one_byte_kind(t) == "boolean" else s)),  # Boolean in the low byte
+            (layout.Types, "slot", tslot(lambda self, t, s: (2, 0, 0) if self.one_byte_kind(t) == "other" else s)),  # an unnamed byte in the high byte
+            (layout.Types, "slot", tslot(lambda self, t, s: (2, 1, 0) if self.one_byte_kind(t) == "enum" else s)),  # an enumeration in the low byte
             (layout.Types, "slot", tslot(lambda self, t, s: (4, 0, 0) if s[2] == 1 else s)),  # records by value
             (layout.Types, "slot", tslot(lambda self, t, s: (8, 0, 0) if s[2] == 2 else s)),  # double by value
             (layout.Types, "slot", tslot(lambda self, t, s: (4, 0, 0) if t.endswith("]") or t == "Buf8" else s)),  # arrays by value

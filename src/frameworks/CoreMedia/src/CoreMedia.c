@@ -27,6 +27,9 @@ const CFStringRef kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms 
 const CFStringRef kCMSampleAttachmentKey_NotSync = CFSTR("NotSync");
 const CFStringRef kCMSampleAttachmentKey_PartialSync = CFSTR("PartialSync");
 
+// UTF-8 metadata type identifier observed on macOS 26.7.3.
+const CFStringRef kCMMetadataBaseDataType_UTF8 = CFSTR("com.apple.metadata.datatype.UTF-8");
+
 // Interlaced-video field details and the pixel-aspect-ratio extension.
 const CFStringRef kCMFormatDescriptionFieldDetail_TemporalTopFirst = CFSTR("TemporalTopFirst");
 const CFStringRef kCMFormatDescriptionFieldDetail_TemporalBottomFirst = CFSTR("TemporalBottomFirst");

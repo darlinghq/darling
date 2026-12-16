@@ -19,14 +19,21 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 // libdarling-ppc.so: the PowerPC CPU backend of mldr (emu/ppc/emu_ppc_backend.h), Dolphin's PowerPC cores
 // (src/external/dolphin-ppc) behind a C interface. Each host thread that runs guest code has one CPUContext, which
-// DARLING_PPC_CORE chooses the core of (interpreter, cached or jit).
+// DARLING_PPC_CORE chooses the core of (interpreter, cached or jit). The guest's memory is this process's low 4 GiB
+// (base 0), and the JIT needs one inaccessible host page right after it, at 0x1_0000_0000 (the contract is in MMU.h of
+// dolphin-ppc): the backend reserves it when the core is the JIT. mldr-macos reserves its own window; see ppc_host.c.
 
 #include "darling_ppc_common.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <csignal>
+#include <cstdio>
+#include <cstring>
 #include <memory>
 #include <mutex>
+
+#include <sys/mman.h>
 
 #include "Core/PowerPC/CPUContext.h"
 #include "Core/PowerPC/CodeInvalidation.h"
@@ -54,13 +61,49 @@ void ApplyInterpretedHits()
 	ApplyInterpretedHitsOverride("DARLING_PPC_INTERPRETED_HITS", "darling_ppc");
 }
 
+#ifndef MAP_FIXED_NOREPLACE
+#define MAP_FIXED_NOREPLACE 0x100000
+#endif
+
+// The core every context uses, chosen once: DARLING_PPC_CORE, except that a JIT whose guard page cannot be reserved
+// becomes the cached core.
+PowerPC::CoreType g_core;
+
+// The JIT's fastmem needs at least one inaccessible host page right after the guest's 4 GiB (base 0 + 2^32), so that
+// an access that straddles the top of the guest faults there and is redone on the slow path instead of reaching
+// whatever the host has mapped at 0x1_0000_0000 (see MMU.h in dolphin-ppc). Mirrors map_at in
+// emu/emu_guest_alloc32.c: a kernel before 4.17 takes MAP_FIXED_NOREPLACE as a hint, so the address is checked.
+void SelectCoreAndReserveGuardPage()
+{
+	g_core = PowerPC::SelectCore();
+	if (g_core != PowerPC::CoreType::JIT)
+		return;
+	constexpr uintptr_t guard = uintptr_t{1} << 32;
+	void* const page = mmap(reinterpret_cast<void*>(guard), 4096, PROT_NONE,
+		MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+	int error = errno;
+	if (page != MAP_FAILED && reinterpret_cast<uintptr_t>(page) == guard)
+		return;
+	if (page != MAP_FAILED)
+	{
+		munmap(page, 4096);
+		error = EEXIST;
+	}
+	std::fprintf(stderr,
+		"darling_ppc: the guard page at 0x%lx after the guest's 4 GiB could not be reserved: %s (errno %d); "
+		"running the cached interpreter instead of the JIT\n",
+		static_cast<unsigned long>(guard), std::strerror(error), error);
+	g_core = PowerPC::CoreType::CachedInterpreter;
+}
+
 PowerPC::CPUContext& ThisThreadContext()
 {
 	if (!t_context)
 	{
-		static std::once_flag hits_once;
+		static std::once_flag hits_once, core_once;
 		std::call_once(hits_once, ApplyInterpretedHits);
-		t_context = std::make_unique<PowerPC::CPUContext>(uintptr_t{0}, PowerPC::SelectCore());
+		std::call_once(core_once, SelectCoreAndReserveGuardPage);
+		t_context = std::make_unique<PowerPC::CPUContext>(uintptr_t{0}, g_core);
 		t_interrupt_target = &t_context->GetInterpreter();
 	}
 	return *t_context;

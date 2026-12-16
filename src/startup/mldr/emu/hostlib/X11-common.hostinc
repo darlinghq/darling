@@ -82,6 +82,7 @@ field XRROutputInfo modes count=nmode
 field XRRCrtcInfo outputs count=noutput
 field XRRCrtcInfo possible count=npossible
 field XcursorImages images count=nimage
+field XcursorImage pixels count=width*height
 field struct _XkbClientMapRec types count=num_types
 field struct _XkbClientMapRec syms count=num_syms
 field struct _XkbKeyType map count=map_count

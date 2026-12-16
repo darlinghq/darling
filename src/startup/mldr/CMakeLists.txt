@@ -39,7 +39,11 @@ if (NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
 	list(APPEND mldr_sources cpu_caps_x86.c)
 endif()
 
+add_subdirectory(host-heif)
+
 add_executable(mldr ${mldr_sources})
+
+add_subdirectory(host-svg)
 
 # the emulation layer, with the guest architectures src/startup/CMakeLists.txt chose for this host
 if (DARLING_EMU_GUESTS)
@@ -73,6 +77,8 @@ if (DARLING_EMU_GUESTS)
 		emu/hostlib/gen/ffmpeg7.c
 		emu/hostlib/gen/ffmpeg6.c
 		emu/hostlib/gen/m68k.c
+		emu/hostlib/gen/heif.c
+		emu/hostlib/gen/svg.c
 		emu/emu_hostlib_x11.c
 		emu/emu_hostlib32.c
 		emu/emu_hostlib32_thunks.c
@@ -417,7 +423,7 @@ if (DARLING_EMU_GUESTS)
 			emu/hostlib/gen/xkbfile.c emu/hostlib/gen/EGL.c emu/hostlib/gen/dbus.c
 			emu/hostlib/gen/wayland_client.c emu/hostlib/gen/wayland_cursor.c emu/hostlib/gen/wayland_egl.c
 			emu/hostlib/gen/xkbcommon.c emu/hostlib/gen/pulse.c emu/hostlib/gen/pipewire.c
-			emu/hostlib/gen/ffmpeg.c emu/hostlib/gen/ffmpeg8.c emu/hostlib/gen/ffmpeg7.c emu/hostlib/gen/ffmpeg6.c emu/hostlib/gen/m68k.c)
+			emu/hostlib/gen/ffmpeg.c emu/hostlib/gen/ffmpeg8.c emu/hostlib/gen/ffmpeg7.c emu/hostlib/gen/ffmpeg6.c emu/hostlib/gen/m68k.c emu/hostlib/gen/heif.c emu/hostlib/gen/svg.c)
 		target_include_directories(mldr_emu_hostlib_layout_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
 			${FREETYPE_INCLUDE_DIRS} ${PNG_INCLUDE_DIRS} ${JPEG_INCLUDE_DIRS} ${GIF_INCLUDE_DIRS} ${TIFF_INCLUDE_DIRS}
 			${MLDR_TEST_FONTCONFIG_INCLUDE_DIRS})
@@ -494,8 +500,11 @@ if (WITH_DYNARMIC)
 			"Run git submodule update --init --recursive src/external/dynarmic, "
 			"or set DYNARMIC_SOURCE_DIR to an absolute path.")
 	endif()
+	find_package(FFmpeg REQUIRED)
 	add_subdirectory(emu/arm64)
-	target_sources(mldr PRIVATE emu/arm64/emu_arm64.c emu/arm64/emu_arm64_signals.c emu/arm64/emu_arm64_vm.c)
+	target_include_directories(mldr PRIVATE ${FFMPEG_INCLUDE_DIR})
+	target_sources(mldr PRIVATE emu/arm64/emu_arm64.c emu/arm64/emu_arm64_signals.c emu/arm64/emu_arm64_vm.c
+		emu/arm64/emu_arm64_hostlib.c)
 	target_link_libraries(mldr PRIVATE atomic)
 endif()
 

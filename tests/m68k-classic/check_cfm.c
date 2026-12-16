@@ -9,6 +9,13 @@
 /* the generated table is a build product, which the pre-commit syntax check does not have: the build defines this */
 #ifdef CLASSIC_CFM_DRIFT
 #include "classic_traps.h"
+
+/* classic_mm.c's generated Appearance wrappers find Darling's functions here; this test serves none of them */
+void (*classic_glue_import(const char *name))(void)
+{
+	(void)name;
+	return NULL;
+}
 #endif
 
 #define MEM_SIZE 0x20000u
@@ -601,7 +608,7 @@ static void check_symbol_lists(struct classic_cfm *c, uint32_t table_id)
 	CHECK("and its ID lists nothing", count_symbols(c, id, COUNT_AT) == CFM_FRAG_CONNECTION);
 }
 
-/* the guard (GUESS C99): an initialization routine that calls the API is refused, where it would wait for the lock it is holding */
+/* the guard (GUESS C99): an initialization routine that calls the API is refused */
 static void check_guard(struct classic_cfm *c)
 {
 	uint8_t file[FX68_MAX];

@@ -27,6 +27,7 @@ add_framework(QuickLookUI
 		src/QLPreviewItem.m
 		src/QLPreviewPanel.m
 		src/QLPreviewView.m
+		src/QLSeamlessDocumentOpener.m
 
 	DEPENDENCIES
 		system

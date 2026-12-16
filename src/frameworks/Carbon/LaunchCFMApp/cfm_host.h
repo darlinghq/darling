@@ -38,6 +38,9 @@ struct cfm_host {
 	/* Whether the Mach-O image at path (absolute, one of the images of a cfm_library_group) can be loaded. Nonzero if
 	   so. */
 	int (*open_library)(void *ctx, const char *path);
+	/* Why the last open_library that failed refused its image, as one line of text (the dynamic loader's own words), or
+	   NULL if the host cannot tell. The text stays valid until the next open_library. Optional: may be NULL. */
+	const char *(*library_error)(void *ctx);
 	/* The guest address of the symbol called name (its C name, with no leading underscore) in the image at
 	   path, which open_library accepted. Nonzero if it exists. */
 	int (*lookup)(void *ctx, const char *path, const char *name, uint32_t *address);

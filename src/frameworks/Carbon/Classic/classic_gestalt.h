@@ -12,13 +12,6 @@
 #include "classic_glue.h"
 #include "classic_image.h"
 
-/* Set to 1 when task A1b serves Appearance by name. CFM-68K processes then see Mac OS 8.1 ('sysv' $0810) with 'appr' and
-   'apvr'; until then they see System 7.6.1 without Appearance, like classic 68k apps, because 8.1 without Appearance is
-   a combination no real Mac had (plan 11.2). Task A1b deletes this macro and its branches rather than flipping it. */
-#ifndef CLASSIC_APPEARANCE_SERVED
-#define CLASSIC_APPEARANCE_SERVED 0
-#endif
-
 /* Sets the environment of this process: what Gestalt answers for the process kind (CLASSIC_KIND_CODE or
    CLASSIC_KIND_CFM68K) on this CPU model. CLASSIC_ERR_ARG for a PowerPC kind (LaunchCFMApp's processes use Darling's
    Gestalt as it is) and for a model the table does not know. Until it succeeds, both calls below report an error. */
@@ -30,6 +23,13 @@ enum classic_status classic_gestalt_init(enum classic_kind kind, enum classic_mo
    registration answers the selector; memFullErr (-108) when the registry is full; paramErr for a NIL proc or an env without an engine; gestaltUnknownErr before
    classic_gestalt_init. The registry lives until classic_gestalt_init or classic_gestalt_reset. */
 int16_t classic_gestalt_new(const struct classic_glue_env *env, uint32_t selector, uint32_t proc, uint32_t proc_info);
+
+/* NewGestalt and ReplaceGestalt as the traps $A3AD and $A5AD make them, for a 68k program (selector in D0, the address of the selector function
+   in A0; ReplaceGestalt gives the old function's address in A0): the function is entered with the selector in D0 and returns the response
+   in A0 and the OSErr in D0 (Inside Macintosh: Operating System Utilities, Gestalt Manager). Results as classic_gestalt_new; *old is the
+   previous function's address (0 for a selector of the table). The function runs through env->call68k_regs. */
+int16_t classic_gestalt_new_reg(const struct classic_glue_env *env, uint32_t selector, uint32_t proc);
+int16_t classic_gestalt_replace(const struct classic_glue_env *env, uint32_t selector, uint32_t proc, uint32_t *old);
 
 /* Forgets every registered selector function: each holds an engine of the launch that is ending */
 void classic_gestalt_reset(void);

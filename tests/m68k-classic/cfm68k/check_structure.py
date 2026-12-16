@@ -14,7 +14,7 @@ application transition vectors (Figure 9-3), CODE 0 (Figure 9-4) and the routine
 
 What it proves: the resources are exactly cfrg 0, rseg 0, rseg 1, CODE 0 to 2 and SIZE -1; cfrg 0 names an m68k
 application in resource rseg 0, whose secondary ID names the container; the container has a code section, a pattern
-data section and a loader section, four imports by name (two from InterfaceLib, two from AppearanceLib), and relocations
+data section and a loader section, ten imports by name (two from InterfaceLib, five from AppearanceLib, three from NavigationLib), and relocations
 that reach exactly the vector words, the imported pointers and the descriptors; the jump table has its three leading entries and regular
 entries naming real routines of real segments; each segment's header counts and offsets match the table and the
 vectors; every vector holds the model %_segLoader's offset (or the init routine's), the A5 offset and the right
@@ -107,7 +107,7 @@ def parse_container(blob):
     (main_s, main_o, init_s, init_o, term_s, term_o, nlib, nsym, nrh, reloc_at, str_at, hash_at, hash_pow,
      nexp) = be("iIiIiIIIIIIIII", ld, 0)
     need(term_s == -1, "the loader has a term routine")
-    need((nlib, nsym, nrh, nexp) == (2, 4, 1, 0), "loader counts %r, expected 2 libraries, 4 symbols, 1 reloc header, 0 exports" % ((nlib, nsym, nrh, nexp),))
+    need((nlib, nsym, nrh, nexp) == (3, 10, 1, 0), "loader counts %r, expected 3 libraries, 10 symbols, 1 reloc header, 0 exports" % ((nlib, nsym, nrh, nexp),))
     lib_at = 56
     libs = []
     for i in range(nlib):
@@ -229,10 +229,12 @@ def check(res):
     main_vec = vectors[c["main"][1] - a5]
     need((main_vec[2] >> 21) & 0x3FF == 1, "main is not in segment 1")
 
-    # the imports: two by name from InterfaceLib, then two from AppearanceLib, transition vector symbols; the pointers after the vectors
-    need(c["libraries"] == [(b"InterfaceLib", 2, 0, 0), (b"AppearanceLib", 2, 2, 0)],
+    # the imports: two by name from InterfaceLib, then five from AppearanceLib, then three from NavigationLib, transition vector symbols; the pointers after the vectors
+    need(c["libraries"] == [(b"InterfaceLib", 2, 0, 0), (b"AppearanceLib", 5, 2, 0), (b"NavigationLib", 3, 7, 0)],
          "imported libraries (name, symbols, first symbol, options) %r" % (c["libraries"],))
-    need(c["symbols"] == [(b"CallUniversalProc", 2), (b"NewGestalt", 2), (b"RegisterAppearanceClient", 2), (b"SetThemeWindowBackground", 2)],
+    need(c["symbols"] == [(b"CallUniversalProc", 2), (b"NewGestalt", 2), (b"RegisterAppearanceClient", 2), (b"SetThemeWindowBackground", 2),
+                         (b"GetThemeMenuBarHeight", 2), (b"IsThemeInColor", 2), (b"DrawThemeFocusRect", 2),
+                         (b"NavLibraryVersion", 2), (b"NavGetDefaultDialogOptions", 2), (b"NavDisposeReply", 2)],
          "imported symbols %r" % (c["symbols"],))
     cup = a5 + init_at + 12
     ng = cup + 4
@@ -261,9 +263,15 @@ def check(res):
     rd2 = rd + 32
     reg = rd2 + 32
     stwb = reg + 4
-    qd = stwb + 4
-    need(qd + inc["QD_SPAN"] == len(img), "the AppearanceLib pointers and the QuickDraw globals do not end the A5 world")
-    need(img[reg:] == bytes(len(img) - reg), "an AppearanceLib pointer or the QuickDraw globals do not start as 0 (RT 8-21)")
+    mbh = stwb + 4
+    itic = mbh + 4
+    frect = itic + 4
+    nver = frect + 4
+    nopt = nver + 4
+    ndisp = nopt + 4
+    qd = ndisp + 4
+    need(qd + inc["QD_SPAN"] == len(img), "the AppearanceLib and NavigationLib pointers and the QuickDraw globals do not end the A5 world")
+    need(img[reg:] == bytes(len(img) - reg), "an AppearanceLib or NavigationLib pointer or the QuickDraw globals do not start as 0 (RT 8-21)")
     cb = descriptor(rd, 1, 3, [3])          # kCStackBased, 4-byte result, one 4-byte argument
     gn = descriptor(rd2, 0, 2, [3, 3])      # kPascalStackBased, 2-byte result (OSErr), two 4-byte arguments
     need(cb != gn, "both descriptors name the same vector")
@@ -272,7 +280,8 @@ def check(res):
     touched = run_relocs(c["relocs"], len(img))
     want = [(a5 + off + d, k) for off in sorted(vectors) for d, k in ((0, "C"), (4, "D"))]
     want += [(cup, "import 0"), (ng, "import 1"), (rd + 20, "D"), (rd2 + 20, "D"),
-             (reg, "import 2"), (stwb, "import 3")]
+             (reg, "import 2"), (stwb, "import 3"), (mbh, "import 4"), (itic, "import 5"), (frect, "import 6"),
+             (nver, "import 7"), (nopt, "import 8"), (ndisp, "import 9")]
     need(sorted(touched) == sorted(want), "relocated words differ.\n  got  %r\n  want %r" % (sorted(touched), sorted(want)))
 
     # the code of the segments (our own): the jump table calls land on entries, and seg2 calls back to seg1
@@ -302,7 +311,9 @@ def check(res):
         "JT_SEG1_BASE": 56 if entries[0][0] == 1 else None, "JT_SEG2_VALUE": 64 if entries[1][0] == 2 else None,
         "VEC_MAIN": c["main"][1] - a5, "VEC_CB": cb, "VEC_GN": gn, "VEC_INIT": init_at, "G_IMPORT_CUP": cup - a5,
         "G_IMPORT_NG": ng - a5, "RD_OFF": rd - a5, "RD_GN_OFF": rd2 - a5, "G_IMPORT_REG": reg - a5,
-        "G_IMPORT_STWB": stwb - a5, "QD_OFF": qd - a5,
+        "G_IMPORT_STWB": stwb - a5, "G_IMPORT_MBH": mbh - a5, "G_IMPORT_ITIC": itic - a5, "G_IMPORT_FRECT": frect - a5,
+        "G_IMPORT_NVER": nver - a5, "G_IMPORT_NOPT": nopt - a5, "G_IMPORT_NDISP": ndisp - a5,
+        "QD_OFF": qd - a5,
         "SEGLOADER_OFF": segloader, "INSTALL_OFF": vectors[init_at][0],
         "SEG1_MAIN": (main_vec[2] & 0x1FFFFF) * 2, "SEG1_CB": (vectors[cb][2] & 0x1FFFFF) * 2,
         "SEG1_GN": (vectors[gn][2] & 0x1FFFFF) * 2,
