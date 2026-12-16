@@ -28,9 +28,11 @@ typedef PixPatHandle QDPixPatHandle;
 // that uses a port as a record. The fields the record has that QuickDraw keeps elsewhere (the pattern fields, grafVars,
 // the colors as indices, the picture, region and polygon being saved) are not in step with it. After the record come the
 // 48 bytes that the Window Manager uses for the rest of a WindowRecord (a window of the Window Manager is a port that
-// has this record in front of the window's own state, so that a WindowPtr is a GrafPtr); QuickDraw does not look at them.
+// has this record in front of the window's own state, so that a WindowPtr is a GrafPtr), and 16 more for what a
+// DialogRecord has after its WindowRecord (the Dialog Manager's: items, textH, editField, editOpen, aDefItem);
+// QuickDraw does not look at them.
 #define QD_PORT_RECORD_SIZE 108
-#define QD_WINDOW_FIELDS_SIZE 48
+#define QD_WINDOW_FIELDS_SIZE 64
 
 struct QDPort {
 	struct __attribute__((packed, aligned(2))) {
@@ -239,6 +241,9 @@ QD_HIDDEN CTabHandle QDCopyColorTable(CTabHandle source);
 // Test: tests/src/qd_hidden_pen.c
 static inline Boolean QDStdDrawingHidden(const struct QDPort *p) { return p->penVis < 0; }
 GDHandle GetMainDevice(void);
+void QDPortTakeScreenWrites(struct QDPort *p, const Rect *local);
+OSStatus QDBeginCGContextIn(CGrafPtr inPort, CGContextRef *outContext, const Rect *area);
+void QDWindowPortsTakeScreenWrites(const char *screen, const char *before, size_t screenRowBytes, size_t depth, int left, int top, int right, int bottom);
 void SetCPixel(short h, short v, const RGBColor *c);
 void CopyBits(const BitMap *srcBits, const BitMap *dstBits, const Rect *srcRect, const Rect *dstRect,
 		short mode, RgnHandle maskRgn);

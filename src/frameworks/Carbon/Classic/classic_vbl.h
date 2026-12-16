@@ -17,5 +17,9 @@ void classic_vbl_bind(const struct classic_glue_env *env);
 /* VInstall(vblTaskPtr) and VRemove(vblTaskPtr): the task is the address as the 68k gave it; the result is the OSErr */
 int16_t classic_VInstall(void *task);
 int16_t classic_VRemove(void *task);
+/* SlotVInstall(vblBlockPtr, theSlot) and SlotVRemove(vblBlockPtr, theSlot) (Inside Macintosh: Devices, Slot Vertical Retrace Manager): the same tasks
+   and the same queue, whatever the slot */
+int16_t classic_SlotVInstall(void *task, int16_t slot);
+int16_t classic_SlotVRemove(void *task, int16_t slot);
 
 #endif

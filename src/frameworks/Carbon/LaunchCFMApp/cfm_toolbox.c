@@ -42,11 +42,11 @@ const char *const cfm_toolbox_carbon_names[] = {
 	"InitOpenTransportInContext", "CloseOpenTransportInContext", "OTAllocMemInContext", "OTOpenEndpointInContext", "OTCloseProvider",
 	"SndSoundManagerVersion", "SPBVersion",
 	/* the classic-only calls of cfm_classic_calls.c (the classic layer, Classic/classic_toolbox.c, runs them) */
-	"HGetVol", "HSetVol", "FSMakeFSSpec", "FSpOpenDF", "FSpDelete", "FSpCreate", "GetMBarHeight", "GetMainDevice", "FSpGetFInfo", "FSpSetFInfo", "NewPtrClear", "LMSetMemErr", "Gestalt",
+	"HGetVol", "HSetVol", "FSMakeFSSpec", "FSpOpenDF", "FSpDelete", "FSpCreate", "GetMBarHeight", "GetMainDevice", "FSpGetFInfo", "FSpSetFInfo", "FSpRename", "FSpSetFLock", "FSpRstFLock", "NewPtrClear", "LMSetMemErr", "Gestalt",
 	"FrontWindow", "GetNextWindow", "IsWindowVisible", "GetPortBounds", "RectRgn", "SetPortVisibleRegion", "NewRgn", "DisposeRgn",
 	"GetWindowPortBounds", "GetWindowBounds", "CopyRgn", "OffsetRgn", "InvalWindowRgn", "GetQDGlobalsScreenBits", "NewGWorld",
 	"_HIWindowCalcVis", "_HIWindowCalcVisBehind", "_HIWindowPaintOne", "_HIWindowPaintBehind",
-	"GetNextEvent", "EventAvail", "DeviceLoop", "_HIClassicOSEvent",
+	"GetNextEvent", "EventAvail", "DeviceLoop", "_HIClassicOSEvent", "HideMenuBar", "ShowMenuBar",
 };
 _Static_assert(sizeof cfm_toolbox_carbon_names / sizeof cfm_toolbox_carbon_names[0] == CFM_TOOLBOX_CARBON_COUNT,
 	"CFM_TOOLBOX_CARBON_COUNT is the number of names");
@@ -445,6 +445,16 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_get_cur_ap_name)
 	(void)args;
 	return host_address("LMGetCurApName", tb ? tb->application_name : NULL, tb ? tb->ctx : NULL,
 		"application name", result);
+}
+
+/* LMGetFinderName(): a pointer to FinderName, the pascal string with the name of the Finder (Inside Macintosh: Files / Processes name the
+   global, a Str15 that holds "Finder" until a program changes it), which the host keeps. */
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_finder_name)
+{
+	const struct cfm_toolbox_source *tb = env->tb;
+
+	(void)args;
+	return host_address("LMGetFinderName", tb ? tb->finder_name : NULL, tb ? tb->ctx : NULL, "name of the Finder", result);
 }
 
 /* GetDefFontSize(): "the value of the global variable SysFontSize unless that value is 0, in which case 12"

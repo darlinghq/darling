@@ -165,7 +165,7 @@ uint32_t emu_dlsym32_wrap(void* sym_addr, const char* sym_name, char* err_out, s
 
 	const char* sig = emu_dlsym32_lookup_sig(sym_name);
 	const struct emu_hl_library* hl_lib = NULL;
-	const struct emu_hl_func* hl_fn = sig ? NULL : emu_hl_find(sym_name, &hl_lib);
+	const struct emu_hl_func* hl_fn = sig ? NULL : emu_hl_find_provider(sym_name, sym_addr, &hl_lib);
 	if (hl_fn) {
 		const char* why = emu_hostlib32_unsupported(hl_lib, hl_fn->type);
 		if (why) {

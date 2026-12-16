@@ -338,9 +338,19 @@ static struct classic_seg *load_code(struct classic_segloader *sl, int16_t id, s
 		}
 	}
 	if (!(seg = seg_of(sl, id))) {
-		if (sl->nsegs == jt_length / JT_ENTRY) {
-			classic_fail(err, CLASSIC_ERR_RESOURCE, "_LoadSeg: more segments than the %u jump table entries", sl->nsegs);
-			goto refuse;
+		/* A segment need not own a jump table entry of its own: the entries a segment header names may be the ones another
+		   segment named, and each load just rewrites them (Inside Macintosh: Processes, Segment Manager), so the list of loaded
+		   segments is not bounded by the size of the table. */
+		if (sl->nsegs == sl->capacity) {
+			uint32_t capacity = sl->capacity ? sl->capacity * 2 : 16;
+			struct classic_seg *grown = realloc(sl->segs, capacity * sizeof *grown);
+
+			if (!grown) {
+				classic_fail(err, CLASSIC_ERR_HOST, "_LoadSeg: out of memory for the segment list");
+				goto refuse;
+			}
+			sl->segs = grown;
+			sl->capacity = capacity;
 		}
 		seg = &sl->segs[sl->nsegs++];
 	}
@@ -694,6 +704,8 @@ enum classic_status classic_segload_init(struct classic_segloader *sl, const str
 	sl->segs = calloc(img->jt_length / JT_ENTRY, sizeof *sl->segs);
 	if (!sl->segs)
 		return classic_fail(err, CLASSIC_ERR_HOST, "out of memory for the segment list");
+	sl->nsegs = 0;
+	sl->capacity = img->jt_length / JT_ENTRY;
 	return CLASSIC_OK;
 }
 
@@ -701,6 +713,7 @@ void classic_segload_free(struct classic_segloader *sl)
 {
 	free(sl->segs);
 	sl->segs = NULL;
+	sl->nsegs = sl->capacity = 0;
 }
 
 enum classic_native classic_segload_serve(struct classic_segloader *sl, const struct classic_stub *stub, uint8_t *regs,

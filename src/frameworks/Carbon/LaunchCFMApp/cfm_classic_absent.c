@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "cfm_bridge.h"
+#include "cfm_native.h"
 #include "cfm_toolbox.h"
 
 enum {
@@ -219,16 +220,40 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_event_queue)
 	return NULL;
 }
 
-/* LMGetFCBSPtr: the file control block buffer, whose first word is its length; the table of this process has no entries, so the buffer is just that
-   word */
+/* The file control block table and the volume control block queue are the File Manager's (CarbonCore): the pointer to a table that is made from
+   the open forks as PBGetFCBInfo reports them */
+#ifdef __APPLE__
+#define WEAK __attribute__((weak_import))
+#else
+#define WEAK __attribute__((weak))
+#endif
+/* (the launcher has it; a host test of the bridge does not, and then there are no tables) */
+cfm_native_fn cfm_native_find_in_toolbox(void *ctx, const char *name) WEAK;
+
+static uint32_t file_manager_table(const struct cfm_bridge_env *env, const char *name)
+{
+	void *(*get)(void);
+
+	if (cfm_native_find_in_toolbox == NULL || env->host == NULL)
+		return 0;
+	get = (void *(*)(void))cfm_native_find_in_toolbox((void *)(uintptr_t)env->host, name);
+	return get != NULL ? (uint32_t)(uintptr_t)get() : 0;
+}
+
+/* LMGetFCBSPtr: the file control block table, whose first word is its length and in which the block of an open fork is at its reference number
+   (Inside Macintosh: Files, "File Control Blocks") */
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_fcbs_ptr)
 {
-	static uint8_t buffer[8] __attribute__((aligned(4)));
+	(void)args;
+	*result = file_manager_table(env, "_FSGetFCBTable");
+	return NULL;
+}
 
-	(void)env; (void)args;
-	buffer[0] = 0;
-	buffer[1] = 2;
-	*result = (uint32_t)(uintptr_t)buffer;
+/* LMGetVCBQHdr and GetVCBQHdr: the header of the queue of volume control blocks (Inside Macintosh: Files, "Volume Control Blocks") */
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_vcb_q_hdr)
+{
+	(void)args;
+	*result = file_manager_table(env, "_FSGetVCBQHdr");
 	return NULL;
 }
 

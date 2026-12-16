@@ -22,6 +22,12 @@
 
 @implementation OSLogEventStore
 
+// GUESS: callers (Xcode) only need a non-nil store for the local log archive; every message sent to
+// it falls into the stub forwarding below.
++ (instancetype)localStore {
+    return [[[self alloc] init] autorelease];
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
 }

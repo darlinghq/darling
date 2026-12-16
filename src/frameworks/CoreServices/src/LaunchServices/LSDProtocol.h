@@ -41,6 +41,14 @@
 #define LSD_DESKTOP_MAX_BYTES (1024 * 1024)
 #define LSD_DESKTOP_MAX_APPS 4096
 
+// Register the running sender from its Mach audit identity for the lifetime
+// of the connection. Reply: "err", "pid".
+#define LSD_OP_ASN_CHECKIN "asn-checkin"
+// Look up a registered running process. Request: "audit-token" (data).
+// Reply: "err", "pid" on success.
+#define LSD_OP_ASN_LOOKUP "asn-lookup"
+#define LSD_KEY_AUDIT_TOKEN "audit-token"
+
 // A process that can receive Apple events announces itself and the XPC endpoint they are sent to.
 // The registration lasts as long as the connection the request came over.
 // Request: "pid" (int64), "bundle_id" (string, optional), "endpoint" (endpoint). Reply: "err".

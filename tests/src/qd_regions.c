@@ -195,6 +195,24 @@ int main(void)
 	check("InsetRgn of an L shape", PtInRgn(pt(2, 2), d) && PtInRgn(pt(2, 27), d) && PtInRgn(pt(27, 2), d) &&
 		!PtInRgn(pt(1, 5), d) && !PtInRgn(pt(15, 15), d) && !PtInRgn(pt(10, 10), d) && !PtInRgn(pt(12, 12), d));
 
+	// IsRegionRectangular: a region with no hole is rectangular, an empty one too (observed on Mac OS X 10.14.4).
+	SetEmptyRgn(a);
+	check("IsRegionRectangular of an empty region", IsRegionRectangular(a));
+	SetRectRgn(a, 10, 10, 30, 20);
+	check("IsRegionRectangular of a rectangle", IsRegionRectangular(a));
+	SetRectRgn(a, 0, 0, 30, 30);
+	SetRectRgn(c, 10, 10, 20, 20);
+	DiffRgn(a, c, d);
+	check("IsRegionRectangular of a frame is false", !IsRegionRectangular(d));
+	UnionRgn(a, c, d);
+	check("IsRegionRectangular of a rectangle with one inside it", IsRegionRectangular(d));
+	SetRectRgn(c, 30, 0, 60, 30);
+	UnionRgn(a, c, d);
+	check("IsRegionRectangular of two rectangles that make one", IsRegionRectangular(d));
+	SetRectRgn(c, 40, 40, 50, 50);
+	UnionRgn(a, c, d);
+	check("IsRegionRectangular of two apart is false", !IsRegionRectangular(d));
+
 	DisposeRgn(a);
 	DisposeRgn(c);
 	DisposeRgn(d);

@@ -43,6 +43,7 @@ CLASSIC_LATE(uint8_t, _QDPortSetBitMap, (void *port, char *baseAddr, int16_t row
 /* The classic screen (HIToolbox ClassicScreen.c) and the window ports' buffers (QDDrawing.c) */
 CLASSIC_LATE(uint8_t, _HIClassicScreenOn, (void), ())
 CLASSIC_LATE(uint8_t, _HIClassicScreenCheck, (void), ())
+CLASSIC_LATE(uint8_t, _HIClassicScreenRepaintChanged, (void), ())
 CLASSIC_LATE_VOID(_HIClassicScreenAcceptBlock, (void), ())
 CLASSIC_LATE(uint8_t, _QDFlushChangedPorts, (void), ())
 
@@ -70,6 +71,10 @@ void classic_screen_after(void)
 	if (screen_depth > 0)
 		screen_depth--;
 	if (screen_depth == 0 && _HIClassicScreenOn()) {
+		/* a call that changed the screen's depth (SetDepth) has the screen painted again now, not at the next call, where it would clear
+		   what the program wrote into the new screen in between */
+		if (_HIClassicScreenRepaintChanged())
+			screen_changed = 1;
 		if (_QDFlushChangedPorts())
 			screen_changed = 1;
 		_HIClassicScreenAcceptBlock();
@@ -291,8 +296,9 @@ static int32_t wdef_call(unsigned n, int16_t var_code, void *window, int16_t mes
 	args[2] = (uint32_t)(uint16_t)message;
 	args[3] = (uint32_t)param;
 	/* thePort is the port the Window Manager made current for the definition (the Window Manager port when it draws the frame, the
-	   window's own for its regions and size box), and what it was again afterwards */
-	gp = classic_grafport_active();
+	   window's own for its regions and size box), and what it was again afterwards; a PowerPC application's 68K routines have no shadow
+	   ports to keep (its ports are Carbon's) */
+	gp = classic_grafport_installed();
 	slot = gp ? gp->the_port_slot : NULL;
 	if (slot) {
 		port_was = classic_get32(slot);
@@ -322,7 +328,7 @@ static uint8_t wdef_resolve(int16_t proc_id, void **proc, uint32_t *cls, uint32_
 {
 	int16_t id = (int16_t)(proc_id >> 4);
 	void *h;
-	uint32_t code;
+	uint32_t code, checked_handle;
 	unsigned i;
 
 	*proc = NULL;
@@ -332,21 +338,24 @@ static uint8_t wdef_resolve(int16_t proc_id, void **proc, uint32_t *cls, uint32_
 		return 1;
 	if (id == 0 || !wdef_env)
 		return 0;
-	/* the code stays where it is while windows use it (a locked block is neither moved nor purged). With 24-bit addressing it is the
-	   copy in the application zone that the 68k code can reach (classic_reshandle.h). */
-	if (wdef_env->addr_mask) {
-		if ((h = classic24_GetResource((int32_t)WDEF_TYPE, id)) == NULL)
-			return 0;
-		classic24_HLock(h);
-	} else {
-		if ((h = GetResource(WDEF_TYPE, id)) == NULL)
-			return 0;
-		HNoPurge(h);
-		HLock(h);
+	/* a program that keeps its resources packed has the routine in the Resource Manager's check-load vector unpack the code (classic_glue.h) */
+	if (!classic_checked_code(wdef_env, WDEF_TYPE, id, &code, &checked_handle)) {
+		/* the code stays where it is while windows use it (a locked block is neither moved nor purged). With 24-bit addressing it is the
+		   copy in the application zone that the 68k code can reach (classic_reshandle.h). */
+		if (wdef_env->addr_mask) {
+			if ((h = classic24_GetResource((int32_t)WDEF_TYPE, id)) == NULL)
+				return 0;
+			classic24_HLock(h);
+		} else {
+			if ((h = GetResource(WDEF_TYPE, id)) == NULL)
+				return 0;
+			HNoPurge(h);
+			HLock(h);
+		}
+		code = classic_get32(h);  /* the master pointer, as the 68k code sees it */
+		if (wdef_env->addr_mask)
+			code &= wdef_env->addr_mask;
 	}
-	code = classic_get32(h);  /* the master pointer, as the 68k code sees it */
-	if (wdef_env->addr_mask)
-		code &= wdef_env->addr_mask;
 	if (code == 0)
 		return 0;
 	for (i = 0; i < WDEF_POOL && wdef_code[i] != code; i++)
@@ -404,6 +413,15 @@ void classic_GetCWMgrPort(void *port_out)
 	put_global("GrayRgn", GetGrayRgn());
 	if (port_out)
 		classic_put32(port_out, (uint32_t)(uintptr_t)port);
+}
+
+/* SetWinColor (Inside Macintosh: Imaging With QuickDraw, Color Window Manager): the window color table of a window. The windows here keep no color
+   table and the Window Manager draws them in the standard colors, so the table is accepted and has no effect, as for a PowerPC application
+   (LaunchCFMApp's cfm_tb_set_win_color). */
+void classic_SetWinColor(void *window, void *color_table)
+{
+	(void)window;
+	(void)color_table;
 }
 
 void classic_windows_bind(const struct classic_glue_env *env, uint8_t *low)

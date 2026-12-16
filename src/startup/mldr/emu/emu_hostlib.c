@@ -1,3 +1,7 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+
 /*
 This file is part of Darling.
 
@@ -18,6 +22,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "emu_hostlib.h"
+#include <dlfcn.h>
+#include <link.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -26,6 +32,7 @@ extern const struct emu_hl_library emu_hl_lib_FreeType;
 extern const struct emu_hl_library emu_hl_lib_fontconfig;
 extern const struct emu_hl_library emu_hl_lib_png;
 extern const struct emu_hl_library emu_hl_lib_jpeg;
+extern const struct emu_hl_library emu_hl_lib_jpeg_62;
 extern const struct emu_hl_library emu_hl_lib_gif;
 extern const struct emu_hl_library emu_hl_lib_tiff;
 extern const struct emu_hl_library emu_hl_lib_X11;
@@ -43,13 +50,19 @@ extern const struct emu_hl_library emu_hl_lib_xkbcommon;
 extern const struct emu_hl_library emu_hl_lib_pulse;
 extern const struct emu_hl_library emu_hl_lib_pipewire;
 extern const struct emu_hl_library emu_hl_lib_ffmpeg;
+extern const struct emu_hl_library emu_hl_lib_heif;
+extern const struct emu_hl_library emu_hl_lib_ffmpeg_7;
+extern const struct emu_hl_library emu_hl_lib_ffmpeg_6;
+extern const struct emu_hl_library emu_hl_lib_ffmpeg_8;
 extern const struct emu_hl_library emu_hl_lib_m68k;
+extern const struct emu_hl_library emu_hl_lib_svg;
 
 const struct emu_hl_library* const emu_hl_libraries[] = {
 	&emu_hl_lib_FreeType,
 	&emu_hl_lib_fontconfig,
 	&emu_hl_lib_png,
 	&emu_hl_lib_jpeg,
+	&emu_hl_lib_jpeg_62,
 	&emu_hl_lib_gif,
 	&emu_hl_lib_tiff,
 	&emu_hl_lib_X11,
@@ -67,7 +80,12 @@ const struct emu_hl_library* const emu_hl_libraries[] = {
 	&emu_hl_lib_pulse,
 	&emu_hl_lib_pipewire,
 	&emu_hl_lib_ffmpeg,
+	&emu_hl_lib_ffmpeg_7,
+	&emu_hl_lib_ffmpeg_6,
+	&emu_hl_lib_ffmpeg_8,
 	&emu_hl_lib_m68k,
+	&emu_hl_lib_heif,
+	&emu_hl_lib_svg,
 };
 const size_t emu_hl_library_count = sizeof(emu_hl_libraries) / sizeof(emu_hl_libraries[0]);
 
@@ -87,6 +105,82 @@ const struct emu_hl_func* emu_hl_find(const char* name, const struct emu_hl_libr
 			if (lib_out)
 				*lib_out = lib;
 			return f;
+		}
+	}
+	return NULL;
+}
+
+// Read the identity of the ELF object supplying the symbol. A path may refer
+// to an unversioned symlink or use a package-specific suffix.
+static const char* provider_soname(const void* symbol)
+{
+	Dl_info info;
+	struct link_map* map;
+	if (!symbol || dladdr1(symbol, &info, (void**)&map, RTLD_DL_LINKMAP) == 0 || !map || !map->l_ld)
+		return NULL;
+
+	const char* strings = NULL;
+	size_t size = 0;
+	size_t offset = SIZE_MAX;
+	for (const ElfW(Dyn)* entry = map->l_ld; entry->d_tag != DT_NULL; entry++) {
+		switch (entry->d_tag) {
+		case DT_STRTAB:
+			// glibc generally relocates DT_STRTAB. Read-only dynamic sections
+			// can retain a virtual address relative to the object.
+			strings = (const char*)(entry->d_un.d_ptr < map->l_addr
+				? map->l_addr + entry->d_un.d_ptr : entry->d_un.d_ptr);
+			break;
+		case DT_STRSZ:
+			size = entry->d_un.d_val;
+			break;
+		case DT_SONAME:
+			offset = entry->d_un.d_val;
+			break;
+		}
+	}
+	return strings && offset < size && memchr(strings + offset, 0, size - offset)
+		? strings + offset : NULL;
+}
+
+static bool soname_in_group(const char* soname, const char* group)
+{
+	size_t length = strlen(soname);
+	for (const char* start = group; *start; ) {
+		size_t entry_length = strcspn(start, " ");
+		if (entry_length == length && memcmp(start, soname, length) == 0)
+			return true;
+		start += entry_length;
+		if (*start)
+			start++;
+	}
+	return false;
+}
+
+const struct emu_hl_func* emu_hl_find_provider(const char* name, const void* symbol,
+	const struct emu_hl_library** lib_out)
+{
+	const struct emu_hl_library* first = NULL;
+	const struct emu_hl_func* fn = emu_hl_find(name, &first);
+	if (!fn)
+		return NULL;
+	// These libraries have several incompatible descriptions with the same
+	// exported function names. Match the provider, including for direct thunks.
+	if (strcmp(first->name, "ffmpeg") != 0 && strcmp(first->name, "jpeg") != 0) {
+		if (lib_out)
+			*lib_out = first;
+		return fn;
+	}
+
+	const char* soname = provider_soname(symbol);
+	if (soname) {
+		for (size_t i = 0; i < emu_hl_library_count; i++) {
+			const struct emu_hl_library* lib = emu_hl_libraries[i];
+			if (strcmp(lib->name, first->name) != 0 || !soname_in_group(soname, lib->soname))
+				continue;
+			fn = bsearch(name, lib->funcs, lib->nfuncs, sizeof(lib->funcs[0]), compare_name);
+			if (fn && lib_out)
+				*lib_out = lib;
+			return fn;
 		}
 	}
 	return NULL;

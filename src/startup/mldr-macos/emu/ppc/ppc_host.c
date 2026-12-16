@@ -202,6 +202,10 @@ int main(int argc, char **argv)
 #endif
 	fprintf(stderr, "ppc_host: host arch=%s rosetta_translated=%d core=%s\n", arch, translated,
 		getenv("DARLING_PPC_CORE") ? getenv("DARLING_PPC_CORE") : "default");
+	// dolphin-ppc's JIT wants an inaccessible host page right after base + 2^32 (MMU.h in dolphin-ppc). This window
+	// meets it without one: the segments end below 0xF0000000 and the stack at 0xF0000000, and the guest has no mmap, so
+	// the window's top page stays PROT_NONE and a straddling access faults inside the window. If the harness ever maps
+	// that top page, it must also reserve the page after the window.
 	void *w = mmap(NULL, 1ull << 32, PROT_NONE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
 	if (w == MAP_FAILED)
 		die("reserve guest window: %s", strerror(errno));

@@ -22,10 +22,10 @@ struct qt_mov_write_edit {
 };
 
 struct qt_mov_write_track {
-    const void *pcm;   /* frames * channels * 2 bytes, in the byte order of format */
+    const void *pcm;   /* frames * channels * sample width, in the representation of format */
     uint32_t frames;   /* media samples, one media time unit each */
     uint32_t rate;     /* media time scale and integer sample rate, 1..65535 */
-    uint32_t format;   /* 'twos' (big-endian) or 'sowt' (little-endian) */
+    uint32_t format;   /* 'raw ' (unsigned 8-bit), 'twos' or 'sowt' */
     uint16_t channels; /* 1 or 2 */
     uint16_t volume;   /* track volume, 8.8 fixed point */
     /* Without edits the track maps its whole media from time zero at normal

@@ -21,6 +21,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,6 +29,7 @@
 #include <sys/file.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
+#include <sys/xattr.h>
 #include <unistd.h>
 #include <uuid/uuid.h>
 
@@ -59,8 +61,10 @@
 
 // The GPT partition type of an HFS+ volume (the leaf's media content macOS reports).
 #define HFS_PLUS_PARTITION_TYPE "48465300-0000-11AA-AA11-00306543ECAC"
+#define APFS_VOLUME_TYPE "41504653-0000-11AA-AA11-00306543ECAC"
 
 static DAMedia* g_media;
+static unsigned long g_lastMediaId;
 
 DAMedia* DAModelFirst(void)
 {
@@ -199,6 +203,7 @@ static CFMutableDictionaryRef describeLeaf(const DAMedia* media, const struct st
 		&kCFTypeDictionaryValueCallBacks);
 	char name[1024], uuid[37];
 	bool hfs = strcmp(volume->f_fstypename, "hfs") == 0;
+	bool apfs = strcmp(volume->f_fstypename, "apfs") == 0;
 
 	describeMedia(d, media, volume, false);
 	if (!media->root)
@@ -208,10 +213,16 @@ static CFMutableDictionaryRef describeLeaf(const DAMedia* media, const struct st
 		setString(d, KEY_MEDIA_CONTENT, HFS_PLUS_PARTITION_TYPE);
 		setString(d, KEY_VOLUME_TYPE, "Mac OS Extended");
 	}
+	else if (apfs)
+	{
+		setString(d, KEY_MEDIA_CONTENT, APFS_VOLUME_TYPE);
+		setString(d, KEY_VOLUME_TYPE, "APFS");
+	}
 	setString(d, KEY_VOLUME_KIND, volume->f_fstypename);
 	setBool(d, KEY_VOLUME_MOUNTABLE, true);
-	setString(d, KEY_VOLUME_PATH, media->mountPoint);
-	if (volumeAttributes(media->mountPoint, name, sizeof(name), uuid))
+	if (media->mounted)
+		setString(d, KEY_VOLUME_PATH, media->mountPoint);
+	if (media->mounted && volumeAttributes(media->mountPoint, name, sizeof(name), uuid))
 	{
 		setString(d, KEY_VOLUME_NAME, name);
 		setString(d, KEY_VOLUME_UUID, uuid);
@@ -295,23 +306,17 @@ static void reportChange(const DAModelEvents* events, const DAMedia* media, bool
 	CFRelease(keys);
 }
 
-static void appear(const struct statfs* volume, bool root, const DAModelEvents* events)
+static void insertMedia(DAMedia* media, const struct statfs* volume, const char* volumeName, const char* scheme,
+	const DAModelEvents* events)
 {
-	DAMedia* media = calloc(1, sizeof(DAMedia));
-	if (media == NULL)
-		return;
-
-	static unsigned long lastId;
-	media->id = ++lastId;
-	media->unit = root ? 0 : freeUnit();
-	media->root = root;
-	media->mounted = true;
-	media->seen = true;
-	media->owner = volume->f_owner;
-	strlcpy(media->mountPoint, volume->f_mntonname, sizeof(media->mountPoint));
-	strlcpy(media->source, volume->f_mntfromname, sizeof(media->source));
+	media->id = ++g_lastMediaId;
+	media->unit = media->root ? 0 : freeUnit();
 	media->whole = describeWhole(media, volume);
 	media->leaf = describeLeaf(media, volume);
+	if (scheme != NULL)
+		setString(media->whole, KEY_MEDIA_CONTENT, scheme);
+	if (volumeName != NULL)
+		setString(media->leaf, KEY_VOLUME_NAME, volumeName);
 	stampAppearance(media->whole);
 	stampAppearance(media->leaf);
 
@@ -327,12 +332,89 @@ static void appear(const struct statfs* volume, bool root, const DAModelEvents* 
 	}
 }
 
+static void appear(const struct statfs* volume, bool root, const char* source, const DAModelEvents* events)
+{
+	DAMedia* media = calloc(1, sizeof(DAMedia));
+	if (media == NULL)
+		return;
+
+	media->imageFD = -1;
+	media->root = root;
+	media->mounted = true;
+	media->seen = true;
+	media->owner = volume->f_owner;
+	strlcpy(media->mountPoint, volume->f_mntonname, sizeof(media->mountPoint));
+	strlcpy(media->source, source, sizeof(media->source));
+	insertMedia(media, volume, NULL, NULL, events);
+}
+
+int DAModelAttachImage(int fd, uid_t owner, const char* kind, const char* scheme, const char* volumeName,
+	uint64_t volumeSize,
+	uint32_t blockSize, const DAModelEvents* events, DAMedia** result)
+{
+	*result = NULL;
+	if (fd < 0 || kind == NULL || scheme == NULL || volumeName == NULL || strlen(volumeName) > MAXPATHLEN ||
+		(strcmp(kind, "apfs") != 0 && strcmp(kind, "hfs") != 0) ||
+		(scheme[0] != '\0' && strcmp(scheme, "GUID_partition_scheme") != 0 &&
+			strcmp(scheme, "Apple_partition_scheme") != 0) ||
+		blockSize == 0 || volumeSize > LLONG_MAX || volumeSize % blockSize != 0)
+		return EINVAL;
+
+	struct stat image;
+	if (fstat(fd, &image) != 0)
+		return errno;
+	if (!S_ISREG(image.st_mode))
+		return EINVAL;
+	char path[MAXPATHLEN];
+	if (fcntl(fd, F_GETPATH, path) != 0)
+		return errno;
+
+	for (DAMedia* media = g_media; media != NULL; media = media->next)
+	{
+		if (media->imageFD < 0 || media->owner != owner)
+			continue;
+		struct stat previous;
+		if (fstat(media->imageFD, &previous) == 0 && previous.st_dev == image.st_dev && previous.st_ino == image.st_ino)
+		{
+			*result = media;
+			return 0;
+		}
+	}
+
+	DAMedia* media = calloc(1, sizeof(DAMedia));
+	if (media == NULL)
+		return ENOMEM;
+	media->imageFD = fcntl(fd, F_DUPFD_CLOEXEC, 0);
+	if (media->imageFD < 0)
+	{
+		int error = errno;
+		free(media);
+		return error;
+	}
+	media->owner = owner;
+	strlcpy(media->source, path, sizeof(media->source));
+	struct statfs geometry = {
+		.f_bsize = blockSize,
+		.f_blocks = volumeSize / blockSize,
+		.f_flags = MNT_RDONLY,
+	};
+	strlcpy(geometry.f_fstypename, kind, sizeof(geometry.f_fstypename));
+	insertMedia(media, &geometry, volumeName, scheme, events);
+	*result = media;
+	return 0;
+}
+
 static void refresh(DAMedia* media, const struct statfs* volume, const DAModelEvents* events)
 {
 	CFMutableArrayRef wholeKeys, leafKeys;
 
-	media->owner = volume->f_owner;
-	updateDescription(&media->whole, describeWhole(media, volume), &wholeKeys);
+	if (media->imageFD < 0)
+		media->owner = volume->f_owner;
+	CFMutableDictionaryRef whole = describeWhole(media, volume);
+	CFTypeRef scheme = CFDictionaryGetValue(media->whole, KEY_MEDIA_CONTENT);
+	if (scheme != NULL)
+		CFDictionarySetValue(whole, KEY_MEDIA_CONTENT, scheme);
+	updateDescription(&media->whole, whole, &wholeKeys);
 	updateDescription(&media->leaf, describeLeaf(media, volume), &leafKeys);
 	reportChange(events, media, true, wholeKeys);
 	reportChange(events, media, false, leafKeys);
@@ -365,16 +447,47 @@ static void destroy(DAMedia* media, const DAModelEvents* events)
 	}
 	CFRelease(media->whole);
 	CFRelease(media->leaf);
+	if (media->imageFD >= 0)
+		close(media->imageFD);
 	free(media);
 }
 
-// A disk image's volume: mounted from a file (an absolute path outside /dev) by a file system that names its macOS
-// kind, as darling-dmg does through the kernel layer ("hfs"). Another FUSE file system with a file as its source
-// reports its Linux type ("fuse" or "fuse.<subtype>") and is not a disk.
-static bool isImageVolume(const struct statfs* volume)
+// Disk image mounts report a macOS file system kind. A mount with a BSD device label
+// exposes its backing file through darling-dmg's private root attribute.
+static bool imagePathForMount(const struct statfs* volume, char path[MAXPATHLEN])
 {
-	return volume->f_mntfromname[0] == '/' && strncmp(volume->f_mntfromname, "/dev/", 5) != 0
-		&& strncmp(volume->f_fstypename, "fuse", 4) != 0;
+	if (volume->f_mntfromname[0] != '/' || strncmp(volume->f_fstypename, "fuse", 4) == 0)
+		return false;
+	if (strncmp(volume->f_mntfromname, "/dev/", 5) != 0)
+	{
+		strlcpy(path, volume->f_mntfromname, MAXPATHLEN);
+		return true;
+	}
+	if (strncmp(volume->f_mntfromname, "/dev/disk", 9) != 0 || strcmp(volume->f_fstypename, "apfs") != 0)
+		return false;
+	const ssize_t size = getxattr(volume->f_mntonname, "org.darlinghq.disk-image-path", path, MAXPATHLEN - 1, 0, 0);
+	if (size <= 0 || path[0] != '/' || memchr(path, '\0', size) != NULL)
+		return false;
+	path[size] = '\0';
+	return true;
+}
+
+static DAMedia* findAttachedImageForMount(const struct statfs* volume, const char* source)
+{
+	for (DAMedia* media = g_media; media != NULL; media = media->next)
+	{
+		if (media->mounted || media->imageFD < 0)
+			continue;
+		char path[MAXPATHLEN];
+		if (fcntl(media->imageFD, F_GETPATH, path) == 0 && strcmp(path, source) == 0)
+		{
+			media->mounted = true;
+			strlcpy(media->mountPoint, volume->f_mntonname, sizeof(media->mountPoint));
+			strlcpy(media->source, path, sizeof(media->source));
+			return media;
+		}
+	}
+	return NULL;
 }
 
 void DAModelRescan(const DAModelEvents* events)
@@ -402,19 +515,13 @@ void DAModelRescan(const DAModelEvents* events)
 	{
 		const struct statfs* volume = &volumes[i];
 		bool root = strcmp(volume->f_mntonname, "/") == 0;
-		bool image = !root && isImageVolume(volume);
-		if (!root && !image)
-			continue;
-
 		DAMedia* media = DAModelFindMountPoint(volume->f_mntonname);
-		if (media != NULL && strcmp(media->source, volume->f_mntfromname) == 0)
+		char imagePath[MAXPATHLEN];
+		if (media != NULL && (root || imagePathForMount(volume, imagePath))
+			&& strcmp(media->source, root ? volume->f_mntfromname : imagePath) == 0)
 		{
 			media->seen = true;
 			refresh(media, volume, events);
-		}
-		else if (media == NULL)
-		{
-			appear(volume, root, events);
 		}
 	}
 
@@ -428,18 +535,27 @@ void DAModelRescan(const DAModelEvents* events)
 		bool root = media->root;
 		strlcpy(mountPoint, media->mountPoint, sizeof(mountPoint));
 		volumeGone(media, events);
-		destroy(media, events);
+		if (media->imageFD < 0)
+			destroy(media, events);
 		if (!root)
 			DAModelRemoveMountPoint(mountPoint);
 	}
 
-	// A volume mounted where a vanished one was is found by the next pass, now that the old disk is gone.
+	// Reconcile new mounts after retiring vanished ones. A registered image can be unmounted
+	// and mounted at a new path between scans, and must keep its disk identity.
 	for (int i = 0; i < count; i++)
 	{
 		const struct statfs* volume = &volumes[i];
-		bool image = strcmp(volume->f_mntonname, "/") != 0 && isImageVolume(volume);
-		if (image && DAModelFindMountPoint(volume->f_mntonname) == NULL)
-			appear(volume, false, events);
+		bool root = strcmp(volume->f_mntonname, "/") == 0;
+		char imagePath[MAXPATHLEN];
+		if (DAModelFindMountPoint(volume->f_mntonname) != NULL || (!root && !imagePathForMount(volume, imagePath)))
+			continue;
+
+		DAMedia* media = root ? NULL : findAttachedImageForMount(volume, imagePath);
+		if (media)
+			refresh(media, volume, events);
+		else
+			appear(volume, root, root ? volume->f_mntfromname : imagePath, events);
 	}
 
 	free(volumes);

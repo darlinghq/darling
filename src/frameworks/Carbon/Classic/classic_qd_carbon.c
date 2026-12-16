@@ -21,6 +21,9 @@ CLASSIC_LATE_VOID(DisposeGWorld, (void *world), (world))
 CLASSIC_LATE_VOID(SetPort, (void *port), (port))
 CLASSIC_LATE_VOID(GetPort, (void **port), (port))
 CLASSIC_LATE(uint8_t, IsValidPort, (void *port), (port))
+CLASSIC_LATE(void *, GetMainDevice, (void), ())
+/* QuickDraw (QDPorts.c): for the Window Manager and this seam, a port draws into a pixel map's memory and has its format */
+CLASSIC_LATE_VOID(_QDPortUsePixels, (void *port, void **pixels), (port, pixels))
 CLASSIC_LATE(void **, NewPixMap, (void), ())
 CLASSIC_LATE_VOID(DisposePixMap, (void **pm), (pm))
 CLASSIC_LATE_VOID(SetPortPix, (void **pm), (pm))
@@ -274,6 +277,37 @@ static int q_set_record_bits(void *ctx, void *port, void *base, uint16_t row_byt
 	return _QDPortSetBitMap(port, (char *)base, (int16_t)row_bytes, r);
 }
 
+/* The main graphics device is a GDevice record (Imaging With QuickDraw, "The Graphics Device Record"): gdPMap, the handle of its pixel
+   map, at offset 22 and gdRect at 34 */
+#define GD_PMAP 22
+#define GD_RECT 34
+
+static int q_screen_view(void *ctx, struct classic_qd_screen *out)
+{
+	uint8_t **device = GetMainDevice(), **pixels;
+
+	(void)ctx;
+	if (!device || !*device)
+		return 0;
+	pixels = (uint8_t **)(uintptr_t)classic_get32(*device + GD_PMAP);
+	if (!pixels || !*pixels || classic_get32(*pixels) == 0)
+		return 0;
+	out->pixmap = *pixels;
+	out->rect = get_rect(*device + GD_RECT);
+	return 1;
+}
+
+static int q_use_screen(void *ctx, void *port)
+{
+	uint8_t **device = GetMainDevice();
+
+	(void)ctx;
+	if (!device || !*device)
+		return 0;
+	_QDPortUsePixels(port, (void **)(uintptr_t)classic_get32(*device + GD_PMAP));
+	return 1;
+}
+
 static void q_dispose_pixels(void *ctx, void *cookie)
 {
 	(void)ctx;
@@ -292,6 +326,7 @@ static const struct classic_qd_host carbon_qd = {
 	.get_back_color = q_get_back_color, .set_back_color = q_set_back_color, .get_rand_seed = q_get_rand_seed,
 	.set_rand_seed = q_set_rand_seed, .is_record = q_is_record,
 	.set_port_pixels = q_set_port_pixels, .dispose_pixels = q_dispose_pixels, .set_record_bits = q_set_record_bits,
+	.screen_view = q_screen_view, .use_screen = q_use_screen,
 };
 
 const struct classic_qd_host *classic_qd_carbon_host(void)

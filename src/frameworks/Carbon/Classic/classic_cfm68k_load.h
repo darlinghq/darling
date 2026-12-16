@@ -17,17 +17,28 @@ struct classic_cfm68k_adapter {
 	struct classic_error map_err;  /* why the last map failed: classic_map's message, which cfm_error quotes */
 	uint8_t *tvect_host;           /* the page the imports' transition vectors are carved from, and what is left of it */
 	uint32_t tvect_address, tvect_left;
+	uint32_t (*call)(void *ctx, uint32_t tvect, uint32_t arg);  /* what host.call runs: the init and term routines of a fragment the program loads */
+	void *call_ctx;
 };
 
 /* Fills a: runs_m68k set; map is classic_map (page aligned, at or above the low-memory block, ending below img->address_limit,
    so a 24-bit image gets regions below 16 MiB); protect succeeds and does nothing (guest memory is not host-protected under
    the 68k engine, GUESS C73); flush does nothing (the engine decodes every instruction as it runs); alloc_tvect carves the transition
-   vectors of imports out of a page it maps; open_library succeeds and lookup finds nothing; m68k_stub answers the three Mixed Mode imports (NewRoutineDescriptor, DisposeRoutineDescriptor
-   and CallUniversalProc, from InterfaceLib) with the image's import stubs and m68k_mixedmode is set, so any other import is still refused
-   by name (CFM_MISS_MARSHAL) until the import stubs of C5; everything else NULL.
+   vectors of imports out of a page it maps; open_library succeeds, has_library has the libraries the import table (classic_mm.h)
+   has a name of and no other (a weak import of another is absent, a strong one is refused), and lookup finds the names of that table
+   and nothing else; m68k_stub answers the
+   imports of that table (NewRoutineDescriptor, DisposeRoutineDescriptor, CallUniversalProc and NewGestalt, from InterfaceLib) with the image's
+   import stubs and m68k_mixedmode is set, so any other import is still refused by name (CFM_MISS_MARSHAL); everything else NULL.
    The regions it maps are not tracked by classic_image_free: they live until the process exits, as the launcher runs one
    application per process. */
 void classic_cfm68k_host_init(struct classic_cfm68k_adapter *a, const struct classic_image *img, const struct classic_host *ch);
+
+/* Makes host.call run call(call_ctx, tvect, arg): the engine's way into a loaded fragment's init (arg is the init block) and term (arg 0) routine.
+   Without it host.call is NULL, which is right for an application, whose own routines the engine runs. */
+void classic_cfm68k_adapter_set_call(struct classic_cfm68k_adapter *a, uint32_t (*call)(void *ctx, uint32_t tvect, uint32_t arg), void *call_ctx);
+
+/* Whether address is in a section of f other than the one at data_at (the data section): what the code address of a transition vector must be */
+int classic_cfm68k_in_other_section(const struct cfm_fragment *f, uint32_t data_at, uint32_t address);
 
 /* A CFM-68K application prepared on a classic image. */
 struct classic_cfm68k_app {

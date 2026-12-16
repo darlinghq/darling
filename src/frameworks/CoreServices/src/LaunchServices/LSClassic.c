@@ -1,0 +1,132 @@
+/*
+ This file is part of Darling.
+
+ Copyright (C) 2026 Lubos Dolezel
+
+ Darling is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ Darling is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#include "LSClassic.h"
+#include <CoreServices/CoreServices.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+/*
+ * An application of the classic system is a single file. Its Finder type is 'APPL' (Launch Services
+ * Programming Guide: an application is a bundle or a file of that type). What it runs is in its resource
+ * fork, as CODE resources (68k) or a cfrg resource naming a code fragment (PowerPC), or is a PEF container
+ * (the "Joy!peff" header) in its data fork. The Finder information and the resource fork are read through
+ * the File Manager, which keeps both as extended attributes.
+ */
+
+static uint32_t be32(const uint8_t *p)
+{
+	return ((uint32_t) p[0] << 24) | ((uint32_t) p[1] << 16) | ((uint32_t) p[2] << 8) | p[3];
+}
+
+static uint32_t be16(const uint8_t *p)
+{
+	return ((uint32_t) p[0] << 8) | p[1];
+}
+
+static Boolean data_fork_is_pef(const char *path)
+{
+	uint8_t head[8];
+	int fd = open(path, O_RDONLY);
+	ssize_t n;
+
+	if (fd < 0)
+		return FALSE;
+	n = read(fd, head, sizeof(head));
+	close(fd);
+	return n == (ssize_t) sizeof(head) && memcmp(head, "Joy!peff", 8) == 0;
+}
+
+static Boolean read_fork_at(FSIORefNum fork, SInt64 offset, void *buffer, ByteCount length)
+{
+	ByteCount actual = 0;
+
+	return FSReadFork(fork, fsFromStart, offset, length, buffer, &actual) == noErr && actual == length;
+}
+
+/* The resource map is at the offset the file header gives; its type list holds one entry per resource type. */
+static Boolean resource_fork_has_code(const FSRef *ref)
+{
+	HFSUniStr255 name;
+	FSIORefNum fork;
+	SInt64 size;
+	uint8_t head[16];
+	uint32_t map_offset, map_length;
+	uint8_t *map = NULL;
+	Boolean found = FALSE;
+
+	if (FSGetResourceForkName(&name) != noErr || FSOpenFork(ref, name.length, name.unicode, fsRdPerm, &fork) != noErr)
+		return FALSE;
+	if (FSGetForkSize(fork, &size) != noErr || size < (SInt64) sizeof(head) || !read_fork_at(fork, 0, head, sizeof(head)))
+		goto out;
+	map_offset = be32(head + 4);
+	map_length = be32(head + 12);
+	if (map_length < 28 || map_offset > size || map_length > size - map_offset)
+		goto out;
+	map = malloc(map_length);
+	if (map == NULL || !read_fork_at(fork, map_offset, map, map_length))
+		goto out;
+
+	uint32_t list = be16(map + 24);
+
+	if (list + 2 <= map_length)
+	{
+		uint32_t count = (be16(map + list) + 1) & 0xFFFF;
+
+		for (uint32_t i = 0; i < count && list + 2 + 8 * (i + 1) <= map_length; i++)
+		{
+			const uint8_t *type = map + list + 2 + 8 * i;
+
+			if (memcmp(type, "CODE", 4) == 0 || memcmp(type, "cfrg", 4) == 0)
+			{
+				found = TRUE;
+				break;
+			}
+		}
+	}
+out:
+	free(map);
+	FSCloseFork(fork);
+	return found;
+}
+
+Boolean _LSIsClassicApplicationURL(CFURLRef url)
+{
+	char path[PATH_MAX];
+	struct stat st;
+	FSRef ref;
+	FSCatalogInfo info;
+
+	if (url == NULL || !CFURLGetFileSystemRepresentation(url, true, (UInt8 *) path, sizeof(path)))
+		return FALSE;
+	if (stat(path, &st) != 0 || !S_ISREG(st.st_mode))
+		return FALSE;
+	if (FSPathMakeRef((const UInt8 *) path, &ref, NULL) != noErr ||
+			FSGetCatalogInfo(&ref, kFSCatInfoFinderInfo, &info, NULL, NULL, NULL) != noErr)
+		return FALSE;
+	/* The first four bytes of the Finder information are the file type, as stored. */
+	if (memcmp(info.finderInfo, "APPL", 4) != 0)
+		return FALSE;
+	return data_fork_is_pef(path) || resource_fork_has_code(&ref);
+}

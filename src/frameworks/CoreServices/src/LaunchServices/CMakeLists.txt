@@ -23,9 +23,12 @@ add_framework(LaunchServices
 	SOURCES
 		IconsCore.c
 		LaunchServices.c
+		LSClassic.c
 		LaunchServices.cpp
 		LSApplicationProxy.m
+		LSApplicationRecord.m
 		LSBundleProxy.m
+		LSRecord.m
 		LSApplicationWorkspace.m
 		LSRunning.m
 		constants.c
@@ -66,8 +69,7 @@ set_property(TARGET LaunchServices APPEND PROPERTY LINK_DEPENDS
 
 # The ppc slice (opt-in, see cmake/darling_ppc.cmake): the same sources, from a copy without the annotations GCC does
 # not know, with the Mach transport to launchservicesd (LSDMachProtocol.h) and the registry under a lock in place of
-# FMDatabaseQueue (LSDatabase.h). LSApplicationWorkspace, LSApplicationProxy and LSBundleProxy, classes of Mac OS X
-# 10.10 and later, are not in it.
+# FMDatabaseQueue (LSDatabase.h). The modern application record, workspace and proxy classes are not in it.
 if (DARLING_PPC)
 	set(ls_ppc_mirror "${CMAKE_CURRENT_BINARY_DIR}/ppc-mirror/LaunchServices")
 	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
@@ -75,7 +77,7 @@ if (DARLING_PPC)
 	set(fmdb_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/fmdb/ppc-mirror/fmdb")
 	set(ls_ppc_sources "")
 	foreach (source IN ITEMS IconsCore.c LaunchServices.c LSRunning.m constants.c LSHostOpen.c
-			LSHostOpenURL.c LSHostOpenBus.c LSInfo.m LSOpen.m UTType.m LSDMach.c)
+			LSHostOpenURL.c LSHostOpenBus.c LSInfo.m LSOpen.m UTType.m LSDMach.c LSClassic.c)
 		list(APPEND ls_ppc_sources "${ls_ppc_mirror}/${source}")
 	endforeach ()
 	darling_ppc_mirror(launchservices_ppc_mirror_target "${CMAKE_CURRENT_SOURCE_DIR}" "${ls_ppc_mirror}"

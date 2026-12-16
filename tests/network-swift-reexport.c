@@ -20,6 +20,12 @@ int main(void)
         return 1;
     }
 
+    /* The NWPathMonitor metadata accessor that Xcode's ContentDelivery.framework binds to Network. */
+    if (!dlsym(network, "$s7Network13NWPathMonitorCMa")) {
+        fprintf(stderr, "%s\n", dlerror());
+        return 1;
+    }
+
     if (!dlsym(network, "nw_path_get_status")) {
         fprintf(stderr, "%s\n", dlerror());
         return 1;

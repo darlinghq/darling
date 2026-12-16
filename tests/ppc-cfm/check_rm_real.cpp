@@ -26,6 +26,7 @@
 extern "C" {
 #include "cfm_file.h"
 #include "cfm_host_posix.h"
+#include "cfm_low_probe.h"
 #include "cfm_resfork.h"
 #include "cfm_tmp.h"
 }
@@ -230,6 +231,8 @@ static void check_found(const char *what)
 
 int main()
 {
+	if (!cfm_test_has_low_space(0x50000000u))
+		return 77;
 	char path[TMP_PATH], err[200];
 	std::vector<uint8_t> fork = app_fork_bytes(), file;
 
@@ -243,7 +246,9 @@ int main()
 	reset_manager();
 	CHECK("a MacBinary file's fork is opened", setup(path, err, sizeof err) == CFM_RESFORK_OPENED);
 	check_found("MacBinary");
-	CHECK("MacBinary: the temporary file is gone", files_in_tmp() == 1);
+	CHECK("MacBinary: the temporary file stays while the fork is open", files_in_tmp() == 2);
+	cfm_resfork_remove_temporaries();
+	CHECK("and is gone when the temporaries are removed (at exit)", files_in_tmp() == 1);
 
 	// a bare file whose fork is the extended attribute
 	tmp_write("app.pef", container.data(), container.size(), path);

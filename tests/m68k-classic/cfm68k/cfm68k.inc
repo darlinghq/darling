@@ -21,6 +21,9 @@
 	.set _UnloadSeg, 0xA9F1
 	.set _ExitToShell, 0xA9F4
 	.set _BitXor, 0xA859
+	.set _InitGraf, 0xA86E		| the traps the Appearance checks need (the generated classic_traps.h): InitGraf, InitWindows, NewWindow
+	.set _InitWindows, 0xA912
+	.set _NewWindow, 0xA913
 	.set _Gestalt, 0xA1AD		| D0 = selector, returns D0 = OSErr and A0 = the response (Multiversal Gestalt.yaml)
 	.set _GetToolTrapAddress, 0xA746
 	.set _SetToolTrapAddress, 0xA647
@@ -40,11 +43,11 @@
 | Routines in the segments. One entry per routine; a routine's offset in bytes is twice its word offset.
 	.set SEG1_MAIN_W, 0x14		| main, the fragment's main entry (CG20)
 	.set SEG1_MAIN, SEG1_MAIN_W * 2
-	.set SEG1_BASE_W, 0xF0		| seg1_base, called through the jump table
+	.set SEG1_BASE_W, 0x198		| seg1_base, called through the jump table
 	.set SEG1_BASE, SEG1_BASE_W * 2
-	.set SEG1_CB_W, 0x100		| callback, called through a routine descriptor
+	.set SEG1_CB_W, 0x1A8		| callback, called through a routine descriptor
 	.set SEG1_CB, SEG1_CB_W * 2
-	.set SEG1_GN_W, 0x110		| gestalt_fn, the selector function Gestalt calls through a routine descriptor
+	.set SEG1_GN_W, 0x1B8		| gestalt_fn, the selector function Gestalt calls through a routine descriptor
 	.set SEG1_GN, SEG1_GN_W * 2
 	.set SEG2_VALUE_W, 0x14		| seg2_value, called through the jump table
 	.set SEG2_VALUE, SEG2_VALUE_W * 2
@@ -101,7 +104,18 @@
 	.set RD_OFF, G_IMPORT_NG + 4	| the callback's static routine descriptor (MMM Listing 2-5)
 	.set RD_SIZE, 32
 	.set RD_GN_OFF, RD_OFF + RD_SIZE	| the selector function's
-	.set ABOVE_A5, RD_GN_OFF + RD_SIZE
+	.set G_IMPORT_REG, RD_GN_OFF + RD_SIZE	| pointer to the imported RegisterAppearanceClient vector (AppearanceLib)
+	.set G_IMPORT_STWB, G_IMPORT_REG + 4	| pointer to the imported SetThemeWindowBackground vector
+	.set G_IMPORT_MBH, G_IMPORT_STWB + 4	| pointer to the imported GetThemeMenuBarHeight vector
+	.set G_IMPORT_ITIC, G_IMPORT_MBH + 4	| pointer to the imported IsThemeInColor vector
+	.set G_IMPORT_FRECT, G_IMPORT_ITIC + 4	| pointer to the imported DrawThemeFocusRect vector
+	.set G_IMPORT_NVER, G_IMPORT_FRECT + 4	| pointer to the imported NavLibraryVersion vector (NavigationLib)
+	.set G_IMPORT_NOPT, G_IMPORT_NVER + 4	| pointer to the imported NavGetDefaultDialogOptions vector
+	.set G_IMPORT_NDISP, G_IMPORT_NOPT + 4	| pointer to the imported NavDisposeReply vector
+	.set QD_OFF, G_IMPORT_NDISP + 4	| the QuickDraw globals that InitGraf fills (cfm_qd.h: 130 bytes, thePort last), kept above A5 so that no offset below moves
+	.set QD_SPAN, 132		| 4-aligned
+	.set QD_THEPORT, QD_OFF + 126	| the address InitGraf is given
+	.set ABOVE_A5, QD_OFF + QD_SPAN
 	.set DATA_SIZE, BELOW_A5 + ABOVE_A5
 
 | What main computes (all values are ours).
@@ -121,7 +135,11 @@
 	.set GESTALT_SELECTOR, 0x43463638	| 'CF68'
 	.set GESTALT_RESPONSE, 0x600D
 	.set GN_PROCINFO, 0x3E0		| MMM: kPascalStackBased 0, 2-byte result 2 * 0x10, two 4-byte arguments 3 * 0x40 + 3 * 0x100
-	.set PASS_ALL, 0x1FF		| main returns this in D0 when every check passed, one bit each
+	.set NAV_VERSION, 0x00000100	| NavLibraryVersion: Navigation Services 1.0 (GUESS C139 of the classic layer; plan m68k-a4)
+	.set NAV_DEFAULT_FLAGS, 0xE4	| NavGetDefaultDialogOptions: the dialogOptionFlags it gives (GUESS C141)
+	.set WIN_TOPLEFT, 0x00640064	| the window's Rect, top and left then bottom and right as words (ours)
+	.set WIN_BOTRIGHT, 0x012C012C
+	.set PASS_ALL, 0x7FFFF		| main returns this in D0 when every check passed, one bit each
 
 | The routine descriptors (MMM, RoutineDescriptor and RoutineRecord): the A-line instruction, version, flags, then one
 | routine record. Byte offsets inside one. RD_ROUTINE_FLAGS is Listing 2-5's kProcDescriptorIsAbsolute (0) +

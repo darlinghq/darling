@@ -20,18 +20,30 @@ static int adapter_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *add
 	return 1;
 }
 
-/* The libraries an import names are InterfaceLib's images, which the application's own process has no use for: m68k_stub stands for them, so
-   there is nothing to open, and a symbol that is not a bridged routine is not found */
+/* The libraries an import names are InterfaceLib's and AppearanceLib's images, which the application's own process has no use for: m68k_stub
+   stands for them, so there is nothing to open, and a symbol that is not a bridged routine is not found */
 static int adapter_open_library(void *ctx, const char *path)
 {
 	(void)ctx; (void)path;
 	return 1;
 }
 
+/* With no image to open, a library is here when the import table has a name of it; any other is absent, so that a weak import of it
+   leaves its symbols 0 for the program to test (RT "Weak Libraries and Symbols", GUESS C149) */
+static int adapter_has_library(void *ctx, const char *name)
+{
+	(void)ctx;
+	return classic_mm_import_has_library(name);
+}
+
+/* The names of the import table are found, so that the resolver goes on to m68k_stub, which gives each its stub; the address stays unused. The
+   path is an image path of the library group, not the library's name, so the name alone is looked up here; m68k_stub holds the library name and
+   refuses a symbol under the wrong one */
 static int adapter_lookup(void *ctx, const char *path, const char *name, uint32_t *address)
 {
-	(void)ctx; (void)path; (void)name; (void)address;
-	return 0;
+	(void)ctx; (void)path;
+	*address = 0;
+	return classic_mm_import_find_symbol(name) >= 0;
 }
 
 static int adapter_alloc_tvect(void *ctx, uint8_t **host, uint32_t *address)
@@ -50,7 +62,7 @@ static int adapter_alloc_tvect(void *ctx, uint8_t **host, uint32_t *address)
 	return 1;
 }
 
-/* The three Mixed Mode routines are served by the run loop through the image's import stubs; every other import has no stub yet */
+/* The routines of the import table are served by the run loop through the image's import stubs; every other import has no stub yet */
 static enum cfm_m68k_stub_status adapter_m68k_stub(void *ctx, const char *library, const char *symbol, uint32_t target,
 	const struct cfm_bridge_routine *routine, uint32_t *stub)
 {
@@ -94,15 +106,30 @@ void classic_cfm68k_host_init(struct classic_cfm68k_adapter *a, const struct cla
 	a->host.flush = adapter_flush;
 	a->host.map_failure = adapter_map_failure;
 	a->host.open_library = adapter_open_library;
+	a->host.has_library = adapter_has_library;
 	a->host.lookup = adapter_lookup;
 	a->host.alloc_tvect = adapter_alloc_tvect;
 	a->host.m68k_stub = adapter_m68k_stub;
 	a->host.m68k_mixedmode = 1;
 }
 
+static uint32_t adapter_call(void *ctx, uint32_t tvect, uint32_t arg)
+{
+	struct classic_cfm68k_adapter *a = ctx;
+
+	return a->call(a->call_ctx, tvect, arg);
+}
+
+void classic_cfm68k_adapter_set_call(struct classic_cfm68k_adapter *a, uint32_t (*call)(void *ctx, uint32_t tvect, uint32_t arg), void *call_ctx)
+{
+	a->call = call;
+	a->call_ctx = call_ctx;
+	a->host.call = adapter_call;
+}
+
 #define VECTOR_BYTES 12u  /* an application transition vector: code, A5, third word (RT Figure 9-3) */
 
-static int in_other_section(const struct cfm_fragment *f, uint32_t data_at, uint32_t address)
+int classic_cfm68k_in_other_section(const struct cfm_fragment *f, uint32_t data_at, uint32_t address)
 {
 	uint32_t i;
 
@@ -128,7 +155,7 @@ static enum classic_status check_vector(const struct classic_image *img, const s
 		return classic_fail(err, CLASSIC_ERR_RESOURCE,
 			"the CFM-68K %s vector holds A5 0x%08x but the application's world has A5 at 0x%08x: the container's A5 offset and rseg 0's "
 			"below-A5 size disagree", which, a5, img->a5);
-	if (!in_other_section(f, data_at, code))
+	if (!classic_cfm68k_in_other_section(f, data_at, code))
 		return classic_fail(err, CLASSIC_ERR_RESOURCE, "the CFM-68K %s vector's code address 0x%08x is not in a section of the container other than its data section", which,
 			code);
 	return CLASSIC_OK;

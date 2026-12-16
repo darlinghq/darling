@@ -61,9 +61,17 @@ int main(void)
 	HFSUniStr255 rsrcName;
 	CHECK_ERR(FSGetResourceForkName(&rsrcName), noErr);
 	CHECK(setxattr(path, "com.apple.ResourceFork", "abc", 3, 0, 0) == 0);
-	CHECK_ERR(FSOpenFork(&ref, rsrcName.length, rsrcName.unicode, fsRdWrPerm, &rsrc), noErr);
+	CHECK_ERR(FSOpenFork(&ref, rsrcName.length, rsrcName.unicode, fsRdPerm, &rsrc), noErr);
 	CHECK_ERR(FSWriteFork(rsrc, fsFromStart, 0, 1, "x", &done), wrPermErr);
 	CHECK_ERR(FSCloseFork(rsrc), noErr);
+	// opened for writing, the resource fork is written (stored in the attribute when the fork is closed)
+	CHECK_ERR(FSOpenFork(&ref, rsrcName.length, rsrcName.unicode, fsRdWrPerm, &rsrc), noErr);
+	CHECK_ERR(FSWriteFork(rsrc, fsFromStart, 0, 1, "x", &done), noErr);
+	CHECK(done == 1);
+	CHECK_ERR(FSCloseFork(rsrc), noErr);
+	char stored[8] = { 0 };
+	CHECK(getxattr(path, "com.apple.ResourceFork", stored, sizeof(stored), 0, 0) == 3);
+	CHECK(memcmp(stored, "xbc", 3) == 0);
 
 	CHECK_ERR(FSCloseFork(fork), noErr);
 	CHECK_ERR(FSWriteFork(fork, fsFromStart, 0, 1, "x", &done), fnOpnErr);

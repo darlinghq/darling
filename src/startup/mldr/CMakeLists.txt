@@ -28,6 +28,7 @@ set(mldr_sources
 	emu/emu_external.c
 	exec_policy.c
 	commpage.c
+	tsd_rewrite.c
 	elfcalls/elfcalls.c
 	elfcalls/dlopen_host.c
 	elfcalls/native_fork.c
@@ -39,7 +40,12 @@ if (NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
 	list(APPEND mldr_sources cpu_caps_x86.c)
 endif()
 
+add_subdirectory(host-heif)
+
 add_executable(mldr ${mldr_sources})
+set_source_files_properties(tsd_rewrite.c PROPERTIES COMPILE_OPTIONS "-O2")
+
+add_subdirectory(host-svg)
 
 # the emulation layer, with the guest architectures src/startup/CMakeLists.txt chose for this host
 if (DARLING_EMU_GUESTS)
@@ -51,6 +57,7 @@ if (DARLING_EMU_GUESTS)
 		emu/hostlib/gen/fontconfig.c
 		emu/hostlib/gen/png.c
 		emu/hostlib/gen/jpeg.c
+		emu/hostlib/gen/jpeg62.c
 		emu/hostlib/gen/gif.c
 		emu/hostlib/gen/tiff.c
 		emu/hostlib/gen/X11.c
@@ -68,7 +75,12 @@ if (DARLING_EMU_GUESTS)
 		emu/hostlib/gen/pulse.c
 		emu/hostlib/gen/pipewire.c
 		emu/hostlib/gen/ffmpeg.c
+		emu/hostlib/gen/ffmpeg8.c
+		emu/hostlib/gen/ffmpeg7.c
+		emu/hostlib/gen/ffmpeg6.c
 		emu/hostlib/gen/m68k.c
+		emu/hostlib/gen/heif.c
+		emu/hostlib/gen/svg.c
 		emu/emu_hostlib_x11.c
 		emu/emu_hostlib32.c
 		emu/emu_hostlib32_thunks.c
@@ -127,7 +139,7 @@ if (DARLING_EMU_GUESTS)
 	endif()
 	if (DARLING_EMU_PPC)
 		# PowerPC guests: their i386 Linux syscalls translated, as on aarch64 hosts, and the PowerPC backend
-		target_sources(mldr PRIVATE emu/ppc/emu_ppc.c emu/ppc/emu_ppc_align.c emu/ppc/emu_ppc_lowmem.c emu/ppc/emu_ppc_commpage.c
+		target_sources(mldr PRIVATE emu/ppc/emu_ppc.c emu/ppc/emu_ppc_align.c emu/ppc/emu_ppc_power.c emu/ppc/emu_ppc_lowmem.c emu/ppc/emu_ppc_commpage.c
 			emu/ppc/emu_ppc_hostlib.c emu/ppc/emu_ppc_signals.c emu/ppc/emu_ppc_trace.c)
 		if (DARLING_EMU_COMPAT32)
 			target_sources(mldr PRIVATE
@@ -231,11 +243,11 @@ target_include_directories(mldr_commpage_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR
 add_test(NAME mldr_commpage COMMAND mldr_commpage_test)
 set_tests_properties(mldr_commpage PROPERTIES SKIP_RETURN_CODE 77)
 
-add_executable(mldr_tsd_rewrite_test ${CMAKE_SOURCE_DIR}/tests/mldr/tsd_rewrite.c)
+add_executable(mldr_tsd_rewrite_test ${CMAKE_SOURCE_DIR}/tests/mldr/tsd_rewrite.c tsd_rewrite.c)
 target_include_directories(mldr_tsd_rewrite_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME mldr_tsd_rewrite COMMAND mldr_tsd_rewrite_test)
 
-add_executable(mldr_segment_mapping_test ${CMAKE_SOURCE_DIR}/tests/mldr/segment_mapping.c exec_policy.c)
+add_executable(mldr_segment_mapping_test ${CMAKE_SOURCE_DIR}/tests/mldr/segment_mapping.c exec_policy.c tsd_rewrite.c)
 target_include_directories(mldr_segment_mapping_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME mldr_segment_mapping COMMAND mldr_segment_mapping_test)
 
@@ -408,12 +420,12 @@ if (DARLING_EMU_GUESTS)
 	if (FREETYPE_FOUND AND PNG_FOUND AND JPEG_FOUND AND GIF_FOUND AND TIFF_FOUND AND MLDR_TEST_FONTCONFIG_FOUND)
 		add_executable(mldr_emu_hostlib_layout_test ${CMAKE_SOURCE_DIR}/tests/mldr/hostlib_layout.c emu/emu_hostlib.c
 			emu/emu_hostlib_x11.c emu/hostlib/gen/FreeType.c emu/hostlib/gen/fontconfig.c emu/hostlib/gen/png.c
-			emu/hostlib/gen/jpeg.c emu/hostlib/gen/gif.c emu/hostlib/gen/tiff.c emu/hostlib/gen/X11.c
+			emu/hostlib/gen/jpeg.c emu/hostlib/gen/jpeg62.c emu/hostlib/gen/gif.c emu/hostlib/gen/tiff.c emu/hostlib/gen/X11.c
 			emu/hostlib/gen/XRandR.c emu/hostlib/gen/Xi.c emu/hostlib/gen/Xcursor.c emu/hostlib/gen/Xext.c
 			emu/hostlib/gen/xkbfile.c emu/hostlib/gen/EGL.c emu/hostlib/gen/dbus.c
 			emu/hostlib/gen/wayland_client.c emu/hostlib/gen/wayland_cursor.c emu/hostlib/gen/wayland_egl.c
 			emu/hostlib/gen/xkbcommon.c emu/hostlib/gen/pulse.c emu/hostlib/gen/pipewire.c
-			emu/hostlib/gen/ffmpeg.c emu/hostlib/gen/m68k.c)
+			emu/hostlib/gen/ffmpeg.c emu/hostlib/gen/ffmpeg8.c emu/hostlib/gen/ffmpeg7.c emu/hostlib/gen/ffmpeg6.c emu/hostlib/gen/m68k.c emu/hostlib/gen/heif.c emu/hostlib/gen/svg.c)
 		target_include_directories(mldr_emu_hostlib_layout_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
 			${FREETYPE_INCLUDE_DIRS} ${PNG_INCLUDE_DIRS} ${JPEG_INCLUDE_DIRS} ${GIF_INCLUDE_DIRS} ${TIFF_INCLUDE_DIRS}
 			${MLDR_TEST_FONTCONFIG_INCLUDE_DIRS})
@@ -490,8 +502,11 @@ if (WITH_DYNARMIC)
 			"Run git submodule update --init --recursive src/external/dynarmic, "
 			"or set DYNARMIC_SOURCE_DIR to an absolute path.")
 	endif()
+	find_package(FFmpeg REQUIRED)
 	add_subdirectory(emu/arm64)
-	target_sources(mldr PRIVATE emu/arm64/emu_arm64.c emu/arm64/emu_arm64_signals.c emu/arm64/emu_arm64_vm.c)
+	target_include_directories(mldr PRIVATE ${FFMPEG_INCLUDE_DIR})
+	target_sources(mldr PRIVATE emu/arm64/emu_arm64.c emu/arm64/emu_arm64_signals.c emu/arm64/emu_arm64_vm.c
+		emu/arm64/emu_arm64_hostlib.c)
 	target_link_libraries(mldr PRIVATE atomic)
 endif()
 
@@ -537,6 +552,14 @@ if (DARLING_EMU_PPC)
 	target_link_libraries(mldr_ppc_align_test PRIVATE darling-ppc)
 	add_test(NAME mldr_ppc_align COMMAND mldr_ppc_align_test)
 	set_tests_properties(mldr_ppc_align PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>")
+
+	# the POWER instructions of the PowerPC 601 (MQ, mul, div, divs, doz, abs, nabs): the backend raises the illegal-instruction
+	# exception, and mldr's emu_ppc_power.c carries the instruction out
+	add_executable(mldr_ppc_power_test ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_power.c emu/ppc/emu_ppc_power.c)
+	target_include_directories(mldr_ppc_power_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_link_libraries(mldr_ppc_power_test PRIVATE darling-ppc)
+	add_test(NAME mldr_ppc_power COMMAND mldr_ppc_power_test)
+	set_tests_properties(mldr_ppc_power PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>")
 
 	# the low-memory window of a classic process: the backend raises the data exception for an access below the first page,
 	# and mldr's emu_ppc_lowmem.c carries it out against the backing store the process registered; on each core

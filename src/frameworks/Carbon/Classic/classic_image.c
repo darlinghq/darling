@@ -64,7 +64,18 @@ uint8_t *classic_image_at(const struct classic_image *img, uint32_t address, uin
 	for (i = 0; i < sizeof regions / sizeof regions[0]; i++)
 		if ((p = region_at(regions[i], address, length)))
 			return p;
+	for (i = 0; i < img->nextra; i++)
+		if ((p = region_at(&img->extra[i], address, length)))
+			return p;
 	return NULL;
+}
+
+int classic_image_add_region(struct classic_image *img, uint8_t *host, uint32_t address, uint32_t length)
+{
+	if (img->nextra >= CLASSIC_IMAGE_EXTRA)
+		return 0;
+	img->extra[img->nextra++] = (struct classic_region){ host, address, length };
+	return 1;
 }
 
 void classic_image_free(struct classic_image *img)

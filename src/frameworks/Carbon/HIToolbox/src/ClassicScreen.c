@@ -223,7 +223,7 @@ static bool screenPixels(struct ScreenPixels* s)
 		c->width = (int) CGDisplayPixelsWide(display);
 		c->height = (int) CGDisplayPixelsHigh(display);
 		cache.ok = c->base && c->rowBytes && c->width > 0 && c->height > 0 &&
-			(c->depth == 1 || c->depth == 8 || c->depth == 16 || c->depth == 32);
+			(c->depth == 1 || c->depth == 2 || c->depth == 4 || c->depth == 8 || c->depth == 16 || c->depth == 32);
 		// only an answer that was complete is kept: a program without a block asks again
 		cache.known = cache.ok;
 		cache.generation = generation;
@@ -239,8 +239,8 @@ Boolean _HIClassicScreenOn(void)
 
 #pragma mark Pixels
 
-// The value of a black or a white pixel at the depth of the screen: a set bit is black at 1 bit, the standard 8-bit table has
-// white at 0 and black at 255 (Imaging With QuickDraw, "Color Tables"), the direct depths are the screen's own 1-5-5-5 and
+// The value of a black or a white pixel at the depth of the screen: a set bit is black at 1 bit, the standard tables of 2, 4 and
+// 8 bits have white at 0 and black at the last entry (Imaging With QuickDraw, "Color Tables"), the direct depths are the screen's own 1-5-5-5 and
 // xRGB in the byte order of the process
 static uint32_t pixelValue(int depth, bool black)
 {
@@ -248,6 +248,10 @@ static uint32_t pixelValue(int depth, bool black)
 	{
 		case 1:
 			return black ? 1 : 0;
+		case 2:
+			return black ? 3 : 0;
+		case 4:
+			return black ? 0xF : 0;
 		case 8:
 			return black ? 0xFF : 0;
 		case 16:
@@ -269,6 +273,14 @@ static void putPixel(const struct ScreenPixels* s, int x, int y, uint32_t value)
 			else
 				row[x >> 3] &= (uint8_t) ~(0x80 >> (x & 7));
 			break;
+		case 2:
+		case 4:
+		{
+			unsigned shift = (unsigned) (8 - s->depth - ((size_t) x * (size_t) s->depth) % 8), mask = ((1u << s->depth) - 1) << shift;
+
+			row[(size_t) x * (size_t) s->depth / 8] = (uint8_t) ((row[(size_t) x * (size_t) s->depth / 8] & ~mask) | ((value << shift) & mask));
+			break;
+		}
 		case 8:
 			row[x] = (uint8_t) value;
 			break;
@@ -390,6 +402,11 @@ static void fillSpan(const struct ScreenPixels* s, int y, int x0, int x1, uint32
 		case 1:
 			setBitRun(row, (size_t) x0, (size_t) (x1 - x0), value != 0);
 			break;
+		case 2:
+		case 4:
+			for (int x = x0; x < x1; x++)
+				putPixel(s, x, y, value);
+			break;
 		case 8:
 			memset(row + x0, (int) (uint8_t) value, (size_t) (x1 - x0));
 			break;
@@ -410,8 +427,8 @@ static void copySpan(const struct ScreenPixels* s, int y, int from, int x0, int 
 	uint8_t* dst = s->base + (size_t) y * s->rowBytes;
 	const uint8_t* src = s->base + (size_t) from * s->rowBytes;
 
-	if (s->depth == 1)
-		copyBitRun(dst, (size_t) x0, src, (size_t) x0, (size_t) (x1 - x0));
+	if (s->depth < 8)
+		copyBitRun(dst, (size_t) x0 * (size_t) s->depth, src, (size_t) x0 * (size_t) s->depth, (size_t) (x1 - x0) * (size_t) s->depth);
 	else
 	{
 		size_t bytes = (size_t) s->depth / 8;
@@ -475,6 +492,9 @@ static uint32_t screenPixel(const struct ScreenPixels* s, int x, int y)
 	{
 		case 1:
 			return (row[x >> 3] >> (7 - (x & 7))) & 1;
+		case 2:
+		case 4:
+			return (row[(size_t) x * (size_t) s->depth / 8] >> (8 - s->depth - ((size_t) x * (size_t) s->depth) % 8)) & ((1u << s->depth) - 1);
 		case 8:
 			return row[x];
 		case 16:
@@ -565,8 +585,9 @@ static void copyContent(const struct ScreenPixels* s, const struct HIScreenWindo
 			const uint8_t* row = (const uint8_t*) map->baseAddr + (size_t) (y + dy - map->bounds.top) * (size_t) (map->rowBytes & 0x3FFF);
 			uint8_t* to = s->base + (size_t) y * s->rowBytes;
 
-			if (s->depth == 1)
-				copyBitRun(to, (size_t) area.left, row, (size_t) (area.left + dx - map->bounds.left), (size_t) (area.right - area.left));
+			if (s->depth < 8)
+				copyBitRun(s->base + (size_t) y * s->rowBytes, (size_t) area.left * (size_t) s->depth, row,
+					(size_t) (area.left + dx - map->bounds.left) * (size_t) s->depth, (size_t) (area.right - area.left) * (size_t) s->depth);
 			else
 				memcpy(to + (size_t) area.left * bytes, row + (size_t) (area.left + dx - map->bounds.left) * bytes,
 					(size_t) (area.right - area.left) * bytes);
@@ -836,6 +857,8 @@ static uint32_t imagePixel(int depth, const uint8_t* bgra)
 	switch (depth)
 	{
 		case 1:
+		case 2:
+		case 4:
 		case 8:
 			return pixelValue(depth, (r * 30 + g * 59 + b * 11) / 100 < 0x80);
 		case 16:
@@ -1306,6 +1329,10 @@ static void invertPixel(const struct ScreenPixels* s, int x, int y)
 		case 1:
 			row[x >> 3] ^= (uint8_t) (0x80 >> (x & 7));
 			break;
+		case 2:
+		case 4:
+			row[(size_t) x * (size_t) s->depth / 8] ^= (uint8_t) (((1u << s->depth) - 1) << (8 - s->depth - ((size_t) x * (size_t) s->depth) % 8));
+			break;
 		case 8:
 			row[x] ^= 0xFF;
 			break;
@@ -1391,15 +1418,16 @@ void _HIClassicScreenAcceptBlock(void)
 	memcpy(g_screen.shadow, s.base, s.rowBytes * (size_t) s.height);
 }
 
-// Says whether the program wrote into the screen's block or the screen was painted again as a whole
-Boolean _HIClassicScreenCheck(void)
+// Paints the screen again as a whole when its pixels changed under the Window Manager (another depth, or another block), which clears
+// them. Says whether it did.
+Boolean _HIClassicScreenRepaintChanged(void)
 {
 	struct ScreenPixels s;
 
 	if (!g_screen.on || !screenPixels(&s))
 		return false;
 	if (s.base == g_screen.base && s.rowBytes == g_screen.rowBytes && (size_t) s.depth == g_screen.depth)
-		return syncDirect();
+		return false;
 	g_screen.base = s.base;
 	g_screen.rowBytes = s.rowBytes;
 	g_screen.depth = (size_t) s.depth;
@@ -1410,7 +1438,42 @@ Boolean _HIClassicScreenCheck(void)
 	return true;
 }
 
+// Says whether the program wrote into the screen's block or the screen was painted again as a whole
+Boolean _HIClassicScreenCheck(void)
+{
+	if (_HIClassicScreenRepaintChanged())
+		return true;
+	return syncDirect();
+}
+
 #pragma mark Starting
+
+// For the layer that launches a classic program whose windows are windows of the window system (it does not get the classic
+// screen): its main screen (qd.screenBits, the main device, the low-memory screen globals, the pointer and the windows'
+// global coordinates) is width by height, centred on the host display, instead of the host display's size. The windows stay windows
+// of the window system; the Window Manager and the Menu Manager add the screen's place (_HIClassicHostOffset) to the places they
+// give the window system and take it from the ones they are told. Before any window of the program is made and before the program
+// looks at the screen. noErr; paramErr when the size does not fit the host display (the program then has the host display's size).
+static CGPoint g_hostOffset;
+
+CGPoint _HIClassicHostOffset(void)
+{
+	return g_hostOffset;
+}
+
+OSStatus _HIClassicDisplaySetSize(SInt16 width, SInt16 height)
+{
+	CGDirectDisplayID display = CGMainDisplayID();
+	CGPoint origin;
+
+	if (g_screen.on || width <= 0 || height <= 0)
+		return noErr;
+	if (_CGSDisplaySetLogicalSize(display, CGSizeMake(width, height)) != kCGErrorSuccess ||
+		_CGSDisplayGetLogicalOrigin(display, &origin) != kCGErrorSuccess)
+		return paramErr;
+	g_hostOffset = origin;
+	return noErr;
+}
 
 // For the layer that launches a classic program (the classic layer): the program gets the classic screen, width by height
 // (0 for the size of the main display), shown at scale (1 to 4: each pixel of the screen is scale by scale pixels of the window;
@@ -1491,6 +1554,11 @@ OSStatus _HIClassicScreenBegin(SInt16 width, SInt16 height, SInt16 scale, const 
 #else
 
 // 64-bit programs have no classic Window Manager
+CGPoint _HIClassicHostOffset(void)
+{
+	return CGPointZero;
+}
+
 Boolean _HIClassicScreenOn(void)
 {
 	return false;
@@ -1506,6 +1574,11 @@ void _HIClassicScreenWindowDrew(WindowRef window, const Rect* global)
 
 void _HIClassicScreenAcceptBlock(void)
 {
+}
+
+Boolean _HIClassicScreenRepaintChanged(void)
+{
+	return false;
 }
 
 Boolean _HIClassicScreenCheck(void)

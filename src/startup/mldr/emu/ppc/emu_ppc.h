@@ -113,6 +113,15 @@ enum emu_ppc_align_result {
 	EMU_PPC_ALIGN_NOT_EMULATED,
 };
 enum emu_ppc_align_result emu_ppc_emulate_misaligned(struct emu_ppc_cpu* cpu, uint32_t* fault_address);
+// POWER instructions (emu_ppc_power.c). For an EMU_PPC_EXCEPTION_PROGRAM with the illegal-instruction or privileged-instruction cause at cpu->pc (a processor without MQ reports its SPR 0 as the latter): carries out
+// an instruction that the PowerPC 601 has and later processors do not (mfspr and mtspr of MQ, mul, div, divs, doz, abs, nabs; forms with
+// OE = 0), as the Mac OS kernel did for the program, and moves cpu->pc past it. Any other instruction is not emulated, and nothing in cpu
+// has changed.
+enum emu_ppc_power_result {
+	EMU_PPC_POWER_DONE,
+	EMU_PPC_POWER_NOT_EMULATED,
+};
+enum emu_ppc_power_result emu_ppc_emulate_power(struct emu_ppc_cpu* cpu);
 // The low-memory window of a classic process (emu_ppc_lowmem.c). emu_ppc_lowmem_register makes the guest addresses
 // [0, length) a window served by the backing store at the guest address `backing` (length 0 removes it). For an
 // EMU_PPC_EXCEPTION_DATA at cpu->pc, emu_ppc_lowmem_access carries out an integer load or store that lies in the

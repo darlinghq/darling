@@ -50,6 +50,7 @@
 #include <dispatch/dispatch.h>
 #endif
 #include "LSDeliver.h"
+#include "LSClassic.h"
 
 static void get_main_executable_info(CFURLRef appURL, CFStringRef *exec, CFStringRef *bundleName, CFDictionaryRef *info);
 static Boolean is_file_url(CFURLRef url);
@@ -169,6 +170,12 @@ OSStatus LSRegisterURL(CFURLRef inURL, Boolean inUpdate)
 	OSStatus status = (OSStatus) lsd_get_int64(reply, LSD_KEY_ERR);
 	lsd_release(reply);
 	return status;
+}
+
+OSStatus _LSRegisterURLWithOptions(CFURLRef url, CFOptionFlags options)
+{
+	// The registrar refreshes the bundle's record on each registration request.
+	return LSRegisterURL(url, options != 0);
 }
 
 static Boolean is_application_url(CFURLRef url)
@@ -707,10 +714,10 @@ OSStatus _LSOpenFromURLSpecWithParameters(const LSLaunchURLSpec *inLaunchSpec, C
 		if (is_file_url(url))
 		{
 			/*
-			 * An application bundle is opened like an application without items: a running instance
+			 * An application bundle, or a classic application (a single file), is opened like an application without items: a running instance
 			 * is reopened unless a new one is asked for. Any other file is opened by its handler.
 			 */
-			if (is_application_url(url))
+			if (is_application_url(url) || _LSIsClassicApplicationURL(url))
 				temp = deliver_items(url, NULL, newInstance, print, &params, outLaunchedURL, outApplicationPID);
 			else if (is_folder_without_handler(url))
 				/* There is no Finder in the prefix, so a folder is shown by the host's file manager. */
@@ -1094,6 +1101,53 @@ static Boolean ls_executable_has_native_code(const char *path)
 	return TRUE;
 }
 
+/*
+ * A classic application (a single file) is a launchd job like any application, run by the classic launcher with
+ * the path of the file. The launcher takes nothing else, so arguments are not passed on; documents reach an
+ * application as Apple events, and the launcher does not take any yet.
+ */
+static OSStatus launch_classic_pid(CFURLRef appPath, const struct launch_parameters *params, pid_t *outPid)
+{
+	char path[PATH_MAX], **env = NULL, *label = NULL, *argv[3];
+	struct spawn_via_launchd_attr attr;
+	const char *name;
+	pid_t pid;
+	OSStatus status = paramErr;
+
+	if (!CFURLGetFileSystemRepresentation(appPath, true, (UInt8 *) path, sizeof(path)))
+		return paramErr;
+	env = copy_environment(params != NULL ? params->environment : NULL);
+	if (env == NULL)
+		goto cleanup;
+	name = strrchr(path, '/');
+	name = name != NULL ? name + 1 : path;
+	status = memFullErr;
+	label = copy_job_label(appPath, name);
+	if (label == NULL)
+		goto cleanup;
+
+	argv[0] = LS_CLASSIC_LAUNCHER;
+	argv[1] = path;
+	argv[2] = NULL;
+	memset(&attr, 0, sizeof(attr));
+	attr.spawn_env = (const char *const *) env;
+	pid = spawn_via_launchd(label, (const char *const *) argv, &attr);
+	if (pid < 0)
+	{
+		LS_LOG_ERROR("LaunchServices: launchd could not spawn the classic launcher: %d", errno);
+		status = kLSApplicationNotFoundErr;
+		goto cleanup;
+	}
+	if (outPid != NULL)
+		*outPid = pid;
+	status = noErr;
+
+cleanup:
+	free(label);
+	free_string_list(env);
+	return status;
+}
+
 static OSStatus launch_application_pid(CFURLRef appPath, const struct launch_parameters *params, pid_t *outPid)
 {
 	CFStringRef executable = NULL, bundleName = NULL;
@@ -1106,6 +1160,9 @@ static OSStatus launch_application_pid(CFURLRef appPath, const struct launch_par
 	char *name = NULL, *exec = NULL, *label = NULL, **argv = NULL, **env = NULL;
 	struct spawn_via_launchd_attr attr;
 	OSStatus status = kLSApplicationNotFoundErr;
+
+	if (_LSIsClassicApplicationURL(appPath))
+		return launch_classic_pid(appPath, params, outPid);
 
 	/* Read info.plist, find path to main executable */
 	get_main_executable_info(appPath, &executable, &bundleName, &infoPlist);
@@ -1285,4 +1342,15 @@ err_close:
 err_pre_info:
 	CFRelease(rs);
 	CFRelease(info_plist_url);
+}
+
+// QUIRK: the macOS CoreServicesInternal calls this private function. When Darling's LaunchServices does not
+// define it, dyld keeps the shared cache's own definition, which allocates through the cache's libc++abi
+// (whose libc++ initializer never runs) and aborts with "typed operator new being invoked before its static
+// initializer" (darlinghq/darling#1733, seen starting Xcode). The name comes from a public crash trace
+// (https://github.com/bambulab/BambuStudio/issues/12747); the signature is unknown, so this takes no
+// arguments it reads, registers nothing and returns NULL so a caller that reads a result gets a defined one.
+void* _LSRegisterFilePropertyProvider(void)
+{
+	return NULL;
 }

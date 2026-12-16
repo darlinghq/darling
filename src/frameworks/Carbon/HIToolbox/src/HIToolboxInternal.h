@@ -140,6 +140,7 @@ EventTargetRef _HIApplicationEventTarget(void);
 // The classic Event Manager (ClassicEvents.c, MacWindows.c)
 Boolean _HIClassicEventsEnabled(void);
 Boolean _HIWindowIsClassic(WindowRef window);
+void _HIWindowSetClassic(WindowRef window);
 void _HIWindowUpdateReported(WindowRef window);
 Boolean _HIEventIsForClassicWindow(EventRef event);
 
@@ -168,9 +169,15 @@ bool _HIWindowsStripAtPoint(CGPoint point, CGRect* strip);
 // Puts the image (as wide as the content) in the strip of the window
 void _HIWindowDrawStrip(WindowRef window, CGImageRef image);
 
+// The place of the program's screen in the window system when the screen is only a part of the host display (_HIClassicDisplaySetSize
+// in ClassicScreen.c), as an offset to add to a global place that goes to the window system and to take from one that comes from it
+// (the windows' frames, the menus' places); {0, 0} when the program's screen is the host display or a window of its own.
+CGPoint _HIClassicHostOffset(void);
 // The classic screen (ClassicScreen.c): one window of the window system that is the program's screen, into which the
 // Window Manager paints the desk, the menu bar and its windows. Whether it is on
 Boolean _HIClassicScreenOn(void);
+// The height GetMBarHeight() gives while the menu bar is shown, which it gives as 0 while the bar is hidden
+SInt16 _HIMenuBarPreferredHeight(void);
 // Paints the part of the screen (global coordinates) again: the desk, then the windows from the back to the front
 void _HIClassicScreenInvalidate(const Rect* global);
 // The window's port changed in the part (global coordinates, in its content): that part, and the windows in front of it
@@ -178,6 +185,10 @@ void _HIClassicScreenWindowDrew(WindowRef window, const Rect* global);
 // Paints all of the screen again when its pixels changed under it (each time through the event loop), and takes what the program wrote
 // into the screen's block into the windows. Says whether the screen was painted again or the program had written into it.
 Boolean _HIClassicScreenCheck(void);
+// Only the first part of that: paints the screen again when its pixels changed under the Window Manager (SetDepth), without taking the
+// program's writes, so that the layer that serves a call that changed the screen can have the screen painted before the program writes
+// to it, as the Window Manager of a Mac that repaints the desktop when the depth changes.
+Boolean _HIClassicScreenRepaintChanged(void);
 void _HIClassicScreenAcceptBlock(void);
 // The frame that the Window Manager draws around a window of the classic screen: the standard window definitions of Inside
 // Macintosh volume I (Window Manager, "Window Definition IDs")
