@@ -104,6 +104,8 @@ if (COMPONENT_gui)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "gui")
 
 	darling_add_unit(fw-OpenGL OpenGL)
+	# QuickDraw 3D RAVE (PowerPC programs of the classic Mac OS), on OpenGL
+	darling_add_unit(fw-RAVE RAVE)
 	# Quesa: the QuickDraw 3D API for the PowerPC guest (nothing is built without DARLING_PPC)
 	if (DARLING_PPC)
 		darling_add_unit(fw-Quesa Quesa)
