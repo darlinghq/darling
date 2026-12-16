@@ -5,46 +5,12 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#import <Foundation/Foundation.h>
+#import "LSRecordPrivate.h"
 #include <CarbonCore/MacErrors.h>
 #include <LaunchServices/LSInfo.h>
 #include <libkern/OSByteOrder.h>
 #include <string.h>
 #import "LSDatabase.h"
-
-@interface LSRecord : NSObject
-@property (nonatomic, readonly) NSData *persistentIdentifier;
-@end
-
-@interface LSBundleRecord : LSRecord {
-	NSURL *_URL;
-}
-@property (nonatomic, readonly) NSURL *URL;
-@property (nonatomic, readonly) NSString *bundleIdentifier;
-@property (nonatomic, readonly) NSURL *executableURL;
-@property (nonatomic, readonly) NSString *localizedName;
-- (instancetype)_initWithBundleURL:(NSURL *)url;
-@end
-
-@interface LSApplicationRecord : LSBundleRecord {
-	NSData *_persistentIdentifier;
-}
-- (instancetype)initWithURL:(NSURL *)url allowPlaceholder:(BOOL)allowPlaceholder error:(NSError **)error;
-- (instancetype)initWithBundleIdentifier:(NSString *)identifier allowPlaceholder:(BOOL)allowPlaceholder error:(NSError **)error;
-- (instancetype)initWithPersistentIdentifier:(NSData *)identifier;
-@end
-
-@interface LSApplicationExtensionRecord : LSBundleRecord {
-	LSApplicationRecord *_containingBundleRecord;
-}
-@property (nonatomic, readonly) LSApplicationRecord *containingBundleRecord;
-@property (nonatomic, readonly) NSString *effectiveBundleIdentifier;
-- (instancetype)_initWithExtensionURL:(NSURL *)url containingApplication:(LSApplicationRecord *)application;
-- (instancetype)initWithURL:(NSURL *)url error:(NSError **)error;
-- (instancetype)initWithURL:(NSURL *)url requireValid:(BOOL)requireValid error:(NSError **)error;
-- (instancetype)initWithBundleIdentifier:(NSString *)identifier error:(NSError **)error;
-- (instancetype)initWithBundleIdentifier:(NSString *)identifier requireValid:(BOOL)requireValid error:(NSError **)error;
-@end
 
 // Local, opaque identifier wire format. The database UUID distinguishes
 // registries and the sequence identifies the committed bundle revision.
@@ -188,53 +154,11 @@ static NSArray *applicationExtensionBundles(NSBundle *application)
 	return bundles;
 }
 
-@implementation LSRecord
-- (NSData *)persistentIdentifier
-{
-	return nil;
-}
-@end
-
-@implementation LSBundleRecord
-
-@synthesize URL = _URL;
-
-- (instancetype)_initWithBundleURL:(NSURL *)url
-{
-	self = [super init];
-	if (self)
-		_URL = [url copy];
-	return self;
-}
-
-- (void)dealloc
-{
-	[_URL release];
-	[super dealloc];
-}
-
-- (NSString *)bundleIdentifier
-{
-	return [[NSBundle bundleWithURL:_URL] bundleIdentifier];
-}
-
-- (NSURL *)executableURL
-{
-	return [[NSBundle bundleWithURL:_URL] executableURL];
-}
-
-- (NSString *)localizedName
-{
-	return [[_URL lastPathComponent] stringByDeletingPathExtension];
-}
-
-@end
-
 @implementation LSApplicationRecord
 
-- (instancetype)_initWithBundleURL:(NSURL *)url
+- (instancetype)_initWithURL:(NSURL *)url
 {
-	self = [super _initWithBundleURL:url];
+	self = [super _initWithURL:url];
 	if (self)
 		_persistentIdentifier = copyIdentifierForBundleURL(url);
 	return self;
@@ -249,6 +173,12 @@ static NSArray *applicationExtensionBundles(NSBundle *application)
 - (NSData *)persistentIdentifier
 {
 	return _persistentIdentifier;
+}
+
+- (BOOL)isPlaceholder
+{
+	// The registry holds installed applications only.
+	return NO;
 }
 
 - (instancetype)initWithPersistentIdentifier:(NSData *)identifier
@@ -307,11 +237,14 @@ static NSArray *applicationExtensionBundles(NSBundle *application)
 	// The Launch Services registry currently contains installed apps only.
 	CFErrorRef lookupError = NULL;
 	CFArrayRef urls = LSCopyApplicationURLsForBundleIdentifier((CFStringRef)identifier, &lookupError);
-	if (!urls) {
-		if (error && lookupError)
-			*error = [(NSError *)lookupError autorelease];
-		else if (lookupError)
-			CFRelease(lookupError);
+	if (!urls || !CFArrayGetCount(urls)) {
+		// An unknown identifier is reported as kLSApplicationNotFoundErr even when the lookup gives no error.
+		if (urls)
+			CFRelease(urls);
+		NSError *failure = lookupError ? [(NSError *)lookupError autorelease] :
+		    [NSError errorWithDomain:NSOSStatusErrorDomain code:kLSApplicationNotFoundErr userInfo:nil];
+		if (error)
+			*error = failure;
 		[self release];
 		return nil;
 	}

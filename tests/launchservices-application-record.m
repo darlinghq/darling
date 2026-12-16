@@ -5,6 +5,7 @@
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
 
+#if !__has_include(<LaunchServices/LSRecord.h>)
 @interface LSApplicationRecord : NSObject
 - (instancetype)initWithURL:(NSURL *)url allowPlaceholder:(BOOL)allowPlaceholder error:(NSError **)error;
 - (instancetype)initWithBundleIdentifier:(NSString *)identifier allowPlaceholder:(BOOL)allowPlaceholder error:(NSError **)error;
@@ -13,6 +14,7 @@
 @property (nonatomic, readonly) NSURL *executableURL;
 @property (nonatomic, readonly) NSString *localizedName;
 @end
+#endif
 
 static int failures;
 
