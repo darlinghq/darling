@@ -203,36 +203,70 @@ static uint16_t sample_uniform_16(struct bnns_random_generator *gen,
     return (to_f32(clamped) < fa) ? a16 : clamped;
 }
 
-static int parse_layout(BNNSDataLayout layout, size_t *rank_out, bool *first_major_out)
+enum axis_mode {
+    AXIS_LAST_MAJOR = 0,
+    AXIS_FIRST_MAJOR = 1,
+    AXIS_MHA_DHK = 2,
+};
+
+static int parse_layout(BNNSDataLayout layout, size_t *rank_out,
+                        size_t size_perm[BNNS_MAX_TENSOR_DIMENSION])
 {
     static const struct {
         BNNSDataLayout layout;
         uint8_t rank;
-        bool first_major;
+        uint8_t mode;
     } kLayouts[] = {
-        { BNNSDataLayoutVector, 1, false }, { BNNSDataLayout1DLastMajor, 1, false },
-        { BNNSDataLayout1DFirstMajor, 1, false }, { BNNSDataLayoutRowMajorMatrix, 2, false },
-        { BNNSDataLayoutColumnMajorMatrix, 2, false }, { BNNSDataLayout2DLastMajor, 2, false },
-        { BNNSDataLayout2DFirstMajor, 2, true }, { BNNSDataLayoutImageCHW, 3, false },
-        { BNNSDataLayoutSNE, 3, false }, { BNNSDataLayoutNSE, 3, false },
-        { BNNSDataLayoutMHA_DHK, 3, false }, { BNNSDataLayout3DLastMajor, 3, false },
-        { BNNSDataLayout3DFirstMajor, 3, true }, { BNNSDataLayoutConvolutionWeightsOIHW, 4, false },
-        { BNNSDataLayoutConvolutionWeightsOIHrWr, 4, false }, { BNNSDataLayoutConvolutionWeightsIOHrWr, 4, false },
-        { BNNSDataLayout4DLastMajor, 4, false }, { BNNSDataLayout4DFirstMajor, 4, true },
-        { BNNSDataLayout5DLastMajor, 5, false }, { BNNSDataLayout5DFirstMajor, 5, true },
-        { BNNSDataLayout6DLastMajor, 6, false }, { BNNSDataLayout6DFirstMajor, 6, true },
-        { BNNSDataLayout7DLastMajor, 7, false }, { BNNSDataLayout7DFirstMajor, 7, true },
-        { BNNSDataLayout8DLastMajor, 8, false }, { BNNSDataLayout8DFirstMajor, 8, true },
+        { BNNSDataLayoutVector, 1, AXIS_LAST_MAJOR },
+        { BNNSDataLayout1DLastMajor, 1, AXIS_LAST_MAJOR },
+        { BNNSDataLayout1DFirstMajor, 1, AXIS_LAST_MAJOR },
+        { BNNSDataLayoutRowMajorMatrix, 2, AXIS_LAST_MAJOR },
+        { BNNSDataLayoutColumnMajorMatrix, 2, AXIS_LAST_MAJOR },
+        { BNNSDataLayout2DLastMajor, 2, AXIS_LAST_MAJOR },
+        { BNNSDataLayout2DFirstMajor, 2, AXIS_FIRST_MAJOR },
+        { BNNSDataLayoutImageCHW, 3, AXIS_LAST_MAJOR },
+        { BNNSDataLayoutSNE, 3, AXIS_LAST_MAJOR },
+        { BNNSDataLayoutNSE, 3, AXIS_LAST_MAJOR },
+        { BNNSDataLayoutMHA_DHK, 3, AXIS_MHA_DHK },
+        { BNNSDataLayout3DLastMajor, 3, AXIS_LAST_MAJOR },
+        { BNNSDataLayout3DFirstMajor, 3, AXIS_FIRST_MAJOR },
+        { BNNSDataLayoutConvolutionWeightsOIHW, 4, AXIS_LAST_MAJOR },
+        { BNNSDataLayoutConvolutionWeightsOIHrWr, 4, AXIS_LAST_MAJOR },
+        { BNNSDataLayoutConvolutionWeightsIOHrWr, 4, AXIS_LAST_MAJOR },
+        { BNNSDataLayout4DLastMajor, 4, AXIS_LAST_MAJOR },
+        { BNNSDataLayout4DFirstMajor, 4, AXIS_FIRST_MAJOR },
+        { BNNSDataLayout5DLastMajor, 5, AXIS_LAST_MAJOR },
+        { BNNSDataLayout5DFirstMajor, 5, AXIS_FIRST_MAJOR },
+        { BNNSDataLayout6DLastMajor, 6, AXIS_LAST_MAJOR },
+        { BNNSDataLayout6DFirstMajor, 6, AXIS_FIRST_MAJOR },
+        { BNNSDataLayout7DLastMajor, 7, AXIS_LAST_MAJOR },
+        { BNNSDataLayout7DFirstMajor, 7, AXIS_FIRST_MAJOR },
+        { BNNSDataLayout8DLastMajor, 8, AXIS_LAST_MAJOR },
+        { BNNSDataLayout8DFirstMajor, 8, AXIS_FIRST_MAJOR },
     };
 
     for (size_t i = 0; i < sizeof(kLayouts) / sizeof(kLayouts[0]); i++) {
-        if (kLayouts[i].layout == layout) {
-            *rank_out = kLayouts[i].rank;
-            *first_major_out = kLayouts[i].first_major;
-            return 0;
+        if (kLayouts[i].layout != layout)
+            continue;
+        size_t rank = kLayouts[i].rank;
+        *rank_out = rank;
+        if (kLayouts[i].mode == AXIS_MHA_DHK) {
+            size_perm[0] = 1;
+            size_perm[1] = 2;
+            size_perm[2] = 0;
+        } else {
+            for (size_t k = 0; k < rank; k++)
+                size_perm[k] = (kLayouts[i].mode == AXIS_FIRST_MAJOR) ? (rank - 1 - k) : k;
         }
+        return 0;
     }
     return -1;
+}
+
+static bool valid_filter_params(const BNNSFilterParameters *filter_params)
+{
+    return !filter_params ||
+           ((filter_params->alloc_memory == NULL) == (filter_params->free_memory == NULL));
 }
 
 static void free_gen_mem(BNNSFree free_fn, void *ptr)
@@ -247,12 +281,12 @@ BNNSRandomGenerator BNNSCreateRandomGeneratorWithSeed(BNNSRandomGeneratorMethod 
                                                       uint64_t seed,
                                                       const BNNSFilterParameters *filter_params)
 {
-    if (method != BNNSRandomGeneratorMethodAES_CTR)
+    if (method != BNNSRandomGeneratorMethodAES_CTR || !valid_filter_params(filter_params))
         return NULL;
 
     struct bnns_random_generator *gen = NULL;
-    BNNSAlloc alloc_fn = (filter_params && filter_params->alloc_memory) ? filter_params->alloc_memory : NULL;
-    BNNSFree free_fn = (filter_params && filter_params->free_memory) ? filter_params->free_memory : NULL;
+    BNNSAlloc alloc_fn = filter_params ? filter_params->alloc_memory : NULL;
+    BNNSFree free_fn = filter_params ? filter_params->free_memory : NULL;
 
     if (alloc_fn) {
         void *mem = NULL;
@@ -284,7 +318,7 @@ BNNSRandomGenerator BNNSCreateRandomGeneratorWithSeed(BNNSRandomGeneratorMethod 
 BNNSRandomGenerator BNNSCreateRandomGenerator(BNNSRandomGeneratorMethod method,
                                               const BNNSFilterParameters *filter_params)
 {
-    if (method != BNNSRandomGeneratorMethodAES_CTR)
+    if (method != BNNSRandomGeneratorMethodAES_CTR || !valid_filter_params(filter_params))
         return NULL;
 
     uint64_t seed = 0;
@@ -322,8 +356,8 @@ int BNNSRandomFillUniformFloat(BNNSRandomGenerator generator,
         return -1;
 
     size_t rank = 0;
-    bool first_major = false;
-    if (parse_layout(desc->layout, &rank, &first_major) != 0)
+    size_t size_perm[BNNS_MAX_TENSOR_DIMENSION] = {0};
+    if (parse_layout(desc->layout, &rank, size_perm) != 0)
         return -1;
 
     size_t eff_size[BNNS_MAX_TENSOR_DIMENSION] = {0};
@@ -331,7 +365,7 @@ int BNNSRandomFillUniformFloat(BNNSRandomGenerator generator,
     size_t max_index = 0;
 
     for (size_t k = 0; k < rank; k++) {
-        size_t sz = first_major ? desc->size[rank - 1 - k] : desc->size[k];
+        size_t sz = desc->size[size_perm[k]];
         if (sz == 0)
             return -1;
         eff_size[k] = sz;
