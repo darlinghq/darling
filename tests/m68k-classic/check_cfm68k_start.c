@@ -20,6 +20,7 @@
 #include "classic_internal.h"
 #include "classic_launch.h"
 #include "classic_mm.h"
+#include "classic_nav.h"
 #include "classic_run.h"
 #include "classic_trapaddr.h"
 #include "events_mock.h"
@@ -27,6 +28,32 @@
 #include "../../src/frameworks/Carbon/LaunchCFMApp/cfm_fragments.h"
 #include "../../src/frameworks/Carbon/LaunchCFMApp/cfm_initblock.h"
 #include "fixture_m68k.h"
+
+/* the Appearance imports are generated rows, found by name */
+static enum classic_mm_import app_import(const char *name)
+{
+	const int which = classic_mm_import_find("AppearanceLib", name);
+	char what[120];
+
+	snprintf(what, sizeof what, "AppearanceLib has an import %s", name);
+	CHECK(what, which >= 0);
+	return (enum classic_mm_import)(which < 0 ? 0 : which);  /* a missing one fails the check above; no stub before the table is indexed */
+}
+#define APP_IMPORT(name) app_import(name)
+#define APP_REG APP_IMPORT("RegisterAppearanceClient")
+#define APP_STWB APP_IMPORT("SetThemeWindowBackground")
+#define APP_MBH APP_IMPORT("GetThemeMenuBarHeight")
+#define APP_ITIC APP_IMPORT("IsThemeInColor")
+#define APP_FRECT APP_IMPORT("DrawThemeFocusRect")
+
+/* and the NavigationLib one whose served routine calls Darling (the other two are the classic layer's own) */
+static enum classic_mm_import nav_dispose_import(void)
+{
+	const int which = classic_mm_import_find("NavigationLib", "NavDisposeReply");
+
+	CHECK("NavigationLib has an import NavDisposeReply", which >= 0);
+	return (enum classic_mm_import)(which < 0 ? 0 : which);
+}
 
 /* The fixture's layout (cfm68k.inc), copied as check_cfm68k_load.c does */
 #define BELOW_A5 88u
@@ -118,10 +145,14 @@ static const struct classic_carbon mock_carbon = {
    (in the guest memory) is the alias: SetThemeWindowBackground must get Darling's window for it, through cg_ptr. */
 static uint8_t darling_window[256];
 static struct {
-	unsigned new_windows, registers, backgrounds;
+	unsigned new_windows, registers, backgrounds, heights, in_colors, focus_rects;
 	void *window, *seen_window;
 	int16_t brush;
 	unsigned char update;
+	int16_t depth;                   /* IsThemeInColor's */
+	unsigned char color, focus;      /* its Boolean, and DrawThemeFocusRect's */
+	uint16_t rect[4];                /* the rectangle DrawThemeFocusRect was given: top, left, bottom, right */
+	unsigned disposes, reply_zeros;  /* Darling's NavDisposeReply: its calls, and how many were given a reply of zeros (nothing was chosen) */
 	unsigned first_map, a5_cleared;  /* the first mapping of the run; how many calls found A5 = 0 in the live register block */
 } appearance;
 
@@ -157,7 +188,7 @@ void classic_InitWindows(void) { }
 static int32_t register_appearance_client(void)
 {
 	appearance.registers++;
-	note_a5(CLASSIC_MM_REGISTER_APPEARANCE_CLIENT);
+	note_a5(APP_REG);
 	return 0;
 }
 
@@ -167,12 +198,65 @@ static int32_t set_theme_window_background(void *window, int16_t brush, unsigned
 	appearance.seen_window = window;
 	appearance.brush = brush;
 	appearance.update = update;
-	note_a5(CLASSIC_MM_SET_THEME_WINDOW_BACKGROUND);
+	note_a5(APP_STWB);
+	return 0;
+}
+
+/* The three more of the fixture's imports, one of each frame shape: an out pointer the function writes (big-endian, as the program reads it), a Boolean
+   result after a narrow parameter and a Boolean, and a rectangle with a Boolean */
+static int32_t get_theme_menu_bar_height(void *out)
+{
+	appearance.heights++;
+	classic_put16(out, 22);
+	note_a5(APP_MBH);
+	return 0;
+}
+
+static unsigned char is_theme_in_color(int16_t depth, unsigned char color)
+{
+	appearance.in_colors++;
+	appearance.depth = depth;
+	appearance.color = color;
+	note_a5(APP_ITIC);
+	return depth == 8 && color;
+}
+
+static int32_t draw_theme_focus_rect(const void *rect, unsigned char focus)
+{
+	unsigned i;
+
+	appearance.focus_rects++;
+	for (i = 0; i < 4; i++)
+		appearance.rect[i] = classic_get16((const uint8_t *)rect + 2 * i);
+	appearance.focus = focus;
+	note_a5(APP_FRECT);
+	return 0;
+}
+
+/* Navigation Services: the fixture disposes a reply of zeros, which the classic layer hands to Darling's NavDisposeReply in a record of its own size */
+static int16_t nav_dispose_reply(void *reply)
+{
+	const uint8_t *b = reply;
+	unsigned i;
+
+	for (i = 0; i < NAVREPLY_SIZE && b[i] == 0; i++)
+		;
+	appearance.disposes++;
+	appearance.reply_zeros += i == NAVREPLY_SIZE;
+	note_a5(nav_dispose_import());
 	return 0;
 }
 
 void (*classic_glue_import(const char *name))(void)
 {
+	if (strcmp(name, "NavDisposeReply") == 0)
+		return (void (*)(void))nav_dispose_reply;
+	if (strcmp(name, "GetThemeMenuBarHeight") == 0)
+		return (void (*)(void))get_theme_menu_bar_height;
+	if (strcmp(name, "IsThemeInColor") == 0)
+		return (void (*)(void))is_theme_in_color;
+	if (strcmp(name, "DrawThemeFocusRect") == 0)
+		return (void (*)(void))draw_theme_focus_rect;
 	if (strcmp(name, "RegisterAppearanceClient") == 0)
 		return (void (*)(void))register_appearance_client;
 	if (strcmp(name, "SetThemeWindowBackground") == 0)
@@ -631,7 +715,7 @@ static void quit_paths(const char *gen, const char *prebuilt)
 			nm = get_mem_main(&view, m, 2, ret, 2);
 			st = quit_case(gen, prebuilt, ok_init, 2, m, nm, tm, 4, &terms, &returned);
 			CHECK("two libraries open at the quit: the first one's term runs before the second's", st == 0 && returned == 1 && terms == 1 && q_last == 1 && q_seen == 1);
-			/* a library whose init calls ExitToShell: the quit finds the table locked and busy, and releases nothing (it would deadlock) */
+			/* a library whose init calls ExitToShell: the quit finds the table busy, and releases nothing */
 			CHECK("the init to replace is found", patch(a, flen, init_old, init_exit, 6));
 			q_container[1] = NULL;
 			nm = get_mem_main(&view, m, 1, ret, 2);
@@ -656,18 +740,19 @@ static void quit_paths(const char *gen, const char *prebuilt)
 	}
 }
 
-/* The whole container, with its four imports: main's twelve checks all hold and it returns 0xFFF (one bit each: _BitXor; the jump table
+/* The whole container, with its ten imports: main's nineteen checks all hold and it returns 0x7FFFF (one bit each: _BitXor; the jump table
    to segment 2 and back; the vector twice; the callback through CallUniversalProc with A5 cleared and its own A5; the selector function's A5, NewGestalt
-   and Gestalt; a window from NewWindow, RegisterAppearanceClient and SetThemeWindowBackground). The run returns, so it is in this process; the status is
+   and Gestalt; a window from NewWindow, RegisterAppearanceClient and SetThemeWindowBackground; GetThemeMenuBarHeight, IsThemeInColor and DrawThemeFocusRect; NavLibraryVersion, NavGetDefaultDialogOptions and NavDisposeReply on a zero reply). The run returns, so it is in this process; the status is
    the low 8 bits of main's D0. */
-#define PASS_ALL 0xFFFu
+#define PASS_ALL 0x7FFFFu
 static void full_container(const char *gen, const char *prebuilt)
 {
 	static struct sc s;
 	char out[2048] = "";
 	int fds[2], status = 0;
-	unsigned run_status = 0, main_ = 0, windows = 0, registers = 0, backgrounds = 0, update = 0, same_window = 0, a5_cleared = 0;
-	int brush = 0;
+	unsigned run_status = 0, main_ = 0, windows = 0, registers = 0, backgrounds = 0, update = 0, same_window = 0, a5_cleared = 0, heights = 0, in_colors = 0, focus_rects = 0, color = 0, focus = 0, disposes = 0, reply_zeros = 0;
+	unsigned rect[4] = { 0 };
+	int brush = 0, depth = 0;
 	const char *p;
 	ssize_t n;
 	size_t len = 0;
@@ -678,7 +763,7 @@ static void full_container(const char *gen, const char *prebuilt)
 	fflush(stdout);
 	pid = fork();
 	if (pid == 0) {
-		char line[160];
+		char line[320];
 		int rc, k;
 
 		close(fds[0]);
@@ -686,9 +771,11 @@ static void full_container(const char *gen, const char *prebuilt)
 			_exit(98);
 		appearance.first_map = s.e.host.nmaps;
 		rc = run(&s);
-		k = snprintf(line, sizeof line, "DONE status=%d main=%x windows=%u registers=%u backgrounds=%u same=%u brush=%d update=%u a5=%u\n", rc,
+		k = snprintf(line, sizeof line, "DONE status=%d main=%x windows=%u registers=%u backgrounds=%u same=%u brush=%d update=%u a5=%u heights=%u in_colors=%u depth=%d color=%u focus_rects=%u rect=%u,%u,%u,%u focus=%u disposes=%u reply_zeros=%u\n", rc,
 			s.l.main_result, appearance.new_windows, appearance.registers, appearance.backgrounds,
-			appearance.window != NULL && appearance.seen_window == appearance.window, appearance.brush, appearance.update, appearance.a5_cleared);
+			appearance.window != NULL && appearance.seen_window == appearance.window, appearance.brush, appearance.update, appearance.a5_cleared,
+			appearance.heights, appearance.in_colors, appearance.depth, appearance.color, appearance.focus_rects, appearance.rect[0], appearance.rect[1],
+			appearance.rect[2], appearance.rect[3], appearance.focus, appearance.disposes, appearance.reply_zeros);
 		if (write(fds[1], line, (size_t)k) < 0 || (s.msglen > 0 && write(fds[1], s.msg, s.msglen) < 0))
 			_exit(99);
 		_exit(0);
@@ -703,14 +790,21 @@ static void full_container(const char *gen, const char *prebuilt)
 	/* a run that ends the process before returning (ExitToShell's exit(0) in a nested call) writes no DONE line, so it cannot pass */
 	CHECK("the run returned to its caller, which reports it", WIFEXITED(status) && WEXITSTATUS(status) == 0 && p != NULL);
 	if (p)
-		sscanf(p, "DONE status=%u main=%x windows=%u registers=%u backgrounds=%u same=%u brush=%d update=%u a5=%u", &run_status, &main_, &windows,
-			&registers, &backgrounds, &same_window, &brush, &update, &a5_cleared);
-	CHECK("the run's status is main's 0xFFF & 0xFF = 255", p != NULL && run_status == 255);
-	CHECK("main returned 0xFFF: every check of the fixture's main passed", p != NULL && main_ == PASS_ALL);
-	CHECK("and the run says so", strstr(out, "LaunchCFMApp: app: main returned 0x00000fff\n") != NULL);
+		sscanf(p, "DONE status=%u main=%x windows=%u registers=%u backgrounds=%u same=%u brush=%d update=%u a5=%u heights=%u in_colors=%u depth=%d color=%u focus_rects=%u rect=%u,%u,%u,%u focus=%u disposes=%u reply_zeros=%u",
+			&run_status, &main_, &windows, &registers, &backgrounds, &same_window, &brush, &update, &a5_cleared, &heights, &in_colors, &depth, &color,
+			&focus_rects, &rect[0], &rect[1], &rect[2], &rect[3], &focus, &disposes, &reply_zeros);
+	CHECK("the run's status is main's 0x7FFFF & 0xFF = 255", p != NULL && run_status == 255);
+	CHECK("main returned 0x7FFFF: every check of the fixture's main passed", p != NULL && main_ == PASS_ALL);
+	CHECK("and the run says so", strstr(out, "LaunchCFMApp: app: main returned 0x0007ffff\n") != NULL);
 	CHECK("NewWindow, RegisterAppearanceClient and SetThemeWindowBackground were each called once", windows == 1 && registers == 1 && backgrounds == 1);
-	CHECK("both Appearance calls were entered with A5 cleared, as the fixture's other imports are", a5_cleared == 2);
+	CHECK("all five Appearance calls and the one Navigation call that reaches Darling were entered with A5 cleared, as the fixture's other imports are", a5_cleared == 6);
 	CHECK("SetThemeWindowBackground got the window NewWindow made, brush 1 and update true", same_window == 1 && brush == 1 && update == 1);
+	CHECK("GetThemeMenuBarHeight, IsThemeInColor and DrawThemeFocusRect were each called once", heights == 1 && in_colors == 1 && focus_rects == 1);
+	CHECK("IsThemeInColor got depth 8 and a true Boolean, and its Boolean result reached the program", depth == 8 && color == 1);
+	CHECK("DrawThemeFocusRect got the window's rectangle (100, 100, 300, 300) and a true Boolean",
+		rect[0] == 100 && rect[1] == 100 && rect[2] == 300 && rect[3] == 300 && focus == 1);
+	CHECK("Darling's NavDisposeReply was called once, with the reply of zeros main made (NavLibraryVersion and the default options need no Darling call)",
+		disposes == 1 && reply_zeros == 1);
 	if (failures)
 		printf("  the child said: %s", out);
 }

@@ -1,7 +1,7 @@
 | SPDX-License-Identifier: GPL-3.0-only
 | Copyright (C) 2026 Lubos Dolezel
 | 'CODE' 1 of the video driver fixture vdrv1, an application of the time of 256 colors that has the screen to itself (a SIZE resource without
-| acceptSuspendResumeEvents). It asks the driver of the main screen (the gdRefNum of the main device) for the screen's mode, switches it to
+| acceptSuspendResumeEvents; built with WINDOWED=1, one that shares the screen and has a window over the blocks). It asks the driver of the main screen (the gdRefNum of the main device) for the screen's mode, switches it to
 | 8 bits, sets entries of the hardware color table with a control call and reads them back with a status call, writes color indexes straight into
 | the memory of the main device (its pixel map's baseAddr) and, between four waits for the host's screenshots (a file VDRV1.gN that the host makes), recolors them
 | with another control call and fades them with a gamma table. The host's screenshot after each wait is checked by check_shots.py; the
@@ -53,6 +53,21 @@ main:
 	.word _TEInit
 	clr.l -(sp)
 	.word _InitDialogs
+	.ifdef WINDOWED
+	| a program that shares the screen: its window (a document window over the places of the blocks) is a window of the window system,
+	| which shows the pixels of its port with the colors of the screen
+	clr.l -(sp)
+	clr.l -(sp)
+	pea rect_win(pc)
+	pea title_win(pc)
+	move.w #0x0100,-(sp)		| visible
+	clr.w -(sp)			| documentProc
+	move.l #-1,-(sp)		| in front
+	clr.w -(sp)
+	clr.l -(sp)
+	.word _NewWindow
+	addq.l #4,sp
+	.endif
 
 	move.w #1,G_RECORD + R_STAGE(a5)
 	clr.l -(sp)
@@ -276,6 +291,12 @@ colors2:	.word 10, 0xFFFF, 0xFFFF, 0x0000
 		.word 11, 0x0000, 0xFFFF, 0xFFFF
 		.word 12, 0xFFFF, 0x0000, 0xFFFF
 		.word 13, 0x8080, 0x8080, 0x8080
+	.ifdef WINDOWED
+rect_win:	.word 60, 20, 420, 460		| top, left, bottom, right (global): over the blocks (x 40 to 400, y 100 to 140)
+title_win:	.byte 8
+	.ascii "vdrv1win"
+	.even
+	.endif
 result_name:	.byte 12
 	.ascii "VDRV1.result"
 name_p1:	.byte 8

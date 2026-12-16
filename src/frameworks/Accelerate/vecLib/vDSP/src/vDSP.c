@@ -1231,11 +1231,13 @@ void* vDSP_vadd(void)
 }
 */
 
+/*
 void* vDSP_vaddD(void)
 {
     if (verbose) puts("STUB: vDSP_vaddD called");
     return NULL;
 }
+*/
 
 void* vDSP_vaddi(void)
 {
@@ -1311,11 +1313,13 @@ void* vDSP_vclip(void)
 }
 */
 
+/*
 void* vDSP_vclipD(void)
 {
     if (verbose) puts("STUB: vDSP_vclipD called");
     return NULL;
 }
+*/
 
 void* vDSP_vclipc(void)
 {
@@ -1945,11 +1949,13 @@ void* vDSP_vmul(void)
 }
 */
 
+/*
 void* vDSP_vmulD(void)
 {
     if (verbose) puts("STUB: vDSP_vmulD called");
     return NULL;
 }
+*/
 
 /*
 void* vDSP_vnabs(void)
@@ -2173,11 +2179,13 @@ void* vDSP_vsadd(void)
 }
 */
 
+/*
 void* vDSP_vsaddD(void)
 {
     if (verbose) puts("STUB: vDSP_vsaddD called");
     return NULL;
 }
+*/
 
 void* vDSP_vsaddi(void)
 {
@@ -2263,11 +2271,13 @@ void* vDSP_vsma(void)
 }
 */
 
+/*
 void* vDSP_vsmaD(void)
 {
     if (verbose) puts("STUB: vDSP_vsmaD called");
     return NULL;
 }
+*/
 
 void* vDSP_vsmfix24(void)
 {
@@ -2305,17 +2315,21 @@ void* vDSP_vsmsbD(void)
     return NULL;
 }
 
+/*
 void* vDSP_vsmsma(void)
 {
     if (verbose) puts("STUB: vDSP_vsmsma called");
     return NULL;
 }
+*/
 
+/*
 void* vDSP_vsmsmaD(void)
 {
     if (verbose) puts("STUB: vDSP_vsmsmaD called");
     return NULL;
 }
+*/
 
 /*
 void* vDSP_vsmul(void)
@@ -2325,11 +2339,13 @@ void* vDSP_vsmul(void)
 }
 */
 
+/*
 void* vDSP_vsmulD(void)
 {
     if (verbose) puts("STUB: vDSP_vsmulD called");
     return NULL;
 }
+*/
 
 void* vDSP_vsort(void)
 {
@@ -2397,11 +2413,13 @@ void* vDSP_vsub(void)
 }
 */
 
+/*
 void* vDSP_vsubD(void)
 {
     if (verbose) puts("STUB: vDSP_vsubD called");
     return NULL;
 }
+*/
 
 void* vDSP_vswap(void)
 {

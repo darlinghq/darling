@@ -18,6 +18,10 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 #import "PKPackage.h"
 
+@class PKBundleComponent;
+
 @interface PKLeopardPackage : PKPackage
+
+- (void)enumerateBundleComponentsUsingBlock:(void (^)(PKBundleComponent *component))block;
 
 @end

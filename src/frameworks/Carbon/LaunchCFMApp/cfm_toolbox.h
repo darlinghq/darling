@@ -30,6 +30,9 @@ struct cfm_toolbox_source {
 	/* The guest address of the name of the running application as a pascal string (CurApName, GUESS T9), the same on
 	   every call and valid until the process ends; 32 bytes cover a Str31. 0 if the host does not know it. */
 	uint32_t (*application_name)(void *ctx);
+	/* The guest address of FinderName, the pascal string (a Str15) that names the Finder, "Finder" (LMGetFinderName), the same on every call and
+	   valid until the process ends; 0 if the host has none. */
+	uint32_t (*finder_name)(void *ctx);
 	/* The guest address of the system heap zone record, as application_zone gives the application's: another zeroed record that the
 	   routines never read or write (SystemZone, SysZone). 0 if the host has none. */
 	uint32_t (*system_zone)(void *ctx);
@@ -43,7 +46,7 @@ struct cfm_toolbox_source {
 
 /* The Carbon routines (C names) that the routines below ask struct cfm_toolbox_source for, so that a host binds them all at
    start instead of at the first call that needs one. A routine that asks for a name that is not here fails check_toolbox.c. */
-enum { CFM_TOOLBOX_CARBON_COUNT = 66 };
+enum { CFM_TOOLBOX_CARBON_COUNT = 68 };
 extern const char *const cfm_toolbox_carbon_names[CFM_TOOLBOX_CARBON_COUNT];
 
 /* The bridge routines. All have the signature of cfm_bridge_fn; the table is in cfm_bridge.c. */
@@ -113,6 +116,8 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_rom85);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_window_list);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_ticks);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_mbar_height);
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_key_thresh);
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_key_rep_thresh);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_main_device);
 CFM_TOOLBOX_ROUTINE(cfm_tb_return_zero);
 /* cfm_classic_absent.c */
@@ -163,12 +168,21 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_sf_get_file);
 CFM_TOOLBOX_ROUTINE(cfm_tb_sf_put_file);
 CFM_TOOLBOX_ROUTINE(cfm_tb_sfp_get_file);
 CFM_TOOLBOX_ROUTINE(cfm_tb_sfp_put_file);
+CFM_TOOLBOX_ROUTINE(cfm_tb_custom_get_file);
+CFM_TOOLBOX_ROUTINE(cfm_tb_custom_put_file);
 CFM_TOOLBOX_ROUTINE(cfm_tb_standard_get_file);
 CFM_TOOLBOX_ROUTINE(cfm_tb_standard_put_file);
 CFM_TOOLBOX_ROUTINE(cfm_tb_open_driver);
 CFM_TOOLBOX_ROUTINE(cfm_tb_close_driver);
 CFM_TOOLBOX_ROUTINE(cfm_tb_vinstall);
 CFM_TOOLBOX_ROUTINE(cfm_tb_vremove);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_finder_name);
+CFM_TOOLBOX_ROUTINE(cfm_tb_slot_vinstall);
+CFM_TOOLBOX_ROUTINE(cfm_tb_slot_vremove);
+CFM_TOOLBOX_ROUTINE(cfm_tb_ptr_zone);
+CFM_TOOLBOX_ROUTINE(cfm_tb_rename);
+CFM_TOOLBOX_ROUTINE(cfm_tb_set_flock);
+CFM_TOOLBOX_ROUTINE(cfm_tb_rst_flock);
 CFM_TOOLBOX_ROUTINE(cfm_tb_sys_environs);
 CFM_TOOLBOX_ROUTINE(cfm_tb_n_get_trap_address);
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_tool_trap_address);
