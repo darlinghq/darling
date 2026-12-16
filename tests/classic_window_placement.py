@@ -6,12 +6,13 @@
 #
 #   classic_window_placement.py MODE PROGRAM
 #
-# MODE is sway (a headless sway of its own) or kwin-plain (a private KWin without the plasma shell). PROGRAM is the
+# MODE is sway (a headless sway of its own; KWin offers the plasma shell to every client and places windows itself). PROGRAM is the
 # 32-bit classic_window_placement built for the guest (the host path); DARLING names the launcher.
 #
 # What is checked, in terms of the classic Window Manager and not of any application:
-#   - all the windows of the program belong to the first one that was shown: the compositor sees one toplevel, whatever
-#     the number of windows (the program is not switched to a classic screen: every window has its own surface and frame);
+#   - all the windows of the program belong to the first one that was shown, and the ones that lie inside it are attached to it
+#     (the program is not switched to a classic screen: every window has its own surface and frame); a window that reaches
+#     past it is a toplevel of its own, related to it;
 #   - each other window is at its exact place relative to that first window: its title strip (drawn by the client)
 #     is in the screenshot where the program's rectangle puts it;
 #   - when the first window is closed the next one is the toplevel and the rest follow it at the same relative places.
@@ -33,9 +34,9 @@ def strip_is_there(image, anchor, anchor_rect, window_rect, label):
     """The title strip of a window lies above its top edge, gray; its close box is at the left of it."""
     x = anchor["x"] + window_rect[0] - anchor_rect[0]
     y = anchor["y"] + window_rect[1] - anchor_rect[1]
-    middle = cwp.pixel(image, x + 150, y - 11)
+    middle = cwp.pixel(image, x + 23, y - 11)
     cwp.check(all(abs(c - 219) <= 6 for c in middle), label + ": the title strip is where the program put the window",
-              "pixel %s at %s,%s" % (middle, x + 150, y - 11))
+              "pixel %s at %s,%s" % (middle, x + 23, y - 11))
     box = cwp.pixel(image, x + 13, y - 11)
     cwp.check(box[0] > 180 and box[1] < 110, label + ": the close box is at the left of the strip", "pixel %s" % (box,))
 
@@ -46,8 +47,6 @@ def main():
     log = os.path.join(work, "guest.out")
     if mode == "sway":
         session = cwp.Sway(work)
-    elif mode == "kwin-plain":
-        session = cwp.Kwin(work, False)
     else:
         sys.exit("unknown mode " + mode)
     guest = None
@@ -63,8 +62,12 @@ def main():
         time.sleep(1)
         windows = session.windows()
         print("windows:", cwp.json.dumps(cwp.brief(windows)))
-        cwp.check(len(windows) == 1, "the compositor sees one toplevel for the three windows", "%d found" % len(windows))
-        anchor = windows[0] if windows else None
+        # b and c lie inside the first window and are attached to it; d reaches past it and is a toplevel of its own
+        names = sorted(w["caption"] for w in windows)
+        cwp.check(names == ["ClassA", "ClassD"], "the compositor sees the first window and the one that reaches past it",
+                  str(names))
+        anchor = cwp.by_caption(windows, "ClassA")
+
         if anchor is not None and mode == "sway":
             image = cwp.ppm_pixels(session.socket)
             strip_is_there(image, anchor, a, b, "the second window")
@@ -77,11 +80,12 @@ def main():
         time.sleep(2)
         windows = session.windows()
         print("windows after the first one was closed:", cwp.json.dumps(cwp.brief(windows)))
-        cwp.check(len(windows) == 1 and windows[0]["caption"] == "ClassB",
-                  "the next window is the toplevel now", "%d found" % len(windows))
-        if windows and mode == "sway":
+        names = sorted(w["caption"] for w in windows)
+        cwp.check(names == ["ClassB", "ClassD"], "the next window is the toplevel now", str(names))
+        b_window = cwp.by_caption(windows, "ClassB")
+        if b_window is not None and mode == "sway":
             image = cwp.ppm_pixels(session.socket)
-            strip_is_there(image, windows[0], b, c, "the third window after the first was closed")
+            strip_is_there(image, b_window, b, c, "the third window after the first was closed")
         cwp.screenshot(mode, session, "classic-after")
         cwp.check(cwp.wait_for(log, "PASS classic_window_placement", 60), "the program ends well")
     finally:
