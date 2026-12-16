@@ -345,6 +345,83 @@ static void test_release_all(void)
 	fake_release(&fk);
 }
 
+/* The link wraps pthread_mutex_unlock (-Wl,--wrap), so that a test can let a second thread run where the table's lock is let go: the one
+   place where another thread can get in between two steps of a call. No routine of a fragment runs there, so a hook of the fake host cannot. */
+int __real_pthread_mutex_unlock(pthread_mutex_t *mutex);
+int __wrap_pthread_mutex_unlock(pthread_mutex_t *mutex);
+
+static struct {
+	pthread_mutex_t *lock;   /* when set, the next time `thread` lets this lock go a second thread closes `target` and is joined */
+	pthread_t thread;
+	struct cfm_fragments *table;
+	struct cfm_connection *target;
+	int ran;
+	int16_t result;
+	unsigned calls_after;    /* the fragment routines that had run when the second thread's close had returned */
+} gap;
+
+static void *closes_in_gap(void *arg)
+{
+	struct fake *f = arg;
+
+	gap.result = cfm_close_connection(gap.table, gap.target);
+	gap.calls_after = f->call_count;
+	return NULL;
+}
+
+int __wrap_pthread_mutex_unlock(pthread_mutex_t *mutex)
+{
+	int result = __real_pthread_mutex_unlock(mutex);
+
+	if (gap.lock == mutex && pthread_equal(gap.thread, pthread_self())) {
+		pthread_t closer;
+
+		gap.lock = NULL;
+		gap.ran = pthread_create(&closer, NULL, closes_in_gap, gap.table->hook_ctx) == 0 && pthread_join(closer, NULL) == 0;
+	}
+	return result;
+}
+
+/* A second thread closes a connection at the moment the release of all has chosen it and let the lock go: the connection is the release's
+   alone by then (GUESS G10). Before, the release looked it up again by its address after the lock, so the other thread's close ended it
+   first, and a connection made at that address in between would have been released out of turn. */
+static void test_release_all_owns(void)
+{
+	struct fake fk;
+	struct cfm_host h;
+	struct cfm_fragments fr;
+	struct cfm_connection *a = NULL, *a2 = NULL, *b = NULL;
+	uint8_t file[CAP];
+	uint32_t main_at = 0, term_a, term_b;
+	size_t len = fixture_build("lifecycle", file, sizeof file);
+
+	fake_init(&fk);
+	h = host_of(&fk);
+	cfm_fragments_init(&fr, &h);
+	hook(&fr, &fk);
+	CHECK("two fragments are made, the first used twice", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "First", CFM_LOAD_REFERENCE, &a, &main_at)
+		== CFM_FRAG_OK && cfm_get_mem_fragment(&fr, file, (uint32_t)len, "First", CFM_LOAD_REFERENCE, &a2, &main_at) == CFM_FRAG_OK
+		&& cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Second", CFM_LOAD_REFERENCE, &b, &main_at) == CFM_FRAG_OK && a == a2 && a != b);
+	term_a = a->term;
+	term_b = b->term;
+	memset(fk.order, 0, sizeof fk.order);
+	fk.call_count = 0;
+	fk.released_calls = 0;
+	memset(&gap, 0, sizeof gap);
+	gap.table = &fr;
+	gap.target = a;
+	gap.result = -1;
+	gap.thread = pthread_self();
+	gap.lock = &fr.lock;
+	cfm_fragments_release_all(&fr);
+	CHECK("a second thread closed the first connection where the release of all let the lock go", gap.ran && gap.lock == NULL);
+	CHECK("it found no such connection, took no use and ran no term", gap.result == CFM_FRAG_CONNECTION && gap.calls_after == 0);
+	CHECK("the release ran each term once, the first one's first, each followed by its released", strcmp(fk.order, "TRTR") == 0
+		&& fk.call_count == 2 && fk.call_tvect[0] == term_a && fk.call_tvect[1] == term_b && fr.count == 0 && fk.released_calls == 2);
+	cfm_fragments_destroy(&fr);
+	fake_release(&fk);
+}
+
 /* the hooks of a front end that keeps state per fragment: loaded before init, released after term, once per fragment */
 static void test_hooks(void)
 {
@@ -729,6 +806,7 @@ int main(void)
 	test_hooks();
 	test_init_reentry();
 	test_release_all();
+	test_release_all_owns();
 	test_symbols();
 	test_failures();
 	printf("%d checks, %d failures\n", checks, failures);
