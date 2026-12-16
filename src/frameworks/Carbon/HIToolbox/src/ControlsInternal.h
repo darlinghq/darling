@@ -56,6 +56,7 @@ bool _HIWindowIsCompositing(WindowRef window);
 // Content size and origin on the screen (the origin of the top left of the content)
 CGRect _HIWindowGetContentRect(WindowRef window);
 bool _HIWindowControlsActive(WindowRef window);
+SInt16 _HIWindowPortDepth(WindowRef window);
 bool _HIWindowIsShown(WindowRef window);
 // The height of what the frame of the window has above its content (the title bar)
 CGFloat _HIWindowStructureTop(WindowRef window);
@@ -74,6 +75,17 @@ CGColorRef _HIWindowCopyBackgroundColor(WindowRef window);
 void _HIWindowSetBackgroundBrush(WindowRef window, SInt16 brush);
 // The mouse grab of the Window Manager ends: its mouse up was taken by a tracking loop
 void _HIWindowReleaseMouseGrab(void);
+
+// The owner of the text of a static or edit text control: the Dialog Manager keeps the text of its items as the
+// handle of the item (a program reads and resizes it), so the control asks the owner for its text and selection and
+// tells it of the changes. The strings are MacRoman text; copyText returns a reference the caller releases.
+typedef struct HIControlTextOwner {
+	CFStringRef (*copyText)(ControlRef control, void* refCon);
+	OSStatus (*setText)(ControlRef control, CFStringRef text, void* refCon);
+	OSStatus (*getSelection)(ControlRef control, SInt16* start, SInt16* end, void* refCon);
+	OSStatus (*setSelection)(ControlRef control, SInt16 start, SInt16 end, void* refCon);
+} HIControlTextOwner;
+void _HIControlSetTextOwner(ControlRef control, const HIControlTextOwner* owner, void* refCon);
 
 // The root control that the window keeps for the Control Manager
 ControlRef _HIWindowGetRootControl(WindowRef window);

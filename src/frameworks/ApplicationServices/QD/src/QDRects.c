@@ -89,4 +89,10 @@ void SubPt(Point src, Point *dst) {
 	dst->h -= src.h;
 	dst->v -= src.v;
 }
+
+// SetPt(pt, h, v): the point (h, v)
+void SetPt(Point *pt, short h, short v) {
+	pt->h = h;
+	pt->v = v;
+}
 #endif

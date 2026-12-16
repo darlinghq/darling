@@ -91,6 +91,10 @@ run_test() {
 # the architecture mldr checks in with darlingserver as: the guest's, not the aarch64 host's
 run_test mldr_rpc_arch_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/rpc_arch.c"
 
+# ARM64 TSD and CPU number instruction scanner/rewriter and Mach-O segment loader
+run_test mldr_tsd_rewrite_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/tsd_rewrite.c" "$root/src/startup/mldr/tsd_rewrite.c"
+run_test mldr_segment_mapping_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/segment_mapping.c" "$root/src/startup/mldr/exec_policy.c" "$root/src/startup/mldr/tsd_rewrite.c"
+
 # the emulator backend bridge: the dlsym bridge and callback thunks, and the shim search order
 run_test mldr_emu_bridge_test "$cc" "${mldr_cflags[@]}" \
 	"$root/tests/mldr/emu_bridge.c" "$emu_dir/emu_elfcalls.c" "$emu_dir/emu_syscall.c" "$emu_dir/emu_guest_common.c" -ldl
@@ -125,6 +129,20 @@ run_test mldr_emu_hostlib32_callbacks_test "$cc" "${mldr_cflags[@]}" "$root/test
 	"$emu_dir/emu_aapcs64_invoke.S" "$emu_dir/emu_guest_alloc32.c" "$emu_dir/emu_hostobj32.c" "$emu_dir/emu_x11_layout.c" \
 	"${hostlib_srcs[@]}" "${lowheap_ldflags[@]}" -ldl
 covered_ctest+=(mldr_emu_hostlib32_callbacks)
+
+# a pointer of a host library's own struct that points at nothing mapped, converted for an i386 and a ppc32 guest
+run_test mldr_emu_hostlib32_indeterminate_ptr_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/emu_hostlib32_indeterminate_ptr.c" \
+	"$emu_dir/emu_x11_thunks.c" "$emu_dir/emu_dlsym32.c" "$emu_dir/emu_dlsym32_sigs.c" "$emu_dir/emu_dlsym32_gl_sigs.c" \
+	"$emu_dir/emu_guest_alloc32.c" "$emu_dir/emu_hostobj32.c" "$emu_dir/emu_x11_layout.c" \
+	"$emu_dir/emu_aapcs64_invoke.S" "${hostlib_srcs[@]}" "${lowheap_ldflags[@]}" -ldl -lm
+covered_ctest+=(mldr_emu_hostlib32_indeterminate_ptr)
+
+# the host functions of the signature table a big-endian guest may call (string arguments) and may not (other pointers)
+run_test mldr_emu_dlsym32_string_args_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/emu_dlsym32_string_args.c" \
+	"$emu_dir/emu_x11_thunks.c" "$emu_dir/emu_dlsym32.c" "$emu_dir/emu_dlsym32_sigs.c" "$emu_dir/emu_dlsym32_gl_sigs.c" \
+	"$emu_dir/emu_guest_alloc32.c" "$emu_dir/emu_hostobj32.c" "$emu_dir/emu_x11_layout.c" \
+	"$emu_dir/emu_aapcs64_invoke.S" "${hostlib_srcs[@]}" "${lowheap_ldflags[@]}" -ldl -lm
+covered_ctest+=(mldr_emu_dlsym32_string_args)
 
 # the host heap below 4 GiB: replaces the C library's allocation functions
 run_test mldr_emu_lowheap32_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/lowheap32.c" "$emu_dir/emu_lowheap32.c" \
@@ -267,7 +285,7 @@ if [ -f "$dolphin_ppc_dir/CMakeLists.txt" ]; then
 		/^else\(\)/ {listed = 0}
 		listed && match($0, /Source\/[A-Za-z0-9_\/]*\.cpp/) {print substr($0, RSTART, RLENGTH)}' "$dolphin_ppc_dir/CMakeLists.txt")
 fi
-covered_ctest+=(mldr_ppc_backend mldr_ppc_backend_interpreter mldr_ppc_backend_cached mldr_ppc_backend_jit mldr_ppc_align)
+covered_ctest+=(mldr_ppc_backend mldr_ppc_backend_interpreter mldr_ppc_backend_cached mldr_ppc_backend_jit mldr_ppc_align mldr_ppc_power mldr_ppc_lowmem_)
 if [ -f "$dolphin_ppc_dir/CMakeLists.txt" ]; then
 	echo "== building dolphin-ppc from $dolphin_ppc_dir"
 	ppc_obj=$out/ppc_backend_obj
@@ -291,12 +309,16 @@ if [ -f "$dolphin_ppc_dir/CMakeLists.txt" ]; then
 		esac
 		LD_LIBRARY_PATH=$out run_test mldr_ppc_backend_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/ppc_backend.c" "-L$out" -ldarling-ppc
 		for core in "${ppc_cores[@]}"; do
-			DARLING_PPC_CORE=$core LD_LIBRARY_PATH=$out run_test "mldr_ppc_backend_${core}_test" "$cc" "${mldr_cflags[@]}" \
+			DARLING_PPC_INTERPRETED_HITS=0 DARLING_PPC_CORE=$core LD_LIBRARY_PATH=$out run_test "mldr_ppc_backend_${core}_test" "$cc" "${mldr_cflags[@]}" \
 				"$root/tests/mldr/ppc_backend.c" "-L$out" -ldarling-ppc
 		done
 		# misaligned floating-point and multiple-word accesses: the test links emu_ppc_align.c against the same backend
 		LD_LIBRARY_PATH=$out run_test mldr_ppc_align_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/ppc_align.c" \
 			"$emu_dir/ppc/emu_ppc_align.c" "-L$out" -ldarling-ppc -lm
+		# the POWER instructions of the PowerPC 601: the backend raises the illegal-instruction exception, and
+		# emu_ppc_power.c carries the instruction out
+		LD_LIBRARY_PATH=$out run_test mldr_ppc_power_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/ppc_power.c" \
+			"$emu_dir/ppc/emu_ppc_power.c" "-L$out" -ldarling-ppc -lm
 		# the low-memory window of a classic process, on each core
 		for core in "${ppc_cores[@]}"; do
 			DARLING_PPC_CORE=$core LD_LIBRARY_PATH=$out run_test "mldr_ppc_lowmem_${core}_test" "$cc" "${mldr_cflags[@]}" \

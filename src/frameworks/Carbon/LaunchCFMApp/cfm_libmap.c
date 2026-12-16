@@ -17,9 +17,14 @@
 #define CARBONCORE NESTED("CoreServices", "CarbonCore")
 #define AE NESTED("CoreServices", "AE")
 #define NAVIGATIONSERVICES NESTED("Carbon", "NavigationServices")
+#define COMMONPANELS NESTED("Carbon", "CommonPanels")
 #define LAUNCHSERVICES NESTED("CoreServices", "LaunchServices")
 #define OSSERVICES NESTED("CoreServices", "OSServices")
 #define COREFOUNDATION FRAMEWORKS "CoreFoundation.framework/Versions/A/CoreFoundation"
+#define PRINTCORE FRAMEWORKS "ApplicationServices.framework/Versions/A/Frameworks/PrintCore.framework/Versions/A/PrintCore"
+#define PRINT NESTED("Carbon", "Print")
+#define QUICKTIME FRAMEWORKS "QuickTime.framework/Versions/A/QuickTime"
+#define QUESA FRAMEWORKS "Quesa.framework/Versions/A/Quesa"
 
 #define GROUP(images) { images, sizeof images / sizeof images[0] }
 
@@ -32,11 +37,19 @@ static const char *const math_images[] = { LIBSYSTEM, CARBONCORE };
    application calls most first; dlsym of an image also reaches the images it depends on, so the order is only the order
    in which the handles are tried (GUESS L13). */
 static const char *const toolbox_images[] = { HITOOLBOX, QD, HISERVICES, CARBONCORE, AE, LAUNCHSERVICES,
-	OSSERVICES, CARBONSOUND, COREFOUNDATION, NAVIGATIONSERVICES };
+	OSSERVICES, CARBONSOUND, COREFOUNDATION, NAVIGATIONSERVICES, COMMONPANELS };
 static const char *const carboncore_images[] = { CARBONCORE };
 static const char *const hiservices_images[] = { HISERVICES };
 static const char *const ats_images[] = { ATS };
 static const char *const opentransport_images[] = { OSSERVICES };
+static const char *const navigation_images[] = { NAVIGATIONSERVICES };
+/* The ppc slice of QuickTime has the graphics importers; a QuickTime call it does not have is a missing symbol */
+/* The Carbon Printing Manager, which the classic layer's Printing Manager (classic_print.c) calls; no CFM library of a program has this name. Kept apart
+   from the toolbox so that a name missing from it does not load the print frameworks (and the Foundation they need). */
+static const char *const printing_images[] = { PRINTCORE, PRINT };
+static const char *const quicktime_images[] = { QUICKTIME };
+/* QuickDraw 3D, which Quesa implements (the QuickDraw 3D API on OpenGL), as a framework of its own */
+static const char *const quickdraw3d_images[] = { QUESA };
 
 static const struct cfm_library_group libc = GROUP(libc_images);
 static const struct cfm_library_group math = GROUP(math_images);
@@ -45,8 +58,12 @@ static const struct cfm_library_group carboncore = GROUP(carboncore_images);
 static const struct cfm_library_group hiservices = GROUP(hiservices_images);
 static const struct cfm_library_group ats = GROUP(ats_images);
 static const struct cfm_library_group opentransport = GROUP(opentransport_images);
+static const struct cfm_library_group navigation = GROUP(navigation_images);
+static const struct cfm_library_group printing = GROUP(printing_images);
+static const struct cfm_library_group quicktime = GROUP(quicktime_images);
+static const struct cfm_library_group quickdraw3d = GROUP(quickdraw3d_images);
 
-/* NavigationLib, QuickTimeLib, NameRegistryLib, InputSprocketLib, DisplayLib and the Internet Config library have no
+/* NameRegistryLib, InputSprocketLib and the Internet Config library have no
    row: no framework of the tree that has a PowerPC slice provides them, and a name with no row is a missing library. */
 static const struct { const char *name; const struct cfm_library_group *group; } rows[] = {
 	{ "StdCLib", &libc },
@@ -54,9 +71,15 @@ static const struct { const char *name; const struct cfm_library_group *group; }
 	{ "CarbonLib", &toolbox },
 	{ "InterfaceLib", &toolbox },
 	{ "AppearanceLib", &toolbox },
+	/* the Display Manager: its calls are in QD, over the devices of the screens */
+	{ "DisplayLib", &toolbox },
+	/* NetSprocket's PowerPC library: the Network Game Sprocket is not here, its calls are the bridge routines of cfm_classic_absent.c */
+	{ "NetSprocketLib", &carboncore },
 	{ "ControlsLib", &toolbox },
 	{ "WindowsLib", &toolbox },
 	{ "DragLib", &toolbox },
+	/* The Sound Manager calls that a program imports from SoundLib (the Sound Manager is in the toolbox group: CarbonSound) */
+	{ "SoundLib", &toolbox },
 	{ "ContextualMenu", &toolbox },
 	{ "UnicodeConverter", &carboncore },
 	{ "TextCommon", &carboncore },
@@ -72,6 +95,18 @@ static const struct { const char *name; const struct cfm_library_group *group; }
 	{ "OTStreamUnixLib", &opentransport },
 	{ "OTUtilityLib", &opentransport },
 	{ "OTXTILib", &opentransport },
+	/* The Open Transport calls of a Carbon program, imported from CarbonLib under this name of their own (GUESS L6) */
+	{ "Apple;Carbon;Networking", &opentransport },
+	{ "NavigationLib", &navigation },
+	{ "Darling;Printing", &printing },
+	/* QuickTime, and the QuickTime calls of a Carbon program, which it imports from CarbonLib under a name of their own */
+	{ "QuickTimeLib", &quicktime },
+	{ "Apple;Carbon;Multimedia", &quicktime },
+	/* QuickDraw 3D, whose library is named with the trademark sign of Mac Roman (0xAA, written in octal so that the next
+	   character is not read as part of the escape), and Quesa under its own name (GUESS L6). The Viewer and RAVE libraries
+	   of QuickDraw 3D have no row: Quesa has no counterpart of them. */
+	{ "QuickDraw\252 3D", &quickdraw3d },
+	{ "Quesa", &quickdraw3d },
 };
 
 const struct cfm_library_group *cfm_library_group(const char *name)

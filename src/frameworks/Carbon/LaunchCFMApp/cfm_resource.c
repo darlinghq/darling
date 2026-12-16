@@ -9,7 +9,7 @@
 struct rm_fsref { uint8_t hidden[80]; };
 struct rm_forkname { uint16_t length; uint16_t unicode[255]; };
 
-enum { RM_EOFERR = -39, RM_FSRDPERM = 1, RM_FILE_NOT_OPENED = -1 };  /* MacErrors.h, Files.h, Resources.h */
+enum { RM_FNFERR = -43, RM_EOFERR = -39, RM_FSRDPERM = 1, RM_FILE_NOT_OPENED = -1 };  /* MacErrors.h, Files.h, Resources.h */
 
 enum { PATH_MAKE_REF, OPEN_RES_FILE, GET_DATA_FORK_NAME, OPEN_RESOURCE_FILE, USE_RES_FILE, RES_ERROR, ROUTINE_COUNT };
 
@@ -69,5 +69,38 @@ enum cfm_resfork_status cfm_rm_open(cfm_rm_find find, void *ctx, const char *pat
 	if (e != 0)
 		return rm_error(e, err, cap);
 	((void (*)(int16_t))fn[USE_RES_FILE])(refnum);
+	return CFM_RESFORK_OPENED;
+}
+
+enum cfm_resfork_status cfm_rm_open_system(cfm_rm_find find, void *ctx, const char *path, char *err, size_t cap)
+{
+	cfm_rm_fn fn[ROUTINE_COUNT];
+	struct rm_fsref ref;
+	struct rm_forkname fork;
+	int32_t status;
+	int16_t refnum = RM_FILE_NOT_OPENED, e;
+	int i;
+
+	/* the routines of cfm_rm_open are all looked for, so that the two report the same missing routine; this one calls three */
+	for (i = 0; i < ROUTINE_COUNT; i++) {
+		fn[i] = find(ctx, names[i]);
+		if (fn[i] == NULL) {
+			snprintf(err, cap, "%s is not in CarbonCore", names[i]);
+			return CFM_RESFORK_FAILED;
+		}
+	}
+	status = ((int32_t (*)(const uint8_t *, struct rm_fsref *, uint8_t *))fn[PATH_MAKE_REF])((const uint8_t *)path, &ref, NULL);
+	if (status == RM_FNFERR)
+		return CFM_RESFORK_NONE;
+	if (status != 0) {
+		snprintf(err, cap, "cannot make a file reference: error %d", (int)status);
+		return CFM_RESFORK_FAILED;
+	}
+	e = ((int16_t (*)(struct rm_forkname *))fn[GET_DATA_FORK_NAME])(&fork);
+	if (e == 0)
+		e = ((int16_t (*)(const struct rm_fsref *, uint32_t, const uint16_t *, int8_t, int16_t *))fn[OPEN_RESOURCE_FILE])(
+			&ref, fork.length, fork.unicode, RM_FSRDPERM, &refnum);
+	if (e != 0)
+		return rm_error(e, err, cap);
 	return CFM_RESFORK_OPENED;
 }

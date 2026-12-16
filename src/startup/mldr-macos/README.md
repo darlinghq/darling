@@ -1,0 +1,100 @@
+# mldr-macos: Darling's launcher for an arm64 macOS host (experimental)
+
+This directory holds an experimental proof of concept of the *launcher half* of Darling for a macOS host:
+it maps Mach-O images with raw system calls (no host libc, no host dyld), applies rebases and non-lazy
+binds, supplies a tiny private libSystem, gives guests 4 KiB pages on top of the host's 16 KiB pages,
+and has small harnesses that run hand-assembled PowerPC, 68k and x86_64 guests on the CPU engines Darling
+already uses on Linux. It is not a port of Darling: there is no dyld, no Darling userland and no
+darlingserver here, and a guest sees one flat address space and two or three system calls.
+
+**It is not built by Darling's main CMake build and nothing in the Linux build references it.** Every part
+is built and tested by its own shell script on an arm64 macOS machine. Several scripts download third-party
+sources at run time (pinned by commit, see `PROVENANCE.md`); the Darling build itself never does.
+
+## Layout and relation to `src/startup/mldr`
+
+| Here | Counterpart for the Linux host |
+|---|---|
+| `macho_map.c/.h` (Mach-O mapper), `binder.c/.h` (rebase and bind), `gmem.c/.h` (guest memory, see `GMEM.md`), `sys*.h` (raw syscalls) | `src/startup/mldr/{loader,fat_slice,commpage,stack}.c` |
+| `libsystem/` (stand-in private `libSystem.B.dylib`) | none: on Linux the guest runs the real guest libSystem with `mldr/elfcalls` |
+| `emu/ppc/` (PowerPC harness) | `src/startup/mldr/emu/ppc/` |
+| `emu/m68k/` (68k harness) | `src/startup/mldr/emu/m68k/` |
+| `emu/fex/` (x86_64 harness) | `src/startup/mldr/emu/fex/` |
+| `../../../tests/mldr-macos/` | `tests/mldr/` |
+| `../../../tools/macos-toolchain-probe/` | `tools/ppc-toolchain/` |
+
+`PROVENANCE.md` lists the sources, licences and fetch pins of every part.
+
+## Requirements
+
+- An Apple-silicon (arm64) Mac, native, not under Rosetta. Every script exits with status 2 on anything
+  else. Only the mapper test has an optional x86_64 leg (needs Rosetta, `RUN_X86_ROSETTA=1`).
+- Xcode or the Command Line Tools (clang, `codesign`, `otool`, `xcrun`), python3, git.
+- `cmake` and `ninja` for the PowerPC part and the FEX part (`brew install cmake ninja`); the PowerPC part
+  also needs the `fmt` library that Dolphin's cores link (`brew install fmt`, or any install that
+  `find_package(fmt)` finds through `fmt_ROOT`); the FEX part also needs `perl`.
+- Network access on the first run of the ppc, fex and toolchain parts (git clones; the toolchain part
+  also downloads a GCC tarball when `BUILD_GCC=1`). The 68k part needs the `src/external/moira`
+  submodule (`git submodule update --init src/external/moira`).
+- The toolchain probe with `BUILD_GCC=1` also needs Homebrew `gmp`, `mpfr` and `libmpc`.
+
+All scripts write to `build-macos/` in the repository (ignored by git) unless `OUT` says otherwise, and do
+not install anything. Run them from any directory.
+
+## Building and testing each part
+
+Each script prints `FAIL:` lines and exits non-zero on failure. Times are rough.
+
+| Part | Command | What it does |
+|---|---|---|
+| mapper, binder, libsystem | `tests/mldr-macos/run.sh` | Builds `macho_map.c` for arm64 (and x86_64 with `RUN_X86_ROSETTA=1`), checks the object has no undefined symbols, maps crafted valid and invalid images (overlaps, W+X, bad load commands, fat tables), then runs the binder and libsystem legs below. |
+| mapper `QUIRK` | included in the above (`quirk_exec_mmap.c`) | Pins the host behaviour behind the one `QUIRK:` in `macho_map.c`. |
+| binder only | `tests/mldr-macos/binder_run.sh` | Binder tests and, with `python3 -I tests/mldr-macos/binder_probes.py`, the mutation probes. |
+| libsystem only | `tests/mldr-macos/libsystem_run.sh` | Builds `libsystem/` and runs a guest against it; `libsystem_probes.sh` holds mutation probes. |
+| gmem | `tests/mldr-macos/gmem_run.sh` | Builds `gmem.c` freestanding and runs randomized operation tests (`GMEM_OPS`, default 20000); mutation probes with `python3 -I tests/mldr-macos/gmem_probes.py`. |
+| m68k | `src/startup/mldr-macos/emu/m68k/run.sh` | Builds Moira from the submodule, builds `m68k_host`, runs the hand-assembled guests and mutation probes. |
+| ppc | `src/startup/mldr-macos/emu/ppc/run.sh` | Clones darling-dolphin-ppc at the pinned commit, applies `dolphin-ppc-darwin.patch`, builds `ppc_host` with CMake and Ninja, runs the guests on the interpreter, cached and JIT cores (`CORES="interpreter"` to limit). Set `DOLPHIN_PPC_SRC` to reuse a local clone (it is copied). A few minutes. |
+| fex | `src/startup/mldr-macos/emu/fex/run.sh` | Fetches FEX (Darwin port) and four externals at pinned commits (`fetch.sh`), builds FEXCore and `fex_host`, runs hand-assembled x86_64 guests. Many minutes. |
+| toolchain probe | `tools/macos-toolchain-probe/run.sh` | Builds cctools-port's `ld64` and `as` for i386 and ppc and links test executables. `BUILD_GCC=1` also builds the pinned GCC for ppc. Long with GCC. |
+
+The mutation probes (`*_probes.*`, `mutate.py`) break one thing in a scratch copy and require the test to
+notice; a probe that fails to build counts as a probe error, never as a catch.
+
+### Patch for the PowerPC engine
+
+`emu/ppc/dolphin-ppc-darwin.patch` applies to the commit of darling-dolphin-ppc that Darling pins at
+`src/external/dolphin-ppc` (the same commit as `PIN` in `emu/ppc/run.sh`). When the pin moves, check
+`git -C <dolphin clone> checkout <pin> && git apply --check <patch>`; if it no longer applies, regenerate
+the patch against the new commit and update `PIN` in `run.sh` and in `PROVENANCE.md`.
+
+## What is shared with the Linux host and what is not
+
+The CPU engines are the same ones the Linux launcher uses (Dolphin's PowerPC cores, Moira, FEXCore), but
+the glue differs, because the Linux glue assumes Linux memory and signal behaviour.
+
+| Piece | Status |
+|---|---|
+| ppc: register conversion (`emu_ppc_cpu` and the core's state), the `PowerPC::Host` that forwards system calls, exceptions and interrupts to `emu_ppc_host_ops`, and the host fault handler | **Shared**: `src/startup/mldr/emu/ppc/backend/darling_ppc_common.h`, included by Linux's `darling_ppc.cpp` and by `emu/ppc/darwin_ppc.cpp`. The only per-OS difference in it is the Linux-only `SI_KERNEL` signal code, guarded by `#ifdef`. |
+| ppc: the guest memory base | **Different**. Linux's backend puts the guest at the process's low 4 GiB (base 0). arm64 macOS gives a process no memory there (`__PAGEZERO` is 4 GiB), so `darwin_ppc_run` takes the base of a 4 GiB window. The Linux-only entry points `darling_ppc_interrupt`, `_invalidate`, `_protect` are not provided here yet. |
+| ppc: `ppc_host.c` (Mach-O loader, syscalls, stdout) vs `emu_ppc.c` and friends | **Different**: the harness loads a flat PowerPC Mach-O and serves two or three system calls, where `emu_ppc.c` is a full process layer (commpage, signals, hostlib, tracing, Darling's syscall tables). |
+| m68k: `m68k_host.cpp` vs `emu_m68k.cpp` | **Different**, nothing to share. The harness is a bounded 1 MiB RAM with a TRAP #0 ABI that subclasses Moira directly (address errors and the disassembler on, big-endian RAM array). `emu_m68k.cpp` maps the guest into the process's low 4 GiB with a signal-based fault guard, the SANE/FPU layer and tracing, behind the `emu_m68k.h` C interface. They share only the engine. |
+| fex: `fex_host.cpp` vs `darling_fexcore_adapter.cpp` | **Different**. The few matching lines (guest segment set-up, the guarded call-return stack) are about ten lines each and differ in page size, error handling and 32-bit mode; the rest does not match: guest base is a 64 GiB window aligned to 4 GiB instead of the low 4 GiB, host features come from `hw.optional.arm.FEAT_*` sysctls (`FEX::FetchHostFeatures` reads ID registers that raise SIGILL on macOS), guest system calls are the Darwin x86_64 ones from a flat image, and the signal delegator is FEXCore's empty one (Darling's `darling_fexcore_signals.cpp` and `_sigframe.cpp` are written against Linux `ucontext_t`). Sharing those would mean changing the Linux adapter for no gain, so it is not done. |
+| mapper, binder, gmem | **Different** from `src/startup/mldr/loader.c`: freestanding, raw syscalls, no host libc, 4 KiB guest pages over 16 KiB host pages. The Linux loader runs on glibc and relies on 4 KiB host pages. |
+
+## Known limitations
+
+- Experimental and a proof of concept: no dyld, no libSystem beyond seven functions, no Darling userland,
+  one flat guest, two or three system calls per engine.
+- Nothing runs in CI. All parts need an arm64 Mac and take from one to several minutes (ppc and fex build
+  for many minutes).
+- `fex_host` is not a sandbox: FEXCore's JIT adds the guest base to the full 64-bit guest address, so
+  guest loads and stores can reach host memory outside the window. Only system call buffers are checked.
+- A 4 KiB guest subrange cannot be protected on a 16 KiB host page. `gmem` models this with a per-4K table;
+  guests that mix RW data and RX code in one 16 KiB page fail at the second request (see `GMEM.md`).
+- The PowerPC engine's own tests fail on macOS in two Linux-specific cases and one `HostFault` case that
+  was not investigated (see the header comment of `emu/ppc/darwin_ppc.cpp`).
+- The ppc, fex and toolchain scripts download pinned third-party sources at run time. Some of what they
+  fetch (FEX and its externals, Moira, cephes) needs `THIRD-PARTY-NOTICES.md` entries before any binary
+  that contains it ships; see `PROVENANCE.md`.
+- The cross toolchain probe's `ld64` is built with `-O0` for one file because `-O2` breaks option parsing
+  with Apple clang 17 (cause unknown).

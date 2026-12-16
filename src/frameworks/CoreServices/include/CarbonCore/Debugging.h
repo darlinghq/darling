@@ -20,6 +20,8 @@ extern void InstallDebugAssertOutputHandler(DebugAssertOutputHandlerUPP handler)
 extern UInt32 TaskLevel(void);
 
 extern void DebugStr(ConstStr255Param msg);
+// Enters the debugger, like DebugStr without a message
+extern void Debugger(void);
 
 extern const char* GetMacOSStatusErrorString(OSStatus err);
 extern const char* GetMacOSStatusCommentString(OSStatus err);

@@ -43,12 +43,11 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <pthread.h>
 #include <libproc.h>
 
-#if !LSD_USE_MACH_TRANSPORT
-static xpc_connection_t g_lsdConnection, g_endpointConnection;
+#include "LSDProtocol.h"
 
-static xpc_connection_t getLSDConnection();
-static xpc_object_t createCommandDictionary(uint64_t command);
-static mach_port_name_t deathPort();
+#if !LSD_USE_MACH_TRANSPORT
+static xpc_connection_t getLSDConnection(void);
+static pid_t registeredProcess(const char* operation, const audit_token_t* token);
 #endif
 static CFTypeRef g_ourASN;
 
@@ -58,19 +57,29 @@ static pthread_mutex_t g_typeLock = PTHREAD_MUTEX_INITIALIZER; // guards g_appli
 static LSServerConnectionAllowedBlock g_connectionAllowedBlock = NULL;
 #endif
 
-CFDictionaryRef _LSApplicationCheckIn(int sessionID, CFDictionaryRef applicationInfo)
+CFDictionaryRef _LSApplicationCheckIn(LSSessionID sessionID, CFDictionaryRef applicationInfo)
 {
 #if LSD_USE_MACH_TRANSPORT
 	// launchservicesd's Mach service (LSDMachProtocol.h) has no check-in operation, so there is no session to join:
 	// the answer is the one for a check-in that did not execute.
 	return NULL;
 #else
-	if (g_connectionAllowedBlock && !g_connectionAllowedBlock(applicationInfo))
+	if (sessionID != kLSDefaultSessionID || !applicationInfo ||
+	    (g_connectionAllowedBlock && !g_connectionAllowedBlock(applicationInfo)))
 		return NULL;
 
 	CFMutableDictionaryRef modAppInfo = CFDictionaryCreateMutableCopy(NULL, 0, applicationInfo);
+	if (!modAppInfo)
+		return NULL;
 
-	if (!CFDictionaryContainsValue(modAppInfo, _kLSArchitectureKey))
+	pid_t pid = registeredProcess(LSD_OP_ASN_CHECKIN, NULL);
+	LSASNRef asn = pid > 0 ? _LSASNCreateWithPid(NULL, pid) : NULL;
+	if (!asn) {
+		CFRelease(modAppInfo);
+		return NULL;
+	}
+
+	if (!CFDictionaryContainsKey(modAppInfo, _kLSArchitectureKey))
 	{
 #if defined(__x86_64__)
 		CFDictionaryAddValue(modAppInfo, _kLSArchitectureKey, _kLSArchitecturex86_64Value);
@@ -85,37 +94,36 @@ CFDictionaryRef _LSApplicationCheckIn(int sessionID, CFDictionaryRef application
 #endif
 	}
 
-	if (!CFDictionaryContainsValue(modAppInfo, _kLSExecutablePathKey))
+	if (!CFDictionaryContainsKey(modAppInfo, _kLSExecutablePathKey))
 	{
 		CFStringRef path = CFStringCreateWithFileSystemRepresentation(NULL, _CFProcessPath());
 		CFDictionaryAddValue(modAppInfo, _kLSExecutablePathKey, path);
 		CFRelease(path);
 	}
 
-	if (!CFDictionaryContainsValue(modAppInfo, _kLSPIDKey))
-	{
-		// Are we supposed to set this one if not present?
-		long pid = getpid();
-		CFNumberRef num = CFNumberCreate(NULL, kCFNumberLongType, &pid);
-		CFDictionaryAddValue(modAppInfo, _kLSPIDKey, num);
-		CFRelease(num);
-	}
+	CFDictionarySetValue(modAppInfo, _kLSASNKey, asn);
+	CFDictionarySetValue(modAppInfo, _kLSPIDKey, asn);
+	pthread_mutex_lock(&g_typeLock);
+	if (!g_ourASN)
+		g_ourASN = CFRetain(asn);
+	pthread_mutex_unlock(&g_typeLock);
+	CFRelease(asn);
 
-	if (!CFDictionaryContainsValue(modAppInfo, _kLSDisplayNameKey) &&
-		!CFDictionaryContainsValue(modAppInfo, _kCFBundleDisplayNameKey) &&
-		!CFDictionaryContainsValue(modAppInfo, kCFBundleNameKey))
+	if (!CFDictionaryContainsKey(modAppInfo, _kLSDisplayNameKey) &&
+		!CFDictionaryContainsKey(modAppInfo, _kCFBundleDisplayNameKey) &&
+		!CFDictionaryContainsKey(modAppInfo, kCFBundleNameKey))
 	{
 		// TODO: Generate app name from bundle path / process path etc.
 	}
 
-	if (!CFDictionaryContainsValue(modAppInfo, _kLSCheckInTimeKey))
+	if (!CFDictionaryContainsKey(modAppInfo, _kLSCheckInTimeKey))
 	{
 		CFDateRef now = CFDateCreate(NULL, CFAbsoluteTimeGetCurrent());
 		CFDictionaryAddValue(modAppInfo, _kLSCheckInTimeKey, now);
 		CFRelease(now);
 	}
 
-	if (!CFDictionaryContainsValue(modAppInfo, _kLSApplicationTypeKey))
+	if (!CFDictionaryContainsKey(modAppInfo, _kLSApplicationTypeKey))
 	{
 		pthread_mutex_lock(&g_typeLock);
 		if (!g_applicationType)
@@ -124,45 +132,28 @@ CFDictionaryRef _LSApplicationCheckIn(int sessionID, CFDictionaryRef application
 		pthread_mutex_unlock(&g_typeLock);
 	}
 
-	xpc_object_t dict = createCommandDictionary(_kLSXPCCheckIn);
-
-	xpc_object_t info = _CFXPCCreateXPCObjectFromCFObject(modAppInfo);
-	CFRelease(modAppInfo);
-
-	xpc_dictionary_set_value(dict, "info", info);
-	xpc_release(info);
-
-	xpc_dictionary_set_mach_send(dict, "deathport", deathPort());
-	xpc_object_t reply = xpc_connection_send_message_with_reply_sync(getLSDConnection(), dict);
-	xpc_release(dict);
-
-	if (reply && reply != XPC_ERROR_CONNECTION_INTERRUPTED && reply != XPC_ERROR_CONNECTION_INVALID)
-	{
-		if (!xpc_dictionary_get_bool(reply, "success"))
-		{
-			fprintf(stderr, "LaunchServices: check-in failed\n");
-			return NULL;
-		}
-
-		CFDictionaryRef result = (CFDictionaryRef) _CFXPCCreateCFObjectFromXPCObject(xpc_dictionary_get_value(reply, "result"));
-		g_ourASN = CFDictionaryGetValue(result, _kLSASNKey);
-		CFRetain(g_ourASN);
-
-		// Is this really what should be returned?
-		return result;
-	}
-	else
-	{
-		fprintf(stderr, "LaunchServices: check-in operation didn't execute\n");
-	}
-
-	return NULL;
+	return modAppInfo;
 #endif
 }
 
 CFTypeRef _LSGetCurrentApplicationASN(void)
 {
-	return g_ourASN;
+	pthread_mutex_lock(&g_typeLock);
+	CFTypeRef asn = g_ourASN;
+	pthread_mutex_unlock(&g_typeLock);
+	return asn;
+}
+
+LSASNRef _LSCopyLSASNForAuditToken(LSSessionID sessionID, audit_token_t token)
+{
+#if !LSD_USE_MACH_TRANSPORT
+	if (sessionID == kLSDefaultSessionID) {
+		pid_t pid = registeredProcess(LSD_OP_ASN_LOOKUP, &token);
+		if (pid > 0)
+			return _LSASNCreateWithPid(NULL, pid);
+	}
+#endif
+	return NULL;
 }
 
 LSASNRef _LSCopyFrontApplication(LSSessionID sessionID)
@@ -210,40 +201,63 @@ static CFStringRef copyProcessExecutablePath(pid_t pid)
 	return CFStringCreateWithCString(NULL, buf, kCFStringEncodingUTF8);
 }
 
-// The name of a process: the display name of the application bundle the
-// executable sits in (<name>.app/Contents/MacOS/<executable>), the bundle
-// name when it has no display name, else the executable's file name.
+// A running app's bundle can be located from the kernel's executable path.
+static CFBundleRef copyProcessApplicationBundle(CFStringRef exePath)
+{
+	if (!exePath)
+		return NULL;
+
+	CFRange component = CFStringFind(exePath, CFSTR(".app/Contents/MacOS/"), kCFCompareBackwards);
+	if (component.location == kCFNotFound)
+		return NULL;
+
+	CFStringRef path = CFStringCreateWithSubstring(NULL, exePath, CFRangeMake(0, component.location + 4));
+	CFURLRef url = path ? CFURLCreateWithFileSystemPath(NULL, path, kCFURLPOSIXPathStyle, true) : NULL;
+	CFBundleRef bundle = url ? CFBundleCreate(NULL, url) : NULL;
+	if (url)
+		CFRelease(url);
+	if (path)
+		CFRelease(path);
+	return bundle;
+}
+
+static CFStringRef copyProcessBundleIdentifier(pid_t pid)
+{
+	CFStringRef path = copyProcessExecutablePath(pid);
+	CFBundleRef bundle = copyProcessApplicationBundle(path);
+	CFStringRef value = bundle ? CFBundleGetIdentifier(bundle) : NULL;
+	if (value && CFStringGetLength(value) > 0)
+		CFRetain(value);
+	else
+		value = NULL;
+	if (bundle)
+		CFRelease(bundle);
+	if (path)
+		CFRelease(path);
+	return value;
+}
+
+// An application's display name, its bundle name, or the executable's file name.
 static CFStringRef copyProcessDisplayName(CFStringRef exePath)
 {
-	CFStringRef name = NULL;
-	CFRange found = CFStringFind(exePath, CFSTR(".app/Contents/MacOS/"), kCFCompareBackwards);
-
-	if (found.location != kCFNotFound)
+	CFBundleRef bundle = copyProcessApplicationBundle(exePath);
+	if (bundle)
 	{
-		CFStringRef bundlePath = CFStringCreateWithSubstring(NULL, exePath, CFRangeMake(0, found.location + 4));
-		CFURLRef url = CFURLCreateWithFileSystemPath(NULL, bundlePath, kCFURLPOSIXPathStyle, true);
-		CFBundleRef bundle = url ? CFBundleCreate(NULL, url) : NULL;
+		CFTypeRef value = CFBundleGetValueForInfoDictionaryKey(bundle, _kCFBundleDisplayNameKey);
+		if (!value || CFGetTypeID(value) != CFStringGetTypeID() || CFStringGetLength(value) == 0)
+			value = CFBundleGetValueForInfoDictionaryKey(bundle, kCFBundleNameKey);
+		if (value && CFGetTypeID(value) == CFStringGetTypeID() && CFStringGetLength(value) > 0)
+			CFRetain(value);
+		else
+			value = NULL;
+		CFRelease(bundle);
+		if (value)
+			return value;
+	}
 
-		if (bundle)
-		{
-			CFTypeRef value = CFBundleGetValueForInfoDictionaryKey(bundle, _kCFBundleDisplayNameKey);
-			if (!value || CFGetTypeID(value) != CFStringGetTypeID() || CFStringGetLength(value) == 0)
-				value = CFBundleGetValueForInfoDictionaryKey(bundle, kCFBundleNameKey);
-			if (value && CFGetTypeID(value) == CFStringGetTypeID() && CFStringGetLength(value) > 0)
-				name = CFRetain(value);
-			CFRelease(bundle);
-		}
-		if (url)
-			CFRelease(url);
-		CFRelease(bundlePath);
-	}
-	if (!name)
-	{
-		CFRange slash = CFStringFind(exePath, CFSTR("/"), kCFCompareBackwards);
-		CFIndex start = slash.location == kCFNotFound ? 0 : slash.location + 1;
-		name = CFStringCreateWithSubstring(NULL, exePath, CFRangeMake(start, CFStringGetLength(exePath) - start));
-	}
-	return name;
+	CFRange slash = CFStringFind(exePath, CFSTR("/"), kCFCompareBackwards);
+	CFIndex start = slash.location == kCFNotFound ? 0 : slash.location + 1;
+	return CFStringCreateWithSubstring(NULL, exePath, CFRangeMake(start, CFStringGetLength(exePath) - start));
 }
 
 OSStatus _LSSetApplicationInformationItem(int sessionID, LSASNRef asn, CFStringRef key, CFStringRef value, CFDictionaryRef *info)
@@ -290,6 +304,8 @@ CFTypeRef _LSCopyApplicationInformationItem(int sessionID, CFTypeRef asn, CFStri
 	}
 	if (CFEqual(what, _kLSExecutablePathKey))
 		return copyProcessExecutablePath(pid);
+	if (CFEqual(what, kCFBundleIdentifierKey))
+		return copyProcessBundleIdentifier(pid);
 	if (CFEqual(what, _kLSDisplayNameKey))
 	{
 		CFStringRef path = copyProcessExecutablePath(pid);
@@ -305,7 +321,7 @@ CFTypeRef _LSCopyApplicationInformationItem(int sessionID, CFTypeRef asn, CFStri
 
 CFDictionaryRef _LSCopyApplicationInformation(int sessionID, CFTypeRef asn, int unknown)
 {
-	CFStringRef keys[] = { _kLSASNKey, _kLSPIDKey, _kLSExecutablePathKey, _kLSDisplayNameKey, _kLSApplicationTypeKey };
+	CFStringRef keys[] = { _kLSASNKey, _kLSPIDKey, _kLSExecutablePathKey, _kLSDisplayNameKey, _kLSApplicationTypeKey, kCFBundleIdentifierKey };
 	CFMutableDictionaryRef dict = NULL;
 
 	if (asnToPid(asn) < 0)
@@ -384,6 +400,67 @@ CFArrayRef _LSCopyApplicationArray(int sessionID)
 	return array;
 }
 
+CFArrayRef _LSCopyMatchingApplicationsWithItems(LSSessionID sessionID, CFIndex count, CFTypeRef *keys, CFTypeRef *values)
+{
+	if (count < 0 || (count > 0 && (!keys || !values)))
+		return NULL;
+
+	for (CFIndex index = 0; index < count; ++index)
+	{
+		if (!keys[index] || CFGetTypeID(keys[index]) != CFStringGetTypeID() || !values[index])
+			return NULL;
+		// Bundle metadata and PID are not proof of the supplied audit identity.
+		if (CFEqual(keys[index], _kLSAuditTokenKey))
+			return NULL;
+	}
+
+	CFArrayRef processes = _LSCopyApplicationArray(sessionID);
+	if (!processes)
+		return NULL;
+
+	CFMutableArrayRef matches = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+	if (!matches)
+	{
+		CFRelease(processes);
+		return NULL;
+	}
+
+	for (CFIndex index = 0; index < CFArrayGetCount(processes); ++index)
+	{
+		LSASNRef asn = CFArrayGetValueAtIndex(processes, index);
+		CFStringRef identifier = _LSCopyApplicationInformationItem(sessionID, asn, kCFBundleIdentifierKey);
+		if (!identifier)
+			continue;
+
+		Boolean matched = true;
+		for (CFIndex criterion = 0; criterion < count && matched; ++criterion)
+		{
+			if (CFEqual(keys[criterion], kCFBundleIdentifierKey))
+			{
+				matched = CFEqual(identifier, values[criterion]);
+				continue;
+			}
+
+			CFTypeRef property = _LSCopyApplicationInformationItem(sessionID, asn, keys[criterion]);
+			matched = property && CFEqual(property, values[criterion]);
+			if (property)
+				CFRelease(property);
+		}
+		if (matched)
+			CFArrayAppendValue(matches, asn);
+		CFRelease(identifier);
+	}
+	CFRelease(processes);
+
+	// Native reports no result for a query without matching applications.
+	if (CFArrayGetCount(matches) == 0)
+	{
+		CFRelease(matches);
+		return NULL;
+	}
+	return matches;
+}
+
 void _LSSetApplicationLaunchServicesServerConnectionStatus(uint64_t flags, LSServerConnectionAllowedBlock block)
 {
 	// TODO
@@ -411,86 +488,47 @@ LSASNRef _LSASNCreateWithPid(CFAllocatorRef allocator, pid_t pid)
 }
 
 #if !LSD_USE_MACH_TRANSPORT
-static mach_port_name_t deathPort()
-{
-	static dispatch_once_t onceDeathPort;
-	static mach_port_name_t port;
-	dispatch_once(&onceDeathPort, ^{
-		kern_return_t kr;
-		kr = mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &port);
-
-		if (kr == KERN_SUCCESS)
-			mach_port_insert_right(mach_task_self(), port, port, MACH_MSG_TYPE_MAKE_SEND);
-	});
-
-	return port;
-}
-
-static xpc_connection_t getLSDConnection()
+static xpc_connection_t getLSDConnection(void)
 {
 	static dispatch_once_t once;
+	static xpc_connection_t connection;
 	dispatch_once(&once, ^{
-		const char* env = getenv("SCDontUseServer");
-		if (env != NULL && atoi(env) != 0)
+		const char* disable = getenv("SCDontUseServer");
+		if (disable && atoi(disable))
 			return;
 
-		const char* serviceName = "com.apple.coreservices.launchservicesd";
-		const char* altName = getenv("__LSXPCSERVICENAME");
-
-		if (altName != NULL)
-			serviceName = altName;
-
-		xpc_connection_t master = xpc_connection_create_mach_service(serviceName,
-			dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), 0);
-
-		xpc_connection_set_event_handler(master, ^(xpc_object_t peer) {
-			if (peer == 0)
-			{
-				// TODO:
-				fprintf(stderr, "LaunchServices: Cannot connect to lsd\n");
-				return;
-			}
-			g_lsdConnection = (xpc_connection_t) xpc_retain(peer);
-
-			xpc_object_t dict = createCommandDictionary(_kLSXPCHello);
-			xpc_object_t reply = xpc_connection_send_message_with_reply_sync(g_lsdConnection, dict);
-			xpc_release(dict);
-
-			if (reply == XPC_ERROR_CONNECTION_INTERRUPTED || reply == XPC_ERROR_CONNECTION_INVALID)
-			{
-				fprintf(stderr, "LaunchServices: lsd connection broken\n");
-				return;
-			}
-			if (!xpc_dictionary_get_bool(reply, "success"))
-			{
-				fprintf(stderr, "LaunchServices: lsd hello failed\n");
-				return;
-			}
-			xpc_object_t result = xpc_dictionary_get_value(reply, "result");
-			xpc_object_t ep = xpc_dictionary_get_value(result, "endpoint");
-
-			if (xpc_get_type(ep) == XPC_TYPE_ENDPOINT)
-			{
-				xpc_connection_t conn = g_endpointConnection = xpc_connection_create_from_endpoint((xpc_endpoint_t) ep);
-				xpc_connection_set_target_queue(conn, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0));
-				xpc_connection_set_event_handler(conn, ^(xpc_object_t conn) {
-					// TODO?
-				});
-				xpc_connection_resume(conn);
-			}
-
-			xpc_release(reply);
-		});
-		xpc_connection_resume(master);
+		const char* service = getenv(LSD_SERVICE_NAME_OVERRIDE_ENV);
+		connection = xpc_connection_create_mach_service(service ?: LSD_SERVICE_NAME, NULL, 0);
+		if (connection) {
+			xpc_connection_set_event_handler(connection, ^(xpc_object_t event) {});
+			xpc_connection_resume(connection);
+		}
 	});
-
-	return g_endpointConnection;
+	return connection;
 }
 
-static xpc_object_t createCommandDictionary(uint64_t command)
+static pid_t registeredProcess(const char* operation, const audit_token_t* token)
 {
-	xpc_object_t dict = xpc_dictionary_create(NULL, NULL, 0);
-	xpc_dictionary_set_int64(dict, "command", command);
-	return dict;
+	xpc_connection_t connection = getLSDConnection();
+	if (!connection)
+		return -1;
+
+	xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
+	xpc_dictionary_set_string(request, LSD_KEY_OP, operation);
+	if (token)
+		xpc_dictionary_set_data(request, LSD_KEY_AUDIT_TOKEN, token, sizeof(*token));
+	xpc_object_t reply = xpc_connection_send_message_with_reply_sync(connection, request);
+	xpc_release(request);
+
+	pid_t pid = -1;
+	if (reply) {
+		if (xpc_get_type(reply) == XPC_TYPE_DICTIONARY && xpc_dictionary_get_int64(reply, LSD_KEY_ERR) == 0) {
+			int64_t result = xpc_dictionary_get_int64(reply, LSD_KEY_PID);
+			if (result > 0 && result <= INT32_MAX)
+				pid = (pid_t)result;
+		}
+		xpc_release(reply);
+	}
+	return pid;
 }
 #endif

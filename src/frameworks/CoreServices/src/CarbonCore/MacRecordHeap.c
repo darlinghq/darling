@@ -161,3 +161,17 @@ void _RecordDisposeMMHandle(Handle h)
 	else
 		DisposeHandle(h);
 }
+
+extern int _MemoryHandleKnown(Handle h);
+
+long _RecordHandleBlockSize(void** h)
+{
+	int installed;
+	struct MemoryRecordHeap heap = current(&installed);
+
+	if (!h)
+		return -1;
+	if (!installed)
+		return _MemoryHandleKnown((Handle) h) ? GetHandleSize((Handle) h) : -1;
+	return _RecordGetMMHandleSize((Handle) h);
+}

@@ -20,6 +20,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define CARBONCORE_EXPORT_UPP_FUNCTIONS
 #include <CarbonCore/Timer.h>
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/MixedModeCallable.h>
 #include <mach/mach_time.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -27,6 +28,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <condition_variable>
 #include <map>
 #include <mutex>
+
+extern "C" void InvokeTimerUPP(TMTaskPtr tmTaskPtr, TimerUPP userUPP);
 
 // The microseconds since the system started. The uptime counter is in units of the time base, which are converted
 // to nanoseconds first.
@@ -110,7 +113,7 @@ void* serviceThread(void*)
 		TimerUPP routine = task->tmAddr;
 		lk.unlock();
 		if (routine)
-			routine(task);
+			InvokeTimerUPP(task, routine);
 		lk.lock();
 	}
 	return nullptr;
@@ -146,6 +149,9 @@ void InsXTime(QElemPtr tmTaskPtr)
 
 // QUIRK: priming a task that is active already changes nothing: the first count stays in force. Priming
 // a task that was never installed works. A count of 0 runs the routine at once.
+// A task is active when the Time Manager holds it waiting, not when its qType has the kTMTaskActive bit: the program
+// owns the record and does not have to clear qType before InsTime (the fields it does not set hold whatever its
+// memory had), so a stale bit must not keep the task from running.
 // Not documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2),
 // vd-upstream/mac-probes/rl1202-timemgr-probe.c.
 // Test: tests/src/time_manager.c (time_manager_quirk_prime_active_task_is_ignored)
@@ -156,7 +162,7 @@ void PrimeTime(QElemPtr tmTaskPtr, long count)
 		return;
 	TimeManager& m = manager();
 	std::lock_guard<std::mutex> lk(m.lock);
-	if (task->qType & kTMTaskActive)
+	if (findTask(m, task) != m.active.end())
 		return;
 	task->tmCount = count;
 	task->qType |= kTMTaskActive;
@@ -230,5 +236,6 @@ extern "C" void DisposeTimerUPP(TimerUPP userUPP)
 
 extern "C" void InvokeTimerUPP(TMTaskPtr tmTaskPtr, TimerUPP userUPP)
 {
-	(*userUPP)(tmTaskPtr);
+	// the routine is a program's UPP: a PowerPC program's is a transition vector (MixedModeCallable.h)
+	(*_MixedModeCallableProc(userUPP))(tmTaskPtr);
 }

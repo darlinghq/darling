@@ -2,7 +2,7 @@
 Type=Application
 Name=Disk Image Mounter (Darling)
 Comment=Open macOS disk images in Darling
-Exec="@CMAKE_INSTALL_PREFIX@/bin/darling" open %F
+Exec=@DARLING_DESKTOP_EXEC@ open -- %F
 Icon=org.darlinghq.Darling.DiskImageMounter
 MimeType=application/x-apple-diskimage;
 NoDisplay=true

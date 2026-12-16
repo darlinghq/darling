@@ -1,22 +1,38 @@
 project(WebKit)
 
-remove_sdk_framework(WebKit)
+# This directory is built in two ways:
+#  - without the webkit component, the stub is Darling's WebKit.framework, for every slice;
+#  - with it, the real WebKit (src/external/WebKit/darling) is the framework, but it only builds
+#    for the 64-bit slices. The stub is then built for the i386 slice alone, as the i386 slice of
+#    the real framework binary: the real build joins it to its own slices with lipo, and the
+#    stub installs nothing itself.
+if (COMPONENT_webkit)
+    set(WEBKIT_STUB_SLICE_ONLY TRUE)
+    set(WEBKIT_STUB_TARGET WebKit_i386_stub)
+else ()
+    set(WEBKIT_STUB_SLICE_ONLY FALSE)
+    set(WEBKIT_STUB_TARGET WebKit)
+    remove_sdk_framework(WebKit)
+endif ()
 
 set(DYLIB_COMPAT_VERSION "1.0.0")
 set(DYLIB_CURRENT_VERSION "605.1.33")
 
 set(FRAMEWORK_VERSION "A")
 
-generate_sdk_framework(WebKit
-    VERSION ${FRAMEWORK_VERSION}
-    HEADER "include/WebKit"
-)
+if (WEBKIT_STUB_SLICE_ONLY)
+    set(WEBKIT_STUB_FRAMEWORK_ARGS NO_INSTALL TARGET_NAME ${WEBKIT_STUB_TARGET} VERSION ${FRAMEWORK_VERSION})
+    set(DARLING_LIB_ARCHS i386)
+else ()
+    generate_sdk_framework(WebKit
+        VERSION ${FRAMEWORK_VERSION}
+        HEADER "include/WebKit"
+    )
+    set(WEBKIT_STUB_FRAMEWORK_ARGS IOSSUPPORT_ALIAS FAT CURRENT_VERSION VERSION ${FRAMEWORK_VERSION})
+endif ()
 
 add_framework(WebKit
-    IOSSUPPORT_ALIAS
-    FAT
-    CURRENT_VERSION
-    VERSION ${FRAMEWORK_VERSION}
+    ${WEBKIT_STUB_FRAMEWORK_ARGS}
 
     SOURCES
         src/WebKit.m
@@ -195,6 +211,7 @@ add_framework(WebKit
         CFNetwork
         AppKit
 )
+unset(DARLING_LIB_ARCHS)
 
 # The SDK's WebKit headers belong to the real WebKit (src/external/WebKit), which does not carry
 # the stub's private _WK* headers. Let <WebKit/...> resolve to the stub's own headers first when
@@ -202,7 +219,7 @@ add_framework(WebKit
 set(WEBKIT_STUB_INCLUDE "${CMAKE_CURRENT_BINARY_DIR}/stub-include")
 file(MAKE_DIRECTORY "${WEBKIT_STUB_INCLUDE}")
 file(CREATE_LINK "${CMAKE_CURRENT_SOURCE_DIR}/include/WebKit" "${WEBKIT_STUB_INCLUDE}/WebKit" SYMBOLIC)
-target_include_directories(WebKit BEFORE PRIVATE "${WEBKIT_STUB_INCLUDE}")
+target_include_directories(${WEBKIT_STUB_TARGET} BEFORE PRIVATE "${WEBKIT_STUB_INCLUDE}")
 
 # The web view classes are written with ARC.
 set_source_files_properties(

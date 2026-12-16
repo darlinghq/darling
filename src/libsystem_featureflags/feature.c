@@ -19,11 +19,46 @@
 
 #include <stdbool.h>
 
-// Backs the os_feature_enabled(domain, feature) macro used by binaries built against newer SDKs.
-// On macOS this consults the FeatureFlags configuration; Darling has no feature flag database,
-// so every feature reports its default of being disabled.
+// Of the 32 pairs probed on macOS 26.1 (black-box probe P35), these 15 answered YES; the rest, and an
+// unknown feature, answered NO. Unprobed features answer NO here. NULL arguments answer NO and the
+// match is exact: both are Darling's choice (not probed on macOS).
+static const struct { const char *domain; const char *feature; } enabled_by_default[] = {
+	{ "CoreFoundation", "CFStringROM" },
+	{ "ExchangeSyncMac", "notesExchangeSync" },
+	{ "Foundation", "NSSwiftURL" },
+	{ "Link", "viewActions" },
+	{ "Notes", "AppShortcuts" },
+	{ "Notes", "CollapsibleSections" },
+	{ "Notes", "LockedNotesV1Neo" },
+	{ "Notes", "MacSelectionStateTracking" },
+	{ "Notes", "Math" },
+	{ "Notes", "RealtimeCollaboration" },
+	{ "Notes", "TextKit2" },
+	{ "Spotlight", "SpotlightKnowledgePreExtraction" },
+	{ "Spotlight", "VectorIndex" },
+	{ "TelephonyUtilities", "sharePlayLite" },
+	{ "UserNotifications", "UserNotificationsCoreDesktop" },
+};
+
+// Local helper instead of strcmp so this tiny library takes no new link dependency on libsystem_c.
+static bool same_string(const char *a, const char *b)
+{
+	while (*a && *a == *b) {
+		a++;
+		b++;
+	}
+	return *a == *b;
+}
+
 __attribute__((visibility("default")))
 bool _os_feature_enabled_impl(const char *domain, const char *feature)
 {
+	if (!domain || !feature)
+		return false;
+
+	for (unsigned long i = 0; i < sizeof(enabled_by_default) / sizeof(enabled_by_default[0]); i++) {
+		if (same_string(domain, enabled_by_default[i].domain) && same_string(feature, enabled_by_default[i].feature))
+			return true;
+	}
 	return false;
 }

@@ -155,12 +155,6 @@ void* FPShowHideFontPanel(void)
     return NULL;
 }
 
-void* GetColor(void)
-{
-    if (verbose) puts("STUB: GetColor called");
-    return NULL;
-}
-
 void* GetHandleApplicationEventsUPP(void)
 {
     if (verbose) puts("STUB: GetHandleApplicationEventsUPP called");
@@ -243,6 +237,7 @@ void* _SoftLinkingLoadBundleFromLocation(void)
 
 #import <Foundation/Foundation.h>
 #import <objc/message.h>
+#include <string.h>
 #include <dlfcn.h>
 #include <pthread.h>
 
@@ -401,6 +396,26 @@ OSErr NPickColor(NColorPickerInfo* theColorInfo)
 		return paramErr;
 	theColorInfo->newColorChosen = runColorPanel(theColorInfo);
 	return noErr;
+}
+
+Boolean GetColor(Point where, ConstStr255Param prompt, const RGBColor* inColor, RGBColor* outColor)
+{
+	NColorPickerInfo info;
+
+	if (inColor == NULL || outColor == NULL)
+		return false;
+	memset(&info, 0, sizeof(info));
+	info.theColor.color.rgb = *inColor;
+	info.placeWhere = (where.h == 0 && where.v == 0) ? kCenterOnMainScreen : kAtSpecifiedOrigin;
+	info.dialogOrigin = where;
+	if (prompt != NULL)
+		memcpy(info.prompt, prompt, (size_t) prompt[0] + 1);
+	if (NPickColor(&info) == noErr && info.newColorChosen) {
+		*outColor = info.theColor.color.rgb;
+		return true;
+	}
+	*outColor = *inColor;
+	return false;
 }
 
 #undef NewNColorChangedUPP

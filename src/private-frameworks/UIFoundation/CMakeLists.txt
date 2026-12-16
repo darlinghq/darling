@@ -43,6 +43,7 @@ set(UIFoundation_sources
         src/NSTextElement.m
         src/NSTextLayoutManagerFragments.m
         src/NSTextLayoutManagerSegments.m
+        src/NSTextLayoutManagerSelection.m
         src/NSTextLayoutManagerRenderingAttributes.m
         src/NSTextViewportLayoutController.m
         src/NSFontAssetRequest.m

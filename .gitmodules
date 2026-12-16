@@ -472,6 +472,9 @@
 	path = src/external/swift-cmark
 	url = ../swift-cmark.git
 	branch = release/6.3
+[submodule "src/external/swift-system"]
+	path = src/external/swift-system
+	url = https://github.com/apple/swift-system.git
 [submodule "src/external/openal-soft"]
 	path = src/external/openal-soft
 	url = ../openal-soft.git
@@ -526,3 +529,13 @@
 	path = src/external/swift-runtime-headers
 	url = ../swift-runtime-headers.git
 	branch = master
+[submodule "src/external/dynarmic"]
+	path = src/external/dynarmic
+	url = ../dynarmic.git
+[submodule "src/external/unar"]
+	path = src/external/unar
+	url = ../darling-unar.git
+[submodule "src/external/Quesa"]
+	path = src/external/Quesa
+	url = ../Quesa.git
+	branch = darling

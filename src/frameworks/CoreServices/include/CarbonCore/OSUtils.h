@@ -58,9 +58,70 @@ enum {
 	dtQType = 7
 };
 
+// Operating-system queues (Inside Macintosh: Operating System Utilities): an element starts with the link and the type
+#pragma pack(push, 2)
+struct QElem {
+	struct QElem* qLink;
+	short qType;
+	short qData[1];
+};
+typedef struct QElem QElem;
+// (QElemPtr is an untyped pointer here, as in the other headers of CarbonCore that use it; the header holds QElem pointers)
+typedef void* QElemPtr;
+struct QHdr {
+	volatile short qFlags;
+	QElem* volatile qHead;
+	QElem* volatile qTail;
+};
+typedef struct QHdr QHdr;
+typedef QHdr* QHdrPtr;
+
+// Where the machine is: the latitude and longitude (fractions of 90 degrees) and the offset from GMT in seconds east, a
+// signed 24-bit number in the low three bytes of gmtDelta, with the high byte (dlsDelta) negative while daylight saving
+// time is in effect
+struct MachineLocation {
+	Fract latitude;
+	Fract longitude;
+	union {
+#if TARGET_RT_BIG_ENDIAN
+		SInt8 dlsDelta;
+#endif
+#if __LP64__
+		int gmtDelta;
+#else
+		long gmtDelta;
+#endif
+		struct {
+#if TARGET_RT_LITTLE_ENDIAN
+			SInt8 pad[3];
+#endif
+			SInt8 Delta;
+		} dls;
+	} u;
+};
+typedef struct MachineLocation MachineLocation;
+#pragma pack(pop)
+
 #if !__LP64__
 OSErr DTInstall(DeferredTaskPtr dtTaskPtr);
 OSErr DTUninstall(DeferredTaskPtr dtTaskPtr);
+#endif
+// Enqueue adds an element at the end of a queue; Dequeue takes it out, or returns qErr if it is not in the queue
+// (also in 64-bit code: the macOS CarbonCore exports both there)
+void Enqueue(QElemPtr qElement, QHdrPtr qHeader);
+OSErr Dequeue(QElemPtr qElement, QHdrPtr qHeader);
+void ReadLocation(MachineLocation* loc);
+#if !__LP64__
+// The default video device parameter block of the Start Manager (Inside Macintosh: Operating System Utilities, Start Manager)
+struct DefVideoRec
+{
+	SInt8 sdSlot;
+	SInt8 sdSResource;
+};
+typedef struct DefVideoRec DefVideoRec;
+typedef DefVideoRec* DefVideoPtr;
+void GetVideoDefault(DefVideoPtr paramBlock);
+void SetVideoDefault(DefVideoPtr paramBlock);
 #endif
 
 #if !defined(CARBONCORE_EXPORT_UPP_FUNCTIONS)

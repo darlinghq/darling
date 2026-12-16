@@ -7,19 +7,23 @@
 #define _GNU_SOURCE
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <unistd.h>
+#include <sys/stat.h>
 
 #include "classic_be.h"
 #include "classic_files.h"
+#include "classic_glue.h"
 #include "classic_test.h"
 #include "classic_toolbox.h"
 
-enum { VREF = 22, NAME = 18, SLOT = 48, RESULT = 16, MISC = 28, WDINDEX = 26, WDPROC = 28, WDVOL = 32, BLOCK = 128 };
+enum { LOW_AT = 0x30000000, VREF = 22, NAME = 18, SLOT = 48, RESULT = 16, MISC = 28, WDINDEX = 26, WDPROC = 28, WDVOL = 32, BLOCK = 128 };
 enum { BOOT = -100, ROOT = 2, NSV = -35, FNF = -43, PARAM = -50, RFNUM = -51, BUSY = -47 };
 
 /* What the last mock of Darling's File Manager saw, at the time of the call */
-static struct { char fn[24]; int16_t vref; int32_t dir; uint32_t name; uint32_t misc; int calls; } seen;
+static struct { char fn[24]; int16_t vref; int32_t dir; uint32_t name; uint32_t misc; int calls; uint16_t ioresult; } seen;
 static int16_t mock_result;
 static uint32_t mock_slot;          /* what a call answers in the slot (the file number of GetFInfo) */
 static int32_t default_dir = ROOT;  /* the default directory HGetVol and PBHGetVol answer */
@@ -36,14 +40,38 @@ static int16_t record(const char *fn, void *block)
 	seen.name = classic_get32(pb + NAME);
 	seen.misc = classic_get32(pb + MISC);
 	seen.calls++;
+	seen.ioresult = (uint16_t)classic_get16(pb + RESULT);
 	return mock_result;
 }
 
 #define MOCK(n) static int16_t mock_##n(void *pb) { int16_t r = record(#n, pb); return r; }
 MOCK(PBHOpenSync) MOCK(PBHOpenRFSync) MOCK(PBHOpenDFSync) MOCK(PBHCreateSync) MOCK(PBHDeleteSync) MOCK(PBHRenameSync)
-MOCK(PBHSetFInfoSync) MOCK(PBHSetFLockSync) MOCK(PBHRstFLockSync) MOCK(PBHSetVolSync) MOCK(PBGetCatInfoSync)
-MOCK(PBSetCatInfoSync) MOCK(PBDirCreateSync) MOCK(PBCatMoveSync) MOCK(PBGetVInfoSync) MOCK(PBHGetVInfoSync) MOCK(PBFlushVolSync)
-MOCK(PBUnmountVol)
+MOCK(PBHSetFInfoSync) MOCK(PBHSetFLockSync) MOCK(PBHRstFLockSync) MOCK(PBHSetVolSync)
+MOCK(PBSetCatInfoSync) MOCK(PBDirCreateSync) MOCK(PBCatMoveSync) MOCK(PBGetVInfoSync) MOCK(PBFlushVolSync)
+MOCK(PBUnmountVol) MOCK(PBHOpenDenySync) MOCK(PBHCopyFileSync) MOCK(PBHMoveRenameSync) MOCK(PBHGetDirAccessSync) MOCK(PBHSetDirAccessSync)
+MOCK(PBExchangeFilesSync) MOCK(PBHMapIDSync) MOCK(PBHMapNameSync)
+
+/* the catalog lookup that finds the directory ID of the user's classic System Folder (classic_files.c) answers mock_slot, as the file calls do */
+static int cat_answers;
+static int16_t vinfo_drive;         /* the drive number PBHGetVInfo answers in ioVDrvInfo (offset 72) */
+
+static int16_t mock_PBHGetVInfoSync(void *pb)
+{
+	int16_t r = record("PBHGetVInfoSync", pb);
+
+	classic_put16((uint8_t *)pb + 72, (uint16_t)vinfo_drive);
+	return r;
+}
+
+
+static int16_t mock_PBGetCatInfoSync(void *pb)
+{
+	int16_t r = record("PBGetCatInfoSync", pb);
+
+	if (cat_answers)
+		classic_put32((uint8_t *)pb + SLOT, mock_slot);
+	return r;
+}
 
 static int16_t mock_PBHGetFInfoSync(void *pb)
 {
@@ -82,6 +110,23 @@ static int16_t mock_FSMakeFSSpec(int16_t vol, int32_t dir, const void *name, voi
 	return spec_result;
 }
 
+static struct { uint32_t proc, proc_info, d0, a0; int calls; } completion;
+
+static const char *mock_call68k(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs, unsigned nbufs,
+	uint32_t *result)
+{
+	(void)ctx;
+	(void)bufs;
+	(void)nbufs;
+	completion.proc = proc;
+	completion.proc_info = proc_info;
+	completion.d0 = args[0];
+	completion.a0 = args[1];
+	completion.calls++;
+	*result = 0;
+	return NULL;
+}
+
 void (*classic_glue_import(const char *name))(void)
 {
 	static const struct { const char *n; void (*f)(void); } t[] = {
@@ -89,7 +134,8 @@ void (*classic_glue_import(const char *name))(void)
 		E(PBHOpenSync), E(PBHOpenRFSync), E(PBHOpenDFSync), E(PBHCreateSync), E(PBHDeleteSync), E(PBHRenameSync), E(PBHGetFInfoSync),
 		E(PBHSetFInfoSync), E(PBHSetFLockSync), E(PBHRstFLockSync), E(PBHGetVolSync), E(PBHSetVolSync), E(PBGetCatInfoSync),
 		E(PBSetCatInfoSync), E(PBDirCreateSync), E(PBCatMoveSync), E(PBGetVInfoSync), E(PBHGetVInfoSync), E(PBFlushVolSync),
-		E(PBUnmountVol), E(HGetVol), E(FSMakeFSSpec) };
+		E(PBUnmountVol), E(HGetVol), E(FSMakeFSSpec), E(PBHOpenDenySync), E(PBHCopyFileSync), E(PBHMoveRenameSync),
+		E(PBHGetDirAccessSync), E(PBHSetDirAccessSync), E(PBExchangeFilesSync), E(PBHMapIDSync), E(PBHMapNameSync) };
 	size_t i;
 
 	for (i = 0; i < sizeof t / sizeof t[0]; i++)
@@ -114,14 +160,14 @@ static void fresh(uint8_t pb[BLOCK], int16_t vref, uint32_t name, uint32_t slot)
 int main(void)
 {
 	/* names are pointers in the 68k record: the strings live below 4 GiB, as the pointers of the glue's translated blocks do */
-	uint8_t *low = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
+	uint8_t *low = mmap((void *)(uintptr_t)LOW_AT, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
 	uint8_t pb[BLOCK];
 	struct classic_tb *tb = classic_tb_process();
 	uint32_t file, bare, path;
 	int16_t wd, wd2, vol, answer, ref;
 	int32_t dir, proc;
 
-	if (low == MAP_FAILED) {
+	if (low == MAP_FAILED || low != (uint8_t *)(uintptr_t)LOW_AT) {
 		puts("skipped: no memory below 4 GiB");
 		return 77;
 	}
@@ -177,6 +223,34 @@ int main(void)
 	CHECK("the catalog calls take working directory numbers too", classic_PBGetCatInfoSync(pb) == 0 && seen.dir == 100 && classic_PBSetCatInfoSync(pb) == 0
 		&& seen.dir == 100 && classic_PBDirCreateSync(pb) == 0 && seen.dir == 100 && classic_PBCatMoveSync(pb) == 0 && seen.dir == 100
 		&& classic_PBHRenameSync(pb) == 0 && classic_PBHSetVolSync(pb) == 0 && seen.dir == 100);
+
+	/* the Finder information of the volume names the user's classic System Folder, which is made when first asked for (the first call finds its
+	   directory ID by a catalog call, so it is made before the checks that look at the last call) */
+	{
+		char home[] = "/tmp/classic-files-home.XXXXXX", path[256];
+		struct stat st;
+
+		CHECK("a scratch home is made", mkdtemp(home) != NULL);
+		setenv("HOME", home, 1);
+		mock_slot = 777;
+		cat_answers = 1;
+		fresh(pb, wd, 0, 0);
+		CHECK("PBHGetVInfo: ioVFndrInfo[0] is the ID of the user's classic System Folder", classic_PBHGetVInfoSync(pb) == 0 && classic_get32(pb + 90) == 777);
+		cat_answers = 0;
+		snprintf(path, sizeof path, "%s/Library/Classic/System Folder/Preferences", home);
+		CHECK("the System Folder has its Preferences folder", stat(path, &st) == 0 && S_ISDIR(st.st_mode));
+		{
+			static const char *const dirs[] = { "Library/Classic/System Folder/Preferences", "Library/Classic/System Folder/Extensions",
+				"Library/Classic/System Folder/Control Panels", "Library/Classic/System Folder/Fonts", "Library/Classic/System Folder/Startup Items",
+				"Library/Classic/System Folder/Apple Menu Items", "Library/Classic/System Folder", "Library/Classic", "Library", "" };
+			unsigned i;
+
+			for (i = 0; i < sizeof dirs / sizeof dirs[0]; i++) {
+				snprintf(path, sizeof path, "%s/%s", home, dirs[i]);
+				rmdir(path);
+			}
+		}
+	}
 
 	/* volume calls: a working directory number stands for its volume */
 	fresh(pb, wd, 0, 0);
@@ -263,6 +337,68 @@ int main(void)
 	fresh(pb, BOOT, 0, 0);
 	classic_put16(pb + WDINDEX, (uint16_t)-1);
 	CHECK("PBGetWDInfo: a negative index is paramErr", classic_PBGetWDInfoSync(pb) == PARAM);
+
+	/* the asynchronous forms (Inside Macintosh: Files, "Asynchronous calls"): the work is done at once; ioResult is inProgress (1) while the call runs
+	   and the result when it returns; the completion routine gets D0 = the result and A0 = the block (uppIOCompletionProcInfo: a two byte
+	   parameter in D0, a four byte one in A0, register code 4); a block with no completion routine calls none */
+	{
+		struct classic_glue_env env;
+		uint8_t blk[BLOCK];
+		uint32_t guest_pb;
+
+		memset(&env, 0, sizeof env);
+		env.call68k = mock_call68k;
+		classic_files_bind(&env);
+		memset(&completion, 0, sizeof completion);
+		fresh(blk, wd, file, 0);
+		mock_result = NSV;
+		classic_put32(blk + 12, 0x4000u);
+		guest_pb = cg_guest(&env, blk);
+		CHECK("PBHRenameAsync: the call of the twin sees ioResult inProgress", classic_PBHRenameAsync(blk) == NSV && !strcmp(seen.fn, "PBHRenameSync") && seen.ioresult == 1);
+		CHECK("PBHRenameAsync: the completion routine is called once with D0 = the result and A0 = the block",
+			completion.calls == 1 && completion.proc == 0x4000u && (int16_t)completion.d0 == NSV && completion.a0 == guest_pb && completion.proc_info == 0x131002u);
+		fresh(blk, wd, file, 0);
+		classic_put32(blk + 12, 0);
+		memset(&completion, 0, sizeof completion);
+		CHECK("PBHOpenDenyAsync: no completion routine, none is called; the call runs in the working directory",
+			classic_PBHOpenDenyAsync(blk) == 0 && completion.calls == 0 && !strcmp(seen.fn, "PBHOpenDenySync") && seen.vref == BOOT && seen.dir == 100);
+		CHECK("async: a null block is paramErr", classic_PBHRenameAsync(NULL) == PARAM);
+		classic_files_bind(NULL);
+	}
+
+	/* the HFS calls that follow the working directory rule */
+	fresh(pb, wd, file, 0);
+	CHECK("PBHOpenDeny: a working directory number names its directory", classic_PBHOpenDenySync(pb) == 0 && !strcmp(seen.fn, "PBHOpenDenySync") && seen.vref == BOOT && seen.dir == 100
+		&& (int16_t)classic_get16(pb + VREF) == wd);
+	fresh(pb, wd, file, 0);
+	CHECK("PBHCopyFile: a working directory number names its directory", classic_PBHCopyFileSync(pb) == 0 && !strcmp(seen.fn, "PBHCopyFileSync") && seen.dir == 100);
+	fresh(pb, wd, file, 0);
+	CHECK("PBHMoveRename: a working directory number names its directory", classic_PBHMoveRenameSync(pb) == 0 && !strcmp(seen.fn, "PBHMoveRenameSync") && seen.dir == 100);
+	fresh(pb, wd, file, 0);
+	CHECK("PBHGetDirAccess and PBHSetDirAccess: a working directory number names its directory", classic_PBHGetDirAccessSync(pb) == 0 && seen.dir == 100
+		&& classic_PBHSetDirAccessSync(pb) == 0 && !strcmp(seen.fn, "PBHSetDirAccessSync") && seen.dir == 100);
+	fresh(pb, 0, file, 0);
+	classic_put32(pb + 28, 0x30000100u);
+	CHECK("PBExchangeFiles: the second name pointer is put back", classic_PBExchangeFilesSync(pb) == 0 && classic_get32(pb + 28) == 0x30000100u && !strcmp(seen.fn, "PBExchangeFilesSync"));
+	fresh(pb, 0, file, 0);
+	CHECK("PBHMapID and PBHMapName reach Darling's calls", classic_PBHMapIDSync(pb) == 0 && !strcmp(seen.fn, "PBHMapIDSync") && classic_PBHMapNameSync(pb) == 0
+		&& !strcmp(seen.fn, "PBHMapNameSync"));
+	fresh(pb, 0, file, 0);
+	CHECK("PBHMapID: a null block is paramErr", classic_PBHMapIDSync(NULL) == PARAM);
+
+	/* OffLine and MountVol (GUESS.tsv F4, F5) */
+	fresh(pb, wd, 0, 0);
+	mock_result = BUSY;
+	CHECK("PBOffLine: answers what UnmountVol answers, for the volume of the working directory", classic_PBOffLine(pb) == BUSY && !strcmp(seen.fn, "PBUnmountVol") && seen.vref == BOOT);
+	vinfo_drive = 3;
+	fresh(pb, 3, 0, 0);
+	CHECK("PBMountVol: the drive of the startup volume is volOnLinErr", classic_PBMountVol(pb) == -55 && (int16_t)classic_get16(pb + RESULT) == -55);
+	fresh(pb, 4, 0, 0);
+	CHECK("PBMountVol: any other drive number is nsDrvErr", classic_PBMountVol(pb) == -56);
+	vinfo_drive = 0;
+	fresh(pb, 0, 0, 0);
+	CHECK("PBMountVol: drive 0 is nsDrvErr even when the volume reports drive 0", classic_PBMountVol(pb) == -56);
+	CHECK("PBMountVol: a null block is paramErr", classic_PBMountVol(NULL) == PARAM);
 
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;

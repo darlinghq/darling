@@ -177,6 +177,37 @@ static void test_data_fork(void)
 		&& strstr(err, "error -50") != NULL && logged("FSPathMakeRef", "FSGetDataForkName", NULL, NULL));
 }
 
+static void test_system(void)
+{
+	char err[100] = "";
+
+	reset();
+	CHECK("a System file: a reference, the data fork name, FSOpenResourceFile read-only, and no UseResFile",
+		cfm_rm_open_system(find, NULL, "/sys/file", err, sizeof err) == CFM_RESFORK_OPENED
+		&& logged("FSPathMakeRef", "FSGetDataForkName", "FSOpenResourceFile", NULL) && strcmp(last_path, "/sys/file") == 0
+		&& open_resource_perm == 1 && name_length_seen == 4 && used_refnum == 0);
+	reset();
+	make_ref_result = -43;
+	CHECK("a file that is not there (fnfErr) is none and nothing is opened", cfm_rm_open_system(find, NULL, "/sys/file", err, sizeof err)
+		== CFM_RESFORK_NONE && logged("FSPathMakeRef", NULL, NULL, NULL));
+	reset();
+	make_ref_result = -50;
+	CHECK("another error making the reference is a failure that says which",
+		cfm_rm_open_system(find, NULL, "/sys/file", err, sizeof err) == CFM_RESFORK_FAILED && strstr(err, "error -50") != NULL);
+	reset();
+	open_resource_result = -39;
+	CHECK("a file that is not a resource file (eofErr) is none", cfm_rm_open_system(find, NULL, "/sys/file", err, sizeof err)
+		== CFM_RESFORK_NONE);
+	reset();
+	open_resource_result = -108;
+	CHECK("another error of FSOpenResourceFile is a failure that says which",
+		cfm_rm_open_system(find, NULL, "/sys/file", err, sizeof err) == CFM_RESFORK_FAILED && strstr(err, "error -108") != NULL);
+	reset();
+	missing = "FSOpenResourceFile";
+	CHECK("a routine the images do not have is a failure that names it", cfm_rm_open_system(find, NULL, "/sys/file", err, sizeof err)
+		== CFM_RESFORK_FAILED && strcmp(err, "FSOpenResourceFile is not in CarbonCore") == 0 && log_count == 0);
+}
+
 static void test_missing(void)
 {
 	static const char *const names[] = { "FSPathMakeRef", "FSOpenResFile", "FSGetDataForkName", "FSOpenResourceFile", "UseResFile",
@@ -198,6 +229,7 @@ int main(void)
 {
 	test_resource_fork();
 	test_data_fork();
+	test_system();
 	test_missing();
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;

@@ -101,7 +101,9 @@ static void do_pid1_crash_diagnosis_mode(const char *msg);
 static int basic_fork(void);
 static bool do_pid1_crash_diagnosis_mode2(const char *msg);
 
+#if !DARLING
 static void *update_thread(void *nothing);
+#endif
 
 static void *crash_addr;
 static pid_t crash_pid;
@@ -171,7 +173,10 @@ main(int argc, char *const *argv)
 
 	launchd_runtime_init();
 
-	if (NULL == getenv("PATH")) {
+	// The system launchd is started without an environment on macOS, so its jobs get the standard PATH
+	// unless they set their own. Here darlingserver passes it the host's environment, whose PATH names
+	// host directories and lacks /bin.
+	if (pid1_magic || NULL == getenv("PATH")) {
 		setenv("PATH", _PATH_STDPATH, 1);
 	}
 
@@ -220,6 +225,7 @@ main(int argc, char *const *argv)
 
 		handle_pid1_crashes_separately();
 
+#if !DARLING
 		/* Start the update thread.
 		 *
 		 * <rdar://problem/5039559&6153301>
@@ -227,6 +233,12 @@ main(int argc, char *const *argv)
 		pthread_t t = NULL;
 		(void)os_assumes_zero(pthread_create(&t, NULL, update_thread, NULL));
 		(void)os_assumes_zero(pthread_detach(t));
+#else
+		// Darling: no periodic update thread. Writing dirty data back is the
+		// host kernel's job, and a sync() issued from a container flushes
+		// every filesystem of the host, so each running prefix doing it every
+		// launchd_sync_frequency seconds piles up behind busy host I/O.
+#endif
 
 		/* PID 1 doesn't have a flat namespace. */
 		launchd_flat_mach_namespace = false;
@@ -298,6 +310,7 @@ handle_pid1_crashes_separately(void)
 	(void)posix_assumes_zero(sigaction(SIGSEGV, &fsa, NULL));
 }
 
+#if !DARLING
 void *
 update_thread(void *nothing __attribute__((unused)))
 {
@@ -311,6 +324,7 @@ update_thread(void *nothing __attribute__((unused)))
 	launchd_syslog(LOG_DEBUG, "Update thread exiting.");
 	return NULL;
 }
+#endif
 
 #define PID1_CRASH_LOGFILE "/var/log/launchd-pid1.crash"
 

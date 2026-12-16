@@ -348,7 +348,7 @@ struct m68k_ctx final : moira::Moira
 	// yet, and its contents are not the engine's reset vector. Both are 0 and the first fetch is from the block.
 	uint16_t read16OnReset(uint32_t) const override { return 0; }
 
-	// An ILLEGAL instruction in the stubs ends the run (unless served engine-natively, like SANE Pack4);
+	// An ILLEGAL instruction in the stubs ends the run (unless served engine-natively, like the SANE packages);
 	// any other goes to the guest's vector 4. Moira goes on at the pc it is given and fetches two words
 	// from there, so that is address 0, the low-memory block: the words after the last stub may be unmapped.
 	// The registers get the address after the ILLEGAL word instead (Store).
@@ -358,7 +358,7 @@ struct m68k_ctx final : moira::Moira
 		if (opcode != kIllegal || at < m_stubs || at - m_stubs >= 2 * m_nstubs)
 			return false;
 		const uint32_t stub = (at - m_stubs) / 2;
-		if (stub != 0 && stub == m_pack4_stub && HandleSanePack4(pc))
+		if (stub != 0 && HandleSane(stub, pc))
 			return true;
 		m_event = stub == 0 ? M68K_EVENT(M68K_EVENT_RETURN, 0) : M68K_EVENT(M68K_EVENT_NATIVE, stub);
 		m_after_stub = pc;
@@ -394,18 +394,23 @@ struct m68k_ctx final : moira::Moira
 	{
 		if (stub == 0 || stub >= m_nstubs)
 			return false;
+		uint32_t* const slots[] = { &m_pack4_stub, &m_pack5_stub, &m_pack7_stub, &m_halt_stub };
+		for (uint32_t* slot : slots)
+			if (*slot == stub)
+				*slot = 0;
 		if (kind == M68K_STUB_NONE)
-		{
-			if (m_pack4_stub == stub)
-				m_pack4_stub = 0;
 			return true;
-		}
 		if (kind == M68K_STUB_PACK4)
-		{
 			m_pack4_stub = stub;
-			return true;
-		}
-		return false;
+		else if (kind == M68K_STUB_PACK5)
+			m_pack5_stub = stub;
+		else if (kind == M68K_STUB_PACK7)
+			m_pack7_stub = stub;
+		else if (kind == M68K_STUB_SANE_HALT)
+			m_halt_stub = stub;
+		else
+			return false;
+		return true;
 	}
 
 private:
@@ -416,14 +421,27 @@ private:
 	static void IoWrite16(void* c, uint32_t a, uint16_t v) { static_cast<const m68k_ctx*>(c)->write16(a, v); }
 	static void IoWrite32(void* c, uint32_t a, uint32_t v) { static_cast<const m68k_ctx*>(c)->write32(a, v); }
 
-	bool HandleSanePack4(uint32_t& pc)
+	// The SANE packages and the return of their halt handlers, served inside the engine (m68k_set_stub)
+	bool HandleSane(uint32_t stub, uint32_t& pc)
 	{
-		const M68kSaneIO io { IoRead8, IoRead16, IoRead32, IoWrite8, IoWrite16, IoWrite32, this };
+		bool (*serve)(const M68kSaneIO&, uint32_t&, uint32_t&, uint8_t&, uint32_t&);
+		if (stub == m_pack4_stub)
+			serve = m68k_sane_pack4;
+		else if (stub == m_pack5_stub)
+			serve = m68k_sane_pack5;
+		else if (stub == m_pack7_stub)
+			serve = m68k_sane_pack7;
+		else if (stub == m_halt_stub)
+			serve = m68k_sane_halt_return;
+		else
+			return false;
+		const M68kSaneIO io { IoRead8, IoRead16, IoRead32, IoWrite8, IoWrite16, IoWrite32, this,
+			m_halt_stub != 0 ? m_stubs + 2 * m_halt_stub : 0 };
 		uint32_t next_pc = pc;
 		uint32_t sp = getSP();
 		uint8_t ccr = getCCR();
 		uint32_t d0 = getD(0);
-		if (!m68k_sane_pack4(io, next_pc, sp, ccr, d0))
+		if (!serve(io, next_pc, sp, ccr, d0))
 			return false;
 		setSP(sp);
 		setCCR(ccr);
@@ -444,6 +462,9 @@ private:
 	mutable bool m_in_exception = false;
 	mutable uint16_t m_exception_vector = 0;
 	uint32_t m_pack4_stub = 0;
+	uint32_t m_pack5_stub = 0;
+	uint32_t m_pack7_stub = 0;
+	uint32_t m_halt_stub = 0;
 	uint32_t m_event = 0;
 	// the size of the last access that the memory hooks served, and whether it was a write: what a fault reports
 	mutable uint32_t m_access = 0;

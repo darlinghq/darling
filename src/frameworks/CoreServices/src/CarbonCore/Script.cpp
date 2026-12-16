@@ -248,6 +248,37 @@ long GetScriptManagerVariable(short selector)
 	}
 }
 
+// Both are in the 64-bit CarbonCore as well, although the header of Apple hides them there
+// QUIRK: every font belongs to the Roman script (0), whatever the font number. Not documented.
+// Evidence: black-box observation on macOS 10.14.4 i386 (tier 2), font numbers 0-29, -1 and 20000.
+// Test: tests/src/text_utilities.c (text_utilities_quirk_font_to_script_is_roman)
+extern "C" short FontToScript(short fontNumber)
+{
+	return smRoman;
+}
+
+
+// QUIRK: for the Roman script (and the system script, -1) the variables that exist are the version
+// (selector 0, 0x1000), 4 (255), 12 (1024), 14 (3) and 22 (263); the other selectors give 0, and so
+// does every script that is not installed (only the Roman script is). Not documented. Evidence:
+// black-box observation on macOS 10.14.4 i386 (tier 2), script 0, selectors 0-39,
+// vd-upstream/mac-probes/rl1202-script-probe.c.
+// Test: tests/src/text_utilities.c (text_utilities_quirk_script_variables_roman)
+extern "C" long GetScriptVariable(short script, short selector)
+{
+	if (script != smRoman && script != smSystemScript)
+		return 0;
+	switch (selector)
+	{
+		case 0: return 0x1000;
+		case 4: return 255;
+		case 12: return 1024;
+		case 14: return 3;
+		case 22: return 263;
+		default: return 0;
+	}
+}
+
 #if !__LP64__
 // The lead and trail bytes of the double byte scripts. The Roman script and every other script have
 // single byte characters.
@@ -317,14 +348,6 @@ short CharacterByteType(Ptr textBuf, short textOffset, ScriptCode script)
 	return smSingleByte;
 }
 
-// QUIRK: every font belongs to the Roman script (0), whatever the font number. Not documented.
-// Evidence: black-box observation on macOS 10.14.4 i386 (tier 2), font numbers 0-29, -1 and 20000.
-// Test: tests/src/text_utilities.c (text_utilities_quirk_font_to_script_is_roman)
-short FontToScript(short fontNumber)
-{
-	return smRoman;
-}
-
 // The direction of the system script: 0 for left to right, -1 for right to left.
 short GetSysDirection(void)
 {
@@ -342,24 +365,4 @@ short GetSysDirection(void)
 	return direction;
 }
 
-// QUIRK: for the Roman script (and the system script, -1) the variables that exist are the version
-// (selector 0, 0x1000), 4 (255), 12 (1024), 14 (3) and 22 (263); the other selectors give 0, and so
-// does every script that is not installed (only the Roman script is). Not documented. Evidence:
-// black-box observation on macOS 10.14.4 i386 (tier 2), script 0, selectors 0-39,
-// vd-upstream/mac-probes/rl1202-script-probe.c.
-// Test: tests/src/text_utilities.c (text_utilities_quirk_script_variables_roman)
-long GetScriptVariable(short script, short selector)
-{
-	if (script != smRoman && script != smSystemScript)
-		return 0;
-	switch (selector)
-	{
-		case 0: return 0x1000;
-		case 4: return 255;
-		case 12: return 1024;
-		case 14: return 3;
-		case 22: return 263;
-		default: return 0;
-	}
-}
 #endif

@@ -20,14 +20,15 @@
 #     [NATIVE_FLAGS <compile flags for NATIVE_SOURCES>]
 #     [LIBRARIES <extra link libraries/targets>]
 #     [INSTALL_NAME <name>]
-#     [FRAMEWORK])
+#     [FRAMEWORK | PRIVATE_FRAMEWORK])
 #
 # creates the target swift<Module> (libswift<Module>.dylib, install name /usr/lib/swift/libswift<Module>.dylib)
 # and the module <Module>.swiftmodule in ${DARLING_SWIFT_MODULE_DIR}/<arch> for overlays that import it.
 #
 # With FRAMEWORK the library is the binary of a framework instead (Combine): it is built as
 # <Module>.framework/Versions/A/<Module> in the current binary directory, has the install name
-# /System/Library/Frameworks/<Module>.framework/Versions/A/<Module> unless INSTALL_NAME is given, and is installed
+# in the public framework directory, or the private framework directory with PRIVATE_FRAMEWORK. INSTALL_NAME
+# can override the default binary name. The library is installed
 # with the Versions/Current and top-level symlinks. The target keeps the name swift<Module>. The module's
 # autolink entry names -lswift<Module>, so a libswift<Module>.dylib symlink to the binary is created next to it
 # (the directory every overlay already searches with -L).
@@ -188,9 +189,16 @@ function(_darling_swift_compile name out_var)
 		)
 		set(${out_var} ${objects} PARENT_SCOPE)
 	else()
+		# The frontend is not told where the toolchain's macro plugins are (the driver passes that), so macros
+		# such as @TaskLocal would not expand.
+		# -Xfrontend is the driver's way of passing the option after it to the frontend; called directly, the
+		# frontend takes that option as it is and refuses -Xfrontend.
+		set(frontend_flags ${C_COMMON})
+		list(REMOVE_ITEM frontend_flags -Xfrontend)
 		add_custom_command(
 			OUTPUT "${C_OBJECT}" "${C_MODULE}"
-			COMMAND "${SWIFT_COMPILER}" -frontend -c ${C_SOURCES} ${C_COMMON}
+			COMMAND "${SWIFT_COMPILER}" -frontend -c ${C_SOURCES} ${frontend_flags}
+				-plugin-path "${SWIFT_TOOLCHAIN_USR}/lib/swift/host/plugins"
 				-emit-module-path "${C_MODULE}" -o "${C_OBJECT}"
 			DEPENDS ${C_SOURCES} ${C_DEPENDS}
 			COMMENT "${C_COMMENT}"
@@ -247,7 +255,7 @@ function(add_darling_swift_object module)
 endfunction()
 
 function(add_darling_swift_library module)
-	cmake_parse_arguments(SWIFTLIB "FRAMEWORK" "INSTALL_NAME" "SOURCES;FLAGS;MODULES;WEAK_MODULES;OBJECTS;LINK_FLAGS;NATIVE_SOURCES;NATIVE_FLAGS;LIBRARIES" ${ARGN})
+	cmake_parse_arguments(SWIFTLIB "FRAMEWORK;PRIVATE_FRAMEWORK" "INSTALL_NAME" "SOURCES;FLAGS;MODULES;WEAK_MODULES;OBJECTS;LINK_FLAGS;NATIVE_SOURCES;NATIVE_FLAGS;LIBRARIES" ${ARGN})
 
 	if (NOT SWIFT_TOOLCHAIN_FOUND)
 		message(FATAL_ERROR "add_darling_swift_library(${module}) needs the Swift toolchain")
@@ -311,10 +319,16 @@ function(add_darling_swift_library module)
 	_darling_swift_fat_objects("swift${module}" objects objects ${swift_archs})
 	set_source_files_properties(${objects} PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
 
+	if (SWIFTLIB_PRIVATE_FRAMEWORK)
+		set(SWIFTLIB_FRAMEWORK TRUE)
+		set(framework_path "/System/Library/PrivateFrameworks/${module}.framework")
+	elseif (SWIFTLIB_FRAMEWORK)
+		set(framework_path "/System/Library/Frameworks/${module}.framework")
+	endif()
 	if (SWIFTLIB_INSTALL_NAME)
 		set(DYLIB_INSTALL_NAME "${SWIFTLIB_INSTALL_NAME}")
 	elseif (SWIFTLIB_FRAMEWORK)
-		set(DYLIB_INSTALL_NAME "/System/Library/Frameworks/${module}.framework/Versions/A/${module}")
+		set(DYLIB_INSTALL_NAME "${framework_path}/Versions/A/${module}")
 	else()
 		set(DYLIB_INSTALL_NAME "/usr/lib/swift/libswift${module}.dylib")
 	endif()
@@ -368,7 +382,10 @@ function(add_darling_swift_library module)
 		set_property(TARGET swift${module} APPEND_STRING PROPERTY LINK_FLAGS " -Wl,-weak-lswift${dep}")
 	endforeach()
 	if (SWIFTLIB_FRAMEWORK)
-		set(framework_root "libexec/darling/System/Library/Frameworks/${module}.framework")
+		set(framework_root "libexec/darling${framework_path}")
+		if (DYLIB_INSTALL_NAME MATCHES "^(/.+\\.framework)/Versions/A/${module}$")
+			set(framework_root "libexec/darling${CMAKE_MATCH_1}")
+		endif()
 		install(TARGETS swift${module} DESTINATION "${framework_root}/Versions/A")
 		InstallSymlink(A "${CMAKE_INSTALL_PREFIX}/${framework_root}/Versions/Current")
 		InstallSymlink("Versions/Current/${module}" "${CMAKE_INSTALL_PREFIX}/${framework_root}/${module}")

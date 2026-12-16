@@ -5,8 +5,9 @@
 | the end. The dialogs, in order:
 |   1 StandardPutFile("Save as:", "sf1draft", &reply)         the user types a name and accepts
 |   2 StandardGetFile(filter1, 1, {'TEXT'}, &reply)           the user chooses the one file the filter and the type list leave
-|   3 SFGetFile(where, prompt, NIL, -1, types, hook1, &reply) the user cancels; the hook sees its first and last call
+|   3 SFGetFile(where, prompt, NIL, -1, types, hook1, &reply) the user cancels; the hook sees its first and last call and the Cancel item
 |   4 SFPutFile(where, "Name:", "second", NIL, &reply)        the user accepts the proposed name
+|   5 SFPutFile(where, "Name:", "hooked", hook2, &reply)       the hook reads the text of the name item (putName) on its first call; the user accepts
 | filter1 (FileFilterProc) hides the names that start with "h" and records what it sees of the others.
 	.include "sf1.inc"
 	.text
@@ -22,6 +23,7 @@ main:
 	clr.w G_FSEEN(a5)
 	clr.w G_FATTR(a5)
 	clr.w G_HOOK(a5)
+	clr.w G_HOOK2(a5)
 
 	pea G_QD_THEPORT(a5)
 	.word _InitGraf
@@ -128,7 +130,28 @@ main:
 	move.w G_SFR + 8(a5),G_RECORD + R_SFP_VERS(a5)
 	move.l 0x398.w,G_RECORD + R_CURDIR(a5)
 	move.w 0x214.w,G_RECORD + R_SFDISK(a5)
+	| 5: SFPutFile(where, prompt, origName, hook2, @reply)
 	move.w #5,G_RECORD + R_STEP(a5)
+	bsr write_result
+	bsr clear_sfr
+	move.l #0x00500060,-(sp)
+	pea prompt4(pc)
+	pea name5(pc)
+	pea hook2(pc)
+	pea G_SFR(a5)
+	move.w #SEL_SFPUTFILE,-(sp)
+	.word _Pack3
+	move.w G_HOOK2(a5),G_RECORD + R_HOOK2(a5)
+	lea G_HNAME(a5),a0
+	lea G_RECORD + R_HNAME(a5),a1
+	bsr copy_name
+	move.b G_SFR(a5),d0
+	andi.w #1,d0
+	move.w d0,G_RECORD + R_SFP2_GOOD(a5)
+	lea G_SFR + 10(a5),a0
+	lea G_RECORD + R_SFP2_NAME(a5),a1
+	bsr copy_name
+	move.w #6,G_RECORD + R_STEP(a5)
 	bsr write_result
 	.word _ExitToShell
 
@@ -201,8 +224,42 @@ hook1:
 	bne 2f
 	or.w #2,G_HOOK(a5)
 	bra 3f
-2:	or.w #4,G_HOOK(a5)
+2:	cmp.w #3,d0			| getCancel, the item of the Cancel button
+	bne 4f
+	or.w #8,G_HOOK(a5)
+	bra 3f
+4:	or.w #4,G_HOOK(a5)
 3:	move.w d0,10(sp)		| the item, as the package gets it back
+	move.l (sp)+,a0
+	addq.l #6,sp
+	jmp (a0)
+
+| FUNCTION hook2(item: INTEGER; theDialog: DialogPtr): INTEGER of SFPutFile. On the first call (-1) it reads the text of the name item
+| (putName, 7) with GetDItem and GetIText, as a program that looks at what the user will save under does; item 1 is Save.
+hook2:
+	move.w 8(sp),d0			| item
+	cmp.w #-1,d0
+	bne 2f
+	or.w #1,G_HOOK2(a5)
+	move.l 4(sp),-(sp)		| GetDItem(theDialog, 7, @type, @handle, @box)
+	move.w #7,-(sp)
+	pea G_HTYPE(a5)
+	pea G_HITEM(a5)
+	pea G_HBOX(a5)
+	.word _GetDItem
+	move.l G_HITEM(a5),-(sp)	| GetIText(handle, @text)
+	pea G_HNAME(a5)
+	.word _GetIText
+	or.w #8,G_HOOK2(a5)
+	bra 4f
+2:	cmp.w #-2,d0
+	bne 3f
+	or.w #2,G_HOOK2(a5)
+	bra 4f
+3:	cmp.w #1,d0
+	bne 4f
+	or.w #4,G_HOOK2(a5)
+4:	move.w d0,10(sp)		| the item, as the package gets it back
 	move.l (sp)+,a0
 	addq.l #6,sp
 	jmp (a0)
@@ -264,4 +321,7 @@ prompt4:	.byte 5
 	.even
 name4:	.byte 6
 	.ascii "second"
+	.even
+name5:	.byte 6
+	.ascii "hooked"
 	.even

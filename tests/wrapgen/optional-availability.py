@@ -23,7 +23,7 @@ HARNESS = r'''
 
 enum { THREADS = 8, READS = 100 };
 static pthread_barrier_t barrier;
-static int opened, closed, threaded, missing, bad;
+static int opened, closed, threaded, missing, bad, expected;
 static int (*available)(void);
 static void *acquire(const char *name) {
     (void)name;
@@ -45,13 +45,17 @@ struct elf_calls *_elfcalls = &hooks;
 static void *reader(void *arg) {
     (void)arg;
     for (int i = 0; i < READS; ++i)
-        if (available() != !missing)
+        if (available() != expected)
             __atomic_add_fetch(&bad, 1, __ATOMIC_RELAXED);
     return NULL;
 }
 int main(int argc, char **argv) {
     if (argc != 3) return 2;
     missing = !strcmp(argv[2], "missing");
+    if (!strcmp(argv[2], "no-hook")) hooks.dlopen = NULL;
+    if (!strcmp(argv[2], "no-table")) _elfcalls = NULL;
+    int should_open = _elfcalls && _elfcalls->dlopen;
+    expected = should_open && !missing;
     if (pthread_barrier_init(&barrier, NULL, THREADS)) return 2;
     void *module = dlopen(argv[1], RTLD_NOW);
     if (!module) { fprintf(stderr, "%s\n", dlerror()); return 2; }
@@ -67,7 +71,7 @@ int main(int argc, char **argv) {
     pthread_barrier_destroy(&barrier);
     printf("WRAPPER_ACQUISITIONS=%d RELEASES=%d BAD_READS=%d MODE=%s\n",
            opened, closed, bad, argv[2]);
-    return opened == 1 && closed == 0 && bad == 0 ? 0 : 1;
+    return opened == should_open && closed == 0 && bad == 0 ? 0 : 1;
 }
 '''
 
@@ -88,12 +92,14 @@ def main():
     subprocess.run(['clang-19','-shared','-fPIC','-I',inc,str(out/'adapter.c'),'-o',str(out/'wrapper.so')],check=True)
     subprocess.run(['clang-19','-pthread','-rdynamic','-I',inc,str(out/'harness.c'),'-ldl','-o',str(out/'harness')],check=True)
     statuses = []
-    for mode in ['present','missing']:
+    for mode in ['present', 'missing', 'no-hook', 'no-table']:
         r = subprocess.run([str(out/'harness'),str(out/'wrapper.so'),mode],capture_output=True,text=True,timeout=20)
         print(r.stdout,end='')
+        if r.returncode:
+            print(r.stderr, end='')
         print('WRAPPER_MODE='+mode+' RC='+str(r.returncode))
         statuses.append(r.returncode)
-    return 0 if statuses == [0,0] else 1
+    return 0 if all(status == 0 for status in statuses) else 1
 
 if __name__ == '__main__':
     raise SystemExit(main())

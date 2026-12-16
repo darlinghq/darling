@@ -53,6 +53,7 @@ BuildRoot:      %{_tmppath}/%{name}-%{version}-%{release}-root-%(%{__id_u} -n)
 BuildRequires:  cmake clang bison flex python2 glibc-devel%{_isa}
 BuildRequires:  fuse-devel systemd-devel
 BuildRequires:  cairo-devel freetype-devel%{_isa} fontconfig-devel%{_isa} make
+BuildRequires:  librsvg2-devel >= 2.46
 BuildRequires:  libjpeg-turbo-devel%{_isa} libtiff-devel%{_isa}
 %ifarch x86_64
 %if %{with macho}
@@ -88,6 +89,7 @@ Extra components for Darling that are not part of a typical ("stock") installati
 %package core-native
 Summary:    Darling components that run on Linux
 Group:      Utility
+Requires:   python3
 %if %{with fexcore}
 # 16 KB-page hosts run x86_64 programs inside muvm.
 Recommends: muvm

@@ -94,6 +94,7 @@
             state->tracks = tracks;
             // Video needs a decoder; media without video is playable if its audio can be decoded.
             state->playable = hasVideo ? hasDecodableVideo : hasDecodableAudio;
+            state->readable = [tracks count] > 0;
             AVPEMediaClose(media);
         }
     }

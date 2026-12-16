@@ -20,5 +20,10 @@
 #include <Foundation/Foundation.h>
 
 @interface AMSplitView : NSObject
+{
+    BOOL _collapsesToRightOrBottom;
+}
+
+- (void)setCollapsesToRightOrBottom:(BOOL)collapses;
 
 @end

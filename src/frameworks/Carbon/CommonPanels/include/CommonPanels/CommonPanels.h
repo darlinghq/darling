@@ -46,7 +46,6 @@ void* FCRemoveCollection(void);
 void* FCRemoveFontDescriptorFromCollection(void);
 void* FPIsFontPanelVisible(void);
 void* FPShowHideFontPanel(void);
-void* GetColor(void);
 void* GetHandleApplicationEventsUPP(void);
 void* GetHandleWinEventsUPP(void);
 void* InvokeCalibrateEventUPP(void);

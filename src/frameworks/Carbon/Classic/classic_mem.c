@@ -132,6 +132,8 @@ void classic_mem_free(struct classic_mem *m)
 {
 	if (m->zone) {
 		classic_reshandles_free(&m->rh);
+		if (m->records)
+			classic_zone_free(m->records);
 		classic_zone_free(m->zone);
 		free(m->purgeable);
 		memset(m, 0, sizeof *m);
@@ -224,6 +226,7 @@ static void release(struct classic_mem *m, void *block)
 #define HS_PURGEABLE 0x40
 #define HS_CARBON_BITS 0xA0  /* locked and resource: the bits CarbonCore keeps */
 #define NIL_HANDLE_ERR (-109)
+#define CLASSIC_UNIMP_ERR (-4)  /* unimpErr */
 
 static size_t purge_find(const struct classic_mem *m, const void *h)
 {
@@ -418,6 +421,88 @@ void classic_SetHandleSize(void *h, int32_t size)
 	sync_zone(m);
 }
 
+/* The charge accounting of SetHandleSize for the calls that change a handle's block as a whole: ReallocateHandle gives an empty handle
+   a block of `size` bytes, EmptyHandle frees the block (size 0). change runs CarbonCore's routine; nothing is charged if it failed. */
+static void change_block(void *h, int32_t size, void (*change)(const struct classic_carbon *, void *, int32_t))
+{
+	struct classic_mem *m = heap();
+	const struct classic_carbon *c = m->carbon;
+	struct classic_mem_block *b = classic_blocks_find(&m->blocks, h);
+	struct classic_mem_block cur;
+	struct classic_mem_block next;
+
+	if (b) {
+		cur = *b;
+	} else {  /* a handle Carbon made for itself: charged for what it grows past its size now */
+		int32_t old = c->handle_size(c->ctx, h);
+
+		cur = (struct classic_mem_block){ .block = h, .size = old < 0 ? 0 : old, .base = old < 0 ? 0 : old };
+	}
+	next = cur;
+	next.size = size;
+	if (charge(&next) > charge(&cur) && charge(&next) - charge(&cur) > m->limit - m->used) {
+		set_err(m, CLASSIC_MEM_FULL);
+		return;
+	}
+	change(c, h, size);
+	if (c->mem_error(c->ctx) != 0)
+		return;
+	m->used = m->used - charge(&cur) + charge(&next);
+	if (b)
+		*b = next;
+	else if (charge(&next))
+		classic_blocks_insert(&m->blocks, next);
+	sync_zone(m);
+}
+
+static void carbon_reallocate(const struct classic_carbon *c, void *h, int32_t size)
+{
+	c->reallocate_handle(c->ctx, h, size);
+}
+
+static void carbon_empty(const struct classic_carbon *c, void *h, int32_t size)
+{
+	(void)size;
+	c->empty_handle(c->ctx, h);
+}
+
+/* ReallocateHandle and EmptyHandle (Inside Macintosh: Memory, Memory Manager, "Allocating and Releasing Relocatable Blocks"): an empty handle
+   gets a block of the size, and a block is freed and its handle left empty. A resource handle of a 24-bit application keeps its Carbon
+   handle behind it (classic_reshandle.h): the zone handle is the program's, so the Carbon one is not touched. */
+void classic_ReallocateHandle(void *h, int32_t size)
+{
+	struct classic_mem *m = heap();
+
+	if (m->zone) {
+		classic_zone_reallocate_handle(m->zone, guest(m, h), size);
+		set_err(m, m->zone->err);
+		sync_zone(m);
+		return;
+	}
+	if (!m->carbon->reallocate_handle) {
+		set_err(m, CLASSIC_UNIMP_ERR);
+		return;
+	}
+	change_block(h, size, carbon_reallocate);
+}
+
+void classic_EmptyHandle(void *h)
+{
+	struct classic_mem *m = heap();
+
+	if (m->zone) {
+		classic_zone_empty_handle(m->zone, guest(m, h));
+		set_err(m, m->zone->err);
+		sync_zone(m);
+		return;
+	}
+	if (!m->carbon->empty_handle) {
+		set_err(m, CLASSIC_UNIMP_ERR);
+		return;
+	}
+	change_block(h, 0, carbon_empty);
+}
+
 /* ---- zones and reports ---- */
 
 void *classic_GetZone(void)
@@ -565,7 +650,16 @@ uint32_t classic_StripAddress(uint32_t address)
 {
 	struct classic_mem *m = installed;
 
-	return m && m->zone ? address & 0x00FFFFFFu : address;
+	return m && m->env->addr_mask ? address & m->env->addr_mask : address;
+}
+
+/* The mask of the address bits of the installed application's CPU: 0x00FFFFFF with 24-bit addressing, 0 with 32-bit addressing or when no
+   application is installed */
+uint32_t classic_mem_addr_mask(void)
+{
+	struct classic_mem *m = installed;
+
+	return m ? m->env->addr_mask : 0;
 }
 
 /* ---- what the other layers allocate through, and the 24-bit application's own handle traps ---- */
@@ -692,7 +786,9 @@ static void *rh_new_ptr(void *ctx, long size)
 	uint32_t raw, p = 0;
 
 	pthread_mutex_lock(&record_lock);
-	raw = size >= 0 ? classic_zone_new_ptr(m->zone, (int32_t)size + 12, 1) : 0;
+	raw = size >= 0 && m->records ? classic_zone_new_ptr(m->records, (int32_t)size + 12, 1) : 0;
+	if (!raw)
+		raw = size >= 0 ? classic_zone_new_ptr(m->zone, (int32_t)size + 12, 1) : 0;
 	if (raw) {
 		p = (raw + 4u + 7u) & ~7u;
 		*(uint32_t *)cg_host(m->env, p - 4u) = raw;
@@ -708,8 +804,12 @@ static void rh_dispose_ptr(void *ctx, void *p)
 	uint32_t raw = *(uint32_t *)((uint8_t *)p - 4);
 
 	pthread_mutex_lock(&record_lock);
-	classic_zone_dispose_ptr(m->zone, raw);
-	sync_zone(m);
+	if (m->records && classic_zone_owns(m->records, raw)) {
+		classic_zone_dispose_ptr(m->records, raw);
+	} else {
+		classic_zone_dispose_ptr(m->zone, raw);
+		sync_zone(m);
+	}
 	pthread_mutex_unlock(&record_lock);
 }
 
@@ -725,7 +825,7 @@ static void **rh_new_handle(void *ctx, long size)
 		classic_zone_set_flags(m->zone, h, CLASSIC_FLAG_LOCKED, CLASSIC_FLAG_LOCKED);
 	sync_zone(m);
 	pthread_mutex_unlock(&record_lock);
-	return h ? cg_host(m->env, h) : NULL;
+	return h ? (void **)cg_host(m->env, h) : NULL;
 }
 
 static long rh_set_handle_size(void *ctx, void **h, long size)
@@ -766,7 +866,7 @@ static int rh_owns(void *ctx, const void *p)
 {
 	struct classic_mem *m = ctx;
 
-	return classic_zone_owns(m->zone, guest(m, p));
+	return classic_zone_owns(m->zone, guest(m, p)) || (m->records && classic_zone_owns(m->records, guest(m, p)));
 }
 
 static int rh_owns_handle(void *ctx, void **h)
@@ -783,6 +883,14 @@ static long rh_handle_size(void *ctx, void **h)
 	size = classic_zone_handle_size(m->zone, guest(m, h));
 	pthread_mutex_unlock(&record_lock);
 	return size < 0 ? 0 : size;
+}
+
+int classic_mem_record_region(struct classic_mem *m, uint32_t at, uint32_t length)
+{
+	if (!m->zone || m->records || !classic_zone_init(&m->records_store, m->env, at, length, length))
+		return 0;
+	m->records = &m->records_store;
+	return 1;
 }
 
 int classic_mem_record_heap(struct classic_mem *m, struct classic_record_heap *out)
@@ -812,7 +920,10 @@ void classic24_HUnlock(void *h)
 
 int32_t classic24_GetHandleSize(void *h)
 {
-	return zs_handle_size(NULL, h);
+	int32_t size = zs_handle_size(NULL, h);
+
+	/* the function result is 0 when there is an error (MemError says which), as for GetPtrSize */
+	return size < 0 ? 0 : size;
 }
 
 int32_t classic24_GetPtrSize(void *p)
@@ -865,4 +976,116 @@ void classic24_ReserveMem(int32_t bytes)
 	classic_zone_reserve(m->zone, bytes);
 	set_err(m, m->zone->err);
 	sync_zone(m);
+}
+
+/* ---- the Memory Manager Utilities ---- */
+
+/* The size of a handle, or -1 when it is nil or has no master pointer. */
+static int32_t util_handle_size(struct classic_mem *m, void *h)
+{
+	int32_t size;
+
+	if (nil_handle(h))
+		return -1;
+	size = m->zone ? classic_zone_handle_size(m->zone, guest(m, h)) : m->carbon->handle_size(m->carbon->ctx, h);
+	return size < 0 ? 0 : size;
+}
+
+/* The block of a handle that the 68k may read and write: the master pointer's address (without the flags of its high byte, for a zone) */
+static uint8_t *util_block(struct classic_mem *m, void *h)
+{
+	uint32_t at = classic_get32((const uint8_t *)h);
+
+	if (m->zone)
+		at &= m->env->addr_mask ? m->env->addr_mask : 0xFFFFFFFFu;
+	return at ? cg_host(m->env, at) : NULL;
+}
+
+/* Appends `size` bytes of `from` (NULL: zero bytes of nothing to copy, a size of 0) to the end of the handle, which grows by them */
+static int16_t util_append(struct classic_mem *m, void *h, const uint8_t *from, int32_t size)
+{
+	int32_t old = util_handle_size(m, h);
+
+	if (old < 0)
+		return NIL_HANDLE_ERR;
+	if (size <= 0)
+		return 0;
+	if ((uint32_t)old + (uint32_t)size > 0x7FFFFFFFu)
+		return CLASSIC_MEM_FULL;
+	classic_SetHandleSize(h, old + size);
+	if (m->carbon->mem_error(m->carbon->ctx) != 0)
+		return m->carbon->mem_error(m->carbon->ctx);
+	if (from)
+		memmove(util_block(m, h) + old, from, (size_t)size);
+	return 0;
+}
+
+int classic_memutil(const char *name, struct classic_regs *regs)
+{
+	struct classic_mem *m = heap();
+	const struct classic_glue_env *env = m->env;
+	int16_t err = 0;
+	void *h;
+
+	if (!strcmp(name, "HandToHand")) {
+		/* A0: the handle; on return the A0 is a new handle with a copy of its block */
+		void *src = cg_ptr(env, cg_a(regs, 0));
+		int32_t size = util_handle_size(m, src);
+		void *copy = NULL;
+
+		if (size < 0) {
+			err = NIL_HANDLE_ERR;
+		} else {
+			copy = classic_NewHandle(size);
+			err = copy ? 0 : (int16_t)m->carbon->mem_error(m->carbon->ctx);
+			if (copy && size > 0)
+				memmove(util_block(m, copy), util_block(m, src), (size_t)size);
+		}
+		cg_set_a(regs, 0, cg_guest(env, copy));
+	} else if (!strcmp(name, "PtrToHand")) {
+		/* A0: the pointer, D0: the size; a new handle with the bytes */
+		const uint8_t *src = cg_ptr(env, cg_a(regs, 0));
+		int32_t size = (int32_t)cg_d(regs, 0);
+
+		h = size >= 0 ? classic_NewHandle(size) : NULL;
+		err = h ? 0 : (int16_t)(size < 0 ? CLASSIC_MEM_FULL : m->carbon->mem_error(m->carbon->ctx));
+		if (h && size > 0 && src)
+			memmove(util_block(m, h), src, (size_t)size);
+		cg_set_a(regs, 0, cg_guest(env, h));
+	} else if (!strcmp(name, "PtrToXHand")) {
+		/* A0: the pointer, A1: an existing handle, D0: the size; the handle is resized to it and receives the bytes */
+		const uint8_t *src = cg_ptr(env, cg_a(regs, 0));
+		int32_t size = (int32_t)cg_d(regs, 0);
+
+		h = cg_ptr(env, cg_a(regs, 1));
+		if (nil_handle(h)) {
+			err = NIL_HANDLE_ERR;
+		} else if (size < 0) {
+			err = CLASSIC_MEM_FULL;
+		} else {
+			classic_SetHandleSize(h, size);
+			err = (int16_t)m->carbon->mem_error(m->carbon->ctx);
+			if (err == 0 && size > 0 && src)
+				memmove(util_block(m, h), src, (size_t)size);
+		}
+		cg_set_a(regs, 0, cg_a(regs, 1));
+	} else if (!strcmp(name, "HandAndHand")) {
+		/* A0: the handle whose bytes are appended to the end of the handle in A1 */
+		void *src = cg_ptr(env, cg_a(regs, 0));
+		int32_t size = util_handle_size(m, src);
+
+		h = cg_ptr(env, cg_a(regs, 1));
+		err = size < 0 ? NIL_HANDLE_ERR : util_append(m, h, util_block(m, src), size);
+		cg_set_a(regs, 0, cg_a(regs, 1));
+	} else if (!strcmp(name, "PtrAndHand")) {
+		/* A0: the pointer, A1: the handle the bytes are appended to, D0: the size */
+		h = cg_ptr(env, cg_a(regs, 1));
+		err = util_append(m, h, cg_ptr(env, cg_a(regs, 0)), (int32_t)cg_d(regs, 0));
+		cg_set_a(regs, 0, cg_a(regs, 1));
+	} else {
+		return 0;
+	}
+	set_err(m, err);
+	cg_set_d(regs, 0, (uint32_t)(int32_t)err);
+	return 1;
 }

@@ -205,6 +205,72 @@ short IdenticalText(const void* aPtr, const void* bPtr, short aLen, short bLen, 
 	}
 	return 0;
 }
+
+// IUMagIDString: IdenticalText with the current international resources (0 when the strings are identical, 1 when not)
+short IUMagIDString(const void* aPtr, const void* bPtr, short aLen, short bLen)
+{
+	return IdenticalText(aPtr, bPtr, aLen, bLen, NULL);
+}
+// The classes of Mac Roman bytes for word selection: letters and digits make words, a run of spaces and tabs is one word,
+// and every other byte is a word of its own
+enum WordClass { kWordLetter, kWordSpace, kWordOther };
+
+static WordClass wordClass(unsigned char c)
+{
+	if ((c >= '0' && c <= '9') || macRomanUpper(c) != c || macRomanLower(c) != c || c == 0xA7 /* sharp s */)
+		return kWordLetter;
+	if (c == ' ' || c == '\t')
+		return kWordSpace;
+	return kWordOther;
+}
+
+// Whether a word ends between offset - 1 and offset. With lineBreaks (the line-break table, nbreaks -1) a word takes the spaces
+// that follow it, as a line keeps the spaces that end it.
+static bool wordBoundary(const unsigned char* text, long len, long offset, bool lineBreaks)
+{
+	if (offset <= 0 || offset >= len)
+		return true;
+
+	WordClass before = wordClass(text[offset - 1]), after = wordClass(text[offset]);
+
+	if (lineBreaks)
+		return before == kWordSpace && after != kWordSpace;
+	if (before != after)
+		return true;
+	return before == kWordOther;
+}
+
+// The word around a character: the one at offset (leadingEdge), else the one before it. A custom break table is not read: the
+// default rules of the Roman script system serve every table (GUESS).
+void FindWordBreaks(Ptr textPtr, short textLength, short offset, Boolean leadingEdge, BreakTablePtr breaks, OffsetTable offsets,
+	ScriptCode script)
+{
+	(void) script;
+	if (!offsets)
+		return;
+	memset(offsets, 0, sizeof(OffsetTable));
+
+	const unsigned char* text = (const unsigned char*) textPtr;
+	long len = textPtr && textLength > 0 ? textLength : 0;
+	long at = offset < 0 ? 0 : (offset > len ? len : offset);
+	bool lineBreaks = breaks == (BreakTablePtr) -1;
+
+	// No character there: an empty word at the offset
+	if ((leadingEdge && at >= len) || (!leadingEdge && at <= 0))
+	{
+		offsets[0].offFirst = offsets[0].offSecond = (short) at;
+		return;
+	}
+
+	long ch = leadingEdge ? at : at - 1, first = ch, second = ch + 1;
+
+	while (!wordBoundary(text, len, first, lineBreaks))
+		first--;
+	while (!wordBoundary(text, len, second, lineBreaks))
+		second++;
+	offsets[0].offFirst = (short) first;
+	offsets[0].offSecond = (short) second;
+}
 #endif
 
 // Finds ptr1 (len1 bytes) from offset on, or with ptr1 nil takes len1 bytes at offset (len1 < 0: up to
@@ -268,13 +334,10 @@ long Munger(Handle h, long offset, const void* ptr1, long len1, const void* ptr2
 	return start + len2;
 }
 
-#if !__LP64__
-// Signed decimal Pascal string, no terminator; LONG_MIN is formatted through its magnitude.
-void NumToString(long theNum, Str255 theString)
+// The digits of a signed decimal number, with a minus sign for a negative one, no terminator; LONG_MIN is formatted
+// through its magnitude. out has room for 3 * sizeof(long) + 1 bytes; the result is the number of bytes written.
+static unsigned formatDecimal(long theNum, unsigned char* out)
 {
-	if (!theString)
-		return;
-
 	unsigned long magnitude = (unsigned long) theNum;
 	const bool negative = theNum < 0;
 	if (negative)
@@ -289,12 +352,36 @@ void NumToString(long theNum, Str255 theString)
 	}
 	while (magnitude);
 
-	unsigned out = 1;
-	theString[0] = (unsigned char) (count + negative);
+	unsigned written = 0;
 	if (negative)
-		theString[out++] = '-';
+		out[written++] = '-';
 	while (count)
-		theString[out++] = digits[--count];
+		out[written++] = digits[--count];
+	return written;
+}
+
+// The C string variant of NumToString: the decimal digits of the number and a terminating zero byte.
+void numtostring(long theNum, char* theString)
+{
+	if (!theString)
+		return;
+
+	unsigned char text[3 * sizeof(long) + 1];
+	unsigned count = formatDecimal(theNum, text);
+	memcpy(theString, text, count);
+	theString[count] = 0;
+}
+
+#if !__LP64__
+void NumToString(long theNum, Str255 theString)
+{
+	if (!theString)
+		return;
+
+	unsigned char text[3 * sizeof(long) + 1];
+	unsigned count = formatDecimal(theNum, text);
+	theString[0] = (unsigned char) count;
+	memcpy(&theString[1], text, count);
 }
 
 // Roman rules: an optional leading sign, then each character contributes its low four bits as a
@@ -346,10 +433,21 @@ void SetString(StringHandle handle, const Str255 str)
 	memcpy(*handle, &str[1], str[0]);
 }
 
+unsigned char macRomanFileSystemFold(unsigned char c, bool stripMarks, bool toUpper)
+{
+	if (c > 0xD8)
+		return c;
+	if (stripMarks)
+		c = macRomanStripDiacritic(c);
+	return toUpper ? macRomanUpper(c) : c;
+}
+
+// Converts the lower case letters of the string to upper case by the rules of the Macintosh file system, up to the code $D8; the
+// diacritical marks are kept when diac is true and removed when it is false.
 void UpperString(Str255 str, Boolean diac)
 {
 	for (int i = 0; i < str[0]; i++)
-		str[i+1] = toupper(str[i+1]);
+		str[i+1] = macRomanFileSystemFold(str[i+1], !diac, true);
 }
 
 void upperstring(char* str, Boolean diac)
@@ -469,4 +567,16 @@ short PLstrcmp(ConstStr255Param str1, ConstStr255Param str2)
 short PLstrlen(ConstStr255Param str)
 {
 	return str[0];
+}
+
+// A pointer to the first byte of the string equal to ch1 (compared as an unsigned byte), NULL if there is none; the length
+// byte is not part of the text.
+StringPtr PLstrchr(ConstStr255Param str1, short ch1)
+{
+	for (size_t i = 1; i <= str1[0]; i++)
+	{
+		if (str1[i] == (unsigned char) ch1)
+			return (StringPtr) (str1 + i);
+	}
+	return nullptr;
 }

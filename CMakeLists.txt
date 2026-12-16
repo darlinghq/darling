@@ -274,6 +274,9 @@ option(ENABLE_TESTS "Install in-prefix unit tests" OFF)
 option(REGENERATE_SDK "Regenerate Header Files For Open Source SDK" OFF)
 option(ADHOC_CODESIGN "Ad-hoc sign every Mach-O image Darling builds" ON)
 option(DARLING_PPC "Build a 32-bit PowerPC slice of a whitelist of libraries (needs the GCC toolchain in DARLING_PPC_TOOLCHAIN)" OFF)
+# Declared here for CLI builds, which do not add cocotron; cocotron declares it too for cocotron-only configures, and a
+# second option() is a no-op.
+option(DARLING_REEXPORT_SWIFT_OVERLAYS "Re-export the CoreGraphics, AppKit and Network Swift overlays even without a Swift toolchain in this build" OFF)
 
 # Host-side unit tests, run with ctest from the build directory
 enable_testing()

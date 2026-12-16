@@ -166,6 +166,12 @@ static uint32_t fake_app_name(void *ctx)
 	return ((struct fake *)ctx)->app_name;
 }
 
+static uint32_t fake_finder_name(void *ctx)
+{
+	(void)ctx;
+	return 0x00ABE000u;
+}
+
 static uint32_t fake_port(void *ctx)
 {
 	return ((struct fake *)ctx)->port;
@@ -187,6 +193,7 @@ static void rig_init(struct rig *g)
 	g->tb.scratch = fake_scratch;
 	g->tb.application_zone = fake_zone;
 	g->tb.application_name = fake_app_name;
+	g->tb.finder_name = fake_finder_name;
 	g->qd.ctx = &g->f;
 	g->qd.the_port = fake_port;
 	g->env.qd = &g->qd;
@@ -545,6 +552,18 @@ static void test_memory_and_text(void)
 	g.f.app_name = 0;
 	m = call(&g, "LMGetCurApName", 0, 0, 0, 0, &result);
 	CHECK("a host that does not know it is refused by name", m != NULL && strstr(m, "LMGetCurApName") != NULL);
+
+	rig_init(&g);
+	m = call(&g, "CustomGetFile", 0, 0, 0, 0, &result);
+	CHECK("CustomGetFile of a caller without the parameters on the stack is refused by name", m != NULL && strstr(m, "CustomGetFile") != NULL);
+	m = call(&g, "CustomPutFile", 0, 0, 0, 0, &result);
+	CHECK("so is CustomPutFile", m != NULL && strstr(m, "CustomPutFile") != NULL);
+
+	rig_init(&g);
+	CHECK("LMGetFinderName is the host's FinderName", call(&g, "LMGetFinderName", 0, 0, 0, 0, &result) == NULL && result == 0x00ABE000u);
+	g.tb.finder_name = NULL;
+	m = call(&g, "LMGetFinderName", 0, 0, 0, 0, &result);
+	CHECK("a host that has none is refused by name", m != NULL && strstr(m, "LMGetFinderName") != NULL);
 
 	rig_init(&g);
 	CHECK("GetDefFontSize is 12", call(&g, "GetDefFontSize", 0x1234, 0, 0, 0, &result) == NULL && result == 12);
@@ -989,7 +1008,7 @@ static void test_table(void)
 {
 	static const char *const names[] = { "PBDTAddAPPLSync", "PBDTAddIconSync", "PBDTFlushSync", "PBDTCloseDown", "GetWTitle", "UpdateDialog", "SystemTask", "SystemClick", "SystemEdit", "CloseDeskAcc", "Delay", "GetScrap", "PutScrap", "ZeroScrap", "EnableItem", "DisableItem", "CheckItem", "CountMItems", "InvalRect", "ValidRect", "GetVRefNum",
 		"OpenDeskAcc", "StandardGetFile", "StandardPutFile", "GetMCInfo", "SetMCInfo", "DisposeMCInfo",
-		"ApplicationZone", "LMGetApplLimit", "LMGetCurApName", "GetDefFontSize", "MeasureText", "SndSoundManagerVersion", "SPBVersion" };
+		"ApplicationZone", "LMGetApplLimit", "LMGetCurApName", "LMGetFinderName", "GetDefFontSize", "MeasureText", "SndSoundManagerVersion", "SPBVersion" };
 	unsigned i;
 
 	for (i = 0; i < sizeof names / sizeof names[0]; i++)
@@ -1008,8 +1027,19 @@ static void test_carbon_names(void)
 			;
 		CHECK(known[i], requested[i] && j < CFM_TOOLBOX_CARBON_COUNT);
 	}
+	/* Rename, SetFLock and RstFLock (cfm_classic_calls.c) run Carbon's FSpRename, FSpSetFLock and FSpRstFLock through
+	   classic_tb_file_call: a host that does not bind them at start answers those three calls with "Darling's Carbon has no ..." */
+	{
+		static const char *const file_flag_names[] = { "FSpRename", "FSpSetFLock", "FSpRstFLock" };
+
+		for (i = 0; i < sizeof file_flag_names / sizeof file_flag_names[0]; i++) {
+			for (j = 0; j < CFM_TOOLBOX_CARBON_COUNT && strcmp(file_flag_names[i], cfm_toolbox_carbon_names[j]) != 0; j++)
+				;
+			CHECK(file_flag_names[i], j < CFM_TOOLBOX_CARBON_COUNT);
+		}
+	}
 	/* the names after these are the classic-only calls' (cfm_classic_calls.c); run_classic_tb.c checks that every Carbon name those ask for is in the list */
-	CHECK("the list has no other name but the classic-only calls' (25)", CFM_TOOLBOX_CARBON_COUNT == sizeof known / sizeof known[0] + 25);
+	CHECK("the list has no other name but the classic-only calls' (41)", CFM_TOOLBOX_CARBON_COUNT == sizeof known / sizeof known[0] + 41);
 }
 
 int main(void)

@@ -7,11 +7,13 @@
 // txFace) is drawn from the pen location, on the baseline, in the foreground color, and the pen moves by the text's
 // width. Transfer modes: srcCopy and patCopy fill the text's box with the background color first; the other modes
 // draw over what is there (srcOr). The clip rectangle of the port applies; non-rectangular clip regions clip to their
-// bounding box. The bytes are Mac OS Roman. The family numbers are those of the Font Manager (QDFonts.c): 0 is the
+// bounding box. Where the resource chain has a bitmap font ('FONT' or 'NFNT', QDBitmapFont.c) for the family and size, the text is
+// drawn and measured with its glyphs, pixel by pixel, instead of with Core Text. The bytes are Mac OS Roman. The family numbers are those of the Font Manager (QDFonts.c): 0 is the
 // system font, 1 and numbers that are no family the application font.
 // Reference: Inside Macintosh: Text, chapter 3 (QuickDraw Text).
 #ifndef __LP64__
 
+#include <pthread.h>
 #include <CoreGraphics/CoreGraphics.h>
 #include <CoreText/CoreText.h>
 #include <stdlib.h>
@@ -32,7 +34,7 @@ static struct QDPort *text_port(void)
 
 // The font of a family number, size (0: 12 points) and style (bold and italic); *styleOut, when not NULL, gets the
 // styles of the face that the font has (bold and italic: those whose font exists)
-static CTFontRef create_font_for(short familyID, short pointSize, Style face, Style *styleOut)
+static CTFontRef create_font_uncached(short familyID, short pointSize, Style face, Style *styleOut)
 {
 	CGFloat size = pointSize > 0 ? pointSize : 12;
 	CTFontRef font = NULL;
@@ -66,6 +68,47 @@ static CTFontRef create_font_for(short familyID, short pointSize, Style face, St
 				*styleOut = face & (kQDBold | kQDItalic);
 		}
 	}
+	return font;
+}
+
+// The fonts that were made lately, by family, size and style: every measurement and every drawing of text asks for the font of
+// the port, and making one (the family lookup in the font database, the styled variant) takes much longer than the measurement.
+// The cache holds the fonts it made; a font is immutable, so a cached one is handed out with a reference of its own.
+enum { kQDFontCacheSize = 32 };
+static struct { short familyID, pointSize; Style face; Style style; CTFontRef font; } g_fontCache[kQDFontCacheSize];
+static unsigned g_fontCacheNext;
+static pthread_mutex_t g_fontCacheLock = PTHREAD_MUTEX_INITIALIZER;
+
+static CTFontRef create_font_for(short familyID, short pointSize, Style face, Style *styleOut)
+{
+	pthread_mutex_lock(&g_fontCacheLock);
+	for (int i = 0; i < kQDFontCacheSize; i++) {
+		if (g_fontCache[i].font && g_fontCache[i].familyID == familyID && g_fontCache[i].pointSize == pointSize && g_fontCache[i].face == face) {
+			CTFontRef font = (CTFontRef) CFRetain(g_fontCache[i].font);
+			if (styleOut)
+				*styleOut = g_fontCache[i].style;
+			pthread_mutex_unlock(&g_fontCacheLock);
+			return font;
+		}
+	}
+	pthread_mutex_unlock(&g_fontCacheLock);
+
+	Style style = 0;
+	CTFontRef font = create_font_uncached(familyID, pointSize, face, &style);
+	if (font) {
+		pthread_mutex_lock(&g_fontCacheLock);
+		unsigned slot = g_fontCacheNext++ % kQDFontCacheSize;
+		if (g_fontCache[slot].font)
+			CFRelease(g_fontCache[slot].font);
+		g_fontCache[slot].familyID = familyID;
+		g_fontCache[slot].pointSize = pointSize;
+		g_fontCache[slot].face = face;
+		g_fontCache[slot].style = style;
+		g_fontCache[slot].font = (CTFontRef) CFRetain(font);
+		pthread_mutex_unlock(&g_fontCacheLock);
+	}
+	if (styleOut)
+		*styleOut = style;
 	return font;
 }
 
@@ -135,6 +178,15 @@ static void fill_info(const struct QDPort *p, FontInfo *info)
 	memset(info, 0, sizeof(*info));
 	if (!p)
 		return;
+	struct QDBitmapFont bf;
+	if (QDBitmapFontOpen(p->txFont, p->txSize, p->txFace, &bf)) {
+		info->ascent = bf.ascent;
+		info->descent = bf.descent;
+		info->widMax = bf.widMax;
+		info->leading = bf.leading;
+		QDBitmapFontClose(&bf);
+		return;
+	}
 	CTFontRef font = create_font(p);
 	if (!font)
 		return;
@@ -156,6 +208,15 @@ void FontMetrics(FMetricRecPtr theMetrics)
 	memset(theMetrics, 0, sizeof(*theMetrics));
 	if (!p)
 		return;
+	struct QDBitmapFont bf;
+	if (QDBitmapFontOpen(p->txFont, p->txSize, p->txFace, &bf)) {
+		theMetrics->ascent = (Fixed) bf.ascent << 16;
+		theMetrics->descent = (Fixed) bf.descent << 16;
+		theMetrics->leading = (Fixed) bf.leading << 16;
+		theMetrics->widMax = (Fixed) bf.widMax << 16;
+		QDBitmapFontClose(&bf);
+		return;
+	}
 	CTFontRef font = create_font(p);
 	if (!font)
 		return;
@@ -231,7 +292,14 @@ short StdTxMeas(short byteCount, const void *textAddr, Point *numer, Point *deno
 		fill_info(p, info);
 	if (!p || !textAddr || byteCount <= 0)
 		return 0;
-	short width = ct_width(p, textAddr, 0, byteCount);
+	short width;
+	struct QDBitmapFont bf;
+	if (QDBitmapFontOpen(p->txFont, p->txSize, p->txFace, &bf)) {
+		width = QDBitmapFontWidth(&bf, (const unsigned char *) textAddr, byteCount);
+		QDBitmapFontClose(&bf);
+	} else {
+		width = ct_width(p, textAddr, 0, byteCount);
+	}
 	if (numer && denom && numer->h > 0 && denom->h > 0)
 		width = (short) ((long) width * numer->h / denom->h);
 	return width;
@@ -276,8 +344,56 @@ static void draw_text_indexed(struct QDPort *p, CTLineRef line, CGFloat ascent, 
 	free(bits);
 }
 
-static void draw_text(struct QDPort *p, const void *text, short byteCount)
+// Text in a bitmap font, a pixel at a time (QDPortPlot and QDPortInvert, which apply the clip). The characters are drawn from the pen
+// location on the baseline. The pixels of a character's cell (its advance wide, from the font's ascent above the baseline to its descent
+// below) and of its image are drawn by the transfer mode: the srcCopy and patCopy modes give the glyph the foreground color and
+// the rest of the cell the background color; srcOr and patOr paint the foreground color where the glyph is, srcXor and patXor
+// invert there, srcBic and patBic paint the background color; the notSrc modes do the same with the glyph's complement over the cell.
+// Styles are not synthesized: the font of the resource is drawn as it is.
+static void draw_bitmap_text(struct QDPort *p, const struct QDBitmapFont *f, const unsigned char *text, short byteCount)
 {
+	int mode = p->txMode & 7, op = mode & 3, complement = mode >= 4;
+	int x0 = p->penLoc.h, baseline = p->penLoc.v;
+	for (short i = 0; i < byteCount; i++) {
+		struct QDBitmapGlyph g;
+		QDBitmapFontGlyph(f, text[i], &g);
+		int imageLeft = x0 + g.offset, imageRight = imageLeft + g.width;
+		int left = x0 < imageLeft ? x0 : imageLeft, right = x0 + g.advance > imageRight ? x0 + g.advance : imageRight;
+		for (int row = -f->ascent; row < f->descent; row++) {
+			for (int x = left; x < right; x++) {
+				Boolean inCell = x >= x0 && x < x0 + g.advance;
+				Boolean glyph = QDBitmapGlyphBit(f, &g, x - imageLeft, row + f->ascent);
+				if (!inCell && !glyph)
+					continue;
+				Boolean ink = glyph != complement;
+				if (op == 0)
+					QDPortPlot(p, x, baseline + row, ink ? p->fgColor : p->bkColor);
+				else if (ink && op == 1)
+					QDPortPlot(p, x, baseline + row, p->fgColor);
+				else if (ink && op == 2)
+					QDPortInvert(p, x, baseline + row);
+				else if (ink && op == 3)
+					QDPortPlot(p, x, baseline + row, p->bkColor);
+			}
+		}
+		x0 += g.advance;
+	}
+}
+
+static void draw_text(struct QDPort *p, const void *text, short byteCount, short advance)
+{
+	// the place the text can be drawn in (the pen location on the baseline, the glyphs above it and below): what the program wrote into the
+	// screen's memory there comes first
+	short reach = (short) ((p->txSize > 12 ? p->txSize : 12) * 2);
+	Rect box = { (short) (p->penLoc.v - reach), (short) (p->penLoc.h - reach), (short) (p->penLoc.v + reach), (short) (p->penLoc.h + advance + reach) };
+
+	QDPortTakeScreenWrites(p, &box);
+	struct QDBitmapFont bf;
+	if (QDBitmapFontOpen(p->txFont, p->txSize, p->txFace, &bf)) {
+		draw_bitmap_text(p, &bf, (const unsigned char *) text, byteCount);
+		QDBitmapFontClose(&bf);
+		return;
+	}
 	const short firstByte = 0;
 	CGContextRef ctx = NULL;
 	if (p->pixMap.pixelSize < 16) {
@@ -295,7 +411,7 @@ static void draw_text(struct QDPort *p, const void *text, short byteCount)
 		CGColorSpaceRelease(space);
 		return;
 	}
-	if (QDBeginCGContext((CGrafPtr) gCurrentPort, &ctx) != noErr || !ctx)
+	if (QDBeginCGContextIn((CGrafPtr) gCurrentPort, &ctx, &box) != noErr || !ctx)
 		return;
 	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
 	CGFloat fg[4] = { p->fgColor.red / 65535.0, p->fgColor.green / 65535.0, p->fgColor.blue / 65535.0, 1 };
@@ -343,7 +459,7 @@ void StdText(short byteCount, const void *textAddr, Point numer, Point denom)
 		return;
 	short advance = measure(p, textAddr, 0, byteCount, NULL);
 	if (!QDStdDrawingHidden(p))
-		draw_text(p, textAddr, byteCount);
+		draw_text(p, textAddr, byteCount, advance);
 	p->penLoc.h = (short) (p->penLoc.h + advance);
 }
 

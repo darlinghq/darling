@@ -47,10 +47,22 @@ enum {
 	kControlProgressBarProc = 80,
 	kControlUserPaneProc = 256,
 	kControlEditTextProc = 272,
+	kControlEditTextPasswordProc = 274,
+	kControlEditTextInlineInputProc = 276,
+	kControlPictureProc = 304,
+	kControlPictureNoTrackProc = 305,
+	kControlIconProc = 320,
+	kControlIconNoTrackProc = 321,
+	kControlIconSuiteProc = 322,
+	kControlIconSuiteNoTrackProc = 323,
 	kControlTabLargeProc = 128,
 	kControlTabSmallProc = 129,
 	kControlImageWellProc = 176,
 	kControlChasingArrowsProc = 112,
+	kControlTriangleProc = 64,
+	kControlTriangleLeftFacingProc = 65,
+	kControlTriangleAutoToggleProc = 66,
+	kControlTriangleLeftFacingAutoToggleProc = 67,
 };
 
 enum {
@@ -111,6 +123,7 @@ enum {
 	kControlContentIconSuiteRes = 1,
 	kControlContentCIconRes = 2,
 	kControlContentPictRes = 3,
+	kControlContentICONRes = 4,
 	kControlContentPictHandle = 131,
 	kControlContentIconSuiteHandle = 129,
 	kControlContentCIconHandle = 130,
@@ -130,7 +143,28 @@ enum {
 	kControlEditTextSelectionTag = 'sele',
 	kControlEditTextPasswordTag = 'pass',
 	kControlEditTextPasswordCFStringTag = 'pwcf',
+	kControlPictureHandleTag = 'pich',
+	kControlIconTransformTag = 'trfm',
+	kControlIconAlignmentTag = 'algn',
+	kControlIconResourceIDTag = 'ires',
+	kControlIconContentTag = 'cont',
 	kControlScrollBarShowsArrowsTag = 'arro',
+};
+
+// The selection of an edit text control, in characters from 0 (kControlEditTextSelectionTag)
+typedef struct ControlEditTextSelectionRec {
+	SInt16 selStart;
+	SInt16 selEnd;
+} ControlEditTextSelectionRec;
+
+// The kinds of controls (GetControlKind(), kControlKindTag): the signature is kControlKindSignatureApple
+enum {
+	kControlKindSignatureApple = 'appl',
+	kControlKindUserPane = 'upan',
+	kControlKindStaticText = 'stxt',
+	kControlKindEditText = 'etxt',
+	kControlKindPicture = 'pict',
+	kControlKindIcon = 'icon',
 };
 
 enum {

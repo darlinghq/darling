@@ -23,6 +23,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "PADispatchMainLoop.h"
 #include "PADeviceRegistry.h"
 #include <atomic>
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <unordered_map>
@@ -58,7 +59,7 @@ public:
 	void getPAContext(const std::function<void(pa_context*)>& cb);
 	// Runs the block on the PulseAudio queue and waits for it (directly, if already on that queue).
 	void syncPA(const std::function<void()>& block);
-	bool onPAQueue() const { return m_loop && m_loop->onQueue(); }
+	bool onPAQueue() const { auto l = loop(); return l && l->onQueue(); }
 	// The PulseAudio sink/source streams connect to; nullptr selects the server default.
 	virtual const char* paDeviceName() const { return nullptr; }
 	OSStatus start(AudioDeviceIOProcID inProcID, AudioTimeStamp* ioRequestedStartTime, UInt32 inFlags) override;
@@ -78,7 +79,7 @@ public:
 	std::vector<AudioObjectID> allDeviceIds() const;
 
 	// The device that PulseAudio's default sink (or source) is, or kAudioObjectUnknown when it is not known.
-	AudioObjectID defaultDeviceId(bool input);
+	AudioObjectID defaultDeviceId(bool input, bool* serverReachable = nullptr);
 	// The device with the UID, or kAudioObjectUnknown.
 	AudioObjectID deviceForUID(CFStringRef uid);
 	// Makes the device the default sink (or source) of PulseAudio.
@@ -95,7 +96,11 @@ private:
 	static PADeviceRegistry& registry();
 private:
 	pa_context* m_context = nullptr;
-	std::unique_ptr<PADispatchMainLoop> m_loop;
+	// Set, with m_context, once the connection has worked and never replaced: syncPA runs blocks on the loop from any
+	// thread, so a loop that is still being set up (or one that failed) must not be visible to them. loop() is for
+	// those threads.
+	std::shared_ptr<PADispatchMainLoop> m_loop;
+	std::shared_ptr<PADispatchMainLoop> loop() const { return std::atomic_load(&m_loop); }
 	const char* m_paRole;
 	std::mutex m_contextMutex;
 	std::atomic<uint32_t> m_measuredOutputLatency{0};

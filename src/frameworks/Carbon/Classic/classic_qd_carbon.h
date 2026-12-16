@@ -8,4 +8,8 @@
 
 const struct classic_qd_host *classic_qd_carbon_host(void);
 
+/* the traps PackBits and UnpackBits of an application with 24-bit addressing (trap-status.tsv fn24=) */
+void classic24_PackBits(void *srcp, void *dstp, int16_t count);
+void classic24_UnpackBits(void *srcp, void *dstp, int16_t count);
+
 #endif

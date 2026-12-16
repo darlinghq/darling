@@ -32,6 +32,7 @@ RUN apt-get update && apt-get install -y \
     linux-headers-generic \
     gcc-multilib \
     libcairo2-dev \
+    librsvg2-dev \
     libgl1-mesa-dev \
     libglu1-mesa-dev \
     libtiff5-dev \

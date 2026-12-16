@@ -8,6 +8,8 @@ if (NOT DEFINED DARLING_BUILD_MACHO)
 	set(DARLING_BUILD_MACHO ON)
 endif ()
 set(APPLE_TARGET_TRIPLET_PRIMARY x86_64-apple-darwin)
+# CMAKE_SOURCE_DIR is this directory, not the Darling tree, so the tests that read files of the tree cannot be registered
+set(DARLING_PPC_PYTHON3 "" CACHE FILEPATH "no python tests in the stand-in project" FORCE)
 include("${DARLING_SOURCE}/cmake/darling_ppc.cmake")
 
 # the targets that the units of the real build define

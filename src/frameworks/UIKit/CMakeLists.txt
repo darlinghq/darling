@@ -11,7 +11,6 @@ add_framework(UIKit
     CURRENT_VERSION
     VERSION A
     SOURCES
-        src/UICollectionViewCompositionalLayout.m
         src/UIGeometry.m
         src/UIGraphicsContext.m
         src/UIImage.m
@@ -23,7 +22,6 @@ add_framework(UIKit
         src/UIApplication.m
         src/UIScreen.m
         src/UIColor.m
-        src/UIFont.m
         src/UIView.m
         src/UIAlertController.m
         src/UIControl.m
@@ -43,3 +41,6 @@ add_framework(UIKit
 )
 target_include_directories(UIKit PRIVATE include src)
 target_compile_options(UIKit PRIVATE -fobjc-arc)
+
+# UIFont is implemented in AppKit and NSCollectionLayout* are re-exported by AppKit from CollectionViewCore.
+reexport(UIKit AppKit ${CMAKE_BINARY_DIR}/src/external/cocotron/AppKit/AppKit)

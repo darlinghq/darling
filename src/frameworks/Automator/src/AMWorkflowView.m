@@ -22,6 +22,9 @@
 
 @implementation AMWorkflowView
 
+@synthesize workflowController = _workflowController;
+@synthesize editable = _editable;
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

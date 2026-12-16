@@ -29,6 +29,8 @@ NLLanguage const NLLanguageUndetermined = @"und";
 // observation). Test: tests/src/naturallanguage_placeholder.m
 NLTagScheme const NLTagSchemeLexicalClass = @"LexicalClass";
 NLTagScheme const NLTagSchemeNameTypeOrLexicalClass = @"NameTypeOrLexicalClass";
+// NLTagSchemeLemma: public (NLTagScheme.h); the value is Darling's NSLinguisticTagSchemeLemma. Inference, not read from macOS.
+NLTagScheme const NLTagSchemeLemma = @"Lemma";
 
 // The documentation gives no string values; the tag values follow Darling's own NSLinguisticTag values
 // for the corresponding tags, and match what macOS 26.7.3 and 10.14.4 report (black-box observation).

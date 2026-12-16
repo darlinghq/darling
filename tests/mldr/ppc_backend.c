@@ -13,11 +13,13 @@
 // keeps the old code until the range is invalidated.
 #include <pthread.h>
 #include <signal.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
 #include <sys/mman.h>
+#include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include "emu/ppc/emu_ppc_backend.h"
@@ -172,6 +174,15 @@ static uint32_t run_rewritten(void)
 	return cpu.gpr[3];
 }
 
+static int warm_rewritten(uint32_t expected)
+{
+	// Dolphin's JIT interprets the first three entries after a block is invalidated.
+	int ok = 1;
+	for (int entry = 0; entry < 4; entry++)
+		ok &= run_rewritten() == expected;
+	return ok;
+}
+
 // a thread that never ran guest code, as mldr's reports of mappings can come from
 static void* invalidate_main(void* range)
 {
@@ -233,8 +244,93 @@ static void check_unknown_core(void)
 		"an unknown DARLING_PPC_CORE aborts and names the value");
 }
 
+// The page after the guest's 4 GiB: the JIT's fastmem relies on one inaccessible host page there, so that a guest
+// access that straddles the top of the guest faults instead of reaching host memory. The backend reserves it (PROT_NONE)
+// when the core is the JIT, and falls back to the cached core, saying so on stderr, when the page is taken.
+#define GUARD (1ull << 32)
+
+// 1 if the page is mapped at all (mincore: ENOMEM for an unmapped page, where a PROT_NONE one is 0), 2 if
+// /proc/self/maps lists it as ---p
+static int guard_state(void)
+{
+	unsigned char vec;
+	int state = mincore((void*) (uintptr_t) GUARD, 4096, &vec) == 0 ? 1 : 0;
+	FILE* maps = fopen("/proc/self/maps", "r");
+	char line[512];
+	while (maps != NULL && fgets(line, sizeof(line), maps) != NULL)
+	{
+		unsigned long start, end;
+		char prot[8];
+		if (sscanf(line, "%lx-%lx %7s", &start, &end, prot) == 3 && start <= GUARD && GUARD < end
+			&& strncmp(prot, "---p", 4) == 0)
+			state |= 2;
+	}
+	if (maps != NULL)
+		fclose(maps);
+	return state;
+}
+
+// A fresh process (the parent has not run guest code yet) runs a program that stops at once, optionally with the page
+// taken beforehand. Its exit status is guard_state() | 4 if the program ran; its stderr is returned in message.
+static int guard_child(int pre_map, char* message, size_t size)
+{
+	int fds[2];
+	message[0] = 0;
+	if (pipe(fds) != 0)
+		return -1;
+	pid_t pid = fork();
+	if (pid == 0)
+	{
+		dup2(fds[1], 2);
+		if (pre_map && mmap((void*) (uintptr_t) GUARD, 4096, PROT_READ | PROT_WRITE,
+			MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) != (void*) (uintptr_t) GUARD)
+			_exit(100);
+		uint32_t* code = mmap((void*) (uintptr_t) CODE, 4096, PROT_READ | PROT_WRITE,
+			MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+		if (code != (void*) (uintptr_t) CODE)
+			_exit(101);
+		const uint32_t stop[] = { LI(0, 252), SC1 };
+		struct emu_ppc_cpu cpu;
+		run(code, stop, 2, &cpu);
+		_exit(guard_state() | (calls == 1 ? 4 : 0));
+	}
+	close(fds[1]);
+	size_t used = 0;
+	ssize_t n;
+	while (used + 1 < size && (n = read(fds[0], message + used, size - 1 - used)) > 0)
+		used += n;
+	message[used] = 0;
+	close(fds[0]);
+	int status = 0;
+	waitpid(pid, &status, 0);
+	return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+static void check_guard_page(void)
+{
+	const char* core = getenv("DARLING_PPC_CORE");
+	// Unset means DEFAULT_CORE, the JIT on the x86_64 and arm64 hosts Darling targets (CoreType.h).
+	const int jit = core == NULL || strcmp(core, "jit") == 0;
+	char message[1024];
+	int status = guard_child(0, message, sizeof(message));
+	if (jit)
+	{
+		check(status == (3 | 4), "the JIT reserves the page after the guest's 4 GiB as PROT_NONE");
+		check(strstr(message, "guard page") == NULL, "a reserved guard page prints no fallback line");
+		status = guard_child(1, message, sizeof(message));
+		check(status == (1 | 4) && strstr(message, "guard page") != NULL && strstr(message, "0x100000000") != NULL,
+			"a taken guard page is reported on stderr and the run still succeeds");
+	}
+	else
+	{
+		check(status == 4, "a core that is not the JIT leaves the page after the guest's 4 GiB unmapped");
+		check(message[0] == 0, "a core that is not the JIT prints nothing about the guard page");
+	}
+}
+
 int main(void)
 {
+	check_guard_page();
 	check_unknown_core();
 	check(darling_ppc_abi_version() == EMU_PPC_BACKEND_ABI_VERSION, "the backend's ABI version");
 
@@ -342,7 +438,7 @@ int main(void)
 		return 1;
 	}
 	rewrite(rewritten, 1);
-	check(run_rewritten() == 1, "the code of a read-only page runs");
+	check(warm_rewritten(1), "the code of a read-only page runs");
 	rewrite(rewritten, 2);
 	if (translates)
 		check(run_rewritten() == 1, "translated code of a read-only page stays until it is invalidated");
@@ -350,7 +446,7 @@ int main(void)
 	check(run_rewritten() == 2, "the rewritten code runs after darling_ppc_invalidate");
 	rewrite(rewritten, 3);
 	invalidate_on_other_thread(REWRITTEN, 4096);
-	check(run_rewritten() == 3, "a thread that never ran guest code can invalidate for the others");
+	check(warm_rewritten(3), "a thread that never ran guest code can invalidate for the others");
 	rewrite(rewritten, 4);
 	invalidate_on_other_thread((uint64_t) 1 << 32 | REWRITTEN, 4096);
 	invalidate_on_other_thread(REWRITTEN, 0);
@@ -374,7 +470,7 @@ int main(void)
 	darling_ppc_protect(REWRITTEN, 4096, PROT_READ | PROT_WRITE | PROT_EXEC);
 	darling_ppc_invalidate(REWRITTEN, 4096);
 	put(rewritten, (const uint32_t[]) { LI(3, 5), LI(0, 252), SC1 }, 3);
-	check(run_rewritten() == 5, "remapped code at the same address runs");
+	check(warm_rewritten(5), "remapped code at the same address runs");
 	put(rewritten, (const uint32_t[]) { LI(3, 6), LI(0, 252), SC1 }, 3);
 	check(run_rewritten() == 6, "writable page runs verified without invalidation");
 

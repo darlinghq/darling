@@ -9,6 +9,8 @@
 #define LIBSYSTEM "/usr/lib/libSystem.B.dylib"
 #define FRAMEWORKS "/System/Library/Frameworks/"
 #define HITOOLBOX FRAMEWORKS "Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox"
+#define NAVIGATIONSERVICES \
+	FRAMEWORKS "Carbon.framework/Versions/A/Frameworks/NavigationServices.framework/Versions/A/NavigationServices"
 #define QD FRAMEWORKS "ApplicationServices.framework/Versions/A/Frameworks/QD.framework/Versions/A/QD"
 #define AE FRAMEWORKS "CoreServices.framework/Versions/A/Frameworks/AE.framework/Versions/A/AE"
 #define CARBONCORE FRAMEWORKS "CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/CarbonCore"
@@ -17,6 +19,7 @@
 #define COREFOUNDATION FRAMEWORKS "CoreFoundation.framework/Versions/A/CoreFoundation"
 #define NAVIGATIONSERVICES \
 	FRAMEWORKS "Carbon.framework/Versions/A/Frameworks/NavigationServices.framework/Versions/A/NavigationServices"
+#define COMMONPANELS FRAMEWORKS "Carbon.framework/Versions/A/Frameworks/CommonPanels.framework/Versions/A/CommonPanels"
 #define TVECT_BASE 0x30000000u
 #define BRIDGE_ENTRY 0x40001000u
 
@@ -32,14 +35,24 @@ static const struct { const char *path, *name; uint32_t address; } symbols[] = {
 	{ LIBSYSTEM, "qsort", 0x50000010u },          /* takes a procedure pointer, and has an adapter */
 	{ LIBSYSTEM, "pthread_create", 0x50000020u },  /* takes one, and has none */
 	{ CARBONCORE, "MPCreateTask", 0x50000030u },
+	{ CARBONCORE, "NewThread", 0x50000040u },
+	{ HITOOLBOX, "NewModalFilterUPP", 0x50000050u },
+	{ HITOOLBOX, "InitCursor", 0x50000060u },
+	{ NAVIGATIONSERVICES, "NavGetDefaultDialogOptions", 0x60000010u },
 };
 
 /* a host that has the images and symbols above and counts and records every call */
 struct fake {
 	const char *fail_path;  /* the one image that open_library refuses, or NULL */
-	int fail_tvect, bridge_refuses;
-	unsigned open_calls, lookup_calls, tvect_calls, bridge_calls;
+	const char *absent;     /* the one library that has_library refuses, or NULL */
+	unsigned has_calls;
+	int fail_tvect, bridge_refuses, m68k_unknown, m68k_oom, m68k_cb, m68k_hooked;
+	uint32_t m68k_cb_param;
+	unsigned open_calls, lookup_calls, tvect_calls, bridge_calls, m68k_stub_calls;
 	const char *open_path, *lookup_path, *lookup_name;
+	const char *m68k_lib, *m68k_sym;
+	uint32_t m68k_target;
+	const struct cfm_bridge_routine *m68k_routine;
 	const char *opened[16];  /* every open_library call, in order */
 	const struct cfm_bridge_routine *bridged;
 	uint8_t tvect[4][8];
@@ -54,6 +67,21 @@ static int fake_open(void *ctx, const char *path)
 	f->open_calls++;
 	f->open_path = path;
 	return f->fail_path == NULL || strcmp(path, f->fail_path) != 0;
+}
+
+static int fake_has_library(void *ctx, const char *name)
+{
+	struct fake *f = ctx;
+
+	f->has_calls++;
+	return f->absent == NULL || strcmp(name, f->absent) != 0;
+}
+
+/* the loader's reason for the last refusal, for the hosts that have one */
+static const char *fake_library_error(void *ctx)
+{
+	(void)ctx;
+	return "no matching architecture in the universal file";
 }
 
 static int fake_lookup(void *ctx, const char *path, const char *name, uint32_t *address)
@@ -162,9 +190,10 @@ static void test_table(void)
 {
 	static const char *const known[] = { "StdCLib", "MathLib", "CarbonLib", "InterfaceLib", "AppearanceLib",
 		"ControlsLib", "WindowsLib", "DragLib", "ContextualMenu", "UnicodeConverter", "TextCommon",
-		"UnicodeUtilitiesLib", "ThreadsLib", "IconServicesLib", "ATSUnicodeLib", "OTClientLib" };
-	static const char *const unknown[] = { "NavigationLib", "QuickTimeLib", "NameRegistryLib", "InputSprocketLib",
-		"DisplayLib", "ICAp;InternetConfigLib", "stdclib", "STDCLIB", "StdCLi", "StdCLibX", "StdCLib ", "" };
+		"UnicodeUtilitiesLib", "ThreadsLib", "IconServicesLib", "ATSUnicodeLib", "OTClientLib", "NavigationLib",
+		"QuickTimeLib", "Apple;Carbon;Networking", "Apple;Carbon;Multimedia" };
+	static const char *const unknown[] = { "NameRegistryLib", "InputSprocketLib",
+		"ICAp;InternetConfigLib", "stdclib", "STDCLIB", "StdCLi", "StdCLibX", "StdCLib ", "" };
 	struct rig g;
 	unsigned i;
 
@@ -192,11 +221,12 @@ static void test_find_library(void)
 
 	rig_init(&g);
 	CHECK("a library is found by opening every image of its group, in walk order", find_lib(&g, "CarbonLib", 0) == 1
-		&& g.f.open_calls == 10 && streq(g.f.opened[0], HITOOLBOX) && streq(g.f.opened[3], CARBONCORE)
+		&& g.f.open_calls == 11 && streq(g.f.opened[0], HITOOLBOX) && streq(g.f.opened[3], CARBONCORE)
 		&& streq(g.f.opened[6], OSSERVICES) && streq(g.f.opened[7], CARBONSOUND)
-		&& streq(g.f.opened[8], COREFOUNDATION) && streq(g.f.opened[9], NAVIGATIONSERVICES) && g.r.miss.reason == CFM_MISS_NONE);
+		&& streq(g.f.opened[8], COREFOUNDATION) && streq(g.f.opened[9], NAVIGATIONSERVICES)
+		&& streq(g.f.opened[10], COMMONPANELS) && g.r.miss.reason == CFM_MISS_NONE);
 	CHECK("two records of CarbonLib (strong, weak) are both found", find_lib(&g, "CarbonLib", 1) == 1
-		&& g.f.open_calls == 20 && g.r.miss.reason == CFM_MISS_NONE);
+		&& g.f.open_calls == 22 && g.r.miss.reason == CFM_MISS_NONE);
 
 	rig_init(&g); g.f.fail_path = LIBSYSTEM;
 	CHECK("a library whose image cannot be opened is not found", find_lib(&g, "StdCLib", 0) == 0 && g.f.open_calls == 1);
@@ -204,6 +234,14 @@ static void test_find_library(void)
 		&& streq(g.r.miss.library, "StdCLib") && streq(g.r.miss.image, LIBSYSTEM) && g.r.miss.symbol == NULL);
 	CHECK("the message names both", (cfm_miss_message(&g.r.miss, msg, sizeof msg), strcmp(msg,
 		"image \"" LIBSYSTEM "\" of library \"StdCLib\" could not be loaded") == 0));
+
+	rig_init(&g); g.f.fail_path = LIBSYSTEM; g.host.library_error = fake_library_error;
+	find_lib(&g, "StdCLib", 0);
+	CHECK("a host that knows why the image did not load has its reason in the message",
+		(cfm_miss_message(&g.r.miss, msg, sizeof msg), strcmp(msg, "image \"" LIBSYSTEM "\" of library \"StdCLib\" could not be "
+		"loaded: no matching architecture in the universal file") == 0));
+	find_sym(&g, "StdCLib", "nosuch", PEF_SYMBOL_TVECT, 0, &(uint32_t){ 0 });
+	CHECK("and a later miss of another kind does not keep it", g.r.miss.why == NULL);
 
 	rig_init(&g); g.f.fail_path = CARBONCORE;
 	CHECK("one image of several that fails makes the library a miss naming that image", find_lib(&g, "CarbonLib", 0) == 0
@@ -236,6 +274,24 @@ static void test_find_library(void)
 
 	rig_init(&g);
 	CHECK("a weak library that exists is found", find_lib(&g, "MathLib", 1) == 1 && g.r.miss.reason == CFM_MISS_NONE);
+
+	/* a host that says which libraries it has (cfm_host.h has_library): the classic image, which opens no image */
+	rig_init(&g); g.host.has_library = fake_has_library; g.f.absent = "MathLib";
+	CHECK("a library the host has nothing of is not found, and none of its images is opened", find_lib(&g, "MathLib", 0) == 0
+		&& g.f.has_calls == 1 && g.f.open_calls == 0);
+	CHECK("and is recorded as absent, by its name", g.r.miss.reason == CFM_MISS_ABSENT && streq(g.r.miss.library, "MathLib")
+		&& g.r.miss.symbol == NULL && g.r.miss.image == NULL && g.r.miss.why == NULL);
+	rig_init(&g); g.host.has_library = fake_has_library; g.f.absent = "MathLib";
+	CHECK("a weak one is not found and is not recorded", find_lib(&g, "MathLib", 1) == 0 && g.r.miss.reason == CFM_MISS_NONE);
+	rig_init(&g); g.host.has_library = fake_has_library; g.f.absent = "MathLib";
+	CHECK("a library the host has is found by its images as in any host", find_lib(&g, "StdCLib", 0) == 1 && g.f.has_calls == 1
+		&& g.f.open_calls == 1);
+	rig_init(&g); g.host.has_library = fake_has_library; g.f.absent = "MathLib"; g.f.fail_path = LIBSYSTEM;
+	CHECK("and an image of it that does not open is still the load failure", find_lib(&g, "StdCLib", 0) == 0
+		&& g.r.miss.reason == CFM_MISS_LOAD);
+	rig_init(&g); g.host.has_library = fake_has_library;
+	CHECK("a name with no group stays a library with no mapping: the host is not asked", find_lib(&g, "NameRegistryLib", 0) == 0
+		&& g.r.miss.reason == CFM_MISS_LIBRARY && g.f.has_calls == 0);
 }
 
 /* find_symbol asks the images of the group in order and takes the first that has the name */
@@ -265,7 +321,7 @@ static void test_walk(void)
 	CHECK("a symbol in no image is a miss", find_sym(&g, "CarbonLib", "nosuch", PEF_SYMBOL_TVECT, 0, &a) == 0
 		&& g.r.miss.reason == CFM_MISS_SYMBOL && streq(g.r.miss.library, "CarbonLib")
 		&& streq(g.r.miss.symbol, "nosuch"));
-	CHECK("after every image was asked", g.f.lookup_calls == 10 && streq(g.f.lookup_path, NAVIGATIONSERVICES)
+	CHECK("after every image was asked", g.f.lookup_calls == 11 && streq(g.f.lookup_path, COMMONPANELS)
 		&& g.f.tvect_calls == 0);
 	rig_init(&g);
 	CHECK("a weak symbol in no image is 0, unrecorded", find_sym(&g, "CarbonLib", "nosuch", PEF_SYMBOL_TVECT, 1, &a) == 0
@@ -366,7 +422,7 @@ static void test_bridge(void)
 	rig_init(&g); a = 0xFFFFFFFFu;
 	CHECK("and one that no image has is a miss", find_sym(&g, "InterfaceLib", "NewPtr", PEF_SYMBOL_TVECT, 0, &a)
 		== 0 && g.r.miss.reason == CFM_MISS_SYMBOL && streq(g.r.miss.library, "InterfaceLib")
-		&& streq(g.r.miss.symbol, "NewPtr") && g.f.lookup_calls == 10);
+		&& streq(g.r.miss.symbol, "NewPtr") && g.f.lookup_calls == 11);
 
 	rig_init(&g); a = 0xFFFFFFFFu;
 	CHECK("SetPortWindowPort in CarbonLib is bridged, ahead of the images", find_sym(&g, "CarbonLib", "SetPortWindowPort",
@@ -374,7 +430,7 @@ static void test_bridge(void)
 		&& g.f.bridged == cfm_bridge_find("CarbonLib", "SetPortWindowPort") && g.f.bridged != NULL);
 	rig_init(&g); a = 0xFFFFFFFFu;
 	CHECK("but not in InterfaceLib, which has no such call: the images answer", find_sym(&g, "InterfaceLib",
-		"SetPortWindowPort", PEF_SYMBOL_TVECT, 0, &a) == 0 && g.f.bridge_calls == 0 && g.f.lookup_calls == 10);
+		"SetPortWindowPort", PEF_SYMBOL_TVECT, 0, &a) == 0 && g.f.bridge_calls == 0 && g.f.lookup_calls == 11);
 
 	rig_init(&g); a = 0xFFFFFFFFu;
 	CHECK("the same name in another library is not bridged", find_sym(&g, "StdCLib", "InitGraf", PEF_SYMBOL_TVECT, 0, &a)
@@ -491,10 +547,173 @@ static void test_messages(void)
 	CHECK("an adapter that the host cannot place is named with its parameter", (cfm_miss_message(&m, buf, sizeof buf), strcmp(buf,
 		"parameter 3 of \"qsort\" in \"StdCLib\" is a procedure pointer, and the host cannot place the adapter that converts it")
 		== 0));
+	m.reason = CFM_MISS_MARSHAL; m.symbol = "write"; m.library = "StdCLib";
+	CHECK("a missing CFM-68K marshaller is named with its library and symbol", (cfm_miss_message(&m, buf, sizeof buf), strcmp(buf,
+		"no CFM-68K marshaller for symbol \"write\" in \"StdCLib\"") == 0));
+	m.reason = CFM_MISS_ENGINE;
+	CHECK("an engine that serves a hook is named with the import", (cfm_miss_message(&m, buf, sizeof buf), strcmp(buf,
+		"the 68k engine serves its native stubs through a hook, so \"write\" in \"StdCLib\" cannot be bound to one") == 0));
 	m.reason = CFM_MISS_NONE;
 	CHECK("no miss is an empty message", cfm_miss_message(&m, buf, sizeof buf) == 0 && buf[0] == 0);
 	m.reason = CFM_MISS_LIBRARY;
 	CHECK("a short buffer is cut, not overrun", (cfm_miss_message(&m, buf, 6), strlen(buf) == 5));
+}
+
+static enum cfm_m68k_stub_status fake_m68k_stub(void *ctx, const char *library, const char *symbol,
+	uint32_t target, const struct cfm_bridge_routine *routine, uint32_t *stub_out)
+{
+	struct fake *f = ctx;
+
+	f->m68k_stub_calls++;
+	f->m68k_lib = library;
+	f->m68k_sym = symbol;
+	f->m68k_target = target;
+	f->m68k_routine = routine;
+	if (f->m68k_oom)
+		return CFM_M68K_STUB_MEMORY;
+	if (f->m68k_cb) {
+		*stub_out = f->m68k_cb_param;
+		return CFM_M68K_STUB_CALLBACK;
+	}
+	if (f->m68k_hooked)
+		return CFM_M68K_STUB_HOOKED;
+	if (f->m68k_unknown)
+		return CFM_M68K_STUB_UNKNOWN;
+	*stub_out = 0x50001000u;
+	return CFM_M68K_STUB_OK;
+}
+
+static void test_m68k(void)
+{
+	struct rig g;
+	uint32_t a = 0xFFFFFFFFu;
+
+	rig_init(&g);
+	g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K;
+	g.host.m68k_stub = fake_m68k_stub;
+	CHECK("CFM-68K: NavigationLib resolves through NavigationServices", find_sym(&g, "NavigationLib",
+		"NavGetDefaultDialogOptions", PEF_SYMBOL_TVECT, 0, &a) == 1 && g.f.m68k_stub_calls == 1
+		&& g.f.m68k_target == 0x60000010u && g.f.m68k_routine == NULL && a == TVECT_BASE
+		&& be32(g.f.tvect[0]) == 0x50001000u && be32(g.f.tvect[0] + 4) == 0);
+
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub; a = 0;
+	CHECK("CFM-68K: code symbol gets stub address directly", find_sym(&g, "NavigationLib",
+		"NavGetDefaultDialogOptions", PEF_SYMBOL_CODE, 0, &a) == 1 && g.f.tvect_calls == 0 && a == 0x50001000u);
+
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub; a = 0;
+	CHECK("CFM-68K: bridged routine routes through m68k_stub without PPC gate", find_sym(&g, "InterfaceLib",
+		"InitGraf", PEF_SYMBOL_TVECT, 0, &a) == 1 && g.f.bridge_calls == 0 && g.f.m68k_stub_calls == 1
+		&& g.f.m68k_routine == cfm_bridge_find("InterfaceLib", "InitGraf") && g.f.m68k_target == 0
+		&& be32(g.f.tvect[0]) == 0x50001000u);
+
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub; g.host.bridge = NULL;
+	CHECK("CFM-68K: bridged InitGraf succeeds even when host->bridge is NULL", find_sym(&g, "InterfaceLib", "InitGraf",
+		PEF_SYMBOL_TVECT, 0, &a) == 1 && g.f.m68k_stub_calls == 1 && be32(g.f.tvect[0]) == 0x50001000u);
+
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub;
+	CHECK("CFM-68K: bridged routine imported as data is a class miss", find_sym(&g, "InterfaceLib",
+		"InitGraf", PEF_SYMBOL_DATA, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_CLASS && g.f.m68k_stub_calls == 0);
+
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub;
+	CHECK("CFM-68K: data symbol resolves to raw address without stub", find_sym(&g, "StdCLib",
+		"puts", PEF_SYMBOL_DATA, 0, &a) == 1 && a == 0x0A0B0C0Du && g.f.m68k_stub_calls == 0);
+
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub;
+	CHECK("CFM-68K: StdCLib PPC setjmp runtime is not installed", find_sym(&g, "StdCLib",
+		"longjmp", PEF_SYMBOL_TVECT, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_SYMBOL && g.f.m68k_stub_calls == 0);
+
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub; g.f.m68k_unknown = 1;
+	CHECK("CFM-68K: missing marshaller is recorded", find_sym(&g, "StdCLib", "write", PEF_SYMBOL_TVECT, 0, &a) == 0
+		&& g.r.miss.reason == CFM_MISS_MARSHAL && streq(g.r.miss.library, "StdCLib") && streq(g.r.miss.symbol, "write"));
+
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub; g.f.m68k_hooked = 1;
+	CHECK("CFM-68K: an engine with a serve hook is recorded as such, not as a missing marshaller", find_sym(&g, "StdCLib",
+		"write", PEF_SYMBOL_TVECT, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_ENGINE && streq(g.r.miss.symbol, "write"));
+
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub; g.f.m68k_unknown = 1;
+	CHECK("CFM-68K: weak import with missing marshaller records nothing", find_sym(&g, "StdCLib",
+		"write", PEF_SYMBOL_TVECT, 1, &a) == 0 && g.r.miss.reason == CFM_MISS_NONE);
+
+	rig_init(&g); g.host.runs_m68k = 1; g.host.m68k_stub = fake_m68k_stub;
+	CHECK("a PowerPC fragment on a host that runs 68k code does not go through m68k_stub", find_sym(&g, "NavigationLib",
+		"NavGetDefaultDialogOptions", PEF_SYMBOL_TVECT, 0, &a) == 1 && g.f.m68k_stub_calls == 0);
+
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub; g.f.m68k_oom = 1;
+	CHECK("CFM-68K: stub OOM is fatal even when weak", find_sym(&g, "StdCLib", "write", PEF_SYMBOL_TVECT, 1, &a) == 0
+		&& g.r.miss.reason == CFM_MISS_MEMORY);
+
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub;
+	CHECK("CFM-68K: adapted PPC callback symbol is refused until C6", find_sym(&g, "StdCLib",
+		"qsort", PEF_SYMBOL_TVECT, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_CALLBACK && g.r.miss.param == 3);
+
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub;
+	CHECK("CFM-68K: unsupported class fails before stub allocation", find_sym(&g, "StdCLib",
+		"write", 3, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_CLASS && g.f.m68k_stub_calls == 0);
+
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub;
+	CHECK("CFM-68K: bridged routine as class 0 resolves directly to stub", find_sym(&g, "InterfaceLib",
+		"InitCursor", PEF_SYMBOL_CODE, 0, &a) == 1 && a == 0x50001000u && g.f.m68k_stub_calls == 1);
+
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub;
+	CHECK("CFM-68K: CarbonLib MPCreateTask callback refused", find_sym(&g, "CarbonLib", "MPCreateTask",
+		PEF_SYMBOL_TVECT, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_CALLBACK && g.f.m68k_stub_calls == 0);
+
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub;
+	CHECK("CFM-68K: ThreadsLib NewThread adapter callback refused", find_sym(&g, "ThreadsLib", "NewThread",
+		PEF_SYMBOL_TVECT, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_CALLBACK && g.r.miss.param == 1
+		&& g.f.m68k_stub_calls == 0);
+
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub;
+	CHECK("CFM-68K: NewRoutineDescriptor refused with CFM_MISS_CALLBACK", find_sym(&g, "InterfaceLib",
+		"NewRoutineDescriptor", PEF_SYMBOL_TVECT, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_CALLBACK
+		&& g.f.m68k_stub_calls == 0);
+
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub;
+	CHECK("CFM-68K: DisposeRoutineDescriptor refused with CFM_MISS_CALLBACK", find_sym(&g, "InterfaceLib",
+		"DisposeRoutineDescriptor", PEF_SYMBOL_TVECT, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_CALLBACK);
+
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub;
+	CHECK("CFM-68K: CallUniversalProc refused with CFM_MISS_CALLBACK", find_sym(&g, "InterfaceLib",
+		"CallUniversalProc", PEF_SYMBOL_TVECT, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_CALLBACK);
+
+	{
+		static const char *const mm[] = { "NewRoutineDescriptor", "DisposeRoutineDescriptor", "CallUniversalProc" };
+		unsigned i, ok = 1;
+
+		for (i = 0; i < 3; i++) {
+			rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub; g.host.m68k_mixedmode = 1;
+			ok = ok && find_sym(&g, "InterfaceLib", mm[i], PEF_SYMBOL_TVECT, 0, &a) == 1 && g.f.m68k_stub_calls == 1
+				&& g.f.m68k_routine == cfm_bridge_find("InterfaceLib", mm[i]) && be32(g.f.tvect[0]) == 0x50001000u;
+		}
+		CHECK("CFM-68K: with m68k_mixedmode the three Mixed Mode routines go to m68k_stub instead of being refused", ok);
+	}
+
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub; g.host.m68k_mixedmode = 1;
+	CHECK("CFM-68K: m68k_mixedmode does not let a UPP constructor through", find_sym(&g, "InterfaceLib", "NewModalFilterUPP", PEF_SYMBOL_TVECT, 0, &a) == 0
+		&& g.r.miss.reason == CFM_MISS_CALLBACK && g.f.m68k_stub_calls == 0);
+
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub;
+	CHECK("CFM-68K: NewModalFilterUPP refused with CFM_MISS_CALLBACK", find_sym(&g, "InterfaceLib",
+		"NewModalFilterUPP", PEF_SYMBOL_TVECT, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_CALLBACK
+		&& g.f.m68k_stub_calls == 0);
+
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub;
+	g.f.m68k_cb = 1; g.f.m68k_cb_param = 2;
+	CHECK("CFM-68K: CFM_M68K_STUB_CALLBACK maps to CFM_MISS_CALLBACK with param",
+		find_sym(&g, "NavigationLib", "NavGetDefaultDialogOptions", PEF_SYMBOL_TVECT, 0, &a) == 0
+		&& g.r.miss.reason == CFM_MISS_CALLBACK && g.r.miss.param == 2);
+
+	rig_init(&g); g.host.runs_m68k = 0; g.host.m68k_stub = fake_m68k_stub;
+	g.r.arch = PEF_ARCH_M68K;
+	CHECK("CFM-68K: per-fragment arch=PEF_ARCH_M68K routes via m68k_stub even when runs_m68k==0",
+		find_sym(&g, "NavigationLib", "NavGetDefaultDialogOptions", PEF_SYMBOL_TVECT, 0, &a) == 1
+		&& g.f.m68k_stub_calls == 1 && be32(g.f.tvect[0]) == 0x50001000u);
+
+	rig_init(&g); g.host.runs_m68k = 0; g.host.m68k_stub = fake_m68k_stub;
+	g.r.arch = PEF_ARCH_PPC;
+	CHECK("Dual-arch: arch=PEF_ARCH_PPC still uses PPC tvectors",
+		find_sym(&g, "NavigationLib", "NavGetDefaultDialogOptions", PEF_SYMBOL_TVECT, 0, &a) == 1
+		&& g.f.m68k_stub_calls == 0 && be32(g.f.tvect[0]) == 0x60000010u);
 }
 
 int main(void)
@@ -507,6 +726,7 @@ int main(void)
 	test_bridge();
 	test_adapters();
 	test_messages();
+	test_m68k();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;
 }

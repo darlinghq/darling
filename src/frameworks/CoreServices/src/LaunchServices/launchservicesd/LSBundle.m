@@ -24,8 +24,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #import <fmdb/FMDatabase.h>
 #include <zlib.h>
 #include <LaunchServices/UTType.h>
+#include "../LSDProtocol.h"
 
-#define DATABASE_VERSION 3
+#define DATABASE_VERSION 4
 
 static FMDatabase* g_database;
 // Every registration write must participate in the caller's transaction.
@@ -542,10 +543,42 @@ static FSEventStreamRef g_eventStream;
 	// File-level events: the callback looks for bundles' Info.plist files. Without the flag a stream reports
 	// only the directories that changed, with no item flags.
 	g_eventStream = FSEventStreamCreate(NULL, fsEventCallback, NULL, (CFArrayRef) MONITORED_DIRECTORIES,
-		kFSEventStreamEventIdSinceNow, 1, kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagFileEvents);
+		kFSEventStreamEventIdSinceNow, 1, kFSEventStreamCreateFlagUseCFTypes |
+			kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagWatchRoot);
 
+	if (g_eventStream == NULL)
+		return;
 	FSEventStreamSetDispatchQueue(g_eventStream, g_serverQueue);
 	FSEventStreamStart(g_eventStream);
+}
+
++(NSArray*)desktopApplicationRegistrations
+{
+	FMResultSet* rs = [g_database executeQuery:
+		@"SELECT DISTINCT path, bundle_id FROM bundle WHERE package_type = 'APPL' "
+		 "AND path LIKE '%.app' ORDER BY path, bundle_id LIMIT ?",
+		@(LSD_DESKTOP_MAX_APPS + 1)];
+	if (!rs)
+		return nil;
+
+	NSMutableArray* records = [NSMutableArray array];
+	NSError* error = nil;
+	NSUInteger bytes = 0;
+	while ([rs nextWithError:&error]) {
+		NSString* path = [rs stringForColumnIndex:0];
+		NSString* identifier = [rs stringForColumnIndex:1];
+		if (!path || !identifier)
+			continue;
+		bytes += [path lengthOfBytesUsingEncoding:NSUTF8StringEncoding]
+			+ [identifier lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+		if ([records count] == LSD_DESKTOP_MAX_APPS || bytes > LSD_DESKTOP_MAX_BYTES) {
+			[rs close];
+			return nil;
+		}
+		[records addObject:@{ @LSD_KEY_PATH: path, @LSD_KEY_BUNDLE_ID: identifier }];
+	}
+	[rs close];
+	return error ? nil : records;
 }
 
 +(void)deleteBundleAtPath:(NSString*) path
@@ -633,26 +666,53 @@ static void upgradeDBSchemaTo3(void)
 	}
 }
 
+// A sequence identifies a committed revision. Deleting a bundle or changing
+// its checksum retires the old sequence, and AUTOINCREMENT prevents reuse.
+static void upgradeDBSchemaTo4(void)
+{
+	unsigned char bytes[16];
+	[[NSUUID UUID] getUUIDBytes:bytes];
+	NSData* uuid = [NSData dataWithBytes:bytes length:sizeof(bytes)];
+	if (![g_database beginTransaction] ||
+	    ![g_database executeUpdate:@"CREATE TABLE IF NOT EXISTS bundle_identifier ("
+	                               "sequence INTEGER PRIMARY KEY AUTOINCREMENT,"
+	                               "bundle INTEGER NOT NULL UNIQUE REFERENCES bundle(id) ON DELETE CASCADE)"] ||
+	    ![g_database executeUpdate:@"INSERT OR IGNORE INTO bundle_identifier(bundle) SELECT id FROM bundle ORDER BY id"] ||
+	    ![g_database executeUpdate:@"CREATE TRIGGER IF NOT EXISTS bundle_identifier_insert AFTER INSERT ON bundle "
+	                               "BEGIN INSERT INTO bundle_identifier(bundle) VALUES (NEW.id); END"] ||
+	    ![g_database executeUpdate:@"CREATE TRIGGER IF NOT EXISTS bundle_identifier_update AFTER UPDATE OF checksum ON bundle "
+	                               "WHEN OLD.checksum <> NEW.checksum BEGIN "
+	                               "DELETE FROM bundle_identifier WHERE bundle = OLD.id; "
+	                               "INSERT INTO bundle_identifier(bundle) VALUES (NEW.id); END"] ||
+	    ![g_database executeUpdate:@"CREATE TRIGGER IF NOT EXISTS bundle_identifier_delete AFTER DELETE ON bundle "
+	                               "BEGIN DELETE FROM bundle_identifier WHERE bundle = OLD.id; END"] ||
+	    ![g_database executeUpdate:@"INSERT OR IGNORE INTO globals(key, value) VALUES ('knowledge_uuid', ?)", uuid] ||
+	    ![g_database executeUpdate:@"UPDATE globals SET value = '4' WHERE key = 'version'"] ||
+	    ![g_database commit]) {
+		NSLog(@"launchservicesd: cannot migrate persistent identifiers: %@", [g_database lastErrorMessage]);
+		[g_database rollback];
+		exit(1);
+	}
+}
+
 static void setupDBSchema(void)
 {
 	FMResultSet* rs = [g_database executeQuery:@"select value from `globals` where key = ?", @"version"];
-	if (![rs next])
-	{
-		createDBSchema();
-	}
-	else
-	{
-		int version = [rs intForColumn: @"value"];
+	int version;
+	if (![rs next]) {
 		[rs close];
-		if (version < 2)
-			upgradeDBSchemaTo2();
-		if (version < 3)
-			upgradeDBSchemaTo3();
-		else if (version != DATABASE_VERSION)
-		{
-			// TODO: This is where we'll do DB schema updates or possibly just delete everything and index from scratch
-		}
+		createDBSchema();
+		version = 3; // bundled schema, then apply the same persistent identifier migration
+	} else {
+		version = [rs intForColumn: @"value"];
+		[rs close];
 	}
+	if (version < 2)
+		upgradeDBSchemaTo2();
+	if (version < 3)
+		upgradeDBSchemaTo3();
+	if (version < DATABASE_VERSION)
+		upgradeDBSchemaTo4();
 }
 
 static void fsEventCallback(ConstFSEventStreamRef streamRef, void *clientCallBackInfo, size_t numEvents,
@@ -660,10 +720,19 @@ static void fsEventCallback(ConstFSEventStreamRef streamRef, void *clientCallBac
 {
 	NSArray<NSString*>* changes = (NSArray*) eventPaths;
 	int index = 0;
+	BOOL rescan = NO;
 	for (NSString* change in changes)
 	{
 		@autoreleasepool
 		{
+			FSEventStreamEventFlags flags = eventFlags[index];
+			if ((flags & (kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagRootChanged)) ||
+				((flags & kFSEventStreamEventFlagItemIsDir) &&
+				 (flags & (kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemRenamed |
+					kFSEventStreamEventFlagItemRemoved)) &&
+				 [MONITORED_DIRECTORIES containsObject:[change stringByDeletingLastPathComponent]]))
+				rescan = YES;
+
 			if (eventFlags[index] & kFSEventStreamEventFlagItemIsFile)
 			{
 				if ([[change lastPathComponent] caseInsensitiveCompare: @"Info.plist"] == NSOrderedSame)
@@ -683,10 +752,10 @@ static void fsEventCallback(ConstFSEventStreamRef streamRef, void *clientCallBac
 						[LSBundle deleteBundleAtPath:bundlePath];
 					}
 				}
-
-				// TODO: If somebody renames the bundle's directory, we still need to pick it up
 			}
 		}
 		index++;
 	}
+	if (rescan)
+		[LSBundle scanForBundles];
 }

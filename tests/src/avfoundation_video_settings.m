@@ -94,6 +94,7 @@ int main(void)
 		// Exact string values observed on macOS 26.1 (Build 25B78).
 		CHECK_VAL(AVAssetExportPresetPassthrough, @"AVAssetExportPresetPassthrough");
 		CHECK_VAL(AVVideoAllowFrameReorderingKey, @"AllowFrameReordering");
+		CHECK_VAL(AVVideoExpectedSourceFrameRateKey, @"ExpectedFrameRate");
 		CHECK_VAL(AVVideoCleanApertureKey, @"AVVideoCleanApertureKey");
 		CHECK_VAL(AVVideoCleanApertureWidthKey, @"AVVideoCleanApertureWidthKey");
 		CHECK_VAL(AVVideoCleanApertureHeightKey, @"AVVideoCleanApertureHeightKey");

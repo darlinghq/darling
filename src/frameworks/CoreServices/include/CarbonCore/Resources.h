@@ -89,6 +89,10 @@ void Get1IndType(ResType* type, ResourceIndex index);
 
 void SetResLoad(Boolean load);
 Boolean LMGetResLoad(void);
+void LMSetResLoad(Boolean value);
+// The reference number of the System file's resource map: kSystemResFile, the number that stands for the System file
+SInt16 LMGetSysMap(void);
+SInt16 LMGetResErr(void);
 void LMSetResErr(SInt16 value);
 
 ResourceCount CountResources(ResType type);
@@ -122,6 +126,8 @@ ResFileRefNum FSpOpenResFile(const FSSpec* spec, SInt8 permission);
 ResFileRefNum HOpenResFile(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileName, SInt8 permission);
 void FSpCreateResFile(const FSSpec* spec, OSType creator, OSType fileType, ScriptCode scriptTag);
 void HCreateResFile(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileName);
+void CreateResFile(ConstStr255Param fileName);
+ResFileRefNum OpenResFile(ConstStr255Param fileName);
 #endif
 long GetMaxResourceSize(Handle res);
 

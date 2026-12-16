@@ -26,6 +26,8 @@ static void test_posted_events(void)
 	CHECK(!WaitNextEvent(everyEvent, &record, 0, NULL));
 	CHECK(record.what == nullEvent);
 	CHECK(record.when != 0 && record.when != 0xFFFFFFFF);
+	CHECK(record.where.h >= 0 && record.where.v >= 0 && record.where.h < CGDisplayPixelsWide(CGMainDisplayID())
+		&& record.where.v < CGDisplayPixelsHigh(CGMainDisplayID()));
 	CHECK(!GetNextEvent(everyEvent, &record) && record.what == nullEvent);
 	CHECK(!EventAvail(everyEvent, &record) && record.what == nullEvent);
 
@@ -100,6 +102,11 @@ static void test_mouse(void)
 	GetGlobalMouse(&global);
 	GetMouse(&local);
 	CHECK(abs(local.h - global.h) < 40 && abs(local.v - global.v) < 40);
+	// The position is a point of the desktop, also where the window system has no pointer position to report (a Wayland client
+	// is told only where the pointer is over its own surfaces): programs index their own tables with it
+	CGRect desk = CGDisplayBounds(CGMainDisplayID());
+	CHECK(global.h >= desk.origin.x && global.h < desk.origin.x + desk.size.width);
+	CHECK(global.v >= desk.origin.y && global.v < desk.origin.y + desk.size.height);
 	CHECK(!StillDown() || Button());
 	// The state of the buttons: nothing is pressed
 	CHECK(!Button());

@@ -18,7 +18,7 @@
 //    CVMetalTextureCacheCreateTextureFromImage with the same reason, once;
 //  - none of this changes what the calls return (the refused export still
 //    gives a texture, a copy of the surface; the refused request still gives
-//    kCVReturnError and leaves the output untouched).
+//    kCVReturnError and sets the output to NULL, as macOS 26.1 does).
 // Where the host cannot export any surface, the first check becomes: the
 // failure is reported once for all surfaces. Prints SKIP for the parts that need a Metal device or a
 // failure the host does not have (a larger udmabuf limit, a 4 KiB page size).
@@ -222,14 +222,14 @@ int main(void)
 
 		if (cache) {
 			// A request Metal refuses (one byte per pixel from a four-byte format):
-			// kCVReturnError, the output untouched, and the reason in the output.
+			// kCVReturnError, the output NULL, and the reason in the output.
 			markOutput();
 			CVReturn results[3];
 			CVMetalTextureRef marker = (CVMetalTextureRef)(uintptr_t)1;
 			for (int i = 0; i < 3; i++) {
 				CVMetalTextureRef texture = marker;
 				results[i] = makeTexture(cache, normal, MTLPixelFormatR8Unorm, &texture);
-				CHECK(texture == marker || results[i] == kCVReturnSuccess);
+				CHECK(results[i] == kCVReturnSuccess ? texture != NULL && texture != marker : texture == NULL);
 			}
 			char *text = newOutput();
 			if (results[0] == kCVReturnError) {

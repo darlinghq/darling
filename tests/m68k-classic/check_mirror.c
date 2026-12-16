@@ -13,6 +13,11 @@
 
 static struct classic_mirror mir;
 
+/* The windows in the application's storage (classic_windows.h): what the Window Manager is told of an application's write into one */
+static unsigned window_writes;
+static void note_kind(void *window, int16_t kind) { (void)window; (void)kind; window_writes++; }
+static void note_ref_con(void *window, int32_t ref_con) { (void)window; (void)ref_con; window_writes++; }
+
 /* A 68k callback Carbon runs inside a call, which stores the globals directly. */
 static void callback_stores(void)
 {
@@ -28,6 +33,11 @@ static void mirror_fixture(void)
 	fixture();
 	classic_mirror_init(&mir, &mock_carbon, &lm, &mem);
 }
+
+/* How often the classic screen's hooks run */
+static unsigned screen_before_calls, screen_after_calls;
+static void count_screen_before(void) { screen_before_calls++; }
+static void count_screen_after(void) { screen_after_calls++; }
 
 static uint16_t lm16(uint32_t a) { return classic_get16(lowmem(a)); }
 static uint32_t lm32(uint32_t a) { return classic_get32(lowmem(a)); }
@@ -107,6 +117,24 @@ int main(void)
 	classic_put16(lowmem(LM_MEMERR), 0);
 	reg_call(0xA975, 0, 0);  /* clr.w MemErr; _TickCount; tst.w MemErr */
 	CHECK("clr.w MemErr survives a call that does not touch it", lm16(LM_MEMERR) == 0 && carbon_state.mem_err == 0);
+
+	/* The classic screen is compared with the program's writes before a call and copied after it, a pass over the whole screen each
+	   time (the screen hooks). A call that does not draw and does not touch pixels (screen=none in trap-status.tsv: the Palette
+	   Manager's entry calls) leaves it alone; a start-up fade makes tens of thousands of such calls. Others still synchronise it. */
+	mirror_fixture();
+	mir.screen_before = count_screen_before;
+	mir.screen_after = count_screen_after;
+	screen_before_calls = screen_after_calls = 0;
+	reg_call(0xA975, 0, 0);  /* TickCount: the polling call through which a direct write is shown */
+	CHECK("a call that may read pixels synchronises the screen before and after", screen_before_calls == 1 && screen_after_calls == 1);
+	reg_call(0xAA3D, 0, 0);  /* ProtectEntry */
+	reg_call(0xAA3E, 0, 0);  /* ReserveEntry */
+	reg_call(0xAA9B, 0, 0);  /* GetEntryColor */
+	reg_call(0xAA9C, 0, 0);  /* SetEntryColor */
+	reg_call(0xAA40, 0, 0);  /* QDError */
+	CHECK("the Palette Manager's entry calls do not synchronise the screen", screen_before_calls == 1 && screen_after_calls == 1);
+	reg_call(0xA975, 0, 0);
+	CHECK("a call after them synchronises it again", screen_before_calls == 2 && screen_after_calls == 2);
 
 	/* REV-A: the 68k clears MemErr, then the same error recurs */
 	mirror_fixture();
@@ -208,6 +236,27 @@ int main(void)
 	carbon_state.res_load = 1;  /* Carbon turned loading on by itself: not visible */
 	reg_call(0xA975, 0, 0);
 	CHECK("no getter: ResLoad stays what the 68k wrote", *lowmem(LM_RESLOAD) == 0 && carbon_state.set_load_calls == 1);
+
+	/* a window record the application wrote into is applied to Darling's window before the next trap, and the record follows it after */
+	mirror_fixture();
+	{
+		static const struct classic_alias_ops ops = { note_kind, note_ref_con };
+		static uint8_t window[160], storage[160];
+
+		classic_alias_set_ops(&ops);
+		classic_alias_add(storage, window);
+		reg_call(0xA122, 100, 0);
+		CHECK("a trap with an untouched storage applies nothing", window_writes == 0);
+		classic_put32(storage + 152, 0x01020304u);
+		window[20] = 0x77;
+		reg_call(0xA122, 100, 0);
+		CHECK("a trap applies the refCon the application wrote, once", window_writes == 1);
+		CHECK("the storage follows the window after the trap", storage[20] == 0x77);
+		reg_call(0xA122, 100, 0);
+		CHECK("the next trap applies nothing more", window_writes == 1);
+		classic_alias_remove(window);
+		classic_alias_set_ops(NULL);
+	}
 
 	classic_mem_free(&mem);
 	printf("%d checks, %d failures\n", checks, failures);

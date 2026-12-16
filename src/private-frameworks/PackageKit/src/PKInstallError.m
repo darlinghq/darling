@@ -20,6 +20,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #import <PackageKit/PackageKit.h>
 #import <darling-stub-forwarding.h>
 
+NSErrorDomain const PKInstallErrorDomain = @"PKInstallErrorDomain";
+
 @implementation PKInstallError
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {

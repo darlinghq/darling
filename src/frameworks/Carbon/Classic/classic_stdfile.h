@@ -14,9 +14,9 @@
      file (Navigation Services' object filter, which the panel's delegate runs), after the type list: numTypes -1 offers every
      type, numTypes of 0 or more offers the files of the first numTypes types (the files that Navigation Services' type list
      matches).
-   - The dialog hook is called with the documented first call (item -1) before the dialog and last call (item -2) after it; the
-     dialog is not a Dialog Manager dialog (there is none), so the hook's dialog pointer is NIL and the hook's result is not
-     acted on (GUESS SF1, GUESS.tsv).
+   - A call that gives a dialog hook, a modal filter or a dialog ID gets a Dialog Manager dialog (the built-in one, or the program's DLOG),
+     run with ModalDialog: the hook is called with the dialog and each item hit, and the item it returns is acted on (GUESS SF1). A call
+     with none of them keeps Navigation Services' panel, which needs no Dialog Manager items.
    The functions take native procedure pointers: the thunks of classic_callback.h (68K routines) and, for a PowerPC program,
    the reverse thunks of its procedure pointers. A user who cancels, or a dialog that cannot be shown, gives good = FALSE
    with the rest of the record zero. */
@@ -34,14 +34,14 @@ void classic_sf_SFGetFile(uint32_t where, void *prompt, void *filter, int16_t nu
 /* SFPutFile(where, prompt, origName, dlgHook, *reply) */
 void classic_sf_SFPutFile(uint32_t where, void *prompt, void *name, void *hook, void *reply);
 /* SFPGetFile(where, prompt, fileFilter, numTypes, typeList, dlgHook, *reply, dialogID, filterProc): the dialog ID and the
-   modal filter procedure are for the Dialog Manager's dialog, which there is not (GUESS SF2) */
+   modal filter procedure make it a Dialog Manager dialog (GUESS SF2) */
 void classic_sf_SFPGetFile(uint32_t where, void *prompt, void *filter, int16_t num_types, void *type_list, void *hook, void *reply,
 	int16_t dialog_id, void *modal_filter);
 /* SFPPutFile(where, prompt, origName, dlgHook, *reply, dialogID, filterProc) */
 void classic_sf_SFPPutFile(uint32_t where, void *prompt, void *name, void *hook, void *reply, int16_t dialog_id, void *modal_filter);
 /* CustomGetFile(fileFilter, numTypes, typeList, *reply, dlgID, where, dlgHook, filterProc, activeList, activateProc, yourDataPtr):
    the filter and the hook take yourDataPtr as their last argument. The custom dialog, its modal filter and its activate procedure
-   are for a Dialog Manager dialog (GUESS SF2) */
+   make it a Dialog Manager dialog (GUESS SF2) */
 void classic_sf_CustomGetFile(void *filter, int16_t num_types, void *type_list, void *reply, int16_t dialog_id, uint32_t where,
 	void *hook, void *modal_filter, void *active_list, void *activate, void *your_data);
 /* CustomPutFile(prompt, defaultName, *reply, dlgID, where, dlgHook, filterProc, activeList, activateProc, yourDataPtr) */

@@ -140,6 +140,16 @@ static int native_prot(int prot)
 #include "loader.c"
 #undef GEN_64BIT
 
+#if DARLING_EMU_GUEST_ARM64
+void emu_arm64_register_memory(uintptr_t start, size_t size, int prot)
+{
+	(void)start;
+	(void)size;
+	(void)prot;
+	abort(); // The fixture uses host mappings without an ARM64 CPU backend.
+}
+#endif
+
 #if defined(__aarch64__)
 #	define TEST_CPU CPU_TYPE_ARM64
 #else
@@ -623,6 +633,206 @@ static void test_tsd_reads(void)
 	close(fd);
 	free(f.bytes);
 }
+
+// Large section (>= 256 KiB pread chunk threshold): exercises chunked pread()
+// with a pair straddling the 256 KiB chunk / host-page boundary, > 64 hits
+// (collector heap growth past stack_hits[64]), non-contiguous unhit middle pages,
+// clean 0-hit large pread(), and subpage_fallback on an ARM64 EXEC segment.
+static bool get_mapping_perms(uintptr_t addr, char perms_out[5]);
+
+static void test_tsd_reads_large_pread(void)
+{
+	const uint32_t nop = 0xD503201Fu;
+	const uint32_t mrs_ro = 0xD53BD068u;
+	const uint32_t and_not7 = 0x927DF108u;
+	const uint32_t mrs_el0 = 0xD53BD048u;
+	const uint32_t ldr_slot = 0xF9400108u | ((TEST_TSD_SLOT_OFFSET / 8) << 10);
+	const uint32_t and_low12 = 0x12002D00u;
+	const uint32_t ldur_cpu = 0xB85E0100u;
+
+	const size_t text_off = 0x10000; // 64 KiB aligned (safe for 4K/16K/64K host pages)
+	const size_t text_size = 0x80000; // 512 KiB = 131072 words (>= 256 KiB pread chunk)
+	const size_t total_size = text_off + text_size + UNIT;
+	const size_t nwords = text_size / sizeof(uint32_t);
+
+	struct fixture f;
+	fixture_init(&f, MH_EXECUTE, MH_PIE, total_size);
+	struct segment_command_64* seg = (struct segment_command_64*) (f.bytes + f.cmd_offset);
+	seg->cmd = LC_SEGMENT_64;
+	seg->cmdsize = sizeof(*seg) + sizeof(struct section_64);
+	strncpy(seg->segname, "__TEXT", sizeof(seg->segname));
+	seg->vmaddr = IMAGE_BASE;
+	seg->vmsize = text_off + text_size;
+	seg->filesize = text_off + text_size;
+	seg->maxprot = seg->initprot = VM_PROT_READ | VM_PROT_EXECUTE;
+	seg->nsects = 1;
+	struct section_64* sect = (struct section_64*) (seg + 1);
+	strncpy(sect[0].sectname, "__text", sizeof(sect[0].sectname));
+	strncpy(sect[0].segname, "__TEXT", sizeof(sect[0].segname));
+	sect[0].addr = IMAGE_BASE + text_off;
+	sect[0].size = text_size;
+	sect[0].offset = text_off;
+	sect[0].flags = S_REGULAR | S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS;
+	f.cmd_offset += seg->cmdsize;
+	f.header->ncmds++;
+	f.header->sizeofcmds += seg->cmdsize;
+
+	uint32_t* text = (uint32_t*) (f.bytes + text_off);
+	for (size_t i = 0; i < nwords; i++)
+		text[i] = nop;
+
+	// 80 hits (> stack_hits[64]) alternating TSD and CPU reads in the first page.
+	for (size_t k = 0; k < 80; k++)
+	{
+		if ((k & 1) == 0)
+		{
+			text[2 * k] = mrs_ro;
+			text[2 * k + 1] = and_not7;
+		}
+		else
+		{
+			text[2 * k] = mrs_el0;
+			text[2 * k + 1] = and_low12;
+		}
+	}
+	// Pair straddling both the 256 KiB pread chunk boundary and host page boundary.
+	text[65535] = mrs_ro;
+	text[65536] = and_not7;
+	// Tail hit near end of 512 KiB section, separated from earlier hits by unhit pages.
+	text[nwords - 2] = mrs_el0;
+	text[nwords - 1] = and_low12;
+
+	int fd = fixture_file(&f);
+	struct load_results lr = {0};
+	load64(fd, false, &lr);
+	const uintptr_t slide = lr.mh - IMAGE_BASE;
+	const uint32_t* t = (const uint32_t*) (IMAGE_BASE + text_off + slide);
+
+	bool ok = true;
+	for (size_t k = 0; k < 80; k++)
+	{
+		if ((k & 1) == 0)
+			ok &= (t[2 * k] == mrs_el0 && t[2 * k + 1] == ldr_slot);
+		else
+			ok &= (t[2 * k] == mrs_el0 && t[2 * k + 1] == ldur_cpu);
+	}
+	check(ok, "tsd large pread: all >64 hits rewritten cleanly");
+	check(t[65535] == mrs_el0 && t[65536] == ldr_slot,
+		"tsd large pread: pair straddling 256 KiB chunk and host-page boundary rewritten");
+	check(t[nwords - 2] == mrs_el0 && t[nwords - 1] == ldur_cpu,
+		"tsd large pread: non-contiguous tail hit rewritten");
+	check(t[1000] == nop && t[90000] == nop,
+		"tsd large pread: intermediate unhit pages preserved");
+
+	char perms[5] = {0};
+	check(get_mapping_perms((uintptr_t) (t + 65535), perms) && strncmp(perms, "r-x", 3) == 0 &&
+	      get_mapping_perms((uintptr_t) (t + 1000), perms) && strncmp(perms, "r-x", 3) == 0,
+		"tsd large pread: rewritten and unhit pages remain r-x");
+	close(fd);
+	free(f.bytes);
+}
+
+static void test_tsd_reads_large_clean(void)
+{
+	const uint32_t nop = 0xD503201Fu;
+	const size_t text_off = 0x10000;
+	const size_t text_size = 0x80000;
+	const size_t total_size = text_off + text_size + UNIT;
+	const size_t nwords = text_size / sizeof(uint32_t);
+
+	struct fixture clean;
+	fixture_init(&clean, MH_EXECUTE, MH_PIE, total_size);
+	struct segment_command_64* cseg = (struct segment_command_64*) (clean.bytes + clean.cmd_offset);
+	cseg->cmd = LC_SEGMENT_64;
+	cseg->cmdsize = sizeof(*cseg) + sizeof(struct section_64);
+	strncpy(cseg->segname, "__TEXT", sizeof(cseg->segname));
+	cseg->vmaddr = IMAGE_BASE;
+	cseg->vmsize = text_off + text_size;
+	cseg->filesize = text_off + text_size;
+	cseg->maxprot = cseg->initprot = VM_PROT_READ | VM_PROT_EXECUTE;
+	cseg->nsects = 1;
+	struct section_64* csect = (struct section_64*) (cseg + 1);
+	strncpy(csect[0].sectname, "__text", sizeof(csect[0].sectname));
+	strncpy(csect[0].segname, "__TEXT", sizeof(csect[0].segname));
+	csect[0].addr = IMAGE_BASE + text_off;
+	csect[0].size = text_size;
+	csect[0].offset = text_off;
+	csect[0].flags = S_REGULAR | S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS;
+	clean.cmd_offset += cseg->cmdsize;
+	clean.header->ncmds++;
+	clean.header->sizeofcmds += cseg->cmdsize;
+	uint32_t* cwords = (uint32_t*) (clean.bytes + text_off);
+	for (size_t i = 0; i < nwords; i++)
+		cwords[i] = nop;
+
+	int cfd = fixture_file(&clean);
+	struct load_results clr = {0};
+	load64(cfd, false, &clr);
+	const uint32_t* ct = (const uint32_t*) (IMAGE_BASE + text_off + (clr.mh - IMAGE_BASE));
+	char perms[5] = {0};
+	check(ct[0] == nop && ct[65535] == nop && ct[nwords - 1] == nop &&
+	      get_mapping_perms((uintptr_t) ct, perms) && strncmp(perms, "r-x", 3) == 0,
+		"tsd large pread clean: 0-hit 512 KiB section left untouched and r-x");
+	close(cfd);
+	free(clean.bytes);
+}
+
+static void test_tsd_reads_subpage(void)
+{
+	const uint32_t mrs_ro = 0xD53BD068u;
+	const uint32_t and_not7 = 0x927DF108u;
+	const uint32_t mrs_el0 = 0xD53BD048u;
+	const uint32_t ldr_slot = 0xF9400108u | ((TEST_TSD_SLOT_OFFSET / 8) << 10);
+	const uint32_t and_low12 = 0x12002D00u;
+	const uint32_t ldur_cpu = 0xB85E0100u;
+
+	struct fixture sub;
+	fixture_init(&sub, MH_EXECUTE, MH_PIE, 3 * UNIT);
+	struct segment_command_64* tseg = (struct segment_command_64*) (sub.bytes + sub.cmd_offset);
+	tseg->cmd = LC_SEGMENT_64;
+	tseg->cmdsize = sizeof(*tseg);
+	strncpy(tseg->segname, "__TEXT", sizeof(tseg->segname));
+	tseg->vmaddr = IMAGE_BASE;
+	tseg->vmsize = UNIT;
+	tseg->filesize = UNIT;
+	tseg->maxprot = tseg->initprot = VM_PROT_READ;
+	sub.cmd_offset += tseg->cmdsize;
+	sub.header->ncmds++;
+	sub.header->sizeofcmds += tseg->cmdsize;
+
+	const size_t sub_off = UNIT + 0x800; // unaligned for all 4K/16K/64K host pages
+	struct segment_command_64* sseg = (struct segment_command_64*) (sub.bytes + sub.cmd_offset);
+	sseg->cmd = LC_SEGMENT_64;
+	sseg->cmdsize = sizeof(*sseg) + sizeof(struct section_64);
+	strncpy(sseg->segname, "__SUBTXT", sizeof(sseg->segname));
+	sseg->vmaddr = IMAGE_BASE + sub_off;
+	sseg->vmsize = 0x800;
+	sseg->fileoff = sub_off;
+	sseg->filesize = 0x800;
+	sseg->maxprot = sseg->initprot = VM_PROT_READ | VM_PROT_EXECUTE;
+	sseg->nsects = 1;
+	struct section_64* ssect = (struct section_64*) (sseg + 1);
+	strncpy(ssect[0].sectname, "__text", sizeof(ssect[0].sectname));
+	strncpy(ssect[0].segname, "__SUBTXT", sizeof(ssect[0].segname));
+	ssect[0].addr = IMAGE_BASE + sub_off;
+	ssect[0].size = 16;
+	ssect[0].offset = (uint32_t) sub_off;
+	ssect[0].flags = S_REGULAR | S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS;
+	sub.cmd_offset += sseg->cmdsize;
+	sub.header->ncmds++;
+	sub.header->sizeofcmds += sseg->cmdsize;
+
+	uint32_t* stext = (uint32_t*) (sub.bytes + sub_off);
+	stext[0] = mrs_ro; stext[1] = and_not7; stext[2] = mrs_el0; stext[3] = and_low12;
+	int sfd = fixture_file(&sub);
+	struct load_results slr = {0};
+	load64(sfd, false, &slr);
+	const uint32_t* st = (const uint32_t*) (IMAGE_BASE + sub_off + (slr.mh - IMAGE_BASE));
+	check(st[0] == mrs_el0 && st[1] == ldr_slot && st[2] == mrs_el0 && st[3] == ldur_cpu,
+		"tsd subpage fallback: unaligned ARM64 EXEC section rewritten cleanly");
+	close(sfd);
+	free(sub.bytes);
+}
 #endif
 
 static bool get_mapping_perms(uintptr_t addr, char perms_out[5])
@@ -967,6 +1177,9 @@ int main(void)
 #endif
 	run(test_low_slots, "low slots");
 	run(test_tsd_reads, "tsd reads");
+	run(test_tsd_reads_large_pread, "tsd reads large pread");
+	run(test_tsd_reads_large_clean, "tsd reads large pread clean");
+	run(test_tsd_reads_subpage, "tsd reads subpage fallback");
 #endif
 	return failures ? 1 : 0;
 }

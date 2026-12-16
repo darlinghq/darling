@@ -16,6 +16,8 @@
 	.set _TEInit, 0xA9CC
 	.set _InitDialogs, 0xA97B
 	.set _Pack3, 0xA9EA
+	.set _GetDItem, 0xA98D
+	.set _GetIText, 0xA990
 
 	.set SEL_SFPUTFILE, 1
 	.set SEL_SFGETFILE, 2
@@ -28,7 +30,7 @@
 	.set ENTRY_OFFSET, 0
 
 	.set G_QD_THEPORT, -4
-	.set G_RECORD, -400		| the result record, RECORD_SIZE bytes (below the 206 bytes of QuickDraw globals under A5)
+	.set G_RECORD, -1300		| the result record, RECORD_SIZE bytes (below the 206 bytes of QuickDraw globals under A5)
 	.set G_STD, -500		| a StandardFileReply, 88 bytes
 	.set G_SFR, -600		| an SFReply, 74 bytes
 	.set G_TYPES, -620		| an SFTypeList, 16 bytes
@@ -39,12 +41,17 @@
 	.set G_FATTR, -772		| word: the OR of the ioFlAttrib bytes the filter saw
 	.set G_FVREF, -774		| word: the ioVRefNum the filter saw last
 	.set G_HOOK, -776		| word: bit 0 set by the hook's first call (-1), bit 1 by its last call (-2), bit 2 by any other item
-	.set BELOW_A5, 780
+	.set G_HITEM, -782		| long: the item handle the second hook got from GetDItem
+	.set G_HTYPE, -778		| word: its item type
+	.set G_HBOX, -790		| the item rectangle, 8 bytes
+	.set G_HNAME, -1046		| the text of the name item the second hook read, a Pascal string (256 bytes)
+	.set G_HOOK2, -1048		| word: bit 0 set by the second hook's first call, bit 1 by its last call, bit 2 by the Save item, bit 3 when it read the name
+	.set BELOW_A5, 1304
 	.set ABOVE_A5, JT_OFFSET + JT_LENGTH
 
 | The result record, written big-endian to the file SF1.result.
 	.set R_MAGIC, 0			| 'SFP1'
-	.set R_STEP, 4			| word: the dialog the application is about to show (1 to 4), 5 at the end
+	.set R_STEP, 4			| word: the dialog the application is about to show (1 to 5), 6 at the end
 	.set R_PUT_GOOD, 6		| StandardPutFile: sfGood
 	.set R_PUT_REPL, 8		| sfReplacing
 	.set R_PUT_NAME, 10		| sfFile.name, a Pascal string in 32 bytes
@@ -70,7 +77,11 @@
 	.set R_SFDISK, 148		| SFSaveDisk (word)
 	.set R_PUT_PARID_EQ, 150	| word: 1 when SFPutFile's vRefNum is not 0
 	.set R_GET_PARID, 152		| sfFile.parID of the file StandardGetFile chose (long)
-	.set RECORD_SIZE, 160
+	.set R_HOOK2, 160		| the second hook (SFPutFile): its calls
+	.set R_HNAME, 162		| the name it read from the name item, 32 bytes
+	.set R_SFP2_GOOD, 194		| SFPutFile with the second hook: good
+	.set R_SFP2_NAME, 196		| fName, 32 bytes
+	.set RECORD_SIZE, 228
 	.set RECORD_MAGIC, 0x53465031
 
 	.set PB_SIZE, 128

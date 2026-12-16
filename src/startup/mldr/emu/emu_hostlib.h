@@ -85,6 +85,7 @@ enum emu_hl_field_ann {
 	EMU_HL_FA_NONE,
 	EMU_HL_FA_COUNT_FIELD,  // a pointer to an array whose length is the field with index `count` of the same struct
 	EMU_HL_FA_COUNT_CONST,  // ... whose length is `count`
+	EMU_HL_FA_COUNT_PRODUCT, // ... whose length is the product of two sibling fields: the indexes are in the low and the high 16 bits of `count`
 	EMU_HL_FA_STRING,       // a char pointer to a NUL-terminated string
 	EMU_HL_FA_GUEST_WRITES, // a field of a hostowned struct that the guest may set (client data): carried over to the host
 };
@@ -137,6 +138,18 @@ struct emu_hl_named {
 	uint16_t type;
 };
 
+// Darwin ARM64 layouts are indexed by the same type and field IDs as the library description.
+struct emu_hl_type_layout {
+	uint32_t size;
+	uint32_t align; // zero for types with no by-value layout
+};
+
+struct emu_hl_layout {
+	const struct emu_hl_type_layout* types;
+	const uint32_t* field_offsets; // in bits
+	const bool* unsupported_functions; // true when this function has no matching guest declaration
+};
+
 struct emu_hl_library {
 	const char* name;
 	const char* soname;
@@ -149,6 +162,7 @@ struct emu_hl_library {
 	size_t nfuncs;
 	const struct emu_hl_named* named;  // sorted by name
 	size_t nnamed;
+	const struct emu_hl_layout* darwin_arm64;  // NULL if this library has no ARM64 description
 };
 
 // The libraries mldr has descriptions of.
@@ -157,6 +171,10 @@ extern const size_t emu_hl_library_count;
 
 // The description of the function `name`, from any library; NULL if none has it. *lib_out is its library.
 const struct emu_hl_func* emu_hl_find(const char* name, const struct emu_hl_library** lib_out);
+
+// Use the ELF provider to choose between incompatible layouts for the same symbol.
+const struct emu_hl_func* emu_hl_find_provider(const char* name, const void* symbol,
+	const struct emu_hl_library** lib_out);
 
 // The type `name` of lib: a typedef the .hostlib file names, or else the spelling of a type (e.g. "struct _XDisplay").
 // -1 if there is none.

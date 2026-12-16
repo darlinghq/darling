@@ -54,9 +54,3 @@ OSStatus RunStandardAlert(DialogRef a, ModalFilterUPP b, DialogItemIndex * c)
 }
 #endif
 
-OSErr NMInstall(NMRecPtr a)
-{
-    if (verbose) puts("STUB: NMInstall called");
-	return 0;
-}
-

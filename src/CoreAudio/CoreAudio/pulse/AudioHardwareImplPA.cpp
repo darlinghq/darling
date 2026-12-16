@@ -64,8 +64,8 @@ AudioHardwareImplPA::~AudioHardwareImplPA()
 
 void AudioHardwareImplPA::syncPA(const std::function<void()>& block)
 {
-	if (m_loop)
-		m_loop->sync(block);
+	if (auto l = loop())
+		l->sync(block);
 	else
 		block();
 }
@@ -111,8 +111,8 @@ OSStatus AudioHardwareImplPA::stop(AudioDeviceIOProcID inProcID)
 
 		// An IOProc may stop itself. Keep its stream alive until the current
 		// PulseAudio callback has unwound on this serial queue.
-		if (m_loop)
-			m_loop->async([stream]{ delete stream; });
+		if (auto l = loop())
+			l->async([stream]{ delete stream; });
 		else
 			delete stream;
 	});
@@ -285,8 +285,14 @@ OSStatus AudioHardwareImplPA::getPropertyData(const AudioObjectPropertyAddress* 
 			{
 				// The device PulseAudio's default is; the objects that stand for the default itself are
 				// the answer only while the server's default is not one of the listed devices.
-				AudioObjectID known = defaultDeviceId(input);
-				*devId = known != kAudioObjectUnknown ? known : kAudioObjectSystemObject + (input ? 2 : 1);
+				bool reachable = true;
+				AudioObjectID known = defaultDeviceId(input, &reachable);
+				// A system without a sound server has no audio device, as a Mac without any: the answer is
+				// kAudioObjectUnknown, which Sound Manager, AudioQueue and AudioUnit callers see as "no output".
+				if (!reachable)
+					*devId = kAudioObjectUnknown;
+				else
+					*devId = known != kAudioObjectUnknown ? known : kAudioObjectSystemObject + (input ? 2 : 1);
 			}
 			*ioDataSize = sizeof(AudioDeviceID);
 			return kAudioHardwareNoError;
@@ -410,15 +416,20 @@ AudioObjectID AudioHardwareImplPA::deviceForUID(CFStringRef wanted)
 	return kAudioObjectUnknown;
 }
 
-AudioObjectID AudioHardwareImplPA::defaultDeviceId(bool input)
+// *serverReachable (when given) tells whether there is a connection to the sound server at all
+AudioObjectID AudioHardwareImplPA::defaultDeviceId(bool input, bool* serverReachable)
 {
 	refreshDeviceList();
+	if (serverReachable)
+		*serverReachable = true;
 
 	PAServerQuery query = { std::string(), input, PASemaphoreCreate() };
 	PAServerQuery* queryPtr = &query;
 	pa_operation* op = nullptr;
 
 	getPAContext([&](pa_context* ctx) {
+		if (serverReachable)
+			*serverReachable = ctx != nullptr;
 		if (ctx)
 			op = pa_context_get_server_info(ctx, paServerInfoCB, queryPtr);
 		if (!op)
@@ -635,26 +646,27 @@ void AudioHardwareImplPA::getPAContext(const std::function<void(pa_context*)>& c
 		if (m_paRole)
 			pa_proplist_sets(proplist, PA_PROP_MEDIA_ROLE, m_paRole);
 
-		m_loop.reset(new PADispatchMainLoop);
-
-		m_context = pa_context_new_with_proplist(m_loop->getAPI(), appname.c_str(), proplist);
+		// The loop and the context are the creating thread's alone until the context is ready: PulseAudio expects its loop to
+		// be suspended while the context is set up, and other threads that find the loop (syncPA) would run it. They are
+		// published together, when the connection has worked.
+		auto theLoop = std::make_shared<PADispatchMainLoop>();
+		pa_context* context = pa_context_new_with_proplist(theLoop->getAPI(), appname.c_str(), proplist);
 		pa_proplist_free(proplist);
 
-		if (!m_context)
+		if (!context)
 		{
-			m_loop.reset();
 			cb(nullptr);
 			return;
 		}
 
 		PAContextReady ready;
-		pa_context_set_state_callback(m_context, paContextStateCB, &ready);
+		pa_context_set_state_callback(context, paContextStateCB, &ready);
 
-		int connected = pa_context_connect(m_context, nullptr, PA_CONTEXT_NOFLAGS, nullptr);
+		int connected = pa_context_connect(context, nullptr, PA_CONTEXT_NOFLAGS, nullptr);
 		if (connected < 0)
 			std::cerr << "pa_context_connect() returned an error\n";
 
-		m_loop->resume();
+		theLoop->resume();
 
 		if (connected >= 0)
 		{
@@ -664,13 +676,13 @@ void AudioHardwareImplPA::getPAContext(const std::function<void(pa_context*)>& c
 
 		// `ready` is about to go out of scope.
 		bool isReady = false;
-		m_loop->sync([&]{
-			pa_context_set_state_callback(m_context, nullptr, nullptr);
-			isReady = pa_context_get_state(m_context) == PA_CONTEXT_READY;
+		theLoop->sync([&]{
+			pa_context_set_state_callback(context, nullptr, nullptr);
+			isReady = pa_context_get_state(context) == PA_CONTEXT_READY;
 			if (!isReady)
 			{
-				pa_context_disconnect(m_context);
-				pa_context_unref(m_context);
+				pa_context_disconnect(context);
+				pa_context_unref(context);
 			}
 		});
 
@@ -678,16 +690,22 @@ void AudioHardwareImplPA::getPAContext(const std::function<void(pa_context*)>& c
 		{
 			// Leave nothing behind so that the next call tries to connect again.
 			std::cerr << "PulseAudio error: could not connect to the server\n";
-			m_context = nullptr;
-			m_loop.reset();
 			cb(nullptr);
 			return;
 		}
+		m_context = context;
+		std::atomic_store(&m_loop, theLoop);
 	}
 
+	auto current = loop();
 	creationLock.unlock();
 
-	m_loop->sync([&]{
+	if (!current)
+	{
+		cb(nullptr);
+		return;
+	}
+	current->sync([&]{
 		cb(pa_context_get_state(m_context) == PA_CONTEXT_READY ? m_context : nullptr);
 	});
 }

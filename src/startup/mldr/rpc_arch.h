@@ -17,6 +17,8 @@ static inline int mldr_rpc_architecture_of(const struct load_results* lr)
 		return dserver_rpc_architecture_ppc;
 	if (lr->emulated_x86_64)
 		return dserver_rpc_architecture_x86_64;
+	if (lr->emulated_arm64)
+		return dserver_rpc_architecture_arm64;
 #if defined(__x86_64__)
 	return dserver_rpc_architecture_x86_64;
 #elif defined(__aarch64__)

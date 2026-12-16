@@ -1,0 +1,5 @@
+framework module AVFoundation [extern_c] [system] {
+  umbrella header "AVFoundation.h"
+  export *
+  module * { export * }
+}

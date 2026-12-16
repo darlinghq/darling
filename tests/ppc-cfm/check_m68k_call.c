@@ -166,7 +166,7 @@ static void host_call_in_child(const char *what, struct cfm_m68k *m, uint32_t ve
 		cfm_m68k_attach(m, &host);
 		if (close_first)
 			cfm_m68k_close(m);
-		host.call(host.ctx, vector, arg);
+		host.m68k_call(host.m68k_ctx, vector, arg);
 		_exit(99);  /* it came back */
 	}
 	close(fds[1]);
@@ -316,7 +316,8 @@ static void test_host_calls(struct cfm_m68k *m, uint32_t hole)
 	struct cfm_fragment frag;
 	struct cfm_error err;
 	size_t len = fx68_build(file, sizeof file, FX68_APP);
-	uint32_t data, main_result;
+	struct cfm_m68k_error e;
+	uint32_t data, main_result, sp = 0;
 
 	host.runs_m68k = 1;
 	cfm_m68k_attach(m, &host);
@@ -326,12 +327,15 @@ static void test_host_calls(struct cfm_m68k *m, uint32_t hole)
 		return;
 	}
 	data = frag.entries.main.address - FX68_V(FX68_MAIN);
-	/* cfm_run: init(init_block) then main(0), both through cfm_host.call */
+	/* cfm_run: init(init_block) through cfm_host.m68k_call, then main() through cfm_host.m68k_call0 */
 	CHECK("cfm_run runs init and main", cfm_run(&frag, &host, 0x12345678u, &main_result, &err) == CFM_OK);
 	CHECK("main read the long at A5 + 4, so A5 was the vector's", main_result == FX68_MAGIC);
 	CHECK("init got its one argument on the stack", read32(data + FX68_INIT_STORE_AT) == 0x12345678u);
+	/* GUESS L3, no parameters: main's A7 at entry is that of a call with no argument, the top less the return address only */
+	CHECK("main got no argument pushed", call(m, data + FX68_V(FX68_GETSP), NULL, 0, &sp, &e) == CFM_M68K_OK
+		&& read32(data + FX68_SP_AT) == sp);
 	/* cfm_host.call is the call of the host seam: one argument, D0 back */
-	CHECK("cfm_host.call runs the routine", host.call(host.ctx, data + FX68_V(FX68_LOAD), data + FX68_MAGIC_AT) == FX68_MAGIC);
+	CHECK("cfm_host.m68k_call runs the routine", host.m68k_call(host.m68k_ctx, data + FX68_V(FX68_LOAD), data + FX68_MAGIC_AT) == FX68_MAGIC);
 	if (hole == 0) {
 		printf("SKIP: no unmapped page below 4 GiB for the fault test\n");
 		cfm_fragment_free(&frag);
@@ -364,6 +368,40 @@ static void test_library(struct cfm_m68k *m)
 	cfm_fragment_free(&frag);
 }
 
+/* A CFM-68K term routine is registered by cfm_run through the host's at_exit and called by cfm_posix_run_term (what atexit runs): it
+   has to go to the engine, not to the PowerPC call that a host with a 68k engine does not have */
+static void test_term(struct cfm_m68k *m)
+{
+	static uint8_t file[FX68_MAX];
+	struct cfm_fragment frag;
+	struct cfm_error err;
+	size_t len = fx68_build(file, sizeof file, FX68_APP | FX68_TERM);
+	struct cfm_m68k_error e;
+	uint32_t data, main_result, sp = 0;
+
+	host.runs_m68k = 1;
+	cfm_m68k_attach(m, &host);
+	if (len == 0 || cfm_prepare(file, len, &host, &frag, &err) != CFM_OK) {
+		printf("FAIL: the fragment with a term routine does not prepare\n");
+		failures++;
+		return;
+	}
+	data = frag.entries.main.address - FX68_V(FX68_MAIN);
+	CHECK("the application has a term routine", frag.entries.term.present && frag.entries.term.address == data + FX68_V(FX68_TERMINATE));
+	CHECK("cfm_run runs it", cfm_run(&frag, &host, 0x12345678u, &main_result, &err) == CFM_OK
+		&& read32(data + FX68_INIT_STORE_AT) == 0x12345678u);
+	fx68_put32((uint8_t *)(uintptr_t)(data + FX68_SP_AT), 0);  /* main's A7 is there, and it is the same as the term's */
+	cfm_posix_run_term();
+	CHECK("the term routine ran on the engine", read32(data + FX68_INIT_STORE_AT) == FX68_TERM_MARK);
+	/* IM PPCSoftware-63, void (void): its A7 at entry is that of a call with no argument, the top less the return address only */
+	CHECK("with no argument pushed", call(m, data + FX68_V(FX68_GETSP), NULL, 0, &sp, &e) == CFM_M68K_OK
+		&& read32(data + FX68_SP_AT) == sp);
+	fx68_put32((uint8_t *)(uintptr_t)(data + FX68_INIT_STORE_AT), 0x12345678u);
+	cfm_posix_run_term();
+	CHECK("and only once", read32(data + FX68_INIT_STORE_AT) == 0x12345678u);
+	cfm_fragment_free(&frag);
+}
+
 static int run_model(uint32_t model, uint32_t hole)
 {
 	struct cfm_m68k m;
@@ -374,6 +412,7 @@ static int run_model(uint32_t model, uint32_t hole)
 	test_library(&m);
 	test_calls(&m, hole);
 	test_host_calls(&m, hole);
+	test_term(&m);
 	cfm_m68k_close(&m);
 	return 1;
 }
@@ -386,7 +425,7 @@ int main(void)
 
 	for (h = 0; h < sizeof hints / sizeof hints[0] && !ran; h++) {
 		/* the maps of one host go one after the other from the hint, so every model gets its own */
-		cfm_posix_init(&posix_state, hints[h], cfm_m68k_host_call, &host);
+		cfm_posix_init(&posix_state, hints[h], NULL, &host);
 		test_open_refusals();
 		test_open_cleanup();
 		for (i = 0; i < sizeof models / sizeof models[0]; i++)
