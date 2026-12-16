@@ -5,12 +5,15 @@
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
 
+#if !__has_include(<LaunchServices/LSRecord.h>)
 @interface LSApplicationRecord : NSObject
 - (instancetype)initWithURL:(NSURL *)url allowPlaceholder:(BOOL)allowPlaceholder error:(NSError **)error;
 @property (nonatomic, readonly) NSURL *URL;
 @property (nonatomic, readonly) NSArray *applicationExtensionRecords;
 @end
+#endif
 
+#if !__has_include(<LaunchServices/LSRecord.h>)
 @interface LSApplicationExtensionRecord : NSObject
 - (instancetype)initWithURL:(NSURL *)url error:(NSError **)error;
 - (instancetype)initWithBundleIdentifier:(NSString *)identifier requireValid:(BOOL)requireValid error:(NSError **)error;
@@ -19,6 +22,7 @@
 @property (nonatomic, readonly) NSString *effectiveBundleIdentifier;
 @property (nonatomic, readonly) LSApplicationRecord *containingBundleRecord;
 @end
+#endif
 
 static BOOL notFound(NSError *error)
 {
