@@ -355,7 +355,7 @@ void QuitApplicationEventLoop(void)
 // application that handles it receives (Carbon Event Manager documentation: "the standard application
 // event handler calls the default Quit Apple event handler"). The default handler ends the application
 // event loop.
-void _HIQuitApplication(void)
+OSStatus _HISendQuitAppleEvent(void)
 {
 	AEDesc target;
 	AppleEvent event;
@@ -372,7 +372,12 @@ void _HIQuitApplication(void)
 		status = AESendMessage(&event, NULL, kAENoReply, kAEDefaultTimeout);
 		AEDisposeDesc(&event);
 	}
-	if (status != noErr)
+	return status;
+}
+
+void _HIQuitApplication(void)
+{
+	if (_HISendQuitAppleEvent() != noErr)
 		QuitApplicationEventLoop();
 }
 

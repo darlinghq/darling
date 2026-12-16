@@ -189,6 +189,13 @@ Boolean _HIClassicScreenCheck(void);
 // program's writes, so that the layer that serves a call that changed the screen can have the screen painted before the program writes
 // to it, as the Window Manager of a Mac that repaints the desktop when the depth changes.
 Boolean _HIClassicScreenRepaintChanged(void);
+// Whether the window system's window is the classic screen's, and a close request for it (the window system's close button)
+Boolean _HIClassicScreenIsSurface(CGSWindowID window);
+void _HIClassicScreenCloseRequested(void);
+// Has the window system's events of the windows go to this layer (done once a window exists)
+void _HIWindowsObserveWindowSystem(void);
+// Sends the program the quit Apple event (kCoreEventClass, kAEQuitApplication), as the Finder asks a program to quit
+OSStatus _HISendQuitAppleEvent(void);
 void _HIClassicScreenAcceptBlock(void);
 // The frame that the Window Manager draws around a window of the classic screen: the standard window definitions of Inside
 // Macintosh volume I (Window Manager, "Window Definition IDs")
