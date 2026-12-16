@@ -22,7 +22,7 @@ typedef struct {
 	dmfb_header *h;
 	dmfb_cfg cfg;
 	uint8_t *buf; /* private tight copy of the current frame, width*4 per row */
-	uint32_t w, h_px;
+	uint32_t w, h_px, scale, req_w, req_h, req_scale;
 	uint64_t seen, last_ok;
 	int broken, fd, ring_dead;
 	dmfb_ring_tx tx;
@@ -56,7 +56,7 @@ static int consume(bridge_t *b) {
 		return 0;
 	}
 	const uint8_t *fb = (const uint8_t *)h + b->cfg.fb_offset;
-	if (s.dirty_count == 0 || s.width != b->w || s.height != b->h_px) {
+	if (s.dirty_count == 0 || s.width != b->w || s.height != b->h_px || s.scale != b->scale) {
 		for (uint32_t y = 0; y < s.height; y++) memcpy(b->buf + (size_t)y * s.width * 4, fb + (size_t)y * s.stride, (size_t)s.width * 4);
 	} else {
 		for (uint32_t i = 0; i < s.dirty_count; i++)
@@ -66,6 +66,7 @@ static int consume(bridge_t *b) {
 	}
 	b->w = s.width;
 	b->h_px = s.height;
+	b->scale = s.scale;
 	b->last_ok = seq;
 	b->accepted++;
 	__atomic_store_n(&h->seq_ack, seq, __ATOMIC_RELEASE);
@@ -121,6 +122,20 @@ static int push_fn(bridge_t *b, void *arg) {
 }
 static int push_event(bridge_t *b, dmfb_event *e) { return b->ring_dead ? 0 : guarded_run(b, push_fn, e); }
 
+typedef struct { uint32_t rw, rh, rs; } req_args_t;
+static int req_fn(bridge_t *b, void *arg) {
+	const req_args_t *r = arg;
+	*(volatile uint32_t *)&b->h->req_width = r->rw;
+	*(volatile uint32_t *)&b->h->req_height = r->rh;
+	*(volatile uint32_t *)&b->h->req_scale = r->rs;
+	b->req_w = r->rw; b->req_h = r->rh; b->req_scale = r->rs;
+	return 1;
+}
+static int set_req_safe(bridge_t *b, uint32_t rw, uint32_t rh, uint32_t rs) {
+	req_args_t a = {rw, rh, rs};
+	return guarded_run(b, req_fn, &a);
+}
+
 // 1 when the guest has read every pushed event, 0 while events are unread, -1 when its tail is impossible.
 static int tail_fn(bridge_t *b, void *arg) {
 	(void)arg;
@@ -143,12 +158,14 @@ static CGImageRef make_image(const bridge_t *b, CGColorSpaceRef cs) {
 static int render_png(const bridge_t *b, const char *path) {
 	CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
 	CGImageRef img = make_image(b, cs);
+	double sc = (double)(b->scale ? b->scale : DMFB_SCALE_1X) / 100.0;
 	CALayer *layer = [CALayer layer];
-	layer.frame = CGRectMake(0, 0, b->w, b->h_px);
-	layer.contentsScale = 1;
+	layer.frame = CGRectMake(0, 0, (double)b->w / sc, (double)b->h_px / sc);
+	layer.contentsScale = sc;
 	layer.magnificationFilter = kCAFilterNearest;
 	layer.contents = (__bridge id)img;
 	CGContextRef ctx = CGBitmapContextCreate(NULL, b->w, b->h_px, 8, (size_t)b->w * 4, cs, kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst);
+	CGContextScaleCTM(ctx, sc, sc);
 	[layer renderInContext:ctx];
 	CGImageRef out = CGBitmapContextCreateImage(ctx);
 	CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)path, (CFIndex)strlen(path), false);
@@ -165,6 +182,27 @@ static int render_png(const bridge_t *b, const char *path) {
 	CGImageRelease(img);
 	CGColorSpaceRelease(cs);
 	return ok;
+}
+
+static int write_raw(const bridge_t *b, const char *path) {
+	FILE *f = fopen(path, "wb");
+	int ok = f && fwrite(b->buf, 4, (size_t)b->w * b->h_px, f) == (size_t)b->w * b->h_px;
+	if (f && fclose(f) != 0) ok = 0;
+	return ok;
+}
+
+static int write_snapshot(const bridge_t *b, const char *dir, const char *tag) {
+	char rawp[1024], pngp[1024], metap[1024];
+	if (!b->accepted) return 0;
+	if (snprintf(rawp, sizeof rawp, "%s/%s.raw", dir, tag) >= (int)sizeof rawp ||
+	    snprintf(pngp, sizeof pngp, "%s/%s.png", dir, tag) >= (int)sizeof pngp ||
+	    snprintf(metap, sizeof metap, "%s/%s.meta", dir, tag) >= (int)sizeof metap)
+		return 0;
+	if (!write_raw(b, rawp) || !render_png(b, pngp)) return 0;
+	FILE *mf = fopen(metap, "w");
+	int mok = mf && fprintf(mf, "%u %u %u\n", b->w, b->h_px, b->scale ? b->scale : DMFB_SCALE_1X) > 0;
+	if (mf && fclose(mf) != 0) mok = 0;
+	return mok;
 }
 
 static bridge_t *g_b; /* the window path reaches the bridge through this; set only under --show */
@@ -197,7 +235,8 @@ FWD(otherMouseDown) FWD(otherMouseUp) FWD(otherMouseDragged) FWD(scrollWheel) FW
 	}
 	return self;
 }
-- (void)present:(CGImageRef)img {
+- (void)present:(CGImageRef)img scale:(CGFloat)scale {
+	self.layer.contentsScale = scale;
 	self.layer.contents = (__bridge id)img;
 }
 @end
@@ -210,16 +249,28 @@ FWD(otherMouseDown) FWD(otherMouseUp) FWD(otherMouseDragged) FWD(scrollWheel) FW
 	dmhost_simple(DMFB_EV_FOCUS, gained, &o);
 	if (g_b) push_event(g_b, &o);
 }
+- (void)sendResizeForWindow:(NSWindow *)win {
+	if (!g_b || !win || !win.contentView) return;
+	NSView *v = win.contentView;
+	NSRect backing = [v convertRectToBacking:v.bounds];
+	dmfb_event o;
+	if (dmhost_resize(backing.size, win.backingScaleFactor, g_b->cfg.max_width, g_b->cfg.max_height, &o)) {
+		set_req_safe(g_b, (uint32_t)o.x, (uint32_t)o.y, o.code);
+		push_event(g_b, &o);
+	}
+}
 - (void)windowDidBecomeKey:(NSNotification *)n { [self focus:1]; }
 - (void)windowDidResignKey:(NSNotification *)n { [self focus:0]; }
+- (void)windowDidResize:(NSNotification *)n { [self sendResizeForWindow:n.object]; }
+- (void)windowDidChangeBackingProperties:(NSNotification *)n { [self sendResizeForWindow:n.object]; }
 @end
 
 static double now_s(void) { return (double)now_ns() / 1e9; }
 
 // --events: one event per line, frame pixels (clamped), BTN a button number, MODS DMFB_MOD bits; lockstep, burst sends at once:
-//   move X Y | down|up|drag BTN X Y | scroll DX DY | key down|up CODE MODS | text CHARS | focus 0|1 | burst N | close
-typedef struct { dmfb_event e; int nowait; } sev_t;
-typedef struct { sev_t *ev; size_t n, cap, next; unsigned target; uint32_t fw, fh; } script_t;
+//   move X Y | down|up|drag BTN X Y | scroll DX DY | key down|up CODE MODS | text CHARS | focus 0|1 | burst N | resize W H [SCALE] | snap TAG | close
+typedef struct { dmfb_event e; int nowait, is_snap; char tag[40]; } sev_t;
+typedef struct { sev_t *ev; size_t n, cap, next; unsigned target; uint32_t fw, fh, max_w, max_h, scale; const char *snap_dir; int snap_fail; } script_t;
 
 static void sev_add(script_t *sc, uint32_t type, int32_t x, int32_t y, uint32_t code, uint32_t mods, int nowait) {
 	if (sc->n == sc->cap) sc->ev = realloc(sc->ev, (sc->cap = sc->cap ? sc->cap * 2 : 64) * sizeof *sc->ev);
@@ -227,14 +278,31 @@ static void sev_add(script_t *sc, uint32_t type, int32_t x, int32_t y, uint32_t 
 		x = x < 0 ? 0 : x >= (int32_t)sc->fw ? (int32_t)sc->fw - 1 : x;
 		y = y < 0 ? 0 : y >= (int32_t)sc->fh ? (int32_t)sc->fh - 1 : y;
 	}
-	sc->ev[sc->n++] = (sev_t){{type, (type >= DMFB_EV_MOUSE_MOVE && type <= DMFB_EV_MOUSE_DRAG) ? DMFB_EVF_INSIDE : 0, x, y, code, mods, 0}, nowait};
+	sc->ev[sc->n++] = (sev_t){{type, (type >= DMFB_EV_MOUSE_MOVE && type <= DMFB_EV_MOUSE_DRAG) ? DMFB_EVF_INSIDE : 0, x, y, code, mods, 0}, nowait, 0, {0}};
+}
+
+static int valid_tag(const char *t) {
+	size_t n = 0;
+	for (; t[n]; n++) {
+		unsigned char c = (unsigned char)t[n];
+		if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) return 0;
+	}
+	return n >= 1 && n <= 32;
+}
+
+static void sev_add_snap(script_t *sc, const char *tag) {
+	if (sc->n == sc->cap) sc->ev = realloc(sc->ev, (sc->cap = sc->cap ? sc->cap * 2 : 64) * sizeof *sc->ev);
+	sev_t *s = &sc->ev[sc->n++];
+	memset(s, 0, sizeof *s);
+	s->is_snap = 1;
+	snprintf(s->tag, sizeof s->tag, "%s", tag);
 }
 
 static int load_script(const char *path, script_t *sc) {
 	FILE *f = fopen(path, "r");
-	char line[256], w1[16], w2[16], txt[200];
-	int ln = 0;
-	unsigned a, c, d;
+	char line[256], w1[16], w2[16], txt[200], tag[48];
+	int ln = 0, pos = 0;
+	unsigned a, c, d, rw, rh, rs;
 	int x, y;
 	if (!f) { perror(path); return 0; }
 	sc->target = 1;
@@ -250,7 +318,23 @@ static int load_script(const char *path, script_t *sc) {
 		else if (sscanf(line, "text %199s", txt) == 1) { for (char *t = txt; *t; t++) sev_add(sc, DMFB_EV_TEXT, 0, 0, (uint8_t)*t, 0, 0); }
 		else if (sscanf(line, "focus %u", &a) == 1) sev_add(sc, DMFB_EV_FOCUS, 0, 0, a, 0, 0);
 		else if (sscanf(line, "burst %u", &a) == 1 && a <= 4096) { for (unsigned i = 0; i < a; i++) sev_add(sc, DMFB_EV_MOUSE_MOVE, (int32_t)i, 0, 0, 0, 1); }
-		else if (!strncmp(line, "close", 5)) sev_add(sc, DMFB_EV_CLOSE, 0, 0, 0, 0, 0);
+		else if ((sscanf(line, "resize %u %u %u %n", &rw, &rh, &rs, &pos) == 3 && !line[pos]) ||
+		         (sscanf(line, "resize %u %u %n", &rw, &rh, &pos) == 2 && !line[pos] && (rs = sc->scale, 1))) {
+			if (rw < 1 || rh < 1 || rw > sc->max_w || rh > sc->max_h || rs < DMFB_SCALE_MIN || rs > DMFB_SCALE_MAX) {
+				fprintf(stderr, "dmac-bridge: %s:%d: resize out of range\n", path, ln);
+				fclose(f); return 0;
+			}
+			sc->fw = rw;
+			sc->fh = rh;
+			sc->scale = rs;
+			sev_add(sc, DMFB_EV_RESIZE, (int32_t)rw, (int32_t)rh, rs, 0, 0);
+		} else if (sscanf(line, "snap %47s %n", tag, &pos) == 1 && !line[pos]) {
+			if (!sc->snap_dir || !valid_tag(tag)) {
+				fprintf(stderr, "dmac-bridge: %s:%d: invalid snap tag or missing --snap-dir\n", path, ln);
+				fclose(f); return 0;
+			}
+			sev_add_snap(sc, tag);
+		} else if (!strncmp(line, "close", 5)) sev_add(sc, DMFB_EV_CLOSE, 0, 0, 0, 0, 0);
 		else { fprintf(stderr, "dmac-bridge: %s:%d: bad event line\n", path, ln); fclose(f); return 0; }
 	}
 	fclose(f);
@@ -261,16 +345,27 @@ static int tail_state(bridge_t *b) { return guarded_run(b, tail_fn, NULL); }
 
 // Pushes the next scripted event when the guest has accepted a frame since the last one.
 static void drive(bridge_t *b, script_t *sc) {
-	if (sc->next >= sc->n || b->ring_dead || b->broken || b->accepted < sc->target) return;
-	sev_t *s = &sc->ev[sc->next];
-	if (!s->nowait && tail_state(b) == 0) return; /* an invalid tail (-1) falls through to the push, which refuses it */
-	int r;
-	do r = push_event(b, &sc->ev[sc->next++].e); while (s->nowait && sc->next < sc->n && sc->ev[sc->next].nowait); /* a burst goes out in one go */
-	if (!s->nowait && r == 1) sc->target = b->accepted + 1;
+	while (sc->next < sc->n && !b->ring_dead && !b->broken && b->accepted >= sc->target) {
+		sev_t *s = &sc->ev[sc->next];
+		if (s->is_snap) {
+			if (!write_snapshot(b, sc->snap_dir, s->tag)) {
+				fprintf(stderr, "dmac-bridge: snapshot %s failed\n", s->tag);
+				sc->snap_fail = 1;
+			}
+			sc->next++;
+			continue;
+		}
+		if (!s->nowait && tail_state(b) == 0) return; /* an invalid tail (-1) falls through to the push, which refuses it */
+		if (s->e.type == DMFB_EV_RESIZE) set_req_safe(b, (uint32_t)s->e.x, (uint32_t)s->e.y, s->e.code);
+		int r;
+		do r = push_event(b, &sc->ev[sc->next++].e); while (s->nowait && sc->next < sc->n && !sc->ev[sc->next].is_snap && sc->ev[sc->next].nowait); /* a burst goes out in one go */
+		if (!s->nowait && r == 1) sc->target = b->accepted + 1;
+		break;
+	}
 }
 
-static bridge_t *create_shm(const char *path, uint32_t w, uint32_t hgt) {
-	uint64_t fb = (uint64_t)w * hgt * 4;
+static bridge_t *create_shm(const char *path, uint32_t max_w, uint32_t max_h, uint32_t w, uint32_t hgt, uint32_t scale) {
+	uint64_t fb = (uint64_t)max_w * max_h * 4;
 	uint64_t map = ((DMFB_HEADER_BYTES + fb) + 16383) & ~(uint64_t)16383;
 	int fd = open(path, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
 	if (fd < 0) { perror("create shm"); exit(2); }
@@ -287,23 +382,25 @@ static bridge_t *create_shm(const char *path, uint32_t w, uint32_t hgt) {
 	b->dev = st.st_dev;
 	b->ino = st.st_ino;
 	b->h = (dmfb_header *)res;
-	b->cfg = (dmfb_cfg){DMFB_MAGIC, DMFB_VERSION, DMFB_HEADER_BYTES, DMFB_FORMAT_BGRA8_PREMUL, w, hgt, DMFB_HEADER_BYTES, offsetof(dmfb_header, ring_head),
+	b->cfg = (dmfb_cfg){DMFB_MAGIC, DMFB_VERSION, DMFB_HEADER_BYTES, DMFB_FORMAT_BGRA8_PREMUL, max_w, max_h, DMFB_HEADER_BYTES, offsetof(dmfb_header, ring_head),
 			    DMFB_RING_CAPACITY, sizeof(dmfb_event), map};
 	dmfb_header *h = b->h;
 	h->magic = b->cfg.magic; h->version = b->cfg.version; h->header_bytes = b->cfg.header_bytes; h->format = b->cfg.format;
-	h->max_width = w; h->max_height = hgt; h->fb_offset = b->cfg.fb_offset; h->ring_offset = b->cfg.ring_offset;
+	h->max_width = max_w; h->max_height = max_h; h->fb_offset = b->cfg.fb_offset; h->ring_offset = b->cfg.ring_offset;
 	h->map_bytes = map; h->ring_capacity = b->cfg.ring_capacity; h->ring_entry_bytes = b->cfg.ring_entry_bytes;
+	h->req_width = w; h->req_height = hgt; h->req_scale = scale;
+	b->scale = scale; b->req_w = w; b->req_h = hgt; b->req_scale = scale;
 	b->buf = calloc(1, fb);
 	return b;
 }
 
 static const char usage[] =
-	"usage: dmac-bridge --shm PATH [--size WxH] [--render-to OUT.png] [--dump-bgra OUT] [--show]\n"
-	"                   [--timeout S] [--min-frames N] [--events FILE] -- CMD ARGS...   ({shm} in ARGS becomes PATH)\n";
+	"usage: dmac-bridge --shm PATH [--size WxH] [--max-size WxH] [--scale N] [--render-to OUT.png] [--dump-bgra OUT]\n"
+	"                   [--snap-dir DIR] [--show] [--timeout S] [--min-frames N] [--events FILE] -- CMD ARGS...\n";
 
 int main(int argc, char **argv) {
-	const char *shm = NULL, *png = NULL, *raw = NULL, *events = NULL;
-	uint32_t w = 256, hgt = 192;
+	const char *shm = NULL, *png = NULL, *raw = NULL, *events = NULL, *snap_dir = NULL;
+	uint32_t w = 256, hgt = 192, max_w = 0, max_h = 0, scale = DMFB_SCALE_1X;
 	unsigned min_frames = 1;
 	double timeout = 15;
 	int show = 0, cmd = 0;
@@ -313,7 +410,10 @@ int main(int argc, char **argv) {
 		if (!strcmp(a, "--shm") && i + 1 < argc) shm = argv[++i];
 		else if (!strcmp(a, "--render-to") && i + 1 < argc) png = argv[++i];
 		else if (!strcmp(a, "--dump-bgra") && i + 1 < argc) raw = argv[++i];
+		else if (!strcmp(a, "--snap-dir") && i + 1 < argc) snap_dir = argv[++i];
 		else if (!strcmp(a, "--size") && i + 1 < argc) { if (sscanf(argv[++i], "%ux%u", &w, &hgt) != 2) w = 0; }
+		else if (!strcmp(a, "--max-size") && i + 1 < argc) { if (sscanf(argv[++i], "%ux%u", &max_w, &max_h) != 2) max_w = 0; }
+		else if (!strcmp(a, "--scale") && i + 1 < argc) { if (sscanf(argv[++i], "%u", &scale) != 1) scale = 0; }
 		else if (!strcmp(a, "--timeout") && i + 1 < argc) timeout = atof(argv[++i]);
 		else if (!strcmp(a, "--min-frames") && i + 1 < argc) min_frames = (unsigned)atoi(argv[++i]);
 		else if (!strcmp(a, "--events") && i + 1 < argc) events = argv[++i];
@@ -322,15 +422,25 @@ int main(int argc, char **argv) {
 		else if (!strcmp(a, "--")) cmd = i + 1;
 		else { fprintf(stderr, "dmac-bridge: bad argument %s\n", a); return 2; }
 	}
+	if (!max_w && !max_h) { max_w = w; max_h = hgt; }
 	if (!shm || !cmd || cmd >= argc || w < 1 || hgt < 1 || w > DMFB_MAX_DIM || hgt > DMFB_MAX_DIM || (uint64_t)w * hgt * 4 > DMFB_MAX_FB_BYTES) {
 		fprintf(stderr, "dmac-bridge: size must be within %u x %u and %u bytes\n%s", DMFB_MAX_DIM, DMFB_MAX_DIM, DMFB_MAX_FB_BYTES, usage);
 		return 2;
 	}
-	if (!png && !raw && !show) { fprintf(stderr, "dmac-bridge: need --render-to, --dump-bgra or --show\n"); return 2; }
+	if (max_w < w || max_h < hgt || DMFB_MAX_DIM < max_w || DMFB_MAX_DIM < max_h || (uint64_t)max_w * max_h * 4 > DMFB_MAX_FB_BYTES ||
+	    scale < DMFB_SCALE_MIN || scale > DMFB_SCALE_MAX) {
+		fprintf(stderr, "dmac-bridge: max-size or scale out of range\n%s", usage);
+		return 2;
+	}
+	if (!png && !raw && !show && !snap_dir) { fprintf(stderr, "dmac-bridge: need --render-to, --dump-bgra, --snap-dir or --show\n"); return 2; }
 	sc.fw = w;
 	sc.fh = hgt;
+	sc.max_w = max_w;
+	sc.max_h = max_h;
+	sc.scale = scale;
+	sc.snap_dir = snap_dir;
 	if (events && !load_script(events, &sc)) return 2;
-	bridge_t *b = create_shm(shm, w, hgt);
+	bridge_t *b = create_shm(shm, max_w, max_h, w, hgt, scale);
 	if (show) g_b = b;
 	struct sigaction sa = {.sa_sigaction = on_fault, .sa_flags = SA_SIGINFO};
 	sigemptyset(&sa.sa_mask);
@@ -353,10 +463,11 @@ int main(int argc, char **argv) {
 	NSWindow *win = nil;
 	WinDelegate *wd = nil; /* NSWindow keeps only a weak reference */
 	if (show) { // visible demo only; never run by run.sh
+		CGFloat scf = (CGFloat)scale / 100.0;
 		[NSApplication sharedApplication];
 		[NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
-		view = [[FrameView alloc] initWithFrame:NSMakeRect(0, 0, w, hgt)];
-		win = [[NSWindow alloc] initWithContentRect:view.frame styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable backing:NSBackingStoreBuffered defer:NO];
+		view = [[FrameView alloc] initWithFrame:NSMakeRect(0, 0, (CGFloat)w / scf, (CGFloat)hgt / scf)];
+		win = [[NSWindow alloc] initWithContentRect:view.frame styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
 		win.title = @"dmac-bridge";
 		win.contentView = view;
 		win.delegate = wd = [WinDelegate new];
@@ -368,7 +479,7 @@ int main(int argc, char **argv) {
 		if (consume_safe(b) && show) {
 			CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
 			CGImageRef img = make_image(b, cs);
-			[view present:img];
+			[view present:img scale:(CGFloat)(b->scale ? b->scale : DMFB_SCALE_1X) / 100.0];
 			CGImageRelease(img);
 			CGColorSpaceRelease(cs);
 		}
@@ -396,13 +507,10 @@ int main(int argc, char **argv) {
 	if (exit_code == 0 && done && (WIFSIGNALED(status) || WEXITSTATUS(status) != 0)) { fprintf(stderr, "dmac-bridge: writer failed (status 0x%x)\n", status); exit_code = 4; }
 	if (exit_code == 0 && b->rejected) exit_code = 3;
 	if (exit_code == 0 && b->accepted < min_frames) { fprintf(stderr, "dmac-bridge: %u frames accepted, %u required\n", b->accepted, min_frames); exit_code = 4; }
+	if (exit_code == 0 && sc.snap_fail) exit_code = 2;
 	if (b->accepted && (exit_code == 0 || exit_code == 3)) {
 		if (png && !render_png(b, png)) { fprintf(stderr, "dmac-bridge: PNG write failed\n"); exit_code = 2; }
-		if (raw) {
-			FILE *f = fopen(raw, "wb");
-			if (!f || fwrite(b->buf, 4, (size_t)b->w * b->h_px, f) != (size_t)b->w * b->h_px) { fprintf(stderr, "dmac-bridge: raw write failed\n"); exit_code = 2; }
-			if (f) fclose(f);
-		}
+		if (raw && !write_raw(b, raw)) { fprintf(stderr, "dmac-bridge: raw write failed\n"); exit_code = 2; }
 	}
 	fprintf(stderr, "dmac-bridge: %u accepted, %u rejected\n", b->accepted, b->rejected);
 	if (events || b->tx.delivered || b->tx.dropped) fprintf(stderr, "dmac-bridge: events: %u delivered, %u dropped\n", b->tx.delivered, b->tx.dropped);
