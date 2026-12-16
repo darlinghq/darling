@@ -18,7 +18,39 @@
 */
 
 #include <Foundation/Foundation.h>
+#include <CoreGraphics/CoreGraphics.h>
 
-@interface NSTextAttachmentViewProvider : NSObject
+@class NSTextAttachment, NSTextContainer, NSTextLayoutManager, NSView;
+@protocol NSTextLocation;
+
+@interface NSTextAttachmentViewProvider : NSObject {
+    id _textAttachment;
+    id _textLayoutManager;
+    id<NSTextLocation> _location;
+    NSView *_view;
+    BOOL _tracksTextAttachmentViewBounds;
+    BOOL _didLoadView;
+}
+
+- (instancetype) initWithTextAttachment: (NSTextAttachment *) textAttachment
+                             parentView: (NSView *) parentView
+                      textLayoutManager: (NSTextLayoutManager *) textLayoutManager
+                               location: (id<NSTextLocation>) location;
+
+@property(readonly, assign) NSTextAttachment *textAttachment;
+@property(readonly, assign) NSTextLayoutManager *textLayoutManager;
+@property(readonly, retain) id<NSTextLocation> location;
+@property(retain) NSView *view;
+@property BOOL tracksTextAttachmentViewBounds;
+
+- (void) loadView;
+
+- (CGRect) attachmentBoundsForAttributes: (NSDictionary *) attributes
+                                location: (id<NSTextLocation>) location
+                           textContainer: (NSTextContainer *) textContainer
+                    proposedLineFragment: (CGRect) proposedLineFragment
+                                position: (CGPoint) position;
+
+- (void) _setLocation: (id<NSTextLocation>) location;
 
 @end

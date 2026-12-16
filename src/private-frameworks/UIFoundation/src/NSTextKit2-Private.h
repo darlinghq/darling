@@ -26,6 +26,8 @@
 #import <UIFoundation/NSTextViewportLayoutController.h>
 #import "NSTextContainer-Private.h"
 
+@class NSTextAttachment, NSTextAttachmentViewProvider, NSView;
+
 // A character offset into an NSTextContentStorage.
 @interface _NSTextOffsetLocation : NSObject <NSTextLocation, NSCopying> {
     NSUInteger _offset;
@@ -65,6 +67,8 @@ NSUInteger _NSTextOffsetOfLocation(id<NSTextLocation> location);
     void *_activeWalks;              // innermost running fragment enumeration (TextLayoutFragmentWalk)
     BOOL _adoptedLayoutManager;      // _layoutManager belongs to a text view
     id _delegate;                    // weak: objc_storeWeak / objc_loadWeak only
+    NSMutableArray *_cachedAttachments;         // NSTextAttachment * (pointer identity)
+    NSMutableArray *_cachedAttachmentProviders; // parallel NSTextAttachmentViewProvider *
 }
 @end
 
@@ -82,6 +86,12 @@ typedef struct TextLayoutFragmentWalk {
 - (void) _shiftWalksForEditAt: (NSUInteger) location editedLength: (NSUInteger) editedLength changeInLength: (NSInteger) delta;
 // Drops the laid out fragments from the one that reaches the character offset on (all of them for 0).
 - (void) _invalidateFragmentsFromOffset: (NSUInteger) offset;
+- (NSTextAttachmentViewProvider *) _cachedAttachmentViewProviderForAttachment: (NSTextAttachment *) attachment
+                                                                   parentView: (NSView *) parentView
+                                                                     location: (id<NSTextLocation>) location
+                                                                textContainer: (NSTextContainer *) textContainer
+                                                           excludingProviders: (NSArray *) excludingProviders;
+- (void) _pruneCachedAttachmentProvidersInStorage: (NSTextStorage *) storage;
 @end
 
 @interface NSTextLayoutFragment (UIFoundationPrivate)
