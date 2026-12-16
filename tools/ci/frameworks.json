@@ -31,6 +31,7 @@
   "fw-AVFoundation": {"dirs": ["src/frameworks/AVFoundation"], "deps": ["fw-AVFAudio", "fw-CoreMedia", "fw-IOSurface", "fw-VideoToolbox", "gui-cluster"]},
   "fw-AVKit": {"dirs": ["src/frameworks/AVKit"], "deps": []},
   "fw-Accelerate": {"dirs": ["src/frameworks/Accelerate"], "deps": []},
+  "fw-Accessibility": {"dirs": ["src/frameworks/Accessibility"], "deps": []},
   "fw-Accounts": {"dirs": ["src/frameworks/Accounts"], "deps": []},
   "fw-AddressBook": {"dirs": ["src/frameworks/AddressBook"], "deps": []},
   "fw-AudioVideoBridging": {"dirs": ["src/frameworks/AudioVideoBridging"], "deps": []},
