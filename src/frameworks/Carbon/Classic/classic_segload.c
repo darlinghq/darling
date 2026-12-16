@@ -338,9 +338,19 @@ static struct classic_seg *load_code(struct classic_segloader *sl, int16_t id, s
 		}
 	}
 	if (!(seg = seg_of(sl, id))) {
-		if (sl->nsegs == jt_length / JT_ENTRY) {
-			classic_fail(err, CLASSIC_ERR_RESOURCE, "_LoadSeg: more segments than the %u jump table entries", sl->nsegs);
-			goto refuse;
+		/* A segment need not own a jump table entry of its own: the entries a segment header names may be the ones another
+		   segment named, and each load just rewrites them (Inside Macintosh: Processes, Segment Manager), so the list of loaded
+		   segments is not bounded by the size of the table. */
+		if (sl->nsegs == sl->capacity) {
+			uint32_t capacity = sl->capacity ? sl->capacity * 2 : 16;
+			struct classic_seg *grown = realloc(sl->segs, capacity * sizeof *grown);
+
+			if (!grown) {
+				classic_fail(err, CLASSIC_ERR_HOST, "_LoadSeg: out of memory for the segment list");
+				goto refuse;
+			}
+			sl->segs = grown;
+			sl->capacity = capacity;
 		}
 		seg = &sl->segs[sl->nsegs++];
 	}
@@ -616,6 +626,37 @@ static enum classic_native get_app_parms(struct classic_segloader *sl, uint8_t *
 	return CLASSIC_NATIVE_DONE;
 }
 
+/* _SwapMMUMode (an OS trap, register-based): D0.B is the mode asked for, 0 for 24-bit and 1 for 32-bit addressing, and D0.B comes back
+   as the mode that was in force (Inside Macintosh: Memory, "Address Mode"). The addressing of a program is fixed when it starts (GUESS A1:
+   classic_addressing.h), so the mode that comes back is the program's own and the request changes nothing (GUESS C67). */
+static enum classic_native swap_mmu_mode(struct classic_segloader *sl, uint8_t *regs, struct classic_error *err)
+{
+	uint32_t sp = classic_get32(regs + CLASSIC_REG_A7), d0 = classic_get32(regs + CLASSIC_REG_D0);
+	const uint8_t *stack = guest(sl, sp, 4, "_SwapMMUMode", err);
+
+	if (!stack)
+		return CLASSIC_NATIVE_FAILED;
+	classic_put32(regs + CLASSIC_REG_D0, (d0 & ~0xFFu) | (sl->img->addr24 ? 0u : 1u));
+	classic_put32(regs + CLASSIC_REG_PC, classic_get32(stack));
+	classic_put32(regs + CLASSIC_REG_A7, sp + 4);
+	return CLASSIC_NATIVE_DONE;
+}
+
+/* _FlushCodeCache (an OS trap, no parameters): writes the data cache back and clears the instruction caches of a CPU that has them
+   (Inside Macintosh: Memory, "Manipulating the Processor Caches", pp. 4-28 to 4-33, which the flush selectors of _HWPriv share). The interpreter's caches are off, so there is nothing to flush; the
+   registers are left as they are. */
+static enum classic_native flush_code_cache(struct classic_segloader *sl, uint8_t *regs, struct classic_error *err)
+{
+	uint32_t sp = classic_get32(regs + CLASSIC_REG_A7);
+	const uint8_t *stack = guest(sl, sp, 4, "_FlushCodeCache", err);
+
+	if (!stack)
+		return CLASSIC_NATIVE_FAILED;
+	classic_put32(regs + CLASSIC_REG_PC, classic_get32(stack));
+	classic_put32(regs + CLASSIC_REG_A7, sp + 4);
+	return CLASSIC_NATIVE_DONE;
+}
+
 /* _HWPriv (an OS trap, register-based; the selector is in D0.W, GUESS C46). The selectors IM: Memory documents are the
    processor-cache calls: 0 SwapInstructionCache and 2 SwapDataCache return the previous state of the cache, FALSE, because
    the interpreter's caches are off (the engine's contract); 1 FlushInstructionCache, 3 FlushDataCache and 9
@@ -663,6 +704,8 @@ enum classic_status classic_segload_init(struct classic_segloader *sl, const str
 	sl->segs = calloc(img->jt_length / JT_ENTRY, sizeof *sl->segs);
 	if (!sl->segs)
 		return classic_fail(err, CLASSIC_ERR_HOST, "out of memory for the segment list");
+	sl->nsegs = 0;
+	sl->capacity = img->jt_length / JT_ENTRY;
 	return CLASSIC_OK;
 }
 
@@ -670,6 +713,7 @@ void classic_segload_free(struct classic_segloader *sl)
 {
 	free(sl->segs);
 	sl->segs = NULL;
+	sl->nsegs = sl->capacity = 0;
 }
 
 enum classic_native classic_segload_serve(struct classic_segloader *sl, const struct classic_stub *stub, uint8_t *regs,
@@ -685,5 +729,9 @@ enum classic_native classic_segload_serve(struct classic_segloader *sl, const st
 		return CLASSIC_NATIVE_EXIT;
 	if (stub->kind == CLASSIC_STUB_OS && !strcmp(stub->name, "HWPriv"))
 		return hw_priv(sl, regs, err);
+	if (stub->kind == CLASSIC_STUB_OS && !strcmp(stub->name, "SwapMMUMode"))
+		return swap_mmu_mode(sl, regs, err);
+	if (stub->kind == CLASSIC_STUB_OS && !strcmp(stub->name, "FlushCodeCache"))
+		return flush_code_cache(sl, regs, err);
 	return CLASSIC_NATIVE_UNHANDLED;
 }

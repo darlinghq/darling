@@ -21,6 +21,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <LaunchServices/LaunchServices.h>
 #include <CarbonCore/MacErrors.h>
 #include "LSHostOpen.h"
+#include "LSClassic.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,6 +34,10 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #import <Foundation/Foundation.h>
 #import "LSDatabase.h"
 #include <pthread.h>
+
+// UTType.m: the type-based package check, and whether CoreFoundation was given it to answer kCFURLIsPackageKey.
+__attribute__((visibility("hidden"))) extern Boolean _LSDirectoryIsPackage(CFURLRef url);
+__attribute__((visibility("hidden"))) extern BOOL _LSPackageProviderInstalled;
 
 #define LS_DATABASE_PATH @"/private/var/db/launchservices.db"
 
@@ -1292,6 +1297,8 @@ OSStatus LSCopyItemInfoForURL(CFURLRef inURL, LSRequestedInfo inWhichInfo, LSIte
 			CFTypeRef package = NULL;
 			if ((outItemInfo->flags & kLSItemInfoIsSymlink) == 0 && CFURLCopyResourcePropertyForKey(inURL, kCFURLIsPackageKey, &package, NULL) && package && CFGetTypeID(package) == CFBooleanGetTypeID() && CFBooleanGetValue(package))
 				outItemInfo->flags |= kLSItemInfoIsPackage;
+			else if (!_LSPackageProviderInstalled && (outItemInfo->flags & kLSItemInfoIsSymlink) == 0 && _LSDirectoryIsPackage(inURL))
+				outItemInfo->flags |= kLSItemInfoIsPackage;
 			if (package)
 				CFRelease(package);
 			if (extension && CFEqual(extension, CFSTR("app")))
@@ -1300,6 +1307,9 @@ OSStatus LSCopyItemInfoForURL(CFURLRef inURL, LSRequestedInfo inWhichInfo, LSIte
 		else
 		{
 			outItemInfo->flags |= kLSItemInfoIsPlainFile;
+			// A single-file application of the classic system (Finder type 'APPL').
+			if (_LSIsClassicApplicationURL(inURL))
+				outItemInfo->flags |= kLSItemInfoIsApplication | kLSItemInfoIsClassicApp;
 		}
 		const char *slash = strrchr((const char *) path, '/');
 		if ((slash ? slash[1] : path[0]) == '.')

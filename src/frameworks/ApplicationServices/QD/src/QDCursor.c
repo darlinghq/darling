@@ -114,7 +114,8 @@ CCrsrHandle GetCCursor(short crsrID)
 	const unsigned char *b = (const unsigned char *) *res;
 	unsigned long mapOffset = get32(b + 2), dataOffset = get32(b + 6);
 
-	CCrsrHandle h = (CCrsrHandle) NewHandleClear(sizeof(CCrsr));
+	// a handle the program holds and passes back is made in the heap of the records (MacRecordHeap.h)
+	CCrsrHandle h = (CCrsrHandle) _RecordNewMMHandle(sizeof(CCrsr));
 	if (!h)
 		return NULL;
 	(*h)->crsrType = (short) get16(b);
@@ -278,7 +279,7 @@ void DisposeCCursor(CCrsrHandle cCrsr)
 		if ((*cCrsr)->crsrXData)
 			DisposeHandle((*cCrsr)->crsrXData);
 	}
-	DisposeHandle((Handle) cCrsr);
+	_RecordDisposeMMHandle((Handle) cCrsr);
 }
 
 #endif /* !__LP64__ */

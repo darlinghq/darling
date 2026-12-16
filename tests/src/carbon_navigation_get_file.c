@@ -27,10 +27,19 @@ static int g_failures;
 static int g_events[8], g_count;
 static NavUserAction g_action = 0xFFFF;
 
+static OSErr g_addControlList = 1, g_badMessage = 1;
+
 static void navEvent(NavEventCallbackMessage message, NavCBRecPtr parameters, void *userData)
 {
 	if (g_count < 8)
 		g_events[g_count++] = (int) message;
+	if (message == kNavCBStart)
+	{
+		// The dialog is the system's file panel: it has no area for the program's controls, and says so; a message
+		// that is no message of the dialog is told apart from one that could not be carried out
+		g_addControlList = NavCustomControl(parameters->context, kNavCtlAddControlList, NULL);
+		g_badMessage = NavCustomControl(parameters->context, 99, NULL);
+	}
 	if (message == kNavCBUserAction)
 		g_action = NavDialogGetUserAction(parameters->context);
 }
@@ -63,6 +72,10 @@ int main(void)
 	CHECK(!reply.validRecord);
 	CHECK(g_count == 3 && g_events[0] == kNavCBStart && g_events[1] == kNavCBUserAction && g_events[2] == kNavCBTerminate);
 	CHECK(g_action == kNavUserActionCancel);
+	CHECK(g_addControlList == kNavCustomControlMessageFailedErr);
+	CHECK(g_badMessage == kNavInvalidCustomControlMessageErr);
+	// Outside the event procedure there is no dialog to control
+	CHECK(NavCustomControl(NULL, kNavCtlAddControlList, NULL) == kNavWrongDialogStateErr);
 	CHECK(NavDisposeReply(&reply) == noErr);
 	DisposeHandle((Handle) types);
 	CHECK(NavUnload() == noErr);

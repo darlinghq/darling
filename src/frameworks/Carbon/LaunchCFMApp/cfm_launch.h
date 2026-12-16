@@ -5,6 +5,7 @@
 #define CFM_LAUNCH_H
 
 #include "cfm_host.h"
+#include "cfm_layout.h"
 #include "cfm_status.h"
 
 /* The entry points of a prepared fragment: the guest addresses of the transition vectors of main, init and
@@ -25,6 +26,16 @@ struct cfm_fragment {
    section's totalSize is not found. */
 int cfm_find_export(const struct cfm_fragment *f, const char *name, uint32_t *tvect);
 
+/* The symbols a fragment exports, as FindSymbol, CountSymbols and GetIndSymbol report them (Inside Macintosh: PowerPC System Software,
+   chapter 3): the guest address and the class (PEF_SYMBOL_CODE, _DATA or _TVECT; an export of another class is not found). The
+   re-exported imports are counted but have no address here, so cfm_export_at does not find them. */
+enum { CFM_EXPORT_NAME_MAX = 256 };  /* a Str255's bytes and the NUL */
+int cfm_find_symbol_export(const struct cfm_fragment *f, const char *name, uint32_t *address, uint8_t *symbol_class);
+uint32_t cfm_export_count(const struct cfm_fragment *f);
+/* Export number index (0 to cfm_export_count - 1, in the container's table order) with its name as a C string in name, which has
+   CFM_EXPORT_NAME_MAX bytes. Zero for a re-export or a name that is too long. */
+int cfm_export_at(const struct cfm_fragment *f, uint32_t index, char *name, uint32_t *address, uint8_t *symbol_class);
+
 void cfm_fragment_free(struct cfm_fragment *f);
 
 /* Takes the PEF file in file (len bytes, which must stay alive: the names the resolver keeps point into it)
@@ -33,6 +44,17 @@ void cfm_fragment_free(struct cfm_fragment *f);
    region, imports are resolved through the host, sections are relocated and then protected by kind. On any
    failure err says what and out is not written; regions mapped so far stay (the caller exits). */
 enum cfm_status cfm_prepare(const uint8_t *file, size_t len, const struct cfm_host *host,
+	struct cfm_fragment *out, struct cfm_error *err);
+
+/* The same for a fragment that is a library, which a program asks the Code Fragment Manager for (GetMemFragment): it has no main
+   (Mac OS Runtime Architectures, chapter 1, "Fragment Initialization": only an application must define one). entries.main is then absent. */
+enum cfm_status cfm_prepare_library(const uint8_t *file, size_t len, const struct cfm_host *host,
+	struct cfm_fragment *out, struct cfm_error *err);
+
+/* cfm_prepare with the fragment's one unpacked or pattern data section placed in a region the caller owns (cfm_layout.h): no region is
+   mapped for it, and it is not protected. The CFM-68K application loader's way to put the A5 world where the classic image's A5
+   is. CFM_ERR_PLACEMENT if the fragment does not fit it; any other failure is cfm_prepare's. */
+enum cfm_status cfm_prepare_placed(const uint8_t *file, size_t len, const struct cfm_host *host, const struct cfm_placement *placement,
 	struct cfm_fragment *out, struct cfm_error *err);
 
 #endif

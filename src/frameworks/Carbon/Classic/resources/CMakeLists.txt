@@ -21,7 +21,9 @@ set(CLASSIC_SYSTEM_SOURCES
 	StringManipulation.r
 	Tokens.r
 	Dialogs.r
+	Lists.r
 	SystemFont.r
+	Sounds.r
 )
 
 set(CLASSIC_SYSTEM_RSRC ${CMAKE_CURRENT_BINARY_DIR}/ClassicSystem.rsrc)
@@ -48,6 +50,9 @@ add_test(NAME classic_system_compile
 add_test(NAME classic_system_font_converter
 	COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/bdf_to_nfnt_test.py ${CMAKE_CURRENT_SOURCE_DIR}/bdf_to_nfnt.py
 		${CMAKE_CURRENT_SOURCE_DIR}/SystemFont.r)
+# Sounds.r is made by gen_snd.py (the beep is synthesised, not recorded); the test fails when the checked-in file differs
+add_test(NAME classic_system_sound_generator
+	COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/gen_snd.py --check ${CMAKE_CURRENT_SOURCE_DIR}/Sounds.r)
 add_test(NAME classic_system
 	COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/classic_system_test.py ${CLASSIC_SYSTEM_RSRC})
 add_test(NAME classic_system_build

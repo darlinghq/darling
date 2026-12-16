@@ -101,14 +101,14 @@ static uint32_t wrap_func_with_sig(void* sym_addr, const char* sym_name, const c
 	char* err_out, size_t err_cap);
 static uint32_t wrap_slot(const struct dlsym32_slot* want, char* err_out, size_t err_cap);
 
-// Functions of the signature table whose pointer arguments all point to bytes (a name) or are not dereferenced at all,
-// which read the same in either byte order
+// Functions of the signature table whose pointer arguments (p) all point to bytes (a name) or are not dereferenced at
+// all, which read the same in either byte order. A function whose pointer arguments are only bytes should say so in
+// its signature (s) instead of being listed here.
 static bool pointers_are_bytes(const char* name)
 {
 	// free and realloc only hand back the address of a block the host allocator gave out; they never look into it.
-	// memfd_create takes the name of the file (bytes)
 	static const char* const names[] = { "eglGetProcAddress", "glXGetProcAddress", "glXGetProcAddressARB", "free",
-		"realloc", "memfd_create" };
+		"realloc" };
 	for (size_t i = 0; name && i < sizeof(names) / sizeof(names[0]); i++)
 		if (strcmp(name, names[i]) == 0)
 			return true;
@@ -165,7 +165,7 @@ uint32_t emu_dlsym32_wrap(void* sym_addr, const char* sym_name, char* err_out, s
 
 	const char* sig = emu_dlsym32_lookup_sig(sym_name);
 	const struct emu_hl_library* hl_lib = NULL;
-	const struct emu_hl_func* hl_fn = sig ? NULL : emu_hl_find(sym_name, &hl_lib);
+	const struct emu_hl_func* hl_fn = sig ? NULL : emu_hl_find_provider(sym_name, sym_addr, &hl_lib);
 	if (hl_fn) {
 		const char* why = emu_hostlib32_unsupported(hl_lib, hl_fn->type);
 		if (why) {
@@ -305,7 +305,7 @@ bool emu_dlsym32_sig_valid(const char* sig)
 	size_t n = 0, displays = 0;
 	for (const char* p = sig + 2; *p; p++, n++) {
 		displays += *p == 'D';
-		if (n >= EMU_DLSYM32_MAX_ARGS || strchr("biuLUpqfdD", *p) == NULL || displays > 1)
+		if (n >= EMU_DLSYM32_MAX_ARGS || strchr("biuLUpsqfdD", *p) == NULL || displays > 1)
 			return false;
 	}
 	return true;

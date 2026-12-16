@@ -30,10 +30,10 @@ enum classic_status {
 	CLASSIC_ERR_HOST,     /* the host could not map a region, or mapped one that is unaligned or above 4 GiB */
 	CLASSIC_ERR_TABLE,    /* the generated tables lack an entry the builder needs, or disagree on its size */
 	CLASSIC_ERR_RESOURCE, /* a CODE 0, SIZE or cfrg resource that is too short or whose fields contradict each other */
-	CLASSIC_ERR_NO_CODE,  /* no CODE 0 and no cfrg 0: not a classic application */
+	CLASSIC_ERR_NO_CODE,  /* no CODE 0: with no cfrg 0 either, not a classic application; a CFM-68K one needs it for its A5 world sizes */
 	CLASSIC_ERR_PPC,      /* the application has a PowerPC fragment: LaunchCFMApp runs it, not this builder */
 	CLASSIC_ERR_MODEL,    /* the application needs a newer CPU model than the one configured */
-	CLASSIC_ERR_UNSUPPORTED,  /* a CFM-68K application, whose loader is not built yet (plan task C3) */
+	CLASSIC_ERR_UNSUPPORTED,  /* something this layer does not do: a CFM-68K segment reaching the unpatched _LoadSeg, a _HWPriv selector it does not serve */
 };
 
 #define CLASSIC_ERROR_MESSAGE 200
@@ -100,8 +100,10 @@ struct classic_region {
 /* What a native stub stands for. Stub 0 is the return stub that ends a nested run, stubs 1 to 64 are the exception
    vectors (stub 1 + n for vector n, a report that the app took an exception nobody handles; vector 10's, stub 11, is also
    where the dispatcher ends when the application runs in user mode), and one stub follows
-   for every OS and Toolbox trap slot that exists, in table order. */
-enum classic_stub_kind { CLASSIC_STUB_RETURN, CLASSIC_STUB_VECTOR, CLASSIC_STUB_OS, CLASSIC_STUB_TOOLBOX };
+   for every OS and Toolbox trap slot that exists, in table order, and then CLASSIC_IMPORT_STUBS stubs of kind IMPORT (index n: the
+   n-th of enum classic_mm_import), the routines that a CFM-68K program imports by name and the engine serves (classic_mm.h). */
+enum classic_stub_kind { CLASSIC_STUB_RETURN, CLASSIC_STUB_VECTOR, CLASSIC_STUB_OS, CLASSIC_STUB_TOOLBOX, CLASSIC_STUB_IMPORT };
+enum { CLASSIC_IMPORT_STUBS = 45 };  /* the 4 of InterfaceLib, the 30 of AppearanceLib and the 11 of NavigationLib (classic_mm.h); classic_run.c asserts it */
 
 /* The status of a trap in trap-status.tsv (the generator's enum, which traps.c asserts equal). */
 enum classic_trap_status {
@@ -120,6 +122,9 @@ struct classic_stub {
 	const char *name;  /* the trap name, or the dispatcher's, for a trap stub; NULL otherwise */
 };
 
+/* The most extra regions an image keeps: one stack for each thread that runs a 68k routine called back by the Toolbox */
+#define CLASSIC_IMAGE_EXTRA 16
+
 struct classic_image {
 	struct classic_region lowmem;  /* address is where the host put the block, not 0 */
 	uint64_t address_limit;        /* the end no region may pass: 16 MiB for a 24-bit application (always on a 68000 or 68010), else 4 GiB */
@@ -130,10 +135,13 @@ struct classic_image {
 	   native_base + 2 * n. The engine is created with native_base and nstubs. */
 	struct classic_region support;
 	uint32_t dispatcher, native_base, nstubs;
+	uint32_t import_first;       /* the id of the first import stub: the stub of import n is import_first + n */
 	struct classic_stub *stubs;  /* nstubs entries, host-side; freed by classic_image_free */
 	struct classic_region world;  /* the A5 world: the globals below A5, the application parameters and jump table above */
 	struct classic_region stack;
 	struct classic_region app_files;  /* the Finder information of an empty list of files, mapped by classic_segload_init */
+	struct classic_region extra[CLASSIC_IMAGE_EXTRA];  /* the stacks of the threads that run 68k routines the Toolbox calls back (classic_image_add_region) */
+	size_t nextra;
 	uint32_t a5, stack_base, appl_limit, jt_offset, jt_length, identity;  /* what the low-memory globals are set from */
 	/* The registers the 68k starts with: the first jump table entry, the top of the stack, supervisor mode with the
 	   interrupt mask clear (plan section 3); A5 is in a5 and every other register is 0. */
@@ -159,6 +167,10 @@ void classic_image_free(struct classic_image *img);
 
 /* The host pointer for [address, address + length) of the guest as the 68k sees it: addresses below 64 KiB
    are the low-memory block, as in the engine. NULL if the range is not inside one region of img. */
+/* Makes the length bytes at host, guest address address, a region of the image (the stack of a thread of its own, which the native traps read the return address
+   from); 0 when there is no room for another */
+int classic_image_add_region(struct classic_image *img, uint8_t *host, uint32_t address, uint32_t length);
+
 uint8_t *classic_image_at(const struct classic_image *img, uint32_t address, uint32_t length);
 
 #endif

@@ -23,6 +23,7 @@
 // Foundation, and then the response procedure is called (or, for (NMUPP) -1, the request is removed). The mark in the
 // Application menu, the icon and the sound are not shown.
 #include <HIToolbox/Notification.h>
+#include <CarbonCore/MixedModeCallable.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreFoundation/CFUserNotification.h>
 #include <pthread.h>
@@ -93,8 +94,8 @@ static void notify(CFRunLoopTimerRef timer, void* info)
 	showText(request->nmStr);
 	if (request->nmResp == (NMUPP) -1)
 		NMRemove(request);
-	else if (request->nmResp)
-		request->nmResp(request);
+	else if (request->nmResp)  // a program's UPP: a PowerPC program's is a transition vector, a 68k program's an address (MixedModeCallable.h)
+		(*_MixedModeCallableProc(request->nmResp))(request);
 }
 
 OSErr NMInstall(NMRecPtr nmReqPtr)

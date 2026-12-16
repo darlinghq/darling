@@ -204,6 +204,7 @@ Boolean EmptyRgn(RgnHandle rgn);
 Boolean EqualRgn(RgnHandle rgnA, RgnHandle rgnB);
 Boolean PtInRgn(Point pt, RgnHandle rgn);
 Boolean RectInRgn(const Rect *r, RgnHandle rgn);
+Boolean IsRegionRectangular(RgnHandle region);
 Rect *GetRegionBounds(RgnHandle region, Rect *bounds);
 Boolean EqualPt(Point a, Point b);
 /* The smallest rectangle that has both points as corners */
@@ -492,9 +493,24 @@ GDHandle GetDeviceList(void);
 GDHandle GetNextDevice(GDHandle curDevice);
 GDHandle GetMaxDevice(const Rect *globalRect);
 GDHandle GetGDevice(void);
+GDHandle LMGetTheGDevice(void);
 void SetGDevice(GDHandle gd);
 GDHandle GetGWorldDevice(GWorldPtr offscreenGWorld);
 Boolean TestDeviceAttribute(GDHandle gdh, short attribute);
+
+/* DeviceLoop calls the drawing procedure once for every screen device that the region touches (32-bit only) */
+typedef void (*DeviceLoopDrawingProcPtr)(short depth, short deviceFlags, GDHandle targetDevice, long userData);
+typedef DeviceLoopDrawingProcPtr DeviceLoopDrawingUPP;
+typedef unsigned long DeviceLoopFlags;
+enum {
+	singleDevices = 1 << 0,
+	dontMatchSeeds = 1 << 1,
+	allDevices = 1 << 2
+};
+DeviceLoopDrawingUPP NewDeviceLoopDrawingUPP(DeviceLoopDrawingProcPtr userRoutine);
+void DisposeDeviceLoopDrawingUPP(DeviceLoopDrawingUPP userUPP);
+void InvokeDeviceLoopDrawingUPP(short depth, short deviceFlags, GDHandle targetDevice, long userData, DeviceLoopDrawingUPP userUPP);
+void DeviceLoop(RgnHandle drawingRgn, DeviceLoopDrawingUPP drawingProc, long userData, DeviceLoopFlags flags);
 
 /* Color and depth of the current and of any graphics device (32-bit only) */
 long Color2Index(const RGBColor *myColor);
@@ -515,6 +531,8 @@ typedef ITabPtr * ITabHandle;
 void MakeITable(CTabHandle cTabH, ITabHandle iTabH, short res);
 void Index2Color(long index, RGBColor *aColor);
 void SetEntries(short start, short count, ColorSpec *aTable);
+void ProtectEntry(short index, Boolean protect);
+void ReserveEntry(short index, Boolean reserve);
 void SaveEntries(CTabHandle srcTable, CTabHandle resultTable, ReqListRec *selection);
 short HasDepth(GDHandle aDevice, short depth, short whichFlags, short flags);
 OSErr SetDepth(GDHandle aDevice, short depth, short whichFlags, short flags);
@@ -555,7 +573,9 @@ enum {
 	pmNoUpdates = 0x8000, pmBkUpdates = 0xA000, pmFgUpdates = 0xC000, pmAllUpdates = 0xE000
 };
 PaletteHandle NewPalette(short entries, CTabHandle srcColors, short srcUsage, short srcTolerance);
+PaletteHandle GetNewPalette(short PaletteID);
 void DisposePalette(PaletteHandle srcPalette);
+void CopyPalette(PaletteHandle srcPalette, PaletteHandle dstPalette, short srcEntry, short dstEntry, short dstLength);
 void SetPalette(WindowRef dstWindow, PaletteHandle srcPalette, Boolean cUpdates);
 void NSetPalette(WindowRef dstWindow, PaletteHandle srcPalette, short nCUpdates);
 PaletteHandle GetPalette(WindowRef srcWindow);

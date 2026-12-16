@@ -35,6 +35,7 @@ set(DARLING_SWIFT_GENERATED_DYLIBS
 	libswiftCoreFoundation.dylib
 	libswiftDispatch.dylib
 	libswiftos.dylib
+	libswiftOSLog.dylib
 	libswiftXPC.dylib
 	libswiftUniformTypeIdentifiers.dylib
 	libswiftIOKit.dylib

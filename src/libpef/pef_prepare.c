@@ -27,8 +27,12 @@ enum pef_status pef_reloc_headers(const struct pef_container *c, const struct pe
 		uint32_t first = pef_be32(e + 8);
 		struct pef_section s;
 
-		if (pef_be16(e + 2) != 0)
-			return PEF_ERR_RESERVED_NONZERO;
+		// QUIRK: the reservedA word at e + 2 is not checked, although the PEF
+		// description reserves it. Fat applications shipped for PowerPC Macs carry
+		// nonzero values there and ran under the Code Fragment Manager, so it cannot
+		// have rejected them. Evidence: inference (tier 5), approved by the
+		// maintainer; no black-box check. All classic Mac OS versions with CFM.
+		// Test: test_reloc_headers "reservedA is not checked" (GUESS G34).
 		if (pef_section(c, index, &s) != PEF_OK || !pef_section_is_instantiated(&s))
 			return PEF_ERR_RELOC_HEADER_SECTION;
 		if (headers[index].present)

@@ -9,6 +9,7 @@
 #define CLASSIC_GP_DEFAULT_H 480
 
 struct classic_grafport *classic_grafport_active(void);
+struct classic_grafport *classic_grafport_installed(void);
 struct classic_grafport_entry *classic_grafport_find_shadow(struct classic_grafport *gp, const void *shadow_host);
 struct classic_grafport_entry *classic_grafport_find_carbon(struct classic_grafport *gp, const void *carbon_port);
 struct classic_grafport_entry *classic_grafport_add(struct classic_grafport *gp, uint8_t *shadow_host,

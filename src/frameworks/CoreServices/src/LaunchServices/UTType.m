@@ -468,27 +468,76 @@ static NSArray<NSString*>* lowercasedStrings(id value)
 	return result;
 }
 
-// Whether a declared type, or one of its ancestors, is com.apple.package or com.apple.bundle.
+// Whether a declared type, or one of its ancestors, is one of the targets.
 // Ancestors the process does not declare are looked up in the type registry.
-static BOOL typeIsPackageOrBundle(NSString* type, NSDictionary<NSString*, NSArray<NSString*>*>* declaredParents, NSMutableSet<NSString*>* visited)
+static BOOL typeConformsToAny(NSString* type, NSArray<NSString*>* targets, NSDictionary<NSString*, NSArray<NSString*>*>* declaredParents, NSMutableSet<NSString*>* visited)
 {
 	if ([visited containsObject: type] || [visited count] >= kMaxVisitedTypes)
 		return NO;
 	[visited addObject: type];
 
-	if ([type isEqualToString: (NSString*) kUTTypePackage] || [type isEqualToString: (NSString*) kUTTypeBundle])
-		return YES;
+	for (NSString* target in targets)
+	{
+		if ([type caseInsensitiveCompare: target] == NSOrderedSame)
+			return YES;
+	}
 
 	NSArray<NSString*>* parents = [declaredParents objectForKey: type];
 	if (parents == nil)
-		return UTTypeConformsTo((CFStringRef) type, kUTTypePackage) || UTTypeConformsTo((CFStringRef) type, kUTTypeBundle);
+	{
+		for (NSString* target in targets)
+		{
+			if (UTTypeConformsTo((CFStringRef) type, (CFStringRef) target))
+				return YES;
+		}
+		return NO;
+	}
 
 	for (NSString* parent in parents)
 	{
-		if (typeIsPackageOrBundle(parent, declaredParents, visited))
+		if (typeConformsToAny(parent, targets, declaredParents, visited))
 			return YES;
 	}
 	return NO;
+}
+
+static BOOL typeIsPackageOrBundle(NSString* type, NSDictionary<NSString*, NSArray<NSString*>*>* declaredParents, NSMutableSet<NSString*>* visited)
+{
+	return typeConformsToAny(type, [NSArray arrayWithObjects: (NSString*) kUTTypePackage, (NSString*) kUTTypeBundle, nil], declaredParents, visited);
+}
+
+// The types an Info.plist exports or imports: the lowercased identifier to the types it conforms to,
+// to its name extensions, and to its identifier as written; order lists the lowercased identifiers in declaration
+// order. Exported declarations come first and win over an imported declaration of the same identifier.
+static void collectDeclaredTypes(NSDictionary* info, NSMutableDictionary<NSString*, NSArray<NSString*>*>* declaredParents,
+	NSMutableDictionary<NSString*, NSArray<NSString*>*>* declaredExtensions, NSMutableDictionary<NSString*, NSString*>* written,
+	NSMutableArray<NSString*>* order)
+{
+	for (NSString* key in [NSArray arrayWithObjects: (NSString*) kUTExportedTypeDeclarationsKey, (NSString*) kUTImportedTypeDeclarationsKey, nil])
+	{
+		id declarations = [info objectForKey: key];
+		if (![declarations isKindOfClass: [NSArray class]])
+			continue;
+		for (id declaration in declarations)
+		{
+			if (![declaration isKindOfClass: [NSDictionary class]])
+				continue;
+			id rawIdentifier = [declaration objectForKey: @"UTTypeIdentifier"];
+			if ([rawIdentifier isKindOfClass: [NSArray class]] && [rawIdentifier count] == 1)
+				rawIdentifier = [rawIdentifier objectAtIndex: 0];
+			if (![rawIdentifier isKindOfClass: [NSString class]] || [rawIdentifier length] == 0)
+				continue;
+			id tags = [declaration objectForKey: @"UTTypeTagSpecification"];
+			NSString* name = [rawIdentifier lowercaseString];
+			if ([declaredParents objectForKey: name] != nil)
+				continue;
+			[order addObject: name];
+			[declaredParents setObject: lowercasedStrings([declaration objectForKey: @"UTTypeConformsTo"]) forKey: name];
+			[declaredExtensions setObject: lowercasedStrings([tags isKindOfClass: [NSDictionary class]]
+				? [tags objectForKey: (NSString*) kUTTagClassFilenameExtension] : nil) forKey: name];
+			[written setObject: rawIdentifier forKey: name];
+		}
+	}
 }
 
 // The name extensions the running program's own Info.plist declares as packages: types declared
@@ -513,25 +562,7 @@ static NSSet<NSString*>* mainBundlePackageExtensions(void)
 
 		if ([info isKindOfClass: [NSDictionary class]])
 		{
-			for (NSString* key in [NSArray arrayWithObjects: (NSString*) kUTExportedTypeDeclarationsKey, (NSString*) kUTImportedTypeDeclarationsKey, nil])
-			{
-				id declarations = [info objectForKey: key];
-				if (![declarations isKindOfClass: [NSArray class]])
-					continue;
-				for (id declaration in declarations)
-				{
-					if (![declaration isKindOfClass: [NSDictionary class]])
-						continue;
-					NSArray<NSString*>* identifier = lowercasedStrings([declaration objectForKey: @"UTTypeIdentifier"]);
-					if ([identifier count] != 1)
-						continue;
-					id tags = [declaration objectForKey: @"UTTypeTagSpecification"];
-					NSString* name = [identifier objectAtIndex: 0];
-					[declaredParents setObject: lowercasedStrings([declaration objectForKey: @"UTTypeConformsTo"]) forKey: name];
-					[declaredExtensions setObject: lowercasedStrings([tags isKindOfClass: [NSDictionary class]]
-						? [tags objectForKey: (NSString*) kUTTagClassFilenameExtension] : nil) forKey: name];
-				}
-			}
+			collectDeclaredTypes(info, declaredParents, declaredExtensions, [NSMutableDictionary dictionary], [NSMutableArray array]);
 
 			for (NSString* identifier in declaredExtensions)
 			{
@@ -578,6 +609,65 @@ static NSSet<NSString*>* mainBundlePackageExtensions(void)
 	}
 }
 
+// The parsed declarations of the running program, as the dictionaries collectDeclaredTypes fills (keys parents,
+// extensions, written, order), computed again when the Info.plist object changes. Nil without Info.plist.
+static NSDictionary* mainBundleDeclarations(void)
+{
+	static NSDictionary* cachedInfo = nil;
+	static NSDictionary* cachedDeclarations = nil;
+
+	@synchronized([NSBundle class])
+	{
+		NSDictionary* info = [[NSBundle mainBundle] infoDictionary];
+		if (![info isKindOfClass: [NSDictionary class]])
+			return nil;
+		if (cachedDeclarations != nil && cachedInfo == info)
+			return [[cachedDeclarations retain] autorelease];
+
+		NSMutableDictionary* parents = [NSMutableDictionary dictionary];
+		NSMutableDictionary* extensions = [NSMutableDictionary dictionary];
+		NSMutableDictionary* written = [NSMutableDictionary dictionary];
+		NSMutableArray* order = [NSMutableArray array];
+		collectDeclaredTypes(info, parents, extensions, written, order);
+
+		[cachedInfo release];
+		cachedInfo = [info retain];
+		[cachedDeclarations release];
+		cachedDeclarations = [[NSDictionary alloc] initWithObjectsAndKeys: parents, @"parents", extensions, @"extensions",
+			written, @"written", order, @"order", nil];
+		return [[cachedDeclarations retain] autorelease];
+	}
+}
+
+// The running program's own types for a name extension that the registry does not know, as a program that
+// was never registered with LaunchServices has no entries there (see mainBundlePackageExtensions). The
+// identifiers are as declared, restricted to those conforming to conformingTo when given.
+static NSArray<NSString*>* mainBundleIdentifiersForExtension(NSString* extension, NSString* conformingTo)
+{
+	NSDictionary* declarations = mainBundleDeclarations();
+	NSMutableArray<NSString*>* result = [NSMutableArray array];
+
+	for (NSString* identifier in [declarations objectForKey: @"order"])
+	{
+		if (![[[declarations objectForKey: @"extensions"] objectForKey: identifier] containsObject: [extension lowercaseString]])
+			continue;
+		if (conformingTo == nil || typeConformsToAny(identifier, [NSArray arrayWithObject: conformingTo], [declarations objectForKey: @"parents"], [NSMutableSet set]))
+			[result addObject: [[declarations objectForKey: @"written"] objectForKey: identifier]];
+	}
+	return result;
+}
+
+// Whether a type the running program declares conforms to target along its declared conformances,
+// continuing into the registry for ancestors it does not declare.
+static BOOL mainBundleTypeConformsTo(NSString* uti, NSString* target)
+{
+	NSDictionary* declared = [mainBundleDeclarations() objectForKey: @"parents"];
+	NSString* name = [uti lowercaseString];
+
+	return [declared objectForKey: name] != nil
+		&& typeConformsToAny(name, [NSArray arrayWithObject: target], declared, [NSMutableSet set]);
+}
+
 // Whether a directory is a package by its type, for kCFURLIsPackageKey (CoreFoundation checks the
 // Finder's bundle bit itself): a type declared for its name extension conforms to com.apple.package,
 // or an application declares a document type with that extension, or of such a type, with
@@ -614,7 +704,8 @@ static Boolean extensionIsPackageLocked(FMDatabase* db, NSString* extension)
 	return result;
 }
 
-static Boolean directoryIsPackage(CFURLRef url)
+__attribute__((visibility("hidden")))
+Boolean _LSDirectoryIsPackage(CFURLRef url)
 {
 	__block Boolean result = false;
 	NSAutoreleasePool* pool = [[NSAutoreleasePool alloc] init];
@@ -643,11 +734,22 @@ static Boolean directoryIsPackage(CFURLRef url)
 	return result;
 }
 
-// CoreFoundation answers kCFURLIsPackageKey through LaunchServices once it is loaded.
+// Darling's CoreFoundation answers kCFURLIsPackageKey through LaunchServices once it is loaded.
+// A CoreFoundation taken from macOS has no such hook, so this library must still load over it, and
+// LSCopyItemInfoForURL then asks _LSDirectoryIsPackage itself (_LSPackageProviderInstalled is NO).
+extern void _CFURLSetPackageProvider(_CFURLPackageProvider provider) __attribute__((weak_import));
+
+__attribute__((visibility("hidden")))
+BOOL _LSPackageProviderInstalled;
+
 __attribute__((constructor))
 static void registerPackageProvider(void)
 {
-	_CFURLSetPackageProvider(directoryIsPackage);
+	if (_CFURLSetPackageProvider != NULL)
+	{
+		_CFURLSetPackageProvider(_LSDirectoryIsPackage);
+		_LSPackageProviderInstalled = YES;
+	}
 }
 
 _Nullable CFArrayRef
@@ -667,6 +769,19 @@ UTTypeCreateAllIdentifiersForTag(
 	LS_IN_DATABASE(dq, db) {
 		result = [identifiersForTagLocked(db, (NSString*) inTagClass, (NSString*) inTag, (NSString*) inConformingToUTI) retain];
 	} LS_END_DATABASE;
+
+	// Outside the database block: the conformance checks take the database themselves.
+	if ([(NSString*) inTagClass isEqualToString: (NSString*) kUTTagClassFilenameExtension] && isDynamicIdentifier([result objectAtIndex: 0]))
+	{
+		NSAutoreleasePool* pool = [[NSAutoreleasePool alloc] init];
+		NSArray* declared = mainBundleIdentifiersForExtension((NSString*) inTag, (NSString*) inConformingToUTI);
+		if ([declared count] > 0)
+		{
+			[result release];
+			result = [declared retain];
+		}
+		[pool drain];
+	}
 
 	return (CFArrayRef) result;
 }
@@ -750,6 +865,15 @@ UTTypeConformsTo(
 	LS_IN_DATABASE(dq, db) {
 		retval = conformsLocked(db, (NSString*) inUTI, (NSString*) inConformsToUTI);
 	} LS_END_DATABASE;
+
+	// Outside the database block: ancestors the program does not declare are asked of the registry again.
+	// A type the registry declares is the registry's to say: a program cannot add conformances to it.
+	if (!retval && !UTTypeIsDeclared(inUTI))
+	{
+		NSAutoreleasePool* pool = [[NSAutoreleasePool alloc] init];
+		retval = mainBundleTypeConformsTo((NSString*) inUTI, (NSString*) inConformsToUTI);
+		[pool drain];
+	}
 
 	return retval;
 }

@@ -178,6 +178,10 @@ static struct MenuWindow* createMenuWindow(CGRect frame, CGWindowLevel level)
 		return NULL;
 	win->connection = connection;
 	win->frame = frame;
+	// the window system's place of the menu: the program's global space may be a part of the host display
+	CGPoint hostOffset = _HIClassicHostOffset();
+
+	frame = CGRectOffset(frame, hostOffset.x, hostOffset.y);
 	win->width = (size_t) ceil(frame.size.width);
 	win->height = (size_t) ceil(frame.size.height);
 
@@ -1366,9 +1370,23 @@ static MenuItemIndex itemAtPoint(const struct Level* level, CGPoint point)
 	return 0;
 }
 
+// Whether the point is on one of the open menus. A menu is in front of the menu bar it opened from: one that is too tall to go under
+// its title is moved up to fit the display, and then it covers part of the bar, where a point belongs to the menu and not to a title.
+static bool pointInOpenMenu(const struct Tracking* tracking, CGPoint point)
+{
+	for (int depth = 0; depth < tracking->depth; depth++)
+	{
+		const struct Level* level = &tracking->levels[depth];
+
+		if (point.x >= level->origin.x && point.x < level->origin.x + level->layout.width && point.y >= level->origin.y && point.y < level->origin.y + level->layout.height)
+			return true;
+	}
+	return false;
+}
+
 static ItemCount titleAtPoint(const struct Tracking* tracking, CGPoint point)
 {
-	if (!tracking->fromBar || point.y < tracking->barOrigin.y || point.y >= tracking->barOrigin.y + barHeight())
+	if (!tracking->fromBar || point.y < tracking->barOrigin.y || point.y >= tracking->barOrigin.y + barHeight() || pointInOpenMenu(tracking, point))
 		return (ItemCount) -1;
 
 	CGFloat x = point.x - tracking->barOrigin.x;

@@ -14,6 +14,8 @@
 #include "cfm_native.h"
 #include "cfm_native_m68k.h"
 
+#define CARBONSOUND_IMAGE "/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/CarbonSound.framework/Versions/A/CarbonSound"
+#define HISERVICES_IMAGE "/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/HIServices"
 #define CARBONCORE "/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/CarbonCore"
 
 extern uint32_t cfm_call(const uint32_t *tvect, uint32_t arg);
@@ -43,7 +45,7 @@ int main(int argc, char **argv)
 	static struct cfm_native native;
 	static struct cfm_fragments fragments;
 	const char *why;
-	uint32_t dispatch, hook, names;
+	uint32_t dispatch, hook, names, set_app, null_output;
 
 	cfm_posix_init(&posix_state, map_hint(), call, &host);
 	why = cfm_native_init(&native, &host, cfm_native_find_in_toolbox, &host, argc > 1 ? argv[1] : NULL);
@@ -70,11 +72,19 @@ int main(int argc, char **argv)
 		fprintf(stderr, "LaunchCFMApp: cannot make the table of code fragment connections\n");
 		return 1;
 	}
+	native.env.fragments = &fragments;
 	/* CarbonCore is found at its install path, so that LaunchCFMApp does not link it; a program without it can still run */
 	if (host.open_library(host.ctx, CARBONCORE) && host.lookup(host.ctx, CARBONCORE, "__cfm_register_fragment_loader", &hook))
 		cfm_fragments_register_with_carbon(&fragments, (cfm_register_loader_fn)(uintptr_t)hook);
 	else
 		fprintf(stderr, "LaunchCFMApp: CarbonCore has no loader hook: GetSharedLibrary and FindSymbol will fail\n");
+	/* the Process Manager reports the program as the application file of this process (HIServices finds it at its install path as well) */
+	if (argc > 1 && host.open_library(host.ctx, HISERVICES_IMAGE) && host.lookup(host.ctx, HISERVICES_IMAGE, "_HIProcessSetApplicationFile", &set_app))
+		((void (*)(const char *))(uintptr_t)set_app)(argv[1]);
+	/* the Sound Manager of the classic system always had sound output: without a sound device a channel still runs, silently and in real
+	   time (CarbonSound, _SndSetNullOutputWhenUnavailable) */
+	if (host.open_library(host.ctx, CARBONSOUND_IMAGE) && host.lookup(host.ctx, CARBONSOUND_IMAGE, "_SndSetNullOutputWhenUnavailable", &null_output))
+		((void (*)(int))(uintptr_t)null_output)(1);
 	/* the Resource Manager of the classic system compared resource names without regard to case (see Resources.cpp) */
 	if (host.lookup(host.ctx, CARBONCORE, "__ResourceManagerUseClassicNames", &names))
 		((void (*)(int))(uintptr_t)names)(1);

@@ -2,7 +2,6 @@
 # symbol that nothing the image loads defines. The test fails for a symbol that is not listed (a new gap) and for an entry
 # that no longer applies (so that a fixed gap is removed from here).
 
-# libsystem_platform: getcontext and __setcontext, which setcontext and swapcontext call, are defined by no ppc image, so a ppc
-# program cannot use those (the other functions of the library are not affected)
+# libsystem_platform: __setcontext, which setcontext and swapcontext call, is defined by no ppc image, so a ppc program cannot
+# use those (the other functions of the library are not affected)
 /usr/lib/system/libsystem_platform.dylib __setcontext
-/usr/lib/system/libsystem_platform.dylib _getcontext

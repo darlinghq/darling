@@ -11,6 +11,8 @@
 #include <QD/QD.h>
 #include "QDLines.h"
 #include <CarbonCore/MacRecordHeap.h>
+#include "QDClassicRegion.h"
+#include <pthread.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,8 +47,155 @@ static short clampShort(int32_t v) {
 	return v > 32767 ? 32767 : (v < -32768 ? -32768 : (short) v);
 }
 
+// Which handles are ours. NewRgn registers the handle it makes and DisposeRgn forgets it; any other handle that reaches a region
+// function (a resource, a handle the program made) holds classic region data, which is turned into the list of rectangles on its
+// first call (adopt), in the handle itself so that it stays the program's handle, and from then on it is registered too, as an
+// adopted one. A program may free an adopted handle with the Memory Manager (ReleaseResource) and the address may come back as
+// another handle, so an adopted entry also has to pass the block's own consistency check (marker, a size that fits the capacity)
+// to count. A handle whose size cannot be told (no record heap installed and not a handle of the Memory Manager) is never
+// converted: it is one of ours.
+enum { kListMarker = 0x5144 };
+enum { kOurs = 1, kAdopted = 2 };
+
+static pthread_mutex_t gRegistryLock = PTHREAD_MUTEX_INITIALIZER;
+static struct { void **handle; int kind; } *gRegistry; // open addressing, linear probing; handle NULL is empty, (void **) 1 a deleted entry
+static size_t gRegistryCapacity, gRegistryUsed;
+
+static size_t registryHash(void **h) {
+	uintptr_t v = (uintptr_t) h >> 3;
+	return (size_t) ((v ^ (v >> 17)) * 2654435761u);
+}
+
+static int registryFind(void **h, size_t *slot) {
+	if (!gRegistryCapacity)
+		return 0;
+	for (size_t i = registryHash(h) & (gRegistryCapacity - 1), n = 0; n < gRegistryCapacity; i = (i + 1) & (gRegistryCapacity - 1), n++) {
+		if (gRegistry[i].handle == h) { *slot = i; return 1; }
+		if (gRegistry[i].handle == NULL)
+			return 0;
+	}
+	return 0;
+}
+
+// Called with the lock held
+static void registryPut(void **h, int kind) {
+	size_t slot;
+	if (registryFind(h, &slot)) {
+		gRegistry[slot].kind = kind;
+		return;
+	}
+	if ((gRegistryUsed + 1) * 2 > gRegistryCapacity) {
+		size_t capacity = gRegistryCapacity ? gRegistryCapacity * 2 : 256;
+		__typeof__(gRegistry) table = calloc(capacity, sizeof *table);
+		if (!table)
+			return; // the handle stays unregistered: it is read as classic data when its block does not carry the marker
+		for (size_t i = 0; i < gRegistryCapacity; i++)
+			if (gRegistry[i].handle > (void **) 1) {
+				size_t j = registryHash(gRegistry[i].handle) & (capacity - 1);
+				while (table[j].handle)
+					j = (j + 1) & (capacity - 1);
+				table[j] = gRegistry[i];
+			}
+		free(gRegistry);
+		gRegistry = table;
+		gRegistryCapacity = capacity;
+		gRegistryUsed = 0;
+		for (size_t i = 0; i < capacity; i++)
+			if (table[i].handle)
+				gRegistryUsed++;
+	}
+	size_t i = registryHash(h) & (gRegistryCapacity - 1);
+	while (gRegistry[i].handle > (void **) 1)
+		i = (i + 1) & (gRegistryCapacity - 1);
+	if (gRegistry[i].handle == NULL)
+		gRegistryUsed++;
+	gRegistry[i].handle = h;
+	gRegistry[i].kind = kind;
+}
+
+static void registryForget(void **h) {
+	pthread_mutex_lock(&gRegistryLock);
+	size_t slot;
+	if (registryFind(h, &slot))
+		gRegistry[slot].handle = (void **) 1;
+	pthread_mutex_unlock(&gRegistryLock);
+}
+
+static int resizeHandle(RegionBlock **h, size_t size);
+
+// Whether the block is one that this file wrote: the marker, and a capacity that the block's size holds
+static int blockIsList(RegionBlock **h, long size) {
+	return (size_t) size >= sizeof(RegionBlock) && (*h)->reserved == kListMarker && (*h)->capacity >= 0 &&
+		(*h)->count >= 0 && (*h)->count <= (*h)->capacity &&
+		(size_t) size >= sizeof(RegionBlock) + (size_t) (*h)->capacity * sizeof(IRect);
+}
+
+static void adopt(RegionBlock **h) {
+	pthread_mutex_lock(&gRegistryLock);
+	size_t slot;
+	int known = registryFind((void **) h, &slot);
+	int kind = known ? gRegistry[slot].kind : 0;
+	pthread_mutex_unlock(&gRegistryLock);
+	if (kind == kOurs)
+		return;
+	long size = _RecordHandleBlockSize((void **) h);
+	if (size < 0 || !*h)
+		return;
+	if (kind == kAdopted && blockIsList(h, size))
+		return;
+	if (size < 10)
+		return;
+	struct QDClassicRect *rects = NULL;
+	int32_t count = 0;
+	if (QDClassicRegionDecode((const uint8_t *) *h, (size_t) size, &rects, &count) != 0) {
+		rects = NULL;
+		count = 0;
+	}
+	size_t capacity = count < 8 ? 8 : (size_t) count;
+	if (_RecordSetMMHandleSize((Handle) h, sizeof(RegionBlock) + capacity * sizeof(IRect)) != 0) {
+		free(rects);
+		return;
+	}
+	RegionBlock *block = *h;
+	memset(block, 0, sizeof(RegionBlock));
+	block->reserved = kListMarker;
+	block->capacity = (int32_t) capacity;
+	block->header.rgnSize = 10;
+	for (int32_t i = 0; i < count; i++)
+		block->rects[i] = (IRect) { rects[i].top, rects[i].left, rects[i].bottom, rects[i].right };
+	block->count = count;
+	free(rects);
+	if (count > 0) {
+		IRect b = block->rects[0];
+		for (int32_t i = 1; i < count; i++) {
+			if (block->rects[i].top < b.top) b.top = block->rects[i].top;
+			if (block->rects[i].left < b.left) b.left = block->rects[i].left;
+			if (block->rects[i].bottom > b.bottom) b.bottom = block->rects[i].bottom;
+			if (block->rects[i].right > b.right) b.right = block->rects[i].right;
+		}
+		block->header.rgnBBox = (Rect) { (short) b.top, (short) b.left, (short) b.bottom, (short) b.right };
+		size_t area = count <= 1 ? 10 : 10 + (size_t) count * 8;
+		block->header.rgnSize = area > 0xFFFF ? 0xFFFF : (UInt16) area;
+	}
+	pthread_mutex_lock(&gRegistryLock);
+	registryPut((void **) h, kAdopted);
+	pthread_mutex_unlock(&gRegistryLock);
+}
+
+// The one entry of every region function: the handle's block, as a list of rectangles.
 static RegionBlock **handleOf(RgnHandle rgn) {
-	return (RegionBlock **) rgn;
+	RegionBlock **h = (RegionBlock **) rgn;
+	if (h)
+		adopt(h);
+	return h;
+}
+
+// A handle that has a size to ask for is the Memory Manager's (a record of the installed heap, or the program's own), and is
+// resized and disposed of through its variants; the others are plain blocks.
+static int resizeHandle(RegionBlock **h, size_t size) {
+	if (_RecordHandleBlockSize((void **) h) >= 0)
+		return _RecordSetMMHandleSize((Handle) h, size);
+	return _RecordSetHandleSize((void **) h, size);
 }
 
 // Replaces the area of the region with the list (which the caller owns) and
@@ -58,7 +207,7 @@ static int store(RgnHandle rgn, const IRect *rects, int32_t count) {
 	if (block->capacity < count) {
 		int32_t capacity = count < 8 ? 8 : count;
 		// The block is the handle's: a handle of the record heap (a program's own code reads the header of a region)
-		if (_RecordSetHandleSize((void **) h, sizeof(RegionBlock) + (size_t) capacity * sizeof(IRect)) != 0)
+		if (resizeHandle(h, sizeof(RegionBlock) + (size_t) capacity * sizeof(IRect)) != 0)
 			return 0;
 		block = *h;
 		block->capacity = capacity;
@@ -94,16 +243,24 @@ RgnHandle NewRgn(void) {
 	if (h == NULL)
 		return NULL;
 	RegionBlock *block = *h;
+	block->reserved = kListMarker;
 	block->capacity = 8;
 	block->header.rgnSize = 10;
 	*h = block;
+	pthread_mutex_lock(&gRegistryLock);
+	registryPut((void **) h, kOurs);
+	pthread_mutex_unlock(&gRegistryLock);
 	return (RgnHandle) h;
 }
 
 void DisposeRgn(RgnHandle rgn) {
 	if (rgn == NULL)
 		return;
-	_RecordDisposeHandle((void **) handleOf(rgn));
+	registryForget((void **) rgn);
+	if (_RecordHandleBlockSize((void **) rgn) >= 0)
+		_RecordDisposeMMHandle((Handle) rgn);
+	else
+		_RecordDisposeHandle((void **) rgn);
 }
 
 void SetEmptyRgn(RgnHandle rgn) {
@@ -489,6 +646,18 @@ Boolean RectInRgn(const Rect *r, RgnHandle rgn) {
 			return true;
 	}
 	return false;
+}
+
+// IsRegionRectangular: true when the region's area is its bounding rectangle, the empty region included. A region of one rectangle
+// is stored as one entry of the list, an empty one as none, so both are the cases the check accepts.
+// Not specified by the public reference, which only declares the function. Evidence: black-box observation on Mac OS X 10.14.4
+// (i386): a new region, an empty one, a rectangle (also with inverted corners), a union of a rectangle and one inside it and one
+// of two adjacent rectangles that make a rectangle answer true; a rectangle with a rectangular hole answers false.
+// Test: tests/src/qd_regions.c, "IsRegionRectangular".
+Boolean IsRegionRectangular(RgnHandle region) {
+	if (region == NULL)
+		return false;
+	return (*handleOf(region))->count <= 1;
 }
 
 Rect *GetRegionBounds(RgnHandle region, Rect *bounds) {

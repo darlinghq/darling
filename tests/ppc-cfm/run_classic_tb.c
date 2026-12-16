@@ -533,6 +533,10 @@ static void scenario_vbl(void)
 		{ "VInstall", { IMM(0) } },                                                             /* 2: paramErr */
 		{ "VRemove", { PTR(0) } },                                                              /* 3 */
 		{ "VRemove", { PTR(0) } },                                                              /* 4: qErr */
+		{ "SlotVInstall", { PTR(0), IMM(9) } },                                                 /* 5 */
+		{ "SlotVInstall", { PTR(32), IMM(9) } },                                                /* 6: vTypErr */
+		{ "SlotVRemove", { PTR(0), IMM(9) } },                                                  /* 7 */
+		{ "SlotVRemove", { PTR(0), IMM(9) } },                                                  /* 8: qErr */
 	};
 
 	if (!ran_or_report("vertical retrace", RUN(c, fill_vbl, NULL, -1)))
@@ -540,6 +544,8 @@ static void scenario_vbl(void)
 	CHECK("VInstall of a VBL task is noErr, of another queue element vTypErr, of NIL paramErr", res(0) == 0 && res(1) == OSERR(-2) && res(2) == OSERR(-50));
 	CHECK("VRemove takes it out, a second VRemove is qErr, and the 60 Hz timer ran from the first install to the removal", res(3) == 0 && res(4) == OSERR(-1)
 		&& timer_state == 2 && classic_get32(lowmem + 0x162) == 0 && classic_get32(lowmem + 0x166) == 0);
+	CHECK("SlotVInstall and SlotVRemove work on the same queue whatever the slot: a VBL task in, vTypErr for another element, out, then qErr",
+		res(5) == 0 && res(6) == OSERR(-2) && res(7) == 0 && res(8) == OSERR(-1));
 }
 
 /* ---- Window Manager ---- */
@@ -575,7 +581,7 @@ static void scenario_windows(void)
 
 static const char *const new_names[] = { "PBDeleteSync", "PBGetWDInfoSync", "PBControlSync", "OpenWD", "CloseWD", "GetVol", "SetVol", "GetFInfo",
 	"SetFInfo", "FSOpen", "FSDelete", "LMGetCurDirStore", "LMGetSFSaveDisk", "SFGetFile", "SFPutFile", "NewPtrSysClear", "LockMemory",
-	"UnlockMemory", "GetZone", "SetZone", "SystemZone", "OpenDriver", "CloseDriver", "VInstall", "VRemove", "NGetTrapAddress",
+	"UnlockMemory", "GetZone", "SetZone", "SystemZone", "OpenDriver", "CloseDriver", "VInstall", "VRemove", "SlotVInstall", "SlotVRemove", "PtrZone", "Rename", "SetFLock", "RstFLock", "NGetTrapAddress",
 	"GetToolTrapAddress", "SetToolTrapAddress", "SysEnvirons", "LMGetROM85", "CalcVis", "CalcVisBehind", "PaintOne", "PaintBehind",
 	"GetWMgrPort", "LMGetWindowList", "MIDISignIn", "MIDISignOut", "MIDIAddPort", "MIDIRemovePort" };
 /* The classic routines that Carbon has but that were not bridged for classic applications (the earlier list) */
