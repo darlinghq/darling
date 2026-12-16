@@ -77,6 +77,28 @@ static void test_free(void *ptr)
     free(ptr);
 }
 
+static int fail_alloc(void **memptr, size_t alignment, size_t size)
+{
+    (void)memptr;
+    (void)alignment;
+    (void)size;
+    return -1;
+}
+
+static int null_alloc(void **memptr, size_t alignment, size_t size)
+{
+    (void)alignment;
+    (void)size;
+    *memptr = NULL;
+    return 0;
+}
+
+static void fill_sentinel(float *buf, size_t n, float sentinel)
+{
+    for (size_t i = 0; i < n; i++)
+        buf[i] = sentinel;
+}
+
 static BNNSNDArrayDescriptor make_vec_desc(void *data, size_t n, BNNSDataType dt)
 {
     BNNSNDArrayDescriptor d = {
@@ -99,13 +121,18 @@ static void test_seed_reproducibility(void)
         .alloc_memory = test_alloc,
         .free_memory = test_free,
     };
+    BNNSRandomGenerator gu = BNNSCreateRandomGenerator(BNNSRandomGeneratorMethodAES_CTR, &params);
+    CHECK(gu != NULL);
+    CHECK(g_alloc_calls == 1);
+    BNNSDestroyRandomGenerator(gu);
+    CHECK(g_free_calls == 1);
 
     BNNSRandomGenerator g1 = BNNSCreateRandomGeneratorWithSeed(
         BNNSRandomGeneratorMethodAES_CTR, 0ULL, NULL);
     BNNSRandomGenerator g2 = BNNSCreateRandomGeneratorWithSeed(
         BNNSRandomGeneratorMethodAES_CTR, 0ULL, &params);
     CHECK(g1 != NULL && g2 != NULL);
-    CHECK(g_alloc_calls == 1);
+    CHECK(g_alloc_calls == 2);
 
     CHECK(BNNSRandomFillUniformFloat(g1, &desc_a, -5.0f, 5.0f) == 0);
     CHECK(BNNSRandomFillUniformFloat(g2, &desc_b, -5.0f, 5.0f) == 0);
@@ -120,7 +147,7 @@ static void test_seed_reproducibility(void)
     BNNSDestroyRandomGenerator(g1);
     BNNSDestroyRandomGenerator(g2);
     BNNSDestroyRandomGenerator(g3);
-    CHECK(g_free_calls == 1);
+    CHECK(g_free_calls == 2);
 }
 
 static void test_unseeded_generators(void)
@@ -193,8 +220,7 @@ static void test_bounds_and_layouts(void)
 
     /* 2D FirstMajor with default strides: size={2, 5} -> j*1 + i*5 */
     float buf2d_fm[12];
-    for (size_t i = 0; i < 12; i++)
-        buf2d_fm[i] = sentinel;
+    fill_sentinel(buf2d_fm, 12, sentinel);
     BNNSNDArrayDescriptor d2_fm = {
         .layout = BNNSDataLayout2DFirstMajor,
         .size = { 2, 5 },
@@ -206,6 +232,77 @@ static void test_bounds_and_layouts(void)
         CHECK(buf2d_fm[i] >= 10.0f && buf2d_fm[i] < 20.0f);
     CHECK(float_bits(buf2d_fm[10]) == float_bits(sentinel));
     CHECK(float_bits(buf2d_fm[11]) == float_bits(sentinel));
+
+    /* 2D FirstMajor with explicit strides: size={3, 4}, stride={2, 10} -> j*2 + i*10 */
+    float buf2d_fm_s[32];
+    fill_sentinel(buf2d_fm_s, 32, sentinel);
+    BNNSNDArrayDescriptor d2_fm_s = {
+        .layout = BNNSDataLayout2DFirstMajor,
+        .size = { 3, 4 },
+        .stride = { 2, 10 },
+        .data = buf2d_fm_s,
+        .data_type = BNNSDataTypeFloat32,
+    };
+    CHECK(BNNSRandomFillUniformFloat(g, &d2_fm_s, 1.0f, 2.0f) == 0);
+    size_t fm_count = 0;
+    for (size_t idx = 0; idx < 32; idx++) {
+        size_t i = idx / 10, rem = idx % 10;
+        int expected = (i < 3 && (rem % 2) == 0 && (rem / 2) < 4);
+        if (expected) {
+            CHECK(buf2d_fm_s[idx] >= 1.0f && buf2d_fm_s[idx] < 2.0f);
+            fm_count++;
+        } else {
+            CHECK(float_bits(buf2d_fm_s[idx]) == float_bits(sentinel));
+        }
+    }
+    CHECK(fm_count == 12);
+
+    /* MHA_DHK with unequal dims {3, 5, 2}: k=3, d=5, h=2; partial zero strides {2, 0, 0} */
+    float buf_mha0[64];
+    fill_sentinel(buf_mha0, 64, sentinel);
+    BNNSNDArrayDescriptor dmha0 = {
+        .layout = BNNSDataLayoutMHA_DHK,
+        .size = { 3, 5, 2 },
+        .stride = { 2, 0, 0 },
+        .data = buf_mha0,
+        .data_type = BNNSDataTypeFloat32,
+    };
+    CHECK(BNNSRandomFillUniformFloat(g, &dmha0, -2.0f, 3.0f) == 0);
+    size_t mha0_count = 0;
+    for (size_t idx = 0; idx < 64; idx++) {
+        if (idx < 60 && (idx % 2) == 0) {
+            CHECK(buf_mha0[idx] >= -2.0f && buf_mha0[idx] < 3.0f);
+            mha0_count++;
+        } else {
+            CHECK(float_bits(buf_mha0[idx]) == float_bits(sentinel));
+        }
+    }
+    CHECK(mha0_count == 30);
+
+    /* MHA_DHK with explicit strides {2, 12, 26}: d*2 + h*12 + k*26 */
+    float buf_mha1[80];
+    fill_sentinel(buf_mha1, 80, sentinel);
+    BNNSNDArrayDescriptor dmha1 = {
+        .layout = BNNSDataLayoutMHA_DHK,
+        .size = { 3, 5, 2 },
+        .stride = { 2, 12, 26 },
+        .data = buf_mha1,
+        .data_type = BNNSDataTypeFloat32,
+    };
+    CHECK(BNNSRandomFillUniformFloat(g, &dmha1, 5.0f, 6.0f) == 0);
+    size_t mha1_count = 0;
+    for (size_t idx = 0; idx < 80; idx++) {
+        size_t k = idx / 26, rem = idx % 26;
+        size_t h = rem / 12, rem2 = rem % 12;
+        int expected = (k < 3 && h < 2 && (rem2 % 2) == 0 && (rem2 / 2) < 5);
+        if (expected) {
+            CHECK(buf_mha1[idx] >= 5.0f && buf_mha1[idx] < 6.0f);
+            mha1_count++;
+        } else {
+            CHECK(float_bits(buf_mha1[idx]) == float_bits(sentinel));
+        }
+    }
+    CHECK(mha1_count == 30);
 
     /* 4D LastMajor with default strides */
     float buf4d[2 * 3 * 2 * 2];
@@ -237,32 +334,44 @@ static void test_bounds_and_layouts(void)
     for (size_t i = 0; i < 8; i++)
         CHECK(buf_eq[i] == 1.0f);
 
-    /* Float16 and BFloat16 */
+    /* Float16 and BFloat16: normal, negative, adjacent representable, and range-capped */
     uint16_t buf_fp16[32];
-    BNNSNDArrayDescriptor dfp16 = {
-        .layout = BNNSDataLayoutVector,
-        .size = { 32 },
-        .data = buf_fp16,
-        .data_type = BNNSDataTypeFloat16,
-    };
+    BNNSNDArrayDescriptor dfp16 = make_vec_desc(buf_fp16, 32, BNNSDataTypeFloat16);
     CHECK(BNNSRandomFillUniformFloat(g, &dfp16, -2.0f, 4.0f) == 0);
     for (size_t i = 0; i < 32; i++) {
         float v = fp16_to_f32(buf_fp16[i]);
         CHECK(isfinite(v) && v >= -2.0f && v < 4.0f);
     }
+    CHECK(BNNSRandomFillUniformFloat(g, &dfp16, -1.0f, 0.0f) == 0);
+    for (size_t i = 0; i < 32; i++) {
+        float v = fp16_to_f32(buf_fp16[i]);
+        CHECK(isfinite(v) && v >= -1.0f && v < 0.0f);
+    }
+    CHECK(BNNSRandomFillUniformFloat(g, &dfp16, 1.0f, 1.0f + 1.0f / 1024.0f) == 0);
+    for (size_t i = 0; i < 32; i++)
+        CHECK(buf_fp16[i] == 0x3C00U);
+    CHECK(BNNSRandomFillUniformFloat(g, &dfp16, 70000.0f, 80000.0f) == 0);
+    for (size_t i = 0; i < 32; i++)
+        CHECK(buf_fp16[i] == 0x7BFFU);
+    CHECK(BNNSRandomFillUniformFloat(g, &dfp16, -80000.0f, -70000.0f) == 0);
+    for (size_t i = 0; i < 32; i++)
+        CHECK(buf_fp16[i] == 0xFBFFU);
 
     uint16_t buf_bf16[32];
-    BNNSNDArrayDescriptor dbf16 = {
-        .layout = BNNSDataLayoutVector,
-        .size = { 32 },
-        .data = buf_bf16,
-        .data_type = BNNSDataTypeBFloat16,
-    };
+    BNNSNDArrayDescriptor dbf16 = make_vec_desc(buf_bf16, 32, BNNSDataTypeBFloat16);
     CHECK(BNNSRandomFillUniformFloat(g, &dbf16, 0.5f, 2.5f) == 0);
     for (size_t i = 0; i < 32; i++) {
         float v = bf16_to_f32(buf_bf16[i]);
         CHECK(isfinite(v) && v >= 0.5f && v < 2.5f);
     }
+    CHECK(BNNSRandomFillUniformFloat(g, &dbf16, -1.0f, 0.0f) == 0);
+    for (size_t i = 0; i < 32; i++) {
+        float v = bf16_to_f32(buf_bf16[i]);
+        CHECK(isfinite(v) && v >= -1.0f && v < 0.0f);
+    }
+    CHECK(BNNSRandomFillUniformFloat(g, &dbf16, 1.0f, 1.0f + 1.0f / 128.0f) == 0);
+    for (size_t i = 0; i < 32; i++)
+        CHECK(buf_bf16[i] == 0x3F80U);
 
     BNNSDestroyRandomGenerator(g);
 }
@@ -274,17 +383,26 @@ static void test_error_handling(void)
     CHECK(BNNSCreateRandomGenerator((BNNSRandomGeneratorMethod)99, NULL) == NULL);
     CHECK(BNNSCreateRandomGeneratorWithSeed((BNNSRandomGeneratorMethod)99, 1ULL, NULL) == NULL);
 
+    BNNSFilterParameters p_fail = { .alloc_memory = fail_alloc, .free_memory = test_free };
+    BNNSFilterParameters p_null = { .alloc_memory = null_alloc, .free_memory = test_free };
+    BNNSFilterParameters p_only_alloc = { .alloc_memory = test_alloc, .free_memory = NULL };
+    BNNSFilterParameters p_only_free = { .alloc_memory = NULL, .free_memory = test_free };
+    int free_before = g_free_calls;
+    CHECK(BNNSCreateRandomGeneratorWithSeed(BNNSRandomGeneratorMethodAES_CTR, 1ULL, &p_fail) == NULL);
+    CHECK(BNNSCreateRandomGeneratorWithSeed(BNNSRandomGeneratorMethodAES_CTR, 1ULL, &p_null) == NULL);
+    CHECK(BNNSCreateRandomGeneratorWithSeed(BNNSRandomGeneratorMethodAES_CTR, 1ULL, &p_only_alloc) == NULL);
+    CHECK(BNNSCreateRandomGeneratorWithSeed(BNNSRandomGeneratorMethodAES_CTR, 1ULL, &p_only_free) == NULL);
+    CHECK(BNNSCreateRandomGenerator(BNNSRandomGeneratorMethodAES_CTR, &p_only_alloc) == NULL);
+    CHECK(BNNSCreateRandomGenerator(BNNSRandomGeneratorMethodAES_CTR, &p_only_free) == NULL);
+    CHECK(g_free_calls == free_before);
+
     BNNSRandomGenerator g = BNNSCreateRandomGeneratorWithSeed(
         BNNSRandomGeneratorMethodAES_CTR, 7ULL, NULL);
     CHECK(g != NULL);
 
-    float buf[4] = { 0 };
-    BNNSNDArrayDescriptor valid = {
-        .layout = BNNSDataLayoutVector,
-        .size = { 4 },
-        .data = buf,
-        .data_type = BNNSDataTypeFloat32,
-    };
+    const float err_sentinel = 123.5f;
+    float buf[4] = { err_sentinel, err_sentinel, err_sentinel, err_sentinel };
+    BNNSNDArrayDescriptor valid = make_vec_desc(buf, 4, BNNSDataTypeFloat32);
 
     CHECK(BNNSRandomFillUniformFloat(NULL, &valid, 0.0f, 1.0f) == -1);
     CHECK(BNNSRandomFillUniformFloat(g, NULL, 0.0f, 1.0f) == -1);
@@ -307,9 +425,17 @@ static void test_error_handling(void)
     bad_layout.layout = BNNSDataLayoutFullyConnectedSparse;
     CHECK(BNNSRandomFillUniformFloat(g, &bad_layout, 0.0f, 1.0f) == -1);
 
-    BNNSNDArrayDescriptor zero_size = valid;
-    zero_size.size[0] = 0;
-    CHECK(BNNSRandomFillUniformFloat(g, &zero_size, 0.0f, 1.0f) == -1);
+    BNNSNDArrayDescriptor zero_size0 = valid;
+    zero_size0.size[0] = 0;
+    CHECK(BNNSRandomFillUniformFloat(g, &zero_size0, 0.0f, 1.0f) == -1);
+
+    BNNSNDArrayDescriptor zero_size1 = {
+        .layout = BNNSDataLayout2DLastMajor,
+        .size = { 2, 0 },
+        .data = buf,
+        .data_type = BNNSDataTypeFloat32,
+    };
+    CHECK(BNNSRandomFillUniformFloat(g, &zero_size1, 0.0f, 1.0f) == -1);
 
     BNNSNDArrayDescriptor overflow_stride = {
         .layout = BNNSDataLayout2DLastMajor,
@@ -319,6 +445,18 @@ static void test_error_handling(void)
         .data_type = BNNSDataTypeFloat32,
     };
     CHECK(BNNSRandomFillUniformFloat(g, &overflow_stride, 0.0f, 1.0f) == -1);
+
+    BNNSNDArrayDescriptor overflow_default_stride = {
+        .layout = BNNSDataLayout2DLastMajor,
+        .size = { 2, 2 },
+        .stride = { SIZE_MAX / 2 + 1, 0 },
+        .data = buf,
+        .data_type = BNNSDataTypeFloat32,
+    };
+    CHECK(BNNSRandomFillUniformFloat(g, &overflow_default_stride, 0.0f, 1.0f) == -1);
+
+    for (size_t i = 0; i < 4; i++)
+        CHECK(float_bits(buf[i]) == float_bits(err_sentinel));
 
     BNNSDestroyRandomGenerator(g);
 }
