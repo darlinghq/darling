@@ -571,6 +571,7 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "SysEnvirons", cfm_tb_sys_environs },
 	{ "InterfaceLib", "NGetTrapAddress", cfm_tb_n_get_trap_address },
 	{ "InterfaceLib", "GetToolTrapAddress", cfm_tb_get_tool_trap_address },
+	{ "InterfaceLib", "GetToolboxTrapAddress", cfm_tb_get_tool_trap_address },
 	{ "InterfaceLib", "GetOSTrapAddress", cfm_tb_get_os_trap_address },
 	{ "InterfaceLib", "SetToolTrapAddress", cfm_tb_set_tool_trap_address },
 	{ "InterfaceLib", "SetOSTrapAddress", cfm_tb_set_os_trap_address },

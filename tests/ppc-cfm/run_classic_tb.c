@@ -506,6 +506,7 @@ static void scenario_traps(void)
 		{ "GetOSTrapAddress", { IMM(0x65) } },                                                  /* 17: 0x5678 */
 		{ "GetToolTrapAddress", { IMM(0xA9C8) } },                                              /* 18 */
 		{ "NGetTrapAddress", { IMM(0xA9C8), IMM(0) } },                                         /* 19: the OS table's slot 0xC8, untouched */
+		{ "GetToolboxTrapAddress", { IMM(0xA89F) } },                                           /* 20: the Carbon-era name of GetToolTrapAddress */
 	};
 
 	if (!ran_or_report("trap manager", RUN(c, NULL, NULL, -1)))
@@ -520,6 +521,7 @@ static void scenario_traps(void)
 	CHECK("and a call through the table runs the PowerPC routine", res(13) == 12);
 	CHECK("SetOSTrapAddress and NSetTrapAddress patch the OS table", res(15) == 0x1234 && res(17) == 0x5678);
 	CHECK("the OS table's slot of the same number is not the Toolbox table's", res(19) == res(0) && res(18) == res(12));
+	CHECK("GetToolboxTrapAddress is GetToolTrapAddress", res(20) == res(0));
 }
 
 /* CallUniversalProc of what is not a descriptor of ours, or of a trap that no routine here serves, is reported and ends the run */
@@ -615,7 +617,7 @@ static void scenario_windows(void)
 static const char *const new_names[] = { "PBDeleteSync", "PBGetWDInfoSync", "PBControlSync", "OpenWD", "CloseWD", "GetVol", "SetVol", "GetFInfo",
 	"SetFInfo", "FSOpen", "FSDelete", "LMGetCurDirStore", "LMGetSFSaveDisk", "SFGetFile", "SFPutFile", "NewPtrSysClear", "LockMemory",
 	"UnlockMemory", "GetZone", "SetZone", "SystemZone", "OpenDriver", "CloseDriver", "VInstall", "VRemove", "SlotVInstall", "SlotVRemove", "PtrZone", "Rename", "SetFLock", "RstFLock", "NGetTrapAddress",
-	"GetToolTrapAddress", "SetToolTrapAddress", "SysEnvirons", "LMGetROM85", "CalcVis", "CalcVisBehind", "PaintOne", "PaintBehind",
+	"GetToolTrapAddress", "GetToolboxTrapAddress", "SetToolTrapAddress", "SysEnvirons", "LMGetROM85", "CalcVis", "CalcVisBehind", "PaintOne", "PaintBehind",
 	"GetWMgrPort", "LMGetWindowList", "MIDISignIn", "MIDISignOut", "MIDIAddPort", "MIDIRemovePort" };
 /* The classic routines that Carbon has but that were not bridged for classic applications (the earlier list) */
 static const char *const earlier_names[] = { "ApplicationZone", "CallUniversalProc", "CheckItem", "CloseDeskAcc", "CountMItems", "Delay",
