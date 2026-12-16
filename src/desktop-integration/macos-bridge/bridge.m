@@ -403,7 +403,7 @@ int main(int argc, char **argv) {
 	uint32_t w = 256, hgt = 192, max_w = 0, max_h = 0, scale = DMFB_SCALE_1X;
 	unsigned min_frames = 1;
 	double timeout = 15;
-	int show = 0, cmd = 0;
+	int show = 0, cmd = 0, has_max = 0;
 	script_t sc = {0};
 	for (int i = 1; i < argc && !cmd; i++) {
 		const char *a = argv[i];
@@ -412,7 +412,7 @@ int main(int argc, char **argv) {
 		else if (!strcmp(a, "--dump-bgra") && i + 1 < argc) raw = argv[++i];
 		else if (!strcmp(a, "--snap-dir") && i + 1 < argc) snap_dir = argv[++i];
 		else if (!strcmp(a, "--size") && i + 1 < argc) { if (sscanf(argv[++i], "%ux%u", &w, &hgt) != 2) w = 0; }
-		else if (!strcmp(a, "--max-size") && i + 1 < argc) { if (sscanf(argv[++i], "%ux%u", &max_w, &max_h) != 2) max_w = 0; }
+		else if (!strcmp(a, "--max-size") && i + 1 < argc) { has_max = 1; if (sscanf(argv[++i], "%ux%u", &max_w, &max_h) != 2) max_w = 0; }
 		else if (!strcmp(a, "--scale") && i + 1 < argc) { if (sscanf(argv[++i], "%u", &scale) != 1) scale = 0; }
 		else if (!strcmp(a, "--timeout") && i + 1 < argc) timeout = atof(argv[++i]);
 		else if (!strcmp(a, "--min-frames") && i + 1 < argc) min_frames = (unsigned)atoi(argv[++i]);
@@ -422,14 +422,17 @@ int main(int argc, char **argv) {
 		else if (!strcmp(a, "--")) cmd = i + 1;
 		else { fprintf(stderr, "dmac-bridge: bad argument %s\n", a); return 2; }
 	}
-	if (!max_w && !max_h) { max_w = w; max_h = hgt; }
 	if (!shm || !cmd || cmd >= argc || w < 1 || hgt < 1 || w > DMFB_MAX_DIM || hgt > DMFB_MAX_DIM || (uint64_t)w * hgt * 4 > DMFB_MAX_FB_BYTES) {
 		fprintf(stderr, "dmac-bridge: size must be within %u x %u and %u bytes\n%s", DMFB_MAX_DIM, DMFB_MAX_DIM, DMFB_MAX_FB_BYTES, usage);
 		return 2;
 	}
-	if (max_w < w || max_h < hgt || DMFB_MAX_DIM < max_w || DMFB_MAX_DIM < max_h || (uint64_t)max_w * max_h * 4 > DMFB_MAX_FB_BYTES ||
-	    scale < DMFB_SCALE_MIN || scale > DMFB_SCALE_MAX) {
-		fprintf(stderr, "dmac-bridge: max-size or scale out of range\n%s", usage);
+	if (!has_max) { max_w = w; max_h = hgt; }
+	else if (max_w < w || max_h < hgt || DMFB_MAX_DIM < max_w || DMFB_MAX_DIM < max_h || (uint64_t)max_w * max_h * 4 > DMFB_MAX_FB_BYTES) {
+		fprintf(stderr, "dmac-bridge: max-size out of range\n%s", usage);
+		return 2;
+	}
+	if (scale < DMFB_SCALE_MIN || scale > DMFB_SCALE_MAX) {
+		fprintf(stderr, "dmac-bridge: scale out of range\n%s", usage);
 		return 2;
 	}
 	if (!png && !raw && !show && !snap_dir) { fprintf(stderr, "dmac-bridge: need --render-to, --dump-bgra, --snap-dir or --show\n"); return 2; }
