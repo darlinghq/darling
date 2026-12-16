@@ -17,13 +17,8 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// Test: tests/launchservices-records.m.
-#import <LaunchServices/LSRecord.h>
-#include <LaunchServices/LSInfo.h>
-
-@interface LSRecord (Private)
-- (instancetype)_initWithURL:(NSURL *)url;
-@end
+// Tests: tests/launchservices-records.m, tests/launchservices-application-record.m.
+#import "LSRecordPrivate.h"
 
 
 @implementation LSRecord
@@ -50,6 +45,11 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 - (NSURL *)URL
 {
     return _URL;
+}
+
+- (NSData *)persistentIdentifier
+{
+    return nil;
 }
 
 - (id)copyWithZone:(NSZone *)zone
@@ -87,6 +87,11 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 @implementation LSBundleRecord
 
+- (instancetype)_initWithBundleURL:(NSURL *)url
+{
+    return [self _initWithURL:url];
+}
+
 - (NSBundle *)_bundle
 {
     return [NSBundle bundleWithURL:self.URL];
@@ -115,51 +120,6 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 - (NSString *)localizedName
 {
     return [[self.URL lastPathComponent] stringByDeletingPathExtension];
-}
-
-@end
-
-@implementation LSApplicationRecord
-
-static NSError *notFound(void)
-{
-    return [NSError errorWithDomain:NSOSStatusErrorDomain code:kLSApplicationNotFoundErr userInfo:nil];
-}
-
-- (instancetype)initWithURL:(NSURL *)url allowPlaceholder:(BOOL)allowPlaceholder error:(NSError **)outError
-{
-    NSBundle *bundle = [url isFileURL] ? [NSBundle bundleWithURL:url] : nil;
-    NSString *packageType = [bundle objectForInfoDictionaryKey:@"CFBundlePackageType"];
-    BOOL isApplication = bundle != nil && ([packageType isEqual:@"APPL"] || [[url pathExtension] isEqual:@"app"]);
-    if (!isApplication)
-    {
-        [self release];
-        if (outError)
-            *outError = notFound();
-        return nil;
-    }
-    return [self _initWithURL:[bundle bundleURL]];
-}
-
-- (instancetype)initWithBundleIdentifier:(NSString *)bundleIdentifier allowPlaceholder:(BOOL)allowPlaceholder error:(NSError **)outError
-{
-    CFArrayRef urls = bundleIdentifier ? LSCopyApplicationURLsForBundleIdentifier((CFStringRef) bundleIdentifier, NULL) : NULL;
-    NSURL *url = [(NSArray *) urls firstObject];
-    id result = url ? [self initWithURL:url allowPlaceholder:allowPlaceholder error:outError] : nil;
-    if (urls)
-        CFRelease(urls);
-    if (!url)
-    {
-        [self release];
-        if (outError)
-            *outError = notFound();
-    }
-    return result;
-}
-
-- (BOOL)isPlaceholder
-{
-    return NO;
 }
 
 @end

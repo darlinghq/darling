@@ -103,7 +103,8 @@ if(PEF_PYTHON3)
 	add_test(NAME cfm_callbacks_fresh COMMAND ${PEF_PYTHON3} -I ${COVERAGE_DIR}/check_callbacks_fresh.py
 		${ROOT_DIR}/src/frameworks/Carbon/LaunchCFMApp/cfm_callbacks.inc ${ROOT_DIR}/src/frameworks ${ROOT_DIR}/basic-headers
 		${ROOT_DIR}/framework-include ${SDK_INCLUDE} ${ROOT_DIR}/src/external/libc/include
-		${ROOT_DIR}/src/external/libpthread/include ${ROOT_DIR}/src/external/xnu/bsd/sys/signal.h)
+		${ROOT_DIR}/src/external/libpthread/include ${ROOT_DIR}/src/external/xnu/bsd/sys/signal.h
+		${ROOT_DIR}/src/external/Quesa/SDK/Includes)
 	set_tests_properties(cfm_callbacks_fresh PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
 	# every _HI routine that classic_toolbox.c asks Carbon for must be in cfm_toolbox_carbon_names, or a PEF program ends at its first call;
 	# the second test runs the check on a list without one of the names and must fail

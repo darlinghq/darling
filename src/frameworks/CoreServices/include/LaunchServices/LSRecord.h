@@ -34,6 +34,9 @@ NS_ASSUME_NONNULL_BEGIN
 	NSURL *_URL;
 }
 @property (nonatomic, readonly, copy) NSURL *URL;
+// An opaque identifier of the record that stays the same across processes while its bundle stays registered. nil for a
+// record that is not registered, and for every record class other than LSApplicationRecord.
+@property (nonatomic, readonly, nullable) NSData *persistentIdentifier;
 - (instancetype)init NS_UNAVAILABLE;
 @end
 
@@ -47,11 +50,36 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 @interface LSApplicationRecord : LSBundleRecord
-// nil with NSOSStatusErrorDomain kLSApplicationNotFoundErr when no application has the identifier or the URL is not one
+{
+@private
+	// declared here, like _URL, for the 32-bit Objective-C runtime
+	NSData *_persistentIdentifier;
+}
+// nil with NSOSStatusErrorDomain kLSApplicationNotFoundErr when no application has the identifier. For a URL: nil with
+// fnfErr when nothing exists there, kLSNotAnApplicationErr when the item is not an .app directory, and no error for a
+// URL that is not a file URL.
 - (nullable instancetype)initWithBundleIdentifier:(NSString *)bundleIdentifier allowPlaceholder:(BOOL)allowPlaceholder error:(NSError * _Nullable *)outError;
 - (nullable instancetype)initWithURL:(NSURL *)url allowPlaceholder:(BOOL)allowPlaceholder error:(NSError * _Nullable *)outError;
 // Placeholders (applications being installed) do not exist here
 @property (nonatomic, readonly) BOOL isPlaceholder;
+// nil when the identifier is not one of a registered application
+- (nullable instancetype)initWithPersistentIdentifier:(NSData *)identifier;
+// The extensions in the PlugIns directory of an application that is registered
+- (NSArray *)applicationExtensionRecords;
+@end
+
+@interface LSApplicationExtensionRecord : LSBundleRecord
+{
+@private
+	LSApplicationRecord *_containingBundleRecord;
+}
+@property (nonatomic, readonly, nullable) LSApplicationRecord *containingBundleRecord;
+@property (nonatomic, readonly, nullable) NSString *effectiveBundleIdentifier;
+// nil with kLSApplicationNotFoundErr when the URL or the identifier is not that of an extension of a registered application
+- (nullable instancetype)initWithURL:(NSURL *)url error:(NSError * _Nullable *)error;
+- (nullable instancetype)initWithURL:(NSURL *)url requireValid:(BOOL)requireValid error:(NSError * _Nullable *)error;
+- (nullable instancetype)initWithBundleIdentifier:(NSString *)identifier error:(NSError * _Nullable *)error;
+- (nullable instancetype)initWithBundleIdentifier:(NSString *)identifier requireValid:(BOOL)requireValid error:(NSError * _Nullable *)error;
 @end
 
 NS_ASSUME_NONNULL_END

@@ -3,12 +3,16 @@
 #include <LaunchServices/LSInfo.h>
 #include <assert.h>
 
+#if __has_include(<LaunchServices/LSRecord.h>)
+#import <LaunchServices/LSRecord.h>
+#else
 @interface LSApplicationRecord : NSObject
 - (instancetype)initWithURL:(NSURL *)url allowPlaceholder:(BOOL)allowPlaceholder error:(NSError **)error;
 - (instancetype)initWithPersistentIdentifier:(NSData *)identifier;
 @property (nonatomic, readonly) NSData *persistentIdentifier;
 @property (nonatomic, readonly) NSURL *URL;
 @end
+#endif
 
 extern NSUUID *_LSPersistentIdentifierGetKnowledgeUUID4CoreDevice(NSData *identifier);
 extern uint64_t _LSPersistentIdentifierGetSequenceNumber4CoreDevice(NSData *identifier);
