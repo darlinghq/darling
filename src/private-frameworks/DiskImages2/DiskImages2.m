@@ -214,12 +214,38 @@ enum {
 }
 @property(nonatomic, readonly, copy) NSString *BSDName;
 @property(nonatomic, readonly, copy) NSURL *imageURL;
++ (NSArray<DIAttachedDeviceInfo *> *)newDevicesArrayWithError:(NSError **)error;
 - (instancetype)initWithBSDName:(NSString *)name error:(NSError **)error;
 - (NSArray<NSDictionary *> *)copyEntitiesList;
 @end
 
 @implementation DIAttachedDeviceInfo
 @synthesize BSDName = _BSDName, imageURL = _imageURL;
+
++ (NSArray<DIAttachedDeviceInfo *> *)newDevicesArrayWithError:(NSError **)error
+{
+	DASessionRef session = DASessionCreate(kCFAllocatorDefault);
+	NSArray<NSDictionary *> *images = session ? CFBridgingRelease(_DADiskCopyAttachedImages(session)) : nil;
+	if (session)
+		CFRelease(session);
+	if (!images) {
+		reportError(error, EIO);
+		return nil;
+	}
+
+	NSMutableArray<DIAttachedDeviceInfo *> *devices = [NSMutableArray arrayWithCapacity:images.count];
+	for (NSDictionary *image in images) {
+		DIAttachedDeviceInfo *device = [[self alloc] init];
+		if (!device) {
+			reportError(error, ENOMEM);
+			return nil;
+		}
+		device->_BSDName = image[@"BSD Name"];
+		device->_imageURL = image[@"Image URL"];
+		[devices addObject:device];
+	}
+	return [devices copy];
+}
 
 - (NSArray<NSDictionary *> *)copyEntitiesList
 {

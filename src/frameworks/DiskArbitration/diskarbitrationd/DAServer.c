@@ -295,22 +295,53 @@ static void handleAttachImage(xpc_connection_t peer, xpc_object_t message, xpc_o
 	}
 }
 
+static bool copyImagePath(const DAMedia* media, uid_t requester, char path[MAXPATHLEN])
+{
+	if (media == NULL || media->root || (requester != 0 && requester != media->owner))
+		return false;
+	if (media->imageFD >= 0)
+		return fcntl(media->imageFD, F_GETPATH, path) == 0;
+	strlcpy(path, media->source, MAXPATHLEN);
+	return true;
+}
+
 static void handleImageSource(xpc_connection_t peer, xpc_object_t message, xpc_object_t reply)
 {
 	const char* name = xpc_dictionary_get_string(message, DA_KEY_NAME);
-	if (name == NULL)
-		return;
 	bool whole;
-	DAMedia* media = DAModelFindName(name, &whole);
-	const uid_t requester = xpc_connection_get_euid(peer);
-	if (media == NULL || media->root || (requester != 0 && requester != media->owner))
-		return;
-
+	DAMedia* media = name != NULL ? DAModelFindName(name, &whole) : NULL;
 	char path[MAXPATHLEN];
-	if (media->imageFD >= 0 && fcntl(media->imageFD, F_GETPATH, path) == 0)
+	if (copyImagePath(media, xpc_connection_get_euid(peer), path))
 		xpc_dictionary_set_string(reply, DA_KEY_PATH, path);
-	else if (media->imageFD < 0)
-		xpc_dictionary_set_string(reply, DA_KEY_PATH, media->source);
+}
+
+static void handleImageList(xpc_connection_t peer, xpc_object_t reply)
+{
+	xpc_object_t images = xpc_array_create(NULL, 0);
+	if (images == NULL)
+		return;
+	uid_t requester = xpc_connection_get_euid(peer);
+	DAModelRescan(DAServerEvents());
+	for (const DAMedia* media = DAModelFirst(); media != NULL; media = media->next)
+	{
+		char path[MAXPATHLEN];
+		if (!copyImagePath(media, requester, path))
+			continue;
+		xpc_object_t image = xpc_dictionary_create(NULL, NULL, 0);
+		if (image == NULL)
+		{
+			xpc_release(images);
+			return;
+		}
+		char name[32];
+		DAModelName(media, false, name, sizeof(name));
+		xpc_dictionary_set_string(image, DA_KEY_NAME, name);
+		xpc_dictionary_set_string(image, DA_KEY_PATH, path);
+		xpc_array_append_value(images, image);
+		xpc_release(image);
+	}
+	xpc_dictionary_set_value(reply, DA_KEY_IMAGES, images);
+	xpc_release(images);
 }
 
 static void handleImageDescriptor(xpc_connection_t peer, xpc_object_t message, xpc_object_t reply)
@@ -387,6 +418,8 @@ static void handleMessage(xpc_connection_t peer, xpc_object_t message)
 		handleImageDescriptor(peer, message, reply);
 	else if (op != NULL && strcmp(op, DA_OP_IMAGE_ENTITIES) == 0)
 		handleImageEntities(peer, message, reply);
+	else if (op != NULL && strcmp(op, DA_OP_IMAGE_LIST) == 0)
+		handleImageList(peer, reply);
 	else if (op != NULL && strcmp(op, DA_OP_HELLO) == 0)
 		handleHello(peer, reply);
 	else if (op != NULL && strcmp(op, DA_OP_UNMOUNT) == 0)

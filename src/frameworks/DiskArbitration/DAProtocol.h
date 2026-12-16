@@ -40,6 +40,9 @@
 #define DA_OP_IMAGE_SOURCE  "image-source"
 #define DA_OP_IMAGE_DESCRIPTOR "image-descriptor"
 #define DA_OP_IMAGE_ENTITIES "image-entities"
+// {} -> {images: array of {name: leaf BSD name, path: the image's file path}}.
+#define DA_OP_IMAGE_LIST    "image-list"
+#define DA_KEY_IMAGES       "images"
 #define DA_KEY_IMAGE_FD     "image-fd"
 #define DA_KEY_IMAGE_KIND   "image-kind"
 #define DA_KEY_IMAGE_SCHEME "image-scheme"

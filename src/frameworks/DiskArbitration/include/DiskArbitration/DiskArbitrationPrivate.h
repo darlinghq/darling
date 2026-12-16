@@ -42,6 +42,8 @@ extern CFStringRef _DADiskCopyImageSource(DASessionRef session, const char* disk
     CF_RETURNS_RETAINED;
 extern CFMutableArrayRef _DADiskCopyImageEntities(DASessionRef session, const char* diskName)
     CF_RETURNS_RETAINED;
+// Returns dictionaries containing a BSD Name and an Image URL, or null on error.
+extern CFArrayRef _DADiskCopyAttachedImages(DASessionRef session) CF_RETURNS_RETAINED;
 
 #ifndef __DISKARBITRATIOND__
 #ifndef __LP64__
