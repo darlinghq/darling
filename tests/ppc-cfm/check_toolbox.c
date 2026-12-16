@@ -1027,8 +1027,19 @@ static void test_carbon_names(void)
 			;
 		CHECK(known[i], requested[i] && j < CFM_TOOLBOX_CARBON_COUNT);
 	}
+	/* Rename, SetFLock and RstFLock (cfm_classic_calls.c) run Carbon's FSpRename, FSpSetFLock and FSpRstFLock through
+	   classic_tb_file_call: a host that does not bind them at start answers those three calls with "Darling's Carbon has no ..." */
+	{
+		static const char *const file_flag_names[] = { "FSpRename", "FSpSetFLock", "FSpRstFLock" };
+
+		for (i = 0; i < sizeof file_flag_names / sizeof file_flag_names[0]; i++) {
+			for (j = 0; j < CFM_TOOLBOX_CARBON_COUNT && strcmp(file_flag_names[i], cfm_toolbox_carbon_names[j]) != 0; j++)
+				;
+			CHECK(file_flag_names[i], j < CFM_TOOLBOX_CARBON_COUNT);
+		}
+	}
 	/* the names after these are the classic-only calls' (cfm_classic_calls.c); run_classic_tb.c checks that every Carbon name those ask for is in the list */
-	CHECK("the list has no other name but the classic-only calls' (38)", CFM_TOOLBOX_CARBON_COUNT == sizeof known / sizeof known[0] + 38);
+	CHECK("the list has no other name but the classic-only calls' (41)", CFM_TOOLBOX_CARBON_COUNT == sizeof known / sizeof known[0] + 41);
 }
 
 int main(void)
