@@ -39,6 +39,7 @@ extern "C" {
 #include "gmem.h"
 #include "macho_map.h"
 }
+#include "fex_mem_emu.h"
 
 extern char** environ;
 
@@ -126,10 +127,23 @@ int host_fd(uint64_t fd, unsigned stdio) {
   return fd < sizeof g_fds && g_fds[fd] ? static_cast<int>(fd) : -1;
 }
 
+// Temporarily raises mixed 16K host pages around valid 4K-checked host accesses to guest memory.
+struct GuestMemAccess {
+  uint64_t addr, len;
+  explicit GuestMemAccess(uint64_t g, uint64_t n)
+      : addr(g_macho && n ? reinterpret_cast<uint64_t>(g_win) + g : 0), len(g_macho ? n : 0) {
+    if (len) (void)gmem_host_sync(addr, len, 1);
+  }
+  ~GuestMemAccess() {
+    if (len) (void)gmem_host_sync(addr, len, 0);
+  }
+};
+
 // NUL-terminated guest string into out; 0, EFAULT (unmapped), or ENAMETOOLONG.
 int guest_path(uint64_t g, char* out, size_t cap) {
   for (size_t i = 0; i < cap; ++i) {
     if (!guest_ok(g + i, 1, GMEM_PROT_READ)) return EFAULT;
+    GuestMemAccess ma(g + i, 1);
     out[i] = *static_cast<char*>(guest_ptr(g + i, 1));
     if (!out[i]) return 0;
   }
@@ -182,6 +196,7 @@ class Delegator final : public FEXCore::SignalDelegator {}; // FEXCore only need
 bool fetch32(uint64_t g, uint32_t* v) {
   const void* p = guest_ptr(g, 4);
   if (gmem_check(reinterpret_cast<uint64_t>(p), 4, GMEM_PROT_READ) != 0) return false;
+  GuestMemAccess ma(g, 4);
   memcpy(v, p, 4);
   return true;
 }
@@ -240,9 +255,11 @@ static_assert(sizeof(struct stat) == 144 && offsetof(struct stat, st_ino) == 8 &
 void put_timeval(uint64_t g, const struct timeval& tv) {
   if (g_is32) {
     const int32_t w[2] = {static_cast<int32_t>(tv.tv_sec), static_cast<int32_t>(tv.tv_usec)};
+    GuestMemAccess ma(g, sizeof w);
     memcpy(guest_ptr(g, sizeof w), w, sizeof w);
   } else {
     const int64_t w[2] = {tv.tv_sec, tv.tv_usec}; // tv_usec is an int: the high half of its slot is zero
+    GuestMemAccess ma(g, sizeof w);
     memcpy(guest_ptr(g, sizeof w), w, sizeof w);
   }
 }
@@ -256,6 +273,7 @@ constexpr uint64_t kSt32Size = 108, kSt32Dev = 0, kSt32Mode = 4, kSt32Nlink = 6,
 int put_stat(uint64_t g, const struct stat& st) {
   if (!g_is32) {
     if (!guest_ok(g, sizeof st, GMEM_PROT_WRITE)) return EFAULT;
+    GuestMemAccess ma(g, sizeof st);
     memcpy(guest_ptr(g, sizeof st), &st, sizeof st);
     return 0;
   }
@@ -285,6 +303,7 @@ int put_stat(uint64_t g, const struct stat& st) {
   put(kSt32Qspare, static_cast<uint64_t>(st.st_qspare[0]), 8);
   put(kSt32Qspare + 8, static_cast<uint64_t>(st.st_qspare[1]), 8);
   if (!guest_ok(g, sizeof b, GMEM_PROT_WRITE)) return EFAULT;
+  GuestMemAccess ma(g, sizeof b);
   memcpy(guest_ptr(g, sizeof b), b, sizeof b);
   return 0;
 }
@@ -309,7 +328,9 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
       err = EBADF;
       break;
     }
-    n = !a2 ? 0 : guest_ok(a1, a2, GMEM_PROT_READ) ? write(fd, guest_ptr(a1, a2), a2) : (errno = EFAULT, -1);
+    if (!a2) n = 0;
+    else if (!guest_ok(a1, a2, GMEM_PROT_READ)) { n = -1; errno = EFAULT; }
+    else { GuestMemAccess ma(a1, a2); n = write(fd, guest_ptr(a1, a2), a2); }
     if (n < 0) err = errno; else ret = n;
     break;
   case kSysRead:
@@ -317,7 +338,9 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
       err = EBADF;
       break;
     }
-    n = !a2 ? 0 : guest_ok(a1, a2, GMEM_PROT_WRITE) ? read(fd, guest_ptr(a1, a2), a2) : (errno = EFAULT, -1);
+    if (!a2) n = 0;
+    else if (!guest_ok(a1, a2, GMEM_PROT_WRITE)) { n = -1; errno = EFAULT; }
+    else { GuestMemAccess ma(a1, a2); n = read(fd, guest_ptr(a1, a2), a2); }
     if (n < 0) err = errno; else ret = n;
     break;
   case kSysOpen: {
@@ -424,8 +447,11 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
       break;
     }
     if (!a2) n = 0;
-    else if (!guest_ok(a1, a2, rd ? GMEM_PROT_WRITE : GMEM_PROT_READ)) n = (errno = EFAULT, -1);
-    else n = rd ? pread(fd, guest_ptr(a1, a2), a2, static_cast<off_t>(a3)) : pwrite(fd, guest_ptr(a1, a2), a2, static_cast<off_t>(a3));
+    else if (!guest_ok(a1, a2, rd ? GMEM_PROT_WRITE : GMEM_PROT_READ)) { n = -1; errno = EFAULT; }
+    else {
+      GuestMemAccess ma(a1, a2);
+      n = rd ? pread(fd, guest_ptr(a1, a2), a2, static_cast<off_t>(a3)) : pwrite(fd, guest_ptr(a1, a2), a2, static_cast<off_t>(a3));
+    }
     if (n < 0) err = errno; else ret = n;
     break;
   }
@@ -462,6 +488,7 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
     if (a1) {
       tz[0] = htz.tz_minuteswest;
       tz[1] = htz.tz_dsttime;
+      GuestMemAccess ma(a1, sizeof tz);
       memcpy(guest_ptr(a1, sizeof tz), tz, sizeof tz);
     }
     break;
@@ -485,12 +512,14 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
         err = EFAULT;
         break;
       }
+      GuestMemAccess ma(a2, len);
       memcpy(tmp, guest_ptr(a2, len), len);
     }
     if (ioctl(fd, cmd, tmp) != 0) {
       err = errno;
     } else if (out) {
-      if (!guest_ok(a2, len, GMEM_PROT_WRITE)) err = EFAULT; else memcpy(guest_ptr(a2, len), tmp, len);
+      if (!guest_ok(a2, len, GMEM_PROT_WRITE)) err = EFAULT;
+      else { GuestMemAccess ma(a2, len); memcpy(guest_ptr(a2, len), tmp, len); }
     }
     break;
   }
@@ -510,7 +539,9 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
       } else if (!guest_ok(a2, strlen(path) + 1, GMEM_PROT_WRITE)) {
         err = EFAULT;
       } else {
-        memcpy(guest_ptr(a2, strlen(path) + 1), path, strlen(path) + 1);
+        const size_t plen = strlen(path) + 1;
+        GuestMemAccess ma(a2, plen);
+        memcpy(guest_ptr(a2, plen), path, plen);
       }
       break;
     }
@@ -558,12 +589,12 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
     struct timeval tv;
     if (g_is32) {
       int32_t tvw[2];
-      memcpy(tvw, guest_ptr(a4, tvlen), sizeof tvw);
+      { GuestMemAccess ma(a4, tvlen); memcpy(tvw, guest_ptr(a4, tvlen), sizeof tvw); }
       tv.tv_sec = static_cast<time_t>(tvw[0]);
       tv.tv_usec = static_cast<suseconds_t>(tvw[1]);
     } else {
       int64_t tvw[2];
-      memcpy(tvw, guest_ptr(a4, tvlen), sizeof tvw);
+      { GuestMemAccess ma(a4, tvlen); memcpy(tvw, guest_ptr(a4, tvlen), sizeof tvw); }
       tv.tv_sec = static_cast<time_t>(tvw[0]);
       tv.tv_usec = static_cast<suseconds_t>(static_cast<int32_t>(tvw[1]));
     }
@@ -683,6 +714,38 @@ public:
   FEXCore::HLE::ExecutableRangeInfo QueryGuestExecutableRange(FEXCore::Core::InternalThreadState*, uint64_t) override {
     return {0, g_win_size, true};
   }
+  bool CanReadGuestCode(uint64_t Start, uint64_t Length) override {
+    if (!g_macho) return true;
+    if (!Length) return in_window(Start, 0);
+    if (!in_window(Start, Length)) return false;
+    const uint64_t base = reinterpret_cast<uint64_t>(g_win);
+    if (gmem_check(base + Start, Length, GMEM_PROT_READ) != 0) return false;
+    for (uint64_t p = Start & ~(kHostPage - 1), end = (Start + Length - 1) & ~(kHostPage - 1); p <= end; p += kHostPage) {
+      unsigned u = 0, inter = 0;
+      if (gmem_host_prot(base + p, &u, &inter) != 0 || !(inter & GMEM_PROT_READ)) return false;
+    }
+    return true;
+  }
+  bool GuardedCodeViews(uint64_t GuestHostPage, const uint8_t* Views[4]) override {
+    static uint8_t guard_copy[kHostPage];
+    if (!g_macho || (GuestHostPage & (kHostPage - 1)) || !in_window(GuestHostPage, kHostPage)) return false;
+    const uint64_t hp = reinterpret_cast<uint64_t>(g_win) + GuestHostPage;
+    unsigned u = 0, inter = 0;
+    if (gmem_host_prot(hp, &u, &inter) != 0 || u == inter || (inter & GMEM_PROT_READ)) return false;
+    if (gmem_host_sync(hp, kHostPage, 1) != 0) return false;
+    for (unsigned k = 0; k < 4; ++k) {
+      const uint64_t p = hp + k * GMEM_PAGE;
+      const long q = gmem_query(p);
+      if (q > 0 && (q & GMEM_PROT_READ)) {
+        memcpy(guard_copy + k * GMEM_PAGE, reinterpret_cast<const void*>(p), GMEM_PAGE);
+        Views[k] = guard_copy + k * GMEM_PAGE;
+      } else {
+        Views[k] = nullptr;
+      }
+    }
+    (void)gmem_host_sync(hp, kHostPage, 0);
+    return true;
+  }
   std::optional<FEXCore::ExecutableFileSectionInfo> LookupExecutableFileSection(FEXCore::Core::InternalThreadState*, uint64_t) override {
     return std::nullopt;
   }
@@ -713,6 +776,11 @@ bool is_plain_ldst(uint32_t i) {
   return (i & 0x3B000000) == 0x39000000 || (i & 0x3B200000) == 0x38000000 || (i & 0x3B200C00) == 0x38200800 || (i & 0x3A000000) == 0x28000000;
 }
 
+bool is_mixed_page(uint64_t addr) {
+  unsigned u = 0, inter = 0;
+  return gmem_host_prot(addr, &u, &inter) == 0 && u != inter;
+}
+
 // A host fault while running translated code, or a runaway guest (SIGALRM): fatal, exit 70.
 void on_signal(int sig, siginfo_t* si, void* uc) {
   if (sig == SIGALRM) {
@@ -721,14 +789,32 @@ void on_signal(int sig, siginfo_t* si, void* uc) {
   }
   auto* ctx = static_cast<ucontext_t*>(uc);
   const uint64_t pc = ctx->uc_mcontext->__ss.__pc;
-  if (sig == SIGBUS && si->si_code == BUS_ADRALN && g_ctx && g_ctx->IsAddressInCodeBuffer(g_thread, pc) &&
-      !is_plain_ldst(*reinterpret_cast<const uint32_t*>(pc))) {
-    // x86 allows misaligned accesses; the JIT's atomic ones (stlr, ldapr) fault on them, as on Linux where FEX backpatches or emulates them.
-    static_assert(offsetof(__darwin_arm_thread_state64, __sp) == 31 * sizeof(uint64_t), "x0..x30 and sp must be contiguous");
-    auto* gprs = reinterpret_cast<uint64_t*>(&ctx->uc_mcontext->__ss.__x[0]);
-    if (auto skip = FEXCore::ArchHelpers::Arm64::HandleUnalignedAccess(g_thread, FEXCore::ArchHelpers::Arm64::UnalignedHandlerType::HalfBarrier, pc, gprs)) {
-      ctx->uc_mcontext->__ss.__pc = pc + *skip;
-      return;
+  const uint64_t addr = reinterpret_cast<uint64_t>(si->si_addr);
+  const uint64_t base = reinterpret_cast<uint64_t>(g_win);
+  if ((sig == SIGSEGV || sig == SIGBUS) && g_ctx && g_ctx->IsAddressInCodeBuffer(g_thread, pc)) {
+    bool mixed = false;
+    if (g_macho && addr >= base && addr - base < g_win_size) {
+      mixed = is_mixed_page(addr);
+      if (!mixed && (addr & (kHostPage - 1)) >= kHostPage - 32 && addr - base + kHostPage < g_win_size)
+        mixed = is_mixed_page(addr + kHostPage);
+    }
+    if (mixed) {
+      const uint32_t insn = *reinterpret_cast<const uint32_t*>(pc);
+      const EmuResult res = emu_mixed_access(insn, &ctx->uc_mcontext->__ss, &ctx->uc_mcontext->__ns);
+      if (res == EmuResult::kEmulated) return;
+      if (res == EmuResult::kNotDecoded) {
+        put("fex_host: unsupported arm64 insn ");
+        puthex(insn);
+        put(" on mixed 4K page\n");
+      }
+    } else if (sig == SIGBUS && si->si_code == BUS_ADRALN && !is_plain_ldst(*reinterpret_cast<const uint32_t*>(pc))) {
+      // x86 allows misaligned accesses; the JIT's atomic ones (stlr, ldapr) fault on them, as on Linux where FEX backpatches or emulates them.
+      static_assert(offsetof(__darwin_arm_thread_state64, __sp) == 31 * sizeof(uint64_t), "x0..x30 and sp must be contiguous");
+      auto* gprs = reinterpret_cast<uint64_t*>(&ctx->uc_mcontext->__ss.__x[0]);
+      if (auto skip = FEXCore::ArchHelpers::Arm64::HandleUnalignedAccess(g_thread, FEXCore::ArchHelpers::Arm64::UnalignedHandlerType::HalfBarrier, pc, gprs)) {
+        ctx->uc_mcontext->__ss.__pc = pc + *skip;
+        return;
+      }
     }
   }
   if (sig == SIGILL) {
@@ -737,8 +823,7 @@ void on_signal(int sig, siginfo_t* si, void* uc) {
     put("\n");
     _exit(70);
   }
-  const uint64_t addr = reinterpret_cast<uint64_t>(si->si_addr);
-  const uint64_t g = addr - reinterpret_cast<uint64_t>(g_win);
+  const uint64_t g = addr - base;
   put("fex_host: guest memory fault: signal ");
   put(sig == SIGBUS ? "SIGBUS" : "SIGSEGV");
   put(" host address ");
@@ -919,6 +1004,7 @@ uint64_t load_macho(const char* path) {
   if (r < 0) die("map stack failed (%ld)", r);
   map_glue();
   build_start(path, g_gargc, g_gargv);
+  if (gmem_set_strict(1) < 0) die("gmem_set_strict failed");
   fprintf(stderr, "fex_host: window 0x%llx\n", (unsigned long long)base);
   return img.entry;
 }
