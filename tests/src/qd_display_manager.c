@@ -43,6 +43,10 @@ OSErr DMNewDisplayModeList(unsigned long displayID, unsigned long modeListFlags,
 OSErr DMGetIndexedDisplayModeFromList(void* list, unsigned long itemIndex, unsigned long reserved, IteratorProc iterator, void* userData);
 OSErr DMDisposeList(void* list);
 OSErr DMCheckDisplayMode(GDHandle device, unsigned long mode, unsigned long depthMode, unsigned long* switchFlags, unsigned long reserved, Boolean* modeOk);
+OSErr DMGetDisplayMode(GDHandle device, VDSwitchInfoRec* switchInfo);
+OSErr DMGetGDeviceByDisplayID(unsigned long displayID, GDHandle* device, Boolean failToMain);
+OSErr DMBeginConfigureDisplays(Handle* displayState);
+OSErr DMEndConfigureDisplays(Handle displayState);
 OSErr DMSetDisplayMode(GDHandle device, unsigned long mode, unsigned long* depthMode, unsigned long reserved, Handle displayState);
 void SetDeviceAttribute(GDHandle gdh, short attribute, Boolean value);
 
@@ -96,6 +100,30 @@ int main(void)
 	CHECK(DMCheckDisplayMode(main, 0, 0, &flags, 0, &ok) == noErr && ok);
 	CHECK(DMCheckDisplayMode(main, seen.id + 100, 0, &flags, 0, &ok) == noErr && !ok);
 	CHECK(DMCheckDisplayMode(NULL, 0, 0, &flags, 0, &ok) == paramErr);
+
+	// the mode the screen is in: its depth mode, the ID of the mode in the list and the base address of the pixels
+	{
+		VDSwitchInfoRec info;
+
+		memset(&info, 0xEE, sizeof info);
+		CHECK(DMGetDisplayMode(main, &info) == noErr);
+		CHECK(info.csMode >= 128 && info.csMode < 134 && info.csData == seen.id && info.csPage == 0);
+		CHECK(info.csBaseAddr == (*(*main)->gdPMap)->baseAddr);
+		CHECK(DMGetDisplayMode(NULL, &info) == paramErr && DMGetDisplayMode(main, NULL) == paramErr);
+	}
+
+	// the device of a display, the main one for a display that has none when asked to, and the bracket of a reconfiguration
+	{
+		GDHandle device = NULL;
+		Handle state = NULL;
+
+		CHECK(DMGetGDeviceByDisplayID(id, &device, false) == noErr && device == main);
+		CHECK(DMGetGDeviceByDisplayID(0x7FFFFFF1, &device, false) == kDMDisplayNotFoundErr && device == NULL);
+		CHECK(DMGetGDeviceByDisplayID(0x7FFFFFF1, &device, true) == noErr && device == main);
+		CHECK(DMGetGDeviceByDisplayID(id, NULL, false) == paramErr);
+		CHECK(DMBeginConfigureDisplays(&state) == noErr && state != NULL && DMEndConfigureDisplays(state) == noErr);
+		CHECK(DMBeginConfigureDisplays(NULL) == paramErr && DMEndConfigureDisplays(NULL) == noErr);
+	}
 
 	depthMode = 0;
 	CHECK(DMSetDisplayMode(main, seen.id, &depthMode, 0, NULL) == noErr && depthMode >= 128 && depthMode < 134);
