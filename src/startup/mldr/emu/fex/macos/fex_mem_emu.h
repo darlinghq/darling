@@ -45,20 +45,32 @@ inline void simd_write(__darwin_arm_neon_state64* ns, unsigned rt, const void* i
   ns->__v[rt] = z;
 }
 
+struct StrictSync {
+  uint64_t ea;
+  unsigned sz;
+  bool ok;
+  StrictSync(uint64_t e, unsigned s) : ea(e), sz(s), ok(gmem_host_sync(e, s, 1) == 0) {
+    if (!ok) (void)gmem_host_sync(e, s, 0);
+  }
+  ~StrictSync() {
+    if (ok) (void)gmem_host_sync(ea, sz, 0);
+  }
+};
+
 // Checks 4K permissions before lifting host protection; leaves memory untouched on denial.
 inline bool guarded_read(uint64_t ea, unsigned sz, void* out) {
   if (gmem_check(ea, sz, GMEM_PROT_READ) != 0) return false;
-  if (gmem_host_sync(ea, sz, 1) != 0) return false;
+  StrictSync sync(ea, sz);
+  if (!sync.ok) return false;
   std::memcpy(out, reinterpret_cast<const void*>(ea), sz);
-  (void)gmem_host_sync(ea, sz, 0);
   return true;
 }
 
 inline bool guarded_write(uint64_t ea, unsigned sz, const void* in) {
   if (gmem_check(ea, sz, GMEM_PROT_WRITE) != 0) return false;
-  if (gmem_host_sync(ea, sz, 1) != 0) return false;
+  StrictSync sync(ea, sz);
+  if (!sync.ok) return false;
   std::memcpy(reinterpret_cast<void*>(ea), in, sz);
-  (void)gmem_host_sync(ea, sz, 0);
   return true;
 }
 
@@ -219,7 +231,8 @@ inline EmuResult try_atomic_and_tso(uint32_t insn, __darwin_arm_thread_state64* 
     if (!((o3 == 0 && opc <= 3) || (o3 == 1 && opc == 0))) return EmuResult::kNotDecoded;
     const unsigned sz = 1u << size;
     if (gmem_check(base, sz, GMEM_PROT_READ | GMEM_PROT_WRITE) != 0) return EmuResult::kDenied;
-    if (gmem_host_sync(base, sz, 1) != 0) return EmuResult::kDenied;
+    StrictSync sync(base, sz);
+    if (!sync.ok) return EmuResult::kDenied;
     uint64_t oldv = 0, src = gpr_read(ss, rs, false) & size_mask(sz), newv = 0;
     std::memcpy(&oldv, reinterpret_cast<const void*>(base), sz);
     if (o3 == 1) newv = src;
@@ -229,7 +242,6 @@ inline EmuResult try_atomic_and_tso(uint32_t insn, __darwin_arm_thread_state64* 
     else newv = oldv | src;
     newv &= size_mask(sz);
     std::memcpy(reinterpret_cast<void*>(base), &newv, sz);
-    (void)gmem_host_sync(base, sz, 0);
     gpr_write(ss, rt, oldv);
     ss->__pc += 4;
     return EmuResult::kEmulated;
@@ -238,14 +250,14 @@ inline EmuResult try_atomic_and_tso(uint32_t insn, __darwin_arm_thread_state64* 
   if ((insn & 0x3FA07C00u) == 0x08A07C00u) {
     const unsigned sz = 1u << size, rs = (insn >> 16) & 31u;
     if (gmem_check(base, sz, GMEM_PROT_READ | GMEM_PROT_WRITE) != 0) return EmuResult::kDenied;
-    if (gmem_host_sync(base, sz, 1) != 0) return EmuResult::kDenied;
+    StrictSync sync(base, sz);
+    if (!sync.ok) return EmuResult::kDenied;
     uint64_t oldv = 0, m = size_mask(sz);
     std::memcpy(&oldv, reinterpret_cast<const void*>(base), sz);
     if (oldv == (gpr_read(ss, rs, false) & m)) {
       uint64_t nv = gpr_read(ss, rt, false) & m;
       std::memcpy(reinterpret_cast<void*>(base), &nv, sz);
     }
-    (void)gmem_host_sync(base, sz, 0);
     gpr_write(ss, rs, oldv);
     ss->__pc += 4;
     return EmuResult::kEmulated;
@@ -255,7 +267,8 @@ inline EmuResult try_atomic_and_tso(uint32_t insn, __darwin_arm_thread_state64* 
     const unsigned esz = (insn & (1u << 30)) ? 8u : 4u, rs = (insn >> 16) & 31u;
     if ((rs & 1u) || (rt & 1u)) return EmuResult::kNotDecoded;
     if (gmem_check(base, 2 * esz, GMEM_PROT_READ | GMEM_PROT_WRITE) != 0) return EmuResult::kDenied;
-    if (gmem_host_sync(base, 2 * esz, 1) != 0) return EmuResult::kDenied;
+    StrictSync sync(base, 2 * esz);
+    if (!sync.ok) return EmuResult::kDenied;
     uint64_t o0 = 0, o1 = 0, m = size_mask(esz);
     std::memcpy(&o0, reinterpret_cast<const void*>(base), esz);
     std::memcpy(&o1, reinterpret_cast<const void*>(base + esz), esz);
@@ -264,7 +277,6 @@ inline EmuResult try_atomic_and_tso(uint32_t insn, __darwin_arm_thread_state64* 
       std::memcpy(reinterpret_cast<void*>(base), &n0, esz);
       std::memcpy(reinterpret_cast<void*>(base + esz), &n1, esz);
     }
-    (void)gmem_host_sync(base, 2 * esz, 0);
     gpr_write(ss, rs, o0);
     gpr_write(ss, rs + 1, o1);
     ss->__pc += 4;

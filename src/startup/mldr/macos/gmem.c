@@ -116,7 +116,12 @@ static void zero_range(uint64_t a, uint64_t len)
 	for (uint64_t *p = (uint64_t *)a; p < (uint64_t *)(a + len); p++) *p = 0;
 }
 
-static void icache_inval(uint64_t a, uint64_t len) { ha_jit_icache_inval(a, len); }
+static void icache_inval(uint64_t a, uint64_t len)
+{
+	int raised = g_strict && gmem_host_sync(a, len, 1) == 0;
+	ha_jit_icache_inval(a, len);
+	if (raised) (void)gmem_host_sync(a, len, 0);
+}
 
 static void commit(const struct op *o, unsigned shr)
 {
@@ -200,8 +205,8 @@ static long map_copy(const struct op *o, uint64_t a, uint64_t len, long fd, long
 		release_empty(h0, h1);
 		return r;
 	}
-	if (!anon && (o->prot & GMEM_PROT_EXEC)) icache_inval(a, len); /* a resident neighbour keeps the page, so the copy can run stale */
 	commit(o, 0);
+	if (!anon && (o->prot & GMEM_PROT_EXEC)) icache_inval(a, len); /* a resident neighbour keeps the page, so the copy can run stale */
 	return 0;
 }
 
@@ -236,8 +241,8 @@ long gmem_protect(uint64_t addr, uint64_t len, unsigned prot)
 	if (r) return r;
 	r = sync_prot(o.i0 / HP_PAGES, (o.i1 - 1) / HP_PAGES + 1, &o, 0);
 	if (is_err(r)) { sync_prot(o.i0 / HP_PAGES, (o.i1 - 1) / HP_PAGES + 1, 0, 0); return r; }
-	if (prot & GMEM_PROT_EXEC) icache_inval(addr, len);
 	commit(&o, 0);
+	if (prot & GMEM_PROT_EXEC) icache_inval(addr, len);
 	return 0;
 }
 

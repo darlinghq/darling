@@ -704,8 +704,17 @@ static void t_strict(void)
 	EQ(host_prot(pg(1)), 0);
 	EQ(gmem_host_sync(0xFFFFFFFFFFFFFFF0ULL, 32, 1), GMEM_EOVERFLOW);
 	EQ(gmem_host_sync(pg(0) - P, P, 1), GMEM_ERANGE);
+	/* strict mode with GMEM_PROT_EXEC on a partial/mixed host page must not SIGBUS in icache_inval */
+	EQ(gmem_map(pg(0), P, R | X, FILEPRIV, fd_ro, 0), (long)pg(0));
+	EQ(host_prot(pg(0)), PROT_READ);
+	EQ(gmem_map(pg(4), P, R | X, FILEPRIV, fd_ro, 0), (long)pg(4));
+	EQ(host_prot(pg(4)), 0);
+	EQ(gmem_unmap(pg(4), P), 0);
+	EQ(gmem_map(pg(4), P, R | W, PRIV, -1, 0), (long)pg(4));
+	EQ(gmem_protect(pg(4), P, R | X), 0);
+	EQ(host_prot(pg(4)), 0);
 	EQ(gmem_set_strict(0), 0);
-	EQ(host_prot(pg(1)), PROT_READ);
+	EQ(host_prot(pg(1)), PROT_READ | PROT_EXEC);
 	teardown();
 }
 
