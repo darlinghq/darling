@@ -486,7 +486,9 @@ void generate_wrapper(std::ofstream& output, const char* soname, const std::set<
 			"}\n"
 			"#endif\n\n";
 	}
-	output << "asm(\".section __TEXT,__elfname\\n"
+	// The run-time loader uses the private symbol; package tooling also
+	// uses the section to distinguish an optional dependency.
+	output << "asm(\".section __TEXT," << (availabilitySymbol.empty() ? "__elfname" : "__elfoptional") << "\\n"
 		".private_extern ___elfname\\n"
 		"___elfname: .asciz \\\"" << soname << "\\\"\");\n";
 }
