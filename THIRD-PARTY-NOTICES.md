@@ -210,6 +210,11 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
   `swift-6.3.3-RELEASE`, unmodified; Apache License 2.0 with the Runtime Library Exception
   (`LICENSE.txt`).
 
+## libheif, host dependency of ImageIO
+
+- Upstream: [libheif](https://github.com/strukturag/libheif), copyright Struktur AG and Dirk Farin.
+- Licence: GNU LGPL version 3, as described in [libheif's COPYING](https://github.com/strukturag/libheif/blob/v1.23.7/COPYING).
+- Use: the optional native ImageIO decoder dynamically links to the host distribution's libheif. The codec plugins in that installation determine which formats are available. The host package supplies the library and its notices.
 ## Dynarmic (optional ARM64 emulator backend)
 
 - Source: <https://github.com/x86sim/dynarmic>, commit
