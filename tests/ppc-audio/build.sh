@@ -45,3 +45,4 @@ link ppc_sound_manager "$HERE/ppc_sound_manager.c" "${FRAMEWORKS[@]}" -framework
 link ppc_audiofile "$HERE/ppc_audiofile.c" "${FRAMEWORKS[@]}"
 link ppc_decode_hash "$S/tests/src/audioconverter_decode_hash.c" "${FRAMEWORKS[@]}"
 link ppc_sound_mace "$HERE/ppc_sound_mace.c" "${FRAMEWORKS[@]}" -framework Carbon
+link ppc_sound_manager_pulse_hung_server "$S/tests/src/sound_manager_pulse_hung_server.c" "${FRAMEWORKS[@]}" -framework Carbon
