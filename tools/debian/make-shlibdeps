@@ -5,19 +5,23 @@ set -e
 DEB_SUFFIX="$1"
 DEB_PACKAGE="darling-${DEB_SUFFIX}"
 
-ARGS_FILE="$(mktemp)"
+WORK=$(mktemp -d)
+trap 'rm -rf -- "$WORK"' EXIT
+REQUIRED="$WORK/required"
+OPTIONAL="$WORK/optional"
+touch "$REQUIRED" "$OPTIONAL" "$WORK/dummy.c"
 
 if [ -d "debian/tmp/${DEB_SUFFIX}" ]; then
-	find "debian/tmp/${DEB_SUFFIX}" -type f -exec tools/debian/make-shlibdeps-file "${ARGS_FILE}" {} \;
-else
-	touch "${ARGS_FILE}"
+    find "debian/tmp/${DEB_SUFFIX}" -type f -exec tools/debian/make-shlibdeps-file "$REQUIRED" "$OPTIONAL" {} \;
 fi
 
-OUT="$(mktemp)"
-DUMMY="$(mktemp)"
-clang "${DUMMY}" -x c -shared -o "${OUT}"$(cat ${ARGS_FILE})
-dpkg-shlibdeps -T"debian/${DEB_PACKAGE}.substvars" -p"macho" -e"${OUT}" > /dev/null 2>&1
+shlibdeps()
+{
+    # The dummy file references no symbols, but its DT_NEEDED list must retain
+    # every library the Mach-O wrappers load at runtime.
+    clang -shared -nostdlib "$WORK/dummy.c" -Wl,--no-as-needed -o "$WORK/deps.so" $(cat "$1")
+    dpkg-shlibdeps -T"debian/${DEB_PACKAGE}.substvars" -p"$2" -e"$WORK/deps.so" > /dev/null 2>&1
+}
 
-rm -f "${ARGS_FILE}"
-rm -f "${OUT}"
-rm -f "${DUMMY}"
+shlibdeps "$REQUIRED" macho
+shlibdeps "$OPTIONAL" machoOptional

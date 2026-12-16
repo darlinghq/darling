@@ -16,6 +16,7 @@ set(CarbonCore_SRCS
 	CodeFragments.cpp
 	FileManager.cpp
 	FileManagerHFS.cpp
+	FileManagerVolumes.cpp
 	DateTimeUtils.cpp
 	DateTimeStrings.cpp
 	FixMath.cpp

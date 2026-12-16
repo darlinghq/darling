@@ -27,6 +27,10 @@
    the low-memory global is the one the Sound Driver and the 68k programs that mix sound by themselves read). Darling's own sound output volume
    is the host's, so the global says full volume, and 0, which such a program takes for a muted speaker, never appears (GUESS.tsv C65). */
 #define CLASSIC_SD_VOLUME 7
+/* MMU32Bit (0xCB2): the addressing mode the Memory Manager is in, a byte that is not 0 for 32-bit addressing (Inside Macintosh: Memory, Address Mode,
+   GetMMUMode; Multiversal OSUtil.yaml). A program here runs with 32-bit addresses (GUESS.tsv C67), so the global says so; a program that
+   requires 32-bit addressing reads it (GUESS.tsv C83). */
+#define CLASSIC_MMU_32BIT 1
 /* The globals that have no documented initial value or a book that gives only the meaning (GUESS.tsv C44): MonkeyLives all ones (no test
    tool is running; a program takes a value of 0 or more for one), the mouse scaling an identity (the position ANDed with an all-ones mask, plus a zero offset) and PaintWhite TRUE (the
    Window Manager paints a new window's contents white; Inside Macintosh volume I, Window Manager). */
@@ -99,6 +103,9 @@ enum classic_status classic_lowmem_init(struct classic_image *img, const struct 
 	if (!(p = classic_lowmem_at(img, "SdVolume", 1, err)))
 		return err->status;
 	*p = CLASSIC_SD_VOLUME;
+	if (!(p = classic_lowmem_at(img, "MMU32Bit", 1, err)))
+		return err->status;
+	*p = CLASSIC_MMU_32BIT;
 #undef LM16
 #undef LM32
 	return CLASSIC_OK;
@@ -136,6 +143,9 @@ enum classic_status classic_lowmem_fill_process(uint8_t *block, const char *app_
 	if (!(p = block_global(block, "SdVolume", 1, err)))
 		return err->status;
 	*p = CLASSIC_SD_VOLUME;
+	if (!(p = block_global(block, "MMU32Bit", 1, err)))
+		return err->status;
+	*p = CLASSIC_MMU_32BIT;
 	if (!(p = block_global(block, "mousemask", 4, err)))
 		return err->status;
 	classic_put32(p, CLASSIC_MOUSE_MASK);

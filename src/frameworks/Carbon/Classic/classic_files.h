@@ -14,7 +14,7 @@
    - the calls that name a volume only (PBGetVInfo, PBHGetVInfo, PBFlushVol, PBEject) accept a working directory reference number for its volume.
    - the working directory calls of the HFS dispatch trap (PBOpenWD, PBCloseWD, PBGetWDInfo) act on the table.
    The functions take the parameter block (68k layout, big-endian) whose pointer fields the generated glue has translated; they answer the result
-   and store it in ioResult. The asynchronous forms are not served. */
+   and store it in ioResult. */
 #ifndef CLASSIC_FILES_H
 #define CLASSIC_FILES_H
 
@@ -67,10 +67,30 @@ int16_t classic_FSpGetFInfo(const void *spec, void *info);
 int16_t classic_FSpSetFInfo(const void *spec, const void *info);
 int16_t classic_FSpRename(const void *spec, const void *new_name);
 
+int16_t classic_FSpSetFLock(const void *spec);
+int16_t classic_FSpRstFLock(const void *spec);
+int16_t classic_FSpCatMove(const void *source, const void *dest);
+int16_t classic_FSpExchangeFiles(const void *source, const void *dest);
+/* the HFS calls that follow the file-sharing and copy parts of the book */
+int16_t classic_PBHOpenDenySync(void *pb);
+int16_t classic_PBExchangeFilesSync(void *pb);
+int16_t classic_PBHMapIDSync(void *pb);
+int16_t classic_PBHMapNameSync(void *pb);
+int16_t classic_PBCreateFileIDRefSync(void *pb);
+int16_t classic_PBResolveFileIDRefSync(void *pb);
+int16_t classic_PBDeleteFileIDRefSync(void *pb);
+int16_t classic_PBHCopyFileSync(void *pb);
+int16_t classic_PBHMoveRenameSync(void *pb);
+int16_t classic_PBHGetDirAccessSync(void *pb);
+int16_t classic_PBHSetDirAccessSync(void *pb);
 /* volumes */
+int16_t classic_PBOffLine(void *pb);
+int16_t classic_PBMountVol(void *pb);
 int16_t classic_PBGetVInfoSync(void *pb);
 int16_t classic_PBHGetVInfoSync(void *pb);
+int16_t classic_PBSetVInfoSync(void *pb);
 int16_t classic_PBFlushVolSync(void *pb);
+int16_t classic_PBHGetVolParmsSync(void *pb);
 
 /* the Device Manager (no drivers) */
 int16_t classic_PBControlSync(void *pb);
@@ -120,5 +140,38 @@ int16_t classic_PBGetVInfoAsync(void *pb);
 int16_t classic_PBControlAsync(void *pb);
 int16_t classic_PBStatusAsync(void *pb);
 int16_t classic_PBKillIOAsync(void *pb);
+int16_t classic_PBHGetVInfoAsync(void *pb);
+int16_t classic_PBSetVInfoAsync(void *pb);
+int16_t classic_PBHRenameAsync(void *pb);
+int16_t classic_PBGetVolAsync(void *pb);
+int16_t classic_PBHGetVolAsync(void *pb);
+int16_t classic_PBSetVolAsync(void *pb);
+int16_t classic_PBHSetVolAsync(void *pb);
+int16_t classic_PBSetFLockAsync(void *pb);
+int16_t classic_PBHSetFLockAsync(void *pb);
+int16_t classic_PBRstFLockAsync(void *pb);
+int16_t classic_PBHRstFLockAsync(void *pb);
+int16_t classic_PBOpenWDAsync(void *pb);
+int16_t classic_PBCloseWDAsync(void *pb);
+int16_t classic_PBGetWDInfoAsync(void *pb);
+int16_t classic_PBCatMoveAsync(void *pb);
+int16_t classic_PBDirCreateAsync(void *pb);
+int16_t classic_PBGetFCBInfoAsync(void *pb);
+int16_t classic_PBSetCatInfoAsync(void *pb);
+int16_t classic_PBOpenDFAsync(void *pb);
+int16_t classic_PBHGetVolParmsAsync(void *pb);
+int16_t classic_PBHOpenDenyAsync(void *pb);
+int16_t classic_PBExchangeFilesAsync(void *pb);
+int16_t classic_PBHCopyFileAsync(void *pb);
+int16_t classic_PBHMoveRenameAsync(void *pb);
+int16_t classic_PBLockRangeAsync(void *pb);
+int16_t classic_PBUnlockRangeAsync(void *pb);
+int16_t classic_PBHGetDirAccessAsync(void *pb);
+int16_t classic_PBHSetDirAccessAsync(void *pb);
+int16_t classic_PBHMapIDAsync(void *pb);
+int16_t classic_PBHMapNameAsync(void *pb);
+int16_t classic_PBCreateFileIDRefAsync(void *pb);
+int16_t classic_PBResolveFileIDRefAsync(void *pb);
+int16_t classic_PBDeleteFileIDRefAsync(void *pb);
 
 #endif

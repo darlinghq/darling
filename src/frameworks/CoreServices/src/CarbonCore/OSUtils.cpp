@@ -244,3 +244,21 @@ void ReadLocation(MachineLocation* loc)
 	loc->longitude = 0;
 	loc->u.gmtDelta = (int32_t) delta;
 }
+
+#if !__LP64__
+// The Start Manager keeps the default video device in parameter RAM, which Darling does not have: the choice lives for the process,
+// and starts as "no default video device" (sdSlot 0, so that the first video device that is there is the one that is used).
+static DefVideoRec g_defaultVideo = { 0, 0 };
+
+void GetVideoDefault(DefVideoPtr paramBlock)
+{
+	if (paramBlock)
+		*paramBlock = g_defaultVideo;
+}
+
+void SetVideoDefault(DefVideoPtr paramBlock)
+{
+	if (paramBlock)
+		g_defaultVideo = *paramBlock;
+}
+#endif

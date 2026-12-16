@@ -532,3 +532,6 @@
 [submodule "src/external/dynarmic"]
 	path = src/external/dynarmic
 	url = ../dynarmic.git
+[submodule "src/external/unar"]
+	path = src/external/unar
+	url = ../darling-unar.git

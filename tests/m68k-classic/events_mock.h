@@ -11,7 +11,7 @@
 #include "classic_be.h"
 
 enum ev_call { EV_POLL = 1, EV_BUTTON, EV_STILLDOWN, EV_WAITMOUSEUP, EV_GETMOUSE, EV_TICKCOUNT, EV_GETKEYS, EV_POSTEVENT, EV_FLUSH,
-	EV_GETNEXT, EV_EVENTAVAIL, EV_KEYTRANSLATE };
+	EV_GETNEXT, EV_EVENTAVAIL, EV_KEYTRANSLATE, EV_DELAY };
 
 struct ev_mock {
 	enum ev_call log[64];
@@ -31,6 +31,9 @@ struct ev_mock {
 	void *next_event, *avail_event, *mouse_dest;
 	void *kt_data, *kt_state;
 	uint16_t kt_code;
+	/* Delay (plan task T5c): what it was given, and the count it stores (an unsigned long, 64 bits on the host) */
+	unsigned long delay_n, delay_final;
+	void *delay_ftp;
 };
 static struct ev_mock ev;
 
@@ -104,6 +107,15 @@ uint8_t EventAvail(uint16_t mask, void *event)
 	ev.avail_mask = mask;
 	ev.avail_event = event;
 	return ev.event_avail;
+}
+
+void Delay(unsigned long numTicks, unsigned long *finalTicks)
+{
+	ev_log(EV_DELAY);
+	ev.delay_n = numTicks;
+	ev.delay_ftp = finalTicks;
+	if (finalTicks)
+		*finalTicks = ev.delay_final;
 }
 
 uint32_t KeyTranslate(void *data, uint16_t code, void *state)

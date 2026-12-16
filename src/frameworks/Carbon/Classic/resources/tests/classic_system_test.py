@@ -704,7 +704,27 @@ def font_checks(res):
     check("NFNT 12: from kCommandCharCode ($11)", first == 0x11, first)
     check("NFNT 12: the command, check and diamond marks and the letters have glyphs",
           all(ow[c - first] != 0xFFFF for c in (0x11, 0x12, 0x13, 0x41, 0x61, 0x80)))
-    check("NFNT 12: no glyph at $F0 (the Apple logo)", last < 0xF0 or ow[0xF0 - first] == 0xFFFF)
+    # $14 (kAppleLogoCharCode, the Apple menu's title) and $F0 (the Apple logo's place in Mac OS Roman) draw Darling's own logo, not
+    # the missing-glyph box and not the Apple logo: 11 by 11 pixels with the foot row on the baseline, advance 13, drawn one pixel in
+    # from the origin (SystemFontSymbols.bdf; PROVENANCE.md FONT-1)
+    logo = ["....###....",
+            "...#####...",
+            ".#########.",
+            ".#.......#.",
+            ".#.#####.#.",
+            ".#.#####.#.",
+            ".#.#####.#.",
+            ".#.......#.",
+            ".#.......#.",
+            "###########",
+            "###.....###"]
+    for code in (0x14, 0xF0):
+        i = code - first
+        left, right = struct.unpack(">2H", d[loc_at + 2 * i:loc_at + 2 * i + 4])
+        picture = ["".join("#" if d[26 + y * row_words * 2 + x // 8] & (0x80 >> (x % 8)) else "." for x in range(left, right))
+                   for y in range(rect_h)]
+        check("NFNT 12: $%02X draws Darling's logo, advance 13" % code,
+              ow[i] == 0x010D and picture == ["." * 11] * 2 + logo + ["." * 11] * 3, (hex(ow[i]), picture))
     check("NFNT 12: the offset/width table ends with -1", ow[-1] == 0xFFFF)
 
 
@@ -734,6 +754,14 @@ def snd_checks(res):
           max(abs(b - 128) for b in data[-length // 4:]) < max(abs(b - 128) for b in data[:length // 4]))
 
 
+def ldef_checks(res):
+    # 'LDEF' 0: the stub of Lists.r (LDEF-1 in PROVENANCE.md): move.w #$7FFF,-(sp); _Pack0; move.l (sp)+,a0; lea 20(sp),sp; jmp (a0). The 20 bytes
+    # are the parameters of a list definition procedure (IM Macintosh Toolbox Essentials, List Manager): 2 + 2 + 4 + 4 + 2 + 2 + 4.
+    n, _, d = res[("LDEF", 0)]
+    check("LDEF 0: name", n == "standard list definition", n)
+    check("LDEF 0: the stub", d == bytes.fromhex("3F3C7FFFA9E7205F4FEF00144ED0"), d.hex())
+
+
 EXPECTED = {
     "PAT#": ([0], pat_checks),
     "CURS": ([1, 2, 3, 4], curs_checks),
@@ -744,6 +772,7 @@ EXPECTED = {
     "itl2": ([0], itl2_checks),
     "itl4": ([0], itl4_checks),
     "DLOG": ([-4000, -3999], dlog_checks),
+    "LDEF": ([0], ldef_checks),
     "FOND": ([0], font_checks),
     "NFNT": ([12], lambda res: None),
     "snd ": ([65], snd_checks),

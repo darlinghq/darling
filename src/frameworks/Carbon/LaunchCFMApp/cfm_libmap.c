@@ -74,6 +74,8 @@ static const struct { const char *name; const struct cfm_library_group *group; }
 	{ "ControlsLib", &toolbox },
 	{ "WindowsLib", &toolbox },
 	{ "DragLib", &toolbox },
+	/* The Sound Manager calls that a program imports from SoundLib (the Sound Manager is in the toolbox group: CarbonSound) */
+	{ "SoundLib", &toolbox },
 	{ "ContextualMenu", &toolbox },
 	{ "UnicodeConverter", &carboncore },
 	{ "TextCommon", &carboncore },

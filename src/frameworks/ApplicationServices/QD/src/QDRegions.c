@@ -648,6 +648,18 @@ Boolean RectInRgn(const Rect *r, RgnHandle rgn) {
 	return false;
 }
 
+// IsRegionRectangular: true when the region's area is its bounding rectangle, the empty region included. A region of one rectangle
+// is stored as one entry of the list, an empty one as none, so both are the cases the check accepts.
+// Not specified by the public reference, which only declares the function. Evidence: black-box observation on Mac OS X 10.14.4
+// (i386): a new region, an empty one, a rectangle (also with inverted corners), a union of a rectangle and one inside it and one
+// of two adjacent rectangles that make a rectangle answer true; a rectangle with a rectangular hole answers false.
+// Test: tests/src/qd_regions.c, "IsRegionRectangular".
+Boolean IsRegionRectangular(RgnHandle region) {
+	if (region == NULL)
+		return false;
+	return (*handleOf(region))->count <= 1;
+}
+
 Rect *GetRegionBounds(RgnHandle region, Rect *bounds) {
 	if (region == NULL) {
 		SetRect(bounds, 0, 0, 0, 0);

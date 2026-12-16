@@ -1051,6 +1051,10 @@ static void writeBackGPUContents(IOSurface* surface, struct SharedHeader* shared
 		raiseVersion(&shared->cpuVersion, pending);
 }
 
+@interface IOSurface ()
+- (void)_setAttachment:(id)object forKey:(NSString *)key;
+@end
+
 @implementation IOSurface
 
 + (void)initialize
@@ -1357,6 +1361,28 @@ static void recordIdentity(ImplData* idata)
 			info[(NSString*) kIOSurfaceSubsampling] = subsampling;
 		if (info.count)
 			((ImplData*) _impl)->componentInfo = [info copy];
+
+		// QUIRK: macOS 26.7.3 exposes an immutable creation snapshot as a
+		// reserved attachment shared by surfaces imported from a Mach port.
+		// The shared-attachments fixture checks that ordinary setters and
+		// removals cannot change it.
+		NSMutableDictionary* snapshot = [properties mutableCopy];
+		if (snapshot == nil)
+			snapshot = [[NSMutableDictionary alloc] init];
+		if (snapshot[(NSString*) kIOSurfaceName] == nil)
+			snapshot[(NSString*) kIOSurfaceName] = [[NSProcessInfo processInfo] processName];
+		if (snapshot[(NSString*) kIOSurfacePixelSizeCastingAllowed] == nil)
+			snapshot[(NSString*) kIOSurfacePixelSizeCastingAllowed] = @YES;
+		[snapshot removeObjectForKey:(NSString*) kIOSurfaceCreationProperties];
+		NSDictionary* immutable = CFPropertyListIsValid((CFDictionaryRef) snapshot, kCFPropertyListBinaryFormat_v1_0)
+			? (NSDictionary*) CFPropertyListCreateDeepCopy(NULL, (CFDictionaryRef) snapshot, kCFPropertyListImmutable)
+			: [snapshot copy];
+		[snapshot release];
+		if (immutable != nil)
+		{
+			[self _setAttachment:immutable forKey:(NSString*) kIOSurfaceCreationProperties];
+			[immutable release];
+		}
 	}
 	return self;
 }
@@ -1860,8 +1886,13 @@ static NSDictionary* copySharedAttachmentSnapshot(ImplData* data)
 
 - (void)setAttachment:(id)anObject forKey:(NSString *)key
 {
-	if (!key)
+	if (!key || [key isEqualToString:(NSString*) kIOSurfaceCreationProperties])
 		return;
+	[self _setAttachment:anObject forKey:key];
+}
+
+- (void)_setAttachment:(id)anObject forKey:(NSString *)key
+{
 	ImplData* data = (ImplData*) _impl;
 	@synchronized(self)
 	{
@@ -1910,6 +1941,12 @@ static NSDictionary* copySharedAttachmentSnapshot(ImplData* data)
 
 - (void)setAllAttachments:(NSDictionary<NSString *, id> *)dict
 {
+	if (dict[(NSString*) kIOSurfaceCreationProperties] != nil)
+	{
+		NSMutableDictionary* values = [[dict mutableCopy] autorelease];
+		[values removeObjectForKey:(NSString*) kIOSurfaceCreationProperties];
+		dict = values;
+	}
 	ImplData* data = (ImplData*) _impl;
 	@synchronized(self)
 	{
@@ -1954,12 +1991,23 @@ static NSDictionary* copySharedAttachmentSnapshot(ImplData* data)
 	ImplData* data = (ImplData*) _impl;
 	@synchronized(self)
 	{
-		int fd = lockAttachmentFile(data, LOCK_EX);
-		if (fd >= 0) {
-			atomic_store_explicit(&data->shared->attachmentsOffset, 0, memory_order_release);
-			close(fd);
-		}
+		NSString* key = (NSString*) kIOSurfaceCreationProperties;
+		updateSharedAttachments(data, ^(NSMutableDictionary* attachments) {
+			id creation = [[attachments objectForKey:key] retain];
+			[attachments removeAllObjects];
+			if (creation != nil)
+			{
+				[attachments setObject:creation forKey:key];
+				[creation release];
+			}
+		});
+		id creation = [[data->attachments objectForKey:key] retain];
 		[data->attachments removeAllObjects];
+		if (creation != nil)
+		{
+			[data->attachments setObject:creation forKey:key];
+			[creation release];
+		}
 	}
 }
 
