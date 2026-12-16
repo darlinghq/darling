@@ -1411,7 +1411,8 @@ static uint32_t app_main(void *ctx, uint32_t tvect)
    the others oldest first), for CFM-68K and CODE applications alike: the application's term routine runs once, if its init succeeded (it is
    registered only then, so a quit during init runs none, GUESS C107), then the connections the program made with GetMemFragment are released
    with their terms. Only the term has a flag: a quit inside the application's term skips the term and still releases. A quit inside a
-   library's init or term finds the table busy: nothing is released (GUESS C107). */
+   library's term, or on another thread than the one inside an init, finds the table busy: nothing is released. A quit inside a library's
+   init releases the others and leaves the fragments whose init is running (GUESS C107, LaunchCFMApp GUESS G9). */
 static void run_app_term(struct run *r)
 {
 	if (!r->term_started) {
@@ -1419,7 +1420,7 @@ static void run_app_term(struct run *r)
 		if (r->l->app_term != 0)
 			call_vector(r, r->l->app_term, CFM_TERM_PROC_INFO, 0, "the application's termination routine");
 	}
-	if (r->cfm_ready && !cfm_fragments_busy(&r->cfm.fragments))
+	if (r->cfm_ready && (!cfm_fragments_busy(&r->cfm.fragments) || cfm_fragments_own_init(&r->cfm.fragments)))
 		cfm_fragments_release_all(&r->cfm.fragments);
 }
 
@@ -1472,7 +1473,8 @@ static struct classic_cfm *cfm_of(struct run *r)
 
 /* _CodeFragmentDispatch (0xAA5A), entered by the trap's RTS with the return address on top of the stack (classic_cfm.h: the frame). A call that is
    not served ends the run with the sentence classic_cfm gives. It runs on the engine thread with the engine lock held: the table's init and term
-   routines run nested in this call, and a call the API gets from inside one is refused there (GUESS C99). */
+   routines run nested in this call; a call the API gets from inside an init is served, one from a term or from another thread meanwhile is
+   refused there (GUESS C99). */
 static int serve_cfm(struct run *r, struct tstate *t)
 {
 	struct classic_regs *regs = (struct classic_regs *)t->regs;

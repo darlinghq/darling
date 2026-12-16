@@ -53,6 +53,7 @@ struct fake {
 	uint32_t nest_len;
 	int busy_after_nested;
 	unsigned busy_calls;   /* the init and term calls that ran with cfm_fragments_busy set */
+	unsigned own_init_calls;   /* and those that ran with cfm_fragments_own_init set */
 	void (*on_init)(struct fake *f);   /* when set, what the next initialization routine does before it returns */
 };
 
@@ -165,6 +166,8 @@ static uint32_t fake_call(void *ctx, uint32_t tvect, uint32_t arg)
 	note(f, arg != 0 ? 'I' : 'T');
 	if (f->table != NULL && cfm_fragments_busy(f->table))
 		f->busy_calls++;
+	if (f->table != NULL && cfm_fragments_own_init(f->table))
+		f->own_init_calls++;
 	if (f->call_count < 4) {
 		f->call_tvect[f->call_count] = tvect;
 		f->call_arg[f->call_count] = arg;
@@ -456,6 +459,7 @@ static void test_hooks(void)
 	CHECK("the last close runs term, then released, with the connection out of the table", cfm_close_connection(&fr, c) == CFM_FRAG_OK
 		&& strcmp(fk.order, "LITR") == 0 && fk.released_calls == 1 && fk.released_frag == fk.loaded_frag && fk.count_at_released == 0 && fk.lock_free_at_released);
 	CHECK("init and term both ran with the table busy, and it is not busy after", fk.busy_calls == 2 && !cfm_fragments_busy(&fr));
+	CHECK("only init ran as an init of its own thread, and none runs after", fk.own_init_calls == 1 && !cfm_fragments_own_init(&fr));
 	/* a term routine that runs while another fragment's init starts and ends: the table stays busy until the outer routine leaves */
 	fk.order[0] = 0;
 	fk.call_count = 0;
@@ -465,6 +469,7 @@ static void test_hooks(void)
 	fk.busy_after_nested = -1;
 	CHECK("its term loads another, whose init and end leave the table busy", cfm_close_connection(&fr, c) == CFM_FRAG_OK && fk.busy_after_nested == 1);
 	CHECK("and it is not busy after the outer term", !cfm_fragments_busy(&fr));
+	CHECK("the init that ran inside the term was not an init on its own: a term routine was running", fk.own_init_calls == 2);
 	cfm_fragments_destroy(&fr);
 	fake_release(&fk);
 
@@ -596,6 +601,7 @@ static struct {
 	uint32_t len;
 	struct cfm_connection *other;   /* a fragment loaded before */
 	int found_self, found_own_symbol, found_other_symbol, last_use_kept, shared, gave_back, table_library, nested, released_others;
+	int own_init, other_thread_own_init;
 	pthread_t thread;
 	int thread_started;
 	int thread_call;                /* which call the second thread makes: one of the THREAD_ values */
@@ -606,13 +612,24 @@ static struct {
 	struct cfm_connection *thread_connection;
 } re;
 
+static void *asks_own_init(void *arg)
+{
+	re.other_thread_own_init = cfm_fragments_own_init(arg);
+	return NULL;
+}
+
 static void init_calls_api(struct fake *f)
 {
 	struct cfm_connection *self = NULL, *again = NULL, *lib = NULL, *inner = NULL;
 	uint32_t at = 0;
 	uint8_t cls = 0;
 	size_t count;
+	pthread_t other;
 
+	re.own_init = cfm_fragments_own_init(f->table);
+	re.other_thread_own_init = -1;
+	if (pthread_create(&other, NULL, asks_own_init, f->table) == 0)
+		pthread_join(other, NULL);
 	re.found_self = cfm_get_shared_library(f->table, "Self", CFM_ARCH_M68K, CFM_LOAD_FIND, &self) == CFM_FRAG_OK && self != NULL;
 	if (!re.found_self)
 		return;
@@ -723,6 +740,7 @@ static void test_init_reentry(void)
 	CHECK("a fragment whose init calls the API is loaded", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Self", CFM_LOAD_REFERENCE, &c, &main_at)
 		== CFM_FRAG_OK && c != NULL);
 	CHECK("its init found its own connection by name", re.found_self);
+	CHECK("the init is its thread's own, and not another thread's (the question does not wait)", re.own_init == 1 && re.other_thread_own_init == 0);
 	CHECK("and a symbol of its own, and one of a fragment loaded before", re.found_own_symbol && re.found_other_symbol);
 	CHECK("it could not end the load's own use", re.last_use_kept);
 	CHECK("a request for its own name shared the connection and ran no second init", re.shared);

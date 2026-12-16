@@ -215,21 +215,20 @@ static int pascal_name(const uint8_t *p, unsigned max, char *out)
 	return 1;
 }
 
-/* Reads the table without its lock: the engine thread is the only caller, with the engine lock held.
-   A connection of the table that is gone has no ID any more: its memory may come back as another connection (GUESS C93) */
-static void forget_if_gone(struct classic_cfm *c, struct cfm_connection *connection)
+/* Reads the table without its lock: one thread at a time is in here, with the engine lock held (classic_cfm_serve refuses the others).
+   A connection of the table that is gone has no ID any more: its memory may come back as another connection (GUESS C93). All the IDs are
+   looked at: a load whose init routine failed took its connection away, and the routine may have asked for an ID of it (GUESS C99). */
+static void forget_gone(struct classic_cfm *c)
 {
-	size_t i;
+	size_t i, j, kept = 0;
 
-	for (i = 0; i < c->fragments.count; i++)
-		if (c->fragments.connections[i] == connection)
-			return;
-	for (i = 0; i < c->count; i++)
-		if (c->ids[i].connection == connection) {
-			memmove(c->ids + i, c->ids + i + 1, (c->count - i - 1) * sizeof *c->ids);
-			c->count--;
-			return;
-		}
+	for (i = 0; i < c->count; i++) {
+		for (j = 0; j < c->fragments.count && c->fragments.connections[j] != c->ids[i].connection; j++)
+			;
+		if (j < c->fragments.count)
+			c->ids[kept++] = c->ids[i];
+	}
+	c->count = kept;
 }
 
 /* The ID for a connection the core has just made or used. With none, the use that call took is given back before it fails (the call
@@ -281,6 +280,7 @@ static int16_t get_mem_fragment(struct classic_cfm *c, const struct classic_glue
 	const uint32_t guest = env->addr_mask ? a[0] & env->addr_mask : a[0];
 	struct cfm_connection *connection = NULL;
 	uint32_t main_at = 0, id, probe;
+	const unsigned load = ++c->loads;
 	char name[CFM_NAME_MAX + 1] = "";
 	int16_t result;
 
@@ -306,6 +306,9 @@ static int16_t get_mem_fragment(struct classic_cfm *c, const struct classic_glue
 			classic_put32(mainp, main_at);
 		return result;
 	}
+	forget_gone(c);
+	if (c->loads != load)
+		c->load_error[0] = 0;   /* its init routine ran and loaded something: what is there is that load's reason, and this one's is init's error */
 	if (c->load_error[0] == 0)
 		snprintf(c->load_error, sizeof c->load_error, "%s", c->fragments.last_error);
 	if (err_name != NULL && fragment_name != NULL) {
@@ -328,7 +331,7 @@ static int16_t close_connection(struct classic_cfm *c, const struct classic_glue
 		return CFM_FRAG_CONNECTION;
 	result = cfm_close_connection(&c->fragments, connection);
 	if (result == CFM_FRAG_OK) {
-		forget_if_gone(c, connection);
+		forget_gone(c);
 		classic_put32(cidp, 0);
 	}
 	return result;
@@ -424,9 +427,9 @@ int classic_cfm_serve(struct classic_cfm *c, const struct classic_glue_env *env,
 		snprintf(why, cap, "CodeFragmentDispatch selector %u is not a Code Fragment Manager routine", selector);
 		return 0;
 	}
-	if (cfm_fragments_busy(&c->fragments)) {
-		snprintf(why, cap, "%s was called from inside a fragment's init or term routine: the CFM API is not reentrant there (C99)",
-			classic_cfm_name(selector));
+	if (cfm_fragments_busy(&c->fragments) && !cfm_fragments_own_init(&c->fragments)) {
+		snprintf(why, cap, "%s was called from a fragment's term routine, or by another thread while an init or term routine runs: "
+			"the CFM API is not reentrant there (C99)", classic_cfm_name(selector));
 		return 0;
 	}
 	if (selector == 2) {

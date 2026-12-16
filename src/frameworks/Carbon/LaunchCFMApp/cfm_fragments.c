@@ -34,6 +34,16 @@ int cfm_fragments_busy(const struct cfm_fragments *f)
 	return atomic_load((atomic_int *)&f->in_routine) > 0;
 }
 
+int cfm_fragments_own_init(struct cfm_fragments *f)
+{
+	int own;
+
+	pthread_mutex_lock(&f->lock);
+	own = f->init_depth != 0 && pthread_equal(f->init_thread, pthread_self()) && (unsigned)atomic_load(&f->in_routine) == f->init_depth;
+	pthread_mutex_unlock(&f->lock);
+	return own;
+}
+
 /* A connection with all it owns: the cached symbols of a library of the table, or its fragment */
 static void free_connection(struct cfm_connection *c)
 {
@@ -372,6 +382,7 @@ int16_t cfm_get_mem_fragment(struct cfm_fragments *f, const uint8_t *memory, uin
 		code = cfm_init_error(host->call(host->ctx, frag->entries.init.address, block_at));
 		atomic_fetch_sub(&f->in_routine, 1);
 		pthread_mutex_lock(&f->lock);
+		f->last_error[0] = 0;   /* a load the routine made may have left its reason: this container was not refused by preparing it */
 		c->initializing = 0;
 		if (--f->init_depth == 0)
 			pthread_cond_broadcast(&f->init_done);
