@@ -12,5 +12,6 @@ arm64, and accept build-supplied SDK/deployment/linker flags. The endpoint
 module uses the system Objective-C runtime and libc networking functions via
 BybyLang FFI; it does not import or link a GPU backend.
 
-The `libnetwork` endpoint program built with this compiler lives separately at
-`../../frameworks/Network/endpoint_port.bybylang`; it is not part of the vendored compiler.
+The `libnetwork` endpoint program built with this compiler lives in the
+`libnetwork` source tree at
+`../libnetwork/src/frameworks/Network/endpoint_port.bybylang`.
