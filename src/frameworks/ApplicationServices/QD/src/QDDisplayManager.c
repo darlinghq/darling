@@ -282,8 +282,14 @@ OSErr DMCheckDisplayMode(GDHandle theDevice, unsigned long mode, unsigned long d
 	short depth = depthMode ? depthOfMode((UInt32) depthMode) : (short) (*(*theDevice)->gdPMap)->pixelSize;
 
 	*modeOk = (mode == 0 || modeIsCurrent(theDevice, (UInt32) mode)) && depth != 0 && HasDepth(theDevice, depth, 0, 0);
-	if (!*modeOk && switchFlags && depth != 0)
-		*switchFlags |= 1 << 1;  // kDepthNotAvailableBit
+	if (switchFlags) {
+		// a mode the screen can be in needs no confirmation by the user (kNoSwitchConfirmBit, bit 0: programs read a mode that has
+		// it as usable); a depth the screen does not have in that mode is reported as kDepthNotAvailableBit (bit 1)
+		if (*modeOk)
+			*switchFlags |= 1 << 0;
+		else if (depth != 0)
+			*switchFlags |= 1 << 1;
+	}
 	return noErr;
 }
 

@@ -96,9 +96,9 @@ int main(void)
 	CHECK(DMGetIndexedDisplayModeFromList(NULL, 0, 0, iterator, &seen) == paramErr);
 
 	// the mode the screen is in, and the depth it has, are fine; a mode that is not in the list is not
-	CHECK(DMCheckDisplayMode(main, seen.id, 0, &flags, 0, &ok) == noErr && ok && flags == 0);
+	CHECK(DMCheckDisplayMode(main, seen.id, 0, &flags, 0, &ok) == noErr && ok && flags == 1);   // kNoSwitchConfirmBit: no confirmation needed
 	CHECK(DMCheckDisplayMode(main, 0, 0, &flags, 0, &ok) == noErr && ok);
-	CHECK(DMCheckDisplayMode(main, seen.id + 100, 0, &flags, 0, &ok) == noErr && !ok);
+	CHECK(DMCheckDisplayMode(main, seen.id + 100, 0, &flags, 0, &ok) == noErr && !ok && (flags & 1) == 0);
 	CHECK(DMCheckDisplayMode(NULL, 0, 0, &flags, 0, &ok) == paramErr);
 
 	// the mode the screen is in: its depth mode, the ID of the mode in the list and the base address of the pixels
