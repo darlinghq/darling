@@ -83,6 +83,8 @@ int mach_msg(void *m, int opt, unsigned ssz, unsigned rsz, port_t rn, unsigned t
 	(void)notify;
 	if (opt & M_OPT_SEND) {
 		if (!m || ssz < sizeof(rt_mh_t)) return KR_INVALID_ARGUMENT;
+		if ((((const rt_mh_t *)m)->bits & M_BITS_COMPLEX) && ssz < sizeof(rt_mh_t) + 4)
+			return KR_INVALID_ARGUMENT;
 		cls = dest_class(((const rt_mh_t *)m)->remote);
 		if (cls == M_CLASS_KOBJECT && !(opt & M_OPT_RCV) && (!rsz || !((const rt_mh_t *)m)->local))
 			return KR_INVALID_ARGUMENT;

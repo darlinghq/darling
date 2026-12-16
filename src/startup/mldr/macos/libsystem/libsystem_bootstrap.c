@@ -34,14 +34,14 @@ static kern_return_t bs_ask(mach_port_t bp, int id, const char *name, mach_port_
 	if (!name || !*name || !bp || (has_port ? !reg_port : !out)) return KR_INVALID_ARGUMENT;
 	size_t n = strlen(name) + 1;
 	if (n - 1 > NAME_MAX) return KR_INVALID_ARGUMENT;
-	memset(m, 0, 128);
+	memset(m, 0, sizeof(mach_hdr_t));
 	mach_u32 *p = m + 6, *len;
 	*p++ = has_port ? 2u : 1u;
 	if (has_port) { *p++ = reg_port; *p++ = 0; *p++ = (mach_u32)MACH_DISP_COPY_SEND << 16; }
 	*p++ = bp; *p++ = 0; *p++ = (mach_u32)MACH_DISP_COPY_SEND << 16;
 	*p++ = MAGIC; *p++ = VERSION; *p++ = T_DICT; len = p++; *p++ = has_port ? 6u : 5u;
-	p = put_key(p, "handle"); *p++ = T_U64; p += 2;
-	p = put_key(p, "flags"); *p++ = T_U64; p += 2;
+	p = put_key(p, "handle"); *p++ = T_U64; *p++ = 0; *p++ = 0;
+	p = put_key(p, "flags"); *p++ = T_U64; *p++ = 0; *p++ = 0;
 	p = put_key(p, "name"); *p++ = T_STR; *p++ = (mach_u32)n;
 	memset(p, 0, (n + 3) & ~3u); memcpy(p, name, n); p += (n + 3) >> 2;
 	p = put_key(p, "type"); *p++ = T_U64; *p++ = 7; *p++ = 0;
@@ -55,9 +55,9 @@ static kern_return_t bs_ask(mach_port_t bp, int id, const char *name, mach_port_
 	kern_return_t kr = mach_msg(m, MACH_OPT_SEND | MACH_OPT_RCV | MACH_OPT_RCV_TIMEOUT, h->size, sizeof m, rp, 3000, 0);
 	mach_port_mod_refs(mach_task_self(), rp, MACH_RIGHT_RECEIVE, -1);
 	if (kr) return kr;
-	if (h->id != REPLY_ID || h->size > sizeof m) return KR_FAILURE;
+	if (h->id != REPLY_ID || h->size < sizeof(mach_hdr_t) || h->size > sizeof m) return KR_FAILURE;
 	if (h->bits & MACH_BITS_COMPLEX) {
-		if (!out || m[6] != 1) return KR_FAILURE;
+		if (!out || h->size < 40 || m[6] != 1) return KR_FAILURE;
 		*out = m[7];
 		return 0;
 	}
