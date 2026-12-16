@@ -16,7 +16,8 @@
    WIDTHxHEIGHT, at least 512x342) for the application whose creator code that is, then ClassicScreenSize for every application,
    give it; "display" is the main display's size. A value that is not valid is ignored, and the next one down decides. Without a
    setting, the classic screen of a 68K application is 512x342, the screen of the Macs those applications were written for (a PowerPC application's
-   is 640x480: the smallest screen of any PowerPC Mac), and the screen of an
+   is 640x480: PowerPC applications were written for Macs whose displays were at least 640x480, the baseline resolution in
+   Apple's Power Macintosh specifications; an inference, not a documented minimum), and the screen of an
    application with windows of the window system is 640x480, the 13-inch colour Mac's. With windows of the window system the
    windows stay windows of the host (each one a toplevel window): only the screen they are placed on is of that size, centred on
    the host display, so that a window the application puts relative to the screen's bounds is on the host display; a size that
