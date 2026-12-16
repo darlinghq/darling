@@ -79,11 +79,30 @@ static void scroll_and_simple(void) {
 	EXPECT(o.type == 9 && o.code == 1, "focus gained");
 }
 
+static void resize_rows(void) {
+	dmfb_event o;
+	EXPECT(dmhost_resize(CGSizeMake(256, 192), 1.0, 512, 384, &o) == 1 && o.type == 11 && o.x == 256 && o.y == 192 && o.code == 100 && o.time_ns == 0,
+	       "resize 1x: %u %d %d %u", o.type, o.x, o.y, o.code);
+	EXPECT(dmhost_resize(CGSizeMake(240, 180), 1.5, 512, 384, &o) == 1 && o.type == 11 && o.x == 240 && o.y == 180 && o.code == 150,
+	       "resize 1.5x: %d %d %u", o.x, o.y, o.code);
+	EXPECT(dmhost_resize(CGSizeMake(512, 384), 2.0, 512, 384, &o) == 1 && o.x == 512 && o.y == 384 && o.code == 200,
+	       "resize 2x: %d %d %u", o.x, o.y, o.code);
+	EXPECT(dmhost_resize(CGSizeMake(800, 600), 2.0, 320, 240, &o) == 1 && o.x == 320 && o.y == 240 && o.code == 200,
+	       "resize clamp max: %d %d", o.x, o.y);
+	EXPECT(dmhost_resize(CGSizeMake(100, 80), 0.25, 320, 240, &o) == 1 && o.code == 50, "resize clamp scale low: %u", o.code);
+	EXPECT(dmhost_resize(CGSizeMake(100, 80), 6.0, 320, 240, &o) == 1 && o.code == 400, "resize clamp scale high: %u", o.code);
+	EXPECT(dmhost_resize(CGSizeMake(0, 100), 1.0, 320, 240, &o) == 0, "reject zero width");
+	EXPECT(dmhost_resize(CGSizeMake(100, -5), 1.0, 320, 240, &o) == 0, "reject negative height");
+	EXPECT(dmhost_resize(CGSizeMake(100, 100), 0.0, 320, 240, &o) == 0, "reject zero scale");
+	EXPECT(dmhost_resize(CGSizeMake(100, 100), 1.0, 0, 240, &o) == 0, "reject zero max_w");
+}
+
 int main(void) {
 	@autoreleasepool {
 		mouse_rows();
 		key_rows();
 		scroll_and_simple();
+		resize_rows();
 	}
 	if (!bad) puts("  ok: NSEvent translation table (mouse, flip, scale, clamp, keys, repeat, text, scroll, focus, close)");
 	return bad != 0;

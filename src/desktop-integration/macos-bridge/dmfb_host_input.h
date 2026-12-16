@@ -4,6 +4,7 @@
 #ifndef DMFB_HOST_INPUT_H
 #define DMFB_HOST_INPUT_H
 #import <AppKit/AppKit.h>
+#include <math.h>
 #include "dmfb.h"
 
 static inline uint32_t dmhost_mods(NSEventModifierFlags f) {
@@ -87,5 +88,25 @@ static inline void dmhost_simple(uint32_t type, uint32_t code, dmfb_event *o) {
 	memset(o, 0, sizeof *o);
 	o->type = type;
 	o->code = code;
+}
+
+// Translates a backing pixel size and backingScaleFactor into a clamped DMFB_EV_RESIZE event.
+static inline int dmhost_resize(CGSize backing_px, CGFloat backing_scale, uint32_t max_w, uint32_t max_h, dmfb_event *o) {
+	double dw = (double)backing_px.width, dh = (double)backing_px.height, ds = (double)backing_scale * 100.0;
+	if (!o || !max_w || !max_h || !isfinite(dw) || !isfinite(dh) || !isfinite(ds) || dw < 1.0 || dh < 1.0 ||
+	    backing_scale <= 0.0)
+		return 0;
+	long w = dw >= (double)max_w ? (long)max_w : lround(dw);
+	long h = dh >= (double)max_h ? (long)max_h : lround(dh);
+	long s = ds >= (double)DMFB_SCALE_MAX ? (long)DMFB_SCALE_MAX :
+		 ds <= (double)DMFB_SCALE_MIN ? (long)DMFB_SCALE_MIN : lround(ds);
+	if (w < 1) w = 1;
+	if (h < 1) h = 1;
+	memset(o, 0, sizeof *o);
+	o->type = DMFB_EV_RESIZE;
+	o->x = (int32_t)w;
+	o->y = (int32_t)h;
+	o->code = (uint32_t)s;
+	return 1;
 }
 #endif
