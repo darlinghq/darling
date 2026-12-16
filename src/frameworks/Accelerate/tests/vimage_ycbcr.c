@@ -60,10 +60,14 @@ static void test_matrices_and_generate_validation(void) {
 
     CHECK(fabsf(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4->Yp - 1.0f) < 1e-6f);
     CHECK(fabsf(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4->Cr_R - 1.402f) < 1e-5f);
+    CHECK(fabsf(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4->Cr_G - (-0.714136286f)) < 1e-6f);
+    CHECK(fabsf(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4->Cb_G - (-0.344136286f)) < 1e-6f);
     CHECK(fabsf(kvImage_YpCbCrToARGBMatrix_ITU_R_601_4->Cb_B - 1.772f) < 1e-5f);
 
     CHECK(fabsf(kvImage_YpCbCrToARGBMatrix_ITU_R_709_2->Yp - 1.0f) < 1e-6f);
     CHECK(fabsf(kvImage_YpCbCrToARGBMatrix_ITU_R_709_2->Cr_R - 1.5748f) < 1e-5f);
+    CHECK(fabsf(kvImage_YpCbCrToARGBMatrix_ITU_R_709_2->Cr_G - (-0.468124273f)) < 1e-6f);
+    CHECK(fabsf(kvImage_YpCbCrToARGBMatrix_ITU_R_709_2->Cb_G - (-0.187324273f)) < 1e-6f);
     CHECK(fabsf(kvImage_YpCbCrToARGBMatrix_ITU_R_709_2->Cb_B - 1.8556f) < 1e-5f);
 
     vImage_YpCbCrPixelRange video = { 16, 128, 235, 240, 255, 0, 255, 0 };
@@ -145,6 +149,7 @@ static void test_convert_errors(void) {
     CHECK(vImageConvert_422YpCbYpCr8ToARGB8888(&null_data, &null_data, &info, NULL, 255, kvImageGetTempBufferSize) == 0);
 
     CHECK(vImageConvert_422YpCbYpCr8ToARGB8888(&src, &dest, &info, NULL, 255, kvImageLeaveAlphaUnchanged) == kvImageUnknownFlagsBit);
+    CHECK(vImageConvert_422YpCbYpCr8ToARGB8888(&src, &dest, &info, NULL, 255, kvImagePrintDiagnosticsToConsole) == kvImageUnknownFlagsBit);
     CHECK(vImageConvert_422YpCbYpCr8ToARGB8888(&src, &dest, &info, NULL, 255, kvImageDoNotTile) == kvImageNoError);
 
     vImage_YpCbCrToARGB zero_info;
@@ -307,6 +312,31 @@ static void test_permute_clamping_overlap_and_odd_width(void) {
     vImage_Buffer d_ovl = make_buf(shared, 4, 2, 16);
     CHECK(vImageConvert_422YpCbYpCr8ToARGB8888(&s_ovl, &d_ovl, &info, NULL, 0xFE, 0) == kvImageNoError);
     CHECK(memcmp(shared, ref_shared, sizeof(shared)) == 0);
+
+    /* Partial pointer overlap (dest->data != src->data, overlapping spans) */
+    uint8_t partial_buf[40];
+    memset(partial_buf, 0xAA, sizeof(partial_buf));
+    memcpy(partial_buf, seed, 8);
+    memcpy(partial_buf + 8, seed + 8, 8);
+    vImage_Buffer s_part = make_buf(partial_buf, 4, 2, 8);
+    vImage_Buffer d_part = make_buf(partial_buf + 4, 4, 2, 16);
+    CHECK(vImageConvert_422YpCbYpCr8ToARGB8888(&s_part, &d_part, &info, NULL, 0xFE, 0) == kvImageNoError);
+    CHECK(memcmp(partial_buf + 4, ref_shared, sizeof(ref_shared)) == 0);
+
+    /* Width == 1 (1x2) with trailing guard bytes */
+    uint8_t w1_src[2 * 4] = {
+        16, 128, 200, 128,
+        235, 128, 50, 128
+    };
+    uint8_t w1_dst[2 * 8];
+    memset(w1_dst, 0xDD, sizeof(w1_dst));
+    vImage_Buffer s_w1 = make_buf(w1_src, 1, 2, 4);
+    vImage_Buffer d_w1 = make_buf(w1_dst, 1, 2, 8);
+    CHECK(vImageConvert_422YpCbYpCr8ToARGB8888(&s_w1, &d_w1, &info, NULL, 0xEE, 0) == kvImageNoError);
+    CHECK(w1_dst[0] == 0xEE && w1_dst[1] == 0 && w1_dst[2] == 0 && w1_dst[3] == 0);
+    CHECK(w1_dst[4] == 0xDD && w1_dst[5] == 0xDD && w1_dst[6] == 0xDD && w1_dst[7] == 0xDD);
+    CHECK(w1_dst[8] == 0xEE && w1_dst[9] == 255 && w1_dst[10] == 255 && w1_dst[11] == 255);
+    CHECK(w1_dst[12] == 0xDD && w1_dst[13] == 0xDD && w1_dst[14] == 0xDD && w1_dst[15] == 0xDD);
 
     /* Odd width (3x1) with trailing guard bytes */
     uint8_t odd_src[8] = { 16, 128, 235, 128, 128, 128, 255, 128 };
