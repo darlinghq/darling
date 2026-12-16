@@ -22,6 +22,11 @@
 #include "classic_launch.h"
 #include "classic_mm.h"
 #include "classic_run.h"
+#include "classic_vbl.h"
+#include "classic_callable.h"
+#include "classic_tmgr.h"
+#include "classic_notify.h"
+#include <sys/wait.h>
 #include "events_mock.h"
 
 #define APP(s) (REGS(s) + 0x1000)
@@ -124,13 +129,372 @@ static int32_t mock_set_theme_window_background(void *window, int16_t brush, uns
 	return appearance.status;
 }
 
+/* One routine of each shape that needs no region or callback: narrow signed and Boolean parameters with a Boolean result (IsThemeInColor), an
+   out pointer the function writes (GetThemeMenuBarHeight) and a pointer to a record with a Boolean (DrawThemeFocusRect). Each notes what the
+   mirror and the engine lock had done by the time it ran. */
+static struct {
+	int16_t depth, top, left, bottom, right;
+	unsigned char color, focus;
+	unsigned calls, before, after;
+	int before_at_call, after_at_call;
+} shapes;
+
+static void note_call(void)
+{
+	shapes.calls++;
+	shapes.before_at_call = (int)shapes.before;
+	shapes.after_at_call = (int)shapes.after;
+	run_lock_probe();
+}
+
+static unsigned char mock_is_theme_in_color(int16_t depth, unsigned char color)
+{
+	note_call();
+	shapes.depth = depth;
+	shapes.color = color;
+	return depth < 0 && color;  /* true only when the narrow parameter was sign-extended */
+}
+
+static int32_t mock_get_theme_menu_bar_height(void *out)
+{
+	note_call();
+	classic_put16(out, 22);
+	return 0;
+}
+
+static int32_t mock_draw_theme_focus_rect(const void *rect, unsigned char focus)
+{
+	const uint8_t *r = rect;
+
+	note_call();
+	shapes.top = (int16_t)classic_get16(r), shapes.left = (int16_t)classic_get16(r + 2);
+	shapes.bottom = (int16_t)classic_get16(r + 4), shapes.right = (int16_t)classic_get16(r + 6);
+	shapes.focus = focus;
+	return -30560;
+}
+
+/* The four routines of the region and callback shapes (GUESS C125, C131): what the native side was handed, and, for the two that draw through a
+   program's routine, a call of that routine the way Darling does (its own copy of the rectangle, depth 8, a color device, the program's data). */
+static struct {
+	unsigned calls, called_back;
+	int observe_only;  /* record the procedure pointer and do not call it: a thunk bound for a NIL one has no routine behind it */
+	const void *bar_or_menu, *rect;
+	uint16_t state, type;
+	uint32_t attributes, data;
+	int16_t top, bottom;
+	void *proc;
+	unsigned char focus;
+	int16_t bbox[4];
+	uint8_t native_rect[8];
+} cbk;
+
+static void call_proc(void *proc, const void *rect, uint32_t data)
+{
+	cbk.proc = proc;
+	if (proc == NULL || (uintptr_t)proc == 0xFFFFFFFFu || cbk.observe_only)
+		return;
+	memcpy(cbk.native_rect, rect, sizeof cbk.native_rect);
+	((void (*)(const void *, int16_t, unsigned char, int32_t))proc)(cbk.native_rect, 8, 1, (int32_t)data);
+	cbk.called_back++;
+}
+
+static int32_t mock_draw_theme_menu_title(const void *bar, const void *title, uint16_t state, uint32_t attributes, void *proc, uint32_t data)
+{
+	cbk.calls++, cbk.bar_or_menu = bar, cbk.rect = title, cbk.state = state, cbk.attributes = attributes, cbk.data = data;
+	call_proc(proc, title, data);
+	return 0;
+}
+
+static int32_t mock_draw_theme_menu_item(const void *menu, const void *item, int16_t top, int16_t bottom, uint16_t state, uint16_t type, void *proc,
+	uint32_t data)
+{
+	cbk.calls++, cbk.bar_or_menu = menu, cbk.rect = item, cbk.top = top, cbk.bottom = bottom, cbk.state = state, cbk.type = type, cbk.data = data;
+	call_proc(proc, item, data);
+	return 0;
+}
+
+/* a region handle is read and written in place: the program's master pointer is the one the native side follows */
+static int32_t mock_draw_theme_focus_region(void *handle, unsigned char focus)
+{
+	const uint8_t *rgn = (const uint8_t *)(uintptr_t)classic_get32(handle);
+	unsigned i;
+
+	cbk.calls++, cbk.focus = focus;
+	for (i = 0; i < 4; i++)
+		cbk.bbox[i] = (int16_t)classic_get16(rgn + 2 + 2 * i);
+	return 0;
+}
+
+static int32_t mock_get_theme_menu_background_region(const void *menu_rect, uint16_t type, void *handle)
+{
+	uint8_t *rgn = (uint8_t *)(uintptr_t)classic_get32(handle);
+
+	cbk.calls++, cbk.type = type;
+	memcpy(rgn + 2, menu_rect, 8);
+	return 0;
+}
+
+/* Darling's NavDisposeReply, which classic_nav.c calls with a Darling-sized reply built from the guest's: it notes the selection descriptor it was
+   given (the guest's 8 bytes at offset 6) and answers an error of its own. */
+static struct { unsigned calls; uint32_t type, handle; } nav_dispose;
+
+static int16_t mock_nav_dispose_reply(void *reply)
+{
+	note_call();
+	nav_dispose.calls++;
+	nav_dispose.type = classic_get32((uint8_t *)reply + 6);
+	nav_dispose.handle = classic_get32((uint8_t *)reply + 10);
+	return -128;  /* userCanceledErr: any nonzero answer that is not the stale one of a Pascal result space */
+}
+
 void (*classic_glue_import(const char *name))(void)
 {
+	if (strcmp(name, "DrawThemeMenuTitle") == 0)
+		return (void (*)(void))mock_draw_theme_menu_title;
+	if (strcmp(name, "DrawThemeMenuItem") == 0)
+		return (void (*)(void))mock_draw_theme_menu_item;
+	if (strcmp(name, "DrawThemeFocusRegion") == 0)
+		return (void (*)(void))mock_draw_theme_focus_region;
+	if (strcmp(name, "GetThemeMenuBackgroundRegion") == 0)
+		return (void (*)(void))mock_get_theme_menu_background_region;
+	if (strcmp(name, "IsThemeInColor") == 0)
+		return (void (*)(void))mock_is_theme_in_color;
+	if (strcmp(name, "GetThemeMenuBarHeight") == 0)
+		return (void (*)(void))mock_get_theme_menu_bar_height;
+	if (strcmp(name, "DrawThemeFocusRect") == 0)
+		return (void (*)(void))mock_draw_theme_focus_rect;
+	if (strcmp(name, "NavDisposeReply") == 0)
+		return (void (*)(void))mock_nav_dispose_reply;
 	if (strcmp(name, "RegisterAppearanceClient") == 0)
 		return (void (*)(void))mock_register_appearance_client;
 	if (strcmp(name, "SetThemeWindowBackground") == 0)
 		return (void (*)(void))mock_set_theme_window_background;
 	return NULL;
+}
+
+/* The Time Manager (plan task T3). Darling's InsTime, PrimeTime and RmvTime are faked as Timer.cpp's are on a record in big-endian memory (the
+   active flag is bit 15 of qType, PrimeTime sets it, RmvTime of an active task clears it and leaves -4500 in tmCount); a thread plays the
+   service thread: it clears the flag, asks the hook for the native function of tmAddr and calls it with the record (Timer.cpp:112-117). */
+enum { TM_QTYPE = 4, TM_ADDR = 6, TM_COUNT = 10, TM_ACTIVE = 0x8000, TM_TRAILER = 22 };
+static struct { unsigned ins, xins, prime, rmv; int queued; } tmfake;
+static struct { void *ctx; void *(*callable)(void *ctx, void *proc); } tmhook;
+static struct { uint32_t rec, done_at; volatile int finished; pthread_t th; } tmfire;
+
+void _MixedModeSetCallableHook(const void *hook) { memcpy(&tmhook, hook, sizeof tmhook); }
+
+void InsTime(void *task) { (void)task; tmfake.ins++; }
+
+void InsXTime(void *task)
+{
+	tmfake.xins++;
+	classic_put16((uint8_t *)task + TM_QTYPE, classic_get16((uint8_t *)task + TM_QTYPE) | 0x4000);
+}
+
+void PrimeTime(void *task, long count)
+{
+	uint8_t *t = task;
+
+	tmfake.prime++;
+	if (classic_get16(t + TM_QTYPE) & TM_ACTIVE)  /* Timer.cpp: a task that looks active is left alone */
+		return;
+	tmfake.queued = 1;
+	classic_put16(t + TM_QTYPE, classic_get16(t + TM_QTYPE) | TM_ACTIVE);
+	classic_put32(t + TM_COUNT, (uint32_t)count);
+}
+
+void RmvTime(void *task)
+{
+	uint8_t *t = task;
+
+	tmfake.rmv++;
+	if (classic_get16(t + TM_QTYPE) & TM_ACTIVE) {
+		classic_put16(t + TM_QTYPE, classic_get16(t + TM_QTYPE) & ~TM_ACTIVE);
+		classic_put32(t + TM_COUNT, (uint32_t)-4500);
+		tmfake.queued = 0;
+	}
+}
+
+static void *fire_thread(void *p)
+{
+	uint8_t *t = (uint8_t *)(uintptr_t)tmfire.rec;
+	void *native = tmhook.callable(tmhook.ctx, (void *)(uintptr_t)classic_get32(t + TM_ADDR));
+
+	(void)p;
+	if (!tmfake.queued) {  /* nothing was queued: nothing fires */
+		tmfire.finished = 1;
+		return NULL;
+	}
+	classic_put16(t + TM_QTYPE, classic_get16(t + TM_QTYPE) & ~TM_ACTIVE);
+	((void (*)(void *))native)(t);
+	if (tmfire.done_at != 0)
+		classic_put32((uint8_t *)(uintptr_t)tmfire.done_at, 1);
+	tmfire.finished = 1;
+	return NULL;
+}
+
+/* The Notification Manager (plan task T5): Darling's NMInstall and NMRemove faked as NotificationManager.c's are (qType 8 or -299, a request
+   queued once, qErr for one that is not queued), and the timer function of its notice: the response is called through the hook, -1 removes. */
+enum { NM_QTYPE = 4, NM_MARK = 14, NM_RESP = 28, NM_REFCON = 32 };
+static struct { uint8_t *queue[4]; unsigned n, most; } nmfake;
+
+static int nm_find(void *r)
+{
+	unsigned i;
+
+	for (i = 0; i < nmfake.n; i++)
+		if (nmfake.queue[i] == r)
+			return (int)i;
+	return -1;
+}
+
+int16_t NMRemove(void *r)
+{
+	int i = nm_find(r);
+
+	if (classic_get16((uint8_t *)r + NM_QTYPE) != 8)
+		return -299;
+	if (i < 0)
+		return -1;
+	nmfake.queue[i] = nmfake.queue[--nmfake.n];
+	return 0;
+}
+
+int16_t NMInstall(void *r)
+{
+	if (classic_get16((uint8_t *)r + NM_QTYPE) != 8)
+		return -299;
+	if (nm_find(r) < 0)
+		nmfake.queue[nmfake.n++] = r;
+	if (nmfake.n > nmfake.most)
+		nmfake.most = nmfake.n;
+	return 0;
+}
+
+static void nm_notify(void)  /* the request in the queue, as Darling's timer function gives it */
+{
+	uint8_t *r = nmfake.n != 0 ? nmfake.queue[0] : NULL;
+	uint32_t resp = r != NULL ? classic_get32(r + NM_RESP) : 0;
+
+	if (resp == 0xFFFFFFFFu)
+		(void)NMRemove(r);
+	else if (resp != 0)
+		((void (*)(void *))tmhook.callable(tmhook.ctx, (void *)(uintptr_t)resp))(r);
+}
+
+/* Interrupt-level entry (plan task T1). SysBeep(9) is the point where the application is inside a trap with the engine lock let go of: the
+   first call starts a thread that calls irq.proc through env.call68k_irq (the second, made by that routine itself, starts irq.proc2), and for
+   the first, optionally, one that calls irq.proc through the plain env.call68k. The mock waits 100 ms and notes what had finished by then.
+   SysBeep(10) runs the 68k routine irq.nested through env.call68k (a callback), nested in the trap. */
+#define IRQ_PROC_INFO 0x9802u   /* a register-based routine with the task in A0, as classic_vbl.c uses */
+static struct {
+	uint32_t proc, proc2, nested, plain_proc, plain_arg, flag_at;   /* flag_at: a word that go sets, for an application that waits for the answer */
+	int cancel;
+	unsigned traps;
+	volatile int started[2], done[2], plain_done;
+	int in_trap[2], plain_in_trap, positive[2];   /* positive: the task is expected to finish inside the trap, so the mock waits for it */
+	const char *why[2];
+	pthread_t th[2], plain_th;
+} irq;
+
+/* 100 ms, and for something that must happen, up to 3 s more until flag is set; what flag is then */
+static int waited(volatile int *flag, int must)
+{
+	unsigned i;
+
+	usleep(100000);
+	for (i = 0; must && i < 290 && !*flag; i++)
+		usleep(10000);
+	return *flag;
+}
+
+static int irq_go(void *ctx)
+{
+	(void)ctx;
+	if (irq.flag_at != 0)
+		wr32(current, irq.flag_at, 1);
+	return !irq.cancel;
+}
+
+static void *irq_thread(void *p)
+{
+	unsigned k = (unsigned)(uintptr_t)p;
+	uint32_t arg = k == 0 ? 0x1111u : 0x3333u, result = 0;
+	struct classic_launch *l = &current->l;
+
+	irq.started[k] = 1;
+	irq.why[k] = l->env.call68k_irq(l->env.call_ctx, k == 0 ? irq.proc : irq.proc2, IRQ_PROC_INFO, &arg, NULL, 0, &result, irq_go, NULL);
+	irq.done[k] = 1;
+	return NULL;
+}
+
+static void *plain_thread(void *p)
+{
+	uint32_t arg = irq.plain_arg, result = 0;
+	struct classic_launch *l = &current->l;
+
+	(void)p;
+	l->env.call68k(l->env.call_ctx, irq.plain_proc, IRQ_PROC_INFO, &arg, NULL, 0, &result);
+	irq.plain_done = 1;
+	return NULL;
+}
+
+/* The VBL task of check_vbl_irq: a VBLTask record (qLink 0, qType 4, vblAddr 6, vblCount 10; 14 bytes) and a spare long after it, which its routine
+   (put_irq_routine, storing its A0) fills */
+static struct { uint32_t task; int16_t err; uint32_t in_trap; } vbl;
+
+static struct { uint32_t at[4]; int yes[4]; } is68k;
+
+/* SysBeep(16) puts a wrapper in front of env.call68k_irq that stays inside for 300 ms, as a VBL tick thread is when the run ends: the run's end must wait
+   for it (it must not return, and free the engine, while the thread is inside) */
+static const char *(*vbl_real)(void *, uint32_t, uint32_t, const uint32_t *, const struct classic_cb_buf *, unsigned, uint32_t *, int (*)(void *), void *);
+static volatile int vbl_in, vbl_done;
+
+static const char *vbl_wrap(void *ctx, uint32_t proc, uint32_t pi, const uint32_t *args, const struct classic_cb_buf *bufs, unsigned nbufs, uint32_t *res,
+	int (*go)(void *), void *go_ctx)
+{
+	const char *m;
+
+	if (vbl_in)
+		return vbl_real(ctx, proc, pi, args, bufs, nbufs, res, go, go_ctx);
+	vbl_in = 1;
+	usleep(300000);
+	m = vbl_real(ctx, proc, pi, args, bufs, nbufs, res, go, go_ctx);
+	vbl_done = 1;
+	return m;
+}
+
+/* A thread of Darling's (Timer's service thread) that asks for the engine the way classic_tmgr.c does: it holds the environment while it waits to run */
+static volatile int gate_done, gate_run_over, gate_late;
+
+static void *gate_thread(void *p)
+{
+	const struct classic_glue_env *env = classic_callable_enter();
+	uint32_t arg = 0x1111u, result = 0;
+
+	(void)p;
+	if (env != NULL) {
+		(void)env->call68k_irq(env->call_ctx, irq.proc, IRQ_PROC_INFO, &arg, NULL, 0, &result, NULL, NULL);
+		usleep(200000);  /* still holding the environment: the run must not be over */
+		gate_late = gate_run_over;
+		classic_callable_leave();
+	}
+	gate_done = 1;
+	return NULL;
+}
+
+static void irq_trap(void)
+{
+	unsigned k = irq.traps++;
+
+	if (k >= 2)
+		return;
+	if (k == 0 && irq.plain_arg != 0)
+		pthread_create(&irq.plain_th, NULL, plain_thread, NULL);
+	if (pthread_create(&irq.th[k], NULL, irq_thread, (void *)(uintptr_t)k) != 0)
+		return;
+	irq.in_trap[k] = waited(&irq.done[k], irq.positive[k]);
+	if (k == 0 && irq.plain_arg != 0)
+		irq.plain_in_trap = waited(&irq.plain_done, 1);
 }
 
 /* SysBeep(7) calls the universal procedure pointer mm.upp the way Carbon does for a callback it was given: with mm.proc_info and mm.args */
@@ -148,6 +512,45 @@ void SysBeep(int16_t n)
 	struct classic_launch *l = &current->l;
 
 	beeps++;
+	if (n == 9)
+		irq_trap();
+	if (n == 16) {  /* the VBL thread's wrapper, and the task: 100 ms for a tick to reach it */
+		vbl_real = l->env.call68k_irq;
+		l->env.call68k_irq = vbl_wrap;
+		(void)classic_VInstall((void *)(uintptr_t)vbl.task);
+		usleep(100000);
+	}
+	if (n == 14) {
+		pthread_t th;
+
+		gate_done = 0;
+		if (pthread_create(&th, NULL, gate_thread, NULL) == 0) {
+			pthread_detach(th);
+			usleep(100000);
+		}
+	}
+	if (n == 15)
+		nm_notify();
+	if (n == 13) {  /* the service thread fires the task in tmfire.rec; 100 ms for it to run or to wait */
+		tmfire.finished = 0;
+		if (pthread_create(&tmfire.th, NULL, fire_thread, NULL) == 0) {
+			pthread_detach(tmfire.th);
+			usleep(100000);
+		}
+	}
+	if (n == 12) {  /* what the engine says is the 68k program's memory, asked from the thread that serves the trap (the lock let go of) */
+		unsigned i;
+
+		for (i = 0; i < sizeof is68k.at / sizeof is68k.at[0]; i++)
+			is68k.yes[i] = l->env.is_68k_address(l->env.call_ctx, is68k.at[i]);
+	}
+	if (n == 11) {  /* a VBL task whose count is 1 is queued with the application's mask at 7: the next tick would run it */
+		vbl.err = classic_VInstall((void *)(uintptr_t)vbl.task);
+		usleep(100000);
+		vbl.in_trap = rd32(current, vbl.task - 0x40);   /* OUT: what the routine stores */
+	}
+	if (n == 10 && l->env.call68k)
+		cb_why = l->env.call68k(l->env.call_ctx, irq.nested, PASCAL_WORD_TO_WORD, &arg, NULL, 0, &cb_b_result);
 	if (n == 7 && l->env.call68k)
 		mm.why = l->env.call68k(l->env.call_ctx, mm.upp, mm.proc_info, mm.args, NULL, 0, &mm.result);
 	if ((n == 5 || n == 6) && l->env.call68k)
@@ -807,6 +1210,28 @@ static uint32_t import_stub(const struct sc *s, enum classic_mm_import which)
 	return classic_stub_address(&s->e.img, s->e.img.import_first + (uint32_t)which);
 }
 
+/* the stub of an AppearanceLib import, by name: the table is generated, so no enum names it */
+static uint32_t app_stub(const struct sc *s, const char *name)
+{
+	const int which = classic_mm_import_find("AppearanceLib", name);
+	char what[120];
+
+	snprintf(what, sizeof what, "AppearanceLib has an import %s", name);
+	CHECK(what, which >= 0);
+	return import_stub(s, (enum classic_mm_import)(which < 0 ? 0 : which));
+}
+
+/* the stub of a NavigationLib import, by name */
+static uint32_t nav_stub(const struct sc *s, const char *name)
+{
+	const int which = classic_mm_import_find("NavigationLib", name);
+	char what[120];
+
+	snprintf(what, sizeof what, "NavigationLib has an import %s", name);
+	CHECK(what, which >= 0);
+	return import_stub(s, (enum classic_mm_import)(which < 0 ? 0 : which));
+}
+
 static int import_setup(struct sc *s, enum classic_model model, const char *label)
 {
 	if (!setup(s, model))
@@ -840,15 +1265,14 @@ static void put_cup_caller(struct sc *s, uint32_t upp, uint32_t proc_info, uint3
 	put_tail(s, at);
 }
 
-/* NewRoutineDescriptor(proc, procInfo, isa): the Pascal frame, the result space first, then proc, procInfo and the isa word; D3 = the result */
+/* NewRoutineDescriptor(proc, procInfo, isa): the Pascal frame, the result space first, then proc, procInfo and the isa, a word (an unsigned
+   char is passed as one, the value in its low byte); D3 = the result */
 static void put_new_caller(struct sc *s, uint32_t proc, uint32_t proc_info, uint16_t isa)
 {
 	uint32_t at = APP(s);
 	const uint32_t stub = import_stub(s, CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR);
 
-	/* the isa is a byte: MOVE.B #isa,-(A7) drops SP by 2 and writes the first byte of the slot, so the low byte is what was there; a word of
-	   A5A5 is pushed and dropped first, so that it is stale data and the callee must not read it */
-	EMIT(s, at, 0x280F, 0x42A7, 0x2F3C, HI(proc), LO(proc), 0x2F3C, HI(proc_info), LO(proc_info), 0x3F3C, 0xA5A5, 0x548F, 0x1F3C, isa,
+	EMIT(s, at, 0x280F, 0x42A7, 0x2F3C, HI(proc), LO(proc), 0x2F3C, HI(proc_info), LO(proc_info), 0x3F3C, isa,  /* MOVE.W #isa,-(A7) */
 		0x4EB9, HI(stub), LO(stub), 0x2A0F, 0x261F);  /* D5 = SP after the call: the result space is still pushed; MOVE.L (A7)+,D3 */
 	put_tail(s, at);
 }
@@ -938,7 +1362,7 @@ static void put_register_caller(struct sc *s)
 {
 	uint32_t at = APP(s);
 
-	EMIT(s, at, 0x280F, 0x42A7, 0x4EB9, HI(import_stub(s, CLASSIC_MM_REGISTER_APPEARANCE_CLIENT)), LO(import_stub(s, CLASSIC_MM_REGISTER_APPEARANCE_CLIENT)),
+	EMIT(s, at, 0x280F, 0x42A7, 0x4EB9, HI(app_stub(s, "RegisterAppearanceClient")), LO(app_stub(s, "RegisterAppearanceClient")),
 		0x2A0F, 0x261F);
 	put_tail(s, at);
 }
@@ -948,7 +1372,7 @@ static void put_register_caller(struct sc *s)
 static void put_background_caller(struct sc *s, uint32_t window, uint16_t brush, uint16_t update)
 {
 	uint32_t at = APP(s);
-	const uint32_t stub = import_stub(s, CLASSIC_MM_SET_THEME_WINDOW_BACKGROUND);
+	const uint32_t stub = app_stub(s, "SetThemeWindowBackground");
 
 	EMIT(s, at, 0x280F, 0x42A7, 0x2F3C, HI(window), LO(window), 0x3F3C, brush, 0x3F3C, 0xA5A5, 0x548F, 0x1F3C, update, 0x4EB9, HI(stub), LO(stub),
 		0x2A0F, 0x261F);
@@ -1017,6 +1441,307 @@ static void check_appearance_imports(enum classic_model model, const char *label
 	appearance.status = 0;
 }
 
+static void count_before(void) { shapes.before++; }
+static void count_after(void) { shapes.after++; }
+
+/* the three shapes of AppearanceLib import (GUESS C125) from a 68k caller that pushes each as the printed Pascal declaration says */
+static void check_appearance_shapes(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[200];
+
+	memset(&shapes, 0, sizeof shapes);
+	if (import_setup(&s, model, label)) {
+		uint32_t at = APP(&s);
+
+		s.l.mirror.screen_before = count_before;
+		s.l.mirror.screen_after = count_after;
+		memset(&lock_probe, 0, sizeof lock_probe);
+		lock_probe.armed = 1;
+		PUT(&s, CB_B(&s), 0x7800, 0x302F, 0x0004, 0x5240, 0x3F40, 0x0006, 0x4E75);
+		/* IsThemeInColor(-8, true): Boolean result (a word, the byte in its high half), SInt16, Boolean (MOVE.B over a stale A5A5) */
+		EMIT(&s, at, 0x280F, 0x4267, 0x3F3C, 0xFFF8, 0x3F3C, 0xA5A5, 0x548F, 0x1F3C, 1, 0x4EB9, HI(app_stub(&s, "IsThemeInColor")),
+			LO(app_stub(&s, "IsThemeInColor")), 0x2A0F, 0x361F);
+		put_tail(&s, at);
+		snprintf(what, sizeof what, "%s: IsThemeInColor gets the SInt16 sign-extended and the Boolean from the high byte", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0 && shapes.calls == 1 && shapes.depth == -8 && shapes.color == 1);
+		snprintf(what, sizeof what, "%s: its Boolean result goes in the high byte of the 2-byte result space, 2 bytes of the frame popped by the callee", label);
+		CHECK(what, (rd32(&s, OUT(&s)) & 0xFFFFu) == 0x0100u && rd32(&s, OUT(&s) + 8) == rd32(&s, OUT(&s) + 4) - 2);
+	}
+	teardown(&s);
+
+	memset(&shapes, 0, sizeof shapes);
+	if (import_setup(&s, model, label)) {
+		const uint32_t cell = OUT(&s) + 0x200;
+		uint32_t at = APP(&s);
+
+		s.l.mirror.screen_before = count_before;
+		s.l.mirror.screen_after = count_after;
+		memset(&lock_probe, 0, sizeof lock_probe);
+		lock_probe.armed = 1;
+		PUT(&s, CB_B(&s), 0x7800, 0x302F, 0x0004, 0x5240, 0x3F40, 0x0006, 0x4E75);
+		wr32(&s, cell, 0xFFFFFFFFu);
+		/* GetThemeMenuBarHeight(&h) */
+		EMIT(&s, at, 0x280F, 0x42A7, 0x2F3C, HI(cell), LO(cell), 0x4EB9, HI(app_stub(&s, "GetThemeMenuBarHeight")),
+			LO(app_stub(&s, "GetThemeMenuBarHeight")), 0x2A0F, 0x261F);
+		put_tail(&s, at);
+		snprintf(what, sizeof what, "%s: GetThemeMenuBarHeight writes the SInt16 the program's pointer names, and not the next two bytes", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0 && shapes.calls == 1 && rd32(&s, cell) == 0x0016FFFFu && rd32(&s, OUT(&s)) == 0);
+		snprintf(what, sizeof what, "%s: Darling's function ran between the mirror's two syncs and outside the engine", label);
+		CHECK(what, shapes.before_at_call == 1 && shapes.after_at_call == 0 && shapes.before == 1 && shapes.after == 1
+			&& lock_probe.finished == 1);
+	}
+	teardown(&s);
+
+	memset(&shapes, 0, sizeof shapes);
+	if (import_setup(&s, model, label)) {
+		const uint32_t rect = OUT(&s) + 0x210;
+		uint32_t at = APP(&s);
+
+		s.l.mirror.screen_before = count_before;
+		s.l.mirror.screen_after = count_after;
+		memset(&lock_probe, 0, sizeof lock_probe);
+		lock_probe.armed = 1;
+		PUT(&s, CB_B(&s), 0x7800, 0x302F, 0x0004, 0x5240, 0x3F40, 0x0006, 0x4E75);
+		/* DrawThemeFocusRect(&r, true): an error of Darling's reaches the program, the pointer is read in place */
+		wr32(&s, rect, 0x00010002u);
+		wr32(&s, rect + 4, 0x00030004u);
+		EMIT(&s, at, 0x280F, 0x42A7, 0x2F3C, HI(rect), LO(rect), 0x3F3C, 0xA5A5, 0x548F, 0x1F3C, 1, 0x4EB9, HI(app_stub(&s, "DrawThemeFocusRect")),
+			LO(app_stub(&s, "DrawThemeFocusRect")), 0x2A0F, 0x261F);
+		put_tail(&s, at);
+		snprintf(what, sizeof what, "%s: DrawThemeFocusRect reads the rectangle in place and the Boolean, and its error reaches the program whole", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && shapes.calls == 1 && shapes.top == 1 && shapes.left == 2 && shapes.bottom == 3
+			&& shapes.right == 4 && shapes.focus == 1 && rd32(&s, OUT(&s)) == 0xFFFF88A0u && rd32(&s, OUT(&s) + 8) == rd32(&s, OUT(&s) + 4) - 4);
+		snprintf(what, sizeof what, "%s: the call was between its own pair of syncs and outside the engine", label);
+		CHECK(what, shapes.before == 1 && shapes.after == 1 && shapes.before_at_call == 1 && shapes.after_at_call == 0 && lock_probe.finished == 1);
+	}
+	teardown(&s);
+}
+
+/* The Navigation Services imports take the C frame (GUESS C143): the parameters as longs above the return address, the result in D0 whole, and the callee pops
+   the parameters and the return address. D4 = SP before the pushes, D5 = SP after the call, D3 = D0. */
+static void check_navigation_imports(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[200];
+
+	memset(&shapes, 0, sizeof shapes);
+	memset(&nav_dispose, 0, sizeof nav_dispose);
+	memset(&lock_probe, 0, sizeof lock_probe);
+	if (import_setup(&s, model, label)) {
+		const uint32_t reply = OUT(&s) + 0x200;
+		uint32_t at = APP(&s);
+		const uint32_t stub = nav_stub(&s, "NavDisposeReply");
+
+		s.l.mirror.screen_before = count_before;
+		s.l.mirror.screen_after = count_after;
+		PUT(&s, CB_B(&s), 0x7800, 0x302F, 0x0004, 0x5240, 0x3F40, 0x0006, 0x4E75);
+		lock_probe.armed = 1;
+		wr32(&s, reply + 6, 0x61646472u);   /* the selection's descriptorType and dataHandle */
+		wr32(&s, reply + 10, 0x00AB0000u);
+		wr32(&s, reply + 20, 0xCAFEF00Du);  /* what follows the 20 bytes of the 68k record */
+		EMIT(&s, at, 0x280F, 0x2F3C, HI(reply), LO(reply), 0x4EB9, HI(stub), LO(stub), 0x2A0F, 0x2600);
+		put_tail(&s, at);
+		snprintf(what, sizeof what, "%s: NavDisposeReply reads its pointer as a long and calls Darling's once, between the mirror's two syncs, outside the engine", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0 && nav_dispose.calls == 1 && nav_dispose.type == 0x61646472u
+			&& nav_dispose.handle == 0x00AB0000u && shapes.before_at_call == 1 && shapes.after_at_call == 0 && shapes.before == 1
+			&& shapes.after == 1 && lock_probe.finished == 1);
+		snprintf(what, sizeof what, "%s: its OSErr is in D0 (the low word), not in a result space", label);
+		CHECK(what, (rd32(&s, OUT(&s)) & 0xFFFFu) == 0xFF80u);
+		snprintf(what, sizeof what, "%s: the callee pops the long and the return address: SP is as before the push", label);
+		CHECK(what, rd32(&s, OUT(&s) + 8) == rd32(&s, OUT(&s) + 4));
+		snprintf(what, sizeof what, "%s: the 20 bytes of the reply are cleared and the long after them is untouched", label);
+		CHECK(what, rd32(&s, reply + 6) == 0 && rd32(&s, reply + 10) == 0 && rd32(&s, reply + 20) == 0xCAFEF00Du);
+	}
+	teardown(&s);
+
+	if (import_setup(&s, model, label)) {
+		const uint32_t options = REGS(&s) + 0x2000;  /* 1554 bytes: clear of the code at APP and the pool at POOL */
+		uint32_t at = APP(&s);
+		const uint32_t stub = nav_stub(&s, "NavGetDefaultDialogOptions");
+
+		wr32(&s, options + 1554, 0xCAFEF00Du);  /* after the 1554 bytes of the 68k record, where Darling's record has 16 more */
+		EMIT(&s, at, 0x280F, 0x2F3C, HI(options), LO(options), 0x4EB9, HI(stub), LO(stub), 0x2A0F, 0x2600);
+		put_tail(&s, at);
+		snprintf(what, sizeof what, "%s: NavGetDefaultDialogOptions fills the 68k record (flags 0xE4), answers noErr in D0 and leaves the long after it", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0 && rd32(&s, OUT(&s)) == 0 && rd32(&s, options + 2) == 0x000000E4u
+			&& rd32(&s, options + 1554) == 0xCAFEF00Du);
+		snprintf(what, sizeof what, "%s: it pops one long and the return address", label);
+		CHECK(what, rd32(&s, OUT(&s) + 8) == rd32(&s, OUT(&s) + 4));
+	}
+	teardown(&s);
+
+	if (import_setup(&s, model, label)) {
+		uint32_t at = APP(&s);
+		const uint32_t stub = nav_stub(&s, "NavLibraryVersion");
+
+		EMIT(&s, at, 0x280F, 0x4EB9, HI(stub), LO(stub), 0x2A0F, 0x2600);
+		put_tail(&s, at);
+		snprintf(what, sizeof what, "%s: NavLibraryVersion, with no parameter, has the whole version long in D0 and pops only the return address", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0 && rd32(&s, OUT(&s)) == 0x00000100u && rd32(&s, OUT(&s) + 8) == rd32(&s, OUT(&s) + 4));
+	}
+	teardown(&s);
+}
+
+/* A classic 68k routine of the MenuTitleDrawingUPP and MenuItemDrawingUPP type (Pascal: rect pointer, depth, Boolean, SInt32 data; the last one nearest
+   the return address), which writes what it was given to base: the data, depth, the Boolean's slot, the 8 bytes its rectangle points at, the
+   rectangle's address, and counts its calls. */
+static void put_menu_callee(struct sc *s, uint32_t at, uint32_t base)
+{
+	EMIT(s, at, 0x206F, 0x000C, 0x23EF, 0x0004, HI(base), LO(base), 0x33EF, 0x000A, HI(base + 4), LO(base + 4), 0x33EF, 0x0008, HI(base + 6), LO(base + 6),
+		0x23D0, HI(base + 8), LO(base + 8), 0x23E8, 0x0004, HI(base + 12), LO(base + 12), 0x23C8, HI(base + 16), LO(base + 16),
+		0x52B9, HI(base + 20), LO(base + 20), 0x4E75);
+}
+
+#define CBK_OUT(s) (OUT(s) + 0x300)   /* where a callee writes: one block of 0x20 bytes for each */
+#define RECT_A(s) (OUT(s) + 0x500)
+#define RECT_B(s) (OUT(s) + 0x510)
+
+static int callee_got(const struct sc *s, uint32_t base, uint32_t data, uint32_t rect_at, uint32_t rect_hi, uint32_t rect_lo)
+{
+	return rd32(s, base) == data && rd16(s, base + 4) == 8 && rd16(s, base + 6) == 0x0100 && rd32(s, base + 8) == rect_hi && rd32(s, base + 12) == rect_lo
+		&& rd32(s, base + 16) != rect_at && rd32(s, base + 20) == 1;
+}
+
+static void check_menu_callbacks(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[200];
+	enum { N = 9 };
+	uint32_t at, i;
+
+	/* the rectangle the routine gets is a copy in guest memory: a callee that only records A0, so that a dropped copy fails by name before anything dereferences it */
+	memset(&cbk, 0, sizeof cbk);
+	if (import_setup(&s, model, label)) {
+		const uint32_t got = CBK_OUT(&s) + 16;
+		uint32_t routine = APP(&s) + 0x400, addr;
+		const uint8_t *p;
+
+		{ uint32_t w = routine; EMIT(&s, w, 0x206F, 0x000C, 0x23C8, HI(got), LO(got), 0x4E75); }
+		wr32(&s, got, 0);
+		wr32(&s, RECT_A(&s), 0x00010002u), wr32(&s, RECT_A(&s) + 4, 0x00030004u);
+		wr32(&s, RECT_B(&s), 0x00050006u), wr32(&s, RECT_B(&s) + 4, 0x00070008u);
+		at = APP(&s);
+		EMIT(&s, at, 0x280F, 0x42A7, 0x2F3C, HI(RECT_A(&s)), LO(RECT_A(&s)), 0x2F3C, HI(RECT_B(&s)), LO(RECT_B(&s)), 0x3F3C, 2, 0x2F3C, 0, 0x1234, 0x2F3C, HI(routine),
+			LO(routine), 0x2F3C, 0, 0x5678, 0x4EB9, HI(app_stub(&s, "DrawThemeMenuTitle")), LO(app_stub(&s, "DrawThemeMenuTitle")), 0x2A0F, 0x261F);
+		put_tail(&s, at);
+		run_at(&s, APP(&s));
+		addr = rd32(&s, got);
+		p = eng_at((struct eng *)&s, addr, 8);
+		snprintf(what, sizeof what, "%s: the rectangle the routine got is a guest copy", label);
+		CHECK(what, p != NULL && addr != RECT_B(&s) && classic_get32(p) == 0x00050006u && classic_get32(p + 4) == 0x00070008u);
+	}
+	teardown(&s);
+
+	/* DrawThemeMenuTitle with a classic 68k routine as the MenuTitleDrawingUPP */
+	memset(&cbk, 0, sizeof cbk);
+	if (import_setup(&s, model, label)) {
+		const uint32_t routine = APP(&s) + 0x400;
+
+		put_menu_callee(&s, routine, CBK_OUT(&s));
+		wr32(&s, RECT_A(&s), 0x00010002u), wr32(&s, RECT_A(&s) + 4, 0x00030004u);
+		wr32(&s, RECT_B(&s), 0x00050006u), wr32(&s, RECT_B(&s) + 4, 0x00070008u);
+		at = APP(&s);
+		EMIT(&s, at, 0x280F, 0x42A7, 0x2F3C, HI(RECT_A(&s)), LO(RECT_A(&s)), 0x2F3C, HI(RECT_B(&s)), LO(RECT_B(&s)), 0x3F3C, 2, 0x2F3C, 0, 0x1234, 0x2F3C, HI(routine),
+			LO(routine), 0x2F3C, 0, 0x5678, 0x4EB9, HI(app_stub(&s, "DrawThemeMenuTitle")), LO(app_stub(&s, "DrawThemeMenuTitle")), 0x2A0F, 0x261F);
+		put_tail(&s, at);
+		snprintf(what, sizeof what, "%s: DrawThemeMenuTitle gets the two rectangles in place, the state, the attributes and the data from the frame", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0 && cbk.calls == 1 && cbk.bar_or_menu == (void *)(uintptr_t)RECT_A(&s)
+			&& cbk.rect == (void *)(uintptr_t)RECT_B(&s) && cbk.state == 2 && cbk.attributes == 0x1234 && cbk.data == 0x5678 && rd32(&s, OUT(&s)) == 0);
+		snprintf(what, sizeof what, "%s: the 68k routine is bound to a native thunk, not handed on as its address", label);
+		CHECK(what, cbk.proc != NULL && (uintptr_t)cbk.proc != routine && cbk.called_back == 1);
+		snprintf(what, sizeof what, "%s: the 68k routine ran with its Pascal frame in order (data, depth, color flag in the high byte) and a copy of the rectangle", label);
+		CHECK(what, callee_got(&s, CBK_OUT(&s), 0x5678, RECT_B(&s), 0x00050006u, 0x00070008u));
+	}
+	teardown(&s);
+
+	/* a NIL procedure stays NIL */
+	memset(&cbk, 0, sizeof cbk);
+	cbk.observe_only = 1;
+	if (import_setup(&s, model, label)) {
+		put_menu_callee(&s, APP(&s) + 0x400, CBK_OUT(&s));
+		wr32(&s, RECT_A(&s), 1), wr32(&s, RECT_A(&s) + 4, 2);
+		at = APP(&s);
+		EMIT(&s, at, 0x280F, 0x42A7, 0x2F3C, HI(RECT_A(&s)), LO(RECT_A(&s)), 0x2F3C, HI(RECT_A(&s)), LO(RECT_A(&s)), 0x3F3C, 0, 0x2F3C, 0, 0, 0x2F3C, 0, 0,
+			0x2F3C, 0, 0, 0x4EB9, HI(app_stub(&s, "DrawThemeMenuTitle")), LO(app_stub(&s, "DrawThemeMenuTitle")), 0x2A0F, 0x261F);
+		put_tail(&s, at);
+		snprintf(what, sizeof what, "%s: a NIL MenuTitleDrawingUPP reaches Darling's function as NULL and no routine runs", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && cbk.calls == 1 && cbk.proc == NULL && cbk.called_back == 0 && rd32(&s, CBK_OUT(&s) + 20) == 0);
+	}
+	teardown(&s);
+
+	/* DrawThemeMenuItem with nine different routines in one run: more than the pool of 8 thunks of the type. The pool does not fail when it is full: a
+	   thunk is held for the length of one call, so the one bound longest ago is given to the ninth routine, and each call runs its own routine */
+	memset(&cbk, 0, sizeof cbk);
+	if (import_setup(&s, model, label)) {
+		wr32(&s, RECT_A(&s), 0x00010002u), wr32(&s, RECT_A(&s) + 4, 0x00030004u);
+		wr32(&s, RECT_B(&s), 0x00050006u), wr32(&s, RECT_B(&s) + 4, 0x00070008u);
+		at = APP(&s);
+		for (i = 0; i < N; i++) {
+			const uint32_t routine = APP(&s) + 0x400 + 0x40 * i;
+
+			put_menu_callee(&s, routine, CBK_OUT(&s) + 0x20 * i);
+			EMIT(&s, at, 0x42A7, 0x2F3C, HI(RECT_A(&s)), LO(RECT_A(&s)), 0x2F3C, HI(RECT_B(&s)), LO(RECT_B(&s)), 0x3F3C, 0xFFF0 + i, 0x3F3C, 100 + i, 0x3F3C, 3,
+				0x3F3C, 0x0100, 0x2F3C, HI(routine), LO(routine), 0x2F3C, 0, 0x9000 + i, 0x4EB9, HI(app_stub(&s, "DrawThemeMenuItem")),
+				LO(app_stub(&s, "DrawThemeMenuItem")), 0x588F);
+		}
+		put_tail(&s, at);
+		snprintf(what, sizeof what, "%s: DrawThemeMenuItem passes its two signed words, two unsigned words and the data on, nine times", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0 && cbk.calls == N && cbk.top == -16 + 8 && cbk.bottom == 108 && cbk.state == 3 && cbk.type == 0x0100
+			&& cbk.data == 0x9008u && cbk.called_back == N);
+		for (i = 0; i < N; i++) {
+			snprintf(what, sizeof what, "%s: nine routines, each bound in turn, ran once each with its own data (routine %u)", label, i);
+			CHECK(what, callee_got(&s, CBK_OUT(&s) + 0x20 * i, 0x9000 + i, RECT_B(&s), 0x00050006u, 0x00070008u));
+		}
+	}
+	teardown(&s);
+}
+
+/* the region shapes: the handle is the program's own, read and written in place (a master pointer to a region record: size, then the bounding box) */
+static void check_region_handles(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[200];
+
+	memset(&cbk, 0, sizeof cbk);
+	if (import_setup(&s, model, label)) {
+		const uint32_t handle = OUT(&s) + 0x600, rgn = OUT(&s) + 0x610, menu = OUT(&s) + 0x620;
+		uint32_t at = APP(&s);
+
+		wr32(&s, handle, rgn);
+		wr16(&s, rgn, 10), wr32(&s, rgn + 2, 0x000A0014u), wr32(&s, rgn + 6, 0x001E0028u);
+		wr32(&s, menu, 0x00110022u), wr32(&s, menu + 4, 0x00330044u);
+		/* DrawThemeFocusRegion(h, true) */
+		EMIT(&s, at, 0x280F, 0x42A7, 0x2F3C, HI(handle), LO(handle), 0x3F3C, 0xA5A5, 0x548F, 0x1F3C, 1, 0x4EB9, HI(app_stub(&s, "DrawThemeFocusRegion")),
+			LO(app_stub(&s, "DrawThemeFocusRegion")), 0x2A0F, 0x261F);
+		put_tail(&s, at);
+		snprintf(what, sizeof what, "%s: DrawThemeFocusRegion follows the program's handle to its region and reads the box and the Boolean", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && cbk.calls == 1 && cbk.focus == 1 && cbk.bbox[0] == 10 && cbk.bbox[1] == 20 && cbk.bbox[2] == 30 && cbk.bbox[3] == 40
+			&& rd32(&s, OUT(&s)) == 0);
+	}
+	teardown(&s);
+
+	memset(&cbk, 0, sizeof cbk);
+	if (import_setup(&s, model, label)) {
+		const uint32_t handle = OUT(&s) + 0x600, rgn = OUT(&s) + 0x610, menu = OUT(&s) + 0x620;
+		uint32_t at = APP(&s);
+
+		wr32(&s, handle, rgn);
+		wr16(&s, rgn, 10), wr32(&s, rgn + 2, 0), wr32(&s, rgn + 6, 0);
+		wr32(&s, menu, 0x00110022u), wr32(&s, menu + 4, 0x00330044u);
+		/* GetThemeMenuBackgroundRegion(&menu, 1, h) */
+		EMIT(&s, at, 0x280F, 0x42A7, 0x2F3C, HI(menu), LO(menu), 0x3F3C, 1, 0x2F3C, HI(handle), LO(handle), 0x4EB9, HI(app_stub(&s, "GetThemeMenuBackgroundRegion")),
+			LO(app_stub(&s, "GetThemeMenuBackgroundRegion")), 0x2A0F, 0x261F);
+		put_tail(&s, at);
+		snprintf(what, sizeof what, "%s: GetThemeMenuBackgroundRegion writes the box into the region the program's handle names", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && cbk.calls == 1 && cbk.type == 1 && rd32(&s, rgn + 2) == 0x00110022u && rd32(&s, rgn + 6) == 0x00330044u
+			&& rd16(&s, rgn) == 10);
+		snprintf(what, sizeof what, "%s: the handle still holds the master pointer, so the program's region is the same one", label);
+		CHECK(what, rd32(&s, handle) == rgn && rd32(&s, OUT(&s)) == 0 && rd32(&s, OUT(&s) + 8) == rd32(&s, OUT(&s) + 4) - 4);
+	}
+	teardown(&s);
+}
+
 static void check_mm_imports(enum classic_model model, const char *label)
 {
 	static struct sc s;
@@ -1061,7 +1786,7 @@ static void check_mm_imports(enum classic_model model, const char *label)
 		/* made = NewRoutineDescriptor(VEC, C_LONGS_TO_LONG, 0); then CallUniversalProc(made, C_LONGS_TO_LONG, 1, 2): the app's own round trip */
 		const uint32_t nrd = import_stub(&s, CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR), cup = import_stub(&s, CLASSIC_MM_CALL_UNIVERSAL_PROC);
 
-		EMIT(&s, at, 0x42A7, 0x2F3C, HI(VEC(&s)), LO(VEC(&s)), 0x2F3C, 0, C_LONGS_TO_LONG, 0x3F3C, 0xA5A5, 0x548F, 0x1F3C, 0, 0x4EB9, HI(nrd), LO(nrd),
+		EMIT(&s, at, 0x42A7, 0x2F3C, HI(VEC(&s)), LO(VEC(&s)), 0x2F3C, 0, C_LONGS_TO_LONG, 0x3F3C, 0, 0x4EB9, HI(nrd), LO(nrd),  /* the isa is a word */
 			0x261F, 0x280F,  /* MOVE.L (A7)+,D3; MOVE.L A7,D4 */
 			0x2F3C, 0, 2, 0x2F3C, 0, 1, 0x2F3C, 0, C_LONGS_TO_LONG, 0x2F03, 0x9BCD,  /* the longs, then the descriptor (D3) */
 			0x4EB9, HI(cup), LO(cup), 0x2A0F, 0x4FEF, 0x0010, 0x2600);
@@ -1142,6 +1867,563 @@ static void check_cfm_dispatch(enum classic_model model, const char *label)
 	teardown(&s);
 }
 
+/* The routine of an interrupt task: records the interrupt mask it runs with (OUT+4, the SR word) and its task (A0) in OUT */
+static void put_irq_routine(struct sc *s, uint32_t at, uint32_t out)
+{
+	PUT(s, at, 0x40C0, 0x33C0, HI(out + 4), LO(out + 4), 0x23C8, HI(out), LO(out), 0x4E75);
+}
+
+/* the application: set the status register, one SysBeep(`beep`), clear the mask, then spin until the long at `wait_at` is not zero (OUT+0x10 is
+   set if it never is); RTS */
+static void put_irq_app(struct sc *s, uint16_t sr, uint16_t beep, uint32_t wait_at)
+{
+	uint32_t at = APP(s);
+
+	PUT(s, at, 0x46FC, sr, 0x3F3C, beep, 0xA9C8, 0x46FC, 0x2000);
+	at += 14;
+	/* MOVE.L #64M,D1; loop: TST.L wait_at; BNE.S done; SUBQ.L #1,D1; BNE.S loop; MOVE.L #1,fail; done: RTS. A wait that is never over leaves
+	   the fail marker, which the cases check, instead of hanging */
+	PUT(s, at, 0x223C, 0x0400, 0x0000, 0x4AB9, HI(wait_at), LO(wait_at), 0x660E, 0x5381, 0x66F4,
+		0x23FC, 0x0000, 0x0001, HI(OUT(s) + 0x10), LO(OUT(s) + 0x10), 0x4E75);
+}
+
+static void irq_reset(struct sc *s)
+{
+	memset((void *)&irq, 0, sizeof irq);
+	irq.proc = CB_B(s);
+	wr32(s, OUT(s), 0);
+	wr32(s, OUT(s) + 4, 0);
+	wr32(s, OUT(s) + 0x10, 0);
+	s->l.img.sr = 0x2000;
+}
+
+/* Waits (at most 3 s) for the interrupt thread k, which a failed case may leave waiting for good */
+static int irq_joined(unsigned k)
+{
+	unsigned i;
+
+	for (i = 0; i < 300 && !irq.done[k]; i++)
+		usleep(10000);
+	if (irq.done[k])
+		pthread_join(irq.th[k], NULL);
+	return irq.done[k];
+}
+
+static void check_irq(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[200];
+
+	/* the status register at a POLL and inside a trap, the interrupt-level 7 mask: nothing runs while the application masks interrupts, a
+	   plain call68k does, and the task runs with mask 1 once the application lowers the mask */
+	if (setup(&s, model)) {
+		irq_reset(&s);
+		irq.plain_arg = 0x2222;
+		irq.plain_proc = CB_A(&s);
+		put_irq_routine(&s, CB_A(&s), OUT(&s) + 8);
+		put_irq_routine(&s, CB_B(&s), OUT(&s));
+		put_irq_app(&s, 0x2700, 9, OUT(&s));
+		snprintf(what, sizeof what, "%s: the interrupt task runs once the application lowers the mask", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && irq_joined(0) && irq.why[0] == NULL && rd32(&s, OUT(&s)) == 0x1111 && rd32(&s, OUT(&s) + 0x10) == 0);
+		snprintf(what, sizeof what, "%s: not while the application, inside a trap, had the mask at 7", label);
+		CHECK(what, !irq.in_trap[0]);
+		snprintf(what, sizeof what, "%s: a plain call68k is not held back by the mask, and runs with the application's", label);
+		CHECK(what, irq.plain_in_trap && rd32(&s, OUT(&s) + 8) == 0x2222 && (rd16(&s, OUT(&s) + 12) & 0x0700) == 0x0700);
+		snprintf(what, sizeof what, "%s: the task runs with mask 1 (SR bits 8 to 10)", label);
+		CHECK(what, (rd16(&s, OUT(&s) + 4) & 0x0700) == 0x0100);
+	}
+	teardown(&s);
+
+	/* mask 0 at the trap: the task runs at once */
+	if (setup(&s, model)) {
+		irq_reset(&s);
+		irq.positive[0] = 1;
+		put_irq_routine(&s, CB_B(&s), OUT(&s));
+		put_irq_app(&s, 0x2000, 9, OUT(&s));
+		snprintf(what, sizeof what, "%s: with the mask at 0 the task runs inside the trap", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && irq_joined(0) && irq.in_trap[0] && rd32(&s, OUT(&s)) == 0x1111 && rd32(&s, OUT(&s) + 0x10) == 0);
+	}
+	teardown(&s);
+
+	/* a task removed while it waited (go says no) is not run after the mask goes down, and the call returns */
+	if (setup(&s, model)) {
+		irq_reset(&s);
+		irq.cancel = 1;
+		irq.flag_at = OUT(&s) + 8;
+		wr32(&s, OUT(&s) + 8, 0);
+		put_irq_routine(&s, CB_B(&s), OUT(&s));
+		put_irq_app(&s, 0x2700, 9, OUT(&s) + 8);
+		snprintf(what, sizeof what, "%s: a cancelled task does not run when the mask goes down, and its call returns", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && irq_joined(0) && irq.why[0] == NULL && rd32(&s, OUT(&s)) == 0 && !irq.in_trap[0] && rd32(&s, OUT(&s) + 0x10) == 0);
+	}
+	teardown(&s);
+
+	/* a mask raised inside a callback lives in the nested register block: it blocks the task until the callback returns */
+	if (setup(&s, model)) {
+		irq_reset(&s);
+		irq.nested = CB_A(&s);
+		put_irq_routine(&s, CB_B(&s), OUT(&s));
+		PUT(&s, CB_A(&s), 0x46FC, 0x2700, 0x3F3C, 0x0009, 0xA9C8, 0x4E75);  /* raise the mask; SysBeep(9); RTS */
+		put_irq_app(&s, 0x2000, 10, OUT(&s));
+		snprintf(what, sizeof what, "%s: a mask raised inside a callback blocks the task, which runs after the callback returned", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && irq_joined(0) && !irq.in_trap[0] && rd32(&s, OUT(&s)) == 0x1111 && rd32(&s, OUT(&s) + 0x10) == 0);
+	}
+	teardown(&s);
+
+	/* the run ends while a task waits for the mask: the run ends, the waiting thread comes back without running the routine, and the engine did not
+	   go while that thread held it (it would wait on a lock that is gone) */
+	if (setup(&s, model)) {
+		unsigned i;
+
+		irq_reset(&s);
+		classic_callable_install(&s.l.env);
+		put_irq_routine(&s, CB_B(&s), OUT(&s));
+		PUT(&s, APP(&s), 0x46FC, 0x2700, 0x3F3C, 14, 0xA9C8, 0x4E75);  /* mask 7; SysBeep(14); RTS */
+		gate_run_over = 0;
+		snprintf(what, sizeof what, "%s: a run that ends while a task waits for the mask ends", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0);
+		gate_run_over = 1;
+		for (i = 0; i < 300 && !gate_done; i++)
+			usleep(10000);
+		snprintf(what, sizeof what, "%s: and the waiting thread returned without running the routine", label);
+		CHECK(what, gate_done && rd32(&s, OUT(&s)) == 0);
+		snprintf(what, sizeof what, "%s: the run did not end before the thread let go of the environment", label);
+		CHECK(what, !gate_late);
+	}
+	teardown(&s);
+
+	/* a task that is inside a trap runs with mask 1: a second task waits for it to return */
+	if (setup(&s, model)) {
+		irq_reset(&s);
+		irq.proc = CB_A(&s);
+		irq.proc2 = CB_B(&s);
+		put_irq_routine(&s, CB_B(&s), OUT(&s));
+		PUT(&s, CB_A(&s), 0x3F3C, 0x0009, 0xA9C8, 0x4E75);  /* SysBeep(9) (starts the second task); RTS */
+		put_irq_app(&s, 0x2000, 9, OUT(&s));
+		snprintf(what, sizeof what, "%s: a second task waits while the first is inside a trap, then runs", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && irq_joined(0) && irq_joined(1) && !irq.in_trap[1]
+			&& rd32(&s, OUT(&s)) == 0x3333 && rd32(&s, OUT(&s) + 0x10) == 0);
+	}
+	teardown(&s);
+}
+
+/* classic_vbl.c's tick thread runs a queued task through env.call68k_irq: not while the application has interrupts masked, and then at once */
+static void check_vbl_irq(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[160];
+
+	if (!setup(&s, model))
+		return;
+	irq_reset(&s);
+	vbl.task = OUT(&s) + 0x40;
+	vbl.err = -1;
+	vbl.in_trap = 0;
+	memset(eng_must_at(&s.e, vbl.task, 16), 0, 16);
+	wr16(&s, vbl.task + 4, 1);                   /* qType: vType */
+	wr32(&s, vbl.task + 6, CB_B(&s));            /* vblAddr */
+	wr16(&s, vbl.task + 10, 1);                  /* vblCount: runs at the next tick */
+	put_irq_routine(&s, CB_B(&s), OUT(&s));
+	put_irq_app(&s, 0x2700, 11, OUT(&s));
+	classic_vbl_bind(&s.l.env);
+	classic_callable_install(&s.l.env);  /* the VBL timer thread holds the environment while it runs a task */
+	snprintf(what, sizeof what, "%s: a VBL task runs once the application lowers the mask, with its task in A0 and mask 1", label);
+	CHECK(what, run_at(&s, APP(&s)) == 0 && vbl.err == 0 && rd32(&s, OUT(&s)) == vbl.task && (rd16(&s, OUT(&s) + 4) & 0x0700) == 0x0100 && rd32(&s, OUT(&s) + 0x10) == 0);
+	snprintf(what, sizeof what, "%s: not while the application, inside a trap, had the mask at 7", label);
+	CHECK(what, vbl.in_trap == 0);
+	snprintf(what, sizeof what, "%s: VRemove stops the timer", label);
+	CHECK(what, classic_VRemove((void *)(uintptr_t)vbl.task) == 0);
+	teardown(&s);
+}
+
+static void check_vbl_end(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[160];
+
+	if (!setup(&s, model))
+		return;
+	irq_reset(&s);
+	vbl_in = vbl_done = 0;
+	vbl.task = OUT(&s) + 0x40;
+	memset(eng_must_at(&s.e, vbl.task, 16), 0, 16);
+	wr16(&s, vbl.task + 4, 1);
+	wr32(&s, vbl.task + 6, CB_B(&s));
+	wr16(&s, vbl.task + 10, 1);
+	put_irq_routine(&s, CB_B(&s), OUT(&s));
+	PUT(&s, APP(&s), 0x3F3C, 16, 0xA9C8, 0x4E75);  /* SysBeep(16); RTS */
+	classic_vbl_bind(&s.l.env);
+	classic_callable_install(&s.l.env);
+	snprintf(what, sizeof what, "%s: the run ends", label);
+	CHECK(what, run_at(&s, APP(&s)) == 0);
+	snprintf(what, sizeof what, "%s: the run did not end while a VBL tick thread was inside call68k_irq", label);
+	CHECK(what, vbl_in && vbl_done);
+	(void)classic_VRemove((void *)(uintptr_t)vbl.task);
+	teardown(&s);
+}
+
+/* classic_glue_env.is_68k_address: the stack region, a loaded code segment and the zone of a 24-bit program are the 68k's, other memory is not */
+static void check_is_68k_address(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	static struct classic_zone zone;
+	char what[160];
+
+	if (!setup(&s, model))
+		return;
+	zone.base = 0x00A00000u;
+	zone.reserve = 0x1000u;
+	zone.count = 1;
+	s.l.mem.zone = &zone;
+	is68k.at[0] = s.e.img.stack.address + 0x10;
+	is68k.at[1] = APP(&s) + 0x10;
+	is68k.at[2] = zone.base + 0x20;
+	is68k.at[3] = 0x7F000000u;
+	memset(is68k.yes, 0xFF, sizeof is68k.yes);
+	PUT(&s, APP(&s), 0x3F3C, 12, 0xA9C8, 0x4E75);
+	snprintf(what, sizeof what, "%s: the engine answers the question from a trap", label);
+	CHECK(what, run_at(&s, APP(&s)) == 0);
+	/* APP is the work region, which is no region of the image: only the loaded CODE segment (s.seg) makes it the 68k's */
+	snprintf(what, sizeof what, "%s: a region of the image is the 68k's", label);
+	CHECK(what, is68k.yes[0] == 1);
+	snprintf(what, sizeof what, "%s: a loaded code segment outside the image's regions is the 68k's", label);
+	CHECK(what, classic_image_at(&s.e.img, APP(&s) + 0x10, 1) == NULL && is68k.yes[1] == 1);
+	snprintf(what, sizeof what, "%s: the 24-bit program's zone is the 68k's", label);
+	CHECK(what, is68k.yes[2] == 1);
+	snprintf(what, sizeof what, "%s: other memory is not", label);
+	CHECK(what, is68k.yes[3] == 0);
+	s.l.mem.zone = NULL;
+	teardown(&s);
+}
+
+/* The Time Manager wrappers on the engine (task T3): the record is 26 bytes (a TMInfo) at REC; the routine R stores its A1 (OUT), its SR (OUT+4), counts
+   its runs (OUT+8) and stores D4 (OUT+12), and with reprime primes its own task again and removes another that was never installed */
+#define REC(s) (OUT(s) + 0x100)
+#define OTHER(s) (OUT(s) + 0x180)
+#define FLAG(s) (OUT(s) + 0x20)
+
+static void put_tm_routine(struct sc *s, uint32_t at, int reprime)
+{
+	EMIT(s, at, 0x23C9, HI(OUT(s)), LO(OUT(s)), 0x40C0, 0x33C0, HI(OUT(s) + 4), LO(OUT(s) + 4), 0x52B9, HI(OUT(s) + 8), LO(OUT(s) + 8),
+		0x23C4, HI(OUT(s) + 12), LO(OUT(s) + 12));
+	if (reprime)  /* A0 = A1; PrimeTime(1); A0 = OTHER; RmvTime */
+		EMIT(s, at, 0x2049, 0x7001, 0xA05A, 0x41F9, HI(OTHER(s)), LO(OTHER(s)), 0xA059);
+	EMIT(s, at, 0x4E75);
+}
+
+/* waits (bounded: OUT+0x10 is set if the wait runs out) until the long at wait_at is not zero; returns where the code goes on */
+static uint32_t put_wait(struct sc *s, uint32_t at, uint32_t wait_at)
+{
+	EMIT(s, at, 0x223C, 0x0400, 0x0000, 0x4AB9, HI(wait_at), LO(wait_at), 0x660E, 0x5381, 0x66F4, 0x23FC, 0x0000, 0x0001,
+		HI(OUT(s) + 0x10), LO(OUT(s) + 0x10));
+	return at;
+}
+
+static void tm_reset(struct sc *s, uint32_t tmaddr)
+{
+	memset(&tmfake, 0, sizeof tmfake);
+	memset(&irq, 0, sizeof irq);
+	memset(eng_must_at(&s->e, OUT(s), 0x200), 0, 0x200);
+	wr32(s, REC(s) + TM_ADDR, tmaddr);
+	wr32(s, REC(s) + TM_TRAILER, 0xCAFEF00Du);
+	s->l.img.sr = 0x2000;
+	tmfire.rec = REC(s);
+	tmfire.done_at = FLAG(s);
+	tmfire.finished = 0;
+	classic_callable_install(&s->l.env);
+}
+
+/* `lea REC,A0; trap` and, for PrimeTime, `moveq #5,D0` between */
+#define TM_CALL(s, at, trap) EMIT(s, at, 0x41F9, HI(REC(s)), LO(REC(s)), trap)
+#define TM_PRIME(s, at) EMIT(s, at, 0x41F9, HI(REC(s)), LO(REC(s)), 0x7005, 0xA05A)
+#define TM_SET_ADDR(s, at, proc) EMIT(s, at, 0x23FC, HI(proc), LO(proc), HI(REC(s) + TM_ADDR), LO(REC(s) + TM_ADDR))
+#define TM_BEEP(s, at, n) EMIT(s, at, 0x3F3C, n, 0xA9C8)
+
+static void check_tmgr(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[200];
+	uint32_t at;
+	int reprime;
+
+	(void)classic_RmvTime;  /* the generated glue reaches the wrappers: keeps their object in the static link */
+
+	/* run in a child: a routine nobody registered ends the process (classic_callable's hook), which must fail the check, not the test */
+	for (reprime = 0; reprime < 2; reprime++) {
+	int st = 0, f0 = failures;
+	pid_t pid;
+
+	fflush(stdout);
+	if ((pid = fork()) < 0)
+		continue;
+	if (pid == 0) {
+	/* a task whose tmAddr is set after InsTime (a routine registered only at InsTime would not be found) is fired: the routine ran once at
+	   interrupt level with A1 = the task, with the registers it did not receive as the application had them; tmAddr is still the 68k address and the
+	   record's trailing long untouched; RmvTime of a task that fired leaves tmCount 0 */
+	if (setup(&s, model)) {
+		tm_reset(&s, 0);
+		classic_put16((uint8_t *)(uintptr_t)REC(&s) + TM_QTYPE, TM_ACTIVE);  /* garbage in a fresh record: InsTime clears it (P-66) */
+		put_tm_routine(&s, CB_B(&s), reprime);
+		at = APP(&s);
+		TM_CALL(&s, at, 0xA058);
+		TM_SET_ADDR(&s, at, CB_B(&s));
+		TM_PRIME(&s, at);
+		EMIT(&s, at, 0x283C, 0x4444, 0x4444);
+		TM_BEEP(&s, at, 13);
+		at = put_wait(&s, at, FLAG(&s));
+		if (!reprime)
+			TM_CALL(&s, at, 0xA059);
+		EMIT(&s, at, 0x4E75);
+		snprintf(what, sizeof what, "%s: Time Manager: a primed task fires and the run ends", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && rd32(&s, OUT(&s) + 0x10) == 0);
+		snprintf(what, sizeof what, "%s: the routine ran once, with the task in A1", label);
+		CHECK(what, rd32(&s, OUT(&s) + 8) == 1 && rd32(&s, OUT(&s)) == REC(&s));
+		snprintf(what, sizeof what, "%s: at interrupt level (mask 1), with D4 as the application had it", label);
+		CHECK(what, (rd16(&s, OUT(&s) + 4) & 0x0700) == 0x0100 && rd32(&s, OUT(&s) + 12) == 0x44444444u);
+		snprintf(what, sizeof what, "%s: tmAddr is still the 68k address, the trailing long of the record is untouched", label);
+		CHECK(what, rd32(&s, REC(&s) + TM_ADDR) == CB_B(&s) && rd32(&s, REC(&s) + TM_TRAILER) == 0xCAFEF00Du);
+		snprintf(what, sizeof what, "%s: Darling's InsTime, PrimeTime (also by the routine) and RmvTime were called", label);
+		CHECK(what, tmfake.ins == 1 && tmfake.prime == 1u + (unsigned)reprime && tmfake.rmv == 1);
+		if (!reprime) {
+			snprintf(what, sizeof what, "%s: RmvTime of a task that fired leaves tmCount 0", label);
+			CHECK(what, rd32(&s, REC(&s) + TM_COUNT) == 0);
+		}
+	}
+	teardown(&s);
+	fflush(stdout);  /* _exit drops what a pipe has buffered: the FAIL lines of this child */
+	fflush(stderr);
+	_exit(failures > f0 ? 100 : 0);
+	}
+	waitpid(pid, &st, 0);
+	snprintf(what, sizeof what, reprime ? "%s: a routine that primes its own task again is not re-entered (exit status %d)"
+		: "%s: the routine is registered at PrimeTime, after InsTime (exit status %d)", label, WIFEXITED(st) ? WEXITSTATUS(st) : -1);
+	CHECK(what, WIFEXITED(st) && WEXITSTATUS(st) == 0);
+	}
+
+	/* InsTime alone: bit 15 of a fresh record's qType (garbage) is cleared (P-66), which Darling's InsTime does not do */
+	if (setup(&s, model)) {
+		tm_reset(&s, 0);
+		classic_put16((uint8_t *)(uintptr_t)REC(&s) + TM_QTYPE, TM_ACTIVE);
+		at = APP(&s);
+		TM_CALL(&s, at, 0xA058);
+		EMIT(&s, at, 0x4E75);
+		snprintf(what, sizeof what, "%s: InsTime clears bit 15 (P-66)", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && !(rd16(&s, REC(&s) + TM_QTYPE) & TM_ACTIVE));
+	}
+	teardown(&s);
+
+	/* a NIL tmAddr is registered nowhere and fires nothing; RmvTime of an active task leaves what Darling wrote */
+	if (setup(&s, model)) {
+		tm_reset(&s, 0);
+		at = APP(&s);
+		TM_CALL(&s, at, 0xA058);
+		TM_PRIME(&s, at);
+		TM_CALL(&s, at, 0xA059);
+		EMIT(&s, at, 0x4E75);
+		snprintf(what, sizeof what, "%s: a task with no routine is installed, primed and removed", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && rd32(&s, REC(&s) + TM_ADDR) == 0 && rd32(&s, OUT(&s) + 8) == 0);
+		snprintf(what, sizeof what, "%s: RmvTime of an active task leaves the remaining time Darling wrote (-4500) and the flag clear", label);
+		CHECK(what, rd32(&s, REC(&s) + TM_COUNT) == (uint32_t)-4500 && !(rd16(&s, REC(&s) + TM_QTYPE) & TM_ACTIVE));
+	}
+	teardown(&s);
+
+	/* RmvTime while a fire waits for the mask to go down: the routine never runs */
+	if (setup(&s, model)) {
+		tm_reset(&s, CB_B(&s));
+		put_tm_routine(&s, CB_B(&s), 0);
+		at = APP(&s);
+		TM_PRIME(&s, at);
+		EMIT(&s, at, 0x46FC, 0x2700);
+		TM_BEEP(&s, at, 13);
+		TM_CALL(&s, at, 0xA059);
+		EMIT(&s, at, 0x46FC, 0x2000);
+		at = put_wait(&s, at, FLAG(&s));
+		EMIT(&s, at, 0x4E75);
+		snprintf(what, sizeof what, "%s: a fire cancelled by RmvTime while interrupts are masked never runs the routine, and its call returns", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && rd32(&s, FLAG(&s)) == 1 && rd32(&s, OUT(&s) + 8) == 0 && rd32(&s, OUT(&s) + 0x10) == 0);
+	}
+	teardown(&s);
+}
+
+/* InsXTime (task T4) from real 68k code with trap word 0xA458, on a 22-byte record with garbage in the flag, tmWakeUp and tmReserved */
+static void check_xtime(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[200];
+	uint32_t at;
+
+	if (setup(&s, model)) {
+		tm_reset(&s, CB_B(&s) + 0x40);  /* an address no other test registers */
+		classic_put16((uint8_t *)(uintptr_t)REC(&s) + TM_QTYPE, TM_ACTIVE);
+		wr32(&s, REC(&s) + 14, 0x11223344u);
+		wr32(&s, REC(&s) + 18, 0x55667788u);
+		at = APP(&s);
+		TM_CALL(&s, at, 0xA458);
+		EMIT(&s, at, 0x4E75);
+		snprintf(what, sizeof what, "%s: trap 0xA458 reaches Darling's InsXTime and not InsTime", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && tmfake.xins == 1 && tmfake.ins == 0);
+		snprintf(what, sizeof what, "%s: InsXTime clears bit 15 (P-67) and Darling's marks the extended task", label);
+		CHECK(what, (rd16(&s, REC(&s) + TM_QTYPE) & 0xC000) == 0x4000);
+		snprintf(what, sizeof what, "%s: InsXTime leaves tmWakeUp and tmReserved alone", label);
+		CHECK(what, rd32(&s, REC(&s) + 14) == 0x11223344u && rd32(&s, REC(&s) + 18) == 0x55667788u);
+		snprintf(what, sizeof what, "%s: InsXTime registers the routine", label);
+		CHECK(what, tmhook.callable(tmhook.ctx, (void *)(uintptr_t)(CB_B(&s) + 0x40)) == (void *)classic_tm_fire);
+	}
+	teardown(&s);
+}
+
+/* The response routine at CB_A: Pascal, the record the one parameter; it stores the record (OUT), nmRefCon (OUT+4) and counts its runs (OUT+8),
+   and with remove it calls NMRemove on the record, whose result goes to OUT+0x18 */
+static void put_nm_routine(struct sc *s, uint32_t at, int remove)
+{
+	EMIT(s, at, 0x225F, 0x205F, 0x23C8, HI(OUT(s)), LO(OUT(s)), 0x23E8, 0x0020, HI(OUT(s) + 4), LO(OUT(s) + 4), 0x52B9, HI(OUT(s) + 8), LO(OUT(s) + 8));
+	if (remove)
+		EMIT(s, at, 0xA05F, 0x33C0, HI(OUT(s) + 0x18), LO(OUT(s) + 0x18));
+	EMIT(s, at, 0x4ED1);
+}
+
+/* `lea REC,A0; <trap>; move.w D0,OUT+off`: the call of the trap, its OSErr stored */
+#define NM_CALL(s, at, trap, off) EMIT(s, at, 0x41F9, HI(REC(s)), LO(REC(s)), trap, 0x33C0, HI(OUT(s) + (off)), LO(OUT(s) + (off)))
+#define NM_INSTALL(s, at, off) NM_CALL(s, at, 0xA05E, off)
+#define NM_REMOVE(s, at, off) NM_CALL(s, at, 0xA05F, off)
+
+static void nm_scene(struct sc *s, uint16_t qtype, uint32_t resp, int remove_inside, const char *label, const char *what, int kind)
+{
+	char name[200];
+	uint32_t at = APP(s);
+	int16_t r0, r1, r2, r3;
+
+	memset(&nmfake, 0, sizeof nmfake);
+	memset(eng_must_at(&s->e, OUT(s), 0x200), 0, 0x200);
+	memset(eng_must_at(&s->e, REC(s), 40), 0, 40);
+	classic_put16((uint8_t *)(uintptr_t)REC(s) + NM_QTYPE, qtype);
+	classic_put16((uint8_t *)(uintptr_t)REC(s) + NM_MARK, (uint16_t)(kind == 3));
+	wr32(s, REC(s) + NM_RESP, resp);
+	wr32(s, REC(s) + NM_REFCON, 0x1234);
+	classic_callable_install(&s->l.env);
+	put_nm_routine(s, CB_A(s), remove_inside);
+	NM_INSTALL(s, at, 0x20);
+	NM_INSTALL(s, at, 0x22);
+	EMIT(s, at, 0x3F3C, 15, 0xA9C8);  /* SysBeep(15): the notice's timer fires */
+	NM_REMOVE(s, at, 0x24);
+	NM_REMOVE(s, at, 0x26);
+	EMIT(s, at, 0x4E75);
+	snprintf(name, sizeof name, "%s: %s: the run ends", label, what);
+	CHECK(name, run_at(s, APP(s)) == 0);
+	r0 = (int16_t)rd16(s, OUT(s) + 0x20); r1 = (int16_t)rd16(s, OUT(s) + 0x22); r2 = (int16_t)rd16(s, OUT(s) + 0x24); r3 = (int16_t)rd16(s, OUT(s) + 0x26);
+	snprintf(name, sizeof name, "%s: %s: the results of the calls", label, what);
+	if (kind == 2)  /* qType 0: nmTypErr from both, queued never */
+		CHECK(name, r0 == -299 && r1 == -299 && r2 == -299 && r3 == -299 && nmfake.most == 0);
+	else  /* queued once by two installs; the first remove finds it (not after the removal by -1 or by the response itself), the second does not */
+		CHECK(name, r0 == 0 && r1 == 0 && nmfake.most == 1 && r2 == (kind == 3 || remove_inside ? -1 : 0) && r3 == -1);
+	snprintf(name, sizeof name, "%s: %s: the response ran %s", label, what, kind == 1 || remove_inside ? "once, with the record and nmRefCon" : "not at all");
+	if (kind == 1 || remove_inside)
+		CHECK(name, rd32(s, OUT(s) + 8) == 1 && rd32(s, OUT(s)) == REC(s) && rd32(s, OUT(s) + 4) == 0x1234);
+	else
+		CHECK(name, rd32(s, OUT(s) + 8) == 0);
+	if (remove_inside) {
+		snprintf(name, sizeof name, "%s: %s: NMRemove from inside the response removed it", label, what);
+		CHECK(name, rd16(s, OUT(s) + 0x18) == 0 && r2 == -1);
+	}
+}
+
+/* the scenes run in a child: a response nobody registered ends the process (the hook) and must fail the check, not the test */
+static void check_nmgr(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	int st = 0, f0 = failures;
+	pid_t pid;
+	char what[200];
+
+	fflush(stdout);
+	if ((pid = fork()) < 0)
+		return;
+	if (pid == 0) {
+		if (setup(&s, model)) nm_scene(&s, 8, CB_A(&s), 0, label, "a response routine", 1);
+		teardown(&s);
+		if (setup(&s, model)) nm_scene(&s, 0, CB_A(&s), 0, label, "a request that is not of type 8", 2);
+		teardown(&s);
+		if (setup(&s, model)) nm_scene(&s, 8, 0xFFFFFFFFu, 0, label, "a response of -1 with nmMark 1", 3);
+		teardown(&s);
+		if (setup(&s, model)) nm_scene(&s, 8, 0, 0, label, "no response routine", 4);
+		teardown(&s);
+		if (setup(&s, model)) nm_scene(&s, 8, CB_A(&s), 1, label, "a response that removes its own request", 1);
+		teardown(&s);
+		fflush(stdout);
+		fflush(stderr);
+		_exit(failures > f0 ? 100 : 0);
+	}
+	waitpid(pid, &st, 0);
+	snprintf(what, sizeof what, "%s: the Notification Manager scenes pass, nmResp registered at NMInstall (exit status %d)", label, WIFEXITED(st) ? WEXITSTATUS(st) : -1);
+	CHECK(what, WIFEXITED(st) && WEXITSTATUS(st) == 0);
+}
+
+/* a request whose response is registered as a Time Manager task routine ends the run with the message */
+static void check_nmgr_refused(void)
+{
+	static uint8_t rec[40];
+	int fds[2], status = 0;
+	char msg[256] = "";
+	ssize_t n = 0;
+	pid_t pid;
+
+	if (pipe(fds) != 0)
+		return;
+	fflush(stdout);
+	pid = fork();
+	if (pid == 0) {
+		dup2(fds[1], 2);
+		(void)classic_callable_register(0x5000, (void *)classic_tm_fire);
+		classic_put16(rec + NM_QTYPE, 8);
+		classic_put32(rec + NM_RESP, 0x5000);
+		(void)classic_NMInstall(rec);
+		fflush(stdout);
+		fflush(stderr);
+		_exit(77);
+	}
+	close(fds[1]);
+	n = read(fds[0], msg, sizeof msg - 1);
+	waitpid(pid, &status, 0);
+	close(fds[0]);
+	msg[n > 0 ? n : 0] = 0;
+	CHECK("Notification Manager: a response registered as a Time Manager routine ends the run with the message",
+		WIFEXITED(status) && WEXITSTATUS(status) == CLASSIC_EXIT_FAILURE && strstr(msg, "both") != NULL);
+}
+
+/* a routine that cannot be registered ends the run with the message: a child that fills the registry and then primes a task with one more */
+static void check_tmgr_refused(void)
+{
+	static uint8_t rec[26];
+	int fds[2], status = 0;
+	char msg[256] = "";
+	ssize_t n = 0;
+	pid_t pid;
+
+	if (pipe(fds) != 0)
+		return;
+	fflush(stdout);
+	pid = fork();
+	if (pid == 0) {
+		uint32_t proc;
+
+		dup2(fds[1], 2);
+		for (proc = 0x5000; classic_callable_register(proc, (void *)classic_tm_fire) == NULL; proc += 2)
+			;
+		classic_put32(rec + TM_ADDR, proc);
+		classic_PrimeTime(rec, 1);
+		fflush(stdout);
+		fflush(stderr);
+		_exit(77);
+	}
+	close(fds[1]);
+	n = read(fds[0], msg, sizeof msg - 1);
+	waitpid(pid, &status, 0);
+	close(fds[0]);
+	msg[n > 0 ? n : 0] = 0;
+	CHECK("Time Manager: a routine that cannot be registered ends the run with the message", WIFEXITED(status) && WEXITSTATUS(status) == CLASSIC_EXIT_FAILURE
+		&& strstr(msg, "64") != NULL);
+}
+
 int main(void)
 {
 	check_model(CLASSIC_MODEL_68000, "68000");
@@ -1158,10 +2440,33 @@ int main(void)
 	check_new_gestalt_import(CLASSIC_MODEL_68030, "68030");
 	check_appearance_imports(CLASSIC_MODEL_68000, "68000");
 	check_appearance_imports(CLASSIC_MODEL_68030, "68030");
+	check_appearance_shapes(CLASSIC_MODEL_68000, "68000");
+	check_appearance_shapes(CLASSIC_MODEL_68030, "68030");
+	check_navigation_imports(CLASSIC_MODEL_68000, "68000");
+	check_navigation_imports(CLASSIC_MODEL_68030, "68030");
+	check_menu_callbacks(CLASSIC_MODEL_68000, "68000");
+	check_menu_callbacks(CLASSIC_MODEL_68030, "68030");
+	check_region_handles(CLASSIC_MODEL_68000, "68000");
+	check_region_handles(CLASSIC_MODEL_68030, "68030");
 	check_mm_imports(CLASSIC_MODEL_68000, "68000");
 	check_mm_imports(CLASSIC_MODEL_68030, "68030");
 	check_cfm_dispatch(CLASSIC_MODEL_68000, "68000");
 	check_cfm_dispatch(CLASSIC_MODEL_68030, "68030");
+	check_irq(CLASSIC_MODEL_68000, "68000");
+	check_irq(CLASSIC_MODEL_68030, "68030");
+	check_is_68k_address(CLASSIC_MODEL_68000, "68000");
+	check_is_68k_address(CLASSIC_MODEL_68030, "68030");
+	check_tmgr(CLASSIC_MODEL_68000, "68000");
+	check_tmgr(CLASSIC_MODEL_68030, "68030");
+	check_xtime(CLASSIC_MODEL_68000, "68000");
+	check_xtime(CLASSIC_MODEL_68030, "68030");
+	check_tmgr_refused();
+	check_nmgr(CLASSIC_MODEL_68000, "68000");
+	check_nmgr(CLASSIC_MODEL_68030, "68030");
+	check_nmgr_refused();
+	check_vbl_irq(CLASSIC_MODEL_68000, "68000");
+	check_vbl_end(CLASSIC_MODEL_68000, "68000");
+	check_vbl_irq(CLASSIC_MODEL_68030, "68030");
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;
 }

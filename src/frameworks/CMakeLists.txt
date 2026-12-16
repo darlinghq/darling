@@ -21,6 +21,7 @@ if (COMPONENT_cli OR COMPONENT_dev_gui_common)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "cli_gui_common")
 
 	darling_add_unit(fw-CoreServices CoreServices)
+	add_subdirectory(LightweightCodeRequirements)
 
 	# secd (part of Security, which is built for CLI as well) links CoreData.
 	# When Cocotron's CoreData is not being built, use the stub instead.

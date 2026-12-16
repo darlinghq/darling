@@ -140,6 +140,7 @@ EventTargetRef _HIApplicationEventTarget(void);
 // The classic Event Manager (ClassicEvents.c, MacWindows.c)
 Boolean _HIClassicEventsEnabled(void);
 Boolean _HIWindowIsClassic(WindowRef window);
+void _HIWindowSetClassic(WindowRef window);
 void _HIWindowUpdateReported(WindowRef window);
 Boolean _HIEventIsForClassicWindow(EventRef event);
 
@@ -175,6 +176,8 @@ CGPoint _HIClassicHostOffset(void);
 // The classic screen (ClassicScreen.c): one window of the window system that is the program's screen, into which the
 // Window Manager paints the desk, the menu bar and its windows. Whether it is on
 Boolean _HIClassicScreenOn(void);
+// The height GetMBarHeight() gives while the menu bar is shown, which it gives as 0 while the bar is hidden
+SInt16 _HIMenuBarPreferredHeight(void);
 // Paints the part of the screen (global coordinates) again: the desk, then the windows from the back to the front
 void _HIClassicScreenInvalidate(const Rect* global);
 // The window's port changed in the part (global coordinates, in its content): that part, and the windows in front of it

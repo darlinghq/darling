@@ -150,6 +150,37 @@ int cfm_rd_parse(cfm_rd_read read, void *ctx, uint32_t upp, uint32_t want_isa, s
 	return rc == 0 && found;
 }
 
+uint32_t cfm_rd_proc_address(uint32_t upp, const struct cfm_rd_record *r)
+{
+	return (r->flags & CFM_RD_FLAG_PROC_IS_RELATIVE) ? upp + r->proc : r->proc;
+}
+
+uint32_t cfm_pef_container_length(cfm_rd_read read, void *ctx, uint32_t at)
+{
+	/* the container header (Mac OS Runtime Architectures, "PEF Container Header"): tags at 0 and 4, sectionCount at 32 (2 bytes), then 40
+	   bytes in all; each section header is 28 bytes with containerOffset at 20 and packedSize at 16 */
+	enum { SECTION_COUNT = 32, HEADER = 40, SECTION = 28, PACKED = 16, OFFSET = 20, MAX_SECTIONS = 255 };
+	uint32_t tag1, tag2, count, end, i;
+
+	if (!read(ctx, at, 4, &tag1) || !read(ctx, at + 4, 4, &tag2) || tag1 != 0x4A6F7921u || tag2 != 0x70656666u
+		|| !read(ctx, at + SECTION_COUNT, 2, &count) || count > MAX_SECTIONS)
+		return 0;
+	end = HEADER + SECTION * count;
+	for (i = 0; i < count; i++) {
+		uint32_t offset, packed;
+		uint64_t last;
+
+		if (!read(ctx, at + HEADER + SECTION * i + OFFSET, 4, &offset) || !read(ctx, at + HEADER + SECTION * i + PACKED, 4, &packed))
+			return 0;
+		last = (uint64_t)offset + packed;
+		if (last > UINT32_MAX - at)
+			return 0;
+		if (last > end)
+			end = (uint32_t)last;
+	}
+	return end;
+}
+
 static unsigned stack_slot(unsigned size)
 {
 	return size <= 2 ? 2 : 4;  /* a byte or a word takes 2 bytes on the 68K stack in the Pascal convention, a long 4 */

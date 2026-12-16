@@ -23,9 +23,10 @@ enum {
 	PB_KILL_IO_CODE = 1,                                    /* cscKillIO: what PBKillIO does to a video driver */
 	PB_IODIRID = 48,                                        /* ioDirID of the HFS records; ioFlNum of the old file record, ioWDDirID */
 	PB_IOWDPROCID = 28, PB_IOWDINDEX = 26, PB_IOWDVREFNUM = 32,
-	PB_IOVFNDRINFO = 90,                                    /* ioVFndrInfo of HVolumeParam: the volume's Finder information, 32 bytes */
+	PB_IOVOLINDEX = 28, PB_IOVFNDRINFO = 90,                                    /* ioVFndrInfo of HVolumeParam: the volume's Finder information, 32 bytes */
 	PB_VOLSLOTS_FIRST = 24, PB_VOLSLOTS_END = 52,           /* the fields PBHGetVol writes beyond the name and the volume */
 	ROOT_DIR_ID = 2,                                        /* fsRtDirID */
+	STARTUP_VREF = -100,                                    /* kBootVolumeRefNum: the startup volume */
 	FSSPEC_SIZE = 70,
 	PB_IOVDRVINFO = 72,                                     /* ioVDrvInfo of VolumeParam: the drive number of the volume */
 	VOL_ONLIN_ERR = -55, NS_DRV_ERR = -56,
@@ -103,12 +104,26 @@ static int16_t finish(uint8_t *pb, int16_t err)
 	return err;
 }
 
+/* QUIRK: the volume reference number -1 names the startup volume, which Darling's File Manager numbers -100 (kBootVolumeRefNum).
+   In the classic System that Darling emulates the startup volume is -1, as in System 7, where volumes were numbered from -1 in the order they were
+   mounted; programs of that period hard-code it and keep it, negated, in SFSaveDisk (an installer starts the Standard File dialog on SFSaveDisk 1 and asks
+   _HGetVInfo about vRefNum -1). macOS 10.14.4's Carbon File Manager answers nsvErr for -1 (black-box observation on mac148, tier 2), so the Carbon
+   layer is left alone and only this classic layer translates the number, for every call that takes a volume reference number (a working directory
+   reference number is not a volume reference number and is handled before). Evidence for the classic numbering: inference (tier 5), approved by the
+   maintainer. Test: tests/m68k-classic/vref1 */
+static int16_t classic_startup_volume_alias(int16_t vref)
+{
+	return vref == -1 && !classic_tb_is_wd_ref(vref) ? -100 : vref;
+}
+
 /* The volume and directory a volume specification stands for, as an old-style call takes them: 0 is the default volume and directory (ID 0 for
    Darling's File Manager), a working directory reference number is its directory, and a volume reference number is the root directory
    of the volume. A working directory number that is not open names no volume. */
 static int16_t resolve(int16_t vref, int16_t *vol, int32_t *dir)
 {
 	int32_t proc;
+
+	vref = classic_startup_volume_alias(vref);
 
 	if (vref == 0) {
 		*vol = 0;
@@ -159,8 +174,14 @@ static int16_t hfs_style(int16_t (*call)(void *), void *block)
 	if (pb == NULL)
 		return PARAM_ERR;
 	vref = (int16_t)classic_get16(pb + PB_IOVREFNUM);
-	if (!classic_tb_is_wd_ref(vref))
-		return call(pb);
+	if (!classic_tb_is_wd_ref(vref)) {
+		if (classic_startup_volume_alias(vref) == vref)
+			return call(pb);
+		classic_put16(pb + PB_IOVREFNUM, (uint16_t)classic_startup_volume_alias(vref));
+		err = call(pb);
+		classic_put16(pb + PB_IOVREFNUM, (uint16_t)vref);
+		return err;
+	}
 	if (!classic_tb_wd_lookup(classic_tb_process(), vref, &vol, &dir, &proc))
 		return finish(pb, NSV_ERR);
 	if (classic_get32(pb + PB_IODIRID) == 0)
@@ -181,8 +202,15 @@ static int16_t volume_style(int16_t (*call)(void *), void *block, int answers_vr
 	if (pb == NULL)
 		return PARAM_ERR;
 	vref = (int16_t)classic_get16(pb + PB_IOVREFNUM);
-	if (!classic_tb_is_wd_ref(vref))
-		return call(pb);
+	if (!classic_tb_is_wd_ref(vref)) {
+		if (classic_startup_volume_alias(vref) == vref)
+			return call(pb);
+		classic_put16(pb + PB_IOVREFNUM, (uint16_t)classic_startup_volume_alias(vref));
+		err = call(pb);
+		if (!answers_vref)
+			classic_put16(pb + PB_IOVREFNUM, (uint16_t)vref);
+		return err;
+	}
 	if (!classic_tb_wd_lookup(classic_tb_process(), vref, &vol, &dir, &proc))
 		return finish(pb, NSV_ERR);
 	classic_put16(pb + PB_IOVREFNUM, (uint16_t)vol);
@@ -319,7 +347,8 @@ static int16_t system_folder_answer(int16_t err, void *block)
 	uint8_t *pb = block;
 	int32_t id;
 
-	if (err == 0 && (id = classic_system_folder_id()) != 0)
+	/* only the startup volume has a System Folder of the program's own (the other volumes answer with their own Finder information) */
+	if (err == 0 && (int16_t)classic_get16(pb + PB_IOVREFNUM) == STARTUP_VREF && (id = classic_system_folder_id()) != 0)
 		classic_put32(pb + PB_IOVFNDRINFO, (uint32_t)id);
 	return err;
 }
@@ -327,11 +356,28 @@ static int16_t system_folder_answer(int16_t err, void *block)
 int16_t classic_PBGetVInfoSync(void *pb) { return system_folder_answer(volume_style(PBGetVInfoSync, pb, 1), pb); }
 int16_t classic_PBHGetVInfoSync(void *pb) { return system_folder_answer(volume_style(PBHGetVInfoSync, pb, 1), pb); }
 int16_t classic_PBFlushVolSync(void *pb) { return volume_style(PBFlushVolSync, pb, 0); }
+
+/* PBSetVInfo (HFSDispatch selector 11) changes the volume's dates, attributes, backup date and Finder information (Inside Macintosh: Files, "Volume
+   Information"). Darling's volume is the root file system of the host, which keeps none of these, and Carbon's file manager has no call that sets them.
+   GUESS: the call answers what a look-up of the volume answers (a volume that is not there: nsvErr) and then succeeds without changing anything, so that a
+   program that touches the volume's modification date after changing a folder goes on. The look-up runs on a copy of the parameter block, which keeps what
+   the program put in its fields.
+   Test: tests/m68k-classic/setvinfo1 */
+int16_t classic_PBSetVInfoSync(void *pb)
+{
+	uint8_t copy[PB_IOVFNDRINFO + 32];
+
+	if (pb == NULL)
+		return PARAM_ERR;
+	memcpy(copy, pb, sizeof copy);
+	classic_put16(copy + PB_IOVOLINDEX, 0);  /* the look-up is by the volume, not by an index */
+	return volume_style(PBHGetVInfoSync, copy, 0);
+}
 int16_t classic_PBHGetVolParmsSync(void *pb) { return volume_style(PBHGetVolParmsSync, pb, 0); }
 
-/* Eject takes the volume away and ejects its media, as UnmountVol does and then asks the drive. Darling's volume is the startup volume, which
-   cannot be taken away while the system runs from it, and a fixed disk has no media to eject: the call answers what UnmountVol answers
-   (GUESS.tsv F2). */
+/* Eject takes the volume away and ejects its media, as UnmountVol does and then asks the drive. The startup volume cannot be taken away while
+   the system runs from it, and a fixed disk has no media to eject: the call answers what UnmountVol answers (GUESS.tsv F2); a disk image is
+   unmounted and ejected by the File Manager. */
 int16_t classic_PBEject(void *pb) { return volume_style(PBUnmountVol, pb, 0); }
 
 /* OffLine takes a volume off line (its files must be closed; the volume stays in the volume queue). Darling's volume is the startup volume,
@@ -543,6 +589,20 @@ int16_t classic_PBGetWDInfoSync(void *block)
 	/* the volume, which names the one volume (and fills the name asked for) */
 	if ((err = HGetVol((void *)(uintptr_t)classic_get32(pb + PB_IONAMEPTR), &def_vol, &def_dir)) != 0)
 		return finish(pb, err);
+	/* the number of another volume that the File Manager knows names that volume (its root directory): it is the volume of the answer then, and
+	   its name is the one asked for */
+	vref = classic_startup_volume_alias(vref);
+	if (vref < 0 && !classic_tb_is_wd_ref(vref) && vref != def_vol) {
+		uint8_t info[PB_IOVFNDRINFO + 32];
+
+		memset(info, 0, sizeof info);
+		classic_put32(info + PB_IONAMEPTR, classic_get32(pb + PB_IONAMEPTR));
+		classic_put16(info + PB_IOVREFNUM, (uint16_t)vref);
+		if (PBHGetVInfoSync(info) == 0) {
+			def_vol = vref;
+			def_dir = ROOT_DIR_ID;
+		}
+	}
 	if ((err = (int16_t)classic_tb_wd_info(classic_tb_process(), vref, index, def_vol, def_dir, &answer, &vol, &dir, &proc)) != 0)
 		return finish(pb, err);
 	classic_put16(pb + PB_IOVREFNUM, (uint16_t)answer);
@@ -647,6 +707,7 @@ ASYNC(PBControl, classic_PBControlSync)
 ASYNC(PBStatus, classic_PBStatusSync)
 ASYNC(PBKillIO, classic_PBKillIOSync)
 ASYNC(PBHGetVInfo, classic_PBHGetVInfoSync)
+ASYNC(PBSetVInfo, classic_PBSetVInfoSync)
 ASYNC(PBHRename, classic_PBHRenameSync)
 ASYNC(PBGetVol, classic_PBGetVolSync)
 ASYNC(PBHGetVol, PBHGetVolSync)

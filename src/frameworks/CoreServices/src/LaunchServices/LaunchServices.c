@@ -172,6 +172,12 @@ OSStatus LSRegisterURL(CFURLRef inURL, Boolean inUpdate)
 	return status;
 }
 
+OSStatus _LSRegisterURLWithOptions(CFURLRef url, CFOptionFlags options)
+{
+	// The registrar refreshes the bundle's record on each registration request.
+	return LSRegisterURL(url, options != 0);
+}
+
 static Boolean is_application_url(CFURLRef url)
 {
 	CFStringRef extension = CFURLCopyPathExtension(url);
@@ -1336,4 +1342,15 @@ err_close:
 err_pre_info:
 	CFRelease(rs);
 	CFRelease(info_plist_url);
+}
+
+// QUIRK: the macOS CoreServicesInternal calls this private function. When Darling's LaunchServices does not
+// define it, dyld keeps the shared cache's own definition, which allocates through the cache's libc++abi
+// (whose libc++ initializer never runs) and aborts with "typed operator new being invoked before its static
+// initializer" (darlinghq/darling#1733, seen starting Xcode). The name comes from a public crash trace
+// (https://github.com/bambulab/BambuStudio/issues/12747); the signature is unknown, so this takes no
+// arguments it reads, registers nothing and returns NULL so a caller that reads a result gets a defined one.
+void* _LSRegisterFilePropertyProvider(void)
+{
+	return NULL;
 }

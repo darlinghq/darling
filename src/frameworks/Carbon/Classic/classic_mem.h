@@ -141,6 +141,8 @@ void *classic_NewPtrSysClear(int32_t size);
 void classic_DisposeHandle(void *h);
 void classic_DisposePtr(void *p);
 void classic_SetHandleSize(void *h, int32_t size);
+void classic_ReallocateHandle(void *h, int32_t size);
+void classic_EmptyHandle(void *h);
 void classic_ReleaseResource(void *h);
 /* The handle's attribute flags of the 68k's Memory Manager (Inside Macintosh: Memory, Memory Manager, "Setting the Properties of Relocatable
    Blocks"): bit 7 locked, bit 6 purgeable, bit 5 resource. HPurge and HNoPurge keep the purgeable bit here whatever the addressing mode (the

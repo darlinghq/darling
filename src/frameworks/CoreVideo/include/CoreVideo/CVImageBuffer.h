@@ -83,6 +83,26 @@ CV_EXPORT CGSize CVImageBufferGetEncodedSize(CVImageBufferRef imageBuffer);
 CV_EXPORT CGRect CVImageBufferGetCleanRect(CVImageBufferRef imageBuffer);
 CV_EXPORT CGColorSpaceRef CVImageBufferGetColorSpace(CVImageBufferRef imageBuffer);
 
+extern const CFStringRef kCVImageBufferAlphaChannelIsOpaque;
+extern const CFStringRef kCVImageBufferAlphaChannelModeKey;
+extern const CFStringRef kCVImageBufferAlphaChannelMode_PremultipliedAlpha;
+extern const CFStringRef kCVImageBufferAlphaChannelMode_StraightAlpha;
+extern const CFStringRef kCVImageBufferChromaSubsamplingKey;
+extern const CFStringRef kCVImageBufferChromaSubsampling_420;
+extern const CFStringRef kCVImageBufferChromaSubsampling_422;
+extern const CFStringRef kCVImageBufferFieldCountKey;
+extern const CFStringRef kCVImageBufferFieldDetailKey;
+extern const CFStringRef kCVImageBufferFieldDetailSpatialFirstLineEarly;
+extern const CFStringRef kCVImageBufferFieldDetailSpatialFirstLineLate;
+extern const CFStringRef kCVImageBufferFieldDetailTemporalBottomFirst;
+extern const CFStringRef kCVImageBufferFieldDetailTemporalTopFirst;
+extern const CFStringRef kCVImageBufferICCProfileKey;
+extern const CFStringRef kCVImageBufferLogTransferFunctionKey;
+extern const CFStringRef kCVImageBufferPreferredCleanApertureKey;
+extern const CFStringRef kCVImageBufferRegionOfInterestKey;
+extern const CFStringRef kCVImageBufferYCbCrMatrix_DCI_P3;
+extern const CFStringRef kCVImageBufferYCbCrMatrix_P3_D65;
+
 __END_DECLS
 
 #endif // _COREVIDEO_CVIMAGEBUFFER_H_

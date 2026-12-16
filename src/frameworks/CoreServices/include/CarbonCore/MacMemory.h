@@ -15,6 +15,8 @@ void BlockZero(void* dst, size_t count);
 void BlockZeroUncached(void* dst, size_t count);
 
 Ptr NewPtr(long len);
+Ptr NewPtrSys(long len);
+Handle NewHandleSys(long size);
 Ptr NewPtrClear(long len);
 void DisposePtr(Ptr p);
 void DisposeHandle(Handle handle);
@@ -52,6 +54,8 @@ Size CompactMem(Size cbNeeded);
 void PurgeMem(Size cbNeeded);
 long FreeMem(void);
 Size MaxMem(Size* grow);
+Size CompactMemSys(Size cbNeeded);
+Size MaxMemSys(Size* grow);
 void MoveHHi(Handle h);
 void HSetRBit(Handle h);
 void HClrRBit(Handle h);

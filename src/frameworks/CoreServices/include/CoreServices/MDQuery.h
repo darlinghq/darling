@@ -3,6 +3,7 @@
 #include <CoreFoundation/CFBase.h>
 #include <CoreFoundation/CFString.h>
 #include <CoreFoundation/CFArray.h>
+#include <dispatch/dispatch.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -33,6 +34,10 @@ CFIndex MDQueryGetResultCount(MDQueryRef query);
 void MDQuerySetSearchScope(MDQueryRef query, CFArrayRef scopeDirectories, OptionBits scopeOptions);
 
 void MDQueryStop(MDQueryRef query);
+
+// Sets the dispatch queue on which MDQueryExecute delivers results. MDQuery is not implemented (MDQueryCreate returns
+// NULL), so no query exists to deliver results and the call has nothing to set.
+void MDQuerySetDispatchQueue(MDQueryRef query, dispatch_queue_t queue);
 
 
 

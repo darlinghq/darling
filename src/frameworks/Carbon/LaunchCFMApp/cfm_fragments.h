@@ -8,7 +8,8 @@
    Libraries", which is not implemented, so a name outside the library table is not found.
 
    Plain C on uint32 guest addresses, like the rest of the core. The calls take names as C strings that are not NULL.
-   A call holds the table's lock while the host loads a library, so a host's load must not call back in. */
+   A call holds the table's lock while the host loads a library, so a host's load must not call back in. A fragment's initialization
+   routine runs without the lock and may call back in, on its own thread. */
 #ifndef CFM_FRAGMENTS_H
 #define CFM_FRAGMENTS_H
 
@@ -57,6 +58,7 @@ struct cfm_connection {
 	uint32_t term;      /* the fragment's termination routine (a transition vector), 0 for none */
 	unsigned uses;      /* references to the fragment and not closed (kFindCFrag takes none) */
 	int private_copy;   /* made by kPrivateCFragCopy: not found by name afterwards */
+	int initializing;   /* its initialization routine is running, on init_thread of the table */
 	struct cfm_symbol_cache *symbols;
 	size_t symbol_count, symbol_capacity;
 };
@@ -74,10 +76,14 @@ struct cfm_fragments {
 	   and no released. released: the fragment's last use ended, or its initialization routine failed after loaded succeeded; it runs
 	   after the termination routine (which can still use what loaded set up) and before the fragment is freed, with the connection
 	   already out of the table. Fragments still open at cfm_fragments_destroy get no released. */
-	/* How many initialization and termination routines run, on any thread (term runs unlocked, so they can overlap): busy is above 0
-	   (cfm_fragments_busy). A front end that is entered by such a
-	   routine's own call must refuse it, since the table's lock is held across init and the call would never return. */
+	/* How many initialization and termination routines run, on any thread (they run unlocked, so they can overlap): busy is above 0
+	   (cfm_fragments_busy), for a front end that cannot serve such a routine's own call. */
 	atomic_int in_routine;
+	/* The one thread that is inside initialization routines, and how many deep (a routine can load a fragment with one of its own);
+	   under the lock. Until the depth is 0 again, every call of another thread waits on init_done. */
+	pthread_t init_thread;
+	unsigned init_depth;
+	pthread_cond_t init_done;
 	/* The sentence for why the last container was refused by preparing it (an import named, a section that does not fit), "" for none */
 	char last_error[200];
 	void *hook_ctx;
@@ -123,13 +129,16 @@ int16_t cfm_get_ind_symbol(struct cfm_fragments *f, const struct cfm_connection 
    GUESS L1) and a connection to it is made: name is the fragment's name, options as for cfm_get_shared_library (CFM_LOAD_FIND is an
    existing connection of that name only, and it takes no use; a CFM_LOAD_PRIVATE one is a fragment of its own that a later request by name does
    not find). *main_address is its main transition vector, 0 when it has none. Failures: CFM_FRAG_FORMAT for a
-   container libpef refuses, CFM_FRAG_LIB_CONN for the other failures of preparing it, an initialization routine's error code as it is. */
+   container libpef refuses, CFM_FRAG_LIB_CONN for the other failures of preparing it, an initialization routine's error code as it is.
+   The initialization routine may call this API: its fragment is in the table by then, so it finds its own connection by name (taking
+   a use with CFM_LOAD_REFERENCE), finds its exports and loads other fragments. A routine that fails takes its fragment out again
+   whatever uses it took. Every call of another thread waits until the routine has returned (GUESS G7 to G9). */
 int16_t cfm_get_mem_fragment(struct cfm_fragments *f, const uint8_t *memory, uint32_t length, const char *name, uint32_t options,
 	struct cfm_connection **connection, uint32_t *main_address);
 
 /* CloseConnection: one use of the connection ends; the last one calls the fragment's termination routine and removes the connection (the
    sections stay mapped: the host has no unmap). A connection to a library of the table is not changed. CFM_FRAG_CONNECTION for one that is
-   not in the table. */
+   not in the table, and for the one use of a fragment whose initialization routine is still running (the load's own). */
 int16_t cfm_close_connection(struct cfm_fragments *f, struct cfm_connection *connection);
 
 /* Releases every connection prepared from a container, oldest first, each with its termination routine and the released hook (RT 1-36: the

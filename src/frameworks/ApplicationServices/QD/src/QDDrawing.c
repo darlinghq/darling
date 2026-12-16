@@ -14,6 +14,7 @@
 #include <CoreGraphics/CGDirectDisplay.h>
 #include <CarbonCore/MacMemory.h>
 #include <stdint.h>
+#include <sys/mman.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -1545,10 +1546,21 @@ Boolean QDPortConvert(struct QDPort *p, const PixMap *format)
 {
 	Boolean wasMapped = p->screenMapped;
 
-	QDPortUnmapScreen(p);
-	int width = p->portRect.right - p->portRect.left, height = p->portRect.bottom - p->portRect.top;
+	// A port that has the display's memory laid out for it keeps that layout: its pixels are the display's rectangle, which a window larger
+	// than the display (that has no pixels of its own) could not be given at the size of its own rectangle
+	int width = wasMapped ? p->pixMap.bounds.right - p->pixMap.bounds.left : p->portRect.right - p->portRect.left;
+	int height = wasMapped ? p->pixMap.bounds.bottom - p->pixMap.bounds.top : p->portRect.bottom - p->portRect.top;
 	size_t rowBytes = QDPortRowBytes((size_t) width, format->pixelSize);
+	Boolean byMmap = false;
 	Ptr pixels = _RecordNewPtr(rowBytes * (size_t) height);
+	if (!pixels && wasMapped) {
+		void *region = mmap(NULL, rowBytes * (size_t) height, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+
+		if (region != MAP_FAILED) {
+			pixels = region;
+			byMmap = true;
+		}
+	}
 	if (!pixels)
 		return false;
 	struct QDPort target = *p;
@@ -1569,6 +1581,8 @@ Boolean QDPortConvert(struct QDPort *p, const PixMap *format)
 		}
 	QDPortFreePixels(p);
 	p->ownsPixels = true;
+	p->screenMapped = wasMapped;
+	p->screenMappedByMmap = byMmap;
 	p->pixels = pixels;
 	p->length = rowBytes * (size_t) height;
 	p->rowBytes = rowBytes;

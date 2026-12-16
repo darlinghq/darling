@@ -1,0 +1,73 @@
+# The 30 routines of the Appearance Manager 1.0.1 that a CFM-68K program imports from AppearanceLib, as Multiversal-schema
+# entries (name, args with name and type, return; Pascal, as every function entry), read by tools/classic-gen/gen.py as a
+# second --defs. `library:` is the one key Multiversal's entries lack: the shared library the import names.
+# The declarations are those of Darling's HIToolbox headers, which the ppc build checks the generated wrappers against.
+- typedef: {name: ThemeBrush, type: SInt16}
+- typedef: {name: ThemeTextColor, type: SInt16}
+- typedef: {name: ThemeDrawState, type: UInt32}
+- typedef: {name: ThemeMenuBarState, type: UInt16}
+- typedef: {name: ThemeMenuState, type: UInt16}
+- typedef: {name: ThemeMenuType, type: UInt16}
+- typedef: {name: ThemeMenuItemType, type: UInt16}
+- funptr: {name: MenuTitleDrawingUPP, args: [{type: const Rect *}, {type: SInt16}, {type: Boolean}, {type: SInt32}]}
+- funptr: {name: MenuItemDrawingUPP, args: [{type: const Rect *}, {type: SInt16}, {type: Boolean}, {type: SInt32}]}
+- library: AppearanceLib
+  function: {name: IsThemeInColor, return: Boolean, args: [{name: inDepth, type: SInt16}, {name: inIsColorDevice, type: Boolean}]}
+- library: AppearanceLib
+  function: {name: RegisterAppearanceClient, return: OSStatus}
+- library: AppearanceLib
+  function: {name: UnregisterAppearanceClient, return: OSStatus}
+- library: AppearanceLib
+  function: {name: SetThemeWindowBackground, return: OSStatus, args: [{name: window, type: WindowRef}, {name: brush, type: SInt16}, {name: update, type: Boolean}]}
+- library: AppearanceLib
+  function: {name: SetThemeBackground, return: OSStatus, args: [{name: inBrush, type: ThemeBrush}, {name: inDepth, type: SInt16}, {name: inIsColorDevice, type: Boolean}]}
+- library: AppearanceLib
+  function: {name: SetThemePen, return: OSStatus, args: [{name: inBrush, type: ThemeBrush}, {name: inDepth, type: SInt16}, {name: inIsColorDevice, type: Boolean}]}
+- library: AppearanceLib
+  function: {name: SetThemeTextColor, return: OSStatus, args: [{name: inColor, type: ThemeTextColor}, {name: inDepth, type: SInt16}, {name: inIsColorDevice, type: Boolean}]}
+- library: AppearanceLib
+  function: {name: GetThemeAccentColors, return: OSStatus, args: [{name: outColors, type: CTabHandle *}]}
+- library: AppearanceLib
+  function: {name: DrawThemePrimaryGroup, return: OSStatus, args: [{name: inRect, type: const Rect *}, {name: inState, type: ThemeDrawState}]}
+- library: AppearanceLib
+  function: {name: DrawThemeSecondaryGroup, return: OSStatus, args: [{name: inRect, type: const Rect *}, {name: inState, type: ThemeDrawState}]}
+- library: AppearanceLib
+  function: {name: DrawThemeSeparator, return: OSStatus, args: [{name: inRect, type: const Rect *}, {name: inState, type: ThemeDrawState}]}
+- library: AppearanceLib
+  function: {name: DrawThemeWindowHeader, return: OSStatus, args: [{name: inRect, type: const Rect *}, {name: inState, type: ThemeDrawState}]}
+- library: AppearanceLib
+  function: {name: DrawThemeWindowListViewHeader, return: OSStatus, args: [{name: inRect, type: const Rect *}, {name: inState, type: ThemeDrawState}]}
+- library: AppearanceLib
+  function: {name: DrawThemePlacard, return: OSStatus, args: [{name: inRect, type: const Rect *}, {name: inState, type: ThemeDrawState}]}
+- library: AppearanceLib
+  function: {name: DrawThemeModelessDialogFrame, return: OSStatus, args: [{name: inRect, type: const Rect *}, {name: inState, type: ThemeDrawState}]}
+- library: AppearanceLib
+  function: {name: DrawThemeEditTextFrame, return: OSStatus, args: [{name: inRect, type: const Rect *}, {name: inState, type: ThemeDrawState}]}
+- library: AppearanceLib
+  function: {name: DrawThemeListBoxFrame, return: OSStatus, args: [{name: inRect, type: const Rect *}, {name: inState, type: ThemeDrawState}]}
+- library: AppearanceLib
+  function: {name: DrawThemeGenericWell, return: OSStatus, args: [{name: inRect, type: const Rect *}, {name: inState, type: ThemeDrawState}, {name: inFillCenter, type: Boolean}]}
+- library: AppearanceLib
+  function: {name: DrawThemeFocusRect, return: OSStatus, args: [{name: inRect, type: const Rect *}, {name: inHasFocus, type: Boolean}]}
+- library: AppearanceLib
+  function: {name: DrawThemeFocusRegion, return: OSStatus, args: [{name: inRegion, type: RgnHandle}, {name: inHasFocus, type: Boolean}]}
+- library: AppearanceLib
+  function: {name: GetThemeMenuBarHeight, return: OSStatus, args: [{name: outHeight, type: SInt16 *}]}
+- library: AppearanceLib
+  function: {name: GetThemeMenuSeparatorHeight, return: OSStatus, args: [{name: outHeight, type: SInt16 *}]}
+- library: AppearanceLib
+  function: {name: GetThemeMenuItemExtra, return: OSStatus, args: [{name: inItemType, type: ThemeMenuItemType}, {name: outHeight, type: SInt16 *}, {name: outWidth, type: SInt16 *}]}
+- library: AppearanceLib
+  function: {name: GetThemeMenuTitleExtra, return: OSStatus, args: [{name: outWidth, type: SInt16 *}, {name: inIsSquished, type: Boolean}]}
+- library: AppearanceLib
+  function: {name: DrawThemeMenuBarBackground, return: OSStatus, args: [{name: inBounds, type: const Rect *}, {name: inState, type: ThemeMenuBarState}, {name: inAttributes, type: UInt32}]}
+- library: AppearanceLib
+  function: {name: DrawThemeMenuTitle, return: OSStatus, args: [{name: inMenuBarRect, type: const Rect *}, {name: inTitleRect, type: const Rect *}, {name: inState, type: ThemeMenuState}, {name: inAttributes, type: UInt32}, {name: inTitleProc, type: MenuTitleDrawingUPP}, {name: inTitleData, type: UInt32}]}
+- library: AppearanceLib
+  function: {name: DrawThemeMenuBackground, return: OSStatus, args: [{name: inMenuRect, type: const Rect *}, {name: inMenuType, type: ThemeMenuType}]}
+- library: AppearanceLib
+  function: {name: DrawThemeMenuItem, return: OSStatus, args: [{name: inMenuRect, type: const Rect *}, {name: inItemRect, type: const Rect *}, {name: inVirtualMenuTop, type: SInt16}, {name: inVirtualMenuBottom, type: SInt16}, {name: inState, type: ThemeMenuState}, {name: inItemType, type: ThemeMenuItemType}, {name: inDrawProc, type: MenuItemDrawingUPP}, {name: inUserData, type: UInt32}]}
+- library: AppearanceLib
+  function: {name: DrawThemeMenuSeparator, return: OSStatus, args: [{name: inItemRect, type: const Rect *}]}
+- library: AppearanceLib
+  function: {name: GetThemeMenuBackgroundRegion, return: OSStatus, args: [{name: inMenuRect, type: const Rect *}, {name: inMenuType, type: ThemeMenuType}, {name: outRegion, type: RgnHandle}]}

@@ -6,9 +6,9 @@ The C3 loader tests prepare the variant because the production resolver refuses 
 CallUniversalProc (a procedure-pointer parameter, until Mixed Mode is wired). The variant must stay the original minus
 exactly its imports, so this check compares the two built from the committed prebuilt/segloader.bin:
   - the same container header and the code and data sections, byte for byte (sections 0 and 1, both headers);
-  - the loader section has no library and no imported symbol, where the original has two libraries and four;
+  - the loader section has no library and no imported symbol, where the original has three libraries and ten;
   - the relocation blocks are the original's with the first two RelocSmByImport blocks replaced by one RelocIncrPosition over the
-    same eight bytes, and the skip to the last two and those two left out, and nothing else.
+    same eight bytes, and the skip to the last eight and those eight left out, and nothing else.
 
 usage: check_noimports.py     exit 0 when the variant is the original minus its imports
 """
@@ -60,18 +60,17 @@ def main():
     need("the code section", orig["code"] == var["code"])
     need("the data section (packed)", orig["data"] == var["data"])
     need("the entry vectors", orig["entries"] == var["entries"])
-    need("the original has two libraries and four symbols", (orig["libs"], orig["syms"]) == (2, 4))
+    need("the original has three libraries and ten symbols", (orig["libs"], orig["syms"]) == (3, 10))
     need("the variant has no library and no symbol", (var["libs"], var["syms"]) == (0, 0))
     want = []
     skip = (g.RELOC_INCR_POSITION | (8 - 1),)
     blocks = list(orig["blocks"])
     by_import = [b for b in blocks if b >> 9 == g.RELOC_SM_BY_IMPORT >> 9]
-    need("the original has exactly four RelocSmByImport blocks", len(by_import) == 4)
-    if len(by_import) == 4:
+    need("the original has exactly ten RelocSmByImport blocks", len(by_import) == 10)
+    if len(by_import) == 10:
         i, j = blocks.index(by_import[0]), blocks.index(by_import[2])
         need("the first two blocks are adjacent", blocks[i + 1] == by_import[1])
-        need("the last two follow a skip over eight bytes at the end", blocks[j - 1] == skip[0] and blocks[j + 1] == by_import[3]
-             and j + 2 == len(blocks))
+        need("the last eight follow a skip over eight bytes at the end", blocks[j - 1] == skip[0] and blocks[j:] == by_import[2:])
         want = blocks[:i] + list(skip) + blocks[i + 2:j - 1]
     need("the variant's relocations are the original's with the imports skipped", list(var["blocks"]) == want)
     for b in bad:
