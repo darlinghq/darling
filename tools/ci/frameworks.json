@@ -164,6 +164,7 @@
   "libiconv": {"dirs": ["src/external/libiconv"], "deps": []},
   "libkxld": {"dirs": ["src/external/xnu/libkern/kxld"], "deps": ["libcxxabi"]},
   "liblzma": {"dirs": ["src/external/liblzma"], "deps": []},
+  "liboah": {"dirs": ["src/liboah"], "deps": []},
   "libpcap": {"dirs": ["src/external/libpcap"], "deps": []},
   "libressl-2.2.9": {"dirs": ["src/external/libressl-2.2.9"], "deps": []},
   "libressl-2.5.5": {"dirs": ["src/external/libressl-2.5.5"], "deps": []},
