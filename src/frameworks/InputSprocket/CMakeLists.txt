@@ -28,7 +28,7 @@ if (DARLING_PPC)
 		INSTALL_NAME /System/Library/Frameworks/InputSprocket.framework/Versions/A/InputSprocket
 		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
 		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
-		LIBRARIES system
+		LIBRARIES system HIToolbox CoreGraphics
 		STATIC_LIBGCC)
 	darling_ppc_merge(InputSprocket InputSprocket)
 endif ()
