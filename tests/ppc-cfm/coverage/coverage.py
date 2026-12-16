@@ -444,6 +444,8 @@ GROUPS = {
     "OTClientLib": ["OSServices"], "OTClientUtilLib": ["OSServices"], "OTGlobalLib": ["OSServices"],
     "OTInetClientLib": ["OSServices"], "OTNativeClientLib": ["OSServices"], "OTStreamUnixLib": ["OSServices"],
     "OTUtilityLib": ["OSServices"], "OTXTILib": ["OSServices"],
+    # QuickDraw 3D, implemented by Quesa; its name has the Mac Roman trademark sign, which pefimports writes as a backslash and xAA
+    "QuickDraw\\xAA 3D": ["Quesa"], "Quesa": ["Quesa"],
 }
 for _name in ("CarbonLib", "InterfaceLib", "AppearanceLib", "ControlsLib", "WindowsLib", "DragLib", "ContextualMenu"):
     GROUPS[_name] = TOOLBOX

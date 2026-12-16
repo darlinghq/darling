@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* make_fixture <name> <out.pef>: writes one fixture of fixture.h (or toolbox-first, of fixture_first.h, mace, of fixture_mace.h, carbonlib, of fixture_carbonlib.h, bundle, of fixture_bundle.h, port, of fixture_port.h, window, of fixture_window.h, sysres, of fixture_sysres.h, cdef, of fixture_cdef.h, wdef, of fixture_wdef.h, alert, of fixture_alert.h, stdfile, of fixture_stdfile.h, screenmode, of fixture_screenmode.h, or mbar, of fixture_mbar.h) to a file. */
+/* make_fixture <name> <out.pef>: writes one fixture of fixture.h (or toolbox-first, of fixture_first.h, mace, of fixture_mace.h, carbonlib, of fixture_carbonlib.h, quesa, of fixture_quesa.h, bundle, of fixture_bundle.h, port, of fixture_port.h, window, of fixture_window.h, sysres, of fixture_sysres.h, cdef, of fixture_cdef.h, wdef, of fixture_wdef.h, alert, of fixture_alert.h, stdfile, of fixture_stdfile.h, screenmode, of fixture_screenmode.h, or mbar, of fixture_mbar.h) to a file. */
 #include <stdio.h>
 #include <string.h>
 
@@ -13,6 +13,7 @@
 #include "fixture_mace.h"
 #include "fixture_mbar.h"
 #include "fixture_carbonlib.h"
+#include "fixture_quesa.h"
 #include "fixture_port.h"
 #include "fixture_screenmode.h"
 #include "fixture_stdfile.h"
@@ -26,7 +27,7 @@ int main(int argc, char **argv)
 	FILE *f;
 
 	if (argc != 3) {
-		fprintf(stderr, "usage: make_fixture <hello|lifecycle|init-fails|missing-lib|missing-sym|weak-lib|setjmp|foreign-range|foreign-key|slots|toolbox-first|mace|carbonlib|bundle|port|window|sysres|cdef|wdef|fcb|alert|stdfile|screenmode|mbar> <out.pef>\n");
+		fprintf(stderr, "usage: make_fixture <hello|lifecycle|init-fails|missing-lib|missing-sym|weak-lib|setjmp|foreign-range|foreign-key|slots|toolbox-first|mace|carbonlib|quesa|bundle|port|window|sysres|cdef|wdef|fcb|alert|stdfile|screenmode|mbar> <out.pef>\n");
 		return 2;
 	}
 	if (strcmp(argv[1], "toolbox-first") == 0)
@@ -35,6 +36,8 @@ int main(int argc, char **argv)
 		len = fx_mace(b);
 	else if (strcmp(argv[1], "carbonlib") == 0)
 		len = fx_carbonlib(b);
+	else if (strcmp(argv[1], "quesa") == 0)
+		len = fx_quesa(b);
 	else if (strcmp(argv[1], "bundle") == 0)
 		len = fx_bundle(b);
 	else if (strcmp(argv[1], "window") == 0)

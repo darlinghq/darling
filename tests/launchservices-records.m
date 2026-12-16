@@ -53,8 +53,8 @@ int main(void)
 
         error = nil;
         LSApplicationRecord *none = [[app alloc] initWithURL:[NSURL fileURLWithPath:root] allowPlaceholder:NO error:&error];
-        report("a folder is no application: nil and kLSApplicationNotFoundErr",
-            none == nil && [error.domain isEqual:NSOSStatusErrorDomain] && error.code == -10814);
+        report("a folder is no application: nil and kLSNotAnApplicationErr",
+            none == nil && [error.domain isEqual:NSOSStatusErrorDomain] && error.code == -10811);
         error = nil;
         none = [[app alloc] initWithBundleIdentifier:@"org.darlinghq.test.no-such-application" allowPlaceholder:NO error:&error];
         report("an unknown identifier: nil and kLSApplicationNotFoundErr",
