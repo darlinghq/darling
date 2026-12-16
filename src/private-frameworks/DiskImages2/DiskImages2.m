@@ -37,17 +37,35 @@ static void reportError(NSError **error, int code)
 }
 @end
 
+// The file-mode setter uses signed 64-bit values. Native attachment makes a
+// writable image writable in mode 1 and read-only in mode 2.
+enum {
+	DIFileModeDefault = 1,
+	DIFileModeReadOnly = 2,
+};
+
 @interface DIAttachParams : NSObject {
 	darling_dmg_image *_image;
 	BOOL _autoMount;
+	BOOL _hasShadowURLs;
+	BOOL _onDiskCache;
+	uint64_t _readPassphraseFlags;
+	int64_t _fileMode;
 }
 @property(nonatomic) BOOL autoMount;
+@property(nonatomic) BOOL onDiskCache;
+@property(nonatomic) uint64_t readPassphraseFlags;
+@property(nonatomic) int64_t fileMode;
 - (instancetype)initWithURL:(NSURL *)url error:(NSError **)error;
+- (instancetype)initWithURL:(NSURL *)url shadowURLs:(NSArray<NSURL *> *)shadowURLs error:(NSError **)error;
 - (DIDeviceHandle *)newAttachWithError:(NSError **)error;
 @end
 
 @implementation DIAttachParams
 @synthesize autoMount = _autoMount;
+@synthesize onDiskCache = _onDiskCache;
+@synthesize readPassphraseFlags = _readPassphraseFlags;
+@synthesize fileMode = _fileMode;
 
 - (instancetype)initWithURL:(NSURL *)url error:(NSError **)error
 {
@@ -66,6 +84,30 @@ static void reportError(NSError **error, int code)
 		return nil;
 	}
 	_autoMount = YES;
+	// QUIRK: native local attach parameters start with flags 7. The local
+	// backend opens unencrypted images and retains flags for the caller.
+	_readPassphraseFlags = 7;
+	_fileMode = DIFileModeDefault;
+	return self;
+}
+
+- (instancetype)initWithURL:(NSURL *)url shadowURLs:(NSArray<NSURL *> *)shadowURLs error:(NSError **)error
+{
+	// QUIRK: the three-argument initializer accepts nil and empty shadow
+	// lists, but raises for a missing source URL on macOS 26.7.3.
+	if (!url)
+		[NSException raise:NSInvalidArgumentException format:@"A source disk image URL is required"];
+
+	for (NSURL *shadowURL in shadowURLs) {
+		if (![shadowURL isKindOfClass:[NSURL class]] || !shadowURL.isFileURL) {
+			reportError(error, EINVAL);
+			return nil;
+		}
+	}
+
+	self = [self initWithURL:url error:error];
+	if (self)
+		_hasShadowURLs = shadowURLs.count != 0;
 	return self;
 }
 
@@ -77,7 +119,10 @@ static void reportError(NSError **error, int code)
 
 - (DIDeviceHandle *)newAttachWithError:(NSError **)error
 {
-	if (!_image || !_autoMount) {
+	// The local disk image backend currently mounts the base image read-only.
+	// Shadows and a persistent cache require storage the local backend cannot provide.
+	if (!_image || !_autoMount || _hasShadowURLs || _onDiskCache ||
+			(_fileMode != DIFileModeDefault && _fileMode != DIFileModeReadOnly)) {
 		reportError(error, _image ? ENOTSUP : EINVAL);
 		return nil;
 	}
