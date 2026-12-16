@@ -28,6 +28,7 @@ add_framework(LaunchServices
 		LSApplicationProxy.m
 		LSApplicationRecord.m
 		LSBundleProxy.m
+		LSRecord.m
 		LSApplicationWorkspace.m
 		LSRunning.m
 		constants.c

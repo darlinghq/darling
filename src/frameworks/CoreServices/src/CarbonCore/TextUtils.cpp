@@ -568,3 +568,15 @@ short PLstrlen(ConstStr255Param str)
 {
 	return str[0];
 }
+
+// A pointer to the first byte of the string equal to ch1 (compared as an unsigned byte), NULL if there is none; the length
+// byte is not part of the text.
+StringPtr PLstrchr(ConstStr255Param str1, short ch1)
+{
+	for (size_t i = 1; i <= str1[0]; i++)
+	{
+		if (str1[i] == (unsigned char) ch1)
+			return (StringPtr) (str1 + i);
+	}
+	return nullptr;
+}

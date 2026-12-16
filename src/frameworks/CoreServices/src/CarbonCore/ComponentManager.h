@@ -89,7 +89,12 @@ public:
 		CFBundleRef loadedBundle = nullptr;
 
 		uint32_t instances;
+		long refcon = 0;
 	};
+
+	// The owner's value of a component (see GetComponentRefcon)
+	OSStatus refcon(Component c, long* value);
+	OSStatus setRefcon(Component c, long value);
 
 	OSStatus componentData(Component c, ComponentData* out);
 private:

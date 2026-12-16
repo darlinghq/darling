@@ -183,7 +183,6 @@ extern "C" void InvokeDeferredTaskUPP(long dtParam, DeferredTaskUPP userUPP)
 	(*userUPP)(dtParam);
 }
 
-#if !__LP64__
 // The queues are changed under one lock, so that elements can be added and taken out from any thread (the classic calls did it
 // with interrupts disabled)
 static std::mutex& queueLock()
@@ -192,7 +191,7 @@ static std::mutex& queueLock()
 	return lock;
 }
 
-void Enqueue(QElemPtr qElement, QHdrPtr qHeader)
+extern "C" void Enqueue(QElemPtr qElement, QHdrPtr qHeader)
 {
 	if (!qElement || !qHeader)
 		return;
@@ -206,7 +205,7 @@ void Enqueue(QElemPtr qElement, QHdrPtr qHeader)
 	qHeader->qTail = element;
 }
 
-OSErr Dequeue(QElemPtr qElement, QHdrPtr qHeader)
+extern "C" OSErr Dequeue(QElemPtr qElement, QHdrPtr qHeader)
 {
 	if (!qElement || !qHeader)
 		return qErr;
@@ -227,7 +226,6 @@ OSErr Dequeue(QElemPtr qElement, QHdrPtr qHeader)
 	}
 	return qErr;
 }
-#endif
 
 // The location is not known (latitude and longitude 0); the offset from GMT is the time zone's now
 void ReadLocation(MachineLocation* loc)
