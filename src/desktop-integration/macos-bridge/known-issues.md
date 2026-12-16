@@ -16,4 +16,6 @@
   JIT; no failing guest is committed.
 - G2 input: a full ring drops the newest event and counts it in `ring_dropped` (offset 520); the guest is not
   told which event was lost. The key repeat flag only comes from AppKit, scripted events never set it.
-- G2 input: no IME, clipboard, drag and drop or cursor shape; resize and DPI scaling of coordinates wait for G3.
+- G2 input: no IME, clipboard, drag and drop or cursor shape; resize and backing scale are covered offscreen by G2b
+  (not G3: G3 in FEASIBILITY is CFRunLoop + NSApplication), while live `--show` `NSWindow` resize and backing-property
+  notifications remain unexercised by headless suites.

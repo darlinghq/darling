@@ -9,6 +9,7 @@ spawns the guest after `--`. Nothing here opens a window unless `--show` is give
 - `run.sh`: G0. Protocol layout, offscreen render, hostile writers (also under ASan), mutation probes.
 - `g1.sh [arm64|x86_64|all]`: G1a, below.
 - `g2.sh [arm64|x86_64|all]`: G2, input events, at the end.
+- `g2b.sh [arm64|x86_64|all]`: G2b, frame resize and backing scale, below.
 
 ## G1a: the guest draws, the host compares exact pixels
 
@@ -52,3 +53,17 @@ push (`REJECT: ring tail invalid`, exit 3); the guest exits 7 on an impossible h
 (64 delivered, 36 dropped) and mutation probes, as arm64 and as x86_64 under FEX with byte-identical frames.
 Scroll units follow `hasPreciseScrollingDeltas` (pixels for trackpads, lines for wheels). Scripted pointer
 coordinates are clamped to the frame. Not covered: real window input, key repeat timing and focus changes. See `known-issues.md`.
+
+## G2b: frame resize and backing scale
+
+Additive fields in `dmfb.h` keep v1 G0/G1a/G2 compatibility (`0` scale defaults to `100` = 1x): bridge-written
+`req_width`, `req_height`, `req_scale` (bytes 48..59), `DMFB_EV_RESIZE = 11`, and guest-written `frame_scale`
+(byte 108, allowed range 50..400, i.e. 0.5x..4.0x). `dmhost_resize()` translates backing size and
+`backingScaleFactor` for live windows, and `bridge.m` accepts `--max-size WxH`, `--scale N`, `--snap-dir DIR`,
+and scripted `resize W H [SCALE]` / `snap TAG` directives.
+
+- `g2b_guest.c` and `check_g2b.py`: a reactive resize/scale guest and its independent golden rasteriser.
+- `g2b.sh`: runs `layout_test`, `input_test`, CLI/script validation negatives, a multi-size/scale scene
+  (`256x192@100` -> `320x240@200` -> `240x180@150` -> `160x120@100`), hostile `oversize` and `badscale` guests
+  (rc 3 with previous frame preserved), byte-identical arm64 and FEX x86_64 `.raw` snapshots, and mutation probes.
+  Not covered: live `--show` `NSWindow` drag-resize / `windowDidChangeBackingProperties:` delivery. See `known-issues.md`.

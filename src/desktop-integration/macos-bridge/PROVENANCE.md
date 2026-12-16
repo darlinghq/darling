@@ -40,3 +40,11 @@ Rules: Darling's `AGENTS.md` sections 4, 5 and 7 apply (clean-room). The platfor
   and a live run are comparable.
 - Scripted injection is lockstep: one event, then wait for the guest's next accepted frame. The golden
   `check_g2.py` is a separate rasteriser written from the script spec, never captured from a renderer.
+
+## G2b: resize and backing scale
+
+- The additive `dmfb` header fields (`req_width`, `req_height`, `req_scale`, `frame_scale`) and `DMFB_EV_RESIZE`
+  are original Darling code, GPL-3.0-only, with no third-party code or Apple internals.
+- `dmhost_resize()` and `WinDelegate` resize/backing notifications use only documented public AppKit (`NSView`,
+  `NSWindow`, `CALayer.contentsScale`, `CGContextScaleCTM`).
+- The golden `check_g2b.py` computes `.meta`, `.raw`, and `.png` expectations independently from its written spec.
