@@ -19,7 +19,9 @@
 #     surface that other windows keep clear of), not a window in the middle;
 #   - a menu opens where the program asked for it, below the menu bar, as a pop-up of the menu bar on Wayland;
 #   - the floating window is in front of the document window although it was shown before it, and is its
-#     child (Wayland) or has the above state (X11);
+#     child (Wayland with a plasma shell) or has the above state (X11); on a compositor with no way to place a
+#     toplevel (sway, KWin without the plasma shell) it is not a toplevel at all but attached to the document
+#     window at its exact offset, with a title strip drawn above it (checked in a screenshot on sway);
 #   - the document window has the frame of the window system;
 #   - each window is where it was asked to be, where the window system lets a client say so.
 import json
@@ -277,6 +279,20 @@ def run_guest(session_env, program, log):
                             stderr=subprocess.STDOUT)
 
 
+def ppm_pixels(socket):
+    """The screen of the sway behind `socket` as (width, height, bytes of RGB), from grim."""
+    out = subprocess.run(["grim", "-t", "ppm", "-"], env=dict(os.environ, WAYLAND_DISPLAY=socket),
+                         stdout=subprocess.PIPE, timeout=60).stdout
+    m = re.match(rb"P6\s+(\d+)\s+(\d+)\s+255\s", out)
+    return int(m.group(1)), int(m.group(2)), out[m.end():]
+
+
+def pixel(image, x, y):
+    width, height, data = image
+    o = (y * width + x) * 3
+    return tuple(data[o:o + 3])
+
+
 def parse_rect(text):
     left, top, right, bottom = [int(v) for v in text.split(",")]
     return left, top, right, bottom
@@ -319,7 +335,25 @@ def main():
         screenshot(mode, session, "windows")
         width = session.width if session else None
         d, p = by_caption(windows, "PlacementDoc"), by_caption(windows, "PlacementPalette")
-        check(d is not None and p is not None, "the document window and the floating window are shown")
+        attached = mode in ("sway", "kwin-plain")
+        check(d is not None and (p is None) == attached,
+              "the document window is shown, and the floating window is " +
+              ("attached to it, not a toplevel" if attached else "a window of its own"))
+        if attached and d is not None and mode == "sway":
+            # The floating window is a subsurface of the document window: exactly where it was asked to be
+            # relative to it, with the title strip the client draws above its top edge.
+            px = d["x"] + palette[0] - doc[0]
+            py = d["y"] + palette[1] - doc[1]
+            image = ppm_pixels(session.socket)
+            strip = pixel(image, px + 100, py - 11)
+            check(all(abs(c - 219) <= 6 for c in strip), "the title strip is above the floating window at its exact place",
+                  "pixel %s at %s,%s" % (strip, px + 100, py - 11))
+            close_box = pixel(image, px + 13, py - 11)
+            check(close_box[0] > 180 and close_box[1] < 110, "the close box is at the left of the title strip",
+                  "pixel %s" % (close_box,))
+            below = pixel(image, px + 100, py - 24)
+            check(not all(abs(c - 219) <= 6 for c in below), "the strip is no taller than its height",
+                  "pixel %s" % (below,))
 
         if wayland:
             bars = [w for w in windows if w["x"] == 0 and w["y"] == 0 and w["w"] == width and w["h"] == bar]
@@ -339,7 +373,7 @@ def main():
             check(len(bars) == 1, "the menu bar is a window along the top of the screen, the whole width wide",
                   "%d found" % len(bars))
 
-        if d and p:
+        if d and p and not attached:
             # The floating window is in front of the document window although it was shown first
             check(p["stack"] > d["stack"], "the floating window is in front of the document window",
                   "stack %s over %s" % (p["stack"], d["stack"]))
