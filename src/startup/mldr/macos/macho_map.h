@@ -32,8 +32,17 @@ void macho_die(const char *msg) __attribute__((noreturn));
 
 #define MACHO_MAX_SEGS 16
 #define MACHO_MAX_DEPS 8
+#define MACHO_MAX_PTR_SECTS 16
 #define MACHO_NAME_MAX 128
 #define SG_READ_ONLY 0x10u /* segment flag: read-only once binding is done */
+#define MACHO_S_NON_LAZY_PTRS 0x6u
+#define MACHO_S_LAZY_PTRS 0x7u
+#define MACHO_S_SYMBOL_STUBS 0x8u
+
+struct macho_ptr_sect {
+	uint32_t seg_idx, type, reserved1, reserved2;
+	uint64_t vmaddr, size; /* unslid vmaddr; add img->slide for loaded address */
+};
 
 struct macho_seg {
 	char name[16];
@@ -53,6 +62,12 @@ struct macho_image {
 	uint32_t rebase_off, rebase_size, bind_off, bind_size, weak_bind_size, lazy_bind_size;
 	uint32_t symoff, nsyms, stroff, strsize, iextdefsym, nextdefsym;
 	int chained_fixups;
+	uint32_t mh_flags;
+	int has_dyld_info, have_reloc_base;
+	uint64_t reloc_base;
+	uint32_t indirectsymoff, nindirectsyms, extreloff, nextrel, locreloff, nlocrel;
+	int nptr_sects;
+	struct macho_ptr_sect ptr_sects[MACHO_MAX_PTR_SECTS];
 };
 
 /* Maps the image at `path` (thin or host fat slice) and fills `img`. PIE executables and dylibs

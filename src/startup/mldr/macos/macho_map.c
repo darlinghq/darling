@@ -252,6 +252,7 @@ void macho_map_image_as(const struct macho_arch *arch, uint64_t host_base, const
 	for (size_t i = 0; i < sizeof(*img); i++) ((char *)img)[i] = 0;
 	img->host_base = host_base;
 	img->arch = arch;
+	img->mh_flags = mh.flags;
 	img->slide = pick_slide(arch, &mh, p, end);
 	uint64_t exec_lo[MAX_RANGES], exec_hi[MAX_RANGES];
 	int nexec = 0;
@@ -266,8 +267,23 @@ void macho_map_image_as(const struct macho_arch *arch, uint64_t host_base, const
 			if (img->nsegs == MACHO_MAX_SEGS) macho_die("too many segments in one image");
 			struct macho_seg *rec = &img->segs[img->nsegs++];
 			copy(rec->name, s.segname, sizeof(rec->name));
+			if (!wide && !img->have_reloc_base) { img->reloc_base = s.vmaddr; img->have_reloc_base = 1; }
 			rec->fileoff = s.fileoff; rec->filesize = s.filesize; rec->vmsize = s.vmsize;
 			rec->prot = s.initprot & 7; rec->flags = s.flags; rec->vmaddr = s.vmaddr + img->slide;
+			if (!wide && s.nsects) {
+				if ((uint64_t)s.nsects > (c.cmdsize - 56u) / 68u) macho_die("short segment section");
+				for (uint32_t j = 0; j < s.nsects; j++) {
+					const uint8_t *sp = p + 56u + (uint64_t)j * 68u;
+					uint32_t sa = f32(sp + 32), ss = f32(sp + 36), sf = f32(sp + 56) & 0xffu;
+					if (sf != MACHO_S_NON_LAZY_PTRS && sf != MACHO_S_LAZY_PTRS && sf != MACHO_S_SYMBOL_STUBS) continue;
+					if (sa < s.vmaddr || ss > s.vmsize || sa - s.vmaddr > s.vmsize - ss) macho_die("section outside segment");
+					if (img->nptr_sects == MACHO_MAX_PTR_SECTS) macho_die("too many indirect sections");
+					struct macho_ptr_sect *ps = &img->ptr_sects[img->nptr_sects++];
+					ps->seg_idx = (uint32_t)(img->nsegs - 1); ps->type = sf;
+					ps->vmaddr = sa; ps->size = ss;
+					ps->reserved1 = f32(sp + 60); ps->reserved2 = f32(sp + 64);
+				}
+			}
 			if (s.initprot == 0 && s.filesize == 0) { p += c.cmdsize; continue; } /* __PAGEZERO */
 			rec->mapped = 1;
 			if ((s.vmaddr | s.fileoff) & (PAGE - 1)) macho_die("unaligned segment");
@@ -308,6 +324,7 @@ void macho_map_image_as(const struct macho_arch *arch, uint64_t host_base, const
 			if (prot & PROT_EXEC) { exec_lo[nexec] = s.vmaddr; exec_hi[nexec] = vm_end; nexec++; }
 		} else if (c.cmd == LC_DYLD_INFO || c.cmd == LC_DYLD_INFO_ONLY) {
 			if (c.cmdsize < 48) macho_die("short LC_DYLD_INFO");
+			img->has_dyld_info = 1;
 			img->rebase_off = f32(p + 8); img->rebase_size = f32(p + 12);
 			img->bind_off = f32(p + 16); img->bind_size = f32(p + 20);
 			img->weak_bind_size = f32(p + 28); img->lazy_bind_size = f32(p + 36);
@@ -318,6 +335,9 @@ void macho_map_image_as(const struct macho_arch *arch, uint64_t host_base, const
 		} else if (c.cmd == LC_DYSYMTAB) {
 			if (c.cmdsize < 80) macho_die("short LC_DYSYMTAB");
 			img->iextdefsym = f32(p + 16); img->nextdefsym = f32(p + 20);
+			img->indirectsymoff = f32(p + 56); img->nindirectsyms = f32(p + 60);
+			img->extreloff = f32(p + 64); img->nextrel = f32(p + 68);
+			img->locreloff = f32(p + 72); img->nlocrel = f32(p + 76);
 		} else if (c.cmd == LC_ID_DYLIB) {
 			copy_name(img->id, p, c.cmdsize);
 		} else if (c.cmd == LC_LOAD_DYLIB || c.cmd == LC_LOAD_WEAK_DYLIB || c.cmd == LC_REEXPORT_DYLIB ||
