@@ -53,7 +53,9 @@ enum {
 	kCollectionLockMask = 1UL << kCollectionLockBit
 };
 
-typedef struct OpaqueCollection* Collection;
+// Imported into Swift as CollectionRef: a clang type named Collection would hide the standard library's Collection protocol
+// in every Swift module that imports CoreServices headers (the Foundation overlay among them).
+typedef struct OpaqueCollection* Collection __attribute__((swift_name("CollectionRef")));
 typedef FourCharCode CollectionTag;
 
 Collection NewCollection(void);
@@ -85,7 +87,8 @@ OSErr GetTaggedCollectionItem(Collection c, CollectionTag tag, SInt32 whichItem,
 OSErr GetTaggedCollectionItemInfo(Collection c, CollectionTag tag, SInt32 whichItem, SInt32* id, SInt32* itemIndex, SInt32* itemSize, SInt32* attributes);
 void PurgeCollection(Collection c, SInt32 whichAttributes, SInt32 matchingAttributes);
 void PurgeCollectionTag(Collection c, CollectionTag tag);
-void EmptyCollection(Collection c);
+// swift_private: a Swift function called EmptyCollection would hide the standard library's EmptyCollection type
+void EmptyCollection(Collection c) __attribute__((swift_private));
 
 #ifdef __cplusplus
 }

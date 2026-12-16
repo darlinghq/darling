@@ -27,9 +27,6 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 
 @implementation LSRecord
-{
-    NSURL *_URL;
-}
 
 + (BOOL)supportsSecureCoding
 {

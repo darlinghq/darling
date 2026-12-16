@@ -28,6 +28,11 @@ NS_ASSUME_NONNULL_BEGIN
 // the bundle's Info.plist.
 
 @interface LSRecord : NSObject <NSSecureCoding, NSCopying>
+{
+@private
+	// declared here: the 32-bit Objective-C runtime has no instance variables in an @implementation block
+	NSURL *_URL;
+}
 @property (nonatomic, readonly, copy) NSURL *URL;
 - (instancetype)init NS_UNAVAILABLE;
 @end
