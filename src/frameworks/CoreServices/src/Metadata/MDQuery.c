@@ -2,6 +2,7 @@
 #include <CoreFoundation/CFRuntime.h>
 #include <CoreFoundation/CFNotificationCenter.h>
 #include <dlfcn.h>
+#include <pthread.h>
 
 // Darling has no Spotlight index, so every query behaves like one against an empty index: it
 // starts, delivers no results and posts kMDQueryDidFinishNotification (on the dispatch queue if
@@ -48,7 +49,9 @@ static void __MDQueryDeinit(CFTypeRef cf) {
 	if (q->sortingAttrs) CFRelease(q->sortingAttrs);
 	if (q->scope) CFRelease(q->scope);
 	if (q->sortFlags) CFRelease(q->sortFlags);
+#if __BLOCKS__
 	if (q->queue) dispatch_release(q->queue);
+#endif
 }
 
 static CFStringRef __MDQueryCopyDescription(CFTypeRef cf) {
@@ -68,12 +71,16 @@ static const CFRuntimeClass __MDQueryClass = {
 	__MDQueryCopyDescription,   // debug description
 };
 
+static CFTypeID typeID;
+
+// A function rather than a block: the ppc slice is built by a compiler without blocks.
+static void __MDQueryRegisterClass(void) {
+	typeID = _CFRuntimeRegisterClass(&__MDQueryClass);
+}
+
 CFTypeID MDQueryGetTypeID(void) {
-	static CFTypeID typeID;
-	static dispatch_once_t initOnce;
-	dispatch_once(&initOnce, ^{
-		typeID = _CFRuntimeRegisterClass(&__MDQueryClass);
-	});
+	static pthread_once_t initOnce = PTHREAD_ONCE_INIT;
+	pthread_once(&initOnce, __MDQueryRegisterClass);
 	return typeID;
 }
 
@@ -129,10 +136,15 @@ void MDQuerySetCreateValueFunction(MDQueryRef query, MDQueryCreateValueFunction 
 }
 
 void MDQuerySetDispatchQueue(MDQueryRef query, dispatch_queue_t queue) {
+#if __BLOCKS__
+	// The ppc slice has no libdispatch: there the queue is only remembered, never retained, and delivery is synchronous.
 	if (queue) dispatch_retain(queue);
 	dispatch_queue_t old = query->queue;
 	query->queue = queue;
 	if (old) dispatch_release(old);
+#else
+	query->queue = queue;
+#endif
 }
 
 void MDQuerySetSearchScope(MDQueryRef query, CFArrayRef scopeDirectories, OptionBits scopeOptions) {
@@ -188,6 +200,11 @@ Boolean MDQueryExecute(MDQueryRef query, CFOptionFlags optionFlags) {
 		__MDQueryFinishGathering(query);
 		return true;
 	}
+#if !__BLOCKS__
+	// No blocks (the ppc slice): there is no asynchronous delivery to schedule, so the query finishes before the call returns.
+	__MDQueryFinishGathering(query);
+	return true;
+#else
 	CFRetain(query);
 	void (^deliver)(void) = ^{
 		__MDQueryFinishGathering(query);
@@ -201,6 +218,7 @@ Boolean MDQueryExecute(MDQueryRef query, CFOptionFlags optionFlags) {
 		CFRunLoopWakeUp(rl);
 	}
 	return true;
+#endif
 }
 
 void MDQueryStop(MDQueryRef query) {
@@ -268,5 +286,7 @@ uint32_t MDQueryGetSortOptionFlagsForAttribute(MDQueryRef query, CFStringRef fie
 void MDQuerySetSortComparator(MDQueryRef query, MDQuerySortComparatorFunction comparator, void *context) {
 }
 
+#if __BLOCKS__
 void MDQuerySetSortComparatorBlock(MDQueryRef query, CFComparisonResult (^comparator)(const CFTypeRef attrs1[], const CFTypeRef attrs2[])) {
 }
+#endif

@@ -79,7 +79,9 @@ Boolean MDQuerySetSortOrder(MDQueryRef query, CFArrayRef sortingAttrs);
 Boolean MDQuerySetSortOptionFlagsForAttribute(MDQueryRef query, CFStringRef fieldName, uint32_t flags);
 uint32_t MDQueryGetSortOptionFlagsForAttribute(MDQueryRef query, CFStringRef fieldName);
 void MDQuerySetSortComparator(MDQueryRef query, MDQuerySortComparatorFunction comparator, void *context);
+#if __BLOCKS__
 void MDQuerySetSortComparatorBlock(MDQueryRef query, CFComparisonResult (^comparator)(const CFTypeRef attrs1[], const CFTypeRef attrs2[]));
+#endif
 
 #ifdef __cplusplus
 }

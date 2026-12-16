@@ -284,6 +284,7 @@ Boolean MDItemSetAttribute(MDItemRef item, CFStringRef name, CFTypeRef value) {
 
 // No item has a cache file: per MDItem.h the handler gets one XPC null per item. xpc_null_create
 // is looked up at runtime and is a singleton, so the array needs no retain callbacks.
+#if __BLOCKS__  // the ppc slice is built by a compiler without blocks
 void MDItemGetCacheFileDescriptors(CFArrayRef items, void (^completionHandler)(CFArrayRef array)) {
 	if (!completionHandler) {
 		return;
@@ -302,6 +303,7 @@ void MDItemGetCacheFileDescriptors(CFArrayRef items, void (^completionHandler)(C
 		CFRelease(result);
 	});
 }
+#endif
 
 // Private SPI used by Mail. Signatures are inferred from callers; Darling has no Spotlight store,
 // so nothing is recorded and the functions report that nothing was done.

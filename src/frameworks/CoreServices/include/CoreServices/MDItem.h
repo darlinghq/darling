@@ -240,7 +240,9 @@ CFArrayRef MDItemCopyAttributeNames(MDItemRef item);
 
 Boolean MDItemSetAttribute(MDItemRef item, CFStringRef name, CFTypeRef value);
 
+#if __BLOCKS__
 void MDItemGetCacheFileDescriptors(CFArrayRef items, void (^completionHandler)(CFArrayRef array));
+#endif
 
 // Private SPI (signatures inferred from callers)
 void _MDRegisterMailClient(void);
