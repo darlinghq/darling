@@ -38,6 +38,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
     return self;
 }
 
+@synthesize path = _path;
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
 }

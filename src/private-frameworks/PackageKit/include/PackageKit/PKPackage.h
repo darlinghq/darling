@@ -17,7 +17,11 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-@interface PKPackage : NSObject
+@interface PKPackage : NSObject {
+	@private
+	// declared here: the 32-bit Objective-C runtime synthesizes no instance variable
+	NSString *_path;
+}
 
 // Returns nil when path is nil or names nothing on disk.
 + (instancetype)packageWithPath:(NSString *)path;
