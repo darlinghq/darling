@@ -45,7 +45,9 @@ struct mldr_arm_thread_state64 {
 #endif
 #endif
 
-#if defined(GEN_64BIT) || (!defined(__x86_64__) && !defined(__aarch64__))
+// mldr.c includes this file once per word size, so the helper is defined once per translation unit.
+#ifndef MLDR_LEGACY_PLATFORM_DEFINED
+#define MLDR_LEGACY_PLATFORM_DEFINED
 static uint32_t mldr_legacy_platform(uint32_t command, cpu_type_t cpu)
 {
 	const bool intel = cpu == CPU_TYPE_X86 || cpu == CPU_TYPE_X86_64;
