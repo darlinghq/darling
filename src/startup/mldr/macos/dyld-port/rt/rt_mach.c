@@ -3,10 +3,17 @@
 #include "rt.h"
 
 typedef unsigned int port_t;
-enum { KR_OK = 0, KR_FAIL = 5, KR_NOT_SUPPORTED = 46 };
+enum { KR_OK = 0, KR_INVALID_ARGUMENT = 4, KR_FAIL = 5, KR_NOT_SUPPORTED = 46 };
 enum { T_VM_ALLOCATE = 10, T_VM_DEALLOCATE = 12, T_VM_PROTECT = 14, T_PORT_ALLOCATE = 16, T_PORT_DEALLOCATE = 18,
-	T_PORT_INSERT_RIGHT = 21, T_PORT_CONSTRUCT = 24, T_PORT_DESTRUCT = 25, T_THREAD_SELF = 27, T_TASK_SELF = 28,
-	T_THREAD_SWITCH = 61, T_TIMEBASE = 89 };
+	T_PORT_MOD_REFS = 19, T_PORT_INSERT_RIGHT = 21, T_PORT_CONSTRUCT = 24, T_PORT_DESTRUCT = 25, T_REPLY_PORT = 26,
+	T_THREAD_SELF = 27, T_TASK_SELF = 28, T_MACH_MSG2 = 47, T_THREAD_SWITCH = 61, T_TIMEBASE = 89 };
+enum { M_OPT_SEND = 0x1, M_OPT_RCV = 0x2, M_OPT_RCV_TIMEOUT = 0x100 };
+enum { M_DISP_COPY_SEND = 19, M_DISP_MAKE_ONCE = 21, M_RIGHT_RECEIVE = 1 };
+enum { M_BITS_COMPLEX = 0x80000000u, M_MIG_KOBJECT = 3230, M_KOBJECT_NONE = 0xffffffffu };
+#define M_CLASS_QUEUE 0x400000000ULL
+#define M_CLASS_KOBJECT 0x200000000ULL
+typedef struct { unsigned bits, size, remote, local, voucher; int id; } rt_mh_t;
+typedef struct { rt_mh_t h; unsigned body[24]; } rt_mig_t;
 
 port_t mach_task_self_;
 unsigned long vm_page_size = 16384, vm_kernel_page_mask = 16383;
@@ -38,16 +45,54 @@ unsigned long long mach_absolute_time(void)
 	return v;
 }
 
-/* No message can be sent yet: a send through trap -31 is killed by a guard on macOS 26.1 (tests/mldr/macos/probes/mach/mach_raw.h),
- * and mach_msg_overwrite has a 9th argument on the stack that rt_trap cannot pass. Both fail until a caller needs them. */
+/* Trap -47 (mach_msg2_trap): header fields ride in x2..x5 and must match *m; option selects queue vs kobject class. */
+static int msg2_trap(void *m, unsigned long long opt, unsigned ssz, unsigned rsz, port_t rn, unsigned to)
+{
+	rt_mh_t z = { 0, 0, 0, 0, 0, 0 }, *h = (opt & M_OPT_SEND) ? (rt_mh_t *)m : &z;
+	unsigned ndesc = (h->bits & M_BITS_COMPLEX) ? ((const unsigned *)m)[6] : 0;
+	return (int)rt_trap(T_MACH_MSG2, (long)m, (long)opt,
+		(long)((unsigned long long)h->bits | ((unsigned long long)ssz << 32)),
+		(long)((unsigned long long)h->remote | ((unsigned long long)h->local << 32)),
+		(long)((unsigned long long)h->voucher | ((unsigned long long)(unsigned)h->id << 32)),
+		(long)(ndesc | ((unsigned long long)rn << 32)), (long)rsz, (long)to);
+}
+
+static unsigned long long dest_class(port_t dest)
+{
+	port_t self = mach_task_self_ ? mach_task_self_ : task_self_trap();
+	port_t rp = (port_t)rt_trap(T_REPLY_PORT, 0, 0, 0, 0, 0, 0, 0, 0);
+	rt_mig_t q;
+	for (unsigned i = 0; i < sizeof q / 4; i++) ((unsigned *)&q)[i] = 0;
+	q.h.bits = M_DISP_COPY_SEND | (M_DISP_MAKE_ONCE << 8);
+	q.h.size = (unsigned)(sizeof(rt_mh_t) + 12);
+	q.h.remote = self;
+	q.h.local = rp;
+	q.h.id = M_MIG_KOBJECT;
+	q.body[1] = 1;
+	q.body[2] = dest;
+	int kr = msg2_trap(&q, M_OPT_SEND | M_OPT_RCV | M_OPT_RCV_TIMEOUT | M_CLASS_KOBJECT,
+		q.h.size, (unsigned)sizeof q, rp, 2000);
+	rt_trap(T_PORT_MOD_REFS, self, rp, 1, -1, 0, 0, 0, 0);
+	if (kr || q.h.size < 40 || q.body[2]) return M_CLASS_QUEUE;
+	return q.body[3] == M_KOBJECT_NONE ? M_CLASS_QUEUE : M_CLASS_KOBJECT;
+}
+
 int mach_msg(void *m, int opt, unsigned ssz, unsigned rsz, port_t rn, unsigned to, port_t notify)
 {
-	(void)m; (void)opt; (void)ssz; (void)rsz; (void)rn; (void)to; (void)notify;
-	return KR_NOT_SUPPORTED;
+	unsigned long long cls = M_CLASS_QUEUE;
+	(void)notify;
+	if (opt & M_OPT_SEND) {
+		if (!m || ssz < sizeof(rt_mh_t)) return KR_INVALID_ARGUMENT;
+		cls = dest_class(((const rt_mh_t *)m)->remote);
+		if (cls == M_CLASS_KOBJECT && !(opt & M_OPT_RCV) && (!rsz || !((const rt_mh_t *)m)->local))
+			return KR_INVALID_ARGUMENT;
+	}
+	return msg2_trap(m, (unsigned long long)(unsigned)opt | cls, ssz, rsz, rn, to);
 }
+
 int mach_msg_overwrite(void *m, int opt, unsigned ssz, unsigned rsz, port_t rn, unsigned to, port_t notify, void *rm, unsigned rl)
 {
-	(void)m; (void)opt; (void)ssz; (void)rsz; (void)rn; (void)to; (void)notify; (void)rm; (void)rl;
+	if (!rm || rm == m) return mach_msg(m, opt, ssz, rsz ? rsz : rl, rn, to, notify);
 	return KR_NOT_SUPPORTED;
 }
 void mach_msg_destroy(void *m) { (void)m; }
