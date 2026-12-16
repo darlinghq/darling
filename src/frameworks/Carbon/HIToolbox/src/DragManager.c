@@ -24,6 +24,7 @@
 
 #include <HIToolbox/Drag.h>
 #include <HIToolbox/CarbonEvents.h>
+#include <CarbonCore/MacRecordHeap.h>
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -321,7 +322,8 @@ OSErr NewDrag(DragRef* theDrag)
 	if (!theDrag)
 		return paramErr;
 
-	struct OpaqueDragRef* drag = calloc(1, sizeof(*drag));
+	// the reference is what a program holds and passes back: it is made in the heap of the records (MacRecordHeap.h)
+	struct OpaqueDragRef* drag = _RecordNewPtr(sizeof(*drag));
 
 	if (!drag)
 		return memFullErr;
@@ -374,7 +376,7 @@ OSErr DisposeDrag(DragRef theDrag)
 		CGImageRelease(theDrag->cgImage);
 	if (theDrag->hiliteRgn)
 		DisposeRgn(theDrag->hiliteRgn);
-	free(theDrag);
+	_RecordDisposePtr(theDrag);
 	return noErr;
 }
 

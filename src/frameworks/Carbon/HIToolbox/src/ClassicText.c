@@ -23,7 +23,9 @@
 // resource chain has for family 0 (QDBitmapFont.c; a classic application has the System resources, ClassicSystem.rsrc), and the
 // Menu Manager puts its pixels into its own Quartz bitmap. The characters are those of Mac OS Roman, and the Unicode characters
 // the Menu Manager uses for its marks map to the control codes of the system font (Events.h: kCommandCharCode, kCheckCharCode,
-// kDiamondCharCode). A string with another character is left to the caller (false).
+// kDiamondCharCode), and the control character $14 of the title of the Apple menu (kAppleLogoCharCode) is the system font's own
+// character of that code (the Apple logo's place, which the system font fills with Darling's logo). A string with another
+// character is left to the caller (false).
 
 #include <HIToolbox/Events.h>
 #include <HIToolbox/MacWindows.h>
@@ -54,6 +56,7 @@ static bool systemFontText(CFStringRef text, Str255 out)
 			case 0x2318: byte = kCommandCharCode; break;	// PLACE OF INTEREST SIGN, the Command key
 			case 0x2713: byte = kCheckCharCode; break;		// CHECK MARK
 			case 0x25C6: byte = kDiamondCharCode; break;	// BLACK DIAMOND
+			case 0x14: byte = kAppleLogoCharCode; break;	// the control character of the Apple menu's title
 			default:
 				if (c < 0x20 || CFStringGetBytes(text, CFRangeMake(i, 1), kCFStringEncodingMacRoman, 0, false, &byte, 1, &used) != 1 ||
 					used != 1)

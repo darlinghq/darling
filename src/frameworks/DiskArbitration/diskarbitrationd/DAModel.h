@@ -40,7 +40,8 @@ typedef struct DAMedia
 	bool seen;                    // found by the current rescan
 	char mountPoint[MAXPATHLEN];
 	char source[MAXPATHLEN];      // f_mntfromname
-	uid_t owner;                  // f_owner of the volume
+	uid_t owner;                  // f_owner of the volume or attachment's creator
+	int imageFD;                  // owned descriptor for an explicitly attached image, or -1
 	CFMutableDictionaryRef whole; // the descriptions, as DAProtocol.h sends them
 	CFMutableDictionaryRef leaf;
 	struct DAMedia* next;
@@ -73,6 +74,11 @@ DAMedia* DAModelFindName(const char* name, bool* whole);
 
 // The media whose volume is mounted exactly on path (no trailing slash, except for "/"), or NULL.
 DAMedia* DAModelFindMountPoint(const char* path);
+
+// Registers the already-open file. The model duplicates it on success; callers keep ownership of fd.
+int DAModelAttachImage(int fd, uid_t owner, const char* kind, const char* scheme, const char* volumeName,
+	uint64_t volumeSize,
+	uint32_t blockSize, const DAModelEvents* events, DAMedia** result);
 
 // The first media; walk on with ->next.
 DAMedia* DAModelFirst(void);

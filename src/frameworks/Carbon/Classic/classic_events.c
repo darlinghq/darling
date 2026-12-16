@@ -100,11 +100,17 @@ static void poll(void)
 }
 
 /* Darling's TickCount equals the engine's unoffset 60 Hz clock; adding M68K_LM_TICKS_OFFSET agrees with 68k writes to Ticks. */
+uint32_t classic_events_ticks_offset(void)
+{
+	need_init();
+	return classic_get32(ev.block + M68K_LM_TICKS_OFFSET);
+}
+
 uint32_t ClassicTickCount(void)
 {
 	need_init();
 	poll();
-	return TickCount() + classic_get32(ev.block + M68K_LM_TICKS_OFFSET);
+	return TickCount() + classic_events_ticks_offset();
 }
 
 uint8_t ClassicButton(void)

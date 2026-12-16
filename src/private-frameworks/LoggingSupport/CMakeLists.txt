@@ -62,6 +62,7 @@ add_framework(LoggingSupport
         src/OSLogEventLiveStream.m
         src/OSLogTermDumper.m
         src/OSLogEventStreamBase.m
+        src/OSLogDeserializedEventStream.m
         src/_OSLogCatalogFilter.m
         src/_OSLogDirectoryReference.m
         src/_OSLogCollectionReference.m

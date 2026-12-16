@@ -3,6 +3,7 @@
 #include <LaunchServices/LaunchServices.h>
 #include <CoreFoundation/CFDictionary.h>
 #include <CoreFoundation/CFString.h>
+#include <mach/message.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -91,6 +92,8 @@ extern const CFStringRef _kLSExecutableFormatCFMKey;
 // Normally to be called from -[NSApplication init]
 CFDictionaryRef _LSApplicationCheckIn(LSSessionID sessionID, CFDictionaryRef applicationInfo);
 
+OSStatus _LSRegisterURLWithOptions(CFURLRef url, CFOptionFlags options);
+
 CFTypeRef _LSGetCurrentApplicationASN(void);
 // Only the application type (_kLSApplicationTypeKey) of the calling process
 // can be changed; other processes and keys return unimpErr. There is no
@@ -116,6 +119,7 @@ CFTypeRef _LSCopyApplicationInformationItem(LSSessionID sessionID, CFTypeRef asn
 CFDictionaryRef _LSCopyApplicationInformation(LSSessionID sessionID, CFTypeRef asn, int);
 
 LSASNRef _LSASNCreateWithPid(CFAllocatorRef allocator, pid_t pid);
+LSASNRef _LSCopyLSASNForAuditToken(LSSessionID sessionID, audit_token_t token);
 
 OSStatus _LSLaunchApplication(CFURLRef appPath);
 
@@ -132,6 +136,8 @@ OSStatus _LSOpenFileOnHost(CFURLRef fileURL, Boolean reveal);
 Boolean _LSASNExtractHighAndLowParts(LSASNRef asn, UInt32* outHigh, UInt32* outLow);
 // ASNs of all live processes, ordered by PID.
 CFArrayRef _LSCopyApplicationArray(LSSessionID sessionID);
+// ASNs of running applications matching every requested information item.
+CFArrayRef _LSCopyMatchingApplicationsWithItems(LSSessionID sessionID, CFIndex count, CFTypeRef *keys, CFTypeRef *values);
 OSStatus _LSSetWeakBindingURLForType(LSSessionID sessionID, int unknown, CFStringRef contentType, LSRolesMask roles, CFURLRef appURL);
 
 // The URL of the icon file that shows documents of a content type, or NULL when no application declares one

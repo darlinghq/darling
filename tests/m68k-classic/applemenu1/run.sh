@@ -6,7 +6,7 @@
 # (so the classic screen) is launched by the classic launcher in the guest of an installed Darling that has ppc in DARLING_EMU_GUESTS.
 # It makes its Apple menu (ID 1: "About applemenu1...", a separator, then AddResMenu with 'DRVR') and a File menu (ID 2 or 128: Quit), paints
 # a window as large as the screen black, and waits for a mouse-down in the menu bar. This script presses the mouse on the Apple menu's
-# title and takes a picture of the screen's window on the host's display while the menu is down, moves along the bar to the title File
+# title (after one of the bar with no menu down) and takes a picture of the screen's window on the host's display while the menu is down, moves along the bar to the title File
 # and takes another, and lets go outside the menus; check_result.py checks the items the program reads back and that each menu that is
 # down has only the program's items. On X11
 # with xdotool and import, on Wayland (sway) with a virtual pointer and grim. The screen is 512x342 at scale 2.
@@ -31,7 +31,7 @@ LAUNCH=/System/Library/Frameworks/Carbon.framework/Versions/A/Support/LaunchCFMA
 mkdir -p "$WORK"
 SCALE=2
 FILE_ID=$FILE_ID "$HERE/build.sh" "$WORK" > /dev/null
-rm -f "$WORK"/APPLE.m1 "$WORK"/APPLE.m2 "$WORK"/held.ppm "$WORK"/held-file.ppm
+rm -f "$WORK"/APPLE.m1 "$WORK"/APPLE.m2 "$WORK"/bar.ppm "$WORK"/held.ppm "$WORK"/held-file.ppm
 cd "$WORK"
 # (the first command after the container stopped can fail while it starts)
 darling shell true > /dev/null 2>&1 || sleep 3
@@ -79,7 +79,8 @@ walk(json.load(sys.stdin))')
 	fi
 	if [ -n "$origin" ]; then
 		read OX OY <<< "$origin"
-		# the Apple menu's title is the first of the bar
+		# the menu bar with no menu down: the Apple menu's title is the first of the bar
+		picture bar.ppm
 		move 10 18; sleep 0.3; press; sleep 0.3
 		for s in 1 2 3 4 5; do move 10 $((18 + s)); sleep 0.15; done
 		sleep 2; picture held.ppm
