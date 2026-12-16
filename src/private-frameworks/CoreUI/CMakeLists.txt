@@ -176,5 +176,6 @@ add_framework(CoreUI
     DEPENDENCIES
         system
         objc
+        CoreFoundation
         Foundation
 )

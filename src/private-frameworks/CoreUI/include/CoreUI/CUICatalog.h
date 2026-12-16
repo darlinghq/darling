@@ -19,6 +19,14 @@
 
 #include <Foundation/Foundation.h>
 
-@interface CUICatalog : NSObject
+@interface CUICatalog : NSObject {
+    NSURL *_catalogURL;
+}
+
+- (instancetype)initWithURL:(NSURL *)url error:(NSError **)error;
+- (instancetype)initWithName:(NSString *)name fromBundle:(NSBundle *)bundle error:(NSError **)error;
++ (instancetype)defaultUICatalogForBundle:(NSBundle *)bundle;
++ (instancetype)systemUICatalog;
+- (NSArray *)appearanceNames;
 
 @end

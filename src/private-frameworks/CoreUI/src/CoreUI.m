@@ -19,8 +19,54 @@
 
 
 #include <CoreUI/CoreUI.h>
+#include <CoreFoundation/CoreFoundation.h>
+#include <CoreFoundation/CFRuntime.h>
+#include <dispatch/dispatch.h>
+#include <pthread.h>
+#include <stdbool.h>
 #include <stdlib.h>
 #include <stdio.h>
+
+struct __CUIRenderer {
+    CFRuntimeBase _base;
+    pthread_mutex_t lock;
+    bool lockInitialized;
+    CFMutableDictionaryRef properties;
+};
+
+static void cuiRendererFinalize(CFTypeRef cf)
+{
+    struct __CUIRenderer *r = (struct __CUIRenderer *)cf;
+    if (r->properties != NULL) {
+        CFRelease(r->properties);
+        r->properties = NULL;
+    }
+    if (r->lockInitialized) {
+        pthread_mutex_destroy(&r->lock);
+        r->lockInitialized = false;
+    }
+}
+
+static const CFRuntimeClass cuiRendererClass = {
+    .version = 0,
+    .className = "CUIRenderer",
+    .finalize = cuiRendererFinalize,
+};
+
+static CFTypeID cuiRendererGetTypeID(void)
+{
+    static CFTypeID typeID = 0;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        typeID = _CFRuntimeRegisterClass(&cuiRendererClass);
+    });
+    return typeID;
+}
+
+static void cui_set_prop_applier(const void *key, const void *value, void *context)
+{
+    CFDictionarySetValue((CFMutableDictionaryRef)context, key, value);
+}
 
 static int verbose = 0;
 
@@ -209,10 +255,27 @@ void* CUICreateOrUpdateLayer(void)
     return NULL;
 }
 
-void* CUICreateRenderer(void)
+CFTypeRef CUICreateRenderer(CFDictionaryRef properties)
 {
-    if (verbose) puts("STUB: CUICreateRenderer called");
-    return NULL;
+    struct __CUIRenderer *r = (struct __CUIRenderer *)_CFRuntimeCreateInstance(
+            kCFAllocatorDefault, cuiRendererGetTypeID(),
+            sizeof(struct __CUIRenderer) - sizeof(CFRuntimeBase), NULL);
+    if (r == NULL)
+        return NULL;
+    if (pthread_mutex_init(&r->lock, NULL) != 0) {
+        CFRelease(r);
+        return NULL;
+    }
+    r->lockInitialized = true;
+    r->properties = CFDictionaryCreateMutable(kCFAllocatorDefault, 0,
+            &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    if (r->properties == NULL) {
+        CFRelease(r);
+        return NULL;
+    }
+    if (properties != NULL && CFGetTypeID(properties) == CFDictionaryGetTypeID())
+        CFDictionaryApplyFunction(properties, cui_set_prop_applier, r->properties);
+    return (CFTypeRef)r;
 }
 
 void* CUICurrentPlatform(void)
@@ -461,16 +524,34 @@ void* CUIPointSizeForDimensionForVectorGlyph(void)
     return NULL;
 }
 
-void* CUIRendererCopyProperties(void)
+CFDictionaryRef CUIRendererCopyProperties(CFTypeRef renderer)
 {
-    if (verbose) puts("STUB: CUIRendererCopyProperties called");
-    return NULL;
+    if (renderer == NULL || CFGetTypeID(renderer) != cuiRendererGetTypeID())
+        return NULL;
+    struct __CUIRenderer *r = (struct __CUIRenderer *)renderer;
+    pthread_mutex_lock(&r->lock);
+    CFDictionaryRef copy = CFDictionaryCreateCopy(kCFAllocatorDefault, r->properties);
+    pthread_mutex_unlock(&r->lock);
+    return copy;
 }
 
-void* CUIRendererSetProperties(void)
+void CUIRendererSetProperties(CFTypeRef renderer, CFDictionaryRef properties)
 {
-    if (verbose) puts("STUB: CUIRendererSetProperties called");
-    return NULL;
+    if (renderer == NULL || CFGetTypeID(renderer) != cuiRendererGetTypeID())
+        return;
+    struct __CUIRenderer *r = (struct __CUIRenderer *)renderer;
+    if (properties == NULL) {
+        pthread_mutex_lock(&r->lock);
+        CFDictionaryRemoveAllValues(r->properties);
+        pthread_mutex_unlock(&r->lock);
+        return;
+    }
+    if (CFGetTypeID(properties) != CFDictionaryGetTypeID())
+        return;
+    pthread_mutex_lock(&r->lock);
+    CFDictionaryRemoveAllValues(r->properties);
+    CFDictionaryApplyFunction(properties, cui_set_prop_applier, r->properties);
+    pthread_mutex_unlock(&r->lock);
 }
 
 void* CUIRenditionKeyCopy(void)
