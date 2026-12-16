@@ -20,6 +20,8 @@
 #include "DAPrivate.h"
 #include "DAProtocol.h"
 
+#include <DiskArbitration/DiskArbitrationPrivate.h>
+#include <errno.h>
 #include <string.h>
 
 xpc_object_t _DAClientRequest(DASessionRef session, xpc_object_t message)
@@ -34,6 +36,113 @@ xpc_object_t _DAClientRequest(DASessionRef session, xpc_object_t message)
 		return NULL;
 	}
 	return reply;
+}
+
+int _DADiskAttachImage(DASessionRef session, int fd, const char* kind, const char* scheme,
+	const char* volumeName, uint64_t volumeSize, uint32_t blockSize, char* diskName, size_t diskNameSize)
+{
+	if (session == NULL || fd < 0 || kind == NULL || scheme == NULL || volumeName == NULL || diskName == NULL || diskNameSize < 32)
+		return EINVAL;
+
+	xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
+	if (request == NULL)
+		return ENOMEM;
+	xpc_dictionary_set_string(request, DA_KEY_OP, DA_OP_ATTACH_IMAGE);
+	xpc_dictionary_set_fd(request, DA_KEY_IMAGE_FD, fd);
+	xpc_dictionary_set_string(request, DA_KEY_IMAGE_KIND, kind);
+	xpc_dictionary_set_string(request, DA_KEY_IMAGE_SCHEME, scheme);
+	xpc_dictionary_set_string(request, DA_KEY_VOLUME_NAME, volumeName);
+	xpc_dictionary_set_uint64(request, DA_KEY_VOLUME_SIZE, volumeSize);
+	xpc_dictionary_set_uint64(request, DA_KEY_VOLUME_BLOCK, blockSize);
+	xpc_object_t reply = _DAClientRequest(session, request);
+	xpc_release(request);
+	if (reply == NULL)
+		return EIO;
+
+	int error = (int) xpc_dictionary_get_int64(reply, DA_KEY_ERRNO);
+	if (error == 0)
+	{
+		const char* name = xpc_dictionary_get_string(reply, DA_KEY_NAME);
+		if (name == NULL)
+			error = EIO;
+		else if (strlcpy(diskName, name, diskNameSize) >= diskNameSize)
+			error = ENAMETOOLONG;
+	}
+	xpc_release(reply);
+	return error;
+}
+
+CFStringRef _DADiskCopyImageSource(DASessionRef session, const char* diskName)
+{
+	if (session == NULL || diskName == NULL)
+		return NULL;
+	xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
+	if (request == NULL)
+		return NULL;
+	xpc_dictionary_set_string(request, DA_KEY_OP, DA_OP_IMAGE_SOURCE);
+	xpc_dictionary_set_string(request, DA_KEY_NAME, diskName);
+	xpc_object_t reply = _DAClientRequest(session, request);
+	xpc_release(request);
+	if (reply == NULL)
+		return NULL;
+
+	const char* path = xpc_dictionary_get_string(reply, DA_KEY_PATH);
+	CFStringRef source = path != NULL ? CFStringCreateWithCString(NULL, path, kCFStringEncodingUTF8) : NULL;
+	xpc_release(reply);
+	return source;
+}
+
+CFMutableArrayRef _DADiskCopyImageEntities(DASessionRef session, const char* diskName)
+{
+	if (session == NULL || diskName == NULL)
+		return NULL;
+	xpc_object_t request = xpc_dictionary_create(NULL, NULL, 0);
+	if (request == NULL)
+		return NULL;
+	xpc_dictionary_set_string(request, DA_KEY_OP, DA_OP_IMAGE_ENTITIES);
+	xpc_dictionary_set_string(request, DA_KEY_NAME, diskName);
+	xpc_object_t reply = _DAClientRequest(session, request);
+	xpc_release(request);
+	if (reply == NULL)
+		return NULL;
+
+	xpc_object_t entities = xpc_dictionary_get_value(reply, DA_KEY_ENTITIES);
+	CFMutableArrayRef result = NULL;
+	if (entities && xpc_get_type(entities) == XPC_TYPE_ARRAY)
+	{
+		result = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+		if (result)
+		{
+			xpc_array_apply(entities, ^bool(size_t index, xpc_object_t item) {
+				(void) index;
+				const char* name = xpc_dictionary_get_string(item, DA_KEY_NAME);
+				const char* content = xpc_dictionary_get_string(item, DA_KEY_CONTENT);
+				if (!name || !content)
+					return true;
+				CFStringRef disk = CFStringCreateWithCString(NULL, name, kCFStringEncodingUTF8);
+				CFStringRef type = CFStringCreateWithCString(NULL, content, kCFStringEncodingUTF8);
+				if (disk && type)
+				{
+					CFMutableDictionaryRef entity = CFDictionaryCreateMutable(NULL, 0,
+						&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+					if (entity)
+					{
+						CFDictionarySetValue(entity, CFSTR("BSD Name"), disk);
+						CFDictionarySetValue(entity, CFSTR("Content"), type);
+						CFArrayAppendValue(result, entity);
+						CFRelease(entity);
+					}
+				}
+				if (disk)
+					CFRelease(disk);
+				if (type)
+					CFRelease(type);
+				return true;
+			});
+		}
+	}
+	xpc_release(reply);
+	return result;
 }
 
 // The daemon sends the volume path as a path and UUIDs as strings (see DAProtocol.h).
