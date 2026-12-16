@@ -30,9 +30,12 @@ if [ ! -f "$SRC/.darwin-patched" ]; then
 	mv "$SRC.partial" "$SRC"
 fi
 [ "$(cat "$SRC/.darwin-patched")" = "$STAMP" ] || { echo "FAIL: $SRC was patched with another pin or patch; move it away"; exit 1; }
-cmake -S "$HERE" -B "$OUT/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DDOLPHIN_PPC_DIR="$SRC" \
+cmake -S "$HERE" -B "$OUT/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DDOLPHIN_PPC_DIR="$SRC" \
 	-DDARLING_SRC="$REPO/src" -DCMAKE_PREFIX_PATH=/opt/homebrew -DPPCG_HOST_SRC="${PPCG_HOST_SRC:-$HERE/../../../../../../tests/mldr/macos/ppcguest/ppcg_host.c}" -DPPCG_MLDR_DIR="${PPCG_MLDR_DIR:-$HERE/../../../macos}" >"$OUT/cmake.log" 2>&1 || { cat "$OUT/cmake.log"; exit 1; }
 ninja -C "$OUT/build" -j"${JOBS:-4}" ppc_host ${PPC_EXTRA_TARGETS:-} >"$OUT/ninja.log" 2>&1 || { tail -30 "$OUT/ninja.log"; exit 1; }
+if [ "${DARLING_DEBUG_BUILD:-0}" != 1 ] && [ -f "$OUT/build/compile_commands.json" ] && grep -Eq '(^|[[:space:]"])-O0([[:space:]"]|$)' "$OUT/build/compile_commands.json"; then
+	echo "FAIL: -O0 found in $OUT/build/compile_commands.json (set DARLING_DEBUG_BUILD=1 only for intentional debug builds)" >&2; exit 1
+fi
 HOST="$OUT/build/ppc_host"
 codesign -s - -f "$HOST"
 for t in ${PPC_EXTRA_TARGETS:-}; do codesign -s - -f "$OUT/build/$t"; done
