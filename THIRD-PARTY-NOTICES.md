@@ -258,9 +258,10 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
 
 ## Moira, the 68k interpreter, `src/external/moira` (submodule)
 
-- Source: <https://github.com/dirkwhoffmann/Moira>, through the unmodified `darlinghq/darling-moira` fork (`master` is
-  upstream plus Darling's changes as commits). Only the `Moira/` core directory is built, by
-  `src/startup/mldr/emu/m68k/CMakeLists.txt` and by `src/startup/mldr/emu/m68k/macos/run.sh`.
+- Source: <https://github.com/dirkwhoffmann/Moira>, through the `darlinghq/darling-moira` submodule fork (commit
+  `e9180ba7fca147a6a47c7dd3f58640eeef3e9b0a`, importing upstream `Moira/` and `LICENSE` unmodified with `Tests/` omitted).
+  Only the `Moira/` core directory is built, by `src/startup/mldr/emu/m68k/CMakeLists.txt` and by
+  `src/startup/mldr/emu/m68k/macos/run.sh`.
 - Licence: MIT. Copyright (c) 2019 - 2026 Dirk W. Hoffmann (`Moira/LICENSE`). The upstream testing apps carry other licences
   and are not present. A binary that links Moira must carry the MIT notice, which is the text printed under FEX above with
   this copyright line.
@@ -271,11 +272,14 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
   (a fork of FEX-Emu/FEX; its `LICENSE` is the MIT text of the FEX section above, Copyright (c) 2019 Ryan Houdek). The
   tree is fetched by `fetch.sh` at exact commits, never stored in this repository, with no local patch. `PROVENANCE.md` in
   `src/startup/mldr/macos/` records the pin and the fork choice.
-- Externals the build compiles, each fetched at the fork's gitlink commit: unordered_dense (MIT, Copyright (c) 2022 Martin
-  Leitner-Ankerl), xxHash (BSD 2-clause, Copyright (c) 2012-2021 Yann Collet), fmt (MIT, Copyright (c) 2012 - present Victor
-  Zverovich and {fmt} contributors) and range-v3 (Boost Software License 1.0).
-- Externals vendored inside the fork and linked into FEXCore: Berkeley SoftFloat 3e (BSD 3-clause, notices in its source
-  files, no LICENSE file), tiny-json (MIT, Copyright (c) 2018 Rafa Garcia) and cephes (its `LICENSE` says "BSD licensed" and
-  quotes the netlib notice). The cephes relicensing rests on an email from the author reproduced in that file, not a signed
-  grant: flag it for legal review before a binary that links it ships.
-- A shipped binary must carry each notice above. Nothing here has shipped yet.
+- Externals fetched at the fork's gitlink commit: unordered_dense (MIT, Copyright (c) 2022 Martin Leitner-Ankerl), xxHash
+  (BSD 2-clause, Copyright (c) 2012-2021 Yann Collet), fmt (MIT, Copyright (c) 2012 - present Victor Zverovich and {fmt}
+  contributors) and range-v3 (header-only, unused by FEXCore under `FEX_DARWIN_CORE_ONLY`; `LICENSE.txt` lists Boost Software
+  License 1.0 plus libc++ UIUC/MIT Copyright (c) 2009-2014, Stepanov & McJones Copyright (c) 2009, and SGI/HP STL notices).
+- Externals vendored inside the fork: Berkeley SoftFloat 3e (by John R. Hauser; BSD 3-clause in source headers,
+  Copyright 2011-2018 The Regents of the University of California, no LICENSE file; linked into FEXCore), tiny-json (MIT,
+  Copyright (c) 2018 Rafa Garcia; built as `libtiny-json.a` and passed to `fex_host`, unreferenced under `FEX_DARWIN_CORE_ONLY`)
+  and cephes (linked into FEXCore; its `LICENSE` says "BSD licensed" and quotes the netlib notice). The cephes relicensing
+  rests on an email from the author reproduced in that file, not a signed grant: flag it for legal review before a binary
+  that links it ships.
+- A shipped binary must carry each applicable notice above. Nothing here has shipped yet.
