@@ -107,6 +107,17 @@ static inline void set_frame(uint32_t w, uint32_t h, uint32_t stride, uint32_t n
 	*(volatile uint32_t *)&H->dirty_count = ndirty;
 }
 
+static inline void set_frame_scale(uint32_t scale) { *(volatile uint32_t *)&H->frame_scale = scale; }
+
+static inline void dmg_initial_req(uint32_t *w, uint32_t *h, uint32_t *scale) {
+	uint32_t rw = *(volatile const uint32_t *)&H->req_width;
+	uint32_t rh = *(volatile const uint32_t *)&H->req_height;
+	uint32_t rs = *(volatile const uint32_t *)&H->req_scale;
+	*w = rw ? rw : *(volatile const uint32_t *)&H->max_width;
+	*h = rh ? rh : *(volatile const uint32_t *)&H->max_height;
+	*scale = rs ? rs : DMFB_SCALE_1X;
+}
+
 // Open the bridge's file and map it. Returns the pixel base; *fd, *W, *Hh are the file and the configured frame size.
 static inline uint32_t *dmg_map(const char *path, long *fd, uint32_t *W, uint32_t *Hh) {
 	*fd = dmg_open(path);

@@ -14,6 +14,9 @@
 #define DMFB_MAX_FB_BYTES (64u * 1024u * 1024u)
 #define DMFB_MAX_DIRTY 16u
 #define DMFB_RING_CAPACITY 64u
+#define DMFB_SCALE_1X 100u
+#define DMFB_SCALE_MIN 50u
+#define DMFB_SCALE_MAX 400u
 
 typedef struct { uint32_t x, y, w, h; } dmfb_rect;
 // Input event, written by the bridge into the ring (guest consumes). x,y: frame pixels, top-left origin; scroll
@@ -30,6 +33,7 @@ typedef struct { uint32_t type, flags; int32_t x, y; uint32_t code, mods; uint64
 #define DMFB_EV_TEXT 8u
 #define DMFB_EV_FOCUS 9u
 #define DMFB_EV_CLOSE 10u
+#define DMFB_EV_RESIZE 11u /* x,y: requested frame pixels; code: backing scale * 100 */
 #define DMFB_EVF_REPEAT 1u /* flags: key auto-repeat */
 #define DMFB_EVF_INSIDE 2u /* flags: the pointer was inside the frame before clamping */
 #define DMFB_MOD_SHIFT 1u
@@ -43,13 +47,15 @@ typedef struct {
 	uint32_t max_width, max_height, fb_offset, ring_offset; /* 16..31  bridge */
 	uint64_t map_bytes;                                     /* 32      bridge */
 	uint32_t ring_capacity, ring_entry_bytes;               /* 40..47  bridge */
-	uint8_t pad0[16];                                       /* 48..63 */
+	uint32_t req_width, req_height, req_scale;              /* 48..59  bridge: requested pixel size & scale*100 */
+	uint8_t pad0[4];                                        /* 60..63 */
 	uint32_t width, height, stride, frame_format;           /* 64..79  guest */
 	uint32_t dirty_count, flags;                            /* 80..87  guest */
 	uint64_t seq_ready;                                     /* 88      guest, release-store after the pixels */
 	uint64_t seq_ack;                                       /* 96      bridge, last accepted frame */
 	uint32_t rejects;                                       /* 104     bridge, count of rejected frames */
-	uint8_t pad1[20];                                       /* 108..127 */
+	uint32_t frame_scale;                                   /* 108     guest: backing scale*100, 0 means 100 (v1) */
+	uint8_t pad1[16];                                       /* 112..127 */
 	dmfb_rect dirty[DMFB_MAX_DIRTY];                        /* 128..383 guest */
 	uint8_t pad2[128];                                      /* 384..511 */
 	uint32_t ring_head, ring_tail;                          /* 512..519 head: bridge writes, tail: guest */
@@ -58,8 +64,13 @@ typedef struct {
 	dmfb_event ring[DMFB_RING_CAPACITY];                    /* 576..2623 */
 } dmfb_header;
 
+_Static_assert(offsetof(dmfb_header, ring_capacity) == 40, "layout");
+_Static_assert(offsetof(dmfb_header, req_width) == 48, "layout");
+_Static_assert(offsetof(dmfb_header, req_height) == 52, "layout");
+_Static_assert(offsetof(dmfb_header, req_scale) == 56, "layout");
 _Static_assert(offsetof(dmfb_header, width) == 64, "layout");
 _Static_assert(offsetof(dmfb_header, seq_ready) == 88, "layout");
+_Static_assert(offsetof(dmfb_header, frame_scale) == 108, "layout");
 _Static_assert(offsetof(dmfb_header, dirty) == 128, "layout");
 _Static_assert(offsetof(dmfb_header, ring_head) == 512, "layout");
 _Static_assert(offsetof(dmfb_header, ring_dropped) == 520, "layout");
@@ -75,7 +86,7 @@ typedef struct {
 } dmfb_cfg;
 
 // One consistent read of the guest-written fields; everything after this uses only the copy.
-typedef struct { uint32_t width, height, stride, dirty_count; dmfb_rect dirty[DMFB_MAX_DIRTY]; } dmfb_snap;
+typedef struct { uint32_t width, height, stride, dirty_count, scale; dmfb_rect dirty[DMFB_MAX_DIRTY]; } dmfb_snap;
 
 // Each field is read exactly once (volatile) so a racing guest cannot change a value between check and use.
 #define DMFB_RD(f) (*(volatile const __typeof__(h->f) *)&h->f)
@@ -101,6 +112,9 @@ static inline int dmfb_check(const dmfb_header *h, const dmfb_cfg *cfg, dmfb_sna
 	out->height = DMFB_RD(height);
 	out->stride = DMFB_RD(stride);
 	out->dirty_count = DMFB_RD(dirty_count);
+	out->scale = DMFB_RD(frame_scale);
+	if (out->scale == 0) out->scale = DMFB_SCALE_1X;
+	else if (out->scale < DMFB_SCALE_MIN || out->scale > DMFB_SCALE_MAX) DMFB_FAIL("backing scale out of range");
 	fmt = DMFB_RD(frame_format);
 	if (fmt != DMFB_FORMAT_BGRA8_PREMUL) DMFB_FAIL("unsupported pixel format");
 	if (out->width < 1 || out->width > cfg->max_width) DMFB_FAIL("width out of range");
