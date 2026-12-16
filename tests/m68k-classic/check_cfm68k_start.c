@@ -715,7 +715,7 @@ static void quit_paths(const char *gen, const char *prebuilt)
 			nm = get_mem_main(&view, m, 2, ret, 2);
 			st = quit_case(gen, prebuilt, ok_init, 2, m, nm, tm, 4, &terms, &returned);
 			CHECK("two libraries open at the quit: the first one's term runs before the second's", st == 0 && returned == 1 && terms == 1 && q_last == 1 && q_seen == 1);
-			/* a library whose init calls ExitToShell: the quit finds the table locked and busy, and releases nothing (it would deadlock) */
+			/* a library whose init calls ExitToShell: the quit finds the table busy, and releases nothing */
 			CHECK("the init to replace is found", patch(a, flen, init_old, init_exit, 6));
 			q_container[1] = NULL;
 			nm = get_mem_main(&view, m, 1, ret, 2);

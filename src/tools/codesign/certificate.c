@@ -246,10 +246,14 @@ static OSStatus open_code(const char* path, SecStaticCodeRef* code) {
 	return status;
 }
 
-int certificate_sign(SecCodeSignerRef signer, const char* path) {
+int certificate_sign(SecCodeSignerRef signer, const char* path, int (*prepare)(const char* path)) {
 	SecStaticCodeRef code = NULL;
 	OSStatus status = open_code(path, &code);
 	if (status == errSecSuccess) {
+		if (prepare && prepare(path) != 0) {
+			CFRelease(code);
+			return -1;
+		}
 		status = SecCodeSignerAddSignature(signer, code, kSecCSDefaultFlags);
 		CFRelease(code);
 	}

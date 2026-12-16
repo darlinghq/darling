@@ -88,6 +88,7 @@ int16_t classic_PBOffLine(void *pb);
 int16_t classic_PBMountVol(void *pb);
 int16_t classic_PBGetVInfoSync(void *pb);
 int16_t classic_PBHGetVInfoSync(void *pb);
+int16_t classic_PBSetVInfoSync(void *pb);
 int16_t classic_PBFlushVolSync(void *pb);
 int16_t classic_PBHGetVolParmsSync(void *pb);
 
@@ -140,6 +141,7 @@ int16_t classic_PBControlAsync(void *pb);
 int16_t classic_PBStatusAsync(void *pb);
 int16_t classic_PBKillIOAsync(void *pb);
 int16_t classic_PBHGetVInfoAsync(void *pb);
+int16_t classic_PBSetVInfoAsync(void *pb);
 int16_t classic_PBHRenameAsync(void *pb);
 int16_t classic_PBGetVolAsync(void *pb);
 int16_t classic_PBHGetVolAsync(void *pb);

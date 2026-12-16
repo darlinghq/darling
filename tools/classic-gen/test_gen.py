@@ -137,6 +137,9 @@ class GenTest(unittest.TestCase):
         self.assertEqual(slot(self.targs("PtInRect")[1]), (4, 4, 0, 0))  # Rect*: a pointer is the value
         self.assertEqual(slot(next(a for a in self.args if a["type"] == "Str255")), (256, 4, 0, 1))
         self.assertIn(("SignedByte", 1, 2, 1, 0), {(a["type"], *slot(a)) for a in self.args})  # low-order byte
+        # ISAType is an unsigned char (PowerPC System Software, Summary of the Mixed Mode Manager), so a word with the value in
+        # the low-order byte, where classic_mm.c reads it (GUESS M6)
+        self.assertEqual(slot(self.targs("NewRoutineDescriptor")[2]), (1, 2, 1, 0))
         # GrafVerb and DateForm are Pascal enumerations (IM I-153, I-504) that Multiversal spells as SignedByte
         for name, typ in (("StdRect", "GrafVerb"), ("IUDateString", "DateForm")):
             self.assertEqual(slot(next(a for a in self.targs(name) if a["type"] == typ)), (1, 2, 0, 0), name)
@@ -144,9 +147,10 @@ class GenTest(unittest.TestCase):
     def test_pascal_slots_of_every_kind_of_value(self):
         td = lambda n, ty: {"typedef": {"name": n, "type": ty}}
         rec = lambda n, *ms: {"struct": {"name": n, "members": [{"name": "m%d" % i, "type": m} for i, m in enumerate(ms)]}}
-        types = ["Boolean", "Flag", "char", "Byte", "SignedByte", "uint8_t", "INTEGER", "LONGINT", "void*", "double", "float",
+        types = ["Boolean", "Flag", "char", "Byte", "SignedByte", "uint8_t", "UInt8", "SInt8", "TrapType", "INTEGER", "LONGINT", "void*", "double", "float",
                  "Rec6", "Rec4", "Rec2", "Ext", "Byte[3]", "Verb", "Verb2", "GrafVerb", "DateDelta", "Extended", "comp"]
         entries = [td("Boolean", "int8_t"), td("Flag", "Boolean"), td("Verb", "int8_t"), td("Verb2", "Verb"), td("RegVerb", "int8_t"), td("Byte", "uint8_t"),
+                   td("UInt8", "uint8_t"), td("SInt8", "int8_t"), td("TrapType", "SignedByte"),
                    td("GrafVerb", "SignedByte"), td("DateDelta", "char"), td("Extended", "double"), rec("comp_t", "LONGINT", "LONGINT"),
                    td("comp", "comp_t"),
                    td("SignedByte", "int8_t"), rec("Rec6", "INTEGER", "LONGINT"), rec("Rec4", "INTEGER", "INTEGER"),
@@ -160,7 +164,7 @@ class GenTest(unittest.TestCase):
         text = self.read("classic_traps.h", os.path.join(d, "out"))
         got = {a["type"]: (a["pushed"], a["value_offset"], a["by_pointer"]) for a in args_of(text)}
         self.assertEqual(got, {"Boolean": (2, 0, 0), "Flag": (2, 0, 0), "char": (2, 1, 0), "Byte": (2, 1, 0), "SignedByte": (2, 1, 0),
-                               "uint8_t": (2, 1, 0), "INTEGER": (2, 0, 0), "LONGINT": (4, 0, 0), "void*": (4, 0, 0),
+                               "uint8_t": (2, 1, 0), "UInt8": (2, 1, 0), "SInt8": (2, 1, 0), "TrapType": (2, 0, 0), "INTEGER": (2, 0, 0), "LONGINT": (4, 0, 0), "void*": (4, 0, 0),
                                "double": (4, 0, 2), "float": (4, 0, 2), "Extended": (4, 0, 1), "comp": (4, 0, 2),
                                "GrafVerb": (2, 0, 0), "DateDelta": (2, 1, 0), "Rec6": (4, 0, 1), "Rec4": (4, 0, 0), "Rec2": (2, 0, 0),
                                "Ext": (4, 0, 1), "Byte[3]": (4, 0, 0), "Verb": (2, 1, 0), "Verb2": (2, 1, 0), "RegVerb": (2, 1, 0)})
@@ -172,7 +176,8 @@ class GenTest(unittest.TestCase):
         # IM enumerations (GrafVerb) and one-byte types IM does not describe (Verb) are listed once per type, only for
         # Pascal traps; a plain uint8_t, an IM-named byte (DateDelta is a char) and a register-only type are not
         guess = [ln.split("\t")[:2] for ln in self.read("GUESS.tsv", os.path.join(d, "out")).splitlines()[1:] if not ln.startswith("cfm68k")]
-        self.assertEqual(sorted(guess), [["pascal-byte1", "Verb"], ["pascal-byte1", "Verb2"], ["pascal-enum1", "GrafVerb"]])
+        self.assertEqual(sorted(guess), [["pascal-byte1", "SInt8"], ["pascal-byte1", "UInt8"], ["pascal-byte1", "Verb"], ["pascal-byte1", "Verb2"],
+                                         ["pascal-enum1", "GrafVerb"], ["pascal-enum1", "TrapType"]])
 
     def test_selector_dispatcher(self):
         t = self.trap("TempNewHandle")
@@ -233,12 +238,12 @@ class GenTest(unittest.TestCase):
             self.assertNotIn(real, guess)
         self.assertEqual((self.trap("AESizeOfParam")["dispatcher"], self.trap("AESizeOfParam")["selector"]), ("Pack8", 0x829))
         kinds = [ln.split("\t")[0] for ln in self.read("GUESS.tsv").splitlines()[1:]]
-        self.assertEqual((kinds.count("pascal-enum1"), kinds.count("pascal-byte1")), (7, 2))  # used by Pascal traps (ISAType) and imports (UInt8)
+        self.assertEqual((kinds.count("pascal-enum1"), kinds.count("pascal-byte1")), (8, 2))  # used by Pascal traps (ISAType) and imports (UInt8)
         self.assertIn("GrafVerb", guess)
         self.assertIn("DateForm", guess)
         self.assertNotIn("DateDelta", guess)  # a char: IM's Byte rule applies
         self.assertIn("IM does not describe", guess["ISAType"])
-        self.assertEqual(len(kinds) - 7 - 2 - kinds.count("funptr") - kinds.count("cfm68k"), 36)
+        self.assertEqual(len(kinds) - 8 - 2 - kinds.count("funptr") - kinds.count("cfm68k"), 36)
         self.assertEqual(sum("Private.a" in why for why in guess.values()), 14)
 
     def test_layouts_match_yaml_size(self):
@@ -907,6 +912,20 @@ class GenTest(unittest.TestCase):
                           ("item:later:UserItemUPP", "needs the earlier integer argument later"),
                           ("itemno:itype:UserItemUPP", "procif= names itemno, which is not a pointer argument")):
             rc, _, err = self.glue("SetDialogItem\tdarling\t\tptrs=none procif=%s\n" % spec)
+            self.assertIn(msg, str(rc) + err, spec)
+
+    def test_procout_hint_gives_back_the_68k_routine_of_a_user_item(self):
+        """procout=<arg>:<type argument>:<UPP>: GetDialogItem stores the thunk SetDialogItem got for a userItem; the 68k side gets the routine."""
+        rc, text, err = self.glue("GetDialogItem\tdarling\t\tptrs=none procout=item:itype:UserItemUPP\nSetDialogItem\tdarling\t\tptrs=none procif=item:itype:UserItemUPP\n")
+        self.assertEqual(rc, 0, err)
+        body = text[text.index("static void cg_GetDialogItem("):].split("\n}\n")[0]
+        self.assertIn("& 0x7F) == 0)", body)  # userItem is item type 0, with or without the disable bit
+        self.assertIn("cb_unbind_UserItemUPP(e, ", body)
+        self.assertIn("classic_cb_unbind(cbs_UserItemUPP, cbp_UserItemUPP, ", text)
+        for spec, msg in (("item", "procout=item is not <argument>:<type argument>:<procedure pointer type>"),
+                          ("item:later:UserItemUPP", "needs the earlier pointer argument later"),
+                          ("itemno:itype:UserItemUPP", "procout= names itemno, which is not a pointer argument")):
+            rc, _, err = self.glue("GetDialogItem\tdarling\t\tptrs=none procout=%s\n" % spec)
             self.assertIn(msg, str(rc) + err, spec)
 
     def test_procret_hint_turns_a_returned_thunk_back_into_the_68k_routine(self):

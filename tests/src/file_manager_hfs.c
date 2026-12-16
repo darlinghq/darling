@@ -314,7 +314,7 @@ int main(void)
 	xvp.ioVRefNum = vRef;
 	CHECK(PBXGetVolInfoSync(&xvp) == noErr && xvp.ioVTotalBytes > 0 && xvp.ioVFreeBytes <= xvp.ioVTotalBytes);
 	// GUESS: a partial pathname (no colon) that is not a volume name, with a valid volume reference number, gives that volume's information;
-	// without a volume reference number it is an unknown volume
+	// without a volume reference number it is the default volume
 	Str255 folderName;   // the call writes the volume name into the name it is given
 	memset(&hpb, 0, sizeof(hpb));
 	memcpy(folderName, "\pNoSuchFolder", 14);
@@ -326,7 +326,8 @@ int main(void)
 	memcpy(folderName, "\pNoSuchFolder", 14);
 	hpb.volumeParam.ioNamePtr = folderName;
 	hpb.volumeParam.ioVolIndex = -1;
-	CHECK(PBHGetVInfoSync(&hpb) == nsvErr);
+	// (observed on macOS 10.14.4: a name that is not a volume's, with no volume number, answers the default volume)
+	CHECK(PBHGetVInfoSync(&hpb) == noErr && hpb.volumeParam.ioVRefNum == -100);
 	memset(&hpb, 0, sizeof(hpb));
 	hpb.volumeParam.ioVolIndex = 50;
 	CHECK(PBHGetVInfoSync(&hpb) == nsvErr);
@@ -347,6 +348,7 @@ int main(void)
 	DTPBRec dtp;
 	memset(&dtp, 0, sizeof(dtp));
 	CHECK(PBDTGetPath(&dtp) == extFSErr && PBDTOpenInform(&dtp) == extFSErr && PBDTGetAPPLSync(&dtp) == rfNumErr && PBDTGetIconSync(&dtp) == rfNumErr);
+	CHECK(PBDTGetIconInfoSync(&dtp) == rfNumErr && dtp.ioResult == rfNumErr && PBDTGetIconInfoSync(NULL) == paramErr);
 
 	// File ID references; a volume without them (APFS) gives paramErr for all three calls
 	HParamBlockRec fid;

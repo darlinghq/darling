@@ -108,11 +108,25 @@ static int posix_protect(void *ctx, uint8_t *host, uint32_t length, unsigned pro
 		| (prot & CFM_PROT_EXEC ? PROT_EXEC : 0)) == 0;
 }
 
-/* dlopen of a library that is already loaded gives the same handle, so nothing is kept between the two calls */
+/* dlopen of a library that is already loaded gives the same handle, so nothing is kept between the two calls but the
+   reason of a refusal, which library_error gives */
 static int posix_open_library(void *ctx, const char *path)
 {
-	(void)ctx;
-	return dlopen(path, RTLD_NOW) != NULL;
+	struct cfm_posix *p = ctx;
+	const char *why;
+
+	if (dlopen(path, RTLD_NOW) != NULL)
+		return 1;
+	why = dlerror();
+	snprintf(p->library_error, sizeof p->library_error, "%s", why != NULL ? why : "");
+	return 0;
+}
+
+static const char *posix_library_error(void *ctx)
+{
+	const struct cfm_posix *p = ctx;
+
+	return p->library_error[0] != '\0' ? p->library_error : NULL;
 }
 
 static int posix_lookup(void *ctx, const char *path, const char *name, uint32_t *address)
@@ -292,7 +306,7 @@ void cfm_posix_init(struct cfm_posix *p, uintptr_t hint, uint32_t (*call)(uint32
 	*p = (struct cfm_posix){ .next = hint, .call = call, .host = out };
 	pthread_mutex_init(&p->lock, NULL);
 	term_owner = p;
-	*out = (struct cfm_host){ .ctx = p, .map = posix_map, .protect = posix_protect, .open_library = posix_open_library,
+	*out = (struct cfm_host){ .ctx = p, .map = posix_map, .protect = posix_protect, .open_library = posix_open_library, .library_error = posix_library_error,
 		.lookup = posix_lookup, .alloc_tvect = posix_alloc_tvect, .call = posix_call, .at_exit = posix_at_exit,
 		.at_exit_m68k = posix_at_exit_m68k,
 		.bridge = posix_bridge, .flush = posix_flush, .open_resource_file = posix_open_resource_file,

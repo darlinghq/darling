@@ -46,6 +46,7 @@ static const struct { const char *name; const char *const *images; size_t count;
 	{ "ControlsLib", toolbox, N(toolbox) },
 	{ "WindowsLib", toolbox, N(toolbox) },
 	{ "DragLib", toolbox, N(toolbox) },
+	{ "SoundLib", toolbox, N(toolbox) },
 	{ "ContextualMenu", toolbox, N(toolbox) },
 	{ "UnicodeConverter", carboncore, N(carboncore) },
 	{ "TextCommon", carboncore, N(carboncore) },

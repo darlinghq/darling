@@ -20,6 +20,10 @@ int cfm_fragments_init(struct cfm_fragments *f, const struct cfm_host *host)
 	memset(f, 0, sizeof *f);
 	if (pthread_mutex_init(&f->lock, NULL) != 0)
 		return 0;
+	if (pthread_cond_init(&f->init_done, NULL) != 0) {
+		pthread_mutex_destroy(&f->lock);
+		return 0;
+	}
 	f->resolve.host = host;
 	cfm_resolver(&f->resolve, &f->resolver);
 	return 1;
@@ -46,7 +50,17 @@ void cfm_fragments_destroy(struct cfm_fragments *f)
 		free(f->connections[i]);
 	}
 	free(f->connections);
+	pthread_cond_destroy(&f->init_done);
 	pthread_mutex_destroy(&f->lock);
+}
+
+/* With the lock held, at the start of every call: waits while another thread is inside an initialization routine (GUESS G8). That routine
+   runs with the lock let go, so this is what keeps a second thread from finding or closing a fragment whose init has not ended, or from
+   loading the same one again. The thread that runs the routine passes, which is how its own calls get in. */
+static void await_init(struct cfm_fragments *f)
+{
+	while (f->init_depth != 0 && !pthread_equal(f->init_thread, pthread_self()))
+		pthread_cond_wait(&f->init_done, &f->lock);
 }
 
 static struct cfm_connection *connection_of(struct cfm_fragments *f, const char *name)
@@ -100,6 +114,7 @@ int16_t cfm_get_shared_library(struct cfm_fragments *f, const char *name, uint32
 	memset(&lib, 0, sizeof lib);
 	lib.name = name;
 	pthread_mutex_lock(&f->lock);
+	await_init(f);
 	if (options != CFM_LOAD_PRIVATE)
 		c = connection_of(f, name);
 	if (c == NULL && options == CFM_LOAD_FIND)
@@ -164,6 +179,7 @@ int16_t cfm_find_symbol(struct cfm_fragments *f, const struct cfm_connection *co
 	sym.name = name;
 	sym.symbol_class = PEF_SYMBOL_TVECT;
 	pthread_mutex_lock(&f->lock);
+	await_init(f);
 	for (i = 0; i < f->count; i++)
 		if (f->connections[i] == connection)
 			c = f->connections[i];
@@ -214,6 +230,7 @@ int16_t cfm_count_symbols(struct cfm_fragments *f, const struct cfm_connection *
 	const struct cfm_fragment *frag;
 
 	pthread_mutex_lock(&f->lock);
+	await_init(f);
 	frag = fragment_of(f, connection, &result);
 	if (frag != NULL)
 		*count = cfm_export_count(frag);
@@ -228,6 +245,7 @@ int16_t cfm_get_ind_symbol(struct cfm_fragments *f, const struct cfm_connection 
 	const struct cfm_fragment *frag;
 
 	pthread_mutex_lock(&f->lock);
+	await_init(f);
 	frag = fragment_of(f, connection, &result);
 	if (frag != NULL && (index >= cfm_export_count(frag) || !cfm_export_at(frag, index, name, address, symbol_class)))
 		result = CFM_FRAG_NO_SYMBOL;
@@ -261,6 +279,19 @@ static void drop_last(struct cfm_fragments *f, struct cfm_connection *c)
 	free_connection(c);
 }
 
+/* Takes a connection out of the table, wherever it is; it stays allocated */
+static void take_out(struct cfm_fragments *f, const struct cfm_connection *c)
+{
+	size_t i;
+
+	for (i = 0; i < f->count; i++)
+		if (f->connections[i] == c) {
+			memmove(f->connections + i, f->connections + i + 1, (f->count - i - 1) * sizeof *f->connections);
+			f->count--;
+			return;
+		}
+}
+
 int16_t cfm_get_mem_fragment(struct cfm_fragments *f, const uint8_t *memory, uint32_t length, const char *name, uint32_t options,
 	struct cfm_connection **connection, uint32_t *main_address)
 {
@@ -276,6 +307,7 @@ int16_t cfm_get_mem_fragment(struct cfm_fragments *f, const uint8_t *memory, uin
 	if (options != CFM_LOAD_REFERENCE && options != CFM_LOAD_FIND && options != CFM_LOAD_PRIVATE)
 		return CFM_FRAG_PARAM;
 	pthread_mutex_lock(&f->lock);
+	await_init(f);
 	f->last_error[0] = 0;
 	if (options != CFM_LOAD_PRIVATE && name[0] != 0)
 		for (i = 0; i < f->count && c == NULL; i++)
@@ -332,12 +364,21 @@ int16_t cfm_get_mem_fragment(struct cfm_fragments *f, const uint8_t *memory, uin
 		int code;
 
 		cfm_init_block_fill(block, block_at, container_at, length, name);
+		/* the routine runs with the lock let go, so that it can call back in (await_init keeps the other threads out) */
+		c->initializing = 1;
+		if (f->init_depth++ == 0)
+			f->init_thread = pthread_self();
+		pthread_mutex_unlock(&f->lock);
 		atomic_fetch_add(&f->in_routine, 1);
 		code = cfm_init_error(host->call(host->ctx, frag->entries.init.address, block_at));
 		atomic_fetch_sub(&f->in_routine, 1);
+		pthread_mutex_lock(&f->lock);
+		c->initializing = 0;
+		if (--f->init_depth == 0)
+			pthread_cond_broadcast(&f->init_done);
 		if (code != 0) {
-			/* out of the table and the lock let go before the hook, as on the close path */
-			f->count--;
+			/* out of the table (the routine may have loaded others after it) and the lock let go before the hook, as on the close path */
+			take_out(f, c);
 			pthread_mutex_unlock(&f->lock);
 			if (f->released != NULL)
 				f->released(f->hook_ctx, frag);
@@ -361,16 +402,19 @@ int16_t cfm_close_connection(struct cfm_fragments *f, struct cfm_connection *con
 	size_t i;
 
 	pthread_mutex_lock(&f->lock);
+	await_init(f);
 	for (i = 0; i < f->count; i++) {
 		struct cfm_connection *c = f->connections[i];
 
 		if (c != connection)
 			continue;
+		/* the use of the load that is running the initialization routine is not the routine's to end: the load still needs the fragment (GUESS G7) */
+		if (c->initializing && c->uses == 1)
+			break;
 		result = CFM_FRAG_OK;
 		if (c->fragment != NULL && --c->uses == 0) {
 			gone = c;
-			memmove(f->connections + i, f->connections + i + 1, (f->count - i - 1) * sizeof *f->connections);
-			f->count--;
+			take_out(f, c);
 		}
 		break;
 	}
@@ -396,7 +440,8 @@ int16_t cfm_close_connection(struct cfm_fragments *f, struct cfm_connection *con
 }
 
 /* The process quits (RT 1-36, 1-37): the connections prepared from containers are released oldest first, each with its termination routine
-   whatever its use count (each pass drops one use, and the connection goes with its last). The table's own libraries have no fragment and no term, and stay. */
+   whatever its use count (each pass drops one use, and the connection goes with its last). The table's own libraries have no fragment and no term, and stay;
+   so does a fragment whose initialization routine is still running, when that routine is the caller (GUESS G9). */
 void cfm_fragments_release_all(struct cfm_fragments *f)
 {
 	for (;;) {
@@ -404,8 +449,9 @@ void cfm_fragments_release_all(struct cfm_fragments *f)
 		size_t i;
 
 		pthread_mutex_lock(&f->lock);
+		await_init(f);
 		for (i = 0; i < f->count && oldest == NULL; i++)
-			if (f->connections[i]->fragment != NULL)
+			if (f->connections[i]->fragment != NULL && !f->connections[i]->initializing)
 				oldest = f->connections[i];
 		pthread_mutex_unlock(&f->lock);
 		if (oldest == NULL)

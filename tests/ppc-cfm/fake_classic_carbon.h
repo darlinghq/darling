@@ -16,7 +16,7 @@ static int32_t default_dir;
 static uint32_t next_ptr, next_rgn;
 static int memerr_set;
 static int16_t memerr_value;
-static struct { int dir; char name[32]; int present; uint8_t finfo[16]; } files[] = {
+static struct { int dir; char name[32]; int present; uint8_t finfo[16]; int locked; } files[] = {
 	{ 100, "Data", 1, { 'T', 'E', 'X', 'T', 'x', 'x', 'x', 'x' } },
 	{ 2, "Root", 1, { 0 } },
 };
@@ -116,7 +116,8 @@ static int g_carbon(void *ctx, const char *name, const uint32_t a[8], uint32_t *
 			}
 		}
 	} else if (strcmp(name, "FSpOpenDF") == 0 || strcmp(name, "FSpDelete") == 0 || strcmp(name, "FSpGetFInfo") == 0
-		|| strcmp(name, "FSpSetFInfo") == 0) {
+		|| strcmp(name, "FSpSetFInfo") == 0
+		|| strcmp(name, "FSpRename") == 0 || strcmp(name, "FSpSetFLock") == 0 || strcmp(name, "FSpRstFLock") == 0) {
 		uint8_t *spec = FK_GUEST(a[0], 70);
 		char fname[40];
 		int f;
@@ -130,6 +131,10 @@ static int g_carbon(void *ctx, const char *name, const uint32_t a[8], uint32_t *
 			wr16(a[2], 7);
 		} else if (strcmp(name, "FSpDelete") == 0) {
 			files[f].present = 0;
+		} else if (strcmp(name, "FSpRename") == 0) {
+			pascal_to_c(a[1], files[f].name);
+		} else if (strcmp(name, "FSpSetFLock") == 0 || strcmp(name, "FSpRstFLock") == 0) {
+			files[f].locked = strcmp(name, "FSpSetFLock") == 0;
 		} else if (strcmp(name, "FSpGetFInfo") == 0) {
 			memcpy(FK_GUEST(a[1], 16), files[f].finfo, 16);
 		} else {

@@ -172,6 +172,12 @@ OSStatus LSRegisterURL(CFURLRef inURL, Boolean inUpdate)
 	return status;
 }
 
+OSStatus _LSRegisterURLWithOptions(CFURLRef url, CFOptionFlags options)
+{
+	// The registrar refreshes the bundle's record on each registration request.
+	return LSRegisterURL(url, options != 0);
+}
+
 static Boolean is_application_url(CFURLRef url)
 {
 	CFStringRef extension = CFURLCopyPathExtension(url);

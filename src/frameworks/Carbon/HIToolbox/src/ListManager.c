@@ -334,6 +334,13 @@ static void standardDefinition(short message, Boolean selected, Rect* cellRect, 
 	}
 }
 
+// The standard definition for the classic environment's 'LDEF' 0 (the System's standard list definition, which the list definition of a 68k program
+// may call): internal, not in a public header (only the classic layer looks it up by name)
+void _HIListStandardDefinition(short message, Boolean selected, Rect* cellRect, Cell cell, short offset, short length, ListHandle list)
+{
+	standardDefinition(message, selected, cellRect, cell, offset, length, list);
+}
+
 static void callDefinition(ListHandle list, short message, Cell cell)
 {
 	ListRec* l = rec(list);

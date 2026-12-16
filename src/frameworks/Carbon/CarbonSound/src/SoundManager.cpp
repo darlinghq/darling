@@ -502,6 +502,16 @@ void callbackLoop(std::shared_ptr<Channel> ch)
 
 // ---- Sound headers ---------------------------------------------------------------------------
 
+// The sample formats of a compressed sound header that holds plain samples: unsigned 8-bit ('raw '), signed big-endian ('twos'), signed
+// little-endian ('sowt'); a format of 0 or 'NONE' (kSoundNotCompressed) is what an extended header holds (unsigned 8-bit, signed
+// big-endian 16-bit)
+enum
+{
+	kRawSampleFormat = 'raw ',
+	kTwosSampleFormat = 'twos',
+	kLittleEndianSampleFormat = 'sowt'
+};
+
 // Converts the sound header at `param2` to interleaved stereo samples at the sound's own rate.
 // Standard headers hold unsigned 8-bit mono; extended headers 8-bit unsigned or 16-bit signed
 // big-endian samples in one or two channels. Compressed headers, other sample sizes and sounds
@@ -521,6 +531,7 @@ OSErr parseSound(const SndCommand& cmd, Float64* sourceRate, std::vector<float>*
 	uint64_t frames;
 	unsigned channels, bits;
 	const uint8_t* data;
+	OSType coding = 0;	// the sample format of a compressed header: 'raw ', 'twos' or 'sowt'
 
 	if (header->encode == stdSH)
 	{
@@ -536,6 +547,27 @@ OSErr parseSound(const SndCommand& cmd, Float64* sourceRate, std::vector<float>*
 		channels = ext->numChannels;
 		bits = ext->sampleSize;
 		data = ext->samplePtr ? (const uint8_t*) ext->samplePtr : ext->sampleArea;
+	}
+	else if (header->encode == cmpSH)
+	{
+		// A compressed header whose compression ID is notCompressed or fixedCompression and whose format is a plain PCM format holds
+		// plain samples (Inside Macintosh: Sound, "Compressed Sound Header"; GetCompressionInfo describes 16-bit PCM with
+		// fixedCompression and 8-bit with notCompressed): the format says how they are coded. Other compression IDs and formats
+		// need a decoder, which this does not have.
+		const CmpSoundHeader* cmp = (const CmpSoundHeader*) header;
+		if (cmp->compressionID != notCompressed && cmp->compressionID != fixedCompression)
+			return badFormat;
+		frames = cmp->numFrames;
+		channels = cmp->numChannels;
+		bits = cmp->sampleSize;
+		data = cmp->samplePtr ? (const uint8_t*) cmp->samplePtr : cmp->sampleArea;
+		coding = cmp->format;
+		if (cmp->compressionID == fixedCompression && coding == 0)
+			return badFormat;
+		if (coding == kSoundNotCompressed)
+			coding = 0;
+		if (coding != 0 && coding != kRawSampleFormat && coding != kTwosSampleFormat && coding != kLittleEndianSampleFormat)
+			return badFormat;
 	}
 	else
 		return badFormat;
@@ -555,8 +587,11 @@ OSErr parseSound(const SndCommand& cmd, Float64* sourceRate, std::vector<float>*
 			if (bits == 16)
 			{
 				const uint8_t* p = data + (i * channels + c) * 2;
-				value[c] = (int16_t) ((p[0] << 8) | p[1]) / 32768.0f;
+				const int16_t sample = coding == kLittleEndianSampleFormat ? (int16_t) ((p[1] << 8) | p[0]) : (int16_t) ((p[0] << 8) | p[1]);
+				value[c] = sample / 32768.0f;
 			}
+			else if (coding == kTwosSampleFormat)
+				value[c] = (int8_t) data[i * channels + c] / 128.0f;
 			else
 				value[c] = (data[i * channels + c] - 128) / 128.0f;
 		}
@@ -1158,6 +1193,24 @@ OSErr SndSetSysBeepState(short sysBeepState)
 	std::lock_guard<std::mutex> lock(g_settingsLock);
 	g_sysBeepState = sysBeepState;
 	return noErr;
+}
+
+// The level of the Sound Driver's GetSoundVol and SetSoundVol, 0 to 7; a program that never sets it finds the loudest (GUESS.tsv C65). A level
+// outside the range is clamped to it. The host's own volume is not changed: it stays what the user set.
+static short g_soundVol = 7;
+
+void GetSoundVol(short* level)
+{
+	if (!level)
+		return;
+	std::lock_guard<std::mutex> lock(g_settingsLock);
+	*level = g_soundVol;
+}
+
+void SetSoundVol(short level)
+{
+	std::lock_guard<std::mutex> lock(g_settingsLock);
+	g_soundVol = level < 0 ? 0 : level > 7 ? 7 : level;
 }
 
 OSErr GetSysBeepVolume(long* level)

@@ -21,11 +21,15 @@
 // a 'DLOG' resource, or an 'ALRT' resource for an alert, with the items of a 'DITL' resource. The dialog's
 // reference is its window's reference, as on Mac OS X.
 //
-// The buttons, check boxes, radio buttons and the controls of 'CNTL' resources are controls of the Control Manager
-// in the window: they draw themselves and are tracked by the window's standard handling of clicks. The Dialog Manager
-// draws the other items into the window's QuickDraw port: static and edit text (word wrapped, with the dialog font),
-// the frame of edit text, the outline of the default button, 'PICT' pictures, 'ICON' icons, and user items through
-// the procedure SetDialogItem() gave them.
+// Every item is a control of the Control Manager in the window (GetDialogItemAsControl()). The buttons, check boxes,
+// radio buttons and the controls of 'CNTL' resources draw themselves and are tracked by the window's standard
+// handling of clicks. The other items (static and edit text, pictures, icons, user items) have a control that holds
+// their data: its kind and its data tags are those of a static text, edit text, picture, icon or user pane control,
+// and the text and selection of the text items are the item's (the control asks the Dialog Manager, which keeps the
+// text in the item's handle). The Dialog Manager draws these items itself into the window's QuickDraw port, so their
+// controls do not draw: static and edit text (word wrapped, with the dialog font, ParamText's ^0 to ^3 replaced in
+// static text), the frame of edit text, the outline of the default button, 'PICT' pictures, 'ICON' icons, and user
+// items through the procedure SetDialogItem() gave them.
 //
 // ModalDialog() runs the Carbon event loop until an enabled item is hit; the events go to their targets as usual,
 // except clicks outside the dialog. Return and Enter hit the default item, Escape and Command-period the cancel
@@ -40,7 +44,9 @@
 #include <HIToolbox/TextEdit.h>
 #include <HIToolbox/CarbonEvents.h>
 #include <HIToolbox/Controls.h>
+#include <HIToolbox/ControlDefinitions.h>
 #include <HIToolbox/MacWindows.h>
+#include "ControlsInternal.h"
 #include "HIToolboxPrivate.h"
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MacMemory.h>
@@ -107,6 +113,8 @@ typedef struct DialogItem
 	Rect bounds;
 	Handle text;			// static and edit text
 	ControlRef control;		// buttons, check boxes, radio buttons and 'CNTL' controls
+	ControlRef data;		// the other items: the control that holds the item's data (it does not draw)
+	SInt16 selStart, selEnd;	// edit text: the selection when the record is not over the item
 	SInt16 resourceID;		// pictures, icons and 'CNTL' controls
 	UserItemUPP proc;		// user items
 	CFStringRef string;		// the static text of a standard alert (its Handle is empty)
@@ -127,7 +135,7 @@ typedef struct Dialog
 	int modal;						// ModalDialog() is running for this dialog
 	SInt16 font;
 	EventHandlerRef handler;
-	TEHandle te;					// the record that edits the edit text; NULL when there is no edit text
+	TEHandle te;					// the record that edits the edit text; made with the dialog, covers the window when there is none
 	int teItem;						// the item the record is over, or -1
 	Handle ownedItems;				// the list of items NewDialog() was given: the dialog owns it
 	SInt16 alertIcon;				// the icon drawn in the corner of a standard alert, or -1
@@ -138,6 +146,32 @@ typedef struct Dialog
 	bool tracksCursor;
 	struct Dialog* next;
 } Dialog;
+
+// What a DialogRecord has after its WindowRecord (Inside Macintosh: Macintosh Toolbox Essentials, "Dialog Manager", "Dialog
+// Records"; DialogRecord in Dialogs.h). The dialog's window has room for it right after the fields of a WindowRecord, so a
+// program that uses a DialogPtr as a record (reading textH to call TEIdle, for one) finds them there.
+#pragma pack(push, 2)
+typedef struct DialogRecordFields
+{
+	Handle items;
+	TEHandle textH;
+	SInt16 editField;	// the number of the edit text item that has the focus, less one; -1 for none
+	SInt16 editOpen;
+	SInt16 aDefItem;
+} DialogRecordFields;
+#pragma pack(pop)
+
+static void syncRecordFields(Dialog* d)
+{
+	DialogRecordFields* f = _HIWindowDialogFields(d->window);
+
+	if (!f)
+		return;
+	f->items = d->ownedItems;
+	f->textH = d->te;
+	f->editField = (SInt16) d->focus;
+	f->aDefItem = (SInt16) d->defaultItem;
+}
 
 static Dialog* g_dialogs;
 static SInt16 g_dialogFont;
@@ -213,7 +247,7 @@ static bool isTextItem(const DialogItem* item)
 
 static CTFontRef copyDialogFont(SInt16 font);
 
-// The record that edits the edit text (made when the dialog has some)
+// The record that edits the edit text (a DialogRecord\x27s textH)
 static void ensureTE(Dialog* d)
 {
 	if (d->te)
@@ -226,18 +260,22 @@ static void ensureTE(Dialog* d)
 		if (kindOf(&d->items[i]) == editText)
 			first = i;
 	}
-	if (first < 0)
-		return;
-
 	GrafPtr saved = NULL, port = (GrafPtr) GetWindowPort(d->window);
+	Rect bounds;
 
+	// A dialog without edit text has a record too (a DialogRecord\x27s textH is not NULL); it covers the window
+	if (first >= 0)
+		bounds = d->items[first].bounds;
+	else
+		GetWindowPortBounds(d->window, &bounds);
 	GetPort(&saved);
 	SetPort(port);
 	TextFont(d->font);
 	TextSize(kTextSize);
-	d->te = TENew(&d->items[first].bounds, &d->items[first].bounds);
+	d->te = TENew(&bounds, &bounds);
 	SetPort(saved);
 	d->teItem = -1;
+	syncRecordFields(d);
 }
 
 // The text of the record goes back to the item it is over
@@ -248,6 +286,9 @@ static void saveTE(Dialog* d)
 
 	DialogItem* item = &d->items[d->teItem];
 	Size n = _RecordGetMMHandleSize((*d->te)->hText);
+
+	item->selStart = (*d->te)->selStart;
+	item->selEnd = (*d->te)->selEnd;
 
 	if (n > 255)
 		n = 255;
@@ -274,9 +315,15 @@ static void loadTE(Dialog* d, int index)
 	TESetSelect(0, 32767, d->te);
 }
 
-// A copy of a resource's data; the resource itself stays loaded for others that use it
+// A copy of a resource's data; the resource itself stays loaded for others that use it. A classic program that keeps its
+// resources packed has them unpacked by its own check-load routine first (_HISetClassicResourceLoader).
 static unsigned char* copyResource(ResType type, SInt16 id, Size* length)
 {
+	unsigned char* checked = _HICopyClassicResource(type, id, length);
+
+	if (checked)
+		return checked;
+
 	Handle h = GetResource(type, id);
 
 	*length = 0;
@@ -292,6 +339,130 @@ static unsigned char* copyResource(ResType type, SInt16 id, Size* length)
 	*length = n;
 	return copy;
 }
+
+#pragma mark Text of the items
+
+// The text of the items is the handle of the item (MacRoman); the control of the item asks for it and tells of
+// changes (HIControlTextOwner)
+static DialogItem* itemOfControl(Dialog* d, ControlRef control)
+{
+	for (int i = 0; i < d->count; i++)
+	{
+		if (d->items[i].data == control)
+			return &d->items[i];
+	}
+	return NULL;
+}
+
+static void redrawItem(Dialog* d, int index);
+static void setItemControlBounds(DialogItem* item);
+
+static CFStringRef copyItemText(ControlRef control, void* refCon)
+{
+	Dialog* d = refCon;
+	DialogItem* item = itemOfControl(d, control);
+
+	if (!item)
+		return NULL;
+	if (item->string)
+		return CFRetain(item->string);
+	if (d->te && d->teItem == (int) (item - d->items))
+		saveTE(d);
+
+	Size n = item->text && *item->text ? _RecordGetMMHandleSize(item->text) : 0;
+
+	return CFStringCreateWithBytes(NULL, n ? (const UInt8*) *item->text : (const UInt8*) "", n, kCFStringEncodingMacRoman, false);
+}
+
+// New text for the item: the handle (and the record, when it is over the item) get it and the item is drawn again
+static OSStatus setItemBytes(Dialog* d, DialogItem* item, const unsigned char* bytes, size_t length)
+{
+	int index = (int) (item - d->items);
+
+	if (!item->text || _RecordSetMMHandleSize(item->text, length) != 0)
+		return memFullErr;
+	if (length)
+		memcpy(*item->text, bytes, length);
+	if (d->te && d->teItem == index)
+	{
+		TESetText(length ? *item->text : "", length, d->te);
+		TESetSelect(32767, 32767, d->te);
+	}
+	redrawItem(d, index);
+	return noErr;
+}
+
+static OSStatus setItemText(ControlRef control, CFStringRef text, void* refCon)
+{
+	Dialog* d = refCon;
+	DialogItem* item = itemOfControl(d, control);
+	CFIndex length = 0, capacity = CFStringGetMaximumSizeForEncoding(CFStringGetLength(text), kCFStringEncodingMacRoman) + 1;
+	OSStatus status;
+
+	if (!item)
+		return paramErr;
+
+	UInt8* bytes = malloc(capacity);
+
+	if (!bytes)
+		return memFullErr;
+	if (CFStringGetBytes(text, CFRangeMake(0, CFStringGetLength(text)), kCFStringEncodingMacRoman, '?', false, bytes, capacity, &length) <= 0)
+		length = 0;
+	if (item->string)
+	{
+		// the text of a standard alert
+		CFRelease(item->string);
+		item->string = CFStringCreateCopy(NULL, text);
+		redrawItem(d, (int) (item - d->items));
+		status = noErr;
+	}
+	else
+		status = setItemBytes(d, item, bytes, (size_t) length);
+	free(bytes);
+	return status;
+}
+
+static OSStatus getItemSelection(ControlRef control, SInt16* start, SInt16* end, void* refCon)
+{
+	Dialog* d = refCon;
+	DialogItem* item = itemOfControl(d, control);
+
+	if (!item)
+		return paramErr;
+	if (d->te && d->teItem == (int) (item - d->items))
+	{
+		*start = (*d->te)->selStart;
+		*end = (*d->te)->selEnd;
+	}
+	else
+	{
+		*start = item->selStart;
+		*end = item->selEnd;
+	}
+	return noErr;
+}
+
+static OSStatus setItemSelection(ControlRef control, SInt16 start, SInt16 end, void* refCon)
+{
+	Dialog* d = refCon;
+	DialogItem* item = itemOfControl(d, control);
+
+	if (!item)
+		return paramErr;
+	if (d->te && d->teItem == (int) (item - d->items))
+	{
+		TESetSelect(start, end, d->te);
+		redrawItem(d, (int) (item - d->items));
+	}
+	else
+	{
+		item->selStart = start;
+		item->selEnd = end;
+	}
+	return noErr;
+}
+
+static const HIControlTextOwner kItemTextOwner = { copyItemText, setItemText, getItemSelection, setItemSelection };
 
 #pragma mark Drawing
 
@@ -553,12 +724,23 @@ static CGRect cgRect(const Rect* r)
 // An 'ICON' resource: 32 by 32 pixels, one bit each, scaled to the rectangle
 static void drawIcon(CGContextRef ctx, const DialogItem* item)
 {
-	Handle icon = GetResource('ICON', item->resourceID);
+	Size size;
+	unsigned char* checked = _HICopyClassicResource('ICON', item->resourceID, &size);
+	Handle icon = checked ? NULL : GetResource('ICON', item->resourceID);
 
-	if (!icon || !*icon || GetHandleSize(icon) < 128)
+	if (!checked)
+	{
+		if (!icon || !*icon)
+			return;
+		size = GetHandleSize(icon);
+	}
+	if (size < 128)
+	{
+		free(checked);
 		return;
+	}
 
-	const unsigned char* bits = (const unsigned char*) *icon;
+	const unsigned char* bits = checked ? checked : (const unsigned char*) *icon;
 	CGFloat w = (item->bounds.right - item->bounds.left) / 32.0, h = (item->bounds.bottom - item->bounds.top) / 32.0;
 
 	CGContextSetRGBFillColor(ctx, 0, 0, 0, 1);
@@ -570,6 +752,7 @@ static void drawIcon(CGContextRef ctx, const DialogItem* item)
 				CGContextFillRect(ctx, CGRectMake(item->bounds.left + x * w, item->bounds.top + y * h, w, h));
 		}
 	}
+	free(checked);
 }
 
 // The items the Dialog Manager draws (not the controls), into the dialog's port; only: one item, or -1 for all
@@ -595,12 +778,15 @@ static void drawItems(Dialog* d, int only)
 			continue;
 		if (kindOf(item) == picItem)
 		{
-			Handle picture = (Handle) GetPicture(item->resourceID);
+			Handle checked = _HINewClassicResourceHandle('PICT', item->resourceID);   // unpacked by the classic program's check-load routine
+			Handle picture = checked ? checked : (Handle) GetPicture(item->resourceID);
 
 			ClipRect(&item->bounds);
 			if (picture)
 				DrawPicture((PicHandle) picture, &item->bounds);
 			SetClip(clip);
+			if (checked)
+				DisposeHandle(checked);
 		}
 		else if (kindOf(item) == userItem && item->proc)
 			InvokeUserItemUPP(refOf(d), (DialogItemIndex) (i + 1), item->proc);
@@ -792,6 +978,7 @@ static void setFocus(Dialog* d, int index)
 		saveTE(d);
 	}
 	d->focus = index;
+	syncRecordFields(d);
 	if (index >= 0)
 	{
 		loadTE(d, index);
@@ -1368,8 +1555,25 @@ static OSStatus addItems(Dialog* d, const unsigned char* raw, Size size, bool bi
 				if (!item->text)
 					return memFullErr;
 				memcpy(*item->text, data, n);
+				if (kindOf(item) == statText)
+					status = CreateStaticTextControl(d->window, &item->bounds, NULL, NULL, &item->data);
+				else
+					status = CreateEditTextControl(d->window, &item->bounds, NULL, false, false, NULL, &item->data);
+				if (status == noErr)
+					_HIControlSetTextOwner(item->data, &kItemTextOwner, d);
+				break;
+			case picItem:
+				status = CreatePictureControl(d->window, &item->bounds, &(ControlButtonContentInfo) { kControlContentPictRes, { item->resourceID } }, true, &item->data);
+				break;
+			case iconItem:
+				status = CreateIconControl(d->window, &item->bounds, &(ControlButtonContentInfo) { kControlContentICONRes, { item->resourceID } }, true, &item->data);
+				break;
+			case userItem:
+				status = CreateUserPaneControl(d->window, &item->bounds, 0, &item->data);
 				break;
 		}
+		if (status == noErr && item->data)
+			status = HIViewSetDrawingEnabled(item->data, false);   // the Dialog Manager draws the item
 		if (status != noErr)
 			return status;
 		d->count++;
@@ -1414,6 +1618,15 @@ static OSStatus windowClassOf(SInt16 procID, bool closeBox, WindowClass* cls, Wi
 			*attributes = 0;
 			return noErr;
 	}
+	// The other window definitions (floating windows, the Appearance ones) are the Window Manager's: a dialog is made
+	// with the window definition ID that NewWindow() takes
+	WindowAttributes windowAttributes;
+
+	if (_HIWindowClassOfProcID(procID, cls, &windowAttributes))
+	{
+		*attributes |= windowAttributes;
+		return noErr;
+	}
 	return paramErr;
 }
 
@@ -1425,7 +1638,7 @@ static void positionWindow(WindowRef window, WindowRef parent, UInt16 position)
 
 // A dialog with the items of a list: in memory, or from a 'DITL' resource (itemsID)
 static Dialog* makeDialogOfItems(const Rect* bounds, WindowClass cls, WindowAttributes attributes, const unsigned char* title,
-	const unsigned char* items, Size size, int big, UInt16 position, bool visible, WindowRef behind, SRefCon refCon)
+	const unsigned char* items, Size size, int big, UInt16 position, bool visible, WindowRef behind, SRefCon refCon, SInt16 procID)
 {
 	WindowRef parent = FrontNonFloatingWindow();
 	Dialog* d = items ? calloc(1, sizeof(Dialog)) : NULL;
@@ -1444,6 +1657,11 @@ static Dialog* makeDialogOfItems(const Rect* bounds, WindowClass cls, WindowAttr
 		discard(d);
 		return NULL;
 	}
+#ifndef __LP64__
+	// Like the windows of NewWindow, the program gets the events of a dialog (WaitNextEvent) and passes them on to
+	// DialogSelect; a modal dialog is run by ModalDialog, which takes them itself
+	_HIWindowSetClassic(d->window);
+#endif
 	if (title && title[0])
 	{
 		CFStringRef string = CFStringCreateWithPascalString(NULL, title, kCFStringEncodingMacRoman);
@@ -1455,6 +1673,9 @@ static Dialog* makeDialogOfItems(const Rect* bounds, WindowClass cls, WindowAttr
 		}
 	}
 	SetWRefCon(d->window, refCon);
+	// A window definition function of the classic environment is the window's own, as NewWindow() gives it
+	if (procID >= 0)
+		_HIWindowUseClassicDefinition(d->window, procID);
 
 	// The first edit text item has the focus
 	for (int i = 0; i < d->count && d->focus < 0; i++)
@@ -1462,6 +1683,8 @@ static Dialog* makeDialogOfItems(const Rect* bounds, WindowClass cls, WindowAttr
 		if (kindOf(&d->items[i]) == editText)
 			d->focus = i;
 	}
+	ensureTE(d);
+	syncRecordFields(d);
 
 	static const EventTypeSpec kEvents[] = {
 		{ kEventClassWindow, kEventWindowDrawContent }, { kEventClassWindow, kEventWindowClickContentRgn },
@@ -1488,11 +1711,11 @@ static Dialog* makeDialogOfItems(const Rect* bounds, WindowClass cls, WindowAttr
 }
 
 static Dialog* makeDialog(const Rect* bounds, WindowClass cls, WindowAttributes attributes, const unsigned char* title, SInt16 itemsID,
-	UInt16 position, bool visible, WindowRef behind, SRefCon refCon)
+	UInt16 position, bool visible, WindowRef behind, SRefCon refCon, SInt16 procID)
 {
 	Size size = 0;
 	unsigned char* items = copyResource('DITL', itemsID, &size);
-	Dialog* d = items ? makeDialogOfItems(bounds, cls, attributes, title, items, size, 1, position, visible, behind, refCon) : NULL;
+	Dialog* d = items ? makeDialogOfItems(bounds, cls, attributes, title, items, size, 1, position, visible, behind, refCon, procID) : NULL;
 
 	free(items);
 	return d;
@@ -1522,7 +1745,7 @@ DialogRef GetNewDialog(SInt16 dialogID, void* dStorage, WindowRef behind)
 		{
 			SRefCon refCon = (SRefCon) (uintptr_t) ((UInt32) be16(raw + 14) << 16 | be16(raw + 16));
 
-			d = makeDialog(&bounds, cls, attributes, raw + 20, (SInt16) be16(raw + 18), position, raw[10] != 0, behind, refCon);
+			d = makeDialog(&bounds, cls, attributes, raw + 20, (SInt16) be16(raw + 18), position, raw[10] != 0, behind, refCon, (SInt16) be16(raw + 8));
 		}
 	}
 	free(raw);
@@ -1597,8 +1820,7 @@ void SetDialogItem(DialogRef theDialog, DialogItemIndex itemNo, DialogItemType i
 	if (box)
 	{
 		it->bounds = *box;
-		if (it->control)
-			SetControlBounds(it->control, box);
+		setItemControlBounds(it);
 	}
 }
 
@@ -1640,6 +1862,11 @@ void SetDialogItemText(Handle item, ConstStr255Param text)
 	}
 	if (!item)
 		return;
+	if (it && d && it->text == item)
+	{
+		setItemBytes(d, it, text + 1, text[0]);
+		return;
+	}
 	if (_RecordSetMMHandleSize(item, text[0]) != 0)
 		return;
 	if (text[0])
@@ -1670,6 +1897,13 @@ static void setHidden(DialogRef theDialog, DialogItemIndex itemNo, bool hidden)
 		else
 			ShowControl(it->control);
 	}
+	if (it->data)
+	{
+		if (hidden)
+			HideControl(it->data);
+		else
+			ShowControl(it->data);
+	}
 	if (!hidden)
 		InvalWindowRect(d->window, &area);
 }
@@ -1698,6 +1932,7 @@ OSStatus SetDialogDefaultItem(DialogRef theDialog, DialogItemIndex newItem)
 	if (!d || newItem < 0 || newItem > d->count)
 		return paramErr;
 	d->defaultItem = newItem;
+	syncRecordFields(d);
 	if (IsWindowVisible(d->window))
 		InvalWindowRect(d->window, &(Rect) { -32768, -32768, 32767, 32767 });
 	return noErr;
@@ -1778,7 +2013,7 @@ DialogItemIndex Alert(SInt16 alertID, ModalFilterUPP modalFilter)
 	if (!(stage & 4))
 		return -1;
 
-	Dialog* d = makeDialog(&bounds, kAlertWindowClass, 0, NULL, itemsID, position, false, (WindowRef) -1, 0);
+	Dialog* d = makeDialog(&bounds, kAlertWindowClass, 0, NULL, itemsID, position, false, (WindowRef) -1, 0, -1);
 
 	if (!d)
 		return -1;
@@ -1846,7 +2081,7 @@ static DialogRef newDialog(const Rect* boundsRect, ConstStr255Param title, Boole
 	if (!copy)
 		return NULL;
 	memcpy(copy, *items, size);
-	d = makeDialogOfItems(boundsRect, cls, attributes, title, copy, size, -1, 0, visible, behind, (SRefCon) refCon);
+	d = makeDialogOfItems(boundsRect, cls, attributes, title, copy, size, -1, 0, visible, behind, (SRefCon) refCon, procID);
 	free(copy);
 	// The list is the dialog's from now on (macOS disposes of it with the dialog, and the program must not)
 	if (d)
@@ -1942,6 +2177,8 @@ void ShortenDITL(DialogRef theDialog, DialogItemIndex numberItems)
 
 		if (item->control)
 			DisposeControl(item->control);
+		if (item->data)
+			DisposeControl(item->data);
 		if (item->text)
 			_RecordDisposeMMHandle(item->text);
 		if (item->string)
@@ -2013,15 +2250,23 @@ void ResetAlertStage(void)
 	g_alertStage = 0;
 }
 
+static void setItemControlBounds(DialogItem* item)
+{
+	if (item->control)
+		SetControlBounds(item->control, &item->bounds);
+	if (item->data)
+		SetControlBounds(item->data, &item->bounds);
+}
+
 OSStatus GetDialogItemAsControl(DialogRef inDialog, SInt16 inItemNo, ControlRef* outControl)
 {
 	DialogItem* item = itemOf(dialogOf(inDialog), inItemNo);
 
 	if (!outControl)
 		return paramErr;
-	if (!item || !item->control)
+	if (!item || (!item->control && !item->data))
 		return paramErr;
-	*outControl = item->control;
+	*outControl = item->control ? item->control : item->data;
 	return noErr;
 }
 
@@ -2033,8 +2278,7 @@ OSStatus MoveDialogItem(DialogRef inDialog, SInt16 inItemNo, SInt16 inHoriz, SIn
 	if (!item)
 		return paramErr;
 	OffsetRect(&item->bounds, inHoriz - item->bounds.left, inVert - item->bounds.top);
-	if (item->control)
-		SetControlBounds(item->control, &item->bounds);
+	setItemControlBounds(item);
 	if (IsWindowVisible(d->window))
 		InvalWindowRect(d->window, &(Rect) { -32768, -32768, 32767, 32767 });
 	return noErr;
@@ -2049,8 +2293,7 @@ OSStatus SizeDialogItem(DialogRef inDialog, SInt16 inItemNo, SInt16 inWidth, SIn
 		return paramErr;
 	item->bounds.right = item->bounds.left + inWidth;
 	item->bounds.bottom = item->bounds.top + inHeight;
-	if (item->control)
-		SetControlBounds(item->control, &item->bounds);
+	setItemControlBounds(item);
 	if (IsWindowVisible(d->window))
 		InvalWindowRect(d->window, &(Rect) { -32768, -32768, 32767, 32767 });
 	return noErr;
@@ -2342,7 +2585,7 @@ static OSStatus createStandardAlert(AlertType alertType, CFStringRef error, CFSt
 	// The window class of a movable alert; the position is at a third of the screen's height
 	Rect bounds = { 0, 0, height, kAlertWidth };
 	Dialog* d = makeDialogOfItems(&bounds, kMovableModalWindowClass, 0, NULL, list, (Size) length, 1,
-		param.position ? param.position : 0x300A, false, (WindowRef) -1, 0);
+		param.position ? param.position : 0x300A, false, (WindowRef) -1, 0, -1);
 
 	if (!d)
 		return memFullErr;

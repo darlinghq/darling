@@ -4,6 +4,7 @@ typedef NSString *AVMetadataKey;
 typedef NSString *AVMetadataKeySpace;
 
 extern const AVMetadataKeySpace AVMetadataKeySpaceCommon;
+extern const AVMetadataKeySpace AVMetadataKeySpaceQuickTimeUserData;
 
 extern const AVMetadataKey AVMetadataCommonKeyAlbumName;
 extern const AVMetadataKey AVMetadataCommonKeyArtist;
@@ -12,6 +13,7 @@ extern const AVMetadataKey AVMetadataCommonKeyDescription;
 extern const AVMetadataKey AVMetadataCommonKeyTitle;
 
 extern const AVMetadataKey AVMetadataID3MetadataKeyUserURL;
+extern const AVMetadataKey AVMetadataQuickTimeUserDataKeyTaggedCharacteristic;
 
 typedef NSString *AVMediaType;
 typedef NSString *AVFileType;

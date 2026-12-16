@@ -23,7 +23,10 @@
 
    ClassicScreenScale.<creator>, then ClassicScreenScale (1 to 4, 2 by default; a number, or a string of one digit) is how many
    pixels of the host's window each pixel of a classic screen takes, in either direction; a scale at which the screen does not fit
-   the display is stepped down. It has no meaning with windows of the window system. */
+   the display is stepped down. It has no meaning with windows of the window system.
+
+   ClassicScreenDepth.<creator>, then ClassicScreenDepth (8, 16 or 32; a number or a string) sets the main screen to that depth
+   (SetDepth) when the application starts, in both modes. Without it the screen keeps the depth of the display (32). */
 #ifndef CLASSIC_SCREEN_H
 #define CLASSIC_SCREEN_H
 
@@ -39,6 +42,7 @@
 #define CLASSIC_SCREEN_KEY "ClassicScreen"
 #define CLASSIC_SCREEN_SIZE_KEY "ClassicScreenSize"
 #define CLASSIC_SCREEN_SCALE_KEY "ClassicScreenScale"
+#define CLASSIC_SCREEN_DEPTH_KEY "ClassicScreenDepth"
 #define CLASSIC_SCREEN_WIDTH 512
 #define CLASSIC_SCREEN_HEIGHT 342
 #define CLASSIC_WINDOWED_WIDTH 640   /* the screen of an application with windows of the window system: the 13-inch colour Mac's */

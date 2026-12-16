@@ -23,6 +23,7 @@
 #include "classic_scrap.h"
 #include "classic_qd_carbon.h"
 #include "classic_windows.h"
+#include "classic_lists.h"
 #include "classic_controls.h"
 #include "classic_callable.h"
 #endif
@@ -185,7 +186,10 @@ static int seg_load_copy(struct classic_launch *l, int16_t id, uint8_t **host, u
 	const uint8_t *data;
 	uint32_t size, at;
 
-	if (!classic_carbon_host_get_code(&l->carbon, id, &data, &size) || size == 0)
+	if (!(l->code_hook != NULL && l->code_hook(l->code_hook_ctx, id, &data, &size))
+		&& !classic_carbon_host_get_code(&l->carbon, id, &data, &size))
+		return 0;
+	if (size == 0)
 		return 0;
 	at = classic_zone_new_ptr(l->mem.zone, (int32_t)size, 0);
 	if (!at)
@@ -339,6 +343,8 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 
 	memset(l, 0, sizeof *l);
 	l->opened_res_ref = -1;
+	l->res_path = path;
+	l->res_file = file;
 	res_guard_save(&guard, host);
 	rfs = cfm_resfork_open(path, file, host, why, sizeof why);
 	if (rfs == CFM_RESFORK_NONE) {
@@ -481,6 +487,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	classic_windows_bind(&l->env, l->img.lowmem.host);
 	classic_controls_bind(&l->env);
 	classic_files_bind(&l->env);
+	classic_lists_bind(&l->env);
 	classic_files_publish_tables(&l->env);
 	classic_vbl_bind(&l->env);
 	classic_callable_install(&l->env);

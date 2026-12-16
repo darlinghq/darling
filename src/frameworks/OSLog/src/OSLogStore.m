@@ -83,6 +83,35 @@ static void set_log_error(NSError **error, NSInteger code, NSString *description
 }
 @end
 
+@interface OSLogMessageComponent ()
+- (instancetype)initWithLiteral:(NSString *)literal;
+@end
+
+@implementation OSLogMessageComponent
+- (instancetype)initWithLiteral:(NSString *)literal
+{
+	self = [super init];
+	if (self)
+		_formatSubstring = [literal copy];
+	return self;
+}
+
+- (NSString *)placeholder { return @""; }
+- (OSLogMessageComponentArgumentCategory)argumentCategory { return OSLogMessageComponentArgumentCategoryUndefined; }
+- (NSData *)argumentDataValue { return nil; }
+- (double)argumentDoubleValue { return 0; }
+- (int64_t)argumentInt64Value { return 0; }
+- (NSNumber *)argumentNumberValue { return nil; }
+- (NSString *)argumentStringValue { return nil; }
+- (uint64_t)argumentUInt64Value { return 0; }
+
+- (void)dealloc
+{
+	[_formatSubstring release];
+	[super dealloc];
+}
+@end
+
 @implementation OSLogEntryLog
 - (instancetype)initWithRecord:(asl_object_t)record
 {
@@ -100,6 +129,19 @@ static void set_log_error(NSError **error, NSInteger code, NSString *description
 - (NSString *)process
 {
 	return _sender;
+}
+
+- (NSString *)formatString
+{
+	// ASL retains the rendered message. Percent signs in a literal are not placeholders.
+	return [self.composedMessage stringByReplacingOccurrencesOfString:@"%" withString:@"%%"];
+}
+
+- (NSArray<OSLogMessageComponent *> *)components
+{
+	// A message without retained arguments is represented by its terminal literal component.
+	OSLogMessageComponent *component = [[OSLogMessageComponent alloc] initWithLiteral:self.formatString];
+	return @[[component autorelease]];
 }
 
 - (void)dealloc

@@ -47,6 +47,8 @@ int main(void)
 	answers(gestaltDisplayMgrVers, 0x40000);
 	answers(gestaltAppleEventsAttr, 0x17);
 	answers(gestaltFSAttr, 0x3d332);
+	answers('drag', 0x3f);	// the Drag Manager: all six attribute bits
+	answers('fold', 0x11);	// the Folder Manager
 	answers(gestaltIconUtilitiesAttr, 0x1f);
 #ifndef __LP64__
 	// macOS 10.14 answers the keyboard type to 32-bit processes only

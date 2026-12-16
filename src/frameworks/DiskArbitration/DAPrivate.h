@@ -44,6 +44,7 @@ struct __DASession
 	// Used only on queue: whether the reply to the last hello is still to come, its number, and the events that
 	// arrived before it.
 	bool helloPending;
+	bool idle; // under lock; updated from the daemon
 	unsigned helloNumber;
 	xpc_object_t earlyEvents;
 

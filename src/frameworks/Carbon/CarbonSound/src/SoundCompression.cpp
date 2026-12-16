@@ -47,7 +47,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // Invalid arguments (NULL buffers, numChannels 0 or whichChannel outside 1 to numChannels) are not documented
 // to fail, since the routines return nothing; they leave the output untouched.
 //
-// Comp3to1 and Comp6to1 are not provided: the host's FFmpeg has no MACE encoder.
+// Comp3to1 and Comp6to1 (the compressors) cannot encode: the host's FFmpeg has no MACE encoder and the algorithm has no public specification.
+// They exist so that a program that imports them loads (a missing import stops the program at load time), and they leave the output buffer and the
+// state blocks as they were, so that nothing that is not MACE is ever written. Test: tests/src/sound_manager_mace.c
 // Test: tests/src/sound_manager_mace.c, tests/ppc-audio/ppc_sound_manager.c
 
 #include <CarbonSound/Sound.h>
@@ -230,6 +232,14 @@ void expand(unsigned kind, const void* inBuffer, void* outBuffer, unsigned long 
 }
 
 } // namespace
+
+void Comp3to1(const void*, void*, unsigned long, const void*, void*, unsigned long, unsigned long)
+{
+}
+
+void Comp6to1(const void*, void*, unsigned long, const void*, void*, unsigned long, unsigned long)
+{
+}
 
 void Exp1to3(const void* inBuffer, void* outBuffer, unsigned long cnt, const void* inState, void* outState,
 	unsigned long numChannels, unsigned long whichChannel)

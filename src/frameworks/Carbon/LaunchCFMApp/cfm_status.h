@@ -49,6 +49,7 @@ struct cfm_miss {
 	const char *library;
 	const char *symbol;
 	const char *image;  /* CFM_MISS_LOAD only: the Mach-O image that did not load; NULL otherwise */
+	const char *why;    /* CFM_MISS_LOAD only: the host's reason (cfm_host.library_error), or NULL */
 	unsigned symbol_class;
 	unsigned param;  /* CFM_MISS_CALLBACK and CFM_MISS_ADAPTER only: the index of the parameter, from 0 */
 };

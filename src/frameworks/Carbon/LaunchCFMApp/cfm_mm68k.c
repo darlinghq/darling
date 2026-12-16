@@ -255,7 +255,7 @@ static int parse_rd(struct cfm_mm68k *mm, uint32_t upp, uint32_t want_isa, struc
 
 	if (!cfm_rd_parse(rd_read, mm, upp, want_isa, &r))
 		return 0;
-	out->thunk = upp; out->proc = r.proc; out->proc_info = r.proc_info; out->isa = r.isa;
+	out->thunk = upp; out->proc = cfm_rd_proc_address(upp, &r); out->proc_info = r.proc_info; out->isa = r.isa;
 	return 1;
 }
 
