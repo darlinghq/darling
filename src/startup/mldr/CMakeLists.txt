@@ -28,6 +28,7 @@ set(mldr_sources
 	emu/emu_external.c
 	exec_policy.c
 	commpage.c
+	tsd_rewrite.c
 	elfcalls/elfcalls.c
 	elfcalls/dlopen_host.c
 	elfcalls/native_fork.c
@@ -40,6 +41,7 @@ if (NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
 endif()
 
 add_executable(mldr ${mldr_sources})
+set_source_files_properties(tsd_rewrite.c PROPERTIES COMPILE_OPTIONS "-O2")
 
 # the emulation layer, with the guest architectures src/startup/CMakeLists.txt chose for this host
 if (DARLING_EMU_GUESTS)
@@ -235,11 +237,11 @@ target_include_directories(mldr_commpage_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR
 add_test(NAME mldr_commpage COMMAND mldr_commpage_test)
 set_tests_properties(mldr_commpage PROPERTIES SKIP_RETURN_CODE 77)
 
-add_executable(mldr_tsd_rewrite_test ${CMAKE_SOURCE_DIR}/tests/mldr/tsd_rewrite.c)
+add_executable(mldr_tsd_rewrite_test ${CMAKE_SOURCE_DIR}/tests/mldr/tsd_rewrite.c tsd_rewrite.c)
 target_include_directories(mldr_tsd_rewrite_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME mldr_tsd_rewrite COMMAND mldr_tsd_rewrite_test)
 
-add_executable(mldr_segment_mapping_test ${CMAKE_SOURCE_DIR}/tests/mldr/segment_mapping.c exec_policy.c)
+add_executable(mldr_segment_mapping_test ${CMAKE_SOURCE_DIR}/tests/mldr/segment_mapping.c exec_policy.c tsd_rewrite.c)
 target_include_directories(mldr_segment_mapping_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME mldr_segment_mapping COMMAND mldr_segment_mapping_test)
 
