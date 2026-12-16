@@ -20,6 +20,7 @@
 /* Keep runtime NULL argument checks intact under -O2. */
 #define VIMAGE_NON_NULL(...)
 #include <Accelerate/vImage.h>
+#include "vImageInternal.h"
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -30,8 +31,7 @@
 
 #define VIMAGE_YCBCR_CONVERT_VALID_FLAGS ( \
     kvImageGetTempBufferSize | \
-    kvImageDoNotTile | \
-    kvImagePrintDiagnosticsToConsole \
+    kvImageDoNotTile \
 )
 
 static const vImage_YpCbCrToARGBMatrix s_itu_r_601_4_matrix = {
@@ -138,18 +138,10 @@ static inline int32_t clamp_i32(int32_t val, int32_t lo, int32_t hi) {
     return val;
 }
 
-static inline uint8_t clamp_round_u8(float val) {
-    if (val <= 0.0f)
-        return 0;
-    if (val >= 255.0f)
-        return 255;
-    return (uint8_t)(val + 0.5f);
-}
-
 static inline void write_ypcbcr_pixel(uint8_t *dst, const uint8_t map[4], uint8_t alpha,
                                       int32_t yp, int32_t yp_bias, float yp_scale,
                                       float cr_term, float cg_term, float cb_term) {
-    float fy = (float)(yp - yp_bias) * yp_scale;
+    float fy = (float)((int64_t)yp - (int64_t)yp_bias) * yp_scale;
     uint8_t px[4] = {
         alpha,
         clamp_round_u8(fy + cr_term),
@@ -335,8 +327,8 @@ vImage_Error vImageConvert_422YpCbYpCr8ToARGB8888(
             int32_t yp1 = clamp_i32(blk[2], yp_min, yp_max);
             int32_t cr0 = clamp_i32(blk[3], cbcr_min, cbcr_max);
 
-            float dcb = (float)(cb0 - cbcr_bias);
-            float dcr = (float)(cr0 - cbcr_bias);
+            float dcb = (float)((int64_t)cb0 - (int64_t)cbcr_bias);
+            float dcr = (float)((int64_t)cr0 - (int64_t)cbcr_bias);
             float cr_term = dcr * cr_r;
             float cg_term = dcb * cb_g + dcr * cr_g;
             float cb_term = dcb * cb_b;
@@ -352,8 +344,8 @@ vImage_Error vImageConvert_422YpCbYpCr8ToARGB8888(
             int32_t cb0 = clamp_i32(blk[1], cbcr_min, cbcr_max);
             int32_t cr0 = clamp_i32(blk[3], cbcr_min, cbcr_max);
 
-            float dcb = (float)(cb0 - cbcr_bias);
-            float dcr = (float)(cr0 - cbcr_bias);
+            float dcb = (float)((int64_t)cb0 - (int64_t)cbcr_bias);
+            float dcr = (float)((int64_t)cr0 - (int64_t)cbcr_bias);
             write_ypcbcr_pixel(drow + pairs * 8, map, alpha, yp0, yp_bias, yp_scale,
                                dcr * cr_r, dcb * cb_g + dcr * cr_g, dcb * cb_b);
         }

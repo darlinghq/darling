@@ -68,6 +68,14 @@ static inline bool VIFormatHasAlpha(const VIFormat *f) {
 }
 static inline bool VIFormatIsGray(const VIFormat *f) { return f->space == VISpaceGray22 || f->space == VISpaceGray18 || f->space == VISpaceLinearGray; }
 
+static inline uint8_t clamp_round_u8(float val) {
+    if (val <= 0.0f)
+        return 0;
+    if (val >= 255.0f)
+        return 255;
+    return (uint8_t)(val + 0.5f);
+}
+
 // The error code for a format that cannot be described (kvImageInvalidImageFormat) or 0.
 VI_PRIVATE int VIFormatCheck(const VIFormat *f);
 

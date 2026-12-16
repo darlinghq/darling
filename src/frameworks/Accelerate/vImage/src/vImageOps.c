@@ -20,6 +20,7 @@
 /* Keep runtime NULL argument checks intact under -O2. */
 #define VIMAGE_NON_NULL(...)
 #include <Accelerate/vImage.h>
+#include "vImageInternal.h"
 #include <limits.h>
 #include <math.h>
 #include <stdbool.h>
@@ -78,14 +79,6 @@ static inline void compute_scale_sample(vImagePixelCount dst_idx, double scale, 
     out->i1 = (vImagePixelCount)i1;
     out->w = (float)w;
     out->one_minus_w = 1.0f - (float)w;
-}
-
-static inline uint8_t clamp_round_u8(float val) {
-    if (val <= 0.0f)
-        return 0;
-    if (val >= 255.0f)
-        return 255;
-    return (uint8_t)(val + 0.5f);
 }
 
 static bool valid_buffer_bounds(const vImage_Buffer *buf, size_t bpp) {
