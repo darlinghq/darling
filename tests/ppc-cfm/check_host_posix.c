@@ -5,6 +5,7 @@
 #define _GNU_SOURCE
 #include "cfm_host_posix.h"
 #include "cfm_bridge.h"
+#include "cfm_low_probe.h"
 #include "cfm_test.h"
 
 #include <dlfcn.h>
@@ -290,6 +291,8 @@ int main(void)
 {
 	struct cfm_host h;
 
+	if (!cfm_test_has_low_space(HINT))
+		return 77;
 	cfm_posix_init(&posix_state, HINT, fake_call, &h);
 	test_map(&h);
 	test_libraries(&h);
