@@ -670,6 +670,45 @@ static void random_run(long ops)
 	teardown();
 }
 
+static void t_strict(void)
+{
+	unsigned u = 0, inter = 0;
+	EQ(gmem_set_strict(1), GMEM_EINVAL);
+	EQ(gmem_host_prot(pg(0), &u, &inter), GMEM_EINVAL);
+	setup();
+	EQ(gmem_map(pg(0), 4 * P, R | W, PRIV, -1, 0), (long)pg(0));
+	fill(0, 4, 0x5a);
+	EQ(gmem_set_strict(1), 0);
+	EQ(host_prot(pg(0)), PROT_READ | PROT_WRITE);
+	EQ(gmem_protect(pg(1), P, 0), 0);
+	EQ(gmem_host_prot(pg(1), &u, &inter), 0);
+	EQ(u, R | W); EQ(inter, 0);
+	EQ(host_prot(pg(0)), 0);
+	EQ(gmem_host_prot(pg(0) - P, &u, &inter), GMEM_ERANGE);
+	EQ(gmem_host_sync(pg(0), 8, 1), 0);
+	EQ(host_prot(pg(0)), PROT_READ | PROT_WRITE);
+	EQ(*(volatile unsigned char *)pg(0), 0x5a);
+	EQ(gmem_host_sync(pg(0), 8, 0), 0);
+	EQ(host_prot(pg(0)), 0);
+	EQ(gmem_protect(pg(1), P, R), 0);
+	EQ(gmem_protect(pg(2), P, R), 0);
+	EQ(gmem_protect(pg(3), P, R), 0);
+	EQ(host_prot(pg(0)), PROT_READ);
+	/* unmap page 0 while 1..3 are RO: temp RW must zero page 0 and restore strict 0 */
+	EQ(gmem_unmap(pg(0), P), 0);
+	EQ(host_prot(pg(1)), 0);
+	EQ(gmem_host_sync(pg(0), 2 * P, 1), 0);
+	EQ(host_prot(pg(1)), PROT_READ);
+	CHECK(is_zero(0));
+	EQ(gmem_host_sync(pg(0), 2 * P, 0), 0);
+	EQ(host_prot(pg(1)), 0);
+	EQ(gmem_host_sync(0xFFFFFFFFFFFFFFF0ULL, 32, 1), GMEM_EOVERFLOW);
+	EQ(gmem_host_sync(pg(0) - P, P, 1), GMEM_ERANGE);
+	EQ(gmem_set_strict(0), 0);
+	EQ(host_prot(pg(1)), PROT_READ);
+	teardown();
+}
+
 int main(int argc, char **argv)
 {
 	if (argc < 2) { fprintf(stderr, "usage: gmem_test DIR\n"); return 2; }
@@ -685,7 +724,7 @@ int main(int argc, char **argv)
 	snprintf(path, sizeof path, "%s/gmem_rw.bin", argv[1]);
 	fd_rw = open(path, O_RDWR | O_CREAT | O_TRUNC, 0600);
 	CHECK(fd_rw >= 0 && pwrite(fd_rw, filebuf, FILESZ, 0) == FILESZ);
-	t_init(); t_negative(); t_bounds(); t_wx(); t_partial_unmap(); t_none_subrange(); t_files(); t_protect_rollback(); t_shared_rw(); t_big(); t_release(); t_errno(); t_icache(); t_check(); t_exec();
+	t_init(); t_negative(); t_bounds(); t_wx(); t_partial_unmap(); t_none_subrange(); t_files(); t_protect_rollback(); t_shared_rw(); t_big(); t_release(); t_errno(); t_icache(); t_check(); t_exec(); t_strict();
 	long ops = getenv("GMEM_OPS") ? atol(getenv("GMEM_OPS")) : 20000;
 	random_run(ops);
 	/* the generator must reach the interesting results, or a green run proves nothing */

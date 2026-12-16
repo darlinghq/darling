@@ -34,5 +34,8 @@ long gmem_unmap(uint64_t addr, uint64_t len);  /* holes are fine */
 long gmem_protect(uint64_t addr, uint64_t len, unsigned prot);
 long gmem_query(uint64_t addr);                /* prot of the 4K page containing addr, or -errno */
 long gmem_check(uint64_t addr, uint64_t len, unsigned access); /* 0 if every byte allows `access` */
+long gmem_set_strict(int on);                  /* intersection host prot when mixed 4K pages exist; 0 or -errno */
+long gmem_host_prot(uint64_t addr, unsigned *u_out, unsigned *i_out); /* union and intersection of containing 16K page */
+long gmem_host_sync(uint64_t addr, uint64_t len, int use_union); /* raise (1) or restore (0) mixed host pages */
 
 #endif

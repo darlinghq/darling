@@ -15,6 +15,7 @@ struct op { uint64_t i0, i1; int kind; unsigned prot; };
 static uint64_t g_base, g_size;
 static uint8_t *g_tab;
 static uint64_t g_tabsz;
+static int g_strict;
 
 static int is_err(long r) { return r < 0 && r > -4096; }
 
@@ -40,6 +41,21 @@ static unsigned hunion(uint64_t h, const struct op *o, int *selfwx, unsigned *nm
 	}
 	if (nmapped) *nmapped = n;
 	return u;
+}
+
+static unsigned hinter(uint64_t h, const struct op *o)
+{
+	unsigned u = PERM;
+	for (unsigned k = 0; k < HP_PAGES; k++) {
+		unsigned s = nstate(h * HP_PAGES + k, o);
+		u &= (s & S_MAP) ? (s & PERM) : 0;
+	}
+	return u;
+}
+
+static unsigned hprot(uint64_t h, const struct op *o)
+{
+	return g_strict ? hinter(h, o) : hunion(h, o, 0, 0);
 }
 
 static uint64_t haddr(uint64_t h) { return g_base + h * GMEM_HOST_PAGE; }
@@ -72,7 +88,7 @@ static long sync_prot(uint64_t ha, uint64_t hb, const struct op *o, int mode)
 	for (uint64_t h = ha; h <= hb; h++) {
 		unsigned u = 0;
 		if (h < hb) {
-			u = hunion(h, o, 0, 0);
+			u = hprot(h, o);
 			if (mode) u = ((u | hunion(h, 0, 0, 0)) & ~GMEM_PROT_EXEC) | GMEM_PROT_READ | GMEM_PROT_WRITE;
 		}
 		if (rn && (h == hb || u != rp)) {
@@ -132,7 +148,7 @@ long gmem_init(uint64_t base, uint64_t size)
 		sys_munmap((void *)t, (long)tsz);
 		return GMEM_EADDRNOTAVAIL;
 	}
-	g_base = base; g_size = size; g_tab = (uint8_t *)t; g_tabsz = tsz;
+	g_base = base; g_size = size; g_tab = (uint8_t *)t; g_tabsz = tsz; g_strict = 0;
 	return 0;
 }
 
@@ -142,7 +158,7 @@ long gmem_fini(void)
 	if (!g_tab) return GMEM_EINVAL;
 	sys_munmap((void *)g_base, (long)g_size);
 	sys_munmap(g_tab, (long)g_tabsz);
-	g_tab = 0; g_base = g_size = g_tabsz = 0;
+	g_tab = 0; g_base = g_size = g_tabsz = 0; g_strict = 0;
 	return 0;
 }
 
@@ -259,7 +275,10 @@ long gmem_unmap(uint64_t addr, uint64_t len)
 	long err = 0;
 	uint64_t rs = 0, rn = 0;
 	for (uint64_t h = h0; h < h1; h++) {
-		unsigned oldm, newm, old = hunion(h, 0, 0, &oldm), nw = hunion(h, &o, 0, &newm), cur = old;
+		unsigned oldm, newm;
+		hunion(h, 0, 0, &oldm);
+		hunion(h, &o, 0, &newm);
+		unsigned old = hprot(h, 0), nw = hprot(h, &o), cur = old;
 		if (oldm == newm) continue; /* nothing mapped in range */
 		if (!newm) {
 			if (rn && h == rs + rn) { rn++; continue; }
@@ -308,4 +327,49 @@ long gmem_check(uint64_t addr, uint64_t len, unsigned access)
 		if ((s & access) != access) return GMEM_EACCES;
 	}
 	return 0;
+}
+
+long gmem_set_strict(int on)
+{
+	if (!g_tab) return GMEM_EINVAL;
+	g_strict = !!on;
+	long err = 0;
+	uint64_t nh = g_tabsz / HP_PAGES;
+	for (uint64_t h = 0; h < nh; h++) {
+		uint64_t i0 = h * HP_PAGES;
+		if (!(g_tab[i0] | g_tab[i0 + 1] | g_tab[i0 + 2] | g_tab[i0 + 3])) continue;
+		unsigned u = hunion(h, 0, 0, 0), inter = hinter(h, 0);
+		if (u == inter) continue;
+		long r = sys_mprotect((void *)haddr(h), GMEM_HOST_PAGE, g_strict ? inter : u);
+		if (is_err(r) && !err) err = r;
+	}
+	return err;
+}
+
+long gmem_host_prot(uint64_t addr, unsigned *u_out, unsigned *i_out)
+{
+	if (!g_tab) return GMEM_EINVAL;
+	if (addr >= g_base + g_size || addr < g_base) return GMEM_ERANGE;
+	uint64_t h = (addr - g_base) / GMEM_HOST_PAGE;
+	if (u_out) *u_out = hunion(h, 0, 0, 0);
+	if (i_out) *i_out = hinter(h, 0);
+	return 0;
+}
+
+long gmem_host_sync(uint64_t addr, uint64_t len, int use_union)
+{
+	if (!g_strict || !len) return 0;
+	if (!g_tab) return GMEM_EINVAL;
+	if (len > ~0ULL - addr) return GMEM_EOVERFLOW;
+	if (addr >= g_base + g_size || addr < g_base || len > g_base + g_size - addr) return GMEM_ERANGE;
+	uint64_t h0 = (addr - g_base) / GMEM_HOST_PAGE;
+	uint64_t h1 = (addr - g_base + len - 1) / GMEM_HOST_PAGE;
+	long err = 0;
+	for (uint64_t h = h0; h <= h1; h++) {
+		unsigned u = hunion(h, 0, 0, 0), inter = hinter(h, 0);
+		if (u == inter) continue;
+		long r = sys_mprotect((void *)haddr(h), GMEM_HOST_PAGE, use_union ? u : inter);
+		if (is_err(r) && !err) err = r;
+	}
+	return err;
 }
