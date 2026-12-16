@@ -90,7 +90,7 @@ echo "== mutation probes (each breaks one forwarder and the suite must notice)"
 mutate() { # name file sed-expression: a libSystem built from a mutated copy, run against the same guests and libraries
 	local name="$1" file="$2" expr="$3" M="$D/mut/$1"
 	mkdir -p "$M/src" "$M/out" "$M/root/usr/lib" "$M/root/app"
-	cp "$LS"/*.s "$LS"/*.c "$LS"/*.tbd "$LS"/strip_dep.py "$LS"/tbd_symbols.py "$LS"/build.sh "$M/src/"
+	cp "$LS"/*.s "$LS"/*.c "$LS"/*.h "$LS"/*.tbd "$LS"/strip_dep.py "$LS"/tbd_symbols.py "$LS"/build.sh "$M/src/"
 	cp -R "$LS/libc" "$M/src/libc"
 	cp "$M/src/$file" "$M/src/$file.orig"
 	sed -i '' -e "$expr" "$M/src/$file"
