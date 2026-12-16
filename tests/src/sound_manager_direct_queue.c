@@ -1,10 +1,10 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
-// QUIRK test: commands that a callback puts into the channel's own queue (SndChannel.queue, qHead, qTail) instead of calling
+// QUIRK test (index convention: see sound_manager_queue_record.c): commands that a callback puts into the channel's own queue (SndChannel.queue, qHead, qTail) instead of calling
 // SndDoCommand. The program of a classic music player keeps its sound going this way: its callback puts a callBackCmd and then
 // a bufferCmd in front of the (empty) queue, by writing queue[qHead] after moving qHead one slot down, and expects the
 // buffer to be played and the callback to come again. The chain below does that with silent 8-bit buffers of 20 ms: it must
-// run five times, at the pace of the buffers, and leave the queue empty (qHead is -1). 32-bit only, as the Sound Manager's
+// run five times, at the pace of the buffers, and leave the queue empty (qHead == qTail). 32-bit only, as the Sound Manager's
 // command interface is. A system without a sound device skips the test (SndNewChannel fails with -2004).
 #include <stdio.h>
 
@@ -96,7 +96,7 @@ int main(void)
 		printf("SKIP: no sound device (SndNewChannel returned %d)\n", (int) err);
 		return 0;
 	}
-	CHECK(chan->qHead == -1);
+	CHECK(chan->qHead == chan->qTail);
 	memset(g_silence, 128, sizeof(g_silence));
 	memset(&g_header, 0, sizeof(g_header));
 	g_header.samplePtr = (Ptr) g_silence;
@@ -127,7 +127,7 @@ int main(void)
 	CHECK(g_calls == kChain && g_times[kChain] - g_times[1] >= 60);
 	usleep(100000);
 	CHECK(g_calls == kChain);
-	CHECK(chan->qHead == -1);
+	CHECK(chan->qHead == chan->qTail);
 	SndDisposeChannel(chan, true);
 	printf(g_failures ? "FAILED\n" : "PASSED\n");
 	return g_failures != 0;

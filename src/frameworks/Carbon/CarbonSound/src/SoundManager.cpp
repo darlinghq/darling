@@ -461,31 +461,51 @@ void stopOutputIfIdle(Channel* ch)
 
 OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate);
 
-// QUIRK: a callback may put commands into the channel's own queue instead of calling SndDoCommand: it writes the command at
-// queue[qHead] after moving qHead to the slot in front of the first command, as a program that must not call into the Sound
-// Manager from its callback does. The commands then run in index order, in front of what was queued before. The index
-// convention of the queue is not documented; this reads the fields as such a program expects: the queue is empty when qHead
-// is -1, qTail is the slot after the last command, and a command put in front of an empty queue goes to the slot before
-// qTail, so a callback that puts a callBackCmd and then a sound in front of an empty queue leaves the sound at qTail - 2 and
-// the callBackCmd at qTail - 1. Evidence: tier 5, inference only (the program's own use of the fields: it keeps its music
-// going this way, and this is a reading of the fields in which its two pushes both survive); a black-box observation
-// was not possible, the Mac available for it has no output device and SndNewChannel fails there. Needs maintainer approval.
-// Test: sound_manager_direct_queue
+// QUIRK: the command queue of a channel is the record's own queue array. Inside Macintosh: Sound documents the record (qLength, qHead,
+// qTail, queue: "the sound commands pending for the sound channel", processed first in, first out) and calls the three indexes
+// "used internally", but a program that keeps its sound going from a callback writes into that array itself: it moves qHead back
+// one slot and stores a command there, so that it runs before what was queued. The indexes are read the way an independent
+// implementation of the Sound Manager (the systemless emulator) uses them, which also fits that program: the queue is a ring of
+// qLength commands; qTail is the slot where the next command goes, qHead the next one to run; qHead == qTail is an empty queue.
+// SndDoCommand stores the command at qTail and moves qTail on; Darling takes commands into its play list at once, so qHead
+// follows qTail, and after a callback the commands from qHead up to qTail are taken in order. Evidence: tier 1 for the
+// record and its FIFO (IM:Sound, the Sound Manager chapter, pp. 2-13 and 2-99), tier 4 for the index convention (an independent
+// emulator and the callback of a classic music program that does exactly this), not a black-box observation (the one Mac with
+// this API here has no output device). Test: sound_manager_direct_queue, sound_manager_queue_record
+void normalizeQueueIndexes(SndChannelPtr c)
+{
+	if (c->qLength <= 0 || c->qHead < 0 || c->qHead >= c->qLength || c->qTail < 0 || c->qTail >= c->qLength)
+		c->qHead = c->qTail = 0;
+}
+
+// Stores a command at the tail of the record's queue, as a command that is waiting would be; the queue is empty again at once,
+// as Darling's play list has the command.
+void recordEnqueue(Channel* ch, const SndCommand& cmd)
+{
+	std::lock_guard<std::mutex> lock(ch->mutex);
+	SndChannelPtr c = ch->chan;
+
+	normalizeQueueIndexes(c);
+	if (c->qLength <= 0)
+		return;
+	c->queue[c->qTail] = cmd;
+	c->qTail = (short) ((c->qTail + 1) % c->qLength);
+	c->qHead = c->qTail;
+}
+
+// The commands a callback left in the record's queue (qHead up to qTail) are taken in order.
 void takeDirectCommands(Channel* ch)
 {
 	SndChannelPtr c = ch->chan;
-	const short length = c->qLength;
-	const short head = c->qHead, tail = c->qTail;
 
-	if (head < 0 || head >= length || tail <= 0 || tail > length || head >= tail)
-		return;
-	SndCommand pending[stdQLength];
-	short count = 0;
-	for (short i = head; i < tail && count < stdQLength; i++)
-		pending[count++] = c->queue[i];
-	c->qHead = -1;
-	for (short i = 0; i < count; i++)
-		submit(ch, pending[i], true, false);
+	normalizeQueueIndexes(c);
+	while (c->qLength > 0 && c->qHead != c->qTail)
+	{
+		SndCommand cmd = c->queue[c->qHead];
+
+		c->qHead = (short) ((c->qHead + 1) % c->qLength);
+		submit(ch, cmd, true, false);
+	}
 }
 
 void callbackLoop(std::shared_ptr<Channel> ch)
@@ -917,8 +937,8 @@ OSErr SndNewChannel(SndChannelPtr* chan, short synth, long init, SndCallBackUPP 
 
 	ch->chan->callBack = userRoutine;
 	ch->chan->qLength = stdQLength;
-	ch->chan->qHead = -1;
-	ch->chan->qTail = stdQLength;
+	ch->chan->qHead = 0;
+	ch->chan->qTail = 0;
 
 	{
 		std::lock_guard<std::mutex> unitLock(ch->unitMutex);
@@ -1002,6 +1022,7 @@ OSErr SndDoCommand(SndChannelPtr chan, const SndCommand* cmd, Boolean noWait)
 		return badChannel;
 	if (!cmd)
 		return paramErr;
+	recordEnqueue(ch.get(), *cmd);
 	return submit(ch.get(), *cmd, noWait, false);
 }
 
