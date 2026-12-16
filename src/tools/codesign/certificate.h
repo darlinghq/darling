@@ -11,7 +11,8 @@
 
 SecCodeSignerRef certificate_create_signer(const char* identity, const char* keychain,
                                           const char* identifier, int timestamp,
-                                          const uint8_t* entitlements, size_t entitlements_length);
+                                          const uint8_t* entitlements, size_t entitlements_length,
+                                          uint32_t preserve_metadata, const uint32_t* code_flags);
 int certificate_sign(SecCodeSignerRef signer, const char* path, int (*prepare)(const char* path));
 int certificate_verify(const char* path, char* error, size_t error_size);
 

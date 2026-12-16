@@ -4,7 +4,7 @@
  * codesign: code signing, checking and display, for Mach-O files and bundles.
  *
  *   codesign [-f|--force] -s <identity> [--keychain <file>] [--entitlements <plist>] [-i <identifier>] [--timestamp[=none]]
- *            [--generate-entitlement-der] [--strip-disallowed-xattrs] <path>...
+ *            [--generate-entitlement-der] [--strip-disallowed-xattrs] [--preserve-metadata=identifier,entitlements,flags] [-o flags] <path>...
  *   codesign -v|--verify [-v...] [--strict] [--deep] <path>...
  *   codesign -d|--display [-v...] [--entitlements :-] <path>...
  *
@@ -16,6 +16,7 @@
  */
 
 #include <CoreFoundation/CoreFoundation.h>
+#include <Security/CSCommonPriv.h>
 #include <errno.h>
 #include <fts.h>
 #include <limits.h>
@@ -43,6 +44,8 @@ struct options {
 	enum mode mode;
 	bool force;
 	bool verbose;
+	uint32_t code_flags;
+	uint32_t preserve_metadata;
 	bool strip_disallowed_xattrs;
 	const char* identity;
 	const char* identifier;
@@ -55,7 +58,7 @@ struct options {
 
 static void usage(void) {
 	fprintf(stderr,
-	        "usage: codesign [-f] -s <identity> [--keychain <file>] [--entitlements <plist>] [-i <identifier>] [--timestamp[=none]] [--generate-entitlement-der] [--strip-disallowed-xattrs] <path>...\n"
+	        "usage: codesign [-f] -s <identity> [--keychain <file>] [--entitlements <plist>] [-i <identifier>] [--timestamp[=none]] [--generate-entitlement-der] [--strip-disallowed-xattrs] [--preserve-metadata=identifier,entitlements,flags] [-o flags] <path>...\n"
 	        "       codesign -v [-v...] [--strict] [--deep] <path>...\n"
 	        "       codesign -d [-v...] [--entitlements :-] <path>...\n");
 	exit(2);
@@ -64,6 +67,60 @@ static void usage(void) {
 static void unsupported(const char* option) {
 	fprintf(stderr, "codesign: the option %s is not supported\n", option);
 	exit(2);
+}
+
+static uint32_t parse_preserved_metadata(const char* list) {
+	static const struct {
+		const char* name;
+		uint32_t value;
+	} fields[] = {
+		{ "identifier", kSecCodeSignerPreserveIdentifier },
+		{ "entitlements", kSecCodeSignerPreserveEntitlements },
+		{ "flags", kSecCodeSignerPreserveFlags },
+	};
+	/* QUIRK: An explicit empty list preserves only the identifier. Observed
+	 * on macOS 26.7.3 by guest-preserve-metadata-test.sh. */
+	if (!*list)
+		return kSecCodeSignerPreserveIdentifier;
+
+	uint32_t bits = 0;
+	while (list) {
+		const char* comma = strchr(list, ',');
+		size_t length = comma ? (size_t)(comma - list) : strlen(list);
+		size_t index = 0;
+		while (index < sizeof(fields) / sizeof(*fields) && strncmp(list, fields[index].name, length) != 0)
+			++index;
+		if (!length || index == sizeof(fields) / sizeof(*fields))
+			unsupported("--preserve-metadata field");
+		bits |= fields[index].value;
+		list = comma ? comma + 1 : NULL;
+	}
+	return bits;
+}
+
+static void set_code_flags(struct options* options, const char* list) {
+	uint32_t bits = 0;
+	if (*list >= '0' && *list <= '9') {
+		char* end;
+		errno = 0;
+		unsigned long long number = strtoull(list, &end, 0);
+		if (*end || errno == ERANGE || number > UINT32_MAX)
+			unsupported("--options flag word");
+		bits = (uint32_t)number;
+	} else {
+		while (list) {
+			const char* comma = strchr(list, ',');
+			size_t length = comma ? (size_t)(comma - list) : strlen(list);
+			const SecCodeDirectoryFlagTable* flag = kSecCodeDirectoryFlagTable;
+			while (flag->name && (!flag->signable || strlen(flag->name) != length || strncmp(list, flag->name, length) != 0))
+				++flag;
+			if (!flag->name)
+				unsupported("--options flag");
+			bits |= flag->value;
+			list = comma ? comma + 1 : NULL;
+		}
+	}
+	options->code_flags = bits;
 }
 
 /* ---- the blobs given with --entitlements ---- */
@@ -469,6 +526,15 @@ int main(int argc, char** argv) {
 				options.sign_only = options.sign_only ? options.sign_only : arg;
 			} else if (strcmp(arg, "--generate-entitlement-der") == 0) {
 				options.sign_only = options.sign_only ? options.sign_only : arg;
+			} else if (strncmp(arg, "--preserve-metadata=", sizeof("--preserve-metadata=") - 1) == 0) {
+				options.preserve_metadata = parse_preserved_metadata(arg + sizeof("--preserve-metadata=") - 1);
+				options.sign_only = options.sign_only ? options.sign_only : "--preserve-metadata";
+			} else if (strcmp(arg, "--options") == 0) {
+				set_code_flags(&options, option_value(argc, argv, &i, arg));
+				options.sign_only = options.sign_only ? options.sign_only : arg;
+			} else if (strncmp(arg, "--options=", sizeof("--options=") - 1) == 0) {
+				set_code_flags(&options, arg + sizeof("--options=") - 1);
+				options.sign_only = options.sign_only ? options.sign_only : "--options";
 			} else if (strcmp(arg, "--strip-disallowed-xattrs") == 0) {
 				options.strip_disallowed_xattrs = true;
 				options.sign_only = options.sign_only ? options.sign_only : arg;
@@ -512,6 +578,12 @@ int main(int argc, char** argv) {
 					*(*c == 's' ? &options.identity : &options.identifier) = option_value(argc, argv, &i, arg);
 					options.sign_only = options.sign_only ? options.sign_only : *c == 's' ? "-s" : "-i";
 					break;
+				case 'o':
+					if (c[1])
+						usage();
+					set_code_flags(&options, option_value(argc, argv, &i, "-o"));
+					options.sign_only = options.sign_only ? options.sign_only : "-o";
+					break;
 				default:
 					unsupported(arg);
 			}
@@ -550,9 +622,13 @@ int main(int argc, char** argv) {
 	}
 
 	SecCodeSignerRef signer = NULL;
-	if (options.mode == MODE_SIGN && strcmp(options.identity, "-") != 0) {
+	if (options.mode == MODE_SIGN &&
+	    (strcmp(options.identity, "-") != 0 || options.preserve_metadata || options.code_flags)) {
 		signer = certificate_create_signer(options.identity, options.keychain, options.identifier, options.timestamp,
-			have_entitlements ? entitlements.xml.data : NULL, have_entitlements ? entitlements.xml.length : 0);
+			have_entitlements ? entitlements.xml.data : NULL, have_entitlements ? entitlements.xml.length : 0,
+			/* QUIRK: A zero option word allows inherited flags. Observed on
+			 * macOS 26.7.3 by guest-preserve-metadata-test.sh. */
+			options.preserve_metadata, options.code_flags ? &options.code_flags : NULL);
 		if (!signer) {
 			if (have_entitlements)
 				free_entitlements(&entitlements);
