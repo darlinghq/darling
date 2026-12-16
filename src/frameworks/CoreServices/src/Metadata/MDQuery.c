@@ -47,4 +47,6 @@ void MDQueryStop(MDQueryRef query)
 {
 }
 
-
+void MDQuerySetDispatchQueue(MDQueryRef query, dispatch_queue_t queue)
+{
+}

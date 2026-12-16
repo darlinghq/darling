@@ -18,7 +18,7 @@
 static struct {
 	int16_t mem_err, res_err, cur_res;
 	int res_load;          /* what SetResLoad last set */
-	unsigned use_calls, set_load_calls, new_calls, dispose_calls, set_size_calls, set_mem_err_calls, set_res_err_calls, release_calls;
+	unsigned use_calls, set_load_calls, new_calls, dispose_calls, set_size_calls, realloc_calls, empty_calls, set_mem_err_calls, set_res_err_calls, release_calls;
 	int16_t used_ref;      /* the last UseResFile argument */
 	int fail_set_size;     /* Carbon's SetHandleSize fails with memFullErr and leaves the handle alone */
 	int32_t foreign_size;  /* what GetHandleSize says of a handle the mock did not make */
@@ -60,6 +60,18 @@ static void c_set_handle_size(void *ctx, void *h, int32_t n)
 	carbon_state.mem_err = carbon_state.fail_set_size ? -108 : 0;
 	carbon_state.set_size_calls++;
 }
+static void c_reallocate_handle(void *ctx, void *h, int32_t n)
+{
+	(void)ctx; (void)h; (void)n;
+	carbon_state.mem_err = carbon_state.fail_set_size ? -108 : 0;
+	carbon_state.realloc_calls++;
+}
+static void c_empty_handle(void *ctx, void *h)
+{
+	(void)ctx; (void)h;
+	carbon_state.mem_err = carbon_state.fail_set_size ? -112 : 0;  /* memPurErr: a locked block stays */
+	carbon_state.empty_calls++;
+}
 static int32_t c_handle_size(void *ctx, void *h) { (void)ctx; (void)h; return carbon_state.foreign_size; }
 static void c_release_resource(void *ctx, void *h)
 {
@@ -78,12 +90,14 @@ static void c_h_set_state(void *ctx, void *h, int8_t f) { (void)ctx; c_h_state_h
 static const struct classic_carbon mock_carbon = {
 	NULL, c_mem_error, c_set_mem_error, c_res_error, c_set_res_error, c_cur_res_file, c_use_res_file, c_res_load, c_set_res_load,
 	c_new_handle, c_new_ptr, c_dispose, c_dispose, c_set_handle_size, c_handle_size, c_release_resource, c_h_get_state, c_h_set_state,
+	c_reallocate_handle, c_empty_handle,
 };
 
 /* A Carbon without a ResLoad getter. */
 static const struct classic_carbon mock_carbon_no_getter __attribute__((unused)) = {
 	NULL, c_mem_error, c_set_mem_error, c_res_error, c_set_res_error, c_cur_res_file, c_use_res_file, NULL, c_set_res_load,
 	c_new_handle, c_new_ptr, c_dispose, c_dispose, c_set_handle_size, c_handle_size, c_release_resource, c_h_get_state, c_h_set_state,
+	c_reallocate_handle, c_empty_handle,
 };
 
 /* The Carbon functions the generated glue calls and these tests do not look at. */

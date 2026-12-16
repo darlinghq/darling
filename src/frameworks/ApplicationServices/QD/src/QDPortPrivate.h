@@ -28,9 +28,11 @@ typedef PixPatHandle QDPixPatHandle;
 // that uses a port as a record. The fields the record has that QuickDraw keeps elsewhere (the pattern fields, grafVars,
 // the colors as indices, the picture, region and polygon being saved) are not in step with it. After the record come the
 // 48 bytes that the Window Manager uses for the rest of a WindowRecord (a window of the Window Manager is a port that
-// has this record in front of the window's own state, so that a WindowPtr is a GrafPtr); QuickDraw does not look at them.
+// has this record in front of the window's own state, so that a WindowPtr is a GrafPtr), and 16 more for what a
+// DialogRecord has after its WindowRecord (the Dialog Manager's: items, textH, editField, editOpen, aDefItem);
+// QuickDraw does not look at them.
 #define QD_PORT_RECORD_SIZE 108
-#define QD_WINDOW_FIELDS_SIZE 48
+#define QD_WINDOW_FIELDS_SIZE 64
 
 struct QDPort {
 	struct __attribute__((packed, aligned(2))) {

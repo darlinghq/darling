@@ -24,6 +24,14 @@
 #include "classic_mm.h"
 #endif
 
+/* classic_mm.c (linked through classic_launch) has generated Appearance wrappers that find Darling's functions here; this test serves none of
+   them. Outside the #ifdef: the Classic directory's own build links classic_mm.c without the fixture too. */
+void (*classic_glue_import(const char *name))(void)
+{
+	(void)name;
+	return NULL;
+}
+
 enum { HIGH_HINT = 0x40000000u, LOW_HINT = 0x00200000u, HINT_STEP = 0x01000000u, ARENA_BYTES = 0x40000u, MAX_BLOCKS = 64,
 	MAX_MAP_RES = 16, MAX_RES_FILES = 8 };
 
@@ -403,9 +411,11 @@ static void check_cfm68k_launch(void)
 	classic_launch_free(&l);
 	tmp_write("cfm68k_app.rsrc", fork, cfm68k_fork(fork, "rseg1.bin"), side);
 	new_host(&h);
-	CHECK("a CFM-68K application whose four imports (CallUniversalProc, NewGestalt, RegisterAppearanceClient, SetThemeWindowBackground) prepares: each has an import stub",
+	CHECK("a CFM-68K application whose ten imports (CallUniversalProc, NewGestalt, the five of AppearanceLib and the three of NavigationLib) prepares: each has an import stub",
 		run_main(path, &h) == CLASSIC_EXIT_RUN_LOOP_PENDING && !said("NewGestalt") && !said("CallUniversalProc") && !said("RegisterAppearanceClient")
-		&& !said("SetThemeWindowBackground"));
+		&& !said("SetThemeWindowBackground")
+		&& !said("GetThemeMenuBarHeight") && !said("IsThemeInColor") && !said("DrawThemeFocusRect")
+		&& !said("NavLibraryVersion") && !said("NavGetDefaultDialogOptions") && !said("NavDisposeReply"));
 	setenv(CLASSIC_MODEL_ENV, "68000", 1);
 	tmp_write("cfm68k_app.rsrc", fork, cfm68k_fork(fork, "rseg1_noimports.bin"), side);
 	new_host(&h);

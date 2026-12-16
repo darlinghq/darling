@@ -230,6 +230,16 @@ int main(void)
 	Exp1to6(in, out, 60, &s, &s, 1, 1);
 	CHECK(memcmp(out, ref, 60 * 6) == 0);
 
+	// Comp3to1 and Comp6to1 cannot encode (no MACE encoder): they leave the output and the state blocks alone
+	memset(out, 0x5A, sizeof out);
+	memset(&s, 0x33, sizeof s);
+	StateBlock keep = s;
+	Comp3to1(in, out, 60, &s, &s, 1, 1);
+	Comp6to1(in, out, 60, &s, &s, 1, 1);
+	CHECK(memcmp(&s, &keep, sizeof s) == 0);
+	for (int i = 0; i < (int) sizeof out; i++)
+		CHECK(out[i] == 0x5A);
+
 	// 1 KiB chunks: 4 times the data must take about 4 times as long (16 times if every call redid the earlier ones)
 	enum { SMALL = 64 * 1024, LARGE = 256 * 1024, WHOLE = 1024 * 1024 };
 	unsigned char* big = malloc(WHOLE);

@@ -107,7 +107,7 @@ static const uint32_t g_translated[] = {
 	20, 64, 158, 199, 200, 201, 202, 220, 224, 240, 318, 355,
 	9, 10, 12, 15, 33, 36, 38, 39, 40, 60, 83, 85, 94, 118, 133, 148,
 	195, 196, 197, 198, 207, 212, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237,
-	271, 296, 297, 298, 300, 301, 302, 303, 304, 305, 306, 307, 320, 353, 437,
+	271, 296, 297, 298, 300, 301, 302, 303, 304, 305, 306, 307, 320, 344, 353, 437,
 	13, 78, 104, 105, 162, 265, 266, 267,
 	41, 42, 63, 142, 145, 146, 168, 254, 255, 256, 291, 292, 293, 308, 309, 319, 322, 323, 325, 326, 327, 328, 329, 330, 331, 332,
 	45, 75, 77, 91, 116, 125, 144, 150, 151, 163, 191, 192, 218, 219, 268, 269, 340,
@@ -529,11 +529,11 @@ static void test_socket(void)
 	uint32_t* infolen = (uint32_t*)gbuf(4);
 	memset(info, 0xff, 256);
 	infolen[0] = 256;
-	long got = sc(15, tcp, 6 /* IPPROTO_TCP */, 11 /* TCP_INFO */, guest(info), guest(infolen), 0);
-	check(got == 0 && infolen[0] >= 104 && info[0] == 7 /* TCP_CLOSE */, "getsockopt(TCP_INFO) is passed on");
+	long info_rc = sc(15, tcp, 6 /* IPPROTO_TCP */, 11 /* TCP_INFO */, guest(info), guest(infolen), 0);
+	check(info_rc == 0 && infolen[0] >= 104 && info[0] == 7 /* TCP_CLOSE */, "getsockopt(TCP_INFO) is passed on");
 	uint32_t segs[2];
 	memcpy(segs, info + 136, sizeof(segs));
-	check(got == 0 && segs[0] == 0 && segs[1] == 0, "getsockopt(TCP_INFO) of a never-connected socket reports no segments");
+	check(info_rc == 0 && segs[0] == 0 && segs[1] == 0, "getsockopt(TCP_INFO) of a never-connected socket reports no segments");
 	infolen[0] = 4;
 	check(sc(15, tcp, 6, 11, guest(info), guest(infolen), 0) == 0 && infolen[0] == 4, "getsockopt(TCP_INFO) with a short buffer is cut short");
 	check(sc(14, tcp, 6, 11, guest(info), 8, 0) != -ENOSYS, "setsockopt(TCP_INFO) reaches the kernel, which refuses it");

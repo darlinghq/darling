@@ -555,8 +555,47 @@ static void test_xcursor(void)
 		img->xhot = 3;
 		img->yhot = 4;
 	}
+	// the guest's copy of the pixels is as long as the image (width * height), not one pixel: filling them all leaves the
+	// fields of the image alone and gives the server a real cursor
+	CHECK(img != NULL && img->width == 16 && img->height == 16 && img->version == 1 && img->xhot == 3 && img->yhot == 4,
+		"the pixels of an XcursorImage do not overrun its fields");
+	int pixels_kept = img != NULL;
+	for (int i = 0; img && i < 16 * 16; i++)
+		pixels_kept = pixels_kept && img->pixels[i] == (0xff000000u | (unsigned)i);
+	CHECK(pixels_kept, "all 256 pixels of an XcursorImage are kept");
+	// the host sees every pixel: an image written to a file by libXcursor and read back has them all
+	char path[] = "/tmp/xcursor_pixels_XXXXXX";
+	int fd = mkstemp(path);
+	if (fd >= 0)
+		close(fd);
+	XcursorImages* one = XcursorImagesCreate(1);
+	if (one != NULL && img != NULL) {
+		one->images[one->nimage++] = img;
+		XcursorImagesSetName(one, "test");
+	}
+	const int saved = fd >= 0 && one != NULL && img != NULL && XcursorFilenameSaveImages(path, one);
+	CHECK(saved, "XcursorFilenameSaveImages");
+	XcursorImage* loaded = saved ? XcursorFilenameLoadImage(path, 16) : NULL;
+	CHECK(loaded != NULL && loaded->width == 16 && loaded->height == 16 && loaded->xhot == 3 && loaded->yhot == 4,
+		"the saved image is read back");
+	int host_saw = loaded != NULL;
+	for (int i = 0; loaded && i < 16 * 16; i++)
+		host_saw = host_saw && loaded->pixels[i] == (0xff000000u | (unsigned)i);
+	CHECK(host_saw, "libXcursor got all 256 pixels of the image");
+	if (loaded != NULL)
+		XcursorImageDestroy(loaded);
+	if (fd >= 0)
+		unlink(path);
+	if (one != NULL) {
+		one->nimage = 0; // img is destroyed below
+		XcursorImagesDestroy(one);
+	}
+	const int errors_before = errors_seen;
 	Cursor c = img ? XcursorImageLoadCursor(dpy, img) : 0;
 	CHECK(c != 0, "XcursorImageLoadCursor 0x%lx", c);
+	XSync(dpy, False);
+	CHECK(errors_seen == errors_before, "XcursorImageLoadCursor makes no X error (%d new, last request %d code %d)",
+		errors_seen - errors_before, last_error.request_code, last_error.error_code);
 	XDefineCursor(dpy, win, c);
 	XcursorImageDestroy(img);
 	CHECK(XcursorGetDefaultSize(dpy) > 0, "XcursorGetDefaultSize %d", XcursorGetDefaultSize(dpy));

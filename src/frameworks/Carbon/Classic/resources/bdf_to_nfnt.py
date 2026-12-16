@@ -7,8 +7,9 @@ classic Mac OS bitmapped font ('NFNT') and the font family ('FOND') that names i
 usage: bdf_to_nfnt.py --family ID --name NAME [--size POINTS] [--nfnt-id ID] [--notice TEXT] OUT.r FONT.bdf [MORE.bdf ...]
 
 The characters are the Mac OS Roman character set from $20 to $FF ($7F excluded), and three of the control codes the Menu
-Manager draws from the system font (Fonts.h: kCommandCharCode $11, kCheckCharCode $12, kDiamondCharCode $13), taken from
-the Unicode characters they stand for. $F0, the Apple logo, is never taken. A character comes from the first BDF that has it; one that none has is left out of the
+Manager draws from the system font (Fonts.h: kCommandCharCode $11, kCheckCharCode $12, kDiamondCharCode $13, and
+kAppleLogoCharCode $14), taken from the Unicode characters they stand for. $14 and $F0 (the Apple logo's places) show
+Darling's own logo, U+E800 of a BDF; the Apple logo, U+F8FF, is never taken. A character comes from the first BDF that has it; one that none has is left out of the
 font (it draws as the missing glyph). The missing glyph is the DEFAULT_CHAR of the first BDF.
 
 The formats are Inside Macintosh: Text, Font Manager Reference: "The Bitmapped Font ('NFNT') Resource" (pp. 4-65 to 4-69)
@@ -19,8 +20,11 @@ import os
 import struct
 import sys
 
-# The Menu Manager's marks in the system font (Fonts.h) and the Unicode characters they show
-SPECIALS = {0x11: 0x2318, 0x12: 0x2713, 0x13: 0x25C6}
+# The Menu Manager's marks in the system font (Fonts.h) and the Unicode characters they show. $14 (kAppleLogoCharCode, the
+# Apple menu's title) and $F0 (the same logo in the Mac OS Roman set) show Darling's own logo, a glyph of SystemFontSymbols.bdf
+# at the private use code point U+E800. It is not U+F8FF, the code point of the Apple logo in other fonts.
+DARLING_LOGO = 0xE800
+SPECIALS = {0x11: 0x2318, 0x12: 0x2713, 0x13: 0x25C6, 0x14: DARLING_LOGO, 0xF0: DARLING_LOGO}
 
 
 class BDFError(Exception):
@@ -85,7 +89,8 @@ def mac_roman_code_points():
     """{Mac OS Roman code: Unicode code point} of the characters the font holds"""
     table = dict(SPECIALS)
     for code in range(0x20, 0x100):
-        # $F0 is the Apple logo (U+F8FF in Unicode's private use area): a trademark, never taken from a font
+        # $F0 is the Apple logo (U+F8FF in Unicode's private use area): a trademark, never taken from a font; SPECIALS
+        # gives $F0 Darling's logo instead
         if code not in (0x7F, 0xF0):
             table[code] = ord(bytes([code]).decode("mac_roman"))
     return table

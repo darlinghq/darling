@@ -31,6 +31,7 @@ typedef NSString *NLTagScheme API_AVAILABLE(macos(10.14));
 
 extern NLTagScheme const NLTagSchemeLexicalClass API_AVAILABLE(macos(10.14));
 extern NLTagScheme const NLTagSchemeNameTypeOrLexicalClass API_AVAILABLE(macos(10.14));
+extern NLTagScheme const NLTagSchemeLemma API_AVAILABLE(macos(10.14));
 
 extern NLTag const NLTagNoun API_AVAILABLE(macos(10.14));
 extern NLTag const NLTagVerb API_AVAILABLE(macos(10.14));

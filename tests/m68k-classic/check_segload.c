@@ -347,6 +347,34 @@ static void unloadseg_from_inside(struct sc *s)
 	CHECK("the segment stays loaded and locked", rd16(s, entry(s, E_SELF) + 2) == 0x4EF9 && s->loads == 1 && s->releases == 0);
 }
 
+/* A jump table has no entry that is the segment's alone: the entries a segment's header names may be the same ones other segments
+   named (a program whose first segment only starts the others does this), and every _LoadSeg just rewrites them. Twelve more
+   segments than the fixture's eleven entries are loaded, one after the other, each through entry 0 put back to its unloaded
+   form. */
+#define MANY_SEGS 12
+static uint8_t many_code[MANY_SEGS][8];
+
+static void more_segments_than_entries(struct sc *s)
+{
+	unsigned k, ok = 0;
+
+	for (k = 0; k < MANY_SEGS; k++) {
+		int16_t id = (int16_t)(20 + k);
+
+		classic_put16(many_code[k], 0);
+		classic_put16(many_code[k] + 2, 1);
+		classic_put16(many_code[k] + 4, MOVEQ(id, 0));
+		classic_put16(many_code[k] + 6, RTS);
+		res_add(&s->f.x.res, CLASSIC_RES_CODE, id, many_code[k], sizeof many_code[k]);
+		PUT(s, entry(s, E_SEG1), 0, 0x3F3C, (uint16_t)id, 0xA9F0);
+		call_entry(s, E_SEG1);
+		if (returned(s) && s->last == CLASSIC_NATIVE_DONE && rd32(s, CELL(s, 0)) == (uint32_t)id)
+			ok++;
+	}
+	CHECK("more segments than the table has entries load, each through the one entry, and run its routine", ok == MANY_SEGS);
+	CHECK("every one of them is loaded and locked", s->loads == MANY_SEGS && s->releases == 0 && s->sl.nsegs == MANY_SEGS);
+}
+
 /* ---- refusals: the jump table stays as it was and nothing stays locked ---- */
 
 static void refuse(struct sc *s, unsigned e, enum classic_status status, const char *needle)
@@ -480,7 +508,7 @@ static void (*const scenarios[])(struct sc *) = {
 	loadseg_through_jump_table, loadseg_each_segment, curjtoffset_is_read,
 	unloadseg_restores, unloadseg_edges, unloadseg_code_address, unloadseg_atomic, unloadseg_from_inside,
 	refuse_cfm68k, refuse_far_short, refuse_missing, refuse_offset, refuse_two_entries_atomic, refuse_keeps_loaded_segment,
-	getappparms, getappparms_clamps_the_name, exit_to_shell, hw_priv, hw_priv_refuses,
+	getappparms, getappparms_clamps_the_name, exit_to_shell, hw_priv, hw_priv_refuses, more_segments_than_entries,
 };
 
 /* ---- far-model (0xFFFF) multi-segment fixture and bounds/relocation tests ---- */
