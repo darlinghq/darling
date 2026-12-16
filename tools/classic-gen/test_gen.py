@@ -1119,6 +1119,24 @@ class GenTest(unittest.TestCase):
         self.assertNotEqual(rc, 0)
         self.assertIn("Rect: computed size 8, YAML size 9", err)
 
+    def test_classic_guess_tsv_ids_are_unique(self):
+        path = os.path.join(self.CLASSIC, "GUESS.tsv")
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        self.assertTrue(lines and lines[0].startswith("id\t"))
+        seen = set()
+        dups = []
+        for lineno, ln in enumerate(lines[1:], 2):
+            if not ln.strip() or ln.startswith("#"):
+                continue
+            raw_id = ln.split("\t", 1)[0]
+            gid = raw_id.strip()
+            self.assertTrue(gid and gid == raw_id, f"{path}:{lineno}: malformed id {raw_id!r}")
+            if gid in seen:
+                dups.append((lineno, gid))
+            seen.add(gid)
+        self.assertEqual(dups, [], f"duplicate GUESS.tsv ids: {dups}")
+
 
 if __name__ == "__main__":
     unittest.main(argv=[sys.argv[0]], verbosity=0)
