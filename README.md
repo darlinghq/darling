@@ -97,6 +97,26 @@ Darling has support for DPREFIXes, which are very similar to WINEPREFIXes. They 
 
 Please note that we use `overlayfs` for creating prefixes, and so we cannot support putting prefix on a filesystem like NFS or eCryptfs. In particular, the default prefix location won't work if you have an encrypted home directory.
 
+### Prefix commands
+
+`darling prefix` works on a prefix without starting a container:
+
+````
+$ darling prefix create ~/my-prefix
+$ darling prefix detect ~/my-prefix
+/home/user/my-prefix: a Darling prefix (initialized), made by master @ abc1234
+$ darling prefix update            # the setup steps again, for a prefix an older build made
+$ darling prefix delete --force    # remove the prefix and its work directory
+````
+
+`create` does the prefix part of a normal start and stops there, `update` is the `wineboot -u` of
+Darling (and gives a prefix made before the marker file existed one), and `delete` needs `--force`,
+refuses while the prefix has a running container, and only ever removes a directory that is a Darling
+prefix. `detect` answers for any directory — including a prefix an older launcher made, which carries
+no marker file — and exits non-zero for anything that is not a Darling prefix, so it can be used in a
+test. `--json` prints one object for scripts, and the directory may be given on its own or as
+`--prefix DIRECTORY`.
+
 ### Hello world
 
 Let's start with a Hello world:

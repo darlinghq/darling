@@ -88,7 +88,7 @@ if (DARLING_EMU_GUESTS)
 	endforeach()
 endif()
 
-add_executable(darling darling.c launcher-env.c launcher-hostlink.c launcher-ids.c launcher-locale.c launcher-mode.c launcher-openargs.c launcher-prefix.c launcher-pulse.c launcher-server.c launcher-tmp.c launcher-path.c launcher-workdir.c muvm-trampoline.c)
+add_executable(darling darling.c launcher-env.c launcher-hostlink.c launcher-ids.c launcher-locale.c launcher-marker.c launcher-mode.c launcher-openargs.c launcher-prefix.c launcher-pulse.c launcher-server.c launcher-tmp.c launcher-path.c launcher-workdir.c muvm-trampoline.c)
 # The launcher hands emulated programs to muvm on hosts whose pages are too large for the backend; the
 # compatibility-mode backend runs on the host's own pages and needs none of it.
 if (NOT DARLING_EMU_COMPAT32)
@@ -256,6 +256,12 @@ add_test(NAME launcher_server COMMAND launcher_server_test)
 add_executable(launcher_prefix_state_test ${CMAKE_SOURCE_DIR}/tests/launcher/prefix-state.c)
 target_include_directories(launcher_prefix_state_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME launcher_prefix_state COMMAND launcher_prefix_state_test)
+
+# `darling prefix`: the marker, the kinds of directory a prefix command works from, and the tree
+# removal behind `prefix delete` (links are never followed)
+add_executable(launcher_marker_test ${CMAKE_SOURCE_DIR}/tests/launcher/marker.c launcher-marker.c)
+target_include_directories(launcher_marker_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME launcher_marker COMMAND launcher_marker_test)
 
 # named profile selection is pure path construction and validation
 add_executable(launcher_profile_prefix_test ${CMAKE_SOURCE_DIR}/tests/launcher/profile-prefix.c)

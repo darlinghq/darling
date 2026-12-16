@@ -28,6 +28,24 @@ server and its pid file is removed:
 python3 tests/launcher/stale-init-pid.py src/startup
 ```
 
+## Prefix commands
+
+```sh
+cc -std=gnu11 -Wall -Wextra -Werror -D_GNU_SOURCE -Isrc/startup tests/launcher/marker.c src/startup/launcher-marker.c -o /tmp/marker-test
+/tmp/marker-test
+```
+
+covers what `darling prefix` decides with: a prefix made by an older launcher (the markers
+`prefix-state.h` knows, no marker file) is still a Darling prefix, a marker alone is enough for one
+that needs `prefix update`, an empty directory is a place for a new prefix and anything else is left
+alone; the marker is written once and read back (including a branch name with a quote or a backslash),
+a file the launcher does not understand stays present with no schema and is never overwritten, an
+unreadable one is reported as such rather than as "no marker", and nothing known renders as `null`
+instead of a guess. The removal behind `prefix delete` is exercised on a tree several levels deep with
+two links out of it: nothing outside the tree changes, a symbolic link or a file where a prefix should
+be is refused, the root itself and relative paths are refused, and a prefix another user owns is not
+this user's to remove.
+
 ## Overlay work directory
 
 ```sh

@@ -38,6 +38,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <sys/un.h>
 #include <getopt.h>
 #include <termios.h>
+#include <time.h>
 #include <pty.h>
 #include <grp.h>
 #include <pwd.h>
@@ -51,6 +52,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "launcher-hostlink.h"
 #include "launcher-ids.h"
 #include "launcher-locale.h"
+#include "launcher-marker.h"
 #include "launcher-mode.h"
 #include "launcher-openargs.h"
 #include "launcher-path.h"
@@ -77,6 +79,9 @@ static struct launcher_ids g_invokingIds;
 static enum launcher_mode g_mode = LAUNCHER_MODE_ROOT;
 static void refuseContainerOfAnotherMode(pid_t pid);
 static int removeWorkdirCommand(void);
+// `darling prefix <command>`: what a launcher or a user does with a prefix outside a container.
+// Defined after the helpers it uses; main() dispatches to it once the prefix is resolved.
+static int prefixCommand(int argc, char** argv);
 
 // Where the installation is: compiled in for the root mode, and for the unprivileged
 // modes wherever this executable lives (see launcherInstallPrefix()).
@@ -353,6 +358,11 @@ int main(int argc, char ** argv)
 	// Before anything looks at the prefix: it is usually gone already
 	if (strcmp(argv[1], "remove-workdir") == 0)
 		return removeWorkdirCommand();
+
+	// The prefix commands work on the prefix itself and never start a container; they answer with
+	// their own exit status (detect: 0 for a Darling prefix, 1 for anything else).
+	if (strcmp(argv[1], "prefix") == 0)
+		return prefixCommand(argc, argv);
 
 	if (!checkPrefixDir())
 	{
@@ -1563,6 +1573,7 @@ void showHelp(const char* argv0)
 	fprintf(stderr, "\t%s shell [arguments...]\n", argv0);
 	fprintf(stderr, "\t%s exec <program-path> [arguments...]\n", argv0);
 	fprintf(stderr, "\t%s open [-a application] <file>...\n", argv0);
+	fprintf(stderr, "\t%s prefix <create|update|delete|detect> [--prefix DIRECTORY] [--json]\n", argv0);
 	fprintf(stderr, "\t%s shutdown\n", argv0);
 	fprintf(stderr, "\t%s remove-workdir\n", argv0);
 	fprintf(stderr, "\n");
@@ -2700,6 +2711,337 @@ pid_t getInitProcess()
 	restoreRootIds();
 
 	return pid;
+}
+
+// ----------------------------------------------------------------------------------------------
+// `darling prefix`
+//
+// What a launcher, a script or a user does with a prefix outside a running container: make one,
+// bring an existing one up to date, remove one, or ask what a directory is. `create` is the prefix
+// part of a normal start and then stops, `update` is Darling's `wineboot -u`, `delete` refuses to
+// run while the prefix has a container and only ever removes a directory that is a Darling prefix,
+// and `detect` answers for any directory, including a prefix an older launcher made (those carry no
+// marker; see launcher-marker.h).
+
+static void prefixUsage(FILE* out, const char* argv0)
+{
+	fprintf(out,
+		"Usage: %s prefix <command> [--prefix DIRECTORY] [--json]\n"
+		"\n"
+		"  create   create and initialize a prefix (the prefix part of a normal start)\n"
+		"  update   run the setup of an existing prefix again, and adopt the marker of an older one\n"
+		"  delete   remove the prefix and its work directory (needs --force, and no running container)\n"
+		"  detect   say what a directory is: a Darling prefix, an empty directory, or neither\n"
+		"\n"
+		"The directory may be given as --prefix DIRECTORY or on its own; without either, the prefix is\n"
+		"the one DPREFIX or DARLING_PROFILE names.\n"
+		"detect exits 0 for a Darling prefix and 1 for anything else, so it can be used in a test.\n",
+		argv0);
+}
+
+// What a prefix command works from: what the directory is, and where its work directory is.
+struct prefix_facts
+{
+	const char* path;
+	bool exists;
+	enum darling_prefix_state state;
+	enum launcher_prefix_kind kind;
+	struct launcher_marker marker;
+	char workdir[4200];
+	bool workdirExists;
+};
+
+static void prefixGather(const char* path, struct prefix_facts* facts)
+{
+	struct stat st;
+
+	memset(facts, 0, sizeof(*facts));
+	facts->path = path;
+	snprintf(facts->workdir, sizeof(facts->workdir), "%s.workdir", path);
+
+	// The directory is the user's, so it is inspected with the user's ids, exactly as the launcher
+	// inspects the prefix it is about to run (see checkPrefixDir()).
+	useInvokingIds();
+	facts->exists = stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+	facts->state = facts->exists ? darlingClassifyPrefix(path) : DARLING_PREFIX_STATE_EMPTY;
+	launcherMarkerRead(path, &facts->marker);
+	facts->workdirExists = stat(facts->workdir, &st) == 0;
+	restoreRootIds();
+
+	// A path that is not there is a place for a prefix, which is what an empty directory is too.
+	facts->kind = launcherPrefixKind(facts->exists ? facts->state : DARLING_PREFIX_STATE_EMPTY,
+		facts->marker.present);
+}
+
+static const char* prefixStateName(enum darling_prefix_state state)
+{
+	switch (state)
+	{
+		case DARLING_PREFIX_STATE_EMPTY:
+			return "empty";
+		case DARLING_PREFIX_STATE_INITIALIZED:
+			return "initialized";
+		case DARLING_PREFIX_STATE_UNINITIALIZED:
+			return "uninitialized";
+		default:
+			return "inspection-error";
+	}
+}
+
+static void prefixJsonString(FILE* out, const char* value)
+{
+	fputc('"', out);
+	for (const char* at = value; *at != '\0'; ++at)
+	{
+		if (*at == '"' || *at == '\\')
+			fputc('\\', out);
+		fputc(*at, out);
+	}
+	fputc('"', out);
+}
+
+static void prefixWriteJson(FILE* out, const struct prefix_facts* facts, const char* action)
+{
+	fprintf(out, "{\n  \"schema\": 1,\n  \"action\": \"%s\",\n  \"path\": ", action);
+	prefixJsonString(out, facts->path);
+	fprintf(out, ",\n  \"kind\": \"%s\",\n  \"state\": \"%s\",\n  \"exists\": %s,\n",
+		launcherPrefixKindName(facts->kind), prefixStateName(facts->state),
+		facts->exists ? "true" : "false");
+	launcherMarkerWriteJson(out, &facts->marker, "  ");
+	fprintf(out, ",\n  \"workdir\": {\"path\": ");
+	prefixJsonString(out, facts->workdir);
+	fprintf(out, ", \"exists\": %s}\n}\n", facts->workdirExists ? "true" : "false");
+}
+
+static void prefixDescribe(const struct prefix_facts* facts)
+{
+	switch (facts->kind)
+	{
+		case LAUNCHER_PREFIX_KIND_DARLING:
+			printf("%s: a Darling prefix (%s)", facts->path, prefixStateName(facts->state));
+			if (facts->marker.present && facts->marker.schema == LAUNCHER_MARKER_SCHEMA && facts->marker.createdBy[0] != '\0')
+				printf(", made by %s", facts->marker.createdBy);
+			else if (facts->marker.present)
+				printf(", with a marker this launcher does not understand");
+			else
+				printf(", made before the marker existed");
+			break;
+		case LAUNCHER_PREFIX_KIND_EMPTY:
+			printf("%s: empty, so a prefix can be created there", facts->path);
+			break;
+		default:
+			printf("%s: not a Darling prefix", facts->path);
+			break;
+	}
+
+	if (facts->workdirExists)
+		printf("; work directory %s", facts->workdir);
+	printf("\n");
+}
+
+// Writes the marker, once, as the user (the prefix is theirs).
+static void prefixAdoptMarker(const char* path)
+{
+	useInvokingIds();
+	if (!launcherMarkerWrite(path, GIT_BRANCH " @ " GIT_COMMIT_HASH, (long) time(NULL)))
+		fprintf(stderr, "Cannot write %s%s: %s\n", path, LAUNCHER_MARKER_NAME, strerror(errno));
+	restoreRootIds();
+}
+
+static int prefixDetect(const char* path, bool json)
+{
+	struct prefix_facts facts;
+
+	prefixGather(path, &facts);
+
+	if (json)
+		prefixWriteJson(stdout, &facts, "detect");
+	else
+		prefixDescribe(&facts);
+
+	return facts.kind == LAUNCHER_PREFIX_KIND_DARLING ? 0 : 1;
+}
+
+static int prefixCreate(const char* path, bool json)
+{
+	struct prefix_facts facts;
+
+	prefixGather(path, &facts);
+	if (facts.kind == LAUNCHER_PREFIX_KIND_NONE)
+	{
+		// The launcher's own refusal for a path that cannot hold a prefix, with its own wording
+		// (a file, or a non-empty directory that is not a prefix).
+		if (!checkPrefixDir())
+			fprintf(stderr, "%s is not a Darling prefix; refusing to create one there.\n", path);
+		return 1;
+	}
+
+	if (!checkPrefixDir())
+	{
+		setupPrefix();
+		g_fixPermissions = true;
+	}
+	checkPrefixOwner();
+	ensureSystemAccounts();
+	ensureZoneinfoLink();
+	ensureGlobalPreferences();
+	ensureSharedTmpModes();
+	prefixAdoptMarker(path);
+
+	prefixGather(path, &facts);
+	if (json)
+		prefixWriteJson(stdout, &facts, "create");
+	else
+		printf("%s: a Darling prefix, ready to use\n", path);
+
+	return 0;
+}
+
+static int prefixUpdate(const char* path, bool json)
+{
+	struct prefix_facts facts;
+
+	prefixGather(path, &facts);
+	if (facts.kind != LAUNCHER_PREFIX_KIND_DARLING)
+	{
+		fprintf(stderr, "%s is not a Darling prefix; there is nothing to update.\n", path);
+		return 1;
+	}
+	if (getInitProcess() != 0)
+	{
+		fprintf(stderr, "A Darling container is running for %s: stop it with 'darling shutdown' first.\n", path);
+		return 1;
+	}
+
+	// Every step is idempotent: this is what a normal start does to an existing prefix, and the
+	// launcher runs them all every time.
+	checkPrefixOwner();
+	ensureSystemAccounts();
+	ensureZoneinfoLink();
+	ensureGlobalPreferences();
+	ensureSharedTmpModes();
+
+	if (!facts.marker.present)
+		prefixAdoptMarker(path);
+
+	prefixGather(path, &facts);
+	if (json)
+		prefixWriteJson(stdout, &facts, "update");
+	else
+		printf("%s: a Darling prefix (%s), up to date\n", path, prefixStateName(facts.state));
+
+	return 0;
+}
+
+static int prefixDelete(const char* path, bool force)
+{
+	struct prefix_facts facts;
+	int error;
+
+	prefixGather(path, &facts);
+	if (!launcherPrefixDeletable(facts.kind, force))
+	{
+		if (facts.kind == LAUNCHER_PREFIX_KIND_DARLING)
+			fprintf(stderr, "%s is a Darling prefix; removing it needs --force.\n", path);
+		else
+			fprintf(stderr, "%s is not a Darling prefix; refusing to remove it.\n", path);
+		return 1;
+	}
+	if (getInitProcess() != 0)
+	{
+		fprintf(stderr, "A Darling container is running for %s: stop it with 'darling shutdown' first.\n", path);
+		return 1;
+	}
+
+	// The prefix is the user's own directory: it is removed as the user, and only entries that user
+	// may unlink are (see launcherPrefixRemoveTree()).
+	useInvokingIds();
+	error = launcherPrefixRemoveTree(path, g_originalUid);
+	restoreRootIds();
+	if (error != 0)
+	{
+		fprintf(stderr, "Cannot remove %s: %s\n", path, strerror(error));
+		return 1;
+	}
+
+	// The work directory next to it is what an overlay leaves behind, and the launcher already knows
+	// how to remove that, including the parts only root may touch.
+	return removeWorkdirCommand();
+}
+
+static int prefixCommand(int argc, char** argv)
+{
+	const char* verb = argc > 2 ? argv[2] : NULL;
+	const char* target = NULL;
+	bool json = false;
+	bool force = false;
+
+	if (verb == NULL || strcmp(verb, "-h") == 0 || strcmp(verb, "--help") == 0)
+	{
+		prefixUsage(verb == NULL ? stderr : stdout, argv[0]);
+		return verb == NULL ? EX_USAGE : 0;
+	}
+
+	for (int i = 3; i < argc; ++i)
+	{
+		if (strcmp(argv[i], "--json") == 0)
+		{
+			json = true;
+		}
+		else if (strcmp(argv[i], "--force") == 0)
+		{
+			force = true;
+		}
+		else if (strcmp(argv[i], "--prefix") == 0)
+		{
+			if (i + 1 >= argc)
+			{
+				fprintf(stderr, "darling prefix: --prefix needs a directory\n");
+				return EX_USAGE;
+			}
+			target = argv[++i];
+		}
+		else if (argv[i][0] != '-')
+		{
+			// The directory may also be given on its own, as `darling prefix detect /some/dir`.
+			if (target != NULL)
+			{
+				fprintf(stderr, "darling prefix: the directory is given twice\n");
+				return EX_USAGE;
+			}
+			target = argv[i];
+		}
+		else
+		{
+			fprintf(stderr, "darling prefix: unknown option %s\n", argv[i]);
+			return EX_USAGE;
+		}
+	}
+
+	if (target != NULL)
+	{
+		// The same validation the launcher applies to the prefix it is about to run.
+		enum launcher_prefix_check check = launcherCheckPrefix(target);
+		if (check != LAUNCHER_PREFIX_OK)
+		{
+			fprintf(stderr, "%s: %s\n", launcherPrefixCheckMessage(check), target);
+			return EX_USAGE;
+		}
+		prefix = (char*) target;
+	}
+
+	if (strcmp(verb, "detect") == 0)
+		return prefixDetect(prefix, json);
+	if (strcmp(verb, "create") == 0)
+		return prefixCreate(prefix, json);
+	if (strcmp(verb, "update") == 0)
+		return prefixUpdate(prefix, json);
+	if (strcmp(verb, "delete") == 0)
+		return prefixDelete(prefix, force);
+
+	fprintf(stderr, "darling prefix: unknown command %s\n", verb);
+	prefixUsage(stderr, argv[0]);
+	return EX_USAGE;
 }
 
 // Whether the prefix's group holds nobody but the user (see launcher-prefix.h).
