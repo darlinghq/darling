@@ -118,11 +118,13 @@ static void zero_range(uint64_t a, uint64_t len)
 static void icache_inval(uint64_t a, uint64_t len)
 {
 #if defined(__aarch64__)
+	int raised = g_strict && gmem_host_sync(a, len, 1) == 0;
 	uint64_t p, dl = 64, il = 64; /* CTR_EL0 is not readable at EL0 on macOS; a stride of 64 is safe for lines of 64 or more */
 	for (p = a & ~(dl - 1); p < a + len; p += dl) __asm__ volatile("dc cvau, %0" : : "r"(p) : "memory");
 	__asm__ volatile("dsb ish" : : : "memory");
 	for (p = a & ~(il - 1); p < a + len; p += il) __asm__ volatile("ic ivau, %0" : : "r"(p) : "memory");
 	__asm__ volatile("dsb ish\n\tisb" : : : "memory");
+	if (raised) (void)gmem_host_sync(a, len, 0);
 #else
 	(void)a; (void)len;
 #endif
@@ -210,8 +212,8 @@ static long map_copy(const struct op *o, uint64_t a, uint64_t len, long fd, long
 		release_empty(h0, h1);
 		return r;
 	}
-	if (!anon && (o->prot & GMEM_PROT_EXEC)) icache_inval(a, len); /* a resident neighbour keeps the page, so the copy can run stale */
 	commit(o, 0);
+	if (!anon && (o->prot & GMEM_PROT_EXEC)) icache_inval(a, len); /* a resident neighbour keeps the page, so the copy can run stale */
 	return 0;
 }
 
@@ -246,8 +248,8 @@ long gmem_protect(uint64_t addr, uint64_t len, unsigned prot)
 	if (r) return r;
 	r = sync_prot(o.i0 / HP_PAGES, (o.i1 - 1) / HP_PAGES + 1, &o, 0);
 	if (is_err(r)) { sync_prot(o.i0 / HP_PAGES, (o.i1 - 1) / HP_PAGES + 1, 0, 0); return r; }
-	if (prot & GMEM_PROT_EXEC) icache_inval(addr, len);
 	commit(&o, 0);
+	if (prot & GMEM_PROT_EXEC) icache_inval(addr, len);
 	return 0;
 }
 
