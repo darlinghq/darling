@@ -43,6 +43,7 @@ extern NSString *const AVURLAssetPreferPreciseDurationAndTimingKey;
 @property (nonatomic, readonly) float preferredVolume;
 @property (nonatomic, readonly) CGSize naturalSize;
 @property (nonatomic, readonly, getter=isPlayable) BOOL playable;
+@property (nonatomic, readonly, getter=isReadable) BOOL readable;
 @property (nonatomic, readonly) NSArray<AVAssetTrack *> *tracks;
 
 - (NSArray<AVAssetTrack *> *)tracksWithMediaType:(AVMediaType)mediaType;
