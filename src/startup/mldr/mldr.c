@@ -268,10 +268,11 @@ int main(int argc, char** argv, char** envp)
 	filename = (char*) __builtin_alloca(strlen(target)+1);
 	strcpy(filename, target);
 
-	// allow any process to ptrace us
-	// the only process we really care about being able to do this is the server,
-	// but we can't just use the server's PID, since it lies outside our PID namespace.
-	prctl(PR_SET_PTRACER, PR_SET_PTRACER_ANY, 0, 0, 0);
+	// No Yama ptracer is named here. darlingserver reads and writes our memory, and it is
+	// an ancestor of every process in the container: launchd is its child, and launchd is
+	// process 1 of the container's PID namespace, or a child subreaper without one. Yama's
+	// ptrace_scope 1 lets an ancestor do that already. PR_SET_PTRACER_ANY would let every
+	// other process of the same user on the host do it too.
 
 	process_special_env(&mldr_load_results);
 
