@@ -22,6 +22,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdbool.h>
 
 struct load_results;
 struct emu_ppc_cpu;
@@ -86,8 +87,10 @@ void emu_ppc_signals_init(void (*interrupt)(void), uint32_t restorer);
 // be written (the process ends with SIGSEGV then).
 int emu_ppc_signals_deliver(struct emu_ppc_cpu* cpu, const struct emu_signal_request* req,
 	const struct emu_ppc_fault* fault);
-// The handlers that the return of a system call has `req` for. `ret` is its result.
-int emu_ppc_signals_syscall_return(struct emu_ppc_cpu* cpu, const struct emu_signal_request* req, long ret);
+// The handlers that the return of a system call has `req` for. `ret` is its result; frame_restored says that the call
+// was rt_sigreturn, which has put back the registers of the context its handler interrupted.
+int emu_ppc_signals_syscall_return(struct emu_ppc_cpu* cpu, const struct emu_signal_request* req, long ret,
+	bool frame_restored);
 // The handlers of the signals that wait for the guest, at a safe point.
 int emu_ppc_signals_poll(struct emu_ppc_cpu* cpu);
 // The handler of a fault of the guest's code; 0 if the process is to end with it (there is none, or it is blocked).
@@ -110,6 +113,15 @@ enum emu_ppc_align_result {
 	EMU_PPC_ALIGN_NOT_EMULATED,
 };
 enum emu_ppc_align_result emu_ppc_emulate_misaligned(struct emu_ppc_cpu* cpu, uint32_t* fault_address);
+// POWER instructions (emu_ppc_power.c). For an EMU_PPC_EXCEPTION_PROGRAM with the illegal-instruction or privileged-instruction cause at cpu->pc (a processor without MQ reports its SPR 0 as the latter): carries out
+// an instruction that the PowerPC 601 has and later processors do not (mfspr and mtspr of MQ, mul, div, divs, doz, abs, nabs; forms with
+// OE = 0), as the Mac OS kernel did for the program, and moves cpu->pc past it. Any other instruction is not emulated, and nothing in cpu
+// has changed.
+enum emu_ppc_power_result {
+	EMU_PPC_POWER_DONE,
+	EMU_PPC_POWER_NOT_EMULATED,
+};
+enum emu_ppc_power_result emu_ppc_emulate_power(struct emu_ppc_cpu* cpu);
 // The low-memory window of a classic process (emu_ppc_lowmem.c). emu_ppc_lowmem_register makes the guest addresses
 // [0, length) a window served by the backing store at the guest address `backing` (length 0 removes it). For an
 // EMU_PPC_EXCEPTION_DATA at cpu->pc, emu_ppc_lowmem_access carries out an integer load or store that lies in the

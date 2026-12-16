@@ -177,9 +177,47 @@ MUTATIONS = [
     ("second imported symbol renamed",
      [in_rseg1(container.index(b"NewGestalt"), b"X")], "imported symbols"),
     ("imported library renamed",
-     [in_rseg1(container.index(b"InterfaceLib"), b"X")], "imported library"),
+     [in_rseg1(container.index(b"InterfaceLib"), b"X")], "imported libraries"),
     ("imported pointer starts nonzero",
      [in_rseg1(data_at(INC["G_IMPORT_CUP"]), b"\x00\x00\x00\x08")], "imported pointer"),
+    ("relocation: an AppearanceLib import dropped",
+     [in_rseg1(reloc_at(9), b"\x80\x03")], "relocated words differ"),
+    ("relocation: the AppearanceLib imports swapped",
+     [in_rseg1(reloc_at(9), b"\x60\x03\x60\x02")], "relocated words differ"),
+    ("AppearanceLib symbol renamed",
+     [in_rseg1(container.index(b"RegisterAppearanceClient"), b"X")], "imported symbols"),
+    ("second AppearanceLib symbol renamed",
+     [in_rseg1(container.index(b"SetThemeWindowBackground"), b"X")], "imported symbols"),
+    ("relocation: the last AppearanceLib import dropped",
+     [in_rseg1(reloc_at(13), b"\x80\x03")], "relocated words differ"),
+    ("relocation: the fifth and sixth AppearanceLib imports swapped",
+     [in_rseg1(reloc_at(11), b"\x60\x05\x60\x04")], "relocated words differ"),
+    ("third AppearanceLib symbol renamed",
+     [in_rseg1(container.index(b"GetThemeMenuBarHeight"), b"X")], "imported symbols"),
+    ("fourth AppearanceLib symbol renamed",
+     [in_rseg1(container.index(b"IsThemeInColor"), b"X")], "imported symbols"),
+    ("fifth AppearanceLib symbol renamed",
+     [in_rseg1(container.index(b"DrawThemeFocusRect"), b"X")], "imported symbols"),
+    ("first NavigationLib symbol renamed",
+     [in_rseg1(container.index(b"NavLibraryVersion"), b"X")], "imported symbols"),
+    ("second NavigationLib symbol renamed",
+     [in_rseg1(container.index(b"NavGetDefaultDialogOptions"), b"X")], "imported symbols"),
+    ("third NavigationLib symbol renamed",
+     [in_rseg1(container.index(b"NavDisposeReply"), b"X")], "imported symbols"),
+    ("relocation: the last NavigationLib import dropped",
+     [in_rseg1(reloc_at(16), b"\x80\x03")], "relocated words differ"),
+    ("relocation: the first two NavigationLib imports swapped",
+     [in_rseg1(reloc_at(14), b"\x60\x08\x60\x07")], "relocated words differ"),
+    ("NavigationLib renamed",
+     [in_rseg1(container.index(b"NavigationLib"), b"X")], "imported libraries"),
+    ("AppearanceLib renamed",
+     [in_rseg1(container.index(b"AppearanceLib"), b"X")], "imported libraries"),
+    ("library count wrong",
+     [in_rseg1(secs[2]["at"] + 24, struct.pack(">I", 1))], "loader counts"),
+    ("the second library's first symbol index off by one",
+     [in_rseg1(secs[2]["at"] + 56 + 24 + 16, struct.pack(">I", 1))], "imported libraries"),
+    ("AppearanceLib pointer starts nonzero",
+     [in_rseg1(data_at(INC["G_IMPORT_REG"]), b"\x00\x00\x00\x08")], "do not start as 0"),
     ("SIZE lacks is32BitCompatible",
      [patch(("SIZE", -1), 0, b"\x00\x00")], "is32BitCompatible"),
     ("data section total size has a tail",
@@ -253,10 +291,20 @@ expect_rt("init vector: first word is the %_segLoader's offset",
 expect_rt("vectors relocated as 8-byte items", [(reloc_at(1), b"\x46\x04")], "FAIL: vector")
 expect_rt("the import not relocated", [(reloc_at(2), b"\x80\x03")], "FAIL: imported pointer CallUniversalProc")
 expect_rt("the second import not relocated", [(reloc_at(3), b"\x80\x03")], "FAIL: imported pointer NewGestalt")
+expect_rt("the third import not relocated", [(reloc_at(9), b"\x80\x03")], "FAIL: imported pointer RegisterAppearanceClient")
+expect_rt("the fourth import not relocated", [(reloc_at(10), b"\x80\x03")], "FAIL: imported pointer SetThemeWindowBackground")
+expect_rt("the fifth import not relocated", [(reloc_at(11), b"\x80\x03")], "FAIL: imported pointer GetThemeMenuBarHeight")
+expect_rt("the sixth import not relocated", [(reloc_at(12), b"\x80\x03")], "FAIL: imported pointer IsThemeInColor")
+expect_rt("the seventh import not relocated", [(reloc_at(13), b"\x80\x03")], "FAIL: imported pointer DrawThemeFocusRect")
+expect_rt("the eighth import not relocated", [(reloc_at(14), b"\x80\x03")], "FAIL: imported pointer NavLibraryVersion")
+expect_rt("the ninth import not relocated", [(reloc_at(15), b"\x80\x03")], "FAIL: imported pointer NavGetDefaultDialogOptions")
+expect_rt("the tenth import not relocated", [(reloc_at(16), b"\x80\x03")], "FAIL: imported pointer NavDisposeReply")
 expect_rt("the descriptor relocated by the code base", [(reloc_at(5), b"\x40\x00")], "FAIL: descriptor procDescriptor")
 expect_rt("the second descriptor relocated by the code base", [(reloc_at(7), b"\x40\x00")], "FAIL: selector function descriptor")
 expect_rt("the descriptor's position skip is 8 bytes short", [(reloc_at(4), b"\x80\x0b")], "FAIL: descriptor procDescriptor")
 expect_rt("the imported library renamed", [(container.index(b"InterfaceLib"), b"X")], "FAIL: prepare")
+expect_rt("the second imported library renamed", [(container.index(b"AppearanceLib"), b"X")], "FAIL: prepare")
+expect_rt("the third imported library renamed", [(container.index(b"NavigationLib"), b"X")], "FAIL: prepare")
 expect_rt("the container handed over is rseg 0's twin", [], "FAIL: rseg 0 is not a container", rseg0_bytes=container)
 
 if failures:

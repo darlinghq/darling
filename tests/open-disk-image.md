@@ -2,9 +2,9 @@
 
 # Opening a disk image from the Linux desktop
 
-`open-disk-image.sh` follows a disk image from the Linux desktop to Finder and back out: the desktop entry that
-Darling installs (`share/applications/org.darlinghq.Darling.DiskImageMounter.desktop`, `Exec=... open %F`) is
-launched on `fixtures/styled-sla-test.dmg` the way a file manager launches it; DiskImageMounter shows the image's
+`open-disk-image.sh` follows a disk image from the Linux desktop to Finder and back out. It launches a copy of
+`share/applications/org.darlinghq.Darling.DiskImageMounter.desktop` on `fixtures/styled-sla-test.dmg` the way a file
+manager launches it. The copy inherits the test's disposable prefix. DiskImageMounter shows the image's
 licence agreement, mounts it after Agree and asks LaunchServices to open the volume; Finder shows its styled window;
 an application is dragged out of it; Command-E ejects it.
 
@@ -21,7 +21,7 @@ DISPLAY=:97 DARLING_APPKIT_BACKEND=x11 bash tests/open-disk-image.sh
 
 | Case | What it shows |
 |------|---------------|
-| desktop entry | the installed entry's `Exec` names the installed launcher: `"<prefix>/bin/darling" open %F` |
+| desktop entry | the installed entry uses `env -u DPREFIX -u DARLING_PROFILE "<prefix>/bin/darling" open -- %F` |
 | cold start | with the container stopped, the entry launched with `setsid` (no terminal, stdin `/dev/null`) on an image at `Dir With Späce/Ünï & 'q' $x.dmg` brings up the licence window within 180 s |
 | agreement | Return (Agree) mounts the volume "Styled Test" and Finder opens its window |
 | window layout | the window is styled from the image's `.DS_Store`: 640 points wide, 400 high plus at most a title bar, the background picture's blue in the bottom left corner |

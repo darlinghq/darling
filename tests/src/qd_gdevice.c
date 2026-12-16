@@ -26,6 +26,28 @@
 
 static int failures = 0;
 
+struct loop_seen {
+	int calls;
+	short depth;
+	GDHandle device, current;
+	Rect clip;
+};
+
+static void loop_proc(short depth, short deviceFlags, GDHandle targetDevice, long userData)
+{
+	struct loop_seen *seen = (struct loop_seen *) userData;
+	RgnHandle clip = NewRgn();
+
+	(void) deviceFlags;
+	seen->calls++;
+	seen->depth = depth;
+	seen->device = targetDevice;
+	seen->current = GetGDevice();
+	GetClip(clip);
+	seen->clip = (*clip)->rgnBBox;
+	DisposeRgn(clip);
+}
+
 static void expect(const char* what, int ok)
 {
 	if (!ok) {
@@ -103,6 +125,34 @@ int main(void)
 	expect("SetGWorld ignores the device for a world", cur == wd);
 	SetGDevice(main);
 	expect("SetGDevice", GetGDevice() == main);
+
+	{
+		// DeviceLoop: one call for the screen that the region lies on, with that screen current and the clip cut to the region
+		struct loop_seen seen = { 0 };
+		Rect part = { 10, 20, 30, 50 }, outside = { -400, -400, -300, -300 };
+		RgnHandle rgn = NewRgn(), saved = NewRgn(), after = NewRgn();
+
+		SetGWorld(gw, main);
+		RectRgn(rgn, &part);
+		GetClip(saved);
+		DeviceLoop(rgn, loop_proc, (long) &seen, 0);
+		GetClip(after);
+		expect("DeviceLoop calls the procedure once for the screen", seen.calls == 1 && seen.device == main && seen.current == main);
+		expect("DeviceLoop passes the depth of the screen", seen.depth == (*(*main)->gdPMap)->pixelSize);
+		expect("DeviceLoop cuts the clip to the region", seen.clip.top == 10 && seen.clip.left == 20 && seen.clip.bottom == 30 && seen.clip.right == 50);
+		expect("DeviceLoop restores the clip and the device", EqualRgn(saved, after) && GetGDevice() == wd);
+		seen.calls = 0;
+		RectRgn(rgn, &outside);
+		DeviceLoop(rgn, loop_proc, (long) &seen, 0);
+		expect("DeviceLoop does not call for a region off every screen", seen.calls == 0);
+		DeviceLoop(rgn, loop_proc, (long) &seen, allDevices);
+		expect("DeviceLoop with allDevices calls for a screen the region misses", seen.calls == 1 && seen.device == main);
+		DeviceLoop(NULL, loop_proc, (long) &seen, 0);
+		DeviceLoop(rgn, NULL, (long) &seen, 0);
+		DisposeRgn(rgn);
+		DisposeRgn(saved);
+		DisposeRgn(after);
+	}
 
 	DisposeGWorld(gw16);
 	DisposeGWorld(gw);

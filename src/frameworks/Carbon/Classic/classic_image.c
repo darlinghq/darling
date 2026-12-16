@@ -64,7 +64,18 @@ uint8_t *classic_image_at(const struct classic_image *img, uint32_t address, uin
 	for (i = 0; i < sizeof regions / sizeof regions[0]; i++)
 		if ((p = region_at(regions[i], address, length)))
 			return p;
+	for (i = 0; i < img->nextra; i++)
+		if ((p = region_at(&img->extra[i], address, length)))
+			return p;
 	return NULL;
+}
+
+int classic_image_add_region(struct classic_image *img, uint8_t *host, uint32_t address, uint32_t length)
+{
+	if (img->nextra >= CLASSIC_IMAGE_EXTRA)
+		return 0;
+	img->extra[img->nextra++] = (struct classic_region){ host, address, length };
+	return 1;
 }
 
 void classic_image_free(struct classic_image *img)
@@ -89,18 +100,23 @@ enum classic_status classic_build_image(const struct classic_host *host, const s
 		return err->status;
 	if (kind == CLASSIC_KIND_PPC)
 		return classic_fail(err, CLASSIC_ERR_PPC, "%s has a PowerPC fragment: run it with LaunchCFMApp", opt->app_name);
-	if (kind == CLASSIC_KIND_CFM68K)
-		return classic_cfm68k_build(out, opt, err);
+	if (kind == CLASSIC_KIND_CFM68K && opt->model < CLASSIC_MODEL_68020)
+		return classic_fail(err, CLASSIC_ERR_MODEL, "%s is a CFM-68K application, which needs a 68020 or later (Mac OS Runtime "
+			"Architectures, p. 3-10); the model is %d", opt->app_name, (int)opt->model);
 	if (classic_read_size(host, opt->res, out, err) || classic_read_code0(opt->res, &code0, err))
 		return err->status;
 	if (classic_addressing_choose(opt->model, out->size_found, out->size_flags, opt->addressing, &out->addr24, err))
 		return err->status;
 	/* 24 address bits before the 68020, and for an application that is not 32-bit clean on a later one */
 	out->address_limit = out->addr24 ? 1ull << 24 : 1ull << 32;
-	if (out->addr24 && host->low)
+	if (host->low)  /* the guest memory of a 32-bit application is low too: the address space of the Macs of its time, see classic_launch.c */
 		host->low(host->ctx);
 	if (classic_map(host, out->address_limit, CLASSIC_LOWMEM_SIZE, &out->lowmem, err) || classic_build_traps(host, opt->model, out, err)
 		|| classic_build_world(host, opt, &code0, out, err))
 		return err->status;
+	/* CODE 0 of a CFM-68K application sizes the jump table as its start-up entry only (RT Figure 9-4); the table the
+	   application uses is in the data section, up to the end of the A5 world (GUESS C72). */
+	if (kind == CLASSIC_KIND_CFM68K)
+		out->jt_length = code0.above - code0.jt_offset;
 	return classic_lowmem_init(out, opt, err);
 }

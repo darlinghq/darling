@@ -32,6 +32,7 @@
 #include <HIToolbox/MacWindows.h>
 #include <HIToolbox/Events.h>
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/MacRecordHeap.h>
 #include <string.h>
 #include <stdlib.h>
 #include <ctype.h>
@@ -109,6 +110,12 @@ static bool setSize(Handle handle, long size)
 	return GetHandleSize(handle) == size;
 }
 
+// Resizes the list record, which a program dereferences and so lives in the heap of the records (MacRecordHeap.h)
+static bool setListSize(ListHandle list, long size)
+{
+	return _RecordSetMMHandleSize((Handle) list, (size_t) size) == 0;
+}
+
 static short rowsOf(ListHandle list)
 {
 	return rec(list)->dataBounds.bottom - rec(list)->dataBounds.top;
@@ -166,7 +173,7 @@ static bool resizeCellArray(ListHandle list, long newCount)
 {
 	long size = (long) sizeof(ListRec) + newCount * (long) sizeof(short);
 
-	if (!setSize((Handle) list, size))
+	if (!setListSize(list, size))
 		return false;
 	rec(list)->maxIndex = (short) (newCount * 2);
 	return true;
@@ -325,6 +332,13 @@ static void standardDefinition(short message, Boolean selected, Rect* cellRect, 
 			}
 			break;
 	}
+}
+
+// The standard definition for the classic environment's 'LDEF' 0 (the System's standard list definition, which the list definition of a 68k program
+// may call): internal, not in a public header (only the classic layer looks it up by name)
+void _HIListStandardDefinition(short message, Boolean selected, Rect* cellRect, Cell cell, short offset, short length, ListHandle list)
+{
+	standardDefinition(message, selected, cellRect, cell, offset, length, list);
 }
 
 static void callDefinition(ListHandle list, short message, Cell cell)
@@ -853,7 +867,7 @@ static void deleteLines(ListHandle list, short count, short from, bool row)
 	// The cell array keeps the longer record: only the handle of the data shrinks, which is harmless
 	SetHandleSize((Handle) l->cells, position + 1);
 	l->maxIndex = (short) (newCount * 2);
-	SetHandleSize((Handle) list, (long) sizeof(ListRec) + newCount * (long) sizeof(short));
+	_RecordSetMMHandleSize((Handle) list, sizeof(ListRec) + (size_t) newCount * sizeof(short));
 }
 
 void LDelRow(short count, short rowNum, ListHandle lHandle)
@@ -925,7 +939,8 @@ static ListHandle newList(const Rect* rView, const ListBounds* dataBounds, Point
 	if (count < 0 || dataBounds->bottom < dataBounds->top || dataBounds->right < dataBounds->left)
 		return NULL;
 
-	ListHandle list = (ListHandle) NewHandleClear((long) sizeof(ListRec) + count * (long) sizeof(short));
+	// the record is what a program dereferences (the bounds, the cell size, the selection): it is made in the heap of the records
+	ListHandle list = (ListHandle) _RecordNewMMHandle(sizeof(ListRec) + (size_t) count * sizeof(short));
 
 	if (!list)
 		return NULL;
@@ -954,7 +969,7 @@ static ListHandle newList(const Rect* rView, const ListBounds* dataBounds, Point
 			DisposeHandle((Handle) l->cells);
 		if (l->listDefProc)
 			DisposeHandle(l->listDefProc);
-		DisposeHandle((Handle) list);
+		_RecordDisposeMMHandle((Handle) list);
 		SetPort(savedPort);
 		return NULL;
 	}
@@ -1050,7 +1065,7 @@ void LDispose(ListHandle lHandle)
 		DisposeHandle((Handle) l->cells);
 	if (l->listDefProc)
 		DisposeHandle(l->listDefProc);
-	DisposeHandle((Handle) lHandle);
+	_RecordDisposeMMHandle((Handle) lHandle);
 }
 
 #pragma mark Search

@@ -11,6 +11,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 #include "emu_m68k.h"
+#include "emu_m68k_test.h"
 
 #define GUEST_SIZE 0x200000u
 static const uint32_t bases[] = { 0x00C00000u, 0x00A00000u, 0x00800000u, 0x00D00000u };

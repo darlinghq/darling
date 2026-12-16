@@ -19,14 +19,21 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 // libdarling-ppc.so: the PowerPC CPU backend of mldr (emu/ppc/emu_ppc_backend.h), Dolphin's PowerPC cores
 // (src/external/dolphin-ppc) behind a C interface. Each host thread that runs guest code has one CPUContext, which
-// DARLING_PPC_CORE chooses the core of (interpreter, cached or jit).
+// DARLING_PPC_CORE chooses the core of (interpreter, cached or jit). The guest's memory is this process's low 4 GiB
+// (base 0), and the JIT needs one inaccessible host page right after it, at 0x1_0000_0000 (the contract is in MMU.h of
+// dolphin-ppc): the backend reserves it when the core is the JIT. mldr-macos reserves its own window; see ppc_host.c.
 
-#include "../emu_ppc_backend.h"
+#include "darling_ppc_common.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <csignal>
+#include <cstdio>
+#include <cstring>
 #include <memory>
 #include <mutex>
+
+#include <sys/mman.h>
 
 #include "Core/PowerPC/CPUContext.h"
 #include "Core/PowerPC/CodeInvalidation.h"
@@ -40,115 +47,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 namespace
 {
-void ToCpu(const PowerPC::PowerPCState& state, u32 pc, emu_ppc_cpu* cpu)
-{
-	for (int i = 0; i < 32; i++)
-	{
-		cpu->gpr[i] = state.gpr[i];
-		cpu->fpr[i] = state.ps[i].PS0AsU64();
-	}
-	cpu->pc = pc;
-	cpu->lr = state.spr[SPR_LR];
-	cpu->ctr = state.spr[SPR_CTR];
-	cpu->cr = state.cr.Get();
-	cpu->xer = state.GetXER().Hex;
-	cpu->fpscr = state.fpscr.Hex;
-	cpu->vrsave = state.spr[256];
-	cpu->tsd_base = state.spr[SPR_SPRG3];
-}
-
-// Returns where execution goes on.
-u32 FromCpu(const emu_ppc_cpu& cpu, PowerPC::PowerPCState* state)
-{
-	for (int i = 0; i < 32; i++)
-	{
-		state->gpr[i] = cpu.gpr[i];
-		state->ps[i].SetPS0(cpu.fpr[i]);
-	}
-	state->spr[SPR_LR] = cpu.lr;
-	state->spr[SPR_CTR] = cpu.ctr;
-	state->cr.Set(cpu.cr);
-	state->SetXER(UReg_XER{cpu.xer});
-	if (state->fpscr.Hex != cpu.fpscr)
-	{
-		state->fpscr.Hex = cpu.fpscr;
-		PowerPC::RoundingModeUpdated(*state);
-	}
-	state->spr[256] = cpu.vrsave;
-	state->spr[SPR_SPRG3] = cpu.tsd_base;
-	return cpu.pc;
-}
-
-class DarlingHost final : public PowerPC::Host
-{
-public:
-	DarlingHost(emu_ppc_cpu* cpu, const emu_ppc_host_ops* ops, PowerPC::CPUContext* ctx)
-		: m_cpu(cpu), m_ops(ops), m_ctx(ctx) {}
-
-	void SystemCall(PowerPC::PowerPCState& state, u32 inst) override
-	{
-		ToCpu(state, state.npc, m_cpu);
-		const emu_ppc_next next = m_ops->system_call(m_cpu, inst);
-		state.npc = FromCpu(*m_cpu, &state);
-		// A system call ends the reservation, as an interrupt does.
-		state.reserve = false;
-		if (next == EMU_PPC_STOP)
-			m_ctx->Stop();
-	}
-
-	void Exception(PowerPC::PowerPCState& state) override
-	{
-		emu_ppc_exception kind;
-		u32 cause = 0;
-		u32 address = 0;
-		if (state.Exceptions & EXCEPTION_PROGRAM)
-		{
-			kind = EMU_PPC_EXCEPTION_PROGRAM;
-			cause = state.spr[SPR_SRR1];
-		}
-		else if (state.Exceptions & EXCEPTION_ALIGNMENT)
-		{
-			kind = EMU_PPC_EXCEPTION_ALIGNMENT;
-			address = state.spr[SPR_DAR];
-		}
-		else if (state.Exceptions & EXCEPTION_ISI)
-		{
-			// an instruction fetch from memory that is not there: the address is the instruction's
-			kind = EMU_PPC_EXCEPTION_DATA;
-			address = state.pc;
-		}
-		else
-		{
-			kind = EMU_PPC_EXCEPTION_DATA;
-			address = state.spr[SPR_DAR];
-		}
-		state.Exceptions = 0;
-		state.reserve = false;
-
-		ToCpu(state, state.pc, m_cpu);
-		const emu_ppc_next next = m_ops->exception(m_cpu, kind, cause, address);
-		state.npc = FromCpu(*m_cpu, &state);
-		if (next == EMU_PPC_STOP)
-			m_ctx->Stop();
-	}
-
-	void Interrupt(PowerPC::PowerPCState& state) override
-	{
-		ToCpu(state, state.pc, m_cpu);
-		const emu_ppc_next next = m_ops->interrupt(m_cpu);
-		state.npc = FromCpu(*m_cpu, &state);
-		state.reserve = false;
-		if (next == EMU_PPC_STOP)
-			m_ctx->Stop();
-	}
-
-	u64 TimeBase() override { return m_ops->time_base(); }
-
-private:
-	emu_ppc_cpu* m_cpu;
-	const emu_ppc_host_ops* m_ops;
-	PowerPC::CPUContext* m_ctx;
-};
+using namespace darling_ppc_backend;
 
 // The context of the calling thread, made by its first run and destroyed with the thread. The guest's memory is this
 // process's low 4 GiB. SelectCore aborts on a DARLING_PPC_CORE that names no core.
@@ -157,11 +56,54 @@ thread_local std::unique_ptr<PowerPC::CPUContext> t_context;
 // dlopen'ed and the default TLS model could call malloc, so this one is initial-exec.
 __attribute__((tls_model("initial-exec"))) thread_local Interpreter* t_interrupt_target = nullptr;
 
+void ApplyInterpretedHits()
+{
+	ApplyInterpretedHitsOverride("DARLING_PPC_INTERPRETED_HITS", "darling_ppc");
+}
+
+#ifndef MAP_FIXED_NOREPLACE
+#define MAP_FIXED_NOREPLACE 0x100000
+#endif
+
+// The core every context uses, chosen once: DARLING_PPC_CORE, except that a JIT whose guard page cannot be reserved
+// becomes the cached core.
+PowerPC::CoreType g_core;
+
+// The JIT's fastmem needs at least one inaccessible host page right after the guest's 4 GiB (base 0 + 2^32), so that
+// an access that straddles the top of the guest faults there and is redone on the slow path instead of reaching
+// whatever the host has mapped at 0x1_0000_0000 (see MMU.h in dolphin-ppc). Mirrors map_at in
+// emu/emu_guest_alloc32.c: a kernel before 4.17 takes MAP_FIXED_NOREPLACE as a hint, so the address is checked.
+void SelectCoreAndReserveGuardPage()
+{
+	g_core = PowerPC::SelectCore();
+	if (g_core != PowerPC::CoreType::JIT)
+		return;
+	constexpr uintptr_t guard = uintptr_t{1} << 32;
+	void* const page = mmap(reinterpret_cast<void*>(guard), 4096, PROT_NONE,
+		MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+	int error = errno;
+	if (page != MAP_FAILED && reinterpret_cast<uintptr_t>(page) == guard)
+		return;
+	if (page != MAP_FAILED)
+	{
+		munmap(page, 4096);
+		error = EEXIST;
+	}
+	std::fprintf(stderr,
+		"darling_ppc: the guard page at 0x%lx after the guest's 4 GiB could not be reserved: %s (errno %d); "
+		"running the cached interpreter instead of the JIT\n",
+		static_cast<unsigned long>(guard), std::strerror(error), error);
+	g_core = PowerPC::CoreType::CachedInterpreter;
+}
+
 PowerPC::CPUContext& ThisThreadContext()
 {
 	if (!t_context)
 	{
-		t_context = std::make_unique<PowerPC::CPUContext>(uintptr_t{0}, PowerPC::SelectCore());
+		static std::once_flag hits_once, core_once;
+		std::call_once(hits_once, ApplyInterpretedHits);
+		std::call_once(core_once, SelectCoreAndReserveGuardPage);
+		t_context = std::make_unique<PowerPC::CPUContext>(uintptr_t{0}, g_core);
 		t_interrupt_target = &t_context->GetInterpreter();
 	}
 	return *t_context;
@@ -177,48 +119,6 @@ bool GuestRange(uint64_t start, uint64_t length, u32* address, u32* clamped)
 	return true;
 }
 
-struct sigaction g_previous_segv;
-struct sigaction g_previous_bus;
-
-// A guest load, store or fetch of memory that is not mapped (or not with that access) faults on the host. The core
-// turns it into the guest's DSI or ISI exception, which reaches mldr as EMU_PPC_EXCEPTION_DATA. HandleHostFault does
-// not return for the interpreter's faults; for a JIT's it returns true once the context resumes the thread, and
-// nothing is chained then. Any other fault is mldr's own, and goes to the handler that was there before.
-void HostFaultHandler(int sig, siginfo_t* info, void* context)
-{
-	// Only a fault the kernel raised for an access is the guest's: a signal that a process sent (kill, raise,
-	// pthread_kill; si_code 0 or negative) has no address, and its sender's pid would read as one.
-	if (info->si_code > 0 && info->si_code != SI_KERNEL && PowerPC::HandleHostFault(info->si_addr, context))
-		return;
-	const struct sigaction& previous = sig == SIGBUS ? g_previous_bus : g_previous_segv;
-	if (previous.sa_flags & SA_SIGINFO)
-	{
-		previous.sa_sigaction(sig, info, context);
-	}
-	else if (previous.sa_handler != SIG_DFL && previous.sa_handler != SIG_IGN)
-	{
-		previous.sa_handler(sig);
-	}
-	else
-	{
-		// the default action: the fault happens again when the handler returns
-		signal(sig, SIG_DFL);
-	}
-}
-
-void InstallHostFaultHandler()
-{
-	static std::once_flag once;
-	std::call_once(once, [] {
-		struct sigaction action = {};
-		action.sa_sigaction = HostFaultHandler;
-		// SA_NODEFER: HandleHostFault leaves the handler with a longjmp, which keeps the signal mask
-		action.sa_flags = SA_SIGINFO | SA_NODEFER | SA_ONSTACK;
-		sigemptyset(&action.sa_mask);
-		sigaction(SIGSEGV, &action, &g_previous_segv);
-		sigaction(SIGBUS, &action, &g_previous_bus);
-	});
-}
 }  // namespace
 
 extern "C" __attribute__((visibility("default"))) uint32_t darling_ppc_abi_version(void)

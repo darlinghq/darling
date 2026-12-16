@@ -88,6 +88,7 @@ Extra components for Darling that are not part of a typical ("stock") installati
 %package core-native
 Summary:    Darling components that run on Linux
 Group:      Utility
+Requires:   python3
 %if %{with fexcore}
 # 16 KB-page hosts run x86_64 programs inside muvm.
 Recommends: muvm

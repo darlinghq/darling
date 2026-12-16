@@ -66,7 +66,8 @@ static int resolve(const char *name, uint32_t size, uint32_t *address)
 	return 0;
 }
 
-/* The Carbon routines the fake has, by the code address it gives out: CODE_BASE + 16 * index into this list */
+/* The Carbon routines the fake has, by the code address it gives out: CODE_BASE + 16 * index into this list. Like a real host
+   (cfm_native.c binds the names of cfm_toolbox_carbon_names at start and finds no other), it has only the names of that list. */
 static char carbon_names[64][40];
 static unsigned ncarbon;
 
@@ -75,6 +76,10 @@ static int fake_carbon_find(void *ctx, const char *name, uint32_t *address)
 	unsigned i;
 
 	(void)ctx;
+	for (i = 0; i < CFM_TOOLBOX_CARBON_COUNT && strcmp(cfm_toolbox_carbon_names[i], name) != 0; i++)
+		;
+	if (i == CFM_TOOLBOX_CARBON_COUNT)
+		return 0;
 	for (i = 0; i < ncarbon; i++)
 		if (strcmp(carbon_names[i], name) == 0) {
 			*address = CODE_BASE + 16 * i;
@@ -528,6 +533,10 @@ static void scenario_vbl(void)
 		{ "VInstall", { IMM(0) } },                                                             /* 2: paramErr */
 		{ "VRemove", { PTR(0) } },                                                              /* 3 */
 		{ "VRemove", { PTR(0) } },                                                              /* 4: qErr */
+		{ "SlotVInstall", { PTR(0), IMM(9) } },                                                 /* 5 */
+		{ "SlotVInstall", { PTR(32), IMM(9) } },                                                /* 6: vTypErr */
+		{ "SlotVRemove", { PTR(0), IMM(9) } },                                                  /* 7 */
+		{ "SlotVRemove", { PTR(0), IMM(9) } },                                                  /* 8: qErr */
 	};
 
 	if (!ran_or_report("vertical retrace", RUN(c, fill_vbl, NULL, -1)))
@@ -535,6 +544,8 @@ static void scenario_vbl(void)
 	CHECK("VInstall of a VBL task is noErr, of another queue element vTypErr, of NIL paramErr", res(0) == 0 && res(1) == OSERR(-2) && res(2) == OSERR(-50));
 	CHECK("VRemove takes it out, a second VRemove is qErr, and the 60 Hz timer ran from the first install to the removal", res(3) == 0 && res(4) == OSERR(-1)
 		&& timer_state == 2 && classic_get32(lowmem + 0x162) == 0 && classic_get32(lowmem + 0x166) == 0);
+	CHECK("SlotVInstall and SlotVRemove work on the same queue whatever the slot: a VBL task in, vTypErr for another element, out, then qErr",
+		res(5) == 0 && res(6) == OSERR(-2) && res(7) == 0 && res(8) == OSERR(-1));
 }
 
 /* ---- Window Manager ---- */
@@ -555,13 +566,13 @@ static void scenario_windows(void)
 	if (!ran_or_report("window manager", RUN(c, NULL, NULL, -1)))
 		return;
 	for (i = 0; i < ncalls && i < 256; i++) {
-		set_vis += strcmp(calls[i].name, "SetPortVisibleRegion") == 0;
-		inval += strcmp(calls[i].name, "InvalWindowRgn") == 0 || strcmp(calls[i].name, "InvalWindowRect") == 0;
+		set_vis += strcmp(calls[i].name, "_HIWindowCalcVis") == 0 || strcmp(calls[i].name, "_HIWindowCalcVisBehind") == 0;
+		inval += strcmp(calls[i].name, "_HIWindowPaintOne") == 0 || strcmp(calls[i].name, "_HIWindowPaintBehind") == 0;
 		gworlds += strcmp(calls[i].name, "NewGWorld") == 0;
 	}
 	CHECK("LMGetWindowList is the front window, and WindowList in the window holds it", res(0) == 0x50000000u && classic_get32(lowmem + 0x9D6) == 0x50000000u);
-	CHECK("CalcVis and CalcVisBehind set the visible regions: one for the window, three for it and the two behind it", set_vis == 4);
-	CHECK("PaintOne and PaintBehind invalidate the visible windows' content: one, then the two visible windows", inval == 3);
+	CHECK("CalcVis and CalcVisBehind are HIToolbox's low-level routines", set_vis == 2);
+	CHECK("PaintOne and PaintBehind are HIToolbox's low-level routines", inval == 2);
 	CHECK("GetWMgrPort makes the port once (a graphics world), stores it through the pointer and in WMgrPort", gworlds == 1 && u32(0) == 0x60000000u
 		&& u32(4) == 0x60000000u && classic_get32(lowmem + 0x9DE) == 0x60000000u);
 }
@@ -570,7 +581,7 @@ static void scenario_windows(void)
 
 static const char *const new_names[] = { "PBDeleteSync", "PBGetWDInfoSync", "PBControlSync", "OpenWD", "CloseWD", "GetVol", "SetVol", "GetFInfo",
 	"SetFInfo", "FSOpen", "FSDelete", "LMGetCurDirStore", "LMGetSFSaveDisk", "SFGetFile", "SFPutFile", "NewPtrSysClear", "LockMemory",
-	"UnlockMemory", "GetZone", "SetZone", "SystemZone", "OpenDriver", "CloseDriver", "VInstall", "VRemove", "NGetTrapAddress",
+	"UnlockMemory", "GetZone", "SetZone", "SystemZone", "OpenDriver", "CloseDriver", "VInstall", "VRemove", "SlotVInstall", "SlotVRemove", "PtrZone", "Rename", "SetFLock", "RstFLock", "NGetTrapAddress",
 	"GetToolTrapAddress", "SetToolTrapAddress", "SysEnvirons", "LMGetROM85", "CalcVis", "CalcVisBehind", "PaintOne", "PaintBehind",
 	"GetWMgrPort", "LMGetWindowList", "MIDISignIn", "MIDISignOut", "MIDIAddPort", "MIDIRemovePort" };
 /* The classic routines that Carbon has but that were not bridged for classic applications (the earlier list) */

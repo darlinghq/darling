@@ -42,6 +42,35 @@
 #include "HIToolboxInternal.h"
 #include "HIToolboxPrivate.h"
 #include <string.h>
+#include <pthread.h>
+#include <time.h>
+
+// A program of the classic Toolbox can run its frames without ever waiting for an event: it polls the keyboard and the mouse (GetKeys,
+// GetMouse, Button), keeps time with Microseconds, and writes its pixels straight into the screen's memory or draws with QuickDraw. On a
+// Mac all of that is at once visible and current. Here the state of the keys and of the mouse is that of the events the window system
+// has delivered to the main run loop, the screen's memory is shown by a timer of that run loop (CGDisplayBaseAddress), and the pixels of
+// the windows are shown when the ports are flushed, which the event fetching calls do: a program that polls only would see no input
+// and show no picture. So each of these calls first gives the main run loop one pass that does not wait, and flushes the ports that have
+// changed, as the event fetching calls do; at most once in a millisecond, since the program may poll many times in a frame. The calls of
+// other threads and the calls made while such a pass runs leave the run loop alone.
+#ifndef __LP64__
+static void servicePoll(void)
+{
+	static __thread bool inside;
+	static uint64_t last;
+	uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+
+	if (inside || !pthread_main_np() || now - __atomic_load_n(&last, __ATOMIC_RELAXED) < 1000000)
+		return;
+	__atomic_store_n(&last, now, __ATOMIC_RELAXED);
+	inside = true;
+	CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, true);
+	_HIWindowsFlushPorts();
+	inside = false;
+}
+#else
+#define servicePoll() ((void) 0)
+#endif
 
 // The state of the keys: bit n of the map, counted from the lowest bit of the first byte, is set while the key
 // with the virtual key code n is down. The keyboard is read once for all the keys: programs poll this for every
@@ -50,6 +79,7 @@ void GetKeys(KeyMap theKeys)
 {
 	uint8_t bitmap[32];
 
+	servicePoll();
 	_CGEventSourceGetKeyBitmap(kCGEventSourceStateCombinedSessionState, bitmap);
 	memcpy(theKeys, bitmap, 16);
 }
@@ -143,6 +173,7 @@ static Point globalMouse(void)
 
 void GetGlobalMouse(Point* globalMouseLocation)
 {
+	servicePoll();
 	if (globalMouseLocation)
 		*globalMouseLocation = globalMouse();
 }
@@ -151,13 +182,21 @@ void GetMouse(Point* mouseLoc)
 {
 	if (!mouseLoc)
 		return;
+	servicePoll();
 	*mouseLoc = globalMouse();
 	GlobalToLocal(mouseLoc);
 }
 
-Boolean Button(void)
+// The state of the button as the events delivered so far left it, for the code that runs while events are converted
+static Boolean buttonIsDown(void)
 {
 	return (GetCurrentButtonState() & 1) != 0;
+}
+
+Boolean Button(void)
+{
+	servicePoll();
+	return buttonIsDown();
 }
 
 // The modifiers of a record: the key modifiers, and btnState when the mouse button is up
@@ -165,7 +204,7 @@ static EventModifiers currentModifiers(void)
 {
 	EventModifiers modifiers = (EventModifiers) GetCurrentKeyModifiers();
 
-	if (!Button())
+	if (!buttonIsDown())
 		modifiers |= btnState;
 	return modifiers;
 }
@@ -250,7 +289,7 @@ static bool recordOf(EventRef event, EventRecord* record)
 		GetEventParameter(event, kEventParamKeyCode, typeUInt32, NULL, sizeof(code), NULL, &code);
 		record->what = kind == kEventRawKeyDown ? keyDown : (kind == kEventRawKeyRepeat ? autoKey : keyUp);
 		record->message = ((UInt32) (unsigned char) ch) | ((code & 0xFF) << 8);
-		record->modifiers = modifiersOf(event) | (Button() ? 0 : btnState);
+		record->modifiers = modifiersOf(event) | (buttonIsDown() ? 0 : btnState);
 		return true;
 	}
 	if (cls == kEventClassWindow && (kind == kEventWindowUpdate || kind == kEventWindowPaint || kind == kEventWindowActivated || kind == kEventWindowDeactivated))
@@ -444,6 +483,36 @@ Boolean EventAvail(EventMask eventMask, EventRecord* theEvent)
 	return true;
 }
 
+// GetOSEvent and OSEventAvail ask for the events of the Operating System event queue, which belongs to the application, not to
+// a thread (Inside Macintosh: Toolbox Essentials, "Event Manager"): a Time Manager task, which runs on a thread of its own here,
+// polls the keyboard and the mouse through it. The queue of the main event loop is that queue, and only the main thread runs the
+// loop that fills it. The main thread asks as WaitNextEvent() does (GetNextEvent() takes the event, EventAvail() leaves it); any
+// other thread looks at the queue as it is, takes nothing that is not an event of the mask, and dispatches nothing.
+Boolean _HIClassicOSEvent(EventMask eventMask, EventRecord* theEvent, Boolean remove)
+{
+	if (_HIEventLoopForCurrentThread() == _HIMainEventLoop())
+		return remove ? GetNextEvent(eventMask, theEvent) : EventAvail(eventMask, theEvent);
+
+	EventRecord scratch;
+	struct MatchInfo match = { eventMask, false };
+
+	if (!theEvent)
+		theEvent = &scratch;
+	enable();
+	EventRef event = _HIQueueTakeMatching(GetMainEventQueue(), matchEvent, &match, false, remove);
+	if (!event)
+	{
+		nullRecord(theEvent, NULL, &g_lastMouse);
+		return false;
+	}
+	Boolean found = recordOf(event, theEvent);
+	if (remove)
+		ReleaseEvent(event);
+	if (!found)
+		nullRecord(theEvent, NULL, &g_lastMouse);
+	return found;
+}
+
 #pragma mark Apple events
 
 // The Apple event of a high-level event record waits in the Apple Event Manager, which dispatches it here. The
@@ -597,6 +666,12 @@ Boolean WaitMouseUp(void)
 UInt32 GetDblTime(void)
 {
 	return 30;
+}
+
+// The DoubleTime low-memory global (Carbon's LowMem.h spelling): the double-click interval in ticks, which GetDblTime() answers
+UInt32 LMGetDoubleTime(void)
+{
+	return GetDblTime();
 }
 
 UInt32 GetCaretTime(void)

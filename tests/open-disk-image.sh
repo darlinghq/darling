@@ -1,5 +1,5 @@
 #!/bin/bash
-# Opening a disk image from the Linux desktop, end to end: the installed desktop entry (darling open %F) opens
+# Opening a disk image from the Linux desktop, end to end: a test copy of the desktop entry opens
 # styled-sla-test.dmg; DiskImageMounter asks for its licence agreement, mounts it and has Finder open its styled
 # window; an application is dragged out of it into a folder; Command-E ejects it. Also `darling open` on the command
 # line. See open-disk-image.md.
@@ -39,15 +39,15 @@ cp "$here/fixtures/styled-sla-test.dmg" "$image"
 cp "$here/fixtures/unmount-test.dmg" "$work/"
 ln -s "$work/unmount-test.dmg" "$work/link.dmg"
 
-# desktop entry: installed, naming the installed launcher; a copy naming the launcher on PATH is what this run uses
-# (the installed one is setuid root, which would start the root mode whatever mode this run is in)
+# Check the installed entry. The test copy uses the launcher on PATH and inherits the test DPREFIX
+# to run in the selected launcher mode and disposable prefix.
 exec_line=$(sed -n 's/^Exec=//p' "$installed" 2>/dev/null)
-if [ "$exec_line" = "\"$prefix/bin/darling\" open %F" ]; then
+if [ "$exec_line" = "env -u DPREFIX -u DARLING_PROFILE \"$prefix/bin/darling\" open -- %F" ]; then
 	pass "desktop entry"
 else
 	fail "desktop entry: $installed: Exec=$exec_line"
 fi
-sed "s|^Exec=.*|Exec=\"$launcher\" open %F|" "$installed" >"$work/$id.desktop" 2>/dev/null
+sed "s|^Exec=.*|Exec=\"$launcher\" open -- %F|" "$installed" >"$work/$id.desktop" 2>/dev/null
 
 # cold start: with the container stopped and no terminal, the entry launched on the image shows the licence agreement
 timeout -s KILL 120 darling shutdown </dev/null >/dev/null 2>&1

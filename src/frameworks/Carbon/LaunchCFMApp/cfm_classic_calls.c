@@ -11,8 +11,10 @@
 #include "cfm_bridge.h"
 #include "cfm_toolbox.h"
 #include "cfm_upp.h"
+#include "classic_be.h"
 #include "classic_stdfile.h"
 #include "classic_toolbox.h"
+#include "classic_video.h"
 
 static const char *refusal(const char *routine, const char *what)
 {
@@ -113,6 +115,41 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_unlock_memory)
 	return m;
 }
 
+/* A procedure pointer of a PowerPC program that Carbon will call as a Mach-O function: the program may give it as a routine descriptor made at
+   run time (NewRoutineDescriptor: already a thunk), as one it built as static data, or as the transition vector of the routine; Carbon gets
+   the thunk. Returns a refusal message, or NULL with the pointer replaced. */
+static const char *upp_to_thunk(const struct cfm_bridge_env *env, const char *routine, uint32_t *proc)
+{
+	uint32_t thunk = *proc, inner;
+	const uint8_t *descriptor;
+
+	if (env->upp == NULL || env->guest == NULL)
+		return refusal(routine, "this environment has no thunk pool");
+	if (thunk == 0 || cfm_upp_is_thunk(env->upp, thunk))
+		return NULL;
+	if ((descriptor = env->guest(env->ctx, thunk, 24)) != NULL && (inner = cfm_upp_static_descriptor_vector(descriptor)) != 0)
+		thunk = inner;
+	if (env->guest(env->ctx, thunk, 8) == NULL || !cfm_upp_thunk(env->upp, thunk, proc))
+		return refusal(routine, "the procedure is not a procedure pointer in guest memory");
+	return NULL;
+}
+
+/* DeviceLoop(drawingRgn, drawingProc, userData, flags): the drawing procedure is a UPP */
+CFM_TOOLBOX_ROUTINE(cfm_tb_device_loop)
+{
+	uint32_t a[CFM_BRIDGE_ARGS];
+	const char *m;
+	unsigned i;
+
+	for (i = 0; i < CFM_BRIDGE_ARGS; i++)
+		a[i] = args[i];
+	if ((m = upp_to_thunk(env, "DeviceLoop", &a[1])) != NULL)
+		return m;
+	if (tbe_carbon((void *)(uintptr_t)env, "DeviceLoop", a, result))
+		return NULL;
+	return refusal("DeviceLoop", "Carbon has no such routine");
+}
+
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_zone)
 {
 	NEED_CLASSIC("GetZone");
@@ -182,6 +219,139 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_window_list)
 	return classic_tb_window_list(tb, &ce, result);
 }
 
+/* LMGetTicks, LMGetMBarHeight and LMGetMainDevice: the low-memory globals Ticks, MBarHeight and MainDevice as Carbon's functions of the same
+   values (TickCount, GetMBarHeight, GetMainDevice). A PowerPC program has no low-memory block to read, so the accessor is the way it asks. */
+static const char *lm_from_carbon(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result, const char *routine, const char *carbon)
+{
+	if (tbe_carbon((void *)(uintptr_t)env, carbon, args, result))
+		return NULL;
+	return refusal(routine, "Carbon has no such routine");
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_ticks)
+{
+	return lm_from_carbon(env, args, result, "LMGetTicks", "TickCount");
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_mbar_height)
+{
+	return lm_from_carbon(env, args, result, "LMGetMBarHeight", "GetMBarHeight");
+}
+
+/* LMGetKeyThresh and LMGetKeyRepThresh: the low-memory globals KeyThresh and KeyRepThresh, the keyboard repeat delay and the repeat interval in
+   ticks. Darling has no key repeat setting of this form, so they are the values Mac OS X 10.14.4 (i386) answers on a default account: 30 and 5
+   (observed by calling the Carbon accessors; the user's key repeat settings change them on a Mac). */
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_key_thresh)
+{
+	(void)env; (void)args;
+	*result = 30;
+	return NULL;
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_key_rep_thresh)
+{
+	(void)env; (void)args;
+	*result = 5;
+	return NULL;
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_main_device)
+{
+	return lm_from_carbon(env, args, result, "LMGetMainDevice", "GetMainDevice");
+}
+
+/* SetCurrentA5 and SetA5: a PowerPC program has no A5 world (Mac OS Runtime Architectures: the data of a fragment is reached through the TOC), so
+   there is no A5 to set and the previous value is 0 */
+CFM_TOOLBOX_ROUTINE(cfm_tb_return_zero)
+{
+	(void)env; (void)args;
+	*result = 0;
+	return NULL;
+}
+
+/* LMSetMBarHeight(height): the low-memory global MBarHeight, which GetMBarHeight reads, is how a classic program hides the menu bar (0) and
+   shows it again (the bar's height; Inside Macintosh: Macintosh Toolbox Essentials, Menu Manager). The height of the menu bar itself is the
+   system's: the global's value only decides whether the bar is shown, as HideMenuBar and ShowMenuBar do, which GetMBarHeight answers (0 while
+   it is hidden). */
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_set_mbar_height)
+{
+	uint32_t ignored;
+
+	if (!tbe_carbon((void *)(uintptr_t)env, (int16_t)args[0] == 0 ? "HideMenuBar" : "ShowMenuBar", args, &ignored))
+		return refusal("LMSetMBarHeight", "Carbon has no such routine");
+	*result = args[0];
+	return NULL;
+}
+
+/* SysEvtMask, the mask SetEventMask sets (Inside Macintosh: Toolbox Essentials, Event Manager): every event but key-up is in it at the start. The
+   mask is kept and given back; Darling filters no event by it (GUESS: the mask only matters to the programs that read it). */
+static uint16_t g_sys_evt_mask = 0xFFEF;
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_sys_evt_mask)
+{
+	(void)env; (void)args;
+	*result = (uint32_t)(int32_t)(int16_t)g_sys_evt_mask;
+	return NULL;
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_lm_set_sys_evt_mask)
+{
+	(void)env;
+	g_sys_evt_mask = (uint16_t)args[0];
+	*result = args[0];
+	return NULL;
+}
+
+/* GetOSEvent(mask, event) and OSEventAvail(mask, event): the events that the operating system's event queue holds (Inside Macintosh:
+   Toolbox Essentials, "Event Manager"): the null, mouse, key and disk events, not the update, activate or high-level ones. The
+   queue is the application's, whichever thread asks (a Time Manager task polls it from a thread of its own), which is what HIToolbox's
+   _HIClassicOSEvent does; GetNextEvent and EventAvail would look at the calling thread's own queue. */
+enum { OS_EVENT_MASK = 0x00BF };
+
+static const char *os_event(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result, const char *routine, uint32_t remove)
+{
+	uint32_t a[CFM_BRIDGE_ARGS];
+	unsigned i;
+
+	for (i = 0; i < CFM_BRIDGE_ARGS; i++)
+		a[i] = args[i];
+	a[0] = args[0] & OS_EVENT_MASK;
+	a[2] = remove;
+	if (tbe_carbon((void *)(uintptr_t)env, "_HIClassicOSEvent", a, result))
+		return NULL;
+	return refusal(routine, "Carbon has no such routine");
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_os_event)
+{
+	return os_event(env, args, result, "GetOSEvent", 1);
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_os_event_avail)
+{
+	return os_event(env, args, result, "OSEventAvail", 0);
+}
+
+/* HandleZone(h): the zone of a handle; the process has the one zone of the classic layer */
+CFM_TOOLBOX_ROUTINE(cfm_tb_handle_zone)
+{
+	NEED_CLASSIC("HandleZone");
+
+	(void)args;
+	*result = classic_tb_get_zone(tb);
+	return NULL;
+}
+
+/* PtrZone(p): the zone of a pointer; the process has the one zone of the classic layer, as for HandleZone */
+CFM_TOOLBOX_ROUTINE(cfm_tb_ptr_zone)
+{
+	NEED_CLASSIC("PtrZone");
+
+	(void)args;
+	*result = classic_tb_get_zone(tb);
+	return NULL;
+}
+
 /* ---- File Manager ---- */
 
 CFM_TOOLBOX_ROUTINE(cfm_tb_pb_delete)
@@ -202,11 +372,40 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_pb_get_wd_info)
 	return m;
 }
 
+/* The Device Manager's control and status calls: the driver of a screen device answers the video driver calls (classic_video.h; the
+   parameter block is in the program's memory, which is the host's), any other unit has no driver (classic_tb_pb_control). Says whether
+   a screen's driver took the call, with its result in ioResult and *err. */
+static int video_driver_pb(uint32_t pb, int is_status, int32_t *err)
+{
+	uint8_t *p = (uint8_t *)(uintptr_t)pb;
+	int16_t e;
+
+	if (p == NULL || !classic_video_driver_call(is_status, (int16_t)classic_get16(p + 24), (int16_t)classic_get16(p + 26), p + 28, &e))
+		return 0;
+	classic_put16(p + 16, (uint16_t)e);
+	*err = e;
+	return 1;
+}
+
 CFM_TOOLBOX_ROUTINE(cfm_tb_pb_control)
 {
 	NEED_CLASSIC("PBControlSync");
 
-	m = classic_tb_pb_control(tb, &ce, args[0], &err);
+	m = NULL;
+	if (!video_driver_pb(args[0], 0, &err))
+		m = classic_tb_pb_control(tb, &ce, args[0], &err);
+	os_err(result, err);
+	return m;
+}
+
+/* PBStatusSync(paramBlock): the Device Manager's Status call (the same units as PBControlSync) */
+CFM_TOOLBOX_ROUTINE(cfm_tb_pb_status)
+{
+	NEED_CLASSIC("PBStatusSync");
+
+	m = NULL;
+	if (!video_driver_pb(args[0], 1, &err))
+		m = classic_tb_pb_control(tb, &ce, args[0], &err);
 	os_err(result, err);
 	return m;
 }
@@ -257,10 +456,22 @@ static const char *file_call(const struct cfm_bridge_env *env, const uint32_t *a
 	return m;
 }
 
+CFM_TOOLBOX_ROUTINE(cfm_tb_create)
+{
+	NEED_CLASSIC("Create");
+
+	m = classic_tb_create(tb, &ce, args[0], (int16_t)low16(args[1]), args[2], args[3], &err);
+	os_err(result, err);
+	return m;
+}
+
 CFM_TOOLBOX_ROUTINE(cfm_tb_fs_open) { return file_call(env, args, result, "FSOpen", CLASSIC_TB_FSOPEN); }
 CFM_TOOLBOX_ROUTINE(cfm_tb_fs_delete) { return file_call(env, args, result, "FSDelete", CLASSIC_TB_FSDELETE); }
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_finfo) { return file_call(env, args, result, "GetFInfo", CLASSIC_TB_GETFINFO); }
 CFM_TOOLBOX_ROUTINE(cfm_tb_set_finfo) { return file_call(env, args, result, "SetFInfo", CLASSIC_TB_SETFINFO); }
+CFM_TOOLBOX_ROUTINE(cfm_tb_rename) { return file_call(env, args, result, "Rename", CLASSIC_TB_RENAME); }
+CFM_TOOLBOX_ROUTINE(cfm_tb_set_flock) { return file_call(env, args, result, "SetFLock", CLASSIC_TB_SETFLOCK); }
+CFM_TOOLBOX_ROUTINE(cfm_tb_rst_flock) { return file_call(env, args, result, "RstFLock", CLASSIC_TB_RSTFLOCK); }
 
 /* ---- Standard File Package (Classic/classic_stdfile.h) ----
    The records and strings are in guest memory, which is host memory in a PowerPC process (the routines that call a procedure pointer need
@@ -358,6 +569,48 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_sfp_put_file)
 	return sf_put(env, args, "SFPPutFile", 1);
 }
 
+/* CustomGetFile(fileFilter, numTypes, typeList, *reply, dlgID, where, dlgHook, filterProc, activeList, activateProc, yourDataPtr) and
+   CustomPutFile(prompt, defaultName, *reply, dlgID, where, dlgHook, filterProc, activeList, activateProc, yourDataPtr): the parameters past the
+   eighth are on the stack (cfm_bridge_stack_args); a caller that has none to give (a host without the gate) is refused by name. yourDataPtr is a
+   value for the program's own procedures and goes through as it is. */
+CFM_TOOLBOX_ROUTINE(cfm_tb_custom_get_file)
+{
+	void *types, *reply, *filter, *hook, *modal, *active, *activate;
+	const uint32_t *stack = cfm_bridge_stack_args(args);
+	const char *m;
+
+	(void)result;
+	if (stack == NULL)
+		return refusal("CustomGetFile", "the parameters on the stack are not available to this caller");
+	if ((m = sf_pointer(env, "CustomGetFile", args[2], 16, 1, &types)) != NULL
+		|| (m = sf_pointer(env, "CustomGetFile", args[3], 74, 0, &reply)) != NULL
+		|| (m = sf_proc(env, "CustomGetFile", args[0], &filter)) != NULL || (m = sf_proc(env, "CustomGetFile", args[6], &hook)) != NULL
+		|| (m = sf_proc(env, "CustomGetFile", args[7], &modal)) != NULL || (m = sf_pointer(env, "CustomGetFile", stack[0], 2, 1, &active)) != NULL
+		|| (m = sf_proc(env, "CustomGetFile", stack[1], &activate)) != NULL)
+		return m;
+	classic_sf_CustomGetFile(filter, (int16_t)low16(args[1]), types, reply, (int16_t)low16(args[4]), args[5], hook, modal, active, activate,
+		(void *)(uintptr_t)stack[2]);
+	return NULL;
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_custom_put_file)
+{
+	void *prompt, *name, *reply, *hook, *modal, *active, *activate;
+	const uint32_t *stack = cfm_bridge_stack_args(args);
+	const char *m;
+
+	(void)result;
+	if (stack == NULL)
+		return refusal("CustomPutFile", "the parameters on the stack are not available to this caller");
+	if ((m = sf_pointer(env, "CustomPutFile", args[0], 1, 1, &prompt)) != NULL || (m = sf_pointer(env, "CustomPutFile", args[1], 1, 1, &name)) != NULL
+		|| (m = sf_pointer(env, "CustomPutFile", args[2], 74, 0, &reply)) != NULL || (m = sf_proc(env, "CustomPutFile", args[5], &hook)) != NULL
+		|| (m = sf_proc(env, "CustomPutFile", args[6], &modal)) != NULL || (m = sf_pointer(env, "CustomPutFile", args[7], 2, 1, &active)) != NULL
+		|| (m = sf_proc(env, "CustomPutFile", stack[0], &activate)) != NULL)
+		return m;
+	classic_sf_CustomPutFile(prompt, name, reply, (int16_t)low16(args[3]), args[4], hook, modal, active, activate, (void *)(uintptr_t)stack[1]);
+	return NULL;
+}
+
 /* StandardGetFile(fileFilter, numTypes, typeList, *reply) */
 CFM_TOOLBOX_ROUTINE(cfm_tb_standard_get_file)
 {
@@ -421,6 +674,25 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_vinstall)
 CFM_TOOLBOX_ROUTINE(cfm_tb_vremove)
 {
 	NEED_CLASSIC("VRemove");
+
+	m = classic_tb_vremove(tb, &ce, args[0], &err);
+	os_err(result, err);
+	return m;
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_slot_vinstall)
+{
+	NEED_CLASSIC("SlotVInstall");
+
+	/* the slot VBL queue is the system VBL queue, whatever the slot (GUESS C108, as for 68K code) */
+	m = classic_tb_vinstall(tb, &ce, args[0], &err);
+	os_err(result, err);
+	return m;
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_slot_vremove)
+{
+	NEED_CLASSIC("SlotVRemove");
 
 	m = classic_tb_vremove(tb, &ce, args[0], &err);
 	os_err(result, err);

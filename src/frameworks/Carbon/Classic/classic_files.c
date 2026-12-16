@@ -4,20 +4,32 @@
    slots that the old-style and HFS records share. */
 #include "classic_files.h"
 
+#include <errno.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #include "classic_be.h"
+#include "classic_glue.h"
 #include "classic_late.h"
 #include "classic_toolbox.h"
+#include "classic_video.h"
 
 enum {
 	PB_IORESULT = 16, PB_IONAMEPTR = 18, PB_IOVREFNUM = 22, PB_IOREFNUM = 24,
+	PB_CSCODE = 26, PB_CSPARAM = 28,                       /* the control and status calls: csCode and csParam (which holds the address of the call's record) */
+	PB_KILL_IO_CODE = 1,                                    /* cscKillIO: what PBKillIO does to a video driver */
 	PB_IODIRID = 48,                                        /* ioDirID of the HFS records; ioFlNum of the old file record, ioWDDirID */
 	PB_IOWDPROCID = 28, PB_IOWDINDEX = 26, PB_IOWDVREFNUM = 32,
+	PB_IOVOLINDEX = 28, PB_IOVFNDRINFO = 90,                                    /* ioVFndrInfo of HVolumeParam: the volume's Finder information, 32 bytes */
 	PB_VOLSLOTS_FIRST = 24, PB_VOLSLOTS_END = 52,           /* the fields PBHGetVol writes beyond the name and the volume */
 	ROOT_DIR_ID = 2,                                        /* fsRtDirID */
+	STARTUP_VREF = -100,                                    /* kBootVolumeRefNum: the startup volume */
 	FSSPEC_SIZE = 70,
+	PB_IOVDRVINFO = 72,                                     /* ioVDrvInfo of VolumeParam: the drive number of the volume */
+	VOL_ONLIN_ERR = -55, NS_DRV_ERR = -56,
 	NSV_ERR = -35, FNF_ERR = -43, PARAM_ERR = -50, TMWDO_ERR = -121,
 };
 
@@ -43,12 +55,65 @@ CLASSIC_LATE(int16_t, PBHGetVInfoSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBFlushVolSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBUnmountVol, (void *pb), (pb))
 CLASSIC_LATE(int16_t, HGetVol, (void *name, int16_t *volume, int32_t *dir), (name, volume, dir))
+CLASSIC_LATE_VOID(LMSetResErr, (int16_t error), (error))
+CLASSIC_LATE(int16_t, PBReadSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBWriteSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBCloseSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBSetFPosSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBGetFPosSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBGetEOFSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBSetEOFSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBAllocateSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBFlushFileSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, HOpenResFile, (int16_t volume, int32_t dir, const void *name, int8_t permission), (volume, dir, name, permission))
+CLASSIC_LATE_VOID(HCreateResFile, (int16_t volume, int32_t dir, const void *name), (volume, dir, name))
 CLASSIC_LATE(int16_t, FSMakeFSSpec, (int16_t volume, int32_t dir, const void *name, void *spec), (volume, dir, name, spec))
+CLASSIC_LATE(int16_t, FSpOpenDF, (const void *spec, int8_t permission, int16_t *ref), (spec, permission, ref))
+CLASSIC_LATE(int16_t, FSpOpenRF, (const void *spec, int8_t permission, int16_t *ref), (spec, permission, ref))
+CLASSIC_LATE(int16_t, FSpCreate, (const void *spec, uint32_t creator, uint32_t type, int16_t script), (spec, creator, type, script))
+CLASSIC_LATE(int16_t, FSpDirCreate, (const void *spec, int16_t script, int32_t *created), (spec, script, created))
+CLASSIC_LATE(int16_t, FSpDelete, (const void *spec), (spec))
+CLASSIC_LATE(int16_t, FSpGetFInfo, (const void *spec, void *info), (spec, info))
+CLASSIC_LATE(int16_t, FSpSetFInfo, (const void *spec, const void *info), (spec, info))
+CLASSIC_LATE(int16_t, PBHGetVolParmsSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBGetFCBInfoSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBHOpenDenySync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBExchangeFilesSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBHCopyFileSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBHMoveRenameSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBLockRangeSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBUnlockRangeSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBHGetDirAccessSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBHSetDirAccessSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBHMapIDSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBHMapNameSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBCreateFileIDRefSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBResolveFileIDRefSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, PBDeleteFileIDRefSync, (void *pb), (pb))
+CLASSIC_LATE(int16_t, FSpSetFLock, (const void *spec), (spec))
+CLASSIC_LATE(int16_t, FSpRstFLock, (const void *spec), (spec))
+CLASSIC_LATE(int16_t, FSpCatMove, (const void *source, const void *dest), (source, dest))
+CLASSIC_LATE(int16_t, FSpExchangeFiles, (const void *source, const void *dest), (source, dest))
+CLASSIC_LATE(int16_t, FSpRename, (const void *spec, const void *new_name), (spec, new_name))
+
+static const struct classic_glue_env *files_env;
 
 static int16_t finish(uint8_t *pb, int16_t err)
 {
 	classic_put16(pb + PB_IORESULT, (uint16_t)err);
 	return err;
+}
+
+/* QUIRK: the volume reference number -1 names the startup volume, which Darling's File Manager numbers -100 (kBootVolumeRefNum).
+   In the classic System that Darling emulates the startup volume is -1, as in System 7, where volumes were numbered from -1 in the order they were
+   mounted; programs of that period hard-code it and keep it, negated, in SFSaveDisk (an installer starts the Standard File dialog on SFSaveDisk 1 and asks
+   _HGetVInfo about vRefNum -1). macOS 10.14.4's Carbon File Manager answers nsvErr for -1 (black-box observation on mac148, tier 2), so the Carbon
+   layer is left alone and only this classic layer translates the number, for every call that takes a volume reference number (a working directory
+   reference number is not a volume reference number and is handled before). Evidence for the classic numbering: inference (tier 5), approved by the
+   maintainer. Test: tests/m68k-classic/vref1 */
+static int16_t classic_startup_volume_alias(int16_t vref)
+{
+	return vref == -1 && !classic_tb_is_wd_ref(vref) ? -100 : vref;
 }
 
 /* The volume and directory a volume specification stands for, as an old-style call takes them: 0 is the default volume and directory (ID 0 for
@@ -57,6 +122,8 @@ static int16_t finish(uint8_t *pb, int16_t err)
 static int16_t resolve(int16_t vref, int16_t *vol, int32_t *dir)
 {
 	int32_t proc;
+
+	vref = classic_startup_volume_alias(vref);
 
 	if (vref == 0) {
 		*vol = 0;
@@ -107,8 +174,14 @@ static int16_t hfs_style(int16_t (*call)(void *), void *block)
 	if (pb == NULL)
 		return PARAM_ERR;
 	vref = (int16_t)classic_get16(pb + PB_IOVREFNUM);
-	if (!classic_tb_is_wd_ref(vref))
-		return call(pb);
+	if (!classic_tb_is_wd_ref(vref)) {
+		if (classic_startup_volume_alias(vref) == vref)
+			return call(pb);
+		classic_put16(pb + PB_IOVREFNUM, (uint16_t)classic_startup_volume_alias(vref));
+		err = call(pb);
+		classic_put16(pb + PB_IOVREFNUM, (uint16_t)vref);
+		return err;
+	}
 	if (!classic_tb_wd_lookup(classic_tb_process(), vref, &vol, &dir, &proc))
 		return finish(pb, NSV_ERR);
 	if (classic_get32(pb + PB_IODIRID) == 0)
@@ -129,8 +202,15 @@ static int16_t volume_style(int16_t (*call)(void *), void *block, int answers_vr
 	if (pb == NULL)
 		return PARAM_ERR;
 	vref = (int16_t)classic_get16(pb + PB_IOVREFNUM);
-	if (!classic_tb_is_wd_ref(vref))
-		return call(pb);
+	if (!classic_tb_is_wd_ref(vref)) {
+		if (classic_startup_volume_alias(vref) == vref)
+			return call(pb);
+		classic_put16(pb + PB_IOVREFNUM, (uint16_t)classic_startup_volume_alias(vref));
+		err = call(pb);
+		if (!answers_vref)
+			classic_put16(pb + PB_IOVREFNUM, (uint16_t)vref);
+		return err;
+	}
 	if (!classic_tb_wd_lookup(classic_tb_process(), vref, &vol, &dir, &proc))
 		return finish(pb, NSV_ERR);
 	classic_put16(pb + PB_IOVREFNUM, (uint16_t)vol);
@@ -168,15 +248,160 @@ HFS_STYLE(PBGetCatInfoSync, PBGetCatInfoSync)
 HFS_STYLE(PBSetCatInfoSync, PBSetCatInfoSync)
 HFS_STYLE(PBDirCreateSync, PBDirCreateSync)
 HFS_STYLE(PBCatMoveSync, PBCatMoveSync)
+HFS_STYLE(PBHOpenDenySync, PBHOpenDenySync)
+HFS_STYLE(PBHGetDirAccessSync, PBHGetDirAccessSync)
+HFS_STYLE(PBHSetDirAccessSync, PBHSetDirAccessSync)
 
-int16_t classic_PBGetVInfoSync(void *pb) { return volume_style(PBGetVInfoSync, pb, 1); }
-int16_t classic_PBHGetVInfoSync(void *pb) { return volume_style(PBHGetVInfoSync, pb, 1); }
+/* Parameter blocks of the HFS dispatch calls whose pointer fields are not in the record the generated glue translates (ioNamePtr and the other
+   fields of every call's header are): the second name of PBExchangeFiles and of the file ID calls (ioDestNamePtr), the destination and new
+   names of PBHCopyFile and PBHMoveRename (ioNewName, ioCopyName), the name of PBHMapID and PBHMapName (ioObjNamePtr). Each is a 68k address
+   (a 24-bit one may carry flag bits) that is turned into the address Darling's File Manager reads, for the call only. */
+enum { PB_IODESTNAMEPTR = 28, PB_IONEWNAME = 28, PB_IOCOPYNAME = 32, PB_IOOBJNAMEPTR = 28 };
+
+static int16_t extra_ptrs(int16_t (*call)(void *), void *block, const uint8_t *offsets, int count)
+{
+	uint8_t *pb = block;
+	uint32_t saved[2];
+	int16_t err;
+	int i;
+
+	if (pb == NULL)
+		return PARAM_ERR;
+	for (i = 0; i < count; i++) {
+		saved[i] = classic_get32(pb + offsets[i]);
+		if (files_env != NULL)
+			classic_put32(pb + offsets[i], (uint32_t)(uintptr_t)cg_ptr(files_env, saved[i]));
+	}
+	err = call(pb);
+	for (i = 0; i < count; i++)
+		classic_put32(pb + offsets[i], saved[i]);
+	return err;
+}
+
+static int16_t hfs_copy(void *pb) { return hfs_style(PBHCopyFileSync, pb); }
+static int16_t hfs_move_rename(void *pb) { return hfs_style(PBHMoveRenameSync, pb); }
+
+#define EXTRA_PTRS(name, darling, ...) \
+	int16_t classic_##name(void *pb) \
+	{ \
+		static const uint8_t offsets[] = { __VA_ARGS__ }; \
+		return extra_ptrs(darling, pb, offsets, (int)sizeof offsets); \
+	}
+EXTRA_PTRS(PBExchangeFilesSync, PBExchangeFilesSync, PB_IODESTNAMEPTR)
+EXTRA_PTRS(PBHCopyFileSync, hfs_copy, PB_IONEWNAME, PB_IOCOPYNAME)
+EXTRA_PTRS(PBHMoveRenameSync, hfs_move_rename, PB_IONEWNAME, PB_IOCOPYNAME)
+EXTRA_PTRS(PBHMapIDSync, PBHMapIDSync, PB_IOOBJNAMEPTR)
+EXTRA_PTRS(PBHMapNameSync, PBHMapNameSync, PB_IOOBJNAMEPTR)
+EXTRA_PTRS(PBCreateFileIDRefSync, PBCreateFileIDRefSync, PB_IODESTNAMEPTR)
+EXTRA_PTRS(PBResolveFileIDRefSync, PBResolveFileIDRefSync, PB_IODESTNAMEPTR)
+EXTRA_PTRS(PBDeleteFileIDRefSync, PBDeleteFileIDRefSync, PB_IODESTNAMEPTR)
+
+/* The System Folder of a classic program. The first word of a volume's Finder information is the directory ID of the volume's blessed folder, the
+   System Folder that a program keeps its preferences in and puts its extensions in, which it may write to. Darling's File Manager answers with the
+   blessed folder of the system, /System/Library/CoreServices (as on macOS), which a user cannot write to. The classic programs have a System Folder
+   of their own that is the user's, as the Classic environment of Mac OS X gave them a Mac OS 9 System Folder that was not part of /System: a
+   directory of the user's home, with the folders that Mac OS keeps in a System Folder. It is made when first asked for. The ID is that of the
+   directory in Darling's File Manager (a catalog lookup of its path). Zero when the folder cannot be made. */
+#define CLASSIC_SYSTEM_FOLDER "Library/Classic/System Folder"
+
+static int32_t classic_system_folder_id(void)
+{
+	static int32_t id;
+	static int done;
+	static const char *const subfolders[] = { "Preferences", "Extensions", "Control Panels", "Fonts", "Startup Items", "Apple Menu Items" };
+	const char *home = getenv("HOME");
+	char path[1024], sub[1100];
+	uint8_t pb[128], name[256];
+	size_t i, len;
+
+	if (done)
+		return id;
+	done = 1;
+	if (home == NULL || home[0] != '/')
+		return 0;
+	snprintf(path, sizeof path, "%s/Library", home);
+	mkdir(path, 0755);
+	snprintf(path, sizeof path, "%s/Library/Classic", home);
+	mkdir(path, 0755);
+	snprintf(path, sizeof path, "%s/%s", home, CLASSIC_SYSTEM_FOLDER);
+	if (mkdir(path, 0755) != 0 && errno != EEXIST)
+		return 0;
+	for (i = 0; i < sizeof subfolders / sizeof subfolders[0]; i++) {
+		snprintf(sub, sizeof sub, "%s/%s", path, subfolders[i]);
+		mkdir(sub, 0755);
+	}
+	len = strlen(path);
+	if (len > 255)
+		return 0;
+	name[0] = (uint8_t)len;
+	memcpy(name + 1, path, len);
+	memset(pb, 0, sizeof pb);
+	classic_put32(pb + PB_IONAMEPTR, (uint32_t)(uintptr_t)name);
+	if (PBGetCatInfoSync(pb) == 0)
+		id = (int32_t)classic_get32(pb + PB_IODIRID);
+	return id;
+}
+
+static int16_t system_folder_answer(int16_t err, void *block)
+{
+	uint8_t *pb = block;
+	int32_t id;
+
+	/* only the startup volume has a System Folder of the program's own (the other volumes answer with their own Finder information) */
+	if (err == 0 && (int16_t)classic_get16(pb + PB_IOVREFNUM) == STARTUP_VREF && (id = classic_system_folder_id()) != 0)
+		classic_put32(pb + PB_IOVFNDRINFO, (uint32_t)id);
+	return err;
+}
+
+int16_t classic_PBGetVInfoSync(void *pb) { return system_folder_answer(volume_style(PBGetVInfoSync, pb, 1), pb); }
+int16_t classic_PBHGetVInfoSync(void *pb) { return system_folder_answer(volume_style(PBHGetVInfoSync, pb, 1), pb); }
 int16_t classic_PBFlushVolSync(void *pb) { return volume_style(PBFlushVolSync, pb, 0); }
 
-/* Eject takes the volume away and ejects its media, as UnmountVol does and then asks the drive. Darling's volume is the startup volume, which
-   cannot be taken away while the system runs from it, and a fixed disk has no media to eject: the call answers what UnmountVol answers
-   (GUESS.tsv F2). */
+/* PBSetVInfo (HFSDispatch selector 11) changes the volume's dates, attributes, backup date and Finder information (Inside Macintosh: Files, "Volume
+   Information"). Darling's volume is the root file system of the host, which keeps none of these, and Carbon's file manager has no call that sets them.
+   GUESS: the call answers what a look-up of the volume answers (a volume that is not there: nsvErr) and then succeeds without changing anything, so that a
+   program that touches the volume's modification date after changing a folder goes on. The look-up runs on a copy of the parameter block, which keeps what
+   the program put in its fields.
+   Test: tests/m68k-classic/setvinfo1 */
+int16_t classic_PBSetVInfoSync(void *pb)
+{
+	uint8_t copy[PB_IOVFNDRINFO + 32];
+
+	if (pb == NULL)
+		return PARAM_ERR;
+	memcpy(copy, pb, sizeof copy);
+	classic_put16(copy + PB_IOVOLINDEX, 0);  /* the look-up is by the volume, not by an index */
+	return volume_style(PBHGetVInfoSync, copy, 0);
+}
+int16_t classic_PBHGetVolParmsSync(void *pb) { return volume_style(PBHGetVolParmsSync, pb, 0); }
+
+/* Eject takes the volume away and ejects its media, as UnmountVol does and then asks the drive. The startup volume cannot be taken away while
+   the system runs from it, and a fixed disk has no media to eject: the call answers what UnmountVol answers (GUESS.tsv F2); a disk image is
+   unmounted and ejected by the File Manager. */
 int16_t classic_PBEject(void *pb) { return volume_style(PBUnmountVol, pb, 0); }
+
+/* OffLine takes a volume off line (its files must be closed; the volume stays in the volume queue). Darling's volume is the startup volume,
+   which stays on line while the system runs from it: the call answers what UnmountVol answers (fBsyErr for the startup volume, nsvErr for a volume
+   that is not there), the result codes the book lists for OffLine (GUESS.tsv F4). */
+int16_t classic_PBOffLine(void *pb) { return volume_style(PBUnmountVol, pb, 0); }
+
+/* MountVol mounts the volume in the drive that ioVRefNum numbers. Darling has no disk drives: the only drive number that exists is the one the
+   startup volume reports in ioVDrvInfo (when it is not 0), and that volume is on line already (volOnLinErr); any other number names no drive
+   (nsDrvErr), both result codes of the book's list for MountVol (GUESS.tsv F5). */
+int16_t classic_PBMountVol(void *block)
+{
+	uint8_t *pb = block, info[128];
+	int16_t drive, err;
+
+	if (pb == NULL)
+		return PARAM_ERR;
+	drive = (int16_t)classic_get16(pb + PB_IOVREFNUM);
+	memset(info, 0, sizeof info);
+	err = PBHGetVInfoSync(info);
+	if (err == 0 && drive != 0 && drive == (int16_t)classic_get16(info + PB_IOVDRVINFO))
+		return finish(pb, VOL_ONLIN_ERR);
+	return finish(pb, NS_DRV_ERR);
+}
 
 /* PBGetVol: the default volume's name (at ioNamePtr) and its reference number: the working directory reference number of the default directory
    (that of any user, or one for user 0 made when it has none), or the volume reference number when that is the root directory. The other fields of the HFS call that serves it are
@@ -239,13 +464,39 @@ int16_t classic_PBSetVolSync(void *block)
 	return err;
 }
 
-/* PBOpenWD(ioVRefNum, ioWDDirID, ioWDProcID): a working directory for the directory, which must exist; ioVRefNum answers its reference number
-   (the volume reference number for the root directory). A directory ID of 0 is the directory of the volume specification. */
+/* The directory ID of the directory that the pathname name names, relative to the directory dir of the volume vol (a bare name or a partial
+   pathname, as every HFS call takes it; Inside Macintosh: Files, "Specifying a File or a Directory"). fnfErr when there is no such item or it is not a
+   directory. */
+static int16_t named_dir(int16_t vol, int32_t dir, const uint8_t *name, int32_t *out)
+{
+	enum { CAT_SIZE = 128, CAT_IOFDIRINDEX = 28, CAT_IOFLATTRIB = 30, FS_DIRECTORY_BIT = 0x10 };
+	uint8_t spec[FSSPEC_SIZE], cat[CAT_SIZE];
+	int16_t err;
+
+	if ((err = FSMakeFSSpec(vol, dir, name, spec)) != 0)
+		return err == NSV_ERR ? NSV_ERR : FNF_ERR;
+	memset(cat, 0, sizeof cat);
+	classic_put32(cat + PB_IONAMEPTR, (uint32_t)(uintptr_t)(spec + 6));
+	classic_put16(cat + PB_IOVREFNUM, classic_get16(spec));
+	classic_put16(cat + CAT_IOFDIRINDEX, 0);
+	classic_put32(cat + PB_IODIRID, classic_get32(spec + 2));
+	if ((err = PBGetCatInfoSync(cat)) != 0)
+		return err;
+	if ((cat[CAT_IOFLATTRIB] & FS_DIRECTORY_BIT) == 0)
+		return FNF_ERR;
+	*out = (int32_t)classic_get32(cat + PB_IODIRID);
+	return 0;
+}
+
+/* PBOpenWD(ioNamePtr, ioVRefNum, ioWDDirID, ioWDProcID): a working directory for the directory, which must exist; ioVRefNum answers its
+   reference number (the volume reference number for the root directory). The directory is the one that the name (if there is one) names
+   relative to ioWDDirID: a directory ID of 0 is the directory of the volume specification. */
 int16_t classic_PBOpenWDSync(void *block)
 {
 	uint8_t *pb = block;
 	uint8_t spec[FSSPEC_SIZE];
 	static const uint8_t empty[1] = { 0 };
+	const uint8_t *name;
 	int16_t vref, vol, err, ref;
 	int32_t dir, base;
 
@@ -261,9 +512,14 @@ int16_t classic_PBOpenWDSync(void *block)
 	}
 	if (dir == 0)
 		dir = base;
+	name = (const uint8_t *)(uintptr_t)classic_get32(pb + PB_IONAMEPTR);
 	/* the directory must exist: the specification of its (empty) name is made, which fnfErr refuses */
-	if ((err = FSMakeFSSpec(vol, dir, empty, spec)) != 0)
-		return finish(pb, err == NSV_ERR ? NSV_ERR : FNF_ERR);
+	if (name != NULL && name[0] != 0)
+		err = named_dir(vol, dir, name, &dir);
+	else if ((err = FSMakeFSSpec(vol, dir, empty, spec)) != 0)
+		err = err == NSV_ERR ? NSV_ERR : FNF_ERR;
+	if (err != 0)
+		return finish(pb, err);
 	if ((ref = classic_tb_wd_ref(classic_tb_process(), vol, dir, (int32_t)classic_get32(pb + PB_IOWDPROCID))) == 0)
 		return finish(pb, TMWDO_ERR);
 	classic_put16(pb + PB_IOVREFNUM, (uint16_t)ref);
@@ -282,15 +538,39 @@ int16_t classic_PBCloseWDSync(void *block)
 	return finish(pb, (int16_t)err);
 }
 
-/* PBControl, the Device Manager call (a 68k application; the reference number of the driver is at the offset of ioRefNum): Darling has no
-   drivers, so the answer is classic_tb_close_driver's: unitEmptyErr for a number that names an empty unit and badUnitErr for any other. */
-int16_t classic_PBControlSync(void *block)
+/* PBControl, PBStatus and PBKillIO, the Device Manager calls (the reference number of the driver is at the offset of ioRefNum, the call's
+   csCode and csParam after it): the driver of a screen device (its gdRefNum) answers the video driver calls (classic_video.h). Darling has no
+   other drivers, so the answer for any other number is classic_tb_close_driver's: unitEmptyErr for a number that names an empty unit and
+   badUnitErr for any other. */
+enum { DEVICE_CONTROL, DEVICE_STATUS, DEVICE_KILL_IO };
+
+static int16_t device_call(void *block, int kind)
 {
 	uint8_t *pb = block;
+	int16_t ref, err;
 
 	if (pb == NULL)
 		return PARAM_ERR;
-	return finish(pb, (int16_t)classic_tb_close_driver(classic_tb_process(), (int16_t)classic_get16(pb + PB_IOREFNUM)));
+	ref = (int16_t)classic_get16(pb + PB_IOREFNUM);
+	if (classic_video_driver_call(kind == DEVICE_STATUS, ref, kind == DEVICE_KILL_IO ? PB_KILL_IO_CODE : (int16_t)classic_get16(pb + PB_CSCODE),
+		pb + PB_CSPARAM, &err))
+		return finish(pb, err);
+	return finish(pb, (int16_t)classic_tb_close_driver(classic_tb_process(), ref));
+}
+
+int16_t classic_PBControlSync(void *block)
+{
+	return device_call(block, DEVICE_CONTROL);
+}
+
+int16_t classic_PBStatusSync(void *block)
+{
+	return device_call(block, DEVICE_STATUS);
+}
+
+int16_t classic_PBKillIOSync(void *block)
+{
+	return device_call(block, DEVICE_KILL_IO);
 }
 
 /* PBGetWDInfo: classic_tb_wd_info (the answers and the errors are described there); the volume's name goes to ioNamePtr. */
@@ -309,6 +589,20 @@ int16_t classic_PBGetWDInfoSync(void *block)
 	/* the volume, which names the one volume (and fills the name asked for) */
 	if ((err = HGetVol((void *)(uintptr_t)classic_get32(pb + PB_IONAMEPTR), &def_vol, &def_dir)) != 0)
 		return finish(pb, err);
+	/* the number of another volume that the File Manager knows names that volume (its root directory): it is the volume of the answer then, and
+	   its name is the one asked for */
+	vref = classic_startup_volume_alias(vref);
+	if (vref < 0 && !classic_tb_is_wd_ref(vref) && vref != def_vol) {
+		uint8_t info[PB_IOVFNDRINFO + 32];
+
+		memset(info, 0, sizeof info);
+		classic_put32(info + PB_IONAMEPTR, classic_get32(pb + PB_IONAMEPTR));
+		classic_put16(info + PB_IOVREFNUM, (uint16_t)vref);
+		if (PBHGetVInfoSync(info) == 0) {
+			def_vol = vref;
+			def_dir = ROOT_DIR_ID;
+		}
+	}
 	if ((err = (int16_t)classic_tb_wd_info(classic_tb_process(), vref, index, def_vol, def_dir, &answer, &vol, &dir, &proc)) != 0)
 		return finish(pb, err);
 	classic_put16(pb + PB_IOVREFNUM, (uint16_t)answer);
@@ -316,4 +610,222 @@ int16_t classic_PBGetWDInfoSync(void *block)
 	classic_put16(pb + PB_IOWDVREFNUM, (uint16_t)vol);
 	classic_put32(pb + PB_IODIRID, (uint32_t)dir);
 	return finish(pb, 0);
+}
+
+/* OpenRFPerm, OpenResFile and CreateResFile name a resource file by a file name relative to the default directory, or to the volume or
+   working directory of vRefNum (Inside Macintosh: More Macintosh Toolbox, Resource Manager). They are Darling's HOpenResFile and
+   HCreateResFile on the volume and directory that the specification stands for. An open call answers the reference number of the file, and
+   -1 with ResError set when it cannot (ResError is Darling's own: the mirror keeps the low-memory ResErr equal to it). */
+int16_t classic_OpenRFPerm(const void *name, int16_t vref, uint8_t permission)
+{
+	int16_t vol, err;
+	int32_t dir;
+
+	if (name == NULL)
+		return -1;
+	if ((err = resolve(vref, &vol, &dir)) != 0) {
+		LMSetResErr(err);
+		return -1;
+	}
+	return HOpenResFile(vol, dir, name, (int8_t)permission);
+}
+
+int16_t classic_OpenResFile(const void *name)
+{
+	return classic_OpenRFPerm(name, 0, 0);
+}
+
+void classic_CreateResFile(const void *name)
+{
+	int16_t vol;
+	int32_t dir;
+
+	if (name != NULL && resolve(0, &vol, &dir) == 0)
+		HCreateResFile(vol, dir, name);
+}
+
+/* The asynchronous forms of the File Manager's calls (Inside Macintosh: Files, "Using the File Manager": the trap with the async bit set).
+   Darling's File Manager has no queue of requests, so the call is made at once, by the synchronous form, and is complete when the trap returns:
+   ioResult is set to inProgress (1) on entry, as the book says of a request that is queued, and holds the final result when the call returns (a program
+   that polls it for a positive value finds the call finished), and the completion routine in ioCompletion, if there is one, is called before the trap returns, with the result in D0 and
+   the parameter block's address in A0 as the book says. Its register-based procedure information is uppIOCompletionProcInfo (Mixed Mode: kRegisterBased, a two byte parameter in D0 and a four byte
+   parameter in A0, whose register code is 4 as in classic_vbl.c). */
+enum { PB_IOCOMPLETION = 12, IO_COMPLETION_PROC_INFO = 0x131002, IN_PROGRESS = 1 };
+
+void classic_files_bind(const struct classic_glue_env *env)
+{
+	files_env = env;
+}
+
+static int16_t async(int16_t (*call)(void *), void *block)
+{
+	uint8_t *pb = block;
+	int16_t err;
+	uint32_t proc, args[2], result;
+
+	if (pb == NULL)
+		return PARAM_ERR;
+	proc = classic_get32(pb + PB_IOCOMPLETION);
+	classic_put16(pb + PB_IORESULT, IN_PROGRESS);
+	err = call(pb);
+	if (proc != 0 && files_env != NULL && files_env->call68k != NULL) {
+		args[0] = (uint32_t)(uint16_t)err;
+		args[1] = cg_guest(files_env, pb);
+		files_env->call68k(files_env->call_ctx, proc, IO_COMPLETION_PROC_INFO, args, NULL, 0, &result);
+	}
+	return err;
+}
+
+#define ASYNC(name, sync) int16_t classic_##name##Async(void *pb) { return async(sync, pb); }
+ASYNC(PBRead, PBReadSync)
+ASYNC(PBWrite, PBWriteSync)
+ASYNC(PBClose, PBCloseSync)
+ASYNC(PBSetFPos, PBSetFPosSync)
+ASYNC(PBGetFPos, PBGetFPosSync)
+ASYNC(PBGetEOF, PBGetEOFSync)
+ASYNC(PBSetEOF, PBSetEOFSync)
+ASYNC(PBAllocate, PBAllocateSync)
+ASYNC(PBFlushFile, PBFlushFileSync)
+ASYNC(PBOpen, classic_PBOpenSync)
+ASYNC(PBOpenRF, classic_PBOpenRFSync)
+ASYNC(PBCreate, classic_PBCreateSync)
+ASYNC(PBDelete, classic_PBDeleteSync)
+ASYNC(PBGetFInfo, classic_PBGetFInfoSync)
+ASYNC(PBSetFInfo, classic_PBSetFInfoSync)
+ASYNC(PBRename, classic_PBRenameSync)
+ASYNC(PBHOpen, classic_PBHOpenSync)
+ASYNC(PBHOpenRF, classic_PBHOpenRFSync)
+ASYNC(PBHOpenDF, classic_PBHOpenDFSync)
+ASYNC(PBHGetFInfo, classic_PBHGetFInfoSync)
+ASYNC(PBHSetFInfo, classic_PBHSetFInfoSync)
+ASYNC(PBHCreate, classic_PBHCreateSync)
+ASYNC(PBHDelete, classic_PBHDeleteSync)
+ASYNC(PBGetCatInfo, classic_PBGetCatInfoSync)
+ASYNC(PBFlushVol, classic_PBFlushVolSync)
+ASYNC(PBGetVInfo, classic_PBGetVInfoSync)
+ASYNC(PBControl, classic_PBControlSync)
+ASYNC(PBStatus, classic_PBStatusSync)
+ASYNC(PBKillIO, classic_PBKillIOSync)
+ASYNC(PBHGetVInfo, classic_PBHGetVInfoSync)
+ASYNC(PBSetVInfo, classic_PBSetVInfoSync)
+ASYNC(PBHRename, classic_PBHRenameSync)
+ASYNC(PBGetVol, classic_PBGetVolSync)
+ASYNC(PBHGetVol, PBHGetVolSync)
+ASYNC(PBSetVol, classic_PBSetVolSync)
+ASYNC(PBHSetVol, classic_PBHSetVolSync)
+ASYNC(PBSetFLock, classic_PBSetFLockSync)
+ASYNC(PBHSetFLock, classic_PBHSetFLockSync)
+ASYNC(PBRstFLock, classic_PBRstFLockSync)
+ASYNC(PBHRstFLock, classic_PBHRstFLockSync)
+ASYNC(PBOpenWD, classic_PBOpenWDSync)
+ASYNC(PBCloseWD, classic_PBCloseWDSync)
+ASYNC(PBGetWDInfo, classic_PBGetWDInfoSync)
+ASYNC(PBCatMove, classic_PBCatMoveSync)
+ASYNC(PBDirCreate, classic_PBDirCreateSync)
+ASYNC(PBGetFCBInfo, PBGetFCBInfoSync)
+ASYNC(PBSetCatInfo, classic_PBSetCatInfoSync)
+ASYNC(PBOpenDF, classic_PBOpenDFSync)
+ASYNC(PBHGetVolParms, classic_PBHGetVolParmsSync)
+ASYNC(PBHOpenDeny, classic_PBHOpenDenySync)
+ASYNC(PBExchangeFiles, classic_PBExchangeFilesSync)
+ASYNC(PBHCopyFile, classic_PBHCopyFileSync)
+ASYNC(PBHMoveRename, classic_PBHMoveRenameSync)
+ASYNC(PBLockRange, PBLockRangeSync)
+ASYNC(PBUnlockRange, PBUnlockRangeSync)
+ASYNC(PBHGetDirAccess, classic_PBHGetDirAccessSync)
+ASYNC(PBHSetDirAccess, classic_PBHSetDirAccessSync)
+ASYNC(PBHMapID, classic_PBHMapIDSync)
+ASYNC(PBHMapName, classic_PBHMapNameSync)
+ASYNC(PBCreateFileIDRef, classic_PBCreateFileIDRefSync)
+ASYNC(PBResolveFileIDRef, classic_PBResolveFileIDRefSync)
+ASYNC(PBDeleteFileIDRef, classic_PBDeleteFileIDRefSync)
+
+/* ---- file specifications ---- */
+
+/* FSMakeFSSpec(vRefNum, dirID, fileName, spec): a working directory reference number with a dirID of 0 stands for the working directory's
+   directory (the same rule as an HFS parameter block's). */
+int16_t classic_FSMakeFSSpec(int16_t volume, int32_t dir, const void *name, void *spec)
+{
+	int32_t wd_dir, proc;
+	int16_t vol;
+
+	if (classic_tb_is_wd_ref(volume)) {
+		if (!classic_tb_wd_lookup(classic_tb_process(), volume, &vol, &wd_dir, &proc))
+			return NSV_ERR;
+		volume = vol;
+		if (dir == 0)
+			dir = wd_dir;
+	}
+	return FSMakeFSSpec(volume, dir, name, spec);
+}
+
+/* The specification as Darling's File Manager takes it: a working directory reference number in its volume slot is replaced by the volume,
+   and a parent directory ID of 0 by the working directory's directory. Returns the specification to pass on (the argument itself when
+   it needs no change, else copy), or NULL with *err set for a working directory that is not open. */
+static const uint8_t *spec_of(const void *spec, uint8_t copy[FSSPEC_SIZE], int16_t *err)
+{
+	const uint8_t *in = spec;
+	int16_t vol;
+	int32_t dir, proc;
+
+	if (in == NULL || !classic_tb_is_wd_ref((int16_t)classic_get16(in))) {
+		*err = in == NULL ? PARAM_ERR : 0;
+		return in;
+	}
+	if (!classic_tb_wd_lookup(classic_tb_process(), (int16_t)classic_get16(in), &vol, &dir, &proc)) {
+		*err = NSV_ERR;
+		return NULL;
+	}
+	memcpy(copy, in, FSSPEC_SIZE);
+	classic_put16(copy, (uint16_t)vol);
+	if (classic_get32(in + 2) == 0)
+		classic_put32(copy + 2, (uint32_t)dir);
+	*err = 0;
+	return copy;
+}
+
+#define WITH_SPEC(call) \
+	uint8_t copy[FSSPEC_SIZE]; \
+	int16_t err; \
+	const uint8_t *s = spec_of(spec, copy, &err); \
+	if (s == NULL) \
+		return err; \
+	return call
+
+int16_t classic_FSpOpenDF(const void *spec, int8_t permission, int16_t *ref) { WITH_SPEC(FSpOpenDF(s, permission, ref)); }
+int16_t classic_FSpOpenRF(const void *spec, int8_t permission, int16_t *ref) { WITH_SPEC(FSpOpenRF(s, permission, ref)); }
+int16_t classic_FSpCreate(const void *spec, uint32_t creator, uint32_t type, int16_t script) { WITH_SPEC(FSpCreate(s, creator, type, script)); }
+int16_t classic_FSpDirCreate(const void *spec, int16_t script, int32_t *created) { WITH_SPEC(FSpDirCreate(s, script, created)); }
+int16_t classic_FSpDelete(const void *spec) { WITH_SPEC(FSpDelete(s)); }
+int16_t classic_FSpGetFInfo(const void *spec, void *info) { WITH_SPEC(FSpGetFInfo(s, info)); }
+int16_t classic_FSpSetFInfo(const void *spec, const void *info) { WITH_SPEC(FSpSetFInfo(s, info)); }
+int16_t classic_FSpRename(const void *spec, const void *new_name) { WITH_SPEC(FSpRename(s, new_name)); }
+int16_t classic_FSpSetFLock(const void *spec) { WITH_SPEC(FSpSetFLock(s)); }
+int16_t classic_FSpRstFLock(const void *spec) { WITH_SPEC(FSpRstFLock(s)); }
+
+/* The two-specification calls: both specifications are turned into the volume and directory they stand for. */
+int16_t classic_FSpCatMove(const void *source, const void *dest)
+{
+	uint8_t copy1[FSSPEC_SIZE], copy2[FSSPEC_SIZE];
+	int16_t err;
+	const uint8_t *a = spec_of(source, copy1, &err), *b;
+
+	if (a == NULL)
+		return err;
+	if ((b = spec_of(dest, copy2, &err)) == NULL)
+		return err;
+	return FSpCatMove(a, b);
+}
+
+int16_t classic_FSpExchangeFiles(const void *source, const void *dest)
+{
+	uint8_t copy1[FSSPEC_SIZE], copy2[FSSPEC_SIZE];
+	int16_t err;
+	const uint8_t *a = spec_of(source, copy1, &err), *b;
+
+	if (a == NULL)
+		return err;
+	if ((b = spec_of(dest, copy2, &err)) == NULL)
+		return err;
+	return FSpExchangeFiles(a, b);
 }

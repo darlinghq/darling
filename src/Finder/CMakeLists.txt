@@ -46,3 +46,5 @@ add_dependencies(Finder Finder_icons)
 install(TARGETS Finder DESTINATION ${Finder_contents}/MacOS COMPONENT gui)
 install(FILES Info.plist ${CMAKE_CURRENT_BINARY_DIR}/PkgInfo DESTINATION ${Finder_contents} COMPONENT gui)
 install(FILES ${Finder_icns} DESTINATION ${Finder_contents}/Resources COMPONENT gui)
+
+darling_install_gui_desktop_entry(org.darlinghq.Darling.Finder Finder.iconset)

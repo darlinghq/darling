@@ -27,6 +27,7 @@ int main(void)
 	/* Technical Note OV04: apps test only the high bit; set means the 64K ROM, clear means the 128K ROM or later. */
 	CHECK("ROM85 high bit is clear: a 128K ROM or later", (classic_get16(lm + 0x28E) & 0x8000u) == 0);
 	CHECK("ROM85 as a signed word is not negative", (int16_t)classic_get16(lm + 0x28E) >= 0);
+	CHECK("Lo3Bytes is the 24-bit address mask", classic_get32(lm + 0x31A) == 0x00FFFFFFu);
 	CHECK("ROMBase", classic_get32(lm + 0x2AE) == img.identity);
 	CHECK("Ticks starts at 0", classic_get32(lm + 0x16A) == 0);
 	CHECK("MemErr is noErr", classic_get16(lm + 0x220) == 0);
@@ -34,8 +35,9 @@ int main(void)
 	CHECK("SysEvtMask enables mouse, key down, auto key and disk events", classic_get16(lm + 0x144) == 0x00AE);
 	CHECK("DoubleTime and CaretTime start at 32 ticks (GUESS C42, C43)", classic_get32(lm + 0x2F0) == 32 && classic_get32(lm + 0x2F4) == 32);
 	CHECK("AppParmHandle is 0 until the segment loader sets it (check_segload.c)", classic_get32(lm + 0xAEC) == 0);
+	CHECK("MMU32Bit says 32-bit addressing (GUESS C83)", lm[0xCB2] == 1);
 	CHECK("PaintWhite starts TRUE (GUESS C44)", classic_get16(lm + 0x9DC) == 0xFFFF);
-	CHECK("MonkeyLives starts clear (GUESS C44)", classic_get16(lm + 0x100) == 0);
+	CHECK("MonkeyLives starts as all ones, non-negative meaning no Monkey run (396146cc6)", classic_get16(lm + 0x100) == 0xFFFF);
 	CHECK("MouseMask is all ones and MouseOffset 0, an identity (GUESS C44)", classic_get32(lm + 0x8D6) == 0xFFFFFFFFu && classic_get32(lm + 0x8DA) == 0);
 	CHECK("an unlisted address stays 0", classic_get32(lm + 0x1FFC) == 0);
 	classic_image_free(&img);
@@ -48,8 +50,10 @@ int main(void)
 		CHECK("its CurApName is a Pascal string", block[0x910] == 8 && !memcmp(block + 0x911, "Some App", 8));
 		CHECK("its ROM85 and SysEvtMask are those of an image", classic_get16(block + 0x28E) == 0x7FFF
 			&& classic_get16(block + 0x144) == 0x00AE);
+		CHECK("its Lo3Bytes is the 24-bit address mask", classic_get32(block + 0x31A) == 0x00FFFFFFu);
 		CHECK("its SdVolume is the full volume 7, not the 0 that 68k programs that mix sound by themselves take for a muted speaker (GUESS C65)",
 			block[0x260] == 7);
+		CHECK("its MMU32Bit says 32-bit addressing (GUESS C83)", block[0xCB2] == 1);
 		CHECK("its PaintWhite and MouseMask are those of an image", classic_get16(block + 0x9DC) == 0xFFFF && classic_get32(block + 0x8D6) == 0xFFFFFFFFu
 			&& classic_get32(block + 0x8DA) == 0);
 		CHECK("an unlisted address of it stays 0", classic_get32(block + 0x1FFC) == 0);

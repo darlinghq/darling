@@ -36,10 +36,14 @@ void classic_mirror_attach_qd(struct classic_mirror *m, struct classic_grafport 
 	m->qd = qd;
 }
 
-void classic_mirror_before(struct classic_mirror *m)
+void classic_mirror_before_screen(struct classic_mirror *m, int screen)
 {
 	const struct classic_carbon *c = m->carbon;
 
+	if (screen && m->screen_before)
+		m->screen_before();
+	if (classic_alias_count)
+		classic_alias_before();
 	if (m->mem->zone)  /* the flag bytes the 68k stored into master pointers are the zone's now; the host sees plain addresses */
 		classic_zone_absorb(m->mem->zone);
 	int16_t map = classic_LMGetCurMap(m->lm);
@@ -66,13 +70,20 @@ void classic_mirror_before(struct classic_mirror *m)
 		classic_grafport_before(m->qd);
 }
 
+void classic_mirror_before(struct classic_mirror *m)
+{
+	classic_mirror_before_screen(m, 1);
+}
+
 /* A value low memory holds that differs from the baseline `before` left was stored by the 68k during the call (a callback
    Carbon ran that stored it directly): it is pushed to Carbon, not overwritten by Carbon's. */
-void classic_mirror_after(struct classic_mirror *m)
+void classic_mirror_after_screen(struct classic_mirror *m, int screen)
 {
 	/* the records of the windows in the application's storage follow Darling's windows (classic_windows.h) */
 	if (classic_alias_count)
 		classic_alias_sync();
+	if (screen && m->screen_after)
+		m->screen_after();
 	const struct classic_carbon *c = m->carbon;
 	int16_t map = classic_LMGetCurMap(m->lm);
 	uint8_t load = classic_LMGetResLoad(m->lm);
@@ -117,4 +128,9 @@ void classic_mirror_after(struct classic_mirror *m)
 		classic_grafport_after(m->qd);
 	if (m->mem->zone)  /* the 68k sees its master pointers with their flag bytes again */
 		classic_zone_publish(m->mem->zone);
+}
+
+void classic_mirror_after(struct classic_mirror *m)
+{
+	classic_mirror_after_screen(m, 1);
 }

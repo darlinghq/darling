@@ -28,6 +28,7 @@
 #include <HIServices/Icons.h>
 #include <CoreServices/CoreServices.h>
 #include <CarbonCore/Endian.h>
+#include <CarbonCore/MacRecordHeap.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -52,11 +53,24 @@ Handle InvokeIconGetterUPP(ResType theType, void *yourDataPtr, IconGetterUPP use
 
 // ----------------------------------------------------------------------------------------------- 'cicn' data
 
-static uint16_t rd16(const uint8_t *p, int native) { return native ? (uint16_t) (p[0] | (p[1] << 8)) : (uint16_t) ((p[0] << 8) | p[1]); }
+// Reads a 16 or 32 bit number of resource data that is in the byte order of this machine (native) or big endian
+static int hostIsBigEndian(void)
+{
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+	return 1;
+#else
+	return 0;
+#endif
+}
+static uint16_t rd16(const uint8_t *p, int native)
+{
+	return native && !hostIsBigEndian() ? (uint16_t) (p[0] | (p[1] << 8)) : (uint16_t) ((p[0] << 8) | p[1]);
+}
 static uint32_t rd32(const uint8_t *p, int native)
 {
-	return native ? (uint32_t) p[0] | ((uint32_t) p[1] << 8) | ((uint32_t) p[2] << 16) | ((uint32_t) p[3] << 24)
-	              : ((uint32_t) p[0] << 24) | ((uint32_t) p[1] << 16) | ((uint32_t) p[2] << 8) | p[3];
+	return native && !hostIsBigEndian()
+		? (uint32_t) p[0] | ((uint32_t) p[1] << 8) | ((uint32_t) p[2] << 16) | ((uint32_t) p[3] << 24)
+		: ((uint32_t) p[0] << 24) | ((uint32_t) p[1] << 16) | ((uint32_t) p[2] << 8) | p[3];
 }
 static void swap16(uint8_t *p) { uint8_t t = p[0]; p[0] = p[1]; p[1] = t; }
 
@@ -491,7 +505,8 @@ CIconHandle GetCIcon(SInt16 iconID)
 	// The Resource Manager hands the data out in the byte order of this machine (see the flipper above)
 	if (!cicnLayout(d, length, 1, &l))
 		return NULL;
-	Handle icon = NewHandleClear(l.header + l.maskBytes + l.bwBytes);
+	// a handle the program holds and passes back is made in the heap of the records (MacRecordHeap.h)
+	Handle icon = _RecordNewMMHandle(l.header + l.maskBytes + l.bwBytes);
 	if (!icon)
 		return NULL;
 	Handle pixels = NewHandle(l.pixelBytes);
@@ -501,7 +516,7 @@ CIconHandle GetCIcon(SInt16 iconID)
 	if (!pixels || (l.depth <= 8 && !table)) {
 		if (pixels) DisposeHandle(pixels);
 		if (table) DisposeHandle((Handle) table);
-		DisposeHandle(icon);
+		_RecordDisposeMMHandle(icon);
 		return NULL;
 	}
 	CIconPtr ci = *(CIconHandle) icon;
@@ -570,7 +585,7 @@ void DisposeCIcon(CIconHandle theIcon)
 		DisposeHandle(ci->iconData);
 	if (ci->iconPMap.pmTable)
 		DisposeHandle((Handle) ci->iconPMap.pmTable);
-	DisposeHandle((Handle) theIcon);
+	_RecordDisposeMMHandle((Handle) theIcon);
 }
 
 // ----------------------------------------------------------------------------------------------- black-and-white icons
@@ -709,9 +724,10 @@ OSErr NewIconSuite(IconSuiteRef *theIconSuite)
 {
 	if (!theIconSuite)
 		return paramErr;
-	Handle h = NewHandleClear(SUITE_HEADER);
+	// a handle the program holds and passes back is made in the heap of the records (MacRecordHeap.h)
+	Handle h = _RecordNewMMHandle(SUITE_HEADER);
 	*theIconSuite = h;
-	return h ? noErr : MemError();
+	return h ? noErr : memFullErr;
 }
 
 OSErr AddIconToSuite(Handle theIconData, IconSuiteRef theSuite, ResType theType)
@@ -724,9 +740,8 @@ OSErr AddIconToSuite(Handle theIconData, IconSuiteRef theSuite, ResType theType)
 			s->items[i].data = theIconData;
 			return noErr;
 		}
-	SetHandleSize(theSuite, SUITE_HEADER + (long) (s->count + 1) * sizeof(struct SuiteItem));
-	if (MemError() != noErr)
-		return MemError();
+	if (_RecordSetMMHandleSize(theSuite, SUITE_HEADER + (size_t) (s->count + 1) * sizeof(struct SuiteItem)) != 0)
+		return memFullErr;
 	s = suiteOf(theSuite);
 	s->items[s->count].type = theType;
 	s->items[s->count].data = theIconData;
@@ -840,7 +855,7 @@ OSErr DisposeIconSuite(IconSuiteRef theIconSuite, Boolean disposeData)
 		for (int i = 0; i < s->count; i++)
 			if (s->items[i].data)
 				DisposeHandle(s->items[i].data);
-	DisposeHandle(theIconSuite);
+	_RecordDisposeMMHandle(theIconSuite);
 	return noErr;
 }
 

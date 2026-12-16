@@ -1,0 +1,128 @@
+# Dynarmic backend checks
+
+Use an x86-64 Linux host with Clang, Boost headers, and the host fmt CMake
+package. Initialize the pinned Darling Dynarmic submodule and its dependencies.
+CMake uses the checked-out sources and installed packages without downloading
+dependencies.
+
+```sh
+git submodule update --init --recursive src/external/dynarmic
+cmake -S . -B build -DWITH_DYNARMIC=ON -DDYNARMIC_USE_BUNDLED_EXTERNALS=ON
+cmake --build build --target mldr mldr_dynarmic_test mldr_rpc_arch_test
+ctest --test-dir build -R 'mldr_(dynarmic|rpc_arch)$' --output-on-failure
+```
+
+With this build installed, cross-assemble and statically link the smoke fixture
+using Clang and Darling's cctools `ld64`. Sign it using the build's
+`adhoc-sign`, then launch it from an isolated Darling prefix.
+
+```sh
+clang -target arm64-apple-macos11 -c tests/mldr/dynarmic-guest.S -o dynarmic-guest.o
+"$ld64" -arch arm64 -static -e _start -platform_version macos 11.0 11.0 \
+  -o dynarmic-guest dynarmic-guest.o
+"$adhoc_sign" ./dynarmic-guest
+darling shell "/Volumes/SystemRoot$PWD/dynarmic-guest"
+```
+
+Expect exit status 42. The fixture checks the static ARM64 argument stack,
+executes the ARM64 YIELD, SEVL and WFE hints and a guest exclusive load and store,
+and exits through Darwin's ARM64 BSD trap ABI. A build with Dynarmic disabled
+rejects the ARM64 executable.
+
+Use the same assembly, link and launch commands with `dynarmic-vm-guest.S`
+to exercise Linux AArch64 `mmap`, `mprotect` and `munmap`. Expect exit status
+43. This program executes two versions of generated code at the same address.
+The `mldr_arm64_vm` CTest checks partial changes and verifies that guest VM
+operations preserve host mappings.
+
+## Dynamic startup
+
+Build Darling's `system_loader` and `libSystem.B.dylib` with
+`-DDARLING_ARCHS=arm64 -DDARLING_SKIP_EMPTY_SLICES=ON`. The test prefix must
+provide the ARM64 dyld at `/usr/lib/dyld` and the ARM64 slices of libSystem and
+its dependencies at their install names. Keep the native slices in a prefix
+that also runs the x86-64 launcher and services.
+
+Assemble `dynarmic-dyld-guest.S` with the same Clang target. Use the normal
+dynamic link with `ld64 -arch arm64 -e _main -platform_version macos 11.0
+11.0` and the ARM64 `libSystem.B.dylib` and re-exports. Sign the executable
+with `adhoc-sign`, then launch it through `darling shell` as above. Expect
+exit status 44. The program calls libSystem's `getpid` after Apple dyld
+resolves the import.
+
+## Spawn process groups and sessions
+
+Build `dynarmic-spawn-session-guest.c` for ARM64 with the iPhone Simulator SDK,
+sign it, and launch it by its absolute path through the same Darling prefix.
+It spawns itself once with `POSIX_SPAWN_SETPGROUP` and once with
+`POSIX_SPAWN_SETSID`. Expect exit status 0. Both children should become group
+leaders. The first inherits the parent's session and the second creates a new
+session. The parent stays in its original group and session.
+
+## Guest pthreads
+
+Assemble and link `dynarmic-pthread-guest.S` using the dynamic smoke commands
+above, sign it, and launch it through `darling shell`. Expect exit status 46.
+The program creates and joins a pthread. The worker checks its own
+`pthread_self` against its ARM64 read-only thread pointer and returns a value
+to the parent.
+
+The ordinary pthread path requires Linux `futex_waitv`. The current backend
+supports caller-allocated pthread objects. Workqueues, signal delivery,
+general ELF symbol calls, and arm64e require further support.
+
+## Guest signals
+
+Assemble and link `dynarmic-signal-guest.S` using the static smoke commands
+above. The guest installs Linux ARM64 signal actions, handles SIGUSR1 and a
+synchronous breakpoint on an alternate stack, and receives two instances of
+a masked realtime signal after unblocking it. The handlers edit the saved
+general register state and resume through `rt_sigreturn`. Expect status 47.
+
+Assemble and link `dynarmic-darwin-signal-guest.S` using the dynamic smoke
+commands. With an ARM64 libSystem and a darlingserver that supports ARM64
+Mach thread state, it installs a Darwin SIGUSR1 handler and calls `raise`.
+The handler observes the Darwin signal number and returns to the guest.
+Expect status 48. This exercises the libsystem_kernel signal path and the
+server exchange of ARM64 thread and NEON state.
+
+Assemble and link `dynarmic-interval-timer-guest.S` using the static smoke
+commands. The guest checks invalid timer pointers, arms a one-shot real timer,
+receives SIGALRM, and queries the expired timer. Expect status 56.
+
+Use the static smoke commands with `dynarmic-sigsuspend-guest.S` to test
+signal delivery during a mask change. It checks pending SIGUSR1, timer-driven
+SIGALRM, and the original mask in both the handler frame and the resumed guest.
+Expect status 57.
+
+The probes cover delivery at guest execution boundaries and return from
+handlers. Guest syscall restart behavior under signals and other realtime
+signal APIs are outside these probes.
+
+Use the static smoke commands with `dynarmic-getcpu-guest.S` to check that
+the guest sees CPU zero and NUMA node zero. Start Darling on an available
+nonzero host CPU with `taskset -c` to exercise the distinction. Expect
+status 51.
+
+For hardware capabilities, compile `dynarmic-hwcaps-guest.c` for ARM64 and link
+it against the ARM64 libSystem as in the dynamic smoke test. The guest checks
+that Darwin reports baseline FP and NEON without inheriting optional
+instructions from the x86-64 host. Expect status 0.
+
+Assemble and link `dynarmic-gettimeofday-guest.S` using the static smoke
+commands. It checks wall-clock time, the optional timezone result pointer,
+and rejection of an unmapped output. Expect status 59.
+
+## Mach RPC replies
+
+Assemble and link `dynarmic-sendto-guest.S` using the static smoke commands.
+Launch it through Darling with a connected UNIX datagram socket as standard
+output. Expect one datagram containing `ARM64 sendto` and exit status 58.
+The guest also checks an unmapped payload pointer and an oversized address.
+
+## GCD workqueues
+
+Assemble and link `dynarmic-workqueue-guest.S` using the dynamic smoke
+commands. The guest submits a GCD job to the global queue, waits on a
+dispatch semaphore, and checks that the callback ran on a worker thread.
+Expect status 50.

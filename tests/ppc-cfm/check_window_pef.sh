@@ -36,7 +36,7 @@ checks = [
     ("refCon", w[10] == 0x1234),
     ("FrontWindow is the WindowPtr", w[11] == w[0]),
     ("WindowList in low memory is the WindowPtr", w[12] == w[0]),
-    ("the pixel written through baseAddr is red for QuickDraw", rgb == (0xFFFF, 0, 0)),
+    ("the pixel written at the local (0, 0) through baseAddr, rowBytes and bounds is red for QuickDraw", rgb == (0xFFFF, 0, 0)),
 ]
 bad = 0
 for what, ok in checks:

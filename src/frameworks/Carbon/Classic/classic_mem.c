@@ -132,6 +132,8 @@ void classic_mem_free(struct classic_mem *m)
 {
 	if (m->zone) {
 		classic_reshandles_free(&m->rh);
+		if (m->records)
+			classic_zone_free(m->records);
 		classic_zone_free(m->zone);
 		free(m->purgeable);
 		memset(m, 0, sizeof *m);
@@ -224,6 +226,7 @@ static void release(struct classic_mem *m, void *block)
 #define HS_PURGEABLE 0x40
 #define HS_CARBON_BITS 0xA0  /* locked and resource: the bits CarbonCore keeps */
 #define NIL_HANDLE_ERR (-109)
+#define CLASSIC_UNIMP_ERR (-4)  /* unimpErr */
 
 static size_t purge_find(const struct classic_mem *m, const void *h)
 {
@@ -418,6 +421,88 @@ void classic_SetHandleSize(void *h, int32_t size)
 	sync_zone(m);
 }
 
+/* The charge accounting of SetHandleSize for the calls that change a handle's block as a whole: ReallocateHandle gives an empty handle
+   a block of `size` bytes, EmptyHandle frees the block (size 0). change runs CarbonCore's routine; nothing is charged if it failed. */
+static void change_block(void *h, int32_t size, void (*change)(const struct classic_carbon *, void *, int32_t))
+{
+	struct classic_mem *m = heap();
+	const struct classic_carbon *c = m->carbon;
+	struct classic_mem_block *b = classic_blocks_find(&m->blocks, h);
+	struct classic_mem_block cur;
+	struct classic_mem_block next;
+
+	if (b) {
+		cur = *b;
+	} else {  /* a handle Carbon made for itself: charged for what it grows past its size now */
+		int32_t old = c->handle_size(c->ctx, h);
+
+		cur = (struct classic_mem_block){ .block = h, .size = old < 0 ? 0 : old, .base = old < 0 ? 0 : old };
+	}
+	next = cur;
+	next.size = size;
+	if (charge(&next) > charge(&cur) && charge(&next) - charge(&cur) > m->limit - m->used) {
+		set_err(m, CLASSIC_MEM_FULL);
+		return;
+	}
+	change(c, h, size);
+	if (c->mem_error(c->ctx) != 0)
+		return;
+	m->used = m->used - charge(&cur) + charge(&next);
+	if (b)
+		*b = next;
+	else if (charge(&next))
+		classic_blocks_insert(&m->blocks, next);
+	sync_zone(m);
+}
+
+static void carbon_reallocate(const struct classic_carbon *c, void *h, int32_t size)
+{
+	c->reallocate_handle(c->ctx, h, size);
+}
+
+static void carbon_empty(const struct classic_carbon *c, void *h, int32_t size)
+{
+	(void)size;
+	c->empty_handle(c->ctx, h);
+}
+
+/* ReallocateHandle and EmptyHandle (Inside Macintosh: Memory, Memory Manager, "Allocating and Releasing Relocatable Blocks"): an empty handle
+   gets a block of the size, and a block is freed and its handle left empty. A resource handle of a 24-bit application keeps its Carbon
+   handle behind it (classic_reshandle.h): the zone handle is the program's, so the Carbon one is not touched. */
+void classic_ReallocateHandle(void *h, int32_t size)
+{
+	struct classic_mem *m = heap();
+
+	if (m->zone) {
+		classic_zone_reallocate_handle(m->zone, guest(m, h), size);
+		set_err(m, m->zone->err);
+		sync_zone(m);
+		return;
+	}
+	if (!m->carbon->reallocate_handle) {
+		set_err(m, CLASSIC_UNIMP_ERR);
+		return;
+	}
+	change_block(h, size, carbon_reallocate);
+}
+
+void classic_EmptyHandle(void *h)
+{
+	struct classic_mem *m = heap();
+
+	if (m->zone) {
+		classic_zone_empty_handle(m->zone, guest(m, h));
+		set_err(m, m->zone->err);
+		sync_zone(m);
+		return;
+	}
+	if (!m->carbon->empty_handle) {
+		set_err(m, CLASSIC_UNIMP_ERR);
+		return;
+	}
+	change_block(h, 0, carbon_empty);
+}
+
 /* ---- zones and reports ---- */
 
 void *classic_GetZone(void)
@@ -565,7 +650,16 @@ uint32_t classic_StripAddress(uint32_t address)
 {
 	struct classic_mem *m = installed;
 
-	return m && m->zone ? address & 0x00FFFFFFu : address;
+	return m && m->env->addr_mask ? address & m->env->addr_mask : address;
+}
+
+/* The mask of the address bits of the installed application's CPU: 0x00FFFFFF with 24-bit addressing, 0 with 32-bit addressing or when no
+   application is installed */
+uint32_t classic_mem_addr_mask(void)
+{
+	struct classic_mem *m = installed;
+
+	return m ? m->env->addr_mask : 0;
 }
 
 /* ---- what the other layers allocate through, and the 24-bit application's own handle traps ---- */
@@ -692,7 +786,9 @@ static void *rh_new_ptr(void *ctx, long size)
 	uint32_t raw, p = 0;
 
 	pthread_mutex_lock(&record_lock);
-	raw = size >= 0 ? classic_zone_new_ptr(m->zone, (int32_t)size + 12, 1) : 0;
+	raw = size >= 0 && m->records ? classic_zone_new_ptr(m->records, (int32_t)size + 12, 1) : 0;
+	if (!raw)
+		raw = size >= 0 ? classic_zone_new_ptr(m->zone, (int32_t)size + 12, 1) : 0;
 	if (raw) {
 		p = (raw + 4u + 7u) & ~7u;
 		*(uint32_t *)cg_host(m->env, p - 4u) = raw;
@@ -708,8 +804,12 @@ static void rh_dispose_ptr(void *ctx, void *p)
 	uint32_t raw = *(uint32_t *)((uint8_t *)p - 4);
 
 	pthread_mutex_lock(&record_lock);
-	classic_zone_dispose_ptr(m->zone, raw);
-	sync_zone(m);
+	if (m->records && classic_zone_owns(m->records, raw)) {
+		classic_zone_dispose_ptr(m->records, raw);
+	} else {
+		classic_zone_dispose_ptr(m->zone, raw);
+		sync_zone(m);
+	}
 	pthread_mutex_unlock(&record_lock);
 }
 
@@ -725,7 +825,7 @@ static void **rh_new_handle(void *ctx, long size)
 		classic_zone_set_flags(m->zone, h, CLASSIC_FLAG_LOCKED, CLASSIC_FLAG_LOCKED);
 	sync_zone(m);
 	pthread_mutex_unlock(&record_lock);
-	return h ? cg_host(m->env, h) : NULL;
+	return h ? (void **)cg_host(m->env, h) : NULL;
 }
 
 static long rh_set_handle_size(void *ctx, void **h, long size)
@@ -766,7 +866,7 @@ static int rh_owns(void *ctx, const void *p)
 {
 	struct classic_mem *m = ctx;
 
-	return classic_zone_owns(m->zone, guest(m, p));
+	return classic_zone_owns(m->zone, guest(m, p)) || (m->records && classic_zone_owns(m->records, guest(m, p)));
 }
 
 static int rh_owns_handle(void *ctx, void **h)
@@ -783,6 +883,14 @@ static long rh_handle_size(void *ctx, void **h)
 	size = classic_zone_handle_size(m->zone, guest(m, h));
 	pthread_mutex_unlock(&record_lock);
 	return size < 0 ? 0 : size;
+}
+
+int classic_mem_record_region(struct classic_mem *m, uint32_t at, uint32_t length)
+{
+	if (!m->zone || m->records || !classic_zone_init(&m->records_store, m->env, at, length, length))
+		return 0;
+	m->records = &m->records_store;
+	return 1;
 }
 
 int classic_mem_record_heap(struct classic_mem *m, struct classic_record_heap *out)
@@ -812,7 +920,10 @@ void classic24_HUnlock(void *h)
 
 int32_t classic24_GetHandleSize(void *h)
 {
-	return zs_handle_size(NULL, h);
+	int32_t size = zs_handle_size(NULL, h);
+
+	/* the function result is 0 when there is an error (MemError says which), as for GetPtrSize */
+	return size < 0 ? 0 : size;
 }
 
 int32_t classic24_GetPtrSize(void *p)

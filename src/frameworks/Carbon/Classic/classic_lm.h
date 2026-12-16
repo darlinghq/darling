@@ -17,6 +17,7 @@
 	X(MemErr, 2, int16_t) \
 	X(ResErr, 2, int16_t) \
 	X(CurMap, 2, int16_t) \
+	X(SysMap, 2, int16_t) \
 	X(ResLoad, 1, uint8_t) \
 	X(HeapEnd, 4, uint32_t) \
 	X(TheZone, 4, uint32_t) \

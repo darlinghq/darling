@@ -47,10 +47,5 @@ endif()
 # The Linux desktop: a desktop entry that opens disk images with "darling open", the MIME type it declares and its
 # icon (hicolor theme, the iconset's 1x images)
 set(DiskImageMounter_desktop_id org.darlinghq.Darling.DiskImageMounter)
-configure_file(linux/${DiskImageMounter_desktop_id}.desktop.in ${CMAKE_CURRENT_BINARY_DIR}/${DiskImageMounter_desktop_id}.desktop @ONLY)
-install(FILES ${CMAKE_CURRENT_BINARY_DIR}/${DiskImageMounter_desktop_id}.desktop DESTINATION share/applications COMPONENT gui)
+darling_install_gui_desktop_entry(${DiskImageMounter_desktop_id} DiskImageMounter.iconset)
 install(FILES linux/${DiskImageMounter_desktop_id}.xml DESTINATION share/mime/packages COMPONENT gui)
-foreach(size 16 32 128 256 512)
-	install(FILES DiskImageMounter.iconset/icon_${size}x${size}.png DESTINATION share/icons/hicolor/${size}x${size}/apps
-		RENAME ${DiskImageMounter_desktop_id}.png COMPONENT gui)
-endforeach()

@@ -398,6 +398,36 @@ static void test_decimal_long_double(void)
 #else
 	CHECK((double) dec2numl(&d) == -1.234);
 #endif
+#if __LDBL_MANT_DIG__ == 106
+	// the pair of doubles of PowerPC has 106 significant bits, and the digits are read with all of them: the high double
+	// is the number rounded to double and the low one the rest (rounded to 106 bits first). The expected pairs were
+	// computed outside Darling with Python's fractions and decimal modules.
+	{
+		union { long double ld; double d[2]; } u;
+		memset(&d, 0, sizeof d);
+		d.exp = -1;
+		d.sig.length = 1;
+		d.sig.text[0] = '1';
+		u.ld = dec2numl(&d);
+		CHECK(toBits(u.d[0]) == 0x3FB999999999999Aull && toBits(u.d[1]) == 0xBC5999999999999Aull);
+
+		memset(&d, 0, sizeof d);
+		d.exp = -33;
+		d.sig.length = 33;
+		memcpy(d.sig.text, "333333333333333333333333333333333", 33);
+		u.ld = dec2numl(&d);
+		CHECK(toBits(u.d[0]) == 0x3FD5555555555555ull && toBits(u.d[1]) == 0x3C75555555555556ull);
+
+		memset(&d, 0, sizeof d);
+		d.sgn = 1;
+		d.exp = -3;
+		d.sig.length = 4;
+		memcpy(d.sig.text, "1234", 4);
+		u.ld = dec2numl(&d);
+		CHECK(toBits(u.d[0]) == 0xBFF3BE76C8B43958ull && toBits(u.d[1]) == 0xBC70624DD2F1A9F8ull);
+	}
+#endif
+
 	// no digits is a zero, with its sign
 	memset(&d, 0, sizeof d);
 	d.sgn = 1;

@@ -23,6 +23,27 @@ static enum cfm_status fail(struct cfm_error *err, enum cfm_status st)
 	return st;
 }
 
+/* CFM_ERR_M68K_IMPORTS naming the first imported symbol and the library whose symbol range holds it (the import tables were validated
+   by pef_loader_open) */
+static enum cfm_status fail_first_import(struct cfm_error *err, const struct pef_loader *l)
+{
+	struct pef_import_library lib;
+	struct pef_import_symbol sym;
+	uint32_t i;
+
+	fail(err, CFM_ERR_M68K_IMPORTS);
+	if (pef_loader_symbol(l, 0, &sym) != PEF_OK)
+		return CFM_ERR_M68K_IMPORTS;
+	for (i = 0; i < l->library_count; i++)
+		if (pef_loader_library(l, i, &lib) == PEF_OK && lib.first_symbol == 0 && lib.symbol_count != 0) {
+			err->miss.reason = CFM_MISS_NO_STUB;
+			err->miss.library = lib.name;
+			err->miss.symbol = sym.name;
+			break;
+		}
+	return CFM_ERR_M68K_IMPORTS;
+}
+
 /* Every entry point LaunchCFMApp calls, and every transition vector export it hands out, is an 8-byte {code, TOC/A5} pair */
 static int vector_in_section(uint32_t offset, uint32_t total_size)
 {
@@ -49,10 +70,10 @@ struct scratch {
 static int scratch_alloc(struct scratch *s, uint32_t sections, uint32_t symbols)
 {
 	/* calloc(0, n) may return NULL, which would look like failure */
-	s->hosts = calloc(sections + 1u, sizeof *s->hosts);
-	s->sections = calloc(sections + 1u, sizeof *s->sections);
-	s->headers = calloc(sections + 1u, sizeof *s->headers);
-	s->imports = calloc(symbols + 1u, sizeof *s->imports);
+	s->hosts = calloc((size_t)sections + 1u, sizeof *s->hosts);
+	s->sections = calloc((size_t)sections + 1u, sizeof *s->sections);
+	s->headers = calloc((size_t)sections + 1u, sizeof *s->headers);
+	s->imports = calloc((size_t)symbols + 1u, sizeof *s->imports);
 	return s->hosts && s->sections && s->headers && s->imports;
 }
 
@@ -64,8 +85,8 @@ static void scratch_free(struct scratch *s)
 	free(s->imports);
 }
 
-enum cfm_status cfm_prepare(const uint8_t *file, size_t len, const struct cfm_host *host,
-	struct cfm_fragment *out, struct cfm_error *err)
+static enum cfm_status prepare(const uint8_t *file, size_t len, const struct cfm_host *host, const struct cfm_placement *placement,
+	struct cfm_fragment *out, struct cfm_error *err, int need_main)
 {
 	struct pef_container c;
 	struct pef_loader l;
@@ -75,22 +96,24 @@ enum cfm_status cfm_prepare(const uint8_t *file, size_t len, const struct cfm_ho
 	enum pef_status pst;
 	enum cfm_status st;
 
+	int can_m68k = host->runs_m68k || host->m68k_call != NULL;
+	int can_ppc = !host->runs_m68k;
+
 	memset(err, 0, sizeof *err);
 	pst = pef_open(file, len, &c);
 	if (pst != PEF_OK)
 		return fail_pef(err, pst);
-	/* a host runs one architecture (cfm_host.h); choosing per fragment is task C4's */
-	if (c.arch == PEF_ARCH_M68K && !host->runs_m68k)
+	if (c.arch == PEF_ARCH_M68K && !can_m68k)
 		return fail(err, CFM_ERR_ARCH);
-	if (c.arch != PEF_ARCH_M68K && host->runs_m68k)
+	if (c.arch != PEF_ARCH_M68K && !can_ppc)
 		return fail(err, CFM_ERR_NOT_M68K);
 	pst = pef_loader_open(&c, &l);
 	if (pst != PEF_OK)
 		return fail_pef(err, pst);
-	/* the resolver hands out PowerPC transition vectors; the 68k ones, and the routines behind them, are task C4 */
-	if (c.arch == PEF_ARCH_M68K && l.symbol_count != 0)
-		return fail(err, CFM_ERR_M68K_IMPORTS);
-	if (l.main_section == PEF_NO_SECTION && c.arch != PEF_ARCH_M68K)
+	/* when the host provides no 68k import stubs (m68k_stub == NULL), refuse CFM-68K imports early */
+	if (c.arch == PEF_ARCH_M68K && l.symbol_count != 0 && host->m68k_stub == NULL)
+		return fail_first_import(err, &l);
+	if (need_main && l.main_section == PEF_NO_SECTION && c.arch != PEF_ARCH_M68K)
 		return fail(err, CFM_ERR_NO_MAIN);
 	if (!entry_vector_ok(&c, l.main_section, l.main_offset) || !entry_vector_ok(&c, l.init_section, l.init_offset)
 		|| !entry_vector_ok(&c, l.term_section, l.term_offset))
@@ -99,11 +122,12 @@ enum cfm_status cfm_prepare(const uint8_t *file, size_t len, const struct cfm_ho
 		scratch_free(&s);
 		return fail(err, CFM_ERR_MEMORY);
 	}
-	st = cfm_map_sections(&c, host, s.hosts, s.sections, err);
+	st = cfm_map_sections(&c, host, placement, s.hosts, s.sections, err);
 	if (st == CFM_OK) {
 		memset(&io, 0, sizeof io);
 		memset(&r, 0, sizeof r);
 		r.host = host;
+		r.arch = c.arch;
 		io.hosts = s.hosts; io.sections = s.sections; io.headers = s.headers;
 		io.imports = s.imports; io.import_capacity = l.symbol_count;
 		cfm_resolver(&r, &io.resolver);
@@ -135,6 +159,7 @@ enum cfm_status cfm_prepare(const uint8_t *file, size_t len, const struct cfm_ho
 				if (s.sections[i].address != 0 && sec.total_size != 0)
 					cfm_trace_section(i, sec.kind, s.sections[i].address, sec.total_size);
 			}
+			out->arch = c.arch;
 			out->section_count = c.section_count;
 			out->loader = l;
 			out->entries = io.entries;
@@ -144,16 +169,81 @@ enum cfm_status cfm_prepare(const uint8_t *file, size_t len, const struct cfm_ho
 	return st;
 }
 
+enum cfm_status cfm_prepare(const uint8_t *file, size_t len, const struct cfm_host *host,
+	struct cfm_fragment *out, struct cfm_error *err)
+{
+	return prepare(file, len, host, NULL, out, err, 1);
+}
+
+enum cfm_status cfm_prepare_library(const uint8_t *file, size_t len, const struct cfm_host *host,
+	struct cfm_fragment *out, struct cfm_error *err)
+{
+	return prepare(file, len, host, NULL, out, err, 0);
+}
+
+enum cfm_status cfm_prepare_placed(const uint8_t *file, size_t len, const struct cfm_host *host, const struct cfm_placement *placement,
+	struct cfm_fragment *out, struct cfm_error *err)
+{
+	return prepare(file, len, host, placement, out, err, 1);
+}
+
+/* The guest address of an export that is in an instantiated section (or absolute), by the rules cfm_find_export states; a
+   transition vector must be wholly inside the section, anything else must start inside it */
+static int export_address(const struct cfm_fragment *f, const struct pef_export *e, uint32_t *address)
+{
+	if (e->kind == PEF_EXPORT_ABSOLUTE) {
+		*address = e->value;
+		return 1;
+	}
+	if (e->kind != PEF_EXPORT_IN_SECTION || e->section < 0 || (uint32_t)e->section >= f->section_count
+		|| f->section_address[e->section] == 0)
+		return 0;
+	if (e->symbol_class == PEF_SYMBOL_TVECT ? !vector_in_section(e->value, f->section_size[e->section])
+		: e->value >= f->section_size[e->section])
+		return 0;
+	*address = f->section_address[e->section] + e->value;
+	return 1;
+}
+
 int cfm_find_export(const struct cfm_fragment *f, const char *name, uint32_t *tvect)
 {
 	struct pef_export e;
 
-	if (f->section_address == NULL || pef_find_export(&f->loader, name, strlen(name), &e) != PEF_OK
-		|| e.kind != PEF_EXPORT_IN_SECTION || e.symbol_class != PEF_SYMBOL_TVECT || e.section < 0
-		|| (uint32_t)e.section >= f->section_count || f->section_address[e.section] == 0
-		|| !vector_in_section(e.value, f->section_size[e.section]))
+	return f->section_address != NULL && pef_find_export(&f->loader, name, strlen(name), &e) == PEF_OK
+		&& e.kind == PEF_EXPORT_IN_SECTION && e.symbol_class == PEF_SYMBOL_TVECT && export_address(f, &e, tvect);
+}
+
+/* classes 0 to 2 only: the ones the Code Fragment Manager reports (kCodeSymbol, kDataSymbol, kTVectSymbol) */
+static int symbol_of(const struct cfm_fragment *f, const struct pef_export *e, uint32_t *address, uint8_t *symbol_class)
+{
+	if (e->symbol_class > PEF_SYMBOL_TVECT || !export_address(f, e, address))
 		return 0;
-	*tvect = f->section_address[e.section] + e.value;
+	*symbol_class = e->symbol_class;
+	return 1;
+}
+
+int cfm_find_symbol_export(const struct cfm_fragment *f, const char *name, uint32_t *address, uint8_t *symbol_class)
+{
+	struct pef_export e;
+
+	return f->section_address != NULL && pef_find_export(&f->loader, name, strlen(name), &e) == PEF_OK
+		&& symbol_of(f, &e, address, symbol_class);
+}
+
+uint32_t cfm_export_count(const struct cfm_fragment *f)
+{
+	return f->loader.exported_symbol_count;
+}
+
+int cfm_export_at(const struct cfm_fragment *f, uint32_t index, char *name, uint32_t *address, uint8_t *symbol_class)
+{
+	struct pef_export e;
+
+	if (f->section_address == NULL || pef_export_symbol(&f->loader, index, &e) != PEF_OK || e.name_len >= CFM_EXPORT_NAME_MAX
+		|| !symbol_of(f, &e, address, symbol_class))
+		return 0;
+	memcpy(name, e.name, e.name_len);
+	name[e.name_len] = 0;
 	return 1;
 }
 

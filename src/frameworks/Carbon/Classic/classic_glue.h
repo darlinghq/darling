@@ -7,6 +7,7 @@
 #ifndef CLASSIC_GLUE_H
 #define CLASSIC_GLUE_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -61,6 +62,21 @@ struct classic_glue_env {
 	   the result in *result and returns NULL, or says why the routine could not run. NULL where there is no 68k engine to call. */
 	const char *(*call68k)(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs,
 		unsigned nbufs, uint32_t *result);
+	/* Optional: a resource of the program's own file as the program gets it, which is what the routine that the program put in the Resource
+	   Manager's check-load vector makes of it (a program that keeps its resources packed): 1 with the bytes (in the program's zone, locked, valid
+	   while the program runs; *handle, if not NULL, is the program's handle of it), 0 when there is no such routine or the resource is not there, and the caller reads the resource itself. */
+	int (*checked_resource)(void *ctx, uint32_t type, int16_t id, const uint8_t **data, uint32_t *size, uint32_t *handle);
+	/* Optional: runs the 68k routine at proc with D0 = d0 and gives the D0 and A0 it returns (a register-based routine of the Gestalt Manager,
+	   whose answer is in A0); NULL on success, else why not. NULL where there is no 68k engine to call. */
+	const char *(*call68k_regs)(void *ctx, uint32_t proc, uint32_t d0, uint32_t *d0_out, uint32_t *a0_out);
+	/* Optional: call68k for an interrupt-level routine (a VBL task): from a thread that is not the engine's, it waits until no context that runs
+	   68k code has the interrupt mask of its SR set, then calls go(go_ctx) (NULL: always) and returns without running the routine when that
+	   says 0, else runs it with mask 1. */
+	const char *(*call68k_irq)(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs,
+		unsigned nbufs, uint32_t *result, int (*go)(void *go_ctx), void *go_ctx);
+	/* Optional: whether the guest address is in memory of the 68k program that no native code can be in (the image's regions, a loaded code
+	   segment, the zone of a 24-bit program). Takes the engine lock, so any thread may ask; NULL where there is no engine. */
+	int (*is_68k_address)(void *ctx, uint32_t address);
 	void *call_ctx;
 	/* Optional: around the call of a Toolbox function that a trap makes (classic_mirror_call), so that the thread that runs the 68k engine lets
 	   go of it while the function runs, and a Toolbox thread can call a 68k routine back meanwhile. Both are passed call_ctx. */
@@ -78,14 +94,40 @@ static inline uint32_t cg_guest(const struct classic_glue_env *e, const void *ho
 	return host ? (uint32_t)((uintptr_t)host - (uintptr_t)e->base) : 0;
 }
 
+/* The code of a definition procedure of the program (a 'WDEF', 'CDEF', 'MDEF' or 'LDEF' resource) as the program's check-load vector (Resource Manager,
+   trap $A0FC) makes it, for the program that keeps its resources packed: every load of a resource that 68k code is run from goes through the same path as
+   GetResource, so the loader of a definition procedure asks here first. 1 with the 68k address of the code and the program's handle of the resource; 0
+   when there is no routine in the vector or no such resource, and the loader reads the resource itself. */
+static inline int classic_checked_code(const struct classic_glue_env *e, uint32_t type, int16_t id, uint32_t *code, uint32_t *handle)
+{
+	const uint8_t *bytes;
+	uint32_t size;
+
+	if (e == NULL || e->checked_resource == NULL || !e->checked_resource(e->call_ctx, type, id, &bytes, &size, handle))
+		return 0;
+	*code = cg_guest(e, bytes);
+	return *code != 0;
+}
+
 /* Windows in the application's own storage (classic_windows.h): the table from the storage the application gave NewWindow to Darling's window.
    The number of entries is 0 for an application with none, so that cg_ptr skips the lookup. */
 extern unsigned classic_alias_count;
-void *classic_alias_add(void *storage, void *window);  /* registers, copies the window record to the storage; returns the storage (the window if none) */
+void *classic_alias_add(void *storage, void *window);  /* registers, copies the window record to the storage; returns the storage (the window if there is
+                                                          no storage or no window), or NULL when the table cannot grow */
 void classic_alias_remove(void *window);
 void *classic_alias_window(const void *storage);   /* Darling's window of a storage, or NULL */
 void *classic_alias_storage(const void *window);   /* the storage of Darling's window, or NULL */
 void classic_alias_sync(void);                       /* copies each window record to its storage */
+/* What the application writes into its storage that reaches Darling's window: the fields it writes (windowKind and refCon, the two a program
+   sets by assignment; GUESS WS1), applied by the functions of Darling's Window Manager that these two stand for. */
+struct classic_alias_ops {
+	void (*set_window_kind)(void *window, int16_t kind);
+	void (*set_ref_con)(void *window, int32_t ref_con);
+	/* the application stored a BitMap into the portBits of the storage (baseAddr, rowBytes, bounds as top, left, bottom, right) */
+	bool (*set_port_bits)(void *window, uint32_t base, uint16_t row_bytes, const int16_t *bounds);
+};
+void classic_alias_set_ops(const struct classic_alias_ops *ops);
+void classic_alias_before(void);                     /* before a trap: applies what the application wrote into a storage since the last copy */
 
 /* The host pointer for a pointer the 68k passed: NIL stays NIL, and an address below 64 KiB (a low-memory global, which
    Carbon would fault on) goes to the block. Only for data pointers: never for a procedure pointer or an integer. */
@@ -196,6 +238,9 @@ struct classic_glue {
 	   (sel_bytes of them, popped by the trap with its arguments); selector is compared under sel_mask. */
 	uint8_t sel_loc, sel_bytes;
 	uint32_t sel_mask, selector;
+	/* 1 when the call does not draw and does not read or write the pixels of the screen or of a port (trap-status.tsv screen=none): the classic
+	   screen's block is not compared with the program's writes before it, nor accepted after it, which each cost a pass over the whole screen. */
+	uint8_t screen_free;
 };
 
 /* Generated: the entries, ended by an all-zero row, and their count. */

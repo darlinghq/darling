@@ -167,6 +167,22 @@ CV_EXPORT size_t CVPixelBufferGetHeightOfPlane(CVPixelBufferRef pixelBuffer, siz
 CV_EXPORT CVReturn CVPixelBufferLockBaseAddress(CVPixelBufferRef pixelBuffer, CVPixelBufferLockFlags lockFlags);
 CV_EXPORT CVReturn CVPixelBufferUnlockBaseAddress(CVPixelBufferRef pixelBuffer, CVPixelBufferLockFlags unlockFlags);
 
+extern const CFStringRef kCVPixelBufferExtendedPixelsLeftKey;
+extern const CFStringRef kCVPixelBufferExtendedPixelsTopKey;
+extern const CFStringRef kCVPixelBufferIOSurfacePurgeableKey;
+extern const CFStringRef kCVPixelBufferMemoryAllocatorKey;
+extern const CFStringRef kCVPixelBufferProResRAWKey_BlackLevel;
+extern const CFStringRef kCVPixelBufferProResRAWKey_ColorMatrix;
+extern const CFStringRef kCVPixelBufferProResRAWKey_GainFactor;
+extern const CFStringRef kCVPixelBufferProResRAWKey_MetadataExtension;
+extern const CFStringRef kCVPixelBufferProResRAWKey_RecommendedCrop;
+extern const CFStringRef kCVPixelBufferProResRAWKey_SenselSitingOffsets;
+extern const CFStringRef kCVPixelBufferProResRAWKey_WhiteBalanceBlueFactor;
+extern const CFStringRef kCVPixelBufferProResRAWKey_WhiteBalanceCCT;
+extern const CFStringRef kCVPixelBufferProResRAWKey_WhiteBalanceRedFactor;
+extern const CFStringRef kCVPixelBufferProResRAWKey_WhiteLevel;
+extern const CFStringRef kCVPixelBufferVersatileBayerKey_BayerPattern;
+
 __END_DECLS
 
 #include <CoreVideo/CVPixelBufferIOSurface.h>

@@ -41,8 +41,8 @@ struct classic_segloader {
 	struct classic_image *img;
 	struct classic_segio io;
 	const uint8_t *cur_jt_offset;  /* the low-memory global CurJTOffset (a big-endian word) */
-	struct classic_seg *segs;  /* one slot per jump-table entry: a segment owns at least one */
-	uint32_t nsegs;
+	struct classic_seg *segs;  /* the segments that were loaded; grows, as segments need not own entries of their own */
+	uint32_t nsegs, capacity;
 };
 
 /* What a native routine did; the run loop acts on it. */
@@ -64,6 +64,11 @@ enum classic_native {
 enum classic_status classic_segload_init(struct classic_segloader *sl, const struct classic_host *host, struct classic_image *img,
 	const struct classic_segio *io, struct classic_error *err);
 void classic_segload_free(struct classic_segloader *sl);
+
+/* The loaded code segment that holds pc: 1 with its id and the routine offset of pc in *offset (counted as the jump table counts it: from
+   after the header of a near-model segment, from the start of the resource of a far-model one), 0 when pc is in no loaded segment or in a
+   segment's header. For the run loop's reports ("CODE 1:0x0204"). */
+int classic_segload_locate(const struct classic_segloader *sl, uint32_t pc, int16_t *id, uint32_t *offset);
 
 enum classic_native classic_segload_serve(struct classic_segloader *sl, const struct classic_stub *stub, uint8_t *regs,
 	struct classic_error *err);

@@ -36,6 +36,9 @@ struct classic_mirror {
 	/* the Menu Manager's records (classic_menus.c): run around the traps classic_menus_trap names; NULL where there are none */
 	void (*menus_before)(void);
 	void (*menus_after)(void);
+	/* the classic screen's block and the windows' buffers (classic_windows.c): run before and after every trap; NULL where there is no screen */
+	void (*screen_before)(void);
+	void (*screen_after)(void);
 };
 
 /* Writes Carbon's state to low memory (the launch state). TheZone is mem's. */
@@ -43,6 +46,10 @@ void classic_mirror_init(struct classic_mirror *m, const struct classic_carbon *
 void classic_mirror_attach_qd(struct classic_mirror *m, struct classic_grafport *qd);
 void classic_mirror_before(struct classic_mirror *m);
 void classic_mirror_after(struct classic_mirror *m);
+/* The same, with screen 0 when the call is one that leaves the classic screen alone (classic_glue.screen_free): the screen's before and after
+   hooks, each a pass over the whole screen, are not run. */
+void classic_mirror_before_screen(struct classic_mirror *m, int screen);
+void classic_mirror_after_screen(struct classic_mirror *m, int screen);
 
 /* The glue for the trap word, run between before and after; NULL, with nothing run, when no Darling function serves it.
    Inline so classic_mirror.c links into LaunchCFMApp before the generated trap glue is linked. */
@@ -62,7 +69,7 @@ static inline const struct classic_glue *classic_mirror_call(struct classic_mirr
 		return NULL;
 	int menus = m->menus_before != NULL && m->menus_after != NULL && classic_menus_trap(trap_word);
 
-	classic_mirror_before(m);
+	classic_mirror_before_screen(m, !g->screen_free);
 	if (menus)
 		m->menus_before();
 	if (env->host_leave)
@@ -72,7 +79,14 @@ static inline const struct classic_glue *classic_mirror_call(struct classic_mirr
 		env->host_enter(env->call_ctx);
 	if (menus)
 		m->menus_after();
-	classic_mirror_after(m);
+	classic_mirror_after_screen(m, !g->screen_free);
+	/* GUESS C66: D1 and D2 do not survive a Toolbox trap (Inside Macintosh volume I, Using Assembly Language: the registers D0-D2, A0-A1 are not
+	   preserved), and a program that builds an index in a data register from a word, as one of Apple's glue routines for bit tests does, finds
+	   the register's high half clean after a trap; Darling leaves them clean, not as the program last had them */
+	if (trap_word & 0x0800u) {
+		cg_set_d(regs, 1, 0);
+		cg_set_d(regs, 2, 0);
+	}
 	return g;
 }
 

@@ -1,0 +1,400 @@
+/*
+ * Copyright (C) 2026 Lubos Dolezel
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#include "emu_arm64_backend.h"
+
+#include <cstdlib>
+#include <algorithm>
+#include <ctime>
+#include <mutex>
+#include <new>
+#include <optional>
+#include <pthread.h>
+#include <vector>
+
+#include <dynarmic/interface/A64/a64.h>
+#include <dynarmic/interface/exclusive_monitor.h>
+
+namespace A64 = Dynarmic::A64;
+
+namespace {
+
+constexpr uint32_t counter_frequency = 1000000000;
+constexpr size_t instruction_cache_line = 64;
+constexpr auto interrupt_halt = Dynarmic::HaltReason::UserDefined2;
+
+class Callbacks final : public A64::UserCallbacks {
+public:
+	explicit Callbacks(const darling_emu_arm64_memory& callbacks) : memory(callbacks) {}
+
+	A64::Jit* jit = nullptr;
+	std::optional<darling_emu_arm64_exit> event;
+	uint64_t tpidr = 0;
+	uint64_t tpidrro = 0;
+
+	std::optional<uint32_t> MemoryReadCode(uint64_t address) override
+	{
+		uint32_t instruction;
+		if (memory.read(memory.context, address, &instruction, sizeof(instruction), true))
+			return instruction;
+		return std::nullopt;
+	}
+
+	uint8_t MemoryRead8(uint64_t addr) override { return read<uint8_t>(addr); }
+	uint16_t MemoryRead16(uint64_t addr) override { return read<uint16_t>(addr); }
+	uint32_t MemoryRead32(uint64_t addr) override { return read<uint32_t>(addr); }
+	uint64_t MemoryRead64(uint64_t addr) override { return read<uint64_t>(addr); }
+	A64::Vector MemoryRead128(uint64_t addr) override { return read<A64::Vector>(addr); }
+
+	void MemoryWrite8(uint64_t addr, uint8_t value) override { write(addr, value); }
+	void MemoryWrite16(uint64_t addr, uint16_t value) override { write(addr, value); }
+	void MemoryWrite32(uint64_t addr, uint32_t value) override { write(addr, value); }
+	void MemoryWrite64(uint64_t addr, uint64_t value) override { write(addr, value); }
+	void MemoryWrite128(uint64_t addr, A64::Vector value) override { write(addr, value); }
+
+	bool MemoryWriteExclusive8(uint64_t addr, uint8_t value, uint8_t expected) override
+	{
+		return exchange(addr, value, expected);
+	}
+	bool MemoryWriteExclusive16(uint64_t addr, uint16_t value, uint16_t expected) override
+	{
+		return exchange(addr, value, expected);
+	}
+	bool MemoryWriteExclusive32(uint64_t addr, uint32_t value, uint32_t expected) override
+	{
+		return exchange(addr, value, expected);
+	}
+	bool MemoryWriteExclusive64(uint64_t addr, uint64_t value, uint64_t expected) override
+	{
+		return exchange(addr, value, expected);
+	}
+	bool MemoryWriteExclusive128(uint64_t addr, A64::Vector value, A64::Vector expected) override
+	{
+		return exchange(addr, value, expected);
+	}
+
+	A64::AtomicCompareExchangeResult MemoryAtomicCompareExchange(
+		uint64_t address, size_t size, void* expected, const void* desired) override
+	{
+		using Result = A64::AtomicCompareExchangeResult;
+		if (event)
+			return Result::Abort;
+		switch (memory.compare_exchange(memory.context, address, expected, desired, size)) {
+		case DARLING_EMU_ARM64_EXCHANGED:
+			return Result::Exchanged;
+		case DARLING_EMU_ARM64_MISMATCH:
+			return Result::Mismatch;
+		case DARLING_EMU_ARM64_EXCHANGE_FAULT:
+			stop(DARLING_EMU_ARM64_WRITE_FAULT, address, 0, Dynarmic::HaltReason::MemoryAbort);
+			return Result::Abort;
+		}
+		std::abort();
+	}
+
+	void CallSVC(uint32_t immediate) override
+	{
+		stop(DARLING_EMU_ARM64_SVC, jit->GetPC() - 4, immediate);
+	}
+
+	void ExceptionRaised(uint64_t pc, A64::Exception exception) override
+	{
+		switch (exception) {
+		case A64::Exception::NoExecuteFault:
+			stop(DARLING_EMU_ARM64_FETCH_FAULT, pc);
+			break;
+		case A64::Exception::Breakpoint:
+			stop(DARLING_EMU_ARM64_BREAKPOINT, pc);
+			break;
+		default:
+			stop(DARLING_EMU_ARM64_ILLEGAL, pc);
+			break;
+		}
+	}
+
+	void InterpreterFallback(uint64_t pc, size_t) override
+	{
+		stop(DARLING_EMU_ARM64_ILLEGAL, pc);
+	}
+
+	void InstructionCacheOperationRaised(A64::InstructionCacheOperation op, uint64_t address) override
+	{
+		if (op == A64::InstructionCacheOperation::InvalidateByVAToPoU)
+			jit->InvalidateCacheRange(address & ~(instruction_cache_line - 1), instruction_cache_line);
+		else
+			jit->ClearCache();
+	}
+
+	void AddTicks(uint64_t) override {}
+	uint64_t GetTicksRemaining() override { return 0; }
+
+	uint64_t GetCNTPCT() override
+	{
+		timespec ts{};
+		clock_gettime(CLOCK_MONOTONIC, &ts);
+		return static_cast<uint64_t>(ts.tv_sec) * counter_frequency + ts.tv_nsec;
+	}
+
+private:
+	darling_emu_arm64_memory memory;
+
+	void stop(darling_emu_arm64_stop reason, uint64_t address, uint32_t immediate = 0,
+		Dynarmic::HaltReason halt = Dynarmic::HaltReason::UserDefined1)
+	{
+		if (!event)
+			event = darling_emu_arm64_exit{reason, immediate, address};
+		jit->HaltExecution(halt);
+	}
+
+	template<typename T>
+	T read(uint64_t address)
+	{
+		T data{};
+		if (!event && !memory.read(memory.context, address, &data, sizeof(T), false))
+			stop(DARLING_EMU_ARM64_READ_FAULT, address, 0, Dynarmic::HaltReason::MemoryAbort);
+		return data;
+	}
+
+	template<typename T>
+	void write(uint64_t address, const T& data)
+	{
+		if (!event && !memory.write(memory.context, address, &data, sizeof(T)))
+			stop(DARLING_EMU_ARM64_WRITE_FAULT, address, 0, Dynarmic::HaltReason::MemoryAbort);
+	}
+
+	template<typename T>
+	bool exchange(uint64_t address, const T& data, T expected)
+	{
+		return MemoryAtomicCompareExchange(address, sizeof(T), &expected, &data) ==
+			A64::AtomicCompareExchangeResult::Exchanged;
+	}
+};
+
+A64::UserConfig config_for(Callbacks& callbacks, Dynarmic::ExclusiveMonitor& monitor, size_t cpu_id)
+{
+	A64::UserConfig config{};
+	config.callbacks = &callbacks;
+	config.global_monitor = &monitor;
+	config.processor_id = cpu_id;
+	config.tpidr_el0 = &callbacks.tpidr;
+	config.tpidrro_el0 = &callbacks.tpidrro;
+	config.cntfrq_el0 = counter_frequency;
+	config.check_halt_on_memory_access = true;
+	config.enable_cycle_counting = false;
+	// These dispatch paths can form a loop without consulting HaltExecution.
+	// Keep direct block linking, which checks the halt word on backward links.
+	config.optimizations &= ~(Dynarmic::OptimizationFlag::FastDispatch |
+		Dynarmic::OptimizationFlag::ReturnStackBuffer);
+	return config;
+}
+
+} // namespace
+
+struct darling_emu_arm64_process {
+	Dynarmic::ExclusiveMonitor monitor;
+	std::vector<darling_emu_arm64*> cpus;
+	std::mutex mutex;
+	pthread_mutex_t run_mutex = PTHREAD_MUTEX_INITIALIZER;
+	pthread_cond_t run_changed = PTHREAD_COND_INITIALIZER;
+	size_t running = 0;
+	bool paused = false;
+
+	explicit darling_emu_arm64_process(size_t limit) : monitor(limit), cpus(limit) {}
+
+	~darling_emu_arm64_process()
+	{
+		pthread_cond_destroy(&run_changed);
+		pthread_mutex_destroy(&run_mutex);
+	}
+};
+
+struct darling_emu_arm64 {
+	darling_emu_arm64_process& process;
+	const size_t id;
+	Callbacks callbacks;
+	A64::Jit jit;
+
+	bool running = false;
+
+	darling_emu_arm64(darling_emu_arm64_process& process, size_t id,
+		const darling_emu_arm64_memory& memory)
+		: process(process), id(id), callbacks(memory), jit(config_for(callbacks, process.monitor, id))
+	{
+		callbacks.jit = &jit;
+	}
+};
+
+uint32_t darling_emu_arm64_abi_version(void)
+{
+	return DARLING_EMU_ARM64_ABI_VERSION;
+}
+
+darling_emu_arm64_process* darling_emu_arm64_create_process(size_t cpu_limit)
+{
+	if (!cpu_limit || cpu_limit > std::vector<darling_emu_arm64*>{}.max_size())
+		return nullptr;
+	try {
+		return new darling_emu_arm64_process(cpu_limit);
+	} catch (const std::exception&) {
+		return nullptr;
+	}
+}
+
+void darling_emu_arm64_destroy_process(darling_emu_arm64_process* process)
+{
+	delete process;
+}
+
+darling_emu_arm64* darling_emu_arm64_create(darling_emu_arm64_process* process,
+	const darling_emu_arm64_memory* memory)
+{
+	if (!process || !memory || !memory->read || !memory->write || !memory->compare_exchange)
+		return nullptr;
+	std::lock_guard lock(process->mutex);
+	auto slot = std::find(process->cpus.begin(), process->cpus.end(), nullptr);
+	if (slot == process->cpus.end())
+		return nullptr;
+	try {
+		*slot = new darling_emu_arm64(*process, slot - process->cpus.begin(), *memory);
+		return *slot;
+	} catch (const std::bad_alloc&) {
+		return nullptr;
+	}
+}
+
+void darling_emu_arm64_destroy(darling_emu_arm64* cpu)
+{
+	if (!cpu)
+		return;
+	auto& process = cpu->process;
+	std::lock_guard lock(process.mutex);
+	process.monitor.ClearProcessor(cpu->id);
+	process.cpus[cpu->id] = nullptr;
+	delete cpu;
+}
+
+void darling_emu_arm64_publish_tsd(darling_emu_arm64* cpu, uint64_t base)
+{
+	cpu->callbacks.tpidrro = base;
+}
+
+void darling_emu_arm64_interrupt(darling_emu_arm64* cpu)
+{
+	// On the pinned x86-64 backend HaltExecution only uses an atomic OR
+	// on the CPU's halt word. The caller keeps the CPU alive.
+	cpu->jit.HaltExecution(interrupt_halt);
+}
+
+void darling_emu_arm64_fork_prepare(darling_emu_arm64_process* process)
+{
+	std::unique_lock lock(process->mutex);
+	pthread_mutex_lock(&process->run_mutex);
+	process->paused = true;
+	for (auto* cpu : process->cpus) {
+		if (cpu && cpu->running)
+			darling_emu_arm64_interrupt(cpu);
+	}
+	// A running CPU can enter VM callbacks. The VM's invalidation callback
+	// can take the CPU-list lock, so release it before waiting for the CPUs.
+	lock.unlock();
+	while (process->running)
+		pthread_cond_wait(&process->run_changed, &process->run_mutex);
+	pthread_mutex_unlock(&process->run_mutex);
+}
+
+void darling_emu_arm64_fork_lock(darling_emu_arm64_process* process)
+{
+	process->mutex.lock();
+	pthread_mutex_lock(&process->run_mutex);
+}
+
+void darling_emu_arm64_fork_finish(darling_emu_arm64* survivor, bool child)
+{
+	auto& process = survivor->process;
+	process.paused = false;
+	if (child) {
+		// All JITs have left execution. Only the calling guest thread and
+		// its CPU survive; discard the others and release their CPU IDs.
+		for (auto*& cpu : process.cpus) {
+			if (cpu != survivor) {
+				delete cpu;
+				cpu = nullptr;
+			}
+		}
+		process.monitor.Clear();
+		survivor->jit.ClearExclusiveState();
+		survivor->jit.ClearHalt(interrupt_halt);
+		// Host threads waiting on these locks/condition no longer exist.
+		new (&process.mutex) std::mutex;
+		process.run_mutex = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
+		process.run_changed = (pthread_cond_t)PTHREAD_COND_INITIALIZER;
+		return;
+	}
+	pthread_cond_broadcast(&process.run_changed);
+	pthread_mutex_unlock(&process.run_mutex);
+	process.mutex.unlock();
+}
+
+darling_emu_arm64_exit darling_emu_arm64_run(darling_emu_arm64* cpu, darling_emu_arm64_state* state)
+{
+	auto& process = cpu->process;
+	pthread_mutex_lock(&process.run_mutex);
+	while (process.paused)
+		pthread_cond_wait(&process.run_changed, &process.run_mutex);
+	cpu->running = true;
+	++process.running;
+	pthread_mutex_unlock(&process.run_mutex);
+
+	auto& jit = cpu->jit;
+	auto& callbacks = cpu->callbacks;
+	callbacks.event.reset();
+	callbacks.tpidr = state->tpidr;
+	callbacks.tpidrro = state->tpidrro;
+	jit.SetPC(state->pc);
+	jit.SetSP(state->sp);
+	jit.SetPstate(state->pstate);
+	jit.SetFpcr(state->fpcr);
+	jit.SetFpsr(state->fpsr);
+	for (size_t i = 0; i < 31; ++i)
+		jit.SetRegister(i, state->x[i]);
+	for (size_t i = 0; i < 32; ++i)
+		jit.SetVector(i, {state->v[i][0], state->v[i][1]});
+
+	Dynarmic::HaltReason halt;
+	do {
+		halt = jit.Run();
+	} while (!callbacks.event && !Dynarmic::Has(halt, interrupt_halt));
+
+	jit.ClearExclusiveState();
+	state->pc = jit.GetPC();
+	state->sp = jit.GetSP();
+	state->pstate = jit.GetPstate();
+	state->fpcr = jit.GetFpcr();
+	state->fpsr = jit.GetFpsr();
+	state->tpidr = callbacks.tpidr;
+	state->tpidrro = callbacks.tpidrro;
+	const auto registers = jit.GetRegisters();
+	std::copy(registers.begin(), registers.end(), state->x);
+	for (size_t i = 0; i < 32; ++i) {
+		const auto value = jit.GetVector(i);
+		std::copy(value.begin(), value.end(), state->v[i]);
+	}
+	pthread_mutex_lock(&process.run_mutex);
+	cpu->running = false;
+	if (--process.running == 0 && process.paused)
+		pthread_cond_broadcast(&process.run_changed);
+	pthread_mutex_unlock(&process.run_mutex);
+	return callbacks.event.value_or(darling_emu_arm64_exit{DARLING_EMU_ARM64_INTERRUPTED, 0, state->pc});
+}
+
+void darling_emu_arm64_invalidate(darling_emu_arm64_process* process, uint64_t address, size_t size)
+{
+	if (!size)
+		return;
+	std::lock_guard lock(process->mutex);
+	for (auto* cpu : process->cpus) {
+		if (cpu)
+			cpu->jit.InvalidateCacheRange(address, size);
+	}
+}

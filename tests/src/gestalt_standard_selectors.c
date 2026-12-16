@@ -47,6 +47,8 @@ int main(void)
 	answers(gestaltDisplayMgrVers, 0x40000);
 	answers(gestaltAppleEventsAttr, 0x17);
 	answers(gestaltFSAttr, 0x3d332);
+	answers('drag', 0x3f);	// the Drag Manager: all six attribute bits
+	answers('fold', 0x11);	// the Folder Manager
 	answers(gestaltIconUtilitiesAttr, 0x1f);
 #ifndef __LP64__
 	// macOS 10.14 answers the keyboard type to 32-bit processes only
@@ -62,6 +64,10 @@ int main(void)
 	answers(gestaltWindowMgrAttr, 0x1ff);
 	answers('cmtc', 0x450);
 	answers('mmap', 1);
+	// QuickTime 7.7.3 as a NumVersion (macOS 10.14.4, i386 and x86_64)
+	answers('qtim', 0x07738000);
+	// The Thread Manager: present, specific match, ThreadsLib (macOS 10.14.4 and 26.x)
+	answers('thds', 7);
 
 	// Open Transport, ADB, the machine type and an unused selector are not there on 10.14
 	undefined('otcf');

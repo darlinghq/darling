@@ -18,6 +18,7 @@
 */
 
 #include <CarbonCore/Aliases.h>
+#include <CarbonCore/MacRecordHeap.h>
 
 // --- Alias records ---
 //
@@ -139,7 +140,8 @@ OSErr makeAlias(const FSRef* target, bool withInfo, AliasHandle* inAlias)
 	size_t size = kAliasHeaderSize + sizeof body + name.size() + volumeNameText.size() + pathText.size();
 	if (size > 0xFFFF)
 		return paramErr;
-	Handle handle = NewHandle((long) size);
+	// the handle is the program's to keep, store and dispose of: it is made in the heap of the records (MacRecordHeap.h)
+	Handle handle = _RecordNewMMHandle(size);
 	if (handle == NULL)
 		return memFullErr;
 	uint8_t* bytes = (uint8_t*) *handle;
@@ -256,12 +258,11 @@ OSErr FSUpdateAlias(const FSRef* fromFile, const FSRef* target, AliasHandle alia
 	bool changed = oldSize != newSize || memcmp(*alias, *fresh, (size_t) newSize) != 0;
 	if (changed)
 	{
-		SetHandleSize((Handle) alias, newSize);
-		err = GetHandleSize((Handle) alias) == newSize ? (OSErr) noErr : (OSErr) memFullErr;
+		err = _RecordSetMMHandleSize((Handle) alias, (size_t) newSize) == 0 ? (OSErr) noErr : (OSErr) memFullErr;
 		if (err == noErr)
 			memcpy(*alias, *fresh, (size_t) newSize);
 	}
-	DisposeHandle((Handle) fresh);
+	_RecordDisposeMMHandle((Handle) fresh);
 	if (err == noErr && wasChanged)
 		*wasChanged = changed;
 	return err;
@@ -553,6 +554,14 @@ OSErr NewAliasMinimalFromFullPath(short fullPathLength, const void* fullPath, Co
     if (status != noErr)
         return fnfErr;
     return FSNewAliasMinimal(&ref, alias);
+}
+
+// What ResolveAlias finds, for an alias that a Finder alias file holds. The alias record is not updated (Inside Macintosh: Files,
+// "Alias Manager"): wasChanged only says whether it could be.
+OSErr FollowFinderAlias(const FSSpec* fromFile, AliasHandle alias, Boolean logon, FSSpec* target, Boolean* wasChanged)
+{
+	(void) logon;
+	return ResolveAlias(fromFile, alias, target, wasChanged);
 }
 
 OSErr ResolveAlias(const FSSpec* fromFile, AliasHandle alias, FSSpec* target, Boolean* wasChanged)

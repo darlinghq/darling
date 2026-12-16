@@ -28,7 +28,7 @@ Description: Darling core components
 
 Package: darling-core-native
 Architecture: amd64 arm64
-Depends: ${shlibs:Depends}, ${misc:Depends}
+Depends: ${shlibs:Depends}, ${misc:Depends}, python3
 Recommends: ${darling:Recommends}
 Breaks: darling-core (<< ${source:Version})
 Replaces: darling-core (<< ${source:Version})
@@ -64,6 +64,7 @@ Conflicts: darling-gui, darling-gui-stubs
 Package: darling-cli-gui-common
 Architecture: all
 Depends: ${shlibs:Depends}, ${misc:Depends}, ${macho:Depends}, darling-system
+Recommends: ${machoOptional:Depends}
 Description: Darling CLI and GUI common components
  Components of Darling that are shared between the CLI and GUI components
 
@@ -88,6 +89,7 @@ Description: Extra Darling CLI components
 Package: darling-gui
 Architecture: all
 Depends: ${shlibs:Depends}, ${misc:Depends}, ${macho:Depends}, darling-system, darling-cli-devenv-gui-common, darling-iokitd, darling-cli-gui-common, darling-iosurface
+Recommends: ${machoOptional:Depends}
 Description: Darling GUI components
  GUI components of Darling
 

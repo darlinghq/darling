@@ -26,8 +26,8 @@ that is part of this repository itself and not under the GNU GPL 3.0 is listed h
 - Licence: GNU LGPL version 3, or Creative Commons Attribution-Share Alike 3.0 United States
   (`src/Finder/COPYING.Adwaita`, `src/DiskImageMounter/COPYING.Adwaita`).
 - Use: the build makes each application's `.icns` from its iconset, installed in the application
-  bundle in the prefix; DiskImageMounter's images are also installed on the host in the hicolor icon
-  theme as `org.darlinghq.Darling.DiskImageMounter.png`.
+  bundle in the prefix. The same images are installed on the host in the hicolor icon theme as
+  `org.darlinghq.Darling.Finder.png` and `org.darlinghq.Darling.DiskImageMounter.png`.
 
 ## Adwaita icon theme, `src/external/cocotron/AppKit/SystemSymbols` and `SystemImages`
 
@@ -185,6 +185,15 @@ is Darling's own sources built for ppc.
 - Source: <https://github.com/apple-oss-distributions/libpthread>, commit
   `42d026df5b07825070f60134b980a1ec2552dfee`, `private/pthread/workgroup_private.h`.
 - Copyright (c) 2021 Apple Inc. Apple Public Source License 2.0. The original source notice is retained.
+## Swift System, `src/external/swift-system` (submodule)
+
+- Source: <https://github.com/apple/swift-system>, tag `1.4.0`, commit
+  `c8a44d836fe7913603e246acab7c528c2e780168`.
+- Copyright (c) Apple Inc. and the Swift System project authors. Apache License 2.0 with Runtime Library
+  Exception (`LICENSE.txt`).
+- Built as `/usr/lib/swift/libswiftSystem.dylib`. The build adapts the Mach import in a copy of
+  `MachPort.swift`. The source checkout retains its original notices and the build installs
+  `LICENSE.txt` under `share/licenses/darling-swift-system`.
 
 ## SwiftUI sources, `src/external/OpenSwiftUI` and its companions (submodules)
 
@@ -200,3 +209,31 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
 - `swift-runtime-headers`: a subset of the headers of <https://github.com/swiftlang/swift>, tag
   `swift-6.3.3-RELEASE`, unmodified; Apache License 2.0 with the Runtime Library Exception
   (`LICENSE.txt`).
+
+## Dynarmic (optional ARM64 emulator backend)
+
+- Source: <https://github.com/x86sim/dynarmic>, commit
+  `e3ab5d90af011e68dbe6bcca78b95a80d6e8b35c`, pinned in `src/external/dynarmic`
+  through the unmodified <https://github.com/darlinghq/dynarmic> fork.
+- Dynarmic license: 0BSD. Copyright (C) 2017 merryhime <git@mary.rs>. Individual
+  copyright notices and license terms are in Dynarmic's source tree.
+- The x86-64 build uses Boost headers (Boost Software License 1.0), fmt (MIT),
+  mcl (MIT), robin-map (MIT), Xbyak (BSD-3-Clause), Zydis (MIT), and Zycore
+  (MIT). Darling uses the system fmt package. The Dynarmic repository pins
+  the bundled versions of the other dependencies, and each
+  dependency carries its own license and copyright notices.
+
+## unar, lsar and XADMaster, `src/external/unar` (submodule)
+
+- Source: <https://github.com/MacPaw/unar> (XADMaster and UniversalDetector, `darlinghq/darling-unar` is a
+  fork with a CMake build for Darling). Copyright MacPaw Inc. and Dag Agren.
+- Licence: GNU LGPL version 2.1 or later, compatible with the GPL 3. The parts it bundles that carry licences
+  of their own, all of them built: libxad (LGPL 2.1 or later); Brian Gladman's AES code (BSD-style); Alexander
+  Peslyak's MD5 (public domain); Aaron D. Gifford's SHA-2 and HMAC (BSD 3-clause); Igor Pavlov's LZMA decoder
+  (public domain); WavPack (BSD, Conifer Software and David Bryant); the PMArc -pm1- handle (ISC, Simon Howard);
+  the Mozilla character set detector inside UniversalDetector (MPL 1.1, GPL 2 or later, or LGPL 2.1 or later).
+- Not built, for lack of a licence statement: `XADMaster/Crypto/des.c` (replaced by a small adapter on
+  CommonCrypto's DES) and `XADMaster/StuffItXEnglishDictionary.c` (the dictionary of the StuffIt X "English"
+  method, which therefore fails with an error). `src/external/unar/DARLING-NOTES.md` lists all of this.
+- Use: `/usr/bin/unar` and `/usr/bin/lsar` in the prefix, and `XADMaster.framework` as a private framework.
+

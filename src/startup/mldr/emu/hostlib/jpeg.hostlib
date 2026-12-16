@@ -1,6 +1,7 @@
 # libjpeg, through libjpeg.dylib (src/native)
 library jpeg
 soname libjpeg.so.8
+abi 62 libjpeg.so.62
 include <stdio.h>
 include <jpeglib.h>
 

@@ -34,12 +34,26 @@ GUESS rows (RT leaves these open; CG15 is CFM68K.md's):
 """
 import os
 
+import layout
+
 ALIGN = 4
 EXTENDED = {"x80_t": 10, "extended96": 12}  # Multiversal's 10-byte and 12-byte extended records
 
 
 class Open(Exception):
     """A type RT leaves open; the import is listed in GUESS.tsv and not emitted."""
+
+
+def is_callback(ty, t):
+    """Whether type spelling t names a callback procedure pointer (*UPP, *ProcPtr, *TPP or funptr)."""
+    cur, seen = layout.CLEAN.sub("", t).strip(), set()
+    while cur and cur not in seen:
+        seen.add(cur)
+        if cur in ty.ptrs or cur in ("ProcPtr", "UniversalProcPtr") or cur.endswith(("UPP", "ProcPtr", "TPP")):
+            return True
+        nxt = ty.typedef.get(cur)
+        cur = layout.CLEAN.sub("", nxt).strip() if nxt else None
+    return False
 
 
 def classify(ty, t):
@@ -84,8 +98,10 @@ def marshal_c(ty, sig):
     if rk == "INT" and rs not in (1, 2, 4):
         raise Open("%s: RT 5-3 lists no %d-byte scalar" % (sig["return"], rs))
     variadic = any(a["type"] == "..." for a in sig.get("args") or [])
+    cbmask = sum((1 << i) for i, a in enumerate(a for a in (sig.get("args") or []) if a["type"] != "...")
+                 if is_callback(ty, a["type"]))
     return dict(conv="C", slots=slots, result="HIDDEN" if hidden else "NONE" if rk is None else "D0", rsize=rs, roff=0,
-                rslot=0, rvoff=0, rptr=0, variadic=variadic, bytes=off, pops=0 if variadic else off)
+                rslot=0, rvoff=0, rptr=0, variadic=variadic, bytes=off, pops=0 if variadic else off, cbmask=cbmask)
 
 
 def marshal_pascal(ty, sig):
@@ -97,8 +113,10 @@ def marshal_pascal(ty, sig):
         n, voff, byptr = ty.slot(a["type"])
         slots.append((a.get("name", ""), a["type"], classify(ty, a["type"])[0], off, n, voff, ty.size(a["type"]), byptr))
         off += n
+    cbmask = sum((1 << i) for i, a in enumerate(sig.get("args") or []) if is_callback(ty, a["type"]))
     return dict(conv="PASCAL", slots=slots[::-1], result="STACK" if rslot else "NONE", rsize=ty.size(ret) if rslot else 0,
-                roff=off if rslot else 0, rslot=rslot, rvoff=rvoff, rptr=rptr, variadic=False, bytes=off + rslot, pops=off)
+                roff=off if rslot else 0, rslot=rslot, rvoff=rvoff, rptr=rptr, variadic=False, bytes=off + rslot, pops=off,
+                cbmask=cbmask)
 
 
 def is_c(f):
@@ -168,12 +186,12 @@ def emit(out, rows):
              "   pops after the return address (C: all, 0 when variadic; Pascal: the parameters, the caller pops the result) */",
              "struct classic_cfm68k_import { const char *name; unsigned short index, first_slot, nslots, arg_bytes, callee_pops;",
              "  unsigned char variadic, convention, result; unsigned short result_size, result_offset, result_slot_size,",
-             "  result_value_offset, result_by_pointer; const char *result_type; const char *file; };", ""]
+             "  result_value_offset, result_by_pointer; const char *result_type; const char *file; unsigned int callback_mask; };", ""]
     slots, imps = [], []
     for i, r in enumerate(rows):
-        imps.append("  {%s, %d, %d, %d, %d, %d, %d, CFM68K_%s, CFM68K_RESULT_%s, %d, %d, %d, %d, %d, %s, %s}," % (
+        imps.append("  {%s, %d, %d, %d, %d, %d, %d, CFM68K_%s, CFM68K_RESULT_%s, %d, %d, %d, %d, %d, %s, %s, 0x%xu}," % (
             q(r["name"]), i, len(slots), len(r["slots"]), r["bytes"], r["pops"], r["variadic"], r["conv"], r["result"],
-            r["rsize"], r["roff"], r["rslot"], r["rvoff"], r["rptr"], q(r["ret"]), q(r["file"])))
+            r["rsize"], r["roff"], r["rslot"], r["rvoff"], r["rptr"], q(r["ret"]), q(r["file"]), r["cbmask"]))
         slots += ["  {%s, %s, CFM68K_%s, %d, %d, %d, %d, %d}," % (q(n), q(t), k, o, s, v, z, p) for n, t, k, o, s, v, z, p in r["slots"]]
     lines += ["static const struct classic_cfm68k_slot classic_cfm68k_slots[] = {"] + slots + ["  {0}", "};",
               "static const struct classic_cfm68k_import classic_cfm68k_imports[] = {"] + imps + ["};"]

@@ -261,6 +261,9 @@ typedef int32_t cpu_subtype_t;
 #endif
 #endif
 
+// Two lowercase hex digits per byte of a 20-byte Darwin CodeDirectory hash.
+#define MLDR_EXECUTABLE_HASH_STRING_SIZE 41
+
 struct load_results {
 	unsigned long mh;
 	unsigned long entry_point;
@@ -271,9 +274,10 @@ struct load_results {
 
 	unsigned long vm_addr_max;
 	bool _32on64;
-	// the image is guest code run by the emulator backend (emu/), not host code: an x86_64, an i386 or a PowerPC
-	// guest
+	// the image is guest code run by the emulator backend (emu/), not host code
 	bool emulated_x86_64;
+	bool emulated_arm64;
+	bool has_dylinker;
 	bool emulated_i386;
 	bool emulated_ppc;
 	int32_t cputype;
@@ -290,6 +294,10 @@ struct load_results {
 
 	// seal the read-only segments of the images mldr maps (code_signing_gate())
 	bool seal_images;
+
+	// Hashes for the registered main executable. Empty if no hash was available.
+	char executable_cdhash[MLDR_EXECUTABLE_HASH_STRING_SIZE];
+	char executable_boothash[MLDR_EXECUTABLE_HASH_STRING_SIZE];
 
 	// the main executable is arm64e (signs and authenticates pointers with the arm64e ABI)
 	bool arm64e;
@@ -314,6 +322,10 @@ struct load_results {
 // backend (emu/). The build names those architectures (DARLING_EMU_GUEST_*); without any, nothing is emulated.
 static inline bool mldr_emulated_cputype64(int32_t cputype)
 {
+#if DARLING_EMU_GUEST_ARM64
+	if (cputype == CPU_TYPE_ARM64)
+		return true;
+#endif
 #if DARLING_EMU_GUEST_X86_64
 	if (cputype == CPU_TYPE_X86_64)
 		return true;

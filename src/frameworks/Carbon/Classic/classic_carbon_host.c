@@ -12,7 +12,7 @@
    Resources.h): Size is long, a handle or pointer is a guest address, OSErr and ResFileRefNum are 16 bits, Boolean is a byte. */
 enum { MEM_ERROR, SET_MEM_ERROR, RES_ERROR, SET_RES_ERROR, CUR_RES_FILE, USE_RES_FILE, CLOSE_RES_FILE, SET_RES_LOAD, NEW_HANDLE,
 	NEW_HANDLE_CLEAR, NEW_PTR, NEW_PTR_CLEAR, DISPOSE_HANDLE, DISPOSE_PTR, SET_HANDLE_SIZE, GET_HANDLE_SIZE, RELEASE_RESOURCE,
-	GET_1_RESOURCE, H_LOCK, H_UNLOCK, LM_GET_RES_LOAD, H_GET_STATE, H_SET_STATE,
+	GET_1_RESOURCE, H_LOCK, H_UNLOCK, LM_GET_RES_LOAD, H_GET_STATE, H_SET_STATE, REALLOCATE_HANDLE, EMPTY_HANDLE,
 	/* from here on the routines of the resource handles of a 24-bit application, all optional */
 	GET_RESOURCE, GET_NAMED_RESOURCE, GET_1_NAMED_RESOURCE, GET_IND_RESOURCE, GET_1_IND_RESOURCE, GET_STRING, GET_CURSOR, GET_PICTURE,
 	GET_ICON, GET_PATTERN, CHANGED_RESOURCE, WRITE_RESOURCE, DETACH_RESOURCE, LOAD_RESOURCE, ADD_RESOURCE, REMOVE_RESOURCE,
@@ -27,7 +27,7 @@ static const char *const names[] = {
 	[DISPOSE_HANDLE] = "DisposeHandle", [DISPOSE_PTR] = "DisposePtr", [SET_HANDLE_SIZE] = "SetHandleSize",
 	[GET_HANDLE_SIZE] = "GetHandleSize", [RELEASE_RESOURCE] = "ReleaseResource", [GET_1_RESOURCE] = "Get1Resource",
 	[H_LOCK] = "HLock", [H_UNLOCK] = "HUnlock", [LM_GET_RES_LOAD] = "LMGetResLoad", [H_GET_STATE] = "HGetState",
-	[H_SET_STATE] = "HSetState",
+	[H_SET_STATE] = "HSetState", [REALLOCATE_HANDLE] = "ReallocateHandle", [EMPTY_HANDLE] = "EmptyHandle",
 	[GET_RESOURCE] = "GetResource", [GET_NAMED_RESOURCE] = "GetNamedResource", [GET_1_NAMED_RESOURCE] = "Get1NamedResource",
 	[GET_IND_RESOURCE] = "GetIndResource", [GET_1_IND_RESOURCE] = "Get1IndResource", [GET_STRING] = "GetString", [GET_CURSOR] = "GetCursor",
 	[GET_PICTURE] = "GetPicture", [GET_ICON] = "GetIcon", [GET_PATTERN] = "GetPattern", [CHANGED_RESOURCE] = "ChangedResource",
@@ -66,6 +66,8 @@ static int32_t c_handle_size(void *ctx, void *h) { return FN(self(ctx), GET_HAND
 static void c_release_resource(void *ctx, void *h) { FN(self(ctx), RELEASE_RESOURCE, void (*)(void *))(h); }
 static int8_t c_h_get_state(void *ctx, void *h) { return FN(self(ctx), H_GET_STATE, int8_t (*)(void *))(h); }
 static void c_h_set_state(void *ctx, void *h, int8_t flags) { FN(self(ctx), H_SET_STATE, void (*)(void *, int8_t))(h, flags); }
+static void c_reallocate_handle(void *ctx, void *h, int32_t size) { FN(self(ctx), REALLOCATE_HANDLE, void (*)(void *, int32_t))(h, size); }
+static void c_empty_handle(void *ctx, void *h) { FN(self(ctx), EMPTY_HANDLE, void (*)(void *))(h); }
 
 static void *c_new_handle(void *ctx, int32_t size, int clear)
 {
@@ -172,7 +174,7 @@ enum classic_status classic_carbon_host_bind(struct classic_carbon_host *c, cons
 	*c = (struct classic_carbon_host){
 		.carbon = { .ctx = c, c_mem_error, c_set_mem_error, c_res_error, c_set_res_error, c_cur_res_file, c_use_res_file,
 			c_res_load, c_set_res_load, c_new_handle, c_new_ptr, c_dispose_handle, c_dispose_ptr, c_set_handle_size,
-			c_handle_size, c_release_resource, c_h_get_state, c_h_set_state },
+			c_handle_size, c_release_resource, c_h_get_state, c_h_set_state, c_reallocate_handle, c_empty_handle },
 		.address_limit = DEFAULT_ADDRESS_LIMIT,
 	};
 	if (!host->find_routine)
@@ -184,6 +186,10 @@ enum classic_status classic_carbon_host_bind(struct classic_carbon_host *c, cons
 	}
 	if (!c->fn[LM_GET_RES_LOAD])
 		c->carbon.res_load = NULL;
+	if (!c->fn[REALLOCATE_HANDLE])
+		c->carbon.reallocate_handle = NULL;
+	if (!c->fn[EMPTY_HANDLE])
+		c->carbon.empty_handle = NULL;
 	c->res = (struct classic_res_ops){ .ctx = c, r_get, r_changed, r_write, r_detach, r_load, r_add, r_remove, r_get_info, r_set_info,
 		r_get_attrs, r_set_attrs, r_home_file, r_size_on_disk };
 	return CLASSIC_OK;
@@ -210,10 +216,43 @@ int classic_carbon_host_get_resource(struct classic_carbon_host *c, uint32_t typ
 	return 1;
 }
 
+/* The CODE resource of the application's own resource file, whichever file is current: the Segment Manager loads a segment from the
+   application's file (Inside Macintosh: Processes, Segment Manager; the file of CurApRefNum), and a program that opened another resource
+   file has made that one current. */
+static void **get_app_code(struct classic_carbon_host *c, int16_t id)
+{
+	int16_t current = c->app_ref != 0 && c->fn[CUR_RES_FILE] && c->fn[USE_RES_FILE] ? FN(c, CUR_RES_FILE, int16_t (*)(void))() : 0;
+	void **h;
+
+	if (current != 0 && current != c->app_ref)
+		FN(c, USE_RES_FILE, void (*)(int16_t))(c->app_ref);
+	else
+		current = 0;
+	h = FN(c, GET_1_RESOURCE, void **(*)(uint32_t, int16_t))(CLASSIC_RES_CODE, id);
+	if (current != 0)
+		FN(c, USE_RES_FILE, void (*)(int16_t))(current);
+	return h;
+}
+
+int classic_carbon_host_get_code(struct classic_carbon_host *c, int16_t id, const uint8_t **data, uint32_t *length)
+{
+	void **h = get_app_code(c, id);
+	int32_t size;
+
+	if (!h || !*h)
+		return 0;
+	size = c_handle_size(c, h);
+	if (size < 0)
+		return 0;
+	*data = (const uint8_t *)*h;
+	*length = (uint32_t)size;
+	return 1;
+}
+
 int classic_carbon_host_load_code(struct classic_carbon_host *c, int16_t id, uint64_t limit, uint8_t **host, uint32_t *address,
 	uint32_t *length)
 {
-	void **h = FN(c, GET_1_RESOURCE, void **(*)(uint32_t, int16_t))(CLASSIC_RES_CODE, id);
+	void **h = get_app_code(c, id);
 	uintptr_t at;
 	int32_t size;
 
@@ -236,7 +275,7 @@ int classic_carbon_host_load_code(struct classic_carbon_host *c, int16_t id, uin
 
 void classic_carbon_host_release_code(struct classic_carbon_host *c, int16_t id)
 {
-	void **h = FN(c, GET_1_RESOURCE, void **(*)(uint32_t, int16_t))(CLASSIC_RES_CODE, id);
+	void **h = get_app_code(c, id);
 
 	if (h)
 		FN(c, H_UNLOCK, void (*)(void *))(h);

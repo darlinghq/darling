@@ -469,3 +469,93 @@ OSStatus UCKeyTranslate(const UCKeyboardLayout *keyLayoutPtr, UInt16 virtualKeyC
 	*actualStringLength = out.length;
 	return out.overflow ? kUCOutputBufferTooSmall : noErr;
 }
+
+// UCKeyboardLayoutStringMax is exported by CarbonCore (and through CoreServices) on macOS, but no
+// header declares it. It reports how long a string a translation with the layout can produce.
+extern "C" OSStatus UCKeyboardLayoutStringMax(const UCKeyboardLayout* keyLayoutPtr, UniCharCount* maxStringLength);
+
+// QUIRK: UCKeyboardLayoutStringMax(layout, &count) is undocumented SPI; this is its observed contract.
+// - It returns paramErr, and leaves *count alone, for a NULL layout or out pointer, a header format
+//   other than kUCKeyLayoutHeaderFormat or a zero keyboardTypeCount. A sequence data table whose
+//   format is not kUCKeySequenceDataIndexFormat also gives paramErr, with *count set to the value
+//   reached over the entries before it. Other tables are not checked.
+// - The count is a UniCharCount (written as 64 bits on x86_64).
+// - It is the largest of:
+//   - 2;
+//   - maxOutputStringLength + 1 in 32-bit arithmetic (0xFFFFFFFF wraps to 0), when the feature
+//     info exists with its format;
+//   - for each keyboard-type entry with sequence data: the longest sequence (byte offset difference
+//     / 2, odd bytes dropped), doubled when that entry also has both a state records index and a
+//     state terminators table (a table offset counts even when its count is zero).
+//   The key-to-character tables, and whether a sequence is used at all, play no part.
+//   Sequence tables with decreasing offsets (a negative length) give a huge value on macOS; they are
+//   ignored here.
+// Evidence: black-box observation on macOS 26.7.3 (tier 2), calling the exported function with
+// hand-built layouts that change one table at a time, and with the 'uchr' data of all 251 keyboard
+// layouts installed there (the rule above predicts every one). Some of them:
+//   layout          declared  longest sequence  records+terminators  result
+//   Czech           1         -                 yes                  2
+//   Colemak         2         -                 yes                  3
+//   Hebrew          2         2                 no                   3
+//   ABC, U.S.       2         2                 yes                  4
+//   Gurmukhi QWERTY 3         3                 no                   4
+//   Dhivehi         4         4                 no                   5
+//   Chickasaw       2         3                 yes                  6
+//   Inuktitut -     1         3                 yes                  6
+//     Nattilik
+//   Bangla InScript 4         4                 yes                  8
+//   Unicode Hex In  (none)    -                 no                   2
+// Test: tests/src/uckeyboardlayoutstringmax.c
+OSStatus UCKeyboardLayoutStringMax(const UCKeyboardLayout* keyLayoutPtr, UniCharCount* maxStringLength)
+{
+	if (!keyLayoutPtr || !maxStringLength)
+		return paramErr;
+	if (keyLayoutPtr->keyLayoutHeaderFormat != kUCKeyLayoutHeaderFormat || keyLayoutPtr->keyboardTypeCount == 0)
+		return paramErr;
+
+	const uint8_t* base = reinterpret_cast<const uint8_t*>(keyLayoutPtr);
+	UniCharCount result = 2;
+
+	if (keyLayoutPtr->keyLayoutFeatureInfoOffset != 0)
+	{
+		const uint8_t* info = base + keyLayoutPtr->keyLayoutFeatureInfoOffset;
+		if (layoutU16(info) == kUCKeyLayoutFeatureInfoFormat)
+		{
+			const UInt32 declaredPlusOne = layoutU32(info + 4) + 1;
+			if (declaredPlusOne > result)
+				result = declaredPlusOne;
+		}
+	}
+
+	for (UInt32 i = 0; i < keyLayoutPtr->keyboardTypeCount; i++)
+	{
+		const UCKeyboardTypeHeader* type = &keyLayoutPtr->keyboardTypeList[i];
+		if (type->keySequenceDataIndexOffset == 0)
+			continue;
+
+		const uint8_t* sequences = base + type->keySequenceDataIndexOffset;
+		if (layoutU16(sequences) != kUCKeySequenceDataIndexFormat)
+		{
+			*maxStringLength = result;
+			return paramErr;
+		}
+
+		const uint16_t count = layoutU16(sequences + 2);
+		UniCharCount longest = 0;
+		for (unsigned s = 0; s < count; s++)
+		{
+			const uint16_t from = layoutU16(sequences + 4 + 2 * s);
+			const uint16_t to = layoutU16(sequences + 4 + 2 * (s + 1));
+			if (to > from && (UniCharCount) (to - from) / 2 > longest)
+				longest = (to - from) / 2;
+		}
+
+		if (type->keyStateRecordsIndexOffset != 0 && type->keyStateTerminatorsOffset != 0)
+			longest *= 2;
+		if (longest > result)
+			result = longest;
+	}
+
+	*maxStringLength = result;
+	return noErr;
+}

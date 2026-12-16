@@ -15,8 +15,9 @@ for n in 0 1; do
 	"$TC/m68k-elf-ld" -Ttext=0 --entry=0 -o "$OUT/code$n.elf" "$OUT/code$n.o"
 	"$TC/m68k-elf-objcopy" -O binary -j .text "$OUT/code$n.elf" "$OUT/code$n.bin"
 done
-# SIZE without the 32-bit-compatible flag (a 24-bit application), a 512 KB preferred and a 384 KB minimum partition
+# SIZE with acceptSuspendResumeEvents (each window a window of the window system, not the classic screen) and without the
+# 32-bit-compatible flag (a 24-bit application), a 512 KB preferred and a 384 KB minimum partition
 python3 -B -I "$HERE/../common/mkrsrc.py" "$OUT/stack1.rsrc" CODE:0="$OUT/code0.bin" CODE:1:0x20="$OUT/code1.bin" \
-	"SIZE:-1=hex:00000008000000060000"
+	"SIZE:-1=hex:40000008000000060000"
 : > "$OUT/stack1"
 echo "fixture: $OUT/stack1, $OUT/stack1.rsrc"
