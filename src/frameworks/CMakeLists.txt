@@ -104,6 +104,8 @@ if (COMPONENT_gui)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "gui")
 
 	darling_add_unit(fw-OpenGL OpenGL)
+	# QuickDraw 3D RAVE (PowerPC programs of the classic Mac OS), on OpenGL
+	darling_add_unit(fw-RAVE RAVE)
 	darling_add_unit(gui-cluster ImageIO)
 	darling_add_unit(fw-UIKit UIKit)
 	# iOS's OpenGL ES is the host's (EGL and GLES), reached through mldr.

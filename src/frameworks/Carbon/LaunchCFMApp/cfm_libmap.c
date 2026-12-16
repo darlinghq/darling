@@ -25,6 +25,8 @@
 #define PRINT NESTED("Carbon", "Print")
 #define QUICKTIME FRAMEWORKS "QuickTime.framework/Versions/A/QuickTime"
 
+#define RAVE FRAMEWORKS "RAVE.framework/Versions/A/RAVE"
+
 #define GROUP(images) { images, sizeof images / sizeof images[0] }
 
 /* The C library of MPW and CodeWarrior: libSystem */
@@ -47,6 +49,8 @@ static const char *const navigation_images[] = { NAVIGATIONSERVICES };
    from the toolbox so that a name missing from it does not load the print frameworks (and the Foundation they need). */
 static const char *const printing_images[] = { PRINTCORE, PRINT };
 static const char *const quicktime_images[] = { QUICKTIME };
+/* QuickDraw 3D RAVE, the 3D rasterization API of the classic Mac OS (PowerPC only), on OpenGL */
+static const char *const rave_images[] = { RAVE };
 
 static const struct cfm_library_group libc = GROUP(libc_images);
 static const struct cfm_library_group math = GROUP(math_images);
@@ -58,6 +62,7 @@ static const struct cfm_library_group opentransport = GROUP(opentransport_images
 static const struct cfm_library_group navigation = GROUP(navigation_images);
 static const struct cfm_library_group printing = GROUP(printing_images);
 static const struct cfm_library_group quicktime = GROUP(quicktime_images);
+static const struct cfm_library_group rave = GROUP(rave_images);
 
 /* NameRegistryLib, InputSprocketLib and the Internet Config library have no
    row: no framework of the tree that has a PowerPC slice provides them, and a name with no row is a missing library. */
@@ -98,6 +103,10 @@ static const struct { const char *name; const struct cfm_library_group *group; }
 	/* QuickTime, and the QuickTime calls of a Carbon program, which it imports from CarbonLib under a name of their own */
 	{ "QuickTimeLib", &quicktime },
 	{ "Apple;Carbon;Multimedia", &quicktime },
+	/* The library that a program of QuickDraw 3D 1.x imports the QA* functions of RAVE from: "QuickDraw" (0xAA, the
+	   MacRoman trademark sign) " 3D Accelerator" (GUESS L14: the name is a tier-4 reading of an independent
+	   implementation of the API, systemless; no Apple document names the library that is linked) */
+	{ "QuickDraw\xaa 3D Accelerator", &rave },
 };
 
 const struct cfm_library_group *cfm_library_group(const char *name)
