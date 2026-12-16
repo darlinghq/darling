@@ -683,6 +683,47 @@ static void test_failures_and_oob_pef(void)
 		cfm_m68k_set_imports(&eng, NULL);
 	}
 
+	/* A NavigationLib row of the generated table is refused under any library name. The host finds each symbol below, so only
+	   the marshal lookup can refuse the import. */
+	{
+		static const struct fake_sym lib_syms[] = {
+			{ "NavigationServices", "NavLoad", 0x22220011u },
+			{ "HIToolbox", "TickCount", 0x22220013u },
+		};
+		static const struct { const char *lib, *sym; } wrong[] = {
+			{ "InterfaceLib", "NavLoad" },
+			{ "AppearanceLib", "NavLoad" },
+		};
+		struct pef_imp_spec right = { "InterfaceLib", "TickCount", PEF_SYMBOL_TVECT, 0 };
+		uint32_t stub = 0;
+		unsigned wi;
+		int prepared;
+
+		fake_syms = lib_syms; n_fake_syms = sizeof lib_syms / sizeof lib_syms[0];
+		for (wi = 0; wi < sizeof wrong / sizeof wrong[0]; wi++) {
+			struct pef_imp_spec imp = { wrong[wi].lib, wrong[wi].sym, PEF_SYMBOL_TVECT, 0 };
+
+			n = build_pef(file, sizeof file, "m68k", ret, 2, 0x80u, 0x20u, &off0, 1, &imp, 1, NULL, 0, 0);
+			prepared = cfm_prepare(file, n, &host, &frag, &err) == CFM_OK;
+			CHECK("a NavigationLib symbol imported under another library name is refused with CFM_MISS_MARSHAL",
+				!prepared && err.miss.reason == CFM_MISS_MARSHAL
+				&& (cfm_miss_message(&err.miss, msg, sizeof msg),
+					strstr(msg, wrong[wi].sym) != NULL && strstr(msg, wrong[wi].lib) != NULL));
+			if (prepared)
+				cfm_fragment_free(&frag);
+			CHECK("and gets no stub", cfm_m68k_alloc_stub(&eng, wrong[wi].lib, wrong[wi].sym, 0, NULL, &stub)
+				== CFM_M68K_STUB_UNKNOWN);
+		}
+		CHECK("nor under its own name in another case",
+			cfm_m68k_alloc_stub(&eng, "navigationlib", "NavLoad", 0, NULL, &stub) == CFM_M68K_STUB_UNKNOWN);
+		n = build_pef(file, sizeof file, "m68k", ret, 2, 0x80u, 0x20u, &off0, 1, &right, 1, NULL, 0, 0);
+		prepared = cfm_prepare(file, n, &host, &frag, &err) == CFM_OK;
+		CHECK("a row of another library is served", prepared);
+		if (prepared)
+			cfm_fragment_free(&frag);
+		fake_syms = all_syms; n_fake_syms = sizeof all_syms / sizeof all_syms[0];
+	}
+
 	/* All required callback & Mixed Mode refusals on CFM-68K (Finding 2) */
 	static const struct { const char *lib, *sym; } cb_cases[] = {
 		{ "InterfaceLib", "ModalDialog" },
