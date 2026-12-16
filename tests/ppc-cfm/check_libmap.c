@@ -34,6 +34,7 @@ static const char *const ats[] = { ATS };
 static const char *const opentransport[] = { OSSERVICES };
 static const char *const navigation[] = { NAVIGATIONSERVICES };
 static const char *const quicktime[] = { FRAMEWORKS "QuickTime.framework/Versions/A/QuickTime" };
+static const char *const quickdraw3d[] = { FRAMEWORKS "Quesa.framework/Versions/A/Quesa" };
 
 static const struct { const char *name; const char *const *images; size_t count; } expected[] = {
 	{ "StdCLib", libc, N(libc) },
@@ -66,6 +67,8 @@ static const struct { const char *name; const char *const *images; size_t count;
 	{ "NavigationLib", navigation, N(navigation) },
 	{ "QuickTimeLib", quicktime, N(quicktime) },
 	{ "Apple;Carbon;Multimedia", quicktime, N(quicktime) },
+	{ "QuickDraw\252 3D", quickdraw3d, N(quickdraw3d) },
+	{ "Quesa", quickdraw3d, N(quickdraw3d) },
 };
 
 static int same_images(const struct cfm_library_group *g, const char *const *images, size_t count)
@@ -114,7 +117,9 @@ static void test_shape(void)
 static void test_missing(void)
 {
 	static const char *const names[] = { "NameRegistryLib", "InputSprocketLib",
-		"ICAp;InternetConfigLib", "NoSuchLib" };
+		"ICAp;InternetConfigLib", "NoSuchLib",
+		/* the library of QuickDraw 3D with the trademark sign as UTF-8 or as plain text, its Viewer and its RAVE library */
+		"QuickDraw\342\204\242 3D", "QuickDraw(TM) 3D", "QuickDraw\252 3D Viewer", "QuickDraw\252 3D RAVE" };
 	size_t i;
 
 	for (i = 0; i < N(names); i++)
