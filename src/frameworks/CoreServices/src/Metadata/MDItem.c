@@ -11,6 +11,9 @@
 #include <CoreFoundation/CFDate.h>
 #include <CoreFoundation/CFNumber.h>
 #include <CoreFoundation/CFRuntime.h>
+#include <CoreFoundation/CFURL.h>
+#include <dirent.h>
+#include <errno.h>
 
 struct __MDItem {
 	CFRuntimeBase _base;
@@ -335,6 +338,48 @@ static CFDateRef _MDItemCopyCreationDate(MDItemRef item, bool exists) {
 	return _MDItemCreateDate(result.created);
 }
 
+static CFTypeRef _MDItemCopyResourceProperty(MDItemRef item, const struct stat *info, CFStringRef key) {
+	char filename[PATH_MAX];
+	if (!CFStringGetFileSystemRepresentation(item->path, filename, sizeof(filename)))
+		return NULL;
+	CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)filename, strlen(filename),
+		S_ISDIR(info->st_mode));
+	if (!url)
+		return NULL;
+	CFTypeRef result = NULL;
+	if (!CFURLCopyResourcePropertyForKey(url, key, &result, NULL) && result) {
+		CFRelease(result);
+		result = NULL;
+	}
+	CFRelease(url);
+	return result;
+}
+
+// QUIRK: FSSize and FSNodeCount of an unindexed folder are the number of its immediate entries, not the
+// size of the directory object. Evidence: black-box observation of the public MDItem calls on macOS 26.7.3
+// (tier 2). Test: tests/mditem-file-metadata.c (folder size and node count).
+static bool _MDItemCountEntries(MDItemRef item, SInt64 *count) {
+	char filename[PATH_MAX];
+	if (!CFStringGetFileSystemRepresentation(item->path, filename, sizeof(filename)))
+		return false;
+	DIR *directory = opendir(filename);
+	if (!directory)
+		return false;
+	SInt64 entries = 0;
+	struct dirent *entry;
+	errno = 0;
+	while ((entry = readdir(directory)) != NULL) {
+		if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0)
+			++entries;
+	}
+	int error = errno;
+	closedir(directory);
+	if (error)
+		return false;
+	*count = entries;
+	return true;
+}
+
 static CFTypeRef _MDItemCopyAttribute(MDItemRef item, CFStringRef name, const struct stat *info, bool exists) {
 	if (!name || CFGetTypeID(name) != CFStringGetTypeID())
 		return NULL;
@@ -350,10 +395,22 @@ static CFTypeRef _MDItemCopyAttribute(MDItemRef item, CFStringRef name, const st
 	if (CFEqual(name, kMDItemFSContentChangeDate))
 		return _MDItemCreateDate(info->st_mtimespec);
 
+	if (CFEqual(name, kMDItemContentType))
+		return exists ? _MDItemCopyResourceProperty(item, info, kCFURLTypeIdentifierKey) : NULL;
+	if (CFEqual(name, kMDItemFSIsExtensionHidden))
+		return exists ? _MDItemCopyResourceProperty(item, info, kCFURLHasHiddenExtensionKey) : NULL;
+	if (CFEqual(name, kMDItemFSLabel))
+		return exists ? _MDItemCopyResourceProperty(item, info, kCFURLLabelNumberKey) : NULL;
+
 	SInt64 value;
-	if (CFEqual(name, kMDItemFSSize))
-		value = info->st_size;
-	else if (CFEqual(name, kMDItemFSOwnerUserID))
+	if (CFEqual(name, kMDItemFSSize) || CFEqual(name, kMDItemFSNodeCount)) {
+		if (!exists)
+			value = 0;
+		else if (S_ISDIR(info->st_mode) && !_MDItemCountEntries(item, &value))
+			return NULL;
+		else if (!S_ISDIR(info->st_mode))
+			value = info->st_size;
+	} else if (CFEqual(name, kMDItemFSOwnerUserID))
 		value = info->st_uid;
 	else if (CFEqual(name, kMDItemFSOwnerGroupID))
 		value = info->st_gid;
@@ -395,6 +452,33 @@ CFDictionaryRef MDItemCopyAttributes(MDItemRef item, CFArrayRef names) {
 	return values;
 }
 
+// The native two-argument API returns one attribute dictionary per item, preserving input order and leaving
+// unknown attributes out of each row.
+CFArrayRef MDItemCopyAttributesBulk(CFArrayRef items, CFArrayRef names) {
+	if (!items || CFGetTypeID(items) != CFArrayGetTypeID() ||
+			!names || CFGetTypeID(names) != CFArrayGetTypeID())
+		return NULL;
+
+	CFIndex count = CFArrayGetCount(items);
+	CFMutableArrayRef result = CFArrayCreateMutable(NULL, count, &kCFTypeArrayCallBacks);
+	if (!result)
+		return NULL;
+
+	CFTypeID itemType = MDItemGetTypeID();
+	for (CFIndex index = 0; index < count; ++index) {
+		CFTypeRef object = CFArrayGetValueAtIndex(items, index);
+		CFDictionaryRef attributes = object && CFGetTypeID(object) == itemType ?
+			MDItemCopyAttributes((MDItemRef)object, names) : NULL;
+		if (!attributes) {
+			CFRelease(result);
+			return NULL;
+		}
+		CFArrayAppendValue(result, attributes);
+		CFRelease(attributes);
+	}
+	return result;
+}
+
 CFDictionaryRef MDItemCopyAttributeList(MDItemRef item, ...) {
 	if (!item)
 		return NULL;
@@ -420,6 +504,7 @@ CFArrayRef MDItemCopyAttributeNames(MDItemRef item) {
 	const void *names[] = {
 		kMDItemFSSize, kMDItemFSOwnerUserID, kMDItemFSOwnerGroupID, kMDItemFSInvisible,
 		kMDItemFSContentChangeDate, kMDItemFSName, kMDItemDisplayName, kMDItemPath, kMDItemFSCreationDate,
+		kMDItemFSNodeCount, kMDItemContentType, kMDItemFSIsExtensionHidden, kMDItemFSLabel,
 	};
 	struct stat info;
 	bool exists = _MDItemStat(item, &info);
