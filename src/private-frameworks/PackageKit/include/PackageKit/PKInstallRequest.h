@@ -17,6 +17,8 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+FOUNDATION_EXPORT NSString * const PKInstallRequestItemDate;
+
 @interface PKInstallRequest : NSObject
 
 @end

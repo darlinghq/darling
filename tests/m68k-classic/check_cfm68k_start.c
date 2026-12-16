@@ -699,7 +699,7 @@ static void quit_paths(const char *gen, const char *prebuilt)
 
 		/* the library's own routines are replaced to make the order and the absence of a release observable (the term writes where the test can see) */
 		{
-			const uint16_t term_old[6] = { 0x2A51, 0x2B7C, 0x7E57, 0xC0DE, 0x0008, RTS }, init_old[6] = { 0x2A51, 0x2B6F, 0x0004, 0x0008, 0x7000, RTS };
+			const uint16_t term_old[6] = { 0x2A51, 0x2B7C, 0x7E57, 0xC0DE, 0x0008, 0x2B4F }, init_old[6] = { 0x2A51, 0x2B6F, 0x0004, 0x0008, 0x7000, RTS };
 			const uint16_t init_exit[6] = { EXIT_TO_SHELL, 0x2B6F, 0x0004, 0x0008, 0x7000, RTS };
 			const uint32_t last = CELL(&view, CELL_LAST), seen = CELL(&view, CELL_SEEN);
 			/* the first library's term sets LAST to 1, the second's copies LAST to SEEN: SEEN is 1 only if the first one's term ran first */

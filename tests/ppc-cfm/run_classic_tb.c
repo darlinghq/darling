@@ -124,8 +124,14 @@ static uint32_t fake_call(void *ctx, uint32_t code, const uint32_t args[CFM_INVO
 	return pefrun_invoke(ctx, code, args);
 }
 
-static const struct cfm_toolbox_source tb_source = { NULL, fake_carbon_find, fake_scratch_block, fake_zone, NULL, fake_sys_zone,
-	fake_trap_area, fake_timer };
+static const struct cfm_toolbox_source tb_source = {
+	.carbon = fake_carbon_find,
+	.scratch = fake_scratch_block,
+	.application_zone = fake_zone,
+	.system_zone = fake_sys_zone,
+	.trap_area = fake_trap_area,
+	.vbl_timer = fake_timer,
+};
 
 static void fake_reset(void)
 {
@@ -346,6 +352,33 @@ static void scenario_files(void)
 	CHECK("SetVol by the volume's name, volume 0", res(15) == 0);
 }
 
+static void fill_flag_files(uint8_t *data)
+{
+	fill_files(data);
+	put_str(data, 80, "Renamed");
+}
+
+/* Rename, SetFLock and RstFLock run FSpRename, FSpSetFLock and FSpRstFLock, which a host binds at start only if
+   cfm_toolbox_carbon_names has them (the fake has no other name than that list's) */
+static void scenario_file_flags(void)
+{
+	static const struct fs_call c[] = {
+		{ "OpenWD", { IMM((int16_t)BOOT), IMM(100), IMM(0x54455854), PTR(32) } },              /* 0 */
+		{ "SetFLock", { PTR(0), LD16(32) } },                                                  /* 1 */
+		{ "RstFLock", { PTR(0), LD16(32) } },                                                  /* 2 */
+		{ "SetFLock", { PTR(16), LD16(32) } },                                                 /* 3: fnfErr */
+		{ "SetFLock", { PTR(0), LD16(32) } },                                                  /* 4 */
+		{ "Rename", { PTR(0), LD16(32), PTR(80) } },                                           /* 5 */
+	};
+
+	if (!ran_or_report("file flags", RUN(c, fill_flag_files, NULL, -1)))
+		return;
+	CHECK("SetFLock and RstFLock of a file in the working directory are noErr", res(1) == 0 && res(2) == 0);
+	CHECK("a file that is not there is fnfErr", res(3) == OSERR(-43));
+	CHECK("SetFLock after RstFLock locks the file again", res(4) == 0 && files[0].locked == 1);
+	CHECK("Rename gives the file its new name", res(5) == 0 && strcmp(files[0].name, "Renamed") == 0);
+}
+
 /* PBGetWDInfoSync, PBDeleteSync and PBControlSync: parameter blocks the application fills */
 enum { PB_WD = 0, PB_DEL = 128, PB_CTL1 = 192, PB_CTL2 = 224, PB_WD0 = 256, PB_NAME = 400, PB_ROOT = 200 };
 
@@ -533,6 +566,10 @@ static void scenario_vbl(void)
 		{ "VInstall", { IMM(0) } },                                                             /* 2: paramErr */
 		{ "VRemove", { PTR(0) } },                                                              /* 3 */
 		{ "VRemove", { PTR(0) } },                                                              /* 4: qErr */
+		{ "SlotVInstall", { PTR(0), IMM(9) } },                                                 /* 5 */
+		{ "SlotVInstall", { PTR(32), IMM(9) } },                                                /* 6: vTypErr */
+		{ "SlotVRemove", { PTR(0), IMM(9) } },                                                  /* 7 */
+		{ "SlotVRemove", { PTR(0), IMM(9) } },                                                  /* 8: qErr */
 	};
 
 	if (!ran_or_report("vertical retrace", RUN(c, fill_vbl, NULL, -1)))
@@ -540,6 +577,8 @@ static void scenario_vbl(void)
 	CHECK("VInstall of a VBL task is noErr, of another queue element vTypErr, of NIL paramErr", res(0) == 0 && res(1) == OSERR(-2) && res(2) == OSERR(-50));
 	CHECK("VRemove takes it out, a second VRemove is qErr, and the 60 Hz timer ran from the first install to the removal", res(3) == 0 && res(4) == OSERR(-1)
 		&& timer_state == 2 && classic_get32(lowmem + 0x162) == 0 && classic_get32(lowmem + 0x166) == 0);
+	CHECK("SlotVInstall and SlotVRemove work on the same queue whatever the slot: a VBL task in, vTypErr for another element, out, then qErr",
+		res(5) == 0 && res(6) == OSERR(-2) && res(7) == 0 && res(8) == OSERR(-1));
 }
 
 /* ---- Window Manager ---- */
@@ -575,7 +614,7 @@ static void scenario_windows(void)
 
 static const char *const new_names[] = { "PBDeleteSync", "PBGetWDInfoSync", "PBControlSync", "OpenWD", "CloseWD", "GetVol", "SetVol", "GetFInfo",
 	"SetFInfo", "FSOpen", "FSDelete", "LMGetCurDirStore", "LMGetSFSaveDisk", "SFGetFile", "SFPutFile", "NewPtrSysClear", "LockMemory",
-	"UnlockMemory", "GetZone", "SetZone", "SystemZone", "OpenDriver", "CloseDriver", "VInstall", "VRemove", "NGetTrapAddress",
+	"UnlockMemory", "GetZone", "SetZone", "SystemZone", "OpenDriver", "CloseDriver", "VInstall", "VRemove", "SlotVInstall", "SlotVRemove", "PtrZone", "Rename", "SetFLock", "RstFLock", "NGetTrapAddress",
 	"GetToolTrapAddress", "SetToolTrapAddress", "SysEnvirons", "LMGetROM85", "CalcVis", "CalcVisBehind", "PaintOne", "PaintBehind",
 	"GetWMgrPort", "LMGetWindowList", "MIDISignIn", "MIDISignOut", "MIDIAddPort", "MIDIRemovePort" };
 /* The classic routines that Carbon has but that were not bridged for classic applications (the earlier list) */
@@ -636,6 +675,7 @@ int main(int argc, char **argv)
 	alarm(120);
 	scenario_memory();
 	scenario_files();
+	scenario_file_flags();
 	scenario_pb();
 	scenario_misc();
 	scenario_traps();

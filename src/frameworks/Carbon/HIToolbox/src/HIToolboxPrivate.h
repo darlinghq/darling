@@ -110,6 +110,8 @@ void _HISetEventTargetNext(EventTargetRef target, EventTargetRef next);
 #include <HIToolbox/HIObject.h>
 OSStatus _HIWindowCommand(UInt32 command, WindowRef window);
 Boolean _HIWindowCommandEnabled(UInt32 command);
+// Where a DialogRecord's own fields (items, textH, editField, editOpen, aDefItem) are in a dialog's window (32-bit; NULL otherwise)
+void* _HIWindowDialogFields(WindowRef window);
 // The visible windows that can be active, front to back, minimized ones included; the caller frees the array
 ItemCount _HICopyWindowList(WindowRef** outWindows);
 void _HIHideApplicationWindows(Boolean hide);
@@ -146,6 +148,7 @@ enum {
 typedef Boolean (*HIClassicWindowDefResolver)(SInt16 procID, HIClassicWindowDefProc* proc, WindowClass* cls,
 	WindowAttributes* attributes);
 void _HISetClassicWindowDefinitions(HIClassicWindowDefResolver resolver);
+void _HIWindowUseClassicDefinition(WindowRef window, SInt16 procID);
 
 // The 'CDEF' resources of a classic environment (the classic launcher): a control whose definition ID (NewControl's procID) is
 // not registered (RegisterControlDefinition) is looked up there, as the classic Control Manager loaded the 'CDEF' resource of ID

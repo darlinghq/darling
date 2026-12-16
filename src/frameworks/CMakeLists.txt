@@ -21,6 +21,7 @@ if (COMPONENT_cli OR COMPONENT_dev_gui_common)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "cli_gui_common")
 
 	darling_add_unit(fw-CoreServices CoreServices)
+	add_subdirectory(LightweightCodeRequirements)
 
 	# secd (part of Security, which is built for CLI as well) links CoreData.
 	# When Cocotron's CoreData is not being built, use the stub instead.
@@ -103,6 +104,10 @@ if (COMPONENT_gui)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "gui")
 
 	darling_add_unit(fw-OpenGL OpenGL)
+	# Quesa: the QuickDraw 3D API for the PowerPC guest (nothing is built without DARLING_PPC)
+	if (DARLING_PPC)
+		darling_add_unit(fw-Quesa Quesa)
+	endif ()
 	darling_add_unit(gui-cluster ImageIO)
 	darling_add_unit(fw-UIKit UIKit)
 	# iOS's OpenGL ES is the host's (EGL and GLES), reached through mldr.
@@ -176,6 +181,7 @@ if (COMPONENT_gui_stubs)
 	darling_add_unit(fw-VideoDecodeAcceleration VideoDecodeAcceleration)
 	darling_add_unit(fw-Vision Vision)
 	darling_add_unit(fw-VisionKit VisionKit)
+	add_subdirectory(ImmersiveMediaSupport)
 	add_subdirectory(WidgetKit)
 endif()
 

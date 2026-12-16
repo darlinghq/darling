@@ -2571,6 +2571,10 @@ OSErr FSpGetFInfo(const FSSpec* spec, FInfo* fndrInfo)
 		return fnfErr;
 	if (::stat(path.c_str(), &st) != 0)
 		return fsSpecError(errno);
+	// QUIRK: a directory is not a file here: fnfErr, as PBHGetFInfo answers (see fileInfoCall in FileManagerHFS.cpp for the
+	// evidence). Test: tests/src/file_manager_finfo_folder.c (quirk_finfo_of_a_folder_is_fnfErr)
+	if (S_ISDIR(st.st_mode))
+		return fnfErr;
 	memset(raw, 0, sizeof(raw));
 	if (getxattr(path.c_str(), kFinderInfoAttribute, raw, sizeof(raw), 0, 0) < 0 && errno != ENOATTR)
 		return fsSpecError(errno);
@@ -2741,7 +2745,7 @@ OSErr FSClose(FSIORefNum refNum)
 }
 #endif
 
-#ifndef __LP64__
+// In the 64-bit CarbonCore as well, although the header of Apple hides it there
 #include <stdint.h>
 #include <CoreServices/FileManager.h>
 
@@ -2749,9 +2753,9 @@ OSErr FSClose(FSIORefNum refNum)
 extern "C"
 #endif
 OSErr FindFolder(
-    short volume,OSType folderType,
+    FSVolumeRefNum volume,OSType folderType,
     Boolean createFolder,
-    short* foundVolume,long* foundDirectory)
+    FSVolumeRefNum* foundVolume,SInt32* foundDirectory)
 {
     if (!foundVolume || !foundDirectory)
         return paramErr;
@@ -2784,9 +2788,7 @@ OSErr FindFolder(
     *foundVolume=info.volume;
 
     // Preserve the legacy 32-bit catalog identifier.
-    *foundDirectory=(long)(int32_t)info.nodeID;
+    *foundDirectory=(SInt32)info.nodeID;
 
     return noErr;
 }
-
-#endif

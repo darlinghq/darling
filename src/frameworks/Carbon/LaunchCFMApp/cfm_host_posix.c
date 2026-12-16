@@ -14,7 +14,7 @@
 
 struct cfm_posix_term {
 	uint32_t tvect;
-	int m68k;  /* a CFM-68K routine: called with host->m68k_call */
+	int m68k;  /* a CFM-68K routine: called with host->m68k_call0 */
 	struct cfm_posix_term *next;
 };
 
@@ -174,7 +174,7 @@ void cfm_posix_run_term(void)
 		return;
 	term_owner->terms = t->next;
 	if (t->m68k)
-		term_owner->host->m68k_call(term_owner->host->m68k_ctx, t->tvect, 0);
+		term_owner->host->m68k_call0(term_owner->host->m68k_ctx, t->tvect);
 	else
 		term_owner->call(t->tvect, 0);
 	free(t);
@@ -204,7 +204,7 @@ static void posix_at_exit_m68k(void *ctx, uint32_t tvect)
 {
 	struct cfm_posix *p = ctx;
 
-	if (p->host->m68k_call == NULL) {
+	if (p->host->m68k_call0 == NULL) {
 		fprintf(stderr, "LaunchCFMApp: a CFM-68K termination routine was registered with no 68k engine attached\n");
 		exit(1);
 	}

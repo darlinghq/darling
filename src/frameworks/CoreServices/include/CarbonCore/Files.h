@@ -935,6 +935,7 @@ OSErr PBDeleteFileIDRefSync(HParmBlkPtr paramBlock);
 OSErr PBDTGetPath(DTPBPtr paramBlock);
 OSErr PBDTOpenInform(DTPBPtr paramBlock);
 OSErr PBDTGetIconSync(DTPBPtr paramBlock);
+OSErr PBDTGetIconInfoSync(DTPBPtr paramBlock);
 OSErr PBDTGetAPPLSync(DTPBPtr paramBlock);
 OSErr PBDTGetCommentSync(DTPBPtr paramBlock);
 OSErr PBDTSetCommentSync(DTPBPtr paramBlock);

@@ -54,6 +54,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define MLDR_A64_MRS_TPIDRRO_EL0     0xD53BD060u
 #define MLDR_A64_MRS_TPIDR_EL0       0xD53BD040u
 #define MLDR_A64_MRS_MASK            0xFFFFFFE0u // all but Rt
+#define MLDR_A64_MRS_TPIDR_ANY_MASK  0xFFFFFFC0u // matches both TPIDR_EL0 and TPIDRRO_EL0 (differ only in op2 bit 0)
+#define MLDR_A64_MRS_TPIDR_ANY_VAL   0xD53BD040u
 #define MLDR_A64_AND_X_CLEAR_LOW3    0x927DF000u // AND Xd, Xn, #~7
 #define MLDR_A64_AND_X_MASK          0xFFFFFC00u // all but Rn and Rd
 #define MLDR_A64_LDR_X_UOFFSET       0xF9400000u // LDR Xt, [Xn, #imm]
@@ -239,6 +241,46 @@ static inline size_t mldr_cpu_rewrite_reads(uint32_t* insns, size_t count, struc
 		}
 	}
 	return rewritten;
+}
+
+enum mldr_thread_reg_kind
+{
+	MLDR_THREAD_REG_TSD = 1,
+	MLDR_THREAD_REG_CPU = 2,
+};
+
+struct mldr_thread_reg_hit
+{
+	size_t index;
+	uint32_t reg;
+	uint8_t kind;
+};
+
+typedef bool (*mldr_thread_reg_hit_fn)(size_t index, uint8_t kind, uint32_t reg, void* ctx);
+
+// Scans `insns[0..count)` in one pass for both TSD base read pairs (when
+// `scan_tsd` is true) and CPU number read pairs, invoking `on_hit` with
+// instruction index `base_index + i`. When `has_prev` is true, also checks the
+// boundary pair `(prev_insn, insns[0])` at `base_index - 1`. Stops early if
+// `on_hit` returns false; returns the number of hits reported.
+size_t mldr_thread_reg_scan_chunk(const uint32_t* insns, size_t count, size_t base_index,
+	bool has_prev, uint32_t prev_insn, bool scan_tsd, mldr_thread_reg_hit_fn on_hit, void* ctx);
+
+// Rewrites one already-validated TSD or CPU read pair in writable memory.
+static inline void mldr_thread_reg_patch_pair(uint32_t* pair, uint8_t kind, uint32_t reg,
+	uintptr_t slot_offset, struct mldr_cpu_number_source cpu_source)
+{
+	if (kind == MLDR_THREAD_REG_TSD)
+	{
+		if (!mldr_tsd_slot_offset_valid(slot_offset))
+			return;
+		pair[0] = MLDR_A64_MRS_TPIDR_EL0 | reg;
+		pair[1] = MLDR_A64_LDR_X_UOFFSET | (uint32_t)((slot_offset / 8) << 10) | (reg << 5) | reg;
+	}
+	else if (kind == MLDR_THREAD_REG_CPU)
+	{
+		pair[1] = mldr_cpu_number_load(cpu_source, pair[0] & 0x1F, reg);
+	}
 }
 
 #endif // _MLDR_TSD_REWRITE_H_

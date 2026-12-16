@@ -33,7 +33,6 @@ void* ASI_CopyHostUUID(void);
 void* ASI_CopyMachineConfigurationCode(void);
 void* ASI_CopyRAMDescription(void);
 void* ASI_IsPlatformFeatureEnabled(void);
-void* ASI_NumberOfCPUs(void);
 void* ASI_PhysicalMemorySize(void);
 void* CopyIOPlatformSerialNumberString(void);
 void* CopyPropertyAsData(void);

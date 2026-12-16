@@ -252,7 +252,7 @@ static size_t build_pef(uint8_t *b, size_t cap, const char *arch4, const uint16_
 		w32(lib, lib_off[i]);
 		if (imps[i].weak) lib[20] = 0x40u;
 		w32(lib + 12, 1u); w32(lib + 16, i);
-		w32(l + sym_at + 4u * i, ((uint32_t)imps[i].cls << 24) | ((uint32_t)imps[i].weak << 27) | sym_off[i]);
+		w32(l + sym_at + 4u * i, ((uint32_t)imps[i].cls << 24) | ((uint32_t)imps[i].weak << 31) | sym_off[i]);
 		strcpy((char *)(l + strings_at + lib_off[i]), imps[i].lib);
 		strcpy((char *)(l + strings_at + sym_off[i]), imps[i].sym);
 	}
@@ -650,6 +650,21 @@ static void test_failures_and_oob_pef(void)
 		&& (cfm_miss_message(&err.miss, msg, sizeof msg),
 			strstr(msg, "write") != NULL && strstr(msg, "StdCLib") != NULL));
 
+	/* the same import, weak: write is still not served, so its pointer stays 0 and the load is not refused (RT "Weak Libraries and
+	   Symbols"). build_pef marks the library weak too; StdCLib is found here, so it is the symbol's own flag that decides */
+	{
+		static const uint16_t import_at_40[] = { 0xA000u, 0x0040u, 0x6000u };  /* RelocSetPosition 0x40, RelocSmByImport 0 */
+		struct pef_imp_spec weak_wr = { "StdCLib", "write", PEF_SYMBOL_TVECT, 1 };
+		int prepared;
+
+		n = build_pef(file, sizeof file, "m68k", ret, 2, 0x80u, 0x20u, &off0, 1, &weak_wr, 1, import_at_40, 3, 0);
+		prepared = cfm_prepare(file, n, &host, &frag, &err) == CFM_OK;
+		CHECK("a weak import of the unmarshalled StdCLib write does not refuse the load", prepared);
+		CHECK("and its pointer is 0", prepared && read32(frag.section_address[1] + 0x40u) == 0);
+		if (prepared)
+			cfm_fragment_free(&frag);
+	}
+
 	/* Darling's Navigation functions take records of Darling's layout, which the dispatch does not convert: the bridge serves no
 	   NavigationLib import, including the ones with a row in the generated table (NavLoad)
 	   and NavGetFile, which would otherwise be refused for its callbacks */
@@ -681,6 +696,47 @@ static void test_failures_and_oob_pef(void)
 		if (prepared)
 			cfm_fragment_free(&frag);
 		cfm_m68k_set_imports(&eng, NULL);
+	}
+
+	/* A NavigationLib row of the generated table is refused under any library name. The host finds each symbol below, so only
+	   the marshal lookup can refuse the import. */
+	{
+		static const struct fake_sym lib_syms[] = {
+			{ "NavigationServices", "NavLoad", 0x22220011u },
+			{ "HIToolbox", "TickCount", 0x22220013u },
+		};
+		static const struct { const char *lib, *sym; } wrong[] = {
+			{ "InterfaceLib", "NavLoad" },
+			{ "AppearanceLib", "NavLoad" },
+		};
+		struct pef_imp_spec right = { "InterfaceLib", "TickCount", PEF_SYMBOL_TVECT, 0 };
+		uint32_t stub = 0;
+		unsigned wi;
+		int prepared;
+
+		fake_syms = lib_syms; n_fake_syms = sizeof lib_syms / sizeof lib_syms[0];
+		for (wi = 0; wi < sizeof wrong / sizeof wrong[0]; wi++) {
+			struct pef_imp_spec imp = { wrong[wi].lib, wrong[wi].sym, PEF_SYMBOL_TVECT, 0 };
+
+			n = build_pef(file, sizeof file, "m68k", ret, 2, 0x80u, 0x20u, &off0, 1, &imp, 1, NULL, 0, 0);
+			prepared = cfm_prepare(file, n, &host, &frag, &err) == CFM_OK;
+			CHECK("a NavigationLib symbol imported under another library name is refused with CFM_MISS_MARSHAL",
+				!prepared && err.miss.reason == CFM_MISS_MARSHAL
+				&& (cfm_miss_message(&err.miss, msg, sizeof msg),
+					strstr(msg, wrong[wi].sym) != NULL && strstr(msg, wrong[wi].lib) != NULL));
+			if (prepared)
+				cfm_fragment_free(&frag);
+			CHECK("and gets no stub", cfm_m68k_alloc_stub(&eng, wrong[wi].lib, wrong[wi].sym, 0, NULL, &stub)
+				== CFM_M68K_STUB_UNKNOWN);
+		}
+		CHECK("nor under its own name in another case",
+			cfm_m68k_alloc_stub(&eng, "navigationlib", "NavLoad", 0, NULL, &stub) == CFM_M68K_STUB_UNKNOWN);
+		n = build_pef(file, sizeof file, "m68k", ret, 2, 0x80u, 0x20u, &off0, 1, &right, 1, NULL, 0, 0);
+		prepared = cfm_prepare(file, n, &host, &frag, &err) == CFM_OK;
+		CHECK("a row of another library is served", prepared);
+		if (prepared)
+			cfm_fragment_free(&frag);
+		fake_syms = all_syms; n_fake_syms = sizeof all_syms / sizeof all_syms[0];
 	}
 
 	/* All required callback & Mixed Mode refusals on CFM-68K (Finding 2) */

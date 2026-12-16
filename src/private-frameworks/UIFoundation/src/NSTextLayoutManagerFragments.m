@@ -21,8 +21,11 @@
 // paragraph at a time, in order, when a query needs them, and kept until an edit of the text or a change of the text
 // container's width or padding drops the ones it affects.
 
+#import <AppKit/NSAttributedString.h>
+#import <AppKit/NSTextAttachment.h>
 #import <AppKit/NSTextContainer.h>
 #import <AppKit/NSTextStorage.h>
+#import <UIFoundation/NSTextAttachmentViewProvider.h>
 #import <UIFoundation/NSTextLayoutManagerFragments.h>
 #import "NSTextKit2-Private.h"
 
@@ -66,6 +69,137 @@
     TLM_LAYOUT(self)->_extraLineFragment = nil;
 }
 
+static BOOL providerInUse(_NSTextLayoutManagerLayout *layout, NSArray *excludingProviders,
+                          NSTextAttachmentViewProvider *provider)
+{
+    if (excludingProviders != nil && [excludingProviders indexOfObjectIdenticalTo: provider] != NSNotFound)
+        return YES;
+    for (NSTextLayoutFragment *frag in layout->_laidOutFragments) {
+        if ([[frag textAttachmentViewProviders] indexOfObjectIdenticalTo: provider] != NSNotFound)
+            return YES;
+    }
+    return NO;
+}
+
+- (NSTextAttachmentViewProvider *) _cachedAttachmentViewProviderForAttachment: (NSTextAttachment *) attachment
+                                                                   parentView: (NSView *) parentView
+                                                                     location: (id<NSTextLocation>) location
+                                                                textContainer: (NSTextContainer *) textContainer
+                                                           excludingProviders: (NSArray *) excludingProviders
+{
+    if (attachment == nil)
+        return nil;
+    _NSTextLayoutManagerLayout *layout = TLM_LAYOUT(self);
+    NSTextAttachmentViewProvider *stale = nil;
+    if (layout->_cachedAttachments != nil) {
+        NSUInteger count = [layout->_cachedAttachments count];
+        for (NSUInteger i = 0; i < count; i++) {
+            if ([layout->_cachedAttachments objectAtIndex: i] != attachment)
+                continue;
+            NSTextAttachmentViewProvider *cached = [layout->_cachedAttachmentProviders objectAtIndex: i];
+            if (providerInUse(layout, excludingProviders, cached))
+                continue;
+            if ([cached respondsToSelector: @selector(_setLocation:)])
+                [cached _setLocation: location];
+            id<NSTextLocation> cachedLoc = [cached location];
+            if (cachedLoc == location || [cachedLoc isEqual: location])
+                return cached;
+            if (stale == nil)
+                stale = cached;
+        }
+    }
+    if (![attachment respondsToSelector: @selector(viewProviderForParentView:location:textContainer:)])
+        return nil;
+    // Keep stale alive across viewProviderForParentView: so re-entrant cache mutation cannot free and reuse its address.
+    [stale retain];
+    NSTextAttachmentViewProvider *provider = [attachment viewProviderForParentView: parentView
+                                                                          location: location
+                                                                     textContainer: textContainer];
+    if (provider != nil) {
+        NSUInteger staleIndex = NSNotFound;
+        if (layout->_cachedAttachments != nil) {
+            NSUInteger count = [layout->_cachedAttachments count];
+            for (NSUInteger i = 0; i < count; i++) {
+                NSTextAttachmentViewProvider *existing = [layout->_cachedAttachmentProviders objectAtIndex: i];
+                if (existing == provider) {
+                    [stale release];
+                    return provider;
+                }
+                id<NSTextLocation> existingLoc = [existing location];
+                if ([layout->_cachedAttachments objectAtIndex: i] == attachment &&
+                    !providerInUse(layout, excludingProviders, existing) &&
+                    (existingLoc == location || [existingLoc isEqual: location])) {
+                    [stale release];
+                    return existing;
+                }
+                if (stale != nil && existing == stale &&
+                    [layout->_cachedAttachments objectAtIndex: i] == attachment &&
+                    !providerInUse(layout, excludingProviders, existing))
+                    staleIndex = i;
+            }
+        }
+        [stale release];
+        if (staleIndex != NSNotFound) {
+            [layout->_cachedAttachmentProviders replaceObjectAtIndex: staleIndex withObject: provider];
+            return provider;
+        }
+        if (layout->_cachedAttachments == nil) {
+            layout->_cachedAttachments = [[NSMutableArray alloc] init];
+            layout->_cachedAttachmentProviders = [[NSMutableArray alloc] init];
+        }
+        [layout->_cachedAttachments addObject: attachment];
+        [layout->_cachedAttachmentProviders addObject: provider];
+    } else if (stale != nil) {
+        if (layout->_cachedAttachments != nil) {
+            NSUInteger count = [layout->_cachedAttachments count];
+            for (NSUInteger i = 0; i < count; i++) {
+                if ([layout->_cachedAttachments objectAtIndex: i] == attachment &&
+                    [layout->_cachedAttachmentProviders objectAtIndex: i] == stale &&
+                    !providerInUse(layout, excludingProviders, stale)) {
+                    [layout->_cachedAttachments removeObjectAtIndex: i];
+                    [layout->_cachedAttachmentProviders removeObjectAtIndex: i];
+                    break;
+                }
+            }
+        }
+        [stale release];
+    }
+    return provider;
+}
+
+- (void) _pruneCachedAttachmentProvidersInStorage: (NSTextStorage *) storage {
+    _NSTextLayoutManagerLayout *layout = TLM_LAYOUT(self);
+    NSUInteger count = [layout->_cachedAttachments count];
+    if (count == 0)
+        return;
+    NSMutableArray *live = [NSMutableArray array];
+    NSString *str = [storage string];
+    NSUInteger length = [str length];
+    if (length > 0) {
+        [storage enumerateAttribute: NSAttachmentAttributeName
+                            inRange: NSMakeRange(0, length)
+                            options: 0
+                         usingBlock: ^(id value, NSRange run, BOOL *stop) {
+            if (value == nil || [live indexOfObjectIdenticalTo: value] != NSNotFound)
+                return;
+            NSUInteger runEnd = NSMaxRange(run);
+            for (NSUInteger i = run.location; i < runEnd; i++) {
+                if ([str characterAtIndex: i] == NSAttachmentCharacter) {
+                    [live addObject: value];
+                    break;
+                }
+            }
+        }];
+    }
+    for (NSInteger i = (NSInteger) count - 1; i >= 0; i--) {
+        id att = [layout->_cachedAttachments objectAtIndex: (NSUInteger) i];
+        if ([live indexOfObjectIdenticalTo: att] == NSNotFound) {
+            [layout->_cachedAttachments removeObjectAtIndex: (NSUInteger) i];
+            [layout->_cachedAttachmentProviders removeObjectAtIndex: (NSUInteger) i];
+        }
+    }
+}
+
 // YES when the layout can run: there is a content storage and a container. A change of the container's width or padding since
 // the fragments were made drops them.
 - (BOOL) _prepareLayout {
@@ -84,15 +218,29 @@
 }
 
 - (BOOL) _layOutNextFragment {
-    NSTextParagraph *paragraph = [[self _contentStorage] _paragraphElementAtOffset: TLM_LAYOUT(self)->_laidOutLength];
+    NSUInteger startOffset = TLM_LAYOUT(self)->_laidOutLength;
+    NSTextParagraph *paragraph = [[self _contentStorage] _paragraphElementAtOffset: startOffset];
     if (paragraph == nil)
         return NO;
-    NSTextLayoutFragment *fragment = [[[NSTextLayoutFragment alloc] initWithTextElement: paragraph range: nil] autorelease];
+    NSTextLayoutFragment *fragment = nil;
+    id<NSTextLayoutManagerDelegate> delegate = [self delegate];
+    if ([delegate respondsToSelector: @selector(textLayoutManager:textLayoutFragmentForLocation:inTextElement:)])
+        fragment = [delegate textLayoutManager: self textLayoutFragmentForLocation: [[paragraph elementRange] location] inTextElement: paragraph];
+    // A nil answer gets the default fragment (Darling's choice; the Swift signature does not allow nil).
+    if (fragment == nil)
+        fragment = [[[NSTextLayoutFragment alloc] initWithTextElement: paragraph range: nil] autorelease];
+    NSUInteger end = _NSTextOffsetOfLocation([[fragment rangeInElement] endLocation]);
+    // A delegate's fragment that does not end past the start would make the layout loop or corrupt offsets, so it is an
+    // error (Darling's choice).
+    if (end == NSNotFound || end <= startOffset)
+        [NSException raise: NSInternalInconsistencyException
+                    format: @"-[%@ textLayoutManager:textLayoutFragmentForLocation:inTextElement:] of %@ returned %@ whose range ends at %@, not past offset %lu",
+                            [delegate class], delegate, fragment, [[fragment rangeInElement] endLocation], (unsigned long) startOffset];
     [fragment _setTextLayoutManager: self];
     [fragment _layoutForContainerWidth: TLM_LAYOUT(self)->_layoutWidth padding: TLM_LAYOUT(self)->_layoutPadding originY: 0];
     [fragment _setOriginY: ([TLM_LAYOUT(self)->_laidOutFragments count] > 0 ? TLM_LAYOUT(self)->_laidOutBottom + TLM_LAYOUT(self)->_laidOutBottomMargin : 0) + [fragment topMargin]];
     [TLM_LAYOUT(self)->_laidOutFragments addObject: fragment];
-    TLM_LAYOUT(self)->_laidOutLength = _NSTextOffsetOfLocation([[fragment rangeInElement] endLocation]);
+    TLM_LAYOUT(self)->_laidOutLength = end;
     TLM_LAYOUT(self)->_laidOutBottom = CGRectGetMaxY([fragment layoutFragmentFrame]);
     TLM_LAYOUT(self)->_laidOutBottomMargin = [fragment bottomMargin];
     [self _validateRenderingAttributesForFragment: fragment];
