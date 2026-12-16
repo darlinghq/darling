@@ -1,0 +1,31 @@
+#version 450
+// Like concat_gather (CUDA), but SPIR-V has no convenient array of device
+// pointers like CUDA -> uses one FLATTENED source buffer (flatSrc, the host
+// concatenates the tensors - a plain sequential memcpy, NO index computation)
+// + a small O(numTensors) table: base offset in flatSrc, dimSize, dimOffset
+// (prefix sum) per source. Each invocation scans that small table to pick the
+// right source - no O(n) index array built on the CPU.
+layout(local_size_x = 256) in;
+layout(std430, binding = 0) readonly buffer BufSrc   { float flatSrc[]; };
+layout(std430, binding = 1) readonly buffer BufBase  { int srcBase[]; };       // [numTensors]
+layout(std430, binding = 2) readonly buffer BufSize  { int srcDimSize[]; };    // [numTensors]
+layout(std430, binding = 3) readonly buffer BufOff   { int srcDimOffset[]; };  // [numTensors]
+layout(std430, binding = 4) writeonly buffer BufDst  { float dst[]; };
+layout(push_constant) uniform PC { int numTensors; int totalDim; int inner; int n; } pc;
+
+void main() {
+    uint linear = gl_GlobalInvocationID.x;
+    if (linear >= uint(pc.n)) return;
+    int i = int(linear) % pc.inner;
+    int rem = int(linear) / pc.inner;
+    int dGlobal = rem % pc.totalDim;
+    int o = rem / pc.totalDim;
+
+    int ti = 0;
+    for (int k = 0; k < pc.numTensors; k++) {
+        if (dGlobal < srcDimOffset[k] + srcDimSize[k]) { ti = k; break; }
+    }
+    int dLocal = dGlobal - srcDimOffset[ti];
+    int srcLinear = srcBase[ti] + (o * srcDimSize[ti] + dLocal) * pc.inner + i;
+    dst[linear] = flatSrc[srcLinear];
+}

@@ -1,0 +1,32 @@
+# This routine scans a non-null C string through its required NUL terminator.
+function darling_nw_parse_numeric_port(port: cstring): cint {.cdecl, exportc: "darling_nw_parse_numeric_port", dynlib.}
+  if port == nil:
+    return -1
+
+  var index = 0
+  while port[index] == ' ' or port[index] == '\t' or port[index] == '\n' or port[index] == '\r' or port[index] == '\v' or port[index] == '\f':
+    index += 1
+
+  var negative = false
+  if port[index] == '+':
+    index += 1
+  elif port[index] == '-':
+    negative = true
+    index += 1
+
+  if port[index] < '0' or port[index] > '9':
+    return -1
+
+  var value: cint = 0
+  while port[index] >= '0' and port[index] <= '9':
+    let digit = cint(ord(port[index]) - ord('0'))
+    if value > 6553 or (value == 6553 and digit > 5):
+      return -1
+    value = value * 10 + digit
+    index += 1
+
+  if port[index] != '\0':
+    return -1
+  if negative and value != 0:
+    return -1
+  return value

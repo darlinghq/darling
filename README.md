@@ -59,6 +59,14 @@ For a list of community packages, see the [Community Packages](https://docs.darl
 
 For build instructions, visit [Darling Docs](https://docs.darlinghq.org/build-instructions.html).
 
+### Network.framework endpoint support
+
+Building `libnetwork` (re-exported by `Network.framework`) now compiles its host-port parser from the vendored
+BybyLang source. CMake uses an installed Nim 2.0.0 or newer when available. Otherwise it bootstraps the pinned Nim
+2.4.2 host compiler into the build directory on Linux x86_64 or arm64; `-DDARLING_NIM_EXECUTABLE=<path>` selects a
+specific compiler and `-DDARLING_AUTO_DOWNLOAD_NIM=OFF` requires one to be installed. Nim is a build tool and is not
+installed into the Darling prefix.
+
 ### Swift toolchain (Combine.framework and the other Swift overlays)
 
 `Combine.framework` and the other Swift SDK overlays (`libswiftFoundation`, `libswiftDispatch`, CryptoKit and more) are built from the `src/external/swift` submodule with a Linux Swift toolchain. Without one, CMake configures with a warning, skips all of them, and the install has no `/System/Library/Frameworks/Combine.framework`: applications that link Combine then fail to start with `Library not loaded: /System/Library/Frameworks/Combine.framework/Versions/A/Combine`.

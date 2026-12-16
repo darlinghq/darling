@@ -1,0 +1,34 @@
+#version 450
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+// layernorm.comp - y = (x - mean) * invStd * gamma + beta, one SUBGROUP per row
+// (the Vulkan counterpart of Metal's layernorm_simd_kernel): subgroupAdd
+// reductions only, no shared memory and no barriers. Subgroups walk the rows
+// with a grid stride, so any hardware subgroup size (8/16/32/64) and any
+// dispatch size cover every row. Two-pass statistics: mean, then mean((x-mean)^2).
+layout(local_size_x = 256) in;
+layout(std430, binding = 0) readonly buffer BufX     { float x[]; };
+layout(std430, binding = 1) readonly buffer BufGamma { float gamma[]; };
+layout(std430, binding = 2) readonly buffer BufBeta  { float beta[]; };
+layout(std430, binding = 3) writeonly buffer BufY    { float y[]; };
+layout(push_constant) uniform PC { int cols; float eps; int rows; } pc;
+
+void main() {
+    uint lane = gl_SubgroupInvocationID;
+    uint width = gl_SubgroupSize;
+    uint cols = uint(pc.cols);
+    float invCols = 1.0 / float(cols);
+    uint stride = gl_NumWorkGroups.x * gl_NumSubgroups;
+    for (uint row = gl_WorkGroupID.x * gl_NumSubgroups + gl_SubgroupID;
+         row < uint(pc.rows); row += stride) {   // uniform per subgroup
+        uint off = row * cols;
+        float s = 0.0;
+        for (uint c = lane; c < cols; c += width) s += x[off + c];
+        float mean = subgroupAdd(s) * invCols;
+        float v = 0.0;
+        for (uint c = lane; c < cols; c += width) { float d = x[off + c] - mean; v += d * d; }
+        float invStd = 1.0 / sqrt(subgroupAdd(v) * invCols + pc.eps);
+        for (uint c = lane; c < cols; c += width)
+            y[off + c] = (x[off + c] - mean) * invStd * gamma[c] + beta[c];
+    }
+}

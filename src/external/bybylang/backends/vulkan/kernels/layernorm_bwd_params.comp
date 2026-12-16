@@ -1,0 +1,30 @@
+#version 450
+// layernorm_bwd_params.comp - partial dgamma/dbeta per row chunk.
+// Invocation (c, chunk) sums rows [chunk*chunkRows, (chunk+1)*chunkRows) of
+// column c: partG[chunk*cols + c] = sum dy*xhat, partB[...] = sum dy.
+// Neighbouring invocations read neighbouring columns (coalesced), and the
+// chunks spread the row loop over many workgroups instead of one thread per
+// column walking every row. layernorm_bwd_reduce sums the chunks.
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) readonly buffer BufDy { float dy[]; };
+layout(std430, binding = 1) readonly buffer BufX { float x[]; };
+layout(std430, binding = 2) readonly buffer BufStats { float stats[]; };
+layout(std430, binding = 3) writeonly buffer BufPg { float partG[]; };
+layout(std430, binding = 4) writeonly buffer BufPb { float partB[]; };
+layout(push_constant) uniform PC { int rows; int cols; int chunkRows; } pc;
+void main() {
+    uint c = gl_GlobalInvocationID.x;
+    uint chunk = gl_WorkGroupID.y;
+    if (c >= uint(pc.cols)) return;
+    uint cols = uint(pc.cols);
+    uint r0 = chunk * uint(pc.chunkRows);
+    uint r1 = min(uint(pc.rows), r0 + uint(pc.chunkRows));
+    float g = 0.0, b = 0.0;
+    for (uint r = r0; r < r1; ++r) {
+        float d = dy[r * cols + c];
+        float xh = (x[r * cols + c] - stats[2u * r]) * stats[2u * r + 1u];
+        g += d * xh; b += d;
+    }
+    partG[chunk * cols + c] = g;
+    partB[chunk * cols + c] = b;
+}

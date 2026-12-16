@@ -1,0 +1,49 @@
+#version 450
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+// layernorm_bwd_dx.comp - one SUBGROUP per row (grid stride, any subgroup size):
+//   dx = invStd * (dy*g - mean(dy*g) - xhat * mean(dy*g*xhat))
+// plus stats[2r] = mean, stats[2r+1] = invStd for layernorm_bwd_params.
+// subgroupAdd reductions only: no shared memory, no barriers.
+layout(local_size_x = 256) in;
+layout(std430, binding = 0) readonly buffer BufDy { float dy[]; };
+layout(std430, binding = 1) readonly buffer BufX { float x[]; };
+layout(std430, binding = 2) readonly buffer BufG { float gamma[]; };
+layout(std430, binding = 3) writeonly buffer BufStats { float stats[]; };
+layout(std430, binding = 4) writeonly buffer BufDx { float dx[]; };
+layout(push_constant) uniform PC { int rows; int cols; float eps; } pc;
+
+void main() {
+    uint lane = gl_SubgroupInvocationID;
+    uint width = gl_SubgroupSize;
+    uint cols = uint(pc.cols);
+    float invCols = 1.0 / float(cols);
+    uint stride = gl_NumWorkGroups.x * gl_NumSubgroups;
+    for (uint row = gl_WorkGroupID.x * gl_NumSubgroups + gl_SubgroupID;
+         row < uint(pc.rows); row += stride) {   // uniform per subgroup
+        uint off = row * cols;
+        float s = 0.0;
+        for (uint c = lane; c < cols; c += width) s += x[off + c];
+        float mean = subgroupAdd(s) * invCols;
+        float v = 0.0;
+        for (uint c = lane; c < cols; c += width) { float d = x[off + c] - mean; v += d * d; }
+        float inv = 1.0 / sqrt(subgroupAdd(v) * invCols + pc.eps);
+        float s1 = 0.0, s2 = 0.0;
+        for (uint c = lane; c < cols; c += width) {
+            float xh = (x[off + c] - mean) * inv;
+            float dyg = dy[off + c] * gamma[c];
+            s1 += dyg; s2 += dyg * xh;
+        }
+        s1 = subgroupAdd(s1) * invCols;
+        s2 = subgroupAdd(s2) * invCols;
+        for (uint c = lane; c < cols; c += width) {
+            float xh = (x[off + c] - mean) * inv;
+            float dyg = dy[off + c] * gamma[c];
+            dx[off + c] = inv * (dyg - s1 - xh * s2);
+        }
+        if (subgroupElect()) {
+            stats[2u * row] = mean;
+            stats[2u * row + 1u] = inv;
+        }
+    }
+}

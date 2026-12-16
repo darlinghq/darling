@@ -1,0 +1,40 @@
+#version 450
+// Plain FP32 matmul (not quantized) - standard 16x16 tiles in shared
+// memory, the classic tiled-matmul algorithm (NOT a byte-for-byte mirror of
+// Metal, which has 8/16/32 tile variants picked at runtime from
+// maxTotalThreadsPerThreadgroup - only one fixed tile=16 variant here,
+// simpler/safer, enough for the unquantized FP32 resident weights,
+// which are not the main hot path (the hot path is Q4).
+#define TILE 16
+layout(local_size_x = TILE, local_size_y = TILE) in;
+layout(std430, binding = 0) readonly buffer BufA { float a[]; };  // [M,K]
+layout(std430, binding = 1) readonly buffer BufB { float b[]; };  // [K,N]
+layout(std430, binding = 2) writeonly buffer BufC { float c[]; }; // [M,N]
+layout(push_constant) uniform PC { int M; int K; int N; } pc;
+
+shared float tileA[TILE][TILE];
+shared float tileB[TILE][TILE];
+
+void main() {
+    uint row = gl_GlobalInvocationID.y;
+    uint col = gl_GlobalInvocationID.x;
+    uint tx = gl_LocalInvocationID.x;
+    uint ty = gl_LocalInvocationID.y;
+
+    float acc = 0.0;
+    int numTiles = (pc.K + TILE - 1) / TILE;
+    for (int t = 0; t < numTiles; ++t) {
+        int aCol = t * TILE + int(tx);
+        int bRow = t * TILE + int(ty);
+        tileA[ty][tx] = (row < uint(pc.M) && aCol < pc.K) ? a[row * uint(pc.K) + uint(aCol)] : 0.0;
+        tileB[ty][tx] = (bRow < pc.K && col < uint(pc.N)) ? b[uint(bRow) * uint(pc.N) + col] : 0.0;
+        barrier();
+        for (int kk = 0; kk < TILE; ++kk) {
+            acc += tileA[ty][kk] * tileB[kk][tx];
+        }
+        barrier();
+    }
+    if (row < uint(pc.M) && col < uint(pc.N)) {
+        c[row * uint(pc.N) + col] = acc;
+    }
+}

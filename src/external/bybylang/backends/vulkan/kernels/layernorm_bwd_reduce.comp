@@ -1,0 +1,20 @@
+#version 450
+// layernorm_bwd_reduce.comp - dgamma[c] = sum_chunk partG, dbeta[c] = sum_chunk partB.
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) readonly buffer BufPg { float partG[]; };
+layout(std430, binding = 1) readonly buffer BufPb { float partB[]; };
+layout(std430, binding = 2) writeonly buffer BufDg { float dgamma[]; };
+layout(std430, binding = 3) writeonly buffer BufDb { float dbeta[]; };
+layout(push_constant) uniform PC { int cols; int chunks; } pc;
+void main() {
+    uint c = gl_GlobalInvocationID.x;
+    if (c >= uint(pc.cols)) return;
+    uint cols = uint(pc.cols);
+    float g = 0.0, b = 0.0;
+    for (uint k = 0u; k < uint(pc.chunks); ++k) {
+        g += partG[k * cols + c];
+        b += partB[k * cols + c];
+    }
+    dgamma[c] = g;
+    dbeta[c] = b;
+}
