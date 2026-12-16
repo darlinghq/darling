@@ -8,8 +8,15 @@ enum { GESTALT_DUP_SELECTOR_ERR = -5552 };
 /* gestaltNativeCPUtype: gestaltCPUG4 (GUESS Y2) */
 enum { CPU_G4 = 0x010C };
 
+/* gestaltAppearanceAttr: bit 0, gestaltAppearanceExists, says the Appearance Manager is there; bit 1, gestaltAppearanceCompatMode, would
+   say it is in the compatibility mode of Mac OS 8.0, which it is not (Appearance Manager, "Determining Whether the Appearance Manager Is
+   Available"). A program of the classic Mac OS checks it before it opens a window and stops with a message when the bit is clear. Mac OS X does
+   not answer this selector to a program of its own; the Appearance Manager is the one of HIToolbox, which a classic program uses. */
+enum { APPEARANCE_EXISTS = 1 };
+
 static const struct cfm_gestalt_answer answers[] = {
 	{ FOURCC('c', 'p', 'u', 't'), CPU_G4 },
+	{ FOURCC('a', 'p', 'p', 'r'), APPEARANCE_EXISTS },
 };
 
 const struct cfm_gestalt_answer *cfm_gestalt_answers(size_t *count)
