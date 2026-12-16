@@ -320,6 +320,7 @@
   "pfw-UIFoundation": {"dirs": ["src/private-frameworks/UIFoundation"], "deps": ["pfw-InternationalSupport"]},
   "pfw-UserActivity": {"dirs": ["src/private-frameworks/UserActivity"], "deps": []},
   "pfw-ViewBridge": {"dirs": ["src/private-frameworks/ViewBridge"], "deps": []},
+  "pfw-iCalendar": {"dirs": ["src/private-frameworks/iCalendar"], "deps": []},
   "pfw-iLifeMediaBrowser": {"dirs": ["src/private-frameworks/iLifeMediaBrowser"], "deps": []},
   "pfw-icloudMCCKit": {"dirs": ["src/private-frameworks/icloudMCCKit"], "deps": []},
   "pfw-kperf": {"dirs": ["src/private-frameworks/kperf"], "deps": []},
