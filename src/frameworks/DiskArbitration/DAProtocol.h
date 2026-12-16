@@ -39,6 +39,7 @@
 // connection an event message for every change, and again after a new hello on a new connection.
 #define DA_OP_HELLO "hello"
 #define DA_KEY_DISKS "disks"
+#define DA_KEY_IDLE "idle" // the daemon had completed all work when it took the snapshot
 
 // Event messages from the daemon: {event, name, description, and for "changed" also keys}. A disk appears leaf
 // first, then its whole disk; it disappears whole disk first, then the leaf.
@@ -47,6 +48,8 @@
 #define DA_EVENT_APPEARED    "appeared"
 #define DA_EVENT_DISAPPEARED "disappeared"
 #define DA_EVENT_CHANGED     "changed"
+#define DA_EVENT_BUSY        "busy"
+#define DA_EVENT_IDLE        "idle"
 
 // {name, options} -> {status, string (optional)}: kDADiskUnmountOption* for unmount, kDADiskEjectOption* for eject.
 // The reply comes once the request is done, after the approval round.
