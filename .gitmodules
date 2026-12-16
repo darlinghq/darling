@@ -535,3 +535,7 @@
 [submodule "src/external/unar"]
 	path = src/external/unar
 	url = ../darling-unar.git
+[submodule "src/external/Quesa"]
+	path = src/external/Quesa
+	url = ../Quesa.git
+	branch = darling
