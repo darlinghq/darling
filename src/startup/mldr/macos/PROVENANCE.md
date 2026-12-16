@@ -66,6 +66,7 @@ links Moira needs the MIT notice added there (follow-up, not done in this PR).
 | Externals vendored inside the fork and linked into FEXCore | `External/SoftFloat-3e`: Berkeley SoftFloat 3e, BSD 3-clause in each source header (per-file headers read 2011-2014 up to 2011-2018 and one file 2017, The Regents of the University of California; package by John R. Hauser), no LICENSE file; `External/cephes`: its `LICENSE` says "The cephes math library is BSD licensed" and quotes the original netlib notice (free use, no support or guarantee); the BSD relicensing rests on an email in which the author (Stephen Moshier) allowed it, reproduced in that file. Weak provenance: no signed grant, flag for legal review before shipping; `External/tiny-json`: MIT, Copyright 2018 Rafa Garcia | permissive; read from the files at the pinned commit |
 | `fex_host.cpp` | structure follows Darling's `emu/fex/darling_fexcore_adapter.cpp` (thread, call-return stack, CS setup, syscall handler contract). That adapter file carries no licence header, so the GPL-3.0-or-later header follows the sibling `src/startup/mldr/emu/ppc/macos/darwin_ppc.cpp` | GPL-3.0-or-later |
 | `mkguest.py`, `run.sh`, `fetch.sh` | written for this fork from the public x86-64 opcode encodings and the Darwin x86_64 syscall convention | GPL-3.0-only |
+| `fex_mem_emu.h` | written for this fork from the public ARMv8-A instruction encodings for mixed 4K/16K host-page fault emulation | GPL-3.0-only |
 
 MIT code linked into a GPL-3 executable is compatible; the MIT notice must travel with any shipped binary
 (add FEX, SoftFloat, cephes, tiny-json, fmt, xxHash, unordered_dense and range-v3 to Darling's `THIRD-PARTY-NOTICES.md`, follow-up, not done in this PR). Rejected forks: `willfaust/FEX` (its
@@ -75,8 +76,8 @@ says its own commits were AI-assisted). No Apple binary, header dump or disassem
 are hand-assembled.
 
 Harness notes. `fex_host` is NOT a sandbox: FEXCore's JIT adds `GuestBase` to the full 64-bit guest address with no
-masking, so translated loads and stores can reach host memory outside the guest window (a test program can overwrite a host global this way). Only the buffers of syscalls (`write`, `mprotect`) are range-checked, against the 64 GiB window; the
-tests `write_far`, `write_huge` (exit 70) and `write_hole` (EFAULT, exit 14) pin that, and `fault_far` shows an
+masking, so translated loads and stores can reach host memory outside the guest window (a test program can overwrite a host global this way). Only the buffers of syscalls (`write`, `mprotect`), `gmem` strict 4K mixed-page faults (`gmem_set_strict(1)`, `fex_mem_emu.h`, `GuardedCodeViews`), and `CanReadGuestCode` are range-checked against the window; the
+tests `write_far`, `write_huge` (exit 70) and `write_hole` (EFAULT, exit 14) pin that, `prot4k_run.sh` pins 4K `mprotect`/unmapped enforcement on `x86_64` and `i386`, and `fault_far` shows an
 out-of-window access dying only because that host address happened to be unmapped. Sandboxing needs address masking
 or a guest-address check emitted by the JIT: open item, later task. The syscall convention is the Darwin x86_64 one
 Darling's x86_64 guests use. `hw.optional.arm.FEAT_*` sysctls stand in for `FEX::FetchHostFeatures`, which is not built on
