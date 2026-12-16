@@ -22,7 +22,7 @@ static unsigned nprefs;
 static uint8_t size_m1[10], size_0[10], bndl[8];
 static int have_size_m1, have_size_0, have_bndl;
 static char *handle_m1, *handle_0, *handle_bndl;
-static int begun;
+static int begun, begun_aware;
 static int16_t begun_width, begun_height, begun_scale;
 static char begun_title[64];
 static uint8_t begun_pattern[8];
@@ -116,8 +116,9 @@ static long f_handle_size(char **h)
 	return h == &handle_bndl ? (long)sizeof bndl : 10;
 }
 
-static int32_t f_screen_begin(int16_t width, int16_t height, int16_t scale, const char *title, const void *pattern)
+static int32_t f_screen_begin(int16_t width, int16_t height, int16_t scale, const char *title, const void *pattern, uint8_t aware)
 {
+	begun_aware = aware;
 	begun++;
 	begun_scale = scale;
 	begun_width = width;
@@ -236,9 +237,14 @@ int main(void)
 	CHECK("no SIZE resource: started", choose() == 1 && begun == 1 && !strcmp(begun_title, "App"));
 	CHECK("by default the screen is 512x342 at scale 2", begun_width == 512 && begun_height == 342 && begun_scale == 2);
 	CHECK("the desk is the standard gray", begun_pattern[0] == 0xAA && begun_pattern[1] == 0x55 && begun_pattern[7] == 0x55);
+	CHECK("no SIZE resource: the application takes no Apple events", begun_aware == 0);
 	reset();
 	size_resource(size_0, &have_size_0, 0x0080);
 	CHECK("SIZE 0 without the flag: started", choose() == 1 && begun == 1);
+	CHECK("SIZE without isHighLevelEventAware: no Apple events", begun_aware == 0);
+	reset();
+	size_resource(size_0, &have_size_0, 0x00C0);
+	CHECK("SIZE with isHighLevelEventAware: started, takes Apple events", choose() == 1 && begun == 1 && begun_aware == 1);
 	reset();
 	size_resource(size_0, &have_size_0, 0x4080);
 	CHECK("SIZE 0 with the flag: not started", choose() == 0 && begun == 0);

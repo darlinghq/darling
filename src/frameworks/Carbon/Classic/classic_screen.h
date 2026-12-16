@@ -38,6 +38,10 @@
 /* The acceptSuspendResumeEvents flag of the SIZE resource's flags word (Toolbox Essentials, "The Size Resource": bit 14) */
 #define CLASSIC_SIZE_ACCEPT_SUSPEND_RESUME 0x4000u
 
+/* The isHighLevelEventAware flag of the SIZE resource's flags word (bit 6): the application takes Apple events, so the close button of the
+   screen's window asks it to quit with the quit Apple event; any other gets the force-quit question (HIToolbox ClassicClose.h) */
+#define CLASSIC_SIZE_HIGH_LEVEL_EVENT_AWARE 0x0040u
+
 #define CLASSIC_SCREEN_DOMAIN "org.darlinghq.classic"
 #define CLASSIC_SCREEN_KEY "ClassicScreen"
 #define CLASSIC_SCREEN_SIZE_KEY "ClassicScreenSize"

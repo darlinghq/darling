@@ -93,7 +93,7 @@ struct routines {
 	char **(*get1_resource)(uint32_t type, int16_t id);
 	char **(*get1_ind_resource)(uint32_t type, int16_t index);
 	long (*handle_size)(char **handle);
-	int32_t (*screen_begin)(int16_t width, int16_t height, int16_t scale, const char *title, const void *desk_pattern);
+	int32_t (*screen_begin)(int16_t width, int16_t height, int16_t scale, const char *title, const void *desk_pattern, uint8_t apple_event_aware);
 	int32_t (*display_size)(int16_t width, int16_t height);
 	void **(*main_device)(void);
 	int16_t (*set_depth)(void **device, int16_t depth, int16_t which_flags, int16_t flags);
@@ -319,7 +319,8 @@ int classic_screen_choose(const char *path, const struct cfm_file *file, const s
 	}
 	scale = classic_screen_pick_scale(app_key(creator, CLASSIC_SCREEN_SCALE_KEY, key, sizeof key) ? read_scale(&r, key) : 0,
 		read_scale(&r, CLASSIC_SCREEN_SCALE_KEY));
-	if (r.screen_begin((int16_t)width, (int16_t)height, (int16_t)scale, name, gray) != 0) {
+	if (r.screen_begin((int16_t)width, (int16_t)height, (int16_t)scale, name, gray,
+			(uint8_t)(has_size && (flags & CLASSIC_SIZE_HIGH_LEVEL_EVENT_AWARE) != 0)) != 0) {
 		apply_depth(&r, creator);
 		return 0;
 	}
