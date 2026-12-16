@@ -22,7 +22,7 @@ FW=(-framework AppKit -framework QuartzCore -framework ImageIO -framework CoreGr
 CHK="$HERE/check_g2b.py"
 
 printf '%s\n' 'snap s0' 'move 300 200' 'snap s0c' 'resize 320 240 200' 'move 300 200' 'snap s1' \
-	'resize 240 180 150' 'text HI150' 'snap s2' 'resize 160 120 100' 'move 300 200' 'snap s3' 'close' > "$RUN/scene.ev"
+	'resize 240 180 150' 'text HI150' 'snap s2' 'resize 240 180 200' 'snap s2s' 'resize 160 120 100' 'move 300 200' 'snap s3' 'close' > "$RUN/scene.ev"
 printf '%s\n' 'resize 320 240 200' 'close' > "$RUN/hostile.ev"
 
 build_guest() {
@@ -40,10 +40,10 @@ scene() {
 	local o="$1" snap="$1/snaps"; shift
 	mkdir -p "$snap"
 	NSHM=$((NSHM + 1)); rc=0
-	perl -e 'alarm 120; exec @ARGV' "$BRIDGE" --shm "$o/s$NSHM.shm" --size 256x192 --max-size 320x240 --scale 100 \
+	perl -e 'alarm 120; exec @ARGV' "$BRIDGE" --shm "$o/s$NSHM.shm" --size 256x192 --max-size 320x240 --scale 150 \
 		--snap-dir "$snap" --events "$RUN/scene.ev" --timeout "$TMO" -- "$@" '{shm}' 2> "$o/err" || rc=$?
 	[ "$rc" = 0 ] || { echo "bridge rc=$rc: $(head -c 300 "$o/err")"; return 1; }
-	python3 -I "$CHK" verify "$snap" "$RUN/scene.ev" 256 192 100 || return 1
+	python3 -I "$CHK" verify "$snap" "$RUN/scene.ev" 256 192 150 || return 1
 }
 
 neg_guest() {
@@ -76,8 +76,15 @@ echo "== CLI and script validation negatives"
 cli_neg size_gt_max --size 256x192 --max-size 128x96 --dump-bgra "$RUN/x.raw"
 cli_neg scale_low --scale 25 --dump-bgra "$RUN/x.raw"
 cli_neg scale_high --scale 500 --dump-bgra "$RUN/x.raw"
+cli_neg size_neg_wrap --size -4294967040x192 --dump-bgra "$RUN/x.raw"
+cli_neg size_junk --size 256x192junk --dump-bgra "$RUN/x.raw"
+cli_neg scale_neg_wrap --scale -4294967196 --dump-bgra "$RUN/x.raw"
+cli_neg scale_junk --scale 100px --dump-bgra "$RUN/x.raw"
+cli_neg snap_empty --snap-dir "" --dump-bgra "$RUN/x.raw"
 printf '%s\n' 'resize 400 200 100' 'close' > "$RUN/bad_resize.ev"
 cli_neg bad_resize --size 256x192 --max-size 320x240 --snap-dir "$RUN" --events "$RUN/bad_resize.ev"
+printf '%s\n' 'resize -4294967040 192 100' 'close' > "$RUN/bad_resize_neg.ev"
+cli_neg bad_resize_neg --size 256x192 --max-size 320x240 --snap-dir "$RUN" --events "$RUN/bad_resize_neg.ev"
 printf '%s\n' 'snap ../bad' 'close' > "$RUN/bad_snap.ev"
 cli_neg bad_snap --size 256x192 --snap-dir "$RUN" --events "$RUN/bad_snap.ev"
 echo "  ok: CLI and script validation negatives exited 2"
@@ -112,13 +119,13 @@ if [ "$MODE" != arm64 ]; then
 	neg_guest "$RUN/x86_bs" badscale "REJECT: backing scale out of range" "${XG[@]}" || { echo "FAIL: x86_64 badscale"; exit 4; }
 	echo "  ok: x86_64 resize/scale scene and hostile negatives"
 	if [ "$MODE" = all ]; then
-		for tag in s0 s0c s1 s2 s3; do
+		for tag in s0 s0c s1 s2 s2s s3; do
 			cmp "$RUN/arm64/snaps/$tag.raw" "$RUN/x86/snaps/$tag.raw" || { echo "FAIL: arm64 and x86_64 $tag.raw differ"; exit 4; }
 		done
 		cp "$RUN/x86/snaps/s1.raw" "$RUN/flip.raw"
 		printf '\001' | dd of="$RUN/flip.raw" bs=1 seek=1000 conv=notrunc 2> /dev/null
 		if cmp -s "$RUN/arm64/snaps/s1.raw" "$RUN/flip.raw"; then echo "FAIL: cmp missed edit"; exit 4; fi
-		echo "  ok: all 5 arm64 and x86_64 raw snapshots are byte-identical"
+		echo "  ok: all 6 arm64 and x86_64 raw snapshots are byte-identical"
 	fi
 fi
 
@@ -146,6 +153,7 @@ if [ "$MODE" != x86_64 ]; then
 	bmut drop-resize-clamp-fw bridge.m 'sc->fw = rw;' '(void)rw;' scene "$RUN/g2b_guest"
 	bmut drop-png-scale-ctm bridge.m 'CGContextScaleCTM(ctx, sc, sc);' '(void)sc;' scene "$RUN/g2b_guest"
 	bmut drop-consume-scale bridge.m 'b->scale = s.scale;' '(void)s.scale;' scene "$RUN/g2b_guest"
+	bmut drop-dirty-scale-copy bridge.m ' || s.scale != b->scale' '' scene "$RUN/g2b_guest"
 	mut guest-ignores-resize g2b_guest.c 'if (e.type == DMFB_EV_RESIZE) {' 'if (0 && e.type == DMFB_EV_RESIZE) {'
 	mut guest-drops-frame-scale dmfb_guest.h '*(volatile uint32_t *)&H->frame_scale = scale;' '(void)scale;'
 fi

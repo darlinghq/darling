@@ -64,6 +64,6 @@ and scripted `resize W H [SCALE]` / `snap TAG` directives.
 
 - `g2b_guest.c` and `check_g2b.py`: a reactive resize/scale guest and its independent golden rasteriser.
 - `g2b.sh`: runs `layout_test`, `input_test`, CLI/script validation negatives, a multi-size/scale scene
-  (`256x192@100` -> `320x240@200` -> `240x180@150` -> `160x120@100`), hostile `oversize` and `badscale` guests
+  (`256x192@150` -> `320x240@200` -> `240x180@150` -> `240x180@200` -> `160x120@100`), hostile `oversize` and `badscale` guests
   (rc 3 with previous frame preserved), byte-identical arm64 and FEX x86_64 `.raw` snapshots, and mutation probes.
   Not covered: live `--show` `NSWindow` drag-resize / `windowDidChangeBackingProperties:` delivery. See `known-issues.md`.

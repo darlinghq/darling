@@ -66,6 +66,7 @@ int main(int argc, char **argv) {
 		if (!dmg_next_event(&e)) { sleep_ms(1); continue; }
 		if (e.type == DMFB_EV_CLOSE) dmg_exit(0);
 		nev++;
+		uint32_t ndirty = 0;
 		if (e.type == DMFB_EV_RESIZE) {
 			if (oversize) {
 				set_frame_scale(scale);
@@ -82,6 +83,10 @@ int main(int argc, char **argv) {
 				dmg_exit(0);
 			}
 			if (e.x < 40 || e.y < 40 || (uint32_t)e.x > max_w || (uint32_t)e.y > max_h) die("resize out of bounds", 3);
+			if ((uint32_t)e.x == W && (uint32_t)e.y == Hh) {
+				ndirty = 1;
+				H->dirty[0] = (dmfb_rect){1, Hh - 33, W - 2, 32}; /* proves s.scale != b->scale triggers full copy */
+			}
 			W = (uint32_t)e.x;
 			Hh = (uint32_t)e.y;
 			scale = e.code ? e.code : DMFB_SCALE_1X;
@@ -96,7 +101,7 @@ int main(int argc, char **argv) {
 		}
 		draw_scene(fb);
 		set_frame_scale(scale);
-		set_frame(W, Hh, W * 4, 0);
+		set_frame(W, Hh, W * 4, ndirty);
 		publish(++seq);
 	}
 }

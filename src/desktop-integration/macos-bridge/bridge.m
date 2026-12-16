@@ -255,6 +255,7 @@ FWD(otherMouseDown) FWD(otherMouseUp) FWD(otherMouseDragged) FWD(scrollWheel) FW
 	NSRect backing = [v convertRectToBacking:v.bounds];
 	dmfb_event o;
 	if (dmhost_resize(backing.size, win.backingScaleFactor, g_b->cfg.max_width, g_b->cfg.max_height, &o)) {
+		if ((uint32_t)o.x == g_b->req_w && (uint32_t)o.y == g_b->req_h && o.code == g_b->req_scale) return;
 		set_req_safe(g_b, (uint32_t)o.x, (uint32_t)o.y, o.code);
 		push_event(g_b, &o);
 	}
@@ -298,9 +299,32 @@ static void sev_add_snap(script_t *sc, const char *tag) {
 	snprintf(s->tag, sizeof s->tag, "%s", tag);
 }
 
+static int parse_u32(const char *s, uint32_t *out) {
+	unsigned long v = 0;
+	if (!s || s[0] < '0' || s[0] > '9') return 0;
+	for (; *s; s++) {
+		if (*s < '0' || *s > '9') return 0;
+		v = v * 10 + (unsigned)(*s - '0');
+		if (v > UINT32_MAX) return 0;
+	}
+	*out = (uint32_t)v;
+	return 1;
+}
+
+static int parse_size(const char *s, uint32_t *w, uint32_t *h) {
+	char a[16];
+	const char *x = s ? strchr(s, 'x') : NULL;
+	size_t n;
+	if (!x || x == s || (size_t)(x - s) >= sizeof a) return 0;
+	n = (size_t)(x - s);
+	memcpy(a, s, n);
+	a[n] = 0;
+	return parse_u32(a, w) && parse_u32(x + 1, h);
+}
+
 static int load_script(const char *path, script_t *sc) {
 	FILE *f = fopen(path, "r");
-	char line[256], w1[16], w2[16], txt[200], tag[48];
+	char line[256], w1[16], w2[16], txt[200], tag[48], ws[24], hs[24], ss[24];
 	int ln = 0, pos = 0;
 	unsigned a, c, d, rw, rh, rs;
 	int x, y;
@@ -318,8 +342,8 @@ static int load_script(const char *path, script_t *sc) {
 		else if (sscanf(line, "text %199s", txt) == 1) { for (char *t = txt; *t; t++) sev_add(sc, DMFB_EV_TEXT, 0, 0, (uint8_t)*t, 0, 0); }
 		else if (sscanf(line, "focus %u", &a) == 1) sev_add(sc, DMFB_EV_FOCUS, 0, 0, a, 0, 0);
 		else if (sscanf(line, "burst %u", &a) == 1 && a <= 4096) { for (unsigned i = 0; i < a; i++) sev_add(sc, DMFB_EV_MOUSE_MOVE, (int32_t)i, 0, 0, 0, 1); }
-		else if ((sscanf(line, "resize %u %u %u %n", &rw, &rh, &rs, &pos) == 3 && !line[pos]) ||
-		         (sscanf(line, "resize %u %u %n", &rw, &rh, &pos) == 2 && !line[pos] && (rs = sc->scale, 1))) {
+		else if ((sscanf(line, "resize %23s %23s %23s %n", ws, hs, ss, &pos) == 3 && !line[pos] && parse_u32(ws, &rw) && parse_u32(hs, &rh) && parse_u32(ss, &rs)) ||
+		         (sscanf(line, "resize %23s %23s %n", ws, hs, &pos) == 2 && !line[pos] && parse_u32(ws, &rw) && parse_u32(hs, &rh) && (rs = sc->scale, 1))) {
 			if (rw < 1 || rh < 1 || rw > sc->max_w || rh > sc->max_h || rs < DMFB_SCALE_MIN || rs > DMFB_SCALE_MAX) {
 				fprintf(stderr, "dmac-bridge: %s:%d: resize out of range\n", path, ln);
 				fclose(f); return 0;
@@ -410,10 +434,10 @@ int main(int argc, char **argv) {
 		if (!strcmp(a, "--shm") && i + 1 < argc) shm = argv[++i];
 		else if (!strcmp(a, "--render-to") && i + 1 < argc) png = argv[++i];
 		else if (!strcmp(a, "--dump-bgra") && i + 1 < argc) raw = argv[++i];
-		else if (!strcmp(a, "--snap-dir") && i + 1 < argc) snap_dir = argv[++i];
-		else if (!strcmp(a, "--size") && i + 1 < argc) { if (sscanf(argv[++i], "%ux%u", &w, &hgt) != 2) w = 0; }
-		else if (!strcmp(a, "--max-size") && i + 1 < argc) { has_max = 1; if (sscanf(argv[++i], "%ux%u", &max_w, &max_h) != 2) max_w = 0; }
-		else if (!strcmp(a, "--scale") && i + 1 < argc) { if (sscanf(argv[++i], "%u", &scale) != 1) scale = 0; }
+		else if (!strcmp(a, "--snap-dir") && i + 1 < argc) { snap_dir = argv[++i]; if (!snap_dir[0]) return 2; }
+		else if (!strcmp(a, "--size") && i + 1 < argc) { if (!parse_size(argv[++i], &w, &hgt)) w = 0; }
+		else if (!strcmp(a, "--max-size") && i + 1 < argc) { has_max = 1; if (!parse_size(argv[++i], &max_w, &max_h)) max_w = 0; }
+		else if (!strcmp(a, "--scale") && i + 1 < argc) { if (!parse_u32(argv[++i], &scale)) scale = 0; }
 		else if (!strcmp(a, "--timeout") && i + 1 < argc) timeout = atof(argv[++i]);
 		else if (!strcmp(a, "--min-frames") && i + 1 < argc) min_frames = (unsigned)atoi(argv[++i]);
 		else if (!strcmp(a, "--events") && i + 1 < argc) events = argv[++i];
