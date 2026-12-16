@@ -14,6 +14,8 @@
    The state variables are read when a frame starts and when one changes during a frame. */
 #include "rave_private.h"
 
+#include <stdlib.h>
+
 #define GL_GLEXT_PROTOTYPES 1
 #include <OpenGL/gl.h>
 #include <OpenGL/glext.h>
@@ -73,6 +75,8 @@ void rave_gl_destroy(struct rave_context *c)
 		for (i = 0; i < RAVE_GL_TEXTURES; i++)
 			if (c->gl_textures[i].serial != 0)
 				glDeleteTextures(1, &c->gl_textures[i].name);
+		if (c->chroma_name != 0)
+			glDeleteTextures(1, &c->chroma_name);
 		rave_gl_leave(previous);
 		if (CGLGetCurrentContext() == c->gl)
 			CGLSetCurrentContext(NULL);
@@ -93,6 +97,91 @@ static GLenum depth_func(unsigned long z)
 		case kQAZFunction_False: return GL_NEVER;
 		default: return GL_ALWAYS;
 	}
+}
+
+/* Fog (kQATag_FogMode and the variables of the fog). The fog depth of a vertex is its w, the reciprocal of its invW:
+   RAVE.h describes kQATag_FogMaxDepth as the maximum value of 1.0 / invW, and FogStart and FogEnd are depths in the same
+   units, so a vertex that is a distance d from the viewer is fogged by d whatever its z (a perspective z is near 1.0 over
+   most of the view). The linear mode takes the depth as it is. The exponential modes take it as a fraction of
+   kQATag_FogMaxDepth (GUESS, inference: the formulas in RAVE.h are in terms of a z, and a density of 1.0, which programs
+   use, only leaves a scene visible when the depth the density multiplies runs from 0.0 to 1.0). A vertex with an invW of
+   zero (a program without perspective) is taken to have a z that is linear in the depth. The mode kQAFogMode_Alpha is not
+   offered, and draws as no fog. */
+enum { kFog_None = 0, kFog_Alpha = 1, kFog_Linear = 2, kFog_Exp = 3, kFog_Exp2 = 4 };
+
+static int fog_enabled(const struct rave_context *c)
+{
+	unsigned long mode = c->int_state[kQATag_FogMode];
+
+	return mode == kFog_Linear || mode == kFog_Exp || mode == kFog_Exp2;
+}
+
+static float fog_depth(const struct rave_context *c, float z, float inv_w)
+{
+	float max = c->float_state[kQATag_FogMaxDepth];
+	int linear = c->int_state[kQATag_FogMode] == kFog_Linear;
+	float depth;
+
+	if (inv_w > 0.0f)
+		depth = 1.0f / inv_w;
+	else
+		depth = max > 0.0f ? z * max : z;
+	if (!linear && max > 0.0f)
+		depth /= max;
+	return depth;
+}
+
+static void apply_fog(struct rave_context *c)
+{
+	GLfloat color[4];
+
+	if (!fog_enabled(c)) {
+		glDisable(GL_FOG);
+		return;
+	}
+	color[0] = c->float_state[kQATag_FogColor_r];
+	color[1] = c->float_state[kQATag_FogColor_g];
+	color[2] = c->float_state[kQATag_FogColor_b];
+	color[3] = c->float_state[kQATag_FogColor_a];
+	glFogi(GL_FOG_COORDINATE_SOURCE, GL_FOG_COORDINATE);
+	glFogfv(GL_FOG_COLOR, color);
+	switch (c->int_state[kQATag_FogMode]) {
+		case kFog_Linear:
+			glFogi(GL_FOG_MODE, GL_LINEAR);
+			glFogf(GL_FOG_START, c->float_state[kQATag_FogStart]);
+			glFogf(GL_FOG_END, c->float_state[kQATag_FogEnd]);
+			break;
+		case kFog_Exp:
+			glFogi(GL_FOG_MODE, GL_EXP);
+			glFogf(GL_FOG_DENSITY, c->float_state[kQATag_FogDensity]);
+			break;
+		default:
+			glFogi(GL_FOG_MODE, GL_EXP2);
+			glFogf(GL_FOG_DENSITY, c->float_state[kQATag_FogDensity]);
+			break;
+	}
+	glEnable(GL_FOG);
+}
+
+/* The alpha test (kQATag_AlphaTestFunc against kQATag_AlphaTestRef): a pixel is drawn when its alpha passes */
+static void apply_alpha_test(struct rave_context *c)
+{
+	GLenum func;
+
+	switch (c->int_state[kQATag_AlphaTestFunc]) {
+		case kQAAlphaTest_LT: func = GL_LESS; break;
+		case kQAAlphaTest_EQ: func = GL_EQUAL; break;
+		case kQAAlphaTest_LE: func = GL_LEQUAL; break;
+		case kQAAlphaTest_GT: func = GL_GREATER; break;
+		case kQAAlphaTest_NE: func = GL_NOTEQUAL; break;
+		case kQAAlphaTest_GE: func = GL_GEQUAL; break;
+		case kQAAlphaTest_True: func = GL_ALWAYS; break;
+		default:
+			glDisable(GL_ALPHA_TEST);
+			return;
+	}
+	glAlphaFunc(func, c->float_state[kQATag_AlphaTestRef]);
+	glEnable(GL_ALPHA_TEST);
 }
 
 /* Sets the OpenGL state from the state variables; the context is current */
@@ -118,6 +207,8 @@ static void apply_state(struct rave_context *c)
 		glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 	glPointSize(width > 0.0f ? width : 1.0f);
 	glLineWidth(width > 0.0f ? width : 1.0f);
+	apply_fog(c);
+	apply_alpha_test(c);
 }
 
 void rave_gl_apply_tag(struct rave_context *c, int tag)
@@ -137,9 +228,13 @@ void rave_render_start(struct rave_context *c, const TQARect *dirty)
 	CGLContextObj previous;
 	/* the projection: x' = 2x/w - 1, y' = 1 - 2y/h, z' = 2z - 1, which the depth range maps back to z */
 	GLfloat projection[16] = { 0 };
+	int custom_initialize;
 
 	if (c->rendering)
 		return;
+	/* the program's image buffer initialize method takes the place of the clear to the background color: it works on the
+	   buffer before the engine's OpenGL context is touched (the program may use OpenGL itself) */
+	custom_initialize = rave_notice_call_buffer(c, kQAMethod_ImageBufferInitialize, dirty);
 	previous = rave_gl_enter(c);
 	projection[0] = 2.0f / (GLfloat) c->width;
 	projection[5] = -2.0f / (GLfloat) c->height;
@@ -177,8 +272,10 @@ void rave_render_start(struct rave_context *c, const TQARect *dirty)
 	glClearColor(c->float_state[kQATag_ColorBG_r], c->float_state[kQATag_ColorBG_g], c->float_state[kQATag_ColorBG_b],
 		c->float_state[kQATag_ColorBG_a]);
 	glClearDepth(1.0);
-	glClear(GL_COLOR_BUFFER_BIT | (c->has_depth ? GL_DEPTH_BUFFER_BIT : 0));
+	glClear((custom_initialize ? 0 : GL_COLOR_BUFFER_BIT) | (c->has_depth ? GL_DEPTH_BUFFER_BIT : 0));
 	glDisable(GL_SCISSOR_TEST);
+	if (custom_initialize)
+		rave_upload_buffer(c);
 	c->rendering = 1;
 	apply_state(c);
 	rave_gl_leave(previous);
@@ -197,9 +294,11 @@ void rave_render_finish(struct rave_context *c, int wait)
 	rave_gl_leave(previous);
 }
 
-static void put_vertex(const TQAVGouraud *v)
+static void put_vertex(const struct rave_context *c, const TQAVGouraud *v)
 {
 	glColor4f(v->r, v->g, v->b, v->a);
+	if (fog_enabled(c))
+		glFogCoordf(fog_depth(c, v->z, v->invW));
 	glVertex3f(v->x, v->y, v->z);
 }
 
@@ -223,7 +322,7 @@ void rave_draw_vertices(struct rave_context *c, TQAVertexMode mode, const TQAVGo
 	previous = rave_gl_enter(c);
 	glBegin(primitive);
 	for (i = 0; i < count; i++)
-		put_vertex(&vertices[i]);
+		put_vertex(c, &vertices[i]);
 	glEnd();
 	rave_gl_leave(previous);
 }
@@ -243,9 +342,9 @@ void rave_draw_mesh(struct rave_context *c, unsigned long triangles, const TQAIn
 
 		if (index[0] >= c->submitted_count || index[1] >= c->submitted_count || index[2] >= c->submitted_count)
 			continue;
-		put_vertex(&c->submitted[index[0]]);
-		put_vertex(&c->submitted[index[1]]);
-		put_vertex(&c->submitted[index[2]]);
+		put_vertex(c, &c->submitted[index[0]]);
+		put_vertex(c, &c->submitted[index[1]]);
+		put_vertex(c, &c->submitted[index[2]]);
 	}
 	glEnd();
 	rave_gl_leave(previous);
@@ -283,6 +382,41 @@ static int bind_texture(struct rave_context *c, const TQATexture *t)
 	return 1;
 }
 
+/* Chroma keying (kQATag_ChromakeyEnable, the color kQATag_Chromakey_r/g/b): the texels of the key color are not drawn. The
+   engine draws them as fully transparent black: it uploads a copy of the first level of the texture with those texels
+   changed, into a texture of its own, and draws with that level only. A texel counts as the key when each channel is within
+   4/255 of it (GUESS: the 5 bit channels of the 16 bit types are expanded to 8 bit, and the key is given in floats).
+   Returns 0: the texture has no mipmaps now. */
+static int bind_chromakey_texture(struct rave_context *c, const TQATexture *t)
+{
+	size_t n = (size_t) t->width[0] * (size_t) t->height[0], i;
+	unsigned char key[3], *copy = malloc(n * 4);
+
+	if (copy == NULL)
+		return t->levels > 1;
+	key[0] = (unsigned char) (c->float_state[kQATag_Chromakey_r] * 255.0f + 0.5f);
+	key[1] = (unsigned char) (c->float_state[kQATag_Chromakey_g] * 255.0f + 0.5f);
+	key[2] = (unsigned char) (c->float_state[kQATag_Chromakey_b] * 255.0f + 0.5f);
+	for (i = 0; i < n; i++) {
+		const unsigned char *p = t->rgba[0] + i * 4;
+		int match = abs((int) p[0] - key[0]) <= 4 && abs((int) p[1] - key[1]) <= 4 && abs((int) p[2] - key[2]) <= 4;
+
+		copy[i * 4] = match ? 0 : p[0];
+		copy[i * 4 + 1] = match ? 0 : p[1];
+		copy[i * 4 + 2] = match ? 0 : p[2];
+		copy[i * 4 + 3] = match ? 0 : p[3];
+	}
+	if (c->chroma_name == 0)
+		glGenTextures(1, &c->chroma_name);
+	glBindTexture(GL_TEXTURE_2D, c->chroma_name);
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei) t->width[0], (GLsizei) t->height[0], 0, GL_RGBA, GL_UNSIGNED_BYTE,
+		copy);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+	free(copy);
+	return 0;
+}
+
 /* The texture state of a draw: the filter, the wrapping and the texture operation (kQATag_TextureOp). Returns the
    operation mask, or -1 when no texture is set and the vertices are drawn with their colors only.
    - none: the texel replaces the color, its alpha scaled by the vertex alpha;
@@ -300,6 +434,8 @@ static long setup_texture(struct rave_context *c)
 		return -1;
 	bind_texture(c, t);
 	mip = t->levels > 1;
+	if (c->int_state[kQATag_ChromakeyEnable])
+		mip = bind_chromakey_texture(c, t);
 	glEnable(GL_TEXTURE_2D);
 	glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, (ops & kQATextureOp_Decal) ? GL_DECAL : GL_MODULATE);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter == kQATextureFilter_Fast ? GL_NEAREST : GL_LINEAR);
@@ -316,8 +452,10 @@ static long setup_texture(struct rave_context *c)
 	return (long) ops;
 }
 
-static void put_texture_vertex(const TQAVTexture *v, long ops)
+static void put_texture_vertex(const struct rave_context *c, const TQAVTexture *v, long ops)
 {
+	if (fog_enabled(c))
+		glFogCoordf(fog_depth(c, v->z, v->invW));
 	if (ops < 0) {
 		glColor4f(v->r, v->g, v->b, v->a);
 	} else {
@@ -364,7 +502,7 @@ void rave_draw_texture_vertices(struct rave_context *c, TQAVertexMode mode, cons
 	ops = setup_texture(c);
 	glBegin(primitive);
 	for (i = 0; i < count; i++)
-		put_texture_vertex(&vertices[i], ops);
+		put_texture_vertex(c, &vertices[i], ops);
 	glEnd();
 	end_texture();
 	rave_gl_leave(previous);
@@ -387,11 +525,81 @@ void rave_draw_texture_mesh(struct rave_context *c, unsigned long triangles, con
 		if (index[0] >= c->submitted_texture_count || index[1] >= c->submitted_texture_count ||
 			index[2] >= c->submitted_texture_count)
 			continue;
-		put_texture_vertex(&c->submitted_texture[index[0]], ops);
-		put_texture_vertex(&c->submitted_texture[index[1]], ops);
-		put_texture_vertex(&c->submitted_texture[index[2]], ops);
+		put_texture_vertex(c, &c->submitted_texture[index[0]], ops);
+		put_texture_vertex(c, &c->submitted_texture[index[1]], ops);
+		put_texture_vertex(c, &c->submitted_texture[index[2]], ops);
 	}
 	glEnd();
 	end_texture();
 	rave_gl_leave(previous);
+}
+
+/* ---- Bitmaps and the image buffer ------------------------------------------------------------------------ */
+
+/* QADrawBitmap: the bitmap's upper left corner is at the vertex's x and y, and its z is the vertex's; the vertex's alpha
+   scales the alpha of the bitmap's pixels and its color is not used (the pixel types of the engine's bitmaps are color
+   ones). The bitmap is scaled by kQATag_BitmapScale_x and _y, which a context that is rendered at another size than it is
+   shown at uses to keep a bitmap its size on the screen. */
+void rave_draw_bitmap(struct rave_context *c, const TQAVGouraud *v, const TQABitmap *bitmap)
+{
+	CGLContextObj previous;
+	float x0 = v->x, y0 = v->y, x1, y1;
+	unsigned long filter = c->int_state[kQATag_BitmapFilter];
+
+	if (!c->rendering || bitmap == NULL)
+		return;
+	x1 = x0 + (float) bitmap->image.width[0] * c->float_state[kQATag_BitmapScale_x];
+	y1 = y0 + (float) bitmap->image.height[0] * c->float_state[kQATag_BitmapScale_y];
+	previous = rave_gl_enter(c);
+	bind_texture(c, &bitmap->image);
+	glEnable(GL_TEXTURE_2D);
+	glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter == kQATextureFilter_Fast ? GL_NEAREST : GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter == kQATextureFilter_Fast ? GL_NEAREST : GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	glColor4f(1.0f, 1.0f, 1.0f, v->a);
+	if (fog_enabled(c))
+		glFogCoordf(fog_depth(c, v->z, v->invW));
+	glBegin(GL_QUADS);
+	glTexCoord2f(0.0f, 0.0f); glVertex3f(x0, y0, v->z);
+	glTexCoord2f(1.0f, 0.0f); glVertex3f(x1, y0, v->z);
+	glTexCoord2f(1.0f, 1.0f); glVertex3f(x1, y1, v->z);
+	glTexCoord2f(0.0f, 1.0f); glVertex3f(x0, y1, v->z);
+	glEnd();
+	glDisable(GL_TEXTURE_2D);
+	rave_gl_leave(previous);
+}
+
+/* The render buffer's pixels as the color buffer of the frame that starts (the context is current): what the program's image
+   buffer initialize method left. The depth and the blending do not take part. */
+void rave_upload_buffer(struct rave_context *c)
+{
+	size_t row = (size_t) c->width * 4;
+	unsigned char *rgba = malloc(row * (size_t) c->height);
+	long x, y;
+
+	if (rgba == NULL)
+		return;
+	/* the render buffer holds alpha, red, green, blue with the top row first; OpenGL takes the bottom row first */
+	for (y = 0; y < c->height; y++) {
+		const unsigned char *source = c->buffer + (size_t) y * row;
+		unsigned char *dest = rgba + (size_t) (c->height - 1 - y) * row;
+
+		for (x = 0; x < c->width; x++, source += 4, dest += 4) {
+			dest[0] = source[1]; dest[1] = source[2]; dest[2] = source[3]; dest[3] = source[0];
+		}
+	}
+	glDisable(GL_BLEND);
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_FOG);
+	glDisable(GL_ALPHA_TEST);
+	glDisable(GL_TEXTURE_2D);
+	glDisable(GL_SCISSOR_TEST);
+	glDepthMask(GL_FALSE);
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+	glWindowPos2i(0, 0);
+	glDrawPixels((GLsizei) c->width, (GLsizei) c->height, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+	free(rgba);
 }
