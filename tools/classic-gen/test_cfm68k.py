@@ -18,7 +18,7 @@ import cfm68k  # noqa: E402
 import layout  # noqa: E402
 
 SLOT = re.compile(r'^  \{"(\w*)", "([^"]*)", CFM68K_(\w+), (\d+), (\d+), (\d+), (\d+), (\d+)\},$', re.M)
-IMPORT = re.compile(r'^  \{"(\w+)", (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), CFM68K_(\w+), CFM68K_RESULT_(\w+), '
+IMPORT = re.compile(r'^  \{"(\w+)", "(\w+)", (\d+), (\d+), (\d+), (\d+), (\d+), (\d+), CFM68K_(\w+), CFM68K_RESULT_(\w+), '
                     r'(\d+), (\d+), (\d+), (\d+), (\d+), (NULL|"[^"]*"), "[^"]*", 0x([0-9a-f]+)u\},$', re.M)
 
 x80 = {"struct": {"name": "x80_t", "members": [{"name": "exp", "type": "uint16_t"}, {"name": "mantissa", "type": "uint64_t"}], "size": 10}}
@@ -38,11 +38,11 @@ TYPES = [
 def parse(text):
     slots = [dict(zip("name type kind offset slot voff size ptr".split(), (g[0], g[1], g[2], *map(int, g[3:])))) for g in SLOT.findall(text)]
     imps = {}
-    for n, idx, first, cnt, argb, pops, var, conv, res, rsize, roff, rslot, rvoff, rptr, rtype, cbmask in IMPORT.findall(text):
+    for n, lib, idx, first, cnt, argb, pops, var, conv, res, rsize, roff, rslot, rvoff, rptr, rtype, cbmask in IMPORT.findall(text):
         if n in imps:
             imps[n]["rows"] += 1
             continue
-        imps[n] = dict(index=int(idx), slots=slots[int(first):int(first) + int(cnt)], arg_bytes=int(argb), pops=int(pops), variadic=int(var),
+        imps[n] = dict(library=lib, index=int(idx), slots=slots[int(first):int(first) + int(cnt)], arg_bytes=int(argb), pops=int(pops), variadic=int(var),
                        conv=conv, result=res, rsize=int(rsize), roff=int(roff), rslot=int(rslot), rvoff=int(rvoff), rptr=int(rptr), rtype=rtype,
                        cbmask=int(cbmask, 16), rows=1)
     return imps
@@ -221,6 +221,13 @@ class Marshal(unittest.TestCase):
         # high-order byte, though Multiversal spells it SignedByte
         self.assertEqual(slots("NGetTrapAddress")[-1], (0, 2, 0, 1))
         self.assertEqual(slots("NSetTrapAddress")[-1], (0, 2, 0, 1))
+        # a row names its library by its file (G1b-8): Navigation.yaml's are NavigationLib's, the others InterfaceLib's
+        self.assertEqual({i["library"] for i in imps.values()}, {"InterfaceLib", "NavigationLib"})
+        self.assertEqual({n for n, i in imps.items() if i["library"] == "NavigationLib"},
+                         {e["body"]["name"] for e in base.gen.load(base.DEFS)[0]
+                          if e["kind"] == "function" and e["file"] == "Navigation.yaml"} & set(imps))
+        self.assertEqual((n["library"], imps["NavLoad"]["library"], imps["TickCount"]["library"]),
+                         ("NavigationLib", "NavigationLib", "InterfaceLib"))
         self.assertGreater(len(imps), 1000)
 
     def test_mutations_fail_the_rules(self):

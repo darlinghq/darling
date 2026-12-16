@@ -63,6 +63,11 @@ int main(void)
 			printf("FAIL: AVMetadataKeySpaceCommon is '%s', expected 'comn'\n", [AVMetadataKeySpaceCommon UTF8String]);
 			g_failures++;
 		}
+		if (![AVMetadataKeySpaceQuickTimeUserData isEqualToString:@"udta"] ||
+		    ![AVMetadataQuickTimeUserDataKeyTaggedCharacteristic isEqualToString:@"tagc"]) {
+			printf("FAIL: QuickTime user data metadata namespace or tagged characteristic key\n");
+			g_failures++;
+		}
 	}
 	printf(g_failures ? "FAILED\n" : "OK\n");
 	return g_failures ? 1 : 0;

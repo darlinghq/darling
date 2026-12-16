@@ -26,6 +26,7 @@
 // CPU number reads.
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "tsd_rewrite.h"
 
@@ -466,6 +467,139 @@ static void test_cpu_semantics(void)
 		"cpu semantics: model check, the original pair yields TP & 0xfff");
 }
 
+struct recorded_hit { size_t index; uint8_t kind; uint32_t reg; };
+struct record_ctx { struct recorded_hit hits[256]; size_t count; size_t stop_after; };
+
+static bool record_hit_cb(size_t index, uint8_t kind, uint32_t reg, void* raw)
+{
+	struct record_ctx* ctx = (struct record_ctx*) raw;
+	if (ctx->count < 256)
+	{
+		ctx->hits[ctx->count].index = index;
+		ctx->hits[ctx->count].kind = kind;
+		ctx->hits[ctx->count].reg = reg;
+	}
+	ctx->count++;
+	return !(ctx->stop_after > 0 && ctx->count >= ctx->stop_after);
+}
+
+static size_t ref_collect_hits(const uint32_t* insns, size_t count, bool scan_tsd, struct recorded_hit* out, size_t max_out)
+{
+	size_t n = 0;
+	for (size_t i = 0; i + 1 < count; i++)
+	{
+		uint32_t reg = 0;
+		if (scan_tsd && mldr_tsd_read_pair(insns[i], insns[i + 1], &reg))
+		{
+			if (n < max_out) { out[n] = (struct recorded_hit){ i, MLDR_THREAD_REG_TSD, reg }; }
+			n++;
+			i++;
+		}
+		else if (mldr_cpu_read_pair(insns[i], insns[i + 1], &reg))
+		{
+			if (n < max_out) { out[n] = (struct recorded_hit){ i, MLDR_THREAD_REG_CPU, reg }; }
+			n++;
+			i++;
+		}
+	}
+	return n;
+}
+
+static void test_chunk_scanner_and_patching(void)
+{
+	const uint32_t nop = 0xD503201Fu;
+	const uint32_t mrs_ro5 = MLDR_A64_MRS_TPIDRRO_EL0 | 5;
+	const uint32_t mrs_rw7 = MLDR_A64_MRS_TPIDR_EL0 | 7;
+	const size_t nwords = 256;
+	uint32_t base_buf[256];
+	int ok = 1;
+
+	// Test every starting offset 0..31 against scalar oracle + multiple chunk sizes
+	// (including pairs straddling NEON 16-word blocks at 15/16 and chunk boundaries).
+	const size_t chunk_sizes[] = { 1, 2, 15, 16, 17, 31, 32, 33, 64, nwords };
+	for (size_t off = 0; off < 32; off++)
+	{
+		for (size_t i = 0; i < nwords; i++)
+			base_buf[i] = nop;
+
+		// Valid TSD pair right at NEON 16-word straddle (off+15, off+16), false MRS before valid CPU pair,
+		// adjacent TSD + CPU pairs, and XZR/SP rejected pairs.
+		base_buf[off + 15] = mrs_ro5;
+		base_buf[off + 16] = encode_and_not7(5, 5);
+		base_buf[off + 18] = mrs_ro5; // lone MRS immediately followed by CPU pair at +19/+20
+		base_buf[off + 19] = mrs_rw7;
+		base_buf[off + 20] = encode_and_low12(0, 3, 7);
+		base_buf[off + 21] = MLDR_A64_MRS_TPIDRRO_EL0 | 31; // XZR rejected
+		base_buf[off + 22] = encode_and_not7(31, 31);
+		base_buf[off + 23] = mrs_rw7; // CPU X-register followed by TSD immediately
+		base_buf[off + 24] = encode_and_low12(1, 7, 7);
+		base_buf[off + 25] = MLDR_A64_MRS_TPIDRRO_EL0 | 12;
+		base_buf[off + 26] = encode_and_not7(12, 12);
+
+		for (int scan_tsd = 0; scan_tsd <= 1; scan_tsd++)
+		{
+			struct recorded_hit ref[256];
+			size_t ref_n = ref_collect_hits(base_buf, nwords, scan_tsd != 0, ref, 256);
+
+			for (size_t ci = 0; ci < sizeof(chunk_sizes) / sizeof(chunk_sizes[0]); ci++)
+			{
+				size_t csz = chunk_sizes[ci];
+				struct record_ctx ctx = { .count = 0, .stop_after = 0 };
+				bool has_prev = false;
+				uint32_t prev = 0;
+				size_t total = 0;
+				for (size_t pos = 0; pos < nwords;)
+				{
+					size_t len = (nwords - pos < csz) ? (nwords - pos) : csz;
+					total += mldr_thread_reg_scan_chunk(base_buf + pos, len, pos,
+						has_prev, prev, scan_tsd != 0, record_hit_cb, &ctx);
+					prev = base_buf[pos + len - 1];
+					has_prev = true;
+					pos += len;
+				}
+				ok &= (total == ref_n && ctx.count == ref_n);
+				for (size_t h = 0; h < ref_n && h < ctx.count; h++)
+				{
+					ok &= (ctx.hits[h].index == ref[h].index &&
+					       ctx.hits[h].kind == ref[h].kind &&
+					       ctx.hits[h].reg == ref[h].reg);
+				}
+			}
+		}
+
+		// Patching parity: patch_pair over recorded hits == reference rewrite functions.
+		uint32_t patched_new[256], patched_ref[256];
+		memcpy(patched_new, base_buf, sizeof(base_buf));
+		memcpy(patched_ref, base_buf, sizeof(base_buf));
+		struct mldr_cpu_number_source csrc = mldr_cpu_number_source_for(true, -32);
+		mldr_tsd_rewrite_reads(patched_ref, nwords, 64);
+		mldr_cpu_rewrite_reads(patched_ref, nwords, csrc);
+
+		struct record_ctx pctx = { .count = 0, .stop_after = 0 };
+		mldr_thread_reg_scan_chunk(patched_new, nwords, 0, false, 0, true, record_hit_cb, &pctx);
+		for (size_t h = 0; h < pctx.count; h++)
+			mldr_thread_reg_patch_pair(patched_new + pctx.hits[h].index, pctx.hits[h].kind,
+				pctx.hits[h].reg, 64, csrc);
+		ok &= (memcmp(patched_new, patched_ref, sizeof(base_buf)) == 0);
+	}
+	check(ok, "chunk scanner + patch_pair: matches scalar oracle across all offsets, chunk sizes, and NEON boundaries");
+
+	// Boundary stop_after & count==0 / has_prev edge cases.
+	struct record_ctx early = { .count = 0, .stop_after = 2 };
+	size_t early_ret = mldr_thread_reg_scan_chunk(base_buf, nwords, 0, false, 0, true, record_hit_cb, &early);
+	check(early_ret == 2 && early.count == 2, "chunk scanner: stops early when callback returns false");
+
+	// Boundary match between prev_insn and insns[0] triggers on_hit at base_index - 1.
+	uint32_t tail_only[3] = { encode_and_not7(5, 5), nop, nop };
+	struct record_ctx boundary = { .count = 0, .stop_after = 0 };
+	size_t b_ret = mldr_thread_reg_scan_chunk(tail_only, 3, 100, true, mrs_ro5, true, record_hit_cb, &boundary);
+	check(b_ret == 1 && boundary.count == 1 && boundary.hits[0].index == 99 &&
+	      boundary.hits[0].kind == MLDR_THREAD_REG_TSD && boundary.hits[0].reg == 5,
+		"chunk scanner: matches pair split across prev_insn and insns[0]");
+	check(mldr_thread_reg_scan_chunk(tail_only, 0, 10, true, mrs_ro5, true, record_hit_cb, &boundary) == 0,
+		"chunk scanner: empty chunk returns 0");
+}
+
 int main(void)
 {
 	test_encodings();
@@ -477,6 +611,7 @@ int main(void)
 	test_cpu_pair_detection();
 	test_cpu_rewrite();
 	test_cpu_semantics();
+	test_chunk_scanner_and_patching();
 	if (failures) {
 		printf("FAIL: %d checks failed\n", failures);
 		return 1;

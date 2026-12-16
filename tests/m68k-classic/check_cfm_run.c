@@ -498,7 +498,7 @@ static void quit_child(int fd, unsigned ending)
 {
 	uint8_t file[FX68_MAX];
 	size_t len = fx68_build(file, sizeof file, FX68_APP | FX68_TERM), i;
-	const uint16_t term_old[6] = { 0x2A51, 0x2B7C, 0x7E57, 0xC0DE, 0x0008, 0x4E75 };
+	const uint16_t term_old[6] = { 0x2A51, 0x2B7C, 0x7E57, 0xC0DE, 0x0008, 0x2B4F };  /* its first six words: the replacement ends in RTS */
 	uint16_t term_new[6] = { 0x52B9, 0, 0, 0x4E75, NOP, NOP };
 	uint8_t *term_at = NULL;
 	struct code c;

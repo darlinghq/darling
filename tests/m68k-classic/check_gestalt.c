@@ -53,13 +53,14 @@ static void check_default(void)
 	CHECK("Appearance is absent", undefined("appr") && undefined("apvr"));
 	CHECK("Navigation is absent", undefined("nav "));
 	CHECK("the Code Fragment Manager is present for 68k code too, since _CodeFragmentDispatch is served (C7)", is("cfrg", 1));
+	CHECK("the enhanced Standard File calls are present (gestaltStandardFile58)", is("stdf", 1));
 }
 
 static void check_absent(void)
 {
 	static const char *const absent[] = {
 		"sys1", "sys2", "sys3",  /* macOS version selectors */
-		"vm  ", "fold", "alis", "stdf", "hdwr", "evnt", "os  ", "fs  ", "snd ", "tmgr",  /* managers whose traps are not served */
+		"vm  ", "fold", "alis", "hdwr", "evnt", "os  ", "fs  ", "snd ", "tmgr",  /* managers whose traps are not served */
 		"bclk", "ram ", "lram", "dply", "otan", "zzzz",  /* what Darling answers for macOS, and what nobody answers */
 	};
 	size_t i;

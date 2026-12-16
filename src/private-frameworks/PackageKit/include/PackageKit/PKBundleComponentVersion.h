@@ -17,6 +17,15 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+@class NSDictionary, NSString;
+
 @interface PKBundleComponentVersion : NSObject
+
+@property (nonatomic, readonly, copy) NSString *shortVersionString;
+@property (nonatomic, readonly, copy) NSString *bundleVersion;
+@property (nonatomic, readonly, copy) NSString *sourceVersion;
+@property (nonatomic, readonly, copy) NSString *buildVersion;
+@property (nonatomic, readonly, copy) NSString *combinedVersionString;
+@property (nonatomic, readonly, copy) NSDictionary *attributeDictionary;
 
 @end

@@ -85,6 +85,8 @@ AVAssetImageGeneratorApertureMode const AVAssetImageGeneratorApertureModeEncoded
 NSString *const AVVideoCompressionPropertiesKey = @"AVVideoCompressionPropertiesKey";
 NSString *const AVVideoHeightKey = @"AVVideoHeightKey";
 NSString *const AVVideoMaxKeyFrameIntervalKey = @"MaxKeyFrameInterval";
+// Matches the encoder setting reported by macOS 26.7.3.
+NSString *const AVVideoExpectedSourceFrameRateKey = @"ExpectedFrameRate";
 NSString *const AVVideoWidthKey = @"AVVideoWidthKey";
 
 // Video output settings keys and values written by AVAssetWriterInput clients.
@@ -176,6 +178,10 @@ const AVMetadataKey AVMetadataCommonKeyDescription = @"description";
 const AVMetadataKey AVMetadataCommonKeyTitle = @"title";
 
 const AVMetadataKey AVMetadataID3MetadataKeyUserURL = @"WXXX";
+
+// QuickTime four-character identifiers reported by macOS 26.7.3.
+const AVMetadataKeySpace AVMetadataKeySpaceQuickTimeUserData = @"udta";
+const AVMetadataKey AVMetadataQuickTimeUserDataKeyTaggedCharacteristic = @"tagc";
 
 const AVCaptureSessionPreset AVCaptureSessionPresetPhoto = @"AVCaptureSessionPresetPhoto";
 

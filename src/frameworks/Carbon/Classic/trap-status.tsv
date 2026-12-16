@@ -446,6 +446,7 @@ PBFlushVolSync	darling		fn=classic_PBFlushVolSync ptrs=ioNamePtr
 PBGetVInfoSync	darling		fn=classic_PBGetVInfoSync ptrs=ioNamePtr
 PBUnmountVol	darling		ptrs=ioNamePtr
 PBHGetVInfoSync	darling		fn=classic_PBHGetVInfoSync ptrs=ioNamePtr
+PBSetVInfoSync	darling	the volume's dates and attributes are not stored: succeeds for a volume that is there (classic_files.c, GUESS)	fn=classic_PBSetVInfoSync ptrs=ioNamePtr
 PBHDeleteSync	darling		fn=classic_PBHDeleteSync ptrs=ioNamePtr
 PBHGetFInfoSync	darling		fn=classic_PBHGetFInfoSync ptrs=ioNamePtr
 PBHSetFInfoSync	darling		fn=classic_PBHSetFInfoSync ptrs=ioNamePtr
@@ -771,7 +772,7 @@ FindDialogItem	darling		ptrs=none
 UpdateDialog	darling		ptrs=none
 ParamText	darling	
 ErrorSound	darling		ptrs=none procs=sp
-GetDialogItem	darling		ptrs=none
+GetDialogItem	darling	the item of a userItem is the 68k procedure that SetDialogItem was given, not its thunk (procout=)	ptrs=none procout=item:itype:UserItemUPP
 GetDialogItemText	darling	
 SetDialogItemText	darling	
 SelectDialogItemText	darling		ptrs=none
@@ -1064,6 +1065,7 @@ FSpExchangeFiles	darling		fn=classic_FSpExchangeFiles ptrs=none,none
 PBOffLine	darling	the startup volume stays on line (GUESS F4)	fn=classic_PBOffLine ptrs=ioNamePtr
 PBMountVol	darling	Darling has no disk drives (GUESS F5)	fn=classic_PBMountVol ptrs=ioNamePtr
 PBHGetVInfoAsync	darling		fn=classic_PBHGetVInfoAsync ptrs=ioNamePtr
+PBSetVInfoAsync	darling		fn=classic_PBSetVInfoAsync ptrs=ioNamePtr
 PBHRenameAsync	darling		fn=classic_PBHRenameAsync ptrs=ioNamePtr,ioMisc
 PBGetVolAsync	darling		fn=classic_PBGetVolAsync ptrs=ioNamePtr
 PBHGetVolAsync	darling		fn=classic_PBHGetVolAsync ptrs=ioNamePtr

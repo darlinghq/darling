@@ -435,6 +435,7 @@
 { "_HIReceiveNextEventMatchingWithOptions", 0x1u },
 { "_HIRemoveEventPollProc", 0x1u },
 { "_HISetClassicControlDefinitions", 0x1u },
+{ "_HISetClassicResourceLoader", 0x1u },
 { "_HISetClassicWindowDefinitions", 0x1u },
 { "_HISetEventStreamFilter", 0x1u },
 { "_HIWindowsForEachStrip", 0x1u },

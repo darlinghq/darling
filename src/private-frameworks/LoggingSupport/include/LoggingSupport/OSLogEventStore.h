@@ -21,4 +21,6 @@
 
 @interface OSLogEventStore : NSObject
 
++ (instancetype)localStore;
+
 @end

@@ -1117,7 +1117,7 @@ static uint32_t check_load(struct run *r, struct tstate *t, uint32_t hook, uint3
    looked up with ResLoad off in the application's file, which gives the zone handle with no block, and the routine in the vector (or the
    default routine) loads it. 1 with the bytes of the resource, 0 when no routine is in the vector or the resource is not there (the loader
    reads it as it does without one). */
-static int hooked_resource(void *ctx, uint32_t type, int16_t id, const uint8_t **data, uint32_t *size)
+static int hooked_resource(void *ctx, uint32_t type, int16_t id, const uint8_t **data, uint32_t *size, uint32_t *out_handle)
 {
 	struct run *r = ctx;
 	struct classic_launch *l = r->l;
@@ -1150,11 +1150,13 @@ static int hooked_resource(void *ctx, uint32_t type, int16_t id, const uint8_t *
 		return 0;
 	*data = cg_host(&l->env, master_of(r, handle));
 	*size = (uint32_t)classic_zone_handle_size(l->mem.zone, handle);
+	if (out_handle != NULL)
+		*out_handle = handle;
 	return 1;
 }
 
 /* for the Toolbox functions that run without the engine lock (classic_glue_env checked_resource): the lock is taken for the routine in the vector */
-static int checked_resource(void *ctx, uint32_t type, int16_t id, const uint8_t **data, uint32_t *size)
+static int checked_resource(void *ctx, uint32_t type, int16_t id, const uint8_t **data, uint32_t *size, uint32_t *handle)
 {
 	struct run *r = ctx;
 	int took = !engine_held_by_me(r), found;
@@ -1164,7 +1166,7 @@ static int checked_resource(void *ctx, uint32_t type, int16_t id, const uint8_t 
 		engine_lock(r);
 		__sync_fetch_and_sub(&r->waiting, 1);
 	}
-	found = hooked_resource(ctx, type, id, data, size);
+	found = hooked_resource(ctx, type, id, data, size, handle);
 	if (took)
 		engine_unlock(r);
 	return found;
@@ -1172,7 +1174,7 @@ static int checked_resource(void *ctx, uint32_t type, int16_t id, const uint8_t 
 
 static int segment_code_hook(void *ctx, int16_t id, const uint8_t **data, uint32_t *size)
 {
-	return hooked_resource(ctx, CLASSIC_RES_CODE, id, data, size);
+	return hooked_resource(ctx, CLASSIC_RES_CODE, id, data, size, NULL);
 }
 
 /* The Resource Manager's calls that hand out a handle while the program has patched $A0FC. A look-up goes with ResLoad off, which gives the
@@ -1393,12 +1395,16 @@ static uint32_t cfm_call_vector(void *ctx, uint32_t tvect, uint32_t arg)
 		: call_vector(ctx, tvect, CFM_TERM_PROC_INFO, 0, "a fragment's termination routine");
 }
 
-/* host.m68k_call of the application's own fragment (cfm_run): its init routine (arg = the init block) and its main (arg 0) only; the term goes
-   to at_exit_m68k, and what a library's init or term does goes through host.call above. Not cfm_call_vector, which takes arg 0 for a term. */
-static uint32_t app_call(void *ctx, uint32_t tvect, uint32_t arg)
+/* host.m68k_call and host.m68k_call0 of the application's own fragment (cfm_run): its init routine (arg = the init block) and its main, which takes
+   nothing. The term goes to at_exit_m68k, and what a library's init or term does goes through host.call above. */
+static uint32_t app_init(void *ctx, uint32_t tvect, uint32_t arg)
 {
-	return arg != 0 ? call_vector(ctx, tvect, CFM_INIT_PROC_INFO, arg, "the application's initialization routine")
-		: call_vector(ctx, tvect, CFM_MAIN_PROC_INFO, 0, "the application's main routine");
+	return call_vector(ctx, tvect, CFM_INIT_PROC_INFO, arg, "the application's initialization routine");
+}
+
+static uint32_t app_main(void *ctx, uint32_t tvect)
+{
+	return call_vector(ctx, tvect, CFM_MAIN_PROC_INFO, 0, "the application's main routine");
 }
 
 /* The quit of a process (RT 9-8 step 5: the clean-up that ExitToShell performs; RT 1-36: the application's closure is released first, then
@@ -1434,7 +1440,7 @@ static void app_at_exit(void *ctx, uint32_t tvect)
    status of the run is the low 8 bits of main's D0, as for a PowerPC application (cfm_main.c); a D0 other than 0 is also said (GUESS C104). */
 static int run_cfm_app(struct run *r)
 {
-	const struct cfm_host h = { .ctx = r, .runs_m68k = 1, .m68k_ctx = r, .m68k_call = app_call, .at_exit_m68k = app_at_exit };
+	const struct cfm_host h = { .ctx = r, .runs_m68k = 1, .m68k_ctx = r, .m68k_call = app_init, .m68k_call0 = app_main, .at_exit_m68k = app_at_exit };
 	struct cfm_error ce;
 	uint32_t result = 0;
 
