@@ -49,6 +49,7 @@
 struct rxpc_connection_state {
     int fd;
     struct rxpc_stream *stream;
+    remote_service_t service;
     dispatch_queue_t queue;
     dispatch_queue_t target;
     dispatch_source_t read_source;
@@ -64,6 +65,8 @@ struct rxpc_connection_state {
 
 @interface OS_xpc_remote_connection ()
 - (instancetype)initWithFD:(int)fd queue:(dispatch_queue_t)queue listener:(bool)listener;
+- (instancetype)initWithService:(remote_service_t)service queue:(dispatch_queue_t)queue;
+- (BOOL)configureFD:(int)fd;
 - (void)setHandler:(xpc_handler_t)handler;
 - (int)appendBytes:(const void *)bytes length:(size_t)length;
 - (int)receiveMessage:(const struct rxpc_message *)message;
@@ -106,16 +109,30 @@ static int receive_message(const struct rxpc_message *message, void *context)
     _state->stream = rxpc_stream_create(listener, write_output, receive_message, self);
     _state->connection_token = atomic_fetch_add_explicit(&next_connection_token, 1, memory_order_relaxed);
     _state->next_id = listener ? 2 : 1;
-    int flags = fcntl(fd, F_GETFL);
-    int no_signal = 1;
-    if (!_state->queue || !_state->outgoing || !_state->replies || !_state->stream || flags < 0 ||
-        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &no_signal, sizeof(no_signal)) < 0 ||
-        fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) {
+    if (!_state->queue || !_state->outgoing || !_state->replies || !_state->stream ||
+        (fd >= 0 && ![self configureFD:fd])) {
         [self release];
         return nil;
     }
-    _state->fd = fd;
     return self;
+}
+
+- (instancetype)initWithService:(remote_service_t)service queue:(dispatch_queue_t)queue
+{
+    if ((self = [self initWithFD:-1 queue:queue listener:false]))
+        _state->service = [service retain];
+    return self;
+}
+
+- (BOOL)configureFD:(int)fd
+{
+    int flags = fcntl(fd, F_GETFL);
+    int no_signal = 1;
+    if (flags < 0 || setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &no_signal, sizeof(no_signal)) < 0 ||
+        fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0)
+        return NO;
+    _state->fd = fd;
+    return YES;
 }
 
 - (void)dealloc
@@ -125,6 +142,7 @@ static int receive_message(const struct rxpc_message *message, void *context)
             close(_state->fd);
         if (_state->handler)
             Block_release(_state->handler);
+        [_state->service release];
         [_state->replies release];
         [_state->outgoing release];
         rxpc_stream_destroy(_state->stream);
@@ -152,6 +170,15 @@ static int receive_message(const struct rxpc_message *message, void *context)
         struct rxpc_connection_state *state = self->_state;
         if (state->closed || state->read_source)
             return;
+        if (state->service) {
+            int fd = remote_service_create_connected_socket(state->service);
+            if (fd < 0 || ![self configureFD:fd]) {
+                if (fd >= 0)
+                    close(fd);
+                [self finish];
+                return;
+            }
+        }
         if (rxpc_stream_start(state->stream)) {
             [self finish];
             return;
@@ -341,7 +368,29 @@ xpc_remote_connection_t xpc_remote_connection_create_with_connected_fd(int fd, d
     uint64_t version_flags, uint64_t connection_mode)
 {
     (void)version_flags;
+    if (fd < 0) {
+        errno = EBADF;
+        return nil;
+    }
     return [[OS_xpc_remote_connection alloc] initWithFD:fd queue:queue listener:(connection_mode & 1) != 0];
+}
+
+xpc_remote_connection_t xpc_remote_connection_create_with_remote_service(remote_service_t service,
+    dispatch_queue_t queue)
+{
+    if (!service) {
+        errno = EINVAL;
+        return nil;
+    }
+    xpc_object_t properties = remote_service_copy_properties(service);
+    bool uses_remotexpc = properties && xpc_dictionary_get_bool(properties, "UsesRemoteXPC");
+    if (properties)
+        xpc_release(properties);
+    if (!uses_remotexpc) {
+        errno = ENOTSUP;
+        return nil;
+    }
+    return [[OS_xpc_remote_connection alloc] initWithService:service queue:queue];
 }
 
 void xpc_remote_connection_set_event_handler(xpc_remote_connection_t connection, xpc_handler_t handler)
