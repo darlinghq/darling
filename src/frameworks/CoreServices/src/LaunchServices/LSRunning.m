@@ -210,40 +210,63 @@ static CFStringRef copyProcessExecutablePath(pid_t pid)
 	return CFStringCreateWithCString(NULL, buf, kCFStringEncodingUTF8);
 }
 
-// The name of a process: the display name of the application bundle the
-// executable sits in (<name>.app/Contents/MacOS/<executable>), the bundle
-// name when it has no display name, else the executable's file name.
+// A running app's bundle can be located from the kernel's executable path.
+static CFBundleRef copyProcessApplicationBundle(CFStringRef exePath)
+{
+	if (!exePath)
+		return NULL;
+
+	CFRange component = CFStringFind(exePath, CFSTR(".app/Contents/MacOS/"), kCFCompareBackwards);
+	if (component.location == kCFNotFound)
+		return NULL;
+
+	CFStringRef path = CFStringCreateWithSubstring(NULL, exePath, CFRangeMake(0, component.location + 4));
+	CFURLRef url = path ? CFURLCreateWithFileSystemPath(NULL, path, kCFURLPOSIXPathStyle, true) : NULL;
+	CFBundleRef bundle = url ? CFBundleCreate(NULL, url) : NULL;
+	if (url)
+		CFRelease(url);
+	if (path)
+		CFRelease(path);
+	return bundle;
+}
+
+static CFStringRef copyProcessBundleIdentifier(pid_t pid)
+{
+	CFStringRef path = copyProcessExecutablePath(pid);
+	CFBundleRef bundle = copyProcessApplicationBundle(path);
+	CFStringRef value = bundle ? CFBundleGetIdentifier(bundle) : NULL;
+	if (value && CFStringGetLength(value) > 0)
+		CFRetain(value);
+	else
+		value = NULL;
+	if (bundle)
+		CFRelease(bundle);
+	if (path)
+		CFRelease(path);
+	return value;
+}
+
+// An application's display name, its bundle name, or the executable's file name.
 static CFStringRef copyProcessDisplayName(CFStringRef exePath)
 {
-	CFStringRef name = NULL;
-	CFRange found = CFStringFind(exePath, CFSTR(".app/Contents/MacOS/"), kCFCompareBackwards);
-
-	if (found.location != kCFNotFound)
+	CFBundleRef bundle = copyProcessApplicationBundle(exePath);
+	if (bundle)
 	{
-		CFStringRef bundlePath = CFStringCreateWithSubstring(NULL, exePath, CFRangeMake(0, found.location + 4));
-		CFURLRef url = CFURLCreateWithFileSystemPath(NULL, bundlePath, kCFURLPOSIXPathStyle, true);
-		CFBundleRef bundle = url ? CFBundleCreate(NULL, url) : NULL;
+		CFTypeRef value = CFBundleGetValueForInfoDictionaryKey(bundle, _kCFBundleDisplayNameKey);
+		if (!value || CFGetTypeID(value) != CFStringGetTypeID() || CFStringGetLength(value) == 0)
+			value = CFBundleGetValueForInfoDictionaryKey(bundle, kCFBundleNameKey);
+		if (value && CFGetTypeID(value) == CFStringGetTypeID() && CFStringGetLength(value) > 0)
+			CFRetain(value);
+		else
+			value = NULL;
+		CFRelease(bundle);
+		if (value)
+			return value;
+	}
 
-		if (bundle)
-		{
-			CFTypeRef value = CFBundleGetValueForInfoDictionaryKey(bundle, _kCFBundleDisplayNameKey);
-			if (!value || CFGetTypeID(value) != CFStringGetTypeID() || CFStringGetLength(value) == 0)
-				value = CFBundleGetValueForInfoDictionaryKey(bundle, kCFBundleNameKey);
-			if (value && CFGetTypeID(value) == CFStringGetTypeID() && CFStringGetLength(value) > 0)
-				name = CFRetain(value);
-			CFRelease(bundle);
-		}
-		if (url)
-			CFRelease(url);
-		CFRelease(bundlePath);
-	}
-	if (!name)
-	{
-		CFRange slash = CFStringFind(exePath, CFSTR("/"), kCFCompareBackwards);
-		CFIndex start = slash.location == kCFNotFound ? 0 : slash.location + 1;
-		name = CFStringCreateWithSubstring(NULL, exePath, CFRangeMake(start, CFStringGetLength(exePath) - start));
-	}
-	return name;
+	CFRange slash = CFStringFind(exePath, CFSTR("/"), kCFCompareBackwards);
+	CFIndex start = slash.location == kCFNotFound ? 0 : slash.location + 1;
+	return CFStringCreateWithSubstring(NULL, exePath, CFRangeMake(start, CFStringGetLength(exePath) - start));
 }
 
 OSStatus _LSSetApplicationInformationItem(int sessionID, LSASNRef asn, CFStringRef key, CFStringRef value, CFDictionaryRef *info)
@@ -290,6 +313,8 @@ CFTypeRef _LSCopyApplicationInformationItem(int sessionID, CFTypeRef asn, CFStri
 	}
 	if (CFEqual(what, _kLSExecutablePathKey))
 		return copyProcessExecutablePath(pid);
+	if (CFEqual(what, kCFBundleIdentifierKey))
+		return copyProcessBundleIdentifier(pid);
 	if (CFEqual(what, _kLSDisplayNameKey))
 	{
 		CFStringRef path = copyProcessExecutablePath(pid);
@@ -305,7 +330,7 @@ CFTypeRef _LSCopyApplicationInformationItem(int sessionID, CFTypeRef asn, CFStri
 
 CFDictionaryRef _LSCopyApplicationInformation(int sessionID, CFTypeRef asn, int unknown)
 {
-	CFStringRef keys[] = { _kLSASNKey, _kLSPIDKey, _kLSExecutablePathKey, _kLSDisplayNameKey, _kLSApplicationTypeKey };
+	CFStringRef keys[] = { _kLSASNKey, _kLSPIDKey, _kLSExecutablePathKey, _kLSDisplayNameKey, _kLSApplicationTypeKey, kCFBundleIdentifierKey };
 	CFMutableDictionaryRef dict = NULL;
 
 	if (asnToPid(asn) < 0)
@@ -382,6 +407,67 @@ CFArrayRef _LSCopyApplicationArray(int sessionID)
 	}
 	free(pids);
 	return array;
+}
+
+CFArrayRef _LSCopyMatchingApplicationsWithItems(LSSessionID sessionID, CFIndex count, CFTypeRef *keys, CFTypeRef *values)
+{
+	if (count < 0 || (count > 0 && (!keys || !values)))
+		return NULL;
+
+	for (CFIndex index = 0; index < count; ++index)
+	{
+		if (!keys[index] || CFGetTypeID(keys[index]) != CFStringGetTypeID() || !values[index])
+			return NULL;
+		// Bundle metadata and PID are not proof of the supplied audit identity.
+		if (CFEqual(keys[index], _kLSAuditTokenKey))
+			return NULL;
+	}
+
+	CFArrayRef processes = _LSCopyApplicationArray(sessionID);
+	if (!processes)
+		return NULL;
+
+	CFMutableArrayRef matches = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+	if (!matches)
+	{
+		CFRelease(processes);
+		return NULL;
+	}
+
+	for (CFIndex index = 0; index < CFArrayGetCount(processes); ++index)
+	{
+		LSASNRef asn = CFArrayGetValueAtIndex(processes, index);
+		CFStringRef identifier = _LSCopyApplicationInformationItem(sessionID, asn, kCFBundleIdentifierKey);
+		if (!identifier)
+			continue;
+
+		Boolean matched = true;
+		for (CFIndex criterion = 0; criterion < count && matched; ++criterion)
+		{
+			if (CFEqual(keys[criterion], kCFBundleIdentifierKey))
+			{
+				matched = CFEqual(identifier, values[criterion]);
+				continue;
+			}
+
+			CFTypeRef property = _LSCopyApplicationInformationItem(sessionID, asn, keys[criterion]);
+			matched = property && CFEqual(property, values[criterion]);
+			if (property)
+				CFRelease(property);
+		}
+		if (matched)
+			CFArrayAppendValue(matches, asn);
+		CFRelease(identifier);
+	}
+	CFRelease(processes);
+
+	// Native reports no result for a query without matching applications.
+	if (CFArrayGetCount(matches) == 0)
+	{
+		CFRelease(matches);
+		return NULL;
+	}
+	return matches;
 }
 
 void _LSSetApplicationLaunchServicesServerConnectionStatus(uint64_t flags, LSServerConnectionAllowedBlock block)
