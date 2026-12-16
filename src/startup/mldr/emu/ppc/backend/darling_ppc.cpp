@@ -21,7 +21,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // (src/external/dolphin-ppc) behind a C interface. Each host thread that runs guest code has one CPUContext, which
 // DARLING_PPC_CORE chooses the core of (interpreter, cached or jit). The guest's memory is this process's low 4 GiB
 // (base 0), and the JIT needs one inaccessible host page right after it, at 0x1_0000_0000 (the contract is in MMU.h of
-// dolphin-ppc): the backend reserves it when the core is the JIT. mldr-macos reserves its own window; see ppc_host.c.
+// dolphin-ppc): the backend reserves it when the core is the JIT.
+// The macOS host (emu/ppc/macos/ppc_host.c) reserves its own 4 GiB window instead.
 
 #include "darling_ppc_common.h"
 

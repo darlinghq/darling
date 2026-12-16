@@ -57,6 +57,7 @@ set(DARLING_SWIFT_GENERATED_DYLIBS
 set(DARLING_SWIFT_FRAMEWORKS
 	Combine
 	CryptoKit
+	DeveloperToolsSupport
 )
 
 # Builds the whole flag string once; it is identical for every target.

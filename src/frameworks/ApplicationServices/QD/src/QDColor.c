@@ -451,4 +451,20 @@ void SetPixelsState(PixMapHandle pm, GWorldFlags state)
 		*s = (SInt8) (state & 0xC0);
 }
 
+// AllowPurgePixels and NoPurgePixels set and clear the purge flag of the pixels (Imaging With QuickDraw, "Offscreen Graphics Worlds"); the pixels
+// are never purged here, so the flag only takes part in GetPixelsState
+void AllowPurgePixels(PixMapHandle pm)
+{
+	SInt8 *s = pm && *pm ? stateOf(pm) : NULL;
+	if (s)
+		*s = (SInt8) (*s | 0x40);
+}
+
+void NoPurgePixels(PixMapHandle pm)
+{
+	SInt8 *s = pm && *pm ? stateOf(pm) : NULL;
+	if (s)
+		*s = (SInt8) (*s & ~0x40);
+}
+
 #endif /* !__LP64__ */

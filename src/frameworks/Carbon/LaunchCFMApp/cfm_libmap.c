@@ -25,6 +25,7 @@
 #define PRINT NESTED("Carbon", "Print")
 #define QUICKTIME FRAMEWORKS "QuickTime.framework/Versions/A/QuickTime"
 #define QUESA FRAMEWORKS "Quesa.framework/Versions/A/Quesa"
+#define INPUTSPROCKET FRAMEWORKS "InputSprocket.framework/Versions/A/InputSprocket"
 
 #define RAVE FRAMEWORKS "RAVE.framework/Versions/A/RAVE"
 
@@ -54,6 +55,8 @@ static const char *const quicktime_images[] = { QUICKTIME };
 static const char *const rave_images[] = { RAVE };
 /* QuickDraw 3D, which Quesa implements (the QuickDraw 3D API on OpenGL), as a framework of its own */
 static const char *const quickdraw3d_images[] = { QUESA };
+/* InputSprocket, the input abstraction of games of the classic Mac OS (PowerPC only), as a framework of its own */
+static const char *const inputsprocket_images[] = { INPUTSPROCKET };
 
 static const struct cfm_library_group libc = GROUP(libc_images);
 static const struct cfm_library_group math = GROUP(math_images);
@@ -67,8 +70,9 @@ static const struct cfm_library_group printing = GROUP(printing_images);
 static const struct cfm_library_group quicktime = GROUP(quicktime_images);
 static const struct cfm_library_group rave = GROUP(rave_images);
 static const struct cfm_library_group quickdraw3d = GROUP(quickdraw3d_images);
+static const struct cfm_library_group inputsprocket = GROUP(inputsprocket_images);
 
-/* NameRegistryLib, InputSprocketLib and the Internet Config library have no
+/* NameRegistryLib and the Internet Config library have no
    row: no framework of the tree that has a PowerPC slice provides them, and a name with no row is a missing library. */
 static const struct { const char *name; const struct cfm_library_group *group; } rows[] = {
 	{ "StdCLib", &libc },
@@ -116,6 +120,8 @@ static const struct { const char *name; const struct cfm_library_group *group; }
 	   QuickDraw 3D has no row: Quesa has no counterpart of it. */
 	{ "QuickDraw\252 3D", &quickdraw3d },
 	{ "Quesa", &quickdraw3d },
+	/* InputSprocket: the name programs import it by (the import tables of PowerPC games name "InputSprocketLib") */
+	{ "InputSprocketLib", &inputsprocket },
 };
 
 const struct cfm_library_group *cfm_library_group(const char *name)

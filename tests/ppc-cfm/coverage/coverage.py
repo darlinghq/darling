@@ -448,6 +448,8 @@ GROUPS = {
     "QuickDraw\\xAA 3D": ["Quesa"], "Quesa": ["Quesa"],
     # QuickDraw 3D RAVE (the 3D rasterization API), implemented by RAVE.framework
     "QuickDraw\\xAA 3D Accelerator": ["RAVE"],
+    # InputSprocket, the input abstraction of games (PowerPC only)
+    "InputSprocketLib": ["InputSprocket"],
 }
 for _name in ("CarbonLib", "InterfaceLib", "AppearanceLib", "ControlsLib", "WindowsLib", "DragLib", "ContextualMenu"):
     GROUPS[_name] = TOOLBOX

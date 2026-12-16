@@ -13,6 +13,7 @@
 
 #include <CarbonCore/MixedModeCallable.h>
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/MacMemory.h>
 #include <CoreGraphics/CGDirectDisplay.h>
 #include <QD/QD.h>
 #include <stdint.h>
@@ -157,6 +158,37 @@ OSErr DMGetDisplayIDByGDevice(GDHandle displayDevice, DisplayIDType* displayID, 
 	return id ? noErr : kDMDisplayNotFoundErr;
 }
 
+// DMGetGDeviceByDisplayID(displayID, device, failToMain): the graphics device of a display. A display that has none gives the main device when
+// failToMain is set, and kDMDisplayNotFoundErr (with a NULL device) when it is not.
+OSErr DMGetGDeviceByDisplayID(DisplayIDType displayID, GDHandle* displayDevice, Boolean failToMain)
+{
+	if (!displayDevice)
+		return paramErr;
+	GDHandle device = deviceOfDisplay(displayID);
+
+	if (!device && failToMain)
+		device = DMGetFirstScreenDevice(false);
+	*displayDevice = device;
+	return device ? noErr : kDMDisplayNotFoundErr;
+}
+
+// DMBeginConfigureDisplays(state) and DMEndConfigureDisplays(state): the bracket of a change of the screens (the state handle of the
+// calls in between). The screens are not changed by a program here, so the state is an empty handle that the end call disposes of.
+OSErr DMBeginConfigureDisplays(Handle* displayState)
+{
+	if (!displayState)
+		return paramErr;
+	*displayState = NewHandleClear(sizeof(UInt32));
+	return *displayState ? noErr : memFullErr;
+}
+
+OSErr DMEndConfigureDisplays(Handle displayState)
+{
+	if (displayState)
+		DisposeHandle(displayState);
+	return noErr;
+}
+
 OSErr DMNewDisplayModeList(DisplayIDType displayID, unsigned long modeListFlags, unsigned long reserved, DMListIndexType* displayModeCount,
 	DMListType* displayModeList)
 {
@@ -213,6 +245,28 @@ static Boolean modeIsCurrent(GDHandle device, UInt32 mode)
 		current = ((struct ModeList*) list)->modes[i].resolution.csDisplayModeID == mode;
 	DMDisposeList(list);
 	return current;
+}
+
+// DMGetDisplayMode(device, switchInfo): the mode the screen is in, as the record that DMSetDisplayMode and the video driver take back: the
+// depth mode (csMode), the display mode (csData: the ID of the mode in the list of the screen) and the base address of the pixels (csBaseAddr, which
+// the pixel map of the device gives). The screen is in the one mode of its list.
+OSErr DMGetDisplayMode(GDHandle theDevice, VDSwitchInfoRec* switchInfo)
+{
+	DMListType list;
+	DMListIndexType count;
+
+	if (!theDevice || !*theDevice || !switchInfo)
+		return paramErr;
+	if (!TestDeviceAttribute(theDevice, 13))
+		return kDMNotFoundErr;
+	if (DMNewDisplayModeList(QDGetCGDirectDisplayID(theDevice), 0, 0, &count, &list) != noErr)
+		return kDMDisplayNotFoundErr;
+	memset(switchInfo, 0, sizeof(*switchInfo));
+	switchInfo->csMode = (SInt16) modeOfDepth((short) (*(*theDevice)->gdPMap)->pixelSize);
+	switchInfo->csData = count ? ((struct ModeList*) list)->modes[0].resolution.csDisplayModeID : 0;
+	switchInfo->csBaseAddr = (*(*theDevice)->gdPMap)->baseAddr;
+	DMDisposeList(list);
+	return noErr;
 }
 
 OSErr DMCheckDisplayMode(GDHandle theDevice, unsigned long mode, unsigned long depthMode, unsigned long* switchFlags, unsigned long reserved,
