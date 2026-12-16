@@ -95,6 +95,15 @@ static NSDictionary *DMOperationDetails(NSString *action, DADiskRef disk, DMDisk
     return details;
 }
 
+NSError *DMNSError(int status)
+{
+    // QUIRK: the native conversion produces no NSError for the observed status
+    // ranges, including Disk Arbitration returns. Black-box macOS 26.7.3.
+    // Test: tests/diskmanagement-error-conversion.m.
+    (void)status;
+    return nil;
+}
+
 @implementation DMManager
 
 - (void)dealloc

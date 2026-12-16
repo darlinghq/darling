@@ -21,6 +21,8 @@ void* DMLocalizedUserErrorString(void);
 void* DMUnlocalizedTechnicalErrorString(void);
 
 #import <Foundation/Foundation.h>
+
+NSError *DMNSError(int status);
 #import <DiskManagement/_DMListDA.h>
 #import <DiskManagement/_DMClaimDA.h>
 #import <DiskManagement/_DMWaitIdleDA.h>
