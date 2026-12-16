@@ -42,6 +42,10 @@ enum cfm_status cfm_run(const struct cfm_fragment *f, const struct cfm_host *hos
 		else
 			host->at_exit(host->ctx, e->term.address);
 	}
-	*main_result = call_fragment(f, host, e->main.address, 0);
+	/* a CFM-68K main takes no parameter (GUESS L3), so nothing is pushed for it; r3 = 0 is all a PowerPC one can be given */
+	if (f->arch == PEF_ARCH_M68K && host->m68k_call0 != NULL)
+		*main_result = host->m68k_call0(host->m68k_ctx, e->main.address);
+	else
+		*main_result = host->call(host->ctx, e->main.address, 0);
 	return CFM_OK;
 }
