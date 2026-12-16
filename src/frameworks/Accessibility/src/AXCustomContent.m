@@ -28,7 +28,7 @@ static NSString *const kAXCustomContentImportanceKey = @"importance";
 static NSAttributedString *AXAttributedCopyOrEmpty(NSAttributedString *text)
 {
     if (text != nil) {
-        return [text copy];
+        return [[NSAttributedString alloc] initWithAttributedString:text];
     }
     return [[NSAttributedString alloc] initWithString:@""];
 }
@@ -120,7 +120,7 @@ static NSAttributedString *AXNormalizeDecodedAttributedText(id object)
 
 - (NSAttributedString *)attributedLabel
 {
-    return [[_attributedLabel copy] autorelease];
+    return [[_attributedLabel retain] autorelease];
 }
 
 - (NSString *)value
@@ -130,7 +130,7 @@ static NSAttributedString *AXNormalizeDecodedAttributedText(id object)
 
 - (NSAttributedString *)attributedValue
 {
-    return [[_attributedValue copy] autorelease];
+    return [[_attributedValue retain] autorelease];
 }
 
 - (AXCustomContentImportance)importance
@@ -178,12 +178,20 @@ static NSAttributedString *AXNormalizeDecodedAttributedText(id object)
     if ([coder allowsKeyedCoding]) {
         NSSet *allowedClasses = [NSSet setWithObjects:[NSAttributedString class], [NSString class], nil];
         rawLabel = [coder decodeObjectOfClasses:allowedClasses forKey:kAXCustomContentAttributedLabelKey];
-        if (rawLabel == nil) {
+        if (rawLabel == nil && [coder error] == nil && ![coder containsValueForKey:kAXCustomContentAttributedLabelKey]) {
             rawLabel = [coder decodeObjectOfClasses:allowedClasses forKey:kAXCustomContentLabelFallbackKey];
         }
+        if ([coder error] != nil) {
+            [self release];
+            return nil;
+        }
         rawValue = [coder decodeObjectOfClasses:allowedClasses forKey:kAXCustomContentAttributedValueKey];
-        if (rawValue == nil) {
+        if (rawValue == nil && [coder error] == nil && ![coder containsValueForKey:kAXCustomContentAttributedValueKey]) {
             rawValue = [coder decodeObjectOfClasses:allowedClasses forKey:kAXCustomContentValueFallbackKey];
+        }
+        if ([coder error] != nil) {
+            [self release];
+            return nil;
         }
         rawImportance = [coder decodeIntegerForKey:kAXCustomContentImportanceKey];
     } else {

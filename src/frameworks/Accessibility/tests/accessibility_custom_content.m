@@ -140,6 +140,21 @@ static void test_equality_and_nil_safety(void)
     AXCustomContent *styled = [AXCustomContent customContentWithAttributedLabel:styledL attributedValue:attrV];
     CHECK(![plain isEqual:styled]);
 
+    AXCustomContent *diffValue = [AXCustomContent customContentWithLabel:@"Size" value:@"8 MB"];
+    CHECK(![plain isEqual:diffValue]);
+
+    NSAttributedString *styledV1 = [[[NSAttributedString alloc] initWithString:@"4 MB" attributes:@{ @"AXUnit": @"MB" }] autorelease];
+    NSAttributedString *styledV2 = [[[NSAttributedString alloc] initWithString:@"4 MB" attributes:@{ @"AXUnit": @"MiB" }] autorelease];
+    AXCustomContent *attrVal1 = [AXCustomContent customContentWithAttributedLabel:attrL attributedValue:styledV1];
+    AXCustomContent *attrVal2 = [AXCustomContent customContentWithAttributedLabel:attrL attributedValue:styledV2];
+    CHECK(![plain isEqual:attrVal1]);
+    CHECK(![attrVal1 isEqual:attrVal2]);
+    NSMutableAttributedString *mutableAttrVal = [[[NSMutableAttributedString alloc] initWithString:@"4 MB" attributes:@{ @"AXUnit": @"MB" }] autorelease];
+    AXCustomContent *fromMutableAttrVal = [AXCustomContent customContentWithAttributedLabel:attrL attributedValue:mutableAttrVal];
+    [mutableAttrVal replaceCharactersInRange:NSMakeRange(0, mutableAttrVal.length) withString:@"99 GB"];
+    CHECK([fromMutableAttrVal.attributedValue isEqualToAttributedString:styledV1]);
+    CHECK([fromMutableAttrVal.attributedValue classForCoder] == [NSAttributedString class]);
+
     NSString *nilString = nil;
     AXCustomContent *nilPlain = [AXCustomContent customContentWithLabel:nilString value:nilString];
     CHECK(nilPlain != nil);
@@ -207,6 +222,19 @@ static void test_secure_coding(void)
     }
     CHECK(badSecureDecoded == nil);
     [badSecureUnarchiver finishDecoding];
+
+    // Explicit nil on primary attributed key must not fall back to plain label/value.
+    NSKeyedArchiver *explicitNilArchiver = [[[NSKeyedArchiver alloc] initRequiringSecureCoding:YES] autorelease];
+    [explicitNilArchiver encodeObject:nil forKey:@"attributedLabel"];
+    [explicitNilArchiver encodeObject:@"FallbackLabel" forKey:@"label"];
+    [explicitNilArchiver encodeObject:@"FallbackValue" forKey:@"value"];
+    [explicitNilArchiver finishEncoding];
+
+    NSKeyedUnarchiver *explicitNilUnarchiver = [[[NSKeyedUnarchiver alloc] initForReadingFromData:explicitNilArchiver.encodedData error:NULL] autorelease];
+    explicitNilUnarchiver.requiresSecureCoding = YES;
+    AXCustomContent *explicitNilDecoded = [[[AXCustomContent alloc] initWithCoder:explicitNilUnarchiver] autorelease];
+    CHECK(explicitNilDecoded == nil);
+    [explicitNilUnarchiver finishDecoding];
 
     // String fallback and out-of-range importance clamp cleanly.
     NSKeyedArchiver *fallbackArchiver = [[[NSKeyedArchiver alloc] initRequiringSecureCoding:YES] autorelease];
