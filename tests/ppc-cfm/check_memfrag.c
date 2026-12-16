@@ -219,6 +219,12 @@ static void hook(struct cfm_fragments *fr, struct fake *fk)
 	fr->released = fake_released;
 }
 
+static int no_library(void *ctx, const char *name)
+{
+	(void)ctx; (void)name;
+	return 0;
+}
+
 static struct cfm_host host_of(struct fake *f)
 {
 	struct cfm_host h;
@@ -492,6 +498,17 @@ static void test_failures(void)
 	CHECK("the sentence for the refusal names the missing library", strstr(fr.last_error, "NoSuchLib") != NULL);
 	CHECK("bytes that are not a container are the format error", cfm_get_mem_fragment(&fr, junk, sizeof junk, "Junk", CFM_LOAD_REFERENCE, &c,
 		&main_at) == CFM_FRAG_FORMAT && fr.count == 0);
+	cfm_fragments_destroy(&fr);
+	fake_release(&fk);
+
+	fake_init(&fk);
+	h = host_of(&fk);
+	h.has_library = no_library;
+	cfm_fragments_init(&fr, &h);
+	len = fixture_build("hello", file, sizeof file);
+	CHECK("an import of a library the host has nothing of (cfm_host.h has_library) is cfragNoLibraryErr too", cfm_get_mem_fragment(&fr, file,
+		(uint32_t)len, "Lib", CFM_LOAD_REFERENCE, &c, &main_at) == CFM_FRAG_NO_LIBRARY && fr.count == 0);
+	CHECK("the sentence says that the library is absent", strstr(fr.last_error, "\"StdCLib\" is absent") != NULL);
 	cfm_fragments_destroy(&fr);
 	fake_release(&fk);
 }

@@ -28,6 +28,14 @@ static int adapter_open_library(void *ctx, const char *path)
 	return 1;
 }
 
+/* With no image to open, a library is here when the import table has a name of it; any other is absent, so that a weak import of it
+   leaves its symbols 0 for the program to test (RT "Weak Libraries and Symbols", GUESS C149) */
+static int adapter_has_library(void *ctx, const char *name)
+{
+	(void)ctx;
+	return classic_mm_import_has_library(name);
+}
+
 /* The names of the import table are found, so that the resolver goes on to m68k_stub, which gives each its stub; the address stays unused. The
    path is an image path of the library group, not the library's name, so the name alone is looked up here; m68k_stub holds the library name and
    refuses a symbol under the wrong one */
@@ -98,6 +106,7 @@ void classic_cfm68k_host_init(struct classic_cfm68k_adapter *a, const struct cla
 	a->host.flush = adapter_flush;
 	a->host.map_failure = adapter_map_failure;
 	a->host.open_library = adapter_open_library;
+	a->host.has_library = adapter_has_library;
 	a->host.lookup = adapter_lookup;
 	a->host.alloc_tvect = adapter_alloc_tvect;
 	a->host.m68k_stub = adapter_m68k_stub;
