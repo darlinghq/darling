@@ -10,7 +10,6 @@
 #import <AppKit/AppKit.h>
 #include <math.h>
 #include <stdio.h>
-#include <string.h>
 
 static int failures;
 #define CHECK(cond, ...)                                                       \
@@ -27,9 +26,6 @@ static int failures;
 @public
     NSSize cellSizeValue;
     NSPoint baselineOffsetValue;
-    int draws;
-    NSRect lastFrame;
-    NSUInteger lastIndex;
 }
 @end
 
@@ -41,9 +37,6 @@ static int failures;
        characterIndex:(NSUInteger)index
         layoutManager:(NSLayoutManager *)lm
 {
-    draws++;
-    lastFrame = cellFrame;
-    lastIndex = index;
 }
 @end
 
@@ -51,7 +44,6 @@ static int failures;
 @public
     int shownCount;
     NSRect shownRect;
-    NSUInteger shownIndex;
 }
 @end
 
@@ -62,12 +54,11 @@ static int failures;
 {
     shownCount++;
     shownRect = rect;
-    shownIndex = attachmentIndex;
     [super showAttachmentCell:cell inRect:rect characterIndex:attachmentIndex];
 }
 @end
 
-static NSImage *makeSolidRedImage(NSSize size)
+static NSData *makeSolidRedPNGData(NSSize size)
 {
     NSInteger w = (NSInteger)size.width;
     NSInteger h = (NSInteger)size.height;
@@ -93,9 +84,7 @@ static NSImage *makeSolidRedImage(NSSize size)
             p[3] = 255;
         }
     }
-    NSImage *img = [[[NSImage alloc] initWithSize:size] autorelease];
-    [img addRepresentation:rep];
-    return img;
+    return [rep representationUsingType:NSPNGFileType properties:@{}];
 }
 
 static void drawInBitmapContext(RecordingLayoutManager *lm,
@@ -142,6 +131,10 @@ int main(void)
         [NSApplication sharedApplication];
         NSFont *font = [NSFont fontWithName:@"Helvetica" size:14];
         CHECK(font != nil, "Helvetica 14 loaded");
+        if (font == nil) {
+            printf("%d failure(s)\n", failures);
+            return 1;
+        }
 
         // Cases 1 & 2: flipped context with no NSTextView (NSStringDrawer / NSTextField path).
         {
@@ -248,11 +241,13 @@ int main(void)
         }
 
         // Case 5: real 16pt single-line NSTextField (isFlipped == YES) renders inline red attachment
-        // above the baseline rather than clipping below the field bounds.
+        // above the baseline rather than clipping below the field bounds. Use encoded PNG contents
+        // so Darling's NSTextAttachmentCell decodes the image even without attachment.image support.
         {
-            NSImage *red = makeSolidRedImage(NSMakeSize(12, 12));
-            NSTextAttachment *att = [[[NSTextAttachment alloc] init] autorelease];
-            [att setImage:red];
+            NSData *png = makeSolidRedPNGData(NSMakeSize(12, 12));
+            CHECK(png != nil && [png length] > 0, "case 5: PNG encoded");
+            NSTextAttachment *att =
+                [[[NSTextAttachment alloc] initWithData:png ofType:@"public.png"] autorelease];
             [att setBounds:NSMakeRect(0, 0, 12, 12)];
 
             NSDictionary *attrs = @{
