@@ -301,6 +301,28 @@ static void take_out(struct cfm_fragments *f, const struct cfm_connection *c)
 		}
 }
 
+static uint32_t call_init(const struct cfm_fragment *f, const struct cfm_host *host, uint32_t tvect, uint32_t arg)
+{
+	if (f != NULL && f->arch == PEF_ARCH_M68K && host->m68k_call != NULL)
+		return host->m68k_call(host->m68k_ctx, tvect, arg);
+	return host->call(host->ctx, tvect, arg);
+}
+
+static void call_term(const struct cfm_fragment *f, const struct cfm_host *host, uint32_t tvect)
+{
+	if (f != NULL && f->arch == PEF_ARCH_M68K) {
+		if (host->m68k_call0 != NULL) {
+			host->m68k_call0(host->m68k_ctx, tvect);
+			return;
+		}
+		if (host->m68k_call != NULL) {
+			host->m68k_call(host->m68k_ctx, tvect, 0);
+			return;
+		}
+	}
+	host->call(host->ctx, tvect, 0);
+}
+
 int16_t cfm_get_mem_fragment(struct cfm_fragments *f, const uint8_t *memory, uint32_t length, const char *name, uint32_t options,
 	struct cfm_connection **connection, uint32_t *main_address)
 {
@@ -379,7 +401,7 @@ int16_t cfm_get_mem_fragment(struct cfm_fragments *f, const uint8_t *memory, uin
 			f->init_thread = pthread_self();
 		pthread_mutex_unlock(&f->lock);
 		atomic_fetch_add(&f->in_routine, 1);
-		code = cfm_init_error(host->call(host->ctx, frag->entries.init.address, block_at));
+		code = cfm_init_error(call_init(frag, host, frag->entries.init.address, block_at));
 		atomic_fetch_sub(&f->in_routine, 1);
 		pthread_mutex_lock(&f->lock);
 		f->last_error[0] = 0;   /* a load the routine made may have left its reason: this container was not refused by preparing it */
@@ -412,7 +434,7 @@ static void end_connection(struct cfm_fragments *f, struct cfm_connection *gone)
 
 	if (gone->term != 0) {
 		atomic_fetch_add(&f->in_routine, 1);
-		host->call(host->ctx, gone->term, 0);
+		call_term(gone->fragment, host, gone->term);
 		atomic_fetch_sub(&f->in_routine, 1);
 	}
 	if (f->released != NULL)
