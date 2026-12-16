@@ -67,6 +67,13 @@ TQAError rave_gl_create(struct rave_context *c)
 void rave_gl_destroy(struct rave_context *c)
 {
 	if (c->gl != NULL) {
+		int i;
+		CGLContextObj previous = rave_gl_enter(c);
+
+		for (i = 0; i < RAVE_GL_TEXTURES; i++)
+			if (c->gl_textures[i].serial != 0)
+				glDeleteTextures(1, &c->gl_textures[i].name);
+		rave_gl_leave(previous);
 		if (CGLGetCurrentContext() == c->gl)
 			CGLSetCurrentContext(NULL);
 		CGLDestroyContext(c->gl);
@@ -241,5 +248,150 @@ void rave_draw_mesh(struct rave_context *c, unsigned long triangles, const TQAIn
 		put_vertex(&c->submitted[index[2]]);
 	}
 	glEnd();
+	rave_gl_leave(previous);
+}
+
+/* ---- Textures -------------------------------------------------------------------------------------------- */
+
+/* Makes the engine's texture the bound GL texture of the context's CGL context (which is current), uploading it when
+   the context has not drawn with it. Of the cached uploads the least recently used is replaced. */
+static int bind_texture(struct rave_context *c, const TQATexture *t)
+{
+	struct rave_gl_texture *entry = NULL, *oldest = &c->gl_textures[0];
+	int i;
+
+	for (i = 0; i < RAVE_GL_TEXTURES; i++) {
+		if (c->gl_textures[i].serial == t->serial)
+			entry = &c->gl_textures[i];
+		if (c->gl_textures[i].used < oldest->used)
+			oldest = &c->gl_textures[i];
+	}
+	if (entry == NULL) {
+		entry = oldest;
+		if (entry->serial == 0)
+			glGenTextures(1, &entry->name);
+		entry->serial = t->serial;
+		glBindTexture(GL_TEXTURE_2D, entry->name);
+		glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+		for (i = 0; i < t->levels; i++)
+			glTexImage2D(GL_TEXTURE_2D, i, GL_RGBA8, (GLsizei) t->width[i], (GLsizei) t->height[i], 0, GL_RGBA,
+				GL_UNSIGNED_BYTE, t->rgba[i]);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, t->levels - 1);
+	}
+	entry->used = ++c->gl_texture_clock;
+	glBindTexture(GL_TEXTURE_2D, entry->name);
+	return 1;
+}
+
+/* The texture state of a draw: the filter, the wrapping and the texture operation (kQATag_TextureOp). Returns the
+   operation mask, or -1 when no texture is set and the vertices are drawn with their colors only.
+   - none: the texel replaces the color, its alpha scaled by the vertex alpha;
+   - kQATextureOp_Modulate: the texel color is scaled by the vertex's kd;
+   - kQATextureOp_Highlight: the vertex's ks is added;
+   - kQATextureOp_Decal: the vertex color shows where the texel is transparent. GL has no mode for decal together with
+     modulation: then only the decal is done. */
+static long setup_texture(struct rave_context *c)
+{
+	const TQATexture *t = c->ptr_state[0];
+	unsigned long ops = c->int_state[kQATag_TextureOp], filter = c->int_state[kQATag_TextureFilter];
+	int mip;
+
+	if (t == NULL)
+		return -1;
+	bind_texture(c, t);
+	mip = t->levels > 1;
+	glEnable(GL_TEXTURE_2D);
+	glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, (ops & kQATextureOp_Decal) ? GL_DECAL : GL_MODULATE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter == kQATextureFilter_Fast ? GL_NEAREST : GL_LINEAR);
+	if (filter == kQATextureFilter_Fast)
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, mip ? GL_NEAREST_MIPMAP_NEAREST : GL_NEAREST);
+	else if (filter == kQATextureFilter_Mid)
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, mip ? GL_LINEAR_MIPMAP_NEAREST : GL_LINEAR);
+	else
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, mip ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, c->int_state[kQATagGL_TextureWrapU] ? GL_CLAMP_TO_EDGE : GL_REPEAT);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, c->int_state[kQATagGL_TextureWrapV] ? GL_CLAMP_TO_EDGE : GL_REPEAT);
+	if (ops & kQATextureOp_Highlight)
+		glEnable(GL_COLOR_SUM);
+	return (long) ops;
+}
+
+static void put_texture_vertex(const TQAVTexture *v, long ops)
+{
+	if (ops < 0) {
+		glColor4f(v->r, v->g, v->b, v->a);
+	} else {
+		if (ops & kQATextureOp_Decal)
+			glColor4f(v->r, v->g, v->b, v->a);
+		else if (ops & kQATextureOp_Modulate)
+			glColor4f(v->kd_r, v->kd_g, v->kd_b, v->a);
+		else
+			glColor4f(1.0f, 1.0f, 1.0f, v->a);
+		if (ops & kQATextureOp_Highlight)
+			glSecondaryColor3f(v->ks_r, v->ks_g, v->ks_b);
+		/* u/w, v/w and 1/w: the divide by q of the texture coordinates gives u and v with the perspective correction */
+		glTexCoord4f(v->uOverW, v->vOverW, 0.0f, v->invW);
+	}
+	glVertex3f(v->x, v->y, v->z);
+}
+
+static void end_texture(void)
+{
+	glDisable(GL_COLOR_SUM);
+	glDisable(GL_TEXTURE_2D);
+}
+
+void rave_draw_texture_vertices(struct rave_context *c, TQAVertexMode mode, const TQAVTexture *vertices,
+	unsigned long count)
+{
+	CGLContextObj previous;
+	GLenum primitive;
+	unsigned long i;
+	long ops;
+
+	if (!c->rendering || count == 0)
+		return;
+	switch (mode) {
+		case kQAVertexMode_Point: primitive = GL_POINTS; break;
+		case kQAVertexMode_Line: primitive = GL_LINES; break;
+		case kQAVertexMode_Polyline: primitive = GL_LINE_STRIP; break;
+		case kQAVertexMode_Tri: primitive = GL_TRIANGLES; break;
+		case kQAVertexMode_Strip: primitive = GL_TRIANGLE_STRIP; break;
+		case kQAVertexMode_Fan: primitive = GL_TRIANGLE_FAN; break;
+		default: return;
+	}
+	previous = rave_gl_enter(c);
+	ops = setup_texture(c);
+	glBegin(primitive);
+	for (i = 0; i < count; i++)
+		put_texture_vertex(&vertices[i], ops);
+	glEnd();
+	end_texture();
+	rave_gl_leave(previous);
+}
+
+void rave_draw_texture_mesh(struct rave_context *c, unsigned long triangles, const TQAIndexedTriangle *mesh)
+{
+	CGLContextObj previous;
+	unsigned long i;
+	long ops;
+
+	if (!c->rendering || c->submitted_texture == NULL)
+		return;
+	previous = rave_gl_enter(c);
+	ops = setup_texture(c);
+	glBegin(GL_TRIANGLES);
+	for (i = 0; i < triangles; i++) {
+		const unsigned long *index = mesh[i].vertices;
+
+		if (index[0] >= c->submitted_texture_count || index[1] >= c->submitted_texture_count ||
+			index[2] >= c->submitted_texture_count)
+			continue;
+		put_texture_vertex(&c->submitted_texture[index[0]], ops);
+		put_texture_vertex(&c->submitted_texture[index[1]], ops);
+		put_texture_vertex(&c->submitted_texture[index[2]], ops);
+	}
+	glEnd();
+	end_texture();
 	rave_gl_leave(previous);
 }

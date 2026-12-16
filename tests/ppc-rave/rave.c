@@ -92,7 +92,7 @@ int main(void)
 	CHECK(QAEngineGestalt(engine, kQAGestalt_FastFeatures, &features) == kQANoErr && (features & kQAFast_Gouraud),
 	      "kQAGestalt_FastFeatures has Gouraud triangles (0x%lx)", features);
 	CHECK(QAEngineGestalt(engine, kQAGestalt_OptionalFeatures, &features) == kQANoErr && (features & kQAOptional_Blend) &&
-	      !(features & kQAOptional_Texture), "kQAGestalt_OptionalFeatures: blending, no texture mapping yet (0x%lx)", features);
+	      (features & kQAOptional_Texture), "kQAGestalt_OptionalFeatures: blending and texture mapping (0x%lx)", features);
 	CHECK(QAEngineGestalt(engine, kQAGestalt_VendorID, &value) == kQANoErr && value == kQAVendor_Apple,
 	      "kQAGestalt_VendorID");
 	CHECK(QAEngineGestalt(engine, kQAGestalt_ASCIIName, name) == kQANoErr, "kQAGestalt_ASCIIName (%s)", name);
@@ -315,12 +315,132 @@ int main(void)
 	      "an enabled engine is found again");
 	CHECK(QAEngineEnable(77, 77) == kQAParamErr, "an unknown engine is kQAParamErr");
 
-	// Textures are not offered yet
+	// Textures
 	{
-		TQATexture *texture = (TQATexture *) 1;
-		TQAImage image = { 1, 1, 4, target };
-		CHECK(QATextureNew(engine, kQATexture_None, kQAPixel_ARGB32, &image, &texture) == kQANotSupported && texture == NULL,
-		      "QATextureNew is kQANotSupported and gives NULL");
+		// 4 by 4 texels of ARGB32: row 0 red, green, blue, white; row 1 black, half-transparent premultiplied white, ...
+		static unsigned long texels[16];
+		static unsigned short texels16[4] = { 0x7C00, 0x03E0, 0x001F, 0xFFFF };   // RGB16 2 by 2: red, green, blue, white
+		static unsigned long mip1[4], mip2[1];
+		TQAImage image = { 4, 4, 16, texels };
+		TQAImage chain[3] = { { 4, 4, 16, texels }, { 2, 2, 8, mip1 }, { 1, 1, 4, mip2 } };
+		TQATexture *texture = (TQATexture *) 1, *mipmapped = NULL, *small = NULL;
+		TQADrawContext *c3 = NULL;
+		TQAImage image16 = { 2, 2, 4, texels16 };
+		TQAImage odd = { 3, 4, 12, texels };
+		int i;
+
+		for (i = 0; i < 16; i++)
+			texels[i] = 0xFF000000ul;
+		texels[0] = 0xFFFF0000ul; texels[1] = 0xFF00FF00ul; texels[2] = 0xFF0000FFul; texels[3] = 0xFFFFFFFFul;
+		texels[4] = 0xFF000000ul; texels[5] = 0xFFFFFF00ul; texels[6] = 0xFF00FFFFul; texels[7] = 0xFFFF00FFul;
+		for (i = 0; i < 4; i++)
+			mip1[i] = 0xFF808080ul;
+		mip2[0] = 0xFF404040ul;
+
+		CHECK(QATextureNew(NULL, kQATexture_None, kQAPixel_ARGB32, &image, &texture) == kQAParamErr && texture == NULL,
+		      "QATextureNew with no engine is kQAParamErr and gives NULL");
+		CHECK(QATextureNew(engine, kQATexture_None, kQAPixel_ARGB32, &odd, &texture) == kQAParamErr,
+		      "a texture whose width is not a power of two is kQAParamErr");
+		CHECK(QATextureNew(engine, kQATexture_None, kQAPixel_CL8, &image, &texture) == kQANotSupported,
+		      "a CL8 texture is kQANotSupported");
+		{
+			TQAImage wrong[3] = { { 4, 4, 16, texels }, { 1, 1, 4, mip2 }, { 1, 1, 4, mip2 } };
+			CHECK(QATextureNew(engine, kQATexture_Mipmap, kQAPixel_ARGB32, wrong, &mipmapped) == kQAParamErr,
+			      "a mipmap whose second level is not half the first is kQAParamErr");
+		}
+		CHECK(QATextureNew(engine, kQATexture_None, kQAPixel_ARGB32, &image, &texture) == kQANoErr && texture != NULL,
+		      "QATextureNew with an ARGB32 image");
+		CHECK(QATextureNew(engine, kQATexture_Mipmap, kQAPixel_ARGB32, chain, &mipmapped) == kQANoErr && mipmapped != NULL,
+		      "QATextureNew with a mipmap chain");
+		CHECK(QATextureNew(engine, kQATexture_None, kQAPixel_RGB16, &image16, &small) == kQANoErr && small != NULL,
+		      "QATextureNew with an RGB16 image");
+		CHECK(QATextureDetach(engine, texture) == kQANoErr, "QATextureDetach");
+		CHECK(QAEngineGestalt(engine, kQAGestalt_TexturePixelTypesAllowed, &features) == kQANoErr &&
+		      (features & (1u << kQAPixel_ARGB32)), "the texture pixel types include ARGB32 (0x%lx)", features);
+
+		CHECK(QADrawContextNew(&device, &all, NULL, engine, kQAContext_None, &c3) == kQANoErr, "a context for textures");
+		METHOD(c3, setPtr, TQASetPtr)(c3, kQATag_Texture, texture);
+		CHECK(METHOD(c3, getPtr, TQAGetPtr)(c3, kQATag_Texture) == texture, "kQATag_Texture is stored");
+		setFloat(c3, kQATag_ColorBG_a, 1.0f);
+		setFloat(c3, kQATag_ColorBG_g, 0.25f);
+		renderStart(c3, NULL);
+		{
+			// the 32 by 32 pixels at (0, 0) show the 4 by 4 texels, 8 pixels each; w = 1
+			TQAVTexture v[4];
+			int k;
+			memset(v, 0, sizeof v);
+			for (k = 0; k < 4; k++) {
+				v[k].x = (k == 1 || k == 2) ? 32.0f : 0.0f;
+				v[k].y = (k >= 2) ? 32.0f : 0.0f;
+				v[k].z = 0.5f; v[k].invW = 1.0f; v[k].a = 1.0f;
+				v[k].uOverW = (k == 1 || k == 2) ? 1.0f : 0.0f;
+				v[k].vOverW = (k >= 2) ? 1.0f : 0.0f;
+			}
+			METHOD(c3, drawTriTexture, TQADrawTriTexture)(c3, &v[0], &v[1], &v[2], kQATriFlags_None);
+			METHOD(c3, drawTriTexture, TQADrawTriTexture)(c3, &v[0], &v[2], &v[3], kQATriFlags_None);
+		}
+		renderEnd(c3, NULL);
+		{
+			const unsigned char *r = pixel(target, 4, 4), *g = pixel(target, 12, 4), *b = pixel(target, 20, 4),
+			                    *w = pixel(target, 28, 4), *y = pixel(target, 12, 12), *bg = pixel(target, 40, 20);
+			CHECK(r[1] == 255 && r[2] == 0 && r[3] == 0, "texel (0, 0) is red (%u %u %u)", r[1], r[2], r[3]);
+			CHECK(g[1] == 0 && g[2] == 255 && g[3] == 0, "texel (1, 0) is green (%u %u %u)", g[1], g[2], g[3]);
+			CHECK(b[1] == 0 && b[2] == 0 && b[3] == 255, "texel (2, 0) is blue (%u %u %u)", b[1], b[2], b[3]);
+			CHECK(w[1] == 255 && w[2] == 255 && w[3] == 255, "texel (3, 0) is white (%u %u %u)", w[1], w[2], w[3]);
+			CHECK(y[1] == 255 && y[2] == 255 && y[3] == 0, "texel (1, 1) is yellow, so v grows downward (%u %u %u)", y[1], y[2], y[3]);
+			CHECK(near(bg[2], 64), "the background is outside the quad (%u %u %u)", bg[1], bg[2], bg[3]);
+		}
+
+		// Modulate: the texel color is scaled by kd
+		setInt(c3, kQATag_TextureOp, kQATextureOp_Modulate);
+		renderStart(c3, NULL);
+		{
+			TQAVTexture v[3];
+			int k;
+			memset(v, 0, sizeof v);
+			for (k = 0; k < 3; k++) {
+				v[k].x = (k == 1) ? 32.0f : 0.0f; v[k].y = (k == 2) ? 32.0f : 0.0f; v[k].z = 0.5f; v[k].invW = 1.0f; v[k].a = 1.0f;
+				v[k].uOverW = 0.1f; v[k].vOverW = 0.1f;   // inside texel (0, 0): red
+				v[k].kd_r = 0.5f; v[k].kd_g = 1.0f; v[k].kd_b = 1.0f;
+			}
+			METHOD(c3, drawVTexture, TQADrawVTexture)(c3, 3, kQAVertexMode_Tri, v, NULL);
+		}
+		renderEnd(c3, NULL);
+		CHECK(near(pixel(target, 8, 8)[1], 128) && pixel(target, 8, 8)[2] == 0, "kQATextureOp_Modulate halves the red (%u %u)",
+		      pixel(target, 8, 8)[1], pixel(target, 8, 8)[2]);
+		setInt(c3, kQATag_TextureOp, kQATextureOp_None);
+
+		// A mipmapped texture and an RGB16 one; a triangle mesh from submitted texture vertices
+		METHOD(c3, setPtr, TQASetPtr)(c3, kQATag_Texture, small);
+		renderStart(c3, NULL);
+		{
+			TQAVTexture v[4];
+			TQAIndexedTriangle tris[2] = { { 0, { 0, 1, 2 } }, { 0, { 0, 2, 3 } } };
+			int k;
+			memset(v, 0, sizeof v);
+			for (k = 0; k < 4; k++) {
+				v[k].x = ((k == 1 || k == 2) ? 32.0f : 0.0f) + 16.0f; v[k].y = (k >= 2) ? 16.0f : 0.0f;
+				v[k].z = 0.5f; v[k].invW = 1.0f; v[k].a = 1.0f;
+				v[k].uOverW = (k == 1 || k == 2) ? 1.0f : 0.0f; v[k].vOverW = (k >= 2) ? 1.0f : 0.0f;
+			}
+			METHOD(c3, submitVerticesTexture, TQASubmitVerticesTexture)(c3, 4, v);
+			METHOD(c3, drawTriMeshTexture, TQADrawTriMeshTexture)(c3, 2, tris);
+		}
+		renderEnd(c3, NULL);
+		// the RGB16 texture: red, green / blue, white in 2 by 2 texels, each 16 by 8 pixels, from (16, 0)
+		CHECK(pixel(target, 20, 4)[1] == 255 && pixel(target, 20, 4)[2] == 0, "RGB16 texel (0, 0) is red");
+		CHECK(pixel(target, 40, 4)[1] == 0 && pixel(target, 40, 4)[2] == 255, "RGB16 texel (1, 0) is green");
+		CHECK(pixel(target, 20, 12)[3] == 255 && pixel(target, 20, 12)[1] == 0, "RGB16 texel (0, 1) is blue");
+		CHECK(pixel(target, 40, 12)[1] == 255 && pixel(target, 40, 12)[2] == 255 && pixel(target, 40, 12)[3] == 255,
+		      "RGB16 texel (1, 1) is white");
+
+		// A texture can be deleted while a context still has it set, if the context draws no more with it
+		METHOD(c3, setPtr, TQASetPtr)(c3, kQATag_Texture, mipmapped);
+		QATextureDelete(engine, texture);
+		QATextureDelete(engine, small);
+		QATextureDelete(engine, mipmapped);
+		QADrawContextDelete(c3);
+		CHECK(1, "textures and the context are deleted");
 	}
 
 	printf("%s\n", failures ? "FAIL" : "PASS");

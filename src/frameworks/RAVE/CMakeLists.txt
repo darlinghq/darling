@@ -25,6 +25,7 @@ if (DARLING_PPC)
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/rave_engine.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/rave_methods.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/rave_render.c"
+			"${CMAKE_CURRENT_SOURCE_DIR}/src/rave_texture.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/rave_present.c"
 		INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_SOURCE_DIR}/src/frameworks/OpenGL/include"
 		OUTPUT_NAME RAVE
