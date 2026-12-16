@@ -95,6 +95,8 @@ struct routines {
 	long (*handle_size)(char **handle);
 	int32_t (*screen_begin)(int16_t width, int16_t height, int16_t scale, const char *title, const void *desk_pattern);
 	int32_t (*display_size)(int16_t width, int16_t height);
+	void **(*main_device)(void);
+	int16_t (*set_depth)(void **device, int16_t depth, int16_t which_flags, int16_t flags);
 };
 
 static int bind(struct routines *r, const struct cfm_host *host)
@@ -106,7 +108,8 @@ static int bind(struct routines *r, const struct cfm_host *host)
 		&& FIND(number_type, "CFNumberGetTypeID") && FIND(number_value, "CFNumberGetValue") && FIND(string_type, "CFStringGetTypeID")
 		&& FIND(string_text, "CFStringGetCString") && FIND(release, "CFRelease") && FIND(get1_resource, "Get1Resource")
 		&& FIND(get1_ind_resource, "Get1IndResource") && FIND(handle_size, "GetHandleSize")
-		&& FIND(screen_begin, "_HIClassicScreenBegin") && FIND(display_size, "_HIClassicDisplaySetSize");
+		&& FIND(screen_begin, "_HIClassicScreenBegin") && FIND(display_size, "_HIClassicDisplaySetSize")
+		&& FIND(main_device, "GetMainDevice") && FIND(set_depth, "SetDepth");
 #undef FIND
 }
 
@@ -243,6 +246,42 @@ static int read_scale(const struct routines *r, const char *key)
 	return n >= 1 && n <= CLASSIC_SCREEN_MAX_SCALE ? n : 0;
 }
 
+/* A depth setting (a number or a numeric string): 8, 16 or 32, 0 when there is none or it is another number */
+static int read_depth(const struct routines *r, const char *key)
+{
+	const void *v = copy_value(r, key);
+	int n = 0;
+	char spec[16];
+
+	if (!v)
+		return 0;
+	if (r->type_id(v) == r->number_type()) {
+		if (!r->number_value(v, CF_NUMBER_INT, &n))
+			n = 0;
+	} else if (r->type_id(v) == r->string_type() && r->string_text(v, spec, sizeof spec, CF_UTF8)) {
+		n = atoi(spec);
+	}
+	r->release(v);
+	return n == 8 || n == 16 || n == 32 ? n : 0;
+}
+
+/* Sets the main screen to the depth of ClassicScreenDepth.<creator>, else ClassicScreenDepth. A program of the time of 256 and
+   thousands of colors may draw into the memory of the screen at those depths only; on the Macs it was written for the user set
+   the depth in the Monitors control panel. SetDepth (Imaging With QuickDraw, "Graphics Devices") says whether the screen takes
+   it. Without a setting the screen stays as it is. */
+static void apply_depth(const struct routines *r, uint32_t creator)
+{
+	char key[48];
+	int depth = 0;
+
+	if (app_key(creator, CLASSIC_SCREEN_DEPTH_KEY, key, sizeof key))
+		depth = read_depth(r, key);
+	if (!depth)
+		depth = read_depth(r, CLASSIC_SCREEN_DEPTH_KEY);
+	if (depth)
+		r->set_depth(r->main_device(), (int16_t)depth, 0, 0);
+}
+
 int classic_screen_choose(const char *path, const struct cfm_file *file, const struct cfm_host *host, const char *name,
 	uint8_t *lowmem)
 {
@@ -275,12 +314,16 @@ int classic_screen_choose(const char *path, const struct cfm_file *file, const s
 		/* windows of the window system: the screen they sit in is of the size, not of the host display (0: the display's own) */
 		if (width && height)
 			r.display_size((int16_t)width, (int16_t)height);
+		apply_depth(&r, creator);
 		return 0;
 	}
 	scale = classic_screen_pick_scale(app_key(creator, CLASSIC_SCREEN_SCALE_KEY, key, sizeof key) ? read_scale(&r, key) : 0,
 		read_scale(&r, CLASSIC_SCREEN_SCALE_KEY));
-	if (r.screen_begin((int16_t)width, (int16_t)height, (int16_t)scale, name, gray) != 0)
+	if (r.screen_begin((int16_t)width, (int16_t)height, (int16_t)scale, name, gray) != 0) {
+		apply_depth(&r, creator);
 		return 0;
+	}
+	apply_depth(&r, creator);
 	{
 		uint8_t bar[2] = { 0, CLASSIC_MBAR_HEIGHT };
 
