@@ -35,6 +35,7 @@ const DAModelEvents* DAServerEvents(void);
 
 // The daemon's queue.
 dispatch_queue_t DAServerQueue(void);
+void DAServerOperationComplete(void);
 
 // Calls block for every connection that said hello.
 void DAServerForEachSubscriber(void (^block)(xpc_connection_t peer));

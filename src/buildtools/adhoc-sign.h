@@ -61,8 +61,8 @@ int adhoc_sign_buffer(const char* name, const uint8_t* in, size_t length, const 
 /* @p path in full, with its attributes; -1 after printing a message */
 int adhoc_read_file(const char* path, struct adhoc_buffer* buffer, struct stat* st);
 
-/* replaces @p path atomically with @p buffer, keeping the permissions of @p st */
-int adhoc_write_file(const char* path, const struct adhoc_buffer* buffer, const struct stat* st);
+/* replaces @p path atomically, keeping permissions and optionally Darwin extended attributes */
+int adhoc_write_file(const char* path, const struct adhoc_buffer* buffer, const struct stat* st, bool preserve_xattrs);
 
 /* whether @p data looks like an XML property list: what an entitlements file has to be */
 bool adhoc_looks_like_xml_plist(const uint8_t* data, size_t length);

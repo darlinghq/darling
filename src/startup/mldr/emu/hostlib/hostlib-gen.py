@@ -49,7 +49,8 @@ The .hostlib file has one directive per line ("#" starts a comment):
                                    brought up to date from the host only, and only where the host's bytes changed
     view <struct> <typedef>        describe <struct>, which the headers leave undefined, with the layout of <typedef>
                                    (or of what it points to): a struct a library exposes only through a cast
-    field <struct> <field> <ann>   count=<sibling field> or count=<n>: a pointer to an array that long;
+    field <struct> <field> <ann>   count=<sibling field>, count=<n> or count=<sibling field>*<sibling field>: a pointer to an
+                                   array that long;
                                    string: a char pointer to a string;
                                    guestwrites: a field of a hostowned struct that the guest may set (client data,
                                    such as FreeType's generic): carried over to the host before each call that takes
@@ -268,6 +269,7 @@ class Types:
                     if ann is None:
                         continue
                     m = re.fullmatch(r"count=(\w+)", ann)
+                    mp = re.fullmatch(r"count=(\w+)\*(\w+)", ann)
                     if ann == "string":
                         rows[-1]["ann"] = "EMU_HL_FA_STRING"
                     elif ann == "guestwrites":
@@ -276,6 +278,9 @@ class Types:
                         rows[-1]["ann"], rows[-1]["count"] = "EMU_HL_FA_COUNT_CONST", m.group(1)
                     elif m and m.group(1) in names:
                         rows[-1]["ann"], rows[-1]["count"] = "EMU_HL_FA_COUNT_FIELD", str(names.index(m.group(1)))
+                    elif mp and mp.group(1) in names and mp.group(2) in names:
+                        rows[-1]["ann"] = "EMU_HL_FA_COUNT_PRODUCT"
+                        rows[-1]["count"] = str(names.index(mp.group(1)) | names.index(mp.group(2)) << 16)
                     else:
                         die("%s.%s: bad field annotation %r" % (tag, a.spelling, ann))
                 entry["first"] = len(self.fields)

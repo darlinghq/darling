@@ -447,6 +447,16 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_get_cur_ap_name)
 		"application name", result);
 }
 
+/* LMGetFinderName(): a pointer to FinderName, the pascal string with the name of the Finder (Inside Macintosh: Files / Processes name the
+   global, a Str15 that holds "Finder" until a program changes it), which the host keeps. */
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_finder_name)
+{
+	const struct cfm_toolbox_source *tb = env->tb;
+
+	(void)args;
+	return host_address("LMGetFinderName", tb ? tb->finder_name : NULL, tb ? tb->ctx : NULL, "name of the Finder", result);
+}
+
 /* GetDefFontSize(): "the value of the global variable SysFontSize unless that value is 0, in which case 12"
    (Inside Macintosh: Text, Font Manager). Darling has no SysFontSize, which is 0 until a script sets it, so 12
    (GUESS T10). */

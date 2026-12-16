@@ -914,6 +914,25 @@ class GenTest(unittest.TestCase):
             rc, _, err = self.glue("SetDialogItem\tdarling\t\tptrs=none procif=%s\n" % spec)
             self.assertIn(msg, str(rc) + err, spec)
 
+    def test_procout_hint_gives_back_the_68k_routine_of_a_user_item(self):
+        """procout=<arg>:<type argument>:<UPP>: GetDialogItem stores the thunk SetDialogItem got for a userItem; the 68k side gets the routine."""
+        rc, text, err = self.glue("GetDialogItem\tdarling\t\tptrs=none procout=item:itype:UserItemUPP\nSetDialogItem\tdarling\t\tptrs=none procif=item:itype:UserItemUPP\n")
+        self.assertEqual(rc, 0, err)
+        body = text[text.index("static void cg_GetDialogItem("):].split("\n}\n")[0]
+        self.assertIn("& 0x7F) == 0)", body)  # userItem is item type 0, with or without the disable bit
+        self.assertIn("cb_unbind_UserItemUPP(e, ", body)
+        # itype is read through arg2, the host pointer the glue already made of it: cg_ptr takes a guest address, not that pointer
+        self.assertIn("void *arg2 = cg_ptr(e, classic_get32(sp + 12));", body)
+        self.assertIn("if (arg3 && arg2 && (classic_get16(arg2) & 0x7F) == 0)", body)
+        self.assertNotRegex(body, r"cg_ptr\(e, arg\d+\)")
+        self.assertIn("classic_cb_unbind(cbs_UserItemUPP, cbp_UserItemUPP, ", text)
+        for spec, msg in (("item", "procout=item is not <argument>:<type argument>:<procedure pointer type>"),
+                          ("item:itemno:UserItemUPP", "needs the earlier pointer argument itemno"),
+                          ("item:later:UserItemUPP", "needs the earlier pointer argument later"),
+                          ("itemno:itype:UserItemUPP", "procout= names itemno, which is not a pointer argument")):
+            rc, _, err = self.glue("GetDialogItem\tdarling\t\tptrs=none procout=%s\n" % spec)
+            self.assertIn(msg, str(rc) + err, spec)
+
     def test_procret_hint_turns_a_returned_thunk_back_into_the_68k_routine(self):
         """procret=ok: GetControlAction returns what SetControlAction was given, which is a thunk; the 68k side gets the routine."""
         rc, text, err = self.glue("GetControlAction\tdarling\t\tptrs=none procret=ok\nSetControlAction\tdarling\t\tprocs=a ptrs=none\n")

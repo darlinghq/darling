@@ -232,6 +232,18 @@ Ptr NewPtr(long len)
 	return p;
 }
 
+// The system heap zone variants (Inside Macintosh: Memory, "Allocating blocks in the system heap zone"): there is one heap, so a block in
+// the system zone is a block of the heap
+Ptr NewPtrSys(long len)
+{
+	return NewPtr(len);
+}
+
+Handle NewHandleSys(long size)
+{
+	return NewHandle(size);
+}
+
 Ptr NewPtrClear(long len)
 {
 	if (len < 0)
@@ -699,6 +711,19 @@ Size CompactMem(Size cbNeeded)
 {
 	setMemErr(noErr);
 	return cbNeeded < kReportedFreeMemory ? cbNeeded : kReportedFreeMemory;
+}
+
+// The system heap zone variants (Inside Macintosh: Memory, "Compacting the system heap zone" and
+// "Determining the system heap zone free space"): there is one heap, so they answer as the
+// application zone calls do.
+Size CompactMemSys(Size cbNeeded)
+{
+	return CompactMem(cbNeeded);
+}
+
+Size MaxMemSys(Size* grow)
+{
+	return MaxMem(grow);
 }
 
 void PurgeMem(Size cbNeeded)

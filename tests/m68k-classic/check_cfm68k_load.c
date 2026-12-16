@@ -416,6 +416,90 @@ static void test_load(const char *gen, const char *prebuilt)
 	classic_image_free(&img);
 }
 
+/* Renames the import library `from` of a container to `to`, no longer a name, and makes it weak or strong: the name is in the loader string
+   table and the weak bit is 0x40 of the option byte at 20 of the library's entry (pef_loader.c reads both there) */
+static int reimport(uint8_t *pef, size_t len, const char *from, const char *to, int weak)
+{
+	struct pef_container c;
+	struct pef_loader l;
+	struct pef_import_library lib;
+	uint32_t i;
+
+	if (strlen(to) > strlen(from) || pef_open(pef, len, &c) != PEF_OK || pef_loader_open(&c, &l) != PEF_OK)
+		return 0;
+	for (i = 0; pef_loader_library(&l, i, &lib) == PEF_OK; i++)
+		if (strcmp(lib.name, from) == 0) {
+			strcpy((char *)pef + (lib.name - (const char *)pef), to);
+			pef[(size_t)(l.buf - pef) + PEF_LOADER_HEADER_SIZE + i * PEF_IMPORTED_LIBRARY_SIZE + 20] = weak ? 0x40 : 0;
+			return 1;
+		}
+	return 0;
+}
+
+/* Loads the fixture with its NavigationLib imports (three symbols, none of them weak) moved to `library`, weak or strong. Returns the status;
+   on success nav[] holds the three pointers the program would test and *cup CallUniversalProc's, and a the adapter that carved the vectors. */
+static enum classic_status load_importing(const char *gen, const char *prebuilt, const char *library, int weak, uint32_t nav[3], uint32_t *cup,
+	struct classic_cfm68k_adapter *a, struct classic_error *err)
+{
+	static struct app_fixture x;
+	struct classic_image img;
+	struct classic_host h;
+	struct classic_cfm68k_app app;
+	struct classic_options opt;
+	enum classic_status st;
+
+	app_fixture(&x, gen, prebuilt, BELOW_A5, BELOW_A5, 0, "rseg1.bin");
+	CHECK("the fixture's NavigationLib import is renamed", reimport(x.rseg1, x.rseg1_len, "NavigationLib", library, weak));
+	h = (struct classic_host){ &x.host, fake_map, fake_warn };
+	x.host.next = 0x00400000u;
+	opt = (struct classic_options){ .model = CLASSIC_MODEL_68030, .app_name = "CFM68K", .refnum = 2, .res = &x.seam };
+	CHECK("an image for the renamed import builds", classic_build_image(&h, &opt, &img, err) == CLASSIC_OK);
+	classic_cfm68k_host_init(a, &img, &h);
+	st = classic_cfm68k_load(&img, &x.seam, &a->host, &app, err);
+	if (st == CLASSIC_OK) {
+		nav[0] = at32(&img, img.a5 + G_IMPORT_NVER);
+		nav[1] = at32(&img, img.a5 + G_IMPORT_NOPT);
+		nav[2] = at32(&img, img.a5 + G_IMPORT_NDISP);
+		*cup = at32(&img, img.a5 + G_IMPORT_CUP);
+	}
+	classic_cfm68k_free(&app);
+	classic_image_free(&img);
+	return st;
+}
+
+/* A weak import of a library the classic image has nothing of is absent: the launch goes on and the program finds 0
+   (kUnresolvedCFragSymbolAddress) where its symbols' addresses would be; a strong import of the same library is refused (GUESS C149).
+   DragLib and StdCLib are libraries of the table (cfm_libmap.c) with no name in the import table, NoSuchLib is in neither. */
+static void test_weak_library(const char *gen, const char *prebuilt)
+{
+	static const char *const absent[] = { "DragLib", "StdCLib", "NoSuchLib" };
+	struct classic_cfm68k_adapter a;
+	struct classic_error err;
+	uint32_t nav[3], cup;
+	char what[160];
+	unsigned i;
+
+	for (i = 0; i < sizeof absent / sizeof absent[0]; i++) {
+		nav[0] = nav[1] = nav[2] = cup = 0xEEEEEEEEu;
+		snprintf(what, sizeof what, "a program that weakly imports %s, which nothing serves, loads", absent[i]);
+		CHECK(what, load_importing(gen, prebuilt, absent[i], 1, nav, &cup, &a, &err) == CLASSIC_OK);
+		snprintf(what, sizeof what, "the three symbols of the absent %s are 0, though none of them is weak itself", absent[i]);
+		CHECK(what, nav[0] == 0 && nav[1] == 0 && nav[2] == 0);
+		snprintf(what, sizeof what, "beside the absent %s, the seven imports of the libraries that are here still get their vectors", absent[i]);
+		CHECK(what, cup == a.tvect_address - 56);
+		snprintf(what, sizeof what, "a strong import of %s is refused", absent[i]);
+		CHECK(what, load_importing(gen, prebuilt, absent[i], 0, nav, &cup, &a, &err) == CLASSIC_ERR_RESOURCE);
+		snprintf(what, sizeof what, "naming %s as the library that is missing, not one of its symbols", absent[i]);
+		CHECK(what, strstr(err.message, absent[i]) && strstr(err.message, "imported library not found") && !strstr(err.message, "Nav"));
+	}
+	CHECK("a table library the image has nothing of is said to be absent on this host", load_importing(gen, prebuilt, "DragLib", 0, nav, &cup, &a,
+		&err) == CLASSIC_ERR_RESOURCE && strstr(err.message, "library \"DragLib\" is absent"));
+	nav[0] = nav[1] = nav[2] = 0;
+	CHECK("a weak import of a library that is here binds as a strong one does: NavigationLib's three get the last three vectors",
+		load_importing(gen, prebuilt, "NavigationLib", 1, nav, &cup, &a, &err) == CLASSIC_OK && nav[0] == a.tvect_address - 24
+		&& nav[1] == a.tvect_address - 16 && nav[2] == a.tvect_address - 8 && cup == a.tvect_address - 80);
+}
+
 static void test_vector_code(const char *gen, const char *prebuilt)
 {
 	struct classic_error err;
@@ -439,6 +523,7 @@ int main(int argc, char **argv)
 	prepare_on(CLASSIC_MODEL_68020, 0, "68020, 24-bit");
 	test_load(argv[1], argv[2]);
 	test_vector_code(argv[1], argv[2]);
+	test_weak_library(argv[1], argv[2]);
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;
 }

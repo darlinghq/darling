@@ -35,7 +35,36 @@ typedef NS_ENUM(NSInteger, OSLogEntryLogLevel) {
 @property(nonatomic, readonly, copy) NSString *composedMessage;
 @end
 
-@interface OSLogEntryLog : OSLogEntry
+typedef NS_ENUM(NSInteger, OSLogMessageComponentArgumentCategory) {
+	OSLogMessageComponentArgumentCategoryUndefined = 0,
+	OSLogMessageComponentArgumentCategoryData = 1,
+	OSLogMessageComponentArgumentCategoryDouble = 2,
+	OSLogMessageComponentArgumentCategoryInt64 = 3,
+	OSLogMessageComponentArgumentCategoryString = 4,
+	OSLogMessageComponentArgumentCategoryUInt64 = 5,
+} NS_SWIFT_NAME(OSLogMessageComponent.ArgumentCategory);
+
+@interface OSLogMessageComponent : NSObject
+- (instancetype)init NS_UNAVAILABLE;
+@property(nonatomic, readonly, copy) NSString *formatSubstring;
+@property(nonatomic, readonly, copy) NSString *placeholder;
+@property(nonatomic, readonly) OSLogMessageComponentArgumentCategory argumentCategory;
+@property(nonatomic, readonly, nullable, copy) NSData *argumentDataValue;
+@property(nonatomic, readonly) double argumentDoubleValue;
+@property(nonatomic, readonly) int64_t argumentInt64Value;
+@property(nonatomic, readonly, nullable, copy) NSNumber *argumentNumberValue;
+@property(nonatomic, readonly, nullable, copy) NSString *argumentStringValue;
+@property(nonatomic, readonly) uint64_t argumentUInt64Value;
+@end
+
+@protocol OSLogEntryWithPayload <NSObject>
+@property(nonatomic, readonly, copy) NSString *category;
+@property(nonatomic, readonly, copy) NSArray<OSLogMessageComponent *> *components;
+@property(nonatomic, readonly, copy) NSString *formatString;
+@property(nonatomic, readonly, copy) NSString *subsystem;
+@end
+
+@interface OSLogEntryLog : OSLogEntry <OSLogEntryWithPayload>
 @property(nonatomic, readonly, copy) NSString *subsystem;
 @property(nonatomic, readonly, copy) NSString *category;
 @property(nonatomic, readonly, copy) NSString *process;

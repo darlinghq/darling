@@ -1,8 +1,8 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
-// +[PKPackage packageWithPath:] exists, returns nil for a missing path and a package that remembers
-// its path otherwise; unimplemented messages to the class and instances do not raise; the exported
-// constants Xcode links against are defined.
+// +[PKPackage packageWithPath:] exists and returns nil for a missing path, a nil path and a path that is not a
+// flat package; unimplemented messages to the class and instances do not raise; the exported constants Xcode
+// links against are defined.
 //   clang -fno-objc-arc -framework Foundation -o /tmp/packagekit-package-with-path tests/packagekit-package-with-path.m
 //   (run inside Darling; any arch)
 // Exits non-zero on failure.
@@ -37,8 +37,8 @@ int main(void)
 		expect([pkg respondsToSelector:@selector(packageWithPath:)], "PKPackage responds to +packageWithPath:");
 		expect([pkg packageWithPath:@"/nonexistent/probe.pkg"] == nil, "missing path gives nil");
 		expect([pkg packageWithPath:nil] == nil, "nil path gives nil");
-		id p = [pkg packageWithPath:@"/"];
-		expect(p != nil && [[p path] isEqualToString:@"/"], "existing path gives a package that keeps its path");
+		expect([pkg packageWithPath:@"/"] == nil, "a path that is not a flat package gives nil");
+		id p = [[pkg alloc] init];
 		BOOL raised = NO;
 		@try {
 			[p unimplementedProbeMessage];
