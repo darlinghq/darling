@@ -382,11 +382,11 @@ static void test_term(struct cfm_m68k *m)
 		return;
 	}
 	data = frag.entries.main.address - FX68_V(FX68_MAIN);
-	CHECK("the application has a term routine", frag.entries.term.present && frag.entries.term.address == data + FX68_V(FX68_INIT));
+	CHECK("the application has a term routine", frag.entries.term.present && frag.entries.term.address == data + FX68_V(FX68_TERMINATE));
 	CHECK("cfm_run runs it", cfm_run(&frag, &host, 0x12345678u, &main_result, &err) == CFM_OK
 		&& read32(data + FX68_INIT_STORE_AT) == 0x12345678u);
 	cfm_posix_run_term();
-	CHECK("the term routine ran on the engine with no argument", read32(data + FX68_INIT_STORE_AT) == 0);
+	CHECK("the term routine ran on the engine", read32(data + FX68_INIT_STORE_AT) == FX68_TERM_MARK);
 	fx68_put32((uint8_t *)(uintptr_t)(data + FX68_INIT_STORE_AT), 0x12345678u);
 	cfm_posix_run_term();
 	CHECK("and only once", read32(data + FX68_INIT_STORE_AT) == 0x12345678u);

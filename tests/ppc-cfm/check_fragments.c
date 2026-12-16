@@ -92,6 +92,12 @@ static uint32_t be32(const uint8_t *p)
 	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
 }
 
+static uint32_t fake_m68k_call(void *ctx, uint32_t tvect, uint32_t arg)
+{
+	(void)ctx; (void)tvect; (void)arg;
+	return 0;
+}
+
 static struct cfm_host host_of(struct fake *f)
 {
 	struct cfm_host h;
@@ -143,8 +149,8 @@ int main(void)
 		CFM_ARCH_POWERPC, CFM_LOAD_REFERENCE, &out) == CFM_FRAG_NO_LIBRARY && out == marker);
 	CHECK("names are matched exactly", cfm_get_shared_library(&f, "stdclib", CFM_ARCH_POWERPC,
 		CFM_LOAD_REFERENCE, &out) == CFM_FRAG_NO_LIBRARY);
-	CHECK("a 68K library is not found: there is no emulator", cfm_get_shared_library(&f, "StdCLib",
-		0x6D36386B, CFM_LOAD_REFERENCE, &out) == CFM_FRAG_NO_LIBRARY && out == marker);
+	CHECK("a 68K library is not found by a host that runs PowerPC", cfm_get_shared_library(&f, "StdCLib",
+		CFM_ARCH_M68K, CFM_LOAD_REFERENCE, &out) == CFM_FRAG_NO_LIBRARY && out == marker);
 	CHECK("an unknown option is a parameter error", cfm_get_shared_library(&f, "StdCLib", CFM_ARCH_POWERPC,
 		3, &out) == CFM_FRAG_PARAM && out == marker);
 	fake.library_ok = 0;
@@ -227,6 +233,45 @@ int main(void)
 		== CFM_FRAG_OK && address != 0);
 
 	cfm_fragments_destroy(&f);
+
+	/* the architecture follows what the host runs: 68k only, or PowerPC with a 68k side attached */
+	{
+		struct cfm_host m68k = host_of(&fake), dual = host_of(&fake);
+		struct cfm_fragments g;
+		struct cfm_connection *c = marker;
+
+		m68k.runs_m68k = 1;
+		dual.m68k_call = fake_m68k_call;
+		cfm_fragments_init(&g, &m68k);
+		CHECK("a host that runs 68k finds a library for 'm68k'", cfm_get_shared_library(&g, "StdCLib", CFM_ARCH_M68K,
+			CFM_LOAD_REFERENCE, &c) == CFM_FRAG_OK && c != NULL && c != marker);
+		c = marker;
+		CHECK("and for any architecture", cfm_get_shared_library(&g, "StdCLib", CFM_ARCH_ANY, CFM_LOAD_FIND, &c)
+			== CFM_FRAG_OK && c != marker);
+		c = marker;
+		CHECK("but finds nothing for 'pwpc'", cfm_get_shared_library(&g, "StdCLib", CFM_ARCH_POWERPC,
+			CFM_LOAD_REFERENCE, &c) == CFM_FRAG_NO_LIBRARY && c == marker);
+		cfm_fragments_destroy(&g);
+		cfm_fragments_init(&g, &dual);
+		CHECK("a PowerPC host with a 68k side finds both", cfm_get_shared_library(&g, "StdCLib", CFM_ARCH_M68K,
+			CFM_LOAD_REFERENCE, &c) == CFM_FRAG_OK && cfm_get_shared_library(&g, "StdCLib", CFM_ARCH_POWERPC,
+			CFM_LOAD_REFERENCE, &c) == CFM_FRAG_OK);
+		cfm_fragments_destroy(&g);
+	}
+	{
+		struct cfm_fragments g;
+		struct cfm_connection *first, *second, *third;
+
+		cfm_fragments_init(&g, &host);
+		CHECK("a private connection made first is not found by name afterwards", cfm_get_shared_library(&g, "MathLib",
+			CFM_ARCH_POWERPC, CFM_LOAD_PRIVATE, &first) == CFM_FRAG_OK
+			&& cfm_get_shared_library(&g, "MathLib", CFM_ARCH_POWERPC, CFM_LOAD_FIND, &second) == CFM_FRAG_NO_LIBRARY
+			&& cfm_get_shared_library(&g, "MathLib", CFM_ARCH_POWERPC, CFM_LOAD_REFERENCE, &second) == CFM_FRAG_OK
+			&& second != first
+			&& cfm_get_shared_library(&g, "MathLib", CFM_ARCH_POWERPC, CFM_LOAD_REFERENCE, &third) == CFM_FRAG_OK
+			&& third == second);
+		cfm_fragments_destroy(&g);
+	}
 	printf("%d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

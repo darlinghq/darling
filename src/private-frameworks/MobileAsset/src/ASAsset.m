@@ -21,6 +21,7 @@
 #import <darling-stub-forwarding.h>
 
 NSString *const ASAttributeDownloadSize = @"_DownloadSize";
+NSString *const ASAttributeUnarchivedSize = @"_UnarchivedSize";
 
 @implementation ASAsset
 

@@ -67,6 +67,13 @@ static int fake_open(void *ctx, const char *path)
 	return f->fail_path == NULL || strcmp(path, f->fail_path) != 0;
 }
 
+/* the loader's reason for the last refusal, for the hosts that have one */
+static const char *fake_library_error(void *ctx)
+{
+	(void)ctx;
+	return "no matching architecture in the universal file";
+}
+
 static int fake_lookup(void *ctx, const char *path, const char *name, uint32_t *address)
 {
 	struct fake *f = ctx;
@@ -176,7 +183,7 @@ static void test_table(void)
 		"UnicodeUtilitiesLib", "ThreadsLib", "IconServicesLib", "ATSUnicodeLib", "OTClientLib", "NavigationLib",
 		"QuickTimeLib", "Apple;Carbon;Networking", "Apple;Carbon;Multimedia" };
 	static const char *const unknown[] = { "NameRegistryLib", "InputSprocketLib",
-		"DisplayLib", "ICAp;InternetConfigLib", "stdclib", "STDCLIB", "StdCLi", "StdCLibX", "StdCLib ", "" };
+		"ICAp;InternetConfigLib", "stdclib", "STDCLIB", "StdCLi", "StdCLibX", "StdCLib ", "" };
 	struct rig g;
 	unsigned i;
 
@@ -217,6 +224,14 @@ static void test_find_library(void)
 		&& streq(g.r.miss.library, "StdCLib") && streq(g.r.miss.image, LIBSYSTEM) && g.r.miss.symbol == NULL);
 	CHECK("the message names both", (cfm_miss_message(&g.r.miss, msg, sizeof msg), strcmp(msg,
 		"image \"" LIBSYSTEM "\" of library \"StdCLib\" could not be loaded") == 0));
+
+	rig_init(&g); g.f.fail_path = LIBSYSTEM; g.host.library_error = fake_library_error;
+	find_lib(&g, "StdCLib", 0);
+	CHECK("a host that knows why the image did not load has its reason in the message",
+		(cfm_miss_message(&g.r.miss, msg, sizeof msg), strcmp(msg, "image \"" LIBSYSTEM "\" of library \"StdCLib\" could not be "
+		"loaded: no matching architecture in the universal file") == 0));
+	find_sym(&g, "StdCLib", "nosuch", PEF_SYMBOL_TVECT, 0, &(uint32_t){ 0 });
+	CHECK("and a later miss of another kind does not keep it", g.r.miss.why == NULL);
 
 	rig_init(&g); g.f.fail_path = CARBONCORE;
 	CHECK("one image of several that fails makes the library a miss naming that image", find_lib(&g, "CarbonLib", 0) == 0
@@ -632,6 +647,22 @@ static void test_m68k(void)
 	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub;
 	CHECK("CFM-68K: CallUniversalProc refused with CFM_MISS_CALLBACK", find_sym(&g, "InterfaceLib",
 		"CallUniversalProc", PEF_SYMBOL_TVECT, 0, &a) == 0 && g.r.miss.reason == CFM_MISS_CALLBACK);
+
+	{
+		static const char *const mm[] = { "NewRoutineDescriptor", "DisposeRoutineDescriptor", "CallUniversalProc" };
+		unsigned i, ok = 1;
+
+		for (i = 0; i < 3; i++) {
+			rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub; g.host.m68k_mixedmode = 1;
+			ok = ok && find_sym(&g, "InterfaceLib", mm[i], PEF_SYMBOL_TVECT, 0, &a) == 1 && g.f.m68k_stub_calls == 1
+				&& g.f.m68k_routine == cfm_bridge_find("InterfaceLib", mm[i]) && be32(g.f.tvect[0]) == 0x50001000u;
+		}
+		CHECK("CFM-68K: with m68k_mixedmode the three Mixed Mode routines go to m68k_stub instead of being refused", ok);
+	}
+
+	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub; g.host.m68k_mixedmode = 1;
+	CHECK("CFM-68K: m68k_mixedmode does not let a UPP constructor through", find_sym(&g, "InterfaceLib", "NewModalFilterUPP", PEF_SYMBOL_TVECT, 0, &a) == 0
+		&& g.r.miss.reason == CFM_MISS_CALLBACK && g.f.m68k_stub_calls == 0);
 
 	rig_init(&g); g.host.runs_m68k = 1; g.r.arch = PEF_ARCH_M68K; g.host.m68k_stub = fake_m68k_stub;
 	CHECK("CFM-68K: NewModalFilterUPP refused with CFM_MISS_CALLBACK", find_sym(&g, "InterfaceLib",

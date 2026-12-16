@@ -22,7 +22,7 @@ static struct thread trap(uint16_t word, uint32_t d0, uint32_t a0)
 int main(void)
 {
 	struct thread t;
-	uint32_t h1, h2, p1;
+	uint32_t h1, h2, h3, p1;
 	uint32_t app, sys, hs, hf, used, many[300];
 	int i;
 
@@ -77,6 +77,23 @@ int main(void)
 	CHECK("a block Carbon made for itself is disposed uncharged", carbon_state.dispose_calls == 3 && mem.used == PARTITION);
 	trap(0xA023, 0, h2);
 	CHECK("a resized handle is credited at its new size", mem.used == 0);
+
+	/* EmptyHandle gives the block's room back, ReallocateHandle charges the new one; a refused one leaves the handle as it was */
+	t = trap(0xA122, PARTITION / 4, 0);
+	h3 = cg_a(&t.r, 0);
+	CHECK("a handle to empty is charged", h3 != 0 && mem.used == PARTITION / 4);
+	t = trap(0xA02B, 0, h3);
+	CHECK("EmptyHandle reaches Carbon and credits the block", ERR(t) == 0 && carbon_state.empty_calls == 1 && mem.used == 0);
+	t = trap(0xA027, PARTITION + 1, h3);
+	CHECK("ReallocateHandle beyond the partition fails", ERR(t) == -108 && carbon_state.realloc_calls == 0 && mem.used == 0);
+	t = trap(0xA027, PARTITION / 2, h3);
+	CHECK("ReallocateHandle charges the new block", ERR(t) == 0 && carbon_state.realloc_calls == 1 && mem.used == PARTITION / 2);
+	carbon_state.fail_set_size = 1;
+	t = trap(0xA02B, 0, h3);
+	CHECK("an EmptyHandle that Carbon refuses keeps the charge", ERR(t) == -112 && mem.used == PARTITION / 2);
+	carbon_state.fail_set_size = 0;
+	trap(0xA023, 0, h3);
+	CHECK("a disposed reallocated handle is credited", mem.used == 0);
 
 	/* Carbon itself failing: nothing is charged and its error stands */
 	carbon_state.fail_new = 1;

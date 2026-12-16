@@ -21,6 +21,7 @@ enum { CFM_BRIDGE_ARGS = CFM_INVOKE_ARGS };  /* r3 to r10: a bridge routine sees
 enum cfm_port_change { CFM_PORT_SET_PORT, CFM_PORT_SET_GWORLD, CFM_PORT_SET_WINDOW_PORT, CFM_PORT_SET_DIALOG_PORT };
 
 struct classic_tb;
+struct cfm_fragments;
 
 /* What a routine reaches: guest memory and the Darling state it maps onto. */
 struct cfm_bridge_env {
@@ -52,6 +53,9 @@ struct cfm_bridge_env {
 	struct classic_tb *classic;
 	/* The 68K engine's side of Mixed Mode (cfm_mm68k.h), or NULL where there is no engine: a 68K routine is then refused */
 	const struct cfm_mm68k_ops *m68k;
+	/* The table of code fragment connections (GetMemFragment's), or NULL: CallUniversalProc of a static routine descriptor whose
+	   PowerPC fragment needs preparing prepares it there. */
+	struct cfm_fragments *fragments;
 };
 
 /* Runs the routine for one call: args are r3 to r10; *result is r3 on return, set to args[0] first, so a routine
@@ -64,6 +68,8 @@ struct cfm_bridge_routine {
 	const char *library;  /* the CFM library name that the import names, matched exactly */
 	const char *name;
 	cfm_bridge_fn fn;
+	/* A routine with no fn is one of the exported classic traps (cfm_trap_export.h): data is its entry, and cfm_bridge_call runs it. */
+	const void *data;
 };
 
 /* Runs routine as above, and then stores Darling's current port in the application's thePort, if InitGraf has said
@@ -93,5 +99,13 @@ const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char
    through the gate too; the index of a routine that is in neither is past the end. */
 unsigned cfm_bridge_index(const struct cfm_bridge_routine *routine);
 const struct cfm_bridge_routine *cfm_bridge_at(unsigned index);
+
+/* The parameters of a call that are on the stack (the ninth on, as the PowerPC runtime puts them): the gate (cfm_gate.c) tells the bridge where
+   the arguments of the call it is running are in its frame, and the parameters after the eighth are in the caller's frame, 24 words after
+   them (the linkage area and the parameter area of the eight registers lie between). cfm_bridge_stack_args returns the ninth parameter's
+   address for the args of the call that is being run through the gate, and NULL for any other array (a call made by a host or a test, which has no
+   caller's frame), so a routine that needs more than eight parameters refuses a call that does not have them. */
+void cfm_bridge_set_stack_args(const uint32_t *args);
+const uint32_t *cfm_bridge_stack_args(const uint32_t *args);
 
 #endif

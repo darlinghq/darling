@@ -55,6 +55,29 @@ int classic_screen_parse_size(const char *spec, int *width, int *height)
 	return 1;
 }
 
+int classic_screen_pick_size(const char *app, const char *global, int classic_screen, int *width, int *height)
+{
+	int w, h;
+
+	if (classic_screen_parse_size(app, &w, &h) || classic_screen_parse_size(global, &w, &h)) {
+		*width = w;
+		*height = h;
+		return 1;
+	}
+	*width = classic_screen ? CLASSIC_SCREEN_WIDTH : CLASSIC_WINDOWED_WIDTH;
+	*height = classic_screen ? CLASSIC_SCREEN_HEIGHT : CLASSIC_WINDOWED_HEIGHT;
+	return 0;
+}
+
+int classic_screen_pick_scale(int app, int global)
+{
+	if (app >= 1 && app <= CLASSIC_SCREEN_MAX_SCALE)
+		return app;
+	if (global >= 1 && global <= CLASSIC_SCREEN_MAX_SCALE)
+		return global;
+	return CLASSIC_SCREEN_SCALE;
+}
+
 /* The CoreFoundation and Resource Manager routines this file uses */
 struct routines {
 	const void *(*string_create)(const void *allocator, const char *text, uint32_t encoding);
@@ -71,6 +94,9 @@ struct routines {
 	char **(*get1_ind_resource)(uint32_t type, int16_t index);
 	long (*handle_size)(char **handle);
 	int32_t (*screen_begin)(int16_t width, int16_t height, int16_t scale, const char *title, const void *desk_pattern);
+	int32_t (*display_size)(int16_t width, int16_t height);
+	void **(*main_device)(void);
+	int16_t (*set_depth)(void **device, int16_t depth, int16_t which_flags, int16_t flags);
 };
 
 static int bind(struct routines *r, const struct cfm_host *host)
@@ -82,7 +108,8 @@ static int bind(struct routines *r, const struct cfm_host *host)
 		&& FIND(number_type, "CFNumberGetTypeID") && FIND(number_value, "CFNumberGetValue") && FIND(string_type, "CFStringGetTypeID")
 		&& FIND(string_text, "CFStringGetCString") && FIND(release, "CFRelease") && FIND(get1_resource, "Get1Resource")
 		&& FIND(get1_ind_resource, "Get1IndResource") && FIND(handle_size, "GetHandleSize")
-		&& FIND(screen_begin, "_HIClassicScreenBegin");
+		&& FIND(screen_begin, "_HIClassicScreenBegin") && FIND(display_size, "_HIClassicDisplaySetSize")
+		&& FIND(main_device, "GetMainDevice") && FIND(set_depth, "SetDepth");
 #undef FIND
 }
 
@@ -117,19 +144,22 @@ static enum classic_setting read_setting(const struct routines *r, const char *k
 	return s;
 }
 
-/* A creator code is four characters of Mac OS Roman; one that is not printable ASCII does not make a key */
-static int creator_key(uint32_t creator, char *key, size_t size)
+/* The key of a setting for the application with this creator code, NAME.<creator>: a creator code is four characters of Mac OS
+   Roman, and one that is not printable ASCII does not make a key. NULL when there is none. */
+static const char *app_key(uint32_t creator, const char *name, char *key, size_t size)
 {
 	char code[5];
 	int i;
 
+	if (!creator)
+		return NULL;
 	for (i = 0; i < 4; i++) {
 		code[i] = (char)(creator >> (24 - 8 * i));
 		if (code[i] < 0x20 || code[i] > 0x7E)
-			return 0;
+			return NULL;
 	}
 	code[4] = 0;
-	return snprintf(key, size, "%s.%s", CLASSIC_SCREEN_KEY, code) < (int)size;
+	return snprintf(key, size, "%s.%s", name, code) < (int)size ? key : NULL;
 }
 
 static uint32_t bndl_owner(const struct routines *r)
@@ -182,6 +212,76 @@ static void put_lowmem(uint8_t *lowmem, const char *name, const uint8_t *bytes, 
 		memcpy(lowmem + at, bytes, size);
 }
 
+/* The text of a string setting of the key, or false when there is none or it is not a string */
+static int read_text(const struct routines *r, const char *key, char *text, size_t size)
+{
+	const void *v = copy_value(r, key);
+	int ok = 0;
+
+	if (!v)
+		return 0;
+	if (r->type_id(v) == r->string_type())
+		ok = r->string_text(v, text, (long)size, CF_UTF8);
+	r->release(v);
+	return ok;
+}
+
+/* A scale setting (a number or a one-digit string), 0 when there is none or it is out of range */
+static int read_scale(const struct routines *r, const char *key)
+{
+	const void *v = copy_value(r, key);
+	int n = 0;
+	char spec[32];
+
+	if (!v)
+		return 0;
+	if (r->type_id(v) == r->number_type()) {
+		if (!r->number_value(v, CF_NUMBER_INT, &n))
+			n = 0;
+	} else if (r->type_id(v) == r->string_type() && r->string_text(v, spec, sizeof spec, CF_UTF8) && spec[0] >= '1'
+		&& spec[0] <= '0' + CLASSIC_SCREEN_MAX_SCALE && spec[1] == 0) {
+		n = spec[0] - '0';
+	}
+	r->release(v);
+	return n >= 1 && n <= CLASSIC_SCREEN_MAX_SCALE ? n : 0;
+}
+
+/* A depth setting (a number or a numeric string): 8, 16 or 32, 0 when there is none or it is another number */
+static int read_depth(const struct routines *r, const char *key)
+{
+	const void *v = copy_value(r, key);
+	int n = 0;
+	char spec[16];
+
+	if (!v)
+		return 0;
+	if (r->type_id(v) == r->number_type()) {
+		if (!r->number_value(v, CF_NUMBER_INT, &n))
+			n = 0;
+	} else if (r->type_id(v) == r->string_type() && r->string_text(v, spec, sizeof spec, CF_UTF8)) {
+		n = atoi(spec);
+	}
+	r->release(v);
+	return n == 8 || n == 16 || n == 32 ? n : 0;
+}
+
+/* Sets the main screen to the depth of ClassicScreenDepth.<creator>, else ClassicScreenDepth. A program of the time of 256 and
+   thousands of colors may draw into the memory of the screen at those depths only; on the Macs it was written for the user set
+   the depth in the Monitors control panel. SetDepth (Imaging With QuickDraw, "Graphics Devices") says whether the screen takes
+   it. Without a setting the screen stays as it is. */
+static void apply_depth(const struct routines *r, uint32_t creator)
+{
+	char key[48];
+	int depth = 0;
+
+	if (app_key(creator, CLASSIC_SCREEN_DEPTH_KEY, key, sizeof key))
+		depth = read_depth(r, key);
+	if (!depth)
+		depth = read_depth(r, CLASSIC_SCREEN_DEPTH_KEY);
+	if (depth)
+		r->set_depth(r->main_device(), (int16_t)depth, 0, 0);
+}
+
 int classic_screen_choose(const char *path, const struct cfm_file *file, const struct cfm_host *host, const char *name,
 	uint8_t *lowmem)
 {
@@ -192,37 +292,38 @@ int classic_screen_choose(const char *path, const struct cfm_file *file, const s
 	enum classic_setting app = CLASSIC_SETTING_UNSET, global;
 	uint32_t creator;
 	uint16_t flags = 0;
-	int has_size, width = CLASSIC_SCREEN_WIDTH, height = CLASSIC_SCREEN_HEIGHT, scale = CLASSIC_SCREEN_SCALE, n;
-	char key[32], spec[32];
-	const void *v;
+	int has_size, wanted, width, height, scale;
+	char key[48], app_spec[32], global_spec[32];
+	const char *size_app = NULL, *size_global = NULL;
 
 	if (!bind(&r, host))
 		return 0;
 	creator = classic_screen_creator(path, file, host);
-	if (creator && creator_key(creator, key, sizeof key))
+	if (app_key(creator, CLASSIC_SCREEN_KEY, key, sizeof key))
 		app = read_setting(&r, key);
 	global = read_setting(&r, CLASSIC_SCREEN_KEY);
 	has_size = size_flags(&r, &flags);
-	if (!classic_screen_wanted(app, global, has_size, flags))
+	wanted = classic_screen_wanted(app, global, has_size, flags);
+	/* the size and the scale: the application's own setting, then the one for every application */
+	if (app_key(creator, CLASSIC_SCREEN_SIZE_KEY, key, sizeof key) && read_text(&r, key, app_spec, sizeof app_spec))
+		size_app = app_spec;
+	if (read_text(&r, CLASSIC_SCREEN_SIZE_KEY, global_spec, sizeof global_spec))
+		size_global = global_spec;
+	classic_screen_pick_size(size_app, size_global, wanted, &width, &height);
+	if (!wanted) {
+		/* windows of the window system: the screen they sit in is of the size, not of the host display (0: the display's own) */
+		if (width && height)
+			r.display_size((int16_t)width, (int16_t)height);
+		apply_depth(&r, creator);
 		return 0;
-	if ((v = copy_value(&r, CLASSIC_SCREEN_SIZE_KEY)) != NULL) {
-		if (r.type_id(v) != r.string_type() || !r.string_text(v, spec, sizeof spec, CF_UTF8)
-			|| !classic_screen_parse_size(spec, &width, &height)) {
-			width = CLASSIC_SCREEN_WIDTH;
-			height = CLASSIC_SCREEN_HEIGHT;
-		}
-		r.release(v);
 	}
-	if ((v = copy_value(&r, CLASSIC_SCREEN_SCALE_KEY)) != NULL) {
-		if (r.type_id(v) == r.number_type() && r.number_value(v, CF_NUMBER_INT, &n) && n >= 1 && n <= CLASSIC_SCREEN_MAX_SCALE)
-			scale = n;
-		else if (r.type_id(v) == r.string_type() && r.string_text(v, spec, sizeof spec, CF_UTF8) && spec[0] >= '1'
-			&& spec[0] <= '0' + CLASSIC_SCREEN_MAX_SCALE && spec[1] == 0)
-			scale = spec[0] - '0';
-		r.release(v);
-	}
-	if (r.screen_begin((int16_t)width, (int16_t)height, (int16_t)scale, name, gray) != 0)
+	scale = classic_screen_pick_scale(app_key(creator, CLASSIC_SCREEN_SCALE_KEY, key, sizeof key) ? read_scale(&r, key) : 0,
+		read_scale(&r, CLASSIC_SCREEN_SCALE_KEY));
+	if (r.screen_begin((int16_t)width, (int16_t)height, (int16_t)scale, name, gray) != 0) {
+		apply_depth(&r, creator);
 		return 0;
+	}
+	apply_depth(&r, creator);
 	{
 		uint8_t bar[2] = { 0, CLASSIC_MBAR_HEIGHT };
 

@@ -166,7 +166,9 @@ static void test_appledouble(void)
 		cfm_resfork_open(app, NULL, &h, err, sizeof err) == CFM_RESFORK_OPENED && fake.calls == 2
 		&& strcmp(fake.path, sidecar) != 0 && fake.data_fork == 1 && fake.seen_length == sizeof fork
 		&& memcmp(fake.seen, fork, sizeof fork) == 0);
-	CHECK("and the temporary file is gone again", files_in(tmp_dir) == 2);
+	CHECK("and the temporary file stays, as the path of the open resource file", files_in(tmp_dir) == 3);
+	cfm_resfork_remove_temporaries();
+	CHECK("until it is removed (at exit)", files_in(tmp_dir) == 2);
 	new_host(&h, CFM_RESFORK_NONE);
 	fake.sidecar_answer = CFM_RESFORK_NONE;
 	CHECK("an AppleDouble resource fork that is not a resource file is a failure",
@@ -199,6 +201,7 @@ static void test_appledouble(void)
 	new_host(&h, CFM_RESFORK_NONE);
 	CHECK("so is an entry count larger than the descriptors in the file",
 		cfm_resfork_open(app, NULL, &h, err, sizeof err) == CFM_RESFORK_FAILED && fake.calls == 1);
+	cfm_resfork_remove_temporaries();
 	unlink(app);
 	unlink(sidecar);
 	unsetenv("TMPDIR");
@@ -225,7 +228,9 @@ static void test_carried(void)
 		&& fake.data_fork == 1 && strncmp(fake.path, prefix, strlen(prefix)) == 0);
 	CHECK("the file held exactly the fork's bytes when the host looked", fake.seen_length == sizeof fork
 		&& memcmp(fake.seen, fork, fake.seen_length) == 0);
-	CHECK("and is gone afterwards", access(fake.path, F_OK) != 0 && files_in(tmp_dir) == 0);
+	CHECK("and stays while the file is open", access(fake.path, F_OK) == 0 && files_in(tmp_dir) == 1);
+	cfm_resfork_remove_temporaries();
+	CHECK("and is gone when the temporaries are removed (at exit)", access(fake.path, F_OK) != 0 && files_in(tmp_dir) == 0);
 
 	new_host(&h, CFM_RESFORK_FAILED);
 	CHECK("a host that fails is a failure, with its sentence, and the file is gone too",
@@ -249,7 +254,8 @@ static void test_carried(void)
 	setenv("TMPDIR", "", 1);
 	CHECK("an empty $TMPDIR is /tmp",
 		cfm_resfork_open("/the/app", &file, &h, err, sizeof err) == CFM_RESFORK_OPENED && strncmp(fake.path, "/tmp/LaunchCFMApp-", 18) == 0
-		&& access(fake.path, F_OK) != 0);
+		&& access(fake.path, F_OK) == 0);
+	cfm_resfork_remove_temporaries();
 	{
 		char longdir[1100];
 
@@ -264,6 +270,7 @@ static void test_carried(void)
 	new_host(&h, CFM_RESFORK_OPENED);
 	CHECK("with no $TMPDIR it is /tmp too",
 		cfm_resfork_open("/the/app", &file, &h, err, sizeof err) == CFM_RESFORK_OPENED && strncmp(fake.path, "/tmp/LaunchCFMApp-", 18) == 0);
+	cfm_resfork_remove_temporaries();
 }
 
 static struct { unsigned calls; char path[TMP_PATH]; enum cfm_resfork_status answer; } sys;
@@ -303,6 +310,53 @@ static void test_system(void)
 		&& strcmp(err, "the fake refuses the System file") == 0);
 }
 
+/* cfm_resfork_read: the bytes of the fork from the same places cfm_resfork_open looks in (the extended attribute is Darwin's, which this host
+   does not have: com.apple.ResourceFork is not a Linux attribute name) */
+static void test_read(void)
+{
+	static const uint8_t fork[20] = { 0, 0, 1, 0, 0, 0, 1, 4, 'R', 'E', 'S', 'F' };
+	struct cfm_file file = { 0 };
+	uint8_t b[256], *got;
+	char app[TMP_PATH], sidecar[TMP_PATH];
+	size_t len, got_length = 0;
+
+	file.fork = fork;
+	file.fork_length = sizeof fork;
+	got = cfm_resfork_read("/the/app", &file, &got_length);
+	CHECK("a carried fork is copied", got != NULL && got != fork && got_length == sizeof fork && memcmp(got, fork, sizeof fork) == 0);
+	free(got);
+	file.fork = NULL;
+	file.wrapped = 1;
+	CHECK("a MacBinary file with no fork has none, and a sidecar is not looked at", cfm_resfork_read("/the/app", &file, &got_length) == NULL);
+	CHECK("a path with no fork and no sidecar has none", cfm_resfork_read("/no/such/app", NULL, &got_length) == NULL);
+
+	tmp_write("readapp", NULL, 0, app);
+	tmp_write("readapp.rsrc", fork, sizeof fork, sidecar);
+	got = cfm_resfork_read(app, NULL, &got_length);
+	CHECK("a .rsrc sidecar that is not an AppleDouble file is the fork as it is",
+		got != NULL && got_length == sizeof fork && memcmp(got, fork, sizeof fork) == 0);
+	free(got);
+	len = appledouble(b, 0x00051607u, fork, sizeof fork, 0);
+	tmp_write("readapp.rsrc", b, len, sidecar);
+	got = cfm_resfork_read(app, NULL, &got_length);
+	CHECK("an AppleDouble sidecar gives its resource fork entry",
+		got != NULL && got_length == sizeof fork && memcmp(got, fork, sizeof fork) == 0);
+	free(got);
+	len = appledouble(b, 0x00051600u, fork, sizeof fork, 0);
+	tmp_write("readapp.rsrc", b, len, sidecar);
+	got = cfm_resfork_read(app, NULL, &got_length);
+	CHECK("so does an AppleSingle one", got != NULL && got_length == sizeof fork && memcmp(got, fork, sizeof fork) == 0);
+	free(got);
+	len = appledouble(b, 0x00051607u, fork, 0, 0);
+	tmp_write("readapp.rsrc", b, len, sidecar);
+	CHECK("an AppleDouble sidecar with no resource fork entry has none", cfm_resfork_read(app, NULL, &got_length) == NULL);
+	len = appledouble(b, 0x00051607u, fork, sizeof fork, 8);
+	tmp_write("readapp.rsrc", b, len, sidecar);
+	CHECK("a resource fork entry that runs past the end of the file has none", cfm_resfork_read(app, NULL, &got_length) == NULL);
+	unlink(app);
+	unlink(sidecar);
+}
+
 int main(void)
 {
 	tmp_init("cfm_resfork");
@@ -310,6 +364,7 @@ int main(void)
 	test_appledouble();
 	test_carried();
 	test_system();
+	test_read();
 	tmp_cleanup();
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;

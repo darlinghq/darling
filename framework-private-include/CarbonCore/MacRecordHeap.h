@@ -48,6 +48,12 @@ int _RecordSetMMHandleSize(Handle h, size_t size);
 void _RecordDisposeMMHandle(Handle h);
 long _RecordGetMMHandleSize(Handle h);   /* GetHandleSize; for a handle of the installed heap its size, whoever made it */
 
+/* The size of the block of a handle, -1 when it cannot be told: with no heap installed the handles of the records are plain
+   malloc blocks, which have no size to ask for, and only a handle that the Memory Manager made (a program's own) has one. With a heap installed it is _RecordGetMMHandleSize, for any handle in the heap's
+   zone, whoever made it (a record or a handle of the program). Callers that read a block of a handle that may be the program's
+   own (a resource) use it to stay inside the block. */
+long _RecordHandleBlockSize(void** h);
+
 #ifdef __cplusplus
 }
 #endif

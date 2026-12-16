@@ -13,6 +13,7 @@
 // Reference: Inside Macintosh: Text, chapter 3 (QuickDraw Text).
 #ifndef __LP64__
 
+#include <pthread.h>
 #include <CoreGraphics/CoreGraphics.h>
 #include <CoreText/CoreText.h>
 #include <stdlib.h>
@@ -33,7 +34,7 @@ static struct QDPort *text_port(void)
 
 // The font of a family number, size (0: 12 points) and style (bold and italic); *styleOut, when not NULL, gets the
 // styles of the face that the font has (bold and italic: those whose font exists)
-static CTFontRef create_font_for(short familyID, short pointSize, Style face, Style *styleOut)
+static CTFontRef create_font_uncached(short familyID, short pointSize, Style face, Style *styleOut)
 {
 	CGFloat size = pointSize > 0 ? pointSize : 12;
 	CTFontRef font = NULL;
@@ -67,6 +68,47 @@ static CTFontRef create_font_for(short familyID, short pointSize, Style face, St
 				*styleOut = face & (kQDBold | kQDItalic);
 		}
 	}
+	return font;
+}
+
+// The fonts that were made lately, by family, size and style: every measurement and every drawing of text asks for the font of
+// the port, and making one (the family lookup in the font database, the styled variant) takes much longer than the measurement.
+// The cache holds the fonts it made; a font is immutable, so a cached one is handed out with a reference of its own.
+enum { kQDFontCacheSize = 32 };
+static struct { short familyID, pointSize; Style face; Style style; CTFontRef font; } g_fontCache[kQDFontCacheSize];
+static unsigned g_fontCacheNext;
+static pthread_mutex_t g_fontCacheLock = PTHREAD_MUTEX_INITIALIZER;
+
+static CTFontRef create_font_for(short familyID, short pointSize, Style face, Style *styleOut)
+{
+	pthread_mutex_lock(&g_fontCacheLock);
+	for (int i = 0; i < kQDFontCacheSize; i++) {
+		if (g_fontCache[i].font && g_fontCache[i].familyID == familyID && g_fontCache[i].pointSize == pointSize && g_fontCache[i].face == face) {
+			CTFontRef font = (CTFontRef) CFRetain(g_fontCache[i].font);
+			if (styleOut)
+				*styleOut = g_fontCache[i].style;
+			pthread_mutex_unlock(&g_fontCacheLock);
+			return font;
+		}
+	}
+	pthread_mutex_unlock(&g_fontCacheLock);
+
+	Style style = 0;
+	CTFontRef font = create_font_uncached(familyID, pointSize, face, &style);
+	if (font) {
+		pthread_mutex_lock(&g_fontCacheLock);
+		unsigned slot = g_fontCacheNext++ % kQDFontCacheSize;
+		if (g_fontCache[slot].font)
+			CFRelease(g_fontCache[slot].font);
+		g_fontCache[slot].familyID = familyID;
+		g_fontCache[slot].pointSize = pointSize;
+		g_fontCache[slot].face = face;
+		g_fontCache[slot].style = style;
+		g_fontCache[slot].font = (CTFontRef) CFRetain(font);
+		pthread_mutex_unlock(&g_fontCacheLock);
+	}
+	if (styleOut)
+		*styleOut = style;
 	return font;
 }
 
@@ -338,8 +380,14 @@ static void draw_bitmap_text(struct QDPort *p, const struct QDBitmapFont *f, con
 	}
 }
 
-static void draw_text(struct QDPort *p, const void *text, short byteCount)
+static void draw_text(struct QDPort *p, const void *text, short byteCount, short advance)
 {
+	// the place the text can be drawn in (the pen location on the baseline, the glyphs above it and below): what the program wrote into the
+	// screen's memory there comes first
+	short reach = (short) ((p->txSize > 12 ? p->txSize : 12) * 2);
+	Rect box = { (short) (p->penLoc.v - reach), (short) (p->penLoc.h - reach), (short) (p->penLoc.v + reach), (short) (p->penLoc.h + advance + reach) };
+
+	QDPortTakeScreenWrites(p, &box);
 	struct QDBitmapFont bf;
 	if (QDBitmapFontOpen(p->txFont, p->txSize, p->txFace, &bf)) {
 		draw_bitmap_text(p, &bf, (const unsigned char *) text, byteCount);
@@ -363,7 +411,7 @@ static void draw_text(struct QDPort *p, const void *text, short byteCount)
 		CGColorSpaceRelease(space);
 		return;
 	}
-	if (QDBeginCGContext((CGrafPtr) gCurrentPort, &ctx) != noErr || !ctx)
+	if (QDBeginCGContextIn((CGrafPtr) gCurrentPort, &ctx, &box) != noErr || !ctx)
 		return;
 	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
 	CGFloat fg[4] = { p->fgColor.red / 65535.0, p->fgColor.green / 65535.0, p->fgColor.blue / 65535.0, 1 };
@@ -411,7 +459,7 @@ void StdText(short byteCount, const void *textAddr, Point numer, Point denom)
 		return;
 	short advance = measure(p, textAddr, 0, byteCount, NULL);
 	if (!QDStdDrawingHidden(p))
-		draw_text(p, textAddr, byteCount);
+		draw_text(p, textAddr, byteCount, advance);
 	p->penLoc.h = (short) (p->penLoc.h + advance);
 }
 

@@ -28,4 +28,11 @@ enum {
 	typeLongDateTime = 'ldt ',
 };
 
+
+// The Core suite: the class of the standard events, and the event that sets the data of an object
+enum {
+	kAECoreSuite = 'core',
+	kAESetData = 'setd',
+};
+
 #endif

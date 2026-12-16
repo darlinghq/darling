@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "bundle.h"
+#include "certificate.h"
 
 #include <CommonCrypto/CommonDigest.h>
 #include <CoreFoundation/CoreFoundation.h>
@@ -245,7 +246,7 @@ int code_verify(const char* path, struct code_hashes* hashes, char error[BUNDLE_
 	struct cs_slice slices[CS_MAX_SLICES];
 	char cs_error[CS_ERROR_SIZE];
 	uint8_t info_hash[32], resources_hash[32];
-	bool has_info = false, has_resources = false;
+	bool has_info = false, has_resources = false, has_cms = false;
 	int result = -1;
 
 	if (adhoc_read_file(file, &data, &st) != 0) {
@@ -273,6 +274,7 @@ int code_verify(const char* path, struct code_hashes* hashes, char error[BUNDLE_
 			fail(error, "%s: %s", path, cs_error);
 			goto done;
 		}
+		has_cms |= signature.has_cms;
 		if (!cs_cdhash(&signature, hashes->cdhash[i])) {
 			fail(error, "%s: SHA-256 failed", path);
 			goto done;
@@ -318,7 +320,7 @@ int code_verify(const char* path, struct code_hashes* hashes, char error[BUNDLE_
 
 done:
 	free(data.data);
-	return result;
+	return result == 0 && has_cms ? certificate_verify(path, error, BUNDLE_ERROR_SIZE) : result;
 }
 
 static bool is_macho(const char* path) {

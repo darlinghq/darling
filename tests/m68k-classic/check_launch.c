@@ -18,6 +18,19 @@
 #include "classic_launch.h"
 #include "classic_test.h"
 #include "../ppc-cfm/fixture.h"
+#ifdef CFM68K_GEN_DIR
+#include "cfm68k_fixture_test.h"
+#include "classic_cfm68k_load.h"
+#include "classic_mm.h"
+#endif
+
+/* classic_mm.c (linked through classic_launch) has generated Appearance wrappers that find Darling's functions here; this test serves none of
+   them. Outside the #ifdef: the Classic directory's own build links classic_mm.c without the fixture too. */
+void (*classic_glue_import(const char *name))(void)
+{
+	(void)name;
+	return NULL;
+}
 
 enum { HIGH_HINT = 0x40000000u, LOW_HINT = 0x00200000u, HINT_STEP = 0x01000000u, ARENA_BYTES = 0x40000u, MAX_BLOCKS = 64,
 	MAX_MAP_RES = 16, MAX_RES_FILES = 8 };
@@ -311,7 +324,9 @@ static void check_m1_launch(const char *app_path)
 		&& classic_LMGetTheZone(&l.lm) == classic_LMGetApplZone(&l.lm) && classic_LMGetApplZone(&l.lm) != 0
 		&& classic_LMGetResErr(&l.lm) == 0 && classic_LMGetMemErr(&l.lm) == 0);
 	CHECK("classic_mem caps allocations at M1's 128 KB SIZE partition",
-		classic_FreeMem() == 0x20000 && classic_NewHandle(0x20001) == NULL && cc_MemError() == -108);
+		classic_FreeMem() <= 0x20000 && classic_FreeMem() > 0x18000 && classic_NewHandle(0x20001) == NULL && cc_MemError() == -108);
+	CHECK("M1's heap, a 32-bit application's, is the zone below 2 GiB", l.mem.zone != NULL && classic_mem_in_zone(&l.mem, (uint32_t)(uintptr_t)classic_NewPtr(16))
+		&& (uintptr_t)l.mem.zone->base + l.mem.zone->size <= CLASSIC_RAM_LIMIT);
 	CHECK("segment loader locks and releases CODE 1 in guest memory",
 		l.seg.io.load(l.seg.io.ctx, 1, &host_code, &code_addr, &code_len) && code_len >= 8 && code_addr == (uintptr_t)host_code
 		&& (l.seg.io.release(l.seg.io.ctx, 1), 1));
@@ -319,6 +334,95 @@ static void check_m1_launch(const char *app_path)
 		&& ClassicGestalt(CLASSIC_FOURCC('c', 'p', 'u', 't'), &resp) == 0 && resp == 3);
 	classic_launch_free(&l);
 }
+
+#ifdef CFM68K_GEN_DIR
+/* The CFM-68K fixture (tests/m68k-classic/cfm68k) as a file with a resource fork: CODE 0 to 2, cfrg 0, the two rseg and a SIZE. */
+static size_t cfm68k_fork(uint8_t *out, const char *rseg1_file)
+{
+	static struct app_fixture x;
+
+	app_fixture(&x, CFM68K_GEN_DIR, CFM68K_PREBUILT_DIR, 88, 88, 0, rseg1_file);
+	return make_rsrc(out, (const struct ritem[]){
+		{ CLASSIC_RES_CODE, 0, x.code0, sizeof x.code0 }, { CLASSIC_RES_CODE, 1, x.seg1, (uint32_t)x.seg1_len },
+		{ CLASSIC_RES_CODE, 2, x.seg2, (uint32_t)x.seg2_len }, { CLASSIC_RES_CFRG, 0, x.cfrg, (uint32_t)x.cfrg_len },
+		{ CLASSIC_RES_RSEG, 0, x.rseg0, sizeof x.rseg0 }, { CLASSIC_RES_RSEG, 1, x.rseg1, (uint32_t)x.rseg1_len },
+		{ CLASSIC_RES_SIZE, -1, x.size, sizeof x.size },
+	}, 7);
+}
+
+static const char *fake_call68k(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs,
+	unsigned nbufs, uint32_t *result)
+{
+	(void)ctx; (void)proc; (void)proc_info; (void)args; (void)bufs; (void)nbufs; (void)result;
+	return "not an engine";
+}
+
+/* A CFM-68K application is prepared on a classic image; classic_run starts it, which the host test does not link */
+static void check_cfm68k_launch(void)
+{
+	static uint8_t fork[16384];
+	char path[TMP_PATH], side[TMP_PATH];
+	struct cfm_host h;
+	struct classic_launch l;
+	const uint8_t *vec;
+	uint32_t world;
+	unsigned calls = pef_calls;
+	struct classic_glue_env genv = { .call68k = fake_call68k };
+	int32_t sel_response = 7;
+	FILE *f;
+
+	tmp_write("cfm68k_app", NULL, 0, path);
+	tmp_write("cfm68k_app.rsrc", fork, cfm68k_fork(fork, "rseg1_noimports.bin"), side);
+	new_host(&h);
+	CHECK("a CFM-68K application is prepared and stops where a classic 68k one does in the host test, which has no run loop (classic_run starts it)",
+		run_main(path, &h) == CLASSIC_EXIT_RUN_LOOP_PENDING && said("68k run loop not built yet") && !said("start glue") && pef_calls == calls);
+	new_host(&h);
+	f = tmpfile();
+	CHECK("classic_launch_prepare prepares it as kind CFM68K", classic_launch_prepare(&l, path, NULL, &h, f) == 0
+		&& l.kind == CLASSIC_KIND_CFM68K && l.cfm68k && l.cfm68k->fragment.entries.main.present);
+	fclose(f);
+	vec = l.img.lowmem.host && l.cfm68k ? classic_image_at(&l.img, l.cfm68k->fragment.entries.main.address, 8) : NULL;
+	CHECK("its main vector is in the A5 world and holds the image's A5", vec != NULL && classic_get32(vec + 4) == l.img.a5);
+	{
+		const uint8_t *b = l.init_block.host;
+		const uint8_t *name = b ? b + (classic_get32(b + 28) - l.init_block.address) : NULL;
+
+		CHECK("its fragment initialization block is in the guest's memory: the ids 1, kInMem, a container of the rseg's length, and the base name",
+			b != NULL && classic_get32(b) == 1 && classic_get32(b + 4) == 1 && classic_get32(b + 8) == 1 && classic_get32(b + 12) == 0
+			&& classic_get32(b + 20) > 12 && name[0] == strlen("cfm68k_app") && memcmp(name + 1, "cfm68k_app", name[0]) == 0);
+		CHECK("and its locator names a copy of the PEF container in the same region",
+			b != NULL && classic_get32(b + 16) > l.init_block.address && classic_get32(b + 16) + classic_get32(b + 20) <= l.init_block.address + l.init_block.length
+			&& memcmp(b + (classic_get32(b + 16) - l.init_block.address), "Joy!peff", 8) == 0);
+		CHECK("and main_result starts at 0", l.main_result == 0);
+	}
+	world = l.cfm68k ? l.cfm68k->world_start : 0;
+	CHECK("its data section is registered for Mixed Mode while the launch is open", world != 0 && classic_mm_register_world(world, 1, l.img.a5) == 0);
+	CHECK("a selector function is registered during the launch", classic_gestalt_new(&genv, CLASSIC_FOURCC('t', 'e', 's', 't'), 0x5000, 0x3E0) == 0
+		&& classic_gestalt_new(&genv, CLASSIC_FOURCC('t', 'e', 's', 't'), 0x5000, 0x3E0) == -5552);
+	classic_launch_free(&l);
+	CHECK("classic_launch_free forgot it: the engine it would run on is gone", ClassicGestalt((int32_t)CLASSIC_FOURCC('t', 'e', 's', 't'), &sel_response) == -5551
+		&& sel_response == 0);
+	CHECK("classic_launch_free unregistered the world", world != 0 && classic_mm_unregister_world(world) == 0);
+	new_host(&h);
+	f = tmpfile();
+	CHECK("and the application prepares again in the same process", classic_launch_prepare(&l, path, NULL, &h, f) == 0 && l.cfm68k
+		&& l.cfm68k->world_start != 0);
+	fclose(f);
+	classic_launch_free(&l);
+	tmp_write("cfm68k_app.rsrc", fork, cfm68k_fork(fork, "rseg1.bin"), side);
+	new_host(&h);
+	CHECK("a CFM-68K application whose ten imports (CallUniversalProc, NewGestalt, the five of AppearanceLib and the three of NavigationLib) prepares: each has an import stub",
+		run_main(path, &h) == CLASSIC_EXIT_RUN_LOOP_PENDING && !said("NewGestalt") && !said("CallUniversalProc") && !said("RegisterAppearanceClient")
+		&& !said("SetThemeWindowBackground")
+		&& !said("GetThemeMenuBarHeight") && !said("IsThemeInColor") && !said("DrawThemeFocusRect")
+		&& !said("NavLibraryVersion") && !said("NavGetDefaultDialogOptions") && !said("NavDisposeReply"));
+	setenv(CLASSIC_MODEL_ENV, "68000", 1);
+	tmp_write("cfm68k_app.rsrc", fork, cfm68k_fork(fork, "rseg1_noimports.bin"), side);
+	new_host(&h);
+	CHECK("on a 68000 it is refused: CFM-68K needs a 68020 or later", run_main(path, &h) == 1 && said("needs a 68020 or later"));
+	unsetenv(CLASSIC_MODEL_ENV);
+}
+#endif
 
 static void check_edges(const char *app, const uint8_t *m1_rsrc, size_t m1_len)
 {
@@ -457,8 +561,11 @@ int main(int argc, char **argv)
 		clen = build_cfrg(cfrg, m68k_arch, 1);
 		overwrite_file(pef_path, aux, make_rsrc(aux, (const struct ritem[]){{ CLASSIC_RES_CFRG, 0, cfrg, clen },
 			{ CLASSIC_RES_CODE, 0, code0, sizeof code0 }}, 2));
-		new_host(&h);
-		CHECK("a cfrg 0 with m68k and CODE 0 is left to the CFM path", run_main(other, &h) == 1 && said("empty file"));
+		new_host_at(&h, LOW_HINT + 0x00800000u);  /* no SIZE: 24-bit addressing */
+		CHECK("a cfrg 0 with m68k and CODE 0 is a CFM-68K application: prepared here, and refused without its rseg",
+			run_main(other, &h) == 1 && said("no m68k application member") && !said("empty file"));
+		if (!said("no m68k application member"))
+			printf("  output: %s", output);
 		overwrite_file(pef_path, aux, make_rsrc(aux, (const struct ritem[]){{ CLASSIC_FOURCC('S', 'T', 'R', ' '), 128, (const uint8_t *)"\x02hi", 3 }}, 1));
 		new_host(&h);
 		CHECK("a resource file without CODE 0 is not an application and emits no SIZE warning",
@@ -467,6 +574,9 @@ int main(int argc, char **argv)
 		new_host(&h);
 		CHECK("a corrupt .rsrc sidecar fails loudly", run_main(other, &h) == 1 && said("the .rsrc sidecar file is not a resource file"));
 	}
+#ifdef CFM68K_GEN_DIR
+	check_cfm68k_launch();
+#endif
 	snprintf(pef_path, sizeof pef_path, "%s/no_such_app", tmp_dir);
 	new_host(&h);
 	CHECK("a missing file fails loudly", run_main(pef_path, &h) == 1 && said("cannot open"));

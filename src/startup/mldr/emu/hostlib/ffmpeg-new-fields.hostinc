@@ -1,0 +1,4 @@
+# Copyright (C) 2026 Lubos Dolezel.
+# Present on FFmpeg 7 and later.
+field struct AVFormatContext stream_groups count=nb_stream_groups
+field struct AVCodecContext decoded_side_data count=nb_decoded_side_data

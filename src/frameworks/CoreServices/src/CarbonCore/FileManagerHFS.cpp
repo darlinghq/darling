@@ -27,6 +27,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/DateTimeUtils.h>
 #include <CarbonCore/Resources.h>
+#include <CarbonCore/MacRecordHeap.h>
 #include "FileManagerInternal.h"
 #include <CoreServices/FileManager.h>
 #include <CoreFoundation/CoreFoundation.h>
@@ -36,6 +37,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <fcntl.h>
 #include <map>
 #include <memory>
+#include <atomic>
+#include <thread>
 #include <mutex>
 #include <set>
 #include <string.h>
@@ -71,8 +74,20 @@ static std::string pascalToString(ConstStr255Param name)
 	return name ? std::string((const char*) name + 1, name[0]) : std::string();
 }
 
-static bool stringToPascal(const std::string& s, StringPtr out)
+// The characters of a name that the two sides of the File Manager swap: the Carbon File Manager's name "a/b" is the BSD name
+// "a:b" (the colon separates the names of an HFS path, so a name cannot have one, and the slash cannot be in a BSD name). A
+// name that a call is given has the slash made a colon; a name that is given back has the colon made a slash.
+static std::string bsdNameOfHFSName(std::string name)
 {
+	std::replace(name.begin(), name.end(), '/', ':');
+	return name;
+}
+
+static bool stringToPascal(const std::string& s0, StringPtr out)
+{
+	std::string s = s0;
+
+	std::replace(s.begin(), s.end(), ':', '/');
 	if (s.size() > 255)
 		return false;
 	out[0] = (unsigned char) s.size();
@@ -87,24 +102,49 @@ static std::string normalizePath(std::string path)
 	return path.empty() ? std::string("/") : path;
 }
 
-// The directory a (volume, directory ID) pair names.
-static OSErr baseDirectory(SInt16 vRefNum, SInt32 dirID, std::string& path)
+// The volume a volume reference number names in a call that has a directory ID: 0 and the positive numbers (which are the
+// working directory numbers that the classic layer resolves before it calls) are the default volume, the volume of the default directory.
+static OSErr volumeOfRefNum(SInt16 vRefNum, FSVolume& vol)
 {
+	if (vRefNum >= 0)
+		return fsVolumeForPath(hfsDefaultDirectory(), vol) ? (OSErr) noErr : (OSErr) nsvErr;
+	return fsVolumeByRefNum(vRefNum, vol) ? (OSErr) noErr : (OSErr) nsvErr;
+}
+
+// The directory a (volume, directory ID) pair names. The root directory (fsRtDirID) is the root of the volume. A directory ID of 0
+// names the default directory, but with the number of a volume other than the one the default directory is on it names that
+// volume's root directory (on macOS 10.14.4 the same call lists the root of such a volume: vd-upstream/mac-probes/vols.c).
+OSErr hfsBaseDirectory(SInt16 vRefNum, SInt32 dirID, std::string& path)
+{
+	FSVolume vol;
 	if (dirID == 0)
 	{
 		path = hfsDefaultDirectory();
+		if (vRefNum < 0)
+		{
+			FSVolume requested, current;
+			if (!fsVolumeByRefNum(vRefNum, requested))
+				return nsvErr;
+			if (fsVolumeForPath(path, current) && current.vRefNum != requested.vRefNum)
+				path = requested.mountPoint;
+		}
 		return noErr;
 	}
 	if (dirID == fsRtDirID)
 	{
-		path = "/";
+		OSErr err = volumeOfRefNum(vRefNum, vol);
+		if (err != noErr)
+			return err;
+		path = vol.mountPoint;
 		return noErr;
 	}
 	// QUIRK: a directory ID that names no directory gives fnfErr (as FSMakeFSSpec does), not dirNFErr.
 	// Not documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2),
 	// vd-upstream/mac-probes/rl1202-filemgr-probe2.c.
 	// Test: tests/src/file_manager_hfs.c (HSetVol, HGetFInfo, HDelete and HCreate with directory ID 0x7ffffff0)
-	if (!dirNodeIDToPath((uint32_t) dirID, path))
+	// (the volume only tells which of several directories with the ID is meant)
+	const bool haveVolume = vRefNum < 0 && fsVolumeByRefNum(vRefNum, vol);
+	if (!dirNodeIDToPath((uint32_t) dirID, path, haveVolume ? &vol : nullptr))
 		return fnfErr;
 	return noErr;
 }
@@ -112,20 +152,36 @@ static OSErr baseDirectory(SInt16 vRefNum, SInt32 dirID, std::string& path)
 // The path of the item a (volume, directory ID, name) triple names. The name is a name in the directory,
 // a partial path (starting with a colon) or a full path (starting with the name of the volume), in which
 // the colon separates the names. A name starting with a slash is a path in the file system.
+//
+// QUIRK: the parent of a volume's root directory (ID fsRtParID, 1) has no items of its own: a name in it, with a colon or without,
+// names the root directory of the volume the reference number names (the default volume for 0), whatever the name is, and no name
+// at all fails with fnfErr (nsvErr when the volume number is 0). A name that starts with a volume's name and a colon is
+// a full path, which names the volume it starts with whatever the volume reference number is. Not documented. Evidence:
+// black-box observation on macOS 10.14.4 i386 (tier 2), vd-upstream/mac-probes/vols.c and vols2.c (a mounted HFS+ disk image).
+// Test: tests/src/file_manager_volumes.c
 OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& out)
 {
 	std::string base;
 	std::string n = pascalToString(name);
 
-	if (dirID == fsRtParID)
+	const bool fullPath = !n.empty() && n[0] != '/' && n[0] != ':' && n.find(':') != std::string::npos;
+	if (dirID == fsRtParID && !fullPath && (n.empty() || n[0] != '/'))
 	{
-		// The only item in the parent of the root directory is the volume
-		if (n != kBootVolumeName)
-			return nsvErr;
-		out = "/";
+		FSVolume vol;
+		if (n.empty())
+		{
+			if (vRefNum == 0)
+				return nsvErr;
+			return volumeOfRefNum(vRefNum, vol) == noErr ? (OSErr) fnfErr : (OSErr) nsvErr;
+		}
+		OSErr volumeErr = volumeOfRefNum(vRefNum, vol);
+		if (volumeErr != noErr)
+			return volumeErr;
+		out = vol.mountPoint;
 		return noErr;
 	}
-	OSErr err = baseDirectory(vRefNum, dirID, base);
+	// (the directory is not needed for a path that starts with a volume's name, or with a slash)
+	OSErr err = (fullPath || (!n.empty() && n[0] == '/')) ? (OSErr) noErr : hfsBaseDirectory(vRefNum, dirID, base);
 	if (n.empty())
 	{
 		if (err != noErr)
@@ -142,19 +198,20 @@ OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& 
 	{
 		if (err != noErr)
 			return err;
-		out = normalizePath(base + "/" + n);
+		out = normalizePath(base + "/" + bsdNameOfHFSName(n));
 		return noErr;
 	}
 
-	std::string current;
+	std::string current, root;
 	size_t pos = 0;
 	if (n[0] != ':')
 	{
 		// A full path: the volume comes first
 		size_t colon = n.find(':');
-		if (n.substr(0, colon) != kBootVolumeName)
+		FSVolume vol;
+		if (!fsVolumeByName(bsdNameOfHFSName(n.substr(0, colon)), vol))
 			return nsvErr;
-		current = "/";
+		current = root = vol.mountPoint;
 		pos = colon;
 	}
 	else
@@ -162,6 +219,9 @@ OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& 
 		if (err != noErr)
 			return err;
 		current = base;
+		FSVolume vol;
+		if (fsVolumeForPath(base, vol))
+			root = vol.mountPoint;
 	}
 	// pos is at a colon; the names after it are separated by colons, and a colon right after a colon goes up
 	while (pos < n.size())
@@ -173,13 +233,16 @@ OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& 
 		{
 			if (pos < n.size() || next != std::string::npos)
 			{
-				// "::" (parent directory)
-				size_t slash = current.find_last_of('/');
-				current = (slash == std::string::npos || slash == 0) ? std::string("/") : current.substr(0, slash);
+				// "::" (parent directory), but not above the root of the volume
+				if (current != root)
+				{
+					size_t slash = current.find_last_of('/');
+					current = (slash == std::string::npos || slash == 0) ? std::string("/") : current.substr(0, slash);
+				}
 			}
 		}
 		else
-			current = normalizePath(current + "/" + component);
+			current = normalizePath(current + "/" + bsdNameOfHFSName(component));
 		if (next == std::string::npos)
 			break;
 		pos = next;
@@ -465,10 +528,13 @@ static OSErr fillCatInfo(const std::string& path, CInfoPBRec* pb)
 	rememberFile(path, st);
 
 	size_t slash = path.find_last_of('/');
-	std::string leaf = path == "/" ? std::string(kBootVolumeName) : path.substr(slash + 1);
+	// the root directory of a volume has the volume's name
+	FSVolume volume;
+	const bool haveVolume = fsVolumeForPath(path, volume);
+	std::string leaf = nodeID == (uint32_t) fsRtDirID && haveVolume ? volume.name : path.substr(slash + 1);
 	if (pb->hFileInfo.ioNamePtr && !stringToPascal(leaf, pb->hFileInfo.ioNamePtr))
 		return bdNamErr;
-	pb->hFileInfo.ioVRefNum = kBootVolumeRefNum;
+	pb->hFileInfo.ioVRefNum = haveVolume ? volume.vRefNum : kBootVolumeRefNum;
 
 	const uint32_t created = secondsFromUnix(st.st_ctime);
 	const uint32_t modified = secondsFromUnix(st.st_mtime);
@@ -489,7 +555,11 @@ static OSErr fillCatInfo(const std::string& path, CInfoPBRec* pb)
 	else
 	{
 		HFileInfo* f = &pb->hFileInfo;
-		f->ioFlAttrib = isLocked(st) ? 0x01 : 0x00;
+		// QUIRK: a file of a read-only volume (a disk image) is not locked for being on it: the lock bit follows the
+		// permission bits only on a volume that can be written to. Not documented. Evidence: black-box observation on macOS
+		// 10.14.4 i386 (tier 2), vd-upstream/mac-probes/vols2.c (a file of a read-only HFS+ disk image has no attributes set).
+		// Test: tests/src/file_manager_volumes.c
+		f->ioFlAttrib = (isLocked(st) && !(haveVolume && volume.readOnly)) ? 0x01 : 0x00;
 		f->ioACUser = 0;
 		decodeFInfo(finder, &f->ioFlFndrInfo);
 		f->ioDirID = (SInt32) nodeID;
@@ -511,7 +581,7 @@ static OSErr fillCatInfo(const std::string& path, CInfoPBRec* pb)
 
 // The item a catalog information block asks about: by name (index 0), by index in the directory (index > 0) or,
 // with a negative index, the directory itself that the directory ID names.
-static OSErr catInfoPath(CInfoPBRec* pb, std::string& path)
+static OSErr catInfoPath(CInfoPBRec* pb, std::string& path, std::string* rootEntryName = nullptr)
 {
 	const SInt16 index = pb->hFileInfo.ioFDirIndex;
 	const SInt32 dirID = pb->hFileInfo.ioDirID; // the same place in a directory block
@@ -521,8 +591,22 @@ static OSErr catInfoPath(CInfoPBRec* pb, std::string& path)
 	{
 		// The name is not an input then: the directory is the one the ID names
 		std::string dir;
-		OSErr err = hfsPath(vRef, dirID, nullptr, dir);
-		if (err != noErr)
+		OSErr err;
+		if (dirID == fsRtParID)
+		{
+			// QUIRK: the items of the parent of the root directory, by index, are the names of the items of the root directory of the
+			// volume (the volume number 0 is nsvErr), but the rest of the answer is the root directory's own information, not the item's.
+			// Not documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2), vd-upstream/mac-probes/vols.c (every index
+			// answers directory ID 2, parent 1 and the root's item count, with the item's name).
+			// Test: tests/src/file_manager_volumes.c
+			FSVolume vol;
+			if (vRef == 0)
+				return nsvErr;
+			if ((err = volumeOfRefNum(vRef, vol)) != noErr)
+				return err;
+			dir = vol.mountPoint;
+		}
+		else if ((err = hfsPath(vRef, dirID, nullptr, dir)) != noErr)
 			return err;
 		struct stat st;
 		if (::stat(dir.c_str(), &st) != 0)
@@ -532,6 +616,13 @@ static OSErr catInfoPath(CInfoPBRec* pb, std::string& path)
 		std::vector<std::string> names = directoryEntries(dir);
 		if ((size_t) index > names.size())
 			return fnfErr;
+		if (dirID == fsRtParID && rootEntryName)
+		{
+			// the answer is the root directory's own information under the item's name (see the QUIRK above)
+			*rootEntryName = names[index - 1];
+			path = normalizePath(dir);
+			return noErr;
+		}
 		path = normalizePath(dir + "/" + names[index - 1]);
 		return noErr;
 	}
@@ -545,9 +636,12 @@ OSErr PBGetCatInfoSync(CInfoPBPtr paramBlock)
 	std::string path;
 	if (!paramBlock)
 		return paramErr;
-	OSErr err = catInfoPath(paramBlock, path);
+	std::string rootEntryName;
+	OSErr err = catInfoPath(paramBlock, path, &rootEntryName);
 	if (err == noErr)
 		err = fillCatInfo(path, paramBlock);
+	if (err == noErr && !rootEntryName.empty() && paramBlock->hFileInfo.ioNamePtr && !stringToPascal(rootEntryName, paramBlock->hFileInfo.ioNamePtr))
+		err = bdNamErr;
 	return paramBlock->hFileInfo.ioResult = err;
 }
 
@@ -650,7 +744,6 @@ static OSErr openPathFork(const std::string& path, bool resourceFork, SInt8 perm
 	if (resourceFork)
 	{
 		FSGetResourceForkName(&forkName);
-		permission = fsRdPerm; // the resource fork is held in memory and cannot be written back
 	}
 	else
 		forkName.length = 0;
@@ -931,8 +1024,13 @@ static OSErr fileInfoCall(HFileParam* p, bool useDirID, bool set)
 	struct stat st;
 	if (::stat(path.c_str(), &st) != 0)
 		return p->ioResult = osErrFromErrno(errno);
+	// QUIRK: the Finder information calls (PBHGetFInfo, HGetFInfo and the others that go through here) answer fnfErr for a
+	// directory, not notAFileErr. The documented result for these calls is fnfErr (file not found) and there is none for
+	// a directory, so a directory is a name with no file. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2),
+	// vd-upstream/mac-probes/pp598c/nav_filter_folders.c (PBHGetFInfoSync and FSpGetFInfo of an existing folder both
+	// answered -43). Test: tests/src/file_manager_finfo_folder.c (quirk_finfo_of_a_folder_is_fnfErr)
 	if (S_ISDIR(st.st_mode))
-		return p->ioResult = notAFileErr;
+		return p->ioResult = fnfErr;
 
 	if (set)
 	{
@@ -1116,7 +1214,7 @@ OSErr FSpCatMove(const FSSpec* source, const FSSpec* dest)
 	if (::stat(destDir.c_str(), &st) != 0 || !S_ISDIR(st.st_mode))
 		return dirNFErr;
 	nodeIDsForPath(destDir, st, &nodeID, &parentID);
-	return CatMove(source->vRefNum, source->parID, source->name, destDir == "/" ? fsRtDirID : (SInt32) nodeID, (ConstStr255Param) kEmptyName);
+	return CatMove(source->vRefNum, source->parID, source->name, (SInt32) nodeID, (ConstStr255Param) kEmptyName);
 }
 
 OSErr FSpExchangeFiles(const FSSpec* source, const FSSpec* dest)
@@ -1129,32 +1227,45 @@ OSErr FSpExchangeFiles(const FSSpec* source, const FSSpec* dest)
 
 // ---- Volumes and the default directory -------------------------------------------------------------------
 
-static bool volumeMatches(SInt16 vRefNum, ConstStr255Param name)
+// The volume a call names by a volume name or a volume reference number. A name with a colon is a path whose first
+// component is the volume's name (a colon at the start makes it a partial path, which is on the default volume), and a name
+// without one counts when it is the name of a volume. Without a name, the number decides: 0 is the default volume, the
+// volume of the default directory (as are the positive numbers, the working directories that the classic layer has resolved by now).
+static bool findVolume(SInt16 vRefNum, ConstStr255Param name, FSVolume& vol)
 {
-	if (name && name[0] && pascalToString(name) != kBootVolumeName && pascalToString(name).find(':') == std::string::npos)
-		return false;
-	return vRefNum == 0 || vRefNum == kBootVolumeRefNum || vRefNum > 0;
+	if (name && name[0])
+	{
+		const std::string n = pascalToString(name);
+		const size_t colon = n.find(':');
+		if (colon == std::string::npos)
+			return fsVolumeByName(bsdNameOfHFSName(n), vol);
+		if (colon > 0)
+			return fsVolumeByName(bsdNameOfHFSName(n.substr(0, colon)), vol);
+	}
+	return volumeOfRefNum(vRefNum, vol) == noErr;
 }
 
 static uint32_t directoryNodeID(const std::string& path)
 {
 	struct stat st;
 	uint32_t nodeID = fsRtDirID, parentID;
-	if (path == "/")
-		return fsRtDirID;
 	if (::stat(path.c_str(), &st) == 0)
 		nodeIDsForPath(path, st, &nodeID, &parentID);
 	return nodeID;
 }
 
+// The default volume and directory: the directory HSetVol made the default and the volume it is on
 OSErr HGetVol(StringPtr volName, FSVolumeRefNum* vRefNum, SInt32* dirID)
 {
+	const std::string directory = hfsDefaultDirectory();
+	FSVolume vol;
+	const bool haveVolume = fsVolumeForPath(directory, vol);
 	if (volName)
-		stringToPascal(kBootVolumeName, volName);
+		stringToPascal(haveVolume ? vol.name : std::string(kBootVolumeName), volName);
 	if (vRefNum)
-		*vRefNum = kBootVolumeRefNum;
+		*vRefNum = haveVolume ? vol.vRefNum : kBootVolumeRefNum;
 	if (dirID)
-		*dirID = (SInt32) directoryNodeID(hfsDefaultDirectory());
+		*dirID = (SInt32) directoryNodeID(directory);
 	return noErr;
 }
 
@@ -1177,11 +1288,63 @@ OSErr HSetVol(ConstStr63Param volName, FSVolumeRefNum vRefNum, SInt32 dirID)
 
 
 
+// The volume flush that runs behind FlushVol. 0: none running; 1: one running; 2: one running and another wanted once it
+// ends, so any number of requests while one runs cost at most one more flush.
+static std::atomic<int> g_volumeFlushState(0);
+
+static void startBackgroundVolumeFlush()
+{
+	int state = g_volumeFlushState.load();
+	for (;;)
+	{
+		if (state == 2)
+			return;
+		if (state == 1)
+		{
+			if (g_volumeFlushState.compare_exchange_weak(state, 2))
+				return;
+		}
+		else if (g_volumeFlushState.compare_exchange_weak(state, 1))
+			break;
+	}
+
+	try
+	{
+		std::thread([] {
+			for (;;)
+			{
+				// This thread is the one that waits for the volume's data; the error of a flush nobody waits for has no caller.
+				::sync_volume_np("/", SYNC_VOLUME_WAIT);
+				int running = 1;
+				if (g_volumeFlushState.compare_exchange_strong(running, 0))
+					return;
+				g_volumeFlushState.store(1);
+			}
+		}).detach();
+	}
+	catch (...)
+	{
+		// No thread could be made: write the volume out here, which is what a waiting flush does.
+		::sync_volume_np("/", SYNC_VOLUME_WAIT);
+		g_volumeFlushState.store(0);
+	}
+}
+
 OSErr FlushVol(ConstStr63Param volName, FSVolumeRefNum vRefNum)
 {
-	if (!volumeMatches(vRefNum, volName))
+	FSVolume vol;
+	if (!findVolume(vRefNum, volName, vol))
 		return nsvErr;
-	::sync();
+	// A volume other than the startup volume is a disk image, which is read-only: nothing is written out for it.
+	if (vol.vRefNum != kBootVolumeRefNum)
+		return noErr;
+	// QUIRK: FlushVol returns before the volume's data is on disk; the flush runs on a background thread, one at a time
+	// with at most one more queued. The volume is the host file system holding the prefix, which the kernel writes back
+	// on its own, and a waiting flush makes every save wait for all other writes of the host (a save of about a second
+	// took tens of seconds on a busy host). Given up: durability for the few seconds after a save if the host crashes.
+	// Evidence: the maintainer's decision, plus timings of a classic program's Save As on a busy host. Per-file flushes
+	// (FSFlushFork, PBFlushFile) still wait for fsync. Test: tests/src/carboncore_flush_vol_async.c
+	startBackgroundVolumeFlush();
 	return noErr;
 }
 
@@ -1199,7 +1362,7 @@ OSErr PBHGetVolSync(WDPBPtr paramBlock)
 	if (!paramBlock)
 		return paramErr;
 	paramBlock->ioWDProcID = 0;
-	paramBlock->ioWDVRefNum = kBootVolumeRefNum;
+	paramBlock->ioWDVRefNum = fsVolumeRefNumForPath(hfsDefaultDirectory());
 	return paramBlock->ioResult = HGetVol(paramBlock->ioNamePtr, &paramBlock->ioVRefNum, &paramBlock->ioWDDirID);
 }
 
@@ -1215,40 +1378,59 @@ OSErr PBHSetVolSync(WDPBPtr paramBlock)
 
 // Volume information in the three block layouts. The allocation block figures of the 16 bit fields are
 // scaled so that the volume fits in them, as the 16 bit counts of the original interface require.
-static OSErr volumeInfo(SInt16 vRefNum, SInt16 index, StringPtr name, FSVolumeInfo* info)
+static OSErr volumeInfo(SInt16 vRefNum, SInt16 index, StringPtr name, FSVolumeInfo* info, FSVolumeRefNum* actual)
 {
-	if (index > 1)
-		return nsvErr;
-	if (index == 0 && !volumeMatches(vRefNum, nullptr))
-		return nsvErr;
-	if (index < 0 && !volumeMatches(vRefNum, name))
+	FSVolume vol;
+	if (index > 0)
 	{
-		// GUESS: when a volume is asked for by name and the name is not that of a volume but a name that could be a partial
-		// pathname (no colon), a volume reference number that names a volume decides. The name of a program's own folder
-		// reaches the call this way. Evidence: inference from a program that passes the name of a folder and a valid volume
-		// reference number and expects the volume's information; not observed on a Mac (the 64-bit File Manager has no
-		// such call, and the 32-bit one could not be run here).
-		// Test: file_manager_hfs (the PBHGetVInfoSync checks)
-		const bool partialName = name && name[0] && pascalToString(name).find(':') == std::string::npos;
-
-		if (!partialName || vRefNum == 0 || !volumeMatches(vRefNum, nullptr))
+		// The index counts the volumes; the volume reference number and the name are no input then
+		std::vector<FSVolume> all;
+		if (!fsVolumeList(all) || (size_t) index > all.size())
 			return nsvErr;
+		vol = all[index - 1];
 	}
-	FSVolumeRefNum actual;
-	OSErr err = FSGetVolumeInfo(kBootVolumeRefNum, 0, &actual, kFSVolInfoGettableInfo, info, nullptr, nullptr);
+	else if (index < 0)
+	{
+		// By name. QUIRK: when the name is not that of a volume but a name that could be a partial pathname (no colon), the volume
+		// reference number decides (0 is the default volume), also when it is 0, and also when the name is that of a volume: the
+		// bare name of a volume is not looked for, as on the Mac. The name of a program's own folder reaches the call this way. A path that starts with a volume's name and a colon names that volume. Evidence: black-box observation on macOS 10.14.4
+		// i386 (tier 2), vd-upstream/mac-probes/vols2.c: a name without a colon is not looked for, whatever the number is (a volume's own name or an unknown
+		// one with number 0 answers the default volume); the 64-bit File Manager has no such call.
+		// Test: file_manager_hfs (the PBHGetVInfoSync checks), file_manager_volumes
+		const bool partialName = name && name[0] && pascalToString(name).find(':') == std::string::npos;
+		// (only a name with a colon is looked for as a volume)
+		const bool named = name && name[0] && !partialName && findVolume(vRefNum, name, vol);
+		if (!named)
+		{
+			if (!partialName || volumeOfRefNum(vRefNum, vol) != noErr)
+				return nsvErr;
+		}
+	}
+	else if (volumeOfRefNum(vRefNum, vol) != noErr)
+		return nsvErr;
+
+	OSErr err = FSGetVolumeInfo(vol.vRefNum, 0, actual, kFSVolInfoGettableInfo, info, nullptr, nullptr);
 	if (err == noErr && name)
-		stringToPascal(kBootVolumeName, name);
+		stringToPascal(vol.name, name);
 	return err;
 }
 
 static void fillAllocationBlocks(const FSVolumeInfo& info, UInt16* numBlocks, UInt32* blockSize, UInt16* freeBlocks)
 {
-	uint64_t blockBytes = 512;
-	while (info.totalBytes / blockBytes > 0xFFFF)
-		blockBytes += 512;
+	// the smallest multiple of 512 bytes with which the volume's blocks fit in 16 bits: more than the volume's size over 65536
+	uint64_t blockBytes = ((info.totalBytes / 0x10000 + 1 + 511) / 512) * 512;
+	if (blockBytes < 512)
+		blockBytes = 512;
 	*blockSize = (UInt32) blockBytes;
-	*numBlocks = (UInt16) std::min<uint64_t>(info.totalBytes / blockBytes, 0xFFFF);
-	*freeBlocks = (UInt16) std::min<uint64_t>(info.freeBytes / blockBytes, 0xFFFF);
+	// QUIRK: the volume is reported as at most 2 GB: the number of blocks and the number of free blocks are cut so that each times the
+	// block size stays below 2^31, which a program that multiplies them in a signed long (the old calls' own arithmetic) needs. The
+	// block size is the one for 16-bit block counts all the same, so a volume of 270 GB has 512 blocks of about 4 MB, all of them free
+	// when 2 GB are. Not documented beyond the 2 GB limit of the old calls. Evidence: black-box observation on macOS 10.14.4 i386
+	// (tier 2), vd-upstream/mac-probes/vols.c and vols2.c (a 274 GB volume: 512 blocks of 4191232 bytes, 512 free).
+	// Test: tests/src/file_manager_volumes.c (file_manager_quirk_volume_size_below_2gb)
+	uint64_t limit = 0x7FFFFFFFull / blockBytes;
+	*numBlocks = (UInt16) std::min<uint64_t>(std::min<uint64_t>(info.totalBytes / blockBytes, 0xFFFF), limit);
+	*freeBlocks = (UInt16) std::min<uint64_t>(std::min<uint64_t>(info.freeBytes / blockBytes, 0xFFFF), limit);
 }
 
 static uint32_t utcToHfsSeconds(const UTCDateTime& t)
@@ -1262,10 +1444,11 @@ OSErr PBHGetVInfoSync(HParmBlkPtr paramBlock)
 	if (!paramBlock)
 		return paramErr;
 	HVolumeParam* p = &paramBlock->volumeParam;
-	OSErr err = volumeInfo(p->ioVRefNum, p->ioVolIndex, p->ioNamePtr, &info);
+	FSVolumeRefNum actualVolume = kBootVolumeRefNum;
+	OSErr err = volumeInfo(p->ioVRefNum, p->ioVolIndex, p->ioNamePtr, &info, &actualVolume);
 	if (err == noErr)
 	{
-		p->ioVRefNum = kBootVolumeRefNum;
+		p->ioVRefNum = actualVolume;
 		p->ioVCrDate = utcToHfsSeconds(info.createDate);
 		p->ioVLsMod = utcToHfsSeconds(info.modifyDate);
 		p->ioVAtrb = (SInt16) (info.flags & 0xE0F0);
@@ -1276,7 +1459,11 @@ OSErr PBHGetVInfoSync(HParmBlkPtr paramBlock)
 		p->ioVClpSiz = info.dataClumpSize;
 		p->ioAlBlSt = 0;
 		p->ioVNxtCNID = info.nextCatalogID;
-		p->ioVSigWord = info.signature;
+		// QUIRK: the signature of the volume parameter blocks is 0x4244 ('BD') for every volume, that of an HFS+ volume too (whose
+		// FSGetVolumeInfo signature is 0x482b). Not documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2),
+		// vd-upstream/mac-probes/vols.c (a mounted HFS+ disk image).
+		// Test: tests/src/file_manager_volumes.c
+		p->ioVSigWord = 0x4244;
 		p->ioVDrvInfo = (SInt16) info.driveNumber;
 		p->ioVDRefNum = info.driverRefNum;
 		p->ioVFSID = (SInt16) info.filesystemID;
@@ -1295,7 +1482,8 @@ OSErr PBXGetVolInfoSync(XVolumeParamPtr paramBlock)
 	FSVolumeInfo info;
 	if (!paramBlock)
 		return paramErr;
-	OSErr err = volumeInfo(paramBlock->ioVRefNum, paramBlock->ioVolIndex, paramBlock->ioNamePtr, &info);
+	FSVolumeRefNum actualVolume = kBootVolumeRefNum;
+	OSErr err = volumeInfo(paramBlock->ioVRefNum, paramBlock->ioVolIndex, paramBlock->ioNamePtr, &info, &actualVolume);
 	if (err == noErr)
 	{
 		HParamBlockRec h;
@@ -1343,10 +1531,11 @@ OSErr PBGetVInfoSync(ParmBlkPtr paramBlock)
 	if (!paramBlock)
 		return paramErr;
 	VolumeParam* p = &paramBlock->volumeParam;
-	OSErr err = volumeInfo(p->ioVRefNum, p->ioVolIndex, p->ioNamePtr, &info);
+	FSVolumeRefNum actualVolume = kBootVolumeRefNum;
+	OSErr err = volumeInfo(p->ioVRefNum, p->ioVolIndex, p->ioNamePtr, &info, &actualVolume);
 	if (err == noErr)
 	{
-		p->ioVRefNum = kBootVolumeRefNum;
+		p->ioVRefNum = actualVolume;
 		p->ioVCrDate = utcToHfsSeconds(info.createDate);
 		p->ioVLsBkUp = utcToHfsSeconds(info.backupDate);
 		p->ioVAtrb = (UInt16) (info.flags & 0xE0F0);
@@ -1361,14 +1550,16 @@ OSErr PBGetVInfoSync(ParmBlkPtr paramBlock)
 	return p->ioResult = err;
 }
 
-// The startup volume cannot be taken away while the system runs from it
+// The startup volume cannot be taken away while the system runs from it; another volume is unmounted and its disk is ejected
+// (FSEjectVolumeSync, which is what NSWorkspace does too)
 OSErr PBUnmountVol(ParmBlkPtr paramBlock)
 {
 	if (!paramBlock)
 		return paramErr;
-	if (!volumeMatches(paramBlock->ioParam.ioVRefNum, paramBlock->ioParam.ioNamePtr))
+	FSVolume vol;
+	if (!findVolume(paramBlock->ioParam.ioVRefNum, paramBlock->ioParam.ioNamePtr, vol))
 		return paramBlock->ioParam.ioResult = nsvErr;
-	return paramBlock->ioParam.ioResult = fBsyErr;
+	return paramBlock->ioParam.ioResult = (OSErr) FSEjectVolumeSync(vol.vRefNum, 0, nullptr);
 }
 
 // Mounting a volume from the description an AppleShare client keeps is not available
@@ -1592,7 +1783,15 @@ OSErr PBGetFCBInfoSync(FCBPBPtr paramBlock)
 	}
 	ForkSnapshot snapshot;
 	if (!forkSnapshotForRefNum(refNum, &snapshot))
-		return paramBlock->ioResult = rfNumErr;
+	{
+		// not a fork of the File Manager: a resource file open in the Resource Manager is an access path too
+		snapshot = ForkSnapshot();
+		if (!_ResourceFileForRefNum(refNum, &snapshot.path, &snapshot.resourceFork, &snapshot.permissions))
+			return paramBlock->ioResult = rfNumErr;
+		struct stat rst;
+		if (::stat(snapshot.path.c_str(), &rst) == 0)
+			snapshot.logicalSize = rst.st_size;
+	}
 	struct stat st;
 	if (::stat(snapshot.path.c_str(), &st) != 0)
 		return paramBlock->ioResult = osErrFromErrno(errno);
@@ -1617,7 +1816,7 @@ OSErr PBGetFCBInfoSync(FCBPBPtr paramBlock)
 	paramBlock->ioFCBEOF = (SInt32) snapshot.logicalSize;
 	paramBlock->ioFCBPLen = (SInt32) snapshot.logicalSize;
 	paramBlock->ioFCBCrPs = (SInt32) snapshot.position;
-	paramBlock->ioFCBVRefNum = kBootVolumeRefNum;
+	paramBlock->ioFCBVRefNum = fsVolumeRefNumForPath(snapshot.path);
 	paramBlock->ioFCBClpSiz = 0;
 	paramBlock->ioFCBParID = (SInt32) parentID;
 	return paramBlock->ioResult = noErr;
@@ -1691,8 +1890,6 @@ OSErr PBSetForeignPrivsSync(HParmBlkPtr paramBlock) { return paramBlock ? (param
 OSErr PBHGetLogInInfoSync(HParmBlkPtr paramBlock) { return paramBlock ? (paramBlock->ioParam.ioResult = unimpErr) : (OSErr) paramErr; }
 OSErr PBShareSync(HParmBlkPtr paramBlock) { return paramBlock ? (paramBlock->ioParam.ioResult = unimpErr) : (OSErr) paramErr; }
 OSErr PBUnshareSync(HParmBlkPtr paramBlock) { return paramBlock ? (paramBlock->ioParam.ioResult = unimpErr) : (OSErr) paramErr; }
-OSErr PBHSetDirAccessSync(HParmBlkPtr paramBlock) { return paramBlock ? (paramBlock->ioParam.ioResult = unimpErr) : (OSErr) paramErr; }
-
 // The owner, the group and the access of a directory are those of its file system permissions
 OSErr PBHGetDirAccessSync(HParmBlkPtr paramBlock)
 {
@@ -1709,6 +1906,35 @@ OSErr PBHGetDirAccessSync(HParmBlkPtr paramBlock)
 		p->ioACOwnerID = (SInt32) st.st_uid;
 		p->ioACGroupID = (SInt32) st.st_gid;
 		p->ioACAccess = (SInt32) (st.st_mode & 0777);
+	}
+	return p->ioResult = err;
+}
+
+// Sets the access of a directory: the permission bits of the directory become ioACAccess & 0777, the
+// inverse of PBHGetDirAccessSync, so that a Get after a Set answers what was set. The owner and group IDs
+// are not applied (nothing is chown'ed). A directory that cannot be found gives the error the lookup gave.
+// Safety choice: the owner's read, write and search bits are always kept, so that a Set can never lock the
+// owner out of the directory.
+// QUIRK: the call answers noErr even when the directory's mode could not be changed (for instance a directory
+// that belongs to another user), so that a caller that sets the access of a directory it cannot chmod
+// carries on; the change is limited to what chmod allows. Not documented. Evidence: black-box observation
+// on macOS 10.14.4 i386 (tier 2), vd-upstream/mac-probes/rl1202-filemgr-probe.c, where Set on a local
+// directory changed its mode and answered noErr.
+// Test: tests/src/file_manager_hfs.c (hfs_quirk_set_dir_access)
+OSErr PBHSetDirAccessSync(HParmBlkPtr paramBlock)
+{
+	std::string path;
+	struct stat st;
+	if (!paramBlock)
+		return paramErr;
+	AccessParam* p = &paramBlock->accessParam;
+	OSErr err = hfsPath(p->ioVRefNum, p->ioDirID, p->ioNamePtr, path);
+	if (err == noErr && ::stat(path.c_str(), &st) != 0)
+		err = osErrFromErrno(errno);
+	if (err == noErr)
+	{
+		mode_t mode = (mode_t) (p->ioACAccess & 0777) | S_IRWXU;
+		(void) ::chmod(path.c_str(), mode);
 	}
 	return p->ioResult = err;
 }
@@ -1766,6 +1992,7 @@ OSErr PBHMapIDSync(HParmBlkPtr paramBlock)
 OSErr PBDTGetPath(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = extFSErr) : (OSErr) paramErr; }
 OSErr PBDTOpenInform(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = extFSErr) : (OSErr) paramErr; }
 OSErr PBDTGetIconSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
+OSErr PBDTGetIconInfoSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
 OSErr PBDTGetAPPLSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
 OSErr PBDTGetCommentSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
 OSErr PBDTSetCommentSync(DTPBPtr paramBlock) { return paramBlock ? (paramBlock->ioResult = rfNumErr) : (OSErr) paramErr; }
@@ -1843,7 +2070,8 @@ OSErr FSFlushFork(FSIORefNum forkRefNum)
 	int fd = openForkDescriptor(forkRefNum);
 	if (fd >= 0 && ::fsync(fd) != 0)
 		return osErrFromErrno(errno);
-	return noErr;
+	// a resource fork is in memory until it is stored
+	return fsFlushResourceFork(forkRefNum);
 }
 
 // ---- Calls on FSRefs ------------------------------------------------------------------------------------
@@ -2095,7 +2323,7 @@ OSErr FSGetForkCBInfo(FSIORefNum desiredRefNum, FSVolumeRefNum volume, short* it
 		if (isLocked(st))
 			forkInfo->flags |= 0x20;
 		forkInfo->permissions = snapshot.permissions;
-		forkInfo->volume = kBootVolumeRefNum;
+		forkInfo->volume = fsVolumeRefNumForPath(snapshot.path);
 		forkInfo->nodeID = nodeID;
 		forkInfo->forkID = snapshot.resourceFork ? 1 : 0;
 		forkInfo->currentPosition = (UInt64) snapshot.position;
@@ -2312,3 +2540,118 @@ OSStatus FNNotifyAll(FNMessage message, OptionBits flags)
 
 FNSubscriptionUPP NewFNSubscriptionUPP(FNSubscriptionProcPtr userRoutine) { return userRoutine; }
 void DisposeFNSubscriptionUPP(FNSubscriptionUPP userUPP) { (void) userUPP; }
+
+#if !__LP64__
+
+// ---- The file control block table and the volume control block ------------------------------------------------
+//
+// Programs of the classic system read the table that FCBSPtr points to (Inside Macintosh: Files, "File Control Blocks": the first
+// word is the table's length; the block of an open fork is at the fork's reference number) and the volume control block the block
+// names, in the queue VCBQHdr heads (Inside Macintosh: Files, "Volume Control Blocks"). The blocks are made from the same state as
+// PBGetFCBInfo, so that both answer alike.
+
+static const int kFCBTableSize = kFirstForkRefNum + kFCBSize * kForkRefNumCount;
+static const int kVCBSize = 178;
+static std::mutex g_fcbLock;
+static uint8_t* g_fcbTable;
+static uint8_t* g_vcb;
+static uint8_t* g_vcbQueue;
+
+static void putBE16(uint8_t* p, uint32_t v) { p[0] = (uint8_t) (v >> 8); p[1] = (uint8_t) v; }
+static void putBE32(uint8_t* p, uint32_t v) { putBE16(p, v >> 16); putBE16(p + 2, v); }
+
+static void ensureFCBStructures()
+{
+	if (g_fcbTable)
+		return;
+	g_fcbTable = (uint8_t*) _RecordNewPtr(kFCBTableSize);
+	g_vcb = (uint8_t*) _RecordNewPtr(kVCBSize);
+	g_vcbQueue = (uint8_t*) _RecordNewPtr(10);
+	if (!g_fcbTable || !g_vcb || !g_vcbQueue)
+		return;
+	memset(g_fcbTable, 0, kFCBTableSize);
+	putBE16(g_fcbTable, kFCBTableSize);
+	// the volume: HFS, named, the startup volume
+	memset(g_vcb, 0, kVCBSize);
+	putBE16(g_vcb + 8, 0x4244);                      // vcbSigWord, 'BD': an HFS volume
+	putBE32(g_vcb + 28, 512);                        // vcbAlBlkSiz
+	g_vcb[44] = (uint8_t) strlen(kBootVolumeName);   // vcbVN
+	memcpy(g_vcb + 45, kBootVolumeName, strlen(kBootVolumeName));
+	putBE16(g_vcb + 72, 1);                          // vcbDrvNum
+	putBE16(g_vcb + 74, 0xFFFF);                     // vcbDRefNum
+	putBE16(g_vcb + 78, (uint16_t) kBootVolumeRefNum);  // vcbVRefNum
+	// the queue header: qFlags, qHead, qTail
+	memset(g_vcbQueue, 0, 10);
+	putBE32(g_vcbQueue + 2, (uint32_t) (uintptr_t) g_vcb);
+	putBE32(g_vcbQueue + 6, (uint32_t) (uintptr_t) g_vcb);
+}
+
+static void fillFCB(FSIORefNum refNum)
+{
+	if (!g_fcbTable || refNum < 2 || refNum + kFCBSize > kFCBTableSize)
+		return;
+
+	uint8_t* fcb = g_fcbTable + refNum;
+	FCBPBRec pb;
+	Str255 name;
+
+	memset(fcb, 0, kFCBSize);
+	memset(&pb, 0, sizeof pb);
+	pb.ioNamePtr = name;
+	pb.ioRefNum = refNum;
+	if (PBGetFCBInfoSync(&pb) != noErr)
+		return;
+	putBE32(fcb + 0, (uint32_t) pb.ioFCBFlNm);        // fcbFlNm
+	putBE16(fcb + 4, (uint16_t) pb.ioFCBFlags);       // fcbFlags
+	putBE16(fcb + 6, (uint16_t) pb.ioFCBStBlk);       // fcbSBlk
+	putBE32(fcb + 8, (uint32_t) pb.ioFCBEOF);         // fcbEOF
+	putBE32(fcb + 12, (uint32_t) pb.ioFCBPLen);       // fcbPLen
+	putBE32(fcb + 16, (uint32_t) pb.ioFCBCrPs);       // fcbCrPs
+	putBE32(fcb + 20, (uint32_t) (uintptr_t) g_vcb);  // fcbVPtr
+	putBE32(fcb + 30, (uint32_t) pb.ioFCBClpSiz);     // fcbClmpSize
+	putBE32(fcb + 58, (uint32_t) pb.ioFCBParID);      // fcbDirID
+	memcpy(fcb + 62, name, 1 + (name[0] > 31 ? 31 : name[0]));  // fcbCName
+	fcb[62] = name[0] > 31 ? 31 : name[0];
+}
+
+// (the table is made when a program first asks for it, in the memory a program of its kind gets its records in: forks that are open
+// by then are put into it then)
+void fcbForkOpened(FSIORefNum refNum)
+{
+	std::lock_guard<std::mutex> lock(g_fcbLock);
+	if (g_fcbTable)
+		fillFCB(refNum);
+}
+
+void fcbForkClosed(FSIORefNum refNum)
+{
+	std::lock_guard<std::mutex> lock(g_fcbLock);
+	if (g_fcbTable && refNum >= 2 && refNum + kFCBSize <= kFCBTableSize)
+		memset(g_fcbTable + refNum, 0, kFCBSize);
+}
+
+// The table FCBSPtr points to, with the blocks of the open forks as they are now (the end of file and the mark change as the fork is used)
+extern "C" void* _FSGetFCBTable(void)
+{
+	std::vector<FSIORefNum> all = openForkRefNums();
+	std::lock_guard<std::mutex> lock(g_fcbLock);
+
+	ensureFCBStructures();
+	for (FSIORefNum refNum : all)
+		fillFCB(refNum);
+	return g_fcbTable;
+}
+
+// The queue header VCBQHdr names, which holds the volume control block of the startup volume (also DefVCBPtr)
+extern "C" void* _FSGetVCBQHdr(void)
+{
+	std::lock_guard<std::mutex> lock(g_fcbLock);
+
+	ensureFCBStructures();
+	return g_vcbQueue;
+}
+
+#else
+void fcbForkOpened(FSIORefNum) {}
+void fcbForkClosed(FSIORefNum) {}
+#endif
