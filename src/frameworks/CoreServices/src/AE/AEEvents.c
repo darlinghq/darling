@@ -807,6 +807,21 @@ OSStatus AESendMessage(const AppleEvent* event, AppleEvent* reply, AESendMode se
 		SInt32 value = 0;
 		err = AEGetDescData(&target, &value, sizeof(value));
 		pid = value;
+	} else if (target.descriptorType == typeProcessSerialNumber) {
+		// The serial number of a process is {0, its process ID} here (as the LaunchServices ASN is the process ID);
+		// kCurrentProcess names the sender. The system process and kNoProcess are no application to send to.
+		UInt32 psn[2] = { 0, 0 };
+
+		if (AEGetDescDataSize(&target) != (Size) sizeof(psn))
+			err = errAEWrongDataType;
+		else if ((err = AEGetDescData(&target, psn, sizeof(psn))) == noErr) {
+			if (psn[0] == 0 && psn[1] == 2) // kCurrentProcess
+				pid = getpid();
+			else if (psn[0] == 0 && psn[1] > 2 && psn[1] <= 0x7fffffffu)
+				pid = (pid_t) psn[1];
+			else
+				err = procNotFound;
+		}
 	} else if (target.descriptorType == typeApplicationBundleID || target.descriptorType == typeUTF8Text) {
 		size = AEGetDescDataSize(&target);
 		if (size <= 0 || size >= (Size) sizeof(bundleID))

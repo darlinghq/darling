@@ -59,6 +59,8 @@ static int packedSystemVersion(int maj, int min, int patch)
 // The QuickTime version (qtim, a NumVersion) is answered the same way: 0x07738000, QuickTime 7.7.3, noErr, to an
 // i386 and an x86_64 process of macOS 10.14.4 that has not loaded QuickTime (black-box observation, tier 2). It is
 // the version the QuickTime framework of this implementation stands for.
+// The Drag Manager (drag: all six attribute bits, from gestaltDragMgrPresent to gestaltSetDragImageUpdates) and the Folder Manager
+// (fold: gestaltFindFolderPresent and the folder descriptor bit) answer the same way: observed black-box on macOS 10.14.4 i386 (tier 2).
 // Test: tests/src/gestalt_standard_selectors.c
 static const struct { OSType selector; SInt32 value; } kStandardSelectors[] = {
 	{ 'addr', 0x00000007 },
@@ -68,7 +70,9 @@ static const struct { OSType selector; SInt32 value; } kStandardSelectors[] = {
 	{ 'cmtc', 0x00000450 },
 	{ 'dply', 0x00000099 },
 	{ 'dplv', 0x00040000 },
+	{ 'drag', 0x0000003f },
 	{ 'evnt', 0x00000017 },
+	{ 'fold', 0x00000011 },
 	{ 'fs  ', 0x0003d332 },
 	{ 'icmp', 0x00000014 },
 	{ 'icon', 0x0000001f },

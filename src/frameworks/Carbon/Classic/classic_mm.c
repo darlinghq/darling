@@ -94,8 +94,7 @@ enum classic_mm_status classic_mm_resolve(cfm_rd_read read, void *ctx, uint32_t 
 		known++;
 		if (r.isa != CFM_ISA_M68K)
 			continue;
-		/* kProcDescriptorIsRelative: procDescriptor is an offset from the start of the descriptor (PPC System Software, Routine Flags) */
-		proc = (r.flags & CFM_RD_FLAG_PROC_IS_RELATIVE) ? upp + r.proc : r.proc;
+		proc = cfm_rd_proc_address(upp, &r);
 		if ((st = classify(read, ctx, addr_mask, proc, &t, &is_vector)) != CLASSIC_MM_OK)
 			return st;
 		t.proc_info = r.proc_info;

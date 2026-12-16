@@ -4,6 +4,7 @@
 #include "classic_test.h"
 
 #include "classic_cfm.h"
+#include "classic_mm.h"
 #include "fixture_m68k.h"
 #include <pef/pef.h>
 /* the generated table is a build product, which the pre-commit syntax check does not have: the build defines this */
@@ -37,6 +38,13 @@ static int fake_open(void *ctx, const char *path)
 {
 	(void)ctx; (void)path;
 	return 1;
+}
+
+/* as the classic image's adapter answers (classic_cfm68k_load.c): the libraries the import table has a name of */
+static int fake_has_library(void *ctx, const char *name)
+{
+	(void)ctx;
+	return classic_mm_import_has_library(name);
 }
 
 #define REGIONS 512
@@ -257,6 +265,7 @@ static struct cfm_host fake_host(void)
 	memset(&h, 0, sizeof h);
 	h.runs_m68k = 1;
 	h.open_library = fake_open;
+	h.has_library = fake_has_library;
 	h.lookup = fake_lookup;
 	h.map = region_map;
 	h.protect = region_protect;

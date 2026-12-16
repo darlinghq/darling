@@ -1,0 +1,9 @@
+# The libheif adapter uses typed metadata and a byte-order-independent pixel buffer.
+library heif
+soname libdarling-heif.so
+cflags -I../../host-heif
+include <darling-native-heif.h>
+
+fn darling_heif_open 3:out
+fn darling_heif_close 1:release
+fn darling_heif_image_info 3:out

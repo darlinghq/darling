@@ -507,6 +507,32 @@ int main(void)
 		CHECK("a Pascal callback takes its word from the stack and returns a word", call_cup(v, 0x2E0, p, 2) == 43 && !run_stopped());
 	}
 
+	/* 5b. a RoutineDescriptor record that 68K code calls (the A-line word 0xAAFE at its address): a fat one with two records, a PowerPC one
+	   (the routine at an absolute address, doubles) and a 68K one whose procDescriptor is relative (flag kProcDescriptorIsRelative: an offset
+	   from the descriptor, as the fat definition resources of a program make it), which a 68K caller takes (triples). callppc gives f(v) + 1 */
+	{
+		uint32_t triple = WORDS16(code + 0x6C0,
+			0x202F, 0x0004,  /* move.l 4(a7),d0 */
+			0x2200,          /* move.l d0,d1 */
+			0xD080,          /* add.l d0,d0 */
+			0xD081,          /* add.l d1,d0 */
+			0x4E75);
+		uint32_t rd = code + 0x700, words[13] = {
+			0xAAFE0700u, 0, 0,                                         /* trap word, version 7, flags, reserved, selector info, one record less than 2 */
+			PI_C | PI_RESULT(3) | PI_PARAM(1, 3), 0x00010000u, 0, 0, 0, /* a PowerPC record (ISA 1, flags 0) */
+			PI_C | PI_RESULT(3) | PI_PARAM(1, 3), 0x00000001u, 0, 0, 0  /* a 68K record (ISA 0), relative */
+		};
+
+		words[2] = 1;                                 /* routineCount: 2 records */
+		words[5] = ppc_routine(code + 0x6E0, (const uint32_t[]){ 0x5463083Cu /* slwi r3,r3,1 */, 0x4E800020u }, 2);
+		words[10] = triple - rd;
+		put_words32(rd, words, 13);
+		v = new_descriptor(callppc, PI_C | PI_RESULT(3) | PI_PARAM(1, 3) | PI_PARAM(2, 3), CFM_ISA_M68K);
+		p[0] = rd; p[1] = 21;
+		CHECK("a descriptor record that 68K code calls runs its 68K record, a relative procDescriptor an offset from the record",
+			call_cup(v, 0x3F1, p, 2) == 64 && !run_stopped());
+	}
+
 	/* 6. nested calls: PowerPC -> 68K (callppc) -> PowerPC (nest) -> 68K (add2) and back. nest(v) = CallUniversalProc(add2, 0x3F1, v, 100) */
 	nested = add2;
 	{

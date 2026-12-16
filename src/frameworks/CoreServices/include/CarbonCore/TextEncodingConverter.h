@@ -43,6 +43,21 @@ OSStatus TECDisposeConverter(TECObjectRef newEncodingConverter);
 // The encodings the web uses in a region, the preferred one first.
 OSStatus TECGetWebTextEncodings(RegionCode locale, TextEncoding *availableEncodings, ItemCount maxAvailableEncodings, ItemCount *actualAvailableEncodings);
 
+// The encodings TECCreateConverter converts from and to
+OSStatus TECCountAvailableTextEncodings(ItemCount* numberEncodings);
+OSStatus TECGetAvailableTextEncodings(TextEncoding availableEncodings[], ItemCount maxAvailableEncodings, ItemCount* actualAvailableEncodings);
+// Like TECGetWebTextEncodings, there are no tables of the encodings of each region's mail: none, kTECMissingTableErr
+OSStatus TECCountMailTextEncodings(RegionCode locale, ItemCount* numberEncodings);
+OSStatus TECGetMailTextEncodings(RegionCode locale, TextEncoding availableEncodings[], ItemCount maxAvailableEncodings, ItemCount* actualAvailableEncodings);
+
+// The sniffer needs the statistics tables of the encodings, which Darling does not have: a sniffer cannot be made
+// (kTECMissingTableErr), and the other calls on one report paramErr, as for any invalid reference
+typedef struct OpaqueTECSnifferObjectRef* TECSnifferObjectRef;
+OSStatus TECCreateSniffer(TECSnifferObjectRef* encodingSniffer, const TextEncoding testEncodings[], ItemCount numTextEncodings);
+OSStatus TECSniffTextEncoding(TECSnifferObjectRef encodingSniffer, ConstTextPtr inputBuffer, ByteCount inputBufferLength, TextEncoding testEncodings[], ItemCount numTextEncodings, ItemCount numErrsArray[], ItemCount maxErrs, ItemCount numFeaturesArray[], ItemCount maxFeatures);
+OSStatus TECDisposeSniffer(TECSnifferObjectRef encodingSniffer);
+OSStatus TECClearSnifferContextInfo(TECSnifferObjectRef encodingSniffer);
+
 #ifdef __cplusplus
 }
 #endif

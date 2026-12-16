@@ -29,6 +29,7 @@ static uint8_t begun_pattern[8];
 static int32_t begin_result;
 static int sized;
 static int16_t sized_width, sized_height;
+static int depth_calls, depth_set;
 
 static void set_pref(const char *key, enum kind kind, int number, const char *text)
 {
@@ -45,6 +46,7 @@ static void reset(void)
 	have_size_m1 = have_size_0 = have_bndl = 0;
 	begun = 0;
 	sized = 0;
+	depth_calls = depth_set = 0;
 	begin_result = 0;
 	memset(begun_title, 0, sizeof begun_title);
 }
@@ -125,6 +127,18 @@ static int32_t f_screen_begin(int16_t width, int16_t height, int16_t scale, cons
 	return begin_result;
 }
 
+static void *fake_device[1];
+static void **f_main_device(void) { return fake_device; }
+static int16_t f_set_depth(void **device, int16_t depth, int16_t which_flags, int16_t flags)
+{
+	(void)which_flags; (void)flags;
+	if (device == fake_device) {
+		depth_calls++;
+		depth_set = depth;
+	}
+	return 0;
+}
+
 static int32_t f_display_size(int16_t width, int16_t height)
 {
 	sized++;
@@ -143,6 +157,7 @@ static cfm_routine find(void *ctx, const char *name)
 		{ "CFStringGetCString", (void *)f_string_text }, { "CFRelease", (void *)f_release },
 		{ "Get1Resource", (void *)f_get1_resource }, { "Get1IndResource", (void *)f_get1_ind_resource },
 		{ "GetHandleSize", (void *)f_handle_size }, { "_HIClassicScreenBegin", (void *)f_screen_begin }, { "_HIClassicDisplaySetSize", (void *)f_display_size },
+		{ "GetMainDevice", (void *)f_main_device }, { "SetDepth", (void *)f_set_depth },
 	};
 	size_t i;
 
@@ -355,6 +370,30 @@ int main(void)
 	CHECK("pick: display", classic_screen_pick_size("display", "800x600", 1, &w, &h) == 1 && w == 0 && h == 0);
 	CHECK("pick: the windowed default", classic_screen_pick_size(NULL, NULL, 0, &w, &h) == 0 && w == 640 && h == 480);
 	CHECK("pick: the classic screen default", classic_screen_pick_size(NULL, NULL, 1, &w, &h) == 0 && w == 512 && h == 342);
+	/* ClassicScreenDepth: the main screen is set to the depth in both modes; no setting leaves it alone */
+	reset();
+	CHECK("no depth setting: SetDepth is not called", choose() == 1 && depth_calls == 0);
+	reset();
+	set_pref(CLASSIC_SCREEN_DEPTH_KEY, K_NUMBER, 16, NULL);
+	CHECK("ClassicScreenDepth 16 on the classic screen", choose() == 1 && depth_calls == 1 && depth_set == 16);
+	reset();
+	size_resource(size_0, &have_size_0, 0x4000);
+	set_pref(CLASSIC_SCREEN_DEPTH_KEY, K_STRING, 0, "8");
+	CHECK("ClassicScreenDepth \"8\" with windows of the window system", choose() == 0 && depth_calls == 1 && depth_set == 8);
+	reset();
+	set_pref(CLASSIC_SCREEN_DEPTH_KEY, K_NUMBER, 24, NULL);
+	CHECK("a depth that is none of 8, 16, 32 is ignored", choose() == 1 && depth_calls == 0);
+	reset();
+	memcpy(bndl, "TEST", 4);
+	have_bndl = 1;
+	set_pref(CLASSIC_SCREEN_DEPTH_KEY, K_NUMBER, 8, NULL);
+	set_pref("ClassicScreenDepth.TEST", K_NUMBER, 16, NULL);
+	CHECK("ClassicScreenDepth.<creator> beats ClassicScreenDepth", choose() == 1 && depth_calls == 1 && depth_set == 16);
+	reset();
+	memcpy(bndl, "TEST", 4);
+	have_bndl = 1;
+	set_pref("ClassicScreenDepth.OTHR", K_NUMBER, 16, NULL);
+	CHECK("another application's depth does not count", choose() == 1 && depth_calls == 0);
 	CHECK("pick scale: the application's first", classic_screen_pick_scale(1, 4) == 1);
 	CHECK("pick scale: then the global one", classic_screen_pick_scale(0, 4) == 4);
 	CHECK("pick scale: the default", classic_screen_pick_scale(0, 0) == 2 && classic_screen_pick_scale(5, -1) == 2);

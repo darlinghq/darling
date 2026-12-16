@@ -27,6 +27,12 @@ static void expectFloats(const float* actual, const float* expected, int n, cons
 		expectNear(actual[i], expected[i], 1e-5, what, i);
 }
 
+static void expectDoubles(const double* actual, const double* expected, int n, const char* what)
+{
+	for (int i = 0; i < n; i++)
+		expectNear(actual[i], expected[i], 1e-12, what, i);
+}
+
 static void testArithmetic(void)
 {
 	const float a[] = { 1, 2, 3, 4 }, b[] = { 10, 20, 30, 40 };
@@ -74,6 +80,79 @@ static void testArithmetic(void)
 	float in[] = { 1, 2 };
 	vDSP_vmul(in, 1, in, 1, in, 1, 2);
 	expectFloats(in, (float[]) { 1, 4 }, 2, "vmul in place");
+
+	// vDSP_vsmsma: E[n] = A[n] * (*B) + C[n] * (*D).
+	const float sa = 10, sc = 50;
+	const float ma[] = { 1, 2, 3, 4, 5 }, mc[] = { 5, 4, 3, 2, 1 };
+	float me[5];
+	vDSP_vsmsma(ma, 1, &sa, mc, 1, &sc, me, 1, 5);
+	expectFloats(me, (float[]) { 260, 220, 180, 140, 100 }, 5, "vsmsma");
+
+	// Double-precision counterparts.
+	const double ad[] = { 1, 2, 3, 4 }, bd[] = { 10, 20, 30, 40 };
+	double cd[4];
+	const double sd = 2.5, od = 100.25, ld = 1.5, hd = 3.5;
+
+	vDSP_vaddD(ad, 1, bd, 1, cd, 1, 4);
+	expectDoubles(cd, (double[]) { 11, 22, 33, 44 }, 4, "vaddD");
+
+	// A - B, with B passed first.
+	vDSP_vsubD(ad, 1, bd, 1, cd, 1, 4);
+	expectDoubles(cd, (double[]) { 9, 18, 27, 36 }, 4, "vsubD");
+
+	vDSP_vmulD(ad, 1, bd, 1, cd, 1, 4);
+	expectDoubles(cd, (double[]) { 10, 40, 90, 160 }, 4, "vmulD");
+
+	vDSP_vsmulD(ad, 1, &sd, cd, 1, 4);
+	expectDoubles(cd, (double[]) { 2.5, 5.0, 7.5, 10.0 }, 4, "vsmulD");
+
+	vDSP_vsaddD(ad, 1, &od, cd, 1, 4);
+	expectDoubles(cd, (double[]) { 101.25, 102.25, 103.25, 104.25 }, 4, "vsaddD");
+
+	vDSP_vsmaD(ad, 1, &sd, bd, 1, cd, 1, 4);
+	expectDoubles(cd, (double[]) { 12.5, 25.0, 37.5, 50.0 }, 4, "vsmaD");
+
+	const double wa = 0.25, wc = 0.75;
+	vDSP_vsmsmaD(ad, 1, &wa, bd, 1, &wc, cd, 1, 4);
+	expectDoubles(cd, (double[]) { 7.75, 15.5, 23.25, 31.0 }, 4, "vsmsmaD");
+
+	// Inputs requiring >24-bit significand precision (would fail if truncated to float).
+	const double hiA[] = { 1.0 + 1e-10, 2.0 + 3e-10 }, hiB[] = { 1e-10, 2e-10 };
+	const double hiW1 = 1.0 + 1e-10, hiW2 = 2.0;
+	double hiOut[2];
+	vDSP_vaddD(hiA, 1, hiB, 1, hiOut, 1, 2);
+	expectDoubles(hiOut, (double[]) { 1.0 + 2e-10, 2.0 + 5e-10 }, 2, "vaddD precision");
+	vDSP_vsubD(hiB, 1, hiA, 1, hiOut, 1, 2);
+	expectDoubles(hiOut, (double[]) { 1.0, 2.0 + 1e-10 }, 2, "vsubD precision");
+	vDSP_vsmsmaD(hiA, 1, &hiW1, hiB, 1, &hiW2, hiOut, 1, 2);
+	expectDoubles(hiOut, (double[]) { hiA[0] * hiW1 + hiB[0] * hiW2, hiA[1] * hiW1 + hiB[1] * hiW2 }, 2, "vsmsmaD precision");
+
+	const double clipIn[] = { 1.0, 2.0, NAN, 4.0 };
+	vDSP_vclipD(clipIn, 1, &ld, &hd, cd, 1, 4);
+	expectDoubles(cd, (double[]) { 1.5, 2.0, NAN, 3.5 }, 4, "vclipD");
+
+	// Strides, scalar-aliasing output, and N == 0.
+	double wideD[8] = { 0 };
+	vDSP_vsmsmaD(ad, 2, &wa, bd, 2, &wc, wideD, 2, 2);
+	expectDoubles(wideD, (double[]) { 7.75, 0, 23.25, 0 }, 4, "vsmsmaD stride");
+
+	double aliasD[] = { 2.0, 3.0, 4.0 };
+	vDSP_vsmulD(aliasD, 1, &aliasD[0], aliasD, 1, 3);
+	expectDoubles(aliasD, (double[]) { 4.0, 6.0, 8.0 }, 3, "vsmulD scalar alias");
+
+	double aliasMsma[] = { 2.0, 5.0, 10.0 };
+	vDSP_vsmsmaD(aliasMsma, 1, &aliasMsma[0], aliasMsma, 1, &aliasMsma[1], aliasMsma, 1, 3);
+	expectDoubles(aliasMsma, (double[]) { 14.0, 35.0, 70.0 }, 3, "vsmsmaD scalar alias");
+
+	vDSP_vaddD(NULL, 1, NULL, 1, NULL, 1, 0);
+	vDSP_vsubD(NULL, 1, NULL, 1, NULL, 1, 0);
+	vDSP_vmulD(NULL, 1, NULL, 1, NULL, 1, 0);
+	vDSP_vsmulD(NULL, 1, NULL, NULL, 1, 0);
+	vDSP_vsaddD(NULL, 1, NULL, NULL, 1, 0);
+	vDSP_vsmaD(NULL, 1, NULL, NULL, 1, NULL, 1, 0);
+	vDSP_vsmsma(NULL, 1, NULL, NULL, 1, NULL, NULL, 1, 0);
+	vDSP_vsmsmaD(NULL, 1, NULL, NULL, 1, NULL, NULL, 1, 0);
+	vDSP_vclipD(NULL, 1, NULL, NULL, NULL, 1, 0);
 }
 
 // Every case below is one of the examples on the vDSP function pages, or a hand-worked variation of one:
@@ -894,6 +973,14 @@ static void testNegativeStrides(void)
 	const float scalar = 2;
 	vDSP_vsma(a + 3, -1, &scalar, b, 1, d, 1, 4);
 	expectFloats(d, (float[]) { 18, 26, 34, 42 }, 4, "vsma negative stride");
+
+	const double ad[] = { 1, 2, 3, 4 }, bd[] = { 10, 20, 30, 40 };
+	double cd[4];
+	const double s1 = 2, s2 = 3;
+	vDSP_vsubD(bd, 1, ad + 3, -1, cd, 1, 4);
+	expectDoubles(cd, (double[]) { -6, -17, -28, -39 }, 4, "vsubD negative stride");
+	vDSP_vsmsmaD(ad + 3, -1, &s1, bd, 1, &s2, cd + 3, -1, 4);
+	expectDoubles(cd, (double[]) { 122, 94, 66, 38 }, 4, "vsmsmaD negative stride");
 
 	float sum;
 	vDSP_svesq(a + 3, -1, &sum, 4);

@@ -1395,12 +1395,16 @@ static uint32_t cfm_call_vector(void *ctx, uint32_t tvect, uint32_t arg)
 		: call_vector(ctx, tvect, CFM_TERM_PROC_INFO, 0, "a fragment's termination routine");
 }
 
-/* host.m68k_call of the application's own fragment (cfm_run): its init routine (arg = the init block) and its main (arg 0) only; the term goes
-   to at_exit_m68k, and what a library's init or term does goes through host.call above. Not cfm_call_vector, which takes arg 0 for a term. */
-static uint32_t app_call(void *ctx, uint32_t tvect, uint32_t arg)
+/* host.m68k_call and host.m68k_call0 of the application's own fragment (cfm_run): its init routine (arg = the init block) and its main, which takes
+   nothing. The term goes to at_exit_m68k, and what a library's init or term does goes through host.call above. */
+static uint32_t app_init(void *ctx, uint32_t tvect, uint32_t arg)
 {
-	return arg != 0 ? call_vector(ctx, tvect, CFM_INIT_PROC_INFO, arg, "the application's initialization routine")
-		: call_vector(ctx, tvect, CFM_MAIN_PROC_INFO, 0, "the application's main routine");
+	return call_vector(ctx, tvect, CFM_INIT_PROC_INFO, arg, "the application's initialization routine");
+}
+
+static uint32_t app_main(void *ctx, uint32_t tvect)
+{
+	return call_vector(ctx, tvect, CFM_MAIN_PROC_INFO, 0, "the application's main routine");
 }
 
 /* The quit of a process (RT 9-8 step 5: the clean-up that ExitToShell performs; RT 1-36: the application's closure is released first, then
@@ -1437,7 +1441,7 @@ static void app_at_exit(void *ctx, uint32_t tvect)
    status of the run is the low 8 bits of main's D0, as for a PowerPC application (cfm_main.c); a D0 other than 0 is also said (GUESS C104). */
 static int run_cfm_app(struct run *r)
 {
-	const struct cfm_host h = { .ctx = r, .runs_m68k = 1, .m68k_ctx = r, .m68k_call = app_call, .at_exit_m68k = app_at_exit };
+	const struct cfm_host h = { .ctx = r, .runs_m68k = 1, .m68k_ctx = r, .m68k_call = app_init, .m68k_call0 = app_main, .at_exit_m68k = app_at_exit };
 	struct cfm_error ce;
 	uint32_t result = 0;
 
