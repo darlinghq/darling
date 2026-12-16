@@ -284,6 +284,23 @@ int darling_svg_contains_wide_gamut(DarlingSVGRenderer *renderer)
     return renderer->contains_wide_gamut;
 }
 
+int darling_svg_layer_bounds(DarlingSVGRenderer *renderer, const char *fragment,
+    DarlingSVGRectangle *bounds)
+{
+    const DarlingSVGDimensions size = renderer->dimensions;
+    if (!(size.width > 0 && size.height > 0)) {
+        return 0;
+    }
+
+    RsvgRectangle viewport = { .width = size.width, .height = size.height };
+    RsvgRectangle logical;
+    if (!rsvg_handle_get_geometry_for_layer(renderer->handle, fragment, &viewport, NULL, &logical, NULL)) {
+        return 0;
+    }
+    *bounds = (DarlingSVGRectangle) { logical.x, logical.y, logical.width, logical.height };
+    return 1;
+}
+
 int darling_svg_render(DarlingSVGRenderer *renderer, double canvas_width, double canvas_height,
     uint32_t width, uint32_t height, uint8_t *pixels, uint32_t length)
 {

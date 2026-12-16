@@ -18,23 +18,34 @@ static const struct emu_hl_type types[] = {
 	/* 11 */ { EMU_HL_POINTER, 0, 12, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "DarlingSVGDimensions *" },
 	/* 12 */ { EMU_HL_STRUCT, 0, 0, 0, 2, { 16, 16, 16 }, { 4, 8, 8 }, "DarlingSVGDimensions" },
 	/* 13 */ { EMU_HL_FLOAT, 0, 0, 0, 0, { 8, 8, 8 }, { 4, 8, 8 }, "double" },
-	/* 14 */ { EMU_HL_FUNCTION, 0, 1, 6, 7, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct DarlingSVGRenderer *, double, double, unsigned int, unsigned int, unsigned char *, unsigned int)" },
-	/* 15 */ { EMU_HL_POINTER, 0, 16, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "unsigned char *" },
-	/* 16 */ { EMU_HL_UINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, "unsigned char" },
+	/* 14 */ { EMU_HL_FUNCTION, 0, 1, 6, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct DarlingSVGRenderer *, const char *, DarlingSVGRectangle *)" },
+	/* 15 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 16, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const char *" },
+	/* 16 */ { EMU_HL_SINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, "const char" },
+	/* 17 */ { EMU_HL_POINTER, 0, 18, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "DarlingSVGRectangle *" },
+	/* 18 */ { EMU_HL_STRUCT, 0, 0, 2, 4, { 32, 32, 32 }, { 4, 8, 8 }, "DarlingSVGRectangle" },
+	/* 19 */ { EMU_HL_FUNCTION, 0, 1, 9, 7, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct DarlingSVGRenderer *, double, double, unsigned int, unsigned int, unsigned char *, unsigned int)" },
+	/* 20 */ { EMU_HL_POINTER, 0, 21, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "unsigned char *" },
+	/* 21 */ { EMU_HL_UINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, "unsigned char" },
 };
 
 static const struct emu_hl_field fields[] = {
 	{ 13, 0, 0, 0, { 0, 0, 0 }, "width" },
 	{ 13, 0, 0, 0, { 64, 64, 64 }, "height" },
+	{ 13, 0, 0, 0, { 0, 0, 0 }, "x" },
+	{ 13, 0, 0, 0, { 64, 64, 64 }, "y" },
+	{ 13, 0, 0, 0, { 128, 128, 128 }, "width" },
+	{ 13, 0, 0, 0, { 192, 192, 192 }, "height" },
 };
 
 static const uint16_t params[] = {
-	2, 5, 7, 2, 2, 11, 2, 13, 13, 7, 7, 15, 7,
+	2, 5, 7, 2, 2, 11, 2, 15, 17, 2, 13, 13, 7, 7, 20, 7,
 };
 
 static const struct emu_hl_ann anns[] = {
 	{ 1, EMU_HL_A_RELEASE, 0 },
 	{ 2, EMU_HL_A_OUT, 0 },
+	{ 2, EMU_HL_A_STRING, 0 },
+	{ 3, EMU_HL_A_OUT, 0 },
 };
 
 static const struct emu_hl_named named[] = {
@@ -46,7 +57,8 @@ static const struct emu_hl_func funcs[] = {
 	{ "darling_svg_create", 4, 0, 0 },
 	{ "darling_svg_destroy", 8, 0, 1 },
 	{ "darling_svg_dimensions", 10, 1, 1 },
-	{ "darling_svg_render", 14, 2, 0 },
+	{ "darling_svg_layer_bounds", 14, 2, 2 },
+	{ "darling_svg_render", 19, 4, 0 },
 };
 
 const struct emu_hl_library emu_hl_lib_svg = {
