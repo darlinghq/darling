@@ -110,6 +110,8 @@ if (COMPONENT_gui)
 	if (DARLING_PPC)
 		darling_add_unit(fw-Quesa Quesa)
 	endif ()
+	# InputSprocket, the input abstraction of classic Mac OS games (PowerPC programs only)
+	darling_add_unit(fw-InputSprocket InputSprocket)
 	darling_add_unit(gui-cluster ImageIO)
 	darling_add_unit(fw-UIKit UIKit)
 	# iOS's OpenGL ES is the host's (EGL and GLES), reached through mldr.
