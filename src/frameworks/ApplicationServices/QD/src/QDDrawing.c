@@ -1171,6 +1171,18 @@ static Boolean same_indexes(const struct QDPort *s, const struct QDPort *d)
 	return s->pixMap.pmTable == d->pixMap.pmTable || (*s->pixMap.pmTable)->ctSeed == (*d->pixMap.pmTable)->ctSeed;
 }
 
+// QUIRK: a srcCopy of 32-bit pixels into a 32-bit pixel map moves the whole pixel: the high (alpha) byte of the source pixel
+// ends up in the destination, which the color-based copy otherwise sets to 0xFF. Observed on macOS 10.14.4 (i386, tier 2):
+// source alpha 0, 80, 160 and 240 arrive unchanged. Only the unscaled and enlarging (nearest pixel) case was observed; a
+// shrinking copy takes the high byte of the nearest pixel (GUESS). Test: tests/src/qd_alpha_byte.c
+static void copy_high_byte(struct QDPort *d, int dx, int dy, struct QDPort *rs, int sx, int sy)
+{
+	int shift;
+	uint8_t *from = pixel_at(rs, sx, sy, &shift), *to = pixel_at(d, dx, dy, &shift);
+	if (from && to)
+		to[d->pixMap.pixelFormat == 0x42475241 ? 3 : 0] = from[rs->pixMap.pixelFormat == 0x42475241 ? 3 : 0];
+}
+
 // The copy: pixels of the source rectangle, scaled to the destination rectangle by taking the nearest source pixel,
 // in the transfer mode, where the region contains the pixel (in destination coordinates) and, when there is a mask, where the
 // mask does (CopyMask) or in proportion to it (CopyDeepMask). The mask is sampled over the destination rectangle the
@@ -1268,6 +1280,8 @@ static void copy_core(const BitMap *srcBits, const BitMap *dstBits, const Rect *
 				c.blue = widen8((uint8_t) (((o.blue >> 8) * (255 - weight) + (c.blue >> 8) * weight) / 255));
 			}
 			surf_put(d, dx, dy, c);
+			if (m_ == kSrcCopy && !m && !ds.plain && !ss.plain && d->pixMap.pixelSize == 32 && s->pixMap.pixelSize == 32)
+				copy_high_byte(d, dx, dy, rs, srcRect->left + (int) ((int64_t) x * sw / dw), srcRect->top + (int) ((int64_t) y * sh / dh));
 		}
 	free(tmp);
 }
