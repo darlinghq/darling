@@ -24,18 +24,21 @@
 #include <stdint.h>
 #include <stdlib.h>
 
+static inline size_t idx2(int r, int c, int ld)
+{
+    return (size_t)r + (size_t)c * (size_t)ld;
+}
 static inline void dswap(double *a, double *b) { double t = *a; *a = *b; *b = t; }
 
 static inline double *sym_ptr(int upper, int n, double *a, int lda, int i, int j)
 {
     if (i < j) { int t = i; i = j; j = t; }
-    return upper ? &a[(size_t)(n - 1 - i) + (size_t)(n - 1 - j) * (size_t)lda]
-                 : &a[(size_t)i + (size_t)j * (size_t)lda];
+    return upper ? &a[idx2(n - 1 - i, n - 1 - j, lda)] : &a[idx2(i, j, lda)];
 }
 
 static inline double *b_ptr(int upper, int n, double *b, int ldb, int i, int col)
 {
-    return &b[(size_t)(upper ? (n - 1 - i) : i) + (size_t)col * (size_t)ldb];
+    return &b[idx2(upper ? (n - 1 - i) : i, col, ldb)];
 }
 
 static inline int decode_ipiv(int upper, int n, const int *ipiv, int k, int *kstep)
@@ -84,9 +87,10 @@ static int dsysv_factor(int upper, int n, double *a, int lda, int *ipiv)
                 double v = fabs(*sym_ptr(upper, n, a, lda, j, imax));
                 if (!isfinite(v) || v > rowmax) rowmax = v;
             }
-            if (!isfinite(rowmax)) return phys_k + 1;
+            double aimax = fabs(*sym_ptr(upper, n, a, lda, imax, imax));
+            if (!isfinite(rowmax) || !isfinite(aimax)) return phys_k + 1;
             if (absakk >= alpha * colmax * (colmax / rowmax)) kp = k;
-            else if (fabs(*sym_ptr(upper, n, a, lda, imax, imax)) >= alpha * rowmax) kp = imax;
+            else if (aimax >= alpha * rowmax) kp = imax;
             else { kstep = 2; kp = imax; }
         }
         int kk = k + kstep - 1;
@@ -104,12 +108,12 @@ static int dsysv_factor(int upper, int n, double *a, int lda, int *ipiv)
                     *sym_ptr(upper, n, a, lda, i, j) -= *sym_ptr(upper, n, a, lda, i, k) * wk;
             }
             for (int i = k + 1; i < n; ++i) *sym_ptr(upper, n, a, lda, i, k) /= d11;
-        } else if (k + 2 < n) {
+        } else {
             double d21 = *sym_ptr(upper, n, a, lda, k + 1, k);
             double d11 = *sym_ptr(upper, n, a, lda, k + 1, k + 1) / d21;
             double d22 = *sym_ptr(upper, n, a, lda, k, k) / d21;
             double denom = d11 * d22 - 1.0;
-            if (!isfinite(denom) || denom == 0.0) return phys_k + 1;
+            if (!isfinite(d21) || !isfinite(denom) || denom == 0.0) return phys_k + 1;
             d21 = (1.0 / denom) / d21;
             for (int j = k + 2; j < n; ++j) {
                 double ajk = *sym_ptr(upper, n, a, lda, j, k), ajk1 = *sym_ptr(upper, n, a, lda, j, k + 1);
@@ -222,8 +226,8 @@ static void mgs_orth(int rows, int u_cols, double *u, const unsigned char *done,
     for (int pass = 0; pass < 2; ++pass)
         for (int p = 0; p < u_cols; ++p) if (done[p]) {
             double dot = 0.0;
-            for (int i = 0; i < rows; ++i) dot += col[i] * u[i + p * rows];
-            for (int i = 0; i < rows; ++i) col[i] -= dot * u[i + p * rows];
+            for (int i = 0; i < rows; ++i) dot += col[i] * u[idx2(i, p, rows)];
+            for (int i = 0; i < rows; ++i) col[i] -= dot * u[idx2(i, p, rows)];
         }
 }
 static double vec_norm2(int n, const double *x)
@@ -235,8 +239,7 @@ static double vec_norm2(int n, const double *x)
 static void copy_mat(int r, int c, double *dst, int ldd, const double *src, int lds, int trans)
 {
     for (int j = 0; j < c; ++j) for (int i = 0; i < r; ++i)
-        dst[(size_t)i + (size_t)j * (size_t)ldd] = trans
-            ? src[(size_t)j + (size_t)i * (size_t)lds] : src[(size_t)i + (size_t)j * (size_t)lds];
+        dst[idx2(i, j, ldd)] = trans ? src[idx2(j, i, lds)] : src[idx2(i, j, lds)];
 }
 
 static int svd_tall(int rows, int cols, double *b, double *v, int u_cols, double *u_out, double *s)
@@ -247,10 +250,10 @@ static int svd_tall(int rows, int cols, double *b, double *v, int u_cols, double
             for (int q = p + 1; q < cols; ++q) {
                 double alpha = 0.0, beta = 0.0, gamma = 0.0;
                 for (int i = 0; i < rows; ++i) {
-                    double xi = b[i + p * rows], yi = b[i + q * rows];
+                    double xi = b[idx2(i, p, rows)], yi = b[idx2(i, q, rows)];
                     alpha += xi * xi; beta += yi * yi; gamma += xi * yi;
                 }
-                double prod = sqrt(alpha * beta);
+                double prod = sqrt(alpha) * sqrt(beta);
                 if (fabs(gamma) <= 1e-14 * prod || (sweep >= 32 && alpha <= 1e-30 && beta <= 1e-30))
                     continue;
                 changed = 1;
@@ -263,15 +266,15 @@ static int svd_tall(int rows, int cols, double *b, double *v, int u_cols, double
                 }
                 double c = 1.0 / sqrt(1.0 + t * t), sn = t * c;
                 for (int i = 0; i < rows; ++i) {
-                    double xi = b[i + p * rows], yi = b[i + q * rows];
-                    b[i + p * rows] = c * xi - sn * yi;
-                    b[i + q * rows] = sn * xi + c * yi;
+                    double xi = b[idx2(i, p, rows)], yi = b[idx2(i, q, rows)];
+                    b[idx2(i, p, rows)] = c * xi - sn * yi;
+                    b[idx2(i, q, rows)] = sn * xi + c * yi;
                 }
                 if (v) {
                     for (int i = 0; i < cols; ++i) {
-                        double vp = v[i + p * cols], vq = v[i + q * cols];
-                        v[i + p * cols] = c * vp - sn * vq;
-                        v[i + q * cols] = sn * vp + c * vq;
+                        double vp = v[idx2(i, p, cols)], vq = v[idx2(i, q, cols)];
+                        v[idx2(i, p, cols)] = c * vp - sn * vq;
+                        v[idx2(i, q, cols)] = sn * vp + c * vq;
                     }
                 }
             }
@@ -284,8 +287,8 @@ static int svd_tall(int rows, int cols, double *b, double *v, int u_cols, double
         for (int k = i + 1; k < cols; ++k) if (s[k] > s[best]) best = k;
         if (best != i) {
             dswap(&s[i], &s[best]);
-            for (int r = 0; r < rows; ++r) dswap(&b[r + i * rows], &b[r + best * rows]);
-            if (v) for (int r = 0; r < cols; ++r) dswap(&v[r + i * cols], &v[r + best * cols]);
+            for (int r = 0; r < rows; ++r) dswap(&b[idx2(r, i, rows)], &b[idx2(r, best, rows)]);
+            if (v) for (int r = 0; r < cols; ++r) dswap(&v[idx2(r, i, cols)], &v[idx2(r, best, cols)]);
         }
     }
     if (u_cols <= 0) return 0;
@@ -294,7 +297,7 @@ static int svd_tall(int rows, int cols, double *b, double *v, int u_cols, double
     for (int j = 0; j < cols; ++j) {
         if (s[j] <= 0.0) continue;
         double *dst = u_out + (size_t)j * (size_t)rows;
-        for (int i = 0; i < rows; ++i) dst[i] = b[i + j * rows] / s[j];
+        for (int i = 0; i < rows; ++i) dst[i] = b[idx2(i, j, rows)] / s[j];
         mgs_orth(rows, u_cols, u_out, done, dst);
         double nrm = vec_norm2(rows, dst);
         if (nrm >= 0.1) { for (int i = 0; i < rows; ++i) dst[i] /= nrm; done[j] = 1; }
@@ -305,7 +308,7 @@ static int svd_tall(int rows, int cols, double *b, double *v, int u_cols, double
         double min_proj = 1e300;
         for (int r = 0; r < rows; ++r) {
             double proj = 0.0;
-            for (int p = 0; p < u_cols; ++p) if (done[p]) proj += u_out[r + p * rows] * u_out[r + p * rows];
+            for (int p = 0; p < u_cols; ++p) if (done[p]) proj += u_out[idx2(r, p, rows)] * u_out[idx2(r, p, rows)];
             if (proj < min_proj) { min_proj = proj; best_e = r; }
         }
         double *dst = u_out + (size_t)j * (size_t)rows;
@@ -351,8 +354,8 @@ void dgesvd_(const char *jobu, const char *jobvt, const int *m, const int *n, do
     char job_tu = trans ? jvt : ju, job_tv = trans ? ju : jvt;
     int u_cols = (job_tu == 'A') ? rows : ((job_tu == 'S' || job_tu == 'O') ? cols : 0);
     int want_v = (job_tv != 'N');
-    size_t max_d = SIZE_MAX / sizeof(double), sum_cols = (size_t)cols + (size_t)cols + (size_t)u_cols;
-    if (sum_cols > max_d / (size_t)rows) { *info = -12; return; }
+    size_t per_row = (SIZE_MAX / sizeof(double)) / (size_t)rows;
+    if ((size_t)cols > per_row || (size_t)u_cols > per_row || (size_t)cols + (size_t)cols + (size_t)u_cols > per_row) { *info = -12; return; }
     size_t sz_b = (size_t)rows * (size_t)cols, sz_v = want_v ? (size_t)cols * (size_t)cols : 0;
     size_t sz_u = (size_t)rows * (size_t)u_cols;
     double *buf = (double *)malloc((sz_b + sz_v + sz_u) * sizeof(double));
@@ -366,7 +369,7 @@ void dgesvd_(const char *jobu, const char *jobvt, const int *m, const int *n, do
         if (fabs(b[i]) > max_abs) max_abs = fabs(b[i]);
     }
     if (max_abs > 0.0) for (size_t i = 0; i < sz_b; ++i) b[i] /= max_abs;
-    if (v) for (int j = 0; j < cols; ++j) for (int i = 0; i < cols; ++i) v[i + j * cols] = (i == j) ? 1.0 : 0.0;
+    if (v) for (int j = 0; j < cols; ++j) for (int i = 0; i < cols; ++i) v[idx2(i, j, cols)] = (i == j) ? 1.0 : 0.0;
     if (svd_tall(rows, cols, b, v, u_cols, u_buf, s) != 0) { free(buf); *info = -12; return; }
     for (int j = 0; j < cols; ++j) s[j] *= max_abs;
 

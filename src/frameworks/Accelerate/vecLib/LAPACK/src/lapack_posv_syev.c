@@ -24,6 +24,11 @@
 #include <stdint.h>
 #include <stdlib.h>
 
+static inline size_t idx2(int r, int c, int ld)
+{
+    return (size_t)r + (size_t)c * (size_t)ld;
+}
+
 static char norm_uplo(const char *uplo)
 {
     if (!uplo)
@@ -37,38 +42,39 @@ static int sposv_factor(char u, int n, float *a, int lda)
     for (int j = 0; j < n; ++j) {
         if (u == 'U') {
             for (int i = 0; i < j; ++i) {
-                double s = (double)a[i + j * lda];
+                double s = (double)a[idx2(i, j, lda)];
                 for (int k = 0; k < i; ++k)
-                    s -= (double)a[k + i * lda] * (double)a[k + j * lda];
-                a[i + j * lda] = (float)(s / (double)a[i + i * lda]);
+                    s -= (double)a[idx2(k, i, lda)] * (double)a[idx2(k, j, lda)];
+                a[idx2(i, j, lda)] = (float)(s / (double)a[idx2(i, i, lda)]);
             }
-            double d = (double)a[j + j * lda];
+            double d = (double)a[idx2(j, j, lda)];
             for (int k = 0; k < j; ++k) {
-                double v = (double)a[k + j * lda];
+                double v = (double)a[idx2(k, j, lda)];
                 d -= v * v;
             }
-            if (!isfinite(d) || d <= 0.0) {
-                a[j + j * lda] = (float)d;
+            float diag = (float)sqrt(d);
+            if (!isfinite(d) || !isfinite(diag) || diag <= 0.0f) {
+                a[idx2(j, j, lda)] = (float)d;
                 return j + 1;
             }
-            a[j + j * lda] = (float)sqrt(d);
+            a[idx2(j, j, lda)] = diag;
         } else {
-            double d = (double)a[j + j * lda];
+            double d = (double)a[idx2(j, j, lda)];
             for (int k = 0; k < j; ++k) {
-                double v = (double)a[j + k * lda];
+                double v = (double)a[idx2(j, k, lda)];
                 d -= v * v;
             }
-            if (!isfinite(d) || d <= 0.0) {
-                a[j + j * lda] = (float)d;
+            float diag = (float)sqrt(d);
+            if (!isfinite(d) || !isfinite(diag) || diag <= 0.0f) {
+                a[idx2(j, j, lda)] = (float)d;
                 return j + 1;
             }
-            double diag = sqrt(d);
-            a[j + j * lda] = (float)diag;
+            a[idx2(j, j, lda)] = diag;
             for (int i = j + 1; i < n; ++i) {
-                double s = (double)a[i + j * lda];
+                double s = (double)a[idx2(i, j, lda)];
                 for (int k = 0; k < j; ++k)
-                    s -= (double)a[i + k * lda] * (double)a[j + k * lda];
-                a[i + j * lda] = (float)(s / diag);
+                    s -= (double)a[idx2(i, k, lda)] * (double)a[idx2(j, k, lda)];
+                a[idx2(i, j, lda)] = (float)(s / (double)diag);
             }
         }
     }
@@ -80,14 +86,14 @@ static void sposv_solve_col(char u, int n, const float *a, int lda, float *x)
     for (int i = 0; i < n; ++i) {
         double s = (double)x[i];
         for (int k = 0; k < i; ++k)
-            s -= (double)(u == 'U' ? a[k + i * lda] : a[i + k * lda]) * (double)x[k];
-        x[i] = (float)(s / (double)a[i + i * lda]);
+            s -= (double)a[u == 'U' ? idx2(k, i, lda) : idx2(i, k, lda)] * (double)x[k];
+        x[i] = (float)(s / (double)a[idx2(i, i, lda)]);
     }
     for (int i = n - 1; i >= 0; --i) {
         double s = (double)x[i];
         for (int k = i + 1; k < n; ++k)
-            s -= (double)(u == 'U' ? a[i + k * lda] : a[k + i * lda]) * (double)x[k];
-        x[i] = (float)(s / (double)a[i + i * lda]);
+            s -= (double)a[u == 'U' ? idx2(i, k, lda) : idx2(k, i, lda)] * (double)x[k];
+        x[i] = (float)(s / (double)a[idx2(i, i, lda)]);
     }
 }
 
@@ -136,27 +142,22 @@ void sposv_newlapack(const char *uplo, const int *n, const int *nrhs,
     sposv_(uplo, n, nrhs, a, lda, b, ldb, info);
 }
 
-static double sym_offdiag_norm(int n, const double *m)
+static int ssyev_jacobi(int n, double *m, double *v)
 {
-    double off2 = 0.0;
-    for (int q = 1; q < n; ++q)
-        for (int p = 0; p < q; ++p)
-            off2 += m[p + q * n] * m[p + q * n];
-    return sqrt(2.0 * off2);
-}
-
-static int ssyev_jacobi(int n, double *m, double *v, double fnorm)
-{
-    double tol = 1e-13 * fnorm;
-    for (int sweep = 0; sweep < 64; ++sweep) {
-        if (sym_offdiag_norm(n, m) <= tol)
-            return 0;
+    for (int sweep = 0; sweep < 100; ++sweep) {
+        int rotated = 0;
         for (int p = 0; p < n - 1; ++p) {
             for (int q = p + 1; q < n; ++q) {
-                double apq = m[p + q * n];
+                double apq = m[idx2(p, q, n)];
                 if (apq == 0.0)
                     continue;
-                double app = m[p + p * n], aqq = m[q + q * n];
+                double app = m[idx2(p, p, n)], aqq = m[idx2(q, q, n)];
+                double aa = fabs(app), aq = fabs(aqq);
+                double thresh = (aa > 0.0 && aq > 0.0)
+                    ? (1e-15 * sqrt(aa) * sqrt(aq)) : (1e-15 * fmax(aa, aq));
+                if (fabs(apq) <= thresh)
+                    continue;
+                rotated = 1;
                 double diff = aqq - app, t;
                 if (fabs(diff) > 1e16 * fabs(apq)) {
                     t = apq / diff;
@@ -166,29 +167,31 @@ static int ssyev_jacobi(int n, double *m, double *v, double fnorm)
                                      : (-1.0 / (-tau + sqrt(1.0 + tau * tau)));
                 }
                 double c = 1.0 / sqrt(1.0 + t * t), s = t * c;
-                m[p + p * n] = app - t * apq;
-                m[q + q * n] = aqq + t * apq;
-                m[p + q * n] = 0.0;
-                m[q + p * n] = 0.0;
+                m[idx2(p, p, n)] = app - t * apq;
+                m[idx2(q, q, n)] = aqq + t * apq;
+                m[idx2(p, q, n)] = 0.0;
+                m[idx2(q, p, n)] = 0.0;
                 for (int k = 0; k < n; ++k) {
                     if (k == p || k == q)
                         continue;
-                    double mkp = m[k + p * n], mkq = m[k + q * n];
+                    double mkp = m[idx2(k, p, n)], mkq = m[idx2(k, q, n)];
                     double nkp = c * mkp - s * mkq, nkq = s * mkp + c * mkq;
-                    m[k + p * n] = nkp; m[p + k * n] = nkp;
-                    m[k + q * n] = nkq; m[q + k * n] = nkq;
+                    m[idx2(k, p, n)] = nkp; m[idx2(p, k, n)] = nkp;
+                    m[idx2(k, q, n)] = nkq; m[idx2(q, k, n)] = nkq;
                 }
                 if (v) {
                     for (int k = 0; k < n; ++k) {
-                        double vkp = v[k + p * n], vkq = v[k + q * n];
-                        v[k + p * n] = c * vkp - s * vkq;
-                        v[k + q * n] = s * vkp + c * vkq;
+                        double vkp = v[idx2(k, p, n)], vkq = v[idx2(k, q, n)];
+                        v[idx2(k, p, n)] = c * vkp - s * vkq;
+                        v[idx2(k, q, n)] = s * vkp + c * vkq;
                     }
                 }
             }
         }
+        if (!rotated)
+            return 0;
     }
-    return sym_offdiag_norm(n, m) <= tol ? 0 : 1;
+    return 1;
 }
 
 void ssyev_(const char *jobz, const char *uplo, const int *n,
@@ -224,33 +227,32 @@ void ssyev_(const char *jobz, const char *uplo, const int *n,
     }
 
     int wantz = (jz == 'V');
-    size_t nn = (size_t)nv * (size_t)nv;
-    size_t count = (wantz ? 2u : 1u) * nn;
-    if (count / nn != (wantz ? 2u : 1u) || count > SIZE_MAX / sizeof(double)) {
+    size_t mult = wantz ? 2u : 1u;
+    size_t max_d = SIZE_MAX / sizeof(double);
+    if ((size_t)nv > max_d / (mult * (size_t)nv)) {
         *info = -7;
         return;
     }
-    double *m = (double *)malloc(count * sizeof(double));
+    size_t nn = (size_t)nv * (size_t)nv;
+    double *m = (double *)malloc(mult * nn * sizeof(double));
     if (!m) { *info = -7; return; }
     double *v = wantz ? (m + nn) : NULL;
 
     int ldav = *lda;
-    double fnorm2 = 0.0;
     for (int j = 0; j < nv; ++j) {
         for (int i = 0; i <= j; ++i) {
-            double val = (u == 'U') ? (double)a[i + j * ldav] : (double)a[j + i * ldav];
+            double val = (u == 'U') ? (double)a[idx2(i, j, ldav)] : (double)a[idx2(j, i, ldav)];
             if (!isfinite(val)) { free(m); *info = 1; return; }
-            m[i + j * nv] = val;
-            m[j + i * nv] = val;
-            fnorm2 += (i == j) ? (val * val) : (2.0 * val * val);
+            m[idx2(i, j, nv)] = val;
+            m[idx2(j, i, nv)] = val;
         }
     }
     if (v) {
         for (int j = 0; j < nv; ++j)
             for (int i = 0; i < nv; ++i)
-                v[i + j * nv] = (i == j) ? 1.0 : 0.0;
+                v[idx2(i, j, nv)] = (i == j) ? 1.0 : 0.0;
     }
-    if (ssyev_jacobi(nv, m, v, sqrt(fnorm2)) != 0) {
+    if (ssyev_jacobi(nv, m, v) != 0) {
         free(m);
         *info = 1;
         return;
@@ -258,28 +260,28 @@ void ssyev_(const char *jobz, const char *uplo, const int *n,
     for (int i = 0; i < nv - 1; ++i) {
         int min_idx = i;
         for (int k = i + 1; k < nv; ++k) {
-            if (m[k + k * nv] < m[min_idx + min_idx * nv])
+            if (m[idx2(k, k, nv)] < m[idx2(min_idx, min_idx, nv)])
                 min_idx = k;
         }
         if (min_idx != i) {
-            double tmp = m[i + i * nv];
-            m[i + i * nv] = m[min_idx + min_idx * nv];
-            m[min_idx + min_idx * nv] = tmp;
+            double tmp = m[idx2(i, i, nv)];
+            m[idx2(i, i, nv)] = m[idx2(min_idx, min_idx, nv)];
+            m[idx2(min_idx, min_idx, nv)] = tmp;
             if (v) {
                 for (int r = 0; r < nv; ++r) {
-                    double tv = v[r + i * nv];
-                    v[r + i * nv] = v[r + min_idx * nv];
-                    v[r + min_idx * nv] = tv;
+                    double tv = v[idx2(r, i, nv)];
+                    v[idx2(r, i, nv)] = v[idx2(r, min_idx, nv)];
+                    v[idx2(r, min_idx, nv)] = tv;
                 }
             }
         }
     }
     for (int i = 0; i < nv; ++i)
-        w[i] = (float)m[i + i * nv];
+        w[i] = (float)m[idx2(i, i, nv)];
     if (v) {
         for (int j = 0; j < nv; ++j)
             for (int i = 0; i < nv; ++i)
-                a[i + j * ldav] = (float)v[i + j * nv];
+                a[idx2(i, j, ldav)] = (float)v[idx2(i, j, nv)];
     }
     work[0] = (float)min_lwork;
     free(m);
