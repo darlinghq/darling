@@ -86,15 +86,18 @@ int mach_msg(void *m, int opt, unsigned ssz, unsigned rsz, port_t rn, unsigned t
 		if ((((const rt_mh_t *)m)->bits & M_BITS_COMPLEX) && ssz < sizeof(rt_mh_t) + 4)
 			return KR_INVALID_ARGUMENT;
 		cls = dest_class(((const rt_mh_t *)m)->remote);
-		if (cls == M_CLASS_KOBJECT && !(opt & M_OPT_RCV) && (!rsz || !((const rt_mh_t *)m)->local))
-			return KR_INVALID_ARGUMENT;
+		if (cls == M_CLASS_KOBJECT && !(opt & M_OPT_RCV)) {
+			if (!rsz || !((const rt_mh_t *)m)->local) return KR_INVALID_ARGUMENT;
+			opt |= M_OPT_RCV;
+			rn = ((const rt_mh_t *)m)->local;
+		}
 	}
 	return msg2_trap(m, (unsigned long long)(unsigned)opt | cls, ssz, rsz, rn, to);
 }
 
 int mach_msg_overwrite(void *m, int opt, unsigned ssz, unsigned rsz, port_t rn, unsigned to, port_t notify, void *rm, unsigned rl)
 {
-	if (!rm || rm == m) return mach_msg(m, opt, ssz, rsz ? rsz : rl, rn, to, notify);
+	if (!rm || rm == m) return mach_msg(m, opt, ssz, rm ? rl : rsz, rn, to, notify);
 	return KR_NOT_SUPPORTED;
 }
 void mach_msg_destroy(void *m) { (void)m; }

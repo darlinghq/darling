@@ -52,7 +52,7 @@ SEED_KVS=(bootstrap_nz=1 reg_kr=0 reg_dup_kr=44d lookup_reg_kr=0 lookup_reg_nz=1
 	denied_kr=44e denied_untouched=1 checkin_kr=0 checkin_nz=1 ci_send_kr=0 ci_rcv_kr=0 ci_payload=53454544
 	checkin_dup_kr=44f checkin_dup_untouched=1 checkin_unk_kr=44e long_reg_kr=4 empty_reg_kr=4 null_out_kr=4 zero_reg_kr=4)
 seed_ok() {
-	local rc=0
+	rc=0
 	SEED_ALLOWLIST="$MS/allowlist.txt" bound "$MO/seed_service" darling.m2.seed "$MD/launcher" "$MD/m2" "$1" seed >"$M2/seed.out" 2>"$M2/seed.err" || rc=$?
 	[ "$rc" = 0 ] && grep -qx "child_exit=0" "$M2/seed.err" && want_all "$M2/seed.out" "${SEED_KVS[@]}" >"$M2/seed.why"
 }
@@ -62,7 +62,7 @@ echo "  ok: 22 assertions passed"
 
 DYLD_KVS=(init_task_eq=1 init_bs_nz=1 reg_kr=0 reg_dup_kr=44d lookup_reg_kr=0 lookup_reg_nz=1 ping_send_kr=0 ping_rcv_kr=0 ping_payload=4d325049 denied_kr=44e denied_untouched=1)
 dyld_ok() {
-	local root="$1" rc=0
+	local root="$1"; rc=0
 	bound "$MO/machsrv" --allowlist "$MS/allowlist.txt" --run "$LAUNCH" --root "$root" "$M2/dyld" "$root/app/m2" dyld >"$M2/dyld.out" 2>"$M2/dyld.err" || rc=$?
 	[ "$rc" = 0 ] && want_all "$M2/dyld.out" "${DYLD_KVS[@]}" >"$M2/dyld.why"
 }
@@ -71,12 +71,18 @@ dyld_ok "$R" || { echo "FAIL: dyld M2 rc=$rc $(cat "$M2/dyld.why" 2>/dev/null) $
 echo "  ok: dyld init_task_eq=1 init_bs_nz=1 register/lookup/echo/allowlist pass under machsrv"
 
 echo "== deletion & mutation probes"
-mkdir -p "$M2/tbd_del"
-sed -e 's/, _bootstrap_register//' -e 's/, _bootstrap_check_in//' "$LIBSYS_DIR/libSystem.tbd" >"$M2/tbd_del/libSystem.tbd"
-cmp -s "$M2/tbd_del/libSystem.tbd" "$LIBSYS_DIR/libSystem.tbd" && { echo "FAIL: tbd del no-op"; exit 6; }
-if clang -arch arm64 -O2 -ffreestanding -fno-builtin -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$M2/tbd_del" -lSystem -I"$HERE" "$HERE/libsystem_m2_guest.c" -o "$M2/m2_del" 2>/dev/null; then
-	echo "FAIL: guest linked without M2 bootstrap exports"; exit 6; fi
-echo "  ok: deletion probe (missing _bootstrap_register/_bootstrap_check_in fails link)"
+tbd_del_check() {
+	local sym="$1" expr="$2"
+	mkdir -p "$M2/tbd_del_$sym"
+	sed -e "$expr" "$LIBSYS_DIR/libSystem.tbd" >"$M2/tbd_del_$sym/libSystem.tbd"
+	! grep -q "_$sym" "$M2/tbd_del_$sym/libSystem.tbd" || { echo "FAIL: tbd del $sym no-op"; exit 6; }
+	if clang -arch arm64 -O2 -ffreestanding -fno-builtin -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$M2/tbd_del_$sym" -lSystem -I"$HERE" "$HERE/libsystem_m2_guest.c" -o "$M2/m2_del_$sym" 2>/dev/null; then
+		echo "FAIL: guest linked without _$sym"; exit 6
+	fi
+}
+tbd_del_check bootstrap_register 's/_bootstrap_register, //'
+tbd_del_check bootstrap_check_in 's/, _bootstrap_check_in//'
+echo "  ok: deletion probes (missing _bootstrap_register and _bootstrap_check_in each fail link)"
 
 mach_mutate regid libsystem_bootstrap.c 's/REGISTER_ID = 0x400000cc/REGISTER_ID = 0x400000cf/'
 ! seed_ok "$MUT" || { echo "FAIL: regid mutation not caught"; exit 6; }

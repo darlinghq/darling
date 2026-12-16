@@ -48,6 +48,13 @@ int main(void)
 	km.ndr1 = 1; km.which = 4;
 	if (mach_msg(&km, O_SEND | O_RCV | O_RCV_TIMEOUT, 36, sizeof km, rp, 2000, 0)) return 9;
 	if (!(km.h.bits & 0x80000000u) || !km.ndr1) return 10;
+	/* Kobject send-only call with rsz > 0 and valid local port promotes to send+rcv without SIGKILL. */
+	memset(&km, 0, sizeof km);
+	km.h.bits = COPY_SEND | (MAKE_ONCE << 8);
+	km.h.size = 36; km.h.remote = t; km.h.local = rp; km.h.id = 3409;
+	km.ndr1 = 1; km.which = 4;
+	if (mach_msg(&km, O_SEND | O_RCV_TIMEOUT, 36, sizeof km, 0, 2000, 0)) return 18;
+	if (!(km.h.bits & 0x80000000u) || !km.ndr1) return 19;
 
 	/* Null send buffer, undersized complex send, and send-only kobject without rcv must return KR_INVALID_ARGUMENT. */
 	if (mach_msg(0, O_SEND, 24, 0, 0, 0, 0) != KR_INVALID_ARGUMENT) return 11;
@@ -59,15 +66,22 @@ int main(void)
 	badk.h.bits = COPY_SEND; badk.h.size = 24; badk.h.remote = t;
 	if (mach_msg(&badk, O_SEND, 24, 0, 0, 0, 0) != KR_INVALID_ARGUMENT) return 12;
 
-	/* mach_msg_overwrite: distinct receive buffer refused (46); rm == m and rm == 0 succeed. */
+	/* mach_msg_overwrite: distinct receive buffer refused (46); rm == m uses rl (not rsz) and rm == 0 uses rsz. */
 	unsigned alt[16];
 	if (mach_msg_overwrite(&m, O_RCV, 0, sizeof m, q, 0, 0, alt, sizeof alt) != KR_NOT_SUPPORTED) return 13;
 	memset(&m, 0, sizeof m);
 	m.h.bits = COPY_SEND; m.h.size = 28; m.h.remote = q; m.h.id = 0x55; m.val = 0xcafebabeu;
 	if (mach_msg_overwrite(&m, O_SEND, 28, 0, 0, 0, 0, 0, 0)) return 14;
 	memset(&m, 0, sizeof m);
-	if (mach_msg_overwrite(&m, O_RCV | O_RCV_TIMEOUT, 0, sizeof m, q, 1000, 0, &m, sizeof m)) return 15;
+	if (mach_msg_overwrite(&m, O_RCV | O_RCV_TIMEOUT, 0, 4, q, 1000, 0, &m, sizeof m)) return 15;
 	if (m.h.id != 0x55 || m.val != 0xcafebabeu) return 16;
+	memset(&m, 0, sizeof m);
+	m.h.bits = COPY_SEND; m.h.size = 28; m.h.remote = q; m.h.id = 0x56; m.val = 0xdeadbeefu;
+	if (mach_msg_overwrite(&m, O_SEND, 28, 0, 0, 0, 0, 0, 0)) return 20;
+	if (mach_msg_overwrite(&m, O_RCV | 0x4 | O_RCV_TIMEOUT, 0, sizeof m, q, 1000, 0, &m, 4) == 0) return 21;
+	memset(&m, 0, sizeof m);
+	if (mach_msg_overwrite(&m, O_RCV | O_RCV_TIMEOUT, 0, sizeof m, q, 1000, 0, 0, 4)) return 22;
+	if (m.h.id != 0x56 || m.val != 0xdeadbeefu) return 23;
 
 	mach_port_mod_refs(t, rp, RIGHT_RECEIVE, -1);
 	mach_port_mod_refs(t, q, RIGHT_RECEIVE, -1);
