@@ -815,6 +815,123 @@ static void test_init_reentry(void)
 	fake_release(&fk);
 }
 
+struct m68k_fake {
+	unsigned call_count, call0_count;
+	uint32_t last_tvect, last_arg, last_call0_tvect;
+	uint32_t init_returns;
+};
+
+static uint32_t fake_m68k_call(void *ctx, uint32_t tvect, uint32_t arg)
+{
+	struct m68k_fake *m = ctx;
+
+	m->call_count++;
+	m->last_tvect = tvect;
+	m->last_arg = arg;
+	return arg != 0 ? m->init_returns : 0;
+}
+
+static uint32_t fake_m68k_call0(void *ctx, uint32_t tvect)
+{
+	struct m68k_fake *m = ctx;
+
+	m->call0_count++;
+	m->last_call0_tvect = tvect;
+	return 0;
+}
+
+/* A dual-architecture host (runs_m68k == 0 with m68k_call/m68k_call0): CFM-68K init and term use the 68k hooks with m68k_ctx, while
+   PowerPC fragments stay on host->call. */
+static void test_dual_arch(void)
+{
+	struct fake fk;
+	struct m68k_fake mk;
+	struct cfm_host h;
+	struct cfm_fragments fr;
+	struct cfm_connection *c68 = NULL, *cppc = NULL;
+	uint8_t file68[FX68_MAX], fileppc[CAP];
+	uint32_t main68 = 0, mainppc = 0, term68 = 0;
+	size_t len68 = fx68_build(file68, sizeof file68, FX68_APP | FX68_TERM);
+	size_t lenppc = fixture_build("lifecycle", fileppc, sizeof fileppc);
+
+	/* 1. CFM-68K init uses m68k_call(m68k_ctx) and term uses m68k_call0(m68k_ctx), leaving host->call untouched */
+	fake_init(&fk);
+	memset(&mk, 0, sizeof mk);
+	h = host_of(&fk);
+	h.m68k_ctx = &mk;
+	h.m68k_call = fake_m68k_call;
+	h.m68k_call0 = fake_m68k_call0;
+	cfm_fragments_init(&fr, &h);
+	CHECK("dual-arch: a CFM-68K fragment loads", cfm_get_mem_fragment(&fr, file68, (uint32_t)len68, "Lib68", CFM_LOAD_REFERENCE,
+		&c68, &main68) == CFM_FRAG_OK && c68 != NULL);
+	CHECK("dual-arch: CFM-68K init runs via m68k_call with m68k_ctx and init block, not host->call", mk.call_count == 1
+		&& mk.call0_count == 0 && mk.last_arg != 0 && mk.last_tvect == c68->fragment->entries.init.address
+		&& fk.call_count == 0);
+	term68 = c68->fragment->entries.term.address;
+	CHECK("dual-arch: closing the CFM-68K fragment succeeds", cfm_close_connection(&fr, c68) == CFM_FRAG_OK);
+	CHECK("dual-arch: CFM-68K term runs via m68k_call0 with m68k_ctx, not host->call", mk.call0_count == 1
+		&& mk.last_call0_tvect == term68 && mk.call_count == 1 && fk.call_count == 0);
+
+	/* 2. PowerPC fragment on the same dual-arch host uses host->call for both init and term */
+	CHECK("dual-arch: a PowerPC fragment loads", cfm_get_mem_fragment(&fr, fileppc, (uint32_t)lenppc, "LibPPC", CFM_LOAD_REFERENCE,
+		&cppc, &mainppc) == CFM_FRAG_OK && cppc != NULL);
+	CHECK("dual-arch: PowerPC init uses host->call, not m68k hooks", fk.call_count == 1 && fk.call_arg[0] != 0
+		&& mk.call_count == 1 && mk.call0_count == 1);
+	CHECK("dual-arch: PowerPC close runs term via host->call, not m68k hooks", cfm_close_connection(&fr, cppc) == CFM_FRAG_OK
+		&& fk.call_count == 2 && fk.call_arg[1] == 0 && mk.call_count == 1 && mk.call0_count == 1);
+	cfm_fragments_destroy(&fr);
+	fake_release(&fk);
+
+	/* 3. Nonzero signed return from CFM-68K init via m68k_call is propagated and drops the connection */
+	fake_init(&fk);
+	memset(&mk, 0, sizeof mk);
+	mk.init_returns = (uint32_t)(int32_t)-192;
+	h = host_of(&fk);
+	h.m68k_ctx = &mk;
+	h.m68k_call = fake_m68k_call;
+	h.m68k_call0 = fake_m68k_call0;
+	cfm_fragments_init(&fr, &h);
+	c68 = NULL;
+	CHECK("dual-arch: failed CFM-68K init returns its signed error and drops the connection",
+		cfm_get_mem_fragment(&fr, file68, (uint32_t)len68, "Fail68", CFM_LOAD_REFERENCE, &c68, &main68) == -192
+		&& c68 == NULL && fr.count == 0 && mk.call_count == 1 && fk.call_count == 0);
+	cfm_fragments_destroy(&fr);
+	fake_release(&fk);
+
+	/* 4. Dual-arch host with m68k_call0 == NULL falls back to m68k_call(..., 0) for term, not host->call */
+	fake_init(&fk);
+	memset(&mk, 0, sizeof mk);
+	h = host_of(&fk);
+	h.m68k_ctx = &mk;
+	h.m68k_call = fake_m68k_call;
+	h.m68k_call0 = NULL;
+	cfm_fragments_init(&fr, &h);
+	c68 = NULL;
+	CHECK("dual-arch fallback: CFM-68K fragment loads without m68k_call0",
+		cfm_get_mem_fragment(&fr, file68, (uint32_t)len68, "Fallback68", CFM_LOAD_REFERENCE, &c68, &main68) == CFM_FRAG_OK);
+	CHECK("dual-arch fallback: close runs term via m68k_call with arg 0, not host->call",
+		cfm_close_connection(&fr, c68) == CFM_FRAG_OK && mk.call_count == 2 && mk.last_arg == 0 && fk.call_count == 0);
+	cfm_fragments_destroy(&fr);
+	fake_release(&fk);
+
+	/* 5. release_all on a dual-arch host holding both PowerPC and CFM-68K fragments dispatches each to its own hook */
+	fake_init(&fk);
+	memset(&mk, 0, sizeof mk);
+	h = host_of(&fk);
+	h.m68k_ctx = &mk;
+	h.m68k_call = fake_m68k_call;
+	h.m68k_call0 = fake_m68k_call0;
+	cfm_fragments_init(&fr, &h);
+	CHECK("dual-arch release_all: both fragments load",
+		cfm_get_mem_fragment(&fr, fileppc, (uint32_t)lenppc, "RelPPC", CFM_LOAD_REFERENCE, &cppc, &mainppc) == CFM_FRAG_OK
+		&& cfm_get_mem_fragment(&fr, file68, (uint32_t)len68, "Rel68", CFM_LOAD_REFERENCE, &c68, &main68) == CFM_FRAG_OK);
+	cfm_fragments_release_all(&fr);
+	CHECK("dual-arch release_all: PowerPC term uses host->call and CFM-68K term uses m68k_call0",
+		fr.count == 0 && fk.call_count == 2 && fk.call_arg[1] == 0 && mk.call_count == 1 && mk.call0_count == 1);
+	cfm_fragments_destroy(&fr);
+	fake_release(&fk);
+}
+
 int main(void)
 {
 	alarm(60);   /* a call that waits for a lock its own caller holds ends the test, it does not hang it */
@@ -824,6 +941,7 @@ int main(void)
 	test_init_reentry();
 	test_release_all();
 	test_release_all_owns();
+	test_dual_arch();
 	test_symbols();
 	test_failures();
 	printf("%d checks, %d failures\n", checks, failures);
