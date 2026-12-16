@@ -117,6 +117,27 @@ no marker file — and exits non-zero for anything that is not a Darling prefix,
 test. `--json` prints one object for scripts, and the directory may be given on its own or as
 `--prefix DIRECTORY`.
 
+### Status
+
+`darling status` reports what the launcher is, where it is installed, which mode it would run in, and
+what would stop it, without creating or changing anything: it reads the prefix, the system image and
+the host, and it answers in the situations where starting a container is refused. `--json` prints it
+as one JSON object for launchers and scripts (`darling --version --json` prints the same document):
+
+````
+$ darling status --json
+{
+  "schema": 1,
+  "darling": { "branch": "master", "commit": "c3c9276", "install_prefix": "/opt/darling", … },
+  "mode": { "selected": "rootless", "reason": "DARLING_ROOTLESS", "privilege": "unprivileged" },
+  "host": { "userns_allowed": true, … },
+  "prefix": { "path": "/home/user/.darling", "state": "initialized", "fs_mode": { … } },
+  "image": { "path": "/opt/darling/libexec/darling", "slices": ["i386", "x86_64", "ppc", "arm64"], … },
+  "container": { "running": false, … },
+  "warnings": []
+}
+````
+
 ### Hello world
 
 Let's start with a Hello world:

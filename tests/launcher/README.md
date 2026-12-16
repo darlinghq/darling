@@ -60,6 +60,26 @@ it are removed as links, directories without permissions of the user's own are r
 only overlayfs's root-only `work` and `index` directories (in an older launcher's work directory of root's, and in a
 `private` that holds nothing else), and leaves the contents of any other directory of root's named `<something>.workdir`.
 
+## Status
+
+```sh
+cc -std=gnu11 -Wall -Wextra -Werror -D_GNU_SOURCE -Isrc/startup tests/launcher/status.c src/startup/launcher-status.c src/startup/launcher-mode.c -o /tmp/status-test
+/tmp/status-test
+python3 tests/launcher/status-json.py /tmp/status-test
+```
+
+covers `darling status`: the facts it is given render as one JSON document (fields present, values
+enumerated, strings escaped, an empty fact set still a document a caller can read), and the probes
+that gather them read what they say they read: a mode file and a pid file with a newline, a pid file
+without one, a value that is not a pid, a number in a line that has more in it, an absent file, a
+binary search path with the program in the first and the last directory, a binfmt_misc directory
+with and without a registered Mach-O handler (and with the `status`/`register` control files only),
+a boolean control that exists and one the kernel does not publish, a fat Mach-O header in both byte
+orders plus a thin file, a short file, a directory and a missing file, and the emulator backends
+beside the image (a `libdarling-<name>.so.bak` is not one). `status-json.py` then reads the document
+the test dumps with a real JSON parser and checks the fields a caller switches on, since the C test
+can only check the shape of the text.
+
 ## Modes
 
 ```sh
