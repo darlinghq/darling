@@ -10880,6 +10880,29 @@ job_domain_add_service(job_t owner, const char *servicesdir, const char *bundlen
 	// new instance of the job gets its own port for it.
 	ms->upfront = true;
 
+	/* Additional subservices are independently checked in by the same job.
+	 * Their names and ports stay in the application domain, including when a
+	 * client selects a particular instance of the job.
+	 */
+	xpc_object_t subservices = xpc_dictionary_get_value(svc, "_AdditionalSubServices");
+	if (subservices && xpc_get_type(subservices) == XPC_TYPE_DICTIONARY) {
+		xpc_dictionary_apply(subservices, ^bool(const char *suffix, xpc_object_t enabled) {
+			name_t name;
+			if (*suffix == '\0' || xpc_get_type(enabled) != XPC_TYPE_BOOL || !xpc_bool_get_value(enabled) ||
+			    snprintf(name, sizeof(name), "%s.%s", ident, suffix) >= (int)sizeof(name) ||
+			    job_domain_lookup_service(owner, name)) {
+				return true;
+			}
+
+			mach_port_t subport = MACH_PORT_NULL;
+			struct machservice *subservice = machservice_new(sj, name, &subport, false);
+			if (subservice) {
+				subservice->upfront = true;
+			}
+			return true;
+		});
+	}
+
 	/* The bundle's XPCService dictionary may give the service environment
 	 * variables (EnvironmentVariables); only string values are used, as on
 	 * macOS 26.7.3 (tests/xpc-service-environment/).
