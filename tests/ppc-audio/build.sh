@@ -3,7 +3,7 @@
 #
 # Builds the audio tests of the ppc slice for 32-bit PowerPC: ppc_audio_unit.c (the default output unit as a component of the
 # Component Manager, and the HAL of Mac OS X 10.4), ppc_audio_queue.c (an AudioQueue), ppc_sound_manager.c (the Sound Manager),
-# ppc_sound_mace.c (its MACE expansion) and ppc_audiofile.c (AudioFile, ExtAudioFile and AudioConverter), linked with the installed frameworks.
+# ppc_sound_mace.c (its MACE expansion), ppc_sound_qdesign.c (its converters with QDesign Music input) and ppc_audiofile.c (AudioFile, ExtAudioFile and AudioConverter), linked with the installed frameworks.
 #
 #   build.sh <build directory configured with DARLING_PPC> <ppc toolchain> <output directory> [<installed Darling root>]
 #
@@ -45,3 +45,4 @@ link ppc_sound_manager "$HERE/ppc_sound_manager.c" "${FRAMEWORKS[@]}" -framework
 link ppc_audiofile "$HERE/ppc_audiofile.c" "${FRAMEWORKS[@]}"
 link ppc_decode_hash "$S/tests/src/audioconverter_decode_hash.c" "${FRAMEWORKS[@]}"
 link ppc_sound_mace "$HERE/ppc_sound_mace.c" "${FRAMEWORKS[@]}" -framework Carbon
+link ppc_sound_qdesign "$HERE/ppc_sound_qdesign.c" "${FRAMEWORKS[@]}" -framework Carbon
