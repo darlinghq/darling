@@ -34,6 +34,22 @@
 extern "C" {
 #endif
 
+#ifndef __has_attribute
+#   define __has_attribute(a) 0
+#endif
+
+#ifndef VIMAGE_NON_NULL
+#if __has_attribute(nonnull)
+#   define VIMAGE_NON_NULL(...) __attribute__((nonnull(__VA_ARGS__)))
+#else
+#   define VIMAGE_NON_NULL(...)
+#endif
+#endif
+
+#ifndef VIMAGE_PF
+#   define VIMAGE_PF __attribute__((visibility("default")))
+#endif
+
 typedef unsigned long vImagePixelCount;
 
 typedef struct vImage_Buffer {
@@ -85,6 +101,8 @@ enum {
     kvImageDoNotClamp = 2048
 };
 
+typedef uint8_t Pixel_8;
+typedef float Pixel_F;
 typedef uint8_t Pixel_8888[4];
 
 // A pixel format that CoreGraphics can describe. colorSpace NULL means the device RGB colour space (the sRGB
@@ -251,6 +269,14 @@ vImage_Error vImageConvert_PlanarFtoPlanar16F(const vImage_Buffer *src, const vI
 vImage_Error vImagePermuteChannels_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, const uint8_t permuteMap[4], vImage_Flags flags);
 
 vImage_Error vImageScale_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageScale_Planar8(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, vImage_Flags flags) VIMAGE_NON_NULL(1,2);
+VIMAGE_PF vImage_Error vImageConvolve_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer,
+                                             vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y,
+                                             const float *kernel, uint32_t kernel_height, uint32_t kernel_width,
+                                             Pixel_F backgroundColor, vImage_Flags flags) VIMAGE_NON_NULL(1,2);
+VIMAGE_PF vImage_Error vImageOverwriteChannels_ARGB8888(const vImage_Buffer *newSrc, const vImage_Buffer *origSrc,
+                                                        const vImage_Buffer *dest, uint8_t copyMask,
+                                                        vImage_Flags flags) VIMAGE_NON_NULL(1,2,3);
 
 vImage_Error vImageUnpremultiplyData_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
 
