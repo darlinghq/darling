@@ -1,4 +1,5 @@
 // Copyright (C) 2026 fr4nck
+// Copyright (C) 2026 Lubos Dolezel (the pixels of the pop-up controls)
 //
 // Pop-up menu controls made by NewControl (procID 1008, popupMenuProc, and 400, kControlPopupButtonProc) and controls
 // read from 'CNTL' resources by GetNewControl: the minimum names the menu, which is read with GetMenu and put in the
@@ -23,6 +24,32 @@ int main(void)
 
 static int g_failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL line %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
+
+#ifdef MAC_BLACKBOX
+#include <objc/message.h>
+#include <objc/runtime.h>
+#include <dlfcn.h>
+static unsigned int _HIWindowGetCGSWindowID(WindowRef window)
+{
+	void* (*get)(WindowRef) = dlsym(RTLD_DEFAULT, "GetNativeWindowFromWindowRef");
+	void* native = get ? get(window) : NULL;
+
+	return native ? (unsigned int) ((long (*)(id, SEL)) objc_msgSend)((id) native, sel_registerName("windowNumber")) : 0;
+}
+#else
+extern unsigned int _HIWindowGetCGSWindowID(WindowRef window);
+#endif
+
+static void quitTimer(EventLoopTimerRef t, void *u) { QuitApplicationEventLoop(); }
+
+// Runs the event loop for the given time, so that the window is drawn
+static void spin(int ms)
+{
+	EventLoopTimerRef timer;
+	InstallEventLoopTimer(GetMainEventLoop(), ms / 1000.0, 0, NewEventLoopTimerUPP(quitTimer), NULL, &timer);
+	RunApplicationEventLoop();
+	RemoveEventLoopTimer(timer);
+}
 
 static void put32(unsigned char *p, unsigned v) { p[0] = v >> 24; p[1] = v >> 16; p[2] = v >> 8; p[3] = v; }
 static void put16(unsigned char *p, unsigned v) { p[0] = v >> 8; p[1] = v; }
@@ -79,7 +106,7 @@ int main(void)
 	CHECK(FSOpenResourceFile(&ref, dataFork.length, dataFork.unicode, fsRdPerm, &rf) == noErr);
 	UseResFile(rf);
 
-	Rect bounds = { 100, 100, 300, 400 };
+	Rect bounds = { 100, 100, 360, 400 };
 	WindowRef window = NULL;
 	CHECK(CreateNewWindow(kDocumentWindowClass, 0, &bounds, &window) == noErr && window);
 	ControlRef root = NULL;
@@ -113,6 +140,71 @@ int main(void)
 		CHECK(IsControlVisible(fromResource));
 	}
 	CHECK(GetNewControl(999, window) == NULL);
+
+	// How it looks: a pop-up control with a title and a title width shows the title as a label at the left and the current item in
+	// the box; the item, not the title, changes with the control's value (Macintosh Toolbox Essentials, pop-up menu control). The window is
+	// read back with CGWindowListCreateImage(), which needs a window system (X11 or Wayland): without one this part is skipped.
+	Rect rA = { 130, 10, 150, 200 }, rB = { 160, 10, 180, 200 };
+	ControlRef first = NewControl(window, &rA, "\pFormat:", true, 0, 200, 60, 1008, 8);
+	ControlRef second = NewControl(window, &rB, "\pFormat:", true, 0, 200, 60, 1008, 9);
+	CHECK(first != NULL && second != NULL);
+	SetControlValue(first, 3);    // item 3 ("Three"); the other control shows item 1 ("One")
+	// A pop-up control with an empty title has no label and shows the current item in its box (a 'CNTL' with a zero-length title is the
+	// usual way a pop-up without a label is made): two such controls with different values differ in the box
+	Rect rC = { 200, 10, 220, 200 }, rD = { 230, 10, 250, 200 };
+	ControlRef third = NewControl(window, &rC, "\p", true, 0, 200, 0, 1008, 10);
+	ControlRef fourth = NewControl(window, &rD, "\p", true, 0, 200, 0, 1008, 11);
+	CHECK(third != NULL && fourth != NULL);
+	SetControlValue(third, 3);
+	ShowWindow(window);
+	spin(700);
+
+	CGImageRef image = CGWindowListCreateImage(CGRectNull, kCGWindowListOptionIncludingWindow, _HIWindowGetCGSWindowID(window),
+		kCGWindowImageBoundsIgnoreFraming);
+	if (image == NULL) {
+		printf("SKIP the pixels of the pop-up controls (no window system)\n");
+	} else {
+		size_t w = CGImageGetWidth(image), h = CGImageGetHeight(image);
+		unsigned char *pixels = calloc(w * h, 4);
+		CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+		CGContextRef ctx = CGBitmapContextCreate(pixels, w, h, 8, w * 4, space, kCGImageAlphaPremultipliedLast);
+		CGContextSetBlendMode(ctx, kCGBlendModeCopy);
+		CGContextDrawImage(ctx, CGRectMake(0, 0, w, h), image);
+		CGContextRelease(ctx);
+		CGColorSpaceRelease(space);
+		CGImageRelease(image);
+		CHECK(w >= 200 && h >= 250);
+
+		// the title area (x 10 to 70) of the two controls is the same; the box (x 70 to 200) differs by the item
+		int titleInk = 0, titleDiff = 0, boxDiff = 0;
+		for (int y = 0; y < 20; y++) {
+			for (int x = 12; x < 68; x++) {
+				const unsigned char *a = pixels + ((size_t) (130 + y) * w + (size_t) x) * 4, *b = pixels + ((size_t) (160 + y) * w + (size_t) x) * 4;
+				titleInk += a[0] < 160;
+				titleDiff += memcmp(a, b, 4) != 0;
+			}
+			for (int x = 76; x < 170; x++) {
+				const unsigned char *a = pixels + ((size_t) (130 + y) * w + (size_t) x) * 4, *b = pixels + ((size_t) (160 + y) * w + (size_t) x) * 4;
+				boxDiff += memcmp(a, b, 4) != 0;
+			}
+		}
+		CHECK(titleInk > 10);       // the title "Format:" is drawn at the left
+		CHECK(titleDiff == 0);      // the same title on both controls
+		CHECK(boxDiff > 20);        // the box shows the item, which differs
+
+		// the untitled pop-up controls: the box shows the item, and it differs with the value
+		int untitledInk = 0, untitledDiff = 0;
+		for (int y = 0; y < 20; y++) {
+			for (int x = 14; x < 170; x++) {
+				const unsigned char *a = pixels + ((size_t) (200 + y) * w + (size_t) x) * 4, *b = pixels + ((size_t) (230 + y) * w + (size_t) x) * 4;
+				untitledInk += a[0] < 100;
+				untitledDiff += memcmp(a, b, 4) != 0;
+			}
+		}
+		CHECK(untitledInk > 15);     // the item "Three" is drawn in the box
+		CHECK(untitledDiff > 20);    // and the control with item 1 shows another one
+		free(pixels);
+	}
 
 	DisposeWindow(window);
 	CloseResFile(rf);

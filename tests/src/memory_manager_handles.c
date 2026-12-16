@@ -71,6 +71,8 @@ int main(void)
 	CHECK(FreeMem() == 20971520 && MaxBlock() == 20971520 && TempFreeMem() == 20971520);   // memory_manager_quirk_fixed_free_memory
 	Size grow = -1;
 	CHECK(MaxMem(&grow) == 20971520 && grow == 0 && CompactMem(1000) == 1000);
+	grow = -1;
+	CHECK(MaxMemSys(&grow) == 20971520 && grow == 0 && CompactMemSys(1000) == 1000 && MemError() == noErr);
 	OSErr err = 99;
 	Handle th = TempNewHandle(1000, &err);
 	CHECK(th && err == noErr);

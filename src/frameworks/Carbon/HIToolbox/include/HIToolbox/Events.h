@@ -285,6 +285,7 @@ Boolean WaitMouseUp(void);
 void GetMouse(Point* mouseLoc);
 void GetGlobalMouse(Point* globalMouse);
 UInt32 GetDblTime(void);
+UInt32 LMGetDoubleTime(void);
 UInt32 GetCaretTime(void);
 
 // The osEvt message: the high byte tells suspend or resume, mouse moved

@@ -133,11 +133,14 @@ static int mappable(const struct classic_trap *t)
 
 /* A trap that the classic layer serves with its own functions (the glue's own flag: they work on the state of a 68K launch, its Memory Manager, its
    shadow ports and its Event Manager) is exported only where that state is the process's own: the File Manager's parameter block calls (the
-   classic layer's working directories are the process's), the Printing Manager, the Apple Desktop Bus Manager and the scrap. A trap of Darling's
+   classic layer's working directories are the process's), the Printing Manager, the Apple Desktop Bus Manager, the scrap, and the
+   QuickDraw port records (OpenPort and OpenCPort make the port in the program's own storage and ClosePort and CloseCPort take it down, as the
+   Printing Manager's own use of them does in a PowerPC process). A trap of Darling's
    own Carbon functions is exported whatever it is. */
 static int own_is_process_wide(const char *name)
 {
-	static const char *const prefixes[] = { "PB", "ADB", "GetADB", "SetADB", "CountADBs", "GetIndADB", "InfoScrap", "UnloadScrap", "LoadScrap" };
+	static const char *const prefixes[] = { "PB", "ADB", "GetADB", "SetADB", "CountADBs", "GetIndADB", "InfoScrap", "UnloadScrap", "LoadScrap",
+		"OpenPort", "OpenCPort", "InitPort", "InitCPort", "ClosePort", "CloseCPort" };
 	unsigned i;
 
 	if ((name[0] == 'P' && name[1] == 'r' && name[2] >= 'A' && name[2] <= 'Z') || strcmp(name, "PrintDefault") == 0)

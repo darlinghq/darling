@@ -22,9 +22,13 @@
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreMedia/CoreMedia.h>
 #include <VideoToolbox/VideoToolbox.h>
+#include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/avutil.h>
 #include <libavutil/mathematics.h>
+#include <libavutil/opt.h>
+#include <libavutil/spherical.h>
+#include <libavutil/stereo3d.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -39,6 +43,10 @@
 extern int darling_avformat_available(void);
 extern int darling_avcodec_available(void);
 extern int darling_avutil_available(void);
+
+extern int darling_avformat_available_for(const char* const*, size_t) __attribute__((weak_import));
+extern int darling_avcodec_available_for(const char* const*, size_t) __attribute__((weak_import));
+extern int darling_avutil_available_for(const char* const*, size_t) __attribute__((weak_import));
 
 #define IO_BUFFER_SIZE 65536
 #define US_PER_SEC 1000000LL
@@ -199,10 +207,8 @@ static void quiet_ffmpeg_log(void)
 	av_log_set_level(AV_LOG_QUIET);
 }
 
-AVPEMedia *AVPEMediaOpen(const char *path)
+static AVPEMedia *media_open(const char *path)
 {
-	if (!path || !darling_avformat_available() || !darling_avcodec_available() || !darling_avutil_available())
-		return NULL;
 	pthread_once(&logOnce, quiet_ffmpeg_log);
 
 	AVPEMedia *media = calloc(1, sizeof(*media));
@@ -327,8 +333,123 @@ AVPEMedia *AVPEMediaOpen(const char *path)
 	return media;
 }
 
+static bool ffmpeg_available(void)
+{
+	return darling_avformat_available() && darling_avcodec_available() && darling_avutil_available();
+}
+
+AVPEMedia *AVPEMediaOpen(const char *path)
+{
+	return path && ffmpeg_available() ? media_open(path) : NULL;
+}
+
+AVPEMedia *AVPEMediaOpenForInspection(const char *path)
+{
+	if (!path)
+		return NULL;
+	if (ffmpeg_available())
+		return media_open(path);
+#if LIBAVUTIL_VERSION_INT >= AV_VERSION_INT(59, 39, 100)
+	// All of these calls are used by media_open, metadata inspection, or their cleanup.
+	static const char *const format[] = {
+		"avio_alloc_context", "avio_context_free", "avformat_alloc_context",
+		"avformat_open_input", "avformat_find_stream_info", "avformat_close_input",
+	};
+	static const char *const codec[] = {
+		"av_packet_side_data_get", "avcodec_find_decoder", "avcodec_alloc_context3",
+		"avcodec_parameters_to_context", "avcodec_open2", "avcodec_free_context",
+	};
+	static const char *const util[] = {
+		"av_log_set_level", "av_malloc", "av_free", "av_freep", "av_rescale_q",
+		"av_opt_get_array_size", "av_opt_get_array",
+	};
+	if (darling_avformat_available_for && darling_avcodec_available_for && darling_avutil_available_for &&
+		darling_avformat_available_for(format, sizeof(format) / sizeof(*format)) &&
+		darling_avcodec_available_for(codec, sizeof(codec) / sizeof(*codec)) &&
+		darling_avutil_available_for(util, sizeof(util) / sizeof(*util)))
+		return media_open(path);
+#endif
+	return NULL;
+}
+
 int64_t AVPEMediaDurationUs(const AVPEMedia *media) { return media->durationUs; }
 int AVPEMediaTrackCount(const AVPEMedia *media) { return media->trackCount; }
+#if LIBAVUTIL_VERSION_INT >= AV_VERSION_INT(59, 39, 100)
+static bool hevc_has_stereo_views(const AVCodecParameters *par)
+{
+    if (par->codec_id != AV_CODEC_ID_HEVC)
+        return false;
+
+    const AVCodec *decoder = avcodec_find_decoder(par->codec_id);
+    if (!decoder)
+        return false;
+    AVCodecContext *context = avcodec_alloc_context3(decoder);
+    if (!context)
+        return false;
+
+    unsigned count = 0;
+    bool left = false, right = false;
+    if (avcodec_parameters_to_context(context, par) >= 0 &&
+        avcodec_open2(context, decoder, NULL) >= 0 &&
+        av_opt_get_array_size(context, "view_pos_available", AV_OPT_SEARCH_CHILDREN, &count) >= 0) {
+        for (unsigned index = 0; index < count && !(left && right); index++) {
+            unsigned position;
+            if (av_opt_get_array(context, "view_pos_available", AV_OPT_SEARCH_CHILDREN,
+                                 index, 1, AV_OPT_TYPE_UINT, &position) < 0)
+                break;
+            left |= position == AV_STEREO3D_VIEW_LEFT;
+            right |= position == AV_STEREO3D_VIEW_RIGHT;
+        }
+    }
+    avcodec_free_context(&context);
+    return left && right;
+}
+
+static unsigned video_playback_configuration(const AVCodecParameters *par)
+{
+    const AVPacketSideData *side = av_packet_side_data_get(par->coded_side_data,
+            par->nb_coded_side_data, AV_PKT_DATA_STEREO3D);
+    const AVStereo3D *stereo = side && side->size >= sizeof(*stereo) ?
+            (const AVStereo3D *)side->data : NULL;
+    side = av_packet_side_data_get(par->coded_side_data, par->nb_coded_side_data,
+                                   AV_PKT_DATA_SPHERICAL);
+    const AVSphericalMapping *projection = side && side->size >= sizeof(*projection) ?
+            (const AVSphericalMapping *)side->data : NULL;
+
+    unsigned options = 0;
+    if (projection && projection->projection != AV_SPHERICAL_RECTILINEAR)
+        options |= AVPEPlaybackNonRectilinear;
+    if (stereo && stereo->view == AV_STEREO3D_VIEW_PACKED &&
+        stereo->type != AV_STEREO3D_2D && stereo->type != AV_STEREO3D_UNSPEC)
+        options |= AVPEPlaybackStereo;
+    if (hevc_has_stereo_views(par)) {
+        options |= AVPEPlaybackStereo | AVPEPlaybackStereoMultiview;
+        if (!(options & AVPEPlaybackNonRectilinear) && stereo && stereo->baseline > 0 &&
+            stereo->horizontal_disparity_adjustment.den > 0 &&
+            stereo->horizontal_field_of_view.num > 0 && stereo->horizontal_field_of_view.den > 0)
+            options |= AVPEPlaybackSpatial;
+    }
+    return options;
+}
+#endif
+
+unsigned AVPEMediaPlaybackConfiguration(const AVPEMedia *media)
+{
+    unsigned options = 0;
+#if LIBAVUTIL_VERSION_INT >= AV_VERSION_INT(59, 39, 100)
+    for (int index = 0; index < media->trackCount; index++) {
+        const AVPETrackInfo *track = &media->tracks[index];
+        if (track->type == AVPETrackVideo) {
+            const AVStream *stream = media->format->streams[track->streamIndex];
+            options |= video_playback_configuration(stream->codecpar);
+        }
+    }
+#else
+    (void)media;
+#endif
+    return options;
+}
+
 const AVPETrackInfo *AVPEMediaTrack(const AVPEMedia *media, int index)
 {
 	return (index >= 0 && index < media->trackCount) ? &media->tracks[index] : NULL;

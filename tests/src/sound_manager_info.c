@@ -36,6 +36,23 @@ int main(void)
 	SndGetSysBeepState(&state);
 	CHECK(state == 1);
 	long volume = -1;
+	{
+		short level = -1;
+
+		GetSoundVol(&level);
+		CHECK(level == 7);  /* the loudest until a program sets it */
+		SetSoundVol(3);
+		GetSoundVol(&level);
+		CHECK(level == 3);
+		SetSoundVol(12);
+		GetSoundVol(&level);
+		CHECK(level == 7);  /* clamped to 0..7 */
+		SetSoundVol(-4);
+		GetSoundVol(&level);
+		CHECK(level == 0);
+		GetSoundVol(NULL);  /* no result pointer: nothing to do */
+		SetSoundVol(7);
+	}
 	CHECK(GetSysBeepVolume(&volume) == noErr && volume == 0x01000100);
 	CHECK(SetSysBeepVolume(0x00800080) == noErr && GetSysBeepVolume(&volume) == noErr && volume == 0x00800080);
 	CHECK(SetSysBeepVolume(0x01000100) == noErr);

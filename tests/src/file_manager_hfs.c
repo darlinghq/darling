@@ -314,7 +314,7 @@ int main(void)
 	xvp.ioVRefNum = vRef;
 	CHECK(PBXGetVolInfoSync(&xvp) == noErr && xvp.ioVTotalBytes > 0 && xvp.ioVFreeBytes <= xvp.ioVTotalBytes);
 	// GUESS: a partial pathname (no colon) that is not a volume name, with a valid volume reference number, gives that volume's information;
-	// without a volume reference number it is an unknown volume
+	// without a volume reference number it is the default volume
 	Str255 folderName;   // the call writes the volume name into the name it is given
 	memset(&hpb, 0, sizeof(hpb));
 	memcpy(folderName, "\pNoSuchFolder", 14);
@@ -326,7 +326,8 @@ int main(void)
 	memcpy(folderName, "\pNoSuchFolder", 14);
 	hpb.volumeParam.ioNamePtr = folderName;
 	hpb.volumeParam.ioVolIndex = -1;
-	CHECK(PBHGetVInfoSync(&hpb) == nsvErr);
+	// (observed on macOS 10.14.4: a name that is not a volume's, with no volume number, answers the default volume)
+	CHECK(PBHGetVInfoSync(&hpb) == noErr && hpb.volumeParam.ioVRefNum == -100);
 	memset(&hpb, 0, sizeof(hpb));
 	hpb.volumeParam.ioVolIndex = 50;
 	CHECK(PBHGetVInfoSync(&hpb) == nsvErr);
@@ -347,6 +348,7 @@ int main(void)
 	DTPBRec dtp;
 	memset(&dtp, 0, sizeof(dtp));
 	CHECK(PBDTGetPath(&dtp) == extFSErr && PBDTOpenInform(&dtp) == extFSErr && PBDTGetAPPLSync(&dtp) == rfNumErr && PBDTGetIconSync(&dtp) == rfNumErr);
+	CHECK(PBDTGetIconInfoSync(&dtp) == rfNumErr && dtp.ioResult == rfNumErr && PBDTGetIconInfoSync(NULL) == paramErr);
 
 	// File ID references; a volume without them (APFS) gives paramErr for all three calls
 	HParamBlockRec fid;
@@ -385,6 +387,60 @@ int main(void)
 
 	// Notifications of a directory
 	CHECK(FNNotify(&dirRef, kFNDirectoryModifiedMessage, 0) == noErr);
+
+	// QUIRK file_manager_hfs_quirk_set_dir_access: PBHSetDirAccess applies ioACAccess & 0777 with chmod, keeps the
+	// owner's rwx bits, ignores the owner and group IDs and answers noErr when chmod fails
+	{
+		HParamBlockRec acc;
+		struct stat ast;
+		char accPath[400];
+		SInt32 accID = 0;
+		CHECK(DirCreate(vRef, dirID, "\paccsub", &accID) == noErr && accID != 0);
+		static const int modes[] = { 0755, 0700, 0750 };
+		for (int i = 0; i < 3; i++)
+		{
+			memset(&acc, 0, sizeof(acc));
+			acc.accessParam.ioVRefNum = vRef;
+			acc.accessParam.ioDirID = accID;
+			acc.accessParam.ioACOwnerID = 0x7fff;   // ignored
+			acc.accessParam.ioACGroupID = 0x7fff;
+			acc.accessParam.ioACAccess = modes[i];
+			CHECK(PBHSetDirAccessSync(&acc) == noErr && acc.accessParam.ioResult == noErr);
+			snprintf(accPath, sizeof(accPath), "%s/accsub", dir);
+			CHECK(stat(accPath, &ast) == 0 && (ast.st_mode & 0777) == (mode_t) modes[i] && ast.st_uid == getuid());
+			memset(&acc, 0, sizeof(acc));
+			acc.accessParam.ioVRefNum = vRef;
+			acc.accessParam.ioDirID = accID;
+			CHECK(PBHGetDirAccessSync(&acc) == noErr && acc.accessParam.ioACAccess == modes[i] && acc.accessParam.ioACOwnerID == (SInt32) getuid());
+		}
+		memset(&acc, 0, sizeof(acc));
+		acc.accessParam.ioVRefNum = vRef;
+		acc.accessParam.ioDirID = accID;
+		acc.accessParam.ioACAccess = 0;
+		CHECK(PBHSetDirAccessSync(&acc) == noErr);
+		CHECK(stat(accPath, &ast) == 0 && (ast.st_mode & 0777) == 0700);
+		memset(&acc, 0, sizeof(acc));
+		acc.accessParam.ioVRefNum = vRef;
+		acc.accessParam.ioDirID = dirID;
+		acc.accessParam.ioNamePtr = (StringPtr) "\pno-such-dir";
+		acc.accessParam.ioACAccess = 0700;
+		CHECK(PBHSetDirAccessSync(&acc) == fnfErr);
+		// a directory of another user, whose mode cannot be changed, still answers noErr
+		struct stat rst;
+		FSRef procRef;
+		FSCatalogInfo procCat;
+		if (getuid() != 0 && stat("/proc", &rst) == 0 && rst.st_uid != getuid()
+			&& FSPathMakeRef((const UInt8*) "/proc", &procRef, NULL) == noErr
+			&& FSGetCatalogInfo(&procRef, kFSCatInfoNodeID | kFSCatInfoVolume, &procCat, NULL, NULL, NULL) == noErr)
+		{
+			memset(&acc, 0, sizeof(acc));
+			acc.accessParam.ioVRefNum = procCat.volume;
+			acc.accessParam.ioDirID = procCat.nodeID;
+			acc.accessParam.ioACAccess = 0;
+			CHECK(chmod("/proc", 0) != 0);
+			CHECK(PBHSetDirAccessSync(&acc) == noErr);
+		}
+	}
 
 	// clean up
 	char cmd[300];

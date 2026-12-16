@@ -166,3 +166,26 @@ void classic_SetFontLock(uint8_t lock)
 {
 	(void)lock;
 }
+
+/* CouldAlert, FreeAlert, CouldDialog and FreeDialog (Inside Macintosh: Toolbox Essentials, Dialog Manager) only read an alert's or a
+   dialog's resources into memory ahead of time, or let them go again. Darling's Dialog Manager reads them when the alert or dialog is
+   used, so there is nothing to do. */
+void classic_CouldAlert(int16_t id)
+{
+	(void)id;
+}
+
+void classic_FreeAlert(int16_t id)
+{
+	(void)id;
+}
+
+void classic_CouldDialog(int16_t id)
+{
+	(void)id;
+}
+
+void classic_FreeDialog(int16_t id)
+{
+	(void)id;
+}

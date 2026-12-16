@@ -22,6 +22,7 @@
 #import <VideoToolbox/VideoToolbox.h>
 #import <CoreVideo/CoreVideo.h>
 #include <Block.h>
+#include <math.h>
 #include <pthread.h>
 
 // The encoder holds frames back (look-ahead, frame threads) until it is flushed, so an input cannot wait for its
@@ -332,8 +333,12 @@ static void setNumber(VTCompressionSessionRef session, CFStringRef key, int64_t 
 	if (props[AVVideoAllowFrameReorderingKey] != nil)
 		VTSessionSetProperty(session, kVTCompressionPropertyKey_AllowFrameReordering,
 			[props[AVVideoAllowFrameReorderingKey] boolValue] ? kCFBooleanTrue : kCFBooleanFalse);
-	if (STATE(self)->_frameRate > 0) {
-		CFNumberRef rate = CFNumberCreate(NULL, kCFNumberDoubleType, &STATE(self)->_frameRate);
+	id rateSetting = props[AVVideoExpectedSourceFrameRateKey];
+	double expectedRate = [rateSetting isKindOfClass:[NSNumber class]] ? [rateSetting doubleValue] : 0;
+	if (!isfinite(expectedRate) || expectedRate <= 0)
+		expectedRate = STATE(self)->_frameRate;
+	if (expectedRate > 0) {
+		CFNumberRef rate = CFNumberCreate(NULL, kCFNumberDoubleType, &expectedRate);
 		VTSessionSetProperty(session, kVTCompressionPropertyKey_ExpectedFrameRate, rate);
 		CFRelease(rate);
 	}

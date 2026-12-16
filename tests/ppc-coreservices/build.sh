@@ -10,6 +10,7 @@
 #   numerics of fp.h;
 # - ppc_carboncore_string_compare (../src/carboncore_string_compare.c) and ppc_carbon_string_link (../src/carbon_string_link.c, linked with Carbon alone):
 #   numtostring, relstring, RelString and lowMem;
+# - ppc_time_manager (time_manager.c), linked with CarbonCore and CoreFoundation: the Time Manager at 60 Hz with negative counts;
 # - ppc_ae (ae.c), linked with AE, and its x86_64 peer ae_peer (ae_peer.c, built with the host's clang);
 # - x86_64_ae, ae.c built for x86_64: the same checks between two x86_64 processes (both over XPC);
 # - ppc_code_fragments (code_fragments.c), linked with CarbonCore: GetSharedLibrary and FindSymbol through the loader hook,
@@ -147,3 +148,8 @@ clang -target x86_64-apple-macos11 -isysroot "$SDK" -B "$W" -D__DARWIN_ONLY_UNIX
 clang -target x86_64-apple-macos11 -isysroot "$SDK" -B "$W" -D__DARWIN_ONLY_UNIX_CONFORMANCE=1 -w \
 	-o "$OUT/x86_64_ls" "$HERE/ls.c" "$CS/LaunchServices.framework/Versions/A/LaunchServices" \
 	"$ROOT/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation"
+ppc_cc "$HERE/time_manager.c" "$2" "$W/time_manager.o"
+"$LD" -arch ppc -macosx_version_min 10.5 -syslibroot "$ROOT" -o "$OUT/ppc_time_manager" \
+	"$B/src/external/csu/ppc/crt1.10.5.o" "$W/time_manager.o" $HELPERS "$CS/CarbonCore.framework/Versions/A/CarbonCore" \
+	"$ROOT/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation" \
+	-lSystem "$("$T-gcc" -print-libgcc-file-name)"

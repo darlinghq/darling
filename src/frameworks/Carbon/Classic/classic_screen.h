@@ -11,10 +11,22 @@
    screen with others (MultiFinder) and keeps the windows of the window system; one that does not, or has no SIZE resource,
    was written for a Mac that it had to itself and gets the classic screen.
 
-   ClassicScreenSize (a string: WIDTHxHEIGHT, 512x342 by default, the screen of the Macs those applications were written for, or
-   "display" for the main display's size) is the size of the screen that the application sees (screenBits, the main device,
-   the low-memory globals). ClassicScreenScale (1 to 4, 2 by default) is how many pixels of the host's window each of its pixels
-   takes, in either direction; a scale at which the screen does not fit the display is stepped down. */
+   The size of the main screen that the application sees (screenBits, the main device and its pixel map, the low-memory screen
+   globals, the global coordinate space) is a setting of its own, the same in both modes. ClassicScreenSize.<creator> (a string:
+   WIDTHxHEIGHT, at least 512x342) for the application whose creator code that is, then ClassicScreenSize for every application,
+   give it; "display" is the main display's size. A value that is not valid is ignored, and the next one down decides. Without a
+   setting, the classic screen is 512x342, the screen of the Macs those applications were written for, and the screen of an
+   application with windows of the window system is 640x480, the 13-inch colour Mac's. With windows of the window system the
+   windows stay windows of the host (each one a toplevel window): only the screen they are placed on is of that size, centred on
+   the host display, so that a window the application puts relative to the screen's bounds is on the host display; a size that
+   does not fit the host display, and "display", leave the screen the size of the host display.
+
+   ClassicScreenScale.<creator>, then ClassicScreenScale (1 to 4, 2 by default; a number, or a string of one digit) is how many
+   pixels of the host's window each pixel of a classic screen takes, in either direction; a scale at which the screen does not fit
+   the display is stepped down. It has no meaning with windows of the window system.
+
+   ClassicScreenDepth.<creator>, then ClassicScreenDepth (8, 16 or 32; a number or a string) sets the main screen to that depth
+   (SetDepth) when the application starts, in both modes. Without it the screen keeps the depth of the display (32). */
 #ifndef CLASSIC_SCREEN_H
 #define CLASSIC_SCREEN_H
 
@@ -30,8 +42,11 @@
 #define CLASSIC_SCREEN_KEY "ClassicScreen"
 #define CLASSIC_SCREEN_SIZE_KEY "ClassicScreenSize"
 #define CLASSIC_SCREEN_SCALE_KEY "ClassicScreenScale"
+#define CLASSIC_SCREEN_DEPTH_KEY "ClassicScreenDepth"
 #define CLASSIC_SCREEN_WIDTH 512
 #define CLASSIC_SCREEN_HEIGHT 342
+#define CLASSIC_WINDOWED_WIDTH 640   /* the screen of an application with windows of the window system: the 13-inch colour Mac's */
+#define CLASSIC_WINDOWED_HEIGHT 480
 #define CLASSIC_SCREEN_SCALE 2
 #define CLASSIC_SCREEN_MAX_SCALE 4
 
@@ -46,13 +61,23 @@ int classic_screen_wanted(enum classic_setting app, enum classic_setting global,
    refused. */
 int classic_screen_parse_size(const char *spec, int *width, int *height);
 
+/* The size of the main screen from the application's ClassicScreenSize.<creator> (app) and the global ClassicScreenSize (global), each
+   a string or NULL: the first that classic_screen_parse_size accepts, else the default of the mode (512x342 for the classic screen,
+   640x480 otherwise). 1 when a setting gave it. *width and *height are 0 and 0 for "display". */
+int classic_screen_pick_size(const char *app, const char *global, int classic_screen, int *width, int *height);
+
+/* The scale from the application's setting (app) and the global one (global), each 1 to 4, or 0 for none or an invalid one: the
+   first valid one, else CLASSIC_SCREEN_SCALE. */
+int classic_screen_pick_scale(int app, int global);
+
 /* The creator code of the application in path (file is what LaunchCFMApp read of it, or NULL): the MacBinary header's, else the
    Finder information of the file, else the owner of the application's BNDL resource; 0 when none is known. */
 uint32_t classic_screen_creator(const char *path, const struct cfm_file *file, const struct cfm_host *host);
 
 /* Decides for the application whose resource file is the current one, and starts the classic screen (titled name) when it is
-   wanted. Before the application runs and before anything asks the display for its size. lowmem (the host address of the
-   application's low memory, or NULL) gets MBarHeight and DeskPattern of the classic screen. Nonzero when the screen was started.
+   wanted; otherwise gives the main screen its size (above) when that is not the host display's. Before the application runs and
+   before anything asks the display for its size. lowmem (the host address of the application's low memory, or NULL) gets
+   MBarHeight and DeskPattern of the classic screen. Nonzero when the classic screen was started.
    Nothing happens in a host without the routines (the host tests). */
 int classic_screen_choose(const char *path, const struct cfm_file *file, const struct cfm_host *host, const char *name,
 	uint8_t *lowmem);

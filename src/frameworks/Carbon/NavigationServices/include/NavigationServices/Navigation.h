@@ -175,6 +175,45 @@ void NavDialogDispose(NavDialogRef inDialog);
 NavUserAction NavDialogGetUserAction(NavDialogRef inDialog);
 OSStatus NavDialogGetReply(NavDialogRef inDialog, NavReplyRecord* outReply);
 OSErr NavDisposeReply(NavReplyRecord* reply);
+
+/* The messages of NavCustomControl: what a program asks of the dialog from its event procedure */
+typedef SInt32 NavCustomControlMessage;
+enum {
+	kNavCtlShowDesktop = 0,
+	kNavCtlSortBy = 1,
+	kNavCtlSortOrder = 2,
+	kNavCtlScrollHome = 3,
+	kNavCtlScrollEnd = 4,
+	kNavCtlPageUp = 5,
+	kNavCtlPageDown = 6,
+	kNavCtlGetLocation = 7,
+	kNavCtlSetLocation = 8,
+	kNavCtlGetSelection = 9,
+	kNavCtlSetSelection = 10,
+	kNavCtlShowSelection = 11,
+	kNavCtlOpenSelection = 12,
+	kNavCtlEjectVolume = 13,
+	kNavCtlNewFolder = 14,
+	kNavCtlCancel = 15,
+	kNavCtlAccept = 16,
+	kNavCtlIsPreviewShowing = 17,
+	kNavCtlAddControl = 18,
+	kNavCtlAddControlList = 19,
+	kNavCtlGetFirstControlID = 20,
+	kNavCtlSelectCustomControl = 21,
+	kNavCtlSelectAllOpenableItems = 22,
+	kNavCtlGetEditFileName = 23,
+	kNavCtlSetEditFileName = 24,
+	kNavCtlSelectEditFileName = 25,
+	kNavCtlBrowserSelectAll = 26,
+	kNavCtlGotoParent = 27,
+	kNavCtlSetActionState = 28,
+	kNavCtlBrowserRedraw = 29,
+	kNavCtlTerminate = 30
+};
+
+/* Controls a dialog from its event procedure (the context of the callback record is the dialog) */
+OSErr NavCustomControl(NavDialogRef dialog, NavCustomControlMessage selector, void* parms);
 OSStatus NavCompleteSave(const NavReplyRecord* reply, NavTranslationOptions howToTranslate);
 
 /* The dialogs of the first Navigation Services API: they run to the end and return the user's choice */
@@ -266,6 +305,8 @@ typedef NavObjectFilterProcPtr NavObjectFilterUPP;
 /* The defaults of the options of the dialogs below */
 OSErr NavGetDefaultDialogOptions(NavDialogOptions *dialogOptions);
 Boolean NavServicesAvailable(void);
+Boolean NavServicesCanRun(void);
+UInt32 NavLibraryVersion(void);
 OSErr NavLoad(void);
 OSErr NavUnload(void);
 

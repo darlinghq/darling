@@ -103,7 +103,7 @@ struct classic_region {
    for every OS and Toolbox trap slot that exists, in table order, and then CLASSIC_IMPORT_STUBS stubs of kind IMPORT (index n: the
    n-th of enum classic_mm_import), the routines that a CFM-68K program imports by name and the engine serves (classic_mm.h). */
 enum classic_stub_kind { CLASSIC_STUB_RETURN, CLASSIC_STUB_VECTOR, CLASSIC_STUB_OS, CLASSIC_STUB_TOOLBOX, CLASSIC_STUB_IMPORT };
-enum { CLASSIC_IMPORT_STUBS = 6 };
+enum { CLASSIC_IMPORT_STUBS = 45 };  /* the 4 of InterfaceLib, the 30 of AppearanceLib and the 11 of NavigationLib (classic_mm.h); classic_run.c asserts it */
 
 /* The status of a trap in trap-status.tsv (the generator's enum, which traps.c asserts equal). */
 enum classic_trap_status {

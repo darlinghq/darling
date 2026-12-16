@@ -31,6 +31,15 @@ const CFStringRef kAXUIElementCopyHierarchyResultValueKey = CFSTR("value");
 const CFStringRef kAXUIElementCopyHierarchyReturnAttributeErrorsKey = CFSTR("AXCHRE");
 const CFStringRef kAXUIElementCopyHierarchySkipInspectionForAttributesKey = CFSTR("AXCHSIA");
 const CFStringRef kAXUIElementCopyHierarchyTruncateStringsKey = CFSTR("AXTRUNC");
+
+// Values printed from the constants of macOS's own HIServices; names from the public SDK headers.
+CFStringRef kAXFontFamilyKey = CFSTR("AXFontFamily");
+CFStringRef kAXFontNameKey = CFSTR("AXFontName");
+CFStringRef kAXFontSizeKey = CFSTR("AXFontSize");
+CFStringRef kAXFontTextAttribute = CFSTR("AXFont");
+CFStringRef kAXForegroundColorTextAttribute = CFSTR("AXForegroundColor");
+CFStringRef kAXLinkTextAttribute = CFSTR("AXLink");
+CFStringRef kAXUnderlineTextAttribute = CFSTR("AXUnderline");
 /* Not const for some reason */
 CFStringRef kAXTrustedCheckOptionPrompt = CFSTR("AXTrustedCheckOptionPrompt");
 

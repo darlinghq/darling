@@ -27,56 +27,105 @@
 
 // Vectors may overlap when both strides match, so these run strictly front to back.
 
-void vDSP_vadd(const float* __A, vDSP_Stride __IA, const float* __B, vDSP_Stride __IB, float* __C, vDSP_Stride __IC, vDSP_Length __N)
-{
-	for (vDSP_Length n = 0; n < __N; n++)
-		__C[(long) n * __IC] = __A[(long) n * __IA] + __B[(long) n * __IB];
+#define VDSP_VADD(NAME, T) \
+void NAME(const T* __A, vDSP_Stride __IA, const T* __B, vDSP_Stride __IB, T* __C, vDSP_Stride __IC, vDSP_Length __N) \
+{ \
+	for (vDSP_Length n = 0; n < __N; n++) \
+		__C[(long) n * __IC] = __A[(long) n * __IA] + __B[(long) n * __IB]; \
 }
+
+VDSP_VADD(vDSP_vadd, float)
+VDSP_VADD(vDSP_vaddD, double)
 
 // The arguments are in the documented order: the result is A - B, with B first.
-void vDSP_vsub(const float* __B, vDSP_Stride __IB, const float* __A, vDSP_Stride __IA, float* __C, vDSP_Stride __IC, vDSP_Length __N)
-{
-	for (vDSP_Length n = 0; n < __N; n++)
-		__C[(long) n * __IC] = __A[(long) n * __IA] - __B[(long) n * __IB];
+#define VDSP_VSUB(NAME, T) \
+void NAME(const T* __B, vDSP_Stride __IB, const T* __A, vDSP_Stride __IA, T* __C, vDSP_Stride __IC, vDSP_Length __N) \
+{ \
+	for (vDSP_Length n = 0; n < __N; n++) \
+		__C[(long) n * __IC] = __A[(long) n * __IA] - __B[(long) n * __IB]; \
 }
 
-void vDSP_vmul(const float* __A, vDSP_Stride __IA, const float* __B, vDSP_Stride __IB, float* __C, vDSP_Stride __IC, vDSP_Length __N)
-{
-	for (vDSP_Length n = 0; n < __N; n++)
-		__C[(long) n * __IC] = __A[(long) n * __IA] * __B[(long) n * __IB];
+VDSP_VSUB(vDSP_vsub, float)
+VDSP_VSUB(vDSP_vsubD, double)
+
+#define VDSP_VMUL(NAME, T) \
+void NAME(const T* __A, vDSP_Stride __IA, const T* __B, vDSP_Stride __IB, T* __C, vDSP_Stride __IC, vDSP_Length __N) \
+{ \
+	for (vDSP_Length n = 0; n < __N; n++) \
+		__C[(long) n * __IC] = __A[(long) n * __IA] * __B[(long) n * __IB]; \
 }
 
-void vDSP_vsmul(const float* __A, vDSP_Stride __IA, const float* __B, float* __C, vDSP_Stride __IC, vDSP_Length __N)
-{
-	const float scalar = *__B;
-	for (vDSP_Length n = 0; n < __N; n++)
-		__C[(long) n * __IC] = __A[(long) n * __IA] * scalar;
+VDSP_VMUL(vDSP_vmul, float)
+VDSP_VMUL(vDSP_vmulD, double)
+
+#define VDSP_VSMUL(NAME, T) \
+void NAME(const T* __A, vDSP_Stride __IA, const T* __B, T* __C, vDSP_Stride __IC, vDSP_Length __N) \
+{ \
+	if (__N == 0) \
+		return; \
+	const T scalar = *__B; \
+	for (vDSP_Length n = 0; n < __N; n++) \
+		__C[(long) n * __IC] = __A[(long) n * __IA] * scalar; \
 }
 
-void vDSP_vsadd(const float* __A, vDSP_Stride __IA, const float* __B, float* __C, vDSP_Stride __IC, vDSP_Length __N)
-{
-	const float scalar = *__B;
-	for (vDSP_Length n = 0; n < __N; n++)
-		__C[(long) n * __IC] = __A[(long) n * __IA] + scalar;
+VDSP_VSMUL(vDSP_vsmul, float)
+VDSP_VSMUL(vDSP_vsmulD, double)
+
+#define VDSP_VSADD(NAME, T) \
+void NAME(const T* __A, vDSP_Stride __IA, const T* __B, T* __C, vDSP_Stride __IC, vDSP_Length __N) \
+{ \
+	if (__N == 0) \
+		return; \
+	const T scalar = *__B; \
+	for (vDSP_Length n = 0; n < __N; n++) \
+		__C[(long) n * __IC] = __A[(long) n * __IA] + scalar; \
 }
 
-void vDSP_vsma(const float* __A, vDSP_Stride __IA, const float* __B, const float* __C, vDSP_Stride __IC, float* __D, vDSP_Stride __ID, vDSP_Length __N)
-{
-	const float scalar = *__B;
-	for (vDSP_Length n = 0; n < __N; n++)
-		__D[(long) n * __ID] = __A[(long) n * __IA] * scalar + __C[(long) n * __IC];
+VDSP_VSADD(vDSP_vsadd, float)
+VDSP_VSADD(vDSP_vsaddD, double)
+
+#define VDSP_VSMA(NAME, T) \
+void NAME(const T* __A, vDSP_Stride __IA, const T* __B, const T* __C, vDSP_Stride __IC, T* __D, vDSP_Stride __ID, vDSP_Length __N) \
+{ \
+	if (__N == 0) \
+		return; \
+	const T scalar = *__B; \
+	for (vDSP_Length n = 0; n < __N; n++) \
+		__D[(long) n * __ID] = __A[(long) n * __IA] * scalar + __C[(long) n * __IC]; \
 }
 
+VDSP_VSMA(vDSP_vsma, float)
+VDSP_VSMA(vDSP_vsmaD, double)
 
-void vDSP_vclip(const float* __A, vDSP_Stride __IA, const float* __B, const float* __C, float* __D, vDSP_Stride __ID, vDSP_Length __N)
-{
-	const float low = *__B, high = *__C;
-	for (vDSP_Length n = 0; n < __N; n++)
-	{
-		const float value = __A[(long) n * __IA];
-		__D[(long) n * __ID] = value < low ? low : (value > high ? high : value);
-	}
+// E[n] = (A[n] * (*B)) + (C[n] * (*D)).
+#define VDSP_VSMSMA(NAME, T) \
+void NAME(const T* __A, vDSP_Stride __IA, const T* __B, const T* __C, vDSP_Stride __IC, const T* __D, T* __E, vDSP_Stride __IE, vDSP_Length __N) \
+{ \
+	if (__N == 0) \
+		return; \
+	const T b = *__B, d = *__D; \
+	for (vDSP_Length n = 0; n < __N; n++) \
+		__E[(long) n * __IE] = __A[(long) n * __IA] * b + __C[(long) n * __IC] * d; \
 }
+
+VDSP_VSMSMA(vDSP_vsmsma, float)
+VDSP_VSMSMA(vDSP_vsmsmaD, double)
+
+#define VDSP_VCLIP(NAME, T) \
+void NAME(const T* __A, vDSP_Stride __IA, const T* __B, const T* __C, T* __D, vDSP_Stride __ID, vDSP_Length __N) \
+{ \
+	if (__N == 0) \
+		return; \
+	const T low = *__B, high = *__C; \
+	for (vDSP_Length n = 0; n < __N; n++) \
+	{ \
+		const T value = __A[(long) n * __IA]; \
+		__D[(long) n * __ID] = value < low ? low : (value > high ? high : value); \
+	} \
+}
+
+VDSP_VCLIP(vDSP_vclip, float)
+VDSP_VCLIP(vDSP_vclipD, double)
 
 
 // Two-pole two-zero filter. __A and __C hold __N + 2 elements, and the caller

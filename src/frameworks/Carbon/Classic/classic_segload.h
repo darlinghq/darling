@@ -41,8 +41,8 @@ struct classic_segloader {
 	struct classic_image *img;
 	struct classic_segio io;
 	const uint8_t *cur_jt_offset;  /* the low-memory global CurJTOffset (a big-endian word) */
-	struct classic_seg *segs;  /* one slot per jump-table entry: a segment owns at least one */
-	uint32_t nsegs;
+	struct classic_seg *segs;  /* the segments that were loaded; grows, as segments need not own entries of their own */
+	uint32_t nsegs, capacity;
 };
 
 /* What a native routine did; the run loop acts on it. */
