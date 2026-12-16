@@ -19,6 +19,18 @@ CF_EXPORT CFStringRef ASI_CopyCPUKind(void);
 CF_EXPORT CFStringRef ASI_CopyCurrentCPUDescription(void);
 CF_EXPORT CFStringRef ASI_GetCurrentCPUDescriptionWithFormat(int includeSpeed);
 
+CF_EXPORT
+Boolean ASI_PhysicalMemoryIsUpgradable(void);
+
+CF_EXPORT
+CFStringRef ASI_GetLocalizedCPUDescriptionForCPUDescription(CFStringRef cpuDescription);
+
+CF_EXPORT
+CFStringRef ASI_GetComputerUniqueIdentfier(void);
+
+CF_EXPORT
+CFStringRef ASI_GetLocalizedMarketingName(void);
+
 CF_EXTERN_C_END
 CF_IMPLICIT_BRIDGING_DISABLED
 
