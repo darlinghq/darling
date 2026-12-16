@@ -91,6 +91,8 @@ extern const CFStringRef _kLSExecutableFormatCFMKey;
 // Normally to be called from -[NSApplication init]
 CFDictionaryRef _LSApplicationCheckIn(LSSessionID sessionID, CFDictionaryRef applicationInfo);
 
+OSStatus _LSRegisterURLWithOptions(CFURLRef url, CFOptionFlags options);
+
 CFTypeRef _LSGetCurrentApplicationASN(void);
 // Only the application type (_kLSApplicationTypeKey) of the calling process
 // can be changed; other processes and keys return unimpErr. There is no
