@@ -23,6 +23,10 @@ extern const CFStringRef kCVPixelFormatHorizontalSubsampling;
 extern const CFStringRef kCVPixelFormatPlanes;
 extern const CFStringRef kCVPixelFormatVerticalSubsampling;
 
+CV_EXPORT CFDictionaryRef CF_RETURNS_RETAINED CVPixelFormatDescriptionCreateWithPixelFormatType(CFAllocatorRef allocator, OSType pixelFormat);
+CV_EXPORT CFArrayRef CF_RETURNS_RETAINED CVPixelFormatDescriptionArrayCreateWithAllPixelFormatTypes(CFAllocatorRef allocator);
+CV_EXPORT void CVPixelFormatDescriptionRegisterDescriptionWithPixelFormatType(CFDictionaryRef description, OSType pixelFormat);
+
 __END_DECLS
 
 #endif
