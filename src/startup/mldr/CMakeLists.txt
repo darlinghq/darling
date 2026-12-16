@@ -39,7 +39,11 @@ if (NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
 	list(APPEND mldr_sources cpu_caps_x86.c)
 endif()
 
+add_subdirectory(host-heif)
+
 add_executable(mldr ${mldr_sources})
+
+add_subdirectory(host-svg)
 
 # the emulation layer, with the guest architectures src/startup/CMakeLists.txt chose for this host
 if (DARLING_EMU_GUESTS)
@@ -51,6 +55,7 @@ if (DARLING_EMU_GUESTS)
 		emu/hostlib/gen/fontconfig.c
 		emu/hostlib/gen/png.c
 		emu/hostlib/gen/jpeg.c
+		emu/hostlib/gen/jpeg62.c
 		emu/hostlib/gen/gif.c
 		emu/hostlib/gen/tiff.c
 		emu/hostlib/gen/X11.c
@@ -68,7 +73,12 @@ if (DARLING_EMU_GUESTS)
 		emu/hostlib/gen/pulse.c
 		emu/hostlib/gen/pipewire.c
 		emu/hostlib/gen/ffmpeg.c
+		emu/hostlib/gen/ffmpeg8.c
+		emu/hostlib/gen/ffmpeg7.c
+		emu/hostlib/gen/ffmpeg6.c
 		emu/hostlib/gen/m68k.c
+		emu/hostlib/gen/heif.c
+		emu/hostlib/gen/svg.c
 		emu/emu_hostlib_x11.c
 		emu/emu_hostlib32.c
 		emu/emu_hostlib32_thunks.c
@@ -127,7 +137,7 @@ if (DARLING_EMU_GUESTS)
 	endif()
 	if (DARLING_EMU_PPC)
 		# PowerPC guests: their i386 Linux syscalls translated, as on aarch64 hosts, and the PowerPC backend
-		target_sources(mldr PRIVATE emu/ppc/emu_ppc.c emu/ppc/emu_ppc_align.c emu/ppc/emu_ppc_lowmem.c emu/ppc/emu_ppc_commpage.c
+		target_sources(mldr PRIVATE emu/ppc/emu_ppc.c emu/ppc/emu_ppc_align.c emu/ppc/emu_ppc_power.c emu/ppc/emu_ppc_lowmem.c emu/ppc/emu_ppc_commpage.c
 			emu/ppc/emu_ppc_hostlib.c emu/ppc/emu_ppc_signals.c emu/ppc/emu_ppc_trace.c)
 		if (DARLING_EMU_COMPAT32)
 			target_sources(mldr PRIVATE
@@ -381,6 +391,22 @@ if (DARLING_EMU_GUESTS)
 	target_link_libraries(mldr_emu_hostlib32_indeterminate_ptr_test PRIVATE ${CMAKE_DL_LIBS} m)
 	add_test(NAME mldr_emu_hostlib32_indeterminate_ptr COMMAND mldr_emu_hostlib32_indeterminate_ptr_test)
 
+	# the host functions of the signature table a big-endian guest may call (string arguments) and may not (other pointers)
+	add_executable(mldr_emu_dlsym32_string_args_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_dlsym32_string_args.c
+		emu/emu_x11_thunks.c emu/emu_dlsym32.c emu/emu_dlsym32_sigs.c emu/emu_dlsym32_gl_sigs.c emu/emu_guest_alloc32.c
+		emu/emu_hostobj32.c emu/emu_x11_layout.c emu/emu_lowheap32.c ${MLDR_EMU_HOSTLIB_SOURCES})
+	if (CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
+		target_sources(mldr_emu_dlsym32_string_args_test PRIVATE emu/emu_aapcs64_invoke.S)
+	else()
+		target_sources(mldr_emu_dlsym32_string_args_test PRIVATE emu/emu_sysv64_invoke.S emu/emu_hostlib32_x86_64.S)
+	endif()
+	target_include_directories(mldr_emu_dlsym32_string_args_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(mldr_emu_dlsym32_string_args_test PRIVATE -pthread)
+	target_link_options(mldr_emu_dlsym32_string_args_test PRIVATE -pthread
+		-Wl,--dynamic-list=${CMAKE_CURRENT_SOURCE_DIR}/emu/lowheap.dynlist)
+	target_link_libraries(mldr_emu_dlsym32_string_args_test PRIVATE ${CMAKE_DL_LIBS} m)
+	add_test(NAME mldr_emu_dlsym32_string_args COMMAND mldr_emu_dlsym32_string_args_test)
+
 	# the generated host-library descriptions against the host's headers
 	find_package(Freetype)
 	find_package(PNG)
@@ -392,12 +418,12 @@ if (DARLING_EMU_GUESTS)
 	if (FREETYPE_FOUND AND PNG_FOUND AND JPEG_FOUND AND GIF_FOUND AND TIFF_FOUND AND MLDR_TEST_FONTCONFIG_FOUND)
 		add_executable(mldr_emu_hostlib_layout_test ${CMAKE_SOURCE_DIR}/tests/mldr/hostlib_layout.c emu/emu_hostlib.c
 			emu/emu_hostlib_x11.c emu/hostlib/gen/FreeType.c emu/hostlib/gen/fontconfig.c emu/hostlib/gen/png.c
-			emu/hostlib/gen/jpeg.c emu/hostlib/gen/gif.c emu/hostlib/gen/tiff.c emu/hostlib/gen/X11.c
+			emu/hostlib/gen/jpeg.c emu/hostlib/gen/jpeg62.c emu/hostlib/gen/gif.c emu/hostlib/gen/tiff.c emu/hostlib/gen/X11.c
 			emu/hostlib/gen/XRandR.c emu/hostlib/gen/Xi.c emu/hostlib/gen/Xcursor.c emu/hostlib/gen/Xext.c
 			emu/hostlib/gen/xkbfile.c emu/hostlib/gen/EGL.c emu/hostlib/gen/dbus.c
 			emu/hostlib/gen/wayland_client.c emu/hostlib/gen/wayland_cursor.c emu/hostlib/gen/wayland_egl.c
 			emu/hostlib/gen/xkbcommon.c emu/hostlib/gen/pulse.c emu/hostlib/gen/pipewire.c
-			emu/hostlib/gen/ffmpeg.c emu/hostlib/gen/m68k.c)
+			emu/hostlib/gen/ffmpeg.c emu/hostlib/gen/ffmpeg8.c emu/hostlib/gen/ffmpeg7.c emu/hostlib/gen/ffmpeg6.c emu/hostlib/gen/m68k.c emu/hostlib/gen/heif.c emu/hostlib/gen/svg.c)
 		target_include_directories(mldr_emu_hostlib_layout_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
 			${FREETYPE_INCLUDE_DIRS} ${PNG_INCLUDE_DIRS} ${JPEG_INCLUDE_DIRS} ${GIF_INCLUDE_DIRS} ${TIFF_INCLUDE_DIRS}
 			${MLDR_TEST_FONTCONFIG_INCLUDE_DIRS})
@@ -524,6 +550,14 @@ if (DARLING_EMU_PPC)
 	target_link_libraries(mldr_ppc_align_test PRIVATE darling-ppc)
 	add_test(NAME mldr_ppc_align COMMAND mldr_ppc_align_test)
 	set_tests_properties(mldr_ppc_align PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>")
+
+	# the POWER instructions of the PowerPC 601 (MQ, mul, div, divs, doz, abs, nabs): the backend raises the illegal-instruction
+	# exception, and mldr's emu_ppc_power.c carries the instruction out
+	add_executable(mldr_ppc_power_test ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_power.c emu/ppc/emu_ppc_power.c)
+	target_include_directories(mldr_ppc_power_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_link_libraries(mldr_ppc_power_test PRIVATE darling-ppc)
+	add_test(NAME mldr_ppc_power COMMAND mldr_ppc_power_test)
+	set_tests_properties(mldr_ppc_power PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>")
 
 	# the low-memory window of a classic process: the backend raises the data exception for an access below the first page,
 	# and mldr's emu_ppc_lowmem.c carries it out against the backing store the process registered; on each core

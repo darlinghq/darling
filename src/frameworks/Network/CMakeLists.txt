@@ -124,7 +124,14 @@ reexport(Network libnetwork ${CMAKE_BINARY_DIR}/src/external/libnetwork/libnetwo
 # Modern clients bind Swift Network symbols to the framework. The overlay
 # links Network itself, so the build uses a placeholder with its install name.
 # At runtime the re-export loads Darling's installed Swift overlay.
-if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
+#
+# Without a Swift toolchain this build installs no overlay, so Network is built without the re-export unless the overlay
+# is provided some other way (built from source in a separate build, as in a mixed slot): set
+# DARLING_REEXPORT_SWIFT_OVERLAYS=ON (declared in the root CMakeLists.txt) then. The re-export is a non-weak load
+# command, so only turn it on when the overlay is installed at its install name. Without it, Swift symbols that
+# applications bind to Network, such as $s7Network13NWPathMonitorCMa, are collected as missing and dyld aborts when they
+# are called.
+if ((SWIFT_TOOLCHAIN_FOUND OR DARLING_REEXPORT_SWIFT_OVERLAYS) AND BUILD_TARGET_64BIT)
     set(DYLIB_INSTALL_NAME "/usr/lib/swift/libswiftNetwork.dylib")
     set(DARLING_LIB_64BIT_ONLY TRUE)
     add_darling_library(swiftNetwork_placeholder SHARED swift_overlay_placeholder.c)
@@ -136,4 +143,8 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
     darling_xarch_options(swift_reexport ARCHS ${DARLING_ARCHS_64BIT}
         OPTIONS "-Wl,-reexport_library,${CMAKE_CURRENT_BINARY_DIR}/libswiftNetwork_placeholder.dylib")
     target_link_options(Network PRIVATE ${swift_reexport})
+elseif (NOT SWIFT_TOOLCHAIN_FOUND AND NOT DARLING_REEXPORT_SWIFT_OVERLAYS)
+    message(STATUS "Network: no Swift toolchain and DARLING_REEXPORT_SWIFT_OVERLAYS is OFF, so no Swift overlay re-export")
+elseif (DARLING_REEXPORT_SWIFT_OVERLAYS)
+    message(WARNING "Network: DARLING_REEXPORT_SWIFT_OVERLAYS is ON but there is no 64-bit slice, so no Swift overlay re-export")
 endif()

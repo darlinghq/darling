@@ -288,7 +288,8 @@ void generate_wrapper(std::ofstream& output, const char* soname, const std::set<
 	if (!availabilitySymbol.empty())
 	{
 		// Initialize optional libraries once before clients can call from threads.
-		// Optional libraries use non-fatal dlopen and expose the result separately.
+		// A guest without a native loader hook cannot use an optional ELF library.
+		// Native callers use non-fatal dlopen and expose the result separately.
 		output << "__attribute__((constructor)) static void initializer() {\n"
 			"\tif (_elfcalls && _elfcalls->dlopen)\n"
 			"\t\tlib_handle = _elfcalls->dlopen(__elfname);\n"
@@ -505,7 +506,9 @@ void generate_wrapper(std::ofstream& output, const char* soname, const std::set<
 			"}\n"
 			"#endif\n\n";
 	}
-	output << "asm(\".section __TEXT,__elfname\\n"
+	// The run-time loader uses the private symbol; package tooling also
+	// uses the section to distinguish an optional dependency.
+	output << "asm(\".section __TEXT," << (availabilitySymbol.empty() ? "__elfname" : "__elfoptional") << "\\n"
 		".private_extern ___elfname\\n"
 		"___elfname: .asciz \\\"" << soname << "\\\"\");\n";
 }

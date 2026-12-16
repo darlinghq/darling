@@ -59,6 +59,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #ifdef __APPLE__
 #include <CommonCrypto/CommonDigest.h>
+#include <copyfile.h>
 #else
 #include <openssl/evp.h>
 #endif
@@ -706,8 +707,8 @@ int adhoc_read_file(const char* path, struct adhoc_buffer* buffer, struct stat* 
 	return 0;
 }
 
-/* replaces @p path atomically, keeping its permissions */
-int adhoc_write_file(const char* path, const struct adhoc_buffer* buffer, const struct stat* st) {
+/* replaces @p path atomically, keeping its permissions and optionally its Darwin extended attributes */
+int adhoc_write_file(const char* path, const struct adhoc_buffer* buffer, const struct stat* st, bool preserve_xattrs) {
 	size_t path_length = strlen(path);
 	char* temp = malloc(path_length + sizeof(".adhoc-sign.XXXXXX"));
 	int fd;
@@ -738,6 +739,25 @@ int adhoc_write_file(const char* path, const struct adhoc_buffer* buffer, const 
 		}
 		done += (size_t)n;
 	}
+
+#ifdef __APPLE__
+	if (preserve_xattrs) {
+		int source = open(path, O_RDONLY | O_CLOEXEC);
+		if (source < 0) {
+			fprintf(stderr, "%s: cannot open %s: %s\n", adhoc_progname, path, strerror(errno));
+			goto fail;
+		}
+		int copied = fcopyfile(source, fd, NULL, COPYFILE_XATTR);
+		int error = errno;
+		close(source);
+		if (copied != 0 && error != ENOTSUP) {
+			fprintf(stderr, "%s: cannot preserve attributes of %s: %s\n", adhoc_progname, path, strerror(error));
+			goto fail;
+		}
+	}
+#else
+	(void)preserve_xattrs;
+#endif
 
 	if (fchmod(fd, st->st_mode & 07777) != 0 || close(fd) != 0) {
 		fd = -1;
@@ -800,7 +820,7 @@ static int sign_file(const char* path, const char* identifier) {
 
 	result = adhoc_sign_buffer(path, in.data, in.length, identifier, &command_line_slots, &out);
 	if (result == 0) {
-		result = adhoc_write_file(path, &out, &st);
+		result = adhoc_write_file(path, &out, &st, false);
 	} else if (result > 0) {
 		result = 0;
 	}

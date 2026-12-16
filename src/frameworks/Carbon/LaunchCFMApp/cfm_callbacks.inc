@@ -5,6 +5,9 @@
    headers (a PEF program imports none of them). Rows are
    the name and the bit set of those parameters (bit i is parameter i), sorted by name for cfm_adapt.c's search. Do not edit:
    the ctest cfm_callbacks_fresh regenerates it. */
+{ "AAArchiveStreamProcess", 0x8u },
+{ "AADecodeArchiveInputStreamOpen", 0x4u },
+{ "AAExtractArchiveOutputStreamOpen", 0x4u },
 { "ASN1_d2i_bio", 0x1u },
 { "ASN1_d2i_fp", 0x1u },
 { "AUEventListenerCreate", 0x1u },
@@ -422,6 +425,7 @@
 { "_CFStringCreateWithFormatAndArgumentsReturningMetadata", 0x6u },
 { "_CFURLSetPackageProvider", 0x1u },
 { "_CGSAddFrontProcessObserver", 0x1u },
+{ "_CGSDisplaySetFramebufferDamageHandler", 0x2u },
 { "_CGSSetWindowEventProc", 0x1u },
 { "_GCC_specific_handler", 0x10u },
 { "_HIAddEventPollProc", 0x1u },
@@ -430,6 +434,8 @@
 { "_HIReceiveNextEventMatching", 0x1u },
 { "_HIReceiveNextEventMatchingWithOptions", 0x1u },
 { "_HIRemoveEventPollProc", 0x1u },
+{ "_HISetClassicControlDefinitions", 0x1u },
+{ "_HISetClassicResourceLoader", 0x1u },
 { "_HISetClassicWindowDefinitions", 0x1u },
 { "_HISetEventStreamFilter", 0x1u },
 { "_HIWindowsForEachStrip", 0x1u },
@@ -583,6 +589,8 @@
 { "clSetMemObjectDestructorCallback", 0x2u },
 { "class_addMethod", 0x4u },
 { "class_replaceMethod", 0x4u },
+{ "classic_cfm68k_adapter_set_call", 0x2u },
+{ "classic_cfrg_walk", 0x2u },
 { "classic_tb_bind_lowmem", 0x4u },
 { "classic_tb_vbl_tick", 0x4u },
 { "classic_traps_visit", 0x1u },

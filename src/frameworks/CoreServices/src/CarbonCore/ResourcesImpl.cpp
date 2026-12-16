@@ -340,6 +340,26 @@ Resources::ResourceData* Resources::dataByHandle(Handle h)
 	return it->second;
 }
 
+// Both files are newly parsed and have no resource handles yet.
+void Resources::addMissingResourcesFrom(Resources& fallback)
+{
+	for (auto& [type, fallbackData] : fallback.m_resourceTypes)
+	{
+		auto& typeData = m_resourceTypes.try_emplace(type, ResourceTypeData{ type }).first->second;
+		for (auto& resource : fallbackData.resources)
+		{
+			if (typeData.idMap.count(resource->id))
+				continue;
+
+			ResourceData* entry = resource.get();
+			entry->parent = this;
+			typeData.resources.push_back(std::move(resource));
+			typeData.idMap.emplace(entry->id, entry);
+			typeData.nameMap.emplace(entry->name, entry);
+		}
+	}
+}
+
 void Resources::save()
 {
 	// TODO

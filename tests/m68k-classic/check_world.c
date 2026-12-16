@@ -25,9 +25,10 @@ int main(void)
 	CHECK("CurrentA5", classic_get32(classic_image_at(&img, 0x904, 4)) == img.a5);
 	CHECK("CurJTOffset", classic_get16(classic_image_at(&img, 0x934, 2)) == 32);
 	CHECK("a stack of 1 MiB", img.stack.length == 1024 * KB && img.a7 == img.stack.address + img.stack.length);
-	CHECK("CurStackBase is the top of the stack", classic_get32(classic_image_at(&img, 0x908, 4)) == img.a7);
 	CHECK("ApplLimit is the bottom of the stack", classic_get32(classic_image_at(&img, 0x130, 4)) == img.stack.address);
-	CHECK("the stack is mapped", classic_image_at(&img, img.a7 - 4, 4) != NULL && classic_image_at(&img, img.a7, 1) == NULL);
+	CHECK("the stack is mapped, and the A5 world follows it directly", classic_image_at(&img, img.a7 - 4, 4) != NULL
+		&& img.world.address == img.a7 && classic_image_at(&img, img.a7, 1) == img.world.host);
+	CHECK("CurStackBase is where the globals below A5 begin", classic_get32(classic_image_at(&img, 0x908, 4)) == img.a5 - FBELOW);
 	CHECK("SIZE gives the partition", img.partition_size == 384 * KB && img.partition_min == 256 * KB && img.size_flags == SIZE_32BIT);
 	CHECK("the supervisor starts with the mask clear", img.sr == 0x2000);
 	classic_image_free(&img);
@@ -70,6 +71,34 @@ int main(void)
 	res_set(&x.res, CLASSIC_RES_SIZE, -1, x.size, 6);
 	CHECK("a short SIZE is refused", build(&x, &img, &err) == CLASSIC_ERR_RESOURCE && strstr(err.message, "SIZE"));
 	classic_image_free(&img);
+
+	/* a CFM-68K application: CODE 0 has the A5 world sizes and a one-entry jump table (RT Figure 9-4) */
+	{
+		const char *m68k[] = { "m68k" };
+		uint32_t a5_at = (FBELOW + 3) & ~3u;
+
+		fx_init(&x);
+		classic_put32(x.code0 + 8, 8);
+		res_add(&x.res, CLASSIC_RES_CFRG, 0, x.cfrg, build_cfrg(x.cfrg, m68k, 1));
+		CHECK("a CFM-68K application builds from its CODE 0", build(&x, &img, &err) == CLASSIC_OK);
+		CHECK("its world is the below-A5 globals and the above-A5 bytes", img.world.length >= a5_at + 32 + FJT_LENGTH && img.a5 == img.world.address + a5_at);
+		CHECK("its jump table length reaches the end of the A5 world, not CODE 0's one entry", img.jt_offset == 32 && img.jt_length == FJT_LENGTH);
+		classic_image_free(&img);
+		res_remove(&x.res, CLASSIC_RES_CFRG, 0);
+		CHECK("a CODE application keeps CODE 0's own jump table length", build(&x, &img, &err) == CLASSIC_OK && img.jt_length == 8);
+		classic_image_free(&img);
+		fx_init(&x);
+		res_add(&x.res, CLASSIC_RES_CFRG, 0, x.cfrg, build_cfrg(x.cfrg, m68k, 1));
+		x.opt.model = CLASSIC_MODEL_68010;
+		CHECK("a CFM-68K application on a 68010 is refused, naming RT p. 3-10", build(&x, &img, &err) == CLASSIC_ERR_MODEL && strstr(err.message, "p. 3-10"));
+		CHECK("and nothing was mapped", x.host.maps == 0);
+		classic_image_free(&img);
+		fx_init(&x);
+		res_add(&x.res, CLASSIC_RES_CFRG, 0, x.cfrg, build_cfrg(x.cfrg, m68k, 1));
+		res_remove(&x.res, CLASSIC_RES_CODE, 0);
+		CHECK("a CFM-68K application without CODE 0 is refused, naming it", build(&x, &img, &err) == CLASSIC_ERR_NO_CODE && strstr(err.message, "CODE 0") && strstr(err.message, "CFM-68K"));
+		classic_image_free(&img);
+	}
 
 	fx_init(&x);
 	res_remove(&x.res, CLASSIC_RES_CODE, 0);
@@ -133,8 +162,8 @@ int main(void)
 	classic_image_free(&img);
 
 	fx_init(&x);
-	x.host.at_top = 4;  /* lowmem, stub page, A5 world, then the stack */
-	CHECK("a stack that ends at the top of the guest is refused", build(&x, &img, &err) == CLASSIC_ERR_HOST && strstr(err.message, "very top"));
+	x.host.at_top = 3;  /* lowmem, stub page, then the stack with the A5 world above it */
+	CHECK("a world that ends at the top of the guest is refused", build(&x, &img, &err) == CLASSIC_ERR_HOST && strstr(err.message, "very top"));
 	classic_image_free(&img);
 
 	fx_init(&x);

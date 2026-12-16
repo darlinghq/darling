@@ -24,6 +24,11 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+__BEGIN_DECLS
+extern const CFStringRef kIOSurfaceCreationProperties;
+extern const CFStringRef kIOSurfaceName;
+__END_DECLS
+
 // Private API definition between IOSurface.framework and iokitd
 
 // IOSurfaceID is passed in as "input" if it's the only argument

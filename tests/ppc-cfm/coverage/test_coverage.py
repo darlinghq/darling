@@ -426,10 +426,21 @@ class Join(unittest.TestCase):
         self.assertEqual(classify(c, "LibTB", "NewHandle").status, "NOT_DECLARED")
         self.assertEqual(classify(c, "LibTB", "qd", cls="1").status, "BRIDGE(E1)")
         self.assertEqual(classify(c, "LibTB", "qd", cls="2").status, "NOT_DECLARED")
-        for name in ("SetPort", "GetPort", "SetGWorld", "SetPortWindowPort", "QDSwapPort"):
+        for name in cov.PORT_WRAPPERS:
             r = c.classify(cov.Import(row("s", "LibTB", name)), uses_qd=True)
             self.assertEqual((r.status, r.needs), ("BRIDGE(E3)", {("bridge", "E3")}), name)
             self.assertEqual(c.classify(cov.Import(row("s", "LibTB", name))).status, "NOT_DECLARED", name)
+
+    def test_the_port_wrappers_are_those_of_the_bridge_table(self):
+        src = os.path.join(HERE, "..", "..", "..", "src", "frameworks", "Carbon", "LaunchCFMApp", "cfm_bridge.c")
+        with open(src) as f:
+            text = f.read()
+        bodies = re.findall(r"static const char \*(\w+)\([^)]*\)\s*\{(.*?)\n\}", text, re.S)
+        port_fns = {fn for fn, body in bodies if "change_port" in body}
+        rows = re.findall(r'\{\s*"(\w+)"\s*,\s*"(\w+)"\s*,\s*(\w+)\s*\}', text)
+        self.assertEqual(port_fns, {"set_port", "set_gworld", "set_port_window_port", "set_port_dialog_port"})
+        self.assertEqual(sorted({name for _, name, fn in rows if fn in port_fns}), sorted(cov.PORT_WRAPPERS))
+        self.assertNotIn("QDSwapPort", cov.PORT_WRAPPERS)  # Darling has none, so nothing is wrapped
 
     def test_the_port_wrappers_go_with_an_application_that_imports_qd(self):
         c = make_cov()

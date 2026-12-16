@@ -8,6 +8,7 @@
 #include <objc/message.h>
 #include <objc/runtime.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 static int failures;
 
@@ -81,12 +82,16 @@ int main(void)
 
 		// SoftLinking: _sl_dlopen is a dlopen that reports NULL for an absent library.
 		void *softLinking = load("SoftLinking");
-		void *(*slOpen)(const char *, int) = softLinking ? dlsym(softLinking, "_sl_dlopen") : NULL;
+		void *(*slOpen)(const char *const[], char **) = softLinking ? dlsym(softLinking, "_sl_dlopen") : NULL;
 		expect(slOpen != NULL, "_sl_dlopen is exported");
 		if (slOpen) {
-			void *libSystem = slOpen("/usr/lib/libSystem.B.dylib", RTLD_NOW);
+			const char *present[] = { "/usr/lib/libSystem.B.dylib", NULL };
+			const char *absent[] = { "/usr/lib/libdoesnotexist.dylib", NULL };
+			char *slError = NULL;
+			void *libSystem = slOpen(present, &slError);
 			expect(libSystem != NULL, "_sl_dlopen loads a library that is present");
-			expect(slOpen("/usr/lib/libdoesnotexist.dylib", RTLD_NOW) == NULL, "_sl_dlopen returns NULL for an absent library");
+			expect(slOpen(absent, &slError) == NULL && slError != NULL, "_sl_dlopen returns NULL and an error for an absent library");
+			free(slError);
 		}
 		void *(*getFunction)(const char *, const char *) = softLinking ? dlsym(softLinking, "TSUSoftLinkingGetFrameworkFunction") : NULL;
 		expect(getFunction != NULL && getFunction("Missing", "missing") == NULL, "TSUSoftLinkingGetFrameworkFunction returns NULL");

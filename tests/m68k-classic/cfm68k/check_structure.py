@@ -14,8 +14,8 @@ application transition vectors (Figure 9-3), CODE 0 (Figure 9-4) and the routine
 
 What it proves: the resources are exactly cfrg 0, rseg 0, rseg 1, CODE 0 to 2 and SIZE -1; cfrg 0 names an m68k
 application in resource rseg 0, whose secondary ID names the container; the container has a code section, a pattern
-data section and a loader section, one import by name from InterfaceLib, and relocations that reach exactly the
-vector words, the imported pointer and the descriptor; the jump table has its three leading entries and regular
+data section and a loader section, ten imports by name (two from InterfaceLib, five from AppearanceLib, three from NavigationLib), and relocations
+that reach exactly the vector words, the imported pointers and the descriptors; the jump table has its three leading entries and regular
 entries naming real routines of real segments; each segment's header counts and offsets match the table and the
 vectors; every vector holds the model %_segLoader's offset (or the init routine's), the A5 offset and the right
 segment and word offset; the descriptor starts with _MixedModeMagic and points at the callback's vector. The numbers
@@ -107,10 +107,13 @@ def parse_container(blob):
     (main_s, main_o, init_s, init_o, term_s, term_o, nlib, nsym, nrh, reloc_at, str_at, hash_at, hash_pow,
      nexp) = be("iIiIiIIIIIIIII", ld, 0)
     need(term_s == -1, "the loader has a term routine")
-    need((nlib, nsym, nrh, nexp) == (1, 2, 1, 0), "loader counts %r, expected 1 library, 2 symbols, 1 reloc header, 0 exports" % ((nlib, nsym, nrh, nexp),))
+    need((nlib, nsym, nrh, nexp) == (3, 10, 1, 0), "loader counts %r, expected 3 libraries, 10 symbols, 1 reloc header, 0 exports" % ((nlib, nsym, nrh, nexp),))
     lib_at = 56
-    l_name, l_old, l_cur, l_nsym, l_first, l_opt = be("IIIIIB", ld, lib_at)
-    sym_at = lib_at + 24
+    libs = []
+    for i in range(nlib):
+        l_name, l_old, l_cur, l_nsym, l_first, l_opt = be("IIIIIB", ld, lib_at + 24 * i)
+        libs.append((cstr(ld, str_at + l_name), l_nsym, l_first, l_opt))
+    sym_at = lib_at + 24 * nlib
     syms = [be("I", ld, sym_at + 4 * i)[0] for i in range(nsym)]
     rh_at = sym_at + 4 * nsym
     r_sec, r_resa, r_count, r_first = be("HHII", ld, rh_at)
@@ -119,8 +122,8 @@ def parse_container(blob):
     relocs = [be("H", ld, reloc_at + 2 * i)[0] for i in range(r_count)]
     return dict(secs=secs, image=image, code=secs[0]["data"], loader=ld,
                 main=(main_s, main_o), init=(init_s, init_o),
-                library=cstr(ld, str_at + l_name), symbols=[(cstr(ld, str_at + (x & 0xFFFFFF)), x >> 24) for x in syms],
-                lib_nsym=l_nsym, lib_first=l_first, lib_opt=l_opt, relocs=relocs, reloc_bytes_end=reloc_at + 2 * r_count,
+                libraries=libs, symbols=[(cstr(ld, str_at + (x & 0xFFFFFF)), x >> 24) for x in syms],
+                relocs=relocs, reloc_bytes_end=reloc_at + 2 * r_count,
                 str_at=str_at, hash_at=hash_at, hash_pow=hash_pow, header=blob[:0x24])
 
 
@@ -226,10 +229,13 @@ def check(res):
     main_vec = vectors[c["main"][1] - a5]
     need((main_vec[2] >> 21) & 0x3FF == 1, "main is not in segment 1")
 
-    # the imports: two by name from InterfaceLib, transition vector symbols; the pointers after the vectors
-    need(c["library"] == b"InterfaceLib", "imported library %r" % c["library"])
-    need(c["symbols"] == [(b"CallUniversalProc", 2), (b"NewGestalt", 2)], "imported symbols %r" % (c["symbols"],))
-    need((c["lib_nsym"], c["lib_first"], c["lib_opt"]) == (2, 0, 0), "import library entry is not 2 symbols from index 0 with options 0")
+    # the imports: two by name from InterfaceLib, then five from AppearanceLib, then three from NavigationLib, transition vector symbols; the pointers after the vectors
+    need(c["libraries"] == [(b"InterfaceLib", 2, 0, 0), (b"AppearanceLib", 5, 2, 0), (b"NavigationLib", 3, 7, 0)],
+         "imported libraries (name, symbols, first symbol, options) %r" % (c["libraries"],))
+    need(c["symbols"] == [(b"CallUniversalProc", 2), (b"NewGestalt", 2), (b"RegisterAppearanceClient", 2), (b"SetThemeWindowBackground", 2),
+                         (b"GetThemeMenuBarHeight", 2), (b"IsThemeInColor", 2), (b"DrawThemeFocusRect", 2),
+                         (b"NavLibraryVersion", 2), (b"NavGetDefaultDialogOptions", 2), (b"NavDisposeReply", 2)],
+         "imported symbols %r" % (c["symbols"],))
     cup = a5 + init_at + 12
     ng = cup + 4
     need(img[cup:cup + 8] == bytes(8), "an imported pointer does not start as 0 (RT 8-21)")
@@ -255,7 +261,17 @@ def check(res):
 
     rd = ng + 4
     rd2 = rd + 32
-    need(rd2 + 32 == len(img), "the routine descriptors are not the last 64 bytes of the A5 world")
+    reg = rd2 + 32
+    stwb = reg + 4
+    mbh = stwb + 4
+    itic = mbh + 4
+    frect = itic + 4
+    nver = frect + 4
+    nopt = nver + 4
+    ndisp = nopt + 4
+    qd = ndisp + 4
+    need(qd + inc["QD_SPAN"] == len(img), "the AppearanceLib and NavigationLib pointers and the QuickDraw globals do not end the A5 world")
+    need(img[reg:] == bytes(len(img) - reg), "an AppearanceLib or NavigationLib pointer or the QuickDraw globals do not start as 0 (RT 8-21)")
     cb = descriptor(rd, 1, 3, [3])          # kCStackBased, 4-byte result, one 4-byte argument
     gn = descriptor(rd2, 0, 2, [3, 3])      # kPascalStackBased, 2-byte result (OSErr), two 4-byte arguments
     need(cb != gn, "both descriptors name the same vector")
@@ -263,7 +279,9 @@ def check(res):
     # relocations: exactly the words the loader must fix up
     touched = run_relocs(c["relocs"], len(img))
     want = [(a5 + off + d, k) for off in sorted(vectors) for d, k in ((0, "C"), (4, "D"))]
-    want += [(cup, "import 0"), (ng, "import 1"), (rd + 20, "D"), (rd2 + 20, "D")]
+    want += [(cup, "import 0"), (ng, "import 1"), (rd + 20, "D"), (rd2 + 20, "D"),
+             (reg, "import 2"), (stwb, "import 3"), (mbh, "import 4"), (itic, "import 5"), (frect, "import 6"),
+             (nver, "import 7"), (nopt, "import 8"), (ndisp, "import 9")]
     need(sorted(touched) == sorted(want), "relocated words differ.\n  got  %r\n  want %r" % (sorted(touched), sorted(want)))
 
     # the code of the segments (our own): the jump table calls land on entries, and seg2 calls back to seg1
@@ -292,7 +310,10 @@ def check(res):
         "A5_OFF": a5, "BELOW_A5": below, "ABOVE_A5": above, "DATA_SIZE": len(img),
         "JT_SEG1_BASE": 56 if entries[0][0] == 1 else None, "JT_SEG2_VALUE": 64 if entries[1][0] == 2 else None,
         "VEC_MAIN": c["main"][1] - a5, "VEC_CB": cb, "VEC_GN": gn, "VEC_INIT": init_at, "G_IMPORT_CUP": cup - a5,
-        "G_IMPORT_NG": ng - a5, "RD_OFF": rd - a5, "RD_GN_OFF": rd2 - a5,
+        "G_IMPORT_NG": ng - a5, "RD_OFF": rd - a5, "RD_GN_OFF": rd2 - a5, "G_IMPORT_REG": reg - a5,
+        "G_IMPORT_STWB": stwb - a5, "G_IMPORT_MBH": mbh - a5, "G_IMPORT_ITIC": itic - a5, "G_IMPORT_FRECT": frect - a5,
+        "G_IMPORT_NVER": nver - a5, "G_IMPORT_NOPT": nopt - a5, "G_IMPORT_NDISP": ndisp - a5,
+        "QD_OFF": qd - a5,
         "SEGLOADER_OFF": segloader, "INSTALL_OFF": vectors[init_at][0],
         "SEG1_MAIN": (main_vec[2] & 0x1FFFFF) * 2, "SEG1_CB": (vectors[cb][2] & 0x1FFFFF) * 2,
         "SEG1_GN": (vectors[gn][2] & 0x1FFFFF) * 2,

@@ -1,14 +1,14 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
 /*
- * codesign: ad-hoc code signing, checking and display, for Mach-O files and bundles.
+ * codesign: code signing, checking and display, for Mach-O files and bundles.
  *
- *   codesign [-f|--force] -s - [--entitlements <plist>] [-i <identifier>] [--timestamp[=none]]
- *            [--generate-entitlement-der] <path>...
+ *   codesign [-f|--force] -s <identity> [--keychain <file>] [--entitlements <plist>] [-i <identifier>] [--timestamp[=none]]
+ *            [--generate-entitlement-der] [--strip-disallowed-xattrs] <path>...
  *   codesign -v|--verify [-v...] [--strict] [--deep] <path>...
  *   codesign -d|--display [-v...] [--entitlements :-] <path>...
  *
- * Only the ad-hoc identity "-" signs. A file or bundle that has entitlements gets both the XML blob and its DER form, which
+ * Ad-hoc signing uses identity "-". Certificate signing uses an identity in a keychain. Entitlements include the XML and DER forms, which
  * is what the signing tool of the platform does by default. Any other option is an error rather than ignored.
  *
  * The layout of the signature is written by buildtools/adhoc-sign.c, which is compiled into this program; signature.c
@@ -17,16 +17,20 @@
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <errno.h>
+#include <fts.h>
+#include <limits.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/xattr.h>
 
 #include "../../buildtools/adhoc-sign.h"
 #include "../entitlements/entitlements-der.h"
 #include "../entitlements/entitlements-plist.h"
 #include "bundle.h"
+#include "certificate.h"
 #include "signature.h"
 
 enum mode {
@@ -38,9 +42,12 @@ enum mode {
 struct options {
 	enum mode mode;
 	bool force;
-	int verbosity;
+	bool verbose;
+	bool strip_disallowed_xattrs;
 	const char* identity;
 	const char* identifier;
+	const char* keychain;
+	int timestamp;                /* -1 uses the platform default */
 	const char* entitlements;
 	const char* sign_only;        /* the first option given that only signing has */
 	const char* verify_only;      /* the first option given that only verifying has */
@@ -48,14 +55,14 @@ struct options {
 
 static void usage(void) {
 	fprintf(stderr,
-	        "usage: codesign [-f] -s - [--entitlements <plist>] [-i <identifier>] [--timestamp[=none]] [--generate-entitlement-der] <path>...\n"
+	        "usage: codesign [-f] -s <identity> [--keychain <file>] [--entitlements <plist>] [-i <identifier>] [--timestamp[=none]] [--generate-entitlement-der] [--strip-disallowed-xattrs] <path>...\n"
 	        "       codesign -v [-v...] [--strict] [--deep] <path>...\n"
 	        "       codesign -d [-v...] [--entitlements :-] <path>...\n");
 	exit(2);
 }
 
 static void unsupported(const char* option) {
-	fprintf(stderr, "codesign: the option %s is not supported (only ad-hoc signing is: -s -)\n", option);
+	fprintf(stderr, "codesign: the option %s is not supported\n", option);
 	exit(2);
 }
 
@@ -87,7 +94,7 @@ static int load_entitlements(const char* path, struct entitlements* entitlements
 		fprintf(stderr, "codesign: %s cannot be parsed as a property list\n", path);
 		return -1;
 	}
-	if (ent_value_from_plist(plist, &tree, &error) != 0 || ent_der_encode(&tree, &entitlements->der, &entitlements->der_length, &error) != 0) {
+	if (ent_value_from_plist(plist, ENT_NUMBERS_INTEGERS_ONLY, &tree, &error) != 0 || ent_der_encode(&tree, &entitlements->der, &entitlements->der_length, &error) != 0) {
 		fprintf(stderr, "codesign: %s: %s\n", path, error);
 		CFRelease(plist);
 		return -1;
@@ -150,6 +157,90 @@ done:
 	return result;
 }
 
+static int strip_disallowed_attributes(const char* path) {
+	static const char* const names[] = { XATTR_FINDERINFO_NAME, XATTR_RESOURCEFORK_NAME };
+
+	for (size_t i = 0; i < sizeof(names) / sizeof(*names); ++i) {
+		if (getxattr(path, names[i], NULL, 0, 0, XATTR_NOFOLLOW) < 0) {
+			if (errno == ENOATTR || errno == ENOTSUP) {
+				continue;
+			}
+		} else if (removexattr(path, names[i], XATTR_NOFOLLOW) == 0 || errno == ENOATTR) {
+			continue;
+		}
+		fprintf(stderr, "%s: cannot strip %s: %s\n", path, names[i], strerror(errno));
+		return -1;
+	}
+	return 0;
+}
+
+static int strip_signing_attributes(const char* path) {
+	struct stat st;
+	if (lstat(path, &st) != 0) {
+		fprintf(stderr, "%s: %s\n", path, strerror(errno));
+		return -1;
+	}
+	if (!S_ISDIR(st.st_mode)) {
+		return strip_disallowed_attributes(path);
+	}
+
+	char* const paths[] = { (char*)path, NULL };
+	FTS* walk = fts_open(paths, FTS_PHYSICAL | FTS_NOCHDIR, NULL);
+	if (!walk) {
+		fprintf(stderr, "%s: cannot walk bundle for signing: %s\n", path, strerror(errno));
+		return -1;
+	}
+
+	int result = 0;
+	for (;;) {
+		errno = 0;
+		FTSENT* entry = fts_read(walk);
+		if (!entry) {
+			if (errno) {
+				fprintf(stderr, "%s: cannot walk bundle for signing: %s\n", path, strerror(errno));
+				result = -1;
+			}
+			break;
+		}
+		if (entry->fts_info == FTS_ERR || entry->fts_info == FTS_DNR || entry->fts_info == FTS_NS) {
+			fprintf(stderr, "%s: cannot walk bundle for signing: %s\n", entry->fts_path, strerror(entry->fts_errno));
+			result = -1;
+			break;
+		}
+		/* Restrict sideband data on the bundle root and regular files. */
+		if ((entry->fts_info == FTS_F || (entry->fts_info == FTS_D && entry->fts_level == 0)) &&
+		    strip_disallowed_attributes(entry->fts_accpath) != 0) {
+			result = -1;
+			break;
+		}
+	}
+	fts_close(walk);
+	return result;
+}
+
+static int certificate_sign_path(const char* path, SecCodeSignerRef signer, const struct options* options) {
+	if (!options->force) {
+		struct bundle bundle;
+		char error[BUNDLE_ERROR_SIZE];
+		int opened = bundle_open(path, &bundle, error);
+		if (opened < 0) {
+			fprintf(stderr, "codesign: %s\n", error);
+			return -1;
+		}
+		struct adhoc_buffer contents = { 0 };
+		struct stat st;
+		if (adhoc_read_file(opened == 0 ? bundle.executable : path, &contents, &st) != 0)
+			return -1;
+		bool signed_file = is_signed(&contents);
+		free(contents.data);
+		if (signed_file) {
+			fprintf(stderr, "%s: is already signed\n", path);
+			return -1;
+		}
+	}
+	return certificate_sign(signer, path, options->strip_disallowed_xattrs ? strip_signing_attributes : NULL);
+}
+
 static int sign_path(const char* path, const struct options* options, const struct entitlements* entitlements) {
 	struct bundle bundle;
 	char error[BUNDLE_ERROR_SIZE];
@@ -178,8 +269,9 @@ static int sign_path(const char* path, const struct options* options, const stru
 			fprintf(stderr, "%s: bundle format unrecognized, invalid, or unsuitable\n", path);
 			return -1;
 		}
-		if (sign_to_buffer(path, options->identifier ? options->identifier : slash ? slash + 1 : path, &slots, options->force, &signed_file, &st) == 0) {
-			result = adhoc_write_file(path, &signed_file, &st);
+		if (sign_to_buffer(path, options->identifier ? options->identifier : slash ? slash + 1 : path, &slots, options->force, &signed_file, &st) == 0 &&
+		    (!options->strip_disallowed_xattrs || strip_signing_attributes(path) == 0)) {
+			result = adhoc_write_file(path, &signed_file, &st, options->strip_disallowed_xattrs);
 		}
 		free(signed_file.data);
 		return result;
@@ -195,11 +287,12 @@ static int sign_path(const char* path, const struct options* options, const stru
 	}
 	slots.info_plist_hash = info_hash;
 	slots.resources_hash = resources_hash;
-	if (sign_to_buffer(bundle.executable, options->identifier ? options->identifier : bundle.identifier, &slots, options->force, &signed_file, &st) == 0) {
+	if (sign_to_buffer(bundle.executable, options->identifier ? options->identifier : bundle.identifier, &slots, options->force, &signed_file, &st) == 0 &&
+	    (!options->strip_disallowed_xattrs || strip_signing_attributes(bundle.root) == 0)) {
 		if (bundle_write_resources(&bundle, &resources, error) != 0) {
 			fprintf(stderr, "%s: %s\n", path, error);
 		} else {
-			result = adhoc_write_file(bundle.executable, &signed_file, &st);
+			result = adhoc_write_file(bundle.executable, &signed_file, &st, options->strip_disallowed_xattrs);
 			if (result != 0) {
 				fprintf(stderr, "%s: the new CodeResources is written but the executable is not: sign again with --force\n", path);
 			}
@@ -225,7 +318,7 @@ static int verify_path(const char* path, const struct options* options) {
 		fprintf(stderr, "%s\n", error);
 		return -1;
 	}
-	if (options->verbosity > 0) {
+	if (options->verbose) {
 		fprintf(stderr, "%s: valid on disk\n%s: satisfies its Designated Requirement\n", path, path);
 	}
 	return 0;
@@ -340,7 +433,7 @@ static const char* option_value(int argc, char** argv, int* i, const char* optio
 }
 
 int main(int argc, char** argv) {
-	struct options options = { .mode = MODE_SIGN };
+	struct options options = { .mode = MODE_SIGN, .timestamp = -1 };
 	bool have_paths = false;
 	int first_path = argc;
 
@@ -368,15 +461,25 @@ int main(int argc, char** argv) {
 			} else if (strcmp(arg, "--identifier") == 0) {
 				options.identifier = option_value(argc, argv, &i, arg);
 				options.sign_only = options.sign_only ? options.sign_only : arg;
-			} else if (strcmp(arg, "--timestamp=none") == 0 || strcmp(arg, "--timestamp") == 0 || strcmp(arg, "--generate-entitlement-der") == 0) {
-				/* an ad-hoc signature has no timestamp, and the DER form is written whenever there are entitlements */
+			} else if (strcmp(arg, "--keychain") == 0) {
+				options.keychain = option_value(argc, argv, &i, arg);
+				options.sign_only = options.sign_only ? options.sign_only : arg;
+			} else if (strcmp(arg, "--timestamp=none") == 0 || strcmp(arg, "--timestamp") == 0) {
+				options.timestamp = strcmp(arg, "--timestamp") == 0;
+				options.sign_only = options.sign_only ? options.sign_only : arg;
+			} else if (strcmp(arg, "--generate-entitlement-der") == 0) {
+				options.sign_only = options.sign_only ? options.sign_only : arg;
+			} else if (strcmp(arg, "--strip-disallowed-xattrs") == 0) {
+				options.strip_disallowed_xattrs = true;
 				options.sign_only = options.sign_only ? options.sign_only : arg;
 			} else if (strcmp(arg, "--verify") == 0) {
 				options.mode = MODE_VERIFY;
 			} else if (strcmp(arg, "--display") == 0) {
 				options.mode = MODE_DISPLAY;
 			} else if (strcmp(arg, "--verbose") == 0) {
-				++options.verbosity;
+				options.verbose = true;
+			} else if (strncmp(arg, "--verbose=", sizeof("--verbose=") - 1) == 0) {
+				options.verbose = strtol(arg + sizeof("--verbose=") - 1, NULL, 10) != 0;
 			} else if (strcmp(arg, "--strict") == 0 || strcmp(arg, "--deep") == 0) {
 				/* what is checked is always the whole bundle, nested code included; signing does not go into nested code */
 				options.verify_only = options.verify_only ? options.verify_only : arg;
@@ -395,7 +498,7 @@ int main(int argc, char** argv) {
 					if (options.mode == MODE_SIGN && !options.identity) {
 						options.mode = MODE_VERIFY;
 					} else {
-						++options.verbosity;
+						options.verbose = true;
 					}
 					break;
 				case 'd':
@@ -428,9 +531,9 @@ int main(int argc, char** argv) {
 		fprintf(stderr, "codesign: %s only goes with signing\n", options.sign_only ? options.sign_only : "--entitlements");
 		return 2;
 	}
-	if (options.mode == MODE_SIGN && strcmp(options.identity, "-") != 0) {
-		fprintf(stderr, "codesign: only the ad-hoc identity \"-\" can sign\n");
-		return 1;
+	if (options.mode == MODE_SIGN && options.keychain && strcmp(options.identity, "-") == 0) {
+		fprintf(stderr, "codesign: --keychain requires a certificate identity\n");
+		return 2;
 	}
 	if (options.mode == MODE_DISPLAY && options.entitlements && strcmp(options.entitlements, ":-") != 0) {
 		unsupported("--entitlements with a value other than :-");
@@ -440,9 +543,21 @@ int main(int argc, char** argv) {
 	bool have_entitlements = false;
 	if (options.mode == MODE_SIGN && options.entitlements) {
 		if (load_entitlements(options.entitlements, &entitlements) != 0) {
+			free_entitlements(&entitlements);
 			return 1;
 		}
 		have_entitlements = true;
+	}
+
+	SecCodeSignerRef signer = NULL;
+	if (options.mode == MODE_SIGN && strcmp(options.identity, "-") != 0) {
+		signer = certificate_create_signer(options.identity, options.keychain, options.identifier, options.timestamp,
+			have_entitlements ? entitlements.xml.data : NULL, have_entitlements ? entitlements.xml.length : 0);
+		if (!signer) {
+			if (have_entitlements)
+				free_entitlements(&entitlements);
+			return 1;
+		}
 	}
 
 	int status = 0;
@@ -450,9 +565,22 @@ int main(int argc, char** argv) {
 		int result;
 
 		switch (options.mode) {
-			case MODE_SIGN:
-				result = sign_path(argv[i], &options, have_entitlements ? &entitlements : NULL);
+			case MODE_SIGN: {
+				const char* path = argv[i];
+				char resolved[PATH_MAX];
+				struct stat st;
+				if (options.strip_disallowed_xattrs && lstat(path, &st) == 0 && S_ISLNK(st.st_mode)) {
+					if (!realpath(path, resolved)) {
+						fprintf(stderr, "%s: %s\n", path, strerror(errno));
+						result = -1;
+						break;
+					}
+					path = resolved;
+				}
+				result = signer ? certificate_sign_path(path, signer, &options) :
+					sign_path(path, &options, have_entitlements ? &entitlements : NULL);
 				break;
+			}
 			case MODE_VERIFY:
 				result = verify_path(argv[i], &options);
 				break;
@@ -464,6 +592,8 @@ int main(int argc, char** argv) {
 			status = 1;
 		}
 	}
+	if (signer)
+		CFRelease(signer);
 	if (have_entitlements) {
 		free_entitlements(&entitlements);
 	}

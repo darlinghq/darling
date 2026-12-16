@@ -117,6 +117,8 @@ static void test_libraries(struct cfm_host *h)
 
 	CHECK("a library that exists opens", h->open_library(h->ctx, "libc.so.6"));
 	CHECK("a path that does not exist does not", !h->open_library(h->ctx, "/nonexistent/libnothing.dylib"));
+	CHECK("and the host says why, in the loader's words, naming the path", h->library_error != NULL
+		&& h->library_error(h->ctx) != NULL && strstr(h->library_error(h->ctx), "/nonexistent/libnothing.dylib") != NULL);
 	CHECK("a symbol of a library that did not open is not found", !h->lookup(h->ctx, "/nonexistent/libnothing.dylib", "getpid", &address));
 	CHECK("a symbol the library lacks is not found", !h->lookup(h->ctx, "libc.so.6", "no_such_symbol_in_libc", &address));
 	if (cfm_posix_guest_address(sym, &want))
