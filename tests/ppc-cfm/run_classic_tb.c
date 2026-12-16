@@ -346,6 +346,33 @@ static void scenario_files(void)
 	CHECK("SetVol by the volume's name, volume 0", res(15) == 0);
 }
 
+static void fill_flag_files(uint8_t *data)
+{
+	fill_files(data);
+	put_str(data, 80, "Renamed");
+}
+
+/* Rename, SetFLock and RstFLock run FSpRename, FSpSetFLock and FSpRstFLock, which a host binds at start only if
+   cfm_toolbox_carbon_names has them (the fake has no other name than that list's) */
+static void scenario_file_flags(void)
+{
+	static const struct fs_call c[] = {
+		{ "OpenWD", { IMM((int16_t)BOOT), IMM(100), IMM(0x54455854), PTR(32) } },              /* 0 */
+		{ "SetFLock", { PTR(0), LD16(32) } },                                                  /* 1 */
+		{ "RstFLock", { PTR(0), LD16(32) } },                                                  /* 2 */
+		{ "SetFLock", { PTR(16), LD16(32) } },                                                 /* 3: fnfErr */
+		{ "SetFLock", { PTR(0), LD16(32) } },                                                  /* 4 */
+		{ "Rename", { PTR(0), LD16(32), PTR(80) } },                                           /* 5 */
+	};
+
+	if (!ran_or_report("file flags", RUN(c, fill_flag_files, NULL, -1)))
+		return;
+	CHECK("SetFLock and RstFLock of a file in the working directory are noErr", res(1) == 0 && res(2) == 0);
+	CHECK("a file that is not there is fnfErr", res(3) == OSERR(-43));
+	CHECK("SetFLock after RstFLock locks the file again", res(4) == 0 && files[0].locked == 1);
+	CHECK("Rename gives the file its new name", res(5) == 0 && strcmp(files[0].name, "Renamed") == 0);
+}
+
 /* PBGetWDInfoSync, PBDeleteSync and PBControlSync: parameter blocks the application fills */
 enum { PB_WD = 0, PB_DEL = 128, PB_CTL1 = 192, PB_CTL2 = 224, PB_WD0 = 256, PB_NAME = 400, PB_ROOT = 200 };
 
@@ -642,6 +669,7 @@ int main(int argc, char **argv)
 	alarm(120);
 	scenario_memory();
 	scenario_files();
+	scenario_file_flags();
 	scenario_pb();
 	scenario_misc();
 	scenario_traps();
