@@ -71,6 +71,349 @@ static const unsigned char *pixel(const unsigned char *base, int x, int y)
 
 static int near(int a, int b) { return abs(a - b) <= 2; }
 
+
+// ---- Stage 4 ------------------------------------------------------------------------------------------------------
+
+// The records of a graphics device and its pixel map as Imaging With QuickDraw documents them (two byte packing)
+#pragma pack(push, 2)
+struct fakeGDevice {
+	short gdRefNum, gdID, gdType;
+	void *gdITable;
+	short gdResPref;
+	void *gdSearchProc, *gdCompProc;
+	short gdFlags;
+	void **gdPMap;
+	long gdRefCon;
+	void **gdNextGD;
+	short top, left, bottom, right;
+};
+struct fakePixMap {
+	void *baseAddr;
+	short rowBytes;
+	short top, left, bottom, right;
+	short pmVersion, packType;
+	long packSize, hRes, vRes;
+	short pixelType, pixelSize;
+};
+struct fakeRegion {
+	short rgnSize;
+	short top, left, bottom, right;
+};
+#pragma pack(pop)
+
+static int noticeCalls, compositeCalls, completionCalls;
+
+static void noticeGray(const TQADrawContext *c, const TQADevice *buffer, const TQARect *dirty, void *refCon)
+{
+	const TQADeviceMemory *m = &buffer->device.memoryDevice;
+	long x, y;
+	(void) c; (void) dirty;
+	noticeCalls++;
+	// the image buffer: a memory device in the pixel type of the context's device
+	if (buffer->deviceType != kQADeviceMemory || m->pixelType != kQAPixel_ARGB32 || m->width != W || m->height != H)
+		return;
+	for (y = 0; y < m->height; y++)
+		for (x = 0; x < m->width; x++)
+			((unsigned long *) ((unsigned char *) m->baseAddr + y * m->rowBytes))[x] = 0xFF808080ul + (unsigned long) (size_t) refCon;
+}
+
+static void noticeNone(const TQADrawContext *c, const TQADevice *buffer, const TQARect *dirty, void *refCon)
+{
+	(void) c; (void) buffer; (void) dirty; (void) refCon;
+	noticeCalls++;
+}
+
+static void noticeComposite(const TQADrawContext *c, const TQADevice *buffer, const TQARect *dirty, void *refCon)
+{
+	const TQADeviceMemory *m = &buffer->device.memoryDevice;
+	(void) c; (void) dirty; (void) refCon;
+	compositeCalls++;
+	((unsigned long *) m->baseAddr)[m->width + 1] = 0xFFFF00FFul;   // pixel (1, 1) magenta
+}
+
+static void noticeCompletion(const TQADrawContext *c, void *refCon)
+{
+	(void) c; (void) refCon;
+	completionCalls++;
+}
+
+static void setNotice(TQADrawContext *c, TQAMethodSelector m, TQANoticeMethod n, void *ref)
+{
+	METHOD(c, setNoticeMethod, TQASetNoticeMethod)(c, m, n, ref);
+}
+
+static void stage4(TQAEngine *engine, TQADevice *device, unsigned char *target)
+{
+	TQARect all = { 0, W, 0, H };
+	TQADrawContext *c = NULL;
+	unsigned long features = 0;
+
+	CHECK(QADeviceGetFirstEngine(NULL) == engine, "a NULL device finds the engine (any device)");
+	CHECK(QADeviceGetNextEngine(NULL, engine) == NULL, "and there is no second one");
+	CHECK(QAEngineGestalt(engine, kQAGestalt_OptionalFeatures2, &features) == kQANoErr &&
+	      (features & kQAOptional2_DrawContextScale) && (features & kQAOptional2_BitmapScale),
+	      "the engine says it scales draw contexts and bitmaps (0x%lx)", features);
+
+	// A GDevice: a screen of 32-bit pixels whose upper left corner is the global point (100, 50)
+	{
+		static unsigned char screen[W * H * 4];
+		struct fakePixMap pm;
+		struct fakeGDevice gd;
+		struct fakePixMap *pmp = &pm;
+		struct fakeGDevice *gdp = &gd;
+		void **pmHandle = (void **) &pmp, **gdHandle = (void **) &gdp;
+		TQADevice dev;
+		TQARect rect = { 110, 150, 56, 76 };    // left, right, top, bottom: global
+		TQADrawContext *g = NULL;
+		const unsigned char *p;
+
+		memset(&pm, 0, sizeof pm);
+		memset(&gd, 0, sizeof gd);
+		pm.baseAddr = screen; pm.rowBytes = (short) (0x8000 | (W * 4));
+		pm.left = 100; pm.top = 50; pm.right = 100 + W; pm.bottom = 50 + H;
+		pm.pixelType = 16; pm.pixelSize = 32;
+		gd.gdPMap = pmHandle;
+		gd.left = 100; gd.top = 50; gd.right = 100 + W; gd.bottom = 50 + H;
+		memset(&dev, 0, sizeof dev);
+		dev.deviceType = kQADeviceGDevice;
+		dev.device.gDevice = gdHandle;
+
+		CHECK(QADeviceGetFirstEngine(&dev) == engine && QAEngineCheckDevice(engine, &dev) == kQANoErr,
+		      "the engine accepts a GDevice with 32-bit pixels");
+		pm.pixelSize = 8;
+		CHECK(QAEngineCheckDevice(engine, &dev) == kQANotSupported && QADeviceGetFirstEngine(&dev) == NULL,
+		      "a screen of 8-bit pixels is kQANotSupported");
+		pm.pixelSize = 32;
+		pm.baseAddr = NULL;
+		CHECK(QAEngineCheckDevice(engine, &dev) == kQANotSupported, "a screen with no base address is kQANotSupported");
+		pm.baseAddr = screen;
+
+		{
+			TQARect outside = { 90, 150, 56, 76 };
+			CHECK(QADrawContextNew(&dev, &outside, NULL, engine, kQAContext_None, &g) == kQAParamErr && g == NULL,
+			      "a rectangle outside the screen is kQAParamErr");
+		}
+		memset(screen, 0xEE, sizeof screen);
+		CHECK(QADrawContextNew(&dev, &rect, NULL, engine, kQAContext_NoZBuffer | kQAContext_DoubleBuffer, &g) == kQANoErr && g != NULL,
+		      "QADrawContextNew on a GDevice, no z buffer and double buffered");
+		CHECK(g != NULL && getInt(g, kQATag_ZFunction) == kQAZFunction_None, "no z buffer: the z function is None");
+		setFloat(g, kQATag_ColorBG_a, 1.0f);
+		setFloat(g, kQATag_ColorBG_g, 1.0f);
+		renderStart(g, NULL);
+		quad(g, 4, 4, 12, 12, 0.5f, 1, 0, 0, 1);
+		CHECK(renderEnd(g, NULL) == kQANoErr, "QARenderEnd on a GDevice");
+		// the context's (0, 0) is the global (110, 56): the screen's (10, 6)
+		p = pixel(screen, 10, 6);
+		CHECK(p[1] == 0 && p[2] == 255 && p[3] == 0, "the background starts at the context's global origin (%u %u %u)", p[1], p[2], p[3]);
+		p = pixel(screen, 10 + 6, 6 + 6);
+		CHECK(p[1] == 255 && p[2] == 0, "the quad is where the global coordinates say (%u %u)", p[1], p[2]);
+		CHECK(screen[0] == 0xEE && pixel(screen, 9, 6)[0] == 0xEE && pixel(screen, 10, 5)[0] == 0xEE &&
+		      pixel(screen, 50, 6)[0] == 0xEE && pixel(screen, 10, 26)[0] == 0xEE, "the rest of the screen is not touched");
+
+		// the clip: a rectangular region limits what is written
+		{
+			struct fakeRegion region;
+			struct fakeRegion *regionp = &region;
+			void **regionHandle = (void **) &regionp;
+			TQAClip clip;
+			TQADrawContext *k = NULL;
+
+			memset(&region, 0, sizeof region);
+			region.rgnSize = 10; region.left = 120; region.top = 56; region.right = 130; region.bottom = 66;
+			clip.clipType = kQAClipRgn;
+			clip.clip.clipRgn = regionHandle;
+			memset(screen, 0xEE, sizeof screen);
+			CHECK(QADrawContextNew(&dev, &rect, &clip, engine, kQAContext_NoZBuffer, &k) == kQANoErr, "a GDevice context with a clip region");
+			setFloat(k, kQATag_ColorBG_a, 1.0f);
+			setFloat(k, kQATag_ColorBG_g, 1.0f);
+			renderStart(k, NULL);
+			renderEnd(k, NULL);
+			CHECK(pixel(screen, 25, 8)[2] == 255 && pixel(screen, 15, 8)[0] == 0xEE && pixel(screen, 25, 20)[0] == 0xEE &&
+			      pixel(screen, 35, 8)[0] == 0xEE, "only the clip region is written");
+			QADrawContextDelete(k);
+		}
+
+		// 16-bit pixels on the screen
+		{
+			static unsigned short screen16[W * H];
+			TQADrawContext *k = NULL;
+
+			pm.baseAddr = screen16; pm.rowBytes = (short) (0x8000 | (W * 2)); pm.pixelSize = 16;
+			memset(screen16, 0xEE, sizeof screen16);
+			CHECK(QADrawContextNew(&dev, &rect, NULL, engine, kQAContext_NoZBuffer, &k) == kQANoErr, "a context on a 16-bit screen");
+			setFloat(k, kQATag_ColorBG_a, 1.0f);
+			setFloat(k, kQATag_ColorBG_b, 1.0f);
+			renderStart(k, NULL);
+			renderEnd(k, NULL);
+			CHECK(screen16[6 * W + 10] == 0x001F || screen16[6 * W + 10] == 0x1F00, "16-bit screen: blue (%04x)", screen16[6 * W + 10]);
+			QADrawContextDelete(k);
+			pm.baseAddr = screen; pm.rowBytes = (short) (0x8000 | (W * 4)); pm.pixelSize = 32;
+		}
+		QADrawContextDelete(g);
+	}
+
+	// A scaled context: rendered at one size and shown at another
+	{
+		TQARect two[2] = { { 0, 128, 0, 64 }, { 0, W, 0, H } };   // rendered at 128 by 64, shown at 64 by 32
+		TQARect up[2] = { { 0, 16, 0, 8 }, { 0, W, 0, H } };     // rendered at 16 by 8, shown at 64 by 32
+		const unsigned char *p;
+
+		memset(target, 0xEE, W * H * 4);
+		CHECK(QADrawContextNew(device, two, NULL, engine, kQAContext_Scale, &c) == kQANoErr && c != NULL, "a scaled draw context (rendered larger than shown)");
+		setFloat(c, kQATag_ColorBG_a, 1.0f);
+		renderStart(c, NULL);
+		quad(c, 0, 0, 64, 64, 0.5f, 1, 0, 0, 1);       // the left half of the render, which is the left half of the target
+		renderEnd(c, NULL);
+		p = pixel(target, 8, 8);
+		CHECK(p[1] == 255 && p[2] == 0 && p[3] == 0, "scaled down: the left half is red (%u %u %u)", p[1], p[2], p[3]);
+		p = pixel(target, 50, 8);
+		CHECK(p[1] == 0 && p[2] == 0 && p[3] == 0 && p[0] == 255, "scaled down: the right half is the background (%u %u %u)", p[1], p[2], p[3]);
+		QADrawContextDelete(c);
+		CHECK(QADrawContextNew(device, up, NULL, engine, kQAContext_Scale, &c) == kQANoErr, "a scaled draw context (rendered smaller than shown)");
+		setFloat(c, kQATag_ColorBG_a, 1.0f);
+		setFloat(c, kQATag_ColorBG_b, 1.0f);
+		renderStart(c, NULL);
+		quad(c, 8, 0, 16, 8, 0.5f, 1, 0, 0, 1);
+		renderEnd(c, NULL);
+		CHECK(pixel(target, 8, 8)[3] == 255 && pixel(target, 8, 8)[1] == 0 && pixel(target, 50, 20)[1] == 255 &&
+		      pixel(target, 63, 31)[1] == 255, "scaled up: the right half is red, the left blue");
+		QADrawContextDelete(c);
+		{
+			TQARect bad[2] = { { 0, 16, 0, 8 }, { 0, 0, 0, 0 } };
+			CHECK(QADrawContextNew(device, bad, NULL, engine, kQAContext_Scale, &c) == kQAParamErr, "an empty destination rectangle is kQAParamErr");
+		}
+	}
+
+	// Notice methods: image buffer initialize, 2D composite and render completion
+	{
+		TQANoticeMethod n, got;
+		void *ref = NULL;
+
+		memset(&n, 0, sizeof n);
+		memset(&got, 0, sizeof got);
+		CHECK(QADrawContextNew(device, &all, NULL, engine, kQAContext_None, &c) == kQANoErr, "a context for notice methods");
+		METHOD(c, getNoticeMethod, TQAGetNoticeMethod)(c, kQAMethod_ImageBufferInitialize, &got, &ref);
+		CHECK(got.bufferNoticeMethod == NULL, "a new context has the default image buffer initialization");
+		// the program's initialize method replaces the clear
+		n.bufferNoticeMethod = noticeGray;
+		setNotice(c, kQAMethod_ImageBufferInitialize, n, NULL);
+		setFloat(c, kQATag_ColorBG_a, 1.0f);
+		setFloat(c, kQATag_ColorBG_r, 1.0f);
+		noticeCalls = 0;
+		memset(target, 0xEE, W * H * 4);
+		renderStart(c, NULL);
+		quad(c, 0, 0, 8, 8, 0.5f, 0, 0, 1, 1);
+		renderEnd(c, NULL);
+		CHECK(noticeCalls == 1, "the initialize method is called once at the start of a frame (%d)", noticeCalls);
+		CHECK(pixel(target, 40, 20)[1] == 0x80 && pixel(target, 40, 20)[2] == 0x80 && pixel(target, 40, 20)[3] == 0x80,
+		      "the frame continues from what the method wrote (gray, not the red background) (%u %u %u)", pixel(target, 40, 20)[1],
+		      pixel(target, 40, 20)[2], pixel(target, 40, 20)[3]);
+		CHECK(pixel(target, 4, 4)[3] == 255 && pixel(target, 4, 4)[1] == 0, "drawing goes over it");
+		// an initialize method that does nothing keeps the frame's pixels
+		n.bufferNoticeMethod = noticeNone;
+		setNotice(c, kQAMethod_ImageBufferInitialize, n, NULL);
+		memset(target, 0xEE, W * H * 4);
+		renderStart(c, NULL);
+		renderEnd(c, NULL);
+		CHECK(pixel(target, 4, 4)[3] == 255 && pixel(target, 40, 20)[1] == 0x80, "an initialize method that does nothing keeps the previous frame (%u)", pixel(target, 40, 20)[1]);
+		// setting NULL gets the default clear back, and a stored method can be read back
+		setNotice(c, kQAMethod_ImageBufferInitialize, n, (void *) 5);
+		METHOD(c, getNoticeMethod, TQAGetNoticeMethod)(c, kQAMethod_ImageBufferInitialize, &got, &ref);
+		CHECK(got.bufferNoticeMethod == noticeNone && ref == (void *) 5, "GetNoticeMethod gives what was set");
+		n.bufferNoticeMethod = NULL;
+		setNotice(c, kQAMethod_ImageBufferInitialize, n, NULL);
+		renderStart(c, NULL);
+		renderEnd(c, NULL);
+		CHECK(pixel(target, 40, 20)[1] == 255 && pixel(target, 40, 20)[2] == 0, "a NULL method restores the clear to the background");
+		// 2D composite
+		n.bufferNoticeMethod = noticeComposite;
+		setNotice(c, kQAMethod_ImageBuffer2DComposite, n, NULL);
+		compositeCalls = 0;
+		renderStart(c, NULL);
+		renderEnd(c, NULL);
+		CHECK(compositeCalls == 1 && pixel(target, 1, 1)[1] == 255 && pixel(target, 1, 1)[2] == 0 && pixel(target, 1, 1)[3] == 255,
+		      "the 2D composite method draws into the finished frame (%d: %u %u %u)", compositeCalls, pixel(target, 1, 1)[1], pixel(target, 1, 1)[2], pixel(target, 1, 1)[3]);
+		n.bufferNoticeMethod = NULL;
+		setNotice(c, kQAMethod_ImageBuffer2DComposite, n, NULL);
+		// render completion
+		n.standardNoticeMethod = noticeCompletion;
+		setNotice(c, kQAMethod_RenderCompletion, n, NULL);
+		completionCalls = 0;
+		renderStart(c, NULL);
+		renderEnd(c, NULL);
+		CHECK(completionCalls == 1, "the render completion method is called at the end of a frame (%d)", completionCalls);
+		QADrawContextDelete(c);
+	}
+
+	// Bitmaps
+	{
+		static unsigned long pixels[16];   // 4 by 4: the left two columns opaque red, the right two transparent
+		TQAImage image = { 4, 4, 16, pixels };
+		TQABitmap *bitmap = (TQABitmap *) 1;
+		TQAVGouraud at = vertex(8, 8, 0.5f, 1, 1, 1, 1);
+		int i;
+
+		for (i = 0; i < 16; i++)
+			pixels[i] = (i % 4 < 2) ? 0xFFFF0000ul : 0x00000000ul;
+		CHECK(QABitmapNew(engine, kQABitmap_None, kQAPixel_CL8, &image, &bitmap) == kQANotSupported && bitmap == NULL, "a CL8 bitmap is kQANotSupported");
+		CHECK(QABitmapNew(NULL, kQABitmap_None, kQAPixel_ARGB32, &image, &bitmap) == kQAParamErr, "a bitmap with no engine is kQAParamErr");
+		CHECK(QABitmapNew(engine, kQABitmap_None, kQAPixel_ARGB32, &image, &bitmap) == kQANoErr && bitmap != NULL, "QABitmapNew with an ARGB32 image");
+		CHECK(QABitmapDetach(engine, bitmap) == kQANoErr, "QABitmapDetach");
+		CHECK(QADrawContextNew(device, &all, NULL, engine, kQAContext_None, &c) == kQANoErr, "a context for bitmaps");
+		CHECK(getFloat(c, kQATag_BitmapScale_x) == 1.0f && getFloat(c, kQATag_BitmapScale_y) == 1.0f, "the bitmap scale defaults to 1.0");
+		setFloat(c, kQATag_ColorBG_a, 1.0f);
+		setFloat(c, kQATag_ColorBG_b, 1.0f);
+		setInt(c, kQATag_Blend, kQABlend_Interpolate);
+		renderStart(c, NULL);
+		METHOD(c, drawBitmap, TQADrawBitmap)(c, &at, bitmap);
+		renderEnd(c, NULL);
+		CHECK(pixel(target, 9, 9)[1] == 255 && pixel(target, 9, 9)[2] == 0 && pixel(target, 9, 9)[3] == 0, "a bitmap pixel is drawn at the vertex (%u %u %u)", pixel(target, 9, 9)[1], pixel(target, 9, 9)[2], pixel(target, 9, 9)[3]);
+		CHECK(pixel(target, 11, 9)[1] == 0 && pixel(target, 11, 9)[3] == 255, "a transparent bitmap pixel shows the background");
+		CHECK(pixel(target, 7, 9)[3] == 255 && pixel(target, 7, 9)[1] == 0, "nothing is drawn outside the bitmap");
+		setFloat(c, kQATag_BitmapScale_x, 2.0f);
+		setFloat(c, kQATag_BitmapScale_y, 2.0f);
+		renderStart(c, NULL);
+		METHOD(c, drawBitmap, TQADrawBitmap)(c, &at, bitmap);
+		renderEnd(c, NULL);
+		CHECK(pixel(target, 8 + 6, 8 + 6)[1] == 255 && pixel(target, 8 + 10, 8 + 6)[3] == 255, "kQATag_BitmapScale doubles the bitmap");
+		QABitmapDelete(engine, bitmap);
+		QADrawContextDelete(c);
+	}
+
+	// Fog and the alpha test
+	{
+		CHECK(QADrawContextNew(device, &all, NULL, engine, kQAContext_None, &c) == kQANoErr, "a context for fog");
+		setFloat(c, kQATag_ColorBG_a, 1.0f);
+		setInt(c, kQATag_FogMode, 2);                 // kQAFogMode_Linear
+		setFloat(c, kQATag_FogColor_a, 1.0f);
+		setFloat(c, kQATag_FogColor_r, 1.0f);
+		setFloat(c, kQATag_FogColor_g, 1.0f);
+		setFloat(c, kQATag_FogColor_b, 1.0f);
+		setFloat(c, kQATag_FogStart, 0.0f);
+		setFloat(c, kQATag_FogEnd, 1.0f);
+		setFloat(c, kQATag_FogMaxDepth, 1.0f);
+		renderStart(c, NULL);
+		quad(c, 0, 0, 16, 16, 0.0f, 1, 0, 0, 1);      // at fog depth 0: no fog
+		quad(c, 16, 0, 32, 16, 0.5f, 1, 0, 0, 1);     // halfway: half way to the fog color
+		quad(c, 32, 0, 48, 16, 1.0f, 1, 0, 0, 1);     // at the end: the fog color
+		renderEnd(c, NULL);
+		CHECK(pixel(target, 8, 8)[1] == 255 && pixel(target, 8, 8)[2] == 0, "linear fog: no fog at the start (%u %u)", pixel(target, 8, 8)[1], pixel(target, 8, 8)[2]);
+		CHECK(near(pixel(target, 24, 8)[1], 255) && near(pixel(target, 24, 8)[2], 128), "linear fog: half fogged in the middle (%u %u)", pixel(target, 24, 8)[1], pixel(target, 24, 8)[2]);
+		CHECK(pixel(target, 40, 8)[2] == 255 && pixel(target, 40, 8)[3] == 255, "linear fog: the fog color at the end (%u %u)", pixel(target, 40, 8)[2], pixel(target, 40, 8)[3]);
+		setInt(c, kQATag_FogMode, 0);
+		setInt(c, kQATag_AlphaTestFunc, kQAAlphaTest_GT);
+		setFloat(c, kQATag_AlphaTestRef, 0.5f);
+		setInt(c, kQATag_Blend, kQABlend_Interpolate);
+		renderStart(c, NULL);
+		quad(c, 0, 0, 16, 16, 0.5f, 1, 0, 0, 0.25f);  // alpha 0.25 is not above 0.5: not drawn
+		quad(c, 16, 0, 32, 16, 0.5f, 1, 0, 0, 0.75f); // drawn
+		renderEnd(c, NULL);
+		CHECK(pixel(target, 8, 8)[1] == 0 && pixel(target, 8, 8)[2] == 0, "the alpha test rejects alpha 0.25 against GT 0.5 (%u %u)", pixel(target, 8, 8)[1], pixel(target, 8, 8)[2]);
+		CHECK(pixel(target, 24, 8)[1] > 150, "the alpha test accepts alpha 0.75 (%u)", pixel(target, 24, 8)[1]);
+		QADrawContextDelete(c);
+	}
+}
+
 int main(void)
 {
 	static unsigned char target[W * H * 4];
@@ -110,7 +453,7 @@ int main(void)
 		TQADevice gdevice, bad = deviceFor(target, kQAPixel_CL8, W);
 		memset(&gdevice, 0, sizeof gdevice);
 		gdevice.deviceType = kQADeviceGDevice;
-		CHECK(QADeviceGetFirstEngine(&gdevice) == NULL, "no engine for a GDevice yet");
+		CHECK(QADeviceGetFirstEngine(&gdevice) == NULL, "no engine for a GDevice with no handle");
 		CHECK(QAEngineCheckDevice(engine, &bad) == kQANotSupported, "a CL8 memory device is kQANotSupported");
 		bad = deviceFor(NULL, kQAPixel_ARGB32, W * 4);
 		CHECK(QAEngineCheckDevice(engine, &bad) == kQAParamErr, "a memory device with no base address is kQAParamErr");
@@ -442,6 +785,9 @@ int main(void)
 		QADrawContextDelete(c3);
 		CHECK(1, "textures and the context are deleted");
 	}
+
+	// Stage 4: the engine for no device, a GDevice, scaled contexts, notice methods, bitmaps, fog and the alpha test
+	stage4(engine, &device, target);
 
 	printf("%s\n", failures ? "FAIL" : "PASS");
 	return failures ? 1 : 0;

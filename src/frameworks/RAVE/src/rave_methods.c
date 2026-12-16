@@ -50,6 +50,8 @@ void rave_state_defaults(struct rave_context *c)
 	c->int_state[kQATag_ZBufferMask] = kQAZBufferMask_Enable;
 	c->float_state[kQATag_Width] = 1.0f;
 	c->float_state[kQATag_ZMinScale] = 1.0f;
+	c->float_state[kQATag_BitmapScale_x] = 1.0f;
+	c->float_state[kQATag_BitmapScale_y] = 1.0f;
 }
 
 static void set_float(TQADrawContext *drawContext, TQATagFloat tag, float newValue)
@@ -212,7 +214,8 @@ static void draw_v_texture(const TQADrawContext *drawContext, unsigned long nVer
 
 static void draw_bitmap(const TQADrawContext *drawContext, const TQAVGouraud *v, TQABitmap *bitmap)
 {
-	(void) drawContext; (void) v; (void) bitmap;
+	if (v != NULL && bitmap != NULL)
+		rave_draw_bitmap(ctx(drawContext), v, bitmap);
 }
 
 static void submit_vertices_texture(const TQADrawContext *drawContext, unsigned long nVertices,
@@ -257,6 +260,16 @@ static void render_start(const TQADrawContext *drawContext, const TQARect *dirty
 	rave_render_start(ctx(drawContext), dirtyRect);
 }
 
+/* The frame is complete in the render buffer: the program's 2D composite method adds its own drawing, and the frame is
+   written into the device */
+static TQAError show_frame(struct rave_context *c, const TQARect *modifiedRect)
+{
+	/* what the program draws can be anywhere in the buffer, so the whole of it is written when the method is set */
+	if (rave_notice_call_buffer(c, kQAMethod_ImageBuffer2DComposite, modifiedRect))
+		modifiedRect = NULL;
+	return rave_present(c, modifiedRect);
+}
+
 static TQAError render_end(const TQADrawContext *drawContext, const TQARect *modifiedRect)
 {
 	struct rave_context *c = ctx(drawContext);
@@ -268,7 +281,8 @@ static TQAError render_end(const TQADrawContext *drawContext, const TQARect *mod
 	c->rendering = 0;
 	/* kQATag_DontSwap: the frame is presented by QASwapBuffers instead */
 	if (!c->int_state[kQATag_DontSwap])
-		error = rave_present(c, modifiedRect);
+		error = show_frame(c, modifiedRect);
+	rave_notice_call_standard(c, kQAMethod_RenderCompletion);
 	return error;
 }
 
@@ -305,7 +319,7 @@ static TQABoolean busy(const TQADrawContext *drawContext)
 
 static TQAError swap_buffers(const TQADrawContext *drawContext, const TQARect *dirtyRect)
 {
-	return rave_present(ctx(drawContext), dirtyRect);
+	return show_frame(ctx(drawContext), dirtyRect);
 }
 
 static TQAError set_notice_method(const TQADrawContext *drawContext, TQAMethodSelector method,

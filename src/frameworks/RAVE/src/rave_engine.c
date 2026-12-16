@@ -38,9 +38,11 @@ static TQAError rave_check_pixel_type(TQAImagePixelType type)
 	}
 }
 
+/* A NULL device asks for the engines whatever the device ("QADeviceGetFirstEngine": the device is optional), which is how a
+   program looks for the software engine before it has a device to draw into */
 TQAEngine *QADeviceGetFirstEngine(const TQADevice *device)
 {
-	if (device == NULL || !opengl_engine.enabled || QAEngineCheckDevice(&opengl_engine, device) != kQANoErr)
+	if (!opengl_engine.enabled || (device != NULL && QAEngineCheckDevice(&opengl_engine, device) != kQANoErr))
 		return NULL;
 	return &opengl_engine;
 }
@@ -64,6 +66,12 @@ TQAError QAEngineCheckDevice(const TQAEngine *engine, const TQADevice *device)
 				return kQAParamErr;
 			return rave_check_pixel_type(m->pixelType);
 		}
+		case kQADeviceGDevice: {
+			struct rave_screen screen;
+			TQAError error = rave_screen_describe(device->device.gDevice, &screen);
+
+			return error;
+		}
 		default:
 			return kQANotSupported;
 	}
@@ -76,10 +84,12 @@ TQAError QAEngineGestalt(const TQAEngine *engine, TQAGestaltSelector selector, v
 	switch (selector) {
 		case kQAGestalt_OptionalFeatures:
 			*(unsigned long *) response = kQAOptional_DeepZ | kQAOptional_Texture | kQAOptional_TextureColor | kQAOptional_Blend |
-				kQAOptional_BlendAlpha | kQAOptional_ChannelMask | kQAOptional_ZBufferMask;
+				kQAOptional_BlendAlpha | kQAOptional_ChannelMask | kQAOptional_ZBufferMask | kQAOptional_FogDepth |
+				kQAOptional_AlphaTest | kQAOptional_NoClear | kQAOptional_BufferComposite;
 			return kQANoErr;
 		case kQAGestalt_FastFeatures:
-			*(unsigned long *) response = kQAFast_Line | kQAFast_Gouraud | kQAFast_Texture | kQAFast_Blend;
+			*(unsigned long *) response = kQAFast_Line | kQAFast_Gouraud | kQAFast_Texture | kQAFast_Blend |
+				kQAFast_FogDepth | kQAFast_BitmapScale | kQAFast_DrawContextScale;
 			return kQANoErr;
 		case kQAGestalt_VendorID:
 			*(long *) response = engine->vendor;
@@ -111,10 +121,11 @@ TQAError QAEngineGestalt(const TQAEngine *engine, TQAGestaltSelector selector, v
 			return kQANoErr;
 		case kQAGestalt_BitmapPixelTypesAllowed:
 		case kQAGestalt_BitmapPixelTypesPreferred:
-			*(unsigned long *) response = 0;
+			*(unsigned long *) response = DRAW_PIXEL_TYPES;
 			return kQANoErr;
 		case kQAGestalt_OptionalFeatures2:
-			*(unsigned long *) response = kQAOptional2_Busy | kQAOptional2_SwapBuffers;
+			*(unsigned long *) response = kQAOptional2_Busy | kQAOptional2_SwapBuffers | kQAOptional2_Chromakey |
+				kQAOptional2_FlipOrigin | kQAOptional2_BitmapScale | kQAOptional2_DrawContextScale;
 			return kQANoErr;
 		case kQAGestalt_MultiTextureMax:
 			*(long *) response = 0;
@@ -153,6 +164,7 @@ TQAError QADrawContextNew(const TQADevice *device, const TQARect *rect, const TQ
 {
 	struct rave_context *c;
 	TQAError error;
+	TQARect limits, destination;
 
 	if (newDrawContext == NULL)
 		return kQAParamErr;
@@ -162,15 +174,38 @@ TQAError QADrawContextNew(const TQADevice *device, const TQARect *rect, const TQ
 	error = QAEngineCheckDevice(engine, device);
 	if (error != kQANoErr)
 		return error;
-	/* the clip must be NULL for a memory device (QADrawContextNew) */
+	/* the clip must be NULL for a memory device (QADrawContextNew); a GDevice's may be a region */
 	if (clip != NULL && device->deviceType == kQADeviceMemory)
 		return kQAParamErr;
-	/* The engine does not do draw context caches, and a draw context that is not scaled has the size of its
-	   rectangle (QADrawContextNew: an engine that cannot do caching refuses the flag) */
-	if (flags & (kQAContext_Cache | kQAContext_Scale))
+	/* The engine does not do draw context caches (QADrawContextNew: an engine that cannot do caching refuses the flag) */
+	if (flags & kQAContext_Cache)
 		return kQANotSupported;
-	if (rect->left < 0 || rect->top < 0 || rect->right <= rect->left || rect->bottom <= rect->top ||
-		rect->right > device->device.memoryDevice.width || rect->bottom > device->device.memoryDevice.height)
+	/* The area of the device the context may use: a memory device is 0..width by 0..height, a screen the bounds of its
+	   pixel map in global coordinates */
+	if (device->deviceType == kQADeviceMemory) {
+		limits.left = 0; limits.top = 0;
+		limits.right = device->device.memoryDevice.width;
+		limits.bottom = device->device.memoryDevice.height;
+	} else {
+		struct rave_screen screen;
+
+		if (rave_screen_describe(device->device.gDevice, &screen) != kQANoErr)
+			return kQANotSupported;
+		limits = screen.bounds;
+	}
+	/* kQAContext_Scale: `rect` points to two rectangles, the size the frame is rendered at and the area of the device it
+	   is shown in (the frame is scaled to it) */
+	destination = *rect;
+	if (flags & kQAContext_Scale) {
+		destination = rect[1];
+		if (destination.right <= destination.left || destination.bottom <= destination.top)
+			return kQAParamErr;
+	}
+	if (rect->right <= rect->left || rect->bottom <= rect->top || destination.left < limits.left ||
+		destination.top < limits.top || destination.right > limits.right || destination.bottom > limits.bottom)
+		return kQAParamErr;
+	if (!(flags & kQAContext_Scale) && (rect->left < limits.left || rect->top < limits.top || rect->right > limits.right ||
+		rect->bottom > limits.bottom))
 		return kQAParamErr;
 
 	c = calloc(1, sizeof *c);
@@ -178,6 +213,10 @@ TQAError QADrawContextNew(const TQADevice *device, const TQARect *rect, const TQ
 		return kQAOutOfMemory;
 	c->device = *device;
 	c->rect = *rect;
+	c->dest = destination;
+	c->scaled = (flags & kQAContext_Scale) != 0;
+	if (clip != NULL)
+		c->clip = *clip;
 	c->flags = flags;
 	c->width = rect->right - rect->left;
 	c->height = rect->bottom - rect->top;
@@ -215,7 +254,7 @@ void QADrawContextDelete(TQADrawContext *drawContext)
 }
 
 /* ---- Textures ------------------------------------------------------------------------------------------------ */
-/* ---- Bitmaps and color tables: not supported yet (the engine reports no bitmap pixel types) ----------------- */
+/* ---- Bitmaps and color tables (color tables are not supported yet: there are no CL4 and CL8 images) ------------ */
 
 TQAError QAColorTableNew(const TQAEngine *engine, TQAColorTableType tableType, void *pixelData,
 	long transparentIndexFlag, TQAColorTable **newTable)
@@ -263,21 +302,23 @@ TQAError QATextureBindColorTable(const TQAEngine *engine, TQATexture *texture, T
 TQAError QABitmapNew(const TQAEngine *engine, unsigned long flags, TQAImagePixelType pixelType,
 	const TQAImage *image, TQABitmap **newBitmap)
 {
-	(void) engine; (void) flags; (void) pixelType; (void) image;
 	if (newBitmap != NULL)
 		*newBitmap = NULL;
-	return kQANotSupported;
+	if (engine != &opengl_engine)
+		return kQAParamErr;
+	return rave_bitmap_new(flags, pixelType, image, newBitmap);
 }
 
+/* The engine keeps its own copy of the image, like the textures' */
 TQAError QABitmapDetach(const TQAEngine *engine, TQABitmap *bitmap)
 {
-	(void) engine; (void) bitmap;
-	return kQANotSupported;
+	return (engine == &opengl_engine && bitmap != NULL) ? kQANoErr : kQAParamErr;
 }
 
 void QABitmapDelete(const TQAEngine *engine, TQABitmap *bitmap)
 {
-	(void) engine; (void) bitmap;
+	if (engine == &opengl_engine)
+		rave_bitmap_free(bitmap);
 }
 
 TQAError QABitmapBindColorTable(const TQAEngine *engine, TQABitmap *bitmap, TQAColorTable *colorTable)
