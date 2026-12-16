@@ -176,13 +176,15 @@ static void size_resource(uint8_t *r, int *have, uint16_t flags)
 	*have = 1;
 }
 
+static int powerpc_app;   /* choose() as a PowerPC application */
+
 static int choose(void)
 {
 	struct cfm_host host;
 
 	memset(&host, 0, sizeof host);
 	host.find_routine = find;
-	return classic_screen_choose("/nonexistent/App", NULL, &host, "App", NULL);
+	return classic_screen_choose("/nonexistent/App", NULL, &host, "App", NULL, powerpc_app);
 }
 
 int main(void)
@@ -238,6 +240,11 @@ int main(void)
 	CHECK("by default the screen is 512x342 at scale 2", begun_width == 512 && begun_height == 342 && begun_scale == 2);
 	CHECK("the desk is the standard gray", begun_pattern[0] == 0xAA && begun_pattern[1] == 0x55 && begun_pattern[7] == 0x55);
 	CHECK("no SIZE resource: the application takes no Apple events", begun_aware == 0);
+	reset();
+	powerpc_app = 1;
+	CHECK("a PowerPC application: started", choose() == 1 && begun == 1);
+	CHECK("a PowerPC application's screen is 640x480", begun_width == 640 && begun_height == 480);
+	powerpc_app = 0;
 	reset();
 	size_resource(size_0, &have_size_0, 0x0080);
 	CHECK("SIZE 0 without the flag: started", choose() == 1 && begun == 1);
@@ -370,12 +377,14 @@ int main(void)
 	have_bndl = 0;
 
 	/* the decision helpers */
-	CHECK("pick: the application's size first", classic_screen_pick_size("640x480", "800x600", 0, &w, &h) == 1 && w == 640 && h == 480);
-	CHECK("pick: then the global one", classic_screen_pick_size(NULL, "800x600", 0, &w, &h) == 1 && w == 800 && h == 600);
-	CHECK("pick: an invalid one is passed over", classic_screen_pick_size("1x1", "800x600", 1, &w, &h) == 1 && w == 800 && h == 600);
-	CHECK("pick: display", classic_screen_pick_size("display", "800x600", 1, &w, &h) == 1 && w == 0 && h == 0);
-	CHECK("pick: the windowed default", classic_screen_pick_size(NULL, NULL, 0, &w, &h) == 0 && w == 640 && h == 480);
-	CHECK("pick: the classic screen default", classic_screen_pick_size(NULL, NULL, 1, &w, &h) == 0 && w == 512 && h == 342);
+	CHECK("pick: the application's size first", classic_screen_pick_size("640x480", "800x600", 0, 0, &w, &h) == 1 && w == 640 && h == 480);
+	CHECK("pick: then the global one", classic_screen_pick_size(NULL, "800x600", 0, 0, &w, &h) == 1 && w == 800 && h == 600);
+	CHECK("pick: an invalid one is passed over", classic_screen_pick_size("1x1", "800x600", 1, 0, &w, &h) == 1 && w == 800 && h == 600);
+	CHECK("pick: display", classic_screen_pick_size("display", "800x600", 1, 0, &w, &h) == 1 && w == 0 && h == 0);
+	CHECK("pick: the windowed default", classic_screen_pick_size(NULL, NULL, 0, 0, &w, &h) == 0 && w == 640 && h == 480);
+	CHECK("pick: the classic screen default", classic_screen_pick_size(NULL, NULL, 1, 0, &w, &h) == 0 && w == 512 && h == 342);
+	CHECK("pick: the classic screen default of a PowerPC application", classic_screen_pick_size(NULL, NULL, 1, 1, &w, &h) == 0 && w == 640 && h == 480);
+	CHECK("pick: a setting still wins for a PowerPC application", classic_screen_pick_size("800x600", NULL, 1, 1, &w, &h) == 1 && w == 800 && h == 600);
 	/* ClassicScreenDepth: the main screen is set to the depth in both modes; no setting leaves it alone */
 	reset();
 	CHECK("no depth setting: SetDepth is not called", choose() == 1 && depth_calls == 0);
@@ -407,13 +416,13 @@ int main(void)
 	/* low memory: the menu bar height and the desk pattern of the classic screen */
 	reset();
 	memset(lowmem, 0, sizeof lowmem);
-	CHECK("started with low memory", classic_screen_choose("/nonexistent/App", NULL, &host, "App", lowmem) == 1);
+	CHECK("started with low memory", classic_screen_choose("/nonexistent/App", NULL, &host, "App", lowmem, 0) == 1);
 	CHECK("MBarHeight is 20", classic_get16(lowmem + 0xBAA) == 20);
 	CHECK("DeskPattern is gray", lowmem[0xA3C] == 0xAA && lowmem[0xA3D] == 0x55);
 
 	/* a host without the routines */
 	memset(&host, 0, sizeof host);
-	CHECK("no routines: nothing", classic_screen_choose("/x", NULL, &host, "App", NULL) == 0);
+	CHECK("no routines: nothing", classic_screen_choose("/x", NULL, &host, "App", NULL, 0) == 0);
 
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;

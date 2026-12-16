@@ -445,7 +445,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 		}
 	}
 	/* the classic screen, if the application gets it, is the display from now on: before the 24-bit screen block is sized */
-	classic_screen_choose(path, file, host, name, l->img.lowmem.host);
+	classic_screen_choose(path, file, host, name, l->img.lowmem.host, 0);
 	if (l->img.addr24)
 		place_screen_block(&ch, host);
 	if (l->mem.zone)  /* the records are below 16 MiB for 24-bit addressing, below 2 GiB for 32-bit like the zone */
@@ -537,7 +537,7 @@ int classic_process_screen(const char *path, const struct cfm_file *file, const 
 	char name[NAME_MAX_BYTES + 1];
 
 	snprintf(name, sizeof name, "%s", base != NULL ? base + 1 : path);
-	return classic_screen_choose(path, file, host, name, NULL);
+	return classic_screen_choose(path, file, host, name, NULL, 1);
 }
 
 int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *err)
