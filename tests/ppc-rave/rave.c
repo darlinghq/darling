@@ -375,7 +375,9 @@ static void stage4(TQAEngine *engine, TQADevice *device, unsigned char *target)
 		renderStart(c, NULL);
 		METHOD(c, drawBitmap, TQADrawBitmap)(c, &at, bitmap);
 		renderEnd(c, NULL);
-		CHECK(pixel(target, 8 + 6, 8 + 6)[1] == 255 && pixel(target, 8 + 10, 8 + 6)[3] == 255, "kQATag_BitmapScale doubles the bitmap");
+		// the left two columns of 4 are red: 8 pixels wide at scale 2, so x 8..11 is red and 12..15 shows the background
+		CHECK(pixel(target, 10, 14)[1] == 255 && pixel(target, 10, 14)[3] == 0 && pixel(target, 14, 14)[1] == 0 &&
+		      pixel(target, 14, 14)[3] == 255 && pixel(target, 10, 20)[1] == 0, "kQATag_BitmapScale doubles the bitmap");
 		QABitmapDelete(engine, bitmap);
 		QADrawContextDelete(c);
 	}
@@ -395,11 +397,11 @@ static void stage4(TQAEngine *engine, TQADevice *device, unsigned char *target)
 		renderStart(c, NULL);
 		quad(c, 0, 0, 16, 16, 0.0f, 1, 0, 0, 1);      // at fog depth 0: no fog
 		quad(c, 16, 0, 32, 16, 0.5f, 1, 0, 0, 1);     // halfway: half way to the fog color
-		quad(c, 32, 0, 48, 16, 1.0f, 1, 0, 0, 1);     // at the end: the fog color
+		quad(c, 32, 0, 48, 16, 0.999f, 1, 0, 0, 1);   // at the end (a z of 1.0 does not pass the z test against the cleared 1.0)
 		renderEnd(c, NULL);
 		CHECK(pixel(target, 8, 8)[1] == 255 && pixel(target, 8, 8)[2] == 0, "linear fog: no fog at the start (%u %u)", pixel(target, 8, 8)[1], pixel(target, 8, 8)[2]);
 		CHECK(near(pixel(target, 24, 8)[1], 255) && near(pixel(target, 24, 8)[2], 128), "linear fog: half fogged in the middle (%u %u)", pixel(target, 24, 8)[1], pixel(target, 24, 8)[2]);
-		CHECK(pixel(target, 40, 8)[2] == 255 && pixel(target, 40, 8)[3] == 255, "linear fog: the fog color at the end (%u %u)", pixel(target, 40, 8)[2], pixel(target, 40, 8)[3]);
+		CHECK(pixel(target, 40, 8)[2] >= 250 && pixel(target, 40, 8)[3] >= 250, "linear fog: the fog color at the end (%u %u)", pixel(target, 40, 8)[2], pixel(target, 40, 8)[3]);
 		setInt(c, kQATag_FogMode, 0);
 		setInt(c, kQATag_AlphaTestFunc, kQAAlphaTest_GT);
 		setFloat(c, kQATag_AlphaTestRef, 0.5f);
