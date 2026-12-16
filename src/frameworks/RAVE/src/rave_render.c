@@ -99,10 +99,14 @@ static GLenum depth_func(unsigned long z)
 	}
 }
 
-/* Fog (kQATag_FogMode and the variables of the fog). The fog depth of a vertex is its z scaled by kQATag_FogMaxDepth, the
-   depth that a z of 1.0 stands for (GUESS: the docs say the engine needs the depth range for fog from the vertices, whose
-   z is not a distance; a linear mapping is the reading that makes FogStart and FogEnd distances). The mode
-   kQAFogMode_Alpha is not offered, and draws as no fog. */
+/* Fog (kQATag_FogMode and the variables of the fog). The fog depth of a vertex is its w, the reciprocal of its invW:
+   RAVE.h describes kQATag_FogMaxDepth as the maximum value of 1.0 / invW, and FogStart and FogEnd are depths in the same
+   units, so a vertex that is a distance d from the viewer is fogged by d whatever its z (a perspective z is near 1.0 over
+   most of the view). The linear mode takes the depth as it is. The exponential modes take it as a fraction of
+   kQATag_FogMaxDepth (GUESS, inference: the formulas in RAVE.h are in terms of a z, and a density of 1.0, which programs
+   use, only leaves a scene visible when the depth the density multiplies runs from 0.0 to 1.0). A vertex with an invW of
+   zero (a program without perspective) is taken to have a z that is linear in the depth. The mode kQAFogMode_Alpha is not
+   offered, and draws as no fog. */
 enum { kFog_None = 0, kFog_Alpha = 1, kFog_Linear = 2, kFog_Exp = 3, kFog_Exp2 = 4 };
 
 static int fog_enabled(const struct rave_context *c)
@@ -112,11 +116,19 @@ static int fog_enabled(const struct rave_context *c)
 	return mode == kFog_Linear || mode == kFog_Exp || mode == kFog_Exp2;
 }
 
-static float fog_depth(const struct rave_context *c, float z)
+static float fog_depth(const struct rave_context *c, float z, float inv_w)
 {
 	float max = c->float_state[kQATag_FogMaxDepth];
+	int linear = c->int_state[kQATag_FogMode] == kFog_Linear;
+	float depth;
 
-	return max > 0.0f ? z * max : z;
+	if (inv_w > 0.0f)
+		depth = 1.0f / inv_w;
+	else
+		depth = max > 0.0f ? z * max : z;
+	if (!linear && max > 0.0f)
+		depth /= max;
+	return depth;
 }
 
 static void apply_fog(struct rave_context *c)
@@ -286,7 +298,7 @@ static void put_vertex(const struct rave_context *c, const TQAVGouraud *v)
 {
 	glColor4f(v->r, v->g, v->b, v->a);
 	if (fog_enabled(c))
-		glFogCoordf(fog_depth(c, v->z));
+		glFogCoordf(fog_depth(c, v->z, v->invW));
 	glVertex3f(v->x, v->y, v->z);
 }
 
@@ -443,7 +455,7 @@ static long setup_texture(struct rave_context *c)
 static void put_texture_vertex(const struct rave_context *c, const TQAVTexture *v, long ops)
 {
 	if (fog_enabled(c))
-		glFogCoordf(fog_depth(c, v->z));
+		glFogCoordf(fog_depth(c, v->z, v->invW));
 	if (ops < 0) {
 		glColor4f(v->r, v->g, v->b, v->a);
 	} else {
@@ -548,7 +560,7 @@ void rave_draw_bitmap(struct rave_context *c, const TQAVGouraud *v, const TQABit
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 	glColor4f(1.0f, 1.0f, 1.0f, v->a);
 	if (fog_enabled(c))
-		glFogCoordf(fog_depth(c, v->z));
+		glFogCoordf(fog_depth(c, v->z, v->invW));
 	glBegin(GL_QUADS);
 	glTexCoord2f(0.0f, 0.0f); glVertex3f(x0, y0, v->z);
 	glTexCoord2f(1.0f, 0.0f); glVertex3f(x1, y0, v->z);

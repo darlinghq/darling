@@ -48,6 +48,17 @@ static void quad(TQADrawContext *c, float x0, float y0, float x1, float y1, floa
 	METHOD(c, drawTriGouraud, TQADrawTriGouraud)(c, &v0, &v2, &v3, kQATriFlags_None);
 }
 
+// A rectangle at a distance from the viewer: the z of every vertex is the same near-1.0 value that a perspective projection
+// gives over most of the view, and invW is the reciprocal of the distance
+static void quadAtDepth(TQADrawContext *c, float x0, float y0, float x1, float y1, float depth, float r, float g, float b, float a)
+{
+	TQAVGouraud v0 = vertex(x0, y0, 0.99f, r, g, b, a), v1 = vertex(x1, y0, 0.99f, r, g, b, a);
+	TQAVGouraud v2 = vertex(x1, y1, 0.99f, r, g, b, a), v3 = vertex(x0, y1, 0.99f, r, g, b, a);
+	v0.invW = v1.invW = v2.invW = v3.invW = 1.0f / depth;
+	METHOD(c, drawTriGouraud, TQADrawTriGouraud)(c, &v0, &v1, &v2, kQATriFlags_None);
+	METHOD(c, drawTriGouraud, TQADrawTriGouraud)(c, &v0, &v2, &v3, kQATriFlags_None);
+}
+
 enum { W = 64, H = 32 };
 
 // A memory device of ARGB32 pixels
@@ -391,17 +402,28 @@ static void stage4(TQAEngine *engine, TQADevice *device, unsigned char *target)
 		setFloat(c, kQATag_FogColor_r, 1.0f);
 		setFloat(c, kQATag_FogColor_g, 1.0f);
 		setFloat(c, kQATag_FogColor_b, 1.0f);
-		setFloat(c, kQATag_FogStart, 0.0f);
-		setFloat(c, kQATag_FogEnd, 1.0f);
-		setFloat(c, kQATag_FogMaxDepth, 1.0f);
+		// FogMaxDepth is the maximum of 1.0 / invW (RAVE.h): the fog depth of a vertex is its w, not its z
+		setFloat(c, kQATag_FogStart, 10.0f);
+		setFloat(c, kQATag_FogEnd, 20.0f);
+		setFloat(c, kQATag_FogMaxDepth, 20.0f);
 		renderStart(c, NULL);
-		quad(c, 0, 0, 16, 16, 0.0f, 1, 0, 0, 1);      // at fog depth 0: no fog
-		quad(c, 16, 0, 32, 16, 0.5f, 1, 0, 0, 1);     // halfway: half way to the fog color
-		quad(c, 32, 0, 48, 16, 0.999f, 1, 0, 0, 1);   // at the end (a z of 1.0 does not pass the z test against the cleared 1.0)
+		quadAtDepth(c, 0, 0, 16, 16, 10.0f, 1, 0, 0, 1);    // at FogStart: no fog, although z is near 1.0
+		quadAtDepth(c, 16, 0, 32, 16, 15.0f, 1, 0, 0, 1);   // halfway: half way to the fog color
+		quadAtDepth(c, 32, 0, 48, 16, 20.0f, 1, 0, 0, 1);   // at FogEnd: the fog color
 		renderEnd(c, NULL);
-		CHECK(pixel(target, 8, 8)[1] == 255 && pixel(target, 8, 8)[2] == 0, "linear fog: no fog at the start (%u %u)", pixel(target, 8, 8)[1], pixel(target, 8, 8)[2]);
+		CHECK(pixel(target, 8, 8)[1] == 255 && near(pixel(target, 8, 8)[2], 0), "linear fog: no fog at the start, from invW and not from z (%u %u)", pixel(target, 8, 8)[1], pixel(target, 8, 8)[2]);
 		CHECK(near(pixel(target, 24, 8)[1], 255) && near(pixel(target, 24, 8)[2], 128), "linear fog: half fogged in the middle (%u %u)", pixel(target, 24, 8)[1], pixel(target, 24, 8)[2]);
 		CHECK(pixel(target, 40, 8)[2] >= 250 && pixel(target, 40, 8)[3] >= 250, "linear fog: the fog color at the end (%u %u)", pixel(target, 40, 8)[2], pixel(target, 40, 8)[3]);
+		// the exponential mode: the depth is a fraction of FogMaxDepth, so that a density of 1.0 leaves the far end visible
+		// (an inference, see rave_render.c)
+		setInt(c, kQATag_FogMode, 3);                 // kQAFogMode_Exponential
+		setFloat(c, kQATag_FogDensity, 1.0f);
+		renderStart(c, NULL);
+		quadAtDepth(c, 0, 0, 16, 16, 10.0f, 1, 0, 0, 1);    // exp(-0.5): 39% fog color
+		quadAtDepth(c, 16, 0, 32, 16, 20.0f, 1, 0, 0, 1);   // exp(-1.0): 63% fog color
+		renderEnd(c, NULL);
+		CHECK(near(pixel(target, 8, 8)[2], 100), "exponential fog at half of FogMaxDepth (%u)", pixel(target, 8, 8)[2]);
+		CHECK(near(pixel(target, 24, 8)[2], 161), "exponential fog at FogMaxDepth (%u)", pixel(target, 24, 8)[2]);
 		setInt(c, kQATag_FogMode, 0);
 		setInt(c, kQATag_AlphaTestFunc, kQAAlphaTest_GT);
 		setFloat(c, kQATag_AlphaTestRef, 0.5f);
