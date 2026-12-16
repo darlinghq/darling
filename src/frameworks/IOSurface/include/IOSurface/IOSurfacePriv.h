@@ -24,7 +24,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+// The mask selects which fields of the surface metadata to update.
 __BEGIN_DECLS
+kern_return_t IOSurfaceSetBulkAttachments2(IOSurfaceRef surface, const void *bytes, size_t length, uint64_t mask);
+kern_return_t IOSurfaceGetBulkAttachments(IOSurfaceRef surface, void *bytes, size_t *length);
 extern const CFStringRef kIOSurfaceCreationProperties;
 extern const CFStringRef kIOSurfaceName;
 __END_DECLS

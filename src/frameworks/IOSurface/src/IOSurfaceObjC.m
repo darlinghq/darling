@@ -55,6 +55,8 @@ static io_service_t g_surfaceService;
 #define SHARED_MAGIC 0x49535246 // 'ISRF'
 #define SHARED_VERSION 3
 
+enum { kBulkAttachmentSize = 132 };
+
 enum
 {
 	kSharedPlanar = 1 << 0,
@@ -101,13 +103,15 @@ struct SharedHeader
 	// Published after writing a property list outside the mapped planes.
 	// Older surfaces had zero-filled padding here.
 	_Atomic uint64_t attachmentsOffset;
+	// Bulk metadata occupies previously zeroed space in the header page.
+	uint8_t bulkAttachments[kBulkAttachmentSize];
 };
 
 _Static_assert(offsetof(struct SharedHeader, planes) == 40, "shared header layout");
 _Static_assert(offsetof(struct SharedHeader, cpuVersion) == 432, "shared header layout");
 _Static_assert(offsetof(struct SharedHeader, memoryProcesses) == 456, "shared header layout");
 _Static_assert(offsetof(struct SharedHeader, attachmentsOffset) == 464, "shared header layout");
-_Static_assert(sizeof(struct SharedHeader) == 472, "shared header layout");
+_Static_assert(offsetof(struct SharedHeader, bulkAttachments) == 472, "shared header layout");
 
 typedef struct
 {
@@ -1700,6 +1704,65 @@ static int lockAttachmentFile(ImplData* data, int operation)
 		return fd;
 	close(fd);
 	return -1;
+}
+
+// Each mask bit selects one field even if the caller supplied a short
+// buffer. Bytes missing from a selected field are set to zero.
+static const struct { uint8_t offset, size; } bulkAttachmentFields[] = {
+	{0, 32}, {32, 16}, {48, 8}, {56, 1}, {57, 1}, {58, 1},
+	{59, 1}, {60, 1}, {61, 1}, {62, 1}, {63, 1}, {64, 24},
+	{88, 4}, {92, 8}, {100, 1}, {104, 8}, {112, 4}, {101, 1},
+	{102, 1}, {116, 12}, {128, 2}, {130, 2},
+};
+
+kern_return_t IOSurfaceSetBulkAttachments2(IOSurfaceRef surface, const void *bytes, size_t length, uint64_t mask)
+{
+	if (!surface || (!bytes && length > 0))
+		return kIOReturnBadArgument;
+	if (length > kBulkAttachmentSize)
+		return kIOReturnError;
+
+	IOSurface* object = (IOSurface*) surface;
+	ImplData* data = (ImplData*) object->_impl;
+	uint8_t input[kBulkAttachmentSize] = {0};
+	if (length > 0)
+		memcpy(input, bytes, length);
+
+	@synchronized (object) {
+		int fd = lockAttachmentFile(data, LOCK_EX);
+		if (data->fd >= 0 && fd < 0)
+			return kIOReturnError;
+		for (size_t bit = 0; bit < sizeof(bulkAttachmentFields) / sizeof(*bulkAttachmentFields); ++bit) {
+			if ((mask & (UINT64_C(1) << bit)) == 0)
+				continue;
+			size_t offset = bulkAttachmentFields[bit].offset;
+			memcpy(data->shared->bulkAttachments + offset, input + offset, bulkAttachmentFields[bit].size);
+		}
+		if (fd >= 0)
+			close(fd);
+	}
+	return kIOReturnSuccess;
+}
+
+kern_return_t IOSurfaceGetBulkAttachments(IOSurfaceRef surface, void *bytes, size_t *length)
+{
+	if (!surface || !bytes || !length)
+		return kIOReturnBadArgument;
+	size_t size = *length;
+	if (size > kBulkAttachmentSize)
+		return kIOReturnError;
+
+	IOSurface* object = (IOSurface*) surface;
+	ImplData* data = (ImplData*) object->_impl;
+	@synchronized (object) {
+		int fd = lockAttachmentFile(data, LOCK_SH);
+		if (data->fd >= 0 && fd < 0)
+			return kIOReturnError;
+		memcpy(bytes, data->shared->bulkAttachments, size);
+		if (fd >= 0)
+			close(fd);
+	}
+	return kIOReturnSuccess;
 }
 
 static uint64_t attachmentDataStart(ImplData* data)
