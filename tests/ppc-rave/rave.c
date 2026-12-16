@@ -719,7 +719,7 @@ int main(void)
 				v[k].y = (k >= 2) ? 32.0f : 0.0f;
 				v[k].z = 0.5f; v[k].invW = 1.0f; v[k].a = 1.0f;
 				v[k].uOverW = (k == 1 || k == 2) ? 1.0f : 0.0f;
-				v[k].vOverW = (k >= 2) ? 1.0f : 0.0f;
+				v[k].vOverW = (k >= 2) ? 0.0f : 1.0f;   // v = 0 is the lower left corner of the image (TN1125): the top of the quad is v = 1
 			}
 			METHOD(c3, drawTriTexture, TQADrawTriTexture)(c3, &v[0], &v[1], &v[2], kQATriFlags_None);
 			METHOD(c3, drawTriTexture, TQADrawTriTexture)(c3, &v[0], &v[2], &v[3], kQATriFlags_None);
@@ -732,8 +732,38 @@ int main(void)
 			CHECK(g[1] == 0 && g[2] == 255 && g[3] == 0, "texel (1, 0) is green (%u %u %u)", g[1], g[2], g[3]);
 			CHECK(b[1] == 0 && b[2] == 0 && b[3] == 255, "texel (2, 0) is blue (%u %u %u)", b[1], b[2], b[3]);
 			CHECK(w[1] == 255 && w[2] == 255 && w[3] == 255, "texel (3, 0) is white (%u %u %u)", w[1], w[2], w[3]);
-			CHECK(y[1] == 255 && y[2] == 255 && y[3] == 0, "texel (1, 1) is yellow, so v grows downward (%u %u %u)", y[1], y[2], y[3]);
+			CHECK(y[1] == 255 && y[2] == 255 && y[3] == 0, "texel (1, 1) is yellow, so the first row of the image is at v = 1 (%u %u %u)", y[1], y[2], y[3]);
 			CHECK(near(bg[2], 64), "the background is outside the quad (%u %u %u)", bg[1], bg[2], bg[3]);
+		}
+
+		// kQATexture_FlipOrigin: the image is stored with its lower row first, so its first row is at v = 0
+		{
+			TQATexture *flipped = NULL;
+			TQAVTexture v[4];
+			int k;
+
+			CHECK(QATextureNew(engine, kQATexture_FlipOrigin, kQAPixel_ARGB32, &image, &flipped) == kQANoErr && flipped != NULL,
+			      "QATextureNew with kQATexture_FlipOrigin");
+			QATextureDetach(engine, flipped);
+			METHOD(c3, setPtr, TQASetPtr)(c3, kQATag_Texture, flipped);
+			renderStart(c3, NULL);
+			memset(v, 0, sizeof v);
+			for (k = 0; k < 4; k++) {
+				v[k].x = (k == 1 || k == 2) ? 32.0f : 0.0f;
+				v[k].y = (k >= 2) ? 32.0f : 0.0f;
+				v[k].z = 0.5f; v[k].invW = 1.0f; v[k].a = 1.0f;
+				v[k].uOverW = (k == 1 || k == 2) ? 1.0f : 0.0f;
+				v[k].vOverW = (k >= 2) ? 1.0f : 0.0f;   // v = 0 at the top
+			}
+			METHOD(c3, drawTriTexture, TQADrawTriTexture)(c3, &v[0], &v[1], &v[2], kQATriFlags_None);
+			METHOD(c3, drawTriTexture, TQADrawTriTexture)(c3, &v[0], &v[2], &v[3], kQATriFlags_None);
+			renderEnd(c3, NULL);
+			CHECK(pixel(target, 4, 4)[1] == 255 && pixel(target, 4, 4)[2] == 0 && pixel(target, 4, 4)[3] == 0,
+			      "with kQATexture_FlipOrigin the first row of the image is at v = 0: texel (0, 0) is red");
+			CHECK(pixel(target, 12, 12)[1] == 255 && pixel(target, 12, 12)[2] == 255 && pixel(target, 12, 12)[3] == 0,
+			      "with kQATexture_FlipOrigin texel (1, 1) is yellow, v = 0.25 down from the top");
+			METHOD(c3, setPtr, TQASetPtr)(c3, kQATag_Texture, texture);
+			QATextureDelete(engine, flipped);
 		}
 
 		// Modulate: the texel color is scaled by kd
@@ -745,7 +775,7 @@ int main(void)
 			memset(v, 0, sizeof v);
 			for (k = 0; k < 3; k++) {
 				v[k].x = (k == 1) ? 32.0f : 0.0f; v[k].y = (k == 2) ? 32.0f : 0.0f; v[k].z = 0.5f; v[k].invW = 1.0f; v[k].a = 1.0f;
-				v[k].uOverW = 0.1f; v[k].vOverW = 0.1f;   // inside texel (0, 0): red
+				v[k].uOverW = 0.1f; v[k].vOverW = 0.9f;   // inside texel (0, 0): red
 				v[k].kd_r = 0.5f; v[k].kd_g = 1.0f; v[k].kd_b = 1.0f;
 			}
 			METHOD(c3, drawVTexture, TQADrawVTexture)(c3, 3, kQAVertexMode_Tri, v, NULL);
@@ -766,7 +796,7 @@ int main(void)
 			for (k = 0; k < 4; k++) {
 				v[k].x = ((k == 1 || k == 2) ? 32.0f : 0.0f) + 16.0f; v[k].y = (k >= 2) ? 16.0f : 0.0f;
 				v[k].z = 0.5f; v[k].invW = 1.0f; v[k].a = 1.0f;
-				v[k].uOverW = (k == 1 || k == 2) ? 1.0f : 0.0f; v[k].vOverW = (k >= 2) ? 1.0f : 0.0f;
+				v[k].uOverW = (k == 1 || k == 2) ? 1.0f : 0.0f; v[k].vOverW = (k >= 2) ? 0.0f : 1.0f;
 			}
 			METHOD(c3, submitVerticesTexture, TQASubmitVerticesTexture)(c3, 4, v);
 			METHOD(c3, drawTriMeshTexture, TQADrawTriMeshTexture)(c3, 2, tris);

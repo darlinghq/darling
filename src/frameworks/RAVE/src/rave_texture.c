@@ -59,7 +59,7 @@ void rave_texture_free(TQATexture *texture)
 
 /* The images of a texture or bitmap in 8 bit RGBA, `levels` of them; the sizes of the levels are those of the first one
    halved, down to 1 */
-static TQAError make_image(unsigned long flags, TQAImagePixelType pixelType, const TQAImage images[], int levels,
+static TQAError make_image(unsigned long flags, int reverse_rows, TQAImagePixelType pixelType, const TQAImage images[], int levels,
 	TQATexture **newTexture)
 {
 	TQATexture *t;
@@ -91,8 +91,9 @@ static TQAError make_image(unsigned long flags, TQAImagePixelType pixelType, con
 			return kQAOutOfMemory;
 		}
 		for (y = 0; y < h; y++) {
-			/* kQATexture_FlipOrigin: the image is stored bottom up */
-			long row = (flags & kQATexture_FlipOrigin) ? h - 1 - y : y;
+			/* the first row of the OpenGL image is the one at v = 0 (a texture) or the top one (a bitmap); reverse_rows says that
+			   the first row in memory is not that one */
+			long row = reverse_rows ? h - 1 - y : y;
 			const unsigned char *source = (const unsigned char *) image->pixmap + (size_t) row * (size_t) image->rowBytes;
 
 			for (x = 0; x < w; x++)
@@ -125,7 +126,10 @@ TQAError rave_texture_new(unsigned long flags, TQAImagePixelType pixelType, cons
 		for (levels = 1; size > 1; size >>= 1)
 			levels++;
 	}
-	return make_image(flags, pixelType, images, levels, newTexture);
+	/* Apple's TN1125 (Texture Mapping with RAVE, public) ("a (u,v) coordinate of 0,0 is in the lower left corner of the texture map"): the image in memory
+	   is top row first, as a QuickDraw pixel map is, so v = 0 is its last row, unless kQATexture_FlipOrigin says the image is
+	   stored with the lower row first. */
+	return make_image(flags, !(flags & kQATexture_FlipOrigin), pixelType, images, levels, newTexture);
 }
 
 /* A bitmap is one image of any size (the sizes of a texture are limited to powers of two; a bitmap is drawn at a vertex
@@ -145,8 +149,8 @@ TQAError rave_bitmap_new(unsigned long flags, TQAImagePixelType pixelType, const
 	if (pixelType != kQAPixel_RGB16 && pixelType != kQAPixel_ARGB16 && pixelType != kQAPixel_RGB32 &&
 		pixelType != kQAPixel_ARGB32)
 		return kQANotSupported;
-	/* kQABitmap_FlipOrigin has the value of kQATexture_FlipOrigin's meaning: the image is stored bottom up */
-	error = make_image((flags & kQABitmap_FlipOrigin) ? kQATexture_FlipOrigin : 0, pixelType, image, 1, &t);
+	/* a bitmap is drawn with its top row at the vertex: kQABitmap_FlipOrigin says it is stored bottom up */
+	error = make_image(flags, (flags & kQABitmap_FlipOrigin) != 0, pixelType, image, 1, &t);
 	if (error != kQANoErr)
 		return error;
 	b = calloc(1, sizeof *b);
