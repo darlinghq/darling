@@ -176,6 +176,8 @@ struct OpaqueWindowPtr
 	bool hasContentColor;
 	WindowGroupRef group;    // NULL: the default group of the window's class
 	struct OpaqueWindowPtr* next;   // behind this one
+	struct OpaqueWindowPtr* ownerWindow;   // the window the window system was told owns this one, NULL for none
+	UInt32 shownSeq;                       // the order the windows were first shown in, 0 before that
 };
 
 struct OpaqueWindowGroupRef
@@ -194,6 +196,9 @@ static struct OpaqueWindowPtr* g_appModalWindow; // the window that is applicati
 static WindowRef g_userFocusWindow; // set by SetUserFocusWindow, NULL for kUserFocusAuto
 static CGSWindowID g_keyWindow;     // the window of the process that has the keyboard focus, 0 for none
 static bool g_focusCheckQueued;
+static void windowLeftScreen(WindowRef gone);
+static WindowRef g_classicAnchor;   // the window of a classic program that the program's other windows belong to
+static UInt32 g_shownCounter;
 
 // The default handler of every window: what a window does when its handlers did not handle an event
 static OSStatus windowDefaultHandler(EventHandlerCallRef call, EventRef event, void* userData);
@@ -1553,7 +1558,16 @@ static void destroyWindow(WindowRef window)
 		g_appModalWindow = NULL;
 
 	if (window->cgsWindow)
+	{
+		// What was attached to the window is shown again before the window system forgets the window
+		if (!window->screen && window->visible)
+		{
+			window->visible = false;
+			CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderOut, 0);
+			windowLeftScreen(window);
+		}
 		CGSReleaseWindow(connection(), window->cgsWindow);
+	}
 
 	while (window->properties)
 	{
@@ -1818,12 +1832,116 @@ static void screenUncovered(struct ScreenVisibility* before)
 }
 
 // Shows, hides or raises the window system's window, or paints the window of the classic screen again
+// The window that owns the window, for a window system that cannot place a window itself but can attach it to another one
+// (see _CGSWindowSetOwner), NULL for none.
+//  - A classic program keeps its windows together: all of them belong to the first one that was shown, which is the anchor
+//    (the classic Window Manager gives a program one window layer, whose windows come to the front together).
+//  - A floating or utility window belongs to the frontmost document window.
+static WindowRef ownerOfWindow(WindowRef window)
+{
+	if (window->screen)
+		return NULL;
+	if (window->classic)
+		return g_classicAnchor != NULL && g_classicAnchor != window && g_classicAnchor->visible ? g_classicAnchor : NULL;
+	if (!isFloating(window))
+		return NULL;
+
+	WindowRef owner = NULL;
+
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w && !owner; w = w->next)
+	{
+		if (w != window && w->visible && !w->collapsed && !w->screen && w->cgsWindow && !isFloating(w) &&
+			layerOfClass(w->windowClass) == 0)
+			owner = w;
+	}
+	pthread_mutex_unlock(&g_lock);
+	return owner;
+}
+
+// Tells the window system which window owns the window, before the window is shown.
+static void attachToOwner(WindowRef window)
+{
+	if (window->classic && (g_classicAnchor == NULL || !g_classicAnchor->visible))
+		g_classicAnchor = window;
+	if (window->shownSeq == 0)
+		window->shownSeq = ++g_shownCounter;
+	window->ownerWindow = ownerOfWindow(window);
+	_CGSWindowSetOwner(connection(), window->cgsWindow, window->ownerWindow ? window->ownerWindow->cgsWindow : 0);
+}
+
+static void orderWindowSystem(WindowRef window, CGSWindowOrderingMode mode);
+
+// A floating window that was shown before any document window had no owner to be attached to: it is shown again, attached to
+// the document window that now is on the screen.
+static void ownWaitingFloatingWindows(WindowRef document)
+{
+	WindowRef waiting[16];
+	int count = 0;
+
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w && count < 16; w = w->next)
+	{
+		if (w != document && w->visible && !w->collapsed && !w->screen && w->cgsWindow && !w->classic && isFloating(w) &&
+			w->ownerWindow == NULL)
+			waiting[count++] = w;
+	}
+	pthread_mutex_unlock(&g_lock);
+	for (int i = 0; i < count; i++)
+		orderWindowSystem(waiting[i], kCGSOrderAbove);
+}
+
+// A window the window system had other windows attached to is gone from the screen: they lose the attachment and are shown
+// again, attached to a new owner (the next window of the program for a classic one, which becomes its anchor).
+static void windowLeftScreen(WindowRef gone)
+{
+	WindowRef again[64];
+	int count = 0;
+
+	if (gone == g_classicAnchor)
+	{
+		WindowRef anchor = NULL;
+
+		pthread_mutex_lock(&g_lock);
+		for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)
+		{
+			if (w != gone && w->classic && w->visible && !w->screen && w->cgsWindow && (!anchor || w->shownSeq < anchor->shownSeq))
+				anchor = w;
+		}
+		pthread_mutex_unlock(&g_lock);
+		g_classicAnchor = anchor;
+		if (anchor)
+			again[count++] = anchor;
+	}
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w && count < 64; w = w->next)
+	{
+		if (w != gone && w->ownerWindow == gone && w->visible && !w->screen && w->cgsWindow && w != g_classicAnchor)
+			again[count++] = w;
+	}
+	pthread_mutex_unlock(&g_lock);
+	for (int i = 0; i < count; i++)
+	{
+		// A window whose owner was the one that left has lost its role with it: showing it names the new owner
+		again[i]->ownerWindow = NULL;
+		orderWindowSystem(again[i], kCGSOrderAbove);
+	}
+}
+
 static void orderWindowSystem(WindowRef window, CGSWindowOrderingMode mode)
 {
 	if (window->screen)
+	{
 		repaintOnScreen(window);
-	else
-		CGSOrderWindow(connection(), window->cgsWindow, mode, 0);
+		return;
+	}
+	if (mode != kCGSOrderOut)
+		attachToOwner(window);
+	CGSOrderWindow(connection(), window->cgsWindow, mode, 0);
+	if (mode == kCGSOrderOut)
+		windowLeftScreen(window);
+	else if (!window->classic && !isFloating(window) && layerOfClass(window->windowClass) == 0)
+		ownWaitingFloatingWindows(window);
 }
 
 // The window of the application that is directly in front of this one in the window list and on the screen, or NULL
@@ -1854,9 +1972,12 @@ static void orderOnScreen(WindowRef window)
 		repaintOnScreen(window);
 		return;
 	}
+	attachToOwner(window);
 	front = onScreenWindowInFront(window);
 	if (front == NULL || CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderBelow, front->cgsWindow) != kCGErrorSuccess)
 		CGSOrderWindow(connection(), window->cgsWindow, kCGSOrderAbove, 0);
+	if (!window->classic && !isFloating(window) && layerOfClass(window->windowClass) == 0)
+		ownWaitingFloatingWindows(window);
 }
 
 void ShowWindow(WindowRef window)
