@@ -60,6 +60,10 @@ int main(void)
 		CHECK([NLLanguageEnglish isEqualToString:@"en"] && [NLLanguageUndetermined isEqualToString:@"und"], "language strings");
 		CHECK([NLTagSchemeLexicalClass isEqualToString:@"LexicalClass"] &&
 		      [NLTagSchemeNameTypeOrLexicalClass isEqualToString:@"NameTypeOrLexicalClass"], "tag scheme strings");
+		// NLTagSchemeLemma is exported (Xcode imports it); the public header does not give its value, so only presence is checked
+		CHECK(NLTagSchemeLemma != nil && [NLTagSchemeLemma isKindOfClass:[NSString class]] && [NLTagSchemeLemma length] > 0, "NLTagSchemeLemma");
+		// the commit's stated convention: the same string as Foundation's public NSLinguisticTagSchemeLemma
+		CHECK([NLTagSchemeLemma isEqualToString:NSLinguisticTagSchemeLemma], "NLTagSchemeLemma equals NSLinguisticTagSchemeLemma");
 		CHECK([NLTagNoun isEqualToString:@"Noun"] && [NLTagVerb isEqualToString:@"Verb"] &&
 		      [NLTagAdjective isEqualToString:@"Adjective"] && [NLTagNumber isEqualToString:@"Number"] &&
 		      [NLTagPersonalName isEqualToString:@"PersonalName"] &&

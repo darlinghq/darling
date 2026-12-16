@@ -5,6 +5,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#define DARLING_ELFCALLS_HAS_ARM64_GUEST_HWCAP 1
+
 struct darling_thread_create_callbacks {
 	unsigned int (*thread_self_trap)(void);
 	void (*thread_set_tsd_base)(void*, int);
@@ -103,6 +105,13 @@ struct elf_calls
 	// negative errno on failure. NULL when the guest's syscalls go to the
 	// kernel as they are.
 	long (*linux_signal_syscall)(int nr, long a1, long a2, long a3, long a4);
+};
+
+// Only the emulated ARM64 loader publishes this extension and its full size.
+struct arm64_elf_calls {
+	struct elf_calls common;
+	// Linux guest HWCAP (word 0) and HWCAP2 (word 1).
+	uint64_t (*guest_hwcap)(unsigned int word);
 };
 
 /* Table entries and dlsym results are raw host addresses, but arm64e

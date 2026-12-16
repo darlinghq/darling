@@ -61,6 +61,10 @@ void _HISetMenuID(MenuRef menu, MenuID menuID);
 void _HISetMenuSize(MenuRef menu, SInt16 width, SInt16 height);
 bool _HIMenuContains(MenuRef menu, MenuRef inner);
 MenuID _HIHilitedMenuID(void);
+#if !__LP64__
+// The menu definition function of the application that draws the menu (SetMenuDefinition), NULL for the standard one
+MenuDefUPP _HIMenuDefinition(MenuRef menu);
+#endif
 
 // The menu bar menus, retained; the caller releases every one and frees the array
 ItemCount _HICopyMenuBarMenus(MenuRef** outMenus);

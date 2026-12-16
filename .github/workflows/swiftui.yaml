@@ -1,0 +1,131 @@
+name: SwiftUI
+
+# Builds SwiftUI.framework (OpenSwiftUI, see src/external/swift/overlays/OpenSwiftUI/README.md) for the
+# x86_64 and arm64 slices and uploads it. The DEB job builds it too, but only a package comes out of
+# several hours; this job takes the `openswiftui` target alone, so a break in it shows up on its own.
+# DARLING_BUILD_OPENSWIFTUI=ON turns "SwiftUI is not built" (a missing toolchain, an old submodule
+# pointer) into an error instead of a quiet skip.
+
+on:
+  push:
+    paths:
+      - 'src/external/swift'
+      - 'src/external/OpenSwiftUI'
+      - 'src/external/OpenAttributeGraph'
+      - 'src/external/OpenRenderBox'
+      - 'src/external/OpenObservation'
+      - 'src/external/OpenCoreGraphics'
+      - 'src/external/swift-log'
+      - 'src/external/swift-runtime-headers'
+      - '.github/workflows/swiftui.yaml'
+  pull_request:
+    paths:
+      - 'src/external/swift'
+      - 'src/external/OpenSwiftUI'
+      - 'src/external/OpenAttributeGraph'
+      - 'src/external/OpenRenderBox'
+      - 'src/external/OpenObservation'
+      - 'src/external/OpenCoreGraphics'
+      - 'src/external/swift-log'
+      - 'src/external/swift-runtime-headers'
+      - '.github/workflows/swiftui.yaml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
+
+jobs:
+  # Same gate as actions.yaml and webkit.yaml.
+  approval:
+    if: >-
+      !(github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) &&
+      github.event_name != 'workflow_dispatch' &&
+      !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
+    runs-on: ubuntu-latest
+    environment: ci-approval
+    steps:
+    - run: echo "Approved"
+
+  build-swiftui:
+    needs: approval
+    if: ${{ !cancelled() && (needs.approval.result == 'success' || needs.approval.result == 'skipped') }}
+    name: Build SwiftUI.framework (x86_64, arm64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+    - name: Checkout Darling
+      uses: actions/checkout@v4
+
+    # The submodule URLs are relative, so a fork resolves them to its own, missing, repositories. Point
+    # them at darlinghq, where the pinned commits are (a no-op in darlinghq/darling itself).
+    # LFS objects of icu and swift are cached as in webkit.yaml.
+    - name: Checkout submodules
+      env:
+        GIT_LFS_SKIP_SMUDGE: 1
+      run: |
+        git config --global url."https://github.com/darlinghq/".insteadOf "https://github.com/${{ github.repository_owner }}/"
+        git submodule update --init --recursive --depth 1 --jobs 8
+
+    - name: Identify LFS-backed submodule revisions
+      id: lfs
+      run: |
+        echo "icu=$(git rev-parse HEAD:src/external/icu)" >> "$GITHUB_OUTPUT"
+        echo "swift=$(git rev-parse HEAD:src/external/swift)" >> "$GITHUB_OUTPUT"
+
+    - name: Restore LFS objects
+      uses: actions/cache@v4
+      with:
+        path: |
+          .git/modules/src/external/icu/lfs
+          .git/modules/src/external/swift/lfs
+        key: lfs-${{ steps.lfs.outputs.icu }}-${{ steps.lfs.outputs.swift }}
+
+    - name: Materialise LFS files
+      run: |
+        git -C src/external/icu lfs pull
+        git -C src/external/swift lfs pull
+
+    - name: Install dependencies
+      run: |
+        sudo apt-get update && sudo apt-get install devscripts equivs debhelper ninja-build
+        sudo mk-build-deps -i -r -t "apt-get --no-install-recommends -y" debian/control
+        sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+
+    # The runner image's Swift (/usr/local/bin/swiftc) is the toolchain the overlays need.
+    - name: Configure
+      run: |
+        swiftc --version
+        cmake -S . -B build -G Ninja \
+          -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+          -DCOMPONENTS=stock -DDARLING_SWIFT_WMO=ON \
+          "-DDARLING_ARCHS=x86_64;arm64" -DDARLING_BUILD_OPENSWIFTUI=ON
+
+    - name: Build SwiftUI
+      run: cmake --build build --target openswiftui
+
+    # Fails when the framework is missing or lacks a slice.
+    - name: Collect SwiftUI.framework
+      run: |
+        fw=$(find build -type d -name SwiftUI.framework -path '*swift*' | head -n 1)
+        test -n "$fw" || { echo "no SwiftUI.framework in the build tree"; exit 1; }
+        echo "framework: $fw"
+        bin=$(readlink -f "$fw/Versions/A/SwiftUI")
+        file "$bin"
+        file "$bin" | grep -q "universal binary with 2 architectures" || exit 1
+        file "$bin" | grep -q "x86_64" || exit 1
+        file "$bin" | grep -q "arm64" || exit 1
+        mkdir dist
+        cp -a "$fw" dist/
+        for lib in libLogging libOpenObservation libOpenAttributeGraph libOpenRenderBox; do
+          p=$(find build -name "$lib.dylib" | head -n 1)
+          test -n "$p" || { echo "no $lib.dylib"; exit 1; }
+          cp -a "$p" dist/
+        done
+        ls -lR dist | head -50
+
+    - name: Upload artifacts
+      uses: actions/upload-artifact@v4.1.0
+      with:
+        name: swiftui-framework
+        path: dist/

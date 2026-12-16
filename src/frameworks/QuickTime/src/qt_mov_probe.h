@@ -104,10 +104,10 @@ enum qt_mov_pcm_status {
 };
 
 struct qt_mov_pcm_info {
-    uint32_t format;          /* 'twos' (big-endian) or 'sowt' (little-endian) */
+    uint32_t format;          /* 'raw ' (unsigned 8-bit), 'twos' or 'sowt' */
     uint32_t sample_rate;     /* Hz, integer part of the 16.16 description rate */
     uint16_t channels;        /* 1 or 2, interleaved */
-    uint16_t bits_per_sample; /* 16 */
+    uint16_t bits_per_sample; /* 8 or 16 */
     uint32_t frame_count;     /* media samples, one sample frame each */
     size_t byte_count;        /* bytes copied to the destination */
 };

@@ -140,6 +140,16 @@ static int native_prot(int prot)
 #include "loader.c"
 #undef GEN_64BIT
 
+#if DARLING_EMU_GUEST_ARM64
+void emu_arm64_register_memory(uintptr_t start, size_t size, int prot)
+{
+	(void)start;
+	(void)size;
+	(void)prot;
+	abort(); // The fixture uses host mappings without an ARM64 CPU backend.
+}
+#endif
+
 #if defined(__aarch64__)
 #	define TEST_CPU CPU_TYPE_ARM64
 #else

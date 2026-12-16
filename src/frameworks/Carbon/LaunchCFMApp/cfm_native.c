@@ -33,7 +33,8 @@ typedef void *(*fill_fn)(void *record);
 enum {
 	BLOCK_ZONE = 0, ZONE_SIZE = 64,       /* the book's Zone record is 54 bytes, bkLim to heapData */
 	BLOCK_NAME = ZONE_SIZE, NAME_SIZE = 32,  /* a Str31 */
-	BLOCK_SYSZONE = BLOCK_NAME + NAME_SIZE,  /* the system zone record, as long as the application's */
+	BLOCK_FINDER = BLOCK_NAME + NAME_SIZE, FINDER_SIZE = 16,  /* FinderName, a Str15 */
+	BLOCK_SYSZONE = BLOCK_FINDER + FINDER_SIZE,  /* the system zone record, as long as the application's */
 	BLOCK_SCRATCH = BLOCK_SYSZONE + ZONE_SIZE, SCRATCH_SIZE = CFM_PAGE_SIZE - BLOCK_SCRATCH,
 };
 
@@ -249,6 +250,11 @@ const char *cfm_native_set_default_directory(struct cfm_native *n, const char *a
 	return "the Toolbox has no HSetVol";
 }
 
+static uint32_t native_finder_name(void *ctx)
+{
+	return ((const struct cfm_native *)ctx)->block_at + BLOCK_FINDER;
+}
+
 static uint32_t native_application_name(void *ctx)
 {
 	const struct cfm_native *n = ctx;
@@ -278,7 +284,10 @@ const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, c
 
 	for (i = 0; group != NULL && i < group->image_count; i++)
 		if (!host->open_library(host->ctx, group->images[i])) {
-			snprintf(n->message, sizeof n->message, "cannot load %s, an image of InterfaceLib's group", group->images[i]);
+			const char *why = host->library_error != NULL ? host->library_error(host->ctx) : NULL;
+
+			snprintf(n->message, sizeof n->message, "cannot load %s, an image of InterfaceLib's group%s%s", group->images[i],
+				why != NULL ? ": " : "", why != NULL ? why : "");
 			return n->message;
 		}
 	for (i = 0; i < CFM_NATIVE_COUNT; i++) {
@@ -317,6 +326,17 @@ const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, c
 		snprintf(n->message, sizeof n->message, "no routine descriptor pool (the host has no flush, or the lock cannot be made)");
 		return n->message;
 	}
+	/* the Toolbox calls the program's procedure pointers (a dialog's user items, a Time Manager task, a sound channel's callbacks) from its
+	   own threads as functions: it asks this process for what it can call (CarbonCore's MixedModeCallable.h) */
+	n->callable = (struct cfm_callable){ .upp = &n->upp };
+	n->callable_hook = (struct cfm_callable_hook){ .ctx = &n->callable, .callable = cfm_callable_proc };
+	{
+		void (*set_hook)(const struct cfm_callable_hook *) = (void (*)(const struct cfm_callable_hook *))(uintptr_t)find(find_ctx, "_MixedModeSetCallableHook");
+
+		/* a CarbonCore without the hook calls the pointers as they are */
+		if (set_hook != NULL)
+			set_hook(&n->callable_hook);
+	}
 	if (!host->map(host->ctx, CFM_PAGE_SIZE, &n->block, &n->block_at)) {
 		cfm_upp_destroy(&n->upp);
 		snprintf(n->message, sizeof n->message, "no guest memory for the zone, the application name and the scratch of the Toolbox calls");
@@ -329,13 +349,14 @@ const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, c
 		return n->message;
 	}
 	n->system_zone_at = n->block_at + BLOCK_SYSZONE;
+	memcpy(n->block + BLOCK_FINDER, "\006Finder", 7);
 	n->has_name = app_path != NULL;
 	if (n->has_name)
 		set_pascal_name(n->block + BLOCK_NAME, app_path);
 	n->qd = (struct cfm_qd_source){ .ctx = n, .the_port = native_the_port, .pattern = native_pattern,
 		.arrow = native_arrow, .screen_bits = native_screen_bits };
 	n->tb = (struct cfm_toolbox_source){ .ctx = n, .carbon = native_carbon, .scratch = native_scratch,
-		.application_zone = native_application_zone, .application_name = native_application_name,
+		.application_zone = native_application_zone, .application_name = native_application_name, .finder_name = native_finder_name,
 		.system_zone = native_system_zone, .trap_area = native_trap_area, .vbl_timer = native_vbl_timer };
 	n->env = (struct cfm_bridge_env){ .ctx = n, .guest = native_guest, .qd = &n->qd, .init_cursor = native_init_cursor,
 		.upp = &n->upp, .vectors = &n->vectors, .call = native_invoke, .change_port = native_change_port, .the_port_at = &n->the_port_at,
@@ -359,6 +380,20 @@ cfm_native_fn cfm_native_find_in_toolbox(void *ctx, const char *name)
 {
 	const struct cfm_host *host = ctx;
 	const struct cfm_library_group *group = cfm_library_group("InterfaceLib");
+	unsigned i;
+	uint32_t address;
+
+	for (i = 0; group != NULL && i < group->image_count; i++)
+		if (host->lookup(host->ctx, group->images[i], name, &address))
+			return (cfm_native_fn)(uintptr_t)address;
+	return NULL;
+}
+
+/* The Carbon Printing Manager's calls (PrintCore and Print), which only the classic layer's Printing Manager asks for */
+cfm_native_fn cfm_native_find_in_printing(void *ctx, const char *name)
+{
+	const struct cfm_host *host = ctx;
+	const struct cfm_library_group *group = cfm_library_group("Darling;Printing");
 	unsigned i;
 	uint32_t address;
 

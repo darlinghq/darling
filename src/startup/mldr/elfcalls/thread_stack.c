@@ -35,13 +35,15 @@ size_t dthread_guard_size(void)
 	return (size_t) sysconf(_SC_PAGESIZE);
 }
 
-static dthread_t dthread_structure_init(dthread_t dthread, size_t guard_size, void* stack_addr, size_t stack_size, void* base_addr, size_t total_size) {
+void dthread_structure_init(dthread_t dthread, dthread_t guest_object, size_t guard_size,
+	void* stack_addr, size_t stack_size, void* base_addr, size_t total_size)
+{
 	// the pthread signature is the address of the pthread XORed with the "pointer munge" token passed in by the kernel
 	// since the LKM doesn't pass in a token, it's always zero, so the signature is equal to just the address
-	dthread->sig = (uintptr_t)dthread;
+	dthread->sig = (uintptr_t)guest_object;
 
-	dthread->tsd[DTHREAD_TSD_SLOT_PTHREAD_SELF] = dthread;
-	dthread->tsd[DTHREAD_TSD_SLOT_ERRNO] = &dthread->err_no;
+	dthread->tsd[DTHREAD_TSD_SLOT_PTHREAD_SELF] = guest_object;
+	dthread->tsd[DTHREAD_TSD_SLOT_ERRNO] = &guest_object->err_no;
 	dthread->tsd[DTHREAD_TSD_SLOT_PTHREAD_QOS_CLASS] = (void*)(uintptr_t)(DTHREAD_DEFAULT_PRIORITY);
 	dthread->tsd[DTHREAD_TSD_SLOT_PTR_MUNGE] = 0;
 	dthread->tl_has_custom_stack = 0;
@@ -64,7 +66,6 @@ static dthread_t dthread_structure_init(dthread_t dthread, size_t guard_size, vo
 	dthread->inherit = DTHREAD_INHERIT_SCHED;
 	dthread->tl_policy = DARWIN_POLICY_TIMESHARE;
 
-	return dthread;
 }
 
 dthread_t dthread_structure_allocate(size_t stack_size, size_t guard_size, void** stack_addr) {
@@ -109,7 +110,8 @@ dthread_t dthread_structure_allocate(size_t stack_size, size_t guard_size, void*
 	// zero-out the entrire dthread structure
 	memset(dthread, 0, sizeof(struct _dthread));
 
-	return dthread_structure_init(dthread, guard_size, *stack_addr, stack_size, base_addr, total_size);
+	dthread_structure_init(dthread, dthread, guard_size, *stack_addr, stack_size, base_addr, total_size);
+	return dthread;
 }
 
 #if DARLING_EMU_GUEST_I386

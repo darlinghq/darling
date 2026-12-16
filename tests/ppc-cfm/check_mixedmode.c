@@ -172,6 +172,45 @@ static void test_messages(void)
 		&& cfm_mm_message(CFM_MM_ERR_NOT_DESCRIPTOR)[0] && cfm_mm_message(CFM_MM_ERR_MEMORY)[0]);
 }
 
+/* New<X>UPP of a Toolbox library: the reverse thunk of the procedure, which Mach-O code calls (GUESS A5) */
+static void test_new_upp(void)
+{
+	struct cfm_host h = host();
+	struct cfm_upp u;
+	struct cfm_bridge_env env;
+	const struct cfm_bridge_routine *carbon = cfm_bridge_find("CarbonLib", "NewEventHandlerUPP");
+	const struct cfm_bridge_routine *iface = cfm_bridge_find("InterfaceLib", "NewModalFilterUPP");
+	uint32_t args[CFM_BRIDGE_ARGS] = { 0x30008000u }, r = 0, first;
+
+	CHECK("every New<X>UPP of CarbonLib and InterfaceLib is bridged, by one routine", carbon != NULL && carbon == iface);
+	CHECK("so is every one of the Open Transport libraries, under the Carbon name too",
+		cfm_bridge_find("Apple;Carbon;Networking", "NewOTNotifyUPP") == carbon && carbon != NULL
+		&& cfm_bridge_find("OTClientLib", "NewOTNotifyUPP") == carbon);
+	CHECK("and of QuickTime", cfm_bridge_find("Apple;Carbon;Multimedia", "NewMCActionFilterWithRefConUPP") == carbon
+		&& cfm_bridge_find("QuickTimeLib", "NewMovieDrawingCompleteUPP") == carbon);
+	CHECK("other names and other libraries are not", cfm_bridge_find("CarbonLib", "NewHandle") == NULL
+		&& cfm_bridge_find("Apple;Carbon;Networking", "OTOpenEndpointInContext") == NULL
+		&& cfm_bridge_find("Apple;Carbon;Multimedia", "EnterMovies") == NULL
+		&& cfm_bridge_find("CarbonLib", "DisposeEventHandlerUPP") == NULL && cfm_bridge_find("StdCLib", "NewEventHandlerUPP") == NULL
+		&& cfm_bridge_find("NoSuchLib", "NewEventHandlerUPP") == NULL);
+	if (carbon == NULL)
+		return;
+	pages = 0;
+	cfm_upp_init(&u, &h);
+	memset(&env, 0, sizeof env);
+	CHECK("without a thunk pool the call refuses", carbon->fn(&env, args, &r) != NULL);
+	env.upp = &u;
+	CHECK("the UPP is a thunk", carbon->fn(&env, args, &r) == NULL && cfm_upp_is_thunk(&u, r));
+	first = r;
+	CHECK("the same procedure gives the same thunk", carbon->fn(&env, args, &r) == NULL && r == first);
+	args[0] = first;
+	CHECK("a thunk is returned as it is", carbon->fn(&env, args, &r) == NULL && r == first);
+	args[0] = 0;
+	r = 0xDEADBEEFu;
+	CHECK("NULL gives NULL", carbon->fn(&env, args, &r) == NULL && r == 0);
+	cfm_upp_destroy(&u);
+}
+
 /* The three routines of InterfaceLib as the guest calls them: r3 to r10 in, r3 out, a message when the routine refuses */
 static void test_bridge(void)
 {
@@ -234,6 +273,7 @@ int main(void)
 	test_new();
 	test_call();
 	test_messages();
+	test_new_upp();
 	test_bridge();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;

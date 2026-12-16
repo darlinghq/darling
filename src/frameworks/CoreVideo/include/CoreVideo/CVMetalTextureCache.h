@@ -39,7 +39,7 @@ CV_EXPORT CFTypeID CVMetalTextureCacheGetTypeID(void);
 typedef struct __CVMetalTextureCache *CVMetalTextureCacheRef;
 
 // Textures are made of the IOSurface that backs the pixel buffer; a pixel buffer without one fails
-// with kCVReturnPixelBufferNotMetalCompatible.
+// with kCVReturnError.
 CV_EXPORT CVReturn CVMetalTextureCacheCreate(CFAllocatorRef CV_NULLABLE allocator,
 	CFDictionaryRef CV_NULLABLE cacheAttributes,
 	id <MTLDevice> CV_NONNULL metalDevice,

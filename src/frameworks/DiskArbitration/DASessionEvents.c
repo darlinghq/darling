@@ -35,6 +35,7 @@ enum
 	DA_CALLBACK_APPEARED,
 	DA_CALLBACK_DISAPPEARED,
 	DA_CALLBACK_CHANGED,
+	DA_CALLBACK_IDLE,
 	DA_CALLBACK_UNMOUNT_APPROVAL,
 	DA_CALLBACK_EJECT_APPROVAL,
 	// not registered: a callout's own
@@ -160,7 +161,7 @@ static void queueCalloutLocked(DASessionRef session, struct DACallback* callback
 	struct DACallout* callout = calloc(1, sizeof(*callout));
 	if (callout == NULL)
 		return;
-	if (!CFStringGetCString(name, callout->name, sizeof(callout->name), kCFStringEncodingUTF8))
+	if (name != NULL && !CFStringGetCString(name, callout->name, sizeof(callout->name), kCFStringEncodingUTF8))
 	{
 		free(callout);
 		return;
@@ -179,6 +180,13 @@ static void queueLocked(DASessionRef session, int kind, CFStringRef name, CFDict
 		if (callback->kind == kind)
 			queueCalloutLocked(session, callback, name, description, keys);
 	}
+}
+
+static void noteIdleStateLocked(DASessionRef session, bool idle)
+{
+	if (idle && !session->idle)
+		queueLocked(session, DA_CALLBACK_IDLE, NULL, NULL, NULL);
+	session->idle = idle;
 }
 
 static void calloutFree(struct DACallout* callout)
@@ -285,8 +293,14 @@ static void deliver(DASessionRef session)
 		bool removed = callback->removed;
 		pthread_mutex_unlock(&session->lock);
 
-		DADiskRef disk = DADiskCreateFromBSDName(NULL, session, callout->name);
-		if (disk != NULL && callback->kind == DA_CALLOUT_APPROVAL)
+		DADiskRef disk = NULL;
+		if (callback->kind != DA_CALLBACK_IDLE)
+			disk = DADiskCreateFromBSDName(NULL, session, callout->name);
+		if (callback->kind == DA_CALLBACK_IDLE && !removed)
+		{
+			((DAIdleCallback)callback->function)(callback->context);
+		}
+		else if (disk != NULL && callback->kind == DA_CALLOUT_APPROVAL)
 		{
 			runApproval(session, disk, callout);
 		}
@@ -434,8 +448,18 @@ static CFArrayRef keysFromMessage(xpc_object_t message)
 static void applyEvent(DASessionRef session, xpc_object_t event)
 {
 	const char* kind = xpc_dictionary_get_string(event, DA_KEY_EVENT);
+	if (kind == NULL)
+		return;
+	if (strcmp(kind, DA_EVENT_BUSY) == 0 || strcmp(kind, DA_EVENT_IDLE) == 0)
+	{
+		pthread_mutex_lock(&session->lock);
+		noteIdleStateLocked(session, strcmp(kind, DA_EVENT_IDLE) == 0);
+		signalLocked(session);
+		pthread_mutex_unlock(&session->lock);
+		return;
+	}
 	const char* name = xpc_dictionary_get_string(event, DA_KEY_NAME);
-	if (kind == NULL || name == NULL)
+	if (name == NULL)
 		return;
 
 	CFStringRef cfName = CFStringCreateWithCString(NULL, name, kCFStringEncodingUTF8);
@@ -562,6 +586,7 @@ static void reconcile(DASessionRef session, xpc_object_t reply)
 		CFRelease(keys);
 	}
 
+	noteIdleStateLocked(session, xpc_dictionary_get_bool(reply, DA_KEY_IDLE));
 	signalLocked(session);
 	pthread_mutex_unlock(&session->lock);
 	CFRelease(names);
@@ -584,6 +609,9 @@ static void sayHello(DASessionRef session)
 	unsigned number = ++session->helloNumber;
 
 	session->helloPending = true;
+	pthread_mutex_lock(&session->lock);
+	session->idle = false;
+	pthread_mutex_unlock(&session->lock);
 	if (session->earlyEvents != NULL)
 		xpc_release(session->earlyEvents);
 	session->earlyEvents = xpc_array_create(NULL, 0);
@@ -856,9 +884,21 @@ static void registerCallback(DASessionRef session, int kind, void* function, voi
 			CFStringRef name = CFArrayGetValueAtIndex(session->diskNames, i);
 			queueCalloutLocked(session, callback, name, CFDictionaryGetValue(session->disks, name), NULL);
 		}
+		if (session->idle)
+			queueLocked(session, DA_CALLBACK_IDLE, NULL, NULL, NULL);
+		signalLocked(session);
+	}
+	else if (kind == DA_CALLBACK_IDLE && session->idle)
+	{
+		queueCalloutLocked(session, callback, NULL, NULL, NULL);
 		signalLocked(session);
 	}
 	pthread_mutex_unlock(&session->lock);
+}
+
+void DARegisterIdleCallback(DASessionRef session, DAIdleCallback callback, void* context)
+{
+	registerCallback(session, DA_CALLBACK_IDLE, callback, context, NULL, NULL);
 }
 
 void DARegisterDiskAppearedCallback(DASessionRef session, CFDictionaryRef match, DADiskAppearedCallback callback,
@@ -888,7 +928,7 @@ void DAUnregisterCallback(DASessionRef session, void* callback, void* context)
 	for (struct DACallback** link = &session->callbacks; *link != NULL;)
 	{
 		struct DACallback* registered = *link;
-		if (registered->function == callback && registered->context == context && registered->kind <= DA_CALLBACK_CHANGED)
+		if (registered->function == callback && registered->context == context && registered->kind <= DA_CALLBACK_IDLE)
 		{
 			*link = registered->next;
 			registered->removed = true;

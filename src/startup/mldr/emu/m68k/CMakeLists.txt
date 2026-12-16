@@ -97,6 +97,44 @@ if (TARGET classic_image)
 	add_test(NAME classic_segload COMMAND classic_segload_test)
 	set_tests_properties(classic_segload PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
 
+	# The host adapter and the loader of a CFM-68K application on a classic image (classic_cfm68k_load.c). The application fixture of
+	# tests/m68k-classic/cfm68k: the resources gen_container.py writes from the committed prebuilt bytes (rseg1_noimports.bin is the
+	# container the loader tests prepare).
+	find_package(Python3 COMPONENTS Interpreter REQUIRED)
+	set(CFM68K_FIXTURE ${M68K_ROOT}/tests/m68k-classic/cfm68k)
+	set(CFM68K_GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/cfm68k-fixture)
+	add_custom_command(OUTPUT ${CFM68K_GEN_DIR}/rseg1_noimports.bin
+		COMMAND ${CMAKE_COMMAND} -E make_directory ${CFM68K_GEN_DIR}
+		COMMAND ${CMAKE_COMMAND} -E copy ${CFM68K_FIXTURE}/prebuilt/segloader.bin ${CFM68K_GEN_DIR}/segloader.bin
+		COMMAND ${Python3_EXECUTABLE} -B -I ${CFM68K_FIXTURE}/gen_container.py ${CFM68K_GEN_DIR}
+		DEPENDS ${CFM68K_FIXTURE}/gen_container.py ${CFM68K_FIXTURE}/cfm68k.inc ${CFM68K_FIXTURE}/prebuilt/segloader.bin
+			${M68K_ROOT}/tests/m68k-classic/common/incparse.py
+		VERBATIM)
+	add_custom_target(cfm68k_fixture DEPENDS ${CFM68K_GEN_DIR}/rseg1_noimports.bin)
+	# The launcher's test (check_launch.c) also launches the fixture as a file, when both are part of the build.
+	if(TARGET test_classic_launch)
+		add_dependencies(test_classic_launch cfm68k_fixture)
+		target_compile_definitions(test_classic_launch PRIVATE CFM68K_GEN_DIR="${CFM68K_GEN_DIR}" CFM68K_PREBUILT_DIR="${CFM68K_FIXTURE}/prebuilt")
+	endif()
+	add_executable(classic_cfm68k_load_test ${M68K_ROOT}/tests/m68k-classic/check_cfm68k_load.c ${M68K_ROOT}/tests/m68k-classic/glue_import_data.c)
+	add_dependencies(classic_cfm68k_load_test cfm68k_fixture)
+	target_include_directories(classic_cfm68k_load_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/tests/m68k-classic
+		${M68K_ROOT}/tests/ppc-cfm)
+	target_compile_options(classic_cfm68k_load_test PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(classic_cfm68k_load_test PRIVATE darling-m68k-elf classic_cfm68k_load classic_image)
+	add_test(NAME classic_cfm68k_load COMMAND classic_cfm68k_load_test ${CFM68K_GEN_DIR} ${CFM68K_FIXTURE}/prebuilt)
+	set_tests_properties(classic_cfm68k_load PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
+
+	# The prepared application on the engine: init patches the traps, calls through the jump table and a vector (MODEL %_segLoader).
+	add_executable(classic_cfm68k_run_test ${M68K_ROOT}/tests/m68k-classic/check_cfm68k_run.c ${M68K_ROOT}/tests/m68k-classic/glue_import_data.c)
+	add_dependencies(classic_cfm68k_run_test cfm68k_fixture)
+	target_include_directories(classic_cfm68k_run_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/tests/m68k-classic
+		${M68K_ROOT}/tests/ppc-cfm)
+	target_compile_options(classic_cfm68k_run_test PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(classic_cfm68k_run_test PRIVATE darling-m68k-elf classic_cfm68k_load classic_image)
+	add_test(NAME classic_cfm68k_run COMMAND classic_cfm68k_run_test ${CFM68K_GEN_DIR} ${CFM68K_FIXTURE}/prebuilt)
+	set_tests_properties(classic_cfm68k_run PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
+
 	# R1 runtime trap and unlisted low-memory trace tests on this engine with Classic metadata.
 	add_executable(classic_trace_test ${M68K_ROOT}/tests/m68k-classic/check_trace.c)
 	target_include_directories(classic_trace_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/tests/m68k-classic)
@@ -120,6 +158,43 @@ if (TARGET classic_image)
 	target_link_libraries(classic_sane_test PRIVATE darling-m68k-elf classic_image)
 	add_test(NAME classic_sane COMMAND classic_sane_test)
 	set_tests_properties(classic_sane PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
+
+	# The 68k run loop (classic_run.c, which LaunchCFMApp links) on this engine: how a run ends and what it reports, over the mock Carbon
+	# of the test and the generated glue's stand-ins.
+	add_library(classic_run_host STATIC ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_run.c ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_mm.c
+		${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_vbl.c ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_toolbox.c
+		${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_callable.c ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_tmgr.c ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_notify.c ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_lists.c
+		${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_mixedmode.c ${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_run.c
+		${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_upp.c ${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_codepool.c
+		${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_resfork.c)
+	target_include_directories(classic_run_host PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/src/frameworks/Carbon/Classic)
+	target_compile_options(classic_run_host PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+	target_compile_definitions(classic_run_host PRIVATE _GNU_SOURCE)
+	target_link_libraries(classic_run_host PUBLIC darling-m68k-elf classic_mem classic_glue classic_image classic_cfm Threads::Threads)
+	add_executable(classic_run_test ${M68K_ROOT}/tests/m68k-classic/check_run.c ${M68K_ROOT}/tests/m68k-classic/glue_import_data.c)
+	target_include_directories(classic_run_test PRIVATE ${M68K_ROOT}/tests/m68k-classic)
+	target_compile_options(classic_run_test PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(classic_run_test PRIVATE classic_run_host)
+	add_test(NAME classic_run COMMAND classic_run_test)
+	set_tests_properties(classic_run PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "PASS: [0-9]+ checks" ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
+
+	# The Code Fragment Manager's API for 68k code on the engine (plan task C7-4b): a fragment loaded, found, called and closed by hand-encoded
+	# code, its init and term routines, and a callback thread that enters the API during an init routine (it must end, not wait: the timeout)
+	add_executable(classic_cfm_run_test ${M68K_ROOT}/tests/m68k-classic/check_cfm_run.c ${M68K_ROOT}/tests/m68k-classic/glue_import_data.c)
+	target_include_directories(classic_cfm_run_test PRIVATE ${M68K_ROOT}/tests/m68k-classic ${M68K_ROOT}/tests/ppc-cfm)
+	target_compile_options(classic_cfm_run_test PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(classic_cfm_run_test PRIVATE classic_run_host)
+	add_test(NAME classic_cfm_run COMMAND classic_cfm_run_test)
+	set_tests_properties(classic_cfm_run PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "PASS: [0-9]+ checks" ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
+
+	# The start of a CFM-68K application by classic_run (plan task C5-3b1a): init with the init block, then main, through cfm_run
+	add_executable(classic_cfm68k_start_test ${M68K_ROOT}/tests/m68k-classic/check_cfm68k_start.c ${M68K_ROOT}/tests/m68k-classic/glue_import_data.c)
+	add_dependencies(classic_cfm68k_start_test cfm68k_fixture)
+	target_include_directories(classic_cfm68k_start_test PRIVATE ${M68K_ROOT}/tests/m68k-classic ${M68K_ROOT}/tests/ppc-cfm)
+	target_compile_options(classic_cfm68k_start_test PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(classic_cfm68k_start_test PRIVATE classic_run_host classic_cfm68k_load)
+	add_test(NAME classic_cfm68k_start COMMAND classic_cfm68k_start_test ${CFM68K_GEN_DIR} ${CFM68K_FIXTURE}/prebuilt)
+	set_tests_properties(classic_cfm68k_start PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "PASS: [0-9]+ checks" ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>")
 endif()
 
 # LaunchCFMApp's CFM-68K call (task C2): cfm_m68k.c runs a CFM-68K routine on this engine. Its host test prepares a byte-built

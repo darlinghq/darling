@@ -18,6 +18,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include <xpc/xpc.h>
+#include <xpc/launchd.h>
 #include <dispatch/dispatch.h>
 #include "LSBundle.h"
 #include <Foundation/Foundation.h>
@@ -39,6 +40,7 @@ dispatch_queue_t g_serverQueue;
 // Both are only touched on g_serverQueue. Newest check-ins are last.
 static NSMutableArray<AEReceiver*>* g_receivers;
 static NSMutableArray<AEPendingLookup*>* g_pendingLookups;
+static NSMutableDictionary* g_runningApplications; // owned by g_serverQueue
 // Events queued for processes that have not checked in yet (pid -> array of QueuedEvent).
 static NSMutableDictionary* g_queuedEvents;
 
@@ -58,6 +60,7 @@ int main(int argc, const char** argv)
 	g_serverQueue = dispatch_queue_create("service queue", NULL);
 	g_receivers = [[NSMutableArray alloc] init];
 	g_pendingLookups = [[NSMutableArray alloc] init];
+	g_runningApplications = [[NSMutableDictionary alloc] init];
 	g_queuedEvents = [[NSMutableDictionary alloc] init];
 	
 	dispatch_sync(g_serverQueue, ^{
@@ -107,6 +110,77 @@ enum {
 	kErrUnknown = -10810,
 	kErrParameter = -50,
 };
+
+@interface RunningApplication : NSObject
+{
+@public
+	unsigned int pidVersion;
+	xpc_connection_t owner;
+}
+@end
+
+@implementation RunningApplication
+- (void)dealloc
+{
+	if (owner) xpc_release(owner);
+	[super dealloc];
+}
+@end
+
+static void handleASNRequest(xpc_connection_t connection, xpc_object_t request, bool checkIn)
+{
+	@autoreleasepool {
+		audit_token_t token = {0};
+		if (checkIn) {
+			// The message's Mach trailer supplies identity, not the request payload.
+			xpc_dictionary_get_audit_token(request, &token);
+		} else {
+			size_t length = 0;
+			const void* bytes = xpc_dictionary_get_data(request, LSD_KEY_AUDIT_TOKEN, &length);
+			if (bytes && length == sizeof(token))
+				memcpy(&token, bytes, sizeof(token));
+		}
+
+		pid_t pid = (pid_t)token.val[5];
+		int result = kErrProcessNotFound;
+		if (pid > 0) {
+			NSNumber* key = [NSNumber numberWithInt:pid];
+			if (checkIn) {
+				RunningApplication* application = [[RunningApplication alloc] init];
+				application->pidVersion = token.val[7];
+				application->owner = (xpc_connection_t)xpc_retain(connection);
+				[g_runningApplications setObject:application forKey:key];
+				[application release];
+				result = 0;
+			} else {
+				RunningApplication* application = [g_runningApplications objectForKey:key];
+				if (application && application->pidVersion == token.val[7] &&
+				    (kill(pid, 0) == 0 || errno == EPERM))
+					result = 0;
+			}
+		}
+
+		xpc_object_t reply = xpc_dictionary_create_reply(request);
+		if (reply) {
+			xpc_dictionary_set_int64(reply, LSD_KEY_ERR, result);
+			if (result == 0)
+				xpc_dictionary_set_int64(reply, LSD_KEY_PID, pid);
+			xpc_connection_send_message(connection, reply);
+			xpc_release(reply);
+		}
+	}
+}
+
+static void dropRunningApplicationsOf(xpc_connection_t connection)
+{
+	@autoreleasepool {
+		for (NSNumber* key in [g_runningApplications allKeys]) {
+			RunningApplication* application = [g_runningApplications objectForKey:key];
+			if (application->owner == connection)
+				[g_runningApplications removeObjectForKey:key];
+		}
+	}
+}
 
 // A process that checked in to receive Apple events.
 @interface AEReceiver : NSObject
@@ -336,6 +410,20 @@ static void dropReceiversOf(xpc_connection_t connection)
 			[g_receivers removeObject:r];
 }
 
+// LSRegisterURL accepts a directory whose name ends in .app or .service (in any case) and answers
+// kLSNotAnApplicationErr for every other item, whatever it holds: a directory with a valid application
+// Info.plist but another name, a framework or plug-in bundle, a plain directory.
+// Observed on macOS 26.7.3 and 10.14.4 with LSRegisterURL on temporary directories (see tests/src/launchservices_register_url.m).
+static BOOL hasApplicationExtension(const char* path)
+{
+	const char* name = strrchr(path, '/');
+	const char* dot;
+
+	name = name ? name + 1 : path;
+	dot = strrchr(name, '.');
+	return dot != NULL && (strcasecmp(dot, ".app") == 0 || strcasecmp(dot, ".service") == 0);
+}
+
 static void handleRegister(xpc_connection_t connection, xpc_object_t msg)
 {
 	const char* path = xpc_dictionary_get_string(msg, LSD_KEY_PATH);
@@ -346,13 +434,14 @@ static void handleRegister(xpc_connection_t connection, xpc_object_t msg)
 		err = kErrParameter;
 	else if (stat(path, &st) != 0)
 		err = kErrFileNotFound;
-	else if (!S_ISDIR(st.st_mode))
+	else if (!S_ISDIR(st.st_mode) || !hasApplicationExtension(path))
 		err = kErrNotAnApplication;
 	else
 	{
+		// A directory named like an application that holds no valid bundle (no Info.plist, no identifier) is
+		// accepted as well: nothing is registered, and the result is noErr as on macOS.
 		@autoreleasepool {
-			if (![LSBundle registerBundleAtPath:[NSString stringWithUTF8String:path]])
-				err = kErrUnknown;
+			[LSBundle registerBundleAtPath:[NSString stringWithUTF8String:path]];
 		}
 	}
 
@@ -500,6 +589,7 @@ static void handleMessage(xpc_connection_t connection, xpc_object_t msg)
 	{
 		// The client went away (or the connection broke): its Apple event endpoint is gone with it.
 		dropReceiversOf(connection);
+		dropRunningApplicationsOf(connection);
 		return;
 	}
 
@@ -511,6 +601,10 @@ static void handleMessage(xpc_connection_t connection, xpc_object_t msg)
 			handleRegister(connection, msg);
 		else if (op != NULL && strcmp(op, LSD_OP_DESKTOP_SNAPSHOT) == 0)
 			handleDesktopSnapshot(connection, msg);
+		else if (op != NULL && strcmp(op, LSD_OP_ASN_CHECKIN) == 0)
+			handleASNRequest(connection, msg, true);
+		else if (op != NULL && strcmp(op, LSD_OP_ASN_LOOKUP) == 0)
+			handleASNRequest(connection, msg, false);
 		else if (op != NULL && strcmp(op, LSD_OP_AE_CHECKIN) == 0)
 			handleAECheckIn(connection, msg);
 		else if (op != NULL && strcmp(op, LSD_OP_AE_QUEUE) == 0)

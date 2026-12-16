@@ -449,7 +449,9 @@ for _name in ("CarbonLib", "InterfaceLib", "AppearanceLib", "ControlsLib", "Wind
     GROUPS[_name] = TOOLBOX
 
 # Names the bridge inside LaunchCFMApp answers itself (plan tasks C2, E1 and E3; C4's adapters are cfm_adapters.inc).
-PORT_WRAPPERS = ("SetPort", "GetPort", "SetGWorld", "SetPortWindowPort", "QDSwapPort")
+# PORT_WRAPPERS are the calls that make a port current, which cfm_bridge.c wraps (E3); test_coverage.py checks the list
+# against that table.
+PORT_WRAPPERS = ("SetPort", "SetGWorld", "SetPortWindowPort", "SetPortDialogPort")
 DATA_BRIDGES = {"qd": "E1"}
 BRIDGE_UPP, BRIDGE_PORT, BRIDGE_ADAPTER = "C2", "E3", "C4"
 ADAPTERS_INC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "src", "frameworks", "Carbon",
@@ -518,7 +520,10 @@ class Coverage:
 
     def bridge(self, imp, uses_qd=False):
         """The bridge task that answers this import by itself, or None. The port wrappers exist to keep
-        qd.thePort current (plan, Revision 2, N1), so only an application that imports qd gets them."""
+        qd.thePort current (plan, Revision 2, N1), so only an application that imports qd is counted as needing them. The
+        resolver bridges them for every application, by library and name (InterfaceLib and CarbonLib rows; the two
+        Carbon calls only from CarbonLib), while this report matches the name in any library. It deliberately does not
+        mirror the resolver for an application without qd: there the images' own answer is the one that matters."""
         name = imp.symbol
         if imp.cls == 1 and name in DATA_BRIDGES:
             return DATA_BRIDGES[name]

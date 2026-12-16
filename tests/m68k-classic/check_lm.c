@@ -16,6 +16,8 @@ int main(void)
 	classic_LMSetResErr(&lm, -192);
 	CHECK("ResErr is a word at 0xA60", classic_get16(block + 0xA60) == 0xFF40 && classic_LMGetResErr(&lm) == -192);
 	classic_LMSetCurMap(&lm, 7);
+	classic_LMSetSysMap(&lm, 3);
+	CHECK("SysMap is a word at 0xA58", classic_get16(block + 0xA58) == 3 && classic_LMGetSysMap(&lm) == 3);
 	CHECK("CurMap is a word at 0xA5A", classic_get16(block + 0xA5A) == 7 && classic_LMGetCurMap(&lm) == 7);
 	classic_LMSetResLoad(&lm, 0x80);
 	CHECK("ResLoad is a byte at 0xA5E", block[0xA5E] == 0x80 && block[0xA5F] == 0 && classic_LMGetResLoad(&lm) == 0x80);

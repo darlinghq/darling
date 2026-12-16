@@ -19,6 +19,22 @@
 
 #import <PreferencePanes/NSPreferencePane.h>
 
+// This file is compiled with ARC where the compiler is clang (see CMakeLists.txt). The ppc slice is built by GCC, which has
+// no ARC: it takes the references with explicit retain and release, with the same ownership.
+#if defined(__clang__)
+#if __has_feature(objc_arc)
+#define PREFPANE_ARC 1
+#endif
+#endif
+
+#ifdef PREFPANE_ARC
+#define PREFPANE_SET(variable, value) variable = (value)
+#define PREFPANE_NEW(expression) (expression)
+#else
+#define PREFPANE_SET(variable, value) do { id prefpane_new = [(value) retain]; [variable release]; variable = prefpane_new; } while (0)
+#define PREFPANE_NEW(expression) [(expression) autorelease]
+#endif
+
 NSString * const NSPreferencePaneDoUnselectNotification = @"NSPreferencePaneDoUnselectNotification";
 NSString * const NSPreferencePaneCancelUnselectNotification = @"NSPreferencePaneCancelUnselectNotification";
 NSString * const NSPreferencePaneSwitchToPaneNotification = @"NSPreferencePaneSwitchToPaneNotification";
@@ -53,10 +69,26 @@ static NSString * const kDefaultMainNibName = @"Main";
 
 @implementation NSPreferencePane
 
+#ifndef PREFPANE_ARC
+- (void)dealloc
+{
+	[_window release];
+	[_initialKeyView release];
+	[_firstKeyView release];
+	[_lastKeyView release];
+	[_mainView release];
+	[_bundle release];
+	[_reserved1 release];
+	[_reserved2 release];
+	[_reserved3 release];
+	[super dealloc];
+}
+#endif
+
 - (instancetype)initWithBundle:(NSBundle *)bundle
 {
 	if ((self = [super init])) {
-		_bundle = bundle;
+		PREFPANE_SET(_bundle, bundle);
 	}
 	return self;
 }
@@ -88,7 +120,7 @@ static NSString * const kDefaultMainNibName = @"Main";
 		NSLog(@"[NSPreferencePane loadMainView]: Could not load nib at \"%@\"", path);
 		// the declared result is nonnull: an empty view stands in for the missing one,
 		// while the main view stays unset and nothing is assigned
-		return [[NSView alloc] init];
+		return PREFPANE_NEW([[NSView alloc] init]);
 	}
 
 	[self assignMainView];
@@ -112,7 +144,7 @@ static NSString * const kDefaultMainNibName = @"Main";
 	[content removeFromSuperview];
 	[self setMainView:content];
 
-	_window = nil;
+	PREFPANE_SET(_window, nil);
 }
 
 - (void)willSelect
@@ -121,7 +153,7 @@ static NSString * const kDefaultMainNibName = @"Main";
 
 - (void)didSelect
 {
-	_reserved1 = [NSNumber numberWithBool:YES];
+	PREFPANE_SET(_reserved1, [NSNumber numberWithBool:YES]);
 }
 
 - (NSPreferencePaneUnselectReply)shouldUnselect
@@ -140,7 +172,7 @@ static NSString * const kDefaultMainNibName = @"Main";
 
 - (void)didUnselect
 {
-	_reserved1 = nil;
+	PREFPANE_SET(_reserved1, nil);
 }
 
 - (NSView *)mainView
@@ -150,7 +182,7 @@ static NSString * const kDefaultMainNibName = @"Main";
 
 - (void)setMainView:(NSView *)view
 {
-	_mainView = view;
+	PREFPANE_SET(_mainView, view);
 }
 
 - (NSView *)initialKeyView
@@ -160,7 +192,7 @@ static NSString * const kDefaultMainNibName = @"Main";
 
 - (void)setInitialKeyView:(NSView *)view
 {
-	_initialKeyView = view;
+	PREFPANE_SET(_initialKeyView, view);
 }
 
 - (NSView *)firstKeyView
@@ -170,7 +202,7 @@ static NSString * const kDefaultMainNibName = @"Main";
 
 - (void)setFirstKeyView:(NSView *)view
 {
-	_firstKeyView = view;
+	PREFPANE_SET(_firstKeyView, view);
 }
 
 - (NSView *)lastKeyView
@@ -180,7 +212,7 @@ static NSString * const kDefaultMainNibName = @"Main";
 
 - (void)setLastKeyView:(NSView *)view
 {
-	_lastKeyView = view;
+	PREFPANE_SET(_lastKeyView, view);
 }
 
 - (BOOL)autoSaveTextFields

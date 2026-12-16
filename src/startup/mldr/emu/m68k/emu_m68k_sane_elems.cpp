@@ -92,7 +92,7 @@ Wide WideOf(const MFloat80& x)
 	const uint64_t man = x.mantissa();
 	const int lz = __builtin_clzll(man);
 	w.sig = static_cast<unsigned __int128>(man << lz) << 64;
-	w.exp = static_cast<int32_t>(std::max<uint16_t>(x.biasedExponent(), 1)) - MFloat80::bias - lz;
+	w.exp = static_cast<int32_t>(x.biasedExponent()) - MFloat80::bias - lz;
 	return w;
 }
 

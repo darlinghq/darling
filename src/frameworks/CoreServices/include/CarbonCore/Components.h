@@ -21,6 +21,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define COMPONENTS_H
 #include <MacTypes.h>
 #include <CarbonCore/Resources.h>
+#include <CarbonCore/MixedMode.h>
 
 struct ComponentDescription;
 typedef struct ComponentDescription ComponentDescription;
@@ -143,6 +144,20 @@ ComponentInstance OpenDefaultComponent(OSType componentType, OSType componentSub
 
 OSErr CloseComponent(ComponentInstance inst);
 
+// Removes a component that RegisterComponent registered: invalidComponentID for one that is not registered,
+// validInstancesExist while it has open instances
+OSErr UnregisterComponent(Component aComponent);
+ComponentRoutineUPP NewComponentRoutineUPP(ComponentRoutineProcPtr userRoutine);
+void DisposeComponentRoutineUPP(ComponentRoutineUPP userUPP);
+ComponentResult InvokeComponentRoutineUPP(ComponentParameters* cp, Handle componentStorage, ComponentRoutineUPP userUPP);
+
+// Calls func with the parameters of a request (and before them the storage): the component's routine for the request.
+// procInfo says how a 68K or PowerPC routine of the Mixed Mode Manager takes them, and is not used: every parameter is
+// passed as a long.
+ComponentResult CallComponentFunction(ComponentParameters* params, ProcPtr func);
+ComponentResult CallComponentFunctionWithStorage(Handle storage, ComponentParameters* params, ProcPtr func);
+ComponentResult CallComponentFunctionWithStorageProcInfo(Handle storage, ComponentParameters* params, ProcPtr func,
+	ProcInfoType procInfo);
 Component RegisterComponent(ComponentDescription *cd, ComponentRoutineUPP componentEntryPoint, SInt16 global,
 	Handle componentName, Handle componentInfo, Handle componentIcon);
 OSErr SetDefaultComponent(Component c, SInt16 flags);

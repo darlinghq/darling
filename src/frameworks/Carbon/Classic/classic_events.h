@@ -30,6 +30,8 @@ void classic_events_refresh_keymap(void);
 /* The polling calls: each runs one zero-timeout pass of the main run loop first (so Carbon timers, which run T5's deferred
    tasks, and the mouse events that end a click, are handled), then asks Darling; TickCount adds the engine's Ticks offset. */
 uint32_t ClassicTickCount(void);
+/* The engine's Ticks offset that TickCount and Delay add to Darling's clock; aborts before classic_events_init */
+uint32_t classic_events_ticks_offset(void);
 uint8_t ClassicButton(void);
 uint8_t ClassicStillDown(void);
 uint8_t ClassicWaitMouseUp(void);

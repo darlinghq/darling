@@ -204,6 +204,7 @@ Boolean EmptyRgn(RgnHandle rgn);
 Boolean EqualRgn(RgnHandle rgnA, RgnHandle rgnB);
 Boolean PtInRgn(Point pt, RgnHandle rgn);
 Boolean RectInRgn(const Rect *r, RgnHandle rgn);
+Boolean IsRegionRectangular(RgnHandle region);
 Rect *GetRegionBounds(RgnHandle region, Rect *bounds);
 Boolean EqualPt(Point a, Point b);
 /* The smallest rectangle that has both points as corners */
@@ -287,6 +288,12 @@ QDErr NewGWorldFromPtr(GWorldPtr *offscreenGWorld, UInt32 PixelFormat, const Rec
 void DisposeGWorld(GWorldPtr offscreenGWorld);
 PixMapHandle GetGWorldPixMap(GWorldPtr offscreenGWorld);
 PixMapHandle GetPortPixMap(CGrafPtr port);
+#ifndef __LP64__
+/* A colour graphics port of the size of the main screen, which DisposePort disposes of */
+CGrafPtr CreateNewPort(void);
+void DisposePort(CGrafPtr port);
+GrafPtr GetQDGlobalsThePort(void);
+#endif
 Boolean LockPixels(PixMapHandle pm);
 void UnlockPixels(PixMapHandle pm);
 Ptr GetPixBaseAddr(PixMapHandle pm);
@@ -455,15 +462,55 @@ struct Cursor *GetQDGlobalsArrow(struct Cursor *arrow);
 void ShieldCursor(const Rect *shieldRect, Point offsetPt);
 CursHandle GetCursor(short cursorID);
 
+/* Colour cursors (32-bit only): a pixel map with a mask, and the black and white form for screens of one bit */
+#pragma pack(push, 2)
+struct CCrsr {
+	short crsrType;           /* 0x8001 for a colour cursor */
+	PixMapHandle crsrMap;
+	Handle crsrData;
+	Handle crsrXData;
+	short crsrXValid;
+	Handle crsrXHandle;
+	Bits16 crsr1Data;
+	Bits16 crsrMask;
+	Point crsrHotSpot;
+	SInt32 crsrXTable;
+	SInt32 crsrID;
+};
+#pragma pack(pop)
+typedef struct CCrsr CCrsr;
+typedef CCrsr *CCrsrPtr;
+typedef CCrsrPtr *CCrsrHandle;
+#ifndef __LP64__
+CCrsrHandle GetCCursor(short crsrID);
+void SetCCursor(CCrsrHandle cCrsr);
+void DisposeCCursor(CCrsrHandle cCrsr);
+#endif
+
 /* Graphics devices: the screens and the device of an offscreen world */
 GDHandle GetMainDevice(void);
 GDHandle GetDeviceList(void);
 GDHandle GetNextDevice(GDHandle curDevice);
 GDHandle GetMaxDevice(const Rect *globalRect);
 GDHandle GetGDevice(void);
+GDHandle LMGetTheGDevice(void);
 void SetGDevice(GDHandle gd);
 GDHandle GetGWorldDevice(GWorldPtr offscreenGWorld);
 Boolean TestDeviceAttribute(GDHandle gdh, short attribute);
+
+/* DeviceLoop calls the drawing procedure once for every screen device that the region touches (32-bit only) */
+typedef void (*DeviceLoopDrawingProcPtr)(short depth, short deviceFlags, GDHandle targetDevice, long userData);
+typedef DeviceLoopDrawingProcPtr DeviceLoopDrawingUPP;
+typedef unsigned long DeviceLoopFlags;
+enum {
+	singleDevices = 1 << 0,
+	dontMatchSeeds = 1 << 1,
+	allDevices = 1 << 2
+};
+DeviceLoopDrawingUPP NewDeviceLoopDrawingUPP(DeviceLoopDrawingProcPtr userRoutine);
+void DisposeDeviceLoopDrawingUPP(DeviceLoopDrawingUPP userUPP);
+void InvokeDeviceLoopDrawingUPP(short depth, short deviceFlags, GDHandle targetDevice, long userData, DeviceLoopDrawingUPP userUPP);
+void DeviceLoop(RgnHandle drawingRgn, DeviceLoopDrawingUPP drawingProc, long userData, DeviceLoopFlags flags);
 
 /* Color and depth of the current and of any graphics device (32-bit only) */
 long Color2Index(const RGBColor *myColor);
@@ -484,6 +531,8 @@ typedef ITabPtr * ITabHandle;
 void MakeITable(CTabHandle cTabH, ITabHandle iTabH, short res);
 void Index2Color(long index, RGBColor *aColor);
 void SetEntries(short start, short count, ColorSpec *aTable);
+void ProtectEntry(short index, Boolean protect);
+void ReserveEntry(short index, Boolean reserve);
 void SaveEntries(CTabHandle srcTable, CTabHandle resultTable, ReqListRec *selection);
 short HasDepth(GDHandle aDevice, short depth, short whichFlags, short flags);
 OSErr SetDepth(GDHandle aDevice, short depth, short whichFlags, short flags);
@@ -524,7 +573,9 @@ enum {
 	pmNoUpdates = 0x8000, pmBkUpdates = 0xA000, pmFgUpdates = 0xC000, pmAllUpdates = 0xE000
 };
 PaletteHandle NewPalette(short entries, CTabHandle srcColors, short srcUsage, short srcTolerance);
+PaletteHandle GetNewPalette(short PaletteID);
 void DisposePalette(PaletteHandle srcPalette);
+void CopyPalette(PaletteHandle srcPalette, PaletteHandle dstPalette, short srcEntry, short dstEntry, short dstLength);
 void SetPalette(WindowRef dstWindow, PaletteHandle srcPalette, Boolean cUpdates);
 void NSetPalette(WindowRef dstWindow, PaletteHandle srcPalette, short nCUpdates);
 PaletteHandle GetPalette(WindowRef srcWindow);
@@ -802,6 +853,34 @@ short TextWidth(const void *textBuf, short firstByte, short byteCount);
 short StringWidth(ConstStr255Param s);
 short CharWidth(CharParameter ch);
 void GetFontInfo(FontInfo *info);
+
+/* Text layout: justification, truncation and line breaks (Inside Macintosh: Text, chapters 3 and 5). The text is one byte
+   per character, measured in the font of the current port. */
+typedef short JustStyleCode;
+enum {
+	onlyStyleRun = 0, leftStyleRun = 1, rightStyleRun = 2, middleStyleRun = 3,
+	smOnlyStyleRun = 0, smLeftStyleRun = 1, smRightStyleRun = 2, smMiddleStyleRun = 3
+};
+enum { leftCaret = 0, rightCaret = -1, smLeftCaret = 0, smRightCaret = -1 };
+typedef short TruncCode;
+enum { truncEnd = 0, truncMiddle = 0x4000, smTruncEnd = 0, smTruncMiddle = 0x4000 };
+enum { notTruncated = 0, truncated = 1, truncErr = -1, smNotTruncated = 0, smTruncated = 1, smTruncErr = -1 };
+typedef SInt8 StyledLineBreakCode;
+enum { smBreakWord = 0, smBreakChar = 1, smBreakOverflow = 2 };
+#ifndef __LP64__
+void DrawJustified(Ptr textPtr, long textLength, Fixed slop, JustStyleCode styleRunPosition, Point numer, Point denom);
+void MeasureJustified(Ptr textPtr, long textLength, Fixed slop, Ptr charLocs, JustStyleCode styleRunPosition, Point numer,
+	Point denom);
+short PixelToChar(Ptr textBuf, long textLength, Fixed slop, Fixed pixelWidth, Boolean* leadingEdge, Fixed* widthRemaining,
+	JustStyleCode styleRunPosition, Point numer, Point denom);
+short CharToPixel(Ptr textBuf, long textLength, Fixed slop, long offset, short direction, JustStyleCode styleRunPosition,
+	Point numer, Point denom);
+long VisibleLength(Ptr textPtr, long textLength);
+short TruncString(short width, Str255 theString, TruncCode truncWhere);
+short TruncText(short width, Ptr textPtr, short* length, TruncCode truncWhere);
+StyledLineBreakCode StyledLineBreak(Ptr textPtr, long textLen, long textStart, long textEnd, long flags, Fixed* textWidth,
+	long* textOffset);
+#endif
 #pragma pack(push, 2)
 struct FMetricRec {
 	Fixed ascent;

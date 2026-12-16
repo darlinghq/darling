@@ -21,4 +21,7 @@
 
 @interface AMGeneralWorkflowPersonality : NSObject
 
+// Not part of the public header.
+- (BOOL)showInTitlebar;
+
 @end

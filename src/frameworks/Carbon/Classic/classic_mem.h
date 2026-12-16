@@ -19,8 +19,8 @@
      in one region below 16 MiB, and the Memory Manager traps work on it (classic_mem_init_zone). The partition is then the size of that
      zone, and the Sys variants allocate in it too (GUESS Z5). The other classic layers allocate through classic_mem_seam, so what
      they make (shadow ports, MenuInfo records) is in the zone as well. The traps of a 24-bit application that take a handle of the
-     zone and would otherwise reach Carbon's Memory Manager are classic24_* (trap-status.tsv fn24=); a 32-bit application does not
-     touch them.
+     zone and would otherwise reach Carbon's Memory Manager are classic24_* (trap-status.tsv fn24=); a 32-bit application has the zone too when a region below 2 GiB
+     is free (classic_launch.c), with master pointers that carry no flag bytes (32-bit mode has none), and Carbon's heap otherwise.
 
    The functions the generated glue calls (trap-status.tsv fn= hints) have no context argument, so they work on one
    installed classic_mem: a host process runs one classic application. A call with none installed aborts with a message. */
@@ -46,6 +46,12 @@
 #define CLASSIC_SYSHEAP_FREE (1024 * 1024)
 /* The address space a 24-bit application's zone has above its partition, for SetApplLimit (GUESS Z7) */
 #define CLASSIC_ZONE_HEADROOM (1024u * 1024u)
+/* the end of the memory of a 32-bit application's zone: the RAM of the Macs of its time was below 2 GiB (classic_launch.c) */
+#define CLASSIC_RAM_LIMIT (1ull << 31)
+/* The record heap's own room (classic_mem_record_region): at least this, plus this many displays of 1 bit (GUESS Z8: the windows and dialogs
+   of a program that came from the screens of one display or two, as large as the display) */
+#define CLASSIC_RECORD_REGION_MIN (1024u * 1024u)
+#define CLASSIC_RECORD_REGION_DISPLAYS 3u
 
 struct classic_mem {
 	const struct classic_carbon *carbon;
@@ -63,6 +69,8 @@ struct classic_mem {
 	struct classic_zone zone_store;
 	uint32_t zone_headroom;  /* the part of the zone's reserve above the partition: SetApplLimit may take it */
 	struct classic_reshandles rh;  /* the resource handles of the zone (classic_reshandle.c) */
+	struct classic_zone records_store;  /* the room of the record heap's pointer blocks, outside the partition (classic_mem_record_region) */
+	struct classic_zone *records;       /* NULL until a region is given: the pointer records then come out of the zone */
 };
 
 /* The same, for an application with 24-bit addressing: the heap is the zone at guest address zone_at, of which reserve bytes are mapped
@@ -90,6 +98,11 @@ struct classic_record_heap {
 	long (*handle_size)(void *ctx, void **h);
 };
 int classic_mem_record_heap(struct classic_mem *m, struct classic_record_heap *out);
+/* Gives the record heap room of its own for the blocks it makes with new_ptr (windows, ports, the pixels of window ports), the length bytes at
+   guest address at (mapped, below 16 MiB for a 24-bit program). The records are the system's memory, not the application's: on a Mac a window
+   is drawn in the screen, which is no part of the application's partition, so they must not use it up. Without a region, or when it is
+   full, new_ptr takes from the zone. Returns 0 if the region is not usable or the heap is not a zone. */
+int classic_mem_record_region(struct classic_mem *m, uint32_t at, uint32_t length);
 /* The heap the generated glue works on (aborts if none is installed) */
 struct classic_mem *classic_mem_installed(void);
 /* The same, or NULL where no heap is installed (a PowerPC program's process, whose memory is Carbon's), where the one above aborts */
@@ -128,6 +141,8 @@ void *classic_NewPtrSysClear(int32_t size);
 void classic_DisposeHandle(void *h);
 void classic_DisposePtr(void *p);
 void classic_SetHandleSize(void *h, int32_t size);
+void classic_ReallocateHandle(void *h, int32_t size);
+void classic_EmptyHandle(void *h);
 void classic_ReleaseResource(void *h);
 /* The handle's attribute flags of the 68k's Memory Manager (Inside Macintosh: Memory, Memory Manager, "Setting the Properties of Relocatable
    Blocks"): bit 7 locked, bit 6 purgeable, bit 5 resource. HPurge and HNoPurge keep the purgeable bit here whatever the addressing mode (the
@@ -151,6 +166,7 @@ int32_t classic_CompactMemSys(int32_t needed);
 void classic_PurgeMem(int32_t needed);
 void classic_PurgeMemSys(int32_t needed);
 uint32_t classic_StripAddress(uint32_t address);
+uint32_t classic_mem_addr_mask(void);
 /* The traps of the Memory Manager Utilities, which have their arguments in registers (Inside Macintosh: Memory, "Memory Manager Utilities"):
    HandToHand (A0 the handle; on return A0 is a new handle with a copy of its bytes), PtrToHand (A0 the pointer, D0 the size; A0 the new
    handle), PtrToXHand (A0 the pointer, A1 a handle that is resized to D0 bytes and receives them), HandAndHand (A0 a handle whose bytes are

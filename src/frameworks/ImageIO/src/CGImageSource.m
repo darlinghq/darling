@@ -82,6 +82,8 @@ static O2ImageSourceRef newImageSource(O2DataProviderRef provider, CFDictionaryR
 
 static O2ImageSourceRef newImageSourceWithData(CFDataRef data, CFDictionaryRef options) {
 	O2DataProviderRef provider = O2DataProviderCreateWithCFData(data);
+	if (provider == nil)
+		return nil;
 	O2ImageSourceRef source = newImageSource(provider, options);
 	O2DataProviderRelease(provider);
 	return source;
@@ -321,8 +323,12 @@ CFStringRef CGImageSourceGetType(CGImageSourceRef self)
     return [(O2ImageSource*)self type];
 }
 
+// A source reads the provider the same way it reads the file behind a URL. NULL for a NULL provider and for
+// data that is not a recognised image type, as for the other creators.
 CGImageSourceRef CGImageSourceCreateWithDataProvider(CGDataProviderRef provider, CFDictionaryRef options)
 {
+    if (provider == NULL)
+        return NULL;
     return (CGImageSourceRef)allowedSource(newImageSource((O2DataProviderRef)provider, options));
 }
 

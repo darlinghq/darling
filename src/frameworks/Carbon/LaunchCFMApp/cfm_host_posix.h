@@ -7,6 +7,7 @@
 #ifndef CFM_HOST_POSIX_H
 #define CFM_HOST_POSIX_H
 
+#include <pthread.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -22,9 +23,12 @@ struct cfm_posix {
 	uint32_t (*call)(uint32_t tvect, uint32_t arg);  /* cfm_call.s: calls the vector with r3 = arg and returns r3 */
 	uint8_t *tvect_page;  /* the page the transition vectors are cut from */
 	uint32_t tvect_address, tvect_used;
+	/* guards next and the tvect fields: callers under different locks allocate from any thread */
+	pthread_mutex_t lock;
 	struct cfm_posix_term *terms;  /* termination routines still to run, the last registered first */
 	const struct cfm_host *host;   /* the host that cfm_posix_init made: the gate's code goes through it */
 	struct cfm_gate gate;          /* the bridge routines, once cfm_posix_set_bridge has run */
+	char library_error[512];       /* dlerror's text for the last image that open_library could not load, or "" */
 };
 
 /* Sets up p and out, the host over it: p->next is hint, p->call is call. p and out must outlive the process: the atexit

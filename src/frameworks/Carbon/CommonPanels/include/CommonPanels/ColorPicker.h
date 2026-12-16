@@ -133,6 +133,9 @@ void HSL2RGB(const HSLColor *hColor, RGBColor *rColor);
 void RGB2HSL(const RGBColor *rColor, HSLColor *hColor);
 
 OSErr NPickColor(NColorPickerInfo* theColorInfo);
+// The Color Picker of System 7: asks for a colour, starting with inColor. True with the colour in outColor when the user
+// accepted one; false when the user cancelled, with outColor set to inColor. where (0, 0) centres the dialog on the main screen.
+Boolean GetColor(Point where, ConstStr255Param prompt, const RGBColor* inColor, RGBColor* outColor);
 
 #pragma pack(pop)
 

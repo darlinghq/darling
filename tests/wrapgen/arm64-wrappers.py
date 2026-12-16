@@ -275,6 +275,60 @@ def exec_checks(cc, source, tmp):
               "lanes (exit %d)" % r.returncode)
 
 
+
+def optional_initializer_checks(cc, wrapgen, fixture, elfcalls, tmp):
+    wrapper = os.path.join(tmp, "optional-wrapper.c")
+    result = run([wrapgen, fixture, wrapper, os.path.join(tmp, "optional_vars.h"),
+                  "fixture_available"])
+    check(result.returncode == 0, "generate optional host library wrapper")
+    if result.returncode:
+        print(result.stdout)
+        return
+
+    with open(wrapper) as f:
+        source = f.read()
+    # Run the generated initializer and availability function on the build host.
+    # The rest of the generated file contains Mach-O assembly.
+    start = source.index("static void* lib_handle;")
+    end = source.index("#if defined(__arm64__)", start)
+    fixture_c = os.path.join(tmp, "optional-initializer.c")
+    with open(fixture_c, "w") as f:
+        f.write('#include <elfcalls.h>\n'
+                'struct elf_calls* _elfcalls;\n'
+                'const char __elfname[] = "fixture";\n')
+        f.write(source[start:end])
+        f.write('''
+static void* load_fixture(const char* name)
+{
+    return name == __elfname ? _elfcalls : 0;
+}
+
+int main(void)
+{
+    if (fixture_available())
+        return 1;
+
+    struct elf_calls calls = {0};
+    _elfcalls = &calls;
+    initializer();
+    if (fixture_available())
+        return 2;
+
+    calls.dlopen = load_fixture;
+    initializer();
+    return fixture_available() ? 0 : 3;
+}
+''')
+    exe = os.path.join(tmp, "optional-initializer")
+    result = run(cc + ["-I", elfcalls, fixture_c, "-o", exe])
+    check(result.returncode == 0, "build optional initializer fixture")
+    if result.returncode:
+        print(result.stdout)
+        return
+    result = run([exe])
+    check(result.returncode == 0, "optional initializer handles absent and available ELF loading")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--wrapgen")
@@ -299,6 +353,7 @@ def main():
             if r.returncode != 0:
                 print(r.stdout)
                 return 1
+            optional_initializer_checks(cc, opts.wrapgen, fixture, elfcalls, tmp)
         with open(wrapper) as f:
             source = f.read()
 

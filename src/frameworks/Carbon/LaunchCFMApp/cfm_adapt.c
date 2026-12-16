@@ -17,7 +17,7 @@ static const struct callback_row callbacks[] = {
 };
 
 enum {
-#define CFM_ADAPT(library, name, param, flags) ADAPTER_##name,
+#define CFM_ADAPT(library, name, param, flags) ADAPTER_##library##_##name,
 #include "cfm_adapters.inc"
 #undef CFM_ADAPT
 	ADAPTER_COUNT
@@ -28,16 +28,16 @@ static const char *adapt(const struct cfm_bridge_env *env, unsigned index, const
 
 #define CFM_ADAPT(library, name, param, flags) \
 	_Static_assert((param) < CFM_BRIDGE_ARGS, "the procedure pointer of " #name " is in a register an adapter sees"); \
-	static const char *adapt_##name(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS], \
+	static const char *adapt_##library##_##name(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS], \
 		uint32_t *result) \
 	{ \
-		return adapt(env, ADAPTER_##name, args, result); \
+		return adapt(env, ADAPTER_##library##_##name, args, result); \
 	}
 #include "cfm_adapters.inc"
 #undef CFM_ADAPT
 
 static const struct cfm_adapter adapters[ADAPTER_COUNT] = {
-#define CFM_ADAPT(library, name, param, flags) { { #library, #name, adapt_##name }, param, flags },
+#define CFM_ADAPT(library, name, param, flags) { { #library, #name, adapt_##library##_##name }, param, flags },
 #include "cfm_adapters.inc"
 #undef CFM_ADAPT
 };
@@ -57,7 +57,8 @@ static const char *adapt(const struct cfm_bridge_env *env, unsigned index, const
 {
 	const struct cfm_adapter *a = &adapters[index];
 	const struct cfm_library_group *group = cfm_library_group(a->routine.library);
-	uint32_t call[CFM_INVOKE_ARGS], function, vector = args[a->param], thunk;
+	uint32_t call[CFM_INVOKE_ARGS], function, vector = args[a->param], thunk, inner;
+	const uint8_t *descriptor;
 	char what[80];
 
 	if (env->upp == NULL || env->call == NULL || env->host == NULL || env->guest == NULL)
@@ -67,7 +68,12 @@ static const char *adapt(const struct cfm_bridge_env *env, unsigned index, const
 	if (vector == 0 || cfm_upp_is_thunk(env->upp, vector)  /* NULL, or a UPP that NewRoutineDescriptor made */
 		|| (a->flags == CFM_ADAPT_SIGNAL_VALUES && (vector == 1 || vector == 0xFFFFFFFFu)))
 		thunk = vector;
-	else if (env->guest(env->ctx, vector, 8) == NULL) {
+	else if ((descriptor = env->guest(env->ctx, vector, 24)) != NULL && (inner = cfm_upp_static_descriptor_vector(descriptor)) != 0
+		&& env->guest(env->ctx, inner, 8) != NULL) {
+		/* a routine descriptor that the program built as static data: the routine is the transition vector it holds */
+		if (!cfm_upp_thunk(env->upp, inner, &thunk))
+			return refuse(a, "no memory for the thunk of the procedure pointer");
+	} else if (env->guest(env->ctx, vector, 8) == NULL) {
 		snprintf(what, sizeof what, "parameter %u is not a transition vector in guest memory", a->param);
 		return refuse(a, what);
 	} else if (!cfm_upp_thunk(env->upp, vector, &thunk))

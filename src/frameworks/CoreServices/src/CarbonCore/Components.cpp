@@ -108,6 +108,75 @@ Component RegisterComponent(ComponentDescription *cd, ComponentRoutineUPP compon
 		(const char*) componentName, (const char*) componentInfo, (void*) componentIcon);
 }
 
+OSErr UnregisterComponent(Component aComponent)
+{
+	return (OSErr) ComponentManager::instance()->unregisterComponent(aComponent);
+}
+
+ComponentRoutineUPP NewComponentRoutineUPP(ComponentRoutineProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+void DisposeComponentRoutineUPP(ComponentRoutineUPP userUPP)
+{
+}
+
+ComponentResult InvokeComponentRoutineUPP(ComponentParameters* cp, Handle componentStorage, ComponentRoutineUPP userUPP)
+{
+	return userUPP(cp, componentStorage);
+}
+
+// The arguments of a request in the order of the routine's parameters. On 32-bit machines params holds paramSize bytes of
+// arguments, a long each, the last argument first (Components.h); on 64-bit ones params[0] is the instance and the arguments
+// follow in order.
+static int requestArguments(const ComponentParameters* params, long* args, int max)
+{
+	int count = params->paramSize / (int) sizeof(long);
+	if (count > max)
+		count = max;
+#if __LP64__
+	for (int i = 0; i < count; i++)
+		args[i] = params->params[1 + i];
+#else
+	for (int i = 0; i < count; i++)
+		args[i] = params->params[count - 1 - i];
+#endif
+	return count;
+}
+
+static ComponentResult callWithArguments(ProcPtr func, bool withStorage, Handle storage, const ComponentParameters* params)
+{
+	enum { kMax = 15 };
+	long a[kMax + 1] = {};
+	int n = 0;
+	if (!func || !params)
+		return badComponentSelector;
+	if (withStorage)
+		a[n++] = (long) storage;
+	requestArguments(params, a + n, kMax - n);
+	// Every argument is a long, so a call with all of them passes the ones the routine takes, in its registers or on the stack
+	typedef ComponentResult (*Routine)(long, long, long, long, long, long, long, long, long, long, long, long, long, long, long);
+	return ((Routine) func)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11], a[12], a[13], a[14]);
+}
+
+ComponentResult CallComponentFunction(ComponentParameters* params, ProcPtr func)
+{
+	return callWithArguments(func, false, nullptr, params);
+}
+
+ComponentResult CallComponentFunctionWithStorage(Handle storage, ComponentParameters* params, ProcPtr func)
+{
+	return callWithArguments(func, true, storage, params);
+}
+
+ComponentResult CallComponentFunctionWithStorageProcInfo(Handle storage, ComponentParameters* params, ProcPtr func,
+	ProcInfoType procInfo)
+{
+	(void) procInfo;
+	return callWithArguments(func, true, storage, params);
+}
+
 OSErr SetDefaultComponent(Component c, SInt16 flags)
 {
 	ComponentManager::instance()->setDefault(c, flags);

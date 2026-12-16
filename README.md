@@ -24,7 +24,8 @@
 [Community Discord](https://discord.gg/XRD3mQA) &bull;
 [Bug Tracker](https://github.com/darlinghq/darling/issues) &bull;
 [AppDB](https://appdb.darlinghq.org) &bull;
-[Blog](https://blog.darlinghq.org)
+[Blog](https://blog.darlinghq.org) &bull;
+[Nightly builds](https://downloads.darlinghq.org/#/nightly/)
 
 ## Introduction
 
@@ -82,7 +83,7 @@ For build instructions, visit [Darling Docs](https://docs.darlinghq.org/build-in
 
 ### SwiftUI.framework
 
-`SwiftUI.framework` is built from [OpenSwiftUI](https://github.com/OpenSwiftUIProject/OpenSwiftUI) and its support libraries, which are the submodules `src/external/OpenSwiftUI`, `OpenAttributeGraph`, `OpenRenderBox`, `OpenObservation`, `OpenCoreGraphics`, `swift-log` and `swift-runtime-headers` (Darling's changes to them are commits on their `master` branches; see `src/external/swift/overlays/OpenSwiftUI/README.md`). It needs the Swift toolchain above and a build for exactly one 64-bit architecture (x86_64 or arm64). `-DDARLING_BUILD_OPENSWIFTUI=AUTO` (the default) builds it when both are there and the submodules are checked out (`git submodule update --init --jobs 8`), and otherwise prints one line that says what is missing; `ON` makes that an error and `OFF` leaves it out.
+`SwiftUI.framework` is built from [OpenSwiftUI](https://github.com/OpenSwiftUIProject/OpenSwiftUI) and its support libraries, which are the submodules `src/external/OpenSwiftUI`, `OpenAttributeGraph`, `OpenRenderBox`, `OpenObservation`, `OpenCoreGraphics`, `swift-log` and `swift-runtime-headers` (Darling's changes to them are commits on their `master` branches; see `src/external/swift/overlays/OpenSwiftUI/README.md`). It needs the Swift toolchain above and a build with a 64-bit slice (x86_64, arm64 or both; the libraries are fat). The `SwiftUI` workflow builds it for both and uploads it. `-DDARLING_BUILD_OPENSWIFTUI=AUTO` (the default) builds it when both are there and the submodules are checked out (`git submodule update --init --jobs 8`), and otherwise prints one line that says what is missing; `ON` makes that an error and `OFF` leaves it out.
 
 ### PowerPC programs
 

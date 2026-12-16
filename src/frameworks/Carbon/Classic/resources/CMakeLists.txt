@@ -21,6 +21,9 @@ set(CLASSIC_SYSTEM_SOURCES
 	StringManipulation.r
 	Tokens.r
 	Dialogs.r
+	Lists.r
+	SystemFont.r
+	Sounds.r
 )
 
 set(CLASSIC_SYSTEM_RSRC ${CMAKE_CURRENT_BINARY_DIR}/ClassicSystem.rsrc)
@@ -36,9 +39,20 @@ add_custom_target(ClassicSystem ALL DEPENDS ${CLASSIC_SYSTEM_RSRC})
 # The fixed place the launcher looks (cfm_system.h): the Resources directory of the Carbon framework
 install(FILES ${CLASSIC_SYSTEM_RSRC}
 	DESTINATION libexec/darling/System/Library/Frameworks/Carbon.framework/Versions/A/Resources)
+# The system font in it (SystemFont.r) is under the SIL Open Font License, which goes with every copy of the font
+install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/OFL-ArkPixel.txt
+	DESTINATION libexec/darling/System/Library/Frameworks/Carbon.framework/Versions/A/Resources
+	RENAME ClassicSystem-Font-OFL.txt)
 
 add_test(NAME classic_system_compile
 	COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/rsrc_compile_test.py ${CMAKE_CURRENT_SOURCE_DIR}/rsrc_compile.py)
+# SystemFont.r is made from BDF fonts by bdf_to_nfnt.py (not at build time: the source font is not in the tree; PROVENANCE.md)
+add_test(NAME classic_system_font_converter
+	COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/bdf_to_nfnt_test.py ${CMAKE_CURRENT_SOURCE_DIR}/bdf_to_nfnt.py
+		${CMAKE_CURRENT_SOURCE_DIR}/SystemFont.r)
+# Sounds.r is made by gen_snd.py (the beep is synthesised, not recorded); the test fails when the checked-in file differs
+add_test(NAME classic_system_sound_generator
+	COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/gen_snd.py --check ${CMAKE_CURRENT_SOURCE_DIR}/Sounds.r)
 add_test(NAME classic_system
 	COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/classic_system_test.py ${CLASSIC_SYSTEM_RSRC})
 add_test(NAME classic_system_build
