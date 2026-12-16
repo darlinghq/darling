@@ -25,7 +25,7 @@
 // scrap of the Scrap Manager.
 //
 // Not available: the hooks of the record (the width, draw, hit test, end of line and word break procedures), the
-// style handle and style scraps, and the text services.
+// style scraps of the Scrap Manager (the style handle is built on request by TEGetStyleHandle()), and the text services.
 //
 // The edit scrap of TextEdit is private to it; TEToScrap() and TEFromScrap() exchange it with the 'TEXT' flavor of
 // the current scrap of the Scrap Manager, and TECopy() and TECut() do the first themselves.
@@ -67,6 +67,7 @@ typedef struct TEPrivate
 	int nRuns;
 	TextStyle insertStyle;	// the style of what is typed after TESetStyle() with no selection
 	bool hasInsertStyle;
+	Handle styleHandle;		// styled records: what TEGetStyleHandle() hands out, made again at each call
 	bool autoView;
 	int anchor;				// where the selection began
 	UInt32 featureBits;
@@ -681,6 +682,18 @@ TEHandle TEStyleNew(const Rect* destRect, const Rect* viewRect)
 	return newRecord(destRect, viewRect, true);
 }
 
+static void disposeStyleHandle(TEPrivate* p)
+{
+	TEStyleHandle style = (TEStyleHandle) p->styleHandle;
+
+	if (style && (*style)->styleTab)
+		_RecordDisposeMMHandle((Handle) (*style)->styleTab);
+	if (style && (*style)->lhTab)
+		_RecordDisposeMMHandle((*style)->lhTab);
+	_RecordDisposeMMHandle(p->styleHandle);
+	p->styleHandle = NULL;
+}
+
 void TEDispose(TEHandle hTE)
 {
 	if (!hTE)
@@ -690,6 +703,8 @@ void TEDispose(TEHandle hTE)
 
 	if (p)
 	{
+		if (p->styleHandle)
+			disposeStyleHandle(p);
 		free(p->runs);
 		free(p);
 	}
@@ -1478,6 +1493,157 @@ void TEGetStyle(short offset, TextStyle* theStyle, short* lineHeight, short* fon
 		*lineHeight = height;
 	if (fontAscent)
 		*fontAscent = ascent;
+}
+
+// The style record of a styled record: the runs (the start of each and the index of its style in the table) with a last one at the end
+// of the text, and the table of the different styles with the number of runs that use each. A record made by TENew() has none.
+TEStyleHandle TEGetStyleHandle(TEHandle hTE)
+{
+	if (!hTE || !privateOf(hTE)->styled)
+		return NULL;
+
+	TEPrivate* p = privateOf(hTE);
+	int nRuns = p->nRuns, nStyles = 0;
+	int* index = calloc(nRuns + 1, sizeof(int));
+	STElement* table = calloc(nRuns + 1, sizeof(STElement));
+	PortState state;
+
+	if (!index || !table)
+	{
+		free(index);
+		free(table);
+		return NULL;
+	}
+	enter(hTE, &state);
+	for (int i = 0; i < nRuns; i++)
+	{
+		int found = -1;
+
+		for (int j = 0; j < nStyles && found < 0; j++)
+		{
+			if (table[j].stFont == p->runs[i].style.tsFont && table[j].stFace == p->runs[i].style.tsFace &&
+				table[j].stSize == p->runs[i].style.tsSize && table[j].stColor.red == p->runs[i].style.tsColor.red &&
+				table[j].stColor.green == p->runs[i].style.tsColor.green && table[j].stColor.blue == p->runs[i].style.tsColor.blue)
+				found = j;
+		}
+		if (found < 0)
+		{
+			FontInfo info;
+
+			applyStyle(&p->runs[i].style);
+			GetFontInfo(&info);
+			found = nStyles++;
+			table[found].stCount = 0;
+			table[found].stHeight = info.ascent + info.descent + info.leading;
+			table[found].stAscent = info.ascent;
+			table[found].stFont = p->runs[i].style.tsFont;
+			table[found].stFace = p->runs[i].style.tsFace;
+			table[found].stSize = p->runs[i].style.tsSize;
+			table[found].stColor = p->runs[i].style.tsColor;
+		}
+		table[found].stCount++;
+		index[i] = found;
+	}
+	leave(&state);
+
+	if (p->styleHandle)
+		disposeStyleHandle(p);
+
+	size_t size = offsetof(TEStyleRec, runs) + (nRuns + 1) * sizeof(StyleRun);
+	TEStyleHandle style = (TEStyleHandle) _RecordNewMMHandle(size);
+	STHandle styleTab = (STHandle) _RecordNewMMHandle(nStyles * sizeof(STElement));
+	Handle lhTab = _RecordNewMMHandle(0);
+
+	if (!style || !styleTab || !lhTab)
+	{
+		if (style)
+			_RecordDisposeMMHandle((Handle) style);
+		if (styleTab)
+			_RecordDisposeMMHandle((Handle) styleTab);
+		if (lhTab)
+			_RecordDisposeMMHandle(lhTab);
+		free(index);
+		free(table);
+		return NULL;
+	}
+	memcpy(*styleTab, table, nStyles * sizeof(STElement));
+	TEStylePtr rec = *style;
+
+	memset(rec, 0, size);
+	rec->nRuns = (short) nRuns;
+	rec->nStyles = (short) nStyles;
+	rec->styleTab = styleTab;
+	rec->lhTab = lhTab;
+	for (int i = 0; i < nRuns; i++)
+	{
+		rec->runs[i].startChar = (short) p->runs[i].start;
+		rec->runs[i].styleIndex = (short) index[i];
+	}
+	rec->runs[nRuns].startChar = (short) lengthOf(hTE);
+	rec->runs[nRuns].styleIndex = 0;
+	p->styleHandle = (Handle) style;
+	free(index);
+	free(table);
+	return style;
+}
+
+// Gives the characters between two offsets the style, as the runs
+static void applyStyleRange(TEHandle h, int from, int to, const TextStyle* style)
+{
+	TEPrivate* p = privateOf(h);
+
+	if (from >= to || p->nRuns == 0)
+		return;
+	splitRunAt(p, from);
+	if (to < lengthOf(h))
+		splitRunAt(p, to);
+	for (int i = 0; i < p->nRuns; i++)
+	{
+		if (p->runs[i].start >= from && p->runs[i].start < to)
+			p->runs[i].style = *style;
+	}
+	int out = 0;
+
+	for (int i = 0; i < p->nRuns; i++)
+	{
+		if (out > 0 && sameStyle(&p->runs[out - 1].style, &p->runs[i].style))
+			continue;
+		p->runs[out++] = p->runs[i];
+	}
+	p->nRuns = out;
+}
+
+// Inserts text in place of the selection with the styles of a style scrap: its elements give the style from their start character, which
+// counts from the start of the inserted text, up to the start of the next one. Without a scrap the text has the style it is inserted into.
+void TEStyleInsert(const void* text, SInt32 length, StScrpHandle hST, TEHandle hTE)
+{
+	if (!hTE || length < 0 || (length > 0 && !text))
+		return;
+
+	TEPrivate* p = privateOf(hTE);
+	int from = (*hTE)->selStart;
+
+	replaceRange(hTE, from, (*hTE)->selEnd, text, (int) length);
+	if (p->styled && hST && *hST)
+	{
+		StScrpRec* scrap = *hST;
+		int count = scrap->scrpNStyles;
+
+		for (int i = 0; i < count && i < 1601; i++)
+		{
+			ScrpSTElement* e = &scrap->scrpStyleTab[i];
+			int start = (int) e->scrpStartChar;
+			int end = i + 1 < count ? (int) scrap->scrpStyleTab[i + 1].scrpStartChar : (int) length;
+			TextStyle style = { e->scrpFont, e->scrpFace, e->scrpSize, e->scrpColor };
+
+			if (start < 0)
+				start = 0;
+			if (end > length)
+				end = (int) length;
+			applyStyleRange(hTE, from + start, from + end, &style);
+		}
+	}
+	changed(hTE);
 }
 
 // Whether the selection has one style, and which of font, face, size and color are the same in all of it

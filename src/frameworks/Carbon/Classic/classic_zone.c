@@ -101,6 +101,13 @@ static struct classic_zone_master *slot_of(const struct classic_zone *z, uint32_
 	return NULL;
 }
 
+/* the master pointers carry flag bytes while they are published, in a zone of 24-bit addressing only: with 32-bit addressing the
+   high byte of a master pointer is address (Inside Macintosh: Memory, "Address Mode"; the flags are in the block header there) */
+static int flagged(const struct classic_zone *z)
+{
+	return z->published && z->env->addr_mask != 0;
+}
+
 /* the block a master pointer points at changes: the master pointer in guest memory follows at once (with its flag byte while the
    flag bytes are published) */
 static void set_data(struct classic_zone *z, uint32_t master, uint32_t data)
@@ -108,7 +115,7 @@ static void set_data(struct classic_zone *z, uint32_t master, uint32_t data)
 	struct classic_zone_master *s = slot_of(z, master);
 
 	s->data = data;
-	classic_put32(host(z, master), z->published && data ? (uint32_t)s->flags << 24 | data : data);
+	classic_put32(host(z, master), flagged(z) && data ? (uint32_t)s->flags << 24 | data : data);
 }
 
 /* the slot of a handle the program passed, or NULL with the error set */
@@ -721,7 +728,7 @@ void classic_zone_absorb(struct classic_zone *z)
 			if (!m->used)
 				continue;
 			v = classic_get32(p);
-			if (m->data != 0 || v != 0)  /* a NIL master pointer that is still 0 has no new flags to read */
+			if (z->env->addr_mask != 0 && (m->data != 0 || v != 0))  /* a NIL master pointer that is still 0 has no new flags to read */
 				m->flags = (uint8_t)(v >> 24);
 			classic_put32(p, m->data);
 		}
@@ -738,6 +745,6 @@ void classic_zone_publish(struct classic_zone *z)
 			const struct classic_zone_master *m = &z->chunks[i].m[j];
 
 			if (m->used)
-				classic_put32(host(z, z->chunks[i].addr + 4u * j), m->data ? (uint32_t)m->flags << 24 | m->data : 0);
+				classic_put32(host(z, z->chunks[i].addr + 4u * j), m->data ? (z->env->addr_mask != 0 ? (uint32_t)m->flags << 24 : 0) | m->data : 0);
 		}
 }

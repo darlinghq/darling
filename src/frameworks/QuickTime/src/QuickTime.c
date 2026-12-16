@@ -22,6 +22,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <time.h>
 #include <CarbonCore/MacErrors.h>
 #if !__LP64__
 #include <CarbonCore/Files.h>
@@ -76,6 +77,8 @@ struct MovieTrackStorage {
 struct MovieStorage {
     struct MovieType *handle_value;
     struct MovieType value;
+    CGrafPtr port;
+    GDHandle device;
 #if !__LP64__
     struct MovieTrackStorage **tracks;
     SInt32 track_count;
@@ -617,6 +620,173 @@ static void initme(void) {
     verbose = getenv("STUB_VERBOSE") != NULL;
 }
 
+/* Movie playback. The Movie Toolbox contract: a movie has a time and a rate;
+ * while the rate is not zero the time moves with the wall clock times the
+ * rate, up to the end of the movie (or back to its start for a negative
+ * rate), where the movie is done. Only that clock is implemented. Nothing
+ * decodes or draws video, and sound is not played: a movie "plays" in the
+ * sense that its time advances, which is what programs that wait for the end
+ * of a movie observe. A movie port and device are remembered for the program
+ * to read back; nothing is drawn into them, and a movie that was given none
+ * reports a NULL port and device. */
+static uint64_t playback_clock(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+}
+
+static void playback_sync(struct MovieStorage *storage)
+{
+    qt_timeline_advance(&storage->value.timeline, playback_clock());
+}
+
+void StartMovie(Movie theMovie)
+{
+    struct MovieStorage *storage = movie_lookup(theMovie);
+    if (!storage)
+        return;
+    qt_timeline_set_rate(&storage->value.timeline,
+                         storage->value.timeline.preferred_rate, playback_clock());
+    movies_error = noErr;
+}
+
+void StopMovie(Movie theMovie)
+{
+    struct MovieStorage *storage = movie_lookup(theMovie);
+    if (!storage)
+        return;
+    qt_timeline_set_rate(&storage->value.timeline, 0, playback_clock());
+    movies_error = noErr;
+}
+
+/* A movie is serviced by the clock alone, so there is no work to hand out in
+ * slices: the time budget is ignored. A NULL movie services every movie. */
+void MoviesTask(Movie theMovie, long maxMilliSecToUse)
+{
+    struct MovieStorage *storage;
+    (void)maxMilliSecToUse;
+    if (theMovie) {
+        storage = movie_lookup(theMovie);
+        if (storage)
+            playback_sync(storage);
+        return;
+    }
+    if (!movies_entered) {
+        movies_error = movieToolboxUninitialized;
+        return;
+    }
+    for (storage = movie_list; storage; storage = storage->next)
+        playback_sync(storage);
+    movies_error = noErr;
+}
+
+Boolean IsMovieDone(Movie theMovie)
+{
+    struct MovieStorage *storage = movie_lookup(theMovie);
+    if (!storage)
+        return false;
+    playback_sync(storage);
+    movies_error = noErr;
+    return qt_timeline_done(&storage->value.timeline) != 0;
+}
+
+Fixed GetMovieRate(Movie theMovie)
+{
+    struct MovieStorage *storage = movie_lookup(theMovie);
+    if (!storage)
+        return 0;
+    playback_sync(storage);
+    movies_error = noErr;
+    return storage->value.timeline.rate;
+}
+
+void SetMovieRate(Movie theMovie, Fixed rate)
+{
+    struct MovieStorage *storage = movie_lookup(theMovie);
+    if (!storage)
+        return;
+    qt_timeline_set_rate(&storage->value.timeline, rate, playback_clock());
+    movies_error = noErr;
+}
+
+Fixed GetMoviePreferredRate(Movie theMovie)
+{
+    struct MovieStorage *storage = movie_lookup(theMovie);
+    if (!storage)
+        return 0;
+    movies_error = noErr;
+    return storage->value.timeline.preferred_rate;
+}
+
+void SetMoviePreferredRate(Movie theMovie, Fixed rate)
+{
+    struct MovieStorage *storage = movie_lookup(theMovie);
+    if (!storage)
+        return;
+    storage->value.timeline.preferred_rate = rate;
+    movies_error = noErr;
+}
+
+void SetMovieTimeValue(Movie theMovie, TimeValue newtime)
+{
+    struct MovieStorage *storage = movie_lookup(theMovie);
+    if (!storage)
+        return;
+    qt_timeline_seek(&storage->value.timeline, newtime, playback_clock());
+    movies_error = noErr;
+}
+
+void GoToBeginningOfMovie(Movie theMovie)
+{
+    struct MovieStorage *storage = movie_lookup(theMovie);
+    if (!storage)
+        return;
+    qt_timeline_seek(&storage->value.timeline, 0, playback_clock());
+    movies_error = noErr;
+}
+
+void GoToEndOfMovie(Movie theMovie)
+{
+    struct MovieStorage *storage = movie_lookup(theMovie);
+    if (!storage)
+        return;
+    qt_timeline_seek(&storage->value.timeline,
+                     storage->value.timeline.duration, playback_clock());
+    movies_error = noErr;
+}
+
+void SetMovieGWorld(Movie theMovie, CGrafPtr port, GDHandle gdh)
+{
+    struct MovieStorage *storage = movie_lookup(theMovie);
+    if (!storage)
+        return;
+    storage->port = port;
+    storage->device = gdh;
+    movies_error = noErr;
+}
+
+void GetMovieGWorld(Movie theMovie, CGrafPtr *port, GDHandle *gdh)
+{
+    struct MovieStorage *storage = movie_lookup(theMovie);
+    if (!storage)
+        return;
+    if (port)
+        *port = storage->port;
+    if (gdh)
+        *gdh = storage->device;
+    movies_error = noErr;
+}
+
+/* Nothing is drawn, so there is nothing to bring up to date. */
+OSErr UpdateMovie(Movie theMovie)
+{
+    if (!movie_lookup(theMovie))
+        return movies_error;
+    movies_error = noErr;
+    return noErr;
+}
+
 void* AbortPrePrerollMovie(void)
 {
     if (verbose) puts("STUB: AbortPrePrerollMovie called");
@@ -660,7 +830,8 @@ void* AddMediaDataRef(void)
 }
 
 #if !__LP64__
-/* Appends uncompressed 16-bit samples ('twos' or 'sowt', mono or stereo)
+/* Appends uncompressed samples (8-bit 'raw ' or 16-bit 'twos'/'sowt',
+ * mono or stereo)
  * described by one version 0 sound description per media, with a duration
  * of one media time unit each and no sample flags. The data is copied; the
  * media is unchanged on failure. */
@@ -687,16 +858,19 @@ OSErr AddMediaSample(Media media, Handle dataIn, SInt32 inOffset,
     memcpy(&d, *sampleDescriptionH, sizeof(d));
     if (d.descSize != (SInt32)sizeof(SoundDescription) || d.version != 0 ||
         d.compressionID != 0 || d.packetSize != 0 || d.dataRefIndex != 1 ||
-        d.sampleSize != 16 || (d.numChannels != 1 && d.numChannels != 2) ||
+        (d.numChannels != 1 && d.numChannels != 2) ||
         d.sampleRate != ((UInt32)t->media.scale << 16) ||
-        (d.dataFormat != 0x74776f73 && d.dataFormat != 0x736f7774))
+        !((d.dataFormat == 0x72617720 && d.sampleSize == 8) ||
+          ((d.dataFormat == 0x74776f73 || d.dataFormat == 0x736f7774) &&
+           d.sampleSize == 16)))
         return movies_error = unimpErr;
     if (t->pcm_info.byte_count &&
         (d.dataFormat != t->pcm_info.format ||
-         (uint16_t)d.numChannels != t->pcm_info.channels))
+         (uint16_t)d.numChannels != t->pcm_info.channels ||
+         (uint16_t)d.sampleSize != t->pcm_info.bits_per_sample))
         return movies_error = unimpErr;
 
-    size_t stride = (size_t)d.numChannels * 2;
+    size_t stride = (size_t)d.numChannels * ((unsigned)d.sampleSize / 8);
     Size available = GetHandleSize(dataIn);
 
     if ((uint64_t)numberOfSamples * stride != size || available < 0 ||
@@ -730,7 +904,7 @@ OSErr AddMediaSample(Media media, Handle dataIn, SInt32 inOffset,
         t->pcm_info.format = d.dataFormat;
         t->pcm_info.sample_rate = (uint32_t)t->media.scale;
         t->pcm_info.channels = (uint16_t)d.numChannels;
-        t->pcm_info.bits_per_sample = 16;
+        t->pcm_info.bits_per_sample = (uint16_t)d.sampleSize;
         t->pcm_info.frame_count = 0;
     }
 
@@ -853,11 +1027,13 @@ void* AddSoundDescriptionExtension(void)
     return NULL;
 }
 
+#if __LP64__
 void* AddTime(void)
 {
     if (verbose) puts("STUB: AddTime called");
     return NULL;
 }
+#endif
 
 void* AddTrackReference(void)
 {
@@ -2159,11 +2335,13 @@ void* ConvertTimeAtRate1(void)
     return NULL;
 }
 
+#if __LP64__
 void* ConvertTimeScale(void)
 {
     if (verbose) puts("STUB: ConvertTimeScale called");
     return NULL;
 }
+#endif
 
 void* ConvertTimeToClockTime(void)
 {
@@ -5064,7 +5242,13 @@ OSErr GetMediaSample(Media media, Handle dataOut,
     if (time < 0 || (uint32_t)time >= info->frame_count)
         return movies_error = timeNotInMedia;
 
-    size_t frameBytes = (size_t)info->channels * 2;
+    if ((info->channels != 1 && info->channels != 2) ||
+        !((info->format == 0x72617720 && info->bits_per_sample == 8) ||
+          ((info->format == 0x74776f73 || info->format == 0x736f7774) &&
+           info->bits_per_sample == 16)))
+        return movies_error = badPublicMovieAtom;
+
+    size_t frameBytes = (size_t)info->channels * (info->bits_per_sample / 8);
     size_t count = info->frame_count - (uint32_t)time;
 
     if (maxNumberOfSamples > 0 &&
@@ -5450,12 +5634,6 @@ void* GetMovieEffectiveRate(void)
     return NULL;
 }
 
-void* GetMovieGWorld(void)
-{
-    if (verbose) puts("STUB: GetMovieGWorld called");
-    return NULL;
-}
-
 void* GetMovieIdleManager(void)
 {
     if (verbose) puts("STUB: GetMovieIdleManager called");
@@ -5605,12 +5783,6 @@ void* GetMoviePosterTime(void)
     return NULL;
 }
 
-void* GetMoviePreferredRate(void)
-{
-    if (verbose) puts("STUB: GetMoviePreferredRate called");
-    return NULL;
-}
-
 void* GetMoviePreferredVolume(void)
 {
     if (verbose) puts("STUB: GetMoviePreferredVolume called");
@@ -5644,12 +5816,6 @@ void* GetMoviePropertyAtom(void)
 void* GetMovieQTList(void)
 {
     if (verbose) puts("STUB: GetMovieQTList called");
-    return NULL;
-}
-
-void* GetMovieRate(void)
-{
-    if (verbose) puts("STUB: GetMovieRate called");
     return NULL;
 }
 
@@ -5694,6 +5860,7 @@ TimeValue GetMovieTime(Movie theMovie, TimeRecord *currentTime)
     struct MovieStorage *storage = movie_lookup(theMovie);
     if (!storage)
         return 0;
+    playback_sync(storage);
     /* Time bases are not implemented, so no TimeRecord can be filled. */
     if (currentTime) {
         movies_error = unimpErr;
@@ -6478,18 +6645,6 @@ void* GetUserDataText(void)
 void* GetWarholVersion(void)
 {
     if (verbose) puts("STUB: GetWarholVersion called");
-    return NULL;
-}
-
-void* GoToBeginningOfMovie(void)
-{
-    if (verbose) puts("STUB: GoToBeginningOfMovie called");
-    return NULL;
-}
-
-void* GoToEndOfMovie(void)
-{
-    if (verbose) puts("STUB: GoToEndOfMovie called");
     return NULL;
 }
 
@@ -10056,12 +10211,6 @@ void* InvokeYUVPtrsUPP(void)
     return NULL;
 }
 
-void* IsMovieDone(void)
-{
-    if (verbose) puts("STUB: IsMovieDone called");
-    return NULL;
-}
-
 void* IsQuickTimeRegistered(void)
 {
     if (verbose) puts("STUB: IsQuickTimeRegistered called");
@@ -13313,12 +13462,6 @@ void* MovieMediaSetChildMovieDataReference(void)
 void* MovieSearchText(void)
 {
     if (verbose) puts("STUB: MovieSearchText called");
-    return NULL;
-}
-
-void* MoviesTask(void)
-{
-    if (verbose) puts("STUB: MoviesTask called");
     return NULL;
 }
 
@@ -26665,12 +26808,6 @@ void* SetMovieDrawingCompleteProc(void)
     return NULL;
 }
 
-void* SetMovieGWorld(void)
-{
-    if (verbose) puts("STUB: SetMovieGWorld called");
-    return NULL;
-}
-
 void* SetMovieLanguage(void)
 {
     if (verbose) puts("STUB: SetMovieLanguage called");
@@ -26719,12 +26856,6 @@ void* SetMoviePosterTime(void)
     return NULL;
 }
 
-void* SetMoviePreferredRate(void)
-{
-    if (verbose) puts("STUB: SetMoviePreferredRate called");
-    return NULL;
-}
-
 void* SetMoviePreferredVolume(void)
 {
     if (verbose) puts("STUB: SetMoviePreferredVolume called");
@@ -26752,12 +26883,6 @@ void* SetMovieProgressProc(void)
 void* SetMoviePropertyAtom(void)
 {
     if (verbose) puts("STUB: SetMoviePropertyAtom called");
-    return NULL;
-}
-
-void* SetMovieRate(void)
-{
-    if (verbose) puts("STUB: SetMovieRate called");
     return NULL;
 }
 
@@ -26839,12 +26964,6 @@ void SetMovieTimeScale(Movie theMovie, TimeScale timeScale)
     movie_follow_tracks(storage);
 #endif
     movies_error = noErr;
-}
-
-void* SetMovieTimeValue(void)
-{
-    if (verbose) puts("STUB: SetMovieTimeValue called");
-    return NULL;
 }
 
 void* SetMovieUseTrackForTimeTableCallBack(void)
@@ -27413,12 +27532,6 @@ void* StandardGetFilePreview(void)
     return NULL;
 }
 
-void* StartMovie(void)
-{
-    if (verbose) puts("STUB: StartMovie called");
-    return NULL;
-}
-
 void* StartUsingWarholResFile(void)
 {
     if (verbose) puts("STUB: StartUsingWarholResFile called");
@@ -27428,12 +27541,6 @@ void* StartUsingWarholResFile(void)
 void* StdPix(void)
 {
     if (verbose) puts("STUB: StdPix called");
-    return NULL;
-}
-
-void* StopMovie(void)
-{
-    if (verbose) puts("STUB: StopMovie called");
     return NULL;
 }
 
@@ -27461,11 +27568,13 @@ void* SubLeafAtomNoSkip(void)
     return NULL;
 }
 
+#if __LP64__
 void* SubtractTime(void)
 {
     if (verbose) puts("STUB: SubtractTime called");
     return NULL;
 }
+#endif
 
 void* SuggestIntermediatePixelFormatForRecompression(void)
 {
@@ -28019,12 +28128,6 @@ void* UpdateLogFileOpen(void)
 void* UpdateLogFilePrintfGuts(void)
 {
     if (verbose) puts("STUB: UpdateLogFilePrintfGuts called");
-    return NULL;
-}
-
-void* UpdateMovie(void)
-{
-    if (verbose) puts("STUB: UpdateMovie called");
     return NULL;
 }
 

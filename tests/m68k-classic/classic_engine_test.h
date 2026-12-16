@@ -16,7 +16,7 @@
 
 struct rhost {
 	uint32_t next;
-	struct { void *p; size_t n; } maps[16];
+	struct { void *p; size_t n; } maps[64];
 	unsigned nmaps;
 };
 

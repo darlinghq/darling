@@ -25,6 +25,7 @@
 // selects how that frame maps onto the context.
 
 #include <HIToolbox/HITheme.h>
+#include "HIToolboxPrivate.h"
 #include <CoreText/CoreText.h>
 #include <math.h>
 #include <string.h>
@@ -367,10 +368,8 @@ OSStatus HIThemeSetStroke(ThemeBrush inBrush, void *inInfo, CGContextRef inConte
 	return applyBrush(inBrush, inContext, true);
 }
 
-OSStatus HIThemeSetTextFill(ThemeTextColor inColor, void *inInfo, CGContextRef inContext, HIThemeOrientation inOrientation)
+OSStatus _HIThemeTextColorRGBA(ThemeTextColor inColor, CGFloat outRGBA[4])
 {
-	if (inContext == NULL)
-		return paramErr;
 	Color col;
 	switch (inColor)
 	{
@@ -407,7 +406,20 @@ OSStatus HIThemeSetTextFill(ThemeTextColor inColor, void *inInfo, CGContextRef i
 			col = rgba(0, 0, 0, 0.85);
 			break;
 	}
-	setFill(inContext, col);
+	for (int i = 0; i < 4; i++)
+		outRGBA[i] = col.v[i];
+	return noErr;
+}
+
+OSStatus HIThemeSetTextFill(ThemeTextColor inColor, void *inInfo, CGContextRef inContext, HIThemeOrientation inOrientation)
+{
+	if (inContext == NULL)
+		return paramErr;
+	CGFloat c[4];
+	OSStatus status = _HIThemeTextColorRGBA(inColor, c);
+	if (status != noErr)
+		return status;
+	CGContextSetRGBFillColor(inContext, c[0], c[1], c[2], c[3]);
 	return noErr;
 }
 

@@ -22,6 +22,7 @@
 
 #include <CoreServices/CoreServices.h>
 #include <CoreGraphics/CoreGraphics.h>
+#include <QD/QD.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -252,6 +253,37 @@ OSStatus SetThemeCursor(ThemeCursor inCursor);
 #ifndef __LP64__
 // Whether the current theme draws in color in a port of the depth, on a device that is color or not
 Boolean IsThemeInColor(SInt16 inDepth, Boolean inIsColorDevice);
+// Registers the process as an Appearance client; a second call gives appearanceProcessRegisteredErr
+OSStatus RegisterAppearanceClient(void);
+// Undoes RegisterAppearanceClient; a call from a process that is not registered gives appearanceProcessNotRegisteredErr
+OSStatus UnregisterAppearanceClient(void);
+// Sets the current port's background, pen or text color to a brush or text color, in the port's depth on a device
+// that is color or not; appearanceBadBrushIndexErr or appearanceBadTextColorIndexErr for an index not in the set
+OSStatus SetThemeBackground(ThemeBrush inBrush, SInt16 inDepth, Boolean inIsColorDevice);
+
+typedef struct OpaqueThemeDrawingState *ThemeDrawingState;
+OSStatus GetThemeDrawingState(ThemeDrawingState *outState);
+OSStatus SetThemeDrawingState(ThemeDrawingState inState, Boolean inDisposeNow);
+OSStatus DisposeThemeDrawingState(ThemeDrawingState inState);
+OSStatus NormalizeThemeDrawingState(void);
+OSStatus SetThemePen(ThemeBrush inBrush, SInt16 inDepth, Boolean inIsColorDevice);
+OSStatus SetThemeTextColor(ThemeTextColor inColor, SInt16 inDepth, Boolean inIsColorDevice);
+// Gives appearanceThemeHasNoAccents: only the platinum theme has accent colors
+OSStatus GetThemeAccentColors(CTabHandle *outColors);
+// Draw into the current port, in the rectangle
+OSStatus DrawThemePrimaryGroup(const Rect *inRect, ThemeDrawState inState);
+OSStatus DrawThemeSecondaryGroup(const Rect *inRect, ThemeDrawState inState);
+OSStatus DrawThemeSeparator(const Rect *inRect, ThemeDrawState inState);
+OSStatus DrawThemeWindowHeader(const Rect *inRect, ThemeDrawState inState);
+OSStatus DrawThemeWindowListViewHeader(const Rect *inRect, ThemeDrawState inState);
+OSStatus DrawThemePlacard(const Rect *inRect, ThemeDrawState inState);
+OSStatus DrawThemeModelessDialogFrame(const Rect *inRect, ThemeDrawState inState);
+OSStatus DrawThemeEditTextFrame(const Rect *inRect, ThemeDrawState inState);
+OSStatus DrawThemeListBoxFrame(const Rect *inRect, ThemeDrawState inState);
+OSStatus DrawThemeGenericWell(const Rect *inRect, ThemeDrawState inState, Boolean inFillCenter);
+// Draw or erase the focus ring
+OSStatus DrawThemeFocusRect(const Rect *inRect, Boolean inHasFocus);
+OSStatus DrawThemeFocusRegion(RgnHandle inRegion, Boolean inHasFocus);
 #endif
 enum {
   kThemeMenuBarNormal           = 0,
@@ -289,6 +321,23 @@ enum {
   kThemeMenuItemAlignRight      = 0x2000
 };
 typedef UInt16                          ThemeMenuItemType;
+#ifndef __LP64__
+typedef void (*MenuTitleDrawingProcPtr)(const Rect *inBounds, SInt16 inDepth, Boolean inIsColorDevice, SInt32 inUserData);
+typedef void (*MenuItemDrawingProcPtr)(const Rect *inBounds, SInt16 inDepth, Boolean inIsColorDevice, SInt32 inUserData);
+typedef MenuTitleDrawingProcPtr MenuTitleDrawingUPP;
+typedef MenuItemDrawingProcPtr MenuItemDrawingUPP;
+// Draw into the current port; the callbacks draw the title or item itself, in the rectangle
+OSStatus GetThemeMenuBarHeight(SInt16 *outHeight);
+OSStatus DrawThemeMenuBarBackground(const Rect *inBounds, ThemeMenuBarState inState, UInt32 inAttributes);
+OSStatus DrawThemeMenuTitle(const Rect *inMenuBarRect, const Rect *inTitleRect, ThemeMenuState inState,
+  UInt32 inAttributes, MenuTitleDrawingUPP inTitleProc, UInt32 inTitleData);
+OSStatus DrawThemeMenuBackground(const Rect *inMenuRect, ThemeMenuType inMenuType);
+OSStatus DrawThemeMenuItem(const Rect *inMenuRect, const Rect *inItemRect, SInt16 inVirtualMenuTop,
+  SInt16 inVirtualMenuBottom, ThemeMenuState inState, ThemeMenuItemType inItemType, MenuItemDrawingUPP inDrawProc,
+  UInt32 inUserData);
+OSStatus DrawThemeMenuSeparator(const Rect *inItemRect);
+OSStatus GetThemeMenuBackgroundRegion(const Rect *inMenuRect, ThemeMenuType inMenuType, RgnHandle outRegion);
+#endif
 enum {
   kThemeBackgroundTabPane       = 1,
   kThemeBackgroundPlacard       = 2,

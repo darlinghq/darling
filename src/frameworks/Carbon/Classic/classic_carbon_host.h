@@ -22,6 +22,8 @@ struct classic_carbon_host {
 	/* Exclusive upper bound for pointers and handles handed to the 68k guest (4 GiB by default; narrowed to 16 MiB on 24-bit
 	   68000 and 68010 models). Any block outside [CLASSIC_LOWMEM_SIZE, address_limit) is freed and refused with memFullErr. */
 	uint64_t address_limit;
+	/* the reference number of the application's own resource file (CurApRefNum), 0 until the launcher has opened it */
+	int16_t app_ref;
 };
 
 /* Looks up every routine the seam needs. CLASSIC_ERR_HOST naming the routine that CarbonCore lacks, or if the host has no
@@ -35,6 +37,9 @@ void classic_carbon_host_close_res_file(struct classic_carbon_host *c, int16_t r
    launcher opens), as its bytes in guest byte order. The handle stays in the resource map, so the bytes stay valid. Nonzero if the
    resource exists and has data. */
 int classic_carbon_host_get_resource(struct classic_carbon_host *c, uint32_t type, int16_t id, const uint8_t **data, uint32_t *length);
+
+/* The same for the CODE resource of the application's own resource file, whichever file is current (the Segment Manager's file, CurApRefNum). */
+int classic_carbon_host_get_code(struct classic_carbon_host *c, int16_t id, const uint8_t **data, uint32_t *length);
 
 /* Loads and locks a non-empty CODE id in guest memory at or above 64 KiB and below limit, for classic_segio (classic_segload.h). */
 int classic_carbon_host_load_code(struct classic_carbon_host *c, int16_t id, uint64_t limit, uint8_t **host, uint32_t *address,

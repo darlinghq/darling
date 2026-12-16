@@ -35,8 +35,6 @@
 #include <stdint.h>
 #include <string.h>
 
-extern const struct emu_hl_library emu_hl_lib_ffmpeg;
-
 // AV_NUM_DATA_POINTERS is 8, but a planar format has a plane per channel
 #define MAX_PLANES 64
 
@@ -55,7 +53,10 @@ static int thunk_freep(struct emu_i386_state* st, void* host_fn)
 	st->eax = 0;
 	if (a[0] == 0)
 		return 0;
-	void* field = emu_hostlib32_host_of(&emu_hl_lib_ffmpeg, a[0]);
+	const struct emu_hl_library* lib = NULL;
+	if (emu_hl_find_provider("av_freep", host_fn, &lib) == NULL)
+		return -ENOSYS;
+	void* field = emu_hostlib32_host_of(lib, a[0]);
 	if (field != (void*)(uintptr_t)a[0]) {
 		// a pointer in a guest copy of a host struct: the host's own pointer is freed and cleared
 		((void (*)(void*))host_fn)(field);
@@ -63,7 +64,7 @@ static int thunk_freep(struct emu_i386_state* st, void* host_fn)
 		uint32_t p;
 		if (emu_hostlib32_read_u32(a[0], &p) != 0)
 			return -EFAULT;
-		void* host = p ? emu_hostlib32_host_of(&emu_hl_lib_ffmpeg, p) : NULL;
+		void* host = p ? emu_hostlib32_host_of(lib, p) : NULL;
 		((void (*)(void*))host_fn)(&host);
 	}
 	return emu_hostlib32_write_u32(a[0], 0) != 0 ? -EFAULT : 0;

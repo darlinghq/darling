@@ -2,6 +2,7 @@ STARTFONT 2.1
 COMMENT Darling's own glyphs for characters of the Mac OS Roman set (and the check mark of the Menu Manager)
 COMMENT that the system font's main source lacks. Copyright (C) 2026 Lubos Dolezel. Licensed under the SIL Open Font License 1.1 (OFL-1.1),
 COMMENT the licence of the font they are merged into (see OFL-ArkPixel.txt).
+COMMENT U+E800 is Darling's own drawing of its project logo (a penguin behind an old Macintosh); it is drawn for the Apple logo's places, $14 and $F0.
 FONT -Darling-SystemFontSymbols-Medium-R-Normal--12-120-75-75-P-70-ISO10646-1
 SIZE 12 75 75
 FONTBOUNDINGBOX 9 12 0 -3
@@ -9,7 +10,7 @@ STARTPROPERTIES 2
 FONT_ASCENT 13
 FONT_DESCENT 3
 ENDPROPERTIES
-CHARS 8
+CHARS 9
 STARTCHAR uni2039
 ENCODING 8249
 SWIDTH 416 0
@@ -109,5 +110,23 @@ BITMAP
 D8
 70
 20
+ENDCHAR
+STARTCHAR darlinglogo
+ENCODING 59392
+SWIDTH 1079 0
+DWIDTH 13 0
+BBX 11 11 1 0
+BITMAP
+0E00
+1F00
+7FC0
+4040
+5F40
+5F40
+5F40
+4040
+4040
+FFE0
+E0E0
 ENDCHAR
 ENDFONT

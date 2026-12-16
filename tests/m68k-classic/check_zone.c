@@ -19,7 +19,7 @@ static void fresh(void)
 {
 	classic_zone_free(&z);
 	memset(arena, 0, sizeof arena);
-	env = (struct classic_glue_env){ .base = arena - BASE, .lowmem = 0 };
+	env = (struct classic_glue_env){ .base = arena - BASE, .lowmem = 0, .addr_mask = 0x00FFFFFFu };  /* 24-bit addressing */
 	CHECK("the zone initialises", classic_zone_init(&z, &env, BASE, sizeof arena, ZSIZE));
 }
 
@@ -217,6 +217,20 @@ int main(void)
 	CHECK("the zone cannot shrink below what is in use", !classic_zone_resize(&z, 0x2000));
 	classic_zone_dispose_handle(&z, h1);
 	CHECK("an unused end can be given back", classic_zone_resize(&z, 0x2000) && classic_zone_free_mem(&z) > 0x1000);
+	classic_zone_free(&z);
+
+	/* a zone of 32-bit addressing (a 32-bit application's heap below 2 GiB): the high byte of a master pointer is address, so the pointers
+	   carry no flag bytes and a byte the program stores there is not read as flags */
+	fresh();
+	env.addr_mask = 0;
+	h1 = classic_zone_new_handle(&z, 100, 0);
+	classic_zone_set_flags(&z, h1, CLASSIC_FLAG_LOCKED, CLASSIC_FLAG_LOCKED);
+	classic_zone_publish(&z);
+	CHECK("32-bit: a published master pointer of a locked block is the address alone", master_word(h1) == classic_zone_deref(&z, h1));
+	classic_put32(at(h1), master_word(h1) | 0x60000000u);
+	classic_zone_absorb(&z);
+	CHECK("32-bit: bits stored in the master pointer are not flags, the pointer is the address again",
+		classic_zone_get_state(&z, h1) == CLASSIC_FLAG_LOCKED && master_word(h1) == classic_zone_deref(&z, h1));
 	classic_zone_free(&z);
 
 	printf("%d checks, %d failures\n", checks, failures);

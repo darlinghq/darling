@@ -334,13 +334,17 @@ static void resource_definition(struct entry *e, int16_t res_id)
 	void *menu_res = GetResource(MENU_TYPE, res_id), *h;
 	const uint8_t *data;
 	int16_t id;
-	uint32_t proc;
+	uint32_t proc, checked_code;
 
 	if (menus_env == NULL || menu_res == NULL || (data = (const uint8_t *)(uintptr_t)classic_get32(menu_res)) == NULL)
 		return;
 	id = (int16_t)classic_get16(data + MENU_PROC_ID);
 	if (id == 0)
 		return;
+	/* a program that keeps its resources packed has the routine in the Resource Manager's check-load vector unpack the code (classic_glue.h); its
+	   handle is the record's menuProc */
+	if (classic_checked_code(menus_env, MDEF_TYPE, id, &checked_code, &proc))
+		goto have_proc;
 	/* with 24-bit addressing the copy in the application zone that the 68k code can reach (classic_reshandle.h) */
 	if (menus_env->addr_mask) {
 		if ((h = classic24_GetResource((int32_t)MDEF_TYPE, id)) == NULL)
@@ -353,6 +357,7 @@ static void resource_definition(struct entry *e, int16_t res_id)
 		HLock(h);
 	}
 	proc = cg_guest(menus_env, h);
+have_proc:
 	classic_put32(record_of(e) + CLASSIC_MENUINFO_PROC, proc);
 	set_definition(e, proc);
 	CalcMenuSize(e->menu);

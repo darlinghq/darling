@@ -14,6 +14,7 @@ add_darling_library(vDSP SHARED
 	src/biquadm.c
 	src/convert.c
 	src/fft.c
+	src/vDSP_legacy.c
 )
 # Audio code calls these on realtime threads.
 target_compile_options(vDSP PRIVATE -O2)

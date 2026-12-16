@@ -677,6 +677,65 @@ static void test_threads(void)
 	ignore_dfl(SIGUSR2);
 }
 
+// A signal that becomes deliverable as another handler returns (its mask unblocks it) runs on top of the context the
+// returning handler interrupted: that context comes back with all its registers, r3 among them.
+static volatile int chained_done;
+
+static void chain_first(int sig)
+{
+	(void) sig;
+	// SIGUSR2 is in this handler's mask: it stays pending until the handler returns
+	pthread_kill(pthread_self(), SIGUSR2);
+}
+
+static void chain_second(int sig)
+{
+	(void) sig;
+	chained_done = 1;
+}
+
+static void* chain_thread(void* arg)
+{
+	(void) arg;
+	unsigned int r3;
+	thread_ready = 1;
+	// spins with a value in r3, without a system call, until the second handler has run
+	__asm__ volatile(
+		"lis r3,0x1234\n\t"
+		"ori r3,r3,0x5678\n"
+		"1:\tlwz r4,0(%1)\n\t"
+		"cmpwi r4,0\n\t"
+		"beq 1b\n\t"
+		"mr %0,r3"
+		: "=r" (r3) : "b" (&chained_done) : "r3", "r4", "cr0", "memory");
+	return (void*) (uintptr_t) r3;
+}
+
+static void test_signal_after_sigreturn(void)
+{
+	struct sigaction act;
+	memset(&act, 0, sizeof(act));
+	act.sa_handler = chain_first;
+	sigemptyset(&act.sa_mask);
+	sigaddset(&act.sa_mask, SIGUSR2);
+	sigaction(SIGUSR1, &act, NULL);
+	signal(SIGUSR2, chain_second);
+	thread_ready = 0;
+	chained_done = 0;
+	pthread_t thread;
+	pthread_create(&thread, NULL, chain_thread, NULL);
+	while (!thread_ready)
+		usleep(1000);
+	usleep(10000);
+	CHECK(pthread_kill(thread, SIGUSR1) == 0, "pthread_kill failed");
+	void* r3 = NULL;
+	pthread_join(thread, &r3);
+	CHECK((uintptr_t) r3 == 0x12345678u, "r3 of the interrupted code is 0x%lx after the handlers, not 0x12345678",
+		(unsigned long) (uintptr_t) r3);
+	ignore_dfl(SIGUSR1);
+	ignore_dfl(SIGUSR2);
+}
+
 static void* suspender_signaller(void* arg)
 {
 	usleep(100000);
@@ -862,6 +921,7 @@ static const struct {
 	{ "timers_and_restart", test_timers_and_restart },
 	{ "restart_unblocked_by_handler", test_restart_unblocked_by_handler },
 	{ "threads", test_threads },
+	{ "signal_after_sigreturn", test_signal_after_sigreturn },
 	{ "sigsuspend", test_sigsuspend },
 	{ "default_action", test_default_action },
 	{ "child_signal", test_child_signal },
