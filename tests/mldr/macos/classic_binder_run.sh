@@ -137,6 +137,7 @@ _lib_pair: .long 0x11223344, 0x55667788
 L_nl_loc: .indirect_symbol _lib_loc
 	.long 0
 .text
+.space 0x3000
 .globl _i386_slid_msg
 _i386_slid_msg:
 	call L1
@@ -158,10 +159,10 @@ ASM
 clang -target i386-apple-macos10.4 -c "$LS/libsystem_i386.s" -o "$OUT/lib/libsys_i386.o"
 clang -target i386-apple-macos10.4 -c "$OUT/g/i386_lib_extra.s" -o "$OUT/lib/libext_i386.o"
 "$LD64" -arch i386 -dylib -macosx_version_min 10.4 -seg1addr 0x10000 -install_name /usr/lib/libSystem.B.dylib \
-	-o "$OUT/lib/libSystem_i386.dylib" "$OUT/lib/libsys_i386.o" "$OUT/lib/libext_i386.o"
+	-o "$OUT/lib/libSystem_i386.dylib" "$OUT/lib/libext_i386.o" "$OUT/lib/libsys_i386.o"
 printf '.text\n.globl dyld_stub_binding_helper\ndyld_stub_binding_helper:\n  push $71\n  call _exit\n' >"$OUT/g/stub_help.s"
 clang -target i386-apple-macos10.4 -c "$OUT/g/stub_help.s" -o "$OUT/g/stub_help.o"
-I386_CC=(clang -target i386-apple-macos10.4 -O1 -ffreestanding -fno-builtin -fno-stack-protector -fno-pic)
+I386_CC=(clang -target i386-apple-macos10.4 -O2 -ffreestanding -fno-builtin -fno-stack-protector -fno-pic)
 "${I386_CC[@]}" -c "$MI/hello.c" -o "$OUT/g/hello_i386.o"
 "${I386_CC[@]}" -c "$MI/io.c" -o "$OUT/g/io_i386.o"
 "$LD64" -arch i386 -macosx_version_min 10.4 -e _main -bind_at_load -o "$OUT/g/hello_i386" "$OUT/g/hello_i386.o" "$OUT/g/stub_help.o" "$OUT/lib/libSystem_i386.dylib"
@@ -296,5 +297,8 @@ expect_bad "$FEX_HOST" "--mode i386" "$OUT/lib/libSystem_i386.dylib" "$OUT/g/jmp
 python3 -I "$HERE/classic_binder_craft.py" missing_sym "$OUT/lib/libSystem_i386.dylib" "$OUT/lib/mut_lib_ms.dylib"
 rc=0; "$FEX_HOST" --mode i386 --libsystem "$OUT/lib/mut_lib_ms.dylib" "$OUT/g/pie_i386" >"$OUT/o" 2>"$OUT/e" || rc=$?
 { [ "$rc" = 70 ] && grep -qF -- "bind symbol not found" "$OUT/e"; } || fail "neg missing_sym: rc=$rc $(tail -2 "$OUT/e")"
+python3 -I "$HERE/classic_binder_craft.py" hi32_sym "$OUT/lib/libSystem_i386.dylib" "$OUT/lib/mut_lib_hi32.dylib"
+rc=0; "$FEX_HOST" --mode i386 --libsystem "$OUT/lib/mut_lib_hi32.dylib" "$OUT/g/jmp5_i386" >"$OUT/o" 2>"$OUT/e" || rc=$?
+{ [ "$rc" = 70 ] && grep -qF -- "bind bound address does not fit 32 bits" "$OUT/e"; } || fail "neg hi32_sym: rc=$rc $(tail -2 "$OUT/e")"
 
 echo "classic_binder OK"

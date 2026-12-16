@@ -393,13 +393,13 @@ static void classic_indirect_ptrs(const struct macho_image *img, const struct ma
 			}
 			if (ind & (INDIRECT_SYMBOL_LOCAL | INDIRECT_SYMBOL_ABS)) die_kind("bind", "unsupported special indirect symbol");
 			uint64_t target = resolve_sym_idx(img, libs, nlibs, ind);
+			if (target >> 32) die_kind("bind", "bound address does not fit 32 bits");
 			if (is_stub) {
-				int64_t rel = (int64_t)target - (int64_t)(ps->vmaddr + img->slide + k * 5u + 5u);
-				if (rel < -0x80000000ll || rel > 0x7fffffffll) die_kind("bind", "stub jump out of range");
+				uint32_t next_ip = (uint32_t)(ps->vmaddr + img->slide + k * 5u + 5u);
+				uint32_t rel = (uint32_t)target - next_ip;
 				where[0] = 0xe9;
-				wr_n(img, where + 1, (uint32_t)(int32_t)rel, 4);
+				wr_n(img, where + 1, rel, 4);
 			} else {
-				if (target >> 32) die_kind("bind", "bound address does not fit 32 bits");
 				wr_n(img, where, target, 4);
 			}
 		}

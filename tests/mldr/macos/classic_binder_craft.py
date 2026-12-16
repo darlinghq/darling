@@ -128,6 +128,17 @@ def main():
         p = buf.find(b"_write\0")
         assert p != -1
         buf[p + 1:p + 6] = b"xrite"
+    elif mode == "hi32_sym":
+        p = buf.find(b"_write\0")
+        assert p != -1
+        strx = p - sym[3]
+        for idx in range(sym[2]):
+            nl = sym[1] + idx * 12
+            if struct.unpack(e + "I", buf[nl:nl + 4])[0] == strx and (buf[nl + 4] & 0x0f) == 0x0f:
+                set_u32(buf, e, nl + 8, 0x90000000)
+                break
+        else:
+            raise SystemExit("write sym not found")
     elif mode == "ind_trunc":
         set_u32(buf, e, dysym[0] + 60, 0x7fffffff)
     elif mode == "ind_oob":
