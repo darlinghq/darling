@@ -22,6 +22,17 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 @implementation PKHost
 
+// GUESS: the default host is a process-wide shared instance; every message sent to it falls into the
+// stub forwarding below.
++ (instancetype)defaultHost {
+    static PKHost *host;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        host = [[self alloc] init];
+    });
+    return host;
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
 }
