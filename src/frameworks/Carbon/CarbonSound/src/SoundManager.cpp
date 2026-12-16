@@ -459,6 +459,35 @@ void stopOutputIfIdle(Channel* ch)
 	ch->started = false;
 }
 
+OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate);
+
+// QUIRK: a callback may put commands into the channel's own queue instead of calling SndDoCommand: it writes the command at
+// queue[qHead] after moving qHead to the slot in front of the first command, as a program that must not call into the Sound
+// Manager from its callback does. The commands then run in index order, in front of what was queued before. The index
+// convention of the queue is not documented; this reads the fields as such a program expects: the queue is empty when qHead
+// is -1, qTail is the slot after the last command, and a command put in front of an empty queue goes to the slot before
+// qTail, so a callback that puts a callBackCmd and then a sound in front of an empty queue leaves the sound at qTail - 2 and
+// the callBackCmd at qTail - 1. Evidence: tier 5, inference only (the program's own use of the fields: it keeps its music
+// going this way, and this is a reading of the fields in which its two pushes both survive); a black-box observation
+// was not possible, the Mac available for it has no output device and SndNewChannel fails there. Needs maintainer approval.
+// Test: sound_manager_direct_queue
+void takeDirectCommands(Channel* ch)
+{
+	SndChannelPtr c = ch->chan;
+	const short length = c->qLength;
+	const short head = c->qHead, tail = c->qTail;
+
+	if (head < 0 || head >= length || tail <= 0 || tail > length || head >= tail)
+		return;
+	SndCommand pending[stdQLength];
+	short count = 0;
+	for (short i = head; i < tail && count < stdQLength; i++)
+		pending[count++] = c->queue[i];
+	c->qHead = -1;
+	for (short i = 0; i < count; i++)
+		submit(ch, pending[i], true, false);
+}
+
 void callbackLoop(std::shared_ptr<Channel> ch)
 {
 	std::unique_lock<std::mutex> lock(ch->mutex);
@@ -487,7 +516,10 @@ void callbackLoop(std::shared_ptr<Channel> ch)
 			lock.unlock();
 			// the channel's callBack field is the program's to set, so the routine is read from it
 			if (SndCallBackUPP callback = ch->chan->callBack)
+			{
 				InvokeSndCallBackUPP(ch->chan, &cmd, callback);
+				takeDirectCommands(ch.get());
+			}
 			lock.lock();
 			continue;
 		}
@@ -885,6 +917,8 @@ OSErr SndNewChannel(SndChannelPtr* chan, short synth, long init, SndCallBackUPP 
 
 	ch->chan->callBack = userRoutine;
 	ch->chan->qLength = stdQLength;
+	ch->chan->qHead = -1;
+	ch->chan->qTail = stdQLength;
 
 	{
 		std::lock_guard<std::mutex> unitLock(ch->unitMutex);
