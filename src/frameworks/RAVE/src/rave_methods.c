@@ -188,17 +188,26 @@ static void draw_tri_mesh_gouraud(const TQADrawContext *drawContext, unsigned lo
 		rave_draw_mesh(ctx(drawContext), nTriangles, triangles);
 }
 
-/* The calls that need texture mapping, which the engine does not offer yet, draw nothing */
 static void draw_tri_texture(const TQADrawContext *drawContext, const TQAVTexture *v0, const TQAVTexture *v1,
 	const TQAVTexture *v2, unsigned long flags)
 {
-	(void) drawContext; (void) v0; (void) v1; (void) v2; (void) flags;
+	TQAVTexture tri[3];
+
+	(void) flags;
+	if (v0 == NULL || v1 == NULL || v2 == NULL)
+		return;
+	tri[0] = *v0;
+	tri[1] = *v1;
+	tri[2] = *v2;
+	rave_draw_texture_vertices(ctx(drawContext), kQAVertexMode_Tri, tri, 3);
 }
 
 static void draw_v_texture(const TQADrawContext *drawContext, unsigned long nVertices, TQAVertexMode vertexMode,
 	const TQAVTexture vertices[], const unsigned long flags[])
 {
-	(void) drawContext; (void) nVertices; (void) vertexMode; (void) vertices; (void) flags;
+	(void) flags;
+	if (vertices != NULL && (unsigned long) vertexMode < kQAVertexMode_NumModes)
+		rave_draw_texture_vertices(ctx(drawContext), vertexMode, vertices, nVertices);
 }
 
 static void draw_bitmap(const TQADrawContext *drawContext, const TQAVGouraud *v, TQABitmap *bitmap)
@@ -209,13 +218,27 @@ static void draw_bitmap(const TQADrawContext *drawContext, const TQAVGouraud *v,
 static void submit_vertices_texture(const TQADrawContext *drawContext, unsigned long nVertices,
 	const TQAVTexture *vertices)
 {
-	(void) drawContext; (void) nVertices; (void) vertices;
+	struct rave_context *c = ctx(drawContext);
+	TQAVTexture *copy;
+
+	free(c->submitted_texture);
+	c->submitted_texture = NULL;
+	c->submitted_texture_count = 0;
+	if (vertices == NULL || nVertices == 0)
+		return;
+	copy = malloc(nVertices * sizeof *copy);
+	if (copy == NULL)
+		return;
+	memcpy(copy, vertices, nVertices * sizeof *copy);
+	c->submitted_texture = copy;
+	c->submitted_texture_count = nVertices;
 }
 
 static void draw_tri_mesh_texture(const TQADrawContext *drawContext, unsigned long nTriangles,
 	const TQAIndexedTriangle *triangles)
 {
-	(void) drawContext; (void) nTriangles; (void) triangles;
+	if (triangles != NULL)
+		rave_draw_texture_mesh(ctx(drawContext), nTriangles, triangles);
 }
 
 static void submit_multi_texture_params(const TQADrawContext *drawContext, unsigned long nParams,

@@ -75,11 +75,11 @@ TQAError QAEngineGestalt(const TQAEngine *engine, TQAGestaltSelector selector, v
 		return kQAParamErr;
 	switch (selector) {
 		case kQAGestalt_OptionalFeatures:
-			*(unsigned long *) response = kQAOptional_DeepZ | kQAOptional_Blend | kQAOptional_BlendAlpha |
-				kQAOptional_ChannelMask | kQAOptional_ZBufferMask;
+			*(unsigned long *) response = kQAOptional_DeepZ | kQAOptional_Texture | kQAOptional_TextureColor | kQAOptional_Blend |
+				kQAOptional_BlendAlpha | kQAOptional_ChannelMask | kQAOptional_ZBufferMask;
 			return kQANoErr;
 		case kQAGestalt_FastFeatures:
-			*(unsigned long *) response = kQAFast_Line | kQAFast_Gouraud | kQAFast_Blend;
+			*(unsigned long *) response = kQAFast_Line | kQAFast_Gouraud | kQAFast_Texture | kQAFast_Blend;
 			return kQANoErr;
 		case kQAGestalt_VendorID:
 			*(long *) response = engine->vendor;
@@ -98,7 +98,8 @@ TQAError QAEngineGestalt(const TQAEngine *engine, TQAGestaltSelector selector, v
 			return kQANoErr;
 		case kQAGestalt_TextureMemory:
 		case kQAGestalt_FastTextureMemory:
-			*(unsigned long *) response = 0;
+			/* the textures are in the host's memory: report a size that does not limit a program */
+			*(unsigned long *) response = 64ul * 1024 * 1024;
 			return kQANoErr;
 		case kQAGestalt_DrawContextPixelTypesAllowed:
 		case kQAGestalt_DrawContextPixelTypesPreferred:
@@ -106,6 +107,8 @@ TQAError QAEngineGestalt(const TQAEngine *engine, TQAGestaltSelector selector, v
 			return kQANoErr;
 		case kQAGestalt_TexturePixelTypesAllowed:
 		case kQAGestalt_TexturePixelTypesPreferred:
+			*(unsigned long *) response = DRAW_PIXEL_TYPES;
+			return kQANoErr;
 		case kQAGestalt_BitmapPixelTypesAllowed:
 		case kQAGestalt_BitmapPixelTypesPreferred:
 			*(unsigned long *) response = 0;
@@ -206,11 +209,13 @@ void QADrawContextDelete(TQADrawContext *drawContext)
 		return;
 	rave_gl_destroy(c);
 	free(c->submitted);
+	free(c->submitted_texture);
 	free(c->buffer);
 	free(c);
 }
 
-/* ---- Textures, bitmaps and color tables: not supported yet (the engine reports no texture pixel types) ------- */
+/* ---- Textures ------------------------------------------------------------------------------------------------ */
+/* ---- Bitmaps and color tables: not supported yet (the engine reports no bitmap pixel types) ----------------- */
 
 TQAError QAColorTableNew(const TQAEngine *engine, TQAColorTableType tableType, void *pixelData,
 	long transparentIndexFlag, TQAColorTable **newTable)
@@ -229,23 +234,26 @@ void QAColorTableDelete(const TQAEngine *engine, TQAColorTable *colorTable)
 TQAError QATextureNew(const TQAEngine *engine, unsigned long flags, TQAImagePixelType pixelType,
 	const TQAImage images[], TQATexture **newTexture)
 {
-	(void) engine; (void) flags; (void) pixelType; (void) images;
 	if (newTexture != NULL)
 		*newTexture = NULL;
-	return kQANotSupported;
+	if (engine != &opengl_engine)
+		return kQAParamErr;
+	return rave_texture_new(flags, pixelType, images, newTexture);
 }
 
+/* The engine keeps its own copy of the image, so a texture is detached from the program's memory from the start */
 TQAError QATextureDetach(const TQAEngine *engine, TQATexture *texture)
 {
-	(void) engine; (void) texture;
-	return kQANotSupported;
+	return (engine == &opengl_engine && texture != NULL) ? kQANoErr : kQAParamErr;
 }
 
 void QATextureDelete(const TQAEngine *engine, TQATexture *texture)
 {
-	(void) engine; (void) texture;
+	if (engine == &opengl_engine)
+		rave_texture_free(texture);
 }
 
+/* Color lookup tables are not offered, so no texture has one to bind */
 TQAError QATextureBindColorTable(const TQAEngine *engine, TQATexture *texture, TQAColorTable *colorTable)
 {
 	(void) engine; (void) texture; (void) colorTable;
