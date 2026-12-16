@@ -31,6 +31,7 @@
 }
 
 - (void) dealloc {
+    [_renderingSurfaceUpdater release];
     [_viewportRange release];
     [super dealloc];
 }
@@ -65,6 +66,18 @@
 
 - (NSTextRange *) viewportRange {
     return _viewportRange;
+}
+
+// What the updater is passed is not probed yet (P39), so Darling stores it only. Copying is Darling's choice: a copy of a
+// heap block is the same object, which is what P38 saw.
+- (void) setRenderingSurfaceUpdater: (void (^)(void)) updater {
+    void (^copied)(void) = [updater copy];
+    [_renderingSurfaceUpdater release];
+    _renderingSurfaceUpdater = copied;
+}
+
+- (void (^)(void)) renderingSurfaceUpdater {
+    return _renderingSurfaceUpdater;
 }
 
 - (void) layoutViewport {
