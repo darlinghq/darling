@@ -6,6 +6,9 @@
 typedef int kern_return_t;
 typedef mach_u32 mach_port_t;
 
+mach_port_t mach_task_self_ = 0;
+mach_port_t bootstrap_port = 0;
+
 mach_port_t mach_task_self(void) { return (mach_port_t)MACH_T1(MACH_N_TASK_SELF, 0); }
 mach_port_t mach_thread_self(void) { return (mach_port_t)MACH_T1(MACH_N_THREAD_SELF, 0); }
 mach_port_t mach_host_self(void) { return (mach_port_t)MACH_T1(MACH_N_HOST_SELF, 0); }

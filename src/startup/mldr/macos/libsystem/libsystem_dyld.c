@@ -209,6 +209,9 @@ static void die(int code, const char *msg)
 extern void libc_init(int, char **, char **, char **);
 extern void libsystem_tlv_init(void);
 extern void mach_msg_selftest(void);
+extern u32 mach_task_self(void);
+extern int task_get_special_port(u32, int, u32 *);
+extern u32 mach_task_self_, bootstrap_port;
 #endif
 
 // dyld runs this first of all initialisers, with the program's arguments; registering the table is what tells it libSystem is ready.
@@ -223,6 +226,8 @@ CTOR static void libsystem_init(int argc, char **argv, char **envp, char **apple
 	libc_init(argc, argv, envp, apple);
 	libsystem_tlv_init(); // after libc_init: the add-image callbacks run now for the images already loaded
 	mach_msg_selftest(); // a kernel whose mach_msg2 layout differs ends the process here (exit 70), not later and silently
+	mach_task_self_ = mach_task_self();
+	task_get_special_port(mach_task_self_, 4, &bootstrap_port);
 #else
 	(void)argc; (void)argv; (void)envp; (void)apple;
 #endif

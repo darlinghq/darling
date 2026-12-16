@@ -25,7 +25,8 @@ exports:
                        __dyld_image_count, __dyld_get_image_header, __dyld_get_image_vmaddr_slide, __dyld_get_image_name,
                        __dyld_register_func_for_add_image, __dyld_register_func_for_remove_image,
                        __tlv_bootstrap, __tlv_atexit,
-                       _mach_task_self, _mach_thread_self, _mach_host_self, _mach_reply_port, _mach_port_allocate, _mach_port_deallocate,
+                       _mach_task_self, _mach_task_self_, _mach_thread_self, _mach_host_self, _mach_reply_port, _mach_port_allocate, _mach_port_deallocate,
                        _mach_port_mod_refs, _mach_port_insert_right, _mach_port_construct, _mach_port_destruct, _vm_allocate, _vm_deallocate, _mach_msg,
-                       _task_get_special_port, _task_set_special_port, _mach_msg_selftest, _bootstrap_look_up ]
+                       _task_get_special_port, _task_set_special_port, _mach_msg_selftest, _bootstrap_port, _bootstrap_look_up,
+                       _bootstrap_register, _bootstrap_check_in ]
 ...
