@@ -16,8 +16,7 @@
   is unexplained and nothing in M0 depends on it. Our own request and reply bytes work.
 - Services launchd hands out SIGKILL a sender whose reply port is a plain receive port (see PROVENANCE, reply-port kind). Our
   `mach_reply_port` gives such a port, so a guest cannot yet message a proxied service; M1 needs `MPO_REPLY_PORT` reply ports.
-- `bootstrap_port` and `mach_task_self_` are not exported as variables: the test launcher runs no initialiser, so they could not
-  be filled or tested. Guests use `task_get_special_port` and `mach_task_self()`.
+- `bootstrap_port` and `mach_task_self_` were not exported in M0 (fixed in M2: exported in `libSystem.tbd` and initialized in `libsystem_dyld.c:libsystem_init()` when running under dyld; M0 launcher unit guests built with `-DLS_UNIT_TEST` still use `task_get_special_port` and `mach_task_self()`).
 - `mach_msg` to a kernel object needs a reply port and a receive size (a send-only call returns KERN_INVALID_ARGUMENT), and every
   send costs one extra `mach_port_kobject` round trip to classify the destination.
 - `dyld-port/run.sh` does not start its guest through machsrv yet (needs the full dyld build, not run here).
@@ -33,3 +32,8 @@
   has validated them.
 - The register request's service port is read from descriptor 0: descriptor 1 is observed to be the domain port, so 0 is the port by elimination.
 - Dead names are purged only when a request arrives (no notification port); an idle table can hold a dead entry until then.
+
+# Known issues: Mach layer M2 (`libsystem/`, `dyld-port/rt/rt_mach.c`)
+
+- `mach_msg_overwrite` in `dyld-port/rt/rt_mach.c` supports only in-place receive (`!rm || rm == m`); calls supplying a separate receive buffer (`rm && rm != m`) return `KR_NOT_SUPPORTED` (`46`).
+- `dyld-port/run.sh` itself still does not launch its test sequence through `machsrv`; real guest `dyld` + `machsrv` integration (`mach_task_self_`, `bootstrap_port`, `bootstrap_register`, `bootstrap_look_up`, allowlist rejection) is covered by `tests/mldr/macos/libsystem_m2.sh`.

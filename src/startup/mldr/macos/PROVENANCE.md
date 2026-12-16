@@ -650,3 +650,10 @@ Register and check_in handling (`machsrv.c`, `xpc_lookup.c`; unit test `tests/ml
 rows it served that no other test covers (fork child reaches the server, host client gets kr 22) now run against the test-only
 `machsrv/test/echo_service.c`; its proxy and hostile rows are covered by `machsrv_run.sh` and its wrong-tag row by `libsystem_bootstrap.sh` (probe `strtag`). The file stays in the tree until
 its deletion is confirmed.
+
+## Mach layer M2 (`libsystem/`, `dyld-port/rt/rt_mach.c`, `tests/mldr/macos/libsystem_m2*`, checked 2026-12-16)
+
+Licence separation is preserved strictly:
+- `src/startup/mldr/macos/libsystem/` (`libsystem_bootstrap.c`, `libsystem_mach.c`, `libsystem_dyld.c`, `libSystem.tbd`) is GPL-3.0-only, contains zero APSL-2.0 source, and shares only `libsystem/mach_msg.h` types. `bootstrap_register` (`0x400000cc`) and `bootstrap_check_in` (`0x400000ce`) share `bs_ask()` using the M1 observed XPC wire contract and `machsrv/xpc_lookup.c`. `mach_task_self_` and `bootstrap_port` are exported in `libSystem.tbd` and initialized in `libsystem_dyld.c:libsystem_init()` (`#ifndef LS_UNIT_TEST`). This resolves the M0 deviation where those two globals were omitted because the earlier launcher ran no initialiser.
+- `src/startup/mldr/macos/dyld-port/rt/rt_mach.c` is APSL-2.0 only and includes only `rt.h` (zero GPL includes or GPL code). `mach_msg` and in-place `mach_msg_overwrite` (`!rm || rm == m`) dispatch over trap `-47` (`mach_msg2_trap`), using the public kernel MIG routine `3230` (`mach_port_kobject`) in `dest_class()` to select queue vs kobject class bits, and checking complex-message descriptor count bounds (`ssz >= sizeof(rt_mh_t) + 4`) before reading the body count. Distinct-buffer `mach_msg_overwrite` (`rm && rm != m`) still returns `KR_NOT_SUPPORTED` (`46`).
+- Proven locally by `rt_mach_unit`, `seed_service` (22 assertions), real guest `dyld` + `machsrv` startup, and deletion/mutation probes (`tests/mldr/macos/libsystem_m2.sh`), plus `dyld-port` (`hello`, `lazy.sh`, `dl.sh`, `tlv.sh`, `libc.sh`), `libsystem_mach.sh`, `libsystem_machmsg.sh`, `libsystem_bootstrap.sh`, `machlaunch_run.sh`, and `machsrv_m1_run.sh`.

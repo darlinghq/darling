@@ -6,7 +6,7 @@
   libSystem's helper table before a threaded guest runs.
 - Exceptions and the C++ runtime are built single-threaded (`_LIBCXXABI_HAS_NO_THREADS`, `_LIBUNWIND_HAS_NO_THREADS`):
   one global exception state, safe only under the dyld lock above.
-- `mach_msg` and `mach_msg_overwrite` always fail (`rt/rt_mach.c`): no observer notification yet.
+- `mach_msg` and in-place `mach_msg_overwrite` (`!rm || rm == m`) run via trap -47 in `rt/rt_mach.c`; distinct `rm != m` still returns `KR_NOT_SUPPORTED` (46), and no observer notification is wired yet.
 - `DYLD_PRINT_STATISTICS` prints meaningless times (cause not investigated).
 - A missing inserted library is reported twice by dyld (two load attempts); not investigated.
 - Exercised now (stage 2): the Darling dylib arena (dylibs land at 0x300000000). Not exercised: maxprot, mseal and arm64e dlsym.
