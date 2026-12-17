@@ -52,6 +52,7 @@ endif()
 if (COMPONENT_dev_gui_stubs_common)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "cli_dev_gui_stubs_common")
 
+	darling_add_unit(pfw-AppleMediaServices AppleMediaServices)
 	darling_add_unit(pfw-AppleSauce AppleSauce)
 	darling_add_unit(pfw-AssetCacheServices AssetCacheServices)
 	darling_add_unit(pfw-AssistantServices AssistantServices)
