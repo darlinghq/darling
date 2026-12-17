@@ -126,9 +126,14 @@ target_compile_definitions(darling-binfmt-test PRIVATE
 	GUEST_MLDR=\"${Darling_binfmt_test_dir}/mldr\")
 
 # host build of darpath; the Darling build is in src/tools
-add_executable(darpath_host ${CMAKE_SOURCE_DIR}/src/tools/darpath.c)
+add_executable(darpath_host ${CMAKE_SOURCE_DIR}/src/tools/darpath.c ${CMAKE_SOURCE_DIR}/src/tools/darpath-map.c)
 set_target_properties(darpath_host PROPERTIES OUTPUT_NAME darpath)
 install(TARGETS darpath_host DESTINATION bin)
+
+# The prefix mappings darpath makes (--map/--unmap/--maps) are ordinary symbolic links in the prefix
+add_executable(darpath_map_test ${CMAKE_SOURCE_DIR}/tests/darpath/map.c ${CMAKE_SOURCE_DIR}/src/tools/darpath-map.c)
+target_include_directories(darpath_map_test PRIVATE ${CMAKE_SOURCE_DIR}/src/tools)
+add_test(NAME darpath_map COMMAND darpath_map_test)
 
 if (DARLING_CROSS_BUILD)
 	# rtsig cannot run when it is built for the target, so use the copy built
