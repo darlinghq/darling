@@ -30,7 +30,11 @@ static NSString *const kGKSCNNodeKey = @"_node";
 
 - (instancetype)init
 {
-    return [self initWithNode:nil];
+    self = [super init];
+    if (self != nil) {
+        _node = nil;
+    }
+    return self;
 }
 
 - (instancetype)initWithNode:(SCNNode *)node

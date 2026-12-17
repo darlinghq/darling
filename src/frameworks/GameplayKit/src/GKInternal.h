@@ -35,9 +35,9 @@
 extern "C" {
 #endif
 
-float GKPolygonSignedArea(GKPolygonObstacle *obs);
-vector_float2 GKExtrudePolygonVertex(GKPolygonObstacle *obs, NSUInteger idx, float windingSign, float bufferRadius);
-BOOL GKSegmentBlockedByObstacle(vector_float2 p, vector_float2 q, GKPolygonObstacle *obs, float radius);
+__attribute__((visibility("hidden"))) float GKPolygonSignedArea(GKPolygonObstacle *obs);
+__attribute__((visibility("hidden"))) vector_float2 GKExtrudePolygonVertex(GKPolygonObstacle *obs, NSUInteger idx, float windingSign, float bufferRadius);
+__attribute__((visibility("hidden"))) BOOL GKSegmentBlockedByObstacle(vector_float2 p, vector_float2 q, GKPolygonObstacle *obs, float radius);
 
 #ifdef __cplusplus
 }

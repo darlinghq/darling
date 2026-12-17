@@ -37,7 +37,8 @@ static NSString *const kGKPolygonVertexDataKey = @"_vertexData";
 
 - (instancetype)init
 {
-    return [self initWithPoints:NULL count:0];
+    vector_float2 empty = {0.0f, 0.0f};
+    return [self initWithPoints:&empty count:0];
 }
 
 - (instancetype)initWithPoints:(vector_float2 *)points count:(size_t)numPoints
@@ -131,7 +132,8 @@ static NSString *const kGKPolygonVertexDataKey = @"_vertexData";
 
     NSUInteger count = (NSUInteger)rawCount;
     if (count == 0) {
-        return [self initWithPoints:NULL count:0];
+        vector_float2 empty = {0.0f, 0.0f};
+        return [self initWithPoints:&empty count:0];
     }
 
     if (![rawData isKindOfClass:[NSData class]] ||
