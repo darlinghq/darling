@@ -4,7 +4,8 @@
 # Builds the tests of the ApplicationServices frameworks of the ppc slice, for 32-bit PowerPC (Mac OS X 10.5) and,
 # as their counterparts, for x86_64:
 # - ppc_pm and x86_64_pm (pm.c): the Process Manager of HIServices;
-# - ppc_pb and x86_64_pb (pb.c): the Pasteboard Manager of HIServices between two processes.
+# - ppc_pb and x86_64_pb (pb.c): the Pasteboard Manager of HIServices between two processes;
+# - ppc_qdcp (qdcp.c): QuickDraw ports in the program's own storage (OpenPort, OpenCPort, ...).
 #
 #   build.sh <build directory configured with DARLING_PPC> <ppc toolchain> <output directory> [<installed Darling root>]
 #
@@ -46,3 +47,14 @@ for t in pm pb; do
 		-F"$SDK/System/Library/Frameworks/CoreServices.framework/Frameworks" -F"$SDK/System/Library/Frameworks/ApplicationServices.framework/Frameworks" \
 		-o "$OUT/x86_64_$t" "$HERE/$t.c" "$HIS" "$CFLIB" -Wl,-syslibroot,"$ROOT"
 done
+
+QDLIB=$ROOT/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/QD.framework/Versions/A/QD
+"$T-gcc" -std=gnu99 -O1 -mcpu=G3 -mmacosx-version-min=10.5 -nostdinc \
+	-isystem "$2/lib/gcc/powerpc-apple-darwin8/$("$T-gcc" -dumpversion)/include" \
+	-isystem "$S/cmake/ppc/include" -include "$S/cmake/ppc/darling-gcc-compat.h" \
+	-I"$CF/include" -I"$SDK/usr/include" -I"$B/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include" \
+	-I"$S/framework-include" -I"$S/src/frameworks/ApplicationServices/QD/include" \
+	-c "$HERE/qdcp.c" -o "$W/qdcp.o"
+"$LD" -arch ppc -macosx_version_min 10.5 -syslibroot "$ROOT" -o "$OUT/ppc_qdcp" \
+	"$B/src/external/csu/ppc/crt1.10.5.o" "$W/qdcp.o" $HELPERS "$QDLIB" "$CFLIB" \
+	-lSystem "$("$T-gcc" -print-libgcc-file-name)"
