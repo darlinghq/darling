@@ -21,6 +21,9 @@
 
 @interface SimDiskImageManager : NSObject {
     NSString *_developerDirectory;
+@private
+    NSMutableDictionary *_diskImagesUpdatedHandlers;
+    unsigned long long _nextDiskImagesUpdatedToken;
 }
 
 + (instancetype)sharedManager;
@@ -29,5 +32,7 @@
 
 // There are no simulator disk images: the handler runs on the queue (a global queue when nil) with no images and no error.
 - (void)listDiskImagesOnCompletionQueue:(dispatch_queue_t)queue completionHandler:(id)completionHandler;
+- (unsigned long long)registerDiskImagesUpdatedHandlerOnQueue:(dispatch_queue_t)queue handler:(id)handler;
+- (BOOL)unregisterDiskImagesUpdatedHandler:(unsigned long long)token error:(NSError **)error;
 
 @end
