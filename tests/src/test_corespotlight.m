@@ -353,7 +353,7 @@ static NSKeyedUnarchiver *unarchiverFor(NSDictionary *objects)
         [arch encodeObject:[objects objectForKey:key] forKey:key];
     }
     [arch finishEncoding];
-    NSData *data = [arch encodedData];
+    NSData *data = [[[arch encodedData] retain] autorelease];
     [arch release];
     NSKeyedUnarchiver *un = [[[NSKeyedUnarchiver alloc] initForReadingFromData:data error:NULL] autorelease];
     [un setRequiresSecureCoding:YES];
@@ -440,7 +440,7 @@ static void test_review_fixes(void)
         [arch encodeObject:cases[i] forKey:@"attributes"];
         [arch encodeObject:@{} forKey:@"customAttributes"];
         [arch finishEncoding];
-        NSData *data = [arch encodedData];
+        NSData *data = [[[arch encodedData] retain] autorelease];
         [arch release];
         NSKeyedUnarchiver *unarch = [[NSKeyedUnarchiver alloc] initForReadingFromData:data error:NULL];
         [unarch setRequiresSecureCoding:YES];
@@ -505,7 +505,7 @@ static void test_review_fixes(void)
     NSKeyedArchiver *iarch = [[NSKeyedArchiver alloc] initRequiringSecureCoding:YES];
     [iarch encodeObject:@"noattrs" forKey:@"uniqueIdentifier"];
     [iarch finishEncoding];
-    NSData *idata = [iarch encodedData];
+    NSData *idata = [[[iarch encodedData] retain] autorelease];
     [iarch release];
     NSKeyedUnarchiver *iun = [[NSKeyedUnarchiver alloc] initForReadingFromData:idata error:NULL];
     [iun setRequiresSecureCoding:YES];
