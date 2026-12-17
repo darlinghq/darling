@@ -51,7 +51,7 @@ int main(void)
 	CHECK("'thds' is not installed here", value_of(0x74686473u, &found) == 0 && !found);
 	CHECK("'cput' is gestaltCPUG4", value_of(0x63707574u, &found) == 0x010C && found);
 	CHECK("'appr' says the Appearance Manager exists (gestaltAppearanceExists only)", value_of(0x61707072u, &found) == 1 && found);
-	CHECK("'proc' is gestalt68040: a program that stops when the processor is below a 68020 finds one", value_of(0x70726F63u, &found) == 5 && found);
+	CHECK("'proc' is gestalt68020, as under the 68LC040 emulator (Inside Macintosh: PowerPC System Software)", value_of(0x70726F63u, &found) == 3 && found);
 
 	memset(result_for, 0, sizeof result_for);
 	result_for[0] = DUP_SELECTOR_ERR;
