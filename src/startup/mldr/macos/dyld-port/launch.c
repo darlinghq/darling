@@ -101,6 +101,7 @@ long start(long argc, char **argv)
 	if (root) vec[k++] = put(&str, str_end, rootvar);
 	for (long i = 0; i < nenv; i++) {
 		if (has_prefix(envp[i], "DYLD_")) continue;
+		if (has_prefix(envp[i], "DARLING_MACH_MSG_MODE=")) continue;
 		if (has_prefix(envp[i], "GUEST_DYLD_ROOT_PATH=") || has_prefix(envp[i], "GUEST_DYLD_PATHS_ROOT=")) macho_die("the root is set only by --root");
 		if (has_prefix(envp[i], "GUEST_DARLING_MACH_MSG_MODE=")) {
 			const char *mv = envp[i] + 28;

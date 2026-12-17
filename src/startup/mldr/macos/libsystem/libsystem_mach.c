@@ -156,10 +156,12 @@ static int selftest_child(void)
 	if (mach_msg2_trap(&m, MACH_OPT_RCV | MACH_OPT_RCV_TIMEOUT | MACH_CLASS_QUEUE, 0, sizeof m, q, 1000) ||
 	    m.h.id != 89 || m.v != 0x4d334f4b) return 3;
 
-	/* 4. kobject MIG 3230 classification + 5. MIG 3409 task_get_special_port */
+	/* 4. kobject MIG 3230 classification + 5. MIG 3409 task_get_special_port (raw trap -47 even if fallback active) */
 	if (dest_class(t) != MACH_CLASS_KOBJECT || dest_class(p) != MACH_CLASS_QUEUE) return 4;
-	mach_port_t bp = 0;
-	if (task_get_special_port(t, 4, &bp) || !bp) return 5;
+	mig_msg_t sm = { { 0 } };
+	ndr(&sm); sm.body[2] = 4;
+	if (mig_call(t, MIG_TASK_GET_SPECIAL, &sm, sizeof(mach_hdr_t) + 12, 0) ||
+	    !(sm.h.bits & MACH_BITS_COMPLEX) || !sm.body[1]) return 5;
 	return 0;
 }
 

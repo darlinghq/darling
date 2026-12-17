@@ -137,6 +137,13 @@ int main(void)
 	if (mach_msg_overwrite(&m, O_RCV, 0, sizeof m, q, 0, 0, alt, sizeof alt) != 0x3b3b ||
 	    g_ow_hits != 1 || g_last_ow_rm != alt || g_last_ow_rl != sizeof alt) return 25;
 
+	/* fn_ow == NULL: in-place falls back through mach_msg_fn; distinct receive buffer returns KR_NOT_SUPPORTED. */
+	fake.fn_ow = NULL;
+	mach_init(fb_apple);
+	if (mach_msg_overwrite(&m, O_RCV, 0, sizeof m, q, 0, 0, 0, 0) != 0x2a2a || g_msg_hits != 2) return 29;
+	if (mach_msg_overwrite(&m, O_RCV, 0, sizeof m, q, 0, 0, alt, sizeof alt) != KR_NOT_SUPPORTED) return 30;
+	fake.fn_ow = fake_ow;
+
 	/* Negative fallback controls: missing ops or bad mode must exit 70 loudly. */
 	const char *no_ops[2] = { "darling_mach_mode=fallback", 0 };
 	if (expect_init_die70(no_ops) != 0) return 26;
