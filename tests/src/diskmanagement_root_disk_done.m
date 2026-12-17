@@ -79,17 +79,27 @@ static void run_checks(void)
 		[manager setDefaultDASession:session];
 		CHECK([manager defaultDASession] == session);
 
+		CFURLRef expectedURL = CFURLCreateWithFileSystemPath(kCFAllocatorDefault, CFSTR("/"), kCFURLPOSIXPathStyle, true);
+		DADiskRef expectedDisk = expectedURL ? DADiskCreateFromVolumePath(kCFAllocatorDefault, session, expectedURL) : NULL;
+		if (expectedURL)
+			CFRelease(expectedURL);
+
 		err = -1;
 		DADiskRef rootDisk = [manager copyRootDisk:&err];
-		CHECK(rootDisk != NULL);
-		CHECK(err == 0);
-		if (rootDisk) {
-			CHECK(DADiskGetBSDName(rootDisk) != NULL);
-			CFRelease(rootDisk);
-		}
-
 		DADiskRef rootNullErr = [manager copyRootDisk:NULL];
-		CHECK(rootNullErr != NULL);
+		if (expectedDisk) {
+			CHECK(rootDisk != NULL);
+			CHECK(err == 0);
+			if (rootDisk)
+				CHECK(DADiskGetBSDName(rootDisk) != NULL && strcmp(DADiskGetBSDName(rootDisk), DADiskGetBSDName(expectedDisk)) == 0);
+			CHECK(rootNullErr != NULL);
+		} else {
+			CHECK(rootDisk == NULL);
+			CHECK(err == -69808);
+			CHECK(rootNullErr == NULL);
+		}
+		if (rootDisk)
+			CFRelease(rootDisk);
 		if (rootNullErr)
 			CFRelease(rootNullErr);
 
@@ -133,8 +143,14 @@ static void run_checks(void)
 		CHECK([noDoneManager defaultDASession] != NULL);
 		err = -1;
 		DADiskRef retainedDisk = [noDoneManager copyRootDisk:&err];
-		CHECK(retainedDisk != NULL);
-		CHECK(err == 0);
+		if (expectedDisk) {
+			CHECK(retainedDisk != NULL);
+			CHECK(err == 0);
+			CFRelease(expectedDisk);
+		} else {
+			CHECK(retainedDisk == NULL);
+			CHECK(err == -69808);
+		}
 		if (retainedDisk)
 			CFRelease(retainedDisk);
 #if !__has_feature(objc_arc)
