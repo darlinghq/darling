@@ -17,29 +17,77 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <MetalPerformanceShadersGraph/MPSGraphTensorData.h>
+#import "MPSGraphInternal.h"
 
 #if defined(__clang__)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunguarded-availability-new"
 #endif
 
+@protocol _MPSGraphBackingObjectLike <NSObject>
+@optional
+- (id<MTLDevice>)device;
+- (MPSDataType)dataType;
+- (MPSShape *)shape;
+- (NSUInteger)length;
+- (NSUInteger)rows;
+- (NSUInteger)columns;
+- (NSUInteger)numberOfDimensions;
+- (NSUInteger)lengthOfDimension:(NSUInteger)dimensionIndex;
+- (NSUInteger)width;
+- (NSUInteger)height;
+- (NSUInteger)featureChannels;
+- (NSUInteger)featureChannelFormat;
+- (id)descriptor;
+@end
+
+static MPSDataType _MPSGraphDataTypeFromImageFormat(NSUInteger fmt)
+{
+    switch (fmt) {
+        case 1: /* MPSImageFeatureChannelFormatUnorm8 */
+        case 2: /* MPSImageFeatureChannelFormatUnorm16 */
+        case 4: /* MPSImageFeatureChannelFormatFloat32 */
+            return MPSDataTypeFloat32;
+        case 3: /* MPSImageFeatureChannelFormatFloat16 */
+            return MPSDataTypeFloat16;
+        default:
+            return MPSDataTypeInvalid;
+    }
+}
+
+static MPSShape *_MPSGraphShapeWithLeadingOnes(MPSShape *baseShape, NSUInteger targetRank)
+{
+    if (baseShape == nil || targetRank < 1 || targetRank > 16) {
+        return nil;
+    }
+    NSUInteger baseCount = [baseShape count];
+    if (targetRank < baseCount) {
+        if (baseCount == 2 && targetRank == 1) {
+            NSUInteger r = [baseShape[0] unsignedIntegerValue];
+            NSUInteger c = [baseShape[1] unsignedIntegerValue];
+            if (r == 1) {
+                return @[ baseShape[1] ];
+            }
+            if (c == 1) {
+                return @[ baseShape[0] ];
+            }
+        }
+        return nil;
+    }
+    NSMutableArray<NSNumber *> *result = [NSMutableArray arrayWithCapacity:targetRank];
+    for (NSUInteger i = 0; i < targetRank - baseCount; i++) {
+        [result addObject:@1];
+    }
+    [result addObjectsFromArray:baseShape];
+    return [[result copy] autorelease];
+}
+
 @implementation MPSGraphTensorData
 
 - (instancetype)init
 {
-    self = [super init];
-    if (self != nil) {
-        _shape = [[NSArray alloc] init];
-        _dataType = MPSDataTypeInvalid;
-        _device = [[MPSGraphDevice deviceWithMTLDevice:nil] retain];
-        _data = nil;
-        _buffer = nil;
-        _rowBytes = 0;
-        _ndarray = nil;
-        _backingObject = nil;
-    }
-    return self;
+    [self release];
+    return nil;
 }
 
 - (instancetype)initWithDevice:(MPSGraphDevice *)device
@@ -47,11 +95,19 @@
                          shape:(MPSShape *)shape
                       dataType:(MPSDataType)dataType
 {
+    NSUInteger requiredBytes = 0;
+    if (device == nil || data == nil || shape == nil ||
+        !MPSGraphByteSizeForShapeAndDataType(shape, dataType, &requiredBytes) ||
+        [data length] < requiredBytes) {
+        [self release];
+        return nil;
+    }
+
     self = [super init];
     if (self != nil) {
-        _device = device != nil ? [device retain] : [[MPSGraphDevice deviceWithMTLDevice:nil] retain];
-        _data = data != nil ? [data copy] : [[NSData alloc] init];
-        _shape = shape != nil ? [shape copy] : [[NSArray alloc] init];
+        _device = [device retain];
+        _data = [data copy];
+        _shape = [shape copy];
         _dataType = dataType;
         _buffer = nil;
         _rowBytes = 0;
@@ -73,15 +129,68 @@
                          dataType:(MPSDataType)dataType
                          rowBytes:(NSUInteger)rowBytes
 {
+    NSUInteger bits = 0;
+    NSUInteger requiredBytes = 0;
+    if (buffer == nil || shape == nil ||
+        !MPSGraphDataTypeBitWidth(dataType, &bits) ||
+        !MPSGraphByteSizeForShapeAndDataType(shape, dataType, &requiredBytes)) {
+        [self release];
+        return nil;
+    }
+
+    if (rowBytes != 0) {
+        if (bits >= 8 && (rowBytes % (bits / 8)) != 0) {
+            [self release];
+            return nil;
+        }
+        NSUInteger rank = [shape count];
+        if (rank > 0) {
+            uint64_t lastDim = (uint64_t)[shape[rank - 1] unsignedIntegerValue];
+            uint64_t rowBits = 0;
+            if (__builtin_mul_overflow(lastDim, (uint64_t)bits, &rowBits)) {
+                [self release];
+                return nil;
+            }
+            uint64_t minRowBytes = (rowBits + 7ULL) >> 3;
+            if ((uint64_t)rowBytes < minRowBytes) {
+                [self release];
+                return nil;
+            }
+            uint64_t outerRows = 1;
+            for (NSUInteger i = 0; i < rank - 1; i++) {
+                uint64_t dim = (uint64_t)[shape[i] unsignedIntegerValue];
+                if (__builtin_mul_overflow(outerRows, dim, &outerRows)) {
+                    [self release];
+                    return nil;
+                }
+            }
+            uint64_t stridedBytes = 0;
+            if (__builtin_mul_overflow(outerRows, (uint64_t)rowBytes, &stridedBytes) ||
+                stridedBytes > (uint64_t)NSUIntegerMax) {
+                [self release];
+                return nil;
+            }
+            requiredBytes = (NSUInteger)stridedBytes;
+        }
+    }
+
+    if ([(id)buffer respondsToSelector:@selector(length)]) {
+        NSUInteger bufLen = [(id<_MPSGraphBackingObjectLike>)buffer length];
+        if (bufLen < requiredBytes) {
+            [self release];
+            return nil;
+        }
+    }
+
     self = [super init];
     if (self != nil) {
         id<MTLDevice> mtlDevice = nil;
-        if (buffer != nil && [(id)buffer respondsToSelector:@selector(device)]) {
-            mtlDevice = [(id)buffer performSelector:@selector(device)];
+        if ([(id)buffer respondsToSelector:@selector(device)]) {
+            mtlDevice = [(id<_MPSGraphBackingObjectLike>)buffer device];
         }
         _device = [[MPSGraphDevice deviceWithMTLDevice:mtlDevice] retain];
         _buffer = [(id)buffer retain];
-        _shape = shape != nil ? [shape copy] : [[NSArray alloc] init];
+        _shape = [shape copy];
         _dataType = dataType;
         _rowBytes = rowBytes;
         _data = nil;
@@ -93,12 +202,21 @@
 
 - (instancetype)_initWithBackingObject:(id)backingObject
                                ndarray:(MPSNDArray *)ndarray
+                                 shape:(MPSShape *)shape
+                              dataType:(MPSDataType)dataType
+                           metalDevice:(id<MTLDevice>)metalDevice
 {
+    if (backingObject == nil || shape == nil ||
+        !MPSGraphByteSizeForShapeAndDataType(shape, dataType, NULL)) {
+        [self release];
+        return nil;
+    }
+
     self = [super init];
     if (self != nil) {
-        _device = [[MPSGraphDevice deviceWithMTLDevice:nil] retain];
-        _shape = [[NSArray alloc] init];
-        _dataType = MPSDataTypeInvalid;
+        _device = [[MPSGraphDevice deviceWithMTLDevice:metalDevice] retain];
+        _shape = [shape copy];
+        _dataType = dataType;
         _data = nil;
         _buffer = nil;
         _rowBytes = 0;
@@ -108,41 +226,120 @@
     return self;
 }
 
+- (MPSDataType)_extractDataTypeFromObject:(id)obj
+{
+    if ([obj respondsToSelector:@selector(dataType)]) {
+        return [(id<_MPSGraphBackingObjectLike>)obj dataType];
+    }
+    if ([obj respondsToSelector:@selector(descriptor)]) {
+        id desc = [(id<_MPSGraphBackingObjectLike>)obj descriptor];
+        if (desc != nil && [desc respondsToSelector:@selector(dataType)]) {
+            return [(id<_MPSGraphBackingObjectLike>)desc dataType];
+        }
+    }
+    return MPSDataTypeInvalid;
+}
+
 - (instancetype)initWithMPSMatrix:(MPSMatrix *)matrix
 {
-    return [self _initWithBackingObject:matrix ndarray:nil];
+    return [self initWithMPSMatrix:matrix rank:2];
 }
 
 - (instancetype)initWithMPSMatrix:(MPSMatrix *)matrix rank:(NSUInteger)rank
 {
-    (void)rank;
-    return [self _initWithBackingObject:matrix ndarray:nil];
+    if (matrix == nil || rank < 1 || rank > 16 ||
+        ![(id)matrix respondsToSelector:@selector(rows)] ||
+        ![(id)matrix respondsToSelector:@selector(columns)]) {
+        [self release];
+        return nil;
+    }
+    id<_MPSGraphBackingObjectLike> obj = (id<_MPSGraphBackingObjectLike>)matrix;
+    MPSShape *baseShape = @[ @([obj rows]), @([obj columns]) ];
+    MPSShape *shape = _MPSGraphShapeWithLeadingOnes(baseShape, rank);
+    MPSDataType dt = [self _extractDataTypeFromObject:matrix];
+    id<MTLDevice> dev = [(id)matrix respondsToSelector:@selector(device)] ? [obj device] : nil;
+    return [self _initWithBackingObject:matrix ndarray:nil shape:shape dataType:dt metalDevice:dev];
 }
 
 - (instancetype)initWithMPSVector:(MPSVector *)vector
 {
-    return [self _initWithBackingObject:vector ndarray:nil];
+    return [self initWithMPSVector:vector rank:1];
 }
 
 - (instancetype)initWithMPSVector:(MPSVector *)vector rank:(NSUInteger)rank
 {
-    (void)rank;
-    return [self _initWithBackingObject:vector ndarray:nil];
+    if (vector == nil || rank < 1 || rank > 16 ||
+        ![(id)vector respondsToSelector:@selector(length)]) {
+        [self release];
+        return nil;
+    }
+    id<_MPSGraphBackingObjectLike> obj = (id<_MPSGraphBackingObjectLike>)vector;
+    MPSShape *baseShape = @[ @([obj length]) ];
+    MPSShape *shape = _MPSGraphShapeWithLeadingOnes(baseShape, rank);
+    MPSDataType dt = [self _extractDataTypeFromObject:vector];
+    id<MTLDevice> dev = [(id)vector respondsToSelector:@selector(device)] ? [obj device] : nil;
+    return [self _initWithBackingObject:vector ndarray:nil shape:shape dataType:dt metalDevice:dev];
 }
 
 - (instancetype)initWithMPSNDArray:(MPSNDArray *)ndarray
 {
-    return [self _initWithBackingObject:ndarray ndarray:ndarray];
+    if (ndarray == nil) {
+        [self release];
+        return nil;
+    }
+    id<_MPSGraphBackingObjectLike> obj = (id<_MPSGraphBackingObjectLike>)ndarray;
+    MPSShape *shape = nil;
+    if ([(id)ndarray respondsToSelector:@selector(shape)]) {
+        shape = [obj shape];
+    } else if ([(id)ndarray respondsToSelector:@selector(numberOfDimensions)] &&
+               [(id)ndarray respondsToSelector:@selector(lengthOfDimension:)]) {
+        NSUInteger ndim = [obj numberOfDimensions];
+        NSMutableArray<NSNumber *> *dims = [NSMutableArray arrayWithCapacity:ndim];
+        for (NSUInteger i = 0; i < ndim; i++) {
+            [dims addObject:@([obj lengthOfDimension:i])];
+        }
+        shape = dims;
+    }
+    MPSDataType dt = [self _extractDataTypeFromObject:ndarray];
+    id<MTLDevice> dev = [(id)ndarray respondsToSelector:@selector(device)] ? [obj device] : nil;
+    return [self _initWithBackingObject:ndarray ndarray:ndarray shape:shape dataType:dt metalDevice:dev];
 }
 
 - (instancetype)initWithMPSImageBatch:(MPSImageBatch *)imageBatch
 {
-    return [self _initWithBackingObject:imageBatch ndarray:nil];
+    if (imageBatch == nil || ![imageBatch isKindOfClass:[NSArray class]] || [imageBatch count] == 0) {
+        [self release];
+        return nil;
+    }
+    id firstImage = [imageBatch firstObject];
+    if (firstImage == nil ||
+        ![firstImage respondsToSelector:@selector(height)] ||
+        ![firstImage respondsToSelector:@selector(width)] ||
+        ![firstImage respondsToSelector:@selector(featureChannels)]) {
+        [self release];
+        return nil;
+    }
+    id<_MPSGraphBackingObjectLike> img = (id<_MPSGraphBackingObjectLike>)firstImage;
+    MPSShape *shape = @[ @([imageBatch count]), @([img height]), @([img width]), @([img featureChannels]) ];
+    MPSDataType dt = [self _extractDataTypeFromObject:firstImage];
+    if (dt == MPSDataTypeInvalid && [firstImage respondsToSelector:@selector(featureChannelFormat)]) {
+        dt = _MPSGraphDataTypeFromImageFormat([img featureChannelFormat]);
+    }
+    id<MTLDevice> dev = [firstImage respondsToSelector:@selector(device)] ? [img device] : nil;
+    return [self _initWithBackingObject:imageBatch ndarray:nil shape:shape dataType:dt metalDevice:dev];
 }
 
 - (instancetype)initWithMTLTensor:(id<MTLTensor>)tensor
 {
-    return [self _initWithBackingObject:tensor ndarray:nil];
+    if (tensor == nil || ![(id)tensor respondsToSelector:@selector(shape)]) {
+        [self release];
+        return nil;
+    }
+    id<_MPSGraphBackingObjectLike> obj = (id<_MPSGraphBackingObjectLike>)tensor;
+    MPSShape *shape = [obj shape];
+    MPSDataType dt = [self _extractDataTypeFromObject:tensor];
+    id<MTLDevice> dev = [(id)tensor respondsToSelector:@selector(device)] ? [obj device] : nil;
+    return [self _initWithBackingObject:tensor ndarray:nil shape:shape dataType:dt metalDevice:dev];
 }
 
 - (void)dealloc

@@ -32,6 +32,38 @@
           compilationDescriptor:(MPSGraphCompilationDescriptor *)compilationDescriptor;
 @end
 
+#if !OS_OBJECT_USE_OBJC
+@interface _MPSGraphDispatchQueueGuard : NSObject
+{
+@private
+    dispatch_queue_t _queue;
+}
++ (void)retainUntilAutorelease:(dispatch_queue_t)queue;
+@end
+
+@implementation _MPSGraphDispatchQueueGuard
++ (void)retainUntilAutorelease:(dispatch_queue_t)queue
+{
+    if (queue != NULL) {
+        _MPSGraphDispatchQueueGuard *guard = [[self alloc] init];
+        if (guard != nil) {
+            dispatch_retain(queue);
+            guard->_queue = queue;
+            [guard autorelease];
+        }
+    }
+}
+
+- (void)dealloc
+{
+    if (_queue != NULL) {
+        dispatch_release(_queue);
+    }
+    [super dealloc];
+}
+@end
+#endif
+
 @implementation MPSGraphCompilationDescriptor
 
 - (instancetype)init
@@ -107,22 +139,32 @@
 - (dispatch_queue_t)dispatchQueue
 {
     @synchronized(self) {
+        if (_dispatchQueue == NULL) {
+            return NULL;
+        }
+#if OS_OBJECT_USE_OBJC
+        return (dispatch_queue_t)[[(id)_dispatchQueue retain] autorelease];
+#else
+        [_MPSGraphDispatchQueueGuard retainUntilAutorelease:_dispatchQueue];
         return _dispatchQueue;
+#endif
     }
 }
 
 - (void)setDispatchQueue:(dispatch_queue_t)dispatchQueue
 {
+    dispatch_queue_t oldQueue = NULL;
     @synchronized(self) {
         if (_dispatchQueue != dispatchQueue) {
             if (dispatchQueue != NULL) {
                 dispatch_retain(dispatchQueue);
             }
-            if (_dispatchQueue != NULL) {
-                dispatch_release(_dispatchQueue);
-            }
+            oldQueue = _dispatchQueue;
             _dispatchQueue = dispatchQueue;
         }
+    }
+    if (oldQueue != NULL) {
+        dispatch_release(oldQueue);
     }
 }
 
