@@ -72,6 +72,7 @@
   "fw-GLUT": {"dirs": ["src/frameworks/GLUT"], "deps": []},
   "fw-GameController": {"dirs": ["src/frameworks/GameController"], "deps": ["IOKitUser"]},
   "fw-GameKit": {"dirs": ["src/frameworks/GameKit"], "deps": []},
+  "fw-GameplayKit": {"dirs": ["src/frameworks/GameplayKit"], "deps": []},
   "fw-ICADevices": {"dirs": ["src/frameworks/ICADevices"], "deps": []},
   "fw-IOBluetooth": {"dirs": ["src/frameworks/IOBluetooth"], "deps": []},
   "fw-IOBluetoothUI": {"dirs": ["src/frameworks/IOBluetoothUI"], "deps": []},
