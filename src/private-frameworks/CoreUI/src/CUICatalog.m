@@ -18,6 +18,10 @@
 */
 
 #import <CoreUI/CUICatalog.h>
+#import <CoreUI/CUINamedColor.h>
+#import <CoreUI/CUINamedImage.h>
+#import <CoreUI/CUINamedVectorGlyph.h>
+#import "CUICarParser.h"
 #import <dispatch/dispatch.h>
 #import <darling-stub-forwarding.h>
 
@@ -25,7 +29,10 @@
 
 - (void)dealloc
 {
+    [_carArchive release];
+    _carArchive = nil;
     [_catalogURL release];
+    _catalogURL = nil;
     [super dealloc];
 }
 
@@ -111,9 +118,86 @@
     return [[sysCatalog retain] autorelease];
 }
 
+- (CUICarArchive *)_ensureArchive
+{
+    @synchronized(self) {
+        if (!_catalogParsed) {
+            if (_catalogURL != nil) {
+                _carArchive = [[CUICarArchive alloc] initWithURL:_catalogURL];
+            }
+            _catalogParsed = YES;
+        }
+        return (CUICarArchive *)_carArchive;
+    }
+}
+
 - (NSArray *)appearanceNames
 {
-    return [NSArray array];
+    CUICarArchive *archive = [self _ensureArchive];
+    NSArray *names = [archive appearanceNames];
+    return (names != nil) ? names : [NSArray array];
+}
+
+- (CUINamedColor *)colorWithName:(NSString *)name
+                    displayGamut:(NSInteger)gamut
+                     deviceIdiom:(NSInteger)idiom
+                  appearanceName:(NSString *)appearanceName
+{
+    if (name == nil || [name length] == 0)
+        return nil;
+    CUICarArchive *archive = [self _ensureArchive];
+    if (archive == nil)
+        return nil;
+    CGColorRef cg = [archive copyColorForName:name
+                                 displayGamut:gamut
+                                  deviceIdiom:idiom
+                               appearanceName:appearanceName];
+    if (cg == NULL)
+        return nil;
+    CUINamedColor *color = [[CUINamedColor alloc] initWithName:name
+                                                       cgColor:cg
+                                               systemColorName:nil
+                                     substituteWithSystemColor:NO];
+    CGColorRelease(cg);
+    return [color autorelease];
+}
+
+- (CUINamedImage *)imageWithName:(NSString *)name
+                     scaleFactor:(double)scaleFactor
+                    displayGamut:(NSInteger)gamut
+                 layoutDirection:(NSInteger)layoutDirection
+                  appearanceName:(NSString *)appearanceName
+                          locale:(NSLocale *)locale
+{
+    (void)name;
+    (void)scaleFactor;
+    (void)gamut;
+    (void)layoutDirection;
+    (void)appearanceName;
+    (void)locale;
+    return nil;
+}
+
+- (CUINamedVectorGlyph *)namedVectorGlyphWithName:(NSString *)name
+                                      scaleFactor:(double)scaleFactor
+                                      deviceIdiom:(NSInteger)idiom
+                                  layoutDirection:(NSInteger)layoutDirection
+                                        glyphSize:(NSInteger)glyphSize
+                                      glyphWeight:(NSInteger)glyphWeight
+                                   glyphPointSize:(double)glyphPointSize
+                                   appearanceName:(NSString *)appearanceName
+                                           locale:(NSLocale *)locale
+{
+    (void)name;
+    (void)scaleFactor;
+    (void)deviceIdiom;
+    (void)layoutDirection;
+    (void)glyphSize;
+    (void)glyphWeight;
+    (void)glyphPointSize;
+    (void)appearanceName;
+    (void)locale;
+    return nil;
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
