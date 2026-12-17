@@ -19,6 +19,7 @@ enum {
 	EDITION_MGR_INIT_ERR = -450,  /* the Edition Manager is not initialized (Inside Macintosh: Interapplication Communication, "Result Codes") */
 	PARAM_ERR = -50,
 	UNIMP_ERR = -4,         /* unimpErr: unimplemented core routine */
+	HM_HELP_MANAGER_NOT_INITED = -855,  /* the Help menu is not set up (Inside Macintosh: More Macintosh Toolbox, "Help Manager") */
 	SLOT_OOB_ERR = -300     /* smSlotOOBErr: the slot number is out of bounds (Inside Macintosh: Devices, "Slot Manager") */
 };
 
@@ -154,6 +155,21 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_delta_point)
 
 	(void)env;
 	*result = (uint32_t)(uint16_t)v << 16 | (uint16_t)h;
+	return NULL;
+}
+
+/* ---- Help Manager ---- */
+
+/* HMGetHelpMenuHandle(mh): the handle of the application's Help menu. Darling's Menu Manager sets no Help menu up for a classic program, which
+   is the case that Inside Macintosh: More Macintosh Toolbox, "Help Manager", gives hmHelpManagerNotInited (-855, "Help menu not set up") for;
+   *mh is left NIL */
+CFM_TOOLBOX_ROUTINE(cfm_tb_hm_get_help_menu_handle)
+{
+	uint8_t *out = args[0] != 0 && env->guest != NULL ? env->guest(env->ctx, args[0], 4) : NULL;
+
+	if (out != NULL)
+		memset(out, 0, 4);
+	*result = (uint32_t)(int32_t)HM_HELP_MANAGER_NOT_INITED;
 	return NULL;
 }
 
