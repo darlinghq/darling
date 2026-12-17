@@ -3,7 +3,7 @@
 // Sound Manager sound converters with QDesign Music ('QDMC', 'QDM2') input (32-bit only, as macOS). The contract is
 // the documented one (Inside Macintosh: Sound, "Sound Manager Reference"; the QuickTime documentation of the sound
 // description extension atoms): a converter whose input format is compressed is opened with SoundConverterOpen, is
-// given its decompression parameters, the atoms of the sound description in a Handle, with
+// given its decompression parameters, the atoms of the sound description (a pointer to them, not a Handle), with
 // SoundConverterSetInfo(siDecompressionParams), and only then converts. The frames of a compressed input are its packets.
 //
 // There is no license-clean QDesign Music stream (no free encoder exists and no public-domain sample was found), so
@@ -82,12 +82,13 @@ static int makeAtoms(unsigned char* out, int wrapped, unsigned numbers, int with
 	return (int) (p - out);
 }
 
-static Handle handleOf(const unsigned char* data, int size)
+// A copy of the atoms that SoundConverterSetInfo(siDecompressionParams) is given a pointer to: it is not told the size, so the
+// copy is followed by zeros (a damaged list then ends in an atom of size 0, which no list has)
+static unsigned char* handleOf(const unsigned char* data, int size)
 {
-	Handle h = NewHandle(size);
-	if (h && size)
-		memcpy(*h, data, size);
-	return h;
+	unsigned char* p = calloc(size + 64, 1);
+	memcpy(p, data, size);
+	return p;
 }
 
 static SoundComponentData description(OSType format, short channels)
@@ -214,37 +215,34 @@ static void test_parameters(void)
 
 	// no parameters, and parameters that are not atoms of the format
 	CHECK(SoundConverterSetInfo(sc, siDecompressionParams, NULL) == paramErr);
-	Handle empty = NewHandle(0);
-	CHECK(SoundConverterSetInfo(sc, siDecompressionParams, empty) == paramErr);
-	DisposeHandle(empty);
 	unsigned char noise[56];
 	for (unsigned i = 0; i < sizeof noise; i++)
 		noise[i] = (unsigned char) (i * 37 + 11);
-	Handle h = handleOf(noise, sizeof noise);
+	unsigned char* h = handleOf(noise, sizeof noise);
 	CHECK(SoundConverterSetInfo(sc, siDecompressionParams, h) == siInvalidCompression);
-	DisposeHandle(h);
+	free(h);
 	unsigned char zeros[56];
 	memset(zeros, 0, sizeof zeros);
 	h = handleOf(zeros, sizeof zeros);
 	CHECK(SoundConverterSetInfo(sc, siDecompressionParams, h) == siInvalidCompression);
-	DisposeHandle(h);
+	free(h);
 	h = handleOf(noise, 3);
 	CHECK(SoundConverterSetInfo(sc, siDecompressionParams, h) == siInvalidCompression);
-	DisposeHandle(h);
+	free(h);
 
 	// atoms that name a size beyond the data, and a description without the atom that has the packet size or with half of it
 	n = makeAtoms(atoms, 0, 7, 1);
 	h = handleOf(atoms, n - 5);
 	CHECK(SoundConverterSetInfo(sc, siDecompressionParams, h) == siInvalidCompression);
-	DisposeHandle(h);
+	free(h);
 	n = makeAtoms(atoms, 0, 3, 1);
 	h = handleOf(atoms, n);
 	CHECK(SoundConverterSetInfo(sc, siDecompressionParams, h) == siInvalidCompression);
-	DisposeHandle(h);
+	free(h);
 	n = makeAtoms(atoms, 0, 0, 1);
 	h = handleOf(atoms, n);
 	CHECK(SoundConverterSetInfo(sc, siDecompressionParams, h) == siInvalidCompression);
-	DisposeHandle(h);
+	free(h);
 
 	// after the failures nothing has been set
 	unsigned long inFrames, inBytes, outBytes;
@@ -254,12 +252,12 @@ static void test_parameters(void)
 	n = makeAtoms(atoms, 0, 7, 1);
 	h = handleOf(atoms, n);
 	CHECK(SoundConverterSetInfo(sc, siDecompressionParams, h) == 0);
-	DisposeHandle(h);
+	free(h);
 	CHECK(SoundConverterOpen(&qd, &pcm, &other) == 0);
 	n = makeAtoms(atoms, 1, 7, 1);
 	h = handleOf(atoms, n);
 	CHECK(SoundConverterSetInfo(other, siDecompressionParams, h) == 0);
-	DisposeHandle(h);
+	free(h);
 
 	SoundConverter both[2] = { sc, other };
 	for (int i = 0; i < 2; i++)
@@ -269,6 +267,8 @@ static void test_parameters(void)
 		CHECK(inFrames == 1 && inBytes == kPacketBytes && outBytes == (kPacketFrames + 2) * 4);
 		CHECK(SoundConverterGetBufferSizes(both[i], 10 * 32768, &inFrames, &inBytes, &outBytes) == 0);
 		CHECK(inFrames == 10 && inBytes == 10 * kPacketBytes && outBytes == (10 * kPacketFrames + 2) * 4);
+		// QUIRK pinned here: a target too small for one frame is -207 (observed on macOS 10.14.4), not zero frames
+		CHECK(SoundConverterGetBufferSizes(both[i], 8192, &inFrames, &inBytes, &outBytes) == -207);
 		CHECK(SoundConverterBeginConversion(both[i]) == 0);
 	}
 	SoundConverterClose(other);
@@ -278,7 +278,7 @@ static void test_parameters(void)
 	n = makeAtoms(atoms, 0, 7, 1);
 	h = handleOf(atoms, n);
 	CHECK(SoundConverterSetInfo(other, siDecompressionParams, h) == siUnknownInfoType);
-	DisposeHandle(h);
+	free(h);
 	SoundConverterClose(other);
 
 	SoundConverterClose(sc);
@@ -297,9 +297,9 @@ static void test_garbage_data(void)
 		g_garbage[i] = (unsigned char) (i * 251 + (i >> 3));
 	CHECK(SoundConverterOpen(&qd, &pcm, &sc) == 0);
 	n = makeAtoms(atoms, 0, 7, 1);
-	Handle h = handleOf(atoms, n);
+	unsigned char* h = handleOf(atoms, n);
 	CHECK(SoundConverterSetInfo(sc, siDecompressionParams, h) == 0);
-	DisposeHandle(h);
+	free(h);
 	CHECK(SoundConverterBeginConversion(sc) == 0);
 
 	CHECK(SoundConverterConvertBuffer(sc, g_garbage, 2, out, &f, &b) == siInvalidCompression);
