@@ -30,7 +30,6 @@
 MDL_EXPORT
 @interface MDLMesh : MDLObject {
 @private
-    MDLAxisAlignedBoundingBox _boundingBox;
     MDLVertexDescriptor *_vertexDescriptor;
     NSArray<id<MDLMeshBuffer>> *_vertexBuffers;
     NSMutableArray<MDLSubmesh *> *_submeshes;

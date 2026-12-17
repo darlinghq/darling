@@ -264,6 +264,94 @@ static void testObjectParentChild(void)
     [b release];
 }
 
+static MDLVertexDescriptor *positionDescriptor(MDLVertexFormat format)
+{
+    MDLVertexDescriptor *desc = [[MDLVertexDescriptor alloc] init];
+    MDLVertexAttribute *attr = [[MDLVertexAttribute alloc] initWithName:MDLVertexAttributePosition
+                                                                 format:format
+                                                                 offset:0
+                                                            bufferIndex:0];
+    [desc addOrReplaceAttribute:attr];
+    [attr release];
+    [desc setPackedOffsets];
+    [desc setPackedStrides];
+    return desc;
+}
+
+static BOOL boxEquals(MDLAxisAlignedBoundingBox box, float minx, float miny, float minz,
+                      float maxx, float maxy, float maxz)
+{
+    return fabsf(box.minBounds.x - minx) < 1e-5f && fabsf(box.minBounds.y - miny) < 1e-5f &&
+           fabsf(box.minBounds.z - minz) < 1e-5f && fabsf(box.maxBounds.x - maxx) < 1e-5f &&
+           fabsf(box.maxBounds.y - maxy) < 1e-5f && fabsf(box.maxBounds.z - maxz) < 1e-5f;
+}
+
+static void testMeshBoundingBox(void)
+{
+    MDLMeshBufferDataAllocator *alloc = [[MDLMeshBufferDataAllocator alloc] init];
+    const float f1[6] = {0.0f, 0.0f, 0.0f, 1.0f, 2.0f, 3.0f};
+    const float f2[6] = {-5.0f, -6.0f, -7.0f, 8.0f, 9.0f, 10.0f};
+    id<MDLMeshBuffer> b1 = [alloc newBufferWithData:[NSData dataWithBytes:f1 length:sizeof(f1)]
+                                               type:MDLMeshBufferTypeVertex];
+    id<MDLMeshBuffer> b2 = [alloc newBufferWithData:[NSData dataWithBytes:f2 length:sizeof(f2)]
+                                               type:MDLMeshBufferTypeVertex];
+    MDLVertexDescriptor *fdesc = positionDescriptor(MDLVertexFormatFloat3);
+    MDLMesh *mesh = [[MDLMesh alloc] initWithVertexBuffer:b1 vertexCount:2 descriptor:fdesc submeshes:nil];
+    CHECK(boxEquals(mesh.boundingBox, 0, 0, 0, 1, 2, 3));
+
+    // Replacing the buffers changes the box without any explicit refresh.
+    mesh.vertexBuffers = @[b2];
+    CHECK(boxEquals(mesh.boundingBox, -5, -6, -7, 8, 9, 10));
+
+    // So does writing into the buffer.
+    const float patch[3] = {20.0f, 0.0f, 0.0f};
+    [b2 fillData:[NSData dataWithBytes:patch length:sizeof(patch)] offset:12];
+    CHECK(boxEquals(mesh.boundingBox, -5, -6, -7, 20, 0, 0));
+
+    // Half3 positions: (1,-2,0.5) and (4,0,-1).
+    const uint16_t h[6] = {0x3C00, 0xC000, 0x3800, 0x4400, 0x0000, 0xBC00};
+    id<MDLMeshBuffer> hb = [alloc newBufferWithData:[NSData dataWithBytes:h length:sizeof(h)]
+                                               type:MDLMeshBufferTypeVertex];
+    mesh.vertexBuffers = @[hb];
+    MDLVertexDescriptor *hdesc = positionDescriptor(MDLVertexFormatHalf3);
+    mesh.vertexDescriptor = hdesc;
+    CHECK(boxEquals(mesh.boundingBox, 1, -2, -1, 4, 0, 0.5f));
+
+    // Unsupported position formats yield the zero box.
+    MDLVertexDescriptor *udesc = positionDescriptor(MDLVertexFormatUChar4);
+    mesh.vertexDescriptor = udesc;
+    CHECK(boxEquals(mesh.boundingBox, 0, 0, 0, 0, 0, 0));
+
+    // Tangent basis generation is not implemented and must fail loudly.
+    BOOL raised = NO;
+    @try {
+        [mesh addTangentBasisForTextureCoordinateAttributeNamed:MDLVertexAttributeTextureCoordinate
+                                           normalAttributeNamed:MDLVertexAttributeNormal
+                                          tangentAttributeNamed:MDLVertexAttributeTangent];
+    } @catch (NSException *e) {
+        raised = [e.name isEqualToString:NSGenericException];
+    }
+    CHECK(raised);
+    raised = NO;
+    @try {
+        [mesh addTangentBasisForTextureCoordinateAttributeNamed:MDLVertexAttributeTextureCoordinate
+                                          tangentAttributeNamed:MDLVertexAttributeTangent
+                                        bitangentAttributeNamed:MDLVertexAttributeBitangent];
+    } @catch (NSException *e) {
+        raised = [e.name isEqualToString:NSGenericException];
+    }
+    CHECK(raised);
+
+    [mesh release];
+    [fdesc release];
+    [hdesc release];
+    [udesc release];
+    [b1 release];
+    [b2 release];
+    [hb release];
+    [alloc release];
+}
+
 static void testSubmeshAndMesh(void)
 {
     MDLMeshBufferDataAllocator *alloc = [[MDLMeshBufferDataAllocator alloc] init];
@@ -348,6 +436,7 @@ int main(void)
         testVertexDescriptor();
         testMeshBuffersAndAllocators();
         testObjectParentChild();
+        testMeshBoundingBox();
         testSubmeshAndMesh();
     }
     if (g_failures == 0) {

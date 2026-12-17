@@ -22,6 +22,37 @@
 #include <stdint.h>
 #include <string.h>
 
+static float halfToFloat(uint16_t h)
+{
+    uint32_t sign = (uint32_t)(h & 0x8000u) << 16;
+    uint32_t exp = (h >> 10) & 0x1Fu;
+    uint32_t mant = h & 0x3FFu;
+    uint32_t bits;
+    if (exp == 0) {
+        if (mant == 0) {
+            bits = sign;
+        } else {
+            // Subnormal half: renormalise into a normal float.
+            exp = 127 - 15 + 1;
+            while ((mant & 0x400u) == 0) {
+                mant <<= 1;
+                exp--;
+            }
+            mant &= 0x3FFu;
+            bits = sign | (exp << 23) | (mant << 13);
+        }
+    } else if (exp == 0x1F) {
+        bits = sign | 0x7F800000u | (mant << 13);
+    } else {
+        bits = sign | ((exp + 127 - 15) << 23) | (mant << 13);
+    }
+    float f;
+    memcpy(&f, &bits, sizeof(f));
+    return f;
+}
+
+// Only Float2/3/4 and Half2/3/4 positions are understood; any other position
+// format yields the zero box, as does a missing or empty position attribute.
 static MDLAxisAlignedBoundingBox computeBoundingBox(MDLMesh *mesh)
 {
     MDLAxisAlignedBoundingBox box = {
@@ -36,14 +67,28 @@ static MDLAxisAlignedBoundingBox computeBoundingBox(MDLMesh *mesh)
         return box;
     }
     NSUInteger comps = 0;
-    if (posData.format == MDLVertexFormatFloat3 || posData.format == MDLVertexFormatFloat4) {
-        comps = 3;
-    } else if (posData.format == MDLVertexFormatFloat2) {
-        comps = 2;
-    } else {
-        return box;
+    BOOL half = NO;
+    switch (posData.format) {
+        case MDLVertexFormatFloat3:
+        case MDLVertexFormatFloat4:
+            comps = 3;
+            break;
+        case MDLVertexFormatFloat2:
+            comps = 2;
+            break;
+        case MDLVertexFormatHalf3:
+        case MDLVertexFormatHalf4:
+            comps = 3;
+            half = YES;
+            break;
+        case MDLVertexFormatHalf2:
+            comps = 2;
+            half = YES;
+            break;
+        default:
+            return box;
     }
-    NSUInteger elemBytes = comps * sizeof(float);
+    NSUInteger elemBytes = comps * (half ? sizeof(uint16_t) : sizeof(float));
     if (posData.bufferSize < elemBytes) {
         return box;
     }
@@ -55,7 +100,15 @@ static MDLAxisAlignedBoundingBox computeBoundingBox(MDLMesh *mesh)
         }
         NSUInteger offset = i * posData.stride;
         float v[3] = {0.0f, 0.0f, 0.0f};
-        memcpy(v, base + offset, elemBytes);
+        if (half) {
+            for (NSUInteger c = 0; c < comps; c++) {
+                uint16_t h;
+                memcpy(&h, base + offset + c * sizeof(h), sizeof(h));
+                v[c] = halfToFloat(h);
+            }
+        } else {
+            memcpy(v, base + offset, elemBytes);
+        }
         vector_float3 pt = (vector_float3){v[0], v[1], v[2]};
         if (!initialized) {
             box.minBounds = pt;
@@ -75,7 +128,6 @@ static MDLAxisAlignedBoundingBox computeBoundingBox(MDLMesh *mesh)
 
 @implementation MDLMesh
 
-@synthesize boundingBox = _boundingBox;
 @synthesize vertexCount = _vertexCount;
 @synthesize vertexDescriptor = _vertexDescriptor;
 @synthesize vertexBuffers = _vertexBuffers;
@@ -95,10 +147,6 @@ static MDLAxisAlignedBoundingBox computeBoundingBox(MDLMesh *mesh)
         _vertexBuffers = [[NSArray alloc] init];
         _submeshes = [[NSMutableArray alloc] init];
         _vertexCount = 0;
-        _boundingBox = (MDLAxisAlignedBoundingBox){
-            .maxBounds = (vector_float3){0.0f, 0.0f, 0.0f},
-            .minBounds = (vector_float3){0.0f, 0.0f, 0.0f},
-        };
     }
     return self;
 }
@@ -127,9 +175,14 @@ static MDLAxisAlignedBoundingBox computeBoundingBox(MDLMesh *mesh)
         _vertexDescriptor = descriptor ? [descriptor copy] : [[MDLVertexDescriptor alloc] init];
         _submeshes = submeshes ? [submeshes mutableCopy] : [[NSMutableArray alloc] init];
         _allocator = (_vertexBuffers.count > 0) ? [[_vertexBuffers[0] allocator] retain] : nil;
-        _boundingBox = computeBoundingBox(self);
     }
     return self;
+}
+
+// Computed on demand so it always reflects the current buffers and descriptor.
+- (MDLAxisAlignedBoundingBox)boundingBox
+{
+    return computeBoundingBox(self);
 }
 
 - (void)dealloc
@@ -146,7 +199,6 @@ static MDLAxisAlignedBoundingBox computeBoundingBox(MDLMesh *mesh)
     MDLVertexDescriptor *copied = vertexDescriptor ? [vertexDescriptor copy] : [[MDLVertexDescriptor alloc] init];
     [_vertexDescriptor release];
     _vertexDescriptor = copied;
-    _boundingBox = computeBoundingBox(self);
 }
 
 - (MDLVertexAttributeData *)vertexAttributeDataForAttributeNamed:(NSString *)name
@@ -200,6 +252,8 @@ static MDLAxisAlignedBoundingBox computeBoundingBox(MDLMesh *mesh)
     (void)textureCoordinateAttributeName;
     (void)normalAttributeName;
     (void)tangentAttributeName;
+    [NSException raise:NSGenericException
+                format:@"-addTangentBasisForTextureCoordinateAttributeNamed:normalAttributeNamed:tangentAttributeNamed: is not implemented in Darling"];
 }
 
 - (void)addTangentBasisForTextureCoordinateAttributeNamed:(NSString *)textureCoordinateAttributeName
@@ -209,6 +263,8 @@ static MDLAxisAlignedBoundingBox computeBoundingBox(MDLMesh *mesh)
     (void)textureCoordinateAttributeName;
     (void)tangentAttributeName;
     (void)bitangentAttributeName;
+    [NSException raise:NSGenericException
+                format:@"-addTangentBasisForTextureCoordinateAttributeNamed:tangentAttributeNamed:bitangentAttributeNamed: is not implemented in Darling"];
 }
 
 @end
