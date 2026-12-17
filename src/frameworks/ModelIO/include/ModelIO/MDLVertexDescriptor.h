@@ -17,20 +17,47 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
+#import <ModelIO/ModelIOExports.h>
 #import <ModelIO/MDLVertexAttribute.h>
 #import <ModelIO/MDLVertexBufferLayout.h>
 
 // Names of the default vertex attributes.
-FOUNDATION_EXPORT NSString * const MDLVertexAttributePosition;
-FOUNDATION_EXPORT NSString * const MDLVertexAttributeNormal;
-FOUNDATION_EXPORT NSString * const MDLVertexAttributeTangent;
-FOUNDATION_EXPORT NSString * const MDLVertexAttributeBitangent;
-FOUNDATION_EXPORT NSString * const MDLVertexAttributeTextureCoordinate;
+MDL_EXTERN NSString * const MDLVertexAttributeAnisotropy;
+MDL_EXTERN NSString * const MDLVertexAttributeBinormal;
+MDL_EXTERN NSString * const MDLVertexAttributeBitangent;
+MDL_EXTERN NSString * const MDLVertexAttributeColor;
+MDL_EXTERN NSString * const MDLVertexAttributeEdgeCrease;
+MDL_EXTERN NSString * const MDLVertexAttributeJointIndices;
+MDL_EXTERN NSString * const MDLVertexAttributeJointWeights;
+MDL_EXTERN NSString * const MDLVertexAttributeNormal;
+MDL_EXTERN NSString * const MDLVertexAttributeOcclusionValue;
+MDL_EXTERN NSString * const MDLVertexAttributePosition;
+MDL_EXTERN NSString * const MDLVertexAttributeShadingBasisU;
+MDL_EXTERN NSString * const MDLVertexAttributeShadingBasisV;
+MDL_EXTERN NSString * const MDLVertexAttributeSubdivisionStencil;
+MDL_EXTERN NSString * const MDLVertexAttributeTangent;
+MDL_EXTERN NSString * const MDLVertexAttributeTextureCoordinate;
 
-@interface MDLVertexDescriptor : NSObject <NSCopying>
+MDL_EXPORT
+@interface MDLVertexDescriptor : NSObject <NSCopying> {
+@private
+    NSMutableArray<MDLVertexAttribute *> *_attributes;
+    NSMutableArray<MDLVertexBufferLayout *> *_layouts;
+}
+
+- (instancetype)init;
+- (instancetype)initWithVertexDescriptor:(MDLVertexDescriptor *)vertexDescriptor;
+
+- (nullable MDLVertexAttribute *)attributeNamed:(NSString *)name;
+- (void)addOrReplaceAttribute:(MDLVertexAttribute *)attribute;
+- (void)removeAttributeNamed:(NSString *)name;
 
 @property (nonatomic, retain) NSMutableArray<MDLVertexAttribute *> *attributes;
 @property (nonatomic, retain) NSMutableArray<MDLVertexBufferLayout *> *layouts;
+
+- (void)reset;
+- (void)setPackedOffsets;
+- (void)setPackedStrides;
 
 @end
