@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: APSL-2.0 */
-/* Mach traps dyld calls, over raw svc. Trap numbers are the public syscall_sw.h values. */
+/* Mach traps dyld calls, over raw svc. Trap numbers are the public syscall_sw.h values.
+ * Host fallback ops support added 2026-12-17 under the same APSL-2.0 terms (no GPL headers included). */
 #include "rt.h"
 
 typedef unsigned int port_t;
@@ -12,17 +13,81 @@ enum { M_DISP_COPY_SEND = 19, M_DISP_MAKE_ONCE = 21, M_RIGHT_RECEIVE = 1 };
 enum { M_BITS_COMPLEX = 0x80000000u, M_MIG_KOBJECT = 3230, M_KOBJECT_NONE = 0xffffffffu };
 #define M_CLASS_QUEUE 0x400000000ULL
 #define M_CLASS_KOBJECT 0x200000000ULL
+#define RT_OPS_MAGIC 0x444d4f50u /* "DMOP" */
+#define RT_OPS_VER 1u
 typedef struct { unsigned bits, size, remote, local, voucher; int id; } rt_mh_t;
 typedef struct { rt_mh_t h; unsigned body[24]; } rt_mig_t;
+typedef struct {
+	unsigned magic, version;
+	int (*mach_msg_fn)(void *, int, unsigned, unsigned, port_t, unsigned, port_t);
+	int (*mach_msg_overwrite_fn)(void *, int, unsigned, unsigned, port_t, unsigned, port_t, void *, unsigned);
+} rt_mach_host_ops_t;
 
 port_t mach_task_self_;
 unsigned long vm_page_size = 16384, vm_kernel_page_mask = 16383;
+static const rt_mach_host_ops_t *g_rt_ops;
+static int g_rt_fallback;
 
-/* dyld calls this after it fixed itself up; the apple vector holds nothing macOS needs. */
+static void rt_say(const char *s)
+{
+	unsigned long n = 0;
+	while (s[n]) n++;
+	sys_call6(4 /* SYS_write */, 2, (long)s, (long)n, 0, 0, 0);
+}
+
+static void rt_exit(int code)
+{
+	sys_call6(1 /* SYS_exit */, code, 0, 0, 0, 0, 0);
+	__builtin_unreachable();
+}
+
+static int rt_eq(const char *a, const char *b) { while (*a && *a == *b) a++, b++; return *a == *b; }
+static const char *rt_after(const char *s, const char *p) { while (*p) if (*s++ != *p++) return 0; return s; }
+
+static const rt_mach_host_ops_t *rt_parse_ops(const char *s)
+{
+	if (!s || s[0] != '0' || s[1] != 'x' || !s[2]) return 0;
+	unsigned long long v = 0;
+	int n = 0;
+	for (const char *c = s + 2; *c; c++, n++) {
+		unsigned long long d;
+		if (*c >= '0' && *c <= '9') d = (unsigned long long)(*c - '0');
+		else if (*c >= 'a' && *c <= 'f') d = (unsigned long long)(*c - 'a' + 10);
+		else if (*c >= 'A' && *c <= 'F') d = (unsigned long long)(*c - 'A' + 10);
+		else return 0;
+		if (n >= 16) return 0;
+		v = (v << 4) | d;
+	}
+	if (!v) return 0;
+	const rt_mach_host_ops_t *ops = (const rt_mach_host_ops_t *)(unsigned long)v;
+	if (ops->magic != RT_OPS_MAGIC || ops->version != RT_OPS_VER || !ops->mach_msg_fn) return 0;
+	return ops;
+}
+
+/* dyld calls this after it fixed itself up; reads optional host fallback ops and mode from apple[]. */
 void mach_init(const char **apple)
 {
-	(void)apple;
 	mach_task_self_ = (port_t)rt_trap(T_TASK_SELF, 0, 0, 0, 0, 0, 0, 0, 0);
+	g_rt_ops = 0;
+	g_rt_fallback = 0;
+	const char *mode = "auto";
+	if (apple) {
+		for (int i = 0; apple[i]; i++) {
+			const char *v = rt_after(apple[i], "darling_mach_ops=");
+			if (v) g_rt_ops = rt_parse_ops(v);
+			else if ((v = rt_after(apple[i], "darling_mach_mode="))) mode = v;
+		}
+	}
+	if (rt_eq(mode, "fallback")) {
+		if (!g_rt_ops) {
+			rt_say("dyld rt_mach: darling_mach_mode=fallback requires valid darling_mach_ops\n");
+			rt_exit(70);
+		}
+		g_rt_fallback = 1;
+	} else if (!rt_eq(mode, "auto") && !rt_eq(mode, "raw")) {
+		rt_say("dyld rt_mach: invalid darling_mach_mode\n");
+		rt_exit(70);
+	}
 }
 port_t task_self_trap(void) { return (port_t)rt_trap(T_TASK_SELF, 0, 0, 0, 0, 0, 0, 0, 0); }
 port_t mach_thread_self(void) { return (port_t)rt_trap(T_THREAD_SELF, 0, 0, 0, 0, 0, 0, 0, 0); }
@@ -79,6 +144,8 @@ static unsigned long long dest_class(port_t dest)
 
 int mach_msg(void *m, int opt, unsigned ssz, unsigned rsz, port_t rn, unsigned to, port_t notify)
 {
+	if (g_rt_fallback && g_rt_ops)
+		return g_rt_ops->mach_msg_fn(m, opt, ssz, rsz, rn, to, notify);
 	unsigned long long cls = M_CLASS_QUEUE;
 	(void)notify;
 	if (opt & M_OPT_SEND) {
@@ -97,6 +164,8 @@ int mach_msg(void *m, int opt, unsigned ssz, unsigned rsz, port_t rn, unsigned t
 
 int mach_msg_overwrite(void *m, int opt, unsigned ssz, unsigned rsz, port_t rn, unsigned to, port_t notify, void *rm, unsigned rl)
 {
+	if (g_rt_fallback && g_rt_ops && g_rt_ops->mach_msg_overwrite_fn)
+		return g_rt_ops->mach_msg_overwrite_fn(m, opt, ssz, rsz, rn, to, notify, rm, rl);
 	if (!rm || rm == m) return mach_msg(m, opt, ssz, rm ? rl : rsz, rn, to, notify);
 	return KR_NOT_SUPPORTED;
 }
