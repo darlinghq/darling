@@ -1635,6 +1635,15 @@ static void runTracking(struct Tracking* tracking, bool mouseDown, CGPoint start
 	CGPoint first = CGPointZero;
 	bool haveFirst = false, moved = false;
 
+	// A menu bar menu starts with the press, so the pointer has been where the press was from the start: a release
+	// where it was pressed is a click even when the menu that opened lies over the title (a menu too tall for the
+	// display is moved up over the bar)
+	if (tracking->fromBar && mouseDown)
+	{
+		first = start;
+		haveFirst = true;
+	}
+
 	_HISendMenuEvent(kEventMenuBeginTracking, tracking->root, 0, false, false);
 	trackPoint(tracking, start);
 
@@ -1692,7 +1701,7 @@ static void runTracking(struct Tracking* tracking, bool mouseDown, CGPoint start
 						trackPoint(tracking, point);
 						break;
 					case kEventMouseUp:
-						if (titleAtPoint(tracking, point) != (ItemCount) -1 && !tracking->sticky && mouseDown)
+						if ((titleAtPoint(tracking, point) != (ItemCount) -1 || (tracking->fromBar && !moved)) && !tracking->sticky && mouseDown)
 						{
 							// A click on a title leaves the menu open until the next click
 							tracking->sticky = true;

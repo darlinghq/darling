@@ -196,6 +196,8 @@ static void testVolume(const char* volumeName, int classic)
 		CHECK((pb.volumeParam.ioVAtrb & 0x8000) != 0);
 		// QUIRK: the signature of the volume parameter blocks is 'BD' for every volume
 		CHECK(pb.volumeParam.ioVSigWord == 0x4244);
+		// QUIRK: the number of files in the root directory is 0 whatever the volume holds (nmfls)
+		CHECK(pb.volumeParam.ioVNmFls == 0);
 		CHECK(pb.volumeParam.ioVNmAlBlks > 0 && pb.volumeParam.ioVAlBlkSiz >= 512);
 		CHECK(pb.volumeParam.ioVFrBlk <= pb.volumeParam.ioVNmAlBlks);
 	}
@@ -434,8 +436,47 @@ static void testEject(const char* volumeName)
 #endif
 }
 
+#ifndef __LP64__
+// file_manager_quirk_pbgetvinfo_param_err: the volume call without the H (PBGetVInfoSync) answers paramErr for every volume, by number,
+// by name and by index, and writes nothing into its parameter block or the name buffer, where PBHGetVInfoSync answers noErr
+static void testPlainVolumeInfoCall(void)
+{
+	static const struct { short vRef; short index; const char* name; } cases[] = {
+		{ 0, 0, NULL }, { -100, 0, NULL }, { 0, 1, NULL }, { -100, 1, NULL }, { 0, -1, "System" }, { -100, -1, "System" },
+	};
+	for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+	{
+		unsigned char block[300], before[300];
+		Str255 nameBuffer;
+		memset(block, 0xAA, sizeof(block));
+		memset(nameBuffer, 0xAA, sizeof(nameBuffer));
+		ParamBlockRec* pb = (ParamBlockRec*) block;
+		pb->volumeParam.ioNamePtr = nameBuffer;
+		pb->volumeParam.ioVRefNum = cases[i].vRef;
+		pb->volumeParam.ioVolIndex = cases[i].index;
+		if (cases[i].name)
+			pstr(nameBuffer, cases[i].name);
+		memcpy(before, block, sizeof(block));
+		Str255 nameBefore;
+		memcpy(nameBefore, nameBuffer, sizeof(nameBuffer));
+		CHECK_ERR(PBGetVInfoSync(pb), paramErr);
+		CHECK(memcmp(block, before, sizeof(block)) == 0);
+		CHECK(memcmp(nameBuffer, nameBefore, sizeof(nameBuffer)) == 0);
+	}
+	CHECK_ERR(PBGetVInfoSync(NULL), paramErr);
+	HParamBlockRec h;
+	Str255 hn;
+	memset(&h, 0, sizeof(h));
+	h.volumeParam.ioNamePtr = hn;
+	CHECK_ERR(PBHGetVInfoSync(&h), noErr);
+}
+#endif
+
 int main(int argc, char** argv)
 {
+#ifndef __LP64__
+	testPlainVolumeInfoCall();
+#endif
 	CHECK_ERR(FSGetVolumeInfo(-100, 0, NULL, kFSVolInfoNone, NULL, NULL, NULL), noErr);
 	CHECK_ERR(FSGetVolumeInfo(0, 0, NULL, kFSVolInfoNone, NULL, NULL, NULL), nsvErr);
 	testListMatchesMounts();
