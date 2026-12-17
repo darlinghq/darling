@@ -18,28 +18,45 @@
 */
 
 #import <ModelIO/MDLVertexBufferLayout.h>
-#import <darling-stub-forwarding.h>
 
 @implementation MDLVertexBufferLayout
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+@synthesize stride = _stride;
+
+- (instancetype)init
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    return [self initWithStride:0];
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+- (instancetype)initWithStride:(NSUInteger)stride
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    self = [super init];
+    if (self != nil) {
+        _stride = stride;
+    }
+    return self;
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (id)copyWithZone:(NSZone *)zone
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    return [[[self class] allocWithZone:zone] initWithStride:_stride];
 }
 
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
+- (BOOL)isEqual:(id)object
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    if (object == self) {
+        return YES;
+    }
+    if (![object isKindOfClass:[MDLVertexBufferLayout class]]) {
+        return NO;
+    }
+    MDLVertexBufferLayout *other = (MDLVertexBufferLayout *)object;
+    return _stride == other->_stride;
+}
+
+- (NSUInteger)hash
+{
+    return _stride;
 }
 
 @end

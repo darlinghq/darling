@@ -17,7 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
+#import <simd/simd.h>
+#import <ModelIO/ModelIOExports.h>
 
 // The layout of the elements of a vertex attribute. The values are those of the public ModelIO header.
 typedef NS_ENUM(NSUInteger, MDLVertexFormat) {
@@ -88,11 +90,28 @@ typedef NS_ENUM(NSUInteger, MDLVertexFormat) {
     MDLVertexFormatUInt1010102Normalized = 0x91004,
 };
 
-@interface MDLVertexAttribute : NSObject <NSCopying>
+MDL_EXPORT
+@interface MDLVertexAttribute : NSObject <NSCopying> {
+@private
+    NSString *_name;
+    MDLVertexFormat _format;
+    NSUInteger _offset;
+    NSUInteger _bufferIndex;
+    NSTimeInterval _time;
+    vector_float4 _initializationValue;
+}
+
+- (instancetype)init;
+- (instancetype)initWithName:(NSString *)name
+                      format:(MDLVertexFormat)format
+                      offset:(NSUInteger)offset
+                 bufferIndex:(NSUInteger)bufferIndex;
 
 @property (nonatomic, copy) NSString *name;
 @property (nonatomic) MDLVertexFormat format;
 @property (nonatomic) NSUInteger offset;
 @property (nonatomic) NSUInteger bufferIndex;
+@property (nonatomic) NSTimeInterval time;
+@property (nonatomic) vector_float4 initializationValue;
 
 @end

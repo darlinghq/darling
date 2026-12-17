@@ -17,9 +17,17 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
+#import <ModelIO/ModelIOExports.h>
 
-@interface MDLVertexBufferLayout : NSObject <NSCopying>
+MDL_EXPORT
+@interface MDLVertexBufferLayout : NSObject <NSCopying> {
+@private
+    NSUInteger _stride;
+}
+
+- (instancetype)init;
+- (instancetype)initWithStride:(NSUInteger)stride;
 
 @property (nonatomic) NSUInteger stride;
 
