@@ -1525,29 +1525,15 @@ OSErr PBXGetVolInfoSync(XVolumeParamPtr paramBlock)
 	return paramBlock->ioResult = err;
 }
 
+// QUIRK: PBGetVInfoSync (the call without the H) answers paramErr for every volume, by number, by name and by index, and writes
+// nothing into the parameter block or the name buffer, where PBHGetVInfoSync answers. Not documented (Files.h lists the call).
+// Evidence: black-box observation on macOS 10.14.4 i386 (tier 2), vd-upstream/mac-probes/pp17b/vinfo17.c; a classic program's call is
+// answered by the classic layer, which uses PBHGetVInfoSync (Classic/classic_files.c).
+// Test: tests/src/file_manager_volumes.c (file_manager_quirk_pbgetvinfo_param_err)
 OSErr PBGetVInfoSync(ParmBlkPtr paramBlock)
 {
-	FSVolumeInfo info;
-	if (!paramBlock)
-		return paramErr;
-	VolumeParam* p = &paramBlock->volumeParam;
-	FSVolumeRefNum actualVolume = kBootVolumeRefNum;
-	OSErr err = volumeInfo(p->ioVRefNum, p->ioVolIndex, p->ioNamePtr, &info, &actualVolume);
-	if (err == noErr)
-	{
-		p->ioVRefNum = actualVolume;
-		p->ioVCrDate = utcToHfsSeconds(info.createDate);
-		p->ioVLsBkUp = utcToHfsSeconds(info.backupDate);
-		p->ioVAtrb = (UInt16) (info.flags & 0xE0F0);
-		p->ioVNmFls = (UInt16) std::min<UInt32>(info.fileCount, 0xFFFF);
-		p->ioVDirSt = 0;
-		p->ioVBlLn = 0;
-		fillAllocationBlocks(info, &p->ioVNmAlBlks, &p->ioVAlBlkSiz, &p->ioVFrBlk);
-		p->ioVClpSiz = info.dataClumpSize;
-		p->ioAlBlSt = 0;
-		p->ioVNxtFNum = info.nextCatalogID;
-	}
-	return p->ioResult = err;
+	(void) paramBlock;
+	return paramErr;
 }
 
 // The startup volume cannot be taken away while the system runs from it; another volume is unmounted and its disk is ejected
