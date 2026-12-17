@@ -2,7 +2,10 @@
 /* Standalone unit test compiling dyld-port/rt/rt_mach.c directly at -O2: verifies mach_init, mach_msg queue loopback,
  * kobject MIG query, and mach_msg_overwrite in-place vs distinct receive buffer rejection. */
 #include <stdio.h>
+#include <stdint.h>
 #include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 typedef unsigned int port_t;
 extern port_t mach_task_self_;
@@ -19,6 +22,40 @@ int rt_errno;
 typedef struct { unsigned bits, size, remote, local, voucher; int id; } hdr_t;
 enum { O_SEND = 1, O_RCV = 2, O_RCV_TIMEOUT = 0x100, RIGHT_RECEIVE = 1, MAKE_SEND = 20, MAKE_ONCE = 21, COPY_SEND = 19 };
 enum { KR_INVALID_ARGUMENT = 4, KR_NOT_SUPPORTED = 46 };
+
+static int g_msg_hits, g_ow_hits;
+static void *g_last_ow_rm;
+static unsigned g_last_ow_rl;
+
+static int fake_msg(void *msg, int opt, unsigned ssz, unsigned rsz, port_t rn, unsigned to, port_t notify)
+{
+	(void)msg; (void)opt; (void)ssz; (void)rsz; (void)rn; (void)to; (void)notify;
+	g_msg_hits++;
+	return 0x2a2a;
+}
+
+static int fake_ow(void *msg, int opt, unsigned ssz, unsigned rsz, port_t rn, unsigned to, port_t notify, void *rm, unsigned rl)
+{
+	(void)msg; (void)opt; (void)ssz; (void)rsz; (void)rn; (void)to; (void)notify;
+	g_ow_hits++;
+	g_last_ow_rm = rm;
+	g_last_ow_rl = rl;
+	return 0x3b3b;
+}
+
+static int expect_init_die70(const char **apple)
+{
+	fflush(NULL);
+	pid_t pid = fork();
+	if (pid < 0) return -1;
+	if (pid == 0) {
+		mach_init(apple);
+		_exit(0);
+	}
+	int st = 0;
+	if (waitpid(pid, &st, 0) != pid) return -1;
+	return (WIFEXITED(st) && WEXITSTATUS(st) == 70) ? 0 : -1;
+}
 
 int main(void)
 {
@@ -85,5 +122,30 @@ int main(void)
 
 	mach_port_mod_refs(t, rp, RIGHT_RECEIVE, -1);
 	mach_port_mod_refs(t, q, RIGHT_RECEIVE, -1);
+
+	/* Host fallback ops table via apple[] ("darling_mach_ops=0x..." + "darling_mach_mode=fallback"). */
+	struct {
+		unsigned magic, version;
+		int (*fn)(void *, int, unsigned, unsigned, port_t, unsigned, port_t);
+		int (*fn_ow)(void *, int, unsigned, unsigned, port_t, unsigned, port_t, void *, unsigned);
+	} fake = { 0x444d4f50u, 1u, fake_msg, fake_ow };
+	char ops_str[64];
+	snprintf(ops_str, sizeof ops_str, "darling_mach_ops=0x%llx", (unsigned long long)(uintptr_t)&fake);
+	const char *fb_apple[3] = { ops_str, "darling_mach_mode=fallback", 0 };
+	mach_init(fb_apple);
+	if (mach_msg(&m, O_SEND, 28, 0, 0, 0, 0) != 0x2a2a || g_msg_hits != 1) return 24;
+	if (mach_msg_overwrite(&m, O_RCV, 0, sizeof m, q, 0, 0, alt, sizeof alt) != 0x3b3b ||
+	    g_ow_hits != 1 || g_last_ow_rm != alt || g_last_ow_rl != sizeof alt) return 25;
+
+	/* Negative fallback controls: missing ops or bad mode must exit 70 loudly. */
+	const char *no_ops[2] = { "darling_mach_mode=fallback", 0 };
+	if (expect_init_die70(no_ops) != 0) return 26;
+	fake.magic = 0xdeadbeefu;
+	if (expect_init_die70(fb_apple) != 0) return 27;
+	const char *bad_mode[2] = { "darling_mach_mode=bogus", 0 };
+	if (expect_init_die70(bad_mode) != 0) return 28;
+
+	const char *rst[1] = { 0 };
+	mach_init(rst);
 	return 0;
 }

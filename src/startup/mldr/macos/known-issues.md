@@ -35,5 +35,11 @@
 
 # Known issues: Mach layer M2 (`libsystem/`, `dyld-port/rt/rt_mach.c`)
 
-- `mach_msg_overwrite` in `dyld-port/rt/rt_mach.c` supports only in-place receive (`!rm || rm == m`); calls supplying a separate receive buffer (`rm && rm != m`) return `KR_NOT_SUPPORTED` (`46`).
-- `dyld-port/run.sh` itself still does not launch its test sequence through `machsrv`; real guest `dyld` + `machsrv` integration (`mach_task_self_`, `bootstrap_port`, `bootstrap_register`, `bootstrap_look_up`, allowlist rejection) is covered by `tests/mldr/macos/libsystem_m2.sh`.
+- `mach_msg_overwrite` in `dyld-port/rt/rt_mach.c` supports only in-place receive (`!rm || rm == m`) in raw trap `-47` mode; calls supplying a separate receive buffer (`rm && rm != m`) return `KR_NOT_SUPPORTED` (`46`). In `fallback` mode (`darling_mach_ops`), `mach_msg_overwrite` forwards directly to the host `-lSystem` implementation.
+- `dyld-port/run.sh` itself still does not launch its test sequence through `machsrv`; real guest `dyld` + `machsrv` integration (`mach_task_self_`, `bootstrap_port`, `bootstrap_register`, `bootstrap_look_up`, allowlist rejection) is covered by `tests/mldr/macos/libsystem_m2.sh` and `tests/mldr/macos/mach_m3.sh`.
+
+# Known issues: Mach layer M3 (`mach_host_ops.h`, trap `-47` per-OS self-test)
+
+- `dyld-port/rt/rt_mach.c` honors `darling_mach_mode=fallback` when passed via `apple[]`, whereas automatic failover on trap `-47` drift runs in `libsystem/libsystem_mach.c:libsystem_mach_init()` (guest `dyld` only uses `mach_msg` for optional observer notifications and runs before `libsystem_init()`). On a kernel where `-47` breaks in `dyld` itself, invoke the launcher with `GUEST_DARLING_MACH_MSG_MODE=fallback`.
+- Host `-lSystem` 7-arg `mach_msg()` handles queue IPC in `fallback` mode, whereas kobject MIG sends (e.g. `3409`) via 7-arg `mach_msg()` still trigger `SIGKILL` (`EXC_GUARD`) on macOS 26.1. `task_get_special_port` and `task_set_special_port` therefore route via dedicated public host function pointers in `darling_mach_ops`; other future kobject MIG routines would similarly need host wrappers if fallback mode is active.
+- The fallback table assumes the launcher links host `-lSystem` (which `dyld-port/launch.c` already does) and keeps `g_mach_ops` readable in the shared address space across the `br dyld.entry` handoff.
