@@ -25,7 +25,7 @@ FEXD = os.path.join(HERE, "..", "..", "..", "..", "src", "startup", "mldr", "emu
 MLDR = os.path.join(HERE, "..", "..", "..", "..", "src", "startup", "mldr", "macos")
 LIBSYS = os.path.join(HERE, "..", "..", "..", "..", "src", "startup", "mldr", "macos", "libsystem")
 FILES = {"host": os.path.join(FEXD, "fex_host.cpp"), "asm": os.path.join(LIBSYS, "libsystem_i386.s"),
-         "binder": os.path.join(MLDR, "binder.c")}
+         "binder": os.path.join(MLDR, "binder.c"), "gsys": os.path.join(MLDR, "guest_sys.c")}
 
 def _nums():
     out = []
@@ -92,12 +92,12 @@ M = _nums() + _st32() + [
  ("libsystem: getcwd leaves its frame", "asm", "addl $1028, %esp", "addl $1024, %esp"),
  ("binder: i386 bind stream end accepted after any action", "binder", "(psize(img) == 4 && img->bind_size % 4 == 0)", "psize(img) == 4"),
  ("binder: i386 bind stream end never accepted", "binder", "(psize(img) == 4 && img->bind_size % 4 == 0)", "0"),
- ("harness: kill signals any pid", "host", "    else if (sig != 0 && pid != getpid()) err = EPERM;\n", ""),
- ("harness: kill ignores the POSIX flag", "host", "if (a2 != 1) die(\"unsupported guest kill", "if (false) die(\"unsupported guest kill"),
+ ("harness: kill signals any pid", "gsys", "\tif (sig != 0 && pid != getpid()) return EPERM;\n", ""),
+ ("harness: kill ignores the POSIX flag", "gsys", "if (posix != 1) {", "if (0) {"),
  ("harness: kill reads two words", "host", "case kSysRead: case kSysWrite: case kSysOpen: case kSysMprotect: case kSysKill: case kSysIoctl:", "case kSysRead: case kSysWrite: case kSysOpen: case kSysMprotect: case kSysIoctl:"),
- ("harness: dup2 replaces any host fd", "host", " || (!g_fds[to] && fcntl(static_cast<int>(to), F_GETFD) != -1)", ""),
- ("harness: any ioctl forwarded", "host", "if (cmd != kFionread && cmd != kFionbio && cmd != kFioclex && cmd != kFionclex && cmd != kTiocgwinsz)", "if (false)"),
- ("harness: any fcntl command forwarded", "host", "if (cmd != F_DUPFD && cmd != F_DUPFD_CLOEXEC && cmd != F_GETFD && cmd != F_SETFD && cmd != F_GETFL && cmd != F_SETFL && cmd != F_GETPATH)", "if (false)"),
+ ("harness: dup2 replaces any host fd", "gsys", " || (!gs->fds[to] && fcntl((int)to, F_GETFD) != -1)", ""),
+ ("harness: any ioctl forwarded", "gsys", "if (cmd != GS_FIONREAD && cmd != GS_FIONBIO && cmd != GS_FIOCLEX && cmd != GS_FIONCLEX && cmd != GS_TIOCGWINSZ) {", "if (0) {"),
+ ("harness: any fcntl command forwarded", "gsys", "if (cmd != F_DUPFD && cmd != F_DUPFD_CLOEXEC && cmd != F_GETFD && cmd != F_SETFD && cmd != F_GETFL && cmd != F_SETFL && cmd != F_GETPATH) {", "if (0) {"),
  ("harness: gettimeofday third argument ignored", "host", "if (a2) die(\"unsupported guest gettimeofday", "if (false) die(\"unsupported guest gettimeofday"),
  ("harness: stat range unchecked", "host", "  if (!guest_ok(g, sizeof b, GMEM_PROT_WRITE)) return EFAULT;\n", ""),
  ("harness: stat writes the 64-bit layout", "host", "  if (!g_is32) {\n    if (!guest_ok(g, sizeof st", "  if (true) {\n    if (!guest_ok(g, sizeof st"),
@@ -109,22 +109,22 @@ M = _nums() + _st32() + [
  ("harness: pipe second fd not returned in edx", "host", "      if (nr == kSysPipe) s.gregs[FEXCore::X86State::REG_RDX] = static_cast<uint32_t>(ret2);\n", ""),
  ("harness: pread without a page check", "host", "!guest_ok(a1, a2, rd ? GMEM_PROT_WRITE : GMEM_PROT_READ)", "false"),
  ("harness: gettimeofday writes a 64-bit timeval", "host", "  if (g_is32) {\n    const int32_t w[2] = {static_cast<int32_t>(tv.tv_sec)", "  if (false) {\n    const int32_t w[2] = {static_cast<int32_t>(tv.tv_sec)"),
- ("harness: openat directory fd not checked", "host", "(dirfd = host_fd(fdarg(a0), 0)) < 0", "(dirfd = static_cast<int32_t>(a0)) < -9999"),
+ ("harness: openat directory fd not checked", "gsys", "(dirfd = guest_sys_host_fd(gs, (uint32_t)dirfd_arg, 0)) < 0", "(dirfd = (int32_t)dirfd_arg) < -9999"),
  ("harness: access mode ignored", "host", "access(path, static_cast<int>(a1))", "access(path, 0)"),
  ("harness: tz written without a range check", "host", "(a1 && !guest_ok(a1, sizeof tz, GMEM_PROT_WRITE))", "false"),
- ("harness: dup of a stdio fd not tracked", "host", "else if (!(err = own_fd(fd, &ret))) g_stdio_dup[fd] = alias;", "else err = own_fd(fd, &ret);"),
- ("harness: dup2 of a stdio fd not tracked", "host", "g_stdio_dup[to] = alias; ", ""),
- ("harness: F_DUPFD of a stdio fd not tracked", "host", "if (!(err = own_fd(r, &ret))) g_stdio_dup[r] = alias;", "err = own_fd(r, &ret);"),
- ("harness: FIONBIO allowed on stdio", "host", " || (cmd == kFionbio && shares_stdio(fdarg(a0)))", ""),
- ("harness: F_SETFL allowed on stdio dups", "host", " || (cmd == F_SETFL && shares_stdio(fdarg(a0)))", ""),
- ("harness: only fd 0 to 2 count as stdio", "host", "return fd < 3 || (fd < sizeof g_stdio_dup && g_stdio_dup[fd]);", "return fd < 3;"),
+ ("harness: dup of a stdio fd not tracked", "gsys", "\tif (!err) gs->stdio_dup[fd] = alias;\n", ""),
+ ("harness: dup2 of a stdio fd not tracked", "gsys", "\tgs->stdio_dup[to] = alias;\n\t*ret = to;", "\t*ret = to;"),
+ ("harness: F_DUPFD of a stdio fd not tracked", "gsys", "\t\tif (!err) gs->stdio_dup[r] = alias;\n", ""),
+ ("harness: FIONBIO allowed on stdio", "gsys", " || (cmd == GS_FIONBIO && guest_sys_shares_stdio(gs, a))", ""),
+ ("harness: F_SETFL allowed on stdio dups", "gsys", " || (cmd == F_SETFL && guest_sys_shares_stdio(gs, a))", ""),
+ ("harness: only fd 0 to 2 count as stdio", "gsys", "return fd < 3 || (fd < sizeof gs->stdio_dup && gs->stdio_dup[fd]);", "return fd < 3;"),
  ("harness: stat inode high word dropped", "host", "put(kSt32Ino, st.st_ino, 8);", "put(kSt32Ino, static_cast<uint32_t>(st.st_ino), 8);"),
- ("harness: open of /dev/fd entries allowed", "host", "if (opens_dev_fd(path, AT_FDCWD)) {", "if (false) {"),
- ("harness: openat of /dev/fd entries allowed", "host", "if (opens_dev_fd(path, dirfd)) {", "if (false) {"),
- ("harness: /dev/fd symlinks not followed", "host", "const ssize_t n = readlink(full, link, sizeof link - 1);", "const ssize_t n = -1;"),
- ("harness: relative symlink target taken from the cwd", "host", 'snprintf(tgt, sizeof tgt, "%.*s%s", dlen, full, link);', 'snprintf(tgt, sizeof tgt, "%s", link);'),
- ("harness: directory fd not joined to the path", "host", 'snprintf(full, sizeof full, "%s/%s", dir, path);', 'snprintf(full, sizeof full, "%s", path);'),
- ("harness: FIOCLEX allowed on stdio", "host", "cmd == kFioclex || cmd == kFionclex ? 0 : 7", "7"),
+ ("harness: open of /dev/fd entries allowed", "gsys", "if (guest_sys_opens_dev_fd(path, AT_FDCWD, 0)) return EACCES;", "if (0) return EACCES;"),
+ ("harness: openat of /dev/fd entries allowed", "gsys", "if (guest_sys_opens_dev_fd(path, dirfd, 0)) return EACCES;", "if (0) return EACCES;"),
+ ("harness: /dev/fd symlinks not followed", "gsys", "\tconst ssize_t n = readlink(full, link, sizeof link - 1);", "\tconst ssize_t n = -1;"),
+ ("harness: relative symlink target taken from the cwd", "gsys", 'else snprintf(tgt, sizeof tgt, "%.*s%s", dlen, full, link);', 'else snprintf(tgt, sizeof tgt, "%s", link);'),
+ ("harness: directory fd not joined to the path", "gsys", 'snprintf(full, sizeof full, "%s/%s", dir, path);', 'snprintf(full, sizeof full, "%s", path);'),
+ ("harness: FIOCLEX allowed on stdio", "gsys", "cmd == GS_FIOCLEX || cmd == GS_FIONCLEX ? 0 : 7", "7"),
  ("libsystem: pipe carry ignored", "asm", "\tint $0x80\n\tjc Lseterr\n\tmovl 4(%esp), %ecx\n", "\tint $0x80\n\tmovl 4(%esp), %ecx\n"),
  ("libsystem: getcwd copies one byte too many", "asm", "\tcmpl %ecx, %edx\n\tjb 3b\n", "\tcmpl %ecx, %edx\n\tjbe 3b\n"),
  ("harness: error does not set CF", "host", "set_carry(err != 0);", "set_carry(false);"),
@@ -133,7 +133,7 @@ M = _nums() + _st32() + [
  ("harness: lseek offset high word dropped", "host", "a[1] = static_cast<uint64_t>(w[1]) | static_cast<uint64_t>(w[2]) << 32;", "a[1] = w[1];"),
  ("harness: lseek whence from the wrong word", "host", "        a[2] = w[3];", "        a[2] = w[2];"),
  ("harness: arguments read one word too high", "host", "fetch32(esp + 4 + 4 * i, &w[i])", "fetch32(esp + 8 + 4 * i, &w[i])"),
- ("harness: i386 mmap area is the x86_64 one", "host", "g_mmap_next = g_is32 ? kMmap32Lo : kMmapLo;", "g_mmap_next = kMmapLo;"),
+ ("harness: i386 mmap area is the x86_64 one", "host", "g_sys.mmap_next = g_is32 ? kMmap32Lo : kMmapLo;", "g_sys.mmap_next = kMmapLo;"),
  ("harness: select reads a 64-bit timeval", "host", "    if (g_is32) {\n      int32_t tvw[2];", "    if (false) {\n      int32_t tvw[2];"),
  ("harness: start frame carries the wrong argv", "host", "store(g_start.sp + 8, g_start.argv);", "store(g_start.sp + 8, g_start.envp);"),
  ("harness: start frame carries no apple vector", "host", "store(g_start.sp + 16, g_start.apple);", "store(g_start.sp + 16, 0);"),
@@ -148,7 +148,8 @@ def run(edits, out):
     d = os.path.join(out, "src")
     shutil.copytree(MLDR, os.path.join(d, "mldr"), ignore=lambda d, names: [n for n in names if os.path.isdir(os.path.join(d, n))])
     shutil.copytree(LIBSYS, os.path.join(d, "libsystem"))
-    paths = {"host": os.path.join(d, "fex_host.cpp"), "asm": os.path.join(d, "libsystem", "libsystem_i386.s"), "binder": os.path.join(d, "mldr", "binder.c")}
+    paths = {"host": os.path.join(d, "fex_host.cpp"), "asm": os.path.join(d, "libsystem", "libsystem_i386.s"),
+             "binder": os.path.join(d, "mldr", "binder.c"), "gsys": os.path.join(d, "mldr", "guest_sys.c")}
     for k, p in paths.items():
         open(p, "w").write(src[k])
     env = dict(os.environ, OUT=os.path.join(out, "run"), FEX_HOST_SRC=paths["host"], MLDR_DIR=os.path.join(d, "mldr"), LIBSYS_DIR=os.path.join(d, "libsystem"))

@@ -255,9 +255,9 @@ lldb --batch -p "$CHILD" -o "memory region --all" -o "image list" \
 kill "$CHILD" 2> /dev/null || true; wait "$CHILD" 2> /dev/null || true; CHILD=""
 grep -E '^\[0x' "$OUT/lldb.out" > "$OUT/regions.txt" || true
 [ -s "$OUT/regions.txt" ] || { cat "$OUT/lldb.err"; fail "no region listing (lldb attach failed?)"; }
-python3 -I "$HERE/regions.py" "$OUT/sleep.err" "$OUT/regions.txt" "$OUT/lldb.out"
+python3 -I "$HERE/../regions.py" "$OUT/sleep.err" "$OUT/regions.txt" "$OUT/lldb.out" ppc
 { cat "$OUT/regions.txt"; printf '[0x%x-0x%x) rw-\n' $((W + 0x7f000000)) $((W + 0x7f004000)); } > "$OUT/regions_bad.txt"
-if python3 -I "$HERE/regions.py" "$OUT/sleep.err" "$OUT/regions_bad.txt" "$OUT/lldb.out" > /dev/null 2>&1; then fail "regions.py accepted a foreign region in the window"; fi
+if python3 -I "$HERE/../regions.py" "$OUT/sleep.err" "$OUT/regions_bad.txt" "$OUT/lldb.out" ppc > /dev/null 2>&1; then fail "regions.py accepted a foreign region in the window"; fi
 # an independent second build of the dylib: comparing against the harness's own --libsystem file alone would be circular
 as -o "$L/libsystem2.o" "$SRC/libsystem_ppc.s"
 ld -dylib -install_name /usr/lib/libSystem.B.dylib -o "$L/libSystem2.dylib" "$L/libsystem2.o"
