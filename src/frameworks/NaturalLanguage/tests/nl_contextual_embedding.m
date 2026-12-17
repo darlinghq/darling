@@ -122,18 +122,23 @@ static void test_contextual_embedding_factories_and_lifecycle(void)
     [emb requestEmbeddingAssetsWithCompletionHandler:nil];
 
     dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    __block BOOL callbackRan = NO;
     __block NLContextualEmbeddingAssetsResult asyncResult = NLContextualEmbeddingAssetsResultError;
-    __block NSError *asyncError = [NSError errorWithDomain:@"sentinel" code:1 userInfo:nil];
+    __block NSError *asyncError = nil;
     [emb requestEmbeddingAssetsWithCompletionHandler:^(NLContextualEmbeddingAssetsResult result, NSError *error) {
+        callbackRan = YES;
         asyncResult = result;
         asyncError = [error retain];
         dispatch_semaphore_signal(sem);
     }];
     long waitStatus = dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 5LL * NSEC_PER_SEC));
     CHECK(waitStatus == 0);
-    CHECK(asyncResult == NLContextualEmbeddingAssetsResultNotAvailable);
-    CHECK(asyncError == nil);
-    [asyncError release];
+    if (waitStatus == 0) {
+        CHECK(callbackRan);
+        CHECK(asyncResult == NLContextualEmbeddingAssetsResultNotAvailable);
+        CHECK(asyncError == nil);
+        [asyncError release];
+    }
     dispatch_release(sem);
 }
 
