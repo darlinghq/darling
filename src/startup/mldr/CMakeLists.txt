@@ -25,6 +25,7 @@ set(mldr_sources
 	interpreter_path.c
 	fat_slice.c
 	exec_target.c
+	enrolled_bootstrap.c
 	emu/emu_external.c
 	exec_policy.c
 	commpage.c
@@ -194,6 +195,10 @@ add_test(NAME mldr_interpreter_path COMMAND mldr_interpreter_path_test)
 add_executable(mldr_fat_slice_test ${CMAKE_SOURCE_DIR}/tests/mldr/fat_slice.c fat_slice.c)
 target_include_directories(mldr_fat_slice_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME mldr_fat_slice COMMAND mldr_fat_slice_test)
+
+add_executable(mldr_enrolled_bootstrap_test ${CMAKE_SOURCE_DIR}/tests/mldr/enrolled_bootstrap.c enrolled_bootstrap.c)
+target_include_directories(mldr_enrolled_bootstrap_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME mldr_enrolled_bootstrap COMMAND mldr_enrolled_bootstrap_test)
 
 add_executable(mldr_exec_target_test ${CMAKE_SOURCE_DIR}/tests/mldr/exec_target.c exec_target.c)
 target_include_directories(mldr_exec_target_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

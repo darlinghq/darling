@@ -331,6 +331,7 @@ struct load_results {
 	char* socket_path;
 	int kernfd;
 	int lifetime_pipe;
+	bool enrolled_bootstrap;
 
 	// seal the read-only segments of the images mldr maps (code_signing_gate())
 	bool seal_images;
