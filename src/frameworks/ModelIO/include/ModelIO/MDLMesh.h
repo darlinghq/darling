@@ -17,14 +17,42 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
+#import <ModelIO/ModelIOExports.h>
+#import <ModelIO/MDLTypes.h>
 #import <ModelIO/MDLMeshBuffer.h>
+#import <ModelIO/MDLMeshBufferAllocator.h>
 #import <ModelIO/MDLObject.h>
 #import <ModelIO/MDLSubmesh.h>
 #import <ModelIO/MDLVertexDescriptor.h>
+#import <ModelIO/MDLVertexAttributeData.h>
 
-@interface MDLMesh : MDLObject
+MDL_EXPORT
+@interface MDLMesh : MDLObject {
+@private
+    MDLAxisAlignedBoundingBox _boundingBox;
+    MDLVertexDescriptor *_vertexDescriptor;
+    NSArray<id<MDLMeshBuffer>> *_vertexBuffers;
+    NSMutableArray<MDLSubmesh *> *_submeshes;
+    NSUInteger _vertexCount;
+    id<MDLMeshBufferAllocator> _allocator;
+}
 
+- (instancetype)initWithBufferAllocator:(nullable id<MDLMeshBufferAllocator>)bufferAllocator;
+- (instancetype)initWithVertexBuffer:(id<MDLMeshBuffer>)vertexBuffer
+                         vertexCount:(NSUInteger)vertexCount
+                          descriptor:(MDLVertexDescriptor *)descriptor
+                           submeshes:(NSArray<MDLSubmesh *> *)submeshes;
+- (instancetype)initWithVertexBuffers:(NSArray<id<MDLMeshBuffer>> *)vertexBuffers
+                          vertexCount:(NSUInteger)vertexCount
+                           descriptor:(MDLVertexDescriptor *)descriptor
+                            submeshes:(NSArray<MDLSubmesh *> *)submeshes;
+
+- (nullable MDLVertexAttributeData *)vertexAttributeDataForAttributeNamed:(NSString *)name;
+- (nullable MDLVertexAttributeData *)vertexAttributeDataForAttributeNamed:(NSString *)name
+                                                                 asFormat:(MDLVertexFormat)format;
+
+@property (nonatomic, readonly) MDLAxisAlignedBoundingBox boundingBox;
 @property (nonatomic, readonly) NSUInteger vertexCount;
 @property (nonatomic, copy) MDLVertexDescriptor *vertexDescriptor;
 @property (nonatomic, retain) NSArray<id<MDLMeshBuffer>> *vertexBuffers;
