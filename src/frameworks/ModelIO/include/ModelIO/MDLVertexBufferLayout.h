@@ -19,7 +19,10 @@
 
 #include <Foundation/Foundation.h>
 
+// How the vertices of one vertex buffer are laid out.
 @interface MDLVertexBufferLayout : NSObject <NSCopying>
+
+- (instancetype)initWithStride:(NSUInteger)stride;
 
 @property (nonatomic) NSUInteger stride;
 

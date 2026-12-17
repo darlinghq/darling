@@ -18,28 +18,114 @@
 */
 
 #import <ModelIO/MDLSubmesh.h>
-#import <darling-stub-forwarding.h>
+#import <ModelIO/MDLMaterial.h>
+#import "MDLInternal.h"
+
+#ifdef __LP64__
+@implementation MDLSubmesh {
+    id<MDLMeshBuffer> _indexBuffer;
+    NSUInteger _indexCount;
+    MDLIndexBitDepth _indexType;
+    MDLGeometryType _geometryType;
+    MDLMaterial *_material;
+    NSString *_name;
+}
+
+- (instancetype)initWithName:(NSString *)name
+                 indexBuffer:(id<MDLMeshBuffer>)indexBuffer
+                  indexCount:(NSUInteger)indexCount
+                   indexType:(MDLIndexBitDepth)indexType
+                geometryType:(MDLGeometryType)geometryType
+                    material:(MDLMaterial *)material
+{
+    if ((self = [super init]))
+    {
+        _name = [name copy];
+        _indexBuffer = [indexBuffer retain];
+        _indexCount = indexCount;
+        _indexType = indexType;
+        _geometryType = geometryType;
+        _material = [material retain];
+    }
+    return self;
+}
+
+- (instancetype)initWithIndexBuffer:(id<MDLMeshBuffer>)indexBuffer
+                         indexCount:(NSUInteger)indexCount
+                          indexType:(MDLIndexBitDepth)indexType
+                       geometryType:(MDLGeometryType)geometryType
+                           material:(MDLMaterial *)material
+{
+    return [self initWithName:@"submesh" indexBuffer:indexBuffer indexCount:indexCount indexType:indexType
+                 geometryType:geometryType material:material];
+}
+
+- (void)dealloc
+{
+    [_indexBuffer release];
+    [_material release];
+    [_name release];
+    [super dealloc];
+}
+
+- (id<MDLMeshBuffer>)indexBuffer
+{
+    return _indexBuffer;
+}
+
+- (NSUInteger)indexCount
+{
+    return _indexCount;
+}
+
+- (MDLIndexBitDepth)indexType
+{
+    return _indexType;
+}
+
+- (MDLGeometryType)geometryType
+{
+    return _geometryType;
+}
+
+- (MDLMaterial *)material
+{
+    return _material;
+}
+
+- (void)setMaterial:(MDLMaterial *)material
+{
+    if (_material != material)
+    {
+        [_material release];
+        _material = [material retain];
+    }
+}
+
+- (NSString *)name
+{
+    return _name;
+}
+
+- (void)setName:(NSString *)name
+{
+    if (_name != name)
+    {
+        [_name release];
+        _name = [name copy];
+    }
+}
+
+MDL_STUB_FORWARDING
+
+@end
+
+#else
 
 @implementation MDLSubmesh
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-- (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    DarlingStubForwardInvocation(self, anInvocation);
-}
-
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    DarlingStubForwardInvocation(self, anInvocation);
-}
+MDL_STUB_FORWARDING
 
 @end
+
+#endif

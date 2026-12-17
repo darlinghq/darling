@@ -122,7 +122,7 @@ StripAddress	darling	32-bit addressing: the identity	fn=classic_StripAddress
 SetGrowZone	darling	Darling keeps the routine (a 68k routine called back through a thunk); its heap is the host heap, so nothing asks it to free room	procs=newgz
 # The classic Event Manager's low-level calls (plan task T7, classic_events.c). The polling traps run a zero-timeout run-loop pass first,
 # because they run no event loop of their own; the Desk Manager calls are those of a system with no desk accessories. PPostEvent has no
-# line: neither Inside Macintosh nor Multiversal gives its trap word (GUESS.tsv C42).
+# line: neither Inside Macintosh nor Multiversal gives its trap word (GUESS.tsv C150).
 GetKeys	darling	also refreshes the KeyMap global	fn=ClassicGetKeys
 Button	darling		fn=ClassicButton
 StillDown	darling		fn=ClassicStillDown
@@ -669,6 +669,7 @@ NewWindow	darling	a window in the application's own storage (classic_windows.c)	
 GetNewWindow	darling		fn=classic_GetNewWindow ptrs=none
 NewCWindow	darling	a color window in the application's own storage, as NewWindow (classic_windows.c)	fn=classic_NewCWindow ptrs=none
 SetWinColor	darling	the window color table is accepted and has no effect (classic_windows.c)	fn=classic_SetWinColor ptrs=none
+GetAuxWin	darling	FALSE and the default auxiliary window record: no window has a color table of its own (classic_windows.c)	fn=classic_GetAuxWin ptrs=none
 GetNewCWindow	darling		fn=classic_GetNewCWindow ptrs=none
 ShowWindow	darling		ptrs=none
 HideWindow	darling		ptrs=none

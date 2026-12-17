@@ -48,14 +48,18 @@ int main(void)
 	CHECK(ISpElementList_AddElements(list, 1000, kNeeds, elements) == 0, "ISpElementList_AddElements");
 	CHECK(ISpInit(kNeeds, needs, elements, 'test', 'unit', 0, 128, 0) == 0, "ISpInit");
 
-	CHECK(ISpDevices_ExtractByClass(0x6B657964, 4, &count, devices) == 0 && count == 0, "there is no keyboard device (%lu)", count);
-	CHECK(ISpDevices_ExtractByClass(0x6D6F7573, 4, NULL, devices) == -50, "a NULL count is paramErr");
+	CHECK(ISpDevices_ExtractByClass(kISpDeviceClass_Keyboard, 4, &count, devices) == 0 && count == 1, "there is one keyboard device (%lu)", count);
+	CHECK(ISpDevices_Activate(count, devices) == 0, "the keyboard can be activated");
+	CHECK(ISpDevices_ExtractByClass(kISpDeviceClass_Mouse, 4, NULL, devices) == -50, "a NULL count is paramErr");
 	CHECK(ISpDevices_Activate(0, devices) == 0 && ISpDevices_Deactivate(0, devices) == 0, "activating no devices succeeds");
+	count = 99;
+	CHECK(ISpDevices_ExtractByClass(0x6A6F7973, 4, &count, devices) == 0 && count == 0, "there is no joystick device");
 	CHECK(ISpSuspend() == 0 && ISpResume() == 0 && ISpConfigure(NULL) == 0, "suspend, resume and configure succeed");
 
 	CHECK(ISpElement_GetSimpleState(elements[0], &state) == 0 && state == kISpButtonUp, "a button is up");
 	CHECK(ISpElement_GetSimpleState(elements[1], &state) == 0 && state == (unsigned long) kISpAxisMiddle, "an axis is in the middle");
 	CHECK(ISpElement_GetSimpleState(elements[2], &state) == 0 && state == kISpPadIdle, "a direction pad is idle");
+	CHECK(kISpPadLeft == 1 && kISpPadDownLeft == 8, "the direction pad data counts clockwise from the left");
 	CHECK(ISpElement_GetSimpleState(NULL, &state) == -50, "no element is paramErr");
 	CHECK(ISpElement_Flush(elements[0]) == 0, "ISpElement_Flush");
 

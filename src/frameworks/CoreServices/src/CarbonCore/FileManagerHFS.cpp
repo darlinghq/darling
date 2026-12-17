@@ -1452,7 +1452,11 @@ OSErr PBHGetVInfoSync(HParmBlkPtr paramBlock)
 		p->ioVCrDate = utcToHfsSeconds(info.createDate);
 		p->ioVLsMod = utcToHfsSeconds(info.modifyDate);
 		p->ioVAtrb = (SInt16) (info.flags & 0xE0F0);
-		p->ioVNmFls = (UInt16) std::min<UInt32>(info.fileCount, 0xFFFF);
+		// QUIRK: the number of files in the root directory (ioVNmFls) is 0 for every volume, however many files it has (the files of the whole
+		// volume are in ioVFilCnt). Documented as the number of files in the root directory. Evidence: black-box observation on macOS 10.14.4
+		// i386 (tier 2), vd-upstream/mac-probes/vols.c: 0 on volumes of 4 and of 39703 files, vinfo-written-ranges.c and vinfo_vals.
+		// Test: tests/src/file_manager_volumes.c (nmfls)
+		p->ioVNmFls = 0;
 		p->ioVBitMap = 0;
 		p->ioAllocPtr = 0;
 		fillAllocationBlocks(info, &p->ioVNmAlBlks, &p->ioVAlBlkSiz, &p->ioVFrBlk);
@@ -1525,29 +1529,15 @@ OSErr PBXGetVolInfoSync(XVolumeParamPtr paramBlock)
 	return paramBlock->ioResult = err;
 }
 
+// QUIRK: PBGetVInfoSync (the call without the H) answers paramErr for every volume, by number, by name and by index, and writes
+// nothing into the parameter block or the name buffer, where PBHGetVInfoSync answers. Not documented (Files.h lists the call).
+// Evidence: black-box observation on macOS 10.14.4 i386 (tier 2), vd-upstream/mac-probes/pp17b/vinfo17.c; a classic program's call is
+// answered by the classic layer, which uses PBHGetVInfoSync (Classic/classic_files.c).
+// Test: tests/src/file_manager_volumes.c (file_manager_quirk_pbgetvinfo_param_err)
 OSErr PBGetVInfoSync(ParmBlkPtr paramBlock)
 {
-	FSVolumeInfo info;
-	if (!paramBlock)
-		return paramErr;
-	VolumeParam* p = &paramBlock->volumeParam;
-	FSVolumeRefNum actualVolume = kBootVolumeRefNum;
-	OSErr err = volumeInfo(p->ioVRefNum, p->ioVolIndex, p->ioNamePtr, &info, &actualVolume);
-	if (err == noErr)
-	{
-		p->ioVRefNum = actualVolume;
-		p->ioVCrDate = utcToHfsSeconds(info.createDate);
-		p->ioVLsBkUp = utcToHfsSeconds(info.backupDate);
-		p->ioVAtrb = (UInt16) (info.flags & 0xE0F0);
-		p->ioVNmFls = (UInt16) std::min<UInt32>(info.fileCount, 0xFFFF);
-		p->ioVDirSt = 0;
-		p->ioVBlLn = 0;
-		fillAllocationBlocks(info, &p->ioVNmAlBlks, &p->ioVAlBlkSiz, &p->ioVFrBlk);
-		p->ioVClpSiz = info.dataClumpSize;
-		p->ioAlBlSt = 0;
-		p->ioVNxtFNum = info.nextCatalogID;
-	}
-	return p->ioResult = err;
+	(void) paramBlock;
+	return paramErr;
 }
 
 // The startup volume cannot be taken away while the system runs from it; another volume is unmounted and its disk is ejected
@@ -2649,6 +2639,64 @@ extern "C" void* _FSGetVCBQHdr(void)
 
 	ensureFCBStructures();
 	return g_vcbQueue;
+}
+
+// ---- The drive queue ---------------------------------------------------------------------------------------------
+//
+// The queue that GetDrvQHdr names holds a drive queue element for each volume (Inside Macintosh: Files, "The Drive Queue"): the link, the
+// type (1: the size is in two words), the drive number, the driver reference number, the file system ID and the size in 512-byte blocks,
+// with four flag bytes before the element. The numbers are those PBHGetVInfo gives the volume (ioVDrvInfo, ioVDRefNum, ioVFSID), so the
+// queue and the volume calls describe the same volumes. The queue is made again each time it is asked for, in the same memory.
+
+static const int kDrvQElSize = 16;
+static const int kDrvQSlotSize = 4 + kDrvQElSize;   // the flag bytes come first
+static const int kDrvQMaxDrives = 32;
+static uint8_t* g_drvQueue;
+
+extern "C" void* _FSGetDrvQHdr(void)
+{
+	std::lock_guard<std::mutex> lock(g_fcbLock);
+
+	if (!g_drvQueue)
+		g_drvQueue = (uint8_t*) _RecordNewPtr(10 + kDrvQMaxDrives * kDrvQSlotSize);
+	if (!g_drvQueue)
+		return nullptr;
+	memset(g_drvQueue, 0, 10 + kDrvQMaxDrives * kDrvQSlotSize);
+
+	std::vector<FSVolume> volumes;
+	size_t count = 0;
+
+	if (fsVolumeList(volumes))
+		count = std::min<size_t>(volumes.size(), kDrvQMaxDrives);
+	for (size_t i = 0; i < count; i++)
+	{
+		FSVolumeInfo info;
+		memset(&info, 0, sizeof info);
+		if (FSGetVolumeInfo(volumes[i].vRefNum, 0, nullptr, kFSVolInfoSizes | kFSVolInfoFSInfo | kFSVolInfoDriveInfo, &info,
+			nullptr, nullptr) != noErr)
+			info = FSVolumeInfo();
+
+		uint8_t* slot = g_drvQueue + 10 + i * kDrvQSlotSize;
+		uint8_t* element = slot + 4;
+		uint64_t blocks = info.totalBytes / 512;
+
+		slot[0] = volumes[i].readOnly ? 0x80 : 0;      // bit 7: the volume on the drive is locked
+		slot[1] = 8;                                   // a disk that cannot be ejected is in the drive
+		putBE32(element, i + 1 < count ? (uint32_t) (uintptr_t) (slot + kDrvQSlotSize + 4) : 0);   // qLink
+		putBE16(element + 4, 1);                       // qType: the size is in dQDrvSz and dQDrvSz2
+		putBE16(element + 6, info.driveNumber);        // dQDrive
+		putBE16(element + 8, (uint16_t) info.driverRefNum);   // dQRefNum
+		putBE16(element + 10, (uint16_t) info.filesystemID);  // dQFSID
+		putBE16(element + 12, (uint16_t) blocks);      // dQDrvSz: the low word of the block count
+		putBE16(element + 14, (uint16_t) (blocks >> 16));     // dQDrvSz2: the high word
+	}
+	// the queue header: qFlags, qHead, qTail
+	if (count)
+	{
+		putBE32(g_drvQueue + 2, (uint32_t) (uintptr_t) (g_drvQueue + 10 + 4));
+		putBE32(g_drvQueue + 6, (uint32_t) (uintptr_t) (g_drvQueue + 10 + (count - 1) * kDrvQSlotSize + 4));
+	}
+	return g_drvQueue;
 }
 
 #else

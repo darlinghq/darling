@@ -424,6 +424,55 @@ void classic_SetWinColor(void *window, void *color_table)
 	(void)color_table;
 }
 
+/* GetAuxWin(theWindow, VAR awHndl): Boolean (Imaging With QuickDraw, "Color Window Manager"). A window has an auxiliary window record only
+   when a window color table was attached to it; for any other window the answer is FALSE and awHndl is the handle of the default auxiliary
+   window record, the Window Manager's record for the windows with no color table of their own. SetWinColor here keeps no table (above), so
+   every window is one without, and the record answered is the default one: a record of the 28 bytes of AuxWinRec, no owner, the next
+   record NIL, and the default window color table (wctb 0: five entries, content, frame, text, highlight and title bar part codes 0 to 4).
+   GUESS WC1: the colors of the default table (content and title bar white, frame, text and highlight black), which the book does not
+   give as numbers. The record and its table are made when first asked for and are the same handles from then on. */
+enum { AUXWIN_SIZE = 28, AUXWIN_CTABLE = 8, WCTB_ENTRIES = 5, CTAB_HEADER = 8, CTAB_ENTRY = 8 };
+
+static void *default_aux_win;
+
+static void *make_default_aux_win(void)
+{
+	static const uint16_t colors[WCTB_ENTRIES] = { 0xFFFF, 0x0000, 0x0000, 0x0000, 0xFFFF };
+	uint8_t **table_handle = classic_NewHandleClear(CTAB_HEADER + WCTB_ENTRIES * CTAB_ENTRY), **aux_handle;
+	uint8_t *table;
+	int i;
+
+	if (!table_handle)
+		return NULL;
+	aux_handle = classic_NewHandleClear(AUXWIN_SIZE);
+	if (!aux_handle) {
+		classic_DisposeHandle(table_handle);
+		return NULL;
+	}
+	table = *table_handle;
+	classic_put16(table + 6, WCTB_ENTRIES - 1);  /* ctSize: the number of entries less one */
+	for (i = 0; i < WCTB_ENTRIES; i++) {
+		uint8_t *entry = table + CTAB_HEADER + i * CTAB_ENTRY;
+
+		classic_put16(entry, (uint16_t)i);
+		classic_put16(entry + 2, colors[i]);
+		classic_put16(entry + 4, colors[i]);
+		classic_put16(entry + 6, colors[i]);
+	}
+	classic_put32(*aux_handle + AUXWIN_CTABLE, (uint32_t)(uintptr_t)table_handle);
+	return aux_handle;
+}
+
+uint8_t classic_GetAuxWin(void *window, void *handle_out)
+{
+	(void)window;
+	if (!default_aux_win)
+		default_aux_win = make_default_aux_win();
+	if (handle_out)
+		classic_put32(handle_out, (uint32_t)(uintptr_t)default_aux_win);
+	return 0;
+}
+
 void classic_windows_bind(const struct classic_glue_env *env, uint8_t *low)
 {
 	wdef_env = env;

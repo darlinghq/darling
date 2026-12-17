@@ -827,6 +827,13 @@ static void orderOnScreen(WindowRef window);
 
 static void cgsWindowEvent(CGSWindowEventKind kind, CGSWindowID wid, CGRect rect, void* info)
 {
+	if (kind == kCGSWindowEventCloseRequested && _HIClassicScreenIsSurface(wid))
+	{
+		// The close button of the classic screen asks the program to quit
+		_HIClassicScreenCloseRequested();
+		return;
+	}
+
 	WindowRef window = windowForCGSWindow(wid);
 
 	if (!window)
@@ -901,6 +908,15 @@ static void cgsWindowEvent(CGSWindowEventKind kind, CGSWindowID wid, CGRect rect
 			windowBoundsChanged(window, &now, 0);
 			break;
 		}
+	}
+}
+
+void _HIWindowsObserveWindowSystem(void)
+{
+	if (!g_eventProcRegistered)
+	{
+		g_eventProcRegistered = true;
+		_CGSSetWindowEventProc(cgsWindowEvent, NULL);
 	}
 }
 
@@ -1418,11 +1434,7 @@ OSStatus CreateNewWindow(WindowClass cls, WindowAttributes attr, const Rect* rec
 		return status;
 	attr |= automaticAttributesOfClass(cls);
 
-	if (!g_eventProcRegistered)
-	{
-		g_eventProcRegistered = true;
-		_CGSSetWindowEventProc(cgsWindowEvent, NULL);
-	}
+	_HIWindowsObserveWindowSystem();
 	_HIObserveProcessCommands();
 
 	// QUIRK: a rectangle with no area (or turned around) makes a window, not an error. Not documented. Evidence:
@@ -5093,6 +5105,9 @@ WindowPartCode FindWindow(Point thePoint, WindowRef* window)
 	// On the classic screen the menu bar is along its top, in front of every window (Inside Macintosh volume I, Window
 	// Manager: FindWindow)
 	if (_HIClassicScreenOn() && thePoint.v >= 0 && thePoint.v < GetMBarHeight())
+		return inMenuBar;
+	// The same when the menu bar is a window of the window system along the top of the display (no window carries it as a strip)
+	if (_HIMenuBarWindowAtPoint(thePoint))
 		return inMenuBar;
 
 	pthread_mutex_lock(&g_lock);

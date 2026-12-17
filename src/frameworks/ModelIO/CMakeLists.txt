@@ -2,6 +2,28 @@ project(ModelIO)
 
 remove_sdk_framework(ModelIO)
 
+# The USD reader: TinyUSDZ plus the glue that turns a stage into indexed triangle data. It is a library of its own, in the
+# way mslc is for Metal, because TinyUSDZ is 64-bit C++ that the 32-bit slices of the framework cannot use. The framework
+# loads it when an asset is read from a USD file.
+include(${CMAKE_SOURCE_DIR}/src/external/tinyusdz/darling/sources.cmake)
+
+set(DYLIB_INSTALL_NAME "/usr/lib/darling/libmdlusd.dylib")
+set(DARLING_LIB_64BIT_ONLY TRUE)
+add_darling_library(mdlusd ${TINYUSDZ_C_SOURCES} ${TINYUSDZ_CXX_SOURCES} src/MDLUSDReader.cpp)
+set(DARLING_LIB_64BIT_ONLY FALSE)
+
+install(TARGETS mdlusd DESTINATION libexec/darling/usr/lib/darling)
+
+target_include_directories(mdlusd PRIVATE ${TINYUSDZ_INCLUDE_DIRS} ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_definitions(mdlusd PRIVATE ${TINYUSDZ_DEFINITIONS})
+target_compile_options(mdlusd PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${TINYUSDZ_CXX_FORCED_INCLUDE}>")
+set_target_properties(mdlusd PROPERTIES
+    CXX_STANDARD 17
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+)
+target_link_libraries(mdlusd PRIVATE cxx system clang_rt_osx)
+
 set(DYLIB_COMPAT_VERSION "1.0.0")
 set(DYLIB_CURRENT_VERSION "217.43.0")
 
@@ -99,4 +121,6 @@ add_framework(ModelIO
         system
         objc
         Foundation
+        CoreGraphics
+        ImageIO
 )

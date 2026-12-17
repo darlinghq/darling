@@ -31,6 +31,9 @@ typedef struct { SInt16 csMode; UInt32 csData; UInt16 csPage; void* csBaseAddr; 
 typedef struct { UInt32 csPreviousDisplayModeID, csDisplayModeID, csHorizontalPixels, csVerticalLines; Fixed csRefreshRate; UInt16 csMaxDepthMode;
 	UInt32 csResolutionFlags, csReserved[2]; } VDResolutionInfoRec;
 typedef struct { UInt32 csTimingMode, csTimingReserved, csTimingFormat, csTimingData, csTimingFlags; } VDTimingInfoRec;
+// Video.h: VPBlock, what a program reads of a mode at a depth: its bounds and its pixel format
+typedef struct { SInt32 vpBaseOffset; SInt16 vpRowBytes; Rect vpBounds; SInt16 vpVersion, vpPackType; SInt32 vpPackSize; Fixed vpHRes, vpVRes;
+	SInt16 vpPixelType, vpPixelSize, vpCmpCount, vpCmpSize; SInt32 vpPlaneBytes; } VPBlock;
 typedef struct { VDSwitchInfoRec* depthSwitchInfo; void* depthVPBlock; UInt32 depthFlags, depthReserved1, depthReserved2; } DMDepthInfoRec;
 typedef struct { UInt32 depthBlockCount; DMDepthInfoRec* depthVPBlock; UInt32 depthBlockFlags, depthBlockReserved1, depthBlockReserved2; } DMDepthInfoBlockRec;
 typedef struct { UInt32 timingInfoVersion, timingInfoAttributes; SInt32 timingInfoRelativeQuality, timingInfoRelativeDefault; UInt32 timingInfoReserved[16]; } DMDisplayTimingInfoRec;
@@ -68,6 +71,7 @@ struct Mode {
 	DMDepthInfoBlockRec depthBlock;
 	DMDepthInfoRec depths[6];
 	VDSwitchInfoRec depthSwitch[6];
+	VPBlock depthParams[6];
 	DMDisplayTimingInfoRec display;
 	unsigned char name[32];
 };
@@ -125,6 +129,19 @@ static void addMode(struct ModeList* list, unsigned width, unsigned height, Fixe
 		m->depthSwitch[n].csMode = (SInt16) modeOfDepth(depth);
 		m->depthSwitch[n].csData = id;
 		m->depths[n].depthSwitchInfo = &m->depthSwitch[n];
+		// the size of the mode and the pixel format of the depth: indexed pixels up to 8 bits, direct pixels (components of 5 bits at
+		// 16 bits, of 8 bits at 32) above
+		VPBlock* vp = &m->depthParams[n];
+
+		vp->vpRowBytes = (SInt16) (width * (unsigned) depth / 8);
+		vp->vpBounds.right = (short) width;
+		vp->vpBounds.bottom = (short) height;
+		vp->vpHRes = vp->vpVRes = 72 << 16;
+		vp->vpPixelType = depth <= 8 ? 0 : 16;
+		vp->vpPixelSize = depth;
+		vp->vpCmpCount = depth <= 8 ? 1 : 3;
+		vp->vpCmpSize = depth <= 8 ? depth : depth == 16 ? 5 : 8;
+		m->depths[n].depthVPBlock = vp;
 		maxDepth = (short) modeOfDepth(depth);
 		n++;
 		m->depthBlock.depthBlockCount = (UInt32) n;
@@ -282,8 +299,14 @@ OSErr DMCheckDisplayMode(GDHandle theDevice, unsigned long mode, unsigned long d
 	short depth = depthMode ? depthOfMode((UInt32) depthMode) : (short) (*(*theDevice)->gdPMap)->pixelSize;
 
 	*modeOk = (mode == 0 || modeIsCurrent(theDevice, (UInt32) mode)) && depth != 0 && HasDepth(theDevice, depth, 0, 0);
-	if (!*modeOk && switchFlags && depth != 0)
-		*switchFlags |= 1 << 1;  // kDepthNotAvailableBit
+	if (switchFlags) {
+		// a mode the screen can be in needs no confirmation by the user (kNoSwitchConfirmBit, bit 0: programs read a mode that has
+		// it as usable); a depth the screen does not have in that mode is reported as kDepthNotAvailableBit (bit 1)
+		if (*modeOk)
+			*switchFlags |= 1 << 0;
+		else if (depth != 0)
+			*switchFlags |= 1 << 1;
+	}
 	return noErr;
 }
 

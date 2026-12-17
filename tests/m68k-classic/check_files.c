@@ -47,7 +47,7 @@ static int16_t record(const char *fn, void *block)
 #define MOCK(n) static int16_t mock_##n(void *pb) { int16_t r = record(#n, pb); return r; }
 MOCK(PBHOpenSync) MOCK(PBHOpenRFSync) MOCK(PBHOpenDFSync) MOCK(PBHCreateSync) MOCK(PBHDeleteSync) MOCK(PBHRenameSync)
 MOCK(PBHSetFInfoSync) MOCK(PBHSetFLockSync) MOCK(PBHRstFLockSync) MOCK(PBHSetVolSync)
-MOCK(PBSetCatInfoSync) MOCK(PBDirCreateSync) MOCK(PBCatMoveSync) MOCK(PBGetVInfoSync) MOCK(PBFlushVolSync)
+MOCK(PBSetCatInfoSync) MOCK(PBDirCreateSync) MOCK(PBCatMoveSync) MOCK(PBFlushVolSync)
 MOCK(PBUnmountVol) MOCK(PBHOpenDenySync) MOCK(PBHCopyFileSync) MOCK(PBHMoveRenameSync) MOCK(PBHGetDirAccessSync) MOCK(PBHSetDirAccessSync)
 MOCK(PBExchangeFilesSync) MOCK(PBHMapIDSync) MOCK(PBHMapNameSync)
 
@@ -133,7 +133,7 @@ void (*classic_glue_import(const char *name))(void)
 #define E(n) { #n, (void (*)(void))mock_##n }
 		E(PBHOpenSync), E(PBHOpenRFSync), E(PBHOpenDFSync), E(PBHCreateSync), E(PBHDeleteSync), E(PBHRenameSync), E(PBHGetFInfoSync),
 		E(PBHSetFInfoSync), E(PBHSetFLockSync), E(PBHRstFLockSync), E(PBHGetVolSync), E(PBHSetVolSync), E(PBGetCatInfoSync),
-		E(PBSetCatInfoSync), E(PBDirCreateSync), E(PBCatMoveSync), E(PBGetVInfoSync), E(PBHGetVInfoSync), E(PBFlushVolSync),
+		E(PBSetCatInfoSync), E(PBDirCreateSync), E(PBCatMoveSync), E(PBHGetVInfoSync), E(PBFlushVolSync),
 		E(PBUnmountVol), E(HGetVol), E(FSMakeFSSpec), E(PBHOpenDenySync), E(PBHCopyFileSync), E(PBHMoveRenameSync),
 		E(PBHGetDirAccessSync), E(PBHSetDirAccessSync), E(PBExchangeFilesSync), E(PBHMapIDSync), E(PBHMapNameSync) };
 	size_t i;
@@ -254,7 +254,7 @@ int main(void)
 
 	/* volume calls: a working directory number stands for its volume */
 	fresh(pb, wd, 0, 0);
-	CHECK("PBGetVInfo: the volume of a working directory", classic_PBGetVInfoSync(pb) == 0 && seen.vref == BOOT);
+	CHECK("PBGetVInfo: the volume of a working directory, answered by PBHGetVInfo (the Carbon PBGetVInfoSync answers paramErr)", classic_PBGetVInfoSync(pb) == 0 && seen.vref == BOOT && !strcmp(seen.fn, "PBHGetVInfoSync"));
 	CHECK("PBHGetVInfo: the volume of a working directory", classic_PBHGetVInfoSync(pb) == 0 && seen.vref == BOOT);
 	fresh(pb, wd, 0, 0);
 	CHECK("PBFlushVol: the volume of a working directory, put back", classic_PBFlushVolSync(pb) == 0 && seen.vref == BOOT && (int16_t)classic_get16(pb + VREF) == wd);

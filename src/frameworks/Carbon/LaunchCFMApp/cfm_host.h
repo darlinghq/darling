@@ -131,4 +131,15 @@ static inline void cfm_host_window_ports_on_screen(const struct cfm_host *host)
 		set(1);
 }
 
+/* A classic application is written for Color QuickDraw, which sets the unused byte of the 32-bit pixels of the images it creates to 0
+   (Inside Macintosh Volume VI, 17-5); the images that QuickDraw makes of the pictures it draws get that byte for such an
+   application, not the 0xFF a Mac OS X program sees. Called by the launch of every classic application. */
+static inline void cfm_host_classic_pixels(const struct cfm_host *host)
+{
+	void (*set)(int) = (void (*)(int))host->find_routine(host->ctx, "_QDSetUnusedPixelByteZero");
+
+	if (set != NULL)
+		set(1);
+}
+
 #endif

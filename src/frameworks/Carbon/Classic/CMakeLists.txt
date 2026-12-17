@@ -418,3 +418,8 @@ target_compile_options(test_classic_screen PRIVATE -std=c11 -Wall -Wextra -Wpeda
 target_include_directories(test_classic_screen PRIVATE ${CLASSIC_TESTS} ${CLASSIC_CFM_DIR})
 target_link_libraries(test_classic_screen PRIVATE classic_image)
 add_test(NAME classic_screen COMMAND test_classic_screen)
+
+# What the classic screen does when the window system asks to close it (HIToolbox ClassicClose.h)
+add_executable(test_classic_close ${CLASSIC_TESTS}/check_close.c)
+target_compile_options(test_classic_close PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+add_test(NAME classic_close COMMAND test_classic_close)

@@ -34,6 +34,22 @@
 extern "C" {
 #endif
 
+#ifndef __has_attribute
+#   define __has_attribute(a) 0
+#endif
+
+#ifndef VIMAGE_NON_NULL
+#if __has_attribute(nonnull)
+#   define VIMAGE_NON_NULL(...) __attribute__((nonnull(__VA_ARGS__)))
+#else
+#   define VIMAGE_NON_NULL(...)
+#endif
+#endif
+
+#ifndef VIMAGE_PF
+#   define VIMAGE_PF __attribute__((visibility("default")))
+#endif
+
 typedef unsigned long vImagePixelCount;
 
 typedef struct vImage_Buffer {
@@ -85,6 +101,8 @@ enum {
     kvImageDoNotClamp = 2048
 };
 
+typedef uint8_t Pixel_8;
+typedef float Pixel_F;
 typedef uint8_t Pixel_8888[4];
 
 // A pixel format that CoreGraphics can describe. colorSpace NULL means the device RGB colour space (the sRGB
@@ -251,8 +269,81 @@ vImage_Error vImageConvert_PlanarFtoPlanar16F(const vImage_Buffer *src, const vI
 vImage_Error vImagePermuteChannels_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, const uint8_t permuteMap[4], vImage_Flags flags);
 
 vImage_Error vImageScale_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageScale_Planar8(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer, vImage_Flags flags) VIMAGE_NON_NULL(1,2);
+VIMAGE_PF vImage_Error vImageConvolve_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer,
+                                             vImagePixelCount srcOffsetToROI_X, vImagePixelCount srcOffsetToROI_Y,
+                                             const float *kernel, uint32_t kernel_height, uint32_t kernel_width,
+                                             Pixel_F backgroundColor, vImage_Flags flags) VIMAGE_NON_NULL(1,2);
+VIMAGE_PF vImage_Error vImageOverwriteChannels_ARGB8888(const vImage_Buffer *newSrc, const vImage_Buffer *origSrc,
+                                                        const vImage_Buffer *dest, uint8_t copyMask,
+                                                        vImage_Flags flags) VIMAGE_NON_NULL(1,2,3);
 
 vImage_Error vImageUnpremultiplyData_ARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags);
+
+// ---- YpCbCr conversion
+
+typedef enum {
+    kvImageARGB8888  = 0,
+    kvImageARGB16U   = 1,
+    kvImageARGB16Q12 = 2
+} vImageARGBType;
+
+typedef enum {
+    kvImage422CbYpCrYp8                  = 0,
+    kvImage422YpCbYpCr8                  = 1,
+    kvImage422CbYpCrYp8_AA8              = 2,
+    kvImage420Yp8_Cb8_Cr8                = 3,
+    kvImage420Yp8_CbCr8                  = 4,
+    kvImage444AYpCbCr8                   = 5,
+    kvImage444CrYpCb8                    = 6,
+    kvImage444CbYpCrA8                   = 7,
+    kvImage444CrYpCb10                   = 8,
+    kvImage422CrYpCbYpCbYpCbYpCrYpCrYp10 = 9,
+    kvImage422CbYpCrYp16                 = 13,
+    kvImage444AYpCbCr16                  = 14
+} vImageYpCbCrType;
+
+typedef struct vImage_YpCbCrToARGBMatrix {
+    float Yp;
+    float Cr_R;
+    float Cr_G;
+    float Cb_G;
+    float Cb_B;
+} vImage_YpCbCrToARGBMatrix;
+
+extern VIMAGE_PF const vImage_YpCbCrToARGBMatrix *kvImage_YpCbCrToARGBMatrix_ITU_R_601_4;
+extern VIMAGE_PF const vImage_YpCbCrToARGBMatrix *kvImage_YpCbCrToARGBMatrix_ITU_R_709_2;
+
+typedef struct vImage_YpCbCrToARGB {
+    uint8_t __attribute__((__aligned__(16))) opaque[128];
+} vImage_YpCbCrToARGB;
+
+typedef struct vImage_YpCbCrPixelRange {
+    int32_t Yp_bias;
+    int32_t CbCr_bias;
+    int32_t YpRangeMax;
+    int32_t CbCrRangeMax;
+    int32_t YpMax;
+    int32_t YpMin;
+    int32_t CbCrMax;
+    int32_t CbCrMin;
+} vImage_YpCbCrPixelRange;
+
+VIMAGE_PF vImage_Error vImageConvert_YpCbCrToARGB_GenerateConversion(
+    const vImage_YpCbCrToARGBMatrix *matrix,
+    const vImage_YpCbCrPixelRange *pixelRange,
+    vImage_YpCbCrToARGB *outInfo,
+    vImageYpCbCrType inYpCbCrType,
+    vImageARGBType outARGBType,
+    vImage_Flags flags) VIMAGE_NON_NULL(1, 2, 3);
+
+VIMAGE_PF vImage_Error vImageConvert_422YpCbYpCr8ToARGB8888(
+    const vImage_Buffer *src,
+    const vImage_Buffer *dest,
+    const vImage_YpCbCrToARGB *info,
+    const uint8_t permuteMap[4],
+    const uint8_t alpha,
+    vImage_Flags flags) VIMAGE_NON_NULL(1, 2, 3);
 
 #ifdef __cplusplus
 }

@@ -91,6 +91,23 @@ static uint8_t *carve(size_t size)
 	return p;
 }
 
+/* The classic Memory Manager's handles, which the default auxiliary window record is made of: a master pointer and a block below 4 GiB */
+static unsigned handles_made;
+
+void *classic_NewHandleClear(int32_t size)
+{
+	uint8_t **h = (uint8_t **)carve(sizeof(uint8_t *));
+
+	*h = carve((size_t)size);
+	handles_made++;
+	return h;
+}
+
+void classic_DisposeHandle(void *h)
+{
+	(void)h;
+}
+
 /* a window of Darling's: a record that the pattern of its id fills */
 static uint8_t *make_window(uint8_t id)
 {
@@ -766,6 +783,32 @@ int main(void)
 		CHECK("lock: a thread that looks up while the table grows always finds its entry", bad == 0);
 	}
 
+	{
+		/* GetAuxWin (Imaging With QuickDraw, Color Window Manager): FALSE and the default auxiliary window record, the same one each time */
+		uint8_t out[4], out2[4], **aux, *record, **ctab_handle, *ctab;
+		unsigned i;
+
+		memset(out, 0xEE, sizeof out);
+		CHECK("GetAuxWin: a window with no color table of its own gives FALSE", classic_GetAuxWin(w1, out) == 0);
+		aux = (uint8_t **)(uintptr_t)classic_get32(out);
+		CHECK("GetAuxWin: and the handle of the default record", aux != NULL);
+		record = *aux;
+		CHECK("GetAuxWin: the default record has no owner and no next record", classic_get32(record) == 0 && classic_get32(record + 4) == 0);
+		ctab_handle = (uint8_t **)(uintptr_t)classic_get32(record + 8);
+		CHECK("GetAuxWin: its awCTable is a handle", ctab_handle != NULL);
+		ctab = *ctab_handle;
+		CHECK("GetAuxWin: the table has five entries (ctSize 4), numbered from 0", classic_get16(ctab + 6) == 4);
+		for (i = 0; i < 5; i++)
+			CHECK("GetAuxWin: each entry is a gray, the value is the part code",
+				classic_get16(ctab + 8 + i * 8) == i && classic_get16(ctab + 10 + i * 8) == classic_get16(ctab + 12 + i * 8)
+				&& classic_get16(ctab + 12 + i * 8) == classic_get16(ctab + 14 + i * 8));
+		CHECK("GetAuxWin: the content and title bar are white, the frame, text and highlight black",
+			classic_get16(ctab + 10) == 0xFFFF && classic_get16(ctab + 18) == 0 && classic_get16(ctab + 26) == 0 && classic_get16(ctab + 34) == 0
+			&& classic_get16(ctab + 42) == 0xFFFF);
+		CHECK("GetAuxWin: another window, and a second call, give the same record", classic_GetAuxWin(w2, out2) == 0
+			&& classic_get32(out2) == classic_get32(out) && handles_made == 2);
+		CHECK("GetAuxWin: a NIL VAR argument is allowed", classic_GetAuxWin(w1, NULL) == 0);
+	}
 	test_idle_wait(make_window(88), carve(RECORD), event);
 
 	printf("%d checks, %d failures\n", checks, failures);

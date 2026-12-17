@@ -118,6 +118,53 @@ static bool findDecoderSpecificInfo(const uint8_t* p, size_t size, const uint8_t
 	return false;
 }
 
+static uint32_t readBE32(const uint8_t* p)
+{
+	return ((uint32_t) p[0] << 24) | ((uint32_t) p[1] << 16) | ((uint32_t) p[2] << 8) | p[3];
+}
+
+// The cookie of QDesign Music is a list of QuickTime sound description extension atoms (a 32-bit big-endian size that
+// includes the 8-byte header, a four-character type, the contents), possibly all inside one 'wave' atom. Returns the
+// atom of the type, or false when the list is damaged or has none.
+static bool findAtom(const uint8_t* p, size_t size, const char* type, const uint8_t** body, size_t* bodySize)
+{
+	while (size >= 8)
+	{
+		const uint32_t length = readBE32(p);
+		if (length < 8 || length > size)
+			return false;
+		if (memcmp(p + 4, type, 4) == 0)
+		{
+			*body = p + 8;
+			*bodySize = length - 8;
+			return true;
+		}
+		p += length;
+		size -= length;
+	}
+	return false;
+}
+
+// The 'QDCA' atom of QDesign Music describes the stream as seven 32-bit big-endian numbers. The fifth is the number of
+// frames of a packet and the seventh its size in bytes, which the stream does not state anywhere else (the decoder gets
+// one packet per call).
+static bool qdesignPacket(const uint8_t* cookie, size_t size, UInt32* bytes, UInt32* frames)
+{
+	const uint8_t* body;
+	size_t bodySize;
+
+	if (!findAtom(cookie, size, "QDCA", &body, &bodySize) || bodySize < 7 * 4)
+		return false;
+	*frames = readBE32(body + 4 * 4);
+	*bytes = readBE32(body + 6 * 4);
+	return *bytes != 0 && *frames != 0;
+}
+
+static bool formatIsQDesign(AudioFormatID format)
+{
+	return format == kAudioFormatQDesign || format == kAudioFormatQDesign2;
+}
+
 // Reduces the magic cookie of a compressed format to the configuration its FFmpeg decoder takes.
 // AAC cookies are ES descriptors (optionally preceded by the version and flags of the esds box)
 // around the AudioSpecificConfig; FLAC cookies are the "fLaC" marker and metadata blocks around the
@@ -151,6 +198,19 @@ static void unwrapMagicCookie(AudioFormatID format, const uint8_t*& data, size_t
 					data = info;
 					size = infoSize;
 				}
+			}
+			break;
+		}
+		case kAudioFormatQDesign:
+		case kAudioFormatQDesign2:
+		{
+			// The decoder takes the atoms themselves, not the 'wave' atom that may hold them
+			const uint8_t* body;
+			size_t bodySize;
+			if (size >= 8 && memcmp(data + 4, "wave", 4) == 0 && findAtom(data, size, "wave", &body, &bodySize))
+			{
+				data = body;
+				size = bodySize;
 			}
 			break;
 		}
@@ -196,6 +256,8 @@ void AudioConverter::flush()
 	m_audioFramePrebuf.consume(m_audioFramePrebuf.size());
 	m_avpkt.size = 0;
 	m_avpkt.data = nullptr;
+	m_inputPending = nullptr;
+	m_inputPendingSize = 0;
 
 	if (m_avpktOut.size)
 		av_packet_unref(&m_avpktOut);
@@ -274,7 +336,8 @@ OSStatus AudioConverter::create(const AudioStreamBasicDescription* inSourceForma
 	
 	// The decoder of Apple Lossless cannot open without the configuration of the stream, which a client
 	// sets as the magic cookie after creating the converter
-	const bool cookieRequired = inSourceFormat->mFormatID == kAudioFormatAppleLossless;
+	// (QDesign Music takes it as well: the atoms of the sound description)
+	const bool cookieRequired = inSourceFormat->mFormatID == kAudioFormatAppleLossless || formatIsQDesign(inSourceFormat->mFormatID);
 
 	if (cookieRequired)
 	{
@@ -425,6 +488,18 @@ OSStatus AudioConverter::setProperty(AudioConverterPropertyID inPropertyID, UInt
 			size_t configSize = inPropertyDataSize;
 			unwrapMagicCookie(m_sourceFormat.mFormatID, config, configSize);
 
+			// QDesign Music packets are handed to the decoder one at a time; their size is the format's, or the stream's own
+			UInt32 packetBytes = 0, packetFrames = 0;
+			if (formatIsQDesign(m_sourceFormat.mFormatID))
+			{
+				// A client may describe the packets itself instead
+				if (!qdesignPacket(config, configSize, &packetBytes, &packetFrames) && !(packetBytes = m_sourceFormat.mBytesPerPacket))
+				{
+					avcodec_free_context(&decoder);
+					return kAudioConverterErr_FormatNotSupported;
+				}
+			}
+
 			decoder->extradata = static_cast<uint8_t*>(av_mallocz(configSize + AV_INPUT_BUFFER_PADDING_SIZE));
 			if (!decoder->extradata)
 			{
@@ -443,6 +518,18 @@ OSStatus AudioConverter::setProperty(AudioConverterPropertyID inPropertyID, UInt
 			avcodec_free_context(&m_decoder);
 			m_decoder = decoder;
 			m_decoderNeedsCookie = false;
+
+			if (packetBytes)
+			{
+				// The cookie completes the description of the packets that the client left open
+				if (!m_sourceFormat.mBytesPerPacket)
+					m_sourceFormat.mBytesPerPacket = packetBytes;
+				if (!m_sourceFormat.mFramesPerPacket)
+					m_sourceFormat.mFramesPerPacket = packetFrames;
+			}
+			m_inputPacketBytes = packetBytes ? m_sourceFormat.mBytesPerPacket : 0;
+			m_inputPending = nullptr;
+			m_inputPendingSize = 0;
 			return noErr;
 		}
 		case kAudioConverterInputChannelLayout:
@@ -511,6 +598,13 @@ OSStatus AudioConverter::getProperty(AudioConverterPropertyID inPropertyID, UInt
 		{
 			return getPropertyT(ioPropertyDataSize, &m_destinationFormat, outPropertyData);
 		}
+		case kAudioConverterPropertyMaximumInputPacketSize:
+		{
+			// Known for QDesign Music once its cookie is set
+			if (!m_inputPacketBytes)
+				return kAudioConverterErr_PropertyNotSupported;
+			return getPropertyT(ioPropertyDataSize, &m_inputPacketBytes, outPropertyData);
+		}
 		default:
 		{
 			STUB();
@@ -522,8 +616,39 @@ OSStatus AudioConverter::getProperty(AudioConverterPropertyID inPropertyID, UInt
 OSStatus AudioConverter::feedInput(AudioConverterComplexInputDataProc dataProc, void* opaque, UInt32& numDataPackets)
 {
 	AudioBufferList bufferList;
-	AudioStreamPacketDescription* aspd;
+	AudioStreamPacketDescription* aspd = nullptr;
 	OSStatus err;
+
+	// Packets of a format with a known packet size (QDesign Music) are decoded one per call: the rest of what the
+	// input callback returned waits for the next ones, and is not asked for again until used up
+	if (m_inputPacketBytes && !m_inputPendingSize)
+	{
+		numDataPackets = 4096; // TODO: increase this?
+		bufferList.mNumberBuffers = 1;
+		bufferList.mBuffers[0].mDataByteSize = 0;
+		bufferList.mBuffers[0].mData = nullptr;
+
+		err = dataProc(AudioConverterRef(this), &numDataPackets, &bufferList, &aspd, opaque);
+		if (err != noErr)
+			return err;
+		m_inputPending = static_cast<const uint8_t*>(bufferList.mBuffers[0].mData);
+		m_inputPendingSize = m_inputPending ? bufferList.mBuffers[0].mDataByteSize : 0;
+	}
+
+	if (m_inputPacketBytes)
+	{
+		// A packet with the size of its own, and the padding the decoders may read past its end, in a copy
+		const size_t n = std::min<size_t>(m_inputPendingSize, m_inputPacketBytes);
+
+		m_inputPacket.assign(n + AV_INPUT_BUFFER_PADDING_SIZE, 0);
+		if (n)
+			memcpy(m_inputPacket.data(), m_inputPending, n);
+		m_inputPending += n;
+		m_inputPendingSize -= n;
+		m_avpkt.size = n;
+		m_avpkt.data = m_inputPacket.data();
+		return noErr;
+	}
 
 	numDataPackets = 4096; // TODO: increase this?
 	bufferList.mNumberBuffers = 1;
@@ -1136,6 +1261,10 @@ enum AVCodecID AudioConverter::CACodecToAV(const AudioStreamBasicDescription* de
 			return AV_CODEC_ID_FLAC;
 		case kAudioFormatMicrosoftGSM:
 			return AV_CODEC_ID_GSM_MS;
+		case kAudioFormatQDesign:
+			return AV_CODEC_ID_QDMC;
+		case kAudioFormatQDesign2:
+			return AV_CODEC_ID_QDM2;
 		case kAudioFormatMACE3:
 			return AV_CODEC_ID_MACE3;
 		case kAudioFormatMACE6:

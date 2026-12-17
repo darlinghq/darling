@@ -506,6 +506,27 @@ static void handleIncomingEvent(const void* data, AEAnswerTarget target)
 	AEDisposeDesc(&replyEvent);
 }
 
+// An event that this process hands to itself as if another process had sent it: it waits for the event loop while
+// events are queued (the quit request of the window system of a classic program is such an event) and runs its handler
+// otherwise. Nobody waits for an answer. (AESendMessage to the own process runs the handler directly instead.)
+OSStatus _AEReceiveEvent(const AppleEvent* event)
+{
+	AppleEvent copy, replyEvent;
+
+	if (event == NULL)
+		return paramErr;
+	AEInitializeDesc(&copy);
+	OSErr err = AEDuplicateDesc(event, &copy);
+	if (err != noErr)
+		return err;
+	if (enqueueEvent(&copy, (AEAnswerTarget) 0))
+		return noErr;
+	err = runEvent(&copy, &replyEvent);
+	AEDisposeDesc(&copy);
+	AEDisposeDesc(&replyEvent);
+	return err;
+}
+
 #if !LSD_USE_MACH_TRANSPORT
 static void handleIncoming(xpc_object_t message)
 {

@@ -59,8 +59,40 @@ enum {
 };
 
 enum { kISpButtonUp = 0, kISpButtonDown = 1 };
-enum { kISpAxisMinimum = 0, kISpAxisMiddle = 0x80000000u, kISpAxisMaximum = 0xFFFFFFFFu };
-enum { kISpPadIdle = 0 };
+enum { kISpAxisMinimum = 0, kISpAxisMiddle = 0x7FFFFFFF, kISpAxisMaximum = 0xFFFFFFFFu };
+/* The data of a direction pad: idle, then the eight directions clockwise from the left */
+enum { kISpPadIdle = 0, kISpPadLeft, kISpPadUpLeft, kISpPadUp, kISpPadUpRight, kISpPadRight, kISpPadDownRight, kISpPadDown,
+	kISpPadDownLeft };
+
+/* The classes of the input devices */
+enum {
+	kISpDeviceClass_Mouse = 0x6D6F7573,         /* 'mous' */
+	kISpDeviceClass_Keyboard = 0x6B657964       /* 'keyd' */
+};
+
+/* The labels of the needs: what an element is meant for, so that the devices can be bound to it without the user's help */
+enum {
+	kISpElementLabel_None = 0x6E6F6E65,         /* 'none' */
+	kISpElementLabel_Axis_XAxis = 0x78617869,   /* 'xaxi' */
+	kISpElementLabel_Axis_YAxis = 0x79617869,   /* 'yaxi' */
+	kISpElementLabel_Pad_POV = 0x706F7668,      /* 'povh' */
+	kISpElementLabel_Pad_Move = 0x6D6F7665,     /* 'move' */
+	kISpElementLabel_Btn_Fire = 0x66697265,     /* 'fire' */
+	kISpElementLabel_Btn_Start = 0x73747274,    /* 'strt' */
+	kISpElementLabel_Btn_Quit = 0x73747274,     /* 'strt' */
+	kISpElementLabel_Btn_Select = 0x6F70746E    /* 'optn' */
+};
+
+/* The flags of a need */
+enum {
+	kISpNeedFlag_NoMultiConfig = 0x01,
+	kISpNeedFlag_Utility = 0x02,
+	kISpNeedFlag_PolledOnly = 0x04,
+	kISpNeedFlag_EventsOnly = 0x08,
+	kISpNeedFlag_NoAutoConfig = 0x10,
+	kISpNeedFlag_NoConfig = 0x20,
+	kISpNeedFlag_Invisible = 0x40
+};
 
 #define kISpVersion130 0x01308000   /* 1.3 release */
 

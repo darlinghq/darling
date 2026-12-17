@@ -564,11 +564,20 @@ enum
 	kLittleEndianSampleFormat = 'sowt'
 };
 
-// Converts the sound header at `param2` to interleaved stereo samples at the sound's own rate.
-// Standard headers hold unsigned 8-bit mono; extended headers 8-bit unsigned or 16-bit signed
-// big-endian samples in one or two channels. Compressed headers, other sample sizes and sounds
-// found through an offset into a resource are not supported.
-OSErr parseSound(const SndCommand& cmd, Float64* sourceRate, std::vector<float>* stereoOut)
+// What the sound header at `param2` of a sound command says about its samples (the samples themselves are not read).
+struct SoundDescription
+{
+	uint64_t frames;
+	unsigned channels, bits;
+	const uint8_t* data;
+	OSType coding;	// the sample format of a compressed header: 'raw ', 'twos' or 'sowt'
+	Float64 sourceRate;
+};
+
+// Reads the header fields of the sound header at `param2` and checks them. Standard headers hold unsigned 8-bit mono; extended
+// headers 8-bit unsigned or 16-bit signed big-endian samples in one or two channels. Compressed headers, other sample sizes and
+// sounds found through an offset into a resource are not supported.
+OSErr describeSound(const SndCommand& cmd, SoundDescription* out)
 {
 #if __LP64__
 	// The command's 32-bit parameter cannot hold the address of the header.
@@ -580,10 +589,10 @@ OSErr parseSound(const SndCommand& cmd, Float64* sourceRate, std::vector<float>*
 		return paramErr;
 
 	const SoundHeader* header = (const SoundHeader*) (intptr_t) cmd.param2;
+	OSType coding = 0;
 	uint64_t frames;
 	unsigned channels, bits;
 	const uint8_t* data;
-	OSType coding = 0;	// the sample format of a compressed header: 'raw ', 'twos' or 'sowt'
 
 	if (header->encode == stdSH)
 	{
@@ -627,7 +636,30 @@ OSErr parseSound(const SndCommand& cmd, Float64* sourceRate, std::vector<float>*
 	if ((channels != 1 && channels != 2) || (bits != 8 && bits != 16) || header->sampleRate == 0)
 		return badFormat;
 
-	*sourceRate = header->sampleRate / 65536.0;
+	out->frames = frames;
+	out->channels = channels;
+	out->bits = bits;
+	out->data = data;
+	out->coding = coding;
+	out->sourceRate = header->sampleRate / 65536.0;
+	return noErr;
+#endif
+}
+
+// Converts the samples of the sound header at `param2` to interleaved stereo samples at the sound's own rate.
+OSErr parseSound(const SndCommand& cmd, Float64* sourceRate, std::vector<float>* stereoOut)
+{
+	SoundDescription sound;
+	OSErr err = describeSound(cmd, &sound);
+	if (err != noErr)
+		return err;
+
+	const uint64_t frames = sound.frames;
+	const unsigned channels = sound.channels, bits = sound.bits;
+	const uint8_t* const data = sound.data;
+	const OSType coding = sound.coding;
+
+	*sourceRate = sound.sourceRate;
 	std::vector<float>& samples = *stereoOut;
 	samples.resize((size_t) frames * 2);
 
@@ -651,7 +683,6 @@ OSErr parseSound(const SndCommand& cmd, Float64* sourceRate, std::vector<float>*
 		samples[2 * i + 1] = channels == 2 ? value[1] : value[0];
 	}
 	return noErr;
-#endif
 }
 
 std::vector<float> resample(const std::vector<float>& in, Float64 from, Float64 to)
@@ -831,6 +862,14 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 		}
 
 		case soundCmd:
+		{
+			// Inside Macintosh: Sound, "Sound Command Numbers": soundCmd installs a sampled sound as a voice of the channel, and does
+			// not play it; the sound is played by the note commands (freqCmd, noteCmd), which are not implemented. The samples are
+			// not read: the program may build the header ahead of a note, and its sample memory is not yet (or no longer) its own.
+			SoundDescription sound;
+			return describeSound(cmd, &sound);
+		}
+
 		case bufferCmd:
 		{
 			Float64 sourceRate = 0;

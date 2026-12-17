@@ -488,17 +488,21 @@ Rect *GetPortBounds(CGrafPtr port, Rect *rect) {
 }
 
 void SetPort(GrafPtr port) {
-	gCurrentPort = port;
+	QDCallerPortsPublish();
+	gCurrentPort = (GrafPtr) PORT_FROM(port);
 }
 
 void GetPort(GrafPtr *port) {
-	if (port != NULL)
-		*port = gCurrentPort;
+	if (port != NULL) {
+		QDCallerPortsPublish();
+		*port = QDPortAddress((struct QDPort *) gCurrentPort);
+	}
 }
 
 // The current port, as the QuickDraw global thePort holds it
 GrafPtr GetQDGlobalsThePort(void) {
-	return gCurrentPort;
+	QDCallerPortsPublish();
+	return QDPortAddress((struct QDPort *) gCurrentPort);
 }
 
 // A port of the depth and bounds of the main screen, what OpenCPort makes of a port record (Inside Macintosh: Imaging With
