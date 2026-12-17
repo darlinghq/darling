@@ -382,6 +382,7 @@ static void test_noise_nodes_and_scene(void)
     CHECK(mockSk.entity == e);
 
     GKMockNode *mockSk2 = [[[GKMockNode alloc] init] autorelease];
+    mockSk2.name = @"sk2";
     skComp.node = (SKNode *)mockSk2;
     CHECK(mockSk.entity == nil);
     CHECK(mockSk2.entity == e);
@@ -420,7 +421,7 @@ static void test_noise_nodes_and_scene(void)
     CHECK([((GKMockNode *)decScnComp.node).name isEqualToString:@"scn"]);
     CHECK(((GKMockNode *)decScnComp.node).entity == decEntity);
     CHECK(decSkComp != nil && decSkComp.node != nil);
-    CHECK([((GKMockNode *)decSkComp.node).name isEqualToString:@"sk"]);
+    CHECK([((GKMockNode *)decSkComp.node).name isEqualToString:@"sk2"]);
     CHECK(((GKMockNode *)decSkComp.node).entity == decEntity);
 
     [scene removeEntity:e];
