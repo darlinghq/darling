@@ -23,7 +23,7 @@
 NSErrorDomain const CSSearchQueryErrorDomain = @"CSSearchQueryErrorDomain";
 
 __attribute__((visibility("hidden")))
-extern NSArray<CSSearchableItem *> *CSCopyIndexedItemsSnapshot(NSString * __nullable indexName);
+extern NSArray<CSSearchableItem *> *CSCopyAllIndexedItemsSnapshot(void);
 
 __attribute__((visibility("hidden")))
 static BOOL CSStringContainsInsensitive(NSString *haystack, NSString *needle)
@@ -81,7 +81,6 @@ static BOOL CSItemMatchesQuery(CSSearchableItem *item, NSString *query)
 
 @implementation CSSearchQueryContext
 
-@synthesize fetchAttributes = _fetchAttributes;
 @synthesize keyboardLanguage = _keyboardLanguage;
 
 + (BOOL)supportsSecureCoding { return YES; }
@@ -94,13 +93,29 @@ static BOOL CSItemMatchesQuery(CSSearchableItem *item, NSString *query)
     [super dealloc];
 }
 
+- (instancetype)init
+{
+    if ((self = [super init])) {
+        _fetchAttributes = [[NSArray alloc] init];
+        _filterQueries = [[NSArray alloc] init];
+    }
+    return self;
+}
+
+- (NSArray<NSString *> *)fetchAttributes { return [[_fetchAttributes retain] autorelease]; }
+- (void)setFetchAttributes:(NSArray<NSString *> *)fetchAttributes
+{
+    NSArray *next = fetchAttributes != nil ? [fetchAttributes copy] : [[NSArray alloc] init];
+    [_fetchAttributes release];
+    _fetchAttributes = next;
+}
+
 - (NSArray<NSString *> *)filterQueries { return [[_filterQueries retain] autorelease]; }
 - (void)setFilterQueries:(NSArray<NSString *> *)filterQueries
 {
-    if (_filterQueries != filterQueries) {
-        [_filterQueries release];
-        _filterQueries = [filterQueries copy];
-    }
+    NSArray *next = filterQueries != nil ? [filterQueries copy] : [[NSArray alloc] init];
+    [_filterQueries release];
+    _filterQueries = next;
 }
 
 - (CSSearchQuerySourceOptions)sourceOptions { return (CSSearchQuerySourceOptions)_sourceOptions; }
@@ -109,7 +124,9 @@ static BOOL CSItemMatchesQuery(CSSearchableItem *item, NSString *query)
 - (id)copyWithZone:(NSZone *)zone
 {
     CSSearchQueryContext *copy = [[[self class] allocWithZone:zone] init];
+    [copy->_fetchAttributes release];
     copy->_fetchAttributes = [_fetchAttributes copyWithZone:zone];
+    [copy->_filterQueries release];
     copy->_filterQueries = [_filterQueries copyWithZone:zone];
     copy->_keyboardLanguage = [_keyboardLanguage copyWithZone:zone];
     copy->_sourceOptions = _sourceOptions;
@@ -143,8 +160,8 @@ static BOOL CSItemMatchesQuery(CSSearchableItem *item, NSString *query)
         return nil;
     }
     if ((self = [super init])) {
-        _fetchAttributes = [fetch copy];
-        _filterQueries = [filters copy];
+        _fetchAttributes = fetch != nil ? [fetch copy] : [[NSArray alloc] init];
+        _filterQueries = filters != nil ? [filters copy] : [[NSArray alloc] init];
         _keyboardLanguage = [lang copy];
         _sourceOptions = (NSUInteger)srcOpts;
     }
@@ -181,9 +198,7 @@ static BOOL CSItemMatchesQuery(CSSearchableItem *item, NSString *query)
 - (instancetype)initWithQueryString:(NSString *)queryString attributes:(NSArray<NSString *> * _Nullable)attributes
 {
     CSSearchQueryContext *ctx = [[CSSearchQueryContext alloc] init];
-    if (attributes != nil) {
-        ctx.fetchAttributes = attributes;
-    }
+    ctx.fetchAttributes = attributes;
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunguarded-availability-new"
     self = [self initWithQueryString:queryString queryContext:ctx];
@@ -312,7 +327,7 @@ static BOOL CSItemMatchesQuery(CSSearchableItem *item, NSString *query)
                 }
                 return;
             }
-            NSArray<CSSearchableItem *> *snapshot = CSCopyIndexedItemsSnapshot(nil);
+            NSArray<CSSearchableItem *> *snapshot = CSCopyAllIndexedItemsSnapshot();
             NSMutableArray<CSSearchableItem *> *matches = [[NSMutableArray alloc] init];
             for (CSSearchableItem *item in snapshot) {
                 if (CSItemMatchesQuery(item, queryStr)) {

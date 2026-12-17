@@ -67,9 +67,74 @@ static id CSDeepCopyValue(id value)
 __attribute__((visibility("hidden")))
 static NSSet *CSAllowedAttributeClasses(void)
 {
-    return [NSSet setWithObjects:[NSDictionary class], [NSMutableDictionary class],
-            [NSArray class], [NSMutableArray class], [NSString class], [CSLocalizedString class],
+    return [NSSet setWithObjects:[NSDictionary class],
+            [NSArray class], [NSString class], [CSLocalizedString class],
             [NSNumber class], [NSDate class], [NSData class], [NSURL class], [NSNull class], nil];
+}
+
+__attribute__((visibility("hidden")))
+static BOOL CSArrayOfStrings(id value)
+{
+    if (![value isKindOfClass:[NSArray class]]) {
+        return NO;
+    }
+    for (id elem in (NSArray *)value) {
+        if (![elem isKindOfClass:[NSString class]]) {
+            return NO;
+        }
+    }
+    return YES;
+}
+
+__attribute__((visibility("hidden")))
+static BOOL CSAttributeValueIsValid(NSString *key, id value)
+{
+    static NSDictionary *types = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        Class str = [NSString class], arr = [NSArray class], url = [NSURL class];
+        Class num = [NSNumber class], date = [NSDate class], data = [NSData class];
+        types = [[NSDictionary alloc] initWithObjectsAndKeys:
+            str, @"displayName", arr, @"alternateNames", str, @"path",
+            url, @"contentURL", url, @"thumbnailURL", data, @"thumbnailData",
+            url, @"darkThumbnailURL", str, @"relatedUniqueIdentifier",
+            str, @"weakRelatedUniqueIdentifier", date, @"metadataModificationDate",
+            str, @"contentType", arr, @"contentTypeTree", arr, @"keywords",
+            str, @"title", str, @"version", num, @"userCreated", num, @"userOwned",
+            num, @"userCurated", num, @"rankingHint", str, @"domainIdentifier",
+            num, @"supportsPhoneCall", num, @"supportsNavigation",
+            str, @"containerTitle", str, @"containerDisplayName",
+            str, @"containerIdentifier", num, @"containerOrder",
+            arr, @"providerDataTypeIdentifiers", arr, @"providerFileTypeIdentifiers",
+            arr, @"providerInPlaceFileTypeIdentifiers", str, @"subject", str, @"theme",
+            str, @"contentDescription", str, @"identifier", arr, @"audiences",
+            num, @"fileSize", num, @"pageCount", num, @"pageWidth", num, @"pageHeight",
+            str, @"securityMethod", str, @"creator", arr, @"encodingApplications",
+            str, @"kind", arr, @"fontNames", date, @"contentModificationDate",
+            str, @"textContent", nil];
+    });
+    Class expected = [types objectForKey:key];
+    if (expected == Nil) {
+        return YES;
+    }
+    if (![value isKindOfClass:expected]) {
+        return NO;
+    }
+    return expected != [NSArray class] || CSArrayOfStrings(value);
+}
+
+__attribute__((visibility("hidden")))
+static BOOL CSAttributeDictionaryIsValid(NSDictionary *dict, BOOL typed)
+{
+    for (id key in dict) {
+        if (![key isKindOfClass:[NSString class]]) {
+            return NO;
+        }
+        if (typed && !CSAttributeValueIsValid(key, [dict objectForKey:key])) {
+            return NO;
+        }
+    }
+    return YES;
 }
 
 @implementation CSSearchableItemAttributeSet
@@ -192,7 +257,9 @@ static NSSet *CSAllowedAttributeClasses(void)
     NSDictionary *custom = [coder decodeObjectOfClasses:allowed forKey:@"customAttributes"];
     if (([coder respondsToSelector:@selector(error)] && [coder error] != nil) ||
         (attrs != nil && ![attrs isKindOfClass:[NSDictionary class]]) ||
-        (custom != nil && ![custom isKindOfClass:[NSDictionary class]])) {
+        (custom != nil && ![custom isKindOfClass:[NSDictionary class]]) ||
+        (attrs != nil && !CSAttributeDictionaryIsValid(attrs, YES)) ||
+        (custom != nil && !CSAttributeDictionaryIsValid(custom, NO))) {
         [self release];
         return nil;
     }
@@ -304,7 +371,7 @@ CS_STRONG_PROP(NSNumber *, fileSize, setFileSize, @"fileSize")
 CS_STRONG_PROP(NSNumber *, pageCount, setPageCount, @"pageCount")
 CS_STRONG_PROP(NSNumber *, pageWidth, setPageWidth, @"pageWidth")
 CS_STRONG_PROP(NSNumber *, pageHeight, setPageHeight, @"pageHeight")
-CS_STRONG_PROP(NSString *, securityMethod, setSecurityMethod, @"securityMethod")
+CS_COPY_PROP(NSString *, securityMethod, setSecurityMethod, @"securityMethod")
 CS_COPY_PROP(NSString *, creator, setCreator, @"creator")
 CS_COPY_PROP(NSArray<NSString *> *, encodingApplications, setEncodingApplications, @"encodingApplications")
 CS_COPY_PROP(NSString *, kind, setKind, @"kind")

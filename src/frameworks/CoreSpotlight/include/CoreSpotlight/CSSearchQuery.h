@@ -51,7 +51,7 @@ API_AVAILABLE(macos(10.13), ios(10.0)) CS_TVOS_UNAVAILABLE
     NSUInteger _sourceOptions;
 }
 
-@property (nonatomic, strong) NSArray<NSString *> *fetchAttributes;
+@property (nonatomic, copy) NSArray<NSString *> *fetchAttributes;
 @property (nonatomic, copy) NSArray<NSString *> *filterQueries;
 @property (nullable, nonatomic, strong) NSString *keyboardLanguage;
 @property (nonatomic, assign) CSSearchQuerySourceOptions sourceOptions API_AVAILABLE(macos(13));

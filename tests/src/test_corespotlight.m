@@ -311,6 +311,125 @@ static void test_index_and_query(void)
     dispatch_release(sem);
 }
 
+static NSError *syncIndex(CSSearchableIndex *idx, NSArray *items)
+{
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    __block NSError *err = nil;
+    [idx indexSearchableItems:items completionHandler:^(NSError *error) {
+        err = [error retain];
+        dispatch_semaphore_signal(sem);
+    }];
+    CHECK(waitSem(sem));
+    dispatch_release(sem);
+    return [err autorelease];
+}
+
+static NSUInteger syncQuery(NSString *queryString, NSError **outError)
+{
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    __block NSError *err = nil;
+    CSSearchQuery *q = [[CSSearchQuery alloc] initWithQueryString:queryString attributes:@[ @"title" ]];
+    q.completionHandler = ^(NSError *error) {
+        err = [error retain];
+        dispatch_semaphore_signal(sem);
+    };
+    [q start];
+    CHECK(waitSem(sem));
+    NSUInteger count = q.foundItemCount;
+    [q release];
+    dispatch_release(sem);
+    if (outError != NULL) {
+        *outError = [err autorelease];
+    } else {
+        [err release];
+    }
+    return count;
+}
+
+static void test_review_fixes(void)
+{
+    // Items in a named index are found by a query.
+    CSSearchableIndex *named = [[[CSSearchableIndex alloc] initWithName:@"review-named"] autorelease];
+    CSSearchableItemAttributeSet *set = [[[CSSearchableItemAttributeSet alloc] initWithItemContentType:@"public.text"] autorelease];
+    set.title = @"NamedIndexOnlyTitle";
+    CSSearchableItem *item = [[[CSSearchableItem alloc] initWithUniqueIdentifier:@"n1" domainIdentifier:nil attributeSet:set] autorelease];
+    CHECK(syncIndex(named, @[ item ]) == nil);
+    NSError *qerr = nil;
+    CHECK(syncQuery(@"NamedIndexOnlyTitle", &qerr) == 1 && qerr == nil);
+
+    // isUpdate on a nonexistent item is skipped.
+    CSSearchableItemAttributeSet *set2 = [[[CSSearchableItemAttributeSet alloc] initWithItemContentType:@"public.text"] autorelease];
+    set2.title = @"UpdateGhostTitle";
+    CSSearchableItem *ghost = [[[CSSearchableItem alloc] initWithUniqueIdentifier:@"ghost" domainIdentifier:nil attributeSet:set2] autorelease];
+    ghost.isUpdate = YES;
+    CHECK(syncIndex(named, @[ ghost ]) == nil);
+    CHECK(syncQuery(@"UpdateGhostTitle", NULL) == 0);
+
+    // Empty query reports an invalid-query error.
+    CHECK(syncQuery(@"", &qerr) == 0 && qerr != nil);
+    CHECK([qerr.domain isEqualToString:CSSearchQueryErrorDomain] && qerr.code == CSSearchQueryErrorCodeInvalidQuery);
+
+    // Expected client state: nil vs non-nil mismatches, nil == nil matches.
+    CSSearchableIndex *stateIdx = [[[CSSearchableIndex alloc] initWithName:@"review-state"] autorelease];
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    __block NSError *opErr = nil;
+    NSData *state = [@"s1" dataUsingEncoding:NSUTF8StringEncoding];
+    NSData *state2 = [@"s2" dataUsingEncoding:NSUTF8StringEncoding];
+    void (^done)(NSError *) = ^(NSError *error) {
+        opErr = [error retain];
+        dispatch_semaphore_signal(sem);
+    };
+    [stateIdx endIndexBatchWithExpectedClientState:nil newClientState:state completionHandler:done];
+    CHECK(waitSem(sem) && opErr == nil);
+    [stateIdx endIndexBatchWithExpectedClientState:nil newClientState:state2 completionHandler:done];
+    CHECK(waitSem(sem) && opErr != nil && opErr.code == CSIndexErrorCodeMismatchedClientState);
+    [opErr release];
+    opErr = nil;
+    [stateIdx deleteAllSearchableItemsWithCompletionHandler:done];
+    CHECK(waitSem(sem) && opErr == nil);
+    [stateIdx endIndexBatchWithExpectedClientState:state newClientState:state2 completionHandler:done];
+    CHECK(waitSem(sem) && opErr != nil && opErr.code == CSIndexErrorCodeMismatchedClientState);
+    [opErr release];
+    dispatch_release(sem);
+
+    // Decoding rejects a wrong-typed value and accepts a correct one.
+    NSDictionary *bad = @{ @"title": @5 };
+    NSDictionary *good = @{ @"title": @"ok" };
+    NSDictionary *cases[2] = { bad, good };
+    NSUInteger i;
+    for (i = 0; i < 2; i++) {
+        NSKeyedArchiver *arch = [[NSKeyedArchiver alloc] initRequiringSecureCoding:YES];
+        [arch encodeObject:cases[i] forKey:@"attributes"];
+        [arch encodeObject:@{} forKey:@"customAttributes"];
+        [arch finishEncoding];
+        NSData *data = [arch encodedData];
+        [arch release];
+        NSKeyedUnarchiver *unarch = [[NSKeyedUnarchiver alloc] initForReadingFromData:data error:NULL];
+        [unarch setRequiresSecureCoding:YES];
+        CSSearchableItemAttributeSet *decoded = [[CSSearchableItemAttributeSet alloc] initWithCoder:unarch];
+        CHECK((decoded == nil) == (i == 0));
+        [decoded release];
+        [unarch release];
+    }
+
+    // Copying a query context keeps its values and defaults are empty arrays.
+    CSSearchQueryContext *ctx = [[[CSSearchQueryContext alloc] init] autorelease];
+    CHECK(ctx.fetchAttributes != nil && [ctx.fetchAttributes count] == 0 && [ctx.filterQueries count] == 0);
+    ctx.fetchAttributes = @[ @"title" ];
+    ctx.filterQueries = @[ @"a" ];
+    ctx.keyboardLanguage = @"en";
+    ctx.sourceOptions = CSSearchQuerySourceOptionAllowMail;
+    CSSearchQueryContext *dup = [[ctx copy] autorelease];
+    CHECK(dup != ctx && [dup.fetchAttributes isEqual:@[ @"title" ]] && [dup.filterQueries isEqual:@[ @"a" ]]);
+    CHECK([dup.keyboardLanguage isEqualToString:@"en"] && dup.sourceOptions == ctx.sourceOptions);
+    NSArray *noAttrs = nil;
+    ctx.fetchAttributes = noAttrs;
+    CHECK([ctx.fetchAttributes count] == 0 && [dup.fetchAttributes count] == 1);
+
+    // Clean up so earlier assumptions about the shared stores hold.
+    [named deleteAllSearchableItemsWithCompletionHandler:nil];
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -320,6 +439,7 @@ int main(void)
         test_attribute_set();
         test_searchable_item();
         test_index_and_query();
+        test_review_fixes();
     }
     if (g_failures > 0) {
         printf("%d failure(s)\n", g_failures);

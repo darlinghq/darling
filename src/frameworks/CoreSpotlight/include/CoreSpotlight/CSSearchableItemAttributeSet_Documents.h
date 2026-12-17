@@ -36,7 +36,7 @@ CS_AVAILABLE(10_13, 9_0) CS_TVOS_UNAVAILABLE
 @property (nullable, strong) NSNumber *pageCount;
 @property (nullable, strong) NSNumber *pageWidth;
 @property (nullable, strong) NSNumber *pageHeight;
-@property (nullable, strong) NSString *securityMethod;
+@property (nullable, copy) NSString *securityMethod;
 @property (nullable, copy) NSString *creator;
 @property (nullable, copy) NSArray<NSString *> *encodingApplications;
 @property (nullable, copy) NSString *kind;

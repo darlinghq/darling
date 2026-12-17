@@ -31,7 +31,6 @@ __attribute__((visibility("hidden")))
     NSMutableDictionary<NSString *, CSSearchableItem *> *_items;
     NSData *_clientState;
     NSLock *_lock;
-    dispatch_queue_t _queue;
 }
 @end
 
@@ -42,7 +41,6 @@ __attribute__((visibility("hidden")))
     if ((self = [super init])) {
         _items = [[NSMutableDictionary alloc] init];
         _lock = [[NSLock alloc] init];
-        _queue = dispatch_queue_create("com.apple.corespotlight.index", DISPATCH_QUEUE_SERIAL);
     }
     return self;
 }
@@ -52,24 +50,30 @@ __attribute__((visibility("hidden")))
     [_items release];
     [_clientState release];
     [_lock release];
-    if (_queue != NULL) {
-        dispatch_release(_queue);
-    }
     [super dealloc];
 }
 
 @end
 
+static NSMutableDictionary<NSString *, CSInMemoryIndexStore *> *sStores = nil;
+static NSLock *sRegistryLock = nil;
+
+__attribute__((visibility("hidden")))
+static void CSEnsureRegistry(void)
+{
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        sStores = [[NSMutableDictionary alloc] init];
+        sRegistryLock = [[NSLock alloc] init];
+    });
+}
+
 __attribute__((visibility("hidden")))
 static CSInMemoryIndexStore *CSStoreForName(NSString *name)
 {
-    static NSMutableDictionary<NSString *, CSInMemoryIndexStore *> *stores = nil;
-    static NSLock *registryLock = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        stores = [[NSMutableDictionary alloc] init];
-        registryLock = [[NSLock alloc] init];
-    });
+    CSEnsureRegistry();
+    NSMutableDictionary<NSString *, CSInMemoryIndexStore *> *stores = sStores;
+    NSLock *registryLock = sRegistryLock;
     [registryLock lock];
     CSInMemoryIndexStore *store = [stores objectForKey:name];
     if (store == nil) {
@@ -81,12 +85,8 @@ static CSInMemoryIndexStore *CSStoreForName(NSString *name)
     return [store autorelease];
 }
 
-__attribute__((visibility("hidden")))
-NSArray<CSSearchableItem *> *CSCopyIndexedItemsSnapshot(NSString *indexName)
+static void CSAppendStoreItems(CSInMemoryIndexStore *store, NSMutableArray<CSSearchableItem *> *result)
 {
-    NSString *key = (indexName != nil && [indexName length] > 0) ? indexName : kCSDefaultIndexName;
-    CSInMemoryIndexStore *store = CSStoreForName(key);
-    NSMutableArray<CSSearchableItem *> *result = [[NSMutableArray alloc] init];
     [store->_lock lock];
     for (NSString *itemKey in store->_items) {
         CSSearchableItem *itemCopy = [[store->_items objectForKey:itemKey] copy];
@@ -96,6 +96,29 @@ NSArray<CSSearchableItem *> *CSCopyIndexedItemsSnapshot(NSString *indexName)
         }
     }
     [store->_lock unlock];
+}
+
+__attribute__((visibility("hidden")))
+NSArray<CSSearchableItem *> *CSCopyIndexedItemsSnapshot(NSString *indexName)
+{
+    NSString *key = (indexName != nil && [indexName length] > 0) ? indexName : kCSDefaultIndexName;
+    NSMutableArray<CSSearchableItem *> *result = [[NSMutableArray alloc] init];
+    CSAppendStoreItems(CSStoreForName(key), result);
+    return result;
+}
+
+__attribute__((visibility("hidden")))
+NSArray<CSSearchableItem *> *CSCopyAllIndexedItemsSnapshot(void)
+{
+    CSEnsureRegistry();
+    [sRegistryLock lock];
+    NSArray<CSInMemoryIndexStore *> *all = [[sStores allValues] retain];
+    [sRegistryLock unlock];
+    NSMutableArray<CSSearchableItem *> *result = [[NSMutableArray alloc] init];
+    for (CSInMemoryIndexStore *store in all) {
+        CSAppendStoreItems(store, result);
+    }
+    [all release];
     return result;
 }
 
@@ -107,8 +130,7 @@ static NSError *CSIndexError(CSIndexErrorCode code, NSString *description)
 }
 
 __attribute__((visibility("hidden")))
-static void CSDispatchIndexCompletion(dispatch_queue_t queue,
-                                      void (^ __nullable completionHandler)(NSError * __nullable error),
+static void CSDispatchIndexCompletion(void (^ __nullable completionHandler)(NSError * __nullable error),
                                       NSError * __nullable error)
 {
     if (completionHandler == NULL) {
@@ -116,7 +138,7 @@ static void CSDispatchIndexCompletion(dispatch_queue_t queue,
     }
     void (^handlerCopy)(NSError *) = Block_copy(completionHandler);
     NSError *retainedError = [error retain];
-    dispatch_async(queue, ^{
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         handlerCopy(retainedError);
     });
     Block_release(handlerCopy);
@@ -179,19 +201,19 @@ static void CSDispatchIndexCompletion(dispatch_queue_t queue,
 {
     CSInMemoryIndexStore *store = (CSInMemoryIndexStore *)_store;
     if (![items isKindOfClass:[NSArray class]]) {
-        CSDispatchIndexCompletion(store->_queue, completionHandler,
+        CSDispatchIndexCompletion(completionHandler,
                                   CSIndexError(CSIndexErrorCodeInvalidItemError, @"Items array must not be nil"));
         return;
     }
     for (id obj in items) {
         if (![obj isKindOfClass:[CSSearchableItem class]]) {
-            CSDispatchIndexCompletion(store->_queue, completionHandler,
+            CSDispatchIndexCompletion(completionHandler,
                                       CSIndexError(CSIndexErrorCodeInvalidItemError, @"Invalid item in array"));
             return;
         }
         CSSearchableItem *item = (CSSearchableItem *)obj;
         if ([item.uniqueIdentifier length] == 0 || item.attributeSet == nil) {
-            CSDispatchIndexCompletion(store->_queue, completionHandler,
+            CSDispatchIndexCompletion(completionHandler,
                                       CSIndexError(CSIndexErrorCodeInvalidItemError, @"Item missing identifier or attributeSet"));
             return;
         }
@@ -208,7 +230,7 @@ static void CSDispatchIndexCompletion(dispatch_queue_t queue,
         }
     }
     [store->_lock unlock];
-    CSDispatchIndexCompletion(store->_queue, completionHandler, nil);
+    CSDispatchIndexCompletion(completionHandler, nil);
 }
 
 - (void)deleteSearchableItemsWithIdentifiers:(NSArray<NSString *> *)identifiers
@@ -216,13 +238,13 @@ static void CSDispatchIndexCompletion(dispatch_queue_t queue,
 {
     CSInMemoryIndexStore *store = (CSInMemoryIndexStore *)_store;
     if (![identifiers isKindOfClass:[NSArray class]]) {
-        CSDispatchIndexCompletion(store->_queue, completionHandler,
+        CSDispatchIndexCompletion(completionHandler,
                                   CSIndexError(CSIndexErrorCodeInvalidItemError, @"Identifiers array must not be nil"));
         return;
     }
     for (id obj in identifiers) {
         if (![obj isKindOfClass:[NSString class]] || [(NSString *)obj length] == 0) {
-            CSDispatchIndexCompletion(store->_queue, completionHandler,
+            CSDispatchIndexCompletion(completionHandler,
                                       CSIndexError(CSIndexErrorCodeInvalidItemError, @"Invalid identifier in array"));
             return;
         }
@@ -230,7 +252,7 @@ static void CSDispatchIndexCompletion(dispatch_queue_t queue,
     [store->_lock lock];
     [store->_items removeObjectsForKeys:identifiers];
     [store->_lock unlock];
-    CSDispatchIndexCompletion(store->_queue, completionHandler, nil);
+    CSDispatchIndexCompletion(completionHandler, nil);
 }
 
 - (void)deleteSearchableItemsWithDomainIdentifiers:(NSArray<NSString *> *)domainIdentifiers
@@ -238,7 +260,7 @@ static void CSDispatchIndexCompletion(dispatch_queue_t queue,
 {
     CSInMemoryIndexStore *store = (CSInMemoryIndexStore *)_store;
     if (![domainIdentifiers isKindOfClass:[NSArray class]]) {
-        CSDispatchIndexCompletion(store->_queue, completionHandler,
+        CSDispatchIndexCompletion(completionHandler,
                                   CSIndexError(CSIndexErrorCodeInvalidItemError, @"Domain identifiers array must not be nil"));
         return;
     }
@@ -246,7 +268,7 @@ static void CSDispatchIndexCompletion(dispatch_queue_t queue,
     for (id obj in domainIdentifiers) {
         if (![obj isKindOfClass:[NSString class]] || [(NSString *)obj length] == 0) {
             [prefixes release];
-            CSDispatchIndexCompletion(store->_queue, completionHandler,
+            CSDispatchIndexCompletion(completionHandler,
                                       CSIndexError(CSIndexErrorCodeInvalidItemError, @"Invalid domain identifier"));
             return;
         }
@@ -277,7 +299,7 @@ static void CSDispatchIndexCompletion(dispatch_queue_t queue,
     [keysToDelete release];
     [store->_lock unlock];
     [prefixes release];
-    CSDispatchIndexCompletion(store->_queue, completionHandler, nil);
+    CSDispatchIndexCompletion(completionHandler, nil);
 }
 
 - (void)deleteAllSearchableItemsWithCompletionHandler:(void (^ __nullable)(NSError * __nullable error))completionHandler
@@ -288,7 +310,7 @@ static void CSDispatchIndexCompletion(dispatch_queue_t queue,
     [store->_clientState release];
     store->_clientState = nil;
     [store->_lock unlock];
-    CSDispatchIndexCompletion(store->_queue, completionHandler, nil);
+    CSDispatchIndexCompletion(completionHandler, nil);
 }
 
 @end
@@ -305,16 +327,17 @@ static void CSDispatchIndexCompletion(dispatch_queue_t queue,
 {
     CSInMemoryIndexStore *store = (CSInMemoryIndexStore *)_store;
     if (![newClientState isKindOfClass:[NSData class]]) {
-        CSDispatchIndexCompletion(store->_queue, completionHandler,
+        CSDispatchIndexCompletion(completionHandler,
                                   CSIndexError(CSIndexErrorCodeInvalidClientStateError, @"Invalid client state"));
         return;
     }
     [store->_lock lock];
     BOOL matches = (expectedClientState == nil && store->_clientState == nil) ||
-                   (expectedClientState != nil && [expectedClientState isEqualToData:store->_clientState]);
+                   (expectedClientState != nil && store->_clientState != nil &&
+                    [expectedClientState isEqualToData:store->_clientState]);
     if (!matches) {
         [store->_lock unlock];
-        CSDispatchIndexCompletion(store->_queue, completionHandler,
+        CSDispatchIndexCompletion(completionHandler,
                                   CSIndexError(CSIndexErrorCodeMismatchedClientState, @"Mismatched client state"));
         return;
     }
@@ -322,7 +345,7 @@ static void CSDispatchIndexCompletion(dispatch_queue_t queue,
     [store->_clientState release];
     store->_clientState = copied;
     [store->_lock unlock];
-    CSDispatchIndexCompletion(store->_queue, completionHandler, nil);
+    CSDispatchIndexCompletion(completionHandler, nil);
 }
 
 - (void)endIndexBatchWithClientState:(NSData *)clientState
@@ -330,7 +353,7 @@ static void CSDispatchIndexCompletion(dispatch_queue_t queue,
 {
     CSInMemoryIndexStore *store = (CSInMemoryIndexStore *)_store;
     if (![clientState isKindOfClass:[NSData class]]) {
-        CSDispatchIndexCompletion(store->_queue, completionHandler,
+        CSDispatchIndexCompletion(completionHandler,
                                   CSIndexError(CSIndexErrorCodeInvalidClientStateError, @"Invalid client state"));
         return;
     }
@@ -339,7 +362,7 @@ static void CSDispatchIndexCompletion(dispatch_queue_t queue,
     [store->_clientState release];
     store->_clientState = copied;
     [store->_lock unlock];
-    CSDispatchIndexCompletion(store->_queue, completionHandler, nil);
+    CSDispatchIndexCompletion(completionHandler, nil);
 }
 
 - (void)fetchLastClientStateWithCompletionHandler:(void (^)(NSData * __nullable clientState, NSError * __nullable error))completionHandler
@@ -352,7 +375,7 @@ static void CSDispatchIndexCompletion(dispatch_queue_t queue,
     NSData *stateCopy = [store->_clientState copy];
     [store->_lock unlock];
     void (^handlerCopy)(NSData *, NSError *) = Block_copy(completionHandler);
-    dispatch_async(store->_queue, ^{
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         handlerCopy(stateCopy, nil);
     });
     Block_release(handlerCopy);
