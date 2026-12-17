@@ -65,6 +65,24 @@ static bool computeInvMatrix(const vImage_ARGBToYpCbCrMatrix *m, double inv[9]) 
     return true;
 }
 
+static inline double clampRange(double v, double lo, double hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+static inline double encodeCh(const vImageChannelDescription *d, double v, bool chroma) {
+    double raw = (double)d->zero + (chroma ? 2.0 : 1.0) * v * ((double)d->full - (double)d->zero);
+    return floor(clampRange(raw, (double)d->min, (double)d->max) + 0.5);
+}
+
+static inline double decodeCh(const vImageChannelDescription *d, double raw, bool chroma) {
+    double span = (double)d->full - (double)d->zero;
+    if (span == 0.0)
+        return 0.0;
+    double c = clampRange(raw, (double)d->min, (double)d->max);
+    return (chroma ? 0.5 : 1.0) * (c - (double)d->zero) / span;
+}
+
+static inline uint16_t readU16LE(const uint8_t *p) { return (uint16_t)p[0] | ((uint16_t)p[1] << 8); }
+static inline void writeU16LE(uint8_t *p, uint16_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
+
 static bool validSpan(const vImage_Buffer *b, size_t rows, size_t rowUsed) {
     if (rows == 0 || rowUsed == 0)
         return true;
@@ -103,6 +121,205 @@ static vImage_Error run24BGR(const VICVPlan *plan, const vImage_Buffer *src, con
     return kvImageNoError;
 }
 
+static void rgbToYcc(const VICVPlan *plan, const float *rgba, double *ycc) {
+    const vImage_ARGBToYpCbCrMatrix *m = &plan->matrix;
+    double r = rgba[0], g = rgba[1], b = rgba[2];
+    ycc[0] = m->R_Yp * r + m->G_Yp * g + m->B_Yp * b;
+    ycc[1] = m->R_Cb * r + m->G_Cb * g + m->B_Cb_R_Cr * b;
+    ycc[2] = m->B_Cb_R_Cr * r + m->G_Cr * g + m->B_Cr * b;
+    ycc[3] = plan->alphaIsOne ? 1.0 : rgba[3];
+}
+
+static void yccToRgb(const VICVPlan *plan, double yp, double cb, double cr, double a, float *rgba) {
+    const double *iv = plan->invMatrix;
+    rgba[0] = (float)(iv[0] * yp + iv[1] * cb + iv[2] * cr);
+    rgba[1] = (float)(iv[3] * yp + iv[4] * cb + iv[5] * cr);
+    rgba[2] = (float)(iv[6] * yp + iv[7] * cb + iv[8] * cr);
+    rgba[3] = (float)(plan->alphaIsOne ? 1.0 : a);
+}
+
+static void encodeYccRow(const VICVPlan *plan, const vImage_Buffer *cv, size_t y, const float *row0, const float *row1, size_t w) {
+    const vImageChannelDescription *cd = plan->chDesc;
+    VIPackingKind pk = plan->desc->packing;
+    if (pk == VIPackingV308 || pk == VIPackingV408 || pk == VIPackingR408 || pk == VIPackingY408 || pk == VIPackingY416) {
+        uint8_t *d = (uint8_t *)cv[0].data + y * cv[0].rowBytes;
+        for (size_t x = 0; x < w; x++) {
+            double ycc[4];
+            rgbToYcc(plan, row0 + x * 4, ycc);
+            double ev[4] = { encodeCh(&cd[0], ycc[0], false), encodeCh(&cd[1], ycc[1], true), encodeCh(&cd[2], ycc[2], true), encodeCh(&cd[3], ycc[3], false) };
+            if (pk == VIPackingV308) { d[x * 3] = (uint8_t)ev[2]; d[x * 3 + 1] = (uint8_t)ev[0]; d[x * 3 + 2] = (uint8_t)ev[1]; }
+            else if (pk == VIPackingV408) { d[x * 4] = (uint8_t)ev[1]; d[x * 4 + 1] = (uint8_t)ev[0]; d[x * 4 + 2] = (uint8_t)ev[2]; d[x * 4 + 3] = (uint8_t)ev[3]; }
+            else if (pk == VIPackingR408 || pk == VIPackingY408) { d[x * 4] = (uint8_t)ev[3]; d[x * 4 + 1] = (uint8_t)ev[0]; d[x * 4 + 2] = (uint8_t)ev[1]; d[x * 4 + 3] = (uint8_t)ev[2]; }
+            else { uint8_t *q = d + x * 8; writeU16LE(q, (uint16_t)ev[3]); writeU16LE(q + 2, (uint16_t)ev[0]); writeU16LE(q + 4, (uint16_t)ev[1]); writeU16LE(q + 6, (uint16_t)ev[2]); }
+        }
+        return;
+    }
+    if (pk == VIPacking2vuy || pk == VIPackingYuvs || pk == VIPackingYuvf || pk == VIPackingV216) {
+        uint8_t *d = (uint8_t *)cv[0].data + y * cv[0].rowBytes;
+        for (size_t x = 0; x < w; x += 2) {
+            double y0[4], y1[4];
+            rgbToYcc(plan, row0 + x * 4, y0);
+            if (x + 1 < w) rgbToYcc(plan, row0 + (x + 1) * 4, y1); else memcpy(y1, y0, sizeof(y0));
+            double cb = 0.5 * (y0[1] + y1[1]), cr = 0.5 * (y0[2] + y1[2]);
+            double eY0 = encodeCh(&cd[0], y0[0], false), eY1 = encodeCh(&cd[0], y1[0], false), eCb = encodeCh(&cd[1], cb, true), eCr = encodeCh(&cd[2], cr, true);
+            if (pk == VIPackingV216) {
+                uint8_t *q = d + (x / 2) * 8;
+                writeU16LE(q, (uint16_t)eCb); writeU16LE(q + 2, (uint16_t)eY0); writeU16LE(q + 4, (uint16_t)eCr); writeU16LE(q + 6, (uint16_t)eY1);
+            } else if (pk == VIPacking2vuy) {
+                uint8_t *q = d + (x / 2) * 4;
+                q[0] = (uint8_t)eCb; q[1] = (uint8_t)eY0; q[2] = (uint8_t)eCr; q[3] = (uint8_t)eY1;
+            } else {
+                uint8_t *q = d + (x / 2) * 4;
+                q[0] = (uint8_t)eY0; q[1] = (uint8_t)eCb; q[2] = (uint8_t)eY1; q[3] = (uint8_t)eCr;
+            }
+        }
+        return;
+    }
+    uint8_t *yp = (uint8_t *)cv[0].data + y * cv[0].rowBytes;
+    for (size_t x = 0; x < w; x++) {
+        double ycc[4];
+        rgbToYcc(plan, row0 + x * 4, ycc);
+        yp[x] = (uint8_t)encodeCh(&cd[0], ycc[0], false);
+    }
+    size_t vSub = (pk == VIPackingBi420 || pk == VIPackingTri420) ? 2 : 1;
+    size_t hSub = (pk == VIPackingBi444) ? 1 : 2;
+    if ((y % vSub) != 0)
+        return;
+    size_t cy = y / vSub;
+    uint8_t *c0 = (uint8_t *)cv[1].data + cy * cv[1].rowBytes;
+    uint8_t *c1 = (pk == VIPackingTri420) ? ((uint8_t *)cv[2].data + cy * cv[2].rowBytes) : NULL;
+    for (size_t x = 0; x < w; x += hSub) {
+        double sumCb = 0, sumCr = 0;
+        int cnt = 0;
+        for (size_t dy = 0; dy < vSub; dy++) {
+            const float *r = (dy == 0 || !row1) ? row0 : row1;
+            for (size_t dx = 0; dx < hSub && (x + dx) < w; dx++) {
+                double ycc[4];
+                rgbToYcc(plan, r + (x + dx) * 4, ycc);
+                sumCb += ycc[1]; sumCr += ycc[2]; cnt++;
+            }
+        }
+        uint8_t eCb = (uint8_t)encodeCh(&cd[1], sumCb / cnt, true), eCr = (uint8_t)encodeCh(&cd[2], sumCr / cnt, true);
+        if (c1) { c0[x / hSub] = eCb; c1[x / hSub] = eCr; }
+        else { c0[(x / hSub) * 2] = eCb; c0[(x / hSub) * 2 + 1] = eCr; }
+    }
+}
+
+static void decodeYccRow(const VICVPlan *plan, const vImage_Buffer *cv, size_t y, float *rgba, size_t w) {
+    const vImageChannelDescription *cd = plan->chDesc;
+    VIPackingKind pk = plan->desc->packing;
+    if (pk == VIPackingV308 || pk == VIPackingV408 || pk == VIPackingR408 || pk == VIPackingY408 || pk == VIPackingY416) {
+        const uint8_t *s = (const uint8_t *)cv[0].data + y * cv[0].rowBytes;
+        for (size_t x = 0; x < w; x++) {
+            double rY = 0, rCb = 0, rCr = 0, rA = cd[3].full;
+            if (pk == VIPackingV308) { rCr = s[x * 3]; rY = s[x * 3 + 1]; rCb = s[x * 3 + 2]; }
+            else if (pk == VIPackingV408) { rCb = s[x * 4]; rY = s[x * 4 + 1]; rCr = s[x * 4 + 2]; rA = s[x * 4 + 3]; }
+            else if (pk == VIPackingR408 || pk == VIPackingY408) { rA = s[x * 4]; rY = s[x * 4 + 1]; rCb = s[x * 4 + 2]; rCr = s[x * 4 + 3]; }
+            else { const uint8_t *q = s + x * 8; rA = readU16LE(q); rY = readU16LE(q + 2); rCb = readU16LE(q + 4); rCr = readU16LE(q + 6); }
+            yccToRgb(plan, decodeCh(&cd[0], rY, false), decodeCh(&cd[1], rCb, true), decodeCh(&cd[2], rCr, true), decodeCh(&cd[3], rA, false), rgba + x * 4);
+        }
+        return;
+    }
+    if (pk == VIPacking2vuy || pk == VIPackingYuvs || pk == VIPackingYuvf || pk == VIPackingV216) {
+        const uint8_t *s = (const uint8_t *)cv[0].data + y * cv[0].rowBytes;
+        for (size_t x = 0; x < w; x++) {
+            double rY, rCb, rCr;
+            if (pk == VIPackingV216) {
+                const uint8_t *q = s + (x / 2) * 8;
+                rCb = readU16LE(q); rY = (x & 1) ? readU16LE(q + 6) : readU16LE(q + 2); rCr = readU16LE(q + 4);
+            } else if (pk == VIPacking2vuy) {
+                const uint8_t *q = s + (x / 2) * 4;
+                rCb = q[0]; rY = (x & 1) ? q[3] : q[1]; rCr = q[2];
+            } else {
+                const uint8_t *q = s + (x / 2) * 4;
+                rY = (x & 1) ? q[2] : q[0]; rCb = q[1]; rCr = q[3];
+            }
+            yccToRgb(plan, decodeCh(&cd[0], rY, false), decodeCh(&cd[1], rCb, true), decodeCh(&cd[2], rCr, true), 1.0, rgba + x * 4);
+        }
+        return;
+    }
+    size_t vSub = (pk == VIPackingBi420 || pk == VIPackingTri420) ? 2 : 1;
+    size_t hSub = (pk == VIPackingBi444) ? 1 : 2;
+    const uint8_t *yp = (const uint8_t *)cv[0].data + y * cv[0].rowBytes;
+    const uint8_t *c0 = (const uint8_t *)cv[1].data + (y / vSub) * cv[1].rowBytes;
+    const uint8_t *c1 = (pk == VIPackingTri420) ? ((const uint8_t *)cv[2].data + (y / vSub) * cv[2].rowBytes) : NULL;
+    for (size_t x = 0; x < w; x++) {
+        size_t cx = x / hSub;
+        double rCb = c1 ? c0[cx] : c0[cx * 2];
+        double rCr = c1 ? c1[cx] : c0[cx * 2 + 1];
+        yccToRgb(plan, decodeCh(&cd[0], yp[x], false), decodeCh(&cd[1], rCb, true), decodeCh(&cd[2], rCr, true), 1.0, rgba + x * 4);
+    }
+}
+
+static vImage_Error validateYccBuffers(const VICVPlan *plan, const vImage_Buffer *cv, size_t w, size_t h) {
+    VIPackingKind pk = plan->desc->packing;
+    if (plan->desc->bufferCount == 1) {
+        size_t bpr = (pk == VIPackingV308) ? w * 3 : (pk == VIPackingV408 || pk == VIPackingR408 || pk == VIPackingY408) ? w * 4
+                   : (pk == VIPackingY416) ? w * 8 : (pk == VIPackingV216) ? ((w + 1) / 2) * 8 : ((w + 1) / 2) * 4;
+        if (!cv[0].data) return kvImageInvalidParameter;
+        return validSpan(&cv[0], h, bpr) ? kvImageNoError : kvImageInvalidRowBytes;
+    }
+    size_t vSub = (pk == VIPackingBi420 || pk == VIPackingTri420) ? 2 : 1;
+    size_t hSub = (pk == VIPackingBi444) ? 1 : 2;
+    size_t cw = (w + hSub - 1) / hSub, ch = (h + vSub - 1) / vSub;
+    if (cv[0].width < w || cv[0].height < h || cv[1].width < cw || cv[1].height < ch)
+        return kvImageRoiLargerThanInputBuffer;
+    if (!cv[0].data || !cv[1].data)
+        return kvImageInvalidParameter;
+    if (!validSpan(&cv[0], h, w) || !validSpan(&cv[1], ch, pk == VIPackingTri420 ? cw : cw * 2))
+        return kvImageInvalidRowBytes;
+    if (plan->desc->bufferCount == 3) {
+        if (cv[2].width < cw || cv[2].height < ch) return kvImageRoiLargerThanInputBuffer;
+        if (!cv[2].data) return kvImageInvalidParameter;
+        if (!validSpan(&cv[2], ch, cw)) return kvImageInvalidRowBytes;
+    }
+    return kvImageNoError;
+}
+
+static vImage_Error runYpCbCr(const VICVPlan *plan, const vImage_Buffer *srcs, const vImage_Buffer *dests) {
+    size_t w = dests[0].width, h = dests[0].height;
+    const vImage_Buffer *cg = plan->cgToCv ? srcs : dests;
+    const vImage_Buffer *cv = plan->cgToCv ? dests : srcs;
+    if (cg->width < w || cg->height < h || cv[0].width < w || cv[0].height < h)
+        return kvImageRoiLargerThanInputBuffer;
+    if (!cg->data)
+        return kvImageInvalidParameter;
+    size_t cgRowBytes = (w * plan->cgVI.bpp + 7) / 8;
+    if (!validSpan(cg, h, cgRowBytes))
+        return kvImageInvalidRowBytes;
+    vImage_Error ve = validateYccBuffers(plan, cv, w, h);
+    if (ve != kvImageNoError)
+        return ve;
+    if (w > SIZE_MAX / (8 * sizeof(float)))
+        return kvImageMemoryAllocationError;
+    float *row0 = malloc(w * 4 * sizeof(float));
+    float *row1 = plan->cgToCv ? malloc(w * 4 * sizeof(float)) : NULL;
+    if (!row0 || (plan->cgToCv && !row1)) {
+        free(row0); free(row1);
+        return kvImageMemoryAllocationError;
+    }
+    if (plan->cgToCv) {
+        for (size_t y = 0; y < h; y += 2) {
+            VIPlanRun(plan->colorPlan, (const uint8_t *)cg->data + y * cg->rowBytes, cg->rowBytes, row0, w * 16, w, 1);
+            if (y + 1 < h) {
+                VIPlanRun(plan->colorPlan, (const uint8_t *)cg->data + (y + 1) * cg->rowBytes, cg->rowBytes, row1, w * 16, w, 1);
+                encodeYccRow(plan, cv, y, row0, row1, w);
+                encodeYccRow(plan, cv, y + 1, row1, NULL, w);
+            } else {
+                encodeYccRow(plan, cv, y, row0, NULL, w);
+            }
+        }
+    } else {
+        for (size_t y = 0; y < h; y++) {
+            decodeYccRow(plan, cv, y, row0, w);
+            VIPlanRun(plan->colorPlan, row0, w * 16, (uint8_t *)cg->data + y * cg->rowBytes, cg->rowBytes, w, 1);
+        }
+    }
+    free(row0);
+    free(row1);
+    return kvImageNoError;
+}
+
 void VICVPlanDestroy(VICVPlan *plan) {
     if (!plan) return;
     if (plan->colorPlan) VIPlanDestroy(plan->colorPlan);
@@ -126,7 +343,7 @@ vImage_Error VICVPlanRun(const VICVPlan *plan, const vImage_Buffer *srcs, const 
     if (dests[0].height == 0 || dests[0].width == 0)
         return kvImageNoError;
     if (plan->desc->isYpCbCr)
-        return kvImageUnsupportedConversion;
+        return runYpCbCr(plan, srcs, dests);
     if (!srcs[0].data || !dests[0].data)
         return kvImageInvalidParameter;
     if (plan->desc->packing == VIPacking24BGR)
