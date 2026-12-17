@@ -223,11 +223,40 @@ static Boolean cvImageFormatEqual(CFTypeRef a, CFTypeRef b) {
     return memcmp(fa->channelDescriptions, fb->channelDescriptions, sizeof(vImageChannelDescription) * fa->desc->channelCount) == 0;
 }
 
+static CFHashCode fnv1aMix(CFHashCode h, const void *data, size_t len) {
+    const uint8_t *p = (const uint8_t *)data;
+    for (size_t i = 0; i < len; i++) {
+        h ^= p[i];
+        h *= (CFHashCode)16777619u;
+    }
+    return h;
+}
+
+static CFHashCode cvImageFormatHash(CFTypeRef cf) {
+    const struct vImageCVImageFormat *f = (const struct vImageCVImageFormat *)cf;
+    CFHashCode h = (CFHashCode)2166136261u;
+    h = fnv1aMix(h, &f->desc->formatCode, sizeof(f->desc->formatCode));
+    h = fnv1aMix(h, &f->alphaIsOneHint, sizeof(f->alphaIsOneHint));
+    h = fnv1aMix(h, &f->hasMatrix, sizeof(f->hasMatrix));
+    if (f->hasMatrix)
+        h = fnv1aMix(h, &f->matrix, sizeof(f->matrix));
+    h = fnv1aMix(h, f->channelDescriptions, sizeof(vImageChannelDescription) * f->desc->channelCount);
+    if (f->colorSpace) {
+        CFHashCode csHash = CFHash(f->colorSpace);
+        h = fnv1aMix(h, &csHash, sizeof(csHash));
+    }
+    if (f->chromaSiting) {
+        CFHashCode sHash = CFHash(f->chromaSiting);
+        h = fnv1aMix(h, &sHash, sizeof(sHash));
+    }
+    return h;
+}
+
 static CFTypeID cvImageFormatTypeID(void) {
     static CFTypeID typeID;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        static const CFRuntimeClass cls = { .version = 0, .className = "vImageCVImageFormat", .finalize = cvImageFormatFinalize, .equal = cvImageFormatEqual };
+        static const CFRuntimeClass cls = { .version = 0, .className = "vImageCVImageFormat", .finalize = cvImageFormatFinalize, .equal = cvImageFormatEqual, .hash = cvImageFormatHash };
         typeID = _CFRuntimeRegisterClass(&cls);
     });
     return typeID;
@@ -238,7 +267,7 @@ vImageCVImageFormatRef vImageCVImageFormat_Create(uint32_t imageFormatType, cons
     const VICVFormatDesc *desc = findFormatDesc(imageFormatType);
     if (!desc || !colorSpaceMatchesModel(baseColorspace, desc->colorModel))
         return NULL;
-    if (desc->needsChromaSiting && cvImageBufferChromaLocation != NULL && !isValidChromaSiting(cvImageBufferChromaLocation))
+    if (cvImageBufferChromaLocation != NULL && !isValidChromaSiting(cvImageBufferChromaLocation))
         return NULL;
     if (desc->isYpCbCr && matrix != NULL && !matrixInvertible(matrix))
         return NULL;

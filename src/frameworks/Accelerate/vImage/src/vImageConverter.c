@@ -253,7 +253,10 @@ vImage_Error vImageConverter_MustOperateOutOfPlace(const vImageConverterRef conv
 vImage_Error vImageConvert_AnyToAny(const vImageConverterRef converter, const vImage_Buffer *srcs, const vImage_Buffer *dests, void *tempBuffer, vImage_Flags flags) {
     if (converter == NULL || srcs == NULL || dests == NULL)
         return kvImageNullPointerArgument;
-    if (flags & ~(vImage_Flags)(kvImagePrintDiagnosticsToConsole | kvImageDoNotTile | kvImageGetTempBufferSize))
+    vImage_Flags allowed = kvImagePrintDiagnosticsToConsole | kvImageDoNotTile | kvImageGetTempBufferSize;
+    if (converter->cvPlan)
+        allowed |= kvImageHighQualityResampling;
+    if (flags & ~allowed)
         return kvImageUnknownFlagsBit;
     if (flags & kvImageGetTempBufferSize)
         return 0;   // no scratch space is needed
