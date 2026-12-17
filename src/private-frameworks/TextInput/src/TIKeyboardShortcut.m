@@ -24,6 +24,7 @@
 
 @synthesize keyEquivalent = _keyEquivalent;
 @synthesize modifierFlags = _modifierFlags;
+@synthesize displayStringOverride = _displayStringOverride;
 
 + (instancetype)shortcutWithKeyEquivalent:(NSString *)keyEquivalent modifierFlags:(NSUInteger)modifierFlags
 {
@@ -54,6 +55,7 @@
 
 - (id)copyWithZone:(NSZone *)zone
 {
+	// The display override is not carried to the copy (observed on macOS 26.7.3).
 	return [[[self class] allocWithZone:zone] initWithKeyEquivalent:_keyEquivalent modifierFlags:_modifierFlags];
 }
 
@@ -78,6 +80,7 @@
 - (void)dealloc
 {
 	[_keyEquivalent release];
+	[_displayStringOverride release];
 	[super dealloc];
 }
 
