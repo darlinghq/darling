@@ -24,6 +24,7 @@
 
 @synthesize keyEquivalent = _keyEquivalent;
 @synthesize modifierFlags = _modifierFlags;
+@synthesize displayStringOverride = _displayStringOverride;
 
 + (instancetype)shortcutWithKeyEquivalent:(NSString *)keyEquivalent modifierFlags:(NSUInteger)modifierFlags
 {
@@ -54,7 +55,9 @@
 
 - (id)copyWithZone:(NSZone *)zone
 {
-	return [[[self class] allocWithZone:zone] initWithKeyEquivalent:_keyEquivalent modifierFlags:_modifierFlags];
+	TIKeyboardShortcut *copy = [[[self class] allocWithZone:zone] initWithKeyEquivalent:_keyEquivalent modifierFlags:_modifierFlags];
+	[copy setDisplayStringOverride:_displayStringOverride];
+	return copy;
 }
 
 - (BOOL)isEqual:(id)other
@@ -78,6 +81,7 @@
 - (void)dealloc
 {
 	[_keyEquivalent release];
+	[_displayStringOverride release];
 	[super dealloc];
 }
 
