@@ -332,6 +332,17 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_os_event_avail)
 	return os_event(env, args, result, "OSEventAvail", 0);
 }
 
+/* GetAuxWin(theWindow, VAR awHndl): Boolean. A Boolean is the low byte of r3 (Color Window Manager; the answer is the classic layer's) */
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_aux_win)
+{
+	uint32_t answer = 0;
+	NEED_CLASSIC("GetAuxWin");
+
+	m = classic_tb_get_aux_win(tb, &ce, args[0], args[1], &answer);
+	*result = answer & 0xFFu;
+	return m;
+}
+
 /* HandleZone(h): the zone of a handle; the process has the one zone of the classic layer */
 CFM_TOOLBOX_ROUTINE(cfm_tb_handle_zone)
 {
