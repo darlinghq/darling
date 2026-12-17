@@ -247,10 +247,10 @@ lldb --batch -p "$CHILD" -o "memory region --all" -o "image list" \
 kill "$CHILD" 2> /dev/null || true; wait "$CHILD" 2> /dev/null || true; CHILD=""
 grep -E '^\[0x' "$OUT/lldb.out" > "$OUT/regions.txt" || true
 [ -s "$OUT/regions.txt" ] || { cat "$OUT/lldb.err"; fail "no region listing (lldb attach failed?)"; }
-python3 -I "$HERE/../x86guest/regions.py" "$OUT/sleep.err" "$OUT/regions.txt" "$OUT/lldb.out" i386
+python3 -I "$HERE/../regions.py" "$OUT/sleep.err" "$OUT/regions.txt" "$OUT/lldb.out" i386
 # a foreign mapping inside the window must fail the same check (self-test of regions.py)
 { cat "$OUT/regions.txt"; printf '[0x%x-0x%x) rw-\n' $((W + 0x20000000)) $((W + 0x20004000)); } > "$OUT/regions_bad.txt"
-if python3 -I "$HERE/../x86guest/regions.py" "$OUT/sleep.err" "$OUT/regions_bad.txt" "$OUT/lldb.out" i386 > /dev/null 2>&1; then fail "regions.py accepted a foreign region in the window"; fi
+if python3 -I "$HERE/../regions.py" "$OUT/sleep.err" "$OUT/regions_bad.txt" "$OUT/lldb.out" i386 > /dev/null 2>&1; then fail "regions.py accepted a foreign region in the window"; fi
 # compared with a second, independent build of the dylib: the check on the harness's own --libsystem file alone would be circular
 "$LIBSYS_DIR/build.sh" "$LIBSYS_DIR" "$OUT/lib2" i386 > /dev/null 2>&1
 cmp -s -n 4096 "$OUT/guest_lib.bin" "$OUT/lib2/libSystem.B.dylib" || fail "the guest's libSystem page differs from an independent build of our dylib"
