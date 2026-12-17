@@ -79,6 +79,20 @@ static BOOL CSItemMatchesQuery(CSSearchableItem *item, NSString *query)
     return NO;
 }
 
+__attribute__((visibility("hidden")))
+static BOOL CSIsStringArray(id value)
+{
+    if (![value isKindOfClass:[NSArray class]]) {
+        return NO;
+    }
+    for (id elem in (NSArray *)value) {
+        if (![elem isKindOfClass:[NSString class]]) {
+            return NO;
+        }
+    }
+    return YES;
+}
+
 @implementation CSSearchQueryContext
 
 @synthesize keyboardLanguage = _keyboardLanguage;
@@ -155,7 +169,8 @@ static BOOL CSItemMatchesQuery(CSSearchableItem *item, NSString *query)
     NSArray *filters = [coder decodeObjectOfClasses:strArray forKey:@"filterQueries"];
     NSString *lang = [coder decodeObjectOfClass:[NSString class] forKey:@"keyboardLanguage"];
     NSInteger srcOpts = [coder decodeIntegerForKey:@"sourceOptions"];
-    if ([coder respondsToSelector:@selector(error)] && [coder error] != nil) {
+    if (([coder respondsToSelector:@selector(error)] && [coder error] != nil) ||
+        (fetch != nil && !CSIsStringArray(fetch)) || (filters != nil && !CSIsStringArray(filters))) {
         [self release];
         return nil;
     }
@@ -335,7 +350,13 @@ static BOOL CSItemMatchesQuery(CSSearchableItem *item, NSString *query)
                 }
             }
             [snapshot release];
-            [matches sortUsingSelector:@selector(compareByRank:)];
+            [matches sortUsingComparator:^NSComparisonResult(CSSearchableItem *a, CSSearchableItem *b) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
+                NSComparisonResult r = [a compareByRank:b];
+#pragma clang diagnostic pop
+                return r != NSOrderedSame ? r : [a.uniqueIdentifier compare:b.uniqueIdentifier];
+            }];
 
             if ([self isCancelled]) {
                 [matches release];

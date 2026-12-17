@@ -346,6 +346,38 @@ static NSUInteger syncQuery(NSString *queryString, NSError **outError)
     return count;
 }
 
+static NSKeyedUnarchiver *unarchiverFor(NSDictionary *objects)
+{
+    NSKeyedArchiver *arch = [[NSKeyedArchiver alloc] initRequiringSecureCoding:YES];
+    for (NSString *key in objects) {
+        [arch encodeObject:[objects objectForKey:key] forKey:key];
+    }
+    [arch finishEncoding];
+    NSData *data = [arch encodedData];
+    [arch release];
+    NSKeyedUnarchiver *un = [[[NSKeyedUnarchiver alloc] initForReadingFromData:data error:NULL] autorelease];
+    [un setRequiresSecureCoding:YES];
+    return un;
+}
+
+static BOOL decodeSet(NSDictionary *attrs, NSDictionary *custom)
+{
+    CSSearchableItemAttributeSet *s = [[CSSearchableItemAttributeSet alloc] initWithCoder:
+        unarchiverFor(@{ @"attributes": attrs, @"customAttributes": custom })];
+    BOOL ok = s != nil;
+    [s release];
+    return ok;
+}
+
+static BOOL decodeContext(id fetch, id filters)
+{
+    CSSearchQueryContext *c = [[CSSearchQueryContext alloc] initWithCoder:
+        unarchiverFor(@{ @"fetchAttributes": fetch, @"filterQueries": filters })];
+    BOOL ok = c != nil;
+    [c release];
+    return ok;
+}
+
 static void test_review_fixes(void)
 {
     // Items in a named index are found by a query.
@@ -428,6 +460,41 @@ static void test_review_fixes(void)
 
     // Clean up so earlier assumptions about the shared stores hold.
     [named deleteAllSearchableItemsWithCompletionHandler:nil];
+
+    // Non-NSString dictionary keys are rejected in attribute-set decode.
+    CHECK(decodeSet(@{ @5: @"x" }, @{}) == NO);
+    CHECK(decodeSet(@{}, @{ @5: @"x" }) == NO);
+    CHECK(decodeSet(@{ @"title": @"ok" }, @{ @"custom": @1 }) == YES);
+
+    // Query context decode requires an NSArray of NSString.
+    CHECK(decodeContext(@"notAnArray", @[ @"a" ]) == NO);
+    CHECK(decodeContext(@[ @"a" ], @"notAnArray") == NO);
+    CHECK(decodeContext(@[ @"a", @5 ], @[ @"b" ]) == NO);
+    CHECK(decodeContext(@[ @"a" ], @[ @"b", @5 ]) == NO);
+    CHECK(decodeContext(@[ @"a" ], @[ @"b" ]) == YES);
+
+    // securityMethod and keyboardLanguage copy their input.
+    NSMutableString *method = [NSMutableString stringWithString:@"AES"];
+    set.securityMethod = method;
+    [method appendString:@"-changed"];
+    CHECK([set.securityMethod isEqualToString:@"AES"]);
+    NSMutableString *lang = [NSMutableString stringWithString:@"en"];
+    ctx.keyboardLanguage = lang;
+    [lang appendString:@"-changed"];
+    CHECK([ctx.keyboardLanguage isEqualToString:@"en"]);
+
+    // Item decode fails without an attribute set.
+    NSKeyedArchiver *iarch = [[NSKeyedArchiver alloc] initRequiringSecureCoding:YES];
+    [iarch encodeObject:@"noattrs" forKey:@"uniqueIdentifier"];
+    [iarch finishEncoding];
+    NSData *idata = [iarch encodedData];
+    [iarch release];
+    NSKeyedUnarchiver *iun = [[NSKeyedUnarchiver alloc] initForReadingFromData:idata error:NULL];
+    [iun setRequiresSecureCoding:YES];
+    CSSearchableItem *noAttrItem = [[CSSearchableItem alloc] initWithCoder:iun];
+    CHECK(noAttrItem == nil);
+    [noAttrItem release];
+    [iun release];
 }
 
 int main(void)

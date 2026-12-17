@@ -99,15 +99,6 @@ static void CSAppendStoreItems(CSInMemoryIndexStore *store, NSMutableArray<CSSea
 }
 
 __attribute__((visibility("hidden")))
-NSArray<CSSearchableItem *> *CSCopyIndexedItemsSnapshot(NSString *indexName)
-{
-    NSString *key = (indexName != nil && [indexName length] > 0) ? indexName : kCSDefaultIndexName;
-    NSMutableArray<CSSearchableItem *> *result = [[NSMutableArray alloc] init];
-    CSAppendStoreItems(CSStoreForName(key), result);
-    return result;
-}
-
-__attribute__((visibility("hidden")))
 NSArray<CSSearchableItem *> *CSCopyAllIndexedItemsSnapshot(void)
 {
     CSEnsureRegistry();
