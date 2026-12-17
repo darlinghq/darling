@@ -19,8 +19,26 @@
 
 #import <CoreSimulator/SimDeviceSet.h>
 #import <darling-stub-forwarding.h>
+#import "SimHandlerRegistry.h"
 
 @implementation SimDeviceSet
+
+- (instancetype)init
+{
+    self = [super init];
+    if (self != nil) {
+        _notificationHandlers = [[NSMutableDictionary alloc] init];
+        _nextNotificationToken = 0;
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    [_notificationHandlers release];
+    _notificationHandlers = nil;
+    [super dealloc];
+}
 
 - (NSArray *)devices
 {
@@ -53,12 +71,15 @@
     return [path length] > 0 ? path : @"/Library/Developer/CoreSimulator/Devices";
 }
 
-// No simulator devices or disk images exist, so the handler is never called: "nothing to report" is a valid state.
-// GUESS: the real return type is not in any public source. The stub already answered 0 and Xcode started with it,
-// so 0 (no token, nothing to unregister) is kept; pointer-width, so it is also safe if the caller expects an object.
+// No simulator devices exist, so registered handlers are retained until unregistered and never invoked.
 - (unsigned long long)registerNotificationHandlerOnQueue:(dispatch_queue_t)queue handler:(id)handler
 {
-    return 0;
+    return SimRegisterHandlerToken(self, &_notificationHandlers, &_nextNotificationToken, queue, handler);
+}
+
+- (BOOL)unregisterNotificationHandler:(unsigned long long)token error:(NSError **)error
+{
+    return SimUnregisterHandlerToken(self, _notificationHandlers, token, error);
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector

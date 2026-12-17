@@ -20,6 +20,7 @@
 #import <CoreSimulator/SimDiskImageManager.h>
 #import <darling-stub-forwarding.h>
 #import <Block.h>
+#import "SimHandlerRegistry.h"
 
 // The Clang block ABI (public: Block-ABI-Apple) puts the invoke function after the isa, the flags and a reserved word.
 // The handler's parameter types are not declared anywhere we may read, so it is called with all-zero arguments (no
@@ -41,8 +42,20 @@ static void SimCallCompletionHandlerWithNothing(id handler)
 
 @synthesize developerDirectory = _developerDirectory;
 
+- (instancetype)init
+{
+    self = [super init];
+    if (self != nil) {
+        _diskImagesUpdatedHandlers = [[NSMutableDictionary alloc] init];
+        _nextDiskImagesUpdatedToken = 0;
+    }
+    return self;
+}
+
 - (void)dealloc
 {
+    [_diskImagesUpdatedHandlers release];
+    _diskImagesUpdatedHandlers = nil;
     [_developerDirectory release];
     [super dealloc];
 }
@@ -59,12 +72,15 @@ static void SimCallCompletionHandlerWithNothing(id handler)
     });
 }
 
-// No disk images exist, so the handler is never called: "nothing changed" is a valid state.
-// GUESS: the real return type is not in any public source. The stub already answered 0 and Xcode started with it,
-// so 0 (no token, nothing to unregister) is kept; pointer-width, so it is also safe if the caller expects an object.
+// No disk images exist, so registered handlers are retained until unregistered and never invoked.
 - (unsigned long long)registerDiskImagesUpdatedHandlerOnQueue:(dispatch_queue_t)queue handler:(id)handler
 {
-    return 0;
+    return SimRegisterHandlerToken(self, &_diskImagesUpdatedHandlers, &_nextDiskImagesUpdatedToken, queue, handler);
+}
+
+- (BOOL)unregisterDiskImagesUpdatedHandler:(unsigned long long)token error:(NSError **)error
+{
+    return SimUnregisterHandlerToken(self, _diskImagesUpdatedHandlers, token, error);
 }
 
 + (instancetype)sharedManager
