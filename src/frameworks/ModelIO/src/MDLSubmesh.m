@@ -102,6 +102,8 @@ static NSUInteger indexElementBytes(MDLIndexBitDepth bitDepth)
                          indexType:(MDLIndexBitDepth)indexType
                       geometryType:(MDLGeometryType)geometryType
 {
+    // Only the index type can change. Re-topologising (for example triangles
+    // to lines or points) is not supported and returns nil.
     if (submesh == nil || submesh.geometryType != geometryType) {
         [self release];
         return nil;
@@ -155,6 +157,7 @@ static NSUInteger indexElementBytes(MDLIndexBitDepth bitDepth)
     NSMutableData *dstData = [[NSMutableData alloc] initWithLength:count * dstElemSize];
     const uint8_t *srcBytes = (const uint8_t *)srcMap.bytes;
     uint8_t *dstBytes = (uint8_t *)[dstData mutableBytes];
+    uint32_t dstMax = dstElemSize == 4 ? UINT32_MAX : (uint32_t)((1u << (dstElemSize * 8)) - 1u);
 
     for (NSUInteger i = 0; i < count; i++) {
         uint32_t value = 0;
@@ -166,6 +169,11 @@ static NSUInteger indexElementBytes(MDLIndexBitDepth bitDepth)
             value = v16;
         } else {
             memcpy(&value, srcBytes + i * 4, sizeof(value));
+        }
+        if (value > dstMax) {
+            // Narrowing must not silently truncate an index.
+            [dstData release];
+            return nil;
         }
         if (indexType == MDLIndexBitDepthUInt8) {
             dstBytes[i] = (uint8_t)value;
