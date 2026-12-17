@@ -539,3 +539,6 @@
 	path = src/external/Quesa
 	url = ../Quesa.git
 	branch = darling
+[submodule "src/external/tinyusdz"]
+	path = src/external/tinyusdz
+	url = ../darling-tinyusdz.git

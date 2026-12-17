@@ -18,28 +18,123 @@
 */
 
 #import <ModelIO/MDLMeshBufferData.h>
-#import <darling-stub-forwarding.h>
+#import <ModelIO/MDLMeshBufferDataAllocator.h>
+#import <ModelIO/MDLMeshBufferMap.h>
+#import "MDLInternal.h"
+
+#ifdef __LP64__
+@implementation MDLMeshBufferData {
+    NSMutableData *_storage;
+    MDLMeshBufferType _type;
+    NSString *_name;
+}
+
+- (instancetype)initWithType:(MDLMeshBufferType)type length:(NSUInteger)length
+{
+    if ((self = [super init]))
+    {
+        _type = type;
+        _storage = [[NSMutableData alloc] initWithLength:length];
+    }
+    return self;
+}
+
+- (instancetype)initWithType:(MDLMeshBufferType)type data:(NSData *)data
+{
+    if ((self = [super init]))
+    {
+        _type = type;
+        _storage = data != nil ? [data mutableCopy] : [[NSMutableData alloc] init];
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    [_storage release];
+    [_name release];
+    [super dealloc];
+}
+
+- (NSData *)data
+{
+    return _storage;
+}
+
+- (NSUInteger)length
+{
+    return _storage.length;
+}
+
+- (MDLMeshBufferType)type
+{
+    return _type;
+}
+
+- (id<MDLMeshBufferAllocator>)allocator
+{
+    static MDLMeshBufferDataAllocator *shared;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        shared = [[MDLMeshBufferDataAllocator alloc] init];
+    });
+    return shared;
+}
+
+- (id<MDLMeshBufferZone>)zone
+{
+    return nil;
+}
+
+- (NSString *)name
+{
+    return _name;
+}
+
+- (void)setName:(NSString *)name
+{
+    if (_name != name)
+    {
+        [_name release];
+        _name = [name copy];
+    }
+}
+
+- (void)fillData:(NSData *)data offset:(NSUInteger)offset
+{
+    // Data that does not fit is dropped rather than written past the end of the buffer.
+    if (offset >= _storage.length)
+        return;
+    NSUInteger count = MIN(data.length, _storage.length - offset);
+    memcpy((char *) _storage.mutableBytes + offset, data.bytes, count);
+}
+
+- (MDLMeshBufferMap *)map
+{
+    // The bytes belong to the buffer, which the map keeps alive.
+    NSMutableData *storage = [_storage retain];
+    return [[[MDLMeshBufferMap alloc] initWithBytes:storage.mutableBytes deallocator:^{
+        [storage release];
+    }] autorelease];
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    MDLMeshBufferData *copy = [[MDLMeshBufferData allocWithZone:zone] initWithType:_type data:_storage];
+    copy.name = _name;
+    return copy;
+}
+
+MDL_STUB_FORWARDING
+
+@end
+
+#else
 
 @implementation MDLMeshBufferData
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-- (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    DarlingStubForwardInvocation(self, anInvocation);
-}
-
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    DarlingStubForwardInvocation(self, anInvocation);
-}
+MDL_STUB_FORWARDING
 
 @end
+
+#endif
