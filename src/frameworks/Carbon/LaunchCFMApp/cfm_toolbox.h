@@ -143,6 +143,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_current_a5);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_event_queue);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_fcbs_ptr);
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_vcb_q_hdr);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_drv_q_hdr);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_sevt_enb);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_te_scrp_handle);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_te_scrp_length);

@@ -2641,6 +2641,64 @@ extern "C" void* _FSGetVCBQHdr(void)
 	return g_vcbQueue;
 }
 
+// ---- The drive queue ---------------------------------------------------------------------------------------------
+//
+// The queue that GetDrvQHdr names holds a drive queue element for each volume (Inside Macintosh: Files, "The Drive Queue"): the link, the
+// type (1: the size is in two words), the drive number, the driver reference number, the file system ID and the size in 512-byte blocks,
+// with four flag bytes before the element. The numbers are those PBHGetVInfo gives the volume (ioVDrvInfo, ioVDRefNum, ioVFSID), so the
+// queue and the volume calls describe the same volumes. The queue is made again each time it is asked for, in the same memory.
+
+static const int kDrvQElSize = 16;
+static const int kDrvQSlotSize = 4 + kDrvQElSize;   // the flag bytes come first
+static const int kDrvQMaxDrives = 32;
+static uint8_t* g_drvQueue;
+
+extern "C" void* _FSGetDrvQHdr(void)
+{
+	std::lock_guard<std::mutex> lock(g_fcbLock);
+
+	if (!g_drvQueue)
+		g_drvQueue = (uint8_t*) _RecordNewPtr(10 + kDrvQMaxDrives * kDrvQSlotSize);
+	if (!g_drvQueue)
+		return nullptr;
+	memset(g_drvQueue, 0, 10 + kDrvQMaxDrives * kDrvQSlotSize);
+
+	std::vector<FSVolume> volumes;
+	size_t count = 0;
+
+	if (fsVolumeList(volumes))
+		count = std::min<size_t>(volumes.size(), kDrvQMaxDrives);
+	for (size_t i = 0; i < count; i++)
+	{
+		FSVolumeInfo info;
+		memset(&info, 0, sizeof info);
+		if (FSGetVolumeInfo(volumes[i].vRefNum, 0, nullptr, kFSVolInfoSizes | kFSVolInfoFSInfo | kFSVolInfoDriveInfo, &info,
+			nullptr, nullptr) != noErr)
+			info = FSVolumeInfo();
+
+		uint8_t* slot = g_drvQueue + 10 + i * kDrvQSlotSize;
+		uint8_t* element = slot + 4;
+		uint64_t blocks = info.totalBytes / 512;
+
+		slot[0] = volumes[i].readOnly ? 0x80 : 0;      // bit 7: the volume on the drive is locked
+		slot[1] = 8;                                   // a disk that cannot be ejected is in the drive
+		putBE32(element, i + 1 < count ? (uint32_t) (uintptr_t) (slot + kDrvQSlotSize + 4) : 0);   // qLink
+		putBE16(element + 4, 1);                       // qType: the size is in dQDrvSz and dQDrvSz2
+		putBE16(element + 6, info.driveNumber);        // dQDrive
+		putBE16(element + 8, (uint16_t) info.driverRefNum);   // dQRefNum
+		putBE16(element + 10, (uint16_t) info.filesystemID);  // dQFSID
+		putBE16(element + 12, (uint16_t) blocks);      // dQDrvSz: the low word of the block count
+		putBE16(element + 14, (uint16_t) (blocks >> 16));     // dQDrvSz2: the high word
+	}
+	// the queue header: qFlags, qHead, qTail
+	if (count)
+	{
+		putBE32(g_drvQueue + 2, (uint32_t) (uintptr_t) (g_drvQueue + 10 + 4));
+		putBE32(g_drvQueue + 6, (uint32_t) (uintptr_t) (g_drvQueue + 10 + (count - 1) * kDrvQSlotSize + 4));
+	}
+	return g_drvQueue;
+}
+
 #else
 void fcbForkOpened(FSIORefNum) {}
 void fcbForkClosed(FSIORefNum) {}
