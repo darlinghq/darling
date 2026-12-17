@@ -269,6 +269,7 @@
   "pfw-MessagesKit": {"dirs": ["src/private-frameworks/MessagesKit"], "deps": []},
   "pfw-MobileAsset": {"dirs": ["src/private-frameworks/MobileAsset"], "deps": []},
   "pfw-MobileDevice": {"dirs": ["src/private-frameworks/MobileDevice"], "deps": []},
+  "pfw-MobileInstallation": {"dirs": ["src/private-frameworks/MobileInstallation"], "deps": []},
   "pfw-MonitorPanel": {"dirs": ["src/private-frameworks/MonitorPanel"], "deps": []},
   "pfw-NLP": {"dirs": ["src/private-frameworks/NLP"], "deps": []},
   "pfw-NetworkStatistics": {"dirs": ["src/private-frameworks/NetworkStatistics"], "deps": []},
