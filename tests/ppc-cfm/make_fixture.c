@@ -10,6 +10,7 @@
 #include "fixture_cdef.h"
 #include "fixture_wdef.h"
 #include "fixture_fcb.h"
+#include "fixture_drvq.h"
 #include "fixture_mace.h"
 #include "fixture_mbar.h"
 #include "fixture_carbonlib.h"
@@ -28,7 +29,7 @@ int main(int argc, char **argv)
 	FILE *f;
 
 	if (argc != 3) {
-		fprintf(stderr, "usage: make_fixture <hello|lifecycle|init-fails|missing-lib|missing-sym|weak-lib|setjmp|foreign-range|foreign-key|slots|toolbox-first|mace|carbonlib|quesa|rave|bundle|port|window|sysres|cdef|wdef|fcb|alert|stdfile|screenmode|mbar> <out.pef>\n");
+		fprintf(stderr, "usage: make_fixture <hello|lifecycle|init-fails|missing-lib|missing-sym|weak-lib|setjmp|foreign-range|foreign-key|slots|toolbox-first|mace|carbonlib|quesa|rave|bundle|port|window|sysres|cdef|wdef|fcb|drvq|alert|stdfile|screenmode|mbar> <out.pef>\n");
 		return 2;
 	}
 	if (strcmp(argv[1], "toolbox-first") == 0)
@@ -51,6 +52,8 @@ int main(int argc, char **argv)
 		len = fx_alert(b);
 	else if (strcmp(argv[1], "fcb") == 0)
 		len = fx_fcb(b);
+	else if (strcmp(argv[1], "drvq") == 0)
+		len = fx_drvq(b);
 	else if (strcmp(argv[1], "cdef") == 0)
 		len = fx_cdef(b);
 	else if (strcmp(argv[1], "wdef") == 0)

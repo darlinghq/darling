@@ -273,6 +273,14 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_get_vcb_q_hdr)
 	return NULL;
 }
 
+/* GetDrvQHdr: the header of the drive queue, which has an element for each volume (Inside Macintosh: Files, "The Drive Queue") */
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_drv_q_hdr)
+{
+	(void)args;
+	*result = file_manager_table(env, "_FSGetDrvQHdr");
+	return NULL;
+}
+
 /* A PowerPC program has no A5 world (Mac OS Runtime Architectures): CurrentA5 is 0, as SetCurrentA5 reports */
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_current_a5)
 {

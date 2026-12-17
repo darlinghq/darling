@@ -530,6 +530,7 @@ typedef ITab * ITabPtr;
 typedef ITabPtr * ITabHandle;
 void MakeITable(CTabHandle cTabH, ITabHandle iTabH, short res);
 void Index2Color(long index, RGBColor *aColor);
+Boolean GetGray(GDHandle device, const RGBColor *backGround, RGBColor *foreGround);
 void SetEntries(short start, short count, ColorSpec *aTable);
 void ProtectEntry(short index, Boolean protect);
 void ReserveEntry(short index, Boolean reserve);
