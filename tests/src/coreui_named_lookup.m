@@ -5,6 +5,7 @@
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 #include <dlfcn.h>
+#include <errno.h>
 #include <math.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
@@ -59,8 +60,8 @@ static void put_le_double(uint8_t *p, double v) {
 
 typedef struct {
     NSMutableData *data;
-    uint32_t blkOff[64];
-    uint32_t blkLen[64];
+    uint32_t blkOff[128];
+    uint32_t blkLen[128];
     uint32_t nBlks;
 } BomBuilder;
 
@@ -81,7 +82,7 @@ static uint32_t bom_add_str(BomBuilder *b, const char *s)
 static uint32_t bom_add_tree_leaf(BomBuilder *b, const uint32_t *keys, const uint32_t *vals,
                                   uint16_t count, uint32_t forward)
 {
-    uint8_t buf[256];
+    uint8_t buf[512];
     put_be16(buf, 1);
     put_be16(buf + 2, count);
     put_be32(buf + 4, forward);
@@ -105,25 +106,82 @@ static uint32_t bom_add_tree_hdr(BomBuilder *b, uint32_t rootBlk, uint32_t pathC
     return bom_add_block(b, hdr, sizeof(hdr));
 }
 
-static uint32_t add_color_csi(BomBuilder *b, uint32_t csID, double r, double g, double bl, double a)
+static uint32_t add_color_csi_ncomp(BomBuilder *b, uint32_t csID, uint32_t ncomp,
+                                    double r, double g, double bl, double a)
 {
-    uint8_t buf[184 + 48];
+    uint8_t buf[184 + 16 + 9 * 8];
+    uint32_t colrLen = 16 + ncomp * 8;
     memset(buf, 0, sizeof(buf));
     put_le32(buf, 0x43545349U);
     put_le32(buf + 4, 1);
     put_le32(buf + 28, csID);
     put_le16(buf + 36, 1009);
-    put_le32(buf + 180, 48);
+    put_le32(buf + 180, colrLen);
     uint8_t *c = buf + 184;
     put_le32(c, 0x434f4c52U);
     put_le32(c + 4, 0);
     put_le32(c + 8, csID);
-    put_le32(c + 12, 4);
-    put_le_double(c + 16, r);
-    put_le_double(c + 24, g);
-    put_le_double(c + 32, bl);
-    put_le_double(c + 40, a);
-    return bom_add_block(b, buf, sizeof(buf));
+    put_le32(c + 12, ncomp);
+    double vals[9] = { r, g, bl, a, 0.0, 0.0, 0.0, 0.0, 0.0 };
+    for (uint32_t i = 0; i < ncomp && i < 9; i++)
+        put_le_double(c + 16 + i * 8, vals[i]);
+    return bom_add_block(b, buf, 184 + colrLen);
+}
+
+static uint32_t add_facet(BomBuilder *b, uint16_t ident)
+{
+    uint8_t f[18];
+    put_le16(f, 0); put_le16(f + 2, 0); put_le16(f + 4, 3);
+    put_le16(f + 6, 1); put_le16(f + 8, 85);
+    put_le16(f + 10, 2); put_le16(f + 12, 220);
+    put_le16(f + 14, 17); put_le16(f + 16, ident);
+    return bom_add_block(b, f, sizeof(f));
+}
+
+static uint32_t add_rkey(BomBuilder *b, uint16_t app, uint16_t ident, uint16_t gamut)
+{
+    uint8_t rk[10];
+    put_le16(rk, 85); put_le16(rk + 2, 220);
+    put_le16(rk + 4, app); put_le16(rk + 6, ident); put_le16(rk + 8, gamut);
+    return bom_add_block(b, rk, sizeof(rk));
+}
+
+static BOOL bom_finish_and_write(BomBuilder *b, const char *vnames[], const uint32_t vblks[],
+                                 uint32_t nvars, const char *path)
+{
+    uint32_t indexOff = (uint32_t)[b->data length];
+    uint32_t indexLen = 4 + b->nBlks * 8;
+    NSMutableData *idx = [NSMutableData dataWithLength:indexLen];
+    uint8_t *ip = (uint8_t *)[idx mutableBytes];
+    put_be32(ip, b->nBlks);
+    for (uint32_t i = 0; i < b->nBlks; i++) {
+        put_be32(ip + 4 + i * 8, b->blkOff[i]);
+        put_be32(ip + 8 + i * 8, b->blkLen[i]);
+    }
+    [b->data appendData:idx];
+
+    uint32_t varsOff = (uint32_t)[b->data length];
+    uint8_t vbuf[256];
+    put_be32(vbuf, nvars);
+    uint32_t vp = 4;
+    for (uint32_t i = 0; i < nvars; i++) {
+        uint8_t nl = (uint8_t)strlen(vnames[i]);
+        put_be32(vbuf + vp, vblks[i]);
+        vbuf[vp + 4] = nl;
+        memcpy(vbuf + vp + 5, vnames[i], nl);
+        vp += 5 + nl;
+    }
+    [b->data appendBytes:vbuf length:vp];
+
+    uint8_t *hdr = (uint8_t *)[b->data mutableBytes];
+    memcpy(hdr, "BOMStore", 8);
+    put_be32(hdr + 8, 1);
+    put_be32(hdr + 12, b->nBlks - 1);
+    put_be32(hdr + 16, indexOff);
+    put_be32(hdr + 20, indexLen);
+    put_be32(hdr + 24, varsOff);
+    put_be32(hdr + 28, vp);
+    return [b->data writeToFile:[NSString stringWithUTF8String:path] atomically:YES];
 }
 
 static BOOL write_cleanroom_car(const char *path)
@@ -137,89 +195,86 @@ static BOOL write_cleanroom_car(const char *path)
     put_le32(kfmt, 0x6b666d74U);
     put_le32(kfmt + 4, 0);
     put_le32(kfmt + 8, 5);
-    put_le32(kfmt + 12, 1);  /* Element */
-    put_le32(kfmt + 16, 2);  /* Part */
-    put_le32(kfmt + 20, 7);  /* Appearance */
-    put_le32(kfmt + 24, 17); /* Identifier */
-    put_le32(kfmt + 28, 24); /* DisplayGamut */
+    put_le32(kfmt + 12, 1); put_le32(kfmt + 16, 2); put_le32(kfmt + 20, 7);
+    put_le32(kfmt + 24, 17); put_le32(kfmt + 28, 24);
     uint32_t kfmtBlk = bom_add_block(&b, kfmt, sizeof(kfmt));
 
     uint8_t v0[2], v1[2];
-    put_le16(v0, 0);
-    put_le16(v1, 1);
+    put_le16(v0, 0); put_le16(v1, 1);
     uint32_t akKeys[2] = { bom_add_str(&b, "NSAppearanceNameAqua"), bom_add_str(&b, "NSAppearanceNameDarkAqua") };
     uint32_t akVals[2] = { bom_add_block(&b, v0, 2), bom_add_block(&b, v1, 2) };
     uint32_t akTree = bom_add_tree_hdr(&b, bom_add_tree_leaf(&b, akKeys, akVals, 2, 0), 2);
 
-    uint8_t f1[18], f2[18];
-    put_le16(f1, 0); put_le16(f1 + 2, 0); put_le16(f1 + 4, 3);
-    put_le16(f1 + 6, 1); put_le16(f1 + 8, 85); put_le16(f1 + 10, 2); put_le16(f1 + 12, 220); put_le16(f1 + 14, 17); put_le16(f1 + 16, 1);
-    memcpy(f2, f1, sizeof(f1));
-    put_le16(f2 + 16, 2);
-    uint32_t fkKeys[2] = { bom_add_str(&b, "TestUniversal"), bom_add_str(&b, "TestAquaDark") };
-    uint32_t fkVals[2] = { bom_add_block(&b, f1, sizeof(f1)), bom_add_block(&b, f2, sizeof(f2)) };
-    uint32_t fkTree = bom_add_tree_hdr(&b, bom_add_tree_leaf(&b, fkKeys, fkVals, 2, 0), 2);
-
-    uint8_t rk1[10], rk2[10], rk3[10];
-    put_le16(rk1, 85); put_le16(rk1 + 2, 220); put_le16(rk1 + 4, 0); put_le16(rk1 + 6, 1); put_le16(rk1 + 8, 0);
-    put_le16(rk2, 85); put_le16(rk2 + 2, 220); put_le16(rk2 + 4, 0); put_le16(rk2 + 6, 2); put_le16(rk2 + 8, 0);
-    put_le16(rk3, 85); put_le16(rk3 + 2, 220); put_le16(rk3 + 4, 1); put_le16(rk3 + 6, 2); put_le16(rk3 + 8, 0);
-
-    uint32_t leaf2Keys[1] = { bom_add_block(&b, rk3, sizeof(rk3)) };
-    uint32_t leaf2Vals[1] = { add_color_csi(&b, 4, 0.3, 0.9, 0.2, 0.75) };
-    uint32_t leaf2 = bom_add_tree_leaf(&b, leaf2Keys, leaf2Vals, 1, 0);
-
-    uint32_t leaf1Keys[2] = { bom_add_block(&b, rk1, sizeof(rk1)), bom_add_block(&b, rk2, sizeof(rk2)) };
-    uint32_t leaf1Vals[2] = { add_color_csi(&b, 1, 0.9, 0.4, 0.1, 1.0), add_color_csi(&b, 1, 0.1, 0.2, 0.8, 1.0) };
-    uint32_t leaf1 = bom_add_tree_leaf(&b, leaf1Keys, leaf1Vals, 2, leaf2);
-
-    uint8_t rootBuf[12 + 8];
-    put_be16(rootBuf, 0); put_be16(rootBuf + 2, 1); put_be32(rootBuf + 4, 0); put_be32(rootBuf + 8, 0);
-    put_be32(rootBuf + 12, leaf1); put_be32(rootBuf + 16, leaf1Keys[1]);
-    uint32_t rendTree = bom_add_tree_hdr(&b, bom_add_block(&b, rootBuf, sizeof(rootBuf)), 3);
-
-    uint32_t indexOff = (uint32_t)[b.data length];
-    uint32_t indexLen = 4 + b.nBlks * 8;
-    NSMutableData *idx = [NSMutableData dataWithLength:indexLen];
-    uint8_t *ip = (uint8_t *)[idx mutableBytes];
-    put_be32(ip, b.nBlks);
-    for (uint32_t i = 0; i < b.nBlks; i++) {
-        put_be32(ip + 4 + i * 8, b.blkOff[i]);
-        put_be32(ip + 8 + i * 8, b.blkLen[i]);
+    const char *fnames[7] = {
+        "TestUniversal", "TestAquaDark", "TestGamutAll",
+        "TestGamutUnivSrgb", "TestGamutSrgbOnly", "TestBadNcomp0", "TestBadNcomp9"
+    };
+    uint32_t fkKeys[7], fkVals[7];
+    for (uint16_t i = 0; i < 7; i++) {
+        fkKeys[i] = bom_add_str(&b, fnames[i]);
+        fkVals[i] = add_facet(&b, (uint16_t)(i + 1));
     }
-    [b.data appendData:idx];
+    uint32_t fkTree = bom_add_tree_hdr(&b, bom_add_tree_leaf(&b, fkKeys, fkVals, 7, 0), 7);
 
-    uint32_t varsOff = (uint32_t)[b.data length];
+    uint32_t l2Keys[9] = {
+        add_rkey(&b, 1, 2, 0), add_rkey(&b, 0, 3, 0), add_rkey(&b, 0, 3, 1),
+        add_rkey(&b, 0, 3, 2), add_rkey(&b, 0, 4, 0), add_rkey(&b, 0, 4, 1),
+        add_rkey(&b, 0, 5, 1), add_rkey(&b, 0, 6, 0), add_rkey(&b, 0, 7, 0),
+    };
+    uint32_t l2Vals[9] = {
+        add_color_csi_ncomp(&b, 4, 4, 0.3, 0.9, 0.2, 0.75),
+        add_color_csi_ncomp(&b, 1, 4, 0.2, 0.2, 0.2, 1.0),
+        add_color_csi_ncomp(&b, 1, 4, 0.4, 0.4, 0.4, 1.0),
+        add_color_csi_ncomp(&b, 3, 4, 0.6, 0.6, 0.6, 1.0),
+        add_color_csi_ncomp(&b, 1, 4, 0.25, 0.25, 0.25, 1.0),
+        add_color_csi_ncomp(&b, 1, 4, 0.45, 0.45, 0.45, 1.0),
+        add_color_csi_ncomp(&b, 1, 4, 0.55, 0.55, 0.55, 1.0),
+        add_color_csi_ncomp(&b, 1, 0, 0.0, 0.0, 0.0, 1.0),
+        add_color_csi_ncomp(&b, 1, 9, 0.0, 0.0, 0.0, 1.0),
+    };
+    uint32_t leaf2 = bom_add_tree_leaf(&b, l2Keys, l2Vals, 9, 0);
+
+    uint32_t l1Keys[2] = { add_rkey(&b, 0, 1, 0), add_rkey(&b, 0, 2, 0) };
+    uint32_t l1Vals[2] = {
+        add_color_csi_ncomp(&b, 1, 4, 0.9, 0.4, 0.1, 1.0),
+        add_color_csi_ncomp(&b, 1, 4, 0.1, 0.2, 0.8, 1.0),
+    };
+    uint32_t leaf1 = bom_add_tree_leaf(&b, l1Keys, l1Vals, 2, leaf2);
+
+    uint8_t rootBuf[20];
+    put_be16(rootBuf, 0); put_be16(rootBuf + 2, 1); put_be32(rootBuf + 4, 0); put_be32(rootBuf + 8, 0);
+    put_be32(rootBuf + 12, leaf1); put_be32(rootBuf + 16, l1Keys[1]);
+    uint32_t rendTree = bom_add_tree_hdr(&b, bom_add_block(&b, rootBuf, sizeof(rootBuf)), 11);
+
     const char *vnames[4] = { "KEYFORMAT", "APPEARANCEKEYS", "FACETKEYS", "RENDITIONS" };
     uint32_t vblks[4] = { kfmtBlk, akTree, fkTree, rendTree };
-    uint8_t vbuf[128];
-    put_be32(vbuf, 4);
-    uint32_t vp = 4;
-    for (int i = 0; i < 4; i++) {
-        uint8_t nl = (uint8_t)strlen(vnames[i]);
-        put_be32(vbuf + vp, vblks[i]);
-        vbuf[vp + 4] = nl;
-        memcpy(vbuf + vp + 5, vnames[i], nl);
-        vp += 5 + nl;
-    }
-    [b.data appendBytes:vbuf length:vp];
+    return bom_finish_and_write(&b, vnames, vblks, 4, path);
+}
 
-    uint8_t *hdr = (uint8_t *)[b.data mutableBytes];
-    memcpy(hdr, "BOMStore", 8);
-    put_be32(hdr + 8, 1);
-    put_be32(hdr + 12, b.nBlks - 1);
-    put_be32(hdr + 16, indexOff);
-    put_be32(hdr + 20, indexLen);
-    put_be32(hdr + 24, varsOff);
-    put_be32(hdr + 28, vp);
+static BOOL write_cyclic_car(const char *path)
+{
+    BomBuilder b;
+    memset(&b, 0, sizeof(b));
+    b.data = [NSMutableData dataWithLength:512];
+    b.nBlks = 1;
 
-    return [b.data writeToFile:[NSString stringWithUTF8String:path] atomically:YES];
+    uint8_t node[20];
+    put_be16(node, 0); put_be16(node + 2, 1);
+    put_be32(node + 4, 1); /* forward self-cycle to block 1 */
+    put_be32(node + 8, 0);
+    put_be32(node + 12, 1); /* child self-cycle to block 1 */
+    put_be32(node + 16, 0);
+    uint32_t nodeBlk = bom_add_block(&b, node, sizeof(node));
+    uint32_t treeBlk = bom_add_tree_hdr(&b, nodeBlk, 1);
+
+    const char *vnames[1] = { "APPEARANCEKEYS" };
+    uint32_t vblks[1] = { treeBlk };
+    return bom_finish_and_write(&b, vnames, vblks, 1, path);
 }
 
 static BOOL color_matches(id nc, const char *expName, double r, double g, double bl, double a)
 {
-    if (nc == nil) return NO;
-    if (![[nc name] isEqualToString:[NSString stringWithUTF8String:expName]]) return NO;
+    if (nc == nil || ![[nc name] isEqualToString:[NSString stringWithUTF8String:expName]]) return NO;
     if ([nc systemColorName] != nil || [nc substituteWithSystemColor] != NO) return NO;
     CGColorRef cg = [nc cgColor];
     if (cg == NULL || CGColorGetNumberOfComponents(cg) != 4) return NO;
@@ -227,15 +282,27 @@ static BOOL color_matches(id nc, const char *expName, double r, double g, double
     return fabs(c[0] - r) < 1e-4 && fabs(c[1] - g) < 1e-4 && fabs(c[2] - bl) < 1e-4 && fabs(c[3] - a) < 1e-4;
 }
 
+static BOOL make_temp_car(char *tmpl)
+{
+    int fd = mkstemps(tmpl, 4);
+    if (fd < 0) return NO;
+    close(fd);
+    return YES;
+}
+
 int main(void)
 {
     char carPath[] = "/tmp/coreui_named_lookup_XXXXXX.car";
     char badPath[] = "/tmp/coreui_named_bad_XXXXXX.car";
-    int fd1 = mkstemps(carPath, 4);
-    int fd2 = mkstemps(badPath, 4);
-    if (fd1 < 0 || fd2 < 0) return 1;
-    close(fd1);
-    close(fd2);
+    char cycPath[] = "/tmp/coreui_named_cyc_XXXXXX.car";
+    if (!make_temp_car(carPath)) return 1;
+    if (!make_temp_car(badPath)) { unlink(carPath); return 1; }
+    if (!make_temp_car(cycPath)) { unlink(carPath); unlink(badPath); return 1; }
+
+    int pipefd[2] = { -1, -1 };
+    int savedErr = dup(STDERR_FILENO);
+    BOOL capturedErr = (savedErr >= 0 && pipe(pipefd) == 0);
+    if (capturedErr) dup2(pipefd[1], STDERR_FILENO);
 
     @autoreleasepool {
         void *h = dlopen("/System/Library/PrivateFrameworks/CoreUI.framework/CoreUI", RTLD_NOW);
@@ -248,73 +315,89 @@ int main(void)
               [colCls instancesRespondToSelector:@selector(systemColorName)] &&
               [colCls instancesRespondToSelector:@selector(substituteWithSystemColor)],
               "CUINamedColor exposes expected selectors");
-
         test_check(write_cleanroom_car(carPath), "synthesized clean-room .car fixture");
-
-        int pipefd[2] = { -1, -1 };
-        int savedErr = dup(STDERR_FILENO);
-        BOOL capturedErr = (savedErr >= 0 && pipe(pipefd) == 0);
-        if (capturedErr) dup2(pipefd[1], STDERR_FILENO);
 
         NSError *err = nil;
         id cat = [[catCls alloc] initWithURL:[NSURL fileURLWithPath:[NSString stringWithUTF8String:carPath]] error:&err];
         test_check(cat != nil && err == nil, "CUICatalog initWithURL succeeds on clean-room .car");
-
         NSArray *expectedApps = [NSArray arrayWithObjects:@"NSAppearanceNameAqua", @"NSAppearanceNameDarkAqua", nil];
         test_check([[cat appearanceNames] isEqualToArray:expectedApps], "appearanceNames extracted from APPEARANCEKEYS");
 
         for (NSInteger gamut = 0; gamut <= 1; gamut++) {
-            id uAqua = [cat colorWithName:@"TestUniversal" displayGamut:gamut deviceIdiom:0 appearanceName:@"NSAppearanceNameAqua"];
-            id uNil  = [cat colorWithName:@"TestUniversal" displayGamut:gamut deviceIdiom:0 appearanceName:nil];
-            id uDark = [cat colorWithName:@"TestUniversal" displayGamut:gamut deviceIdiom:0 appearanceName:@"NSAppearanceNameDarkAqua"];
-            test_check(color_matches(uAqua, "TestUniversal", 0.9, 0.4, 0.1, 1.0), "TestUniversal Aqua matches");
-            test_check(color_matches(uNil,  "TestUniversal", 0.9, 0.4, 0.1, 1.0), "TestUniversal nil defaults to Aqua");
-            test_check(uDark == nil, "TestUniversal DarkAqua returns nil");
-
-            id adAqua = [cat colorWithName:@"TestAquaDark" displayGamut:gamut deviceIdiom:0 appearanceName:@"NSAppearanceNameAqua"];
-            id adNil  = [cat colorWithName:@"TestAquaDark" displayGamut:gamut deviceIdiom:0 appearanceName:nil];
-            id adDark = [cat colorWithName:@"TestAquaDark" displayGamut:gamut deviceIdiom:0 appearanceName:@"NSAppearanceNameDarkAqua"];
-            test_check(color_matches(adAqua, "TestAquaDark", 0.1, 0.2, 0.8, 1.0), "TestAquaDark Aqua matches");
-            test_check(color_matches(adNil,  "TestAquaDark", 0.1, 0.2, 0.8, 1.0), "TestAquaDark nil matches Aqua");
-            test_check(color_matches(adDark, "TestAquaDark", 0.3, 0.9, 0.2, 0.75), "TestAquaDark DarkAqua matches");
-
-            test_check([cat colorWithName:@"__nonexistent_x57__" displayGamut:gamut deviceIdiom:0 appearanceName:@"NSAppearanceNameAqua"] == nil,
-                  "nonexistent color returns nil");
+            test_check(color_matches([cat colorWithName:@"TestUniversal" displayGamut:gamut deviceIdiom:0 appearanceName:@"NSAppearanceNameAqua"], "TestUniversal", 0.9, 0.4, 0.1, 1.0), "TestUniversal Aqua matches");
+            test_check(color_matches([cat colorWithName:@"TestUniversal" displayGamut:gamut deviceIdiom:0 appearanceName:nil], "TestUniversal", 0.9, 0.4, 0.1, 1.0), "TestUniversal nil defaults to Aqua");
+            test_check([cat colorWithName:@"TestUniversal" displayGamut:gamut deviceIdiom:0 appearanceName:@"NSAppearanceNameDarkAqua"] == nil, "TestUniversal DarkAqua returns nil");
+            test_check(color_matches([cat colorWithName:@"TestAquaDark" displayGamut:gamut deviceIdiom:0 appearanceName:@"NSAppearanceNameAqua"], "TestAquaDark", 0.1, 0.2, 0.8, 1.0), "TestAquaDark Aqua matches");
+            test_check(color_matches([cat colorWithName:@"TestAquaDark" displayGamut:gamut deviceIdiom:0 appearanceName:nil], "TestAquaDark", 0.1, 0.2, 0.8, 1.0), "TestAquaDark nil matches Aqua");
+            test_check(color_matches([cat colorWithName:@"TestAquaDark" displayGamut:gamut deviceIdiom:0 appearanceName:@"NSAppearanceNameDarkAqua"], "TestAquaDark", 0.3, 0.9, 0.2, 0.75), "TestAquaDark DarkAqua matches");
+            test_check([cat colorWithName:@"__nonexistent_x57__" displayGamut:gamut deviceIdiom:0 appearanceName:@"NSAppearanceNameAqua"] == nil, "nonexistent color returns nil");
         }
+        test_check(color_matches([cat colorWithName:@"TestGamutAll" displayGamut:0 deviceIdiom:0 appearanceName:nil], "TestGamutAll", 0.4, 0.4, 0.4, 1.0), "gamut=0 picks sRGB over Universal");
+        test_check(color_matches([cat colorWithName:@"TestGamutAll" displayGamut:1 deviceIdiom:0 appearanceName:nil], "TestGamutAll", 0.6, 0.6, 0.6, 1.0), "gamut=1 picks P3 over Universal and sRGB");
+        test_check(color_matches([cat colorWithName:@"TestGamutUnivSrgb" displayGamut:0 deviceIdiom:0 appearanceName:nil], "TestGamutUnivSrgb", 0.45, 0.45, 0.45, 1.0), "gamut=0 picks sRGB over Universal");
+        test_check(color_matches([cat colorWithName:@"TestGamutUnivSrgb" displayGamut:1 deviceIdiom:0 appearanceName:nil], "TestGamutUnivSrgb", 0.25, 0.25, 0.25, 1.0), "gamut=1 picks Universal over sRGB fallback");
+        test_check(color_matches([cat colorWithName:@"TestGamutSrgbOnly" displayGamut:1 deviceIdiom:0 appearanceName:nil], "TestGamutSrgbOnly", 0.55, 0.55, 0.55, 1.0), "gamut=1 falls back to sRGB when P3 and Universal absent");
+        test_check([cat colorWithName:@"TestBadNcomp0" displayGamut:0 deviceIdiom:0 appearanceName:nil] == nil, "COLR ncomp=0 rejected safely");
+        test_check([cat colorWithName:@"TestBadNcomp9" displayGamut:0 deviceIdiom:0 appearanceName:nil] == nil, "COLR ncomp=9 rejected safely");
+
         test_check([cat colorWithName:nil displayGamut:0 deviceIdiom:0 appearanceName:nil] == nil, "nil color name returns nil");
         test_check([cat colorWithName:@"" displayGamut:0 deviceIdiom:0 appearanceName:nil] == nil, "empty color name returns nil");
-        test_check([cat imageWithName:@"star" scaleFactor:2.0 displayGamut:0 layoutDirection:0 appearanceName:@"NSAppearanceNameAqua" locale:nil] == nil,
-              "imageWithName returns nil");
-        test_check([cat namedVectorGlyphWithName:@"star" scaleFactor:2.0 deviceIdiom:0 layoutDirection:0 glyphSize:0 glyphWeight:0 glyphPointSize:16.0 appearanceName:@"NSAppearanceNameAqua" locale:nil] == nil,
-              "namedVectorGlyphWithName returns nil");
+        test_check([cat imageWithName:@"star" scaleFactor:2.0 displayGamut:0 layoutDirection:0 appearanceName:@"NSAppearanceNameAqua" locale:nil] == nil, "imageWithName returns nil");
+        test_check([cat namedVectorGlyphWithName:@"star" scaleFactor:2.0 deviceIdiom:0 layoutDirection:0 glyphSize:0 glyphWeight:0 glyphPointSize:16.0 appearanceName:@"NSAppearanceNameAqua" locale:nil] == nil, "namedVectorGlyphWithName returns nil");
         [cat release];
 
-        uint8_t badBytes[600];
-        memset(badBytes, 0xFF, sizeof(badBytes));
+        uint8_t badBytes[512];
+        memset(badBytes, 0, sizeof(badBytes));
         memcpy(badBytes, "BOMStore", 8);
+        put_be32(badBytes + 8, 1);
+        put_be32(badBytes + 16, 0x7FFFFFFFU); put_be32(badBytes + 20, 64);
+        put_be32(badBytes + 24, 0x7FFFFFFFU); put_be32(badBytes + 28, 64);
         [[NSData dataWithBytes:badBytes length:sizeof(badBytes)] writeToFile:[NSString stringWithUTF8String:badPath] atomically:YES];
         id badCat = [[catCls alloc] initWithURL:[NSURL fileURLWithPath:[NSString stringWithUTF8String:badPath]] error:NULL];
         test_check(badCat != nil && [[badCat appearanceNames] count] == 0 &&
               [badCat colorWithName:@"TestUniversal" displayGamut:0 deviceIdiom:0 appearanceName:nil] == nil,
-              "malformed .car safely yields empty appearances and nil color");
+              "OOB indexOffset/varsOffset safely yields empty appearances and nil color");
         [badCat release];
 
-        if (capturedErr) {
-            fflush(stderr);
-            dup2(savedErr, STDERR_FILENO);
-            close(savedErr);
-            close(pipefd[1]);
-            char errBuf[4096];
-            ssize_t n = read(pipefd[0], errBuf, sizeof(errBuf) - 1);
-            close(pipefd[0]);
-            errBuf[(n > 0) ? n : 0] = '\0';
-            test_check(strstr(errBuf, "Stub called:") == NULL, "zero Stub called messages on stderr");
-        } else if (savedErr >= 0) {
-            close(savedErr);
+        test_check(write_cyclic_car(cycPath), "synthesized cyclic BOM tree fixture");
+        id cycCat = [[catCls alloc] initWithURL:[NSURL fileURLWithPath:[NSString stringWithUTF8String:cycPath]] error:NULL];
+        test_check(cycCat != nil && [[cycCat appearanceNames] count] == 0 &&
+              [cycCat colorWithName:@"TestUniversal" displayGamut:0 deviceIdiom:0 appearanceName:nil] == nil,
+              "cyclic BOM B-tree terminates safely");
+        [cycCat release];
+    }
+
+    if (capturedErr) {
+        fflush(stderr);
+        dup2(savedErr, STDERR_FILENO);
+        close(savedErr);
+        close(pipefd[1]);
+        const char needle[] = "Stub called:";
+        const size_t needleLen = sizeof(needle) - 1;
+        char win[512];
+        size_t keep = 0;
+        BOOL sawStub = NO;
+        for (;;) {
+            ssize_t n = read(pipefd[0], win + keep, sizeof(win) - 1 - keep);
+            if (n < 0) {
+                if (errno == EINTR) continue;
+                break;
+            }
+            if (n == 0) break;
+            size_t total = keep + (size_t)n;
+            win[total] = '\0';
+            if (strstr(win, needle) != NULL) sawStub = YES;
+            keep = (total >= needleLen - 1) ? (needleLen - 1) : total;
+            if (keep > 0) memmove(win, win + total - keep, keep);
         }
+        close(pipefd[0]);
+        test_check(!sawStub, "zero Stub called messages on stderr");
+    } else if (savedErr >= 0) {
+        close(savedErr);
     }
 
     unlink(carPath);
     unlink(badPath);
+    unlink(cycPath);
     return g_fail;
 }
