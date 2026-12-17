@@ -27,6 +27,19 @@ static void checkError(NSError *error)
     CHECK([error code] == EPErrorGeneric);
 }
 
+__attribute__((noinline))
+static void invokeAsyncAccess(EPDeveloperTool *tool, dispatch_semaphore_t sem, pthread_t callerThread,
+                              BOOL *calledOut, BOOL *grantedOut, BOOL *asyncOut)
+{
+    int stackSentinel = 0x5A5A;
+    [tool requestDeveloperToolAccessWithCompletionHandler:^(BOOL granted) {
+        *calledOut = (stackSentinel == 0x5A5A);
+        *grantedOut = granted;
+        *asyncOut = !pthread_equal(pthread_self(), callerThread);
+        dispatch_semaphore_signal(sem);
+    }];
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -75,6 +88,16 @@ int main(void)
         CHECK([policy addPolicyExceptionForURL:missingURL error:&err] == NO);
         checkError(err);
 
+        err = nil;
+        CHECK([policy addPolicyExceptionForURL:(NSURL *)@"not-a-url" error:&err] == NO);
+        checkError(err);
+
+        NSString *tempDir = [NSString stringWithFormat:@"/tmp/darling_ep_dir_%d", (int)getpid()];
+        CHECK([[NSFileManager defaultManager] createDirectoryAtPath:tempDir withIntermediateDirectories:NO attributes:nil error:NULL]);
+        err = nil;
+        CHECK([policy addPolicyExceptionForURL:[NSURL fileURLWithPath:tempDir] error:&err] == YES && err == nil);
+        [[NSFileManager defaultManager] removeItemAtPath:tempDir error:NULL];
+
         [[NSFileManager defaultManager] removeItemAtPath:tempPath error:NULL];
         [policy release];
 
@@ -88,16 +111,11 @@ int main(void)
 
         dispatch_semaphore_t sem = dispatch_semaphore_create(0);
         pthread_t callerThread = pthread_self();
-        __block BOOL callbackCalled = NO;
-        __block BOOL callbackGranted = NO;
-        __block BOOL callbackAsync = NO;
+        BOOL callbackCalled = NO;
+        BOOL callbackGranted = NO;
+        BOOL callbackAsync = NO;
 
-        [tool requestDeveloperToolAccessWithCompletionHandler:^(BOOL granted) {
-            callbackCalled = YES;
-            callbackGranted = granted;
-            callbackAsync = !pthread_equal(pthread_self(), callerThread);
-            dispatch_semaphore_signal(sem);
-        }];
+        invokeAsyncAccess(tool, sem, callerThread, &callbackCalled, &callbackGranted, &callbackAsync);
 
         long waitResult = dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
         CHECK(waitResult == 0);
