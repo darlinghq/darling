@@ -62,6 +62,19 @@ static const char* hostPrefixPath(void)
 #define HOST_ROOT ""
 #endif
 
+// The prefix's directory as this process opens it: the mappings are links in the prefix, so a guest
+// process reaches them through the host's root, as it reaches every other host file.
+static const char* prefixForFiles(void)
+{
+	static char path[PATH_MAX * 2];
+	const char* prefix = hostPrefixPath();
+
+	if (prefix == NULL)
+		return NULL;
+	snprintf(path, sizeof(path), "%s%s", HOST_ROOT, prefix);
+	return path;
+}
+
 static void usage(FILE* out)
 {
 	fprintf(out,
@@ -196,7 +209,7 @@ static bool toDarling(const char* path)
 		puts(norm);
 	// A host directory the user mapped under a name of its own is named by that mapping: that is the
 	// whole point of making one.
-	else if (hostPrefix != NULL && darpathMapHostToGuest(hostPrefix, SYSTEM_ROOT, norm, mapped, sizeof(mapped)))
+	else if (hostPrefix != NULL && darpathMapHostToGuest(prefixForFiles(), SYSTEM_ROOT, norm, mapped, sizeof(mapped)))
 		puts(mapped);
 	else
 		printf("%s%s\n", SYSTEM_ROOT, strcmp(norm, "/") == 0 ? "" : norm);
@@ -240,7 +253,7 @@ static bool toLinux(const char* path)
 	}
 
 	// A guest path under a mapped name is the host directory that name stands for.
-	if (darpathMapGuestToHost(hostPrefix, SYSTEM_ROOT, norm, mapped, sizeof(mapped)))
+	if (darpathMapGuestToHost(prefixForFiles(), SYSTEM_ROOT, norm, mapped, sizeof(mapped)))
 	{
 		puts(mapped);
 		return true;
@@ -351,7 +364,7 @@ int main(int argc, char** argv)
 	if (action != ACTION_CONVERT)
 	{
 		enum darpath_map_error error = DARPATH_MAP_OK;
-		const char* prefix = hostPrefixPath();
+		const char* prefix = prefixForFiles();
 
 		if (prefix == NULL)
 		{
