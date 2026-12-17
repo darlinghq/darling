@@ -3,6 +3,8 @@
 # (no stand-in, no signature: Apple tools cannot sign i386). For arm64 and x86_64, ld64 needs every dylib to link some
 # libSystem*.dylib, so we link a stand-in .tbd and strip_dep.py removes that load command.
 set -euo pipefail
+HYGIENE_REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../../.." && pwd)"
+[ ! -x "$HYGIENE_REPO/tests/mldr/macos/check_licence_hygiene.sh" ] || "$HYGIENE_REPO/tests/mldr/macos/check_licence_hygiene.sh" --staged --repo "$HYGIENE_REPO"
 SRC="$1"; OUT="$2"; ARCH="${3:-arm64}"
 case "$ARCH" in arm64) ASM=libsystem.s ;; x86_64) ASM=libsystem_x86_64.s ;;
 	i386) ASM=libsystem_i386.s ;; *) echo "build.sh: bad arch $ARCH" >&2; exit 2 ;; esac

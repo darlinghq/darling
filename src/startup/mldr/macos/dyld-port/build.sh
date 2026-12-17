@@ -5,6 +5,7 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../../.." && pwd)"
+[ ! -x "$REPO/tests/mldr/macos/check_licence_hygiene.sh" ] || "$REPO/tests/mldr/macos/check_licence_hygiene.sh" --staged --repo "$REPO"
 EXT="${EXT:-$REPO/build-macos/dyld/ext}"
 OUT="${OUT:-$REPO/build-macos/dyld/out}"
 SDK="${SDK:-$(xcrun --sdk macosx --show-sdk-path)}" # HDRS=darling uses it only to grep the objects for SDK paths
