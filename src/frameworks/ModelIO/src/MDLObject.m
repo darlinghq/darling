@@ -119,26 +119,44 @@
     if (children == _children) {
         return;
     }
-    id<MDLObjectContainerComponent> newChildren = [children retain];
     for (MDLObject *old in [_children objects]) {
         if (old.parent == self) {
             old.parent = nil;
         }
     }
-    [_children release];
-    _children = newChildren;
-    for (MDLObject *child in [_children objects]) {
+    // Self or an ancestor as a child would make the parent chain loop, and the container would
+    // retain it, as -addChild: refuses. The caller's container may be shared, so when any child
+    // is refused keep a private container of the others instead of editing theirs.
+    NSMutableArray<MDLObject *> *accepted = [NSMutableArray array];
+    BOOL refused = NO;
+    for (MDLObject *child in [children objects]) {
         BOOL cycle = NO;
-        // Self or an ancestor as a child would make the parent chain loop.
         for (MDLObject *ancestor = self; ancestor != nil; ancestor = ancestor.parent) {
             if (ancestor == child) {
                 cycle = YES;
                 break;
             }
         }
-        if (!cycle) {
-            child.parent = self;
+        if (cycle) {
+            refused = YES;
+        } else {
+            [accepted addObject:child];
         }
+    }
+    id<MDLObjectContainerComponent> newChildren;
+    if (refused) {
+        _MDLObjectChildList *list = [[_MDLObjectChildList alloc] init];
+        for (MDLObject *child in accepted) {
+            [list addObject:child];
+        }
+        newChildren = list;
+    } else {
+        newChildren = [children retain];
+    }
+    [_children release];
+    _children = newChildren;
+    for (MDLObject *child in accepted) {
+        child.parent = self;
     }
 }
 
