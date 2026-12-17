@@ -351,37 +351,41 @@ static void testObjectOwnershipEdgeCases(void)
     // setChildren: refuses self and ancestors and does not keep them in the container, so the
     // parent chain stays finite and nothing is retained in a cycle. Every object must dealloc.
     g_countedDeallocs = 0;
-    MDLObject *anc = [[MDLCountedObject alloc] init];
-    MDLObject *desc = [[MDLCountedObject alloc] init];
-    MDLObject *top = [[MDLCountedObject alloc] init];
-    [anc addChild:desc];
-    [top addChild:anc];
-    desc.children = top.children;
-    CHECK(anc.parent == top && desc.parent == anc);
-    CHECK(desc.children.count == 0 && top.children.count == 1);
-    int depth = 0;
-    for (MDLObject *n = desc; n != nil && depth < 10; n = n.parent) {
-        depth++;
+    @autoreleasepool {
+        MDLObject *anc = [[MDLCountedObject alloc] init];
+        MDLObject *desc = [[MDLCountedObject alloc] init];
+        MDLObject *top = [[MDLCountedObject alloc] init];
+        [anc addChild:desc];
+        [top addChild:anc];
+        desc.children = top.children;
+        CHECK(anc.parent == top && desc.parent == anc);
+        CHECK(desc.children.count == 0 && top.children.count == 1);
+        int depth = 0;
+        for (MDLObject *n = desc; n != nil && depth < 10; n = n.parent) {
+            depth++;
+        }
+        CHECK(depth == 3);
+        [top release];
+        [desc release];
+        [anc release];
     }
-    CHECK(depth == 3);
-    [top release];
-    [desc release];
-    [anc release];
     CHECK(g_countedDeallocs == 3);
 
     // Passing the object's own container entry through setChildren: drops it too.
     g_countedDeallocs = 0;
-    MDLObject *selfKid = [[MDLCountedObject alloc] init];
-    MDLObject *other = [[MDLCountedObject alloc] init];
-    MDLObject *owner = [[MDLObject alloc] init];
-    [owner addChild:selfKid];
-    [owner addChild:other];
-    selfKid.children = owner.children;
-    CHECK(selfKid.children.count == 1 && selfKid.children[0] == other);
-    CHECK(other.parent == selfKid && selfKid.parent == owner && owner.children.count == 2);
-    [selfKid release];
-    [other release];
-    [owner release];
+    @autoreleasepool {
+        MDLObject *selfKid = [[MDLCountedObject alloc] init];
+        MDLObject *other = [[MDLCountedObject alloc] init];
+        MDLObject *owner = [[MDLObject alloc] init];
+        [owner addChild:selfKid];
+        [owner addChild:other];
+        selfKid.children = owner.children;
+        CHECK(selfKid.children.count == 1 && selfKid.children[0] == other);
+        CHECK(other.parent == selfKid && selfKid.parent == owner && owner.children.count == 2);
+        [selfKid release];
+        [other release];
+        [owner release];
+    }
     CHECK(g_countedDeallocs == 2);
 
     [newKids release];
