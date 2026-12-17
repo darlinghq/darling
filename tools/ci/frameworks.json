@@ -222,6 +222,7 @@
   "pfw-Bom": {"dirs": ["src/private-frameworks/Bom"], "deps": []},
   "pfw-CPAnalytics": {"dirs": ["src/private-frameworks/CPAnalytics"], "deps": []},
   "pfw-Calculate": {"dirs": ["src/private-frameworks/Calculate"], "deps": []},
+  "pfw-CallstackAnalysis": {"dirs": ["src/private-frameworks/CallstackAnalysis"], "deps": []},
   "pfw-CardKit": {"dirs": ["src/private-frameworks/CardKit"], "deps": []},
   "pfw-ClassroomKit": {"dirs": ["src/private-frameworks/ClassroomKit"], "deps": []},
   "pfw-CloudKitCodeProtobuf": {"dirs": ["src/private-frameworks/CloudKitCodeProtobuf"], "deps": []},
