@@ -7,9 +7,9 @@
 #import <dlfcn.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
-#include <string.h>
 #include <unistd.h>
 
 static int failures;
@@ -80,15 +80,44 @@ int main(void)
 				CHECK([opener respondsToSelector: sel] == NO,
 				      "[opener respondsToSelector:@selector(isSeamlesslyOpeningDocuments)] was YES");
 
-				__block BOOL activeDuringBlock = NO;
+				SEL showSel = sel_registerName("showWindow:contentFrame:withBlock:");
 				void (*sendShow)(id, SEL, id, NSRect, void (^)(void)) =
 					(void (*)(id, SEL, id, NSRect, void (^)(void)))objc_msgSend;
-				sendShow(opener, sel_registerName("showWindow:contentFrame:withBlock:"),
-				         nil, NSMakeRect(0, 0, 0, 0), ^{
-					activeDuringBlock = sendBool((id)cls, sel);
+
+				sendShow(opener, showSel, nil, NSMakeRect(0, 0, 0, 0), NULL);
+				CHECK(sendBool((id)cls, sel) == NO,
+				      "+isSeamlesslyOpeningDocuments must be NO after nil-block showWindow");
+
+				__block BOOL activeOuterBefore = NO;
+				__block BOOL activeInner = NO;
+				__block BOOL activeOuterAfter = NO;
+				sendShow(opener, showSel, nil, NSMakeRect(0, 0, 0, 0), ^{
+					activeOuterBefore = sendBool((id)cls, sel);
+					sendShow(opener, showSel, nil, NSMakeRect(0, 0, 0, 0), ^{
+						activeInner = sendBool((id)cls, sel);
+					});
+					activeOuterAfter = sendBool((id)cls, sel);
 				});
-				CHECK(activeDuringBlock == YES,
-				      "+isSeamlesslyOpeningDocuments should be YES during showWindow block");
+				CHECK(activeOuterBefore == YES,
+				      "+isSeamlesslyOpeningDocuments should be YES in outer showWindow block");
+				CHECK(activeInner == YES,
+				      "+isSeamlesslyOpeningDocuments should be YES in inner showWindow block");
+				CHECK(activeOuterAfter == YES,
+				      "+isSeamlesslyOpeningDocuments must stay YES after inner showWindow returns");
+				CHECK(sendBool((id)cls, sel) == NO,
+				      "+isSeamlesslyOpeningDocuments must return to NO after outer showWindow returns");
+
+				BOOL caught = NO;
+				@try {
+					sendShow(opener, showSel, nil, NSMakeRect(0, 0, 0, 0), ^{
+						[NSException raise: @"QLSeamlessTestException" format: @"unwind check"];
+					});
+				} @catch (NSException *exception) {
+					caught = (exception != nil);
+				}
+				CHECK(caught == YES, "exception raised inside showWindow block was not caught");
+				CHECK(sendBool((id)cls, sel) == NO,
+				      "+isSeamlesslyOpeningDocuments must unwind to NO after exception");
 			}
 			CHECK(sendBool((id)cls, sel) == NO,
 			      "+isSeamlesslyOpeningDocuments must return to NO at rest");
@@ -101,15 +130,29 @@ int main(void)
 			savedStderr = -1;
 		}
 		if (errPipe[0] >= 0) {
-			char buf[4096];
-			ssize_t n = read(errPipe[0], buf, sizeof(buf) - 1);
+			NSMutableData *captured = [NSMutableData data];
+			char chunk[4096];
+			for (;;) {
+				ssize_t n = read(errPipe[0], chunk, sizeof(chunk));
+				if (n > 0) {
+					[captured appendBytes: chunk length: (NSUInteger)n];
+				} else if (n == 0) {
+					break;
+				} else if (errno == EINTR) {
+					continue;
+				} else {
+					break;
+				}
+			}
 			close(errPipe[0]);
 			errPipe[0] = -1;
-			if (n > 0) {
-				buf[n] = '\0';
-				fwrite(buf, 1, (size_t)n, stderr);
-				CHECK(strstr(buf, "Stub called:") == NULL,
-				      "unexpected stub forwarding output: %s", buf);
+			if ([captured length] > 0) {
+				fwrite([captured bytes], 1, [captured length], stderr);
+				NSData *needle = [NSData dataWithBytes: "Stub called:" length: 12];
+				NSRange found = [captured rangeOfData: needle
+				                                options: 0
+				                                  range: NSMakeRange(0, [captured length])];
+				CHECK(found.location == NSNotFound, "unexpected stub forwarding output");
 			}
 		}
 	}
