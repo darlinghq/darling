@@ -110,10 +110,12 @@ static BOOL gkSegmentsIntersect(vector_float2 p1, vector_float2 p2, vector_float
         ((d3 > 0.0f && d4 < 0.0f) || (d3 < 0.0f && d4 > 0.0f))) {
         return YES;
     }
-    if (fabsf(d1) < 1e-5f && gkOnSegment(p1, q1, q2)) return YES;
-    if (fabsf(d2) < 1e-5f && gkOnSegment(p2, q1, q2)) return YES;
-    if (fabsf(d3) < 1e-5f && gkOnSegment(q1, p1, p2)) return YES;
-    if (fabsf(d4) < 1e-5f && gkOnSegment(q2, p1, p2)) return YES;
+    float tol1 = 1e-5f * fmaxf(1.0f, hypotf(q2.x - q1.x, q2.y - q1.y));
+    float tol2 = 1e-5f * fmaxf(1.0f, hypotf(p2.x - p1.x, p2.y - p1.y));
+    if (fabsf(d1) <= tol1 && gkOnSegment(p1, q1, q2)) return YES;
+    if (fabsf(d2) <= tol1 && gkOnSegment(p2, q1, q2)) return YES;
+    if (fabsf(d3) <= tol2 && gkOnSegment(q1, p1, p2)) return YES;
+    if (fabsf(d4) <= tol2 && gkOnSegment(q2, p1, p2)) return YES;
     return NO;
 }
 
@@ -154,12 +156,12 @@ BOOL GKSegmentBlockedByObstacle(vector_float2 p, vector_float2 q, GKPolygonObsta
         return YES;
     }
 
-    float rThresh = (radius > 0.0f) ? fmaxf(0.0f, radius - 1e-4f) : 0.0f;
+    float rThresh = (radius > 1e-4f) ? (radius - 1e-4f) : 0.0f;
     float rThreshSq = rThresh * rThresh;
     for (NSUInteger i = 0; i < n; i++) {
         vector_float2 a = [obs vertexAtIndex:i];
         vector_float2 b = [obs vertexAtIndex:(i + 1) % n];
-        if (radius <= 0.0f) {
+        if (rThresh <= 0.0f) {
             if (gkSegmentsIntersect(p, q, a, b)) {
                 return YES;
             }
