@@ -18,28 +18,58 @@
 */
 
 #import <ModelIO/MDLMeshBufferDataAllocator.h>
-#import <darling-stub-forwarding.h>
+#import <ModelIO/MDLMeshBufferData.h>
+#import <ModelIO/MDLMeshBufferZoneDefault.h>
+#import "_MDLInternal.h"
 
 @implementation MDLMeshBufferDataAllocator
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (id<MDLMeshBufferZone>)newZone:(NSUInteger)capacity
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    return [[MDLMeshBufferZoneDefault alloc] initWithCapacity:capacity allocator:self];
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+- (id<MDLMeshBufferZone>)newZoneForBuffersWithSize:(NSArray<NSNumber *> *)sizes
+                                              andType:(NSArray<NSNumber *> *)types
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    if (types != nil && sizes.count != types.count) {
+        return nil;
+    }
+    NSUInteger totalSize = 0;
+    for (NSNumber *sizeNum in sizes) {
+        totalSize += [sizeNum unsignedIntegerValue];
+    }
+    return [self newZone:totalSize];
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (id<MDLMeshBuffer>)newBuffer:(NSUInteger)length type:(MDLMeshBufferType)type
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    return [[MDLMeshBufferData alloc] initWithType:type length:length allocator:self zone:nil];
 }
 
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
+- (id<MDLMeshBuffer>)newBufferWithData:(NSData *)data type:(MDLMeshBufferType)type
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    return [[MDLMeshBufferData alloc] initWithType:type data:data allocator:self zone:nil];
+}
+
+- (id<MDLMeshBuffer>)newBufferFromZone:(id<MDLMeshBufferZone>)zone
+                                length:(NSUInteger)length
+                                  type:(MDLMeshBufferType)type
+{
+    if (zone != nil && zone.allocator != self) {
+        return nil;
+    }
+    return [[MDLMeshBufferData alloc] initWithType:type length:length allocator:self zone:zone];
+}
+
+- (id<MDLMeshBuffer>)newBufferFromZone:(id<MDLMeshBufferZone>)zone
+                                  data:(NSData *)data
+                                  type:(MDLMeshBufferType)type
+{
+    if (zone != nil && zone.allocator != self) {
+        return nil;
+    }
+    return [[MDLMeshBufferData alloc] initWithType:type data:data allocator:self zone:zone];
 }
 
 @end

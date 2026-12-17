@@ -18,28 +18,28 @@
 */
 
 #import <ModelIO/MDLMeshBufferZoneDefault.h>
-#import <darling-stub-forwarding.h>
+#import <ModelIO/MDLMeshBufferAllocator.h>
+#import "_MDLInternal.h"
 
 @implementation MDLMeshBufferZoneDefault
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+@synthesize capacity = _capacity;
+@synthesize allocator = _allocator;
+
+- (instancetype)initWithCapacity:(NSUInteger)capacity allocator:(id<MDLMeshBufferAllocator>)allocator
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    self = [super init];
+    if (self != nil) {
+        _capacity = capacity;
+        _allocator = [allocator retain];
+    }
+    return self;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+- (void)dealloc
 {
-    DarlingStubForwardInvocation(self, anInvocation);
-}
-
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    DarlingStubForwardInvocation(self, anInvocation);
+    [_allocator release];
+    [super dealloc];
 }
 
 @end

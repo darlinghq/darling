@@ -17,8 +17,11 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
+#import <ModelIO/ModelIOExports.h>
+#import <ModelIO/MDLMeshBufferAllocator.h>
 
-@interface MDLMeshBufferDataAllocator : NSObject
+MDL_EXPORT
+@interface MDLMeshBufferDataAllocator : NSObject <MDLMeshBufferAllocator>
 
 @end

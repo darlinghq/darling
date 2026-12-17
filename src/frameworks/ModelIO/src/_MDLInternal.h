@@ -21,8 +21,26 @@
 #define _MODELIO_INTERNAL_H_
 
 #import <ModelIO/MDLVertexAttribute.h>
+#import <ModelIO/MDLMeshBufferData.h>
+#import <ModelIO/MDLMeshBufferZoneDefault.h>
 
 __attribute__((visibility("hidden")))
 NSUInteger _MDLVertexFormatByteSize(MDLVertexFormat format);
+
+@interface MDLMeshBufferZoneDefault (MDLInternal)
+- (instancetype)initWithCapacity:(NSUInteger)capacity
+                       allocator:(id<MDLMeshBufferAllocator>)allocator;
+@end
+
+@interface MDLMeshBufferData (MDLInternal)
+- (instancetype)initWithType:(MDLMeshBufferType)type
+                      length:(NSUInteger)length
+                   allocator:(nullable id<MDLMeshBufferAllocator>)allocator
+                        zone:(nullable id<MDLMeshBufferZone>)zone;
+- (instancetype)initWithType:(MDLMeshBufferType)type
+                        data:(nullable NSData *)data
+                   allocator:(nullable id<MDLMeshBufferAllocator>)allocator
+                        zone:(nullable id<MDLMeshBufferZone>)zone;
+@end
 
 #endif /* _MODELIO_INTERNAL_H_ */

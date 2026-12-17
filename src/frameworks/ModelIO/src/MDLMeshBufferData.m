@@ -18,28 +18,105 @@
 */
 
 #import <ModelIO/MDLMeshBufferData.h>
-#import <darling-stub-forwarding.h>
+#import <ModelIO/MDLMeshBufferDataAllocator.h>
+#import <ModelIO/MDLMeshBufferZone.h>
+#import "_MDLInternal.h"
 
 @implementation MDLMeshBufferData
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+@synthesize data = _data;
+@synthesize zone = _zone;
+@synthesize type = _type;
+@synthesize allocator = _allocator;
+
+- (instancetype)initWithType:(MDLMeshBufferType)type length:(NSUInteger)length
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    MDLMeshBufferDataAllocator *defaultAllocator = [[MDLMeshBufferDataAllocator alloc] init];
+    self = [self initWithType:type length:length allocator:defaultAllocator zone:nil];
+    [defaultAllocator release];
+    return self;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+- (instancetype)initWithType:(MDLMeshBufferType)type data:(NSData *)data
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    MDLMeshBufferDataAllocator *defaultAllocator = [[MDLMeshBufferDataAllocator alloc] init];
+    self = [self initWithType:type data:data allocator:defaultAllocator zone:nil];
+    [defaultAllocator release];
+    return self;
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (instancetype)initWithType:(MDLMeshBufferType)type
+                      length:(NSUInteger)length
+                   allocator:(id<MDLMeshBufferAllocator>)allocator
+                        zone:(id<MDLMeshBufferZone>)zone
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    self = [super init];
+    if (self != nil) {
+        _type = type;
+        _data = [[NSMutableData alloc] initWithLength:length];
+        _allocator = [allocator retain];
+        _zone = [zone retain];
+        _name = nil;
+    }
+    return self;
 }
 
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
+- (instancetype)initWithType:(MDLMeshBufferType)type
+                        data:(NSData *)data
+                   allocator:(id<MDLMeshBufferAllocator>)allocator
+                        zone:(id<MDLMeshBufferZone>)zone
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    self = [super init];
+    if (self != nil) {
+        _type = type;
+        _data = data ? [[NSMutableData alloc] initWithData:data] : [[NSMutableData alloc] init];
+        _allocator = [allocator retain];
+        _zone = [zone retain];
+        _name = nil;
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    [_zone release];
+    [_data release];
+    [_name release];
+    [_allocator release];
+    [super dealloc];
+}
+
+- (NSUInteger)length
+{
+    return [_data length];
+}
+
+- (void)fillData:(NSData *)data offset:(NSUInteger)offset
+{
+    if (data == nil || data.length == 0 || offset >= _data.length) {
+        return;
+    }
+    NSUInteger available = _data.length - offset;
+    NSUInteger copyLength = data.length < available ? data.length : available;
+    [_data replaceBytesInRange:NSMakeRange(offset, copyLength) withBytes:[data bytes]];
+}
+
+- (MDLMeshBufferMap *)map
+{
+    void *bytes = [_data mutableBytes];
+    MDLMeshBufferData *capturedSelf = self;
+    MDLMeshBufferMap *mapObj = [[MDLMeshBufferMap alloc] initWithBytes:bytes deallocator:^{
+        (void)capturedSelf;
+    }];
+    return [mapObj autorelease];
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    return [[[self class] allocWithZone:zone] initWithType:_type
+                                                     data:_data
+                                                allocator:_allocator
+                                                     zone:_zone];
 }
 
 @end

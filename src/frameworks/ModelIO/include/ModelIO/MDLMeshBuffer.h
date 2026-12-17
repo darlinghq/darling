@@ -17,11 +17,12 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
+#import <ModelIO/ModelIOExports.h>
+#import <ModelIO/MDLMeshBufferMap.h>
 
 @protocol MDLMeshBufferAllocator;
 @protocol MDLMeshBufferZone;
-@class MDLMeshBufferMap;
 
 typedef NS_ENUM(NSUInteger, MDLMeshBufferType) {
     MDLMeshBufferTypeVertex = 1,
@@ -34,10 +35,10 @@ typedef NS_ENUM(NSUInteger, MDLMeshBufferType) {
 
 @property (nonatomic, readonly) NSUInteger length;
 @property (nonatomic, readonly, retain) id<MDLMeshBufferAllocator> allocator;
-@property (nonatomic, readonly, retain) id<MDLMeshBufferZone> zone;
+@property (nonatomic, readonly, retain, nullable) id<MDLMeshBufferZone> zone;
 @property (nonatomic, readonly) MDLMeshBufferType type;
 
 - (void)fillData:(NSData *)data offset:(NSUInteger)offset;
-- (MDLMeshBufferMap *)map;
+- (nullable MDLMeshBufferMap *)map;
 
 @end

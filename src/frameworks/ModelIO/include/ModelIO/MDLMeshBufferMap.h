@@ -17,8 +17,18 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
+#import <ModelIO/ModelIOExports.h>
 
-@interface MDLMeshBufferMap : NSObject
+MDL_EXPORT
+@interface MDLMeshBufferMap : NSObject {
+@private
+    void (^_deallocator)(void);
+    void *_bytes;
+}
+
+- (instancetype)initWithBytes:(void *)bytes deallocator:(nullable void (^)(void))deallocator;
+
+@property (nonatomic, readonly) void *bytes;
 
 @end

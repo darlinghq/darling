@@ -17,8 +17,18 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
+#import <ModelIO/ModelIOExports.h>
+#import <ModelIO/MDLMeshBufferZone.h>
 
-@interface MDLMeshBufferZoneDefault : NSObject
+MDL_EXPORT
+@interface MDLMeshBufferZoneDefault : NSObject <MDLMeshBufferZone> {
+@private
+    NSUInteger _capacity;
+    id<MDLMeshBufferAllocator> _allocator;
+}
+
+@property (nonatomic, readonly) NSUInteger capacity;
+@property (nonatomic, readonly, retain) id<MDLMeshBufferAllocator> allocator;
 
 @end

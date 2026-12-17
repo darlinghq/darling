@@ -18,28 +18,29 @@
 */
 
 #import <ModelIO/MDLMeshBufferMap.h>
-#import <darling-stub-forwarding.h>
 
 @implementation MDLMeshBufferMap
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+@synthesize bytes = _bytes;
+
+- (instancetype)initWithBytes:(void *)bytes deallocator:(void (^)(void))deallocator
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    self = [super init];
+    if (self != nil) {
+        _bytes = bytes;
+        _deallocator = [deallocator copy];
+    }
+    return self;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+- (void)dealloc
 {
-    DarlingStubForwardInvocation(self, anInvocation);
-}
-
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    DarlingStubForwardInvocation(self, anInvocation);
+    if (_deallocator != nil) {
+        _deallocator();
+        [_deallocator release];
+        _deallocator = nil;
+    }
+    [super dealloc];
 }
 
 @end
