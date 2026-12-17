@@ -2,7 +2,7 @@
 // Self ports, port lifecycle, vm_allocate, mach_msg and the special-port calls for the private libSystem: wrappers over the Mach
 // traps. Interface facts only, see PROVENANCE.md. Runtime state stays in .bss so -init_offsets has zero rebase opcodes.
 #include "mach_msg.h"
-#include "../mach_host_ops.h"
+#include "mach_host_ops.h"
 
 typedef int kern_return_t;
 typedef mach_u32 mach_port_t;

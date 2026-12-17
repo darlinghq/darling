@@ -2,7 +2,7 @@
 /* Starts a guest dyld like the Darwin kernel. Usage: launch [--root DIR] DYLD PROGRAM [ARG...]; guest env is ours minus DYLD_*, plus GUEST_X=v as X=v.
  * --root sets DYLD_ROOT_PATH to DIR as the kernel names it: the only place dyld may load from. */
 #include <stddef.h>
-#include "../mach_host_ops.h"
+#include "../libsystem/mach_host_ops.h"
 #include "../macho_map.h"
 #include "../sys_host.h"
 

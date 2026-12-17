@@ -45,7 +45,6 @@ want_all() { # FILE KEY=HEX...: 0 if every line is present; prints the first mis
 mach_mutate() {
 	local name="$1" file="$2" expr="$3" src="$OUT/libsystem/msrc_$1"
 	rm -rf "$src"; cp -R "$LIBSYS_DIR" "$src"
-	cp -f "$LIBSYS_DIR/../mach_host_ops.h" "$OUT/libsystem/mach_host_ops.h"
 	sed -i '' -e "$expr" "$src/$file"
 	cmp -s "$LIBSYS_DIR/$file" "$src/$file" && { echo "FAIL: probe $name changed nothing"; exit 6; }
 	mkdir -p "$OUT/libsystem/mm_$name"
