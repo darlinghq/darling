@@ -17,7 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <MetalPerformanceShadersGraph/MPSGraphExecutable.h>
+#import "MPSGraphInternal.h"
 
 #if defined(__clang__)
 #pragma clang diagnostic push
@@ -55,18 +55,60 @@
     return self;
 }
 
+- (instancetype)_initWithPackageAtURL:(NSURL *)packageURL
+                             isCoreML:(BOOL)isCoreML
+                compilationDescriptor:(MPSGraphCompilationDescriptor *)compilationDescriptor
+{
+    if (packageURL == nil || ![packageURL isFileURL]) {
+        [self release];
+        return nil;
+    }
+    NSString *path = [packageURL path];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    BOOL isDir = NO;
+    if (path.length == 0 || ![fm fileExistsAtPath:path isDirectory:&isDir] || !isDir || ![fm isReadableFileAtPath:path]) {
+        [self release];
+        return nil;
+    }
+    NSArray<NSString *> *entries = [fm contentsOfDirectoryAtPath:path error:nil];
+    if (entries == nil || [entries count] == 0) {
+        [self release];
+        return nil;
+    }
+
+    MPSGraphOptions loadedOptions = MPSGraphOptionsDefault;
+    if (!isCoreML) {
+        NSString *manifestPath = [path stringByAppendingPathComponent:@"manifest.plist"];
+        if ([fm fileExistsAtPath:manifestPath]) {
+            NSDictionary *manifest = [NSDictionary dictionaryWithContentsOfFile:manifestPath];
+            if (manifest == nil) {
+                [self release];
+                return nil;
+            }
+            id optVal = [manifest objectForKey:@"options"];
+            if ([optVal isKindOfClass:[NSNumber class]]) {
+                loadedOptions = (MPSGraphOptions)[(NSNumber *)optVal unsignedLongLongValue];
+            }
+        }
+    }
+
+    self = [self _initWithDevice:nil feedTensors:nil targetTensors:nil compilationDescriptor:compilationDescriptor];
+    if (self != nil) {
+        _options = loadedOptions;
+    }
+    return self;
+}
+
 - (instancetype)initWithMPSGraphPackageAtURL:(NSURL *)mpsgraphPackageURL
                        compilationDescriptor:(MPSGraphCompilationDescriptor *)compilationDescriptor
 {
-    (void)mpsgraphPackageURL;
-    return [self _initWithDevice:nil feedTensors:nil targetTensors:nil compilationDescriptor:compilationDescriptor];
+    return [self _initWithPackageAtURL:mpsgraphPackageURL isCoreML:NO compilationDescriptor:compilationDescriptor];
 }
 
 - (instancetype)initWithCoreMLPackageAtURL:(NSURL *)coreMLPackageURL
                      compilationDescriptor:(MPSGraphCompilationDescriptor *)compilationDescriptor
 {
-    (void)coreMLPackageURL;
-    return [self _initWithDevice:nil feedTensors:nil targetTensors:nil compilationDescriptor:compilationDescriptor];
+    return [self _initWithPackageAtURL:coreMLPackageURL isCoreML:YES compilationDescriptor:compilationDescriptor];
 }
 
 - (void)dealloc
@@ -135,10 +177,34 @@
                                                  inputTypes:(NSArray<MPSGraphType *> *)inputTypes
                                       compilationDescriptor:(MPSGraphCompilationDescriptor *)compilationDescriptor
 {
-    [self specializeWithDevice:device inputTypes:inputTypes compilationDescriptor:compilationDescriptor];
+    (void)device;
+    (void)compilationDescriptor;
+
+    NSArray<MPSGraphTensor *> *feedsList = nil;
+    NSArray<MPSGraphTensor *> *targets = nil;
+    @synchronized(self) {
+        feedsList = [[_feedTensors retain] autorelease];
+        targets = [[_targetTensors retain] autorelease];
+    }
+
+    if (feedsList != nil && [feedsList count] > 0 && inputTypes != nil && [inputTypes count] != [feedsList count]) {
+        return nil;
+    }
+
+    NSMutableDictionary<MPSGraphTensor *, MPSGraphShapedType *> *feedsMap = [NSMutableDictionary dictionary];
+    if (feedsList != nil && inputTypes != nil) {
+        NSUInteger count = [feedsList count] < [inputTypes count] ? [feedsList count] : [inputTypes count];
+        for (NSUInteger i = 0; i < count; i++) {
+            MPSGraphType *t = inputTypes[i];
+            if ([t isKindOfClass:[MPSGraphShapedType class]]) {
+                [feedsMap setObject:(MPSGraphShapedType *)t forKey:feedsList[i]];
+            }
+        }
+    }
+
     return [self getOutputTypesWithMPSGraph:nil
-                                      feeds:[NSDictionary dictionary]
-                              targetTensors:self.targetTensors ?: [NSArray array]
+                                      feeds:feedsMap
+                              targetTensors:targets ?: [NSArray array]
                            targetOperations:nil];
 }
 
@@ -185,11 +251,19 @@
             }
             NSMutableArray<MPSGraphTensorData *> *generated = [NSMutableArray arrayWithCapacity:[targets count]];
             for (MPSGraphTensor *tensor in targets) {
+                MPSShape *shape = tensor.shape ?: [NSArray array];
+                NSUInteger byteCount = 0;
+                if (!MPSGraphByteSizeForShapeAndDataType(shape, tensor.dataType, &byteCount)) {
+                    continue;
+                }
+                NSMutableData *bufferData = [NSMutableData dataWithLength:byteCount];
                 MPSGraphTensorData *td = [[[MPSGraphTensorData alloc] initWithDevice:dev
-                                                                                data:[NSData data]
-                                                                               shape:tensor.shape ?: [NSArray array]
+                                                                                data:bufferData
+                                                                               shape:shape
                                                                             dataType:tensor.dataType] autorelease];
-                [generated addObject:td];
+                if (td != nil) {
+                    [generated addObject:td];
+                }
             }
             results = [[generated copy] autorelease];
         } else {
@@ -243,8 +317,25 @@
 - (void)serializeToMPSGraphPackageAtURL:(NSURL *)url
                              descriptor:(MPSGraphExecutableSerializationDescriptor *)descriptor
 {
-    (void)url;
-    (void)descriptor;
+    if (url == nil || ![url isFileURL]) {
+        return;
+    }
+    NSString *path = [url path];
+    if (path.length == 0) {
+        return;
+    }
+    NSFileManager *fm = [NSFileManager defaultManager];
+    if (![fm createDirectoryAtPath:path withIntermediateDirectories:YES attributes:nil error:nil]) {
+        return;
+    }
+    NSDictionary *manifest = @{
+        @"options": @(self.options),
+        @"append": @(descriptor != nil ? descriptor.append : NO),
+        @"deploymentPlatform": @(descriptor != nil ? descriptor.deploymentPlatform : MPSGraphDeploymentPlatformMacOS),
+        @"minimumDeploymentTarget": (descriptor != nil && descriptor.minimumDeploymentTarget != nil) ? descriptor.minimumDeploymentTarget : @"",
+    };
+    NSString *manifestPath = [path stringByAppendingPathComponent:@"manifest.plist"];
+    [manifest writeToFile:manifestPath atomically:YES];
 }
 
 @end

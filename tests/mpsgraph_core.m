@@ -19,6 +19,98 @@ static int failures = 0;
     } \
 } while (0)
 
+@interface _TestMockMTLBuffer : NSObject
+{
+@private
+    NSUInteger _length;
+    id _device;
+}
+- (instancetype)initWithLength:(NSUInteger)length device:(id)device;
+- (NSUInteger)length;
+- (id)device;
+@end
+
+@implementation _TestMockMTLBuffer
+- (instancetype)initWithLength:(NSUInteger)length device:(id)device
+{
+    self = [super init];
+    if (self != nil) {
+        _length = length;
+        _device = [device retain];
+    }
+    return self;
+}
+- (void)dealloc
+{
+    [_device release];
+    [super dealloc];
+}
+- (NSUInteger)length { return _length; }
+- (id)device { return [[_device retain] autorelease]; }
+@end
+
+@interface _TestMockMatrix : NSObject
+{
+@private
+    NSUInteger _rows;
+    NSUInteger _columns;
+    MPSDataType _dataType;
+}
+- (instancetype)initWithRows:(NSUInteger)rows columns:(NSUInteger)columns dataType:(MPSDataType)dataType;
+- (NSUInteger)rows;
+- (NSUInteger)columns;
+- (MPSDataType)dataType;
+@end
+
+@implementation _TestMockMatrix
+- (instancetype)initWithRows:(NSUInteger)rows columns:(NSUInteger)columns dataType:(MPSDataType)dataType
+{
+    self = [super init];
+    if (self != nil) {
+        _rows = rows;
+        _columns = columns;
+        _dataType = dataType;
+    }
+    return self;
+}
+- (NSUInteger)rows { return _rows; }
+- (NSUInteger)columns { return _columns; }
+- (MPSDataType)dataType { return _dataType; }
+@end
+
+@interface _TestMockImage : NSObject
+{
+@private
+    NSUInteger _width;
+    NSUInteger _height;
+    NSUInteger _featureChannels;
+    NSUInteger _featureChannelFormat;
+}
+- (instancetype)initWithWidth:(NSUInteger)w height:(NSUInteger)h channels:(NSUInteger)c format:(NSUInteger)fmt;
+- (NSUInteger)width;
+- (NSUInteger)height;
+- (NSUInteger)featureChannels;
+- (NSUInteger)featureChannelFormat;
+@end
+
+@implementation _TestMockImage
+- (instancetype)initWithWidth:(NSUInteger)w height:(NSUInteger)h channels:(NSUInteger)c format:(NSUInteger)fmt
+{
+    self = [super init];
+    if (self != nil) {
+        _width = w;
+        _height = h;
+        _featureChannels = c;
+        _featureChannelFormat = fmt;
+    }
+    return self;
+}
+- (NSUInteger)width { return _width; }
+- (NSUInteger)height { return _height; }
+- (NSUInteger)featureChannels { return _featureChannels; }
+- (NSUInteger)featureChannelFormat { return _featureChannelFormat; }
+@end
+
 int main(void)
 {
     @autoreleasepool {
@@ -61,9 +153,12 @@ int main(void)
         NSArray<NSNumber *> *shape23 = @[@2, @3];
         NSArray<NSNumber *> *shape24 = @[@2, @4];
         NSArray<NSNumber *> *shape22 = @[@2, @2];
-        MPSGraphShapedType *st1 = [[MPSGraphShapedType alloc] initWithShape:shape23 dataType:MPSDataTypeFloat32];
+        NSMutableArray<NSNumber *> *mutShape = [NSMutableArray arrayWithArray:shape23];
+        MPSGraphShapedType *st1 = [[MPSGraphShapedType alloc] initWithShape:mutShape dataType:MPSDataTypeFloat32];
+        [mutShape addObject:@99];
         MPSGraphShapedType *st2 = [[MPSGraphShapedType alloc] initWithShape:shape23 dataType:MPSDataTypeFloat32];
         MPSGraphShapedType *st3 = [[MPSGraphShapedType alloc] initWithShape:shape24 dataType:MPSDataTypeFloat16];
+        MPSGraphShapedType *stNilShape = [[MPSGraphShapedType alloc] initWithShape:nil dataType:MPSDataTypeFloat32];
         MPSGraphShapedType *stCopy = [st1 copy];
         CHECK(st1 != nil && [st1.shape isEqualToArray:shape23]);
         CHECK(st1.dataType == MPSDataTypeFloat32);
@@ -71,7 +166,10 @@ int main(void)
         CHECK([st1 isEqual:stCopy]);
         CHECK([st1 hash] == [st2 hash]);
         CHECK(![st1 isEqualTo:st3]);
+        CHECK(![st1 isEqualTo:stNilShape]);
+        CHECK(![st1 isEqual:@"wrong-class"]);
         CHECK(![st1 isEqualTo:nil]);
+        [stNilShape release];
         [stCopy release];
         [st3 release];
         [st2 release];
@@ -95,6 +193,48 @@ int main(void)
         CHECK([td mpsndarray] == nil);
         [td release];
 
+        // Validation rejections for MPSGraphTensorData
+        NSData *shortBytes = [NSData dataWithBytes:rawData length:8];
+        NSArray<NSNumber *> *negShape = @[@(-1), @2];
+        NSArray<NSNumber *> *ovfShape = @[@(NSIntegerMax), @(NSIntegerMax)];
+        NSData *nilData = nil;
+        CHECK([[[MPSGraphTensorData alloc] initWithDevice:dev data:nilData shape:shape22 dataType:MPSDataTypeFloat32] autorelease] == nil);
+        CHECK([[[MPSGraphTensorData alloc] initWithDevice:dev data:shortBytes shape:shape22 dataType:MPSDataTypeFloat32] autorelease] == nil);
+        CHECK([[[MPSGraphTensorData alloc] initWithDevice:dev data:bytes shape:shape22 dataType:MPSDataTypeInvalid] autorelease] == nil);
+        CHECK([[[MPSGraphTensorData alloc] initWithDevice:dev data:bytes shape:negShape dataType:MPSDataTypeFloat32] autorelease] == nil);
+        CHECK([[[MPSGraphTensorData alloc] initWithDevice:dev data:bytes shape:ovfShape dataType:MPSDataTypeFloat32] autorelease] == nil);
+
+        _TestMockMTLBuffer *smallBuf = [[_TestMockMTLBuffer alloc] initWithLength:8 device:nil];
+        _TestMockMTLBuffer *okBuf = [[_TestMockMTLBuffer alloc] initWithLength:32 device:nil];
+        id<MTLBuffer> nilBuffer = nil;
+        CHECK([[[MPSGraphTensorData alloc] initWithMTLBuffer:nilBuffer shape:shape22 dataType:MPSDataTypeFloat32] autorelease] == nil);
+        CHECK([[[MPSGraphTensorData alloc] initWithMTLBuffer:(id<MTLBuffer>)smallBuf shape:shape22 dataType:MPSDataTypeFloat32] autorelease] == nil);
+        CHECK([[[MPSGraphTensorData alloc] initWithMTLBuffer:(id<MTLBuffer>)okBuf shape:shape22 dataType:MPSDataTypeFloat32 rowBytes:6] autorelease] == nil);
+        CHECK([[[MPSGraphTensorData alloc] initWithMTLBuffer:(id<MTLBuffer>)okBuf shape:shape22 dataType:MPSDataTypeFloat32 rowBytes:4] autorelease] == nil);
+        CHECK([[[MPSGraphTensorData alloc] initWithMTLBuffer:(id<MTLBuffer>)okBuf shape:shape22 dataType:MPSDataTypeFloat32 rowBytes:32] autorelease] == nil);
+        MPSGraphTensorData *bufTD = [[MPSGraphTensorData alloc] initWithMTLBuffer:(id<MTLBuffer>)okBuf shape:shape22 dataType:MPSDataTypeFloat32 rowBytes:16];
+        CHECK(bufTD != nil && [bufTD.shape isEqualToArray:shape22]);
+        [bufTD release];
+        [smallBuf release];
+        [okBuf release];
+
+        _TestMockMatrix *mat = [[_TestMockMatrix alloc] initWithRows:3 columns:4 dataType:MPSDataTypeFloat16];
+        MPSGraphTensorData *matTD = [[MPSGraphTensorData alloc] initWithMPSMatrix:(MPSMatrix *)mat rank:4];
+        NSArray<NSNumber *> *matExpected = @[@1, @1, @3, @4];
+        CHECK(matTD != nil && [matTD.shape isEqualToArray:matExpected] && matTD.dataType == MPSDataTypeFloat16);
+        CHECK([[[MPSGraphTensorData alloc] initWithMPSMatrix:(MPSMatrix *)mat rank:0] autorelease] == nil);
+        [matTD release];
+        [mat release];
+
+        _TestMockImage *img = [[_TestMockImage alloc] initWithWidth:8 height:6 channels:3 format:1];
+        NSArray *imgBatch = @[img];
+        MPSGraphTensorData *imgTD = [[MPSGraphTensorData alloc] initWithMPSImageBatch:(MPSImageBatch *)imgBatch];
+        NSArray<NSNumber *> *imgExpected = @[@1, @6, @8, @3];
+        CHECK(imgTD != nil && [imgTD.shape isEqualToArray:imgExpected] && imgTD.dataType == MPSDataTypeFloat32);
+        CHECK([[[MPSGraphTensorData alloc] initWithMPSImageBatch:(MPSImageBatch *)@[]] autorelease] == nil);
+        [imgTD release];
+        [img release];
+
         MPSGraphCompilationDescriptor *compDesc = [[MPSGraphCompilationDescriptor alloc] init];
         CHECK(compDesc != nil);
         CHECK(compDesc.optimizationLevel == MPSGraphOptimizationLevel1);
@@ -103,10 +243,17 @@ int main(void)
         CHECK(compDesc.reducedPrecisionFastMath == MPSGraphReducedPrecisionFastMathDefault);
         compDesc.optimizationLevel = MPSGraphOptimizationLevel0;
         compDesc.waitForCompilationCompletion = YES;
-        dispatch_queue_t q = dispatch_queue_create("org.darlinghq.mpsgraph.test", DISPATCH_QUEUE_SERIAL);
-        compDesc.dispatchQueue = q;
-        CHECK(compDesc.dispatchQueue == q);
-        dispatch_release(q);
+        dispatch_queue_t q1 = dispatch_queue_create("org.darlinghq.mpsgraph.test1", DISPATCH_QUEUE_SERIAL);
+        dispatch_queue_t q2 = dispatch_queue_create("org.darlinghq.mpsgraph.test2", DISPATCH_QUEUE_SERIAL);
+        compDesc.dispatchQueue = q1;
+        CHECK(compDesc.dispatchQueue == q1);
+        compDesc.dispatchQueue = q2;
+        CHECK(compDesc.dispatchQueue == q2);
+        compDesc.dispatchQueue = NULL;
+        CHECK(compDesc.dispatchQueue == NULL);
+        compDesc.dispatchQueue = q1;
+        dispatch_release(q1);
+        dispatch_release(q2);
         [compDesc disableTypeInference];
 
         __block BOOL compiledCalled = NO;
@@ -119,11 +266,10 @@ int main(void)
         CHECK(compCopy != nil);
         CHECK(compCopy.optimizationLevel == MPSGraphOptimizationLevel0);
         CHECK(compCopy.waitForCompilationCompletion == YES);
-        CHECK(compCopy.dispatchQueue == q);
+        CHECK(compCopy.dispatchQueue == q1);
 
         MPSGraphExecutionDescriptor *execDesc = [[MPSGraphExecutionDescriptor alloc] init];
-        CHECK(execDesc != nil);
-        CHECK(execDesc.waitUntilCompleted == NO);
+        CHECK(execDesc != nil && execDesc.waitUntilCompleted == NO);
         execDesc.waitUntilCompleted = YES;
         execDesc.compilationDescriptor = compCopy;
         CHECK(execDesc.compilationDescriptor.optimizationLevel == MPSGraphOptimizationLevel0);
@@ -139,35 +285,50 @@ int main(void)
         exeDesc.preferSynchronousExecution = YES;
         exeDesc.compilationDescriptor = compCopy;
         MPSGraphExecutableDescriptor *exeDescCopy = [exeDesc copy];
-        CHECK(exeDescCopy != nil);
-        CHECK(exeDescCopy.compilerOptions == 3);
-        CHECK(exeDescCopy.waitForCompilationCompletion == YES);
-        CHECK(exeDescCopy.preferSynchronousExecution == YES);
+        CHECK(exeDescCopy != nil && exeDescCopy.compilerOptions == 3);
+        CHECK(exeDescCopy.waitForCompilationCompletion == YES && exeDescCopy.preferSynchronousExecution == YES);
         [exeDescCopy release];
         [exeDesc release];
 
-        MPSGraphExecutableSerializationDescriptor *serDesc = [[MPSGraphExecutableSerializationDescriptor alloc] init];
-        CHECK(serDesc != nil);
-        CHECK(serDesc.append == NO);
-        CHECK(serDesc.deploymentPlatform == MPSGraphDeploymentPlatformMacOS);
-        serDesc.append = YES;
-        serDesc.minimumDeploymentTarget = @"14.0";
-        CHECK([serDesc.minimumDeploymentTarget isEqualToString:@"14.0"]);
-        [serDesc release];
-
         MPSGraph *graph = [[MPSGraph alloc] init];
-        CHECK(graph != nil);
-        CHECK(graph.options == MPSGraphOptionsDefault);
-        CHECK([graph.placeholderTensors count] == 0);
+        CHECK(graph != nil && graph.options == MPSGraphOptionsDefault && [graph.placeholderTensors count] == 0);
 
         MPSGraphExecutable *executable = [graph compileWithDevice:dev
                                                             feeds:@{}
                                                     targetTensors:@[]
                                                  targetOperations:nil
                                             compilationDescriptor:compDesc];
-        CHECK(executable != nil);
-        CHECK(compiledCalled == YES);
-        CHECK(executable.options == MPSGraphOptionsDefault);
+        CHECK(executable != nil && compiledCalled == YES && executable.options == MPSGraphOptionsDefault);
+
+        // Pure query check: getOutputTypesWithDevice must not fire compilationCompletionHandler
+        compiledCalled = NO;
+        NSArray<MPSGraphShapedType *> *outTypes = [executable getOutputTypesWithDevice:dev
+                                                                            inputTypes:@[]
+                                                                 compilationDescriptor:compDesc];
+        CHECK(outTypes != nil && [outTypes count] == 0 && compiledCalled == NO);
+
+        // Package validation & round-trip
+        NSURL *nilPkg = nil;
+        NSURL *badHTTP = [NSURL URLWithString:@"https://example.invalid/pkg"];
+        NSURL *missingPkg = [NSURL fileURLWithPath:@"/tmp/mpsgraph_nonexistent_pkg_test"];
+        CHECK([[[MPSGraphExecutable alloc] initWithMPSGraphPackageAtURL:nilPkg compilationDescriptor:nil] autorelease] == nil);
+        CHECK([[[MPSGraphExecutable alloc] initWithMPSGraphPackageAtURL:badHTTP compilationDescriptor:nil] autorelease] == nil);
+        CHECK([[[MPSGraphExecutable alloc] initWithMPSGraphPackageAtURL:missingPkg compilationDescriptor:nil] autorelease] == nil);
+        CHECK([[[MPSGraphExecutable alloc] initWithCoreMLPackageAtURL:missingPkg compilationDescriptor:nil] autorelease] == nil);
+
+        NSString *tmpPkgPath = [NSTemporaryDirectory() stringByAppendingPathComponent:@"darling_mpsgraph_test.mpsgraphpackage"];
+        NSURL *tmpPkgURL = [NSURL fileURLWithPath:tmpPkgPath];
+        [[NSFileManager defaultManager] removeItemAtPath:tmpPkgPath error:nil];
+        MPSGraphExecutableSerializationDescriptor *serDesc = [[MPSGraphExecutableSerializationDescriptor alloc] init];
+        CHECK(serDesc != nil && serDesc.append == NO && serDesc.deploymentPlatform == MPSGraphDeploymentPlatformMacOS);
+        serDesc.minimumDeploymentTarget = @"14.0";
+        executable.options = MPSGraphOptionsVerbose;
+        [executable serializeToMPSGraphPackageAtURL:tmpPkgURL descriptor:serDesc];
+        MPSGraphExecutable *loadedExe = [[MPSGraphExecutable alloc] initWithMPSGraphPackageAtURL:tmpPkgURL compilationDescriptor:nil];
+        CHECK(loadedExe != nil && loadedExe.options == MPSGraphOptionsVerbose);
+        [loadedExe release];
+        [serDesc release];
+        [[NSFileManager defaultManager] removeItemAtPath:tmpPkgPath error:nil];
 
         MPSGraphExecutableExecutionDescriptor *exeExecDesc = [[MPSGraphExecutableExecutionDescriptor alloc] init];
         __block BOOL schedCalled = NO;
