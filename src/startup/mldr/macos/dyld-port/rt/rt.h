@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: APSL-2.0 */
+/* Portions Copyright (c) Darling contributors. Licensed under the Apple Public Source License Version 2.0 (https://www.opensource.apple.com/apsl/). */
 /* Freestanding runtime for the guest dyld: raw svc wrappers, no libSystem, and no GPL header (this goes into the APSL binary). */
 #ifndef DYLD_RT_H
 #define DYLD_RT_H

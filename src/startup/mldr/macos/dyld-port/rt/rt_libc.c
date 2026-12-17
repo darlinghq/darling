@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: APSL-2.0 */
+/* Portions Copyright (c) Darling contributors. Licensed under the Apple Public Source License Version 2.0 (https://www.opensource.apple.com/apsl/). */
 /* The libc subset dyld links, plus the single-threaded stand-ins for pthread and OSAtomic. Freestanding: no libSystem. */
 #include <errno.h>
 #include <fcntl.h>

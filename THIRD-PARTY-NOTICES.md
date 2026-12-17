@@ -255,3 +255,26 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
   method, which therefore fails with an error). `src/external/unar/DARLING-NOTES.md` lists all of this.
 - Use: `/usr/bin/unar` and `/usr/bin/lsar` in the prefix, and `XADMaster.framework` as a private framework.
 
+## Moira, the 68k interpreter, `src/external/moira` (submodule)
+
+- Source: <https://github.com/dirkwhoffmann/Moira>, via `darlinghq/darling-moira` (`e9180ba7fca147a6a47c7dd3f58640eeef3e9b0a`, importing `Moira/` and `LICENSE` unmodified; `Tests/` omitted). Built by `src/startup/mldr/emu/m68k/CMakeLists.txt` and `src/startup/mldr/emu/m68k/macos/run.sh`.
+- Licence: MIT. Copyright (c) 2019 - 2026 Dirk W. Hoffmann (`Moira/LICENSE`).
+
+## FEX on macOS, the pinned fork and its externals (`src/startup/mldr/emu/fex/macos/`)
+
+- Source: `Zagrios/FEX` commit `ea5cd565957966dd12e8404cd955861b459e332f` (fork of FEX-Emu/FEX; MIT, Copyright (c) 2019 Ryan Houdek), fetched at build time by `fetch.sh`, unpatched, statically linked into `fex_host`.
+- Externals fetched at fork gitlinks: unordered_dense (MIT, Copyright (c) 2022 Martin Leitner-Ankerl), xxHash (BSD 2-clause, Copyright (c) 2012-2021 Yann Collet), fmt (MIT, Copyright (c) 2012 - present Victor Zverovich), range-v3 (Boost-1.0 plus UIUC/MIT and SGI/HP notices; unused under `FEX_DARWIN_CORE_ONLY`).
+- Externals vendored in the fork: Berkeley SoftFloat 3e (BSD 3-clause in source headers, Copyright 2011-2018 UC Regents, no `LICENSE` file), tiny-json (MIT, Copyright (c) 2018 Rafa Garcia, unreferenced under `FEX_DARWIN_CORE_ONLY`), cephes (`LICENSE` claims BSD / netlib with author email, no signed grant; flagged for legal review before shipping binaries).
+
+## macOS guest dyld port (`src/startup/mldr/macos/dyld-port/`)
+
+- Built at build time as a standalone freestanding APSL-2.0 executable (`$OUT/dyld`, zero dylib dependencies), separate from the GPL-3.0-only launcher and private `libSystem.B.dylib`.
+- Compiled sources fetched by `dyld-port/fetch.sh` (never vendored): `darlinghq/darling-dyld` (`94acd89299a124d630e202bb9b9d7e0c204d5306`, APSL-2.0 `APPLE_LICENSE`, modified at build time by `dyld-port/patches/` and linked with `dyld-port/rt/`); `darlinghq/darling-libplatform` (`d5342b321359e4f4a45aa6415b626e807419201f`, `src/simple/{string_io,getenv}.c` APSL-2.0, `LICENSE` Apache-2.0); `darlinghq/darling-libcxx` (`df392543`), `darlinghq/darling-libcxxabi` (`8c786fca`), and `darlinghq/darling-libunwind` (`dc0d2ed7`) (LLVM 19.1.7, Apache-2.0 with LLVM Exception `LICENSE.TXT`).
+- Headers-only fetched trees (`sysroot.py` / `build.sh` include wrappers only, never compiled): `darling-xnu` (`88f3e1a5`), `darling-Libc` (`522e7b87`), `darling-libpthread` (`34949164`, no top-level licence file noted), `darling-libdispatch` (`820e37e0`), `darling-libmalloc` (`8a3279fa`), `darling-cctools` (`4939165c`), `darling-architecture` (`48a4f981`), `darling-AvailabilityVersions` (`e28c029a`), `darling` (`528cdac6`).
+
+## macOS PowerPC emulator (`src/startup/mldr/emu/ppc/macos/`) and external cross-toolchain (`tests/mldr/macos/probes/toolchain/`)
+
+- `darlinghq/darling-dolphin-ppc` (`2abecd8f1c760292f37faed921a5844cd79efb1f`), GPL-2.0-or-later, fetched at build time and patched with `dolphin-ppc-darwin.patch`, statically linked with GPL-3.0 harness code into `ppc_host` / `ppcg_host`.
+- Build/test-time external toolchain (never linked into Darling runtime binaries): `darlinghq/cctools-port` (`538a29944ca9140a32806fb7108aae1fe67b9f34`, APSL-2.0) and GCC 16.2.0 (`powerpc-apple-darwin8-gcc`, GPL-3.0-or-later with GCC Runtime Library Exception 3.1). Any binary redistribution must carry the applicable APSL-2.0 / GPL / MIT notices and source offers.
+
+

@@ -586,3 +586,22 @@ sources at the pinned SHA only for the interface facts below. Nothing in `dyld-p
   image load (thunk to our `tlv_get_addr`, key to an image index) and allocates one block per image on first use with `malloc`. That dyld never unloads an image whose header has `MH_HAS_TLV_DESCRIPTORS` was read in darling-dyld `src/ImageLoaderMachO.cpp`, `doRebase` (`setNeverUnload`); known-issues.md relies on it, and `tlv_main` shows a closed TLV library stays usable on both. `_tlv_atexit` is our own list, run first by `exit`; its order against the atexit handlers (newest first, before them) was read off the host by a probe program.
 
 FEX harness, misaligned locked operations: `StrictInProcessSplitLocks` is not set, so a misaligned locked read-modify-write that splits a cache line is emulated with FEX's dual CAS, which is not atomic across threads. The harness runs one guest thread, so nothing observes it.
+
+## Licence-hygiene policy and past-commit audit (2026-12-17)
+
+Per-commit and PR-body rule: every commit message or PR body states its sources (public headers, public `.tbd`, public docs, black-box probe IDs) and confirms that no Apple binary or private source was read. `tests/mldr/macos/check_licence_hygiene.sh` runs `--staged` in the macOS build/test scripts (`dyld-port/build.sh`, `libsystem/build.sh`, `emu/{fex,ppc,m68k}/macos/run.sh`) and fails on Mach-O/archive/image binaries, forbidden fixture/log extensions, SDK `.tbd` files, Apple copyright headers, `PrivateFrameworks` paths, `class-dump` or disassembly dumps, or APSL-2.0 files modified to carry `GPL-`.
+
+Naming rule: `Apple`, `macOS`, and `Xcode` are used descriptively only in repo, binary, package, and PR names, never as a product name (audit across current macOS targets: 0 violations).
+
+Past-commit audit across the open macOS draft PR stack (`#3714` to `#4203`, 203 commits, 889 blobs):
+
+- Binary/header scan: 0 Mach-O/archive/image binaries and 0 Apple copyright headers in any committed blob or tracked macOS file.
+- Commits predating the per-commit clean-room footer rule: 171 of 203 commits lack a `Sources:` footer in their commit message (would require a force-push to amend on pushed draft PR branches; left intact for owner decision).
+- Past commits where clean-room cannot be stated (flagged for legal review and/or owner git-history rewrite before un-drafting):
+  1. `b02177b702` (`#3729`): earlier arm64 `dyld_stub_binder` later replaced in `#3825` (`b1167144a3`, `88667ef326`); `b02177b702` remains in pushed draft PR git history.
+  2. `d131c6eeaa` (`#3824`): earlier host-observed `strerror.c` strings later replaced in `#3824` (`22c2562507`, `c830c22174`, `3a6113592e`); `d131c6eeaa` remains in pushed draft PR git history.
+  3. Non-blind rewrites documented above: arm64 `dyld_stub_binder` (`b1167144a3`, `88667ef326` in `#3825`) and `strerror` own-wording entries (`22c2562507`, `c830c22174`, `3a6113592e` in `#3824`).
+  4. `libsystem_dyld.c`, `libsystem_dl.c`, `libsystem_tlv.c` (`#3729`, `#3852`, `#4048`): read APSL-2.0 `darling-dyld` headers/sources for `LibSystemHelpers` layout and lock order.
+  5. Unpushed local `#4048` stage-6 draft (never pushed, deleted locally before push): `ulock` constants were briefly read by disassembling host `libsystem_kernel` stubs, then deleted and re-derived via black-box probe `ulock_obs.c`.
+  6. Mach M0-M2 (`#4011`, `#4033`, `#4171`): Mach trap numbers, MIG IDs, and `mach_msg2` (`-47`) option bits recalled from public APSL XNU and re-confirmed by black-box kernel probes.
+
