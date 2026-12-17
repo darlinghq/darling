@@ -33,6 +33,25 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
     return host;
 }
 
+- (id)continuouslyDiscoverPlugInsForAttributes:(NSDictionary *)attributes
+                                         flags:(NSUInteger)flags
+                                         found:(void (^)(NSArray *plugIns, NSError *error))found
+{
+    PKDiscoveryDriver *driver = [[[PKDiscoveryDriver alloc] initWithAttributes:attributes
+                                                                           flags:flags
+                                                                           found:found] autorelease];
+    [driver start];
+    return driver;
+}
+
+- (void)cancelPlugInDiscovery:(id)token
+{
+    if (![token isKindOfClass:[PKDiscoveryDriver class]]) {
+        return;
+    }
+    [(PKDiscoveryDriver *)token cancel];
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
 }
