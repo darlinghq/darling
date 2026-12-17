@@ -27,3 +27,5 @@ add_framework(CacheDelete
         CoreFoundation
         Foundation
 )
+
+target_include_directories(CacheDelete PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
