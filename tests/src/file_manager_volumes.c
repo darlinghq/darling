@@ -196,6 +196,8 @@ static void testVolume(const char* volumeName, int classic)
 		CHECK((pb.volumeParam.ioVAtrb & 0x8000) != 0);
 		// QUIRK: the signature of the volume parameter blocks is 'BD' for every volume
 		CHECK(pb.volumeParam.ioVSigWord == 0x4244);
+		// QUIRK: the number of files in the root directory is 0 whatever the volume holds (nmfls)
+		CHECK(pb.volumeParam.ioVNmFls == 0);
 		CHECK(pb.volumeParam.ioVNmAlBlks > 0 && pb.volumeParam.ioVAlBlkSiz >= 512);
 		CHECK(pb.volumeParam.ioVFrBlk <= pb.volumeParam.ioVNmAlBlks);
 	}
