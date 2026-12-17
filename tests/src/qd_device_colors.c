@@ -148,6 +148,12 @@ static void testIndexedDevices(void)
 	expect("green", Color2Index(&green) == 185);
 	expect("a gray between two entries gives the nearer", Color2Index(&gray) == 249);
 
+	// A device that the program made for itself (a handle to a GDevice) is not one of QuickDraw's: the entries of its table cannot be
+	// reserved or protected (QuickDraw keeps those marks only for its own devices and does not read past the record of the program's)
+	ReserveEntry(0, 1);
+	ProtectEntry(0, 1);
+	expect("a mark on an entry of such a device changes nothing", Color2Index(&white) == 0);
+
 	long seed = (*table)->ctSeed;
 	short size = (*table)->ctSize;
 	// count is one less than the number of entries; the positions are start, start + 1 ...; the value fields are not used
