@@ -1,43 +1,14 @@
-/*
- This file is part of Darling.
-
- Copyright (C) 2026 Lubos Dolezel
-
- Darling is free software: you can redistribute it and/or modify
- it under the terms of the GNU General Public License as published by
- the Free Software Foundation, either version 3 of the License, or
- (at your option) any later version.
-
- Darling is distributed in the hope that it will be useful,
- but WITHOUT ANY WARRANTY; without even the implied warranty of
- MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- GNU General Public License for more details.
-
- You should have received a copy of the GNU General Public License
- along with Darling.  If not, see <http://www.gnu.org/licenses/>.
-*/
-
+// CFLAGS: -fno-objc-arc -F/System/Library/PrivateFrameworks -framework MobileAsset -framework Foundation
+// Regression test for MobileAsset MADownloadOptions and +[MAAsset startCatalogDownload:options:completionWithError:].
 #import <Foundation/Foundation.h>
+#import <MobileAsset/MAAsset.h>
+#import <MobileAsset/MADownloadOptions.h>
 #import <dispatch/dispatch.h>
-#include <dlfcn.h>
-#include <objc/message.h>
 #include <objc/runtime.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
-
-@protocol MADownloadOptionsTest <NSObject>
-- (BOOL)allowsExpensiveAccess;
-- (void)setAllowsExpensiveAccess:(BOOL)allows;
-- (NSInteger)timeoutIntervalForResource;
-- (void)setTimeoutIntervalForResource:(NSInteger)timeout;
-- (NSMutableDictionary<NSString *, id> *)additionalServerParams;
-- (void)setAdditionalServerParams:(NSMutableDictionary<NSString *, id> *)params;
-- (BOOL)discretionary;
-- (void)setDiscretionary:(BOOL)discretionary;
-- (BOOL)allowsCellularAccess;
-- (void)setAllowsCellularAccess:(BOOL)allows;
-@end
 
 static int fail = 0;
 
@@ -49,31 +20,93 @@ static void expect(BOOL ok, const char *what)
 	}
 }
 
+@interface MADeallocCanary : NSObject {
+@private
+	_Atomic int *_counter;
+}
+- (instancetype)initWithCounter:(_Atomic int *)counter;
+@end
+
+@implementation MADeallocCanary
+
+- (instancetype)initWithCounter:(_Atomic int *)counter
+{
+	self = [super init];
+	if (self) {
+		_counter = counter;
+	}
+	return self;
+}
+
+- (void)dealloc
+{
+	if (_counter) {
+		atomic_fetch_add(_counter, 1);
+	}
+	[super dealloc];
+}
+
+@end
+
 static BOOL checkNoStubCalled(int readFd)
 {
+	static const char needle[] = "Stub called:";
+	const size_t overlap = sizeof(needle) - 2;
 	char buf[8192];
-	size_t used = 0;
+	size_t carry = 0;
+	BOOL clean = YES;
 	ssize_t n;
 
-	while (used + 1 < sizeof(buf) && (n = read(readFd, buf + used, sizeof(buf) - 1 - used)) > 0) {
-		used += (size_t)n;
-	}
-	buf[used] = '\0';
-	if (used > 0) {
-		fwrite(buf, 1, used, stderr);
-	}
-	BOOL clean = strstr(buf, "Stub called:") == NULL;
-	while ((n = read(readFd, buf, sizeof(buf) - 1)) > 0) {
-		buf[n] = '\0';
-		fwrite(buf, 1, (size_t)n, stderr);
-		if (strstr(buf, "Stub called:") != NULL) {
+	while ((n = read(readFd, buf + carry, sizeof(buf) - 1 - carry)) > 0) {
+		fwrite(buf + carry, 1, (size_t)n, stderr);
+		size_t total = carry + (size_t)n;
+		buf[total] = '\0';
+		if (strstr(buf, needle) != NULL) {
 			clean = NO;
+		}
+		if (total > overlap) {
+			memmove(buf, buf + total - overlap, overlap);
+			carry = overlap;
+		} else {
+			carry = total;
 		}
 	}
 	return clean;
 }
 
-int main(int argc, char **argv)
+static void verifyCatalogDownload(NSString *assetType, MADownloadOptions *options, const char *label)
+{
+	dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+	__block NSInteger callbackCount = 0;
+	__block BOOL offMainThread = NO;
+	__block MADownloadResult gotResult = MADownloadSuccessful;
+	__block NSError *gotError = nil;
+
+	[MAAsset startCatalogDownload:assetType
+	                      options:options
+	          completionWithError:^(MADownloadResult result, NSError *error) {
+		callbackCount++;
+		offMainThread = ![NSThread isMainThread];
+		gotResult = result;
+		gotError = [error retain];
+		dispatch_semaphore_signal(sem);
+	}];
+
+	long waited = dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
+	expect(waited == 0, label);
+	if (waited == 0) {
+		expect(callbackCount == 1, "startCatalogDownload completion fires once");
+		expect(offMainThread, "startCatalogDownload completion runs off main thread");
+		expect(gotResult == MADownloadDaemonNotReady && gotResult != MADownloadSuccessful,
+		       "startCatalogDownload reports MADownloadDaemonNotReady");
+		expect(gotError != nil && [[gotError domain] isEqualToString:@"MAErrorDomain"],
+		       "startCatalogDownload passes non-nil MAErrorDomain NSError");
+		[gotError release];
+		dispatch_release(sem);
+	}
+}
+
+int main(void)
 {
 	int pipefd[2] = { -1, -1 };
 	int savedStderr = -1;
@@ -96,18 +129,8 @@ int main(int argc, char **argv)
 
 	@autoreleasepool {
 		do {
-			const char *fwPath = (argc > 1 && argv[1][0] != '\0')
-				? argv[1]
-				: "/System/Library/PrivateFrameworks/MobileAsset.framework/MobileAsset";
-			void *handle = dlopen(fwPath, RTLD_NOW);
-			expect(handle != NULL, "MobileAsset framework loads");
-			if (!handle) {
-				fprintf(stderr, "dlopen(%s) failed: %s\n", fwPath, dlerror());
-				break;
-			}
-
-			Class optsCls = NSClassFromString(@"MADownloadOptions");
-			Class assetCls = NSClassFromString(@"MAAsset");
+			Class optsCls = [MADownloadOptions class];
+			Class assetCls = [MAAsset class];
 			expect(optsCls != Nil, "MADownloadOptions class exists");
 			expect(assetCls != Nil, "MAAsset class exists");
 			if (!optsCls || !assetCls) {
@@ -132,7 +155,7 @@ int main(int argc, char **argv)
 				expect(ok, optSelectors[i]);
 			}
 
-			id<MADownloadOptionsTest> opts = (id<MADownloadOptionsTest>)[(id)[optsCls alloc] init];
+			MADownloadOptions *opts = [[MADownloadOptions alloc] init];
 			expect(opts != nil, "MADownloadOptions init succeeds");
 			if (!opts) {
 				break;
@@ -178,38 +201,35 @@ int main(int argc, char **argv)
 			[opts setAdditionalServerParams:nil];
 			expect([opts additionalServerParams] == nil, "additionalServerParams resets to nil");
 
+			_Atomic int canaryDeallocs = 0;
+			@autoreleasepool {
+				MADownloadOptions *deallocOpts = [[MADownloadOptions alloc] init];
+				MADeallocCanary *canary = [[MADeallocCanary alloc] initWithCounter:&canaryDeallocs];
+				NSMutableDictionary *canaryDict = [[NSMutableDictionary alloc] initWithObjectsAndKeys:canary, @"canary", nil];
+				[deallocOpts setAdditionalServerParams:canaryDict];
+				[canary release];
+				[canaryDict release];
+				expect(atomic_load(&canaryDeallocs) == 0,
+				       "canary remains alive while owned by MADownloadOptions");
+				[deallocOpts release];
+			}
+			expect(atomic_load(&canaryDeallocs) == 1,
+			       "MADownloadOptions -dealloc releases additionalServerParams without nil reset");
+
 			SEL catSel = sel_registerName("startCatalogDownload:options:completionWithError:");
 			expect([assetCls respondsToSelector:catSel] && class_getClassMethod(assetCls, catSel) != NULL,
 			       "+MAAsset responds to startCatalogDownload:options:completionWithError:");
 			expect(![assetCls instancesRespondToSelector:catSel] && class_getInstanceMethod(assetCls, catSel) == NULL,
 			       "-MAAsset does not respond to startCatalogDownload:options:completionWithError:");
 
-			void (*sendCatalogDownload)(id, SEL, NSString *, id, void (^)(NSInteger, NSError *)) =
-				(void (*)(id, SEL, NSString *, id, void (^)(NSInteger, NSError *)))objc_msgSend;
-			sendCatalogDownload(assetCls, catSel, @"com.apple.MobileAsset.Test", nil, nil);
+			[MAAsset startCatalogDownload:@"com.apple.MobileAsset.Test" options:nil completionWithError:nil];
 			expect(YES, "+MAAsset startCatalogDownload with nil completion does not crash");
 
-			dispatch_semaphore_t sem = dispatch_semaphore_create(0);
-			__block NSInteger callbackCount = 0;
-			__block NSInteger gotResult = 0;
-			__block NSError *gotError = nil;
-			sendCatalogDownload(assetCls, catSel, @"com.apple.MobileAsset.Test", opts,
-				^(NSInteger result, NSError *error) {
-					callbackCount++;
-					gotResult = result;
-					gotError = [error retain];
-					dispatch_semaphore_signal(sem);
-				});
+			verifyCatalogDownload(@"com.apple.MobileAsset.Test", opts,
+			                      "startCatalogDownload completion fires asynchronously");
+			verifyCatalogDownload(nil, nil,
+			                      "startCatalogDownload with nil assetType and options fires completion");
 
-			long waited = dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
-			expect(waited == 0, "startCatalogDownload completion fires asynchronously");
-			expect(callbackCount == 1, "startCatalogDownload completion fires once");
-			expect(gotResult != 0, "startCatalogDownload reports non-zero error MADownloadResult");
-			expect(gotError != nil && [[gotError domain] isEqualToString:@"MAErrorDomain"],
-			       "startCatalogDownload passes non-nil MAErrorDomain NSError");
-
-			[gotError release];
-			dispatch_release(sem);
 			[opts release];
 		} while (0);
 	}
