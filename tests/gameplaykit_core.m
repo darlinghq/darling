@@ -64,17 +64,69 @@ static int gFailures = 0;
 
 @end
 
-@interface GKMockNode : NSObject
+@interface GKTestSubComponent : GKTestComponent
+@end
+
+@implementation GKTestSubComponent
+@end
+
+@interface GKMockNode : NSObject <NSSecureCoding>
 {
 @private
     GKEntity *_entity;
+    NSString *_name;
 }
 @property (nonatomic, assign) GKEntity *entity;
+@property (nonatomic, copy) NSString *name;
 @end
 
 @implementation GKMockNode
+- (instancetype)init
+{
+    self = [super init];
+    if (self != nil) {
+        _name = [@"" copy];
+    }
+    return self;
+}
+- (void)dealloc
+{
+    [_name release];
+    _name = nil;
+    [super dealloc];
+}
 - (GKEntity *)entity { return _entity; }
 - (void)setEntity:(GKEntity *)entity { _entity = entity; }
+- (NSString *)name { return [[_name copy] autorelease]; }
+- (void)setName:(NSString *)name
+{
+    if (_name != name) {
+        [_name release];
+        _name = [name copy] ?: [@"" copy];
+    }
+}
++ (BOOL)supportsSecureCoding { return YES; }
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    if ([coder allowsKeyedCoding]) {
+        [coder encodeObject:_name forKey:@"_name"];
+    } else {
+        [coder encodeObject:_name];
+    }
+}
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+    self = [self init];
+    if (self != nil) {
+        id n = [coder allowsKeyedCoding]
+            ? [coder decodeObjectOfClass:[NSString class] forKey:@"_name"]
+            : [coder decodeObject];
+        if ([n isKindOfClass:[NSString class]]) {
+            [self setName:(NSString *)n];
+        }
+    }
+    return self;
+}
 @end
 
 @interface GKMockRootNode : NSObject <GKSceneRootNodeType>
@@ -120,6 +172,12 @@ static void test_entity_and_component(void)
     CHECK(replacement.entity == nil);
     CHECK(entity.components.count == 0);
 
+    // Subclass lookup via base componentForClass:
+    GKTestSubComponent *subComp = [[[GKTestSubComponent alloc] init] autorelease];
+    [entity addComponent:subComp];
+    CHECK([entity componentForClass:[GKTestComponent class]] == subComp);
+    [entity removeComponentForClass:[GKTestSubComponent class]];
+
     // Weak entity pointer must clear if owning GKEntity is deallocated.
     GKTestComponent *retainedComp = [[GKTestComponent alloc] init];
     @autoreleasepool {
@@ -130,6 +188,20 @@ static void test_entity_and_component(void)
     }
     CHECK(retainedComp.entity == nil);
     [retainedComp release];
+
+    // GKEntity dealloc must also clear _node.entity on node components.
+    GKMockNode *deallocScn = [[[GKMockNode alloc] init] autorelease];
+    GKMockNode *deallocSk = [[[GKMockNode alloc] init] autorelease];
+    @autoreleasepool {
+        GKEntity *tempNodeEntity = [[GKEntity alloc] init];
+        [tempNodeEntity addComponent:[GKSCNNodeComponent componentWithNode:(SCNNode *)deallocScn]];
+        [tempNodeEntity addComponent:[GKSKNodeComponent componentWithNode:(SKNode *)deallocSk]];
+        CHECK(deallocScn.entity == tempNodeEntity);
+        CHECK(deallocSk.entity == tempNodeEntity);
+        [tempNodeEntity release];
+    }
+    CHECK(deallocScn.entity == nil);
+    CHECK(deallocSk.entity == nil);
 }
 
 static void test_graph_and_nodes(void)
@@ -169,6 +241,11 @@ static void test_graph_and_nodes(void)
     CHECK(data != nil && err == nil);
     GKGraph *decoded = [NSKeyedUnarchiver unarchivedObjectOfClass:[GKGraph class] fromData:data error:&err];
     CHECK(decoded != nil && err == nil && decoded.nodes.count == 3);
+    GKGraphNode2D *decN1 = (GKGraphNode2D *)[decoded.nodes objectAtIndex:0];
+    GKGraphNode2D *decIso = (GKGraphNode2D *)[decoded.nodes objectAtIndex:2];
+    CHECK(fabsf(decN1.position.x - 0.0f) < 1e-4f);
+    CHECK(fabsf(decIso.position.x - 20.0f) < 1e-4f);
+    CHECK([decoded findPathFromNode:decN1 toNode:decIso].count > 0);
 }
 
 static void test_obstacle_graph(void)
@@ -227,8 +304,52 @@ static void test_obstacle_graph(void)
     [graph connectNodeUsingObstacles:bufNode ignoringBufferRadiusOfObstacles:@[ box ]];
     CHECK(bufNode.connectedNodes.count > 0);
 
+    GKObstacleGraph<GKGraphNode2D *> *smallBufGraph =
+        [GKObstacleGraph graphWithObstacles:@[ box ] bufferRadius:1e-5f];
+    GKGraphNode2D *sbStart = [GKGraphNode2D nodeWithPoint:(vector_float2){-5.0f, 5.0f}];
+    GKGraphNode2D *sbGoal = [GKGraphNode2D nodeWithPoint:(vector_float2){15.0f, 5.0f}];
+    [smallBufGraph addNodes:@[ sbStart, sbGoal ]];
+    [smallBufGraph connectNodeUsingObstacles:sbStart];
+    [smallBufGraph connectNodeUsingObstacles:sbGoal];
+    CHECK([sbStart.connectedNodes indexOfObjectIdenticalTo:sbGoal] == NSNotFound);
+    CHECK([smallBufGraph findPathFromNode:sbStart toNode:sbGoal].count >= 4);
+
+    // Locked connection survives addObstacles: that intersects it.
+    GKObstacleGraph<GKGraphNode2D *> *lockGraph =
+        [GKObstacleGraph graphWithObstacles:@[] bufferRadius:0.5f];
+    GKGraphNode2D *lkA = [GKGraphNode2D nodeWithPoint:(vector_float2){-5.0f, 5.0f}];
+    GKGraphNode2D *lkB = [GKGraphNode2D nodeWithPoint:(vector_float2){15.0f, 5.0f}];
+    [lockGraph addNodes:@[ lkA, lkB ]];
+    [lockGraph connectNodeUsingObstacles:lkA];
+    [lockGraph lockConnectionFromNode:lkA toNode:lkB];
+    [lockGraph addObstacles:@[ box ]];
+    CHECK([lkA.connectedNodes indexOfObjectIdenticalTo:lkB] != NSNotFound);
+
+    // Copy and secure coding preserve user nodes and locked connections.
+    GKObstacleGraph<GKGraphNode2D *> *copiedGraph = [[lockGraph copy] autorelease];
+    CHECK(copiedGraph.nodes.count == lockGraph.nodes.count);
+    NSError *obsErr = nil;
+    NSData *obsData = [NSKeyedArchiver archivedDataWithRootObject:lockGraph requiringSecureCoding:YES error:&obsErr];
+    CHECK(obsData != nil && obsErr == nil);
+    GKObstacleGraph<GKGraphNode2D *> *decodedObsGraph =
+        [NSKeyedUnarchiver unarchivedObjectOfClass:[GKObstacleGraph class] fromData:obsData error:&obsErr];
+    CHECK(decodedObsGraph != nil && obsErr == nil);
+    CHECK(decodedObsGraph.obstacles.count == 1);
+    CHECK(decodedObsGraph.nodes.count == lockGraph.nodes.count);
+
+    // removeNodes: updates nodesForObstacle: and prunes locked connections.
+    NSArray<GKGraphNode2D *> *boxNodes = [graph nodesForObstacle:box];
+    CHECK(boxNodes.count == 4);
+    [graph removeNodes:@[ [boxNodes objectAtIndex:0] ]];
+    CHECK([graph nodesForObstacle:box].count == 3);
+
+    // removeAllObstacles leaves isolated nodes unconnected while restoring blocked managed edges.
+    GKGraphNode2D *isolatedUser = [GKGraphNode2D nodeWithPoint:(vector_float2){-20.0f, -20.0f}];
+    [graph addNodes:@[ isolatedUser ]];
     [graph removeAllObstacles];
     CHECK(graph.obstacles.count == 0);
+    CHECK(isolatedUser.connectedNodes.count == 0);
+    CHECK([start.connectedNodes indexOfObjectIdenticalTo:goal] != NSNotFound);
 }
 
 static void test_noise_nodes_and_scene(void)
@@ -245,7 +366,9 @@ static void test_noise_nodes_and_scene(void)
     CHECK(noise.seed == 99);
 
     GKMockNode *mockScn = [[[GKMockNode alloc] init] autorelease];
+    mockScn.name = @"scn";
     GKMockNode *mockSk = [[[GKMockNode alloc] init] autorelease];
+    mockSk.name = @"sk";
     NSObject *plainObj = [[[NSObject alloc] init] autorelease];
 
     GKSCNNodeComponent *scnComp = [GKSCNNodeComponent componentWithNode:(SCNNode *)mockScn];
@@ -290,6 +413,15 @@ static void test_noise_nodes_and_scene(void)
     CHECK(decodedScene != nil && err == nil);
     CHECK(decodedScene.entities.count == 1);
     CHECK([decodedScene.graphs objectForKey:@"nav"] != nil);
+    GKEntity *decEntity = [decodedScene.entities objectAtIndex:0];
+    GKSCNNodeComponent *decScnComp = (GKSCNNodeComponent *)[decEntity componentForClass:[GKSCNNodeComponent class]];
+    GKSKNodeComponent *decSkComp = (GKSKNodeComponent *)[decEntity componentForClass:[GKSKNodeComponent class]];
+    CHECK(decScnComp != nil && decScnComp.node != nil);
+    CHECK([((GKMockNode *)decScnComp.node).name isEqualToString:@"scn"]);
+    CHECK(((GKMockNode *)decScnComp.node).entity == decEntity);
+    CHECK(decSkComp != nil && decSkComp.node != nil);
+    CHECK([((GKMockNode *)decSkComp.node).name isEqualToString:@"sk"]);
+    CHECK(((GKMockNode *)decSkComp.node).entity == decEntity);
 
     [scene removeEntity:e];
     [scene removeGraph:@"nav"];
