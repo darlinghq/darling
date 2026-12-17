@@ -1497,8 +1497,11 @@ static OSStatus addItems(Dialog* d, const unsigned char* raw, Size size, bool bi
 	int count = (SInt16) rd16(raw, big) + 1;
 	Size p = 2;
 
-	if (count < 1 || count > 1024 || d->count + count > 4096)
+	// the count of a 'DITL' is the number of items minus one: the two bytes 0xFFFF are a list with no items
+	if (count < 0 || count > 1024 || d->count + count > 4096)
 		return paramErr;
+	if (count == 0)
+		return noErr;
 
 	DialogItem* grown = realloc(d->items, (d->count + count) * sizeof(DialogItem));
 
