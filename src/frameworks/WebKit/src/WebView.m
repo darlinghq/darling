@@ -32,15 +32,7 @@ NSString *WebActionOriginalURLKey = @"WebActionOriginalURLKey";
 - (NSString *)identifier;
 @end
 
-@implementation WebView {
-    NSString *_preferencesIdentifier;
-    WebPreferences *_preferences;
-    BOOL _drawsBackground;
-    BOOL _shouldCloseWithWindow;
-    id _frameLoadDelegate;
-    id _policyDelegate;
-    id _UIDelegate;
-}
+@implementation WebView
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wobjc-designated-initializers"

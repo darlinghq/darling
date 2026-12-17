@@ -16,7 +16,17 @@ extern NSString *WebActionOriginalURLKey;
 
 @class WebPreferences;
 
-@interface WebView : NSView
+@interface WebView : NSView {
+@private
+    // Declared here rather than in the implementation: the fragile 32-bit runtime needs the layout in the header.
+    NSString *_preferencesIdentifier;
+    WebPreferences *_preferences;
+    BOOL _drawsBackground;
+    BOOL _shouldCloseWithWindow;
+    id _frameLoadDelegate;
+    id _policyDelegate;
+    id _UIDelegate;
+}
 - (instancetype)initWithFrame:(NSRect)frameRect frameName:(NSString *)frameName groupName:(NSString *)groupName;
 @property (nonatomic, copy) NSString *preferencesIdentifier;
 @property (nonatomic, retain) WebPreferences *preferences;
