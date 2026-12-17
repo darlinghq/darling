@@ -43,7 +43,7 @@ enum mode {
 struct options {
 	enum mode mode;
 	bool force;
-	bool verbose;
+	long verbosity;
 	uint32_t code_flags;
 	uint32_t preserve_metadata;
 	bool preserve_all_metadata;
@@ -411,7 +411,7 @@ static int verify_path(const char* path, const struct options* options) {
 		fprintf(stderr, "%s\n", error);
 		return -1;
 	}
-	if (options->verbose) {
+	if (options->verbosity) {
 		fprintf(stderr, "%s: valid on disk\n%s: satisfies its Designated Requirement\n", path, path);
 	}
 	return 0;
@@ -500,6 +500,12 @@ static int display_path(const char* path, const struct options* options) {
 			fprintf(stderr, "%02x", cdhash[b]);
 		}
 		fprintf(stderr, "\nSignature=%s\n", signature.has_cms ? "certificate" : "adhoc");
+		if (options->verbosity > 0) {
+			if (signature.has_cms)
+				certificate_display(path, (size_t)(slices[i].data - data.data), options->verbosity >= 2);
+			else
+				fprintf(stderr, "TeamIdentifier=not set\n");
+		}
 		fprintf(stderr, "Info.plist=%s\n", cs_info_hash(&signature) ? "bound" : "not bound");
 		fprintf(stderr, "Sealed Resources=%s\n", cs_resources_hash(&signature) ? "version=2" : "none");
 		if (signature.requirements) {
@@ -582,9 +588,10 @@ int main(int argc, char** argv) {
 			} else if (strcmp(arg, "--display") == 0) {
 				options.mode = MODE_DISPLAY;
 			} else if (strcmp(arg, "--verbose") == 0) {
-				options.verbose = true;
+				if (options.verbosity < LONG_MAX)
+					++options.verbosity;
 			} else if (strncmp(arg, "--verbose=", sizeof("--verbose=") - 1) == 0) {
-				options.verbose = strtol(arg + sizeof("--verbose=") - 1, NULL, 10) != 0;
+				options.verbosity = strtol(arg + sizeof("--verbose=") - 1, NULL, 10);
 			} else if (strcmp(arg, "--strict") == 0 || strcmp(arg, "--deep") == 0) {
 				/* what is checked is always the whole bundle, nested code included; signing does not go into nested code */
 				options.verify_only = options.verify_only ? options.verify_only : arg;
@@ -603,7 +610,8 @@ int main(int argc, char** argv) {
 					if (options.mode == MODE_SIGN && !options.identity) {
 						options.mode = MODE_VERIFY;
 					} else {
-						options.verbose = true;
+						if (options.verbosity < LONG_MAX)
+							++options.verbosity;
 					}
 					break;
 				case 'd':
