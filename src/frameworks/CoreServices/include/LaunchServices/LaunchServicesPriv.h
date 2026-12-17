@@ -68,6 +68,9 @@ extern const CFStringRef _kLSOpenOptionBackgroundLaunchKey;
 // Declared as in WebKit's LaunchServicesSPI.h.
 extern const CFStringRef _kLSOpenOptionActivateKey;
 extern const CFStringRef _kLSOpenOptionPreferRunningInstanceKey;
+extern const CFStringRef _kLSOpenOptionArchitectureSubtypeKey;
+extern const CFStringRef _kLSOpenOptionArgumentsKey;
+extern const CFStringRef _kLSOpenOptionEnvironmentVariablesKey;
 extern const CFStringRef _kLSAuditTokenKey;
 
 extern const CFStringRef _kLSExecutablePathKey;
@@ -122,6 +125,12 @@ LSASNRef _LSASNCreateWithPid(CFAllocatorRef allocator, pid_t pid);
 LSASNRef _LSCopyLSASNForAuditToken(LSSessionID sessionID, audit_token_t token);
 
 OSStatus _LSLaunchApplication(CFURLRef appPath);
+
+#ifdef __BLOCKS__
+typedef void (^LSOpenCompletionHandler)(LSASNRef, Boolean, CFErrorRef);
+void _LSOpenURLsWithCompletionHandler(CFArrayRef urls, CFURLRef applicationURL,
+    CFDictionaryRef options, LSOpenCompletionHandler completion);
+#endif
 
 // Open URLs with optional arguments and environment for any newly launched application.
 // When requested, the PID identifies the same application as outLaunchedURL, or is zero if no guest app handled the request.
