@@ -1874,9 +1874,11 @@ static size_t statusSplitList(char* text, const char** items, size_t max)
 	return count;
 }
 
-// The mode of the container that runs now, as the server classifies itself from its id map: a
-// single-id map is the rootless launcher's user namespace, the initial map owned by root is the root
-// mode, and the initial map owned by the user is the non-root mode.
+// The mode of the container that runs now, where the server's id map and owner say so: a single-id
+// map is the rootless launcher's user namespace, and the initial map owned by root is the root mode.
+// A server that runs as the user in the initial namespace is the same process in the root mode (the
+// setuid launcher hands the server over to the user) and in the non-root mode, so nothing known tells
+// them apart and the answer is NULL (unknown) instead of a guess.
 static const char* statusContainerMode(long pid, uid_t invokingUser)
 {
 	char path[64];
@@ -1893,7 +1895,7 @@ static const char* statusContainerMode(long pid, uid_t invokingUser)
 	if (launcherStatusReadLine(path, map, sizeof(map)) && strcmp(map, expected) == 0)
 		return "rootless";
 
-	return st.st_uid == 0 ? "root" : "nonroot";
+	return st.st_uid == 0 ? "root" : NULL;
 }
 
 static void statusWriteHuman(FILE* out, const struct launcher_status_facts* facts)
