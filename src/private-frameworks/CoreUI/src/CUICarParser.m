@@ -282,7 +282,7 @@ static CGColorRef build_cgcolor_from_csi(const uint8_t *buf, size_t len)
         return -1;
 
     uint16_t rendGamut = (_slotDisplayGamut >= 0) ? ent->tokens[_slotDisplayGamut] : 0;
-    if ((gamut == 0 && rendGamut == 1) || (gamut == 1 && rendGamut == 2) || (NSInteger)rendGamut == gamut)
+    if ((gamut == 0 && rendGamut == 1) || (gamut == 1 && rendGamut == 2))
         return score + 100;
     if (rendGamut == 0)
         return score + 50;

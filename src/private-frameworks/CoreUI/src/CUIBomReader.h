@@ -36,13 +36,15 @@ typedef struct CUIBomReader {
 
 typedef void (*CUIBomTreeVisitorFn)(const CUIBomReader *r, uint32_t keyBlk, uint32_t valBlk, void *ctx);
 
-uint16_t cui_read_be16(const uint8_t *p);
-uint32_t cui_read_be32(const uint8_t *p);
-uint16_t cui_read_le16(const uint8_t *p);
-uint32_t cui_read_le32(const uint8_t *p);
-double cui_read_le_double(const uint8_t *p);
+#define CUI_HIDDEN __attribute__((visibility("hidden")))
 
-BOOL cui_bom_open(const char *path, CUIBomReader *r, NSMutableDictionary *varsOut);
-void cui_bom_close(CUIBomReader *r);
-BOOL cui_bom_read_block(const CUIBomReader *r, uint32_t blockID, uint8_t **outBuf, size_t *outLen);
-void cui_bom_walk_tree(const CUIBomReader *r, uint32_t treeBlk, CUIBomTreeVisitorFn visitor, void *ctx);
+CUI_HIDDEN uint16_t cui_read_be16(const uint8_t *p);
+CUI_HIDDEN uint32_t cui_read_be32(const uint8_t *p);
+CUI_HIDDEN uint16_t cui_read_le16(const uint8_t *p);
+CUI_HIDDEN uint32_t cui_read_le32(const uint8_t *p);
+CUI_HIDDEN double cui_read_le_double(const uint8_t *p);
+
+CUI_HIDDEN BOOL cui_bom_open(const char *path, CUIBomReader *r, NSMutableDictionary *varsOut);
+CUI_HIDDEN void cui_bom_close(CUIBomReader *r);
+CUI_HIDDEN BOOL cui_bom_read_block(const CUIBomReader *r, uint32_t blockID, uint8_t **outBuf, size_t *outLen);
+CUI_HIDDEN void cui_bom_walk_tree(const CUIBomReader *r, uint32_t treeBlk, CUIBomTreeVisitorFn visitor, void *ctx);

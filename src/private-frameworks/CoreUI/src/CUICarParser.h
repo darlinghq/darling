@@ -25,6 +25,7 @@ typedef struct CUICarRenditionEntry {
     uint32_t blockID;
 } CUICarRenditionEntry;
 
+__attribute__((visibility("hidden")))
 @interface CUICarArchive : NSObject {
 @private
     NSString *_path;
