@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Self ports, port lifecycle, vm_allocate, mach_msg and the special-port calls for the private libSystem: wrappers over the Mach
-// traps. Interface facts only, see PROVENANCE.md. No state, so they work without any initialiser having run.
+// traps. Interface facts only, see PROVENANCE.md. Runtime state stays in .bss so -init_offsets has zero rebase opcodes.
 #include "mach_msg.h"
+#include "../mach_host_ops.h"
 
 typedef int kern_return_t;
 typedef mach_u32 mach_port_t;
 
 mach_port_t mach_task_self_ = 0;
 mach_port_t bootstrap_port = 0;
+static const struct darling_mach_host_ops *g_host_ops;
+static int g_use_fallback;
 
 mach_port_t mach_task_self(void) { return (mach_port_t)MACH_T1(MACH_N_TASK_SELF, 0); }
 mach_port_t mach_thread_self(void) { return (mach_port_t)MACH_T1(MACH_N_THREAD_SELF, 0); }
@@ -49,7 +52,9 @@ static int mig_call(mach_port_t dest, int id, mig_msg_t *m, mach_u32 size, int c
 	mach_port_t rp = mach_reply_port();
 	m->h.bits = (complex ? MACH_BITS_COMPLEX : 0) | MACH_DISP_COPY_SEND | (MACH_DISP_MAKE_ONCE << 8);
 	m->h.size = size; m->h.remote = dest; m->h.local = rp; m->h.voucher = 0; m->h.id = id;
-	int kr = mach_msg2_trap(m, MACH_OPT_SEND | MACH_OPT_RCV | MACH_OPT_RCV_TIMEOUT | MACH_CLASS_KOBJECT, size, sizeof *m, rp, 2000);
+	int kr = (g_use_fallback && g_host_ops)
+		? g_host_ops->mach_msg_fn(m, MACH_OPT_SEND | MACH_OPT_RCV | MACH_OPT_RCV_TIMEOUT, size, sizeof *m, rp, 2000, 0)
+		: mach_msg2_trap(m, MACH_OPT_SEND | MACH_OPT_RCV | MACH_OPT_RCV_TIMEOUT | MACH_CLASS_KOBJECT, size, sizeof *m, rp, 2000);
 	mach_port_mod_refs(mach_task_self(), rp, MACH_RIGHT_RECEIVE, -1);
 	return kr;
 }
@@ -67,6 +72,8 @@ static mach_u64 dest_class(mach_port_t dest)
 
 kern_return_t mach_msg(void *msg, int option, mach_u32 send_size, mach_u32 rcv_size, mach_port_t rcv_name, mach_u32 timeout, mach_port_t notify)
 {
+	if (g_use_fallback && g_host_ops)
+		return g_host_ops->mach_msg_fn(msg, option, send_size, rcv_size, rcv_name, timeout, notify);
 	mach_u64 cls = MACH_CLASS_QUEUE;
 	(void)notify;
 	if (option & MACH_OPT_SEND) cls = dest_class(((mach_hdr_t *)msg)->remote);
@@ -113,15 +120,45 @@ static long bsd(long n, long a, long b, long c, long d, long e, long *x1, int *e
 	return x0;
 }
 
-static int loopback_ok(void)
+static int selftest_child(void)
 {
-	mach_port_t t = mach_task_self(), p = 0;
+	mach_port_t t = mach_task_self(), p = 0, q = 0;
+	if (mach_port_allocate(t, MACH_RIGHT_RECEIVE, &p) || mach_port_insert_right(t, p, p, 20)) return 1;
 	struct { mach_hdr_t h; mach_u32 v, pad[16]; } m = { { 0 } };
-	if (mach_port_allocate(t, MACH_RIGHT_RECEIVE, &p) || mach_port_insert_right(t, p, p, 20)) return 0;
 	m.h.bits = MACH_DISP_COPY_SEND; m.h.size = sizeof(mach_hdr_t) + 4; m.h.remote = p; m.h.id = 77; m.v = 0x5e1f7e57;
-	if (mach_msg(&m, MACH_OPT_SEND, m.h.size, 0, 0, 0, 0)) return 0;
+	if (mach_msg2_trap(&m, MACH_OPT_SEND | MACH_CLASS_QUEUE, m.h.size, 0, 0, 0)) return 1;
 	m.v = 0; m.h.id = 0;
-	return !mach_msg(&m, MACH_OPT_RCV | MACH_OPT_RCV_TIMEOUT, 0, sizeof m, p, 1000, 0) && m.h.id == 77 && m.v == 0x5e1f7e57;
+	if (mach_msg2_trap(&m, MACH_OPT_RCV | MACH_OPT_RCV_TIMEOUT | MACH_CLASS_QUEUE, 0, sizeof m, p, 1000) ||
+	    m.h.id != 77 || m.v != 0x5e1f7e57) return 1;
+
+	/* 2. queue timeout on empty port */
+	if (mach_msg2_trap(&m, MACH_OPT_RCV | MACH_OPT_RCV_TIMEOUT | MACH_CLASS_QUEUE, 0, sizeof m, p, 1) != 0x10004003) return 2;
+
+	/* 3. complex port-descriptor message over queue */
+	if (mach_port_allocate(t, MACH_RIGHT_RECEIVE, &q) || mach_port_insert_right(t, q, q, 20)) return 3;
+	struct { mach_hdr_t h; mach_u32 ndesc, name, pad1, disp, pad[16]; } cm = { { 0 } };
+	cm.h.bits = MACH_BITS_COMPLEX | MACH_DISP_COPY_SEND;
+	cm.h.size = sizeof(mach_hdr_t) + 16;
+	cm.h.remote = p;
+	cm.h.id = 88;
+	cm.ndesc = 1;
+	cm.name = q;
+	cm.disp = (mach_u32)MACH_DISP_COPY_SEND << 16;
+	if (mach_msg2_trap(&cm, MACH_OPT_SEND | MACH_CLASS_QUEUE, cm.h.size, 0, 0, 0)) return 3;
+	cm.ndesc = 0; cm.name = 0;
+	if (mach_msg2_trap(&cm, MACH_OPT_RCV | MACH_OPT_RCV_TIMEOUT | MACH_CLASS_QUEUE, 0, sizeof cm, p, 1000) ||
+	    !(cm.h.bits & MACH_BITS_COMPLEX) || cm.ndesc != 1 || !cm.name) return 3;
+	m.h.bits = MACH_DISP_COPY_SEND; m.h.size = sizeof(mach_hdr_t) + 4; m.h.remote = cm.name; m.h.local = 0; m.h.id = 89; m.v = 0x4d334f4b;
+	if (mach_msg2_trap(&m, MACH_OPT_SEND | MACH_CLASS_QUEUE, m.h.size, 0, 0, 0)) return 3;
+	m.v = 0; m.h.id = 0;
+	if (mach_msg2_trap(&m, MACH_OPT_RCV | MACH_OPT_RCV_TIMEOUT | MACH_CLASS_QUEUE, 0, sizeof m, q, 1000) ||
+	    m.h.id != 89 || m.v != 0x4d334f4b) return 3;
+
+	/* 4. kobject MIG 3230 classification + 5. MIG 3409 task_get_special_port */
+	if (dest_class(t) != MACH_CLASS_KOBJECT || dest_class(p) != MACH_CLASS_QUEUE) return 4;
+	mach_port_t bp = 0;
+	if (task_get_special_port(t, 4, &bp) || !bp) return 5;
+	return 0;
 }
 
 static void say(const char *s)
@@ -131,15 +168,45 @@ static void say(const char *s)
 	write(2, s, n);
 }
 
-void mach_msg_selftest(void)
+static int eq_str(const char *a, const char *b) { while (*a && *a == *b) a++, b++; return *a == *b; }
+static const char *after_prefix(const char *s, const char *p) { while (*p) if (*s++ != *p++) return 0; return s; }
+
+static const struct darling_mach_host_ops *parse_host_ops(const char *s)
+{
+	if (!s || s[0] != '0' || s[1] != 'x' || !s[2]) return 0;
+	mach_u64 v = 0;
+	int n = 0;
+	for (const char *c = s + 2; *c; c++, n++) {
+		mach_u64 d;
+		if (*c >= '0' && *c <= '9') d = (mach_u64)(*c - '0');
+		else if (*c >= 'a' && *c <= 'f') d = (mach_u64)(*c - 'a' + 10);
+		else if (*c >= 'A' && *c <= 'F') d = (mach_u64)(*c - 'A' + 10);
+		else return 0;
+		if (n >= 16) return 0;
+		v = (v << 4) | d;
+	}
+	if (!v) return 0;
+	const struct darling_mach_host_ops *ops = (const struct darling_mach_host_ops *)(unsigned long)v;
+	if (ops->magic != DARLING_MACH_HOST_OPS_MAGIC || ops->version != DARLING_MACH_HOST_OPS_VER || !ops->mach_msg_fn)
+		return 0;
+	return ops;
+}
+
+static int run_selftest_forked(int *out_st)
 {
 	long child = 0;
 	int err = 0, werr = 0, st = -1;
 	long pid = bsd(2, 0, 0, 0, 0, 0, &child, &err); // fork: in the child x1 is set, checked only after the carry flag
 	if (err) { say("libSystem: mach_msg self-test could not fork\n"); _exit(70); }
-	if (child) _exit(loopback_ok() ? 0 : 1);
+	if (child) _exit(selftest_child());
 	if (bsd(7, pid, (long)&st, 0, 0, 0, 0, &werr) != pid || werr) { say("libSystem: mach_msg self-test could not wait for its child\n"); _exit(70); }
-	if (st == 0) return;
+	if (st == 0) return 0;
+	*out_st = st;
+	return -1;
+}
+
+static void report_selftest_diag(int st, int fatal)
+{
 	char os[64] = "unknown";
 	int mib[2] = { 1, 65 }; // CTL_KERN, KERN_OSVERSION
 	unsigned long n = sizeof os - 1;
@@ -153,6 +220,57 @@ void mach_msg_selftest(void)
 	say(d + i);
 	say("); this kernel's mach_msg2 layout differs from the one assumed; kern.osversion=");
 	say(os);
-	say("\n");
-	_exit(70);
+	if (fatal) {
+		say("\n");
+		_exit(70);
+	}
+	say("; switching to launcher host mach_msg fallback\n");
+}
+
+void libsystem_mach_init(char **envp, char **apple)
+{
+	g_host_ops = 0;
+	g_use_fallback = 0;
+	if (apple) {
+		for (int i = 0; apple[i]; i++) {
+			const char *v = after_prefix(apple[i], "darling_mach_ops=");
+			if (v) g_host_ops = parse_host_ops(v);
+		}
+	}
+	const char *mode = "auto";
+	if (envp) {
+		for (int i = 0; envp[i]; i++) {
+			const char *v = after_prefix(envp[i], "DARLING_MACH_MSG_MODE=");
+			if (v) mode = v;
+		}
+	}
+	if (eq_str(mode, "fallback")) {
+		if (!g_host_ops) {
+			say("libSystem: DARLING_MACH_MSG_MODE=fallback requires valid darling_mach_ops from launcher\n");
+			_exit(70);
+		}
+		g_use_fallback = 1;
+		return;
+	}
+	int raw = eq_str(mode, "raw");
+	if (!raw && !eq_str(mode, "auto")) {
+		say("libSystem: invalid DARLING_MACH_MSG_MODE '");
+		say(mode);
+		say("'\n");
+		_exit(70);
+	}
+	int st = -1;
+	if (run_selftest_forked(&st) == 0) return;
+	if (!raw && g_host_ops) {
+		report_selftest_diag(st, 0);
+		g_use_fallback = 1;
+		return;
+	}
+	report_selftest_diag(st, 1);
+}
+
+void mach_msg_selftest(void)
+{
+	int st = -1;
+	if (run_selftest_forked(&st) != 0) report_selftest_diag(st, 1);
 }
