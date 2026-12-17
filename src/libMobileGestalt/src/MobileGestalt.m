@@ -112,8 +112,10 @@ void* MGCancelNotifications(void)
 
 CFStringRef MGCopyAnswer(CFStringRef key, void* unknown)
 {
-    if (verbose) puts("STUB: MGCopyAnswer called");
-    return nil;
+    if (key && CFEqual(key, CFSTR("BuildVersion")))
+        return (CFStringRef)[localString(nil, "kern.osversion") retain];
+
+    return NULL;
 }
 
 void* MGCopyAnswerWithError(void)

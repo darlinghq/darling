@@ -18,7 +18,15 @@
 */
 
 #include <Foundation/Foundation.h>
+#import <ModelIO/MDLMeshBuffer.h>
+#import <ModelIO/MDLNamed.h>
 
-@interface MDLMeshBufferData : NSObject
+// A mesh buffer that lives in ordinary memory.
+@interface MDLMeshBufferData : NSObject <MDLMeshBuffer, MDLNamed>
+
+- (instancetype)initWithType:(MDLMeshBufferType)type length:(NSUInteger)length;
+- (instancetype)initWithType:(MDLMeshBufferType)type data:(NSData *)data;
+
+@property (nonatomic, readonly, retain) NSData *data;
 
 @end

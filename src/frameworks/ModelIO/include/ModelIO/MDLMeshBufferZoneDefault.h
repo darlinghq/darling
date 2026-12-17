@@ -18,7 +18,8 @@
 */
 
 #include <Foundation/Foundation.h>
+#import <ModelIO/MDLMeshBufferZone.h>
 
-@interface MDLMeshBufferZoneDefault : NSObject
-
+// The zone that MDLMeshBufferDataAllocator hands out. It only records a capacity.
+@interface MDLMeshBufferZoneDefault : NSObject <MDLMeshBufferZone>
 @end

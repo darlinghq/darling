@@ -669,6 +669,7 @@ NewWindow	darling	a window in the application's own storage (classic_windows.c)	
 GetNewWindow	darling		fn=classic_GetNewWindow ptrs=none
 NewCWindow	darling	a color window in the application's own storage, as NewWindow (classic_windows.c)	fn=classic_NewCWindow ptrs=none
 SetWinColor	darling	the window color table is accepted and has no effect (classic_windows.c)	fn=classic_SetWinColor ptrs=none
+GetAuxWin	darling	FALSE and the default auxiliary window record: no window has a color table of its own (classic_windows.c)	fn=classic_GetAuxWin ptrs=none
 GetNewCWindow	darling		fn=classic_GetNewCWindow ptrs=none
 ShowWindow	darling		ptrs=none
 HideWindow	darling		ptrs=none

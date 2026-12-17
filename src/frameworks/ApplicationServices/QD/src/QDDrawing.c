@@ -119,12 +119,20 @@ static Boolean bits_is_pixmap_handle(const BitMap *b)
 	return b && b->baseAddr && (b->rowBytes & 0xC000) == 0xC000;
 }
 
-// The BitMap pointer CopyBits receives for a port is the address of its PixMap, or the portBits of the port (see above).
+// The BitMap pointer CopyBits receives for a port is the address of its PixMap, or the portBits of the port (see above). The portBits of
+// a GrafPort is at offset 2 of its record: for a port that has that layout (the window of a classic program) that address names the port,
+// whatever the pixels it shows. The window's portBits starts inside the display's memory, at the window's place, so a comparison with the
+// BitMap of the screen does not find it, and the copy would be taken for one into a 1-bit BitMap. The same holds for a port that OpenPort
+// made in the program's record. Reference: Inside Macintosh: Imaging With QuickDraw, "CopyBits" (the destination can be the portBits of
+// the current port) and "The GrafPort Record".
 struct QDPort *QDPortFromPixMap(const void *bits)
 {
 	for (struct QDPort *p = gPorts; p; p = p->next)
-		if ((const void *) &p->pixMap == bits)
+		if ((const void *) &p->pixMap == bits || (p->grafPortLayout && (const char *) p + 2 == (const char *) bits))
 			return p;
+	struct QDPort *record = QDPortFromBitsInRecord(bits);
+	if (record)
+		return record;
 	if (bits_is_pixmap_handle((const BitMap *) bits))
 		return QDPortFromPixMapHandle((PixMapHandle) ((const BitMap *) bits)->baseAddr);
 	return NULL;
@@ -996,10 +1004,12 @@ struct Cursor *GetQDGlobalsArrow(struct Cursor *arrow)
 	return arrow;
 }
 
-// The screen as the BitMap of classic QuickDraw, qd.screenBits: its bounds, and when the main device is a 1-bit screen with
-// pixels in memory (a program of the era of direct screen access that set the main device to 1 bit, see SetDepth) also the base
-// address and row size of those pixels. Otherwise there is no addressable screen memory (baseAddr is NULL, rowBytes 0): the
-// BitMap of a deeper screen cannot describe its pixels (Imaging With QuickDraw, "The BitMap Record" and "GDevice").
+// The screen as the BitMap of classic QuickDraw, qd.screenBits: its bounds, and when the main device has pixels in memory (a
+// program of the era of direct screen access, see SetDepth) also the base address and row size of those pixels, at the depth that
+// the main device has: the BitMap is the one of the entire main screen (Imaging With QuickDraw, "The BitMap Record") and so says
+// where the main device's pixels are and how long a row is. A BitMap cannot say the depth: a CopyBits into a BitMap that has the
+// main device's base address and row size of a deeper screen writes into those pixels (see surf_open). Otherwise there is no
+// addressable screen memory (baseAddr is NULL, rowBytes 0).
 BitMap *GetQDGlobalsScreenBits(BitMap *bits)
 {
 	if (!bits) return NULL;
@@ -1009,7 +1019,7 @@ BitMap *GetQDGlobalsScreenBits(BitMap *bits)
 	GDHandle main = GetMainDevice();
 	if (main && *main && (*main)->gdPMap && *(*main)->gdPMap) {
 		const PixMap *pm = *(*main)->gdPMap;
-		if (pm->pixelSize == 1 && pm->baseAddr != NULL) {
+		if (pm->baseAddr != NULL) {
 			bits->baseAddr = pm->baseAddr;
 			bits->rowBytes = (short) (pm->rowBytes & 0x3FFF);
 			bits->bounds = pm->bounds;
@@ -1072,6 +1082,8 @@ struct Surf {
 
 static Boolean surf_open(struct Surf *s, const BitMap *b)
 {
+	PixMap screen;
+
 	s->plain = false;
 	s->p = QDPortFromPixMap(b);
 	if (s->p)
@@ -1085,6 +1097,10 @@ static Boolean surf_open(struct Surf *s, const BitMap *b)
 			return false;
 		b = (const BitMap *) *handle;
 	}
+	// The BitMap of the main screen (qd.screenBits) of a screen that has more than one bit a pixel stands for the screen's pixel map: it
+	// has no depth of its own, and the pixels that it names are those of the main device, at the device's depth and with its colors
+	if (b->rowBytes >= 0 && _QDScreenPixMapOfBitMap(b, &screen))
+		b = (const BitMap *) &screen;
 	memset(&s->tmp, 0, sizeof(s->tmp));
 	s->p = &s->tmp;
 	if (b->rowBytes < 0) {

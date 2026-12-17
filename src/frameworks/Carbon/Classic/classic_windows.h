@@ -17,6 +17,8 @@ struct classic_glue_env;
 void *classic_NewWindow(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con);
 void *classic_GetNewWindow(int16_t id, void *storage, void *behind);
 void classic_SetWinColor(void *window, void *color_table);
+/* GetAuxWin: FALSE, and the default auxiliary window record in the VAR argument (classic_windows.c) */
+uint8_t classic_GetAuxWin(void *window, void *handle_out);
 void *classic_NewCWindow(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con);
 void *classic_GetNewCWindow(int16_t id, void *storage, void *behind);
 void classic_CloseWindow(void *window);

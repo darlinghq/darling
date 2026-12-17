@@ -18,6 +18,7 @@
 */
 
 #include <DeviceIdentity/DeviceIdentity.h>
+#include <dispatch/dispatch.h>
 
 // QUIRK: exported option spellings and values follow native macOS 26.7.3.
 // Evidence: standalone black-box CFString comparison. Test: deviceidentity_capability.
@@ -40,4 +41,23 @@ bool DeviceIdentityIsSupported(void)
 {
     // Darling has no DeviceIdentity certificate backend. libaks provides software key storage.
     return false;
+}
+
+void DeviceIdentityIssueClientCertificateWithCompletion(CFTypeRef request,
+    CFDictionaryRef options, DeviceIdentityCertificateCompletion completion)
+{
+    (void)request;
+    (void)options;
+    if (!completion)
+        return;
+
+    // Intel macOS 26.7.3 completes unsupported requests asynchronously with error -25.
+    // Darling has no certificate backend and cannot issue a key or certificates.
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        CFErrorRef error = CFErrorCreate(kCFAllocatorDefault,
+            CFSTR("com.apple.MobileActivation.ErrorDomain"), -25, NULL);
+        completion(NULL, NULL, error);
+        if (error)
+            CFRelease(error);
+    });
 }
