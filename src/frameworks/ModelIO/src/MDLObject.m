@@ -128,7 +128,17 @@
     [_children release];
     _children = newChildren;
     for (MDLObject *child in [_children objects]) {
-        child.parent = self;
+        BOOL cycle = NO;
+        // Self or an ancestor as a child would make the parent chain loop.
+        for (MDLObject *ancestor = self; ancestor != nil; ancestor = ancestor.parent) {
+            if (ancestor == child) {
+                cycle = YES;
+                break;
+            }
+        }
+        if (!cycle) {
+            child.parent = self;
+        }
     }
 }
 

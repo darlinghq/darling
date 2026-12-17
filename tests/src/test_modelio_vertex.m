@@ -295,17 +295,33 @@ static void testObjectParentChild(void)
     [b release];
 }
 
+static int g_countedDeallocs = 0;
+
+@interface MDLCountedObject : MDLObject
+@end
+@implementation MDLCountedObject
+- (void)dealloc
+{
+    g_countedDeallocs++;
+    [super dealloc];
+}
+@end
+
 // Containers hold the only retain of these children, so removal must not free them mid-call.
 static void testObjectOwnershipEdgeCases(void)
 {
     MDLObject *p = [[MDLObject alloc] init];
     MDLObject *q = [[MDLObject alloc] init];
+    g_countedDeallocs = 0;
     @autoreleasepool {
-        MDLObject *c = [[MDLObject alloc] init];
+        MDLObject *c = [[MDLCountedObject alloc] init];
         [p addChild:c];
         [c release];
+        // Re-adding removes the container's only retain; the child must survive the call.
+        [p addChild:p.children[0]];
+        CHECK(g_countedDeallocs == 0);
     }
-    [p addChild:p.children[0]];
+    CHECK(g_countedDeallocs == 0);
     CHECK(p.children.count == 1 && p.children[0].parent == p);
 
     [q addChild:p.children[0]];
@@ -331,6 +347,23 @@ static void testObjectOwnershipEdgeCases(void)
     CHECK(child.parent == nil && x.parent == q);
     q.children = nil;
     CHECK(x.parent == nil);
+
+    // setChildren: skips self and ancestors, so the parent chain stays finite.
+    MDLObject *anc = [[MDLObject alloc] init];
+    MDLObject *desc = [[MDLObject alloc] init];
+    MDLObject *top = [[MDLObject alloc] init];
+    [anc addChild:desc];
+    [top addChild:anc];
+    desc.children = top.children;
+    CHECK(anc.parent == top && desc.parent == anc);
+    int depth = 0;
+    for (MDLObject *n = desc; n != nil && depth < 10; n = n.parent) {
+        depth++;
+    }
+    CHECK(depth == 3);
+    [top release];
+    [desc release];
+    [anc release];
 
     [newKids release];
     [oldKids release];
