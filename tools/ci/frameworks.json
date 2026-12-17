@@ -220,6 +220,7 @@
   "pfw-BackBoardServices": {"dirs": ["src/private-frameworks/BackBoardServices"], "deps": []},
   "pfw-BaseBoard": {"dirs": ["src/private-frameworks/BaseBoard"], "deps": []},
   "pfw-Bom": {"dirs": ["src/private-frameworks/Bom"], "deps": []},
+  "pfw-BulkSymbolication": {"dirs": ["src/private-frameworks/BulkSymbolication"], "deps": []},
   "pfw-CPAnalytics": {"dirs": ["src/private-frameworks/CPAnalytics"], "deps": []},
   "pfw-Calculate": {"dirs": ["src/private-frameworks/Calculate"], "deps": []},
   "pfw-CallstackAnalysis": {"dirs": ["src/private-frameworks/CallstackAnalysis"], "deps": []},
