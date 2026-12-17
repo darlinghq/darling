@@ -22,6 +22,37 @@
 
 @implementation CUINamedColor
 
+@synthesize cgColor = _cgColor;
+@synthesize systemColorName = _systemColorName;
+@synthesize substituteWithSystemColor = _substituteWithSystemColor;
+
+- (instancetype)initWithName:(NSString *)name
+                     cgColor:(CGColorRef)cgColor
+             systemColorName:(NSString *)systemColorName
+   substituteWithSystemColor:(BOOL)substituteWithSystemColor
+{
+    self = [super initWithName:name];
+    if (self != nil) {
+        if (cgColor != NULL) {
+            _cgColor = CGColorRetain(cgColor);
+        }
+        _systemColorName = [systemColorName copy];
+        _substituteWithSystemColor = substituteWithSystemColor ? YES : NO;
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    if (_cgColor != NULL) {
+        CGColorRelease(_cgColor);
+        _cgColor = NULL;
+    }
+    [_systemColorName release];
+    _systemColorName = nil;
+    [super dealloc];
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

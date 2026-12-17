@@ -22,6 +22,24 @@
 
 @implementation CUINamedLookup
 
+@synthesize name = _name;
+
+- (instancetype)initWithName:(NSString *)name
+{
+    self = [super init];
+    if (self != nil) {
+        _name = [name copy];
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    [_name release];
+    _name = nil;
+    [super dealloc];
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

@@ -178,4 +178,5 @@ add_framework(CoreUI
         objc
         CoreFoundation
         Foundation
+        CoreGraphics
 )
