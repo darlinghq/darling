@@ -1910,6 +1910,18 @@ OSStatus HIMenuGetContentView(MenuRef inMenu, UInt16 inMenuType, struct OpaqueCo
 // The standard handling of the menu bar
 // ---------------------------------------------------------------------------------------
 
+// Whether a global point is in the menu bar window that lies along the top of the display (no window carries the
+// menu bar as a strip): FindWindow reports it as inMenuBar, as for the bar along the top of the classic screen.
+bool _HIMenuBarWindowAtPoint(Point point)
+{
+	if (!g_barWindow || g_barWindow->screen)
+		return false;
+
+	CGRect display = mainDisplayBounds();
+
+	return point.v >= display.origin.y && point.v < display.origin.y + barHeight();
+}
+
 // A mouse down in the menu bar window that the application did not handle: the menus are tracked
 // and the command of the chosen item processed
 OSStatus _HIHandleMenuBarMouseDown(EventRef event)

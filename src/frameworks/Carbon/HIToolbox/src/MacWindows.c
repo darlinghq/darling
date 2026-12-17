@@ -5106,6 +5106,9 @@ WindowPartCode FindWindow(Point thePoint, WindowRef* window)
 	// Manager: FindWindow)
 	if (_HIClassicScreenOn() && thePoint.v >= 0 && thePoint.v < GetMBarHeight())
 		return inMenuBar;
+	// The same when the menu bar is a window of the window system along the top of the display (no window carries it as a strip)
+	if (_HIMenuBarWindowAtPoint(thePoint))
+		return inMenuBar;
 
 	pthread_mutex_lock(&g_lock);
 	for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)

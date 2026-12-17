@@ -166,6 +166,8 @@ void _HIWindowsForEachStrip(void (*callback)(WindowRef window, CGRect strip, voi
 // The visible window that has a strip at the global point, and the rectangle of the strip. The windows are
 // searched from the front, and one that covers the point with something else does not have the strip there.
 bool _HIWindowsStripAtPoint(CGPoint point, CGRect* strip);
+// Whether the global point is in the menu bar window along the top of the display (the bar when no window carries a strip)
+bool _HIMenuBarWindowAtPoint(Point point);
 // Puts the image (as wide as the content) in the strip of the window
 void _HIWindowDrawStrip(WindowRef window, CGImageRef image);
 
