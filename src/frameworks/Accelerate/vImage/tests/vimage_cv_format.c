@@ -237,7 +237,7 @@ static void test_converters(void) {
     CHECK(vImageCVImageFormat_CopyChannelDescription(fmt2vuy, &extreme, kvImageBufferTypeCode_Luminance) == kvImageNoError);
     cgTo2vuy = vImageConverter_CreateForCGToCVImageFormat(&cgFmt, fmt2vuy, NULL, kvImageNoFlags, &err);
     CHECK(cgTo2vuy != NULL && vImageConvert_AnyToAny(cgTo2vuy, &cgIn, &cv2vuy, NULL, kvImageNoFlags) == kvImageNoError);
-    CHECK(buf2vuy[1] > 0 && buf2vuy[1] < 255 && buf2vuy[3 * 8 + 1] == 255);
+    CHECK(buf2vuy[1] > 0 && buf2vuy[1] < 255 && buf2vuy[3 * 8 + 5] == 255);
     vImageConverter_Release(cgTo2vuy);
     vImageCVImageFormat_Release(fmt2vuy);
 
