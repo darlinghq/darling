@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
 # Copyright (C) 2026 Darling Developers
-"""Publish Linux launchers for applications registered in the default Darling prefix."""
+"""Publish Linux launchers for applications registered in a Darling prefix.
+
+`sync` writes and removes the desktop entries of the applications LaunchServices knows, `clean`
+removes the ones this tool wrote, and `list` prints them - as text, or with `--json` as one document
+a launcher can read - without changing anything. All three ask the guest for a LaunchServices
+snapshot, so a container has to start.
+"""
 
 import argparse
 from contextlib import contextmanager
@@ -133,6 +139,12 @@ def desktop_entry(app, helper, scope, app_id):
     ).encode("utf-8")
 
 
+def state_path(scope):
+    """The state file of one prefix/output-directory pair (see locked_state())."""
+    directory = xdg_home("XDG_STATE_HOME", ".local/state") / "darling"
+    return directory / f"desktop-{scope}.json"
+
+
 @contextmanager
 def locked_state(scope):
     directory = xdg_home("XDG_STATE_HOME", ".local/state") / "darling"
@@ -143,7 +155,7 @@ def locked_state(scope):
     lock_path = directory / "desktop.lock"
     with os.fdopen(os.open(lock_path, os.O_CREAT | os.O_NOFOLLOW | os.O_RDWR, 0o600), "r+b") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        yield directory / f"desktop-{scope}.json"
+        yield state_path(scope)
 
 
 def app_id_for(path):
@@ -275,6 +287,44 @@ def reconcile(prefix, output_dir, scope, state_path, records):
         save_state(state_path, final)
 
 
+def list_apps(prefix, output_dir, scope, as_json):
+    """Print the applications of `prefix`, each with whether its desktop entry is published.
+
+    This reads what is there - the LaunchServices snapshot and the state file - and changes nothing,
+    not even the state directory, so it can be run while a container is up. `app_id` is the identity
+    `launch` takes, which is how a launcher starts an application without knowing the name of its
+    desktop entry.
+    """
+    records = read_snapshot(prefix)
+    state = read_state(state_path(scope))
+    apps = []
+
+    for app in records.values():
+        app_id = app_id_for(app["path"])
+        entry = output_dir / f"{STEM}{app_id}.desktop"
+        existing = current_digest(entry)
+        apps.append({
+            "name": app["name"],
+            "bundle_id": app["bundle_id"],
+            "path": app["path"],
+            "app_id": app_id,
+            "entry": str(entry),
+            "published": existing is not None and existing in state.get(app_id, {}).get("hashes", []),
+            "packaged": packaged_app_visible(prefix, app),
+        })
+
+    apps.sort(key=lambda app: (app["name"].casefold(), app["path"]))
+
+    if as_json:
+        json.dump({"schema": 1, "prefix": str(prefix), "scope": scope, "output_dir": str(output_dir),
+                   "apps": apps}, sys.stdout, ensure_ascii=False, indent=2)
+        sys.stdout.write("\n")
+        return
+
+    for app in apps:
+        print(f'{app["name"]}\t{app["bundle_id"]}\t{app["path"]}')
+
+
 def launch(scope, app_id):
     if not HEX_DIGEST.fullmatch(scope) or not HEX_DIGEST.fullmatch(app_id):
         raise ValueError("invalid Darling desktop launch token")
@@ -295,21 +345,32 @@ def main(argv=None):
         launch(argv[1], argv[2])
         return
     cleanup = argv[:1] == ["clean"]
-    if cleanup or argv[:1] == ["sync"]:
+    listing = argv[:1] == ["list"]
+    if cleanup or listing or argv[:1] == ["sync"]:
         argv.pop(0)
     parser = argparse.ArgumentParser(
-        usage="darling-desktop [sync|clean] [--prefix DIR] [--output-dir DIR]", description=__doc__)
+        usage="darling-desktop [sync|clean|list] [--prefix DIR] [--output-dir DIR] [--json]",
+        description=__doc__)
     parser.add_argument("--prefix", default=os.environ.get("DARLING_INSTALL_PREFIX") or default_installation(),
                         help="Darling installation directory")
     parser.add_argument("--output-dir", type=Path, help="directory for generated desktop entries")
+    parser.add_argument("--json", action="store_true",
+                        help="one JSON object on standard output, for launchers and scripts (list)")
     args = parser.parse_args(argv)
     if args.prefix is None:
         parser.error("give --prefix or set DARLING_INSTALL_PREFIX")
+    if args.json and not listing:
+        parser.error("--json is for list")
 
     prefix = Path(args.prefix).expanduser().resolve()
     output_dir = args.output_dir or xdg_home("XDG_DATA_HOME", ".local/share") / "applications"
     output_dir = output_dir.expanduser().resolve()
     scope = digest(os.fsencode(prefix) + b"\0" + os.fsencode(output_dir))
+
+    if listing:
+        list_apps(prefix, output_dir, scope, args.json)
+        return
+
     with locked_state(scope) as state_path:
         records = {} if cleanup else read_snapshot(prefix)
         if not cleanup:

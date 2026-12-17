@@ -299,6 +299,7 @@ add_subdirectory(${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/Classic ${CMAKE_CURRE
 
 add_subdirectory(startup)
 add_subdirectory(desktop-integration)
+add_subdirectory(appinfo)
 
 include_directories(${CMAKE_SOURCE_DIR}/basic-headers)
 
