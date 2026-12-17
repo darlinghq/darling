@@ -14,7 +14,7 @@ set(PPCG_HOST_SRC "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../../tests/mldr/maco
 set(PPCG_MLDR_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../macos" CACHE PATH "mapper, binder and gmem sources")
 set(PPCG_MLDR_SRCS ${PPCG_MLDR_DIR}/macho_map.c ${PPCG_MLDR_DIR}/gmem.c ${PPCG_MLDR_DIR}/binder.c)
 set_source_files_properties(${PPCG_MLDR_SRCS} PROPERTIES COMPILE_OPTIONS "-fno-builtin;-ffreestanding;-fno-stack-protector")
-add_executable(ppcg_host ${PPCG_HOST_SRC} ${PPCG_MLDR_SRCS} ${CMAKE_CURRENT_SOURCE_DIR}/darwin_ppc.cpp)
+add_executable(ppcg_host ${PPCG_HOST_SRC} ${PPCG_MLDR_SRCS} ${PPCG_MLDR_DIR}/guest_sys.c ${CMAKE_CURRENT_SOURCE_DIR}/darwin_ppc.cpp)
 set_target_properties(ppcg_host PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 target_include_directories(ppcg_host PRIVATE ${DARLING_SRC}/startup/mldr/emu/ppc ${PPCG_MLDR_DIR} ${DARLING_SRC}/startup/mldr)
 target_link_libraries(ppcg_host PRIVATE dolphin-ppc)

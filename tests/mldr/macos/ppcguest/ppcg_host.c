@@ -23,6 +23,7 @@
 #include "binder.h"
 #include "emu_ppc_backend.h"
 #include "gmem.h"
+#include "guest_sys.h"
 #include "macho_map.h"
 
 #define WINDOW_SIZE (1ull << 32)
@@ -32,10 +33,6 @@
 #define MMAP_HI 0x70000000u
 #define START_BUDGET 0x40000u
 #define CR0_SO 0x10000000u
-#define MAP_SHARED_ 0x1
-#define MAP_PRIVATE_ 0x2
-#define MAP_FIXED_ 0x10
-#define MAP_ANON_ 0x1000
 #define SYS_exit 1
 #define SYS_read 3
 #define SYS_write 4
@@ -69,131 +66,62 @@
 #define SYS_pwrite 154
 #define SYS_openat 463
 #define TRAP_swtch_pri (-59) /* the one Mach trap forwarded (sched_yield): r0 negative, returns to the instruction after sc */
-#define FIONREAD_ 0x4004667fu
-#define FIONBIO_ 0x8004667eu
-#define FIOCLEX_ 0x20006601u
-#define FIONCLEX_ 0x20006602u
-#define TIOCGWINSZ_ 0x40087468u
 
 extern size_t darwin_ppc_block_count(void);
 extern void darwin_ppc_run(uintptr_t base, struct emu_ppc_cpu *, const struct emu_ppc_host_ops *);
 
-static uint8_t *g_win;
-static bool g_fds[256]; /* host fds the guest opened: it may use these and the stdio fds only */
-static bool g_stdio_dup[256]; /* guest fds that share a stdio fd's file description: no flag changes through them */
-static uint32_t g_mmap_next = MMAP_LO;
 static const char *g_libsystem;
 static unsigned g_alarm = 10;
 static uint64_t g_syscalls;
 static int g_gargc;
 static char **g_gargv;
 
+static void vdie(const char *fmt, va_list ap)
+{
+	fputs("ppcg_host: ", stderr);
+	vfprintf(stderr, fmt, ap);
+	fputc('\n', stderr);
+	fflush(stdout);
+	_exit(70);
+}
+
 static void die(const char *fmt, ...) __attribute__((noreturn, format(printf, 1, 2)));
 static void die(const char *fmt, ...)
 {
 	va_list ap;
 	va_start(ap, fmt);
-	fputs("ppcg_host: ", stderr);
-	vfprintf(stderr, fmt, ap);
-	fputc('\n', stderr);
+	vdie(fmt, ap);
 	va_end(ap);
-	fflush(stdout);
 	_exit(70);
 }
+
+static void gs_die(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static void gs_die(const char *fmt, ...)
+{
+	va_list ap;
+	va_start(ap, fmt);
+	vdie(fmt, ap);
+	va_end(ap);
+}
+
+static struct guest_sys g_gs = {
+	.win_size = WINDOW_SIZE,
+	.use_gmem = true,
+	.allow_shared_fixed = false,
+	.mmap_next = MMAP_LO,
+	.mmap_hi = MMAP_HI,
+	.die_fn = gs_die,
+};
 
 static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
 static void put32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16); p[2] = (uint8_t)(v >> 8); p[3] = (uint8_t)v; }
 static void put16(uint8_t *p, uint16_t v) { p[0] = (uint8_t)(v >> 8); p[1] = (uint8_t)v; }
 static void put64(uint8_t *p, uint64_t v) { put32(p, (uint32_t)(v >> 32)); put32(p + 4, (uint32_t)v); }
 
-/* Guest range -> host pointer; a range that leaves the 4 GiB window is the harness's problem, not an errno. */
-static void *guest_ptr(uint64_t g, uint64_t len)
-{
-	if (g >= WINDOW_SIZE || len > WINDOW_SIZE - g) die("guest address range 0x%llx+0x%llx is outside the guest window", (unsigned long long)g, (unsigned long long)len);
-	return g_win + g;
-}
-
-/* [g, g+len) is mapped with `access` in the gmem table (the 4K pages, not the 16K host pages). */
-static bool guest_ok(uint64_t g, uint64_t len, unsigned access)
-{
-	void *p = guest_ptr(g, len);
-	return len == 0 || gmem_check((uint64_t)p, len, access) == 0;
-}
-
-static int host_fd(uint32_t fd, unsigned stdio)
-{
-	if (fd < 3) return (stdio >> fd) & 1 ? (int)fd : -1;
-	return fd < sizeof g_fds && g_fds[fd] ? (int)fd : -1;
-}
-
-/* A path read that runs past the window top exits 70 (guest_ptr) instead of giving EFAULT. */
-static int guest_path(uint32_t g, char *out, size_t cap)
-{
-	for (size_t i = 0; i < cap; i++) {
-		if (!guest_ok((uint64_t)g + i, 1, GMEM_PROT_READ)) return EFAULT;
-		out[i] = *(char *)guest_ptr((uint64_t)g + i, 1);
-		if (!out[i]) return 0;
-	}
-	return ENAMETOOLONG;
-}
-
-/* Darwin mmap on 4K guest pages; shared maps (16K host pages) are not offered. Returns errno. */
-static int guest_mmap(uint32_t addr, uint32_t len, uint32_t prot, uint32_t flags, int32_t fd, int64_t off, uint32_t *ret)
-{
-	const uint32_t kinds = MAP_SHARED_ | MAP_PRIVATE_;
-	if (len == 0 || (prot & ~7u) || (flags & ~(kinds | MAP_FIXED_ | MAP_ANON_)) || __builtin_popcount(flags & kinds) != 1) return EINVAL;
-	if ((flags & MAP_SHARED_) || (flags & MAP_FIXED_)) return EINVAL;
-	if ((prot & 2) && (prot & 4)) return EACCES;
-	uint64_t rlen = ((uint64_t)len + GMEM_PAGE - 1) & ~(GMEM_PAGE - 1);
-	int hfd = -1;
-	if (!(flags & MAP_ANON_)) {
-		if ((hfd = host_fd((uint32_t)fd, 0)) < 0) return EBADF;
-		if (off < 0 || (off & (GMEM_PAGE - 1))) return EINVAL;
-	}
-	uint64_t at = (g_mmap_next + GMEM_PAGE - 1) & ~(GMEM_PAGE - 1);
-	if (at > MMAP_HI || rlen > MMAP_HI - at) return ENOMEM;
-	unsigned gprot = (prot & 3) | (prot & 4 ? GMEM_PROT_READ : 0); /* X never reaches the host */
-	long r = gmem_map((uint64_t)g_win + at, rlen, gprot, GMEM_MAP_PRIVATE | (flags & MAP_ANON_ ? GMEM_MAP_ANON : 0), hfd, (long)off);
-	if (r < 0) return r == GMEM_EWXUNION ? EACCES : (int)-r;
-	g_mmap_next = (uint32_t)(at + rlen);
-	*ret = (uint32_t)at;
-	return 0;
-}
-
-/* fd 0 to 2, or a guest fd duplicated from one: its file description is the harness's own stdio. */
-static bool shares_stdio(uint32_t fd) { return fd < 3 || (fd < sizeof g_stdio_dup && g_stdio_dup[fd]); }
-
-/* True if `path` (relative to dirfd, or the cwd) names an entry of /dev/fd, directly or through symlinks: opening one shares a stdio description. */
-static bool opens_dev_fd(const char *path, int dirfd, int depth)
-{
-	char full[2048], dir[PATH_MAX], res[PATH_MAX], link[1024], tgt[2048];
-	if (path[0] != '/' && dirfd != AT_FDCWD) {
-		if (fcntl(dirfd, F_GETPATH, dir) != 0) return false;
-		snprintf(full, sizeof full, "%s/%s", dir, path);
-	} else {
-		snprintf(full, sizeof full, "%s", path);
-	}
-	const char *slash = strrchr(full, '/');
-	const int dlen = slash ? (int)(slash - full) + 1 : 0; /* the directory part, with its slash */
-	snprintf(dir, sizeof dir, "%.*s", dlen ? dlen : 1, dlen ? full : ".");
-	if (realpath(dir, res) && strcmp(res, "/dev/fd") == 0) return true;
-	if (depth >= 8) return true; /* the kernel follows up to 32 hops: a chain this long is refused, not trusted */
-	const ssize_t n = readlink(full, link, sizeof link - 1);
-	if (n <= 0) return false;
-	link[n] = 0;
-	if (link[0] == '/') snprintf(tgt, sizeof tgt, "%s", link); else snprintf(tgt, sizeof tgt, "%.*s%s", dlen, full, link);
-	return opens_dev_fd(tgt, AT_FDCWD, depth + 1);
-}
-
-/* Records a new host fd as the guest's; the fd is closed and EMFILE returned when the table has no slot for it. */
-static int own_fd(int hfd, uint32_t *ret)
-{
-	if ((size_t)hfd >= sizeof g_fds) { close(hfd); return EMFILE; }
-	g_fds[hfd] = true;
-	g_stdio_dup[hfd] = false;
-	*ret = (uint32_t)hfd;
-	return 0;
-}
+static void *guest_ptr(uint64_t g, uint64_t len) { return guest_sys_ptr(&g_gs, g, len); }
+static bool guest_ok(uint64_t g, uint64_t len, unsigned access) { return guest_sys_ok(&g_gs, g, len, access); }
+static int host_fd(uint32_t fd, unsigned stdio) { return guest_sys_host_fd(&g_gs, fd, stdio); }
+static int guest_path(uint32_t g, char *out, size_t cap) { return guest_sys_path(&g_gs, g, out, cap); }
 
 /* Host struct stat to the guest's 96-byte ppc struct stat (big endian, 32-bit inode); EOVERFLOW when the inode does not fit. */
 static int put_stat(uint32_t g, const struct stat *st)
@@ -252,19 +180,15 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 		return n < 0 ? fail(cpu, errno) : succeed(cpu, (uint32_t)n);
 	case SYS_open: {
 		char path[1024];
+		uint64_t r = 0;
 		int err = guest_path(a0, path, sizeof path);
-		if (err) return fail(cpu, err);
-		if (opens_dev_fd(path, AT_FDCWD, 0)) return fail(cpu, EACCES); /* a /dev/fd entry shares one of the harness's own descriptions */
-		fd = open(path, (int)a1, (mode_t)a2);
-		if (fd < 0) return fail(cpu, errno);
-		uint32_t r = 0;
-		return (err = own_fd(fd, &r)) ? fail(cpu, err) : succeed(cpu, r);
+		if (err || (err = guest_sys_open(&g_gs, path, (int)a1, (int)a2, &r))) return fail(cpu, err);
+		return succeed(cpu, (uint32_t)r);
 	}
-	case SYS_close:
-		if ((fd = host_fd(a0, 0)) < 0) return fail(cpu, EBADF); /* the stdio fds are the harness's own */
-		g_fds[fd] = false;
-		g_stdio_dup[fd] = false;
-		return close(fd) != 0 ? fail(cpu, errno) : succeed(cpu, 0);
+	case SYS_close: {
+		int err = guest_sys_close(&g_gs, a0);
+		return err ? fail(cpu, err) : succeed(cpu, 0);
+	}
 	case SYS_getpid:
 		return succeed(cpu, (uint32_t)getpid());
 	case SYS_getuid: return succeed(cpu, getuid());
@@ -278,14 +202,10 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 		return EMU_PPC_CONTINUE;
 	case SYS_openat: {
 		char path[1024];
-		int err = guest_path(a1, path, sizeof path), dirfd = AT_FDCWD; /* Darwin's AT_FDCWD is -2; an absolute path ignores the directory fd */
-		if (err) return fail(cpu, err);
-		if (path[0] != '/' && (int32_t)a0 != AT_FDCWD && (dirfd = host_fd(a0, 0)) < 0) return fail(cpu, EBADF);
-		if (opens_dev_fd(path, dirfd, 0)) return fail(cpu, EACCES);
-		fd = openat(dirfd, path, (int)a2, (mode_t)a3);
-		uint32_t r = 0;
-		if (fd < 0) return fail(cpu, errno);
-		return (err = own_fd(fd, &r)) ? fail(cpu, err) : succeed(cpu, r);
+		uint64_t r = 0;
+		int err = guest_path(a1, path, sizeof path);
+		if (err || (err = guest_sys_openat(&g_gs, a0, path, (int)a2, (int)a3, &r))) return fail(cpu, err);
+		return succeed(cpu, (uint32_t)r);
 	}
 	case SYS_unlink: case SYS_chdir: case SYS_access: {
 		char path[1024];
@@ -295,39 +215,25 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 		return r != 0 ? fail(cpu, errno) : succeed(cpu, 0);
 	}
 	case SYS_kill: {
-		/* A guest may probe any pid (signal 0) but signal only itself; the harness is not a sandbox, this just keeps kill(-1, sig) off the host. */
-		if (a2 != 1) die("unsupported guest kill without POSIX semantics at pc 0x%08x", cpu->pc - 4);
-		const int32_t pid = (int32_t)a0, sig = (int32_t)a1;
-		if (sig < 0 || sig >= 32) return fail(cpu, EINVAL);
-		if (sig != 0 && pid != getpid()) return fail(cpu, EPERM);
-		return kill(pid, sig) != 0 ? fail(cpu, errno) : succeed(cpu, 0);
+		int err = guest_sys_kill(&g_gs, (int32_t)a0, (int32_t)a1, a2, "pc", cpu->pc - 4);
+		return err ? fail(cpu, err) : succeed(cpu, 0);
 	}
 	case SYS_dup: {
-		uint32_t r = 0;
-		int err;
-		if ((fd = host_fd(a0, 7)) < 0) return fail(cpu, EBADF);
-		const bool alias = shares_stdio(a0);
-		if ((fd = dup(fd)) < 0) return fail(cpu, errno);
-		if ((err = own_fd(fd, &r))) return fail(cpu, err);
-		g_stdio_dup[fd] = alias;
-		return succeed(cpu, r);
+		uint64_t r = 0;
+		int err = guest_sys_dup(&g_gs, a0, &r);
+		return err ? fail(cpu, err) : succeed(cpu, (uint32_t)r);
 	}
-	case SYS_dup2:
-		/* the target must be a guest fd or an unused number: it may not replace a host fd the guest did not open */
-		if ((fd = host_fd(a0, 7)) < 0 || a1 < 3 || a1 >= sizeof g_fds || (!g_fds[a1] && fcntl((int)a1, F_GETFD) != -1)) return fail(cpu, EBADF);
-		const bool alias = shares_stdio(a0);
-		if (dup2(fd, (int)a1) < 0) return fail(cpu, errno);
-		g_fds[a1] = true;
-		g_stdio_dup[a1] = alias;
-		return succeed(cpu, a1);
+	case SYS_dup2: {
+		uint64_t r = 0;
+		int err = guest_sys_dup2(&g_gs, a0, a1, &r);
+		return err ? fail(cpu, err) : succeed(cpu, (uint32_t)r);
+	}
 	case SYS_pipe: {
-		int p[2], err;
-		uint32_t r0 = 0, r1 = 0;
-		if (pipe(p) != 0) return fail(cpu, errno);
-		if ((err = own_fd(p[0], &r0))) { close(p[1]); return fail(cpu, err); }
-		if ((err = own_fd(p[1], &r1))) { g_fds[p[0]] = false; close(p[0]); return fail(cpu, err); }
-		cpu->gpr[4] = r1;
-		return succeed(cpu, r0);
+		uint64_t r0 = 0, r1 = 0;
+		int err = guest_sys_pipe(&g_gs, &r0, &r1);
+		if (err) return fail(cpu, err);
+		cpu->gpr[4] = (uint32_t)r1;
+		return succeed(cpu, (uint32_t)r0);
 	}
 	case SYS_pread: case SYS_pwrite: { /* fd, buf, nbyte, off_t in r6:r7 */
 		const bool rd = no == SYS_pread;
@@ -362,23 +268,20 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 		return succeed(cpu, 0);
 	}
 	case SYS_ioctl: {
-		/* Only the plain fd controls below; the number encodes direction and argument size. The arguments are big-endian ints (winsize: 4 shorts). */
-		/* FIONBIO sets O_NONBLOCK on the description; FIOCLEX and FIONCLEX are F_SETFD, refused on stdio too */
-		if ((fd = host_fd(a0, a1 == FIOCLEX_ || a1 == FIONCLEX_ ? 0 : 7)) < 0 || (a1 == FIONBIO_ && shares_stdio(a0))) return fail(cpu, EBADF);
-		if (a1 != FIONREAD_ && a1 != FIONBIO_ && a1 != FIOCLEX_ && a1 != FIONCLEX_ && a1 != TIOCGWINSZ_)
-			die("unsupported guest ioctl 0x%x at pc 0x%08x", a1, cpu->pc - 4);
+		int err = guest_sys_ioctl_check(&g_gs, a0, a1, "pc", cpu->pc - 4, &fd);
+		if (err) return fail(cpu, err);
 		const uint32_t len = (a1 >> 16) & 0x1fff;
 		uint8_t tmp[16] = { 0 };
-		if (a1 == FIONBIO_) {
+		if (a1 == GS_FIONBIO) {
 			if (!guest_ok(a2, 4, GMEM_PROT_READ)) return fail(cpu, EFAULT);
 			int v = (int)be32(guest_ptr(a2, 4));
 			return ioctl(fd, a1, &v) != 0 ? fail(cpu, errno) : succeed(cpu, 0);
 		}
 		if (ioctl(fd, a1, tmp) != 0) return fail(cpu, errno);
-		if (a1 == FIOCLEX_ || a1 == FIONCLEX_) return succeed(cpu, 0);
+		if (a1 == GS_FIOCLEX || a1 == GS_FIONCLEX) return succeed(cpu, 0);
 		if (!guest_ok(a2, len, GMEM_PROT_WRITE)) return fail(cpu, EFAULT);
 		uint8_t *dst = guest_ptr(a2, len);
-		if (a1 == FIONREAD_) {
+		if (a1 == GS_FIONREAD) {
 			int v;
 			memcpy(&v, tmp, 4);
 			put32(dst, (uint32_t)v);
@@ -391,10 +294,9 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 	}
 	case SYS_fcntl: {
 		const int cmd = (int)a1;
-		if (cmd != F_DUPFD && cmd != F_DUPFD_CLOEXEC && cmd != F_GETFD && cmd != F_SETFD && cmd != F_GETFL && cmd != F_SETFL && cmd != F_GETPATH)
-			die("unsupported guest fcntl command %d at pc 0x%08x", cmd, cpu->pc - 4);
-		/* the harness's own stdio descriptions (fd 0 to 2 and guest dups of them) keep their flags */
-		if ((fd = host_fd(a0, cmd == F_SETFD || cmd == F_SETFL ? 0 : 7)) < 0 || (cmd == F_SETFL && shares_stdio(a0))) return fail(cpu, EBADF);
+		uint64_t r = 0;
+		int err = guest_sys_fcntl_check(&g_gs, a0, cmd, a2, "pc", cpu->pc - 4, &fd, &r);
+		if (err) return fail(cpu, err);
 		if (cmd == F_GETPATH) {
 			char path[1024];
 			if (fcntl(fd, F_GETPATH, path) != 0) return fail(cpu, errno);
@@ -402,15 +304,6 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 			if (!guest_ok(a2, len, GMEM_PROT_WRITE)) return fail(cpu, EFAULT);
 			memcpy(guest_ptr(a2, len), path, len);
 			return succeed(cpu, 0);
-		}
-		int r = fcntl(fd, cmd, (int)a2);
-		if (r < 0) return fail(cpu, errno);
-		if (cmd == F_DUPFD || cmd == F_DUPFD_CLOEXEC) {
-			uint32_t o = 0;
-			const bool alias = shares_stdio(a0);
-			int err = own_fd(r, &o);
-			if (!err) g_stdio_dup[r] = alias;
-			return err ? fail(cpu, err) : succeed(cpu, o);
 		}
 		return succeed(cpu, (uint32_t)r);
 	}
@@ -422,14 +315,14 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 		return succeed(cpu, (uint32_t)((uint64_t)r >> 32));
 	}
 	case SYS_mmap: { /* the 64-bit offset is r8:r9 */
-		uint32_t at = 0;
-		int err = guest_mmap(a0, a1, a2, a3, (int32_t)a4, (int64_t)(((uint64_t)cpu->gpr[8] << 32) | cpu->gpr[9]), &at);
-		return err ? fail(cpu, err) : succeed(cpu, at);
+		uint64_t at = 0;
+		int err = guest_sys_mmap(&g_gs, a0, a1, a2, a3, (int32_t)a4, (int64_t)(((uint64_t)cpu->gpr[8] << 32) | cpu->gpr[9]), &at);
+		return err ? fail(cpu, err) : succeed(cpu, (uint32_t)at);
 	}
 	case SYS_munmap: {
 		uint64_t plen = ((uint64_t)a1 + GMEM_PAGE - 1) & ~(GMEM_PAGE - 1);
 		if ((a0 & (GMEM_PAGE - 1)) || a1 == 0 || a0 + plen > WINDOW_SIZE) return fail(cpu, EINVAL);
-		long r = gmem_unmap((uint64_t)g_win + a0, plen);
+		long r = gmem_unmap((uint64_t)g_gs.win + a0, plen);
 		return r < 0 ? fail(cpu, (int)-r) : succeed(cpu, 0);
 	}
 	case SYS_mprotect: {
@@ -437,7 +330,7 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 		if ((a2 & ~7u) || ((a2 & 2) && (a2 & 4)) || (a0 & (GMEM_PAGE - 1))) return fail(cpu, EINVAL);
 		if (!plen) return succeed(cpu, 0);
 		if (a0 + plen > WINDOW_SIZE) return fail(cpu, ENOMEM);
-		long r = gmem_protect((uint64_t)g_win + a0, plen, (a2 & 3) | (a2 & 4 ? GMEM_PROT_READ : 0));
+		long r = gmem_protect((uint64_t)g_gs.win + a0, plen, (a2 & 3) | (a2 & 4 ? GMEM_PROT_READ : 0));
 		return r < 0 ? fail(cpu, (int)-r) : succeed(cpu, 0);
 	}
 	case SYS_select: { /* only select(0, 0, 0, 0, &tv): the sleep libSystem's nanosleep is built on */
@@ -487,7 +380,7 @@ static uint32_t build_start(const char *exe)
 	int nav = 0, nev = 0;
 	#define PUT(dst, s) do { size_t n_ = strlen(s) + 1; \
 		if (n_ > START_BUDGET || STACK_HI - top > START_BUDGET - n_) die("arguments and environment exceed %u bytes", START_BUDGET); \
-		top -= (uint32_t)n_; memcpy(g_win + top, s, n_); dst = top; } while (0)
+		top -= (uint32_t)n_; memcpy(g_gs.win + top, s, n_); dst = top; } while (0)
 	if (g_gargc > 64) die("too many guest arguments");
 	for (int i = 0; i < g_gargc; i++) PUT(av[nav++], g_gargv[i]);
 	extern char **environ;
@@ -498,7 +391,7 @@ static uint32_t build_start(const char *exe)
 	size_t words = 1 + (size_t)nav + 1 + (size_t)nev + 1 + 1 + 1;
 	uint32_t sp = (top & ~15u) - (uint32_t)((words * 4 + 15) & ~15u);
 	if (STACK_HI - sp > START_BUDGET) die("arguments and environment exceed %u bytes", START_BUDGET);
-	uint8_t *v = g_win + sp;
+	uint8_t *v = g_gs.win + sp;
 	size_t k = 0;
 	put32(v + 4 * k++, (uint32_t)nav);
 	for (int i = 0; i < nav; i++) put32(v + 4 * k++, av[i]);
@@ -515,14 +408,14 @@ static uint32_t load_macho(const char *path, uint32_t *sp)
 {
 	void *raw = mmap(NULL, 3 * WINDOW_SIZE, PROT_NONE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
 	if (raw == MAP_FAILED) die("reserve guest window: %s", strerror(errno));
-	g_win = (uint8_t *)(((uintptr_t)raw + (1u << 20) + WINDOW_SIZE - 1) & ~(WINDOW_SIZE - 1)); /* PROT_NONE space on both sides */
-	if (munmap(g_win, WINDOW_SIZE) != 0) die("release guest window: %s", strerror(errno));
-	long r = gmem_init((uint64_t)g_win, WINDOW_SIZE);
+	g_gs.win = (uint8_t *)(((uintptr_t)raw + (1u << 20) + WINDOW_SIZE - 1) & ~(WINDOW_SIZE - 1)); /* PROT_NONE space on both sides */
+	if (munmap(g_gs.win, WINDOW_SIZE) != 0) die("release guest window: %s", strerror(errno));
+	long r = gmem_init((uint64_t)g_gs.win, WINDOW_SIZE);
 	if (r < 0) die("gmem_init failed (%ld)", r);
 	static struct macho_image img, libs[MACHO_MAX_DEPS];
 	const struct macho_image *lib_ptrs[MACHO_MAX_DEPS];
 	macho_die_status = 70; /* a refused image is a harness failure, not a guest exit status */
-	const uint64_t base = (uint64_t)g_win;
+	const uint64_t base = (uint64_t)g_gs.win;
 	macho_map_image_as(&macho_arch_ppc, base, path, &img);
 	for (int i = 0; i < img.ndeps; i++) {
 		for (int j = 0; j < i; j++)
@@ -583,6 +476,6 @@ int main(int argc, char **argv)
 	sigaction(SIGALRM, &sa, NULL);
 	alarm(g_alarm);
 	static const struct emu_ppc_host_ops ops = { on_syscall, on_exception, on_time_base, on_interrupt };
-	darwin_ppc_run((uintptr_t)g_win, &cpu, &ops);
+	darwin_ppc_run((uintptr_t)g_gs.win, &cpu, &ops);
 	die("guest stopped without exit");
 }
