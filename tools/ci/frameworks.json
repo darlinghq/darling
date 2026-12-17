@@ -284,6 +284,7 @@
   "pfw-PackageKit": {"dirs": ["src/private-frameworks/PackageKit"], "deps": ["libarchive", "liblzma", "xar"]},
   "pfw-PerformanceAnalysis": {"dirs": ["src/private-frameworks/PerformanceAnalysis"], "deps": []},
   "pfw-PhoneNumbers": {"dirs": ["src/private-frameworks/PhoneNumbers"], "deps": []},
+  "pfw-PhotosensitivityProcessing": {"dirs": ["src/private-frameworks/PhotosensitivityProcessing"], "deps": []},
   "pfw-PlugInKit": {"dirs": ["src/private-frameworks/PlugInKit"], "deps": []},
   "pfw-PowerLog": {"dirs": ["src/private-frameworks/PowerLog"], "deps": []},
   "pfw-PrintingPrivate": {"dirs": ["src/private-frameworks/PrintingPrivate"], "deps": []},
