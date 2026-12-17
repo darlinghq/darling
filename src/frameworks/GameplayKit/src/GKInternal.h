@@ -31,4 +31,16 @@
 - (void)setEntity:(nullable GKEntity *)entity;
 @end
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+float GKPolygonSignedArea(GKPolygonObstacle *obs);
+vector_float2 GKExtrudePolygonVertex(GKPolygonObstacle *obs, NSUInteger idx, float windingSign, float bufferRadius);
+BOOL GKSegmentBlockedByObstacle(vector_float2 p, vector_float2 q, GKPolygonObstacle *obs, float radius);
+
+#ifdef __cplusplus
+}
+#endif
+
 #endif /* _GAMEPLAYKIT_INTERNAL_H_ */
