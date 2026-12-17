@@ -46,12 +46,26 @@ static NSString *const kGKSKNodeKey = @"_node";
     return self;
 }
 
+- (void)_gkSetEntity:(GKEntity *)entity
+{
+    GKEntity *oldEntity = [self entity];
+    if (entity == nil && oldEntity != nil && _node != nil &&
+        [_node respondsToSelector:@selector(setEntity:)] &&
+        (![_node respondsToSelector:@selector(entity)] || [(id<GKNodeEntityBridge>)_node entity] == oldEntity)) {
+        [(id<GKNodeEntityBridge>)_node setEntity:nil];
+    }
+    [super _gkSetEntity:entity];
+    if (entity != nil && _node != nil && [_node respondsToSelector:@selector(setEntity:)]) {
+        [(id<GKNodeEntityBridge>)_node setEntity:entity];
+    }
+}
+
 - (void)dealloc
 {
-    if (_node != nil && [_node respondsToSelector:@selector(setEntity:)]) {
-        if (![_node respondsToSelector:@selector(entity)] || [(id<GKNodeEntityBridge>)_node entity] == self.entity) {
-            [(id<GKNodeEntityBridge>)_node setEntity:nil];
-        }
+    GKEntity *currentEntity = [self entity];
+    if (currentEntity != nil && _node != nil && [_node respondsToSelector:@selector(setEntity:)] &&
+        (![_node respondsToSelector:@selector(entity)] || [(id<GKNodeEntityBridge>)_node entity] == currentEntity)) {
+        [(id<GKNodeEntityBridge>)_node setEntity:nil];
     }
     [_node release];
     _node = nil;
@@ -66,13 +80,15 @@ static NSString *const kGKSKNodeKey = @"_node";
 - (void)setNode:(SKNode *)node
 {
     if (_node != node) {
-        if (_node != nil && [_node respondsToSelector:@selector(setEntity:)]) {
+        GKEntity *currentEntity = [self entity];
+        if (currentEntity != nil && _node != nil && [_node respondsToSelector:@selector(setEntity:)] &&
+            (![_node respondsToSelector:@selector(entity)] || [(id<GKNodeEntityBridge>)_node entity] == currentEntity)) {
             [(id<GKNodeEntityBridge>)_node setEntity:nil];
         }
         [_node release];
         _node = [node retain];
-        if (_node != nil && self.entity != nil && [_node respondsToSelector:@selector(setEntity:)]) {
-            [(id<GKNodeEntityBridge>)_node setEntity:self.entity];
+        if (_node != nil && currentEntity != nil && [_node respondsToSelector:@selector(setEntity:)]) {
+            [(id<GKNodeEntityBridge>)_node setEntity:currentEntity];
         }
     }
 }
@@ -87,7 +103,9 @@ static NSString *const kGKSKNodeKey = @"_node";
 
 - (void)willRemoveFromEntity
 {
-    if (_node != nil && [_node respondsToSelector:@selector(setEntity:)]) {
+    GKEntity *currentEntity = [self entity];
+    if (currentEntity != nil && _node != nil && [_node respondsToSelector:@selector(setEntity:)] &&
+        (![_node respondsToSelector:@selector(entity)] || [(id<GKNodeEntityBridge>)_node entity] == currentEntity)) {
         [(id<GKNodeEntityBridge>)_node setEntity:nil];
     }
     [super willRemoveFromEntity];
@@ -116,8 +134,12 @@ static NSString *const kGKSKNodeKey = @"_node";
 - (void)encodeWithCoder:(NSCoder *)coder
 {
     [super encodeWithCoder:coder];
-    if (_node != nil && [coder allowsKeyedCoding]) {
-        [coder encodeObject:_node forKey:kGKSKNodeKey];
+    if ([coder allowsKeyedCoding]) {
+        if (_node != nil) {
+            [coder encodeObject:_node forKey:kGKSKNodeKey];
+        }
+    } else {
+        [coder encodeObject:_node];
     }
 }
 
@@ -129,15 +151,21 @@ static NSString *const kGKSKNodeKey = @"_node";
     }
 
     if ([coder allowsKeyedCoding]) {
-        Class skNodeClass = NSClassFromString(@"SKNode");
-        if (skNodeClass != Nil) {
-            id decoded = [coder decodeObjectOfClass:skNodeClass forKey:kGKSKNodeKey];
-            if ([coder error] != nil) {
-                [self release];
-                return nil;
-            }
-            _node = [decoded retain];
+        id decoded = nil;
+        if ([coder requiresSecureCoding]) {
+            Class skNodeClass = NSClassFromString(@"SKNode");
+            NSSet *allowed = [NSSet setWithObject:(skNodeClass != Nil ? skNodeClass : [NSObject class])];
+            decoded = [coder decodeObjectOfClasses:allowed forKey:kGKSKNodeKey];
+        } else {
+            decoded = [coder decodeObjectForKey:kGKSKNodeKey];
         }
+        if ([coder error] != nil) {
+            [self release];
+            return nil;
+        }
+        _node = [decoded retain];
+    } else {
+        _node = [[coder decodeObject] retain];
     }
     return self;
 }

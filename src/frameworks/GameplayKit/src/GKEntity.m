@@ -96,6 +96,7 @@ static NSString *const kGKEntityComponentsKey = @"_components";
         return;
     }
 
+    // Remove by exact class so removing a base class does not drop unrelated subclasses.
     NSValue *key = [NSValue valueWithPointer:(const void *)componentClass];
     GKComponent *existing = [_componentsByClass objectForKey:key];
     if (existing == nil) {
@@ -116,6 +117,14 @@ static NSString *const kGKEntityComponentsKey = @"_components";
 
     NSValue *key = [NSValue valueWithPointer:(const void *)componentClass];
     GKComponent *component = [_componentsByClass objectForKey:key];
+    if (component == nil) {
+        for (GKComponent *candidate in [_componentsByClass allValues]) {
+            if ([candidate isKindOfClass:componentClass]) {
+                component = candidate;
+                break;
+            }
+        }
+    }
     return [[component retain] autorelease];
 }
 

@@ -46,12 +46,26 @@ static NSString *const kGKSCNNodeKey = @"_node";
     return self;
 }
 
+- (void)_gkSetEntity:(GKEntity *)entity
+{
+    GKEntity *oldEntity = [self entity];
+    if (entity == nil && oldEntity != nil && _node != nil &&
+        [_node respondsToSelector:@selector(setEntity:)] &&
+        (![_node respondsToSelector:@selector(entity)] || [(id<GKNodeEntityBridge>)_node entity] == oldEntity)) {
+        [(id<GKNodeEntityBridge>)_node setEntity:nil];
+    }
+    [super _gkSetEntity:entity];
+    if (entity != nil && _node != nil && [_node respondsToSelector:@selector(setEntity:)]) {
+        [(id<GKNodeEntityBridge>)_node setEntity:entity];
+    }
+}
+
 - (void)dealloc
 {
-    if (_node != nil && [_node respondsToSelector:@selector(setEntity:)]) {
-        if (![_node respondsToSelector:@selector(entity)] || [(id<GKNodeEntityBridge>)_node entity] == self.entity) {
-            [(id<GKNodeEntityBridge>)_node setEntity:nil];
-        }
+    GKEntity *currentEntity = [self entity];
+    if (currentEntity != nil && _node != nil && [_node respondsToSelector:@selector(setEntity:)] &&
+        (![_node respondsToSelector:@selector(entity)] || [(id<GKNodeEntityBridge>)_node entity] == currentEntity)) {
+        [(id<GKNodeEntityBridge>)_node setEntity:nil];
     }
     [_node release];
     _node = nil;
@@ -73,7 +87,9 @@ static NSString *const kGKSCNNodeKey = @"_node";
 
 - (void)willRemoveFromEntity
 {
-    if (_node != nil && [_node respondsToSelector:@selector(setEntity:)]) {
+    GKEntity *currentEntity = [self entity];
+    if (currentEntity != nil && _node != nil && [_node respondsToSelector:@selector(setEntity:)] &&
+        (![_node respondsToSelector:@selector(entity)] || [(id<GKNodeEntityBridge>)_node entity] == currentEntity)) {
         [(id<GKNodeEntityBridge>)_node setEntity:nil];
     }
     [super willRemoveFromEntity];
@@ -102,8 +118,12 @@ static NSString *const kGKSCNNodeKey = @"_node";
 - (void)encodeWithCoder:(NSCoder *)coder
 {
     [super encodeWithCoder:coder];
-    if (_node != nil && [coder allowsKeyedCoding]) {
-        [coder encodeObject:_node forKey:kGKSCNNodeKey];
+    if ([coder allowsKeyedCoding]) {
+        if (_node != nil) {
+            [coder encodeObject:_node forKey:kGKSCNNodeKey];
+        }
+    } else {
+        [coder encodeObject:_node];
     }
 }
 
@@ -115,15 +135,21 @@ static NSString *const kGKSCNNodeKey = @"_node";
     }
 
     if ([coder allowsKeyedCoding]) {
-        Class scnNodeClass = NSClassFromString(@"SCNNode");
-        if (scnNodeClass != Nil) {
-            id decoded = [coder decodeObjectOfClass:scnNodeClass forKey:kGKSCNNodeKey];
-            if ([coder error] != nil) {
-                [self release];
-                return nil;
-            }
-            _node = [decoded retain];
+        id decoded = nil;
+        if ([coder requiresSecureCoding]) {
+            Class scnNodeClass = NSClassFromString(@"SCNNode");
+            NSSet *allowed = [NSSet setWithObject:(scnNodeClass != Nil ? scnNodeClass : [NSObject class])];
+            decoded = [coder decodeObjectOfClasses:allowed forKey:kGKSCNNodeKey];
+        } else {
+            decoded = [coder decodeObjectForKey:kGKSCNNodeKey];
         }
+        if ([coder error] != nil) {
+            [self release];
+            return nil;
+        }
+        _node = [decoded retain];
+    } else {
+        _node = [[coder decodeObject] retain];
     }
     return self;
 }
