@@ -23,11 +23,26 @@
 #include <stdbool.h>
 #include <CoreFoundation/CFString.h>
 
+#ifdef __BLOCKS__
+#include <CoreFoundation/CFArray.h>
+#include <CoreFoundation/CFDictionary.h>
+#include <CoreFoundation/CFError.h>
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 bool DeviceIdentityIsSupported(void);
+
+#ifdef __BLOCKS__
+struct __SecKey;
+typedef void (^DeviceIdentityCertificateCompletion)(struct __SecKey *key,
+    CFArrayRef certificates, CFErrorRef error);
+
+void DeviceIdentityIssueClientCertificateWithCompletion(CFTypeRef request,
+    CFDictionaryRef options, DeviceIdentityCertificateCompletion completion);
+#endif
 
 extern const CFStringRef kMAOptionsBAAAccessControls;
 extern const CFStringRef kMAOptionsBAADeleteExistingKeysAndCerts;

@@ -28,3 +28,5 @@ add_framework(DeviceIdentity
         system
         CoreFoundation
 )
+
+target_compile_options(DeviceIdentity PRIVATE -fblocks)
