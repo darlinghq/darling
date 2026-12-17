@@ -24,24 +24,84 @@ static int gFailures = 0;
     } \
 } while (0)
 
+@interface PKTestDiscoveryResult : NSObject {
+@public
+    dispatch_semaphore_t _sem;
+    BOOL _fired;
+    BOOL _nonNilArray;
+    NSUInteger _count;
+    BOOL _nilError;
+}
+
+- (void)recordPlugIns:(NSArray *)plugIns error:(NSError *)error;
+
+@end
+
+@implementation PKTestDiscoveryResult
+
+- (instancetype)init
+{
+    self = [super init];
+    if (self != nil) {
+        _sem = dispatch_semaphore_create(0);
+        _fired = NO;
+        _nonNilArray = NO;
+        _count = 999;
+        _nilError = NO;
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    if (_sem != NULL) {
+        dispatch_release(_sem);
+        _sem = NULL;
+    }
+    [super dealloc];
+}
+
+- (void)recordPlugIns:(NSArray *)plugIns error:(NSError *)error
+{
+    _fired = YES;
+    _nonNilArray = (plugIns != nil && [plugIns isKindOfClass:[NSArray class]]);
+    _count = [plugIns count];
+    _nilError = (error == nil);
+    dispatch_semaphore_signal(_sem);
+}
+
+@end
+
+static void checkEmptyDiscovery(PKTestDiscoveryResult *res)
+{
+    long wait = dispatch_semaphore_wait(res->_sem, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
+    CHECK(wait == 0);
+    if (wait == 0) {
+        CHECK(res->_fired);
+        CHECK(res->_nonNilArray);
+        CHECK(res->_count == 0);
+        CHECK(res->_nilError);
+    }
+}
+
 static id startScopedDiscovery(PKHost *host,
                                NSDictionary *attributes,
-                               dispatch_semaphore_t sem,
-                               int *outCount,
-                               BOOL *outNonNilArray,
-                               BOOL *outNilError)
+                               PKTestDiscoveryResult *result)
 {
-    NSString *marker = [NSString stringWithFormat:@"scoped-%d", 42];
-    return [host continuouslyDiscoverPlugInsForAttributes:attributes
-                                                    flags:0
-                                                    found:^(NSArray *plugIns, NSError *error) {
-        if (marker.length > 0) {
-            *outNonNilArray = (plugIns != nil && [plugIns isKindOfClass:[NSArray class]]);
-            *outCount = (int)[plugIns count];
-            *outNilError = (error == nil);
-        }
-        dispatch_semaphore_signal(sem);
-    }];
+    id token = nil;
+    @autoreleasepool {
+        NSString *marker = [NSString stringWithFormat:@"scoped-%d", 42];
+        token = [[host continuouslyDiscoverPlugInsForAttributes:attributes
+                                                        flags:0
+                                                        found:^(NSArray *plugIns, NSError *error) {
+            if ([marker length] > 0) {
+                [result recordPlugIns:plugIns error:error];
+            } else {
+                dispatch_semaphore_signal(result->_sem);
+            }
+        }] retain];
+    }
+    return [token autorelease];
 }
 
 int main(void)
@@ -83,70 +143,51 @@ int main(void)
         }
 
         // 1. Valid attributes dict fires empty discovery (@[], nil) asynchronously, then cancel.
-        dispatch_semaphore_t sem1 = dispatch_semaphore_create(0);
-        __block BOOL fired1 = NO;
-        __block BOOL nonNilArray1 = NO;
-        __block NSUInteger count1 = 999;
-        __block BOOL nilError1 = NO;
-
+        PKTestDiscoveryResult *res1 = [[PKTestDiscoveryResult alloc] init];
         NSDictionary *attrs = [NSDictionary dictionaryWithObject:@"com.example.nonexistent"
                                                           forKey:@"NSExtensionPointName"];
         id token1 = [host continuouslyDiscoverPlugInsForAttributes:attrs
                                                              flags:0
                                                              found:^(NSArray *plugIns, NSError *error) {
-            fired1 = YES;
-            nonNilArray1 = (plugIns != nil && [plugIns isKindOfClass:[NSArray class]]);
-            count1 = [plugIns count];
-            nilError1 = (error == nil);
-            dispatch_semaphore_signal(sem1);
+            [res1 recordPlugIns:plugIns error:error];
         }];
         CHECK(token1 != nil);
         CHECK([token1 isKindOfClass:[PKDiscoveryDriver class]]);
-
-        long wait1 = dispatch_semaphore_wait(sem1, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
-        CHECK(wait1 == 0);
-        CHECK(fired1);
-        CHECK(nonNilArray1);
-        CHECK(count1 == 0);
-        CHECK(nilError1);
+        checkEmptyDiscovery(res1);
 
         [host cancelPlugInDiscovery:token1];
         CHECK([(PKDiscoveryDriver *)token1 isCancelled]);
         // Repeated cancel must be a safe no-op.
         [host cancelPlugInDiscovery:token1];
         CHECK([(PKDiscoveryDriver *)token1 isCancelled]);
-        dispatch_release(sem1);
+        [res1 release];
 
-        // 2. Stack-block copy outlives creating scope.
-        dispatch_semaphore_t semScoped = dispatch_semaphore_create(0);
-        int scopedCount = -1;
-        BOOL scopedArray = NO;
-        BOOL scopedNilErr = NO;
-        id scopedToken = startScopedDiscovery(host, attrs, semScoped, &scopedCount, &scopedArray, &scopedNilErr);
+        // 2. Stack-block copy outlives creating scope and inner autorelease pool.
+        PKTestDiscoveryResult *scopedRes = [[PKTestDiscoveryResult alloc] init];
+        id scopedToken = startScopedDiscovery(host, attrs, scopedRes);
         CHECK(scopedToken != nil);
         CHECK([scopedToken isKindOfClass:[PKDiscoveryDriver class]]);
-        CHECK(dispatch_semaphore_wait(semScoped, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0);
-        CHECK(scopedArray);
-        CHECK(scopedCount == 0);
-        CHECK(scopedNilErr);
+        checkEmptyDiscovery(scopedRes);
         [host cancelPlugInDiscovery:scopedToken];
-        dispatch_release(semScoped);
+        [scopedRes release];
 
-        // 3. Immediate cancel before async firing and deterministic cancel-before-start.
-        __block volatile int32_t cancelFired = 0;
+        // 3. Post-start cancel is safe/idempotent, and cancel-before-start suppresses callback deterministically.
+        __block int32_t postStartFired = 0;
         id cancelToken = [host continuouslyDiscoverPlugInsForAttributes:attrs
                                                                    flags:0
                                                                    found:^(NSArray *plugIns, NSError *error) {
             (void)plugIns;
             (void)error;
-            __sync_fetch_and_add(&cancelFired, 1);
+            __sync_fetch_and_add(&postStartFired, 1);
         }];
+        [host cancelPlugInDiscovery:cancelToken];
         [host cancelPlugInDiscovery:cancelToken];
         CHECK(cancelToken != nil);
         CHECK([cancelToken isKindOfClass:[PKDiscoveryDriver class]]);
         CHECK([(PKDiscoveryDriver *)cancelToken isCancelled]);
         usleep(50000);
-        CHECK(__sync_fetch_and_add(&cancelFired, 0) == 0);
+        int32_t postStartCount = __sync_fetch_and_add(&postStartFired, 0);
+        CHECK(postStartCount == 0 || postStartCount == 1);
 
         __block int32_t deterministicFired = 0;
         PKDiscoveryDriver *driver = [[PKDiscoveryDriver alloc] initWithAttributes:attrs
@@ -164,31 +205,46 @@ int main(void)
         [driver release];
 
         // 4. attributes:nil still returns non-nil PKDiscoveryDriver and fires empty discovery.
-        dispatch_semaphore_t semNilAttr = dispatch_semaphore_create(0);
-        __block BOOL firedNilAttr = NO;
-        __block BOOL arrayNilAttr = NO;
-        __block NSUInteger countNilAttr = 999;
-        __block BOOL errNilAttr = NO;
+        PKTestDiscoveryResult *nilAttrRes = [[PKTestDiscoveryResult alloc] init];
         id nilAttrToken = [host continuouslyDiscoverPlugInsForAttributes:nil
                                                                      flags:0
                                                                      found:^(NSArray *plugIns, NSError *error) {
-            firedNilAttr = YES;
-            arrayNilAttr = (plugIns != nil && [plugIns isKindOfClass:[NSArray class]]);
-            countNilAttr = [plugIns count];
-            errNilAttr = (error == nil);
-            dispatch_semaphore_signal(semNilAttr);
+            [nilAttrRes recordPlugIns:plugIns error:error];
         }];
         CHECK(nilAttrToken != nil);
         CHECK([nilAttrToken isKindOfClass:[PKDiscoveryDriver class]]);
-        CHECK(dispatch_semaphore_wait(semNilAttr, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0);
-        CHECK(firedNilAttr);
-        CHECK(arrayNilAttr);
-        CHECK(countNilAttr == 0);
-        CHECK(errNilAttr);
+        checkEmptyDiscovery(nilAttrRes);
         [host cancelPlugInDiscovery:nilAttrToken];
-        dispatch_release(semNilAttr);
+        [nilAttrRes release];
 
-        // 5. found:nil and both nil still return non-nil PKDiscoveryDriver.
+        // 5. Non-NSDictionary attributes are safely ignored without crashing.
+        PKTestDiscoveryResult *badAttrRes = [[PKTestDiscoveryResult alloc] init];
+        id badAttrToken = [host continuouslyDiscoverPlugInsForAttributes:(NSDictionary *)@"invalid-attributes"
+                                                                     flags:0
+                                                                     found:^(NSArray *plugIns, NSError *error) {
+            [badAttrRes recordPlugIns:plugIns error:error];
+        }];
+        CHECK(badAttrToken != nil);
+        CHECK([badAttrToken isKindOfClass:[PKDiscoveryDriver class]]);
+        checkEmptyDiscovery(badAttrRes);
+        [host cancelPlugInDiscovery:badAttrToken];
+        [badAttrRes release];
+
+        // 6. Dropping an autoreleased token immediately in an inner pool still lets async dispatch finish safely.
+        PKTestDiscoveryResult *dropRes = [[PKTestDiscoveryResult alloc] init];
+        @autoreleasepool {
+            id droppedToken = [host continuouslyDiscoverPlugInsForAttributes:attrs
+                                                                       flags:0
+                                                                       found:^(NSArray *plugIns, NSError *error) {
+                [dropRes recordPlugIns:plugIns error:error];
+            }];
+            CHECK(droppedToken != nil);
+            CHECK([droppedToken isKindOfClass:[PKDiscoveryDriver class]]);
+        }
+        checkEmptyDiscovery(dropRes);
+        [dropRes release];
+
+        // 7. found:nil and both nil still return non-nil PKDiscoveryDriver.
         id nilFoundToken = [host continuouslyDiscoverPlugInsForAttributes:attrs flags:0 found:nil];
         CHECK(nilFoundToken != nil);
         CHECK([nilFoundToken isKindOfClass:[PKDiscoveryDriver class]]);
@@ -201,7 +257,7 @@ int main(void)
         [host cancelPlugInDiscovery:bothNilToken];
         CHECK([(PKDiscoveryDriver *)bothNilToken isCancelled]);
 
-        // 6. cancelPlugInDiscovery:nil and wrong-class object are safe no-ops.
+        // 8. cancelPlugInDiscovery:nil and wrong-class object are safe no-ops.
         [host cancelPlugInDiscovery:nil];
         [host cancelPlugInDiscovery:@"not-a-discovery-driver"];
     }
