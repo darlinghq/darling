@@ -221,6 +221,7 @@ static Boolean pixels(struct reader *r, unsigned op, struct QDPort *port, const 
 		uint8_t *out = (uint8_t *) t->pixels + (size_t) y * t->rowBytes;
 		for (int x = 0; x < width; x++) {
 			RGBColor c;
+			uint8_t alpha = 0xFF;
 			if (!isPixMap) {
 				Boolean bit = (row[x >> 3] >> (7 - (x & 7))) & 1;
 				c = bit ? port->fgColor : port->bkColor;
@@ -237,9 +238,15 @@ static Boolean pixels(struct reader *r, unsigned op, struct QDPort *port, const 
 				c.red = row[4 * x + 1] * 0x101; c.green = row[4 * x + 2] * 0x101; c.blue = row[4 * x + 3] * 0x101;
 			} else { // component planes, alpha first when there are four
 				unsigned base = cmpCount == 4 ? (unsigned) width : 0;
+				// QUIRK: the fourth component of packed 32-bit pixels is kept as the high byte of the pixel (it is not
+				// opaque by default as the 3 component ones are); the drawing into a 32-bit pixel map keeps it
+				// (see copy_core). Observed on macOS 10.14.4 (i386, tier 2): a picture whose DirectBitsRect has cmpCount 4
+				// leaves its alpha plane in the high byte of the 32-bit world it is drawn in, cmpCount 3 leaves 0xFF.
+				// Test: tests/src/qd_alpha_byte.c
+				if (cmpCount == 4) alpha = row[x];
 				c.red = row[base + x] * 0x101; c.green = row[base + width + x] * 0x101; c.blue = row[base + 2 * width + x] * 0x101;
 			}
-			out[0] = 0xFF; out[1] = c.red >> 8; out[2] = c.green >> 8; out[3] = c.blue >> 8;
+			out[0] = alpha; out[1] = c.red >> 8; out[2] = c.green >> 8; out[3] = c.blue >> 8;
 			out += 4;
 		}
 	}
