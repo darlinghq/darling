@@ -257,6 +257,7 @@
   "pfw-IOPlatformPluginFamily": {"dirs": ["src/private-frameworks/IOPlatformPluginFamily"], "deps": []},
   "pfw-IconServices": {"dirs": ["src/private-frameworks/IconServices"], "deps": ["fw-CoreServices", "gui-cluster", "pfw-CoreUI"]},
   "pfw-IdleTimerServices": {"dirs": ["src/private-frameworks/IdleTimerServices"], "deps": []},
+  "pfw-InstallCoordination": {"dirs": ["src/private-frameworks/InstallCoordination"], "deps": []},
   "pfw-IntentsFoundation": {"dirs": ["src/private-frameworks/IntentsFoundation"], "deps": []},
   "pfw-InternationalSupport": {"dirs": ["src/private-frameworks/InternationalSupport"], "deps": []},
   "pfw-KerberosHelper": {"dirs": ["src/private-frameworks/KerberosHelper"], "deps": []},
