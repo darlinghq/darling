@@ -22,8 +22,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 @implementation PKHost
 
-// GUESS: the default host is a process-wide shared instance; every message sent to it falls into the
-// stub forwarding below.
+// GUESS: the default host is a process-wide shared instance; continuous discovery methods are
+// implemented below, while unimplemented selectors fall into stub forwarding.
 + (instancetype)defaultHost {
     static PKHost *host;
     static dispatch_once_t once;
