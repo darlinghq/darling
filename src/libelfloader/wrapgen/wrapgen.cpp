@@ -276,30 +276,61 @@ void generate_wrapper(std::ofstream& output, const char* soname, const std::set<
 		"#define WRAPGEN_RESOLVER\n"
 		"#endif\n\n";
 
+	// State: 0 = uninitialized, 1 = opening in progress, 2 = resolved (lib_handle valid or unavailable).
 	output << "static void* lib_handle;\n"
+		"static int lib_state;\n"
+		"extern int sched_yield(void);\n\n"
+		"static void* acquire_library(int fatal) {\n"
+		"\tif (__builtin_expect(__atomic_load_n(&lib_state, __ATOMIC_ACQUIRE) == 2, 1)) {\n"
+		"\t\tvoid* h = __atomic_load_n(&lib_handle, __ATOMIC_ACQUIRE);\n"
+		"\t\tif (h || !fatal)\n"
+		"\t\t\treturn h;\n"
+		"\t}\n"
+		"\tif (!fatal && (!_elfcalls || !_elfcalls->dlopen))\n"
+		"\t\treturn 0;\n"
+		"\tfor (;;) {\n"
+		"\t\tint expected = 0;\n"
+		"\t\tif (__atomic_compare_exchange_n(&lib_state, &expected, 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {\n"
+		"\t\t\tvoid* h = fatal ? _elfcalls->dlopen_fatal(__elfname) : _elfcalls->dlopen(__elfname);\n"
+		"\t\t\t__atomic_store_n(&lib_handle, h, __ATOMIC_RELEASE);\n"
+		"\t\t\t__atomic_store_n(&lib_state, 2, __ATOMIC_RELEASE);\n"
+		"\t\t\treturn h;\n"
+		"\t\t}\n"
+		"\t\tif (expected == 1) {\n"
+		"\t\t\tsched_yield();\n"
+		"\t\t\tcontinue;\n"
+		"\t\t}\n"
+		"\t\tvoid* h = __atomic_load_n(&lib_handle, __ATOMIC_ACQUIRE);\n"
+		"\t\tif (h || !fatal)\n"
+		"\t\t\treturn h;\n"
+		"\t\t// An optional availability check recorded a missing library, yet a wrapped symbol was called.\n"
+		"\t\tint done = 2;\n"
+		"\t\tif (__atomic_compare_exchange_n(&lib_state, &done, 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {\n"
+		"\t\t\tvoid* rh = _elfcalls->dlopen_fatal(__elfname);\n"
+		"\t\t\t__atomic_store_n(&lib_handle, rh, __ATOMIC_RELEASE);\n"
+		"\t\t\t__atomic_store_n(&lib_state, 2, __ATOMIC_RELEASE);\n"
+		"\t\t\treturn rh;\n"
+		"\t\t}\n"
+		"\t\tsched_yield();\n"
+		"\t}\n"
+		"}\n\n"
 		"static void open_library(void) {\n"
-		"\tif (!lib_handle)\n"
-		"\t\tlib_handle = _elfcalls->dlopen_fatal(__elfname);\n"
+		"\tacquire_library(1);\n"
 		"}\n\n";
-	// A mandatory host library is opened when a function in it is first resolved, not when this
-	// wrapper loads: hosts without it (Android has no libpulse) can still run programs that
-	// link it without calling it.
+	// A mandatory or optional host library is opened lazily when first needed (not in a constructor),
+	// so linking an unused wrapper pays no ELF dlopen() cost during process startup.
 
 	if (!availabilitySymbol.empty())
 	{
-		// Initialize optional libraries once before clients can call from threads.
-		// A guest without a native loader hook cannot use an optional ELF library.
-		// Native callers use non-fatal dlopen and expose the result separately.
-		output << "__attribute__((constructor)) static void initializer() {\n"
-			"\tif (_elfcalls && _elfcalls->dlopen)\n"
-			"\t\tlib_handle = _elfcalls->dlopen(__elfname);\n"
-			"}\n\n"
-			"__attribute__((visibility(\"default\"))) int " << availabilitySymbol <<
+		// Open optional libraries lazily and thread-safely on the first availability check.
+		// Do not transition lib_state until _elfcalls and _elfcalls->dlopen are available.
+		output << "__attribute__((visibility(\"default\"))) int " << availabilitySymbol <<
 			"_for(const char* const* names, size_t count) {\n"
-			"\tif (!lib_handle || !_elfcalls->dlsym)\n"
+			"\tvoid* h = acquire_library(0);\n"
+			"\tif (!h || !_elfcalls || !_elfcalls->dlsym)\n"
 			"\t\treturn 0;\n"
 			"\tfor (size_t i = 0; i < count; ++i)\n"
-			"\t\tif (!_elfcalls->dlsym(lib_handle, names[i]))\n"
+			"\t\tif (!_elfcalls->dlsym(h, names[i]))\n"
 			"\t\t\treturn 0;\n"
 			"\treturn 1;\n"
 			"}\n\n"
@@ -313,7 +344,7 @@ void generate_wrapper(std::ofstream& output, const char* soname, const std::set<
 		output << "\t};\n"
 			"\treturn " << availabilitySymbol << "_for(symbols, sizeof(symbols) / sizeof(*symbols));\n"
 			"#else\n"
-			"\treturn lib_handle != 0;\n"
+			"\treturn acquire_library(0) != 0;\n"
 			"#endif\n"
 			"}\n\n";
 	}
@@ -333,11 +364,13 @@ void generate_wrapper(std::ofstream& output, const char* soname, const std::set<
 		"struct lazy_symbol { void* address; const char* name; };\n\n"
 		"__attribute__((visibility(\"hidden\"), used))\n"
 		"void* __elf_lazy_resolve(struct lazy_symbol* symbol) {\n"
-		"\tif (!symbol->address) {\n"
+		"\tvoid* addr = __atomic_load_n(&symbol->address, __ATOMIC_ACQUIRE);\n"
+		"\tif (!addr) {\n"
 		"\t\topen_library();\n"
-		"\t\tsymbol->address = _elfcalls->dlsym_fatal(lib_handle, symbol->name);\n"
+		"\t\taddr = _elfcalls->dlsym_fatal(__atomic_load_n(&lib_handle, __ATOMIC_ACQUIRE), symbol->name);\n"
+		"\t\t__atomic_store_n(&symbol->address, addr, __ATOMIC_RELEASE);\n"
 		"\t}\n"
-		"\treturn symbol->address;\n"
+		"\treturn addr;\n"
 		"}\n\n"
 		"__asm__(\".text\\n.p2align 2\\n.private_extern ___elf_lazy_common\\n"
 		"___elf_lazy_common:\\n"
@@ -368,11 +401,13 @@ void generate_wrapper(std::ofstream& output, const char* soname, const std::set<
 		"struct lazy_symbol { void* address; const char* name; };\n\n"
 		"__attribute__((visibility(\"hidden\"), used))\n"
 		"void* __elf_lazy_resolve(struct lazy_symbol* symbol) {\n"
-		"\tif (!symbol->address) {\n"
+		"\tvoid* addr = __atomic_load_n(&symbol->address, __ATOMIC_ACQUIRE);\n"
+		"\tif (!addr) {\n"
 		"\t\topen_library();\n"
-		"\t\tsymbol->address = _elfcalls->dlsym_fatal(lib_handle, symbol->name);\n"
+		"\t\taddr = _elfcalls->dlsym_fatal(__atomic_load_n(&lib_handle, __ATOMIC_ACQUIRE), symbol->name);\n"
+		"\t\t__atomic_store_n(&symbol->address, addr, __ATOMIC_RELEASE);\n"
 		"\t}\n"
-		"\treturn symbol->address;\n"
+		"\treturn addr;\n"
 		"}\n\n"
 		"__asm__(\".text\\n.align 2\\n.private_extern ___elf_lazy_common\\n"
 		"___elf_lazy_common:\\n"
@@ -501,8 +536,10 @@ void generate_wrapper(std::ofstream& output, const char* soname, const std::set<
 			output << "\treturn __elf_lazy_" << sym << ";\n";
 		output <<
 			"#endif\n"
+			"#if !defined(__arm64__)\n"
 			"\topen_library();\n"
-			"\treturn _elfcalls->dlsym_fatal(lib_handle, \"" << sym << "\");\n"
+			"\treturn _elfcalls->dlsym_fatal(__atomic_load_n(&lib_handle, __ATOMIC_ACQUIRE), \"" << sym << "\");\n"
+			"#endif\n"
 			"}\n"
 			"#endif\n\n";
 	}
@@ -524,7 +561,7 @@ void generate_var_wrappers(std::ofstream& output, std::ofstream& outputHeader, c
 	{
 		output << "void* __elf_get_" << sym << "(void) {\n"
 			"\topen_library();\n"
-			"\treturn _elfcalls->dlsym_fatal(lib_handle, \"" << sym << "\");\n"
+			"\treturn _elfcalls->dlsym_fatal(__atomic_load_n(&lib_handle, __ATOMIC_ACQUIRE), \"" << sym << "\");\n"
 			"}\n\n";
 		
 		outputHeader << "extern __typeof(" << sym << ")* __elf_get_" << sym << "(void);\n"
