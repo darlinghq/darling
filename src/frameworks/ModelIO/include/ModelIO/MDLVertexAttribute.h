@@ -90,6 +90,11 @@ typedef NS_ENUM(NSUInteger, MDLVertexFormat) {
 
 @interface MDLVertexAttribute : NSObject <NSCopying>
 
+- (instancetype)initWithName:(NSString *)name
+                      format:(MDLVertexFormat)format
+                      offset:(NSUInteger)offset
+                 bufferIndex:(NSUInteger)bufferIndex;
+
 @property (nonatomic, copy) NSString *name;
 @property (nonatomic) MDLVertexFormat format;
 @property (nonatomic) NSUInteger offset;
