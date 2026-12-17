@@ -26,4 +26,9 @@
 - (void)_gkSetEntity:(nullable GKEntity *)entity;
 @end
 
+@protocol GKNodeEntityBridge <NSObject>
+- (nullable GKEntity *)entity;
+- (void)setEntity:(nullable GKEntity *)entity;
+@end
+
 #endif /* _GAMEPLAYKIT_INTERNAL_H_ */

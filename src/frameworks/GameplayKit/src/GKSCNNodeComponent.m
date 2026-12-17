@@ -1,0 +1,127 @@
+/*
+ This file is part of Darling.
+
+ Copyright (C) 2026 Darling developers
+
+ Darling is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ Darling is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#import "GKInternal.h"
+
+static NSString *const kGKSCNNodeKey = @"_node";
+
+@implementation GKSCNNodeComponent
+
++ (instancetype)componentWithNode:(SCNNode *)node
+{
+    return [[[self alloc] initWithNode:node] autorelease];
+}
+
+- (instancetype)init
+{
+    return [self initWithNode:nil];
+}
+
+- (instancetype)initWithNode:(SCNNode *)node
+{
+    self = [super init];
+    if (self != nil) {
+        _node = [node retain];
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    if (_node != nil && [_node respondsToSelector:@selector(setEntity:)]) {
+        if (![_node respondsToSelector:@selector(entity)] || [(id<GKNodeEntityBridge>)_node entity] == self.entity) {
+            [(id<GKNodeEntityBridge>)_node setEntity:nil];
+        }
+    }
+    [_node release];
+    _node = nil;
+    [super dealloc];
+}
+
+- (SCNNode *)node
+{
+    return [[_node retain] autorelease];
+}
+
+- (void)didAddToEntity
+{
+    [super didAddToEntity];
+    if (_node != nil && [_node respondsToSelector:@selector(setEntity:)]) {
+        [(id<GKNodeEntityBridge>)_node setEntity:self.entity];
+    }
+}
+
+- (void)willRemoveFromEntity
+{
+    if (_node != nil && [_node respondsToSelector:@selector(setEntity:)]) {
+        [(id<GKNodeEntityBridge>)_node setEntity:nil];
+    }
+    [super willRemoveFromEntity];
+}
+
+- (void)agentWillUpdate:(GKAgent *)agent
+{
+    (void)agent;
+}
+
+- (void)agentDidUpdate:(GKAgent *)agent
+{
+    (void)agent;
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    return [[[self class] allocWithZone:zone] initWithNode:_node];
+}
+
++ (BOOL)supportsSecureCoding
+{
+    return YES;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    [super encodeWithCoder:coder];
+    if (_node != nil && [coder allowsKeyedCoding]) {
+        [coder encodeObject:_node forKey:kGKSCNNodeKey];
+    }
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+    self = [super initWithCoder:coder];
+    if (self == nil) {
+        return nil;
+    }
+
+    if ([coder allowsKeyedCoding]) {
+        Class scnNodeClass = NSClassFromString(@"SCNNode");
+        if (scnNodeClass != Nil) {
+            id decoded = [coder decodeObjectOfClass:scnNodeClass forKey:kGKSCNNodeKey];
+            if ([coder error] != nil) {
+                [self release];
+                return nil;
+            }
+            _node = [decoded retain];
+        }
+    }
+    return self;
+}
+
+@end
