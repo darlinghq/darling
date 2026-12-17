@@ -218,6 +218,7 @@
   "pfw-AuthKit": {"dirs": ["src/private-frameworks/AuthKit"], "deps": []},
   "pfw-AuthKitUI": {"dirs": ["src/private-frameworks/AuthKitUI"], "deps": []},
   "pfw-BackBoardServices": {"dirs": ["src/private-frameworks/BackBoardServices"], "deps": []},
+  "pfw-BaseBoard": {"dirs": ["src/private-frameworks/BaseBoard"], "deps": []},
   "pfw-Bom": {"dirs": ["src/private-frameworks/Bom"], "deps": []},
   "pfw-CPAnalytics": {"dirs": ["src/private-frameworks/CPAnalytics"], "deps": []},
   "pfw-Calculate": {"dirs": ["src/private-frameworks/Calculate"], "deps": []},
