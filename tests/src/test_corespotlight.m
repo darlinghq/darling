@@ -380,6 +380,7 @@ static BOOL decodeContext(id fetch, id filters)
 
 static void test_review_fixes(void)
 {
+    printf("  review named-index\n");
     // Items in a named index are found by a query.
     CSSearchableIndex *named = [[[CSSearchableIndex alloc] initWithName:@"review-named"] autorelease];
     CSSearchableItemAttributeSet *set = [[[CSSearchableItemAttributeSet alloc] initWithItemContentType:@"public.text"] autorelease];
@@ -389,6 +390,7 @@ static void test_review_fixes(void)
     NSError *qerr = nil;
     CHECK(syncQuery(@"NamedIndexOnlyTitle", &qerr) == 1 && qerr == nil);
 
+    printf("  review update-ghost\n");
     // isUpdate on a nonexistent item is skipped.
     CSSearchableItemAttributeSet *set2 = [[[CSSearchableItemAttributeSet alloc] initWithItemContentType:@"public.text"] autorelease];
     set2.title = @"UpdateGhostTitle";
@@ -397,10 +399,12 @@ static void test_review_fixes(void)
     CHECK(syncIndex(named, @[ ghost ]) == nil);
     CHECK(syncQuery(@"UpdateGhostTitle", NULL) == 0);
 
+    printf("  review empty-query\n");
     // Empty query reports an invalid-query error.
     CHECK(syncQuery(@"", &qerr) == 0 && qerr != nil);
     CHECK([qerr.domain isEqualToString:CSSearchQueryErrorDomain] && qerr.code == CSSearchQueryErrorCodeInvalidQuery);
 
+    printf("  review client-state\n");
     // Expected client state: nil vs non-nil mismatches, nil == nil matches.
     CSSearchableIndex *stateIdx = [[[CSSearchableIndex alloc] initWithName:@"review-state"] autorelease];
     dispatch_semaphore_t sem = dispatch_semaphore_create(0);
@@ -424,12 +428,14 @@ static void test_review_fixes(void)
     [opErr release];
     dispatch_release(sem);
 
+    printf("  review decode-wrong-type\n");
     // Decoding rejects a wrong-typed value and accepts a correct one.
     NSDictionary *bad = @{ @"title": @5 };
     NSDictionary *good = @{ @"title": @"ok" };
     NSDictionary *cases[2] = { bad, good };
     NSUInteger i;
     for (i = 0; i < 2; i++) {
+        printf("  review decode-loop %lu\n", (unsigned long)i);
         NSKeyedArchiver *arch = [[NSKeyedArchiver alloc] initRequiringSecureCoding:YES];
         [arch encodeObject:cases[i] forKey:@"attributes"];
         [arch encodeObject:@{} forKey:@"customAttributes"];
@@ -444,6 +450,7 @@ static void test_review_fixes(void)
         [unarch release];
     }
 
+    printf("  review context-copy\n");
     // Copying a query context keeps its values and defaults are empty arrays.
     CSSearchQueryContext *ctx = [[[CSSearchQueryContext alloc] init] autorelease];
     CHECK(ctx.fetchAttributes != nil && [ctx.fetchAttributes count] == 0 && [ctx.filterQueries count] == 0);
@@ -458,21 +465,31 @@ static void test_review_fixes(void)
     ctx.fetchAttributes = noAttrs;
     CHECK([ctx.fetchAttributes count] == 0 && [dup.fetchAttributes count] == 1);
 
+    printf("  review cleanup-named\n");
     // Clean up so earlier assumptions about the shared stores hold.
     [named deleteAllSearchableItemsWithCompletionHandler:nil];
 
+    printf("  review decode-set-keys\n");
     // Non-NSString dictionary keys are rejected in attribute-set decode.
+    printf("  review decodeSet 1\n");
     CHECK(decodeSet(@{ @5: @"x" }, @{}) == NO);
+    printf("  review decodeSet 2\n");
     CHECK(decodeSet(@{}, @{ @5: @"x" }) == NO);
+    printf("  review decodeSet 3\n");
     CHECK(decodeSet(@{ @"title": @"ok" }, @{ @"custom": @1 }) == YES);
 
+    printf("  review decode-context\n");
     // Query context decode requires an NSArray of NSString.
+    printf("  review decodeContext 1\n");
     CHECK(decodeContext(@"notAnArray", @[ @"a" ]) == NO);
     CHECK(decodeContext(@[ @"a" ], @"notAnArray") == NO);
+    printf("  review decodeContext 3\n");
     CHECK(decodeContext(@[ @"a", @5 ], @[ @"b" ]) == NO);
     CHECK(decodeContext(@[ @"a" ], @[ @"b", @5 ]) == NO);
+    printf("  review decodeContext 5\n");
     CHECK(decodeContext(@[ @"a" ], @[ @"b" ]) == YES);
 
+    printf("  review copy-properties\n");
     // securityMethod and keyboardLanguage copy their input.
     NSMutableString *method = [NSMutableString stringWithString:@"AES"];
     set.securityMethod = method;
@@ -483,6 +500,7 @@ static void test_review_fixes(void)
     [lang appendString:@"-changed"];
     CHECK([ctx.keyboardLanguage isEqualToString:@"en"]);
 
+    printf("  review decode-item\n");
     // Item decode fails without an attribute set.
     NSKeyedArchiver *iarch = [[NSKeyedArchiver alloc] initRequiringSecureCoding:YES];
     [iarch encodeObject:@"noattrs" forKey:@"uniqueIdentifier"];
