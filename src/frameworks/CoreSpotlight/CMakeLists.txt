@@ -23,6 +23,7 @@ add_framework(CoreSpotlight
         src/CSLocalizedString.m
         src/CSSearchableItemAttributeSet.m
         src/CSSearchableItem.m
+        src/CSSearchableIndex.m
 
     DEPENDENCIES
         system
