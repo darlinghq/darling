@@ -52,9 +52,7 @@ static int mig_call(mach_port_t dest, int id, mig_msg_t *m, mach_u32 size, int c
 	mach_port_t rp = mach_reply_port();
 	m->h.bits = (complex ? MACH_BITS_COMPLEX : 0) | MACH_DISP_COPY_SEND | (MACH_DISP_MAKE_ONCE << 8);
 	m->h.size = size; m->h.remote = dest; m->h.local = rp; m->h.voucher = 0; m->h.id = id;
-	int kr = (g_use_fallback && g_host_ops)
-		? g_host_ops->mach_msg_fn(m, MACH_OPT_SEND | MACH_OPT_RCV | MACH_OPT_RCV_TIMEOUT, size, sizeof *m, rp, 2000, 0)
-		: mach_msg2_trap(m, MACH_OPT_SEND | MACH_OPT_RCV | MACH_OPT_RCV_TIMEOUT | MACH_CLASS_KOBJECT, size, sizeof *m, rp, 2000);
+	int kr = mach_msg2_trap(m, MACH_OPT_SEND | MACH_OPT_RCV | MACH_OPT_RCV_TIMEOUT | MACH_CLASS_KOBJECT, size, sizeof *m, rp, 2000);
 	mach_port_mod_refs(mach_task_self(), rp, MACH_RIGHT_RECEIVE, -1);
 	return kr;
 }
@@ -87,6 +85,8 @@ kern_return_t mach_msg(void *msg, int option, mach_u32 send_size, mach_u32 rcv_s
 
 kern_return_t task_get_special_port(mach_port_t task, int which, mach_port_t *port)
 {
+	if (g_use_fallback && g_host_ops)
+		return g_host_ops->task_get_special_port_fn(task, which, port);
 	mig_msg_t m = { { 0 } };
 	ndr(&m); m.body[2] = which;
 	int kr = mig_call(task, MIG_TASK_GET_SPECIAL, &m, sizeof(mach_hdr_t) + 12, 0);
@@ -97,6 +97,8 @@ kern_return_t task_get_special_port(mach_port_t task, int which, mach_port_t *po
 
 kern_return_t task_set_special_port(mach_port_t task, int which, mach_port_t port)
 {
+	if (g_use_fallback && g_host_ops)
+		return g_host_ops->task_set_special_port_fn(task, which, port);
 	mig_msg_t m = { { 0 } };
 	m.body[0] = 1; m.body[1] = port; m.body[2] = 0; m.body[3] = (mach_u32)MACH_DISP_COPY_SEND << 16; // one port descriptor
 	m.body[4] = 0; m.body[5] = 1; m.body[6] = which;
@@ -187,7 +189,8 @@ static const struct darling_mach_host_ops *parse_host_ops(const char *s)
 	}
 	if (!v) return 0;
 	const struct darling_mach_host_ops *ops = (const struct darling_mach_host_ops *)(unsigned long)v;
-	if (ops->magic != DARLING_MACH_HOST_OPS_MAGIC || ops->version != DARLING_MACH_HOST_OPS_VER || !ops->mach_msg_fn)
+	if (ops->magic != DARLING_MACH_HOST_OPS_MAGIC || ops->version != DARLING_MACH_HOST_OPS_VER ||
+	    !ops->mach_msg_fn || !ops->task_get_special_port_fn || !ops->task_set_special_port_fn)
 		return 0;
 	return ops;
 }

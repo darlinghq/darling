@@ -8,6 +8,8 @@
 
 extern int mach_msg(void *msg, int option, uint32_t send_size, uint32_t rcv_size, uint32_t rcv_name, uint32_t timeout, uint32_t notify);
 extern int mach_msg_overwrite(void *msg, int option, uint32_t send_size, uint32_t rcv_size, uint32_t rcv_name, uint32_t timeout, uint32_t notify, void *rcv_msg, uint32_t rcv_limit);
+extern int task_get_special_port(uint32_t task, int which, uint32_t *port);
+extern int task_set_special_port(uint32_t task, int which, uint32_t port);
 
 #define STACK_SIZE (1ul << 20)
 #define F_GETPATH 50
@@ -86,6 +88,8 @@ long start(long argc, char **argv)
 	g_mach_ops.version = DARLING_MACH_HOST_OPS_VER;
 	g_mach_ops.mach_msg_fn = mach_msg;
 	g_mach_ops.mach_msg_overwrite_fn = mach_msg_overwrite;
+	g_mach_ops.task_get_special_port_fn = task_get_special_port;
+	g_mach_ops.task_set_special_port_fn = task_set_special_port;
 	static char opsvar[40] = "darling_mach_ops=0x";
 	fmt_hex64((uint64_t)(uintptr_t)&g_mach_ops, opsvar + 19);
 	static char modevar[64];

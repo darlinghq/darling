@@ -13,6 +13,8 @@ struct darling_mach_host_ops {
 	uint32_t version;
 	int (*mach_msg_fn)(void *msg, int option, uint32_t send_size, uint32_t rcv_size, uint32_t rcv_name, uint32_t timeout, uint32_t notify);
 	int (*mach_msg_overwrite_fn)(void *msg, int option, uint32_t send_size, uint32_t rcv_size, uint32_t rcv_name, uint32_t timeout, uint32_t notify, void *rcv_msg, uint32_t rcv_limit);
+	int (*task_get_special_port_fn)(uint32_t task, int which, uint32_t *port);
+	int (*task_set_special_port_fn)(uint32_t task, int which, uint32_t port);
 };
 
 #endif
