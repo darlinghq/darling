@@ -192,9 +192,35 @@ $ darling-desktop sync
 
 Re-run sync after installing, moving or removing apps. It uses the running guest, starting it
 if needed, and writes to `$XDG_DATA_HOME/applications` (normally `~/.local/share/applications`).
-Use `darling-desktop clean` to remove its generated entries. Both commands accept `--output-dir`
+Use `darling-desktop clean` to remove its generated entries. All three commands accept `--output-dir`
 and `--prefix`. The latter selects the Darling installation directory. Older scan-based entries
 can be removed manually from the applications directory.
+
+`darling-desktop list` prints the same applications without changing anything — as text, or with
+`--json` as one object for launchers, each app carrying its bundle identifier, its guest path, the
+identity `darling-desktop launch` takes, whether its entry is published, and whether Darling
+publishes it itself:
+
+````
+$ darling-desktop list --json
+{
+  "schema": 1,
+  "prefix": "/opt/darling",
+  "scope": "7b4e…",
+  "output_dir": "/home/user/.local/share/applications",
+  "apps": [
+    {
+      "name": "Viewer",
+      "bundle_id": "org.example.viewer",
+      "path": "/Applications/Viewer.app",
+      "app_id": "9f2c…",
+      "entry": "/home/user/.local/share/applications/org.darlinghq.Darling.App.h9f2c….desktop",
+      "published": true,
+      "packaged": false
+    }
+  ]
+}
+````
 
 Generated entries start the selected bundle in a new instance. To open a document with a specific
 app, use `darling open -a`:
