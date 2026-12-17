@@ -19,8 +19,83 @@
 
 
 #include <MobileGestalt/MobileGestalt.h>
+#include <Foundation/Foundation.h>
+#include <SystemConfiguration/SCDynamicStoreCopySpecific.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <sys/sysctl.h>
+
+// Each handle represents the local Darling guest.
+@interface DarlingMobileGestaltDevice : NSObject
+@end
+
+@implementation DarlingMobileGestaltDevice
+@end
+
+id MobileGestalt_get_current_device(void)
+{
+    return [[[DarlingMobileGestaltDevice alloc] init] autorelease];
+}
+
+static BOOL isLocalDevice(id device)
+{
+    // QUIRK: nil also refers to the current device. Native black-box
+    // observation on macOS 26.7.3. Test: tests/src/mobilegestalt_local_device.m.
+    return !device || [device isKindOfClass:[DarlingMobileGestaltDevice class]];
+}
+
+static NSString *localString(id device, const char *name)
+{
+    if (!isLocalDevice(device))
+        return nil;
+    char value[128];
+    size_t size = sizeof(value);
+    if (sysctlbyname(name, value, &size, NULL, 0) != 0 ||
+        size == 0 || size > sizeof(value) || value[size - 1] != '\0')
+        return nil;
+    return [NSString stringWithUTF8String:value];
+}
+
+NSString *MobileGestalt_copy_humanReadableProductVersionString_obj(id device)
+{
+    return localString(device, "kern.osproductversion");
+}
+
+NSString *MobileGestalt_copy_productType_obj(id device)
+{
+    return localString(device, "hw.model");
+}
+
+NSString *MobileGestalt_copy_supplementalBuildVersion_obj(id device)
+{
+    return localString(device, "kern.osversion");
+}
+
+NSString *MobileGestalt_copy_userAssignedDeviceName_obj(id device)
+{
+    if (!isLocalDevice(device))
+        return nil;
+    return [(NSString *)SCDynamicStoreCopyComputerName(NULL, NULL) autorelease];
+}
+
+static int localCPUValue(id device, const char *name)
+{
+    int value;
+    size_t size = sizeof(value);
+    if (!isLocalDevice(device) || sysctlbyname(name, &value, &size, NULL, 0) != 0 || size != sizeof(value))
+        return 0;
+    return value;
+}
+
+int MobileGestalt_get_cpuType(id device)
+{
+    return localCPUValue(device, "hw.cputype");
+}
+
+int MobileGestalt_get_cpuSubType(id device)
+{
+    return localCPUValue(device, "hw.cpusubtype");
+}
 
 static int verbose = 0;
 
