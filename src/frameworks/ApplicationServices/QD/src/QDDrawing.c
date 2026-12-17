@@ -119,11 +119,15 @@ static Boolean bits_is_pixmap_handle(const BitMap *b)
 	return b && b->baseAddr && (b->rowBytes & 0xC000) == 0xC000;
 }
 
-// The BitMap pointer CopyBits receives for a port is the address of its PixMap, or the portBits of the port (see above).
+// The BitMap pointer CopyBits receives for a port is the address of its PixMap, or the portBits of the port (see above). The portBits of
+// a GrafPort is at offset 2 of its record: for a port that has that layout (the window of a classic program) that address names the port,
+// whatever the pixels it shows. The window's portBits starts inside the display's memory, at the window's place, so a comparison with the
+// BitMap of the screen does not find it, and the copy would be taken for one into a 1-bit BitMap. Reference: Inside Macintosh: Imaging
+// With QuickDraw, "CopyBits" (the destination can be the portBits of the current port) and "The GrafPort Record".
 struct QDPort *QDPortFromPixMap(const void *bits)
 {
 	for (struct QDPort *p = gPorts; p; p = p->next)
-		if ((const void *) &p->pixMap == bits)
+		if ((const void *) &p->pixMap == bits || (p->grafPortLayout && (const char *) p + 2 == (const char *) bits))
 			return p;
 	if (bits_is_pixmap_handle((const BitMap *) bits))
 		return QDPortFromPixMapHandle((PixMapHandle) ((const BitMap *) bits)->baseAddr);
