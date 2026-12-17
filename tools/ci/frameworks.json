@@ -207,6 +207,7 @@
   "pfw-AppSupport": {"dirs": ["src/private-frameworks/AppSupport"], "deps": []},
   "pfw-AppleAccount": {"dirs": ["src/private-frameworks/AppleAccount"], "deps": ["fw-Accounts"]},
   "pfw-AppleFSCompression": {"dirs": ["src/private-frameworks/AppleFSCompression"], "deps": []},
+  "pfw-AppleMediaServices": {"dirs": ["src/private-frameworks/AppleMediaServices"], "deps": []},
   "pfw-AppleSRP": {"dirs": ["src/private-frameworks/AppleSRP"], "deps": ["libressl-2.8.3"]},
   "pfw-AppleSauce": {"dirs": ["src/private-frameworks/AppleSauce"], "deps": ["libcxx"]},
   "pfw-AppleSystemInfo": {"dirs": ["src/private-frameworks/AppleSystemInfo"], "deps": []},
