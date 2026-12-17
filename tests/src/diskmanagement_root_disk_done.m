@@ -1,3 +1,4 @@
+// CFLAGS: -fno-objc-arc -F/System/Library/PrivateFrameworks -framework DiskManagement -framework DiskArbitration -framework Foundation
 /*
  * This file is part of Darling.
  *
@@ -22,6 +23,7 @@
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
 
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -35,23 +37,8 @@ static int failures;
 	} \
 } while (0)
 
-int main(void)
+static void run_checks(void)
 {
-#if !__has_feature(objc_arc)
-	NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
-#endif
-
-	int saved_stderr = dup(STDERR_FILENO);
-	int pipefd[2] = { -1, -1 };
-	CHECK(saved_stderr >= 0);
-	CHECK(pipe(pipefd) == 0);
-	if (saved_stderr >= 0 && pipefd[1] >= 0) {
-		fflush(stderr);
-		CHECK(dup2(pipefd[1], STDERR_FILENO) >= 0);
-		close(pipefd[1]);
-		pipefd[1] = -1;
-	}
-
 	DMManager *manager = [[DMManager alloc] init];
 	CHECK(manager != nil);
 	CHECK([manager respondsToSelector:@selector(copyRootDisk:)]);
@@ -89,6 +76,7 @@ int main(void)
 	CHECK(session != NULL);
 	if (session) {
 		[manager setDefaultDASession:session];
+		[manager setDefaultDASession:session];
 		CHECK([manager defaultDASession] == session);
 
 		err = -1;
@@ -104,6 +92,18 @@ int main(void)
 		CHECK(rootNullErr != NULL);
 		if (rootNullErr)
 			CFRelease(rootNullErr);
+
+		[manager setDefaultDASession:NULL];
+		CHECK([manager defaultDASession] == NULL);
+		err = 12345;
+		DADiskRef clearedDisk = [manager copyRootDisk:&err];
+		CHECK(clearedDisk == NULL);
+		CHECK(err == -69807);
+		if (clearedDisk)
+			CFRelease(clearedDisk);
+
+		[manager setDefaultDASession:session];
+		CHECK([manager defaultDASession] == session);
 
 		[manager done];
 		[manager done];
@@ -123,13 +123,64 @@ int main(void)
 
 		[manager setDefaultDASession:session];
 		CHECK([manager defaultDASession] == session);
-		CFRelease(session);
 		[manager done];
 		CHECK([manager defaultDASession] == NULL);
+
+		DMManager *noDoneManager = [[DMManager alloc] init];
+		CHECK(noDoneManager != nil);
+		[noDoneManager setDefaultDASession:session];
+		CFRelease(session);
+		CHECK([noDoneManager defaultDASession] != NULL);
+		err = -1;
+		DADiskRef retainedDisk = [noDoneManager copyRootDisk:&err];
+		CHECK(retainedDisk != NULL);
+		CHECK(err == 0);
+		if (retainedDisk)
+			CFRelease(retainedDisk);
+#if !__has_feature(objc_arc)
+		[noDoneManager release];
+#endif
 	}
 
 #if !__has_feature(objc_arc)
 	[manager release];
+#endif
+}
+
+int main(void)
+{
+#if !__has_feature(objc_arc)
+	NSAutoreleasePool *outerPool = [[NSAutoreleasePool alloc] init];
+#endif
+
+	int saved_stderr = dup(STDERR_FILENO);
+	int pipefd[2] = { -1, -1 };
+	CHECK(saved_stderr >= 0);
+	if (saved_stderr >= 0) {
+		if (pipe(pipefd) == 0) {
+			fflush(stderr);
+			if (dup2(pipefd[1], STDERR_FILENO) < 0) {
+				CHECK(0);
+				close(pipefd[0]);
+				pipefd[0] = -1;
+			}
+			close(pipefd[1]);
+			pipefd[1] = -1;
+		} else {
+			CHECK(0);
+			pipefd[0] = -1;
+			pipefd[1] = -1;
+		}
+	}
+
+#if !__has_feature(objc_arc)
+	NSAutoreleasePool *innerPool = [[NSAutoreleasePool alloc] init];
+	run_checks();
+	[innerPool release];
+#else
+	@autoreleasepool {
+		run_checks();
+	}
 #endif
 
 	if (saved_stderr >= 0) {
@@ -139,20 +190,39 @@ int main(void)
 		saved_stderr = -1;
 	}
 	if (pipefd[0] >= 0) {
-		char errbuf[4096];
-		size_t total = 0;
-		ssize_t n;
-		while (total + 1 < sizeof(errbuf) && (n = read(pipefd[0], errbuf + total, sizeof(errbuf) - 1 - total)) > 0) {
-			total += (size_t)n;
+		static const char kNeedle[] = "Stub called:";
+		const size_t keep = sizeof(kNeedle) - 2;
+		char buf[512];
+		size_t carry = 0;
+		BOOL sawStub = NO;
+		for (;;) {
+			ssize_t n = read(pipefd[0], buf + carry, sizeof(buf) - 1 - carry);
+			if (n < 0) {
+				if (errno == EINTR)
+					continue;
+				CHECK(0);
+				break;
+			}
+			if (n == 0)
+				break;
+			size_t len = carry + (size_t)n;
+			buf[len] = '\0';
+			if (strstr(buf, kNeedle) != NULL)
+				sawStub = YES;
+			if (len > keep) {
+				memmove(buf, buf + len - keep, keep);
+				carry = keep;
+			} else {
+				carry = len;
+			}
 		}
-		errbuf[total] = '\0';
 		close(pipefd[0]);
 		pipefd[0] = -1;
-		CHECK(strstr(errbuf, "Stub called:") == NULL);
+		CHECK(!sawStub);
 	}
 
 #if !__has_feature(objc_arc)
-	[pool release];
+	[outerPool release];
 #endif
 	printf(failures ? "FAILED (%d)\n" : "PASS\n", failures);
 	return failures != 0;
