@@ -23,6 +23,8 @@
 
 #import <Foundation/Foundation.h>
 
+#import <ModelIO/ModelIOExports.h>
+#import <ModelIO/MDLTypes.h>
 #import <ModelIO/MDLAssetResolver.h>
 #import <ModelIO/MDLComponent.h>
 #import <ModelIO/MDLJointAnimation.h>

@@ -100,3 +100,5 @@ add_framework(ModelIO
         objc
         Foundation
 )
+
+target_include_directories(ModelIO BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")

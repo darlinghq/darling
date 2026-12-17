@@ -17,8 +17,10 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
 
 @protocol MDLNamed
+
+@property (nonatomic, copy) NSString *name;
 
 @end

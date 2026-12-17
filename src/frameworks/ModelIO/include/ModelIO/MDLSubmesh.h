@@ -17,30 +17,12 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
+#import <ModelIO/MDLTypes.h>
 #import <ModelIO/MDLMeshBuffer.h>
 #import <ModelIO/MDLObject.h>
 
 @class MDLMaterial;
-
-typedef NS_ENUM(NSInteger, MDLGeometryType) {
-    MDLGeometryTypePoints = 0,
-    MDLGeometryTypeLines = 1,
-    MDLGeometryTypeTriangles = 2,
-    MDLGeometryTypeTriangleStrips = 3,
-    MDLGeometryTypeQuads = 4,
-    MDLGeometryTypeVariableTopology = 5,
-};
-
-typedef NS_ENUM(NSUInteger, MDLIndexBitDepth) {
-    MDLIndexBitDepthInvalid = 0,
-    MDLIndexBitDepthUInt8 = 8,
-    MDLIndexBitDepthUint8 = 8,
-    MDLIndexBitDepthUInt16 = 16,
-    MDLIndexBitDepthUint16 = 16,
-    MDLIndexBitDepthUInt32 = 32,
-    MDLIndexBitDepthUint32 = 32,
-};
 
 @interface MDLSubmesh : NSObject
 
