@@ -28,6 +28,7 @@ FOUNDATION_EXPORT const unsigned char CoreSpotlightVersionString[];
 #define CoreSpotlightAPIVersion 40
 
 #import <CoreSpotlight/CSBase.h>
+#import <CoreSpotlight/CSSearchQuery.h>
 #import <CoreSpotlight/CSSearchableIndex.h>
 #import <CoreSpotlight/CSSearchableItem.h>
 #import <CoreSpotlight/CSSearchableItemAttributeSet.h>
