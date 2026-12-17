@@ -12,13 +12,6 @@ that is part of this repository itself and not under the GNU GPL 3.0 is listed h
   i386, x86_64 and arm64 `libnetwork` objects re-exported by `Network.framework`. Local compiler changes add
   `--no-bybylang-runtime`, Darwin object-link flags for all three architectures, and 32-bit-safe probe offsets.
 
-## Nim build compiler
-
-- Source: <https://nim-lang.org>, prebuilt host compiler version 2.4.2 from
-  <https://github.com/nim-lang/nightlies/releases/tag/2026-11-13-version-2-4-b27dcb4f70883978e984e427cc24b64eeb7c875f>.
-- Licence: MIT. CMake uses a system installation when it is version 2.0.0 or newer; otherwise it verifies and extracts
-  the matching Linux x86_64 or arm64 archive into the build directory. It is not installed into the Darling prefix.
-
 ## Nimbus Sans (URW++ base 35 fonts), `src/fonts/nimbus-sans`
 
 - Copyright 2014 by (URW)++ Design & Development.

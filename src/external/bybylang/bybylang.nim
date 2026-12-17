@@ -640,7 +640,7 @@ var rawNimOutput = false        ## --raw-nim: also print Nim's own output
 var showNimWarnings = false     ## --nim-warnings: report Nim warnings of the generated code
 var strictMode = false          ## --strict: Nim's strictDefs/strictCaseObjects checks as errors
 var emitNimFile = ""            ## --emit-nim=FILE: also save the generated Nim code (debugging)
-var omitBybyLangRuntime = false ## --no-bybylang-runtime: omit the compiler/GPU runtime import from generated modules
+var omitBybyLangRuntime = false ## --no-bybylang-runtime: omit the optional BybyLang runtime import from generated modules
 
 type NimDiag = object
   path, sev, msg: string

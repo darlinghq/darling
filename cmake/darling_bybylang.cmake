@@ -1,10 +1,11 @@
 include(CMakeParseArguments)
-include(ExternalProject)
 
 set(DARLING_NIM_EXECUTABLE "" CACHE FILEPATH "Use this Nim compiler to build BybyLang")
-option(DARLING_AUTO_DOWNLOAD_NIM "Download a pinned Nim compiler when no suitable host Nim is installed" ON)
 
-function(_darling_bybylang_find_nim out_executable out_bin_dir out_bootstrap_target)
+# Nim is a host prerequisite and the build never fetches a toolchain: take
+# DARLING_NIM_EXECUTABLE when given, else the `nim` on PATH, and stop with an
+# error naming what to install when there is no Nim 2.0.0 or newer.
+function(_darling_bybylang_find_nim out_executable out_bin_dir)
 	if (DARLING_NIM_EXECUTABLE)
 		set(_nim "${DARLING_NIM_EXECUTABLE}")
 	else()
@@ -27,53 +28,16 @@ function(_darling_bybylang_find_nim out_executable out_bin_dir out_bootstrap_tar
 		get_filename_component(_nim_bin_dir "${_nim}" DIRECTORY)
 		set(${out_executable} "${_nim}" PARENT_SCOPE)
 		set(${out_bin_dir} "${_nim_bin_dir}" PARENT_SCOPE)
-		set(${out_bootstrap_target} "" PARENT_SCOPE)
 		return()
 	endif()
 
 	if (DARLING_NIM_EXECUTABLE)
-		message(FATAL_ERROR "DARLING_NIM_EXECUTABLE must point to Nim 2.0.0 or newer")
+		message(FATAL_ERROR
+			"DARLING_NIM_EXECUTABLE must point to a working Nim 2.0.0 or newer, but '${DARLING_NIM_EXECUTABLE}' reported '${_nim_version}'")
 	endif()
-	if (NOT DARLING_AUTO_DOWNLOAD_NIM)
-		message(FATAL_ERROR "BybyLang requires Nim 2.0.0 or newer. Install Nim or enable DARLING_AUTO_DOWNLOAD_NIM.")
-	endif()
-	if (NOT CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
-		message(FATAL_ERROR "The Darling Network build needs a Linux host Nim compiler; install Nim 2.0.0+ or build on Linux")
-	endif()
-
-	if (CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
-		set(_nim_archive_arch "x64")
-		set(_nim_archive_hash "0ee5b16e81852a956d4fddb4aa44b5958c645c992132fa43be45f489573ee325")
-	elseif (CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
-		set(_nim_archive_arch "arm64")
-		set(_nim_archive_hash "58e86d84e679d003ec04320b2411cd10aefd942132f9eaf6c583012b22be3595")
-	else()
-		message(FATAL_ERROR "Automatic Nim bootstrap supports Linux x86_64 and arm64 hosts")
-	endif()
-
-	set(_nim_version "2.4.2")
-	set(_nim_release "2026-11-13-version-2-4-b27dcb4f70883978e984e427cc24b64eeb7c875f")
-	set(_nim_root "${CMAKE_BINARY_DIR}/_tools/nim-${_nim_version}")
-	set(_nim_executable "${_nim_root}/bin/nim")
-	set(_nim_target "darling_nim_2_4_2_bootstrap")
-	if (NOT TARGET ${_nim_target})
-		ExternalProject_Add(${_nim_target}
-			PREFIX "${CMAKE_BINARY_DIR}/_deps/nim-${_nim_version}"
-			URL "https://github.com/nim-lang/nightlies/releases/download/${_nim_release}/nim-${_nim_version}-linux_${_nim_archive_arch}.tar.xz"
-			URL_HASH "SHA256=${_nim_archive_hash}"
-			CONFIGURE_COMMAND ""
-			BUILD_COMMAND ""
-			INSTALL_COMMAND "${CMAKE_COMMAND}"
-				"-DNIM_SOURCE_DIR=<SOURCE_DIR>"
-				"-DNIM_INSTALL_DIR=${_nim_root}"
-				-P "${CMAKE_SOURCE_DIR}/cmake/install-nim-bootstrap.cmake"
-			BUILD_BYPRODUCTS "${_nim_executable}"
-		)
-	endif()
-
-	set(${out_executable} "${_nim_executable}" PARENT_SCOPE)
-	set(${out_bin_dir} "${_nim_root}/bin" PARENT_SCOPE)
-	set(${out_bootstrap_target} "${_nim_target}" PARENT_SCOPE)
+	message(FATAL_ERROR
+		"BybyLang needs Nim 2.0.0 or newer to compile the Network endpoint parser, and this build does not download a toolchain. "
+		"Install Nim (https://nim-lang.org/install.html) or pass -DDARLING_NIM_EXECUTABLE=/path/to/nim.")
 endfunction()
 
 function(darling_bybylang_add_object out_object out_target)
@@ -86,7 +50,7 @@ function(darling_bybylang_add_object out_object out_target)
 
 	set(_objects "")
 	if (_nim_arches)
-		_darling_bybylang_find_nim(_nim_executable _nim_bin_dir _nim_bootstrap_target)
+		_darling_bybylang_find_nim(_nim_executable _nim_bin_dir)
 		set(_bybylang_root "${BYBYLANG_ROOT}")
 		set(_compiler_dir "${CMAKE_CURRENT_BINARY_DIR}/bybylang-tool")
 		set(_compiler "${_compiler_dir}/bybylang")
@@ -101,9 +65,6 @@ function(darling_bybylang_add_object out_object out_target)
 			VERBATIM
 		)
 		add_custom_target(darling_bybylang_compiler DEPENDS "${_compiler}")
-		if (_nim_bootstrap_target)
-			add_dependencies(darling_bybylang_compiler ${_nim_bootstrap_target})
-		endif()
 
 		foreach (_arch IN LISTS _nim_arches)
 			if (_arch STREQUAL "i386")
