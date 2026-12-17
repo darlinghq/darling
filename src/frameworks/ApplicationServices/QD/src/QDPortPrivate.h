@@ -146,6 +146,8 @@ QD_HIDDEN void QDPortInitState(struct QDPort *port);
 QD_HIDDEN void QDCallerPortsPublish(void);
 // The address a program knows the port by: its own record when it made one with OpenPort or OpenCPort, else the port
 QD_HIDDEN GrafPtr QDPortAddress(struct QDPort *port);
+// The port whose GrafPort record (made by OpenPort) has its portBits at that address, or NULL
+QD_HIDDEN struct QDPort *QDPortFromBitsInRecord(const void *bits);
 // The window ports of a classic application are the main display\x27s memory (QDScreen.c)
 QD_HIDDEN void QDPortUpdateScreenMapping(struct QDPort *port);
 QD_HIDDEN void QDPortUnmapScreen(struct QDPort *port);

@@ -180,7 +180,27 @@ static void gray_port(void)
 		memcpy(&bounds, rec + 8, sizeof bounds);
 		expect(EqualRect(&bounds, &port), "portBits.bounds is the port rectangle at the origin");
 	}
-	PaintRect(&r);
+	{
+		GWorldPtr world = NULL;
+		Rect wr = { 0, 0, 100, 120 };
+		RGBColor white = { 0xFFFF, 0xFFFF, 0xFFFF }, black = { 0, 0, 0 };
+
+		RGBBackColor(&white);
+		RGBForeColor(&white);
+		PaintRect(&port);
+		RGBForeColor(&black);
+		PaintRect(&r);
+		expect(NewGWorld(&world, 0, &wr, NULL, NULL, 0) == noErr, "NewGWorld");
+		SetPort((GrafPtr) world);
+		RGBForeColor(&white);
+		PaintRect(&wr);
+		SetPort(gp);
+		// the portBits of the GrafPort record, at offset 2, name the port as the source of CopyBits
+		CopyBits((BitMap*) (rec + 2), (BitMap*) *GetPortPixMap(world), &r, &r, srcCopy, NULL);
+		expect(pixel_differs(GetPortPixMap(world), 20, 20, 60, 60) == 1,
+			"CopyBits from the portBits at offset 2 of an OpenPort record carries what was painted at the depth of the screen");
+		DisposeGWorld(world);
+	}
 	EraseRect(&r);
 	expect(1, "drawing into the port");
 	InitPort(gp);

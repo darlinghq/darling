@@ -143,6 +143,13 @@ GrafPtr QDPortAddress(struct QDPort *port) {
 	return (GrafPtr) port;
 }
 
+struct QDPort *QDPortFromBitsInRecord(const void *bits) {
+	for (struct QDCallerPort *c = gCallers; c; c = c->next)
+		if (!c->color && (const char *) c->record + 2 == (const char *) bits)
+			return c->port;
+	return NULL;
+}
+
 static void forget(struct QDCallerPort *c) {
 	for (struct QDCallerPort **link = &gCallers; *link; link = &(*link)->next)
 		if (*link == c) {
