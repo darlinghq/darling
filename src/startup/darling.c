@@ -82,6 +82,9 @@ static int removeWorkdirCommand(void);
 // `darling prefix <command>`: what a launcher or a user does with a prefix outside a container.
 // Defined after the helpers it uses; main() dispatches to it once the prefix is resolved.
 static int prefixCommand(int argc, char** argv);
+// Writes the prefix's marker, once, as the user (see launcher-marker.h). Used by the prefix commands
+// and by a normal start that has just made a prefix.
+static void prefixAdoptMarker(const char* path);
 
 // Where the installation is: compiled in for the root mode, and for the unprivileged
 // modes wherever this executable lives (see launcherInstallPrefix()).
@@ -368,6 +371,9 @@ int main(int argc, char ** argv)
 	{
 		setupPrefix();
 		g_fixPermissions = true;
+		// A prefix a normal start made carries the marker too, so that `darling prefix detect` and a
+		// launcher can tell what made it without running `prefix update` first.
+		prefixAdoptMarker(prefix);
 	}
 	checkPrefixOwner();
 	ensureSystemAccounts();
