@@ -57,7 +57,7 @@ static void testNameRules(void)
 
 static void testTargetRules(void)
 {
-	// A host directory is a mapping's business; the host's root and the system directories are not.
+	// Any absolute host directory may be mapped, system directories included; the host's root may not.
 	assert(darpathMapTargetAllowed("/home/user/Games"));
 	assert(darpathMapTargetAllowed("/media/user/SteamLibrary"));
 	assert(darpathMapTargetAllowed("/tmp/shared"));
@@ -65,17 +65,15 @@ static void testTargetRules(void)
 	assert(!darpathMapTargetAllowed("/"));
 	assert(!darpathMapTargetAllowed("relative/path"));
 	assert(!darpathMapTargetAllowed(NULL));
-	assert(!darpathMapTargetAllowed("/dev"));
-	assert(!darpathMapTargetAllowed("/dev/shm"));
-	assert(!darpathMapTargetAllowed("/dev/random"));
-	assert(!darpathMapTargetAllowed("/proc"));
-	assert(!darpathMapTargetAllowed("/proc/self"));
-	assert(!darpathMapTargetAllowed("/sys/kernel"));
-	assert(!darpathMapTargetAllowed("/etc/passwd"));
-	assert(!darpathMapTargetAllowed("/boot"));
-	assert(!darpathMapTargetAllowed("/run/user/1000"));
-	assert(!darpathMapTargetAllowed("/root"));
-	// A directory whose name merely starts like one of them is not under it.
+	assert(darpathMapTargetAllowed("/dev"));
+	assert(darpathMapTargetAllowed("/dev/shm"));
+	assert(darpathMapTargetAllowed("/proc"));
+	assert(darpathMapTargetAllowed("/sys/kernel"));
+	assert(darpathMapTargetAllowed("/etc"));
+	assert(darpathMapTargetAllowed("/etc/passwd"));
+	assert(darpathMapTargetAllowed("/boot"));
+	assert(darpathMapTargetAllowed("/run/user/1000"));
+	assert(darpathMapTargetAllowed("/root"));
 	assert(darpathMapTargetAllowed("/etcetera/games"));
 	assert(darpathMapTargetAllowed("/developer/sdk"));
 	assert(darpathMapTargetAllowed("/runme"));
@@ -150,7 +148,8 @@ static void testAddAndRemove(const char* prefix)
 	assert(darpathMapRemove(prefix, SYSTEM_ROOT, "Later") == DARPATH_MAP_OK);
 
 	assert(darpathMapAdd(prefix, SYSTEM_ROOT, "SystemRoot", "/home/user", false) == DARPATH_MAP_NAME_RESERVED);
-	assert(darpathMapAdd(prefix, SYSTEM_ROOT, "Dev", "/dev", false) == DARPATH_MAP_TARGET_RESERVED);
+	assert(darpathMapAdd(prefix, SYSTEM_ROOT, "Dev", "/dev", false) == DARPATH_MAP_OK);
+	assert(darpathMapRemove(prefix, SYSTEM_ROOT, "Dev") == DARPATH_MAP_OK);
 	assert(darpathMapAdd(prefix, SYSTEM_ROOT, "Rel", "home/user", false) == DARPATH_MAP_TARGET_INVALID);
 	assert(darpathMapAdd(prefix, SYSTEM_ROOT, "Root", "/", false) == DARPATH_MAP_TARGET_RESERVED);
 	assert(darpathMapAdd(prefix, SYSTEM_ROOT, "Bad/Name", "/home/user", false) == DARPATH_MAP_NAME_INVALID);
@@ -236,6 +235,6 @@ int main(void)
 	testConversions(path);
 	testMissingPrefix(root);
 
-	puts("PASS: mappings are made, listed, converted and removed; the image's own entries and the system directories are refused");
+	puts("PASS: mappings are made, listed, converted and removed; the image's own entries and the host's root are refused");
 	return 0;
 }

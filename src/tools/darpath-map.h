@@ -54,7 +54,7 @@ enum darpath_map_error
 	DARPATH_MAP_NAME_RESERVED,
 	// Not absolute, or the host's root itself.
 	DARPATH_MAP_TARGET_INVALID,
-	// A system directory: /dev, /proc, /sys, /etc, /boot, /run, /root.
+	// The host's root itself, which the guest already has as systemRoot.
 	DARPATH_MAP_TARGET_RESERVED,
 	// Something is already there; replacing it takes --force (and a mapping).
 	DARPATH_MAP_EXISTS,
@@ -71,10 +71,10 @@ const char* darpathMapErrorMessage(enum darpath_map_error error);
 // not.
 bool darpathMapNameAllowed(const char* name, enum darpath_map_error* error);
 
-// Whether the guest may be given this host path as a mapping of its own. The system directories are
-// refused: the guest already reaches the host's root through systemRoot, and a mapping that let a
-// program write the host's /dev, /proc, /sys or /etc would take it out of its prefix. Everything
-// else — a game library under /media or /home, a shared font directory, /tmp — is allowed.
+// Whether the guest may be given this host path as a mapping of its own. Any absolute directory is
+// allowed, system directories included: the guest already reaches every host path through systemRoot,
+// so a refusal would protect nothing. Only the host's root is refused, since the guest has it as
+// systemRoot already.
 bool darpathMapTargetAllowed(const char* hostPath);
 
 // Creates <prefix>/Volumes/name -> <systemRoot><hostPath>. hostPath must be absolute and allowed.
