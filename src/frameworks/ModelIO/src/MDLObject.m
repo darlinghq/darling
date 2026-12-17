@@ -147,14 +147,16 @@
     if (child == nil) {
         return;
     }
-    // Removing the child from a container may drop its only retain.
-    [[child retain] autorelease];
     // Reject self and any ancestor: adding one would create a cycle.
     for (MDLObject *ancestor = self; ancestor != nil; ancestor = ancestor.parent) {
         if (ancestor == child) {
             return;
         }
     }
+    // Removing the child from a container may drop its only retain. Retain only after the
+    // cycle check: a rejected child (self or an ancestor) must not get a pending autorelease,
+    // which would keep it alive past its owner's release.
+    [[child retain] autorelease];
     if (_children == nil) {
         _children = [[_MDLObjectChildList alloc] init];
     }
