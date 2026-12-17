@@ -190,7 +190,7 @@ static NSSet *CSAllowedAttributeClasses(void)
     NSSet *allowed = CSAllowedAttributeClasses();
     NSDictionary *attrs = [coder decodeObjectOfClasses:allowed forKey:@"attributes"];
     NSDictionary *custom = [coder decodeObjectOfClasses:allowed forKey:@"customAttributes"];
-    if ([coder error] != nil ||
+    if (([coder respondsToSelector:@selector(error)] && [coder error] != nil) ||
         (attrs != nil && ![attrs isKindOfClass:[NSDictionary class]]) ||
         (custom != nil && ![custom isKindOfClass:[NSDictionary class]])) {
         [self release];

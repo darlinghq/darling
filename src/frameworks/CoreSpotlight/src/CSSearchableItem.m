@@ -143,7 +143,7 @@ static const NSTimeInterval kCSDefaultExpirationInterval = 30.0 * 24.0 * 3600.0;
     NSString *domain = [coder decodeObjectOfClass:[NSString class] forKey:@"domainIdentifier"];
     NSDate *exp = [coder decodeObjectOfClass:[NSDate class] forKey:@"expirationDate"];
     CSSearchableItemAttributeSet *attrs = [coder decodeObjectOfClass:[CSSearchableItemAttributeSet class] forKey:@"attributeSet"];
-    if ([coder error] != nil || uid == nil) {
+    if (([coder respondsToSelector:@selector(error)] && [coder error] != nil) || uid == nil) {
         [self release];
         return nil;
     }

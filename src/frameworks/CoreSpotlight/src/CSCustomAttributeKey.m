@@ -136,7 +136,7 @@ static BOOL CSIsValidCustomKeyName(NSString *keyName)
     BOOL searchableByDefault = [coder decodeBoolForKey:@"searchableByDefault"];
     BOOL unique = [coder decodeBoolForKey:@"unique"];
     BOOL multiValued = [coder decodeBoolForKey:@"multiValued"];
-    if ([coder error] != nil) {
+    if ([coder respondsToSelector:@selector(error)] && [coder error] != nil) {
         [self release];
         return nil;
     }

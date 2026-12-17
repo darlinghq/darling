@@ -138,7 +138,7 @@ static BOOL CSItemMatchesQuery(CSSearchableItem *item, NSString *query)
     NSArray *filters = [coder decodeObjectOfClasses:strArray forKey:@"filterQueries"];
     NSString *lang = [coder decodeObjectOfClass:[NSString class] forKey:@"keyboardLanguage"];
     NSInteger srcOpts = [coder decodeIntegerForKey:@"sourceOptions"];
-    if ([coder error] != nil) {
+    if ([coder respondsToSelector:@selector(error)] && [coder error] != nil) {
         [self release];
         return nil;
     }

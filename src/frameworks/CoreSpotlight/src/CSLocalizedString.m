@@ -113,7 +113,7 @@
     }
     NSSet *allowed = [NSSet setWithObjects:[NSDictionary class], [NSString class], nil];
     NSDictionary *strings = [coder decodeObjectOfClasses:allowed forKey:@"localizedStrings"];
-    if ([coder error] != nil || ![strings isKindOfClass:[NSDictionary class]]) {
+    if (([coder respondsToSelector:@selector(error)] && [coder error] != nil) || ![strings isKindOfClass:[NSDictionary class]]) {
         [self release];
         return nil;
     }
