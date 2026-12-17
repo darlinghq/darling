@@ -163,6 +163,7 @@ add_framework(CoreUI
         src/_CUIThemeModelSubmeshRendition.m
         src/CUICatalog.m
         src/CUIBomReader.m
+        src/CUICarParser.m
         src/CUISystemCatalog.m
         src/CUIBackgroundStyleEffectConfiguration.m
         src/_CUIThemeGradientRendition.m
