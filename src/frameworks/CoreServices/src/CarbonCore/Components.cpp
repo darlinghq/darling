@@ -165,6 +165,11 @@ ComponentResult CallComponentFunction(ComponentParameters* params, ProcPtr func)
 	return callWithArguments(func, false, nullptr, params);
 }
 
+ComponentResult CallComponentUPP(ComponentParameters* params, ProcPtr func)
+{
+	return callWithArguments(func, false, nullptr, params);
+}
+
 ComponentResult CallComponentFunctionWithStorage(Handle storage, ComponentParameters* params, ProcPtr func)
 {
 	return callWithArguments(func, true, storage, params);
