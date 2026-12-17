@@ -149,14 +149,16 @@ NSUInteger _MDLVertexFormatByteSize(MDLVertexFormat format)
     h ^= _offset << 3;
     h ^= _bufferIndex << 7;
     uint64_t timeBits = 0;
-    memcpy(&timeBits, &_time, sizeof(timeBits));
+    double time = _time == 0.0 ? 0.0 : _time;
+    memcpy(&timeBits, &time, sizeof(timeBits));
     h ^= (NSUInteger)timeBits;
     uint32_t vecBits[4] = {0, 0, 0, 0};
+    // -0.0 == 0.0 under isEqual:, so both must hash alike.
     float comps[4] = {
-        _initializationValue.x,
-        _initializationValue.y,
-        _initializationValue.z,
-        _initializationValue.w
+        _initializationValue.x == 0.0f ? 0.0f : _initializationValue.x,
+        _initializationValue.y == 0.0f ? 0.0f : _initializationValue.y,
+        _initializationValue.z == 0.0f ? 0.0f : _initializationValue.z,
+        _initializationValue.w == 0.0f ? 0.0f : _initializationValue.w
     };
     memcpy(vecBits, comps, sizeof(vecBits));
     for (int i = 0; i < 4; i++) {

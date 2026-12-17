@@ -79,6 +79,17 @@ static void testVertexAttributesAndLayouts(void)
     CHECK([pos isEqual:posCopy] && [pos hash] == [posCopy hash]);
     posCopy.offset = 16;
     CHECK(pos.offset == 4 && ![pos isEqual:posCopy]);
+
+    // -0.0 and 0.0 compare equal, so their hashes must match.
+    MDLVertexAttribute *zeroA = [[MDLVertexAttribute alloc] init];
+    MDLVertexAttribute *zeroB = [[MDLVertexAttribute alloc] init];
+    zeroA.time = 0.0;
+    zeroB.time = -0.0;
+    zeroA.initializationValue = (vector_float4){0.0f, 0.0f, 0.0f, 0.0f};
+    zeroB.initializationValue = (vector_float4){-0.0f, -0.0f, -0.0f, -0.0f};
+    CHECK([zeroA isEqual:zeroB] && [zeroA hash] == [zeroB hash]);
+    [zeroA release];
+    [zeroB release];
     [def release];
     [pos release];
     [posCopy release];
