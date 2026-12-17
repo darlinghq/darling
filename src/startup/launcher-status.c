@@ -157,7 +157,47 @@ bool launcherStatusWriteJson(FILE* out, const struct launcher_status_facts* fact
 	writeBoolField(out, "    ", "muvm", facts->muvmAvailable);
 	fputs(",\n", out);
 	writeBoolField(out, "    ", "fuse_overlayfs", facts->fuseOverlayfsAvailable);
+	fputs(",\n", out);
+	writeBoolField(out, "    ", "bwrap_available", facts->bwrapAvailable);
+	fputs(",\n", out);
+	writeStringField(out, "    ", "bwrap_path", facts->bwrapPath);
 	fputs("\n  },\n", out);
+
+	fputs("  \"session\": {\n", out);
+	writeStringField(out, "    ", "xdg_runtime_dir", facts->xdgRuntimeDir);
+	fputs(",\n", out);
+	fputs("    \"display\": {\n", out);
+	writeBoolField(out, "      ", "x11", facts->displayX11);
+	fputs(",\n", out);
+	writeBoolField(out, "      ", "wayland", facts->displayWayland);
+	fputs(",\n", out);
+	writeStringField(out, "      ", "backend", facts->displayBackend);
+	fputs(",\n", out);
+	writeStringField(out, "      ", "source", facts->displaySource);
+	fputs("\n    },\n", out);
+	fputs("    \"pulse\": {\n", out);
+	writeStringField(out, "      ", "server", facts->pulseServer);
+	fputs(",\n", out);
+	writeStringField(out, "      ", "runtime_path", facts->pulseRuntimePath);
+	fputs(",\n", out);
+	writeStringField(out, "      ", "cookie", facts->pulseCookie);
+	fputs(",\n", out);
+	writeBoolField(out, "      ", "cookie_exists", facts->pulseCookieExists);
+	fputs("\n    },\n", out);
+	fputs("    \"pipewire\": {\n", out);
+	writeStringField(out, "      ", "remote", facts->pipewireRemote);
+	fputs(",\n", out);
+	writeStringField(out, "      ", "socket", facts->pipewireSocket);
+	fputs(",\n", out);
+	writeBoolField(out, "      ", "socket_exists", facts->pipewireSocketExists);
+	fputs("\n    },\n", out);
+	fputs("    \"dbus\": {\n", out);
+	writeStringField(out, "      ", "address", facts->dbusAddress);
+	fputs(",\n", out);
+	writeStringField(out, "      ", "socket", facts->dbusSocket);
+	fputs(",\n", out);
+	writeBoolField(out, "      ", "socket_exists", facts->dbusSocketExists);
+	fputs("\n    }\n  },\n", out);
 
 	fputs("  \"prefix\": {\n", out);
 	writeStringField(out, "    ", "path", facts->prefix);
@@ -170,6 +210,17 @@ bool launcherStatusWriteJson(FILE* out, const struct launcher_status_facts* fact
 	fputs(",\n", out);
 	writeBoolField(out, "    ", "writable", facts->prefixWritable);
 	fputs(",\n", out);
+	fputs("    \"marker\": {\n", out);
+	writeBoolField(out, "      ", "present", facts->marker.present);
+	fputs(",\n", out);
+	writeBoolField(out, "      ", "readable", !facts->marker.unreadable);
+	fputs(",\n", out);
+	writeNumberField(out, "      ", "schema", facts->marker.schema);
+	fputs(",\n", out);
+	writeStringField(out, "      ", "created_by", facts->marker.createdBy[0] != '\0' ? facts->marker.createdBy : NULL);
+	fputs(",\n", out);
+	writeNumberField(out, "      ", "created", facts->marker.created);
+	fputs("\n    },\n", out);
 	fputs("    \"fs_mode\": {\n", out);
 	writeStringField(out, "      ", "selected", facts->fsMode);
 	fputs(",\n", out);
@@ -201,6 +252,8 @@ bool launcherStatusWriteJson(FILE* out, const struct launcher_status_facts* fact
 		fprintf(out, "    \"pid\": null");
 	fputs(",\n", out);
 	writeStringField(out, "    ", "mode", facts->containerMode);
+	fputs(",\n", out);
+	writeStringField(out, "    ", "user", facts->guestUser);
 	fputs(",\n", out);
 	writeStringField(out, "    ", "shellspawn_socket", facts->shellspawnSocket);
 	fputs(",\n", out);
@@ -300,6 +353,133 @@ long launcherStatusReadPid(const char* path)
 	if (value <= 0)
 		return -1;
 	return value;
+}
+
+bool launcherStatusFindBubblewrap(const char* pathList, char* out, size_t size)
+{
+	// The rule darlingserver applies before it enters the sandbox (BwrapSandbox::findBubblewrap() in
+	// bwrap-sandbox.cpp): only a root-owned regular file that group and others cannot write is a
+	// bubblewrap this launcher may run. The two have to agree, so they are written the same way.
+	const char* start = pathList;
+
+	if (pathList == NULL || out == NULL || size == 0)
+		return false;
+
+	while (*start != '\0')
+	{
+		const char* end = strchr(start, ':');
+		size_t length = (end == NULL) ? strlen(start) : (size_t) (end - start);
+		char directory[PATH_MAX];
+		char candidate[PATH_MAX];
+		struct stat st;
+
+		// An empty component names the working directory and a relative one is the user's, so neither
+		// is a place to look for a program the container would run.
+		if (length > 0 && length < sizeof(directory) && start[0] == '/')
+		{
+			memcpy(directory, start, length);
+			directory[length] = '\0';
+
+			if (snprintf(candidate, sizeof(candidate), "%s/bwrap", directory) < (int) sizeof(candidate)
+				&& lstat(candidate, &st) == 0
+				&& S_ISREG(st.st_mode)
+				&& st.st_uid == 0
+				&& (st.st_mode & (S_IWGRP | S_IWOTH)) == 0
+				&& access(candidate, X_OK) == 0
+				&& snprintf(out, size, "%s", candidate) < (int) size)
+			{
+				return true;
+			}
+		}
+
+		if (end == NULL)
+			break;
+		start = end + 1;
+	}
+
+	out[0] = '\0';
+	return false;
+}
+
+bool launcherStatusPathIsSocket(const char* path)
+{
+	struct stat st;
+
+	return path != NULL && path[0] != '\0' && stat(path, &st) == 0 && S_ISSOCK(st.st_mode);
+}
+
+void launcherStatusDisplayBackend(const char* requested, const char* x11, const char* wayland,
+	const char** backend, const char** source)
+{
+	// WaylandBackendSelected() in cocotron, without its DisplayBackend preference step: the environment
+	// first, then (the guest's own preference, which this cannot read), then a compositor that
+	// advertises itself through WAYLAND_DISPLAY.
+	*backend = NULL;
+	*source = NULL;
+
+	if (requested != NULL && requested[0] != '\0')
+	{
+		if (strcasecmp(requested, "wayland") == 0)
+		{
+			*backend = "wayland";
+			*source = "DARLING_APPKIT_BACKEND";
+			return;
+		}
+
+		if (strcasecmp(requested, "x11") == 0)
+		{
+			*backend = "x11";
+			*source = "DARLING_APPKIT_BACKEND";
+			return;
+		}
+
+		// An unrecognised value is a configuration error the guest reports and ignores, so what is
+		// left of the rule decides.
+	}
+
+	if (wayland != NULL && wayland[0] != '\0')
+	{
+		*backend = "wayland";
+		*source = "WAYLAND_DISPLAY";
+	}
+	else if (x11 != NULL && x11[0] != '\0')
+	{
+		*backend = "x11";
+		*source = "DISPLAY";
+	}
+}
+
+bool launcherStatusDbusSocket(const char* address, char* out, size_t size)
+{
+	// A DBus address is `unix:` followed by comma-separated keys. Only `path=` names a file; an
+	// abstract socket lives in the kernel's namespace and a tcp address has no socket to look at.
+	const char* keys;
+
+	if (address == NULL || out == NULL || size == 0 || strncmp(address, "unix:", 5) != 0)
+		return false;
+
+	keys = address + 5;
+
+	while (*keys != '\0')
+	{
+		const char* end = strchr(keys, ',');
+		size_t length = (end == NULL) ? strlen(keys) : (size_t) (end - keys);
+
+		if (length > 5 && strncmp(keys, "path=", 5) == 0)
+		{
+			if (length - 5 >= size)
+				return false;
+			memcpy(out, keys + 5, length - 5);
+			out[length - 5] = '\0';
+			return true;
+		}
+
+		if (end == NULL)
+			break;
+		keys = end + 1;
+	}
+
+	return false;
 }
 
 bool launcherStatusInPath(const char* name, const char* pathEnv)

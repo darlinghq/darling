@@ -1956,6 +1956,11 @@ static int statusCommand(int argc, char** argv)
 	char recordedFsMode[64] = {0};
 	char shellspawnPath[4200] = {0};
 	char prefixPath[4096] = {0};
+	char bwrapPathBuffer[4096] = {0};
+	char pulseRuntimeBuffer[4200] = {0};
+	char pulseCookieBuffer[4200] = {0};
+	char pipewireSocketBuffer[4200] = {0};
+	char dbusSocketBuffer[4200] = {0};
 	const char* sliceList[LAUNCHER_STATUS_MAX_ITEMS];
 	const char* emulatorList[LAUNCHER_STATUS_MAX_ITEMS];
 	const char* warnings[4];
@@ -2030,6 +2035,62 @@ static int statusCommand(int argc, char** argv)
 	facts.muvmAvailable = launcherStatusInPath("muvm", getenv("PATH"));
 	facts.fuseOverlayfsAvailable = launcherStatusInPath("fuse-overlayfs", getenv("PATH")) && access("/dev/fuse", R_OK | W_OK) == 0;
 
+	// The bubblewrap the optional sandbox would look for, on the same fixed list darlingserver passes
+	// to BwrapSandbox::findBubblewrap(): what is reported here has to be what the container would get.
+	if (launcherStatusFindBubblewrap("/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+			bwrapPathBuffer, sizeof(bwrapPathBuffer)))
+	{
+		facts.bwrapAvailable = true;
+		facts.bwrapPath = bwrapPathBuffer;
+	}
+
+	// The session the container would get: the environment the launcher passes on, plus the two things
+	// it resolves itself (the PulseAudio server and cookie, see launcher-pulse.c), so that a launcher
+	// can ask whether a GUI or an audio client has anything to talk to before starting one.
+	facts.xdgRuntimeDir = getenv("XDG_RUNTIME_DIR");
+	facts.displayX11 = getenv("DISPLAY") != NULL && getenv("DISPLAY")[0] != '\0';
+	facts.displayWayland = getenv("WAYLAND_DISPLAY") != NULL && getenv("WAYLAND_DISPLAY")[0] != '\0';
+	launcherStatusDisplayBackend(getenv("DARLING_APPKIT_BACKEND"), getenv("DISPLAY"),
+		getenv("WAYLAND_DISPLAY"), &facts.displayBackend, &facts.displaySource);
+
+	facts.pulseServer = getenv("PULSE_SERVER");
+	{
+		struct launcher_pulse_env pulse;
+
+		memset(&pulse, 0, sizeof(pulse));
+		launcherFindPulse(getenv("HOME"), getenv("XDG_RUNTIME_DIR"), getenv("PULSE_SERVER"),
+			getenv("PULSE_RUNTIME_PATH"), getenv("PULSE_COOKIE"), &pulse);
+
+		if (strncmp(pulse.runtimePath, "PULSE_RUNTIME_PATH=", 19) == 0
+			&& snprintf(pulseRuntimeBuffer, sizeof(pulseRuntimeBuffer), "%s", pulse.runtimePath + 19) < (int) sizeof(pulseRuntimeBuffer))
+			facts.pulseRuntimePath = pulseRuntimeBuffer;
+
+		if (strncmp(pulse.cookie, "PULSE_COOKIE=", 13) == 0
+			&& snprintf(pulseCookieBuffer, sizeof(pulseCookieBuffer), "%s", pulse.cookie + 13) < (int) sizeof(pulseCookieBuffer))
+		{
+			facts.pulseCookie = pulseCookieBuffer;
+			facts.pulseCookieExists = access(pulseCookieBuffer, R_OK) == 0;
+		}
+	}
+
+	// PipeWire is the guest's other audio and camera backend (AVFoundation's PipeWire backend and the
+	// emulator's hostlib both reach the host's library), and the default remote is a socket in the
+	// runtime directory.
+	facts.pipewireRemote = getenv("PIPEWIRE_REMOTE");
+	if (getenv("XDG_RUNTIME_DIR") != NULL && getenv("XDG_RUNTIME_DIR")[0] != '\0'
+		&& snprintf(pipewireSocketBuffer, sizeof(pipewireSocketBuffer), "%s/pipewire-0", getenv("XDG_RUNTIME_DIR")) < (int) sizeof(pipewireSocketBuffer))
+	{
+		facts.pipewireSocket = pipewireSocketBuffer;
+		facts.pipewireSocketExists = launcherStatusPathIsSocket(pipewireSocketBuffer);
+	}
+
+	facts.dbusAddress = getenv("DBUS_SESSION_BUS_ADDRESS");
+	if (launcherStatusDbusSocket(facts.dbusAddress, dbusSocketBuffer, sizeof(dbusSocketBuffer)))
+	{
+		facts.dbusSocket = dbusSocketBuffer;
+		facts.dbusSocketExists = launcherStatusPathIsSocket(dbusSocketBuffer);
+	}
+
 	// The prefix: the same selection, validation and classification the launcher itself uses.
 	prefix = darlingSelectPrefix(getenv("DPREFIX"), getenv("DARLING_PROFILE"), getenv("HOME"), &prefixError);
 	if (prefix == NULL)
@@ -2042,6 +2103,7 @@ static int statusCommand(int argc, char** argv)
 		facts.prefix = snprintf(prefixPath, sizeof(prefixPath), "%s", prefix) < (int) sizeof(prefixPath) ? prefixPath : NULL;
 		facts.prefixOwnedByUser = stat(prefix, &st) == 0 && st.st_uid == getuid();
 		facts.prefixWritable = access(prefix, W_OK) == 0;
+		launcherMarkerRead(prefix, &facts.marker);
 		facts.prefixState = stat(prefix, &st) != 0 ? "absent" : statusPrefixStateName(darlingClassifyPrefix(prefix));
 
 		snprintf(shellspawnPath, sizeof(shellspawnPath), "%s" SHELLSPAWN_SOCKPATH, prefix);
@@ -2121,6 +2183,11 @@ static int statusCommand(int argc, char** argv)
 		facts.emulatorCount = statusSplitList(emulators, emulatorList, LAUNCHER_STATUS_MAX_ITEMS);
 		facts.emulators = facts.emulatorCount != 0 ? emulatorList : NULL;
 	}
+
+	// The name the container gives this user: the same choice the launcher makes when it starts one
+	// (launcherPickLoginName()), so that a launcher can build the guest's paths from it.
+	if (lookUpLoginName())
+		facts.guestUser = g_loginName;
 
 	// The two situations in which a container will start and then fail in a confusing place.
 	if (mode != LAUNCHER_MODE_ROOT && facts.imageExists && !facts.imageOwnedByUser && !facts.imageWritable)

@@ -24,6 +24,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <stddef.h>
 #include <stdio.h>
 
+#include "launcher-marker.h"
 #include "launcher-mode.h"
 
 // `darling status` reports what the launcher is, where it is installed, which mode it would run in
@@ -64,6 +65,27 @@ struct launcher_status_facts
 	bool binfmtMachoRegistered;     // a Mach-O handler is registered with binfmt_misc
 	bool muvmAvailable;             // muvm is on PATH
 	bool fuseOverlayfsAvailable;    // the tool is on PATH and /dev/fuse can be opened
+	bool bwrapAvailable;            // bubblewrap where the optional sandbox would look for it
+	const char* bwrapPath;          // and where that is; may be NULL
+
+	// The session the container would get. It is all read from the environment the launcher passes on
+	// (see launcher-env.c), so what is reported is what the guest would be given: a launcher asks this
+	// before starting a GUI or an audio client, and a bug report needs it to say what was there.
+	const char* xdgRuntimeDir;      // XDG_RUNTIME_DIR; may be NULL
+	bool displayX11;                // DISPLAY is set
+	bool displayWayland;            // WAYLAND_DISPLAY is set
+	const char* displayBackend;     // "wayland", "x11" or NULL: what the guest's own rule picks
+	const char* displaySource;      // "DARLING_APPKIT_BACKEND", "WAYLAND_DISPLAY", "DISPLAY" or NULL
+	const char* pulseServer;        // PULSE_SERVER; may be NULL
+	const char* pulseRuntimePath;   // the directory the container's PULSE_RUNTIME_PATH names; may be NULL
+	const char* pulseCookie;        // the cookie the container's PULSE_COOKIE names; may be NULL
+	bool pulseCookieExists;
+	const char* pipewireRemote;     // PIPEWIRE_REMOTE; may be NULL
+	const char* pipewireSocket;     // <XDG_RUNTIME_DIR>/pipewire-0; may be NULL
+	bool pipewireSocketExists;
+	const char* dbusAddress;        // DBUS_SESSION_BUS_ADDRESS; may be NULL
+	const char* dbusSocket;         // the unix socket of that address; may be NULL
+	bool dbusSocketExists;
 
 	// The prefix. prefixState is what darlingClassifyPrefix() found.
 	const char* prefix;             // absolute; may be NULL when it could not be resolved
@@ -71,6 +93,7 @@ struct launcher_status_facts
 	const char* prefixState;        // "absent", "empty", "initialized", "uninitialized", "inspection-error"
 	bool prefixOwnedByUser;         // the invoking user owns it
 	bool prefixWritable;            // the invoking user may write it
+	struct launcher_marker marker;  // what the prefix's marker file says (launcher-marker.h)
 
 	// The filesystem mode the prefix would be assembled in.
 	const char* fsMode;             // "overlayfs", "fuse-overlayfs" or "copy"
@@ -91,6 +114,7 @@ struct launcher_status_facts
 	bool containerRunning;
 	long containerPid;              // -1 when not running
 	const char* containerMode;      // "root", "rootless" or "nonroot" as recorded; may be NULL
+	const char* guestUser;          // the name the container gives this user; may be NULL
 	const char* shellspawnSocket;   // path; may be NULL
 	bool shellspawnSocketExists;
 
@@ -120,6 +144,30 @@ long launcherStatusReadPid(const char* path);
 
 // Whether `name` is found in the PATH value `pathEnv` (NULL means "not found").
 bool launcherStatusInPath(const char* name, const char* pathEnv);
+
+// The bubblewrap the optional sandbox would use: the first `bwrap` on `pathList` (a colon-separated
+// list of directories; empty and relative components are skipped) that is a regular file owned by
+// root, executable, and writable by neither group nor others. This is the rule darlingserver applies
+// (BwrapSandbox::findBubblewrap() in darlingserver/src/bwrap-sandbox.cpp, on the fixed list the
+// server passes to it), and the two have to agree: a `darling status` that offered a sandbox the
+// container would refuse is worse than one that does not know. Writes the path into `out` and
+// returns true when there is one.
+bool launcherStatusFindBubblewrap(const char* pathList, char* out, size_t size);
+
+// Whether `path` is a socket. A missing path, or one that is something else, is false.
+bool launcherStatusPathIsSocket(const char* path);
+
+// The display backend the guest's own code picks from the environment, and which rule picked it:
+// "wayland"/"x11" and "DARLING_APPKIT_BACKEND"/"WAYLAND_DISPLAY"/"DISPLAY", or NULL for both when
+// the environment names no display. This is WaylandBackendSelected() in cocotron
+// (CoreGraphics/WaylandSupport/WaylandLibrary.m) without its DisplayBackend preference step, which
+// only the guest can read: the environment is what this can answer for.
+void launcherStatusDisplayBackend(const char* requested, const char* x11, const char* wayland,
+	const char** backend, const char** source);
+
+// The path of the unix socket in a DBus address ("unix:path=/x", with further keys allowed), into
+// `out`; false for anything else, including an abstract socket, which has no path to look at.
+bool launcherStatusDbusSocket(const char* address, char* out, size_t size);
 
 // Whether the binfmt_misc directory `directory` holds a registered handler for Mach-O files: a file
 // other than the "status" and "register" control files whose content names a Mach-O magic

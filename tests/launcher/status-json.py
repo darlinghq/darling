@@ -18,6 +18,13 @@ ENUMS = {
     ("prefix", "fs_mode", "source"): {"DARLING_NOOVERLAYFS", "recorded", "nonroot", "default"},
 }
 
+# Fields that hold one of a fixed set or null: a host without a display names no backend, and the
+# environment may say nothing at all.
+NULLABLE_ENUMS = {
+    ("session", "display", "backend"): {"x11", "wayland"},
+    ("session", "display", "source"): {"DARLING_APPKIT_BACKEND", "WAYLAND_DISPLAY", "DISPLAY"},
+}
+
 BOOLEAN_PATHS = [
     ("darling", "setuid"),
     ("host", "userns_allowed"),
@@ -25,6 +32,14 @@ BOOLEAN_PATHS = [
     ("host", "binfmt_macho_registered"),
     ("host", "muvm"),
     ("host", "fuse_overlayfs"),
+    ("host", "bwrap_available"),
+    ("session", "display", "x11"),
+    ("session", "display", "wayland"),
+    ("session", "pulse", "cookie_exists"),
+    ("session", "pipewire", "socket_exists"),
+    ("session", "dbus", "socket_exists"),
+    ("prefix", "marker", "present"),
+    ("prefix", "marker", "readable"),
     ("prefix", "owned_by_user"),
     ("prefix", "writable"),
     ("image", "exists"),
@@ -74,6 +89,14 @@ def main():
         elif value not in allowed:
             problems.append("%s is %r, which is not one of %s" % (".".join(path), value, sorted(allowed)))
 
+    for path, allowed in NULLABLE_ENUMS.items():
+        value, present = lookup(document, path)
+        if not present:
+            problems.append("%s is missing" % ".".join(path))
+        elif value is not None and value not in allowed:
+            problems.append("%s is %r, which is not one of %s or null"
+                            % (".".join(path), value, sorted(allowed)))
+
     for path in BOOLEAN_PATHS:
         value, present = lookup(document, path)
         if not present:
@@ -88,12 +111,25 @@ def main():
         elif not isinstance(value, list) or not all(isinstance(item, str) for item in value):
             problems.append("%s is not a list of strings: %r" % (".".join(path), value))
 
-    for path in [("darling", "branch"), ("darling", "commit"), ("darling", "install_prefix"), ("darling", "libexec")]:
+    for path in [("darling", "branch"), ("darling", "commit"), ("darling", "install_prefix"),
+                 ("darling", "libexec"), ("host", "bwrap_path"), ("container", "user"),
+                 ("session", "xdg_runtime_dir"), ("session", "pulse", "server"),
+                 ("session", "pulse", "runtime_path"), ("session", "pulse", "cookie"),
+                 ("session", "pipewire", "remote"), ("session", "pipewire", "socket"),
+                 ("session", "dbus", "address"), ("session", "dbus", "socket"),
+                 ("prefix", "marker", "created_by")]:
         value, present = lookup(document, path)
         if not present:
             problems.append("%s is missing" % ".".join(path))
         elif value is not None and not isinstance(value, str):
             problems.append("%s is %r, not a string or null" % (".".join(path), value))
+
+    for path in [("prefix", "marker", "schema"), ("prefix", "marker", "created")]:
+        value, present = lookup(document, path)
+        if not present:
+            problems.append("%s is missing" % ".".join(path))
+        elif not isinstance(value, int) or isinstance(value, bool):
+            problems.append("%s is %r, not a number" % (".".join(path), value))
 
     container_pid, present = lookup(document, ("container", "pid"))
     if not present:

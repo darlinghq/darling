@@ -7,7 +7,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 #include "../../src/startup/launcher-status.h"
@@ -169,6 +171,128 @@ static void testInPath(const char* root)
 
 	assert(!launcherStatusInPath("darling", NULL));
 	assert(!launcherStatusInPath(NULL, pathValue));
+}
+
+static void testBubblewrap(const char* root)
+{
+	// The bubblewrap the sandbox would use: a regular file owned by root that group and others cannot
+	// write. One the user owns is not one, however executable it is - this is the same rule
+	// darlingserver applies before it enters the sandbox, and the two have to agree.
+	char dir[4300];
+	char path[4300];
+	char pathValue[4300];
+	char found[4300];
+
+	snprintf(dir, sizeof(dir), "%s/bwrap-own", root);
+	assert(mkdir(dir, 0755) == 0);
+	snprintf(path, sizeof(path), "%s/bwrap-own/bwrap", root);
+	writeFile(path, "#!/bin/sh\n");
+	assert(chmod(path, 0755) == 0);
+
+	snprintf(pathValue, sizeof(pathValue), "%s/bwrap-own", root);
+	assert(!launcherStatusFindBubblewrap(pathValue, found, sizeof(found)));
+	assert(found[0] == '\0');
+
+	// An empty component names the working directory and a relative one is the user's, so neither is
+	// a place to look for a program the container would run.
+	assert(!launcherStatusFindBubblewrap(":", found, sizeof(found)));
+	assert(!launcherStatusFindBubblewrap("relative/bin", found, sizeof(found)));
+	assert(!launcherStatusFindBubblewrap(NULL, found, sizeof(found)));
+
+	// The host's own bubblewrap, when it has one and it is the kind this accepts. A build that runs
+	// the tests as root owns the file it finds, which is not one of them, so that case is skipped.
+	if (access("/usr/bin/bwrap", X_OK) == 0 && getuid() != 0)
+	{
+		assert(launcherStatusFindBubblewrap("/usr/bin", found, sizeof(found)));
+		assert(strcmp(found, "/usr/bin/bwrap") == 0);
+
+		// A file of the user's that comes first on the list is still not one, so what is found is the
+		// host's, never the user's own bubblewrap.
+		snprintf(pathValue, sizeof(pathValue), "%s/bwrap-own:/usr/bin", root);
+		assert(launcherStatusFindBubblewrap(pathValue, found, sizeof(found)));
+		assert(strcmp(found, "/usr/bin/bwrap") == 0);
+	}
+}
+
+static void testSockets(const char* root)
+{
+	char dir[4300];
+	char file[4300];
+	char socketPath[4300];
+	char out[4300];
+	struct sockaddr_un address;
+	int fd;
+
+	snprintf(dir, sizeof(dir), "%s/sockets", root);
+	assert(mkdir(dir, 0755) == 0);
+	snprintf(file, sizeof(file), "%s/sockets/file", root);
+	writeFile(file, "x\n");
+
+	snprintf(socketPath, sizeof(socketPath), "%s/sockets/sock", root);
+	fd = socket(AF_UNIX, SOCK_STREAM, 0);
+	assert(fd >= 0);
+	memset(&address, 0, sizeof(address));
+	address.sun_family = AF_UNIX;
+	assert(snprintf(address.sun_path, sizeof(address.sun_path), "%s", socketPath) < (int) sizeof(address.sun_path));
+	assert(bind(fd, (struct sockaddr*) &address, sizeof(address)) == 0);
+
+	assert(launcherStatusPathIsSocket(socketPath));
+	assert(!launcherStatusPathIsSocket(file));
+	assert(!launcherStatusPathIsSocket(dir));
+	assert(!launcherStatusPathIsSocket(NULL));
+	assert(!launcherStatusPathIsSocket(""));
+
+	close(fd);
+
+	// A DBus address only names something to look at when it is a unix address with a path; an
+	// abstract socket lives in the kernel's namespace and a tcp address has no socket at all.
+	assert(launcherStatusDbusSocket("unix:path=/run/user/1000/bus", out, sizeof(out)));
+	assert(strcmp(out, "/run/user/1000/bus") == 0);
+	assert(launcherStatusDbusSocket("unix:path=/tmp/x,guid=1234", out, sizeof(out)));
+	assert(strcmp(out, "/tmp/x") == 0);
+	assert(launcherStatusDbusSocket("unix:guid=1234,path=/tmp/y", out, sizeof(out)));
+	assert(strcmp(out, "/tmp/y") == 0);
+	assert(!launcherStatusDbusSocket("unix:abstract=/tmp/z", out, sizeof(out)));
+	assert(!launcherStatusDbusSocket("tcp:host=localhost,port=1234", out, sizeof(out)));
+	assert(!launcherStatusDbusSocket(NULL, out, sizeof(out)));
+}
+
+static void testDisplayBackend(void)
+{
+	// The rule the guest's own code applies (WaylandBackendSelected() in cocotron), without its
+	// DisplayBackend preference step, which only the guest can read.
+	const char* backend;
+	const char* source;
+
+	launcherStatusDisplayBackend(NULL, ":0", "wayland-0", &backend, &source);
+	assert(strcmp(backend, "wayland") == 0);
+	assert(strcmp(source, "WAYLAND_DISPLAY") == 0);
+
+	launcherStatusDisplayBackend(NULL, ":0", NULL, &backend, &source);
+	assert(strcmp(backend, "x11") == 0);
+	assert(strcmp(source, "DISPLAY") == 0);
+
+	launcherStatusDisplayBackend("x11", ":0", "wayland-0", &backend, &source);
+	assert(strcmp(backend, "x11") == 0);
+	assert(strcmp(source, "DARLING_APPKIT_BACKEND") == 0);
+
+	launcherStatusDisplayBackend("WAYLAND", ":0", NULL, &backend, &source);
+	assert(strcmp(backend, "wayland") == 0);
+	assert(strcmp(source, "DARLING_APPKIT_BACKEND") == 0);
+
+	// An unrecognised value is a configuration error the guest reports and ignores.
+	launcherStatusDisplayBackend("cocoa", ":0", NULL, &backend, &source);
+	assert(strcmp(backend, "x11") == 0);
+	assert(strcmp(source, "DISPLAY") == 0);
+
+	launcherStatusDisplayBackend(NULL, NULL, NULL, &backend, &source);
+	assert(backend == NULL);
+	assert(source == NULL);
+
+	// An empty variable is not a display.
+	launcherStatusDisplayBackend(NULL, "", "", &backend, &source);
+	assert(backend == NULL);
+	assert(source == NULL);
 }
 
 static void testBinftm(const char* root)
@@ -408,6 +532,9 @@ int main(void)
 	testReadLineAndPid(root);
 	testReadBool(root);
 	testInPath(root);
+	testBubblewrap(root);
+	testSockets(root);
+	testDisplayBackend();
 	testBinftm(root);
 	testFatSlices(root);
 	testEmulators(root);
@@ -437,6 +564,22 @@ int main(void)
 		facts.slices = slices;
 		facts.sliceCount = 2;
 		facts.containerPid = -1;
+		facts.guestUser = "user";
+		facts.bwrapAvailable = true;
+		facts.bwrapPath = "/usr/bin/bwrap";
+		facts.xdgRuntimeDir = "/run/user/1000";
+		facts.displayX11 = true;
+		facts.displayBackend = "x11";
+		facts.displaySource = "DISPLAY";
+		facts.pulseRuntimePath = "/run/user/1000/pulse";
+		facts.pulseCookie = "/home/user/.config/pulse/cookie";
+		facts.pipewireSocket = "/run/user/1000/pipewire-0";
+		facts.dbusAddress = "unix:path=/run/user/1000/bus";
+		facts.dbusSocket = "/run/user/1000/bus";
+		facts.marker.present = true;
+		facts.marker.schema = 1;
+		snprintf(facts.marker.createdBy, sizeof(facts.marker.createdBy), "master @ abc1234");
+		facts.marker.created = 1797436533;
 
 		assert(launcherStatusWriteJson(stdout, &facts));
 		return 0;
