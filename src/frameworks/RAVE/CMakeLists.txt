@@ -27,12 +27,15 @@ if (DARLING_PPC)
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/rave_render.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/rave_texture.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/rave_present.c"
+			"${CMAKE_CURRENT_SOURCE_DIR}/src/rave_gdevice.c"
+			"${CMAKE_CURRENT_SOURCE_DIR}/src/rave_notice.c"
 		INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_SOURCE_DIR}/src/frameworks/OpenGL/include"
+			"${CMAKE_SOURCE_DIR}/framework-private-include"
 		OUTPUT_NAME RAVE
 		INSTALL_NAME /System/Library/Frameworks/RAVE.framework/Versions/A/RAVE
 		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
 		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
-		LIBRARIES system OpenGL
+		LIBRARIES system OpenGL CarbonCore ApplicationServices
 		STATIC_LIBGCC)
 	darling_ppc_merge(RAVE RAVE)
 endif ()

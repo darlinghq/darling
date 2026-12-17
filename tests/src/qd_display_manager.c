@@ -23,7 +23,10 @@ int main(void)
 typedef struct { SInt16 csMode; UInt32 csData; UInt16 csPage; void* csBaseAddr; UInt32 csReserved; } VDSwitchInfoRec;
 typedef struct { UInt32 csPreviousDisplayModeID, csDisplayModeID, csHorizontalPixels, csVerticalLines; Fixed csRefreshRate; UInt16 csMaxDepthMode;
 	UInt32 csResolutionFlags, csReserved[2]; } VDResolutionInfoRec;
-typedef struct { UInt32 depthBlockCount; void* depthVPBlock; UInt32 depthBlockFlags, depthBlockReserved1, depthBlockReserved2; } DMDepthInfoBlockRec;
+typedef struct { SInt32 vpBaseOffset; SInt16 vpRowBytes; Rect vpBounds; SInt16 vpVersion, vpPackType; SInt32 vpPackSize; Fixed vpHRes, vpVRes;
+	SInt16 vpPixelType, vpPixelSize, vpCmpCount, vpCmpSize; SInt32 vpPlaneBytes; } VPBlock;
+typedef struct { VDSwitchInfoRec* depthSwitchInfo; VPBlock* depthVPBlock; UInt32 depthFlags, depthReserved1, depthReserved2; } DMDepthInfoRec;
+typedef struct { UInt32 depthBlockCount; DMDepthInfoRec* depthVPBlock; UInt32 depthBlockFlags, depthBlockReserved1, depthBlockReserved2; } DMDepthInfoBlockRec;
 typedef struct {
 	UInt32 displayModeFlags;
 	VDSwitchInfoRec* displayModeSwitchInfo;
@@ -53,7 +56,7 @@ void SetDeviceAttribute(GDHandle gdh, short attribute, Boolean value);
 static int g_failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL line %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
 
-struct seen { unsigned count; unsigned long index; unsigned width, height; unsigned long id, depthModes; unsigned char name[32]; };
+struct seen { unsigned depthsChecked, depthsBad, maxPixelSize; unsigned count; unsigned long index; unsigned width, height; unsigned long id, depthModes; unsigned char name[32]; };
 
 static void iterator(void* userData, unsigned long itemIndex, DMDisplayModeListEntryRec* entry)
 {
@@ -65,6 +68,21 @@ static void iterator(void* userData, unsigned long itemIndex, DMDisplayModeListE
 	s->height = entry->displayModeResolutionInfo->csVerticalLines;
 	s->id = entry->displayModeResolutionInfo->csDisplayModeID;
 	s->depthModes = entry->displayModeDepthBlockInfo->depthBlockCount;
+	// each depth of the mode: the parameters block has the size of the mode and the pixel format of the depth (programs pick their
+	// screen mode from these) and the switch info is that of the depth mode and of the mode
+	for (UInt32 i = 0; i < s->depthModes; i++) {
+		DMDepthInfoRec* d = &entry->displayModeDepthBlockInfo->depthVPBlock[i];
+		VPBlock* vp = d->depthVPBlock;
+
+		s->depthsChecked++;
+		if (!vp || !d->depthSwitchInfo || vp->vpBounds.right - vp->vpBounds.left != (short) s->width ||
+			vp->vpBounds.bottom - vp->vpBounds.top != (short) s->height || vp->vpPixelSize < 1 || vp->vpPixelSize > 32 ||
+			d->depthSwitchInfo->csData != s->id || vp->vpRowBytes < (short) (s->width * vp->vpPixelSize / 8) ||
+			(vp->vpPixelType == 16) != (vp->vpPixelSize > 8))
+			s->depthsBad++;
+		else if ((unsigned) vp->vpPixelSize > s->maxPixelSize)
+			s->maxPixelSize = (unsigned) vp->vpPixelSize;
+	}
 	memcpy(s->name, entry->displayModeName, 1 + entry->displayModeName[0]);
 }
 
@@ -92,13 +110,14 @@ int main(void)
 	CHECK(seen.count == 1 && seen.index == 0);
 	CHECK(seen.width == (unsigned) ((*main)->gdRect.right - (*main)->gdRect.left) && seen.height == (unsigned) ((*main)->gdRect.bottom - (*main)->gdRect.top));
 	CHECK(seen.id != 0 && seen.depthModes >= 1 && seen.name[0] > 0);
+	CHECK(seen.depthsChecked == seen.depthModes && seen.depthsBad == 0 && seen.maxPixelSize >= 16);
 	CHECK(DMGetIndexedDisplayModeFromList(list, count, 0, iterator, &seen) == kDMNotFoundErr);
 	CHECK(DMGetIndexedDisplayModeFromList(NULL, 0, 0, iterator, &seen) == paramErr);
 
 	// the mode the screen is in, and the depth it has, are fine; a mode that is not in the list is not
-	CHECK(DMCheckDisplayMode(main, seen.id, 0, &flags, 0, &ok) == noErr && ok && flags == 0);
+	CHECK(DMCheckDisplayMode(main, seen.id, 0, &flags, 0, &ok) == noErr && ok && flags == 1);   // kNoSwitchConfirmBit: no confirmation needed
 	CHECK(DMCheckDisplayMode(main, 0, 0, &flags, 0, &ok) == noErr && ok);
-	CHECK(DMCheckDisplayMode(main, seen.id + 100, 0, &flags, 0, &ok) == noErr && !ok);
+	CHECK(DMCheckDisplayMode(main, seen.id + 100, 0, &flags, 0, &ok) == noErr && !ok && (flags & 1) == 0);
 	CHECK(DMCheckDisplayMode(NULL, 0, 0, &flags, 0, &ok) == paramErr);
 
 	// the mode the screen is in: its depth mode, the ID of the mode in the list and the base address of the pixels

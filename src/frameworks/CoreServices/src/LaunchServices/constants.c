@@ -26,6 +26,8 @@ const CFStringRef _kLSAuditTokenKey = CFSTR("_kLSAuditTokenKey");
 const CFStringRef _kLSOpenOptionActivateKey = CFSTR("_kLSOpenOptionActivateKey");
 const CFStringRef _kLSOpenOptionPreferRunningInstanceKey = CFSTR("_kLSOpenOptionPreferRunningInstanceKey");
 const CFStringRef _kLSOpenOptionArchitectureKey = CFSTR("_kLSOpenOptionArchitectureKey");
+// CFString type and payload verified through the exported symbol on macOS 26.7.3.
+const CFStringRef _kLSOpenOptionArchitectureSubtypeKey = CFSTR("_kLSOpenOptionArchitectureSubtypeKey");
 const CFStringRef _kLSOpenOptionArgumentsKey = CFSTR("_kLSOpenOptionArgumentsKey");
 const CFStringRef _kLSOpenOptionEnvironmentVariablesKey = CFSTR("_kLSOpenOptionEnvironmentVariablesKey");
 const CFStringRef _kLSOpenOptionIncludeCurrentEnvironmentValuesKey = CFSTR("_kLSOpenOptionIncludeCurrentEnvironmentValuesKey");
