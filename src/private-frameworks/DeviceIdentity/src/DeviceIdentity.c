@@ -19,6 +19,8 @@
 
 #include <DeviceIdentity/DeviceIdentity.h>
 
+// QUIRK: exported option spellings and values follow native macOS 26.7.3.
+// Evidence: standalone black-box CFString comparison. Test: deviceidentity_capability.
 const CFStringRef kMAOptionsBAAAccessControls = CFSTR("AccessControls");
 const CFStringRef kMAOptionsBAADeleteExistingKeysAndCerts = CFSTR("DeleteExistingKeysAndCerts");
 const CFStringRef kMAOptionsBAAIgnoreExistingKeychainItems = CFSTR("IgnoreExistingKeychainItems");
