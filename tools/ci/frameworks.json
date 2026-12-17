@@ -267,6 +267,7 @@
   "pfw-Marco": {"dirs": ["src/private-frameworks/Marco"], "deps": []},
   "pfw-MediaExperience": {"dirs": ["src/private-frameworks/MediaExperience"], "deps": []},
   "pfw-MessagesKit": {"dirs": ["src/private-frameworks/MessagesKit"], "deps": []},
+  "pfw-MetricKitSource": {"dirs": ["src/private-frameworks/MetricKitSource"], "deps": []},
   "pfw-MobileAsset": {"dirs": ["src/private-frameworks/MobileAsset"], "deps": []},
   "pfw-MobileDevice": {"dirs": ["src/private-frameworks/MobileDevice"], "deps": []},
   "pfw-MobileInstallation": {"dirs": ["src/private-frameworks/MobileInstallation"], "deps": []},
