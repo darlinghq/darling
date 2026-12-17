@@ -13,6 +13,7 @@
 #include <errno.h>
 #include <string.h>
 
+#include "enrolled_bootstrap.h"
 #include "loader.h"
 #include "exec_policy.h"
 #if defined(GEN_64BIT) && DARLING_EMU_GUEST_ARM64
