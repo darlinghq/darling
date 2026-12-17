@@ -651,6 +651,19 @@ void ReserveEntry(short index, Boolean reserve)
 	markEntry(index, reserve, kQDEntryReserved);
 }
 
+Boolean _QDScreenPixMapOfBitMap(const BitMap *bits, PixMap *screen)
+{
+	GDHandle main = GetMainDevice();
+
+	if (!bits || !main || !*main || !(*main)->gdPMap || !*(*main)->gdPMap)
+		return false;
+	const PixMap *pm = *(*main)->gdPMap;
+	if (pm->pixelSize <= 1 || pm->baseAddr == NULL || bits->baseAddr != pm->baseAddr || (bits->rowBytes & 0x3FFF) != (pm->rowBytes & 0x3FFF))
+		return false;
+	*screen = *pm;
+	return true;
+}
+
 Boolean _QDDeviceEntryMarked(GDHandle gd, long index, unsigned char mark)
 {
 	struct QDDevice *d = recordOf(gd);
