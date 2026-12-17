@@ -54,6 +54,17 @@ static void populateDefaultSlots(NSMutableArray<MDLVertexAttribute *> *attribute
     }
 }
 
+// An unset slot (invalid format) is never found by name, for lookup and removal alike.
+static BOOL attributeIsNamed(MDLVertexAttribute *attr, NSString *name)
+{
+    return attr.format != MDLVertexFormatInvalid && [attr.name isEqualToString:name];
+}
+
+static BOOL bufferIndexHasLayout(NSUInteger bufferIndex, NSArray<MDLVertexBufferLayout *> *layouts)
+{
+    return bufferIndex < MDL_VERTEX_DESCRIPTOR_MAX_SLOTS && bufferIndex < layouts.count;
+}
+
 @implementation MDLVertexDescriptor
 
 @synthesize attributes = _attributes;
@@ -108,7 +119,7 @@ static void populateDefaultSlots(NSMutableArray<MDLVertexAttribute *> *attribute
         return nil;
     }
     for (MDLVertexAttribute *attr in _attributes) {
-        if (attr.format != MDLVertexFormatInvalid && [attr.name isEqualToString:name]) {
+        if (attributeIsNamed(attr, name)) {
             return attr;
         }
     }
@@ -120,6 +131,13 @@ static void populateDefaultSlots(NSMutableArray<MDLVertexAttribute *> *attribute
     if (attribute == nil) {
         return;
     }
+    MDLVertexAttribute *stored = [attribute copy];
+    [self storeAttribute:stored];
+    [stored release];
+}
+
+- (void)storeAttribute:(MDLVertexAttribute *)attribute
+{
     if (attribute.name.length > 0) {
         for (NSUInteger i = 0; i < _attributes.count; i++) {
             MDLVertexAttribute *existing = _attributes[i];
@@ -156,8 +174,7 @@ static void populateDefaultSlots(NSMutableArray<MDLVertexAttribute *> *attribute
     }
     for (NSUInteger i = _attributes.count; i > 0; i--) {
         NSUInteger idx = i - 1;
-        MDLVertexAttribute *attr = _attributes[idx];
-        if ([attr.name isEqualToString:name]) {
+        if (attributeIsNamed(_attributes[idx], name)) {
             if (idx < MDL_VERTEX_DESCRIPTOR_MAX_SLOTS) {
                 MDLVertexAttribute *blank = [[MDLVertexAttribute alloc] init];
                 [_attributes replaceObjectAtIndex:idx withObject:blank];
@@ -174,77 +191,36 @@ static void populateDefaultSlots(NSMutableArray<MDLVertexAttribute *> *attribute
     populateDefaultSlots(_attributes, _layouts);
 }
 
+// Attributes whose bufferIndex has no layout (index >= layouts.count, or
+// beyond the 31 standard slots) are ignored by both packing methods.
 - (void)setPackedOffsets
 {
-    NSUInteger fastOffsets[MDL_VERTEX_DESCRIPTOR_MAX_SLOTS] = {0};
-    NSMutableDictionary<NSNumber *, NSNumber *> *extraOffsets = nil;
-
+    NSUInteger offsets[MDL_VERTEX_DESCRIPTOR_MAX_SLOTS] = {0};
     for (MDLVertexAttribute *attr in _attributes) {
-        if (attr.format == MDLVertexFormatInvalid) {
+        NSUInteger bufIdx = attr.bufferIndex;
+        if (attr.format == MDLVertexFormatInvalid || !bufferIndexHasLayout(bufIdx, _layouts)) {
             continue;
         }
-        NSUInteger size = _MDLVertexFormatByteSize(attr.format);
-        NSUInteger bufIdx = attr.bufferIndex;
-        if (bufIdx < MDL_VERTEX_DESCRIPTOR_MAX_SLOTS) {
-            attr.offset = fastOffsets[bufIdx];
-            fastOffsets[bufIdx] += size;
-        } else {
-            if (extraOffsets == nil) {
-                extraOffsets = [NSMutableDictionary dictionary];
-            }
-            NSNumber *key = @(bufIdx);
-            NSUInteger cur = [extraOffsets[key] unsignedIntegerValue];
-            attr.offset = cur;
-            extraOffsets[key] = @(cur + size);
-        }
+        attr.offset = offsets[bufIdx];
+        offsets[bufIdx] += _MDLVertexFormatByteSize(attr.format);
     }
 }
 
 - (void)setPackedStrides
 {
-    NSUInteger fastMax[MDL_VERTEX_DESCRIPTOR_MAX_SLOTS] = {0};
-    NSMutableDictionary<NSNumber *, NSNumber *> *extraMax = nil;
-    NSUInteger maxBufferIndexSeen = 0;
-
+    NSUInteger strides[MDL_VERTEX_DESCRIPTOR_MAX_SLOTS] = {0};
     for (MDLVertexAttribute *attr in _attributes) {
-        if (attr.format == MDLVertexFormatInvalid) {
+        NSUInteger bufIdx = attr.bufferIndex;
+        if (attr.format == MDLVertexFormatInvalid || !bufferIndexHasLayout(bufIdx, _layouts)) {
             continue;
         }
         NSUInteger end = attr.offset + _MDLVertexFormatByteSize(attr.format);
-        NSUInteger bufIdx = attr.bufferIndex;
-        if (bufIdx > maxBufferIndexSeen) {
-            maxBufferIndexSeen = bufIdx;
-        }
-        if (bufIdx < MDL_VERTEX_DESCRIPTOR_MAX_SLOTS) {
-            if (end > fastMax[bufIdx]) {
-                fastMax[bufIdx] = end;
-            }
-        } else {
-            if (extraMax == nil) {
-                extraMax = [NSMutableDictionary dictionary];
-            }
-            NSNumber *key = @(bufIdx);
-            NSUInteger prev = [extraMax[key] unsignedIntegerValue];
-            if (end > prev) {
-                extraMax[key] = @(end);
-            }
+        if (end > strides[bufIdx]) {
+            strides[bufIdx] = end;
         }
     }
-
-    while (_layouts.count <= maxBufferIndexSeen && maxBufferIndexSeen < 1024) {
-        MDLVertexBufferLayout *layout = [[MDLVertexBufferLayout alloc] init];
-        [_layouts addObject:layout];
-        [layout release];
-    }
-
-    for (NSUInteger i = 0; i < _layouts.count; i++) {
-        NSUInteger stride = 0;
-        if (i < MDL_VERTEX_DESCRIPTOR_MAX_SLOTS) {
-            stride = fastMax[i];
-        } else if (extraMax != nil) {
-            stride = [extraMax[@(i)] unsignedIntegerValue];
-        }
-        _layouts[i].stride = stride;
+    for (NSUInteger i = 0; i < _layouts.count && i < MDL_VERTEX_DESCRIPTOR_MAX_SLOTS; i++) {
+        _layouts[i].stride = strides[i];
     }
 }
 

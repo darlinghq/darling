@@ -131,27 +131,47 @@ static void testVertexDescriptor(void)
     [desc addOrReplaceAttribute:upacked];
     [desc addOrReplaceAttribute:uv];
 
-    CHECK([desc attributeNamed:MDLVertexAttributePosition] == pos);
-    CHECK([desc attributeNamed:MDLVertexAttributeTextureCoordinate] == uv);
+    // The descriptor stores copies: equal values, distinct objects.
+    CHECK([[desc attributeNamed:MDLVertexAttributePosition] isEqual:pos]);
+    CHECK([desc attributeNamed:MDLVertexAttributePosition] != pos);
+    CHECK([[desc attributeNamed:MDLVertexAttributeTextureCoordinate] isEqual:uv]);
 
     MDLVertexAttribute *pos2 = [[MDLVertexAttribute alloc] initWithName:MDLVertexAttributePosition
                                                                  format:MDLVertexFormatFloat4
                                                                  offset:0
                                                             bufferIndex:0];
     [desc addOrReplaceAttribute:pos2];
-    CHECK([desc attributeNamed:MDLVertexAttributePosition] == pos2);
-    CHECK(desc.attributes[0] == pos2);
+    CHECK([[desc attributeNamed:MDLVertexAttributePosition] isEqual:pos2]);
+    CHECK([desc.attributes[0] isEqual:pos2]);
+    pos2.offset = 77;
+    CHECK([desc attributeNamed:MDLVertexAttributePosition].offset == 0);
 
     [desc setPackedOffsets];
     [desc setPackedStrides];
-    CHECK(pos2.offset == 0);
-    CHECK(halfNorm.offset == 16);
-    CHECK(packed.offset == 20);
-    CHECK(upacked.offset == 24);
-    CHECK(uv.offset == 0);
+    CHECK([desc attributeNamed:MDLVertexAttributePosition].offset == 0);
+    CHECK([desc attributeNamed:MDLVertexAttributeNormal].offset == 16);
+    CHECK([desc attributeNamed:MDLVertexAttributeColor].offset == 20);
+    CHECK([desc attributeNamed:MDLVertexAttributeTangent].offset == 24);
+    CHECK([desc attributeNamed:MDLVertexAttributeTextureCoordinate].offset == 0);
     CHECK(desc.layouts[0].stride == 28);
     CHECK(desc.layouts[1].stride == 8);
     CHECK(desc.layouts[2].stride == 0);
+
+    // An attribute whose bufferIndex has no layout is ignored when packing.
+    MDLVertexAttribute *far = [[MDLVertexAttribute alloc] initWithName:MDLVertexAttributeBinormal
+                                                                format:MDLVertexFormatFloat3
+                                                                offset:5
+                                                           bufferIndex:40];
+    [desc addOrReplaceAttribute:far];
+    [desc setPackedOffsets];
+    [desc setPackedStrides];
+    CHECK([desc attributeNamed:MDLVertexAttributeBinormal].offset == 5);
+    CHECK(desc.layouts.count == 31 && desc.layouts[0].stride == 28);
+
+    // Lookup and removal agree: an unset (invalid format) slot is invisible to both.
+    [desc removeAttributeNamed:MDLVertexAttributeBinormal];
+    CHECK([desc attributeNamed:MDLVertexAttributeBinormal] == nil);
+    [far release];
 
     MDLVertexDescriptor *cloned = [[MDLVertexDescriptor alloc] initWithVertexDescriptor:desc];
     CHECK([cloned isEqual:desc] && [cloned hash] == [desc hash]);
