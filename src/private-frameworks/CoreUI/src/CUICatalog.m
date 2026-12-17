@@ -190,7 +190,7 @@
 {
     (void)name;
     (void)scaleFactor;
-    (void)deviceIdiom;
+    (void)idiom;
     (void)layoutDirection;
     (void)glyphSize;
     (void)glyphWeight;
