@@ -121,4 +121,6 @@ add_framework(ModelIO
         system
         objc
         Foundation
+        CoreGraphics
+        ImageIO
 )
