@@ -108,8 +108,10 @@ NSError *DMNSError(int status)
 
 - (void)dealloc
 {
-    if (_defaultSession)
-        CFRelease(_defaultSession);
+    DASessionRef session = _defaultSession;
+    _defaultSession = NULL;
+    if (session)
+        CFRelease(session);
     [super dealloc];
 }
 
@@ -125,6 +127,33 @@ NSError *DMNSError(int status)
 - (DASessionRef)defaultDASession
 {
     return _defaultSession;
+}
+
+- (DADiskRef)copyRootDisk:(int *)error
+{
+    if (!_defaultSession)
+    {
+        if (error)
+            *error = -69807;
+        return NULL;
+    }
+
+    CFURLRef rootURL = CFURLCreateWithFileSystemPath(kCFAllocatorDefault, CFSTR("/"), kCFURLPOSIXPathStyle, true);
+    DADiskRef disk = rootURL ? DADiskCreateFromVolumePath(kCFAllocatorDefault, _defaultSession, rootURL) : NULL;
+    if (rootURL)
+        CFRelease(rootURL);
+
+    if (error)
+        *error = disk ? 0 : -69808;
+    return disk;
+}
+
+- (void)done
+{
+    DASessionRef session = _defaultSession;
+    _defaultSession = NULL;
+    if (session)
+        CFRelease(session);
 }
 
 - (DADiskRef)copyWholeDiskForDisk:(DADiskRef)disk error:(int *)error
