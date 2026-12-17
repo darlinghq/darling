@@ -5,6 +5,7 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../.." && pwd)"
+[ ! -x "$REPO/tests/mldr/macos/check_licence_hygiene.sh" ] || "$REPO/tests/mldr/macos/check_licence_hygiene.sh" --staged --repo "$REPO"
 OUT="${OUT:-$REPO/build-macos/ppcguest}"
 PPC_OUT="${PPC_OUT:-$REPO/build-macos/ppc}"
 PPC_PREFIX="${PPC_PREFIX:-$REPO/build-macos/toolchain/prefix}"

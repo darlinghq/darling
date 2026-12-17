@@ -6,6 +6,7 @@ set -euo pipefail
 export LC_ALL=C
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../../.." && pwd)"
+[ ! -x "$ROOT/tests/mldr/macos/check_licence_hygiene.sh" ] || "$ROOT/tests/mldr/macos/check_licence_hygiene.sh" --staged --repo "$ROOT"
 BUILD="$ROOT/build-macos/gui"
 [ "$(uname -m)" = "arm64" ] || { echo "FAIL: arm64 host expected"; exit 2; }
 SDK="$(xcrun --show-sdk-path)"

@@ -5,6 +5,7 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../.." && pwd)"
+[ ! -x "$REPO/tests/mldr/macos/check_licence_hygiene.sh" ] || "$REPO/tests/mldr/macos/check_licence_hygiene.sh" --staged --repo "$REPO"
 OUT="${OUT:-$REPO/build-macos/x86guest}"
 FEX_OUT="${FEX_OUT:-$REPO/build-macos/fex}"
 MLDR="${MLDR_DIR:-$HERE/../../../../src/startup/mldr/macos}"

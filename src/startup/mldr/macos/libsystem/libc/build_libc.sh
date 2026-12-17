@@ -4,6 +4,8 @@
 # Env: JOBS (4). The musl tree comes from fetch.sh; nothing in it is modified (the generated bits/alltypes.h goes to OUT/libc/gen).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
+HYGIENE_REPO="$(cd "$HERE/../../../../../.." && pwd)"
+[ ! -x "$HYGIENE_REPO/tests/mldr/macos/check_licence_hygiene.sh" ] || "$HYGIENE_REPO/tests/mldr/macos/check_licence_hygiene.sh" --staged --repo "$HYGIENE_REPO"
 M="$(cd "${1:?usage: build_libc.sh MUSL OUT}" && pwd)"; OUT="${2:?usage: build_libc.sh MUSL OUT}"
 G="$OUT/libc/gen"; O="$OUT/libc/obj"
 mkdir -p "$G/bits" "$O"
