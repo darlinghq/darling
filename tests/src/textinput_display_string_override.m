@@ -3,7 +3,8 @@
  * Copyright (C) 2026 Darling Team
  *
  * Black-box contract tests for TIKeyboardShortcut.displayStringOverride
- * matching macOS 26.1 arm64 X56 probe observations.
+ * matching black-box observations of macOS 26.7.3: the property is retained
+ * (not copied) by its setter, and -copy does not carry the override.
  */
 #import <Foundation/Foundation.h>
 #import <TextInput/TextInput.h>
@@ -127,7 +128,9 @@ int main(void)
 	TIKeyboardShortcut *custom2 = [TIKeyboardShortcut shortcutWithKeyEquivalent:@"s" modifierFlags:(1UL << 20)];
 	custom2.displayStringOverride = mutOverride;
 	[mutOverride appendString:@"Mutated"];
-	CHECK([custom2.displayStringOverride isEqualToString:@"Override"]);
+	/* the setter retains the object it is given: the later mutation shows through */
+	CHECK(custom2.displayStringOverride == mutOverride);
+	CHECK([custom2.displayStringOverride isEqualToString:@"OverrideMutated"]);
 	CHECK([custom2 hash] == baseHash);
 	CHECK([custom1 isEqual:custom2]);
 	CHECK([custom2 isEqual:custom1]);
@@ -135,7 +138,8 @@ int main(void)
 	TIKeyboardShortcut *cp = [custom1 copy];
 	CHECK(cp != nil);
 	CHECK([cp isEqual:custom1]);
-	CHECK([cp.displayStringOverride isEqualToString:@"Custom"]);
+	/* -copy does not carry the override */
+	CHECK(cp.displayStringOverride == nil);
 	cp.displayStringOverride = @"ChangedCopy";
 	CHECK([custom1.displayStringOverride isEqualToString:@"Custom"]);
 	CHECK([cp.displayStringOverride isEqualToString:@"ChangedCopy"]);
@@ -147,7 +151,7 @@ int main(void)
 	custom1.displayStringOverride = nil;
 	CHECK(custom1.displayStringOverride == nil);
 
-	/* MRC retain/release/dealloc canary coverage: self-assign, overwrite, nil-clear, dealloc, copy */
+	/* MRC retain/release/dealloc canary coverage: self-assign, overwrite, nil-clear, dealloc, copy (which drops the override) */
 	int deallocs1 = 0;
 	int deallocs2 = 0;
 	int deallocs3 = 0;
@@ -185,11 +189,11 @@ int main(void)
 	[s4 release];
 	TIKeyboardShortcut *scCopyDst = [scCopySrc copy];
 	CHECK(scCopyDst != nil);
-	[scCopySrc release];
+	CHECK(scCopyDst.displayStringOverride == nil);
 	CHECK(deallocs4 == 0);
-	CHECK([scCopyDst.displayStringOverride isEqualToString:@"Fourth"]);
-	[scCopyDst release];
+	[scCopySrc release];
 	CHECK(deallocs4 == 1);
+	[scCopyDst release];
 
 	/* Matches X56 lines 7-10: localizedKeyboardShortcut on orig (displayStringOverride == nil) */
 	NSDictionary *emptyAttrs = [NSDictionary dictionary];

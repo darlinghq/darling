@@ -55,9 +55,8 @@
 
 - (id)copyWithZone:(NSZone *)zone
 {
-	TIKeyboardShortcut *copy = [[[self class] allocWithZone:zone] initWithKeyEquivalent:_keyEquivalent modifierFlags:_modifierFlags];
-	[copy setDisplayStringOverride:_displayStringOverride];
-	return copy;
+	// The display override is not carried to the copy (observed on macOS 26.7.3).
+	return [[[self class] allocWithZone:zone] initWithKeyEquivalent:_keyEquivalent modifierFlags:_modifierFlags];
 }
 
 - (BOOL)isEqual:(id)other
