@@ -37,7 +37,9 @@
     }
     NSUInteger totalSize = 0;
     for (NSNumber *sizeNum in sizes) {
-        totalSize += [sizeNum unsignedIntegerValue];
+        if (__builtin_add_overflow(totalSize, [sizeNum unsignedIntegerValue], &totalSize)) {
+            return nil;
+        }
     }
     return [self newZone:totalSize];
 }

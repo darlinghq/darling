@@ -93,6 +93,7 @@
 
 - (void)fillData:(NSData *)data offset:(NSUInteger)offset
 {
+    // Compare against the remaining space rather than offset + length, which can wrap.
     if (data == nil || data.length == 0 || offset >= _data.length) {
         return;
     }
