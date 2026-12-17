@@ -497,16 +497,21 @@ static void test_review_fixes(void)
     [iun release];
 }
 
+#define RUN(fn) do { printf("step %s\n", #fn); fn(); } while (0)
+
 int main(void)
 {
+    // Unbuffered so a crash still shows the last step that started.
+    setvbuf(stdout, NULL, _IONBF, 0);
     @autoreleasepool {
-        test_constants();
-        test_custom_attribute_key();
-        test_localized_string();
-        test_attribute_set();
-        test_searchable_item();
-        test_index_and_query();
-        test_review_fixes();
+        RUN(test_constants);
+        RUN(test_custom_attribute_key);
+        RUN(test_localized_string);
+        RUN(test_attribute_set);
+        RUN(test_searchable_item);
+        RUN(test_index_and_query);
+        RUN(test_review_fixes);
+        printf("step drain\n");
     }
     if (g_failures > 0) {
         printf("%d failure(s)\n", g_failures);
