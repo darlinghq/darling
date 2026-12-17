@@ -26,4 +26,5 @@ add_framework(DeviceIdentity
 
     DEPENDENCIES
         system
+        CoreFoundation
 )

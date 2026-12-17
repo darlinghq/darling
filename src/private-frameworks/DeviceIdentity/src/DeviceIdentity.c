@@ -17,9 +17,27 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <stddef.h>
+#include <DeviceIdentity/DeviceIdentity.h>
 
-/* Load-only stub: the binaries it was generated for bind no symbol from DeviceIdentity, so it
-   exports nothing and only satisfies their load command. A strong bind to a symbol this
-   framework does not export still fails in dyld, which is the intended loud failure.
-   Re-run tools/darling-tier1-stub-gen after an OS update to check that this still holds. */
+// QUIRK: exported option spellings and values follow native macOS 26.7.3.
+// Evidence: standalone black-box CFString comparison. Test: deviceidentity_capability.
+const CFStringRef kMAOptionsBAAAccessControls = CFSTR("AccessControls");
+const CFStringRef kMAOptionsBAADeleteExistingKeysAndCerts = CFSTR("DeleteExistingKeysAndCerts");
+const CFStringRef kMAOptionsBAAIgnoreExistingKeychainItems = CFSTR("IgnoreExistingKeychainItems");
+const CFStringRef kMAOptionsBAAKeychainAccessGroup = CFSTR("KeychainAccessGroup");
+const CFStringRef kMAOptionsBAAKeychainLabel = CFSTR("KeychainLabel");
+const CFStringRef kMAOptionsBAANetworkTimeoutInterval = CFSTR("NetworkTimeoutInterval");
+const CFStringRef kMAOptionsBAAOIDAccessControls = CFSTR("1.2.840.113635.100.8.6");
+const CFStringRef kMAOptionsBAAOIDDeviceOSInformation = CFSTR("1.2.840.113635.100.8.7");
+const CFStringRef kMAOptionsBAAOIDHardwareProperties = CFSTR("1.2.840.113635.100.8.4");
+const CFStringRef kMAOptionsBAAOIDKeyUsageProperties = CFSTR("1.2.840.113635.100.8.5");
+const CFStringRef kMAOptionsBAAOIDSToInclude = CFSTR("OIDSToInclude");
+const CFStringRef kMAOptionsBAASCRTAttestation = CFSTR("scrtAttestation");
+const CFStringRef kMAOptionsBAAValidity = CFSTR("Validity");
+const CFStringRef kMAOptionsResuseExistingKey = CFSTR("reuseExistingKey");
+
+bool DeviceIdentityIsSupported(void)
+{
+    // Darling has no DeviceIdentity certificate backend. libaks provides software key storage.
+    return false;
+}

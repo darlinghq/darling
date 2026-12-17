@@ -20,6 +20,32 @@
 #ifndef _DeviceIdentity_H_
 #define _DeviceIdentity_H_
 
-/* Intentionally empty: see src/DeviceIdentity.c. */
+#include <stdbool.h>
+#include <CoreFoundation/CFString.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+bool DeviceIdentityIsSupported(void);
+
+extern const CFStringRef kMAOptionsBAAAccessControls;
+extern const CFStringRef kMAOptionsBAADeleteExistingKeysAndCerts;
+extern const CFStringRef kMAOptionsBAAIgnoreExistingKeychainItems;
+extern const CFStringRef kMAOptionsBAAKeychainAccessGroup;
+extern const CFStringRef kMAOptionsBAAKeychainLabel;
+extern const CFStringRef kMAOptionsBAANetworkTimeoutInterval;
+extern const CFStringRef kMAOptionsBAAOIDAccessControls;
+extern const CFStringRef kMAOptionsBAAOIDDeviceOSInformation;
+extern const CFStringRef kMAOptionsBAAOIDHardwareProperties;
+extern const CFStringRef kMAOptionsBAAOIDKeyUsageProperties;
+extern const CFStringRef kMAOptionsBAAOIDSToInclude;
+extern const CFStringRef kMAOptionsBAASCRTAttestation;
+extern const CFStringRef kMAOptionsBAAValidity;
+extern const CFStringRef kMAOptionsResuseExistingKey;
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
