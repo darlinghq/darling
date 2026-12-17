@@ -18,28 +18,32 @@
 */
 
 #import <ModelIO/MDLVertexAttributeData.h>
-#import <darling-stub-forwarding.h>
 
 @implementation MDLVertexAttributeData
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+@synthesize map = _map;
+@synthesize dataStart = _dataStart;
+@synthesize stride = _stride;
+@synthesize format = _format;
+@synthesize bufferSize = _bufferSize;
+
+- (instancetype)init
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    self = [super init];
+    if (self != nil) {
+        _map = nil;
+        _dataStart = NULL;
+        _stride = 0;
+        _format = MDLVertexFormatInvalid;
+        _bufferSize = 0;
+    }
+    return self;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+- (void)dealloc
 {
-    DarlingStubForwardInvocation(self, anInvocation);
-}
-
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    DarlingStubForwardInvocation(self, anInvocation);
+    [_map release];
+    [super dealloc];
 }
 
 @end

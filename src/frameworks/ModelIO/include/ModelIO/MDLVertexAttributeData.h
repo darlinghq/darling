@@ -17,8 +17,25 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
+#import <ModelIO/ModelIOExports.h>
+#import <ModelIO/MDLVertexAttribute.h>
+#import <ModelIO/MDLMeshBufferMap.h>
 
-@interface MDLVertexAttributeData : NSObject
+MDL_EXPORT
+@interface MDLVertexAttributeData : NSObject {
+@private
+    MDLMeshBufferMap *_map;
+    void *_dataStart;
+    NSUInteger _stride;
+    MDLVertexFormat _format;
+    NSUInteger _bufferSize;
+}
+
+@property (nonatomic, retain, nullable) MDLMeshBufferMap *map;
+@property (nonatomic) void *dataStart;
+@property (nonatomic) NSUInteger stride;
+@property (nonatomic) MDLVertexFormat format;
+@property (nonatomic) NSUInteger bufferSize;
 
 @end

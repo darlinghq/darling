@@ -18,28 +18,47 @@
 */
 
 #import <ModelIO/MDLObject.h>
-#import <darling-stub-forwarding.h>
 
 @implementation MDLObject
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+@synthesize name = _name;
+@synthesize children = _children;
+@synthesize parent = _parent;
+
+- (instancetype)init
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    self = [super init];
+    if (self != nil) {
+        _name = [@"" copy];
+        _children = nil;
+        _parent = nil;
+    }
+    return self;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+- (void)dealloc
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    [_name release];
+    [_children release];
+    [super dealloc];
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (void)setName:(NSString *)name
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    NSString *copied = name ? [name copy] : [@"" copy];
+    [_name release];
+    _name = copied;
 }
 
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
+- (void)addChild:(MDLObject *)child
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    if (child == nil) {
+        return;
+    }
+    child.parent = self;
+    if (_children != nil) {
+        [_children addObject:child];
+    }
 }
 
 @end

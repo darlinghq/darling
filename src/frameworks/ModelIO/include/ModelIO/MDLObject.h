@@ -17,15 +17,24 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
+#import <ModelIO/ModelIOExports.h>
+#import <ModelIO/MDLNamed.h>
 #import <ModelIO/MDLObjectContainerComponent.h>
 
-@interface MDLObject : NSObject
+MDL_EXPORT
+@interface MDLObject : NSObject <MDLNamed> {
+@private
+    NSString *_name;
+    id<MDLObjectContainerComponent> _children;
+    MDLObject *_parent;
+}
 
 @property (nonatomic, copy) NSString *name;
-@property (nonatomic, retain) id<MDLObjectContainerComponent> children;
-@property (nonatomic, assign) MDLObject *parent;
+@property (nonatomic, retain, nullable) id<MDLObjectContainerComponent> children;
+@property (nonatomic, assign, nullable) MDLObject *parent;
 
+- (instancetype)init;
 - (void)addChild:(MDLObject *)child;
 
 @end
