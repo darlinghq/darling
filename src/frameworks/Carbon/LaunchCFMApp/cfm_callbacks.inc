@@ -160,6 +160,7 @@
 { "CallComponentFunction", 0x2u },
 { "CallComponentFunctionWithStorage", 0x4u },
 { "CallComponentFunctionWithStorageProcInfo", 0x4u },
+{ "CallComponentUPP", 0x2u },
 { "CoreEndianInstallFlipper", 0x4u },
 { "DADiskClaim", 0x14u },
 { "DADiskEject", 0x4u },
