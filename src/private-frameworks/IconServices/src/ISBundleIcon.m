@@ -53,7 +53,7 @@
 
 - (NSURL *)URL
 {
-	return _url;
+	return self.url;
 }
 
 - (id)copyWithZone:(NSZone *)zone
