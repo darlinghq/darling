@@ -50,13 +50,14 @@ int main(int argc, char **argv)
             return 1;
         }
         id (*device)(void) = dlsym(lib, "MobileGestalt_get_current_device");
+        CFStringRef (*copyAnswer)(CFStringRef, void *) = dlsym(lib, "MGCopyAnswer");
         NSString *(*productVersion)(id) = dlsym(lib, "MobileGestalt_copy_humanReadableProductVersionString_obj");
         NSString *(*buildVersion)(id) = dlsym(lib, "MobileGestalt_copy_supplementalBuildVersion_obj");
         int (*cpuType)(id) = dlsym(lib, "MobileGestalt_get_cpuType");
         int (*cpuSubType)(id) = dlsym(lib, "MobileGestalt_get_cpuSubType");
         NSString *(*productType)(id) = dlsym(lib, "MobileGestalt_copy_productType_obj");
         NSString *(*deviceName)(id) = dlsym(lib, "MobileGestalt_copy_userAssignedDeviceName_obj");
-        if (!device || !productVersion || !buildVersion || !cpuType || !cpuSubType ||
+        if (!device || !copyAnswer || !productVersion || !buildVersion || !cpuType || !cpuSubType ||
             !productType || !deviceName) {
             fprintf(stderr, "missing a local MobileGestalt entry point\n");
             return 1;
@@ -65,6 +66,24 @@ int main(int argc, char **argv)
         id current = device();
         if (!current || current == device()) {
             fprintf(stderr, "expected separate current-device handles\n");
+            return 1;
+        }
+        CFStringRef answer;
+        @autoreleasepool {
+            answer = copyAnswer(CFSTR("BuildVersion"), NULL);
+        }
+        BOOL buildAnswerMatches = answer && CFGetTypeID(answer) == CFStringGetTypeID() &&
+            checkVersion("kern.osversion", (__bridge NSString *)answer);
+        if (answer)
+            CFRelease(answer);
+        if (!buildAnswerMatches) {
+            fprintf(stderr, "MGCopyAnswer did not return the guest build version\n");
+            return 1;
+        }
+        CFStringRef unknown = copyAnswer(CFSTR("DarlingFixtureUnknownMobileGestaltQuestion"), NULL);
+        if (unknown) {
+            CFRelease(unknown);
+            fprintf(stderr, "MGCopyAnswer returned a value for an unknown key\n");
             return 1;
         }
         if (!checkVersion("kern.osproductversion", productVersion(current)) ||
