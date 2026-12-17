@@ -119,12 +119,17 @@ static Boolean bits_is_pixmap_handle(const BitMap *b)
 	return b && b->baseAddr && (b->rowBytes & 0xC000) == 0xC000;
 }
 
-// The BitMap pointer CopyBits receives for a port is the address of its PixMap, or the portBits of the port (see above).
+// The BitMap pointer CopyBits receives for a port is the address of its PixMap, or the portBits of the port (see above). The portBits of
+// a port that OpenPort made is at offset 2 of the program's record. Reference: Inside Macintosh: Imaging With QuickDraw, "CopyBits"
+// (the destination can be the portBits of the current port) and "The GrafPort Record".
 struct QDPort *QDPortFromPixMap(const void *bits)
 {
 	for (struct QDPort *p = gPorts; p; p = p->next)
 		if ((const void *) &p->pixMap == bits)
 			return p;
+	struct QDPort *record = QDPortFromBitsInRecord(bits);
+	if (record)
+		return record;
 	if (bits_is_pixmap_handle((const BitMap *) bits))
 		return QDPortFromPixMapHandle((PixMapHandle) ((const BitMap *) bits)->baseAddr);
 	return NULL;

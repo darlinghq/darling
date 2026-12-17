@@ -292,6 +292,14 @@ PixMapHandle GetPortPixMap(CGrafPtr port);
 /* A colour graphics port of the size of the main screen, which DisposePort disposes of */
 CGrafPtr CreateNewPort(void);
 void DisposePort(CGrafPtr port);
+/* A GrafPort or CGrafPort that the program has the storage of (the record of Imaging With QuickDraw): Open makes the port in it and
+   makes it current, Init gives it the defaults again, Close takes the port down and leaves the storage the program's */
+void OpenPort(GrafPtr port);
+void InitPort(GrafPtr port);
+void ClosePort(GrafPtr port);
+void OpenCPort(CGrafPtr port);
+void InitCPort(CGrafPtr port);
+void CloseCPort(CGrafPtr port);
 GrafPtr GetQDGlobalsThePort(void);
 #endif
 Boolean LockPixels(PixMapHandle pm);
