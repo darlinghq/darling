@@ -88,7 +88,7 @@ if (DARLING_EMU_GUESTS)
 	endforeach()
 endif()
 
-add_executable(darling darling.c launcher-env.c launcher-hostlink.c launcher-ids.c launcher-locale.c launcher-mode.c launcher-openargs.c launcher-prefix.c launcher-pulse.c launcher-server.c launcher-tmp.c launcher-path.c launcher-workdir.c muvm-trampoline.c)
+add_executable(darling darling.c launcher-env.c launcher-hostlink.c launcher-ids.c launcher-locale.c launcher-marker.c launcher-mode.c launcher-openargs.c launcher-prefix.c launcher-pulse.c launcher-server.c launcher-status.c launcher-tmp.c launcher-path.c launcher-workdir.c muvm-trampoline.c)
 # The launcher hands emulated programs to muvm on hosts whose pages are too large for the backend; the
 # compatibility-mode backend runs on the host's own pages and needs none of it.
 if (NOT DARLING_EMU_COMPAT32)
@@ -257,14 +257,29 @@ add_executable(launcher_prefix_state_test ${CMAKE_SOURCE_DIR}/tests/launcher/pre
 target_include_directories(launcher_prefix_state_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME launcher_prefix_state COMMAND launcher_prefix_state_test)
 
+# `darling prefix`: the marker, the kinds of directory a prefix command works from, and the tree
+# removal behind `prefix delete` (links are never followed)
+add_executable(launcher_marker_test ${CMAKE_SOURCE_DIR}/tests/launcher/marker.c launcher-marker.c)
+target_include_directories(launcher_marker_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME launcher_marker COMMAND launcher_marker_test)
+
 # named profile selection is pure path construction and validation
 add_executable(launcher_profile_prefix_test ${CMAKE_SOURCE_DIR}/tests/launcher/profile-prefix.c)
 target_include_directories(launcher_profile_prefix_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME launcher_profile_prefix COMMAND launcher_profile_prefix_test)
 
+# `darling status` renders facts it is given as one JSON document, and the probes it gathers them
+# with read files this test makes itself
+add_executable(launcher_status_test ${CMAKE_SOURCE_DIR}/tests/launcher/status.c launcher-status.c launcher-mode.c)
+target_include_directories(launcher_status_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME launcher_status COMMAND launcher_status_test)
+
 # Refusing a second init must precede all prefix mutation when a server is live.
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if (Python3_Interpreter_FOUND)
+	# The document `darling status --json` prints has to be readable by a real JSON parser.
+	add_test(NAME launcher_status_json
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/launcher/status-json.py $<TARGET_FILE:launcher_status_test>)
 	add_test(NAME binfmt_host_config
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/binfmt-config.py
 			${CMAKE_CURRENT_BINARY_DIR}/darling.conf ${CMAKE_INSTALL_PREFIX}/libexec/darling/bin/darling-binfmt)
