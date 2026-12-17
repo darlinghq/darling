@@ -17,7 +17,97 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <MetalPerformanceShadersGraph/MetalPerformanceShadersGraph.h>
+#import "MPSGraphInternal.h"
+
+BOOL MPSGraphDataTypeBitWidth(MPSDataType dataType, NSUInteger *outBits)
+{
+    NSUInteger bits = 0;
+    switch (dataType) {
+        case MPSDataTypeUnorm1:
+            bits = 1;
+            break;
+        case MPSDataTypeInt2:
+        case MPSDataTypeUInt2:
+            bits = 2;
+            break;
+        case MPSDataTypeInt4:
+        case MPSDataTypeUInt4:
+            bits = 4;
+            break;
+        case MPSDataTypeInt8:
+        case MPSDataTypeUInt8:
+        case MPSDataTypeBool:
+        case MPSDataTypeUnorm8:
+            bits = 8;
+            break;
+        case MPSDataTypeFloat16:
+        case MPSDataTypeBFloat16:
+        case MPSDataTypeInt16:
+        case MPSDataTypeUInt16:
+            bits = 16;
+            break;
+        case MPSDataTypeFloat32:
+        case MPSDataTypeComplexFloat16:
+        case MPSDataTypeInt32:
+        case MPSDataTypeUInt32:
+            bits = 32;
+            break;
+        case MPSDataTypeComplexFloat32:
+        case MPSDataTypeInt64:
+        case MPSDataTypeUInt64:
+            bits = 64;
+            break;
+        case MPSDataTypeInvalid:
+        default:
+            return NO;
+    }
+    if (outBits != NULL) {
+        *outBits = bits;
+    }
+    return YES;
+}
+
+BOOL MPSGraphByteSizeForShapeAndDataType(MPSShape *shape,
+                                         MPSDataType dataType,
+                                         NSUInteger *outBytes)
+{
+    NSUInteger bits = 0;
+    if (shape == nil || !MPSGraphDataTypeBitWidth(dataType, &bits)) {
+        return NO;
+    }
+
+    uint64_t elementCount = 1;
+    for (id dimObj in shape) {
+        if (![dimObj isKindOfClass:[NSNumber class]]) {
+            return NO;
+        }
+        NSInteger dimVal = [(NSNumber *)dimObj integerValue];
+        if (dimVal < 0) {
+            return NO;
+        }
+        uint64_t dim = (uint64_t)dimVal;
+        if (__builtin_mul_overflow(elementCount, dim, &elementCount)) {
+            return NO;
+        }
+    }
+
+    uint64_t totalBits = 0;
+    if (__builtin_mul_overflow(elementCount, (uint64_t)bits, &totalBits)) {
+        return NO;
+    }
+    uint64_t paddedBits = 0;
+    if (__builtin_add_overflow(totalBits, 7ULL, &paddedBits)) {
+        return NO;
+    }
+    uint64_t totalBytes = paddedBits >> 3;
+    if (totalBytes > (uint64_t)NSUIntegerMax) {
+        return NO;
+    }
+    if (outBytes != NULL) {
+        *outBytes = (NSUInteger)totalBytes;
+    }
+    return YES;
+}
 
 @implementation MPSGraphObject
 @end
@@ -87,9 +177,15 @@
 
 - (id)copyWithZone:(NSZone *)zone
 {
-    MPSShape *shapeCopy = self.shape;
-    MPSDataType dt = self.dataType;
-    return [[[self class] allocWithZone:zone] initWithShape:shapeCopy dataType:dt];
+    MPSShape *shapeCopy = nil;
+    MPSDataType dt = MPSDataTypeInvalid;
+    @synchronized(self) {
+        shapeCopy = [_shape copy];
+        dt = _dataType;
+    }
+    MPSGraphShapedType *copy = [[[self class] allocWithZone:zone] initWithShape:shapeCopy dataType:dt];
+    [shapeCopy release];
+    return copy;
 }
 
 - (BOOL)isEqualTo:(MPSGraphShapedType *)object
@@ -192,7 +288,8 @@
     if (self != nil) {
         _shape = shape != nil ? [shape copy] : nil;
         _dataType = dataType;
-        _operation = [operation retain];
+        // Non-owning: MPSGraphOperation owns its output tensors.
+        _operation = operation;
     }
     return self;
 }
@@ -200,7 +297,6 @@
 - (void)dealloc
 {
     [_shape release];
-    [_operation release];
     [super dealloc];
 }
 
@@ -216,7 +312,7 @@
 
 - (MPSGraphOperation *)operation
 {
-    return [[_operation retain] autorelease];
+    return _operation;
 }
 
 - (id)copyWithZone:(NSZone *)zone

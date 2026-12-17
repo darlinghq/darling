@@ -56,7 +56,14 @@
 @class MPSNDArray;
 @class MPSVector;
 
+#if defined(__has_include)
+#if __has_include(<MetalPerformanceShaders/MPSCoreTypes.h>)
+#import <MetalPerformanceShaders/MPSCoreTypes.h>
+#endif
+#endif
+
 #ifndef MPSCoreTypes_h
+#define MPSCoreTypes_h
 #ifndef _MPSGRAPH_CORE_MPS_TYPES_
 #define _MPSGRAPH_CORE_MPS_TYPES_
 

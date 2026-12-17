@@ -42,7 +42,8 @@ MPS_CLASS_AVAILABLE_STARTING(macos(11.0), ios(14.0), tvos(14.0))
 
 @property (nullable, readonly, copy, nonatomic) MPSShape *shape;
 @property (readonly, nonatomic) MPSDataType dataType;
-@property (readonly, nonnull, nonatomic) MPSGraphOperation *operation;
+// Non-owning reference: MPSGraphOperation retains its output tensors.
+@property (readonly, assign, nonnull, nonatomic) MPSGraphOperation *operation;
 
 - (instancetype)init NS_UNAVAILABLE;
 
