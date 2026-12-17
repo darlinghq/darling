@@ -39,6 +39,18 @@ static const vImage_ARGBToYpCbCrMatrix s_argb_to_ypcbcr_709 = {
     .G_Cr = -0.45415291f, .B_Cr = -0.04584709f,
 };
 
+static const vImage_ARGBToYpCbCrMatrix s_argb_to_ypcbcr_2020 = {
+    .R_Yp = 0.2627f, .G_Yp = 0.6780f, .B_Yp = 0.0593f,
+    .R_Cb = -0.13963006f, .G_Cb = -0.36036994f, .B_Cb_R_Cr = 0.5f,
+    .G_Cr = -0.45978570f, .B_Cr = -0.04021430f,
+};
+
+static const vImage_ARGBToYpCbCrMatrix s_argb_to_ypcbcr_240m = {
+    .R_Yp = 0.212f, .G_Yp = 0.701f, .B_Yp = 0.087f,
+    .R_Cb = -0.11610077f, .G_Cb = -0.38389923f, .B_Cb_R_Cr = 0.5f,
+    .G_Cr = -0.44479695f, .B_Cr = -0.05520305f,
+};
+
 const vImage_ARGBToYpCbCrMatrix *kvImage_ARGBToYpCbCrMatrix_ITU_R_601_4 = &s_argb_to_ypcbcr_601;
 const vImage_ARGBToYpCbCrMatrix *kvImage_ARGBToYpCbCrMatrix_ITU_R_709_2 = &s_argb_to_ypcbcr_709;
 
@@ -272,4 +284,173 @@ vImageCVImageFormatRef vImageCVImageFormat_Copy(vImageConstCVImageFormatRef form
 
 void vImageCVImageFormat_Retain(vImageCVImageFormatRef fmt) { if (fmt) CFRetain(fmt); }
 void vImageCVImageFormat_Release(vImageCVImageFormatRef fmt) { if (fmt) CFRelease(fmt); }
+
+vImageCVImageFormatRef vImageCVImageFormat_CreateWithCVPixelBuffer(CVPixelBufferRef buffer) {
+    if (!buffer)
+        return NULL;
+    const VICVFormatDesc *desc = findFormatDesc(CVPixelBufferGetPixelFormatType(buffer));
+    if (!desc)
+        return NULL;
+
+    CGColorSpaceRef cs = NULL;
+    bool releaseCS = false;
+    CFTypeRef csAtt = CVBufferGetAttachment(buffer, kCVImageBufferCGColorSpaceKey, NULL);
+    if (csAtt && CFGetTypeID(csAtt) == CGColorSpaceGetTypeID()) {
+        cs = (CGColorSpaceRef)csAtt;
+    } else {
+        CFTypeRef prim = CVBufferGetAttachment(buffer, kCVImageBufferColorPrimariesKey, NULL);
+        CFTypeRef tf = CVBufferGetAttachment(buffer, kCVImageBufferTransferFunctionKey, NULL);
+        bool isLinear = (tf && CFGetTypeID(tf) == CFStringGetTypeID() && CFEqual(tf, kCVImageBufferTransferFunction_Linear));
+        if (prim && CFGetTypeID(prim) == CFStringGetTypeID()) {
+            CFStringRef name = NULL;
+            if (CFEqual(prim, kCVImageBufferColorPrimaries_ITU_R_709_2))
+                name = isLinear ? kCGColorSpaceLinearSRGB : kCGColorSpaceITUR_709;
+            else if (CFEqual(prim, kCVImageBufferColorPrimaries_ITU_R_2020))
+                name = kCGColorSpaceITUR_2020;
+            else if (CFEqual(prim, kCVImageBufferColorPrimaries_P3_D65))
+                name = isLinear ? kCGColorSpaceLinearDisplayP3 : kCGColorSpaceDisplayP3;
+            else if (CFEqual(prim, kCVImageBufferColorPrimaries_SMPTE_C) || CFEqual(prim, kCVImageBufferColorPrimaries_EBU_3213))
+                name = isLinear ? kCGColorSpaceLinearSRGB : kCGColorSpaceSRGB;
+            if (name) {
+                cs = CGColorSpaceCreateWithName(name);
+                releaseCS = (cs != NULL);
+            }
+        }
+    }
+    if (cs && !colorSpaceMatchesModel(cs, desc->colorModel)) {
+        if (releaseCS)
+            CGColorSpaceRelease(cs);
+        cs = NULL;
+        releaseCS = false;
+    }
+
+    const vImage_ARGBToYpCbCrMatrix *mat = NULL;
+    if (desc->isYpCbCr) {
+        CFTypeRef mAtt = CVBufferGetAttachment(buffer, kCVImageBufferYCbCrMatrixKey, NULL);
+        if (mAtt && CFGetTypeID(mAtt) == CFStringGetTypeID()) {
+            if (CFEqual(mAtt, kCVImageBufferYCbCrMatrix_ITU_R_601_4)) mat = kvImage_ARGBToYpCbCrMatrix_ITU_R_601_4;
+            else if (CFEqual(mAtt, kCVImageBufferYCbCrMatrix_ITU_R_709_2)) mat = kvImage_ARGBToYpCbCrMatrix_ITU_R_709_2;
+            else if (CFEqual(mAtt, kCVImageBufferYCbCrMatrix_ITU_R_2020)) mat = &s_argb_to_ypcbcr_2020;
+            else if (CFEqual(mAtt, kCVImageBufferYCbCrMatrix_SMPTE_240M_1995)) mat = &s_argb_to_ypcbcr_240m;
+        }
+    }
+
+    CFStringRef siting = NULL;
+    if (desc->needsChromaSiting) {
+        CFTypeRef sAtt = CVBufferGetAttachment(buffer, kCVImageBufferChromaLocationTopFieldKey, NULL);
+        if (!sAtt)
+            sAtt = CVBufferGetAttachment(buffer, CFSTR("CVImageBufferChromaLocationBottomField"), NULL);
+        if (sAtt && isValidChromaSiting((CFStringRef)sAtt))
+            siting = (CFStringRef)sAtt;
+    }
+
+    CFTypeRef opaqueAtt = CVBufferGetAttachment(buffer, CFSTR("AlphaChannelIsOpaque"), NULL);
+    vImageCVImageFormatRef fmt = vImageCVImageFormat_Create(desc->formatCode, mat, siting, cs, opaqueAtt == kCFBooleanTrue ? 1 : 0);
+    if (releaseCS)
+        CGColorSpaceRelease(cs);
+    return fmt;
+}
+
+uint32_t vImageCVImageFormat_GetFormatCode(vImageConstCVImageFormatRef format) { return format ? format->desc->formatCode : 0; }
+uint32_t vImageCVImageFormat_GetChannelCount(vImageConstCVImageFormatRef format) { return format ? format->desc->channelCount : 0; }
+const vImageBufferTypeCode *vImageCVImageFormat_GetChannelNames(vImageConstCVImageFormatRef format) { return format ? format->desc->channelNames : NULL; }
+CGColorSpaceRef vImageCVImageFormat_GetColorSpace(vImageConstCVImageFormatRef format) { return format ? format->colorSpace : NULL; }
+CFStringRef vImageCVImageFormat_GetChromaSiting(vImageConstCVImageFormatRef format) { return format ? format->chromaSiting : NULL; }
+void *vImageCVImageFormat_GetUserData(vImageConstCVImageFormatRef format) { return format ? format->userData : NULL; }
+
+vImage_Error vImageCVImageFormat_SetColorSpace(vImageCVImageFormatRef format, CGColorSpaceRef colorspace) {
+    if (!format)
+        return kvImageInvalidImageFormat;
+    if (!colorSpaceMatchesModel(colorspace, format->desc->colorModel))
+        return kvImageInvalidParameter;
+    CGColorSpaceRef retained = colorspace ? CGColorSpaceRetain(colorspace) : NULL;
+    if (format->colorSpace)
+        CGColorSpaceRelease(format->colorSpace);
+    format->colorSpace = retained;
+    return kvImageNoError;
+}
+
+vImage_Error vImageCVImageFormat_SetChromaSiting(vImageCVImageFormatRef format, CFStringRef siting) {
+    if (!format)
+        return kvImageInvalidImageFormat;
+    if (siting != NULL && !isValidChromaSiting(siting))
+        return kvImageInvalidParameter;
+    if (!format->desc->needsChromaSiting)
+        return kvImageNoError;
+    CFStringRef retained = siting ? (CFStringRef)CFRetain(siting) : NULL;
+    if (format->chromaSiting)
+        CFRelease(format->chromaSiting);
+    format->chromaSiting = retained;
+    return kvImageNoError;
+}
+
+const void *vImageCVImageFormat_GetConversionMatrix(vImageConstCVImageFormatRef format, vImageMatrixType *outType) {
+    if (!format || !format->desc->isYpCbCr || !format->hasMatrix) {
+        if (outType) *outType = kvImageMatrixType_None;
+        return NULL;
+    }
+    if (outType) *outType = format->matrixType;
+    return format->predefinedMatrix ? format->predefinedMatrix : &format->matrix;
+}
+
+vImage_Error vImageCVImageFormat_CopyConversionMatrix(vImageCVImageFormatRef format, const void *matrix, vImageMatrixType inType) {
+    if (!format || !matrix)
+        return kvImageNullPointerArgument;
+    if (!format->desc->isYpCbCr)
+        return (inType == kvImageMatrixType_None || inType == kvImageMatrixType_ARGBToYpCbCrMatrix) ? kvImageNoError : kvImageInvalidParameter;
+    if (inType != kvImageMatrixType_ARGBToYpCbCrMatrix)
+        return kvImageInvalidParameter;
+    const vImage_ARGBToYpCbCrMatrix *m = (const vImage_ARGBToYpCbCrMatrix *)matrix;
+    if (!matrixInvertible(m))
+        return kvImageInvalidParameter;
+    format->hasMatrix = true;
+    format->matrixType = inType;
+    format->matrix = *m;
+    format->predefinedMatrix = (m == kvImage_ARGBToYpCbCrMatrix_ITU_R_601_4 || m == kvImage_ARGBToYpCbCrMatrix_ITU_R_709_2) ? m : NULL;
+    return kvImageNoError;
+}
+
+int vImageCVImageFormat_GetAlphaHint(vImageConstCVImageFormatRef format) { return !format ? 0 : (format->desc->hasAlpha ? format->alphaIsOneHint : 1); }
+
+vImage_Error vImageCVImageFormat_SetAlphaHint(vImageCVImageFormatRef format, int alphaIsOne) {
+    if (!format)
+        return kvImageInvalidParameter;
+    if (format->desc->hasAlpha)
+        format->alphaIsOneHint = (alphaIsOne != 0);
+    return kvImageNoError;
+}
+
+const vImageChannelDescription *vImageCVImageFormat_GetChannelDescription(vImageConstCVImageFormatRef format, vImageBufferTypeCode type) {
+    if (!format || type == kvImageBufferTypeCode_EndOfList)
+        return NULL;
+    for (uint8_t i = 0; i < format->desc->channelCount; i++) {
+        if (format->desc->channelNames[i] == type)
+            return &format->channelDescriptions[i];
+    }
+    return NULL;
+}
+
+vImage_Error vImageCVImageFormat_CopyChannelDescription(vImageCVImageFormatRef format, const vImageChannelDescription *desc, vImageBufferTypeCode type) {
+    if (!format || !desc)
+        return kvImageNullPointerArgument;
+    if (type == kvImageBufferTypeCode_EndOfList || isnan(desc->min) || isnan(desc->max) || !isfinite(desc->zero) || !isfinite(desc->full) || desc->min > desc->max)
+        return kvImageInvalidParameter;
+    for (uint8_t i = 0; i < format->desc->channelCount; i++) {
+        if (format->desc->channelNames[i] == type) {
+            format->channelDescriptions[i] = *desc;
+            return kvImageNoError;
+        }
+    }
+    return kvImageInvalidParameter;
+}
+
+vImage_Error vImageCVImageFormat_SetUserData(vImageCVImageFormatRef format, void *userData, void (*userDataReleaseCallback)(vImageCVImageFormatRef, void *)) {
+    if (!format)
+        return kvImageInvalidImageFormat;
+    if (format->userDataReleaseCallback)
+        format->userDataReleaseCallback(format, format->userData);
+    format->userData = userData;
+    format->userDataReleaseCallback = userDataReleaseCallback;
+    return kvImageNoError;
+}
 
