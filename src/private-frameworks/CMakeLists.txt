@@ -30,6 +30,7 @@ endif()
 if (COMPONENT_dev_gui_common)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "cli_dev_gui_common")
 
+	darling_add_unit(pfw-CacheDelete CacheDelete)
 	darling_add_unit(pfw-CoreSVG CoreSVG)
 	if (TARGET xpc)
 		add_subdirectory(AppServerSupport)
