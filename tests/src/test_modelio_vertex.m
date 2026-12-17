@@ -224,6 +224,46 @@ static void testMeshBuffersAndAllocators(void)
     [alloc2 release];
 }
 
+static void testObjectParentChild(void)
+{
+    MDLObject *parent = [[MDLObject alloc] init];
+    MDLObject *a = [[MDLObject alloc] init];
+    MDLObject *b = [[MDLObject alloc] init];
+    CHECK(parent.children == nil);
+
+    [parent addChild:nil];
+    [parent addChild:parent];
+    CHECK(parent.children == nil && parent.parent == nil);
+
+    [parent addChild:a];
+    CHECK(parent.children != nil && parent.children.count == 1);
+    CHECK(a.parent == parent && parent.children[0] == a);
+    [parent addChild:a];
+    CHECK(parent.children.count == 1);
+    [parent addChild:b];
+    CHECK(parent.children.count == 2 && b.parent == parent);
+
+    NSUInteger seen = 0;
+    for (MDLObject *c in parent.children) {
+        CHECK(c.parent == parent);
+        seen++;
+    }
+    CHECK(seen == 2);
+
+    // Re-parenting moves the child.
+    MDLObject *other = [[MDLObject alloc] init];
+    [other addChild:a];
+    CHECK(a.parent == other && parent.children.count == 1 && other.children.count == 1);
+    [other release];
+    CHECK(a.parent == nil);
+
+    // The parent is gone: children must not keep a dangling pointer.
+    [parent release];
+    CHECK(b.parent == nil);
+    [a release];
+    [b release];
+}
+
 static void testSubmeshAndMesh(void)
 {
     MDLMeshBufferDataAllocator *alloc = [[MDLMeshBufferDataAllocator alloc] init];
@@ -307,6 +347,7 @@ int main(void)
         testVertexAttributesAndLayouts();
         testVertexDescriptor();
         testMeshBuffersAndAllocators();
+        testObjectParentChild();
         testSubmeshAndMesh();
     }
     if (g_failures == 0) {

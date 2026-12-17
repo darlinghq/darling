@@ -19,6 +19,64 @@
 
 #import <ModelIO/MDLObject.h>
 
+// Default ordered child container, created lazily by -addChild:.
+@interface _MDLObjectChildList : NSObject <MDLObjectContainerComponent> {
+@private
+    NSMutableArray *_items;
+}
+@end
+
+@implementation _MDLObjectChildList
+
+- (instancetype)init
+{
+    self = [super init];
+    if (self != nil) {
+        _items = [[NSMutableArray alloc] init];
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    [_items release];
+    [super dealloc];
+}
+
+- (void)addObject:(MDLObject *)object
+{
+    [_items addObject:object];
+}
+
+- (void)removeObject:(MDLObject *)object
+{
+    [_items removeObjectIdenticalTo:object];
+}
+
+- (NSArray<MDLObject *> *)objects
+{
+    return [NSArray arrayWithArray:_items];
+}
+
+- (NSUInteger)count
+{
+    return [_items count];
+}
+
+- (MDLObject *)objectAtIndexedSubscript:(NSUInteger)index
+{
+    return [_items objectAtIndex:index];
+}
+
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)state
+                                  objects:(id *)buffer
+                                    count:(NSUInteger)len
+{
+    return [_items countByEnumeratingWithState:state objects:buffer count:len];
+}
+
+@end
+
 @implementation MDLObject
 
 @synthesize name = _name;
@@ -38,6 +96,12 @@
 
 - (void)dealloc
 {
+    // Children may outlive this object; do not leave them with a dangling parent.
+    for (MDLObject *child in [_children objects]) {
+        if (child.parent == self) {
+            child.parent = nil;
+        }
+    }
     [_name release];
     [_children release];
     [super dealloc];
@@ -52,13 +116,19 @@
 
 - (void)addChild:(MDLObject *)child
 {
-    if (child == nil) {
+    if (child == nil || child == self) {
         return;
     }
-    child.parent = self;
-    if (_children != nil) {
-        [_children addObject:child];
+    if (_children == nil) {
+        _children = [[_MDLObjectChildList alloc] init];
     }
+    MDLObject *oldParent = child.parent;
+    if (oldParent != nil && oldParent != self) {
+        [oldParent.children removeObject:child];
+    }
+    [_children removeObject:child];
+    [_children addObject:child];
+    child.parent = self;
 }
 
 @end
