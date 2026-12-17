@@ -242,10 +242,13 @@ static void test_graph_and_nodes(void)
     GKGraph *decoded = [NSKeyedUnarchiver unarchivedObjectOfClass:[GKGraph class] fromData:data error:&err];
     CHECK(decoded != nil && err == nil && decoded.nodes.count == 3);
     GKGraphNode2D *decN1 = (GKGraphNode2D *)[decoded.nodes objectAtIndex:0];
+    GKGraphNode2D *decN3 = (GKGraphNode2D *)[decoded.nodes objectAtIndex:1];
     GKGraphNode2D *decIso = (GKGraphNode2D *)[decoded.nodes objectAtIndex:2];
     CHECK(fabsf(decN1.position.x - 0.0f) < 1e-4f);
+    CHECK(fabsf(decN3.position.x - 6.0f) < 1e-4f);
     CHECK(fabsf(decIso.position.x - 20.0f) < 1e-4f);
-    CHECK([decoded findPathFromNode:decN1 toNode:decIso].count > 0);
+    CHECK([decoded findPathFromNode:decN1 toNode:decIso].count == 0);
+    CHECK([decoded findPathFromNode:decN3 toNode:decIso].count == 2);
 }
 
 static void test_obstacle_graph(void)
