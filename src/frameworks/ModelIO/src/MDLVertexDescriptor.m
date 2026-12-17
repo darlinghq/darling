@@ -65,6 +65,40 @@ static BOOL bufferIndexHasLayout(NSUInteger bufferIndex, NSArray<MDLVertexBuffer
     return bufferIndex < MDL_VERTEX_DESCRIPTOR_MAX_SLOTS && bufferIndex < layouts.count;
 }
 
+// Replaces the live attribute with the same name and time, else fills the
+// first blank slot, else the first unset named slot, else appends.
+// Unset (invalid format) entries are never matched for replacement.
+static void storeAttribute(NSMutableArray<MDLVertexAttribute *> *attributes, MDLVertexAttribute *attribute)
+{
+    if (attribute.name.length > 0) {
+        for (NSUInteger i = 0; i < attributes.count; i++) {
+            MDLVertexAttribute *existing = attributes[i];
+            if (attributeIsNamed(existing, attribute.name) && existing.time == attribute.time) {
+                [attributes replaceObjectAtIndex:i withObject:attribute];
+                return;
+            }
+        }
+    }
+    NSInteger fallbackInvalid = -1;
+    for (NSUInteger i = 0; i < attributes.count; i++) {
+        MDLVertexAttribute *existing = attributes[i];
+        if (existing.format == MDLVertexFormatInvalid) {
+            if (existing.name.length == 0) {
+                [attributes replaceObjectAtIndex:i withObject:attribute];
+                return;
+            }
+            if (fallbackInvalid < 0) {
+                fallbackInvalid = (NSInteger)i;
+            }
+        }
+    }
+    if (fallbackInvalid >= 0) {
+        [attributes replaceObjectAtIndex:(NSUInteger)fallbackInvalid withObject:attribute];
+        return;
+    }
+    [attributes addObject:attribute];
+}
+
 @implementation MDLVertexDescriptor
 
 @synthesize attributes = _attributes;
@@ -132,39 +166,8 @@ static BOOL bufferIndexHasLayout(NSUInteger bufferIndex, NSArray<MDLVertexBuffer
         return;
     }
     MDLVertexAttribute *stored = [attribute copy];
-    [self storeAttribute:stored];
+    storeAttribute(_attributes, stored);
     [stored release];
-}
-
-- (void)storeAttribute:(MDLVertexAttribute *)attribute
-{
-    if (attribute.name.length > 0) {
-        for (NSUInteger i = 0; i < _attributes.count; i++) {
-            MDLVertexAttribute *existing = _attributes[i];
-            if ([existing.name isEqualToString:attribute.name] && existing.time == attribute.time) {
-                [_attributes replaceObjectAtIndex:i withObject:attribute];
-                return;
-            }
-        }
-    }
-    NSInteger fallbackInvalid = -1;
-    for (NSUInteger i = 0; i < _attributes.count; i++) {
-        MDLVertexAttribute *existing = _attributes[i];
-        if (existing.format == MDLVertexFormatInvalid) {
-            if (existing.name.length == 0) {
-                [_attributes replaceObjectAtIndex:i withObject:attribute];
-                return;
-            }
-            if (fallbackInvalid < 0) {
-                fallbackInvalid = (NSInteger)i;
-            }
-        }
-    }
-    if (fallbackInvalid >= 0) {
-        [_attributes replaceObjectAtIndex:(NSUInteger)fallbackInvalid withObject:attribute];
-        return;
-    }
-    [_attributes addObject:attribute];
 }
 
 - (void)removeAttributeNamed:(NSString *)name

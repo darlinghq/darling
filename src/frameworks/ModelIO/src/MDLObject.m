@@ -114,10 +114,36 @@
     _name = copied;
 }
 
+- (void)setChildren:(id<MDLObjectContainerComponent>)children
+{
+    if (children == _children) {
+        return;
+    }
+    id<MDLObjectContainerComponent> newChildren = [children retain];
+    for (MDLObject *old in [_children objects]) {
+        if (old.parent == self) {
+            old.parent = nil;
+        }
+    }
+    [_children release];
+    _children = newChildren;
+    for (MDLObject *child in [_children objects]) {
+        child.parent = self;
+    }
+}
+
 - (void)addChild:(MDLObject *)child
 {
-    if (child == nil || child == self) {
+    if (child == nil) {
         return;
+    }
+    // Removing the child from a container may drop its only retain.
+    [[child retain] autorelease];
+    // Reject self and any ancestor: adding one would create a cycle.
+    for (MDLObject *ancestor = self; ancestor != nil; ancestor = ancestor.parent) {
+        if (ancestor == child) {
+            return;
+        }
     }
     if (_children == nil) {
         _children = [[_MDLObjectChildList alloc] init];

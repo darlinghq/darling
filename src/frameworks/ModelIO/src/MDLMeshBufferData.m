@@ -105,6 +105,7 @@
 - (MDLMeshBufferMap *)map
 {
     void *bytes = [_data mutableBytes];
+    // The block copy retains capturedSelf on purpose: it keeps the data alive for the map's lifetime.
     MDLMeshBufferData *capturedSelf = self;
     MDLMeshBufferMap *mapObj = [[MDLMeshBufferMap alloc] initWithBytes:bytes deallocator:^{
         (void)capturedSelf;

@@ -295,6 +295,108 @@ static void testObjectParentChild(void)
     [b release];
 }
 
+// Containers hold the only retain of these children, so removal must not free them mid-call.
+static void testObjectOwnershipEdgeCases(void)
+{
+    MDLObject *p = [[MDLObject alloc] init];
+    MDLObject *q = [[MDLObject alloc] init];
+    @autoreleasepool {
+        MDLObject *c = [[MDLObject alloc] init];
+        [p addChild:c];
+        [c release];
+    }
+    [p addChild:p.children[0]];
+    CHECK(p.children.count == 1 && p.children[0].parent == p);
+
+    [q addChild:p.children[0]];
+    CHECK(p.children.count == 0 && q.children.count == 1 && q.children[0].parent == q);
+
+    // Cycles are rejected.
+    MDLObject *child = [q.children[0] retain];
+    [child addChild:q];
+    CHECK(q.parent == nil && child.children == nil);
+    MDLObject *grand = [[MDLObject alloc] init];
+    [child addChild:grand];
+    [grand addChild:q];
+    CHECK(q.parent == nil && grand.children == nil);
+    [grand release];
+
+    // setChildren: moves parent ownership between containers.
+    id<MDLObjectContainerComponent> oldKids = [q.children retain];
+    MDLObject *x = [[MDLObject alloc] init];
+    MDLObject *holder = [[MDLObject alloc] init];
+    [holder addChild:x];
+    id<MDLObjectContainerComponent> newKids = [holder.children retain];
+    q.children = newKids;
+    CHECK(child.parent == nil && x.parent == q);
+    q.children = nil;
+    CHECK(x.parent == nil);
+
+    [newKids release];
+    [oldKids release];
+    [x release];
+    [holder release];
+    [child release];
+    [p release];
+    [q release];
+}
+
+static void testSubmeshNilIndexBuffer(void)
+{
+    MDLSubmesh *empty = [[MDLSubmesh alloc] initWithName:@"e"
+                                             indexBuffer:nil
+                                              indexCount:0
+                                               indexType:MDLIndexBitDepthUInt16
+                                            geometryType:MDLGeometryTypeTriangles
+                                                material:nil];
+    MDLSubmesh *conv = [[MDLSubmesh alloc] initWithMDLSubmesh:empty
+                                                    indexType:MDLIndexBitDepthUInt32
+                                                 geometryType:MDLGeometryTypeTriangles];
+    CHECK(conv != nil && conv.indexCount == 0 && conv.indexType == MDLIndexBitDepthUInt32);
+    [conv release];
+
+    // Claims indices but has no buffer: conversion must fail, not crash.
+    MDLSubmesh *broken = [[MDLSubmesh alloc] initWithName:@"b"
+                                              indexBuffer:nil
+                                               indexCount:3
+                                                indexType:MDLIndexBitDepthUInt16
+                                             geometryType:MDLGeometryTypeTriangles
+                                                 material:nil];
+    CHECK([broken indexBufferAsIndexType:MDLIndexBitDepthUInt32] == nil);
+    MDLSubmesh *bad = [[MDLSubmesh alloc] initWithMDLSubmesh:broken
+                                                   indexType:MDLIndexBitDepthUInt32
+                                                geometryType:MDLGeometryTypeTriangles];
+    CHECK(bad == nil);
+    [broken release];
+    [empty release];
+}
+
+static void testDescriptorInvalidEntries(void)
+{
+    MDLVertexDescriptor *desc = [[MDLVertexDescriptor alloc] init];
+    MDLVertexAttribute *unset = [[MDLVertexAttribute alloc] initWithName:@"x"
+                                                                  format:MDLVertexFormatInvalid
+                                                                  offset:0
+                                                             bufferIndex:0];
+    [desc addOrReplaceAttribute:unset];
+    CHECK([desc attributeNamed:@"x"] == nil);
+    MDLVertexAttribute *live = [[MDLVertexAttribute alloc] initWithName:@"x"
+                                                                 format:MDLVertexFormatFloat2
+                                                                 offset:0
+                                                            bufferIndex:0];
+    [desc addOrReplaceAttribute:live];
+    CHECK([desc attributeNamed:@"x"].format == MDLVertexFormatFloat2);
+    live.format = MDLVertexFormatFloat3;
+    [desc addOrReplaceAttribute:live];
+    CHECK([desc attributeNamed:@"x"].format == MDLVertexFormatFloat3);
+    [desc removeAttributeNamed:@"x"];
+    CHECK([desc attributeNamed:@"x"] == nil);
+    CHECK(desc.attributes.count == 31);
+    [unset release];
+    [live release];
+    [desc release];
+}
+
 static MDLVertexDescriptor *positionDescriptor(MDLVertexFormat format)
 {
     MDLVertexDescriptor *desc = [[MDLVertexDescriptor alloc] init];
@@ -618,6 +720,9 @@ int main(void)
         testVertexDescriptor();
         testMeshBuffersAndAllocators();
         testObjectParentChild();
+        testObjectOwnershipEdgeCases();
+        testSubmeshNilIndexBuffer();
+        testDescriptorInvalidEntries();
         testMeshBoundingBox();
         testSubmeshIndexConversion();
         testBufferEdgeCases();
