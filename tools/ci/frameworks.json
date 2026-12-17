@@ -246,6 +246,7 @@
   "pfw-DebugSymbols": {"dirs": ["src/private-frameworks/DebugSymbols"], "deps": []},
   "pfw-DeviceIdentity": {"dirs": ["src/private-frameworks/DeviceIdentity"], "deps": []},
   "pfw-DeviceLink": {"dirs": ["src/private-frameworks/DeviceLink"], "deps": []},
+  "pfw-DiagnosticExtensions": {"dirs": ["src/private-frameworks/DiagnosticExtensions"], "deps": []},
   "pfw-DiskImages": {"dirs": ["src/private-frameworks/DiskImages"], "deps": []},
   "pfw-DiskManagement": {"dirs": ["src/private-frameworks/DiskManagement"], "deps": []},
   "pfw-DisplayServices": {"dirs": ["src/private-frameworks/DisplayServices"], "deps": []},
