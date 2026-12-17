@@ -56,17 +56,20 @@ static inline unsigned long long SimRegisterHandlerToken(
 
 static inline BOOL SimUnregisterHandlerToken(
     id lockTarget,
-    NSMutableDictionary *handlers,
+    NSMutableDictionary * const *handlersStorage,
     unsigned long long token,
     NSError **error)
 {
     id removedHandler = nil;
-    if (token != 0 && handlers != nil) {
+    if (token != 0) {
         NSNumber *key = [NSNumber numberWithUnsignedLongLong:token];
         @synchronized (lockTarget) {
-            removedHandler = [[handlers objectForKey:key] retain];
-            if (removedHandler != nil) {
-                [handlers removeObjectForKey:key];
+            NSMutableDictionary *handlers = handlersStorage != NULL ? *handlersStorage : nil;
+            if (handlers != nil) {
+                removedHandler = [[handlers objectForKey:key] retain];
+                if (removedHandler != nil) {
+                    [handlers removeObjectForKey:key];
+                }
             }
         }
     }

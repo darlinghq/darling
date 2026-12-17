@@ -80,7 +80,7 @@ static void SimCallCompletionHandlerWithNothing(id handler)
 
 - (BOOL)unregisterDiskImagesUpdatedHandler:(unsigned long long)token error:(NSError **)error
 {
-    return SimUnregisterHandlerToken(self, _diskImagesUpdatedHandlers, token, error);
+    return SimUnregisterHandlerToken(self, &_diskImagesUpdatedHandlers, token, error);
 }
 
 + (instancetype)sharedManager

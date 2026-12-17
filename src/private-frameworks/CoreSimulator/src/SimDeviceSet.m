@@ -79,7 +79,7 @@
 
 - (BOOL)unregisterNotificationHandler:(unsigned long long)token error:(NSError **)error
 {
-    return SimUnregisterHandlerToken(self, _notificationHandlers, token, error);
+    return SimUnregisterHandlerToken(self, &_notificationHandlers, token, error);
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
