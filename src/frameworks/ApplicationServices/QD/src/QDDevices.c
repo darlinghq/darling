@@ -656,7 +656,7 @@ void SetGWorld(CGrafPtr port, GDHandle gdh)
 void GetGWorld(CGrafPtr *port, GDHandle *gdh)
 {
 	if (port)
-		*port = gCurrentPort;
+		*port = QDPortAddress((struct QDPort *) gCurrentPort);
 	if (gdh)
 		*gdh = GetGDevice();
 }
