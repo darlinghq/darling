@@ -1452,7 +1452,11 @@ OSErr PBHGetVInfoSync(HParmBlkPtr paramBlock)
 		p->ioVCrDate = utcToHfsSeconds(info.createDate);
 		p->ioVLsMod = utcToHfsSeconds(info.modifyDate);
 		p->ioVAtrb = (SInt16) (info.flags & 0xE0F0);
-		p->ioVNmFls = (UInt16) std::min<UInt32>(info.fileCount, 0xFFFF);
+		// QUIRK: the number of files in the root directory (ioVNmFls) is 0 for every volume, however many files it has (the files of the whole
+		// volume are in ioVFilCnt). Documented as the number of files in the root directory. Evidence: black-box observation on macOS 10.14.4
+		// i386 (tier 2), vd-upstream/mac-probes/vols.c: 0 on volumes of 4 and of 39703 files, vinfo-written-ranges.c and vinfo_vals.
+		// Test: tests/src/file_manager_volumes.c (nmfls)
+		p->ioVNmFls = 0;
 		p->ioVBitMap = 0;
 		p->ioAllocPtr = 0;
 		fillAllocationBlocks(info, &p->ioVNmAlBlks, &p->ioVAlBlkSiz, &p->ioVFrBlk);
@@ -1539,7 +1543,7 @@ OSErr PBGetVInfoSync(ParmBlkPtr paramBlock)
 		p->ioVCrDate = utcToHfsSeconds(info.createDate);
 		p->ioVLsBkUp = utcToHfsSeconds(info.backupDate);
 		p->ioVAtrb = (UInt16) (info.flags & 0xE0F0);
-		p->ioVNmFls = (UInt16) std::min<UInt32>(info.fileCount, 0xFFFF);
+		p->ioVNmFls = 0; // (as PBHGetVInfoSync: the number of files in the root directory is 0, see there)
 		p->ioVDirSt = 0;
 		p->ioVBlLn = 0;
 		fillAllocationBlocks(info, &p->ioVNmAlBlks, &p->ioVAlBlkSiz, &p->ioVFrBlk);
