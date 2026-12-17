@@ -184,6 +184,9 @@ int cs_read_signature(const uint8_t* image, size_t length, struct cs_signature* 
 		} else if (type == CS_SLOT_DER && blob_magic == MAGIC_DER) {
 			signature->der_entitlements = blob;
 			signature->der_entitlements_length = blob_length;
+		} else if (type >= 8 && type <= 11) {
+			/* The launch and library constraint slots defined in XNU's cs_blobs.h. */
+			signature->has_constraints = true;
 		} else if (type == SLOT_CMS && blob_length > BLOB_HEADER_SIZE) {
 			signature->has_cms = true;
 		}

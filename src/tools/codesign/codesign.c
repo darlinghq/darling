@@ -4,7 +4,7 @@
  * codesign: code signing, checking and display, for Mach-O files and bundles.
  *
  *   codesign [-f|--force] -s <identity> [--keychain <file>] [--entitlements <plist>] [-i <identifier>] [--timestamp[=none]]
- *            [--generate-entitlement-der] [--strip-disallowed-xattrs] [--preserve-metadata=identifier,entitlements,flags] [-o flags] <path>...
+ *            [--generate-entitlement-der] [--strip-disallowed-xattrs] [--preserve-metadata[=list]] [-o flags] <path>...
  *   codesign -v|--verify [-v...] [--strict] [--deep] <path>...
  *   codesign -d|--display [-v...] [--entitlements :-] <path>...
  *
@@ -46,6 +46,7 @@ struct options {
 	bool verbose;
 	uint32_t code_flags;
 	uint32_t preserve_metadata;
+	bool preserve_all_metadata;
 	bool strip_disallowed_xattrs;
 	const char* identity;
 	const char* identifier;
@@ -58,7 +59,7 @@ struct options {
 
 static void usage(void) {
 	fprintf(stderr,
-	        "usage: codesign [-f] -s <identity> [--keychain <file>] [--entitlements <plist>] [-i <identifier>] [--timestamp[=none]] [--generate-entitlement-der] [--strip-disallowed-xattrs] [--preserve-metadata=identifier,entitlements,flags] [-o flags] <path>...\n"
+	        "usage: codesign [-f] -s <identity> [--keychain <file>] [--entitlements <plist>] [-i <identifier>] [--timestamp[=none]] [--generate-entitlement-der] [--strip-disallowed-xattrs] [--preserve-metadata[=list]] [-o flags] <path>...\n"
 	        "       codesign -v [-v...] [--strict] [--deep] <path>...\n"
 	        "       codesign -d [-v...] [--entitlements :-] <path>...\n");
 	exit(2);
@@ -77,7 +78,16 @@ static uint32_t parse_preserved_metadata(const char* list) {
 		{ "identifier", kSecCodeSignerPreserveIdentifier },
 		{ "entitlements", kSecCodeSignerPreserveEntitlements },
 		{ "flags", kSecCodeSignerPreserveFlags },
+		{ "requirements", kSecCodeSignerPreserveRequirements },
+		{ "resource-rules", kSecCodeSignerPreserveResourceRules },
+		{ "runtime", kSecCodeSignerPreserveRuntime },
 	};
+	if (!list) {
+		uint32_t bits = 0;
+		for (size_t i = 0; i < sizeof(fields) / sizeof(*fields); ++i)
+			bits |= fields[i].value;
+		return bits;
+	}
 	/* QUIRK: An explicit empty list preserves only the identifier. Observed
 	 * on macOS 26.7.3 by guest-preserve-metadata-test.sh. */
 	if (!*list)
@@ -275,8 +285,30 @@ static int strip_signing_attributes(const char* path) {
 	return result;
 }
 
+static int check_preserved_signature(const char* path, const struct adhoc_buffer* contents) {
+	struct cs_slice slices[CS_MAX_SLICES];
+	char error[CS_ERROR_SIZE];
+	int count = cs_slices(contents->data, contents->length, slices, error);
+	if (count < 0) {
+		fprintf(stderr, "%s: %s\n", path, error);
+		return -1;
+	}
+	for (int i = 0; i < count; ++i) {
+		struct cs_signature signature;
+		if (cs_read_signature(slices[i].data, slices[i].length, &signature, error) < 0) {
+			fprintf(stderr, "%s: cannot check existing metadata: %s\n", path, error);
+			return -1;
+		}
+		if (signature.has_constraints) {
+			fprintf(stderr, "%s: this signer cannot preserve launch or library constraints\n", path);
+			return -1;
+		}
+	}
+	return 0;
+}
+
 static int certificate_sign_path(const char* path, SecCodeSignerRef signer, const struct options* options) {
-	if (!options->force) {
+	if (!options->force || options->preserve_all_metadata) {
 		struct bundle bundle;
 		char error[BUNDLE_ERROR_SIZE];
 		int opened = bundle_open(path, &bundle, error);
@@ -288,12 +320,16 @@ static int certificate_sign_path(const char* path, SecCodeSignerRef signer, cons
 		struct stat st;
 		if (adhoc_read_file(opened == 0 ? bundle.executable : path, &contents, &st) != 0)
 			return -1;
-		bool signed_file = is_signed(&contents);
-		free(contents.data);
-		if (signed_file) {
+		int result = 0;
+		if (!options->force && is_signed(&contents)) {
 			fprintf(stderr, "%s: is already signed\n", path);
-			return -1;
+			result = -1;
+		} else if (options->preserve_all_metadata) {
+			result = check_preserved_signature(path, &contents);
 		}
+		free(contents.data);
+		if (result)
+			return result;
 	}
 	return certificate_sign(signer, path, options->strip_disallowed_xattrs ? strip_signing_attributes : NULL);
 }
@@ -526,8 +562,11 @@ int main(int argc, char** argv) {
 				options.sign_only = options.sign_only ? options.sign_only : arg;
 			} else if (strcmp(arg, "--generate-entitlement-der") == 0) {
 				options.sign_only = options.sign_only ? options.sign_only : arg;
-			} else if (strncmp(arg, "--preserve-metadata=", sizeof("--preserve-metadata=") - 1) == 0) {
-				options.preserve_metadata = parse_preserved_metadata(arg + sizeof("--preserve-metadata=") - 1);
+			} else if (strcmp(arg, "--preserve-metadata") == 0 ||
+			           strncmp(arg, "--preserve-metadata=", sizeof("--preserve-metadata=") - 1) == 0) {
+				options.preserve_all_metadata = strcmp(arg, "--preserve-metadata") == 0;
+				options.preserve_metadata = parse_preserved_metadata(options.preserve_all_metadata ?
+					NULL : arg + sizeof("--preserve-metadata=") - 1);
 				options.sign_only = options.sign_only ? options.sign_only : "--preserve-metadata";
 			} else if (strcmp(arg, "--options") == 0) {
 				set_code_flags(&options, option_value(argc, argv, &i, arg));
