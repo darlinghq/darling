@@ -30,6 +30,9 @@ add_framework(UIKit
         src/UIWindow.m
         src/UIWindowScene.m
         src/UILabel.m
+        src/UIContentSizeCategory.m
+        src/UIPasteboard.m
+        src/UIKitPrivateNames.m
     DEPENDENCIES
         Foundation
         AppKit
