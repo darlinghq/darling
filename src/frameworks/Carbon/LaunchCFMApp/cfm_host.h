@@ -96,6 +96,9 @@ struct cfm_host {
 	/* From now on map places regions at the low end of the address space, from 4 MiB up, as for a 68000 (a classic application that
 	   runs with 24-bit addressing reaches no more than 16 MiB). Called before the first map of the application. May be NULL. */
 	void (*place_low)(void *ctx);
+	/* SetGestaltValue of the process (CarbonCore): overrides the Gestalt answer for selector, for this process only; noErr (0) on
+	   success. cfm_main uses it for 'sysv' (cfm_gestalt.h). May be NULL in a host that has no Gestalt to set. */
+	int16_t (*set_gestalt)(uint32_t selector, int32_t value);
 	/* Allocates or reuses a 68k native stub (ILLEGAL word) for a CFM-68K code/tvect import (library, symbol) backed
 	   by target_address (from lookup, or 0 when routine != NULL). May be NULL if the host does not resolve CFM-68K
 	   imports (m68k-classic C4). */

@@ -1,25 +1,34 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The Gestalt answers of a classic program that Carbon's table (the selectors of macOS 10.14) does not give: the native
    CPU type, which a program of the PowerPC era checks before it runs. They are installed for the process of the
-   program (NewGestaltValue), so no other program sees them; every value is a row of GUESS.tsv (Y2). */
+   program (SetGestaltValue), so no other program sees them; every value is a row of GUESS.tsv (Y2). */
 #ifndef CFM_GESTALT_H
 #define CFM_GESTALT_H
 
 #include <stddef.h>
 #include <stdint.h>
 
+#include "pef/pef.h"
+
+/* 'sysv' of a PowerPC program that does not import CarbonLib: Mac OS 8.1 (GUESS Y3) */
+enum { CFM_SYSV_SELECTOR = 0x73797376, CFM_SYSV_81 = 0x0810 };
+
 struct cfm_gestalt_answer {
 	uint32_t selector;
 	int32_t value;
 };
 
-/* NewGestaltValue of CarbonCore: noErr (0), or gestaltDupSelectorErr (-5552) for a selector the system answers itself */
+/* SetGestaltValue of CarbonCore: overrides the answer of the process, selector present or not; noErr (0), any other result is a refusal */
 typedef int16_t (*cfm_gestalt_install_fn)(uint32_t selector, int32_t value);
 
 /* The answers, and their number. */
 const struct cfm_gestalt_answer *cfm_gestalt_answers(size_t *count);
 
-/* Installs all of them; the number that the system refused for another reason than an answer of its own (0 on success). */
+/* Installs all of them; the number that the system refused (0 on success). */
 unsigned cfm_gestalt_install(cfm_gestalt_install_fn install);
+
+/* Nonzero if the loader imports a library named exactly "CarbonLib", weak or not. A CarbonLib reached only through another library is
+   not seen (GUESS Y3). */
+int cfm_gestalt_imports_carbon(const struct pef_loader *l);
 
 #endif

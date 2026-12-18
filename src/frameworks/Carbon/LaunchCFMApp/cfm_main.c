@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "cfm_file.h"
+#include "cfm_gestalt.h"
 #include "cfm_initblock.h"
 #include "cfm_resfork.h"
 #include "cfm_run.h"
@@ -67,6 +68,9 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	}
 	if (cfm_prepare(file.data, file.length, host, &fragment, &e) != CFM_OK)
 		return fail_error(err, path, &e);
+	if (host->set_gestalt != NULL && fragment.arch == PEF_ARCH_PPC && !cfm_gestalt_imports_carbon(&fragment.loader)
+		&& host->set_gestalt(CFM_SYSV_SELECTOR, CFM_SYSV_81) != 0)
+		return fail(err, path, "SetGestaltValue refused the system version of a classic PowerPC program");
 	if (cfm_resfork_open(path, &file, host, msg, sizeof msg) == CFM_RESFORK_FAILED)
 		return fail(err, path, msg);
 	if (!host->map(host->ctx, CFM_PAGE_SIZE, &block, &block_address))

@@ -53,6 +53,7 @@ int main(int argc, char **argv)
 		fprintf(stderr, "LaunchCFMApp: %s\n", why);
 		return 1;
 	}
+	host.set_gestalt = native.set_gestalt;
 	/* 68K routines of the application (Mixed Mode) and the engine that runs them; the engine itself is made at the first one */
 	why = cfm_native_attach_m68k(&native);
 	if (why != NULL) {

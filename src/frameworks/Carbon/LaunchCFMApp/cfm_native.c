@@ -404,14 +404,16 @@ const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, c
 		}
 	}
 	{
-		cfm_gestalt_install_fn install = (cfm_gestalt_install_fn)(uintptr_t)find(find_ctx, "NewGestaltValue");
+		cfm_gestalt_install_fn install = (cfm_gestalt_install_fn)(uintptr_t)find(find_ctx, "SetGestaltValue");
+
+		n->set_gestalt = install;
 
 		if (install == NULL) {
-			snprintf(n->message, sizeof n->message, "NewGestaltValue is not in the images of InterfaceLib (the Gestalt answers of a classic program)");
+			snprintf(n->message, sizeof n->message, "SetGestaltValue is not in the images of InterfaceLib (the Gestalt answers of a classic program)");
 			return n->message;
 		}
 		if (cfm_gestalt_install(install) != 0) {
-			snprintf(n->message, sizeof n->message, "NewGestaltValue refused a Gestalt answer of a classic program");
+			snprintf(n->message, sizeof n->message, "SetGestaltValue refused a Gestalt answer of a classic program");
 			return n->message;
 		}
 	}
