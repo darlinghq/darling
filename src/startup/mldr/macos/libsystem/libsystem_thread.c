@@ -18,7 +18,7 @@ struct service {
 
 struct thr { u64 key; void *host; };
 enum { SLOTS = 256 };
-static struct thr table[SLOTS]; // key 0 marks a free slot
+static struct thr table[SLOTS]; // key 0 marks a free slot (see known-issues.md, stage 6: a thread whose masked tpidrro_el0 is 0 would not register)
 static volatile int table_lock;  // short critical sections that never block
 static struct service *svc;
 

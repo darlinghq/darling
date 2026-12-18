@@ -85,6 +85,10 @@ int main(int argc, char **argv)
 		pthread_attr_init(&sa);
 		pthread_attr_setstacksize(&sa, 0x4001 + 0x10000);
 		pthread_attr_getstacksize(&sa, &sz);
+		pthread_mutex_t fm;
+		pthread_mutex_init(&fm, 0);
+		*(volatile unsigned *)&fm = 0x32AAABA7; /* a platform static initialiser's signature in the lock word */
+		printf("foreign initialiser: lock %d trylock %d (EINVAL %d)\n", pthread_mutex_lock(&fm), pthread_mutex_trylock(&fm), EINVAL);
 		printf("stack rounded to %zu\n", sz);
 		int before = libsystem_thread_live();
 		pthread_create(&t, 0, exits, 0);

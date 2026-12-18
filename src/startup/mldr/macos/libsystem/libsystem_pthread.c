@@ -54,8 +54,10 @@ int pthread_mutexattr_settype(mattr_t *a, int t) { if (t < T_NORMAL || t > T_REC
 int pthread_mutex_init(mutex_t *m, const mattr_t *a) { *m = (mutex_t){ 0, 0, 0, a ? a->type : T_NORMAL }; return 0; }
 int pthread_mutex_destroy(mutex_t *m) { return m->word ? EBUSY : 0; }
 
+// A held lock word is 1 or 2 (libsystem_lock.c); anything larger is a static initialiser of the platform's own pthread.h (signatures around 0x32AAABA0), not ours.
 int pthread_mutex_lock(mutex_t *m)
 {
+	if (__atomic_load_n(&m->word, __ATOMIC_RELAXED) > 2) return EINVAL;
 	u64 me = libsystem_thread_key();
 	if (__atomic_load_n(&m->owner, __ATOMIC_RELAXED) == me) {
 		if (m->type == T_RECURSIVE) { m->depth++; return 0; }
@@ -69,6 +71,7 @@ int pthread_mutex_lock(mutex_t *m)
 
 int pthread_mutex_trylock(mutex_t *m)
 {
+	if (__atomic_load_n(&m->word, __ATOMIC_RELAXED) > 2) return EINVAL;
 	u64 me = libsystem_thread_key();
 	u32 c = 0;
 	if (__atomic_load_n(&m->owner, __ATOMIC_RELAXED) == me && m->type == T_RECURSIVE) { m->depth++; return 0; }

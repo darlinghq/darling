@@ -631,8 +631,8 @@ GPL-3.0-only with no APSL text.
   then fails. Interface fact: the kernel gives each thread a read-only `tpidrro_el0` (low 3 bits hold the CPU number), which `dyld-port/rt/rt_sys.c`
   already reads; `libsystem_thread.c` reads it and never writes it.
 - Mutex layout (`libsystem_pthread.c`, `libc/include/pthread.h`). The types are our own layouts, not the platform's; a guest compiled against the SDK header
-  and `PTHREAD_MUTEX_INITIALIZER` writes a nonzero signature our lock reads as held (observed by a reviewer, no SDK layout is assumed here). Only our own
-  header and `pthread_mutex_init` are supported; recorded in `dyld-port/known-issues.md`, stage 6.
+  and `PTHREAD_MUTEX_INITIALIZER` writes a nonzero signature our lock would read as held; the signature range (above 2, the largest held-lock word) is derived from the public SDK header and
+  no other SDK layout is assumed. Lock and trylock return EINVAL on it. Only our own header and `pthread_mutex_init` are supported; recorded in `dyld-port/known-issues.md`, stage 6.
 
 ## Mach layer M1 (`machsrv/`, `tests/mldr/macos/probes/mach/e4_regcap.c`, checked 2026-12-14)
 

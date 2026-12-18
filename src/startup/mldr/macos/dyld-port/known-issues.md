@@ -120,4 +120,10 @@ defaults and the host libSystem are the D0 reference (stdout, stderr and exit st
   else works on the main thread.
 - **Only our own `pthread.h` initialisers are supported** (`PTHREAD_MUTEX_INITIALIZER` is `{0,0,0,0}` there). A guest built against the platform SDK writes a
   nonzero signature into the first 8 bytes of a statically initialised `pthread_mutex_t`; `libsystem_pthread.c` reads that word as "held", so the first lock
-  hangs. A nonzero word cannot be told apart from a held lock, so there is nothing to fail loudly on; such guests must call `pthread_mutex_init`.
+  hangs without a check. A held lock word is only 1 or 2 (`libsystem_lock.c`) and the platform's static-init signatures (0x32AAABA1, 0x32AAABA2, 0x32AAABA7, from the
+  public SDK headers) are larger, so `pthread_mutex_lock` and `pthread_mutex_trylock` return EINVAL on a word above 2 instead of hanging (`pthread.sh`,
+  mutation `foreign_init_accepted`); such guests must call `pthread_mutex_init`. No other part of the SDK layout is assumed.
+- **Thread key 0 and owner 0 are reserved** (`libsystem_thread.c` free-slot marker, `pthread_mutex_t` owner word): a thread whose masked `tpidrro_el0` is 0
+  would silently fail to register, and a mutex owned by it would read as unowned. The kernel gives every thread a nonzero value in practice; not enforced.
+- **`pthread_attr_getstacksize` reports an invented 512 KiB** (`libsystem_pthread.c`) for an unset size; the host default used when the stack size is 0
+  may differ.
