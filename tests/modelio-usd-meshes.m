@@ -41,6 +41,15 @@ static const float *floatsAt(MDLVertexAttributeData *data, NSUInteger vertex)
     return (const float *) ((const char *) data.dataStart + vertex * data.stride);
 }
 
+// A new descriptor has unused slots, so the attributes in use are the ones with a format.
+static NSUInteger usedAttributes(MDLVertexDescriptor *descriptor)
+{
+    NSUInteger used = 0;
+    for (MDLVertexAttribute *attribute in descriptor.attributes)
+        used += attribute.format != MDLVertexFormatInvalid;
+    return used;
+}
+
 static void testQuad(NSString *directory)
 {
     MDLAsset *asset = loadAsset(directory, @"quad.usda");
@@ -121,12 +130,12 @@ static void testQuad(NSString *directory)
 
     // a new vertex descriptor lays the data out again, converting the formats
     MDLVertexDescriptor *layout = [[[MDLVertexDescriptor alloc] init] autorelease];
-    [layout.attributes addObject:[[[MDLVertexAttribute alloc] initWithName:MDLVertexAttributePosition format:MDLVertexFormatFloat3 offset:0 bufferIndex:0] autorelease]];
-    [layout.attributes addObject:[[[MDLVertexAttribute alloc] initWithName:MDLVertexAttributeTextureCoordinate format:MDLVertexFormatHalf2 offset:12 bufferIndex:0] autorelease]];
-    [layout.attributes addObject:[[[MDLVertexAttribute alloc] initWithName:MDLVertexAttributeNormal format:MDLVertexFormatHalf3 offset:16 bufferIndex:0] autorelease]];
-    [layout.attributes addObject:[[[MDLVertexAttribute alloc] initWithName:MDLVertexAttributeBitangent format:MDLVertexFormatFloat3 offset:0 bufferIndex:1] autorelease]];
-    [layout.layouts addObject:[[[MDLVertexBufferLayout alloc] initWithStride:24] autorelease]];
-    [layout.layouts addObject:[[[MDLVertexBufferLayout alloc] initWithStride:12] autorelease]];
+    [layout addOrReplaceAttribute:[[[MDLVertexAttribute alloc] initWithName:MDLVertexAttributePosition format:MDLVertexFormatFloat3 offset:0 bufferIndex:0] autorelease]];
+    [layout addOrReplaceAttribute:[[[MDLVertexAttribute alloc] initWithName:MDLVertexAttributeTextureCoordinate format:MDLVertexFormatHalf2 offset:12 bufferIndex:0] autorelease]];
+    [layout addOrReplaceAttribute:[[[MDLVertexAttribute alloc] initWithName:MDLVertexAttributeNormal format:MDLVertexFormatHalf3 offset:16 bufferIndex:0] autorelease]];
+    [layout addOrReplaceAttribute:[[[MDLVertexAttribute alloc] initWithName:MDLVertexAttributeBitangent format:MDLVertexFormatFloat3 offset:0 bufferIndex:1] autorelease]];
+    layout.layouts[0].stride = 24;
+    layout.layouts[1].stride = 12;
     mesh.vertexDescriptor = layout;
 
     CHECK(mesh.vertexBuffers.count == 2, "two buffers after the re-layout");
@@ -242,9 +251,9 @@ static void testBuffers(void)
     [copyOfDescriptor attributeNamed:MDLVertexAttributePosition].offset = 100;
     CHECK([descriptor attributeNamed:MDLVertexAttributePosition].offset == 0, "a descriptor copy is deep");
     [descriptor addOrReplaceAttribute:[[[MDLVertexAttribute alloc] initWithName:MDLVertexAttributeNormal format:MDLVertexFormatFloat3 offset:4 bufferIndex:0] autorelease]];
-    CHECK(descriptor.attributes.count == 3 && [descriptor attributeNamed:MDLVertexAttributeNormal].format == MDLVertexFormatFloat3, "replacing keeps the count");
+    CHECK(usedAttributes(descriptor) == 3 && [descriptor attributeNamed:MDLVertexAttributeNormal].format == MDLVertexFormatFloat3, "replacing keeps the count");
     [descriptor removeAttributeNamed:MDLVertexAttributeNormal];
-    CHECK(descriptor.attributes.count == 2 && [descriptor attributeNamed:MDLVertexAttributeNormal] == nil, "removed");
+    CHECK(usedAttributes(descriptor) == 2 && [descriptor attributeNamed:MDLVertexAttributeNormal] == nil, "removed");
 
     // a mesh built by hand, one triangle with 16-bit indices
     float vertices[9] = { 0, 0, 0, 1, 0, 0, 0, 1, 0 };
@@ -254,8 +263,8 @@ static void testBuffers(void)
     MDLSubmesh *submesh = [[[MDLSubmesh alloc] initWithIndexBuffer:indexBuffer indexCount:3 indexType:MDLIndexBitDepthUInt16
                                                        geometryType:MDLGeometryTypeTriangles material:nil] autorelease];
     MDLVertexDescriptor *handDescriptor = [[[MDLVertexDescriptor alloc] init] autorelease];
-    [handDescriptor.attributes addObject:[[[MDLVertexAttribute alloc] initWithName:MDLVertexAttributePosition format:MDLVertexFormatFloat3 offset:0 bufferIndex:0] autorelease]];
-    [handDescriptor.layouts addObject:[[[MDLVertexBufferLayout alloc] initWithStride:12] autorelease]];
+    [handDescriptor addOrReplaceAttribute:[[[MDLVertexAttribute alloc] initWithName:MDLVertexAttributePosition format:MDLVertexFormatFloat3 offset:0 bufferIndex:0] autorelease]];
+    handDescriptor.layouts[0].stride = 12;
     MDLMesh *mesh = [[[MDLMesh alloc] initWithVertexBuffer:vertexBuffer vertexCount:3 descriptor:handDescriptor submeshes:@[submesh]] autorelease];
     [vertexBuffer release];
     [indexBuffer release];

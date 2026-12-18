@@ -66,6 +66,7 @@ id MobileGestalt_get_current_device(void);
 NSString *MobileGestalt_copy_humanReadableProductVersionString_obj(id device);
 NSString *MobileGestalt_copy_productType_obj(id device);
 NSString *MobileGestalt_copy_supplementalBuildVersion_obj(id device);
+NSString *MobileGestalt_copy_uniqueDeviceID_obj(id device);
 NSString *MobileGestalt_copy_userAssignedDeviceName_obj(id device);
 int MobileGestalt_get_cpuType(id device);
 int MobileGestalt_get_cpuSubType(id device);

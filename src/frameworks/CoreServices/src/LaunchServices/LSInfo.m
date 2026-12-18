@@ -227,6 +227,35 @@ CFArrayRef LSCopyApplicationURLsForBundleIdentifier(CFStringRef inBundleIdentifi
 	return retval;
 }
 
+// All the applications Launch Services knows about, as file URLs of their bundles, in a new array the caller releases;
+// an array without elements when it knows none. Private: a bridge to Objective-C calls it with the array's address.
+// QUIRK: the function has a private name and no public documentation. Evidence: black-box observation on macOS 26.7.3
+// (tier 2): it fills in a retained array of file URLs, most of them for .app bundles.
+// Test: tests/src/launchservices_copy_all_application_urls.c
+void _LSCopyAllApplicationURLs(CFArrayRef *outURLs)
+{
+	if (outURLs == NULL)
+		return;
+	NSMutableArray* urls = [[NSMutableArray alloc] init];
+	LSDatabaseRef dq = getDatabaseQueue();
+
+	if (dq != nil)
+	{
+		LS_IN_DATABASE(dq, db) {
+			FMResultSet* rs = [db executeQuery:@"select distinct path from bundle where package_type='APPL'"];
+			while ([rs next])
+			{
+				NSString* path = [rs stringForColumn:@"path"];
+				if (path != nil && bundleIsPresent(path))
+					[urls addObject: [NSURL fileURLWithPath: path isDirectory: YES]];
+			}
+			[rs close];
+		} LS_END_DATABASE;
+	}
+
+	*outURLs = (CFArrayRef) urls;
+}
+
 static NSString* appendRole(NSString* str, NSString* role)
 {
 	if (str == nil)

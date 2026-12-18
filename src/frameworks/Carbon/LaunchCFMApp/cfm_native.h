@@ -57,6 +57,10 @@ struct cfm_native {
 	uint32_t system_zone_at, trap_at;  /* the guest addresses of the system zone record and of the trap stub area */
 	cfm_native_fn loop_fn[3];  /* GetMainEventLoop, InstallEventLoopTimer and RemoveEventLoopTimer, which take and return doubles and are called directly */
 	void *vbl_timer;           /* the event loop timer of the vertical retrace tasks, or NULL */
+	volatile uint32_t vbl_clock;  /* the ticks that mldr's clock has counted since it started (cfm_native.c, native_vbl_hook_start); 4-byte aligned, which it writes */
+	uint32_t vbl_served;       /* the value of vbl_clock when the tasks last ran or the ticks were let go */
+	int vbl_hooked;            /* mldr's clock runs: the tasks also run at the program's safe points */
+	int vbl_busy;              /* the tasks are running (they do not run inside themselves) */
 	uint32_t the_port_at;  /* where InitGraf recorded the application's thePort (cfm_bridge.h): the env's the_port_at */
 	char message[400];
 };

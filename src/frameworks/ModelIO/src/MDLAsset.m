@@ -114,19 +114,25 @@ static const MDLUSDReaderFunctions *USDReader(void)
     }
 
     MDLVertexDescriptor *descriptor = [[[MDLVertexDescriptor alloc] init] autorelease];
-    [descriptor.attributes addObject:[[[MDLVertexAttribute alloc] initWithName:MDLVertexAttributePosition
-        format:MDLVertexFormatFloat3 offset:positionOffset bufferIndex:0] autorelease]];
+    MDLVertexAttribute *attribute = [[MDLVertexAttribute alloc] initWithName:MDLVertexAttributePosition
+        format:MDLVertexFormatFloat3 offset:positionOffset bufferIndex:0];
+    [descriptor addOrReplaceAttribute:attribute];
+    [attribute release];
     if (data->normals != NULL)
     {
-        [descriptor.attributes addObject:[[[MDLVertexAttribute alloc] initWithName:MDLVertexAttributeNormal
-            format:MDLVertexFormatFloat3 offset:normalOffset bufferIndex:0] autorelease]];
+        attribute = [[MDLVertexAttribute alloc] initWithName:MDLVertexAttributeNormal
+            format:MDLVertexFormatFloat3 offset:normalOffset bufferIndex:0];
+        [descriptor addOrReplaceAttribute:attribute];
+        [attribute release];
     }
     if (data->texcoords != NULL)
     {
-        [descriptor.attributes addObject:[[[MDLVertexAttribute alloc] initWithName:MDLVertexAttributeTextureCoordinate
-            format:MDLVertexFormatFloat2 offset:textureCoordinateOffset bufferIndex:0] autorelease]];
+        attribute = [[MDLVertexAttribute alloc] initWithName:MDLVertexAttributeTextureCoordinate
+            format:MDLVertexFormatFloat2 offset:textureCoordinateOffset bufferIndex:0];
+        [descriptor addOrReplaceAttribute:attribute];
+        [attribute release];
     }
-    [descriptor.layouts addObject:[[[MDLVertexBufferLayout alloc] initWithStride:stride] autorelease]];
+    descriptor.layouts[0].stride = stride;
 
     id<MDLMeshBuffer> vertexBuffer = [_allocator newBufferWithData:vertices type:MDLMeshBufferTypeVertex];
 
