@@ -392,6 +392,8 @@ launcher_test muvm_trampoline muvm-trampoline.c muvm-trampoline.c
 launcher_test server server.c launcher-server.c
 launcher_test prefix_state prefix-state.c
 launcher_test profile_prefix profile-prefix.c
+launcher_test marker marker.c launcher-marker.c
+launcher_test status status.c launcher-status.c launcher-mode.c
 
 # launcher-path.c includes darling-config.h, which CMake's configure_file makes from
 # src/include/darling-config.h.in; fill in the same values the package build does (prefix /usr)
