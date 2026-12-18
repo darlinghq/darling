@@ -31,6 +31,13 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 @implementation NSShadow
 
+// QUIRK: +shadow answers a new autoreleased shadow with the defaults of -init. Not in the public headers. Evidence:
+// black-box observation on macOS 26.7.3 (tier 2): +[NSShadow shadow] exists and gives a shadow with no offset, no blur
+// and the same colour as +alloc/-init. Test: tests/shadow-convenience-constructor.m
++ (NSShadow *) shadow {
+    return [[[self alloc] init] autorelease];
+}
+
 - init {
     _offset = NSMakeSize(0, 0); // what is the default?
     // Black with one third alpha, supplied by AppKit.
