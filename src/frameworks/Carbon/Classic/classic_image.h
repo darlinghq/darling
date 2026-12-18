@@ -140,6 +140,7 @@ struct classic_image {
 	struct classic_region world;  /* the A5 world: the globals below A5, the application parameters and jump table above */
 	struct classic_region stack;
 	struct classic_region app_files;  /* the Finder information of an empty list of files, mapped by classic_segload_init */
+	struct classic_region sound;  /* the sound buffers of the Sound Driver: the alternate one, then the main one at the end (classic_lowmem_sound_buffers) */
 	struct classic_region extra[CLASSIC_IMAGE_EXTRA];  /* the stacks of the threads that run 68k routines the Toolbox calls back (classic_image_add_region) */
 	size_t nextra;
 	uint32_t a5, stack_base, appl_limit, jt_offset, jt_length, identity;  /* what the low-memory globals are set from */
