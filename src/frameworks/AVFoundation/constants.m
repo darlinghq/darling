@@ -64,6 +64,9 @@ NSString *const AVPlayerItemTimeJumpedNotification = @"AVPlayerItemTimeJumpedNot
 NSNotificationName const AVSampleBufferAudioRendererWasFlushedAutomaticallyNotification = @"AVSampleBufferAudioRendererWasFlushedAutomaticallyNotification";
 NSString *const AVSampleRateKey = @"AVSampleRateKey";
 NSString *const AVURLAssetPreferPreciseDurationAndTimingKey = @"AVURLAssetPreferPreciseDurationAndTimingKey";
+// The header gives no string value; the symbol name is used, as for the keys above.
+// Test: tests/src/avf_gaps.m
+NSString *const AVURLAssetShouldParseExternalSphericalTagsKey = @"AVURLAssetShouldParseExternalSphericalTagsKey";
 NSString *const AVVideoAverageBitRateKey = @"AverageBitRate";
 NSString *const AVVideoCodecAppleProRes422 = @"apcn";
 NSString *const AVVideoCodecAppleProRes4444 = @"ap4h";

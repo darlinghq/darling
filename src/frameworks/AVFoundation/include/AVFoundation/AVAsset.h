@@ -30,6 +30,7 @@
 @class AVAssetInternal;
 
 extern NSString *const AVURLAssetPreferPreciseDurationAndTimingKey;
+extern NSString *const AVURLAssetShouldParseExternalSphericalTagsKey;
 
 @interface AVAsset : NSObject <AVAsynchronousKeyValueLoading> {
 @private
