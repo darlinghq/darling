@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Threads of the private libSystem: the launcher's thread service starts them (public POSIX calls, launch.c), this file registers each
-// one under its tpidrro_el0 value (read only, set by the kernel), runs its function and its cleanup. Sources: PROVENANCE.md, stage 6.
+// Threads of the private libSystem: the launcher's thread service starts them (launch.c); each is registered under its tpidrro_el0 value
+// (read only, kernel-set), runs its function, then its cleanup.
 typedef unsigned long size_t;
 typedef unsigned long u64;
 
 extern long write(int, const void *, size_t);
 extern void _exit(int);
+extern void exit(int);
 
 struct service {
 	int (*create)(void **t, void *(*entry)(void *, void *), void *fn, void *arg, size_t stack);
@@ -72,23 +73,45 @@ int libsystem_thread_registered(void)
 
 u64 libsystem_thread_key(void) { return self_key(); }
 
+// The number of threads in the table.
+int libsystem_thread_live(void)
+{
+	int n = 0;
+	tlock();
+	for (int i = 0; i < SLOTS; i++) n += table[i].key != 0;
+	tunlock();
+	return n;
+}
+
+// What every thread runs last, whether its function returned or called pthread_exit.
+static void thread_cleanup(void) { unregister_self(); }
+
 // The first code of every new thread, called by the launcher's start routine.
 void *libsystem_thread_entry(void *fn, void *arg)
 {
 	register_self();
 	void *r = ((void *(*)(void *))fn)(arg);
-	unregister_self();
+	thread_cleanup();
 	return r;
 }
 
-// Without a thread service (a launcher that offers none) every call that needs one fails: spawn with ENOSYS, join with ESRCH.
-int libsystem_thread_spawn(void *(*fn)(void *), void *arg, void **h)
+__attribute__((noreturn)) void libsystem_thread_exit(void *ret)
 {
-	if (!svc) return 78;
-	return svc->create(h, libsystem_thread_entry, (void *)fn, arg, 0);
+	if (!svc) exit(0); // the only thread, in a launcher without a thread service
+	thread_cleanup();
+	svc->exit(ret);
+	__builtin_unreachable();
 }
 
+// Without a thread service (a launcher that offers none) every call that needs one fails: create with ENOSYS, the others with ESRCH.
+int libsystem_thread_create(void *(*fn)(void *), void *arg, size_t stack, void **h)
+{
+	if (!svc) return 78;
+	return svc->create(h, libsystem_thread_entry, (void *)fn, arg, stack);
+}
 int libsystem_thread_join(void *h, void **ret) { return svc ? svc->join(h, ret) : 3; }
+int libsystem_thread_detach(void *h) { return svc ? svc->detach(h) : 3; }
+void *libsystem_thread_host_self(void) { return svc ? svc->self() : 0; }
 
 // Reads thread_service=HEX from the apple vector (if any) and registers the main thread.
 __attribute__((visibility("hidden"))) void libsystem_thread_init(char **apple)

@@ -9,7 +9,6 @@ OUT="${OUT:-$REPO/build-macos/dyld/out}"
 T="$OUT/test"
 D="$OUT/lock"
 LS="$REPO/src/startup/mldr/macos/libsystem"
-export LS_TEST_HOOKS=1 # the guest starts its threads through the test-only exports
 export MUSL="${MUSL:-$REPO/build-macos/musl}"
 [ -x "$T/launch" ] && [ -x "$T/dyld" ] || { echo "FAIL: $T/launch and $T/dyld are missing; run run.sh"; exit 2; }
 limit() { perl -e 'alarm 40; exec @ARGV' -- "$@"; }
@@ -49,7 +48,7 @@ for i in $(seq 0 15); do
 	clang -arch arm64 -O2 -ffreestanding -fno-builtin -nostdlib -dynamiclib -Wl,-no_fixup_chains -Wl,-not_for_dyld_shared_cache -install_name "/app/lib/libLK$i.dylib" -L"$LS" -lSystem "$HERE/lock_lib.c" -o "$R/app/lib/libLK$i.dylib"
 	sign "$R/app/lib/libLK$i.dylib"
 done
-clang -arch arm64 -O2 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$D/ls" -lSystem "$HERE/lock_guest.c" -o "$R/app/lock_guest"
+clang -arch arm64 -O2 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$LS" -lSystem "$HERE/lock_guest.c" -o "$R/app/lock_guest"
 sign "$R/app/lock_guest"
 guest() { # dyld root: runs the guest, rc in $rc
 	rc=0; (cd "$D/work" && limit env -i "$T/launch" --root "$2" "$1" "$2/app/lock_guest" < /dev/null > "$D/g.out" 2> "$D/g.err") || rc=$?

@@ -1,9 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Ours only: starts a thread through the launcher's thread service and checks what main can see of it. */
+#include <pthread.h>
 #include <stdio.h>
 
-extern int libsystem_thread_spawn(void *(*)(void *), void *, void **);
-extern int libsystem_thread_join(void *, void **);
 extern int libsystem_thread_registered(void);
 extern unsigned long libsystem_thread_key(void);
 
@@ -21,9 +20,10 @@ static void *worker(void *p)
 int main(void)
 {
 	static struct shared s;
-	void *h = 0, *ret = 0;
-	if (libsystem_thread_spawn(worker, &s, &h)) { printf("spawn failed\n"); return 1; }
-	if (libsystem_thread_join(h, &ret)) { printf("join failed\n"); return 1; }
+	pthread_t h = 0;
+	void *ret = 0;
+	if (pthread_create(&h, 0, worker, &s)) { printf("spawn failed\n"); return 1; }
+	if (pthread_join(h, &ret)) { printf("join failed\n"); return 1; }
 	printf("joined %ld\n", (long)ret);
 	printf("written by the thread: %lu\n", (unsigned long)s.written);
 	printf("tpidrro differs: %s\n", s.key && s.key != libsystem_thread_key() ? "yes" : "NO");

@@ -1,10 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Ours only: two threads load, call and unload the same 16 dylibs, four rounds, in the same order: each load holds dyld's global lock for a while, so they meet there. */
 #include <dlfcn.h>
+#include <pthread.h>
 #include <stdio.h>
-
-extern int libsystem_thread_spawn(void *(*)(void *), void *, void **);
-extern int libsystem_thread_join(void *, void **);
 
 static volatile int ready;
 
@@ -26,11 +24,12 @@ static void *worker(void *p)
 
 int main(void)
 {
-	void *h[2], *r[2];
+	pthread_t h[2];
+	void *r[2];
 	for (int i = 0; i < 2; i++)
-		if (libsystem_thread_spawn(worker, 0, &h[i])) { printf("spawn failed\n"); return 1; }
+		if (pthread_create(&h[i], 0, worker, 0)) { printf("spawn failed\n"); return 1; }
 	for (int i = 0; i < 2; i++)
-		if (libsystem_thread_join(h[i], &r[i])) { printf("join failed\n"); return 1; }
+		if (pthread_join(h[i], &r[i])) { printf("join failed\n"); return 1; }
 	printf("failed loads: %ld %ld\n", (long)r[0], (long)r[1]);
 	return (long)r[0] + (long)r[1] ? 1 : 0;
 }
