@@ -29,6 +29,7 @@ add_framework(IOSurface
         src/IOSurfaceObjC.m
         src/dmabuf.c
         src/diag.m
+        src/IOSurfaceDebugDescription.m
         src/gpubuffer.c
 
     DEPENDENCIES
