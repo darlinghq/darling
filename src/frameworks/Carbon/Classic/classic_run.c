@@ -1466,6 +1466,7 @@ static struct classic_cfm *cfm_of(struct run *r)
 		classic_cfm68k_adapter_set_call(&r->cfm_adapter, cfm_call_vector, r);
 		if (!classic_cfm_init(&r->cfm, &r->cfm_adapter.host, guest_read, (void *)&r->l->env))
 			return NULL;
+		r->cfm.read_fork = r->l->fork_read;
 		r->cfm_ready = 1;
 	}
 	return &r->cfm;
