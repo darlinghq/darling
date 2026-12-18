@@ -763,6 +763,17 @@ static void check_model(enum classic_model model, const char *label)
 	}
 	teardown(&s);
 
+	/* _StackSpace: the bytes between the caller's stack pointer and ApplLimit (Inside Macintosh: Memory, "Stack Space"), in D0; the stack pointer
+	   is the one at the trap instruction, and nothing changes in the stack */
+	if (setup(&s, model)) {
+		uint32_t limit = classic_LMGetApplLimit(&s.l.lm), sp = s.e.img.a7 - 4;  /* the entry point's stack pointer: the return address is on the stack */
+
+		PUT(&s, APP(&s), 0xA065, 0x23C0, HI(OUT(&s)), LO(OUT(&s)), 0x4E75);  /* _StackSpace; MOVE.L D0,OUT; RTS */
+		snprintf(what, sizeof what, "%s: _StackSpace is the stack pointer minus ApplLimit", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && sp > limit && rd32(&s, OUT(&s)) == sp - limit);
+	}
+	teardown(&s);
+
 	/* a trap that exists but has no routine yet */
 	if (setup(&s, model)) {
 		todo = stub_where(&s, is_todo_toolbox);

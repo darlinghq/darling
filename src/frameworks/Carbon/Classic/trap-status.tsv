@@ -329,13 +329,28 @@ SetCPixel	darling
 FillCRect	darling
 FillCRgn	darling
 # The Memory Manager calls on a handle or pointer that need no account of the SIZE partition (Darling's MacMemory.cpp). The calls that allocate,
-# resize or empty a block (SetPtrSize, NewEmptyHandle) would leave the partition charge wrong without a
-# wrapper in classic_mem.c; MaxBlock, PurgeSpace and StackSpace report Darling's fixed figure or the host stack, not the partition's or the 68k's.
+# resize or empty a block go through classic_mem.c, which keeps the partition charge right.
 GetPtrSize	darling		fn24=classic24_GetPtrSize
 HGetState	darling	classic_mem.c: the purgeable bit is kept here (GUESS MM1)	fn=classic_HGetState ptrs=none
 HSetState	darling	classic_mem.c: the purgeable bit is kept here (GUESS MM1)	fn=classic_HSetState ptrs=none
 HPurge	darling	classic_mem.c: the purgeable bit is kept here (GUESS MM1)	fn=classic_HPurge ptrs=none
 HNoPurge	darling	classic_mem.c: the purgeable bit is kept here (GUESS MM1)	fn=classic_HNoPurge ptrs=none
+MaxBlock	darling	the largest free block, nothing compacted or purged (classic_mem.c)	fn=classic_MaxBlock
+MaxBlockSys	darling		fn=classic_MaxBlockSys
+PurgeSpace	darling	total (D0) and contiguous (A0) free space after a general purge, nothing purged (classic_mem.c); the dispatcher restores A0 for a trap word with bit 8 clear, which _PurgeSpace has, so A0 is not seen by a program (GUESS MM2)	fn=classic_PurgeSpace
+PurgeSpaceSys	darling		fn=classic_PurgeSpaceSys
+HandleZone	darling	classic_mem.c	fn=classic_HandleZone ptrs=none
+PtrZone	darling	classic_mem.c	fn=classic_PtrZone ptrs=none
+SetPtrSize	darling	classic_mem.c: the partition charge follows the block	fn=classic_SetPtrSize ptrs=none
+NewEmptyHandle	darling	classic_mem.c	fn=classic_NewEmptyHandle
+TempNewHandle	darling	temporary memory is the system heap's here (classic_mem.c, GUESS TM1)	fn=classic_TempNewHandle
+TempDisposeHandle	darling		fn=classic_TempDisposeHandle ptrs=none
+TempHLock	darling		fn=classic_TempHLock ptrs=none
+TempHUnlock	darling		fn=classic_TempHUnlock ptrs=none
+TempFreeMem	darling		fn=classic_TempFreeMem
+TempMaxMem	darling		fn=classic_TempMaxMem
+TempTopMem	darling		fn=classic_TempTopMem
+StackSpace	classic	SP minus ApplLimit (classic_run.c)
 HSetRBit	darling		fn24=classic24_HSetRBit
 HClrRBit	darling		fn24=classic24_HClrRBit
 RecoverHandle	darling		fn24=classic24_RecoverHandle
