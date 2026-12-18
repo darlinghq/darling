@@ -106,6 +106,8 @@ struct Channel
 	std::unique_ptr<DoubleBuffering> doubleBuffering;
 	std::deque<SndDoubleBufferPtr> doubleBackDue; // buffers whose double-back routine is to be called
 	bool paused = false;
+	Fixed rate = 0x00010000;   // the rate of the sampled sound of the channel, relative to 22254.5 Hz (getRateCmd, rateCmd)
+	Fixed rateBeforePause = 0; // the rate a rateCmd of 0 stopped the sound at
 	bool disposing = false;
 	float volumeLeft = 1, volumeRight = 1;
 	Float64 outputRate = 44100;
@@ -762,6 +764,10 @@ OSErr enqueue(Channel* ch, Item item, bool noWait, bool atFront)
 	return noErr;
 }
 
+// The commands that change and read the pitch of a sampled sound are documented in Inside Macintosh: Sound ("Sound Command Numbers") but
+// are not in the public header. How macOS answers them is not observed here; the behaviour below is the documented one.
+enum { rateCmd = 82, getRateCmd = 85 };
+
 OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 {
 	const unsigned base = cmd.cmd & ~(unsigned) dataOffsetFlag;
@@ -885,8 +891,59 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 				if (ch->items.empty() && !ch->started)
 					ch->outputRate = sourceRate;
 				item.frames = resample(samples, sourceRate, ch->outputRate);
+				ch->rate = (Fixed) (sourceRate / 22254.5454 * 65536.0 + 0.5);
 			}
 			return enqueue(ch, std::move(item), noWait, immediate);
+		}
+
+		case getRateCmd:
+		{
+#if __LP64__
+			return unimpErr;
+#else
+			// the current rate of the channel's sampled sound goes to the Fixed that param2 points at (Inside Macintosh: Sound, "Using
+			// Sound Commands to Change the Pitch")
+			if (cmd.param2 == 0)
+				return paramErr;
+			std::lock_guard<std::mutex> lock(ch->mutex);
+			*(Fixed*) (uintptr_t) cmd.param2 = ch->rate;
+			return noErr;
+#endif
+		}
+
+		case rateCmd:
+		{
+			// Sets the pitch of the sampled sound that is playing, to the rate in param2 (a Fixed relative to 22254.5 Hz): the part of the
+			// sound that is left plays faster or slower, and a rate of 0 stops it until a rate is set again. It has no effect when
+			// nothing is playing (the documented way to pause a sound).
+			const Fixed wanted = (Fixed) cmd.param2;
+			std::lock_guard<std::mutex> lock(ch->mutex);
+			if (wanted == 0)
+			{
+				if (!ch->paused && ch->rate != 0)
+				{
+					ch->rateBeforePause = ch->rate;
+					ch->rate = 0;
+					ch->paused = true;
+					ch->changed.notify_all();
+				}
+				return noErr;
+			}
+			const Fixed before = ch->rate != 0 ? ch->rate : ch->rateBeforePause;
+			if (ch->items.empty() || ch->items.front().kind != Kind::Audio || before == 0)
+				return noErr;
+			if (before != wanted)
+			{
+				Item& front = ch->items.front();
+				std::vector<float> rest(front.frames.begin() + (std::ptrdiff_t) std::min(front.frames.size(), 2 * front.position), front.frames.end());
+				front.frames = resample(rest, (Float64) wanted, (Float64) before);
+				front.position = 0;
+			}
+			ch->rate = wanted;
+			ch->rateBeforePause = 0;
+			ch->paused = false;
+			ch->changed.notify_all();
+			return noErr;
 		}
 
 		default:
