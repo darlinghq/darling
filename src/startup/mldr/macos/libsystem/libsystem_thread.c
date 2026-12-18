@@ -113,7 +113,7 @@ int libsystem_thread_join(void *h, void **ret) { return svc ? svc->join(h, ret) 
 int libsystem_thread_detach(void *h) { return svc ? svc->detach(h) : 3; }
 void *libsystem_thread_host_self(void) { return svc ? svc->self() : 0; }
 
-// Reads thread_service=HEX from the apple vector (if any) and registers the main thread.
+// Reads thread_service=HEX from the apple vector (if any; trusted: only the launcher writes the vector) and registers the main thread.
 __attribute__((visibility("hidden"))) void libsystem_thread_init(char **apple)
 {
 	for (char **a = apple; a && *a; a++) {
