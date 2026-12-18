@@ -140,4 +140,7 @@
 void* NSViewServiceApplicationMain(void);
 void* ViewBridgeAuxiliaryMain(void);
 
+#import <ViewBridge/NSRemoteViewControllerParametersForServiceBase.h>
+#import <ViewBridge/NSRemoteViewControllerParametersForService.h>
+#import <ViewBridge/NSRemoteViewControllerParameters.h>
 #endif
