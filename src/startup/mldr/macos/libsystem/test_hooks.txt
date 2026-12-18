@@ -1,0 +1,5 @@
+_libsystem_thread_entry
+_libsystem_thread_spawn
+_libsystem_thread_join
+_libsystem_thread_registered
+_libsystem_thread_key

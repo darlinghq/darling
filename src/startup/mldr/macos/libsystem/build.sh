@@ -33,11 +33,16 @@ if [ "$ARCH" = arm64 ]; then
 	# MUSL_UNPINNED=1 skips the pin check: only the mutation probes use it, on a copy they changed on purpose
 	[ "${MUSL_UNPINNED:-0}" = 1 ] || "$SRC/libc/fetch.sh" "$MUSL"
 	"$SRC/libc/build_libc.sh" "$MUSL" "$OUT" > /dev/null
-	for c in libsystem_dyld libsystem_malloc libsystem_dl libsystem_tlv libsystem_mach libsystem_bootstrap; do
+	for c in libsystem_dyld libsystem_malloc libsystem_dl libsystem_tlv libsystem_mach libsystem_bootstrap libsystem_thread; do
 		clang -target arm64-apple-macos11 -O2 -ffreestanding -fno-builtin -fno-stack-protector -c "$SRC/$c.c" -o "$OUT/$c.o"
 	done
 	python3 -I "$SRC/tbd_symbols.py" "$SRC/libSystem.tbd" > "$OUT/exports.txt"
-	EXTRA=("$OUT/libsystem_dyld.o" "$OUT/libsystem_malloc.o" "$OUT/libsystem_dl.o" "$OUT/libsystem_tlv.o" "$OUT/libsystem_mach.o" "$OUT/libsystem_bootstrap.o" "$SRC/libsystem_tlv.s" $(cat "$OUT/libc/gen/objs.txt") "$SRC/libc/glue/setjmp.s")
+	# LS_TEST_HOOKS=1 also exports the names in test_hooks.txt, and writes a link stub that lists them to $OUT/libSystem.tbd; the shipped tbd never does
+	if [ -n "${LS_TEST_HOOKS:-}" ]; then
+		cat "$SRC/test_hooks.txt" >> "$OUT/exports.txt"
+		sed "s/\[ dyld_stub_binder,/[ dyld_stub_binder, $(paste -sd, "$SRC/test_hooks.txt" | sed 's/,/, /g'),/" "$SRC/libSystem.tbd" > "$OUT/libSystem.tbd"
+	fi
+	EXTRA=("$OUT/libsystem_dyld.o" "$OUT/libsystem_malloc.o" "$OUT/libsystem_dl.o" "$OUT/libsystem_tlv.o" "$OUT/libsystem_mach.o" "$OUT/libsystem_bootstrap.o" "$OUT/libsystem_thread.o" "$SRC/libsystem_tlv.s" $(cat "$OUT/libc/gen/objs.txt") "$SRC/libc/glue/setjmp.s")
 	LF=(-Wl,-platform_version,macos,11.0,10.13 -Wl,-init_offsets -Wl,-exported_symbols_list,"$OUT/exports.txt"); TGT=(-target arm64-apple-macos11)
 fi
 clang "${TGT[@]}" -dynamiclib -nostdlib -Wl,-no_fixup_chains -Wl,-not_for_dyld_shared_cache ${LF[@]+"${LF[@]}"} \

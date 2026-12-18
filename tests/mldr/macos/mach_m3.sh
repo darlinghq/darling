@@ -29,7 +29,7 @@ clang "${CF[@]}" -c "$MLDR/macho_map.c" -o "$M3/macho_map.o"
 clang "${CF[@]}" -c "$MLDR/gmem.c" -o "$M3/gmem.o"
 clang "${CF[@]}" -c "$DYLD_DIR/launch.c" -o "$M3/launch.o"
 [ -z "$(nm -u "$M3/gmem.o")" ] && [ -z "$(nm -u "$M3/macho_map.o" | grep -v _gmem_)" ] &&
-	[ -z "$(nm -u "$M3/launch.o" | grep -Ev '^(_macho_|_mach_msg$|_mach_msg_overwrite$|_task_get_special_port$|_task_set_special_port$)')" ] ||
+	[ -z "$(nm -u "$M3/launch.o" | grep -Ev '^(_macho_|_mach_msg$|_mach_msg_overwrite$|_task_get_special_port$|_task_set_special_port$|_pthread_|_malloc$|_free$)')" ] ||
 	{ echo "FAIL: launch.o undefined symbols"; nm -u "$M3/launch.o"; exit 5; }
 clang -arch arm64 -nostdlib -Wl,-e,_start -L"$SDK/usr/lib" -lSystem "$M3/macho_map.o" "$M3/gmem.o" "$M3/launch.o" -o "$M3/launch"
 codesign -s - -f "$M3/launch" 2>/dev/null

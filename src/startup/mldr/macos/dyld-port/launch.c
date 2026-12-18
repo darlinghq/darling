@@ -12,6 +12,60 @@ extern int task_get_special_port(uint32_t task, int which, uint32_t *port);
 extern int task_set_special_port(uint32_t task, int which, uint32_t port);
 
 #define STACK_SIZE (1ul << 20)
+
+/* The thread service: the guest libSystem has no way to start a thread of its own (the kernel entry for a new thread is the host
+ * libpthread's), so the launcher offers the public POSIX calls through this table, found in the apple vector as thread_service=HEX. */
+extern int pthread_create(void **, const void *, void *(*)(void *), void *);
+extern int pthread_attr_init(void *);
+extern int pthread_attr_destroy(void *);
+extern int pthread_attr_setstacksize(void *, size_t);
+extern int pthread_join(void *, void **);
+extern int pthread_detach(void *);
+extern void pthread_exit(void *);
+extern void *pthread_self(void);
+extern void *malloc(size_t);
+extern void free(void *);
+
+struct thread_service {
+	int (*create)(void **t, void *(*entry)(void *, void *), void *fn, void *arg, size_t stack);
+	int (*join)(void *t, void **ret);
+	int (*detach)(void *t);
+	void (*exit)(void *ret);
+	void *(*self)(void);
+};
+struct start_ctx { void *(*entry)(void *, void *); void *fn, *arg; };
+
+static void *host_start(void *p)
+{
+	struct start_ctx c = *(struct start_ctx *)p;
+	free(p);
+	return c.entry(c.fn, c.arg);
+}
+
+static int svc_create(void **t, void *(*entry)(void *, void *), void *fn, void *arg, size_t stack)
+{
+	long attr[8]; /* pthread_attr_t is 64 bytes on this host */
+	struct start_ctx *c = malloc(sizeof *c);
+	if (!c) return 12;
+	*c = (struct start_ctx){ entry, fn, arg };
+	pthread_attr_init(attr);
+	if (stack) pthread_attr_setstacksize(attr, stack);
+	int r = pthread_create(t, attr, host_start, c);
+	pthread_attr_destroy(attr);
+	if (r) free(c);
+	return r;
+}
+static struct thread_service service = { svc_create, pthread_join, pthread_detach, pthread_exit, pthread_self };
+static char service_var[32] = "thread_service=";
+
+static void hex(unsigned long v, char *out)
+{
+	int n = 0;
+	for (unsigned long t = v; t; t >>= 4) n++;
+	if (!n) n = 1;
+	out[n] = 0;
+	while (n--) { out[n] = "0123456789abcdef"[v & 15]; v >>= 4; }
+}
 #define F_GETPATH 50
 #define PATH_MAX 1024
 
@@ -82,7 +136,7 @@ long start(long argc, char **argv)
 	if (sys_mprotect((void *)r, 0x4000, 0) < 0) macho_die("guard page failed"); /* the stack grows down from the middle */
 	char **vec = (char **)(r + STACK_SIZE / 2 + 8);
 	char *str = (char *)r + STACK_SIZE - 0x8000, *str_end = (char *)r + STACK_SIZE;
-	if (2 + (gargc + 1) + (nenv + 2) + 4 > 0x2000) macho_die("too many arguments");
+	if (2 + (gargc + 1) + (nenv + 2) + 5 > 0x2000) macho_die("too many arguments");
 	static struct darling_mach_host_ops g_mach_ops;
 	g_mach_ops.magic = DARLING_MACH_HOST_OPS_MAGIC;
 	g_mach_ops.version = DARLING_MACH_HOST_OPS_VER;
@@ -118,6 +172,8 @@ long start(long argc, char **argv)
 	vec[k++] = put(&str, str_end, apple);
 	vec[k++] = put(&str, str_end, opsvar);
 	if (modevar[0]) vec[k++] = put(&str, str_end, modevar);
+	hex((unsigned long)&service, service_var + 15);
+	vec[k++] = put(&str, str_end, service_var);
 	vec[k++] = 0;
 
 	__asm__ volatile("mov sp, %0\n\tbr %1" :: "r"(vec), "r"(dyld.entry) : "memory");

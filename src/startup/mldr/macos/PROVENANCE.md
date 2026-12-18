@@ -620,6 +620,17 @@ FEX harness, misaligned locked operations: `StrictInProcessSplitLocks` is not se
   self-test function itself is exercised here (no dyld run).
 - machsrv does not require the `type` key of a lookup (the unchanged hostile probe lacks it); the real launchd does.
 
+## Guest dyld, stage 6: the thread service (`libsystem/libsystem_thread.c`, `dyld-port/{launch.c,threads.sh}`)
+
+Statement for this stage: **the libpthread and xnu pthread sources were not opened** and no debugger or disassembler touched an Apple binary. libSystem files stay
+GPL-3.0-only with no APSL text.
+
+- Thread start. The launcher calls the public POSIX `pthread_create`, `pthread_join`, `pthread_detach`, `pthread_exit` and `pthread_self` of the host and passes
+  the address of the table as `thread_service=HEX` in the apple vector (our own key). That each guest thread is a distinct host thread is shown by our own probe
+  `thr_probe.c` and by the mutation `mut_launch` in `threads.sh` (the service runs the function on the calling thread): the probe's join
+  then fails. Interface fact: the kernel gives each thread a read-only `tpidrro_el0` (low 3 bits hold the CPU number), which `dyld-port/rt/rt_sys.c`
+  already reads; `libsystem_thread.c` reads it and never writes it.
+
 ## Mach layer M1 (`machsrv/`, `tests/mldr/macos/probes/mach/e4_regcap.c`, checked 2026-12-14)
 
 Clean-room as in M0: public SDK headers and black-box observation only; no xnu, launchd or libxpc source, no disassembly; the APSL

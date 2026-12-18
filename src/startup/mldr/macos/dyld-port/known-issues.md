@@ -110,3 +110,11 @@ defaults and the host libSystem are the D0 reference (stdout, stderr and exit st
   beyond 16 bytes stop the process. Descriptors are rewritten when dyld reports the image, so a variable touched by an initialiser that runs before libSystem's own
   (none can: libSystem initialises first) would stop with `used before its image was registered`. `_tlv_atexit` destructors run at `exit` (the only thread's exit), newest first, before the atexit handlers as on the host; a C++ runtime
   that registers them per variable has not been tried (no C++ guest yet). dyld never unloads an image that has thread-local variables (a dlclose keeps them usable, as on the host).
+
+## Stage 6 (threads in the private libSystem, arm64)
+
+- **The guest runtime depends on the host libpthread.** A thread is started by the launcher's thread service (`launch.c`, `thread_service=HEX` in the apple vector)
+  through the host's public POSIX `pthread_create`; the guest never links libpthread, but its threads run on host-created threads (`threads.sh`, mutation
+  `mut_launch`). A launcher that is not a host process would need another start routine. Rejected: raw `bsdthread_create` (enters host code) and Mach thread creation.
+- **A launcher without a thread service** (the in-launcher driver of `tests/mldr/macos`) still runs the private libSystem: the spawn returns ENOSYS and everything
+  else works on the main thread.

@@ -212,6 +212,7 @@ extern void libsystem_mach_init(char **, char **);
 extern u32 mach_task_self(void);
 extern int task_get_special_port(u32, int, u32 *);
 extern u32 mach_task_self_, bootstrap_port;
+extern void libsystem_thread_init(char **);
 #endif
 
 // dyld runs this first of all initialisers, with the program's arguments; registering the table is what tells it libSystem is ready.
@@ -224,6 +225,7 @@ CTOR static void libsystem_init(int argc, char **argv, char **envp, char **apple
 	reg(&helpers);
 #ifndef LS_UNIT_TEST
 	libc_init(argc, argv, envp, apple);
+	libsystem_thread_init(apple);
 	libsystem_tlv_init(); // after libc_init: the add-image callbacks run now for the images already loaded
 	libsystem_mach_init(envp, apple); // a kernel whose mach_msg2 layout differs switches to host fallback or exits 70
 	mach_task_self_ = mach_task_self();
