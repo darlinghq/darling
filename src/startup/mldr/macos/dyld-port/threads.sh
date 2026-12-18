@@ -41,6 +41,15 @@ echo "== a thread started through the service"
 check "$T/launch" "$R" || { echo "FAIL: $(check "$T/launch" "$R" 2>&1)"; exit 1; }
 echo "ok: the guest started a thread, joined it (value 7), saw its write, a tpidrro of its own, and both threads registered"
 
+echo "== the thread table under eight simultaneous registrations (host unit test)"
+tunit() { clang -arch arm64 -O2 -w "$HERE/thread_unit.c" "$1" -I"$LS" -o "$D/thread_unit" && limit "$D/thread_unit" > "$D/tunit.out" 2>&1; }
+tunit "$LS/libsystem_thread.c" || { echo "FAIL: $(cat "$D/tunit.out")"; exit 1; }
+echo "ok: 300 rounds of 8 threads registering together each find themselves ($(cat "$D/tunit.out"))"
+sed 's/^static void tlock(void) .*/static void tlock(void) {}/' "$LS/libsystem_thread.c" > "$D/mut_thread_nolock.c"
+cmp -s "$D/mut_thread_nolock.c" "$LS/libsystem_thread.c" && { echo "FAIL: mutation table_lock_noop changed nothing"; exit 1; }
+if tunit "$D/mut_thread_nolock.c"; then echo "FAIL: mutation 'table_lock_noop' survived"; exit 1; fi
+echo "ok: mutation 'table_lock_noop' is caught ($(head -c 60 "$D/tunit.out" | tr '\n' ' '))"
+
 echo "== mutation probes"
 MD="$REPO/src/startup/mldr"
 CF=(-arch arm64 -O2 -fno-stack-protector -ffreestanding -fno-builtin -I"$REPO/src/startup/mldr/macos" -I"$MD")
