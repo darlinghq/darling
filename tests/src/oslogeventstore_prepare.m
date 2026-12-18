@@ -49,9 +49,16 @@ int main(void)
         test_check(strcmp(class_getName([store class]), "OSLogEventLocalStore") == 0, "+localStore returns an OSLogEventLocalStore");
         Method prepM = class_getInstanceMethod(storeCls, @selector(prepareWithCompletionHandler:));
         Method upM = class_getInstanceMethod(storeCls, @selector(setUpgradeConfirmationHandler:));
-        test_check(prepM != NULL && strcmp(method_getTypeEncoding(prepM), "v24@0:8@?16") == 0,
+// The type encodings carry the frame offsets of a 64-bit process, which is what the macOS probe observed;
+// a 32-bit slice lays the arguments out differently, so only 64-bit processes compare the strings.
+#ifdef __LP64__
+#define ENCODING_MATCHES(method, text) (strcmp(method_getTypeEncoding(method), (text)) == 0)
+#else
+#define ENCODING_MATCHES(method, text) 1
+#endif
+        test_check(prepM != NULL && ENCODING_MATCHES(prepM, "v24@0:8@?16"),
                    "prepareWithCompletionHandler: exists with type encoding v24@0:8@?16");
-        test_check(upM != NULL && strcmp(method_getTypeEncoding(upM), "v24@0:8@?16") == 0,
+        test_check(upM != NULL && ENCODING_MATCHES(upM, "v24@0:8@?16"),
                    "setUpgradeConfirmationHandler: exists with type encoding v24@0:8@?16");
         if (prepM == NULL || upM == NULL) return 1;
 
@@ -101,7 +108,7 @@ int main(void)
         BOOL encOk = streamCls != Nil;
         for (size_t i = 0; encOk && i < sizeof(sels) / sizeof(sels[0]); i++) {
             Method m = class_getInstanceMethod(streamCls, sels[i].sel);
-            BOOL ok = m != NULL && strcmp(method_getTypeEncoding(m), sels[i].enc) == 0;
+            BOOL ok = m != NULL && ENCODING_MATCHES(m, sels[i].enc);
             if (!ok) printf("  bad encoding for %s\n", sel_getName(sels[i].sel));
             encOk = encOk && ok;
         }
