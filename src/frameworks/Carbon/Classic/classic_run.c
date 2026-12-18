@@ -1172,9 +1172,9 @@ static int checked_resource(void *ctx, uint32_t type, int16_t id, const uint8_t 
 	return found;
 }
 
-static int segment_code_hook(void *ctx, int16_t id, const uint8_t **data, uint32_t *size)
+static int segment_code_hook(void *ctx, int16_t id, const uint8_t **data, uint32_t *size, uint32_t *handle)
 {
-	return hooked_resource(ctx, CLASSIC_RES_CODE, id, data, size, NULL);
+	return hooked_resource(ctx, CLASSIC_RES_CODE, id, data, size, handle);
 }
 
 /* The Resource Manager's calls that hand out a handle while the program has patched $A0FC. A look-up goes with ResLoad off, which gives the
