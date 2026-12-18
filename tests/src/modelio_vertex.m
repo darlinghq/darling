@@ -89,11 +89,130 @@ static void testVertexAttributesAndLayouts(void)
 }
 
 
+static void testVertexDescriptor(void)
+{
+    MDLVertexDescriptor *desc = [[MDLVertexDescriptor alloc] init];
+    CHECK(desc.attributes.count == 31);
+    CHECK(desc.layouts.count == 31);
+    CHECK(desc.attributes[0].format == MDLVertexFormatInvalid);
+    CHECK(desc.layouts[0].stride == 0);
+    CHECK([desc attributeNamed:MDLVertexAttributePosition] == nil);
+
+    MDLVertexAttribute *pos = [[MDLVertexAttribute alloc] initWithName:MDLVertexAttributePosition
+                                                                format:MDLVertexFormatFloat3
+                                                                offset:99
+                                                           bufferIndex:0];
+    MDLVertexAttribute *halfNorm = [[MDLVertexAttribute alloc] initWithName:MDLVertexAttributeNormal
+                                                                     format:MDLVertexFormatHalf2
+                                                                     offset:99
+                                                                bufferIndex:0];
+    MDLVertexAttribute *packed = [[MDLVertexAttribute alloc] initWithName:MDLVertexAttributeColor
+                                                                   format:MDLVertexFormatInt1010102Normalized
+                                                                   offset:99
+                                                              bufferIndex:0];
+    MDLVertexAttribute *upacked = [[MDLVertexAttribute alloc] initWithName:MDLVertexAttributeTangent
+                                                                    format:MDLVertexFormatUInt1010102Normalized
+                                                                    offset:99
+                                                               bufferIndex:0];
+    MDLVertexAttribute *uv = [[MDLVertexAttribute alloc] initWithName:MDLVertexAttributeTextureCoordinate
+                                                               format:MDLVertexFormatFloat2
+                                                               offset:99
+                                                          bufferIndex:1];
+
+    [desc addOrReplaceAttribute:pos];
+    [desc addOrReplaceAttribute:halfNorm];
+    [desc addOrReplaceAttribute:packed];
+    [desc addOrReplaceAttribute:upacked];
+    [desc addOrReplaceAttribute:uv];
+
+    // The descriptor stores copies: equal values, distinct objects.
+    CHECK([[desc attributeNamed:MDLVertexAttributePosition] isEqual:pos]);
+    CHECK([desc attributeNamed:MDLVertexAttributePosition] != pos);
+    CHECK([[desc attributeNamed:MDLVertexAttributeTextureCoordinate] isEqual:uv]);
+
+    MDLVertexAttribute *pos2 = [[MDLVertexAttribute alloc] initWithName:MDLVertexAttributePosition
+                                                                 format:MDLVertexFormatFloat4
+                                                                 offset:0
+                                                            bufferIndex:0];
+    [desc addOrReplaceAttribute:pos2];
+    CHECK([[desc attributeNamed:MDLVertexAttributePosition] isEqual:pos2]);
+    CHECK([desc.attributes[0] isEqual:pos2]);
+    pos2.offset = 77;
+    CHECK([desc attributeNamed:MDLVertexAttributePosition].offset == 0);
+
+    [desc setPackedOffsets];
+    [desc setPackedStrides];
+    CHECK([desc attributeNamed:MDLVertexAttributePosition].offset == 0);
+    CHECK([desc attributeNamed:MDLVertexAttributeNormal].offset == 16);
+    CHECK([desc attributeNamed:MDLVertexAttributeColor].offset == 20);
+    CHECK([desc attributeNamed:MDLVertexAttributeTangent].offset == 24);
+    CHECK([desc attributeNamed:MDLVertexAttributeTextureCoordinate].offset == 0);
+    CHECK(desc.layouts[0].stride == 28);
+    CHECK(desc.layouts[1].stride == 8);
+    CHECK(desc.layouts[2].stride == 0);
+
+
+    MDLVertexDescriptor *cloned = [[MDLVertexDescriptor alloc] initWithVertexDescriptor:desc];
+    CHECK([cloned isEqual:desc] && [cloned hash] == [desc hash]);
+    cloned.layouts[0].stride = 128;
+    CHECK(desc.layouts[0].stride == 28 && ![cloned isEqual:desc]);
+
+    MDLVertexDescriptor *copyDesc = [desc copy];
+    CHECK([copyDesc isEqual:desc]);
+    [copyDesc removeAttributeNamed:MDLVertexAttributeTangent];
+    CHECK([copyDesc attributeNamed:MDLVertexAttributeTangent] == nil);
+    CHECK(copyDesc.attributes.count == 31);
+    CHECK([desc attributeNamed:MDLVertexAttributeTangent] != nil);
+
+    [desc reset];
+    CHECK(desc.attributes.count == 31 && desc.layouts.count == 31);
+    CHECK([desc attributeNamed:MDLVertexAttributePosition] == nil);
+    CHECK(desc.layouts[0].stride == 0);
+
+    [pos release];
+    [pos2 release];
+    [halfNorm release];
+    [packed release];
+    [upacked release];
+    [uv release];
+    [cloned release];
+    [copyDesc release];
+    [desc release];
+}
+
+static void testDescriptorInvalidEntries(void)
+{
+    MDLVertexDescriptor *desc = [[MDLVertexDescriptor alloc] init];
+    MDLVertexAttribute *unset = [[MDLVertexAttribute alloc] initWithName:@"x"
+                                                                  format:MDLVertexFormatInvalid
+                                                                  offset:0
+                                                             bufferIndex:0];
+    [desc addOrReplaceAttribute:unset];
+    CHECK([desc attributeNamed:@"x"] == nil);
+    MDLVertexAttribute *live = [[MDLVertexAttribute alloc] initWithName:@"x"
+                                                                 format:MDLVertexFormatFloat2
+                                                                 offset:0
+                                                            bufferIndex:0];
+    [desc addOrReplaceAttribute:live];
+    CHECK([desc attributeNamed:@"x"].format == MDLVertexFormatFloat2);
+    live.format = MDLVertexFormatFloat3;
+    [desc addOrReplaceAttribute:live];
+    CHECK([desc attributeNamed:@"x"].format == MDLVertexFormatFloat3);
+    [desc removeAttributeNamed:@"x"];
+    CHECK([desc attributeNamed:@"x"] == nil);
+    CHECK(desc.attributes.count == 31);
+    [unset release];
+    [live release];
+    [desc release];
+}
+
 int main(void)
 {
     @autoreleasepool {
         testConstantsAndTypes();
         testVertexAttributesAndLayouts();
+        testVertexDescriptor();
+        testDescriptorInvalidEntries();
     }
     if (g_failures == 0) {
         printf("PASS\n");
