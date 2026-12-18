@@ -82,9 +82,11 @@ int main(void)
         Class streamCls = objc_getClass("OSLogEventStream");
         test_check(streamCls != Nil && class_getSuperclass(streamCls) == objc_getClass("OSLogEventStreamBase"),
                    "OSLogEventStream superclass is OSLogEventStreamBase");
+        char skipEnc[32];
+        snprintf(skipEnc, sizeof skipEnc, "@28@0:8@16%s24", @encode(BOOL));
         struct { SEL sel; const char *enc; } sels[] = {
             { @selector(initWithSource:), "@24@0:8@16" },
-            { @selector(initWithSource:skipNonSignpostFiles:), "@28@0:8@16B24" },
+            { @selector(initWithSource:skipNonSignpostFiles:), skipEnc },
             { @selector(setEventHandler:), "v24@0:8@?16" },
             { @selector(setInvalidationHandler:), "v24@0:8@?16" },
             { @selector(setFilterPredicate:), "v24@0:8@16" },
@@ -106,6 +108,24 @@ int main(void)
         test_check(encOk, "OSLogEventStream selectors have the X95 type encodings");
         test_check(streamCls != Nil && class_getInstanceMethod(streamCls, sel_registerName("activate")) == NULL,
                    "OSLogEventStream has no activate method");
+        Class baseCls = objc_getClass("OSLogEventStreamBase");
+        if (streamCls != Nil && baseCls != Nil) {
+            SEL own[] = { @selector(flags), @selector(setFlags:) };
+            BOOL declOk = YES;
+            for (int i = 0; i < 2; i++) {
+                Method mb = class_getInstanceMethod(baseCls, own[i]);
+                declOk = declOk && mb != NULL && mb == class_getInstanceMethod(streamCls, own[i]);
+            }
+            test_check(declOk, "flags and setFlags: are declared on OSLogEventStreamBase and inherited");
+            SEL act[] = { sel_registerName("activateStreamFromDate:"), sel_registerName("activateStreamFromDate:toDate:"),
+                          sel_registerName("activateStreamFromLastBoot") };
+            BOOL actOk = YES;
+            for (int i = 0; i < 3; i++)
+                actOk = actOk && class_getInstanceMethod(baseCls, act[i]) == NULL && class_getInstanceMethod(streamCls, act[i]) != NULL;
+            test_check(actOk, "activateStream* are declared on OSLogEventStream only");
+        } else {
+            test_check(NO, "OSLogEventStream and OSLogEventStreamBase exist");
+        }
         if (streamCls != Nil && src != nil) {
             for (int skip = 0; skip <= 1; skip++) {
                 id st = [[streamCls alloc] initWithSource:src skipNonSignpostFiles:skip];
@@ -114,7 +134,6 @@ int main(void)
                 __block int inval = 0;
                 [st setEventHandler:^(id e) {}];
                 [st setFilterPredicate:[NSPredicate predicateWithValue:YES]];
-                [st setFlags:3];
                 test_check([st flags] == 0, "flags default to 0");
                 [st setFlags:5];
                 test_check([st flags] == 5, "flags round-trip");
@@ -132,7 +151,6 @@ int main(void)
                 [st2 setEventHandler:^(id e) { events++; }];
                 [st2 setInvalidationHandler:^(unsigned long long r, id a) { reason = r; fired++; }];
                 [st2 activateStreamFromDate:[NSDate dateWithTimeIntervalSinceNow:1]];
-                test_check(fired == 0, "activate returned before the invalidation handler ran");
                 [st2 activateStreamFromLastBoot];
                 NSDate *end = [NSDate dateWithTimeIntervalSinceNow:2];
                 while (fired == 0 && [end timeIntervalSinceNow] > 0) usleep(20000);

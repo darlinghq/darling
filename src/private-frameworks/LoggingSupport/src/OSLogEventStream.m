@@ -25,10 +25,8 @@
 // Selector set and encodings from black-box macOS 26.1 probe X95.
 @implementation OSLogEventStream {
     OSLogEventSource *_source;
-    BOOL _skipNonSignpostFiles;
     void (^_eventHandler)(id);
     void (^_invalidationHandler)(unsigned long long, id);
-    NSPredicate *_filterPredicate;
     BOOL _activated;
 }
 
@@ -40,7 +38,6 @@
 - (instancetype)initWithSource:(OSLogEventSource *)source skipNonSignpostFiles:(BOOL)skip {
     if ((self = [super init])) {
         _source = [source retain];
-        _skipNonSignpostFiles = skip;
     }
     return self;
 }
@@ -49,7 +46,6 @@
     [_source release];
     [_eventHandler release];
     [_invalidationHandler release];
-    [_filterPredicate release];
     [super dealloc];
 }
 
@@ -71,10 +67,8 @@
     }
 }
 
+// GUESS: no events are ever delivered, so the predicate (and the skip flag of init) has no effect and is dropped.
 - (void)setFilterPredicate:(NSPredicate *)predicate {
-    NSPredicate *copy = [predicate copy];
-    [_filterPredicate release];
-    _filterPredicate = copy;
 }
 
 // Calls the invalidation handler at most once over the stream's life; invalidate after it is a no-op.
@@ -97,7 +91,9 @@
 
 // Darling has no log store, so activation delivers no events and the stream invalidates itself at once,
 // asynchronously, as X97 saw on macOS (reason 5). GUESS: reason 5 for every activation form and nil as the
-// second argument (X97 did not look either up). A second activation does not fire the handler again.
+// second argument (X97 did not look either up). GUESS: the handler runs on a global queue at default QoS (X97 did
+// not record the thread), and re-arming setInvalidationHandler: after invalidation fires again on a later invalidate
+// (not observed). A second activation does not fire the handler again.
 - (void)activateStream {
     @synchronized (self) {
         if (_activated) return;
