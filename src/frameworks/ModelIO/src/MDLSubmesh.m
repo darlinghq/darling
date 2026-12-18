@@ -25,6 +25,17 @@
 #include <string.h>
 
 #ifdef __LP64__
+static NSUInteger IndexSize(MDLIndexBitDepth type)
+{
+    switch (type)
+    {
+        case MDLIndexBitDepthUInt8: return 1;
+        case MDLIndexBitDepthUInt16: return 2;
+        case MDLIndexBitDepthUInt32: return 4;
+        default: return 0;
+    }
+}
+
 @implementation MDLSubmesh {
     id<MDLMeshBuffer> _indexBuffer;
     NSUInteger _indexCount;
@@ -74,9 +85,12 @@
         [self release];
         return nil;
     }
+    // The count is that of the indices the converted buffer really holds
+    NSUInteger size = IndexSize(indexType);
+    NSUInteger count = converted != nil && size != 0 ? MIN(submesh.indexCount, converted.length / size) : submesh.indexCount;
     return [self initWithName:submesh.name
                   indexBuffer:converted
-                   indexCount:submesh.indexCount
+                   indexCount:count
                     indexType:indexType
                  geometryType:geometryType
                      material:submesh.material];
@@ -93,17 +107,6 @@
 - (id<MDLMeshBuffer>)indexBuffer
 {
     return _indexBuffer;
-}
-
-static NSUInteger IndexSize(MDLIndexBitDepth type)
-{
-    switch (type)
-    {
-        case MDLIndexBitDepthUInt8: return 1;
-        case MDLIndexBitDepthUInt16: return 2;
-        case MDLIndexBitDepthUInt32: return 4;
-        default: return 0;
-    }
 }
 
 - (id<MDLMeshBuffer>)indexBufferAsIndexType:(MDLIndexBitDepth)indexType

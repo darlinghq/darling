@@ -488,13 +488,14 @@ static void testBufferEdgeCases(void)
     CHECK([foreign newBufferFromZone:zone data:seedData type:MDLMeshBufferTypeIndex] == nil);
     [foreign release];
 
-    // Zone sizes that overflow NSUInteger are rejected.
+    // Zone sizes that overflow NSUInteger give the largest capacity, not a wrapped-around one.
     id<MDLMeshBufferZone> overflow = [alloc newZoneForBuffersWithSize:@[@(NSUIntegerMax), @2]
                                                               andType:@[@(MDLMeshBufferTypeVertex), @(MDLMeshBufferTypeIndex)]];
-    CHECK(overflow == nil);
+    CHECK(overflow != nil && overflow.capacity == NSUIntegerMax);
     id<MDLMeshBufferZone> maxZone = [alloc newZoneForBuffersWithSize:@[@(NSUIntegerMax)] andType:nil];
     CHECK(maxZone != nil && maxZone.capacity == NSUIntegerMax);
 
+    [overflow release];
     [maxZone release];
     [zempty release];
     [zbuf release];
@@ -558,6 +559,7 @@ static void testSubmeshIndexConversion(void)
                                                        indexType:MDLIndexBitDepthUInt32
                                                     geometryType:MDLGeometryTypeTriangles];
     CHECK(widened != nil && widened.indexType == MDLIndexBitDepthUInt32 && widened.indexCount == 4);
+    CHECK(widened.indexCount * 4 == widened.indexBuffer.length);
     CHECK(widened.geometryType == MDLGeometryTypeTriangles && [widened.name isEqualToString:@"s"]);
     CHECK(widened.indexBuffer.length == 16);
     const uint32_t *w = (const uint32_t *)[widened.indexBuffer map].bytes;
@@ -588,6 +590,16 @@ static void testSubmeshIndexConversion(void)
                                                  geometryType:MDLGeometryTypeTriangles];
     CHECK(same != nil && same.indexBuffer == s16.indexBuffer);
     [same release];
+
+    // A count that claims more indices than the buffer holds is cut to what is there.
+    const uint16_t short16[2] = {7, 9};
+    MDLSubmesh *sshort = newSubmesh(alloc, short16, sizeof(short16), 5, MDLIndexBitDepthUInt16, MDLGeometryTypeTriangles);
+    MDLSubmesh *cut = [[MDLSubmesh alloc] initWithMDLSubmesh:sshort
+                                                   indexType:MDLIndexBitDepthUInt32
+                                                geometryType:MDLGeometryTypeTriangles];
+    CHECK(cut != nil && cut.indexCount == 2 && cut.indexBuffer.length == 8);
+    [cut release];
+    [sshort release];
 
     // A different geometry type is unsupported.
     MDLSubmesh *lines = [[MDLSubmesh alloc] initWithMDLSubmesh:s16

@@ -31,12 +31,16 @@
 
 - (id<MDLMeshBufferZone>)newZoneForBuffersWithSize:(NSArray<NSNumber *> *)sizes andType:(NSArray<NSNumber *> *)types
 {
+    // The header returns a zone for any sizes. One too big to count has the largest capacity there is rather than a
+    // wrapped-around small one.
     NSUInteger total = 0;
     for (NSNumber *size in sizes)
     {
-        // A zone too big to count is refused rather than wrapped around
         if (__builtin_add_overflow(total, size.unsignedIntegerValue, &total))
-            return nil;
+        {
+            total = NSUIntegerMax;
+            break;
+        }
     }
     return [[MDLMeshBufferZoneDefault alloc] initWithCapacity:total allocator:self];
 }
