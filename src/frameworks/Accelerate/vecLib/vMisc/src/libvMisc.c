@@ -101,30 +101,6 @@ void* VVCOSISIN_(void)
     return NULL;
 }
 
-void* VVCOSPI(void)
-{
-    if (verbose) puts("STUB: VVCOSPI called");
-    return NULL;
-}
-
-void* VVCOSPIF(void)
-{
-    if (verbose) puts("STUB: VVCOSPIF called");
-    return NULL;
-}
-
-void* VVCOSPIF_(void)
-{
-    if (verbose) puts("STUB: VVCOSPIF_ called");
-    return NULL;
-}
-
-void* VVCOSPI_(void)
-{
-    if (verbose) puts("STUB: VVCOSPI_ called");
-    return NULL;
-}
-
 void* VVDIV(void)
 {
     if (verbose) puts("STUB: VVDIV called");
@@ -305,30 +281,6 @@ void* VVNEXTAFTER_(void)
     return NULL;
 }
 
-void* VVNINT(void)
-{
-    if (verbose) puts("STUB: VVNINT called");
-    return NULL;
-}
-
-void* VVNINTF(void)
-{
-    if (verbose) puts("STUB: VVNINTF called");
-    return NULL;
-}
-
-void* VVNINTF_(void)
-{
-    if (verbose) puts("STUB: VVNINTF_ called");
-    return NULL;
-}
-
-void* VVNINT_(void)
-{
-    if (verbose) puts("STUB: VVNINT_ called");
-    return NULL;
-}
-
 void* VVPOWS(void)
 {
     if (verbose) puts("STUB: VVPOWS called");
@@ -353,30 +305,6 @@ void* VVPOWS_(void)
     return NULL;
 }
 
-void* VVSINPI(void)
-{
-    if (verbose) puts("STUB: VVSINPI called");
-    return NULL;
-}
-
-void* VVSINPIF(void)
-{
-    if (verbose) puts("STUB: VVSINPIF called");
-    return NULL;
-}
-
-void* VVSINPIF_(void)
-{
-    if (verbose) puts("STUB: VVSINPIF_ called");
-    return NULL;
-}
-
-void* VVSINPI_(void)
-{
-    if (verbose) puts("STUB: VVSINPI_ called");
-    return NULL;
-}
-
 /*
 void* VVTANHF(void)
 {
@@ -392,30 +320,6 @@ void* VVTANHF_(void)
     return NULL;
 }
 */
-
-void* VVTANPI(void)
-{
-    if (verbose) puts("STUB: VVTANPI called");
-    return NULL;
-}
-
-void* VVTANPIF(void)
-{
-    if (verbose) puts("STUB: VVTANPIF called");
-    return NULL;
-}
-
-void* VVTANPIF_(void)
-{
-    if (verbose) puts("STUB: VVTANPIF_ called");
-    return NULL;
-}
-
-void* VVTANPI_(void)
-{
-    if (verbose) puts("STUB: VVTANPI_ called");
-    return NULL;
-}
 
 void* __cblas_isamax(void)
 {
@@ -2001,30 +1905,6 @@ void* vvcosisinf_(void)
     return NULL;
 }
 
-void* vvcospi(void)
-{
-    if (verbose) puts("STUB: vvcospi called");
-    return NULL;
-}
-
-void* vvcospi_(void)
-{
-    if (verbose) puts("STUB: vvcospi_ called");
-    return NULL;
-}
-
-void* vvcospif(void)
-{
-    if (verbose) puts("STUB: vvcospif called");
-    return NULL;
-}
-
-void* vvcospif_(void)
-{
-    if (verbose) puts("STUB: vvcospif_ called");
-    return NULL;
-}
-
 void* vvdiv(void)
 {
     if (verbose) puts("STUB: vvdiv called");
@@ -2205,30 +2085,6 @@ void* vvnextafterf_(void)
     return NULL;
 }
 
-void* vvnint(void)
-{
-    if (verbose) puts("STUB: vvnint called");
-    return NULL;
-}
-
-void* vvnint_(void)
-{
-    if (verbose) puts("STUB: vvnint_ called");
-    return NULL;
-}
-
-void* vvnintf(void)
-{
-    if (verbose) puts("STUB: vvnintf called");
-    return NULL;
-}
-
-void* vvnintf_(void)
-{
-    if (verbose) puts("STUB: vvnintf_ called");
-    return NULL;
-}
-
 void* vvpows(void)
 {
     if (verbose) puts("STUB: vvpows called");
@@ -2253,30 +2109,6 @@ void* vvpowsf_(void)
     return NULL;
 }
 
-void* vvsinpi(void)
-{
-    if (verbose) puts("STUB: vvsinpi called");
-    return NULL;
-}
-
-void* vvsinpi_(void)
-{
-    if (verbose) puts("STUB: vvsinpi_ called");
-    return NULL;
-}
-
-void* vvsinpif(void)
-{
-    if (verbose) puts("STUB: vvsinpif called");
-    return NULL;
-}
-
-void* vvsinpif_(void)
-{
-    if (verbose) puts("STUB: vvsinpif_ called");
-    return NULL;
-}
-
 /*
 void* vvtanhf(void)
 {
@@ -2292,27 +2124,3 @@ void* vvtanhf_(void)
     return NULL;
 }
 */
-
-void* vvtanpi(void)
-{
-    if (verbose) puts("STUB: vvtanpi called");
-    return NULL;
-}
-
-void* vvtanpi_(void)
-{
-    if (verbose) puts("STUB: vvtanpi_ called");
-    return NULL;
-}
-
-void* vvtanpif(void)
-{
-    if (verbose) puts("STUB: vvtanpif called");
-    return NULL;
-}
-
-void* vvtanpif_(void)
-{
-    if (verbose) puts("STUB: vvtanpif_ called");
-    return NULL;
-}
