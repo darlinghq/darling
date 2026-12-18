@@ -214,6 +214,59 @@ static void gray_port(void)
 	expect(cur != gp, "ClosePort takes the port down");
 }
 
+// A program that writes the base address, row size and bounds into the BitMap of its GrafPort record (offset 2, what SetPortBits does)
+// makes a BitMap of its own of the port: CopyMask with that BitMap as the mask copies where the program's bits are set (the upper half
+// here), also after a call that brings the record up to date (SetPort, GetPort).
+static void bits_mask(void)
+{
+	struct Storage storage;
+	GrafPtr gp = (GrafPtr) storage.bytes;
+	unsigned char* rec = storage.bytes;
+	static unsigned char bits[32 * 4];
+	GWorldPtr src = NULL, dst = NULL;
+	Rect wr = { 0, 0, 32, 32 };
+	RGBColor white = { 0xFFFF, 0xFFFF, 0xFFFF }, black = { 0, 0, 0 };
+	Ptr base = (Ptr) bits;
+	short rowBytes = 4;
+	GrafPtr cur = NULL;
+
+	memset(&storage, 0x5A, sizeof storage);
+	memset(bits, 0xFF, 16 * 4);
+	memset(bits + 16 * 4, 0, 16 * 4);
+	OpenPort(gp);
+	memcpy(rec + 2, &base, sizeof base);
+	memcpy(rec + 6, &rowBytes, sizeof rowBytes);
+	memcpy(rec + 8, &wr, sizeof wr);
+	expect(NewGWorld(&src, 0, &wr, NULL, NULL, 0) == noErr, "NewGWorld (source)");
+	expect(NewGWorld(&dst, 0, &wr, NULL, NULL, 0) == noErr, "NewGWorld (destination)");
+	SetPort((GrafPtr) src);
+	RGBForeColor(&black);
+	PaintRect(&wr);
+	SetPort((GrafPtr) dst);
+	RGBForeColor(&white);
+	PaintRect(&wr);
+	CopyMask((BitMap*) *GetPortPixMap(src), (BitMap*) (rec + 2), (BitMap*) *GetPortPixMap(dst), &wr, &wr, &wr);
+	expect(pixel_differs(GetPortPixMap(dst), 5, 5, 5, 20) == 1, "CopyMask with the BitMap written into the GrafPort record copies where its bits are set");
+	expect(pixel_differs(GetPortPixMap(dst), 5, 5, 25, 20) == 1 && pixel_differs(GetPortPixMap(dst), 5, 20, 25, 20) == 0,
+		"and not where they are clear");
+	SetPort(gp);
+	GetPort(&cur);
+	expect(cur == gp, "SetPort names the record");
+	{
+		Ptr shown;
+		memcpy(&shown, rec + 2, sizeof shown);
+		expect(shown == base, "the record keeps the BitMap that the program wrote after the record was brought up to date");
+	}
+	SetPort((GrafPtr) dst);
+	RGBForeColor(&white);
+	PaintRect(&wr);
+	CopyMask((BitMap*) *GetPortPixMap(src), (BitMap*) (rec + 2), (BitMap*) *GetPortPixMap(dst), &wr, &wr, &wr);
+	expect(pixel_differs(GetPortPixMap(dst), 5, 5, 5, 20) == 1, "the BitMap still masks after SetPort");
+	DisposeGWorld(src);
+	DisposeGWorld(dst);
+	ClosePort(gp);
+}
+
 // A program that stores a pixel map of its own in the portPixMap field of its CGrafPort record (the offset 2 of Inside Macintosh's record) draws
 // into that map's pixels: the port keeps the handle (GetPortPixMap gives it) and takes the map's base address, row size and depth at the
 // next call that names the port, also when the program fills them in after it stored the handle.
@@ -300,6 +353,7 @@ int main(void)
 	own_pixmap();
 	edited_pixmap();
 	gray_port();
+	bits_mask();
 	if (g_failures) {
 		printf("FAIL: %d checks\n", g_failures);
 		return 1;
