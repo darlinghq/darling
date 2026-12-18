@@ -23,12 +23,7 @@
 
 // Darling has no log store, so a stream never delivers an event: the event handler is stored and never called.
 // Selector set and encodings from black-box macOS 26.1 probe X95.
-@implementation OSLogEventStream {
-    OSLogEventSource *_source;
-    void (^_eventHandler)(id);
-    void (^_invalidationHandler)(unsigned long long, id);
-    BOOL _activated;
-}
+@implementation OSLogEventStream
 
 - (instancetype)initWithSource:(OSLogEventSource *)source {
     return [self initWithSource: source skipNonSignpostFiles: NO];

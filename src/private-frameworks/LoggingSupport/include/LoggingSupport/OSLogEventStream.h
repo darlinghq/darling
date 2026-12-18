@@ -22,7 +22,15 @@
 
 @class OSLogEventSource;
 
-@interface OSLogEventStream : OSLogEventStreamBase
+// The instance variables are declared here because the i386 slice (legacy Objective-C ABI) cannot take
+// them in the @implementation block.
+@interface OSLogEventStream : OSLogEventStreamBase {
+@private
+    OSLogEventSource *_source;
+    void (^_eventHandler)(id);
+    void (^_invalidationHandler)(unsigned long long, id);
+    BOOL _activated;
+}
 
 - (instancetype)initWithSource:(OSLogEventSource *)source;
 - (instancetype)initWithSource:(OSLogEventSource *)source skipNonSignpostFiles:(BOOL)skip;
