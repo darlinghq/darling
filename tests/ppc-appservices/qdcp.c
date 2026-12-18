@@ -214,10 +214,91 @@ static void gray_port(void)
 	expect(cur != gp, "ClosePort takes the port down");
 }
 
+// A program that stores a pixel map of its own in the portPixMap field of its CGrafPort record (the offset 2 of Inside Macintosh's record) draws
+// into that map's pixels: the port keeps the handle (GetPortPixMap gives it) and takes the map's base address, row size and depth at the
+// next call that names the port, also when the program fills them in after it stored the handle.
+static void own_pixmap(void)
+{
+	struct Storage storage;
+	CGrafPtr cp = (CGrafPtr) storage.bytes;
+	unsigned char* rec = storage.bytes;
+	static unsigned char buffer[16 * 64];
+	Rect area = { 0, 0, 16, 16 };
+	RGBColor black = { 0, 0, 0 };
+	PixMapHandle own;
+	GrafPtr cur = NULL;
+
+	memset(&storage, 0xA5, sizeof storage);
+	memset(buffer, 0xFF, sizeof buffer);
+	OpenCPort(cp);
+	own = NewPixMap();
+	expect(own != NULL, "NewPixMap");
+	if (own == NULL)
+		return;
+	memcpy(rec + 2, &own, sizeof own);
+	(*own)->baseAddr = (Ptr) buffer;
+	(*own)->rowBytes = (short) (0x8000 | 64);
+	(*own)->bounds = area;
+	(*own)->pixelSize = 32;
+	(*own)->cmpCount = 3;
+	(*own)->cmpSize = 8;
+	memcpy(rec + 16, &area, sizeof area);
+	SetPort((GrafPtr) cp);
+	RGBForeColor(&black);
+	PaintRect(&area);
+	expect(buffer[0] != 0xFF || buffer[1] != 0xFF || buffer[2] != 0xFF, "the port draws into the pixel map stored in portPixMap (%02x %02x %02x %02x)",
+		buffer[0], buffer[1], buffer[2], buffer[3]);
+	expect(buffer[15 * 64 + 60] != 0xFF || buffer[15 * 64 + 61] != 0xFF, "up to the last pixel of the map");
+	expect(GetPortPixMap(cp) == own, "GetPortPixMap gives the program's handle");
+	{
+		PixMapHandle stored;
+		memcpy(&stored, rec + 2, sizeof stored);
+		expect(stored == own, "the record still holds the program's handle after the calls");
+	}
+	GetPort(&cur);
+	expect(cur == (GrafPtr) cp, "the port is still the one in the program's storage");
+	CloseCPort(cp);
+	DisposePixMap(own);
+}
+
+// The other way to give the port pixels of the program's own: it edits the port's pixel map in place, through the handle GetPortPixMap gives,
+// to name a buffer of its own (base address, row size, bounds, depth). The port draws into it from the next call that names the port.
+static void edited_pixmap(void)
+{
+	struct Storage storage;
+	CGrafPtr cp = (CGrafPtr) storage.bytes;
+	unsigned char* rec = storage.bytes;
+	static unsigned char buffer[16 * 64];
+	Rect area = { 0, 0, 16, 16 };
+	RGBColor black = { 0, 0, 0 };
+	PixMapHandle pm;
+
+	memset(&storage, 0xA5, sizeof storage);
+	memset(buffer, 0xFF, sizeof buffer);
+	OpenCPort(cp);
+	pm = GetPortPixMap(cp);
+	(*pm)->baseAddr = (Ptr) buffer;
+	(*pm)->rowBytes = (short) (0x8000 | 64);
+	(*pm)->bounds = area;
+	(*pm)->pixelSize = 32;
+	(*pm)->cmpCount = 3;
+	(*pm)->cmpSize = 8;
+	memcpy(rec + 16, &area, sizeof area);
+	SetPort((GrafPtr) cp);
+	RGBForeColor(&black);
+	PaintRect(&area);
+	expect(buffer[0] != 0xFF || buffer[1] != 0xFF || buffer[2] != 0xFF, "a port whose own pixel map was edited draws into the buffer it names (%02x %02x %02x %02x)",
+		buffer[0], buffer[1], buffer[2], buffer[3]);
+	expect(GetPortPixMap(cp) == pm, "GetPortPixMap still gives the same handle");
+	CloseCPort(cp);
+}
+
 int main(void)
 {
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	color_port();
+	own_pixmap();
+	edited_pixmap();
 	gray_port();
 	if (g_failures) {
 		printf("FAIL: %d checks\n", g_failures);
