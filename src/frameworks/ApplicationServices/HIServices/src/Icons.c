@@ -562,6 +562,15 @@ static OSErr plotCIcon(const Rect *rect, CIconHandle icon, IconTransformType tra
 	}
 	if (!s.pixels || s.width <= 0 || s.height <= 0)
 		return noErr;
+	// QUIRK: plotting a color icon leaves the addresses of its pixel map, mask and bitmap set in the record: the pixel map at the
+	// pixel data, the mask and the bitmap at the mask data (the three are zero after GetCIcon). A program may use the mask or the
+	// bitmap of the icon afterwards (BitMapToRegion on iconMask, CopyBits from it), relying on that. Not documented. Evidence:
+	// black-box observation on macOS 10.14.4 i386 (tier 2), vd-upstream/mac-probes/g8/cicn-plot.py (result in cicn-plot.148.txt): after
+	// PlotCIcon of a 32-bit icon the three addresses are non-zero, the mask's at the mask data.
+	// Test: tests/src/icon_cicn_plot_baseaddr.c
+	ci->iconPMap.baseAddr = (Ptr) s.pixels;
+	ci->iconMask.baseAddr = (Ptr) ci->iconMaskData;
+	ci->iconBMap.baseAddr = (Ptr) ci->iconMaskData;
 	return plotSource(&s, rect, transform, 0);
 }
 
