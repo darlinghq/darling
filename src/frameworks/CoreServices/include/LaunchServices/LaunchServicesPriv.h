@@ -4,6 +4,7 @@
 #include <CoreFoundation/CFDictionary.h>
 #include <CoreFoundation/CFString.h>
 #include <mach/message.h>
+#include <dispatch/dispatch.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -122,6 +123,15 @@ CFTypeRef _LSCopyApplicationInformationItem(LSSessionID sessionID, CFTypeRef asn
 CFDictionaryRef _LSCopyApplicationInformation(LSSessionID sessionID, CFTypeRef asn, int);
 
 LSASNRef _LSASNCreateWithPid(CFAllocatorRef allocator, pid_t pid);
+// ASN as the two 32-bit halves macOS prints (hi=1 for a process, lo=its pid).
+LSASNRef _LSASNCreate(CFAllocatorRef allocator, uint32_t hi, uint32_t lo);
+uint64_t _LSASNToUInt64(LSASNRef asn);
+// 0 for an unknown identifier, 1 for a declared one, 2 for a dynamic one, -1 for NULL.
+long _UTTypeGetStatus(CFStringRef uti);
+LSNotificationID _LSScheduleNotificationOnQueueWithBlock(dispatch_queue_t queue, uint64_t options, void* block);
+OSStatus _LSModifyNotification(LSNotificationID notification, uint64_t options);
+OSStatus _LSUnscheduleNotificationFunction(void* function, void* context);
+long _LSUnregisterURL(CFURLRef url);
 LSASNRef _LSCopyLSASNForAuditToken(LSSessionID sessionID, audit_token_t token);
 
 OSStatus _LSLaunchApplication(CFURLRef appPath);

@@ -1005,6 +1005,27 @@ UTTypeCopyDeclaration(CFStringRef inUTI)
 	return retval;
 }
 
+// Probe X75: 1 for a declared type, 2 for a dynamic identifier, 0 for anything else, -1 for NULL.
+long _UTTypeGetStatus(CFStringRef inUTI)
+{
+	if (inUTI == NULL)
+		return -1;
+
+	NSString *tagClass, *tag, *parent;
+	if (parseDynamicIdentifier((NSString*) inUTI, &tagClass, &tag, &parent))
+		return 2;
+
+	LSDatabaseRef dq = getDatabaseQueue();
+	if (!dq)
+		return 0;
+
+	__block BOOL declared = NO;
+	LS_IN_DATABASE(dq, db) {
+		declared = declaredInDatabase(db, (NSString*) inUTI);
+	} LS_END_DATABASE;
+	return declared ? 1 : 0;
+}
+
 _Nullable CFURLRef
 UTTypeCopyDeclaringBundleURL(CFStringRef inUTI)
 {

@@ -1,0 +1,80 @@
+/*
+This file is part of Darling.
+
+Copyright (C) 2026 Lubos Dolezel
+
+Darling is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Darling is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// Private LaunchServices functions Xcode imports. Behaviour is what the Mac probes X75, X75b and X77
+// observed on macOS 26.1; where only an argument-independent failure value was observed the
+// functions return it and say so.
+#include <LaunchServices/LaunchServices.h>
+#include <LaunchServices/LaunchServicesPriv.h>
+#include <CarbonCore/MacErrors.h>
+#include <dispatch/dispatch.h>
+#include <limits.h>
+#include <sys/stat.h>
+#include <stdint.h>
+
+// A pid ASN is the pid in a CFNumber (_LSASNCreateWithPid) and prints as {hi=1, lo=pid}. Every other pair is kept in a
+// CFData of its 8 bytes, so it cannot collide with a pid ASN and keeps all 64 bits (_LSASNDecode in LSRunning.m).
+extern int _LSASNDecode(LSASNRef asn, uint64_t* outValue);
+
+LSASNRef _LSASNCreate(CFAllocatorRef allocator, uint32_t hi, uint32_t lo)
+{
+	if (hi == 1 && lo >= 1 && lo <= INT_MAX)
+		return _LSASNCreateWithPid(allocator, (pid_t) lo);
+	uint64_t value = ((uint64_t) hi << 32) | lo;
+	return CFDataCreate(allocator, (const UInt8*) &value, sizeof(value));
+}
+
+uint64_t _LSASNToUInt64(LSASNRef asn)
+{
+	uint64_t value = 0;
+	return _LSASNDecode(asn, &value) ? value : 0;
+}
+
+// Probe X77: every argument form tried returned 0 from the scheduling call, so there is no
+// notification to modify or remove, and the other two report that. The argument layout of these
+// three is a GUESS (the probe passed integers and a block in these positions).
+LSNotificationID _LSScheduleNotificationOnQueueWithBlock(dispatch_queue_t queue, uint64_t options, void* block)
+{
+	return 0;
+}
+
+OSStatus _LSModifyNotification(LSNotificationID notification, uint64_t options)
+{
+	return paramErr;
+}
+
+// -13057: the result observed for every argument tried (probe X77); no symbolic name is public.
+OSStatus _LSUnscheduleNotificationFunction(void* function, void* context)
+{
+	return -13057;
+}
+
+// Probe X77: NULL gave paramErr and a URL of a path that does not exist gave kLSApplicationNotFoundErr.
+// GUESS: an existing path is reported as unregistered (noErr), the success value of the public
+// LSRegisterURL sibling.
+long _LSUnregisterURL(CFURLRef url)
+{
+	if (!url)
+		return paramErr;
+	char path[PATH_MAX];
+	struct stat st;
+	if (!CFURLGetFileSystemRepresentation(url, true, (UInt8*) path, sizeof(path)) || stat(path, &st) != 0)
+		return kLSApplicationNotFoundErr;
+	return noErr;
+}
