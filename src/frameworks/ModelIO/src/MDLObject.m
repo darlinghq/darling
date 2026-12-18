@@ -81,41 +81,37 @@
     return NO;
 }
 
+// The object adopts the children into a container of its own, so that adding a child later never edits the caller's
+// container. The accepted children leave their previous parents; self and ancestors are refused.
 - (void)setChildren:(id<MDLObjectContainerComponent>)children
 {
     if (children == _children)
         return;
+    NSMutableArray<MDLObject *> *accepted = [NSMutableArray array];
+    for (MDLObject *child in children)
+    {
+        if (![self isSelfOrDescendantOf:child])
+            [accepted addObject:child];
+    }
     for (MDLObject *old in _children)
     {
         if (old->_parent == self)
             old->_parent = nil;
     }
-    // The caller's container may be shared, so when a child is refused the object keeps a private container of
-    // the others instead of editing the caller's.
-    NSMutableArray<MDLObject *> *accepted = [NSMutableArray array];
-    BOOL refused = NO;
-    for (MDLObject *child in children)
+    for (MDLObject *child in accepted)
     {
-        if ([self isSelfOrDescendantOf:child])
-            refused = YES;
-        else
-            [accepted addObject:child];
+        MDLObject *oldParent = child->_parent;
+        if (oldParent != nil && oldParent != self)
+            [oldParent->_children removeObject:child];
     }
-    id<MDLObjectContainerComponent> newChildren;
-    if (children != nil && !refused)
+    MDLObjectContainer *newChildren = [[MDLObjectContainer alloc] init];
+    for (MDLObject *child in accepted)
     {
-        newChildren = [children retain];
-    }
-    else
-    {
-        newChildren = [[MDLObjectContainer alloc] init];
-        for (MDLObject *child in accepted)
-            [newChildren addObject:child];
+        [newChildren addObject:child];
+        child->_parent = self;
     }
     [_children release];
     _children = newChildren;
-    for (MDLObject *child in accepted)
-        child->_parent = self;
 }
 
 - (MDLObject *)parent

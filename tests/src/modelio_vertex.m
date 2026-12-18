@@ -350,12 +350,36 @@ static void testObjectOwnershipEdgeCases(void)
         [owner addChild:other];
         selfKid.children = owner.children;
         CHECK(selfKid.children.count == 1 && selfKid.children[0] == other);
-        CHECK(other.parent == selfKid && selfKid.parent == owner && owner.children.count == 2);
+        CHECK(other.parent == selfKid && selfKid.parent == owner && owner.children.count == 1);
         [selfKid release];
         [other release];
         [owner release];
     }
     CHECK(g_countedDeallocs == 2);
+
+    // setChildren: takes the children away from their previous parents and keeps its own container
+    MDLObject *mover = [[MDLObject alloc] init];
+    MDLObject *source = [[MDLObject alloc] init];
+    MDLObject *moved = [[MDLObject alloc] init];
+    [source addChild:moved];
+    id<MDLObjectContainerComponent> sourceKids = [source.children retain];
+    mover.children = sourceKids;
+    CHECK(source.children.count == 0 && mover.children.count == 1 && moved.parent == mover);
+    CHECK(mover.children != sourceKids);
+    MDLObjectContainer *standalone = [[MDLObjectContainer alloc] init];
+    MDLObject *member = [[MDLObject alloc] init];
+    [standalone addObject:member];
+    mover.children = standalone;
+    MDLObject *extra = [[MDLObject alloc] init];
+    [mover addChild:extra];
+    CHECK(standalone.count == 1 && mover.children.count == 2 && member.parent == mover);
+    [extra release];
+    [member release];
+    [standalone release];
+    [moved release];
+    [source release];
+    [mover release];
+    [sourceKids release];
 
     [newKids release];
     [oldKids release];
