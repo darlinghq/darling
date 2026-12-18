@@ -22,6 +22,7 @@
 #import <ModelIO/MDLMeshBufferAllocator.h>
 #import <ModelIO/MDLObject.h>
 #import <ModelIO/MDLSubmesh.h>
+#import <ModelIO/MDLTypes.h>
 #import <ModelIO/MDLVertexAttributeData.h>
 #import <ModelIO/MDLVertexDescriptor.h>
 
@@ -51,6 +52,9 @@
                                     tangentAttributeNamed:(NSString *)tangentAttributeName
                                   bitangentAttributeNamed:(NSString *)bitangentAttributeName;
 
+// The box around the position attribute, computed on each call. Invalid (maxBounds below minBounds) when the mesh has
+// no position attribute or no vertices.
+@property (nonatomic, readonly) MDLAxisAlignedBoundingBox boundingBox;
 @property (nonatomic, readonly) NSUInteger vertexCount;
 @property (nonatomic, copy) MDLVertexDescriptor *vertexDescriptor;
 @property (nonatomic, retain) NSArray<id<MDLMeshBuffer>> *vertexBuffers;

@@ -19,9 +19,23 @@
 
 #import <ModelIO/MDLSubmesh.h>
 #import <ModelIO/MDLMaterial.h>
+#import <ModelIO/MDLMeshBufferMap.h>
 #import "MDLInternal.h"
 
+#include <string.h>
+
 #ifdef __LP64__
+static NSUInteger IndexSize(MDLIndexBitDepth type)
+{
+    switch (type)
+    {
+        case MDLIndexBitDepthUInt8: return 1;
+        case MDLIndexBitDepthUInt16: return 2;
+        case MDLIndexBitDepthUInt32: return 4;
+        default: return 0;
+    }
+}
+
 @implementation MDLSubmesh {
     id<MDLMeshBuffer> _indexBuffer;
     NSUInteger _indexCount;
@@ -60,6 +74,28 @@
                  geometryType:geometryType material:material];
 }
 
+- (instancetype)initWithMDLSubmesh:(MDLSubmesh *)submesh
+                         indexType:(MDLIndexBitDepth)indexType
+                      geometryType:(MDLGeometryType)geometryType
+{
+    // Only the index type can change; another topology would need the indices rebuilt
+    id<MDLMeshBuffer> converted = submesh.geometryType == geometryType ? [submesh indexBufferAsIndexType:indexType] : nil;
+    if (submesh == nil || submesh.geometryType != geometryType || (converted == nil && submesh.indexCount > 0))
+    {
+        [self release];
+        return nil;
+    }
+    // The count is that of the indices the converted buffer really holds
+    NSUInteger size = IndexSize(indexType);
+    NSUInteger count = converted != nil && size != 0 ? MIN(submesh.indexCount, converted.length / size) : submesh.indexCount;
+    return [self initWithName:submesh.name
+                  indexBuffer:converted
+                   indexCount:count
+                    indexType:indexType
+                 geometryType:geometryType
+                     material:submesh.material];
+}
+
 - (void)dealloc
 {
     [_indexBuffer release];
@@ -71,6 +107,36 @@
 - (id<MDLMeshBuffer>)indexBuffer
 {
     return _indexBuffer;
+}
+
+- (id<MDLMeshBuffer>)indexBufferAsIndexType:(MDLIndexBitDepth)indexType
+{
+    if (indexType == _indexType)
+        return _indexBuffer;
+    NSUInteger from = IndexSize(_indexType);
+    NSUInteger to = IndexSize(indexType);
+    const char *source = (const char *) [_indexBuffer map].bytes;
+    if (from == 0 || to == 0 || source == NULL)
+        return nil;
+
+    // The indices the buffer really holds
+    NSUInteger count = MIN(_indexCount, _indexBuffer.length / from);
+    NSMutableData *converted = [NSMutableData dataWithLength:count * to];
+    char *destination = converted.mutableBytes;
+    uint64_t largest = to == 4 ? UINT32_MAX : (1ull << (8 * to)) - 1;
+    for (NSUInteger i = 0; i < count; i++)
+    {
+        uint32_t index = 0;
+        if (from == 1)
+            index = (uint8_t) source[i];
+        else
+            memcpy(&index, source + i * from, from);
+        // An index that does not fit is refused, not truncated
+        if (index > largest)
+            return nil;
+        memcpy(destination + i * to, &index, to);
+    }
+    return [[_indexBuffer.allocator newBufferWithData:converted type:MDLMeshBufferTypeIndex] autorelease];
 }
 
 - (NSUInteger)indexCount
