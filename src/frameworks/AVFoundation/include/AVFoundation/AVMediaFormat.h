@@ -5,6 +5,10 @@ typedef NSString *AVMetadataKeySpace;
 
 extern const AVMetadataKeySpace AVMetadataKeySpaceCommon;
 extern const AVMetadataKeySpace AVMetadataKeySpaceQuickTimeUserData;
+extern const AVMetadataKeySpace AVMetadataKeySpaceISOUserData;
+
+typedef NSString *AVMetadataFormat;
+extern const AVMetadataFormat AVMetadataFormatISOUserData;
 
 extern const AVMetadataKey AVMetadataCommonKeyAlbumName;
 extern const AVMetadataKey AVMetadataCommonKeyArtist;

@@ -207,6 +207,11 @@ const AVMetadataKey AVMetadataID3MetadataKeyUserURL = @"WXXX";
 
 // QuickTime four-character identifiers reported by macOS 26.7.3.
 const AVMetadataKeySpace AVMetadataKeySpaceQuickTimeUserData = @"udta";
+
+// Public documentation names the ISO user data format by its registry "org.mp4ra"; the key space value
+// "uiso" is the prefix of the item identifiers (uncertain: not probed on macOS). Test: tests/src/avfoundation_asset_metadata.m
+const AVMetadataKeySpace AVMetadataKeySpaceISOUserData = @"uiso";
+const AVMetadataFormat AVMetadataFormatISOUserData = @"org.mp4ra";
 const AVMetadataKey AVMetadataQuickTimeUserDataKeyTaggedCharacteristic = @"tagc";
 
 const AVCaptureSessionPreset AVCaptureSessionPresetPhoto = @"AVCaptureSessionPresetPhoto";

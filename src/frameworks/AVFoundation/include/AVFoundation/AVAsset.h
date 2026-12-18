@@ -27,6 +27,7 @@
 #import <AVFoundation/AVMediaFormat.h>
 
 @class AVAssetTrack;
+@class AVMetadataItem;
 @class AVAssetInternal;
 
 extern NSString *const AVURLAssetPreferPreciseDurationAndTimingKey;
@@ -50,6 +51,10 @@ extern NSString *const AVURLAssetShouldParseExternalSphericalTagsKey;
 - (NSArray<AVAssetTrack *> *)tracksWithMediaType:(AVMediaType)mediaType;
 - (NSArray<AVAssetTrack *> *)tracksWithMediaCharacteristic:(NSString *)mediaCharacteristic;
 - (AVAssetTrack *)trackWithTrackID:(CMPersistentTrackID)trackID;
+
+@property (nonatomic, readonly) NSArray<AVMetadataItem *> *metadata;
+@property (nonatomic, readonly) NSArray<AVMetadataFormat> *availableMetadataFormats;
+- (NSArray<AVMetadataItem *> *)metadataForFormat:(AVMetadataFormat)format;
 
 @end
 
