@@ -5,6 +5,8 @@
 #include <string.h>
 
 #ifdef DARLING_GUEST
+#include <CommonCrypto/CommonDigest.h>
+#include <CommonCrypto/CommonHMAC.h>
 #include <darling/emulation/linux_premigration/ext/for-platform-identity.h>
 #endif
 
@@ -51,26 +53,26 @@ int main(int argc, char **argv)
         if (![value isKindOfClass:[NSString class]] || !value.length ||
             ![value isEqualToString:identifier(second)] || ![value isEqualToString:identifier(nil)])
             return fail("identifier is empty, mistyped, or unstable across local handles");
-        NSUUID *parsed = [[NSUUID alloc] initWithUUIDString:value];
+        const char *encoded = value.UTF8String;
+        if (!encoded || strlen(encoded) != 40 ||
+            strspn(encoded, "0123456789abcdef") != 40)
+            return fail("identifier does not have 40 lowercase hexadecimal bytes");
 
 #ifdef DARLING_GUEST
-        if (!parsed)
-            return fail("Darling guest identifier is not a UUID");
-        uint8_t bytes[16];
-        [parsed getUUIDBytes:bytes];
-        const BOOL separate = memcmp(bytes, identity.platform_uuid, sizeof(bytes)) != 0;
-        const BOOL customUUID = (bytes[6] & 0xf0) == 0x80 && (bytes[8] & 0xc0) == 0x80;
-        if (!separate || !customUUID)
-            return fail("Darling returned the platform UUID or an invalid custom UUID");
-        puts("PASS: MobileGestalt returns a stable, distinct Darling guest UUID");
+        static const char domain[] = "org.darlinghq.mobilegestalt.local-device-id:v1";
+        uint8_t digest[CC_SHA256_DIGEST_LENGTH];
+        CCHmac(kCCHmacAlgSHA256, identity.platform_uuid, sizeof(identity.platform_uuid),
+            domain, sizeof(domain) - 1, digest);
+        char expected[41];
+        for (size_t i = 0; i < 20; ++i)
+            snprintf(expected + 2 * i, 3, "%02x", (unsigned int)digest[i]);
+        if (strcmp(encoded, expected) != 0 ||
+            memcmp(digest, identity.platform_uuid, sizeof(identity.platform_uuid)) == 0)
+            return fail("Darling identifier differs from the scoped hexadecimal digest");
+        puts("PASS: MobileGestalt returns the stable, distinct 40-hex Darling device identifier");
 #else
-        NSCharacterSet *nonHex = [[NSCharacterSet characterSetWithCharactersInString:@"0123456789ABCDEFabcdef"]
-            invertedSet];
-        printf("PASS: native local handles agree, length=%lu uuid=%d plain_hex=%d\n",
-            (unsigned long)value.length, parsed != nil,
-            [value rangeOfCharacterFromSet:nonHex].location == NSNotFound);
+        puts("PASS: native local handles agree on a 40-hex lowercase identifier");
 #endif
-        [parsed release];
     }
     return 0;
 }

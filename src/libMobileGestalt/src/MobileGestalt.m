@@ -104,12 +104,17 @@ static void loadLocalUniqueDeviceID(void)
     uint8_t digest[CC_SHA256_DIGEST_LENGTH];
     CCHmac(kCCHmacAlgSHA256, identity.platform_uuid, sizeof(identity.platform_uuid),
         domain, sizeof(domain) - 1, digest);
-    digest[6] = (digest[6] & 0x0f) | 0x80; // UUID version 8
-    digest[8] = (digest[8] & 0x3f) | 0x80; // RFC 9562 variant
 
-    NSUUID *uuid = [[NSUUID alloc] initWithUUIDBytes:digest];
-    localUniqueDeviceID = [[uuid UUIDString] copy];
-    [uuid release];
+    // The local device identifier is 20 digest bytes in lowercase hexadecimal.
+    static const char hex[] = "0123456789abcdef";
+    enum { identifierBytes = 20 };
+    char encoded[identifierBytes * 2];
+    for (size_t i = 0; i < identifierBytes; ++i) {
+        encoded[2 * i] = hex[digest[i] >> 4];
+        encoded[2 * i + 1] = hex[digest[i] & 0x0f];
+    }
+    localUniqueDeviceID = [[NSString alloc] initWithBytes:encoded
+        length:sizeof(encoded) encoding:NSASCIIStringEncoding];
 }
 
 NSString *MobileGestalt_copy_uniqueDeviceID_obj(id device)
