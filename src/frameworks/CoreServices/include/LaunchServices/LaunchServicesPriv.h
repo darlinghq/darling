@@ -73,6 +73,10 @@ extern const CFStringRef _kLSOpenOptionArgumentsKey;
 extern const CFStringRef _kLSOpenOptionEnvironmentVariablesKey;
 extern const CFStringRef _kLSAuditTokenKey;
 
+extern const CFStringRef _kLSLaunchBeforeTranslocationLaunchBundlePathKey;
+extern const CFStringRef _kLSOpenOptionAddToRecentsKey;
+extern const CFStringRef _kLSOpenOptionHideKey;
+
 extern const CFStringRef _kLSExecutablePathKey;
 extern const CFStringRef _kLSCheckInTimeKey;
 extern const CFStringRef _kLSDisplayNameKey;
