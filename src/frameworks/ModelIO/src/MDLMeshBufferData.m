@@ -27,24 +27,31 @@
     NSMutableData *_storage;
     MDLMeshBufferType _type;
     NSString *_name;
+    id<MDLMeshBufferAllocator> _allocator;
+    id<MDLMeshBufferZone> _zone;
 }
 
 - (instancetype)initWithType:(MDLMeshBufferType)type length:(NSUInteger)length
 {
-    if ((self = [super init]))
-    {
-        _type = type;
-        _storage = [[NSMutableData alloc] initWithLength:length];
-    }
-    return self;
+    return [self initWithType:type data:[NSMutableData dataWithLength:length] allocator:nil zone:nil];
 }
 
 - (instancetype)initWithType:(MDLMeshBufferType)type data:(NSData *)data
+{
+    return [self initWithType:type data:data allocator:nil zone:nil];
+}
+
+- (instancetype)initWithType:(MDLMeshBufferType)type
+                        data:(NSData *)data
+                   allocator:(id<MDLMeshBufferAllocator>)allocator
+                        zone:(id<MDLMeshBufferZone>)zone
 {
     if ((self = [super init]))
     {
         _type = type;
         _storage = data != nil ? [data mutableCopy] : [[NSMutableData alloc] init];
+        _allocator = [allocator retain];
+        _zone = [zone retain];
     }
     return self;
 }
@@ -53,6 +60,8 @@
 {
     [_storage release];
     [_name release];
+    [_allocator release];
+    [_zone release];
     [super dealloc];
 }
 
@@ -71,8 +80,11 @@
     return _type;
 }
 
+// A buffer made on its own reports the shared default allocator
 - (id<MDLMeshBufferAllocator>)allocator
 {
+    if (_allocator != nil)
+        return _allocator;
     static MDLMeshBufferDataAllocator *shared;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
@@ -83,7 +95,7 @@
 
 - (id<MDLMeshBufferZone>)zone
 {
-    return nil;
+    return _zone;
 }
 
 - (NSString *)name
@@ -120,7 +132,7 @@
 
 - (id)copyWithZone:(NSZone *)zone
 {
-    MDLMeshBufferData *copy = [[MDLMeshBufferData allocWithZone:zone] initWithType:_type data:_storage];
+    MDLMeshBufferData *copy = [[MDLMeshBufferData allocWithZone:zone] initWithType:_type data:_storage allocator:_allocator zone:_zone];
     copy.name = _name;
     return copy;
 }

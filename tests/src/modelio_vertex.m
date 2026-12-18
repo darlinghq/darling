@@ -348,6 +348,118 @@ static void testObjectOwnershipEdgeCases(void)
     [q release];
 }
 
+static void testMeshBuffersAndAllocators(void)
+{
+    __block int deallocCount = 0;
+    uint8_t stackBytes[4] = {1, 2, 3, 4};
+    MDLMeshBufferMap *manualMap = [[MDLMeshBufferMap alloc] initWithBytes:stackBytes deallocator:^{
+        deallocCount++;
+    }];
+    CHECK(manualMap.bytes == stackBytes && deallocCount == 0);
+    [manualMap release];
+    CHECK(deallocCount == 1);
+
+    MDLMeshBufferDataAllocator *alloc1 = [[MDLMeshBufferDataAllocator alloc] init];
+    id<MDLMeshBufferZone> zone1 = [alloc1 newZone:128];
+    id<MDLMeshBufferZone> zone2 = [alloc1 newZoneForBuffersWithSize:@[@16, @32]
+                                                            andType:@[@(MDLMeshBufferTypeVertex), @(MDLMeshBufferTypeIndex)]];
+    CHECK(zone1.capacity == 128 && zone1.allocator == alloc1);
+    CHECK(zone2.capacity == 48 && zone2.allocator == alloc1);
+
+    id<MDLMeshBuffer> zbuf = [alloc1 newBufferFromZone:zone1 length:16 type:MDLMeshBufferTypeCustom];
+    CHECK(zbuf != nil && zbuf.zone == zone1 && zbuf.allocator == alloc1);
+    CHECK(zbuf.length == 16 && zbuf.type == MDLMeshBufferTypeCustom);
+
+    const uint8_t payload[6] = {10, 20, 30, 40, 50, 60};
+    NSData *payloadData = [NSData dataWithBytes:payload length:sizeof(payload)];
+    [zbuf fillData:payloadData offset:12];
+    MDLMeshBufferMap *zmap = [[zbuf map] retain];
+    CHECK(zmap != nil && zmap.bytes != NULL);
+    const uint8_t *zb = (const uint8_t *)zmap.bytes;
+    CHECK(zb[12] == 10 && zb[13] == 20 && zb[14] == 30 && zb[15] == 40);
+
+    // Map retains the buffer data across buffer release.
+    [zbuf release];
+    CHECK(((const uint8_t *)zmap.bytes)[15] == 40);
+    [zmap release];
+
+    MDLMeshBufferData *bufData = [[MDLMeshBufferData alloc] initWithType:MDLMeshBufferTypeVertex data:payloadData];
+    MDLMeshBufferData *bufCopy = [bufData copy];
+    CHECK(bufCopy.length == 6 && bufCopy.type == MDLMeshBufferTypeVertex);
+    const uint8_t patch = 99;
+    [bufCopy fillData:[NSData dataWithBytes:&patch length:1] offset:0];
+    CHECK(((const uint8_t *)bufData.data.bytes)[0] == 10);
+    CHECK(((const uint8_t *)bufCopy.data.bytes)[0] == 99);
+
+    [bufData release];
+    [bufCopy release];
+    [zone1 release];
+    [zone2 release];
+    [alloc1 release];
+}
+
+static void testBufferEdgeCases(void)
+{
+    MDLMeshBufferDataAllocator *alloc = [[MDLMeshBufferDataAllocator alloc] init];
+    const uint8_t seed[4] = {1, 2, 3, 4};
+    NSData *seedData = [NSData dataWithBytes:seed length:sizeof(seed)];
+    const uint8_t src[4] = {9, 9, 9, 9};
+    NSData *srcData = [NSData dataWithBytes:src length:sizeof(src)];
+
+    MDLMeshBufferData *buf = [[MDLMeshBufferData alloc] initWithType:MDLMeshBufferTypeVertex data:seedData];
+    const uint8_t *bytes = (const uint8_t *)buf.data.bytes;
+
+    // Offsets at or past the end, including values that would wrap offset + length, are no-ops.
+    [buf fillData:srcData offset:4];
+    [buf fillData:srcData offset:100];
+    [buf fillData:srcData offset:NSUIntegerMax];
+    [buf fillData:srcData offset:NSUIntegerMax - 1];
+    [buf fillData:nil offset:0];
+    [buf fillData:[NSData data] offset:0];
+    CHECK(buf.length == 4 && memcmp(bytes, seed, 4) == 0);
+
+    // Oversize data is clamped to the space after the offset.
+    [buf fillData:srcData offset:2];
+    CHECK(buf.length == 4 && bytes[0] == 1 && bytes[1] == 2 && bytes[2] == 9 && bytes[3] == 9);
+    NSMutableData *big = [NSMutableData dataWithLength:64];
+    memset([big mutableBytes], 7, 64);
+    [buf fillData:big offset:0];
+    CHECK(buf.length == 4 && bytes[0] == 7 && bytes[3] == 7);
+
+    // A map keeps the storage valid after the buffer is released.
+    [buf fillData:seedData offset:0];
+    MDLMeshBufferMap *map = [[buf map] retain];
+    [buf release];
+    const uint8_t *mapped = (const uint8_t *)map.bytes;
+    CHECK(mapped != NULL && mapped[0] == 1 && mapped[1] == 2 && mapped[2] == 3 && mapped[3] == 4);
+    [map release];
+
+    // Zone allocation with initial data.
+    id<MDLMeshBufferZone> zone = [alloc newZone:64];
+    id<MDLMeshBuffer> zbuf = [alloc newBufferFromZone:zone data:seedData type:MDLMeshBufferTypeIndex];
+    CHECK(zbuf != nil && zbuf.zone == zone && zbuf.length == 4 && zbuf.type == MDLMeshBufferTypeIndex);
+    CHECK(((const uint8_t *)[zbuf map].bytes)[3] == 4);
+    id<MDLMeshBuffer> zempty = [alloc newBufferFromZone:zone data:nil type:MDLMeshBufferTypeVertex];
+    CHECK(zempty != nil && zempty.length == 0);
+
+    MDLMeshBufferDataAllocator *foreign = [[MDLMeshBufferDataAllocator alloc] init];
+    CHECK([foreign newBufferFromZone:zone data:seedData type:MDLMeshBufferTypeIndex] == nil);
+    [foreign release];
+
+    // Zone sizes that overflow NSUInteger are rejected.
+    id<MDLMeshBufferZone> overflow = [alloc newZoneForBuffersWithSize:@[@(NSUIntegerMax), @2]
+                                                              andType:@[@(MDLMeshBufferTypeVertex), @(MDLMeshBufferTypeIndex)]];
+    CHECK(overflow == nil);
+    id<MDLMeshBufferZone> maxZone = [alloc newZoneForBuffersWithSize:@[@(NSUIntegerMax)] andType:nil];
+    CHECK(maxZone != nil && maxZone.capacity == NSUIntegerMax);
+
+    [maxZone release];
+    [zempty release];
+    [zbuf release];
+    [zone release];
+    [alloc release];
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -357,6 +469,8 @@ int main(void)
         testDescriptorInvalidEntries();
         testObjectParentChild();
         testObjectOwnershipEdgeCases();
+        testMeshBuffersAndAllocators();
+        testBufferEdgeCases();
     }
     if (g_failures == 0) {
         printf("PASS\n");

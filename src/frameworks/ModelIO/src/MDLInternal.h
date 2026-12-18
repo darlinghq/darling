@@ -23,6 +23,7 @@
 #define _MDL_INTERNAL_H_
 
 #import <Foundation/Foundation.h>
+#import <ModelIO/MDLMeshBufferData.h>
 #import <ModelIO/MDLMeshBufferZoneDefault.h>
 #import <ModelIO/MDLVertexAttribute.h>
 #import <darling-stub-forwarding.h>
@@ -49,6 +50,14 @@
 
 @interface MDLMeshBufferZoneDefault ()
 - (instancetype)initWithCapacity:(NSUInteger)capacity allocator:(id)allocator;
+@end
+
+@interface MDLMeshBufferData ()
+// A buffer made by an allocator, from one of its zones if it has any, and reporting them.
+- (instancetype)initWithType:(MDLMeshBufferType)type
+                        data:(NSData *)data
+                   allocator:(id<MDLMeshBufferAllocator>)allocator
+                        zone:(id<MDLMeshBufferZone>)zone;
 @end
 
 // The number of components of a vertex format (0 for MDLVertexFormatInvalid).

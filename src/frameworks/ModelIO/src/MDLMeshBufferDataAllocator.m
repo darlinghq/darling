@@ -33,29 +33,36 @@
 {
     NSUInteger total = 0;
     for (NSNumber *size in sizes)
-        total += size.unsignedIntegerValue;
+    {
+        // A zone too big to count is refused rather than wrapped around
+        if (__builtin_add_overflow(total, size.unsignedIntegerValue, &total))
+            return nil;
+    }
     return [[MDLMeshBufferZoneDefault alloc] initWithCapacity:total allocator:self];
 }
 
 - (id<MDLMeshBuffer>)newBuffer:(NSUInteger)length type:(MDLMeshBufferType)type
 {
-    return [[MDLMeshBufferData alloc] initWithType:type length:length];
+    return [self newBufferFromZone:nil data:[NSMutableData dataWithLength:length] type:type];
 }
 
 - (id<MDLMeshBuffer>)newBufferWithData:(NSData *)data type:(MDLMeshBufferType)type
 {
-    return [[MDLMeshBufferData alloc] initWithType:type data:data];
+    return [self newBufferFromZone:nil data:data type:type];
 }
 
 - (id<MDLMeshBuffer>)newBufferFromZone:(id<MDLMeshBufferZone>)zone length:(NSUInteger)length type:(MDLMeshBufferType)type
 {
-    // The buffers live in ordinary memory, so the zone only records how much was planned.
-    return [self newBuffer:length type:type];
+    return [self newBufferFromZone:zone data:[NSMutableData dataWithLength:length] type:type];
 }
 
+// The buffers live in ordinary memory, so the zone only records how much was planned. A zone of another
+// allocator is refused.
 - (id<MDLMeshBuffer>)newBufferFromZone:(id<MDLMeshBufferZone>)zone data:(NSData *)data type:(MDLMeshBufferType)type
 {
-    return [self newBufferWithData:data type:type];
+    if (zone != nil && zone.allocator != self)
+        return nil;
+    return [[MDLMeshBufferData alloc] initWithType:type data:data allocator:self zone:zone];
 }
 
 MDL_STUB_FORWARDING
