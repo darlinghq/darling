@@ -20,6 +20,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define CARBONCORE_EXPORT_UPP_FUNCTIONS
 #include <CarbonCore/Threads.h>
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/MixedModeCallable.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <algorithm>
@@ -654,10 +655,12 @@ extern "C" void DisposeThreadTerminationUPP(ThreadTerminationUPP) { }
 extern "C" void DisposeDebuggerNewThreadUPP(DebuggerNewThreadUPP) { }
 extern "C" void DisposeDebuggerDisposeThreadUPP(DebuggerDisposeThreadUPP) { }
 extern "C" void DisposeDebuggerThreadSchedulerUPP(DebuggerThreadSchedulerUPP) { }
-extern "C" voidPtr InvokeThreadEntryUPP(void* threadParam, ThreadEntryUPP u) { return (*u)(threadParam); }
-extern "C" ThreadID InvokeThreadSchedulerUPP(SchedulerInfoRecPtr i, ThreadSchedulerUPP u) { return (*u)(i); }
-extern "C" void InvokeThreadSwitchUPP(ThreadID t, void* p, ThreadSwitchUPP u) { (*u)(t, p); }
-extern "C" void InvokeThreadTerminationUPP(ThreadID t, void* p, ThreadTerminationUPP u) { (*u)(t, p); }
-extern "C" void InvokeDebuggerNewThreadUPP(ThreadID t, DebuggerNewThreadUPP u) { (*u)(t); }
-extern "C" void InvokeDebuggerDisposeThreadUPP(ThreadID t, DebuggerDisposeThreadUPP u) { (*u)(t); }
-extern "C" ThreadID InvokeDebuggerThreadSchedulerUPP(SchedulerInfoRecPtr i, DebuggerThreadSchedulerUPP u) { return (*u)(i); }
+// The routines are a program's UPPs: a PowerPC program's is a transition vector, so each is converted before the call
+// (MixedModeCallable.h). The internal calls above go through these functions.
+extern "C" voidPtr InvokeThreadEntryUPP(void* threadParam, ThreadEntryUPP u) { return (*_MixedModeCallableProc(u))(threadParam); }
+extern "C" ThreadID InvokeThreadSchedulerUPP(SchedulerInfoRecPtr i, ThreadSchedulerUPP u) { return (*_MixedModeCallableProc(u))(i); }
+extern "C" void InvokeThreadSwitchUPP(ThreadID t, void* p, ThreadSwitchUPP u) { (*_MixedModeCallableProc(u))(t, p); }
+extern "C" void InvokeThreadTerminationUPP(ThreadID t, void* p, ThreadTerminationUPP u) { (*_MixedModeCallableProc(u))(t, p); }
+extern "C" void InvokeDebuggerNewThreadUPP(ThreadID t, DebuggerNewThreadUPP u) { (*_MixedModeCallableProc(u))(t); }
+extern "C" void InvokeDebuggerDisposeThreadUPP(ThreadID t, DebuggerDisposeThreadUPP u) { (*_MixedModeCallableProc(u))(t); }
+extern "C" ThreadID InvokeDebuggerThreadSchedulerUPP(SchedulerInfoRecPtr i, DebuggerThreadSchedulerUPP u) { return (*_MixedModeCallableProc(u))(i); }
