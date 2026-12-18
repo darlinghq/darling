@@ -406,6 +406,8 @@ const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, c
 	{
 		cfm_gestalt_install_fn install = (cfm_gestalt_install_fn)(uintptr_t)find(find_ctx, "SetGestaltValue");
 
+		n->set_gestalt = install;
+
 		if (install == NULL) {
 			snprintf(n->message, sizeof n->message, "SetGestaltValue is not in the images of InterfaceLib (the Gestalt answers of a classic program)");
 			return n->message;

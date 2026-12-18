@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "cfm_gestalt.h"
 
+#include <string.h>
+
 #define FOURCC(a, b, c, d) ((uint32_t)(a) << 24 | (uint32_t)(b) << 16 | (uint32_t)(c) << 8 | (uint32_t)(d))
 
 /* gestaltNativeCPUtype: gestaltCPUG4 (GUESS Y2) */
@@ -41,4 +43,17 @@ unsigned cfm_gestalt_install(cfm_gestalt_install_fn install)
 			refused++;
 	}
 	return refused;
+}
+
+int cfm_gestalt_imports_carbon(const struct pef_loader *l)
+{
+	uint32_t i;
+
+	for (i = 0; i < l->library_count; i++) {
+		struct pef_import_library lib;
+
+		if (pef_loader_library(l, i, &lib) == PEF_OK && strcmp(lib.name, "CarbonLib") == 0)
+			return 1;
+	}
+	return 0;
 }

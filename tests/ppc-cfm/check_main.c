@@ -14,6 +14,7 @@
 #include "classic_launch.h"
 
 #include "fixture.h"
+#include "fixture_carbonlib.h"
 
 enum { HINT = 0x50000000u, HINT_STEP = 0x01000000u, RECORD_MAX = 8 };
 
@@ -33,17 +34,20 @@ static uint32_t fake_call(uint32_t tvect, uint32_t arg)
 	return n < RECORD_MAX ? results[n] : 0;
 }
 
+/* A CarbonLib program is prepared against a host that accepts any library and any symbol (its routines are never called) */
+static int permissive;
+
 static int fake_open(void *ctx, const char *path)
 {
 	(void)ctx;
-	return strcmp(path, "/usr/lib/libSystem.B.dylib") == 0;
+	return permissive || strcmp(path, "/usr/lib/libSystem.B.dylib") == 0;
 }
 
 static int fake_lookup(void *ctx, const char *path, const char *name, uint32_t *address)
 {
 	(void)ctx; (void)path;
 	*address = 0x5000;
-	return strcmp(name, "write") == 0;
+	return permissive || strcmp(name, "write") == 0;
 }
 
 /* The resource file the launcher was asked to open: how often, which file, which fork, the first bytes of the file when asked
@@ -116,6 +120,22 @@ int classic_launch(const char *path, const struct cfm_file *file, const struct c
 	return cl.result;
 }
 
+/* SetGestaltValue of the fake host: the calls, and how many guest calls had been made by the first */
+static struct { uint32_t selector; int32_t value; unsigned guest_calls; } gestalt[2];
+static unsigned gestalt_calls;
+static int16_t gestalt_result;
+
+static int16_t fake_set_gestalt(uint32_t selector, int32_t value)
+{
+	if (gestalt_calls < 2) {
+		gestalt[gestalt_calls].selector = selector;
+		gestalt[gestalt_calls].value = value;
+		gestalt[gestalt_calls].guest_calls = call_count;
+	}
+	gestalt_calls++;
+	return gestalt_result;
+}
+
 /* Each run maps in a range of its own: the ones before it are still mapped */
 static void new_host(struct cfm_host *h)
 {
@@ -127,6 +147,9 @@ static void new_host(struct cfm_host *h)
 	h->lookup = fake_lookup;
 	h->open_resource_file = fake_open_resource_file;
 	h->open_system_resources = NULL;
+	h->set_gestalt = NULL;
+	permissive = 0;
+	gestalt_calls = 0;
 	memset(&rf, 0, sizeof rf);
 	memset(&sysres, 0, sizeof sysres);
 	open_seq = 0;
@@ -449,6 +472,41 @@ static void test_classic_handoff(void)
 	CHECK("none of them ran anything", call_count == 0);
 }
 
+/* 'sysv' is 8.1 for a PowerPC program that does not import CarbonLib, set before the program runs, and for no other (GUESS Y3) */
+static void test_sysv(void)
+{
+	struct cfm_host h;
+	uint8_t pef[FX_MAX];
+	char path[TMP_PATH];
+	size_t len = fixture_build("hello", pef, sizeof pef);
+
+	tmp_write("sysv.pef", pef, len, path);
+	new_host(&h);
+	h.set_gestalt = fake_set_gestalt;
+	gestalt_result = 0;
+	CHECK("an application of StdCLib: 'sysv' is set once, to 0x0810, before it runs",
+		run(path, &h) == 0 && call_count == 1 && gestalt_calls == 1 && gestalt[0].selector == 0x73797376u
+		&& gestalt[0].value == 0x0810 && gestalt[0].guest_calls == 0);
+
+	new_host(&h);
+	h.set_gestalt = fake_set_gestalt;
+	permissive = 1;
+	len = fx_carbonlib(pef);
+	tmp_write("sysv-carbon.pef", pef, len, path);
+	CHECK("a CarbonLib application keeps Darling's value", run(path, &h) == 0 && call_count >= 1 && gestalt_calls == 0);
+
+	new_host(&h);
+	len = fixture_build("hello", pef, sizeof pef);
+	tmp_write("sysv.pef", pef, len, path);
+	CHECK("a host with no SetGestaltValue runs the program", run(path, &h) == 0 && call_count == 1 && gestalt_calls == 0);
+
+	new_host(&h);
+	h.set_gestalt = fake_set_gestalt;
+	gestalt_result = -5552;
+	CHECK("a refusal stops the launch before the program runs, and says Gestalt",
+		run(path, &h) == 1 && gestalt_calls == 1 && call_count == 0 && said("SetGestaltValue") && said(path));
+}
+
 int main(void)
 {
 	if (!cfm_test_has_low_space(HINT))
@@ -462,6 +520,7 @@ int main(void)
 	test_lifecycle();
 	test_fragment_refusals();
 	test_classic_handoff();
+	test_sysv();
 	tmp_cleanup();
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;
