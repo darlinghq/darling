@@ -355,7 +355,9 @@ static int16_t get_disk_fragment(struct classic_cfm *c, const struct classic_glu
 		|| spec != cg_host(env, guest) || cg_ptr(env, a[0] + FSSPEC_BYTES - 1) != (void *)(spec + FSSPEC_BYTES - 1)
 		|| !c->read(c->read_ctx, guest, 1, &probe) || !c->read(c->read_ctx, guest + FSSPEC_BYTES - 1, 1, &probe))
 		return CFM_FRAG_PARAM;
-	if ((result = c->read_fork(spec, a[1], a[2], &buffer, &got)) != 0)
+	if (a[4] != CFM_LOAD_REFERENCE && a[4] != CFM_LOAD_FIND && a[4] != CFM_LOAD_PRIVATE)
+		return CFM_FRAG_PARAM;   /* the core refuses it too, but only after the file was read */
+	if (a[4] != CFM_LOAD_FIND && (result = c->read_fork(spec, a[1], a[2], &buffer, &got)) != 0)   /* kFindCFrag never reads the file (GUESS C155) */
 		return result;
 	result = load_container(c, buffer, got, name, a[4], fragment_name, cidp, mainp, err_name, load);
 	free(buffer);
