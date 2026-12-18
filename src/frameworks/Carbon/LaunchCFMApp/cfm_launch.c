@@ -1,12 +1,65 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "cfm_launch.h"
 
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "cfm_layout.h"
 #include "cfm_resolve.h"
 #include "cfm_trace.h"
+
+/* ---- the code of the fragments, for the vertical retrace tasks: a task may run at a point in the program's own code (cfm_launch_in_code) ---- */
+
+/* The code sections of the PowerPC fragments in the process, as [start, end) guest addresses; a slot with end 0 is free. Readers (a
+   safe point of the thread that runs the program, which may be anywhere) take no lock: a slot is published by writing start and then
+   end, and freed by writing end 0, so a reader that sees an end finds the start that goes with it unless the slot was freed and
+   reused between its two reads, which at worst gives the answer of the moment before or after. */
+enum { CODE_RANGES = 256 };
+static struct { _Atomic uint32_t start, end; } code_ranges[CODE_RANGES];
+static pthread_mutex_t code_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void code_add(uint32_t address, uint32_t length)
+{
+	unsigned i;
+
+	if (length == 0 || address + length < address)
+		return;
+	pthread_mutex_lock(&code_lock);
+	for (i = 0; i < CODE_RANGES; i++)
+		if (atomic_load_explicit(&code_ranges[i].end, memory_order_relaxed) == 0) {
+			atomic_store_explicit(&code_ranges[i].start, address, memory_order_relaxed);
+			atomic_store_explicit(&code_ranges[i].end, address + length, memory_order_release);
+			break;
+		}
+	pthread_mutex_unlock(&code_lock);
+}
+
+static void code_remove(uint32_t address)
+{
+	unsigned i;
+
+	pthread_mutex_lock(&code_lock);
+	for (i = 0; i < CODE_RANGES; i++)
+		if (atomic_load_explicit(&code_ranges[i].end, memory_order_relaxed) != 0
+			&& atomic_load_explicit(&code_ranges[i].start, memory_order_relaxed) == address)
+			atomic_store_explicit(&code_ranges[i].end, 0, memory_order_release);
+	pthread_mutex_unlock(&code_lock);
+}
+
+int cfm_launch_in_code(uint32_t address)
+{
+	unsigned i;
+
+	for (i = 0; i < CODE_RANGES; i++) {
+		uint32_t end = atomic_load_explicit(&code_ranges[i].end, memory_order_acquire);
+
+		if (end != 0 && address < end && address >= atomic_load_explicit(&code_ranges[i].start, memory_order_relaxed))
+			return 1;
+	}
+	return 0;
+}
 
 static enum cfm_status fail_pef(struct cfm_error *err, enum pef_status st)
 {
@@ -156,8 +209,11 @@ static enum cfm_status prepare(const uint8_t *file, size_t len, const struct cfm
 				pef_section(&c, i, &sec);
 				out->section_address[i] = s.sections[i].address;
 				out->section_size[i] = sec.total_size;
-				if (s.sections[i].address != 0 && sec.total_size != 0)
+				if (s.sections[i].address != 0 && sec.total_size != 0) {
 					cfm_trace_section(i, sec.kind, s.sections[i].address, sec.total_size);
+					if (c.arch == PEF_ARCH_PPC && (sec.kind == PEF_SECTION_CODE || sec.kind == PEF_SECTION_EXECUTABLE_DATA))
+						code_add(s.sections[i].address, sec.total_size);
+				}
 			}
 			out->arch = c.arch;
 			out->section_count = c.section_count;
@@ -249,6 +305,11 @@ int cfm_export_at(const struct cfm_fragment *f, uint32_t index, char *name, uint
 
 void cfm_fragment_free(struct cfm_fragment *f)
 {
+	uint32_t i;
+
+	for (i = 0; f->section_address != NULL && i < f->section_count; i++)
+		if (f->section_address[i] != 0)
+			code_remove(f->section_address[i]);
 	free(f->section_address);
 	f->section_address = NULL;
 	f->section_size = NULL;
