@@ -106,6 +106,7 @@ struct Channel
 	std::unique_ptr<DoubleBuffering> doubleBuffering;
 	std::deque<SndDoubleBufferPtr> doubleBackDue; // buffers whose double-back routine is to be called
 	bool paused = false;
+	short amplitude = 255;     // ampCmd: 0 to 255, for the sound in progress and the next one
 	Fixed rate = 0x00010000;   // the rate of the sampled sound of the channel, relative to 22254.5 Hz (getRateCmd, rateCmd)
 	Fixed rateBeforePause = 0; // the rate a rateCmd of 0 stopped the sound at
 	bool disposing = false;
@@ -262,8 +263,8 @@ OSStatus renderCallback(void* refCon, AudioUnitRenderActionFlags* flags, const A
 				const size_t n = std::min<size_t>(frames - produced, total - item.position);
 				for (size_t i = 0; i < n; i++)
 				{
-					out[2 * (produced + i)] = item.frames[2 * (item.position + i)] * ch->volumeLeft;
-					out[2 * (produced + i) + 1] = item.frames[2 * (item.position + i) + 1] * ch->volumeRight;
+					out[2 * (produced + i)] = item.frames[2 * (item.position + i)] * ch->volumeLeft * (ch->amplitude / 255.0f);
+					out[2 * (produced + i) + 1] = item.frames[2 * (item.position + i) + 1] * ch->volumeRight * (ch->amplitude / 255.0f);
 				}
 				produced += n;
 				item.position += n;
@@ -764,9 +765,9 @@ OSErr enqueue(Channel* ch, Item item, bool noWait, bool atFront)
 	return noErr;
 }
 
-// The commands that change and read the pitch of a sampled sound are documented in Inside Macintosh: Sound ("Sound Command Numbers") but
+// The commands that change and read the pitch and the amplitude of a sampled sound are documented in Inside Macintosh: Sound ("Sound Command Numbers") but
 // are not in the public header. How macOS answers them is not observed here; the behaviour below is the documented one.
-enum { rateCmd = 82, getRateCmd = 85 };
+enum { ampCmd = 43, getAmpCmd = 45, rateCmd = 82, getRateCmd = 85 };
 
 OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 {
@@ -944,6 +945,28 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 			ch->paused = false;
 			ch->changed.notify_all();
 			return noErr;
+		}
+
+		case ampCmd:
+		{
+			// Inside Macintosh: Sound, "Sound Command Numbers" and "Using Sound Commands to Change the Amplitude": the amplitude, 0 to 255, in param1,
+			// for the sound in progress and, with none playing, for the next one
+			std::lock_guard<std::mutex> lock(ch->mutex);
+			ch->amplitude = (short) std::max<int>(0, std::min<int>(255, cmd.param1));
+			return noErr;
+		}
+
+		case getAmpCmd:
+		{
+#if __LP64__
+			return unimpErr;
+#else
+			if (cmd.param2 == 0)
+				return paramErr;
+			std::lock_guard<std::mutex> lock(ch->mutex);
+			*(short*) (uintptr_t) cmd.param2 = ch->amplitude;
+			return noErr;
+#endif
 		}
 
 		default:

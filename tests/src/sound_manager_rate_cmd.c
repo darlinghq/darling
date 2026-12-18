@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Lubos Dolezel
 //
-// rateCmd and getRateCmd of the Sound Manager (32-bit only): getRateCmd answers the rate of the channel's sampled sound as a Fixed
+// rateCmd, getRateCmd, ampCmd and getAmpCmd of the Sound Manager (32-bit only): ampCmd sets the amplitude, 0 to 255 (255 until set),
+// getAmpCmd reads it back as a short; getRateCmd answers the rate of the channel's sampled sound as a Fixed
 // relative to 22254.5 Hz, rateCmd sets it for the sound that is playing (Inside Macintosh: Sound, "Using Sound Commands to Change the
 // Pitch"). A sound played at twice the rate lasts half as long, and a rate of 0 stops it until a rate is set again. Run it with no
 // sound server (PULSE_SERVER=/nonexistent) so that the null output paces the channel; with a device it is skipped. Build for i386.
@@ -25,7 +26,7 @@ int main(void)
 
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 
-enum { rateCmd = 82, getRateCmd = 85 }; // documented, but not in the public header
+enum { ampCmd = 43, getAmpCmd = 45, rateCmd = 82, getRateCmd = 85 }; // documented, but not in the public header
 
 extern void _SndSetNullOutputWhenUnavailable(int enable);
 
@@ -93,6 +94,19 @@ int main(void)
 	CHECK(SndNewChannel(&chan, sampledSynth, 0, NULL) == noErr);
 	if (chan == NULL)
 		return 1;
+
+	// the amplitude is 255 until set, and what ampCmd sets is read back (clamped to 0 to 255)
+	{
+		short amp = 0;
+		SndCommand get = { getAmpCmd, 0, (SInt32) (intptr_t) &amp };
+		SndCommand set = { ampCmd, 100, 0 };
+		CHECK(SndDoImmediate(chan, &get) == noErr && amp == 255);
+		CHECK(SndDoImmediate(chan, &set) == noErr);
+		CHECK(SndDoImmediate(chan, &get) == noErr && amp == 100);
+		set.param1 = 300;
+		CHECK(SndDoImmediate(chan, &set) == noErr);
+		CHECK(SndDoImmediate(chan, &get) == noErr && amp == 255);
+	}
 
 	// with nothing playing, rateCmd is accepted and has no effect
 	SndCommand idle = { rateCmd, 0, 0x00020000 };
