@@ -68,6 +68,13 @@ function(_darling_swift_dylib_map_compute out)
 			AND EXISTS "${DARLING_SWIFT_SOURCE_DIR}/overlays/CoreMedia/CMTime.swift")
 		list(APPEND generated_dylibs libswiftCoreMedia.dylib)
 	endif()
+	if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT
+			AND EXISTS "${DARLING_SWIFT_SOURCE_DIR}/overlays/QuartzCore/QuartzCore.swift")
+		list(APPEND generated_dylibs libswiftQuartzCore.dylib)
+	endif()
+	if (DARLING_BUILD_SWIFT_NATURALLANGUAGE)
+		list(APPEND generated_dylibs libswiftNaturalLanguage.dylib)
+	endif()
 
 	# CONFIGURE_DEPENDS makes the generator re-run the glob at build time, so a
 	# dylib added to the submodule is picked up without a manual re-configure.
