@@ -470,6 +470,7 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "DIBadMount", cfm_tb_di_bad_mount },
 	{ "InterfaceLib", "InitEditionPackVersion", cfm_tb_init_edition_pack_version },
 	{ "InterfaceLib", "SetWinColor", cfm_tb_set_win_color },
+	{ "InterfaceLib", "GetAuxWin", cfm_tb_get_aux_win },
 	{ "InterfaceLib", "AngleFromSlope", cfm_tb_angle_from_slope },
 	{ "InterfaceLib", "DeltaPoint", cfm_tb_delta_point },
 	{ "InterfaceLib", "HMGetHelpMenuHandle", cfm_tb_hm_get_help_menu_handle },

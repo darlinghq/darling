@@ -90,6 +90,7 @@ struct classic_tb {
 	uint16_t at_cur_dir_store, at_sf_save_disk, at_window_list, at_rom85, at_appl_zone, at_sys_zone, at_the_zone,
 		at_wmgr_port, at_vbl_queue;
 	uint32_t appl_zone, sys_zone;  /* the guest addresses of the two zone records */
+	uint32_t default_aux_win;      /* the handle of the default auxiliary window record (GetAuxWin), 0 until it is first asked for */
 	struct classic_tb_wd wds[CLASSIC_TB_WD_MAX];
 	struct { uint32_t page, count; } locked[CLASSIC_TB_LOCK_MAX];  /* LockMemory's page ranges: first page and page count */
 	/* the trap tables: the address each slot answers, and the list that says which slots exist */
@@ -151,6 +152,11 @@ const char *classic_tb_new_ptr_sys_clear(struct classic_tb *tb, const struct cla
 const char *classic_tb_lock_memory(struct classic_tb *tb, uint32_t address, uint32_t count, int32_t *err);
 const char *classic_tb_unlock_memory(struct classic_tb *tb, uint32_t address, uint32_t count, int32_t *err);
 uint32_t classic_tb_get_zone(const struct classic_tb *tb);
+
+/* GetAuxWin(theWindow, VAR awHndl): Boolean, as classic_GetAuxWin (classic_windows.c) answers it for a 68k launch: FALSE, and the handle of
+   the default auxiliary window record in *awHndl (the guest address of the VAR parameter), the record being made on first use from Carbon's
+   NewHandleClear. Returns NULL, or why the call could not be served; *answer is the Boolean. */
+const char *classic_tb_get_aux_win(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t window, uint32_t handle_out, uint32_t *answer);
 void classic_tb_set_zone(struct classic_tb *tb, uint32_t zone);
 uint32_t classic_tb_system_zone(const struct classic_tb *tb);
 
