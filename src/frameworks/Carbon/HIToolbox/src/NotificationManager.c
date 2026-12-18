@@ -41,7 +41,8 @@ void DisposeNMUPP(NMUPP userUPP)
 
 void InvokeNMUPP(NMRecPtr nmReqPtr, NMUPP userUPP)
 {
-	userUPP(nmReqPtr);
+	if (userUPP)  // a program's UPP may be a transition vector (MixedModeCallable.h), as for nmResp in notify
+		(*_MixedModeCallableProc(userUPP))(nmReqPtr);
 }
 
 #ifndef __LP64__
