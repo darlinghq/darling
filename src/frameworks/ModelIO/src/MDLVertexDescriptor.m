@@ -120,17 +120,23 @@ static void FillSlots(NSMutableArray *attributes, NSMutableArray *layouts)
     }
 }
 
-// An unused slot has no name that can be looked up
-- (NSUInteger)indexOfAttributeNamed:(NSString *)name
+// An unused slot has no name that can be looked up. A NULL time matches whatever the time of the attribute is.
+- (NSUInteger)indexOfAttributeNamed:(NSString *)name time:(const NSTimeInterval *)time
 {
     NSUInteger count = _attributes.count;
     for (NSUInteger i = 0; i < count; i++)
     {
         MDLVertexAttribute *attribute = _attributes[i];
-        if (attribute.format != MDLVertexFormatInvalid && [attribute.name isEqualToString:name])
+        if (attribute.format != MDLVertexFormatInvalid && [attribute.name isEqualToString:name] &&
+            (time == NULL || attribute.time == *time))
             return i;
     }
     return NSNotFound;
+}
+
+- (NSUInteger)indexOfAttributeNamed:(NSString *)name
+{
+    return [self indexOfAttributeNamed:name time:NULL];
 }
 
 - (MDLVertexAttribute *)attributeNamed:(NSString *)name
@@ -139,14 +145,15 @@ static void FillSlots(NSMutableArray *attributes, NSMutableArray *layouts)
     return index == NSNotFound ? nil : _attributes[index];
 }
 
-// The descriptor keeps a copy, so later changes to the passed attribute do not reach it. A new attribute takes the
-// first unused slot.
+// The descriptor keeps a copy, so later changes to the passed attribute do not reach it. An attribute of the same name
+// and time is replaced; otherwise the new one takes the first unused slot.
 - (void)addOrReplaceAttribute:(MDLVertexAttribute *)attribute
 {
     if (attribute == nil)
         return;
     MDLVertexAttribute *stored = [attribute copy];
-    NSUInteger index = [self indexOfAttributeNamed:attribute.name];
+    NSTimeInterval time = attribute.time;
+    NSUInteger index = [self indexOfAttributeNamed:attribute.name time:&time];
     if (index == NSNotFound)
     {
         NSUInteger count = _attributes.count;

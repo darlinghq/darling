@@ -201,6 +201,24 @@ static void testDescriptorInvalidEntries(void)
     [desc removeAttributeNamed:@"x"];
     CHECK([desc attributeNamed:@"x"] == nil);
     CHECK(desc.attributes.count == 31);
+
+    // An attribute of the same name at another time is a different attribute
+    MDLVertexAttribute *timed = [[MDLVertexAttribute alloc] initWithName:@"y" format:MDLVertexFormatFloat offset:0 bufferIndex:0];
+    [desc addOrReplaceAttribute:timed];
+    timed.time = 1.0;
+    timed.format = MDLVertexFormatFloat2;
+    [desc addOrReplaceAttribute:timed];
+    NSUInteger ys = 0;
+    for (MDLVertexAttribute *a in desc.attributes)
+        ys += [a.name isEqualToString:@"y"];
+    CHECK(ys == 2);
+    timed.format = MDLVertexFormatFloat3;
+    [desc addOrReplaceAttribute:timed];
+    ys = 0;
+    for (MDLVertexAttribute *a in desc.attributes)
+        ys += [a.name isEqualToString:@"y"];
+    CHECK(ys == 2);
+    [timed release];
     [unset release];
     [live release];
     [desc release];
