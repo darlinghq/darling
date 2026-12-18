@@ -147,6 +147,8 @@ Boolean _LSASNExtractHighAndLowParts(LSASNRef asn, UInt32* outHigh, UInt32* outL
 CFArrayRef _LSCopyApplicationArray(LSSessionID sessionID);
 // ASNs of running applications matching every requested information item.
 CFArrayRef _LSCopyMatchingApplicationsWithItems(LSSessionID sessionID, CFIndex count, CFTypeRef *keys, CFTypeRef *values);
+void _LSCopyAllApplicationURLs(CFArrayRef *outURLs);
+
 OSStatus _LSSetWeakBindingURLForType(LSSessionID sessionID, int unknown, CFStringRef contentType, LSRolesMask roles, CFURLRef appURL);
 
 // The URL of the icon file that shows documents of a content type, or NULL when no application declares one
