@@ -18,7 +18,19 @@
 */
 
 #include <Foundation/Foundation.h>
+#import <LoggingSupport/OSLogEventStreamBase.h>
 
-@interface OSLogEventStream : NSObject
+@class OSLogEventSource;
+
+@interface OSLogEventStream : OSLogEventStreamBase
+
+- (instancetype)initWithSource:(OSLogEventSource *)source;
+- (instancetype)initWithSource:(OSLogEventSource *)source skipNonSignpostFiles:(BOOL)skip;
+- (void)setEventHandler:(void (^)(id event))handler;
+- (void)setInvalidationHandler:(void (^)(void))handler;
+- (void)setFilterPredicate:(NSPredicate *)predicate;
+- (void)setFlags:(unsigned long long)flags;
+- (void)invalidate;
+- (OSLogEventSource *)source;
 
 @end

@@ -41,7 +41,7 @@
 }
 
 // There is nothing to open for the local store: report success synchronously on the calling thread.
-// X62 measured this only for a main-thread caller.
+// X96 measured this from both the main thread and a global-queue thread.
 - (void)prepareWithCompletionHandler:(void (^)(OSLogEventSource *source, NSError *error))handler {
     OSLogEventSource *source = [[[OSLogEventSource alloc] init] autorelease];
     if (handler != nil) {

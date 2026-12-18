@@ -20,6 +20,12 @@ static void test_check(BOOL ok, const char *msg)
 + (id)localStore;
 - (void)setUpgradeConfirmationHandler:(BOOL (^)(void))handler;
 - (void)prepareWithCompletionHandler:(void (^)(id source, NSError *error))handler;
+- (id)source;
+- (void)setEventHandler:(void (^)(id event))handler;
+- (void)setInvalidationHandler:(void (^)(void))handler;
+- (void)setFilterPredicate:(NSPredicate *)predicate;
+- (void)setFlags:(unsigned long long)flags;
+- (void)invalidate;
 @end
 
 int main(void)
@@ -63,6 +69,52 @@ int main(void)
         [store setUpgradeConfirmationHandler:nil];
         [store prepareWithCompletionHandler:nil];
         test_check(YES, "nil handlers accepted");
+
+        // OSLogEventStream, behaviour from black-box probe X95. Marker: oslogeventstream-x95.
+        printf("marker: oslogeventstream-x95\n");
+        __block id src = nil;
+        [store prepareWithCompletionHandler:^(id source, NSError *error) { src = [source retain]; }];
+        Class streamCls = objc_getClass("OSLogEventStream");
+        test_check(streamCls != Nil && class_getSuperclass(streamCls) == objc_getClass("OSLogEventStreamBase"),
+                   "OSLogEventStream superclass is OSLogEventStreamBase");
+        struct { SEL sel; const char *enc; } sels[] = {
+            { @selector(initWithSource:), "@24@0:8@16" },
+            { @selector(initWithSource:skipNonSignpostFiles:), "@28@0:8@16B24" },
+            { @selector(setEventHandler:), "v24@0:8@?16" },
+            { @selector(setInvalidationHandler:), "v24@0:8@?16" },
+            { @selector(setFilterPredicate:), "v24@0:8@16" },
+            { @selector(setFlags:), "v24@0:8Q16" },
+            { @selector(invalidate), "v16@0:8" },
+            { @selector(source), "@16@0:8" },
+        };
+        BOOL encOk = streamCls != Nil;
+        for (size_t i = 0; encOk && i < sizeof(sels) / sizeof(sels[0]); i++) {
+            Method m = class_getInstanceMethod(streamCls, sels[i].sel);
+            BOOL ok = m != NULL && strcmp(method_getTypeEncoding(m), sels[i].enc) == 0;
+            if (!ok) printf("  bad encoding for %s\n", sel_getName(sels[i].sel));
+            encOk = encOk && ok;
+        }
+        test_check(encOk, "OSLogEventStream selectors have the X95 type encodings");
+        test_check(streamCls != Nil && class_getInstanceMethod(streamCls, sel_registerName("activate")) == NULL,
+                   "OSLogEventStream has no activate method");
+        if (streamCls != Nil && src != nil) {
+            for (int skip = 0; skip <= 1; skip++) {
+                id st = [[streamCls alloc] initWithSource:src skipNonSignpostFiles:skip];
+                test_check(st != nil && [st isKindOfClass:streamCls], "initWithSource:skipNonSignpostFiles: returns an OSLogEventStream");
+                test_check(st != nil && [st source] == src, "-source returns the same source object");
+                __block int inval = 0;
+                [st setEventHandler:^(id e) {}];
+                [st setFilterPredicate:[NSPredicate predicateWithValue:YES]];
+                [st setFlags:3];
+                [st setInvalidationHandler:^{ inval++; }];
+                [st invalidate];
+                test_check(inval == 1, "invalidate ran without crashing and called the invalidation handler once");
+                [st release];
+            }
+        } else {
+            test_check(NO, "OSLogEventStream and a prepared source are available");
+        }
+        [src release];
     }
     return g_fail;
 }
