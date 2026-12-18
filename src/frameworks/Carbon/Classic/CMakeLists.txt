@@ -191,13 +191,13 @@ add_executable(test_classic_time ${CLASSIC_TESTS}/check_time.c)
 target_include_directories(test_classic_time PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_time PRIVATE classic_glue_events)
 add_test(NAME classic_time COMMAND test_classic_time)
-if(NOT TARGET Threads::Threads)
-	find_package(Threads REQUIRED)
-endif()
 add_executable(test_classic_callable ${CLASSIC_TESTS}/check_callable.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_callable.c)
 target_include_directories(test_classic_callable PRIVATE ${CLASSIC_TESTS} ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(test_classic_callable PRIVATE -Wall -Wextra -Wpedantic)
-target_link_libraries(test_classic_callable PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+# -pthread, not find_package(Threads): see src/libpef/tests/CMakeLists.txt (FindThreads fails under the Darwin target flags).
+target_compile_options(test_classic_callable PRIVATE -pthread)
+target_link_options(test_classic_callable PRIVATE -pthread)
+target_link_libraries(test_classic_callable PRIVATE ${CMAKE_DL_LIBS})
 add_test(NAME classic_callable COMMAND test_classic_callable)
 
 # The same generator over a mapping that picks one trap per stack-slot class (tests/m68k-classic/glue-classes.tsv).
