@@ -460,6 +460,125 @@ static void testBufferEdgeCases(void)
     [alloc release];
 }
 
+static void testSubmeshNilIndexBuffer(void)
+{
+    MDLSubmesh *empty = [[MDLSubmesh alloc] initWithName:@"e"
+                                             indexBuffer:nil
+                                              indexCount:0
+                                               indexType:MDLIndexBitDepthUInt16
+                                            geometryType:MDLGeometryTypeTriangles
+                                                material:nil];
+    MDLSubmesh *conv = [[MDLSubmesh alloc] initWithMDLSubmesh:empty
+                                                    indexType:MDLIndexBitDepthUInt32
+                                                 geometryType:MDLGeometryTypeTriangles];
+    CHECK(conv != nil && conv.indexCount == 0 && conv.indexType == MDLIndexBitDepthUInt32);
+    [conv release];
+
+    // Claims indices but has no buffer: conversion must fail, not crash.
+    MDLSubmesh *broken = [[MDLSubmesh alloc] initWithName:@"b"
+                                              indexBuffer:nil
+                                               indexCount:3
+                                                indexType:MDLIndexBitDepthUInt16
+                                             geometryType:MDLGeometryTypeTriangles
+                                                 material:nil];
+    CHECK([broken indexBufferAsIndexType:MDLIndexBitDepthUInt32] == nil);
+    MDLSubmesh *bad = [[MDLSubmesh alloc] initWithMDLSubmesh:broken
+                                                   indexType:MDLIndexBitDepthUInt32
+                                                geometryType:MDLGeometryTypeTriangles];
+    CHECK(bad == nil);
+    [broken release];
+    [empty release];
+}
+
+static MDLSubmesh *newSubmesh(MDLMeshBufferDataAllocator *alloc, const void *bytes, NSUInteger length,
+                               NSUInteger count, MDLIndexBitDepth type, MDLGeometryType geometry)
+{
+    id<MDLMeshBuffer> buf = [alloc newBufferWithData:[NSData dataWithBytes:bytes length:length]
+                                                type:MDLMeshBufferTypeIndex];
+    MDLSubmesh *sub = [[MDLSubmesh alloc] initWithName:@"s"
+                                           indexBuffer:buf
+                                            indexCount:count
+                                             indexType:type
+                                          geometryType:geometry
+                                              material:nil];
+    [buf release];
+    return sub;
+}
+
+static void testSubmeshIndexConversion(void)
+{
+    MDLMeshBufferDataAllocator *alloc = [[MDLMeshBufferDataAllocator alloc] init];
+
+    const uint16_t i16[4] = {0, 1, 200, 255};
+    MDLSubmesh *s16 = newSubmesh(alloc, i16, sizeof(i16), 4, MDLIndexBitDepthUInt16, MDLGeometryTypeTriangles);
+
+    MDLSubmesh *widened = [[MDLSubmesh alloc] initWithMDLSubmesh:s16
+                                                       indexType:MDLIndexBitDepthUInt32
+                                                    geometryType:MDLGeometryTypeTriangles];
+    CHECK(widened != nil && widened.indexType == MDLIndexBitDepthUInt32 && widened.indexCount == 4);
+    CHECK(widened.geometryType == MDLGeometryTypeTriangles && [widened.name isEqualToString:@"s"]);
+    CHECK(widened.indexBuffer.length == 16);
+    const uint32_t *w = (const uint32_t *)[widened.indexBuffer map].bytes;
+    CHECK(w[0] == 0 && w[1] == 1 && w[2] == 200 && w[3] == 255);
+    [widened release];
+
+    // 16 -> 8 bit succeeds when every value fits.
+    MDLSubmesh *narrowed = [[MDLSubmesh alloc] initWithMDLSubmesh:s16
+                                                        indexType:MDLIndexBitDepthUInt8
+                                                     geometryType:MDLGeometryTypeTriangles];
+    CHECK(narrowed != nil && narrowed.indexType == MDLIndexBitDepthUInt8 && narrowed.indexBuffer.length == 4);
+    const uint8_t *n = (const uint8_t *)[narrowed.indexBuffer map].bytes;
+    CHECK(n[0] == 0 && n[1] == 1 && n[2] == 200 && n[3] == 255);
+
+    // 8 -> 16 bit from the narrowed copy.
+    MDLSubmesh *rewidened = [[MDLSubmesh alloc] initWithMDLSubmesh:narrowed
+                                                         indexType:MDLIndexBitDepthUInt16
+                                                      geometryType:MDLGeometryTypeTriangles];
+    CHECK(rewidened != nil && rewidened.indexBuffer.length == 8);
+    const uint16_t *r = (const uint16_t *)[rewidened.indexBuffer map].bytes;
+    CHECK(r[2] == 200 && r[3] == 255);
+    [rewidened release];
+    [narrowed release];
+
+    // Same index type shares the buffer.
+    MDLSubmesh *same = [[MDLSubmesh alloc] initWithMDLSubmesh:s16
+                                                    indexType:MDLIndexBitDepthUInt16
+                                                 geometryType:MDLGeometryTypeTriangles];
+    CHECK(same != nil && same.indexBuffer == s16.indexBuffer);
+    [same release];
+
+    // A different geometry type is unsupported.
+    MDLSubmesh *lines = [[MDLSubmesh alloc] initWithMDLSubmesh:s16
+                                                     indexType:MDLIndexBitDepthUInt16
+                                                  geometryType:MDLGeometryTypeLines];
+    CHECK(lines == nil);
+
+    // Narrowing a value that does not fit is rejected, not truncated.
+    const uint16_t big16[3] = {1, 256, 2};
+    MDLSubmesh *sbig16 = newSubmesh(alloc, big16, sizeof(big16), 3, MDLIndexBitDepthUInt16, MDLGeometryTypeTriangles);
+    CHECK([sbig16 indexBufferAsIndexType:MDLIndexBitDepthUInt8] == nil);
+    MDLSubmesh *rejected8 = [[MDLSubmesh alloc] initWithMDLSubmesh:sbig16
+                                                         indexType:MDLIndexBitDepthUInt8
+                                                      geometryType:MDLGeometryTypeTriangles];
+    CHECK(rejected8 == nil);
+    CHECK([sbig16 indexBufferAsIndexType:MDLIndexBitDepthUInt32] != nil);
+
+    const uint32_t big32[2] = {70000, 3};
+    MDLSubmesh *sbig32 = newSubmesh(alloc, big32, sizeof(big32), 2, MDLIndexBitDepthUInt32, MDLGeometryTypeTriangles);
+    CHECK([sbig32 indexBufferAsIndexType:MDLIndexBitDepthUInt16] == nil);
+    CHECK([sbig32 indexBufferAsIndexType:MDLIndexBitDepthUInt8] == nil);
+    const uint32_t ok32[2] = {65535, 3};
+    MDLSubmesh *sok32 = newSubmesh(alloc, ok32, sizeof(ok32), 2, MDLIndexBitDepthUInt32, MDLGeometryTypeTriangles);
+    id<MDLMeshBuffer> ok16 = [sok32 indexBufferAsIndexType:MDLIndexBitDepthUInt16];
+    CHECK(ok16 != nil && ((const uint16_t *)[ok16 map].bytes)[0] == 65535);
+
+    [sok32 release];
+    [sbig32 release];
+    [sbig16 release];
+    [s16 release];
+    [alloc release];
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -471,6 +590,8 @@ int main(void)
         testObjectOwnershipEdgeCases();
         testMeshBuffersAndAllocators();
         testBufferEdgeCases();
+        testSubmeshNilIndexBuffer();
+        testSubmeshIndexConversion();
     }
     if (g_failures == 0) {
         printf("PASS\n");

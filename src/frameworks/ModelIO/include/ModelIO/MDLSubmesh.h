@@ -59,6 +59,16 @@ typedef NS_ENUM(NSUInteger, MDLIndexBitDepth) {
                        geometryType:(MDLGeometryType)geometryType
                            material:(MDLMaterial *)material;
 
+// A copy of the submesh with its indices stored at another bit depth. Returns nil when the geometry type differs
+// or an index does not fit.
+- (instancetype)initWithMDLSubmesh:(MDLSubmesh *)submesh
+                         indexType:(MDLIndexBitDepth)indexType
+                      geometryType:(MDLGeometryType)geometryType;
+
+// The indices at another bit depth, as a buffer from the allocator of the index buffer, or nil when an index does
+// not fit. The buffer of the submesh itself when the depth is the same.
+- (id<MDLMeshBuffer>)indexBufferAsIndexType:(MDLIndexBitDepth)indexType;
+
 @property (nonatomic, readonly, retain) id<MDLMeshBuffer> indexBuffer;
 @property (nonatomic, readonly) NSUInteger indexCount;
 @property (nonatomic, readonly) MDLIndexBitDepth indexType;
