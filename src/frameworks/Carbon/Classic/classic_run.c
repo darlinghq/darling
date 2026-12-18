@@ -285,6 +285,122 @@ static int serve_pack7(struct run *r, struct tstate *t)
 	return 1;
 }
 
+/* _Launch (the Process Manager's LaunchApplication, trap word 0xA9F2) and _Chain (0xA9F3), the Segment Loader's start of another application
+   (Inside Macintosh: Processes, "LaunchApplication"; Operating System Utilities, "Launch" and "Chain", whose block this is):
+   - A0 points to the extended launch parameter block (launchBlockID extendedBlock at offset 6, launchEPBLength 32 at 8, launchControlFlags at 14, the
+     FSSpec's address at 16, launchProcessSN at 20) or, in the old form _Launch and _Chain take, to a pointer to the file's Pascal name (and a word the
+     call does not use), a file of the default volume and directory;
+   - the application is started by Darling's LaunchApplication (HIServices, on LaunchServices) and the call's result is in D0;
+   - a launch that succeeds ends the calling application unless the extended block has launchContinue set; _Chain never returns. The program
+     ends as ExitToShell ends it (the run loop's exit), so its termination routines run. */
+enum { LAUNCH_EXTENDED_BLOCK = 0x4C43, LAUNCH_EXTENDED_LENGTH = 32, LAUNCH_CONTINUE = 0x4000, LAUNCH_PARAM_ERR = -50, LAUNCH_UNIMP_ERR = -4 };
+
+static int is_launch(const struct classic_stub *st)
+{
+	return st->kind == CLASSIC_STUB_TOOLBOX && st->name != NULL && (!strcmp(st->name, "LaunchApplication") || !strcmp(st->name, "Chain"));
+}
+
+#if !__LP64__
+/* The host's LaunchParamBlockRec (HIServices/Processes.h): two-byte alignment, a 32-bit pointer */
+#pragma pack(push, 2)
+struct host_launch_block {
+	uint32_t reserved1;
+	uint16_t reserved2, block_id;
+	uint32_t length;
+	uint16_t file_flags, control_flags;
+	void *spec;
+	uint32_t psn_high, psn_low;
+	uint32_t preferred, minimum, available;
+	void *parameters;
+};
+#pragma pack(pop)
+
+/* 1 and the host's FSSpec of the application the block names, in spec (70 bytes: a word, a long and a 64-byte name, in the host's byte order);
+   0 with the error in *err */
+static int launch_spec(const struct classic_glue_env *env, const uint8_t *block, int old_form, uint8_t *spec, int16_t *err)
+{
+	const uint8_t *guest;
+	int16_t volume;
+	int32_t dir;
+
+	memset(spec, 0, 70);
+	if (old_form) {
+		static int16_t (*make)(int16_t, int32_t, const uint8_t *, void *);
+		const uint8_t *name = cg_ptr(env, classic_get32(block));
+
+		if (name == NULL) {
+			*err = LAUNCH_PARAM_ERR;
+			return 0;
+		}
+		if (!make)
+			make = (int16_t (*)(int16_t, int32_t, const uint8_t *, void *))classic_glue_import("FSMakeFSSpec");
+		*err = make(0, 0, name, spec);
+		return *err == 0;
+	}
+	guest = cg_ptr(env, classic_get32(block + 16));
+	if (guest == NULL) {
+		*err = LAUNCH_PARAM_ERR;
+		return 0;
+	}
+	volume = (int16_t)classic_get16(guest);
+	dir = (int32_t)classic_get32(guest + 2);
+	memcpy(spec, &volume, 2);
+	memcpy(spec + 2, &dir, 4);
+	memcpy(spec + 6, guest + 6, 64);
+	return 1;
+}
+
+static int serve_launch(struct run *r, struct tstate *t, const struct classic_stub *st)
+{
+	static int16_t (*launch)(void *);
+	struct classic_regs *regs = (struct classic_regs *)t->regs;
+	const struct classic_glue_env env = r->l->env;
+	const int chain = !strcmp(st->name, "Chain");
+	uint8_t *block = cg_ptr(&env, cg_a(regs, 0));
+	uint8_t spec[70];
+	struct host_launch_block host;
+	int old_form, finish = 0;
+	int16_t err = 0;
+
+	if (block == NULL) {
+		err = LAUNCH_PARAM_ERR;
+	} else {
+		old_form = chain || !(classic_get16(block + 6) == LAUNCH_EXTENDED_BLOCK && classic_get32(block + 8) == LAUNCH_EXTENDED_LENGTH);
+		if (launch_spec(&env, block, old_form, spec, &err)) {
+			memset(&host, 0, sizeof host);
+			host.block_id = LAUNCH_EXTENDED_BLOCK;
+			host.length = LAUNCH_EXTENDED_LENGTH;
+			host.control_flags = old_form ? 0 : classic_get16(block + 14);
+			host.spec = spec;
+			if (!launch)
+				launch = (int16_t (*)(void *))classic_glue_import("LaunchApplication");
+			err = launch(&host);
+			if (err == 0) {
+				if (!old_form) {
+					classic_put32(block + 20, host.psn_high);
+					classic_put32(block + 24, host.psn_low);
+				}
+				finish = chain || old_form || !(host.control_flags & LAUNCH_CONTINUE);
+			}
+		}
+	}
+	cg_set_d(regs, 0, (uint32_t)(int32_t)err);
+	cg_rts(&env, regs, 0);
+	return finish ? -1 : 1;
+}
+#else
+static int serve_launch(struct run *r, struct tstate *t, const struct classic_stub *st)
+{
+	struct classic_regs *regs = (struct classic_regs *)t->regs;
+	const struct classic_glue_env env = r->l->env;
+
+	(void)st;
+	cg_set_d(regs, 0, (uint32_t)(int32_t)LAUNCH_UNIMP_ERR);  /* FSSpec and the launch block are 32-bit interfaces */
+	cg_rts(&env, regs, 0);
+	return 1;
+}
+#endif
+
 static int is_memutil(const struct classic_stub *st)
 {
 	static const char *const names[] = { "HandToHand", "PtrToHand", "PtrToXHand", "HandAndHand", "PtrAndHand" };
@@ -360,6 +476,8 @@ static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 		return serve_trapaddr(r, t, st);
 	if (is_strings(st))
 		return serve_strings(r, t, st);
+	if (is_launch(st))
+		return serve_launch(r, t, st);
 	if (is_pack7(st) && serve_pack7(r, t))
 		return 1;
 	if (is_fixconv(st)) {
