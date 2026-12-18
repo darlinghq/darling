@@ -206,6 +206,148 @@ static void testDescriptorInvalidEntries(void)
     [desc release];
 }
 
+static void testObjectParentChild(void)
+{
+    MDLObject *parent = [[MDLObject alloc] init];
+    MDLObject *a = [[MDLObject alloc] init];
+    MDLObject *b = [[MDLObject alloc] init];
+    CHECK(parent.children.count == 0);
+
+    [parent addChild:nil];
+    [parent addChild:parent];
+    CHECK(parent.children.count == 0 && parent.parent == nil);
+
+    [parent addChild:a];
+    CHECK(parent.children.count == 1);
+    CHECK(a.parent == parent && parent.children[0] == a);
+    [parent addChild:a];
+    CHECK(parent.children.count == 1);
+    [parent addChild:b];
+    CHECK(parent.children.count == 2 && b.parent == parent);
+
+    NSUInteger seen = 0;
+    for (MDLObject *c in parent.children) {
+        CHECK(c.parent == parent);
+        seen++;
+    }
+    CHECK(seen == 2);
+
+    // Re-parenting moves the child.
+    MDLObject *other = [[MDLObject alloc] init];
+    [other addChild:a];
+    CHECK(a.parent == other && parent.children.count == 1 && other.children.count == 1);
+    [other release];
+    CHECK(a.parent == nil);
+
+    // The parent is gone: children must not keep a dangling pointer.
+    [parent release];
+    CHECK(b.parent == nil);
+    [a release];
+    [b release];
+}
+
+static int g_countedDeallocs = 0;
+
+@interface MDLCountedObject : MDLObject
+@end
+@implementation MDLCountedObject
+- (void)dealloc
+{
+    g_countedDeallocs++;
+    [super dealloc];
+}
+@end
+
+// Containers hold the only retain of these children, so removal must not free them mid-call.
+static void testObjectOwnershipEdgeCases(void)
+{
+    MDLObject *p = [[MDLObject alloc] init];
+    MDLObject *q = [[MDLObject alloc] init];
+    g_countedDeallocs = 0;
+    @autoreleasepool {
+        MDLObject *c = [[MDLCountedObject alloc] init];
+        [p addChild:c];
+        [c release];
+        // Re-adding removes the container's only retain; the child must survive the call.
+        [p addChild:p.children[0]];
+        CHECK(g_countedDeallocs == 0);
+    }
+    CHECK(g_countedDeallocs == 0);
+    CHECK(p.children.count == 1 && p.children[0].parent == p);
+
+    [q addChild:p.children[0]];
+    CHECK(p.children.count == 0 && q.children.count == 1 && q.children[0].parent == q);
+
+    // Cycles are rejected.
+    MDLObject *child = [q.children[0] retain];
+    [child addChild:q];
+    CHECK(q.parent == nil && child.children.count == 0);
+    MDLObject *grand = [[MDLObject alloc] init];
+    [child addChild:grand];
+    [grand addChild:q];
+    CHECK(q.parent == nil && grand.children.count == 0);
+    [grand release];
+
+    // setChildren: moves parent ownership between containers.
+    id<MDLObjectContainerComponent> oldKids = [q.children retain];
+    MDLObject *x = [[MDLObject alloc] init];
+    MDLObject *holder = [[MDLObject alloc] init];
+    [holder addChild:x];
+    id<MDLObjectContainerComponent> newKids = [holder.children retain];
+    q.children = newKids;
+    CHECK(child.parent == nil && x.parent == q);
+    q.children = nil;
+    CHECK(x.parent == nil);
+
+    // setChildren: refuses self and ancestors and does not keep them in the container, so the
+    // parent chain stays finite and nothing is retained in a cycle. Every object must dealloc.
+    g_countedDeallocs = 0;
+    @autoreleasepool {
+        MDLObject *anc = [[MDLCountedObject alloc] init];
+        MDLObject *desc = [[MDLCountedObject alloc] init];
+        MDLObject *top = [[MDLCountedObject alloc] init];
+        [anc addChild:desc];
+        [top addChild:anc];
+        desc.children = top.children;
+        CHECK(anc.parent == top && desc.parent == anc);
+        CHECK(desc.children.count == 0 && top.children.count == 1);
+        int depth = 0;
+        for (MDLObject *n = desc; n != nil && depth < 10; n = n.parent) {
+            depth++;
+        }
+        CHECK(depth == 3);
+        [top release];
+        [desc release];
+        [anc release];
+    }
+    CHECK(g_countedDeallocs == 3);
+
+    // Passing the object's own container entry through setChildren: drops it too.
+    g_countedDeallocs = 0;
+    @autoreleasepool {
+        MDLObject *selfKid = [[MDLCountedObject alloc] init];
+        MDLObject *other = [[MDLCountedObject alloc] init];
+        MDLObject *owner = [[MDLObject alloc] init];
+        [owner addChild:selfKid];
+        [owner addChild:other];
+        selfKid.children = owner.children;
+        CHECK(selfKid.children.count == 1 && selfKid.children[0] == other);
+        CHECK(other.parent == selfKid && selfKid.parent == owner && owner.children.count == 2);
+        [selfKid release];
+        [other release];
+        [owner release];
+    }
+    CHECK(g_countedDeallocs == 2);
+
+    [newKids release];
+    [oldKids release];
+    [x release];
+    [holder release];
+    [child release];
+    [p release];
+    [q release];
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -213,6 +355,8 @@ int main(void)
         testVertexAttributesAndLayouts();
         testVertexDescriptor();
         testDescriptorInvalidEntries();
+        testObjectParentChild();
+        testObjectOwnershipEdgeCases();
     }
     if (g_failures == 0) {
         printf("PASS\n");
