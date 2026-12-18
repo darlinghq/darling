@@ -27,10 +27,12 @@
 @private
 	NSString *_keyEquivalent;
 	NSUInteger _modifierFlags;
+	NSString *_displayStringOverride;
 }
 
 @property (readonly, copy) NSString *keyEquivalent;
 @property (readonly) NSUInteger modifierFlags;
+@property (nonatomic, retain) NSString *displayStringOverride;
 
 + (instancetype)shortcutWithKeyEquivalent:(NSString *)keyEquivalent modifierFlags:(NSUInteger)modifierFlags;
 - (instancetype)initWithKeyEquivalent:(NSString *)keyEquivalent modifierFlags:(NSUInteger)modifierFlags;

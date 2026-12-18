@@ -17,8 +17,14 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#import <Foundation/Foundation.h>
+
 @interface PKHost : NSObject
 
 + (instancetype)defaultHost;
+- (id)continuouslyDiscoverPlugInsForAttributes:(NSDictionary *)attributes
+                                         flags:(NSUInteger)flags
+                                         found:(void (^)(NSArray *plugIns, NSError *error))found;
+- (void)cancelPlugInDiscovery:(id)token;
 
 @end

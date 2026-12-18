@@ -108,8 +108,10 @@ NSError *DMNSError(int status)
 
 - (void)dealloc
 {
-    if (_defaultSession)
-        CFRelease(_defaultSession);
+    DASessionRef session = _defaultSession;
+    _defaultSession = NULL;
+    if (session)
+        CFRelease(session);
     [super dealloc];
 }
 
@@ -117,14 +119,46 @@ NSError *DMNSError(int status)
 {
     if (session)
         CFRetain(session);
-    if (_defaultSession)
-        CFRelease(_defaultSession);
+    DASessionRef previous = _defaultSession;
     _defaultSession = session;
+    if (previous)
+        CFRelease(previous);
 }
 
 - (DASessionRef)defaultDASession
 {
     return _defaultSession;
+}
+
+- (DADiskRef)copyRootDisk:(int *)error
+{
+    if (!_defaultSession)
+    {
+        // QUIRK: returns NULL with *error = -69807 when no default DA session is set.
+        // Evidence: black-box observation on macOS 26.1 (tier 2, X55).
+        // Test: tests/src/diskmanagement_root_disk_done.m.
+        if (error)
+            *error = -69807;
+        return NULL;
+    }
+
+    CFURLRef rootURL = CFURLCreateWithFileSystemPath(kCFAllocatorDefault, CFSTR("/"), kCFURLPOSIXPathStyle, true);
+    DADiskRef disk = rootURL ? DADiskCreateFromVolumePath(kCFAllocatorDefault, _defaultSession, rootURL) : NULL;
+    if (rootURL)
+        CFRelease(rootURL);
+
+    // Fallback negative DiskManagement error when DiskArbitration finds no root disk.
+    if (error)
+        *error = disk ? 0 : -69808;
+    return disk;
+}
+
+- (void)done
+{
+    DASessionRef session = _defaultSession;
+    _defaultSession = NULL;
+    if (session)
+        CFRelease(session);
 }
 
 - (DADiskRef)copyWholeDiskForDisk:(DADiskRef)disk error:(int *)error

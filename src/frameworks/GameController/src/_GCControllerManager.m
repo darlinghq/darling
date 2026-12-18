@@ -72,6 +72,20 @@ static void _deviceMatchingCallback(void *context, IOReturn result, void *sender
 	[mgr addControllerForHIDDevice:device];
 }
 
+static void _registerConnectedController(const void *entry, void *context)
+{
+	_GCControllerManager *mgr = (__bridge _GCControllerManager *)context;
+	[mgr addControllerForHIDDevice:(IOHIDDeviceRef)entry];
+}
+
+static void _registerConnectedBluetoothController(const void *entry, void *context)
+{
+	CFTypeRef transport = IOHIDDeviceGetProperty((IOHIDDeviceRef)entry, CFSTR(kIOHIDTransportKey));
+	// The Linux HID bus identifies both Bluetooth transports with the same value.
+	if (transport && CFEqual(transport, CFSTR("Bluetooth")))
+		_registerConnectedController(entry, context);
+}
+
 static void _deviceRemovalCallback(void *context, IOReturn result, void *sender, IOHIDDeviceRef device)
 {
 	_GCControllerManager *mgr = (__bridge _GCControllerManager *)context;
@@ -193,22 +207,26 @@ static NSDictionary *_matchingForUsage(int page, int usage)
 		_matchingForUsage(kHIDPage_GenericDesktop, kHIDUsage_GD_GamePad),
 		_matchingForUsage(kHIDPage_GenericDesktop, kHIDUsage_GD_MultiAxisController)
 	] matched:_deviceMatchingCallback removed:_deviceRemovalCallback];
+	[self _refreshControllerDevicesWithBluetoothOnly:NO];
+}
+
+- (void)refreshConnectedBluetoothControllers
+{
+	[self _refreshControllerDevicesWithBluetoothOnly:YES];
+}
+
+- (void)_refreshControllerDevicesWithBluetoothOnly:(BOOL)bluetoothOnly
+{
 	if (!_hidManager)
 		return;
 
 	CFSetRef devices = IOHIDManagerCopyDevices(_hidManager);
-	if (devices) {
-		CFIndex count = CFSetGetCount(devices);
-		const void **devs = (const void **)malloc(sizeof(void *) * count);
-		if (devs) {
-			CFSetGetValues(devices, devs);
-			for (CFIndex i = 0; i < count; i++) {
-				[self addControllerForHIDDevice:(IOHIDDeviceRef)devs[i]];
-			}
-			free(devs);
-		}
-		CFRelease(devices);
-	}
+	if (!devices)
+		return;
+
+	CFSetApplyFunction(devices,
+		bluetoothOnly ? _registerConnectedBluetoothController : _registerConnectedController, (__bridge void *)self);
+	CFRelease(devices);
 }
 
 - (void)_setupInputManager

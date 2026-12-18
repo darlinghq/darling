@@ -42,3 +42,8 @@ NLTag const NLTagNumber = @"Number";
 NLTag const NLTagPersonalName = @"PersonalName";
 NLTag const NLTagOrganizationName = @"OrganizationName";
 NLTag const NLTagPlaceName = @"PlaceName";
+
+// NLScript.h in the macOS SDK gives BCP-47 script tags "Latn" for Latin and "Cyrl" for Cyrillic
+// verbatim in its header comment; other NLScript* constants are omitted until verified.
+NLScript const NLScriptCyrillic = @"Cyrl";
+NLScript const NLScriptLatin = @"Latn";
