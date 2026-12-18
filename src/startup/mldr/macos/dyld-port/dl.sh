@@ -20,7 +20,7 @@ sign() { codesign -s - -f "$@" 2> /dev/null; }
 "$LS/build.sh" "$LS" "$D/ls"
 cp "$D/ls/libSystem.B.dylib" "$R/usr/lib/libSystem.B.dylib"
 RES="$(clang -print-resource-dir)/include"
-OLCF=(-arch arm64 -O1 -fno-stack-protector -ffreestanding -fno-builtin -nostdlib)
+OLCF=(-arch arm64 -O2 -fno-stack-protector -ffreestanding -fno-builtin -nostdlib)
 dylib() { # out install_name src [dependency dylib] [extra link flag]
 	clang "${OLCF[@]}" -dynamiclib -Wl,-no_fixup_chains -Wl,-not_for_dyld_shared_cache -install_name "$2" -L"$LS" -lSystem "$3" ${4:+"$4"} ${5:+"$5"} -o "$1"; sign "$1"
 }
@@ -28,15 +28,15 @@ dylib "$R/app/lib/libX.dylib" /app/lib/libX.dylib "$HERE/dl_libx.c"
 dylib "$R/app/lib/libY.dylib" /app/lib/libY.dylib "$HERE/dl_liby.c" "$R/app/lib/libX.dylib"
 dylib "$R/app/lib/libZ.dylib" /app/lib/libZ.dylib "$HERE/dl_libz.c"
 dylib "$R/app/lib/libW.dylib" /app/lib/libW.dylib "$HERE/dl_libw.c"
-for l in z:Z w:W; do clang -arch arm64 -O1 -dynamiclib -install_name "$REF/lib/lib${l#*:}.dylib" "$HERE/dl_lib${l%:*}.c" -o "$REF/lib/lib${l#*:}.dylib"; sign "$REF/lib/lib${l#*:}.dylib"; done
+for l in z:Z w:W; do clang -arch arm64 -O2 -dynamiclib -install_name "$REF/lib/lib${l#*:}.dylib" "$HERE/dl_lib${l%:*}.c" -o "$REF/lib/lib${l#*:}.dylib"; sign "$REF/lib/lib${l#*:}.dylib"; done
 ln -sfn /usr/lib "$R/app/lib/escape" # inside the root, leads outside it
 for g in dl_main dl_images; do
-	clang -arch arm64 -O1 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$LS" -lSystem "$HERE/$g.c" -o "$R/app/$g"
-	clang -arch arm64 -O1 -Wall "$HERE/$g.c" -o "$REF/$g"
+	clang -arch arm64 -O2 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$LS" -lSystem "$HERE/$g.c" -o "$R/app/$g"
+	clang -arch arm64 -O2 -Wall "$HERE/$g.c" -o "$REF/$g"
 	sign "$R/app/$g" "$REF/$g"
 done
-clang -arch arm64 -O1 -dynamiclib -install_name "$REF/lib/libX.dylib" "$HERE/dl_libx.c" -o "$REF/lib/libX.dylib"
-clang -arch arm64 -O1 -dynamiclib -install_name "$REF/lib/libY.dylib" "$HERE/dl_liby.c" "$REF/lib/libX.dylib" -o "$REF/lib/libY.dylib"
+clang -arch arm64 -O2 -dynamiclib -install_name "$REF/lib/libX.dylib" "$HERE/dl_libx.c" -o "$REF/lib/libX.dylib"
+clang -arch arm64 -O2 -dynamiclib -install_name "$REF/lib/libY.dylib" "$HERE/dl_liby.c" "$REF/lib/libX.dylib" -o "$REF/lib/libY.dylib"
 sign "$REF/lib/libX.dylib" "$REF/lib/libY.dylib"
 [ "$(otool -L "$R/app/dl_main" | tail -n +2 | wc -l | tr -d ' ')" = 1 ] || { echo "FAIL: the guest has other dependencies"; exit 1; }
 echo "ok: built the private root (libSystem, libX, libY, dl_main) and the host reference from the same sources"
@@ -81,7 +81,7 @@ run_ours "$R" /app/lib confine; [ "$rc" = 0 ] && has "confined: refused" && has 
 echo "ok: dlopen of a host path outside the root, and of one through a symlink in the root that leads outside it, is refused"
 echo "== host unit test of the forwarders (a dyld without the entry, a null entry, caching)"
 unit() { # source: build and run dl_unit against that copy of libsystem_dl.c
-	clang -arch arm64 -O1 -Wno-everything -c "$1" -o "$D/unit_dl.o" && clang -arch arm64 -O1 -Wno-everything "$HERE/dl_unit.c" "$D/unit_dl.o" -o "$D/dl_unit" && "$D/dl_unit"
+	clang -arch arm64 -O2 -Wno-everything -c "$1" -o "$D/unit_dl.o" && clang -arch arm64 -O2 -Wno-everything "$HERE/dl_unit.c" "$D/unit_dl.o" -o "$D/dl_unit" && "$D/dl_unit"
 }
 unit "$LS/libsystem_dl.c" > "$D/unit.log" 2>&1 || { cat "$D/unit.log"; die "forwarder unit test"; }
 echo "ok: all 11 forwarders exit 72 with 'dyld has no <entry>' when the lookup fails or returns null, and look the entry up once"
@@ -107,8 +107,8 @@ mutate dlerror_always_null libsystem_dl.c 's/^\treturn ((char \*(\*)(void))dl_er
 mutate dlopen_mode_dropped libsystem_dl.c 's/(path, mode, __builtin_return_address(0))/(path, 0, __builtin_return_address(0))/'
 mutate dlsym_no_caller libsystem_dl.c 's/(handle, name, __builtin_return_address(0))/(handle, name, 0)/'
 mutate dlsym_handle_ignored libsystem_dl.c 's/(handle, name, __builtin_return_address(0))/((void *)-2, name, __builtin_return_address(0))/'
-mutate dlclose_noop libsystem_dl.c 's/^\treturn ((int (\*)(void \*))dl_close_fn)(handle);/\treturn 0;/'
-mutate dladdr_fails libsystem_dl.c 's/^\treturn ((int (\*)(const void \*, Dl_info \*))dl_addr_fn)(addr, info);/\treturn 0;/'
+mutate dlclose_noop libsystem_dl.c 's/^\tint r = ((int (\*)(void \*))dl_close_fn)(handle);/\tint r = 0;/'
+mutate dladdr_fails libsystem_dl.c 's/^\tint r = ((int (\*)(const void \*, Dl_info \*))dl_addr_fn)(addr, info);/\tint r = 0;/'
 mutate dlopen_no_caller libsystem_dl.c 's/(path, mode, __builtin_return_address(0))/(path, mode, 0)/'
 umutate() { # name sed-expression: a copy of libsystem_dl.c changed on purpose must fail the unit test
 	mkdir -p "$D/mut"; cp "$LS/libsystem_dl.c" "$D/mut/$1.c"; sed -i '' -e "$2" "$D/mut/$1.c"
