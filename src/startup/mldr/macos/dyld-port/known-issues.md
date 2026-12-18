@@ -118,3 +118,6 @@ defaults and the host libSystem are the D0 reference (stdout, stderr and exit st
   `mut_launch`). A launcher that is not a host process would need another start routine. Rejected: raw `bsdthread_create` (enters host code) and Mach thread creation.
 - **A launcher without a thread service** (the in-launcher driver of `tests/mldr/macos`) still runs the private libSystem: the spawn returns ENOSYS and everything
   else works on the main thread.
+- **Only our own `pthread.h` initialisers are supported** (`PTHREAD_MUTEX_INITIALIZER` is `{0,0,0,0}` there). A guest built against the platform SDK writes a
+  nonzero signature into the first 8 bytes of a statically initialised `pthread_mutex_t`; `libsystem_pthread.c` reads that word as "held", so the first lock
+  hangs. A nonzero word cannot be told apart from a held lock, so there is nothing to fail loudly on; such guests must call `pthread_mutex_init`.

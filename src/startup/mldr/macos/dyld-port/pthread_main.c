@@ -19,6 +19,7 @@ static volatile int detached_ran, flag;
 static void *ret_arg(void *a) { return (char *)a + 1; }
 static void *record_self(void *a) { seen[(long)a] = pthread_self(); return 0; }
 static void *det(void *a) { (void)a; detached_ran = 1; return 0; }
+static void *det_wait(void *a) { (void)a; nap(300); return 0; } /* alive while main tries to join it */
 #ifdef GUEST
 static void *exits(void *a) { (void)a; pthread_exit((void *)5); }
 #endif
@@ -43,6 +44,9 @@ int main(int argc, char **argv)
 	pthread_create(&t, &at, det, 0);
 	for (int i = 0; i < 2000 && !detached_ran; i++) nap(1);
 	printf("detached ran %d\n", detached_ran);
+	pthread_create(&t, &at, det_wait, 0);
+	printf("join of a thread created detached fails: %d\n", pthread_join(t, 0) != 0);
+	nap(350);
 	pthread_t a, b;
 	pthread_create(&a, 0, record_self, (void *)0); pthread_join(a, 0);
 	pthread_create(&b, 0, record_self, (void *)1); pthread_join(b, 0);
@@ -66,6 +70,15 @@ int main(int argc, char **argv)
 	pthread_mutex_unlock(&rm);
 	pthread_join(t, 0);
 	printf("another thread got it after the unlock: %d\n", flag);
+	pthread_mutex_t nm;
+	pthread_mutex_init(&nm, 0);
+	printf("trylock free %d, again %d (EBUSY %d)\n", pthread_mutex_trylock(&nm), pthread_mutex_trylock(&nm), EBUSY);
+	printf("destroy while locked %d (EBUSY %d)\n", pthread_mutex_destroy(&nm), EBUSY);
+	pthread_mutex_unlock(&nm);
+	printf("destroy when free %d\n", pthread_mutex_destroy(&nm));
+	printf("recursive trylock by the owner %d %d\n", pthread_mutex_trylock(&rm), pthread_mutex_trylock(&rm));
+	pthread_mutex_unlock(&rm); pthread_mutex_unlock(&rm);
+	printf("recursive unlock after the trylocks: %d (EPERM %d)\n", pthread_mutex_unlock(&rm), EPERM);
 	#ifdef GUEST
 	if (argc > 1 && !strcmp(argv[1], "own")) {
 		pthread_attr_t sa; size_t sz = 0;

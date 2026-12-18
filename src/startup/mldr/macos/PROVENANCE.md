@@ -630,6 +630,9 @@ GPL-3.0-only with no APSL text.
   `thr_probe.c` and by the mutation `mut_launch` in `threads.sh` (the service runs the function on the calling thread): the probe's join
   then fails. Interface fact: the kernel gives each thread a read-only `tpidrro_el0` (low 3 bits hold the CPU number), which `dyld-port/rt/rt_sys.c`
   already reads; `libsystem_thread.c` reads it and never writes it.
+- Mutex layout (`libsystem_pthread.c`, `libc/include/pthread.h`). The types are our own layouts, not the platform's; a guest compiled against the SDK header
+  and `PTHREAD_MUTEX_INITIALIZER` writes a nonzero signature our lock reads as held (observed by a reviewer, no SDK layout is assumed here). Only our own
+  header and `pthread_mutex_init` are supported; recorded in `dyld-port/known-issues.md`, stage 6.
 
 ## Mach layer M1 (`machsrv/`, `tests/mldr/macos/probes/mach/e4_regcap.c`, checked 2026-12-14)
 

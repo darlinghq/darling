@@ -70,5 +70,8 @@ mutate join_returns_zero libsystem_pthread.c 's/^int pthread_join(pthread_t t, v
 mutate recursive_as_normal libsystem_pthread.c 's/if (m->type == T_RECURSIVE) { m->depth++; return 0; }//'
 mutate self_always_equal libsystem_pthread.c 's/^pthread_t pthread_self(void) { return libsystem_thread_host_self(); }/pthread_t pthread_self(void) { return (pthread_t)1; }/'
 mutate errorcheck_relock_allowed libsystem_pthread.c 's/if (m->type == T_ERRORCHECK) return EDEADLK;//'
+mutate trylock_no_owner libsystem_pthread.c 's/if (__atomic_load_n(&m->owner, __ATOMIC_RELAXED) == me \&\& m->type == T_RECURSIVE) { m->depth++; return 0; }//'
+mutate detach_attr_ignored libsystem_pthread.c 's/if (!r \&\& a \&\& a->detach == 2) libsystem_thread_detach(\*t);//'
+mutate destroy_always_ok libsystem_pthread.c 's/return m->word ? EBUSY : 0;/return 0;/'
 mutate unlock_any_thread libsystem_pthread.c 's/if (m->type != T_NORMAL \&\& __atomic_load_n(&m->owner, __ATOMIC_RELAXED) != libsystem_thread_key()) return EPERM;//'
 echo "pthread PASS"
