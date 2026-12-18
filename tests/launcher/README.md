@@ -99,6 +99,33 @@ Manual checks in an installed Darling (not part of the automated tests):
 - `DARLING_NONROOT=1 darling shell true` likewise; the prefix's `/proc` is a link to `/Volumes/SystemRoot/proc`.
 - With the setuid `darling`, `DARLING_NONROOT=1 darling shell true` still runs in the root mode.
 
+For a cold NonRoot bootstrap check, use an unprivileged launcher as an ordinary
+user in a disposable Linux VM. Set `DPREFIX` to a fresh prefix before each run.
+Full `id` must finish with the caller's name resolved; numeric `id -u` alone
+can succeed while per-user bootstrap clients are still waiting. The `/proc`
+link check ensures that a privileged launcher did not select another mode.
+Run the same check before and after the change, using a fresh prefix each time.
+
+```sh
+(
+    set -eu
+    : "${DPREFIX:?set DPREFIX to a fresh test prefix}"
+    test ! -e "$DPREFIX"
+    test ! -L "$DPREFIX"
+    test "$(id -u)" != 0
+    export DPREFIX DARLING_NONROOT=1
+    output=$(mktemp)
+    trap 'status=$?
+          timeout -s KILL 35 darling shutdown </dev/null || status=1
+          if [ "$status" -ne 0 ]; then cat "$output" >&2; fi
+          rm -f "$output"
+          exit "$status"' EXIT
+    timeout -s KILL 100 darling shell /usr/bin/id </dev/null >"$output" 2>&1
+    test "$(readlink "$DPREFIX/proc")" = /Volumes/SystemRoot/proc
+    grep -F "uid=$(id -u)($(id -un)) gid=$(id -g)(" "$output"
+)
+```
+
 ## Default locale
 
 ```sh
