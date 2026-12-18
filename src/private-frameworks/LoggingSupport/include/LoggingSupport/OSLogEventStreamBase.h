@@ -21,4 +21,7 @@
 
 @interface OSLogEventStreamBase : NSObject
 
+- (unsigned long long)flags;
+- (void)setFlags:(unsigned long long)flags;
+
 @end

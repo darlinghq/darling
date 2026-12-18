@@ -27,9 +27,9 @@
     OSLogEventSource *_source;
     BOOL _skipNonSignpostFiles;
     void (^_eventHandler)(id);
-    void (^_invalidationHandler)(void);
+    void (^_invalidationHandler)(unsigned long long, id);
     NSPredicate *_filterPredicate;
-    unsigned long long _flags;
+    BOOL _activated;
 }
 
 - (instancetype)initWithSource:(OSLogEventSource *)source {
@@ -63,10 +63,12 @@
     _eventHandler = copy;
 }
 
-- (void)setInvalidationHandler:(void (^)(void))handler {
-    void (^copy)(void) = [handler copy];
-    [_invalidationHandler release];
-    _invalidationHandler = copy;
+- (void)setInvalidationHandler:(void (^)(unsigned long long, id))handler {
+    void (^copy)(unsigned long long, id) = [handler copy];
+    @synchronized (self) {
+        [_invalidationHandler release];
+        _invalidationHandler = copy;
+    }
 }
 
 - (void)setFilterPredicate:(NSPredicate *)predicate {
@@ -75,18 +77,49 @@
     _filterPredicate = copy;
 }
 
-- (void)setFlags:(unsigned long long)flags {
-    _flags = flags;
-}
-
-// GUESS: X95 did not observe invalidate's effect; calling the invalidation handler once is assumed.
-- (void)invalidate {
-    void (^handler)(void) = _invalidationHandler;
-    _invalidationHandler = nil;
+// Calls the invalidation handler at most once over the stream's life; invalidate after it is a no-op.
+- (void)fireInvalidationWithReason:(unsigned long long)reason {
+    void (^handler)(unsigned long long, id) = nil;
+    @synchronized (self) {
+        handler = _invalidationHandler;
+        _invalidationHandler = nil;
+    }
     if (handler) {
-        handler();
+        handler(reason, nil);
         [handler release];
     }
+}
+
+// GUESS: X95 did not observe invalidate's effect; calling the invalidation handler once is assumed (reason 0).
+- (void)invalidate {
+    [self fireInvalidationWithReason: 0];
+}
+
+// Darling has no log store, so activation delivers no events and the stream invalidates itself at once,
+// asynchronously, as X97 saw on macOS (reason 5). GUESS: reason 5 for every activation form and nil as the
+// second argument (X97 did not look either up). A second activation does not fire the handler again.
+- (void)activateStream {
+    @synchronized (self) {
+        if (_activated) return;
+        _activated = YES;
+    }
+    [self retain];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+        [self fireInvalidationWithReason: 5];
+        [self release];
+    });
+}
+
+- (void)activateStreamFromDate:(NSDate *)date {
+    [self activateStream];
+}
+
+- (void)activateStreamFromDate:(NSDate *)date toDate:(NSDate *)toDate {
+    [self activateStream];
+}
+
+- (void)activateStreamFromLastBoot {
+    [self activateStream];
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {

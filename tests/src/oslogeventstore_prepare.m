@@ -7,6 +7,7 @@
 #import <objc/runtime.h>
 #include <dlfcn.h>
 #include <pthread.h>
+#include <unistd.h>
 #include <stdio.h>
 
 static int g_fail = 0;
@@ -22,7 +23,11 @@ static void test_check(BOOL ok, const char *msg)
 - (void)prepareWithCompletionHandler:(void (^)(id source, NSError *error))handler;
 - (id)source;
 - (void)setEventHandler:(void (^)(id event))handler;
-- (void)setInvalidationHandler:(void (^)(void))handler;
+- (void)setInvalidationHandler:(void (^)(unsigned long long reason, id arg))handler;
+- (unsigned long long)flags;
+- (void)activateStreamFromDate:(NSDate *)date;
+- (void)activateStreamFromDate:(NSDate *)date toDate:(NSDate *)toDate;
+- (void)activateStreamFromLastBoot;
 - (void)setFilterPredicate:(NSPredicate *)predicate;
 - (void)setFlags:(unsigned long long)flags;
 - (void)invalidate;
@@ -71,7 +76,7 @@ int main(void)
         test_check(YES, "nil handlers accepted");
 
         // OSLogEventStream, behaviour from black-box probe X95. Marker: oslogeventstream-x95.
-        printf("marker: oslogeventstream-x95\n");
+        printf("marker: oslogeventstream-x95\nmarker: oslogeventstream-x97\n");
         __block id src = nil;
         [store prepareWithCompletionHandler:^(id source, NSError *error) { src = [source retain]; }];
         Class streamCls = objc_getClass("OSLogEventStream");
@@ -84,6 +89,10 @@ int main(void)
             { @selector(setInvalidationHandler:), "v24@0:8@?16" },
             { @selector(setFilterPredicate:), "v24@0:8@16" },
             { @selector(setFlags:), "v24@0:8Q16" },
+            { @selector(flags), "Q16@0:8" },
+            { sel_registerName("activateStreamFromDate:"), "v24@0:8@16" },
+            { sel_registerName("activateStreamFromDate:toDate:"), "v32@0:8@16@24" },
+            { sel_registerName("activateStreamFromLastBoot"), "v16@0:8" },
             { @selector(invalidate), "v16@0:8" },
             { @selector(source), "@16@0:8" },
         };
@@ -106,10 +115,32 @@ int main(void)
                 [st setEventHandler:^(id e) {}];
                 [st setFilterPredicate:[NSPredicate predicateWithValue:YES]];
                 [st setFlags:3];
-                [st setInvalidationHandler:^{ inval++; }];
+                test_check([st flags] == 0, "flags default to 0");
+                [st setFlags:5];
+                test_check([st flags] == 5, "flags round-trip");
+                [st setInvalidationHandler:^(unsigned long long r, id a) { inval++; }];
+                [st invalidate];
                 [st invalidate];
                 test_check(inval == 1, "invalidate ran without crashing and called the invalidation handler once");
                 [st release];
+
+                // X97: activation returns at once, delivers nothing, then invalidates with reason 5 within 2 s.
+                id st2 = [[streamCls alloc] initWithSource:src skipNonSignpostFiles:skip];
+                __block volatile int fired = 0;
+                __block volatile unsigned long long reason = 0;
+                __block volatile int events = 0;
+                [st2 setEventHandler:^(id e) { events++; }];
+                [st2 setInvalidationHandler:^(unsigned long long r, id a) { reason = r; fired++; }];
+                [st2 activateStreamFromDate:[NSDate dateWithTimeIntervalSinceNow:1]];
+                test_check(fired == 0, "activate returned before the invalidation handler ran");
+                [st2 activateStreamFromLastBoot];
+                NSDate *end = [NSDate dateWithTimeIntervalSinceNow:2];
+                while (fired == 0 && [end timeIntervalSinceNow] > 0) usleep(20000);
+                usleep(100000);
+                test_check(fired == 1 && reason == 5, "invalidation handler fired once with reason 5 within 2 s");
+                [st2 invalidate];
+                test_check(fired == 1 && events == 0, "invalidate after self-invalidation does not fire again; no events");
+                [st2 release];
             }
         } else {
             test_check(NO, "OSLogEventStream and a prepared source are available");

@@ -27,9 +27,11 @@
 - (instancetype)initWithSource:(OSLogEventSource *)source;
 - (instancetype)initWithSource:(OSLogEventSource *)source skipNonSignpostFiles:(BOOL)skip;
 - (void)setEventHandler:(void (^)(id event))handler;
-- (void)setInvalidationHandler:(void (^)(void))handler;
+- (void)setInvalidationHandler:(void (^)(unsigned long long reason, id arg))handler;
 - (void)setFilterPredicate:(NSPredicate *)predicate;
-- (void)setFlags:(unsigned long long)flags;
+- (void)activateStreamFromDate:(NSDate *)date;
+- (void)activateStreamFromDate:(NSDate *)date toDate:(NSDate *)toDate;
+- (void)activateStreamFromLastBoot;
 - (void)invalidate;
 - (OSLogEventSource *)source;
 
