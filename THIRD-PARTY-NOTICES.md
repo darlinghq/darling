@@ -8,9 +8,10 @@ that is part of this repository itself and not under the GNU GPL 3.0 is listed h
 - Source: <https://github.com/bobbyshop-vui/bybylang>, version 3.33.0, commit
   `4d4984dab27ccbb83a253d88a2d6f9a8d5a89107`.
 - Licence: MIT (`src/external/bybylang/LICENSE`), copyright (c) 2026 あきらすめらぎ（Bobby）.
-- Use: Nim compiles the vendored host compiler during the Linux build; it compiles the endpoint port parser into the
-  i386, x86_64 and arm64 `libnetwork` objects re-exported by `Network.framework`. Local compiler changes add
-  `--no-bybylang-runtime`, Darwin object-link flags for all three architectures, and 32-bit-safe probe offsets.
+- Use: `bybylang.c` is built with the host C compiler at build time and turns the endpoint port parser into the
+  i386, x86_64 and arm64 `libnetwork` objects re-exported by `Network.framework`. It is a C implementation of
+  the BybyLang front end written for this tree: no Nim is involved, nothing is downloaded, and it keeps no GPU
+  backend, session API or micro-kernels.
 
 ## Nimbus Sans (URW++ base 35 fonts), `src/fonts/nimbus-sans`
 

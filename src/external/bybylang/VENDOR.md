@@ -1,17 +1,18 @@
-# Vendored BybyLang compiler
+# BybyLang compiler, `bybylang.c`
 
-This source snapshot is from <https://github.com/bobbyshop-vui/bybylang>,
-commit `4d4984dab27ccbb83a253d88a2d6f9a8d5a89107` (version 3.33.0), under the
-MIT licence in `LICENSE`. Only the compiler source is retained here. GPU
-backends, micro-kernels, and their shader sources are removed because Darling's
-Network endpoint module does not use them.
+`bybylang.c` is the BybyLang front end written in C for this tree: it reads a `.bybylang`
+source and emits C, which Darling's own toolchain compiles into the `libnetwork` endpoint
+object. `cmake/darling_bybylang.cmake` builds it with the host C compiler at build time; the
+build needs no Nim and downloads nothing.
 
-The local changes remove the GPU-specific compiler paths, retain
-`--no-bybylang-runtime`, add Darwin object-link templates for i386, x86_64 and
-arm64, and accept build-supplied SDK/deployment/linker flags. The endpoint
-module uses the system Objective-C runtime and libc networking functions via
-BybyLang FFI; it does not import or link a GPU backend.
+The language, its syntax and its semantics come from the BybyLang project:
+<https://github.com/bobbyshop-vui/bybylang>, version 3.33.0, commit
+`4d4984dab27ccbb83a253d88a2d6f9a8d5a89107`, under the MIT licence in `LICENSE`.
 
-The `libnetwork` endpoint program built with this compiler lives in the
-`libnetwork` source tree at
+This file is a C implementation of that front end written for Darling from the language's
+syntax and the `.bybylang` sources here; it is not a transliteration of the upstream
+compiler. It keeps only the language the Network endpoint uses: no GPU backend, no session
+API, no micro-kernels, and no runtime of its own.
+
+The endpoint program it compiles lives in the `libnetwork` source tree at
 `../libnetwork/src/frameworks/Network/endpoint_port.bybylang`.

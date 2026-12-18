@@ -75,9 +75,9 @@ For build instructions, visit [Darling Docs](https://docs.darlinghq.org/build-in
 ### Network.framework endpoint support
 
 Building `libnetwork` (re-exported by `Network.framework`) compiles its host-port parser from the vendored
-BybyLang source with an installed Nim 2.0.0 or newer — the build never downloads a toolchain. Install Nim
-(<https://nim-lang.org/install.html>) or pass `-DDARLING_NIM_EXECUTABLE=<path>` to select one; without either, CMake
-stops and names the missing tool. Nim is a build-time tool only and is not installed into the Darling prefix.
+BybyLang source with the in-tree compiler `src/external/bybylang/bybylang.c`, an ordinary host executable that
+the build compiles at build time. Nothing is downloaded and no extra toolchain is needed: the build requires
+no Nim.
 
 ### Swift toolchain (Combine.framework and the other Swift overlays)
 
