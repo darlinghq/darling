@@ -55,4 +55,5 @@ grep -q "^dyld: warning: could not load inserted library '/nonexistent/x.dylib' 
 "$HERE/threads.sh"
 "$HERE/lock.sh"
 "$HERE/pthread.sh"
+"$HERE/libc_threads.sh"
 echo PASS

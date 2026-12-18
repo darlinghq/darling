@@ -89,6 +89,6 @@ run_libsystem_bsd() {
 	bsd_probe getcwd_errno libsystem.s 's/mov x0, #34/mov x0, #12/'
 	bsd_probe getcwd_nocopy libsystem.s 's/strb w4, \[x19, x3\]/nop/'
 	bsd_probe carry_ignored libsystem.s 's/b.cs Lseterr/b.cc Lseterr/'
-	bsd_probe errno_not_stored libsystem.s 's/str w0, \[x1\]/str wzr, [x1]/'
+	bsd_probe errno_not_stored libsystem_thread.c 's/^\t\*libsystem_errno_ptr() = e;/\t*libsystem_errno_ptr() = 0;/'
 	echo "  ok: all BSD probes caught"
 }

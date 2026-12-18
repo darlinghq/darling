@@ -252,28 +252,17 @@ ___chkstk_darwin:
 	ldr xzr, [x16]
 	ret
 
-// Error tail: errno = x0, return -1.
+// Error tail: errno = x0, return -1 (libsystem_thread.c keeps errno per thread).
 .p2align 2
 Lseterr:
-	adrp x1, Lerrno@PAGE
-	add x1, x1, Lerrno@PAGEOFF
-	str w0, [x1]
-	mov x0, #-1
-	ret
+	b _libsystem_set_errno
 
-// int *__error(void): the address of errno
+// int *__error(void): the address of the calling thread's errno
 .globl ___error
 .p2align 2
 ___error:
-	adrp x0, Lerrno@PAGE
-	add x0, x0, Lerrno@PAGEOFF
-	ret
+	b _libsystem_errno_ptr
 
 .cstring
 Ldot:
 	.asciz "."
-
-.data
-.p2align 2
-Lerrno:
-	.long 0
