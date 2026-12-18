@@ -56,7 +56,7 @@ SetOrigin	darling
 GetSharedLibrary	classic	_CodeFragmentDispatch, selector 1 (classic_cfm.c)
 FindSymbol	classic	selector 5
 CloseConnection	classic	selector 4
-GetDiskFragment	todo	selector 2 (needs a file path; later work)
+GetDiskFragment	classic	selector 2 (classic_cfm.c)
 GetMemFragment	classic	selector 3
 CountSymbols	classic	selector 6
 GetIndSymbol	classic	selector 7
