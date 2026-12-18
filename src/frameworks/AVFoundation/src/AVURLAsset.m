@@ -65,7 +65,13 @@
                     hasDecodableAudio |= info->decodable;
                 }
                 NSMutableArray *formatDescs = [NSMutableArray array];
-                if (info->type == AVPETrackVideo && info->codecType != 0) {
+                // The same description the reader delivers (codec configuration, range, colour).
+                CFTypeRef engineDesc = AVPEMediaCopyFormatDescription(media, i);
+                if (engineDesc) {
+                    [formatDescs addObject:(id)engineDesc];
+                    CFRelease(engineDesc);
+                } else if (info->type == AVPETrackVideo && info->codecType != 0) {
+                    // The engine builds none for a codec it has no mapping for; keep the bare description.
                     CMVideoFormatDescriptionRef vdesc = NULL;
                     if (CMVideoFormatDescriptionCreate(kCFAllocatorDefault, info->codecType,
                                                        info->width, info->height, NULL, &vdesc) == noErr && vdesc) {
