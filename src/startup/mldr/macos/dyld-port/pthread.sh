@@ -42,7 +42,8 @@ check_own() { # root: the lines only ours can print
 	run_ours "$1" pthread_main own
 	[ "$rc" = 0 ] && [ "$(tail -3 "$D/ours.out")" = "$(own_want)" ] || { echo "own checks: rc=$rc $(tail -3 "$D/ours.out" | tr '\n' '|') $(head -c 200 "$D/ours.err")"; return 1; }
 }
-check_all() { check "$1" pthread_main && check_own "$1" && { [ ! -e "$R/app/pthread_cond_main" ] || check "$1" pthread_cond_main; }; }
+check_cond_own() { run_ours "$1" pthread_cond_main own; [ "$rc" = 0 ] && [ "$(tail -1 "$D/ours.out")" = "cond wait on a mutex held twice: 1" ] || { echo "cond own: rc=$rc $(head -c 150 "$D/ours.out")"; return 1; }; }
+check_all() { check "$1" pthread_main && check_own "$1" && { [ ! -e "$R/app/pthread_cond_main" ] || { check_cond_own "$1" && check "$1" pthread_cond_main; }; }; }
 echo "== ours against the host"
 check_all "$R" || { echo "FAIL: the differential run"; exit 1; }
 echo "ok: create/join value, detach, self, mutex kinds (EDEADLK, EPERM, recursion, exclusion): identical stdout to the host"
@@ -74,5 +75,11 @@ mutate trylock_no_owner libsystem_pthread.c 's/if (__atomic_load_n(&m->owner, __
 mutate detach_attr_ignored libsystem_pthread.c 's/if (!r \&\& a \&\& a->detach == 2) libsystem_thread_detach(\*t);//'
 mutate destroy_always_ok libsystem_pthread.c 's/return m->word ? EBUSY : 0;/return 0;/'
 mutate foreign_init_accepted libsystem_pthread.c 's/if (__atomic_load_n(&m->word, __ATOMIC_RELAXED) > 2) return EINVAL;//'
+mutate key_delete_keeps_values libsystem_thread.c 's/for (int i = 0; i < SLOTS; i++) table\[i\].vals\[key\] = 0;//'
+mutate cond_wait_keeps_depth libsystem_pthread.c 's/^\tm->depth = 1; \/\/ a recursive.*//'
 mutate unlock_any_thread libsystem_pthread.c 's/if (m->type != T_NORMAL \&\& __atomic_load_n(&m->owner, __ATOMIC_RELAXED) != libsystem_thread_key()) return EPERM;//'
+mutate signal_lost libsystem_pthread.c 's/libsystem_wake_word(&c->seq, [01]);//'
+mutate once_runs_twice libsystem_pthread.c 's/if (__atomic_compare_exchange_n(&o->state, &z, 1, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {/if (z == 0) {/'
+mutate key_dtor_skipped libsystem_thread.c 's/key_dtor\[i\]((void \*)v);//'
+mutate key_values_shared libsystem_thread.c 's/^\tt->vals\[key\] = v;/\ttable[0].vals[key] = v;/'
 echo "pthread PASS"

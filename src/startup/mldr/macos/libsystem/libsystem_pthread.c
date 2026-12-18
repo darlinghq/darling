@@ -21,6 +21,14 @@ extern void libsystem_thread_exit(void *) __attribute__((noreturn));
 extern u64 libsystem_thread_key(void);
 extern void libsystem_lock(volatile u32 *);
 extern void libsystem_unlock(volatile u32 *);
+extern void libsystem_wait_word(volatile u32 *, u32);
+extern void libsystem_wake_word(volatile u32 *, int);
+extern int libsystem_key_create(unsigned long *, void (*)(void *));
+extern int libsystem_key_delete(unsigned long);
+extern int libsystem_key_set(unsigned long, const void *);
+extern void *libsystem_key_get(unsigned long);
+typedef struct { u32 seq; } cond_t;
+typedef struct { u32 state; } once_t;
 
 int pthread_create(pthread_t *t, const attr_t *a, void *(*fn)(void *), void *arg)
 {
@@ -89,3 +97,39 @@ int pthread_mutex_unlock(mutex_t *m)
 	libsystem_unlock(&m->word);
 	return 0;
 }
+
+// A condition variable is a counter: a waiter sleeps while it still has the value it saw under the mutex, signal changes it and wakes.
+int pthread_cond_init(cond_t *c, const void *a) { (void)a; c->seq = 0; return 0; }
+int pthread_cond_destroy(cond_t *c) { (void)c; return 0; }
+int pthread_cond_wait(cond_t *c, mutex_t *m)
+{
+	u32 seen = __atomic_load_n(&c->seq, __ATOMIC_ACQUIRE), depth = m->depth;
+	m->depth = 1; // a recursive mutex held more than once is released in full while waiting
+	pthread_mutex_unlock(m);
+	libsystem_wait_word(&c->seq, seen);
+	int r = pthread_mutex_lock(m);
+	m->depth = depth;
+	return r;
+}
+int pthread_cond_signal(cond_t *c) { __atomic_add_fetch(&c->seq, 1, __ATOMIC_RELEASE); libsystem_wake_word(&c->seq, 0); return 0; }
+int pthread_cond_broadcast(cond_t *c) { __atomic_add_fetch(&c->seq, 1, __ATOMIC_RELEASE); libsystem_wake_word(&c->seq, 1); return 0; }
+
+// 0 not started, 1 running, 2 done
+int pthread_once(once_t *o, void (*fn)(void))
+{
+	u32 z = 0;
+	if (__atomic_load_n(&o->state, __ATOMIC_ACQUIRE) == 2) return 0;
+	if (__atomic_compare_exchange_n(&o->state, &z, 1, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+		fn();
+		__atomic_store_n(&o->state, 2, __ATOMIC_RELEASE);
+		libsystem_wake_word(&o->state, 1);
+		return 0;
+	}
+	while (__atomic_load_n(&o->state, __ATOMIC_ACQUIRE) != 2) libsystem_wait_word(&o->state, 1);
+	return 0;
+}
+
+int pthread_key_create(unsigned long *k, void (*d)(void *)) { return libsystem_key_create(k, d); }
+int pthread_key_delete(unsigned long k) { return libsystem_key_delete(k); }
+int pthread_setspecific(unsigned long k, const void *v) { return libsystem_key_set(k, v); }
+void *pthread_getspecific(unsigned long k) { return libsystem_key_get(k); }

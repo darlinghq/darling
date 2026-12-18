@@ -17,6 +17,10 @@
 #include "../libsystem/libsystem_malloc.c"
 #include "../libsystem/libsystem_lock.c"
 
+static const void *key_vals[8]; static unsigned nkeys;
+int pthread_key_create(unsigned long *k, void (*d)(void *)) { (void)d; *k = nkeys++; return 0; }
+int pthread_setspecific(unsigned long k, const void *v) { key_vals[k] = v; return 0; }
+void *pthread_getspecific(unsigned long k) { return k < 8 ? (void *)key_vals[k] : 0; }
 extern unsigned mach_task_self_;
 extern long write(int, const void *, unsigned long);
 static int bad;
