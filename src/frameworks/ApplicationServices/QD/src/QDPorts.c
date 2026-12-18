@@ -634,6 +634,12 @@ static void screenWritesDamage(CGDirectDisplayID display, CGRect damage, const v
 		(int) (damage.origin.x + damage.size.width), (int) (damage.origin.y + damage.size.height));
 }
 
+// Whether the program is one of the classic launcher, which asked for the display's memory as its windows' pixels: its calls follow
+// Inside Macintosh where Mac OS X differs.
+Boolean _QDIsClassicEnvironment(void) {
+	return gWindowPortsOnScreen;
+}
+
 void _QDSetWindowPortsOnScreen(Boolean on) {
 	gWindowPortsOnScreen = on;
 	if (on)
