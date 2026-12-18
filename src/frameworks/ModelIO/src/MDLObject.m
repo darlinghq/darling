@@ -81,35 +81,36 @@
     return NO;
 }
 
-// The object adopts the children into a container of its own, so that adding a child later never edits the caller's
-// container. The accepted children leave their previous parents; self and ancestors are refused.
+// The container is kept as it is, so that a container the caller installed is the one addChild: adds to. Self and
+// ancestors would loop the parent chain and make the container retain its owner, so they are removed from the
+// container. The accepted children leave their previous parents, except where that parent shares this container.
 - (void)setChildren:(id<MDLObjectContainerComponent>)children
 {
     if (children == _children)
         return;
     NSMutableArray<MDLObject *> *accepted = [NSMutableArray array];
+    NSMutableArray<MDLObject *> *refused = [NSMutableArray array];
     for (MDLObject *child in children)
-    {
-        if (![self isSelfOrDescendantOf:child])
-            [accepted addObject:child];
-    }
+        [([self isSelfOrDescendantOf:child] ? refused : accepted) addObject:child];
     for (MDLObject *old in _children)
     {
         if (old->_parent == self)
             old->_parent = nil;
     }
+    for (MDLObject *child in refused)
+    {
+        [children removeObject:child];
+        if (child->_parent != nil && child->_parent->_children == children)
+            child->_parent = nil;
+    }
     for (MDLObject *child in accepted)
     {
         MDLObject *oldParent = child->_parent;
-        if (oldParent != nil && oldParent != self)
+        if (oldParent != nil && oldParent != self && oldParent->_children != children)
             [oldParent->_children removeObject:child];
-    }
-    MDLObjectContainer *newChildren = [[MDLObjectContainer alloc] init];
-    for (MDLObject *child in accepted)
-    {
-        [newChildren addObject:child];
         child->_parent = self;
     }
+    id<MDLObjectContainerComponent> newChildren = children != nil ? [children retain] : [[MDLObjectContainer alloc] init];
     [_children release];
     _children = newChildren;
 }

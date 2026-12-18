@@ -276,6 +276,18 @@ static int g_countedDeallocs = 0;
 }
 @end
 
+// A container that notes what addChild: puts into it.
+@interface CountingContainer : MDLObjectContainer
+@property (nonatomic) int added;
+@end
+@implementation CountingContainer
+- (void)addObject:(MDLObject *)object
+{
+    self.added++;
+    [super addObject:object];
+}
+@end
+
 // Containers hold the only retain of these children, so removal must not free them mid-call.
 static void testObjectOwnershipEdgeCases(void)
 {
@@ -313,6 +325,7 @@ static void testObjectOwnershipEdgeCases(void)
     [holder addChild:x];
     id<MDLObjectContainerComponent> newKids = [holder.children retain];
     q.children = newKids;
+    CHECK(q.children == newKids);
     CHECK(child.parent == nil && x.parent == q);
     q.children = nil;
     CHECK(x.parent == nil);
@@ -327,13 +340,13 @@ static void testObjectOwnershipEdgeCases(void)
         [anc addChild:desc];
         [top addChild:anc];
         desc.children = top.children;
-        CHECK(anc.parent == top && desc.parent == anc);
-        CHECK(desc.children.count == 0 && top.children.count == 1);
+        CHECK(desc.parent == anc && anc.parent == nil);
+        CHECK(desc.children == top.children && desc.children.count == 0);
         int depth = 0;
         for (MDLObject *n = desc; n != nil && depth < 10; n = n.parent) {
             depth++;
         }
-        CHECK(depth == 3);
+        CHECK(depth == 2);
         [top release];
         [desc release];
         [anc release];
@@ -350,36 +363,37 @@ static void testObjectOwnershipEdgeCases(void)
         [owner addChild:other];
         selfKid.children = owner.children;
         CHECK(selfKid.children.count == 1 && selfKid.children[0] == other);
-        CHECK(other.parent == selfKid && selfKid.parent == owner && owner.children.count == 1);
+        CHECK(other.parent == selfKid && selfKid.parent == nil && selfKid.children == owner.children);
         [selfKid release];
         [other release];
         [owner release];
     }
     CHECK(g_countedDeallocs == 2);
 
-    // setChildren: takes the children away from their previous parents and keeps its own container
+    // setChildren: takes the children away from their previous parents and keeps the container it is given
     MDLObject *mover = [[MDLObject alloc] init];
     MDLObject *source = [[MDLObject alloc] init];
-    MDLObject *moved = [[MDLObject alloc] init];
-    [source addChild:moved];
-    id<MDLObjectContainerComponent> sourceKids = [source.children retain];
-    mover.children = sourceKids;
-    CHECK(source.children.count == 0 && mover.children.count == 1 && moved.parent == mover);
-    CHECK(mover.children != sourceKids);
-    MDLObjectContainer *standalone = [[MDLObjectContainer alloc] init];
     MDLObject *member = [[MDLObject alloc] init];
+    [source addChild:member];
+    MDLObjectContainer *standalone = [[MDLObjectContainer alloc] init];
     [standalone addObject:member];
     mover.children = standalone;
+    CHECK(mover.children == standalone && source.children.count == 0 && member.parent == mover);
+
+    // addChild: goes through the container that was installed
+    CountingContainer *counting = [[CountingContainer alloc] init];
+    MDLObject *host = [[MDLObject alloc] init];
+    host.children = counting;
     MDLObject *extra = [[MDLObject alloc] init];
-    [mover addChild:extra];
-    CHECK(standalone.count == 1 && mover.children.count == 2 && member.parent == mover);
+    [host addChild:extra];
+    CHECK(host.children == counting && counting.added == 1 && counting.count == 1 && extra.parent == host);
     [extra release];
+    [host release];
+    [counting release];
     [member release];
     [standalone release];
-    [moved release];
     [source release];
     [mover release];
-    [sourceKids release];
 
     [newKids release];
     [oldKids release];
