@@ -37,6 +37,11 @@ GetAppParms	classic	segment loader, plan task L3
 ExitToShell	classic	segment loader, plan task L3 (the run loop ends the run)
 HWPriv	classic	cache flushes succeed as no-ops, plan task L3
 FlushCodeCache	classic	the interpreter has no caches to flush (classic_segload.c)
+InitUtil	classic	the parameter RAM of a process is valid: noErr (classic_segload.c, GUESS PM2)
+Enqueue	classic	the queue is walked in guest memory (classic_segload.c)
+Dequeue	classic	the queue is walked in guest memory (classic_segload.c)
+SetDateTime	classic	the clock belongs to the host: noErr, nothing changes (classic_segload.c, GUESS PM3)
+WriteParam	classic	the parameter RAM belongs to the host: noErr, nothing changes (classic_segload.c, GUESS PM3)
 ResourceStub	classic	the default routine of the check-load vector of the Resource Manager: the program may patch the vector, which runs when a resource is handed out (classic_run.c, serve_resource); the default loads an empty handle and returns the handle
 SwapMMUMode	classic	the mode in force comes back, nothing is switched (classic_segload.c, GUESS C67)
 NewHandle	darling	Memory Manager over Darling's MacMemory	fn=classic_NewHandle
@@ -965,6 +970,8 @@ AERemoveSpecialHandler	darling		procs=hdlr
 AEProcessAppleEvent	darling		ptrs=none
 ReadDateTime	darling
 LongDateToSeconds	darling
+DateToSeconds	classic	_Date2Secs: Darling's DateToSeconds on the record at A0 (classic_run.c serve_date)
+SecondsToDate	classic	_Secs2Date: Darling's SecondsToDate (classic_run.c serve_date)
 GetWTitle	darling		ptrs=none
 PinRect	darling
 GetNextProcess	darling

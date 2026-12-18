@@ -285,6 +285,44 @@ static int serve_pack7(struct run *r, struct tstate *t)
 	return 1;
 }
 
+/* _Secs2Date (0xA9C6) and _Date2Secs (0xA9C7), the date conversions of the Operating System Utilities (Inside Macintosh: Operating System Utilities, "Date and
+   Time Operations"): they take their parameters in registers although their trap words are Toolbox ones. Secs2Date: D0 the seconds since midnight, January 1,
+   1904, A0 the address of a DateTimeRec (year, month, day, hour, minute, second and day of the week, seven words), which it fills in. Date2Secs: A0 the address
+   of a DateTimeRec; D0 the seconds. The conversions are Darling's SecondsToDate and DateToSeconds; no other register changes. */
+static int is_date(const struct classic_stub *st)
+{
+	return st->kind == CLASSIC_STUB_TOOLBOX && st->name != NULL && (!strcmp(st->name, "SecondsToDate") || !strcmp(st->name, "DateToSeconds"));
+}
+
+static int serve_date(struct run *r, struct tstate *t, const struct classic_stub *st)
+{
+	struct classic_regs *regs = (struct classic_regs *)t->regs;
+	const struct classic_glue_env env = r->l->env;
+	void *record = cg_ptr(&env, cg_a(regs, 0));
+
+	if (record == NULL) {
+		fprintf(r->err, "LaunchCFMApp: %s: %s with A0 = 0x%08x, which is not guest memory\n", r->path, st->name, cg_a(regs, 0));
+		return -2;
+	}
+	if (!strcmp(st->name, "SecondsToDate")) {
+		static void (*fn)(uint32_t, void *);
+
+		if (!fn)
+			fn = (void (*)(uint32_t, void *))classic_glue_import("SecondsToDate");
+		fn(cg_d(regs, 0), record);
+	} else {
+		static void (*fn)(void *, uint32_t *);
+		uint32_t seconds = 0;
+
+		if (!fn)
+			fn = (void (*)(void *, uint32_t *))classic_glue_import("DateToSeconds");
+		fn(record, &seconds);
+		cg_set_d(regs, 0, seconds);
+	}
+	cg_rts(&env, regs, 0);
+	return 1;
+}
+
 static int is_memutil(const struct classic_stub *st)
 {
 	static const char *const names[] = { "HandToHand", "PtrToHand", "PtrToXHand", "HandAndHand", "PtrAndHand" };
@@ -360,6 +398,8 @@ static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 		return serve_trapaddr(r, t, st);
 	if (is_strings(st))
 		return serve_strings(r, t, st);
+	if (is_date(st))
+		return serve_date(r, t, st);
 	if (is_pack7(st) && serve_pack7(r, t))
 		return 1;
 	if (is_fixconv(st)) {
