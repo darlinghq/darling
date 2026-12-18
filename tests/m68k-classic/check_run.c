@@ -783,7 +783,7 @@ static int is_todo_os(const struct classic_stub *st)
 
 static int is_todo_toolbox(const struct classic_stub *st)
 {
-	return st->kind == CLASSIC_STUB_TOOLBOX && st->status == CLASSIC_STATUS_TODO && st->name != NULL;
+	return st->kind == CLASSIC_STUB_TOOLBOX && (st->status == CLASSIC_STATUS_TODO || st->status == CLASSIC_STATUS_UNMAPPED) && st->name != NULL;
 }
 
 /* The routine offset after "(CODE 3:0x" in what the run said, -1 if there is none */
@@ -880,7 +880,7 @@ static void check_model(enum classic_model model, const char *label)
 	/* a trap that exists but has no routine yet */
 	if (setup(&s, model)) {
 		todo = stub_where(&s, is_todo_toolbox);
-		CHECK("a trap of status todo exists", todo != NULL);
+		CHECK("a Toolbox trap that nothing serves exists", todo != NULL);
 		if (todo) {
 			PUT(&s, APP(&s), 0x4E71, todo->word, 0x4E75);  /* NOP; the trap */
 			snprintf(what, sizeof what, "%s: a Toolbox trap nothing serves ends the run, naming the trap and where it was executed", label);
