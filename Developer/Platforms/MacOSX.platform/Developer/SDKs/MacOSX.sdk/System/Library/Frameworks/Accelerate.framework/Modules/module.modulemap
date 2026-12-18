@@ -1,5 +1,9 @@
 framework module Accelerate [system] {
     umbrella header "Accelerate.h"
+    explicit module vDSP {
+        header "vDSP.h"
+        export *
+    }
     export *
     module * { export * }
 }
