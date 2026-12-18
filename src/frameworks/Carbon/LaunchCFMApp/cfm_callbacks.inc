@@ -1127,6 +1127,7 @@
 { "tsleep1", 0x10u },
 { "twalk", 0x2u },
 { "untimeout", 0x1u },
+{ "vImageCVImageFormat_SetUserData", 0x4u },
 { "vImageCreateCGImageFromBuffer", 0x4u },
 { "vImageGetResamplingFilterSize", 0x2u },
 { "vImageNewResamplingFilterForFunctionUsingBuffer", 0x4u },
