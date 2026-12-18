@@ -542,3 +542,6 @@
 [submodule "src/external/tinyusdz"]
 	path = src/external/tinyusdz
 	url = ../darling-tinyusdz.git
+[submodule "src/external/hypervisorframework"]
+	path = src/external/hypervisorframework
+	url = https://github.com/bobbyshop-vui/hypervisorframework.git
