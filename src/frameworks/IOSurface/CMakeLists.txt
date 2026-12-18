@@ -23,6 +23,7 @@ add_framework(IOSurface
     VERSION ${FRAMEWORK_VERSION}
 
     SOURCES
+        src/IOSurfaceRemoteServer.m
         src/components.m
         src/api.m
         src/constants.m
