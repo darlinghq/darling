@@ -26,15 +26,18 @@
     CGColorRef _cgColor;
     NSString *_systemColorName;
     BOOL _substituteWithSystemColor;
+    NSString *_appearance;
 }
 
 @property (readonly) CGColorRef cgColor;
 @property (readonly, copy) NSString *systemColorName;
 @property (readonly) BOOL substituteWithSystemColor;
+@property (readonly, copy) NSString *appearance;
 
 - (instancetype)initWithName:(NSString *)name
                      cgColor:(CGColorRef)cgColor
              systemColorName:(NSString *)systemColorName
-   substituteWithSystemColor:(BOOL)substituteWithSystemColor;
+   substituteWithSystemColor:(BOOL)substituteWithSystemColor
+                  appearance:(NSString *)appearance;
 
 @end

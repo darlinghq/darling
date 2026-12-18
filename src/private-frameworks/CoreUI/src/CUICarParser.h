@@ -43,6 +43,7 @@ __attribute__((visibility("hidden")))
 
 - (instancetype)initWithURL:(NSURL *)url;
 - (CGColorRef)copyColorForName:(NSString *)name displayGamut:(NSInteger)gamut
-                   deviceIdiom:(NSInteger)idiom appearanceName:(NSString *)appearanceName;
+                   deviceIdiom:(NSInteger)idiom appearanceName:(NSString *)appearanceName
+                matchedAppearance:(NSString **)matchedAppearance;
 
 @end

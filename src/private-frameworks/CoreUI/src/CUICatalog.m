@@ -148,16 +148,22 @@
     CUICarArchive *archive = [self _ensureArchive];
     if (archive == nil)
         return nil;
+    NSString *matched = nil;
     CGColorRef cg = [archive copyColorForName:name
                                  displayGamut:gamut
                                   deviceIdiom:idiom
-                               appearanceName:appearanceName];
+                               appearanceName:appearanceName
+                            matchedAppearance:&matched];
     if (cg == NULL)
         return nil;
+    // Only a color matched to the dark key is dark; Aqua, UIAppearance* and empty names map to System.
+    NSString *resolved = [matched isEqualToString:@"NSAppearanceNameDarkAqua"]
+        ? @"NSAppearanceNameDarkAqua" : @"NSAppearanceNameSystem";
     CUINamedColor *color = [[CUINamedColor alloc] initWithName:name
                                                        cgColor:cg
                                                systemColorName:nil
-                                     substituteWithSystemColor:NO];
+                                     substituteWithSystemColor:NO
+                                                    appearance:resolved];
     CGColorRelease(cg);
     return [color autorelease];
 }

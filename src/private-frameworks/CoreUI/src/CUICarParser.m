@@ -293,7 +293,10 @@ static CGColorRef build_cgcolor_from_csi(const uint8_t *buf, size_t len)
 
 - (CGColorRef)copyColorForName:(NSString *)name displayGamut:(NSInteger)gamut
                    deviceIdiom:(NSInteger)idiom appearanceName:(NSString *)appearanceName
+                matchedAppearance:(NSString **)matchedAppearance
 {
+    if (matchedAppearance != NULL)
+        *matchedAppearance = nil;
     if (_path == nil || name == nil || [name length] == 0 || _renditionCount == 0)
         return NULL;
     NSData *facetData = [_facetKeys objectForKey:name];
@@ -302,11 +305,13 @@ static CGColorRef build_cgcolor_from_csi(const uint8_t *buf, size_t len)
 
     NSString *effApp = (appearanceName != nil) ? appearanceName : @"NSAppearanceNameAqua";
     NSNumber *appNum = [_appearanceKeys objectForKey:effApp];
-    uint16_t targetApp = 0;
-    if (appNum != nil)
-        targetApp = [appNum unsignedShortValue];
-    else if (![effApp isEqualToString:@"NSAppearanceNameAqua"])
+    // An explicit dark request needs a dark key (X57). Other names the catalog does not define
+    // (UIAppearance*, empty) resolve to the default appearance (X61).
+    if (appNum == nil && [effApp isEqualToString:@"NSAppearanceNameDarkAqua"])
         return NULL;
+    uint16_t targetApp = (appNum != nil) ? [appNum unsignedShortValue] : 0;
+    if (matchedAppearance != NULL)
+        *matchedAppearance = (appNum != nil) ? effApp : @"NSAppearanceNameAqua";
 
     const CUICarFacetAttr *attrs = (const CUICarFacetAttr *)[facetData bytes];
     size_t attrCount = [facetData length] / sizeof(CUICarFacetAttr);

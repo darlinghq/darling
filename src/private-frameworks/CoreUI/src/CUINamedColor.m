@@ -25,11 +25,13 @@
 @synthesize cgColor = _cgColor;
 @synthesize systemColorName = _systemColorName;
 @synthesize substituteWithSystemColor = _substituteWithSystemColor;
+@synthesize appearance = _appearance;
 
 - (instancetype)initWithName:(NSString *)name
                      cgColor:(CGColorRef)cgColor
              systemColorName:(NSString *)systemColorName
    substituteWithSystemColor:(BOOL)substituteWithSystemColor
+                  appearance:(NSString *)appearance
 {
     self = [super initWithName:name];
     if (self != nil) {
@@ -38,6 +40,7 @@
         }
         _systemColorName = [systemColorName copy];
         _substituteWithSystemColor = substituteWithSystemColor ? YES : NO;
+        _appearance = [(appearance ?: @"NSAppearanceNameSystem") copy];
     }
     return self;
 }
@@ -50,6 +53,8 @@
     }
     [_systemColorName release];
     _systemColorName = nil;
+    [_appearance release];
+    _appearance = nil;
     [super dealloc];
 }
 

@@ -28,6 +28,7 @@
                 glyphPointSize:(double)glyphPointSize appearanceName:(NSString *)appearanceName
                         locale:(NSLocale *)locale;
 - (CGColorRef)cgColor;
+- (NSString *)appearance;
 - (NSString *)name;
 - (NSString *)systemColorName;
 - (BOOL)substituteWithSystemColor;
@@ -184,7 +185,7 @@ static BOOL bom_finish_and_write(BomBuilder *b, const char *vnames[], const uint
     return [b->data writeToFile:[NSString stringWithUTF8String:path] atomically:YES];
 }
 
-static BOOL write_cleanroom_car(const char *path)
+static BOOL write_cleanroom_car(const char *path, BOOL lightOnly)
 {
     BomBuilder b;
     memset(&b, 0, sizeof(b));
@@ -203,7 +204,8 @@ static BOOL write_cleanroom_car(const char *path)
     put_le16(v0, 0); put_le16(v1, 1);
     uint32_t akKeys[2] = { bom_add_str(&b, "NSAppearanceNameAqua"), bom_add_str(&b, "NSAppearanceNameDarkAqua") };
     uint32_t akVals[2] = { bom_add_block(&b, v0, 2), bom_add_block(&b, v1, 2) };
-    uint32_t akTree = bom_add_tree_hdr(&b, bom_add_tree_leaf(&b, akKeys, akVals, 2, 0), 2);
+    uint32_t akN = lightOnly ? 1 : 2;
+    uint32_t akTree = bom_add_tree_hdr(&b, bom_add_tree_leaf(&b, akKeys, akVals, akN, 0), akN);
 
     const char *fnames[7] = {
         "TestUniversal", "TestAquaDark", "TestGamutAll",
@@ -295,9 +297,11 @@ int main(void)
     char carPath[] = "/tmp/coreui_named_lookup_XXXXXX.car";
     char badPath[] = "/tmp/coreui_named_bad_XXXXXX.car";
     char cycPath[] = "/tmp/coreui_named_cyc_XXXXXX.car";
+    char lightPath[] = "/tmp/coreui_named_light_XXXXXX.car";
     if (!make_temp_car(carPath)) return 1;
     if (!make_temp_car(badPath)) { unlink(carPath); return 1; }
     if (!make_temp_car(cycPath)) { unlink(carPath); unlink(badPath); return 1; }
+    if (!make_temp_car(lightPath)) { unlink(carPath); unlink(badPath); unlink(cycPath); return 1; }
 
     int pipefd[2] = { -1, -1 };
     int savedErr = dup(STDERR_FILENO);
@@ -313,9 +317,10 @@ int main(void)
         test_check([colCls instancesRespondToSelector:@selector(cgColor)] &&
               [colCls instancesRespondToSelector:@selector(name)] &&
               [colCls instancesRespondToSelector:@selector(systemColorName)] &&
-              [colCls instancesRespondToSelector:@selector(substituteWithSystemColor)],
+              [colCls instancesRespondToSelector:@selector(substituteWithSystemColor)] &&
+              [colCls instancesRespondToSelector:@selector(appearance)],
               "CUINamedColor exposes expected selectors");
-        test_check(write_cleanroom_car(carPath), "synthesized clean-room .car fixture");
+        test_check(write_cleanroom_car(carPath, NO), "synthesized clean-room .car fixture");
 
         NSError *err = nil;
         id cat = [[catCls alloc] initWithURL:[NSURL fileURLWithPath:[NSString stringWithUTF8String:carPath]] error:&err];
@@ -332,6 +337,26 @@ int main(void)
             test_check(color_matches([cat colorWithName:@"TestAquaDark" displayGamut:gamut deviceIdiom:0 appearanceName:@"NSAppearanceNameDarkAqua"], "TestAquaDark", 0.3, 0.9, 0.2, 0.75), "TestAquaDark DarkAqua matches");
             test_check([cat colorWithName:@"__nonexistent_x57__" displayGamut:gamut deviceIdiom:0 appearanceName:@"NSAppearanceNameAqua"] == nil, "nonexistent color returns nil");
         }
+        {
+            NSString *sys = @"NSAppearanceNameSystem", *dark = @"NSAppearanceNameDarkAqua";
+            NSString *reqs[] = { @"NSAppearanceNameAqua", @"NSAppearanceNameDarkAqua", @"UIAppearanceAny", @"UIAppearanceDark", @"" };
+            NSString *want[] = { sys, dark, sys, sys, sys };
+            for (int i = 0; i < 5; i++) {
+                id c = [cat colorWithName:@"TestAquaDark" displayGamut:0 deviceIdiom:0 appearanceName:reqs[i]];
+                NSString *got = [c appearance];
+                printf("appearance-case: requested='%s' expected='%s' actual='%s'\n", [reqs[i] UTF8String],
+                       [want[i] UTF8String], c == nil ? "<nil color>" : got ? [got UTF8String] : "<nil>");
+                test_check(c != nil && [got isKindOfClass:[NSString class]] && [got isEqualToString:want[i]],
+                           "CUINamedColor appearance matches requested appearance name");
+                if (i == 1) {
+                    test_check(color_matches(c, "TestAquaDark", 0.3, 0.9, 0.2, 0.75), "DarkAqua request returns the dark color");
+                } else {
+                    test_check(color_matches(c, "TestAquaDark", 0.1, 0.2, 0.8, 1.0), "non-dark request returns the light color");
+                }
+            }
+            id nilApp = [cat colorWithName:@"TestAquaDark" displayGamut:0 deviceIdiom:0 appearanceName:nil];
+            test_check([[nilApp appearance] isEqualToString:sys], "CUINamedColor appearance is System for nil appearance name");
+        }
         test_check(color_matches([cat colorWithName:@"TestGamutAll" displayGamut:0 deviceIdiom:0 appearanceName:nil], "TestGamutAll", 0.4, 0.4, 0.4, 1.0), "gamut=0 picks sRGB over Universal");
         test_check(color_matches([cat colorWithName:@"TestGamutAll" displayGamut:1 deviceIdiom:0 appearanceName:nil], "TestGamutAll", 0.6, 0.6, 0.6, 1.0), "gamut=1 picks P3 over Universal and sRGB");
         test_check(color_matches([cat colorWithName:@"TestGamutUnivSrgb" displayGamut:0 deviceIdiom:0 appearanceName:nil], "TestGamutUnivSrgb", 0.45, 0.45, 0.45, 1.0), "gamut=0 picks sRGB over Universal");
@@ -345,6 +370,16 @@ int main(void)
         test_check([cat imageWithName:@"star" scaleFactor:2.0 displayGamut:0 layoutDirection:0 appearanceName:@"NSAppearanceNameAqua" locale:nil] == nil, "imageWithName returns nil");
         test_check([cat namedVectorGlyphWithName:@"star" scaleFactor:2.0 deviceIdiom:0 layoutDirection:0 glyphSize:0 glyphWeight:0 glyphPointSize:16.0 appearanceName:@"NSAppearanceNameAqua" locale:nil] == nil, "namedVectorGlyphWithName returns nil");
         [cat release];
+
+        test_check(write_cleanroom_car(lightPath, YES), "synthesized light-only .car fixture");
+        id lightCat = [[catCls alloc] initWithURL:[NSURL fileURLWithPath:[NSString stringWithUTF8String:lightPath]] error:NULL];
+        test_check([[lightCat appearanceNames] isEqualToArray:[NSArray arrayWithObject:@"NSAppearanceNameAqua"]], "light-only appearanceNames");
+        test_check([lightCat colorWithName:@"TestAquaDark" displayGamut:0 deviceIdiom:0 appearanceName:@"NSAppearanceNameDarkAqua"] == nil,
+                   "light-only catalog: DarkAqua request returns nil");
+        id lightUI = [lightCat colorWithName:@"TestAquaDark" displayGamut:0 deviceIdiom:0 appearanceName:@"UIAppearanceDark"];
+        test_check(color_matches(lightUI, "TestAquaDark", 0.1, 0.2, 0.8, 1.0) && [[lightUI appearance] isEqualToString:@"NSAppearanceNameSystem"],
+                   "light-only catalog: UIAppearanceDark request returns the light System color");
+        [lightCat release];
 
         uint8_t badBytes[512];
         memset(badBytes, 0, sizeof(badBytes));
@@ -399,5 +434,6 @@ int main(void)
     unlink(carPath);
     unlink(badPath);
     unlink(cycPath);
+    unlink(lightPath);
     return g_fail;
 }
