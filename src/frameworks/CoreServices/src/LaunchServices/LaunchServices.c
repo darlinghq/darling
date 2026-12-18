@@ -1354,3 +1354,40 @@ void* _LSRegisterFilePropertyProvider(void)
 {
 	return NULL;
 }
+
+// Stubs: private LaunchServices functions that programs import by name. Their parameters are not established; each
+// returns 0 / NULL. Test: tests/launchservices-private-symbols.c
+void* _LSCompareASNs(void)
+{
+	return NULL;
+}
+
+void* _LSCopyFrontUIApplication(void)
+{
+	return NULL;
+}
+
+void* _LSKillApplication(void)
+{
+	return NULL;
+}
+
+void* _LSModifyNotification(void)
+{
+	return NULL;
+}
+
+void* _LSScheduleNotificationOnQueueWithBlock(void)
+{
+	return NULL;
+}
+
+void* _LSUnscheduleNotificationFunction(void)
+{
+	return NULL;
+}
+
+void* _UTTypeGetStatus(void)
+{
+	return NULL;
+}
