@@ -69,7 +69,7 @@ void DisposeModalFilterUPP(ModalFilterUPP userUPP)
 
 Boolean InvokeModalFilterUPP(DialogRef theDialog, EventRecord* theEvent, DialogItemIndex* itemHit, ModalFilterUPP userUPP)
 {
-	return userUPP ? userUPP(theDialog, theEvent, itemHit) : false;
+	return userUPP ? (*_MixedModeCallableProc(userUPP))(theDialog, theEvent, itemHit) : false;
 }
 
 UserItemUPP NewUserItemUPP(UserItemProcPtr userRoutine)
@@ -1238,7 +1238,7 @@ static DialogItemIndex runModal(Dialog* d, ModalFilterUPP filter)
 			{
 				DialogItemIndex filtered = 0;
 
-				if (filter(refOf(d), &record, &filtered))
+				if ((*_MixedModeCallableProc(filter))(refOf(d), &record, &filtered))
 				{
 					hit = filtered;
 					if (event)

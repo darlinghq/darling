@@ -3,25 +3,62 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <limits.h>
+#include <sys/stat.h>
+
+static int tryTool(const char* path, char** arguments, int findOnly, int searchPath)
+{
+	if (!findOnly)
+	{
+		arguments[0] = (char*) path;
+		if (searchPath)
+			execvp(path, arguments);
+		else if (access(path, X_OK) == 0)
+			execv(path, arguments);
+		return 0;
+	}
+
+	struct stat info;
+	char resolved[PATH_MAX];
+	if (stat(path, &info) != 0 || !S_ISREG(info.st_mode) ||
+	    access(path, X_OK) != 0 || realpath(path, resolved) == NULL)
+		return 0;
+
+	puts(resolved);
+	return 1;
+}
 
 int main(int argc, char** argv)
 {
-#if DEBUG
-	printf("Invoked with:");
-	for (int i = 0; i < argc; i++)
+	int toolIndex = 1;
+	int findOnly = argc > 1 && (strcmp(argv[1], "--find") == 0 ||
+	                            strcmp(argv[1], "-f") == 0);
+	if (findOnly)
 	{
-		printf(" %s", argv[i]);
+		if (argc != 3)
+		{
+			fprintf(stderr, "usage: xcrun --find tool\n");
+			return 1;
+		}
+		toolIndex++;
 	}
-	printf("\n");
-#endif
-
-	if (argc < 2)
+	else if (argc < 2)
 	{
 		fprintf(stderr, "xcrun: error: no tool specified\n");
 		return 1;
 	}
 
-	const char* toolName = argv[1];
+#if DEBUG
+	if (!findOnly)
+	{
+		printf("Invoked with:");
+		for (int i = 0; i < argc; i++)
+			printf(" %s", argv[i]);
+		printf("\n");
+	}
+#endif
+
+	const char* toolName = argv[toolIndex];
+	char** arguments = &argv[toolIndex];
 
 	int prefixLength = 0;
 	char* lastSlash = strrchr(argv[0], '/');
@@ -43,29 +80,30 @@ int main(int argc, char** argv)
 	strcpy(toolPath + prefixLength, toolName);
 
 #if DEBUG
-	printf("Executing %s\n", toolPath);
+	if (!findOnly)
+		printf("Executing %s\n", toolPath);
 #endif
-
-	argv++;
-	argv[0] = toolPath;
-
-	execvp(argv[0], argv);
-
-	// If toolPath execution failed, fallback to searching PATH for the tool.
-	// Guard against infinite recursion when invoked from shims.
-	if (getenv("__XCRUN_FALLBACK") != NULL)
+	if ((!findOnly || prefixLength > 0) && tryTool(toolPath, arguments, findOnly, 1))
 	{
-		fprintf(stderr, "xcrun: error: tool '%s' not found (recursion prevented)\n", toolName);
-		return 1;
+		free(toolPath);
+		return 0;
 	}
-	setenv("__XCRUN_FALLBACK", "1", 1);
+	free(toolPath);
 
-	// If toolName contains a slash, try direct execution
-	if (strchr(toolName, '/') != NULL && access(toolName, X_OK) == 0)
+	// Lookups never enter a tool or a shim, so only execution needs the
+	// recursion guard when falling back from the active tool directory.
+	if (!findOnly)
 	{
-		argv[0] = (char*) toolName;
-		execv(toolName, argv);
+		if (getenv("__XCRUN_FALLBACK") != NULL)
+		{
+			fprintf(stderr, "xcrun: error: tool '%s' not found (recursion prevented)\n", toolName);
+			return 1;
+		}
+		setenv("__XCRUN_FALLBACK", "1", 1);
 	}
+
+	if (strchr(toolName, '/') != NULL && tryTool(toolName, arguments, findOnly, 0))
+		return 0;
 
 	const char* pathEnv = getenv("PATH");
 	if (pathEnv != NULL)
@@ -87,10 +125,10 @@ int main(int argc, char** argv)
 					int written = snprintf(candidate, sizeof(candidate), "%s/%s", dir, toolName);
 					if (written > 0 && (size_t)written < sizeof(candidate))
 					{
-						if (access(candidate, X_OK) == 0)
+						if (tryTool(candidate, arguments, findOnly, 0))
 						{
-							argv[0] = candidate;
-							execv(candidate, argv);
+							free(pathCopy);
+							return 0;
 						}
 					}
 				}
@@ -102,12 +140,10 @@ int main(int argc, char** argv)
 
 	// Also check /usr/libexec/DeveloperTools if available
 	char devToolsPath[PATH_MAX];
-	snprintf(devToolsPath, sizeof(devToolsPath), "/usr/libexec/DeveloperTools/%s", toolName);
-	if (access(devToolsPath, X_OK) == 0)
-	{
-		argv[0] = devToolsPath;
-		execv(devToolsPath, argv);
-	}
+	int written = snprintf(devToolsPath, sizeof(devToolsPath), "/usr/libexec/DeveloperTools/%s", toolName);
+	if (written > 0 && (size_t)written < sizeof(devToolsPath) &&
+	    tryTool(devToolsPath, arguments, findOnly, 0))
+		return 0;
 
 	fprintf(stderr, "xcrun: error: cannot find tool '%s'\n", toolName);
 	return 1;
