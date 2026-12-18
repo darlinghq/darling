@@ -22,6 +22,8 @@ typedef struct {
 	int (*mach_msg_fn)(void *, int, unsigned, unsigned, port_t, unsigned, port_t);
 	int (*mach_msg_overwrite_fn)(void *, int, unsigned, unsigned, port_t, unsigned, port_t, void *, unsigned);
 } rt_mach_host_ops_t;
+_Static_assert(__builtin_offsetof(rt_mach_host_ops_t, mach_msg_fn) == 8 &&
+	__builtin_offsetof(rt_mach_host_ops_t, mach_msg_overwrite_fn) == 16, "host ops layout drifted from libsystem/mach_host_ops.h");
 
 port_t mach_task_self_;
 unsigned long vm_page_size = 16384, vm_kernel_page_mask = 16383;
@@ -60,7 +62,7 @@ static const rt_mach_host_ops_t *rt_parse_ops(const char *s)
 	}
 	if (!v) return 0;
 	const rt_mach_host_ops_t *ops = (const rt_mach_host_ops_t *)(unsigned long)v;
-	if (ops->magic != RT_OPS_MAGIC || ops->version != RT_OPS_VER || !ops->mach_msg_fn) return 0;
+	if (ops->magic != RT_OPS_MAGIC || ops->version != RT_OPS_VER || !ops->mach_msg_fn || !ops->mach_msg_overwrite_fn) return 0;
 	return ops;
 }
 
@@ -144,7 +146,7 @@ static unsigned long long dest_class(port_t dest)
 
 int mach_msg(void *m, int opt, unsigned ssz, unsigned rsz, port_t rn, unsigned to, port_t notify)
 {
-	if (g_rt_fallback && g_rt_ops)
+	if (g_rt_fallback)
 		return g_rt_ops->mach_msg_fn(m, opt, ssz, rsz, rn, to, notify);
 	unsigned long long cls = M_CLASS_QUEUE;
 	(void)notify;
@@ -164,7 +166,7 @@ int mach_msg(void *m, int opt, unsigned ssz, unsigned rsz, port_t rn, unsigned t
 
 int mach_msg_overwrite(void *m, int opt, unsigned ssz, unsigned rsz, port_t rn, unsigned to, port_t notify, void *rm, unsigned rl)
 {
-	if (g_rt_fallback && g_rt_ops && g_rt_ops->mach_msg_overwrite_fn)
+	if (g_rt_fallback)
 		return g_rt_ops->mach_msg_overwrite_fn(m, opt, ssz, rsz, rn, to, notify, rm, rl);
 	if (!rm || rm == m) return mach_msg(m, opt, ssz, rm ? rl : rsz, rn, to, notify);
 	return KR_NOT_SUPPORTED;

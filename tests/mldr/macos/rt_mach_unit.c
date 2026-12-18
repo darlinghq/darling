@@ -6,6 +6,8 @@
 #include <string.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <stddef.h>
+#include "../../../src/startup/mldr/macos/libsystem/mach_host_ops.h"
 
 typedef unsigned int port_t;
 extern port_t mach_task_self_;
@@ -124,11 +126,9 @@ int main(void)
 	mach_port_mod_refs(t, q, RIGHT_RECEIVE, -1);
 
 	/* Host fallback ops table via apple[] ("darling_mach_ops=0x..." + "darling_mach_mode=fallback"). */
-	struct {
-		unsigned magic, version;
-		int (*fn)(void *, int, unsigned, unsigned, port_t, unsigned, port_t);
-		int (*fn_ow)(void *, int, unsigned, unsigned, port_t, unsigned, port_t, void *, unsigned);
-	} fake = { 0x444d4f50u, 1u, fake_msg, fake_ow };
+	_Static_assert(offsetof(struct darling_mach_host_ops, mach_msg_fn) == 8 &&
+		offsetof(struct darling_mach_host_ops, mach_msg_overwrite_fn) == 16, "host ops layout drifted from rt_mach.c");
+	struct darling_mach_host_ops fake = { .magic = DARLING_MACH_HOST_OPS_MAGIC, .version = DARLING_MACH_HOST_OPS_VER, .mach_msg_fn = (void *)fake_msg, .mach_msg_overwrite_fn = (void *)fake_ow };
 	char ops_str[64];
 	snprintf(ops_str, sizeof ops_str, "darling_mach_ops=0x%llx", (unsigned long long)(uintptr_t)&fake);
 	const char *fb_apple[3] = { ops_str, "darling_mach_mode=fallback", 0 };
@@ -137,12 +137,10 @@ int main(void)
 	if (mach_msg_overwrite(&m, O_RCV, 0, sizeof m, q, 0, 0, alt, sizeof alt) != 0x3b3b ||
 	    g_ow_hits != 1 || g_last_ow_rm != alt || g_last_ow_rl != sizeof alt) return 25;
 
-	/* fn_ow == NULL: in-place falls back through mach_msg_fn; distinct receive buffer returns KR_NOT_SUPPORTED. */
-	fake.fn_ow = NULL;
-	mach_init(fb_apple);
-	if (mach_msg_overwrite(&m, O_RCV, 0, sizeof m, q, 0, 0, 0, 0) != 0x2a2a || g_msg_hits != 2) return 29;
-	if (mach_msg_overwrite(&m, O_RCV, 0, sizeof m, q, 0, 0, alt, sizeof alt) != KR_NOT_SUPPORTED) return 30;
-	fake.fn_ow = fake_ow;
+	/* mach_msg_overwrite_fn == NULL: rejected at init, never a silent raw-trap fallback. */
+	fake.mach_msg_overwrite_fn = NULL;
+	if (expect_init_die70(fb_apple) != 0) return 29;
+	fake.mach_msg_overwrite_fn = (void *)fake_ow;
 
 	/* Negative fallback controls: missing ops or bad mode must exit 70 loudly. */
 	const char *no_ops[2] = { "darling_mach_mode=fallback", 0 };
