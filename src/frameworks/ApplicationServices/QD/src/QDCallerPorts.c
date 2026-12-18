@@ -46,6 +46,7 @@ struct QDCallerPort {
 	Boolean color;
 	uint8_t baseline[QD_PORT_RECORD_SIZE]; // the record as QuickDraw last wrote or read it: a difference is the program's own write
 	PixMap pixBaseline;                    // the port's pixel map as QuickDraw last wrote it (a color port: the program edits it through its handle)
+	CTabHandle bitsTable;                  // the table of the 1-bit pixel map that stands for a BitMap the program wrote into portBits (a GrafPort)
 };
 
 static struct QDCallerPort *gCallers;
@@ -95,6 +96,47 @@ static void image(const struct QDCallerPort *c, uint8_t *img) {
 	memcpy(img + 58, &p->penPat, 8);
 }
 
+// A GrafPort's portBits is the BitMap the port draws into (Imaging With QuickDraw, "The GrafPort Record" and "SetPortBits"): a program that
+// writes the base address, row size and bounds into the record's BitMap makes the port draw into those bits, and a mask or a source named
+// by that BitMap in CopyBits, CopyMask or CopyDeepMask is the program's bits. The BitMap of one bit a pixel is the pixel map of the port
+// from the next call that names the record (GUESS QD2: when the program's write is looked at); the BitMap that the record showed (the
+// main screen's) gives the port the screen's pixels again. A BitMap that does not hold its rows (a row size that is not positive or too
+// short for the bounds, a handle in place of the base address) is not taken.
+// Test: tests/ppc-appservices/qdcp.c (bits_mask)
+static void adoptBitMap(struct QDCallerPort *c) {
+	const uint8_t *bits = (const uint8_t *) c->record + 2;
+	Ptr base;
+	short rowBytes;
+	Rect bounds;
+
+	memcpy(&base, bits, sizeof base);
+	memcpy(&rowBytes, bits + 4, sizeof rowBytes);
+	memcpy(&bounds, bits + 6, sizeof bounds);
+	if (base == NULL || rowBytes <= 0 || (rowBytes & 0xC000) != 0 || bounds.right <= bounds.left || bounds.bottom <= bounds.top ||
+		(bounds.right - bounds.left + 7) / 8 > rowBytes)
+		return;
+	GDHandle main = GetMainDevice();
+	if (main != NULL && *main != NULL && (*main)->gdPMap != NULL && *(*main)->gdPMap != NULL && (*(*main)->gdPMap)->baseAddr == base) {
+		_QDPortUsePixels((CGrafPtr) c->port, (*main)->gdPMap);
+		return;
+	}
+	if (c->bitsTable == NULL)
+		c->bitsTable = GetCTable(1);
+	PixMap map;
+	PixMap *mapPtr = &map;
+	memset(&map, 0, sizeof map);
+	map.baseAddr = base;
+	map.rowBytes = (short) (0x8000 | rowBytes);
+	map.bounds = bounds;
+	map.hRes = map.vRes = 0x00480000;
+	map.pixelSize = 1;
+	map.cmpCount = 1;
+	map.cmpSize = 1;
+	map.pixelFormat = 1;
+	map.pmTable = c->bitsTable;
+	_QDPortUsePixels((CGrafPtr) c->port, &mapPtr);
+}
+
 static void takeOver(struct QDCallerPort *c) {
 	uint8_t *record = c->record, *state = (uint8_t *) c->port;
 
@@ -106,6 +148,11 @@ static void takeOver(struct QDCallerPort *c) {
 			memcpy(state + off, record + off, len);
 			memcpy(c->baseline + off, record + off, len);
 		}
+	}
+	// the BitMap of a GrafPort record
+	if (!c->color && memcmp(record + 2, c->baseline + 2, 14) != 0) {
+		memcpy(c->baseline + 2, record + 2, 14); // first: taking the BitMap over names the record again
+		adoptBitMap(c);
 	}
 	// The pixels of a color port are the pixel map behind its portPixMap handle, which the program may change in two ways: it stores a pixel map
 	// of its own in the record's portPixMap field, or it edits the fields of the port's pixel map in place (base address, row size, bounds,
@@ -163,8 +210,10 @@ GrafPtr QDPortAddress(struct QDPort *port) {
 
 struct QDPort *QDPortFromBitsInRecord(const void *bits) {
 	for (struct QDCallerPort *c = gCallers; c; c = c->next)
-		if (!c->color && (const char *) c->record + 2 == (const char *) bits)
+		if (!c->color && (const char *) c->record + 2 == (const char *) bits) {
+			takeOver(c);
 			return c->port;
+		}
 	return NULL;
 }
 
@@ -175,6 +224,8 @@ static void forget(struct QDCallerPort *c) {
 			break;
 		}
 	c->port->callerRecord = NULL;
+	if (c->bitsTable != NULL)
+		DisposeCTable(c->bitsTable);
 	free(c);
 }
 
