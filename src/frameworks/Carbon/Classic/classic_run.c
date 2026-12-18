@@ -19,6 +19,7 @@
 #include "classic_events.h"
 #include "classic_internal.h"
 #include "classic_fixconv.h"
+#include "classic_toolutil.h"
 #include "classic_gestalt.h"
 #include "classic_mm.h"
 #include "classic_mem.h"
@@ -215,6 +216,35 @@ static int is_fixconv(const struct classic_stub *st)
 	return st->kind == CLASSIC_STUB_TOOLBOX && st->name != NULL && (!strcmp(st->name, "Fix2X") || !strcmp(st->name, "Frac2X") || !strcmp(st->name, "R_X2Fix") || !strcmp(st->name, "R_X2Frac"));
 }
 
+/* _Microseconds (0xA193), the Time Manager's microsecond clock: the 64-bit count since the system started comes back in registers, the high long in
+   A0 and the low long in D0 (the inline code of the Time Manager's interface pops the caller's UnsignedWide pointer and stores A0 then D0 through it).
+   The count is Darling's Microseconds of CarbonCore; no other register changes. */
+static int is_microseconds(const struct classic_stub *st)
+{
+	return st->kind == CLASSIC_STUB_OS && st->name != NULL && !strcmp(st->name, "Microseconds");
+}
+
+static int serve_microseconds(struct run *r, struct tstate *t)
+{
+	static void (*fn)(uint64_t *);
+	struct classic_regs *regs = (struct classic_regs *)t->regs;
+	const struct classic_glue_env env = r->l->env;
+	uint64_t count = 0;
+
+	if (!fn)
+		fn = (void (*)(uint64_t *))classic_glue_import("Microseconds");
+	fn(&count);
+	cg_set_a(regs, 0, (uint32_t)(count >> 32));
+	cg_set_d(regs, 0, (uint32_t)count);
+	cg_rts(&env, regs, 0);
+	return 1;
+}
+
+static int is_toolutil(const struct classic_stub *st)
+{
+	return st->kind == CLASSIC_STUB_TOOLBOX && st->name != NULL && !strcmp(st->name, "LongMul");
+}
+
 static double carbon_fix2x(int32_t fixed)
 {
 	static double (*fn)(int32_t);
@@ -368,6 +398,10 @@ static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 		if (classic_fixconv(&env, (struct classic_regs *)t->regs, trap_word(t, st), &fops))
 			return 1;
 	}
+	if (is_microseconds(st))
+		return serve_microseconds(r, t);
+	if (is_toolutil(st) && classic_toolutil(&env, (struct classic_regs *)t->regs, trap_word(t, st)))
+		return 1;
 	if (is_memutil(st)) {
 		classic_memutil(st->name, (struct classic_regs *)t->regs);
 		cg_rts(&env, (struct classic_regs *)t->regs, 0);
