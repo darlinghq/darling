@@ -111,8 +111,13 @@ jobs:
     - name: Build DEBs
       timeout-minutes: 320
       run: |
+        set -o pipefail
         ccache --zero-stats
-        ./tools/debian/make-deb
+        ./tools/debian/make-deb 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+    - name: Summarise the build failure
+      if: failure()
+      run: tools/ci/build-failure-summary.sh "$RUNNER_TEMP/build.log" >> "$GITHUB_STEP_SUMMARY"
 
     - name: ccache statistics
       if: always()
