@@ -15,8 +15,12 @@ extern NSString *WebActionModifierFlagsKey;
 extern NSString *WebActionOriginalURLKey;
 
 @class WebPreferences;
+@class WebViewPrivate;
 
-@interface WebView : NSView
+@interface WebView : NSView {
+@private
+    WebViewPrivate *_private;
+}
 - (instancetype)initWithFrame:(NSRect)frameRect frameName:(NSString *)frameName groupName:(NSString *)groupName;
 @property (nonatomic, copy) NSString *preferencesIdentifier;
 @property (nonatomic, retain) WebPreferences *preferences;

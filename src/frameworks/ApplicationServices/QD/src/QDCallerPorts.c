@@ -28,7 +28,9 @@
 // GetGWorld, GetQDGlobalsThePort) and when another port is named, not after each drawing call, so a program that reads pnLoc straight
 // from the record right after a drawing call sees the value of the last of those calls. portRect, the pixel map or BitMap and the
 // region handles do not change by drawing.
-// Test: tests/src/qd_caller_ports.c
+// A pixel map of the program's own stored in the portPixMap field of a CGrafPort record is the port's pixels from then on, as SetPortPix would
+// make them (GUESS: the book names SetPortPix for this; storing the handle in the record is what a program does that reads the record's layout).
+// Test: tests/ppc-appservices/qdcp.c
 #ifndef __LP64__
 
 #include "QDPortPrivate.h"
@@ -43,6 +45,7 @@ struct QDCallerPort {
 	struct QDPort *port;
 	Boolean color;
 	uint8_t baseline[QD_PORT_RECORD_SIZE]; // the record as QuickDraw last wrote or read it: a difference is the program's own write
+	PixMap pixBaseline;                    // the port's pixel map as QuickDraw last wrote it (a color port: the program edits it through its handle)
 };
 
 static struct QDCallerPort *gCallers;
@@ -104,6 +107,20 @@ static void takeOver(struct QDCallerPort *c) {
 			memcpy(c->baseline + off, record + off, len);
 		}
 	}
+	// The pixels of a color port are the pixel map behind its portPixMap handle, which the program may change in two ways: it stores a pixel map
+	// of its own in the record's portPixMap field, or it edits the fields of the port's pixel map in place (base address, row size, bounds,
+	// depth) through GetPortPixMap or the field. Either way the port draws into the map from the next call that names it, as SetPortPix would
+	// make it, and takes the map's fields as they are then, since the program may fill them in after it has stored the handle.
+	if (c->color) {
+		PixMapHandle pm;
+		memcpy(&pm, record + 2, sizeof pm);
+		struct QDPort *p = c->port;
+		if (pm != NULL && *pm != NULL && (*pm)->baseAddr != NULL && (pm != p->portPixMap || memcmp(*pm, &c->pixBaseline, sizeof(PixMap)) != 0)) {
+			_QDPortAdoptPixMap(p, pm);
+			c->pixBaseline = p->pixMap;
+			memcpy(c->baseline + 2, &pm, sizeof pm);
+		}
+	}
 }
 
 // The record shows the port as it is now (what the program wrote into it is not looked at)
@@ -113,6 +130,7 @@ static void show(struct QDCallerPort *c) {
 	image(c, img);
 	memcpy(c->record, img, sizeof img);
 	memcpy(c->baseline, img, sizeof img);
+	c->pixBaseline = c->port->pixMap;
 }
 
 // What the program wrote into the record goes to the port first, then the record shows the port
