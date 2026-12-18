@@ -672,3 +672,17 @@ void vDSP_dotprD(const double* A, vDSP_Stride IA, const double* B, vDSP_Stride I
     }
     *C = s;
 }
+
+#define DEFINE_DISTANCE_SQUARED(NAME, T) \
+void NAME(const T* A, vDSP_Stride IA, const T* B, vDSP_Stride IB, T* C, vDSP_Length N) \
+{ \
+    T sum = 0; \
+    for (vDSP_Length i = 0; i < N; ++i) { \
+        T delta = A[(vDSP_Stride)i * IA] - B[(vDSP_Stride)i * IB]; \
+        sum += delta * delta; \
+    } \
+    *C = sum; \
+}
+
+DEFINE_DISTANCE_SQUARED(vDSP_distancesq, float)
+DEFINE_DISTANCE_SQUARED(vDSP_distancesqD, double)

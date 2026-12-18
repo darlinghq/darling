@@ -883,3 +883,20 @@ void NAME(T* __C, vDSP_Stride __IC, vDSP_Length __N) \
 
 VDSP_VRVRS(vDSP_vrvrs, float)
 VDSP_VRVRS(vDSP_vrvrsD, double)
+
+#define DEFINE_INTERPOLATE(NAME, T) \
+void NAME(const T* A, vDSP_Stride IA, const T* B, vDSP_Stride IB, const T* C, \
+          T* D, vDSP_Stride ID, vDSP_Length N) \
+{ \
+    if (N == 0) \
+        return; \
+    T scale = *C; \
+    for (vDSP_Length i = 0; i < N; ++i) { \
+        T a = A[(vDSP_Stride)i * IA]; \
+        T b = B[(vDSP_Stride)i * IB]; \
+        D[(vDSP_Stride)i * ID] = a + scale * (b - a); \
+    } \
+}
+
+DEFINE_INTERPOLATE(vDSP_vintb, float)
+DEFINE_INTERPOLATE(vDSP_vintbD, double)

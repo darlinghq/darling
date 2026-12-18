@@ -389,18 +389,6 @@ void* vDSP_destroy_fftsetupD(void)
     return NULL;
 }
 
-void* vDSP_distancesq(void)
-{
-    if (verbose) puts("STUB: vDSP_distancesq called");
-    return NULL;
-}
-
-void* vDSP_distancesqD(void)
-{
-    if (verbose) puts("STUB: vDSP_distancesqD called");
-    return NULL;
-}
-
 /*
 void* vDSP_dotpr(void)
 {
@@ -1778,18 +1766,6 @@ void* vDSP_vindex(void)
 void* vDSP_vindexD(void)
 {
     if (verbose) puts("STUB: vDSP_vindexD called");
-    return NULL;
-}
-
-void* vDSP_vintb(void)
-{
-    if (verbose) puts("STUB: vDSP_vintb called");
-    return NULL;
-}
-
-void* vDSP_vintbD(void)
-{
-    if (verbose) puts("STUB: vDSP_vintbD called");
     return NULL;
 }
 
