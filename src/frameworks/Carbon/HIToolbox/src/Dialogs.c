@@ -1755,7 +1755,9 @@ DialogRef GetNewDialog(SInt16 dialogID, void* dStorage, WindowRef behind)
 	return d ? refOf(d) : NULL;
 }
 
-void DisposeDialog(DialogRef theDialog)
+// keepItems: CloseDialog leaves the item list the program gave NewDialog to the program (Macintosh Toolbox
+// Essentials, CloseDialog: it "does not dispose of the dialog resource or the item list resource")
+static void disposeDialog(DialogRef theDialog, bool keepItems)
 {
 	for (Dialog** slot = &g_dialogs; *slot; slot = &(*slot)->next)
 	{
@@ -1764,10 +1766,23 @@ void DisposeDialog(DialogRef theDialog)
 			Dialog* d = *slot;
 
 			*slot = d->next;
+			if (keepItems)
+				d->ownedItems = NULL;
 			discard(d);
 			return;
 		}
 	}
+}
+
+void DisposeDialog(DialogRef theDialog)
+{
+	disposeDialog(theDialog, false);
+}
+
+// The program's own storage (dStorage) is not used here, so what CloseDialog leaves to the program is the item list
+void CloseDialog(DialogRef theDialog)
+{
+	disposeDialog(theDialog, true);
 }
 
 WindowRef GetDialogWindow(DialogRef dialog)
