@@ -31,6 +31,9 @@ NLTagScheme const NLTagSchemeLexicalClass = @"LexicalClass";
 NLTagScheme const NLTagSchemeNameTypeOrLexicalClass = @"NameTypeOrLexicalClass";
 // NLTagSchemeLemma: public (NLTagScheme.h); the value is Darling's NSLinguisticTagSchemeLemma. Inference, not read from macOS.
 NLTagScheme const NLTagSchemeLemma = @"Lemma";
+// The two explicit metadata schemes use Foundation's corresponding public scheme names.
+NLTagScheme const NLTagSchemeLanguage = @"Language";
+NLTagScheme const NLTagSchemeScript = @"Script";
 
 // The documentation gives no string values; the tag values follow Darling's own NSLinguisticTag values
 // for the corresponding tags, and match what macOS 26.7.3 and 10.14.4 report (black-box observation).
