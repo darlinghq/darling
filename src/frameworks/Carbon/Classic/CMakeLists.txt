@@ -127,10 +127,10 @@ add_test(NAME classic_nm1_check COMMAND ${Python3_EXECUTABLE} -B -I ${CLASSIC_RO
 # those functions by name and leaves them undefined; the tests link mocks, the ppc slice links Carbon.
 # classic_glue_mocks.c holds weak stand-ins of every Darling function the glue calls (a test's own definition replaces one), and the
 # record of the last call they made (classic_mock_last), for the tests that run 68k code through the glue (check_glue_68k.c).
-add_library(classic_glue STATIC classic_glue.c classic_adb.c classic_callback.c classic_gestalt.c classic_events.c classic_strings.c classic_fixconv.c ${CLASSIC_GEN_DIR}/classic_glue_gen.c
+add_library(classic_glue STATIC classic_glue.c classic_adb.c classic_callback.c classic_callable.c classic_gestalt.c classic_events.c classic_strings.c classic_fixconv.c ${CLASSIC_GEN_DIR}/classic_glue_gen.c
 	${CLASSIC_GEN_DIR}/classic_glue_mocks.c)
 add_dependencies(classic_glue classic_gen_tables)
-target_link_libraries(classic_glue PUBLIC classic_image)
+target_link_libraries(classic_glue PUBLIC classic_image Threads::Threads ${CMAKE_DL_LIBS})
 target_include_directories(classic_glue PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${CLASSIC_ROOT}/src/startup/mldr/emu/m68k)
 target_compile_options(classic_glue PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 add_executable(test_classic_glue_m1 ${CLASSIC_TESTS}/check_glue_m1.c)
@@ -288,8 +288,9 @@ add_test(NAME classic_stdfile COMMAND test_classic_stdfile)
 set_source_files_properties(classic_nav.c PROPERTIES COMPILE_DEFINITIONS CLASSIC_LATE_BIND)
 # Navigation Services for a CFM-68K program (classic_nav.c) on a mock of Darling's NavDisposeReply: the 68k records are smaller than Darling's, so the
 # canaries after each guest record must stay, the defaults are 0xE4 and the saveFileName of Darling's reply is released.
-add_executable(test_classic_nav ${CLASSIC_TESTS}/check_nav.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_nav.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_callback.c)
+add_executable(test_classic_nav ${CLASSIC_TESTS}/check_nav.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_nav.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_callback.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_callable.c)
 target_compile_definitions(test_classic_nav PRIVATE CLASSIC_LATE_BIND)
+target_link_libraries(test_classic_nav PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 target_compile_options(test_classic_nav PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_classic_nav PRIVATE ${CLASSIC_TESTS} ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME classic_nav COMMAND test_classic_nav)

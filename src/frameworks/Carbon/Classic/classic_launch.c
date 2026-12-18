@@ -493,7 +493,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	classic_lists_bind(&l->env);
 	classic_files_publish_tables(&l->env);
 	classic_vbl_bind(&l->env);
-	classic_callable_install(&l->env);
+	classic_callable_install();
 	classic_sound_bind(&l->env);
 #endif
 	if (l->mem.zone)  /* the master pointers the setup made carry their flag bytes when the 68k first looks */

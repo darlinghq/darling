@@ -1809,6 +1809,7 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	l->code_hook = segment_code_hook;
 	l->env.checked_resource = checked_resource;
 	l->code_hook_ctx = &r;
+	classic_callable_begin(&l->env);
 	engine_lock(&r);
 	if (l->kind == CLASSIC_KIND_CFM68K) {
 		status = run_cfm_app(&r);
