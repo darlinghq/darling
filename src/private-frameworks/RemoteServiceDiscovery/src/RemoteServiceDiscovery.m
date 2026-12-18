@@ -650,3 +650,10 @@ remote_device_t darling_remote_device_register_endpoint(int fd, remote_device_ty
     }
     return device;
 }
+
+// Stub: returns NULL; behaviour not established. The function is only linked by clients that serve a service over a
+// device tunnel, and no device can connect to a service that is listened for here.
+void *remote_service_listen_with_device(void)
+{
+    return NULL;
+}
