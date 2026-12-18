@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Condition variables, once and thread-specific keys; same source for the host and the private libSystem. */
+#include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
 
@@ -98,6 +99,11 @@ static void *rsignal(void *a)
 	pthread_mutex_unlock(&rmu);
 	return 0;
 }
+static pthread_mutex_t om, nm;
+static pthread_cond_t ocv = PTHREAD_COND_INITIALIZER;
+static int non_owner_rec, non_owner_norm, other_try;
+static void *non_owner(void *a) { (void)a; non_owner_rec = pthread_cond_wait(&ocv, &om); non_owner_norm = pthread_cond_wait(&ocv, &nm); return 0; }
+static void *try_other(void *a) { (void)a; other_try = pthread_mutex_trylock(&rmu); if (!other_try) pthread_mutex_unlock(&rmu); return 0; }
 #endif
 
 int main(int argc, char **argv)
@@ -140,9 +146,20 @@ int main(int argc, char **argv)
 		pthread_mutex_lock(&rmu); pthread_mutex_lock(&rmu);
 		pthread_create(&k, 0, rsignal, 0);
 		while (!rflag) pthread_cond_wait(&rcv, &rmu);
-		pthread_mutex_unlock(&rmu); pthread_mutex_unlock(&rmu);
 		pthread_join(k, 0);
+		int u1 = pthread_mutex_unlock(&rmu); /* still held once: depth was restored after the wait */
+		pthread_create(&k, 0, try_other, 0);
+		pthread_join(k, 0);
+		int u2 = pthread_mutex_unlock(&rmu);
 		printf("cond wait on a mutex held twice: %d\n", rflag);
+		printf("after the wait: unlock %d, trylock from another thread %d (EBUSY %d), unlock %d\n", u1, other_try, EBUSY, u2);
+		pthread_mutex_init(&om, &ma);
+		pthread_mutex_init(&nm, 0);
+		pthread_mutex_lock(&om); pthread_mutex_lock(&om); pthread_mutex_lock(&nm);
+		pthread_create(&k, 0, non_owner, 0);
+		pthread_join(k, 0);
+		printf("cond_wait by a non-owner: recursive %d, normal %d (EPERM %d); the owner's unlocks %d %d %d\n", non_owner_rec, non_owner_norm, EPERM,
+		       pthread_mutex_unlock(&om), pthread_mutex_unlock(&om), pthread_mutex_unlock(&nm));
 	}
 #else
 	(void)argc; (void)argv;
