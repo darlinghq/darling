@@ -276,6 +276,8 @@ static FSEventStreamRef create_lifecycle_stream(void)
 // The streams of the earlier checks remove their watches as they are torn down, which is not
 // done by the time they have been released (on a loaded host it takes a while). Waits until the
 // number of watches has stopped changing, so that the count taken afterwards is a base line.
+// On a very loaded host that can still stop early, with a few of those watches left; the lifecycle
+// check therefore compares against the base line as an upper bound (see check_stream_lifecycle).
 static void settle_inotify_watches(void)
 {
 	const CFAbsoluteTime deadline = CFAbsoluteTimeGetCurrent() + WAIT_SECONDS;
@@ -336,7 +338,7 @@ static void check_stream_lifecycle(dispatch_queue_t queue)
 	CFAbsoluteTime deadline = CFAbsoluteTimeGetCurrent() + WAIT_SECONDS;
 	while ((__atomic_load_n(&g_contextReleases, __ATOMIC_SEQ_CST) != created
 			|| count_fds() > baseFds + FD_SLACK
-			|| (baseWatches >= 0 && count_inotify_watches() != baseWatches))
+			|| (baseWatches >= 0 && count_inotify_watches() > baseWatches))
 		&& CFAbsoluteTimeGetCurrent() < deadline)
 	{
 		CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, true);
@@ -358,7 +360,9 @@ static void check_stream_lifecycle(dispatch_queue_t queue)
 	else
 	{
 		printf("lifecycle: inotify watches %d -> %d\n", baseWatches, watches);
-		CHECK(watches == baseWatches);
+		// The streams created here must leave no watch of their own behind. Watches that belonged to earlier
+		// checks may still be going away, so the count may fall below the base line but not rise above it.
+		CHECK(watches <= baseWatches);
 	}
 }
 
