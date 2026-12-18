@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The Gestalt answers of a classic program (cfm_gestalt.c): the selectors and values that ssheven needs, and the way a system
-   that answers a selector itself, or refuses one, is told apart. */
+/* The Gestalt answers of a classic program (cfm_gestalt.c): the selectors and values that ssheven needs, and a refusal of the system. */
 #include <string.h>
 
 #include "cfm_gestalt.h"
@@ -56,7 +55,7 @@ int main(void)
 	memset(result_for, 0, sizeof result_for);
 	result_for[0] = DUP_SELECTOR_ERR;
 	installed = 0;
-	CHECK("a selector the system answers itself is not an error", cfm_gestalt_install(record_install) == 0 && installed == 3);
+	CHECK("an installer that refuses with -5552 (NewGestaltValue style) is counted", cfm_gestalt_install(record_install) == 1 && installed == 3);
 
 	memset(result_for, 0, sizeof result_for);
 	result_for[0] = PARAM_ERR;

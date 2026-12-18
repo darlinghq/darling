@@ -79,7 +79,7 @@ enum { QD_COUNT = sizeof qd / sizeof qd[0] };
 static char default_dir_name[300];
 static int default_dir_calls, default_dir_vref, default_dir_dir;
 static unsigned gestalt_installs;
-static int16_t fake_new_gestalt_value(uint32_t selector, int32_t value)
+static int16_t fake_set_gestalt_value(uint32_t selector, int32_t value)
 {
 	(void)selector; (void)value;
 	gestalt_installs++;
@@ -114,8 +114,8 @@ static cfm_native_fn fake_find(void *ctx, const char *name)
 			return qd[i].fn;
 	if (strcmp(name, "HSetVol") == 0)
 		return FN(fake_hsetvol);
-	if (strcmp(name, "NewGestaltValue") == 0)
-		return FN(fake_new_gestalt_value);
+	if (strcmp(name, "SetGestaltValue") == 0)
+		return FN(fake_set_gestalt_value);
 	for (i = 0; i < CFM_TOOLBOX_CARBON_COUNT; i++)
 		if (strcmp(name, cfm_toolbox_carbon_names[i]) == 0)
 			return (cfm_native_fn)(uintptr_t)(TB_CODE + 16 * i);
@@ -238,7 +238,7 @@ static void test_missing(void)
 		CHECK("a Carbon routine that is not found is named at start", why != NULL && strstr(why, missing) != NULL
 			&& strstr(why, "InterfaceLib") != NULL);
 	}
-	missing = "NewGestaltValue";
+	missing = "SetGestaltValue";
 	h = fake_host();
 	{
 		const char *why = init_native(&n, &h, fake_find, "/Apps/Fixture");

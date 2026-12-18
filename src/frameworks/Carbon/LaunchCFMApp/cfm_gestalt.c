@@ -3,8 +3,6 @@
 
 #define FOURCC(a, b, c, d) ((uint32_t)(a) << 24 | (uint32_t)(b) << 16 | (uint32_t)(c) << 8 | (uint32_t)(d))
 
-enum { GESTALT_DUP_SELECTOR_ERR = -5552 };
-
 /* gestaltNativeCPUtype: gestaltCPUG4 (GUESS Y2) */
 enum { CPU_G4 = 0x010C };
 
@@ -39,7 +37,7 @@ unsigned cfm_gestalt_install(cfm_gestalt_install_fn install)
 	for (i = 0; i < sizeof answers / sizeof answers[0]; i++) {
 		int16_t err = install(answers[i].selector, answers[i].value);
 
-		if (err != 0 && err != GESTALT_DUP_SELECTOR_ERR)
+		if (err != 0)
 			refused++;
 	}
 	return refused;
