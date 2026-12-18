@@ -17,8 +17,15 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
 
-@interface CUINamedLookup : NSObject
+@interface CUINamedLookup : NSObject {
+@private
+    NSString *_name;
+}
+
+@property (readonly, copy) NSString *name;
+
+- (instancetype)initWithName:(NSString *)name;
 
 @end

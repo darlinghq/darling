@@ -17,8 +17,40 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
 
-@interface CUICatalog : NSObject
+@class CUINamedColor, CUINamedImage, CUINamedVectorGlyph;
+
+@interface CUICatalog : NSObject {
+    NSURL *_catalogURL;
+@private
+    BOOL _catalogParsed;
+    id _carArchive;
+}
+
+- (instancetype)initWithURL:(NSURL *)url error:(NSError **)error;
+- (instancetype)initWithName:(NSString *)name fromBundle:(NSBundle *)bundle error:(NSError **)error;
++ (instancetype)defaultUICatalogForBundle:(NSBundle *)bundle;
++ (instancetype)systemUICatalog;
+- (NSArray *)appearanceNames;
+- (CUINamedColor *)colorWithName:(NSString *)name
+                    displayGamut:(NSInteger)gamut
+                     deviceIdiom:(NSInteger)idiom
+                  appearanceName:(NSString *)appearanceName;
+- (CUINamedImage *)imageWithName:(NSString *)name
+                     scaleFactor:(double)scaleFactor
+                    displayGamut:(NSInteger)gamut
+                 layoutDirection:(NSInteger)layoutDirection
+                  appearanceName:(NSString *)appearanceName
+                          locale:(NSLocale *)locale;
+- (CUINamedVectorGlyph *)namedVectorGlyphWithName:(NSString *)name
+                                      scaleFactor:(double)scaleFactor
+                                      deviceIdiom:(NSInteger)idiom
+                                  layoutDirection:(NSInteger)layoutDirection
+                                        glyphSize:(NSInteger)glyphSize
+                                      glyphWeight:(NSInteger)glyphWeight
+                                   glyphPointSize:(double)glyphPointSize
+                                   appearanceName:(NSString *)appearanceName
+                                           locale:(NSLocale *)locale;
 
 @end

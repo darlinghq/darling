@@ -37,6 +37,7 @@ Module.symvers
 !/tests/adhoc-sign/**
 !/tests/coreaudio/
 !/tests/coreaudio/**
+!/tests/coreui-renderer-catalog.m
 !/tests/launcher/
 !/tests/launcher/**
 !/tests/libm/

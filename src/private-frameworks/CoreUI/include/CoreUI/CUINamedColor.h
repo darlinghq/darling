@@ -17,8 +17,27 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
+#import <CoreGraphics/CoreGraphics.h>
+#import <CoreUI/CUINamedLookup.h>
 
-@interface CUINamedColor : NSObject
+@interface CUINamedColor : CUINamedLookup {
+@private
+    CGColorRef _cgColor;
+    NSString *_systemColorName;
+    BOOL _substituteWithSystemColor;
+    NSString *_appearance;
+}
+
+@property (readonly) CGColorRef cgColor;
+@property (readonly, copy) NSString *systemColorName;
+@property (readonly) BOOL substituteWithSystemColor;
+@property (readonly, copy) NSString *appearance;
+
+- (instancetype)initWithName:(NSString *)name
+                     cgColor:(CGColorRef)cgColor
+             systemColorName:(NSString *)systemColorName
+   substituteWithSystemColor:(BOOL)substituteWithSystemColor
+                  appearance:(NSString *)appearance;
 
 @end
