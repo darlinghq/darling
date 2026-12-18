@@ -579,6 +579,169 @@ static void testSubmeshIndexConversion(void)
     [alloc release];
 }
 
+static MDLVertexDescriptor *positionDescriptor(MDLVertexFormat format)
+{
+    MDLVertexDescriptor *desc = [[MDLVertexDescriptor alloc] init];
+    MDLVertexAttribute *attr = [[MDLVertexAttribute alloc] initWithName:MDLVertexAttributePosition
+                                                                 format:format
+                                                                 offset:0
+                                                            bufferIndex:0];
+    [desc addOrReplaceAttribute:attr];
+    [attr release];
+    [desc setPackedOffsets];
+    [desc setPackedStrides];
+    return desc;
+}
+
+static BOOL boxIsInvalid(MDLAxisAlignedBoundingBox box)
+{
+    return box.maxBounds.x < box.minBounds.x && box.maxBounds.y < box.minBounds.y && box.maxBounds.z < box.minBounds.z;
+}
+
+static BOOL boxEquals(MDLAxisAlignedBoundingBox box, float minx, float miny, float minz,
+                      float maxx, float maxy, float maxz)
+{
+    return fabsf(box.minBounds.x - minx) < 1e-5f && fabsf(box.minBounds.y - miny) < 1e-5f &&
+           fabsf(box.minBounds.z - minz) < 1e-5f && fabsf(box.maxBounds.x - maxx) < 1e-5f &&
+           fabsf(box.maxBounds.y - maxy) < 1e-5f && fabsf(box.maxBounds.z - maxz) < 1e-5f;
+}
+
+static void testMeshBoundingBox(void)
+{
+    MDLMeshBufferDataAllocator *alloc = [[MDLMeshBufferDataAllocator alloc] init];
+    const float f1[6] = {0.0f, 0.0f, 0.0f, 1.0f, 2.0f, 3.0f};
+    const float f2[6] = {-5.0f, -6.0f, -7.0f, 8.0f, 9.0f, 10.0f};
+    id<MDLMeshBuffer> b1 = [alloc newBufferWithData:[NSData dataWithBytes:f1 length:sizeof(f1)]
+                                               type:MDLMeshBufferTypeVertex];
+    id<MDLMeshBuffer> b2 = [alloc newBufferWithData:[NSData dataWithBytes:f2 length:sizeof(f2)]
+                                               type:MDLMeshBufferTypeVertex];
+    MDLVertexDescriptor *fdesc = positionDescriptor(MDLVertexFormatFloat3);
+    MDLMesh *mesh = [[MDLMesh alloc] initWithVertexBuffer:b1 vertexCount:2 descriptor:fdesc submeshes:nil];
+    CHECK(boxEquals(mesh.boundingBox, 0, 0, 0, 1, 2, 3));
+
+    // Replacing the buffers changes the box without any explicit refresh.
+    mesh.vertexBuffers = @[b2];
+    CHECK(boxEquals(mesh.boundingBox, -5, -6, -7, 8, 9, 10));
+
+    // So does writing into the buffer.
+    const float patch[3] = {20.0f, 0.0f, 0.0f};
+    [b2 fillData:[NSData dataWithBytes:patch length:sizeof(patch)] offset:12];
+    CHECK(boxEquals(mesh.boundingBox, -5, -6, -7, 20, 0, 0));
+
+    // Half3 positions: (1,-2,0.5) and (4,0,-1).
+    const uint16_t h[6] = {0x3C00, 0xC000, 0x3800, 0x4400, 0x0000, 0xBC00};
+    id<MDLMeshBuffer> hb = [alloc newBufferWithData:[NSData dataWithBytes:h length:sizeof(h)]
+                                               type:MDLMeshBufferTypeVertex];
+    MDLVertexDescriptor *hdesc = positionDescriptor(MDLVertexFormatHalf3);
+    MDLMesh *halfMesh = [[MDLMesh alloc] initWithVertexBuffer:hb vertexCount:2 descriptor:hdesc submeshes:nil];
+    CHECK(boxEquals(halfMesh.boundingBox, 1, -2, -1, 4, 0, 0.5f));
+
+    // Without a position attribute, or without vertices, the bounds are invalid: maxBounds below minBounds.
+    MDLVertexDescriptor *none = [[MDLVertexDescriptor alloc] init];
+    MDLMesh *noPosition = [[MDLMesh alloc] initWithVertexBuffer:b1 vertexCount:2 descriptor:none submeshes:nil];
+    CHECK(boxIsInvalid(noPosition.boundingBox));
+    MDLMesh *noVertices = [[MDLMesh alloc] initWithVertexBuffer:b1 vertexCount:0 descriptor:fdesc submeshes:nil];
+    CHECK(boxIsInvalid(noVertices.boundingBox));
+
+    // A vertex count beyond the buffer only counts the vertices that are there.
+    MDLMesh *tooMany = [[MDLMesh alloc] initWithVertexBuffer:b1 vertexCount:100 descriptor:fdesc submeshes:nil];
+    CHECK(boxEquals(tooMany.boundingBox, 0, 0, 0, 1, 2, 3));
+
+    [tooMany release];
+    [noVertices release];
+    [noPosition release];
+    [none release];
+    [halfMesh release];
+    [mesh release];
+    [fdesc release];
+    [hdesc release];
+    [b1 release];
+    [b2 release];
+    [hb release];
+    [alloc release];
+}
+
+static void testSubmeshAndMesh(void)
+{
+    MDLMeshBufferDataAllocator *alloc = [[MDLMeshBufferDataAllocator alloc] init];
+
+    const float verts[9] = {
+        -1.0f, 0.0f, 2.0f,
+         3.0f, 4.0f, -2.0f,
+         0.5f, -3.0f, 1.0f,
+    };
+    NSData *vdata = [NSData dataWithBytes:verts length:sizeof(verts)];
+    id<MDLMeshBuffer> vbuf = [alloc newBufferWithData:vdata type:MDLMeshBufferTypeVertex];
+
+    const uint16_t indices[3] = {0, 1, 2};
+    NSData *idata = [NSData dataWithBytes:indices length:sizeof(indices)];
+    id<MDLMeshBuffer> ibuf = [alloc newBufferWithData:idata type:MDLMeshBufferTypeIndex];
+
+    MDLSubmesh *sub = [[MDLSubmesh alloc] initWithName:@"tri"
+                                           indexBuffer:ibuf
+                                            indexCount:3
+                                             indexType:MDLIndexBitDepthUInt16
+                                          geometryType:MDLGeometryTypeTriangles
+                                              material:nil];
+    CHECK([sub.name isEqualToString:@"tri"]);
+    CHECK(sub.indexBuffer == ibuf && sub.indexCount == 3);
+    CHECK(sub.indexType == MDLIndexBitDepthUInt16 && sub.geometryType == MDLGeometryTypeTriangles);
+
+    id<MDLMeshBuffer> ibuf32 = [sub indexBufferAsIndexType:MDLIndexBitDepthUInt32];
+    CHECK(ibuf32 != nil && ibuf32.length == 12);
+    MDLMeshBufferMap *imap = [ibuf32 map];
+    const uint32_t *i32 = (const uint32_t *)imap.bytes;
+    CHECK(i32[0] == 0 && i32[1] == 1 && i32[2] == 2);
+
+    MDLVertexDescriptor *desc = [[MDLVertexDescriptor alloc] init];
+    MDLVertexAttribute *posAttr = [[MDLVertexAttribute alloc] initWithName:MDLVertexAttributePosition
+                                                                    format:MDLVertexFormatFloat3
+                                                                    offset:0
+                                                               bufferIndex:0];
+    [desc addOrReplaceAttribute:posAttr];
+    [desc setPackedOffsets];
+    [desc setPackedStrides];
+
+    MDLMesh *mesh = [[MDLMesh alloc] initWithVertexBuffer:vbuf
+                                              vertexCount:3
+                                               descriptor:desc
+                                                submeshes:@[sub]];
+    mesh.name = @"triangleMesh";
+    CHECK([mesh.name isEqualToString:@"triangleMesh"]);
+    CHECK(mesh.vertexCount == 3);
+    CHECK(mesh.vertexBuffers.count == 1);
+    CHECK(mesh.submeshes.count == 1);
+
+    MDLAxisAlignedBoundingBox box = mesh.boundingBox;
+    CHECK(fabsf(box.minBounds.x - (-1.0f)) < 1e-5f);
+    CHECK(fabsf(box.minBounds.y - (-3.0f)) < 1e-5f);
+    CHECK(fabsf(box.minBounds.z - (-2.0f)) < 1e-5f);
+    CHECK(fabsf(box.maxBounds.x - 3.0f) < 1e-5f);
+    CHECK(fabsf(box.maxBounds.y - 4.0f) < 1e-5f);
+    CHECK(fabsf(box.maxBounds.z - 2.0f) < 1e-5f);
+
+    MDLVertexAttributeData *attrData = [mesh vertexAttributeDataForAttributeNamed:MDLVertexAttributePosition];
+    CHECK(attrData != nil && attrData.dataStart != NULL);
+    CHECK(attrData.stride == 12 && attrData.format == MDLVertexFormatFloat3 && attrData.bufferSize == sizeof(verts));
+    const float *readVerts = (const float *)attrData.dataStart;
+    CHECK(readVerts[3] == 3.0f && readVerts[4] == 4.0f);
+    CHECK([mesh vertexAttributeDataForAttributeNamed:MDLVertexAttributeNormal] == nil);
+    // Another format is a packed converted copy
+    MDLVertexAttributeData *converted = [mesh vertexAttributeDataForAttributeNamed:MDLVertexAttributePosition
+                                                                          asFormat:MDLVertexFormatFloat2];
+    CHECK(converted != nil && converted.stride == 8 && converted.format == MDLVertexFormatFloat2);
+    const float *xy = (const float *)converted.dataStart;
+    CHECK(xy[2] == 3.0f && xy[3] == 4.0f && xy[4] == 0.5f && xy[5] == -3.0f);
+
+    [mesh release];
+    [posAttr release];
+    [desc release];
+    [sub release];
+    [ibuf release];
+    [vbuf release];
+    [alloc release];
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -592,6 +755,8 @@ int main(void)
         testBufferEdgeCases();
         testSubmeshNilIndexBuffer();
         testSubmeshIndexConversion();
+        testMeshBoundingBox();
+        testSubmeshAndMesh();
     }
     if (g_failures == 0) {
         printf("PASS\n");

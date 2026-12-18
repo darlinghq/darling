@@ -22,6 +22,7 @@
 #import <ModelIO/MDLMeshBufferDataAllocator.h>
 #import "MDLInternal.h"
 
+#include <float.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -126,6 +127,31 @@
 - (MDLVertexDescriptor *)vertexDescriptor
 {
     return _vertexDescriptor;
+}
+
+#pragma mark - Bounds
+
+- (MDLAxisAlignedBoundingBox)boundingBox
+{
+    MDLAxisAlignedBoundingBox box = {{-FLT_MAX, -FLT_MAX, -FLT_MAX}, {FLT_MAX, FLT_MAX, FLT_MAX}};
+    MDLVertexAttributeData *positions = [self vertexAttributeDataForAttributeNamed:MDLVertexAttributePosition];
+    NSUInteger size = positions != nil ? MDLVertexFormatByteSize(positions.format) : 0;
+    if (size == 0)
+        return box;
+
+    for (NSUInteger i = 0; i < _vertexCount; i++)
+    {
+        // Vertices the buffer is too short for are not counted
+        if (i * positions.stride + size > positions.bufferSize)
+            break;
+        float values[4];
+        if (!MDLVertexFormatReadFloats(positions.format, (const char *) positions.dataStart + i * positions.stride, values))
+            break;
+        vector_float3 point = {values[0], values[1], values[2]};
+        box.minBounds = simd_min(box.minBounds, point);
+        box.maxBounds = simd_max(box.maxBounds, point);
+    }
+    return box;
 }
 
 #pragma mark - Vertex data access
