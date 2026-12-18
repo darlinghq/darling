@@ -3,12 +3,13 @@
 // The descriptors that libdispatch and libkqueue need for themselves are not descriptors a macOS program has, so
 // they must not take the low numbers a program counts on: with descriptor 2 closed, the next pipe() hands out 2 even
 // after libdispatch ran, and registering the kinds of events that libkqueue backs with extra descriptors takes no
-// low descriptor besides the kqueue itself. A kqueue() the program creates is an ordinary lowest-numbered descriptor.
+// low descriptor besides the kqueue itself (and neither does statfs()). A kqueue() the program creates is an ordinary lowest-numbered descriptor.
 #include <dispatch/dispatch.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <stdio.h>
 #include <sys/event.h>
+#include <sys/mount.h>
 #include <sys/time.h>
 #include <unistd.h>
 
@@ -31,6 +32,9 @@ int main(void)
 {
     // libdispatch first (as a service does), with descriptor 2 closed
     close(2);
+    // the mount table that statfs() reads keeps a descriptor of its own open
+    struct statfs sf;
+    check_that(statfs("/", &sf) == 0, "statfs works");
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
     dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_global_queue(0, 0));
     dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 1000000), 50000000, 0);
