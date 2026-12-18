@@ -20,7 +20,7 @@ if (COMPONENT_cli)
 	add_darling_executable(dsmemberutil dsmemberutil.c)
 	add_darling_executable(softwareupdate softwareupdate.c)
 	add_darling_executable(spctl spctl.c)
-	add_darling_executable(darpath darpath.c)
+	add_darling_executable(darpath darpath.c darpath-map.c)
 	add_darling_executable(derq derq.c entitlements/entitlements-der.c entitlements/entitlements-plist.c)
 
 	install(TARGETS sw_vers sudo codesign dsmemberutil darpath derq DESTINATION libexec/darling/usr/bin)

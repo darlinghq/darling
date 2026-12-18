@@ -35,6 +35,7 @@
 #import <GameController/GCMotion.h>
 #import <GameController/_GCControllerManager.h>
 #import "GCInputInternal.h"
+#import "GCWirelessDiscovery.h"
 
 #include <IOKit/hid/IOHIDLib.h>
 #include <IOKit/hid/IOHIDUsageTables.h>
@@ -62,6 +63,8 @@
 - (instancetype)initWithHIDDevice:(IOHIDDeviceRef)device;
 - (void)handleHIDValue:(IOHIDValueRef)value;
 - (IOHIDDeviceRef)hidDevice;
++ (void)_startWirelessControllerDiscoveryWithBTClassic:(BOOL)classic
+	btle:(BOOL)lowEnergy completionHandler:(void (^)(void))completionHandler;
 
 @end
 
@@ -142,15 +145,27 @@ static BOOL gShouldMonitorBackgroundEvents;
 
 + (void)startWirelessControllerDiscoveryWithCompletionHandler:(void (^)(void))completionHandler
 {
-	if (completionHandler) {
-		dispatch_async(dispatch_get_main_queue(), ^{
-			completionHandler();
-		});
-	}
+	[self _startWirelessControllerDiscoveryWithBTClassic:YES btle:YES completionHandler:completionHandler];
+}
+
+// QUIRK: macOS 26.7.3 exposes this class method with two ObjC BOOL arguments
+// and a completion block (native runtime metadata). Test: gamecontroller_wireless_discovery.
++ (void)_startWirelessControllerDiscoveryWithBTClassic:(BOOL)classic
+	btle:(BOOL)lowEnergy completionHandler:(void (^)(void))completionHandler
+{
+	// Pairing is handled by the host. Refresh the Bluetooth HID services already
+	// provided by IOKit. The host HID bus combines Classic and LE devices.
+	dispatch_block_t refresh = nil;
+	if (classic || lowEnergy)
+		refresh = ^{
+		[[_GCControllerManager sharedInstance] refreshConnectedBluetoothControllers];
+	};
+	GCStartHIDWirelessDiscovery(refresh, completionHandler);
 }
 
 + (void)stopWirelessControllerDiscovery
 {
+	GCCancelHIDWirelessDiscovery();
 }
 
 - (instancetype)init

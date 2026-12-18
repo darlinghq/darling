@@ -340,13 +340,13 @@ PixMapHandle GetPortPixMap(CGrafPtr port) {
 // QUIRK: the port keeps the pixel map handle it was given as its port pixel map (GetPortPixMap returns the same
 // handle) and its port rectangle does not follow the bounds of the new pixel map. Not documented. Evidence:
 // black-box observation on macOS 10.14.4 i386 (tier 2, mac-probes/rl1206-host6/qd1.c). Test: qd_copymask_portpix.
-void SetPortPix(PixMapHandle pm) {
-	struct QDPort *p = PORT_FROM(gCurrentPort);
+static void usePixMapOn(struct QDPort *p, PixMapHandle pm) {
 	if (p == NULL || !QDPortIsLive(p) || pm == NULL || *pm == NULL || (*pm)->baseAddr == NULL) {
 		gQDError = paramErr;
 		return;
 	}
-	const PixMap *src = *pm;
+	PixMap local = **pm; // a copy: the port's own map is the one that a program edits in place, and setting the pixels up changes it
+	const PixMap *src = &local;
 	switch (src->pixelSize) {
 		case 1: case 2: case 4: case 8: case 16: case 32: break;
 		default: gQDError = cDepthErr; return;
@@ -357,7 +357,7 @@ void SetPortPix(PixMapHandle pm) {
 		p->heldPixels = p->pixels;
 		p->ownsPixels = false;
 	}
-	p->pixMap = *src;
+	p->pixMap = local;
 	p->pixels = src->baseAddr;
 	p->rowBytes = (size_t) (src->rowBytes & 0x3FFF);
 	p->length = p->rowBytes * (size_t) (src->bounds.bottom - src->bounds.top);
@@ -367,6 +367,19 @@ void SetPortPix(PixMapHandle pm) {
 	p->pixMapPtr = &p->pixMap;
 	QDPortSyncBitMapView(p);
 	gQDError = noErr;
+}
+
+void SetPortPix(PixMapHandle pm) {
+	usePixMapOn(PORT_FROM(gCurrentPort), pm);
+}
+
+// For the ports in the program's own storage (QDCallerPorts.c): a program that puts a pixel map of its own into the portPixMap field of its
+// CGrafPort record gets what SetPortPix gives, except that the current port is not the one named and the error is not recorded.
+void _QDPortAdoptPixMap(struct QDPort *p, PixMapHandle pm) {
+	QDErr saved = gQDError;
+
+	usePixMapOn(p, pm);
+	gQDError = saved;
 }
 
 // For the Window Manager (not an Apple API, exported on purpose like _QDPortOriginPixels): the pixels of the port that exist (the part of its
@@ -488,17 +501,21 @@ Rect *GetPortBounds(CGrafPtr port, Rect *rect) {
 }
 
 void SetPort(GrafPtr port) {
-	gCurrentPort = port;
+	QDCallerPortsPublish();
+	gCurrentPort = (GrafPtr) PORT_FROM(port);
 }
 
 void GetPort(GrafPtr *port) {
-	if (port != NULL)
-		*port = gCurrentPort;
+	if (port != NULL) {
+		QDCallerPortsPublish();
+		*port = QDPortAddress((struct QDPort *) gCurrentPort);
+	}
 }
 
 // The current port, as the QuickDraw global thePort holds it
 GrafPtr GetQDGlobalsThePort(void) {
-	return gCurrentPort;
+	QDCallerPortsPublish();
+	return QDPortAddress((struct QDPort *) gCurrentPort);
 }
 
 // A port of the depth and bounds of the main screen, what OpenCPort makes of a port record (Inside Macintosh: Imaging With
@@ -615,6 +632,12 @@ static void screenWritesDamage(CGDirectDisplayID display, CGRect damage, const v
 		return;
 	QDWindowPortsTakeScreenWrites(screen, before, screenRowBytes, depth, (int) damage.origin.x, (int) damage.origin.y,
 		(int) (damage.origin.x + damage.size.width), (int) (damage.origin.y + damage.size.height));
+}
+
+// Whether the program is one of the classic launcher, which asked for the display's memory as its windows' pixels: its calls follow
+// Inside Macintosh where Mac OS X differs.
+Boolean _QDIsClassicEnvironment(void) {
+	return gWindowPortsOnScreen;
 }
 
 void _QDSetWindowPortsOnScreen(Boolean on) {

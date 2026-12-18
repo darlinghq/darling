@@ -3009,9 +3009,11 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
     frame.size = [cell cellSize];
     frame.origin.x = point.x + baselineOffset.x;
 
-    NSTextView *textView = [self textViewForBeginningOfSelection];
-    if ([textView isFlipped])
-        frame.origin.y = point.y + baselineOffset.y - frame.size.height;
+    // _drawGlyphsForSubGlyphRange: computes `point` using _UIFoundationCurrentContextIsFlipped()
+    // (including NSStringDrawer / NSTextField, where textView is nil). Positive baselineOffset.y
+    // raises the cell above the baseline, which decreases y in a flipped context.
+    if (_UIFoundationCurrentContextIsFlipped())
+        frame.origin.y = point.y - baselineOffset.y - frame.size.height;
     else
         frame.origin.y = point.y + baselineOffset.y;
 

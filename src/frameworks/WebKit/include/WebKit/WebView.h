@@ -14,8 +14,21 @@ extern NSString *WebActionElementKey;
 extern NSString *WebActionModifierFlagsKey;
 extern NSString *WebActionOriginalURLKey;
 
-@interface WebView : NSView
+@class WebPreferences;
+@class WebViewPrivate;
+
+@interface WebView : NSView {
+@private
+    WebViewPrivate *_private;
+}
 - (instancetype)initWithFrame:(NSRect)frameRect frameName:(NSString *)frameName groupName:(NSString *)groupName;
+@property (nonatomic, copy) NSString *preferencesIdentifier;
+@property (nonatomic, retain) WebPreferences *preferences;
+@property (nonatomic) BOOL drawsBackground;
+@property (nonatomic) BOOL shouldCloseWithWindow;
+@property (nonatomic, assign) id frameLoadDelegate;
+@property (nonatomic, assign) id policyDelegate;
+@property (nonatomic, assign, setter=setUIDelegate:) id UIDelegate;
 @end
 
 @interface WebHTMLView : NSObject

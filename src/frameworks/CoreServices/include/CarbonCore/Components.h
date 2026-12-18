@@ -158,6 +158,8 @@ ComponentResult InvokeComponentRoutineUPP(ComponentParameters* cp, Handle compon
 // procInfo says how a 68K or PowerPC routine of the Mixed Mode Manager takes them, and is not used: every parameter is
 // passed as a long.
 ComponentResult CallComponentFunction(ComponentParameters* params, ProcPtr func);
+// The Universal Interfaces' spelling of CallComponentFunction for a routine given as a UPP: the same call
+ComponentResult CallComponentUPP(ComponentParameters* params, ProcPtr func);
 ComponentResult CallComponentFunctionWithStorage(Handle storage, ComponentParameters* params, ProcPtr func);
 ComponentResult CallComponentFunctionWithStorageProcInfo(Handle storage, ComponentParameters* params, ProcPtr func,
 	ProcInfoType procInfo);

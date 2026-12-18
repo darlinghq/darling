@@ -17,8 +17,8 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <AppKit/NSPopUpButton.h>
 
-@interface AMPathPopUpButton : NSObject
+@interface AMPathPopUpButton : NSPopUpButton
 
 @end

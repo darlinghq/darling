@@ -17,8 +17,15 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <IconServices/ISConcreteIcon.h>
 
-@interface ISTagIcon : NSObject
+@interface ISTagIcon : ISConcreteIcon <NSCopying> {
+@private
+	NSString *_tag;
+}
+
+@property (readonly, copy) NSString *tag;
+
+- (instancetype)initWithTag:(NSString *)tag;
 
 @end

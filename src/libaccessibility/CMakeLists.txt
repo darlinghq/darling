@@ -1,10 +1,10 @@
-project(Accessibility)
+project(libAccessibility)
 
 set(DYLIB_INSTALL_NAME "/usr/lib/libAccessibility.dylib")
 set(DYLIB_COMPAT_VERSION "1.0.0")
 set(DYLIB_CURRENT_VERSION "1.0.0")
 
-add_darling_library(Accessibility SHARED
+add_darling_library(libAccessibility SHARED
 	src/Accessibility.m
 	src/AccessibilityNotifications.c
 	src/AccessibilitySupportOverrides.m
@@ -12,6 +12,8 @@ add_darling_library(Accessibility SHARED
 	src/AXDefaultsObserverExecuteBlockNotificationAction.m
 	src/AXSupportDefaultsObserver.m
 )
-make_fat(Accessibility)
-target_link_libraries(Accessibility system objc Foundation)
-install(TARGETS Accessibility DESTINATION libexec/darling/usr/lib)
+make_fat(libAccessibility)
+# The target is named apart from Accessibility.framework's; the file is still libAccessibility.dylib
+set_target_properties(libAccessibility PROPERTIES OUTPUT_NAME "Accessibility")
+target_link_libraries(libAccessibility system objc Foundation)
+install(TARGETS libAccessibility DESTINATION libexec/darling/usr/lib)

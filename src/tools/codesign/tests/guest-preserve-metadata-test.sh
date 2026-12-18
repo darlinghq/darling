@@ -52,6 +52,11 @@ cp "$original" "$preserved"
 "$codesign" -f -s - --preserve-metadata=identifier,entitlements,flags "$preserved"
 inspect "$preserved" 0x10102 old old
 
+bare="$work/bare"
+cp "$original" "$bare"
+"$codesign" -f -s - --preserve-metadata --generate-entitlement-der "$bare"
+inspect "$bare" 0x10102 old old
+
 overrides="$work/overrides"
 cp "$original" "$overrides"
 "$codesign" -f -s - --preserve-metadata=identifier,entitlements,flags \

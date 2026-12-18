@@ -68,11 +68,13 @@ struct QDDevice {
 	unsigned char gamma[3][256]; // the gamma ramp of the video driver, per channel, applied to hwPalette when it is shown
 	Boolean gammaSet;
 	struct QDDevice *next;
+	struct QDDevice *nextWorld;  // the list of the devices that offscreen worlds made (gWorldDevices)
 };
 
 static pthread_mutex_t gLock = PTHREAD_MUTEX_INITIALIZER;
 static struct QDDevice *gScreens;   // the device list, the main display first
 static GDHandle gCurrent;
+static struct QDDevice *gWorldDevices;   // the devices that makeWorldDevice made and that are not disposed of yet
 
 static GDHandle handleOf(struct QDDevice *d)
 {
@@ -82,6 +84,26 @@ static GDHandle handleOf(struct QDDevice *d)
 static struct QDDevice *recordOf(GDHandle h)
 {
 	return h ? (struct QDDevice *) ((char *) h - offsetof(struct QDDevice, master)) : NULL;
+}
+
+// The record of a device that QuickDraw made (a screen's or an offscreen world's), or NULL for a handle that is not one of those. The
+// device that a program makes for itself (a handle to a GDevice it allocated and set up) has none of the fields that follow the
+// GDevice, such as the table of the entries that are protected or reserved, so these are not read for it.
+static struct QDDevice *ownRecordOf(GDHandle h)
+{
+	struct QDDevice *found = NULL;
+
+	if (!h)
+		return NULL;
+	pthread_mutex_lock(&gLock);
+	for (struct QDDevice *d = gScreens; d && !found; d = d->next)
+		if (handleOf(d) == h)
+			found = d;
+	for (struct QDDevice *d = gWorldDevices; d && !found; d = d->nextWorld)
+		if (handleOf(d) == h)
+			found = d;
+	pthread_mutex_unlock(&gLock);
+	return found;
 }
 
 // Whether the programs of this process draw into the screen: see screensTakeOtherDepths.
@@ -293,7 +315,7 @@ void DeviceLoop(RgnHandle drawingRgn, DeviceLoopDrawingUPP drawingProc, long use
 
 CGDirectDisplayID QDGetCGDirectDisplayID(GDHandle gdh)
 {
-	struct QDDevice *d = recordOf(gdh);
+	struct QDDevice *d = ownRecordOf(gdh);
 	return d ? d->display : 0;
 }
 
@@ -581,6 +603,10 @@ static GDHandle makeWorldDevice(struct QDPort *port)
 	// work on the colors that the world's pixels have): the device describes the pixels of the world.
 	if (port->pixMap.pixelType == 0 && port->pixMap.pmTable)
 		d->pixMap.pmTable = port->pixMap.pmTable;
+	pthread_mutex_lock(&gLock);
+	d->nextWorld = gWorldDevices;
+	gWorldDevices = d;
+	pthread_mutex_unlock(&gLock);
 	return handleOf(d);
 }
 
@@ -599,8 +625,18 @@ GDHandle GetGWorldDevice(GWorldPtr offscreenGWorld)
 // The world's own device is freed with it.
 void QDDeviceDispose(struct QDPort *port)
 {
-	if (port->device && !port->deviceBorrowed)
-		_RecordDisposePtr(recordOf(port->device));
+	if (port->device && !port->deviceBorrowed) {
+		struct QDDevice *d = recordOf(port->device);
+
+		pthread_mutex_lock(&gLock);
+		for (struct QDDevice **link = &gWorldDevices; *link; link = &(*link)->nextWorld)
+			if (*link == d) {
+				*link = d->nextWorld;
+				break;
+			}
+		pthread_mutex_unlock(&gLock);
+		_RecordDisposePtr(d);
+	}
 	port->device = NULL;
 }
 
@@ -620,7 +656,7 @@ void SetGWorld(CGrafPtr port, GDHandle gdh)
 void GetGWorld(CGrafPtr *port, GDHandle *gdh)
 {
 	if (port)
-		*port = gCurrentPort;
+		*port = QDPortAddress((struct QDPort *) gCurrentPort);
 	if (gdh)
 		*gdh = GetGDevice();
 }
@@ -632,7 +668,7 @@ void GetGWorld(CGrafPtr *port, GDHandle *gdh)
 // compiler is at hand). Test: tests/m68k-classic/centry1.
 static void markEntry(short index, Boolean on, unsigned char mark)
 {
-	struct QDDevice *d = recordOf(GetGDevice());
+	struct QDDevice *d = ownRecordOf(GetGDevice());
 	if (!d || index < 0 || index > 255)
 		return;
 	if (on)
@@ -651,9 +687,22 @@ void ReserveEntry(short index, Boolean reserve)
 	markEntry(index, reserve, kQDEntryReserved);
 }
 
+Boolean _QDScreenPixMapOfBitMap(const BitMap *bits, PixMap *screen)
+{
+	GDHandle main = GetMainDevice();
+
+	if (!bits || !main || !*main || !(*main)->gdPMap || !*(*main)->gdPMap)
+		return false;
+	const PixMap *pm = *(*main)->gdPMap;
+	if (pm->pixelSize <= 1 || pm->baseAddr == NULL || bits->baseAddr != pm->baseAddr || (bits->rowBytes & 0x3FFF) != (pm->rowBytes & 0x3FFF))
+		return false;
+	*screen = *pm;
+	return true;
+}
+
 Boolean _QDDeviceEntryMarked(GDHandle gd, long index, unsigned char mark)
 {
-	struct QDDevice *d = recordOf(gd);
+	struct QDDevice *d = ownRecordOf(gd);
 	return d && index >= 0 && index <= 255 && (d->entryFlags[index] & mark) != 0;
 }
 

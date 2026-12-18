@@ -18,28 +18,78 @@
 */
 
 #import <IconServices/ISBundleIcon.h>
-#import <darling-stub-forwarding.h>
 
 @implementation ISBundleIcon
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+@synthesize url = _url;
+@synthesize type = _type;
+
+- (instancetype)initWithBundleURL:(NSURL *)url type:(NSString *)type
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+	self = [super init];
+	if (self != nil) {
+		_url = [url copy];
+		_type = [type copy];
+	}
+	return self;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+- (instancetype)initWithBundleURL:(NSURL *)url
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+	return [self initWithBundleURL:url type:nil];
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (instancetype)init
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+	return [self initWithBundleURL:nil type:nil];
 }
 
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
+- (void)dealloc
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+	[_url release];
+	[_type release];
+	[super dealloc];
+}
+
+- (NSURL *)URL
+{
+	return self.url;
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+	(void)zone;
+	return [self retain];
+}
+
+- (BOOL)isEqual:(id)object
+{
+	if (self == object) {
+		return YES;
+	}
+	if (![object isKindOfClass:[ISBundleIcon class]]) {
+		return NO;
+	}
+	ISBundleIcon *other = (ISBundleIcon *)object;
+	BOOL urlsEqual = (_url == other->_url) || (_url != nil && [_url isEqual:other->_url]);
+	if (!urlsEqual) {
+		return NO;
+	}
+	return (_type == other->_type) || (_type != nil && [_type isEqual:other->_type]);
+}
+
+- (NSUInteger)hash
+{
+	NSUInteger urlHash = (_url != nil) ? [_url hash] : (NSUInteger)0x9e3779b1U;
+	NSUInteger typeHash = (_type != nil) ? [_type hash] : (NSUInteger)0x85ebca6bU;
+	NSUInteger rot = (typeHash << 13) | (typeHash >> (sizeof(NSUInteger) * 8 - 13));
+	return urlHash ^ rot ^ (NSUInteger)0x517cc1b7U;
+}
+
+- (NSString *)description
+{
+	return [NSString stringWithFormat:@"<%@: %p, url: %@, type: %@>",
+		NSStringFromClass([self class]), self, _url, _type];
 }
 
 @end

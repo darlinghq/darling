@@ -45,6 +45,7 @@ struct cs_signature {
 	size_t der_entitlements_length;
 
 	bool has_cms;                      /* a CMS signature: not an ad-hoc one */
+	bool has_constraints;              /* launch or library constraint slots */
 };
 
 /*

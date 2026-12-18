@@ -22361,18 +22361,6 @@ void* dgesv_(void)
     return NULL;
 }
 
-void* dgesvd(void)
-{
-    if (verbose) puts("STUB: dgesvd called");
-    return NULL;
-}
-
-void* dgesvd_(void)
-{
-    if (verbose) puts("STUB: dgesvd_ called");
-    return NULL;
-}
-
 void* dgesvj(void)
 {
     if (verbose) puts("STUB: dgesvj called");
@@ -25886,18 +25874,6 @@ void* dsyrfs(void)
 void* dsyrfs_(void)
 {
     if (verbose) puts("STUB: dsyrfs_ called");
-    return NULL;
-}
-
-void* dsysv(void)
-{
-    if (verbose) puts("STUB: dsysv called");
-    return NULL;
-}
-
-void* dsysv_(void)
-{
-    if (verbose) puts("STUB: dsysv_ called");
     return NULL;
 }
 
@@ -29873,18 +29849,6 @@ void* sporfs_(void)
     return NULL;
 }
 
-void* sposv(void)
-{
-    if (verbose) puts("STUB: sposv called");
-    return NULL;
-}
-
-void* sposv_(void)
-{
-    if (verbose) puts("STUB: sposv_ called");
-    return NULL;
-}
-
 void* sposvx(void)
 {
     if (verbose) puts("STUB: sposvx called");
@@ -30614,18 +30578,6 @@ void* ssyequb(void)
 void* ssyequb_(void)
 {
     if (verbose) puts("STUB: ssyequb_ called");
-    return NULL;
-}
-
-void* ssyev(void)
-{
-    if (verbose) puts("STUB: ssyev called");
-    return NULL;
-}
-
-void* ssyev_(void)
-{
-    if (verbose) puts("STUB: ssyev_ called");
     return NULL;
 }
 

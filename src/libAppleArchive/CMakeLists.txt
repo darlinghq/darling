@@ -8,6 +8,7 @@ set(DYLIB_CURRENT_VERSION "1.0.0")
 add_darling_library(AppleArchive SHARED
 	byte_stream.c
 	file_stream.c
+	aea_stream.c
 	decompression_stream.c
 	header.c
 	archive_stream.c
