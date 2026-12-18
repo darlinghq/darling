@@ -54,6 +54,20 @@ static void *once_thread(void *a)
 }
 
 static pthread_key_t k1, k2;
+static pthread_key_t kr, kd, ke;
+static int redo_calls, recreated_empty;
+static char rv;
+static void redo_dtor(void *v) { redo_calls++; if (redo_calls < 3) pthread_setspecific(kr, v); } /* sets its own value again: another round */
+static void swap_dtor(void *v)
+{
+	pthread_key_t n;
+	(void)v;
+	pthread_key_delete(ke);
+	pthread_key_create(&n, 0);
+	recreated_empty = pthread_getspecific(n) == 0;
+	pthread_key_delete(n);
+}
+static void *dtor_thread(void *a) { (void)a; pthread_setspecific(kr, &rv); pthread_setspecific(kd, &rv); pthread_setspecific(ke, &rv); return 0; }
 static char order[8];
 static int norder;
 static pthread_mutex_t omu = PTHREAD_MUTEX_INITIALIZER;
@@ -103,6 +117,12 @@ int main(int argc, char **argv)
 	pthread_create(&k, 0, key_thread, 0);
 	pthread_join(k, &r);
 	printf("values per thread %ld, main sees %s\n", (long)r, pthread_getspecific(k1) ? "a value" : "none");
+	pthread_key_create(&kr, redo_dtor);
+	pthread_key_create(&kd, swap_dtor);
+	pthread_key_create(&ke, 0);
+	pthread_create(&k, 0, dtor_thread, 0);
+	pthread_join(k, 0);
+	printf("a destructor that sets its value again ran %d times; a key deleted and recreated in a destructor starts empty: %d\n", redo_calls, recreated_empty);
 	pthread_key_t ka, kb;
 	static char xx;
 	pthread_key_create(&ka, 0);

@@ -127,3 +127,7 @@ defaults and the host libSystem are the D0 reference (stdout, stderr and exit st
   would silently fail to register, and a mutex owned by it would read as unowned. The kernel gives every thread a nonzero value in practice; not enforced.
 - **`pthread_attr_getstacksize` reports an invented 512 KiB** (`libsystem_pthread.c`) for an unset size; the host default used when the stack size is 0
   may differ.
+- **Key set/get read `key_used` without the key lock** (`libsystem_thread.c`): a `pthread_setspecific` racing a `pthread_key_delete` of the same key can leave a stale
+  value in a thread. POSIX leaves that use undefined.
+- **`pthread_once` does not recover** if the init function leaves other than by returning: the state stays "running" and waiters sleep for ever; a reentrant
+  `pthread_once` on the same control deadlocks. POSIX leaves both undefined.

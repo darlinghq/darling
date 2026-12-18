@@ -37,10 +37,10 @@ check() { # root test: nonzero when ours differs from the host (stdout and statu
 	[ "$ro" = "$rc" ] && [ "$ro" = 0 ] || { echo "$t: rc ours=$ro host=$rc $(head -c 200 "$D/ours.err")"; return 1; }
 	cmp -s "$D/ours.out" "$D/ref.out" || { echo "$t differs from the host:"; diff "$D/ref.out" "$D/ours.out" | head -8; return 1; }
 }
-own_want() { printf 'foreign initialiser: lock 22 trylock 22 (EINVAL 22)\nstack rounded to 98304\npthread_exit value 5, live threads before 1 after 1\n'; }
+own_want() { printf 'foreign initialiser: lock 22 trylock 22 (EINVAL 22)\ncond_wait on a platform initialiser: 22 (EINVAL 22)\ncond_wait on a mutex it does not own: 1 (EPERM 1)\nstack rounded to 98304\npthread_exit value 5, live threads before 1 after 1\n'; }
 check_own() { # root: the lines only ours can print
 	run_ours "$1" pthread_main own
-	[ "$rc" = 0 ] && [ "$(tail -3 "$D/ours.out")" = "$(own_want)" ] || { echo "own checks: rc=$rc $(tail -3 "$D/ours.out" | tr '\n' '|') $(head -c 200 "$D/ours.err")"; return 1; }
+	[ "$rc" = 0 ] && [ "$(tail -5 "$D/ours.out")" = "$(own_want)" ] || { echo "own checks: rc=$rc $(tail -5 "$D/ours.out" | tr '\n' '|') $(head -c 200 "$D/ours.err")"; return 1; }
 }
 check_cond_own() { run_ours "$1" pthread_cond_main own; [ "$rc" = 0 ] && [ "$(tail -1 "$D/ours.out")" = "cond wait on a mutex held twice: 1" ] || { echo "cond own: rc=$rc $(head -c 150 "$D/ours.out")"; return 1; }; }
 check_all() { check "$1" pthread_main && check_own "$1" && { [ ! -e "$R/app/pthread_cond_main" ] || { check_cond_own "$1" && check "$1" pthread_cond_main; }; }; }
@@ -77,6 +77,9 @@ mutate destroy_always_ok libsystem_pthread.c 's/return m->word ? EBUSY : 0;/retu
 mutate foreign_init_accepted libsystem_pthread.c 's/if (__atomic_load_n(&m->word, __ATOMIC_RELAXED) > 2) return EINVAL;//'
 mutate key_delete_keeps_values libsystem_thread.c 's/for (int i = 0; i < SLOTS; i++) table\[i\].vals\[key\] = 0;//'
 mutate cond_wait_keeps_depth libsystem_pthread.c 's/^\tm->depth = 1; \/\/ a recursive.*//'
+mutate dtor_rounds_one libsystem_thread.c 's/DTOR_ROUNDS = 4/DTOR_ROUNDS = 1/'
+mutate cond_wait_foreign_accepted libsystem_pthread.c '/^int pthread_cond_wait/,/^}/{/> 2) return EINVAL;/d;}'
+mutate cond_wait_unlock_ignored libsystem_pthread.c 's/if (u) { m->depth = depth; return u; }//'
 mutate unlock_any_thread libsystem_pthread.c 's/if (m->type != T_NORMAL \&\& __atomic_load_n(&m->owner, __ATOMIC_RELAXED) != libsystem_thread_key()) return EPERM;//'
 mutate signal_lost libsystem_pthread.c 's/libsystem_wake_word(&c->seq, [01]);//'
 mutate once_runs_twice libsystem_pthread.c 's/if (__atomic_compare_exchange_n(&o->state, &z, 1, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {/if (z == 0) {/'

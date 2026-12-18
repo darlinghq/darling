@@ -89,6 +89,14 @@ int main(int argc, char **argv)
 		pthread_mutex_init(&fm, 0);
 		*(volatile unsigned *)&fm = 0x32AAABA7; /* a platform static initialiser's signature in the lock word */
 		printf("foreign initialiser: lock %d trylock %d (EINVAL %d)\n", pthread_mutex_lock(&fm), pthread_mutex_trylock(&fm), EINVAL);
+		pthread_cond_t cx = PTHREAD_COND_INITIALIZER;
+		printf("cond_wait on a platform initialiser: %d (EINVAL %d)\n", pthread_cond_wait(&cx, &fm), EINVAL);
+		pthread_mutex_t xm;
+		pthread_mutexattr_t xa;
+		pthread_mutexattr_init(&xa);
+		pthread_mutexattr_settype(&xa, PTHREAD_MUTEX_ERRORCHECK);
+		pthread_mutex_init(&xm, &xa);
+		printf("cond_wait on a mutex it does not own: %d (EPERM %d)\n", pthread_cond_wait(&cx, &xm), EPERM);
 		printf("stack rounded to %zu\n", sz);
 		int before = libsystem_thread_live();
 		pthread_create(&t, 0, exits, 0);

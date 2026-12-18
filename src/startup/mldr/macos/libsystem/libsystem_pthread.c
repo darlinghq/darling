@@ -103,9 +103,11 @@ int pthread_cond_init(cond_t *c, const void *a) { (void)a; c->seq = 0; return 0;
 int pthread_cond_destroy(cond_t *c) { (void)c; return 0; }
 int pthread_cond_wait(cond_t *c, mutex_t *m)
 {
+	if (__atomic_load_n(&m->word, __ATOMIC_RELAXED) > 2) return EINVAL; // a platform initialiser, see pthread_mutex_lock
 	u32 seen = __atomic_load_n(&c->seq, __ATOMIC_ACQUIRE), depth = m->depth;
 	m->depth = 1; // a recursive mutex held more than once is released in full while waiting
-	pthread_mutex_unlock(m);
+	int u = pthread_mutex_unlock(m);
+	if (u) { m->depth = depth; return u; } // not the owner: do not sleep
 	libsystem_wait_word(&c->seq, seen);
 	int r = pthread_mutex_lock(m);
 	m->depth = depth;
