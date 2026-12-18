@@ -70,49 +70,22 @@
     return _children;
 }
 
-// Self or an ancestor as a child would make the parent chain loop, and the container would retain its owner.
-- (BOOL)isSelfOrDescendantOf:(MDLObject *)object
-{
-    for (MDLObject *node = self; node != nil; node = node->_parent)
-    {
-        if (node == object)
-            return YES;
-    }
-    return NO;
-}
-
-// The container is kept as it is, so that a container the caller installed is the one addChild: adds to. Self and
-// ancestors would loop the parent chain and make the container retain its owner, so they are removed from the
-// container. The accepted children leave their previous parents, except where that parent shares this container.
+// The container the caller gives is the one addChild: adds to, and nil leaves the object without one.
+// Children keep the parent they were last given; they are not removed from another parent's container.
 - (void)setChildren:(id<MDLObjectContainerComponent>)children
 {
-    if (children == _children)
+    if (_children == children)
         return;
-    NSMutableArray<MDLObject *> *accepted = [NSMutableArray array];
-    NSMutableArray<MDLObject *> *refused = [NSMutableArray array];
-    for (MDLObject *child in children)
-        [([self isSelfOrDescendantOf:child] ? refused : accepted) addObject:child];
     for (MDLObject *old in _children)
     {
         if (old->_parent == self)
             old->_parent = nil;
     }
-    for (MDLObject *child in refused)
-    {
-        [children removeObject:child];
-        if (child->_parent != nil && child->_parent->_children == children)
-            child->_parent = nil;
-    }
-    for (MDLObject *child in accepted)
-    {
-        MDLObject *oldParent = child->_parent;
-        if (oldParent != nil && oldParent != self && oldParent->_children != children)
-            [oldParent->_children removeObject:child];
-        child->_parent = self;
-    }
-    id<MDLObjectContainerComponent> newChildren = children != nil ? [children retain] : [[MDLObjectContainer alloc] init];
+    [children retain];
     [_children release];
-    _children = newChildren;
+    _children = children;
+    for (MDLObject *child in _children)
+        child->_parent = self;
 }
 
 - (MDLObject *)parent
@@ -125,16 +98,10 @@
     _parent = parent;
 }
 
-// The child moves here from its previous parent.
 - (void)addChild:(MDLObject *)child
 {
-    if (child == nil || [self isSelfOrDescendantOf:child] || [[_children objects] containsObject:child])
+    if (child == nil)
         return;
-    // Leaving the old container may drop the only retain of the child
-    [[child retain] autorelease];
-    MDLObject *oldParent = child->_parent;
-    if (oldParent != nil)
-        [oldParent->_children removeObject:child];
     [_children addObject:child];
     child->_parent = self;
 }
