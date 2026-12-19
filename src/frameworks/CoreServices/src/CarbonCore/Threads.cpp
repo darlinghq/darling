@@ -255,6 +255,7 @@ void* threadMain(void* arg)
 	{
 		ThreadTerminationTPP p = self->terminator;
 		void* pp = self->terminatorParam;
+		self->terminator = nullptr; // a terminator that disposes its own thread must not run again
 		l.unlock();
 		InvokeThreadTerminationUPP(self->id, pp, p);
 		l.lock();
@@ -448,11 +449,21 @@ OSErr DisposeThread(ThreadID threadToDump, void* threadResult, Boolean recycleTh
 		*t->result = threadResult;
 	DebuggerDisposeThreadTPP notify = g_notifyDispose;
 	ThreadID id = t->id;
+	// The termination procedure runs once, here: a disposed thread that wakes later only deletes its record.
+	ThreadTerminationTPP terminator = t->terminator;
+	void* terminatorParam = t->terminatorParam;
+	t->terminator = nullptr;
 	removeReadyLocked(t);
 	g_threads.erase(t->id);
 	if (t == self)
 	{
-		// a thread that disposes itself ends here
+		// a thread that disposes itself ends here; the baton stays with it until the procedure has returned
+		if (terminator)
+		{
+			l.unlock();
+			InvokeThreadTerminationUPP(id, terminatorParam, terminator);
+			l.lock();
+		}
 		t->finished = true;
 		TMThread* next = nullptr;
 		for (TMThread* r : g_ready)
@@ -482,6 +493,8 @@ OSErr DisposeThread(ThreadID threadToDump, void* threadResult, Boolean recycleTh
 	bool started = t->started;
 	g_cv.notify_all();
 	l.unlock();
+	if (terminator)
+		InvokeThreadTerminationUPP(id, terminatorParam, terminator);
 	if (!started)
 		delete t; // no operating system thread was made yet
 	// a started thread deletes its own record when it wakes and sees it was disposed
