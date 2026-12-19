@@ -29,6 +29,38 @@ static int read_all(int fd, uint8_t *b, size_t length)
 	return 1;
 }
 
+/* A file that is only its AppleDouble sidecar "._name" (what an archive tool leaves of an application with a resource fork and no data fork)
+   is a file with an empty data fork: every file has both forks and either may be empty (Inside Macintosh: Files). Darling's File Manager
+   makes the empty data file when a program opens one of the file's forks (FileManagerHFS.cpp, fsMakeFileOfSidecar); a launch opens the
+   application's resource fork, so it makes the file the same way, here where the launcher first looks at the path. Only a sidecar that
+   starts with the AppleDouble magic number (RFC 1740) counts, and the name of a sidecar itself has none. 1 when the data file was made. */
+static int make_file_of_sidecar(const char *path)
+{
+	char sidecar[4096];
+	unsigned char magic[4];
+	const char *slash = strrchr(path, '/');
+	const char *name = slash != NULL ? slash + 1 : path;
+	int fd, n, ok;
+
+	if (*name == '\0' || strncmp(name, "._", 2) == 0)
+		return 0;
+	n = snprintf(sidecar, sizeof sidecar, "%.*s._%s", (int)(name - path), path, name);
+	if (n < 0 || (size_t)n >= sizeof sidecar)
+		return 0;
+	fd = open(sidecar, O_RDONLY | O_NONBLOCK);
+	if (fd < 0)
+		return 0;
+	ok = read(fd, magic, sizeof magic) == (ssize_t)sizeof magic && magic[0] == 0x00 && magic[1] == 0x05 && magic[2] == 0x16 && magic[3] == 0x07;
+	close(fd);
+	if (!ok)
+		return 0;
+	fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0644);
+	if (fd < 0)
+		return 0;
+	close(fd);
+	return 1;
+}
+
 int cfm_file_load(const char *path, const struct cfm_host *host, struct cfm_file *out, char *err, size_t cap)
 {
 	struct stat st;
@@ -41,6 +73,8 @@ int cfm_file_load(const char *path, const struct cfm_host *host, struct cfm_file
 
 	memset(out, 0, sizeof *out);
 	fd = open(path, O_RDONLY | O_NONBLOCK);  /* a FIFO is refused below, not waited for */
+	if (fd < 0 && errno == ENOENT && make_file_of_sidecar(path))
+		fd = open(path, O_RDONLY | O_NONBLOCK);
 
 	if (fd < 0) {
 		snprintf(err, cap, "cannot open: %s", strerror(errno));
