@@ -38,7 +38,9 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreFoundation/CFRuntime.h>
 #include <dispatch/dispatch.h>
+#include "od_api_client.h"
 #include "od_passwd_file.h"
+#include <opendirectory/odutils.h>
 
 #include <errno.h>
 #include <grp.h>
@@ -195,6 +197,19 @@ static void setError(CFErrorRef* error, CFIndex code)
 {
 	if (error != NULL)
 		*error = CFErrorCreate(kCFAllocatorDefault, kODErrorDomainFramework, code, NULL);
+}
+
+static void setErrorText(CFErrorRef* error, CFIndex code, CFStringRef text)
+{
+	if (error == NULL)
+		return;
+	CFDictionaryRef info = text != NULL
+			? CFDictionaryCreate(kCFAllocatorDefault, (const void**) &kCFErrorLocalizedDescriptionKey, (const void**) &text, 1,
+				&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks)
+			: NULL;
+	*error = CFErrorCreate(kCFAllocatorDefault, kODErrorDomainFramework, code, info);
+	if (info != NULL)
+		CFRelease(info);
 }
 
 static void clearError(CFErrorRef* error)
@@ -995,6 +1010,154 @@ static CFIndex errorForErrno(int err)
 		default:
 			return kODErrorPluginError;
 	}
+}
+
+#pragma mark - Create and delete through opendirectoryd
+
+// Whether a flat-file account (the files Libinfo reads first, and the only ones this node writes itself) has
+// the name. Any error but a missing file is returned as a kODError: "I could not look" is never "no such name".
+static CFIndex flatNameExists(bool user, CFStringRef name, bool* exists)
+{
+	static const struct { const char* path; enum odpw_format format; } userFiles[] = {
+		{ "/etc/passwd", ODPW_PASSWD }, { "/etc/master.passwd", ODPW_MASTER },
+	};
+	static const struct { const char* path; enum odpw_format format; } groupFiles[] = {
+		{ "/etc/group", ODPW_GROUP },
+	};
+	char* utf8 = copyCString(name);
+	CFIndex result = 0;
+
+	*exists = false;
+	if (utf8 == NULL)
+		return kODErrorRecordParameterError;
+	for (size_t i = 0; i < (user ? 2 : 1) && !*exists && result == 0; i++)
+	{
+		int err = odpw_name_exists(user ? userFiles[i].path : groupFiles[i].path, user ? userFiles[i].format : groupFiles[i].format, utf8, exists);
+		if (err != 0 && err != ENOENT)
+			result = errorForErrno(err);
+	}
+	free(utf8);
+	return result;
+}
+
+static bool callDaemon(CFStringRef function, CFIndex errorIndex, CFErrorRef* error, CFArrayRef* result, CFIndex nparams, CFStringRef type,
+		CFStringRef name)
+{
+	CFDictionaryRef request = schema_construct_request(function, nparams, type, name);
+	odapi_outcome_t outcome;
+
+	if (request == NULL)
+	{
+		// The codec refuses what the daemon would: a value over its limits.
+		setError(error, kODErrorRecordParameterError);
+		return false;
+	}
+	odapi_call(odapi_xpc_send, ODAPI_TIMEOUT_NS, request, errorIndex, &outcome);
+	CFRelease(request);
+
+	if (outcome.code != 0)
+	{
+		setErrorText(error, (CFIndex) outcome.code, outcome.text);
+		if (outcome.result != NULL)
+			CFRelease(outcome.result);
+	}
+	else
+	{
+		*result = outcome.result;
+	}
+	if (outcome.text != NULL)
+		CFRelease(outcome.text);
+	return outcome.code == 0;
+}
+
+ODRecordRef ODNodeCreateRecord(ODNodeRef node, ODRecordType recordType, CFStringRef recordName, CFDictionaryRef attributeDict, CFErrorRef* error)
+{
+	if (!isA(node, ODNodeGetTypeID()) || !isA(recordName, CFStringGetTypeID()) || !isA(recordType, CFStringGetTypeID()))
+	{
+		setError(error, kODErrorRecordParameterError);
+		return NULL;
+	}
+	if (!CFEqual(node->name, LOCAL_NODE_NAME) || !isSupportedRecordType(recordType))
+	{
+		setError(error, kODErrorRecordInvalidType);
+		return NULL;
+	}
+	if (attributeDict != NULL && CFDictionaryGetCount(attributeDict) != 0)
+	{
+		// The daemon creates a record with defaults; the attributes are set one by one afterwards.
+		setError(error, kODErrorRecordParameterError);
+		return NULL;
+	}
+
+	bool user = isRecordType(recordType, kODRecordTypeUsers);
+	bool flat;
+	CFIndex code = flatNameExists(user, recordName, &flat);
+	if (code != 0 || flat)
+	{
+		setError(error, code != 0 ? code : kODErrorRecordAlreadyExists);
+		return NULL;
+	}
+
+	CFArrayRef result = NULL;
+	if (!callDaemon(CFSTR("ODNodeCreateRecord"), 0, error, &result, 2, recordType, recordName))
+		return NULL;
+
+	// A reply this client cannot read is a daemon error, though the record may exist now.
+	CFTypeRef name = result != NULL ? schema_get_value_at_index(result, 0) : NULL;
+	CFMutableDictionaryRef attributes = result != NULL ? odapi_copy_attributes(schema_get_value_at_index(result, 1)) : NULL;
+	ODRecordRef record = NULL;
+	if (isA(name, CFStringGetTypeID()) && attributes != NULL)
+	{
+		char* utf8 = copyCString(name);
+		record = utf8 != NULL ? createRecord(recordType, attributes, utf8) : NULL;
+		free(utf8);
+		if (record != NULL && user)
+		{
+			CFArrayRef ids = CFDictionaryGetValue(attributes, kODAttributeTypeUniqueID);
+			if (ids != NULL && CFArrayGetCount(ids) > 0)
+				record->uid = CFStringGetIntValue(CFArrayGetValueAtIndex(ids, 0));
+		}
+	}
+	if (attributes != NULL)
+		CFRelease(attributes);
+	if (result != NULL)
+		CFRelease(result);
+	if (record == NULL)
+		setErrorText(error, kODErrorDaemonError, CFSTR("opendirectoryd sent a reply this client cannot read; the record may have been created"));
+	else
+		clearError(error);
+	return record;
+}
+
+bool ODRecordDelete(ODRecordRef record, CFErrorRef* error)
+{
+	if (!isA(record, ODRecordGetTypeID()) || !isA(record->recordName, CFStringGetTypeID()))
+	{
+		setError(error, kODErrorRecordParameterError);
+		return false;
+	}
+	if (!isSupportedRecordType(record->recordType))
+	{
+		setError(error, kODErrorRecordInvalidType);
+		return false;
+	}
+
+	bool flat;
+	CFIndex code = flatNameExists(isRecordType(record->recordType, kODRecordTypeUsers), record->recordName, &flat);
+	if (code != 0 || flat)
+	{
+		// A flat-file account is read only here; chsh and chfn change its fields through ODRecordSynchronize().
+		setError(error, code != 0 ? code : kODErrorRecordReadOnlyNode);
+		return false;
+	}
+
+	CFArrayRef result = NULL;
+	if (!callDaemon(CFSTR("ODRecordDelete"), 1, error, &result, 2, record->recordType, record->recordName))
+		return false;
+	if (result != NULL)
+		CFRelease(result);
+	clearError(error);
+	return true;
 }
 
 bool ODRecordSynchronize(ODRecordRef record, CFErrorRef* error)

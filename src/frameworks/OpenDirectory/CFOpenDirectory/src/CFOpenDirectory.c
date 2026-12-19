@@ -95,12 +95,6 @@ ODNodeRef ODNodeCreateCopy(CFAllocatorRef allocator, ODNodeRef node, CFErrorRef 
     return NULL;
 }
 
-ODRecordRef ODNodeCreateRecord(ODNodeRef node, ODRecordType recordType, CFStringRef recordName, CFDictionaryRef attributeDict, CFErrorRef *error)
-{
-    if (verbose) puts("STUB: ODNodeCreateRecord called");
-    return NULL;
-}
-
 ODNodeRef ODNodeCreateWithDSRef(CFAllocatorRef inAllocator, tDirReference inDirRef, tDirNodeReference inNodeRef, bool inCloseOnRelease)
 {
     if (verbose) puts("STUB: ODNodeCreateWithDSRef called");
@@ -318,12 +312,6 @@ CFDictionaryRef ODRecordCopySupportedPolicies(ODRecordRef record, CFErrorRef *er
 {
     if (verbose) puts("STUB: ODRecordCopySupportedPolicies called");
     return NULL;
-}
-
-bool ODRecordDelete(ODRecordRef record, CFErrorRef *error)
-{
-    if (verbose) puts("STUB: ODRecordDelete called");
-    return false;
 }
 
 void* ODRecordEnumerateMembers(void)
