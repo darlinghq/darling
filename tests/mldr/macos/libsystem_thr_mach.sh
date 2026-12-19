@@ -10,7 +10,9 @@ DYLD_OUT="${DYLD_OUT:-$REPO/build-macos/dyld/out}"
 TM="$OUT/thr_mach"; MO="$TM/srv"; R="$TM/root"
 mkdir -p "$MO" "$R/usr/lib" "$R/app"
 mach_build
-[ -x "$DYLD_OUT/dyld" ] || { echo "FAIL: $DYLD_OUT/dyld is missing; run dyld-port/build.sh"; exit 2; }
+if [ ! -x "$DYLD_OUT/dyld" ]; then
+	"$DYLD_DIR/build.sh" > "$TM/dyld.build" 2>&1 || { tail -20 "$TM/dyld.build"; exit 2; }
+fi
 clang -arch arm64 -O2 -Wall -Werror -I"$MS" "$MS/machsrv_main.c" "$MS/machsrv.c" "$MS/xpc_lookup.c" "$MS/xpc_dict.c" "$MS/proxy.c" -o "$MO/machsrv"
 CF=(-arch arm64 -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")
 clang "${CF[@]}" -c "$MLDR/macho_map.c" -o "$TM/macho_map.o"
@@ -56,5 +58,10 @@ mach_mutate bs_static libsystem_bootstrap.c 's/^\tmach_u32 m\[(NAME_MAX + 512) \
 MR="$TM/root_static"; mkdir -p "$MR/usr/lib" "$MR/app"; cp "$MUT" "$MR/usr/lib/libSystem.B.dylib"; cp "$R/app/thr_mach" "$MR/app/thr_mach"; MR="$(cd "$MR" && pwd -P)"
 if thr_pass "$TM/launch" "$MR" GUEST_DARLING_MACH_MSG_MODE=raw; then echo "FAIL: mutation 'bs_static' survived"; exit 6; fi
 echo "  ok: mutation 'bs_static' is caught (rc=$rc $(grep '^bad_lookups' "$TM/t.out" | head -1))"
+echo "== mutation: one shared copy buffer around the host mach_msg call (fallback path)"
+mach_mutate fb_shared libsystem_mach.c 's#^\t\treturn g_host_ops->mach_msg_fn(msg, option, send_size, rcv_size, rcv_name, timeout, notify);#\t{ static char sb[8192]; unsigned long n = send_size > rcv_size ? send_size : rcv_size; if (n > sizeof sb) n = sizeof sb; __builtin_memcpy(sb, msg, n); kern_return_t k_ = g_host_ops->mach_msg_fn(sb, option, send_size, rcv_size, rcv_name, timeout, notify); __builtin_memcpy(msg, sb, n); return k_; }#'
+MF="$TM/root_fb"; mkdir -p "$MF/usr/lib" "$MF/app"; cp "$MUT" "$MF/usr/lib/libSystem.B.dylib"; cp "$R/app/thr_mach" "$MF/app/thr_mach"; MF="$(cd "$MF" && pwd -P)"
+if thr_pass "$TM/launch" "$MF" GUEST_DARLING_MACH_MSG_MODE=fallback; then echo "FAIL: mutation 'fb_shared' survived"; exit 6; fi
+echo "  ok: mutation 'fb_shared' is caught on the fallback path (rc=$rc $(grep '^bad_lookups' "$TM/t.out" | head -1))"
 mach_no_strays
 echo "libsystem_thr_mach OK"
