@@ -13,6 +13,7 @@
 #endif
 
 #include <pthread.h>
+#include <spawn.h>
 #include <sys/mman.h>
 #include <unistd.h>
 
@@ -24,6 +25,7 @@
 #include "classic_run.h"
 #include "classic_vbl.h"
 #include "classic_callable.h"
+#include "classic_callback.h"
 #include "classic_tmgr.h"
 #include "classic_notify.h"
 #include <sys/wait.h>
@@ -577,6 +579,9 @@ static void *late_thread(void *p)
 	return NULL;
 }
 
+/* SysBeep(21) */
+static struct { struct classic_cb_slot slot; } snd;
+
 static void irq_trap(void)
 {
 	unsigned k = irq.traps++;
@@ -661,6 +666,12 @@ void SysBeep(int16_t n)
 			pthread_detach(t);
 			tl_wait(&late.in);
 		}
+	}
+	if (n == 21) {  /* a Sound Manager callback: the slot a thunk of the glue holds, with the run's environment as it is during the run */
+		static void *const thunks[1] = { (void *)&snd };
+		unsigned cursor = 0;
+
+		(void)classic_cb_bind(&snd.slot, thunks, 1, &cursor, &l->env, 0x1000);
 	}
 	if (n == 12) {  /* what the engine says is the 68k program's memory, asked from the thread that serves the trap (the lock let go of) */
 		unsigned i;
@@ -2158,7 +2169,6 @@ static void check_irq(enum classic_model model, const char *label)
 		unsigned i;
 
 		irq_reset(&s);
-		classic_callable_install(&s.l.env);
 		put_irq_routine(&s, CB_B(&s), OUT(&s));
 		PUT(&s, APP(&s), 0x46FC, 0x2700, 0x3F3C, 14, 0xA9C8, 0x4E75);  /* mask 7; SysBeep(14); RTS */
 		gate_run_over = 0;
@@ -2246,12 +2256,85 @@ static void check_call_after_end(enum classic_model model, const char *label)
 	put_irq_routine(&s, CB_B(&s), OUT(&s));
 	put_irq_routine(&s, CB_A(&s), OUT(&s) + 8);
 	PUT(&s, APP(&s), 0x3F3C, 20, 0xA9C8, 0x4E75);  /* SysBeep(20); RTS */
-	classic_callable_install(&s.l.env);
 	rc = run_at(&s, APP(&s));
 	snprintf(what, sizeof what, "%s: after the run ended, call68k and call68k_regs say the run has ended and run nothing", label);
 	CHECK(what, rc == 0 && late.done && late.why != NULL && strstr(late.why, "has ended") && late.why_regs != NULL
 		&& strstr(late.why_regs, "has ended") && rd32(&s, OUT(&s)) == 0 && rd32(&s, OUT(&s) + 8) == 0);
 	teardown(&s);
+}
+
+/* Overwrites the stack below the caller with a volatile loop, which is where classic_run's frame was; 1 when `at` lies in what it wrote */
+static __attribute__((noinline)) int scribble(const void *at)
+{
+	volatile unsigned char dead[1u << 20];
+	uintptr_t lo = (uintptr_t)dead, hi = lo + sizeof dead;
+	size_t i;
+
+	for (i = 0; i < sizeof dead; i++)
+		dead[i] = 0;  /* zeros: a non-zero `ended` would make run_call68k return early and hide the bug */
+	return (uintptr_t)at >= lo && (uintptr_t)at < hi;
+}
+
+/* The Sound Manager's callback thread calls a thunk of the glue (classic_cb_invoke) with the environment it bound during the run, which names the
+   run's frame: after classic_run returns the frame is dead, and the thunk must be refused before it touches it. The scenario runs in a process of
+   its own (main, --snd-thunk-after-run): without the gate it crashes, and a fork of the threaded test could inherit a lock held by a stray thread. */
+#define SND_ARG "--snd-thunk-after-run"
+
+extern char **environ;
+
+static int snd_thunk_scenario(enum classic_model model)
+{
+	static struct sc s;
+	uint32_t arg = 7;
+	int in_range, rc = -1, f0 = failures;
+
+	alarm(5);
+	if (setup(&s, model)) {
+		memset(&snd, 0, sizeof snd);
+		PUT(&s, APP(&s), 0x3F3C, 21, 0xA9C8, 0x4E75);  /* SysBeep(21); RTS */
+		rc = run_at(&s, APP(&s));
+		teardown(&s);
+	}
+	in_range = scribble(snd.slot.env.call_ctx);
+	CHECK("the slot holds the run's frame, which the scribble covers", rc == 0 && snd.slot.proc != 0 && in_range);
+	CHECK("a thunk called after the run returns refuses and runs nothing", classic_cb_invoke(&snd.slot, 0xA0, &arg, NULL, 0) == 0);
+	fflush(stdout);
+	return failures > f0 ? 100 : 0;
+}
+
+static void check_snd_thunk_after_run(enum classic_model model, const char *label)
+{
+	char what[160], msg[256] = "", num[16];
+	char *argv[] = { "classic_run_test", SND_ARG, num, NULL };
+	int fds[2], st = 0, started;
+	posix_spawn_file_actions_t fa;
+	ssize_t n = 0;
+	pid_t pid = -1;
+
+	if (pipe(fds) != 0)
+		return;
+	snprintf(num, sizeof num, "%d", (int)model);
+	posix_spawn_file_actions_init(&fa);
+	posix_spawn_file_actions_adddup2(&fa, fds[1], 2);
+	posix_spawn_file_actions_addclose(&fa, fds[0]);
+	fflush(stdout);
+	started = posix_spawn(&pid, "/proc/self/exe", &fa, NULL, argv, environ) == 0;
+	posix_spawn_file_actions_destroy(&fa);
+	close(fds[1]);
+	if (started) {
+		char rest[256];
+		ssize_t got;
+
+		while (n < (ssize_t)sizeof msg - 1 && (got = read(fds[0], msg + n, sizeof msg - 1 - (size_t)n)) > 0)
+			n += got;
+		while (read(fds[0], rest, sizeof rest) > 0)  /* the child never blocks on a full pipe */
+			;
+		waitpid(pid, &st, 0);
+	}
+	close(fds[0]);
+	msg[n > 0 ? n : 0] = 0;
+	snprintf(what, sizeof what, "%s: a Sound Manager thunk called after the run returned is refused (exit status %d)", label, WIFEXITED(st) ? WEXITSTATUS(st) : -1);
+	CHECK(what, started && WIFEXITED(st) && WEXITSTATUS(st) == 0 && strstr(msg, "did not run") != NULL && strstr(msg, "has ended") != NULL);
 }
 
 /* classic_vbl.c's tick thread runs a queued task through env.call68k_irq: not while the application has interrupts masked, and then at once */
@@ -2273,7 +2356,6 @@ static void check_vbl_irq(enum classic_model model, const char *label)
 	put_irq_routine(&s, CB_B(&s), OUT(&s));
 	put_irq_app(&s, 0x2700, 11, OUT(&s));
 	classic_vbl_bind(&s.l.env);
-	classic_callable_install(&s.l.env);  /* the VBL timer thread holds the environment while it runs a task */
 	snprintf(what, sizeof what, "%s: a VBL task runs once the application lowers the mask, with its task in A0 and mask 1", label);
 	CHECK(what, run_at(&s, APP(&s)) == 0 && vbl.err == 0 && rd32(&s, OUT(&s)) == vbl.task && (rd16(&s, OUT(&s) + 4) & 0x0700) == 0x0100 && rd32(&s, OUT(&s) + 0x10) == 0);
 	snprintf(what, sizeof what, "%s: not while the application, inside a trap, had the mask at 7", label);
@@ -2300,7 +2382,6 @@ static void check_vbl_end(enum classic_model model, const char *label)
 	put_irq_routine(&s, CB_B(&s), OUT(&s));
 	PUT(&s, APP(&s), 0x3F3C, 16, 0xA9C8, 0x4E75);  /* SysBeep(16); RTS */
 	classic_vbl_bind(&s.l.env);
-	classic_callable_install(&s.l.env);
 	snprintf(what, sizeof what, "%s: the run ends", label);
 	CHECK(what, run_at(&s, APP(&s)) == 0);
 	snprintf(what, sizeof what, "%s: the run did not end while a VBL tick thread was inside call68k_irq", label);
@@ -2377,7 +2458,7 @@ static void tm_reset(struct sc *s, uint32_t tmaddr)
 	tmfire.rec = REC(s);
 	tmfire.done_at = FLAG(s);
 	tmfire.finished = 0;
-	classic_callable_install(&s->l.env);
+	classic_callable_install();  /* the hook that converts the registered routines */
 }
 
 /* `lea REC,A0; trap` and, for PrimeTime, `moveq #5,D0` between */
@@ -2547,7 +2628,7 @@ static void nm_scene(struct sc *s, uint16_t qtype, uint32_t resp, int remove_ins
 	classic_put16((uint8_t *)(uintptr_t)REC(s) + NM_MARK, (uint16_t)(kind == 3));
 	wr32(s, REC(s) + NM_RESP, resp);
 	wr32(s, REC(s) + NM_REFCON, 0x1234);
-	classic_callable_install(&s->l.env);
+	classic_callable_install();
 	put_nm_routine(s, CB_A(s), remove_inside);
 	NM_INSTALL(s, at, 0x20);
 	NM_INSTALL(s, at, 0x22);
@@ -2671,8 +2752,10 @@ static void check_tmgr_refused(void)
 		&& strstr(msg, "64") != NULL);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+	if (argc == 3 && strcmp(argv[1], SND_ARG) == 0)
+		return snd_thunk_scenario((enum classic_model)atoi(argv[2]));
 	check_model(CLASSIC_MODEL_68000, "68000");
 	check_model(CLASSIC_MODEL_68030, "68030");
 	check_mixedmode(CLASSIC_MODEL_68000, "68000");
@@ -2717,6 +2800,7 @@ int main(void)
 	check_tstate_lifetime(CLASSIC_MODEL_68030, "68030", 1);
 	check_tstate_lifetime(CLASSIC_MODEL_68030, "68030", 2);
 	check_call_after_end(CLASSIC_MODEL_68030, "68030");
+	check_snd_thunk_after_run(CLASSIC_MODEL_68030, "68030");
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;
 }
