@@ -506,6 +506,27 @@ static void handleIncomingEvent(const void* data, AEAnswerTarget target)
 	AEDisposeDesc(&replyEvent);
 }
 
+// An event that this process hands to itself as if another process had sent it: it waits for the event loop while
+// events are queued (the quit request of the window system of a classic program is such an event) and runs its handler
+// otherwise. Nobody waits for an answer. (AESendMessage to the own process runs the handler directly instead.)
+OSStatus _AEReceiveEvent(const AppleEvent* event)
+{
+	AppleEvent copy, replyEvent;
+
+	if (event == NULL)
+		return paramErr;
+	AEInitializeDesc(&copy);
+	OSErr err = AEDuplicateDesc(event, &copy);
+	if (err != noErr)
+		return err;
+	if (enqueueEvent(&copy, (AEAnswerTarget) 0))
+		return noErr;
+	err = runEvent(&copy, &replyEvent);
+	AEDisposeDesc(&copy);
+	AEDisposeDesc(&replyEvent);
+	return err;
+}
+
 #if !LSD_USE_MACH_TRANSPORT
 static void handleIncoming(xpc_object_t message)
 {
@@ -807,6 +828,21 @@ OSStatus AESendMessage(const AppleEvent* event, AppleEvent* reply, AESendMode se
 		SInt32 value = 0;
 		err = AEGetDescData(&target, &value, sizeof(value));
 		pid = value;
+	} else if (target.descriptorType == typeProcessSerialNumber) {
+		// The serial number of a process is {0, its process ID} here (as the LaunchServices ASN is the process ID);
+		// kCurrentProcess names the sender. The system process and kNoProcess are no application to send to.
+		UInt32 psn[2] = { 0, 0 };
+
+		if (AEGetDescDataSize(&target) != (Size) sizeof(psn))
+			err = errAEWrongDataType;
+		else if ((err = AEGetDescData(&target, psn, sizeof(psn))) == noErr) {
+			if (psn[0] == 0 && psn[1] == 2) // kCurrentProcess
+				pid = getpid();
+			else if (psn[0] == 0 && psn[1] > 2 && psn[1] <= 0x7fffffffu)
+				pid = (pid_t) psn[1];
+			else
+				err = procNotFound;
+		}
 	} else if (target.descriptorType == typeApplicationBundleID || target.descriptorType == typeUTF8Text) {
 		size = AEGetDescDataSize(&target);
 		if (size <= 0 || size >= (Size) sizeof(bundleID))

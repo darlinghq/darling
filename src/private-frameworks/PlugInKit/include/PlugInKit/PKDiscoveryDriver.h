@@ -17,6 +17,24 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-@interface PKDiscoveryDriver : NSObject
+#import <Foundation/Foundation.h>
+
+typedef void (^PKDiscoveryDriverFoundBlock)(NSArray *plugIns, NSError *error);
+
+@interface PKDiscoveryDriver : NSObject {
+@private
+    NSDictionary *_attributes;
+    NSUInteger _flags;
+    PKDiscoveryDriverFoundBlock _found;
+    BOOL _started;
+    BOOL _cancelled;
+}
+
+- (instancetype)initWithAttributes:(NSDictionary *)attributes
+                             flags:(NSUInteger)flags
+                             found:(PKDiscoveryDriverFoundBlock)found;
+- (void)start;
+- (void)cancel;
+- (BOOL)isCancelled;
 
 @end

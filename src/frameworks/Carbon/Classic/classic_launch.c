@@ -23,6 +23,7 @@
 #include "classic_scrap.h"
 #include "classic_qd_carbon.h"
 #include "classic_windows.h"
+#include "classic_lists.h"
 #include "classic_controls.h"
 #include "classic_callable.h"
 #endif
@@ -185,7 +186,10 @@ static int seg_load_copy(struct classic_launch *l, int16_t id, uint8_t **host, u
 	const uint8_t *data;
 	uint32_t size, at;
 
-	if (!classic_carbon_host_get_code(&l->carbon, id, &data, &size) || size == 0)
+	if (!(l->code_hook != NULL && l->code_hook(l->code_hook_ctx, id, &data, &size))
+		&& !classic_carbon_host_get_code(&l->carbon, id, &data, &size))
+		return 0;
+	if (size == 0)
 		return 0;
 	at = classic_zone_new_ptr(l->mem.zone, (int32_t)size, 0);
 	if (!at)
@@ -339,6 +343,8 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 
 	memset(l, 0, sizeof *l);
 	l->opened_res_ref = -1;
+	l->res_path = path;
+	l->res_file = file;
 	res_guard_save(&guard, host);
 	rfs = cfm_resfork_open(path, file, host, why, sizeof why);
 	if (rfs == CFM_RESFORK_NONE) {
@@ -439,13 +445,15 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 		}
 	}
 	/* the classic screen, if the application gets it, is the display from now on: before the 24-bit screen block is sized */
-	classic_screen_choose(path, file, host, name, l->img.lowmem.host);
+	classic_screen_choose(path, file, host, name, l->img.lowmem.host, 0);
 	if (l->img.addr24)
 		place_screen_block(&ch, host);
 	if (l->mem.zone)  /* the records are below 16 MiB for 24-bit addressing, below 2 GiB for 32-bit like the zone */
 		place_record_region(&ch, &l->mem, host, l->img.addr24 ? 1ull << 24 : CLASSIC_RAM_LIMIT);
 	if (!l->img.addr24 && host->find_routine)
 		cfm_host_window_ports_on_screen(host);
+	if (host->find_routine)
+		cfm_host_classic_pixels(host);
 	/* Get1Resource probes for absent optional resources (cfrg 0, SIZE 0, SIZE 1) leave ResError at resNotFound (-192);
 	   clear MemErr and ResErr so the guest enters CODE 1 with noErr. */
 	l->carbon.carbon.set_mem_error(l->carbon.carbon.ctx, 0);
@@ -481,6 +489,8 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	classic_windows_bind(&l->env, l->img.lowmem.host);
 	classic_controls_bind(&l->env);
 	classic_files_bind(&l->env);
+	l->fork_read = classic_fork_read;
+	classic_lists_bind(&l->env);
 	classic_files_publish_tables(&l->env);
 	classic_vbl_bind(&l->env);
 	classic_callable_install(&l->env);
@@ -530,7 +540,7 @@ int classic_process_screen(const char *path, const struct cfm_file *file, const 
 	char name[NAME_MAX_BYTES + 1];
 
 	snprintf(name, sizeof name, "%s", base != NULL ? base + 1 : path);
-	return classic_screen_choose(path, file, host, name, NULL);
+	return classic_screen_choose(path, file, host, name, NULL, 1);
 }
 
 int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *err)

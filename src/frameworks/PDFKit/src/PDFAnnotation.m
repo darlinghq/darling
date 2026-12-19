@@ -21,9 +21,11 @@
 #import <darling-stub-forwarding.h>
 
 // The documentation gives no string values for these annotation keys and subtypes. The values are
-// the ISO 32000 annotation dictionary key names (Border, C, DA, P, Parent, Popup, Subtype) and
-// subtype names (Highlight, StrikeOut, Underline) with a leading slash, as macOS 26.7.3 and
-// 10.14.4 report for these constants (black-box observation).
+// the ISO 32000-1 annotation dictionary key names (Border, C, DA, P, Parent, Popup, Subtype) and
+// Table 169 annotation subtype names with a leading slash: Highlight, StrikeOut, and Underline
+// follow what macOS 26.7.3 and 10.14.4 report, and the remaining subtypes from
+// PDFAnnotationUtilities.h (Text, Link, FreeText, Line, Square, Circle, Ink, Stamp, Popup, Widget)
+// follow the same ISO 32000-1 Table 169 naming pattern.
 // Test: tests/src/pdfkit_constants.m
 PDFAnnotationKey PDFAnnotationKeyBorder = @"/Border";
 PDFAnnotationKey PDFAnnotationKeyColor = @"/C";
@@ -33,9 +35,19 @@ PDFAnnotationKey PDFAnnotationKeyParent = @"/Parent";
 PDFAnnotationKey PDFAnnotationKeyPopup = @"/Popup";
 PDFAnnotationKey PDFAnnotationKeySubtype = @"/Subtype";
 
+PDFAnnotationSubtype PDFAnnotationSubtypeCircle = @"/Circle";
+PDFAnnotationSubtype PDFAnnotationSubtypeFreeText = @"/FreeText";
 PDFAnnotationSubtype PDFAnnotationSubtypeHighlight = @"/Highlight";
+PDFAnnotationSubtype PDFAnnotationSubtypeInk = @"/Ink";
+PDFAnnotationSubtype PDFAnnotationSubtypeLine = @"/Line";
+PDFAnnotationSubtype PDFAnnotationSubtypeLink = @"/Link";
+PDFAnnotationSubtype PDFAnnotationSubtypePopup = @"/Popup";
+PDFAnnotationSubtype PDFAnnotationSubtypeSquare = @"/Square";
+PDFAnnotationSubtype PDFAnnotationSubtypeStamp = @"/Stamp";
 PDFAnnotationSubtype PDFAnnotationSubtypeStrikeOut = @"/StrikeOut";
+PDFAnnotationSubtype PDFAnnotationSubtypeText = @"/Text";
 PDFAnnotationSubtype PDFAnnotationSubtypeUnderline = @"/Underline";
+PDFAnnotationSubtype PDFAnnotationSubtypeWidget = @"/Widget";
 
 @implementation PDFAnnotation
 

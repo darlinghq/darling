@@ -668,6 +668,12 @@ UInt32 GetDblTime(void)
 	return 30;
 }
 
+// The DoubleTime low-memory global (Carbon's LowMem.h spelling): the double-click interval in ticks, which GetDblTime() answers
+UInt32 LMGetDoubleTime(void)
+{
+	return GetDblTime();
+}
+
 UInt32 GetCaretTime(void)
 {
 	return 32;

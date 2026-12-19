@@ -19,6 +19,7 @@
 
 #include <pthread.h>
 #import <AppKit/NSATSTypesetter.h>
+#import <AppKit/NSTextContainer.h>
 #import "NSTypesetter_concrete.h"
 
 @implementation NSATSTypesetter
@@ -35,17 +36,46 @@ static void makeSharedTypesetter(void) {
     return sharedTypesetter;
 }
 
-- (void) layoutGlyphsInLayoutManager: (NSLayoutManager *) layoutManager
-                startingAtGlyphIndex: (NSUInteger) startGlyphIndex
-            maxNumberOfLineFragments: (NSUInteger) maxNumLines
-                      nextGlyphIndex: (NSUInteger *) nextGlyph
+- (void) getLineFragmentRect: (NSRectPointer) lineFragmentRect
+                       usedRect: (NSRectPointer) lineFragmentUsedRect
+                  remainingRect: (NSRectPointer) remainingRect
+        forStartingGlyphAtIndex: (NSUInteger) startingGlyphIndex
+                   proposedRect: (NSRect) proposedRect
+                    lineSpacing: (CGFloat) lineSpacing
+         paragraphSpacingBefore: (CGFloat) paragraphSpacingBefore
+          paragraphSpacingAfter: (CGFloat) paragraphSpacingAfter
 {
-    NSTypesetter_concrete *typesetter = [[NSTypesetter_concrete alloc] init];
-    [typesetter layoutGlyphsInLayoutManager: layoutManager
-                       startingAtGlyphIndex: startGlyphIndex
-                   maxNumberOfLineFragments: maxNumLines
-                             nextGlyphIndex: nextGlyph];
-    [typesetter release];
+    NSTypesetter_concrete *engine = [NSTypesetter_concrete _activeEngineForTypesetter: self];
+    if (engine != nil) {
+        [engine _computeLineFragmentRect: lineFragmentRect
+                                usedRect: lineFragmentUsedRect
+                           remainingRect: remainingRect
+                 forStartingGlyphAtIndex: startingGlyphIndex
+                            proposedRect: proposedRect
+                             lineSpacing: lineSpacing
+                  paragraphSpacingBefore: paragraphSpacingBefore
+                   paragraphSpacingAfter: paragraphSpacingAfter];
+        return;
+    }
+
+    NSLayoutManager *lm = [self layoutManager];
+    NSUInteger charIndex = (lm != nil && startingGlyphIndex < [lm numberOfGlyphs])
+            ? [lm characterIndexForGlyphAtIndex: startingGlyphIndex]
+            : startingGlyphIndex;
+    NSParagraphStyle *ps = [self currentParagraphStyle];
+    NSWritingDirection dir = (ps != nil && [ps baseWritingDirection] == NSWritingDirectionRightToLeft)
+            ? NSWritingDirectionRightToLeft
+            : NSWritingDirectionLeftToRight;
+    [NSTypesetter_concrete _computeLineFragmentRect: lineFragmentRect
+                                           usedRect: lineFragmentUsedRect
+                                      remainingRect: remainingRect
+                                   forTextContainer: [self currentTextContainer]
+                                       proposedRect: proposedRect
+                                            atIndex: charIndex
+                                   writingDirection: dir
+                                        lineSpacing: lineSpacing
+                             paragraphSpacingBefore: paragraphSpacingBefore
+                              paragraphSpacingAfter: paragraphSpacingAfter];
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector

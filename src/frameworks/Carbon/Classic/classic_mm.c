@@ -94,8 +94,7 @@ enum classic_mm_status classic_mm_resolve(cfm_rd_read read, void *ctx, uint32_t 
 		known++;
 		if (r.isa != CFM_ISA_M68K)
 			continue;
-		/* kProcDescriptorIsRelative: procDescriptor is an offset from the start of the descriptor (PPC System Software, Routine Flags) */
-		proc = (r.flags & CFM_RD_FLAG_PROC_IS_RELATIVE) ? upp + r.proc : r.proc;
+		proc = cfm_rd_proc_address(upp, &r);
 		if ((st = classify(read, ctx, addr_mask, proc, &t, &is_vector)) != CLASSIC_MM_OK)
 			return st;
 		t.proc_info = r.proc_info;
@@ -139,10 +138,11 @@ enum classic_mm_status classic_mm_collect_args(cfm_rd_read read, void *ctx, uint
 }
 
 /* The procedure information of the two Pascal ones (Figure 2-6): a result of 4 bytes (code 3 at bit 4), then 2 bits for each parameter from bit
-   6, a 4-byte one 3, a 1-byte one 1. New: UniversalProcPtr (ProcPtr, ProcInfoType, ISAType); Dispose: void (UniversalProcPtr). ISAType is
-   a byte (MixedMode.yaml), so a 68k Pascal caller pushes it with MOVE.B: it lands in the first byte of its 2-byte slot, the high byte, and the
-   low byte is whatever was on the stack (the classic layer's own Pascal rule, GUESS C88). */
-enum { PROC_INFO_NEW = 0x30 | 3 << 6 | 3 << 8 | 1 << 10, PROC_INFO_DISPOSE = 3 << 6 };
+   6, a 4-byte one 3, a 2-byte one 2. New: UniversalProcPtr (ProcPtr, ProcInfoType, ISAType); Dispose: void (UniversalProcPtr). ISAType is
+   an unsigned char (PowerPC System Software, Summary of the Mixed Mode Manager), which is neither a Boolean, an enumeration nor a signed
+   byte, so it is passed as a word with the value in the low-order byte (IM: Operating System Utilities, Trap Manager, the text after Table 8-1; GUESS M6),
+   as the generated tables have it: the frame is read as a word and classic_mm_import_args keeps the low byte. */
+enum { PROC_INFO_NEW = 0x30 | 3 << 6 | 3 << 8 | 2 << 10, PROC_INFO_DISPOSE = 3 << 6 };
 
 /* proc_info is the Pascal procedure information of a call that the import table collects the arguments of; 0 for the ones that read their own */
 static const struct { const char *library, *symbol; uint32_t proc_info; } imports[CLASSIC_MM_APPEARANCE_FIRST] = {
@@ -159,6 +159,12 @@ _Static_assert(CLASSIC_APPEARANCE_IMPORT_COUNT == CLASSIC_MM_APPEARANCE_COUNT, "
 _Static_assert(sizeof classic_appearance_imports / sizeof classic_appearance_imports[0] == CLASSIC_MM_APPEARANCE_COUNT,
 	"the rows import_row reads are the count it bounds by");
 
+/* The NavigationLib rows: the same, from navigation-10.yaml (GUESS C143, C convention); the callee pops the figure of the row. */
+#include "classic_navigation_imports.h"
+_Static_assert(CLASSIC_NAVIGATION_IMPORT_COUNT == CLASSIC_MM_NAVIGATION_COUNT, "an import of the table for each generated row");
+_Static_assert(sizeof classic_navigation_imports / sizeof classic_navigation_imports[0] == CLASSIC_MM_NAVIGATION_COUNT,
+	"the rows import_row reads are the count it bounds by");
+
 /* The library, symbol and procedure information of an import, 0 when `which` is none */
 static int import_row(int which, const char **library, const char **symbol, uint32_t *proc_info)
 {
@@ -166,10 +172,14 @@ static int import_row(int which, const char **library, const char **symbol, uint
 		return 0;
 	if (which < CLASSIC_MM_APPEARANCE_FIRST) {
 		*library = imports[which].library, *symbol = imports[which].symbol, *proc_info = imports[which].proc_info;
-	} else {
+	} else if (which < CLASSIC_MM_NAVIGATION_FIRST) {
 		const struct classic_appearance_import *a = &classic_appearance_imports[which - CLASSIC_MM_APPEARANCE_FIRST];
 
 		*library = a->library, *symbol = a->name, *proc_info = a->proc_info;
+	} else {
+		const struct classic_navigation_import *n = &classic_navigation_imports[which - CLASSIC_MM_NAVIGATION_FIRST];
+
+		*library = n->library, *symbol = n->name, *proc_info = n->proc_info;
 	}
 	return 1;
 }
@@ -223,6 +233,11 @@ uint32_t classic_mm_appearance_call(enum classic_mm_import which, const struct c
 	return classic_appearance_imports[which - CLASSIC_MM_APPEARANCE_FIRST].call(env, args);
 }
 
+uint32_t classic_mm_navigation_call(enum classic_mm_import which, const struct classic_glue_env *env, const uint32_t *args)
+{
+	return classic_navigation_imports[which - CLASSIC_MM_NAVIGATION_FIRST].call(env, args);
+}
+
 enum classic_mm_status classic_mm_import_args(cfm_rd_read read, void *ctx, enum classic_mm_import which, uint32_t sp,
 	struct classic_mm_import_call *out)
 {
@@ -249,7 +264,7 @@ enum classic_mm_status classic_mm_import_args(cfm_rd_read read, void *ctx, enum 
 		c.a.count = 2;
 		c.a.pop = 8;
 		break;
-	default: {  /* the Pascal ones: the table's procedure information gives the frame */
+	default: {  /* the others: the table's procedure information gives the frame (Pascal for Appearance, C for Navigation) */
 		const char *library, *symbol;
 		uint32_t proc_info;
 
@@ -258,6 +273,10 @@ enum classic_mm_status classic_mm_import_args(cfm_rd_read read, void *ctx, enum 
 		if (classic_mm_collect_args(read, ctx, sp, proc_info, &c.a) != CLASSIC_MM_OK)
 			return CLASSIC_MM_ERR_STACK;
 		c.proc_info = proc_info;
+		if (which == CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR)
+			c.a.args[2] &= 0xFFu;  /* the isa: the low-order byte of its word (PROC_INFO_NEW) */
+		if (which >= CLASSIC_MM_NAVIGATION_FIRST)  /* a C frame: collect_args read longs and pops none; the callee pops the generated figure */
+			c.a.pop = classic_navigation_imports[which - CLASSIC_MM_NAVIGATION_FIRST].callee_pops;
 	}
 	}
 	*out = c;

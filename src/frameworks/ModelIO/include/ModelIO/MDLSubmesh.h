@@ -19,6 +19,7 @@
 
 #include <Foundation/Foundation.h>
 #import <ModelIO/MDLMeshBuffer.h>
+#import <ModelIO/MDLNamed.h>
 #import <ModelIO/MDLObject.h>
 
 @class MDLMaterial;
@@ -42,7 +43,31 @@ typedef NS_ENUM(NSUInteger, MDLIndexBitDepth) {
     MDLIndexBitDepthUint32 = 32,
 };
 
-@interface MDLSubmesh : NSObject
+// The indices of one draw of a mesh.
+@interface MDLSubmesh : NSObject <MDLNamed>
+
+- (instancetype)initWithName:(NSString *)name
+                 indexBuffer:(id<MDLMeshBuffer>)indexBuffer
+                  indexCount:(NSUInteger)indexCount
+                   indexType:(MDLIndexBitDepth)indexType
+                geometryType:(MDLGeometryType)geometryType
+                    material:(MDLMaterial *)material;
+
+- (instancetype)initWithIndexBuffer:(id<MDLMeshBuffer>)indexBuffer
+                         indexCount:(NSUInteger)indexCount
+                          indexType:(MDLIndexBitDepth)indexType
+                       geometryType:(MDLGeometryType)geometryType
+                           material:(MDLMaterial *)material;
+
+// A copy of the submesh with its indices stored at another bit depth. Returns nil when the geometry type differs
+// or an index does not fit.
+- (instancetype)initWithMDLSubmesh:(MDLSubmesh *)submesh
+                         indexType:(MDLIndexBitDepth)indexType
+                      geometryType:(MDLGeometryType)geometryType;
+
+// The indices at another bit depth, as a buffer from the allocator of the index buffer, or nil when an index does
+// not fit. The buffer of the submesh itself when the depth is the same.
+- (id<MDLMeshBuffer>)indexBufferAsIndexType:(MDLIndexBitDepth)indexType;
 
 @property (nonatomic, readonly, retain) id<MDLMeshBuffer> indexBuffer;
 @property (nonatomic, readonly) NSUInteger indexCount;

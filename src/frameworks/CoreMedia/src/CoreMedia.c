@@ -27,6 +27,9 @@ const CFStringRef kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms 
 const CFStringRef kCMSampleAttachmentKey_NotSync = CFSTR("NotSync");
 const CFStringRef kCMSampleAttachmentKey_PartialSync = CFSTR("PartialSync");
 
+// UTF-8 metadata type identifier observed on macOS 26.7.3.
+const CFStringRef kCMMetadataBaseDataType_UTF8 = CFSTR("com.apple.metadata.datatype.UTF-8");
+
 // Interlaced-video field details and the pixel-aspect-ratio extension.
 const CFStringRef kCMFormatDescriptionFieldDetail_TemporalTopFirst = CFSTR("TemporalTopFirst");
 const CFStringRef kCMFormatDescriptionFieldDetail_TemporalBottomFirst = CFSTR("TemporalBottomFirst");
@@ -59,6 +62,10 @@ const CFStringRef kCMFormatDescriptionYCbCrMatrix_SMPTE_240M_1995 = CFSTR("SMPTE
 const CFStringRef kCMFormatDescriptionYCbCrMatrix_ITU_R_2020 = CFSTR("ITU_R_2020");
 const CFStringRef kCMFormatDescriptionExtension_ContentLightLevelInfo = CFSTR("ContentLightLevelInfo");
 const CFStringRef kCMFormatDescriptionExtension_Depth = CFSTR("Depth");
+// These must equal kCVImageBufferColorPrimariesKey, ...TransferFunctionKey and ...YCbCrMatrixKey (CoreVideo).
+const CFStringRef kCMFormatDescriptionExtension_ColorPrimaries = CFSTR("CVImageBufferColorPrimaries");
+const CFStringRef kCMFormatDescriptionExtension_TransferFunction = CFSTR("CVImageBufferTransferFunction");
+const CFStringRef kCMFormatDescriptionExtension_YCbCrMatrix = CFSTR("CVImageBufferYCbCrMatrix");
 const CFStringRef kCMFormatDescriptionExtension_FormatName = CFSTR("FormatName");
 const CFStringRef kCMFormatDescriptionExtension_FullRangeVideo = CFSTR("FullRangeVideo");
 const CFStringRef kCMFormatDescriptionExtension_MasteringDisplayColorVolume = CFSTR("MasteringDisplayColorVolume");

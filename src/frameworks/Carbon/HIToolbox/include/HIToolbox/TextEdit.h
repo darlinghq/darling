@@ -216,6 +216,8 @@ typedef StScrpPtr* StScrpHandle;
 void TEInit(void);
 TEHandle TENew(const Rect* destRect, const Rect* viewRect);
 TEHandle TEStyleNew(const Rect* destRect, const Rect* viewRect);
+TEStyleHandle TEGetStyleHandle(TEHandle hTE);
+void TEStyleInsert(const void* text, SInt32 length, StScrpHandle hST, TEHandle hTE);
 void TEDispose(TEHandle hTE);
 void TESetText(const void* text, SInt32 length, TEHandle hTE);
 CharsHandle TEGetText(TEHandle hTE);

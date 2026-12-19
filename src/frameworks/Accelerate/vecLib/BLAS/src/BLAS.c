@@ -2453,12 +2453,6 @@ void* cblas_sgemm(void)
     return NULL;
 }
 
-void* cblas_sgemv(void)
-{
-    if (verbose) puts("STUB: cblas_sgemv called");
-    return NULL;
-}
-
 void* cblas_sger(void)
 {
     if (verbose) puts("STUB: cblas_sger called");
@@ -2558,12 +2552,6 @@ void* cblas_ssyr2(void)
 void* cblas_ssyr2k(void)
 {
     if (verbose) puts("STUB: cblas_ssyr2k called");
-    return NULL;
-}
-
-void* cblas_ssyrk(void)
-{
-    if (verbose) puts("STUB: cblas_ssyrk called");
     return NULL;
 }
 

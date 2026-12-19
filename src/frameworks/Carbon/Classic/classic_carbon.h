@@ -47,6 +47,9 @@ struct classic_carbon {
 	   0x80 and the resource bit 0x20 (the purgeable bit 0x40 is not kept there) */
 	int8_t (*h_get_state)(void *ctx, void *h);
 	void (*h_set_state)(void *ctx, void *h, int8_t flags);
+	/* optional (NULL: the trap says unimpErr): ReallocateHandle and EmptyHandle of CarbonCore */
+	void (*reallocate_handle)(void *ctx, void *h, int32_t size);
+	void (*empty_handle)(void *ctx, void *h);
 };
 
 #endif

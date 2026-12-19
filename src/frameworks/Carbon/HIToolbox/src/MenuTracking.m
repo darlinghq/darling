@@ -1370,9 +1370,23 @@ static MenuItemIndex itemAtPoint(const struct Level* level, CGPoint point)
 	return 0;
 }
 
+// Whether the point is on one of the open menus. A menu is in front of the menu bar it opened from: one that is too tall to go under
+// its title is moved up to fit the display, and then it covers part of the bar, where a point belongs to the menu and not to a title.
+static bool pointInOpenMenu(const struct Tracking* tracking, CGPoint point)
+{
+	for (int depth = 0; depth < tracking->depth; depth++)
+	{
+		const struct Level* level = &tracking->levels[depth];
+
+		if (point.x >= level->origin.x && point.x < level->origin.x + level->layout.width && point.y >= level->origin.y && point.y < level->origin.y + level->layout.height)
+			return true;
+	}
+	return false;
+}
+
 static ItemCount titleAtPoint(const struct Tracking* tracking, CGPoint point)
 {
-	if (!tracking->fromBar || point.y < tracking->barOrigin.y || point.y >= tracking->barOrigin.y + barHeight())
+	if (!tracking->fromBar || point.y < tracking->barOrigin.y || point.y >= tracking->barOrigin.y + barHeight() || pointInOpenMenu(tracking, point))
 		return (ItemCount) -1;
 
 	CGFloat x = point.x - tracking->barOrigin.x;
@@ -1621,6 +1635,15 @@ static void runTracking(struct Tracking* tracking, bool mouseDown, CGPoint start
 	CGPoint first = CGPointZero;
 	bool haveFirst = false, moved = false;
 
+	// A menu bar menu starts with the press, so the pointer has been where the press was from the start: a release
+	// where it was pressed is a click even when the menu that opened lies over the title (a menu too tall for the
+	// display is moved up over the bar)
+	if (tracking->fromBar && mouseDown)
+	{
+		first = start;
+		haveFirst = true;
+	}
+
 	_HISendMenuEvent(kEventMenuBeginTracking, tracking->root, 0, false, false);
 	trackPoint(tracking, start);
 
@@ -1678,7 +1701,7 @@ static void runTracking(struct Tracking* tracking, bool mouseDown, CGPoint start
 						trackPoint(tracking, point);
 						break;
 					case kEventMouseUp:
-						if (titleAtPoint(tracking, point) != (ItemCount) -1 && !tracking->sticky && mouseDown)
+						if ((titleAtPoint(tracking, point) != (ItemCount) -1 || (tracking->fromBar && !moved)) && !tracking->sticky && mouseDown)
 						{
 							// A click on a title leaves the menu open until the next click
 							tracking->sticky = true;
@@ -1886,6 +1909,18 @@ OSStatus HIMenuGetContentView(MenuRef inMenu, UInt16 inMenuType, struct OpaqueCo
 // ---------------------------------------------------------------------------------------
 // The standard handling of the menu bar
 // ---------------------------------------------------------------------------------------
+
+// Whether a global point is in the menu bar window that lies along the top of the display (no window carries the
+// menu bar as a strip): FindWindow reports it as inMenuBar, as for the bar along the top of the classic screen.
+bool _HIMenuBarWindowAtPoint(Point point)
+{
+	if (!g_barWindow || g_barWindow->screen)
+		return false;
+
+	CGRect display = mainDisplayBounds();
+
+	return point.v >= display.origin.y && point.v < display.origin.y + barHeight();
+}
 
 // A mouse down in the menu bar window that the application did not handle: the menus are tracked
 // and the command of the chosen item processed

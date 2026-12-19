@@ -11,7 +11,7 @@
 //   carbon_window_placement
 //
 // Lines the harness reads:
-//   WINDOWS_READY doc=L,T,R,B palette=L,T,R,B bar=H   the two windows are shown (content rectangles)
+//   WINDOWS_READY doc=L,T,R,B palette=L,T,R,B inside=L,T,R,B bar=H   the windows are shown (content rectangles)
 //   MENU_READY menu=X,Y                               a menu at that place (below the bar) is going to be open
 //   PASS carbon_window_placement / FAIL ...
 //
@@ -141,10 +141,13 @@ int main(int argc, char** argv)
 	// The floating window is shown before the document window it floats over
 	Rect paletteRect = { 120, 40, 360, 200 };
 	Rect docRect = { 240, 320, 520, 720 };
+	// A second floating window over the document window, within it with room for its title strip above
+	Rect insideRect = { 300, 400, 420, 560 };
+	WindowRef inside = makeWindow(kFloatingWindowClass, kWindowStandardFloatingAttributes, insideRect, "PlacementInside");
 	WindowRef palette = makeWindow(kFloatingWindowClass, kWindowStandardFloatingAttributes, paletteRect, "PlacementPalette");
 	WindowRef doc = makeWindow(kDocumentWindowClass, kWindowStandardDocumentAttributes | kWindowStandardHandlerAttribute, docRect, "PlacementDoc");
 
-	if (!palette || !doc)
+	if (!palette || !doc || !inside)
 	{
 		printf("FAIL: no windows\n");
 		return 1;
@@ -153,9 +156,11 @@ int main(int argc, char** argv)
 	spin(800);
 	ShowWindow(doc);
 	SelectWindow(doc);
+	ShowWindow(inside);
 	spin(2500);
-	printf("WINDOWS_READY doc=%d,%d,%d,%d palette=%d,%d,%d,%d bar=22\n", docRect.left, docRect.top, docRect.right, docRect.bottom,
-		paletteRect.left, paletteRect.top, paletteRect.right, paletteRect.bottom);
+	printf("WINDOWS_READY doc=%d,%d,%d,%d palette=%d,%d,%d,%d inside=%d,%d,%d,%d bar=22\n", docRect.left, docRect.top, docRect.right,
+		docRect.bottom, paletteRect.left, paletteRect.top, paletteRect.right, paletteRect.bottom, insideRect.left, insideRect.top,
+		insideRect.right, insideRect.bottom);
 	spin(6000);
 
 	pthread_t thread;
@@ -167,7 +172,7 @@ int main(int argc, char** argv)
 	RunApplicationEventLoop();
 	CHECK(g_menuReturned);
 
-	CHECK(IsWindowVisible(doc) && IsWindowVisible(palette));
+	CHECK(IsWindowVisible(doc) && IsWindowVisible(palette) && IsWindowVisible(inside));
 	if (g_failures)
 	{
 		printf("FAIL: %d checks failed\n", g_failures);
