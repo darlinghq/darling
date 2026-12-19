@@ -39,6 +39,7 @@
 #include <CoreFoundation/CFRuntime.h>
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MacMemory.h>
+#include <CarbonCore/MixedModeCallable.h>
 #include <CarbonCore/Resources.h>
 #include <CarbonCore/UnicodeUtilities.h>
 #include <AE/AEDataModel.h>
@@ -367,8 +368,8 @@ void DisposeMenuDefUPP(MenuDefUPP userUPP)
 
 void InvokeMenuDefUPP(short message, MenuRef theMenu, Rect* menuRect, Point hitPt, short* whichItem, MenuDefUPP userUPP)
 {
-	if (userUPP)
-		userUPP(message, theMenu, menuRect, hitPt, whichItem);
+	if (userUPP)  // a program's UPP may be a transition vector (MixedModeCallable.h)
+		(*_MixedModeCallableProc(userUPP))(message, theMenu, menuRect, hitPt, whichItem);
 }
 
 // A menu definition given as a function: the menu is the definition's from now on. kMenuDefClassID (an HIView class that

@@ -19,6 +19,20 @@
 
 #include <Foundation/Foundation.h>
 
-@interface AVMetadataItem : NSObject
+#import <AVFoundation/AVMediaFormat.h>
+
+@class AVMetadataItemInternal;
+
+@interface AVMetadataItem : NSObject <NSCopying> {
+@private
+    AVMetadataItemInternal *_internal;
+}
+
+@property (nonatomic, readonly, copy) NSString *identifier;
+@property (nonatomic, readonly, copy) AVMetadataKeySpace keySpace;
+@property (nonatomic, readonly, copy) id<NSObject, NSCopying> key;
+@property (nonatomic, readonly, copy) NSData *dataValue;
+@property (nonatomic, readonly, copy) id<NSObject, NSCopying> value;
+@property (nonatomic, readonly, copy) NSString *dataType;
 
 @end
