@@ -46,10 +46,10 @@ uint64_t _LSASNToUInt64(LSASNRef asn)
 	return _LSASNDecode(asn, &value) ? value : 0;
 }
 
-// Probe X77: every argument form tried returned 0 from the scheduling call, so there is no
-// notification to modify or remove, and the other two report that. The argument layout of these
-// three is a GUESS (the probe passed integers and a block in these positions).
-LSNotificationID _LSScheduleNotificationOnQueueWithBlock(dispatch_queue_t queue, uint64_t options, void* block)
+// Probe X75d: the order is (options, queue, block); it returned 0 for every option value tried and the
+// block did not run, while (queue, options, block) crashed. With no notification to modify or remove, the
+// other two report that (X77); their argument layout is a GUESS.
+LSNotificationID _LSScheduleNotificationOnQueueWithBlock(uint64_t options, dispatch_queue_t queue, void* block)
 {
 	return 0;
 }

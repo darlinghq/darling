@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
-// Private LaunchServices functions Xcode imports; expected values are from Mac probes X75, X75b and
+// Private LaunchServices functions Xcode imports; expected values are from Mac probes X75, X75b, X75d and
 // X77 (macOS 26.1). Marker: lspriv-launchservices-x75. Run with no arguments.
 #import <Foundation/Foundation.h>
 #import <CoreServices/CoreServices.h>
@@ -53,12 +53,12 @@ int main(void)
 			CHECK(status(CFSTR("dyn.")) == 0 && status(CFSTR("dyn.zzzz")) == 0);
 			CHECK(status(NULL) == -1);
 		}
-		int (*schedule)(dispatch_queue_t, uint64_t, void *) = dlsym(RTLD_DEFAULT, "_LSScheduleNotificationOnQueueWithBlock");
+		int (*schedule)(uint64_t, dispatch_queue_t, void *) = dlsym(RTLD_DEFAULT, "_LSScheduleNotificationOnQueueWithBlock");
 		int (*modify)(int, uint64_t) = dlsym(RTLD_DEFAULT, "_LSModifyNotification");
 		int (*unschedule)(void *, void *) = dlsym(RTLD_DEFAULT, "_LSUnscheduleNotificationFunction");
 		CHECK(schedule && modify && unschedule);
 		if (schedule && modify && unschedule) {
-			CHECK(schedule(NULL, 0, NULL) == 0);
+			CHECK(schedule(0, NULL, NULL) == 0 && schedule(~0ULL, dispatch_get_main_queue(), NULL) == 0);
 			CHECK(modify(0, 0) == paramErr);
 			CHECK(unschedule(NULL, NULL) == -13057);
 		}
