@@ -28,6 +28,7 @@ static uint64_t scriptedCode;
 static int sends;
 static odapi_reply_t stored;
 static useconds_t lateDelay;
+static CFDataRef lastRequest;
 
 static int cancels, abandons;
 
@@ -54,6 +55,9 @@ static odapi_cancel_t fake(CFDataRef request, odapi_reply_t reply)
 {
 	sends++;
 	CHECK(CFDataGetLength(request) > 0);
+	if (lastRequest != NULL)
+		CFRelease(lastRequest);
+	lastRequest = CFDataCreateCopy(NULL, request);
 	switch (mode)
 	{
 		case CONNECTION_ERROR:
@@ -124,6 +128,106 @@ static void done(odapi_outcome_t* o)
 static CFDictionaryRef request(void)
 {
 	return schema_construct_request(CFSTR("ODRecordDelete"), 2, CFSTR("dsRecTypeStandard:Users"), CFSTR("ann"));
+}
+
+// What the last request said: its function and the text of parameter i.
+static bool sent(const char* function, CFIndex nparams)
+{
+	CFStringRef fn = NULL;
+	CFArrayRef params = NULL;
+	bool ok = lastRequest != NULL && schema_deconstruct_request(lastRequest, &fn, &params) == SCHEMA_OK && is(fn, function) && CFArrayGetCount(params) == nparams;
+	if (fn != NULL)
+		CFRelease(fn);
+	if (params != NULL)
+		CFRelease(params);
+	return ok;
+}
+
+static CFArrayRef sentParams(void)
+{
+	CFStringRef fn = NULL;
+	CFArrayRef params = NULL;
+	schema_deconstruct_request(lastRequest, &fn, &params);
+	if (fn != NULL)
+		CFRelease(fn);
+	return params;
+}
+
+static void testChange(void)
+{
+	odapi_outcome_t o;
+	CFStringRef type = CFSTR("dsRecTypeStandard:Users"), attr = CFSTR("dsAttrTypeStandard:RealName");
+	CFStringRef names[2] = { CFSTR("Ann"), CFSTR("Ann B") };
+	CFArrayRef two = CFArrayCreate(NULL, (const void**) names, 2, &kCFTypeArrayCallBacks);
+	CFArrayRef none = CFArrayCreate(NULL, NULL, 0, &kCFTypeArrayCallBacks);
+	CFNumberRef number = CFNumberCreate(NULL, kCFNumberSInt32Type, &(SInt32){7});
+	CFArrayRef withNumber = CFArrayCreate(NULL, (const void*[]){number}, 1, &kCFTypeArrayCallBacks);
+
+	mode = REPLY_NOW;
+	script(encoded(schema_construct_result(CFSTR("ODRecordSetValue"), 2, NULL, NULL)), 0);
+
+	// each operation names its function and sends the type, name, attribute and values in that order
+	sends = 0;
+	odapi_change(fake, ODAPI_TIMEOUT_NS, ODAPI_SET, type, CFSTR("ann"), attr, two, &o);
+	CHECK(o.code == 0 && sends == 1 && sent("ODRecordSetValue", 4));
+	CFArrayRef p = sentParams();
+	CHECK(is(CFArrayGetValueAtIndex(p, 0), "dsRecTypeStandard:Users") && is(CFArrayGetValueAtIndex(p, 1), "ann") && is(CFArrayGetValueAtIndex(p, 2), "dsAttrTypeStandard:RealName"));
+	CHECK(CFEqual(CFArrayGetValueAtIndex(p, 3), two));
+	CFRelease(p);
+	done(&o);
+	odapi_change(fake, ODAPI_TIMEOUT_NS, ODAPI_SET, type, CFSTR("ann"), attr, none, &o);   // no values deletes the attribute
+	CHECK(o.code == 0 && sent("ODRecordSetValue", 4));
+	p = sentParams();
+	CHECK(CFArrayGetCount(CFArrayGetValueAtIndex(p, 3)) == 0);
+	CFRelease(p);
+	done(&o);
+	odapi_change(fake, ODAPI_TIMEOUT_NS, ODAPI_ADD, type, CFSTR("ann"), attr, CFSTR("v"), &o);
+	CHECK(o.code == 0 && sent("ODRecordAddValue", 4));
+	p = sentParams();
+	CHECK(is(CFArrayGetValueAtIndex(p, 3), "v"));
+	CFRelease(p);
+	done(&o);
+	odapi_change(fake, ODAPI_TIMEOUT_NS, ODAPI_REMOVE, type, CFSTR("ann"), attr, CFSTR("v"), &o);
+	CHECK(o.code == 0 && sent("ODRecordRemoveValue", 4));
+	done(&o);
+
+	// the wrong shape of value is a parameter error and nothing is sent
+	sends = 0;
+	odapi_change(fake, ODAPI_TIMEOUT_NS, ODAPI_SET, type, CFSTR("ann"), attr, CFSTR("v"), &o);
+	CHECK(o.code == ODAPI_ERROR_PARAMETER && o.result == NULL && o.text != NULL);
+	done(&o);
+	odapi_change(fake, ODAPI_TIMEOUT_NS, ODAPI_ADD, type, CFSTR("ann"), attr, two, &o);
+	CHECK(o.code == ODAPI_ERROR_PARAMETER);
+	done(&o);
+	odapi_change(fake, ODAPI_TIMEOUT_NS, ODAPI_SET, type, CFSTR("ann"), attr, withNumber, &o);
+	CHECK(o.code == ODAPI_ERROR_PARAMETER);
+	done(&o);
+	odapi_change(fake, ODAPI_TIMEOUT_NS, ODAPI_REMOVE, type, CFSTR("ann"), attr, number, &o);
+	CHECK(o.code == ODAPI_ERROR_PARAMETER);
+	done(&o);
+	odapi_change(fake, ODAPI_TIMEOUT_NS, ODAPI_ADD, type, CFSTR("ann"), attr, NULL, &o);
+	CHECK(o.code == ODAPI_ERROR_PARAMETER);
+	done(&o);
+	{
+		char* big = malloc(SCHEMA_MAX_STRING + 2);
+		memset(big, 'a', SCHEMA_MAX_STRING + 1);
+		big[SCHEMA_MAX_STRING + 1] = 0;
+		CFStringRef over = CFStringCreateWithCString(NULL, big, kCFStringEncodingUTF8);
+		odapi_change(fake, ODAPI_TIMEOUT_NS, ODAPI_ADD, type, CFSTR("ann"), attr, over, &o);   // the codec's limit
+		CHECK(o.code == ODAPI_ERROR_PARAMETER);
+		done(&o);
+		CFRelease(over);
+		free(big);
+	}
+	CHECK(sends == 0);
+
+	// the daemon's text for these calls is at index 1
+	script(encoded(schema_construct_result(CFSTR("ODRecordRemoveValue"), 2, NULL, CFSTR("value not there"))), 4203);
+	odapi_change(fake, ODAPI_TIMEOUT_NS, ODAPI_REMOVE, type, CFSTR("ann"), attr, CFSTR("v"), &o);
+	CHECK(o.code == 4203 && is(o.text, "value not there"));
+	done(&o);
+
+	CFRelease(withNumber); CFRelease(number); CFRelease(none); CFRelease(two);
 }
 
 static void testCopyAttributes(void)
@@ -261,8 +365,11 @@ int main(void)
 	usleep(50000);   // let the last late blocks finish before the leak check
 
 	CFRelease(req);
+	testChange();
 	testCopyAttributes();
 	script(NULL, 0);
+	if (lastRequest != NULL)
+		CFRelease(lastRequest);
 	if (failures == 0)
 		printf("PASS (%d replies, %d timeouts)\n", replies, timeouts);
 	return failures != 0;
