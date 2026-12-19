@@ -39,7 +39,7 @@ int main(int argc, char **argv)
 {
 	int c;
 	char name[32], value[32];
-	while ((c = getopt(argc, argv, "s:k:u:g:b:B:p")) != -1) {
+	while ((c = getopt(argc, argv, "s:k:u:g:b:B:pN")) != -1) {
 		switch (c) {
 		case 's': assign(optarg, 1); break;
 		case 'k': assign(optarg, 0); break;
@@ -48,6 +48,7 @@ int main(int argc, char **argv)
 		case 'b': for (int i = 0; i < atoi(optarg); i++) { snprintf(name, sizeof name, "G_B%d", i); snprintf(value, sizeof value, "value %d", i * 7); setenv(name, value, 1); } break;
 		case 'B': for (int i = 0; i < atoi(optarg); i += 2) { snprintf(name, sizeof name, "G_B%d", i); unsetenv(name); } break;
 		case 'p': dump(); break;
+		case 'N': errno = 0; printf("unsetenv(NULL) = %d, errno %d\n", unsetenv(NULL), errno); break;
 		default: return 2;
 		}
 	}

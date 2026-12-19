@@ -11,7 +11,7 @@
  {
 --- a/src/env/unsetenv.c
 +++ b/src/env/unsetenv.c
-@@ -3,8 +3,6 @@
+@@ -3,13 +3,11 @@
  #include <errno.h>
  #include <unistd.h>
  
@@ -20,3 +20,10 @@
  
  int unsetenv(const char *name)
  {
+-	size_t l = __strchrnul(name, '=') - name;
+-	if (!l || name[l]) {
++	size_t l;
++	if (!name || !(l = __strchrnul(name, '=') - name) || name[l]) {
+ 		errno = EINVAL;
+ 		return -1;
+ 	}
