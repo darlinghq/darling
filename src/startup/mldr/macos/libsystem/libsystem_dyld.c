@@ -157,6 +157,16 @@ static char *dlerror_buffer(size_t need)
 	}
 	return b->text;
 }
+// A dlerror text of libSystem's own, in the layout dyld reads: a validity byte, then the text.
+__attribute__((visibility("hidden"))) void libsystem_dlerror_set(const char *msg)
+{
+	size_t n = 0;
+	while (msg[n]) n++;
+	char *b = dlerror_buffer(n + 2);
+	if (!b) return;
+	b[0] = 1;
+	for (size_t i = 0; i <= n; i++) b[1 + i] = msg[i];
+}
 static _Bool dlerror_has_buffer(void) { return pthread_getspecific(dlerr_key) != 0; }
 
 static int vm_alloc(unsigned task, unsigned long *addr, unsigned long size, int flags) { return mach_vm_allocate_trap(task, addr, size, flags); }

@@ -67,22 +67,4 @@ mutate() { # name sed-expression: edits a copy of libsystem_lock.c; the unit tes
 mutate lock_noop 's/^\tif (__atomic_compare_exchange_n(w, &c, 1, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return;/\treturn;/'
 mutate unlock_without_wake 's/libsystem_wake_word(w, 0);/(void)0;/'
 mutate recursion_not_counted 's/{ l->depth++; return; }/return;/'
-gmutate() { # name file sed-expression: a libSystem built with the change; the guest must fail in one of 30 runs
-	local M="$D/gmut/$1"
-	mkdir -p "$M/src" "$M/out" "$M/root/usr/lib" "$M/root/app/lib"
-	cp "$LS"/*.s "$LS"/*.c "$LS"/*.h "$LS"/*.tbd "$LS"/test_hooks.txt "$LS"/strip_dep.py "$LS"/tbd_symbols.py "$LS"/build.sh "$M/src/"
-	cp -R "$LS/libc/." "$M/src/libc/"
-	cp "$M/src/$2" "$M/src/$2.orig"
-	sed -i '' -e "$3" "$M/src/$2"
-	cmp -s "$M/src/$2" "$M/src/$2.orig" && { echo "FAIL: mutation $1 changed nothing"; exit 1; }
-	"$M/src/build.sh" "$M/src" "$M/out"
-	cp "$M/out/libSystem.B.dylib" "$M/root/usr/lib/"; cp -R "$R/app/." "$M/root/app/"
-	local root; root="$(cd "$M/root" && pwd -P)" bad=0
-	for _ in $(seq 1 30); do guest "$T/dyld" "$root"; [ "$rc" = 0 ] && [ "$(cat "$D/g.out")" = "failed loads: 0 0" ] || { bad=1; break; }; done
-	[ "$bad" = 1 ] || { echo "FAIL: mutation '$1' survived 30 runs"; exit 1; }
-	echo "ok: mutation '$1' is caught (rc=$rc $(head -c 60 "$D/g.out" | tr '\n' ' '))"
-}
-mkdir -p "$D/gmut"
-gmutate dyld_lock_noop libsystem_dyld.c 's/libsystem_rlock(&dyld_lock);/(void)0;/;s/libsystem_runlock(&dyld_lock);/(void)0;/'
-gmutate dlclose_unlocked libsystem_dl.c '/^int dlclose/,/^}/{/libsystem_dyld_lock/d;/libsystem_dyld_unlock/d;}'
 echo "lock PASS"

@@ -9,6 +9,7 @@ OUT="${OUT:-$REPO/build-macos/dyld/out}"
 T="$OUT/test"
 D="$OUT/dl" # only ever written, never deleted: every output below is overwritten in place
 LS="$REPO/src/startup/mldr/macos/libsystem"
+export LS_TEST_HOOKS=1 # dl_threads uses the dl test pause hook
 export MUSL="${MUSL:-$REPO/build-macos/musl}"
 [ -x "$T/launch" ] && [ -x "$T/dyld" ] || { echo "FAIL: $T/launch and $T/dyld are missing; run run.sh"; exit 2; }
 limit() { perl -e 'alarm 30; exec @ARGV' -- "$@"; }
@@ -28,10 +29,13 @@ dylib "$R/app/lib/libX.dylib" /app/lib/libX.dylib "$HERE/dl_libx.c"
 dylib "$R/app/lib/libY.dylib" /app/lib/libY.dylib "$HERE/dl_liby.c" "$R/app/lib/libX.dylib"
 dylib "$R/app/lib/libZ.dylib" /app/lib/libZ.dylib "$HERE/dl_libz.c"
 dylib "$R/app/lib/libW.dylib" /app/lib/libW.dylib "$HERE/dl_libw.c"
+dylib "$R/app/lib/libCg.dylib" /app/lib/libCg.dylib "$HERE/dl_libctor.c"
+dylib "$R/app/lib/libCj.dylib" /app/lib/libCj.dylib "$HERE/dl_libctor.c" -DJOIN
+dylib "$R/app/lib/libCs.dylib" /app/lib/libCs.dylib "$HERE/dl_libctor.c" -DTELL
 for i in 1 2 3 4; do dylib "$R/app/lib/libZ$i.dylib" "/app/lib/libZ$i.dylib" "$HERE/dl_libz.c"; done # copies of Z for the threaded tests
 for l in z:Z w:W; do clang -arch arm64 -O2 -dynamiclib -install_name "$REF/lib/lib${l#*:}.dylib" "$HERE/dl_lib${l%:*}.c" -o "$REF/lib/lib${l#*:}.dylib"; sign "$REF/lib/lib${l#*:}.dylib"; done
 ln -sfn /usr/lib "$R/app/lib/escape" # inside the root, leads outside it
-clang -arch arm64 -O2 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$LS" -lSystem "$HERE/dl_threads.c" -o "$R/app/dl_threads"
+clang -arch arm64 -O2 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$D/ls" -lSystem "$HERE/dl_threads.c" -o "$R/app/dl_threads"
 sign "$R/app/dl_threads"
 for g in dl_main dl_images; do
 	clang -arch arm64 -O2 -Wall -nostdinc -isystem "$LS/libc/include" -isystem "$RES" -nostdlib -Wl,-e,_main -Wl,-no_fixup_chains -L"$LS" -lSystem "$HERE/$g.c" -o "$R/app/$g"
@@ -67,6 +71,11 @@ check_all() { # root: nonzero on the first failed check
 	! grep -q "NO\|?" "$D/ours.out" && [ "$(grep -c . "$D/ours.out")" -ge 10 ] || { echo "dl_images reports a failure:"; cat "$D/ours.out"; return 1; }
 	PROG=dl_threads
 	run_ours "$root" load; [ "$rc" = 0 ] && [ "$(cat "$D/ours.out")" = "loads: bad 0 0, images back to the start: yes" ] || { PROG=dl_main; echo "dl_threads load: rc=$rc $(head -c 200 "$D/ours.out") $(head -c 200 "$D/ours.err")"; return 1; }
+	run_ours "$root" gate; [ "$rc" = 0 ] && [ "$(cat "$D/ours.out")" = "dlsym waited for the other thread's initialiser: yes" ] || { PROG=dl_main; echo "dl_threads gate: rc=$rc $(head -c 200 "$D/ours.out") $(head -c 200 "$D/ours.err")"; return 1; }
+	run_ours "$root" join; [ "$rc" = 0 ] && [ "$(cat "$D/ours.out")" = "an initialiser waiting for another thread's dlsym finished: yes" ] || { PROG=dl_main; echo "dl_threads join: rc=$rc $(head -c 200 "$D/ours.out") $(head -c 200 "$D/ours.err")"; return 1; }
+	run_ours "$root" lock; [ "$rc" = 0 ] && [ "$(cat "$D/ours.out")" = "$(printf 'dlopen waited for the load: yes\ndlsym waited for the load: yes\ndlclose waited for the load: yes\ndladdr waited for the load: yes')" ] || { PROG=dl_main; echo "dl_threads lock: rc=$rc $(head -c 300 "$D/ours.out" | tr '\n' '|') $(head -c 200 "$D/ours.err")"; return 1; }
+	run_ours "$root" closerace; [ "$rc" = 0 ] && [ "$(cat "$D/ours.out")" = "dlclose collected images only after the other thread's initialiser finished: yes" ] || { PROG=dl_main; echo "dl_threads closerace: rc=$rc $(head -c 200 "$D/ours.out") $(head -c 200 "$D/ours.err")"; return 1; }
+	run_ours "$root" timeout; [ "$rc" = 0 ] && [ "$(cat "$D/ours.out")" = "$(printf 'dlclose -1 [dlclose: timed out waiting for a concurrent dlopen]\ndlsym NULL [dlsym: timed out waiting for a concurrent dlopen]\ndlopen NULL [dlopen: timed out waiting for a concurrent dlopen]\nafterwards dlclose 0')" ] || { PROG=dl_main; echo "dl_threads timeout: rc=$rc $(head -c 400 "$D/ours.out" | tr '\n' '|') $(head -c 200 "$D/ours.err")"; return 1; }
 	run_ours "$root" err; [ "$rc" = 0 ] && [ "$(cat "$D/ours.out")" = "dlerror per thread: bad 0 0" ] || { PROG=dl_main; echo "dl_threads err: rc=$rc $(head -c 200 "$D/ours.out") $(head -c 200 "$D/ours.err")"; return 1; }
 	for _ in 1 2 3 4 5 6 7 8 9 10; do
 		run_ours "$root" cb; [ "$rc" = 0 ] && grep -q "other: 0$" "$D/ours.out" || { PROG=dl_main; echo "dl_threads cb: rc=$rc $(head -c 200 "$D/ours.out") $(head -c 200 "$D/ours.err")"; return 1; }
@@ -98,7 +107,7 @@ unit "$LS/libsystem_dl.c" > "$D/unit.log" 2>&1 || { cat "$D/unit.log"; die "forw
 echo "ok: all 11 forwarders exit 72 with 'dyld has no <entry>' when the lookup fails or returns null, and look the entry up once"
 
 echo "== mutation probes (each breaks one forwarder and the suite must notice)"
-mutate() { # name file sed-expression: a libSystem built from a mutated copy, run against the same guests and libraries
+mutate() { # name file sed-expression [file2 sed-expression2]: a libSystem built from a mutated copy, run against the same guests and libraries
 	local name="$1" file="$2" expr="$3" M="$D/mut/$1"
 	mkdir -p "$M/src" "$M/out" "$M/root/usr/lib" "$M/root/app"
 	cp "$LS"/*.s "$LS"/*.c "$LS"/*.h "$LS"/*.tbd "$LS"/test_hooks.txt "$LS"/strip_dep.py "$LS"/tbd_symbols.py "$LS"/build.sh "$M/src/"
@@ -106,6 +115,7 @@ mutate() { # name file sed-expression: a libSystem built from a mutated copy, ru
 	cp "$M/src/$file" "$M/src/$file.orig"
 	sed -i '' -e "$expr" "$M/src/$file"
 	cmp -s "$M/src/$file" "$M/src/$file.orig" && { echo "FAIL: mutation $name changed nothing"; exit 1; }
+	if [ -n "${5:-}" ]; then sed -i '' -e "$5" "$M/src/$4"; fi # an optional second edit: FILE2 EXPR2
 	"$M/src/build.sh" "$M/src" "$M/out"
 	cp "$M/out/libSystem.B.dylib" "$M/root/usr/lib/"
 	cp -R "$R/app/." "$M/root/app/"
@@ -138,5 +148,15 @@ mutate add_image_dropped libsystem_dl.c '/^void _dyld_register_func_for_add_imag
 mutate remove_image_dropped libsystem_dl.c '/^void _dyld_register_func_for_remove_image/,/^}/s/^\t((void (\*)(void (\*)(const struct mach_header \*, long)))im_remove_fn)(fn);/\t(void)fn;/'
 mutate image_count_off libsystem_dl.c 's/^\treturn ((u32(\*)(void))im_count_fn)();/\treturn ((u32(*)(void))im_count_fn)() + 1;/'
 mutate dlerror_buffer_global libsystem_dyld.c 's/struct dlerr \*b = pthread_getspecific(dlerr_key);/static struct dlerr *gb; struct dlerr *b = gb;/;s/pthread_setspecific(dlerr_key, n);/gb = n;/;s/return pthread_getspecific(dlerr_key) != 0;/return 1;/'
+mutate dl_gate_removed libsystem_dl.c '/^static int dl_gate/,/^}/s/^\tint mine = libsystem_dl_depth_add(0);/\tint mine = 0; (void)timed_out; if (claim) __atomic_add_fetch(\&dlopens_in_flight, 1, __ATOMIC_SEQ_CST); return 0;/'
+mutate dlsym_unlocked libsystem_dl.c '/^void \*dlsym/,/^}/{/libsystem_dyld_lock/d;/libsystem_dyld_unlock/d;/dl_gate(0, /d;}'
+mutate dladdr_unlocked libsystem_dl.c '/^int dladdr/,/^}/{/libsystem_dyld_lock/d;/libsystem_dyld_unlock/d;}'
+mutate dyld_lock_noop libsystem_dyld.c 's/libsystem_rlock(&dyld_lock);/(void)0;/;s/libsystem_runlock(&dyld_lock);/(void)0;/' libsystem_dl.c '/^static int dl_gate/,/^}/s/^\tint mine = libsystem_dl_depth_add(0);/\tint mine = 0; (void)timed_out; if (claim) __atomic_add_fetch(\&dlopens_in_flight, 1, __ATOMIC_SEQ_CST); return 0;/'
+mutate dlclose_never_checks libsystem_dl.c 's/if (__atomic_load_n(&dlopens_in_flight, __ATOMIC_SEQ_CST) <= (unsigned)mine) break;/break;/'
+mutate dlclose_check_before_lock libsystem_dl.c 's/^\t\tif (libsystem_dl_test_pause) libsystem_dl_test_pause();/\t\tif (__atomic_load_n(\&dlopens_in_flight, __ATOMIC_SEQ_CST) > (unsigned)mine \&\& spent < libsystem_dl_test_wait_ms * 10) { nanosleep(\&nap, 0); continue; }\n&/;s/^\t\tif (__atomic_load_n(&dlopens_in_flight, __ATOMIC_SEQ_CST) <= (unsigned)mine) break;/\t\tbreak;/'
+mutate dlclose_gives_up_silently libsystem_dl.c 's/libsystem_dlerror_set("dlclose: timed out waiting for a concurrent dlopen"); return -1;/break;/'
+mutate dlsym_gives_up_silently libsystem_dl.c 's/if (dl_gate(0, "dlsym: timed out waiting for a concurrent dlopen")) return 0;/dl_gate(0, "");/'
+mutate dlopen_gives_up_silently libsystem_dl.c 's/if (dl_gate(1, "dlopen: timed out waiting for a concurrent dlopen")) return 0;/if (dl_gate(1, "")) __atomic_add_fetch(\&dlopens_in_flight, 1, __ATOMIC_SEQ_CST);/'
+mutate dl_gate_never_gives_up libsystem_dl.c 's/spent < libsystem_dl_test_wait_ms \* 10/1/;s/spent >= libsystem_dl_test_wait_ms \* 10/0/'
 mutate callbacks_unlocked libsystem_dl.c '/^void _dyld_register_func_for_add_image/,/^}/{/libsystem_dyld_lock/d;/libsystem_dyld_unlock/d;}'
 echo "dl PASS"

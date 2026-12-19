@@ -630,6 +630,10 @@ GPL-3.0-only with no APSL text.
   `thr_probe.c` and by the mutation `mut_launch` in `threads.sh` (the service runs the function on the calling thread): the probe's join
   then fails. Interface fact: the kernel gives each thread a read-only `tpidrro_el0` (low 3 bits hold the CPU number), which `dyld-port/rt/rt_sys.c`
   already reads; `libsystem_thread.c` reads it and never writes it.
+- The dlopen/dlclose race (`libsystem_dl.c`). Found by our own logging build of dyld (a throwaway copy with extra output around the lock and the state store,
+  not part of this tree) and by reading the APSL-2.0 darling-dyld sources at the pinned SHA only to find where the state word and the lock are used
+  (`ImageLoader.h` bitfield, `dyldAPIs.cpp` early release, `ImageLoader.cpp` state store, `dyld2.cpp` garbage collection). The diagnosis and the guard are
+  ours; nothing was copied, and no dyld change is in this branch.
 - Mutex layout (`libsystem_pthread.c`, `libc/include/pthread.h`). The types are our own layouts, not the platform's; a guest compiled against the SDK header
   and `PTHREAD_MUTEX_INITIALIZER` writes a nonzero signature our lock would read as held; the signature range (above 2, the largest held-lock word) is derived from the public SDK header and
   no other SDK layout is assumed. Lock and trylock return EINVAL on it. Only our own header and `pthread_mutex_init` are supported; recorded in `dyld-port/known-issues.md`, stage 6.
