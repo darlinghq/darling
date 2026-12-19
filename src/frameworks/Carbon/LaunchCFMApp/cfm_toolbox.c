@@ -40,7 +40,7 @@ const char *const cfm_toolbox_carbon_names[] = {
 	"GetCurrentScrap", "GetScrapFlavorSize", "GetScrapFlavorData", "PutScrapFlavor", "ClearCurrentScrap",
 	"SetHandleSize", "MemError", "TickCount",
 	"InitOpenTransportInContext", "CloseOpenTransportInContext", "OTAllocMemInContext", "OTOpenEndpointInContext", "OTCloseProvider",
-	"SndSoundManagerVersion", "SPBVersion", "TextOrder", "DisposeDialog",
+	"SndSoundManagerVersion", "SPBVersion", "TextOrder", "CloseDialog",
 	/* the classic-only calls of cfm_classic_calls.c (the classic layer, Classic/classic_toolbox.c, runs them) */
 	"HGetVol", "HSetVol", "FSMakeFSSpec", "FSpOpenDF", "FSpDelete", "FSpCreate", "GetMBarHeight", "GetMainDevice", "FSpGetFInfo", "FSpSetFInfo", "FSpRename", "FSpSetFLock", "FSpRstFLock", "NewPtrClear", "NewHandleClear", "LMSetMemErr", "Gestalt",
 	"FrontWindow", "GetNextWindow", "IsWindowVisible", "GetPortBounds", "RectRgn", "SetPortVisibleRegion", "NewRgn", "DisposeRgn",
@@ -184,16 +184,15 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_iu_equal_string)
 
 /* ---- Dialog Manager ---- */
 
-/* CloseDialog(theDialog): removes a dialog and its data structures but leaves the storage of the record (the dStorage the program gave
-   NewDialog) to the program (Macintosh Toolbox Essentials, "Dialog Manager"). Darling's dialogs never use that storage (HIToolbox, NewDialog), so
-   what is left to the program is nothing and the call is DisposeDialog. */
+/* CloseDialog(theDialog): removes a dialog and its data structures but leaves the program's storage and item list to the program (Macintosh
+   Toolbox Essentials, "Dialog Manager"). Darling's CloseDialog (HIToolbox, Dialogs.c) does that: DisposeDialog would free the item list. */
 CFM_TOOLBOX_ROUTINE(cfm_tb_close_dialog)
 {
 	uint32_t a[CFM_INVOKE_ARGS] = { args[0] };
 	uint32_t ignored;
 
 	(void)result;
-	return carbon(env, "CloseDialog", "DisposeDialog", a, &ignored);
+	return carbon(env, "CloseDialog", "CloseDialog", a, &ignored);
 }
 
 /* ---- Menu Manager ---- */
