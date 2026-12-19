@@ -21,6 +21,7 @@
 
 #if !__LP64__
 #include "qt_time_math.h"
+#include "qt29_policy.h"
 
 /* Duration-only subset of the Movie Toolbox time arithmetic.
  * TimeRecord has a signed 64-bit value stored in the public wide layout.
@@ -29,9 +30,10 @@
  * See Apple's public Movie Time and Space documentation:
  * https://developer.apple.com/library/archive/documentation/QuickTime/RM/MovieInternals/MTTimeSpace/B-Chapter/2MovieTimeandSpace.html
  *
- * Fractional conversion uses the shared saved-oracle rounding rule.
- * Overflow and unsupported inputs leave the destination unchanged.
- * AddTime/SubtractTime reuse this rule but have no direct Apple oracle yet.
+ * ConvertTimeScale uses a black-box compatibility policy, including
+ * observed overflow artifacts. Invalid inputs and base-relative values
+ * remain unsupported. AddTime/SubtractTime deliberately retain the
+ * upstream wide-intermediate arithmetic in this conversion-only change.
  */
 
 static int64_t record_value(const TimeRecord *record)
@@ -58,7 +60,7 @@ void ConvertTimeScale(TimeRecord *record, TimeScale scale)
     if (!record || record->base)
         return;
 
-    if (!qt_time_convert(record_value(record), record->scale, scale, &value))
+    if (!qt29_convert(record_value(record), record->scale, scale, &value))
         return;
 
     record_store(record, value);
