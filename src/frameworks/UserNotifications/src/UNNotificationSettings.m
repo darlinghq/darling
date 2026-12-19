@@ -59,9 +59,12 @@
         _criticalAlertSetting = UNNotificationSettingDisabled;
         _providesAppNotificationSettings = NO;
         _announcementSetting = UNNotificationSettingDisabled;
-        _timeSensitiveSetting = UNNotificationSettingDisabled;
-        _scheduledDeliverySetting = UNNotificationSettingDisabled;
-        _directMessagesSetting = UNNotificationSettingDisabled;
+        // QUIRK: -init leaves the macOS 12 settings at UNNotificationSettingNotSupported (0) on macOS, unlike the opt-in
+        // settings above. Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2, probe un of round
+        // r12b). Test: usernotifications_settings_macos12 (test_quirk_init_defaults)
+        _timeSensitiveSetting = UNNotificationSettingNotSupported;
+        _scheduledDeliverySetting = UNNotificationSettingNotSupported;
+        _directMessagesSetting = UNNotificationSettingNotSupported;
     }
     return self;
 }

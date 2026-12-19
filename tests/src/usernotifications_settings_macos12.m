@@ -3,8 +3,7 @@
 //
 // UNNotificationSettings: the macOS 12 read-only settings timeSensitiveSetting,
 // scheduledDeliverySetting and directMessagesSetting respond, default to
-// UNNotificationSettingDisabled (like carPlaySetting, criticalAlertSetting and
-// announcementSetting), and survive -copy and NSSecureCoding. The settings object
+// UNNotificationSettingNotSupported, as -init does on macOS, and survive -copy and NSSecureCoding. The settings object
 // comes from UNUserNotificationCenter's public completion-handler path. Prints
 // PASS or FAIL lines, then ALL PASSED or FAILED n.
 #import <Foundation/Foundation.h>
@@ -40,9 +39,10 @@ static void checkValues(UNNotificationSettings *s, const char *label, const NSIn
 
 static void checkSettings(UNNotificationSettings *s, const char *label)
 {
-	const NSInteger disabled[3] = { UNNotificationSettingDisabled,
-		UNNotificationSettingDisabled, UNNotificationSettingDisabled };
-	checkValues(s, label, disabled);
+	// test_quirk_init_defaults: -init leaves them at NotSupported on macOS
+	const NSInteger notSupported[3] = { UNNotificationSettingNotSupported,
+		UNNotificationSettingNotSupported, UNNotificationSettingNotSupported };
+	checkValues(s, label, notSupported);
 }
 
 int main(void)
