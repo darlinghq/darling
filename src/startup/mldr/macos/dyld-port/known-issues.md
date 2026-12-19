@@ -113,6 +113,20 @@ defaults and the host libSystem are the D0 reference (stdout, stderr and exit st
 
 ## Stage 6 (threads in the private libSystem, arm64)
 
+What exists: `pthread_create/join/detach/self/equal/exit`, attributes (stack size, detach state), mutexes (normal, errorcheck, recursive), condition variables
+(no timed wait), `pthread_once`, 64 thread-specific keys with destructors (up to four rounds); per-thread errno, thread-local storage and dlerror buffer; locks for the
+heap, stdio, the exit-handler list and the global dyld lock; a per-call request buffer in `bootstrap_look_up`. Each piece has a script and mutation probes:
+`threads.sh` (thread start, thread table unit), `lock.sh` (locks and the `ulock` constants), `pthread.sh` (POSIX calls against the host, exit, cond, keys),
+`libc_threads.sh` (heap, stdio, errno), `tlv.sh` (thread-local storage, 40 dlopen'ed images with variables tested, alignments of 32 and 4096 tested, 500 threads leave
+the heap bounded), `dl.sh` (dlopen under threads, the race guard, the dlerror buffer) and `tests/mldr/macos/libsystem_thr_mach.sh` (four threads on
+`bootstrap_look_up` and `mach_msg`, raw and host-fallback paths, mutations `bs_static` and `fb_shared`). `run.sh` runs the dyld-port ones, `tests/mldr/macos/run.sh`
+the Mach one.
+
+- **Lost assurance.** The first form of `threads.sh` attached a debugger to show that a guest thread's entry runs above the host's thread start routine. That step
+  needs a debugger attach, so it is gone and nothing replaces it. What stays: `mut_launch` (the service runs the function on the calling thread) fails the
+  probe, so threads are distinct host threads with their own `tpidrro_el0`, and `thread_unit.c` pins the thread table; neither can see which host routine started
+  the thread.
+
 - **The guest runtime depends on the host libpthread.** A thread is started by the launcher's thread service (`launch.c`, `thread_service=HEX` in the apple vector)
   through the host's public POSIX `pthread_create`; the guest never links libpthread, but its threads run on host-created threads (`threads.sh`, mutation
   `mut_launch`). A launcher that is not a host process would need another start routine. Rejected: raw `bsdthread_create` (enters host code) and Mach thread creation.
@@ -151,3 +165,16 @@ defaults and the host libSystem are the D0 reference (stdout, stderr and exit st
   (mutation `dlclose_unlocked`); the check order (lock, then count) is pinned by `dl_threads closerace`.
 - **`pthread_exit` inside an `atexit` handler on the main thread** ends the process with status 0 and skips the remaining handlers (POSIX leaves it undefined; it does
   not hang).
+- **Limits**: 256 live threads (a static table keyed by `tpidrro_el0`, searched linearly), 64 keys, 4096 images with thread-local variables (`tlv.sh` tests 40). Past them the process stops with a message (or `pthread_key_create` returns EAGAIN).
+- **Not provided**: `pthread_cond_timedwait`, rwlocks, barriers, `pthread_attr_setguardsize`, thread names, cancellation, `pthread_kill`, process-shared mutexes, `fork`
+  in a threaded guest, `pthread_exit` on the main thread (its behaviour inside an `atexit` handler is the entry above). `pthread.h` types are our own layouts, not the
+  platform ABI. Mutex fairness is not promised.
+- **`rt/rt_libc.c` keeps its stage-5 mutex stand-ins and no guest path reaches them.** dyld's lock helper and fork hooks live in a file this build does not compile, and
+  `dlopen` takes the global lock through the helper table, that is libSystem's lock (`dl.sh`, mutation `dyld_lock_noop`). A real lock there would be dead code in an
+  APSL file.
+- **libcxxabi and libunwind inside dyld are built single-threaded** (`dyld-port/build.sh`, `_LIBCXXABI_HAS_NO_THREADS`, `_LIBUNWIND_HAS_NO_THREADS`), safe only while dyld's
+  throws happen under the dyld lock; `dlopen` drops it before initialisers, so an exception thrown by dyld itself there is not covered.
+- **A freed thread-local block is not reused by its thread**: blocks of an image that was dlclosed stay until thread exit (dyld never unloads such images).
+- **Not covered by a threaded test**: FILEs made by `fopen` (all FILEs take the `__libc.threaded = 1` locks, only the standard streams are tested under threads),
+  `calloc` and `realloc` under threads (they call the locked `malloc` and `free`).
+- x86_64, i386 and ppc guests (in-launcher binder, FEX) are unchanged and single-threaded.
