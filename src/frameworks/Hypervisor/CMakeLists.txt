@@ -5,8 +5,9 @@
 # implements. Every other slice stays out of the build: the framework simply
 # does not exist when arm64 is not one of DARLING_ARCHS.
 #
-# The sources live in the src/external/hypervisorframework submodule; this
-# file gives them Darling's build rules and installs the public headers.
+# The sources are vendored in src/external/hypervisorframework — a plain
+# directory, no submodule; this file gives them Darling's build rules and
+# installs the public headers.
 
 if (NOT "arm64" IN_LIST DARLING_ARCHS)
 	return()
