@@ -126,12 +126,12 @@ LSASNRef _LSASNCreateWithPid(CFAllocatorRef allocator, pid_t pid);
 // ASN as the two 32-bit halves macOS prints (hi=1 for a process, lo=its pid).
 LSASNRef _LSASNCreate(CFAllocatorRef allocator, uint32_t hi, uint32_t lo);
 uint64_t _LSASNToUInt64(LSASNRef asn);
-// 0 for an unknown identifier, 1 for a declared one, 2 for a dynamic one, -1 for NULL.
+// -1 for NULL or a string that is not a valid identifier, 0 for a valid identifier nobody declared, 1 for a declared one, 2 for a dynamic one.
 long _UTTypeGetStatus(CFStringRef uti);
 LSNotificationID _LSScheduleNotificationOnQueueWithBlock(uint64_t options, dispatch_queue_t queue, void* block);
 OSStatus _LSModifyNotification(LSNotificationID notification, uint64_t options);
 OSStatus _LSUnscheduleNotificationFunction(void* function, void* context);
-long _LSUnregisterURL(CFURLRef url);
+OSStatus _LSUnregisterURL(CFURLRef url);
 LSASNRef _LSCopyLSASNForAuditToken(LSSessionID sessionID, audit_token_t token);
 
 OSStatus _LSLaunchApplication(CFURLRef appPath);

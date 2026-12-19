@@ -25,7 +25,6 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <CarbonCore/MacErrors.h>
 #include <dispatch/dispatch.h>
 #include <limits.h>
-#include <sys/stat.h>
 #include <stdint.h>
 
 // A pid ASN is the pid in a CFNumber (_LSASNCreateWithPid) and prints as {hi=1, lo=pid}. Every other pair is kept in a
@@ -65,16 +64,20 @@ OSStatus _LSUnscheduleNotificationFunction(void* function, void* context)
 	return -13057;
 }
 
-// Probe X77: NULL gave paramErr and a URL of a path that does not exist gave kLSApplicationNotFoundErr.
-// GUESS: an existing path is reported as unregistered (noErr), the success value of the public
-// LSRegisterURL sibling.
-long _LSUnregisterURL(CFURLRef url)
+// QUIRK: the result is a 32-bit OSStatus. NULL and a URL that is not a file URL give paramErr; every file URL gives
+// kLSApplicationNotFoundErr, whether or not the path exists and whether or not it is an application. Not documented
+// (private function). Evidence: black-box observation on macOS 26.7.3 (tier 2, probes lsdetail and ls2 of round r12b; the
+// registered-application case was not probed, as it would unregister a real application). Darling reports the same
+// for every file URL and removes nothing.
+// Test: launchservices_lspriv_symbols (test_quirk_unregister_url)
+OSStatus _LSUnregisterURL(CFURLRef url)
 {
 	if (!url)
 		return paramErr;
-	char path[PATH_MAX];
-	struct stat st;
-	if (!CFURLGetFileSystemRepresentation(url, true, (UInt8*) path, sizeof(path)) || stat(path, &st) != 0)
-		return kLSApplicationNotFoundErr;
-	return noErr;
+
+	CFStringRef scheme = CFURLCopyScheme(url);
+	Boolean isFile = scheme && CFStringCompare(scheme, CFSTR("file"), kCFCompareCaseInsensitive) == kCFCompareEqualTo;
+	if (scheme)
+		CFRelease(scheme);
+	return isFile ? kLSApplicationNotFoundErr : paramErr;
 }

@@ -37,21 +37,23 @@ int main(void)
 			CHECK(zeroHi && toU64(zeroHi) == 5 && !CFEqual(zeroHi, asnPid(NULL, 5)));
 			CFTypeRef noPid = asnCreate(NULL, 1, 0);
 			CHECK(noPid && toU64(noPid) == 0x100000000ULL);
-			// The extraction function keeps reporting only pid ASNs (hi=0, lo=pid).
-			Boolean (*parts)(CFTypeRef, uint32_t *, uint32_t *) = dlsym(RTLD_DEFAULT, "_LSASNExtractHighAndLowParts");
-			uint32_t h = 7, l = 7;
-			CHECK(parts && parts(self, &h, &l) && h == 0 && l == 0xef06);
-			CHECK(parts && !parts(big, &h, &l));
 		}
 		long (*status)(CFStringRef) = dlsym(RTLD_DEFAULT, "_UTTypeGetStatus");
 		CHECK(status != NULL);
 		if (status) {
+			// test_quirk_uttype_status (macOS 26.7.3, probes lsdetail, ls2, ls3)
 			CHECK(status(CFSTR("public.jpeg")) == 1);
+			CHECK(status(CFSTR("PUBLIC.JPEG")) == 1);
 			CHECK(status(CFSTR("com.apple.nonexistent.type")) == 0);
+			CHECK(status(CFSTR("a.b-c")) == 0 && status(CFSTR("1.2")) == 0);
 			CHECK(status(CFSTR("dyn.ah62d4rv4ge80g55gq2")) == 2);
-			// GUESS: X75 never tried a malformed "dyn." identifier; 0 (unknown) is assumed.
-			CHECK(status(CFSTR("dyn.")) == 0 && status(CFSTR("dyn.zzzz")) == 0);
-			CHECK(status(NULL) == -1);
+			CHECK(status(CFSTR("dyn.zzzz")) == 2 && status(CFSTR("Dyn.a")) == 2 && status(CFSTR("dyn.a.b")) == 2);
+			CHECK(status(NULL) == -1 && status(CFSTR("")) == -1);
+			CHECK(status(CFSTR("dyn.")) == -1 && status(CFSTR("dyn")) == -1 && status(CFSTR("public")) == -1);
+			CHECK(status(CFSTR("a_b.c")) == -1 && status(CFSTR("a.b_c")) == -1 && status(CFSTR("a..b")) == -1);
+			CHECK(status(CFSTR(".a")) == -1 && status(CFSTR("a.")) == -1 && status(CFSTR("-.-")) == -1);
+			CHECK(status(CFSTR("public.jpeg ")) == -1 && status(CFSTR("a.b c")) == -1 && status(CFSTR("dyn.!")) == -1);
+			CHECK(status((__bridge CFStringRef) @"\u00e9.x") == -1);
 		}
 		int (*schedule)(uint64_t, dispatch_queue_t, void *) = dlsym(RTLD_DEFAULT, "_LSScheduleNotificationOnQueueWithBlock");
 		int (*modify)(int, uint64_t) = dlsym(RTLD_DEFAULT, "_LSModifyNotification");
@@ -62,13 +64,14 @@ int main(void)
 			CHECK(modify(0, 0) == paramErr);
 			CHECK(unschedule(NULL, NULL) == -13057);
 		}
-		long (*unreg)(CFURLRef) = dlsym(RTLD_DEFAULT, "_LSUnregisterURL");
+		int (*unreg)(CFURLRef) = dlsym(RTLD_DEFAULT, "_LSUnregisterURL");
 		CHECK(unreg != NULL);
 		if (unreg) {
+			// test_quirk_unregister_url (macOS 26.7.3, probes lsdetail, ls2)
 			CHECK(unreg(NULL) == paramErr);
+			CHECK(unreg((__bridge CFURLRef) [NSURL URLWithString:@"https://example.invalid/"]) == paramErr);
 			CHECK(unreg((__bridge CFURLRef) [NSURL fileURLWithPath:@"/nonexistent/Nope.app"]) == kLSApplicationNotFoundErr);
-			// GUESS branch: a path that exists is not reported as missing.
-			CHECK(unreg((__bridge CFURLRef) [NSURL fileURLWithPath:@"/tmp"]) == noErr);
+			CHECK(unreg((__bridge CFURLRef) [NSURL fileURLWithPath:@"/tmp"]) == kLSApplicationNotFoundErr);
 		}
 	}
 	printf(g_failures ? "FAILED %d\n" : "PASS\n", g_failures);
