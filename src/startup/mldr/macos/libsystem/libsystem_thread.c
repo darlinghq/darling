@@ -1,0 +1,227 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Threads of the private libSystem: the launcher's thread service starts them (launch.c); each is registered under its tpidrro_el0 value
+// (read only, kernel-set), runs its function, then its cleanup.
+typedef unsigned long size_t;
+typedef unsigned long u64;
+#include "libsystem_thread.h"
+
+extern long write(int, const void *, size_t);
+extern void _exit(int);
+extern void exit(int);
+
+struct service {
+	int (*create)(void **t, void *(*entry)(void *, void *), void *fn, void *arg, size_t stack);
+	int (*join)(void *t, void **ret);
+	int (*detach)(void *t);
+	void (*exit)(void *ret);
+	void *(*self)(void);
+};
+
+enum { SLOTS = 256, KEYS = 64, DTOR_ROUNDS = 4 };
+struct thr { u64 key; void *host; int err; int dl_depth; struct tlv_state tlv; const void *vals[KEYS]; };
+static int fallback_errno; // before the thread is registered
+static struct thr table[SLOTS]; // key 0 marks a free slot (see known-issues.md, stage 6: a thread whose masked tpidrro_el0 is 0 would not register)
+static volatile int table_lock;  // short critical sections that never block
+static struct service *svc;
+
+static void die(const char *msg)
+{
+	size_t n = 0;
+	while (msg[n]) n++;
+	write(2, msg, n);
+	_exit(74);
+}
+
+static u64 self_key(void)
+{
+	u64 v;
+	__asm__ volatile("mrs %0, tpidrro_el0" : "=r"(v));
+	return v & ~7ul; // the low 3 bits are masked off as rt_sys.c does; what the kernel keeps there is not claimed
+}
+
+static void tlock(void) { while (__atomic_exchange_n(&table_lock, 1, __ATOMIC_ACQUIRE)) {} }
+static void tunlock(void) { __atomic_store_n(&table_lock, 0, __ATOMIC_RELEASE); }
+
+static void register_self(void)
+{
+	u64 k = self_key();
+	tlock();
+	for (int i = 0; i < SLOTS; i++)
+		if (!table[i].key) { table[i].key = k; table[i].host = svc ? svc->self() : 0; for (int v = 0; v < KEYS; v++) table[i].vals[v] = 0; table[i].err = fallback_errno; table[i].dl_depth = 0; table[i].tlv = (struct tlv_state){ 0, 0, 0 }; tunlock(); return; }
+	tunlock();
+	die("libSystem: too many live threads\n");
+}
+
+static void unregister_self(void)
+{
+	u64 k = self_key();
+	tlock();
+	for (int i = 0; i < SLOTS; i++)
+		if (table[i].key == k) table[i].key = 0;
+	tunlock();
+}
+
+// Whether the calling thread has an entry in the table.
+int libsystem_thread_registered(void)
+{
+	u64 k = self_key();
+	int found = 0;
+	tlock();
+	for (int i = 0; i < SLOTS; i++)
+		if (table[i].key == k) found = 1;
+	tunlock();
+	return found;
+}
+
+u64 libsystem_thread_key(void) { return self_key(); }
+
+// The number of threads in the table.
+int libsystem_thread_live(void)
+{
+	int n = 0;
+	tlock();
+	for (int i = 0; i < SLOTS; i++) n += table[i].key != 0;
+	tunlock();
+	return n;
+}
+
+static struct thr *self_thr(void)
+{
+	u64 k = self_key();
+	for (int i = 0; i < SLOTS; i++)
+		if (__atomic_load_n(&table[i].key, __ATOMIC_RELAXED) == k) return &table[i];
+	return 0;
+}
+
+// errno lives in the thread's table entry; the syscall stubs reach it through these.
+__attribute__((visibility("hidden"))) int *libsystem_errno_ptr(void)
+{
+	struct thr *t = self_thr();
+	return t ? &t->err : &fallback_errno;
+}
+__attribute__((visibility("hidden"))) long libsystem_set_errno(int e)
+{
+	*libsystem_errno_ptr() = e;
+	return -1;
+}
+// A small number unique among the live threads, never 0: the owner word of a stdio lock.
+__attribute__((visibility("hidden"))) int libsystem_thread_id(void)
+{
+	struct thr *t = self_thr();
+	return t ? (int)(t - table) + 1 : 0x3fffffff;
+}
+
+// How many dlopen calls the calling thread is inside (an initialiser may dlopen or dlclose again).
+__attribute__((visibility("hidden"))) int libsystem_dl_depth_add(int d)
+{
+	static int fallback;
+	struct thr *t = self_thr();
+	int *p = t ? &t->dl_depth : &fallback;
+	return *p += d;
+}
+
+static struct tlv_state fallback_tlv; // before the thread is registered
+struct tlv_state *libsystem_tlv_state(void)
+{
+	struct thr *t = self_thr();
+	return t ? &t->tlv : &fallback_tlv;
+}
+
+// Thread-specific keys: 64 per process, each with an optional destructor that runs at thread exit.
+static void (*key_dtor[KEYS])(void *);
+static char key_used[KEYS];
+static volatile int key_lock;
+
+int libsystem_key_create(unsigned long *key, void (*dtor)(void *))
+{
+	while (__atomic_exchange_n(&key_lock, 1, __ATOMIC_ACQUIRE)) {}
+	for (int i = 0; i < KEYS; i++)
+		if (!key_used[i]) { key_used[i] = 1; key_dtor[i] = dtor; *key = (unsigned long)i; __atomic_store_n(&key_lock, 0, __ATOMIC_RELEASE); return 0; }
+	__atomic_store_n(&key_lock, 0, __ATOMIC_RELEASE);
+	return 35; // EAGAIN
+}
+int libsystem_key_delete(unsigned long key) // a later key with the same number must start empty in every thread
+{
+	int r = 22;
+	if (key >= KEYS) return r;
+	while (__atomic_exchange_n(&key_lock, 1, __ATOMIC_ACQUIRE)) {}
+	if (key_used[key]) {
+		key_used[key] = 0; key_dtor[key] = 0;
+		for (int i = 0; i < SLOTS; i++) table[i].vals[key] = 0;
+		r = 0;
+	}
+	__atomic_store_n(&key_lock, 0, __ATOMIC_RELEASE);
+	return r;
+}
+int libsystem_key_set(unsigned long key, const void *v)
+{
+	struct thr *t = self_thr();
+	if (key >= KEYS || !key_used[key] || !t) return 22;
+	t->vals[key] = v;
+	return 0;
+}
+void *libsystem_key_get(unsigned long key)
+{
+	struct thr *t = self_thr();
+	return key < KEYS && key_used[key] && t ? (void *)t->vals[key] : 0;
+}
+
+// What every thread runs last, whether its function returned or called pthread_exit: key destructors, then the table entry.
+static void thread_cleanup(void)
+{
+	struct thr *t = self_thr();
+	for (int round = 0; round < DTOR_ROUNDS; round++) {
+		int ran = 0;
+		for (int i = 0; i < KEYS; i++) {
+			const void *v = t->vals[i];
+			if (!v || !key_used[i] || !key_dtor[i]) continue;
+			t->vals[i] = 0;
+			key_dtor[i]((void *)v);
+			ran = 1;
+		}
+		if (!ran) break;
+	}
+	libsystem_tlv_thread_exit(); // last: a destructor above may have touched thread-local variables
+	unregister_self();
+}
+
+// The first code of every new thread, called by the launcher's start routine.
+void *libsystem_thread_entry(void *fn, void *arg)
+{
+	register_self();
+	void *r = ((void *(*)(void *))fn)(arg);
+	thread_cleanup();
+	return r;
+}
+
+__attribute__((noreturn)) void libsystem_thread_exit(void *ret)
+{
+	if (!svc) exit(0); // the only thread, in a launcher without a thread service
+	thread_cleanup();
+	svc->exit(ret);
+	__builtin_unreachable();
+}
+
+// Without a thread service (a launcher that offers none) every call that needs one fails: create with ENOSYS, the others with ESRCH.
+int libsystem_thread_create(void *(*fn)(void *), void *arg, size_t stack, void **h)
+{
+	if (!svc) return 78;
+	return svc->create(h, libsystem_thread_entry, (void *)fn, arg, stack);
+}
+int libsystem_thread_join(void *h, void **ret) { return svc ? svc->join(h, ret) : 3; }
+int libsystem_thread_detach(void *h) { return svc ? svc->detach(h) : 3; }
+void *libsystem_thread_host_self(void) { return svc ? svc->self() : 0; }
+
+// Reads thread_service=HEX from the apple vector (if any; trusted: only the launcher writes the vector) and registers the main thread.
+__attribute__((visibility("hidden"))) void libsystem_thread_init(char **apple)
+{
+	for (char **a = apple; a && *a; a++) {
+		const char *s = *a, *p = "thread_service=";
+		while (*p && *s == *p) s++, p++;
+		if (*p) continue;
+		u64 v = 0;
+		for (; *s; s++) v = v * 16 + (u64)(*s <= '9' ? *s - '0' : *s - 'a' + 10);
+		svc = (struct service *)v;
+	}
+	register_self();
+}
