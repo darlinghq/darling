@@ -129,6 +129,9 @@ typedef struct hv_x86_linux_vcpu_priv {
 
     vmcs_shadow_entry_t shadow[HV_VMCS_SHADOW_MAX];
     uint32_t shadow_count;
+
+    /* Last task-priority value programmed into the in-kernel LAPIC. */
+    uint32_t tpr_synced;
 } hv_x86_linux_vcpu_priv_t;
 
 /* ------------------------------------------------------------------ */
@@ -346,6 +349,34 @@ static uint64_t shadow_get_or_zero(const hv_x86_linux_vcpu_priv_t *priv,
 /* vCPU state synchronisation                                           */
 /* ------------------------------------------------------------------ */
 
+/*
+ * The task-priority register is eight bits in the local APIC page, while
+ * KVM's CR8 view of it is only the top nibble.  With an in-kernel LAPIC the
+ * full value is therefore exchanged through the LAPIC page (offset 0x80) when
+ * it changes; without one, CR8 is all KVM has.
+ */
+static int lapic_tpr_get(hv_x86_vcpu_t *st, uint8_t *tpr)
+{
+    struct kvm_lapic_state lapic;
+
+    if (x86_vcpu_ioctl(st->run_fd, KVM_GET_LAPIC, &lapic) < 0)
+        return -1;
+    memcpy(tpr, lapic.regs + 0x80, 1);
+    return 0;
+}
+
+static int lapic_tpr_set(hv_x86_vcpu_t *st, uint8_t tpr)
+{
+    struct kvm_lapic_state lapic;
+
+    if (x86_vcpu_ioctl(st->run_fd, KVM_GET_LAPIC, &lapic) < 0)
+        return -1;
+    memcpy(lapic.regs + 0x80, &tpr, 1);
+    if (x86_vcpu_ioctl(st->run_fd, KVM_SET_LAPIC, &lapic) < 0)
+        return -1;
+    return 0;
+}
+
 static int fetch_fpstate(hv_x86_vcpu_t *st, hv_x86_linux_vcpu_priv_t *priv)
 {
     int r;
@@ -395,7 +426,7 @@ static hv_return_t sync_in(hv_x86_vcpu_t *st)
     sregs.cr2 = st->cr[2];
     sregs.cr3 = st->cr[3];
     sregs.cr4 = st->cr[4];
-    sregs.cr8 = st->cr8_tpr;
+    sregs.cr8 = (st->cr8_tpr >> 4) & 0xfu;
     sregs.apic_base = st->apic_base;
 
     /*
@@ -413,6 +444,14 @@ static hv_return_t sync_in(hv_x86_vcpu_t *st)
 
     if (x86_vcpu_ioctl(st->run_fd, KVM_SET_SREGS, &sregs) < 0)
         return hv_x86_errno_to_hv(errno);
+
+    if (hv_x86_vm_state()->irqchip &&
+        (((uint32_t)st->cr8_tpr & 0xffu) != priv->tpr_synced)) {
+        uint8_t tpr = (uint8_t)st->cr8_tpr;
+
+        if (lapic_tpr_set(st, tpr) == 0)
+            priv->tpr_synced = tpr;
+    }
 
     memset(&dbg, 0, sizeof(dbg));
     dbg.db[0] = st->dr[0];
@@ -533,6 +572,15 @@ static void sync_out(hv_x86_vcpu_t *st)
         st->cr8_tpr = sregs.cr8;
         st->efer = sregs.efer;
         st->apic_base = sregs.apic_base;
+    }
+
+    if (hv_x86_vm_state()->irqchip) {
+        uint8_t tpr = 0;
+
+        if (lapic_tpr_get(st, &tpr) == 0) {
+            st->cr8_tpr = tpr;
+            priv->tpr_synced = tpr;
+        }
     }
 
     if (x86_vcpu_ioctl(st->run_fd, KVM_GET_DEBUGREGS, &dbg) == 0) {

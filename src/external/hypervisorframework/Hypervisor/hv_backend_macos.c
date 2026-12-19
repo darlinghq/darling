@@ -1,11 +1,13 @@
 /*
- * No-device backend.  Active on macOS (both slices) and on Linux for any
- * slice the KVM backends do not cover: Linux arm64 is served by
- * hv_backend_linux.c and Linux x86_64 by hv_backend_linux_x86.c.  The KVM
- * guards and this guard are complements, so exactly one backend translation
- * unit defines the backend interface on every supported slice.
+ * No-device backend.  Active on macOS for the supported slices (arm64 and
+ * x86_64) and on Linux for any of them the KVM backends do not cover: Linux
+ * arm64 is served by hv_backend_linux.c and Linux x86_64 by
+ * hv_backend_linux_x86.c.  For every supported slice exactly one of the
+ * backend files is non-empty; on an unsupported architecture (Apple never
+ * shipped a 32-bit slice) all of them are empty.
  */
 #if (defined(__APPLE__) || defined(__linux__)) && \
+    (defined(__aarch64__) || defined(__arm64__) || defined(__x86_64__)) && \
     !(defined(__linux__) && (defined(__aarch64__) || defined(__arm64__) || \
                              defined(__x86_64__)))
 

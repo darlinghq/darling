@@ -96,6 +96,9 @@ static void test_before_create(void)
     CHECK_HV_EQ(hv_capability((hv_capability_t)99, &caps), HV_BAD_ARGUMENT);
 
     CHECK_HV_EQ(hv_vm_create((hv_vm_options_t)(1ull << 63)), HV_BAD_ARGUMENT);
+    CHECK_HV_EQ(hv_vm_create(HV_VM_SPECIFY_MITIGATIONS |
+                             HV_VM_MITIGATION_A_ENABLE),
+                HV_UNSUPPORTED);
     CHECK_HV_EQ(hv_vm_destroy(), HV_BAD_ARGUMENT);
     CHECK_HV_EQ(hv_vm_map((hv_uvaddr_t)0x1000, 0x1000, 4096,
                           HV_MEMORY_READ | HV_MEMORY_WRITE),
@@ -646,8 +649,13 @@ static void test_guest_execution(void)
     CHECK_HV(hv_vcpu_write_register(vcpu, HV_X86_RBX, 0));
     CHECK_HV(hv_vcpu_write_register(vcpu, HV_X86_RCX, 0));
     CHECK_HV(hv_vcpu_write_register(vcpu, HV_X86_RDX, 0));
+    /* Task priority is eight bits; it must survive a run (LAPIC/CR8). */
+    CHECK_HV(hv_vcpu_write_register(vcpu, HV_X86_TPR, 0x10));
 
     CHECK_HV(hv_vcpu_run(vcpu));
+
+    CHECK_HV(hv_vcpu_read_register(vcpu, HV_X86_TPR, &v));
+    CHECK_EQ(v, 0x10);
 
     CHECK_HV(hv_vmx_vcpu_read_vmcs(vcpu, VMCS_RO_EXIT_REASON, &v));
     printf("   exit reason: %llu\n", (unsigned long long)v);

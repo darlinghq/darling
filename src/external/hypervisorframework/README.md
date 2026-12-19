@@ -231,10 +231,14 @@ Verification helpers:
 | `hv_vm_invalidate_tlb` (arm64) | `HV_UNSUPPORTED` — KVM has no range-scoped stage-1 flush on arm64 |
 | `hv_vcpu_config_get_ccsidr_el1_sys_reg_values` | `HV_UNSUPPORTED` — per-level CCSIDR is not exposed |
 | vCPU id reuse | not possible within one VM lifetime (see above) |
+| x86_64 VM mitigation options (`HV_VM_SPECIFY_MITIGATIONS`, `HV_VM_MITIGATION_*`) | `HV_UNSUPPORTED` — KVM applies the host's mitigations; Apple's mitigation set is not emulated |
 | x86_64 shadow VMCS | `HV_UNSUPPORTED` — KVM has no shadow-VMCS interface |
 | x86_64 `hv_vcpu_run_until` with a finite deadline | `HV_UNSUPPORTED` — KVM does not expose the VMX preemption timer; `HV_DEADLINE_FOREVER` works |
 | x86_64 managed MSRs (`hv_vcpu_enable_managed_msr`, `hv_vcpu_set_msr_access`) | `HV_UNSUPPORTED` — KVM's MSR filtering is not the VMX managed-MSR model |
 | x86_64 additional address spaces (`hv_vm_space_*`) | `HV_UNSUPPORTED` — KVM exposes one guest-physical address space per VM |
+| x86_64 `hv_vmx_get_msr_info` | `HV_SUCCESS` for `IA32_ARCH_CAPABILITIES` and `IA32_PERF_CAPABILITIES` (host value through a scratch vCPU, zero when KVM does not expose it); the remaining selectors return `HV_UNSUPPORTED` |
+| x86_64 APIC write side effects | `hv_vcpu_apic_write` updates the in-kernel LAPIC register page; EOI/ICR/timer side effects are not dispatched by `KVM_SET_LAPIC`, and `no_side_effect` is false for those offsets so the caller can act on them |
+| x86_64 `hv_vm_lapic_set_intr` | `HV_APIC_EDGE_TRIGGER_AEOI` is `HV_UNSUPPORTED`; edge and level triggers are delivered as MSIs to the vCPU's LAPIC |
 | x86_64 ATPIC port / state APIs | `HV_UNSUPPORTED` — the in-kernel PIC is not addressable through a userspace port API |
 | x86_64 APIC bus frequency | `HV_UNSUPPORTED` — the in-kernel APIC timer runs at a fixed host-derived rate |
 | x86_64 HLT exit | with an in-kernel APIC, KVM handles `HLT` itself and `KVM_RUN` blocks until an interrupt instead of returning a `VMX_REASON_HLT` exit; unmapped accesses, port I/O and the other intercepted events still exit to the VMM |

@@ -193,7 +193,7 @@ if (COMPONENT_gui_stubs)
 	add_subdirectory(WidgetKit)
 endif()
 
-# Hypervisor.framework: arm64 only, see the directory's CMakeLists.
+# Hypervisor.framework: the two 64-bit slices only, see the directory's CMakeLists.
 darling_add_unit(fw-Hypervisor Hypervisor)
 
 # Xcode also needs WebKit, even on the CLI! it may be a weak dependency (i didn't check that),

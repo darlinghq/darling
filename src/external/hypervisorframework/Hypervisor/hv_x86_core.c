@@ -255,6 +255,16 @@ hv_return_t hv_vm_create(hv_vm_options_t flags)
 
     if (flags & ~known)
         return HV_BAD_ARGUMENT;
+    /*
+     * Selecting Apple's mitigation set changes the guest's vulnerability
+     * posture; KVM applies the host's own mitigations and cannot be asked to
+     * emulate that set, so the request is refused instead of silently
+     * ignored.  HV_VM_DEFAULT and HV_VM_ACCEL_APIC are accepted.
+     */
+    if (flags & (HV_VM_SPECIFY_MITIGATIONS | HV_VM_MITIGATION_A_ENABLE |
+                 HV_VM_MITIGATION_B_ENABLE | HV_VM_MITIGATION_C_ENABLE |
+                 HV_VM_MITIGATION_D_ENABLE | HV_VM_MITIGATION_E_ENABLE))
+        return HV_UNSUPPORTED;
 
     pthread_mutex_lock(&vm->lock);
     if (vm->created) {

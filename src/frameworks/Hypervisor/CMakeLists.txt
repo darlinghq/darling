@@ -8,10 +8,12 @@
 #   x86_64   hv_backend_linux_x86.c — the x86 KVM ABI (VMCS guest state,
 #            registers, MSRs, XSAVE, the in-kernel irqchip).
 #
-# The backend files' guards are complements, so exactly one of them defines the
-# backend interface on every slice; on macOS (no __linux__) hv_backend_macos.c
-# provides the no-device harness for both slices instead. Hypervisor.framework
-# never had a 32-bit slice, so i386 stays out.
+# The backend files' guards are complements, so exactly one of them defines
+# the backend interface on every slice; on macOS (no __linux__) the
+# hv_backend_macos.c branches for arm64 and x86_64 provide the no-device
+# harness instead. Hypervisor.framework never had a 32-bit slice, so i386 stays
+# out even when DARLING_ARCHS asks for it: the target's arch list below is
+# narrowed to the 64-bit slices the build requested.
 #
 # The sources are vendored in src/external/hypervisorframework — a plain
 # directory, no submodule; this file gives them Darling's build rules and
@@ -20,6 +22,18 @@
 if (NOT DARLING_ARCHS MATCHES "x86_64|arm64")
 	return()
 endif()
+
+# Only the 64-bit slices, whatever else DARLING_ARCHS asks for.  add_framework()
+# with FAT uses DARLING_ARCHS for the fat arch flags, so narrow it here and
+# restore it after the framework target is declared.
+set(_HV_ARCHS_SAVED "${DARLING_ARCHS}")
+set(_HV_ARCHS "")
+foreach(_arch x86_64 arm64)
+	if (_arch IN_LIST DARLING_ARCHS)
+		list(APPEND _HV_ARCHS ${_arch})
+	endif()
+endforeach()
+set(DARLING_ARCHS ${_HV_ARCHS})
 
 project(Hypervisor)
 
@@ -38,9 +52,6 @@ set(HV_SUBMODULE "${CMAKE_SOURCE_DIR}/src/external/hypervisorframework")
 # redirects to vendor/linux-uapi-x86/ on __x86_64__), so it works for both
 # slices regardless of the host's own headers.
 include_directories("${HV_SUBMODULE}/vendor/linux-uapi")
-
-# The 64-bit slices, whatever else DARLING_ARCHS asks for.
-set(DARLING_LIB_ARCHS x86_64 arm64)
 
 # Only the hv_* entry points carry HV_EXPORT (default visibility); the
 # internal helpers (hv_backend_*, hv_vm_state, ...) stay out of the dylib's
@@ -87,4 +98,6 @@ add_framework(Hypervisor
 # the triple we compile for.
 target_compile_definitions(Hypervisor PRIVATE __linux__)
 
-unset(DARLING_LIB_ARCHS)
+set(DARLING_ARCHS "${_HV_ARCHS_SAVED}")
+unset(_HV_ARCHS_SAVED)
+unset(_HV_ARCHS)
