@@ -51,5 +51,10 @@ run_thr "$TM/launch_no_ops" "$R" GUEST_DARLING_MACH_MSG_MODE=fallback
 { [ "$rc" = 70 ] && grep -q "requires valid darling_mach_ops" "$TM/t.err"; } || { echo "FAIL: a launcher without host ops must refuse fallback mode: rc=$rc $(tail -3 "$TM/t.err")"; exit 4; }
 thr_pass "$TM/launch" "$R" GUEST_DARLING_MACH_MSG_MODE=fallback || { echo "FAIL: fallback rc=$rc $(cat "$TM/t.why" 2>/dev/null) $(head -c 300 "$TM/t.out") $(tail -3 "$TM/t.err")"; exit 4; }
 echo "  ok: the child saw fallback mode (a launcher without ops exits 70), and with ops the same checks pass"
+echo "== mutation: the request buffer static again (one for all threads)"
+mach_mutate bs_static libsystem_bootstrap.c 's/^\tmach_u32 m\[(NAME_MAX + 512) \/ 4\];/\tstatic mach_u32 m[(NAME_MAX + 512) \/ 4];/'
+MR="$TM/root_static"; mkdir -p "$MR/usr/lib" "$MR/app"; cp "$MUT" "$MR/usr/lib/libSystem.B.dylib"; cp "$R/app/thr_mach" "$MR/app/thr_mach"; MR="$(cd "$MR" && pwd -P)"
+if thr_pass "$TM/launch" "$MR" GUEST_DARLING_MACH_MSG_MODE=raw; then echo "FAIL: mutation 'bs_static' survived"; exit 6; fi
+echo "  ok: mutation 'bs_static' is caught (rc=$rc $(grep '^bad_lookups' "$TM/t.out" | head -1))"
 mach_no_strays
 echo "libsystem_thr_mach OK"

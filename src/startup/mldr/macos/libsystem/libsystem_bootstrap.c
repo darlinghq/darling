@@ -30,7 +30,7 @@ static mach_u32 *put_key(mach_u32 *p, const char *k)
 
 static kern_return_t bs_ask(mach_port_t bp, int id, const char *name, mach_port_t reg_port, int has_port, mach_port_t *out)
 {
-	static mach_u32 m[(NAME_MAX + 512) / 4]; // static: single-threaded libSystem, avoids stack growth
+	mach_u32 m[(NAME_MAX + 512) / 4]; // one per call: threads ask at the same time (a few KiB of stack)
 	if (!name || !*name || !bp || (has_port ? !reg_port : !out)) return KR_INVALID_ARGUMENT;
 	size_t n = strlen(name) + 1;
 	if (n - 1 > NAME_MAX) return KR_INVALID_ARGUMENT;
