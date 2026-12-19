@@ -1350,6 +1350,18 @@ err_pre_info:
 // initializer" (darlinghq/darling#1733, seen starting Xcode). The name comes from a public crash trace
 // (https://github.com/bambulab/BambuStudio/issues/12747); the signature is unknown, so this takes no
 // arguments it reads, registers nothing and returns NULL so a caller that reads a result gets a defined one.
+// Stubs: more private LaunchServices functions that programs import by name. Their parameters are not
+// established; each returns NULL / 0. Test: tests/launchservices-asn-open-stubs.c
+void* _LSASNCreate(void)
+{
+	return NULL;
+}
+
+void* _LSOpenApplicationURL(void)
+{
+	return NULL;
+}
+
 void* _LSRegisterFilePropertyProvider(void)
 {
 	return NULL;
