@@ -489,6 +489,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	classic_windows_bind(&l->env, l->img.lowmem.host);
 	classic_controls_bind(&l->env);
 	classic_files_bind(&l->env);
+	l->fork_read = classic_fork_read;
 	classic_lists_bind(&l->env);
 	classic_files_publish_tables(&l->env);
 	classic_vbl_bind(&l->env);
