@@ -24,7 +24,6 @@ add_framework(AuthKitUI
 
 	SOURCES
 		src/AuthKitUI.m
-		src/AKAuthenticationUIProviderImp.m
 		src/AKCurvePoint.m
 		src/AKRoundedPath.m
 		src/AKAuthorizationSubPaneLoginChoice.m

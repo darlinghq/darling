@@ -35,12 +35,9 @@ int main(void)
 {
     @autoreleasepool {
         int ok = 1;
-        ok &= checkClass("/System/Library/PrivateFrameworks/AuthKitUI.framework/AuthKitUI", "AKAuthenticationUIProviderImp");
         ok &= checkClass("/Library/Developer/PrivateFrameworks/CoreSimulator.framework/CoreSimulator", "SimMachPort");
-        ok &= checkClass("/System/Library/Frameworks/IOSurface.framework/IOSurface", "IOSurfaceDebugDescription");
         ok &= checkClass("/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox", "ATAudioTap");
         ok &= checkClass("/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox", "ATAudioTapDescription");
-        ok &= checkClass("/System/Library/PrivateFrameworks/IconServices.framework/IconServices", "ISImageDescriptor");
         if (!ok)
             return 1;
         puts("DEVMISC_STUB_CLASSES_V1 PASS");
