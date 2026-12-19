@@ -136,17 +136,18 @@ defaults and the host libSystem are the D0 reference (stdout, stderr and exit st
   two of them would look like the same owner of a stdio lock and could corrupt a FILE.
 - **Per-access table scan** (performance only): `libsystem_errno_ptr`, `libsystem_tlv_state` and `libsystem_thread_id` scan up to 256 table slots on every errno
   or thread-local access. A cache keyed by `tpidrro_el0` would remove it.
-- **dlopen against dlclose, and `dl_gate`.** dyld drops its lock before it runs a dlopen's initialisers (`dlopen_internal`, "release global dyld lock early"), and
-  the initialiser phase then writes the image's state (`fState`) without the lock. That field shares a 32-bit word with the mark bit (`fMarkedInUse`) that a
-  `dlclose` on another thread rewrites for every image while it collects garbage, so the unlocked store can erase the mark of an image that is still in use; dyld
-  then deletes it and a later `dlsym` or `dlclose` of its handle says `invalid handle`. Two threads loading, calling and unloading different dylibs hit this in 1
-  to 4 of 100 runs of the old test. libSystem's guard (`libsystem_dl.c`): `dlopen` claims "in flight" before it takes dyld's lock; `dlsym` and `dlopen` wait until no
-  other thread's dlopen is in flight; `dlclose` takes the lock first and checks the count while holding it (checking first leaves a gap, `dl_threads closerace` pins
-  that with a test hook), and lets go and retries until the count is zero. The same window exists in upstream dyld; the thorough fix is a dyld patch that moves
-  `fMarkedInUse` out of the `fState` word, not made here.
-  A wait gives up after 10 s (a cold first load of a fresh dylib took 2.6 s; 1 s failed cold runs) and then fails loudly instead of racing: `dlclose` returns -1, `dlsym` and `dlopen` return NULL, with the dlerror text `dlclose: timed
+- **dlopen against dlclose, and `dl_gate`.** dyld lets go of its global lock early while a dlopen runs the new image's initialisers, and afterwards updates that
+  image's load state without holding it. The "in use" mark that a dlclose on another thread resets for every image while it collects unused ones sits in the
+  same word, so the unlocked update can wipe the mark of an image that is still in use; dyld then deletes it and a later `dlsym` or `dlclose` of its handle says
+  `invalid handle`. Two threads loading, calling and unloading different dylibs hit this in 1 to 4 of 100 runs of the old test. libSystem's guard (`libsystem_dl.c`):
+  `dlopen` claims "in flight" before it takes dyld's lock; `dlsym` and `dlopen` wait until no other thread's dlopen is in flight; `dlclose` takes the lock first and
+  checks the count while holding it (checking first leaves a gap, `dl_threads closerace` pins that with a test hook), and lets go and retries until the count is
+  zero. The same window exists in upstream dyld; the thorough fix is a dyld patch that moves the mark out of that word, not made here.
+  A wait gives up after about 10 s of nanosleeps (100,000 sleeps of 100 us; each took about 384 us on this host, so roughly 4x that in wall time here; a cold first load of a fresh dylib took 2.6 s, 1 s failed cold runs) and then fails loudly instead of racing: `dlclose` returns -1, `dlsym` and `dlopen` return NULL, with the dlerror text `dlclose: timed
   out waiting for a concurrent dlopen` (or `dlsym:` or `dlopen:`; `dl_threads timeout`). So an initialiser that waits on another thread's dlopen, dlsym or dlclose gets
   an error after the limit, not a deadlock and not a corrupted image list. Left over: a `dlclose` from a caller that already holds dyld's lock (an add-image callback,
   say) cannot let go of it and spins the full limit, then fails, while another thread's dlopen is in an initialiser. `dlsym`, `dlclose`, `dladdr` and the callback
-  registrations also hold dyld's lock; `_dyld_image_count` and `_dyld_get_image_*` do not. `dlclose`'s own lock is not pinned by a probe (dyld's `removeImage` waits
-  for the image-list lock itself while a callback runs, which masks it); the check order (lock, then count) is pinned by `dl_threads closerace`.
+  registrations also hold dyld's lock; `_dyld_image_count` and `_dyld_get_image_*` do not. `dl_threads load` catches removing `dlclose`'s own lock
+  (mutation `dlclose_unlocked`); the check order (lock, then count) is pinned by `dl_threads closerace`.
+- **`pthread_exit` inside an `atexit` handler on the main thread** ends the process with status 0 and skips the remaining handlers (POSIX leaves it undefined; it does
+  not hang).

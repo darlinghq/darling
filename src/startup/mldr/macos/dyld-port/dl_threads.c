@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Ours only: dlopen, dlsym, dlclose, dlerror and image callbacks under threads. Usage: dl_threads load|err|cb|gate|join|lock|closerace|timeout. */
+/* Ours only: dlopen, dlsym, dlclose, dlerror and image callbacks under threads. Usage: dl_threads load|err|errfree|cb|gate|join|lock|closerace|timeout. */
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
 #include <pthread.h>
@@ -12,6 +12,7 @@ extern long read(int, void *, unsigned long);
 extern int fcntl(int, int, ...);
 extern void (*libsystem_dl_test_pause)(void); /* test-only exports */
 extern unsigned libsystem_dl_test_wait_ms;
+extern unsigned long libsystem_heap_bumped(void);
 extern int dup2(int, int);
 extern long write(int, const void *, unsigned long);
 extern int nanosleep(const void *, void *);
@@ -45,6 +46,7 @@ static void *failing(void *a) /* its failed dlopen leaves a message that names i
 	}
 	return (void *)bad;
 }
+static void *fail_once(void *a) { (void)a; dlopen("/app/lib/libNoneB.dylib", RTLD_NOW); return 0; } /* leaves a dlerror buffer behind */
 static void *succeeding(void *a) /* a thread that never fails sees no error, whatever the other does */
 {
 	long bad = 0;
@@ -196,6 +198,11 @@ int main(int argc, char **argv)
 		pthread_create(&t[1], 0, loader, (void *)2);
 		pthread_join(t[0], &r[0]); pthread_join(t[1], &r[1]);
 		printf("loads: bad %ld %ld, images back to the start: %s\n", (long)r[0], (long)r[1], _dyld_image_count() == start ? "yes" : "NO");
+	} else if (!strcmp(mode, "errfree")) { /* each thread's dlerror buffer is freed when the thread ends: the heap stays bounded over 1000 threads */
+		pthread_create(&t[0], 0, fail_once, 0); pthread_join(t[0], 0);
+		unsigned long before = libsystem_heap_bumped();
+		for (int i = 0; i < 1000; i++) { pthread_create(&t[0], 0, fail_once, 0); pthread_join(t[0], 0); }
+		printf("heap bounded over 1000 threads that each fail a dlopen: %s\n", libsystem_heap_bumped() - before < 65536 ? "yes" : "NO");
 	} else if (!strcmp(mode, "err")) {
 		pthread_create(&t[0], 0, failing, 0);
 		pthread_create(&t[1], 0, succeeding, 0);

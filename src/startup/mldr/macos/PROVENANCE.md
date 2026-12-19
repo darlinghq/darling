@@ -633,7 +633,8 @@ GPL-3.0-only with no APSL text.
 - The dlopen/dlclose race (`libsystem_dl.c`). Found by our own logging build of dyld (a throwaway copy with extra output around the lock and the state store,
   not part of this tree) and by reading the APSL-2.0 darling-dyld sources at the pinned SHA only to find where the state word and the lock are used
   (`ImageLoader.h` bitfield, `dyldAPIs.cpp` early release, `ImageLoader.cpp` state store, `dyld2.cpp` garbage collection). The diagnosis and the guard are
-  ours; nothing was copied, and no dyld change is in this branch.
+  ours; nothing was copied, and no dyld change is in this branch. The give-up of the waits is about 10 s of nanosleeps (100,000 sleeps of 100 us), roughly 4x
+  that in wall time on the development host.
 - Mutex layout (`libsystem_pthread.c`, `libc/include/pthread.h`). The types are our own layouts, not the platform's; a guest compiled against the SDK header
   and `PTHREAD_MUTEX_INITIALIZER` writes a nonzero signature our lock would read as held; the signature range (above 2, the largest held-lock word) is derived from the public SDK header and
   no other SDK layout is assumed. Lock and trylock return EINVAL on it. Only our own header and `pthread_mutex_init` are supported; recorded in `dyld-port/known-issues.md`, stage 6.

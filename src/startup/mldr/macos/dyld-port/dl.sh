@@ -76,6 +76,7 @@ check_all() { # root: nonzero on the first failed check
 	run_ours "$root" lock; [ "$rc" = 0 ] && [ "$(cat "$D/ours.out")" = "$(printf 'dlopen waited for the load: yes\ndlsym waited for the load: yes\ndlclose waited for the load: yes\ndladdr waited for the load: yes')" ] || { PROG=dl_main; echo "dl_threads lock: rc=$rc $(head -c 300 "$D/ours.out" | tr '\n' '|') $(head -c 200 "$D/ours.err")"; return 1; }
 	run_ours "$root" closerace; [ "$rc" = 0 ] && [ "$(cat "$D/ours.out")" = "dlclose collected images only after the other thread's initialiser finished: yes" ] || { PROG=dl_main; echo "dl_threads closerace: rc=$rc $(head -c 200 "$D/ours.out") $(head -c 200 "$D/ours.err")"; return 1; }
 	run_ours "$root" timeout; [ "$rc" = 0 ] && [ "$(cat "$D/ours.out")" = "$(printf 'dlclose -1 [dlclose: timed out waiting for a concurrent dlopen]\ndlsym NULL [dlsym: timed out waiting for a concurrent dlopen]\ndlopen NULL [dlopen: timed out waiting for a concurrent dlopen]\nafterwards dlclose 0')" ] || { PROG=dl_main; echo "dl_threads timeout: rc=$rc $(head -c 400 "$D/ours.out" | tr '\n' '|') $(head -c 200 "$D/ours.err")"; return 1; }
+	run_ours "$root" errfree; [ "$rc" = 0 ] && [ "$(cat "$D/ours.out")" = "heap bounded over 1000 threads that each fail a dlopen: yes" ] || { PROG=dl_main; echo "dl_threads errfree: rc=$rc $(head -c 200 "$D/ours.out") $(head -c 200 "$D/ours.err")"; return 1; }
 	run_ours "$root" err; [ "$rc" = 0 ] && [ "$(cat "$D/ours.out")" = "dlerror per thread: bad 0 0" ] || { PROG=dl_main; echo "dl_threads err: rc=$rc $(head -c 200 "$D/ours.out") $(head -c 200 "$D/ours.err")"; return 1; }
 	for _ in 1 2 3 4 5 6 7 8 9 10; do
 		run_ours "$root" cb; [ "$rc" = 0 ] && grep -q "other: 0$" "$D/ours.out" || { PROG=dl_main; echo "dl_threads cb: rc=$rc $(head -c 200 "$D/ours.out") $(head -c 200 "$D/ours.err")"; return 1; }
@@ -158,5 +159,7 @@ mutate dlclose_gives_up_silently libsystem_dl.c 's/libsystem_dlerror_set("dlclos
 mutate dlsym_gives_up_silently libsystem_dl.c 's/if (dl_gate(0, "dlsym: timed out waiting for a concurrent dlopen")) return 0;/dl_gate(0, "");/'
 mutate dlopen_gives_up_silently libsystem_dl.c 's/if (dl_gate(1, "dlopen: timed out waiting for a concurrent dlopen")) return 0;/if (dl_gate(1, "")) __atomic_add_fetch(\&dlopens_in_flight, 1, __ATOMIC_SEQ_CST);/'
 mutate dl_gate_never_gives_up libsystem_dl.c 's/spent < libsystem_dl_test_wait_ms \* 10/1/;s/spent >= libsystem_dl_test_wait_ms \* 10/0/'
+mutate dlerr_key_no_destructor libsystem_dyld.c 's/pthread_key_create(&dlerr_key, free)/pthread_key_create(\&dlerr_key, 0)/'
+mutate dlclose_unlocked libsystem_dl.c '/^int dlclose/,/^}/{/libsystem_dyld_lock/d;/libsystem_dyld_unlock/d;}'
 mutate callbacks_unlocked libsystem_dl.c '/^void _dyld_register_func_for_add_image/,/^}/{/libsystem_dyld_lock/d;/libsystem_dyld_unlock/d;}'
 echo "dl PASS"
