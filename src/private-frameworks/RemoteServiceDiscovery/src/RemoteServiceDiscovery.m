@@ -689,3 +689,10 @@ const char *remote_device_type_get_description(remote_device_type_t type)
 {
     return type == RSD_ANY_DEVICE ? "any" : "unknown";
 }
+
+// Stub: returns NULL; behaviour not established. The function is only linked by clients that serve a service over a
+// device tunnel, and no device can connect to a service that is listened for here.
+void *remote_service_listen_with_device(void)
+{
+    return NULL;
+}

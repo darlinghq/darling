@@ -81,6 +81,9 @@ xpc_object_t remote_service_copy_properties(remote_service_t service) XPC_RETURN
 int remote_service_connect_socket(remote_service_t service, int fd);
 int remote_service_create_connected_socket(remote_service_t service);
 
+// Stub: returns NULL; behaviour not established (the signature is not documented).
+void *remote_service_listen_with_device(void);
+
 __END_DECLS
 
 #endif
