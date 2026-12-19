@@ -247,8 +247,18 @@ static int16_t mock_nav_dispose_reply(void *reply)
 	return -128;  /* userCanceledErr: any nonzero answer that is not the stale one of a Pascal result space */
 }
 
+static uint64_t mock_microsecond_count;
+
+static void mock_microseconds(uint64_t *out)
+{
+	*out = mock_microsecond_count;
+	mock_microsecond_count += 0x100000001ull;
+}
+
 void (*classic_glue_import(const char *name))(void)
 {
+	if (strcmp(name, "Microseconds") == 0)
+		return (void (*)(void))mock_microseconds;
 	if (strcmp(name, "DrawThemeMenuTitle") == 0)
 		return (void (*)(void))mock_draw_theme_menu_title;
 	if (strcmp(name, "DrawThemeMenuItem") == 0)
@@ -874,6 +884,17 @@ static void check_model(enum classic_model model, const char *label)
 		snprintf(what, sizeof what, "%s: a fault outside every loaded segment reports the address only", label);
 		snprintf(want, sizeof want, "at pc 0x%08x\n", APP(&s));
 		CHECK(what, run_at(&s, APP(&s)) == CLASSIC_EXIT_FAILURE && said(&s, want) && !said(&s, "CODE"));
+	}
+	teardown(&s);
+
+	/* _Microseconds: the 64-bit count in A0 (high) and D0 (low), as the Time Manager's inline code reads it; two calls give two counts */
+	if (setup(&s, model)) {
+		mock_microsecond_count = 0x0000000A12345678ull;
+		PUT(&s, APP(&s), 0xA193, 0x23C8, HI(OUT(&s)), LO(OUT(&s)), 0x23C0, HI(OUT(&s) + 4), LO(OUT(&s) + 4),  /* _Microseconds; MOVE.L A0,OUT; MOVE.L D0,OUT+4 */
+			0xA193, 0x23C8, HI(OUT(&s) + 8), LO(OUT(&s) + 8), 0x23C0, HI(OUT(&s) + 12), LO(OUT(&s) + 12), 0x4E75);
+		snprintf(what, sizeof what, "%s: _Microseconds returns the high long in A0 and the low long in D0, and each call asks for the count again", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && rd32(&s, OUT(&s)) == 0xA && rd32(&s, OUT(&s) + 4) == 0x12345678u
+			&& rd32(&s, OUT(&s) + 8) == 0xB && rd32(&s, OUT(&s) + 12) == 0x12345679u);
 	}
 	teardown(&s);
 

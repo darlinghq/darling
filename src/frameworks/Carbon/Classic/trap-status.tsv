@@ -170,6 +170,8 @@ FracSqrt	darling
 FracSin	darling
 FracCos	darling
 FixATan2	darling
+Microseconds	classic	the microsecond clock, the count in A0 (high) and D0 (low) (classic_run.c, over Darling's CarbonCore Microseconds)
+LongMul	classic	the product of two longs as an Int64Bit, a Toolbox Utility only the classic Toolbox has (classic_toolutil.c)
 Fix2X	classic	Fixed to a SANE extended number, the SANE-style stack call (classic_fixconv.c)
 Frac2X	classic	Fract to a SANE extended number, the same call (classic_fixconv.c)
 R_X2Fix	classic	SANE extended number to Fixed, a Pascal function that takes the number by address (classic_fixconv.c)
@@ -193,6 +195,9 @@ StuffHex	darling
 Random	darling	Carbon's generator; qd.randSeed is kept equal to Carbon's seed around every trap (classic_grafport_set_rand_seed_slot)
 AddPt	darling
 SubPt	darling
+DeltaPoint	darling	QuickDraw point difference (QD, QDRects.c)
+SlopeFromAngle	darling	QuickDraw angle to slope (QD, QDRects.c)
+AngleFromSlope	darling	QuickDraw slope to angle (QD, QDRects.c, QUIRK on the rounding)
 SetPt	darling
 EqualPt	darling
 SetRect	darling

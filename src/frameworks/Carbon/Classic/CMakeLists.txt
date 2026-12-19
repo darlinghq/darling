@@ -127,7 +127,7 @@ add_test(NAME classic_nm1_check COMMAND ${Python3_EXECUTABLE} -B -I ${CLASSIC_RO
 # those functions by name and leaves them undefined; the tests link mocks, the ppc slice links Carbon.
 # classic_glue_mocks.c holds weak stand-ins of every Darling function the glue calls (a test's own definition replaces one), and the
 # record of the last call they made (classic_mock_last), for the tests that run 68k code through the glue (check_glue_68k.c).
-add_library(classic_glue STATIC classic_glue.c classic_adb.c classic_callback.c classic_gestalt.c classic_events.c classic_strings.c classic_fixconv.c ${CLASSIC_GEN_DIR}/classic_glue_gen.c
+add_library(classic_glue STATIC classic_glue.c classic_adb.c classic_callback.c classic_gestalt.c classic_events.c classic_strings.c classic_fixconv.c classic_toolutil.c ${CLASSIC_GEN_DIR}/classic_glue_gen.c
 	${CLASSIC_GEN_DIR}/classic_glue_mocks.c)
 add_dependencies(classic_glue classic_gen_tables)
 target_link_libraries(classic_glue PUBLIC classic_image)
@@ -153,6 +153,10 @@ add_executable(test_classic_strings ${CLASSIC_TESTS}/check_strings.c)
 target_include_directories(test_classic_strings PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_strings PRIVATE classic_glue)
 add_test(NAME classic_strings COMMAND test_classic_strings)
+add_executable(test_classic_toolutil ${CLASSIC_TESTS}/check_toolutil.c)
+target_include_directories(test_classic_toolutil PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_toolutil PRIVATE classic_glue)
+add_test(NAME classic_toolutil COMMAND test_classic_toolutil)
 
 # The same generator over the lines of trap-status.tsv that serve the classic Event Manager (plan task T7) and Delay (plan task
 # T5c, which shares the Ticks offset), copied unchanged, so that its tests link only the mocks of these and not those of every other trap.
