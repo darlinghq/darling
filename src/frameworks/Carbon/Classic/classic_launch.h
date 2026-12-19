@@ -51,8 +51,9 @@ struct classic_launch {
 	const char *res_path;                   /* the application's path and file as classic_launch_prepare got them, which the caller keeps: where its resource fork is read from (cfm_resfork_read) */
 	const struct cfm_file *res_file;
 	/* Set by the run loop: the CODE resource that _LoadSeg gets comes through the routine in the Resource Manager's check-load vector, if the program has
-	   patched one (classic_run.c, segment_code_hook): 1 with the bytes of the resource (valid until the next trap), 0 to read it as usual. */
-	int (*code_hook)(void *ctx, int16_t id, const uint8_t **data, uint32_t *size);
+	   patched one (classic_run.c, segment_code_hook): 1 with the bytes of the resource (valid until the next trap) and, in *handle, the guest address
+	   of the locked handle in the zone that holds them, 0 to read it as usual. */
+	int (*code_hook)(void *ctx, int16_t id, const uint8_t **data, uint32_t *size, uint32_t *handle);
 	void *code_hook_ctx;
 	struct classic_carbon_host carbon;
 	struct classic_image img;
@@ -68,7 +69,9 @@ struct classic_launch {
 	struct classic_mirror mirror;
 	struct classic_grafport qd;  /* the shadow ports of the application (a 68k launch only) */
 	struct classic_carbon seam;  /* what the layers above the heap allocate through: classic_mem_seam (the zone's allocation for 24-bit addressing) */
-	struct classic_code_block { int16_t id; uint32_t at; } *code;  /* the CODE resources copied into the zone (24-bit addressing) */
+	/* the CODE resources of the zone (24-bit addressing): the resource's handle of the zone (the segment runs from the handle's own block, locked
+	   while it is loaded, as from a CODE handle of a Mac, and is not copied), or a copy in a nonrelocatable block at `at` for a resource that is not in the zone */
+	struct classic_code_block { int16_t id; uint32_t at, handle; } *code;
 	size_t ncode, capcode;
 	/* GetDiskFragment's file read (classic_fork_read, set by the run loop's launch; NULL where classic_files.c is not linked): classic_run.c hands it
 	   to the CFM front end, whose selector 2 is not served without it */
