@@ -389,6 +389,7 @@ int main(int argc, char ** argv)
 	}
 	checkPrefixOwner();
 	ensureSystemAccounts();
+	ensureSystemDirLinks();
 	ensureZoneinfoLink();
 	ensureGlobalPreferences();
 	ensureSharedTmpModes();
@@ -2935,6 +2936,21 @@ void ensureGlobalPreferences()
 	restoreRootIds();
 }
 
+// macOS has /tmp and /var as links to /private/tmp and /private/var, and the guest's install layout has the
+// same links. A prefix made by an older launcher (and one that was just set up, which starts with
+// directories) has directories of its own that hide them, so a file is at /tmp/x and not at /private/tmp/x.
+// They are replaced by the links, their contents moved, when no container is running and everything can
+// be moved; otherwise the prefix is left as it is.
+void ensureSystemDirLinks()
+{
+	if (getInitProcess() != 0)
+		return;
+
+	useInvokingIds();
+	launcherLinkPrefixSystemDirs(prefix);
+	restoreRootIds();
+}
+
 // The shared temporary directories are 01777 on macOS (every user may create files there, only the
 // owner may delete them). Directories the prefix made earlier with 0755 are repaired when no
 // container is running, where a change made from outside is not seen reliably.
@@ -3294,6 +3310,7 @@ static int prefixCreate(const char* path, bool json)
 	}
 	checkPrefixOwner();
 	ensureSystemAccounts();
+	ensureSystemDirLinks();
 	ensureZoneinfoLink();
 	ensureGlobalPreferences();
 	ensureSharedTmpModes();
@@ -3328,6 +3345,7 @@ static int prefixUpdate(const char* path, bool json)
 	// launcher runs them all every time.
 	checkPrefixOwner();
 	ensureSystemAccounts();
+	ensureSystemDirLinks();
 	ensureZoneinfoLink();
 	ensureGlobalPreferences();
 	ensureSharedTmpModes();
