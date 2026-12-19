@@ -17,6 +17,8 @@ int close(int);
 off_t lseek(int, off_t, int);
 int unlink(const char *);
 int isatty(int);
+unsigned sleep(unsigned);
+int usleep(unsigned);
 pid_t getpid(void);
 void _exit(int) __attribute__((__noreturn__));
 extern char **environ;
