@@ -42,7 +42,11 @@ struct classic_cfm {
 	size_t registered_count, registered_capacity;
 	cfm_rd_read read;   /* guest memory, for the A5 word of a vector */
 	void *read_ctx;
-	unsigned loads;         /* the calls of GetMemFragment so far: one that sees it move had its init routine load something */
+	unsigned loads;         /* the calls of GetMemFragment and GetDiskFragment so far: one that sees it move had its init routine load something */
+	/* The disk read of GetDiskFragment: length bytes (0: to the end) of the data fork of the file the 70-byte specification names, from offset, in a
+	   malloc'd buffer (*buf, *got) that the call frees; an OSErr, with *buf NULL, on failure. Set by the engine after classic_cfm_init; NULL (the
+	   default) leaves the selector not served. Called with the engine lock held, a synchronous local read that never calls back in. */
+	int16_t (*read_fork)(const void *spec, uint32_t offset, uint32_t length, uint8_t **buf, uint32_t *got);
 	char load_error[200];   /* why the last GetMemFragment failed that had a reason to give: the hook's, or what preparing the container said (an import is named) */
 };
 

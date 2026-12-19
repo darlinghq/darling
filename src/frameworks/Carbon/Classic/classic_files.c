@@ -30,7 +30,7 @@ enum {
 	FSSPEC_SIZE = 70,
 	PB_IOVDRVINFO = 72,                                     /* ioVDrvInfo of VolumeParam: the drive number of the volume */
 	VOL_ONLIN_ERR = -55, NS_DRV_ERR = -56,
-	NSV_ERR = -35, FNF_ERR = -43, PARAM_ERR = -50, TMWDO_ERR = -121,
+	NSV_ERR = -35, FNF_ERR = -43, PARAM_ERR = -50, TMWDO_ERR = -121, EOF_ERR = -39, FRAG_NO_MEMORY = -2809, FS_FROM_START = 1,
 };
 
 /* Darling's File Manager, late bound (the layer is linked with no framework) */
@@ -69,6 +69,10 @@ CLASSIC_LATE_VOID(HCreateResFile, (int16_t volume, int32_t dir, const void *name
 CLASSIC_LATE(int16_t, FSMakeFSSpec, (int16_t volume, int32_t dir, const void *name, void *spec), (volume, dir, name, spec))
 CLASSIC_LATE(int16_t, FSpOpenDF, (const void *spec, int8_t permission, int16_t *ref), (spec, permission, ref))
 CLASSIC_LATE(int16_t, FSpOpenRF, (const void *spec, int8_t permission, int16_t *ref), (spec, permission, ref))
+CLASSIC_LATE(int16_t, FSRead, (int16_t ref, int32_t *count, void *buffer), (ref, count, buffer))
+CLASSIC_LATE(int16_t, GetEOF, (int16_t ref, int32_t *eof), (ref, eof))
+CLASSIC_LATE(int16_t, SetFPos, (int16_t ref, int16_t mode, int32_t offset), (ref, mode, offset))
+CLASSIC_LATE(int16_t, FSClose, (int16_t ref), (ref))
 CLASSIC_LATE(int16_t, FSpCreate, (const void *spec, uint32_t creator, uint32_t type, int16_t script), (spec, creator, type, script))
 CLASSIC_LATE(int16_t, FSpDirCreate, (const void *spec, int16_t script, int32_t *created), (spec, script, created))
 CLASSIC_LATE(int16_t, FSpDelete, (const void *spec), (spec))
@@ -813,6 +817,49 @@ int16_t classic_FSpSetFInfo(const void *spec, const void *info) { WITH_SPEC(FSpS
 int16_t classic_FSpRename(const void *spec, const void *new_name) { WITH_SPEC(FSpRename(s, new_name)); }
 int16_t classic_FSpSetFLock(const void *spec) { WITH_SPEC(FSpSetFLock(s)); }
 int16_t classic_FSpRstFLock(const void *spec) { WITH_SPEC(FSpRstFLock(s)); }
+
+/* Reads length bytes of the data fork of the file a specification names, from offset (GUESS C153): length 0 is to the end of the fork. A range
+   that is not inside the fork, and a short read, are eofErr; an empty range is paramErr; the sum is made in 64 bits and checked before the
+   buffer is allocated. The buffer (malloc) is the caller's to free; the fork is closed on every path after it was opened. */
+int16_t classic_fork_read(const void *spec, uint32_t offset, uint32_t length, uint8_t **buf, uint32_t *got)
+{
+	int16_t ref, err;
+	int32_t eof = 0, count;
+	uint64_t end;
+	uint8_t *data;
+
+	*buf = NULL;
+	*got = 0;
+	if ((err = classic_FSpOpenDF(spec, 1, &ref)) != 0)   /* fsRdPerm */
+		return err;
+	if ((err = GetEOF(ref, &eof)) != 0)
+		goto done;
+	end = length == 0 ? (uint64_t)(uint32_t)eof : (uint64_t)offset + length;
+	if (offset > (uint32_t)eof || end > (uint32_t)eof) {
+		err = EOF_ERR;
+		goto done;
+	}
+	if (end == offset) {
+		err = PARAM_ERR;
+		goto done;
+	}
+	if ((data = malloc((size_t)(end - offset))) == NULL) {
+		err = FRAG_NO_MEMORY;
+		goto done;
+	}
+	count = (int32_t)(end - offset);
+	if ((err = SetFPos(ref, FS_FROM_START, (int32_t)offset)) == 0 && (err = FSRead(ref, &count, data)) == 0 && count != (int32_t)(end - offset))
+		err = EOF_ERR;
+	if (err != 0) {
+		free(data);
+		goto done;
+	}
+	*buf = data;
+	*got = (uint32_t)count;
+done:
+	FSClose(ref);
+	return err;
+}
 
 /* The two-specification calls: both specifications are turned into the volume and directory they stand for. */
 int16_t classic_FSpCatMove(const void *source, const void *dest)
