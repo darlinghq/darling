@@ -90,6 +90,7 @@
   "fw-MediaPlayer": {"dirs": ["src/frameworks/MediaPlayer"], "deps": []},
   "fw-MediaToolbox": {"dirs": ["src/frameworks/MediaToolbox"], "deps": []},
   "fw-Message": {"dirs": ["src/frameworks/Message"], "deps": []},
+  "fw-MetalPerformanceShadersGraph": {"dirs": ["src/frameworks/MetalPerformanceShadersGraph"], "deps": []},
   "fw-ModelIO": {"dirs": ["src/frameworks/ModelIO"], "deps": []},
   "fw-MultipeerConnectivity": {"dirs": ["src/frameworks/MultipeerConnectivity"], "deps": []},
   "fw-NaturalLanguage": {"dirs": ["src/frameworks/NaturalLanguage"], "deps": []},
