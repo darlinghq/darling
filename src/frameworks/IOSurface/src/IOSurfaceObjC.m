@@ -2549,3 +2549,19 @@ IOSurfaceID IOSurfaceGetID(IOSurfaceRef buffer)
 		return 0;
 	return ((ImplData*) ((IOSurface*) buffer)->_impl)->surface->surfaceID;
 }
+
+@implementation IOSurface (RemoteServer)
+
+// The server of the "Remote" service (IOSurfaceRemoteServer.m) shares a surface's memory object with
+// its clients.
+- (BOOL)_getSharedMemory:(void **)address length:(size_t *)length
+{
+	ImplData* data = (ImplData*) _impl;
+	if (!data->mapping)
+		return NO;
+	*address = data->mapping;
+	*length = data->mappingSize;
+	return YES;
+}
+
+@end
