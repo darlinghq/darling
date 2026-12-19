@@ -2,7 +2,7 @@
 //
 // C strings in the double-byte Mac script encodings (Japanese, Traditional and Simplified Chinese, Korean) convert
 // when they only hold plain ASCII characters, such as hex digits: the single-byte range of those encodings is ASCII.
-// Bytes above 0x7F (the double-byte part) have no mapping here and fail like any unavailable encoding.
+// (The checks hold on macOS too; the double-byte part of these encodings is not covered.)
 //
 // Contract: CFString Reference (CFStringCreateWithCString, CFStringAppendCString, CFStringCreateMutable;
 // CFStringBuiltInEncodings / CFStringEncodingExt.h). Prints a line for each check and PASS or FAIL at the end.
@@ -34,8 +34,8 @@ int main(void)
 	for (size_t i = 0; i < sizeof encodings / sizeof *encodings; i++) {
 		CFStringEncoding encoding = encodings[i];
 
-		CFStringRef text = CFStringCreateWithCString(NULL, "3c3f786d6c 20Hello, World!", encoding);
-		expect(text && CFStringCompare(text, CFSTR("3c3f786d6c 20Hello, World!"), 0) == kCFCompareEqualTo,
+		CFStringRef text = CFStringCreateWithCString(NULL, "3c3f786d6c 20Hello, World! ~", encoding);
+		expect(text && CFStringCompare(text, CFSTR("3c3f786d6c 20Hello, World! ~"), 0) == kCFCompareEqualTo,
 			"encoding %d: an ASCII C string converts", (int)encoding);
 
 		// appending one character at a time (hex digits of a data blob)
@@ -47,12 +47,8 @@ int main(void)
 		expect(CFStringGetLength(hex) == 16 && CFStringCompare(hex, CFSTR("a5a5a5a5a5a5a5a5"), 0) == kCFCompareEqualTo,
 			"encoding %d: CFStringAppendCString appends ASCII characters", (int)encoding);
 
-		CFStringRef high = CFStringCreateWithCString(NULL, "\x93\xfa\x96\x7b", encoding);
-		expect(high == NULL, "encoding %d: double-byte text, which has no mapping here, is refused", (int)encoding);
 		if (text)
 			CFRelease(text);
-		if (high)
-			CFRelease(high);
 		CFRelease(hex);
 	}
 
