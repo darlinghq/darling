@@ -92,6 +92,17 @@ struct run {
 		uint32_t map_handle;    /* the handle of the copy of the map, in the system heap */
 		uint32_t mark;          /* the file mark of the Read calls on its file reference number */
 	} cl;
+	/* The traps that had no routine in this run, when DARLING_M68K_UNSERVED=report (the untranslated-trap report) */
+	struct unserved {
+		uint32_t stub;          /* the stub's index */
+		uint16_t word;
+		uint32_t count;
+		uint32_t first;         /* the address of the trap instruction, or of the stub when the stack does not tell */
+		int at_stub;            /* first is the stub's address */
+		char where[48];         /* the first call's place, formatted when it happened (the loaded segments change) */
+	} *unserved;
+	unsigned nunserved, unserved_cap;
+	int report_unserved, unserved_printed;
 	struct tstate *serving; /* the state that serves the trap now (the engine's thread's), for a routine of the loader that runs the program's code */
 };
 
@@ -635,6 +646,72 @@ static void report_stub(struct run *r, struct tstate *t, uint32_t n)
 		fprintf(r->err, "LaunchCFMApp: %s: native stub %u has no routine (pc 0x%08x)\n", r->path, n, pc);
 }
 
+
+/* The untranslated-trap report. With DARLING_M68K_UNSERVED=report a call of a trap that has no routine is answered the way a trap that is
+   not implemented is on a Mac (the OS error unimpErr, -4, in D0; the stub returns with no argument removed from the stack, since which
+   arguments the trap takes is not known) and is counted, so that one run names every trap the program needs that is not served. The
+   program may misbehave after the first Toolbox trap it gets this way, since the arguments stay on the stack. Reports nothing without
+   the variable. Returns 1 when the trap was counted and the run goes on. */
+static int note_unserved(struct run *r, struct tstate *t, uint32_t n)
+{
+	const struct classic_launch *l = r->l;
+	const struct classic_stub *st = n < l->img.nstubs ? &l->img.stubs[n] : NULL;
+	struct classic_regs *regs = (struct classic_regs *)t->regs;
+	const struct classic_glue_env env = l->env;
+	uint32_t site;
+	unsigned i;
+
+	if (!r->report_unserved || st == NULL || st->name == NULL || (st->kind != CLASSIC_STUB_TOOLBOX && st->kind != CLASSIC_STUB_OS))
+		return 0;
+	for (i = 0; i < r->nunserved && r->unserved[i].stub != n; i++)
+		;
+	if (i == r->nunserved) {
+		struct unserved *u;
+
+		if (r->nunserved == r->unserved_cap) {
+			unsigned cap = r->unserved_cap ? 2 * r->unserved_cap : 32;
+			void *p = realloc(r->unserved, cap * sizeof *r->unserved);
+
+			if (p == NULL)
+				return 0;
+			r->unserved = p;
+			r->unserved_cap = cap;
+		}
+		u = &r->unserved[r->nunserved++];
+		memset(u, 0, sizeof *u);
+		u->stub = n;
+		u->word = trap_word(t, st);
+		site = trap_site(r, t, st);
+		u->at_stub = site == 0;
+		u->first = site != 0 ? site : reg32(t, offsetof(struct m68k_regs, pc));
+		if (site != 0)
+			where(r, site, u->where, sizeof u->where);
+		else
+			snprintf(u->where, sizeof u->where, "stub pc 0x%08x", u->first);
+	}
+	r->unserved[i].count++;
+	cg_set_d(regs, 0, (uint32_t)(int32_t)-4);  /* unimpErr */
+	cg_rts(&env, regs, 0);
+	return 1;
+}
+
+/* Prints the report of note_unserved once, when the run ends: one line per trap, in the order they were first met */
+static void print_unserved(struct run *r)
+{
+	unsigned i;
+
+	if (r->unserved_printed || r->nunserved == 0)
+		return;
+	r->unserved_printed = 1;
+	fprintf(r->err, "LaunchCFMApp: %s: %u trap%s had no routine in this run (trap word, name, calls, first call):\n", r->path, r->nunserved,
+		r->nunserved == 1 ? "" : "s");
+	for (i = 0; i < r->nunserved; i++) {
+		const struct unserved *u = &r->unserved[i];
+
+		fprintf(r->err, "LaunchCFMApp: %s:   0x%04X %s %u %s\n", r->path, u->word, r->l->img.stubs[u->stub].name, u->count, u->where);
+	}
+}
+
 /* ---- the engine lock ---- */
 
 static int engine_held_by_me(struct run *r)
@@ -800,6 +877,8 @@ static int pump(struct run *r, struct tstate *t)
 				continue;
 			if (served == -1)
 				return PUMP_EXIT;
+			if (served == 0 && note_unserved(r, t, M68K_EVENT_ARG(event)))
+				continue;
 			if (served == 0)
 				report_stub(r, t, M68K_EVENT_ARG(event));
 			return PUMP_FAIL;
@@ -994,8 +1073,10 @@ static const char *call_routine_on(struct run *r, struct tstate *t, uint32_t pro
 	t->regs_at = saved_at;
 	if (st == PUMP_EXIT)
 		quit_exit(r, 0);  /* ExitToShell ends the process, from inside a routine called back as from the application itself */
-	if (st != PUMP_RETURN)
+	if (st != PUMP_RETURN) {
+		print_unserved(r);
 		exit(CLASSIC_EXIT_FAILURE);  /* already reported: a crash runs no clean-up (RT 9-8 ties it to ExitToShell, GUESS C107) */
+	}
 	for (k = 0; k < nbufs; k++)
 		if (!bufs[k].read_only)
 			memcpy(bufs[k].host, cg_host(env, copies[k]), bufs[k].size);
@@ -1279,8 +1360,10 @@ static uint32_t run_resource_hook(struct run *r, struct tstate *t, uint32_t hook
 	t->regs_at = saved_at;
 	if (st == PUMP_EXIT)
 		quit_exit(r, 0);
-	if (st != PUMP_RETURN)
+	if (st != PUMP_RETURN) {
+		print_unserved(r);
 		exit(CLASSIC_EXIT_FAILURE);
+	}
 	/* the map may have moved while the routine ran: its handle says where it is now */
 	return classic_get32(cg_host(env, master_of(r, r->cl.map_handle) + offset + 8));
 }
@@ -1613,6 +1696,7 @@ static void run_app_term(struct run *r)
 static void quit_exit(struct run *r, int status)
 {
 	run_app_term(r);
+	print_unserved(r);
 	exit(status);
 }
 
@@ -1767,8 +1851,10 @@ static const char *call_register_routine(struct run *r, struct tstate *t, uint32
 	t->regs_at = saved_at;
 	if (st == PUMP_EXIT)
 		quit_exit(r, 0);
-	if (st != PUMP_RETURN)
+	if (st != PUMP_RETURN) {
+		print_unserved(r);
 		exit(CLASSIC_EXIT_FAILURE);
+	}
 	*d0_out = classic_get32((const uint8_t *)&regs->d[0]);
 	*a0_out = classic_get32((const uint8_t *)&regs->a[0]);
 	return NULL;
@@ -1930,6 +2016,7 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	int status;
 
 	pthread_mutex_init(&r.lock, NULL);
+	r.report_unserved = getenv(CLASSIC_UNSERVED_ENV) != NULL && !strcmp(getenv(CLASSIC_UNSERVED_ENV), "report");
 	if (pthread_once(&states_once, states_key_make) != 0 || !states_key_ok || !host->map(host->ctx, REG_BLOCK_BYTES, &r.main.regs, &r.main.regs_at)) {
 		fprintf(err, "LaunchCFMApp: %s: no memory for the engine's registers\n", path);
 		return CLASSIC_EXIT_FAILURE;
@@ -1981,6 +2068,7 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 		}
 	}
 	r.ended = 1;
+	print_unserved(&r);
 	engine_unlock(&r);
 	classic_callable_end();  /* Timer's service thread may be inside run_is_68k_address or a fire that waits for the mask */
 	pthread_mutex_lock(&states_lock);  /* a thread that ends from now on frees its state; the idle ones go now */
@@ -2003,6 +2091,7 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	l->env.checked_resource = NULL;
 	l->code_hook_ctx = NULL;
 	free(r.cl.fork);
+	free(r.unserved);
 	classic_gestalt_reset();  /* its selector functions hold &r, which ends here */
 	m68k_destroy(r.ctx);
 	if (r.cfm_ready)
