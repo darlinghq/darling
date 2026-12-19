@@ -193,6 +193,9 @@ if (COMPONENT_gui_stubs)
 	add_subdirectory(WidgetKit)
 endif()
 
+# Hypervisor.framework: the two 64-bit slices only, see the directory's CMakeLists.
+darling_add_unit(fw-Hypervisor Hypervisor)
+
 # Xcode also needs WebKit, even on the CLI! it may be a weak dependency (i didn't check that),
 # but what we do is we build our stub if the `webkit` component isn't enabled. With it,
 # the real WebKit is built (see src/external/WebKit/darling).
