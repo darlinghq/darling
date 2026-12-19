@@ -318,6 +318,49 @@ int main(int argc, char **argv)
 		xpc_release(memory);
 		[server stop];
 		[server release];
+
+		// A server built on a listener its caller made, which is how the render server of the iOS Simulator
+		// creates it: the caller hands over an anonymous listener connection and an options dictionary, and
+		// the clients reach the server through the listener's endpoint (observed with the Simulator's
+		// render server and its client; the options it passes are empty).
+		dispatch_queue_t queue = dispatch_queue_create("iosurface-remote-server-test.listener", DISPATCH_QUEUE_SERIAL);
+		xpc_connection_t listener = xpc_connection_create(NULL, queue);
+		CHECK(listener != NULL);
+		IOSurfaceRemoteServer *adopting = [[IOSurfaceRemoteServer alloc] initWithListener: listener options: @{}];
+		CHECK(adopting != nil);
+		xpc_endpoint_t endpoint = xpc_endpoint_create(listener);
+		CHECK(endpoint != NULL);
+		g_connection = xpc_connection_create_from_endpoint(endpoint);
+		xpc_connection_set_event_handler(g_connection, ^(xpc_object_t event) {});
+		xpc_connection_resume(g_connection);
+
+		reply = call(method(0, 0));
+		CHECK(xpc_get_type(reply) == XPC_TYPE_DICTIONARY);
+		CHECK_ERROR(reply, 0);
+		CHECK(xpc_dictionary_get_uint64(reply, "ProtocolVersion") == 1);
+		xpc_release(reply);
+
+		request = method(2, 0);
+		setSerialized(request, "PropertiesDictionary", @{
+			(NSString *) kIOSurfaceWidth: @16,
+			(NSString *) kIOSurfaceHeight: @16,
+			(NSString *) kIOSurfaceBytesPerElement: @4,
+			(NSString *) kIOSurfacePixelFormat: @((uint32_t) 'BGRA'),
+		});
+		reply = call(request);
+		CHECK_ERROR(reply, 0);
+		state = xpc_dictionary_get_data(reply, "SurfaceState", &length);
+		CHECK(state && length == 0x48);
+		CHECK(u32At(state, 0x0c) == 16 && u32At(state, 0x10) == 16);
+		uint32_t adoptedID = u32At(state, 0x04);
+		xpc_release(reply);
+		reply = call(method(3, adoptedID));
+		CHECK_ERROR(reply, 0);
+		xpc_release(reply);
+
+		xpc_connection_cancel(g_connection);
+		[adopting stop];
+		[adopting release];
 	}
 	printf("ok\n");
 	return 0;

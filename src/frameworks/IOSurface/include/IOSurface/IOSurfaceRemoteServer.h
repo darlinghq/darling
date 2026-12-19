@@ -19,6 +19,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #import <Foundation/Foundation.h>
 #include <dispatch/dispatch.h>
+#include <xpc/xpc.h>
 
 // The server of the IOSurface "Remote" service: the service through which a process that has no
 // IOSurface kernel connection of its own (such as a process in the iOS Simulator) creates, shares and
@@ -41,6 +42,11 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 // Creates a server and starts it: it serves kIOSurfaceRemoteServiceName until it is stopped or released.
 - (instancetype)init;
+
+// Creates a server that answers the clients of a listener connection the caller made for the service (the
+// render server of the iOS Simulator creates its own); the server sets the listener's handler and resumes
+// it. options is currently unused (the caller passes an empty dictionary).
+- (instancetype)initWithListener:(xpc_connection_t)listener options:(NSDictionary *)options;
 
 // Starts (again) and stops answering requests. The server must stay alive for as long as clients use it
 // (a client exits when it loses its connection).

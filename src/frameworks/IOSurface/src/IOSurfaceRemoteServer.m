@@ -187,13 +187,24 @@ static uint32_t numberProperty(NSDictionary *properties, CFStringRef key)
 
 - (instancetype)init
 {
+	return [self initWithListener: NULL options: nil];
+}
+
+// The initialiser the render server of the iOS Simulator calls (observed in Darling): it hands over the
+// listener connection it created for the service, and an (empty) options dictionary. Without a listener the
+// server registers the service itself.
+- (instancetype)initWithListener:(xpc_connection_t)listener options:(NSDictionary *)options
+{
 	if ((self = [super init]))
 	{
 		_queue = dispatch_queue_create("com.apple.IOSurface.Remote.server", DISPATCH_QUEUE_SERIAL);
 		_surfaces = [[NSMutableDictionary alloc] init];
 		_clients = [[NSMutableSet alloc] init];
 		// A server answers requests from its creation until it is stopped or released.
-		[self start];
+		if (listener)
+			[self serveOn: xpc_retain(listener)];
+		else
+			[self start];
 	}
 	return self;
 }
@@ -212,15 +223,23 @@ static uint32_t numberProperty(NSDictionary *properties, CFStringRef key)
 	if (_listener)
 		return;
 
-	_listener = xpc_connection_create_mach_service(kIOSurfaceRemoteServiceName, _queue, XPC_CONNECTION_MACH_SERVICE_LISTENER);
-	if (!_listener)
-		return;
-	xpc_connection_set_event_handler(_listener, ^(xpc_object_t event) {
+	xpc_connection_t listener = xpc_connection_create_mach_service(kIOSurfaceRemoteServiceName, _queue, XPC_CONNECTION_MACH_SERVICE_LISTENER);
+	if (listener)
+		[self serveOn: listener];
+}
+
+// Answers the clients of a listener; takes over the caller's reference to it.
+- (void)serveOn:(xpc_connection_t)listener
+{
+	_listener = listener;
+	// every request, and the accepting of clients, is handled on the server's queue
+	xpc_connection_set_target_queue(listener, _queue);
+	xpc_connection_set_event_handler(listener, ^(xpc_object_t event) {
 		if (xpc_get_type(event) != XPC_TYPE_CONNECTION)
 			return;
 		[self acceptClient: (xpc_connection_t) event];
 	});
-	xpc_connection_resume(_listener);
+	xpc_connection_resume(listener);
 }
 
 - (void)stop
