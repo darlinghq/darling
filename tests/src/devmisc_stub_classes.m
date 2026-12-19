@@ -23,8 +23,10 @@ static int checkClass(const char *image, const char *name)
         [obj performSelector:NSSelectorFromString(@"devmiscUnknownSelector")];
     } @catch (id e) {
         fprintf(stderr, "DEVMISC_STUB_CLASSES_V1: %s raised on an unknown selector\n", name);
+        [obj release];
         return 0;
     }
+    [obj release];
     printf("%s ok\n", name);
     return 1;
 }
@@ -36,6 +38,8 @@ int main(void)
         ok &= checkClass("/System/Library/PrivateFrameworks/AuthKitUI.framework/AuthKitUI", "AKAuthenticationUIProviderImp");
         ok &= checkClass("/Library/Developer/PrivateFrameworks/CoreSimulator.framework/CoreSimulator", "SimMachPort");
         ok &= checkClass("/System/Library/Frameworks/IOSurface.framework/IOSurface", "IOSurfaceDebugDescription");
+        ok &= checkClass("/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox", "ATAudioTap");
+        ok &= checkClass("/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox", "ATAudioTapDescription");
         ok &= checkClass("/System/Library/PrivateFrameworks/IconServices.framework/IconServices", "ISImageDescriptor");
         if (!ok)
             return 1;
