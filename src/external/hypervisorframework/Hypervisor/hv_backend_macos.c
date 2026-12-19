@@ -1,7 +1,14 @@
-#if defined(__APPLE__)
+/*
+ * Active exactly when hv_backend_linux.c is not: on macOS, and on Linux for
+ * every slice the arm64 KVM backend does not cover (Darling's x86_64 slice).
+ * On Darling's arm64 slice the KVM backend takes over and this file is empty,
+ * so the two never define the same symbol.
+ */
+#if (defined(__APPLE__) || defined(__linux__)) && \
+    !(defined(__linux__) && (defined(__aarch64__) || defined(__arm64__)))
 
 /*
- * hv_backend_macos.c — macOS backend for Hypervisor.framework.
+ * hv_backend_macos.c — no-device backend for Hypervisor.framework.
  *
  * NOTE ON SCOPE
  *   The production target of this framework is Darwin-on-Linux (Darling),
@@ -512,8 +519,8 @@ hv_return_t hv_backend_get_feature_reg(hv_sys_reg_t reg, uint64_t *value)
 }
 
 
-#else  /* !__APPLE__ */
+#else  /* Linux/arm64: hv_backend_linux.c provides the backend instead */
 
 typedef int hv_backend_macos_unused_t;
 
-#endif /* __APPLE__ */
+#endif

@@ -1,7 +1,7 @@
-#if defined(__linux__)
+#if defined(__linux__) && (defined(__aarch64__) || defined(__arm64__))
 
 /*
- * hv_kvm.c — Linux/KVM backend for Hypervisor.framework.
+ * hv_kvm.c — Linux/KVM backend for Hypervisor.framework, arm64 slice.
  *
  * Implements the arm64 hv_* API surface on top of the KVM userspace ABI
  * (/dev/kvm). Mapping summary:
@@ -1240,13 +1240,14 @@ hv_return_t hv_backend_get_feature_reg(hv_sys_reg_t reg, uint64_t *value)
 }
 
 
-#else  /* !__linux__ */
+#else  /* not (Linux and arm64) */
 
 /*
- * The KVM backend is only meaningful on Linux. Including this translation
- * unit on another host keeps the Xcode project building without pretending
- * KVM exists.
+ * This backend speaks the arm64 KVM ABI, so it is compiled only when the host
+ * is Linux and the slice is arm64. Anywhere else — macOS, or Linux on another
+ * architecture — the translation unit stays empty and the project links
+ * without pretending KVM exists.
  */
 typedef int hv_backend_linux_unused_t;
 
-#endif /* __linux__ */
+#endif /* __linux__ && arm64 */
