@@ -131,3 +131,8 @@ defaults and the host libSystem are the D0 reference (stdout, stderr and exit st
   value in a thread. POSIX leaves that use undefined.
 - **`pthread_once` does not recover** if the init function leaves other than by returning: the state stays "running" and waiters sleep for ever; a reentrant
   `pthread_once` on the same control deadlocks. POSIX leaves both undefined.
+- **Threads that did not start through the launcher's thread service share the fallback state** (`libsystem_thread.c`). Such a thread (only reachable with
+  hand-written assembly or a raw syscall) is not in the table, so it shares `fallback_errno`, `fallback_tlv` and the thread id 0x3fffffff with every other one;
+  two of them would look like the same owner of a stdio lock and could corrupt a FILE.
+- **Per-access table scan** (performance only): `libsystem_errno_ptr`, `libsystem_tlv_state` and `libsystem_thread_id` scan up to 256 table slots on every errno
+  or thread-local access. A cache keyed by `tpidrro_el0` would remove it.
