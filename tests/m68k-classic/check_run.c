@@ -482,6 +482,91 @@ static void *gate_thread(void *p)
 	return NULL;
 }
 
+/* A thread of the run's that outlives it (the VBL tick thread after VRemove): the keeper calls a routine once in run 1, and ends after run 2 (or
+   inside it). Its state is the first foreign one of its run. SysBeep(17) starts it in run 1, SysBeep(18) and (19) are run 2's traps. */
+enum { KEEP_WAIT, KEEP_AGAIN, KEEP_EXIT };
+static struct {
+	volatile int ready, cmd, again_done, joined;
+	const char *why1, *why2, *second_why;
+	uint32_t out1, out2, second_out, next1, next2;
+	pthread_t keeper, second;
+} tl;
+
+static void keeper_call(const char **why, uint32_t *out)
+{
+	const struct classic_glue_env *env = &current->l.env;
+	uint32_t arg = 0x1111u, result = 0;
+
+	wr32(current, OUT(current), 0);
+	*why = env->call68k_irq(env->call_ctx, irq.proc, IRQ_PROC_INFO, &arg, NULL, 0, &result, NULL, NULL);
+	*out = rd32(current, OUT(current));
+}
+
+static void *keeper_thread(void *p)
+{
+	(void)p;
+	keeper_call(&tl.why1, &tl.out1);
+	tl.ready = 1;
+	while (tl.cmd == KEEP_WAIT)
+		usleep(1000);
+	if (tl.cmd == KEEP_AGAIN) {
+		keeper_call(&tl.why2, &tl.out2);
+		tl.again_done = 1;
+		while (tl.cmd != KEEP_EXIT)
+			usleep(1000);
+	}
+	return NULL;
+}
+
+static void *second_thread(void *p)
+{
+	(void)p;
+	keeper_call(&tl.second_why, &tl.second_out);
+	return NULL;
+}
+
+static void tl_wait(volatile int *flag)
+{
+	unsigned i;
+
+	for (i = 0; i < 3000 && !*flag; i++)
+		usleep(1000);
+}
+
+/* SysBeep(20): a thread that holds the environment through the run's end, then calls a routine back through the pointers it took earlier */
+static struct {
+	volatile int in, done;
+	const char *why, *why_regs;
+	void *ctx;
+	const char *(*call68k)(void *, uint32_t, uint32_t, const uint32_t *, const struct classic_cb_buf *, unsigned, uint32_t *);
+	const char *(*call68k_regs)(void *, uint32_t, uint32_t, uint32_t *, uint32_t *);
+	uint32_t proc, proc_regs;
+} late;
+
+static void *late_thread(void *p)
+{
+	const struct classic_glue_env *env = classic_callable_enter();
+	uint32_t arg = 0x1111u, result = 0, d0 = 0, a0 = 0;
+
+	(void)p;
+	if (env == NULL)
+		return NULL;
+	late.in = 1;
+	for (;;) {  /* the run is over once the gate refuses: classic_run sets ended and unlocks before it ends the gate */
+		const struct classic_glue_env *again = classic_callable_enter();
+
+		if (again == NULL)
+			break;
+		classic_callable_leave();
+		usleep(1000);
+	}
+	late.why = late.call68k(late.ctx, late.proc, IRQ_PROC_INFO, &arg, NULL, 0, &result);
+	late.why_regs = late.call68k_regs(late.ctx, late.proc_regs, 0, &d0, &a0);
+	late.done = 1;
+	classic_callable_leave();
+	return NULL;
+}
+
 static void irq_trap(void)
 {
 	unsigned k = irq.traps++;
@@ -536,6 +621,35 @@ void SysBeep(int16_t n)
 		if (pthread_create(&tmfire.th, NULL, fire_thread, NULL) == 0) {
 			pthread_detach(tmfire.th);
 			usleep(100000);
+		}
+	}
+	if (n == 17) {  /* run 1 of check_tstate_lifetime */
+		tl.next1 = current->e.host.next;
+		pthread_create(&tl.keeper, NULL, keeper_thread, NULL);
+		tl_wait(&tl.ready);
+	}
+	if (n == 18 || n == 19) {  /* run 2: the keeper ends (18), or calls again (19), and in 18 a thread of run 2 calls */
+		tl.next2 = current->e.host.next;
+		if (n == 18) {
+			tl.cmd = KEEP_EXIT;
+			pthread_join(tl.keeper, NULL);
+			tl.joined = 1;
+			pthread_create(&tl.second, NULL, second_thread, NULL);
+			pthread_join(tl.second, NULL);
+		} else {
+			tl.cmd = KEEP_AGAIN;
+			tl_wait(&tl.again_done);
+		}
+	}
+	if (n == 20) {
+		late.ctx = l->env.call_ctx;
+		late.call68k = l->env.call68k;
+		late.call68k_regs = l->env.call68k_regs;
+		pthread_t t;
+
+		if (pthread_create(&t, NULL, late_thread, NULL) == 0) {
+			pthread_detach(t);
+			tl_wait(&late.in);
 		}
 	}
 	if (n == 12) {  /* what the engine says is the 68k program's memory, asked from the thread that serves the trap (the lock let go of) */
@@ -669,7 +783,7 @@ static int is_todo_os(const struct classic_stub *st)
 
 static int is_todo_toolbox(const struct classic_stub *st)
 {
-	return st->kind == CLASSIC_STUB_TOOLBOX && st->status == CLASSIC_STATUS_TODO && st->name != NULL;
+	return st->kind == CLASSIC_STUB_TOOLBOX && (st->status == CLASSIC_STATUS_TODO || st->status == CLASSIC_STATUS_UNMAPPED) && st->name != NULL;
 }
 
 /* The routine offset after "(CODE 3:0x" in what the run said, -1 if there is none */
@@ -766,7 +880,7 @@ static void check_model(enum classic_model model, const char *label)
 	/* a trap that exists but has no routine yet */
 	if (setup(&s, model)) {
 		todo = stub_where(&s, is_todo_toolbox);
-		CHECK("a trap of status todo exists", todo != NULL);
+		CHECK("a Toolbox trap that nothing serves exists", todo != NULL);
 		if (todo) {
 			PUT(&s, APP(&s), 0x4E71, todo->word, 0x4E75);  /* NOP; the trap */
 			snprintf(what, sizeof what, "%s: a Toolbox trap nothing serves ends the run, naming the trap and where it was executed", label);
@@ -2007,6 +2121,71 @@ static void check_irq(enum classic_model model, const char *label)
 	teardown(&s);
 }
 
+/* A thread that outlives its run must not feed a later run its state. Two runs from this one function, so that classic_run's frame (and with it
+   the run structure) is at the same address in both. In run 1 the keeper thread calls a routine, which gives it a state whose registers are
+   mapped in run 1's host; the host goes with the run. Variant 1: the keeper ends in run 2 and a thread of run 2 calls a routine (it must not
+   be handed the keeper's state). Variant 2: the keeper calls again in run 2, and ends after it. */
+static void check_tstate_lifetime(enum classic_model model, const char *label, int variant)
+{
+	static struct sc s;
+	char what[160];
+	int rc1 = -1, rc2 = -1;
+
+	if (!setup(&s, model))
+		return;
+	memset((void *)&tl, 0, sizeof tl);
+	irq_reset(&s);
+	put_irq_routine(&s, CB_B(&s), OUT(&s));
+	PUT(&s, APP(&s), 0x3F3C, 17, 0xA9C8, 0x4E75);  /* SysBeep(17); RTS */
+	rc1 = run_at(&s, APP(&s));
+	teardown(&s);
+	if (setup(&s, model)) {
+		irq_reset(&s);
+		put_irq_routine(&s, CB_B(&s), OUT(&s));
+		PUT(&s, APP(&s), 0x3F3C, variant == 1 ? 18 : 19, 0xA9C8, 0x4E75);
+		rc2 = run_at(&s, APP(&s));
+		teardown(&s);
+	}
+	tl.cmd = KEEP_EXIT;
+	if (!tl.joined)
+		pthread_join(tl.keeper, NULL);
+	snprintf(what, sizeof what, "%s: the thread that outlives a run: both runs end, and the keeper's call in run 1 ran (variant %d)", label, variant);
+	CHECK(what, rc1 == 0 && rc2 == 0 && tl.why1 == NULL && tl.out1 == 0x1111u);
+	snprintf(what, sizeof what, "%s: both runs map the same address for the first state, so the check tests what it means to (variant %d)", label, variant);
+	CHECK(what, tl.next1 == tl.next2 && tl.next1 != 0);
+	if (variant == 1) {
+		snprintf(what, sizeof what, "%s: a foreign thread that outlived the run: its exit does not feed run 2 a stale state", label);
+		CHECK(what, tl.second_why == NULL && tl.second_out == 0x1111u);
+	} else {
+		snprintf(what, sizeof what, "%s: the thread of run 1 calls again in run 2 on a state of run 2", label);
+		CHECK(what, tl.why2 == NULL && tl.out2 == 0x1111u);
+	}
+}
+
+/* A routine called back after the run ended (a thread that held the gate through the end) is refused, and does not run */
+static void check_call_after_end(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[160];
+	int rc;
+
+	if (!setup(&s, model))
+		return;
+	memset((void *)&late, 0, sizeof late);
+	irq_reset(&s);
+	late.proc = CB_B(&s);
+	late.proc_regs = CB_A(&s);
+	put_irq_routine(&s, CB_B(&s), OUT(&s));
+	put_irq_routine(&s, CB_A(&s), OUT(&s) + 8);
+	PUT(&s, APP(&s), 0x3F3C, 20, 0xA9C8, 0x4E75);  /* SysBeep(20); RTS */
+	classic_callable_install(&s.l.env);
+	rc = run_at(&s, APP(&s));
+	snprintf(what, sizeof what, "%s: after the run ended, call68k and call68k_regs say the run has ended and run nothing", label);
+	CHECK(what, rc == 0 && late.done && late.why != NULL && strstr(late.why, "has ended") && late.why_regs != NULL
+		&& strstr(late.why_regs, "has ended") && rd32(&s, OUT(&s)) == 0 && rd32(&s, OUT(&s) + 8) == 0);
+	teardown(&s);
+}
+
 /* classic_vbl.c's tick thread runs a queued task through env.call68k_irq: not while the application has interrupts masked, and then at once */
 static void check_vbl_irq(enum classic_model model, const char *label)
 {
@@ -2467,6 +2646,9 @@ int main(void)
 	check_vbl_irq(CLASSIC_MODEL_68000, "68000");
 	check_vbl_end(CLASSIC_MODEL_68000, "68000");
 	check_vbl_irq(CLASSIC_MODEL_68030, "68030");
+	check_tstate_lifetime(CLASSIC_MODEL_68030, "68030", 1);
+	check_tstate_lifetime(CLASSIC_MODEL_68030, "68030", 2);
+	check_call_after_end(CLASSIC_MODEL_68030, "68030");
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;
 }

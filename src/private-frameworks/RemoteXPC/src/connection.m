@@ -59,12 +59,16 @@ struct rxpc_connection_state {
     NSMutableDictionary *replies;
     xpc_handler_t handler;
     uint64_t connection_token;
+    uint64_t version_flags;
     uint64_t next_id;
     bool closed;
 };
 
 @interface OS_xpc_remote_connection ()
 - (instancetype)initWithFD:(int)fd queue:(dispatch_queue_t)queue listener:(bool)listener;
+- (uint64_t)versionFlags;
+- (void)setVersionFlags:(uint64_t)flags;
+- (void)setTargetQueue:(dispatch_queue_t)queue;
 - (instancetype)initWithService:(remote_service_t)service queue:(dispatch_queue_t)queue;
 - (BOOL)configureFD:(int)fd;
 - (void)setHandler:(xpc_handler_t)handler;
@@ -153,6 +157,26 @@ static int receive_message(const struct rxpc_message *message, void *context)
         free(_state);
     }
     [super dealloc];
+}
+
+- (uint64_t)versionFlags
+{
+    return _state->version_flags;
+}
+
+- (void)setVersionFlags:(uint64_t)flags
+{
+    _state->version_flags = flags;
+}
+
+- (void)setTargetQueue:(dispatch_queue_t)queue
+{
+    dispatch_queue_t target = queue ?: dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0);
+    dispatch_retain(target);
+    dispatch_queue_t old = _state->target;
+    _state->target = target;
+    if (old)
+        dispatch_release(old);
 }
 
 - (void)setHandler:(xpc_handler_t)handler
@@ -367,12 +391,14 @@ static int receive_message(const struct rxpc_message *message, void *context)
 xpc_remote_connection_t xpc_remote_connection_create_with_connected_fd(int fd, dispatch_queue_t queue,
     uint64_t version_flags, uint64_t connection_mode)
 {
-    (void)version_flags;
     if (fd < 0) {
         errno = EBADF;
         return nil;
     }
-    return [[OS_xpc_remote_connection alloc] initWithFD:fd queue:queue listener:(connection_mode & 1) != 0];
+    xpc_remote_connection_t connection = [[OS_xpc_remote_connection alloc] initWithFD:fd queue:queue
+        listener:(connection_mode & 1) != 0];
+    [connection setVersionFlags:version_flags];
+    return connection;
 }
 
 xpc_remote_connection_t xpc_remote_connection_create_with_remote_service(remote_service_t service,
@@ -437,3 +463,54 @@ xpc_object_t xpc_remote_connection_send_message_with_reply_sync(xpc_remote_conne
     dispatch_release(completed);
     return result;
 }
+
+uint64_t xpc_remote_connection_get_version_flags(xpc_remote_connection_t connection)
+{
+    return connection ? [connection versionFlags] : 0;
+}
+
+void xpc_remote_connection_set_target_queue(xpc_remote_connection_t connection, dispatch_queue_t queue)
+{
+    [connection setTargetQueue:queue];
+}
+
+// Stubs: the signatures of these are not documented and are not established, and the behaviour behind them (an
+// address string of the peer, the version a remote service announced, a listener for a named service, a connected
+// pair for in-process tests) is not provided, so they report nothing or fail.
+const char *xpc_remote_connection_copy_remote_address_string(xpc_remote_connection_t connection)
+{
+    (void)connection;
+    return NULL;
+}
+
+uint64_t xpc_remote_connection_get_remote_service_version(xpc_remote_connection_t connection)
+{
+    (void)connection;
+    return 0;
+}
+
+xpc_remote_connection_t xpc_remote_connection_create_remote_service_listener(const char *name,
+    dispatch_queue_t queue, uint64_t flags)
+{
+    (void)name;
+    (void)queue;
+    (void)flags;
+    errno = ENOTSUP;
+    return nil;
+}
+
+int xpc_remote_connection_create_connected_pair(xpc_remote_connection_t *first, xpc_remote_connection_t *second,
+    dispatch_queue_t queue)
+{
+    (void)queue;
+    if (first)
+        *first = nil;
+    if (second)
+        *second = nil;
+    errno = ENOTSUP;
+    return -1;
+}
+
+// Stub: the XPC type object that the framework's connections would have; it is only a unique address here, as
+// xpc_get_type does not return it for these connections.
+const char _xpc_type_remote_connection[64];

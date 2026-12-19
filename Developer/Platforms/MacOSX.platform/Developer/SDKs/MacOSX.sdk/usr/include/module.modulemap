@@ -2516,7 +2516,6 @@ module Darwin [system] [extern_c] {
   exclude header "sys/eventvar.h"
   exclude header "sys/ev.h"
   exclude header "sys/exec.h"
-  exclude header "sysexits.h"
   exclude header "sys/fasttrap.h"
   exclude header "sys/fasttrap_impl.h"
   exclude header "sys/fasttrap_isa.h"
