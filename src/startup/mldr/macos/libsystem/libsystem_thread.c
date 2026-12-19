@@ -36,7 +36,7 @@ static u64 self_key(void)
 {
 	u64 v;
 	__asm__ volatile("mrs %0, tpidrro_el0" : "=r"(v));
-	return v & ~7ul; // the low bits hold the CPU number
+	return v & ~7ul; // the low 3 bits are masked off as rt_sys.c does; what the kernel keeps there is not claimed
 }
 
 static void tlock(void) { while (__atomic_exchange_n(&table_lock, 1, __ATOMIC_ACQUIRE)) {} }

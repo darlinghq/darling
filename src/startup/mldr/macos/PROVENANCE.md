@@ -651,8 +651,10 @@ tree. libSystem files stay GPL-3.0-only with no APSL text; `dyld-port/rt/*` (APS
   drops it before initialisers, that `dlsym` and `dlclose` take none themselves, that the libdyld wrappers (a file this build does not compile) take the lock around
   the other calls, what the dyld-side mutex is used for, and that slots 1 and 2 of the helper table are the acquire and release of the global lock. Nothing was copied.
 - Where the interface facts came from, by file: the helper-table lock slots and where `dlopen` takes the lock (`libsystem_dyld.c`, `libsystem_dl.c`) from the darling-dyld files
-  named above; the stdio waiters flag (`libc/glue/glue.c`) from musl's `__lockfile.c`; `libsystem_lock.c` from the public syscall macros and `ulock_obs.c`; `libsystem_thread.c`
-  and `libsystem_pthread.c` from POSIX and the host-run tests only.
+  named in the dyld-side bullet above and the dlopen/dlclose bullet below; the stdio waiters flag (`libc/glue/glue.c`) from musl's `__lockfile.c`; `libsystem_lock.c` from the
+  public syscall macros and `ulock_obs.c`; `libsystem_thread.c` and `libsystem_pthread.c` from POSIX and the host-run tests only. Our own text, with no source beyond the
+  above: `libc/shim/pthread_impl.h` (a stand-in for musl's header of the same name, which musl's putc and getc include), the heap lock in `libsystem_malloc.c`, and the
+  lock calls in `libc/glue/glue.c`.
 - `dyld-port/rt/rt_libc.c` (APSL-2.0 file) is unchanged: its mutex stand-ins are never reached by a guest (`dyld-port/known-issues.md`, stage 6).
 - The dlopen/dlclose race (`libsystem_dl.c`). Found by our own logging build of dyld (a throwaway copy with extra output around the lock and the state store,
   not part of this tree) and by reading the APSL-2.0 darling-dyld sources at the pinned SHA only to find where the state word and the lock are used
