@@ -18,6 +18,10 @@ add_framework(CoreSpotlight
     VERSION ${FRAMEWORK_VERSION}
 
     SOURCES
+        src/CSPrivateSearchableIndex.m
+        src/CSUnhousedSearchableIndex.m
+        src/CSPrivateSearchQuery.m
+        src/CSUnhousedSearchQuery.m
         src/CSConstants.m
         src/CSCustomAttributeKey.m
         src/CSLocalizedString.m
