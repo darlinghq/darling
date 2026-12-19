@@ -24,6 +24,7 @@ add_framework(IOSurface
 
     SOURCES
         src/IOSurfaceDebugDescription.m
+        src/IOSurfaceRemoteServer.m
         src/components.m
         src/api.m
         src/constants.m
