@@ -34,6 +34,9 @@
 @synthesize criticalAlertSetting = _criticalAlertSetting;
 @synthesize providesAppNotificationSettings = _providesAppNotificationSettings;
 @synthesize announcementSetting = _announcementSetting;
+@synthesize timeSensitiveSetting = _timeSensitiveSetting;
+@synthesize scheduledDeliverySetting = _scheduledDeliverySetting;
+@synthesize directMessagesSetting = _directMessagesSetting;
 
 + (BOOL)supportsSecureCoding
 {
@@ -56,6 +59,9 @@
         _criticalAlertSetting = UNNotificationSettingDisabled;
         _providesAppNotificationSettings = NO;
         _announcementSetting = UNNotificationSettingDisabled;
+        _timeSensitiveSetting = UNNotificationSettingDisabled;
+        _scheduledDeliverySetting = UNNotificationSettingDisabled;
+        _directMessagesSetting = UNNotificationSettingDisabled;
     }
     return self;
 }
@@ -75,6 +81,9 @@
     copy->_criticalAlertSetting = self.criticalAlertSetting;
     copy->_providesAppNotificationSettings = self.providesAppNotificationSettings;
     copy->_announcementSetting = self.announcementSetting;
+    copy->_timeSensitiveSetting = self.timeSensitiveSetting;
+    copy->_scheduledDeliverySetting = self.scheduledDeliverySetting;
+    copy->_directMessagesSetting = self.directMessagesSetting;
     return copy;
 }
 
@@ -92,6 +101,9 @@
     [coder encodeInteger:_criticalAlertSetting forKey:@"criticalAlertSetting"];
     [coder encodeBool:_providesAppNotificationSettings forKey:@"providesAppNotificationSettings"];
     [coder encodeInteger:_announcementSetting forKey:@"announcementSetting"];
+    [coder encodeInteger:_timeSensitiveSetting forKey:@"timeSensitiveSetting"];
+    [coder encodeInteger:_scheduledDeliverySetting forKey:@"scheduledDeliverySetting"];
+    [coder encodeInteger:_directMessagesSetting forKey:@"directMessagesSetting"];
 }
 
 - (instancetype)initWithCoder:(NSCoder *)coder
@@ -110,6 +122,9 @@
         _criticalAlertSetting = [coder decodeIntegerForKey:@"criticalAlertSetting"];
         _providesAppNotificationSettings = [coder decodeBoolForKey:@"providesAppNotificationSettings"];
         _announcementSetting = [coder decodeIntegerForKey:@"announcementSetting"];
+        _timeSensitiveSetting = [coder decodeIntegerForKey:@"timeSensitiveSetting"];
+        _scheduledDeliverySetting = [coder decodeIntegerForKey:@"scheduledDeliverySetting"];
+        _directMessagesSetting = [coder decodeIntegerForKey:@"directMessagesSetting"];
     }
     return self;
 }
