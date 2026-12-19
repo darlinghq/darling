@@ -143,6 +143,33 @@ corpus_rows "$R" || die "the corpus rows"
 nm -m "$D/ls/libSystem.B.dylib" | grep -E "external _qsort_r$" | grep -qv weak || die "qsort_r in the dylib is not our strong definition"
 echo "ok: gwc, genv, gsortcfg, randprobe, gdate, gcalc and scanprobe (sscanf conversions, an expression calculator, time and sleep by relation; flags and bundles, getopt errors, optreset, argv[0] forms, environment edits, sorting with a context and seeded shuffles, rand checkpoints): stdout, stderr and status equal the host's; qsort_r is ours and not weak"
 
+# gate DIR TBD: every symbol a corpus program imports is in the tbd, and every export of the batch (needs.txt) is in the tbd and imported by some program
+gate() {
+	local dir="$1" exp imp need bad
+	exp="$(python3 -I "$LS/tbd_symbols.py" "$2" | LC_ALL=C sort)"
+	imp="$(for p in $PROGS; do nm -u "$dir/$p" | awk '{print $NF}'; done | LC_ALL=C sort -u)"
+	need="$(grep -v '^#' "$HERE/libc/corpus/needs.txt" | LC_ALL=C sort)"
+	bad="$(LC_ALL=C comm -23 <(echo "$imp") <(echo "$exp") | tr '\n' ' ')"; [ -z "$bad" ] || { echo "FAIL: imported but not exported: $bad"; return 1; }
+	bad="$(LC_ALL=C comm -23 <(echo "$need") <(echo "$exp") | tr '\n' ' ')"; [ -z "$bad" ] || { echo "FAIL: needs.txt names symbols the tbd lacks: $bad"; return 1; }
+	bad="$(LC_ALL=C comm -23 <(echo "$need") <(echo "$imp") | tr '\n' ' ')"; [ -z "$bad" ] || { echo "FAIL: exported for the batch but no corpus program imports: $bad"; return 1; }
+}
+gate "$R/app" "$LS/libSystem.tbd" || die "the corpus completeness gate"
+echo "ok: every import of the corpus programs is in libSystem.tbd, and each of the $(grep -vc '^#' "$HERE/libc/corpus/needs.txt") exports of the batch is imported by one"
+# gate mutations: a program copy that imports one more symbol, a tbd copy without one, and copies without any call of srand
+GM="$D/gate/$(date +%Y%m%d-%H%M%S)-$$"; mkdir -p "$GM"
+gate_mut() { # name expect-text: runs the gate over $GM/name/app and $GM/name/tbd and requires it to fail with the text
+	local out; out="$(gate "$GM/$1/app" "$GM/$1/tbd" 2>&1)" && { echo "FAIL: gate mutation '$1' passed"; exit 1; }
+	case "$out" in *"$2"*) echo "ok: gate mutation '$1' is caught ($out)" ;; *) echo "FAIL: gate mutation '$1' failed for another reason: $out"; exit 1 ;; esac
+}
+mkdir -p "$GM/long_option/app"; cp -R "$R/app/." "$GM/long_option/app/"; cp "$LS/libSystem.tbd" "$GM/long_option/tbd"
+sed 's/int c, bad = 0, any = 0, files;/int c, bad = 0, any = 0, files; extern int getopt_long(void); getopt_long();/' "$HERE/libc/corpus/gwc.c" > "$GM/long_option/gwc.c"
+guest "$GM/long_option/app/gwc" "$GM/long_option/gwc.c" -Wl,-undefined,dynamic_lookup
+gate_mut long_option "_getopt_long"
+mkdir -p "$GM/no_usleep/app"; cp -R "$R/app/." "$GM/no_usleep/app/"; sed 's/_usleep,//' "$LS/libSystem.tbd" > "$GM/no_usleep/tbd"
+gate_mut no_usleep "_usleep"
+mkdir -p "$GM/no_srand/app"; cp -R "$R/app/." "$GM/no_srand/app/"; cp "$LS/libSystem.tbd" "$GM/no_srand/tbd"
+for p in gsortcfg randprobe; do sed 's/srand(seeds\[s\]);//; s/srand(seed);//' "$HERE/libc/corpus/$p.c" > "$GM/no_srand/$p.c"; guest "$GM/no_srand/app/$p" "$GM/no_srand/$p.c"; done
+gate_mut no_srand "_srand"
 RUN="$(date +%Y%m%d-%H%M%S)-$$"
 mkdir -p "$D/mut/$RUN"
 mutate getopt_wording_unix ours libc/patches/0003-getopt-darwin.patch 's/illegal option -- /unrecognized option: /'
