@@ -2,6 +2,7 @@
 #import <Foundation/NSException.h>
 
 UISceneSessionRole const UIWindowSceneSessionRoleApplication = @"UIWindowSceneSessionRoleApplication";
+UISceneSessionRole const UIWindowSceneSessionRoleVolumetricApplication = @"UIWindowSceneSessionRoleVolumetricApplication";
 
 @implementation UISceneConfiguration
 @synthesize sceneClass = _sceneClass;
