@@ -148,6 +148,18 @@
          paragraphSpacingBefore: (CGFloat) paragraphSpacingBefore
           paragraphSpacingAfter: (CGFloat) paragraphSpacingAfter
 {
+    NSTypesetter_concrete *engine = [NSTypesetter_concrete _activeEngineForTypesetter: self];
+    if (engine != nil) {
+        [engine _computeLineFragmentRect: fragmentRect
+                                usedRect: usedRect
+                           remainingRect: remainingRect
+                 forStartingGlyphAtIndex: startingGlyphIndex
+                            proposedRect: proposedRect
+                             lineSpacing: lineSpacing
+                  paragraphSpacingBefore: paragraphSpacingBefore
+                   paragraphSpacingAfter: paragraphSpacingAfter];
+        return;
+    }
     NSInvalidAbstractInvocation();
 }
 
@@ -280,22 +292,30 @@
 }
 
 - (NSRange) paragraphCharacterRange {
-    NSInvalidAbstractInvocation();
-    return NSMakeRange(0, 0);
+    NSRange glyphRange = [self paragraphGlyphRange];
+    if (UIF_EXTRA_NSTypesetter(self)->_layoutManager == nil)
+        return glyphRange;
+    return [self characterRangeForGlyphRange: glyphRange actualGlyphRange: NULL];
 }
 
 - (NSRange) paragraphGlyphRange {
-    NSInvalidAbstractInvocation();
+    NSTypesetter_concrete *engine = [NSTypesetter_concrete _activeEngineForTypesetter: self];
+    if (engine != nil)
+        return [engine _activeParagraphGlyphRange];
     return NSMakeRange(0, 0);
 }
 
 - (NSRange) paragraphSeparatorCharacterRange {
-    NSInvalidAbstractInvocation();
-    return NSMakeRange(0, 0);
+    NSRange glyphRange = [self paragraphSeparatorGlyphRange];
+    if (UIF_EXTRA_NSTypesetter(self)->_layoutManager == nil)
+        return glyphRange;
+    return [self characterRangeForGlyphRange: glyphRange actualGlyphRange: NULL];
 }
 
 - (NSRange) paragraphSeparatorGlyphRange {
-    NSInvalidAbstractInvocation();
+    NSTypesetter_concrete *engine = [NSTypesetter_concrete _activeEngineForTypesetter: self];
+    if (engine != nil)
+        return [engine _activeParagraphSeparatorGlyphRange];
     return NSMakeRange(0, 0);
 }
 
@@ -396,15 +416,24 @@
     NSInvalidAbstractInvocation();
 }
 
-- (NSParagraphStyle *) _paragraphStyleAfterGlyphIndex: (NSUInteger) glyphIndex {
-    NSInvalidAbstractInvocation();
-    return nil;
+static NSParagraphStyle *paragraphStyleAtGlyphIndex(NSTypesetter *self, NSUInteger glyphIndex) {
+    NSAttributedString *attributed = UIF_EXTRA_NSTypesetter(self)->_attributedString;
+    NSUInteger length = [attributed length];
+    if (length == 0)
+        return [NSParagraphStyle defaultParagraphStyle];
+    NSUInteger charIndex = glyphIndex < length ? glyphIndex : length - 1;
+    NSParagraphStyle *style = [attributed attribute: NSParagraphStyleAttributeName
+                                              atIndex: charIndex
+                                       effectiveRange: NULL];
+    return style != nil ? style : [NSParagraphStyle defaultParagraphStyle];
 }
 
-- (NSParagraphStyle *) _paragraphStyleBeforeGlyphIndex: (NSUInteger) glyphIndex
-{
-    NSInvalidAbstractInvocation();
-    return nil;
+- (NSParagraphStyle *) _paragraphStyleAfterGlyphIndex: (NSUInteger) glyphIndex {
+    return paragraphStyleAtGlyphIndex(self, glyphIndex);
+}
+
+- (NSParagraphStyle *) _paragraphStyleBeforeGlyphIndex: (NSUInteger) glyphIndex {
+    return paragraphStyleAtGlyphIndex(self, glyphIndex);
 }
 
 - (CGFloat) lineSpacingAfterGlyphAtIndex: (NSUInteger) glyphIndex
@@ -422,6 +451,8 @@
 - (CGFloat) paragraphSpacingBeforeGlyphAtIndex: (NSUInteger) glyphIndex
                   withProposedLineFragmentRect: (NSRect) rect
 {
+    if (glyphIndex == 0)
+        return 0.0;
     return [[self _paragraphStyleBeforeGlyphIndex: glyphIndex]
             paragraphSpacingBefore];
 }
@@ -454,12 +485,16 @@
                        nextGlyphIndex: (NSUInteger *) nextGlyph
 {
     NSTypesetter_concrete *typesetter = [[NSTypesetter_concrete alloc] init];
-    [typesetter _layoutGlyphsInLayoutManager: layoutManager
-                        startingAtGlyphIndex: startGlyphIndex
-                      endingBeforeGlyphIndex: endGlyphIndex
-                    maxNumberOfLineFragments: maxNumLines
-                              nextGlyphIndex: nextGlyph];
-    [typesetter release];
+    @try {
+        [typesetter _layoutGlyphsInLayoutManager: layoutManager
+                            startingAtGlyphIndex: startGlyphIndex
+                          endingBeforeGlyphIndex: endGlyphIndex
+                        maxNumberOfLineFragments: maxNumLines
+                                  nextGlyphIndex: nextGlyph
+                                   forTypesetter: self];
+    } @finally {
+        [typesetter release];
+    }
 }
 
 - (BOOL) _hasPerGlyphData {

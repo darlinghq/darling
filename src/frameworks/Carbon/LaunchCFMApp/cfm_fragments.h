@@ -77,7 +77,7 @@ struct cfm_fragments {
 	   after the termination routine (which can still use what loaded set up) and before the fragment is freed, with the connection
 	   already out of the table. Fragments still open at cfm_fragments_destroy get no released. */
 	/* How many initialization and termination routines run, on any thread (they run unlocked, so they can overlap): busy is above 0
-	   (cfm_fragments_busy), for a front end that cannot serve such a routine's own call. */
+	   (cfm_fragments_busy), for a front end that cannot serve every call made meanwhile (cfm_fragments_own_init tells which it can). */
 	atomic_int in_routine;
 	/* The one thread that is inside initialization routines, and how many deep (a routine can load a fragment with one of its own);
 	   under the lock. Until the depth is 0 again, every call of another thread waits on init_done. */
@@ -93,6 +93,10 @@ struct cfm_fragments {
 
 /* Nonzero while an initialization or termination routine of a fragment runs, on any thread */
 int cfm_fragments_busy(const struct cfm_fragments *f);
+
+/* Nonzero when the routines that run are all initialization routines of the calling thread: a call from inside one of them, which no other
+   thread's call can overlap (GUESS G8). Zero on any other thread, with no routine running, and while a termination routine runs anywhere. */
+int cfm_fragments_own_init(struct cfm_fragments *f);
 
 /* Nonzero on success. host must stay valid until cfm_fragments_destroy. */
 int cfm_fragments_init(struct cfm_fragments *f, const struct cfm_host *host);

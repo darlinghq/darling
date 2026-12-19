@@ -77,7 +77,7 @@ static inline int ppc_assemble_file(const char *src, uint8_t *out, size_t cap, s
 	pid_t pid;
 	int status = 0, rc = -1;
 	const char *tmp = getenv("TMPDIR");
-	char *argv[5];
+	char *argv[7];
 
 	if (snprintf(dir, sizeof dir, "%s/ppc_as_XXXXXX", tmp != NULL && *tmp != 0 ? tmp : "/tmp") >= (int)sizeof dir
 		|| mkdtemp(dir) == NULL)
@@ -88,7 +88,7 @@ static inline int ppc_assemble_file(const char *src, uint8_t *out, size_t cap, s
 		rc = 0;
 		goto out;
 	}
-	argv[1] = "-o"; argv[2] = obj; argv[3] = (char *)(uintptr_t)src; argv[4] = NULL;
+	argv[1] = "-arch"; argv[2] = "ppc"; argv[3] = "-o"; argv[4] = obj; argv[5] = (char *)(uintptr_t)src; argv[6] = NULL;
 	if (posix_spawnp(&pid, argv[0], NULL, NULL, argv, environ) != 0) {
 		rc = 0;  /* not on PATH */
 		goto out;

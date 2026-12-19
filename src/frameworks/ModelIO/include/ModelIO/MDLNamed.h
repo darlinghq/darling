@@ -19,6 +19,7 @@
 
 #include <Foundation/Foundation.h>
 
-@protocol MDLNamed
-
+// An object that has a name.
+@protocol MDLNamed <NSObject>
+@property (nonatomic, copy) NSString *name;
 @end

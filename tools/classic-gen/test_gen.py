@@ -921,8 +921,13 @@ class GenTest(unittest.TestCase):
         body = text[text.index("static void cg_GetDialogItem("):].split("\n}\n")[0]
         self.assertIn("& 0x7F) == 0)", body)  # userItem is item type 0, with or without the disable bit
         self.assertIn("cb_unbind_UserItemUPP(e, ", body)
+        # itype is read through arg2, the host pointer the glue already made of it: cg_ptr takes a guest address, not that pointer
+        self.assertIn("void *arg2 = cg_ptr(e, classic_get32(sp + 12));", body)
+        self.assertIn("if (arg3 && arg2 && (classic_get16(arg2) & 0x7F) == 0)", body)
+        self.assertNotRegex(body, r"cg_ptr\(e, arg\d+\)")
         self.assertIn("classic_cb_unbind(cbs_UserItemUPP, cbp_UserItemUPP, ", text)
         for spec, msg in (("item", "procout=item is not <argument>:<type argument>:<procedure pointer type>"),
+                          ("item:itemno:UserItemUPP", "needs the earlier pointer argument itemno"),
                           ("item:later:UserItemUPP", "needs the earlier pointer argument later"),
                           ("itemno:itype:UserItemUPP", "procout= names itemno, which is not a pointer argument")):
             rc, _, err = self.glue("GetDialogItem\tdarling\t\tptrs=none procout=%s\n" % spec)
@@ -1113,6 +1118,24 @@ class GenTest(unittest.TestCase):
         rc, _, err = run(mut, os.path.join(self.tmp, "mut-out"))
         self.assertNotEqual(rc, 0)
         self.assertIn("Rect: computed size 8, YAML size 9", err)
+
+    def test_classic_guess_tsv_ids_are_unique(self):
+        path = os.path.join(self.CLASSIC, "GUESS.tsv")
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        self.assertTrue(lines and lines[0].startswith("id\t"))
+        seen = set()
+        dups = []
+        for lineno, ln in enumerate(lines[1:], 2):
+            if not ln.strip() or ln.startswith("#"):
+                continue
+            raw_id = ln.split("\t", 1)[0]
+            gid = raw_id.strip()
+            self.assertTrue(gid and gid == raw_id, f"{path}:{lineno}: malformed id {raw_id!r}")
+            if gid in seen:
+                dups.append((lineno, gid))
+            seen.add(gid)
+        self.assertEqual(dups, [], f"duplicate GUESS.tsv ids: {dups}")
 
 
 if __name__ == "__main__":

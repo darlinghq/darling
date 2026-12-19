@@ -24,6 +24,92 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <stdio.h>
 #include <sys/stat.h>
 
+#ifdef __BLOCKS__
+#include <Foundation/FoundationErrors.h>
+#include <Foundation/NSError.h>
+#include <dispatch/dispatch.h>
+#include <errno.h>
+
+static void completeOpen(LSOpenCompletionHandler completion, LSASNRef asn,
+    Boolean success, CFStringRef errorDomain, CFIndex errorCode)
+{
+    if (!completion)
+        return;
+
+    CFErrorRef error = success ? NULL : CFErrorCreate(NULL, errorDomain, errorCode, NULL);
+    completion(asn, success, error);
+    if (error)
+        CFRelease(error);
+}
+
+static CFTypeRef openOption(CFDictionaryRef options, CFStringRef key, CFTypeID type)
+{
+    CFTypeRef value = options ? CFDictionaryGetValue(options, key) : NULL;
+    return value && CFGetTypeID(value) == type ? value : NULL;
+}
+
+void _LSOpenURLsWithCompletionHandler(CFArrayRef urls, CFURLRef applicationURL,
+    CFDictionaryRef options, LSOpenCompletionHandler completion)
+{
+    // QUIRK: missing either required input completes synchronously with paramErr.
+    // Present inputs complete asynchronously. Native black-box test on macOS 26.7.3.
+    // Test: tests/src/launchservices_open_completion.m.
+    if (!urls || CFGetTypeID(urls) != CFArrayGetTypeID() ||
+        !applicationURL || CFGetTypeID(applicationURL) != CFURLGetTypeID() ||
+        (options && CFGetTypeID(options) != CFDictionaryGetTypeID())) {
+        completeOpen(completion, NULL, false, (CFStringRef)NSOSStatusErrorDomain, paramErr);
+        return;
+    }
+    for (CFIndex index = 0; index < CFArrayGetCount(urls); ++index) {
+        CFTypeRef item = CFArrayGetValueAtIndex(urls, index);
+        if (!item || CFGetTypeID(item) != CFURLGetTypeID()) {
+            completeOpen(completion, NULL, false, (CFStringRef)NSOSStatusErrorDomain, paramErr);
+            return;
+        }
+    }
+
+    CFRetain(urls);
+    CFRetain(applicationURL);
+    if (options)
+        CFRetain(options);
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        LSLaunchURLSpec spec = { .appURL = applicationURL, .itemURLs = urls,
+            .launchFlags = kLSLaunchDefaults };
+        if (openOption(options, _kLSOpenOptionPreferRunningInstanceKey, CFBooleanGetTypeID()) == kCFBooleanFalse)
+            spec.launchFlags |= kLSLaunchNewInstance;
+        CFArrayRef arguments = openOption(options, _kLSOpenOptionArgumentsKey, CFArrayGetTypeID());
+        CFDictionaryRef environment = openOption(options, _kLSOpenOptionEnvironmentVariablesKey, CFDictionaryGetTypeID());
+
+        pid_t pid = 0;
+        OSStatus status = _LSOpenFromURLSpecWithParameters(&spec, arguments, environment, NULL, &pid);
+        LSASNRef asn = status == noErr && pid > 0 && completion ? _LSASNCreateWithPid(NULL, pid) : NULL;
+        CFStringRef domain = (CFStringRef)NSOSStatusErrorDomain;
+        CFIndex code = status;
+        if (status == kLSApplicationNotFoundErr) {
+            // QUIRK: a missing application path uses Cocoa file-not-found; an existing
+            // bundle without an executable reports kLSNoExecutableErr. Same native probe.
+            UInt8 path[4096];
+            struct stat info;
+            if (CFURLGetFileSystemRepresentation(applicationURL, true, path, sizeof(path))) {
+                if (stat((const char *)path, &info) == 0) {
+                    code = kLSNoExecutableErr;
+                } else if (errno == ENOENT || errno == ENOTDIR) {
+                    domain = (CFStringRef)NSCocoaErrorDomain;
+                    code = NSFileReadNoSuchFileError;
+                }
+            }
+        }
+        completeOpen(completion, asn, status == noErr, domain, code);
+        if (asn)
+            CFRelease(asn);
+        if (options)
+            CFRelease(options);
+        CFRelease(applicationURL);
+        CFRelease(urls);
+    });
+}
+#endif
+
 OSStatus
 LSOpenURLsWithRole(
   CFArrayRef inURLs,

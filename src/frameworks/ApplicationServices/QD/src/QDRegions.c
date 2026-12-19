@@ -11,6 +11,7 @@
 #include <QD/QD.h>
 #include "QDLines.h"
 #include <CarbonCore/MacRecordHeap.h>
+#include "QDPortPrivate.h"
 #include "QDClassicRegion.h"
 #include <pthread.h>
 #include <stdint.h>
@@ -920,11 +921,17 @@ OSErr BitMapToRegion(RgnHandle region, const BitMap *bMap) {
 	if (region == NULL || bMap == NULL)
 		return paramErr;
 #ifndef __LP64__
-	// QUIRK: in 32-bit code a pixel map (with the flag in the high bit of its rowBytes) is refused with paramErr; in
-	// 64-bit code the flag is ignored. Observed black-box on Mac OS X 10.14.4 (i386 and x86_64, tier 2).
-	// Test: tests/src/qd_region_define.c (quirk_bitmap_to_region_arguments)
-	if ((bMap->rowBytes & 0x8000) != 0)
-		return paramErr;
+	if ((bMap->rowBytes & 0x8000) != 0) {
+		// A pixel map is a BitMap when it is one bit deep (Inside Macintosh: Imaging With QuickDraw, "BitMapToRegion"). A deeper one
+		// is refused with pixmapTooDeepErr in the Classic environment, whose programs are written against that documentation.
+		// QUIRK: in 32-bit code of Mac OS X a pixel map deeper than one bit (a depth of 0 included) is refused with paramErr (-50),
+		// not with pixmapTooDeepErr; one bit deep is accepted; in 64-bit code the flag is ignored. Not documented. Evidence:
+		// black-box observation on Mac OS X 10.14.4 (i386 and x86_64, tier 2), vd-upstream/mac-probes/g8/bm2rgn.py (result in
+		// bm2rgn.148.txt: depth 1 gives 0, depths 0, 2, 4, 8, 16 and 32 give -50).
+		// Test: tests/src/qd_region_define.c (quirk_bitmap_to_region_arguments), tests/ppc-appservices/qdb2r.c (the classic answer)
+		if (((const PixMap *) bMap)->pixelSize != 1)
+			return _QDIsClassicEnvironment() ? (OSErr) -148 : paramErr;
+	}
 #endif
 	SetEmptyRgn(region);
 	int32_t rowBytes = bMap->rowBytes & 0x3FFF;

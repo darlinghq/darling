@@ -20,6 +20,9 @@
 #ifndef _TCC_H_
 #define _TCC_H_
 
+#include <stdbool.h>
+#include <sys/types.h>
+
 #import <Foundation/Foundation.h>
 
 #import <TCC/OS_tcc_attributed_entity.h>
@@ -84,7 +87,7 @@ void *TCCAccessSetForIndirectObject(void);
 void *TCCAccessSetForPath(void);
 void *TCCAccessSetForPathWithOptions(void);
 void *TCCAccessSetOverride(void);
-void *TCCAccessSetPidResponsibleForPid(void);
+bool TCCAccessSetPidResponsibleForPid(pid_t pid, pid_t responsible_pid);
 void *TCCAuthCopyDescription(void);
 void *TCCAuthGetReasonDescription(void);
 void *TCCCreateDesignatedRequirementIdentityFromAuditToken(void);

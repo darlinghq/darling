@@ -97,6 +97,47 @@ Darling has support for DPREFIXes, which are very similar to WINEPREFIXes. They 
 
 Please note that we use `overlayfs` for creating prefixes, and so we cannot support putting prefix on a filesystem like NFS or eCryptfs. In particular, the default prefix location won't work if you have an encrypted home directory.
 
+### Prefix commands
+
+`darling prefix` works on a prefix without starting a container:
+
+````
+$ darling prefix create ~/my-prefix
+$ darling prefix detect ~/my-prefix
+/home/user/my-prefix: a Darling prefix (initialized), made by master @ abc1234
+$ darling prefix update            # the setup steps again, for a prefix an older build made
+$ darling prefix delete --force    # remove the prefix and its work directory
+````
+
+`create` does the prefix part of a normal start and stops there, `update` is the `wineboot -u` of
+Darling (and gives a prefix made before the marker file existed one), and `delete` needs `--force`,
+refuses while the prefix has a running container, and only ever removes a directory that is a Darling
+prefix. `detect` answers for any directory — including a prefix an older launcher made, which carries
+no marker file — and exits non-zero for anything that is not a Darling prefix, so it can be used in a
+test. `--json` prints one object for scripts, and the directory may be given on its own or as
+`--prefix DIRECTORY`.
+
+### Status
+
+`darling status` reports what the launcher is, where it is installed, which mode it would run in, and
+what would stop it, without creating or changing anything: it reads the prefix, the system image and
+the host, and it answers in the situations where starting a container is refused. `--json` prints it
+as one JSON object for launchers and scripts (`darling --version --json` prints the same document):
+
+````
+$ darling status --json
+{
+  "schema": 1,
+  "darling": { "branch": "master", "commit": "c3c9276", "install_prefix": "/opt/darling", … },
+  "mode": { "selected": "rootless", "reason": "DARLING_ROOTLESS", "privilege": "unprivileged" },
+  "host": { "userns_allowed": true, … },
+  "prefix": { "path": "/home/user/.darling", "state": "initialized", "fs_mode": { … } },
+  "image": { "path": "/opt/darling/libexec/darling", "slices": ["i386", "x86_64", "ppc", "arm64"], … },
+  "container": { "running": false, … },
+  "warnings": []
+}
+````
+
 ### Hello world
 
 Let's start with a Hello world:
@@ -192,9 +233,35 @@ $ darling-desktop sync
 
 Re-run sync after installing, moving or removing apps. It uses the running guest, starting it
 if needed, and writes to `$XDG_DATA_HOME/applications` (normally `~/.local/share/applications`).
-Use `darling-desktop clean` to remove its generated entries. Both commands accept `--output-dir`
+Use `darling-desktop clean` to remove its generated entries. All three commands accept `--output-dir`
 and `--prefix`. The latter selects the Darling installation directory. Older scan-based entries
 can be removed manually from the applications directory.
+
+`darling-desktop list` prints the same applications without changing anything — as text, or with
+`--json` as one object for launchers, each app carrying its bundle identifier, its guest path, the
+identity `darling-desktop launch` takes, whether its entry is published, and whether Darling
+publishes it itself:
+
+````
+$ darling-desktop list --json
+{
+  "schema": 1,
+  "prefix": "/opt/darling",
+  "scope": "7b4e…",
+  "output_dir": "/home/user/.local/share/applications",
+  "apps": [
+    {
+      "name": "Viewer",
+      "bundle_id": "org.example.viewer",
+      "path": "/Applications/Viewer.app",
+      "app_id": "9f2c…",
+      "entry": "/home/user/.local/share/applications/org.darlinghq.Darling.App.h9f2c….desktop",
+      "published": true,
+      "packaged": false
+    }
+  ]
+}
+````
 
 Generated entries start the selected bundle in a new instance. To open a document with a specific
 app, use `darling open -a`:

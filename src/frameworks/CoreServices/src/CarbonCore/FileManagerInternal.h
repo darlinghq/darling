@@ -98,6 +98,12 @@ static inline OSStatus fsRefOfItem(const uint8_t* path, FSRef* ref, Boolean* isD
 OSErr hfsBaseDirectory(SInt16 vRefNum, SInt32 dirID, std::string& path);
 // The path of the item a (volume, directory ID, name) triple names; the name may be an HFS path (FileManagerHFS.cpp)
 OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& out);
+// A file that only exists as its AppleDouble sidecar "._name" (FileManagerHFS.cpp): found without writing anything, and given an empty
+// data file when a program opens one of its forks
+bool fsSidecarOnly(const std::string& path, std::string* sidecar);
+bool fsStatOrSidecar(const std::string& path, struct stat* st);
+ssize_t fsGetxattrOrSidecar(const std::string& path, const char* name, void* value, size_t size);
+bool fsMakeFileOfSidecar(const std::string& path);
 
 #if !__LP64__
 std::string fsSpecDirectory(SInt16 vRefNum, SInt32 dirID, bool* ok);

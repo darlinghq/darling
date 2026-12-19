@@ -23,6 +23,7 @@ add_framework(NaturalLanguage
         src/NLTagger.m
         src/NLLanguageRecognizer.m
         src/NLEmbedding.m
+        src/NLContextualEmbedding.m
 
     DEPENDENCIES
         system

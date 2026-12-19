@@ -45,7 +45,7 @@ static int promiser(const char *name, const char *how)
 	CFStringRef n = CFStringCreateWithCString(NULL, name, kCFStringEncodingUTF8);
 	CFPasteboardRef pb = CFPasteboardCreate(NULL, n);
 	CFPasteboardItemID item;
-	if (!pb || !CFPasteboardBeginGeneration(pb) || CFPasteboardAddItem(pb, &item) != kCFPasteboardSuccess) return 2;
+	if (!pb || !DarlingPasteboardBeginGeneration(pb) || CFPasteboardAddItem(pb, &item) != kCFPasteboardSuccess) return 2;
 	CFPasteboardProviderCallbacks provider = { 0, neverProvide, NULL, NULL, NULL };
 	if (CFPasteboardPromiseData(pb, item, kPNG, 0, &provider, NULL) != kCFPasteboardSuccess) return 3;
 	if (!strcmp(how, "die")) {
@@ -87,10 +87,10 @@ static int serviceWorks(void)
 	CFPasteboardRef pb = CFPasteboardCreateUnique(NULL);
 	CFPasteboardItemID item;
 	CFDataRef data = CFDataCreate(NULL, (const UInt8 *)"alive", 5), back = NULL;
-	CFIndex count = pb ? CFPasteboardBeginGeneration(pb) : 0;
+	CFIndex count = pb ? DarlingPasteboardBeginGeneration(pb) : 0;
 	CFPasteboardStatus added = count ? CFPasteboardAddItem(pb, &item) : -1;
-	CFPasteboardStatus set = added == kCFPasteboardSuccess ? CFPasteboardSetData(pb, item, kText, data, 0) : -1;
-	CFPasteboardStatus got = set == kCFPasteboardSuccess ? CFPasteboardCopyData(pb, item, kText, &back) : -1;
+	CFPasteboardStatus set = added == kCFPasteboardSuccess ? DarlingPasteboardSetData(pb, item, kText, data, 0) : -1;
+	CFPasteboardStatus got = set == kCFPasteboardSuccess ? DarlingPasteboardCopyData(pb, item, kText, &back) : -1;
 	int ok = got == kCFPasteboardSuccess && back && CFDataGetLength(back) == 5;
 	if (!ok) printf("(service check: board %s, count %ld, add %d, set %d, get %d)\n", pb ? "made" : "not made", (long)count, (int)added, (int)set, (int)got);
 	if (pb) CFPasteboardReleaseGlobally(pb);
@@ -103,21 +103,21 @@ int main(int argc, char **argv)
 	if (argc == 4 && !strcmp(argv[1], "promise")) return promiser(argv[2], argv[3]);
 
 	CFPasteboardRef probe = CFPasteboardCreateUnique(NULL);
-	check("the service is reachable", probe && CFPasteboardBeginGeneration(probe) != 0);
+	check("the service is reachable", probe && DarlingPasteboardBeginGeneration(probe) != 0);
 
 	// a flavor larger than the limit is refused, and what was there stays
 	CFPasteboardItemID item;
 	CFPasteboardAddItem(probe, &item);
 	CFDataRef small = CFDataCreate(NULL, (const UInt8 *)"small", 5);
-	check("a small flavor is accepted", CFPasteboardSetData(probe, item, kText, small, 0) == kCFPasteboardSuccess);
+	check("a small flavor is accepted", DarlingPasteboardSetData(probe, item, kText, small, 0) == kCFPasteboardSuccess);
 	CFMutableDataRef huge = CFDataCreateMutable(NULL, 0);
 	CFDataSetLength(huge, (CFIndex)(257u << 20));
-	CFPasteboardStatus hugeStatus = CFPasteboardSetData(probe, item, kPNG, huge, 0);
+	CFPasteboardStatus hugeStatus = DarlingPasteboardSetData(probe, item, kPNG, huge, 0);
 	// the store answers TooLarge; a message that large may not get through to the service at all (Unavailable)
 	check("a flavor above 256 MiB is refused", hugeStatus == kCFPasteboardTooLarge || hugeStatus == kCFPasteboardUnavailable);
 	CFRelease(huge);
 	CFDataRef back = NULL;
-	check("the data of the board is intact", CFPasteboardCopyData(probe, item, kText, &back) == kCFPasteboardSuccess && back && CFDataGetLength(back) == 5);
+	check("the data of the board is intact", DarlingPasteboardCopyData(probe, item, kText, &back) == kCFPasteboardSuccess && back && CFDataGetLength(back) == 5);
 	check("the service works after that", serviceWorks());
 
 	// items per board
@@ -127,14 +127,14 @@ int main(int argc, char **argv)
 	check("the service works with a full board", serviceWorks());
 
 	// flavors per item
-	CFPasteboardBeginGeneration(probe);
+	DarlingPasteboardBeginGeneration(probe);
 	CFPasteboardAddItem(probe, &item);
 	int flavors = 0;
 	for (; flavors < 600; flavors++) {
 		char flavor[32];
 		snprintf(flavor, sizeof(flavor), "com.example.flavor-%d", flavors);
 		CFStringRef f = CFStringCreateWithCString(NULL, flavor, kCFStringEncodingUTF8);
-		CFPasteboardStatus s = CFPasteboardSetData(probe, item, f, small, 0);
+		CFPasteboardStatus s = DarlingPasteboardSetData(probe, item, f, small, 0);
 		CFRelease(f);
 		if (s != kCFPasteboardSuccess) break;
 	}
@@ -147,7 +147,7 @@ int main(int argc, char **argv)
 	int made = 0;
 	for (; made < cap; made++) {
 		boards[made] = CFPasteboardCreateUnique(NULL);
-		if (boards[made] == NULL || CFPasteboardBeginGeneration(boards[made]) == 0) break;
+		if (boards[made] == NULL || DarlingPasteboardBeginGeneration(boards[made]) == 0) break;
 	}
 	check("the number of boards is bounded", made > 100 && made < cap);
 	check("the service works with that many boards", serviceWorks() || made > 0);
@@ -197,7 +197,7 @@ int main(int argc, char **argv)
 	CFPasteboardItemID promised = 0;
 	double start = now();
 	CFDataRef data = NULL;
-	CFPasteboardStatus s = CFPasteboardGetItemAtIndex(pb, 0, &promised) == kCFPasteboardSuccess ? CFPasteboardCopyData(pb, promised, kPNG, &data) : kCFPasteboardBadItem;
+	CFPasteboardStatus s = CFPasteboardGetItemAtIndex(pb, 0, &promised) == kCFPasteboardSuccess ? DarlingPasteboardCopyData(pb, promised, kPNG, &data) : kCFPasteboardBadItem;
 	check("reading the promise of a dead process fails quickly", s != kCFPasteboardSuccess && now() - start < 5);
 
 	// an owner that never answers: the reader gives up after a bounded time, and others are served meanwhile
@@ -214,7 +214,7 @@ int main(int argc, char **argv)
 		CFPasteboardItemID it;
 		CFDataRef d = NULL;
 		double t = now();
-		hangStatus = CFPasteboardGetItemAtIndex(hangPb, 0, &it) == kCFPasteboardSuccess ? CFPasteboardCopyData(hangPb, it, kPNG, &d) : kCFPasteboardBadItem;
+		hangStatus = CFPasteboardGetItemAtIndex(hangPb, 0, &it) == kCFPasteboardSuccess ? DarlingPasteboardCopyData(hangPb, it, kPNG, &d) : kCFPasteboardBadItem;
 		hangTook = now() - t;
 		dispatch_semaphore_signal(done);
 	});

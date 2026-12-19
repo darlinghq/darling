@@ -2506,7 +2506,7 @@ OSErr FSMakeFSSpec(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileNa
 	spec->parID = (SInt32) nodeID;
 	spec->name[0] = (unsigned char) leaf.size();
 	memcpy(spec->name + 1, leaf.data(), leaf.size());
-	return ::lstat(path.c_str(), &st) == 0 ? noErr : fnfErr;
+	return (::lstat(path.c_str(), &st) == 0 || fsSidecarOnly(path, nullptr)) ? noErr : fnfErr;
 }
 
 OSStatus FSpMakeFSRef(const FSSpec* source, FSRef* newRef)
@@ -2569,14 +2569,14 @@ OSErr FSpGetFInfo(const FSSpec* spec, FInfo* fndrInfo)
 		return paramErr;
 	if (!fsSpecPath(spec, path))
 		return fnfErr;
-	if (::stat(path.c_str(), &st) != 0)
+	if (!fsStatOrSidecar(path, &st))
 		return fsSpecError(errno);
 	// QUIRK: a directory is not a file here: fnfErr, as PBHGetFInfo answers (see fileInfoCall in FileManagerHFS.cpp for the
 	// evidence). Test: tests/src/file_manager_finfo_folder.c (quirk_finfo_of_a_folder_is_fnfErr)
 	if (S_ISDIR(st.st_mode))
 		return fnfErr;
 	memset(raw, 0, sizeof(raw));
-	if (getxattr(path.c_str(), kFinderInfoAttribute, raw, sizeof(raw), 0, 0) < 0 && errno != ENOATTR)
+	if (fsGetxattrOrSidecar(path, kFinderInfoAttribute, raw, sizeof(raw)) < 0 && errno != ENOATTR)
 		return fsSpecError(errno);
 	memset(fndrInfo, 0, sizeof(*fndrInfo));
 	// The first 16 bytes of the Finder information of a file, big-endian: type, creator, flags, location, folder
@@ -2649,6 +2649,7 @@ static OSErr openForkOfSpec(const FSSpec* spec, bool resourceFork, SInt8 permiss
 	*refNum = 0;
 	if (!fsSpecPath(spec, path))
 		return fnfErr;
+	fsMakeFileOfSidecar(path);
 	OSStatus status = fsRefOfItem((const uint8_t*) path.c_str(), &ref, nullptr);
 	if (status != noErr)
 	{
@@ -2745,7 +2746,7 @@ OSErr FSClose(FSIORefNum refNum)
 }
 #endif
 
-#ifndef __LP64__
+// In the 64-bit CarbonCore as well, although the header of Apple hides it there
 #include <stdint.h>
 #include <CoreServices/FileManager.h>
 
@@ -2753,9 +2754,9 @@ OSErr FSClose(FSIORefNum refNum)
 extern "C"
 #endif
 OSErr FindFolder(
-    short volume,OSType folderType,
+    FSVolumeRefNum volume,OSType folderType,
     Boolean createFolder,
-    short* foundVolume,long* foundDirectory)
+    FSVolumeRefNum* foundVolume,SInt32* foundDirectory)
 {
     if (!foundVolume || !foundDirectory)
         return paramErr;
@@ -2788,9 +2789,7 @@ OSErr FindFolder(
     *foundVolume=info.volume;
 
     // Preserve the legacy 32-bit catalog identifier.
-    *foundDirectory=(long)(int32_t)info.nodeID;
+    *foundDirectory=(SInt32)info.nodeID;
 
     return noErr;
 }
-
-#endif

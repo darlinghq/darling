@@ -26,6 +26,23 @@
 #include <stdlib.h>
 #include <string.h>
 
+// The unused byte of a 32-bit pixel (the high byte, which no color component uses) of the images that picture drawing creates. Inside
+// Macintosh Volume VI (17-5), as Apple's technical Q&A on QuickDraw and alpha channels quotes it: "8 bits in the pixel are not part
+// of any component. These bits are unused: Color QuickDraw sets them to 0 in any image it creates. If presented with a 32-bit image,
+// for example in the CopyBits procedure, it passes whatever bits are there." A classic program is written for that QuickDraw, and a
+// program that makes a texture of such an image takes the byte for the alpha value (an additive glow is an image whose bytes are 0),
+// so the launcher of classic programs asks for 0 (_QDSetUnusedPixelByteZero). A Mac OS X program gets 0xFF, as observed on macOS
+// 10.14.4 (see the QUIRK in pixels() below). Test: tests/src/qd_classic_pixel_byte.c
+static Boolean gUnusedByteZero;
+
+void _QDSetUnusedPixelByteZero(Boolean on) {
+	gUnusedByteZero = on;
+}
+
+static uint8_t imageUnusedByte(void) {
+	return gUnusedByteZero ? 0x00 : 0xFF;
+}
+
 enum { kQDPictUnsupportedOpcode = -11005 /* pictureDataErr */ };
 
 typedef PicHandle QDPicHandle;
@@ -221,6 +238,7 @@ static Boolean pixels(struct reader *r, unsigned op, struct QDPort *port, const 
 		uint8_t *out = (uint8_t *) t->pixels + (size_t) y * t->rowBytes;
 		for (int x = 0; x < width; x++) {
 			RGBColor c;
+			uint8_t alpha = imageUnusedByte();
 			if (!isPixMap) {
 				Boolean bit = (row[x >> 3] >> (7 - (x & 7))) & 1;
 				c = bit ? port->fgColor : port->bkColor;
@@ -237,9 +255,15 @@ static Boolean pixels(struct reader *r, unsigned op, struct QDPort *port, const 
 				c.red = row[4 * x + 1] * 0x101; c.green = row[4 * x + 2] * 0x101; c.blue = row[4 * x + 3] * 0x101;
 			} else { // component planes, alpha first when there are four
 				unsigned base = cmpCount == 4 ? (unsigned) width : 0;
+				// QUIRK: the fourth component of packed 32-bit pixels is kept as the high byte of the pixel (it is not
+				// opaque by default as the 3 component ones are); the drawing into a 32-bit pixel map keeps it
+				// (see copy_core). Observed on macOS 10.14.4 (i386, tier 2): a picture whose DirectBitsRect has cmpCount 4
+				// leaves its alpha plane in the high byte of the 32-bit world it is drawn in, cmpCount 3 leaves 0xFF.
+				// Test: tests/src/qd_alpha_byte.c
+				if (cmpCount == 4) alpha = row[x];
 				c.red = row[base + x] * 0x101; c.green = row[base + width + x] * 0x101; c.blue = row[base + 2 * width + x] * 0x101;
 			}
-			out[0] = 0xFF; out[1] = c.red >> 8; out[2] = c.green >> 8; out[3] = c.blue >> 8;
+			out[0] = alpha; out[1] = c.red >> 8; out[2] = c.green >> 8; out[3] = c.blue >> 8;
 			out += 4;
 		}
 	}
@@ -309,6 +333,15 @@ static Boolean quicktime_image(struct reader *r, struct QDPort *port, const stru
 		CGContextFillRect(context, CGRectMake(0, 0, width, height));
 		CGContextDrawImage(context, CGRectMake(0, 0, width, height), image);
 		CGContextRelease(context);
+		// the unused byte of the pixels (see gUnusedByteZero): Quartz has made it 0xFF
+		const uint8_t unused = imageUnusedByte();
+		if (unused != 0xFF) {
+			for (int y = 0; y < height; y++) {
+				uint8_t *p = (uint8_t *) t->pixels + (size_t) y * t->rowBytes;
+				for (int x = 0; x < width; x++)
+					p[4 * x] = unused;
+			}
+		}
 		Rect target = map_rect(m, src), from = bounds;
 		CopyBits((const BitMap *) &t->pixMap, (const BitMap *) &port->pixMap, &from, &target, 0, NULL);
 	}

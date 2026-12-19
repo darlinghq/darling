@@ -69,7 +69,7 @@ void DisposeModalFilterUPP(ModalFilterUPP userUPP)
 
 Boolean InvokeModalFilterUPP(DialogRef theDialog, EventRecord* theEvent, DialogItemIndex* itemHit, ModalFilterUPP userUPP)
 {
-	return userUPP ? userUPP(theDialog, theEvent, itemHit) : false;
+	return userUPP ? (*_MixedModeCallableProc(userUPP))(theDialog, theEvent, itemHit) : false;
 }
 
 UserItemUPP NewUserItemUPP(UserItemProcPtr userRoutine)
@@ -1238,7 +1238,7 @@ static DialogItemIndex runModal(Dialog* d, ModalFilterUPP filter)
 			{
 				DialogItemIndex filtered = 0;
 
-				if (filter(refOf(d), &record, &filtered))
+				if ((*_MixedModeCallableProc(filter))(refOf(d), &record, &filtered))
 				{
 					hit = filtered;
 					if (event)
@@ -1497,8 +1497,11 @@ static OSStatus addItems(Dialog* d, const unsigned char* raw, Size size, bool bi
 	int count = (SInt16) rd16(raw, big) + 1;
 	Size p = 2;
 
-	if (count < 1 || count > 1024 || d->count + count > 4096)
+	// the count of a 'DITL' is the number of items minus one: the two bytes 0xFFFF are a list with no items
+	if (count < 0 || count > 1024 || d->count + count > 4096)
 		return paramErr;
+	if (count == 0)
+		return noErr;
 
 	DialogItem* grown = realloc(d->items, (d->count + count) * sizeof(DialogItem));
 
@@ -1752,7 +1755,9 @@ DialogRef GetNewDialog(SInt16 dialogID, void* dStorage, WindowRef behind)
 	return d ? refOf(d) : NULL;
 }
 
-void DisposeDialog(DialogRef theDialog)
+// keepItems: CloseDialog leaves the item list the program gave NewDialog to the program (Macintosh Toolbox
+// Essentials, CloseDialog: it "does not dispose of the dialog resource or the item list resource")
+static void disposeDialog(DialogRef theDialog, bool keepItems)
 {
 	for (Dialog** slot = &g_dialogs; *slot; slot = &(*slot)->next)
 	{
@@ -1761,10 +1766,23 @@ void DisposeDialog(DialogRef theDialog)
 			Dialog* d = *slot;
 
 			*slot = d->next;
+			if (keepItems)
+				d->ownedItems = NULL;
 			discard(d);
 			return;
 		}
 	}
+}
+
+void DisposeDialog(DialogRef theDialog)
+{
+	disposeDialog(theDialog, false);
+}
+
+// The program's own storage (dStorage) is not used here, so what CloseDialog leaves to the program is the item list
+void CloseDialog(DialogRef theDialog)
+{
+	disposeDialog(theDialog, true);
 }
 
 WindowRef GetDialogWindow(DialogRef dialog)

@@ -20,6 +20,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #import <PackageKit/PackageKit.h>
 #import <darling-stub-forwarding.h>
 
+// GUESS: an NSString constant whose value is its own name (the usual convention for string keys).
+NSString * const PKInstallRequestItemDate = @"PKInstallRequestItemDate";
+
 @implementation PKInstallRequest
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {

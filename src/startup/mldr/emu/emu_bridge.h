@@ -21,6 +21,10 @@ extern "C" {
 // PowerPC guests only: names a region of the guest's memory for the program counter dump of DARLING_PPC_TRACE=pcdump
 // (emu/ppc/emu_ppc_trace.c); r3 the start, r4 the length, r5 the address of the name, a C string
 #define DARLING_EMU_PPC_TRACE_SYSCALL        0x44430001U
+// PowerPC guests only: a clock for the guest's vertical retrace tasks, which also gets the thread that calls this a safe-point call of a
+// guest function at each tick (emu/ppc/emu_ppc_tick.c); r3 the guest function, r4 the guest address of a 32-bit counter that each tick
+// adds one to, r5 the period in nanoseconds. r3 = 0 stops it. r3 of the result is 0 on success
+#define DARLING_EMU_PPC_TICK_SYSCALL         0x44430002U
 
 // mldr and the backend share the structs and calls below and are loaded from separate files: the backend exports
 // this number (darling_emu_abi_version) and mldr refuses a backend with another. Bump it on any change.

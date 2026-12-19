@@ -129,10 +129,18 @@ enum {
 
 #if !__LP64__
 short CharacterByteType(Ptr textBuf, short textOffset, ScriptCode script);
-short FontToScript(short fontNumber);
 short GetSysDirection(void);
-long GetScriptVariable(short script, short selector);
 #endif
+// In the 64-bit CarbonCore as well, although the header of Apple hides them there
+short FontToScript(short fontNumber);
+long GetScriptVariable(short script, short selector);
+// The variables cannot be changed: paramErr
+OSErr SetScriptVariable(short script, short selector, long param);
+OSErr SetScriptManagerVariable(short selector, long param);
+// Script codes and text encodings (the base encodings up to 32 are the Mac scripts); paramErr for another encoding
+OSStatus GetScriptInfoFromTextEncoding(TextEncoding iEncoding, ScriptCode* oTextScriptID, LangCode* oTextLanguageID);
+OSStatus GetTextEncodingFromScriptInfo(ScriptCode iTextScriptID, LangCode iTextLanguageID, RegionCode iTextRegionID, TextEncoding* oEncoding);
+OSStatus RevertTextEncodingToScriptInfo(TextEncoding iEncoding, ScriptCode* oTextScriptID, LangCode* oTextLanguageID, Str255 oTextFontname);
 
 #ifdef __cplusplus
 }

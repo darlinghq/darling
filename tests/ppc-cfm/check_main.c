@@ -6,6 +6,7 @@
 #define _GNU_SOURCE
 #include "cfm_host_posix.h"
 #include "cfm_initblock.h"
+#include "cfm_low_probe.h"
 #include "cfm_main.h"
 #include "cfm_resfork.h"
 #include "cfm_test.h"
@@ -450,6 +451,8 @@ static void test_classic_handoff(void)
 
 int main(void)
 {
+	if (!cfm_test_has_low_space(HINT))
+		return 77;
 	tmp_init("cfm_main");
 	test_command_line();
 	test_bad_files();

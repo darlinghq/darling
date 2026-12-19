@@ -22,13 +22,14 @@ static unsigned nprefs;
 static uint8_t size_m1[10], size_0[10], bndl[8];
 static int have_size_m1, have_size_0, have_bndl;
 static char *handle_m1, *handle_0, *handle_bndl;
-static int begun;
+static int begun, begun_aware;
 static int16_t begun_width, begun_height, begun_scale;
 static char begun_title[64];
 static uint8_t begun_pattern[8];
 static int32_t begin_result;
 static int sized;
 static int16_t sized_width, sized_height;
+static int depth_calls, depth_set;
 
 static void set_pref(const char *key, enum kind kind, int number, const char *text)
 {
@@ -45,6 +46,7 @@ static void reset(void)
 	have_size_m1 = have_size_0 = have_bndl = 0;
 	begun = 0;
 	sized = 0;
+	depth_calls = depth_set = 0;
 	begin_result = 0;
 	memset(begun_title, 0, sizeof begun_title);
 }
@@ -114,8 +116,9 @@ static long f_handle_size(char **h)
 	return h == &handle_bndl ? (long)sizeof bndl : 10;
 }
 
-static int32_t f_screen_begin(int16_t width, int16_t height, int16_t scale, const char *title, const void *pattern)
+static int32_t f_screen_begin(int16_t width, int16_t height, int16_t scale, const char *title, const void *pattern, uint8_t aware)
 {
+	begun_aware = aware;
 	begun++;
 	begun_scale = scale;
 	begun_width = width;
@@ -123,6 +126,18 @@ static int32_t f_screen_begin(int16_t width, int16_t height, int16_t scale, cons
 	snprintf(begun_title, sizeof begun_title, "%s", title ? title : "");
 	memcpy(begun_pattern, pattern, sizeof begun_pattern);
 	return begin_result;
+}
+
+static void *fake_device[1];
+static void **f_main_device(void) { return fake_device; }
+static int16_t f_set_depth(void **device, int16_t depth, int16_t which_flags, int16_t flags)
+{
+	(void)which_flags; (void)flags;
+	if (device == fake_device) {
+		depth_calls++;
+		depth_set = depth;
+	}
+	return 0;
 }
 
 static int32_t f_display_size(int16_t width, int16_t height)
@@ -143,6 +158,7 @@ static cfm_routine find(void *ctx, const char *name)
 		{ "CFStringGetCString", (void *)f_string_text }, { "CFRelease", (void *)f_release },
 		{ "Get1Resource", (void *)f_get1_resource }, { "Get1IndResource", (void *)f_get1_ind_resource },
 		{ "GetHandleSize", (void *)f_handle_size }, { "_HIClassicScreenBegin", (void *)f_screen_begin }, { "_HIClassicDisplaySetSize", (void *)f_display_size },
+		{ "GetMainDevice", (void *)f_main_device }, { "SetDepth", (void *)f_set_depth },
 	};
 	size_t i;
 
@@ -160,13 +176,15 @@ static void size_resource(uint8_t *r, int *have, uint16_t flags)
 	*have = 1;
 }
 
+static int powerpc_app;   /* choose() as a PowerPC application */
+
 static int choose(void)
 {
 	struct cfm_host host;
 
 	memset(&host, 0, sizeof host);
 	host.find_routine = find;
-	return classic_screen_choose("/nonexistent/App", NULL, &host, "App", NULL);
+	return classic_screen_choose("/nonexistent/App", NULL, &host, "App", NULL, powerpc_app);
 }
 
 int main(void)
@@ -221,9 +239,19 @@ int main(void)
 	CHECK("no SIZE resource: started", choose() == 1 && begun == 1 && !strcmp(begun_title, "App"));
 	CHECK("by default the screen is 512x342 at scale 2", begun_width == 512 && begun_height == 342 && begun_scale == 2);
 	CHECK("the desk is the standard gray", begun_pattern[0] == 0xAA && begun_pattern[1] == 0x55 && begun_pattern[7] == 0x55);
+	CHECK("no SIZE resource: the application takes no Apple events", begun_aware == 0);
+	reset();
+	powerpc_app = 1;
+	CHECK("a PowerPC application: started", choose() == 1 && begun == 1);
+	CHECK("a PowerPC application's screen is 640x480", begun_width == 640 && begun_height == 480);
+	powerpc_app = 0;
 	reset();
 	size_resource(size_0, &have_size_0, 0x0080);
 	CHECK("SIZE 0 without the flag: started", choose() == 1 && begun == 1);
+	CHECK("SIZE without isHighLevelEventAware: no Apple events", begun_aware == 0);
+	reset();
+	size_resource(size_0, &have_size_0, 0x00C0);
+	CHECK("SIZE with isHighLevelEventAware: started, takes Apple events", choose() == 1 && begun == 1 && begun_aware == 1);
 	reset();
 	size_resource(size_0, &have_size_0, 0x4080);
 	CHECK("SIZE 0 with the flag: not started", choose() == 0 && begun == 0);
@@ -349,12 +377,38 @@ int main(void)
 	have_bndl = 0;
 
 	/* the decision helpers */
-	CHECK("pick: the application's size first", classic_screen_pick_size("640x480", "800x600", 0, &w, &h) == 1 && w == 640 && h == 480);
-	CHECK("pick: then the global one", classic_screen_pick_size(NULL, "800x600", 0, &w, &h) == 1 && w == 800 && h == 600);
-	CHECK("pick: an invalid one is passed over", classic_screen_pick_size("1x1", "800x600", 1, &w, &h) == 1 && w == 800 && h == 600);
-	CHECK("pick: display", classic_screen_pick_size("display", "800x600", 1, &w, &h) == 1 && w == 0 && h == 0);
-	CHECK("pick: the windowed default", classic_screen_pick_size(NULL, NULL, 0, &w, &h) == 0 && w == 640 && h == 480);
-	CHECK("pick: the classic screen default", classic_screen_pick_size(NULL, NULL, 1, &w, &h) == 0 && w == 512 && h == 342);
+	CHECK("pick: the application's size first", classic_screen_pick_size("640x480", "800x600", 0, 0, &w, &h) == 1 && w == 640 && h == 480);
+	CHECK("pick: then the global one", classic_screen_pick_size(NULL, "800x600", 0, 0, &w, &h) == 1 && w == 800 && h == 600);
+	CHECK("pick: an invalid one is passed over", classic_screen_pick_size("1x1", "800x600", 1, 0, &w, &h) == 1 && w == 800 && h == 600);
+	CHECK("pick: display", classic_screen_pick_size("display", "800x600", 1, 0, &w, &h) == 1 && w == 0 && h == 0);
+	CHECK("pick: the windowed default", classic_screen_pick_size(NULL, NULL, 0, 0, &w, &h) == 0 && w == 640 && h == 480);
+	CHECK("pick: the classic screen default", classic_screen_pick_size(NULL, NULL, 1, 0, &w, &h) == 0 && w == 512 && h == 342);
+	CHECK("pick: the classic screen default of a PowerPC application", classic_screen_pick_size(NULL, NULL, 1, 1, &w, &h) == 0 && w == 640 && h == 480);
+	CHECK("pick: a setting still wins for a PowerPC application", classic_screen_pick_size("800x600", NULL, 1, 1, &w, &h) == 1 && w == 800 && h == 600);
+	/* ClassicScreenDepth: the main screen is set to the depth in both modes; no setting leaves it alone */
+	reset();
+	CHECK("no depth setting: SetDepth is not called", choose() == 1 && depth_calls == 0);
+	reset();
+	set_pref(CLASSIC_SCREEN_DEPTH_KEY, K_NUMBER, 16, NULL);
+	CHECK("ClassicScreenDepth 16 on the classic screen", choose() == 1 && depth_calls == 1 && depth_set == 16);
+	reset();
+	size_resource(size_0, &have_size_0, 0x4000);
+	set_pref(CLASSIC_SCREEN_DEPTH_KEY, K_STRING, 0, "8");
+	CHECK("ClassicScreenDepth \"8\" with windows of the window system", choose() == 0 && depth_calls == 1 && depth_set == 8);
+	reset();
+	set_pref(CLASSIC_SCREEN_DEPTH_KEY, K_NUMBER, 24, NULL);
+	CHECK("a depth that is none of 8, 16, 32 is ignored", choose() == 1 && depth_calls == 0);
+	reset();
+	memcpy(bndl, "TEST", 4);
+	have_bndl = 1;
+	set_pref(CLASSIC_SCREEN_DEPTH_KEY, K_NUMBER, 8, NULL);
+	set_pref("ClassicScreenDepth.TEST", K_NUMBER, 16, NULL);
+	CHECK("ClassicScreenDepth.<creator> beats ClassicScreenDepth", choose() == 1 && depth_calls == 1 && depth_set == 16);
+	reset();
+	memcpy(bndl, "TEST", 4);
+	have_bndl = 1;
+	set_pref("ClassicScreenDepth.OTHR", K_NUMBER, 16, NULL);
+	CHECK("another application's depth does not count", choose() == 1 && depth_calls == 0);
 	CHECK("pick scale: the application's first", classic_screen_pick_scale(1, 4) == 1);
 	CHECK("pick scale: then the global one", classic_screen_pick_scale(0, 4) == 4);
 	CHECK("pick scale: the default", classic_screen_pick_scale(0, 0) == 2 && classic_screen_pick_scale(5, -1) == 2);
@@ -362,13 +416,13 @@ int main(void)
 	/* low memory: the menu bar height and the desk pattern of the classic screen */
 	reset();
 	memset(lowmem, 0, sizeof lowmem);
-	CHECK("started with low memory", classic_screen_choose("/nonexistent/App", NULL, &host, "App", lowmem) == 1);
+	CHECK("started with low memory", classic_screen_choose("/nonexistent/App", NULL, &host, "App", lowmem, 0) == 1);
 	CHECK("MBarHeight is 20", classic_get16(lowmem + 0xBAA) == 20);
 	CHECK("DeskPattern is gray", lowmem[0xA3C] == 0xAA && lowmem[0xA3D] == 0x55);
 
 	/* a host without the routines */
 	memset(&host, 0, sizeof host);
-	CHECK("no routines: nothing", classic_screen_choose("/x", NULL, &host, "App", NULL) == 0);
+	CHECK("no routines: nothing", classic_screen_choose("/x", NULL, &host, "App", NULL, 0) == 0);
 
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;

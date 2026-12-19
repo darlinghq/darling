@@ -83,6 +83,7 @@ enum {
 	CFM_RD_HEADER = 12, CFM_RD_RECORD = 20,
 	CFM_RD_COUNT_AT = 10,
 	CFM_RD_RECORD_PROCINFO = 0, CFM_RD_RECORD_ISA = 5, CFM_RD_RECORD_FLAGS = 6, CFM_RD_RECORD_PROC = 8,
+	CFM_RD_FLAG_NEEDS_PREPARING = 0x02,         /* routineFlags: kFragmentNeedsPreparing, procDescriptor is a PEF container that has to be prepared (GetMemFragment) and whose main symbol is the routine */
 	CFM_RD_FLAG_PROC_IS_RELATIVE = 0x01,        /* routineFlags: kProcDescriptorIsRelative, procDescriptor is an offset from the descriptor (PPC System Software, Routine Flags) */
 	CFM_RD_MAX_RECORDS = 8,                     /* the records looked at; the rest are ignored */
 };
@@ -117,6 +118,11 @@ int cfm_rd_parse(cfm_rd_read read, void *ctx, uint32_t upp, uint32_t want_isa, s
    from the start of the descriptor, otherwise an absolute address (PPC System Software, Routine Flags). Every reader of a record that goes on to
    run its routine takes the address from here. */
 uint32_t cfm_rd_proc_address(uint32_t upp, const struct cfm_rd_record *r);
+
+/* The length of the PEF container that starts at address at: the end of the last of its sections (the loader section is a section too), or
+   of the section header table when that is later. 0 when the bytes at at are not a container header (the tags "Joy!" "peff") or a read
+   fails. A static descriptor that needs preparing (CFM_RD_FLAG_NEEDS_PREPARING) holds a container whose length is nowhere else. */
+uint32_t cfm_pef_container_length(cfm_rd_read read, void *ctx, uint32_t at);
 
 /* NewRoutineDescriptor(proc, procInfo, isa): a NULL proc gives NULL (before anything else is checked, as the book orders it). Otherwise stores the descriptor, a reverse thunk
    for the transition vector at proc, in *descriptor; one per vector, so nothing is allocated twice and

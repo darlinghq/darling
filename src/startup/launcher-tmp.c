@@ -145,6 +145,25 @@ static bool openPrefixDirNoFollow(int* fd, const char* rel)
 	return true;
 }
 
+bool launcherCreateCopyTmpDirs(const char* prefix)
+{
+	static const char* const parents[] = { "private", "private/var" };
+
+	for (size_t i = 0; i < sizeof(parents) / sizeof(parents[0]); i++)
+	{
+		int fd = open(prefix, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+		struct stat st;
+
+		if (fd < 0 || !openPrefixDirNoFollow(&fd, parents[i]))
+			return false;
+		bool ok = fstat(fd, &st) == 0 && st.st_uid == geteuid() && mkdirat(fd, "tmp", 0700) == 0;
+		close(fd);
+		if (!ok)
+			return false;
+	}
+	return true;
+}
+
 int launcherEnsureSharedTmpModes(const char* prefix, uid_t uid)
 {
 	static const char* const dirs[] = { "private/tmp", "private/var/tmp", "var/tmp" };

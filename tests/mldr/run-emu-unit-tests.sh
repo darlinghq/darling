@@ -91,6 +91,10 @@ run_test() {
 # the architecture mldr checks in with darlingserver as: the guest's, not the aarch64 host's
 run_test mldr_rpc_arch_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/rpc_arch.c"
 
+# ARM64 TSD and CPU number instruction scanner/rewriter and Mach-O segment loader
+run_test mldr_tsd_rewrite_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/tsd_rewrite.c" "$root/src/startup/mldr/tsd_rewrite.c"
+run_test mldr_segment_mapping_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/segment_mapping.c" "$root/src/startup/mldr/exec_policy.c" "$root/src/startup/mldr/tsd_rewrite.c"
+
 # the emulator backend bridge: the dlsym bridge and callback thunks, and the shim search order
 run_test mldr_emu_bridge_test "$cc" "${mldr_cflags[@]}" \
 	"$root/tests/mldr/emu_bridge.c" "$emu_dir/emu_elfcalls.c" "$emu_dir/emu_syscall.c" "$emu_dir/emu_guest_common.c" -ldl
@@ -388,6 +392,8 @@ launcher_test muvm_trampoline muvm-trampoline.c muvm-trampoline.c
 launcher_test server server.c launcher-server.c
 launcher_test prefix_state prefix-state.c
 launcher_test profile_prefix profile-prefix.c
+launcher_test marker marker.c launcher-marker.c
+launcher_test status status.c launcher-status.c launcher-mode.c
 
 # launcher-path.c includes darling-config.h, which CMake's configure_file makes from
 # src/include/darling-config.h.in; fill in the same values the package build does (prefix /usr)

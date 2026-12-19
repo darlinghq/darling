@@ -42,6 +42,11 @@ struct classic_cfm {
 	size_t registered_count, registered_capacity;
 	cfm_rd_read read;   /* guest memory, for the A5 word of a vector */
 	void *read_ctx;
+	unsigned loads;         /* the calls of GetMemFragment and GetDiskFragment so far: one that sees it move had its init routine load something */
+	/* The disk read of GetDiskFragment: length bytes (0: to the end) of the data fork of the file the 70-byte specification names, from offset, in a
+	   malloc'd buffer (*buf, *got) that the call frees; an OSErr, with *buf NULL, on failure. Set by the engine after classic_cfm_init; NULL (the
+	   default) leaves the selector not served. Called with the engine lock held, a synchronous local read that never calls back in. */
+	int16_t (*read_fork)(const void *spec, uint32_t offset, uint32_t length, uint8_t **buf, uint32_t *got);
 	char load_error[200];   /* why the last GetMemFragment failed that had a reason to give: the hook's, or what preparing the container said (an import is named) */
 };
 
@@ -61,9 +66,10 @@ unsigned classic_cfm_nargs(unsigned selector);
 /* The connection a ConnectionID stands for, NULL for 0 and for one that was never given */
 struct cfm_connection *classic_cfm_connection(const struct classic_cfm *c, uint32_t id);
 
-/* Refused (with a message) while a fragment's initialization or termination routine runs, on any thread: another thread's call
-   would wait for the end of init, whose thread may be waiting for the engine lock (GUESS C99). The core serves a call of the routine's own
-   thread (cfm_fragments.h); the flag here does not tell the threads apart.
+/* Refused (with a message) while a fragment's initialization or termination routine runs, but for the call an initialization routine
+   makes itself, on its own thread, which is served (cfm_fragments_own_init): another thread's call would wait in the core for the end of
+   init with the engine lock held, and init's thread needs that lock to go on (GUESS C99). A termination routine's call is refused on
+   every thread.
    Serves the call whose return address is at the guest address sp. Returns 1 when it did: the result is in the frame's slot and
    *pop is the bytes above the return address that the trap removes (the selector and the parameters). Returns 0 and writes a
    sentence to why (at most cap bytes) for a selector that is not served, with nothing changed: the run ends with it. */

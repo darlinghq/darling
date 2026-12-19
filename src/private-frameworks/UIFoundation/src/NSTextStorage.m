@@ -231,6 +231,17 @@ static void updateDelegateObservation(NSTextStorage *self, id delegate, BOOL add
     }
 }
 
+// QUIRK: private -_isEditing reports whether an editing session or
+// -processEditing is in progress (YES after beginEditing and during
+// NSTextStorageWillProcessEditingNotification and
+// NSTextStorageDidProcessEditingNotification, NO before beginEditing and
+// after the final endEditing). Not documented. Evidence: black-box
+// observation on macOS 26.1 (tier 2).
+// Test: tests/uifoundation-textstorage-private-is-editing.m
+- (BOOL) _isEditing {
+    return _beginEditing > 0;
+}
+
 - (NSRange) invalidatedRange {
     return NS_EXTRA(NSTextStorage, self)->_editedRange;
 }

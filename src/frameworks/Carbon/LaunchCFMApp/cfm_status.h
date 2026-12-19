@@ -27,8 +27,8 @@ enum cfm_status {
 };
 
 /* Why an import was not resolved: what the resolver last failed to find that was not weak. library and symbol
-   point into the PEF file's buffer, image into the library table; symbol is NULL for CFM_MISS_LIBRARY and
-   CFM_MISS_LOAD. */
+   point into the PEF file's buffer, image into the library table; symbol is NULL for CFM_MISS_LIBRARY,
+   CFM_MISS_LOAD and CFM_MISS_ABSENT. */
 enum cfm_miss_reason {
 	CFM_MISS_NONE = 0,
 	CFM_MISS_LIBRARY,  /* no Mach-O image behind the CFM library */
@@ -42,6 +42,7 @@ enum cfm_miss_reason {
 	CFM_MISS_MARSHAL,  /* no CFM-68K marshaller for this symbol (m68k-classic C4) */
 	CFM_MISS_ENGINE,   /* the 68k engine's native stubs belong to a serve hook: it cannot serve imports */
 	CFM_MISS_NO_STUB,  /* a CFM-68K container's first import, when the host has no 68k import stubs (CFM_ERR_M68K_IMPORTS) */
+	CFM_MISS_ABSENT,   /* the host has nothing of the CFM library (cfm_host.h has_library) */
 };
 
 struct cfm_miss {
