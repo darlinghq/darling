@@ -183,8 +183,13 @@ jobs:
         DARLING_BUILD_COMPONENTS: stock,jsc,webkit,gui_stubs,cli_extra,cli_dev_gui_stubs
         DARLING_BUILD_TYPE: Release
       run: |
+        set -o pipefail
         ccache --zero-stats
-        ./tools/debian/make-deb
+        ./tools/debian/make-deb 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+    - name: Summarise the build failure
+      if: failure()
+      run: tools/ci/build-failure-summary.sh "$RUNNER_TEMP/build.log" >> "$GITHUB_STEP_SUMMARY"
 
     - name: ccache statistics
       if: always()
