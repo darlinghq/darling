@@ -35,6 +35,8 @@ LoadSeg	classic	segment loader, plan task L3
 UnloadSeg	classic	segment loader, plan task L3
 GetAppParms	classic	segment loader, plan task L3
 ExitToShell	classic	segment loader, plan task L3 (the run loop ends the run)
+LaunchApplication	classic	_Launch: Darling's LaunchApplication (HIServices); the program ends unless launchContinue (classic_run.c, GUESS PM1)
+Chain	classic	_Chain: the same, and the program always ends (classic_run.c, GUESS PM1)
 HWPriv	classic	cache flushes succeed as no-ops, plan task L3
 FlushCodeCache	classic	the interpreter has no caches to flush (classic_segload.c)
 InitUtil	classic	the parameter RAM of a process is valid: noErr (classic_segload.c, GUESS PM2)
