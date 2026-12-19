@@ -340,11 +340,32 @@ CFDictionaryRef _LSCopyApplicationInformation(int sessionID, CFTypeRef asn, int 
 	return dict;
 }
 
-Boolean _LSASNExtractHighAndLowParts(LSASNRef asn, UInt32* outHigh, UInt32* outLow)
+// Decodes an ASN into its 64-bit value. Returns 0 for an invalid ASN, 1 for a pid ASN (value {hi=1, lo=pid}) and 2 for
+// any other ASN (_LSASNCreate with another pair, a CFData of the 8 value bytes, which asnToPid rejects).
+// Probe X75 covers only _LSASNToUInt64, which maps a pid ASN to hi=1; _LSASNExtractHighAndLowParts is unprobed.
+__attribute__((visibility("hidden")))
+int _LSASNDecode(LSASNRef asn, uint64_t* outValue)
 {
 	pid_t pid = asnToPid(asn);
+	if (pid > 0)
+	{
+		*outValue = (1ULL << 32) | (uint32_t) pid;
+		return 1;
+	}
+	if (asn && CFGetTypeID(asn) == CFDataGetTypeID() && CFDataGetLength(asn) == sizeof(uint64_t))
+	{
+		memcpy(outValue, CFDataGetBytePtr(asn), sizeof(uint64_t));
+		return 2;
+	}
+	return 0;
+}
 
-	// An ASN is the PID of the process, so the high part is always 0.
+Boolean _LSASNExtractHighAndLowParts(LSASNRef asn, UInt32* outHigh, UInt32* outLow)
+{
+	uint64_t value = 0;
+	pid_t pid = _LSASNDecode(asn, &value) == 1 ? (pid_t) (uint32_t) value : -1;
+
+	// An ASN is the PID of the process, so the high part is always 0 (unchanged; not probed).
 	if (outHigh) *outHigh = 0;
 	if (outLow) *outLow = pid > 0 ? (UInt32) pid : 0;
 	return pid > 0;
