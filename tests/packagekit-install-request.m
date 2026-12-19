@@ -10,6 +10,7 @@
 
 @interface NSObject (PackageKitUnderTest)
 + (id)packageWithPath:(NSString *)path;
+- (NSString *)packageIdentifier;
 - (id)initWithPackage:(id)package;
 - (void)setPrefixPath:(NSString *)path;
 + (id)requestWithPackages:(NSArray *)packages destination:(id)destination;
@@ -20,12 +21,18 @@
 - (id)initWithRequest:(id)request delegate:(id)delegate options:(NSUInteger)options error:(NSError **)error;
 @end
 
-@interface ProgressDelegate : NSObject
+// The instance variables are declared and the properties synthesized explicitly: the 32-bit runtime has no
+// automatic synthesis.
+@interface ProgressDelegate : NSObject {
+    int _reports;
+    BOOL _began, _finished, _failed;
+}
 @property (atomic) int reports;
 @property (atomic) BOOL began, finished, failed;
 @end
 
 @implementation ProgressDelegate
+@synthesize reports = _reports, began = _began, finished = _finished, failed = _failed;
 - (void)installClientDidBegin:(id)client
 {
     self.began = YES;
