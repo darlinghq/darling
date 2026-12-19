@@ -258,6 +258,14 @@ static int parse_arguments(int argc, char **argv, char **env_assignments,
 		else if (!strcmp(argv[argument_index], "-v"))
 		{
 		}
+		/* Darling's sudo already hands the caller's environment to the
+		 * command, so asking to preserve all of it, or the named
+		 * variables, changes nothing. The documented forms are accepted. */
+		else if (!strcmp(argv[argument_index], "-E") ||
+			!strcmp(argv[argument_index], "--preserve-env") ||
+			!strncmp(argv[argument_index], "--preserve-env=", 15))
+		{
+		}
 		else if (!strcmp(argv[argument_index], "--"))
 		{
 			argument_index++;
