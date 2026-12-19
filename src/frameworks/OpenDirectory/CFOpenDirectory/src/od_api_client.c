@@ -135,6 +135,30 @@ void odapi_call(odapi_send_t send, uint64_t timeout_ns, CFDictionaryRef request,
 	contextRelease(ctx);
 }
 
+void odapi_change(odapi_send_t send, uint64_t timeout_ns, odapi_op_t op, CFStringRef recordType, CFStringRef recordName,
+		CFStringRef attribute, CFTypeRef valueOrValues, odapi_outcome_t* outcome)
+{
+	CFStringRef const functions[] = { CFSTR("ODRecordSetValue"), CFSTR("ODRecordAddValue"), CFSTR("ODRecordRemoveValue") };
+	bool valid = valueOrValues != NULL && CFGetTypeID(valueOrValues) == (op == ODAPI_SET ? CFArrayGetTypeID() : CFStringGetTypeID());
+
+	if (valid && op == ODAPI_SET)
+	{
+		for (CFIndex i = 0; i < CFArrayGetCount(valueOrValues); i++)
+			valid = valid && CFGetTypeID(CFArrayGetValueAtIndex(valueOrValues, i)) == CFStringGetTypeID();
+	}
+	CFDictionaryRef request = valid
+			? schema_construct_request(functions[op], 4, recordType, recordName, attribute, valueOrValues) : NULL;
+	if (request == NULL)
+	{
+		outcome->result = NULL;
+		outcome->text = NULL;
+		fail(outcome, ODAPI_ERROR_PARAMETER, "the attribute or its values cannot be sent");
+		return;
+	}
+	odapi_call(send, timeout_ns, request, 1, outcome);
+	CFRelease(request);
+}
+
 static void copyAttribute(const void* key, const void* value, void* context)
 {
 	struct { CFMutableDictionaryRef out; bool ok; }* copy = context;

@@ -279,15 +279,20 @@ static bool isSupportedRecordType(CFTypeRef type)
 	return isRecordType(type, kODRecordTypeUsers) || isRecordType(type, kODRecordTypeGroups);
 }
 
+static void addRecordMeta(CFMutableDictionaryRef attributes, CFStringRef recordType)
+{
+	addValue(attributes, kODAttributeTypeRecordType, CFStringCreateCopy(kCFAllocatorDefault, recordType));
+	// Records found through the search node also live in the local node.
+	addValue(attributes, kODAttributeTypeMetaNodeLocation, CFStringCreateCopy(kCFAllocatorDefault, LOCAL_NODE_NAME));
+}
+
 static ODRecordRef createRecord(CFStringRef recordType, CFMutableDictionaryRef attributes, const char* name)
 {
 	struct __ODRecord* record = createInstance(kCFAllocatorDefault, &recordTypeID, sizeof(struct __ODRecord));
 	if (record == NULL)
 		return NULL;
 
-	addValue(attributes, kODAttributeTypeRecordType, CFStringCreateCopy(kCFAllocatorDefault, recordType));
-	// Records found through the search node also live in the local node.
-	addValue(attributes, kODAttributeTypeMetaNodeLocation, CFStringCreateCopy(kCFAllocatorDefault, LOCAL_NODE_NAME));
+	addRecordMeta(attributes, recordType);
 
 	record->uid = -1;
 	record->recordType = CFStringCreateCopy(kCFAllocatorDefault, recordType);
@@ -896,6 +901,12 @@ static bool changeValues(ODRecordRef record, CFStringRef attribute, CFArrayRef v
 	return true;
 }
 
+// Flat-file accounts are stored by this process, other users and groups by opendirectoryd (below).
+typedef enum { ROUTE_FLAT, ROUTE_DAEMON, ROUTE_ERROR } route_t;
+static route_t routeOf(ODRecordRef record, CFErrorRef* error);
+static bool changeThroughDaemon(ODRecordRef record, odapi_op_t op, CFStringRef attribute, CFTypeRef valueOrValues, CFErrorRef* error);
+static bool changeFlat(ODRecordRef record, odapi_op_t op, CFStringRef attribute, CFTypeRef valueOrValues, CFErrorRef* error);
+
 bool ODRecordSetValue(ODRecordRef record, ODAttributeType attribute, CFTypeRef valueOrValues, CFErrorRef* error)
 {
 	if (!isA(record, ODRecordGetTypeID()) || !isA(attribute, CFStringGetTypeID()) || valueOrValues == NULL)
@@ -910,7 +921,9 @@ bool ODRecordSetValue(ODRecordRef record, ODAttributeType attribute, CFTypeRef v
 	else
 		values = CFArrayCreate(kCFAllocatorDefault, &valueOrValues, 1, &kCFTypeArrayCallBacks);
 
-	bool ok = changeValues(record, attribute, values, error);
+	route_t route = routeOf(record, error);
+	bool ok = route == ROUTE_DAEMON ? changeThroughDaemon(record, ODAPI_SET, attribute, values, error)
+			: route == ROUTE_FLAT && changeFlat(record, ODAPI_SET, attribute, values, error);
 	CFRelease(values);
 	return ok;
 }
@@ -923,17 +936,13 @@ bool ODRecordAddValue(ODRecordRef record, ODAttributeType attribute, CFTypeRef v
 		return false;
 	}
 
-	// The attributes that can be stored hold one value each.
-	CFArrayRef current = ODRecordCopyValues(record, attribute, NULL);
-	bool occupied = current != NULL && CFArrayGetCount(current) > 0;
-	if (current != NULL)
-		CFRelease(current);
-	if (occupied)
-	{
-		setError(error, kODErrorRecordAttributeValueSchemaError);
+	route_t route = routeOf(record, error);
+	if (route == ROUTE_ERROR)
 		return false;
-	}
-	return ODRecordSetValue(record, attribute, value, error);
+	if (route == ROUTE_DAEMON)
+		return changeThroughDaemon(record, ODAPI_ADD, attribute, value, error);
+
+	return changeFlat(record, ODAPI_ADD, attribute, value, error);
 }
 
 bool ODRecordRemoveValue(ODRecordRef record, ODAttributeType attribute, CFTypeRef value, CFErrorRef* error)
@@ -944,19 +953,13 @@ bool ODRecordRemoveValue(ODRecordRef record, ODAttributeType attribute, CFTypeRe
 		return false;
 	}
 
-	CFArrayRef current = ODRecordCopyValues(record, attribute, NULL);
-	bool present = current != NULL && CFArrayContainsValue(current, CFRangeMake(0, CFArrayGetCount(current)), value);
-	if (current != NULL)
-		CFRelease(current);
-	if (!present)
-	{
-		setError(error, kODErrorRecordAttributeValueNotFound);
+	route_t route = routeOf(record, error);
+	if (route == ROUTE_ERROR)
 		return false;
-	}
-	CFArrayRef none = CFArrayCreate(kCFAllocatorDefault, NULL, 0, &kCFTypeArrayCallBacks);
-	bool ok = changeValues(record, attribute, none, error);
-	CFRelease(none);
-	return ok;
+	if (route == ROUTE_DAEMON)
+		return changeThroughDaemon(record, ODAPI_REMOVE, attribute, value, error);
+
+	return changeFlat(record, ODAPI_REMOVE, attribute, value, error);
 }
 
 // First value of the attribute as a C string ("" when it has none)
@@ -1160,12 +1163,155 @@ bool ODRecordDelete(ODRecordRef record, CFErrorRef* error)
 	return true;
 }
 
+// Where a change to this record goes: a flat-file account is stored by this process (changeValues and
+// ODRecordSynchronize), any other user or group by opendirectoryd, at once. Sets *error when it cannot tell.
+static route_t routeOf(ODRecordRef record, CFErrorRef* error)
+{
+	bool flat;
+	CFIndex code;
+
+	if (!isSupportedRecordType(record->recordType))
+		return ROUTE_FLAT;   // the existing paths refuse these themselves
+	code = flatNameExists(isRecordType(record->recordType, kODRecordTypeUsers), record->recordName, &flat);
+	if (code != 0)
+	{
+		setError(error, code);
+		return ROUTE_ERROR;
+	}
+	return flat ? ROUTE_FLAT : ROUTE_DAEMON;
+}
+
+// The flat-file path of the three changes: the record's own copy is changed and written by ODRecordSynchronize().
+// A set takes an array of values, an add or remove one string.
+static bool changeFlat(ODRecordRef record, odapi_op_t op, CFStringRef attribute, CFTypeRef valueOrValues, CFErrorRef* error)
+{
+	if (op == ODAPI_SET)
+		return changeValues(record, attribute, valueOrValues, error);
+
+	CFArrayRef current = ODRecordCopyValues(record, attribute, NULL);
+	bool has = current != NULL && CFArrayGetCount(current) > 0;
+	bool present = current != NULL && CFArrayContainsValue(current, CFRangeMake(0, CFArrayGetCount(current)), valueOrValues);
+	if (current != NULL)
+		CFRelease(current);
+
+	CFArrayRef values;
+	if (op == ODAPI_ADD)
+	{
+		// The attributes that can be stored hold one value each.
+		if (has)
+		{
+			setError(error, kODErrorRecordAttributeValueSchemaError);
+			return false;
+		}
+		values = CFArrayCreate(kCFAllocatorDefault, &valueOrValues, 1, &kCFTypeArrayCallBacks);
+	}
+	else
+	{
+		if (!present)
+		{
+			setError(error, kODErrorRecordAttributeValueNotFound);
+			return false;
+		}
+		values = CFArrayCreate(kCFAllocatorDefault, NULL, 0, &kCFTypeArrayCallBacks);
+	}
+	bool ok = changeValues(record, attribute, values, error);
+	CFRelease(values);
+	return ok;
+}
+
+// A UniqueID of a reply: all decimal digits and a valid id, else it is not a record this client can use.
+static bool parseUniqueID(CFArrayRef ids, long long* uid)
+{
+	char* text = copyCString(CFArrayGetValueAtIndex(ids, 0));
+	bool ok = text != NULL && text[0] != '\0' && strspn(text, "0123456789") == strlen(text) && strlen(text) <= 10;
+
+	if (ok)
+	{
+		*uid = strtoll(text, NULL, 10);
+		ok = *uid < 4294967295LL;
+	}
+	free(text);
+	return ok;
+}
+
+// Replaces the record's attributes with the stored record opendirectoryd returned; nothing is left to synchronize.
+static bool applyReply(ODRecordRef record, CFArrayRef result)
+{
+	CFMutableDictionaryRef attributes = result != NULL ? odapi_copy_attributes(schema_get_value_at_index(result, 0)) : NULL;
+
+	if (attributes == NULL)
+		return false;
+	addRecordMeta(attributes, record->recordType);
+	CFArrayRef ids = CFDictionaryGetValue(attributes, kODAttributeTypeUniqueID);
+	long long uid = record->uid;
+
+	if (ids != NULL && CFArrayGetCount(ids) > 0 && !parseUniqueID(ids, &uid))
+	{
+		CFRelease(attributes);
+		return false;
+	}
+	CFDictionaryRef snapshot = CFDictionaryCreateCopy(kCFAllocatorDefault, attributes);
+
+	pthread_mutex_lock(&recordLock);
+	CFRelease(record->attributes);
+	record->attributes = snapshot;
+	if (record->changed != NULL)
+		CFSetRemoveAllValues(record->changed);
+	record->uid = uid;
+	pthread_mutex_unlock(&recordLock);
+	CFRelease(attributes);
+	return true;
+}
+
+static bool changeThroughDaemon(ODRecordRef record, odapi_op_t op, CFStringRef attribute, CFTypeRef valueOrValues, CFErrorRef* error)
+{
+	odapi_outcome_t outcome;
+	bool ok = false;
+
+	odapi_change(odapi_xpc_send, ODAPI_TIMEOUT_NS, op, record->recordType, record->recordName, attribute, valueOrValues, &outcome);
+	if (outcome.code == kODErrorRecordNoLongerExists)
+	{
+		// Not a directory record (any more): the flat files hold it, once (WIRE.md).
+		ok = changeFlat(record, op, attribute, valueOrValues, error);
+	}
+	else if (outcome.code != 0)
+		setErrorText(error, (CFIndex) outcome.code, outcome.text);
+	else if (!applyReply(record, outcome.result))
+		setErrorText(error, kODErrorDaemonError, CFSTR("opendirectoryd sent a reply this client cannot read; the change may have been applied"));
+	else
+	{
+		clearError(error);
+		ok = true;
+	}
+	if (outcome.result != NULL)
+		CFRelease(outcome.result);
+	if (outcome.text != NULL)
+		CFRelease(outcome.text);
+	return ok;
+}
+
 bool ODRecordSynchronize(ODRecordRef record, CFErrorRef* error)
 {
 	if (!isA(record, ODRecordGetTypeID()))
 	{
 		setError(error, kODErrorRecordParameterError);
 		return false;
+	}
+	route_t route = routeOf(record, error);
+	if (route == ROUTE_ERROR)
+		return false;
+	if (route == ROUTE_DAEMON)
+	{
+		// Changes of a directory record were stored by opendirectoryd when they were made; pending flat changes
+		// of a name that has left the flat files cannot be written.
+		pthread_mutex_lock(&recordLock);
+		bool pending = record->changed != NULL && CFSetGetCount(record->changed) > 0;
+		pthread_mutex_unlock(&recordLock);
+		if (pending)
+			setErrorText(error, kODErrorRecordParameterError, CFSTR("the pending changes were not written because the record moved out of the flat files"));
+		else
+			clearError(error);
+		return !pending;
 	}
 	if (!isRecordType(record->recordType, kODRecordTypeUsers))
 	{

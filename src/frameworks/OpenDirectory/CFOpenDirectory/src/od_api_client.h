@@ -41,6 +41,7 @@ typedef odapi_cancel_t (*odapi_send_t)(CFDataRef request, odapi_reply_t reply);
 
 // kODErrorDaemonError and kODErrorPluginOperationTimeout (CFOpenDirectoryConstants.h), numbers here because
 // this file builds without that header.
+#define ODAPI_ERROR_PARAMETER 4100 // kODErrorRecordParameterError
 #define ODAPI_ERROR_DAEMON 10002
 #define ODAPI_ERROR_TIMEOUT 10003
 
@@ -59,6 +60,14 @@ typedef struct
 // may have committed the change, and the text says so. A reply that arrives after the timeout is dropped
 // safely: the request context is reference counted and freed by whoever lets go last.
 void odapi_call(odapi_send_t send, uint64_t timeout_ns, CFDictionaryRef request, CFIndex error_index, odapi_outcome_t* outcome);
+
+typedef enum { ODAPI_SET, ODAPI_ADD, ODAPI_REMOVE } odapi_op_t;
+
+// ODRecordSetValue / AddValue / RemoveValue for a directory record (WIRE.md). A set takes an array of
+// strings, an add or remove one string; anything else is ODAPI_ERROR_PARAMETER without a call. On success
+// result[0] holds the stored record, to be read with odapi_copy_attributes.
+void odapi_change(odapi_send_t send, uint64_t timeout_ns, odapi_op_t op, CFStringRef recordType, CFStringRef recordName,
+		CFStringRef attribute, CFTypeRef valueOrValues, odapi_outcome_t* outcome);
 
 // A record's attributes from a reply as a new dictionary of arrays of strings; NULL when the value is
 // anything else (nothing in it is trusted before it has been checked).
