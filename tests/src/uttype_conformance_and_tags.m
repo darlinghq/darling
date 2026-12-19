@@ -218,6 +218,61 @@ int main(void)
 		CHECK([decoded isEqual: jpeg]);
 		CHECK([[jpeg copy] isEqual: jpeg]);
 
+		// quirk_device_model_code: +[UTType _typeWithDeviceModelCode:] resolves declared device types
+		// for known model codes, falls back to the declared com.apple.device type for unknown or empty
+		// codes (never nil and never dynamic), and raises NSInternalInconsistencyException for nil.
+		Class utClass = NSClassFromString(@"UTType");
+		SEL devModelSel = @selector(_typeWithDeviceModelCode:);
+		id publicDevice = typeWithIdentifier(@"public.device");
+		CHECK(publicDevice != nil);
+		CHECK([utClass respondsToSelector: devModelSel]);
+		if ([utClass respondsToSelector: devModelSel]) {
+			id mac = sendId(utClass, devModelSel, @"Macintosh");
+			id macByTag = sendTag(utClass, @selector(typeWithTag:tagClass:conformingToType:), @"Macintosh", @"com.apple.device-model-code", publicDevice);
+			CHECK(macByTag != nil && [[macByTag valueForKey: @"declared"] boolValue]);
+			CHECK(mac != nil);
+			CHECK([[mac valueForKey: @"declared"] boolValue]);
+			CHECK(![[mac valueForKey: @"dynamic"] boolValue]);
+			CHECK(sendBool(mac, @selector(conformsToType:), publicDevice));
+			CHECK([mac isEqual: macByTag]);
+			CHECK(![[mac valueForKey: @"identifier"] isEqual: @"com.apple.device"]);
+
+			id unknown = sendId(utClass, devModelSel, @"UnknownModel99,1");
+			CHECK(unknown != nil);
+			CHECK([[unknown valueForKey: @"identifier"] isEqual: @"com.apple.device"]);
+			CHECK([[unknown valueForKey: @"declared"] boolValue]);
+			CHECK(![[unknown valueForKey: @"dynamic"] boolValue]);
+			CHECK(sendBool(unknown, @selector(conformsToType:), publicDevice));
+
+			id unknownPublic = sendTag(utClass, @selector(typeWithTag:tagClass:conformingToType:), @"UnknownModel99,1", @"com.apple.device-model-code", publicDevice);
+			CHECK(unknownPublic != nil);
+			CHECK(![[unknownPublic valueForKey: @"declared"] boolValue]);
+			CHECK([[unknownPublic valueForKey: @"dynamic"] boolValue]);
+			CHECK(sendBool(unknownPublic, @selector(conformsToType:), publicDevice));
+
+			id empty = sendId(utClass, devModelSel, @"");
+			CHECK(empty != nil);
+			CHECK([[empty valueForKey: @"identifier"] isEqual: @"com.apple.device"]);
+			CHECK([[empty valueForKey: @"declared"] boolValue]);
+			CHECK(![[empty valueForKey: @"dynamic"] boolValue]);
+			CHECK(sendBool(empty, @selector(conformsToType:), publicDevice));
+			CHECK(sendTag(utClass, @selector(typeWithTag:tagClass:conformingToType:), @"", @"com.apple.device-model-code", publicDevice) == nil);
+
+			BOOL raised = NO;
+			NSString *excName = nil;
+			NSString *excReason = nil;
+			@try {
+				(void) sendId(utClass, devModelSel, nil);
+			} @catch (NSException *e) {
+				raised = YES;
+				excName = [e name];
+				excReason = [e reason];
+			}
+			CHECK(raised);
+			CHECK([excName isEqual: NSInternalInconsistencyException]);
+			CHECK([excReason isEqual: @"Invalid parameter not satisfying: modelCode != nil"]);
+		}
+
 		testBundleDeclaredType();
 	}
 

@@ -17,8 +17,19 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <IconServices/ISConcreteIcon.h>
 
-@interface ISBundleIcon : NSObject
+@interface ISBundleIcon : ISConcreteIcon <NSCopying> {
+@private
+	NSURL *_url;
+	NSString *_type;
+}
+
+@property (readonly, copy) NSURL *url;
+@property (readonly, copy) NSString *type;
+
+- (instancetype)initWithBundleURL:(NSURL *)url type:(NSString *)type;
+- (instancetype)initWithBundleURL:(NSURL *)url;
+- (NSURL *)URL;
 
 @end

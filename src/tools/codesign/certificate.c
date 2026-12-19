@@ -5,6 +5,7 @@
 
 #include <CommonCrypto/CommonDigest.h>
 #include <Security/SecBase.h>
+#include <Security/SecCode.h>
 #include <Security/SecCertificate.h>
 #include <Security/SecIdentity.h>
 #include <Security/SecItem.h>
@@ -160,8 +161,9 @@ done:
 
 SecCodeSignerRef certificate_create_signer(const char* identity, const char* keychain,
                                           const char* identifier, int timestamp,
-                                          const uint8_t* entitlements, size_t entitlements_length) {
-	SecIdentityRef selected = select_identity(identity, keychain);
+                                          const uint8_t* entitlements, size_t entitlements_length,
+                                          uint32_t preserve_metadata, const uint32_t* code_flags) {
+	CFTypeRef selected = strcmp(identity, "-") == 0 ? CFRetain(kCFNull) : select_identity(identity, keychain);
 	if (!selected)
 		return NULL;
 
@@ -171,6 +173,22 @@ SecCodeSignerRef certificate_create_signer(const char* identity, const char* key
 	if (!parameters)
 		goto done;
 	CFDictionarySetValue(parameters, kSecCodeSignerIdentity, selected);
+	if (preserve_metadata) {
+		int64_t bits = preserve_metadata;
+		CFNumberRef value = CFNumberCreate(NULL, kCFNumberSInt64Type, &bits);
+		if (!value)
+			goto done;
+		CFDictionarySetValue(parameters, kSecCodeSignerPreserveMetadata, value);
+		CFRelease(value);
+	}
+	if (code_flags) {
+		int64_t bits = *code_flags;
+		CFNumberRef value = CFNumberCreate(NULL, kCFNumberSInt64Type, &bits);
+		if (!value)
+			goto done;
+		CFDictionarySetValue(parameters, kSecCodeSignerFlags, value);
+		CFRelease(value);
+	}
 	if (timestamp >= 0)
 		CFDictionarySetValue(parameters, kSecCodeSignerRequireTimestamp, timestamp ? kCFBooleanTrue : kCFBooleanFalse);
 	if (identifier) {
@@ -220,19 +238,77 @@ done:
 	return signer;
 }
 
-static OSStatus open_code(const char* path, SecStaticCodeRef* code) {
+static OSStatus open_code_at_offset(const char* path, size_t offset, SecStaticCodeRef* code) {
 	CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const uint8_t*)path, strlen(path), false);
 	if (!url)
 		return errSecParam;
-	OSStatus status = SecStaticCodeCreateWithPath(url, kSecCSDefaultFlags, code);
+	OSStatus status = errSecAllocate;
+	if (!offset) {
+		status = SecStaticCodeCreateWithPath(url, kSecCSDefaultFlags, code);
+	} else if (offset > INT_MAX) {
+		status = errSecParam;
+	} else {
+		int slice_offset = (int)offset;
+		CFNumberRef number = CFNumberCreate(NULL, kCFNumberIntType, &slice_offset);
+		if (number) {
+			const void* key = kSecCodeAttributeUniversalFileOffset;
+			const void* value = number;
+			CFDictionaryRef attributes = CFDictionaryCreate(NULL, &key, &value, 1,
+				&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+			if (attributes) {
+				status = SecStaticCodeCreateWithPathAndAttributes(url, kSecCSDefaultFlags, attributes, code);
+				CFRelease(attributes);
+			}
+			CFRelease(number);
+		}
+	}
 	CFRelease(url);
 	return status;
 }
 
-int certificate_sign(SecCodeSignerRef signer, const char* path) {
+static OSStatus open_code(const char* path, SecStaticCodeRef* code) {
+	return open_code_at_offset(path, 0, code);
+}
+
+void certificate_display(const char* path, size_t offset, bool show_authorities) {
+	SecStaticCodeRef code = NULL;
+	CFDictionaryRef info = NULL;
+	if (open_code_at_offset(path, offset, &code) == errSecSuccess) {
+		SecCodeCopySigningInformation(code, kSecCSSigningInformation, &info);
+		CFRelease(code);
+	}
+
+	char buffer[1024];
+	if (info && show_authorities) {
+		CFArrayRef chain = CFDictionaryGetValue(info, kSecCodeInfoCertificates);
+		for (CFIndex index = 0; chain && index < CFArrayGetCount(chain); ++index) {
+			SecCertificateRef certificate = (SecCertificateRef)CFArrayGetValueAtIndex(chain, index);
+			CFStringRef common_name = NULL;
+			if (SecCertificateCopyCommonName(certificate, &common_name) == errSecSuccess && common_name) {
+				if (CFStringGetCString(common_name, buffer, sizeof(buffer), kCFStringEncodingUTF8))
+					fprintf(stderr, "Authority=%s\n", buffer);
+				CFRelease(common_name);
+			}
+		}
+	}
+
+	CFStringRef team = info ? CFDictionaryGetValue(info, kSecCodeInfoTeamIdentifier) : NULL;
+	if (team && CFStringGetCString(team, buffer, sizeof(buffer), kCFStringEncodingUTF8))
+		fprintf(stderr, "TeamIdentifier=%s\n", buffer);
+	else
+		fprintf(stderr, "TeamIdentifier=not set\n");
+	if (info)
+		CFRelease(info);
+}
+
+int certificate_sign(SecCodeSignerRef signer, const char* path, int (*prepare)(const char* path)) {
 	SecStaticCodeRef code = NULL;
 	OSStatus status = open_code(path, &code);
 	if (status == errSecSuccess) {
+		if (prepare && prepare(path) != 0) {
+			CFRelease(code);
+			return -1;
+		}
 		status = SecCodeSignerAddSignature(signer, code, kSecCSDefaultFlags);
 		CFRelease(code);
 	}

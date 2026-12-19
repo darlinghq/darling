@@ -54,15 +54,15 @@ int main(void)
 	CHECK("stub 0 returns", img.stubs[0].kind == CLASSIC_STUB_RETURN);
 	CHECK("vectors 0 and 1, the reset stack pointer and program counter, read as zero, the null link of an empty queue",
 		classic_get32(classic_image_at(&img, 0, 4)) == 0 && classic_get32(classic_image_at(&img, 4, 4)) == 0);
-	CHECK("the import stubs follow the trap stubs, in the order of enum classic_mm_import, the Appearance calls' last", img.import_first + CLASSIC_IMPORT_STUBS == img.nstubs
+	CHECK("the import stubs follow the trap stubs, in the order of enum classic_mm_import, the Navigation calls' last", img.import_first + CLASSIC_IMPORT_STUBS == img.nstubs
 		&& img.stubs[img.import_first].kind == CLASSIC_STUB_IMPORT && img.stubs[img.import_first].index == 0
 		&& img.stubs[img.import_first + 2].kind == CLASSIC_STUB_IMPORT && img.stubs[img.import_first + 2].index == 2
 		&& img.stubs[img.import_first + CLASSIC_MM_NEW_GESTALT].kind == CLASSIC_STUB_IMPORT
 		&& img.stubs[img.import_first + CLASSIC_MM_NEW_GESTALT].index == CLASSIC_MM_NEW_GESTALT
-		&& CLASSIC_IMPORT_STUBS == 34 && img.stubs[img.import_first - 1].kind != CLASSIC_STUB_IMPORT);
-	CHECK("the 30 stubs of AppearanceLib follow the four of InterfaceLib, each of kind import with its own index", img.stubs[img.import_first + 33].kind == CLASSIC_STUB_IMPORT
-		&& img.stubs[img.import_first + 33].index == 33 && img.stubs[img.import_first + CLASSIC_MM_APPEARANCE_FIRST].index == CLASSIC_MM_APPEARANCE_FIRST
-		&& img.import_first + 34 == img.nstubs);
+		&& CLASSIC_IMPORT_STUBS == 45 && img.stubs[img.import_first - 1].kind != CLASSIC_STUB_IMPORT);
+	CHECK("the 30 stubs of AppearanceLib follow the four of InterfaceLib and the 11 of NavigationLib the 30, each of kind import with its own index", img.stubs[img.import_first + 44].kind == CLASSIC_STUB_IMPORT
+		&& img.stubs[img.import_first + 44].index == 44 && img.stubs[img.import_first + CLASSIC_MM_APPEARANCE_FIRST].index == CLASSIC_MM_APPEARANCE_FIRST
+		&& img.stubs[img.import_first + CLASSIC_MM_NAVIGATION_FIRST].index == CLASSIC_MM_NAVIGATION_FIRST && img.import_first + 45 == img.nstubs);
 	for (i = 2; i < CLASSIC_VECTORS; i++) {
 		const struct classic_stub *s = stub_of(&img, classic_get32(classic_image_at(&img, 4 * i, 4)));
 
@@ -77,8 +77,9 @@ int main(void)
 	CHECK("DrawString is a Toolbox trap served by Darling", is_stub(stub_of(&img, tb_entry(&img, 0xA884 & 0x3FF)), CLASSIC_STUB_TOOLBOX, "DrawString", CLASSIC_STATUS_DARLING));
 	CHECK("LoadSeg is a Toolbox trap served by the classic layer", is_stub(stub_of(&img, tb_entry(&img, 0xA9F0 & 0x3FF)), CLASSIC_STUB_TOOLBOX, "LoadSeg", CLASSIC_STATUS_CLASSIC));
 	CHECK("Pack4 (_FP68K) is a Toolbox trap served by the classic layer", is_stub(stub_of(&img, tb_entry(&img, 0xA9EB & 0x3FF)), CLASSIC_STUB_TOOLBOX, "Pack4", CLASSIC_STATUS_CLASSIC));
-	CHECK("a todo trap has a stub that names it", is_stub(stub_of(&img, tb_entry(&img, 0xA982 & 0x3FF)), CLASSIC_STUB_TOOLBOX, "CloseDialog", CLASSIC_STATUS_TODO));
-	CHECK("a todo trap is not _Unimplemented", tb_entry(&img, 0xA982 & 0x3FF) != unimpl);
+	CHECK("a Toolbox trap with no mapping line has a stub that names it", is_stub(stub_of(&img, tb_entry(&img, 0xAB03 & 0x3FF)), CLASSIC_STUB_TOOLBOX, "WackyQD32Trap", CLASSIC_STATUS_UNMAPPED));
+	CHECK("it is not _Unimplemented", tb_entry(&img, 0xAB03 & 0x3FF) != unimpl);
+	CHECK("CloseDialog is served by Darling (GUESS CD1)", is_stub(stub_of(&img, tb_entry(&img, 0xA982 & 0x3FF)), CLASSIC_STUB_TOOLBOX, "CloseDialog", CLASSIC_STATUS_DARLING));
 	CHECK("a trap with no mapping line is a reporting stub too", is_stub(stub_of(&img, os_entry(&img, 0x61)), CLASSIC_STUB_OS, "MaxBlock", CLASSIC_STATUS_UNMAPPED));
 	CHECK("a slot with no name shares _Unimplemented's entry", tb_entry(&img, 0xA819 & 0x3FF) == unimpl);
 	CHECK("_CodeFragmentDispatch is a Toolbox trap served by the classic layer", is_stub(stub_of(&img, tb_entry(&img, 0xAA5A & 0x3FF)), CLASSIC_STUB_TOOLBOX, "CodeFragmentDispatch", CLASSIC_STATUS_CLASSIC));

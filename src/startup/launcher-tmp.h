@@ -50,6 +50,11 @@ const char* launcherChooseTmpDir(const char* tmpdirEnv, const char* buildDefault
 // alone and false is returned. Nothing outside the prefix's own private directory is touched.
 bool launcherLinkPrefixTmp(const char* prefix, const char* dir);
 
+// Called as the user only when setting up a fresh NonRoot prefix. Create the
+// two private tmp directories before launcherEnsureSharedTmpModes runs.
+// Neither pre-existing leaves nor symlinks below the prefix are accepted.
+bool launcherCreateCopyTmpDirs(const char* prefix);
+
 // The shared temporary directories of the guest (/private/tmp, /private/var/tmp and /var/tmp) are
 // world-writable with the sticky bit (01777) on macOS, so that every user can create files there but
 // only delete their own. A prefix made by an older launcher or install has copies of them that are

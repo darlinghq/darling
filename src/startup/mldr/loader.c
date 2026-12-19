@@ -45,6 +45,27 @@ struct mldr_arm_thread_state64 {
 #endif
 #endif
 
+// mldr.c includes this file once per word size, so the helper is defined once per translation unit.
+#ifndef MLDR_LEGACY_PLATFORM_DEFINED
+#define MLDR_LEGACY_PLATFORM_DEFINED
+static uint32_t mldr_legacy_platform(uint32_t command, cpu_type_t cpu)
+{
+	const bool intel = cpu == CPU_TYPE_X86 || cpu == CPU_TYPE_X86_64;
+	switch (command) {
+		case LC_VERSION_MIN_MACOSX:
+			return PLATFORM_MACOS;
+		case LC_VERSION_MIN_IPHONEOS:
+			return intel ? PLATFORM_IOSSIMULATOR : PLATFORM_IOS;
+		case LC_VERSION_MIN_TVOS:
+			return intel ? PLATFORM_TVOSSIMULATOR : PLATFORM_TVOS;
+		case LC_VERSION_MIN_WATCHOS:
+			return intel ? PLATFORM_WATCHOSSIMULATOR : PLATFORM_WATCHOS;
+		default:
+			return 0;
+	}
+}
+#endif
+
 static int native_prot(int prot);
 static void load(const char* path, cpu_type_t cpu, bool expect_dylinker, char** argv, struct load_results* lr);
 static void setup_space(struct load_results* lr, bool is_64_bit);
@@ -254,13 +275,99 @@ static void mldr_explain_mmap_failure(int err, uintptr_t addr)
 uintptr_t __darling_arm64_tsd_slot_offset(void);
 bool __darling_arm64_rseq_cpu_offset(intptr_t* offset);
 
+struct mldr_hit_collector
+{
+	struct mldr_thread_reg_hit stack_hits[64];
+	struct mldr_thread_reg_hit* hits;
+	size_t count;
+	size_t cap;
+	bool heap;
+	bool overflow;
+};
+
+static bool mldr_collect_hit(size_t index, uint8_t kind, uint32_t reg, void* ctx)
+{
+	struct mldr_hit_collector* c = (struct mldr_hit_collector*) ctx;
+	if (c->count == c->cap)
+	{
+		if (c->cap > SIZE_MAX / 2)
+		{
+			c->overflow = true;
+			return false;
+		}
+		size_t new_cap = c->cap * 2;
+		if (new_cap > SIZE_MAX / sizeof(struct mldr_thread_reg_hit))
+		{
+			c->overflow = true;
+			return false;
+		}
+		size_t bytes = new_cap * sizeof(struct mldr_thread_reg_hit);
+		struct mldr_thread_reg_hit* grown;
+		if (c->heap)
+			grown = (struct mldr_thread_reg_hit*) realloc(c->hits, bytes);
+		else
+		{
+			grown = (struct mldr_thread_reg_hit*) malloc(bytes);
+			if (grown != NULL)
+				memcpy(grown, c->hits, c->count * sizeof(struct mldr_thread_reg_hit));
+		}
+		if (grown == NULL)
+		{
+			c->overflow = true;
+			return false;
+		}
+		c->hits = grown;
+		c->cap = new_cap;
+		c->heap = true;
+	}
+	c->hits[c->count].index = index;
+	c->hits[c->count].reg = reg;
+	c->hits[c->count].kind = kind;
+	c->count++;
+	return true;
+}
+
+static void mldr_rewrite_section_full(uint32_t* insns, size_t count, bool subpage_fallback,
+	uintptr_t mapped_end, int useprot, size_t host_ps, const char* segname, const char* sectname,
+	bool rewrite_tsd, uintptr_t slot_offset, struct mldr_cpu_number_source cpu_source)
+{
+	uintptr_t first_page = ((uintptr_t) insns) & ~(host_ps - 1);
+	uintptr_t end = mldr_page_roundup(((uintptr_t) insns) + count * sizeof(uint32_t), host_ps);
+	if (end > mapped_end)
+		end = mapped_end;
+
+	if (!subpage_fallback && mprotect((void*) first_page, end - first_page, PROT_READ | PROT_WRITE) != 0)
+	{
+		fprintf(stderr, "mldr: cannot make %s,%s writable to rewrite thread register reads at %p: %s\n",
+			segname, sectname, (void*) first_page, strerror(errno));
+		exit(1);
+	}
+
+	if (rewrite_tsd)
+		mldr_tsd_rewrite_reads(insns, count, slot_offset);
+	mldr_cpu_rewrite_reads(insns, count, cpu_source);
+
+	// Make the new instructions visible to instruction fetch before the
+	// pages can execute again.
+	__builtin___clear_cache((char*) insns, (char*) (insns + count));
+
+	if (!subpage_fallback && mprotect((void*) first_page, end - first_page, useprot) != 0)
+	{
+		fprintf(stderr, "mldr: cannot restore the protection of %s,%s at %p: %s\n",
+			segname, sectname, (void*) first_page, strerror(errno));
+		exit(1);
+	}
+}
+
 // Changes the Darwin TSD base reads in the instruction sections of one mapped
 // segment so that they read the native TLS slot, and the Darwin CPU number
 // reads so that they yield the CPU number (see tsd_rewrite.h). Only sections
 // the Mach-O marks as holding instructions are scanned, so data words that
-// happen to look like a pair are never touched. The pages are made writable
-// only while they are patched, and are never writable and executable together.
-static void mldr_rewrite_tsd_reads(struct segment_command_64* seg, uintptr_t seg_addr, int useprot, size_t host_ps)
+// happen to look like a pair are never touched. Scans large file-backed sections
+// with pread() in one pass so clean images incur zero __TEXT page faults or
+// PTE churn, and mprotects/flushes only the pages that contain matched pairs.
+static void mldr_rewrite_tsd_reads(int fd, off_t file_offset, bool subpage_fallback,
+	struct segment_command_64* seg, uintptr_t seg_addr, int useprot, size_t host_ps)
 {
 	const uintptr_t slot_offset = __darling_arm64_tsd_slot_offset();
 	const bool rewrite_tsd = mldr_tsd_slot_offset_valid(slot_offset);
@@ -272,6 +379,8 @@ static void mldr_rewrite_tsd_reads(struct segment_command_64* seg, uintptr_t seg
 	if (seg->cmdsize < sizeof(*seg) || (seg->cmdsize - sizeof(*seg)) / sizeof(struct section_64) < seg->nsects)
 		return;
 
+	enum { MLDR_TSD_PREAD_WORDS = 65536 }; // 256 KiB scratch buffer
+	uint32_t* read_buf = NULL;
 	struct section_64* sect = (struct section_64*) (seg + 1);
 	// the file-backed pages of the segment mapping
 	const uintptr_t mapped_end = seg_addr + mldr_page_roundup(seg->filesize, host_ps);
@@ -293,39 +402,164 @@ static void mldr_rewrite_tsd_reads(struct segment_command_64* seg, uintptr_t seg
 
 		uint32_t* insns = (uint32_t*) (seg_addr + offset);
 		size_t count = size / sizeof(uint32_t);
-		const size_t tsd_reads = rewrite_tsd ? mldr_tsd_count_reads(insns, count) : 0;
-		const size_t cpu_reads = mldr_cpu_count_reads(insns, count);
-		if (tsd_reads == 0 && cpu_reads == 0)
+		if (count < 2)
 			continue;
 
-		uintptr_t first_page = ((uintptr_t) insns) & ~(host_ps - 1);
-		uintptr_t end = mldr_page_roundup(((uintptr_t) insns) + count * sizeof(uint32_t), host_ps);
-		if (end > mapped_end)
-			end = mapped_end;
+		struct mldr_hit_collector coll;
+		coll.hits = coll.stack_hits;
+		coll.count = 0;
+		coll.cap = sizeof(coll.stack_hits) / sizeof(coll.stack_hits[0]);
+		coll.heap = false;
+		coll.overflow = false;
 
-		if (mprotect((void*) first_page, end - first_page, PROT_READ | PROT_WRITE) != 0)
+		bool scanned_pread = false;
+		if (!subpage_fallback && fd >= 0 && file_offset >= 0 &&
+		    size >= MLDR_TSD_PREAD_WORDS * sizeof(uint32_t) &&
+		    offset <= (uint64_t) INT64_MAX - (uint64_t) file_offset &&
+		    size <= (uint64_t) INT64_MAX - (uint64_t) file_offset - offset)
 		{
-			fprintf(stderr, "mldr: cannot make %s,%s writable to rewrite thread register reads at %p: %s\n",
-				seg->segname, sect->sectname, (void*) first_page, strerror(errno));
-			exit(1);
+			if (read_buf == NULL)
+				read_buf = (uint32_t*) malloc(MLDR_TSD_PREAD_WORDS * sizeof(uint32_t));
+			if (read_buf != NULL)
+			{
+				bool pread_ok = true;
+				bool has_prev = false;
+				uint32_t prev_insn = 0;
+				size_t pos = 0;
+				while (pos < count)
+				{
+					size_t chunk_words = count - pos;
+					if (chunk_words > MLDR_TSD_PREAD_WORDS)
+						chunk_words = MLDR_TSD_PREAD_WORDS;
+					size_t chunk_bytes = chunk_words * sizeof(uint32_t);
+					off_t file_pos = file_offset + (off_t) offset + (off_t) (pos * sizeof(uint32_t));
+					size_t filled = 0;
+					while (filled < chunk_bytes)
+					{
+						ssize_t n = pread(fd, (char*) read_buf + filled, chunk_bytes - filled,
+							file_pos + (off_t) filled);
+						if (n < 0)
+						{
+							if (errno == EINTR)
+								continue;
+							pread_ok = false;
+							break;
+						}
+						if (n == 0)
+						{
+							pread_ok = false;
+							break;
+						}
+						filled += (size_t) n;
+					}
+					if (!pread_ok)
+						break;
+
+					mldr_thread_reg_scan_chunk(read_buf, chunk_words, pos,
+						has_prev, prev_insn, rewrite_tsd, mldr_collect_hit, &coll);
+					if (coll.overflow)
+						break;
+					prev_insn = read_buf[chunk_words - 1];
+					has_prev = true;
+					pos += chunk_words;
+				}
+				if (pread_ok && !coll.overflow)
+					scanned_pread = true;
+				else
+				{
+					coll.count = 0;
+					coll.overflow = false;
+				}
+			}
 		}
 
-		if (tsd_reads != 0)
-			mldr_tsd_rewrite_reads(insns, count, slot_offset);
-		if (cpu_reads != 0)
-			mldr_cpu_rewrite_reads(insns, count, cpu_source);
-
-		// Make the new instructions visible to instruction fetch before the
-		// pages can execute again.
-		__builtin___clear_cache((char*) insns, (char*) (insns + count));
-
-		if (mprotect((void*) first_page, end - first_page, useprot) != 0)
+		if (!scanned_pread)
 		{
-			fprintf(stderr, "mldr: cannot restore the protection of %s,%s at %p: %s\n",
-				seg->segname, sect->sectname, (void*) first_page, strerror(errno));
-			exit(1);
+			mldr_thread_reg_scan_chunk(insns, count, 0, false, 0,
+				rewrite_tsd, mldr_collect_hit, &coll);
 		}
+
+		if (coll.overflow)
+		{
+			if (coll.heap)
+				free(coll.hits);
+			mldr_rewrite_section_full(insns, count, subpage_fallback, mapped_end, useprot, host_ps,
+				seg->segname, sect->sectname, rewrite_tsd, slot_offset, cpu_source);
+			continue;
+		}
+
+		if (coll.count == 0)
+		{
+			if (coll.heap)
+				free(coll.hits);
+			continue;
+		}
+
+		size_t k = 0;
+		while (k < coll.count)
+		{
+			size_t first_idx = coll.hits[k].index;
+			uintptr_t batch_start = ((uintptr_t) (insns + first_idx)) & ~(host_ps - 1);
+			uintptr_t batch_end = mldr_page_roundup((uintptr_t) (insns + first_idx + 2), host_ps);
+			if (batch_end > mapped_end)
+				batch_end = mapped_end;
+
+			size_t end = k + 1;
+			while (end < coll.count)
+			{
+				size_t next_idx = coll.hits[end].index;
+				uintptr_t next_start = ((uintptr_t) (insns + next_idx)) & ~(host_ps - 1);
+				if (next_start > batch_end)
+					break;
+				uintptr_t next_end = mldr_page_roundup((uintptr_t) (insns + next_idx + 2), host_ps);
+				if (next_end > mapped_end)
+					next_end = mapped_end;
+				if (next_end > batch_end)
+					batch_end = next_end;
+				end++;
+			}
+
+			if (!subpage_fallback && mprotect((void*) batch_start, batch_end - batch_start, PROT_READ | PROT_WRITE) != 0)
+			{
+				fprintf(stderr, "mldr: cannot make %s,%s writable to rewrite thread register reads at %p: %s\n",
+					seg->segname, sect->sectname, (void*) batch_start, strerror(errno));
+				exit(1);
+			}
+
+			for (size_t h = k; h < end; h++)
+			{
+				size_t idx = coll.hits[h].index;
+				if (idx + 1 >= count)
+					continue;
+				uint32_t live_reg = 0;
+				bool valid = (coll.hits[h].kind == MLDR_THREAD_REG_TSD)
+					? (rewrite_tsd && mldr_tsd_read_pair(insns[idx], insns[idx + 1], &live_reg))
+					: mldr_cpu_read_pair(insns[idx], insns[idx + 1], &live_reg);
+				if (valid && live_reg == coll.hits[h].reg)
+				{
+					mldr_thread_reg_patch_pair(insns + idx, coll.hits[h].kind, live_reg,
+						slot_offset, cpu_source);
+				}
+			}
+
+			size_t last_idx = coll.hits[end - 1].index;
+			__builtin___clear_cache((char*) (insns + first_idx), (char*) (insns + last_idx + 2));
+
+			if (!subpage_fallback && mprotect((void*) batch_start, batch_end - batch_start, useprot) != 0)
+			{
+				fprintf(stderr, "mldr: cannot restore the protection of %s,%s at %p: %s\n",
+					seg->segname, sect->sectname, (void*) batch_start, strerror(errno));
+				exit(1);
+			}
+
+			k = end;
+		}
+
+		if (coll.heap)
+			free(coll.hits);
 	}
+
+	free(read_buf);
 }
 
 #endif /* GEN_64BIT && __aarch64__ */
@@ -834,7 +1068,7 @@ no_slide:;
 #if defined(GEN_64BIT) && defined(__aarch64__)
 				// Native arm64 code only (not an emulated guest's), before the segment is sealed: sealing makes it unchangeable.
 				if ((useprot & PROT_EXEC) && header.cputype == CPU_TYPE_ARM64)
-					mldr_rewrite_tsd_reads(seg, seg_addr, useprot, host_ps);
+					mldr_rewrite_tsd_reads(fd, file_offset, subpage_fallback, seg, seg_addr, useprot, host_ps);
 #endif
 
 				// Zero-fill-only segments also have fileoff == 0.
@@ -1020,6 +1254,22 @@ no_slide:;
 				}
 				break;
 			}
+			case LC_BUILD_VERSION:
+				if (header.filetype == MH_EXECUTE && lc->cmdsize >= sizeof(struct build_version_command) &&
+				    p <= header.sizeofcmds &&
+				    sizeof(struct build_version_command) <= header.sizeofcmds - p)
+					lr->platform = ((struct build_version_command*)lc)->platform;
+				break;
+			case LC_VERSION_MIN_MACOSX:
+			case LC_VERSION_MIN_IPHONEOS:
+			case LC_VERSION_MIN_TVOS:
+			case LC_VERSION_MIN_WATCHOS:
+				if (header.filetype == MH_EXECUTE && lr->platform == 0 &&
+				    lc->cmdsize >= sizeof(struct version_min_command) &&
+				    p <= header.sizeofcmds &&
+				    sizeof(struct version_min_command) <= header.sizeofcmds - p)
+					lr->platform = mldr_legacy_platform(lc->cmd, header.cputype);
+				break;
 		}
 
 		p += lc->cmdsize;

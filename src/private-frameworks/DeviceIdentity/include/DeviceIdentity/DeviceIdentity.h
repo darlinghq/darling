@@ -20,6 +20,47 @@
 #ifndef _DeviceIdentity_H_
 #define _DeviceIdentity_H_
 
-/* Intentionally empty: see src/DeviceIdentity.c. */
+#include <stdbool.h>
+#include <CoreFoundation/CFString.h>
+
+#ifdef __BLOCKS__
+#include <CoreFoundation/CFArray.h>
+#include <CoreFoundation/CFDictionary.h>
+#include <CoreFoundation/CFError.h>
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+bool DeviceIdentityIsSupported(void);
+
+#ifdef __BLOCKS__
+struct __SecKey;
+typedef void (^DeviceIdentityCertificateCompletion)(struct __SecKey *key,
+    CFArrayRef certificates, CFErrorRef error);
+
+void DeviceIdentityIssueClientCertificateWithCompletion(CFTypeRef request,
+    CFDictionaryRef options, DeviceIdentityCertificateCompletion completion);
+#endif
+
+extern const CFStringRef kMAOptionsBAAAccessControls;
+extern const CFStringRef kMAOptionsBAADeleteExistingKeysAndCerts;
+extern const CFStringRef kMAOptionsBAAIgnoreExistingKeychainItems;
+extern const CFStringRef kMAOptionsBAAKeychainAccessGroup;
+extern const CFStringRef kMAOptionsBAAKeychainLabel;
+extern const CFStringRef kMAOptionsBAANetworkTimeoutInterval;
+extern const CFStringRef kMAOptionsBAAOIDAccessControls;
+extern const CFStringRef kMAOptionsBAAOIDDeviceOSInformation;
+extern const CFStringRef kMAOptionsBAAOIDHardwareProperties;
+extern const CFStringRef kMAOptionsBAAOIDKeyUsageProperties;
+extern const CFStringRef kMAOptionsBAAOIDSToInclude;
+extern const CFStringRef kMAOptionsBAASCRTAttestation;
+extern const CFStringRef kMAOptionsBAAValidity;
+extern const CFStringRef kMAOptionsResuseExistingKey;
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

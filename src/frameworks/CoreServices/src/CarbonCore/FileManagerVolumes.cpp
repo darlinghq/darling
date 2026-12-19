@@ -1,0 +1,426 @@
+/*
+This file is part of Darling.
+
+Copyright (C) 2026 Lubos Dolezel
+
+Darling is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Darling is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// The volumes of the File Manager: every mounted volume the system lists (the root file system and the disk
+// images and other volumes below /Volumes), each with a volume reference number of its own. The list comes from
+// getfsstat and the names from getattrlist, the calls that -[NSFileManager mountedVolumeURLsIncludingResourceValuesForKeys:options:]
+// and the volume name resource key are built on, so the File Manager and Foundation agree on what a volume is.
+// Reference: Inside Macintosh: Files (volumes), Files.h (FSGetVolumeInfo).
+
+#include "FileManagerInternal.h"
+#include <CarbonCore/MacErrors.h>
+#include <string.h>
+#include <sys/attr.h>
+#include <sys/mount.h>
+#include <sys/stat.h>
+#include <mutex>
+#include <CoreFoundation/CoreFoundation.h>
+#include <dlfcn.h>
+
+namespace
+{
+	struct KnownVolume
+	{
+		FSVolumeRefNum vRefNum;
+		std::string mountPoint;
+		std::string name;
+		fsid_t fsid;
+		bool readOnly;
+	};
+
+	// A mount that is not a volume (a hidden one, such as the host's file systems below /Volumes/SystemRoot) and the volume that
+	// holds it, so that a path on it does not make the list be read again on every call
+	struct HiddenMount
+	{
+		std::string mountPoint;
+		fsid_t fsid;
+		FSVolumeRefNum vRefNum;
+	};
+
+	std::mutex g_volumesLock;
+	std::vector<KnownVolume> g_known;
+	std::vector<HiddenMount> g_hidden;
+	FSVolumeRefNum g_nextRefNum = kBootVolumeRefNum - 1;
+
+	// The name getattrlist gives for the mount point; the last component of its path when it gives none
+	std::string volumeNameOf(const char* mountPoint)
+	{
+		struct attrlist request;
+		struct
+		{
+			uint32_t length;
+			attrreference_t name;
+			char space[NAME_MAX * 3 + 1];
+		} reply;
+
+		memset(&request, 0, sizeof(request));
+		memset(&reply, 0, sizeof(reply));
+		request.bitmapcount = ATTR_BIT_MAP_COUNT;
+		request.volattr = ATTR_VOL_INFO | ATTR_VOL_NAME;
+		if (getattrlist(mountPoint, &request, &reply, sizeof(reply), 0) == 0 && reply.name.attr_length > 1)
+		{
+			const char* name = (const char*) &reply.name + reply.name.attr_dataoffset;
+			const char* end = (const char*) &reply + sizeof(reply);
+			if (name >= (const char*) &reply && name + reply.name.attr_length <= end)
+				return std::string(name, strnlen(name, reply.name.attr_length));
+		}
+		const char* slash = strrchr(mountPoint, '/');
+		return slash && slash[1] ? std::string(slash + 1) : std::string(mountPoint);
+	}
+
+	bool sameFilesystem(const fsid_t& a, const fsid_t& b)
+	{
+		return memcmp(&a, &b, sizeof(a)) == 0;
+	}
+
+	bool isListed(const struct statfs& sf)
+	{
+		// The volumes a user is meant to see: the root file system and the mounts that are not hidden (system volumes
+		// such as /proc are marked so by the kernel layer)
+		return strcmp(sf.f_mntonname, "/") == 0 || !(sf.f_flags & MNT_DONTBROWSE);
+	}
+
+	FSVolume makeVolume(const KnownVolume& known, const struct statfs& sf)
+	{
+		FSVolume v;
+		v.vRefNum = known.vRefNum;
+		v.mountPoint = known.mountPoint;
+		v.name = known.name;
+		v.readOnly = known.readOnly;
+		v.info = sf;
+		return v;
+	}
+
+	// Updates the known volumes to the mounts there are now: volumes that went away are forgotten (a volume that is
+	// mounted again is a new volume with a new number, as on macOS) and new ones get the next number. Called with the lock held.
+	void refreshLocked(std::vector<struct statfs>* current)
+	{
+		int count = getfsstat(nullptr, 0, MNT_NOWAIT);
+		std::vector<struct statfs> mounts(count > 0 ? count + 4 : 0);
+		if (count > 0)
+			count = getfsstat(mounts.data(), (int) (mounts.size() * sizeof(struct statfs)), MNT_NOWAIT);
+		if (count < 0)
+			count = 0;
+		mounts.resize(count);
+
+		std::vector<KnownVolume> next;
+		std::vector<struct statfs> listed;
+		for (const struct statfs& sf : mounts)
+		{
+			if (!isListed(sf))
+				continue;
+			KnownVolume entry;
+			bool found = false;
+			for (const KnownVolume& k : g_known)
+			{
+				if (k.mountPoint == sf.f_mntonname && sameFilesystem(k.fsid, sf.f_fsid))
+				{
+					entry = k;
+					found = true;
+					break;
+				}
+			}
+			if (!found)
+			{
+				const bool root = strcmp(sf.f_mntonname, "/") == 0;
+				entry.mountPoint = sf.f_mntonname;
+				entry.fsid = sf.f_fsid;
+				entry.name = root ? std::string(kBootVolumeName) : volumeNameOf(sf.f_mntonname);
+				if (root)
+					entry.vRefNum = kBootVolumeRefNum;
+				else
+				{
+					entry.vRefNum = g_nextRefNum;
+					// the reference numbers of volumes are negative 16 bit numbers: start over when they run out
+					g_nextRefNum = g_nextRefNum <= -0x7000 ? kBootVolumeRefNum - 1 : g_nextRefNum - 1;
+				}
+			}
+			entry.readOnly = (sf.f_flags & MNT_RDONLY) != 0;
+			next.push_back(entry);
+			listed.push_back(sf);
+		}
+		// the root file system is always the first volume (the startup volume)
+		if (next.empty() || next[0].vRefNum != kBootVolumeRefNum)
+		{
+			struct statfs sf;
+			if (::statfs("/", &sf) == 0)
+			{
+				KnownVolume root;
+				root.vRefNum = kBootVolumeRefNum;
+				root.mountPoint = "/";
+				root.name = kBootVolumeName;
+				root.fsid = sf.f_fsid;
+				root.readOnly = (sf.f_flags & MNT_RDONLY) != 0;
+				for (size_t i = 0; i < next.size(); i++)
+					if (next[i].vRefNum == kBootVolumeRefNum)
+					{
+						next.erase(next.begin() + i);
+						listed.erase(listed.begin() + i);
+						break;
+					}
+				next.insert(next.begin(), root);
+				listed.insert(listed.begin(), sf);
+			}
+		}
+		g_known = next;
+		g_hidden.clear();
+		if (current)
+			*current = listed;
+	}
+}
+
+bool fsVolumeList(std::vector<FSVolume>& out)
+{
+	std::lock_guard<std::mutex> lock(g_volumesLock);
+	std::vector<struct statfs> current;
+	refreshLocked(&current);
+	out.clear();
+	for (size_t i = 0; i < g_known.size() && i < current.size(); i++)
+		out.push_back(makeVolume(g_known[i], current[i]));
+	return !out.empty();
+}
+
+bool fsVolumeByRefNum(FSVolumeRefNum vRefNum, FSVolume& out)
+{
+	if (vRefNum == kBootVolumeRefNum)
+	{
+		// the startup volume is always the root file system: no need to list the mounts
+		struct statfs sf;
+		if (::statfs("/", &sf) == 0)
+		{
+			out.vRefNum = kBootVolumeRefNum;
+			out.mountPoint = "/";
+			out.name = kBootVolumeName;
+			out.readOnly = (sf.f_flags & MNT_RDONLY) != 0;
+			out.info = sf;
+			return true;
+		}
+	}
+	std::vector<FSVolume> all;
+	if (!fsVolumeList(all))
+		return false;
+	for (const FSVolume& v : all)
+		if (v.vRefNum == vRefNum)
+		{
+			out = v;
+			return true;
+		}
+	return false;
+}
+
+bool fsVolumeByName(const std::string& name, FSVolume& out)
+{
+	std::vector<FSVolume> all;
+	if (!fsVolumeList(all))
+		return false;
+	// volume names are compared without regard to case, as the names of HFS are
+	for (const FSVolume& v : all)
+		if (v.name.size() == name.size() && strncasecmp(v.name.c_str(), name.c_str(), name.size()) == 0)
+		{
+			out = v;
+			return true;
+		}
+	return false;
+}
+
+bool fsVolumeForPath(const std::string& path, FSVolume& out)
+{
+	struct statfs sf;
+	if (path.empty() || ::statfs(path.c_str(), &sf) != 0)
+		return fsVolumeByRefNum(kBootVolumeRefNum, out);
+
+	{
+		std::lock_guard<std::mutex> lock(g_volumesLock);
+		for (const KnownVolume& k : g_known)
+			if (k.mountPoint == sf.f_mntonname && sameFilesystem(k.fsid, sf.f_fsid))
+			{
+				out = makeVolume(k, sf);
+				return true;
+			}
+	}
+
+	{
+		std::lock_guard<std::mutex> lock(g_volumesLock);
+		for (const HiddenMount& h : g_hidden)
+			if (h.mountPoint == sf.f_mntonname && sameFilesystem(h.fsid, sf.f_fsid))
+				for (const KnownVolume& k : g_known)
+					if (k.vRefNum == h.vRefNum)
+					{
+						out = makeVolume(k, sf);
+						return true;
+					}
+	}
+
+	// a mount the list has not seen yet; a path on a hidden mount (not a volume) belongs to the volume it is below
+	std::vector<FSVolume> all;
+	fsVolumeList(all);
+	const FSVolume* best = nullptr;
+	for (const FSVolume& v : all)
+	{
+		if (v.mountPoint == sf.f_mntonname && sameFilesystem(v.info.f_fsid, sf.f_fsid))
+		{
+			out = v;
+			return true;
+		}
+		const size_t length = v.mountPoint.size();
+		if (v.mountPoint == "/" || (path.compare(0, length, v.mountPoint) == 0 && (path.size() == length || path[length] == '/')))
+			if (!best || best->mountPoint.size() < length)
+				best = &v;
+	}
+	if (best)
+	{
+		out = *best;
+		std::lock_guard<std::mutex> lock(g_volumesLock);
+		HiddenMount hidden;
+		hidden.mountPoint = sf.f_mntonname;
+		hidden.fsid = sf.f_fsid;
+		hidden.vRefNum = best->vRefNum;
+		g_hidden.push_back(hidden);
+		return true;
+	}
+	return false;
+}
+
+FSVolumeRefNum fsVolumeRefNumForPath(const std::string& path)
+{
+	FSVolume v;
+	return fsVolumeForPath(path, v) ? v.vRefNum : kBootVolumeRefNum;
+}
+
+bool fsPathIsMountPoint(const std::string& path, const struct stat& st)
+{
+	if (path == "/")
+		return true;
+	size_t slash = path.find_last_of('/');
+	std::string parent = (slash == std::string::npos || slash == 0) ? std::string("/") : path.substr(0, slash);
+	struct stat pst;
+	// the root of a file system is on another device than the directory it is mounted in
+	return ::stat(parent.c_str(), &pst) == 0 && pst.st_dev != st.st_dev;
+}
+
+bool fsPathIsVolumeRoot(const std::string& path, const struct stat& st)
+{
+	if (!fsPathIsMountPoint(path, st))
+		return false;
+	// a mount point of a hidden file system (such as /proc) is no volume's root
+	FSVolume vol;
+	return fsVolumeForPath(path, vol) && vol.mountPoint == path;
+}
+
+// ---- Eject -----------------------------------------------------------------------------------
+
+// A volume is unmounted and its disk ejected through DiskArbitration, which is the way NSWorkspace does it
+// (-[NSWorkspace unmountAndEjectDeviceAtURL:error:]): the disk of the volume's mount point, as a whole disk, is unmounted and then ejected, and each
+// request answers on a run loop of its own, which is waited for here. DiskArbitration is bound when it is first needed: the File
+// Manager is below it in the 32-bit PowerPC slice, which has no DiskArbitration, and answers errFSOperationNotSupported there.
+namespace
+{
+	typedef const struct __DASession* DASessionRef;
+	typedef const struct __DADisk* DADiskRef;
+	typedef const struct __DADissenter* DADissenterRef;
+	typedef void (*DADiskCallback)(DADiskRef disk, DADissenterRef dissenter, void* context);
+
+	struct DiskArbitration
+	{
+		DASessionRef (*sessionCreate)(CFAllocatorRef);
+		DADiskRef (*diskFromVolumePath)(CFAllocatorRef, DASessionRef, CFURLRef);
+		DADiskRef (*copyWholeDisk)(DADiskRef);
+		void (*schedule)(DASessionRef, CFRunLoopRef, CFStringRef);
+		void (*unschedule)(DASessionRef, CFRunLoopRef, CFStringRef);
+		void (*unmount)(DADiskRef, uint32_t, DADiskCallback, void*);
+		void (*eject)(DADiskRef, uint32_t, DADiskCallback, void*);
+	};
+
+	const uint32_t kUnmountOptionWhole = 0x00000001;
+	const uint32_t kEjectOptionDefault = 0;
+
+	bool loadDiskArbitration(DiskArbitration* da)
+	{
+		void* handle = dlopen("/System/Library/Frameworks/DiskArbitration.framework/DiskArbitration", RTLD_LAZY);
+		if (!handle)
+			return false;
+		da->sessionCreate = (DASessionRef (*)(CFAllocatorRef)) dlsym(handle, "DASessionCreate");
+		da->diskFromVolumePath = (DADiskRef (*)(CFAllocatorRef, DASessionRef, CFURLRef)) dlsym(handle, "DADiskCreateFromVolumePath");
+		da->copyWholeDisk = (DADiskRef (*)(DADiskRef)) dlsym(handle, "DADiskCopyWholeDisk");
+		da->schedule = (void (*)(DASessionRef, CFRunLoopRef, CFStringRef)) dlsym(handle, "DASessionScheduleWithRunLoop");
+		da->unschedule = (void (*)(DASessionRef, CFRunLoopRef, CFStringRef)) dlsym(handle, "DASessionUnscheduleFromRunLoop");
+		da->unmount = (void (*)(DADiskRef, uint32_t, DADiskCallback, void*)) dlsym(handle, "DADiskUnmount");
+		da->eject = (void (*)(DADiskRef, uint32_t, DADiskCallback, void*)) dlsym(handle, "DADiskEject");
+		return da->sessionCreate && da->diskFromVolumePath && da->copyWholeDisk && da->schedule && da->unschedule && da->unmount && da->eject;
+	}
+
+	struct EjectRequest
+	{
+		bool done;
+		bool dissented;
+	};
+
+	void ejectRequestCompleted(DADiskRef, DADissenterRef dissenter, void* context)
+	{
+		EjectRequest* request = (EjectRequest*) context;
+		request->dissented = dissenter != nullptr;
+		request->done = true;
+	}
+
+	// A request always completes, but the wait is bounded so that a daemon that has gone away cannot hang the caller
+	bool ejectRequestWait(EjectRequest* request, CFStringRef mode)
+	{
+		const CFAbsoluteTime limit = CFAbsoluteTimeGetCurrent() + 60;
+		while (!request->done && CFAbsoluteTimeGetCurrent() < limit)
+			CFRunLoopRunInMode(mode, 0.25, true);
+		return request->done && !request->dissented;
+	}
+}
+
+OSStatus fsEjectVolumeMount(const std::string& mountPoint)
+{
+	DiskArbitration da;
+	if (!loadDiskArbitration(&da))
+		return errFSOperationNotSupported;
+
+	OSStatus result = fBsyErr;
+	CFStringRef mode = CFSTR("FSEjectVolumeRunLoopMode");
+	CFRunLoopRef runLoop = CFRunLoopGetCurrent();
+	CFURLRef url = CFURLCreateFromFileSystemRepresentation(nullptr, (const UInt8*) mountPoint.c_str(), mountPoint.size(), true);
+	DASessionRef session = da.sessionCreate(nullptr);
+	DADiskRef disk = (session && url) ? da.diskFromVolumePath(nullptr, session, url) : nullptr;
+	DADiskRef whole = disk ? da.copyWholeDisk(disk) : nullptr;
+	if (whole)
+	{
+		EjectRequest unmount = { false, false }, eject = { false, false };
+		da.schedule(session, runLoop, mode);
+		da.unmount(whole, kUnmountOptionWhole, ejectRequestCompleted, &unmount);
+		if (ejectRequestWait(&unmount, mode))
+		{
+			da.eject(whole, kEjectOptionDefault, ejectRequestCompleted, &eject);
+			if (ejectRequestWait(&eject, mode))
+				result = noErr;
+		}
+		da.unschedule(session, runLoop, mode);
+	}
+	if (whole)
+		CFRelease(whole);
+	if (disk)
+		CFRelease(disk);
+	if (session)
+		CFRelease(session);
+	if (url)
+		CFRelease(url);
+	return result;
+}

@@ -5,9 +5,10 @@
 
    What is shown: a library is loaded and found by name again, a symbol of it is found and a descriptor over its vector runs its routine with the
    world it loaded; closing it takes its worlds away and its ID is gone; an application fragment's initialization routine runs when it is loaded
-   and its termination routine when it is closed; a library of the table connects for 'm68k' and not for 'pwpc'; and a callback thread that
-   enters the API while the engine thread is inside an initialization routine ends the run with a message and does not wait for the lock that
-   the routine's load holds (GUESS C99; the thread's refusal exits the process, so that case runs in a child). */
+   and its termination routine when it is closed; a library of the table connects for 'm68k' and not for 'pwpc'; an initialization routine
+   calls the API itself and is served; and a callback thread that enters the API while the engine thread is inside an initialization routine
+   ends the run with a message and does not wait for the end of the routine, whose thread needs the engine lock the caller holds (GUESS C99;
+   the thread's refusal exits the process, so that case runs in a child). */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
@@ -241,8 +242,9 @@ static void check_library(void)
 	put_pstring(&s, NAME(&s), "FixLib");
 	put_pstring(&s, SYM(&s), "sub3");
 	put_pstring(&s, SYM(&s) + 0x20, "geta5");
-	put_pstring(&s, LIB(&s), "NavigationLib");
+	put_pstring(&s, LIB(&s), "QuickTimeLib");
 	put_pstring(&s, LIB(&s) + 0x20, "InterfaceLib");
+	put_pstring(&s, LIB(&s) + 0x40, "NavigationLib");
 	put_pstring(&s, SYM(&s) + 0x10, "nosuch");
 	put_descriptor(&s, DESC(&s), C_3_LONGS_TO_LONG);
 	put_descriptor(&s, DESC2(&s), C_NONE_TO_LONG);
@@ -259,6 +261,8 @@ static void check_library(void)
 		const struct arg missing[] = { { VAL, V(&s, CID) }, { IMM, SYM(&s) + 0x10 }, { PTR, V(&s, ADDR) }, { PTR, V(&s, CLS) } };
 		const struct arg iface[] = { { IMM, LIB(&s) + 0x20 }, { IMM, M68K }, { IMM, CFM_LOAD_REFERENCE }, { PTR, V(&s, 18) }, { IMM, 0 }, { IMM, 0 } };
 		const struct arg iface_find[] = { { VAL, V(&s, 18) }, { IMM, SYM(&s) }, { PTR, V(&s, ADDR) }, { PTR, V(&s, CLS) } };
+		const struct arg navlib[] = { { IMM, LIB(&s) + 0x40 }, { IMM, M68K }, { IMM, CFM_LOAD_REFERENCE }, { PTR, V(&s, 22) }, { IMM, 0 }, { IMM, 0 } };
+		const struct arg nav_find[] = { { VAL, V(&s, 22) }, { IMM, SYM(&s) }, { PTR, V(&s, ADDR) }, { PTR, V(&s, CLS) } };
 		const struct arg geta5[] = { { VAL, V(&s, CID) }, { IMM, SYM(&s) + 0x20 }, { PTR, V(&s, ADDR) }, { PTR, V(&s, CLS) } };
 
 		cfm_call(&c, 3, get, 7, V(&s, R0));            /* GetMemFragment */
@@ -278,6 +282,8 @@ static void check_library(void)
 		cfm_call(&c, 1, ppc, 6, V(&s, R0 + 7));        /* and for 'pwpc' */
 		cfm_call(&c, 1, iface, 6, V(&s, 19));          /* GetSharedLibrary of a library with import-table names */
 		cfm_call(&c, 5, iface_find, 4, V(&s, 20));     /* and FindSymbol of a name in it */
+		cfm_call(&c, 1, navlib, 6, V(&s, 23));         /* GetSharedLibrary of NavigationLib, which serves imports since the first Navigation row (C94) */
+		cfm_call(&c, 5, nav_find, 4, V(&s, 24));       /* and FindSymbol of a name in it */
 		w16(&c, 0x23FC); w32(&c, 0x600D); w32(&c, V(&s, 21));   /* the program went on to its end */
 		finish(&c);
 	}
@@ -300,12 +306,112 @@ static void check_library(void)
 		(uint16_t)rd_var(&s, R0 + 6) == (uint16_t)CFM_FRAG_NO_LIBRARY && rd_var(&s, TID) == 0);
 	CHECK("a library with names in the import table connects, and FindSymbol of a name in it is cfragNoSymbolErr", rd_var(&s, 19) == 0
 		&& rd_var(&s, 18) != 0 && (uint16_t)rd_var(&s, 20) == (uint16_t)CFM_FRAG_NO_SYMBOL);
+	CHECK("NavigationLib has import stubs now: it connects, and FindSymbol of a name in it is cfragNoSymbolErr (GUESS C94)", rd_var(&s, 23) == 0
+		&& rd_var(&s, 22) != 0 && (uint16_t)rd_var(&s, 24) == (uint16_t)CFM_FRAG_NO_SYMBOL);
 	CHECK("the program went on past the failed calls", rd_var(&s, 21) == 0x600D);
 	CHECK("and is not found for 'pwpc': fragLibNotFound", (uint16_t)rd_var(&s, R0 + 7) == (uint16_t)CFM_FRAG_NO_LIBRARY);
 	data = rd_var(&s, ADDR) - FX68_V(FX68_GETA5);
 	CHECK("and so does geta5, which returns the A5 its vector names (MOVE.L (A1),A5 with A1 the vector + 4)", rd_var(&s, R0 + 3) == 0
 		&& rd_var(&s, 7) == data + FX68_A5_OFF);
 	CHECK("the closed library's worlds are gone: its data section can be registered again", classic_mm_register_world(data, 8, 0) == 1);
+	classic_mm_unregister_world(data);
+	teardown(&s);
+}
+
+/* ---- GetDiskFragment ---- */
+
+#define DISK_JUNK 0x40u
+static struct { uint8_t data[FX68_MAX + DISK_JUNK]; uint32_t size; int calls, world_gone; uint8_t spec[70]; struct sc *sc; } disk_fork;
+
+/* the engine's fork reader for this test: a fork in memory (junk, then a library image); the second call answers fnfErr, as a file that went away */
+static int16_t fake_fork_read(const void *spec, uint32_t offset, uint32_t length, uint8_t **buf, uint32_t *got)
+{
+	const uint64_t end = length == 0 ? disk_fork.size : (uint64_t)offset + length;
+
+	*buf = NULL;
+	*got = 0;
+	if (disk_fork.calls++ == 0)
+		memcpy(disk_fork.spec, spec, 70);
+	else {
+		/* the connection was closed between the two calls, inside the run (the table is destroyed, and its worlds with it, when the run ends) */
+		const uint32_t data = rd_var(disk_fork.sc, ADDR) - FX68_V(FX68_SUB3);
+
+		disk_fork.world_gone = classic_mm_register_world(data, 8, 0);
+		if (disk_fork.world_gone)
+			classic_mm_unregister_world(data);
+		return -43;
+	}
+	if (offset > disk_fork.size || end > disk_fork.size || (*buf = malloc((size_t)(end - offset))) == NULL)
+		return -39;
+	memcpy(*buf, disk_fork.data + offset, (size_t)(end - offset));
+	*got = (uint32_t)(end - offset);
+	return 0;
+}
+
+#define SPEC(s) (STR(s) + 0x100)
+
+static void check_disk(void)
+{
+	static struct sc s;
+	uint8_t file[FX68_MAX];
+	size_t len = fx68_build(file, sizeof file, FX68_LIBRARY);
+	struct code c;
+	uint32_t data;
+	unsigned i;
+	FILE *err;
+	char *msg = NULL;
+	size_t msglen = 0;
+	int rc;
+
+	if (!setup(&s))
+		return;
+	memset(&disk_fork, 0, sizeof disk_fork);
+	memset(disk_fork.data, 0xA5, DISK_JUNK);
+	memcpy(disk_fork.data + DISK_JUNK, file, len);
+	disk_fork.size = (uint32_t)(DISK_JUNK + len);
+	s.l.fork_read = fake_fork_read;
+	disk_fork.sc = &s;
+	for (i = 0; i < 70; i++)
+		at(&s, SPEC(&s) + i, 1)[0] = (uint8_t)(i + 1);
+	put_pstring(&s, NAME(&s), "DiskLib");
+	put_pstring(&s, SYM(&s), "sub3");
+	put_descriptor(&s, DESC(&s), C_3_LONGS_TO_LONG);
+	c = (struct code){ &s, APP(&s) };
+	{
+		const struct arg get[] = { { IMM, SPEC(&s) }, { IMM, DISK_JUNK }, { IMM, 0 }, { IMM, NAME(&s) }, { IMM, CFM_LOAD_REFERENCE }, { PTR, V(&s, CID) },
+			{ PTR, V(&s, MAIN) }, { IMM, 0 } };
+		const struct arg find[] = { { VAL, V(&s, CID) }, { IMM, SYM(&s) }, { PTR, V(&s, ADDR) }, { PTR, V(&s, CLS) } };
+		const struct arg close_[] = { { PTR, V(&s, CID) } };
+		const struct arg again[] = { { IMM, SPEC(&s) }, { IMM, DISK_JUNK }, { IMM, 0 }, { IMM, NAME(&s) }, { IMM, CFM_LOAD_REFERENCE }, { PTR, V(&s, AGAIN) },
+			{ IMM, 0 }, { IMM, 0 } };
+
+		cfm_call(&c, 2, get, 8, V(&s, R0));            /* GetDiskFragment */
+		cfm_call(&c, 5, find, 4, V(&s, R0 + 1));       /* FindSymbol sub3 */
+		copy_long(&c, V(&s, ADDR), DESC(&s) + DESC_PROC);
+		call_descriptor(&c, DESC(&s), 10, 4, 2, RES);
+		copy_long(&c, V(&s, CID), V(&s, SAVED));
+		cfm_call(&c, 4, close_, 1, V(&s, R0 + 2));     /* CloseConnection */
+		w16(&c, 0x23FC); w32(&c, 0xDEADBEEFu); w32(&c, V(&s, AGAIN));   /* a mark that the failed call must zero */
+		cfm_call(&c, 2, again, 8, V(&s, R0 + 3));      /* GetDiskFragment again: the reader answers fnfErr */
+		w16(&c, 0x23FC); w32(&c, 0x600D); w32(&c, V(&s, 21));   /* the program went on to its end */
+		finish(&c);
+	}
+	err = open_memstream(&msg, &msglen);
+	rc = run_at(&s, err);
+	fclose(err);
+	CHECK("the run ends with status 0 and says nothing", rc == 0 && msglen == 0);
+	if (msglen != 0)
+		printf("  the run said: %s\n", msg);
+	free(msg);
+	CHECK("GetDiskFragment gives an ID and no main, and the reader got the 70 bytes of the specification", rd_var(&s, R0) == 0 && rd_var(&s, SAVED) != 0
+		&& rd_var(&s, MAIN) == 0 && !memcmp(disk_fork.spec, at(&s, SPEC(&s), 70), 70));
+	CHECK("FindSymbol through the ID finds sub3 and a descriptor over it runs: (10 - 4) + (2 << 16)", rd_var(&s, R0 + 1) == 0 && rd_var(&s, RES) == 6u + (2u << 16));
+	CHECK("CloseConnection is noErr and zeroes the variable", rd_var(&s, R0 + 2) == 0 && rd_var(&s, CID) == 0);
+	CHECK("a read that fails is fnfErr in the result and the program goes on", (uint16_t)rd_var(&s, R0 + 3) == (uint16_t)-43 && rd_var(&s, AGAIN) == 0
+		&& rd_var(&s, 21) == 0x600D);
+	data = rd_var(&s, ADDR) - FX68_V(FX68_SUB3);
+	CHECK("the closed library's worlds are gone by the next call, inside the run: its data section could be registered again", disk_fork.world_gone == 1);
+	CHECK("and after the run", classic_mm_register_world(data, 8, 0) == 1);
 	classic_mm_unregister_world(data);
 	teardown(&s);
 }
@@ -358,11 +464,120 @@ static void check_init_term(void)
 	teardown(&s);
 }
 
+/* ---- an initialization routine that calls the API ---- */
+
+#define FOREIGN(s) (REGS(s) + 0x2000)  /* 68k code that is not the program's entry point: a routine of a thread, the body of an init routine */
+#define CONT2(s) (CONT(s) + FX68_MAX)
+#define NOP 0x4E71
+
+/* The fixture's init routine becomes the glue and a jump to code in the program's memory, which returns for it. Zero if the routine is not found. */
+static int init_jumps_to(uint8_t *file, size_t len, uint32_t to)
+{
+	const uint16_t init_new[6] = { FX68_GLUE, 0x4EF9, HI(to), LO(to), NOP, NOP };
+	size_t i, k;
+
+	for (i = 0; i + 12 <= len; i++) {
+		for (k = 0; k < 6 && file[i + 2 * k] == (fx68_init[k] >> 8) && file[i + 2 * k + 1] == (fx68_init[k] & 0xFF); k++)
+			;
+		if (k < 6)
+			continue;
+		for (k = 0; k < 6; k++) {
+			file[i + 2 * k] = (uint8_t)(init_new[k] >> 8);
+			file[i + 2 * k + 1] = (uint8_t)init_new[k];
+		}
+		return 1;
+	}
+	return 0;
+}
+
+enum { SELF = 30, IADDR, ICLS, ICOUNT, INNER, INNER_SAVED, IADDR2, SELF_COPY, IR0 };  /* variables of the init routine; its OSErrs from IR0 */
+#define IND_NAME(s) (STR(s) + 0x100)
+
+/* On a Mac an initialization routine calls the Code Fragment Manager like any other code (RT 1-35: the fragment's imports are resolved when it
+   runs). Here the init routine of a fragment that GetMemFragment loads finds its own connection, a symbol of it, the count and the first
+   symbol, loads a library, finds a symbol of that and closes it, and cannot close the load's own use; all on the engine's thread, nested in
+   the trap that loads it. The program then calls the routine whose vector its init found. Before, the first of these calls ended the run. */
+static void check_init_reentry(void)
+{
+	static struct sc s;
+	uint8_t file[FX68_MAX], lib[FX68_MAX];
+	size_t len = fx68_build(file, sizeof file, FX68_APP), lib_len = fx68_build(lib, sizeof lib, FX68_LIBRARY);
+	struct code c;
+	FILE *err;
+	char *msg = NULL;
+	size_t msglen = 0;
+	int rc;
+
+	if (!setup(&s))
+		return;
+	CHECK("the fixture's init routine is found and replaced", init_jumps_to(file, len, FOREIGN(&s)));
+	memcpy(at(&s, CONT(&s), (uint32_t)len), file, len);
+	memcpy(at(&s, CONT2(&s), (uint32_t)lib_len), lib, lib_len);
+	put_pstring(&s, NAME(&s), "InitFrag");
+	put_pstring(&s, NAME(&s) + 0x20, "FixLib");
+	put_pstring(&s, SYM(&s), "sub3");
+	put_descriptor(&s, DESC(&s), C_3_LONGS_TO_LONG);
+	c = (struct code){ &s, FOREIGN(&s) };
+	{
+		const struct arg self[] = { { IMM, NAME(&s) }, { IMM, M68K }, { IMM, CFM_LOAD_FIND }, { PTR, V(&s, SELF) }, { IMM, 0 }, { IMM, 0 } };
+		const struct arg find[] = { { VAL, V(&s, SELF) }, { IMM, SYM(&s) }, { PTR, V(&s, IADDR) }, { PTR, V(&s, ICLS) } };
+		const struct arg count[] = { { VAL, V(&s, SELF) }, { PTR, V(&s, ICOUNT) } };
+		const struct arg ind[] = { { VAL, V(&s, SELF) }, { IMM, 0 }, { IMM, IND_NAME(&s) }, { IMM, 0 }, { IMM, 0 } };
+		const struct arg load[] = { { IMM, CONT2(&s) }, { IMM, (uint32_t)lib_len }, { IMM, NAME(&s) + 0x20 }, { IMM, CFM_LOAD_REFERENCE },
+			{ PTR, V(&s, INNER) }, { IMM, 0 }, { IMM, 0 } };
+		const struct arg find2[] = { { VAL, V(&s, INNER) }, { IMM, SYM(&s) }, { PTR, V(&s, IADDR2) }, { PTR, V(&s, ICLS) } };
+		const struct arg close2[] = { { PTR, V(&s, INNER) } };
+		const struct arg close_self[] = { { PTR, V(&s, SELF_COPY) } };
+
+		cfm_call(&c, 1, self, 6, V(&s, IR0));            /* GetSharedLibrary of its own name, kFindCFrag */
+		cfm_call(&c, 5, find, 4, V(&s, IR0 + 1));        /* FindSymbol sub3 of itself */
+		cfm_call(&c, 6, count, 2, V(&s, IR0 + 2));       /* CountSymbols */
+		cfm_call(&c, 7, ind, 5, V(&s, IR0 + 3));         /* GetIndSymbol 0 */
+		cfm_call(&c, 3, load, 7, V(&s, IR0 + 4));        /* GetMemFragment of a library */
+		cfm_call(&c, 5, find2, 4, V(&s, IR0 + 5));       /* FindSymbol sub3 of the library */
+		copy_long(&c, V(&s, INNER), V(&s, INNER_SAVED));
+		cfm_call(&c, 4, close2, 1, V(&s, IR0 + 6));      /* CloseConnection of the library */
+		copy_long(&c, V(&s, SELF), V(&s, SELF_COPY));
+		cfm_call(&c, 4, close_self, 1, V(&s, IR0 + 7));  /* CloseConnection of itself: the load's own use */
+		w16(&c, 0x7000);                                 /* MOVEQ #0,D0: noErr */
+		finish(&c);
+	}
+	c = (struct code){ &s, APP(&s) };
+	{
+		const struct arg get[] = { { IMM, CONT(&s) }, { IMM, (uint32_t)len }, { IMM, NAME(&s) }, { IMM, CFM_LOAD_REFERENCE }, { PTR, V(&s, CID) },
+			{ PTR, V(&s, MAIN) }, { IMM, 0 } };
+
+		cfm_call(&c, 3, get, 7, V(&s, R0));
+		copy_long(&c, V(&s, IADDR), DESC(&s) + DESC_PROC);
+		call_descriptor(&c, DESC(&s), 10, 4, 2, RES);
+		finish(&c);
+	}
+	err = open_memstream(&msg, &msglen);
+	rc = run_at(&s, err);
+	fclose(err);
+	CHECK("a program whose fragment's init calls the API ends with status 0 and says nothing", rc == 0 && msglen == 0);
+	if (msglen != 0)
+		printf("  the run said: %s\n", msg);
+	free(msg);
+	CHECK("the load succeeds", rd_var(&s, R0) == 0 && rd_var(&s, CID) != 0);
+	CHECK("its init found its own connection by name: the ID the load then gives", rd_var(&s, IR0) == 0 && rd_var(&s, SELF) != 0
+		&& rd_var(&s, SELF) == rd_var(&s, CID));
+	CHECK("and a symbol of its own, which the program then calls: (10 - 4) + (2 << 16)", rd_var(&s, IR0 + 1) == 0 && rd_var(&s, IADDR) != 0
+		&& rd_var(&s, RES) == 6u + (2u << 16));
+	CHECK("CountSymbols and GetIndSymbol of itself are served", rd_var(&s, IR0 + 2) == 0 && rd_var(&s, ICOUNT) == FX68_COUNT + 1
+		&& rd_var(&s, IR0 + 3) == 0 && at(&s, IND_NAME(&s), 1)[0] != 0);
+	CHECK("it loaded a library, found a symbol of it and closed it", rd_var(&s, IR0 + 4) == 0 && rd_var(&s, INNER_SAVED) != 0
+		&& rd_var(&s, INNER_SAVED) != rd_var(&s, SELF) && rd_var(&s, IR0 + 5) == 0 && rd_var(&s, IADDR2) != 0 && rd_var(&s, IR0 + 6) == 0
+		&& rd_var(&s, INNER) == 0);
+	CHECK("it could not end the load's own use: fragConnectionIDNotFound, the ID not zeroed", (uint16_t)rd_var(&s, IR0 + 7)
+		== (uint16_t)CFM_FRAG_CONNECTION && rd_var(&s, SELF_COPY) == rd_var(&s, CID));
+	teardown(&s);
+}
+
 /* ---- a callback thread inside an initialization routine ---- */
 
 #define STARTED 20  /* variables: init sets the first, the thread the second */
 #define STOP 21
-#define FOREIGN(s) (REGS(s) + 0x2000)
 
 static void *foreign_thread(void *arg)
 {
@@ -377,9 +592,9 @@ static void *foreign_thread(void *arg)
 	return NULL;
 }
 
-/* In a child: the fragment's init routine (patched into a spin) is entered by GetMemFragment, with the table's lock held; a thread then runs a
-   68k routine that calls GetSharedLibrary. The call must be refused with the message and end the process; it must not wait for the lock. The child
-   dies of an alarm if it does wait, and so does the test then. */
+/* In a child: the fragment's init routine (patched into a spin) is entered by GetMemFragment; a thread then runs a 68k routine that calls
+   GetSharedLibrary. The call must be refused with the message and end the process; it must not wait in the core for the end of the routine,
+   with the engine lock that the routine's thread needs. The child dies of an alarm if it does wait, and so does the test then. */
 static void foreign_child(int fd)
 {
 	static struct sc s;
@@ -413,7 +628,7 @@ static void foreign_child(int fd)
 	}
 	memcpy(at(&s, CONT(&s), (uint32_t)len), file, len);
 	put_pstring(&s, NAME(&s), "AppFrag");
-	put_pstring(&s, LIB(&s), "NavigationLib");
+	put_pstring(&s, LIB(&s), "QuickTimeLib");
 	c = (struct code){ &s, FOREIGN(&s) };
 	{
 		const struct arg table[] = { { IMM, LIB(&s) }, { IMM, M68K }, { IMM, CFM_LOAD_REFERENCE }, { PTR, V(&s, TID) }, { IMM, 0 }, { IMM, 0 } };
@@ -462,7 +677,7 @@ static void check_foreign_thread(void)
 		got += n;
 	close(fds[0]);
 	waitpid(pid, &status, 0);
-	CHECK("a callback thread's call of the API during an init routine ends the run with a message, and does not wait for the table's lock",
+	CHECK("a callback thread's call of the API during an init routine ends the run with a message, and does not wait for the routine's end",
 		WIFEXITED(status) && WEXITSTATUS(status) == CLASSIC_EXIT_FAILURE && strstr(text, "not reentrant") != NULL);
 	if (!WIFEXITED(status) || WEXITSTATUS(status) != CLASSIC_EXIT_FAILURE)
 		printf("  the child's status 0x%x, it said: %s\n", (unsigned)status, text);
@@ -472,7 +687,6 @@ static void check_foreign_thread(void)
 
 #define EXIT_TO_SHELL 0xA9F4
 #define QUIT_TERMS 12  /* variable: what the library's patched term routine counts */
-#define NOP 0x4E71
 static struct sc quit_sc;
 static int quit_fd;
 
@@ -486,12 +700,13 @@ static void quit_report(void)
 }
 
 /* In a child: a CODE application opens a library with GetMemFragment (its term routine replaced by one that adds 1 to a variable) and quits by
-   ending: 0 its entry point returns, 1 ExitToShell, 2 a jump to 0 (a crash). The child reports the count when the process ends, however it ends. */
+   ending: 0 its entry point returns, 1 ExitToShell, 2 a jump to 0 (a crash), 3 a second fragment with the same term routine is loaded and its
+   init routine calls ExitToShell. The child reports the count when the process ends, however it ends. */
 static void quit_child(int fd, unsigned ending)
 {
 	uint8_t file[FX68_MAX];
 	size_t len = fx68_build(file, sizeof file, FX68_APP | FX68_TERM), i;
-	const uint16_t term_old[6] = { 0x2A51, 0x2B7C, 0x7E57, 0xC0DE, 0x0008, 0x4E75 };
+	const uint16_t term_old[6] = { 0x2A51, 0x2B7C, 0x7E57, 0xC0DE, 0x0008, 0x2B4F };  /* its first six words: the replacement ends in RTS */
 	uint16_t term_new[6] = { 0x52B9, 0, 0, 0x4E75, NOP, NOP };
 	uint8_t *term_at = NULL;
 	struct code c;
@@ -525,7 +740,18 @@ static void quit_child(int fd, unsigned ending)
 
 		cfm_call(&c, 3, get, 7, V(&quit_sc, R0));
 	}
-	if (ending == 1) {
+	if (ending == 3) {
+		const struct arg second[] = { { IMM, CONT2(&quit_sc) }, { IMM, (uint32_t)len }, { IMM, NAME(&quit_sc) + 0x20 }, { IMM, CFM_LOAD_REFERENCE },
+			{ PTR, V(&quit_sc, CID + 1) }, { IMM, 0 }, { IMM, 0 } };
+
+		if (!init_jumps_to(file, len, FOREIGN(&quit_sc)))
+			_exit(96);
+		memcpy(at(&quit_sc, CONT2(&quit_sc), (uint32_t)len), file, len);
+		put_pstring(&quit_sc, NAME(&quit_sc) + 0x20, "InitQuit");
+		wr16(&quit_sc, FOREIGN(&quit_sc), EXIT_TO_SHELL);
+		cfm_call(&c, 3, second, 7, V(&quit_sc, R0 + 1));
+		finish(&c);
+	} else if (ending == 1) {
 		w16(&c, EXIT_TO_SHELL);
 	} else if (ending == 2) {
 		w16(&c, 0x4EF9);  /* JMP 0 */
@@ -576,13 +802,18 @@ static void check_quit(void)
 	CHECK("the entry point returns with a library open: its term ran once", quit_by(0, &terms) == 0 && terms == 1);
 	CHECK("ExitToShell from the entry point with a library open: its term ran once", quit_by(1, &terms) == 0 && terms == 1);
 	CHECK("a crash with a library open: no term ran", quit_by(2, &terms) == CLASSIC_EXIT_FAILURE && terms == 0);
+	CHECK("ExitToShell from a second fragment's init: the library's term ran once, and not the term of the fragment whose init is running "
+		"(GUESS C107)", quit_by(3, &terms) == 0 && terms == 1);
 }
 
 int main(void)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);
+	alarm(50);   /* a call that waits where it should be served or refused ends the test, it does not hang it */
 	check_library();
+	check_disk();
 	check_init_term();
+	check_init_reentry();
 	check_foreign_thread();
 	check_quit();
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);

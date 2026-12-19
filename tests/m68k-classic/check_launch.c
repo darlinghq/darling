@@ -411,10 +411,11 @@ static void check_cfm68k_launch(void)
 	classic_launch_free(&l);
 	tmp_write("cfm68k_app.rsrc", fork, cfm68k_fork(fork, "rseg1.bin"), side);
 	new_host(&h);
-	CHECK("a CFM-68K application whose seven imports (CallUniversalProc, NewGestalt and the five of AppearanceLib) prepares: each has an import stub",
+	CHECK("a CFM-68K application whose ten imports (CallUniversalProc, NewGestalt, the five of AppearanceLib and the three of NavigationLib) prepares: each has an import stub",
 		run_main(path, &h) == CLASSIC_EXIT_RUN_LOOP_PENDING && !said("NewGestalt") && !said("CallUniversalProc") && !said("RegisterAppearanceClient")
 		&& !said("SetThemeWindowBackground")
-		&& !said("GetThemeMenuBarHeight") && !said("IsThemeInColor") && !said("DrawThemeFocusRect"));
+		&& !said("GetThemeMenuBarHeight") && !said("IsThemeInColor") && !said("DrawThemeFocusRect")
+		&& !said("NavLibraryVersion") && !said("NavGetDefaultDialogOptions") && !said("NavDisposeReply"));
 	setenv(CLASSIC_MODEL_ENV, "68000", 1);
 	tmp_write("cfm68k_app.rsrc", fork, cfm68k_fork(fork, "rseg1_noimports.bin"), side);
 	new_host(&h);

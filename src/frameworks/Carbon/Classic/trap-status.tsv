@@ -37,6 +37,7 @@ GetAppParms	classic	segment loader, plan task L3
 ExitToShell	classic	segment loader, plan task L3 (the run loop ends the run)
 HWPriv	classic	cache flushes succeed as no-ops, plan task L3
 FlushCodeCache	classic	the interpreter has no caches to flush (classic_segload.c)
+ResourceStub	classic	the default routine of the check-load vector of the Resource Manager: the program may patch the vector, which runs when a resource is handed out (classic_run.c, serve_resource); the default loads an empty handle and returns the handle
 SwapMMUMode	classic	the mode in force comes back, nothing is switched (classic_segload.c, GUESS C67)
 NewHandle	darling	Memory Manager over Darling's MacMemory	fn=classic_NewHandle
 NewHandleClear	darling	a flag variant: the same slot as NewHandle, which names it	fn=classic_NewHandleClear
@@ -55,7 +56,7 @@ SetOrigin	darling
 GetSharedLibrary	classic	_CodeFragmentDispatch, selector 1 (classic_cfm.c)
 FindSymbol	classic	selector 5
 CloseConnection	classic	selector 4
-GetDiskFragment	todo	selector 2 (needs a file path; later work)
+GetDiskFragment	classic	selector 2 (classic_cfm.c)
 GetMemFragment	classic	selector 3
 CountSymbols	classic	selector 6
 GetIndSymbol	classic	selector 7
@@ -70,6 +71,8 @@ HLock	darling		fn24=classic24_HLock
 HUnlock	darling		fn24=classic24_HUnlock
 GetHandleSize	darling		fn24=classic24_GetHandleSize
 SetHandleSize	darling		fn=classic_SetHandleSize
+ReallocateHandle	darling	gives an empty handle a block, charged to the partition (classic_mem.c)	fn=classic_ReallocateHandle
+EmptyHandle	darling	frees a handle's block and leaves it empty (classic_mem.c)	fn=classic_EmptyHandle
 BlockMove	darling
 BlockMoveData	darling
 HandToHand	classic	Memory Manager Utilities on the classic heap, registers in and out (classic_mem.c classic_memutil)
@@ -119,7 +122,7 @@ StripAddress	darling	32-bit addressing: the identity	fn=classic_StripAddress
 SetGrowZone	darling	Darling keeps the routine (a 68k routine called back through a thunk); its heap is the host heap, so nothing asks it to free room	procs=newgz
 # The classic Event Manager's low-level calls (plan task T7, classic_events.c). The polling traps run a zero-timeout run-loop pass first,
 # because they run no event loop of their own; the Desk Manager calls are those of a system with no desk accessories. PPostEvent has no
-# line: neither Inside Macintosh nor Multiversal gives its trap word (GUESS.tsv C42).
+# line: neither Inside Macintosh nor Multiversal gives its trap word (GUESS.tsv C150).
 GetKeys	darling	also refreshes the KeyMap global	fn=ClassicGetKeys
 Button	darling		fn=ClassicButton
 StillDown	darling		fn=ClassicStillDown
@@ -326,7 +329,7 @@ SetCPixel	darling
 FillCRect	darling
 FillCRgn	darling
 # The Memory Manager calls on a handle or pointer that need no account of the SIZE partition (Darling's MacMemory.cpp). The calls that allocate,
-# resize or empty a block (SetPtrSize, ReallocateHandle, EmptyHandle, NewEmptyHandle) would leave the partition charge wrong without a
+# resize or empty a block (SetPtrSize, NewEmptyHandle) would leave the partition charge wrong without a
 # wrapper in classic_mem.c; MaxBlock, PurgeSpace and StackSpace report Darling's fixed figure or the host stack, not the partition's or the 68k's.
 GetPtrSize	darling		fn24=classic24_GetPtrSize
 HGetState	darling	classic_mem.c: the purgeable bit is kept here (GUESS MM1)	fn=classic_HGetState ptrs=none
@@ -443,6 +446,7 @@ PBFlushVolSync	darling		fn=classic_PBFlushVolSync ptrs=ioNamePtr
 PBGetVInfoSync	darling		fn=classic_PBGetVInfoSync ptrs=ioNamePtr
 PBUnmountVol	darling		ptrs=ioNamePtr
 PBHGetVInfoSync	darling		fn=classic_PBHGetVInfoSync ptrs=ioNamePtr
+PBSetVInfoSync	darling	the volume's dates and attributes are not stored: succeeds for a volume that is there (classic_files.c, GUESS)	fn=classic_PBSetVInfoSync ptrs=ioNamePtr
 PBHDeleteSync	darling		fn=classic_PBHDeleteSync ptrs=ioNamePtr
 PBHGetFInfoSync	darling		fn=classic_PBHGetFInfoSync ptrs=ioNamePtr
 PBHSetFInfoSync	darling		fn=classic_PBHSetFInfoSync ptrs=ioNamePtr
@@ -664,6 +668,8 @@ TEGetText	darling
 NewWindow	darling	a window in the application's own storage (classic_windows.c)	fn=classic_NewWindow ptrs=none
 GetNewWindow	darling		fn=classic_GetNewWindow ptrs=none
 NewCWindow	darling	a color window in the application's own storage, as NewWindow (classic_windows.c)	fn=classic_NewCWindow ptrs=none
+SetWinColor	darling	the window color table is accepted and has no effect (classic_windows.c)	fn=classic_SetWinColor ptrs=none
+GetAuxWin	darling	FALSE and the default auxiliary window record: no window has a color table of its own (classic_windows.c)	fn=classic_GetAuxWin ptrs=none
 GetNewCWindow	darling		fn=classic_GetNewCWindow ptrs=none
 ShowWindow	darling		ptrs=none
 HideWindow	darling		ptrs=none
@@ -747,7 +753,7 @@ MoveControl	darling
 DragControl	darling	
 SizeControl	darling	
 TrackControl	darling	the action procedure is a 68k routine: called back through a thunk (classic_callback.h)	procs=a
-CloseDialog	todo	Darling's Dialog Manager has no CloseDialog (dispose without freeing the storage)
+CloseDialog	darling	Darling's CloseDialog disposes of the dialog but keeps the item list the application gave NewDialog (GUESS CD1)	ptrs=none
 SetDialogItem	darling	the item is the 68k user item procedure when the item type is userItem (procif=): called back through a thunk	ptrs=none procif=item:itype:UserItemUPP
 GetControlAction	darling	the procedure pointer the Control Manager keeps is a thunk when the application set one: given back as its 68k routine (procret=)	ptrs=none procret=ok
 SetControlAction	darling		procs=a
@@ -757,6 +763,7 @@ NoteAlert	darling		procs=fp
 CautionAlert	darling		procs=fp
 ModalDialog	darling		procs=fp
 NewDialog	darling		ptrs=none
+NewColorDialog	darling	the Color Dialog Manager call, over Darling dialogs	ptrs=none
 GetNewDialog	darling		ptrs=none
 DisposeDialog	darling		ptrs=none
 IsDialogEvent	darling	
@@ -766,7 +773,7 @@ FindDialogItem	darling		ptrs=none
 UpdateDialog	darling		ptrs=none
 ParamText	darling	
 ErrorSound	darling		ptrs=none procs=sp
-GetDialogItem	darling		ptrs=none
+GetDialogItem	darling	the item of a userItem is the 68k procedure that SetDialogItem was given, not its thunk (procout=)	ptrs=none procout=item:itype:UserItemUPP
 GetDialogItemText	darling	
 SetDialogItemText	darling	
 SelectDialogItemText	darling		ptrs=none
@@ -1017,7 +1024,7 @@ LAddColumn	darling
 LAddRow	darling
 LDelColumn	darling
 LDelRow	darling
-LNew	darling	List Manager over Darling's ListManager; only the standard list definition (0) is available, as in Carbon	ptrs=none
+LNew	darling	List Manager over Darling's ListManager; the standard list definition (0) is Darling's, any other ID is the program's LDEF resource (classic_lists.c)	fn=classic_LNew ptrs=none
 LDispose	darling
 LDraw	darling
 LSetDrawingMode	darling
@@ -1059,6 +1066,7 @@ FSpExchangeFiles	darling		fn=classic_FSpExchangeFiles ptrs=none,none
 PBOffLine	darling	the startup volume stays on line (GUESS F4)	fn=classic_PBOffLine ptrs=ioNamePtr
 PBMountVol	darling	Darling has no disk drives (GUESS F5)	fn=classic_PBMountVol ptrs=ioNamePtr
 PBHGetVInfoAsync	darling		fn=classic_PBHGetVInfoAsync ptrs=ioNamePtr
+PBSetVInfoAsync	darling		fn=classic_PBSetVInfoAsync ptrs=ioNamePtr
 PBHRenameAsync	darling		fn=classic_PBHRenameAsync ptrs=ioNamePtr,ioMisc
 PBGetVolAsync	darling		fn=classic_PBGetVolAsync ptrs=ioNamePtr
 PBHGetVolAsync	darling		fn=classic_PBHGetVolAsync ptrs=ioNamePtr

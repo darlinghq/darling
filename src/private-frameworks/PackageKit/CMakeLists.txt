@@ -129,6 +129,24 @@ set(pk_sources
 	src/PKXARArchive.m
 	src/PKXARArchiveSignature.m
 	src/PKXPCCacheInstallOperation.m
+	src/PKConstants.m
+	src/PKBundleCodeSigning.m
+	src/PKCoreShove.m
+	src/PKInformSystemPolicyInstallOperation.m
+	src/PKInstallScriptAction.m
+	src/PKInstallScriptMutation.m
+	src/PKInstallScriptOverrides.m
+	src/PKPackageScriptServiceClient.m
+	src/PKPayloadInfo.m
+	src/PKResolveRootSymlinksInstallOperation.m
+	src/PKShoveDataStore.m
+	src/PKShoveOptions.m
+	src/PKTrie.m
+	src/PKUpdateCambriaCacheOperation.m
+	src/PKUpdatePrebootInstallOperation.m
+	src/PKURLSession.m
+	src/_PKURLSessionDelegate.m
+	src/PKURLTransport.m
 	src/XARDirectoryEnumerator.m
 )
 

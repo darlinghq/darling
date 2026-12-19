@@ -22,8 +22,13 @@ add_framework(RemoteServiceDiscovery
     VERSION ${FRAMEWORK_VERSION}
 
     SOURCES
-        src/RemoteServiceDiscovery.c
+        src/RemoteServiceDiscovery.m
 
     DEPENDENCIES
+        Foundation
+        objc
+        xpc
         system
 )
+target_include_directories(RemoteServiceDiscovery PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_compile_options(RemoteServiceDiscovery PRIVATE -fblocks)

@@ -39,8 +39,8 @@ REG_CODES = {"D0": 0, "D1": 1, "D2": 2, "D3": 3, "A0": 4, "A1": 5, "A2": 6, "A3"
 OPAQUE_FLAGS = {"EqualString": 0x600, "RelString": 0x600}
 ONE_BYTE_GUESS = {"enum": "pascal-enum1", "other": "pascal-byte1"}
 ONE_BYTE_REASON = {
-    "pascal-enum1": "IM documents it as an enumeration but not its stack slot: high-order byte assumed, as for BOOLEAN (IM I-85, I-91)",
-    "pascal-byte1": "one-byte type IM does not describe: low-order byte assumed, as for Byte (IM I-91)"}
+    "pascal-enum1": "IM documents it as an enumeration: one of fewer than 128 elements is passed as a byte, in the high-order byte, as BOOLEAN (IM: Operating System Utilities, Trap Manager, the note after Table 8-1; IM I-85, I-91)",
+    "pascal-byte1": "one-byte type IM does not describe, not known to be an enumeration: taken as a subrange, a word with the value in the low-order byte, as Byte (IM I-91; IM: Operating System Utilities, Trap Manager, Table 8-1 and the text after it)"}
 STATUS = {"unmapped": 0, "absent": 1, "classic": 2, "darling": 3, "todo": 4}
 MAPPED = [s for s in STATUS if s != "unmapped"]
 
@@ -72,6 +72,8 @@ def load(defs, strict=False):
     """Return (entries, guessed): entries are dicts {kind, body, file, filt}. strict (an in-tree declaration file): an entry that
     names no kind, or that the guess rules would drop, is an error, not skipped."""
     entries, guessed = [], []
+    if strict and not os.path.isfile(defs):
+        sys.exit("classic-gen: %s: import declaration file not found" % defs)
     for path in [defs] if os.path.isfile(defs) else sorted(glob.glob(os.path.join(defs, "*.yaml"))):
         for e in yaml.safe_load(open(path)) or []:
             kind = next((k for k in KINDS if k in e), None)
@@ -169,8 +171,9 @@ def emit_traps(out, traps, inl, dispatchers, ty):
              "   BOOLEAN is the predefined enumeration (false, true), one byte in storage (IM I-85), and its slot has the value in",
              "   the high-order byte (IM I-91), so the other one-byte ordinals are assumed to follow. Listed in GUESS.tsv as pascal-enum1 */",
              "#define CLASSIC_PASCAL_ENUM1_OFFSET %d" % PASCAL_ENUM1_OFFSET,
-             "/* Pascal value offset assumed for a one-byte type IM does not describe (ISAType, ...): low-order byte, as for Byte.",
-             "   Listed in GUESS.tsv as pascal-byte1 */",
+             "/* Pascal value offset of a one-byte type IM does not name and that is not known to be an enumeration (ISAType, UInt8, ...):",
+             "   a word with the value in the low-order byte, as for Byte (IM I-91; IM: Operating System Utilities, Trap Manager,",
+             "   Table 8-1 and the text after it). Listed in GUESS.tsv as pascal-byte1 */",
              "#define CLASSIC_PASCAL_BYTE1_OFFSET %d" % PASCAL_BYTE1_OFFSET,
              "/* flags_set: TrapBit flags this entry puts in the trap word; flags_mask: all flags the trap takes */",
              "/* reg_conv: 0 Pascal stack, 1 register, 2 unknown (opaque Executor stub: types only, no registers) */",
@@ -313,12 +316,14 @@ def procinfo(f, ty):
 # fn24=<function>: the one that an application with 24-bit addressing's trap calls instead (the glue's second table)
 # procif=<argument>:<type argument>:<UPP>,...: the argument is a procedure pointer (of that type) when the integer argument before it says
 # userItem, a handle otherwise (SetDialogItem)
+# procout=<argument>:<type argument>:<UPP>,...: the argument points at the handle that the function stores (GetDialogItem); when the item type
+# that it stored through the pointer <type argument> is userItem, the handle is a thunk and the 68k side gets the routine behind it
 # procret=ok: the result is a procedure pointer that the application may have given: a thunk is returned as the 68k routine it calls
 # screen=none: the call does not draw and does not read or write the pixels of the screen or of a port, so the classic screen is not synchronised
 # around it (comparing the whole screen before a call and copying it after costs far more than such a call does)
 # retrec=4: Multiversal gives the 4-byte result as an integer (NumVersion) and Darling's function returns the record, which the ABI returns
 # through a hidden pointer on PowerPC: the glue calls it with a record type of that size
-HINTS = ("fn", "fn24", "screen", "ptrs", "regs", "sign", "procs", "procrec", "procif", "procret", "retrec", "status")
+HINTS = ("fn", "fn24", "screen", "ptrs", "regs", "sign", "procs", "procrec", "procif", "procout", "procret", "retrec", "status")
 
 
 def read_mapping(path, traps):
@@ -365,8 +370,13 @@ def main(argv=None):
     os.makedirs(a.out, exist_ok=True)
     entries, guessed = load(a.defs[0])
     declared = []  # the import declaration files: types for the imports only, nothing of them reaches the other tables
+    groups = {}  # header prefix -> that file's entries: appearance-101.yaml gives classic_appearance_imports.h
     for d in a.defs[1:]:
         more, gone = load(d, strict=True)
+        prefix = re.match(r"[A-Za-z0-9_]+", os.path.basename(d))[0]
+        if prefix in groups:
+            ap.error("two import declaration files give the same header prefix %r" % prefix)
+        groups[prefix] = more
         declared += more
         guessed += gone
     ty = Types(entries, {g[1] for g in guessed})
@@ -381,10 +391,11 @@ def main(argv=None):
             glue = Glue(ty, hints, late_bind=a.late_bind, procinfo=lambda f: procinfo(f, ty),
                         dispatchers={d["name"]: d["selector-location"] for d in disps})
             text = glue.emit(traps)
-            if declared:
+            imports_text = {}
+            for prefix, group in groups.items():
                 iglue = Glue(ty, {}, late_bind=True, procinfo=lambda f: procinfo(f, ty))
-                imports_text = iglue.emit_imports(declared, cfm68k.imports(declared, ty, guessed),
-                                                    {g[1]: g[3] for g in guessed if g[0] == "cfm68k"})
+                imports_text[prefix] = iglue.emit_imports(group, cfm68k.imports(group, ty, guessed),
+                                                          {g[1]: g[3] for g in guessed if g[0] == "cfm68k"}, prefix)
                 glue.absorb(iglue)
             check = glue.emit_check(a.check_header) if a.check else None
             mocks = glue.emit_mocks() if a.mocks else None
@@ -394,9 +405,9 @@ def main(argv=None):
             sys.exit("classic-gen: glue: unknown type %s in an import declaration" % ex)
         with open(a.glue, "w") as g:
             g.write(text)
-        if declared:
-            with open(os.path.join(a.out, "classic_appearance_imports.h"), "w") as g:
-                g.write(imports_text)
+        for prefix, text in imports_text.items():
+            with open(os.path.join(a.out, "classic_%s_imports.h" % prefix), "w") as g:
+                g.write(text)
         if check:
             with open(a.check, "w") as g:
                 g.write(check)

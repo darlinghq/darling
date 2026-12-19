@@ -22,13 +22,32 @@
 #import <ModelIO/MDLVertexBufferLayout.h>
 
 // Names of the default vertex attributes.
-FOUNDATION_EXPORT NSString * const MDLVertexAttributePosition;
-FOUNDATION_EXPORT NSString * const MDLVertexAttributeNormal;
-FOUNDATION_EXPORT NSString * const MDLVertexAttributeTangent;
+FOUNDATION_EXPORT NSString * const MDLVertexAttributeAnisotropy;
+FOUNDATION_EXPORT NSString * const MDLVertexAttributeBinormal;
 FOUNDATION_EXPORT NSString * const MDLVertexAttributeBitangent;
+FOUNDATION_EXPORT NSString * const MDLVertexAttributeColor;
+FOUNDATION_EXPORT NSString * const MDLVertexAttributeEdgeCrease;
+FOUNDATION_EXPORT NSString * const MDLVertexAttributeJointIndices;
+FOUNDATION_EXPORT NSString * const MDLVertexAttributeJointWeights;
+FOUNDATION_EXPORT NSString * const MDLVertexAttributeNormal;
+FOUNDATION_EXPORT NSString * const MDLVertexAttributeOcclusionValue;
+FOUNDATION_EXPORT NSString * const MDLVertexAttributePosition;
+FOUNDATION_EXPORT NSString * const MDLVertexAttributeShadingBasisU;
+FOUNDATION_EXPORT NSString * const MDLVertexAttributeShadingBasisV;
+FOUNDATION_EXPORT NSString * const MDLVertexAttributeSubdivisionStencil;
+FOUNDATION_EXPORT NSString * const MDLVertexAttributeTangent;
 FOUNDATION_EXPORT NSString * const MDLVertexAttributeTextureCoordinate;
 
 @interface MDLVertexDescriptor : NSObject <NSCopying>
+
+- (instancetype)initWithVertexDescriptor:(MDLVertexDescriptor *)vertexDescriptor;
+
+- (MDLVertexAttribute *)attributeNamed:(NSString *)name;
+- (void)addOrReplaceAttribute:(MDLVertexAttribute *)attribute;
+- (void)removeAttributeNamed:(NSString *)name;
+- (void)reset;
+- (void)setPackedStrides;
+- (void)setPackedOffsets;
 
 @property (nonatomic, retain) NSMutableArray<MDLVertexAttribute *> *attributes;
 @property (nonatomic, retain) NSMutableArray<MDLVertexBufferLayout *> *layouts;

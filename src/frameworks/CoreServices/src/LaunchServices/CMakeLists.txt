@@ -26,7 +26,9 @@ add_framework(LaunchServices
 		LSClassic.c
 		LaunchServices.cpp
 		LSApplicationProxy.m
+		LSApplicationRecord.m
 		LSBundleProxy.m
+		LSRecord.m
 		LSApplicationWorkspace.m
 		LSRunning.m
 		constants.c
@@ -67,8 +69,7 @@ set_property(TARGET LaunchServices APPEND PROPERTY LINK_DEPENDS
 
 # The ppc slice (opt-in, see cmake/darling_ppc.cmake): the same sources, from a copy without the annotations GCC does
 # not know, with the Mach transport to launchservicesd (LSDMachProtocol.h) and the registry under a lock in place of
-# FMDatabaseQueue (LSDatabase.h). LSApplicationWorkspace, LSApplicationProxy and LSBundleProxy, classes of Mac OS X
-# 10.10 and later, are not in it.
+# FMDatabaseQueue (LSDatabase.h). The modern application record, workspace and proxy classes are not in it.
 if (DARLING_PPC)
 	set(ls_ppc_mirror "${CMAKE_CURRENT_BINARY_DIR}/ppc-mirror/LaunchServices")
 	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")

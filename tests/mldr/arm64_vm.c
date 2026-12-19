@@ -245,6 +245,30 @@ static void test_fork_advice(size_t page)
 	emu_arm64_vm_destroy(&vm);
 }
 
+static void test_owned_memory(size_t page)
+{
+	struct emu_arm64_vm vm = EMU_ARM64_VM_INITIALIZER;
+	const int rw = PROT_READ | PROT_WRITE;
+	uint64_t owner;
+	const long start = emu_arm64_vm_map_owned(&vm, 2 * page, NULL, rw, &owner);
+	CHECK(start > 0);
+	const int value = 42;
+	int readback;
+	CHECK(emu_arm64_vm_write_owned(&vm, start, &value, sizeof(value), owner));
+	CHECK(emu_arm64_vm_read_owned(&vm, start, &readback, sizeof(readback), owner) && readback == value);
+
+	const uintptr_t replacement = start + page;
+	CHECK(emu_arm64_vm_map(&vm, replacement, page, rw, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) ==
+		(long)replacement);
+	CHECK(!emu_arm64_vm_read_owned(&vm, replacement, &readback, sizeof(readback), owner));
+	CHECK(!emu_arm64_vm_write_owned(&vm, replacement, &value, sizeof(value), owner));
+	CHECK(emu_arm64_vm_unmap_owned(&vm, start, 2 * page, owner) == 0);
+	CHECK(!emu_arm64_vm_access(&vm, start, page, PROT_READ));
+	CHECK(emu_arm64_vm_read(&vm, replacement, &readback, sizeof(readback), false) && readback == 0);
+	CHECK(emu_arm64_vm_unmap(&vm, replacement, page) == 0);
+	emu_arm64_vm_destroy(&vm);
+}
+
 int main(void)
 {
 	test_anonymous_placement();
@@ -295,5 +319,6 @@ int main(void)
 	test_futex_unmap(page);
 	test_syscall_buffers(page);
 	test_fork_advice(page);
+	test_owned_memory(page);
 	return 0;
 }

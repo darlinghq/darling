@@ -215,21 +215,20 @@ static int pascal_name(const uint8_t *p, unsigned max, char *out)
 	return 1;
 }
 
-/* Reads the table without its lock: the engine thread is the only caller, with the engine lock held.
-   A connection of the table that is gone has no ID any more: its memory may come back as another connection (GUESS C93) */
-static void forget_if_gone(struct classic_cfm *c, struct cfm_connection *connection)
+/* Reads the table without its lock: one thread at a time is in here, with the engine lock held (classic_cfm_serve refuses the others).
+   A connection of the table that is gone has no ID any more: its memory may come back as another connection (GUESS C93). All the IDs are
+   looked at: a load whose init routine failed took its connection away, and the routine may have asked for an ID of it (GUESS C99). */
+static void forget_gone(struct classic_cfm *c)
 {
-	size_t i;
+	size_t i, j, kept = 0;
 
-	for (i = 0; i < c->fragments.count; i++)
-		if (c->fragments.connections[i] == connection)
-			return;
-	for (i = 0; i < c->count; i++)
-		if (c->ids[i].connection == connection) {
-			memmove(c->ids + i, c->ids + i + 1, (c->count - i - 1) * sizeof *c->ids);
-			c->count--;
-			return;
-		}
+	for (i = 0; i < c->count; i++) {
+		for (j = 0; j < c->fragments.count && c->fragments.connections[j] != c->ids[i].connection; j++)
+			;
+		if (j < c->fragments.count)
+			c->ids[kept++] = c->ids[i];
+	}
+	c->count = kept;
 }
 
 /* The ID for a connection the core has just made or used. With none, the use that call took is given back before it fails (the call
@@ -256,12 +255,6 @@ static int16_t get_shared_library(struct classic_cfm *c, const struct classic_gl
 	if (cidp == NULL || !pascal_name(library, CFM_NAME_MAX, name))
 		return CFM_FRAG_PARAM;
 	result = cfm_get_shared_library(&c->fragments, name, a[1], a[2], &connection);
-	if (result == CFM_FRAG_OK && connection->fragment == NULL && !classic_mm_import_has_library(connection->library)) {
-		/* GUESS C94: nothing of this library can be served to 68k code, so it is absent; the use the call took is given back */
-		if (a[2] != CFM_LOAD_FIND)
-			cfm_close_connection(&c->fragments, connection);
-		result = CFM_FRAG_NO_LIBRARY;
-	}
 	if (result == CFM_FRAG_OK) {
 		if ((id = id_or_release(c, connection, a[2])) == 0)
 			return CFM_FRAG_NO_MEMORY;
@@ -271,6 +264,38 @@ static int16_t get_shared_library(struct classic_cfm *c, const struct classic_gl
 	} else if (err_name != NULL) {
 		err_name[0] = library[0];
 		memcpy(err_name + 1, name, library[0]);
+	}
+	return result;
+}
+
+/* The tail every load of a container in memory shares: the core's load, the ID, the outputs, and on a failure the reason and errName. load is
+   c->loads as the call took it, before its own init routine could load anything. fragment_name is the caller's Pascal name, or NULL. */
+static int16_t load_container(struct classic_cfm *c, const uint8_t *memory, uint32_t length, const char *name, uint32_t options,
+	const uint8_t *fragment_name, uint8_t *cidp, uint8_t *mainp, uint8_t *err_name, unsigned load)
+{
+	struct cfm_connection *connection = NULL;
+	uint32_t main_at = 0, id;
+	int16_t result;
+
+	result = cfm_get_mem_fragment(&c->fragments, memory, length, name, options, &connection, &main_at);
+	if (result == CFM_FRAG_OK) {
+		if (cidp != NULL) {
+			if ((id = id_or_release(c, connection, options)) == 0)
+				return CFM_FRAG_NO_MEMORY;
+			classic_put32(cidp, id);
+		}
+		if (mainp != NULL)
+			classic_put32(mainp, main_at);
+		return result;
+	}
+	forget_gone(c);
+	if (c->loads != load)
+		c->load_error[0] = 0;   /* its init routine ran and loaded something: what is there is that load's reason, and this one's is init's error */
+	if (c->load_error[0] == 0)
+		snprintf(c->load_error, sizeof c->load_error, "%s", c->fragments.last_error);
+	if (err_name != NULL && fragment_name != NULL) {
+		err_name[0] = fragment_name[0];
+		memcpy(err_name + 1, name, fragment_name[0]);
 	}
 	return result;
 }
@@ -285,10 +310,9 @@ static int16_t get_mem_fragment(struct classic_cfm *c, const struct classic_glue
 	const uint8_t *memory = cg_ptr(env, a[0]), *fragment_name = cg_ptr(env, a[2]);
 	uint8_t *cidp = cg_ptr(env, a[4]), *mainp = cg_ptr(env, a[5]), *err_name = cg_ptr(env, a[6]);
 	const uint32_t guest = env->addr_mask ? a[0] & env->addr_mask : a[0];
-	struct cfm_connection *connection = NULL;
-	uint32_t main_at = 0, id, probe;
+	uint32_t probe;
+	const unsigned load = ++c->loads;
 	char name[CFM_NAME_MAX + 1] = "";
-	int16_t result;
 
 	if (cidp != NULL)
 		classic_put32(cidp, 0);
@@ -301,23 +325,42 @@ static int16_t get_mem_fragment(struct classic_cfm *c, const struct classic_glue
 		|| memory != cg_host(env, guest) || cg_ptr(env, a[0] + a[1] - 1) != (void *)(memory + a[1] - 1)
 		|| !c->read(c->read_ctx, guest, 1, &probe) || !c->read(c->read_ctx, guest + a[1] - 1, 1, &probe))
 		return CFM_FRAG_PARAM;
-	result = cfm_get_mem_fragment(&c->fragments, memory, a[1], name, a[3], &connection, &main_at);
-	if (result == CFM_FRAG_OK) {
-		if (cidp != NULL) {
-			if ((id = id_or_release(c, connection, a[3])) == 0)
-				return CFM_FRAG_NO_MEMORY;
-			classic_put32(cidp, id);
-		}
-		if (mainp != NULL)
-			classic_put32(mainp, main_at);
+	return load_container(c, memory, a[1], name, a[3], fragment_name, cidp, mainp, err_name, load);
+}
+
+#define FSSPEC_BYTES 70   /* an FSSpec; FSSPEC_SIZE in classic_files.c, which this file does not link with */
+
+/* GetDiskFragment(spec, offset, length, fragName, flags, *connID, *mainAddr, errName): the container is read from the file by the read_fork hook
+   into a buffer of ours, which load_container copies from and which is freed here on every path. Outputs and the checks of the pointers are
+   GetMemFragment's, with the 70 bytes of the specification probed at their first and last byte; a hook error comes back as it is, with the
+   outputs zeroed and errName empty. */
+static int16_t get_disk_fragment(struct classic_cfm *c, const struct classic_glue_env *env, const uint32_t a[])
+{
+	const uint8_t *spec = cg_ptr(env, a[0]), *fragment_name = cg_ptr(env, a[3]);
+	uint8_t *cidp = cg_ptr(env, a[5]), *mainp = cg_ptr(env, a[6]), *err_name = cg_ptr(env, a[7]), *buffer = NULL;
+	const uint32_t guest = env->addr_mask ? a[0] & env->addr_mask : a[0];
+	uint32_t probe, got = 0;
+	const unsigned load = ++c->loads;
+	char name[CFM_NAME_MAX + 1] = "";
+	int16_t result;
+
+	if (cidp != NULL)
+		classic_put32(cidp, 0);
+	if (mainp != NULL)
+		classic_put32(mainp, 0);
+	if (err_name != NULL)
+		err_name[0] = 0;
+	c->load_error[0] = 0;
+	if (spec == NULL || (uint64_t)guest + FSSPEC_BYTES > 0x100000000ull || (fragment_name != NULL && !pascal_name(fragment_name, CFM_NAME_MAX, name))
+		|| spec != cg_host(env, guest) || cg_ptr(env, a[0] + FSSPEC_BYTES - 1) != (void *)(spec + FSSPEC_BYTES - 1)
+		|| !c->read(c->read_ctx, guest, 1, &probe) || !c->read(c->read_ctx, guest + FSSPEC_BYTES - 1, 1, &probe))
+		return CFM_FRAG_PARAM;
+	if (a[4] != CFM_LOAD_REFERENCE && a[4] != CFM_LOAD_FIND && a[4] != CFM_LOAD_PRIVATE)
+		return CFM_FRAG_PARAM;   /* the core refuses it too, but only after the file was read */
+	if (a[4] != CFM_LOAD_FIND && (result = c->read_fork(spec, a[1], a[2], &buffer, &got)) != 0)   /* kFindCFrag never reads the file (GUESS C155) */
 		return result;
-	}
-	if (c->load_error[0] == 0)
-		snprintf(c->load_error, sizeof c->load_error, "%s", c->fragments.last_error);
-	if (err_name != NULL && fragment_name != NULL) {
-		err_name[0] = fragment_name[0];
-		memcpy(err_name + 1, name, fragment_name[0]);
-	}
+	result = load_container(c, buffer, got, name, a[4], fragment_name, cidp, mainp, err_name, load);
+	free(buffer);
 	return result;
 }
 
@@ -334,7 +377,7 @@ static int16_t close_connection(struct classic_cfm *c, const struct classic_glue
 		return CFM_FRAG_CONNECTION;
 	result = cfm_close_connection(&c->fragments, connection);
 	if (result == CFM_FRAG_OK) {
-		forget_if_gone(c, connection);
+		forget_gone(c);
 		classic_put32(cidp, 0);
 	}
 	return result;
@@ -411,7 +454,7 @@ static void get_ind_symbol(struct classic_cfm *c, const struct classic_glue_env 
    24-bit mask, so a program that passes it for one of these would have the core write through host address 0xFFFFFFFF */
 static int wild_pointer(unsigned selector, const uint32_t a[], unsigned n)
 {
-	static const uint8_t pointers[CLASSIC_CFM_MAX_SELECTOR + 1] = { 0, 0x39, 0, 0x75, 0x01, 0x0E, 0x02, 0x1C };
+	static const uint8_t pointers[CLASSIC_CFM_MAX_SELECTOR + 1] = { 0, 0x39, 0xE9, 0x75, 0x01, 0x0E, 0x02, 0x1C };
 	unsigned i;
 
 	for (i = 0; i < n; i++)
@@ -430,12 +473,12 @@ int classic_cfm_serve(struct classic_cfm *c, const struct classic_glue_env *env,
 		snprintf(why, cap, "CodeFragmentDispatch selector %u is not a Code Fragment Manager routine", selector);
 		return 0;
 	}
-	if (cfm_fragments_busy(&c->fragments)) {
-		snprintf(why, cap, "%s was called from inside a fragment's init or term routine: the CFM API is not reentrant there (C99)",
-			classic_cfm_name(selector));
+	if (cfm_fragments_busy(&c->fragments) && !cfm_fragments_own_init(&c->fragments)) {
+		snprintf(why, cap, "%s was called from a fragment's term routine, or by another thread while an init or term routine runs: "
+			"the CFM API is not reentrant there (C99)", classic_cfm_name(selector));
 		return 0;
 	}
-	if (selector == 2) {
+	if (selector == 2 && c->read_fork == NULL) {
 		snprintf(why, cap, "%s (CodeFragmentDispatch selector %u) is not served", classic_cfm_name(selector), selector);
 		return 0;
 	}
@@ -445,6 +488,8 @@ int classic_cfm_serve(struct classic_cfm *c, const struct classic_glue_env *env,
 		result = CFM_FRAG_PARAM;   /* nothing is written: a pointer of -1 under a 24-bit mask would reach the core as a host pointer */
 	else if (selector == 1)
 		result = get_shared_library(c, env, a);
+	else if (selector == 2)
+		result = get_disk_fragment(c, env, a);
 	else if (selector == 3)
 		result = get_mem_fragment(c, env, a);
 	else if (selector == 4)
