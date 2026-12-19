@@ -278,6 +278,16 @@ static NSString* roleSQLArray(LSRolesMask inRoleMask)
 	return str;
 }
 
+static NSString* extensionFilterSQL(NSString* extension)
+{
+	NSString* escaped = escape(extension);
+	return [NSString stringWithFormat:@" and AD.id IN (SELECT AE.doc FROM app_doc_extension AE WHERE AE.extension = '%@'"
+		@" UNION ALL SELECT AU.doc FROM uti_tag UT CROSS JOIN uti ON uti.id = UT.uti"
+		@" CROSS JOIN app_doc_uti AU ON AU.uti COLLATE NOCASE = uti.type_identifier"
+		@" WHERE UT.tag = 'public.filename-extension' AND UT.value='%@')",
+		escaped, escaped];
+}
+
 OSStatus
 LSGetApplicationForInfo(
   OSType inType,
@@ -306,11 +316,7 @@ LSGetApplicationForInfo(
 
 		if (inExtension != NULL)
 		{
-			NSString* escaped = escape((NSString*) inExtension);
-			query = [query stringByAppendingFormat:@" and (EXISTS (SELECT * FROM app_doc_extension AE WHERE AE.doc=AD.id AND AE.extension = '%@')"
-							@" OR "
-					@"EXISTS (SELECT * FROM app_doc_uti AU JOIN uti ON uti.type_identifier = AU.uti JOIN uti_tag UT ON UT.uti=uti.id WHERE AU.doc=AD.id AND UT.tag = 'public.filename-extension' AND UT.value='%@'))",
-					escaped, escaped];
+			query = [query stringByAppendingString:extensionFilterSQL((NSString*) inExtension)];
 		}
 		
 		if (inType != kLSUnknownType)
@@ -428,12 +434,12 @@ CFURLRef LSCopyDefaultApplicationURLForURL(CFURLRef inURL, LSRolesMask inRoleMas
 // applications first: a database kept from an earlier version registers a newly shipped one after the user's.
 // Tested by tests/launchservices-folder-handler.py.
 static NSString* const kDirectoryTypeHandlerQuery = @"select path, bundle.bundle_id, AD.rank from bundle INNER JOIN app_doc AD on AD.bundle=bundle.id"
-	@" where bundle.package_type='APPL' and ("
-	@"EXISTS (SELECT * FROM app_doc_uti AU WHERE AU.doc=AD.id AND AU.uti = ? COLLATE NOCASE)"
-	@" OR EXISTS (SELECT * FROM app_doc_ostype AO JOIN uti_tag UT ON UT.tag = 'com.apple.ostype' AND UT.value = AO.ostype"
-	@" JOIN uti ON uti.id = UT.uti WHERE AO.doc=AD.id AND uti.type_identifier = ?)"
-	@" OR EXISTS (SELECT * FROM app_doc_extension AE JOIN uti_tag UT ON UT.tag = 'public.filename-extension'"
-	@" AND UT.value = AE.extension JOIN uti ON uti.id = UT.uti WHERE AE.doc=AD.id AND uti.type_identifier = ?))%@"
+	@" where bundle.package_type='APPL' and AD.id IN ("
+	@"SELECT AU.doc FROM app_doc_uti AU WHERE AU.uti = ? COLLATE NOCASE"
+	@" UNION ALL SELECT AO.doc FROM uti CROSS JOIN uti_tag UT ON UT.uti = uti.id AND UT.tag = 'com.apple.ostype'"
+	@" CROSS JOIN app_doc_ostype AO ON AO.ostype COLLATE NOCASE = UT.value WHERE uti.type_identifier = ?"
+	@" UNION ALL SELECT AE.doc FROM uti CROSS JOIN uti_tag UT ON UT.uti = uti.id AND UT.tag = 'public.filename-extension'"
+	@" CROSS JOIN app_doc_extension AE ON AE.extension COLLATE NOCASE = UT.value WHERE uti.type_identifier = ?)%@"
 	@" order by case when substr(bundle.path, 1, 8) = '/System/'"
 	@" or bundle.bundle_id LIKE 'com.apple.%%' or bundle.bundle_id LIKE 'org.darlinghq.%%' then 0 else 1 end asc,"
 	@" case when AD.rank='Owner' then 1 when AD.rank='Default' then 2 when AD.rank='Alternate' then 3"
@@ -1218,12 +1224,8 @@ static CFArrayRef copyApplicationsForFileExtension(NSString* extension, LSRolesM
 		return NULL;
 
 	LS_IN_DATABASE(dq, db) {
-		NSString* escaped = escape(extension);
-		NSString* query = [NSString stringWithFormat:@"select path, AD.rank from bundle INNER JOIN app_doc AD on AD.bundle=bundle.id where bundle.package_type='APPL'"
-			@" and (EXISTS (SELECT * FROM app_doc_extension AE WHERE AE.doc=AD.id AND AE.extension = '%@')"
-			@" OR "
-			@"EXISTS (SELECT * FROM app_doc_uti AU JOIN uti ON uti.type_identifier = AU.uti JOIN uti_tag UT ON UT.uti=uti.id WHERE AU.doc=AD.id AND UT.tag = 'public.filename-extension' AND UT.value='%@'))",
-			escaped, escaped];
+		NSString* query = [@"select path, AD.rank from bundle INNER JOIN app_doc AD on AD.bundle=bundle.id where bundle.package_type='APPL'"
+			stringByAppendingString:extensionFilterSQL(extension)];
 
 		if (inRoleMask != kLSRolesAll)
 			query = [query stringByAppendingFormat:@" and AD.role IN (%@)", roleSQLArray(inRoleMask)];
