@@ -249,8 +249,18 @@ static int16_t mock_nav_dispose_reply(void *reply)
 	return -128;  /* userCanceledErr: any nonzero answer that is not the stale one of a Pascal result space */
 }
 
+static uint64_t mock_microsecond_count;
+
+static void mock_microseconds(uint64_t *out)
+{
+	*out = mock_microsecond_count;
+	mock_microsecond_count += 0x100000001ull;
+}
+
 void (*classic_glue_import(const char *name))(void)
 {
+	if (strcmp(name, "Microseconds") == 0)
+		return (void (*)(void))mock_microseconds;
 	if (strcmp(name, "DrawThemeMenuTitle") == 0)
 		return (void (*)(void))mock_draw_theme_menu_title;
 	if (strcmp(name, "DrawThemeMenuItem") == 0)
@@ -888,6 +898,28 @@ static void check_model(enum classic_model model, const char *label)
 	}
 	teardown(&s);
 
+	/* _Microseconds: the 64-bit count in A0 (high) and D0 (low), as the Time Manager's inline code reads it; two calls give two counts */
+	if (setup(&s, model)) {
+		mock_microsecond_count = 0x0000000A12345678ull;
+		PUT(&s, APP(&s), 0xA193, 0x23C8, HI(OUT(&s)), LO(OUT(&s)), 0x23C0, HI(OUT(&s) + 4), LO(OUT(&s) + 4),  /* _Microseconds; MOVE.L A0,OUT; MOVE.L D0,OUT+4 */
+			0xA193, 0x23C8, HI(OUT(&s) + 8), LO(OUT(&s) + 8), 0x23C0, HI(OUT(&s) + 12), LO(OUT(&s) + 12), 0x4E75);
+		snprintf(what, sizeof what, "%s: _Microseconds returns the high long in A0 and the low long in D0, and each call asks for the count again", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && rd32(&s, OUT(&s)) == 0xA && rd32(&s, OUT(&s) + 4) == 0x12345678u
+			&& rd32(&s, OUT(&s) + 8) == 0xB && rd32(&s, OUT(&s) + 12) == 0x12345679u);
+	}
+	teardown(&s);
+
+	/* _StackSpace: the bytes between the caller's stack pointer and ApplLimit (Inside Macintosh: Memory, "Stack Space"), in D0; the stack pointer
+	   is the one at the trap instruction, and nothing changes in the stack */
+	if (setup(&s, model)) {
+		uint32_t limit = classic_LMGetApplLimit(&s.l.lm), sp = s.e.img.a7 - 4;  /* the entry point's stack pointer: the return address is on the stack */
+
+		PUT(&s, APP(&s), 0xA065, 0x23C0, HI(OUT(&s)), LO(OUT(&s)), 0x4E75);  /* _StackSpace; MOVE.L D0,OUT; RTS */
+		snprintf(what, sizeof what, "%s: _StackSpace is the stack pointer minus ApplLimit", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && sp > limit && rd32(&s, OUT(&s)) == sp - limit);
+	}
+	teardown(&s);
+
 	/* a trap that exists but has no routine yet */
 	if (setup(&s, model)) {
 		todo = stub_where(&s, is_todo_toolbox);
@@ -910,6 +942,42 @@ static void check_model(enum classic_model model, const char *label)
 			snprintf(what, sizeof what, "%s: an OS trap nothing serves ends the run, naming the trap and where it was executed", label);
 			CHECK(what, run_at(&s, APP(&s)) == CLASSIC_EXIT_FAILURE && said(&s, "is not served yet") && said(&s, todo->name)
 				&& said(&s, "(CODE 3:0x0002)"));
+		}
+	}
+	teardown(&s);
+
+	/* the untranslated-trap report (DARLING_M68K_UNSERVED=report): every trap without a routine is counted and answered with unimpErr, and
+	   the run goes on; the report at the end names each trap, its calls and its first call. Without the variable the run stops at the
+	   first one (the cases above). */
+	if (setup(&s, model)) {
+		const struct classic_stub *tb = stub_where(&s, is_todo_toolbox), *os = stub_where(&s, is_todo_os);
+
+		CHECK("a Toolbox trap and an OS trap that nothing serves exist", tb != NULL && os != NULL);
+		if (tb && os) {
+			PUT(&s, APP(&s), 0x4E71, tb->word, tb->word, os->word, 0x23C0, HI(OUT(&s)), LO(OUT(&s)), 0x4E75);  /* NOP; tb; tb; os; MOVE.L D0,OUT; RTS */
+			setenv(CLASSIC_UNSERVED_ENV, "report", 1);
+			snprintf(what, sizeof what, "%s: with the report on, unserved traps do not stop the run and the program sees unimpErr", label);
+			CHECK(what, run_at(&s, APP(&s)) == 0 && rd32(&s, OUT(&s)) == 0xFFFFFFFCu);
+			unsetenv(CLASSIC_UNSERVED_ENV);
+			snprintf(what, sizeof what, "%s: the report names every trap, how often it was called and where first", label);
+			CHECK(what, said(&s, "2 traps had no routine") && said(&s, tb->name) && said(&s, os->name) && said(&s, " 2 ") && said(&s, "(CODE 3:0x0002)")
+				&& !said(&s, "is not served yet"));
+			snprintf(what, sizeof what, "%s: the report has one line per trap: its word, name, calls, first call", label);
+			snprintf(want, sizeof want, "0x%04X %s 2 ", tb->word, tb->name);
+			CHECK(what, said(&s, want));
+		}
+	}
+	teardown(&s);
+
+	/* any other value of the variable leaves the run as it was: it stops at the first unserved trap */
+	if (setup(&s, model)) {
+		todo = stub_where(&s, is_todo_toolbox);
+		if (todo) {
+			PUT(&s, APP(&s), 0x4E71, todo->word, 0x4E75);
+			setenv(CLASSIC_UNSERVED_ENV, "yes", 1);
+			snprintf(what, sizeof what, "%s: a value other than report is ignored", label);
+			CHECK(what, run_at(&s, APP(&s)) == CLASSIC_EXIT_FAILURE && said(&s, "is not served yet") && !said(&s, "had no routine"));
+			unsetenv(CLASSIC_UNSERVED_ENV);
 		}
 	}
 	teardown(&s);

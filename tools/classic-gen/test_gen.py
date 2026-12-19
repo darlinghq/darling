@@ -477,6 +477,16 @@ class GenTest(unittest.TestCase):
         self.assertIn('{"NewHandle", 0xA122, 0x0FFF,', text)
         self.assertIn('{"Gestalt", 0xA1AD, 0x0FFF,', text)
 
+    def test_device_manager_immediate_bit_is_the_plain_call(self):
+        """_Control, _Status and _KillIO with the IMMED modifier (0xA204, 0xA205, 0xA206) are the calls without it: bit 9 is outside the row's mask,
+        while the other traps of the group keep it (0xA200 is _HOpen, not _Open)."""
+        rc, text, err = self.glue("".join("%s\tdarling\tx\tfn=classic_%s ptrs=ioNamePtr\n" % (n, n) for n in ("PBControlSync", "PBStatusSync", "PBKillIOSync", "PBControlAsync")))
+        self.assertEqual(rc, 0, err)
+        self.assertIn('{"PBControlSync", 0xA004, 0x0DFF,', text)
+        self.assertIn('{"PBStatusSync", 0xA005, 0x0DFF,', text)
+        self.assertIn('{"PBKillIOSync", 0xA006, 0x0DFF,', text)
+        self.assertIn('{"PBControlAsync", 0xA404, 0x0DFF,', text)
+
     def test_mocks_stand_in_for_every_function_the_glue_calls(self):
         """--mocks writes a weak host-test definition, with the glue's own prototype, of each Darling function the glue declares."""
         m = os.path.join(self.tmp, "mock-map.tsv")

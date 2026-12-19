@@ -543,3 +543,7 @@
 [submodule "src/external/tinyusdz"]
 	path = src/external/tinyusdz
 	url = ../darling-tinyusdz.git
+[submodule "src/external/swift-argument-parser"]
+	path = src/external/swift-argument-parser
+	url = ../swift-argument-parser.git
+	branch = release/1.5.1
