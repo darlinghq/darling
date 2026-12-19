@@ -165,6 +165,28 @@ int32_t classic_CompactMem(int32_t needed);
 int32_t classic_CompactMemSys(int32_t needed);
 void classic_PurgeMem(int32_t needed);
 void classic_PurgeMemSys(int32_t needed);
+/* Inside Macintosh: Memory, "Memory Manager": MaxBlock is the largest block that could be allocated without compacting or purging, PurgeSpace
+   gives the total free space and the largest contiguous block after a general purge without doing one (D0 total, A0 contig in the traps), HandleZone
+   and PtrZone the zone a block is in (NIL with MemError set for a NIL or invalid one), SetPtrSize resizes a nonrelocatable block in place and
+   NewEmptyHandle makes a handle with no block. */
+int32_t classic_MaxBlock(void);
+int32_t classic_MaxBlockSys(void);
+void classic_PurgeSpace(int32_t *total, int32_t *contig);
+void classic_PurgeSpaceSys(int32_t *total, int32_t *contig);
+void *classic_HandleZone(void *h);
+void *classic_PtrZone(void *p);
+void classic_SetPtrSize(void *p, int32_t size);
+void *classic_NewEmptyHandle(void);
+/* Temporary memory (Inside Macintosh: Memory, "Temporary Memory"): outside the partition on a Mac. Here the blocks are the system heap's, which
+   no partition cap is charged for (in the zone of a 24-bit application they are in the zone, as the Sys allocations are, GUESS TM1). The OSErr of
+   each call is in *err as well as in MemError. */
+void *classic_TempNewHandle(int32_t size, int16_t *err);
+void classic_TempDisposeHandle(void *h, int16_t *err);
+void classic_TempHLock(void *h, int16_t *err);
+void classic_TempHUnlock(void *h, int16_t *err);
+int32_t classic_TempFreeMem(void);
+int32_t classic_TempMaxMem(int32_t *grow);
+void *classic_TempTopMem(void);
 uint32_t classic_StripAddress(uint32_t address);
 uint32_t classic_mem_addr_mask(void);
 /* The traps of the Memory Manager Utilities, which have their arguments in registers (Inside Macintosh: Memory, "Memory Manager Utilities"):

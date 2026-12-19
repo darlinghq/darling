@@ -125,6 +125,9 @@ static uint32_t reg32(const struct tstate *t, uint32_t off)
 
 /* An address of the application for a report: "0x00829004", and "0x00829004 (CODE 1:0x0004)" when it is in a loaded code segment (the
    offset counts as the jump table's do, classic_segload_locate), which is what a person looks up in the application's own code */
+/* The bytes of registers (D1, D2, A1, A2, A0, SR and a word) the dispatcher of classic_dispatch.s keeps on the stack above the return address of the call of an OS trap's stub */
+#define CLASSIC_DISPATCH_SAVED 28
+
 static const char *where(const struct run *r, uint32_t pc, char *buf, size_t cap)
 {
 	int16_t id;
@@ -247,6 +250,25 @@ static int serve_microseconds(struct run *r, struct tstate *t)
 	fn(&count);
 	cg_set_a(regs, 0, (uint32_t)(count >> 32));
 	cg_set_d(regs, 0, (uint32_t)count);
+	cg_rts(&env, regs, 0);
+	return 1;
+}
+
+/* _StackSpace (0xA065): the bytes between the caller's stack pointer and the end of the application heap, ApplLimit (Inside Macintosh: Memory, "Stack
+   Space"); the result is in D0. The caller's stack pointer is the one the trap instruction found: above the return address the dispatcher's stub
+   was called with and the registers it saved (trap_site). */
+static int is_stackspace(const struct classic_stub *st)
+{
+	return st->kind == CLASSIC_STUB_OS && st->name != NULL && !strcmp(st->name, "StackSpace");
+}
+
+static int serve_stackspace(struct run *r, struct tstate *t)
+{
+	struct classic_regs *regs = (struct classic_regs *)t->regs;
+	const struct classic_glue_env env = r->l->env;
+	uint32_t sp = cg_a(regs, 7) + CLASSIC_DISPATCH_SAVED + 4, limit = classic_LMGetApplLimit(&r->l->lm);
+
+	cg_set_d(regs, 0, sp > limit ? sp - limit : 0);
 	cg_rts(&env, regs, 0);
 	return 1;
 }
@@ -571,6 +593,8 @@ static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 		return serve_microseconds(r, t);
 	if (is_toolutil(st) && classic_toolutil(&env, (struct classic_regs *)t->regs, trap_word(t, st)))
 		return 1;
+	if (is_stackspace(st))
+		return serve_stackspace(r, t);
 	if (is_memutil(st)) {
 		classic_memutil(st->name, (struct classic_regs *)t->regs);
 		cg_rts(&env, (struct classic_regs *)t->regs, 0);
@@ -631,7 +655,7 @@ static uint32_t trap_site(const struct run *r, const struct tstate *t, const str
 		return 0;
 	ret = classic_get32(p);
 	if (st->kind == CLASSIC_STUB_OS && ret >= dispatcher && ret - dispatcher < CLASSIC_DISPATCH_SIZE) {
-		p = guest_word(r, sp + 28);
+		p = guest_word(r, sp + CLASSIC_DISPATCH_SAVED);
 		if (p == NULL)
 			return 0;
 		ret = classic_get32(p);
