@@ -857,6 +857,17 @@ ResFileRefNum FSpOpenResFile(const FSSpec* spec, SInt8 permission)
 		return kResFileNotOpened;
 	}
 	OSStatus err = FSpMakeFSRef(spec, &ref);
+	if (err == fnfErr)
+	{
+		// A file that is only its AppleDouble sidecar "._name" is a file with an empty data fork (FileManagerHFS.cpp): opening its resource
+		// fork makes the empty data file, which the FSRef of the open resource file names.
+		SInt16 fork;
+		if (FSpOpenRF(spec, fsRdPerm, &fork) == noErr)
+		{
+			FSClose(fork);
+			err = FSpMakeFSRef(spec, &ref);
+		}
+	}
 	if (err != noErr)
 	{
 		g_lastError = (OSErr) err;

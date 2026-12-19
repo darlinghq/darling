@@ -314,12 +314,19 @@ target_link_libraries(test_classic_pack6 PRIVATE classic_mem)
 add_test(NAME classic_pack6 COMMAND test_classic_pack6)
 # The old-style and working directory File Manager calls (classic_files.c) on mocks of Darling's File Manager and on the classic layer's table of
 # working directories.
-add_executable(test_classic_files ${CLASSIC_TESTS}/check_files.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_files.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_video.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_toolbox.c)
+add_executable(test_classic_files ${CLASSIC_TESTS}/check_files.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_files.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_sounddrv.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_video.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_toolbox.c)
 target_compile_definitions(test_classic_files PRIVATE CLASSIC_LATE_BIND)
 target_compile_options(test_classic_files PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_classic_files PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_files PRIVATE classic_mem)
 add_test(NAME classic_files COMMAND test_classic_files)
+# The Sound Driver (classic_sounddrv.c): the synthesizers' records rendered and measured, the Device Manager calls and the volume, with the hardware ticked by hand.
+add_executable(test_classic_sounddrv ${CLASSIC_TESTS}/check_sounddrv.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_sounddrv.c)
+target_compile_options(test_classic_sounddrv PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_classic_sounddrv PRIVATE ${CLASSIC_TESTS} ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_classic_sounddrv PRIVATE classic_mem m pthread)
+add_test(NAME classic_sounddrv COMMAND test_classic_sounddrv)
+set_tests_properties(classic_sounddrv PROPERTIES SKIP_RETURN_CODE 77)
 # Windows in the application's own storage (classic_windows.c) on mocks of Darling's Window Manager.
 add_executable(test_classic_windows ${CLASSIC_TESTS}/check_windows.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_windows.c)
 target_compile_definitions(test_classic_windows PRIVATE CLASSIC_LATE_BIND)

@@ -924,6 +924,42 @@ static void check_model(enum classic_model model, const char *label)
 	}
 	teardown(&s);
 
+	/* the untranslated-trap report (DARLING_M68K_UNSERVED=report): every trap without a routine is counted and answered with unimpErr, and
+	   the run goes on; the report at the end names each trap, its calls and its first call. Without the variable the run stops at the
+	   first one (the cases above). */
+	if (setup(&s, model)) {
+		const struct classic_stub *tb = stub_where(&s, is_todo_toolbox), *os = stub_where(&s, is_todo_os);
+
+		CHECK("a Toolbox trap and an OS trap that nothing serves exist", tb != NULL && os != NULL);
+		if (tb && os) {
+			PUT(&s, APP(&s), 0x4E71, tb->word, tb->word, os->word, 0x23C0, HI(OUT(&s)), LO(OUT(&s)), 0x4E75);  /* NOP; tb; tb; os; MOVE.L D0,OUT; RTS */
+			setenv(CLASSIC_UNSERVED_ENV, "report", 1);
+			snprintf(what, sizeof what, "%s: with the report on, unserved traps do not stop the run and the program sees unimpErr", label);
+			CHECK(what, run_at(&s, APP(&s)) == 0 && rd32(&s, OUT(&s)) == 0xFFFFFFFCu);
+			unsetenv(CLASSIC_UNSERVED_ENV);
+			snprintf(what, sizeof what, "%s: the report names every trap, how often it was called and where first", label);
+			CHECK(what, said(&s, "2 traps had no routine") && said(&s, tb->name) && said(&s, os->name) && said(&s, " 2 ") && said(&s, "(CODE 3:0x0002)")
+				&& !said(&s, "is not served yet"));
+			snprintf(what, sizeof what, "%s: the report has one line per trap: its word, name, calls, first call", label);
+			snprintf(want, sizeof want, "0x%04X %s 2 ", tb->word, tb->name);
+			CHECK(what, said(&s, want));
+		}
+	}
+	teardown(&s);
+
+	/* any other value of the variable leaves the run as it was: it stops at the first unserved trap */
+	if (setup(&s, model)) {
+		todo = stub_where(&s, is_todo_toolbox);
+		if (todo) {
+			PUT(&s, APP(&s), 0x4E71, todo->word, 0x4E75);
+			setenv(CLASSIC_UNSERVED_ENV, "yes", 1);
+			snprintf(what, sizeof what, "%s: a value other than report is ignored", label);
+			CHECK(what, run_at(&s, APP(&s)) == CLASSIC_EXIT_FAILURE && said(&s, "is not served yet") && !said(&s, "had no routine"));
+			unsetenv(CLASSIC_UNSERVED_ENV);
+		}
+	}
+	teardown(&s);
+
 	/* a stub reached by a JSR has no trap word before its return address: the report must not invent a site */
 	if (setup(&s, model)) {
 		todo = stub_where(&s, is_todo_toolbox);

@@ -142,6 +142,10 @@ OSStatus _LSOpenFromURLSpecWithParameters(const LSLaunchURLSpec *spec, CFArrayRe
 // desktop portal; kLSApplicationNotFoundErr when it cannot.
 OSStatus _LSOpenFileOnHost(CFURLRef fileURL, Boolean reveal);
 
+// Runs the classic code of a file (CODE or cfrg resources, a PEF container) with the classic launcher, whatever the file's Finder type is, in a process of its
+// own. For the Process Manager's LaunchApplication. kLSNoExecutableErr when the file has no classic code.
+OSStatus _LSOpenClassicProgram(const FSRef* file, ProcessSerialNumber* outPSN);
+
 Boolean _LSASNExtractHighAndLowParts(LSASNRef asn, UInt32* outHigh, UInt32* outLow);
 // ASNs of all live processes, ordered by PID.
 CFArrayRef _LSCopyApplicationArray(LSSessionID sessionID);

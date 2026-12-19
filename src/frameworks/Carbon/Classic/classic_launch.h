@@ -27,6 +27,11 @@
    68030 (plan 3, Q3). Any other value, an empty one included, is refused. */
 #define CLASSIC_MODEL_ENV "DARLING_M68K_MODEL"
 #define CLASSIC_DEFAULT_MODEL CLASSIC_MODEL_68030
+/* DARLING_M68K_UNSERVED=report makes a run list every trap that has no routine instead of stopping at the first: each such call returns
+   the Operating System error unimpErr (-4) in D0 with no arguments removed from the stack, and the run goes on; when it ends, one line per
+   trap names its trap word, its name, how many times it was called and where it was first called. Unset, the run stops at the first one
+   (classic_run.c, "the untranslated-trap report"). Any other value is ignored. */
+#define CLASSIC_UNSERVED_ENV "DARLING_M68K_UNSERVED"
 /* DARLING_M68K_ADDRESSING picks the addressing mode, "24" or "32", over the rule of classic_addressing.h (which any other value, an
    empty one included, is refused) */
 #include "classic_addressing.h"

@@ -15,6 +15,7 @@
 #include "classic_glue.h"
 #include "classic_late.h"
 #include "classic_toolbox.h"
+#include "classic_sounddrv.h"
 #include "classic_video.h"
 
 enum {
@@ -30,7 +31,7 @@ enum {
 	FSSPEC_SIZE = 70,
 	PB_IOVDRVINFO = 72,                                     /* ioVDrvInfo of VolumeParam: the drive number of the volume */
 	VOL_ONLIN_ERR = -55, NS_DRV_ERR = -56,
-	NSV_ERR = -35, FNF_ERR = -43, PARAM_ERR = -50, TMWDO_ERR = -121, EOF_ERR = -39, FRAG_NO_MEMORY = -2809, FS_FROM_START = 1,
+	READ_ERR = -19, NSV_ERR = -35, FNF_ERR = -43, PARAM_ERR = -50, TMWDO_ERR = -121, EOF_ERR = -39, FRAG_NO_MEMORY = -2809, FS_FROM_START = 1,
 };
 
 /* Darling's File Manager, late bound (the layer is linked with no framework) */
@@ -224,7 +225,18 @@ static int16_t volume_style(int16_t (*call)(void *), void *block, int answers_vr
 }
 
 #define OLD_STYLE(name, darling, keep) int16_t classic_##name(void *pb) { return old_style(darling, pb, keep); }
-OLD_STYLE(PBOpenSync, PBHOpenSync, 0)
+/* PBOpen of the driver ".Sound" is the Sound Driver's (classic_sounddrv.h); any other name is a file */
+int16_t classic_PBOpenSync(void *block)
+{
+	uint8_t *pb = block;
+	int16_t ref;
+
+	if (pb != NULL && classic_sd_open_by_name((const uint8_t *)(uintptr_t)classic_get32(pb + PB_IONAMEPTR), &ref)) {
+		classic_put16(pb + PB_IOREFNUM, (uint16_t)ref);
+		return finish(pb, 0);
+	}
+	return old_style(PBHOpenSync, block, 0);
+}
 OLD_STYLE(PBOpenRFSync, PBHOpenRFSync, 0)
 OLD_STYLE(PBOpenDFSync, PBHOpenDFSync, 0)
 OLD_STYLE(PBCreateSync, PBHCreateSync, 0)
@@ -553,6 +565,28 @@ int16_t classic_PBCloseWDSync(void *block)
 	return finish(pb, (int16_t)err);
 }
 
+/* PBWrite, PBRead and PBClose: the Sound Driver (reference number -4) takes the synthesizer records (classic_sounddrv.h) and answers no read; any
+   other reference number is an open file of Darling's File Manager. */
+static int driver_ref(const uint8_t *pb)
+{
+	return pb != NULL && classic_sd_is_driver((int16_t)classic_get16(pb + PB_IOREFNUM));
+}
+
+int16_t classic_PBWriteSync(void *block)
+{
+	return driver_ref(block) ? classic_sd_write(block, 0) : PBWriteSync(block);
+}
+
+int16_t classic_PBReadSync(void *block)
+{
+	return driver_ref(block) ? finish(block, READ_ERR) : PBReadSync(block);
+}
+
+int16_t classic_PBCloseSync(void *block)
+{
+	return driver_ref(block) ? finish(block, 0) : PBCloseSync(block);
+}
+
 /* PBControl, PBStatus and PBKillIO, the Device Manager calls (the reference number of the driver is at the offset of ioRefNum, the call's
    csCode and csParam after it): the driver of a screen device (its gdRefNum) answers the video driver calls (classic_video.h). Darling has no
    other drivers, so the answer for any other number is classic_tb_close_driver's: unitEmptyErr for a number that names an empty unit and
@@ -567,6 +601,8 @@ static int16_t device_call(void *block, int kind)
 	if (pb == NULL)
 		return PARAM_ERR;
 	ref = (int16_t)classic_get16(pb + PB_IOREFNUM);
+	if (classic_sd_is_driver(ref))
+		return kind == DEVICE_STATUS ? classic_sd_status(pb) : kind == DEVICE_KILL_IO ? classic_sd_kill(pb) : classic_sd_control(pb);
 	if (classic_video_driver_call(kind == DEVICE_STATUS, ref, kind == DEVICE_KILL_IO ? PB_KILL_IO_CODE : (int16_t)classic_get16(pb + PB_CSCODE),
 		pb + PB_CSPARAM, &err))
 		return finish(pb, err);
@@ -692,9 +728,12 @@ static int16_t async(int16_t (*call)(void *), void *block)
 }
 
 #define ASYNC(name, sync) int16_t classic_##name##Async(void *pb) { return async(sync, pb); }
-ASYNC(PBRead, PBReadSync)
-ASYNC(PBWrite, PBWriteSync)
-ASYNC(PBClose, PBCloseSync)
+ASYNC(PBRead, classic_PBReadSync)
+ASYNC(PBClose, classic_PBCloseSync)
+int16_t classic_PBWriteAsync(void *pb)
+{
+	return driver_ref(pb) ? classic_sd_write(pb, 1) : async(classic_PBWriteSync, pb);
+}
 ASYNC(PBSetFPos, PBSetFPosSync)
 ASYNC(PBGetFPos, PBGetFPosSync)
 ASYNC(PBGetEOF, PBGetEOFSync)
