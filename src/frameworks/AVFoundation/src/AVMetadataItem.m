@@ -18,9 +18,52 @@
 */
 
 #import <AVFoundation/AVMetadataItem.h>
+#import <AVFoundation/AVMetadataItemInternal.h>
 #import <darling-stub-forwarding.h>
 
 @implementation AVMetadataItem
+
+- (instancetype)init
+{
+    if ((self = [super init]))
+        _internal = [[AVMetadataItemInternal alloc] init];
+    return self;
+}
+
+// Bytes outside printable ASCII, '%' and '/' are percent-encoded, like the public identifier
+// @"udta/%A9nam". The key's exact type on macOS is unverified; an NSString is used.
+- (instancetype)_initWithUserDataType:(uint32_t)type payload:(NSData *)payload
+{
+    if ((self = [self init])) {
+        NSMutableString *code = [NSMutableString string];
+        for (int shift = 24; shift >= 0; shift -= 8) {
+            unsigned c = (type >> shift) & 0xff;
+            if (c < 0x20 || c > 0x7e || c == '%' || c == '/')
+                [code appendFormat:@"%%%02X", c];
+            else
+                [code appendFormat:@"%c", (char)c];
+        }
+        _internal->key = [code copy];
+        _internal->keySpace = [AVMetadataKeySpaceISOUserData copy];
+        _internal->identifier = [[NSString alloc] initWithFormat:@"%@/%@", _internal->keySpace, code];
+        _internal->dataValue = [payload copy];
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    [_internal release];
+    [super dealloc];
+}
+
+- (id)copyWithZone:(NSZone *)zone { return [self retain]; }
+- (NSString *)identifier { return _internal->identifier; }
+- (AVMetadataKeySpace)keySpace { return _internal->keySpace; }
+- (id)key { return _internal->key; }
+- (NSData *)dataValue { return _internal->dataValue; }
+- (id)value { return _internal->dataValue; }
+- (NSString *)dataType { return nil; }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

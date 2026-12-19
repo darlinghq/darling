@@ -65,6 +65,9 @@ struct classic_launch {
 	struct classic_carbon seam;  /* what the layers above the heap allocate through: classic_mem_seam (the zone's allocation for 24-bit addressing) */
 	struct classic_code_block { int16_t id; uint32_t at; } *code;  /* the CODE resources copied into the zone (24-bit addressing) */
 	size_t ncode, capcode;
+	/* GetDiskFragment's file read (classic_fork_read, set by the run loop's launch; NULL where classic_files.c is not linked): classic_run.c hands it
+	   to the CFM front end, whose selector 2 is not served without it */
+	int16_t (*fork_read)(const void *spec, uint32_t offset, uint32_t length, uint8_t **buf, uint32_t *got);
 	void (*set_record_heap)(const struct classic_record_heap *);  /* _MemorySetRecordHeap, once the zone's heap is installed (24-bit addressing) */
 };
 
