@@ -19,6 +19,11 @@
 
 #include <Foundation/Foundation.h>
 
-@interface AVMetadataItemInternal : NSObject
-
+@interface AVMetadataItemInternal : NSObject {
+@public
+    NSString *identifier;
+    NSString *keySpace;
+    NSString *key;
+    NSData *dataValue;
+}
 @end

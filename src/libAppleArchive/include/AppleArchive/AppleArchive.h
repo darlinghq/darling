@@ -61,6 +61,21 @@ AAByteStream AAFileStreamOpenWithPath(const char *path, int open_flags, mode_t o
 AAByteStream AADecompressionInputStreamOpen(AAByteStream compressed_stream, AAFlagSet flags,
     int n_threads);
 
+typedef uint32_t AACompressionAlgorithm;
+enum {
+	AA_COMPRESSION_ALGORITHM_NONE = 0,
+	AA_COMPRESSION_ALGORITHM_LZ4 = 0x100,
+	AA_COMPRESSION_ALGORITHM_ZLIB = 0x205,
+	AA_COMPRESSION_ALGORITHM_LZBITMAP = 0x702,
+	AA_COMPRESSION_ALGORITHM_LZMA = 0x306,
+	AA_COMPRESSION_ALGORITHM_LZFSE = 0x801,
+};
+
+AAByteStream AACompressionOutputStreamOpen(AAByteStream compressed_stream,
+    AACompressionAlgorithm compression_algorithm, size_t block_size, AAFlagSet flags, int n_threads);
+AAByteStream AACompressionOutputStreamOpenExisting(AAByteStream compressed_stream, AAFlagSet flags,
+    int n_threads);
+
 /* Internal bridge for the source-built Swift Apple Archive overlay. */
 DarlingAEAHeader DarlingAEAHeaderRead(AAByteStream input);
 void DarlingAEAHeaderDestroy(DarlingAEAHeader header);
