@@ -179,33 +179,86 @@ static uint8_t *seg_at(void *ctx, uint32_t address, uint32_t length)
 	return classic_image_at(&l->img, address, length);
 }
 
-/* 24-bit addressing: a CODE resource is read in place by Carbon, above 16 MiB, so the segment is a copy in the zone, a nonrelocatable
-   block (the jump table points into it) that UnloadSeg gives back */
+/* A change of a zone handle's lock bit made while a trap is served: the flag bytes the 68k stored into its master pointers are read first and
+   the master pointers get their flag bytes again after, as the mirror does around a call into the Toolbox (classic_zone.h), so that the
+   change is not undone by the next trap's reading of the master pointers. */
+static void code_handle_lock(struct classic_launch *l, uint32_t handle, int lock)
+{
+	classic_zone_absorb(l->mem.zone);
+	classic_zone_set_flags(l->mem.zone, handle, CLASSIC_FLAG_LOCKED, lock ? CLASSIC_FLAG_LOCKED : 0);
+	classic_zone_publish(l->mem.zone);
+}
+
+/* The CODE resource id as a handle of the zone, loaded: the handle the program gets from GetResource for the same resource, since a 24-bit
+   program's resource handles are zone handles (classic_reshandle.h). The program's ResLoad setting is left as it was. 0 if there is none. */
+static uint32_t code_zone_handle(struct classic_launch *l, int16_t id, uint32_t *size)
+{
+	const struct classic_carbon *c = &l->carbon.carbon;
+	uint8_t program_load = classic_LMGetResLoad(&l->lm);
+	int16_t current;
+	void *zh;
+	uint32_t handle;
+	int32_t length;
+
+	classic_LMSetResLoad(&l->lm, 1);
+	classic_mirror_before(&l->mirror);
+	current = c->cur_res_file(c->ctx);
+	if (current != l->carbon.app_ref)
+		c->use_res_file(c->ctx, l->carbon.app_ref);
+	zh = classic24_Get1Resource((int32_t)CLASSIC_RES_CODE, id);
+	if (current != l->carbon.app_ref)
+		c->use_res_file(c->ctx, current);
+	classic_mirror_after(&l->mirror);
+	classic_LMSetResLoad(&l->lm, program_load);
+	if (zh == NULL)
+		return 0;
+	handle = cg_guest(&l->env, zh);
+	length = classic_zone_handle_size(l->mem.zone, handle);
+	if (length <= 0 || classic_zone_deref(l->mem.zone, handle) == 0)
+		return 0;
+	*size = (uint32_t)length;
+	return handle;
+}
+
+/* 24-bit addressing: the zone is the heap the program's resource handles are in, so a CODE resource is a handle of the zone, and the segment
+   runs from that handle's own block, which is locked while the segment is loaded (the jump table points into it) and unlocked by UnloadSeg
+   (seg_release), as the Segment Loader of a Mac does. The handle is the one that the program's check-load vector gave, else the one GetResource
+   gives for the same resource, so that a program that gets its CODE resources itself does not hold each one twice. Only when no handle can be
+   had is the segment a copy in a nonrelocatable block, which UnloadSeg gives back. */
 static int seg_load_copy(struct classic_launch *l, int16_t id, uint8_t **host, uint32_t *address, uint32_t *length)
 {
-	const uint8_t *data;
-	uint32_t size, at;
+	const uint8_t *data = NULL;
+	uint32_t size = 0, at, handle = 0;
 
-	if (!(l->code_hook != NULL && l->code_hook(l->code_hook_ctx, id, &data, &size))
-		&& !classic_carbon_host_get_code(&l->carbon, id, &data, &size))
+	if (!(l->code_hook != NULL && l->code_hook(l->code_hook_ctx, id, &data, &size, &handle)))
+		handle = code_zone_handle(l, id, &size);
+	if (handle == 0 && !classic_carbon_host_get_code(&l->carbon, id, &data, &size))
 		return 0;
 	if (size == 0)
-		return 0;
-	at = classic_zone_new_ptr(l->mem.zone, (int32_t)size, 0);
-	if (!at)
 		return 0;
 	if (l->ncode == l->capcode) {
 		size_t cap = l->capcode ? l->capcode * 2 : 16;
 		struct classic_code_block *n = realloc(l->code, cap * sizeof *n);
 
-		if (!n) {
-			classic_zone_dispose_ptr(l->mem.zone, at);
+		if (!n)
 			return 0;
-		}
 		l->code = n;
 		l->capcode = cap;
 	}
-	l->code[l->ncode++] = (struct classic_code_block){ id, at };
+	if (handle != 0 && (at = classic_zone_deref(l->mem.zone, handle)) != 0 && classic_zone_owns(l->mem.zone, at)) {
+		code_handle_lock(l, handle, 1);
+		l->code[l->ncode++] = (struct classic_code_block){ id, 0, handle };
+		*host = cg_host(&l->env, at);
+		*address = at;
+		*length = size;
+		return 1;
+	}
+	if (data == NULL && !classic_carbon_host_get_code(&l->carbon, id, &data, &size))
+		return 0;
+	at = classic_zone_new_ptr(l->mem.zone, (int32_t)size, 0);
+	if (!at)
+		return 0;
+	l->code[l->ncode++] = (struct classic_code_block){ id, at, 0 };
 	*host = cg_host(&l->env, at);
 	memcpy(*host, data, size);
 	*address = at;
@@ -230,7 +283,10 @@ static void seg_release(void *ctx, int16_t id)
 	if (l->mem.zone) {
 		for (i = 0; i < l->ncode; i++)
 			if (l->code[i].id == id) {
-				classic_zone_dispose_ptr(l->mem.zone, l->code[i].at);
+				if (l->code[i].handle != 0)  /* a CODE handle of the zone: unlocked, so that the Memory Manager may move or purge it as its attributes say */
+					code_handle_lock(l, l->code[i].handle, 0);
+				else
+					classic_zone_dispose_ptr(l->mem.zone, l->code[i].at);
 				l->code[i] = l->code[--l->ncode];
 				break;
 			}
@@ -489,10 +545,11 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	classic_windows_bind(&l->env, l->img.lowmem.host);
 	classic_controls_bind(&l->env);
 	classic_files_bind(&l->env);
+	l->fork_read = classic_fork_read;
 	classic_lists_bind(&l->env);
 	classic_files_publish_tables(&l->env);
 	classic_vbl_bind(&l->env);
-	classic_callable_install(&l->env);
+	classic_callable_install();
 	classic_sound_bind(&l->env);
 #endif
 	if (l->mem.zone)  /* the master pointers the setup made carry their flag bytes when the 68k first looks */

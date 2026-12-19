@@ -20,7 +20,7 @@
 #include "classic_toolbox.h"
 
 enum { LOW_AT = 0x30000000, VREF = 22, NAME = 18, SLOT = 48, RESULT = 16, MISC = 28, WDINDEX = 26, WDPROC = 28, WDVOL = 32, BLOCK = 128 };
-enum { BOOT = -100, ROOT = 2, NSV = -35, FNF = -43, PARAM = -50, RFNUM = -51, BUSY = -47 };
+enum { BOOT = -100, ROOT = 2, NSV = -35, FNF = -43, PARAM = -50, RFNUM = -51, BUSY = -47, EOF_ERR = -39 };
 
 /* What the last mock of Darling's File Manager saw, at the time of the call */
 static struct { char fn[24]; int16_t vref; int32_t dir; uint32_t name; uint32_t misc; int calls; uint16_t ioresult; } seen;
@@ -101,13 +101,72 @@ static int16_t mock_HGetVol(void *name, int16_t *vol, int32_t *dir)
 	return 0;
 }
 
+static int fill_spec;               /* FSMakeFSSpec writes volume 7, parent 99, name "Lib" into the specification */
+
 static int16_t mock_FSMakeFSSpec(int16_t vol, int32_t dir, const void *name, void *spec)
 {
 	(void)name;
-	(void)spec;
+	if (fill_spec && spec_result == 0) {
+		memset(spec, 0, 70);
+		classic_put16(spec, 7);
+		classic_put32((uint8_t *)spec + 2, 99);
+		memcpy((uint8_t *)spec + 6, "\3Lib", 4);
+	}
 	seen.vref = vol;
 	seen.dir = dir;
 	return spec_result;
+}
+
+/* a data fork of 16 bytes as the File Manager mocks serve it */
+static uint8_t fork_data[16];
+static struct { uint8_t spec[70]; int opens, eofs, setfpos, reads, closes; int16_t open_result, read_result, set_result, eof_result; int32_t pos, set_off; int16_t set_mode;
+	int32_t eof, short_by; } fk;
+
+static int16_t mock_FSpOpenDF(const void *spec, int8_t permission, int16_t *ref)
+{
+	(void)permission;
+	fk.opens++;
+	memcpy(fk.spec, spec, 70);
+	*ref = 5;
+	return fk.open_result;
+}
+
+static int16_t mock_GetEOF(int16_t ref, int32_t *eof)
+{
+	(void)ref;
+	fk.eofs++;
+	*eof = fk.eof;
+	return fk.eof_result;
+}
+
+static int16_t mock_SetFPos(int16_t ref, int16_t mode, int32_t off)
+{
+	(void)ref;
+	fk.setfpos++;
+	fk.set_mode = mode;
+	fk.set_off = off;
+	fk.pos = off;
+	return fk.set_result;
+}
+
+static int16_t mock_FSRead(int16_t ref, int32_t *count, void *buffer)
+{
+	(void)ref;
+	fk.reads++;
+	if (fk.read_result != 0)
+		return fk.read_result;
+	if (fk.pos + *count > (int32_t)sizeof fork_data)
+		*count = (int32_t)sizeof fork_data - fk.pos;
+	*count -= fk.short_by;
+	memcpy(buffer, fork_data + fk.pos, (size_t)*count);
+	return 0;
+}
+
+static int16_t mock_FSClose(int16_t ref)
+{
+	(void)ref;
+	fk.closes++;
+	return 0;
 }
 
 static struct { uint32_t proc, proc_info, d0, a0; int calls; } completion;
@@ -135,7 +194,8 @@ void (*classic_glue_import(const char *name))(void)
 		E(PBHSetFInfoSync), E(PBHSetFLockSync), E(PBHRstFLockSync), E(PBHGetVolSync), E(PBHSetVolSync), E(PBGetCatInfoSync),
 		E(PBSetCatInfoSync), E(PBDirCreateSync), E(PBCatMoveSync), E(PBHGetVInfoSync), E(PBFlushVolSync),
 		E(PBUnmountVol), E(HGetVol), E(FSMakeFSSpec), E(PBHOpenDenySync), E(PBHCopyFileSync), E(PBHMoveRenameSync),
-		E(PBHGetDirAccessSync), E(PBHSetDirAccessSync), E(PBExchangeFilesSync), E(PBHMapIDSync), E(PBHMapNameSync) };
+		E(PBHGetDirAccessSync), E(PBHSetDirAccessSync), E(PBExchangeFilesSync), E(PBHMapIDSync), E(PBHMapNameSync),
+		E(FSpOpenDF), E(GetEOF), E(SetFPos), E(FSRead), E(FSClose) };
 	size_t i;
 
 	for (i = 0; i < sizeof t / sizeof t[0]; i++)
@@ -399,6 +459,99 @@ int main(void)
 	fresh(pb, 0, 0, 0);
 	CHECK("PBMountVol: drive 0 is nsDrvErr even when the volume reports drive 0", classic_PBMountVol(pb) == -56);
 	CHECK("PBMountVol: a null block is paramErr", classic_PBMountVol(NULL) == PARAM);
+
+	/* classic_fork_read (GUESS C153, C154): a 16-byte fork 0x00..0x0F */
+	{
+		uint8_t spec[70], *buf;
+		uint32_t got, i;
+		int16_t r;
+
+		for (i = 0; i < sizeof fork_data; i++)
+			fork_data[i] = (uint8_t)i;
+		memset(&fk, 0, sizeof fk);
+		fk.eof = 16;
+		fill_spec = 1;
+		spec_result = 0;
+		CHECK("a specification is made", classic_FSMakeFSSpec(0, 0, NULL, spec) == 0 && classic_get16(spec) == 7 && classic_get32(spec + 2) == 99);
+		fill_spec = 0;
+
+		r = classic_fork_read(spec, 0, 0, &buf, &got);
+		CHECK("fork read: the 70 bytes of the specification reach the open as they are", r == 0 && fk.opens == 1 && !memcmp(fk.spec, spec, 70));
+		CHECK("fork read: length 0 reads to the end", got == 16 && buf != NULL && !memcmp(buf, fork_data, 16) && fk.set_mode == 1 && fk.set_off == 0);
+		CHECK("fork read: closed exactly once", fk.closes == 1);
+		free(buf);
+
+		memset(&fk, 0, sizeof fk);
+		fk.eof = 16;
+		r = classic_fork_read(spec, 5, 0, &buf, &got);
+		CHECK("fork read: offset 5, length 0 gives the bytes 5..15", r == 0 && got == 11 && !memcmp(buf, fork_data + 5, 11) && fk.set_off == 5);
+		free(buf);
+		memset(&fk, 0, sizeof fk);
+		fk.eof = 16;
+		r = classic_fork_read(spec, 5, 4, &buf, &got);
+		CHECK("fork read: offset 5, length 4 gives exactly bytes 5..8, from SetFPos(fsFromStart, 5)", r == 0 && got == 4 && !memcmp(buf, fork_data + 5, 4)
+			&& fk.set_mode == 1 && fk.set_off == 5 && fk.closes == 1);
+		free(buf);
+
+		classic_put16(spec, (uint16_t)wd);
+		memset(&fk, 0, sizeof fk);
+		fk.eof = 16;
+		r = classic_fork_read(spec, 0, 0, &buf, &got);
+		CHECK("fork read: a working directory reference in the volume slot is rewritten", r == 0 && classic_get16(fk.spec) == (uint16_t)BOOT && classic_get32(fk.spec + 2) == 99 && !memcmp(fk.spec + 6, spec + 6, 64));
+		free(buf);
+		classic_put32(spec + 2, 0);
+		memset(&fk, 0, sizeof fk);
+		fk.eof = 16;
+		r = classic_fork_read(spec, 0, 0, &buf, &got);
+		CHECK("fork read: a parent directory ID of 0 becomes the working directory's directory", r == 0 && classic_get16(fk.spec) == (uint16_t)BOOT && classic_get32(fk.spec + 2) == 100);
+		free(buf);
+		classic_put16(spec, (uint16_t)(wd + 9));
+		memset(&fk, 0, sizeof fk);
+		CHECK("fork read: a closed working directory is nsvErr and the open is not called", classic_fork_read(spec, 0, 0, &buf, &got) == NSV && fk.opens == 0);
+		classic_put16(spec, 7);
+
+		#define NOCALLS() (fk.setfpos == 0 && fk.reads == 0 && buf == NULL && got == 0 && fk.closes == 1)
+		memset(&fk, 0, sizeof fk);
+		fk.eof = 16;
+		CHECK("fork read: offset past the end is eofErr, no SetFPos or read", classic_fork_read(spec, 17, 0, &buf, &got) == EOF_ERR && NOCALLS());
+		memset(&fk, 0, sizeof fk);
+		fk.eof = 16;
+		CHECK("fork read: offset + length past the end is eofErr", classic_fork_read(spec, 10, 7, &buf, &got) == EOF_ERR && NOCALLS());
+		memset(&fk, 0, sizeof fk);
+		fk.eof = 16;
+		CHECK("fork read: the sum is made in 64 bits (0xFFFFFFF0 + 0x20)", classic_fork_read(spec, 0xFFFFFFF0u, 0x20, &buf, &got) == EOF_ERR && NOCALLS());
+		memset(&fk, 0, sizeof fk);
+		fk.eof = 16;
+		CHECK("fork read: a sum that wraps in 32 bits (8 + 0xFFFFFFF8) is eofErr, nothing is allocated or read", classic_fork_read(spec, 8, 0xFFFFFFF8u, &buf, &got) == EOF_ERR && NOCALLS());
+		memset(&fk, 0, sizeof fk);
+		fk.eof = 16;
+		CHECK("fork read: an offset of 2^31 or more is eofErr before SetFPos", classic_fork_read(spec, 0x80000000u, 0, &buf, &got) == EOF_ERR && NOCALLS());
+		memset(&fk, 0, sizeof fk);
+		fk.eof = 16;
+		CHECK("fork read: offset == EOF with length 0 is paramErr", classic_fork_read(spec, 16, 0, &buf, &got) == PARAM && NOCALLS());
+		memset(&fk, 0, sizeof fk);
+		CHECK("fork read: a NIL specification is paramErr", classic_fork_read(NULL, 0, 0, &buf, &got) == PARAM && fk.opens == 0);
+
+		memset(&fk, 0, sizeof fk);
+		fk.open_result = FNF;
+		CHECK("fork read: an open error comes back as it is, nothing is closed", classic_fork_read(spec, 0, 0, &buf, &got) == FNF && fk.closes == 0 && buf == NULL);
+		memset(&fk, 0, sizeof fk);
+		fk.eof_result = -36;
+		CHECK("fork read: a GetEOF error comes back, the fork is closed once and nothing is read", classic_fork_read(spec, 0, 0, &buf, &got) == -36 && fk.closes == 1 && fk.reads == 0 && fk.setfpos == 0);
+		memset(&fk, 0, sizeof fk);
+		fk.eof = 16;
+		fk.read_result = -36;
+		CHECK("fork read: a read error comes back and the fork is closed", classic_fork_read(spec, 0, 0, &buf, &got) == -36 && fk.closes == 1 && buf == NULL && got == 0);
+		memset(&fk, 0, sizeof fk);
+		fk.eof = 16;
+		fk.short_by = 1;
+		CHECK("fork read: a short read is eofErr and the fork is closed", classic_fork_read(spec, 0, 0, &buf, &got) == EOF_ERR && fk.closes == 1 && buf == NULL && got == 0);
+		memset(&fk, 0, sizeof fk);
+		fk.eof = 16;
+		fk.set_result = -40;
+		CHECK("fork read: a SetFPos error comes back and the fork is closed", classic_fork_read(spec, 0, 0, &buf, &got) == -40 && fk.closes == 1 && fk.reads == 0);
+		#undef NOCALLS
+	}
 
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;

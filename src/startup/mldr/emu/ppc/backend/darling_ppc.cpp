@@ -33,6 +33,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <unordered_map>
 
 #include <sys/mman.h>
 
@@ -56,6 +57,29 @@ thread_local std::unique_ptr<PowerPC::CPUContext> t_context;
 // The interpreter of the context above, for darling_ppc_interrupt, which a signal handler calls: the library is
 // dlopen'ed and the default TLS model could call malloc, so this one is initial-exec.
 __attribute__((tls_model("initial-exec"))) thread_local Interpreter* t_interrupt_target = nullptr;
+
+// The threads that run guest code, by the number darling_ppc_thread_id gives them, so that another thread can ask one
+// for an interrupt (darling_ppc_interrupt_thread) without holding a pointer to a context that may be gone. A context
+// leaves the table, under the lock, before it is destroyed.
+std::mutex g_threads_lock;
+std::unordered_map<uint64_t, Interpreter*> g_threads;
+uint64_t g_next_thread_id = 1;
+__attribute__((tls_model("initial-exec"))) thread_local uint64_t t_thread_id = 0;
+
+// Takes the thread's context out of the table when the thread ends, before the context is destroyed (a thread_local
+// is destroyed in the reverse order of its construction, and this one is constructed after the context)
+struct ThreadRegistration
+{
+	uint64_t id = 0;
+	~ThreadRegistration()
+	{
+		if (id == 0)
+			return;
+		std::lock_guard<std::mutex> lock(g_threads_lock);
+		g_threads.erase(id);
+	}
+};
+thread_local ThreadRegistration t_registration;
 
 void ApplyInterpretedHits()
 {
@@ -106,6 +130,10 @@ PowerPC::CPUContext& ThisThreadContext()
 		std::call_once(core_once, SelectCoreAndReserveGuardPage);
 		t_context = std::make_unique<PowerPC::CPUContext>(uintptr_t{0}, g_core);
 		t_interrupt_target = &t_context->GetInterpreter();
+		std::lock_guard<std::mutex> lock(g_threads_lock);
+		t_thread_id = g_next_thread_id++;
+		t_registration.id = t_thread_id;
+		g_threads[t_thread_id] = t_interrupt_target;
 	}
 	return *t_context;
 }
@@ -146,6 +174,19 @@ extern "C" __attribute__((visibility("default"))) void darling_ppc_interrupt(voi
 	Interpreter* const target = t_interrupt_target;
 	if (target != nullptr)
 		target->RequestInterrupt();
+}
+
+extern "C" __attribute__((visibility("default"))) uint64_t darling_ppc_thread_id(void)
+{
+	return t_thread_id;
+}
+
+extern "C" __attribute__((visibility("default"))) void darling_ppc_interrupt_thread(uint64_t id)
+{
+	std::lock_guard<std::mutex> lock(g_threads_lock);
+	const auto thread = g_threads.find(id);
+	if (thread != g_threads.end())
+		thread->second->RequestInterrupt();
 }
 
 extern "C" __attribute__((visibility("default"))) void darling_ppc_invalidate(uint64_t start, uint64_t length)

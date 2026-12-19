@@ -42,7 +42,10 @@
 {
     // The children do not keep their parent alive, so they must forget it
     for (MDLObject *child in _children)
-        child->_parent = nil;
+    {
+        if (child->_parent == self)
+            child->_parent = nil;
+    }
     [_name release];
     [_children release];
     [super dealloc];
@@ -67,15 +70,22 @@
     return _children;
 }
 
+// The container the caller gives is the one addChild: adds to, and nil leaves the object without one.
+// Children keep the parent they were last given; they are not removed from another parent's container.
 - (void)setChildren:(id<MDLObjectContainerComponent>)children
 {
-    if (_children != children)
+    if (_children == children)
+        return;
+    for (MDLObject *old in _children)
     {
-        [_children release];
-        _children = [children retain];
-        for (MDLObject *child in _children)
-            child->_parent = self;
+        if (old->_parent == self)
+            old->_parent = nil;
     }
+    [children retain];
+    [_children release];
+    _children = children;
+    for (MDLObject *child in _children)
+        child->_parent = self;
 }
 
 - (MDLObject *)parent

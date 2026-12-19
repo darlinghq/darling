@@ -40,6 +40,7 @@
 
 #include <HIToolbox/MacWindows.h>
 #include <CarbonCore/MacRecordHeap.h>
+#include <CarbonCore/MixedModeCallable.h>
 #include <HIToolbox/CarbonEvents.h>
 #include <HIToolbox/Events.h>
 #include "HIToolboxInternal.h"
@@ -5315,7 +5316,7 @@ void DisposeDragGrayRgnUPP(DragGrayRgnUPP userUPP)
 void InvokeDragGrayRgnUPP(DragGrayRgnUPP userUPP)
 {
 	if (userUPP)
-		userUPP();
+		(*_MixedModeCallableProc(userUPP))();
 }
 
 // DragGrayRgn (Macintosh Toolbox Essentials, Window Manager): a gray outline of the region follows the mouse while the button is down.
@@ -5351,6 +5352,8 @@ long DragGrayRgn(RgnHandle theRgn, Point startPt, const Rect* limitRect, const R
 
 	if (theRgn)
 		GetRegionBounds(theRgn, &box);
+	if (actionProc)
+		actionProc = _MixedModeCallableProc(actionProc);  // once, not per mouse step
 	for (bool down = true; down;)
 	{
 		bool inSlop = !slopRect || PtInRect(where, slopRect);

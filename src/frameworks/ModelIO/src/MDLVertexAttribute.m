@@ -253,6 +253,8 @@ BOOL MDLVertexFormatWriteFloats(MDLVertexFormat format, void *dst, const float i
     MDLVertexFormat _format;
     NSUInteger _offset;
     NSUInteger _bufferIndex;
+    NSTimeInterval _time;
+    vector_float4 _initializationValue;
 }
 
 - (instancetype)init
@@ -267,10 +269,11 @@ BOOL MDLVertexFormatWriteFloats(MDLVertexFormat format, void *dst, const float i
 {
     if ((self = [super init]))
     {
-        _name = [name copy];
+        _name = [(name ?: @"") copy];
         _format = format;
         _offset = offset;
         _bufferIndex = bufferIndex;
+        _initializationValue = (vector_float4){0, 0, 0, 1};
     }
     return self;
 }
@@ -291,7 +294,7 @@ BOOL MDLVertexFormatWriteFloats(MDLVertexFormat format, void *dst, const float i
     if (_name != name)
     {
         [_name release];
-        _name = [name copy];
+        _name = [(name ?: @"") copy];
     }
 }
 
@@ -325,9 +328,51 @@ BOOL MDLVertexFormatWriteFloats(MDLVertexFormat format, void *dst, const float i
     _bufferIndex = bufferIndex;
 }
 
+- (NSTimeInterval)time
+{
+    return _time;
+}
+
+- (void)setTime:(NSTimeInterval)time
+{
+    _time = time;
+}
+
+- (vector_float4)initializationValue
+{
+    return _initializationValue;
+}
+
+- (void)setInitializationValue:(vector_float4)initializationValue
+{
+    _initializationValue = initializationValue;
+}
+
 - (id)copyWithZone:(NSZone *)zone
 {
-    return [[MDLVertexAttribute allocWithZone:zone] initWithName:_name format:_format offset:_offset bufferIndex:_bufferIndex];
+    MDLVertexAttribute *copy = [[MDLVertexAttribute allocWithZone:zone] initWithName:_name format:_format offset:_offset bufferIndex:_bufferIndex];
+    copy->_time = _time;
+    copy->_initializationValue = _initializationValue;
+    return copy;
+}
+
+- (BOOL)isEqual:(id)object
+{
+    if (object == self)
+        return YES;
+    if (![object isKindOfClass:[MDLVertexAttribute class]])
+        return NO;
+    MDLVertexAttribute *other = object;
+    return [_name isEqualToString:other->_name] && _format == other->_format && _offset == other->_offset &&
+           _bufferIndex == other->_bufferIndex && _time == other->_time &&
+           _initializationValue.x == other->_initializationValue.x && _initializationValue.y == other->_initializationValue.y &&
+           _initializationValue.z == other->_initializationValue.z && _initializationValue.w == other->_initializationValue.w;
+}
+
+// Values that compare equal must hash alike, and -0.0 equals 0.0, so the floating point parts are left out.
+- (NSUInteger)hash
+{
+    return [_name hash] ^ (_format * 2654435761u) ^ (_offset << 3) ^ (_bufferIndex << 7);
 }
 
 MDL_STUB_FORWARDING

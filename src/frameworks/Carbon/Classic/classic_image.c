@@ -55,7 +55,7 @@ static uint8_t *region_at(const struct classic_region *r, uint32_t address, uint
 
 uint8_t *classic_image_at(const struct classic_image *img, uint32_t address, uint32_t length)
 {
-	const struct classic_region *regions[] = { &img->support, &img->world, &img->stack, &img->app_files };
+	const struct classic_region *regions[] = { &img->support, &img->world, &img->stack, &img->app_files, &img->sound };
 	uint8_t *p;
 	size_t i;
 
@@ -118,5 +118,7 @@ enum classic_status classic_build_image(const struct classic_host *host, const s
 	   application uses is in the data section, up to the end of the A5 world (GUESS C72). */
 	if (kind == CLASSIC_KIND_CFM68K)
 		out->jt_length = code0.above - code0.jt_offset;
-	return classic_lowmem_init(out, opt, err);
+	if (classic_lowmem_init(out, opt, err))
+		return err->status;
+	return classic_lowmem_sound_buffers(host, out, err);
 }

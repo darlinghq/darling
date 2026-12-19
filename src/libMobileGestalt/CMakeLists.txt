@@ -8,5 +8,6 @@ add_darling_library(MobileGestalt SHARED
     src/MobileGestalt.m
 )
 make_fat(MobileGestalt)
+target_include_directories(MobileGestalt PRIVATE "${CMAKE_SOURCE_DIR}/src/external/darlingserver/include")
 target_link_libraries(MobileGestalt system objc Foundation SystemConfiguration)
 install(TARGETS MobileGestalt DESTINATION libexec/darling/usr/lib)

@@ -46,7 +46,7 @@ struct cfm_toolbox_source {
 
 /* The Carbon routines (C names) that the routines below ask struct cfm_toolbox_source for, so that a host binds them all at
    start instead of at the first call that needs one. A routine that asks for a name that is not here fails check_toolbox.c. */
-enum { CFM_TOOLBOX_CARBON_COUNT = 73 };
+enum { CFM_TOOLBOX_CARBON_COUNT = 74 };
 extern const char *const cfm_toolbox_carbon_names[CFM_TOOLBOX_CARBON_COUNT];
 
 /* The bridge routines. All have the signature of cfm_bridge_fn; the table is in cfm_bridge.c. */
@@ -154,6 +154,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_nbp_extract);
 CFM_TOOLBOX_ROUTINE(cfm_tb_nbp_set_entity);
 CFM_TOOLBOX_ROUTINE(cfm_tb_nothing_to_fill);
 CFM_TOOLBOX_ROUTINE(cfm_tb_set_win_color);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_aux_win);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_set_mbar_height);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_sys_evt_mask);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_set_sys_evt_mask);
