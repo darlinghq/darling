@@ -177,3 +177,8 @@ the Mach one.
 - **Not covered by a threaded test**: FILEs made by `fopen` (all FILEs take the `__libc.threaded = 1` locks, only the standard streams are tested under threads),
   `calloc` and `realloc` under threads (they call the locked `malloc` and `free`).
 - x86_64, i386 and ppc guests (in-launcher binder, FEX) are unchanged and single-threaded.
+- **Process-global libc state under threads** (second libc batch; POSIX allows it): `rand` and `srand` share one generator, `gmtime` returns a pointer to one static `tm`,
+  `getopt`'s `optind` and its position inside a bundle are global, and `setenv` and `unsetenv` assume a single mutator. None of them is thread-safe. `rand_r` is absent.
+- **The corpus export gate** (`corpus.sh`, `libc/corpus/needs.txt`) checks that what the corpus programs import is in the tbd and in `needs.txt`, and the reverse for
+  `needs.txt`. It does not reject an extra tbd export that is not in `needs.txt` (the same as in the pre-thread series); `tests/mldr/macos/libsystem_bsd.sh` is the backstop,
+  comparing the tbd with `LIBSYS_EXPORTS` and with the dylib's export set.
