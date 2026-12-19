@@ -1,0 +1,4 @@
+These headers are the C interface of the private libSystem, written for it from the C and POSIX standards (our own text, GPL-3.0-only).
+Guests that link against it compile with -nostdinc -isystem <this dir> -isystem <clang resource dir>/include (stddef.h, stdarg.h, stdint.h,
+limits.h, float.h and stdbool.h come from the compiler). They are not the platform's headers: real third-party programs will need
+platform-compatible ones (open question, see known-issues.md).

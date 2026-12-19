@@ -1,0 +1,16 @@
+--- !tapi-tbd
+# Interface text for the private i386 libSystem (own text, lists only what libsystem_i386.s exports; no sched_yield, a Mach trap). The cctools-port
+# ld64 has no TAPI support, so tests/mldr/macos/i386guest/run.sh links against the dylib and only compares this list with its exports.
+tbd-version:     4
+targets:         [ i386-macos ]
+install-name:    '/usr/lib/libSystem.B.dylib'
+current-version: 1
+exports:
+  - targets:         [ i386-macos ]
+    symbols:         [ _write, _getpid, _exit, __exit, _nanosleep, ___error,
+                       _read, _open, _openat, _close, _unlink, _chdir,
+                       _getuid, _geteuid, _access, _kill, _getppid, _dup,
+                       _getegid, _getgid, _ioctl, _munmap, _mprotect, _dup2,
+                       _fcntl, _gettimeofday, _pread, _pwrite, _mmap, _lseek,
+                       _stat, _fstat, _lstat, _pipe, _getcwd ]
+...

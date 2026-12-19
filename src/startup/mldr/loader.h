@@ -170,6 +170,7 @@ struct uuid_command {
 #define MH_MAGIC_64 0xfeedfacf
 #define MH_CIGAM_64 0xcffaedfe
 #define MH_EXECUTE 0x2
+#define MH_DYLIB 0x6
 #define MH_DYLINKER 0x7
 #define MH_PIE 0x200000
 #endif
@@ -181,6 +182,21 @@ struct uuid_command {
 #define LC_SEGMENT_64 0x19
 #define LC_UUID 0x1b
 #define LC_MAIN (0x28 | 0x80000000)
+#endif
+
+// dylib, symbol and dyld-info commands (the mapper and binder of the macOS launcher use them)
+#ifndef LC_SYMTAB
+#define LC_SYMTAB 0x2
+#define LC_DYSYMTAB 0xb
+#define LC_LOAD_DYLIB 0xc
+#define LC_ID_DYLIB 0xd
+#define LC_LAZY_LOAD_DYLIB 0x20
+#define LC_DYLD_INFO 0x22
+#define LC_DYLD_INFO_ONLY (0x22 | 0x80000000)
+#define LC_LOAD_WEAK_DYLIB (0x18 | 0x80000000)
+#define LC_REEXPORT_DYLIB (0x1f | 0x80000000)
+#define LC_LOAD_UPWARD_DYLIB (0x23 | 0x80000000)
+#define LC_DYLD_CHAINED_FIXUPS (0x34 | 0x80000000)
 #endif
 
 // the other commands of a 32-bit image whose byte order macho_swap.c converts
