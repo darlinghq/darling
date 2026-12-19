@@ -634,5 +634,7 @@ void* AMRestorableDeviceCopyProperties(void);
 void* AMRestorableDeviceGetStateWithVersion(void);
 void* AMRestorableDevicePutIntoDFU(void);
 void* IXRemotePerformInstallation(void);
-extern const uint64_t kAMRestorableDeviceStateVersion2;
+extern NSString *const AMDErrorDomain;
+extern const int32_t kAMRestorableDeviceStateVersion2[4];
+
 #endif

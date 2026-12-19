@@ -22,6 +22,10 @@
 #include <stdlib.h>
 #include <stdio.h>
 
+NSString *const AMDErrorDomain = @"com.apple.mobiledevice";
+// GUESS on the type: a probe saw the first four int32 words 0,1,2,3 at this symbol; only the length is unknown.
+const int32_t kAMRestorableDeviceStateVersion2[] = {0, 1, 2, 3};
+
 static int verbose = 0;
 
 __attribute__((constructor))
@@ -3649,7 +3653,3 @@ void* IXRemotePerformInstallation(void)
     if (verbose) puts("STUB: IXRemotePerformInstallation called");
     return NULL;
 }
-
-// Stub: the value (4294967296, read as a 64-bit integer from the exported data on macOS 26.7.3) is observed; the type
-// and the meaning are not established.
-const uint64_t kAMRestorableDeviceStateVersion2 = 4294967296ULL;

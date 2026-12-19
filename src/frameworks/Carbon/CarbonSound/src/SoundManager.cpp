@@ -1020,10 +1020,11 @@ void DisposeSoundConverterFillBufferDataUPP(SoundConverterFillBufferDataUPP user
 void DisposeSIInterruptUPP(SIInterruptUPP userUPP) {}
 void DisposeSICompletionUPP(SICompletionUPP userUPP) {}
 
-Boolean InvokeSoundParamUPP(SoundParamBlockPtr* pb, SoundParamUPP userUPP) { return userUPP(pb); }
-Boolean InvokeSoundConverterFillBufferDataUPP(SoundComponentDataPtr* data, void* refCon, SoundConverterFillBufferDataUPP userUPP) { return userUPP(data, refCon); }
-void InvokeSIInterruptUPP(SPBPtr inParamPtr, Ptr dataBuffer, short peakAmplitude, long sampleSize, SIInterruptUPP userUPP) { userUPP(inParamPtr, dataBuffer, peakAmplitude, sampleSize); }
-void InvokeSICompletionUPP(SPBPtr inParamPtr, SICompletionUPP userUPP) { userUPP(inParamPtr); }
+// the routines are a program's UPPs: a PowerPC program's is a transition vector (MixedModeCallable.h)
+Boolean InvokeSoundParamUPP(SoundParamBlockPtr* pb, SoundParamUPP userUPP) { return _MixedModeCallableProc(userUPP)(pb); }
+Boolean InvokeSoundConverterFillBufferDataUPP(SoundComponentDataPtr* data, void* refCon, SoundConverterFillBufferDataUPP userUPP) { return _MixedModeCallableProc(userUPP)(data, refCon); }
+void InvokeSIInterruptUPP(SPBPtr inParamPtr, Ptr dataBuffer, short peakAmplitude, long sampleSize, SIInterruptUPP userUPP) { _MixedModeCallableProc(userUPP)(inParamPtr, dataBuffer, peakAmplitude, sampleSize); }
+void InvokeSICompletionUPP(SPBPtr inParamPtr, SICompletionUPP userUPP) { _MixedModeCallableProc(userUPP)(inParamPtr); }
 
 // Asks for the null output (see g_nullOutputWhenUnavailable): the launcher of classic programs calls it before the program runs.
 extern "C" __attribute__((visibility("default"))) void _SndSetNullOutputWhenUnavailable(int enable)

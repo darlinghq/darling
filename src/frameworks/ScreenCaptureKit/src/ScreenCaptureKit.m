@@ -1236,3 +1236,204 @@ static void SCDisplayStreamStopped(SCStream *stream)
 }
 
 @end
+
+@implementation SCContentSharingPickerConfiguration
+
+@synthesize allowedPickerModes = _allowedPickerModes, excludedWindowIDs = _excludedWindowIDs,
+    excludedBundleIDs = _excludedBundleIDs, allowsChangingSelectedContent = _allowsChangingSelectedContent;
+
+- (instancetype)init
+{
+    self = [super init];
+    if (self != nil)
+    {
+        // QUIRK: a new configuration allows every picker mode and a new picker reports a stream limit of 1, although
+        // both properties are optional in the header. Not documented. Evidence: black-box observation on macOS 26.7.3
+        // (tier 2, probe sck of round r12b). Test: screencapturekit_content_sharing_picker (test_quirk_defaults)
+        _allowedPickerModes = SCContentSharingPickerModeSingleWindow | SCContentSharingPickerModeMultipleWindows |
+            SCContentSharingPickerModeSingleApplication | SCContentSharingPickerModeMultipleApplications |
+            SCContentSharingPickerModeSingleDisplay;
+        _excludedWindowIDs = @[];
+        _excludedBundleIDs = @[];
+        _allowsChangingSelectedContent = YES;
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    [_excludedWindowIDs release];
+    [_excludedBundleIDs release];
+    [super dealloc];
+}
+
+- (void)setExcludedWindowIDs:(NSArray<NSNumber *> *)ids
+{
+    if (ids != _excludedWindowIDs)
+    {
+        [_excludedWindowIDs release];
+        _excludedWindowIDs = [ids copy];
+    }
+}
+
+- (void)setExcludedBundleIDs:(NSArray<NSString *> *)ids
+{
+    if (ids != _excludedBundleIDs)
+    {
+        [_excludedBundleIDs release];
+        _excludedBundleIDs = [ids copy];
+    }
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    SCContentSharingPickerConfiguration *copy = [[[self class] allocWithZone: zone] init];
+
+    if (copy == nil)
+        return nil;
+    copy.allowedPickerModes = _allowedPickerModes;
+    copy.excludedWindowIDs = _excludedWindowIDs;
+    copy.excludedBundleIDs = _excludedBundleIDs;
+    copy.allowsChangingSelectedContent = _allowsChangingSelectedContent;
+    return copy;
+}
+
+@end
+
+@interface SCContentSharingPicker () {
+    NSHashTable *_observers;
+}
+@end
+
+@implementation SCContentSharingPicker
+
+@synthesize defaultConfiguration = _defaultConfiguration, maximumStreamCount = _maximumStreamCount,
+    active = _active;
+
++ (SCContentSharingPicker *)sharedPicker
+{
+    static SCContentSharingPicker *shared;
+    static dispatch_once_t once;
+
+    dispatch_once(&once, ^{
+        shared = [[SCContentSharingPicker alloc] init];
+    });
+    return shared;
+}
+
+- (instancetype)init
+{
+    self = [super init];
+    if (self != nil)
+    {
+        _observers = [[NSHashTable weakObjectsHashTable] retain];
+        _defaultConfiguration = [[SCContentSharingPickerConfiguration alloc] init];
+        _maximumStreamCount = [@1 retain];
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    [_observers release];
+    [_defaultConfiguration release];
+    [_maximumStreamCount release];
+    [super dealloc];
+}
+
+- (void)setDefaultConfiguration:(SCContentSharingPickerConfiguration *)configuration
+{
+    if (configuration != _defaultConfiguration)
+    {
+        [_defaultConfiguration release];
+        _defaultConfiguration = [configuration copy];
+    }
+}
+
+- (void)setMaximumStreamCount:(NSNumber *)count
+{
+    if (count != _maximumStreamCount)
+    {
+        [_maximumStreamCount release];
+        _maximumStreamCount = [count copy];
+    }
+}
+
+- (void)addObserver:(id<SCContentSharingPickerObserver>)observer
+{
+    @synchronized (self)
+    {
+        [_observers addObject: observer];
+    }
+}
+
+- (void)removeObserver:(id<SCContentSharingPickerObserver>)observer
+{
+    @synchronized (self)
+    {
+        [_observers removeObject: observer];
+    }
+}
+
+- (void)setConfiguration:(SCContentSharingPickerConfiguration *)pickerConfig forStream:(SCStream *)stream
+{
+    // Apple's API has no getter for per-stream configurations and Darling shows no picker to apply one to.
+    (void) pickerConfig;
+    (void) stream;
+}
+
+// Darling has no system picker UI, so the user can never choose content. Presenting reports a
+// cancelled selection, which every observer must already handle and which leaves the app's current
+// capture (if any) untouched; reporting a failed start or an updated filter would claim something
+// happened. Delivery is asynchronous on the main queue, as a real picker's callbacks are, so an
+// app that presents from inside its own observer is not re-entered.
+- (void)darlingCancelForStream:(SCStream *)stream
+{
+    NSArray *observers;
+
+    @synchronized (self)
+    {
+        // The documentation says the picker does not appear while it is not active. What the real
+        // picker reports to observers in that case is not documented, so nothing is reported.
+        if (!_active)
+            return;
+        observers = [_observers allObjects];
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        for (id<SCContentSharingPickerObserver> observer in observers)
+        {
+            BOOL stillObserving;
+
+            @synchronized (self)
+            {
+                stillObserving = [_observers containsObject: observer];
+            }
+            if (stillObserving)
+                [observer contentSharingPicker: self didCancelForStream: stream];
+        }
+    });
+}
+
+- (void)present
+{
+    [self darlingCancelForStream: nil];
+}
+
+- (void)presentPickerUsingContentStyle:(SCShareableContentStyle)contentStyle
+{
+    (void) contentStyle;
+    [self darlingCancelForStream: nil];
+}
+
+- (void)presentPickerForStream:(SCStream *)stream
+{
+    [self darlingCancelForStream: stream];
+}
+
+- (void)presentPickerForStream:(SCStream *)stream usingContentStyle:(SCShareableContentStyle)contentStyle
+{
+    (void) contentStyle;
+    [self darlingCancelForStream: stream];
+}
+
+@end

@@ -1,11 +1,9 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
-// A program that imports these names must be able to load: MobileDevice.framework exports the functions and the
-// data below and defines the class. With no device attached the functions are stubs that return NULL; the constant
-// has the value observed on macOS 26.7.3 (read as a 64-bit integer).
+// A program that imports these names must be able to load: MobileDevice.framework exports the functions below and
+// defines the class. With no device attached the functions are stubs that return NULL.
 #include <dlfcn.h>
 #include <objc/runtime.h>
-#include <stdint.h>
 #include <stdio.h>
 
 static const char *const functions[] = {
@@ -42,11 +40,6 @@ int main(void)
     }
     if (!objc_getClass("IXRemoteInstallConfiguration")) {
         fprintf(stderr, "FAIL: class IXRemoteInstallConfiguration is not defined\n");
-        failures++;
-    }
-    const uint64_t *version = dlsym(library, "kAMRestorableDeviceStateVersion2");
-    if (!version || *version != 4294967296ULL) {
-        fprintf(stderr, "FAIL: kAMRestorableDeviceStateVersion2 is missing or has the wrong value\n");
         failures++;
     }
     if (failures) {

@@ -30,6 +30,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSAttributedString.h>
 #import <AppKit/NSColor.h>
 #import <AppKit/NSParagraphStyle.h>
+#import <AppKit/NSShadow.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/NSKeyedArchiver.h>
 #import <Foundation/NSRaise.h>
@@ -2941,6 +2942,14 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
                                    // size is at max length*2 on Cocotron
     NSInteger packedGlyphsLength = NSConvertGlyphsToPackedGlyphs(
             glyphs, length, NSNativeShortGlyphPacking, packedGlyphs);
+
+    // The run's NSShadowAttributeName shadow is in effect while its glyphs are shown, and only then.
+    NSShadow *shadow = [attributes objectForKey: NSShadowAttributeName];
+    CGContextRef shadowContext = shadow != nil ? _UIFoundationCurrentCGContext() : NULL;
+    if (shadowContext != NULL) {
+        CGContextSaveGState(shadowContext);
+        [shadow set];
+    }
     [self showPackedGlyphs: packedGlyphs
                         length: packedGlyphsLength
                     glyphRange: range
@@ -2948,6 +2957,8 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
                           font: font
                          color: color
             printingAdjustment: NSZeroSize];
+    if (shadowContext != NULL)
+        CGContextRestoreGState(shadowContext);
 
     NSRange glyphRange = range;
 

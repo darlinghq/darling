@@ -8,6 +8,7 @@
    volume I, "Using Assembly Language"): the arguments in order, the last one on top of the return address. */
 #include <inttypes.h>
 
+#include "classic_callable.h"
 #include "classic_callback.h"
 #include "glue_mock.h"
 #include "glue_test.h"
@@ -174,6 +175,7 @@ int main(void)
 	cenv = env;
 	cenv.call68k = call68k;
 	cenv.call_ctx = &eng;
+	classic_callable_begin(&cenv);  /* the gate classic_cb_invoke passes through */
 
 	/* ModalDialog(filterProc, itemHit): the 68k filter procedure is called as a Pascal function of (DialogPtr, EventRecord *, INTEGER *) */
 	eng.result = 1;

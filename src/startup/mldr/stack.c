@@ -118,9 +118,16 @@ bool __darling_arm64_rseq_cpu_offset(intptr_t* offset);
 
 static struct elf_calls _elfcalls;
 
-#if defined(GEN_32BIT) && DARLING_EMU_GUEST32
-// The strings argv and envp point to are on the host's stack, above 4 GiB, where a 32-bit guest cannot reach them. This
-// copies them to `dst`, in guest memory, and makes the first `count` entries of `vec` (stopping at a NULL one) point
+// (this file is included once per word size)
+#ifndef MLDR_STACK_STRING_HELPERS
+#define MLDR_STACK_STRING_HELPERS
+// The strings argv and envp point to belong to mldr's own (Linux) process: they are on the host's stack or heap, outside
+// the guest's memory map. A 32-bit guest cannot even reach them (the host's stack is above 4 GiB). A 64-bit guest can,
+// but nothing keeps the guest from mapping over them: the Darwin address space layout has fixed addresses (the shared
+// region of a simulator, for one), and a mapping there replaces the strings the process was started with. XNU copies
+// the strings onto the new process's stack, and so does this.
+//
+// This copies them to `dst`, in guest memory, and makes the first `count` entries of `vec` (stopping at a NULL one) point
 // to the copies. Returns the number of bytes used, which is the size `dst` must have had.
 static size_t relocate_strings_to_guest(char** vec, size_t count, char* dst)
 {
@@ -142,7 +149,8 @@ static size_t strings_size(char* const* vec, size_t count)
 		size += strlen(vec[i]) + 1;
 	return size;
 }
-#endif
+
+#endif // MLDR_STACK_STRING_HELPERS
 
 void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 {
@@ -185,7 +193,6 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 
 	elfcalls_make(&_elfcalls);
 
-#if defined(GEN_32BIT) && DARLING_EMU_GUEST32
 	{
 		// the strings go right below the stack top, and everything else below them
 		const size_t arg_size = strings_size(lr->argv, lr->argc);
@@ -193,17 +200,22 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 		// they must leave most of the stack to the program (and must not run below the mapping)
 		if (arg_size + env_size > lr->stack_map_size / 4)
 		{
+#if defined(GEN_32BIT) && DARLING_EMU_GUEST32
 			fprintf(stderr, "The argument and environment strings (%zu bytes) do not fit the main stack (%lu bytes)\n",
 				arg_size + env_size, lr->stack_map_size);
 			exit(1);
-		}
-		const unsigned long new_top = (lr->stack_top - arg_size - env_size) & ~15UL;
-		char* const dst = (char*) new_top;
-		const size_t used = relocate_strings_to_guest(lr->argv, lr->argc, dst);
-		relocate_strings_to_guest(lr->envp, lr->envc, dst + used);
-		lr->stack_top = new_top;
-	}
 #endif
+			// elsewhere the program can still reach the strings where they are
+		}
+		else
+		{
+			const unsigned long new_top = (lr->stack_top - arg_size - env_size) & ~15UL;
+			char* const dst = (char*) new_top;
+			const size_t used = relocate_strings_to_guest(lr->argv, lr->argc, dst);
+			relocate_strings_to_guest(lr->envp, lr->envc, dst + used);
+			lr->stack_top = new_top;
+		}
+	}
 
 	// Produce executable_path=... for applep
 	executable_buf[sizeof(executable_buf) - 1] = '\0';

@@ -25,6 +25,7 @@
 #include <HIToolbox/Drag.h>
 #include <HIToolbox/CarbonEvents.h>
 #include <CarbonCore/MacRecordHeap.h>
+#include <CarbonCore/MixedModeCallable.h>
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -45,29 +46,29 @@ void DisposeDragDrawingUPP(DragDrawingUPP userUPP) { (void) userUPP; }
 OSErr InvokeDragTrackingHandlerUPP(DragTrackingMessage message, WindowRef theWindow, void* handlerRefCon, DragRef theDrag,
 	DragTrackingHandlerUPP userUPP)
 {
-	return userUPP(message, theWindow, handlerRefCon, theDrag);
+	return (*_MixedModeCallableProc(userUPP))(message, theWindow, handlerRefCon, theDrag);
 }
 
 OSErr InvokeDragReceiveHandlerUPP(WindowRef theWindow, void* handlerRefCon, DragRef theDrag, DragReceiveHandlerUPP userUPP)
 {
-	return userUPP(theWindow, handlerRefCon, theDrag);
+	return (*_MixedModeCallableProc(userUPP))(theWindow, handlerRefCon, theDrag);
 }
 
 OSErr InvokeDragSendDataUPP(FlavorType theType, void* dragSendRefCon, DragItemRef theItemRef, DragRef theDrag,
 	DragSendDataUPP userUPP)
 {
-	return userUPP(theType, dragSendRefCon, theItemRef, theDrag);
+	return (*_MixedModeCallableProc(userUPP))(theType, dragSendRefCon, theItemRef, theDrag);
 }
 
 OSErr InvokeDragInputUPP(Point* mouse, SInt16* modifiers, void* dragInputRefCon, DragRef theDrag, DragInputUPP userUPP)
 {
-	return userUPP(mouse, modifiers, dragInputRefCon, theDrag);
+	return (*_MixedModeCallableProc(userUPP))(mouse, modifiers, dragInputRefCon, theDrag);
 }
 
 OSErr InvokeDragDrawingUPP(DragRegionMessage message, RgnHandle showRegion, Point showOrigin, RgnHandle hideRegion,
 	Point hideOrigin, void* dragDrawingRefCon, DragRef theDrag, DragDrawingUPP userUPP)
 {
-	return userUPP(message, showRegion, showOrigin, hideRegion, hideOrigin, dragDrawingRefCon, theDrag);
+	return (*_MixedModeCallableProc(userUPP))(message, showRegion, showOrigin, hideRegion, hideOrigin, dragDrawingRefCon, theDrag);
 }
 
 #ifndef __LP64__
@@ -536,7 +537,7 @@ static OSErr keepPromise(DragRef drag, DragItemRef ref, FlavorType type, struct 
 	if (!drag->sendProc)
 		return cantGetFlavorErr;
 
-	OSErr err = drag->sendProc(type, drag->sendRefCon, ref, drag);
+	OSErr err = (*_MixedModeCallableProc(drag->sendProc))(type, drag->sendRefCon, ref, drag);
 
 	if (err != noErr)
 		return err;
@@ -1119,7 +1120,7 @@ static void sendTracking(DragRef drag, const struct DragHandler* set, size_t cou
 		if ((message == kDragTrackingEnterHandler || message == kDragTrackingLeaveHandler) && seenBefore(set, i))
 			continue;
 		SetPortWindowPort(window);
-		((DragTrackingHandlerUPP) set[i].proc)(message, window, set[i].refCon, drag);
+		(*_MixedModeCallableProc((DragTrackingHandlerUPP) set[i].proc))(message, window, set[i].refCon, drag);
 	}
 	SetPort(saved);
 }
@@ -1161,7 +1162,7 @@ static bool sampleInput(DragRef drag, Point* mouse, SInt16* modifiers)
 		&& !(GetCurrentEventButtonState() & 1)))
 		*modifiers |= btnState;
 	if (drag->inputProc)
-		drag->inputProc(mouse, modifiers, drag->inputRefCon, drag);
+		(*_MixedModeCallableProc(drag->inputProc))(mouse, modifiers, drag->inputRefCon, drag);
 	return !cancelled;
 }
 
@@ -1283,7 +1284,7 @@ OSErr TrackDrag(DragRef theDrag, const EventRecord* theEvent, RgnHandle theRegio
 		for (size_t i = 0; i < count && result != noErr; i++)
 		{
 			SetPortWindowPort(target);
-			if (((DragReceiveHandlerUPP) receivers[i].proc)(target, receivers[i].refCon, theDrag) == noErr)
+			if ((*_MixedModeCallableProc((DragReceiveHandlerUPP) receivers[i].proc))(target, receivers[i].refCon, theDrag) == noErr)
 				result = noErr;
 		}
 		SetPort(saved);

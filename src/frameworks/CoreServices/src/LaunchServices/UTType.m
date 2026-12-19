@@ -1005,6 +1005,64 @@ UTTypeCopyDeclaration(CFStringRef inUTI)
 	return retval;
 }
 
+// The identifiers _UTTypeGetStatus accepts: two or more components separated by single dots, each starting with an ASCII
+// letter or digit and continuing with letters, digits and hyphens.
+static BOOL hasStatusIdentifierSyntax(NSString* uti)
+{
+	NSUInteger length = [uti length];
+	BOOL componentStart = YES;
+	NSUInteger components = 1;
+
+	if (length == 0)
+		return NO;
+	for (NSUInteger i = 0; i < length; i++)
+	{
+		unichar c = [uti characterAtIndex: i];
+		BOOL alnum = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+
+		if (c == '.')
+		{
+			if (componentStart)
+				return NO;
+			componentStart = YES;
+			components++;
+		}
+		else if (alnum || (c == '-' && !componentStart))
+			componentStart = NO;
+		else
+			return NO;
+	}
+	return !componentStart && components >= 2;
+}
+
+// QUIRK: _UTTypeGetStatus answers -1 for NULL and for any string that is not a valid identifier ("public", "dyn.",
+// "a_b.c", "public.jpeg "), 2 for a valid identifier whose first component is "dyn" (any case), 1 for a declared type
+// (compared without regard to case) and 0 for a valid identifier nobody declared. Not documented (private function).
+// Evidence: black-box observation on macOS 26.7.3 (tier 2, probes lsdetail, ls2 and ls3 of round r12b).
+// Test: launchservices_lspriv_symbols (test_quirk_uttype_status)
+long _UTTypeGetStatus(CFStringRef inUTI)
+{
+	if (inUTI == NULL || !hasStatusIdentifierSyntax((NSString*) inUTI))
+		return -1;
+
+	NSString* uti = (NSString*) inUTI;
+	if ([uti length] > [kDynamicPrefix length] && [uti compare: kDynamicPrefix options: NSCaseInsensitiveSearch
+		range: NSMakeRange(0, [kDynamicPrefix length])] == NSOrderedSame)
+		return 2;
+
+	LSDatabaseRef dq = getDatabaseQueue();
+	if (!dq)
+		return 0;
+
+	__block BOOL declared = NO;
+	LS_IN_DATABASE(dq, db) {
+		FMResultSet* rs = [db executeQuery: @"select 1 from uti where type_identifier = ? collate nocase", uti];
+		declared = [rs next];
+		[rs close];
+	} LS_END_DATABASE;
+	return declared ? 1 : 0;
+}
+
 _Nullable CFURLRef
 UTTypeCopyDeclaringBundleURL(CFStringRef inUTI)
 {
