@@ -127,7 +127,7 @@ add_test(NAME classic_nm1_check COMMAND ${Python3_EXECUTABLE} -B -I ${CLASSIC_RO
 # those functions by name and leaves them undefined; the tests link mocks, the ppc slice links Carbon.
 # classic_glue_mocks.c holds weak stand-ins of every Darling function the glue calls (a test's own definition replaces one), and the
 # record of the last call they made (classic_mock_last), for the tests that run 68k code through the glue (check_glue_68k.c).
-add_library(classic_glue STATIC classic_glue.c classic_adb.c classic_callback.c classic_gestalt.c classic_events.c classic_strings.c classic_fixconv.c ${CLASSIC_GEN_DIR}/classic_glue_gen.c
+add_library(classic_glue STATIC classic_glue.c classic_adb.c classic_callback.c classic_gestalt.c classic_events.c classic_strings.c classic_fixconv.c classic_toolutil.c ${CLASSIC_GEN_DIR}/classic_glue_gen.c
 	${CLASSIC_GEN_DIR}/classic_glue_mocks.c)
 add_dependencies(classic_glue classic_gen_tables)
 target_link_libraries(classic_glue PUBLIC classic_image)
@@ -153,6 +153,10 @@ add_executable(test_classic_strings ${CLASSIC_TESTS}/check_strings.c)
 target_include_directories(test_classic_strings PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_strings PRIVATE classic_glue)
 add_test(NAME classic_strings COMMAND test_classic_strings)
+add_executable(test_classic_toolutil ${CLASSIC_TESTS}/check_toolutil.c)
+target_include_directories(test_classic_toolutil PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_toolutil PRIVATE classic_glue)
+add_test(NAME classic_toolutil COMMAND test_classic_toolutil)
 
 # The same generator over the lines of trap-status.tsv that serve the classic Event Manager (plan task T7) and Delay (plan task
 # T5c, which shares the Ticks offset), copied unchanged, so that its tests link only the mocks of these and not those of every other trap.
@@ -269,7 +273,7 @@ add_library(classic_grafport STATIC classic_grafport.c classic_grafport_traps.c 
 target_include_directories(classic_grafport PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(classic_grafport PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 target_link_libraries(classic_grafport PUBLIC classic_image classic_glue)
-foreach(check mem mem24 mirror grafport menus qdprocs)
+foreach(check mem mem24 memfam mirror grafport menus qdprocs)
 	add_executable(test_classic_${check} ${CLASSIC_TESTS}/check_${check}.c)
 	target_include_directories(test_classic_${check} PRIVATE ${CLASSIC_TESTS})
 	target_link_libraries(test_classic_${check} PRIVATE classic_mem)
@@ -310,12 +314,19 @@ target_link_libraries(test_classic_pack6 PRIVATE classic_mem)
 add_test(NAME classic_pack6 COMMAND test_classic_pack6)
 # The old-style and working directory File Manager calls (classic_files.c) on mocks of Darling's File Manager and on the classic layer's table of
 # working directories.
-add_executable(test_classic_files ${CLASSIC_TESTS}/check_files.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_files.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_video.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_toolbox.c)
+add_executable(test_classic_files ${CLASSIC_TESTS}/check_files.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_files.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_sounddrv.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_video.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_toolbox.c)
 target_compile_definitions(test_classic_files PRIVATE CLASSIC_LATE_BIND)
 target_compile_options(test_classic_files PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_classic_files PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_files PRIVATE classic_mem)
 add_test(NAME classic_files COMMAND test_classic_files)
+# The Sound Driver (classic_sounddrv.c): the synthesizers' records rendered and measured, the Device Manager calls and the volume, with the hardware ticked by hand.
+add_executable(test_classic_sounddrv ${CLASSIC_TESTS}/check_sounddrv.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_sounddrv.c)
+target_compile_options(test_classic_sounddrv PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_classic_sounddrv PRIVATE ${CLASSIC_TESTS} ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_classic_sounddrv PRIVATE classic_mem m pthread)
+add_test(NAME classic_sounddrv COMMAND test_classic_sounddrv)
+set_tests_properties(classic_sounddrv PROPERTIES SKIP_RETURN_CODE 77)
 # Windows in the application's own storage (classic_windows.c) on mocks of Darling's Window Manager.
 add_executable(test_classic_windows ${CLASSIC_TESTS}/check_windows.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_windows.c)
 target_compile_definitions(test_classic_windows PRIVATE CLASSIC_LATE_BIND)
