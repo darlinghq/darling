@@ -34,6 +34,9 @@ extern "C" {
 // something to run, a PEF container as its data fork or a CODE or cfrg resource in its resource fork.
 Boolean _LSIsClassicApplicationURL(CFURLRef url);
 
+// The same without the Finder type: a regular file with classic code (a PEF data fork, CODE or cfrg resources) is a program the Process Manager can launch.
+Boolean _LSIsClassicProgramURL(CFURLRef url);
+
 #ifdef __cplusplus
 }
 #endif
