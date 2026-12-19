@@ -31,7 +31,7 @@ namespace
     std::string launchApp(const std::string &app, const std::vector<std::string> &args, bool async = false)
     {
         std::string buffer;
-        char **argv = new char*[args.size()+1];
+        char **argv = new char*[args.size()+2];
         int index=0;
         argv[0] = strdup(app.c_str());
         std::for_each(std::begin(args), std::end(args), [&argv,&index](const std::string &arg)
@@ -64,8 +64,9 @@ namespace
             if (!async) {
                 char cBuffer[1024];
 
-                while(read(pipes[0], cBuffer,sizeof(cBuffer)) != 0) {
-                    buffer += cBuffer;
+                ssize_t n;
+                while((n = read(pipes[0], cBuffer,sizeof(cBuffer))) > 0) {
+                    buffer.append(cBuffer, n);
                 }
                 buffer +='\0';
                 wait(&status);
