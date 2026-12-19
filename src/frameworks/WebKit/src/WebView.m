@@ -32,14 +32,45 @@ NSString *WebActionOriginalURLKey = @"WebActionOriginalURLKey";
 - (NSString *)identifier;
 @end
 
-@implementation WebView {
-    NSString *_preferencesIdentifier;
-    WebPreferences *_preferences;
-    BOOL _drawsBackground;
-    BOOL _shouldCloseWithWindow;
-    id _frameLoadDelegate;
-    id _policyDelegate;
-    id _UIDelegate;
+// WebView keeps its state in one object, as Apple's header declares a single private pointer: on the
+// legacy (fragile) Objective-C ABI of the i386 slice an @implementation cannot add instance variables.
+@interface WebViewPrivate : NSObject {
+@public
+    NSString *preferencesIdentifier;
+    WebPreferences *preferences;
+    BOOL drawsBackground;
+    BOOL shouldCloseWithWindow;
+    id frameLoadDelegate;
+    id policyDelegate;
+    id UIDelegate;
+}
+@end
+
+@implementation WebViewPrivate
+- (instancetype)init {
+    self = [super init];
+    if (self != nil) {
+        drawsBackground = YES;
+    }
+    return self;
+}
+
+- (void)dealloc {
+    [preferencesIdentifier release];
+    [preferences release];
+    [super dealloc];
+}
+@end
+
+@implementation WebView
+
+- (WebViewPrivate *)webViewState {
+    @synchronized (self) {
+        if (_private == nil) {
+            _private = [[WebViewPrivate alloc] init];
+        }
+    }
+    return _private;
 }
 
 #pragma clang diagnostic push
@@ -54,7 +85,7 @@ NSString *WebActionOriginalURLKey = @"WebActionOriginalURLKey";
     (void)groupName;
     self = [super initWithFrame:frameRect];
     if (self != nil) {
-        _drawsBackground = YES;
+        (void)[self webViewState];
     }
     return self;
 }
@@ -62,64 +93,63 @@ NSString *WebActionOriginalURLKey = @"WebActionOriginalURLKey";
 - (instancetype)initWithCoder:(NSCoder *)coder {
     self = [super initWithCoder:coder];
     if (self != nil) {
-        _drawsBackground = YES;
+        (void)[self webViewState];
     }
     return self;
 }
 
 - (void)dealloc {
-    [_preferencesIdentifier release];
-    [_preferences release];
+    [_private release];
     [super dealloc];
 }
 
 - (NSString *)preferencesIdentifier {
-    return [[_preferencesIdentifier retain] autorelease];
+    return [[[self webViewState]->preferencesIdentifier retain] autorelease];
 }
 
 - (void)setPreferencesIdentifier:(NSString *)anIdentifier {
     NSString *copy = (anIdentifier != nil && [anIdentifier length] > 0) ? [anIdentifier copy] : nil;
-    [_preferencesIdentifier release];
-    _preferencesIdentifier = copy;
-    [_preferences release];
-    if (_preferencesIdentifier != nil) {
-        _preferences = [[WebPreferences alloc] initWithIdentifier:_preferencesIdentifier];
+    [[self webViewState]->preferencesIdentifier release];
+    [self webViewState]->preferencesIdentifier = copy;
+    [[self webViewState]->preferences release];
+    if ([self webViewState]->preferencesIdentifier != nil) {
+        [self webViewState]->preferences = [[WebPreferences alloc] initWithIdentifier:[self webViewState]->preferencesIdentifier];
     } else {
-        _preferences = nil;
+        [self webViewState]->preferences = nil;
     }
 }
 
 - (WebPreferences *)preferences {
-    if (_preferences != nil) {
-        return [[_preferences retain] autorelease];
+    if ([self webViewState]->preferences != nil) {
+        return [[[self webViewState]->preferences retain] autorelease];
     }
     return [WebPreferences standardPreferences];
 }
 
 - (void)setPreferences:(WebPreferences *)prefs {
-    if (prefs != _preferences) {
-        [_preferences release];
-        _preferences = [prefs retain];
+    if (prefs != [self webViewState]->preferences) {
+        [[self webViewState]->preferences release];
+        [self webViewState]->preferences = [prefs retain];
     }
-    NSString *identCopy = [[_preferences identifier] copy];
-    [_preferencesIdentifier release];
-    _preferencesIdentifier = identCopy;
+    NSString *identCopy = [[[self webViewState]->preferences identifier] copy];
+    [[self webViewState]->preferencesIdentifier release];
+    [self webViewState]->preferencesIdentifier = identCopy;
 }
 
-- (BOOL)drawsBackground { return _drawsBackground; }
-- (void)setDrawsBackground:(BOOL)flag { _drawsBackground = flag; }
+- (BOOL)drawsBackground { return [self webViewState]->drawsBackground; }
+- (void)setDrawsBackground:(BOOL)flag { [self webViewState]->drawsBackground = flag; }
 
-- (BOOL)shouldCloseWithWindow { return _shouldCloseWithWindow; }
-- (void)setShouldCloseWithWindow:(BOOL)flag { _shouldCloseWithWindow = flag; }
+- (BOOL)shouldCloseWithWindow { return [self webViewState]->shouldCloseWithWindow; }
+- (void)setShouldCloseWithWindow:(BOOL)flag { [self webViewState]->shouldCloseWithWindow = flag; }
 
-- (id)frameLoadDelegate { return _frameLoadDelegate; }
-- (void)setFrameLoadDelegate:(id)delegate { _frameLoadDelegate = delegate; }
+- (id)frameLoadDelegate { return [self webViewState]->frameLoadDelegate; }
+- (void)setFrameLoadDelegate:(id)delegate { [self webViewState]->frameLoadDelegate = delegate; }
 
-- (id)policyDelegate { return _policyDelegate; }
-- (void)setPolicyDelegate:(id)delegate { _policyDelegate = delegate; }
+- (id)policyDelegate { return [self webViewState]->policyDelegate; }
+- (void)setPolicyDelegate:(id)delegate { [self webViewState]->policyDelegate = delegate; }
 
-- (id)UIDelegate { return _UIDelegate; }
-- (void)setUIDelegate:(id)delegate { _UIDelegate = delegate; }
+- (id)UIDelegate { return [self webViewState]->UIDelegate; }
+- (void)setUIDelegate:(id)delegate { [self webViewState]->UIDelegate = delegate; }
 
 - (BOOL)isFlipped {
     return YES;

@@ -20,6 +20,9 @@
 
 #import "AVPlaybackPrivate.h"
 #import "AVPlaybackEngine.h"
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #import <AVFoundation/AVURLAsset.h>
 #import <CoreMedia/CMFormatDescription.h>
 #import <darling-stub-forwarding.h>
@@ -62,7 +65,13 @@
                     hasDecodableAudio |= info->decodable;
                 }
                 NSMutableArray *formatDescs = [NSMutableArray array];
-                if (info->type == AVPETrackVideo && info->codecType != 0) {
+                // The same description the reader delivers (codec configuration, range, colour).
+                CFTypeRef engineDesc = AVPEMediaCopyFormatDescription(media, i);
+                if (engineDesc) {
+                    [formatDescs addObject:(id)engineDesc];
+                    CFRelease(engineDesc);
+                } else if (info->type == AVPETrackVideo && info->codecType != 0) {
+                    // The engine builds none for a codec it has no mapping for; keep the bare description.
                     CMVideoFormatDescriptionRef vdesc = NULL;
                     if (CMVideoFormatDescriptionCreate(kCFAllocatorDefault, info->codecType,
                                                        info->width, info->height, NULL, &vdesc) == noErr && vdesc) {
@@ -102,6 +111,84 @@
 }
 
 - (NSURL *)URL { return [self _internal]->URL; }
+
+enum { kMaxUserDataBoxPayload = 64 << 20 };
+
+// Calls visit for each box in [start, end) with its type and payload range; stops when visit
+// returns NO or a box does not fit its parent (malformed input ends the walk, never crashes).
+static void AVEachBox(int fd, uint64_t start, uint64_t end,
+                      BOOL (^visit)(uint32_t type, uint64_t payload, uint64_t boxEnd))
+{
+    uint64_t off = start;
+    while (end - off >= 8) {
+        uint8_t h[16];
+        if (pread(fd, h, 8, off) != 8)
+            return;
+        uint64_t size = ((uint64_t)h[0] << 24) | (h[1] << 16) | (h[2] << 8) | h[3];
+        uint32_t type = ((uint32_t)h[4] << 24) | (h[5] << 16) | (h[6] << 8) | h[7];
+        uint64_t header = 8;
+        if (size == 1) {
+            if (end - off < 16 || pread(fd, h + 8, 8, off + 8) != 8)
+                return;
+            size = 0;
+            for (int i = 8; i < 16; i++)
+                size = (size << 8) | h[i];
+            header = 16;
+        } else if (size == 0) {
+            size = end - off;
+        }
+        if (size < header || size > end - off)
+            return;
+        if (!visit(type, off + header, off + size))
+            return;
+        off += size;
+    }
+}
+
+// libavformat does not expose the udta children, so read them from the file.
+- (NSArray *)_isoUserDataItems
+{
+    @synchronized (self) {
+        AVAssetInternal *state = [self _internal];
+        if (!state->userDataItems) {
+            NSMutableArray *items = [NSMutableArray array];
+            int fd = [state->URL isFileURL] ? open([[state->URL path] fileSystemRepresentation], O_RDONLY | O_CLOEXEC | O_NONBLOCK) : -1;
+            struct stat st;
+            off_t length = (fd >= 0 && fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) ? st.st_size : -1;
+            if (length > 0) {
+                AVEachBox(fd, 0, length, ^BOOL(uint32_t type, uint64_t moov, uint64_t moovEnd) {
+                    if (type != 'moov')
+                        return YES;
+                    AVEachBox(fd, moov, moovEnd, ^BOOL(uint32_t childType, uint64_t udta, uint64_t udtaEnd) {
+                        if (childType != 'udta')
+                            return YES;
+                        AVEachBox(fd, udta, udtaEnd, ^BOOL(uint32_t itemType, uint64_t p, uint64_t pEnd) {
+                            if (itemType == 0)
+                                return NO;
+                            if (pEnd - p > kMaxUserDataBoxPayload) {
+                                NSLog(@"AVFoundation: skipping udta box larger than %d bytes", (int)kMaxUserDataBoxPayload);
+                                return YES;
+                            }
+                            NSMutableData *payload = [NSMutableData dataWithLength:(NSUInteger)(pEnd - p)];
+                            if (pread(fd, [payload mutableBytes], [payload length], p) == (ssize_t)[payload length]) {
+                                AVMetadataItem *item = [[AVMetadataItem alloc] _initWithUserDataType:itemType payload:payload];
+                                [items addObject:item];
+                                [item release];
+                            }
+                            return YES;
+                        });
+                        return YES;
+                    });
+                    return NO;
+                });
+            }
+            if (fd >= 0)
+                close(fd);
+            state->userDataItems = [items copy];
+        }
+        return state->userDataItems;
+    }
+}
 
 + (NSArray<NSString *> *)audiovisualTypes
 {

@@ -90,6 +90,7 @@ void GetKeys(KeyMap theKeys)
 #include <AE/AE.h>
 #include <AE/AEPrivate.h>
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/MixedModeCallable.h>
 #include <pthread.h>
 #include <stdatomic.h>
 
@@ -547,7 +548,7 @@ void DisposeAEIdleUPP(AEIdleUPP userUPP)
 
 Boolean InvokeAEIdleUPP(EventRecord* theEvent, SInt32* sleepTime, void* mouseRgn, AEIdleUPP userUPP)
 {
-	return userUPP(theEvent, sleepTime, mouseRgn);
+	return (*_MixedModeCallableProc(userUPP))(theEvent, sleepTime, mouseRgn);
 }
 
 AEFilterUPP NewAEFilterUPP(AEFilterProcPtr userRoutine)
@@ -561,7 +562,7 @@ void DisposeAEFilterUPP(AEFilterUPP userUPP)
 
 Boolean InvokeAEFilterUPP(EventRecord* theEvent, SInt32 returnID, AETransactionID transactionID, const AEAddressDesc* sender, AEFilterUPP userUPP)
 {
-	return userUPP(theEvent, returnID, transactionID, sender);
+	return (*_MixedModeCallableProc(userUPP))(theEvent, returnID, transactionID, sender);
 }
 
 #pragma mark Posting and flushing

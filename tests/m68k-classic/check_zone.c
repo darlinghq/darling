@@ -233,6 +233,35 @@ int main(void)
 		classic_zone_get_state(&z, h1) == CLASSIC_FLAG_LOCKED && master_word(h1) == classic_zone_deref(&z, h1));
 	classic_zone_free(&z);
 
+	/* MaxBlock and PurgeSpace: neither changes the zone. Layout: ptr A (1000), handle B (2000, purgeable), ptr C (500), handle D (3000, purgeable
+	   and locked), ptr E (700), ptr F that leaves a free tail of 400. Block sizes are multiples of 4 and the zone adds no headers. */
+	fresh();
+	{
+		uint32_t a = classic_zone_new_ptr(&z, 1000, 0), b = classic_zone_new_handle(&z, 2000, 0), c = classic_zone_new_ptr(&z, 500, 0);
+		uint32_t d = classic_zone_new_handle(&z, 3000, 0), e = classic_zone_new_ptr(&z, 700, 0);
+		uint32_t f = classic_zone_new_ptr(&z, classic_zone_max_block(&z) - 400, 0);  // the master pointers' own block is in the zone too
+		int32_t total = -1, contig = -1, free_before;
+
+		CHECK("the layout was built", a && b && c && d && e && f);
+		CHECK("MaxBlock is the free tail", classic_zone_max_block(&z) == 400 && z.err == 0);
+		classic_zone_set_flags(&z, b, CLASSIC_FLAG_PURGEABLE, CLASSIC_FLAG_PURGEABLE);
+		classic_zone_set_flags(&z, d, CLASSIC_FLAG_PURGEABLE | CLASSIC_FLAG_LOCKED, CLASSIC_FLAG_PURGEABLE | CLASSIC_FLAG_LOCKED);
+		free_before = classic_zone_free_mem(&z);
+		classic_zone_purge_space(&z, &total, &contig);
+		CHECK("PurgeSpace total adds the purgeable unlocked block B to the free space (D is locked)", total == 400 + 2000 && z.err == 0);
+		CHECK("PurgeSpace contig is the largest run: B alone, between the pointers A and C", contig == 2000);
+		CHECK("PurgeSpace purges and moves nothing", classic_zone_free_mem(&z) == free_before && classic_zone_deref(&z, b) != 0
+			&& classic_zone_max_block(&z) == 400);
+		classic_zone_dispose_ptr(&z, c);
+		classic_zone_purge_space(&z, &total, &contig);
+		CHECK("freeing C joins B and C into one run of 2500", total == 400 + 2000 + 500 && contig == 2500);
+		CHECK("MaxBlock looks at free blocks only: C's hole is now the largest", classic_zone_max_block(&z) == 500);
+		classic_zone_set_flags(&z, d, CLASSIC_FLAG_LOCKED, 0);
+		classic_zone_purge_space(&z, &total, &contig);
+		CHECK("unlocking D makes it purgeable space too: the run B, C, D is 5500", total == 400 + 2000 + 500 + 3000 && contig == 5500);
+		classic_zone_free(&z);
+	}
+
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;
 }

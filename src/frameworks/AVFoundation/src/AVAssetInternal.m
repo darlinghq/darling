@@ -27,6 +27,7 @@
     [URL release];
     [options release];
     [tracks release];
+    [userDataItems release];
     [super dealloc];
 }
 

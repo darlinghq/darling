@@ -159,6 +159,7 @@ QD_HIDDEN size_t QDPortOriginSkip(const struct QDPort *port);
 QD_HIDDEN void QDPortDisposeState(struct QDPort *port);
 QD_HIDDEN struct QDPort *QDPortFromPixMap(const void *bits);
 QD_HIDDEN struct QDPort *QDPortFromPixMapHandle(PixMapHandle pm);
+QD_HIDDEN void _QDPortAdoptPixMap(struct QDPort *p, PixMapHandle pm);
 // Sets the pixel at x, y of the port (local coordinates of its pixel map) to the nearest color the map has, if the pixel is inside
 // the port's visible region and clip. For the drawing that has no Quartz context to go through (the maps of fewer than 16 bits).
 QD_HIDDEN void QDPortPlot(struct QDPort *p, int x, int y, RGBColor c);
@@ -254,6 +255,7 @@ QD_HIDDEN CTabHandle QDCopyColorTable(CTabHandle source);
 // Test: tests/src/qd_hidden_pen.c
 static inline Boolean QDStdDrawingHidden(const struct QDPort *p) { return p->penVis < 0; }
 GDHandle GetMainDevice(void);
+Boolean _QDIsClassicEnvironment(void);
 void QDPortTakeScreenWrites(struct QDPort *p, const Rect *local);
 OSStatus QDBeginCGContextIn(CGrafPtr inPort, CGContextRef *outContext, const Rect *area);
 void QDWindowPortsTakeScreenWrites(const char *screen, const char *before, size_t screenRowBytes, size_t depth, int left, int top, int right, int bottom);

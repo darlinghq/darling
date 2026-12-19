@@ -111,16 +111,30 @@ out:
 	return found;
 }
 
-Boolean _LSIsClassicApplicationURL(CFURLRef url)
+/* A file with classic code: a regular file whose data fork is a PEF container or whose resource fork has CODE or cfrg resources. The Finder type does not
+   matter to the Process Manager, which runs the code of the file it is told to launch. */
+Boolean _LSIsClassicProgramURL(CFURLRef url)
 {
 	char path[PATH_MAX];
 	struct stat st;
 	FSRef ref;
-	FSCatalogInfo info;
 
 	if (url == NULL || !CFURLGetFileSystemRepresentation(url, true, (UInt8 *) path, sizeof(path)))
 		return FALSE;
 	if (stat(path, &st) != 0 || !S_ISREG(st.st_mode))
+		return FALSE;
+	if (FSPathMakeRef((const UInt8 *) path, &ref, NULL) != noErr)
+		return FALSE;
+	return data_fork_is_pef(path) || resource_fork_has_code(&ref);
+}
+
+Boolean _LSIsClassicApplicationURL(CFURLRef url)
+{
+	char path[PATH_MAX];
+	FSRef ref;
+	FSCatalogInfo info;
+
+	if (url == NULL || !CFURLGetFileSystemRepresentation(url, true, (UInt8 *) path, sizeof(path)))
 		return FALSE;
 	if (FSPathMakeRef((const UInt8 *) path, &ref, NULL) != noErr ||
 			FSGetCatalogInfo(&ref, kFSCatInfoFinderInfo, &info, NULL, NULL, NULL) != noErr)
@@ -128,5 +142,5 @@ Boolean _LSIsClassicApplicationURL(CFURLRef url)
 	/* The first four bytes of the Finder information are the file type, as stored. */
 	if (memcmp(info.finderInfo, "APPL", 4) != 0)
 		return FALSE;
-	return data_fork_is_pef(path) || resource_fork_has_code(&ref);
+	return _LSIsClassicProgramURL(url);
 }

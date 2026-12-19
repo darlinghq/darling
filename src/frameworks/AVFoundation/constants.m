@@ -64,6 +64,9 @@ NSString *const AVPlayerItemTimeJumpedNotification = @"AVPlayerItemTimeJumpedNot
 NSNotificationName const AVSampleBufferAudioRendererWasFlushedAutomaticallyNotification = @"AVSampleBufferAudioRendererWasFlushedAutomaticallyNotification";
 NSString *const AVSampleRateKey = @"AVSampleRateKey";
 NSString *const AVURLAssetPreferPreciseDurationAndTimingKey = @"AVURLAssetPreferPreciseDurationAndTimingKey";
+// The header gives no string value; the symbol name is used, as for the keys above.
+// Test: tests/src/avf_gaps.m
+NSString *const AVURLAssetShouldParseExternalSphericalTagsKey = @"AVURLAssetShouldParseExternalSphericalTagsKey";
 NSString *const AVVideoAverageBitRateKey = @"AverageBitRate";
 NSString *const AVVideoCodecAppleProRes422 = @"apcn";
 NSString *const AVVideoCodecAppleProRes4444 = @"ap4h";
@@ -204,6 +207,18 @@ const AVMetadataKey AVMetadataID3MetadataKeyUserURL = @"WXXX";
 
 // QuickTime four-character identifiers reported by macOS 26.7.3.
 const AVMetadataKeySpace AVMetadataKeySpaceQuickTimeUserData = @"udta";
+
+// Values observed through the public symbols on macOS 26.7.3 (black-box observation). The QuickTime metadata key
+// space is the format's four-character code; the content identifier key is the documented reverse-DNS key name.
+// AVAppleMakerNote_AssetIdentifier is private: it is the string "17" there. Test: tests/first-launch-closure-private-names.m
+const AVMetadataKeySpace AVMetadataKeySpaceQuickTimeMetadata = @"mdta";
+const AVMetadataKey AVMetadataQuickTimeMetadataKeyContentIdentifier = @"com.apple.quicktime.content.identifier";
+NSString *const AVAppleMakerNote_AssetIdentifier = @"17";
+
+// Public documentation names the ISO user data format by its registry "org.mp4ra"; the key space value
+// "uiso" is the prefix of the item identifiers (uncertain: not probed on macOS). Test: tests/src/avfoundation_asset_metadata.m
+const AVMetadataKeySpace AVMetadataKeySpaceISOUserData = @"uiso";
+const AVMetadataFormat AVMetadataFormatISOUserData = @"org.mp4ra";
 const AVMetadataKey AVMetadataQuickTimeUserDataKeyTaggedCharacteristic = @"tagc";
 
 const AVCaptureSessionPreset AVCaptureSessionPresetPhoto = @"AVCaptureSessionPresetPhoto";

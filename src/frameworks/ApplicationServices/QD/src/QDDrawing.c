@@ -1199,6 +1199,21 @@ static void copy_high_byte(struct QDPort *d, int dx, int dy, struct QDPort *rs, 
 		to[d->pixMap.pixelFormat == 0x42475241 ? 3 : 0] = from[rs->pixMap.pixelFormat == 0x42475241 ? 3 : 0];
 }
 
+// Whether the Boolean source modes (srcOr, srcXor, srcBic and their not variants) combine the pixel values of the two maps instead of
+// treating the source as a mask of black bits: both maps hold direct pixels (16 or 32 bits) and the colors are the default ones.
+// QUIRK: with direct pixels in both maps and the default black foreground and white background, these modes act on the components of
+// the pixel values bit by bit, where a set bit is white (the bit-level meaning of the modes with black as the set bit): srcOr gives
+// source AND destination, srcXor the inverse of source XOR destination, srcBic the inverse of the source OR the destination, and the
+// not variants likewise (notSrcOr: inverse of source AND destination, notSrcXor: source XOR destination, notSrcBic: source OR
+// destination). Imaging With QuickDraw describes the modes for bits and black and white only. Observed on Mac OS X 10.14.4 (i386, tier
+// 2): source 20 40 80 and destination 10 01 C2 as 32-bit components gave 00 00 80, CF BE BD, DF BF FF, 10 01 42, 30 41 42 and 30 41 C2
+// (probe vd-upstream/mac-probes/g8/boolmode.py). The high byte of the pixel is not modelled (the destination's is kept) and
+// other foreground and background colors keep the mask behavior. Test: tests/src/qd_copybits_boolean_modes.c
+static Boolean direct_boolean_modes(const struct QDPort *s, const struct QDPort *d, Boolean plain, RGBColor fg, RGBColor bg)
+{
+	return !plain && s->pixMap.pixelSize >= 16 && d->pixMap.pixelSize >= 16 && fg.red == 0 && fg.green == 0 && fg.blue == 0 && is_white(bg);
+}
+
 // The copy: pixels of the source rectangle, scaled to the destination rectangle by taking the nearest source pixel,
 // in the transfer mode, where the region contains the pixel (in destination coordinates) and, when there is a mask, where the
 // mask does (CopyMask) or in proportion to it (CopyDeepMask). The mask is sampled over the destination rectangle the
@@ -1243,6 +1258,7 @@ static void copy_core(const BitMap *srcBits, const BitMap *dstBits, const Rect *
 	struct QDPort snap;
 	struct QDPort *rs = s;
 	if (tmp) { snap = *s; snap.pixels = (Ptr) tmp; rs = &snap; }
+	Boolean bitwise = m_ >= kSrcOr && m_ <= kNotSrcBic && m_ != kNotSrcCopy && !m && direct_boolean_modes(s, d, ss.plain || ds.plain, fg, bg);
 	Boolean raw = !m && m_ == kSrcCopy && !ss.plain && same_indexes(s, d);
 	for (int y = 0; y < dh; y++)
 		for (int x = 0; x < dw; x++) {
@@ -1275,6 +1291,18 @@ static void copy_core(const BitMap *srcBits, const BitMap *dstBits, const Rect *
 			RGBColor c;
 			if (!sample_source(rs, srcRect, sw, sh, dw, dh, x, y, &c)) continue;
 			if (ss.plain && m_ == kSrcCopy) c = luminance(c) < 0x8000 ? fg : bg;
+			if (bitwise) {
+				RGBColor *dc = &o, r;
+				switch (m_) {
+					case kSrcOr: r.red = c.red & dc->red; r.green = c.green & dc->green; r.blue = c.blue & dc->blue; break;
+					case kSrcXor: r.red = ~(c.red ^ dc->red); r.green = ~(c.green ^ dc->green); r.blue = ~(c.blue ^ dc->blue); break;
+					case kSrcBic: r.red = ~c.red | dc->red; r.green = ~c.green | dc->green; r.blue = ~c.blue | dc->blue; break;
+					case kNotSrcOr: r.red = ~c.red & dc->red; r.green = ~c.green & dc->green; r.blue = ~c.blue & dc->blue; break;
+					case kNotSrcXor: r.red = c.red ^ dc->red; r.green = c.green ^ dc->green; r.blue = c.blue ^ dc->blue; break;
+					default: r.red = c.red | dc->red; r.green = c.green | dc->green; r.blue = c.blue | dc->blue; break; // kNotSrcBic
+				}
+				c = r;
+			} else
 			switch (m_) {
 				case kSrcCopy: break;
 				case kNotSrcCopy: c.red = ~c.red; c.green = ~c.green; c.blue = ~c.blue; break;

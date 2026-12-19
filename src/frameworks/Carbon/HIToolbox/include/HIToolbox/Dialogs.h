@@ -176,6 +176,7 @@ void DialogDelete(DialogRef theDialog);
 
 DialogRef GetNewDialog(SInt16 dialogID, void* dStorage, WindowRef behind);
 void DisposeDialog(DialogRef theDialog);
+void CloseDialog(DialogRef theDialog);
 WindowRef GetDialogWindow(DialogRef dialog);
 CGrafPtr GetDialogPort(DialogRef dialog);
 DialogRef GetDialogFromWindow(WindowRef window);

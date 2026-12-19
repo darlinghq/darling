@@ -133,6 +133,19 @@ enum emu_ppc_lowmem_result {
 };
 void emu_ppc_lowmem_register(uint32_t backing, uint32_t length);
 enum emu_ppc_lowmem_result emu_ppc_lowmem_access(struct emu_ppc_cpu* cpu);
+// The clock of the vertical retrace tasks (emu_ppc_tick.c). emu_ppc_tick_start makes the calling thread the one whose guest runs
+// `fn` at the safe points that follow a tick: a host thread adds one to the big-endian 32-bit word at the guest address `counter`
+// every `period_ns` nanoseconds and asks the thread for its interrupt callback, which calls emu_ppc_tick_safe_point. A second start
+// replaces the first; false if the clock cannot start. emu_ppc_tick_stop ends it.
+bool emu_ppc_tick_start(uint32_t fn, uint32_t counter, uint32_t period_ns);
+void emu_ppc_tick_stop(void);
+// At a safe point of the calling thread (the interrupt callback): the guest function to call, with the interrupted program counter as
+// its parameter, if a tick is pending for this thread; else 0. A pending tick is handed out once.
+uint32_t emu_ppc_tick_take(void);
+// The backend's darling_ppc_thread_id and darling_ppc_interrupt_thread (emu_ppc_backend.h), which the tick uses; set once the
+// backend is loaded
+void emu_ppc_tick_set_backend(uint64_t (*thread_id)(void), void (*interrupt_thread)(uint64_t));
+
 // The conversions of a floating-point load single and store single between a single-precision word and the bits of a
 // floating-point register (a double)
 uint64_t emu_ppc_single_to_double(uint32_t word);

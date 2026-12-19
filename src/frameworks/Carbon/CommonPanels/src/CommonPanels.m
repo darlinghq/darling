@@ -19,6 +19,7 @@
 
 
 #include <CommonPanels/CommonPanels.h>
+#include <CarbonCore/MixedModeCallable.h>
 #include <stdlib.h>
 #include <stdio.h>
 
@@ -420,7 +421,6 @@ Boolean GetColor(Point where, ConstStr255Param prompt, const RGBColor* inColor, 
 
 #undef NewNColorChangedUPP
 #undef DisposeNColorChangedUPP
-#undef InvokeNColorChangedUPP
 NColorChangedUPP NewNColorChangedUPP(NColorChangedProcPtr userRoutine)
 {
     return userRoutine;
@@ -432,6 +432,6 @@ void DisposeNColorChangedUPP(NColorChangedUPP userUPP)
 
 void InvokeNColorChangedUPP(SRefCon userData, NPMColor* newColor, NColorChangedUPP userUPP)
 {
-    (*userUPP)(userData, newColor);
+    (*_MixedModeCallableProc(userUPP))(userData, newColor);
 }
 #endif

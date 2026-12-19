@@ -834,6 +834,28 @@ static bool create_session(AVPEEngine *engine)
 	return true;
 }
 
+// The extensions a client reads to judge the stream (range, bit depth, colour); only what the stream
+// states is set. The AVCOL_* values are H.273 code points, which CoreVideo maps to its names.
+static void add_video_color_extensions(CFMutableDictionaryRef extensions, const AVCodecParameters *par)
+{
+	if (par->color_range == AVCOL_RANGE_JPEG || par->color_range == AVCOL_RANGE_MPEG)
+		CFDictionarySetValue(extensions, kCMFormatDescriptionExtension_FullRangeVideo,
+			par->color_range == AVCOL_RANGE_JPEG ? kCFBooleanTrue : kCFBooleanFalse);
+	if (par->bits_per_raw_sample > 0) {
+		int bits = par->bits_per_raw_sample;
+		CFNumberRef number = CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &bits);
+		CFDictionarySetValue(extensions, kCMFormatDescriptionExtension_BitsPerComponent, number);
+		CFRelease(number);
+	}
+	CFStringRef name;
+	if ((name = CVColorPrimariesGetStringForIntegerCodePoint(par->color_primaries)))
+		CFDictionarySetValue(extensions, kCMFormatDescriptionExtension_ColorPrimaries, name);
+	if ((name = CVTransferFunctionGetStringForIntegerCodePoint(par->color_trc)))
+		CFDictionarySetValue(extensions, kCMFormatDescriptionExtension_TransferFunction, name);
+	if ((name = CVYCbCrMatrixGetStringForIntegerCodePoint(par->color_space)))
+		CFDictionarySetValue(extensions, kCMFormatDescriptionExtension_YCbCrMatrix, name);
+}
+
 static CMVideoFormatDescriptionRef video_format_description(const AVCodecParameters *par)
 {
 	CMVideoCodecType codec = video_codec_type(par->codec_id);
@@ -855,10 +877,10 @@ static CMVideoFormatDescriptionRef video_format_description(const AVCodecParamet
 		default: break;
 	}
 
-	CFMutableDictionaryRef extensions = NULL;
+	CFMutableDictionaryRef extensions = CFDictionaryCreateMutable(kCFAllocatorDefault, 0,
+		&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	add_video_color_extensions(extensions, par);
 	if (atom && par->extradata_size > 0) {
-		extensions = CFDictionaryCreateMutable(kCFAllocatorDefault, 1,
-			&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
 		CFMutableDictionaryRef atoms = CFDictionaryCreateMutable(kCFAllocatorDefault, 1,
 			&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
 		CFDataRef data = CFDataCreate(kCFAllocatorDefault, par->extradata, par->extradata_size);
@@ -872,9 +894,8 @@ static CMVideoFormatDescriptionRef video_format_description(const AVCodecParamet
 
 	CMVideoFormatDescriptionRef description = NULL;
 	OSStatus status = CMVideoFormatDescriptionCreate(kCFAllocatorDefault, codec, par->width, par->height,
-		extensions, &description);
-	if (extensions)
-		CFRelease(extensions);
+		CFDictionaryGetCount(extensions) ? extensions : NULL, &description);
+	CFRelease(extensions);
 	return status == noErr ? description : NULL;
 }
 
