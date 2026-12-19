@@ -147,6 +147,8 @@ mutate strerror_swap_own_6_15 ours libc/glue/strerror.c 's/\[6\] = "Device not p
 mutate strerror_swap_own_67_68 ours libc/glue/strerror.c 's/\[67\] = "Process limit reached"/[67] = "User limit reached"/;s/\[68\] = "User limit reached"/[68] = "Process limit reached"/'
 mutate strerror_own_49_changed ours libc/glue/strerror.c 's/\[49\] = "Address not available"/[49] = "Address unavailable"/'
 mutate strerror_own_0_changed ours libc/glue/strerror.c 's/\[0\] = "No error"/[0] = "Success"/'
+mutate strerror_r_nul_off_by_one ours libc/glue/strerror.c 's/if (len >= n) {/if (len > n) {/'
+mutate strerror_r_erange_dropped ours libc/glue/strerror.c 's/if (n == 0) return r ? r : ERANGE;/if (n == 0) return 0;/'
 mutate strerror_unknown_format ours libc/glue/strerror.c 's/"Unknown error: %d"/"Unknown error %d"/'
 mutate longjmp_zero ours libc/glue/setjmp.s 's/^\tcsinc w0, w1, wzr, ne.*$/\tmov w0, w1/'
 echo "libc PASS"

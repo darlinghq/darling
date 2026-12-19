@@ -35,6 +35,7 @@ char *strtok(char *__restrict, const char *__restrict);
 char *strtok_r(char *__restrict, const char *__restrict, char **__restrict);
 char *strsep(char **, const char *);
 char *strerror(int);
+int strerror_r(int, char *, size_t);
 int bcmp(const void *, const void *, size_t);
 void bcopy(const void *, void *, size_t);
 void bzero(void *, size_t);

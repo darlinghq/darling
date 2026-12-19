@@ -36,5 +36,5 @@ exports:
                        _task_get_special_port, _task_set_special_port, _mach_msg_selftest, _bootstrap_port, _bootstrap_look_up,
                        _bootstrap_register, _bootstrap_check_in,
                        _getopt, _optarg, _optind, _opterr, _optopt, _optreset,
-                       _setenv, _unsetenv ]
+                       _setenv, _unsetenv, _qsort_r, _rand, _srand, _strerror_r ]
 ...
