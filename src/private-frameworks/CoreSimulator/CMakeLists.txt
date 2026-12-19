@@ -88,6 +88,7 @@ add_framework(CoreSimulator
 		src/NSArray+SimPasteboardItem.m
 		src/NSString+SimPasteboardItem.m
 		src/NSPasteboardItem+SimPasteboardItem.m
+		src/SimConstants.m
 		src/CoreSimulator.m
 
 	DEPENDENCIES

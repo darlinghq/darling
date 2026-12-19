@@ -255,3 +255,7 @@ const CFStringRef kUTTypeX509Certificate = CFSTR("public.x509-certificate");
 const CFStringRef kUTTypeElectronicPublication = CFSTR("org.idpf.epub-container");
 const CFStringRef kUTTypeLog = CFSTR("public.log");
 const CFStringRef kUTTypeDevice = CFSTR("public.device");
+
+const CFStringRef _kLSLaunchBeforeTranslocationLaunchBundlePathKey = CFSTR("LSLaunchBeforeTranslocationLaunchBundlePathKey");
+const CFStringRef _kLSOpenOptionAddToRecentsKey = CFSTR("_kLSOpenOptionAddToRecentsKey");
+const CFStringRef _kLSOpenOptionHideKey = CFSTR("_kLSOpenOptionHideKey");
