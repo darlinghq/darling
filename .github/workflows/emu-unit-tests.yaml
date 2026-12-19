@@ -115,6 +115,7 @@ permissions:
 
 jobs:
   emu-unit-tests:
+    name: Build and run the emulation tests
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     steps:

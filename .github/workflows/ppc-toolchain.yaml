@@ -26,6 +26,7 @@ concurrency:
 
 jobs:
   recipe:
+    name: Stage 1 GCC and cctools-port
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -52,6 +53,7 @@ jobs:
       run: tools/ppc-toolchain/smoke.sh stage1
 
   toolchain:
+    name: Final toolchain and smoke test
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
