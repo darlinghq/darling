@@ -20,7 +20,7 @@ static void at_b(void) { printf("atexit b\n"); }
 static int cmp_int(const void *a, const void *b) { int x = *(const int *)a, y = *(const int *)b; return (x > y) - (x < y); }
 static int cmp_rev(const void *a, const void *b) { return cmp_int(b, a); }
 static jmp_buf jb;
-static void jump(int depth, int val) { if (depth == 0) longjmp(jb, val); jump(depth - 1, val); }
+static __attribute__((noinline)) void jump(int depth, int val) { if (depth == 0) longjmp(jb, val); jump(depth - 1, val); __asm__ volatile(""); } /* real frames at -O2: no tail call */
 
 static void strtol_case(const char *s, int base)
 {
