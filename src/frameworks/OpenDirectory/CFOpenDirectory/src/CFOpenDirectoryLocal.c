@@ -574,6 +574,37 @@ static bool isSearchNode(ODNodeRef node)
 	return CFEqual(node->name, SEARCH_NODE_NAME);
 }
 
+// The record types a node holds are the only node attribute callers ask for; the other keys have no
+// value here and are left out, as for any attribute a node lacks.
+CFDictionaryRef ODNodeCopyDetails(ODNodeRef node, CFArrayRef keys, CFErrorRef* error)
+{
+	if (!isA(node, ODNodeGetTypeID()) || (keys != NULL && !isA(keys, CFArrayGetTypeID())))
+	{
+		setError(error, kODErrorRecordParameterError);
+		return NULL;
+	}
+
+	CFMutableDictionaryRef details = CFDictionaryCreateMutable(kCFAllocatorDefault, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	// No keys, or kDSAttributesAll (dscl reads a whole node that way), asks for everything known.
+	bool all = keys == NULL;
+	bool types = false;
+	for (CFIndex i = 0; keys != NULL && i < CFArrayGetCount(keys); i++)
+	{
+		CFTypeRef key = CFArrayGetValueAtIndex(keys, i);
+		all = all || (isA(key, CFStringGetTypeID()) && CFEqual(key, kODAttributeTypeAllAttributes));
+		types = types || (isA(key, CFStringGetTypeID()) && CFEqual(key, kODAttributeTypeRecordType));
+	}
+	if (all || types)
+	{
+		const void* names[] = { kODRecordTypeUsers, kODRecordTypeGroups };
+		CFArrayRef list = CFArrayCreate(kCFAllocatorDefault, names, 2, &kCFTypeArrayCallBacks);
+		CFDictionarySetValue(details, kODAttributeTypeRecordType, list);
+		CFRelease(list);
+	}
+	clearError(error);
+	return details;
+}
+
 CFArrayRef ODNodeCopySubnodeNames(ODNodeRef node, CFErrorRef* error)
 {
 	if (!isA(node, ODNodeGetTypeID()))
@@ -1499,6 +1530,11 @@ ODQueryRef ODQueryCreateWithNode(CFAllocatorRef allocator, ODNodeRef node, CFTyp
 	query->recordTypes = copyAsArray(recordTypeOrList);
 	query->attribute = isA(attribute, CFStringGetTypeID()) ? CFStringCreateCopy(kCFAllocatorDefault, attribute) : NULL;
 	query->matchType = matchType;
+	// DirectoryService callers list every record of a type as a lookup of this name (kDSRecordsAll).
+	if ((matchType & ~MATCH_INSENSITIVE_BIT) == kODMatchEqualTo && query->attribute != NULL
+		&& CFEqual(query->attribute, kODAttributeTypeRecordName)
+		&& CFArrayContainsValue(strings, CFRangeMake(0, CFArrayGetCount(strings)), CFSTR("dsRecordsAll")))
+		query->matchType = kODMatchAny;
 	query->values = strings;
 	query->maxResults = maxResults;
 

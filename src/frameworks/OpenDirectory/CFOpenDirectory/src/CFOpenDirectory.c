@@ -53,12 +53,6 @@ bool ODNodeCopyCredentials(ODNodeRef node, ODRecordType *recordType, CFStringRef
     return false;
 }
 
-CFDictionaryRef ODNodeCopyDetails(ODNodeRef node, CFArrayRef keys, CFErrorRef *error)
-{
-    if (verbose) puts("STUB: ODNodeCopyDetails called");
-    return NULL;
-}
-
 CFDictionaryRef ODNodeCopyPolicies(ODNodeRef node, CFErrorRef *error)
 {
     if (verbose) puts("STUB: ODNodeCopyPolicies called");
