@@ -19,8 +19,18 @@
 
 #include <Foundation/Foundation.h>
 
-@interface OSLogEventStore : NSObject
+@class OSLogEventSource;
+
+@interface OSLogEventStore : NSObject {
+@private
+    BOOL (^_upgradeConfirmationHandler)(void);
+}
 
 + (instancetype)localStore;
+
+// The block's arity is unknown: the @? type encoding (v24@0:8@?16) hides it, and the handler is never
+// called, so the signature below is only a placeholder.
+- (void)setUpgradeConfirmationHandler:(BOOL (^)(void))handler;
+- (void)prepareWithCompletionHandler:(void (^)(OSLogEventSource *source, NSError *error))handler;
 
 @end

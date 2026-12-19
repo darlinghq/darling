@@ -45,7 +45,7 @@ enum { FOREIGN_STACK_BYTES = 0x10000 };  /* the 68k stack of a thread that a Too
    stack, taken from the host's memory when the thread first needs them) */
 struct tstate {
 	struct tstate *next;   /* in the list of free states of foreign threads */
-	struct run *run;
+	unsigned gen;       /* the generation of the run whose host maps regs and the stack: a state of an earlier run is never reused */
 	uint8_t *regs;      /* the register block in guest memory (struct m68k_regs, big-endian) that m68k_run runs: the nested call's while one runs */
 	uint32_t regs_at;
 	uint32_t stack_top; /* a foreign thread's own 68k stack: where its first routine starts; 0 for the main state */
@@ -72,7 +72,7 @@ struct run {
 	pthread_t owner;        /* the thread that holds the lock */
 	int held;
 	volatile int waiting;   /* threads that wait for the lock to run a routine */
-	pthread_key_t key;      /* a foreign thread's tstate */
+	unsigned gen;           /* this run's generation (live_gen when it started) */
 	struct tstate *free_states;
 	struct tstate *active;  /* the foreign threads that run a routine now, under the lock: with main, the contexts whose interrupt mask run_call68k_irq reads */
 	struct classic_mm_pool descriptors;  /* what NewRoutineDescriptor made, for a CFM-68K program, and the descriptors of the init and term routines of its fragments */
@@ -534,16 +534,34 @@ static void host_enter(void *ctx)
 		engine_relock(r);
 }
 
-/* A thread that is not the engine's takes a state of its own when it first needs one, and gives it back when it ends */
+/* A thread that is not the engine's takes a state of its own when it first needs one, and gives it back when it ends. The key is the
+   process's, not a run's: a thread (the VBL tick thread) can end after classic_run returned, and its destructor must not touch the run's
+   stack frame. A state belongs to the run of its generation; `live_run` is NULL when no run is going. Lock order: the engine lock, then
+   states_lock; the destructor takes states_lock only. */
+static pthread_key_t states_key;
+static pthread_once_t states_once = PTHREAD_ONCE_INIT;
+static int states_key_ok;
+static pthread_mutex_t states_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct run *live_run;
+static unsigned live_gen;
+
 static void tstate_release(void *p)
 {
 	struct tstate *t = p;
-	struct run *r = t->run;
 
-	pthread_mutex_lock(&r->lock);
-	t->next = r->free_states;
-	r->free_states = t;
-	pthread_mutex_unlock(&r->lock);
+	pthread_mutex_lock(&states_lock);
+	if (live_run != NULL && t->gen == live_run->gen) {
+		t->next = live_run->free_states;
+		live_run->free_states = t;
+	} else {
+		free(t);
+	}
+	pthread_mutex_unlock(&states_lock);
+}
+
+static void states_key_make(void)
+{
+	states_key_ok = pthread_key_create(&states_key, tstate_release) == 0;
 }
 
 /* The state of the calling thread; NULL when there is no memory for one. Called with the lock held */
@@ -555,17 +573,26 @@ static struct tstate *tstate_of(struct run *r)
 
 	if (pthread_equal(pthread_self(), r->main_thread))
 		return &r->main;
-	t = pthread_getspecific(r->key);
-	if (t != NULL)
-		return t;
-	t = r->free_states;
+	pthread_mutex_lock(&states_lock);
+	t = pthread_getspecific(states_key);
+	if (t != NULL && t->gen != r->gen) {  /* this thread's state is a leftover of an earlier run: its memory is gone */
+		free(t);
+		pthread_setspecific(states_key, NULL);
+		t = NULL;
+	}
 	if (t != NULL) {
+		pthread_mutex_unlock(&states_lock);
+		return t;
+	}
+	t = r->free_states;
+	if (t != NULL)
 		r->free_states = t->next;
-	} else {
+	pthread_mutex_unlock(&states_lock);
+	if (t == NULL) {
 		t = calloc(1, sizeof *t);
 		if (t == NULL)
 			return NULL;
-		t->run = r;
+		t->gen = r->gen;
 		if (!r->host->map(r->host->ctx, REG_BLOCK_BYTES, &t->regs, &t->regs_at)
 			|| !r->host->map(r->host->ctx, FOREIGN_STACK_BYTES, &stack, &stack_at)) {
 			free(t);
@@ -575,7 +602,7 @@ static struct tstate *tstate_of(struct run *r)
 		classic_image_add_region(&r->l->img, stack, stack_at, FOREIGN_STACK_BYTES);
 	}
 	t->next = NULL;
-	pthread_setspecific(r->key, t);
+	pthread_setspecific(states_key, t);
 	return t;
 }
 
@@ -1466,6 +1493,7 @@ static struct classic_cfm *cfm_of(struct run *r)
 		classic_cfm68k_adapter_set_call(&r->cfm_adapter, cfm_call_vector, r);
 		if (!classic_cfm_init(&r->cfm, &r->cfm_adapter.host, guest_read, (void *)&r->l->env))
 			return NULL;
+		r->cfm.read_fork = r->l->fork_read;
 		r->cfm_ready = 1;
 	}
 	return &r->cfm;
@@ -1513,6 +1541,10 @@ static const char *run_call68k(void *ctx, uint32_t proc, uint32_t proc_info, con
 		__sync_fetch_and_add(&r->waiting, 1);
 		engine_lock(r);
 		__sync_fetch_and_sub(&r->waiting, 1);
+	}
+	if (took && r->ended) {
+		engine_unlock(r);
+		return "the run of the program has ended";
 	}
 	t = tstate_of(r);
 	why = t != NULL ? call_routine_on(r, t, proc, proc_info, args, bufs, nbufs, result, 0) : "no memory for the registers of the thread";
@@ -1595,6 +1627,10 @@ static const char *run_call68k_regs(void *ctx, uint32_t proc, uint32_t d0, uint3
 		__sync_fetch_and_add(&r->waiting, 1);
 		engine_lock(r);
 		__sync_fetch_and_sub(&r->waiting, 1);
+	}
+	if (took && r->ended) {
+		engine_unlock(r);
+		return "the run of the program has ended";
 	}
 	t = tstate_of(r);
 	why = t != NULL ? call_register_routine(r, t, proc, d0, d0_out, a0_out) : "no memory for the registers of the thread";
@@ -1736,8 +1772,7 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	int status;
 
 	pthread_mutex_init(&r.lock, NULL);
-	r.main.run = &r;
-	if (pthread_key_create(&r.key, tstate_release) != 0 || !host->map(host->ctx, REG_BLOCK_BYTES, &r.main.regs, &r.main.regs_at)) {
+	if (pthread_once(&states_once, states_key_make) != 0 || !states_key_ok || !host->map(host->ctx, REG_BLOCK_BYTES, &r.main.regs, &r.main.regs_at)) {
 		fprintf(err, "LaunchCFMApp: %s: no memory for the engine's registers\n", path);
 		return CLASSIC_EXIT_FAILURE;
 	}
@@ -1760,6 +1795,10 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	if (classic_trace_attach(host, &l->img, r.ctx, &e) != CLASSIC_OK)
 		fprintf(err, "LaunchCFMApp: %s: the trace tables could not be made: %s\n", path, e.message);
 	start_registers(&r);
+	pthread_mutex_lock(&states_lock);
+	live_run = &r;
+	r.gen = ++live_gen;
+	pthread_mutex_unlock(&states_lock);
 	l->env.call68k = run_call68k;
 	l->env.call68k_irq = run_call68k_irq;
 	l->env.call68k_regs = run_call68k_regs;
@@ -1786,6 +1825,15 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	r.ended = 1;
 	engine_unlock(&r);
 	classic_callable_end();  /* Timer's service thread may be inside run_is_68k_address or a fire that waits for the mask */
+	pthread_mutex_lock(&states_lock);  /* a thread that ends from now on frees its state; the idle ones go now */
+	live_run = NULL;
+	while (r.free_states != NULL) {
+		struct tstate *t = r.free_states;
+
+		r.free_states = t->next;
+		free(t);
+	}
+	pthread_mutex_unlock(&states_lock);
 	l->env.call68k = NULL;
 	l->env.call68k_irq = NULL;
 	l->env.call68k_regs = NULL;
