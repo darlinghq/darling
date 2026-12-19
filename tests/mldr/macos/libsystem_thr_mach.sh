@@ -11,7 +11,7 @@ TM="$OUT/thr_mach"; MO="$TM/srv"; R="$TM/root"
 mkdir -p "$MO" "$R/usr/lib" "$R/app"
 mach_build
 if [ ! -x "$DYLD_OUT/dyld" ]; then
-	"$DYLD_DIR/build.sh" > "$TM/dyld.build" 2>&1 || { tail -20 "$TM/dyld.build"; exit 2; }
+	OUT="$DYLD_OUT" "$DYLD_DIR/build.sh" > "$TM/dyld.build" 2>&1 || { tail -20 "$TM/dyld.build"; exit 2; }
 fi
 clang -arch arm64 -O2 -Wall -Werror -I"$MS" "$MS/machsrv_main.c" "$MS/machsrv.c" "$MS/xpc_lookup.c" "$MS/xpc_dict.c" "$MS/proxy.c" -o "$MO/machsrv"
 CF=(-arch arm64 -O2 -Wall -Wextra -Werror -fno-stack-protector -ffreestanding -fno-builtin -I"$MLDR" -I"$REPO/src/startup/mldr")

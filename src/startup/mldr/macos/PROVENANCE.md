@@ -629,9 +629,9 @@ tree. libSystem files stay GPL-3.0-only with no APSL text; `dyld-port/rt/*` (APS
 - Thread start. The launcher calls the public POSIX `pthread_create`, `pthread_join`, `pthread_detach`, `pthread_exit` and `pthread_self` of the host and passes
   the address of the table as `thread_service=HEX` in the apple vector (our own key). That each guest thread is a distinct host thread is shown by our own probe
   `thr_probe.c` and by the mutation `mut_launch` in `threads.sh` (the service runs the function on the calling thread): the probe's join
-  then fails. Interface fact: the kernel gives each thread a read-only `tpidrro_el0` (low 3 bits hold the CPU number), which `dyld-port/rt/rt_sys.c`
-  already reads; `libsystem_thread.c` reads it and never writes it.
-- Locks (`libsystem_lock.c`). Syscall numbers 515, 516 and 544 are the `SYS_ulock_*` macros of the public `<sys/syscall.h>` shipped with the toolchain. The operation
+  then fails. The thread key is each thread's `tpidrro_el0` with the low 3 bits masked off with `~7`, as `dyld-port/rt/rt_sys.c` already does; `libsystem_thread.c` reads it and never writes
+  it. The kernel's meaning of those bits is not claimed here (not observed to vary on this host), and no probe pins the mask.
+- Locks (`libsystem_lock.c`). Syscall numbers 516 and 544 (the code uses only these two) are `SYS_ulock_*` macros of the public `<sys/syscall.h>` shipped with the toolchain. The operation
   code and the flags are not in any public header; they were found by observation only: `dyld-port/ulock_obs.c` calls the syscalls itself and, by watching them
   block, return and wake, derives wait operation 1 (blocks while the word holds the value, returns at once when it does not, is released by a wake of the same
   code), the flag 0x1000000 (an error comes back as a negative result without the carry flag) and the flag 0x100 (a wake releases every waiter). `lock.sh` re-runs
@@ -650,6 +650,9 @@ tree. libSystem files stay GPL-3.0-only with no APSL text; `dyld-port/rt/*` (APS
 - dyld-side facts read in the APSL-2.0 darling-dyld sources at the pinned SHA, for interface facts only: where `dlopen` takes the lock through the helper table and
   drops it before initialisers, that `dlsym` and `dlclose` take none themselves, that the libdyld wrappers (a file this build does not compile) take the lock around
   the other calls, what the dyld-side mutex is used for, and that slots 1 and 2 of the helper table are the acquire and release of the global lock. Nothing was copied.
+- Where the interface facts came from, by file: the helper-table lock slots and where `dlopen` takes the lock (`libsystem_dyld.c`, `libsystem_dl.c`) from the darling-dyld files
+  named above; the stdio waiters flag (`libc/glue/glue.c`) from musl's `__lockfile.c`; `libsystem_lock.c` from the public syscall macros and `ulock_obs.c`; `libsystem_thread.c`
+  and `libsystem_pthread.c` from POSIX and the host-run tests only.
 - `dyld-port/rt/rt_libc.c` (APSL-2.0 file) is unchanged: its mutex stand-ins are never reached by a guest (`dyld-port/known-issues.md`, stage 6).
 - The dlopen/dlclose race (`libsystem_dl.c`). Found by our own logging build of dyld (a throwaway copy with extra output around the lock and the state store,
   not part of this tree) and by reading the APSL-2.0 darling-dyld sources at the pinned SHA only to find where the state word and the lock are used

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// The dyld-facing half of the private libSystem (helper table, __dyld slot, malloc, atexit, exit), single-threaded.
+// The dyld-facing half of the private libSystem (helper table, __dyld slot, malloc, atexit, exit); the locks and keys come from libsystem_lock.c and libsystem_thread.c.
 // Interface facts only, see src/startup/mldr/macos/PROVENANCE.md; LS_UNIT_TEST builds it for the host unit test.
 typedef unsigned long size_t;
 typedef unsigned long uintptr_t;
