@@ -83,6 +83,19 @@ cp "$original" "$repeat"
 "$codesign" -f -s - --preserve-metadata=identifier --preserve-metadata=entitlements "$repeat"
 inspect "$repeat" 0x2 none old
 
+constraints="$work/constraints"
+cp "$original" "$constraints"
+"$codesign" -f -s - --preserve-metadata=identifier,flags,runtime,launch-constraints,library-constraints "$constraints"
+inspect "$constraints" 0x10102 old none
+
+unknown="$work/unknown"
+cp "$original" "$unknown"
+if "$codesign" -f -s - --preserve-metadata=identifier,no-such-field "$unknown" 2> "$work/unknown.log"; then
+	echo 'accepted an unknown preserve-metadata field' >&2
+	exit 1
+fi
+grep -Fq 'the option --preserve-metadata field is not supported' "$work/unknown.log"
+
 if "$codesign" -s - --preserve-metadata=identifier,entitlements,flags "$original"; then
 	echo 'overwrote the existing signature without --force' >&2
 	exit 1
