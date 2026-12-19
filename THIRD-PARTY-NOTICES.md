@@ -195,6 +195,29 @@ is Darling's own sources built for ppc.
   `MachPort.swift`. The source checkout retains its original notices and the build installs
   `LICENSE.txt` under `share/licenses/darling-swift-system`.
 
+## musl libc, the C library of the macOS private libSystem (`src/startup/mldr/macos/libsystem/libc`)
+
+- What: the string, stdlib, ctype, stdio and printf code of musl libc 1.2.5, compiled into the private
+  `libSystem.B.dylib` of the macOS port. It is fetched at build time (`libc/fetch.sh`, commit
+  0784374d561435f7c787a555aeab8ede699ed298 of <https://git.musl-libc.org/git/musl>), never stored in this repository,
+  and changed only by one patch (`libc/patches`) and by the platform layer in `libc/glue` and `libc/shim`.
+  The `strerror` table (`libc/glue/strerror.c`) is not musl's and not copied from any platform: it is our own text (see `PROVENANCE.md`).
+- Licence: MIT. Copyright (c) 2005-2020 Rich Felker, et al. `src/stdlib/qsort.c` (smoothsort) is Copyright (C) 2011 by
+  Valentin Ochs under an MIT-style licence stated in the file. A binary that contains this code must carry the notice below.
+
+  > Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+  > documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+  > rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+  > persons to whom the Software is furnished to do so, subject to the following conditions:
+  >
+  > The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+  > Software.
+  >
+  > THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+  > WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+  > COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+  > OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 ## SwiftUI sources, `src/external/OpenSwiftUI` and its companions (submodules)
 
 Not part of this repository's own files; listed here because `SwiftUI.framework` is built from them
@@ -241,6 +264,28 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
   CommonCrypto's DES) and `XADMaster/StuffItXEnglishDictionary.c` (the dictionary of the StuffIt X "English"
   method, which therefore fails with an error). `src/external/unar/DARLING-NOTES.md` lists all of this.
 - Use: `/usr/bin/unar` and `/usr/bin/lsar` in the prefix, and `XADMaster.framework` as a private framework.
+
+## Moira, the 68k interpreter, `src/external/moira` (submodule)
+
+- Source: <https://github.com/dirkwhoffmann/Moira>, via `darlinghq/darling-moira` (`e9180ba7fca147a6a47c7dd3f58640eeef3e9b0a`, importing `Moira/` and `LICENSE` unmodified; `Tests/` omitted). Built by `src/startup/mldr/emu/m68k/CMakeLists.txt` and `src/startup/mldr/emu/m68k/macos/run.sh`.
+- Licence: MIT. Copyright (c) 2019 - 2026 Dirk W. Hoffmann (`Moira/LICENSE`).
+
+## FEX on macOS, the pinned fork and its externals (`src/startup/mldr/emu/fex/macos/`)
+
+- Source: `Zagrios/FEX` commit `ea5cd565957966dd12e8404cd955861b459e332f` (fork of FEX-Emu/FEX; MIT, Copyright (c) 2019 Ryan Houdek), fetched at build time by `fetch.sh`, unpatched, statically linked into `fex_host`.
+- Externals fetched at fork gitlinks: unordered_dense (MIT, Copyright (c) 2022 Martin Leitner-Ankerl), xxHash (BSD 2-clause, Copyright (c) 2012-2021 Yann Collet), fmt (MIT, Copyright (c) 2012 - present Victor Zverovich), range-v3 (Boost-1.0 plus UIUC/MIT and SGI/HP notices; unused under `FEX_DARWIN_CORE_ONLY`).
+- Externals vendored in the fork: Berkeley SoftFloat 3e (BSD 3-clause UC Regents 2011-2018; verbatim `COPYING.txt` fetched from official <http://www.jhauser.us/arithmetic/SoftFloat-3e.zip>, SHA-256 `21130ce885d35c1fe73fc1e1bf2244178167e05c6747cad5f450cc991714c746`, and mirrored at `ucb-bar/berkeley-softfloat-3` commit `7ba7965422693f5f45b41378481f25916673d3b1`, saved in `src/startup/mldr/emu/fex/macos/LICENSES/SoftFloat-3e-COPYING.txt`), tiny-json (MIT, Copyright (c) 2018 Rafa Garcia, unreferenced under `FEX_DARWIN_CORE_ONLY`). FEX's bundled `cephes` is excluded from the macOS `fex_host` link and replaced with FreeBSD `release/14.2.0` `lib/msun` (`c8918d6c7412fce87922e9bd7e4f5c7d7ca96eb7`, fetched at build time by `fetch_msun.sh`, BSD-2-Clause and SunPro permissive, licence saved in `src/startup/mldr/emu/fex/macos/LICENSES/FreeBSD-msun-LICENSE.txt`). Note: upstream Linux Darling (`src/startup/mldr/CMakeLists.txt`) still links FEX's bundled `cephes`.
+
+## macOS guest dyld port (`src/startup/mldr/macos/dyld-port/`)
+
+- Built at build time as a standalone freestanding APSL-2.0 executable (`$OUT/dyld`, zero dylib dependencies), separate from the GPL-3.0-only launcher and private `libSystem.B.dylib`.
+- Compiled sources fetched by `dyld-port/fetch.sh` (never vendored): `darlinghq/darling-dyld` (`94acd89299a124d630e202bb9b9d7e0c204d5306`, APSL-2.0 `APPLE_LICENSE`, modified at build time by `dyld-port/patches/` and linked with `dyld-port/rt/`); `darlinghq/darling-libplatform` (`d5342b321359e4f4a45aa6415b626e807419201f`, `src/simple/{string_io,getenv}.c` APSL-2.0, `LICENSE` Apache-2.0); `darlinghq/darling-libcxx` (`df392543`), `darlinghq/darling-libcxxabi` (`8c786fca`), and `darlinghq/darling-libunwind` (`dc0d2ed7`) (LLVM 19.1.7, Apache-2.0 with LLVM Exception `LICENSE.TXT`).
+- Headers-only fetched trees (`sysroot.py` / `build.sh` include wrappers only, never compiled): `darling-xnu` (`88f3e1a5`), `darling-Libc` (`522e7b87`), `darling-libpthread` (`34949164`, no top-level licence file noted), `darling-libdispatch` (`820e37e0`), `darling-libmalloc` (`8a3279fa`), `darling-cctools` (`4939165c`), `darling-architecture` (`48a4f981`), `darling-AvailabilityVersions` (`e28c029a`), `darling` (`528cdac6`).
+
+## macOS PowerPC emulator (`src/startup/mldr/emu/ppc/macos/`) and external cross-toolchain (`tests/mldr/macos/probes/toolchain/`)
+
+- `darlinghq/darling-dolphin-ppc` (`2abecd8f1c760292f37faed921a5844cd79efb1f`), GPL-2.0-or-later, fetched at build time and patched with `dolphin-ppc-darwin.patch`, statically linked with GPL-3.0 harness code into `ppc_host` / `ppcg_host`.
+- Build/test-time external toolchain (never linked into Darling runtime binaries): `darlinghq/cctools-port` (`538a29944ca9140a32806fb7108aae1fe67b9f34`, APSL-2.0) and GCC 16.2.0 (`powerpc-apple-darwin8-gcc`, GPL-3.0-or-later with GCC Runtime Library Exception 3.1). Any binary redistribution must carry the applicable APSL-2.0 / GPL / MIT notices and source offers.
 
 
 ## Quesa, `src/external/Quesa` (submodule)
