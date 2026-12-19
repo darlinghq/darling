@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "machsrv.h"
+#include "xpc_lookup.h"
+#include <errno.h>
+#include <spawn.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+extern char **environ;
+
+int machsrv_init(struct machsrv *s)
+{
+	memset(s, 0, sizeof *s);
+	mach_port_t t = mach_task_self();
+	if (mach_port_allocate(t, MACH_PORT_RIGHT_RECEIVE, &s->service)) return -1;
+	if (mach_port_insert_right(t, s->service, s->service, MACH_MSG_TYPE_MAKE_SEND)) return -1;
+	if (mach_port_allocate(t, MACH_PORT_RIGHT_PORT_SET, &s->set)) return -1;
+	return mach_port_move_member(t, s->service, s->set) ? -1 : 0;
+}
+
+int machsrv_add(struct machsrv *s, const char *name, mach_port_t port)
+{
+	if (s->ntable == MACHSRV_NAMES || strlen(name) >= MACHSRV_NAME_LEN) return -1;
+	strcpy(s->table[s->ntable].name, name);
+	s->table[s->ntable++].port = port;
+	return 0;
+}
+
+int machsrv_watch(struct machsrv *s, mach_port_t rcv) { return mach_port_move_member(mach_task_self(), rcv, s->set) ? -1 : 0; }
+
+int machsrv_spawn(struct machsrv *s, char *const argv[], pid_t *pid)
+{
+	posix_spawnattr_t at;
+	if (posix_spawnattr_init(&at)) return -1;
+	int rc = posix_spawnattr_setspecialport_np(&at, s->service, TASK_BOOTSTRAP_PORT);
+	if (!rc) rc = posix_spawn(pid, argv[0], NULL, &at, argv, environ);
+	posix_spawnattr_destroy(&at);
+	return rc ? -1 : 0;
+}
+
+static void send_reply(struct machsrv *s, void *buf, unsigned size)
+{
+	mach_msg_header_t *h = buf;
+	if (!size) return;
+	kern_return_t kr = mach_msg(h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, size, 0, 0, 0, 0);
+	if (s->log) fprintf(s->log, "reply kr=%x\n", kr);
+	if (kr) mach_msg_destroy(h); // the send-once right was not consumed
+}
+
+static void show(FILE *f, const char *s, unsigned n)
+{
+	for (unsigned i = 0; i < n && i < 64; i++) fputc(s[i] >= 32 && s[i] < 127 ? s[i] : '?', f);
+}
+
+// Returns 1 when the request's reply right was used (sent or destroyed with the reply).
+static int lookup(struct machsrv *s, mach_msg_header_t *m)
+{
+	const char *name = 0;
+	unsigned len = 0, rp = m->msgh_remote_port;
+	enum xl_status st = xl_parse_lookup(m, m->msgh_size, &name, &len);
+	unsigned char reply[512];
+	if (s->log) {
+		fprintf(s->log, "lookup status=%d name=", st);
+		if (st == XL_OK) show(s->log, name, len); else fputs("(none)", s->log);
+		fputc('\n', s->log);
+	}
+	if (!rp) return 0;
+	mach_port_t found = MACH_PORT_NULL;
+	if (st == XL_OK)
+		for (int i = 0; i < s->ntable; i++)
+			if (!strcmp(s->table[i].name, name)) found = s->table[i].port;
+	mach_port_t proxied = MACH_PORT_NULL;
+	if (!found && st == XL_OK) found = proxied = machsrv_proxy(s, name);
+	send_reply(s, reply, found ? xl_reply_ok(reply, sizeof reply, rp, found, getpid()) : xl_reply_error(reply, sizeof reply, rp, MACHSRV_BAD_NAME, getpid()));
+	if (proxied) {
+		mach_port_urefs_t refs = 0;
+		mach_port_deallocate(mach_task_self(), proxied);
+		mach_port_get_refs(mach_task_self(), proxied, MACH_PORT_RIGHT_SEND, &refs); // 0 once released; a leak shows as growth
+		if (s->log) fprintf(s->log, "proxy refs=%u\n", refs);
+	}
+	return 1;
+}
+
+int machsrv_serve(struct machsrv *s, pid_t pid, int *status)
+{
+	static union { mach_msg_header_t h; char b[MACHSRV_RCV_MAX]; } m;
+	for (;;) {
+		kern_return_t kr = mach_msg(&m.h, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0, sizeof m, s->set, 300, 0);
+		if (kr == MACH_RCV_TIMED_OUT) {
+			pid_t w = waitpid(pid, status, WNOHANG);
+			if (w == pid) return 0;
+			if (w < 0 && errno != EINTR) return -1;
+			continue;
+		}
+		if (kr) { if (s->log) fprintf(s->log, "rcv kr=%x\n", kr); continue; } // e.g. too large: already dropped, keep serving
+		int used = 0;
+		if (m.h.msgh_local_port == s->service && m.h.msgh_id == XL_LOOKUP_ID) used = lookup(s, &m.h);
+		else if (m.h.msgh_local_port != s->service && s->on_queue) { s->on_queue(s, &m.h); used = 1; }
+		else if (s->log) fprintf(s->log, "ignored id=%x\n", m.h.msgh_id);
+		if (!used && m.h.msgh_remote_port) mach_port_deallocate(mach_task_self(), m.h.msgh_remote_port);
+		m.h.msgh_bits &= MACH_MSGH_BITS_COMPLEX;
+		m.h.msgh_remote_port = m.h.msgh_local_port = MACH_PORT_NULL;
+		mach_msg_destroy(&m.h); // only the descriptors are left to release
+	}
+}
