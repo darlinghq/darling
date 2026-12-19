@@ -7,6 +7,8 @@
 #ifndef HVF_HV_VCPU_CONFIG__
 #define HVF_HV_VCPU_CONFIG__
 
+#if defined(__aarch64__) || defined(__arm64__)
+
 #include <Hypervisor/hv_base.h>
 #include <Hypervisor/hv_vcpu_types.h>
 
@@ -44,5 +46,7 @@ HV_EXPORT hv_return_t hv_vcpu_config_get_ccsidr_el1_sys_reg_values(
     uint64_t values[8]);
 
 HV_EXTERN_C_END
+
+#endif /* defined(__aarch64__) || defined(__arm64__) */
 
 #endif /* HVF_HV_VCPU_CONFIG__ */

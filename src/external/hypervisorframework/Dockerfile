@@ -21,6 +21,7 @@ WORKDIR /src
 
 COPY Hypervisor/       Hypervisor/
 COPY tests/            tests/
+COPY vendor/           vendor/
 COPY CMakeLists.txt    CMakeLists.txt
 COPY scripts/          scripts/
 COPY docs/             docs/

@@ -7,6 +7,8 @@
 #ifndef HVF_HV_GIC_CONFIG__
 #define HVF_HV_GIC_CONFIG__
 
+#if defined(__aarch64__) || defined(__arm64__)
+
 #include <Hypervisor/hv_base.h>
 #include <Hypervisor/hv_gic_types.h>
 
@@ -62,5 +64,7 @@ HV_EXPORT hv_return_t hv_gic_config_set_msi_interrupt_range(
     hv_gic_config_t config, uint32_t msi_intid_base, uint32_t msi_intid_count);
 
 HV_EXTERN_C_END
+
+#endif /* defined(__aarch64__) || defined(__arm64__) */
 
 #endif /* HVF_HV_GIC_CONFIG__ */

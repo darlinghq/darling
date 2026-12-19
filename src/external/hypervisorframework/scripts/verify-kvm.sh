@@ -3,10 +3,13 @@
 # verify-kvm.sh — build and run the full Hypervisor.framework test suite
 # against real Linux KVM.
 #
-# Run this on an arm64 Linux host (or inside a container on one) that has
-# /dev/kvm. It builds libHypervisor.so and the test binary, then executes the
-# end-to-end test: create a VM, map guest RAM, run a real AArch64 guest on a
-# vCPU, and verify the guest's side effects.
+# Run this on an arm64 or x86_64 Linux host (or inside a container on one)
+# that has /dev/kvm. It builds libHypervisor.so and the test binary for the
+# host architecture, then executes the end-to-end test: create a VM, map guest
+# RAM, run a real guest on a vCPU, and verify the guest's side effects.
+#
+#   arm64   AArch64 guest; hv_vcpu_* register and system-register API
+#   x86_64  long-mode x86_64 guest; hv_vcpu_read_register / VMCS API
 #
 # Usage: scripts/verify-kvm.sh
 #
@@ -26,11 +29,16 @@ if [[ -r /etc/os-release ]]; then
     . /etc/os-release && echo "distro:    ${PRETTY_NAME:-unknown}"
 fi
 
-if [[ "$(uname -m)" != "aarch64" && "$(uname -m)" != "arm64" ]]; then
-    echo
-    echo "WARNING: this backend targets arm64 guests."
-    echo "         Detected $(uname -m); the KVM ABI used here is arm64-specific."
-fi
+case "$(uname -m)" in
+    aarch64|arm64) echo "slice:     arm64 (AArch64 guest)" ;;
+    x86_64|amd64)  echo "slice:     x86_64 (long-mode guest)" ;;
+    *)
+        echo
+        echo "FAIL: no KVM backend for this architecture: $(uname -m)"
+        echo "      Supported: arm64 and x86_64."
+        exit 2
+        ;;
+esac
 
 if [[ ! -e /dev/kvm ]]; then
     echo

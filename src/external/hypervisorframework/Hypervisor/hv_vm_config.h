@@ -7,6 +7,8 @@
 #ifndef HVF_HV_VM_CONFIG__
 #define HVF_HV_VM_CONFIG__
 
+#if defined(__aarch64__) || defined(__arm64__)
+
 #include <Hypervisor/hv_base.h>
 #include <Hypervisor/hv_vm_types.h>
 
@@ -87,5 +89,7 @@ HV_EXPORT hv_return_t hv_vm_config_set_ipa_granule(hv_vm_config_t config,
                                                    hv_ipa_granule_t granule);
 
 HV_EXTERN_C_END
+
+#endif /* defined(__aarch64__) || defined(__arm64__) */
 
 #endif /* HVF_HV_VM_CONFIG__ */

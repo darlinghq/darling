@@ -10,6 +10,8 @@
 #ifndef HVF_HV_GIC__
 #define HVF_HV_GIC__
 
+#if defined(__aarch64__) || defined(__arm64__)
+
 #include <Hypervisor/hv_base.h>
 #include <Hypervisor/hv_gic_types.h>
 
@@ -125,5 +127,7 @@ HV_EXPORT hv_return_t hv_gic_set_state(const void *gic_state_data,
 HV_EXPORT hv_return_t hv_gic_reset(void);
 
 HV_EXTERN_C_END
+
+#endif /* defined(__aarch64__) || defined(__arm64__) */
 
 #endif /* HVF_HV_GIC__ */

@@ -1,9 +1,16 @@
 #
 # CMakeLists.txt — Hypervisor.framework (portable reimplementation)
 #
-# Primary target: arm64 Linux with KVM, producing libHypervisor.so.
-# Secondary target: macOS, producing Hypervisor.framework (a contract harness;
-# macOS has no /dev/kvm).
+# Two 64-bit slices, each with the backend its host can actually back:
+#
+#   arm64   Linux: hv_backend_linux.c (KVM ONE_REG + in-kernel vGICv3)
+#   x86_64  Linux: hv_backend_linux_x86.c (KVM x86 VMCS/registers/MSRs)
+#
+# On macOS both slices use hv_backend_macos.c, the no-device contract harness
+# (macOS has no /dev/kvm).
+#
+# Every backend translation unit carries its own slice guard and the guards
+# are complements, so exactly one of them is non-empty on any target.
 #
 cmake_minimum_required(VERSION 3.16)
 project(Hypervisor LANGUAGES C)
@@ -16,43 +23,40 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 #
-# Sources.
+# Sources.  All translation units are compiled on every platform; the slice
+# guards make the ones for another architecture compile to an empty object.
 #
 set(HV_PUBLIC_HEADERS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/Hypervisor)
 
 set(HV_SOURCES
     Hypervisor/hv_core.c
     Hypervisor/hv_gic.c
+    Hypervisor/hv_x86_core.c
+    Hypervisor/hv_backend_linux.c
+    Hypervisor/hv_backend_linux_x86.c
+    Hypervisor/hv_backend_macos.c
 )
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    list(APPEND HV_SOURCES Hypervisor/hv_backend_linux.c)
-    set(HV_BACKEND "kvm")
+    set(HV_BACKEND "kvm (arm64 / x86_64)")
 elseif(APPLE)
-    list(APPEND HV_SOURCES Hypervisor/hv_backend_macos.c)
-    set(HV_BACKEND "macos-contract")
+    set(HV_BACKEND "macos-contract (no device)")
 else()
     message(FATAL_ERROR
         "Unsupported platform '${CMAKE_SYSTEM_NAME}'. "
-        "This framework targets arm64 Linux (KVM) and macOS (contract harness).")
+        "This framework targets Linux (KVM) and macOS (contract harness).")
 endif()
 
 message(STATUS "Hypervisor.framework backend: ${HV_BACKEND}")
 
-# Prefer the system's kernel headers. Only if the system does not provide them
-# do we fall back to the vendored UAPI subset. The check must run *without* the
-# vendored directory on the include path, otherwise it always succeeds and the
-# fallback could never engage.
+#
+# The vendored Linux UAPI subset is selected by preprocessor per slice:
+# vendor/linux-uapi/asm/kvm.h redirects to vendor/linux-uapi-x86/asm/kvm.h
+# when __x86_64__ is defined, so one include path serves both slices and the
+# host's own architecture headers never leak into a cross-build.
+#
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    include(CheckIncludeFile)
-    check_include_file("linux/kvm.h" HAVE_SYSTEM_LINUX_KVM_H)
-
-    if(NOT HAVE_SYSTEM_LINUX_KVM_H)
-        message(STATUS "System linux/kvm.h not found; using vendored Linux UAPI headers")
-        include_directories(${CMAKE_CURRENT_SOURCE_DIR}/vendor/linux-uapi)
-    else()
-        message(STATUS "Using system Linux kernel headers")
-    endif()
+    include_directories(BEFORE ${CMAKE_CURRENT_SOURCE_DIR}/vendor/linux-uapi)
 endif()
 
 #
@@ -95,11 +99,18 @@ target_include_directories(Hypervisor PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Hypervisor>)
 
 #
-# Tests.
+# Tests.  Each slice has its own API surface, so the suite source is selected
+# by the target architecture.
 #
 enable_testing()
 
-add_executable(test_hypervisor tests/test_hypervisor.c)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
+    set(HV_TEST_SOURCE tests/test_hypervisor_x86.c)
+else()
+    set(HV_TEST_SOURCE tests/test_hypervisor.c)
+endif()
+
+add_executable(test_hypervisor ${HV_TEST_SOURCE})
 target_include_directories(test_hypervisor PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Hypervisor
     ${CMAKE_CURRENT_SOURCE_DIR}/tests)

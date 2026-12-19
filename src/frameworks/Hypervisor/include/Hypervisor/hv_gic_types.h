@@ -11,6 +11,8 @@
 #ifndef HVF_HV_GIC_TYPES__
 #define HVF_HV_GIC_TYPES__
 
+#if defined(__aarch64__) || defined(__arm64__)
+
 #include <Hypervisor/hv_base.h>
 #include <Hypervisor/hv_vcpu_types.h>
 #include <Hypervisor/hv_vm_types.h>
@@ -1659,5 +1661,7 @@ enum {
 };
 
 HV_EXTERN_C_END
+
+#endif /* defined(__aarch64__) || defined(__arm64__) */
 
 #endif /* HVF_HV_GIC_TYPES__ */

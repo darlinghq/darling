@@ -81,7 +81,7 @@ EOF
 fi
 
 SSH_OPTS=(-i id_ed25519 -p "$SSH_PORT" -o StrictHostKeyChecking=no
-          -o UserKnownHostsFile=/dev/null -o ConnectTimeout=8 -o BatchMode=yes)
+          -o UserKnownHostsFile=/dev/null -o ConnectTimeout=30 -o BatchMode=yes)
 
 stop_vm() {
     if [[ -f qemu.pid ]]; then
@@ -113,7 +113,7 @@ echo $! > qemu.pid
 
 echo "-- waiting for SSH (up to 15 minutes under emulation)"
 ready=0
-for _ in $(seq 1 180); do
+for _ in $(seq 1 360); do
     if ssh "${SSH_OPTS[@]}" ubuntu@127.0.0.1 'true' 2>/dev/null; then ready=1; break; fi
     sleep 5
 done

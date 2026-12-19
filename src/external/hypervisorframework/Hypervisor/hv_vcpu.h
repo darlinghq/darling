@@ -9,6 +9,8 @@
 #ifndef HVF_HV_VCPU__
 #define HVF_HV_VCPU__
 
+#if defined(__aarch64__) || defined(__arm64__)
+
 #include <Hypervisor/hv_base.h>
 #include <Hypervisor/hv_vcpu_types.h>
 
@@ -177,5 +179,7 @@ HV_EXPORT hv_return_t hv_vcpu_set_sme_zt0_reg(hv_vcpu_t vcpu,
                                               const hv_sme_zt0_uchar64_t *value);
 
 HV_EXTERN_C_END
+
+#endif /* defined(__aarch64__) || defined(__arm64__) */
 
 #endif /* HVF_HV_VCPU__ */

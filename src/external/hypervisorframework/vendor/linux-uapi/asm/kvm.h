@@ -20,6 +20,12 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+#if defined(__x86_64__)
+
+#include "../../linux-uapi-x86/asm/kvm.h"
+
+#else /* !__x86_64__ */
+
 #ifndef __ARM_KVM_H__
 #define __ARM_KVM_H__
 
@@ -526,3 +532,5 @@ struct reg_mask_range {
 #endif
 
 #endif /* __ARM_KVM_H__ */
+
+#endif /* __x86_64__ */

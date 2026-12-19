@@ -47,30 +47,29 @@ CXXFLAGS_COMMON=(
     -I"$SRC_DIR"
 )
 
+# All sources are compiled on both platforms; the per-slice guards make the
+# translation units for the other architecture empty objects.
+CORE_SRCS=("$SRC_DIR/hv_core.c" "$SRC_DIR/hv_gic.c" "$SRC_DIR/hv_x86_core.c")
+
 if [[ "$(uname -s)" == "Darwin" ]]; then
-    # Only the macOS conformance backend is compiled here; the KVM backend is
+    # Only the macOS conformance backend is compiled here; the KVM backends are
     # #if-guarded to Linux and would need real <linux/kvm.h> to build.
     BACKENDS=("$SRC_DIR/hv_backend_macos.c")
     PLATFORM_FLAGS=(-mmacosx-version-min=11.0)
     LINK_FLAGS=(-dynamiclib -install_name "@rpath/$NAME.framework/Versions/A/$NAME")
 else
-    BACKENDS=("$SRC_DIR/hv_backend_linux.c")
-    PLATFORM_FLAGS=()
+    BACKENDS=("$SRC_DIR/hv_backend_linux.c" "$SRC_DIR/hv_backend_linux_x86.c" "$SRC_DIR/hv_backend_macos.c")
+    # One include path for both slices: the vendored UAPI redirects asm/kvm.h
+    # by preprocessor, so the host's own kernel headers never leak in.
+    PLATFORM_FLAGS=(-I"$ROOT/vendor/linux-uapi")
     LINK_FLAGS=(-shared -Wl,-soname,lib$NAME.so)
-    # Use the system kernel headers when present; otherwise the vendored UAPI
-    # subset. Probed without the vendored path so the fallback can engage.
-    if printf '#include <linux/kvm.h>\n' | "$COMPILER" -E -x c - >/dev/null 2>&1; then
-        :
-    else
-        PLATFORM_FLAGS+=(-I"$ROOT/vendor/linux-uapi")
-    fi
 fi
 
 OBJDIR="$(mktemp -d)"
 trap 'rm -rf "$OBJDIR"' EXIT
 
 OBJS=()
-for src in "$SRC_DIR/hv_core.c" "$SRC_DIR/hv_gic.c" "${BACKENDS[@]}"; do
+for src in "${CORE_SRCS[@]}" "${BACKENDS[@]}"; do
     obj="$OBJDIR/$(basename "${src%.c}").o"
     echo "  CC   ${src#$ROOT/}"
     "$COMPILER" "${CXXFLAGS_COMMON[@]}" "${PLATFORM_FLAGS[@]}" -c "$src" -o "$obj"

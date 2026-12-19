@@ -13,6 +13,12 @@
 import XCTest
 import Hypervisor
 
+// The XCTest target drives the arm64 API surface (hv_vcpu_* / GIC / config).
+// Those symbols do not exist on the x86_64 slice, so the arm64 suite is
+// compiled only for arm64; the x86_64 C suite in tests/test_hypervisor_x86.c
+// covers the x86_64 surface.
+#if arch(arm64)
+
 // MARK: - Typed constants
 //
 // The C API uses fixed-width typedefs (hv_return_t is Int32, flag types are
@@ -221,3 +227,5 @@ final class VmLifecycleTests: XCTestCase {
         XCTAssertEqual(hv_vm_unmap(ipa, 1 << 20), HV_BADARG)
     }
 }
+
+#endif /* arch(arm64) */

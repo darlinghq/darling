@@ -1,3 +1,5 @@
+#if defined(__aarch64__) || defined(__arm64__)
+
 /*
  * hv_gic.c — public GICv3 API surface.
  *
@@ -415,3 +417,5 @@ hv_return_t hv_gic_set_state(const void *gic_state_data, size_t gic_state_size)
         return HV_NO_DEVICE;
     return hv_backend_gic_set_state(gic_state_data, gic_state_size);
 }
+
+#endif /* __aarch64__ || __arm64__ */

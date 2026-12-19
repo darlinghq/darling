@@ -1,13 +1,17 @@
-# Vendored Linux UAPI headers (arm64)
+# Vendored Linux UAPI headers (arm64 + x86_64)
 
 Minimal, unmodified subset of the Linux userspace API headers, vendored so the
 KVM backend (`Hypervisor/hv_backend_linux.c`) builds on a host that does not
 already provide kernel headers, and so the Xcode project can index the KVM ABI.
 
-Source: Ubuntu `linux-libc-dev` 6.8.0-155.155 (arm64).
+Source: Ubuntu `linux-libc-dev` 6.8.0-155.155 (arm64), plus the Linux v6.8
+x86 UAPI `arch/x86/include/uapi/asm/kvm.h` under `vendor/linux-uapi-x86/`.
 
-Only the 20 headers reachable from `linux/kvm.h` for arm64 are kept. Regenerate
-the list with:
+The 20 headers reachable from `linux/kvm.h` for arm64 are kept here. The x86
+slice reuses the common headers in this directory; `asm/kvm.h` redirects to
+`vendor/linux-uapi-x86/asm/kvm.h` when `__x86_64__` is defined, so the same
+include path works for both slices and the selection is done by the
+preprocessor. Regenerate the arm64 list with:
 
     clang -M -D__linux__=1 -D__aarch64__=1 \
           -I. -IHypervisor -Ivendor/linux-uapi \

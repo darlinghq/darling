@@ -1,11 +1,310 @@
 /*
- * Active exactly when hv_backend_linux.c is not: on macOS, and on Linux for
- * every slice the arm64 KVM backend does not cover (Darling's x86_64 slice).
- * On Darling's arm64 slice the KVM backend takes over and this file is empty,
- * so the two never define the same symbol.
+ * No-device backend.  Active on macOS (both slices) and on Linux for any
+ * slice the KVM backends do not cover: Linux arm64 is served by
+ * hv_backend_linux.c and Linux x86_64 by hv_backend_linux_x86.c.  The KVM
+ * guards and this guard are complements, so exactly one backend translation
+ * unit defines the backend interface on every supported slice.
  */
 #if (defined(__APPLE__) || defined(__linux__)) && \
-    !(defined(__linux__) && (defined(__aarch64__) || defined(__arm64__)))
+    !(defined(__linux__) && (defined(__aarch64__) || defined(__arm64__) || \
+                             defined(__x86_64__)))
+
+#if defined(__x86_64__) && !defined(__aarch64__) && !defined(__arm64__)
+
+/*
+ * hv_backend_macos.c — no-device x86_64 backend.
+ *
+ * macOS has no /dev/kvm and this framework must not recurse into Apple's own
+ * hypervisor, so the x86_64 slice reports HV_NO_DEVICE from hv_vm_create().
+ * The backend exists so the framework builds, links and exposes the x86_64
+ * entry points on macOS, matching the arm64 conformance harness below.
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+#include "hv_x86_internal.h"
+
+hv_return_t hv_x86_backend_probe_vm(void)
+{
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_capability(uint32_t capability, uint64_t *value)
+{
+    if (value == NULL)
+        return HV_BAD_ARGUMENT;
+    if (capability == HV_CAP_VCPUMAX) {
+        *value = 0;
+        return HV_SUCCESS;
+    }
+    if (capability == HV_CAP_ADDRSPACEMAX) {
+        *value = 1;
+        return HV_SUCCESS;
+    }
+    return HV_BAD_ARGUMENT;
+}
+
+hv_return_t hv_x86_backend_create_vm(hv_x86_vm_t *vm, hv_vm_options_t flags)
+{
+    (void)flags;
+    vm->kvm_fd = -1;
+    vm->vm_fd = -1;
+    vm->max_vcpus = 0;
+    vm->irqchip = false;
+    return HV_NO_DEVICE;
+}
+
+void hv_x86_backend_destroy_vm(hv_x86_vm_t *vm)
+{
+    vm->kvm_fd = -1;
+    vm->vm_fd = -1;
+}
+
+hv_return_t hv_x86_backend_mem_map(void *addr, hv_gpaddr_t gpa, size_t size,
+                                   hv_memory_flags_t flags)
+{
+    (void)addr; (void)gpa; (void)size; (void)flags;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_mem_unmap(hv_gpaddr_t gpa, size_t size)
+{
+    (void)gpa; (void)size;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_mem_protect(hv_gpaddr_t gpa, size_t size,
+                                       hv_memory_flags_t flags)
+{
+    (void)gpa; (void)size; (void)flags;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_vcpu_create(hv_x86_vcpu_t *st, uint32_t kvm_id)
+{
+    (void)st; (void)kvm_id;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_vcpu_destroy(hv_x86_vcpu_t *st)
+{
+    (void)st;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_vcpu_run(hv_x86_vcpu_t *st)
+{
+    (void)st;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_vcpu_kick(hv_x86_vcpu_t *st)
+{
+    (void)st;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_vcpu_invalidate_tlb(hv_x86_vcpu_t *st)
+{
+    (void)st;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_vcpu_set_tsc(hv_x86_vcpu_t *st, uint64_t tsc)
+{
+    (void)st; (void)tsc;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_vcpu_set_tsc_relative(hv_x86_vcpu_t *st,
+                                                 int64_t offset)
+{
+    (void)st; (void)offset;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_vcpu_vmx_status(hv_x86_vcpu_t *st, uint32_t *status)
+{
+    (void)st; (void)status;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_vcpu_read_fpstate(hv_x86_vcpu_t *st, void *buffer,
+                                             size_t size)
+{
+    (void)st; (void)buffer; (void)size;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_vcpu_write_fpstate(hv_x86_vcpu_t *st,
+                                              const void *buffer, size_t size)
+{
+    (void)st; (void)buffer; (void)size;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_vcpu_read_msr(hv_x86_vcpu_t *st, uint32_t msr,
+                                         uint64_t *value)
+{
+    (void)st; (void)msr; (void)value;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_vcpu_write_msr(hv_x86_vcpu_t *st, uint32_t msr,
+                                          uint64_t value)
+{
+    (void)st; (void)msr; (void)value;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_vcpu_msr_supported(hv_x86_vcpu_t *st, uint32_t msr,
+                                              bool *readable, bool *writable)
+{
+    (void)st; (void)msr; (void)readable; (void)writable;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_vmcs_read(hv_x86_vcpu_t *st, uint32_t field,
+                                     uint64_t *value)
+{
+    (void)st; (void)field; (void)value;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_vmcs_write(hv_x86_vcpu_t *st, uint32_t field,
+                                      uint64_t value)
+{
+    (void)st; (void)field; (void)value;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_vmcs_cap_write(hv_x86_vcpu_t *st, uint32_t field,
+                                          uint64_t *allowed_0,
+                                          uint64_t *allowed_1)
+{
+    (void)st; (void)field; (void)allowed_0; (void)allowed_1;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_vmx_read_capability(hv_vmx_capability_t field,
+                                               uint64_t *value)
+{
+    (void)field; (void)value;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_vmx_get_msr_info(hv_vmx_msr_info_t field,
+                                            uint64_t *value)
+{
+    (void)field; (void)value;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_vmx_set_apic_address(hv_x86_vcpu_t *st,
+                                                hv_gpaddr_t gpa)
+{
+    (void)st; (void)gpa;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_vcpu_exit_info(hv_x86_vcpu_t *st,
+                                          hv_vm_exitinfo_t *code)
+{
+    (void)st; (void)code;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_lapic_set_intr(hv_x86_vcpu_t *st, uint8_t vector,
+                                          hv_apic_intr_trigger_t trigger)
+{
+    (void)st; (void)vector; (void)trigger;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_lapic_msi(uint64_t addr, uint64_t data)
+{
+    (void)addr; (void)data;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_ioapic_assert_irq(int intin, bool level)
+{
+    (void)intin; (void)level;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_send_ioapic_intr(uint64_t data)
+{
+    (void)data;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_ioapic_read(hv_gpaddr_t gpa, uint32_t *data)
+{
+    (void)gpa; (void)data;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_ioapic_write(hv_gpaddr_t gpa, uint32_t data)
+{
+    (void)gpa; (void)data;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_ioapic_get_state(hv_ioapic_state_ext_t *state)
+{
+    (void)state;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_ioapic_put_state(
+    const hv_ioapic_state_ext_t *state)
+{
+    (void)state;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_atpic_assert_irq(int irq, bool level)
+{
+    (void)irq; (void)level;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_vcpu_apic_read(hv_x86_vcpu_t *st, uint32_t offset,
+                                          uint32_t *data)
+{
+    (void)st; (void)offset; (void)data;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_vcpu_apic_write(hv_x86_vcpu_t *st, uint32_t offset,
+                                           uint32_t data, bool *no_side_effect)
+{
+    (void)st; (void)offset; (void)data; (void)no_side_effect;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_vcpu_apic_get_state(hv_x86_vcpu_t *st,
+                                               hv_apic_state_ext_t *state)
+{
+    (void)st; (void)state;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_vcpu_apic_put_state(
+    hv_x86_vcpu_t *st, const hv_apic_state_ext_t *state)
+{
+    (void)st; (void)state;
+    return HV_NO_DEVICE;
+}
+
+hv_return_t hv_x86_backend_vcpu_inject_extint(hv_x86_vcpu_t *st)
+{
+    (void)st;
+    return HV_NO_DEVICE;
+}
+
+#else  /* arm64 no-device conformance harness */
 
 /*
  * hv_backend_macos.c — no-device backend for Hypervisor.framework.
@@ -519,7 +818,9 @@ hv_return_t hv_backend_get_feature_reg(hv_sys_reg_t reg, uint64_t *value)
 }
 
 
-#else  /* Linux/arm64: hv_backend_linux.c provides the backend instead */
+#endif /* x86_64 vs arm64 no-device backend */
+
+#else  /* Linux arm64/x86_64: the KVM backends provide the backend instead */
 
 typedef int hv_backend_macos_unused_t;
 

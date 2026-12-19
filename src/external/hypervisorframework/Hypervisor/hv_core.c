@@ -1,3 +1,5 @@
+#if defined(__aarch64__) || defined(__arm64__)
+
 /*
  * hv_core.c — backend-independent implementation of the Hypervisor.framework
  *             arm64 API surface.
@@ -842,3 +844,5 @@ hv_return_t hv_vcpu_set_sme_zt0_reg(hv_vcpu_t vcpu, const hv_sme_zt0_uchar64_t *
     (void)vcpu; (void)value;
     return HV_UNSUPPORTED;
 }
+
+#endif /* __aarch64__ || __arm64__ */

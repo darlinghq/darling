@@ -7,6 +7,8 @@
 #ifndef HVF_HV_SME_CONFIG__
 #define HVF_HV_SME_CONFIG__
 
+#if defined(__aarch64__) || defined(__arm64__)
+
 #include <Hypervisor/hv_base.h>
 
 HV_EXTERN_C_BEGIN
@@ -18,5 +20,7 @@ HV_EXTERN_C_BEGIN
 HV_EXPORT hv_return_t hv_sme_config_get_max_svl_bytes(size_t *value);
 
 HV_EXTERN_C_END
+
+#endif /* defined(__aarch64__) || defined(__arm64__) */
 
 #endif /* HVF_HV_SME_CONFIG__ */
