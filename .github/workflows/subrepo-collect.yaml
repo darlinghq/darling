@@ -26,6 +26,7 @@ jobs:
   # The same gate as in actions.yaml: branches of this repository wait for approval in the
   # ci-approval environment, pushes to the default branch and pull requests from forks do not.
   approval:
+    name: Approval gate (branches of this repository)
     if: >-
       !(github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) &&
       !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
@@ -37,6 +38,7 @@ jobs:
   # The image the unit jobs run in (null when it is not there and cannot be built: the jobs then install the
   # dependencies themselves).
   image:
+    name: CI image
     needs: approval
     if: ${{ !cancelled() && (needs.approval.result == 'success' || needs.approval.result == 'skipped') }}
     permissions:
@@ -46,6 +48,7 @@ jobs:
 
   # Computes the key of every unit and slice and asks the store which ones it has.
   plan:
+    name: Plan the units to build
     needs: [approval, image]
     if: ${{ !cancelled() && (needs.approval.result == 'success' || needs.approval.result == 'skipped') }}
     runs-on: ubuntu-latest

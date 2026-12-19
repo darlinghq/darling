@@ -100,6 +100,7 @@ env:
 
 jobs:
   fex-shim:
+    name: Build FEXCore and the shim, run their tests
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     steps:
