@@ -8,6 +8,7 @@ struct service { int (*create)(void **, void *(*)(void *, void *), void *, void 
 extern void libsystem_thread_init(char **apple);
 extern void *libsystem_thread_entry(void *fn, void *arg);
 extern int libsystem_thread_registered(void);
+void libsystem_tlv_thread_exit(void) {} /* the thread-local storage code is not linked into this test */
 
 static void *fake_self(void) { return (void *)pthread_self(); }
 static struct service fake = { 0, 0, 0, 0, fake_self };

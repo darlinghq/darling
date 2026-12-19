@@ -3,6 +3,7 @@
 // (read only, kernel-set), runs its function, then its cleanup.
 typedef unsigned long size_t;
 typedef unsigned long u64;
+#include "libsystem_thread.h"
 
 extern long write(int, const void *, size_t);
 extern void _exit(int);
@@ -17,7 +18,7 @@ struct service {
 };
 
 enum { SLOTS = 256, KEYS = 64, DTOR_ROUNDS = 4 };
-struct thr { u64 key; void *host; int err; const void *vals[KEYS]; };
+struct thr { u64 key; void *host; int err; struct tlv_state tlv; const void *vals[KEYS]; };
 static int fallback_errno; // before the thread is registered
 static struct thr table[SLOTS]; // key 0 marks a free slot (see known-issues.md, stage 6: a thread whose masked tpidrro_el0 is 0 would not register)
 static volatile int table_lock;  // short critical sections that never block
@@ -46,7 +47,7 @@ static void register_self(void)
 	u64 k = self_key();
 	tlock();
 	for (int i = 0; i < SLOTS; i++)
-		if (!table[i].key) { table[i].key = k; table[i].host = svc ? svc->self() : 0; for (int v = 0; v < KEYS; v++) table[i].vals[v] = 0; table[i].err = fallback_errno; tunlock(); return; }
+		if (!table[i].key) { table[i].key = k; table[i].host = svc ? svc->self() : 0; for (int v = 0; v < KEYS; v++) table[i].vals[v] = 0; table[i].err = fallback_errno; table[i].tlv = (struct tlv_state){ 0, 0, 0 }; tunlock(); return; }
 	tunlock();
 	die("libSystem: too many live threads\n");
 }
@@ -110,6 +111,13 @@ __attribute__((visibility("hidden"))) int libsystem_thread_id(void)
 	return t ? (int)(t - table) + 1 : 0x3fffffff;
 }
 
+static struct tlv_state fallback_tlv; // before the thread is registered
+struct tlv_state *libsystem_tlv_state(void)
+{
+	struct thr *t = self_thr();
+	return t ? &t->tlv : &fallback_tlv;
+}
+
 // Thread-specific keys: 64 per process, each with an optional destructor that runs at thread exit.
 static void (*key_dtor[KEYS])(void *);
 static char key_used[KEYS];
@@ -164,6 +172,7 @@ static void thread_cleanup(void)
 		}
 		if (!ran) break;
 	}
+	libsystem_tlv_thread_exit(); // last: a destructor above may have touched thread-local variables
 	unregister_self();
 }
 

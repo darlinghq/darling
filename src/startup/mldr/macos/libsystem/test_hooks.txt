@@ -2,3 +2,4 @@ _libsystem_thread_entry
 _libsystem_thread_registered
 _libsystem_thread_key
 _libsystem_thread_live
+_libsystem_heap_bumped

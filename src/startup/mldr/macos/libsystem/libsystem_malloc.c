@@ -20,6 +20,7 @@ enum { SMALL_MAX = 0x20000, ARENA = 0x40000, NBINS = 48 };
 struct blk { size_t size, state; };
 static struct blk *bins[NBINS];
 static char *arena, *arena_end;
+static size_t bumped; // bytes taken from the arenas and mapped blocks so far: the tests' measure of a leak
 
 static void heap_die(const char *msg)
 {
@@ -61,6 +62,7 @@ static void *malloc_locked(size_t n)
 		if (b == (struct blk *)-1) return 0; // mmap set errno
 		b->size = total - sizeof *b;
 		b->state = ST_BIG;
+		bumped += total;
 		return b + 1;
 	}
 	size_t sz;
@@ -79,6 +81,7 @@ static void *malloc_locked(size_t n)
 	}
 	b = (struct blk *)arena;
 	arena += total;
+	bumped += total;
 	b->size = sz;
 	b->state = ST_USED;
 	return b + 1;
@@ -108,6 +111,8 @@ static void free_locked(void *p)
 	*(struct blk **)p = bins[c];
 	bins[c] = b;
 }
+
+size_t libsystem_heap_bumped(void) { return bumped; }
 
 size_t malloc_size(const void *p) { return p ? ((const struct blk *)p - 1)->size : 0; }
 
