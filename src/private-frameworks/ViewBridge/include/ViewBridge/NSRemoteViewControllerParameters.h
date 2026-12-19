@@ -19,6 +19,6 @@
 
 #import <ViewBridge/NSRemoteViewControllerParametersForService.h>
 
-@interface NSRemoteViewControllerParameters : NSRemoteViewControllerParametersForService
+@interface NSRemoteViewControllerParameters : NSRemoteViewControllerParametersForService <NSCopying, NSCoding>
 
 @end

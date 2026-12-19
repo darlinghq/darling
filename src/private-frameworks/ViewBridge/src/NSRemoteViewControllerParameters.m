@@ -20,9 +20,20 @@
 #import <ViewBridge/NSRemoteViewControllerParameters.h>
 #import <darling-stub-forwarding.h>
 
-// On macOS 26.1 instances respond to copyWithZone:, encodeWithCoder: and initWithCoder: (probe X84b). Here they are
-// stubbed: the class has no stored state to copy or encode, and the selectors go to the stub handler below.
+// On macOS 26.1 instances respond to copyWithZone:, encodeWithCoder: and initWithCoder: (probe X84b). The class has no
+// stored state here, so a copy is the object itself, encoding writes nothing and decoding makes a plain instance.
 @implementation NSRemoteViewControllerParameters
+
+- (id)copyWithZone:(NSZone *)zone {
+    return [self retain];
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder {
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder {
+    return [super init];
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

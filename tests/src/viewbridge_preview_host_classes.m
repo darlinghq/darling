@@ -26,6 +26,8 @@ static void checkClass(NSString *name, NSString *superName)
 int main(void)
 {
 	@autoreleasepool {
+		id parameters = [[[NSClassFromString(@"NSRemoteViewControllerParameters") alloc] init] autorelease];
+		CHECK([[parameters copy] autorelease] != nil);
 		checkClass(@"NSPreviewHostViewController", @"NSViewController");
 		checkClass(@"NSPreviewHostViewControllerParameters", @"NSObject");
 		checkClass(@"NSRemoteViewControllerParameters", @"NSRemoteViewControllerParametersForService");
