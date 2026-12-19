@@ -22,7 +22,7 @@ done
 while read -r f; do [ -f "$f" ] || { echo "FAIL: missing source $f"; exit 1; }; done < "$G/files.txt"
 # object names are unique by directory plus file name, so two sources named alike never overwrite each other
 objname() { local n="${1#$M/}"; n="${n#$P/}"; n="${n#$HERE/}"; echo "$O/$(echo "${n%.c}" | tr '/' '_').o"; }
-compile() { clang @"$G/cflags.rsp" -c "$1" -o "$(objname "$1")"; }
+compile() { case "$1" in "$P"/*) clang @"$G/cflags.rsp" -I"$M/$(dirname "${1#$P/}")" -c "$1" -o "$(objname "$1")" ;; *) clang @"$G/cflags.rsp" -c "$1" -o "$(objname "$1")" ;; esac; }
 printf '%s\n' "${CF[@]}" > "$G/cflags.rsp"
 export -f compile objname; export M HERE G O P
 while read -r f; do objname "$f"; done < "$G/files.txt" > "$G/objs.txt" # the link takes exactly these, never leftovers of an older list

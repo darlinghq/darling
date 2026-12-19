@@ -37,5 +37,6 @@ exports:
                        _bootstrap_register, _bootstrap_check_in,
                        _getopt, _optarg, _optind, _opterr, _optopt, _optreset,
                        _setenv, _unsetenv, _qsort_r, _rand, _srand, _strerror_r,
-                       _time, _clock, _difftime, _sleep, _usleep ]
+                       _time, _clock, _difftime, _sleep, _usleep,
+                       _gmtime, _gmtime_r, _timegm, _strftime ]
 ...

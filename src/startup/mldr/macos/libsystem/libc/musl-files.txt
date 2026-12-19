@@ -142,3 +142,12 @@ src/env/setenv.c
 src/env/unsetenv.c
 src/env/putenv.c
 src/time/difftime.c
+src/time/gmtime.c
+src/time/gmtime_r.c
+src/time/timegm.c
+src/time/__secs_to_tm.c
+src/time/__tm_to_secs.c
+src/time/__year_to_secs.c
+src/time/__month_to_secs.c
+src/time/strftime.c
+src/locale/langinfo.c
