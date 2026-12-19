@@ -657,6 +657,10 @@ class Glue:
                 funcs.append(self.trap(t, variant24=True))
                 rows24.append(self.row(t, "cg24_" + t["name"], 0x0BFF if t["word"] & 0x800 else 0x0FFF, 1))
             mask = 0x0BFF if t["word"] & 0x800 else 0x0FFF  # a Toolbox trap ignores the auto-pop bit
+            if t["word"] & ~0x0400 in (0xA004, 0xA005, 0xA006):
+                # The Device Manager's _Control, _Status and _KillIO take the IMMED modifier (bit 9: run the call now instead of queueing it;
+                # Inside Macintosh: Devices). Darling serves the calls at once in the caller's thread, so IMMED is the plain call.
+                mask &= ~0x0200
             key = (t["word"] & mask, (t["sel"] & self.selector_of(t)[1]) if t["disp"] else -1)
             if key in seen:
                 raise GlueError("%s and %s have the same trap word %04X and selector" % (seen[key], t["name"], t["word"]))
