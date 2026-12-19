@@ -51,7 +51,7 @@ int main(void)
 		CHECK(picker != nil);
 		CHECK(picker == [SCContentSharingPicker sharedPicker]);
 		CHECK(!picker.active);
-		CHECK(picker.maximumStreamCount == nil);
+		CHECK([picker.maximumStreamCount isEqualToNumber:@1]);  // test_quirk_defaults
 		CHECK(picker.defaultConfiguration != nil);
 
 		picker.active = YES;
@@ -63,7 +63,7 @@ int main(void)
 		CHECK(picker.maximumStreamCount == nil);
 
 		SCContentSharingPickerConfiguration *config = [[SCContentSharingPickerConfiguration alloc] init];
-		CHECK(config.allowedPickerModes == 0);
+		CHECK(config.allowedPickerModes == 31);  // test_quirk_defaults: every mode
 		CHECK(config.allowsChangingSelectedContent);
 		CHECK([config.excludedWindowIDs count] == 0);
 		CHECK([config.excludedBundleIDs count] == 0);

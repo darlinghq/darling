@@ -1247,6 +1247,12 @@ static void SCDisplayStreamStopped(SCStream *stream)
     self = [super init];
     if (self != nil)
     {
+        // QUIRK: a new configuration allows every picker mode and a new picker reports a stream limit of 1, although
+        // both properties are optional in the header. Not documented. Evidence: black-box observation on macOS 26.7.3
+        // (tier 2, probe sck of round r12b). Test: screencapturekit_content_sharing_picker (test_quirk_defaults)
+        _allowedPickerModes = SCContentSharingPickerModeSingleWindow | SCContentSharingPickerModeMultipleWindows |
+            SCContentSharingPickerModeSingleApplication | SCContentSharingPickerModeMultipleApplications |
+            SCContentSharingPickerModeSingleDisplay;
         _excludedWindowIDs = @[];
         _excludedBundleIDs = @[];
         _allowsChangingSelectedContent = YES;
@@ -1322,6 +1328,7 @@ static void SCDisplayStreamStopped(SCStream *stream)
     {
         _observers = [[NSHashTable weakObjectsHashTable] retain];
         _defaultConfiguration = [[SCContentSharingPickerConfiguration alloc] init];
+        _maximumStreamCount = [@1 retain];
     }
     return self;
 }
