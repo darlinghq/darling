@@ -195,6 +195,29 @@ is Darling's own sources built for ppc.
   `MachPort.swift`. The source checkout retains its original notices and the build installs
   `LICENSE.txt` under `share/licenses/darling-swift-system`.
 
+## musl libc, the C library of the macOS private libSystem (`src/startup/mldr/macos/libsystem/libc`)
+
+- What: the string, stdlib, ctype, stdio and printf code of musl libc 1.2.5, compiled into the private
+  `libSystem.B.dylib` of the macOS port. It is fetched at build time (`libc/fetch.sh`, commit
+  0784374d561435f7c787a555aeab8ede699ed298 of <https://git.musl-libc.org/git/musl>), never stored in this repository,
+  and changed only by one patch (`libc/patches`) and by the platform layer in `libc/glue` and `libc/shim`.
+  The `strerror` table (`libc/glue/strerror.c`) is not musl's and not copied from any platform: it is our own text (see `PROVENANCE.md`).
+- Licence: MIT. Copyright (c) 2005-2020 Rich Felker, et al. `src/stdlib/qsort.c` (smoothsort) is Copyright (C) 2011 by
+  Valentin Ochs under an MIT-style licence stated in the file. A binary that contains this code must carry the notice below.
+
+  > Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+  > documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+  > rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+  > persons to whom the Software is furnished to do so, subject to the following conditions:
+  >
+  > The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+  > Software.
+  >
+  > THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+  > WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+  > COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+  > OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 ## SwiftUI sources, `src/external/OpenSwiftUI` and its companions (submodules)
 
 Not part of this repository's own files; listed here because `SwiftUI.framework` is built from them
@@ -242,6 +265,34 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
   method, which therefore fails with an error). `src/external/unar/DARLING-NOTES.md` lists all of this.
 - Use: `/usr/bin/unar` and `/usr/bin/lsar` in the prefix, and `XADMaster.framework` as a private framework.
 
+
+## Moira, the 68k interpreter, `src/external/moira` (submodule)
+
+- Source: <https://github.com/dirkwhoffmann/Moira>, through the `darlinghq/darling-moira` submodule fork (commit
+  `e9180ba7fca147a6a47c7dd3f58640eeef3e9b0a`, importing upstream `Moira/` and `LICENSE` unmodified with `Tests/` omitted).
+  Only the `Moira/` core directory is built, by `src/startup/mldr/emu/m68k/CMakeLists.txt` and by
+  `src/startup/mldr/emu/m68k/macos/run.sh`.
+- Licence: MIT. Copyright (c) 2019 - 2026 Dirk W. Hoffmann (`Moira/LICENSE`). The upstream testing apps carry other licences
+  and are not present. A binary that links Moira must carry the MIT notice, which is the text printed under FEX above with
+  this copyright line.
+
+## FEX on macOS, the pinned fork and its externals (`src/startup/mldr/emu/fex/macos/`)
+
+- What: the macOS harness `fex_host` builds FEXCore from `Zagrios/FEX` at commit `ea5cd565957966dd12e8404cd955861b459e332f`
+  (a fork of FEX-Emu/FEX; its `LICENSE` is the MIT text of the FEX section above, Copyright (c) 2019 Ryan Houdek). The
+  tree is fetched by `fetch.sh` at exact commits, never stored in this repository, with no local patch. `PROVENANCE.md` in
+  `src/startup/mldr/macos/` records the pin and the fork choice.
+- Externals fetched at the fork's gitlink commit: unordered_dense (MIT, Copyright (c) 2022 Martin Leitner-Ankerl), xxHash
+  (BSD 2-clause, Copyright (c) 2012-2021 Yann Collet), fmt (MIT, Copyright (c) 2012 - present Victor Zverovich and {fmt}
+  contributors) and range-v3 (header-only, unused by FEXCore under `FEX_DARWIN_CORE_ONLY`; `LICENSE.txt` lists Boost Software
+  License 1.0 plus libc++ UIUC/MIT Copyright (c) 2009-2014, Stepanov & McJones Copyright (c) 2009, and SGI/HP STL notices).
+- Externals vendored inside the fork: Berkeley SoftFloat 3e (by John R. Hauser; BSD 3-clause in source headers,
+  Copyright 2011-2018 The Regents of the University of California, no LICENSE file; linked into FEXCore), tiny-json (MIT,
+  Copyright (c) 2018 Rafa Garcia; built as `libtiny-json.a` and passed to `fex_host`, unreferenced under `FEX_DARWIN_CORE_ONLY`)
+  and cephes (linked into FEXCore; its `LICENSE` says "BSD licensed" and quotes the netlib notice). The cephes relicensing
+  rests on an email from the author reproduced in that file, not a signed grant: flag it for legal review before a binary
+  that links it ships.
+- A shipped binary must carry each applicable notice above. Nothing here has shipped yet.
 
 ## Quesa, `src/external/Quesa` (submodule)
 
