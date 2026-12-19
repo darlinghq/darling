@@ -27,6 +27,7 @@ int vfprintf(FILE *__restrict, const char *__restrict, va_list);
 int vsprintf(char *__restrict, const char *__restrict, va_list);
 int vsnprintf(char *__restrict, size_t, const char *__restrict, va_list);
 int vasprintf(char **, const char *, va_list);
+int sscanf(const char *__restrict, const char *__restrict, ...);
 int puts(const char *);
 int putchar(int);
 int putc(int, FILE *);

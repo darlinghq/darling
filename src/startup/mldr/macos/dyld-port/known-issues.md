@@ -69,8 +69,7 @@ defaults and the host libSystem are the D0 reference (stdout, stderr and exit st
 - **Single-threaded (stage 4 text, fixed in stage 6).** FILE locks, `__lock`, the heap, `errno` and `pthread` are thread-aware now; see Stage 6, below. setjmp has no thread state.
 - **Floating point**: printf and strtod work (musl's, with `long double` = double as on arm64 Darwin); `math.h` is not exported (only the few helpers
   printf needs, unexported). `%a` is musl's format. `printf("%Lf")` takes a 64-bit long double like the platform's.
-- **Locale and wide characters**: C locale only, `MB_CUR_MAX` is 4 (UTF-8), `setlocale`, `wchar` functions, `iconv`, `wprintf` and `scanf`/`sscanf`
-  are absent; `isalpha(200)` is 0. `strerror` covers errno 0 to 107 in our own wording, with the conventional phrase kept for 27 of them (`glue/strerror.c`, `libc/strerror_kept.tsv`); the other texts differ from the platform's by design (`strerror(0)` is "No error"). The unknown-number buffer of `strerror` is static and not thread-safe; `strerror_r` (XSI form) is thread-safe.
+- **Locale and wide characters**: C locale only, `MB_CUR_MAX` is 4 (UTF-8), `setlocale`, `wchar` functions, `iconv`, `wprintf` and the `scanf` family other than `sscanf` are absent; `isalpha(200)` is 0. `strerror` covers errno 0 to 107 in our own wording, with the conventional phrase kept for 27 of them (`glue/strerror.c`, `libc/strerror_kept.tsv`); the other texts differ from the platform's by design (`strerror(0)` is "No error"). The unknown-number buffer of `strerror` is static and not thread-safe; `strerror_r` (XSI form) is thread-safe.
 - **stdio buffering**: musl's policy: stdout is line buffered only when `isatty(1)` at startup, otherwise fully buffered (1024 bytes, `BUFSIZ`), stderr unbuffered, stdin
   buffered; `exit` flushes after the `atexit` handlers, `_exit` and `abort` do not (same as the platform). `fflush(NULL)` walks only streams opened with `fopen`/`fdopen` plus the three standard streams.
 - **malloc (one lock for the whole heap since stage 6) never coalesces or splits and never returns small blocks to the system**: a freed block goes back to its size class (quarter-octave
@@ -80,7 +79,7 @@ defaults and the host libSystem are the D0 reference (stdout, stderr and exit st
 - **No signals**: `abort` is `kill(getpid(), SIGABRT)` then `_exit(134)`; `setjmp` does not save the signal mask (`sigsetjmp` is the same code).
   `__stack_chk_fail` writes a line and aborts.
 - **Not exported yet** (a real program will want them): 
-  `sscanf`/`scanf`/`fscanf`, `fgetpos`, `tmpfile`, `popen`, `system`, `putenv`, the `mem*`
+  `scanf`/`fscanf`/`vsscanf` and the other `scanf` forms, `fgetpos`, `tmpfile`, `popen`, `system`, `putenv`, the `mem*`
   functions of `<malloc/malloc.h>` other than `malloc_size`, `stat` family wrappers beyond the BSD stubs, `readdir`, `mkdir`.
 - **setenv and unsetenv** (musl's) are not thread-safe: nothing locks the environment array, so two threads changing it at once can corrupt it. Values set are never freed on exit.
 - **rand and srand** are Park and Miller's minimal standard generator (`glue/rand.c`), as the platform's: seed 1 by default, a zero state acts as 123459876. `srandom`, `random` and `rand_r` are absent.
@@ -88,6 +87,7 @@ defaults and the host libSystem are the D0 reference (stdout, stderr and exit st
 - **time, clock, sleep and usleep**: `time` is `gettimeofday` seconds, `clock` is user plus system CPU time from `getrusage` in microseconds (`CLOCKS_PER_SEC` is 1000000), `sleep` and `usleep` sit on `nanosleep`
   and are never cut short (there are no signals), so `sleep` returns 0. No timezone code: `localtime`, `mktime` and `tzset` are absent.
   `gmtime`, `gmtime_r`, `timegm` and `strftime` (musl's, C locale, plus `libc/patches/0006-strftime-z-utc.patch`) always report UTC: `%z` ignores `tm_gmtoff` and prints `+0000` (matching the platform under `TZ=UTC`), `%Z` prints `tm_zone` when set and `UTC` when null. A year above 9999 prints as `+10000` (the platform prints `10000`), and the corpus leaves out years below 1900 where the platform's `timegm` does not round-trip.
+- **sscanf** is musl's (`vfscanf.c`, `vsscanf.c`, C locale). `%lc`, `%ls`, `%m` and `%p` are not compared with the platform, and inputs that overflow a conversion are not either (undefined by the standard).
 - **getopt** (`getopt`, `optarg`, `optind`, `opterr`, `optopt`, `optreset`; musl's file plus `libc/patches/0003-getopt-darwin.patch`) follows the platform: the messages read `NAME: illegal option -- C` and
   `NAME: option requires an argument -- C` with argv[0] as given, `optreset` clears only the position inside a bundle (it does not reset `optind`), `optopt` is set for every option returned, a `-` or `+` in the option
   string is an ordinary character (a lone `-` argument is returned as the option `-` when the string lists it, and ends the options otherwise), and `getopt_long` is absent. A non-ASCII option character is read as a multibyte character, where the platform reads one byte at a time.

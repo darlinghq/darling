@@ -151,3 +151,7 @@ src/time/__year_to_secs.c
 src/time/__month_to_secs.c
 src/time/strftime.c
 src/locale/langinfo.c
+src/stdio/vfscanf.c
+src/stdio/vsscanf.c
+src/stdio/sscanf.c
+src/multibyte/mbsinit.c
