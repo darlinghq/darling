@@ -80,8 +80,9 @@ defaults and the host libSystem are the D0 reference (stdout, stderr and exit st
 - **No signals**: `abort` is `kill(getpid(), SIGABRT)` then `_exit(134)`; `setjmp` does not save the signal mask (`sigsetjmp` is the same code).
   `__stack_chk_fail` writes a line and aborts.
 - **Not exported yet** (a real program will want them): `time` and `clock`, `rand`/`srand`, `qsort_r` (the platform's argument order differs from musl's),
-  `strerror_r`, `sscanf`/`scanf`/`fscanf`, `fgetpos`, `tmpfile`, `popen`, `system`, `setenv`/`putenv`/`unsetenv`, the `mem*`
+  `strerror_r`, `sscanf`/`scanf`/`fscanf`, `fgetpos`, `tmpfile`, `popen`, `system`, `putenv`, the `mem*`
   functions of `<malloc/malloc.h>` other than `malloc_size`, `stat` family wrappers beyond the BSD stubs, `readdir`, `mkdir`, `sleep`.
+- **setenv and unsetenv** (musl's) are not thread-safe: nothing locks the environment array, so two threads changing it at once can corrupt it. Values set are never freed on exit.
 - **getopt** (`getopt`, `optarg`, `optind`, `opterr`, `optopt`, `optreset`; musl's file plus `libc/patches/0003-getopt-darwin.patch`) follows the platform: the messages read `NAME: illegal option -- C` and
   `NAME: option requires an argument -- C` with argv[0] as given, `optreset` clears only the position inside a bundle (it does not reset `optind`), `optopt` is set for every option returned, a `-` or `+` in the option
   string is an ordinary character (a lone `-` argument is returned as the option `-` when the string lists it, and ends the options otherwise), and `getopt_long` is absent. A non-ASCII option character is read as a multibyte character, where the platform reads one byte at a time.

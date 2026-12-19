@@ -31,6 +31,8 @@ long double strtold(const char *__restrict, char **__restrict);
 void qsort(void *, size_t, size_t, int (*)(const void *, const void *));
 void *bsearch(const void *, const void *, size_t, size_t, int (*)(const void *, const void *));
 char *getenv(const char *);
+int setenv(const char *, const char *, int);
+int unsetenv(const char *);
 int atexit(void (*)(void));
 void exit(int) __attribute__((__noreturn__));
 void abort(void) __attribute__((__noreturn__));

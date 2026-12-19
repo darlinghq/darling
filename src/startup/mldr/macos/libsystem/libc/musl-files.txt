@@ -138,3 +138,6 @@ src/stdio/__stdio_exit.c
 src/stdlib/qsort_nr.c
 src/math/copysign.c
 src/misc/getopt.c
+src/env/setenv.c
+src/env/unsetenv.c
+src/env/putenv.c
