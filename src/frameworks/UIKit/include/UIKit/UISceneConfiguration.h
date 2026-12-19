@@ -9,6 +9,7 @@ NS_ASSUME_NONNULL_BEGIN
 typedef NSString *UISceneSessionRole NS_TYPED_EXTENSIBLE_ENUM;
 
 extern UISceneSessionRole const UIWindowSceneSessionRoleApplication;
+extern UISceneSessionRole const UIWindowSceneSessionRoleVolumetricApplication;
 
 @interface UISceneConfiguration : NSObject <NSCopying> {
 @private

@@ -22,6 +22,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <time.h>
 #include <CarbonCore/OSUtils.h>
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/MixedModeCallable.h>
 #include <CarbonCore/Timer.h>
 #include <stdint.h>
 #include <pthread.h>
@@ -113,13 +114,14 @@ void* deferredTaskThread(void*)
 		}
 		DeferredTask* task = q.tasks.front();
 		q.tasks.pop_front();
+		// a program's UPP: converted at the call (MixedModeCallable.h)
 		DeferredTaskUPP routine = task->dtAddr;
 		long param = task->dtParam;
 		// The task is out of the queue before it runs: it may install itself again
 		task->qType = 0;
 		lk.unlock();
 		if (routine)
-			routine(param);
+			(*_MixedModeCallableProc(routine))(param);
 		lk.lock();
 	}
 	return nullptr;
@@ -180,7 +182,7 @@ extern "C" void DisposeDeferredTaskUPP(DeferredTaskUPP userUPP)
 
 extern "C" void InvokeDeferredTaskUPP(long dtParam, DeferredTaskUPP userUPP)
 {
-	(*userUPP)(dtParam);
+	(*_MixedModeCallableProc(userUPP))(dtParam);
 }
 
 // The queues are changed under one lock, so that elements can be added and taken out from any thread (the classic calls did it
