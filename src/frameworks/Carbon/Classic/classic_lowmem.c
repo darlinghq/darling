@@ -168,6 +168,21 @@ enum classic_status classic_lowmem_set_sound_base(uint8_t *block, uint32_t buffe
 	return CLASSIC_OK;
 }
 
+/* The main sound buffer is 370 words, the 8-bit sample in the high byte of each (Inside Macintosh volume II, the Sound Driver); the alternate buffer is
+   the same size, 0x5C00 bytes below it on the Macs that had one (a program finds it as SoundBase minus that, GUESS.tsv SD1). The region is the
+   alternate buffer's start up to the end of the main buffer, rounded up to pages; the bytes between are not a buffer. */
+#define CLASSIC_SOUND_BUFFER_BYTES (370 * 2)
+#define CLASSIC_SOUND_ALT_OFFSET 0x5C00u
+#define CLASSIC_SOUND_SILENCE 0x80
+
+enum classic_status classic_lowmem_sound_buffers(const struct classic_host *host, struct classic_image *img, struct classic_error *err)
+{
+	if (classic_map(host, img->address_limit, CLASSIC_SOUND_ALT_OFFSET + CLASSIC_SOUND_BUFFER_BYTES, &img->sound, err))
+		return err->status;
+	memset(img->sound.host, CLASSIC_SOUND_SILENCE, img->sound.length);
+	return classic_lowmem_set_sound_base(img->lowmem.host, img->sound.address + CLASSIC_SOUND_ALT_OFFSET, err);
+}
+
 static void mark_bitmap(uint8_t *bitmap, uint32_t start, uint32_t length)
 {
 	uint32_t i;

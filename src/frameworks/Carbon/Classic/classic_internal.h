@@ -79,6 +79,11 @@ enum classic_status classic_lowmem_fill_process(uint8_t *block, const char *app_
    with silence, directly), to the guest address buffer */
 enum classic_status classic_lowmem_set_sound_base(uint8_t *block, uint32_t buffer, struct classic_error *err);
 
+/* Maps the sound buffers of the Sound Driver (img->sound), fills them with silence and points SoundBase at the main one. 68k programs fill the
+   main buffer with samples, or with silence, by writing through SoundBase (Inside Macintosh volume II, the Sound Driver, "Sound Buffers"):
+   a SoundBase of 0 makes them store into low memory. */
+enum classic_status classic_lowmem_sound_buffers(const struct classic_host *host, struct classic_image *img, struct classic_error *err);
+
 /* Marks all generated low-memory globals and both trap tables in bitmap (CLASSIC_LOWMEM_SIZE / 8 bytes). */
 void classic_lowmem_bitmap(uint8_t bitmap[CLASSIC_LOWMEM_SIZE / 8]);
 
