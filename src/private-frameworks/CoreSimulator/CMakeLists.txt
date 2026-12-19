@@ -32,6 +32,7 @@ add_framework(CoreSimulator
 		src/SimIdentityDevice.m
 		src/SimDiskImageIdentifier.m
 		src/SimMachPortServer.m
+		src/SimMachPort.m
 		src/SimDeviceIOServer.m
 		src/SimDevice.m
 		src/SimDeviceType.m
