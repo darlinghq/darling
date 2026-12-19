@@ -1,0 +1,2 @@
+# Host services a guest may look up through machsrv. Everything else is refused (default deny).
+com.apple.system.notification_center
