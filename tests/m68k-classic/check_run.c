@@ -13,6 +13,7 @@
 #endif
 
 #include <pthread.h>
+#include <spawn.h>
 #include <sys/mman.h>
 #include <unistd.h>
 
@@ -24,6 +25,7 @@
 #include "classic_run.h"
 #include "classic_vbl.h"
 #include "classic_callable.h"
+#include "classic_callback.h"
 #include "classic_tmgr.h"
 #include "classic_notify.h"
 #include <sys/wait.h>
@@ -247,8 +249,18 @@ static int16_t mock_nav_dispose_reply(void *reply)
 	return -128;  /* userCanceledErr: any nonzero answer that is not the stale one of a Pascal result space */
 }
 
+static uint64_t mock_microsecond_count;
+
+static void mock_microseconds(uint64_t *out)
+{
+	*out = mock_microsecond_count;
+	mock_microsecond_count += 0x100000001ull;
+}
+
 void (*classic_glue_import(const char *name))(void)
 {
+	if (strcmp(name, "Microseconds") == 0)
+		return (void (*)(void))mock_microseconds;
 	if (strcmp(name, "DrawThemeMenuTitle") == 0)
 		return (void (*)(void))mock_draw_theme_menu_title;
 	if (strcmp(name, "DrawThemeMenuItem") == 0)
@@ -482,6 +494,94 @@ static void *gate_thread(void *p)
 	return NULL;
 }
 
+/* A thread of the run's that outlives it (the VBL tick thread after VRemove): the keeper calls a routine once in run 1, and ends after run 2 (or
+   inside it). Its state is the first foreign one of its run. SysBeep(17) starts it in run 1, SysBeep(18) and (19) are run 2's traps. */
+enum { KEEP_WAIT, KEEP_AGAIN, KEEP_EXIT };
+static struct {
+	volatile int ready, cmd, again_done, joined;
+	const char *why1, *why2, *second_why;
+	uint32_t out1, out2, second_out, next1, next2;
+	pthread_t keeper, second;
+} tl;
+
+static void keeper_call(const char **why, uint32_t *out)
+{
+	const struct classic_glue_env *env = &current->l.env;
+	uint32_t arg = 0x1111u, result = 0;
+
+	wr32(current, OUT(current), 0);
+	*why = env->call68k_irq(env->call_ctx, irq.proc, IRQ_PROC_INFO, &arg, NULL, 0, &result, NULL, NULL);
+	*out = rd32(current, OUT(current));
+}
+
+static void *keeper_thread(void *p)
+{
+	(void)p;
+	keeper_call(&tl.why1, &tl.out1);
+	tl.ready = 1;
+	while (tl.cmd == KEEP_WAIT)
+		usleep(1000);
+	if (tl.cmd == KEEP_AGAIN) {
+		keeper_call(&tl.why2, &tl.out2);
+		tl.again_done = 1;
+		while (tl.cmd != KEEP_EXIT)
+			usleep(1000);
+	}
+	return NULL;
+}
+
+static void *second_thread(void *p)
+{
+	(void)p;
+	keeper_call(&tl.second_why, &tl.second_out);
+	return NULL;
+}
+
+static void tl_wait(volatile int *flag)
+{
+	unsigned i;
+
+	for (i = 0; i < 3000 && !*flag; i++)
+		usleep(1000);
+}
+
+/* SysBeep(20): a thread that holds the environment through the run's end, then calls a routine back through the pointers it took earlier */
+static struct {
+	volatile int in, done;
+	const char *why, *why_regs;
+	void *ctx;
+	const char *(*call68k)(void *, uint32_t, uint32_t, const uint32_t *, const struct classic_cb_buf *, unsigned, uint32_t *);
+	const char *(*call68k_regs)(void *, uint32_t, uint32_t, uint32_t *, uint32_t *);
+	uint32_t proc, proc_regs;
+} late;
+
+static void *late_thread(void *p)
+{
+	const struct classic_glue_env *env = classic_callable_enter();
+	uint32_t arg = 0x1111u, result = 0, d0 = 0, a0 = 0;
+
+	(void)p;
+	if (env == NULL)
+		return NULL;
+	late.in = 1;
+	for (;;) {  /* the run is over once the gate refuses: classic_run sets ended and unlocks before it ends the gate */
+		const struct classic_glue_env *again = classic_callable_enter();
+
+		if (again == NULL)
+			break;
+		classic_callable_leave();
+		usleep(1000);
+	}
+	late.why = late.call68k(late.ctx, late.proc, IRQ_PROC_INFO, &arg, NULL, 0, &result);
+	late.why_regs = late.call68k_regs(late.ctx, late.proc_regs, 0, &d0, &a0);
+	late.done = 1;
+	classic_callable_leave();
+	return NULL;
+}
+
+/* SysBeep(21) */
+static struct { struct classic_cb_slot slot; } snd;
+
 static void irq_trap(void)
 {
 	unsigned k = irq.traps++;
@@ -537,6 +637,41 @@ void SysBeep(int16_t n)
 			pthread_detach(tmfire.th);
 			usleep(100000);
 		}
+	}
+	if (n == 17) {  /* run 1 of check_tstate_lifetime */
+		tl.next1 = current->e.host.next;
+		pthread_create(&tl.keeper, NULL, keeper_thread, NULL);
+		tl_wait(&tl.ready);
+	}
+	if (n == 18 || n == 19) {  /* run 2: the keeper ends (18), or calls again (19), and in 18 a thread of run 2 calls */
+		tl.next2 = current->e.host.next;
+		if (n == 18) {
+			tl.cmd = KEEP_EXIT;
+			pthread_join(tl.keeper, NULL);
+			tl.joined = 1;
+			pthread_create(&tl.second, NULL, second_thread, NULL);
+			pthread_join(tl.second, NULL);
+		} else {
+			tl.cmd = KEEP_AGAIN;
+			tl_wait(&tl.again_done);
+		}
+	}
+	if (n == 20) {
+		late.ctx = l->env.call_ctx;
+		late.call68k = l->env.call68k;
+		late.call68k_regs = l->env.call68k_regs;
+		pthread_t t;
+
+		if (pthread_create(&t, NULL, late_thread, NULL) == 0) {
+			pthread_detach(t);
+			tl_wait(&late.in);
+		}
+	}
+	if (n == 21) {  /* a Sound Manager callback: the slot a thunk of the glue holds, with the run's environment as it is during the run */
+		static void *const thunks[1] = { (void *)&snd };
+		unsigned cursor = 0;
+
+		(void)classic_cb_bind(&snd.slot, thunks, 1, &cursor, &l->env, 0x1000);
 	}
 	if (n == 12) {  /* what the engine says is the 68k program's memory, asked from the thread that serves the trap (the lock let go of) */
 		unsigned i;
@@ -669,7 +804,7 @@ static int is_todo_os(const struct classic_stub *st)
 
 static int is_todo_toolbox(const struct classic_stub *st)
 {
-	return st->kind == CLASSIC_STUB_TOOLBOX && st->status == CLASSIC_STATUS_TODO && st->name != NULL;
+	return st->kind == CLASSIC_STUB_TOOLBOX && (st->status == CLASSIC_STATUS_TODO || st->status == CLASSIC_STATUS_UNMAPPED) && st->name != NULL;
 }
 
 /* The routine offset after "(CODE 3:0x" in what the run said, -1 if there is none */
@@ -763,10 +898,32 @@ static void check_model(enum classic_model model, const char *label)
 	}
 	teardown(&s);
 
+	/* _Microseconds: the 64-bit count in A0 (high) and D0 (low), as the Time Manager's inline code reads it; two calls give two counts */
+	if (setup(&s, model)) {
+		mock_microsecond_count = 0x0000000A12345678ull;
+		PUT(&s, APP(&s), 0xA193, 0x23C8, HI(OUT(&s)), LO(OUT(&s)), 0x23C0, HI(OUT(&s) + 4), LO(OUT(&s) + 4),  /* _Microseconds; MOVE.L A0,OUT; MOVE.L D0,OUT+4 */
+			0xA193, 0x23C8, HI(OUT(&s) + 8), LO(OUT(&s) + 8), 0x23C0, HI(OUT(&s) + 12), LO(OUT(&s) + 12), 0x4E75);
+		snprintf(what, sizeof what, "%s: _Microseconds returns the high long in A0 and the low long in D0, and each call asks for the count again", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && rd32(&s, OUT(&s)) == 0xA && rd32(&s, OUT(&s) + 4) == 0x12345678u
+			&& rd32(&s, OUT(&s) + 8) == 0xB && rd32(&s, OUT(&s) + 12) == 0x12345679u);
+	}
+	teardown(&s);
+
+	/* _StackSpace: the bytes between the caller's stack pointer and ApplLimit (Inside Macintosh: Memory, "Stack Space"), in D0; the stack pointer
+	   is the one at the trap instruction, and nothing changes in the stack */
+	if (setup(&s, model)) {
+		uint32_t limit = classic_LMGetApplLimit(&s.l.lm), sp = s.e.img.a7 - 4;  /* the entry point's stack pointer: the return address is on the stack */
+
+		PUT(&s, APP(&s), 0xA065, 0x23C0, HI(OUT(&s)), LO(OUT(&s)), 0x4E75);  /* _StackSpace; MOVE.L D0,OUT; RTS */
+		snprintf(what, sizeof what, "%s: _StackSpace is the stack pointer minus ApplLimit", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && sp > limit && rd32(&s, OUT(&s)) == sp - limit);
+	}
+	teardown(&s);
+
 	/* a trap that exists but has no routine yet */
 	if (setup(&s, model)) {
 		todo = stub_where(&s, is_todo_toolbox);
-		CHECK("a trap of status todo exists", todo != NULL);
+		CHECK("a Toolbox trap that nothing serves exists", todo != NULL);
 		if (todo) {
 			PUT(&s, APP(&s), 0x4E71, todo->word, 0x4E75);  /* NOP; the trap */
 			snprintf(what, sizeof what, "%s: a Toolbox trap nothing serves ends the run, naming the trap and where it was executed", label);
@@ -785,6 +942,42 @@ static void check_model(enum classic_model model, const char *label)
 			snprintf(what, sizeof what, "%s: an OS trap nothing serves ends the run, naming the trap and where it was executed", label);
 			CHECK(what, run_at(&s, APP(&s)) == CLASSIC_EXIT_FAILURE && said(&s, "is not served yet") && said(&s, todo->name)
 				&& said(&s, "(CODE 3:0x0002)"));
+		}
+	}
+	teardown(&s);
+
+	/* the untranslated-trap report (DARLING_M68K_UNSERVED=report): every trap without a routine is counted and answered with unimpErr, and
+	   the run goes on; the report at the end names each trap, its calls and its first call. Without the variable the run stops at the
+	   first one (the cases above). */
+	if (setup(&s, model)) {
+		const struct classic_stub *tb = stub_where(&s, is_todo_toolbox), *os = stub_where(&s, is_todo_os);
+
+		CHECK("a Toolbox trap and an OS trap that nothing serves exist", tb != NULL && os != NULL);
+		if (tb && os) {
+			PUT(&s, APP(&s), 0x4E71, tb->word, tb->word, os->word, 0x23C0, HI(OUT(&s)), LO(OUT(&s)), 0x4E75);  /* NOP; tb; tb; os; MOVE.L D0,OUT; RTS */
+			setenv(CLASSIC_UNSERVED_ENV, "report", 1);
+			snprintf(what, sizeof what, "%s: with the report on, unserved traps do not stop the run and the program sees unimpErr", label);
+			CHECK(what, run_at(&s, APP(&s)) == 0 && rd32(&s, OUT(&s)) == 0xFFFFFFFCu);
+			unsetenv(CLASSIC_UNSERVED_ENV);
+			snprintf(what, sizeof what, "%s: the report names every trap, how often it was called and where first", label);
+			CHECK(what, said(&s, "2 traps had no routine") && said(&s, tb->name) && said(&s, os->name) && said(&s, " 2 ") && said(&s, "(CODE 3:0x0002)")
+				&& !said(&s, "is not served yet"));
+			snprintf(what, sizeof what, "%s: the report has one line per trap: its word, name, calls, first call", label);
+			snprintf(want, sizeof want, "0x%04X %s 2 ", tb->word, tb->name);
+			CHECK(what, said(&s, want));
+		}
+	}
+	teardown(&s);
+
+	/* any other value of the variable leaves the run as it was: it stops at the first unserved trap */
+	if (setup(&s, model)) {
+		todo = stub_where(&s, is_todo_toolbox);
+		if (todo) {
+			PUT(&s, APP(&s), 0x4E71, todo->word, 0x4E75);
+			setenv(CLASSIC_UNSERVED_ENV, "yes", 1);
+			snprintf(what, sizeof what, "%s: a value other than report is ignored", label);
+			CHECK(what, run_at(&s, APP(&s)) == CLASSIC_EXIT_FAILURE && said(&s, "is not served yet") && !said(&s, "had no routine"));
+			unsetenv(CLASSIC_UNSERVED_ENV);
 		}
 	}
 	teardown(&s);
@@ -1976,7 +2169,6 @@ static void check_irq(enum classic_model model, const char *label)
 		unsigned i;
 
 		irq_reset(&s);
-		classic_callable_install(&s.l.env);
 		put_irq_routine(&s, CB_B(&s), OUT(&s));
 		PUT(&s, APP(&s), 0x46FC, 0x2700, 0x3F3C, 14, 0xA9C8, 0x4E75);  /* mask 7; SysBeep(14); RTS */
 		gate_run_over = 0;
@@ -2007,6 +2199,198 @@ static void check_irq(enum classic_model model, const char *label)
 	teardown(&s);
 }
 
+/* A thread that outlives its run must not feed a later run its state. Two runs from this one function, so that classic_run's frame (and with it
+   the run structure) is at the same address in both. In run 1 the keeper thread calls a routine, which gives it a state whose registers are
+   mapped in run 1's host; the host goes with the run. Variant 1: the keeper ends in run 2 and a thread of run 2 calls a routine (it must not
+   be handed the keeper's state). Variant 2: the keeper calls again in run 2, and ends after it. */
+static void check_tstate_lifetime(enum classic_model model, const char *label, int variant)
+{
+	static struct sc s;
+	char what[160];
+	int rc1 = -1, rc2 = -1;
+
+	if (!setup(&s, model))
+		return;
+	memset((void *)&tl, 0, sizeof tl);
+	irq_reset(&s);
+	put_irq_routine(&s, CB_B(&s), OUT(&s));
+	PUT(&s, APP(&s), 0x3F3C, 17, 0xA9C8, 0x4E75);  /* SysBeep(17); RTS */
+	rc1 = run_at(&s, APP(&s));
+	teardown(&s);
+	if (setup(&s, model)) {
+		irq_reset(&s);
+		put_irq_routine(&s, CB_B(&s), OUT(&s));
+		PUT(&s, APP(&s), 0x3F3C, variant == 1 ? 18 : 19, 0xA9C8, 0x4E75);
+		rc2 = run_at(&s, APP(&s));
+		teardown(&s);
+	}
+	tl.cmd = KEEP_EXIT;
+	if (!tl.joined)
+		pthread_join(tl.keeper, NULL);
+	snprintf(what, sizeof what, "%s: the thread that outlives a run: both runs end, and the keeper's call in run 1 ran (variant %d)", label, variant);
+	CHECK(what, rc1 == 0 && rc2 == 0 && tl.why1 == NULL && tl.out1 == 0x1111u);
+	snprintf(what, sizeof what, "%s: both runs map the same address for the first state, so the check tests what it means to (variant %d)", label, variant);
+	CHECK(what, tl.next1 == tl.next2 && tl.next1 != 0);
+	if (variant == 1) {
+		snprintf(what, sizeof what, "%s: a foreign thread that outlived the run: its exit does not feed run 2 a stale state", label);
+		CHECK(what, tl.second_why == NULL && tl.second_out == 0x1111u);
+	} else {
+		snprintf(what, sizeof what, "%s: the thread of run 1 calls again in run 2 on a state of run 2", label);
+		CHECK(what, tl.why2 == NULL && tl.out2 == 0x1111u);
+	}
+}
+
+/* A routine called back after the run ended (a thread that held the gate through the end) is refused, and does not run */
+static void check_call_after_end(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[160];
+	int rc;
+
+	if (!setup(&s, model))
+		return;
+	memset((void *)&late, 0, sizeof late);
+	irq_reset(&s);
+	late.proc = CB_B(&s);
+	late.proc_regs = CB_A(&s);
+	put_irq_routine(&s, CB_B(&s), OUT(&s));
+	put_irq_routine(&s, CB_A(&s), OUT(&s) + 8);
+	PUT(&s, APP(&s), 0x3F3C, 20, 0xA9C8, 0x4E75);  /* SysBeep(20); RTS */
+	rc = run_at(&s, APP(&s));
+	snprintf(what, sizeof what, "%s: after the run ended, call68k and call68k_regs say the run has ended and run nothing", label);
+	CHECK(what, rc == 0 && late.done && late.why != NULL && strstr(late.why, "has ended") && late.why_regs != NULL
+		&& strstr(late.why_regs, "has ended") && rd32(&s, OUT(&s)) == 0 && rd32(&s, OUT(&s) + 8) == 0);
+	teardown(&s);
+}
+
+/* Overwrites the stack below the caller with a volatile loop, which is where classic_run's frame was; 1 when `at` lies in what it wrote */
+static __attribute__((noinline)) int scribble(const void *at)
+{
+	volatile unsigned char dead[1u << 20];
+	uintptr_t lo = (uintptr_t)dead, hi = lo + sizeof dead;
+	size_t i;
+
+	for (i = 0; i < sizeof dead; i++)
+		dead[i] = 0;  /* zeros: a non-zero `ended` would make run_call68k return early and hide the bug */
+	return (uintptr_t)at >= lo && (uintptr_t)at < hi;
+}
+
+/* A scenario that runs classic_run in a process of its own: posix_spawn of /proc/self/exe with a flag that main() handles first and exits with the
+   scenario's result. A fork of this threaded test could inherit a lock (states_lock) held at that moment by a stray thread of an earlier check
+   (a keeper or VBL thread leaving through tstate_release) and block on it until the alarm. The child's stderr comes back in msg, its wait status in
+   *status; returns 0 when it could not be started. */
+#define TM_ARG "--tm-scenario"
+#define NM_ARG "--nm-scenario"
+#define TM_REFUSED_ARG "--tm-refused-scenario"
+#define SND_ARG "--snd-thunk-after-run"
+#define NM_REFUSED_ARG "--nm-refused-scenario"
+#define SCENARIO_ALARM 60
+
+extern char **environ;
+
+static int run_self_scenario(const char *flag, int a, int b, int *status, char *msg, size_t msgsz)
+{
+	char *argv[] = { "classic_run_test", (char *)flag, NULL, NULL, NULL };
+	char na[16], nb[16];
+	int fds[2], started;
+	posix_spawn_file_actions_t fa;
+	ssize_t n = 0;
+	pid_t pid = -1;
+
+	*status = -1;  /* neither an exit nor a signal: a child that never ran must not read as a clean exit */
+	msg[0] = 0;
+	if (pipe(fds) != 0)
+		return 0;
+	snprintf(na, sizeof na, "%d", a);
+	snprintf(nb, sizeof nb, "%d", b);
+	argv[2] = na;
+	argv[3] = nb;
+	posix_spawn_file_actions_init(&fa);
+	posix_spawn_file_actions_adddup2(&fa, fds[1], 2);
+	posix_spawn_file_actions_addclose(&fa, fds[0]);
+	fflush(stdout);
+	started = posix_spawn(&pid, "/proc/self/exe", &fa, NULL, argv, environ) == 0;
+	posix_spawn_file_actions_destroy(&fa);
+	close(fds[1]);
+	if (started) {
+		char rest[256];
+		ssize_t got;
+
+		while (n < (ssize_t)msgsz - 1 && (got = read(fds[0], msg + n, msgsz - 1 - (size_t)n)) > 0)
+			n += got;
+		while (read(fds[0], rest, sizeof rest) > 0)  /* the child never blocks on a full pipe */
+			;
+		waitpid(pid, status, 0);
+	}
+	close(fds[0]);
+	msg[n > 0 ? n : 0] = 0;
+	return started;
+}
+
+/* "exit status 3", or "killed by signal 14" */
+static const char *status_text(int st, char *buf, size_t sz)
+{
+	if (WIFSIGNALED(st))
+		snprintf(buf, sz, "killed by signal %d", WTERMSIG(st));
+	else if (WIFEXITED(st))
+		snprintf(buf, sz, "exit status %d", WEXITSTATUS(st));
+	else
+		snprintf(buf, sz, "not started");
+	return buf;
+}
+
+/* the check of a scenario that ran in a process of its own: it must have started and exited with `code`, and `extra` (about its stderr) must hold;
+   on a failure the child's stderr is shown, which the parent otherwise swallows */
+static void check_scenario(const char *what, int started, int st, int code, int extra, const char *msg)
+{
+	int f0 = failures;
+	size_t n = strlen(msg);
+
+	CHECK(what, started && WIFEXITED(st) && WEXITSTATUS(st) == code && extra);
+	if (failures > f0 && n > 0) {
+		while (n > 0 && (msg[n - 1] == '\n' || msg[n - 1] == ' '))
+			n--;
+		printf("  the child said: %.*s\n", (int)n, msg);
+	}
+}
+
+static const char *model_label(int model)
+{
+	return model == CLASSIC_MODEL_68000 ? "68000" : "68030";
+}
+
+/* The Sound Manager's callback thread calls a thunk of the glue (classic_cb_invoke) with the environment it bound during the run, which names the
+   run's frame: after classic_run returns the frame is dead, and the thunk must be refused before it touches it. The scenario runs in a process of
+   its own (main, --snd-thunk-after-run): without the gate it crashes, and a fork of the threaded test could inherit a lock held by a stray thread. */
+static int snd_thunk_scenario(enum classic_model model)
+{
+	static struct sc s;
+	uint32_t arg = 7;
+	int in_range, rc = -1, f0 = failures;
+
+	alarm(5);
+	if (setup(&s, model)) {
+		memset(&snd, 0, sizeof snd);
+		PUT(&s, APP(&s), 0x3F3C, 21, 0xA9C8, 0x4E75);  /* SysBeep(21); RTS */
+		rc = run_at(&s, APP(&s));
+		teardown(&s);
+	}
+	in_range = scribble(snd.slot.env.call_ctx);
+	CHECK("the slot holds the run's frame, which the scribble covers", rc == 0 && snd.slot.proc != 0 && in_range);
+	CHECK("a thunk called after the run returns refuses and runs nothing", classic_cb_invoke(&snd.slot, 0xA0, &arg, NULL, 0) == 0);
+	fflush(stdout);
+	return failures > f0 ? 100 : 0;
+}
+
+static void check_snd_thunk_after_run(enum classic_model model, const char *label)
+{
+	char what[160], msg[256], txt[40];
+	int st, started = run_self_scenario(SND_ARG, (int)model, 0, &st, msg, sizeof msg);
+
+	snprintf(what, sizeof what, "%s: a Sound Manager thunk called after the run returned is refused (%s)", label, status_text(st, txt, sizeof txt));
+	check_scenario(what, started, st, 0, strstr(msg, "did not run") != NULL && strstr(msg, "has ended") != NULL, msg);
+}
+
 /* classic_vbl.c's tick thread runs a queued task through env.call68k_irq: not while the application has interrupts masked, and then at once */
 static void check_vbl_irq(enum classic_model model, const char *label)
 {
@@ -2026,7 +2410,6 @@ static void check_vbl_irq(enum classic_model model, const char *label)
 	put_irq_routine(&s, CB_B(&s), OUT(&s));
 	put_irq_app(&s, 0x2700, 11, OUT(&s));
 	classic_vbl_bind(&s.l.env);
-	classic_callable_install(&s.l.env);  /* the VBL timer thread holds the environment while it runs a task */
 	snprintf(what, sizeof what, "%s: a VBL task runs once the application lowers the mask, with its task in A0 and mask 1", label);
 	CHECK(what, run_at(&s, APP(&s)) == 0 && vbl.err == 0 && rd32(&s, OUT(&s)) == vbl.task && (rd16(&s, OUT(&s) + 4) & 0x0700) == 0x0100 && rd32(&s, OUT(&s) + 0x10) == 0);
 	snprintf(what, sizeof what, "%s: not while the application, inside a trap, had the mask at 7", label);
@@ -2053,7 +2436,6 @@ static void check_vbl_end(enum classic_model model, const char *label)
 	put_irq_routine(&s, CB_B(&s), OUT(&s));
 	PUT(&s, APP(&s), 0x3F3C, 16, 0xA9C8, 0x4E75);  /* SysBeep(16); RTS */
 	classic_vbl_bind(&s.l.env);
-	classic_callable_install(&s.l.env);
 	snprintf(what, sizeof what, "%s: the run ends", label);
 	CHECK(what, run_at(&s, APP(&s)) == 0);
 	snprintf(what, sizeof what, "%s: the run did not end while a VBL tick thread was inside call68k_irq", label);
@@ -2130,7 +2512,7 @@ static void tm_reset(struct sc *s, uint32_t tmaddr)
 	tmfire.rec = REC(s);
 	tmfire.done_at = FLAG(s);
 	tmfire.finished = 0;
-	classic_callable_install(&s->l.env);
+	classic_callable_install();  /* the hook that converts the registered routines */
 }
 
 /* `lea REC,A0; trap` and, for PrimeTime, `moveq #5,D0` between */
@@ -2139,24 +2521,17 @@ static void tm_reset(struct sc *s, uint32_t tmaddr)
 #define TM_SET_ADDR(s, at, proc) EMIT(s, at, 0x23FC, HI(proc), LO(proc), HI(REC(s) + TM_ADDR), LO(REC(s) + TM_ADDR))
 #define TM_BEEP(s, at, n) EMIT(s, at, 0x3F3C, n, 0xA9C8)
 
-static void check_tmgr(enum classic_model model, const char *label)
+/* the Time Manager scenes, in a process of their own (TM_ARG): a routine nobody registered ends the process (classic_callable's hook), which must
+   fail the check, not the test */
+static int tm_scenario(enum classic_model model, int reprime)
 {
 	static struct sc s;
+	const char *label = model_label(model);
 	char what[200];
 	uint32_t at;
-	int reprime;
+	int f0 = failures;
 
-	(void)classic_RmvTime;  /* the generated glue reaches the wrappers: keeps their object in the static link */
-
-	/* run in a child: a routine nobody registered ends the process (classic_callable's hook), which must fail the check, not the test */
-	for (reprime = 0; reprime < 2; reprime++) {
-	int st = 0, f0 = failures;
-	pid_t pid;
-
-	fflush(stdout);
-	if ((pid = fork()) < 0)
-		continue;
-	if (pid == 0) {
+	alarm(SCENARIO_ALARM);
 	/* a task whose tmAddr is set after InsTime (a routine registered only at InsTime would not be found) is fired: the routine ran once at
 	   interrupt level with A1 = the task, with the registers it did not receive as the application had them; tmAddr is still the 68k address and the
 	   record's trailing long untouched; RmvTime of a task that fired leaves tmCount 0 */
@@ -2190,14 +2565,26 @@ static void check_tmgr(enum classic_model model, const char *label)
 		}
 	}
 	teardown(&s);
-	fflush(stdout);  /* _exit drops what a pipe has buffered: the FAIL lines of this child */
-	fflush(stderr);
-	_exit(failures > f0 ? 100 : 0);
-	}
-	waitpid(pid, &st, 0);
-	snprintf(what, sizeof what, reprime ? "%s: a routine that primes its own task again is not re-entered (exit status %d)"
-		: "%s: the routine is registered at PrimeTime, after InsTime (exit status %d)", label, WIFEXITED(st) ? WEXITSTATUS(st) : -1);
-	CHECK(what, WIFEXITED(st) && WEXITSTATUS(st) == 0);
+	fflush(stdout);
+	return failures > f0 ? 100 : 0;
+}
+
+static void check_tmgr(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[200];
+	uint32_t at;
+	int reprime;
+
+	(void)classic_RmvTime;  /* the generated glue reaches the wrappers: keeps their object in the static link */
+
+	for (reprime = 0; reprime < 2; reprime++) {
+		char msg[256], txt[40];
+		int st, started = run_self_scenario(TM_ARG, (int)model, reprime, &st, msg, sizeof msg);
+
+		snprintf(what, sizeof what, reprime ? "%s: a routine that primes its own task again is not re-entered (%s)"
+			: "%s: the routine is registered at PrimeTime, after InsTime (%s)", label, status_text(st, txt, sizeof txt));
+		check_scenario(what, started, st, 0, 1, msg);
 	}
 
 	/* InsTime alone: bit 15 of a fresh record's qType (garbage) is cleared (P-66), which Darling's InsTime does not do */
@@ -2300,7 +2687,7 @@ static void nm_scene(struct sc *s, uint16_t qtype, uint32_t resp, int remove_ins
 	classic_put16((uint8_t *)(uintptr_t)REC(s) + NM_MARK, (uint16_t)(kind == 3));
 	wr32(s, REC(s) + NM_RESP, resp);
 	wr32(s, REC(s) + NM_REFCON, 0x1234);
-	classic_callable_install(&s->l.env);
+	classic_callable_install();
 	put_nm_routine(s, CB_A(s), remove_inside);
 	NM_INSTALL(s, at, 0x20);
 	NM_INSTALL(s, at, 0x22);
@@ -2327,105 +2714,100 @@ static void nm_scene(struct sc *s, uint16_t qtype, uint32_t resp, int remove_ins
 	}
 }
 
-/* the scenes run in a child: a response nobody registered ends the process (the hook) and must fail the check, not the test */
-static void check_nmgr(enum classic_model model, const char *label)
+/* the scenes run in a process of their own (NM_ARG): a response nobody registered ends the process (the hook) and must fail the check, not the test */
+static int nm_scenario(enum classic_model model)
 {
 	static struct sc s;
-	int st = 0, f0 = failures;
-	pid_t pid;
-	char what[200];
+	const char *label = model_label(model);
+	int f0 = failures;
 
+	alarm(SCENARIO_ALARM);
+	if (setup(&s, model)) nm_scene(&s, 8, CB_A(&s), 0, label, "a response routine", 1);
+	teardown(&s);
+	if (setup(&s, model)) nm_scene(&s, 0, CB_A(&s), 0, label, "a request that is not of type 8", 2);
+	teardown(&s);
+	if (setup(&s, model)) nm_scene(&s, 8, 0xFFFFFFFFu, 0, label, "a response of -1 with nmMark 1", 3);
+	teardown(&s);
+	if (setup(&s, model)) nm_scene(&s, 8, 0, 0, label, "no response routine", 4);
+	teardown(&s);
+	if (setup(&s, model)) nm_scene(&s, 8, CB_A(&s), 1, label, "a response that removes its own request", 1);
+	teardown(&s);
 	fflush(stdout);
-	if ((pid = fork()) < 0)
-		return;
-	if (pid == 0) {
-		if (setup(&s, model)) nm_scene(&s, 8, CB_A(&s), 0, label, "a response routine", 1);
-		teardown(&s);
-		if (setup(&s, model)) nm_scene(&s, 0, CB_A(&s), 0, label, "a request that is not of type 8", 2);
-		teardown(&s);
-		if (setup(&s, model)) nm_scene(&s, 8, 0xFFFFFFFFu, 0, label, "a response of -1 with nmMark 1", 3);
-		teardown(&s);
-		if (setup(&s, model)) nm_scene(&s, 8, 0, 0, label, "no response routine", 4);
-		teardown(&s);
-		if (setup(&s, model)) nm_scene(&s, 8, CB_A(&s), 1, label, "a response that removes its own request", 1);
-		teardown(&s);
-		fflush(stdout);
-		fflush(stderr);
-		_exit(failures > f0 ? 100 : 0);
-	}
-	waitpid(pid, &st, 0);
-	snprintf(what, sizeof what, "%s: the Notification Manager scenes pass, nmResp registered at NMInstall (exit status %d)", label, WIFEXITED(st) ? WEXITSTATUS(st) : -1);
-	CHECK(what, WIFEXITED(st) && WEXITSTATUS(st) == 0);
+	return failures > f0 ? 100 : 0;
+}
+
+static void check_nmgr(enum classic_model model, const char *label)
+{
+	char what[200], msg[256], txt[40];
+	int st, started = run_self_scenario(NM_ARG, (int)model, 0, &st, msg, sizeof msg);
+
+	snprintf(what, sizeof what, "%s: the Notification Manager scenes pass, nmResp registered at NMInstall (%s)", label, status_text(st, txt, sizeof txt));
+	check_scenario(what, started, st, 0, 1, msg);
 }
 
 /* a request whose response is registered as a Time Manager task routine ends the run with the message */
-static void check_nmgr_refused(void)
+static int nm_refused_scenario(void)
 {
 	static uint8_t rec[40];
-	int fds[2], status = 0;
-	char msg[256] = "";
-	ssize_t n = 0;
-	pid_t pid;
 
-	if (pipe(fds) != 0)
-		return;
+	(void)classic_callable_register(0x5000, (void *)classic_tm_fire);
+	classic_put16(rec + NM_QTYPE, 8);
+	classic_put32(rec + NM_RESP, 0x5000);
+	(void)classic_NMInstall(rec);
 	fflush(stdout);
-	pid = fork();
-	if (pid == 0) {
-		dup2(fds[1], 2);
-		(void)classic_callable_register(0x5000, (void *)classic_tm_fire);
-		classic_put16(rec + NM_QTYPE, 8);
-		classic_put32(rec + NM_RESP, 0x5000);
-		(void)classic_NMInstall(rec);
-		fflush(stdout);
-		fflush(stderr);
-		_exit(77);
-	}
-	close(fds[1]);
-	n = read(fds[0], msg, sizeof msg - 1);
-	waitpid(pid, &status, 0);
-	close(fds[0]);
-	msg[n > 0 ? n : 0] = 0;
-	CHECK("Notification Manager: a response registered as a Time Manager routine ends the run with the message",
-		WIFEXITED(status) && WEXITSTATUS(status) == CLASSIC_EXIT_FAILURE && strstr(msg, "both") != NULL);
+	fflush(stderr);
+	return 77;
 }
 
-/* a routine that cannot be registered ends the run with the message: a child that fills the registry and then primes a task with one more */
-static void check_tmgr_refused(void)
+static void check_nmgr_refused(void)
+{
+	char msg[256];
+	int st, started = run_self_scenario(NM_REFUSED_ARG, 0, 0, &st, msg, sizeof msg);
+
+	check_scenario("Notification Manager: a response registered as a Time Manager routine ends the run with the message",
+		started, st, CLASSIC_EXIT_FAILURE, strstr(msg, "both") != NULL, msg);
+}
+
+/* a routine that cannot be registered ends the run with the message: a process that fills the registry and then primes a task with one more */
+static int tm_refused_scenario(void)
 {
 	static uint8_t rec[26];
-	int fds[2], status = 0;
-	char msg[256] = "";
-	ssize_t n = 0;
-	pid_t pid;
+	uint32_t proc;
 
-	if (pipe(fds) != 0)
-		return;
+	for (proc = 0x5000; classic_callable_register(proc, (void *)classic_tm_fire) == NULL; proc += 2)
+		;
+	classic_put32(rec + TM_ADDR, proc);
+	classic_PrimeTime(rec, 1);
 	fflush(stdout);
-	pid = fork();
-	if (pid == 0) {
-		uint32_t proc;
-
-		dup2(fds[1], 2);
-		for (proc = 0x5000; classic_callable_register(proc, (void *)classic_tm_fire) == NULL; proc += 2)
-			;
-		classic_put32(rec + TM_ADDR, proc);
-		classic_PrimeTime(rec, 1);
-		fflush(stdout);
-		fflush(stderr);
-		_exit(77);
-	}
-	close(fds[1]);
-	n = read(fds[0], msg, sizeof msg - 1);
-	waitpid(pid, &status, 0);
-	close(fds[0]);
-	msg[n > 0 ? n : 0] = 0;
-	CHECK("Time Manager: a routine that cannot be registered ends the run with the message", WIFEXITED(status) && WEXITSTATUS(status) == CLASSIC_EXIT_FAILURE
-		&& strstr(msg, "64") != NULL);
+	fflush(stderr);
+	return 77;
 }
 
-int main(void)
+static void check_tmgr_refused(void)
 {
+	char msg[256];
+	int st, started = run_self_scenario(TM_REFUSED_ARG, 0, 0, &st, msg, sizeof msg);
+
+	check_scenario("Time Manager: a routine that cannot be registered ends the run with the message", started, st, CLASSIC_EXIT_FAILURE,
+		strstr(msg, "64") != NULL, msg);
+}
+
+int main(int argc, char **argv)
+{
+	if (argc == 4) {  /* a scenario of run_self_scenario: its flag, its model, its second argument */
+		enum classic_model model = (enum classic_model)atoi(argv[2]);
+
+		if (strcmp(argv[1], SND_ARG) == 0)
+			return snd_thunk_scenario(model);
+		if (strcmp(argv[1], TM_ARG) == 0)
+			return tm_scenario(model, atoi(argv[3]));
+		if (strcmp(argv[1], NM_ARG) == 0)
+			return nm_scenario(model);
+		if (strcmp(argv[1], TM_REFUSED_ARG) == 0)
+			return tm_refused_scenario();
+		if (strcmp(argv[1], NM_REFUSED_ARG) == 0)
+			return nm_refused_scenario();
+	}
 	check_model(CLASSIC_MODEL_68000, "68000");
 	check_model(CLASSIC_MODEL_68030, "68030");
 	check_mixedmode(CLASSIC_MODEL_68000, "68000");
@@ -2467,6 +2849,10 @@ int main(void)
 	check_vbl_irq(CLASSIC_MODEL_68000, "68000");
 	check_vbl_end(CLASSIC_MODEL_68000, "68000");
 	check_vbl_irq(CLASSIC_MODEL_68030, "68030");
+	check_tstate_lifetime(CLASSIC_MODEL_68030, "68030", 1);
+	check_tstate_lifetime(CLASSIC_MODEL_68030, "68030", 2);
+	check_call_after_end(CLASSIC_MODEL_68030, "68030");
+	check_snd_thunk_after_run(CLASSIC_MODEL_68030, "68030");
 	printf("%s: %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures != 0;
 }

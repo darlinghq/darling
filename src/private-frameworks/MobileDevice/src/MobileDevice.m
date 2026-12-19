@@ -22,6 +22,10 @@
 #include <stdlib.h>
 #include <stdio.h>
 
+NSString *const AMDErrorDomain = @"com.apple.mobiledevice";
+// GUESS on the type: a probe saw the first four int32 words 0,1,2,3 at this symbol; only the length is unknown.
+const int32_t kAMRestorableDeviceStateVersion2[] = {0, 1, 2, 3};
+
 static int verbose = 0;
 
 __attribute__((constructor))

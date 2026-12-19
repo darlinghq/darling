@@ -64,4 +64,17 @@ bool launcherCreateCopyTmpDirs(const char* prefix);
 // a prefix with no running container.
 int launcherEnsureSharedTmpModes(const char* prefix, uid_t uid);
 
+// On macOS /tmp and /var are links to /private/tmp and /private/var. The install layout of the guest has the
+// same links, but a prefix made by an older launcher has directories of its own at <prefix>/tmp and
+// <prefix>/var, which hide them: a file is then at /tmp/x and not at /private/tmp/x, and the two paths of
+// the same directory (/var/folders/... against /private/var/folders/...) no longer name the same file.
+// Replaces each of those directories with the link: what is in the directory moves into the matching
+// directory below private (same file system, by rename, so open files and sockets stay valid), where a
+// directory that both have is merged, and a link both have with the same target is dropped. If anything
+// in the way cannot be moved (a name that both have, but not as two directories or two equal links, a
+// target that is itself a link, a rename that fails), nothing is changed. Returns the number of
+// directories replaced. Meant for a prefix with no running container; the paths are used relative to
+// the prefix's descriptor without following links.
+int launcherLinkPrefixSystemDirs(const char* prefix);
+
 #endif

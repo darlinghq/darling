@@ -18,7 +18,8 @@
 */
 
 #include <Foundation/Foundation.h>
+#import <LoggingSupport/OSLogEventStore.h>
 
-@interface OSLogEventLocalStore : NSObject
+@interface OSLogEventLocalStore : OSLogEventStore
 
 @end

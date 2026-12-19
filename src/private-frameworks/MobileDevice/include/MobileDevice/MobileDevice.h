@@ -625,4 +625,7 @@ void* _runBackupTool(void);
 void* _sendMessage(void);
 void* _writeDictionary(void);
 
+extern NSString *const AMDErrorDomain;
+extern const int32_t kAMRestorableDeviceStateVersion2[4];
+
 #endif

@@ -12,16 +12,12 @@ static const char *const functions[] = {
     "_LSCompareASNs",
     "_LSCopyFrontUIApplication",
     "_LSKillApplication",
-    "_LSModifyNotification",
-    "_LSScheduleNotificationOnQueueWithBlock",
-    "_LSUnscheduleNotificationFunction",
-    "_UTTypeGetStatus",
+    "_LSOpenApplicationURL",
     NULL
 };
 static const char *const classes[] = { NULL };
 static const char *const strings[][2] = {
     {"_kLSExecutableFilenameLowerCaseKey", "LSExecutableFilenameLowerCaseKey"},
-    {"_kLSLaunchBeforeTranslocationLaunchBundlePathKey", "LSLaunchBeforeTranslocationLaunchBundlePathKey"},
     {NULL, NULL}
 };
 

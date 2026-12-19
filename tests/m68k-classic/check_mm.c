@@ -4,6 +4,7 @@
 #include "classic_test.h"
 
 #include "cfm_mixedmode.h"
+#include "classic_callable.h"
 #include "classic_glue.h"
 #include "classic_mm.h"
 
@@ -861,6 +862,9 @@ static void check_navigation_complete_save(void)
 
 int main(void)
 {
+	static struct classic_glue_env gate_env;
+
+	classic_callable_begin(&gate_env);  /* the gate classic_cb_invoke passes through */
 	check_parser();
 	check_resolve();
 	check_collect();
