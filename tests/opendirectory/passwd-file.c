@@ -114,8 +114,46 @@ int main(void)
 	err = odpw_update_user(path, ODPW_MASTER, "joe", &newline, &found);
 	CHECK(err == EINVAL && !found && strcmp(get(), before) == 0);
 
+	// name lookup: the same entry rules, read only
+	bool exists;
+	put("# joe:*:7:7:x:/:/bin/sh\n\nroot:*:0:0::0:0:Root:/var/root:/bin/sh\n"
+		"joe:*:501:20:Joe:/h/joe:/bin/zsh\n"
+		"short:*:5\n"
+		"last:*:502:20::0:0:Last:/h/last:/bin/sh", 0600);
+	strcpy(before, get());
+	CHECK(odpw_name_exists(path, ODPW_MASTER, "root", &exists) == 0 && exists);
+	CHECK(odpw_name_exists(path, ODPW_MASTER, "last", &exists) == 0 && exists); /* no final newline */
+	CHECK(odpw_name_exists(path, ODPW_MASTER, "joe", &exists) == 0 && !exists); /* wrong field count for the format */
+	CHECK(odpw_name_exists(path, ODPW_PASSWD, "joe", &exists) == 0 && exists);
+	CHECK(odpw_name_exists(path, ODPW_PASSWD, "joey", &exists) == 0 && !exists); /* whole name, not a prefix */
+	CHECK(odpw_name_exists(path, ODPW_PASSWD, "jo", &exists) == 0 && !exists);
+	CHECK(odpw_name_exists(path, ODPW_PASSWD, "short", &exists) == 0 && !exists); /* malformed */
+	CHECK(odpw_name_exists(path, ODPW_PASSWD, "# joe", &exists) == 0 && !exists); /* a comment is not an entry */
+	CHECK(strcmp(get(), before) == 0 && entries() == 1);
+	put("# groups\nwheel:*:0:root,joe\nstaff:*:20:\nbad:*:1\n", 0644);
+	CHECK(odpw_name_exists(path, ODPW_GROUP, "wheel", &exists) == 0 && exists);
+	CHECK(odpw_name_exists(path, ODPW_GROUP, "staff", &exists) == 0 && exists); /* no members */
+	CHECK(odpw_name_exists(path, ODPW_GROUP, "bad", &exists) == 0 && !exists);
+	CHECK(odpw_name_exists(path, ODPW_GROUP, "root", &exists) == 0 && !exists); /* a member is not a group */
+	err = odpw_update_user(path, ODPW_GROUP, "wheel", &shell, &found);
+	CHECK(err == EINVAL && !found);
+
+	// Libinfo trims whitespace around a field, not inside it
+	put(" \talice \t:*:501:20:A:/h/alice:/bin/sh\n\tal ice:*:502:20:B:/h/b:/bin/sh\n", 0644);
+	CHECK(odpw_name_exists(path, ODPW_PASSWD, "alice", &exists) == 0 && exists);
+	CHECK(odpw_name_exists(path, ODPW_PASSWD, "al ice", &exists) == 0 && exists);
+	CHECK(odpw_name_exists(path, ODPW_PASSWD, "alice ", &exists) == 0 && !exists);
+	CHECK(odpw_name_exists(path, ODPW_PASSWD, "al", &exists) == 0 && !exists);
+	CHECK(odpw_name_exists(path, ODPW_PASSWD, "ice", &exists) == 0 && !exists);
+
+	// a read error is returned, not "no such name"
+	exists = true;
+	CHECK(odpw_name_exists(dir, ODPW_PASSWD, "alice", &exists) == EISDIR && !exists);
+
 	// missing file
 	unlink(path);
+	exists = true;
+	CHECK(odpw_name_exists(path, ODPW_PASSWD, "joe", &exists) == ENOENT && !exists);
 	err = odpw_update_user(path, ODPW_MASTER, "joe", &shell, &found);
 	CHECK(err == ENOENT && !found && entries() == 0);
 

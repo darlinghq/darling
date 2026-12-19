@@ -63,10 +63,53 @@ static int writeEntry(FILE* out, char* fields[MAX_FIELDS], int count)
 	return 0;
 }
 
+static int expectedFields(enum odpw_format format)
+{
+	return format == ODPW_MASTER ? 10 : format == ODPW_GROUP ? 4 : 7;
+}
+
+// The name field as Libinfo reads it: _fsi_tokenize (Libinfo lookup.subproj/file_module.c) trims spaces, tabs and
+// newlines around every field and nothing inside one. The daemon's fsi_tokenize.c mirrors the same rule.
+static bool nameMatches(const char* field, const char* name)
+{
+	size_t length;
+
+	field += strspn(field, " \t\n");
+	length = strlen(field);
+	while (length > 0 && strchr(" \t\n", field[length - 1]) != NULL)
+		length--;
+	return length == strlen(name) && strncmp(field, name, length) == 0;
+}
+
+int odpw_name_exists(const char* path, enum odpw_format format, const char* name, bool* exists)
+{
+	FILE* in = fopen(path, "r");
+	char* line = NULL;
+	size_t lineSize = 0;
+
+	*exists = false;
+	if (in == NULL)
+		return errno;
+	while (!*exists && getline(&line, &lineSize, in) != -1)
+	{
+		char* fields[MAX_FIELDS];
+
+		if (line[0] == '#')
+			continue;
+		*exists = splitFields(line, fields) == expectedFields(format) && nameMatches(fields[0], name);
+	}
+	int err = ferror(in) ? (errno ? errno : EIO) : 0;
+	if (err != 0)
+		*exists = false;
+	free(line);
+	fclose(in);
+	return err;
+}
+
 int odpw_update_user(const char* path, enum odpw_format format, const char* name,
 		const struct odpw_changes* changes, bool* found)
 {
-	const int expected = format == ODPW_MASTER ? 10 : 7;
+	const int expected = expectedFields(format);
 	const int gecosIndex = format == ODPW_MASTER ? 7 : 4;
 	const int shellIndex = expected - 1;
 	FILE* in = NULL;
@@ -79,7 +122,7 @@ int odpw_update_user(const char* path, enum odpw_format format, const char* name
 	struct stat st;
 
 	*found = false;
-	if (!valueIsValid(changes->gecos) || !valueIsValid(changes->shell) || strpbrk(name, ":\n") != NULL)
+	if (format == ODPW_GROUP || !valueIsValid(changes->gecos) || !valueIsValid(changes->shell) || strpbrk(name, ":\n") != NULL)
 		return EINVAL;
 
 	in = fopen(path, "r");
