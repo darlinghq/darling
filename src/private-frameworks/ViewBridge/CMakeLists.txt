@@ -22,6 +22,9 @@ add_framework(ViewBridge
     VERSION ${FRAMEWORK_VERSION}
 
     SOURCES
+        src/NSRemoteViewControllerParameters.m
+        src/NSRemoteViewControllerParametersForService.m
+        src/NSRemoteViewControllerParametersForServiceBase.m
         src/ViewBridge.m
         src/NSVBTestedFault.m
         src/NSVBNamedFault.m
