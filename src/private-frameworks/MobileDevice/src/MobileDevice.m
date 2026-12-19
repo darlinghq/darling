@@ -3602,3 +3602,54 @@ void* _writeDictionary(void)
     if (verbose) puts("STUB: _writeDictionary called");
     return NULL;
 }
+
+// Stubs for the device functions that the CoreDevice frameworks of Xcode import. They return NULL and do nothing:
+// no device is ever attached, so none of them has anything to act on; behaviour not established.
+
+void* AMDeviceCreateWithRemoteDeviceWithError(void)
+{
+    if (verbose) puts("STUB: AMDeviceCreateWithRemoteDeviceWithError called");
+    return NULL;
+}
+
+void* AMDeviceRemoteCopyMountedDevicesList(void)
+{
+    if (verbose) puts("STUB: AMDeviceRemoteCopyMountedDevicesList called");
+    return NULL;
+}
+
+void* AMDeviceRemoteMountPersonalizedBundle(void)
+{
+    if (verbose) puts("STUB: AMDeviceRemoteMountPersonalizedBundle called");
+    return NULL;
+}
+
+void* AMDeviceRemoteUnmountImage(void)
+{
+    if (verbose) puts("STUB: AMDeviceRemoteUnmountImage called");
+    return NULL;
+}
+
+void* AMRestorableDeviceCopyProperties(void)
+{
+    if (verbose) puts("STUB: AMRestorableDeviceCopyProperties called");
+    return NULL;
+}
+
+void* AMRestorableDeviceGetStateWithVersion(void)
+{
+    if (verbose) puts("STUB: AMRestorableDeviceGetStateWithVersion called");
+    return NULL;
+}
+
+void* AMRestorableDevicePutIntoDFU(void)
+{
+    if (verbose) puts("STUB: AMRestorableDevicePutIntoDFU called");
+    return NULL;
+}
+
+void* IXRemotePerformInstallation(void)
+{
+    if (verbose) puts("STUB: IXRemotePerformInstallation called");
+    return NULL;
+}
