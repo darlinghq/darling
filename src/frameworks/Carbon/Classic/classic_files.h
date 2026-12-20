@@ -37,6 +37,8 @@ int16_t classic_PBSetFInfoSync(void *pb);
 int16_t classic_PBSetFLockSync(void *pb);
 int16_t classic_PBRstFLockSync(void *pb);
 int16_t classic_PBGetVolSync(void *pb);
+int16_t classic_PBHGetVolSync(void *pb);
+int16_t classic_PBGetFCBInfoSync(void *pb);
 int16_t classic_PBSetVolSync(void *pb);
 int16_t classic_PBEject(void *pb);
 
