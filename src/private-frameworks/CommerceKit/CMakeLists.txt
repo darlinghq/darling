@@ -15,6 +15,9 @@ generate_sdk_framework(CommerceKit
     PRIVATE
 )
 
+# CommerceKit has no 32-bit image on the oldest checked macOS release.
+set(DARLING_LIB_64BIT_ONLY TRUE)
+
 add_framework(CommerceKit
     CURRENT_VERSION
     PRIVATE
