@@ -319,8 +319,12 @@ int main(int argc, char **argv)
 		[gPane willSelect];
 		NSPopUpButton *style = (NSPopUpButton *)Control(@"DarlingMenuBarStyle", 0);
 		CHECK([[style titleOfSelectedItem] isEqualToString:@"Inside each window"], "the older boolean shows as Inside each window: %s", [[style titleOfSelectedItem] UTF8String]);
-		ChooseItem(style, 3);
+		ChooseItem(style, 4);
 		CHECK([DefaultsRead(kAppKit, @"DarlingMenuBarStyle") isEqualToString:@"auto"] && DefaultsRead(kAppKit, @"DarlingInWindowMenuBar") == nil, "choosing a style removes the older boolean");
+		ChooseItem(style, 1);
+		CHECK([DefaultsRead(kAppKit, @"DarlingMenuBarStyle") isEqualToString:@"main"] && [[style titleOfSelectedItem] isEqualToString:@"Inside the main window"], "the main window style: %s", [DefaultsRead(kAppKit, @"DarlingMenuBarStyle") UTF8String]);
+		ChooseItem(style, 2);
+		CHECK([DefaultsRead(kAppKit, @"DarlingMenuBarStyle") isEqualToString:@"window"], "the style of each window: %s", [DefaultsRead(kAppKit, @"DarlingMenuBarStyle") UTF8String]);
 		ChooseItem(style, 0);
 		CHECK(DefaultsRead(kAppKit, @"DarlingMenuBarStyle") == nil, "Default removes the style");
 

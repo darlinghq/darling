@@ -54,10 +54,10 @@ static DPSetting *Identity(NSString *key, NSString *title, NSString *help, NSStr
 {
     return Choice(@"DarlingMenuBarStyle", kAppKit, DPScopeUser,
         NSLocalizedString(@"Main menu", nil),
-        NSLocalizedString(@"Where an application's main menu is shown: in a strip inside each window, in the desktop's global menu or a bar along the top of the screen, or by the desktop's own convention (automatic). Read when an application starts.", nil),
+        NSLocalizedString(@"Where an application's main menu is shown: in a strip inside the application's main window (the one in front, which the strip follows), in a strip inside each window, in the desktop's global menu or a bar along the top of the screen, or by the desktop's own convention (automatic: the global menu where the desktop has one, otherwise inside the main window). Read when an application starts.", nil),
         NSLocalizedString(@"automatic", nil),
-        @[ @"window", @"screen", @"auto" ],
-        @[ NSLocalizedString(@"Inside each window", nil), NSLocalizedString(@"On the screen", nil), NSLocalizedString(@"Automatic", nil) ]);
+        @[ @"main", @"window", @"screen", @"auto" ],
+        @[ NSLocalizedString(@"Inside the main window", nil), NSLocalizedString(@"Inside each window", nil), NSLocalizedString(@"On the screen", nil), NSLocalizedString(@"Automatic", nil) ]);
 }
 
 + (DPSetting *)terminateSetting

@@ -28,8 +28,8 @@
 // consistent for the windows of the process.
 //
 // The menu bar is shown as AppKit shows its main menu (see +[NSWindow _usesInWindowMenuBar] and
-// NSMenuBarController): as a strip inside each window that can carry one (a document window, see
-// MacWindows.c), and in a menu bar window along the top of the main display while the application owns the
+// NSMenuBarController): as a strip inside the application's main window (the active document window, see
+// MacWindows.c; with the window style of the setting, inside each window that can carry one), and in a menu bar window along the top of the main display while the application owns the
 // menu bar, it is visible (HideMenuBar, SetSystemUIMode) and no visible window carries a strip. Both are drawn with
 // HITheme and tracked by MenuSelect(). The setting that decides between the strips and the bar is read by
 // CoreGraphics for both frameworks (_CGSMenuBarUsesWindows(): DarlingMenuBarStyle), and the windows that carry
@@ -886,10 +886,12 @@ static void redrawBar(MenuRef selected)
 // Where the menu bar is shown. The strips are wanted by the policy of AppKit (see the comment at the top of
 // the file), fixed at first use because the frames of the windows depend on it.
 static bool g_stripsPolicy;
+static bool g_stripMainOnly;   // in the main window only, not in each window that can carry one
 
 static void readStripsPolicy(void)
 {
 	g_stripsPolicy = _CGSMenuBarUsesWindows();
+	g_stripMainOnly = g_stripsPolicy && _CGSMenuStripOnMainWindowOnly();
 }
 
 static bool stripsPolicy(void)
@@ -923,6 +925,19 @@ static ItemCount barMenuCount(void)
 bool _HIMenuStripsWanted(void)
 {
 	return g_barRequested && IsMenuBarVisible() && stripsPolicy() && barMenuCount() > 0;
+}
+
+bool _HIMenuStripsMainWindowOnly(void)
+{
+	return stripsPolicy() && g_stripMainOnly;
+}
+
+bool _HIMenuStripGoesToMainWindow(bool haveWindow, bool madeMain)
+{
+	if (madeMain)
+		_CGSMenuStripWindowMadeMain(&g_stripOwner);
+	_CGSMenuStripSetHasMainWindow(&g_stripOwner, haveWindow);
+	return haveWindow && _CGSMenuStripGoesToOwner(&g_stripOwner);
 }
 
 // Whether another application owns the menu bar. With no owner known (nothing reported to CoreGraphics) it is
@@ -994,8 +1009,12 @@ static void updateBarWindow(void)
 	{
 		if (g_barWindow)
 		{
-			destroyMenuWindow(g_barWindow);
+			// Taken out before it goes: the window system can deliver events (an activation) while the window is
+			// destroyed, and what they do must not find it again
+			struct MenuWindow* bar = g_barWindow;
+
 			g_barWindow = NULL;
+			destroyMenuWindow(bar);
 		}
 		return;
 	}
@@ -1025,16 +1044,32 @@ static void observeBeforeWaiting(CFRunLoopObserverRef observer, CFRunLoopActivit
 
 static void refreshMenuBars(void)
 {
+	// The window system can deliver events while the windows change (Wayland dispatches them when a window is ordered),
+	// and an activation among them asks for the menu bars again: that is done once the change in progress is over
+	static bool refreshing, again;
+
+	if (refreshing)
+	{
+		again = true;
+		return;
+	}
+	refreshing = true;
 	if (!g_observer)
 	{
 		g_observer = CFRunLoopObserverCreate(NULL, kCFRunLoopBeforeWaiting, true, 0, observeBeforeWaiting, NULL);
 		CFRunLoopAddObserver(CFRunLoopGetMain(), g_observer, kCFRunLoopCommonModes);
 	}
-	_HIWindowsUpdateStrips();
-	_CGSMenuStripSetCarried(&g_stripOwner, stripsPolicy() && _HIWindowsAnyStripVisible());
-	updateBarWindow();
-	publishBarWindow();
-	redrawBar(NULL);
+	// (a few times at most: what is still asked for after that, the observer before the run loop waits does)
+	for (int pass = 0; pass == 0 || (again && pass < 4); pass++)
+	{
+		again = false;
+		_HIWindowsUpdateStrips();
+		_CGSMenuStripSetCarried(&g_stripOwner, stripsPolicy() && _HIWindowsAnyStripVisible());
+		updateBarWindow();
+		publishBarWindow();
+		redrawBar(NULL);
+	}
+	refreshing = false;
 }
 
 void _HIMenuStripsChanged(void)
