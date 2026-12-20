@@ -19,6 +19,7 @@ add_framework(Accessibility
 
     SOURCES
         src/AXCustomContent.m
+        src/AXSettings.m
 
     DEPENDENCIES
         system
