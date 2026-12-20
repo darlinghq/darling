@@ -2,7 +2,7 @@ project(Message)
 
 set(DYLIB_COMPAT_VERSION "1.0.0")
 set(DYLIB_CURRENT_VERSION "1604.0.0")
-set(FRAMEWORK_VERSION "A")
+set(FRAMEWORK_VERSION "B")
 
 remove_sdk_framework(Message
 )
