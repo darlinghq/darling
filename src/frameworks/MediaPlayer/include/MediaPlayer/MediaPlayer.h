@@ -79,6 +79,7 @@ MP_EXTERN NSString *const MPMediaItemPropertyRating;
 MP_EXTERN NSString *const MPMediaItemPropertyTitle;
 
 MP_EXTERN NSString *const MPNowPlayingInfoPropertyElapsedPlaybackTime;
+MP_EXTERN NSString *const MPNowPlayingInfoPropertyCurrentPlaybackDate;
 MP_EXTERN NSString *const MPNowPlayingInfoPropertyMediaType;
 MP_EXTERN NSString *const MPNowPlayingInfoPropertyPlaybackProgress;
 MP_EXTERN NSString *const MPNowPlayingInfoPropertyPlaybackRate;
