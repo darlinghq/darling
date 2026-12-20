@@ -25,6 +25,7 @@ enum {
 	PB_IODIRID = 48,                                        /* ioDirID of the HFS records; ioFlNum of the old file record, ioWDDirID */
 	PB_IOWDPROCID = 28, PB_IOWDINDEX = 26, PB_IOWDVREFNUM = 32,
 	PB_IOVOLINDEX = 28, PB_IOVLSBKUP = 34, PB_IOVBKUP = 72, PB_IOVFNDRINFO = 90,                                    /* ioVFndrInfo of HVolumeParam: the volume's Finder information, 32 bytes */
+	PB_VOLUME_END = 64, PB_HVOLUME_END = 122,               /* the sizes of the old volume record (VolumeParam) and of HVolumeParam */
 	PB_VOLSLOTS_FIRST = 24, PB_VOLSLOTS_END = 52,           /* the fields PBHGetVol writes beyond the name and the volume */
 	ROOT_DIR_ID = 2,                                        /* fsRtDirID */
 	STARTUP_VREF = -100,                                    /* kBootVolumeRefNum: the startup volume */
@@ -371,15 +372,22 @@ static int16_t system_folder_answer(int16_t err, void *block)
 /* PBGetVInfo, the call without the H, answers from the same volume record as PBHGetVInfo: Darling's File Manager answers paramErr to the Carbon
    PBGetVInfoSync (as macOS does), which a classic program may call, so the classic call is served by PBHGetVInfoSync. The two records have the
    same fields up to the allocation blocks; the one at offset 34 is the last backup date in the old record and the modification date in the H record,
-   which the backup date field of the H record (offset 72) supplies. */
+   which the backup date field of the H record (offset 72) supplies. The old record ends at offset 64 (ioVFrBlk is its last field) while the H record goes
+   on to the Finder information at 90 to 121: a program keeps the old record in a frame of its own, so the bytes after it are other data of the
+   program and the call leaves them as they are (they are saved around the call). */
 int16_t classic_PBGetVInfoSync(void *block)
 {
 	uint8_t *pb = block;
-	int16_t err = volume_style(PBHGetVInfoSync, pb, 1);
+	uint8_t beyond[PB_HVOLUME_END - PB_VOLUME_END];
+	int16_t err;
 
+	memcpy(beyond, pb + PB_VOLUME_END, sizeof beyond);
+	err = volume_style(PBHGetVInfoSync, pb, 1);
 	if (err == 0)
 		classic_put32(pb + PB_IOVLSBKUP, classic_get32(pb + PB_IOVBKUP));
-	return system_folder_answer(err, pb);
+	err = system_folder_answer(err, pb);
+	memcpy(pb + PB_VOLUME_END, beyond, sizeof beyond);
+	return err;
 }
 int16_t classic_PBHGetVInfoSync(void *pb) { return system_folder_answer(volume_style(PBHGetVInfoSync, pb, 1), pb); }
 int16_t classic_PBFlushVolSync(void *pb) { return volume_style(PBFlushVolSync, pb, 0); }
