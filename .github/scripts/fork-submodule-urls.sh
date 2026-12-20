@@ -1,9 +1,9 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # On a fork, .gitmodules' relative URLs (../darling-X.git) resolve against the fork's owner, and most of those repos exist only
-# under the upstream owner. For every relative submodule URL whose repo is missing under the fork's owner, add a global git
-# url.<upstream>.insteadOf rule, so the submodule is cloned from upstream. Repos the fork does have are left alone.
-# A repo counts as present only when it has the commit the superproject pins (a stale fork copy does not).
+# under the upstream owner, or exist there with an older commit than the one the superproject pins. Every URL under the fork's owner
+# is rewritten to the upstream owner, except the relative-URL repos that have their pinned commit (identity rules: longer prefix wins).
+# Nested submodules only show after checkout, hence the blanket rule. The main repository is already checked out and not refetched.
 # Env: GITHUB_REPOSITORY (owner/repo of this run), UPSTREAM_OWNER (default darlinghq), JOBS (default 16).
 set -euo pipefail
 owner="${GITHUB_REPOSITORY%%/*}"
@@ -25,21 +25,23 @@ has_commit() { # owner repo sha: fetch only that commit object (no trees, no blo
 	rm -rf "$d"
 	return $rc
 }
-probe() { # a pinned commit missing under the fork owner prints the repo when upstream has it; present prints nothing
+probe() { # prints the repo when the fork owner has the commit the superproject pins
 	local path="$1" repo="$2" sha="$3"
 	[ -n "$sha" ] || return 0
-	if has_commit "$owner" "$repo" "$sha"; then return 0; fi
-	if has_commit "$upstream" "$repo" "$sha"; then
+	if has_commit "$owner" "$repo" "$sha"; then
 		echo "$repo"
-	else
+	elif ! has_commit "$upstream" "$repo" "$sha"; then
 		echo "::warning::$path: commit $sha is under neither $owner/$repo nor $upstream/$repo" >&2
 	fi
 }
 export -f probe has_commit
-xargs -P "${JOBS:-16}" -L1 bash -c 'probe "$@"' _ < "$RUNNER_TEMP/rel-urls.txt" | sort -u > "$RUNNER_TEMP/rewrite-repos.txt"
+xargs -P "${JOBS:-16}" -L1 bash -c 'probe "$@"' _ < "$RUNNER_TEMP/rel-urls.txt" | sort -u > "$RUNNER_TEMP/keep-repos.txt"
+# Nested submodules (inside corecrypto, darling-dmg, ...) have relative URLs that only show after checkout, so everything under the
+# fork owner goes to upstream; the longer identity rule below wins for the repos the fork can supply.
+git config --global --add "url.https://github.com/$upstream/.insteadOf" "https://github.com/$owner/"
 n=0
 while read -r repo; do
-	git config --global --add "url.https://github.com/$upstream/$repo.insteadOf" "https://github.com/$owner/$repo"
+	git config --global --add "url.https://github.com/$owner/$repo.insteadOf" "https://github.com/$owner/$repo"
 	n=$((n + 1))
-done < "$RUNNER_TEMP/rewrite-repos.txt"
-echo "rewrote $n repos of $(cut -d' ' -f2 "$RUNNER_TEMP/rel-urls.txt" | sort -u | wc -l) relative submodule URLs from $owner to $upstream"
+done < "$RUNNER_TEMP/keep-repos.txt"
+echo "everything under $owner goes to $upstream except $n of $(cut -d' ' -f2 "$RUNNER_TEMP/rel-urls.txt" | sort -u | wc -l) relative-URL repos that have their pinned commit"
