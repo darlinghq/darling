@@ -66,15 +66,22 @@ static const char* const kNames[] = {
 };
 #define NNAMES (sizeof(kNames) / sizeof(kNames[0]))
 
-static const char* host_name_of(const struct nbuf* b, unsigned id, unsigned* which)
+// the item whose host file has the node ID id (the files of the directory dir) and whose returned name is right for it
+static const char* host_name_of(const char* dir, const struct nbuf* b, unsigned id, unsigned* which)
 {
 	size_t i;
+	char path[256];
+	struct stat st;
 
-	for (i = 0; i < NNAMES; i++)
+	for (i = 0; i < NNAMES; i++) {
+		snprintf(path, sizeof(path), "%s/%s", dir, kNames[i]);
+		if (stat(path, &st) != 0 || (unsigned) st.st_ino != id)
+			continue;
 		if (name_is_right(b, kNames[i], id)) {
 			*which = (unsigned) i;
 			return kNames[i];
 		}
+	}
 	return NULL;
 }
 
@@ -103,7 +110,7 @@ static void quirk_long_names_are_shortened_with_the_id(const char* dir)
 		CHECK(PBGetCatInfoSync(&pb) == noErr);
 		CHECK(b.name[0] <= 31);
 		CHECK(guard_intact(&b));
-		CHECK(host_name_of(&b, (unsigned) pb.hFileInfo.ioDirID, &which) != NULL);
+		CHECK(host_name_of(dir, &b, (unsigned) pb.hFileInfo.ioDirID, &which) != NULL);
 		seen[which]++;
 
 		// the same item by PBHGetFInfo
