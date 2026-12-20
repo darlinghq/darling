@@ -158,6 +158,8 @@ void ShowCursor(void);
 void AddPt(Point src, Point *dst);
 void SubPt(Point src, Point *dst);
 void SetPt(Point *pt, short h, short v);
+/* PtToAngle returns clockwise degrees from 12 o'clock, measured in the rectangle's proportions. */
+void PtToAngle(const Rect *r, Point pt, short *angle);
 /* DeltaPoint: ptA - ptB, the vertical difference in the high-order word and the horizontal one in the low-order word.
    SlopeFromAngle and AngleFromSlope convert between an angle (clockwise degrees from 12 o'clock, modulo 180) and a slope
    (horizontal over vertical change, a Fixed number). */

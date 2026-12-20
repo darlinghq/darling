@@ -236,6 +236,7 @@ MapRect	darling
 MapRgn	darling
 ScalePt	darling
 Pt2Rect	darling
+PtToAngle	darling	clockwise angle from the rectangle's top centre to a point (QD, QDRects.c)
 LocalToGlobal	darling
 GlobalToLocal	darling
 PenMode	darling
