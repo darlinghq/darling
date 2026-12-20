@@ -19,8 +19,13 @@
 
 
 #include <ColorSync/ColorSync.h>
+#include <CommonCrypto/CommonDigest.h>
+#include <dlfcn.h>
+#include <stdbool.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <string.h>
 
 static int verbose = 0;
 
@@ -29,10 +34,52 @@ static void initme(void) {
     verbose = getenv("STUB_VERBOSE") != NULL;
 }
 
-void* CGDisplayCreateUUIDFromDisplayID(void)
+// ColorSync cannot link CoreGraphics (CoreGraphics depends on it), so the display queries are looked up when needed.
+static void* coregraphics_symbol(const char* name) {
+    return dlsym(RTLD_DEFAULT, name);
+}
+
+// The UUID of a connected display, the same on every call and in every process: it is a hash of the display's vendor,
+// model and serial numbers, plus the display ID when there is no serial to tell two identical displays apart. NULL for a
+// display ID that is not online. A UUID has no documented layout, so the MD5 digest is stamped with the RFC 4122 version 3 layout.
+// https://developer.apple.com/documentation/coregraphics/1456007-cgdisplaycreateuuidfromdisplayid
+CFUUIDRef CGDisplayCreateUUIDFromDisplayID(uint32_t display)
 {
-    if (verbose) puts("STUB: CGDisplayCreateUUIDFromDisplayID called");
-    return NULL;
+    int32_t (*get_online)(uint32_t, uint32_t*, uint32_t*) = coregraphics_symbol("CGGetOnlineDisplayList");
+    uint32_t (*vendor)(uint32_t) = coregraphics_symbol("CGDisplayVendorNumber");
+    uint32_t (*model)(uint32_t) = coregraphics_symbol("CGDisplayModelNumber");
+    uint32_t (*serial)(uint32_t) = coregraphics_symbol("CGDisplaySerialNumber");
+    if (!get_online || !vendor || !model || !serial || display == 0)
+        return NULL;
+
+    uint32_t online[32];
+    uint32_t count = 0;
+    if (get_online(32, online, &count) != 0)
+        return NULL;
+    bool found = false;
+    for (uint32_t i = 0; i < count && i < 32; i++)
+        found = found || online[i] == display;
+    if (!found)
+        return NULL;
+
+    uint32_t identity[4] = { vendor(display), model(display), serial(display), 0 };
+    if (identity[2] == 0)
+        identity[3] = display;
+    // Big-endian bytes, so every architecture slice gives the same UUID.
+    uint8_t name[sizeof(identity)];
+    for (size_t i = 0; i < 4; i++) {
+        name[i * 4] = identity[i] >> 24;
+        name[i * 4 + 1] = identity[i] >> 16;
+        name[i * 4 + 2] = identity[i] >> 8;
+        name[i * 4 + 3] = identity[i];
+    }
+    uint8_t b[CC_MD5_DIGEST_LENGTH];
+    CC_MD5(name, sizeof(name), b);
+    b[6] = (b[6] & 0x0f) | 0x30;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    CFUUIDBytes bytes;
+    memcpy(&bytes, b, sizeof(b));
+    return CFUUIDCreateFromUUIDBytes(kCFAllocatorDefault, bytes);
 }
 
 void* CGDisplayGetDisplayIDFromUUID(void)
