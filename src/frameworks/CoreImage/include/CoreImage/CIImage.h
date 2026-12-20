@@ -59,3 +59,56 @@ extern const CIFormat kCIFormatRGBAf;
 - (CIImage *) imageByApplyingOrientation: (int) orientation;
 
 @end
+
+// Values: black-box observation on macOS 26.1 (Build 25B78). A program printed each constant that the
+// public CoreImage SDK headers export. No Apple binary or private source was read.
+extern const CIFormat kCIFormatA16;
+extern const CIFormat kCIFormatA8;
+extern const CIFormat kCIFormatAf;
+extern const CIFormat kCIFormatAh;
+extern const CIFormat kCIFormatL16;
+extern const CIFormat kCIFormatL8;
+extern const CIFormat kCIFormatLA16;
+extern const CIFormat kCIFormatLA8;
+extern const CIFormat kCIFormatLAf;
+extern const CIFormat kCIFormatLAh;
+extern const CIFormat kCIFormatLf;
+extern const CIFormat kCIFormatLh;
+extern const CIFormat kCIFormatR16;
+extern const CIFormat kCIFormatR8;
+extern const CIFormat kCIFormatRf;
+extern const CIFormat kCIFormatRG16;
+extern const CIFormat kCIFormatRG8;
+extern const CIFormat kCIFormatRGB10;
+extern const CIFormat kCIFormatRGBX16;
+extern const CIFormat kCIFormatRGBX8;
+extern const CIFormat kCIFormatRGBXf;
+extern const CIFormat kCIFormatRGBXh;
+extern const CIFormat kCIFormatRGf;
+extern const CIFormat kCIFormatRGh;
+extern const CIFormat kCIFormatRh;
+extern NSString *const kCIImageApplyCleanAperture;
+extern NSString *const kCIImageApplyOrientationProperty;
+extern NSString *const kCIImageAutoAdjustCrop;
+extern NSString *const kCIImageAutoAdjustEnhance;
+extern NSString *const kCIImageAutoAdjustFeatures;
+extern NSString *const kCIImageAutoAdjustLevel;
+extern NSString *const kCIImageAutoAdjustRedEye;
+extern NSString *const kCIImageAuxiliaryDepth;
+extern NSString *const kCIImageAuxiliaryDisparity;
+extern NSString *const kCIImageAuxiliaryHDRGainMap;
+extern NSString *const kCIImageAuxiliaryPortraitEffectsMatte;
+extern NSString *const kCIImageAuxiliarySemanticSegmentationGlassesMatte;
+extern NSString *const kCIImageAuxiliarySemanticSegmentationHairMatte;
+extern NSString *const kCIImageAuxiliarySemanticSegmentationSkinMatte;
+extern NSString *const kCIImageAuxiliarySemanticSegmentationSkyMatte;
+extern NSString *const kCIImageAuxiliarySemanticSegmentationTeethMatte;
+extern NSString *const kCIImageCacheImmediately;
+extern NSString *const kCIImageContentAverageLightLevel;
+extern NSString *const kCIImageContentHeadroom;
+extern NSString *const kCIImageExpandToHDR;
+extern NSString *const kCIImageNearestSampling;
+extern NSString *const kCIImageProperties;
+extern NSString *const kCIImageTextureFormat;
+extern NSString *const kCIImageTextureTarget;
+extern NSString *const kCIImageToneMapHDRtoSDR;
