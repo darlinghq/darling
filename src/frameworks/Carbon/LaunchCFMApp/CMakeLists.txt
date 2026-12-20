@@ -37,14 +37,15 @@ if (EXISTS ${classic_defs})
 			# The glue of the traps a Darling function serves is compiled into LaunchCFMApp, late bound: the Darling functions it calls are
 			# found by name when a trap first needs one (cfm_native_m68k.c), as LaunchCFMApp links no framework.
 			set(classic_import_defs ${CMAKE_SOURCE_DIR}/tools/classic-gen/appearance-101.yaml ${CMAKE_SOURCE_DIR}/tools/classic-gen/navigation-10.yaml)
+			set(classic_extra_defs ${CMAKE_SOURCE_DIR}/tools/classic-gen/classic-lowmem.yaml)
 			add_custom_command(OUTPUT ${classic_gen_headers} ${classic_gen_dir}/GUESS.tsv ${classic_gen_dir}/classic_glue_gen.c
 					${classic_gen_dir}/classic_glue_check.c ${classic_gen_dir}/classic_appearance_imports.h ${classic_gen_dir}/classic_navigation_imports.h
-				COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/classic-gen/gen.py --defs ${classic_defs} --defs ${CMAKE_SOURCE_DIR}/tools/classic-gen/appearance-101.yaml --defs ${CMAKE_SOURCE_DIR}/tools/classic-gen/navigation-10.yaml
+				COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/classic-gen/gen.py --defs ${classic_defs} --extra-defs ${classic_extra_defs} --defs ${CMAKE_SOURCE_DIR}/tools/classic-gen/appearance-101.yaml --defs ${CMAKE_SOURCE_DIR}/tools/classic-gen/navigation-10.yaml
 					--out ${classic_gen_dir} --mapping ${classic_dir}/trap-status.tsv
 					--glue ${classic_gen_dir}/classic_glue_gen.c --late-bind --check ${classic_gen_dir}/classic_glue_check.c
 					${classic_check_header_args}
 				DEPENDS ${CMAKE_SOURCE_DIR}/tools/classic-gen/gen.py ${CMAKE_SOURCE_DIR}/tools/classic-gen/layout.py
-					${CMAKE_SOURCE_DIR}/tools/classic-gen/glue.py ${classic_dir}/trap-status.tsv ${_classic_defs_files} ${classic_import_defs}
+					${CMAKE_SOURCE_DIR}/tools/classic-gen/glue.py ${classic_dir}/trap-status.tsv ${_classic_defs_files} ${classic_extra_defs} ${classic_import_defs}
 				COMMENT "classic-gen: trap and low-memory tables for LaunchCFMApp"
 				VERBATIM)
 			set(classic_sources

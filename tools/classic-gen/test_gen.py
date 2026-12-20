@@ -222,6 +222,16 @@ class GenTest(unittest.TestCase):
         self.assertEqual(addrs, sorted(addrs))
         self.assertIn('"ROM85"', text)  # a "don't know where" comment is not a guess
 
+    def test_extra_defs_extend_system_tables(self):
+        d = tempfile.mkdtemp(dir=self.tmp)
+        extra = os.path.join(d, "extra.yaml")
+        write(extra, "- lowmem: {name: ExtraGlobal, type: LONGINT, address: 0x0F00, comment: public table}\n")
+        out = os.path.join(d, "out")
+        rc, _, err = run(DEFS, out, "--extra-defs", extra)
+        self.assertEqual(rc, 0, err)
+        text = self.read("classic_lowmem.h", out)
+        self.assertIn('{"ExtraGlobal", "LONGINT", 0xF00, 4, "extra.yaml"}', text)
+
     def test_memerror_is_the_0x220_read(self):
         self.assertIn('{"MemError", "OSErr", "*(INTEGER *)0x0220", 544, 2}', self.read("classic_traps.h"))
 
@@ -392,6 +402,8 @@ class GenTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("b (0x102) overlaps a", err)
         (rc, _, err), _ = self.synth([lm("a", "LONGINT", 256), lm("alias", "LONGINT", 256)])  # MacPgm and heapcheck
+        self.assertEqual(rc, 0, err)
+        (rc, _, err), _ = self.synth([lm("a", "LONGINT", 256), lm("public", "INTEGER", 258, **{"allow-overlap": True})])
         self.assertEqual(rc, 0, err)
         (rc, _, err), _ = self.synth([lm("a", "LONGINT", 256), lm("g", "INTEGER", 258, comment="a guess")])
         self.assertEqual(rc, 0, err)
