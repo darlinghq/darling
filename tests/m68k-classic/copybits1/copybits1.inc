@@ -86,6 +86,7 @@
 	.set R_SB, 256			| qd.screenBits after SetDepth: baseAddr (long), rowBytes (word), bounds (4 words)
 	.set R_NV, 270			| word: the number of ways to name the bitmaps that ran
 	.set R_MD, 272			| the main device's pixel map after SetDepth: baseAddr (long), rowBytes (word), bounds (4 words)
+	.set R_PICT_TEXT, 286		| byte: the four text opcodes placed their glyphs at the recorded text locations
 	.set GD_PMAP, 22		| gdPMap in a GDevice
 	.set RECORD_SIZE, 288
 	.set RECORD_MAGIC, 0x43504231

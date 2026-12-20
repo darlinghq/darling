@@ -138,6 +138,32 @@ trial:
 	move.l G_PIC(a5),-(sp)			| DrawPicture(pic, @rect): the picture is the red and blue squares on white
 	pea G_RECT(a5)
 	.word _DrawPicture
+	cmp.w #8,d3				| the PICT also draws four black A glyphs with the four text opcodes
+	bne 3f
+	tst.w d6				| check it once, in the first 8-bit world
+	bne 3f
+	moveq #4,d4				| a pixel in each A's left-to-right middle stroke
+	moveq #4,d5
+	bsr black_at
+	tst.b d0
+	beq 3f
+	moveq #12,d4
+	moveq #4,d5
+	bsr black_at
+	tst.b d0
+	beq 3f
+	moveq #12,d4
+	moveq #18,d5
+	bsr black_at
+	tst.b d0
+	beq 3f
+	moveq #20,d4
+	moveq #20,d5
+	bsr black_at
+	tst.b d0
+	beq 3f
+	move.b #1,G_RECORD + R_PICT_TEXT(a5)
+3:
 	.else
 	lea color_red(pc),a0
 	move.l a0,-(sp)
@@ -173,8 +199,8 @@ trial:
 	moveq #24,d0
 4:	lea G_RECORD + R_WORLD(a5),a4
 	add.w d0,a4
-	moveq #4,d4
-	moveq #4,d5
+	moveq #14,d4
+	moveq #14,d5
 	move.l a4,a3
 	bsr read_color
 	moveq #24,d4
@@ -223,8 +249,8 @@ trial:
 	.word _CopyBits
 	move.l G_WMGR(a5),-(sp)			| the pixels are read in the Window Manager's port, in global coordinates
 	.word _SetPort
-	moveq #104,d4
-	moveq #104,d5
+	moveq #114,d4
+	moveq #114,d5
 	move.l a2,a3
 	bsr read_color
 	moveq #124,d4
@@ -243,9 +269,9 @@ trial:
 	clr.w -(sp)
 	clr.l -(sp)
 	.word _CopyBits
-	| the pixels at (4, 4) (red), (24, 24) (blue) and (4, 24) (neither)
-	moveq #4,d4
-	moveq #4,d5
+	| the pixels at (14, 14) (red), (24, 24) (blue) and (4, 24) (neither)
+	moveq #14,d4
+	moveq #14,d5
 	lea 0(a2),a3
 	bsr read_color
 	moveq #24,d4
@@ -276,6 +302,20 @@ read_color:
 	move.l (a0)+,(a3)+
 	move.w (a0),(a3)
 	rts
+
+| Return d0.b = 1 when GetCPixel(d4 = h, d5 = v) is black, else 0.
+black_at:
+	move.w d4,-(sp)
+	move.w d5,-(sp)
+	pea G_RGB(a5)
+	.word _GetCPixel
+	moveq #0,d0
+	tst.l G_RGB(a5)
+	bne 1f
+	tst.w G_RGB + 4(a5)
+	bne 1f
+	moveq #1,d0
+1:	rts
 
 write_result:
 	bsr clear_pb
