@@ -436,6 +436,122 @@ static OSStatus drawWell(CGContextRef context, CGRect r, ThemeDrawState state, u
 	return status;
 }
 
+struct ButtonDraw
+{
+	ThemeButtonKind kind;
+	ThemeButtonDrawInfo info;
+	CGRect label;
+};
+
+static OSStatus drawButton(CGContextRef context, CGRect r, ThemeDrawState state, uintptr_t arg)
+{
+	struct ButtonDraw *button = (struct ButtonDraw *) arg;
+	HIThemeButtonDrawInfo info;
+
+	memset(&info, 0, sizeof(info));
+	info.state = button->info.state;
+	info.kind = button->kind;
+	info.value = button->info.value;
+	info.adornment = button->info.adornment;
+	return HIThemeDrawButton(&r, &info, context, kHIThemeOrientationNormal, &button->label);
+}
+
+static OSStatus buttonCallbackClip(const Rect *bounds, GrafPtr *outPort, RgnHandle *outClip)
+{
+	GrafPtr port;
+	RgnHandle oldClip = NULL, newClip = NULL;
+
+	GetPort(&port);
+	if (port == NULL)
+		return paramErr;
+	oldClip = NewRgn();
+	newClip = NewRgn();
+	if (oldClip == NULL || newClip == NULL)
+	{
+		if (oldClip != NULL)
+			DisposeRgn(oldClip);
+		if (newClip != NULL)
+			DisposeRgn(newClip);
+		return memFullErr;
+	}
+	GetClip(oldClip);
+	RectRgn(newClip, bounds);
+	SectRgn(newClip, oldClip, newClip);
+	SetClip(newClip);
+	DisposeRgn(newClip);
+	*outPort = port;
+	*outClip = oldClip;
+	return noErr;
+}
+
+static void restoreButtonCallbackClip(GrafPtr port, RgnHandle clip)
+{
+	SetPort(port);
+	SetClip(clip);
+	DisposeRgn(clip);
+}
+
+static OSStatus callButtonErase(ThemeEraseUPP proc, const Rect *bounds, UInt32 data)
+{
+	GrafPtr port;
+	RgnHandle clip;
+	OSStatus status = buttonCallbackClip(bounds, &port, &clip);
+
+	if (status == noErr)
+	{
+		SInt16 depth = GetPixDepth(GetPortPixMap(port));
+		Boolean color = IsThemeInColor(depth, true);
+		_MixedModeCallableProc(proc)(bounds, data, depth, color);
+		restoreButtonCallbackClip(port, clip);
+	}
+	return status;
+}
+
+static OSStatus callButtonLabel(ThemeButtonDrawUPP proc, const Rect *bounds, ThemeButtonKind kind,
+	const ThemeButtonDrawInfo *info, UInt32 data)
+{
+	GrafPtr port;
+	RgnHandle clip;
+	OSStatus status = buttonCallbackClip(bounds, &port, &clip);
+
+	if (status == noErr)
+	{
+		SInt16 depth = GetPixDepth(GetPortPixMap(port));
+		Boolean color = IsThemeInColor(depth, true);
+		_MixedModeCallableProc(proc)(bounds, kind, info, data, depth, color);
+		restoreButtonCallbackClip(port, clip);
+	}
+	return status;
+}
+
+// Draws the button background into the current QuickDraw port, erasing through the caller's UPP first and drawing
+// its label through the other UPP in the content rectangle afterwards (Appearance Manager Reference, DrawThemeButton).
+OSStatus DrawThemeButton(const Rect *inBounds, ThemeButtonKind inKind, const ThemeButtonDrawInfo *inNewInfo,
+	const ThemeButtonDrawInfo *inPrevInfo, ThemeEraseUPP inEraseProc, ThemeButtonDrawUPP inLabelProc, UInt32 inUserData)
+{
+	(void) inPrevInfo;
+	if (inBounds == NULL || inNewInfo == NULL || inBounds->right < inBounds->left || inBounds->bottom < inBounds->top
+		|| inKind > kThemeRoundButtonHelp)
+		return paramErr;
+	if (inEraseProc != NULL)
+	{
+		OSStatus status = callButtonErase(inEraseProc, inBounds, inUserData);
+		if (status != noErr)
+			return status;
+	}
+	struct ButtonDraw button = { inKind, *inNewInfo, CGRectZero };
+	OSStatus status = drawInPort(inBounds, kThemeStateActive, (uintptr_t) &button, 5, drawButton);
+	if ((status != noErr && status != cDepthErr) || inLabelProc == NULL)
+		return status;
+	Rect label = { clampShort((int) button.label.origin.y), clampShort((int) button.label.origin.x),
+		clampShort((int) (button.label.origin.y + button.label.size.height)),
+		clampShort((int) (button.label.origin.x + button.label.size.width)) };
+	if (label.right <= label.left || label.bottom <= label.top)
+		return status;
+	OSStatus called = callButtonLabel(inLabelProc, &label, inKind, inNewInfo, inUserData);
+	return called != noErr ? called : status;
+}
+
 // Draws the ring outside the rectangle, or erases it with the port's background color
 static OSStatus drawFocus(CGContextRef context, CGRect r, ThemeDrawState state, uintptr_t hasFocus)
 {

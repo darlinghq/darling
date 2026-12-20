@@ -706,6 +706,17 @@ struct ThemeButtonDrawInfo {
 };
 typedef struct ThemeButtonDrawInfo      ThemeButtonDrawInfo;
 typedef ThemeButtonDrawInfo *           ThemeButtonDrawInfoPtr;
+#ifndef __LP64__
+typedef void (*ThemeEraseProcPtr)(const Rect *bounds, UInt32 eraseData, SInt16 depth, Boolean isColorDev);
+typedef ThemeEraseProcPtr ThemeEraseUPP;
+typedef void (*ThemeButtonDrawProcPtr)(const Rect *bounds, ThemeButtonKind kind,
+  const ThemeButtonDrawInfo *info, UInt32 userData, SInt16 depth, Boolean isColorDev);
+typedef ThemeButtonDrawProcPtr ThemeButtonDrawUPP;
+
+OSStatus DrawThemeButton(const Rect *inBounds, ThemeButtonKind inKind,
+  const ThemeButtonDrawInfo *inNewInfo, const ThemeButtonDrawInfo *inPrevInfo,
+  ThemeEraseUPP inEraseProc, ThemeButtonDrawUPP inLabelProc, UInt32 inUserData);
+#endif
 
 #pragma pack(pop)
 
