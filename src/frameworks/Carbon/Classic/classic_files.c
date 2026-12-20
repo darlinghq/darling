@@ -246,7 +246,8 @@ static int16_t old_record(int16_t (*serve)(void *), void *block, size_t old_size
 }
 
 /* A call that returns a name at the Pascal string pointer at offset in its record: the buffer of a program is a Str31 (Inside Macintosh: Files),
-   but the names of Darling's File Manager are those of the host, up to 255 characters. The call writes the name into a buffer of its own, which
+   while the host's names are up to 255 characters. Carbon's File Manager shortens the names these calls return to 31 characters itself (as macOS does, with
+   the item's ID), so this is the guard of the program's buffer for a name that still comes back longer. The call writes the name into a buffer of its own, which
    holds the name given at first (a name may be an argument as well), and the program's buffer gets the name only if the call changed it, cut to 31
    characters. The scratch is static: the classic layer runs on one thread, and the address stays below 4 GiB as the 32-bit pointer field needs. */
 static int16_t limit_name(int16_t (*call)(void *), void *block, unsigned offset)
