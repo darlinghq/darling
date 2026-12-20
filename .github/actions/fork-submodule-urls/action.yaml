@@ -1,0 +1,7 @@
+name: Fork submodule URLs
+description: On a fork, clone submodules whose repo the fork lacks from the upstream owner. No-op on the upstream repository.
+runs:
+  using: composite
+  steps:
+    - run: .github/scripts/fork-submodule-urls.sh
+      shell: bash
