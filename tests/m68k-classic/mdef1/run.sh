@@ -11,7 +11,7 @@
 # application's window (X11 only: on Wayland the compositor places the menus, and the case checks the messages that need no input).
 # Needs a window system (DISPLAY, or WAYLAND_DISPLAY with DARLING_APPKIT_BACKEND=wayland and SWAYSOCK, in the environment).
 #
-#   run.sh <scratch directory> screen|windows [model]   model is DARLING_M68K_MODEL: 68000 (default) ... 68040
+#   run.sh <scratch directory> screen|windows|disabled [model]   model is DARLING_M68K_MODEL: 68000 (default) ... 68040
 #   M68K_TC_PREFIX  the m68k-elf binutils (default $HOME/opt/m68k-toolchain)
 # Prints PASS (exit 0) or FAIL.
 set -e
@@ -24,6 +24,7 @@ WAYLAND=
 [ "${DARLING_APPKIT_BACKEND:-}" = wayland ] && WAYLAND=1
 case $CASE in
 	screen) FLAGS=0080; HOLD=300 ;;
+	disabled) FLAGS=0080; HOLD=300; export DISABLE_MENU=1 ;;
 	windows) FLAGS=4080; HOLD=300; [ -n "$WAYLAND" ] && HOLD=0 ;;
 	*) echo "run.sh: unknown case $CASE" >&2; exit 2 ;;
 esac
@@ -112,4 +113,4 @@ if [ "$HOLD" != 0 ] && [ -z "$INPUT" ]; then
 	echo "FAIL: mdef1: no mouse input was given"
 	exit 1
 fi
-python3 -B -I "$HERE/check_result.py" "$WORK" $INPUT
+python3 -B -I "$HERE/check_result.py" "$WORK" $INPUT ${DISABLE_MENU:+disabled}
