@@ -3,7 +3,8 @@
 # Copyright (C) 2026 Lubos Dolezel
 """Writes the PICT of the copybits1 fixture: a version 2 picture of 32 by 32 pixels, a DirectBitsRect (opcode 0x009A) of 16 bits a pixel
 packed with packType 3 (Inside Macintosh: Imaging With QuickDraw, "Pictures": rows of 16-bit units, each run a count byte and its
-words), made of a red square (0, 0, 16, 16) and a blue square (16, 16, 32, 32) on white. Usage: mkpict.py OUT"""
+words), made of a red square (0, 0, 16, 16), a blue square (16, 16, 32, 32) on white, and a LongText opcode that draws an A.
+Usage: mkpict.py OUT"""
 import struct
 import sys
 
@@ -52,7 +53,22 @@ body += struct.pack(">H", 0x8000 | 64) + rect + struct.pack(">HHIII", 0, 3, 0, 0
 body += struct.pack(">HHHHIII", 16, 16, 3, 5, 0, 0, 0) + rect + rect + struct.pack(">H", 0)
 for r in rows:
     body += struct.pack(">B", len(r)) + r
-body += struct.pack(">H", 0x00FF)
+
+
+def opcode(code, payload=b""):
+    """Append a word-aligned version 2 PICT opcode."""
+    global body
+    if (10 + len(body)) & 1:
+        body += b"\0"
+    body += struct.pack(">H", code) + payload
+
+
+opcode(0x0003, struct.pack(">h", 0))       # TxFont: system font
+opcode(0x0004, b"\0")                     # TxFace: plain
+opcode(0x0005, struct.pack(">h", 1))       # TxMode: srcOr
+opcode(0x000D, struct.pack(">h", 12))      # TxSize: 12 points
+opcode(0x0028, struct.pack(">hhB1s", 14, 18, 1, b"A"))  # LongText: baseline (h=18, v=14)
+opcode(0x00FF)
 pic = struct.pack(">H", len(body) + 10 & 0xFFFF) + rect + body
 if len(pic) % 2:
     pic += b"\0"

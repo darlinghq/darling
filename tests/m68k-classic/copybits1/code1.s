@@ -138,6 +138,20 @@ trial:
 	move.l G_PIC(a5),-(sp)			| DrawPicture(pic, @rect): the picture is the red and blue squares on white
 	pea G_RECT(a5)
 	.word _DrawPicture
+	cmp.w #8,d3				| the PICT also draws a black A in its white top-right quadrant
+	bne 3f
+	tst.w d6				| check it once, in the first 8-bit world
+	bne 3f
+	move.w #21,-(sp)			| GetCPixel(21, 5, @rgb): a pixel in the A's left-to-right middle stroke
+	move.w #5,-(sp)
+	pea G_RGB(a5)
+	.word _GetCPixel
+	tst.l G_RGB(a5)
+	bne 3f
+	tst.w G_RGB + 4(a5)
+	bne 3f
+	move.b #1,G_RECORD + R_PICT_TEXT(a5)
+3:
 	.else
 	lea color_red(pc),a0
 	move.l a0,-(sp)
