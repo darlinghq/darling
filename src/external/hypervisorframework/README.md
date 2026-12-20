@@ -213,12 +213,26 @@ run the contract checks (`HV_NO_DEVICE` for VM creation). On Linux with
   negative cases (wrong thread, invalid registers, calls before
   `hv_vm_create`).
 
+### Testing inside Darling
+
+`scripts/verify-darling-x86.sh` runs the x86_64 slice the way Darling uses
+it: the framework is built as a Mach-O dylib for `x86_64-apple-darwin20` with
+`__linux__` defined (Darling's host macro), installed into a Darling system
+root's `System/Library/Frameworks/Hypervisor.framework`, and a Mach-O test
+binary is executed through `darling shell`. Inside the guest the process is a
+macOS process calling `hv_*`; the framework's `open("/dev/kvm")`, `ioctl`
+and `mmap` are translated by Darling's libsystem to the host's real
+`/dev/kvm`, so the full x86_64 suite (389 assertions, real long-mode guest)
+runs there. It needs a Darling tree built for x86_64 and access to the host's
+`/dev/kvm` (do not run it in a sandbox that hides the device).
+
 Verification helpers:
 
 | Script | Use |
 |---|---|
 | `scripts/verify-kvm.sh` | arm64 or x86_64 Linux host that already has `/dev/kvm` |
 | `scripts/verify-kvm-qemu.sh` | a host **without** `/dev/kvm` (e.g. Apple M1/M2): boots an arm64 Linux guest under QEMU with emulated EL2, then runs the same suite |
+| `scripts/verify-darling-x86.sh` | runs the x86_64 suite **inside Darling** (Mach-O framework + Mach-O test binary through `darling shell`, real host `/dev/kvm`) |
 | `Dockerfile` | `docker run --device /dev/kvm` on a KVM-capable Linux host |
 
 ## Known limitations

@@ -166,6 +166,40 @@ Fully emulated, so boot takes several minutes; the suite itself is fast. This
 is how the arm64 implementation was validated on an Apple M1, which has no
 nested virtualization (Apple added it only from M3).
 
+### 3b'. Inside Darling (the intended consumer)
+
+`scripts/verify-darling-x86.sh` builds the x86_64 slice for
+`x86_64-apple-darwin20` as Darling does (Mach-O dylib with `__linux__`
+defined), installs it into a Darling system root, and runs the Mach-O
+`hvtest` binary through `darling shell` against the host's real `/dev/kvm`:
+
+```sh
+scripts/verify-darling-x86.sh \
+    --darling-root /home/bobby/darling \
+    --build-dir /home/bobby/darling/build-cross \
+    --sysroot /home/bobby/darling/.plan/xc26-full \
+    --prefix /home/bobby/darling/.plan/hv-prefix
+```
+
+Defaults derive all four from the Darling checkout two directories above this
+repository. A passing run inside Darling ends with:
+
+```
+   exit reason: 48
+   guest physical address: 0x50000000
+   guest token verified: 0x5a5a5a5a5a5a5a5a
+
+passed: 389   failed: 0   skipped: 0
+RESULT: PASS (exit 0)
+```
+
+This is the target shape: a macOS process calling `hv_*`, with Darling's
+libsystem translating the framework's `open`/`ioctl`/`mmap` to the Linux
+host's `/dev/kvm`. It must run where `/dev/kvm` is visible (on the host, not
+in a sandbox that hides the device). The script needs a Darling tree already
+built for x86_64 and a writable system root (the CMake install tree); the
+dylib mappings are reused from a generated Darling `link.txt`.
+
 ### 3c. Docker
 
 On a KVM-capable Linux host:
