@@ -220,6 +220,33 @@ void MapRect(Rect *r, const Rect *srcRect, const Rect *dstRect);
 void MapRgn(RgnHandle rgn, const Rect *srcRect, const Rect *dstRect);
 void ScalePt(Point *pt, const Rect *srcRect, const Rect *dstRect);
 OSErr BitMapToRegion(RgnHandle region, const BitMap *bMap);
+
+/* QuickDraw text measurements and rendering controls. */
+#pragma pack(push, 2)
+struct FontInfo {
+	short ascent;
+	short descent;
+	short widMax;
+	short leading;
+};
+#pragma pack(pop)
+typedef struct FontInfo FontInfo;
+enum {
+	kQDUseDefaultTextRendering = 0,
+	kQDUseTrueTypeScalerGlyphs = 1 << 0,
+	kQDUseCGTextRendering = 1 << 1,
+	kQDUseCGTextMetrics = 1 << 2,
+	kQDSupportedFlags = kQDUseTrueTypeScalerGlyphs | kQDUseCGTextRendering | kQDUseCGTextMetrics,
+	kQDDontChangeFlags = (int)0xFFFFFFFF
+};
+Boolean IsAntiAliasedTextEnabled(SInt16 *oMinFontSize);
+OSStatus SetAntiAliasedTextEnabled(Boolean iEnable, SInt16 iMinFontSize);
+UInt32 QDSwapTextFlags(UInt32 newFlags);
+UInt32 SwapQDTextFlags(UInt32 newFlags);
+UInt32 QDSwapPortTextFlags(CGrafPtr port, UInt32 newFlags);
+void QDTextBounds(short byteCount, const void *textAddr, Rect *bounds);
+OSErr FetchFontInfo(SInt16 fontID, SInt16 fontSize, SInt16 fontStyle, FontInfo *info);
+
 #ifndef __LP64__
 /* Pictures (32-bit only, as on macOS) */
 #pragma pack(push, 2)
@@ -854,15 +881,6 @@ void CalcCMask(const BitMap *srcBits, const BitMap *dstBits, const Rect *srcRect
 PicHandle GetPicture(short pictureID);
 void DrawPicture(PicHandle myPicture, const Rect *dstRect);
 /* Text (32-bit only, as on macOS) */
-#pragma pack(push, 2)
-struct FontInfo {
-	short ascent;
-	short descent;
-	short widMax;
-	short leading;
-};
-#pragma pack(pop)
-typedef struct FontInfo FontInfo;
 void DrawText(const void *textBuf, short firstByte, short byteCount);
 void DrawString(ConstStr255Param s);
 void DrawChar(CharParameter ch);

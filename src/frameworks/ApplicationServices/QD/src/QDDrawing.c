@@ -58,6 +58,8 @@ void QDPortInitState(struct QDPort *port)
 	port->txSize = 0;
 	port->txMode = kSrcOr;
 	port->txFace = 0;
+	port->textFlags = 0;
+	port->textFlagsOverride = false;
 	port->clipRgn = NULL;
 	port->clipIsRect = false;
 	port->globalOrigin.h = port->globalOrigin.v = 0;
