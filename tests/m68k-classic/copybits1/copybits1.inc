@@ -23,6 +23,8 @@
 	.set _RGBForeColor, 0xAA14
 	.set _GetCPixel, 0xAA17
 	.set _CopyBits, 0xA8EC
+	.set _HidePen, 0xA896
+	.set _ShowPen, 0xA897
 	.set _NewCWindow, 0xAA45
 	.set _DisposeWindow, 0xA914
 	.set _GetMainDevice, 0xAA2A

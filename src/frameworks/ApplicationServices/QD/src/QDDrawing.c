@@ -1251,7 +1251,14 @@ static void copy_core(const BitMap *srcBits, const BitMap *dstBits, const Rect *
 	gQDError = noErr;
 	if (!maskBits && QDPortFromPixMap(srcBits) && QDPortFromPixMap(dstBits))
 		QDRecordCopyBits(s, d, srcRect, dstRect, mode);
-	if (QDPortFromPixMap(dstBits) && QDStdDrawingHidden(d)) return;   // the pen of the destination port is hidden
+	// QUIRK: in the classic environment a hidden pen (HidePen) does not suppress a bit-image transfer. The QuickDraw reference only
+	// says that the pen does not draw while pnVis is negative, and CopyBits does not draw with the pen, so this is the reading
+	// of the documentation that leaves the transfer alone. Mac OS X does suppress it (observed black-box on 10.14.4, tier 2,
+	// tests/src/qd_hidden_pen.c), and that behavior stays for programs outside the classic launcher. That the classic system
+	// itself did not suppress it is inference (a 68k Toolbox program was observed in Darling to copy bits through a hidden pen),
+	// so this needs maintainer approval. Applies to every caller in the classic environment.
+	// Test: tests/m68k-classic/copybits1.
+	if (!_QDIsClassicEnvironment() && QDPortFromPixMap(dstBits) && QDStdDrawingHidden(d)) return;
 	int sw = srcRect->right - srcRect->left, sh = srcRect->bottom - srcRect->top;
 	int dw = dstRect->right - dstRect->left, dh = dstRect->bottom - dstRect->top;
 	if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return;
