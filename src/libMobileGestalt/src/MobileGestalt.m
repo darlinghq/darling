@@ -75,9 +75,30 @@ NSArray<NSString *> *MobileGestalt_copy_runnableArchitectures_obj(id device)
 #endif
 }
 
+// INFERENCE: on Apple hardware this is the SoC platform identifier (for example "t8103"), which no Linux host
+// reports, so the host's machine type stands in. The exact strings macOS returns are pending a Mac probe.
+NSString *MobileGestalt_copy_hardwarePlatform_obj(id device)
+{
+    return localString(device, "hw.machine");
+}
+
 NSString *MobileGestalt_copy_humanReadableProductVersionString_obj(id device)
 {
     return localString(device, "kern.osproductversion");
+}
+
+// The marketing SoC name. INFERENCE: taken from machdep.cpu.brand_string, which in the guest is darlingserver's
+// configured CPUBrandString, else "ARM64"; the macOS string is what the open Mac probe will settle.
+NSString *MobileGestalt_copy_marketingSOCNameString_obj(id device)
+{
+    return localString(device, "machdep.cpu.brand_string");
+}
+
+// INFERENCE: the physical hardware name is taken to be hw.model, the stand-in ASI_GetLocalizedMarketingName also
+// uses; nil when darlingserver's platform identity carries no model.
+NSString *MobileGestalt_copy_physicalHardwareNameString_obj(id device)
+{
+    return localString(device, "hw.model");
 }
 
 NSString *MobileGestalt_copy_productType_obj(id device)
