@@ -95,6 +95,38 @@ static bool stringToPascal(const std::string& s0, StringPtr out)
 	return true;
 }
 
+// QUIRK: the HFS calls that return a name into a Str31 buffer (the item name of PBGetCatInfo, PBHGetFInfo, PBGetFCBInfo, PBResolveFileIDRef;
+// the volume name of PBHGetVInfo and PBHGetVol) never return more than 31 characters (27 for a volume's name), also for a volume that has longer names.
+// A longer name is shortened to the limit as "<first characters>#<ID>", the item's catalog node ID (the directory ID of the volume's root, 2,
+// for a volume) in upper-case hexadecimal without leading zeros, so that the names of items with a common beginning stay distinct. A name
+// within the limit is returned as it is. Not documented in the headers. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2): a
+// 40-character file name came back as 28 characters and "#17" for the ID 0x17, names of 31 characters unchanged, 32 characters mangled, IDs
+// with the digits A to F in upper case ("#1A"), the same form from PBGetCatInfo, PBHGetFInfo and PBGetFCBInfo, a 40-character volume name as 25
+// characters and "#2"; no byte after the 32-byte buffer was written (vd-upstream/mac-probes/pb-verify/pbnames.c, pbnames.148.txt). The cut is
+// made on a character boundary of the UTF-8 name, as the buffer holds the host's name.
+// Test: tests/src/file_manager_long_names.c (quirk_long_names_are_shortened_with_the_id)
+static const size_t kOldItemNameMax = 31;
+static const size_t kOldVolumeNameMax = 27;
+
+static bool stringToOldPascal(const std::string& s0, uint32_t id, size_t limit, StringPtr out)
+{
+	std::string s = s0;
+
+	std::replace(s.begin(), s.end(), ':', '/');
+	if (s.size() > limit)
+	{
+		char suffix[16];
+		snprintf(suffix, sizeof(suffix), "#%X", (unsigned) id);
+		size_t keep = limit - strlen(suffix);
+		while (keep > 0 && ((unsigned char) s[keep] & 0xC0) == 0x80)
+			keep--;
+		s = s.substr(0, keep) + suffix;
+	}
+	out[0] = (unsigned char) s.size();
+	memcpy(out + 1, s.data(), s.size());
+	return true;
+}
+
 static std::string normalizePath(std::string path)
 {
 	while (path.size() > 1 && path.back() == '/')
@@ -645,7 +677,7 @@ static OSErr fillCatInfo(const std::string& path, CInfoPBRec* pb)
 	FSVolume volume;
 	const bool haveVolume = fsVolumeForPath(path, volume);
 	std::string leaf = nodeID == (uint32_t) fsRtDirID && haveVolume ? volume.name : path.substr(slash + 1);
-	if (pb->hFileInfo.ioNamePtr && !stringToPascal(leaf, pb->hFileInfo.ioNamePtr))
+	if (pb->hFileInfo.ioNamePtr && !stringToOldPascal(leaf, nodeID, nodeID == (uint32_t) fsRtDirID && haveVolume ? kOldVolumeNameMax : kOldItemNameMax, pb->hFileInfo.ioNamePtr))
 		return bdNamErr;
 	pb->hFileInfo.ioVRefNum = haveVolume ? volume.vRefNum : kBootVolumeRefNum;
 
@@ -744,6 +776,12 @@ static OSErr catInfoPath(CInfoPBRec* pb, std::string& path, std::string* rootEnt
 	return hfsPath(vRef, dirID, pb->hFileInfo.ioNamePtr, path);
 }
 
+// QUIRK: with ioFDirIndex 0 the call only reads the name that ioNamePtr points to (the item is the one the name and ioDirID specify) and leaves
+// the buffer as it was; the name of the item is returned for any other index. Not documented as such: Files.h lists ioNamePtr as input and output.
+// Evidence: black-box observation on macOS 10.14.4 i386 (tier 2): PBGetCatInfoSync of a file by a partial pathname with ioFDirIndex 0 left the
+// buffer unchanged; confirmed with four names (a partial pathname, a name with a leading colon, a short name and a 31-character name), the name
+// buffer of each unchanged byte for byte (vd-upstream/mac-probes/pb-verify/pbnames.c, pbnames.148.txt). A NULL ioNamePtr is accepted.
+// Test: tests/src/file_manager_catinfo_name.c (quirk_catinfo_index_0_leaves_the_name)
 OSErr PBGetCatInfoSync(CInfoPBPtr paramBlock)
 {
 	std::string path;
@@ -751,9 +789,15 @@ OSErr PBGetCatInfoSync(CInfoPBPtr paramBlock)
 		return paramErr;
 	std::string rootEntryName;
 	OSErr err = catInfoPath(paramBlock, path, &rootEntryName);
+	StringPtr nameOut = paramBlock->hFileInfo.ioFDirIndex == 0 ? nullptr : paramBlock->hFileInfo.ioNamePtr;
 	if (err == noErr)
+	{
+		StringPtr given = paramBlock->hFileInfo.ioNamePtr;
+		paramBlock->hFileInfo.ioNamePtr = nameOut;
 		err = fillCatInfo(path, paramBlock);
-	if (err == noErr && !rootEntryName.empty() && paramBlock->hFileInfo.ioNamePtr && !stringToPascal(rootEntryName, paramBlock->hFileInfo.ioNamePtr))
+		paramBlock->hFileInfo.ioNamePtr = given;
+	}
+	if (err == noErr && !rootEntryName.empty() && nameOut && !stringToOldPascal(rootEntryName, fsRtDirID, kOldItemNameMax, nameOut))
 		err = bdNamErr;
 	return paramBlock->hFileInfo.ioResult = err;
 }
@@ -1525,7 +1569,7 @@ static OSErr volumeInfo(SInt16 vRefNum, SInt16 index, StringPtr name, FSVolumeIn
 
 	OSErr err = FSGetVolumeInfo(vol.vRefNum, 0, actual, kFSVolInfoGettableInfo, info, nullptr, nullptr);
 	if (err == noErr && name)
-		stringToPascal(vol.name, name);
+		stringToOldPascal(vol.name, fsRtDirID, kOldVolumeNameMax, name);
 	return err;
 }
 
@@ -1909,7 +1953,7 @@ OSErr PBGetFCBInfoSync(FCBPBPtr paramBlock)
 	if (paramBlock->ioNamePtr)
 	{
 		size_t slash = snapshot.path.find_last_of('/');
-		stringToPascal(snapshot.path.substr(slash + 1), paramBlock->ioNamePtr);
+		stringToOldPascal(snapshot.path.substr(slash + 1), nodeID, kOldItemNameMax, paramBlock->ioNamePtr);
 	}
 	paramBlock->ioFCBFlNm = (SInt32) nodeID;
 	paramBlock->ioFCBFlags = 0;
@@ -2150,7 +2194,7 @@ OSErr PBResolveFileIDRefSync(HParmBlkPtr paramBlock)
 	uint32_t nodeID, parentID;
 	nodeIDsForPath(path, st, &nodeID, &parentID);
 	if (p->ioNamePtr)
-		stringToPascal(path.substr(path.find_last_of('/') + 1), p->ioNamePtr);
+		stringToOldPascal(path.substr(path.find_last_of('/') + 1), nodeID, kOldItemNameMax, p->ioNamePtr);
 	p->ioSrcDirID = (SInt32) parentID;
 	return p->ioResult = noErr;
 }
