@@ -4656,7 +4656,8 @@ ControlRef NewControl(WindowRef owningWindow, const Rect* boundsRect, ConstStr25
 
 		status = createBevelButton(owningWindow, boundsRect, title, procID & 3, 0, fromResource ? &content : NULL, 0, 0, 0, &c);
 	}
-	else if (procID >= kControlSliderProc && procID < kControlSliderProc + 8)
+	else if (procID >= kControlSliderProc && procID < kControlSliderProc + 16)
+		// the four flag bits (live feedback, tick marks, reverse direction, non-directional) are added to the ID
 		status = createSlider(owningWindow, boundsRect, initialValue, minimumValue, maximumValue, kControlSliderDoesNotPoint, 0, (procID & 1) != 0, NULL, &c);
 	else if (procID >= kControlScrollBarProc && procID < kControlScrollBarProc + 8)
 		status = createScrollBar(owningWindow, boundsRect, initialValue, minimumValue, maximumValue, 0, (procID & 2) != 0, NULL, &c);
