@@ -20,6 +20,12 @@
 
 #define BLOCK 4096
 
+/* Callers built against the SDK pass these values (AADefs.h), so they are ABI. */
+_Static_assert(AA_COMPRESSION_ALGORITHM_ZLIB == 0x505, "AA_COMPRESSION_ALGORITHM_ZLIB is zlib level 5");
+_Static_assert(AA_COMPRESSION_ALGORITHM_NONE == 0 && AA_COMPRESSION_ALGORITHM_LZ4 == 0x100 && AA_COMPRESSION_ALGORITHM_LZMA == 0x306 &&
+    AA_COMPRESSION_ALGORITHM_LZFSE == 0x801 && AA_COMPRESSION_ALGORITHM_LZBITMAP == 0x702,
+    "AACompressionAlgorithm values match the SDK");
+
 static uint8_t *make_data(size_t size, unsigned seed, int compressible)
 {
 	uint8_t *data = malloc(size);
