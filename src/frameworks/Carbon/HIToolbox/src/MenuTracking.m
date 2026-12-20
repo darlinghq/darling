@@ -1404,7 +1404,15 @@ static void openBarMenu(struct Tracking* tracking, ItemCount title)
 	closeLevels(tracking, 0);
 	tracking->barSelected = tracking->titles[title].menu;
 	redrawBar(tracking->barSelected);
-	if (_HIMenuIsEnabled(tracking->barSelected))
+	// A program of the classic environment can pull down a menu that it disabled: its items are dimmed and none can be chosen
+	// (Inside Macintosh: Macintosh Toolbox Essentials, Menu Manager, "About Menus"). A program of the Carbon environment is
+	// left as it was: its disabled menu does not open.
+	bool pullDown = _HIMenuIsEnabled(tracking->barSelected);
+
+#if !__LP64__
+	pullDown = pullDown || _HIClassicEventsEnabled();
+#endif
+	if (pullDown)
 		openLevel(tracking, tracking->barSelected, CGPointMake(tracking->barOrigin.x + tracking->titles[title].left, tracking->barOrigin.y + barHeight() - menuPadding()), 0);
 }
 
@@ -1500,6 +1508,9 @@ static void chooseItem(struct Tracking* tracking, int depth)
 	struct HIMenuItemInfo info;
 
 	if (level->hilited == 0)
+		return;
+	// no item of a disabled menu can be chosen, whatever its definition highlights
+	if (!_HIMenuIsEnabled(level->menu))
 		return;
 	// the definition of a defined menu highlights only the items that can be chosen
 	if (!level->defined)
