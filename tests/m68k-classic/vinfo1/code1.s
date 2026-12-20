@@ -110,5 +110,5 @@ set_name:
 	rts
 
 	.even
-result_name:	.byte 14
+result_name:	.byte 13
 	.ascii "VINFO1.result"

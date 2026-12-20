@@ -323,6 +323,9 @@ add_test(NAME classic_pack6 COMMAND test_classic_pack6)
 # working directories.
 add_executable(test_classic_files ${CLASSIC_TESTS}/check_files.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_files.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_sounddrv.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_video.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_toolbox.c)
 target_compile_definitions(test_classic_files PRIVATE CLASSIC_LATE_BIND)
+# the classic layer keeps 32-bit pointers in its records: a name buffer of its own has to be at an address below 4 GiB, as a static one is in a non-PIE program
+target_link_options(test_classic_files PRIVATE -no-pie)
+target_compile_options(test_classic_files PRIVATE -fno-pie)
 target_compile_options(test_classic_files PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_classic_files PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_files PRIVATE classic_mem)

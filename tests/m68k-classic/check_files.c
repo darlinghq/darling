@@ -25,6 +25,7 @@ enum { BOOT = -100, ROOT = 2, NSV = -35, FNF = -43, PARAM = -50, RFNUM = -51, BU
 /* What the last mock of Darling's File Manager saw, at the time of the call */
 static struct { char fn[24]; int16_t vref; int32_t dir; uint32_t name; uint32_t misc; int calls; uint16_t ioresult; } seen;
 static int16_t mock_result;
+static int answer_name_len;        /* when not 0, the call writes a name of this length at its name pointer */
 static uint32_t mock_slot;          /* what a call answers in the slot (the file number of GetFInfo) */
 static int32_t default_dir = ROOT;  /* the default directory HGetVol and PBHGetVol answer */
 static int16_t spec_result;         /* FSMakeFSSpec's answer */
@@ -41,6 +42,12 @@ static int16_t record(const char *fn, void *block)
 	seen.misc = classic_get32(pb + MISC);
 	seen.calls++;
 	seen.ioresult = (uint16_t)classic_get16(pb + RESULT);
+	if (answer_name_len != 0 && seen.name != 0) {  /* the host's name, as long as a host file name may be */
+		uint8_t *name = (uint8_t *)(uintptr_t)seen.name;
+
+		name[0] = (uint8_t)answer_name_len;
+		memset(name + 1, 'n', (size_t)answer_name_len);
+	}
 	return mock_result;
 }
 
@@ -49,7 +56,7 @@ MOCK(PBHOpenSync) MOCK(PBHOpenRFSync) MOCK(PBHOpenDFSync) MOCK(PBHCreateSync) MO
 MOCK(PBHSetFInfoSync) MOCK(PBHSetFLockSync) MOCK(PBHRstFLockSync) MOCK(PBHSetVolSync)
 MOCK(PBSetCatInfoSync) MOCK(PBDirCreateSync) MOCK(PBCatMoveSync) MOCK(PBFlushVolSync)
 MOCK(PBUnmountVol) MOCK(PBHOpenDenySync) MOCK(PBHCopyFileSync) MOCK(PBHMoveRenameSync) MOCK(PBHGetDirAccessSync) MOCK(PBHSetDirAccessSync)
-MOCK(PBExchangeFilesSync) MOCK(PBHMapIDSync) MOCK(PBHMapNameSync)
+MOCK(PBExchangeFilesSync) MOCK(PBHMapIDSync) MOCK(PBHMapNameSync) MOCK(PBGetFCBInfoSync)
 
 /* the catalog lookup that finds the directory ID of the user's classic System Folder (classic_files.c) answers mock_slot, as the file calls do */
 static int cat_answers;
@@ -195,7 +202,7 @@ void (*classic_glue_import(const char *name))(void)
 		E(PBHSetFInfoSync), E(PBHSetFLockSync), E(PBHRstFLockSync), E(PBHGetVolSync), E(PBHSetVolSync), E(PBGetCatInfoSync),
 		E(PBSetCatInfoSync), E(PBDirCreateSync), E(PBCatMoveSync), E(PBHGetVInfoSync), E(PBFlushVolSync),
 		E(PBUnmountVol), E(HGetVol), E(FSMakeFSSpec), E(PBHOpenDenySync), E(PBHCopyFileSync), E(PBHMoveRenameSync),
-		E(PBHGetDirAccessSync), E(PBHSetDirAccessSync), E(PBExchangeFilesSync), E(PBHMapIDSync), E(PBHMapNameSync),
+		E(PBHGetDirAccessSync), E(PBHSetDirAccessSync), E(PBExchangeFilesSync), E(PBHMapIDSync), E(PBHMapNameSync), E(PBGetFCBInfoSync),
 		E(FSpOpenDF), E(GetEOF), E(SetFPos), E(FSRead), E(FSClose) };
 	size_t i;
 
@@ -332,6 +339,76 @@ int main(void)
 	fresh(pb, wd + 9, 0, 0);
 	CHECK("PBEject: a working directory number that is not open is nsvErr", classic_PBEject(pb) == NSV && seen.calls == 0);
 
+	/* the old calls are served by longer HFS records (HVolumeParam is 122 bytes, VolumeParam 64; IOParam is 50 bytes, FileParam 80): a program keeps
+	   an old record in a frame of its own, and what follows it is other data, which the call leaves alone (Inside Macintosh: Files, the records) */
+	{
+		static const struct { const char *label; int16_t (*call)(void *); unsigned size; } old[] = {
+			{ "PBOpen", classic_PBOpenSync, 50 }, { "PBOpenRF", classic_PBOpenRFSync, 50 }, { "PBOpenDF", classic_PBOpenDFSync, 50 },
+			{ "PBCreate", classic_PBCreateSync, 50 }, { "PBDelete", classic_PBDeleteSync, 50 }, { "PBRename", classic_PBRenameSync, 50 },
+			{ "PBSetFLock", classic_PBSetFLockSync, 50 }, { "PBRstFLock", classic_PBRstFLockSync, 50 }, { "PBGetFInfo", classic_PBGetFInfoSync, 80 },
+			{ "PBSetFInfo", classic_PBSetFInfoSync, 80 }, { "PBGetVol", classic_PBGetVolSync, 50 }, { "PBSetVol", classic_PBSetVolSync, 50 },
+			{ "PBGetVInfo", classic_PBGetVInfoSync, 64 } };
+		uint8_t before[BLOCK];
+		char label[96];
+		unsigned i;
+
+		for (i = 0; i < sizeof old / sizeof old[0]; i++) {
+			fresh(pb, BOOT, file, 0x01020304u);
+			memcpy(before, pb, BLOCK);
+			(void)old[i].call(pb);
+			snprintf(label, sizeof label, "%s: the %u-byte old record is all the call touches", old[i].label, old[i].size);
+			CHECK(label, seen.calls == 1 && memcmp(pb + old[i].size, before + old[i].size, BLOCK - old[i].size) == 0);
+		}
+	}
+
+	/* the names a call returns are Str31 in the old records (Inside Macintosh: Files), the names of Darling's File Manager are the host's: a longer
+	   name is cut to 31 characters, and a call that does not write a name leaves the buffer alone */
+	{
+		static const struct { const char *label; int16_t (*call)(void *); int16_t vref; } named[] = {
+			{ "PBGetFInfo", classic_PBGetFInfoSync, BOOT }, { "PBHGetFInfo", classic_PBHGetFInfoSync, BOOT }, { "PBGetCatInfo", classic_PBGetCatInfoSync, BOOT },
+			{ "PBGetVInfo", classic_PBGetVInfoSync, BOOT }, { "PBHGetVInfo", classic_PBHGetVInfoSync, BOOT }, { "PBGetVol", classic_PBGetVolSync, 0 },
+			{ "PBHGetVol", classic_PBHGetVolSync, 0 }, { "PBGetFCBInfo", classic_PBGetFCBInfoSync, 0 } };
+		uint8_t *buf = low + 256, kept[96];
+		char label[96];
+		unsigned i, j;
+		int ok;
+
+		for (i = 0; i < sizeof named / sizeof named[0]; i++) {
+			memset(buf, 0xA5, 96);
+			buf[0] = 0;
+			memcpy(kept, buf, sizeof kept);
+			fresh(pb, named[i].vref, (uint32_t)(uintptr_t)buf, 0);
+			answer_name_len = 0;
+			(void)named[i].call(pb);
+			snprintf(label, sizeof label, "%s: a call that writes no name leaves the buffer alone", named[i].label);
+			CHECK(label, seen.calls == 1 && memcmp(buf, kept, sizeof kept) == 0);
+
+			fresh(pb, named[i].vref, (uint32_t)(uintptr_t)buf, 0);
+			answer_name_len = 40;
+			(void)named[i].call(pb);
+			answer_name_len = 0;
+			for (ok = buf[0] == 31, j = 1; j <= 31; j++)
+				ok = ok && buf[j] == 'n';
+			for (j = 32; j < 96; j++)
+				ok = ok && buf[j] == 0xA5;
+			snprintf(label, sizeof label, "%s: a 40-character name is cut to 31 and nothing after the Str31 is written", named[i].label);
+			CHECK(label, ok);
+
+			memset(buf, 0xA5, 96);
+			buf[0] = 0;
+			fresh(pb, named[i].vref, (uint32_t)(uintptr_t)buf, 0);
+			answer_name_len = 7;
+			(void)named[i].call(pb);
+			answer_name_len = 0;
+			for (ok = buf[0] == 7, j = 1; j <= 7; j++)
+				ok = ok && buf[j] == 'n';
+			for (j = 8; j < 96; j++)
+				ok = ok && buf[j] == 0xA5;
+			snprintf(label, sizeof label, "%s: a short name is returned as it is", named[i].label);
+			CHECK(label, ok);
+		}
+	}
+
 	/* GetVol: the working directory number of the default directory, made when there is none */
 	fresh(pb, 0x1234, file, 0x66u);
 	default_dir = ROOT;
@@ -391,7 +468,7 @@ int main(void)
 	fresh(pb, wd, bare, 0);
 	classic_put16(pb + WDINDEX, 0);
 	CHECK("PBGetWDInfo: the working directory of ioVRefNum", classic_PBGetWDInfoSync(pb) == 0 && (int16_t)classic_get16(pb + VREF) == wd
-		&& (int16_t)classic_get16(pb + WDVOL) == BOOT && classic_get32(pb + SLOT) == 100 && classic_get32(pb + WDPROC) == 0 && hgetvol_name == bare);
+		&& (int16_t)classic_get16(pb + WDVOL) == BOOT && classic_get32(pb + SLOT) == 100 && classic_get32(pb + WDPROC) == 0 && hgetvol_name != 0);  /* a name buffer of the call's own (limit_name) */
 	fresh(pb, 0, 0, 0);
 	classic_put16(pb + WDINDEX, 1);
 	answer = 0;
@@ -449,6 +526,7 @@ int main(void)
 	classic_put32(pb + 28, 0x30000100u);
 	CHECK("PBExchangeFiles: the second name pointer is put back", classic_PBExchangeFilesSync(pb) == 0 && classic_get32(pb + 28) == 0x30000100u && !strcmp(seen.fn, "PBExchangeFilesSync"));
 	fresh(pb, 0, file, 0);
+	classic_put32(pb + 28, bare);  /* ioObjNamePtr: a Str31 for the name of the user or group */
 	CHECK("PBHMapID and PBHMapName reach Darling's calls", classic_PBHMapIDSync(pb) == 0 && !strcmp(seen.fn, "PBHMapIDSync") && classic_PBHMapNameSync(pb) == 0
 		&& !strcmp(seen.fn, "PBHMapNameSync"));
 	fresh(pb, 0, file, 0);

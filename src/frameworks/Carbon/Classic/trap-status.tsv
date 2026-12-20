@@ -479,7 +479,7 @@ PBHGetFInfoSync	darling		fn=classic_PBHGetFInfoSync ptrs=ioNamePtr
 PBHSetFInfoSync	darling		fn=classic_PBHSetFInfoSync ptrs=ioNamePtr
 PBHRstFLockSync	darling		fn=classic_PBHRstFLockSync ptrs=ioNamePtr
 PBHSetFLockSync	darling		fn=classic_PBHSetFLockSync ptrs=ioNamePtr
-PBHGetVolSync	darling		ptrs=ioNamePtr
+PBHGetVolSync	darling		fn=classic_PBHGetVolSync ptrs=ioNamePtr
 PBHSetVolSync	darling		fn=classic_PBHSetVolSync ptrs=ioNamePtr
 PBHRenameSync	darling		fn=classic_PBHRenameSync ptrs=ioNamePtr,ioMisc
 PBOpenSync	darling	classic_files.c: the name relative to the default directory or a working directory	fn=classic_PBOpenSync ptrs=ioNamePtr,ioBuffer
@@ -518,7 +518,7 @@ FSpGetFInfo	darling		fn=classic_FSpGetFInfo ptrs=none
 FSpSetFInfo	darling		fn=classic_FSpSetFInfo ptrs=none
 FSpRename	darling		fn=classic_FSpRename ptrs=none
 PBHOpenDFSync	darling		fn=classic_PBHOpenDFSync ptrs=ioNamePtr,ioBuffer
-PBGetFCBInfoSync	darling		ptrs=ioNamePtr
+PBGetFCBInfoSync	darling		fn=classic_PBGetFCBInfoSync ptrs=ioNamePtr
 PBHGetVolParmsSync	darling		fn=classic_PBHGetVolParmsSync ptrs=ioNamePtr,ioBuffer
 # The asynchronous forms of the File Manager's calls: the synchronous call is made at once and the completion routine is called before the trap returns (classic_files.c)
 PBReadAsync	darling		fn=classic_PBReadAsync ptrs=ioNamePtr,ioBuffer
