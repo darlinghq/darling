@@ -360,13 +360,14 @@ int main(int argc, char** argv, char** envp)
 			--i;
 			continue;
 		}
-		// If we were passed __mldr_DYLD_ROOT_PATH, it is a special case of DYLD_ROOT_PATH needing to be set,
-		// so we remove the prefix, so dyld reads it as DYLD_ROOT_PATH
+		// __mldr_DYLD_ROOT_PATH is Darling's system root for a program started before the prefix is the
+		// root (the container's first program). dyld gets it under a private name, __DARLING_SYSTEM_ROOT,
+		// not as DYLD_ROOT_PATH: that variable is the simulators' and applies only to simulator programs,
+		// while Darling's root must apply to every program. The two names have the same length, so the
+		// string is renamed in place.
 		else if (ENV_VAR_MATCHES("__mldr_DYLD_ROOT_PATH=")) {
-			const char* env_p = mldr_load_results.envp[i];
-			env_p += (sizeof("__mldr_") - 1);
-			size_t len_remaining = strlen(env_p) + 1;
-			memmove(mldr_load_results.envp[i], env_p, len_remaining);
+			_Static_assert(sizeof("__mldr_DYLD_ROOT_PATH") == sizeof("__DARLING_SYSTEM_ROOT"), "names of equal length");
+			memcpy(mldr_load_results.envp[i], "__DARLING_SYSTEM_ROOT", sizeof("__DARLING_SYSTEM_ROOT") - 1);
 		}
 	}
 
