@@ -46,6 +46,7 @@ extern NSString *const kCIAttributeDefault;
 extern NSString *const kCIAttributeDisplayName;
 extern NSString *const kCIAttributeFilterDisplayName;
 extern NSString *const kCIAttributeFilterName;
+extern NSString *const kCIAttributeIdentity;
 extern NSString *const kCIAttributeMax;
 extern NSString *const kCIAttributeMin;
 extern NSString *const kCIAttributeSliderMin;
