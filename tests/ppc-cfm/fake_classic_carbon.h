@@ -143,6 +143,12 @@ static int g_carbon(void *ctx, const char *name, const uint32_t a[8], uint32_t *
 	} else if (strcmp(name, "NewPtrClear") == 0) {
 		*r3 = next_ptr;
 		next_ptr += 0x100;
+	} else if (strcmp(name, "NewHandleClear") == 0) {
+		/* the master pointer at the handle, the zeroed block 16 bytes on */
+		*r3 = next_ptr;
+		memset(FK_GUEST(next_ptr, 16 + a[0]), 0, 16 + a[0]);
+		wr32(next_ptr, next_ptr + 16);
+		next_ptr += 0x100;
 	} else if (strcmp(name, "LMSetMemErr") == 0) {
 		memerr_set = 1;
 		memerr_value = (int16_t)(a[0] & 0xFFFF);

@@ -291,6 +291,8 @@ def optional_initializer_checks(cc, wrapgen, fixture, elfcalls, tmp):
     # The rest of the generated file contains Mach-O assembly.
     start = source.index("static void* lib_handle;")
     end = source.index("#if defined(__arm64__)", start)
+    assert "__attribute__((constructor))" not in source[start:end], \
+        "optional wrapper must open lazily without a constructor"
     fixture_c = os.path.join(tmp, "optional-initializer.c")
     with open(fixture_c, "w") as f:
         f.write('#include <elfcalls.h>\n'
@@ -315,12 +317,10 @@ int main(void)
 
     struct elf_calls calls = {0};
     _elfcalls = &calls;
-    initializer();
     if (fixture_available())
         return 2;
 
     calls.dlopen = load_fixture;
-    initializer();
 #if !defined(__arm64__)
     if (!fixture_available())
         return 3;
@@ -346,6 +346,33 @@ int main(void)
             continue
         result = run([exe])
         check(result.returncode == 0, "optional initializer and symbol checks with " + mode)
+
+    # Verify calling open_library() after a missing optional check invokes dlopen_fatal without spinning
+    post_c = os.path.join(tmp, "post-missing.c")
+    with open(post_c, "w") as f:
+        f.write('#include <elfcalls.h>\n'
+                'struct elf_calls* _elfcalls;\n'
+                'const char __elfname[] = "fixture";\n')
+        f.write(source[start:end])
+        f.write('''
+static int opt_calls, fatal_calls;
+static void* miss_open(const char* name) { (void)name; ++opt_calls; return 0; }
+static void* fatal_open_null(const char* name) { (void)name; ++fatal_calls; return 0; }
+int main(void)
+{
+    struct elf_calls calls = { .dlopen = miss_open, .dlopen_fatal = fatal_open_null };
+    _elfcalls = &calls;
+    if (fixture_available()) return 1;
+    open_library(); // must attempt dlopen_fatal once and return even if mock returns NULL
+    return (opt_calls == 1 && fatal_calls == 1) ? 0 : 2;
+}
+''')
+    post_exe = os.path.join(tmp, "post-missing")
+    result = run(cc + ["-I", elfcalls, post_c, "-o", post_exe])
+    check(result.returncode == 0, "build post-missing open_library fixture")
+    if result.returncode == 0:
+        result = run([post_exe])
+        check(result.returncode == 0, "open_library retries via dlopen_fatal once after missing optional check")
 
 
 

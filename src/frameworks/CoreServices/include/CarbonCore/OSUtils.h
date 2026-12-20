@@ -128,12 +128,12 @@ void SetVideoDefault(DefVideoPtr paramBlock);
 #ifdef __cplusplus
 inline DeferredTaskUPP NewDeferredTaskUPP(DeferredTaskProcPtr userRoutine) { return userRoutine; }
 inline void DisposeDeferredTaskUPP(DeferredTaskUPP) { }
-inline void InvokeDeferredTaskUPP(long dtParam, DeferredTaskUPP userUPP) { (*userUPP)(dtParam); }
 #else
 #define NewDeferredTaskUPP(userRoutine) ((DeferredTaskUPP) userRoutine)
 #define DisposeDeferredTaskUPP(userUPP)
-#define InvokeDeferredTaskUPP(dtParam, userUPP) (*userUPP)(dtParam)
 #endif
+// Exported by CarbonCore: a program's UPP is converted before the call (MixedModeCallable.h)
+void InvokeDeferredTaskUPP(long dtParam, DeferredTaskUPP userUPP);
 #endif
 
 #ifdef __cplusplus

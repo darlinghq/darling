@@ -35,6 +35,8 @@ static const char *const opentransport[] = { OSSERVICES };
 static const char *const navigation[] = { NAVIGATIONSERVICES };
 static const char *const quicktime[] = { FRAMEWORKS "QuickTime.framework/Versions/A/QuickTime" };
 static const char *const quickdraw3d[] = { FRAMEWORKS "Quesa.framework/Versions/A/Quesa" };
+static const char *const rave[] = { FRAMEWORKS "RAVE.framework/Versions/A/RAVE" };
+static const char *const inputsprocket[] = { FRAMEWORKS "InputSprocket.framework/Versions/A/InputSprocket" };
 
 static const struct { const char *name; const char *const *images; size_t count; } expected[] = {
 	{ "StdCLib", libc, N(libc) },
@@ -69,6 +71,8 @@ static const struct { const char *name; const char *const *images; size_t count;
 	{ "Apple;Carbon;Multimedia", quicktime, N(quicktime) },
 	{ "QuickDraw\252 3D", quickdraw3d, N(quickdraw3d) },
 	{ "Quesa", quickdraw3d, N(quickdraw3d) },
+	{ "QuickDraw\252 3D Accelerator", rave, N(rave) },
+	{ "InputSprocketLib", inputsprocket, N(inputsprocket) },
 };
 
 static int same_images(const struct cfm_library_group *g, const char *const *images, size_t count)
@@ -116,10 +120,10 @@ static void test_shape(void)
 
 static void test_missing(void)
 {
-	static const char *const names[] = { "NameRegistryLib", "InputSprocketLib",
+	static const char *const names[] = { "NameRegistryLib",
 		"ICAp;InternetConfigLib", "NoSuchLib",
-		/* the library of QuickDraw 3D with the trademark sign as UTF-8 or as plain text, its Viewer and its RAVE library */
-		"QuickDraw\342\204\242 3D", "QuickDraw(TM) 3D", "QuickDraw\252 3D Viewer", "QuickDraw\252 3D RAVE" };
+		/* the library of QuickDraw 3D with the trademark sign as UTF-8 or as plain text, its Viewer library and names that RAVE is not imported by */
+		"QuickDraw\342\204\242 3D", "QuickDraw(TM) 3D", "QuickDraw\252 3D Viewer", "QuickDraw\252 3D RAVE", "RAVE", "QuickDraw 3D Accelerator" };
 	size_t i;
 
 	for (i = 0; i < N(names); i++)

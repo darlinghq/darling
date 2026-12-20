@@ -38,6 +38,11 @@ int cfm_export_at(const struct cfm_fragment *f, uint32_t index, char *name, uint
 
 void cfm_fragment_free(struct cfm_fragment *f);
 
+/* Whether the guest address is inside a code section of a PowerPC fragment that cfm_prepare and its variants made and cfm_fragment_free
+   has not released: the code of the program and of the libraries it loaded, as opposed to the launcher's own, the Toolbox's and the
+   system's. Takes no lock, so that a safe point of the program's thread may ask wherever the thread is. */
+int cfm_launch_in_code(uint32_t address);
+
 /* Takes the PEF file in file (len bytes, which must stay alive: the names the resolver keeps point into it)
    to a fragment ready to run: libpef opens it, a main-less one is refused (but for a CFM-68K library, which has no main
    and is used through cfm_find_export), a container of the other architecture than the host runs is refused, every section gets a

@@ -22,6 +22,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #import <AuthKit/AKDeviceListRequestContext.h>
 #import <AuthKit/AKRemoteDevice.h>
 
+extern NSString *const AKAppleIDAuthenticationErrorDomain;
+
 @interface AKAppleIDAuthenticationController : NSObject
 
 - (void)fetchDeviceListWithContext: (AKDeviceListRequestContext*)context completion: (void(^)(NSArray<AKRemoteDevice*>*, NSError*))handler;

@@ -42,6 +42,10 @@ Boolean _AEClaimQueuedEvent(AEEventClass* eventClass, AEEventID* eventID);
 // noOutstandingHLE when there is none; otherwise the result of the handler (errAEEventNotHandled for none).
 OSErr _AEProcessQueuedEvent(AEEventClass eventClass, AEEventID eventID);
 
+// Hands the event to this process as if another process had sent it: it is queued for the event loop while events are
+// queued (_AESetEventQueueing), and otherwise its handler runs at once. Nobody waits for an answer.
+OSStatus _AEReceiveEvent(const AppleEvent* event);
+
 #ifdef __cplusplus
 }
 #endif

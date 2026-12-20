@@ -15,9 +15,9 @@ static const char *const known[] = { "EnableMenuItem", "DisableMenuItem", "Check
 	"GetCurrentScrap", "GetScrapFlavorSize", "GetScrapFlavorData", "PutScrapFlavor", "ClearCurrentScrap", "SetHandleSize",
 	"MemError", "TickCount", "CopyWindowTitleAsCFString", "CFStringGetPascalString", "CFRelease", "DrawDialog",
 	"SetControlData", "InitOpenTransportInContext", "CloseOpenTransportInContext", "OTOpenEndpointInContext", "OTCloseProvider",
-	"OTAllocMemInContext", "SndSoundManagerVersion", "SPBVersion" };
+	"OTAllocMemInContext", "SndSoundManagerVersion", "SPBVersion", "TextOrder", "CloseDialog" };
 enum { CODE_BASE = 0x7000u, I_ENABLE = 0, I_DISABLE, I_CHECK, I_COUNT, I_WINDOW_OF_PORT, I_WINDOW_PORT, I_INVAL, I_VALID, I_PB_FCB, I_TEXTWIDTH,
-	I_CUR_SCRAP, I_SCRAP_SIZE, I_SCRAP_DATA, I_PUT_FLAVOR, I_CLEAR_SCRAP, I_SET_HSIZE, I_MEM_ERROR, I_TICKCOUNT, I_COPY_TITLE, I_PASCAL_STRING, I_CF_RELEASE, I_DRAW_DIALOG, I_SET_CTL_DATA, I_OT_INIT, I_OT_CLOSE, I_OT_OPEN, I_OT_CLOSE_PROV, I_OT_ALLOC, I_SND_VERSION, I_SPB_VERSION };
+	I_CUR_SCRAP, I_SCRAP_SIZE, I_SCRAP_DATA, I_PUT_FLAVOR, I_CLEAR_SCRAP, I_SET_HSIZE, I_MEM_ERROR, I_TICKCOUNT, I_COPY_TITLE, I_PASCAL_STRING, I_CF_RELEASE, I_DRAW_DIALOG, I_SET_CTL_DATA, I_OT_INIT, I_OT_CLOSE, I_OT_OPEN, I_OT_CLOSE_PROV, I_OT_ALLOC, I_SND_VERSION, I_SPB_VERSION, I_TEXT_ORDER, I_CLOSE_DIALOG };
 enum { SCRAP_REF = 0x5C5C0001, SCRAP_TYPE = 0x54455854 /* 'TEXT' */ };
 #define NO_TYPE_ERR 0xFFFFFF9Au
 enum { FCB_SIZE = 62, FCB_AT_IOREFNUM = 24, FCB_AT_IOFCBVREFNUM = 52 };
@@ -1004,6 +1004,73 @@ static void test_open_transport(void)
 	CHECK("OTExitPatchPriv does nothing", r != NULL && r->fn(&g.env, args, &result) == NULL && g.f.call_count == 0 && result == 5);
 }
 
+/* IUCompString, IUCompPString, IUEqualString and IUEqualPString: the library code of the interfaces, over CarbonCore's TextOrder on the text of the
+   two Pascal strings with script 0 and language 0 (GUESS IU7, IU8) */
+static void test_international(void)
+{
+	static const char *const comp[] = { "IUCompString", "IUCompPString" }, *const equal[] = { "IUEqualString", "IUEqualPString" };
+	struct rig g;
+	uint32_t result, a_at = GUEST_BASE + 0x1000, b_at = GUEST_BASE + 0x1040;
+	const char *m;
+	unsigned i;
+
+	for (i = 0; i < 2; i++) {
+		rig_init(&g);
+		g.f.mem[0x1000] = 3; memcpy(g.f.mem + 0x1001, "abc", 3);
+		g.f.mem[0x1040] = 2; memcpy(g.f.mem + 0x1041, "ab", 2);
+		g.f.returns = 0xFFFFFFFFu;  /* TextOrder's -1 in r3 */
+		m = call(&g, comp[i], a_at, b_at, 0x30000, 0, &result);
+		CHECK("a comparison asks TextOrder for the text and the lengths of the strings, with script 0 and language 0",
+			m == NULL && g.f.call_count == 1 && g.f.calls[0].code == CODE_BASE + 16 * I_TEXT_ORDER
+			&& g.f.calls[0].args[0] == a_at + 1 && g.f.calls[0].args[1] == b_at + 1 && g.f.calls[0].args[2] == 3
+			&& g.f.calls[0].args[3] == 2 && g.f.calls[0].args[4] == 0 && g.f.calls[0].args[5] == 0 && g.f.calls[0].args[6] == 0
+			&& g.f.calls[0].args[7] == 0);
+		CHECK("IUCompString gives the order as a short: -1", m == NULL && result == 0xFFFFFFFFu);
+		g.f.returns = 1; g.f.call_count = 0;
+		call(&g, comp[i], a_at, b_at, 0, 0, &result);
+		CHECK("IUCompString: 1", result == 1);
+		g.f.returns = 0xABCD0000u; g.f.call_count = 0;  /* only the low half of r3 is TextOrder's answer */
+		call(&g, comp[i], a_at, b_at, 0, 0, &result);
+		CHECK("IUCompString: 0", result == 0);
+
+		rig_init(&g);
+		g.f.mem[0x1000] = 0; g.f.mem[0x1040] = 0;
+		g.f.returns = 0;
+		m = call(&g, equal[i], a_at, b_at, 0, 0, &result);
+		CHECK("IUEqualString is 0 for strings that TextOrder finds equal", m == NULL && result == 0);
+		g.f.returns = 1;
+		m = call(&g, equal[i], a_at, b_at, 0, 0, &result);
+		CHECK("IUEqualString is 1 for strings that differ, after", m == NULL && result == 1);
+		g.f.returns = 0xFFFF;
+		m = call(&g, equal[i], a_at, b_at, 0, 0, &result);
+		CHECK("IUEqualString is 1 for strings that differ, before", m == NULL && result == 1);
+
+		rig_init(&g);
+		m = call(&g, comp[i], 0, b_at, 0, 0, &result);
+		CHECK("a string that is not in guest memory is refused by name", m != NULL && strstr(m, "IUCompString") != NULL
+			&& g.f.call_count == 0);
+		rig_init(&g);
+		g.f.hidden = I_TEXT_ORDER;
+		m = call(&g, comp[i], a_at, b_at, 0, 0, &result);
+		CHECK("a Carbon without TextOrder is refused by name", m != NULL && strstr(m, "TextOrder") != NULL);
+	}
+}
+
+/* CloseDialog: Carbon's CloseDialog of the same dialog (DisposeDialog would free the item list the program gave NewDialog) */
+static void test_close_dialog(void)
+{
+	struct rig g;
+	uint32_t result;
+	const char *m;
+
+	rig_init(&g);
+	CHECK("CloseDialog calls CloseDialog with the dialog", call(&g, "CloseDialog", 0xD1A, 0, 0, 0, &result) == NULL && one_call(&g, I_CLOSE_DIALOG, 0xD1A, 0, 0));
+	rig_init(&g);
+	g.f.hidden = I_CLOSE_DIALOG;
+	m = call(&g, "CloseDialog", 0xD1A, 0, 0, 0, &result);
+	CHECK("a Carbon without CloseDialog is refused by name", m != NULL && strstr(m, "CloseDialog") != NULL && g.f.call_count == 0);
+}
+
 static void test_table(void)
 {
 	static const char *const names[] = { "PBDTAddAPPLSync", "PBDTAddIconSync", "PBDTFlushSync", "PBDTCloseDown", "GetWTitle", "UpdateDialog", "SystemTask", "SystemClick", "SystemEdit", "CloseDeskAcc", "Delay", "GetScrap", "PutScrap", "ZeroScrap", "EnableItem", "DisableItem", "CheckItem", "CountMItems", "InvalRect", "ValidRect", "GetVRefNum",
@@ -1039,12 +1106,14 @@ static void test_carbon_names(void)
 		}
 	}
 	/* the names after these are the classic-only calls' (cfm_classic_calls.c); run_classic_tb.c checks that every Carbon name those ask for is in the list */
-	CHECK("the list has no other name but the classic-only calls' (41)", CFM_TOOLBOX_CARBON_COUNT == sizeof known / sizeof known[0] + 41);
+	CHECK("the list has no other name but the classic-only calls' (42)", CFM_TOOLBOX_CARBON_COUNT == sizeof known / sizeof known[0] + 42);
 }
 
 int main(void)
 {
 	test_table();
+	test_international();
+	test_close_dialog();
 	test_menu_colors();
 	test_windows();
 	test_files();

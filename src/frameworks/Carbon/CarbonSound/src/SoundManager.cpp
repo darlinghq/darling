@@ -106,6 +106,9 @@ struct Channel
 	std::unique_ptr<DoubleBuffering> doubleBuffering;
 	std::deque<SndDoubleBufferPtr> doubleBackDue; // buffers whose double-back routine is to be called
 	bool paused = false;
+	short amplitude = 255;     // ampCmd: 0 to 255, for the sound in progress and the next one
+	Fixed rate = 0x00010000;   // the rate of the sampled sound of the channel, relative to 22254.5 Hz (getRateCmd, rateCmd)
+	Fixed rateBeforePause = 0; // the rate a rateCmd of 0 stopped the sound at
 	bool disposing = false;
 	float volumeLeft = 1, volumeRight = 1;
 	Float64 outputRate = 44100;
@@ -260,8 +263,8 @@ OSStatus renderCallback(void* refCon, AudioUnitRenderActionFlags* flags, const A
 				const size_t n = std::min<size_t>(frames - produced, total - item.position);
 				for (size_t i = 0; i < n; i++)
 				{
-					out[2 * (produced + i)] = item.frames[2 * (item.position + i)] * ch->volumeLeft;
-					out[2 * (produced + i) + 1] = item.frames[2 * (item.position + i) + 1] * ch->volumeRight;
+					out[2 * (produced + i)] = item.frames[2 * (item.position + i)] * ch->volumeLeft * (ch->amplitude / 255.0f);
+					out[2 * (produced + i) + 1] = item.frames[2 * (item.position + i) + 1] * ch->volumeRight * (ch->amplitude / 255.0f);
 				}
 				produced += n;
 				item.position += n;
@@ -564,11 +567,20 @@ enum
 	kLittleEndianSampleFormat = 'sowt'
 };
 
-// Converts the sound header at `param2` to interleaved stereo samples at the sound's own rate.
-// Standard headers hold unsigned 8-bit mono; extended headers 8-bit unsigned or 16-bit signed
-// big-endian samples in one or two channels. Compressed headers, other sample sizes and sounds
-// found through an offset into a resource are not supported.
-OSErr parseSound(const SndCommand& cmd, Float64* sourceRate, std::vector<float>* stereoOut)
+// What the sound header at `param2` of a sound command says about its samples (the samples themselves are not read).
+struct SoundDescription
+{
+	uint64_t frames;
+	unsigned channels, bits;
+	const uint8_t* data;
+	OSType coding;	// the sample format of a compressed header: 'raw ', 'twos' or 'sowt'
+	Float64 sourceRate;
+};
+
+// Reads the header fields of the sound header at `param2` and checks them. Standard headers hold unsigned 8-bit mono; extended
+// headers 8-bit unsigned or 16-bit signed big-endian samples in one or two channels. Compressed headers, other sample sizes and
+// sounds found through an offset into a resource are not supported.
+OSErr describeSound(const SndCommand& cmd, SoundDescription* out)
 {
 #if __LP64__
 	// The command's 32-bit parameter cannot hold the address of the header.
@@ -580,10 +592,10 @@ OSErr parseSound(const SndCommand& cmd, Float64* sourceRate, std::vector<float>*
 		return paramErr;
 
 	const SoundHeader* header = (const SoundHeader*) (intptr_t) cmd.param2;
+	OSType coding = 0;
 	uint64_t frames;
 	unsigned channels, bits;
 	const uint8_t* data;
-	OSType coding = 0;	// the sample format of a compressed header: 'raw ', 'twos' or 'sowt'
 
 	if (header->encode == stdSH)
 	{
@@ -627,7 +639,30 @@ OSErr parseSound(const SndCommand& cmd, Float64* sourceRate, std::vector<float>*
 	if ((channels != 1 && channels != 2) || (bits != 8 && bits != 16) || header->sampleRate == 0)
 		return badFormat;
 
-	*sourceRate = header->sampleRate / 65536.0;
+	out->frames = frames;
+	out->channels = channels;
+	out->bits = bits;
+	out->data = data;
+	out->coding = coding;
+	out->sourceRate = header->sampleRate / 65536.0;
+	return noErr;
+#endif
+}
+
+// Converts the samples of the sound header at `param2` to interleaved stereo samples at the sound's own rate.
+OSErr parseSound(const SndCommand& cmd, Float64* sourceRate, std::vector<float>* stereoOut)
+{
+	SoundDescription sound;
+	OSErr err = describeSound(cmd, &sound);
+	if (err != noErr)
+		return err;
+
+	const uint64_t frames = sound.frames;
+	const unsigned channels = sound.channels, bits = sound.bits;
+	const uint8_t* const data = sound.data;
+	const OSType coding = sound.coding;
+
+	*sourceRate = sound.sourceRate;
 	std::vector<float>& samples = *stereoOut;
 	samples.resize((size_t) frames * 2);
 
@@ -651,7 +686,6 @@ OSErr parseSound(const SndCommand& cmd, Float64* sourceRate, std::vector<float>*
 		samples[2 * i + 1] = channels == 2 ? value[1] : value[0];
 	}
 	return noErr;
-#endif
 }
 
 std::vector<float> resample(const std::vector<float>& in, Float64 from, Float64 to)
@@ -730,6 +764,10 @@ OSErr enqueue(Channel* ch, Item item, bool noWait, bool atFront)
 	}
 	return noErr;
 }
+
+// The commands that change and read the pitch and the amplitude of a sampled sound are documented in Inside Macintosh: Sound ("Sound Command Numbers") but
+// are not in the public header. How macOS answers them is not observed here; the behaviour below is the documented one.
+enum { ampCmd = 43, getAmpCmd = 45, rateCmd = 82, getRateCmd = 85 };
 
 OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 {
@@ -831,6 +869,14 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 		}
 
 		case soundCmd:
+		{
+			// Inside Macintosh: Sound, "Sound Command Numbers": soundCmd installs a sampled sound as a voice of the channel, and does
+			// not play it; the sound is played by the note commands (freqCmd, noteCmd), which are not implemented. The samples are
+			// not read: the program may build the header ahead of a note, and its sample memory is not yet (or no longer) its own.
+			SoundDescription sound;
+			return describeSound(cmd, &sound);
+		}
+
 		case bufferCmd:
 		{
 			Float64 sourceRate = 0;
@@ -846,8 +892,81 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 				if (ch->items.empty() && !ch->started)
 					ch->outputRate = sourceRate;
 				item.frames = resample(samples, sourceRate, ch->outputRate);
+				ch->rate = (Fixed) (sourceRate / 22254.5454 * 65536.0 + 0.5);
 			}
 			return enqueue(ch, std::move(item), noWait, immediate);
+		}
+
+		case getRateCmd:
+		{
+#if __LP64__
+			return unimpErr;
+#else
+			// the current rate of the channel's sampled sound goes to the Fixed that param2 points at (Inside Macintosh: Sound, "Using
+			// Sound Commands to Change the Pitch")
+			if (cmd.param2 == 0)
+				return paramErr;
+			std::lock_guard<std::mutex> lock(ch->mutex);
+			*(Fixed*) (uintptr_t) cmd.param2 = ch->rate;
+			return noErr;
+#endif
+		}
+
+		case rateCmd:
+		{
+			// Sets the pitch of the sampled sound that is playing, to the rate in param2 (a Fixed relative to 22254.5 Hz): the part of the
+			// sound that is left plays faster or slower, and a rate of 0 stops it until a rate is set again. It has no effect when
+			// nothing is playing (the documented way to pause a sound).
+			const Fixed wanted = (Fixed) cmd.param2;
+			std::lock_guard<std::mutex> lock(ch->mutex);
+			if (wanted == 0)
+			{
+				if (!ch->paused && ch->rate != 0)
+				{
+					ch->rateBeforePause = ch->rate;
+					ch->rate = 0;
+					ch->paused = true;
+					ch->changed.notify_all();
+				}
+				return noErr;
+			}
+			const Fixed before = ch->rate != 0 ? ch->rate : ch->rateBeforePause;
+			if (ch->items.empty() || ch->items.front().kind != Kind::Audio || before == 0)
+				return noErr;
+			if (before != wanted)
+			{
+				Item& front = ch->items.front();
+				std::vector<float> rest(front.frames.begin() + (std::ptrdiff_t) std::min(front.frames.size(), 2 * front.position), front.frames.end());
+				front.frames = resample(rest, (Float64) wanted, (Float64) before);
+				front.position = 0;
+			}
+			ch->rate = wanted;
+			ch->rateBeforePause = 0;
+			ch->paused = false;
+			ch->changed.notify_all();
+			return noErr;
+		}
+
+		case ampCmd:
+		{
+			// Inside Macintosh: Sound, "Sound Command Numbers" and "Using Sound Commands to Change the Amplitude": the amplitude, 0 to 255, in param1,
+			// for the sound in progress and, with none playing, for the next one
+			std::lock_guard<std::mutex> lock(ch->mutex);
+			ch->amplitude = (short) std::max<int>(0, std::min<int>(255, cmd.param1));
+			return noErr;
+		}
+
+		case getAmpCmd:
+		{
+#if __LP64__
+			return unimpErr;
+#else
+			if (cmd.param2 == 0)
+				return paramErr;
+			std::lock_guard<std::mutex> lock(ch->mutex);
+			*(short*) (uintptr_t) cmd.param2 = ch->amplitude;
+			return noErr;
+#endif
 		}
 
 		default:
@@ -901,10 +1020,11 @@ void DisposeSoundConverterFillBufferDataUPP(SoundConverterFillBufferDataUPP user
 void DisposeSIInterruptUPP(SIInterruptUPP userUPP) {}
 void DisposeSICompletionUPP(SICompletionUPP userUPP) {}
 
-Boolean InvokeSoundParamUPP(SoundParamBlockPtr* pb, SoundParamUPP userUPP) { return userUPP(pb); }
-Boolean InvokeSoundConverterFillBufferDataUPP(SoundComponentDataPtr* data, void* refCon, SoundConverterFillBufferDataUPP userUPP) { return userUPP(data, refCon); }
-void InvokeSIInterruptUPP(SPBPtr inParamPtr, Ptr dataBuffer, short peakAmplitude, long sampleSize, SIInterruptUPP userUPP) { userUPP(inParamPtr, dataBuffer, peakAmplitude, sampleSize); }
-void InvokeSICompletionUPP(SPBPtr inParamPtr, SICompletionUPP userUPP) { userUPP(inParamPtr); }
+// the routines are a program's UPPs: a PowerPC program's is a transition vector (MixedModeCallable.h)
+Boolean InvokeSoundParamUPP(SoundParamBlockPtr* pb, SoundParamUPP userUPP) { return _MixedModeCallableProc(userUPP)(pb); }
+Boolean InvokeSoundConverterFillBufferDataUPP(SoundComponentDataPtr* data, void* refCon, SoundConverterFillBufferDataUPP userUPP) { return _MixedModeCallableProc(userUPP)(data, refCon); }
+void InvokeSIInterruptUPP(SPBPtr inParamPtr, Ptr dataBuffer, short peakAmplitude, long sampleSize, SIInterruptUPP userUPP) { _MixedModeCallableProc(userUPP)(inParamPtr, dataBuffer, peakAmplitude, sampleSize); }
+void InvokeSICompletionUPP(SPBPtr inParamPtr, SICompletionUPP userUPP) { _MixedModeCallableProc(userUPP)(inParamPtr); }
 
 // Asks for the null output (see g_nullOutputWhenUnavailable): the launcher of classic programs calls it before the program runs.
 extern "C" __attribute__((visibility("default"))) void _SndSetNullOutputWhenUnavailable(int enable)

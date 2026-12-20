@@ -23,6 +23,7 @@ add_framework(AuthKitUI
 	VERSION ${FRAMEWORK_VERSION}
 
 	SOURCES
+		src/AKAuthenticationUIProviderImp.m
 		src/AuthKitUI.m
 		src/AKCurvePoint.m
 		src/AKRoundedPath.m

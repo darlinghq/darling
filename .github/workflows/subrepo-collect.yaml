@@ -292,7 +292,8 @@ jobs:
         cp plan/plan.json dist/
 
     # What can be tried on a runner: the packages install with their dependencies, the files are where the
-    # package says, and the launcher starts. A prefix cannot be started there (no darlingserver kernel module use).
+    # package says, and the launcher starts. A prefix cannot be started there: the job runs in an
+    # unprivileged container, where the root mode cannot mount the prefix.
     - name: Install the packages
       continue-on-error: true
       run: |

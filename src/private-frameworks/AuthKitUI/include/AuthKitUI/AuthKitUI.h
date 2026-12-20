@@ -195,4 +195,5 @@ void* _MaximumFontSizeForStringInRect(void);
 void* _NSDictionaryFromJSObject(void);
 void* vsCallJSFunction(void);
 
+#import <AuthKitUI/AKAuthenticationUIProviderImp.h>
 #endif

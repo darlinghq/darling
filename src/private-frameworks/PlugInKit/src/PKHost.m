@@ -22,8 +22,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 @implementation PKHost
 
-// GUESS: the default host is a process-wide shared instance; every message sent to it falls into the
-// stub forwarding below.
+// GUESS: the default host is a process-wide shared instance; continuous discovery methods are
+// implemented below, while unimplemented selectors fall into stub forwarding.
 + (instancetype)defaultHost {
     static PKHost *host;
     static dispatch_once_t once;
@@ -31,6 +31,25 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
         host = [[self alloc] init];
     });
     return host;
+}
+
+- (id)continuouslyDiscoverPlugInsForAttributes:(NSDictionary *)attributes
+                                         flags:(NSUInteger)flags
+                                         found:(void (^)(NSArray *plugIns, NSError *error))found
+{
+    PKDiscoveryDriver *driver = [[[PKDiscoveryDriver alloc] initWithAttributes:attributes
+                                                                           flags:flags
+                                                                           found:found] autorelease];
+    [driver start];
+    return driver;
+}
+
+- (void)cancelPlugInDiscovery:(id)token
+{
+    if (![token isKindOfClass:[PKDiscoveryDriver class]]) {
+        return;
+    }
+    [(PKDiscoveryDriver *)token cancel];
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {

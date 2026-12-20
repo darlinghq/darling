@@ -55,7 +55,7 @@ int classic_screen_parse_size(const char *spec, int *width, int *height)
 	return 1;
 }
 
-int classic_screen_pick_size(const char *app, const char *global, int classic_screen, int *width, int *height)
+int classic_screen_pick_size(const char *app, const char *global, int classic_screen, int powerpc, int *width, int *height)
 {
 	int w, h;
 
@@ -64,8 +64,10 @@ int classic_screen_pick_size(const char *app, const char *global, int classic_sc
 		*height = h;
 		return 1;
 	}
-	*width = classic_screen ? CLASSIC_SCREEN_WIDTH : CLASSIC_WINDOWED_WIDTH;
-	*height = classic_screen ? CLASSIC_SCREEN_HEIGHT : CLASSIC_WINDOWED_HEIGHT;
+	/* the screen of the first Macs is the default of the classic screen of a 68K application; a PowerPC application was written for
+	   Macs whose screens were at least the 13-inch colour Mac's */
+	*width = classic_screen && !powerpc ? CLASSIC_SCREEN_WIDTH : CLASSIC_WINDOWED_WIDTH;
+	*height = classic_screen && !powerpc ? CLASSIC_SCREEN_HEIGHT : CLASSIC_WINDOWED_HEIGHT;
 	return 0;
 }
 
@@ -93,7 +95,7 @@ struct routines {
 	char **(*get1_resource)(uint32_t type, int16_t id);
 	char **(*get1_ind_resource)(uint32_t type, int16_t index);
 	long (*handle_size)(char **handle);
-	int32_t (*screen_begin)(int16_t width, int16_t height, int16_t scale, const char *title, const void *desk_pattern);
+	int32_t (*screen_begin)(int16_t width, int16_t height, int16_t scale, const char *title, const void *desk_pattern, uint8_t apple_event_aware);
 	int32_t (*display_size)(int16_t width, int16_t height);
 	void **(*main_device)(void);
 	int16_t (*set_depth)(void **device, int16_t depth, int16_t which_flags, int16_t flags);
@@ -283,7 +285,7 @@ static void apply_depth(const struct routines *r, uint32_t creator)
 }
 
 int classic_screen_choose(const char *path, const struct cfm_file *file, const struct cfm_host *host, const char *name,
-	uint8_t *lowmem)
+	uint8_t *lowmem, int powerpc)
 {
 	/* The desktop pattern of the classic screen: the standard gray (Inside Macintosh volume I, Window Manager: the desktop is
 	   painted with DeskPattern) */
@@ -309,7 +311,7 @@ int classic_screen_choose(const char *path, const struct cfm_file *file, const s
 		size_app = app_spec;
 	if (read_text(&r, CLASSIC_SCREEN_SIZE_KEY, global_spec, sizeof global_spec))
 		size_global = global_spec;
-	classic_screen_pick_size(size_app, size_global, wanted, &width, &height);
+	classic_screen_pick_size(size_app, size_global, wanted, powerpc, &width, &height);
 	if (!wanted) {
 		/* windows of the window system: the screen they sit in is of the size, not of the host display (0: the display's own) */
 		if (width && height)
@@ -319,7 +321,8 @@ int classic_screen_choose(const char *path, const struct cfm_file *file, const s
 	}
 	scale = classic_screen_pick_scale(app_key(creator, CLASSIC_SCREEN_SCALE_KEY, key, sizeof key) ? read_scale(&r, key) : 0,
 		read_scale(&r, CLASSIC_SCREEN_SCALE_KEY));
-	if (r.screen_begin((int16_t)width, (int16_t)height, (int16_t)scale, name, gray) != 0) {
+	if (r.screen_begin((int16_t)width, (int16_t)height, (int16_t)scale, name, gray,
+			(uint8_t)(has_size && (flags & CLASSIC_SIZE_HIGH_LEVEL_EVENT_AWARE) != 0)) != 0) {
 		apply_depth(&r, creator);
 		return 0;
 	}

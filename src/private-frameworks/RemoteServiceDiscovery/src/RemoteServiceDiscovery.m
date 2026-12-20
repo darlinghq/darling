@@ -650,3 +650,49 @@ remote_device_t darling_remote_device_register_endpoint(int fd, remote_device_ty
     }
     return device;
 }
+
+// Stub: no loopback device exists here, so attaching and connecting fail and detaching has nothing to do. The names
+// are only linked by clients that can also run without the local loopback device; the signatures are not documented
+// and are not established.
+int remote_control_attach_loopback(void)
+{
+    errno = ENOTSUP;
+    return -1;
+}
+
+int remote_control_connect_loopback(void)
+{
+    errno = ENOTSUP;
+    return -1;
+}
+
+int remote_control_detach_loopback(void)
+{
+    return 0;
+}
+
+// Stub: browsing with a matching criterion is not provided (the form of the criterion is not established); it
+// fails like a browse that cannot start. remote_device_start_browsing does browse.
+remote_device_browser_t remote_device_start_browsing_matching(remote_device_type_t type, dispatch_queue_t queue,
+    xpc_object_t matching, remote_device_browse_handler_t handler)
+{
+    (void)type;
+    (void)queue;
+    (void)matching;
+    (void)handler;
+    errno = ENOTSUP;
+    return nil;
+}
+
+// Stub: only the wildcard type has a description here; the numbering of the other device types is not established.
+const char *remote_device_type_get_description(remote_device_type_t type)
+{
+    return type == RSD_ANY_DEVICE ? "any" : "unknown";
+}
+
+// Stub: returns NULL; behaviour not established. The function is only linked by clients that serve a service over a
+// device tunnel, and no device can connect to a service that is listened for here.
+void *remote_service_listen_with_device(void)
+{
+    return NULL;
+}

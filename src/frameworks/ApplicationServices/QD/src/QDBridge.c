@@ -79,13 +79,16 @@ static CGContextRef createPortContext(struct QDPort *port) {
 // An indexed window port (the window of a program of the classic launcher on a display of 1 to 8 bits, the pixels being indices into the
 // display's color table, or levels of gray) has no pixels Quartz can draw in. Its context draws in a 32-bit copy of the port's rectangle, made with the
 // colors of the port's color table; QDEndCGContext() gives each pixel that the drawing changed the nearest color of the table, as the
-// drawing of QuickDraw does, and leaves the others as they were, so that their indices are not rewritten with a near color's.
+// drawing of QuickDraw does, and leaves the others as they were, so that their indices are not rewritten with a near color's. A pixel
+// is one the drawing changed when it differs from the copy as it was made (`original`), not from the port's pixel at the end: QuickDraw
+// may have drawn in the port while the context was out, and that drawing is to stay.
 // This is for the window ports of the programs of the classic launcher, which can set the screen to 8 bits; the window of a Mac OS X
 // program has 32-bit pixels. An offscreen world of 8 bits keeps having no Quartz context (see QDBeginCGContext).
 static struct IndexedShadow {
 	CGContextRef context;
 	struct QDPort *port;
 	uint32_t *pixels;
+	uint32_t *original;  // the pixels as they were when the context was made
 	size_t width, height;
 	Boolean direct16;   // a 16-bit port: its pixels are 1-5-5-5, not indices
 } gShadows[16];
@@ -183,19 +186,26 @@ static CGContextRef createIndexedContext(struct QDPort *port, struct IndexedShad
 		pixels = createIndexedShadow(port, width, height);
 	if (pixels == NULL)
 		return NULL;
+	uint32_t *original = malloc(width * height * 4);
+	if (original == NULL) {
+		free(pixels);
+		return NULL;
+	}
+	memcpy(original, pixels, width * height * 4);
 	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
 	CGContextRef context = space ? CGBitmapContextCreate(pixels, width, height, 8, width * 4, space,
 			kCGBitmapByteOrder32Host | kCGImageAlphaPremultipliedFirst) : NULL;
 	CGColorSpaceRelease(space);
 	if (context == NULL) {
+		free(original);
 		free(pixels);
 		return NULL;
 	}
-	*shadow = (struct IndexedShadow) { context, port, pixels, width, height, direct16 };
+	*shadow = (struct IndexedShadow) { context, port, pixels, original, width, height, direct16 };
 	return context;
 }
 
-// Puts what the context drew into a 16-bit port: every pixel that differs from its own value in the shadow
+// Puts what the context drew into a 16-bit port: every pixel that differs from its value when the shadow was made
 static void commitDirect16Shadow(struct IndexedShadow *shadow) {
 	struct QDPort *port = shadow->port;
 	uint8_t *to = (uint8_t *) QDPortOriginPixels(port);
@@ -203,7 +213,7 @@ static void commitDirect16Shadow(struct IndexedShadow *shadow) {
 		uint8_t *row = to + y * port->rowBytes;
 		for (size_t x = 0; x < shadow->width; x++) {
 			uint32_t color = shadow->pixels[y * shadow->width + x];
-			if (color != widen555(pixel16At(port, row, x)))
+			if (color != shadow->original[y * shadow->width + x])
 				setPixel16At(port, row, x, narrow555(color));
 		}
 	}
@@ -217,13 +227,6 @@ static void commitIndexedShadow(struct IndexedShadow *shadow) {
 		commitDirect16Shadow(shadow);
 		return;
 	}
-	uint32_t palette[256];
-	unsigned count = 1u << port->pixMap.pixelSize;
-	for (unsigned i = 0; i < count; i++) {
-		RGBColor c = { 0, 0, 0 };
-		QDPortIndexedColor(port, i, &c);
-		palette[i] = packColor(c);
-	}
 	uint8_t *to = (uint8_t *) QDPortOriginPixels(port);
 	uint32_t lastColor = 0;
 	unsigned lastIndex = 0;
@@ -236,7 +239,7 @@ static void commitIndexedShadow(struct IndexedShadow *shadow) {
 	for (size_t y = (size_t) (area.top - port->portRect.top); y < (size_t) (area.bottom - port->portRect.top); y++)
 		for (size_t x = (size_t) (area.left - port->portRect.left); x < (size_t) (area.right - port->portRect.left); x++) {
 			uint32_t color = shadow->pixels[y * shadow->width + x];
-			if (color == palette[pixelAt(port, to, x, y)])
+			if (color == shadow->original[y * shadow->width + x])
 				continue;
 			if (!haveLast || color != lastColor) {
 				RGBColor c = { (unsigned short) (((color >> 16) & 0xFF) * 257), (unsigned short) (((color >> 8) & 0xFF) * 257),
@@ -338,6 +341,7 @@ OSStatus QDEndCGContext(CGrafPtr inPort, CGContextRef *inoutContext) {
 	CGContextFlush(*inoutContext);
 	if (shadow.context != NULL) {
 		commitIndexedShadow(&shadow);
+		free(shadow.original);
 		free(shadow.pixels);
 	}
 	CGContextRelease(*inoutContext);

@@ -18,28 +18,87 @@
 */
 
 #import <ModelIO/MDLVertexAttributeData.h>
-#import <darling-stub-forwarding.h>
+#import "MDLInternal.h"
+
+#ifdef __LP64__
+@implementation MDLVertexAttributeData {
+    MDLMeshBufferMap *_map;
+    void *_dataStart;
+    NSUInteger _stride;
+    MDLVertexFormat _format;
+    NSUInteger _bufferSize;
+}
+
+- (void)dealloc
+{
+    [_map release];
+    [super dealloc];
+}
+
+- (MDLMeshBufferMap *)map
+{
+    return _map;
+}
+
+- (void)setMap:(MDLMeshBufferMap *)map
+{
+    if (_map != map)
+    {
+        [_map release];
+        _map = [map retain];
+    }
+}
+
+- (void *)dataStart
+{
+    return _dataStart;
+}
+
+- (void)setDataStart:(void *)dataStart
+{
+    _dataStart = dataStart;
+}
+
+- (NSUInteger)stride
+{
+    return _stride;
+}
+
+- (void)setStride:(NSUInteger)stride
+{
+    _stride = stride;
+}
+
+- (MDLVertexFormat)format
+{
+    return _format;
+}
+
+- (void)setFormat:(MDLVertexFormat)format
+{
+    _format = format;
+}
+
+- (NSUInteger)bufferSize
+{
+    return _bufferSize;
+}
+
+- (void)setBufferSize:(NSUInteger)bufferSize
+{
+    _bufferSize = bufferSize;
+}
+
+MDL_STUB_FORWARDING
+
+@end
+
+#else
 
 @implementation MDLVertexAttributeData
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-- (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    DarlingStubForwardInvocation(self, anInvocation);
-}
-
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    DarlingStubForwardInvocation(self, anInvocation);
-}
+MDL_STUB_FORWARDING
 
 @end
+
+#endif

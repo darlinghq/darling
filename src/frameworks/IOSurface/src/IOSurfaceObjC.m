@@ -214,16 +214,40 @@ static IOSurfaceID nextUserSpaceID(void)
 	return surfaceID;
 }
 
-// Whether an IOSurfaceRoot reply describes a complete surface.
+// Whether an IOSurfaceRoot reply is a complete, well-formed description of a
+// surface. length is the size the service reported for the reply, not the
+// capacity of the buffer it was given: an empty or short reply means the
+// service described no surface, and a reply whose size is not exactly that of
+// the structure its own plane count implies is not trusted. Only then are the
+// contents checked.
 static bool validResponse(const void* bytes, size_t length)
 {
-	const struct _IOSurfaceObjectRetval* surface = bytes;
-	size_t header = offsetof(struct _IOSurfaceObjectRetval, planes);
-	if (length < header + sizeof(struct _IOSurfacePlane))
+	const size_t header = offsetof(struct _IOSurfaceObjectRetval, planes);
+	if (bytes == NULL || length < sizeof(struct _IOSurfaceObjectRetval))
 		return false;
-	if (surface->planeCount == 0 || surface->planeCount > MAX_PLANES || surface->address == 0)
+
+	// The buffer need not be aligned for the structure.
+	struct _IOSurfaceObjectRetval first;
+	memcpy(&first, bytes, sizeof(first));
+	if (first.planeCount == 0 || first.planeCount > MAX_PLANES || first.address == 0)
 		return false;
-	return length >= header + surface->planeCount * sizeof(struct _IOSurfacePlane);
+	if (length != header + (size_t) first.planeCount * sizeof(struct _IOSurfacePlane))
+		return false;
+
+	for (uint32_t i = 0; i < first.planeCount; i++)
+	{
+		struct _IOSurfacePlane plane;
+		memcpy(&plane, (const uint8_t*) bytes + header + i * sizeof(plane), sizeof(plane));
+		if (plane.width == 0 || plane.height == 0 || plane.bytesPerElement == 0)
+			return false;
+		if ((uint64_t) plane.bytesPerRow < (uint64_t) plane.width * plane.bytesPerElement)
+			return false;
+		// The end of the plane has to be addressable, as planesEnd() computes it.
+		uint64_t end = plane.memoryOffset + (uint64_t) plane.bytesPerRow * plane.height;
+		if (end < plane.memoryOffset || end > SIZE_MAX)
+			return false;
+	}
+	return true;
 }
 
 static bool numberValue(id object, uint64_t* value)
@@ -2525,3 +2549,19 @@ IOSurfaceID IOSurfaceGetID(IOSurfaceRef buffer)
 		return 0;
 	return ((ImplData*) ((IOSurface*) buffer)->_impl)->surface->surfaceID;
 }
+
+@implementation IOSurface (RemoteServer)
+
+// The server of the "Remote" service (IOSurfaceRemoteServer.m) shares a surface's memory object with
+// its clients.
+- (BOOL)_getSharedMemory:(void **)address length:(size_t *)length
+{
+	ImplData* data = (ImplData*) _impl;
+	if (!data->mapping)
+		return NO;
+	*address = data->mapping;
+	*length = data->mappingSize;
+	return YES;
+}
+
+@end

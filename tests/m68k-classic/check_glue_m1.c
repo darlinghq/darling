@@ -84,8 +84,8 @@ static int16_t pb_call(const char *fn, void *pb)
 /* the File Manager traps with a working directory translation are the classic layer's own functions (classic_files.c), which call Darling's */
 int16_t classic_PBHOpenSync(void *pb) { return pb_call("PBHOpenSync", pb); }
 int16_t classic_PBHCreateSync(void *pb) { return pb_call("PBHCreateSync", pb); }
-int16_t PBWriteSync(void *pb) { return pb_call("PBWriteSync", pb); }
-int16_t PBCloseSync(void *pb) { return pb_call("PBCloseSync", pb); }
+int16_t classic_PBWriteSync(void *pb) { return pb_call("PBWriteSync", pb); }
+int16_t classic_PBCloseSync(void *pb) { return pb_call("PBCloseSync", pb); }
 
 /* ---- helpers ---- */
 static void reset(void) { memset(&last, 0, sizeof last); mem_err = 0; ret_ptr = NULL; ret_int = 0; pb_set_buffer = 0; }

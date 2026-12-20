@@ -114,6 +114,11 @@ void classic_zone_more_masters(struct classic_zone *z);
    PurgeMem(need) return the largest contiguous free block they reach, and stop as soon as it is at least need */
 int32_t classic_zone_free_mem(struct classic_zone *z);
 int32_t classic_zone_max_mem(struct classic_zone *z);
+/* MaxBlock: the largest free block as the zone is, with no compaction or purging. PurgeSpace: the free bytes there would be after purging every
+   purgeable unlocked block, and the largest contiguous run of them (free blocks and purgeable unlocked relocatable blocks next to each other),
+   nothing purged or moved. */
+int32_t classic_zone_max_block(struct classic_zone *z);
+void classic_zone_purge_space(struct classic_zone *z, int32_t *total, int32_t *contig);
 int32_t classic_zone_compact(struct classic_zone *z, int32_t need);
 int32_t classic_zone_purge(struct classic_zone *z, int32_t need);
 /* ReserveMem: makes a free block of need bytes, by compacting and purging */

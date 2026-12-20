@@ -9,6 +9,7 @@
 #include <stdio.h>
 
 CFMutableDictionaryRef IOReportCopyAllChannels(uint64_t a, uint64_t b);
+CFMutableDictionaryRef IOReportCopyChannelsInCategories(uint32_t categories, uint64_t a, uint64_t b);
 CFMutableDictionaryRef IOReportCopyChannelsInGroup(CFStringRef group, CFStringRef subgroup, uint64_t a, uint64_t b, uint64_t c);
 int IOReportGetChannelCount(CFMutableDictionaryRef dict);
 void *IOReportCreateSubscription(void *a, CFMutableDictionaryRef desired, CFMutableDictionaryRef *subbed, uint64_t channelId, CFTypeRef b);
@@ -24,6 +25,14 @@ int main(void)
 	CHECK(all == NULL);
 	CHECK(IOReportCopyChannelsInGroup(CFSTR("CPU Stats"), NULL, 0, 0, 0) == NULL);
 	CHECK(IOReportGetChannelCount(all) == 0);
+
+	/* Honest Linux N/A empty-channel stub: no IOReport kernel channels exist. */
+	CFMutableDictionaryRef cats_zero = IOReportCopyChannelsInCategories(0, 0, 0);
+	CHECK(cats_zero == NULL);
+	CHECK(IOReportGetChannelCount(cats_zero) == 0);
+	CFMutableDictionaryRef cats_all = IOReportCopyChannelsInCategories(0xFFFF, 1, 2);
+	CHECK(cats_all == NULL);
+	CHECK(IOReportGetChannelCount(cats_all) == 0);
 
 	CFMutableDictionaryRef subbed = (CFMutableDictionaryRef)0x1;
 	CHECK(IOReportCreateSubscription(NULL, all, &subbed, 0, NULL) == NULL);
