@@ -2,6 +2,7 @@
 #define __MIDIServices_h__
 
 #include <CoreFoundation/CoreFoundation.h>
+#include <stdint.h>
 
 /* Identification */
 extern const CFStringRef kMIDIPropertyName                        API_AVAILABLE(macos(10.0));
@@ -82,5 +83,70 @@ extern const CFStringRef kMIDIPropertyTransmitsNotes              API_AVAILABLE(
 /* Program Changes */
 extern const CFStringRef kMIDIPropertyReceivesProgramChanges      API_AVAILABLE(macos(10.2));
 extern const CFStringRef kMIDIPropertyTransmitsProgramChanges     API_AVAILABLE(macos(10.2));
+
+/* MIDI 2.0 event lists (macOS 11.0). Layout as documented by Apple's CoreMIDI reference. */
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef uint32_t MIDIObjectRef;
+typedef MIDIObjectRef MIDIClientRef;
+typedef MIDIObjectRef MIDIPortRef;
+typedef MIDIObjectRef MIDIEndpointRef;
+typedef uint64_t MIDITimeStamp;
+
+typedef enum MIDIProtocolID {
+    kMIDIProtocol_1_0 = 1,
+    kMIDIProtocol_2_0 = 2
+} MIDIProtocolID;
+
+#pragma pack(push, 4)
+typedef struct MIDIEventPacket {
+    MIDITimeStamp timeStamp;
+    uint32_t wordCount;
+    uint32_t words[64];
+} MIDIEventPacket;
+
+typedef struct MIDIEventList {
+    MIDIProtocolID protocol;
+    uint32_t numPackets;
+    MIDIEventPacket packet[1];
+} MIDIEventList;
+#pragma pack(pop)
+
+#if __BLOCKS__
+typedef void (^MIDIReceiveBlock)(const MIDIEventList *evtlist, void *srcConnRefCon);
+#endif
+
+/* The packet after pkt in an event list. */
+static inline MIDIEventPacket *MIDIEventPacketNext(const MIDIEventPacket *pkt)
+{
+    return (MIDIEventPacket *)&pkt->words[pkt->wordCount];
+}
+
+extern MIDIEventPacket *MIDIEventListInit(MIDIEventList *evtlist, MIDIProtocolID protocol)
+    API_AVAILABLE(macos(11.0));
+extern MIDIEventPacket *MIDIEventListAdd(MIDIEventList *evtlist, unsigned long listSize,
+    MIDIEventPacket *curPacket, MIDITimeStamp time, unsigned long wordCount, const uint32_t *words)
+    API_AVAILABLE(macos(11.0));
+extern int32_t MIDISendEventList(MIDIPortRef port, MIDIEndpointRef dest, const MIDIEventList *evtlist)
+    API_AVAILABLE(macos(11.0));
+extern int32_t MIDIReceivedEventList(MIDIEndpointRef src, const MIDIEventList *evtlist)
+    API_AVAILABLE(macos(11.0));
+#if __BLOCKS__
+extern int32_t MIDIInputPortCreateWithProtocol(MIDIClientRef client, CFStringRef portName,
+    MIDIProtocolID protocol, MIDIPortRef *outPort, MIDIReceiveBlock receiveBlock)
+    API_AVAILABLE(macos(11.0));
+extern int32_t MIDIDestinationCreateWithProtocol(MIDIClientRef client, CFStringRef name,
+    MIDIProtocolID protocol, MIDIEndpointRef *outDest, MIDIReceiveBlock readBlock)
+    API_AVAILABLE(macos(11.0));
+#endif
+extern int32_t MIDISourceCreateWithProtocol(MIDIClientRef client, CFStringRef name,
+    MIDIProtocolID protocol, MIDIEndpointRef *outSrc)
+    API_AVAILABLE(macos(11.0));
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif // __MIDIServices_h__
