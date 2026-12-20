@@ -15,6 +15,16 @@
 #include "classic_sounddrv.h"
 
 static int checks, failures;
+
+/* Fixed addresses below 4 GiB for the two blocks that stand for low memory, as the other classic tests map theirs: MAP_32BIT exists on x86_64 only. */
+enum { LOW_AT = 0x30000000, LOW2_AT = 0x30100000 };
+
+static uint8_t *map_low(uintptr_t at, size_t size)
+{
+	uint8_t *p = mmap((void *)at, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+
+	return p == (uint8_t *)at ? p : MAP_FAILED;
+}
 #define CHECK(name, cond) do { checks++; if (!(cond)) { printf("FAIL: %s\n", name); failures++; } } while (0)
 
 /* the frequency of unsigned 8-bit samples around 0x80: the zero crossings (upward) of the first n samples over the time they take */
@@ -207,7 +217,7 @@ int main(void)
 
 	/* the calls: parameter blocks in low memory (the record's address is a 32-bit field) */
 	{
-		uint8_t *low = mmap(NULL, 65536, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
+		uint8_t *low = map_low(LOW_AT, 65536);
 		uint8_t *pb = low, *pc = low + 128, *srec = low + 256;
 		unsigned t, loud = 0;
 
@@ -297,7 +307,7 @@ int main(void)
 	/* the hardware reads the main sound buffer that SoundBase points to, whoever wrote it: a program that fills it itself (a 440 Hz square wave, the
 	   high byte of each of the 370 words, a new run every tick) is heard at the sink, scaled by SdVolume, and a program with SoundBase 0 cannot hurt low memory */
 	{
-		uint8_t *low = mmap(NULL, 65536 * 2, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
+		uint8_t *low = map_low(LOW2_AT, 65536 * 2);
 		struct classic_glue_env e;
 		uint8_t *buffer;
 		unsigned t, hi = 0, lo = 255;
