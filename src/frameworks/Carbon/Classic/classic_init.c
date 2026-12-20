@@ -36,12 +36,14 @@ static struct classic_grafport *bound_gp;
 static uint32_t bound_a5;
 static uint8_t *bound_lowmem;
 static uint8_t *bound_qd;   /* the application's QuickDraw globals that InitGraf filled (cfm_qd_init's block), NULL before InitGraf */
+static int bound_depth = 1; /* the depth InitGraf gives the main screen */
 
-void classic_init_bind(struct classic_grafport *gp, uint32_t a5, uint8_t *lowmem)
+void classic_init_bind(struct classic_grafport *gp, uint32_t a5, uint8_t *lowmem, int depth)
 {
 	bound_gp = gp;
 	bound_a5 = a5;
 	bound_lowmem = lowmem;
+	bound_depth = depth > 0 ? depth : 1;
 }
 
 static uint32_t src_the_port(void *ctx)
@@ -74,22 +76,25 @@ static void src_screen_bits(void *ctx, uint8_t out[CFM_QD_BITMAP_SIZE])
 	GetQDGlobalsScreenBits(out);
 }
 
-/* The screen of a 68k application is the 1-bit screen of the Macs of its time: classic QuickDraw's qd.screenBits is a BitMap,
-   which describes the screen's pixels only when they are 1 bit (Imaging With QuickDraw, "The BitMap Record"; the book says the
-   main screen's pixels are in screenBits only on a machine without Color QuickDraw), and the programs that write the screen
-   directly take it as 1-bit. So the main graphics device is set to 1 bit for a 68k application (a PowerPC application keeps
-   the display's depth). GUESS.tsv S1. SetDepth gives the device the 1-bit pixel map over the display's memory, which is
-   shown (QuickDraw, CoreGraphics CGDisplayBaseAddress); the device has none when the SDK of the process is too new for
-   that, and then qd.screenBits keeps its bounds only. The low-memory globals that describe the screen follow the BitMap:
-   ScrnBase (the base address), ScreenRow (the row size), ScrVRes and ScrHRes (72 dots per inch, Imaging With QuickDraw,
-   "Graphics Devices": hRes and vRes of a pixel map). */
+/* The screen of a 68k application has the depth the launcher chose for it (classic_screen.h: the user's ClassicScreenDepth, else
+   the Automatic rule of GUESS.tsv S1: 256 colours for a program of Color QuickDraw's time, 1 bit for one from before it), and InitGraf
+   sets the main graphics device to that depth (a PowerPC application keeps the display's depth unless a setting gives another). On
+   the Macs with Color QuickDraw the user chose the depth in the Monitors control panel and a program found the screen at it; on the
+   Macs without, the screen was 1 bit. SetDepth gives the device the pixel map of that depth over the display's memory, which is
+   shown (QuickDraw, CoreGraphics CGDisplayBaseAddress); the device has none when the SDK of the process is too new for that, and
+   then qd.screenBits keeps its bounds only. qd.screenBits describes the main screen as QuickDraw does (GetQDGlobalsScreenBits):
+   at 1 bit it is the screen's BitMap (Imaging With QuickDraw, "The BitMap Record": the pixels of the main screen on a machine without
+   Color QuickDraw), at a greater depth the base address and the row size of the main device's pixel map with the screen's bounds,
+   as classic_SetDepth keeps it. The low-memory globals that describe the screen follow it: ScrnBase (the base address), ScreenRow
+   (the row size), ScrVRes and ScrHRes (72 dots per inch, Imaging With QuickDraw, "Graphics Devices": hRes and vRes of a pixel
+   map). */
 static void classic_screen_setup(void)
 {
 	uint8_t bits[CFM_QD_BITMAP_SIZE];
 	uint32_t at;
 	uint8_t *p;
 
-	SetDepth(GetMainDevice(), 1, 0, 0);
+	SetDepth(GetMainDevice(), (int16_t)bound_depth, 0, 0);
 	GetQDGlobalsScreenBits(bits);
 	if (bound_lowmem == NULL)
 		return;
