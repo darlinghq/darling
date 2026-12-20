@@ -14,6 +14,7 @@
 
 extern long GetScriptManagerVariable(short selector);
 extern OSErr UpdateSystemActivity(UInt8 activity);
+extern void AutoSleepControl(Boolean enableSleep);
 
 static int g_failures = 0;
 
@@ -104,6 +105,11 @@ int main(void)
 	CHECK(UpdateSystemActivity(5) == paramErr);
 	CHECK(UpdateSystemActivity(6) == paramErr);
 	CHECK(UpdateSystemActivity(255) == paramErr);
+
+	// The deprecated sleep switch is process-global and has no observable return value. Both
+	// settings must be callable even when the host does not expose idle-sleep control.
+	AutoSleepControl(false);
+	AutoSleepControl(true);
 
 	if (g_failures == 0)
 		printf("PASS\n");

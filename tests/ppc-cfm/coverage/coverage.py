@@ -433,7 +433,7 @@ def owner_of_header(path):
 # Section 4.1 of the plan: the CFM library names that map to a group of Mach-O images, in walk order.
 # Image ids are the base names of the install names. A name not in the table has no counterpart.
 TOOLBOX = ["HIToolbox", "QD", "HIServices", "CarbonCore", "AE", "LaunchServices", "OSServices", "CarbonSound",
-           "CoreFoundation"]
+           "CoreFoundation", "NavigationServices", "CommonPanels"]
 GROUPS = {
     "StdCLib": ["libSystem.B.dylib"],
     "MathLib": ["libSystem.B.dylib", "CarbonCore"],
@@ -450,6 +450,8 @@ GROUPS = {
     "QuickDraw\\xAA 3D Accelerator": ["RAVE"],
     # InputSprocket, the input abstraction of games (PowerPC only)
     "InputSprocketLib": ["InputSprocket"],
+    # Carbon CFM keeps the classic stub-library names for OpenGL, AGL's memory manager and GLU
+    "OpenGLLibrary": ["AGL", "OpenGL"], "OpenGLMemory": ["AGL"], "OpenGLUtility": ["OpenGL"],
 }
 for _name in ("CarbonLib", "InterfaceLib", "AppearanceLib", "ControlsLib", "WindowsLib", "DragLib", "ContextualMenu"):
     GROUPS[_name] = TOOLBOX

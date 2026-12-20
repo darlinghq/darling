@@ -76,6 +76,12 @@ add_framework(CarbonCore
 		iconv
 )
 
+if (ENABLE_TESTS AND "i386" IN_LIST DARLING_ARCHS)
+	add_darling_executable(carboncore_classic_alias_test ARCHS i386 SOURCES
+		${CMAKE_SOURCE_DIR}/tests/src/carboncore_classic_alias.c)
+	target_link_libraries(carboncore_classic_alias_test CarbonCore)
+endif()
+
 # The ppc slice (opt-in, see cmake/darling_ppc.cmake): the same sources, built with the GCC cross toolchain
 if (DARLING_PPC)
 	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
