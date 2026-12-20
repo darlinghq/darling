@@ -3,7 +3,8 @@
 # Copyright (C) 2026 Lubos Dolezel
 """Writes the PICT of the copybits1 fixture: a version 2 picture of 32 by 32 pixels, a DirectBitsRect (opcode 0x009A) of 16 bits a pixel
 packed with packType 3 (Inside Macintosh: Imaging With QuickDraw, "Pictures": rows of 16-bit units, each run a count byte and its
-words), made of a red square (0, 0, 16, 16), a blue square (16, 16, 32, 32) on white, and a LongText opcode that draws an A.
+words), made of a red square (0, 0, 16, 16), a blue square (16, 16, 32, 32) on white, and the four text opcodes drawing an A at
+successive recorded text locations.
 Usage: mkpict.py OUT"""
 import struct
 import sys
@@ -67,7 +68,10 @@ opcode(0x0003, struct.pack(">h", 0))       # TxFont: system font
 opcode(0x0004, b"\0")                     # TxFace: plain
 opcode(0x0005, struct.pack(">h", 1))       # TxMode: srcOr
 opcode(0x000D, struct.pack(">h", 12))      # TxSize: 12 points
-opcode(0x0028, struct.pack(">hhB1s", 14, 18, 1, b"A"))  # LongText: baseline (h=18, v=14)
+opcode(0x0028, struct.pack(">hhB1s", 13, 1, 1, b"A"))   # LongText: text location (h=1, v=13)
+opcode(0x0029, struct.pack(">BB1s", 8, 1, b"A"))        # DHText: (h=9, v=13)
+opcode(0x002A, struct.pack(">BB1s", 14, 1, b"A"))       # DVText: (h=9, v=27)
+opcode(0x002B, struct.pack(">BBB1s", 8, 2, 1, b"A"))    # DHDVText: (h=17, v=29)
 opcode(0x00FF)
 pic = struct.pack(">H", len(body) + 10 & 0xFFFF) + rect + body
 if len(pic) % 2:

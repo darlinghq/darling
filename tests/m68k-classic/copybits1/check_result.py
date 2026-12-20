@@ -20,7 +20,7 @@ else:
     if data[:4] != b"CPB1":
         bad.append("bad magic %r" % data[:4])
     if use_pict and data[286] != 1:
-        bad.append("DrawPicture did not draw the black glyph of its LongText opcode")
+        bad.append("DrawPicture did not position its LongText, DHText, DVText and DHDVText glyphs at their recorded text locations")
     expect = [("the red square", (0xFFFF, 0, 0)), ("the blue square", (0, 0, 0xFFFF)), ("the white of the world", (0xFFFF, 0xFFFF, 0xFFFF))]
     for i, depth in enumerate((8, 16, 32)):
         for j, (what, rgb) in enumerate(expect[:2]):

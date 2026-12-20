@@ -53,7 +53,6 @@ void PenPat(const QDPattern *);
 void RGBForeColor(const RGBColor *);
 void RGBBackColor(const RGBColor *);
 void MoveTo(short, short);
-void Move(short, short);
 void LineTo(short, short);
 void DrawText(const void *, short, short);
 void FrameRect(const Rect *);
@@ -364,6 +363,7 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 	if (version1) skip(&r, 2);
 	else if (u16(&r) != 0x0011 || u16(&r) != 0x02FF) return kQDPictUnsupportedOpcode;
 	Point pen = {0, 0};
+	Point textAt = {0, 0};  // the initial PICT text location; DHText, DVText and DHDVText offset it
 	CQDProcsPtr procs = port->grafProcs;
 	short ovalH = 0, ovalW = 0;   // OvSize, for the round rectangles
 	QDPattern fill;
@@ -446,32 +446,36 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 				break;
 			}
 			case 0x0028: {                                                   // LongText
-				Point at = point(&r);
+				textAt = point(&r);
 				unsigned n = u8(&r);
 				const uint8_t *text = r.p;
 				skip(&r, n);
-				if (!r.bad) { MoveTo(mx(&m, at.h), my(&m, at.v)); DrawText(text, 0, (short) n); }
+				if (!r.bad) { MoveTo(mx(&m, textAt.h), my(&m, textAt.v)); DrawText(text, 0, (short) n); }
 				break;
 			}
 			case 0x0029: {                                                   // DHText
 				unsigned dh = u8(&r), n = u8(&r);
 				const uint8_t *text = r.p;
 				skip(&r, n);
-				if (!r.bad) { Move(scaled_size(&m, (short) dh, true), 0); DrawText(text, 0, (short) n); }
+				textAt.h += dh;
+				if (!r.bad) { MoveTo(mx(&m, textAt.h), my(&m, textAt.v)); DrawText(text, 0, (short) n); }
 				break;
 			}
 			case 0x002A: {                                                   // DVText
 				unsigned dv = u8(&r), n = u8(&r);
 				const uint8_t *text = r.p;
 				skip(&r, n);
-				if (!r.bad) { Move(0, scaled_size(&m, (short) dv, false)); DrawText(text, 0, (short) n); }
+				textAt.v += dv;
+				if (!r.bad) { MoveTo(mx(&m, textAt.h), my(&m, textAt.v)); DrawText(text, 0, (short) n); }
 				break;
 			}
 			case 0x002B: {                                                   // DHDVText
 				unsigned dh = u8(&r), dv = u8(&r), n = u8(&r);
 				const uint8_t *text = r.p;
 				skip(&r, n);
-				if (!r.bad) { Move(scaled_size(&m, (short) dh, true), scaled_size(&m, (short) dv, false)); DrawText(text, 0, (short) n); }
+				textAt.h += dh;
+				textAt.v += dv;
+				if (!r.bad) { MoveTo(mx(&m, textAt.h), my(&m, textAt.v)); DrawText(text, 0, (short) n); }
 				break;
 			}
 			case 0x002C: { unsigned n = u16(&r); skip(&r, n); break; }       // fontName
