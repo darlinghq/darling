@@ -1,5 +1,5 @@
 name: Fork submodule URLs
-description: On a fork, clone submodules whose repo the fork lacks from the upstream owner. No-op on the upstream repository.
+description: On a fork, clone submodules whose pinned commit the fork lacks from the upstream owner. No-op on the upstream repository.
 runs:
   using: composite
   steps:
