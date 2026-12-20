@@ -85,6 +85,7 @@ void Resources::loadResources()
 		if (map == MAP_FAILED)
 			throw OSErr(fnfErr);
 
+		m_forkLength = size;
 		try
 		{
 			loadResources(static_cast<uint8_t*>(map), size);
@@ -107,6 +108,7 @@ void Resources::loadResources()
 		if (s < 0)
 			throw OSErr(eofErr);
 
+		m_forkLength = s;
 		loadResources(buf.get(), s);
 	}
 }
