@@ -22,6 +22,7 @@
 static NSString * const kAppKit = @"org.darlinghq.AppKit";
 static NSString * const kPlatform = @"org.darlinghq.platform";
 static NSString * const kSecurity = @"org.darlinghq.security";
+static NSString * const kClassic = @"org.darlinghq.classic";
 
 @implementation DPSection
 
@@ -66,6 +67,30 @@ static DPSetting *Identity(NSString *key, NSString *title, NSString *help, NSStr
         NSLocalizedString(@"Quit when the last window is closed", nil),
         NSLocalizedString(@"Linux desktops have no Dock, so an application without windows can look hung or invisible. With this on, an application quits when the user closes its last window, unless the application decides that itself. Applications with a status item and background applications are left alone.", nil),
         NSLocalizedString(@"Off", nil));
+}
+
+// The depth of the main screen of classic programs (the classic launcher, classic_screen.h): for
+// every program, or (with a creator code) for the programs of that creator, where "auto" asks for
+// Automatic whatever the setting for every program is.
++ (DPSetting *)classicDepthSettingForCreator:(NSString *)creator title:(NSString *)title
+{
+    NSArray *depths = @[ @"1", @"2", @"4", @"8", @"16", @"32" ];
+    NSArray *titles = @[ NSLocalizedString(@"Black & white", nil), NSLocalizedString(@"4 colours", nil), NSLocalizedString(@"16 colours", nil),
+                         NSLocalizedString(@"256 colours", nil), NSLocalizedString(@"Thousands of colours", nil), NSLocalizedString(@"Millions of colours", nil) ];
+    if (creator == nil) {
+        DPSetting *s = Choice(@"ClassicScreenDepth", kClassic, DPScopeUser,
+            NSLocalizedString(@"Screen depth for classic programs", nil),
+            NSLocalizedString(@"The colours of the screen of a classic Mac OS program. Automatic gives a 68K program 256 colours if it has colour resources or a SIZE resource, and black and white if it has neither (a program from before 1987); a PowerPC program keeps the display's depth. The program's own setting below wins over this one.", nil),
+            NSLocalizedString(@"Automatic", nil), depths, titles);
+        s.defaultTitle = NSLocalizedString(@"Automatic", nil);
+        return s;
+    }
+    DPSetting *s = Choice([@"ClassicScreenDepth." stringByAppendingString:creator], kClassic, DPScopeUser, title, nil,
+        NSLocalizedString(@"as for all programs", nil),
+        [@[ @"auto" ] arrayByAddingObjectsFromArray:depths],
+        [@[ NSLocalizedString(@"Automatic", nil) ] arrayByAddingObjectsFromArray:titles]);
+    s.defaultTitle = NSLocalizedString(@"Same as for all programs", nil);
+    return s;
 }
 
 + (NSArray<DPSetting *> *)applicationSettings
@@ -284,6 +309,14 @@ static DPSetting *Identity(NSString *key, NSString *title, NSString *help, NSStr
                  NSLocalizedString(@"Measure the GPU time of each pipeline and include it in that summary.", nil),
                  NSLocalizedString(@"Off", nil)),
         ];
+        [list addObject:section];
+
+        // Classic programs (the section's own controls are the global depth and the list of the programs started)
+        section = [[DPSection alloc] init];
+        section.identifier = @"classic";
+        section.title = NSLocalizedString(@"Classic", nil);
+        section.note = NSLocalizedString(@"Classic Mac OS programs (68K and PowerPC) read these settings when they start: a change applies to programs started afterwards.", nil);
+        section.userSettings = @[ [self classicDepthSettingForCreator:nil title:nil] ];
         [list addObject:section];
 
         // Application lifecycle (the section's own controls are the global value and the per-application list)
