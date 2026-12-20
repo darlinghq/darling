@@ -300,6 +300,9 @@ static bool recordOf(EventRef event, EventRecord* record)
 		GetEventParameter(event, kEventParamDirectObject, typeWindowRef, NULL, sizeof(window), NULL, &window);
 		if (!window || !_HIWindowIsClassic(window))
 			return false;
+		// A window with a picture of its own is updated by the Window Manager, so the program gets no update event (SetWindowPic)
+		if ((kind == kEventWindowUpdate || kind == kEventWindowPaint) && _HIWindowHasPicture(window))
+			return false;
 		record->what = (kind == kEventWindowUpdate || kind == kEventWindowPaint) ? updateEvt : activateEvt;
 		record->message = (unsigned long) window;
 		if (kind == kEventWindowActivated)
