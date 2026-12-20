@@ -65,17 +65,48 @@ static void clearCaches();
 
 // For the File Manager: the file that a Resource Manager reference number stands for. An open resource file is an open access path to
 // that file as well (Inside Macintosh: More Macintosh Toolbox, Resource Manager; Files, PBGetFCBInfo), so the File Manager can describe it.
-bool _ResourceFileForRefNum(ResFileRefNum refNum, std::string* path, bool* resourceFork, SInt8* permissions)
+// A resource file that stands for the fork of another file (__ResourceFileStandsFor) is described as that file's resource fork, with
+// the length of what was read; *forkLength is -1 for every other resource file, whose length is the length of its file.
+bool _ResourceFileForRefNum(ResFileRefNum refNum, std::string* path, bool* resourceFork, SInt8* permissions, int64_t* forkLength)
 {
 	std::unique_lock<std::mutex> l(g_resourcesLock);
 	auto it = g_resources.find(refNum);
 
 	if (it == g_resources.end())
 		return false;
-	*path = it->second->file();
-	*resourceFork = it->second->isResourceFork();
+	if (!it->second->standsFor().empty())
+	{
+		*path = it->second->standsFor();
+		*resourceFork = true;
+		*forkLength = (int64_t) it->second->forkLength();
+	}
+	else
+	{
+		*path = it->second->file();
+		*resourceFork = it->second->isResourceFork();
+		*forkLength = -1;
+	}
 	*permissions = it->second->openMode();
 	return true;
+}
+
+// Private, for the launcher of classic programs: the open resource file refNum was read from a file that is not the program's own (the
+// resource fork of an application can arrive as a sidecar file next to it or inside a MacBinary file, and the launcher opens a copy of
+// it). An application finds out what its resource file is with PBGetFCBInfo on CurApRefNum (Inside Macintosh: Files) and expects the
+// name and the folder of its own file, to open its data fork, so the File Manager describes the open file as the resource fork of
+// path instead. resFNotFound for a reference number that is not an open resource file, paramErr for no path.
+extern "C" OSErr __ResourceFileStandsFor(ResFileRefNum refNum, const char* path)
+{
+	if (!path || !*path)
+		return paramErr;
+
+	std::unique_lock<std::mutex> l(g_resourcesLock);
+	auto it = g_resources.find(refNum);
+
+	if (it == g_resources.end())
+		return resFNotFound;
+	it->second->setStandsFor(path);
+	return noErr;
 }
 
 // The files of the chain in chain order, for the searches that cover the whole chain.
@@ -857,6 +888,17 @@ ResFileRefNum FSpOpenResFile(const FSSpec* spec, SInt8 permission)
 		return kResFileNotOpened;
 	}
 	OSStatus err = FSpMakeFSRef(spec, &ref);
+	if (err == fnfErr)
+	{
+		// A file that is only its AppleDouble sidecar "._name" is a file with an empty data fork (FileManagerHFS.cpp): opening its resource
+		// fork makes the empty data file, which the FSRef of the open resource file names.
+		SInt16 fork;
+		if (FSpOpenRF(spec, fsRdPerm, &fork) == noErr)
+		{
+			FSClose(fork);
+			err = FSpMakeFSRef(spec, &ref);
+		}
+	}
 	if (err != noErr)
 	{
 		g_lastError = (OSErr) err;

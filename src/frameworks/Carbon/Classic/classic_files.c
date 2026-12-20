@@ -15,6 +15,7 @@
 #include "classic_glue.h"
 #include "classic_late.h"
 #include "classic_toolbox.h"
+#include "classic_sounddrv.h"
 #include "classic_video.h"
 
 enum {
@@ -24,13 +25,14 @@ enum {
 	PB_IODIRID = 48,                                        /* ioDirID of the HFS records; ioFlNum of the old file record, ioWDDirID */
 	PB_IOWDPROCID = 28, PB_IOWDINDEX = 26, PB_IOWDVREFNUM = 32,
 	PB_IOVOLINDEX = 28, PB_IOVLSBKUP = 34, PB_IOVBKUP = 72, PB_IOVFNDRINFO = 90,                                    /* ioVFndrInfo of HVolumeParam: the volume's Finder information, 32 bytes */
+	PB_VOLUME_END = 64, PB_HVOLUME_END = 122,               /* the sizes of the old volume record (VolumeParam) and of HVolumeParam */
 	PB_VOLSLOTS_FIRST = 24, PB_VOLSLOTS_END = 52,           /* the fields PBHGetVol writes beyond the name and the volume */
 	ROOT_DIR_ID = 2,                                        /* fsRtDirID */
 	STARTUP_VREF = -100,                                    /* kBootVolumeRefNum: the startup volume */
 	FSSPEC_SIZE = 70,
 	PB_IOVDRVINFO = 72,                                     /* ioVDrvInfo of VolumeParam: the drive number of the volume */
 	VOL_ONLIN_ERR = -55, NS_DRV_ERR = -56,
-	NSV_ERR = -35, FNF_ERR = -43, PARAM_ERR = -50, TMWDO_ERR = -121,
+	READ_ERR = -19, NSV_ERR = -35, FNF_ERR = -43, PARAM_ERR = -50, TMWDO_ERR = -121, EOF_ERR = -39, FRAG_NO_MEMORY = -2809, FS_FROM_START = 1,
 };
 
 /* Darling's File Manager, late bound (the layer is linked with no framework) */
@@ -69,6 +71,10 @@ CLASSIC_LATE_VOID(HCreateResFile, (int16_t volume, int32_t dir, const void *name
 CLASSIC_LATE(int16_t, FSMakeFSSpec, (int16_t volume, int32_t dir, const void *name, void *spec), (volume, dir, name, spec))
 CLASSIC_LATE(int16_t, FSpOpenDF, (const void *spec, int8_t permission, int16_t *ref), (spec, permission, ref))
 CLASSIC_LATE(int16_t, FSpOpenRF, (const void *spec, int8_t permission, int16_t *ref), (spec, permission, ref))
+CLASSIC_LATE(int16_t, FSRead, (int16_t ref, int32_t *count, void *buffer), (ref, count, buffer))
+CLASSIC_LATE(int16_t, GetEOF, (int16_t ref, int32_t *eof), (ref, eof))
+CLASSIC_LATE(int16_t, SetFPos, (int16_t ref, int16_t mode, int32_t offset), (ref, mode, offset))
+CLASSIC_LATE(int16_t, FSClose, (int16_t ref), (ref))
 CLASSIC_LATE(int16_t, FSpCreate, (const void *spec, uint32_t creator, uint32_t type, int16_t script), (spec, creator, type, script))
 CLASSIC_LATE(int16_t, FSpDirCreate, (const void *spec, int16_t script, int32_t *created), (spec, script, created))
 CLASSIC_LATE(int16_t, FSpDelete, (const void *spec), (spec))
@@ -220,7 +226,18 @@ static int16_t volume_style(int16_t (*call)(void *), void *block, int answers_vr
 }
 
 #define OLD_STYLE(name, darling, keep) int16_t classic_##name(void *pb) { return old_style(darling, pb, keep); }
-OLD_STYLE(PBOpenSync, PBHOpenSync, 0)
+/* PBOpen of the driver ".Sound" is the Sound Driver's (classic_sounddrv.h); any other name is a file */
+int16_t classic_PBOpenSync(void *block)
+{
+	uint8_t *pb = block;
+	int16_t ref;
+
+	if (pb != NULL && classic_sd_open_by_name((const uint8_t *)(uintptr_t)classic_get32(pb + PB_IONAMEPTR), &ref)) {
+		classic_put16(pb + PB_IOREFNUM, (uint16_t)ref);
+		return finish(pb, 0);
+	}
+	return old_style(PBHOpenSync, block, 0);
+}
 OLD_STYLE(PBOpenRFSync, PBHOpenRFSync, 0)
 OLD_STYLE(PBOpenDFSync, PBHOpenDFSync, 0)
 OLD_STYLE(PBCreateSync, PBHCreateSync, 0)
@@ -355,15 +372,22 @@ static int16_t system_folder_answer(int16_t err, void *block)
 /* PBGetVInfo, the call without the H, answers from the same volume record as PBHGetVInfo: Darling's File Manager answers paramErr to the Carbon
    PBGetVInfoSync (as macOS does), which a classic program may call, so the classic call is served by PBHGetVInfoSync. The two records have the
    same fields up to the allocation blocks; the one at offset 34 is the last backup date in the old record and the modification date in the H record,
-   which the backup date field of the H record (offset 72) supplies. */
+   which the backup date field of the H record (offset 72) supplies. The old record ends at offset 64 (ioVFrBlk is its last field) while the H record goes
+   on to the Finder information at 90 to 121: a program keeps the old record in a frame of its own, so the bytes after it are other data of the
+   program and the call leaves them as they are (they are saved around the call). */
 int16_t classic_PBGetVInfoSync(void *block)
 {
 	uint8_t *pb = block;
-	int16_t err = volume_style(PBHGetVInfoSync, pb, 1);
+	uint8_t beyond[PB_HVOLUME_END - PB_VOLUME_END];
+	int16_t err;
 
+	memcpy(beyond, pb + PB_VOLUME_END, sizeof beyond);
+	err = volume_style(PBHGetVInfoSync, pb, 1);
 	if (err == 0)
 		classic_put32(pb + PB_IOVLSBKUP, classic_get32(pb + PB_IOVBKUP));
-	return system_folder_answer(err, pb);
+	err = system_folder_answer(err, pb);
+	memcpy(pb + PB_VOLUME_END, beyond, sizeof beyond);
+	return err;
 }
 int16_t classic_PBHGetVInfoSync(void *pb) { return system_folder_answer(volume_style(PBHGetVInfoSync, pb, 1), pb); }
 int16_t classic_PBFlushVolSync(void *pb) { return volume_style(PBFlushVolSync, pb, 0); }
@@ -549,6 +573,28 @@ int16_t classic_PBCloseWDSync(void *block)
 	return finish(pb, (int16_t)err);
 }
 
+/* PBWrite, PBRead and PBClose: the Sound Driver (reference number -4) takes the synthesizer records (classic_sounddrv.h) and answers no read; any
+   other reference number is an open file of Darling's File Manager. */
+static int driver_ref(const uint8_t *pb)
+{
+	return pb != NULL && classic_sd_is_driver((int16_t)classic_get16(pb + PB_IOREFNUM));
+}
+
+int16_t classic_PBWriteSync(void *block)
+{
+	return driver_ref(block) ? classic_sd_write(block, 0) : PBWriteSync(block);
+}
+
+int16_t classic_PBReadSync(void *block)
+{
+	return driver_ref(block) ? finish(block, READ_ERR) : PBReadSync(block);
+}
+
+int16_t classic_PBCloseSync(void *block)
+{
+	return driver_ref(block) ? finish(block, 0) : PBCloseSync(block);
+}
+
 /* PBControl, PBStatus and PBKillIO, the Device Manager calls (the reference number of the driver is at the offset of ioRefNum, the call's
    csCode and csParam after it): the driver of a screen device (its gdRefNum) answers the video driver calls (classic_video.h). Darling has no
    other drivers, so the answer for any other number is classic_tb_close_driver's: unitEmptyErr for a number that names an empty unit and
@@ -563,6 +609,8 @@ static int16_t device_call(void *block, int kind)
 	if (pb == NULL)
 		return PARAM_ERR;
 	ref = (int16_t)classic_get16(pb + PB_IOREFNUM);
+	if (classic_sd_is_driver(ref))
+		return kind == DEVICE_STATUS ? classic_sd_status(pb) : kind == DEVICE_KILL_IO ? classic_sd_kill(pb) : classic_sd_control(pb);
 	if (classic_video_driver_call(kind == DEVICE_STATUS, ref, kind == DEVICE_KILL_IO ? PB_KILL_IO_CODE : (int16_t)classic_get16(pb + PB_CSCODE),
 		pb + PB_CSPARAM, &err))
 		return finish(pb, err);
@@ -688,9 +736,12 @@ static int16_t async(int16_t (*call)(void *), void *block)
 }
 
 #define ASYNC(name, sync) int16_t classic_##name##Async(void *pb) { return async(sync, pb); }
-ASYNC(PBRead, PBReadSync)
-ASYNC(PBWrite, PBWriteSync)
-ASYNC(PBClose, PBCloseSync)
+ASYNC(PBRead, classic_PBReadSync)
+ASYNC(PBClose, classic_PBCloseSync)
+int16_t classic_PBWriteAsync(void *pb)
+{
+	return driver_ref(pb) ? classic_sd_write(pb, 1) : async(classic_PBWriteSync, pb);
+}
 ASYNC(PBSetFPos, PBSetFPosSync)
 ASYNC(PBGetFPos, PBGetFPosSync)
 ASYNC(PBGetEOF, PBGetEOFSync)
@@ -813,6 +864,49 @@ int16_t classic_FSpSetFInfo(const void *spec, const void *info) { WITH_SPEC(FSpS
 int16_t classic_FSpRename(const void *spec, const void *new_name) { WITH_SPEC(FSpRename(s, new_name)); }
 int16_t classic_FSpSetFLock(const void *spec) { WITH_SPEC(FSpSetFLock(s)); }
 int16_t classic_FSpRstFLock(const void *spec) { WITH_SPEC(FSpRstFLock(s)); }
+
+/* Reads length bytes of the data fork of the file a specification names, from offset (GUESS C153): length 0 is to the end of the fork. A range
+   that is not inside the fork, and a short read, are eofErr; an empty range is paramErr; the sum is made in 64 bits and checked before the
+   buffer is allocated. The buffer (malloc) is the caller's to free; the fork is closed on every path after it was opened. */
+int16_t classic_fork_read(const void *spec, uint32_t offset, uint32_t length, uint8_t **buf, uint32_t *got)
+{
+	int16_t ref, err;
+	int32_t eof = 0, count;
+	uint64_t end;
+	uint8_t *data;
+
+	*buf = NULL;
+	*got = 0;
+	if ((err = classic_FSpOpenDF(spec, 1, &ref)) != 0)   /* fsRdPerm */
+		return err;
+	if ((err = GetEOF(ref, &eof)) != 0)
+		goto done;
+	end = length == 0 ? (uint64_t)(uint32_t)eof : (uint64_t)offset + length;
+	if (offset > (uint32_t)eof || end > (uint32_t)eof) {
+		err = EOF_ERR;
+		goto done;
+	}
+	if (end == offset) {
+		err = PARAM_ERR;
+		goto done;
+	}
+	if ((data = malloc((size_t)(end - offset))) == NULL) {
+		err = FRAG_NO_MEMORY;
+		goto done;
+	}
+	count = (int32_t)(end - offset);
+	if ((err = SetFPos(ref, FS_FROM_START, (int32_t)offset)) == 0 && (err = FSRead(ref, &count, data)) == 0 && count != (int32_t)(end - offset))
+		err = EOF_ERR;
+	if (err != 0) {
+		free(data);
+		goto done;
+	}
+	*buf = data;
+	*got = (uint32_t)count;
+done:
+	FSClose(ref);
+	return err;
+}
 
 /* The two-specification calls: both specifications are turned into the volume and directory they stand for. */
 int16_t classic_FSpCatMove(const void *source, const void *dest)

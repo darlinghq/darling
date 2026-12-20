@@ -133,4 +133,8 @@ bool launcherStatHasExited(const char* stat);
 // procPath is normally /proc and is injectable for host-side tests.
 int launcherCollectDescendants(const char* procPath, pid_t root, pid_t* out, size_t max);
 
+// Wait for the captured /proc/<pid> directory handles to exit under one
+// monotonic timeout. Negative entries denote processes already gone.
+bool launcherWaitForDescendants(const int* processFds, size_t count, unsigned timeoutMs);
+
 #endif

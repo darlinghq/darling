@@ -47,6 +47,7 @@ struct options {
 	uint32_t code_flags;
 	uint32_t preserve_metadata;
 	bool preserve_all_metadata;
+	bool preserve_constraints;    /* launch-constraints or library-constraints was listed */
 	bool strip_disallowed_xattrs;
 	const char* identity;
 	const char* identifier;
@@ -70,7 +71,10 @@ static void unsupported(const char* option) {
 	exit(2);
 }
 
-static uint32_t parse_preserved_metadata(const char* list) {
+/* stands for the launch and library constraints in the field table; the signer has no bit for them */
+#define PRESERVE_CONSTRAINTS 0x80000000u
+
+static uint32_t parse_preserved_metadata(const char* list, bool* constraints) {
 	static const struct {
 		const char* name;
 		uint32_t value;
@@ -81,12 +85,15 @@ static uint32_t parse_preserved_metadata(const char* list) {
 		{ "requirements", kSecCodeSignerPreserveRequirements },
 		{ "resource-rules", kSecCodeSignerPreserveResourceRules },
 		{ "runtime", kSecCodeSignerPreserveRuntime },
+		{ "launch-constraints", PRESERVE_CONSTRAINTS },
+		{ "library-constraints", PRESERVE_CONSTRAINTS },
 	};
+	*constraints = false;
 	if (!list) {
 		uint32_t bits = 0;
 		for (size_t i = 0; i < sizeof(fields) / sizeof(*fields); ++i)
 			bits |= fields[i].value;
-		return bits;
+		return bits & ~PRESERVE_CONSTRAINTS;
 	}
 	/* QUIRK: An explicit empty list preserves only the identifier. Observed
 	 * on macOS 26.7.3 by guest-preserve-metadata-test.sh. */
@@ -105,7 +112,8 @@ static uint32_t parse_preserved_metadata(const char* list) {
 		bits |= fields[index].value;
 		list = comma ? comma + 1 : NULL;
 	}
-	return bits;
+	*constraints = (bits & PRESERVE_CONSTRAINTS) != 0;
+	return bits & ~PRESERVE_CONSTRAINTS;
 }
 
 static void set_code_flags(struct options* options, const char* list) {
@@ -308,7 +316,7 @@ static int check_preserved_signature(const char* path, const struct adhoc_buffer
 }
 
 static int certificate_sign_path(const char* path, SecCodeSignerRef signer, const struct options* options) {
-	if (!options->force || options->preserve_all_metadata) {
+	if (!options->force || options->preserve_all_metadata || options->preserve_constraints) {
 		struct bundle bundle;
 		char error[BUNDLE_ERROR_SIZE];
 		int opened = bundle_open(path, &bundle, error);
@@ -324,7 +332,7 @@ static int certificate_sign_path(const char* path, SecCodeSignerRef signer, cons
 		if (!options->force && is_signed(&contents)) {
 			fprintf(stderr, "%s: is already signed\n", path);
 			result = -1;
-		} else if (options->preserve_all_metadata) {
+		} else if (options->preserve_all_metadata || options->preserve_constraints) {
 			result = check_preserved_signature(path, &contents);
 		}
 		free(contents.data);
@@ -572,7 +580,7 @@ int main(int argc, char** argv) {
 			           strncmp(arg, "--preserve-metadata=", sizeof("--preserve-metadata=") - 1) == 0) {
 				options.preserve_all_metadata = strcmp(arg, "--preserve-metadata") == 0;
 				options.preserve_metadata = parse_preserved_metadata(options.preserve_all_metadata ?
-					NULL : arg + sizeof("--preserve-metadata=") - 1);
+					NULL : arg + sizeof("--preserve-metadata=") - 1, &options.preserve_constraints);
 				options.sign_only = options.sign_only ? options.sign_only : "--preserve-metadata";
 			} else if (strcmp(arg, "--options") == 0) {
 				set_code_flags(&options, option_value(argc, argv, &i, arg));

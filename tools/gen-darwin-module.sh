@@ -20,7 +20,7 @@ curated="AvailabilityMacros.h Availability.h TargetConditionals.h sys/cdefs.h sy
 unistd.h errno.h fcntl.h math.h time.h sys/time.h pthread.h signal.h inttypes.h limits.h ctype.h locale.h xlocale.h wchar.h
 wctype.h dirent.h sys/stat.h sys/mman.h sys/socket.h sys/un.h netinet/in.h arpa/inet.h netdb.h sys/sysctl.h mach/mach.h
 mach/mach_time.h dlfcn.h sys/utsname.h termios.h poll.h sys/select.h sys/event.h spawn.h malloc/malloc.h fnmatch.h glob.h
-sys/wait.h sys/resource.h sys/ioctl.h sys/param.h sys/uio.h syslog.h setjmp.h pwd.h grp.h libgen.h utime.h sys/file.h
+sys/wait.h sys/resource.h sys/ioctl.h sys/param.h sys/uio.h syslog.h sysexits.h setjmp.h pwd.h grp.h libgen.h utime.h sys/file.h
 sys/mount.h sys/xattr.h copyfile.h sched.h semaphore.h stdatomic.h libkern/OSByteOrder.h libkern/OSAtomic.h mach-o/dyld.h
 os/base.h os/availability.h os/lock.h"
 : > "$W/umbrella.txt"

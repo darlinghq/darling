@@ -342,6 +342,9 @@ CGrafPtr GetWindowPort(WindowRef a);
 WindowRef GetWindowFromPort(CGrafPtr port);
 void SetPortWindowPort(WindowRef window);
 void SetWRefCon(WindowRef window, long data);
+// The picture the Window Manager draws in the content region instead of generating an update event (32-bit only, deprecated)
+void SetWindowPic(WindowRef window, PicHandle pic);
+PicHandle GetWindowPic(WindowRef window);
 OSStatus SetThemeWindowBackground(WindowRef window, SInt16 brush, Boolean update);
 void BeginUpdate(WindowRef window);
 void EndUpdate(WindowRef window);

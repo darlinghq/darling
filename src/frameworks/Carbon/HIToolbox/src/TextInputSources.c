@@ -236,3 +236,10 @@ static void registerKeyboardLayoutProvider(void)
 {
 	CarbonCoreSetKeyboardLayoutProvider(copyCurrentLayoutData);
 }
+
+// Stub: private function that programs import by name. Its parameters are not established; it returns NULL.
+// Test: tests/carbon-private-text-input-symbols.c
+void* _CreateInputModeArrayForInputMethodInUIOrder(void)
+{
+	return NULL;
+}

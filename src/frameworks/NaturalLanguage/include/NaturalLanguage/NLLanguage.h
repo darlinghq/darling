@@ -24,7 +24,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-typedef NSString *NLLanguage API_AVAILABLE(macos(10.14));
+typedef NSString *NLLanguage NS_TYPED_EXTENSIBLE_ENUM API_AVAILABLE(macos(10.14));
 
 extern NLLanguage const NLLanguageEnglish API_AVAILABLE(macos(10.14));
 extern NLLanguage const NLLanguageUndetermined API_AVAILABLE(macos(10.14));

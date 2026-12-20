@@ -6,7 +6,8 @@
 # and the SIZE resource that SIZE_FLAGS gives. Writes OUTDIR/mdef1 (the empty data fork) and OUTDIR/mdef1.rsrc (the resource fork, the
 # sidecar the launcher opens).
 #   build.sh [OUTDIR]       environment: SIZE_FLAGS (four hex digits, the SIZE resource's flags word, default 0000); HOLD_PASSES (the
-#                           passes that wait for a click in the menu bar, default 0); M68K_TC_PREFIX
+#                           passes that wait for a click in the menu bar, default 0); DISABLE_MENU (set: the menu is disabled);
+#                           M68K_TC_PREFIX
 set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 OUT=${1:-${M68K_BUILD_DIR:-$HOME/.cache/m68k-build}/mdef1}
@@ -15,7 +16,7 @@ FLAGS=${SIZE_FLAGS:-0000}
 for t in as ld objcopy; do [[ -x $TC/m68k-elf-$t ]] || { echo "build.sh: $TC/m68k-elf-$t not found" >&2; exit 1; }; done
 mkdir -p "$OUT"
 for n in code0 code1 mdef; do
-	"$TC/m68k-elf-as" -m68000 --register-prefix-optional --defsym HOLD_PASSES="${HOLD_PASSES:-0}" -I "$HERE" -o "$OUT/$n.o" "$HERE/$n.s"
+	"$TC/m68k-elf-as" -m68000 --register-prefix-optional --defsym HOLD_PASSES="${HOLD_PASSES:-0}" ${DISABLE_MENU:+--defsym DISABLE_MENU=1} -I "$HERE" -o "$OUT/$n.o" "$HERE/$n.s"
 	"$TC/m68k-elf-ld" -Ttext=0 --entry=0 -o "$OUT/$n.elf" "$OUT/$n.o"
 	"$TC/m68k-elf-objcopy" -O binary -j .text "$OUT/$n.elf" "$OUT/$n.bin"
 done

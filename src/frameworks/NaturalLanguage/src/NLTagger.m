@@ -18,20 +18,46 @@
 */
 
 #import <NaturalLanguage/NLTagger.h>
+#import <objc/runtime.h>
 
-// Placeholder: no tagging is implemented. Every token is reported with no tag: tagAtIndex:... returns nil and
-// leaves tokenRange untouched (the documentation sets it only when a tag is returned), enumerateTagsInRange:...
-// calls its block with a nil tag for each token that meets the range, and tagsInRange:... returns an empty
-// string for each such token, the documented entry for a token without a tag. The tokens are NLTokenizer's
-// tokens for the unit. Each of those calls logs that it was called, once. tokenRangeAtIndex:unit: and
-// tokenRangeForRange:unit: are not placeholders: they ask an NLTokenizer for the same unit.
-//
+// Preserve the fragile Objective-C ivar layout while tracking per-instance UTF-16 ranges.
+static char NLTaggerMetadataKey;
+
+static NSMutableAttributedString *NLTaggerMetadata(NLTagger *tagger, NSString *text, BOOL create)
+{
+    NSMutableAttributedString *metadata = objc_getAssociatedObject(tagger, &NLTaggerMetadataKey);
+    if (metadata && ![metadata.string isEqualToString:text]) {
+        objc_setAssociatedObject(tagger, &NLTaggerMetadataKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        metadata = nil;
+    }
+    if (!metadata && create) {
+        metadata = [[[NSMutableAttributedString alloc] initWithString:text] autorelease];
+        objc_setAssociatedObject(tagger, &NLTaggerMetadataKey, metadata, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return metadata;
+}
+
+static BOOL NLTaggerContainsRange(NSString *text, NSRange range)
+{
+    NSUInteger length = text.length;
+    return range.length > 0 && range.location < length && range.length <= length - range.location;
+}
+
+static BOOL NLTaggerSupportsMetadataScheme(NLTagScheme scheme)
+{
+    return [scheme isEqualToString:NLTagSchemeLanguage] || [scheme isEqualToString:NLTagSchemeScript];
+}
+
+static NLTag NLTaggerMetadataTag(NSAttributedString *metadata, NLTagScheme scheme, NSUInteger index)
+{
+    return index < metadata.length ? [metadata attribute:scheme atIndex:index effectiveRange:NULL] : nil;
+}
+
+// The other schemes currently have no tag model. The token ranges still come from NLTokenizer.
 // GUESS: the omit options are applied only for the word unit, and a token is classified by its characters:
 // all whitespace and newlines is whitespace, all punctuation is punctuation, all symbols is other, anything
 // else is a word. The documentation names the four token types but not how a token is assigned to one.
 // NLTaggerJoinNames and NLTaggerJoinContractions are ignored.
-// GUESS: dominantLanguage is NLLanguageUndetermined; the documentation types it as optional and does not say
-// which of nil and undetermined means that no language was found.
 @implementation NLTagger
 
 @synthesize tagSchemes = _tagSchemes;
@@ -61,13 +87,42 @@
     if (_string != string) {
         [_string release];
         _string = [string retain];
+        objc_setAssociatedObject(self, &NLTaggerMetadataKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
 }
 
 - (NLLanguage)dominantLanguage
 {
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector(_cmd), [self class]);
-    return NLLanguageUndetermined;
+    NSAttributedString *metadata = NLTaggerMetadata(self, _string, NO);
+    if (!metadata) {
+        return NLLanguageUndetermined;
+    }
+
+    NSMutableDictionary<NLLanguage, NSNumber *> *counts = [NSMutableDictionary dictionary];
+    NSMutableArray<NLLanguage> *languages = [NSMutableArray array];
+    for (NSUInteger index = 0; index < metadata.length;) {
+        NSRange range;
+        NLLanguage language = [metadata attribute:NLTagSchemeLanguage atIndex:index effectiveRange:&range];
+        if (language && ![language isEqualToString:NLLanguageUndetermined]) {
+            NSNumber *count = [counts objectForKey:language];
+            if (!count) {
+                [languages addObject:language];
+            }
+            [counts setObject:@(count.unsignedIntegerValue + range.length) forKey:language];
+        }
+        index = NSMaxRange(range);
+    }
+
+    NLLanguage dominant = NLLanguageUndetermined;
+    NSUInteger largest = 0;
+    for (NLLanguage language in languages) {
+        NSUInteger count = [counts objectForKey:language].unsignedIntegerValue;
+        if (count > largest) {
+            dominant = language;
+            largest = count;
+        }
+    }
+    return dominant;
 }
 
 // The omit option that applies to a word-unit token, or 0 for a word.
@@ -110,13 +165,39 @@ static NSArray<NSValue *> *NLTaggerTokenRanges(NSString *string, NSRange range, 
 
 + (NSArray<NLTagScheme> *)availableTagSchemesForUnit:(NLTokenUnit)unit language:(NLLanguage)language
 {
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector(_cmd), [self class]);
-    return [NSArray array];
+    if (unit < NLTokenUnitWord || unit > NLTokenUnitDocument) {
+        return @[];
+    }
+    return @[ NLTagSchemeLanguage, NLTagSchemeScript ];
 }
 
 - (void)setLanguage:(NLLanguage)language range:(NSRange)range
 {
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector(_cmd), [self class]);
+    if (!NLTaggerContainsRange(_string, range) || language.length == 0) {
+        return;
+    }
+    NSMutableAttributedString *metadata = NLTaggerMetadata(self, _string, YES);
+    [metadata addAttribute:NLTagSchemeLanguage value:[[language copy] autorelease] range:range];
+}
+
+- (void)setOrthography:(NSOrthography *)orthography range:(NSRange)range
+{
+    if (!orthography || !NLTaggerContainsRange(_string, range)) {
+        return;
+    }
+    NSMutableAttributedString *metadata = NLTaggerMetadata(self, _string, YES);
+    NSString *script = [orthography dominantScript];
+    NLLanguage language = [orthography dominantLanguage];
+    if (script.length > 0) {
+        [metadata addAttribute:NLTagSchemeScript value:[[script copy] autorelease] range:range];
+    } else {
+        [metadata removeAttribute:NLTagSchemeScript range:range];
+    }
+    if (language.length > 0) {
+        [metadata addAttribute:NLTagSchemeLanguage value:[[language copy] autorelease] range:range];
+    } else {
+        [metadata removeAttribute:NLTagSchemeLanguage range:range];
+    }
 }
 
 - (NSRange)tokenRangeAtIndex:(NSUInteger)characterIndex unit:(NLTokenUnit)unit
@@ -142,8 +223,25 @@ static NSArray<NSValue *> *NLTaggerTokenRanges(NSString *string, NSRange range, 
              scheme:(NLTagScheme)scheme
          tokenRange:(NSRangePointer)tokenRange
 {
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector(_cmd), [self class]);
-    return nil;
+    if (!NLTaggerSupportsMetadataScheme(scheme)) {
+        NSLog(@"Stub called: %@ in %@", NSStringFromSelector(_cmd), [self class]);
+        return nil;
+    }
+    if (![_tagSchemes containsObject:scheme]) {
+        return nil;
+    }
+    NLTag tag = NLTaggerMetadataTag(NLTaggerMetadata(self, _string, NO), scheme, characterIndex);
+    if (!tag) {
+        return nil;
+    }
+    NSRange range = [self tokenRangeAtIndex:characterIndex unit:unit];
+    if (range.location == NSNotFound) {
+        return nil;
+    }
+    if (tokenRange) {
+        *tokenRange = range;
+    }
+    return tag;
 }
 
 - (NSArray<NLTag> *)tagsInRange:(NSRange)range
@@ -152,11 +250,16 @@ static NSArray<NSValue *> *NLTaggerTokenRanges(NSString *string, NSRange range, 
                         options:(NLTaggerOptions)options
                     tokenRanges:(NSArray<NSValue *> **)tokenRanges
 {
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector(_cmd), [self class]);
+    BOOL usesMetadata = NLTaggerSupportsMetadataScheme(scheme);
+    if (!usesMetadata) {
+        NSLog(@"Stub called: %@ in %@", NSStringFromSelector(_cmd), [self class]);
+    }
+    NSAttributedString *metadata = usesMetadata && [_tagSchemes containsObject:scheme]
+        ? NLTaggerMetadata(self, _string, NO) : nil;
     NSArray<NSValue *> *tokens = NLTaggerTokenRanges(_string, range, unit, options);
-    NSMutableArray<NLTag> *tags = [NSMutableArray array];
-    for (NSUInteger i = 0; i < [tokens count]; i++) {
-        [tags addObject:@""];
+    NSMutableArray<NLTag> *tags = [NSMutableArray arrayWithCapacity:tokens.count];
+    for (NSValue *token in tokens) {
+        [tags addObject:NLTaggerMetadataTag(metadata, scheme, token.rangeValue.location) ?: @""];
     }
     if (tokenRanges) {
         *tokenRanges = tokens;
@@ -168,15 +271,21 @@ static NSArray<NSValue *> *NLTaggerTokenRanges(NSString *string, NSRange range, 
                         unit:(NLTokenUnit)unit
                       scheme:(NLTagScheme)scheme
                      options:(NLTaggerOptions)options
-                  usingBlock:(void (^)(NLTag tag, NSRange tokenRange, BOOL *stop))block
+                  usingBlock:(void (NS_NOESCAPE ^)(NLTag tag, NSRange tokenRange, BOOL *stop))block
 {
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector(_cmd), [self class]);
     if (!block) {
         return;
     }
+    BOOL usesMetadata = NLTaggerSupportsMetadataScheme(scheme);
+    if (!usesMetadata) {
+        NSLog(@"Stub called: %@ in %@", NSStringFromSelector(_cmd), [self class]);
+    }
+    NSAttributedString *metadata = usesMetadata && [_tagSchemes containsObject:scheme]
+        ? [[NLTaggerMetadata(self, _string, NO) copy] autorelease] : nil;
     BOOL stop = NO;
     for (NSValue *token in NLTaggerTokenRanges(_string, range, unit, options)) {
-        block(nil, [token rangeValue], &stop);
+        NSRange tokenRange = token.rangeValue;
+        block(NLTaggerMetadataTag(metadata, scheme, tokenRange.location), tokenRange, &stop);
         if (stop) {
             break;
         }

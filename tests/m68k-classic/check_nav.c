@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "classic_be.h"
+#include "classic_callable.h"
 #include "classic_nav.h"
 #include "classic_test.h"
 
@@ -348,6 +349,8 @@ int main(void)
 	uint8_t darling[NAVREPLY_SIZE], options_in[NAVOPT_SIZE], guest_options[NAVOPT_GUEST_SIZE];
 	uint8_t *o, *r;
 	unsigned i;
+
+	classic_callable_begin(&e);  /* the gate classic_cb_invoke passes through */
 
 	/* the defaults: 1554 bytes, flags 0xE4 whatever Darling's header says (0x93E4), location (-1, -1), nothing else set */
 	o = place(0x100, NAVOPT_GUEST_SIZE);

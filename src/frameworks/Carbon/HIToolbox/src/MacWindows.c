@@ -40,6 +40,7 @@
 
 #include <HIToolbox/MacWindows.h>
 #include <CarbonCore/MacRecordHeap.h>
+#include <CarbonCore/MixedModeCallable.h>
 #include <HIToolbox/CarbonEvents.h>
 #include <HIToolbox/Events.h>
 #include "HIToolboxInternal.h"
@@ -349,8 +350,8 @@ static struct ClassicWindowFields* classicFields(WindowRef window)
 }
 
 // Brings the WindowRecord fields of the window up to date with it. They are what a program that uses a WindowPtr as the
-// record reads. Not kept: windowDefProc, dataHandle, windowPic and titleWidth (no definition procedure handle, no picture,
-// and the frame is drawn by the window system), and controlList (Darling's controls are not Control Manager records, so
+// record reads. Not kept: windowDefProc, dataHandle and titleWidth (no definition procedure handle, and the frame is drawn by
+// the window system; windowPic is the picture that SetWindowPic stored), and controlList (Darling's controls are not Control Manager records, so
 // there is no list of them to give); they start as zero, and the dataHandle that a definition function of the classic
 // environment sets (_HISetClassicWindowDefinitions) stays as it set it.
 static void syncRecord(WindowRef window)
@@ -1546,6 +1547,57 @@ static Boolean eventIsForWindow(EventRef event, void* info)
 		&& window == info;
 }
 
+#ifndef __LP64__
+// A window with a picture of its own (SetWindowPic) is drawn by the Window Manager: the update region is erased and the picture
+// drawn into it, and no update event is generated for the program (Inside Macintosh: Toolbox Essentials, Window Manager)
+static void drawWindowPicture(WindowRef window)
+{
+	PicHandle pic = (PicHandle) classicFields(window)->windowPic;
+	GrafPtr saved;
+	RgnHandle clip = NewRgn();
+
+	GetPort(&saved);
+	SetPortWindowPort(window);
+	GetClip(clip);
+	SetClip(window->updateRegion);
+	EraseRgn(window->updateRegion);
+	if (pic && *pic)
+	{
+		Rect frame = (*pic)->picFrame;
+
+		DrawPicture(pic, &frame);
+	}
+	SetClip(clip);
+	DisposeRgn(clip);
+	SetPort(saved);
+	DrawControls(window);
+	SetEmptyRgn(window->updateRegion);
+}
+
+Boolean _HIWindowHasPicture(WindowRef window)
+{
+	return IsValidWindowPtr(window) && window->port && classicFields(window)->windowPic;
+}
+#else
+Boolean _HIWindowHasPicture(WindowRef window)
+{
+	return false;
+}
+#endif
+
+#ifndef __LP64__
+// The picture of the window (SetWindowPic) goes with it, as data; a picture that is a resource stays with the program, which releases
+// it (Inside Macintosh: Toolbox Essentials, Window Manager, SetWindowPic)
+static void releaseWindowPic(struct ClassicWindowFields* fields)
+{
+	Handle pic = fields->windowPic;
+
+	fields->windowPic = NULL;
+	if (pic && HomeResFile(pic) == -1)
+		KillPicture((PicHandle) pic);
+}
+#endif
+
 static void destroyWindow(WindowRef window)
 {
 	// The definition function frees what it keeps for the window (wDispose), while the window is still whole
@@ -1606,6 +1658,7 @@ static void destroyWindow(WindowRef window)
 			DisposeRgn(fields->contRgn);
 		if (fields->titleHandle)
 			_RecordDisposeMMHandle(fields->titleHandle);
+		releaseWindowPic(fields);
 		_QDPortFinishInStorage(window->port);
 	}
 #endif
@@ -3847,6 +3900,12 @@ static OSStatus windowDefaultHandler(EventHandlerCallRef call, EventRef event, v
 				return noErr;
 			}
 #ifndef __LP64__
+			if (_HIWindowHasPicture(window))
+			{
+				// The Window Manager draws the window's own picture instead of asking the program (SetWindowPic)
+				drawWindowPicture(window);
+				return noErr;
+			}
 			BeginUpdate(window);
 			eraseUpdateRegion(window);
 #endif
@@ -4035,6 +4094,17 @@ void SetPortWindowPort(WindowRef window)
 {
 	if (IsValidWindowPtr(window) && window->port)
 		SetPort(window->port);
+}
+
+void SetWindowPic(WindowRef window, PicHandle pic)
+{
+	if (IsValidWindowPtr(window) && window->port)
+		classicFields(window)->windowPic = (Handle) pic;
+}
+
+PicHandle GetWindowPic(WindowRef window)
+{
+	return IsValidWindowPtr(window) && window->port ? (PicHandle) classicFields(window)->windowPic : NULL;
 }
 
 void SetWRefCon(WindowRef window, long data)
@@ -5315,7 +5385,7 @@ void DisposeDragGrayRgnUPP(DragGrayRgnUPP userUPP)
 void InvokeDragGrayRgnUPP(DragGrayRgnUPP userUPP)
 {
 	if (userUPP)
-		userUPP();
+		(*_MixedModeCallableProc(userUPP))();
 }
 
 // DragGrayRgn (Macintosh Toolbox Essentials, Window Manager): a gray outline of the region follows the mouse while the button is down.
@@ -5351,6 +5421,8 @@ long DragGrayRgn(RgnHandle theRgn, Point startPt, const Rect* limitRect, const R
 
 	if (theRgn)
 		GetRegionBounds(theRgn, &box);
+	if (actionProc)
+		actionProc = _MixedModeCallableProc(actionProc);  // once, not per mouse step
 	for (bool down = true; down;)
 	{
 		bool inSlop = !slopRect || PtInRect(where, slopRect);

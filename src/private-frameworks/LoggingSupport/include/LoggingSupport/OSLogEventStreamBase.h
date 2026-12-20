@@ -19,6 +19,12 @@
 
 #include <Foundation/Foundation.h>
 
-@interface OSLogEventStreamBase : NSObject
+@interface OSLogEventStreamBase : NSObject {
+@private
+    unsigned long long _baseFlags;
+}
+
+- (unsigned long long)flags;
+- (void)setFlags:(unsigned long long)flags;
 
 @end

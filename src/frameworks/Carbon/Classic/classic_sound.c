@@ -4,14 +4,18 @@
 #include "classic_sound.h"
 
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
+#include "classic_callable.h"
 #include "classic_glue.h"
 #include "classic_late.h"
+#include "classic_sounddrv.h"
 
 /* CarbonSound's routines (found when first called, as the launcher does not link the framework) */
 CLASSIC_LATE(int16_t, SndDoCommand, (void *chan, const void *cmd, uint8_t noWait), (chan, cmd, noWait))
 CLASSIC_LATE(int16_t, SndDoImmediate, (void *chan, const void *cmd), (chan, cmd))
+CLASSIC_LATE(int16_t, SndNewChannel, (void **chan, int16_t synth, int32_t init, void *callback), (chan, synth, init, callback))
 
 /* SndCommand (Inside Macintosh: Sound): the command, a short parameter and a long one */
 struct snd_command {
@@ -24,9 +28,62 @@ enum { SOUND_CMD = 80, BUFFER_CMD = 81, DATA_OFFSET_FLAG = 0x8000 };
 
 static const struct classic_glue_env *sound_env;
 
+/* The Sound Driver's hardware (classic_sounddrv.h) plays through the Sound Manager: one sampled-synth channel, opened when the first sound is
+   heard, and each run of ticks as a bufferCmd with a standard sound header (samplePtr 0: the samples follow the header) at the sampling rate of
+   the sound hardware. The commands are given with noWait, so that the hardware's thread never waits for the channel; a sound that finds the
+   queue full is dropped. A machine with no sound output gets no channel (the launcher asks for the Sound Manager's null output, so there is one). */
+enum { SAMPLED_SYNTH = 5, INIT_MONO = 0x0080, SND_HEADER_BYTES = 22, MIDDLE_C = 60 };
+
+static void *driver_channel;
+static int driver_channel_failed;
+
+static void driver_sink(const uint8_t *samples, size_t count)
+{
+	uint8_t *buf;
+	struct snd_command cmd = { BUFFER_CMD, 0, 0 };
+
+	if (driver_channel_failed)
+		return;
+	if (driver_channel == NULL && SndNewChannel(&driver_channel, SAMPLED_SYNTH, INIT_MONO, NULL) != 0) {
+		driver_channel = NULL;
+		driver_channel_failed = 1;
+		return;
+	}
+	if (!(buf = calloc(1, SND_HEADER_BYTES + count)))
+		return;
+	classic_put32(buf + 4, (uint32_t) count);
+	classic_put32(buf + 8, (uint32_t) (CLASSIC_SD_RATE * 65536.0));  /* sampleRate, unsigned Fixed */
+	buf[20] = 0;  /* encode: stdSH */
+	buf[21] = MIDDLE_C;
+	memcpy(buf + SND_HEADER_BYTES, samples, count);
+	cmd.param2 = (int32_t) (uintptr_t) buf;
+	(void) SndDoCommand(driver_channel, &cmd, 1);
+	free(buf);  /* the Sound Manager has converted the samples when the command returns */
+}
+
+/* The completion routine of a write call: a register-based 68k routine, the result a word in D0 and the block's address in A0 (uppIOCompletionProcInfo,
+   as classic_files.c calls it), run from the hardware's thread at the interrupt level, as the engine does for a VBL task */
+static void driver_done(uint32_t proc, int16_t result, void *pb)
+{
+	const struct classic_glue_env *e = classic_callable_enter();  /* the run's end waits until this thread has left */
+	uint32_t args[2], ret = 0;
+
+	if (e == NULL)
+		return;
+	args[0] = (uint32_t)(uint16_t)result;
+	args[1] = cg_guest(e, pb);
+	if (e->call68k_irq != NULL)
+		e->call68k_irq(e->call_ctx, proc, 0x131002, args, NULL, 0, &ret, NULL, NULL);
+	classic_callable_leave();
+}
+
 void classic_sound_bind(const struct classic_glue_env *env)
 {
 	sound_env = env;
+	classic_sd_bind(env);
+	classic_sd_set_sink(driver_sink);
+	classic_sd_set_completion(driver_done);
+	classic_sd_start();
 }
 
 /* The bytes of a sound header that the Sound Manager reads (Inside Macintosh: Sound, "Sound Headers"): the standard header is 22 bytes,

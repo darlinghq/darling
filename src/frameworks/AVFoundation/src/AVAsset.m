@@ -122,6 +122,20 @@ void AVPlaybackLoadKeys(NSArray *keys, void (^handler)(void))
     return nil;
 }
 
+- (NSArray *)_isoUserDataItems { return @[]; }
+
+- (NSArray<AVMetadataItem *> *)metadata { return [self _isoUserDataItems]; }
+
+- (NSArray<AVMetadataFormat> *)availableMetadataFormats
+{
+    return [[self _isoUserDataItems] count] ? @[AVMetadataFormatISOUserData] : @[];
+}
+
+- (NSArray<AVMetadataItem *> *)metadataForFormat:(AVMetadataFormat)format
+{
+    return [format isEqualToString:AVMetadataFormatISOUserData] ? [self _isoUserDataItems] : @[];
+}
+
 - (AVKeyValueStatus)statusOfValueForKey:(NSString *)key error:(NSError **)outError
 {
     return AVPlaybackStatusOfKey(self, key, outError);

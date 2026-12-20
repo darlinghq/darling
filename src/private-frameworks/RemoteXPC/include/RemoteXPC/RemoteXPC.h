@@ -34,5 +34,20 @@ void xpc_remote_connection_send_message_with_reply(xpc_remote_connection_t conne
 xpc_object_t xpc_remote_connection_send_message_with_reply_sync(xpc_remote_connection_t connection,
     xpc_object_t message) XPC_RETURNS_RETAINED;
 
+// Version flags the connection was created with (xpc_remote_connection_create_with_connected_fd), 0 for a connection
+// made from a remote service.
+uint64_t xpc_remote_connection_get_version_flags(xpc_remote_connection_t connection);
+// Replaces the queue on which the event handler and the replies of the connection are delivered.
+void xpc_remote_connection_set_target_queue(xpc_remote_connection_t connection, dispatch_queue_t queue);
+
+// Not established (the signatures are not documented); see the notes in connection.m.
+const char *xpc_remote_connection_copy_remote_address_string(xpc_remote_connection_t connection);
+uint64_t xpc_remote_connection_get_remote_service_version(xpc_remote_connection_t connection);
+xpc_remote_connection_t xpc_remote_connection_create_remote_service_listener(const char *name,
+    dispatch_queue_t queue, uint64_t flags) XPC_RETURNS_RETAINED;
+int xpc_remote_connection_create_connected_pair(xpc_remote_connection_t *first, xpc_remote_connection_t *second,
+    dispatch_queue_t queue);
+extern const char _xpc_type_remote_connection[];
+
 __END_DECLS
 #endif
