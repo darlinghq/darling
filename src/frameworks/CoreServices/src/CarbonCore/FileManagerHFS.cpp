@@ -744,6 +744,11 @@ static OSErr catInfoPath(CInfoPBRec* pb, std::string& path, std::string* rootEnt
 	return hfsPath(vRef, dirID, pb->hFileInfo.ioNamePtr, path);
 }
 
+// QUIRK: with ioFDirIndex 0 the call only reads the name that ioNamePtr points to (the item is the one the name and ioDirID specify) and leaves
+// the buffer as it was; the name of the item is returned for any other index. Not documented as such: Files.h lists ioNamePtr as input and output.
+// Evidence: black-box observation on macOS 10.14.4 i386 (tier 2): PBGetCatInfoSync of a file by a partial pathname with ioFDirIndex 0 left the
+// buffer unchanged (recorded in vd-upstream/playerpro-2026-12-14.md, probe wd.c).
+// Test: tests/src/file_manager_catinfo_name.c (quirk_catinfo_index_0_leaves_the_name)
 OSErr PBGetCatInfoSync(CInfoPBPtr paramBlock)
 {
 	std::string path;
@@ -751,9 +756,15 @@ OSErr PBGetCatInfoSync(CInfoPBPtr paramBlock)
 		return paramErr;
 	std::string rootEntryName;
 	OSErr err = catInfoPath(paramBlock, path, &rootEntryName);
+	StringPtr nameOut = paramBlock->hFileInfo.ioFDirIndex == 0 ? nullptr : paramBlock->hFileInfo.ioNamePtr;
 	if (err == noErr)
+	{
+		StringPtr given = paramBlock->hFileInfo.ioNamePtr;
+		paramBlock->hFileInfo.ioNamePtr = nameOut;
 		err = fillCatInfo(path, paramBlock);
-	if (err == noErr && !rootEntryName.empty() && paramBlock->hFileInfo.ioNamePtr && !stringToPascal(rootEntryName, paramBlock->hFileInfo.ioNamePtr))
+		paramBlock->hFileInfo.ioNamePtr = given;
+	}
+	if (err == noErr && !rootEntryName.empty() && nameOut && !stringToPascal(rootEntryName, nameOut))
 		err = bdNamErr;
 	return paramBlock->hFileInfo.ioResult = err;
 }
