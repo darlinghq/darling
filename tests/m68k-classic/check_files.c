@@ -59,6 +59,7 @@ static int16_t mock_PBHGetVInfoSync(void *pb)
 {
 	int16_t r = record("PBHGetVInfoSync", pb);
 
+	memset((uint8_t *)pb + 64, 0x11, 58);  /* the H record is longer than the old one: its fields at 64 to 121 */
 	classic_put16((uint8_t *)pb + 72, (uint16_t)vinfo_drive);
 	return r;
 }
@@ -315,6 +316,13 @@ int main(void)
 	/* volume calls: a working directory number stands for its volume */
 	fresh(pb, wd, 0, 0);
 	CHECK("PBGetVInfo: the volume of a working directory, answered by PBHGetVInfo (the Carbon PBGetVInfoSync answers paramErr)", classic_PBGetVInfoSync(pb) == 0 && seen.vref == BOOT && !strcmp(seen.fn, "PBHGetVInfoSync"));
+	{
+		unsigned i, changed = 0;
+
+		for (i = 64; i < BLOCK; i++)
+			changed += pb[i] != 0xEE;
+		CHECK("PBGetVInfo: the 64-byte old record is all the call fills, the bytes after it are the program's own", changed == 0);
+	}
 	CHECK("PBHGetVInfo: the volume of a working directory", classic_PBHGetVInfoSync(pb) == 0 && seen.vref == BOOT);
 	fresh(pb, wd, 0, 0);
 	CHECK("PBFlushVol: the volume of a working directory, put back", classic_PBFlushVolSync(pb) == 0 && seen.vref == BOOT && (int16_t)classic_get16(pb + VREF) == wd);
