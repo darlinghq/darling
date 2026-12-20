@@ -249,27 +249,26 @@ static void updateDelegateObservation(NSTextStorage *self, id delegate, BOOL add
 - (void) processEditing {
     NSUInteger i, count;
 
-    // The NSTextStorageDelegate methods (macOS 10.11) come with the notifications of the same phase; a delegate
-    // that implements only them (Notes' note object) learns of every edit through them. The delegate is read for
-    // each call: one that replaces or removes itself in the will method is not sent the did method.
-    if ([_delegate respondsToSelector: @selector(textStorage:willProcessEditing:range:changeInLength:)])
-        [_delegate textStorage: self willProcessEditing: [self editedMask] range: [self editedRange]
-                changeInLength: [self changeInLength]];
     [[NSNotificationCenter defaultCenter]
             postNotificationName: NSTextStorageWillProcessEditingNotification
                           object: self];
+    // macOS posts each phase's notification before calling the corresponding delegate method. The delegate is read
+    // for each call: one that replaces or removes itself in the will method is not sent the did method.
+    if ([_delegate respondsToSelector: @selector(textStorage:willProcessEditing:range:changeInLength:)])
+        [_delegate textStorage: self willProcessEditing: [self editedMask] range: [self editedRange]
+                changeInLength: [self changeInLength]];
 
     // Attribute fixing (font substitution, paragraph styles) is implemented
     // by AppKit; without AppKit loaded the attributes are left as they are.
     if ([self respondsToSelector: @selector(fixAttributesInRange:)])
         [self fixAttributesInRange: NS_EXTRA(NSTextStorage, self)->_editedRange];
 
-    if ([_delegate respondsToSelector: @selector(textStorage:didProcessEditing:range:changeInLength:)])
-        [_delegate textStorage: self didProcessEditing: [self editedMask] range: [self editedRange]
-                changeInLength: [self changeInLength]];
     [[NSNotificationCenter defaultCenter]
             postNotificationName: NSTextStorageDidProcessEditingNotification
                           object: self];
+    if ([_delegate respondsToSelector: @selector(textStorage:didProcessEditing:range:changeInLength:)])
+        [_delegate textStorage: self didProcessEditing: [self editedMask] range: [self editedRange]
+                changeInLength: [self changeInLength]];
 
     count = [_layoutManagers count];
     for (i = 0; i < count; i++) {

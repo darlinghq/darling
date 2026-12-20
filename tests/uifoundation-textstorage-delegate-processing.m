@@ -86,6 +86,17 @@ static void mark(char c) { if (orderLen < 31) order[orderLen++] = c; }
 }
 @end
 
+@interface PhaseObserver : NSObject
+@end
+@implementation PhaseObserver
+- (void) willProcess: (NSNotification *) note {
+    mark('W');
+}
+- (void) didProcess: (NSNotification *) note {
+    mark('D');
+}
+@end
+
 // A text storage that records when its attributes are fixed
 @interface FixingStorage : NSTextStorage {
     NSMutableAttributedString *backing;
@@ -157,6 +168,11 @@ int main(void) {
     // The will method comes before attribute fixing, the did method after it
     FixingStorage *fixing = [[FixingStorage alloc] initWithString: @"New Note"];
     ModernDelegate *fixingDelegate = [ModernDelegate new];
+    PhaseObserver *phaseObserver = [PhaseObserver new];
+    [[NSNotificationCenter defaultCenter] addObserver: phaseObserver selector: @selector(willProcess:)
+                                                  name: NSTextStorageWillProcessEditingNotification object: fixing];
+    [[NSNotificationCenter defaultCenter] addObserver: phaseObserver selector: @selector(didProcess:)
+                                                  name: NSTextStorageDidProcessEditingNotification object: fixing];
     [fixing setDelegate: fixingDelegate];
     orderLen = 0;
     memset(order, 0, sizeof order);
@@ -164,6 +180,8 @@ int main(void) {
     printf("order with attribute fixing: %s\n", order);
     CHECK(strchr(order, 'w') != NULL && strchr(order, 'F') != NULL && strchr(order, 'w') < strchr(order, 'F'));
     CHECK(strchr(order, 'd') != NULL && strrchr(order, 'F') < strchr(order, 'd'));
+    CHECK(strchr(order, 'W') != NULL && strchr(order, 'w') != NULL && strchr(order, 'W') < strchr(order, 'w'));
+    CHECK(strchr(order, 'D') != NULL && strchr(order, 'd') != NULL && strchr(order, 'D') < strchr(order, 'd'));
 
     // An attribute-only edit reports attributes and no characters
     fixingDelegate->didCount = 0;
@@ -171,6 +189,8 @@ int main(void) {
     CHECK(fixingDelegate->didCount == 1);
     CHECK((fixingDelegate->didMask & NSTextStorageEditedAttributes) != 0);
     CHECK((fixingDelegate->didMask & NSTextStorageEditedCharacters) == 0);
+    [[NSNotificationCenter defaultCenter] removeObserver: phaseObserver];
+    [phaseObserver release];
     [fixing setDelegate: nil];
     [fixing release];
     [fixingDelegate release];
