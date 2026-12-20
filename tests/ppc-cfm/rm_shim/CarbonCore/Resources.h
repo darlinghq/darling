@@ -22,6 +22,6 @@ typedef char *Ptr;
 typedef Ptr *Handle;
 typedef long Size;
 
-enum { fsRdPerm = 1, fsWrPerm = 2, eofErr = -39, fnfErr = -43, kResFileNotOpened = -1 };
+enum { fsRdPerm = 1, fsWrPerm = 2, eofErr = -39, fnfErr = -43, kResFileNotOpened = -1, resChanged = 2 };
 
 #endif

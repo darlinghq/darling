@@ -421,12 +421,14 @@ OSErr Resources::save()
 		size_t resourceCount = 0, nameLength = 0, dataLength = 0;
 
 		types.reserve(m_resourceTypes.size());
+		// A type whose last resource was removed is left out of the map.
 		for (auto& entry : m_resourceTypes)
-			types.push_back(&entry.second);
+			if (!entry.second.resources.empty())
+				types.push_back(&entry.second);
 		std::sort(types.begin(), types.end(), [](const ResourceTypeData* a, const ResourceTypeData* b) { return a->type < b->type; });
 		for (const ResourceTypeData* type : types)
 		{
-			if (type->resources.empty() || type->resources.size() > 0x10000)
+			if (type->resources.size() > 0x10000)
 				return paramErr;
 			resourceCount += type->resources.size();
 			for (const auto& resource : type->resources)
@@ -493,7 +495,8 @@ OSErr Resources::save()
 					names.push_back(static_cast<uint8_t>(resource->name.size()));
 					names.insert(names.end(), resource->name.begin(), resource->name.end());
 				}
-				typeList.push_back(static_cast<uint8_t>(resource->attributes));
+				// resChanged only marks a resource to be written; it is not kept in the file.
+				typeList.push_back(static_cast<uint8_t>(resource->attributes & ~resChanged));
 				append24(typeList, static_cast<uint32_t>(resourceDataOffset));
 				typeList.insert(typeList.end(), 4, 0);
 
