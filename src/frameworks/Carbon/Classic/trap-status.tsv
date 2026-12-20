@@ -619,6 +619,7 @@ GetGWorldPixMap	darling		ptrs=none
 GetMainDevice	darling
 GetDeviceList	darling
 GetNextDevice	darling		ptrs=none
+DeviceLoop	darling	the drawing procedure is a 68k routine called back through a thunk	procs=arg1
 GetGDevice	darling
 SetGDevice	darling		ptrs=none
 TestDeviceAttribute	darling		ptrs=none
