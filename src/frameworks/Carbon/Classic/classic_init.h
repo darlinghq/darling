@@ -29,6 +29,9 @@ void classic_InitMenus(void);
 /* SetFontLock(lockFlag): keeps the font resources in memory; Darling does not purge them, so the call has nothing to do (Imaging With
    QuickDraw, Fonts: SetFontLock) */
 void classic_SetFontLock(uint8_t lock);
+/* SetFScaleDisable(fscaleDisable), SetFractEnable(enable): store the Font Manager's flag bytes FScaleDisable and FractEnable in low memory (GUESS FM1) */
+void classic_SetFScaleDisable(uint8_t disable);
+void classic_SetFractEnable(uint8_t enable);
 /* CouldAlert(id), FreeAlert(id), CouldDialog(id), FreeDialog(id): the preloading of the resources of an alert or dialog, which Darling does when
    it shows one, so each returns at once */
 void classic_CouldAlert(int16_t id);
