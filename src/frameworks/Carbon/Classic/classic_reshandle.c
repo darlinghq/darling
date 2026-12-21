@@ -220,7 +220,8 @@ void *classic24_Get1NamedResource(int32_t type, void *name) { return get(CLASSIC
 void *classic24_GetIndResource(int32_t type, int16_t index) { return get(CLASSIC_RES_GET_IND, (uint32_t)type, index, NULL); }
 void *classic24_Get1IndResource(int32_t type, int16_t index) { return get(CLASSIC_RES_GET1_IND, (uint32_t)type, index, NULL); }
 void *classic24_GetString(int16_t id) { return get(CLASSIC_RES_GET_STRING, 0, id, NULL); }
-void *classic24_GetCursor(int16_t id) { return get(CLASSIC_RES_GET_CURSOR, 0, id, NULL); }
+/* The classic GetCursor trap is GetResource('CURS', id), including its resource handle and ResError semantics. */
+void *classic24_GetCursor(int16_t id) { return get(CLASSIC_RES_GET, 0x43555253u, id, NULL); }
 void *classic24_GetPicture(int16_t id) { return get(CLASSIC_RES_GET_PICTURE, 0, id, NULL); }
 void *classic24_GetIcon(int16_t id) { return get(CLASSIC_RES_GET_ICON, 0, id, NULL); }
 void *classic24_GetPattern(int16_t id) { return get(CLASSIC_RES_GET_PATTERN, 0, id, NULL); }
@@ -346,7 +347,8 @@ void classic24_AddResource(void *zh, int32_t type, int16_t id, void *name)
 		return;
 	}
 	m->carbon->set_res_error(m->carbon->ctx, 0);
-	h = m->carbon->new_handle(m->carbon->ctx, size, 0);
+	/* This is the Carbon handle kept behind the 24-bit program's zone handle, not a handle the program can address. */
+	h = o->new_handle ? o->new_handle(o->ctx, size) : m->carbon->new_handle(m->carbon->ctx, size, 0);
 	if (!h)
 		return;
 	if (size > 0 && carbon_data(h))

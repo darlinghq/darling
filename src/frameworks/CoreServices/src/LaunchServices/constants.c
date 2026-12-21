@@ -255,3 +255,10 @@ const CFStringRef kUTTypeX509Certificate = CFSTR("public.x509-certificate");
 const CFStringRef kUTTypeElectronicPublication = CFSTR("org.idpf.epub-container");
 const CFStringRef kUTTypeLog = CFSTR("public.log");
 const CFStringRef kUTTypeDevice = CFSTR("public.device");
+
+// Key of a private LaunchServices dictionary. The string was read from the exported constant on macOS 26.7.3
+// (black-box observation).
+const CFStringRef _kLSExecutableFilenameLowerCaseKey = CFSTR("LSExecutableFilenameLowerCaseKey");
+const CFStringRef _kLSLaunchBeforeTranslocationLaunchBundlePathKey = CFSTR("LSLaunchBeforeTranslocationLaunchBundlePathKey");
+const CFStringRef _kLSOpenOptionAddToRecentsKey = CFSTR("_kLSOpenOptionAddToRecentsKey");
+const CFStringRef _kLSOpenOptionHideKey = CFSTR("_kLSOpenOptionHideKey");

@@ -14,11 +14,12 @@ try:
     data = open(path, "rb").read()
 except OSError:
     data = b""
-if len(data) != 60:
-    bad.append("the result record is %d bytes, not 60 (the application did not reach its end)" % len(data))
+if len(data) != 68:
+    bad.append("the result record is %d bytes, not 68 (the application did not reach its end)" % len(data))
 else:
-    (magic, dbl, caret, row, rowbytes, monkey, paint, mask, offset, aph, msg, count, theport, black, white, gray, lo3, strip) = \
-        struct.unpack(">4sIIHHHHIIIHHIIIIII", data)
+    (magic, dbl, caret, row, rowbytes, monkey, paint, mask, offset, aph, msg, count, theport, black, white, gray, lo3, strip, soundglue) = \
+        struct.unpack(">4sIIHHHHIIIHHIIIIIII", data[:64])
+    minusone = struct.unpack(">I", data[64:])[0]
     if magic != b"LMG1":
         bad.append("bad magic %r" % magic)
     if dbl != 32 or caret != 32:
@@ -43,6 +44,10 @@ else:
         bad.append("0x80123456 stripped with the ROM85 test and Lo3Bytes is 0x%08x, not 0x00123456" % strip)
     if black != 0xFFFFFFFF or white != 0 or gray != 0xAA55AA55:
         bad.append("qd.black, qd.white and qd.gray start with 0x%08x, 0x%08x and 0x%08x, not 0xffffffff, 0 and 0xaa55aa55" % (black, white, gray))
+    if soundglue != 0xFFFFFFFF:
+        bad.append("SoundGlue is 0x%08x, not the unavailable sentinel 0xffffffff (QUIRK C158)" % soundglue)
+    if minusone != 0xFFFFFFFF:
+        bad.append("MinusOne is 0x%08x, not the Memory Manager's long constant 0xffffffff" % minusone)
 if bad:
     print("FAIL: lowmem1")
     for b in bad:

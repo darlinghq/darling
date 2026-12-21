@@ -40,18 +40,6 @@ static const TextEncodingBase kLastMacScriptBase = 32;
 
 extern "C" {
 
-// The Script Manager variables are the fixed values of GetScriptVariable: the call can store nothing, and says so
-// (deprecated since Mac OS X 10.4; the verbs are not supported on 64-bit Mac OS X either: inference).
-EXPORT OSErr SetScriptVariable(short script, short selector, long param)
-{
-	return paramErr;
-}
-
-EXPORT OSErr SetScriptManagerVariable(short selector, long param)
-{
-	return paramErr;
-}
-
 EXPORT OSStatus GetScriptInfoFromTextEncoding(TextEncoding iEncoding, ScriptCode* oTextScriptID, LangCode* oTextLanguageID)
 {
 	TextEncodingBase base = GetTextEncodingBase(iEncoding);

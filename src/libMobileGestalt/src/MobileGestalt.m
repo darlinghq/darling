@@ -61,6 +61,20 @@ static NSString *localString(id device, const char *name)
     return [NSString stringWithUTF8String:value];
 }
 
+// The architectures the system runs programs of, as an array of names, preferred first. On Intel macOS 26.7.3 it
+// is x86_64h then x86_64 (black-box observation). Darling runs x86_64 and i386 programs on Intel hosts and
+// arm64 programs on arm64 hosts.
+NSArray<NSString *> *MobileGestalt_copy_runnableArchitectures_obj(id device)
+{
+    if (!isLocalDevice(device))
+        return nil;
+#if defined(__arm64__) || defined(__aarch64__)
+    return [@[@"arm64"] copy];
+#else
+    return [@[@"x86_64", @"i386"] copy];
+#endif
+}
+
 NSString *MobileGestalt_copy_humanReadableProductVersionString_obj(id device)
 {
     return localString(device, "kern.osproductversion");
