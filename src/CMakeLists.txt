@@ -23,6 +23,33 @@ if (COMPONENT_system AND COMPONENT_dev_gui_stubs_common AND SWIFT_TOOLCHAIN_FOUN
 	set(DARLING_BUILD_SWIFT_NATURALLANGUAGE ON)
 endif()
 
+# SDK overlays that external/swift may build from source. The framework targets
+# are declared later. An overlay is listed once external/swift has its directory.
+# Prebuilt units count: they are imported as targets.
+set(DARLING_SWIFT_SDK_OVERLAYS "")
+macro(darling_swift_sdk_overlay module)
+	if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND NOT "fw-${module}" IN_LIST DARLING_SKIP_UNITS
+			AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/swift/overlays/${module}")
+		list(APPEND DARLING_SWIFT_SDK_OVERLAYS ${module})
+	endif()
+endmacro()
+if (COMPONENT_cli OR COMPONENT_dev_gui_common)
+	darling_swift_sdk_overlay(CoreLocation)
+	darling_swift_sdk_overlay(CloudKit)
+	darling_swift_sdk_overlay(CryptoTokenKit)
+endif()
+if (COMPONENT_dev_gui_stubs_common)
+	darling_swift_sdk_overlay(Contacts)
+	darling_swift_sdk_overlay(GLKit)
+endif()
+if (COMPONENT_gui)
+	darling_swift_sdk_overlay(OpenCL)
+endif()
+if (COMPONENT_gui_stubs)
+	darling_swift_sdk_overlay(Photos)
+	darling_swift_sdk_overlay(Vision)
+endif()
+
 # Force linker settings to match 3.30.5 behavior
 # Apple's ld64 in cctools does not support the `--dependency-file` flag
 set(CMAKE_CXX_LINKER_DEPFILE_SUPPORTED FALSE)
