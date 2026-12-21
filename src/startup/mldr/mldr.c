@@ -57,7 +57,6 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "interpreter_path.h"
 #include "fat_slice.h"
 #include "exec_target.h"
-#include "enrolled_bootstrap.h"
 #include "emu/emu_external.h"
 #include "exec_policy.h"
 #include <sys/resource.h>
@@ -238,20 +237,6 @@ int main(int argc, char** argv, char** envp)
 	}
 	mldr_load_results.envp = envp;
 
-	mldr_load_results.enrolled_bootstrap = argc > 0 && strcmp(argv[0], MLDR_ENROLLED_ARGV0) == 0;
-	if (mldr_load_results.enrolled_bootstrap) {
-		if (argc != 2 || envp[0] || getpid() != 1 || getuid() == 0 || getuid() != geteuid()
-				|| getgid() == 0 || getgid() != getegid() || !mldr_enrolled_path(argv[1])
-				|| !mldr_enrolled_image(MLDR_ENROLLED_IMAGE_FD)) {
-			fputs("mldr: invalid isolated bootstrap invocation\n", stderr);
-			return 1;
-		}
-		if (!mldr_enrolled_isolate_descriptors()) {
-			fprintf(stderr, "mldr: cannot isolate inherited bootstrap descriptors: %s\n", strerror(errno));
-			return 1;
-		}
-	}
-
 	// A loader started by an external emulator cannot be given the path in argv[0] (the emulator sets it);
 	// see maybe_exec_external_emulator().
 	external_guest = getenv(EMU_EXTERNAL_GUEST_ENV);
@@ -275,7 +260,7 @@ int main(int argc, char** argv, char** envp)
 		fprintf(stderr, "mldr is part of Darling. It is not to be executed directly.\n");
 		return 1;
 	}
-	exec_path_explicit = mldr_load_results.enrolled_bootstrap || target_source != MLDR_TARGET_ARGV1;
+	exec_path_explicit = target_source != MLDR_TARGET_ARGV1;
 
 	if (argc <= 1)
 		fprintf(stderr, "mldr: warning: Executing with no argv[0]. Continuing anyway, but this is probably a bug.\n");
@@ -286,8 +271,7 @@ int main(int argc, char** argv, char** envp)
 	// allow any process to ptrace us
 	// the only process we really care about being able to do this is the server,
 	// but we can't just use the server's PID, since it lies outside our PID namespace.
-	if (!mldr_load_results.enrolled_bootstrap)
-		prctl(PR_SET_PTRACER, PR_SET_PTRACER_ANY, 0, 0, 0);
+	prctl(PR_SET_PTRACER, PR_SET_PTRACER_ANY, 0, 0, 0);
 
 	process_special_env(&mldr_load_results);
 
@@ -376,13 +360,14 @@ int main(int argc, char** argv, char** envp)
 			--i;
 			continue;
 		}
-		// If we were passed __mldr_DYLD_ROOT_PATH, it is a special case of DYLD_ROOT_PATH needing to be set,
-		// so we remove the prefix, so dyld reads it as DYLD_ROOT_PATH
+		// __mldr_DYLD_ROOT_PATH is Darling's system root for a program started before the prefix is the
+		// root (the container's first program). dyld gets it under a private name, __DARLING_SYSTEM_ROOT,
+		// not as DYLD_ROOT_PATH: that variable is the simulators' and applies only to simulator programs,
+		// while Darling's root must apply to every program. The two names have the same length, so the
+		// string is renamed in place.
 		else if (ENV_VAR_MATCHES("__mldr_DYLD_ROOT_PATH=")) {
-			const char* env_p = mldr_load_results.envp[i];
-			env_p += (sizeof("__mldr_") - 1);
-			size_t len_remaining = strlen(env_p) + 1;
-			memmove(mldr_load_results.envp[i], env_p, len_remaining);
+			_Static_assert(sizeof("__mldr_DYLD_ROOT_PATH") == sizeof("__DARLING_SYSTEM_ROOT"), "names of equal length");
+			memcpy(mldr_load_results.envp[i], "__DARLING_SYSTEM_ROOT", sizeof("__DARLING_SYSTEM_ROOT") - 1);
 		}
 	}
 
@@ -437,12 +422,7 @@ void load(const char* path, cpu_type_t forced_arch, bool expect_dylinker, char**
 	int fd;
 	uint32_t magic;
 
-	bool enrolled_image = lr->enrolled_bootstrap && !expect_dylinker;
-	fd = enrolled_image ? MLDR_ENROLLED_IMAGE_FD : open(path, O_RDONLY | O_CLOEXEC);
-	if (enrolled_image && lseek(fd, 0, SEEK_SET) != 0) {
-		fputs("mldr: cannot position the approved image descriptor\n", stderr);
-		exit(1);
-	}
+	fd = open(path, O_RDONLY | O_CLOEXEC);
 	if (fd == -1)
 	{
 		fprintf(stderr, "Cannot open %s: %s\n", path, strerror(errno));
@@ -463,7 +443,7 @@ void load(const char* path, cpu_type_t forced_arch, bool expect_dylinker, char**
 
 	// a thin file of an architecture that only an external emulator runs (or that is configured to replace
 	// the host's own route) goes to that emulator; universal files are handled in load_fat()
-	if (!enrolled_image && !expect_dylinker && (magic == MH_MAGIC_64 || magic == MH_CIGAM_64 || magic == MH_MAGIC || magic == MH_CIGAM))
+	if (!expect_dylinker && (magic == MH_MAGIC_64 || magic == MH_CIGAM_64 || magic == MH_MAGIC || magic == MH_CIGAM))
 	{
 		uint32_t cputype;
 
@@ -803,13 +783,6 @@ static void process_special_env(struct load_results* lr) {
 	const char* str;
 	static char root_path[4096];
 
-	if (lr->enrolled_bootstrap) {
-		strcpy(__dserver_socket_address_data.sun_path, MLDR_ENROLLED_SOCKET);
-		lr->socket_path = __dserver_socket_address_data.sun_path;
-		lr->lifetime_pipe = -1;
-		return;
-	}
-
 	lr->bprefs[0] = lr->bprefs[1] = lr->bprefs[2] = lr->bprefs[3] = 0;
 	str = getenv("__mldr_bprefs");
 
@@ -1038,9 +1011,6 @@ static void ensure_top_range_free(struct load_results* lr, bool is_64_bit, unsig
 		return; // let the mappings below report the error
 	}
 
-	if (lr->enrolled_bootstrap)
-		return;
-
 	const char* str = getenv(LAYOUT_RETRY_ENV);
 	int retries = 0;
 	if (str != NULL) {
@@ -1154,7 +1124,7 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
 
 	__dserver_main_thread_socket_fd = lr->kernfd;
 
-	int lifetime_pipe[2] = {-1, -1};
+	int lifetime_pipe[2];
 
 	// this process is created using exec from another Darling process.
 	// darlingserver should already have the read pipe, so we don't need
@@ -1172,7 +1142,7 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
 		}
 
 		lifetime_pipe[0] = -1;
-	} else if (!lr->enrolled_bootstrap) {
+	} else {
 		if (__mldr_create_process_lifetime_pipe(lifetime_pipe) == -1) {
 			fprintf(stderr, "Failed to create process lifetime pipe: %d (%s)\n", errno, strerror(errno));
 			exit(1);
@@ -1193,7 +1163,7 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
 	// keep our write end while closing the unused read end.
 	__mldr_close_process_lifetime_pipe(lifetime_pipe[0]);
 
-	if (!lr->enrolled_bootstrap && !lr->root_path) {
+	if (!lr->root_path) {
 		static char vchroot_buffer[4096];
 		uint64_t vchroot_path_length = 0;
 
@@ -1307,10 +1277,7 @@ static int code_signing_gate(int fd, uint64_t image_offset, struct load_results*
 	if (dserver_rpc_cs_has_launch_requirement(&launch_requirement) < 0)
 		refuse_executable("launch requirement could not be read");
 
-	if (lr->enrolled_bootstrap) {
-		if (!launch_requirement || fd != MLDR_ENROLLED_IMAGE_FD || image_offset != 0 || !mldr_enrolled_image(fd))
-			refuse_executable("isolated startup has no matching supervisor launch requirement or image");
-	} else if (launch_requirement || policy == dserver_code_signing_policy_enforce) {
+	if (launch_requirement || policy == dserver_code_signing_policy_enforce) {
 		int snapshot = mldr_snapshot_image(fd);
 		if (snapshot < 0) {
 			char problem[128];

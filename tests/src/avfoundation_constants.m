@@ -68,6 +68,65 @@ int main(void)
 			printf("FAIL: QuickTime user data metadata namespace or tagged characteristic key\n");
 			g_failures++;
 		}
+		if (![AVMetadataKeySpaceISOUserData isEqualToString:@"uiso"] ||
+		    ![AVMetadataFormatISOUserData isEqualToString:@"org.mp4ra"]) {
+			printf("FAIL: ISO user data metadata key space or format\n");
+			g_failures++;
+		}
+
+		struct {
+			const char *name;
+			AVFileType value;
+			NSString *expected;
+		} const fileTypes[] = {
+			{ "AVFileTypeQuickTimeMovie", AVFileTypeQuickTimeMovie, @"com.apple.quicktime-movie" },
+			{ "AVFileTypeQuickTimeAudio", AVFileTypeQuickTimeAudio, @"com.apple.quicktime-audio" },
+			{ "AVFileTypeMPEG4", AVFileTypeMPEG4, @"public.mpeg-4" },
+			{ "AVFileTypeAppleM4V", AVFileTypeAppleM4V, @"com.apple.m4v-video" },
+			{ "AVFileTypeAppleM4A", AVFileTypeAppleM4A, @"com.apple.m4a-audio" },
+			{ "AVFileType3GPP", AVFileType3GPP, @"public.3gpp" },
+			{ "AVFileType3GPP2", AVFileType3GPP2, @"public.3gpp2" },
+			{ "AVFileTypeCoreAudioFormat", AVFileTypeCoreAudioFormat, @"com.apple.coreaudio-format" },
+			{ "AVFileTypeWAVE", AVFileTypeWAVE, @"com.microsoft.waveform-audio" },
+			{ "AVFileTypeAIFF", AVFileTypeAIFF, @"public.aiff-audio" },
+			{ "AVFileTypeAIFC", AVFileTypeAIFC, @"public.aifc-audio" },
+			{ "AVFileTypeAMR", AVFileTypeAMR, @"org.3gpp.adaptive-multi-rate-audio" },
+			{ "AVFileTypeMPEGLayer3", AVFileTypeMPEGLayer3, @"public.mp3" },
+			{ "AVFileTypeSunAU", AVFileTypeSunAU, @"public.au-audio" },
+			{ "AVFileTypeAC3", AVFileTypeAC3, @"public.ac3-audio" },
+			{ "AVFileTypeEnhancedAC3", AVFileTypeEnhancedAC3, @"public.enhanced-ac3-audio" },
+			{ "AVFileTypeJPEG", AVFileTypeJPEG, @"public.jpeg" },
+			{ "AVFileTypeDNG", AVFileTypeDNG, @"com.adobe.raw-image" },
+			{ "AVFileTypeHEIC", AVFileTypeHEIC, @"public.heic" },
+			{ "AVFileTypeAVCI", AVFileTypeAVCI, @"public.avci" },
+			{ "AVFileTypeHEIF", AVFileTypeHEIF, @"public.heif" },
+			{ "AVFileTypeTIFF", AVFileTypeTIFF, @"public.tiff" },
+			{ "AVFileTypeAppleiTT", AVFileTypeAppleiTT, @"com.apple.itunes-timed-text" },
+			{ "AVFileTypeSCC", AVFileTypeSCC, @"com.scenarist.closed-caption" },
+			{ "AVFileTypeAHAP", AVFileTypeAHAP, @"public.haptics-content" },
+			{ "AVFileTypeDICOM", AVFileTypeDICOM, @"org.nema.dicom" },
+		};
+		size_t fileTypeCount = sizeof(fileTypes) / sizeof(fileTypes[0]);
+		for (size_t i = 0; i < fileTypeCount; i++) {
+			NSString *val = fileTypes[i].value;
+			if (val == nil || ![val isKindOfClass:[NSString class]] || [val length] == 0) {
+				printf("FAIL: %s is nil, not an NSString or empty\n", fileTypes[i].name);
+				g_failures++;
+				continue;
+			}
+			if (![val isEqualToString:fileTypes[i].expected]) {
+				printf("FAIL: %s is '%s', expected '%s'\n",
+				       fileTypes[i].name, [val UTF8String], [fileTypes[i].expected UTF8String]);
+				g_failures++;
+			}
+			for (size_t j = i + 1; j < fileTypeCount; j++) {
+				if (fileTypes[j].value != nil && [val isEqualToString:fileTypes[j].value]) {
+					printf("FAIL: %s and %s share value '%s'\n",
+					       fileTypes[i].name, fileTypes[j].name, [val UTF8String]);
+					g_failures++;
+				}
+			}
+		}
 	}
 	printf(g_failures ? "FAILED\n" : "OK\n");
 	return g_failures ? 1 : 0;

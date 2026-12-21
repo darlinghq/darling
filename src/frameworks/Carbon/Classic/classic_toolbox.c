@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "classic_auxwin.h"
 #include "classic_be.h"
 
 /* The Toolbox's record layouts, as Inside Macintosh gives them (Files: the parameter blocks; Processes: the VBL task) */
@@ -248,6 +249,48 @@ const char *classic_tb_unlock_memory(struct classic_tb *tb, uint32_t address, ui
 uint32_t classic_tb_get_zone(const struct classic_tb *tb)
 {
 	return classic_tb_the_zone(tb);
+}
+
+/* A handle of size zeroed bytes from Carbon, and the host address of its block. NULL, or why not. */
+static const char *new_clear_handle(const struct classic_tb_env *env, uint32_t size, uint32_t *handle, uint8_t **block)
+{
+	uint32_t a[8] = { size }, master;
+	uint8_t *m;
+	const char *why = carbon(env, "GetAuxWin", "NewHandleClear", a, handle);
+
+	if (why != NULL)
+		return why;
+	if (*handle == 0 || (m = guest(env, *handle, 4)) == NULL)
+		return refuse("GetAuxWin", "there is no memory for ", "the default auxiliary window record");
+	master = classic_get32(m);
+	if ((*block = guest(env, master, size)) == NULL)
+		return refuse("GetAuxWin", "there is no memory for ", "the default auxiliary window record");
+	return NULL;
+}
+
+const char *classic_tb_get_aux_win(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t window, uint32_t handle_out, uint32_t *answer)
+{
+	uint8_t *out;
+
+	(void)window;  /* no window has a color table of its own, as SetWinColor keeps none */
+	*answer = 0;
+	if (tb->default_aux_win == 0) {
+		uint32_t table_handle, aux_handle;
+		uint8_t *table, *aux;
+		const char *why = new_clear_handle(env, CLASSIC_WCTB_SIZE, &table_handle, &table);
+
+		if (why != NULL || (why = new_clear_handle(env, CLASSIC_AUXWIN_SIZE, &aux_handle, &aux)) != NULL)
+			return why;
+		classic_wctb_fill(table);
+		classic_auxwin_fill(aux, table_handle);
+		tb->default_aux_win = aux_handle;
+	}
+	if (handle_out != 0) {
+		if ((out = guest(env, handle_out, 4)) == NULL)
+			return refuse("GetAuxWin", "the place for ", "the handle is not guest memory");
+		classic_put32(out, tb->default_aux_win);
+	}
+	return NULL;
 }
 
 void classic_tb_set_zone(struct classic_tb *tb, uint32_t zone)

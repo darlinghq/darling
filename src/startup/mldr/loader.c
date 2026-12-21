@@ -13,7 +13,6 @@
 #include <errno.h>
 #include <string.h>
 
-#include "enrolled_bootstrap.h"
 #include "loader.h"
 #include "exec_policy.h"
 #if defined(GEN_64BIT) && DARLING_EMU_GUEST_ARM64
@@ -1193,10 +1192,6 @@ no_slide:;
 				}
 
 				struct dylinker_command* dy = (struct dylinker_command*) lc;
-				if (lr->enrolled_bootstrap && strcmp(((char*) dy) + dy->name.offset, MLDR_ENROLLED_DYLD) != 0) {
-					fputs("mldr: isolated startup requires the installed guest dyld\n", stderr);
-					exit(1);
-				}
 				char* path = NULL;
 				size_t length;
 				static char path_buffer[4096];

@@ -27,6 +27,7 @@ add_framework(MobileDevice
         src/AMSupportURLSession.m
         src/RPStream.m
         src/PersonalizedImage.m
+        src/IXRemoteInstallConfiguration.m
 
     DEPENDENCIES
         system

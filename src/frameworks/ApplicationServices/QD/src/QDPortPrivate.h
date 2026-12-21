@@ -123,6 +123,8 @@ struct QDPort {
 	Boolean deviceBorrowed; // the device is a screen's or one that the caller gave (noNewDevice): the port does not own it
 	CTabHandle ownedTable;  // the color table of an indexed world that the world made (a copy), freed with it, or NULL
 	void *callerRecord;     // the GrafPort or CGrafPort record in the program's storage that stands for this port (QDCallerPorts.c), or NULL
+	UInt32 textFlags;       // the port-local QD text rendering flags (QDSwapPortTextFlags)
+	Boolean textFlagsOverride; // textFlags overrides the application flags after the first port-specific change
 };
 
 // The bytes of a row of `width` pixels of `pixelSize` bits (1, 2, 4, 8, 16 or 32) as the ports of this framework pad them: a row
@@ -142,6 +144,7 @@ extern GrafPtr gCurrentPort;
 extern QDErr gQDError;
 
 QD_HIDDEN void QDPortInitState(struct QDPort *port);
+QD_HIDDEN Boolean QDTextShouldAntialias(const struct QDPort *port);
 // The record of a caller-storage port is brought up to date with the port (the port's state is the truth after a drawing call)
 QD_HIDDEN void QDCallerPortsPublish(void);
 // The address a program knows the port by: its own record when it made one with OpenPort or OpenCPort, else the port
@@ -159,6 +162,7 @@ QD_HIDDEN size_t QDPortOriginSkip(const struct QDPort *port);
 QD_HIDDEN void QDPortDisposeState(struct QDPort *port);
 QD_HIDDEN struct QDPort *QDPortFromPixMap(const void *bits);
 QD_HIDDEN struct QDPort *QDPortFromPixMapHandle(PixMapHandle pm);
+QD_HIDDEN void _QDPortAdoptPixMap(struct QDPort *p, PixMapHandle pm);
 // Sets the pixel at x, y of the port (local coordinates of its pixel map) to the nearest color the map has, if the pixel is inside
 // the port's visible region and clip. For the drawing that has no Quartz context to go through (the maps of fewer than 16 bits).
 QD_HIDDEN void QDPortPlot(struct QDPort *p, int x, int y, RGBColor c);
@@ -254,6 +258,7 @@ QD_HIDDEN CTabHandle QDCopyColorTable(CTabHandle source);
 // Test: tests/src/qd_hidden_pen.c
 static inline Boolean QDStdDrawingHidden(const struct QDPort *p) { return p->penVis < 0; }
 GDHandle GetMainDevice(void);
+Boolean _QDIsClassicEnvironment(void);
 void QDPortTakeScreenWrites(struct QDPort *p, const Rect *local);
 OSStatus QDBeginCGContextIn(CGrafPtr inPort, CGContextRef *outContext, const Rect *area);
 void QDWindowPortsTakeScreenWrites(const char *screen, const char *before, size_t screenRowBytes, size_t depth, int left, int top, int right, int bottom);

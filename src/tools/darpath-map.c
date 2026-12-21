@@ -34,10 +34,6 @@
 // the host's root and must never be shadowed; DarlingEmulatedDrive belongs to the image.
 static const char* const reservedNames[] = { "SystemRoot", "DarlingEmulatedDrive" };
 
-// The host directories a mapping may not name: the guest reaches the host's root through systemRoot,
-// and everything under these would let a program write where the prefix does not cover.
-static const char* const reservedTargets[] = { "/dev", "/proc", "/sys", "/etc", "/boot", "/run", "/root" };
-
 const char* darpathMapErrorMessage(enum darpath_map_error error)
 {
 	switch (error)
@@ -53,7 +49,7 @@ const char* darpathMapErrorMessage(enum darpath_map_error error)
 		case DARPATH_MAP_TARGET_INVALID:
 			return "a mapping names an absolute host directory other than '/'";
 		case DARPATH_MAP_TARGET_RESERVED:
-			return "that is a system directory the guest must not have as a mapping of its own (/dev, /proc, /sys, /etc, /boot, /run, /root)";
+			return "that is the host's root, which the guest already has as /Volumes/SystemRoot";
 		case DARPATH_MAP_EXISTS:
 			return "something is already there; use --force to replace a mapping";
 		case DARPATH_MAP_NOT_A_MAPPING:
@@ -112,14 +108,6 @@ bool darpathMapTargetAllowed(const char* hostPath)
 	// The host's root itself: the guest already has it as systemRoot.
 	if (strcmp(hostPath, "/") == 0)
 		return false;
-
-	for (size_t i = 0; i < sizeof(reservedTargets) / sizeof(*reservedTargets); ++i)
-	{
-		const char* rest;
-
-		if (underDirectory(hostPath, reservedTargets[i], &rest))
-			return false;
-	}
 
 	return true;
 }

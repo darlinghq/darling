@@ -64,6 +64,9 @@ NSString *const AVPlayerItemTimeJumpedNotification = @"AVPlayerItemTimeJumpedNot
 NSNotificationName const AVSampleBufferAudioRendererWasFlushedAutomaticallyNotification = @"AVSampleBufferAudioRendererWasFlushedAutomaticallyNotification";
 NSString *const AVSampleRateKey = @"AVSampleRateKey";
 NSString *const AVURLAssetPreferPreciseDurationAndTimingKey = @"AVURLAssetPreferPreciseDurationAndTimingKey";
+// The header gives no string value; the symbol name is used, as for the keys above.
+// Test: tests/src/avf_gaps.m
+NSString *const AVURLAssetShouldParseExternalSphericalTagsKey = @"AVURLAssetShouldParseExternalSphericalTagsKey";
 NSString *const AVVideoAverageBitRateKey = @"AverageBitRate";
 NSString *const AVVideoCodecAppleProRes422 = @"apcn";
 NSString *const AVVideoCodecAppleProRes4444 = @"ap4h";
@@ -146,7 +149,30 @@ const NSErrorDomain AVFoundationErrorDomain = @"AVFoundationErrorDomain";
 
 const AVFileType AVFileTypeMPEG4 = @"public.mpeg-4";
 const AVFileType AVFileTypeQuickTimeMovie = @"com.apple.quicktime-movie";
+const AVFileType AVFileTypeQuickTimeAudio = @"com.apple.quicktime-audio";
+const AVFileType AVFileTypeAppleM4V = @"com.apple.m4v-video";
 const AVFileType AVFileTypeAppleM4A = @"com.apple.m4a-audio";
+const AVFileType AVFileType3GPP = @"public.3gpp";
+const AVFileType AVFileType3GPP2 = @"public.3gpp2";
+const AVFileType AVFileTypeCoreAudioFormat = @"com.apple.coreaudio-format";
+const AVFileType AVFileTypeWAVE = @"com.microsoft.waveform-audio";
+const AVFileType AVFileTypeAIFF = @"public.aiff-audio";
+const AVFileType AVFileTypeAIFC = @"public.aifc-audio";
+const AVFileType AVFileTypeAMR = @"org.3gpp.adaptive-multi-rate-audio";
+const AVFileType AVFileTypeMPEGLayer3 = @"public.mp3";
+const AVFileType AVFileTypeSunAU = @"public.au-audio";
+const AVFileType AVFileTypeAC3 = @"public.ac3-audio";
+const AVFileType AVFileTypeEnhancedAC3 = @"public.enhanced-ac3-audio";
+const AVFileType AVFileTypeJPEG = @"public.jpeg";
+const AVFileType AVFileTypeDNG = @"com.adobe.raw-image";
+const AVFileType AVFileTypeHEIC = @"public.heic";
+const AVFileType AVFileTypeAVCI = @"public.avci";
+const AVFileType AVFileTypeHEIF = @"public.heif";
+const AVFileType AVFileTypeTIFF = @"public.tiff";
+const AVFileType AVFileTypeAppleiTT = @"com.apple.itunes-timed-text";
+const AVFileType AVFileTypeSCC = @"com.scenarist.closed-caption";
+const AVFileType AVFileTypeAHAP = @"public.haptics-content";
+const AVFileType AVFileTypeDICOM = @"org.nema.dicom";
 
 const AVAudioTimePitchAlgorithm AVAudioTimePitchAlgorithmTimeDomain = @"TimeDomain";
 const AVAudioTimePitchAlgorithm AVAudioTimePitchAlgorithmSpectral = @"Spectral";
@@ -181,6 +207,18 @@ const AVMetadataKey AVMetadataID3MetadataKeyUserURL = @"WXXX";
 
 // QuickTime four-character identifiers reported by macOS 26.7.3.
 const AVMetadataKeySpace AVMetadataKeySpaceQuickTimeUserData = @"udta";
+
+// Values observed through the public symbols on macOS 26.7.3 (black-box observation). The QuickTime metadata key
+// space is the format's four-character code; the content identifier key is the documented reverse-DNS key name.
+// AVAppleMakerNote_AssetIdentifier is private: it is the string "17" there. Test: tests/first-launch-closure-private-names.m
+const AVMetadataKeySpace AVMetadataKeySpaceQuickTimeMetadata = @"mdta";
+const AVMetadataKey AVMetadataQuickTimeMetadataKeyContentIdentifier = @"com.apple.quicktime.content.identifier";
+NSString *const AVAppleMakerNote_AssetIdentifier = @"17";
+
+// Public documentation names the ISO user data format by its registry "org.mp4ra"; the key space value
+// "uiso" is the prefix of the item identifiers (uncertain: not probed on macOS). Test: tests/src/avfoundation_asset_metadata.m
+const AVMetadataKeySpace AVMetadataKeySpaceISOUserData = @"uiso";
+const AVMetadataFormat AVMetadataFormatISOUserData = @"org.mp4ra";
 const AVMetadataKey AVMetadataQuickTimeUserDataKeyTaggedCharacteristic = @"tagc";
 
 const AVCaptureSessionPreset AVCaptureSessionPresetPhoto = @"AVCaptureSessionPresetPhoto";

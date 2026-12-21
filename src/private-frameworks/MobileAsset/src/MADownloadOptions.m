@@ -22,6 +22,52 @@
 
 @implementation MADownloadOptions
 
+@synthesize discretionary = _discretionary;
+@synthesize allowsCellularAccess = _allowsCellularAccess;
+@synthesize allowsExpensiveAccess = _allowsExpensiveAccess;
+@synthesize timeoutIntervalForResource = _timeoutIntervalForResource;
+
+- (instancetype)init
+{
+	self = [super init];
+	if (self) {
+		_discretionary = YES;
+		_allowsCellularAccess = NO;
+		_allowsExpensiveAccess = YES;
+		_timeoutIntervalForResource = -1;
+		_additionalServerParams = nil;
+	}
+	return self;
+}
+
+- (void)dealloc
+{
+	[_additionalServerParams release];
+	_additionalServerParams = nil;
+	[super dealloc];
+}
+
+- (NSMutableDictionary<NSString *, id> *)additionalServerParams
+{
+	NSMutableDictionary<NSString *, id> *params = nil;
+	@synchronized (self) {
+		params = [[_additionalServerParams retain] autorelease];
+	}
+	return params;
+}
+
+- (void)setAdditionalServerParams:(NSMutableDictionary<NSString *, id> *)additionalServerParams
+{
+	NSMutableDictionary<NSString *, id> *previous = nil;
+	@synchronized (self) {
+		if (_additionalServerParams != additionalServerParams) {
+			previous = _additionalServerParams;
+			_additionalServerParams = [additionalServerParams retain];
+		}
+	}
+	[previous release];
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

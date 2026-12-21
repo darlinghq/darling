@@ -382,6 +382,11 @@ static struct waiting4attach *waiting4attach_find(jobmgr_t jm, job_t j);
 #define MACHSERVICE_HASH_SIZE	37
 
 #define LABEL_HASH_SIZE 53
+struct machservice_mask {
+	SLIST_ENTRY(machservice_mask) sle;
+	char name[];
+};
+
 struct jobmgr_s {
 	kq_callback kqjobmgr_callback;
 	LIST_ENTRY(jobmgr_s) xpc_le;
@@ -398,6 +403,7 @@ struct jobmgr_s {
 	LIST_HEAD(, job_s) label_hash[LABEL_HASH_SIZE];
 	LIST_HEAD(, job_s) active_jobs[ACTIVE_JOB_HASH_SIZE];
 	LIST_HEAD(, machservice) ms_hash[MACHSERVICE_HASH_SIZE];
+	SLIST_HEAD(, machservice_mask) masked_services;
 	LIST_HEAD(, job_s) global_env_jobs;
 	mach_port_t jm_port;
 	mach_port_t req_port;
@@ -475,6 +481,7 @@ static void jobmgr_callback(void *obj, struct kevent *kev);
 static void jobmgr_setup_env_from_other_jobs(jobmgr_t jm);
 static void jobmgr_export_env_from_other_jobs(jobmgr_t jm, launch_data_t dict);
 static struct machservice *jobmgr_lookup_service(jobmgr_t jm, const char *name, bool check_parent, pid_t target_pid);
+static void jobmgr_unmask_service(jobmgr_t jm, const char *name);
 static void jobmgr_logv(jobmgr_t jm, int pri, int err, const char *msg, va_list ap) __attribute__((format(printf, 4, 0)));
 static void jobmgr_log(jobmgr_t jm, int pri, const char *msg, ...) __attribute__((format(printf, 3, 4)));
 static void jobmgr_log_perf_statistics(jobmgr_t jm, bool signal_children);
@@ -1311,6 +1318,12 @@ jobmgr_remove(jobmgr_t jm)
 		}
 
 		job_remove(ji);
+	}
+
+	struct machservice_mask *mask;
+	while ((mask = SLIST_FIRST(&jm->masked_services))) {
+		SLIST_REMOVE_HEAD(&jm->masked_services, sle);
+		free(mask);
 	}
 
 	struct waiting4attach *w4ai = NULL;
@@ -6498,7 +6511,10 @@ machservice_new(job_t j, const char *name, mach_port_t *serviceport, bool pid_lo
 	 * uniquify the names ourselves to avoid collisions. This is just easier.
 	 */
 	if (!(j->dedicated_instance || j->domain_owner || j->user_xpc_service)) {
-		LIST_INSERT_HEAD(&where2put->ms_hash[hash_ms(ms->name)], ms, name_hash_sle);	
+		LIST_INSERT_HEAD(&where2put->ms_hash[hash_ms(ms->name)], ms, name_hash_sle);
+		if (!pid_local) {
+			jobmgr_unmask_service(where2put, ms->name);
+		}
 	}
 	LIST_INSERT_HEAD(&port_hash[HASH_PORT(ms->port)], ms, port_hash_sle);
 
@@ -7261,8 +7277,48 @@ jobmgr_delete_anything_with_port(jobmgr_t jm, mach_port_t port)
 	return jm;
 }
 
-struct machservice *
-jobmgr_lookup_service(jobmgr_t jm, const char *name, bool check_parent, pid_t target_pid)
+static struct machservice_mask *
+jobmgr_find_service_mask(jobmgr_t jm, const char *name)
+{
+	struct machservice_mask *mask;
+
+	SLIST_FOREACH(mask, &jm->masked_services, sle) {
+		if (strcmp(mask->name, name) == 0) {
+			return mask;
+		}
+	}
+	return NULL;
+}
+
+static bool
+jobmgr_mask_service(jobmgr_t jm, const char *name)
+{
+	if (jobmgr_find_service_mask(jm, name)) {
+		return true;
+	}
+
+	size_t len = strlen(name) + 1;
+	struct machservice_mask *mask = malloc(sizeof(*mask) + len);
+	if (!mask) {
+		return false;
+	}
+	memcpy(mask->name, name, len);
+	SLIST_INSERT_HEAD(&jm->masked_services, mask, sle);
+	return true;
+}
+
+static void
+jobmgr_unmask_service(jobmgr_t jm, const char *name)
+{
+	struct machservice_mask *mask = jobmgr_find_service_mask(jm, name);
+	if (mask) {
+		SLIST_REMOVE(&jm->masked_services, mask, machservice_mask, sle);
+		free(mask);
+	}
+}
+
+static struct machservice *
+jobmgr_lookup_service_with_mask(jobmgr_t jm, const char *name, bool check_parent, pid_t target_pid, bool *masked)
 {
 	struct machservice *ms;
 	job_t target_j;
@@ -7307,11 +7363,26 @@ jobmgr_lookup_service(jobmgr_t jm, const char *name, bool check_parent, pid_t ta
 		}
 	}
 
-	if (jm->parentmgr == NULL || !check_parent) {
+	if (!check_parent) {
+		return NULL;
+	}
+	if (jobmgr_find_service_mask(jm, name)) {
+		if (masked) {
+			*masked = true;
+		}
+		return NULL;
+	}
+	if (!jm->parentmgr) {
 		return NULL;
 	}
 
-	return jobmgr_lookup_service(jm->parentmgr, name, true, 0);
+	return jobmgr_lookup_service_with_mask(jm->parentmgr, name, true, 0, masked);
+}
+
+static struct machservice *
+jobmgr_lookup_service(jobmgr_t jm, const char *name, bool check_parent, pid_t target_pid)
+{
+	return jobmgr_lookup_service_with_mask(jm, name, check_parent, target_pid, NULL);
 }
 
 mach_port_t
@@ -9166,6 +9237,16 @@ job_mig_register2(job_t j, name_t servicename, mach_port_t serviceport, uint64_t
 			job_log(j, LOG_ERR, "bootstrap_register() erroneously called instead of bootstrap_check_in(). Mach service: %s", servicename);
 			return BOOTSTRAP_NOT_PRIVILEGED;
 		}
+	}
+
+	// An explicit subset may hide an ancestor's service without changing it.
+	if (!per_pid_service && serviceport == MACH_PORT_NULL &&
+	    (j->mgr->properties & BOOTSTRAP_PROPERTY_EXPLICITSUBSET) &&
+	    !jobmgr_mask_service(j->mgr, servicename)) {
+		return BOOTSTRAP_NO_MEMORY;
+	}
+
+	if (ms) {
 		job_checkin(j);
 		machservice_delete(j, ms, false);
 	}
@@ -9192,6 +9273,7 @@ job_mig_look_up2(job_t j, mach_port_t srp, name_t servicename, mach_port_t *serv
 	bool specific_instance = flags & BOOTSTRAP_SPECIFIC_INSTANCE;
 	bool strict_lookup = flags & BOOTSTRAP_STRICT_LOOKUP;
 	bool privileged = flags & BOOTSTRAP_PRIVILEGED_SERVER;
+	bool masked = false;
 
 	if (!j) {
 		return BOOTSTRAP_NO_MEMORY;
@@ -9237,14 +9319,17 @@ job_mig_look_up2(job_t j, mach_port_t srp, name_t servicename, mach_port_t *serv
 			 */
 			if (strict_lookup && privileged) {
 				if (inherited_bootstrap_port == MACH_PORT_NULL) {
-					ms = jobmgr_lookup_service(j->mgr, servicename, true, 0);
+					ms = jobmgr_lookup_service_with_mask(j->mgr, servicename, true, 0, &masked);
 				}
 			} else {
-				ms = jobmgr_lookup_service(j->mgr, servicename, true, 0);
+				ms = jobmgr_lookup_service_with_mask(j->mgr, servicename, true, 0, &masked);
 			}
 		}
 	}
 
+	if (masked) {
+		return BOOTSTRAP_UNKNOWN_SERVICE;
+	}
 	if (!ms && !per_pid_lookup && !strict_lookup) {
 		ms = job_domain_lookup_user_service(ldc->euid, servicename);
 	}

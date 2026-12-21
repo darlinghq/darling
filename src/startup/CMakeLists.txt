@@ -219,6 +219,11 @@ add_executable(launcher_tmp_test ${CMAKE_SOURCE_DIR}/tests/launcher/tmp.c launch
 target_include_directories(launcher_tmp_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME launcher_tmp COMMAND launcher_tmp_test)
 
+# the prefix's tmp and var directories become links to private/tmp and private/var
+add_executable(launcher_prefix_links_test ${CMAKE_SOURCE_DIR}/tests/launcher/prefix-links.c launcher-tmp.c)
+target_include_directories(launcher_prefix_links_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME launcher_prefix_links COMMAND launcher_prefix_links_test)
+
 # the launcher's mode selection, install prefix and user name rules, and the process tree walk
 add_executable(launcher_mode_test ${CMAKE_SOURCE_DIR}/tests/launcher/mode.c launcher-mode.c launcher-server.c)
 target_include_directories(launcher_mode_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

@@ -98,7 +98,10 @@ vImage_Error VIFormatFromCG(const vImage_CGImageFormat *f, VIFormat *out) {
 
 static void converterFinalize(CFTypeRef cf) {
     struct vImageConverter *c = (struct vImageConverter *)cf;
-    VIPlanDestroy(c->plan);
+    if (c->plan)
+        VIPlanDestroy(c->plan);
+    if (c->cvPlan)
+        VICVPlanDestroy(c->cvPlan);
     if (c->srcSpace)
         CGColorSpaceRelease(c->srcSpace);
     if (c->dstSpace)
@@ -183,6 +186,19 @@ vImageConverterRef vImageConverter_CreateWithCGColorConversionInfo(CGColorConver
     return NULL;
 }
 
+vImageConverterRef VICreateConverterWithCVPlan(VICVPlan *cvPlan, vImage_Flags flags, vImage_Error *error) {
+    struct vImageConverter *c = (struct vImageConverter *)_CFRuntimeCreateInstance(NULL, converterTypeID(), sizeof(struct vImageConverter) - sizeof(CFRuntimeBase), NULL);
+    if (c == NULL) {
+        setError(error, kvImageMemoryAllocationError);
+        return NULL;
+    }
+    memset((char *)c + sizeof(CFRuntimeBase), 0, sizeof(struct vImageConverter) - sizeof(CFRuntimeBase));
+    c->cvPlan = cvPlan;
+    c->flags = flags;
+    setError(error, kvImageNoError);
+    return c;
+}
+
 void vImageConverter_Retain(vImageConverterRef converter) {
     if (converter)
         CFRetain(converter);
@@ -193,10 +209,29 @@ void vImageConverter_Release(vImageConverterRef converter) {
         CFRelease(converter);
 }
 
-unsigned long vImageConverter_GetNumberOfSourceBuffers(const vImageConverterRef converter) { return converter ? 1 : 0; }
-unsigned long vImageConverter_GetNumberOfDestinationBuffers(const vImageConverterRef converter) { return converter ? 1 : 0; }
-const vImageBufferTypeCode *vImageConverter_GetSourceBufferOrder(vImageConverterRef converter) { return converter ? converter->order : NULL; }
-const vImageBufferTypeCode *vImageConverter_GetDestinationBufferOrder(vImageConverterRef converter) { return converter ? converter->order : NULL; }
+unsigned long vImageConverter_GetNumberOfSourceBuffers(const vImageConverterRef converter) {
+    if (!converter)
+        return 0;
+    return converter->cvPlan ? VICVPlanSrcCount(converter->cvPlan) : 1;
+}
+
+unsigned long vImageConverter_GetNumberOfDestinationBuffers(const vImageConverterRef converter) {
+    if (!converter)
+        return 0;
+    return converter->cvPlan ? VICVPlanDstCount(converter->cvPlan) : 1;
+}
+
+const vImageBufferTypeCode *vImageConverter_GetSourceBufferOrder(vImageConverterRef converter) {
+    if (!converter)
+        return NULL;
+    return converter->cvPlan ? VICVPlanSrcOrder(converter->cvPlan) : converter->order;
+}
+
+const vImageBufferTypeCode *vImageConverter_GetDestinationBufferOrder(vImageConverterRef converter) {
+    if (!converter)
+        return NULL;
+    return converter->cvPlan ? VICVPlanDstOrder(converter->cvPlan) : converter->order;
+}
 
 vImage_Error vImageConverter_MustOperateOutOfPlace(const vImageConverterRef converter, const vImage_Buffer *srcs, const vImage_Buffer *dests, vImage_Flags flags) {
     if (converter == NULL)
@@ -205,6 +240,8 @@ vImage_Error vImageConverter_MustOperateOutOfPlace(const vImageConverterRef conv
         return kvImageNullPointerArgument;
     if (flags & ~(vImage_Flags)(kvImagePrintDiagnosticsToConsole | kvImageDoNotTile))
         return kvImageUnknownFlagsBit;
+    if (converter->cvPlan)
+        return kvImageOutOfPlaceOperationRequired;
     // Pixels that grow cannot be written over the pixels still to be read.
     if (converter->d.bpp > converter->s.bpp)
         return kvImageOutOfPlaceOperationRequired;
@@ -216,10 +253,15 @@ vImage_Error vImageConverter_MustOperateOutOfPlace(const vImageConverterRef conv
 vImage_Error vImageConvert_AnyToAny(const vImageConverterRef converter, const vImage_Buffer *srcs, const vImage_Buffer *dests, void *tempBuffer, vImage_Flags flags) {
     if (converter == NULL || srcs == NULL || dests == NULL)
         return kvImageNullPointerArgument;
-    if (flags & ~(vImage_Flags)(kvImagePrintDiagnosticsToConsole | kvImageDoNotTile | kvImageGetTempBufferSize))
+    vImage_Flags allowed = kvImagePrintDiagnosticsToConsole | kvImageDoNotTile | kvImageGetTempBufferSize;
+    if (converter->cvPlan)
+        allowed |= kvImageHighQualityResampling;
+    if (flags & ~allowed)
         return kvImageUnknownFlagsBit;
     if (flags & kvImageGetTempBufferSize)
         return 0;   // no scratch space is needed
+    if (converter->cvPlan)
+        return VICVPlanRun(converter->cvPlan, srcs, dests, flags);
     if (srcs->height < dests->height || srcs->width < dests->width)
         return kvImageRoiLargerThanInputBuffer;
     if (dests->height == 0 || dests->width == 0)

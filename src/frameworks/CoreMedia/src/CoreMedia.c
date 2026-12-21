@@ -24,6 +24,7 @@
 #include <stdio.h>
 
 const CFStringRef kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms = CFSTR("SampleDescriptionExtensionAtoms");
+const CFStringRef kCMFormatDescriptionExtension_VerbatimSampleDescription = CFSTR("VerbatimSampleDescription");
 const CFStringRef kCMSampleAttachmentKey_NotSync = CFSTR("NotSync");
 const CFStringRef kCMSampleAttachmentKey_PartialSync = CFSTR("PartialSync");
 
@@ -62,6 +63,10 @@ const CFStringRef kCMFormatDescriptionYCbCrMatrix_SMPTE_240M_1995 = CFSTR("SMPTE
 const CFStringRef kCMFormatDescriptionYCbCrMatrix_ITU_R_2020 = CFSTR("ITU_R_2020");
 const CFStringRef kCMFormatDescriptionExtension_ContentLightLevelInfo = CFSTR("ContentLightLevelInfo");
 const CFStringRef kCMFormatDescriptionExtension_Depth = CFSTR("Depth");
+// These must equal kCVImageBufferColorPrimariesKey, ...TransferFunctionKey and ...YCbCrMatrixKey (CoreVideo).
+const CFStringRef kCMFormatDescriptionExtension_ColorPrimaries = CFSTR("CVImageBufferColorPrimaries");
+const CFStringRef kCMFormatDescriptionExtension_TransferFunction = CFSTR("CVImageBufferTransferFunction");
+const CFStringRef kCMFormatDescriptionExtension_YCbCrMatrix = CFSTR("CVImageBufferYCbCrMatrix");
 const CFStringRef kCMFormatDescriptionExtension_FormatName = CFSTR("FormatName");
 const CFStringRef kCMFormatDescriptionExtension_FullRangeVideo = CFSTR("FullRangeVideo");
 const CFStringRef kCMFormatDescriptionExtension_MasteringDisplayColorVolume = CFSTR("MasteringDisplayColorVolume");

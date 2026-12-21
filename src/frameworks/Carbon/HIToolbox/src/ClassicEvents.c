@@ -90,6 +90,7 @@ void GetKeys(KeyMap theKeys)
 #include <AE/AE.h>
 #include <AE/AEPrivate.h>
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/MixedModeCallable.h>
 #include <pthread.h>
 #include <stdatomic.h>
 
@@ -298,6 +299,9 @@ static bool recordOf(EventRef event, EventRecord* record)
 
 		GetEventParameter(event, kEventParamDirectObject, typeWindowRef, NULL, sizeof(window), NULL, &window);
 		if (!window || !_HIWindowIsClassic(window))
+			return false;
+		// A window with a picture of its own is updated by the Window Manager, so the program gets no update event (SetWindowPic)
+		if ((kind == kEventWindowUpdate || kind == kEventWindowPaint) && _HIWindowHasPicture(window))
 			return false;
 		record->what = (kind == kEventWindowUpdate || kind == kEventWindowPaint) ? updateEvt : activateEvt;
 		record->message = (unsigned long) window;
@@ -547,7 +551,7 @@ void DisposeAEIdleUPP(AEIdleUPP userUPP)
 
 Boolean InvokeAEIdleUPP(EventRecord* theEvent, SInt32* sleepTime, void* mouseRgn, AEIdleUPP userUPP)
 {
-	return userUPP(theEvent, sleepTime, mouseRgn);
+	return (*_MixedModeCallableProc(userUPP))(theEvent, sleepTime, mouseRgn);
 }
 
 AEFilterUPP NewAEFilterUPP(AEFilterProcPtr userRoutine)
@@ -561,7 +565,7 @@ void DisposeAEFilterUPP(AEFilterUPP userUPP)
 
 Boolean InvokeAEFilterUPP(EventRecord* theEvent, SInt32 returnID, AETransactionID transactionID, const AEAddressDesc* sender, AEFilterUPP userUPP)
 {
-	return userUPP(theEvent, returnID, transactionID, sender);
+	return (*_MixedModeCallableProc(userUPP))(theEvent, returnID, transactionID, sender);
 }
 
 #pragma mark Posting and flushing

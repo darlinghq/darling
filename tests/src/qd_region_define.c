@@ -22,6 +22,7 @@
 // Mac OS X 10.14.4 (i386); the shapes of sloped lines are not compared here (see the notes in QDRegions.c).
 
 #include <ApplicationServices/ApplicationServices.h>
+#include <dlfcn.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -345,8 +346,47 @@ int main(void)
 	expect("BitMapToRegion of nothing", BitMapToRegion(rgn, &bm) == noErr && EmptyRgn(rgn));
 	expect("quirk_bitmap_to_region_arguments: no region", BitMapToRegion(NULL, &bm) == paramErr);
 #ifndef __LP64__
-	bm.rowBytes = (short) 0x8001;
-	expect("quirk_bitmap_to_region_arguments: a pixel map", BitMapToRegion(rgn, &bm) == paramErr);
+	{
+		// a pixel map (the flag in the high bit of rowBytes) is a bitmap when it is one bit deep; the observation on 10.14.4 (i386) is
+		// that deeper ones, and a depth of 0, are refused with paramErr; in the Classic environment (what the classic launcher asks
+		// for with _QDSetWindowPortsOnScreen) the answer is pixmapTooDeepErr, as Inside Macintosh: Imaging With QuickDraw says
+		void (*request)(int) = (void (*)(int)) dlsym(RTLD_DEFAULT, "_QDSetWindowPortsOnScreen");
+		PixMap pm;
+		unsigned char row[2] = {0xF0, 0x0F};
+		RgnHandle one = NewRgn();
+		const int depths[] = {0, 2, 4, 8, 16, 32};
+
+		memset(&pm, 0, sizeof(pm));
+		pm.baseAddr = (Ptr) row;
+		pm.rowBytes = (short) 0x8002;
+		pm.bounds = (Rect) {0, 0, 1, 16};
+		pm.pixelSize = 1;
+		expect("quirk_bitmap_to_region_arguments: a one bit pixel map", BitMapToRegion(rgn, (const BitMap *) &pm) == noErr);
+		expect("a one bit pixel map gives the region of the bits", boundsAre(rgn, 0, 0, 1, 16));
+		for (size_t i = 0; i < sizeof(depths) / sizeof(depths[0]); i++) {
+			char what[80];
+			pm.pixelSize = depths[i];
+			snprintf(what, sizeof(what), "quirk_bitmap_to_region_arguments: a pixel map %d bits deep", depths[i]);
+			expect(what, BitMapToRegion(rgn, (const BitMap *) &pm) == paramErr);
+		}
+		if (request == NULL)
+			expect("_QDSetWindowPortsOnScreen is served", 0);
+		else {
+			request(1);
+			pm.pixelSize = 1;
+			expect("classic: a one bit pixel map", BitMapToRegion(one, (const BitMap *) &pm) == noErr && boundsAre(one, 0, 0, 1, 16));
+			for (size_t i = 0; i < sizeof(depths) / sizeof(depths[0]); i++) {
+				pm.pixelSize = depths[i];
+				expect("classic: a deeper pixel map is pixmapTooDeepErr", BitMapToRegion(one, (const BitMap *) &pm) == -148);
+			}
+			bm.rowBytes = 1;
+			expect("classic: a bitmap", BitMapToRegion(one, &bm) == noErr);
+			request(0);
+			pm.pixelSize = 8;
+			expect("outside Classic the pixel map is paramErr again", BitMapToRegion(one, (const BitMap *) &pm) == paramErr);
+		}
+		DisposeRgn(one);
+	}
 #endif
 	DisposeRgn(l);
 	DisposeRgn(part);

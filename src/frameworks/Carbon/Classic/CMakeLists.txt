@@ -46,6 +46,7 @@ set(CLASSIC_GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/gen)
 set(CLASSIC_GEN_HEADERS ${CLASSIC_GEN_DIR}/classic_traps.h ${CLASSIC_GEN_DIR}/classic_lowmem.h
 	${CLASSIC_GEN_DIR}/classic_layouts.h ${CLASSIC_GEN_DIR}/classic_procinfo.h)
 set(CLASSIC_CFM68K_MARSHAL_HEADER ${CLASSIC_GEN_DIR}/classic_cfm68k_marshal.h)
+set(CLASSIC_EXTRA_DEFS ${CLASSIC_ROOT}/tools/classic-gen/classic-lowmem.yaml)
 # The AppearanceLib and NavigationLib imports, declared in-tree (Multiversal's schema): a second and third --defs, each generated into
 # its own header (classic_<name before the dash>_imports.h).
 set(CLASSIC_IMPORT_DEFS ${CLASSIC_ROOT}/tools/classic-gen/appearance-101.yaml ${CLASSIC_ROOT}/tools/classic-gen/navigation-10.yaml)
@@ -65,11 +66,11 @@ foreach(h IN LISTS CLASSIC_DARLING_HEADERS)
 endforeach()
 add_custom_command(OUTPUT ${CLASSIC_GEN_HEADERS} ${CLASSIC_CFM68K_MARSHAL_HEADER} ${CLASSIC_APPEARANCE_IMPORTS_HEADER} ${CLASSIC_NAVIGATION_IMPORTS_HEADER} ${CLASSIC_GEN_DIR}/GUESS.tsv
 		${CLASSIC_GEN_DIR}/classic_glue_gen.c ${CLASSIC_GEN_DIR}/classic_glue_check.c ${CLASSIC_GEN_DIR}/classic_glue_mocks.c
-	COMMAND ${Python3_EXECUTABLE} -I ${CLASSIC_ROOT}/tools/classic-gen/gen.py --defs ${CLASSIC_DEFS} --defs ${CLASSIC_ROOT}/tools/classic-gen/appearance-101.yaml --defs ${CLASSIC_ROOT}/tools/classic-gen/navigation-10.yaml
+	COMMAND ${Python3_EXECUTABLE} -I ${CLASSIC_ROOT}/tools/classic-gen/gen.py --defs ${CLASSIC_DEFS} --extra-defs ${CLASSIC_EXTRA_DEFS} --defs ${CLASSIC_ROOT}/tools/classic-gen/appearance-101.yaml --defs ${CLASSIC_ROOT}/tools/classic-gen/navigation-10.yaml
 		--out ${CLASSIC_GEN_DIR} --mapping ${CMAKE_CURRENT_SOURCE_DIR}/trap-status.tsv
 		--glue ${CLASSIC_GEN_DIR}/classic_glue_gen.c --check ${CLASSIC_GEN_DIR}/classic_glue_check.c
 		--mocks ${CLASSIC_GEN_DIR}/classic_glue_mocks.c ${CLASSIC_CHECK_HEADER_ARGS}
-	DEPENDS ${CLASSIC_GEN_TOOL}
+	DEPENDS ${CLASSIC_GEN_TOOL} ${CLASSIC_EXTRA_DEFS}
 		${CMAKE_CURRENT_SOURCE_DIR}/trap-status.tsv ${CLASSIC_DEFS_FILES} ${CLASSIC_IMPORT_DEFS}
 	COMMENT "classic-gen: trap and low-memory tables"
 	VERBATIM)
@@ -127,10 +128,13 @@ add_test(NAME classic_nm1_check COMMAND ${Python3_EXECUTABLE} -B -I ${CLASSIC_RO
 # those functions by name and leaves them undefined; the tests link mocks, the ppc slice links Carbon.
 # classic_glue_mocks.c holds weak stand-ins of every Darling function the glue calls (a test's own definition replaces one), and the
 # record of the last call they made (classic_mock_last), for the tests that run 68k code through the glue (check_glue_68k.c).
-add_library(classic_glue STATIC classic_glue.c classic_adb.c classic_callback.c classic_gestalt.c classic_events.c classic_strings.c classic_fixconv.c ${CLASSIC_GEN_DIR}/classic_glue_gen.c
+add_library(classic_glue STATIC classic_glue.c classic_adb.c classic_callback.c classic_callable.c classic_gestalt.c classic_events.c classic_strings.c classic_fixconv.c classic_toolutil.c ${CLASSIC_GEN_DIR}/classic_glue_gen.c
 	${CLASSIC_GEN_DIR}/classic_glue_mocks.c)
 add_dependencies(classic_glue classic_gen_tables)
-target_link_libraries(classic_glue PUBLIC classic_image)
+# -pthread, not find_package(Threads): see src/libpef/tests/CMakeLists.txt (FindThreads can fail under the Darwin target flags).
+target_compile_options(classic_glue PUBLIC -pthread)
+target_link_options(classic_glue PUBLIC -pthread)
+target_link_libraries(classic_glue PUBLIC classic_image ${CMAKE_DL_LIBS})
 target_include_directories(classic_glue PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${CLASSIC_ROOT}/src/startup/mldr/emu/m68k)
 target_compile_options(classic_glue PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 add_executable(test_classic_glue_m1 ${CLASSIC_TESTS}/check_glue_m1.c)
@@ -153,6 +157,10 @@ add_executable(test_classic_strings ${CLASSIC_TESTS}/check_strings.c)
 target_include_directories(test_classic_strings PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_strings PRIVATE classic_glue)
 add_test(NAME classic_strings COMMAND test_classic_strings)
+add_executable(test_classic_toolutil ${CLASSIC_TESTS}/check_toolutil.c)
+target_include_directories(test_classic_toolutil PRIVATE ${CLASSIC_TESTS})
+target_link_libraries(test_classic_toolutil PRIVATE classic_glue)
+add_test(NAME classic_toolutil COMMAND test_classic_toolutil)
 
 # The same generator over the lines of trap-status.tsv that serve the classic Event Manager (plan task T7) and Delay (plan task
 # T5c, which shares the Ticks offset), copied unchanged, so that its tests link only the mocks of these and not those of every other trap.
@@ -191,13 +199,13 @@ add_executable(test_classic_time ${CLASSIC_TESTS}/check_time.c)
 target_include_directories(test_classic_time PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_time PRIVATE classic_glue_events)
 add_test(NAME classic_time COMMAND test_classic_time)
-if(NOT TARGET Threads::Threads)
-	find_package(Threads REQUIRED)
-endif()
 add_executable(test_classic_callable ${CLASSIC_TESTS}/check_callable.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_callable.c)
 target_include_directories(test_classic_callable PRIVATE ${CLASSIC_TESTS} ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(test_classic_callable PRIVATE -Wall -Wextra -Wpedantic)
-target_link_libraries(test_classic_callable PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+# -pthread, not find_package(Threads): see src/libpef/tests/CMakeLists.txt (FindThreads fails under the Darwin target flags).
+target_compile_options(test_classic_callable PRIVATE -pthread)
+target_link_options(test_classic_callable PRIVATE -pthread)
+target_link_libraries(test_classic_callable PRIVATE ${CMAKE_DL_LIBS})
 add_test(NAME classic_callable COMMAND test_classic_callable)
 
 # The same generator over a mapping that picks one trap per stack-slot class (tests/m68k-classic/glue-classes.tsv).
@@ -269,7 +277,7 @@ add_library(classic_grafport STATIC classic_grafport.c classic_grafport_traps.c 
 target_include_directories(classic_grafport PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(classic_grafport PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 target_link_libraries(classic_grafport PUBLIC classic_image classic_glue)
-foreach(check mem mem24 mirror grafport menus qdprocs)
+foreach(check mem mem24 memfam mirror grafport menus qdprocs)
 	add_executable(test_classic_${check} ${CLASSIC_TESTS}/check_${check}.c)
 	target_include_directories(test_classic_${check} PRIVATE ${CLASSIC_TESTS})
 	target_link_libraries(test_classic_${check} PRIVATE classic_mem)
@@ -288,8 +296,11 @@ add_test(NAME classic_stdfile COMMAND test_classic_stdfile)
 set_source_files_properties(classic_nav.c PROPERTIES COMPILE_DEFINITIONS CLASSIC_LATE_BIND)
 # Navigation Services for a CFM-68K program (classic_nav.c) on a mock of Darling's NavDisposeReply: the 68k records are smaller than Darling's, so the
 # canaries after each guest record must stay, the defaults are 0xE4 and the saveFileName of Darling's reply is released.
-add_executable(test_classic_nav ${CLASSIC_TESTS}/check_nav.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_nav.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_callback.c)
+add_executable(test_classic_nav ${CLASSIC_TESTS}/check_nav.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_nav.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_callback.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_callable.c)
 target_compile_definitions(test_classic_nav PRIVATE CLASSIC_LATE_BIND)
+target_compile_options(test_classic_nav PRIVATE -pthread)
+target_link_options(test_classic_nav PRIVATE -pthread)
+target_link_libraries(test_classic_nav PRIVATE ${CMAKE_DL_LIBS})
 target_compile_options(test_classic_nav PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_classic_nav PRIVATE ${CLASSIC_TESTS} ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME classic_nav COMMAND test_classic_nav)
@@ -310,17 +321,27 @@ target_link_libraries(test_classic_pack6 PRIVATE classic_mem)
 add_test(NAME classic_pack6 COMMAND test_classic_pack6)
 # The old-style and working directory File Manager calls (classic_files.c) on mocks of Darling's File Manager and on the classic layer's table of
 # working directories.
-add_executable(test_classic_files ${CLASSIC_TESTS}/check_files.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_files.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_video.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_toolbox.c)
+add_executable(test_classic_files ${CLASSIC_TESTS}/check_files.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_files.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_sounddrv.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_video.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_toolbox.c)
 target_compile_definitions(test_classic_files PRIVATE CLASSIC_LATE_BIND)
+# the classic layer keeps 32-bit pointers in its records: a name buffer of its own has to be at an address below 4 GiB, as a static one is in a non-PIE program
+target_link_options(test_classic_files PRIVATE -no-pie)
+target_compile_options(test_classic_files PRIVATE -fno-pie)
 target_compile_options(test_classic_files PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_classic_files PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_files PRIVATE classic_mem)
 add_test(NAME classic_files COMMAND test_classic_files)
+# The Sound Driver (classic_sounddrv.c): the synthesizers' records rendered and measured, the Device Manager calls and the volume, with the hardware ticked by hand.
+add_executable(test_classic_sounddrv ${CLASSIC_TESTS}/check_sounddrv.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_sounddrv.c)
+target_compile_options(test_classic_sounddrv PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_classic_sounddrv PRIVATE ${CLASSIC_TESTS} ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_classic_sounddrv PRIVATE classic_mem m pthread)
+add_test(NAME classic_sounddrv COMMAND test_classic_sounddrv)
+set_tests_properties(classic_sounddrv PROPERTIES SKIP_RETURN_CODE 77)
 # Windows in the application's own storage (classic_windows.c) on mocks of Darling's Window Manager.
 add_executable(test_classic_windows ${CLASSIC_TESTS}/check_windows.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_windows.c)
 target_compile_definitions(test_classic_windows PRIVATE CLASSIC_LATE_BIND)
-# the test makes the table's allocation fail, and checks that the table's lock is held while it grows
-target_link_options(test_classic_windows PRIVATE -Wl,--wrap=realloc -Wl,--wrap=pthread_mutex_lock -Wl,--wrap=pthread_mutex_unlock -pthread)
+# the test makes the table's allocation fail, checks that the table's lock is held while it grows, and drives the idle-wait clock
+target_link_options(test_classic_windows PRIVATE -Wl,--wrap=realloc -Wl,--wrap=pthread_mutex_lock -Wl,--wrap=pthread_mutex_unlock -Wl,--wrap=gettimeofday -pthread)
 target_compile_options(test_classic_windows PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_classic_windows PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_windows PRIVATE classic_glue classic_grafport)

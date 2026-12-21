@@ -105,7 +105,7 @@ typedef UserEventProcPtr UserEventUPP;
 
 #define NewNColorChangedUPP(userRoutine) ((NColorChangedUPP) (userRoutine))
 #define DisposeNColorChangedUPP(userUPP)
-#define InvokeNColorChangedUPP(userData, newColor, userUPP) (*(userUPP))(userData, newColor)
+void InvokeNColorChangedUPP(SRefCon userData, NPMColor* newColor, NColorChangedUPP userUPP);
 
 // What NPickColor() takes and returns. The colour is the one to start with, and the picked colour when
 // the user accepted it (newColorChosen).

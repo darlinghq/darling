@@ -14,7 +14,9 @@
 //     documentation); a document named in argv still goes to application:openFiles: (macOS 26.7.3).
 // Opening an application that is running sends it 'rapp' (applicationShouldHandleReopen:...), and a
 // document sent to it arrives as 'odoc' in the same process.
-// The sequences are the ones observed on macOS (10.14.4 and 26.7.3).
+// The sequences are the ones observed on macOS (10.14.4 and 26.7.3). "open -a" with a path to the
+// application through a symbolic link is the same plain launch: open(1) documents -a without files as
+// launching the application, so it is not handed itself as a document (not observed on macOS).
 //
 // The program builds two throw-away app bundles from its own executable, registers them with
 // LSRegisterURL, drives "open" and direct launches, and the bundles record their callbacks in a
@@ -335,6 +337,21 @@ static void Scenario(NSString *root, NSString *exe, NSString *bundleID, NSString
 		@"openUntitledFile [current event aevt/oapp]",
 		@"didFinishLaunching default=1 [current event aevt/oapp]" ]);
 	Reset(bundleID, pid);
+
+	// The same through a directory that is a symbolic link.
+	NSString *linkDir = [root stringByAppendingPathComponent:[bundleID stringByAppendingString:@"-link"]];
+	CHECK(symlink([root fileSystemRepresentation], [linkDir fileSystemRepresentation]) == 0);
+	NSString *linkedApp = [linkDir stringByAppendingPathComponent:[app lastPathComponent]];
+	rc = Open(@[ @"-a", linkedApp ]);
+	CHECK(rc == 0);
+	CHECK(WaitForLog(bundleID, @"didFinishLaunching", 20));
+	pid = pid_of(bundleID);
+	Expect(@"plain launch through a link", bundleID, @[ willFinish,
+		@"shouldOpenUntitledFile [current event aevt/oapp]",
+		@"openUntitledFile [current event aevt/oapp]",
+		@"didFinishLaunching default=1 [current event aevt/oapp]" ]);
+	Reset(bundleID, pid);
+	unlink([linkDir fileSystemRepresentation]);
 
 	// Two documents at launch arrive together (one call with both when openFiles: is implemented).
 	rc = Open(@[ @"-a", app, doc2, doc3 ]);

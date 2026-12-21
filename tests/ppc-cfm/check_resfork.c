@@ -16,7 +16,32 @@ static struct {
 	uint8_t seen[256];  /* the first bytes of the file at path when the host was called (data_fork only) */
 	size_t seen_length;
 	enum cfm_resfork_status answer, sidecar_answer;
+	unsigned stand_calls;  /* calls of __ResourceFileStandsFor */
+	int stand_refnum;
+	char stand_path[TMP_PATH];
 } fake;
+
+enum { FAKE_CURRENT_RESFILE = 7 };
+
+static int16_t fake_cur_res_file(void) { return FAKE_CURRENT_RESFILE; }
+
+static int16_t fake_stands_for(int16_t refnum, const char *path)
+{
+	fake.stand_calls++;
+	fake.stand_refnum = refnum;
+	snprintf(fake.stand_path, sizeof fake.stand_path, "%s", path);
+	return 0;
+}
+
+static cfm_routine fake_find(void *ctx, const char *name)
+{
+	(void)ctx;
+	if (strcmp(name, "CurResFile") == 0)
+		return (cfm_routine)fake_cur_res_file;
+	if (strcmp(name, "__ResourceFileStandsFor") == 0)
+		return (cfm_routine)fake_stands_for;
+	return NULL;
+}
 
 static enum cfm_resfork_status fake_open(void *ctx, const char *path, int data_fork, char *err, size_t cap)
 {
@@ -44,6 +69,7 @@ static void new_host(struct cfm_host *h, enum cfm_resfork_status answer)
 	memset(h, 0, sizeof *h);
 	memset(&fake, 0, sizeof fake);
 	h->open_resource_file = fake_open;
+	h->find_routine = fake_find;
 	fake.answer = answer;
 }
 
@@ -70,6 +96,7 @@ static void test_bare(void)
 	CHECK("a bare file's fork is opened as the resource fork of the file itself, by its path",
 		cfm_resfork_open("/the/app", &file, &h, err, sizeof err) == CFM_RESFORK_OPENED && fake.calls == 1
 		&& strcmp(fake.path, "/the/app") == 0 && fake.data_fork == 0);
+	CHECK("the fork of the file itself is not made to stand for the file: it is the file", fake.stand_calls == 0);
 	new_host(&h, CFM_RESFORK_NONE);
 	CHECK("a file with no fork is none, and not an error",
 		cfm_resfork_open("/the/app", &file, &h, err, sizeof err) == CFM_RESFORK_NONE && fake.calls == 1);
@@ -95,6 +122,9 @@ static void test_bare(void)
 		CHECK("a bare file with no attribute and a .rsrc sidecar opens the sidecar as a data-fork resource file",
 			cfm_resfork_open(app, NULL, &h, err, sizeof err) == CFM_RESFORK_OPENED && fake.calls == 2
 			&& strcmp(fake.path, sidecar) == 0 && fake.data_fork == 1 && fake.seen_length == sizeof bytes);
+		CHECK("and the open resource file stands for the application file, not for the sidecar (a program finds its own file's name "
+			"and folder with PBGetFCBInfo on its resource file and opens it)",
+			fake.stand_calls == 1 && fake.stand_refnum == FAKE_CURRENT_RESFILE && strcmp(fake.stand_path, app) == 0);
 		new_host(&h, CFM_RESFORK_NONE);
 		fake.sidecar_answer = CFM_RESFORK_NONE;
 		CHECK("a .rsrc sidecar that is not a resource file is a failure",
@@ -166,6 +196,8 @@ static void test_appledouble(void)
 		cfm_resfork_open(app, NULL, &h, err, sizeof err) == CFM_RESFORK_OPENED && fake.calls == 2
 		&& strcmp(fake.path, sidecar) != 0 && fake.data_fork == 1 && fake.seen_length == sizeof fork
 		&& memcmp(fake.seen, fork, sizeof fork) == 0);
+	CHECK("the open resource file stands for the application file, not for the temporary file",
+		fake.stand_calls == 1 && fake.stand_refnum == FAKE_CURRENT_RESFILE && strcmp(fake.stand_path, app) == 0);
 	CHECK("and the temporary file stays, as the path of the open resource file", files_in(tmp_dir) == 3);
 	cfm_resfork_remove_temporaries();
 	CHECK("until it is removed (at exit)", files_in(tmp_dir) == 2);
@@ -228,6 +260,8 @@ static void test_carried(void)
 		&& fake.data_fork == 1 && strncmp(fake.path, prefix, strlen(prefix)) == 0);
 	CHECK("the file held exactly the fork's bytes when the host looked", fake.seen_length == sizeof fork
 		&& memcmp(fake.seen, fork, fake.seen_length) == 0);
+	CHECK("the open resource file stands for the application file (a path that cannot be resolved is passed as it is)",
+		fake.stand_calls == 1 && fake.stand_refnum == FAKE_CURRENT_RESFILE && strcmp(fake.stand_path, "/the/app") == 0);
 	CHECK("and stays while the file is open", access(fake.path, F_OK) == 0 && files_in(tmp_dir) == 1);
 	cfm_resfork_remove_temporaries();
 	CHECK("and is gone when the temporaries are removed (at exit)", access(fake.path, F_OK) != 0 && files_in(tmp_dir) == 0);
@@ -235,7 +269,7 @@ static void test_carried(void)
 	new_host(&h, CFM_RESFORK_FAILED);
 	CHECK("a host that fails is a failure, with its sentence, and the file is gone too",
 		cfm_resfork_open("/the/app", &file, &h, err, sizeof err) == CFM_RESFORK_FAILED && strcmp(err, "the fake refuses") == 0
-		&& files_in(tmp_dir) == 0);
+		&& files_in(tmp_dir) == 0 && fake.stand_calls == 0);
 	new_host(&h, CFM_RESFORK_NONE);
 	CHECK("a carried fork that is not a resource file is a failure, because the file said it had one",
 		cfm_resfork_open("/the/app", &file, &h, err, sizeof err) == CFM_RESFORK_FAILED

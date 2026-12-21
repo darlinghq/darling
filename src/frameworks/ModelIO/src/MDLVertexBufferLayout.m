@@ -52,6 +52,17 @@
     return [[MDLVertexBufferLayout allocWithZone:zone] initWithStride:_stride];
 }
 
+- (BOOL)isEqual:(id)object
+{
+    return object == self || ([object isKindOfClass:[MDLVertexBufferLayout class]] &&
+                              _stride == ((MDLVertexBufferLayout *) object)->_stride);
+}
+
+- (NSUInteger)hash
+{
+    return _stride;
+}
+
 MDL_STUB_FORWARDING
 
 @end

@@ -8,6 +8,7 @@
 #include <string.h>
 #include <sys/time.h>
 
+#include "classic_auxwin.h"
 #include "classic_be.h"
 #include "classic_glue.h"
 #include "classic_grafport.h"
@@ -382,12 +383,19 @@ static void put_global(const char *name, void *value)
 		classic_put32(low_memory + at, (uint32_t)(uintptr_t)value);
 }
 
-/* InitWindows: the global GrayRgn, the desktop region (Inside Macintosh volume I, Window Manager, "Summary"; MacWindows.c). The
-   Window Manager port takes memory of the application's heap, so it is made when GetWMgrPort first asks for it, and the global
-   WMgrPort names it from then on. */
+/* InitWindows: creates the Window Manager port and sets the global GrayRgn, the desktop region (Inside Macintosh: Macintosh
+   Toolbox Essentials, Window Manager, "Initializing the Window Manager"; MacWindows.c). The port takes memory of the
+   application's heap, so it is made here, during the application's initial heap setup. */
 void classic_windows_init(void)
 {
+	void *port = NULL;
+
+	_HIWindowGetWMgrPort(&port);
+	put_global("WMgrPort", port);
+	put_global("WMgrCPort", port);
 	put_global("GrayRgn", GetGrayRgn());
+	/* The Window Manager creates its port through QuickDraw port initialization, which makes the new port current. */
+	classic_SetPort(port);
 }
 
 void classic_GetWMgrPort(void *port_out)
@@ -431,35 +439,21 @@ void classic_SetWinColor(void *window, void *color_table)
    record NIL, and the default window color table (wctb 0: five entries, content, frame, text, highlight and title bar part codes 0 to 4).
    GUESS WC1: the colors of the default table (content and title bar white, frame, text and highlight black), which the book does not
    give as numbers. The record and its table are made when first asked for and are the same handles from then on. */
-enum { AUXWIN_SIZE = 28, AUXWIN_CTABLE = 8, WCTB_ENTRIES = 5, CTAB_HEADER = 8, CTAB_ENTRY = 8 };
-
 static void *default_aux_win;
 
 static void *make_default_aux_win(void)
 {
-	static const uint16_t colors[WCTB_ENTRIES] = { 0xFFFF, 0x0000, 0x0000, 0x0000, 0xFFFF };
-	uint8_t **table_handle = classic_NewHandleClear(CTAB_HEADER + WCTB_ENTRIES * CTAB_ENTRY), **aux_handle;
-	uint8_t *table;
-	int i;
+	uint8_t **table_handle = classic_NewHandleClear(CLASSIC_WCTB_SIZE), **aux_handle;
 
 	if (!table_handle)
 		return NULL;
-	aux_handle = classic_NewHandleClear(AUXWIN_SIZE);
+	aux_handle = classic_NewHandleClear(CLASSIC_AUXWIN_SIZE);
 	if (!aux_handle) {
 		classic_DisposeHandle(table_handle);
 		return NULL;
 	}
-	table = *table_handle;
-	classic_put16(table + 6, WCTB_ENTRIES - 1);  /* ctSize: the number of entries less one */
-	for (i = 0; i < WCTB_ENTRIES; i++) {
-		uint8_t *entry = table + CTAB_HEADER + i * CTAB_ENTRY;
-
-		classic_put16(entry, (uint16_t)i);
-		classic_put16(entry + 2, colors[i]);
-		classic_put16(entry + 4, colors[i]);
-		classic_put16(entry + 6, colors[i]);
-	}
-	classic_put32(*aux_handle + AUXWIN_CTABLE, (uint32_t)(uintptr_t)table_handle);
+	classic_wctb_fill(*table_handle);
+	classic_auxwin_fill(*aux_handle, (uint32_t)(uintptr_t)table_handle);
 	return aux_handle;
 }
 

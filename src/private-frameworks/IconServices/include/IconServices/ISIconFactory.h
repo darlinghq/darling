@@ -17,8 +17,11 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <IconServices/ISIcon.h>
 
-@interface ISIconFactory : NSObject
+@interface ISIconFactory : ISIcon
+
+- (id)initWithBundleURL:(NSURL *)url type:(NSString *)type;
+- (id)initWithURL:(NSURL *)url;
 
 @end

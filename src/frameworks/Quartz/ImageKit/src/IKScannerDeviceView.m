@@ -21,4 +21,9 @@
 
 @implementation IKScannerDeviceView
 @synthesize delegate = _delegate;
+
+- (void)commonInit
+{
+}
+
 @end

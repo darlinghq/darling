@@ -5,11 +5,11 @@
 //
 // Supported opcodes: the header and no-op records, comments (given to the comment procedure of the port), clip, colors, pen and
 // pattern state, rectangle, oval, round rectangle, arc and line drawing, and the pixel opcodes PackBitsRect, PackBitsRgn,
+// the four text-drawing opcodes LongText, DHText, DVText and DHDVText,
 // DirectBitsRect and DirectBitsRgn (1-8 bit indexed with a color table, 16 and 32 bit direct;
 // the region of the *Rgn forms is skipped), the unpacked BitsRect and BitsRgn, and the QuickTime opcodes CompressedQuickTime and
 // UncompressedQuickTime for images that ImageIO decodes (TIFF, JPEG, PNG, GIF, BMP; the matrix
-// is taken as the identity, the matte and the mask are skipped). Text opcodes are skipped (playback draws no
-// text). Any other opcode stops the playback with QDError set to
+// is taken as the identity, the matte and the mask are skipped). Any other opcode stops the playback with QDError set to
 // pictureDataErr; what was drawn before it stays drawn. A version 1 picture has the same opcodes and operands, but its opcodes
 // are single bytes and nothing pads its operands to even offsets.
 // Reference: Imaging With QuickDraw, Appendix A; Inside Macintosh volume I, QuickDraw, "Pictures" (the version 1 format).
@@ -54,6 +54,7 @@ void RGBForeColor(const RGBColor *);
 void RGBBackColor(const RGBColor *);
 void MoveTo(short, short);
 void LineTo(short, short);
+void DrawText(const void *, short, short);
 void FrameRect(const Rect *);
 void PaintRect(const Rect *);
 void EraseRect(const Rect *);
@@ -362,6 +363,7 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 	if (version1) skip(&r, 2);
 	else if (u16(&r) != 0x0011 || u16(&r) != 0x02FF) return kQDPictUnsupportedOpcode;
 	Point pen = {0, 0};
+	Point textAt = {0, 0};  // the initial PICT text location; DHText, DVText and DHDVText offset it
 	CQDProcsPtr procs = port->grafProcs;
 	short ovalH = 0, ovalW = 0;   // OvSize, for the round rectangles
 	QDPattern fill;
@@ -378,7 +380,7 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 		switch (op) {
 			case 0x0000: case 0x001E: break;                        // NOP, DefHilite
 			case 0x001F: skip(&r, 6); break;                        // OpColor: the color of the blend modes
-			case 0x0010: skip(&r, 8); break;                        // TxRatio: the scale of the text, which is skipped
+			case 0x0010: skip(&r, 8); break;                        // TxRatio: the scale of text (not yet implemented)
 			case 0x000B: ovalH = (short) u16(&r); ovalW = (short) u16(&r); break;   // OvSize
 			case 0x0006: case 0x000E: case 0x000F: skip(&r, 4); break; // SpExtra, OvSize, the color constants: no effect on the playback
 			case 0x00FF: return noErr;                              // OpEndPic
@@ -443,10 +445,40 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 				}
 				break;
 			}
-			case 0x0028: skip(&r, 4); skip(&r, u8(&r)); break;  // LongText
-			case 0x0029: case 0x002A: skip(&r, 1); skip(&r, u8(&r)); break; // DHText, DVText
-			case 0x002B: skip(&r, 2); skip(&r, u8(&r)); break;  // DHDVText
-			case 0x002C: { unsigned n = u16(&r); skip(&r, n); break; }        // fontName
+			case 0x0028: {                                                   // LongText
+				textAt = point(&r);
+				unsigned n = u8(&r);
+				const uint8_t *text = r.p;
+				skip(&r, n);
+				if (!r.bad) { MoveTo(mx(&m, textAt.h), my(&m, textAt.v)); DrawText(text, 0, (short) n); }
+				break;
+			}
+			case 0x0029: {                                                   // DHText
+				unsigned dh = u8(&r), n = u8(&r);
+				const uint8_t *text = r.p;
+				skip(&r, n);
+				textAt.h += dh;
+				if (!r.bad) { MoveTo(mx(&m, textAt.h), my(&m, textAt.v)); DrawText(text, 0, (short) n); }
+				break;
+			}
+			case 0x002A: {                                                   // DVText
+				unsigned dv = u8(&r), n = u8(&r);
+				const uint8_t *text = r.p;
+				skip(&r, n);
+				textAt.v += dv;
+				if (!r.bad) { MoveTo(mx(&m, textAt.h), my(&m, textAt.v)); DrawText(text, 0, (short) n); }
+				break;
+			}
+			case 0x002B: {                                                   // DHDVText
+				unsigned dh = u8(&r), dv = u8(&r), n = u8(&r);
+				const uint8_t *text = r.p;
+				skip(&r, n);
+				textAt.h += dh;
+				textAt.v += dv;
+				if (!r.bad) { MoveTo(mx(&m, textAt.h), my(&m, textAt.v)); DrawText(text, 0, (short) n); }
+				break;
+			}
+			case 0x002C: { unsigned n = u16(&r); skip(&r, n); break; }       // fontName
 			case 0x00A0: {                                                    // ShortComment
 				short kind = (short) u16(&r);
 				if (procs && procs->commentProc) procs->commentProc(kind, 0, NULL);

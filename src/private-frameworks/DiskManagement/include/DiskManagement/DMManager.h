@@ -30,7 +30,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 - (void)setDefaultDASession:(DASessionRef)session;
 - (DASessionRef)defaultDASession;
+- (DADiskRef)copyRootDisk:(int *)error CF_RETURNS_RETAINED;
 - (DADiskRef)copyWholeDiskForDisk:(DADiskRef)disk error:(int *)error CF_RETURNS_RETAINED;
+- (void)done;
 
 - (BOOL)unmountDisk:(DADiskRef)disk entireDisk:(BOOL)entireDisk force:(BOOL)force;
 - (BOOL)unmountDisk:(DADiskRef)disk entireDisk:(BOOL)entireDisk force:(BOOL)force errorDict:(NSDictionary **)error;
