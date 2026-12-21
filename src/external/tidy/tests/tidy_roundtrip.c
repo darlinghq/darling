@@ -3,15 +3,13 @@
 #include <stdio.h>
 #include <string.h>
 #include <tidy.h>
-#include <tidybuffio.h>
+#include <buffio.h>
 
 #define CHECK_TRUE(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d %s\n", __FILE__, __LINE__, #c); return 1; } } while (0)
 
 int main(void) {
-	const char *version = tidyLibraryVersion();
-	CHECK_TRUE(version != NULL && version[0] != '\0');
-	CHECK_TRUE(tidyReleaseDate() != NULL);
-	printf("tidy %s %s\n", version, tidyReleaseDate());
+	CHECK_TRUE(tidyReleaseDate() != NULL && tidyReleaseDate()[0] != '\0');
+	printf("tidy release %s\n", tidyReleaseDate());
 
 	TidyDoc doc = tidyCreate();
 	CHECK_TRUE(doc != NULL);
