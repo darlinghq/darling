@@ -60,6 +60,10 @@ enum launcher_privilege
 // environment plays no part.
 enum launcher_privilege launcherClassifyPrivilege(bool euidRoot, bool secureExec, bool capabilities);
 
+// Whether a DARLING_NONROOT or DARLING_ROOTLESS setting enables its mode: a value that starts with
+// '1', 't' or 'T'. Any other value, including an empty one, does not.
+bool launcherSettingEnabled(const char* value);
+
 // Chooses the mode from whether the process has root's power and from the
 // DARLING_NONROOT and DARLING_ROOTLESS settings (a value starting with '1', 't' or
 // 'T' enables one; DARLING_NONROOT wins if both are set).

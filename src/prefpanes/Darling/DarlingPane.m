@@ -171,6 +171,13 @@ static void DrawGlyph(NSString *identifier)
         [p setLineWidth:1.2];
         [p appendBezierPathWithArcWithCenter:NSMakePoint(10, 9) radius:5.2 startAngle:-45 endAngle:45];
         [p stroke];
+    } else if ([identifier isEqualToString:@"classic"]) {
+        // a compact computer: the case, its screen and the slot under it
+        p = RoundedRect(NSMakeRect(4.5, 2.5, 9, 13), 1.5);
+        [p setLineWidth:1.3];
+        [p stroke];
+        [[NSBezierPath bezierPathWithRect:NSMakeRect(6.3, 8.3, 5.4, 5)] fill];
+        [[NSBezierPath bezierPathWithRect:NSMakeRect(9.5, 4.8, 2.5, 1)] fill];
     } else if ([identifier isEqualToString:@"metal"]) {
         // bars of a chart
         [[NSBezierPath bezierPathWithRect:NSMakeRect(3.5, 4, 3, 5)] fill];
@@ -196,6 +203,7 @@ static NSImage *DrawIconForSection(NSString *identifier)
         @"security": [NSColor colorWithCalibratedRed:0.82 green:0.25 blue:0.25 alpha:1],
         @"sound": [NSColor colorWithCalibratedRed:0.86 green:0.33 blue:0.55 alpha:1],
         @"metal": [NSColor colorWithCalibratedRed:0.18 green:0.58 blue:0.66 alpha:1],
+        @"classic": [NSColor colorWithCalibratedRed:0.48 green:0.42 blue:0.36 alpha:1],
         @"applications": [NSColor colorWithCalibratedRed:0.90 green:0.42 blue:0.20 alpha:1],
     };
     NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(kIconSize, kIconSize)];
@@ -347,6 +355,8 @@ static CGFloat HeightOfText(NSString *text, NSFont *font, CGFloat width)
 
     if ([section.identifier isEqualToString:@"applications"])
         [self addApplicationControlsToView:view section:section y:&y];
+    if ([section.identifier isEqualToString:@"classic"])
+        [self addClassicProgramsToView:view section:section y:&y];
 
     if ([section.systemSettings count] != 0) {
         if ([section.userSettings count] != 0) {
@@ -460,6 +470,55 @@ static NSString *DisplayNameOfBundle(NSBundle *bundle, NSString *path)
     for (DPSetting *setting in [DPSection applicationSettings]) {
         DPRow *row = [self addRowForSetting:setting section:section perApplication:YES toView:view y:&y];
         [row.control setEnabled:NO];
+    }
+    *yPointer = y;
+}
+
+#pragma mark Classic section
+
+// The classic programs started so far, as the classic launcher records them (ClassicKnownPrograms:
+// creator code -> the name of the program's file), by name.
+- (NSArray<NSArray<NSString *> *> *)knownClassicPrograms
+{
+    CFStringRef domain = CFSTR("org.darlinghq.classic");
+    CFPreferencesAppSynchronize(domain);
+    id list = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("ClassicKnownPrograms"), domain));
+    NSMutableArray *programs = [NSMutableArray array];
+    if (![list isKindOfClass:[NSDictionary class]])
+        return programs;
+    for (id creator in list) {
+        id name = list[creator];
+        // a creator code is four printable characters, as the launcher makes keys of it
+        if (![creator isKindOfClass:[NSString class]] || [creator length] != 4 || ![name isKindOfClass:[NSString class]])
+            continue;
+        [programs addObject:@[ name, creator ]];
+    }
+    [programs sortUsingComparator:^NSComparisonResult(NSArray *a, NSArray *b) {
+        NSComparisonResult byName = [a[0] caseInsensitiveCompare:b[0]];
+        return byName != NSOrderedSame ? byName : [a[1] compare:b[1]];
+    }];
+    return programs;
+}
+
+- (void)addClassicProgramsToView:(NSView *)view section:(DPSection *)section y:(CGFloat *)yPointer
+{
+    CGFloat y = *yPointer;
+    CGFloat fullWidth = kContentWidth - 2 * kMargin;
+    NSBox *line = [[NSBox alloc] initWithFrame:NSMakeRect(kMargin, y, fullWidth, 1)];
+    [line setBoxType:NSBoxSeparator];
+    [view addSubview:line];
+    y += 12;
+    NSArray *programs = [self knownClassicPrograms];
+    NSString *caption = [programs count] != 0
+        ? NSLocalizedString(@"A program's own depth and size win over the settings for all programs. The list shows the classic programs started so far, with their creator codes; a program started while this pane is open appears when the pane is opened again.", nil)
+        : NSLocalizedString(@"No classic programs have been started yet. Each program that is started is listed here, so that it can be given a depth and size of its own.", nil);
+    y = [self addCaption:caption toView:view x:kMargin y:y width:fullWidth] + 12;
+    for (NSArray *program in programs) {
+        NSString *title = [NSString stringWithFormat:@"%@ (%@)", program[0], program[1]];
+        [self addRowForSetting:[DPSection classicDepthSettingForCreator:program[1] title:title] section:section perApplication:NO
+                        toView:view y:&y];
+        [self addRowForSetting:[DPSection classicSizeSettingForCreator:program[1] title:[NSString stringWithFormat:NSLocalizedString(@"%@ size", nil), title]]
+                       section:section perApplication:NO toView:view y:&y];
     }
     *yPointer = y;
 }
@@ -887,6 +946,7 @@ static BOOL IsSoundSection(NSInteger index)
     aliases[@"file dialogs"] = @"files";
     aliases[@"platform identity"] = @"identity";
     aliases[@"metal diagnostics"] = @"metal";
+    aliases[@"classic programs"] = @"classic";
     NSString *target = aliases[wanted];
     for (DPSection *section in [DPSection allSections]) {
         if ([[section.identifier lowercaseString] isEqualToString:wanted] || [[section.title lowercaseString] isEqualToString:wanted])

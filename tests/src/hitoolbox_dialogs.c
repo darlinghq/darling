@@ -272,7 +272,7 @@ static size_t redPicture(unsigned char* bytes)
 int main(void)
 {
 	// The dialog's items
-	static unsigned char ditl128[1024], ditl132[64], ditl200[256], dlog128[64], dlog129[64], dlog130[64], dlog131[64];
+	static unsigned char ditl128[1024], ditl132[64], ditl200[256], dlog128[64], dlog129[64], dlog130[64], dlog131[64], dlog132[64];
 	static unsigned char alrt200[16], alrt201[16], alrt202[16], icon[128], pict[128];
 	size_t n = 2;
 
@@ -306,6 +306,7 @@ int main(void)
 	size_t dlog129Len = dlog(dlog129, 16, 1, 128, "Rounded", 0);		// a window definition that is not available
 	size_t dlog130Len = dlog(dlog130, 5, 1, 131, "No items", 0);		// no 'DITL' 131
 	size_t dlog131Len = dlog(dlog131, 5, 0, 132, "Missing CNTL", 0x280A);
+	size_t dlog132Len = dlog(dlog132, 1987, 0, 200, "Floating", 0);	// floatGrowProc: a floating window that resizes
 	size_t alrt200Len = alrt(alrt200, 200, 0x4444);						// stage 1 drawn, default item 1
 	size_t alrt201Len = alrt(alrt201, 200, 0x0000);						// stage 1 not drawn
 	size_t alrt202Len = alrt(alrt202, 200, 0x000C);						// stage 1 drawn, default item 2
@@ -328,7 +329,7 @@ int main(void)
 		{ "CNTL", 128, cntl, sizeof(cntl) },
 		{ "DITL", 128, ditl128, ditl128Len }, { "DITL", 132, ditl132, ditl132Len }, { "DITL", 200, ditl200, ditl200Len },
 		{ "DLOG", 128, dlog128, dlog128Len }, { "DLOG", 129, dlog129, dlog129Len }, { "DLOG", 130, dlog130, dlog130Len },
-		{ "DLOG", 131, dlog131, dlog131Len },
+		{ "DLOG", 131, dlog131, dlog131Len }, { "DLOG", 132, dlog132, dlog132Len },
 		{ "ICON", 400, icon, sizeof(icon) }, { "MENU", 200, menu, sizeof(menu) }, { "PICT", 300, pict, pictLen },
 	};
 	static unsigned char file[8192];
@@ -358,6 +359,20 @@ int main(void)
 	CHECK(GetNewDialog(129, NULL, (WindowRef) -1) == NULL);
 	CHECK(GetNewDialog(130, NULL, (WindowRef) -1) == NULL);
 	CHECK(GetNewDialog(131, NULL, (WindowRef) -1) == NULL);
+
+	// A window definition ID of the Window Manager that the Dialog Manager has no window of its own for: the dialog is a
+	// floating window (floatGrowProc, 1987)
+	DialogRef floating = GetNewDialog(132, NULL, (WindowRef) -1);
+	CHECK(floating != NULL);
+	if (floating)
+	{
+		WindowClass windowClass = 0;
+		WindowAttributes attributes = 0;
+
+		CHECK(GetWindowClass(GetDialogWindow(floating), &windowClass) == noErr && windowClass == kFloatingWindowClass);
+		CHECK(GetWindowAttributes(GetDialogWindow(floating), &attributes) == noErr && (attributes & kWindowResizableAttribute));
+		DisposeDialog(floating);
+	}
 
 	ParamText("\pBob", NULL, NULL, NULL);
 

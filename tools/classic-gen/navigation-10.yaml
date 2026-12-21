@@ -1,0 +1,27 @@
+# The routines of Navigation Services 1.0 that a CFM-68K program imports from NavigationLib, as Multiversal-schema entries (see
+# appearance-101.yaml), each `callconv: C` with `native: classic_nav.h`: the classic layer's own classic_nav_<name>(e, ...) serves it,
+# converting the 68k records to Darling's. gen.py reads this as a --defs and writes classic_navigation_imports.h. A routine has its entry
+# here in the commit that adds the code serving it: NavServicesCanRun waits for the dialogs, so that NavServicesAvailable is never true
+# while NavGetFile is refused.
+- library: NavigationLib
+  function: {name: NavDisposeReply, return: OSErr, callconv: C, native: classic_nav.h, args: [{name: reply, type: NavReplyRecord *}]}
+- library: NavigationLib
+  function: {name: NavGetDefaultDialogOptions, return: OSErr, callconv: C, native: classic_nav.h, args: [{name: dialogOptions, type: NavDialogOptions *}]}
+- library: NavigationLib
+  function: {name: NavLibraryVersion, return: UInt32, callconv: C, native: classic_nav.h}
+- library: NavigationLib
+  function: {name: NavLoad, return: OSErr, callconv: C, native: classic_nav.h}
+- library: NavigationLib
+  function: {name: NavUnload, return: OSErr, callconv: C, native: classic_nav.h}
+- library: NavigationLib
+  function: {name: NavPutFile, return: OSErr, callconv: C, native: classic_nav.h, args: [{name: defaultLocation, type: const AEDesc *}, {name: reply, type: NavReplyRecord *}, {name: dialogOptions, type: const NavDialogOptions *}, {name: eventProc, type: NavEventUPP}, {name: fileType, type: OSType}, {name: fileCreator, type: OSType}, {name: callBackUD, type: void *}]}
+- library: NavigationLib
+  function: {name: NavGetFile, return: OSErr, callconv: C, native: classic_nav.h, args: [{name: defaultLocation, type: const AEDesc *}, {name: reply, type: NavReplyRecord *}, {name: dialogOptions, type: const NavDialogOptions *}, {name: eventProc, type: NavEventUPP}, {name: previewProc, type: NavPreviewUPP}, {name: filterProc, type: NavObjectFilterUPP}, {name: typeList, type: NavTypeListHandle}, {name: callBackUD, type: void *}]}
+- library: NavigationLib
+  function: {name: NavChooseFile, return: OSErr, callconv: C, native: classic_nav.h, args: [{name: defaultLocation, type: const AEDesc *}, {name: reply, type: NavReplyRecord *}, {name: dialogOptions, type: const NavDialogOptions *}, {name: eventProc, type: NavEventUPP}, {name: previewProc, type: NavPreviewUPP}, {name: filterProc, type: NavObjectFilterUPP}, {name: typeList, type: NavTypeListHandle}, {name: callBackUD, type: void *}]}
+- library: NavigationLib
+  function: {name: NavChooseFolder, return: OSErr, callconv: C, native: classic_nav.h, args: [{name: defaultLocation, type: const AEDesc *}, {name: reply, type: NavReplyRecord *}, {name: dialogOptions, type: const NavDialogOptions *}, {name: eventProc, type: NavEventUPP}, {name: filterProc, type: NavObjectFilterUPP}, {name: callBackUD, type: void *}]}
+- library: NavigationLib
+  function: {name: NavServicesCanRun, return: Boolean, callconv: C, native: classic_nav.h}
+- library: NavigationLib
+  function: {name: NavCompleteSave, return: OSErr, callconv: C, native: classic_nav.h, args: [{name: reply, type: const NavReplyRecord *}, {name: howToTranslate, type: NavTranslationOptions}]}

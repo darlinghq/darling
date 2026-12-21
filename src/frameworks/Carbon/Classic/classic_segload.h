@@ -41,8 +41,8 @@ struct classic_segloader {
 	struct classic_image *img;
 	struct classic_segio io;
 	const uint8_t *cur_jt_offset;  /* the low-memory global CurJTOffset (a big-endian word) */
-	struct classic_seg *segs;  /* one slot per jump-table entry: a segment owns at least one */
-	uint32_t nsegs;
+	struct classic_seg *segs;  /* the segments that were loaded; grows, as segments need not own entries of their own */
+	uint32_t nsegs, capacity;
 };
 
 /* What a native routine did; the run loop acts on it. */
@@ -55,6 +55,8 @@ enum classic_native {
 
 /* Registers the loader reads and writes in the engine's register block (struct m68k_regs, big-endian in guest memory). */
 #define CLASSIC_REG_D0 0u
+#define CLASSIC_REG_A0 32u
+#define CLASSIC_REG_A1 36u
 #define CLASSIC_REG_A7 60u
 #define CLASSIC_REG_PC 64u
 

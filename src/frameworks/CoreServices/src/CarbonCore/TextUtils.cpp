@@ -22,6 +22,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <CarbonCore/NumberFormatting.h>
 #include <CarbonCore/Resources.h>
 #include <CarbonCore/MacMemory.h>
+#include <CarbonCore/MacRecordHeap.h>
 #include <CarbonCore/MacErrors.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <mutex>
@@ -205,6 +206,12 @@ short IdenticalText(const void* aPtr, const void* bPtr, short aLen, short bLen, 
 	}
 	return 0;
 }
+
+// IUMagIDString: IdenticalText with the current international resources (0 when the strings are identical, 1 when not)
+short IUMagIDString(const void* aPtr, const void* bPtr, short aLen, short bLen)
+{
+	return IdenticalText(aPtr, bPtr, aLen, bLen, NULL);
+}
 // The classes of Mac Roman bytes for word selection: letters and digits make words, a run of spaces and tabs is one word,
 // and every other byte is a word of its own
 enum WordClass { kWordLetter, kWordSpace, kWordOther };
@@ -280,7 +287,7 @@ long Munger(Handle h, long offset, const void* ptr1, long len1, const void* ptr2
 {
 	if (!h || !*h)
 		return -1;
-	long size = GetHandleSize(h);
+	long size = _RecordGetMMHandleSize(h);
 	if (offset < 0 || offset > size)
 		return -1;
 
@@ -313,15 +320,14 @@ long Munger(Handle h, long offset, const void* ptr1, long len1, const void* ptr2
 	long newSize = size - matchLen + len2;
 	if (len2 > matchLen)
 	{
-		SetHandleSize(h, newSize);
-		if (GetHandleSize(h) != newSize)
+		if (_RecordSetMMHandleSize(h, newSize) != 0)
 			return -1;
 		memmove(*h + start + len2, *h + start + matchLen, size - start - matchLen);
 	}
 	else if (len2 < matchLen)
 	{
 		memmove(*h + start + len2, *h + start + matchLen, size - start - matchLen);
-		SetHandleSize(h, newSize);
+		_RecordSetMMHandleSize(h, newSize);
 	}
 	if (len2 > 0)
 		memmove(*h + start, ptr2, len2);
@@ -409,22 +415,26 @@ void StringToNum(ConstStr255Param theString, long* theNum)
 }
 #endif
 
+// A string handle is a Memory Manager handle whose data is the Pascal string itself, the length byte first, so that a program can
+// resize it with SetHandleSize, edit it with Munger and free it with DisposeHandle.
 StringHandle NewString(const Str255 str)
 {
-	StringHandle handle = (StringHandle) malloc(sizeof(StringPtr));
-	*handle = nullptr;
-	
-	SetString(handle, str);
-	
-	return handle;
+	if (!str)
+		return nullptr;
+	Handle handle = _RecordNewMMHandle((size_t) str[0] + 1);
+	if (!handle)
+		return nullptr;
+	memcpy(*handle, str, (size_t) str[0] + 1);
+	return (StringHandle) handle;
 }
 
 void SetString(StringHandle handle, const Str255 str)
 {
-	free(*handle);
-	
-	*handle = (StringPtr) malloc(str[0]);
-	memcpy(*handle, &str[1], str[0]);
+	if (!handle || !str)
+		return;
+	if (_RecordSetMMHandleSize((Handle) handle, (size_t) str[0] + 1) != 0)
+		return;
+	memcpy(*handle, str, (size_t) str[0] + 1);
 }
 
 unsigned char macRomanFileSystemFold(unsigned char c, bool stripMarks, bool toUpper)
@@ -561,4 +571,16 @@ short PLstrcmp(ConstStr255Param str1, ConstStr255Param str2)
 short PLstrlen(ConstStr255Param str)
 {
 	return str[0];
+}
+
+// A pointer to the first byte of the string equal to ch1 (compared as an unsigned byte), NULL if there is none; the length
+// byte is not part of the text.
+StringPtr PLstrchr(ConstStr255Param str1, short ch1)
+{
+	for (size_t i = 1; i <= str1[0]; i++)
+	{
+		if (str1[i] == (unsigned char) ch1)
+			return (StringPtr) (str1 + i);
+	}
+	return nullptr;
 }

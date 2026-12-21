@@ -113,23 +113,6 @@ static enum cfm_m68k_status test_dispatch(void *ctx, const char *lib, const char
 		snprintf(err->detail, sizeof err->detail, "injected failure");
 		return CFM_M68K_ERR_DISPATCH;
 	}
-	if (strcmp(lib, "NavigationLib") == 0 && strcmp(sym, "NavGetDefaultDialogOptions") == 0 && nargs == 1) {
-		uint32_t p = args[0].scalar;
-		uint8_t buf[16];
-		if (p == 0) { out->scalar = (uint32_t)(uint16_t)(int16_t)-50; return CFM_M68K_OK; }
-		memset(buf, 0, sizeof buf);
-		w32(buf + 2, 0x000093E4u);
-		w16(buf + 6, 0xFFFFu);
-		w16(buf + 8, 0xFFFFu);
-		if (cfm_m68k_write_guest(&eng, p, buf, sizeof buf, err) != CFM_M68K_OK)
-			return err->status;
-		out->scalar = 0;
-		return CFM_M68K_OK;
-	}
-	if (strcmp(lib, "NavigationLib") == 0 && (strcmp(sym, "NavLoad") == 0 || strcmp(sym, "NavDisposeReply") == 0)) {
-		out->scalar = 0;
-		return CFM_M68K_OK;
-	}
 	if (strcmp(lib, "InterfaceLib") == 0 && strcmp(sym, "TickCount") == 0 && nargs == 0) {
 		out->scalar = 0x12345678u;
 		if (disp.nested_tvect != 0) {
@@ -269,7 +252,7 @@ static size_t build_pef(uint8_t *b, size_t cap, const char *arch4, const uint16_
 		w32(lib, lib_off[i]);
 		if (imps[i].weak) lib[20] = 0x40u;
 		w32(lib + 12, 1u); w32(lib + 16, i);
-		w32(l + sym_at + 4u * i, ((uint32_t)imps[i].cls << 24) | ((uint32_t)imps[i].weak << 27) | sym_off[i]);
+		w32(l + sym_at + 4u * i, ((uint32_t)imps[i].cls << 24) | ((uint32_t)imps[i].weak << 31) | sym_off[i]);
 		strcpy((char *)(l + strings_at + lib_off[i]), imps[i].lib);
 		strcpy((char *)(l + strings_at + sym_off[i]), imps[i].sym);
 	}
@@ -322,27 +305,25 @@ static void test_end_to_end(void)
 	static const struct pef_imp_spec imps[] = {
 		{ "InterfaceLib", "InitGraf", PEF_SYMBOL_TVECT, 0 },
 		{ "InterfaceLib", "InitCursor", PEF_SYMBOL_CODE, 0 },
-		{ "NavigationLib", "NavGetDefaultDialogOptions", PEF_SYMBOL_TVECT, 0 },
 		{ "InterfaceLib", "TickCount", PEF_SYMBOL_TVECT, 0 },
 		{ "ThreadsLib", "GetCurrentThread", PEF_SYMBOL_TVECT, 0 },
 		{ "ThreadsLib", "DisposeThread", PEF_SYMBOL_TVECT, 0 },
 		{ "CarbonLib", "SetPortWindowPort", PEF_SYMBOL_TVECT, 0 },
 	};
 	static const struct fake_sym syms[] = {
-		{ "NavigationServices", "NavGetDefaultDialogOptions", 0x22220001u },
 		{ "HIToolbox", "TickCount", 0x22220002u },
 		{ "CarbonCore", "GetCurrentThread", 0x22220003u },
 		{ "CarbonCore", "DisposeThread", 0x22220004u },
 	};
 	static const uint16_t relocs[] = {
 		0xA000u, 0x0100u,
-		0x6000u, 0x6001u, 0x6002u, 0x6003u, 0x6004u, 0x6005u, 0x6006u,
+		0x6000u, 0x6001u, 0x6002u, 0x6003u, 0x6004u, 0x6005u,
 		0xA000u, 0x0020u,
-		0x4605u /* RelocTVector8 x 6 */
+		0x4604u /* RelocTVector8 x 5 */
 	};
 	uint16_t code[256];
 	size_t n = 0;
-	uint32_t offs[6];
+	uint32_t offs[4];
 
 	/* e0: InitGraf(&qd.thePort) + InitCursor() + SetPortWindowPort(0x11223344) -> randSeed */
 	offs[0] = (uint32_t)(n * 2u);
@@ -350,51 +331,38 @@ static void test_end_to_end(void)
 	emit(code, &n, 0x2F08u); emit_tvect_call(code, &n, 0x0000u);
 	emit(code, &n, 0x206Du); emit(code, &n, 0x0004u); emit(code, &n, 0x4E90u);
 	emit(code, &n, 0x2F3Cu); emit(code, &n, 0x1122u); emit(code, &n, 0x3344u);
-	emit_tvect_call(code, &n, 0x0018u);
+	emit_tvect_call(code, &n, 0x0014u);
 	emit(code, &n, 0x202Du); emit(code, &n, 0x0020u + CFM_QD_AT_RANDSEED);
 	emit(code, &n, 0x4E75u);
 
-	/* e1: NavGetDefaultDialogOptions(&opts at A5+0xC0) -> OSErr */
+	/* e1: InterfaceLib:TickCount() (genuine 4B Pascal return) */
 	offs[1] = (uint32_t)(n * 2u);
-	emit(code, &n, 0x2A51u); emit(code, &n, 0x554Fu);
-	emit(code, &n, 0x41EDu); emit(code, &n, 0x00C0u); emit(code, &n, 0x2F08u);
-	emit_tvect_call(code, &n, 0x0008u);
-	emit(code, &n, 0x301Fu); emit(code, &n, 0x48C0u); emit(code, &n, 0x4E75u);
-
-	/* e2: NavGetDefaultDialogOptions(NULL) -> paramErr (-50) */
-	offs[2] = (uint32_t)(n * 2u);
-	emit(code, &n, 0x2A51u); emit(code, &n, 0x554Fu); emit(code, &n, 0x42A7u);
-	emit_tvect_call(code, &n, 0x0008u);
-	emit(code, &n, 0x301Fu); emit(code, &n, 0x48C0u); emit(code, &n, 0x4E75u);
-
-	/* e3: InterfaceLib:TickCount() (genuine 4B Pascal return) */
-	offs[3] = (uint32_t)(n * 2u);
 	emit(code, &n, 0x2A51u); emit(code, &n, 0x594Fu); /* SUBQ #4,A7 */
-	emit_tvect_call(code, &n, 0x000Cu);
+	emit_tvect_call(code, &n, 0x0008u);
 	emit(code, &n, 0x201Fu); emit(code, &n, 0x4E75u); /* MOVE.L (A7)+,D0; RTS */
 
-	/* e4: ThreadsLib:GetCurrentThread(&tid at A5+0xE0) */
-	offs[4] = (uint32_t)(n * 2u);
+	/* e2: ThreadsLib:GetCurrentThread(&tid at A5+0xE0) */
+	offs[2] = (uint32_t)(n * 2u);
 	emit(code, &n, 0x2A51u); emit(code, &n, 0x554Fu);
 	emit(code, &n, 0x41EDu); emit(code, &n, 0x00E0u); emit(code, &n, 0x2F08u);
-	emit_tvect_call(code, &n, 0x0010u);
+	emit_tvect_call(code, &n, 0x000Cu);
 	emit(code, &n, 0x301Fu); emit(code, &n, 0x48C0u); emit(code, &n, 0x4E75u);
 
-	/* e5: ThreadsLib:DisposeThread(tid=0x7777, NULL, recycle=1 in high byte of word) */
-	offs[5] = (uint32_t)(n * 2u);
+	/* e3: ThreadsLib:DisposeThread(tid=0x7777, NULL, recycle=1 in high byte of word) */
+	offs[3] = (uint32_t)(n * 2u);
 	emit(code, &n, 0x2A51u); emit(code, &n, 0x554Fu);
 	emit(code, &n, 0x2F3Cu); emit(code, &n, 0x0000u); emit(code, &n, 0x7777u);
 	emit(code, &n, 0x42A7u);
 	emit(code, &n, 0x3F3Cu); emit(code, &n, 0x0100u); /* Boolean true in high byte */
-	emit_tvect_call(code, &n, 0x0014u);
+	emit_tvect_call(code, &n, 0x0010u);
 	emit(code, &n, 0x301Fu); emit(code, &n, 0x48C0u); emit(code, &n, 0x4E75u);
 
 	uint8_t file[4096];
-	size_t flen = build_pef(file, sizeof file, "m68k", code, n, 0x200u, 0x100u, offs, 6, imps, 7, relocs,
+	size_t flen = build_pef(file, sizeof file, "m68k", code, n, 0x200u, 0x100u, offs, 4, imps, 6, relocs,
 		(unsigned)(sizeof relocs / sizeof relocs[0]), 0);
 	fake_syms = syms; n_fake_syms = sizeof syms / sizeof syms[0];
 	struct cfm_fragment frag; struct cfm_error err; struct cfm_m68k_error merr;
-	uint32_t tv[6] = { 0 }, d0 = 0, data_base;
+	uint32_t tv[4] = { 0 }, d0 = 0, data_base;
 	int (*saved_bridge)(void *, const struct cfm_bridge_routine *, uint32_t *) = host.bridge;
 
 	/* Verify host.bridge == NULL still prepares & runs CFM-68K bridged routines cleanly (Finding 6) */
@@ -412,31 +380,24 @@ static void test_end_to_end(void)
 	CHECK("CODE import puts raw stub address", (read32(data_base + 0x104u) >= eng.stubs
 		&& read32(data_base + 0x104u) < eng.stubs + 0x10000u));
 	CHECK("exports resolve", cfm_find_export(&frag, "e0", &tv[0]) && cfm_find_export(&frag, "e1", &tv[1])
-		&& cfm_find_export(&frag, "e2", &tv[2]) && cfm_find_export(&frag, "e3", &tv[3])
-		&& cfm_find_export(&frag, "e4", &tv[4]) && cfm_find_export(&frag, "e5", &tv[5]));
+		&& cfm_find_export(&frag, "e2", &tv[2]) && cfm_find_export(&frag, "e3", &tv[3]));
 	CHECK("InitGraf + InitCursor + SetPortWindowPort returns randSeed=1",
 		cfm_m68k_call(&eng, tv[0], NULL, 0, 0, &d0, &merr) == CFM_M68K_OK
 		&& d0 == 1u && br_state.cursor_calls == 1 && br_state.port_change_calls == 1
 		&& br_state.last_port == 0x11223344u && br_state.the_port_at == data_base + 0x120u + CFM_QD_AT_THEPORT);
-	CHECK("NavGetDefaultDialogOptions(&opts) writes defaults",
-		cfm_m68k_call(&eng, tv[1], NULL, 0, 0, &d0, &merr) == CFM_M68K_OK && d0 == 0u
-		&& read16(data_base + 0x1C0u) == 0u && read32(data_base + 0x1C2u) == 0x000093E4u
-		&& read32(data_base + 0x1C6u) == 0xFFFFFFFFu);
-	CHECK("NavGetDefaultDialogOptions(NULL) returns paramErr (-50)",
-		cfm_m68k_call(&eng, tv[2], NULL, 0, 0, &d0, &merr) == CFM_M68K_OK && (int32_t)d0 == -50);
 	CHECK("TickCount() returns 4B Pascal result",
-		cfm_m68k_call(&eng, tv[3], NULL, 0, 0, &d0, &merr) == CFM_M68K_OK && d0 == 0x12345678u);
-	disp.nested_tvect = tv[4];
+		cfm_m68k_call(&eng, tv[1], NULL, 0, 0, &d0, &merr) == CFM_M68K_OK && d0 == 0x12345678u);
+	disp.nested_tvect = tv[2];
 	CHECK("an import's dispatcher can call 68k code on the stack below the import's frame",
-		cfm_m68k_call(&eng, tv[3], NULL, 0, 0, &d0, &merr) == CFM_M68K_OK && d0 == 0x5000u
+		cfm_m68k_call(&eng, tv[1], NULL, 0, 0, &d0, &merr) == CFM_M68K_OK && d0 == 0x5000u
 		&& disp.nested_depth == 1u && disp.nested_sp_below_top && eng.depth == 0u
 		&& read32(data_base + 0x1E0u) == 0x00007777u);
 	disp.nested_tvect = 0;
 	CHECK("ThreadsLib GetCurrentThread writes ThreadID",
-		cfm_m68k_call(&eng, tv[4], NULL, 0, 0, &d0, &merr) == CFM_M68K_OK && d0 == 0u
+		cfm_m68k_call(&eng, tv[2], NULL, 0, 0, &d0, &merr) == CFM_M68K_OK && d0 == 0u
 		&& read32(data_base + 0x1E0u) == 0x00007777u);
 	CHECK("ThreadsLib DisposeThread unmarshals Boolean true and ThreadID",
-		cfm_m68k_call(&eng, tv[5], NULL, 0, 0, &d0, &merr) == CFM_M68K_OK && d0 == 0u
+		cfm_m68k_call(&eng, tv[3], NULL, 0, 0, &d0, &merr) == CFM_M68K_OK && d0 == 0u
 		&& disp.disp_thread == 0x00007777u && disp.disposed == 1);
 	cfm_fragment_free(&frag);
 }
@@ -674,6 +635,10 @@ static void test_failures_and_oob_pef(void)
 		{ "NavigationServices", "NavGetFile", 0x2222000Cu },
 		{ "HIToolbox", "ModalDialog", 0x2222000Du },
 		{ "HIToolbox", "TrackControl", 0x2222000Eu },
+		{ "NavigationServices", "NavGetDefaultDialogOptions", 0x2222000Fu },
+		{ "NavigationServices", "NavDisposeReply", 0x22220010u },
+		{ "NavigationServices", "NavLoad", 0x22220011u },
+		{ "NavigationServices", "NavUnload", 0x22220012u },
 	};
 	fake_syms = all_syms; n_fake_syms = sizeof all_syms / sizeof all_syms[0];
 
@@ -685,9 +650,97 @@ static void test_failures_and_oob_pef(void)
 		&& (cfm_miss_message(&err.miss, msg, sizeof msg),
 			strstr(msg, "write") != NULL && strstr(msg, "StdCLib") != NULL));
 
+	/* the same import, weak: write is still not served, so its pointer stays 0 and the load is not refused (RT "Weak Libraries and
+	   Symbols"). build_pef marks the library weak too; StdCLib is found here, so it is the symbol's own flag that decides */
+	{
+		static const uint16_t import_at_40[] = { 0xA000u, 0x0040u, 0x6000u };  /* RelocSetPosition 0x40, RelocSmByImport 0 */
+		struct pef_imp_spec weak_wr = { "StdCLib", "write", PEF_SYMBOL_TVECT, 1 };
+		int prepared;
+
+		n = build_pef(file, sizeof file, "m68k", ret, 2, 0x80u, 0x20u, &off0, 1, &weak_wr, 1, import_at_40, 3, 0);
+		prepared = cfm_prepare(file, n, &host, &frag, &err) == CFM_OK;
+		CHECK("a weak import of the unmarshalled StdCLib write does not refuse the load", prepared);
+		CHECK("and its pointer is 0", prepared && read32(frag.section_address[1] + 0x40u) == 0);
+		if (prepared)
+			cfm_fragment_free(&frag);
+	}
+
+	/* Darling's Navigation functions take records of Darling's layout, which the dispatch does not convert: the bridge serves no
+	   NavigationLib import, including the ones with a row in the generated table (NavLoad)
+	   and NavGetFile, which would otherwise be refused for its callbacks */
+	static const char *const nav_syms[] = { "NavGetDefaultDialogOptions", "NavDisposeReply", "NavLoad", "NavUnload", "NavGetFile" };
+	unsigned ni;
+	for (ni = 0; ni < sizeof nav_syms / sizeof nav_syms[0]; ni++) {
+		struct pef_imp_spec nav = { "NavigationLib", nav_syms[ni], PEF_SYMBOL_TVECT, 0 };
+		n = build_pef(file, sizeof file, "m68k", ret, 2, 0x80u, 0x20u, &off0, 1, &nav, 1, NULL, 0, 0);
+		CHECK("a NavigationLib import is refused with CFM_MISS_MARSHAL naming symbol and library",
+			cfm_prepare(file, n, &host, &frag, &err) == CFM_ERR_PEF
+			&& err.miss.reason == CFM_MISS_MARSHAL
+			&& (cfm_miss_message(&err.miss, msg, sizeof msg),
+				strstr(msg, nav_syms[ni]) != NULL && strstr(msg, "NavigationLib") != NULL));
+	}
+
+	/* A host that names the symbol in its own extra_imports table still gets a stub: that table is the one way to serve NavigationLib */
+	{
+		static const struct cfm_m68k_slot_desc no_slot = { "x", "int", CFM_M68K_KIND_INT, 0, 4, 0, 4, 0 };
+		static const struct cfm_m68k_import_desc nav_load = { "NavLoad", 0, 0, 2, 0, 0, CFM_M68K_CONV_PASCAL,
+			CFM_M68K_RES_STACK, 2, 0, 2, 0, 0, 0 };
+		static const struct cfm_m68k_import_table nav_tab = { &no_slot, 1, &nav_load, 1 };
+		struct pef_imp_spec nav = { "NavigationLib", "NavLoad", PEF_SYMBOL_TVECT, 0 };
+
+		cfm_m68k_set_imports(&eng, &nav_tab);
+		n = build_pef(file, sizeof file, "m68k", ret, 2, 0x80u, 0x20u, &off0, 1, &nav, 1, NULL, 0, 0);
+		int prepared = cfm_prepare(file, n, &host, &frag, &err) == CFM_OK;
+
+		CHECK("an extra_imports table naming a NavigationLib symbol gets a stub", prepared);
+		if (prepared)
+			cfm_fragment_free(&frag);
+		cfm_m68k_set_imports(&eng, NULL);
+	}
+
+	/* A NavigationLib row of the generated table is refused under any library name. The host finds each symbol below, so only
+	   the marshal lookup can refuse the import. */
+	{
+		static const struct fake_sym lib_syms[] = {
+			{ "NavigationServices", "NavLoad", 0x22220011u },
+			{ "HIToolbox", "TickCount", 0x22220013u },
+		};
+		static const struct { const char *lib, *sym; } wrong[] = {
+			{ "InterfaceLib", "NavLoad" },
+			{ "AppearanceLib", "NavLoad" },
+		};
+		struct pef_imp_spec right = { "InterfaceLib", "TickCount", PEF_SYMBOL_TVECT, 0 };
+		uint32_t stub = 0;
+		unsigned wi;
+		int prepared;
+
+		fake_syms = lib_syms; n_fake_syms = sizeof lib_syms / sizeof lib_syms[0];
+		for (wi = 0; wi < sizeof wrong / sizeof wrong[0]; wi++) {
+			struct pef_imp_spec imp = { wrong[wi].lib, wrong[wi].sym, PEF_SYMBOL_TVECT, 0 };
+
+			n = build_pef(file, sizeof file, "m68k", ret, 2, 0x80u, 0x20u, &off0, 1, &imp, 1, NULL, 0, 0);
+			prepared = cfm_prepare(file, n, &host, &frag, &err) == CFM_OK;
+			CHECK("a NavigationLib symbol imported under another library name is refused with CFM_MISS_MARSHAL",
+				!prepared && err.miss.reason == CFM_MISS_MARSHAL
+				&& (cfm_miss_message(&err.miss, msg, sizeof msg),
+					strstr(msg, wrong[wi].sym) != NULL && strstr(msg, wrong[wi].lib) != NULL));
+			if (prepared)
+				cfm_fragment_free(&frag);
+			CHECK("and gets no stub", cfm_m68k_alloc_stub(&eng, wrong[wi].lib, wrong[wi].sym, 0, NULL, &stub)
+				== CFM_M68K_STUB_UNKNOWN);
+		}
+		CHECK("nor under its own name in another case",
+			cfm_m68k_alloc_stub(&eng, "navigationlib", "NavLoad", 0, NULL, &stub) == CFM_M68K_STUB_UNKNOWN);
+		n = build_pef(file, sizeof file, "m68k", ret, 2, 0x80u, 0x20u, &off0, 1, &right, 1, NULL, 0, 0);
+		prepared = cfm_prepare(file, n, &host, &frag, &err) == CFM_OK;
+		CHECK("a row of another library is served", prepared);
+		if (prepared)
+			cfm_fragment_free(&frag);
+		fake_syms = all_syms; n_fake_syms = sizeof all_syms / sizeof all_syms[0];
+	}
+
 	/* All required callback & Mixed Mode refusals on CFM-68K (Finding 2) */
 	static const struct { const char *lib, *sym; } cb_cases[] = {
-		{ "NavigationLib", "NavGetFile" },
 		{ "InterfaceLib", "ModalDialog" },
 		{ "InterfaceLib", "TrackControl" },
 		{ "InterfaceLib", "NewRoutineDescriptor" },
@@ -704,8 +757,8 @@ static void test_failures_and_oob_pef(void)
 			&& err.miss.reason == CFM_MISS_CALLBACK);
 	}
 
-	struct pef_imp_spec nav_imp = { "NavigationLib", "NavLoad", PEF_SYMBOL_TVECT, 0 };
-	n = build_pef(file, sizeof file, "m68k", ret, 2, 0x80u, 0x20u, &off0, 1, &nav_imp, 1, NULL, 0, 0);
+	struct pef_imp_spec yield_imp = { "ThreadsLib", "YieldToAnyThread", PEF_SYMBOL_TVECT, 0 };
+	n = build_pef(file, sizeof file, "m68k", ret, 2, 0x80u, 0x20u, &off0, 1, &yield_imp, 1, NULL, 0, 0);
 	w32(file + 128u + 4u + 0x80u + 56u + 12u, 99u);
 	CHECK("OOB PEF import count rejected before prepare",
 		cfm_prepare(file, n, &host, &frag, &err) == CFM_ERR_PEF);
@@ -716,7 +769,7 @@ static void test_stub_capacity(void)
 	struct cfm_m68k cap_eng;
 	struct cfm_m68k_error merr;
 	static const struct cfm_m68k_slot_desc sl = { "x", "int", CFM_M68K_KIND_INT, 0, 4, 0, 4, 0 };
-	static const struct cfm_m68k_import_desc im = { "NavLoad", 0, 0, 2, 0, 0, CFM_M68K_CONV_PASCAL,
+	static const struct cfm_m68k_import_desc im = { "YieldToAnyThread", 0, 0, 2, 0, 0, CFM_M68K_CONV_PASCAL,
 		CFM_M68K_RES_STACK, 2, 0, 2, 0, 0, 0 };
 	static const struct cfm_m68k_import_table tb = { &sl, 1, &im, 1 };
 	uint32_t stub = 0, limit = 0x10000u / 2u - CFM_M68K_FIRST_NATIVE, k;
@@ -724,12 +777,12 @@ static void test_stub_capacity(void)
 	CHECK("open capacity engine", cfm_m68k_open(&cap_eng, &host, M68K_MODEL_68020, STACK_SZ, &merr) == CFM_M68K_OK);
 	cfm_m68k_set_imports(&cap_eng, &tb);
 	for (k = 0; k < limit; k++) {
-		if (cfm_m68k_alloc_stub(&cap_eng, "NavigationLib", "NavLoad", k + 1u, NULL, &stub) != CFM_M68K_STUB_OK)
+		if (cfm_m68k_alloc_stub(&cap_eng, "ThreadsLib", "YieldToAnyThread", k + 1u, NULL, &stub) != CFM_M68K_STUB_OK)
 			break;
 	}
 	CHECK("allocates full native stub page capacity (32512)", k == limit);
 	CHECK("next distinct stub returns CFM_M68K_STUB_MEMORY",
-		cfm_m68k_alloc_stub(&cap_eng, "NavigationLib", "NavLoad", limit + 9u, NULL, &stub) == CFM_M68K_STUB_MEMORY);
+		cfm_m68k_alloc_stub(&cap_eng, "ThreadsLib", "YieldToAnyThread", limit + 9u, NULL, &stub) == CFM_M68K_STUB_MEMORY);
 	cfm_m68k_close(&cap_eng);
 }
 

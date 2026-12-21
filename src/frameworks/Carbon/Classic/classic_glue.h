@@ -62,6 +62,13 @@ struct classic_glue_env {
 	   the result in *result and returns NULL, or says why the routine could not run. NULL where there is no 68k engine to call. */
 	const char *(*call68k)(void *ctx, uint32_t proc, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs,
 		unsigned nbufs, uint32_t *result);
+	/* Optional: a resource of the program's own file as the program gets it, which is what the routine that the program put in the Resource
+	   Manager's check-load vector makes of it (a program that keeps its resources packed): 1 with the bytes (in the program's zone, locked, valid
+	   while the program runs; *handle, if not NULL, is the program's handle of it), 0 when there is no such routine or the resource is not there, and the caller reads the resource itself. */
+	int (*checked_resource)(void *ctx, uint32_t type, int16_t id, const uint8_t **data, uint32_t *size, uint32_t *handle);
+	/* Optional: runs the 68k routine at proc with D0 = d0 and gives the D0 and A0 it returns (a register-based routine of the Gestalt Manager,
+	   whose answer is in A0); NULL on success, else why not. NULL where there is no 68k engine to call. */
+	const char *(*call68k_regs)(void *ctx, uint32_t proc, uint32_t d0, uint32_t *d0_out, uint32_t *a0_out);
 	/* Optional: call68k for an interrupt-level routine (a VBL task): from a thread that is not the engine's, it waits until no context that runs
 	   68k code has the interrupt mask of its SR set, then calls go(go_ctx) (NULL: always) and returns without running the routine when that
 	   says 0, else runs it with mask 1. */
@@ -85,6 +92,21 @@ static inline uint8_t *cg_host(const struct classic_glue_env *e, uint32_t guest)
 static inline uint32_t cg_guest(const struct classic_glue_env *e, const void *host)
 {
 	return host ? (uint32_t)((uintptr_t)host - (uintptr_t)e->base) : 0;
+}
+
+/* The code of a definition procedure of the program (a 'WDEF', 'CDEF', 'MDEF' or 'LDEF' resource) as the program's check-load vector (Resource Manager,
+   trap $A0FC) makes it, for the program that keeps its resources packed: every load of a resource that 68k code is run from goes through the same path as
+   GetResource, so the loader of a definition procedure asks here first. 1 with the 68k address of the code and the program's handle of the resource; 0
+   when there is no routine in the vector or no such resource, and the loader reads the resource itself. */
+static inline int classic_checked_code(const struct classic_glue_env *e, uint32_t type, int16_t id, uint32_t *code, uint32_t *handle)
+{
+	const uint8_t *bytes;
+	uint32_t size;
+
+	if (e == NULL || e->checked_resource == NULL || !e->checked_resource(e->call_ctx, type, id, &bytes, &size, handle))
+		return 0;
+	*code = cg_guest(e, bytes);
+	return *code != 0;
 }
 
 /* Windows in the application's own storage (classic_windows.h): the table from the storage the application gave NewWindow to Darling's window.

@@ -41,10 +41,10 @@ API_AVAILABLE(macos(10.14))
 
 - (void)processString:(NSString *)string;
 @property (nonatomic, copy, readonly, nullable) NLLanguage dominantLanguage;
-- (NSDictionary<NLLanguage, NSNumber *> *)languageHypothesesWithMaximum:(NSUInteger)maxHypotheses;
+- (NSDictionary<NLLanguage, NSNumber *> *)languageHypothesesWithMaximum:(NSUInteger)maxHypotheses NS_REFINED_FOR_SWIFT;
 - (void)reset;
 
-@property (nonatomic, copy) NSDictionary<NLLanguage, NSNumber *> *languageHints;
+@property (nonatomic, copy) NSDictionary<NLLanguage, NSNumber *> *languageHints NS_REFINED_FOR_SWIFT;
 @property (nonatomic, copy) NSArray<NLLanguage> *languageConstraints;
 
 @end

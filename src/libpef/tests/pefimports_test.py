@@ -133,7 +133,10 @@ def main():
         write(other, bytes(raw))
         rc, out, err = run(fixture("hello"), other)
         check("same base name twice", (rc, out, "same base name" in err), (2, [], True))
-        r = subprocess.run([imports, fixture("hello")], stdout=open("/dev/full", "wb"), stderr=subprocess.PIPE)
+        # /dev/full yields ENOSPC on Linux; read-only os.devnull yields EBADF on macOS
+        err_stdout = open("/dev/full", "wb") if os.path.exists("/dev/full") else open(os.devnull, "rb")
+        with err_stdout:
+            r = subprocess.run([imports, fixture("hello")], stdout=err_stdout, stderr=subprocess.PIPE)
         check("write error", (r.returncode, b"cannot write" in r.stderr), (2, True))
     return 1 if failures else 0
 

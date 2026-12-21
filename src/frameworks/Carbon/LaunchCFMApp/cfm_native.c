@@ -2,11 +2,13 @@
 #include "cfm_native.h"
 
 #include <limits.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "cfm_gestalt.h"
+#include "cfm_launch.h"
 #include "cfm_libmap.h"
 #include "cfm_toolbox.h"
 #include "classic_toolbox.h"
@@ -33,7 +35,8 @@ typedef void *(*fill_fn)(void *record);
 enum {
 	BLOCK_ZONE = 0, ZONE_SIZE = 64,       /* the book's Zone record is 54 bytes, bkLim to heapData */
 	BLOCK_NAME = ZONE_SIZE, NAME_SIZE = 32,  /* a Str31 */
-	BLOCK_SYSZONE = BLOCK_NAME + NAME_SIZE,  /* the system zone record, as long as the application's */
+	BLOCK_FINDER = BLOCK_NAME + NAME_SIZE, FINDER_SIZE = 16,  /* FinderName, a Str15 */
+	BLOCK_SYSZONE = BLOCK_FINDER + FINDER_SIZE,  /* the system zone record, as long as the application's */
 	BLOCK_SCRATCH = BLOCK_SYSZONE + ZONE_SIZE, SCRATCH_SIZE = CFM_PAGE_SIZE - BLOCK_SCRATCH,
 };
 
@@ -186,14 +189,105 @@ static int native_vbl_run(void *ctx, uint32_t task, uint32_t proc)
 	return 1;
 }
 
-static void native_vbl_fire(void *timer, void *user)
+/* ---- the retrace tasks of a program that never leaves its own code ----
+   The timer above is a timer of the event loop, which turns only when the program calls the Toolbox, so a program that waits for its
+   task in a loop of its own code would wait for ever. On a Macintosh a task is an interrupt: it runs between two instructions of the
+   program. mldr's PowerPC layer offers that (DARLING_EMU_PPC_TICK_SYSCALL, emu/ppc/emu_ppc_tick.c): a host thread counts the ticks in
+   vbl_clock, and the program's thread calls native_vbl_hook at its next safe point, on the program's stack, as a Mixed Mode callback
+   is called. The timer stays, for a program that is in a call that the loop serves. Both go through native_vbl_service, which runs
+   the tasks once for the ticks that have passed since it last did, so that a tick is never served twice. */
+
+static struct cfm_native *vbl_hook_owner;
+
+/* One run of the tasks. With mldr's clock, for the ticks since the last: one run however many they were (a program that was away for
+   longer has not had interrupts queue up, GUESS T28). The tasks are not run inside themselves. */
+static void native_vbl_service(struct cfm_native *n)
 {
-	struct cfm_native *n = user;
 	struct classic_tb_env ce;
 
-	(void)timer;
+	if (n->vbl_busy)
+		return;
+	if (n->vbl_hooked) {
+		uint32_t clock = n->vbl_clock;
+
+		if (clock == n->vbl_served)
+			return;
+		n->vbl_served = clock;
+	}
+	n->vbl_busy = 1;
 	cfm_tb_classic_env(&n->env, &ce);
 	classic_tb_vbl_tick(n->env.classic, &ce, native_vbl_run, n);
+	n->vbl_busy = 0;
+}
+
+static void native_vbl_fire(void *timer, void *user)
+{
+	(void)timer;
+	native_vbl_service(user);
+}
+
+/* Called by mldr at a safe point of the thread that started the clock, with the program counter of the code it interrupted. Only the
+   program's own code is interrupted: inside the launcher, the Toolbox or the system's libraries a call may be half done, and the
+   tasks (which run the same calls to find them) wait for the next safe point or the timer. A tick that waits stays in vbl_clock (GUESS T29). */
+static void native_vbl_hook(uint32_t pc)
+{
+	if (vbl_hook_owner != NULL && cfm_launch_in_code(pc))
+		native_vbl_service(vbl_hook_owner);
+}
+
+#if defined(__ppc__)  /* only mldr's PowerPC layer has the clock */
+/* A Linux system call as libsystem_kernel makes them (sc with the level 1): the number in r0 (DARLING_EMU_PPC_TICK_SYSCALL of mldr's
+   emulation layer), the function in r3, the counter's address in r4 and the period in r5; r3 is 0 on success. */
+static int native_tick_syscall(uint32_t fn, uint32_t counter, uint32_t period_ns)
+{
+	register uint32_t r0 __asm__("r0") = 0x44430002u;
+	register uint32_t r3 __asm__("r3") = fn;
+	register uint32_t r4 __asm__("r4") = counter;
+	register uint32_t r5 __asm__("r5") = period_ns;
+
+	__asm__ volatile(".long 0x44000022" : "+r"(r3) : "r"(r0), "r"(r4), "r"(r5) : "memory", "cr0", "r6", "r7", "r8", "r9", "r10",
+		"r11", "r12", "ctr", "lr");
+	return r3 == 0;
+}
+
+static int native_thread_is_main(void)
+{
+	return pthread_main_np() != 0;
+}
+#else
+static int native_tick_syscall(uint32_t fn, uint32_t counter, uint32_t period_ns)
+{
+	(void)fn; (void)counter; (void)period_ns;
+	return 0;
+}
+
+static int native_thread_is_main(void)
+{
+	return 0;
+}
+#endif
+
+/* The tasks run on the main thread, as the event loop's timer does: only the main thread's calls start the clock */
+static void native_vbl_hook_start(struct cfm_native *n)
+{
+	enum { TICK_NS = 16625000 };  /* 60.15 Hz, as the 68K path's tick (classic_vbl.c) */
+
+	if (n->vbl_hooked || !native_thread_is_main())
+		return;
+	n->vbl_served = n->vbl_clock;
+	vbl_hook_owner = n;
+	n->vbl_hooked = native_tick_syscall((uint32_t)(uintptr_t)native_vbl_hook, (uint32_t)(uintptr_t)&n->vbl_clock, TICK_NS);
+	if (!n->vbl_hooked)
+		vbl_hook_owner = NULL;
+}
+
+static void native_vbl_hook_stop(struct cfm_native *n)
+{
+	if (!n->vbl_hooked)
+		return;
+	native_tick_syscall(0, 0, 0);
+	n->vbl_hooked = 0;
+	vbl_hook_owner = NULL;
 }
 
 static int native_vbl_timer(void *ctx, int on)
@@ -205,10 +299,14 @@ static int native_vbl_timer(void *ctx, int on)
 		return 0;
 	if (on) {
 		void *loop = ((void *(*)(void))n->loop_fn[0])();
-
-		return n->vbl_timer != NULL || (loop != NULL && ((int (*)(void *, double, double, void (*)(void *, void *), void *, void **))
+		int ok = n->vbl_timer != NULL || (loop != NULL && ((int (*)(void *, double, double, void (*)(void *, void *), void *, void **))
 			n->loop_fn[1])(loop, tick, tick, native_vbl_fire, n, &n->vbl_timer) == 0);
+
+		if (ok)
+			native_vbl_hook_start(n);
+		return ok;
 	}
+	native_vbl_hook_stop(n);
 	if (n->vbl_timer != NULL) {
 		((int (*)(void *))n->loop_fn[2])(n->vbl_timer);
 		n->vbl_timer = NULL;
@@ -249,6 +347,11 @@ const char *cfm_native_set_default_directory(struct cfm_native *n, const char *a
 	return "the Toolbox has no HSetVol";
 }
 
+static uint32_t native_finder_name(void *ctx)
+{
+	return ((const struct cfm_native *)ctx)->block_at + BLOCK_FINDER;
+}
+
 static uint32_t native_application_name(void *ctx)
 {
 	const struct cfm_native *n = ctx;
@@ -278,7 +381,10 @@ const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, c
 
 	for (i = 0; group != NULL && i < group->image_count; i++)
 		if (!host->open_library(host->ctx, group->images[i])) {
-			snprintf(n->message, sizeof n->message, "cannot load %s, an image of InterfaceLib's group", group->images[i]);
+			const char *why = host->library_error != NULL ? host->library_error(host->ctx) : NULL;
+
+			snprintf(n->message, sizeof n->message, "cannot load %s, an image of InterfaceLib's group%s%s", group->images[i],
+				why != NULL ? ": " : "", why != NULL ? why : "");
 			return n->message;
 		}
 	for (i = 0; i < CFM_NATIVE_COUNT; i++) {
@@ -340,13 +446,14 @@ const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, c
 		return n->message;
 	}
 	n->system_zone_at = n->block_at + BLOCK_SYSZONE;
+	memcpy(n->block + BLOCK_FINDER, "\006Finder", 7);
 	n->has_name = app_path != NULL;
 	if (n->has_name)
 		set_pascal_name(n->block + BLOCK_NAME, app_path);
 	n->qd = (struct cfm_qd_source){ .ctx = n, .the_port = native_the_port, .pattern = native_pattern,
 		.arrow = native_arrow, .screen_bits = native_screen_bits };
 	n->tb = (struct cfm_toolbox_source){ .ctx = n, .carbon = native_carbon, .scratch = native_scratch,
-		.application_zone = native_application_zone, .application_name = native_application_name,
+		.application_zone = native_application_zone, .application_name = native_application_name, .finder_name = native_finder_name,
 		.system_zone = native_system_zone, .trap_area = native_trap_area, .vbl_timer = native_vbl_timer };
 	n->env = (struct cfm_bridge_env){ .ctx = n, .guest = native_guest, .qd = &n->qd, .init_cursor = native_init_cursor,
 		.upp = &n->upp, .vectors = &n->vectors, .call = native_invoke, .change_port = native_change_port, .the_port_at = &n->the_port_at,

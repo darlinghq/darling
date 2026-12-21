@@ -18,10 +18,12 @@
 */
 
 #include <FSEvents/FSEvents.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
+#include <time.h>
 #import "FSEventsImpl.h"
 
 FSEventStreamRef FSEventStreamCreate(
@@ -36,6 +38,7 @@ FSEventStreamRef FSEventStreamCreate(
 	return (FSEventStreamRef) [[FSEventsImpl alloc] initWithPaths: (NSArray*)pathsToWatch
 									device: 0
 									mountPath: nil
+									sinceWhen: sinceWhen
 									latency: latency
 									flags: flags
 									context: context
@@ -74,6 +77,7 @@ FSEventStreamRef FSEventStreamCreateRelativeToDevice(
 	return (FSEventStreamRef) [[FSEventsImpl alloc] initWithPaths: (NSArray*)pathsToWatchRelativeToDevice
 									device: deviceToWatch
 									mountPath: mountPath
+									sinceWhen: sinceWhen
 									latency: latency
 									flags: flags
 									context: context
@@ -161,17 +165,39 @@ void FSEventStreamUnscheduleFromRunLoop(FSEventStreamRef streamRef, CFRunLoopRef
 												mode: runLoopMode];
 }
 
-// Event IDs are drawn from one counter shared by every stream of the process, and increase
-// monotonically. The counter starts above zero. It holds the last ID handed out.
-static uint64_t g_lastEventID = 1;
+// Event IDs are drawn from one counter shared by every stream of the process,
+// and increase monotonically. Seeding from the current wall-clock time in
+// microseconds avoids colliding with literal low IDs (such as 0 or 1) and with
+// event IDs persisted by earlier processes on a system with no persistent
+// event log.
+static uint64_t g_lastEventID __attribute__((aligned(8))) = 0;
+
+static void _FSEventsInitEventID(void)
+{
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		struct timespec ts;
+		uint64_t seed = 2;
+		if (clock_gettime(CLOCK_REALTIME, &ts) == 0 && ts.tv_sec > 0 && ts.tv_nsec >= 0 &&
+			(uint64_t) ts.tv_sec < (UINT64_MAX >> 1) / 1000000ULL)
+		{
+			uint64_t usec = (uint64_t) ts.tv_sec * 1000000ULL + (uint64_t) (ts.tv_nsec / 1000ULL);
+			if (usec >= 2 && usec < (UINT64_MAX >> 1))
+				seed = usec;
+		}
+		__atomic_store_n(&g_lastEventID, seed, __ATOMIC_RELEASE);
+	});
+}
 
 __attribute__((visibility("hidden"))) uint64_t _FSEventsAllocateEventID(void)
 {
+	_FSEventsInitEventID();
 	return __atomic_add_fetch(&g_lastEventID, 1, __ATOMIC_RELAXED);
 }
 
 FSEventStreamEventId FSEventsGetCurrentEventId(void)
 {
+	_FSEventsInitEventID();
 	return __atomic_load_n(&g_lastEventID, __ATOMIC_RELAXED);
 }
 

@@ -19,16 +19,22 @@
 
 // QLSeamlessDocumentOpener is not in Apple's public headers, so it has no header here.
 #import <Foundation/Foundation.h>
+#import <AppKit/AppKit.h>
 #import <darling-stub-forwarding.h>
 
 // The instance variable is declared in the interface: the 32-bit Objective-C runtime (i386, which Darling builds QuickLookUI for)
 // has no instance variables in an @implementation block.
 @interface QLSeamlessDocumentOpener : NSObject
 {
+@private
 	NSURL *_url;
 }
 + (id)seamlessDocumentOpenerForURL:(NSURL *)url;
++ (BOOL)isSeamlesslyOpeningDocuments;
+- (void)showWindow:(NSWindow *)window contentFrame:(NSRect)frame withBlock:(void (^)(void))block;
 @end
+
+static NSInteger gSeamlessOpenDepth = 0;
 
 @implementation QLSeamlessDocumentOpener
 
@@ -40,6 +46,34 @@
 	QLSeamlessDocumentOpener *opener = [[[self alloc] init] autorelease];
 	opener->_url = [url copy];
 	return opener;
+}
+
+// Observed on macOS 26.1: class method returning BOOL (types B16@0:8), NO at rest; not an instance
+// method. Active depth tracking around -showWindow:contentFrame:withBlock: is inferred from that
+// method's existing guessed implementation.
++ (BOOL)isSeamlesslyOpeningDocuments
+{
+	return __atomic_load_n(&gSeamlessOpenDepth, __ATOMIC_ACQUIRE) > 0;
+}
+
+// GUESS: both the signature and the behaviour are inferred from the selector name and from Xcode
+// calling it (observed as an unimplemented stub) before its workspace window appears; the macOS
+// implementation was not inspected. Darling has no seamless open animation, so make the window key and
+// front, then run the block as the completion. contentFrame is ignored: Xcode already sets the
+// window frame, and what the frame means here is itself a guess.
+- (void)showWindow:(NSWindow *)window contentFrame:(NSRect)frame withBlock:(void (^)(void))block
+{
+	__atomic_add_fetch(&gSeamlessOpenDepth, 1, __ATOMIC_ACQ_REL);
+	@try {
+		if (window != nil) {
+			[window makeKeyAndOrderFront: nil];
+		}
+		if (block != NULL) {
+			block();
+		}
+	} @finally {
+		__atomic_sub_fetch(&gSeamlessOpenDepth, 1, __ATOMIC_ACQ_REL);
+	}
 }
 
 - (void)dealloc

@@ -62,6 +62,9 @@ typedef NS_ENUM(NSInteger, UNShowPreviewsSetting) {
     UNNotificationSetting _criticalAlertSetting;
     BOOL _providesAppNotificationSettings;
     UNNotificationSetting _announcementSetting;
+    UNNotificationSetting _timeSensitiveSetting;
+    UNNotificationSetting _scheduledDeliverySetting;
+    UNNotificationSetting _directMessagesSetting;
 }
 
 @property(readonly) UNAuthorizationStatus authorizationStatus;
@@ -76,6 +79,9 @@ typedef NS_ENUM(NSInteger, UNShowPreviewsSetting) {
 @property(readonly) UNNotificationSetting criticalAlertSetting;
 @property(readonly) BOOL providesAppNotificationSettings;
 @property(readonly) UNNotificationSetting announcementSetting;
+@property(readonly) UNNotificationSetting timeSensitiveSetting;
+@property(readonly) UNNotificationSetting scheduledDeliverySetting;
+@property(readonly) UNNotificationSetting directMessagesSetting;
 
 @end
 

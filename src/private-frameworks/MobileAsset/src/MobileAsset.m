@@ -19,6 +19,7 @@
 
 
 #include <MobileAsset/MobileAsset.h>
+#include <CoreFoundation/CFPreferences.h>
 #include <stdlib.h>
 #include <stdio.h>
 
@@ -77,10 +78,67 @@ void* MACleanV1Repository(void)
     return NULL;
 }
 
-void* MAGetPallasAudience(void)
+static NSString* pallasPreferenceKey(NSString* preference, NSString* assetType)
 {
-    if (verbose) puts("STUB: MAGetPallasAudience called");
-    return NULL;
+    if (![assetType isKindOfClass:[NSString class]] || assetType.length == 0)
+        return nil;
+    return [NSString stringWithFormat:@"%@-%@", preference, assetType];
+}
+
+static id pallasPreference(NSString* preference, NSString* assetType)
+{
+    NSString* key = pallasPreferenceKey(preference, assetType);
+    if (!key)
+        return nil;
+    return [(id)CFPreferencesCopyAppValue((CFStringRef)key, CFSTR("com.apple.MobileAsset")) autorelease];
+}
+
+static void setPallasPreference(NSString* preference, NSString* assetType, id value)
+{
+    NSString* key = pallasPreferenceKey(preference, assetType);
+    if (!key)
+        return;
+    CFPreferencesSetAppValue((CFStringRef)key, (CFPropertyListRef)value, CFSTR("com.apple.MobileAsset"));
+    CFPreferencesAppSynchronize(CFSTR("com.apple.MobileAsset"));
+}
+
+NSString* MAGetPallasAudience(NSString* assetType)
+{
+    id value = pallasPreference(@"PallasAudience", assetType);
+    return [value isKindOfClass:[NSString class]] ? value : nil;
+}
+
+void MAGetPallasEnabled(NSString* assetType, BOOL* enabled)
+{
+    if (!enabled)
+        return;
+    id value = pallasPreference(@"EnableLiveAssetServerV2", assetType);
+    *enabled = [value isKindOfClass:[NSNumber class]] && [value boolValue];
+}
+
+void MASetPallasEnabled(NSString* assetType, BOOL enabled)
+{
+    setPallasPreference(@"EnableLiveAssetServerV2", assetType, @(enabled));
+}
+
+void MASetPallasAudienceForType(NSString* audience, NSString* assetType)
+{
+    if (!audience || [audience isKindOfClass:[NSString class]])
+        setPallasPreference(@"PallasAudience", assetType, audience);
+}
+
+NSString* MAGetPallasUrlForType(NSString* assetType)
+{
+    id value = pallasPreference(@"PallasURL", assetType);
+    return [value isKindOfClass:[NSString class]] ? value : nil;
+}
+
+void MASetPallasUrlForType(id url, NSString* assetType)
+{
+    if ([url isKindOfClass:[NSURL class]])
+        url = [url absoluteString];
+    if (!url || [url isKindOfClass:[NSString class]])
+        setPallasPreference(@"PallasURL", assetType, url);
 }
 
 void* MAMigrateAssets(void)

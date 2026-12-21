@@ -15,7 +15,7 @@
    vector and MOVE.L (A1),A5 (2A51) loads the A5 world from it, so a vector whose A5 word or A1 is wrong shows. Arguments are
    on the stack as the C convention of p. 5-5 puts them, and a fixed-argument routine pops them with RTD (4E74).
 
-     get_magic  main: D0 = the long at 4(A5), FX68_MAGIC
+     get_magic  main: MOVE.L A7,12(A5), the stack pointer it was entered with, then D0 = the long at 4(A5), FX68_MAGIC
      init       MOVE.L 4(A7),8(A5): stores its argument at 8(A5); D0 = 0
      sub3       (a - b) + (c << 16), for sub3(a, b, c)
      bigret     a result of 8 bytes, {a, a + 1}, through the hidden pointer, which is pushed after the visible argument and
@@ -30,7 +30,8 @@
      getsp      D0 = A7 as the routine sees it (MOVE.L A7,D0)
      getsr      D0 = SR (MOVE SR,D0, privileged from the 68010 on)
      jumpsp     A0 = 8(A7), A7 = 4(A7), JMP (A0): sets A7 to its first argument and jumps to its second
-     terminate  the term routine, void (void) (IM PPCSoftware-63): MOVE.L #FX68_TERM_MARK,8(A5) */
+     terminate  the term routine, void (void) (IM PPCSoftware-63): MOVE.L #FX68_TERM_MARK,8(A5), then MOVE.L A7,12(A5): the stack
+                pointer it was entered with */
 #ifndef FIXTURE_M68K_H
 #define FIXTURE_M68K_H
 
@@ -49,11 +50,11 @@ enum {
 	FX68_APP = 0,         /* main and init at the first two vectors */
 	FX68_LIBRARY = 1,     /* no main, no init: a shared library */
 	FX68_IMPORT = 2,      /* one imported library with one routine, which nothing refers to */
-	FX68_TERM = 4,        /* the application has a term routine: the vector of "terminate", which takes nothing and stores FX68_TERM_MARK at A5 + 8 */
+	FX68_TERM = 4,        /* the application has a term routine: the vector of "terminate", which takes nothing and stores FX68_TERM_MARK at A5 + 8 and its A7 at A5 + 12 */
 	FX68_EMPTY_FIRST = 8, /* with FX68_IMPORT: a library that imports nothing comes first, so the import is of library 1 */
 	FX68_MAX = 2048,
-	/* the A5 world: A5 is at +0x20, the long at A5 + 4 is FX68_MAGIC and the one at A5 + 8 is where init stores */
-	FX68_A5_OFF = 0x20, FX68_MAGIC_AT = 0x24, FX68_INIT_STORE_AT = 0x28,
+	/* the A5 world: A5 is at +0x20, the long at A5 + 4 is FX68_MAGIC, the one at A5 + 8 is where init stores and the one at A5 + 12 where main and term store their A7 */
+	FX68_A5_OFF = 0x20, FX68_MAGIC_AT = 0x24, FX68_INIT_STORE_AT = 0x28, FX68_SP_AT = 0x2C,
 	FX68_VECTORS = 0x30,  /* the 8-byte vectors {code, A5}, library kind (p. 9-7), one after the other */
 	FX68_DATA_LEN = FX68_VECTORS + 8 * FX68_COUNT,
 };
@@ -62,7 +63,7 @@ enum {
 #define FX68_V(routine) (FX68_VECTORS + 8u * (unsigned)(routine))
 
 #define FX68_GLUE 0x2A51
-static const uint16_t fx68_main[] = { FX68_GLUE, 0x202D, 0x0004, 0x4E75 };
+static const uint16_t fx68_main[] = { FX68_GLUE, 0x2B4F, 0x000C, 0x202D, 0x0004, 0x4E75 };
 static const uint16_t fx68_init[] = { FX68_GLUE, 0x2B6F, 0x0004, 0x0008, 0x7000, 0x4E75 };
 static const uint16_t fx68_sub3[] = { FX68_GLUE, 0x202F, 0x0004, 0x90AF, 0x0008, 0x222F, 0x000C, 0x4841, 0xD081, 0x4E74, 0x000C };
 static const uint16_t fx68_bigret[] = { FX68_GLUE, 0x206F, 0x0004, 0x202F, 0x0008, 0x2080, 0x5280, 0x2140, 0x0004, 0x2008,
@@ -77,7 +78,7 @@ static const uint16_t fx68_store[] = { FX68_GLUE, 0x206F, 0x0004, 0x20AF, 0x0008
 static const uint16_t fx68_getsp[] = { FX68_GLUE, 0x200F, 0x4E75 };
 static const uint16_t fx68_getsr[] = { FX68_GLUE, 0x40C0, 0x4E75 };
 static const uint16_t fx68_jumpsp[] = { 0x206F, 0x0008, 0x2E6F, 0x0004, 0x4ED0 };
-static const uint16_t fx68_terminate[] = { FX68_GLUE, 0x2B7C, 0x7E57, 0xC0DE, 0x0008, 0x4E75 };
+static const uint16_t fx68_terminate[] = { FX68_GLUE, 0x2B7C, 0x7E57, 0xC0DE, 0x0008, 0x2B4F, 0x000C, 0x4E75 };
 
 static const struct { const char *name; const uint16_t *words; unsigned count; } fx68_routines[FX68_COUNT] = {
 #define R(n, a) { n, a, (unsigned)(sizeof a / sizeof a[0]) }

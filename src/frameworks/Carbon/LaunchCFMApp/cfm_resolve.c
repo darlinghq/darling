@@ -20,12 +20,13 @@ static void miss(struct cfm_resolve *r, enum cfm_miss_reason reason, const struc
 	r->miss.library = lib->name;
 	r->miss.symbol = sym != NULL ? sym->name : NULL;
 	r->miss.image = NULL;
+	r->miss.why = NULL;
 	r->miss.symbol_class = sym != NULL ? sym->symbol_class : 0;
 	r->miss.param = 0;
 }
 
-/* A library is found if every image of its group opens; the first that does not is the miss. A weak library that is
-   not found records nothing. */
+/* A library is found if the host has it (a host that says, cfm_host.h has_library) and every image of its group opens; the
+   first that does not is the miss. A weak library that is not found records nothing. */
 static int find_library(void *ctx, const struct pef_import_library *lib)
 {
 	struct cfm_resolve *r = ctx;
@@ -37,11 +38,17 @@ static int find_library(void *ctx, const struct pef_import_library *lib)
 			miss(r, CFM_MISS_LIBRARY, lib, NULL);
 		return 0;
 	}
+	if (r->host->has_library != NULL && !r->host->has_library(r->host->ctx, lib->name)) {
+		if (!lib->weak)
+			miss(r, CFM_MISS_ABSENT, lib, NULL);
+		return 0;
+	}
 	for (i = 0; i < group->image_count; i++)
 		if (!r->host->open_library(r->host->ctx, group->images[i])) {
 			if (!lib->weak) {
 				miss(r, CFM_MISS_LOAD, lib, NULL);
 				r->miss.image = group->images[i];
+				r->miss.why = r->host->library_error != NULL ? r->host->library_error(r->host->ctx) : NULL;
 			}
 			return 0;
 		}

@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Copyright (C) 2026 Lubos Dolezel.
+# Verify the metadata emitted by wrapgen and its use by Debian's dependency collector.
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "$0")/../.." && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+cc=${CC:-clang}
+cxx=${CXX:-c++}
+cctools=${CCTOOLS_INCLUDE:-"$root/src/external/cctools-port/cctools/include"}
+
+mkdir -p "$tmp/debbuild/src/buildtools"
+"$cc" -I"$cctools" "$root/src/buildtools/elfdep.c" -o "$tmp/debbuild/src/buildtools/elfdep"
+"$cxx" "$root/src/libelfloader/wrapgen/wrapgen.cpp" -ldl -o "$tmp/wrapgen"
+
+printf '%s\n' 'int fixture(void) { return 73; }' > "$tmp/provider.c"
+for kind in required optional; do
+    soname="libdarling-$kind-fixture.so.1"
+    "$cc" -shared -fPIC "-Wl,-soname,$soname" "$tmp/provider.c" -o "$tmp/$kind.so"
+    availability=()
+    if [ "$kind" = optional ]; then
+        availability=(darling_fixture_available)
+    fi
+    "$tmp/wrapgen" "$tmp/$kind.so" "$tmp/$kind.c" "$tmp/$kind.h" "${availability[@]}"
+    for arch in x86_64 i386; do
+        "$cc" -target "$arch-apple-macos10.13" -ffreestanding -fno-stack-protector \
+            -I"$root/src/startup/mldr/elfcalls" -c "$tmp/$kind.c" -o "$tmp/$kind-$arch.o"
+        [[ $("$tmp/debbuild/src/buildtools/elfdep" "$tmp/$kind-$arch.o") = "$soname" ]]
+        [[ $("$tmp/debbuild/src/buildtools/elfdep" --classify "$tmp/$kind-$arch.o") = "$kind $soname" ]]
+    done
+done
+
+cd "$tmp"
+"$root/tools/debian/make-shlibdeps-file" required.args optional.args required-x86_64.o
+"$root/tools/debian/make-shlibdeps-file" required.args optional.args optional-i386.o
+[[ $(cat required.args) = ' -l:libdarling-required-fixture.so.1' ]]
+[[ $(cat optional.args) = ' -l:libdarling-optional-fixture.so.1' ]]
+printf '%s\n' 'PASS Mach-O wrappers preserve required and optional ELF dependencies through package classification'
+
+if command -v dpkg-shlibdeps >/dev/null; then
+    avcodec=$(pkg-config --variable=libdir libavcodec)/libavcodec.so
+    avcodec_soname=$(readelf -d "$avcodec" | sed -n 's/.*(SONAME).*\[\([^]]*\)\].*/\1/p')
+    mkdir -p debian/tmp/test tools
+    ln -s "$root/tools/debian" tools/debian
+    cat > debian/control <<'EOF'
+Source: darling-fixture
+
+Package: darling-test
+Architecture: any
+Description: host wrapper packaging fixture
+EOF
+    for kind in required optional; do
+        soname=libz.so.1
+        availability=()
+        if [ "$kind" = optional ]; then
+            soname="$avcodec_soname"
+            availability=(darling_fixture_available)
+        fi
+        "$cc" -shared -fPIC "-Wl,-soname,$soname" provider.c -o "$kind.so"
+        ./wrapgen "$tmp/$kind.so" "$kind.c" "$kind.h" "${availability[@]}"
+        "$cc" -target x86_64-apple-macos10.13 -ffreestanding -fno-stack-protector \
+            -I"$root/src/startup/mldr/elfcalls" -c "$kind.c" -o "debian/tmp/test/$kind.o"
+    done
+    tools/debian/make-shlibdeps test
+    grep -Eq '^macho:Depends=zlib1g \([^)]*\)$' debian/darling-test.substvars
+    grep -Eq "^machoOptional:Depends=libavcodec${avcodec_soname##*.}([[:alnum:]-]*)? \\([^)]*\\)$" debian/darling-test.substvars
+    tools/debian/make-shlibdeps empty
+    [[ ! -s debian/darling-empty.substvars ]]
+    printf '%s\n' 'PASS dpkg-shlibdeps emits separate hard and soft dependencies without implicit libc dependencies'
+fi

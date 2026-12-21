@@ -87,6 +87,30 @@ int main(void)
 	assert(rename(realPath, parentPath) == 0);
 	assert(darlingClassifyPrefix(root) == DARLING_PREFIX_STATE_INITIALIZED);
 
+	// ... except that var may be the relative link to private/var that the launcher puts there (as macOS has it)
+	snprintf(parentPath, sizeof(parentPath), "%s/var", root);
+	snprintf(realPath, sizeof(realPath), "%s/private/var", root);
+	assert(rename(parentPath, realPath) == 0);
+	assert(symlink("private/var", parentPath) == 0);
+	assert(darlingClassifyPrefix(root) == DARLING_PREFIX_STATE_INITIALIZED);
+	assert(unlink(parentPath) == 0);
+	assert(symlink("private/other", parentPath) == 0);          // any other link fails closed
+	assert(darlingClassifyPrefix(root) == DARLING_PREFIX_STATE_UNINITIALIZED);
+	assert(unlink(parentPath) == 0);
+	snprintf(path, sizeof(path), "%s/var-elsewhere", root);
+	makeDirectory(path);
+	assert(symlink(path, parentPath) == 0);                    // nor does a link to somewhere else
+	assert(darlingClassifyPrefix(root) == DARLING_PREFIX_STATE_UNINITIALIZED);
+	assert(unlink(parentPath) == 0);
+	assert(rmdir(path) == 0);
+	assert(symlink("private/var", parentPath) == 0);
+	assert(rename(realPath, path) == 0);                       // the link without its target
+	assert(darlingClassifyPrefix(root) == DARLING_PREFIX_STATE_UNINITIALIZED);
+	assert(rename(path, realPath) == 0);
+	assert(unlink(parentPath) == 0);
+	assert(rename(realPath, parentPath) == 0);
+	assert(darlingClassifyPrefix(root) == DARLING_PREFIX_STATE_INITIALIZED);
+
 	snprintf(parentPath, sizeof(parentPath), "%s/private/etc", root);
 	snprintf(realPath, sizeof(realPath), "%s/private/etc-real", root);
 	assert(rename(parentPath, realPath) == 0);

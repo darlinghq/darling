@@ -4,6 +4,7 @@
 #include "ConsumableBuffer.h"
 #include <stdint.h>
 #include <fstream>
+#include <vector>
 
 extern "C" {
 #include <libswresample/swresample.h>
@@ -64,6 +65,12 @@ private:
 	SwrContext* m_resampler = nullptr;
 	UInt32 m_outBitRate = 128000;
 	bool m_decoderNeedsCookie = false;
+	// Formats whose decoder takes one packet per call (QDesign Music): the packet size, and the rest of the data of the
+	// input callback not yet handed over
+	UInt32 m_inputPacketBytes = 0;
+	const uint8_t* m_inputPending = nullptr;
+	size_t m_inputPendingSize = 0;
+	std::vector<uint8_t> m_inputPacket;
 	bool m_encoderInitialized = false;
 	bool m_inputEnded = false;
 	bool m_encoderDraining = false;

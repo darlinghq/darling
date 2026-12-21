@@ -23,7 +23,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "PADispatchMainLoop.h"
 #include "PADeviceRegistry.h"
 #include <atomic>
-#include <atomic>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <unordered_map>
@@ -103,6 +103,10 @@ private:
 	std::shared_ptr<PADispatchMainLoop> loop() const { return std::atomic_load(&m_loop); }
 	const char* m_paRole;
 	std::mutex m_contextMutex;
+	// When the last attempt to connect failed (guarded by m_contextMutex): for a while after it, calls that need the server
+	// fail at once instead of each waiting for a server that does not answer.
+	bool m_connectFailed = false;
+	std::chrono::steady_clock::time_point m_connectFailedAt;
 	std::atomic<uint32_t> m_measuredOutputLatency{0};
 };
 

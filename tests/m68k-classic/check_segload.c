@@ -347,6 +347,34 @@ static void unloadseg_from_inside(struct sc *s)
 	CHECK("the segment stays loaded and locked", rd16(s, entry(s, E_SELF) + 2) == 0x4EF9 && s->loads == 1 && s->releases == 0);
 }
 
+/* A jump table has no entry that is the segment's alone: the entries a segment's header names may be the same ones other segments
+   named (a program whose first segment only starts the others does this), and every _LoadSeg just rewrites them. Twelve more
+   segments than the fixture's eleven entries are loaded, one after the other, each through entry 0 put back to its unloaded
+   form. */
+#define MANY_SEGS 12
+static uint8_t many_code[MANY_SEGS][8];
+
+static void more_segments_than_entries(struct sc *s)
+{
+	unsigned k, ok = 0;
+
+	for (k = 0; k < MANY_SEGS; k++) {
+		int16_t id = (int16_t)(20 + k);
+
+		classic_put16(many_code[k], 0);
+		classic_put16(many_code[k] + 2, 1);
+		classic_put16(many_code[k] + 4, MOVEQ(id, 0));
+		classic_put16(many_code[k] + 6, RTS);
+		res_add(&s->f.x.res, CLASSIC_RES_CODE, id, many_code[k], sizeof many_code[k]);
+		PUT(s, entry(s, E_SEG1), 0, 0x3F3C, (uint16_t)id, 0xA9F0);
+		call_entry(s, E_SEG1);
+		if (returned(s) && s->last == CLASSIC_NATIVE_DONE && rd32(s, CELL(s, 0)) == (uint32_t)id)
+			ok++;
+	}
+	CHECK("more segments than the table has entries load, each through the one entry, and run its routine", ok == MANY_SEGS);
+	CHECK("every one of them is loaded and locked", s->loads == MANY_SEGS && s->releases == 0 && s->sl.nsegs == MANY_SEGS);
+}
+
 /* ---- refusals: the jump table stays as it was and nothing stays locked ---- */
 
 static void refuse(struct sc *s, unsigned e, enum classic_status status, const char *needle)
@@ -460,6 +488,70 @@ static void hw_priv(struct sc *s)
 	CHECK("_HWPriv returns D0 = 0 for selectors 0, 1, 2, 3 and 9 (and ignores D0's high word), Z set, registers and stack as they were", bad == 0);
 }
 
+/* _InitUtil (0xA03F) succeeds with D0 = 0, Z set, N V C clear, every other register and the stack as they were: the parameter RAM of the process is valid. */
+static void init_util(struct sc *s)
+{
+	eng_start(s, APP(s), 0);
+	PUT(s, APP(s), 0x203C, 0x0000, 0x7777, 0xA03F, 0x40F9, HI(CELL(s, 1)), LO(CELL(s, 1)),
+		0x23C0, HI(CELL(s, 0)), LO(CELL(s, 0)), RTS);  /* move.l #0x7777,d0; _InitUtil; move sr,c1; move.l d0,c0 */
+	run(s);
+	CHECK("_InitUtil returns D0 = 0, Z set, registers and stack as they were", returned(s) && rd32(s, CELL(s, 0)) == 0
+		&& (rd16(s, CELL(s, 1)) & 0x0F) == 0x04 && regs_kept(s));
+}
+
+/* _SetDateTime (0xA03A) and _WriteParam (0xA038) succeed with D0 = 0 and change nothing (GUESS PM3), registers and stack as they were. */
+static void host_owned_writes(struct sc *s)
+{
+	static const uint16_t words[] = { 0xA03A, 0xA038 };
+	unsigned i, bad = 0;
+
+	for (i = 0; i < 2; i++) {
+		eng_start(s, APP(s), 0);
+		PUT(s, APP(s), 0x203C, 0x0000, 0x7777, words[i], 0x40F9, HI(CELL(s, 1)), LO(CELL(s, 1)),
+			0x23C0, HI(CELL(s, 0)), LO(CELL(s, 0)), RTS);  /* move.l #0x7777,d0; trap; move sr,c1; move.l d0,c0 */
+		run(s);
+		bad += !(returned(s) && rd32(s, CELL(s, 0)) == 0 && regs_kept(s));
+	}
+	CHECK("_SetDateTime and _WriteParam return D0 = 0, registers and stack as they were", bad == 0);
+}
+
+/* _Enqueue (0xA96F) and _Dequeue (0xA96E): A0 the element, A1 the queue header (qFlags word, qHead long, qTail long); the element's qLink is its first long. */
+#define QH(s) (APP(s) + 0x400)
+#define QE0(s) (APP(s) + 0x440)
+#define QE1(s) (APP(s) + 0x450)
+#define QE2(s) (APP(s) + 0x460)
+
+static uint32_t qlink(struct sc *s, uint32_t e) { return rd32(s, e); }
+
+static void queue_trap(struct sc *s, uint32_t word, uint32_t elem)
+{
+	eng_start(s, APP(s), 0);
+	PUT(s, APP(s), 0x207C, HI(elem), LO(elem), 0x227C, HI(QH(s)), LO(QH(s)), word, 0x23C0, HI(CELL(s, 0)), LO(CELL(s, 0)), RTS);  /* move.l #elem,a0; move.l #QH(s),a1; trap; move.l d0,c0 */
+	run(s);
+}
+
+static void queues(struct sc *s)
+{
+	unsigned bad = 0;
+
+	wr32(s, QH(s) + 2, 0);
+	wr32(s, QH(s) + 6, 0);
+	queue_trap(s, 0xA96F, QE0(s));     /* Enqueue into the empty queue */
+	bad += !(returned(s) && rd32(s, CELL(s, 0)) == 0 && rd32(s, QH(s) + 2) == QE0(s) && rd32(s, QH(s) + 6) == QE0(s) && qlink(s, QE0(s)) == 0);
+	queue_trap(s, 0xA96F, QE1(s));     /* at the end */
+	queue_trap(s, 0xA96F, QE2(s));
+	bad += !(rd32(s, QH(s) + 2) == QE0(s) && rd32(s, QH(s) + 6) == QE2(s) && qlink(s, QE0(s)) == QE1(s) && qlink(s, QE1(s)) == QE2(s) && qlink(s, QE2(s)) == 0);
+	queue_trap(s, 0xA96E, QE1(s));     /* Dequeue from the middle */
+	bad += !(returned(s) && rd32(s, CELL(s, 0)) == 0 && qlink(s, QE0(s)) == QE2(s) && rd32(s, QH(s) + 2) == QE0(s) && rd32(s, QH(s) + 6) == QE2(s));
+	queue_trap(s, 0xA96E, QE1(s));     /* no longer in the queue: qErr */
+	bad += !(returned(s) && rd32(s, CELL(s, 0)) == 0xFFFFFFFFu);
+	queue_trap(s, 0xA96E, QE2(s));     /* the last one: qTail is the one before */
+	bad += !(rd32(s, QH(s) + 6) == QE0(s) && qlink(s, QE0(s)) == 0 && rd32(s, QH(s) + 2) == QE0(s));
+	queue_trap(s, 0xA96E, QE0(s));     /* the only one: the queue is empty */
+	bad += !(rd32(s, QH(s) + 2) == 0 && rd32(s, QH(s) + 6) == 0);
+	CHECK("_Enqueue appends with qLink 0 and _Dequeue removes the first, a middle and the last element, qErr for one that is not queued", bad == 0);
+}
+
 /* Any other selector is refused, naming it. */
 static void hw_priv_refuses(struct sc *s)
 {
@@ -480,7 +572,7 @@ static void (*const scenarios[])(struct sc *) = {
 	loadseg_through_jump_table, loadseg_each_segment, curjtoffset_is_read,
 	unloadseg_restores, unloadseg_edges, unloadseg_code_address, unloadseg_atomic, unloadseg_from_inside,
 	refuse_cfm68k, refuse_far_short, refuse_missing, refuse_offset, refuse_two_entries_atomic, refuse_keeps_loaded_segment,
-	getappparms, getappparms_clamps_the_name, exit_to_shell, hw_priv, hw_priv_refuses,
+	getappparms, getappparms_clamps_the_name, exit_to_shell, hw_priv, init_util, host_owned_writes, queues, hw_priv_refuses, more_segments_than_entries,
 };
 
 /* ---- far-model (0xFFFF) multi-segment fixture and bounds/relocation tests ---- */

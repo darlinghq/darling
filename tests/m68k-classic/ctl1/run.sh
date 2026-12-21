@@ -23,6 +23,10 @@ case $CASE in
 	*) echo "run.sh: unknown case $CASE" >&2; exit 2 ;;
 esac
 mkdir -p "$WORK"
+# the program reads the screen as 1 bit a pixel: a 1-bit screen is set for the run (Automatic gives a program with a SIZE
+# resource 256 colours, classic_screen.h) and taken away at the end
+darling shell defaults write org.darlinghq.classic ClassicScreenDepth -int 1 > /dev/null 2>&1 || { echo "FAIL: ctl1: the setting cannot be written"; exit 1; }
+trap 'darling shell defaults delete org.darlinghq.classic ClassicScreenDepth > /dev/null 2>&1' EXIT
 SIZE_FLAGS=$FLAGS "$HERE/build.sh" "$WORK" > /dev/null
 rm -f "$WORK"/CTL.r1
 cd "$WORK"
