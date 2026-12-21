@@ -84,6 +84,5 @@ typedef void (^RBSAssertionInvalidationHandler)(RBSAssertion *, NSError *);
 - (void)addObserver:(id<RBSAssertionObserving>)observer;
 - (void)removeObserver:(id<RBSAssertionObserving>)observer;
 - (void)invalidate;
-@end
-
 #pragma clang diagnostic pop
+@end
