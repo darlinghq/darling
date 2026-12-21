@@ -19,7 +19,7 @@ Description: Extra components for Darling
 
 Package: darling-core
 Architecture: all
-Depends: ${shlibs:Depends}, ${misc:Depends}, ${macho:Depends}, darling-core-native (= ${source:Version}), xdg-user-dirs
+Depends: ${shlibs:Depends}, ${misc:Depends}, ${macho:Depends}, darling-core-native (= ${source:Version}), xdg-user-dirs, darling-ffi
 Breaks: darling-system (<< ${source:Version})
 Replaces: darling-system (<< ${source:Version})
 Description: Darling core components

@@ -595,10 +595,8 @@ if (COMPONENT_cli)
 	darling_add_unit(libressl-2.6.5 external/libressl-2.6.5)
 endif()
 
-if (COMPONENT_python OR COMPONENT_ruby)
-	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "ffi")
-	darling_add_unit(libffi external/libffi)
-endif()
+set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "ffi")
+darling_add_unit(libffi external/libffi)
 
 if (COMPONENT_cli_dev)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "cli_dev")
