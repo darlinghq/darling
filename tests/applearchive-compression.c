@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #define CHECK(condition) do { \
@@ -55,6 +56,22 @@ static void write_all(AAByteStream stream, const uint8_t *data, size_t size)
 	}
 }
 
+/* A compression stream is write-only (AAByteStream.h). Call it in a child: a crash then fails the check. */
+static void expect_unreadable(AAByteStream stream)
+{
+	pid_t child = fork();
+	CHECK(child >= 0);
+	if (child == 0) {
+		uint8_t byte;
+		errno = 0;
+		CHECK(AAByteStreamRead(stream, &byte, 1) == -1 && errno == EBADF);
+		_exit(0);
+	}
+	int status;
+	CHECK(waitpid(child, &status, 0) == child);
+	CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
 static void expect_decompressed(const char *path, const uint8_t *expected, size_t size)
 {
 	AAByteStream file = open_file(path, O_RDONLY);
@@ -78,6 +95,7 @@ static void append(const char *path, const uint8_t *data, size_t size)
 	AAByteStream file = open_file(path, O_RDWR);
 	AAByteStream stream = AACompressionOutputStreamOpenExisting(file, 0, 0);
 	CHECK(stream);
+	expect_unreadable(stream);
 	write_all(stream, data, size);
 	CHECK(AAByteStreamClose(stream) == 0);
 	CHECK(AAByteStreamClose(file) == 0);
