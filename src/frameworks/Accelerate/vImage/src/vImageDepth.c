@@ -18,7 +18,8 @@
 */
 
 // Depth and layout conversions. The formulae are those of the SDK's vImage Conversion.h. Comments marked
-// GUESS note results that neither the header nor the documentation specifies.
+// GUESS or XM2-35 mark choices that neither the header nor the documentation specifies; XM2-35 is the
+// pending Mac probe of them.
 
 #include <Accelerate/vImage.h>
 #include <math.h>
@@ -47,6 +48,7 @@ typedef void (*Kernel)(const Sample in[4], Sample out[4], const void *ctx);
 // Flags accepted where the header does not restrict them (LENIENT, as for the other planar converters, see
 // vImageLegacy.c), and where it names the only ones and documents kvImageUnknownFlagsBit for the rest:
 // kvImageDoNotTile with kvImageGetTempBufferSize (STRICT), or alone (TILE).
+// XM2-35: which other flags each function refuses, or ignores.
 #define LENIENT_FLAGS ((vImage_Flags)(0xfff & ~(kvImageLeaveAlphaUnchanged | kvImageHighQualityResampling)))
 #define STRICT_FLAGS  ((vImage_Flags)(kvImageDoNotTile | kvImageGetTempBufferSize))
 #define TILE_FLAGS    ((vImage_Flags)kvImageDoNotTile)
@@ -54,6 +56,8 @@ typedef void (*Kernel)(const Sample in[4], Sample out[4], const void *ctx);
 // *work is set when there are pixels to convert. The destinations must agree in size and no source may be
 // smaller than them. rowBytes is not validated: macOS accepts a short one in its planar converters (observed,
 // see vImageLegacy.c), which valid_buffer_bounds of vImageOps.c would refuse.
+// XM2-35: the order of these errors, and kvImageBufferSizeMismatch where a function does not document it,
+// and whether a short rowBytes succeeds here too.
 static vImage_Error check(const Port *src, int nsrc, const Port *dst, int ndst, vImage_Flags flags,
                           vImage_Flags allowed, int *work) {
     *work = 0;
@@ -306,6 +310,7 @@ vImage_Error vImageConvert_Planar16UtoRGB16U(const vImage_Buffer *rSrc, const vI
     return convert(src, 3, 2, dst, 3, 2, flags, STRICT_FLAGS, copy_kernel, NULL);
 }
 
+// XM2-35: the channel order of the RGBA and BGRA forms.
 static vImage_Error four_to_three_u16(const vImage_Buffer *src4, int r, int g, int b, const vImage_Buffer *dest,
         vImage_Flags flags) {
     const Port src[] = { PART(src4, r, 4, 2), PART(src4, g, 4, 2), PART(src4, b, 4, 2) };
@@ -391,7 +396,8 @@ static void u8_to_f_kernel(const Sample in[4], Sample out[4], const void *ctx) {
     }
 }
 
-// SATURATED_CLIP_0_to_255(255 * (v - min) / (max - min) + 0.5). GUESS: NaN gives 0.
+// SATURATED_CLIP_0_to_255(255 * (v - min) / (max - min) + 0.5). GUESS (XM2-35): NaN gives 0, and
+// max == min follows from the IEEE division.
 static uint8_t scaled_u8(float v, float min, float max) {
     float scaled = 255.0f * (v - min) / (max - min);
     return isnan(scaled) ? 0 : clamp_round_u8(scaled);
@@ -399,7 +405,8 @@ static uint8_t scaled_u8(float v, float min, float max) {
 
 EACH_CHANNEL(f_to_u8_kernel, const Range *r = ctx; out[c].u8 = scaled_u8(in[c].f, r->min[c], r->max[c]))
 
-// ROUND_TO_INTEGER (lrintf) of the value clamped to 0...255. GUESS: NaN gives 0.
+// ROUND_TO_INTEGER (lrintf) of the value clamped to 0...255. GUESS (XM2-35): NaN gives 0 where the header
+// does not say so (ARGBFFFFtoPlanar8), and so does 0 / 0 when max == min.
 static uint8_t rint_u8(float v) {
     if (!(v > 0.0f))
         return 0;
@@ -444,7 +451,8 @@ vImage_Error vImageConvert_PlanarFtoPlanar8(const vImage_Buffer *src, const vIma
     return convert(&s, 1, 4, &d, 1, 1, flags, LENIENT_FLAGS, f_to_u8_kernel, &r);
 }
 
-// The ordered dither patterns are not specified, so only kvImageConvert_DitherNone is implemented.
+// The ordered dither patterns are not specified, so only kvImageConvert_DitherNone is implemented (XM2-35).
+// XM2-35 also covers an out-of-range permuteMap here and, for the 16-bit sources, the DitherNone rounding.
 static vImage_Error convert_dithered(const Port *src, int n, size_t srcSize, const Port *dst, vImage_Flags flags,
         int dither, const uint8_t *permute, Kernel kernel, const void *ctx) {
     int work;
@@ -479,6 +487,7 @@ static void f_to_u8_permute_kernel(const Sample in[4], Sample out[4], const void
 vImage_Error vImageConvert_ARGBFFFFtoARGB8888_dithered(const vImage_Buffer *src, const vImage_Buffer *dest,
         const Pixel_FFFF maxFloat, const Pixel_FFFF minFloat, int dither, const uint8_t permuteMap[4],
         vImage_Flags flags) {
+    // XM2-35: the header does not list permuteMap as nonnull; a NULL one is refused here.
     if (!maxFloat || !minFloat || !permuteMap)
         return kvImageNullPointerArgument;
     const Port s[] = { PART(src, 0, 4, 4), PART(src, 1, 4, 4), PART(src, 2, 4, 4), PART(src, 3, 4, 4) };
@@ -586,7 +595,7 @@ EACH_CHANNEL(u16_to_f_kernel, const Affine *a = ctx; out[c].f = (float)in[c].u16
 EACH_CHANNEL(s16_to_f_kernel, const Affine *a = ctx; out[c].f = (float)in[c].s16 * a->scale + a->offset)
 
 // SATURATED_CLIP((v - offset) / scale + 0.5). The sum is rounded down, so that negative integers survive the
-// documented lossless round trip with vImageConvert_16SToF. GUESS: NaN gives 0.
+// documented lossless round trip with vImageConvert_16SToF. GUESS (XM2-35): negative ties, and NaN gives 0.
 static long unscale(float v, const Affine *a, float low, float high) {
     float r = floorf((v - a->offset) / a->scale + 0.5f);
     if (isnan(r))
@@ -662,7 +671,7 @@ static void select_u8_to_u16_kernel(const Sample in[4], Sample out[4], const voi
         out[c].u16 = (s->mask & (s->top >> c)) ? s->background[c] : widen8(in[s->permute[c] & 3].u8);
 }
 
-// n is the number of entries in permuteMap.
+// n is the number of entries in permuteMap. XM2-35: the order of its check against the buffer checks.
 static vImage_Error select_channels(const Port *src, int nsrc, size_t srcSize, const Port *dst, int ndst,
         size_t dstSize, vImage_Flags flags, const uint8_t *permuteMap, int n, const Select *select, Kernel kernel) {
     int work;
@@ -730,6 +739,7 @@ vImage_Error vImageConvert_ARGB8888ToRGB16U(const vImage_Buffer *src, const vIma
 
 vImage_Error vImageConvert_ARGB16UtoARGB8888_dithered(const vImage_Buffer *src, const vImage_Buffer *dest,
         int dither, const uint8_t permuteMap[4], vImage_Flags flags) {
+    // XM2-35: the header does not list permuteMap as nonnull; a NULL one is refused here.
     if (!permuteMap)
         return kvImageNullPointerArgument;
     const Port s[] = { PART(src, 0, 4, 2), PART(src, 1, 4, 2), PART(src, 2, 4, 2), PART(src, 3, 4, 2) };
@@ -758,7 +768,7 @@ vImage_Error vImageConvert_12UTo16U(const vImage_Buffer *src, const vImage_Buffe
     return error;
 }
 
-// GUESS: with an odd width, the four bits after the last pixel are left unchanged.
+// GUESS (XM2-35): with an odd width, the four bits after the last pixel are left unchanged.
 vImage_Error vImageConvert_16UTo12U(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags) {
     const Port s = PLANE(src, 2), d = PLANE(dest, 2);
     int work;
@@ -786,8 +796,8 @@ vImage_Error vImageConvert_16UTo12U(const vImage_Buffer *src, const vImage_Buffe
 // ---- half precision (IEEE 754 default rounding) ----
 
 EACH_CHANNEL(u8_to_half_kernel, out[c].u16 = float_to_half((float)in[c].u8 / 255.0f))
-// 0 maps to 0.0 and 65535 to 1.0 (documentation of vImageConvert_16Uto16F and 16Fto16U).
-// Rounding u / 65535 to float and then to half is wrong for 65455 and 65519, so the float is rounded to odd.
+// 0 maps to 0.0 and 65535 to 1.0. Rounding u / 65535 to float and then to half is wrong for 65455 and
+// 65519, so the float is rounded to odd (XM2-35: whether macOS rounds once).
 static uint16_t unorm16_to_half(uint16_t u) {
     double exact = u / 65535.0;
     float value = (float)exact;
@@ -802,7 +812,7 @@ EACH_CHANNEL(u16_to_half_kernel, out[c].u16 = unorm16_to_half(in[c].u16))
 
 EACH_CHANNEL(half_to_u8_kernel, out[c].u8 = rint_u8(255.0f * half_to_float(in[c].u16)))
 
-// The header gives 0.0 -> 0 and 1.0 -> 65535. GUESS: values outside 0...1 saturate, NaN gives 0 and
+// The header gives 0.0 -> 0 and 1.0 -> 65535. GUESS (XM2-35): values outside 0...1 saturate, NaN gives 0 and
 // ties go to even. Integer arithmetic, because a float product would be rounded twice.
 static uint16_t half_to_unorm16(uint16_t h) {
     uint32_t exponent = (h >> 10) & 0x1f, fraction = h & 0x3ff;
@@ -826,6 +836,8 @@ CONVERTER(vImageConvert_16Fto16U, 2, 2, TILE_FLAGS, half_to_u16_kernel)
 
 // ---- 16Q12: signed 16-bit with 12 fraction bits ----
 
+// vImageConvert_16Fto16Q12 is missing: its rounding is not specified (XM2-35).
+
 static int32_t clamp_i32(int32_t v, int32_t low, int32_t high) { return v < low ? low : v > high ? high : v; }
 
 EACH_CHANNEL(u8_to_q12_kernel, out[c].s16 = (int16_t)((((uint32_t)in[c].u8 << 12) + 127u) / 255u))
@@ -834,9 +846,10 @@ EACH_CHANNEL(q12_to_u8_kernel, out[c].u8 = (uint8_t)((clamp_i32(in[c].s16, 0, 40
 EACH_CHANNEL(q12_to_u16_kernel, out[c].u16 = (uint16_t)clamp_i32((in[c].s16 * 65535 + 2048) >> 12, 0, 65535))
 EACH_CHANNEL(u16_to_q12_kernel, out[c].s16 = (int16_t)((in[c].u16 * 4096u + 32767u) / 65535u))
 EACH_CHANNEL(q12_to_f_kernel, out[c].f = in[c].s16 / 4096.0f)
+// XM2-35: the rounding of values halfway between two halves (nearest even here).
 EACH_CHANNEL(q12_to_half_kernel, out[c].u16 = float_to_half(in[c].s16 / 4096.0f))
 
-// CLAMP(-32768, lrintf(v * 4096), 32767). GUESS: NaN gives 0.
+// CLAMP(-32768, lrintf(v * 4096), 32767). GUESS (XM2-35): NaN gives 0.
 static void f_to_q12_kernel(const Sample in[4], Sample out[4], const void *ctx) {
     (void)ctx;
     for (int c = 0; c < 4; c++) {
