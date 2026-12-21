@@ -45,11 +45,12 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define PPC_COMMPAGE_ALTIVEC 0x024
 #define PPC_COMMPAGE_64_BIT 0x025
 #define PPC_COMMPAGE_CACHE_LINESIZE 0x026
+#define PPC_COMMPAGE_KERNEL_PAGE_SHIFT 0x028
 #define PPC_COMMPAGE_2_TO_52 0x040
 #define PPC_COMMPAGE_10_TO_6 0x048
 #define PPC_COMMPAGE_MAGIC_FE 0x050
 #define PPC_COMMPAGE_MAGIC_80 0x058
-#define PPC_COMMPAGE_THIS_VERSION 2
+#define PPC_COMMPAGE_THIS_VERSION 3
 // the capability bits
 #define PPC_CAP_CACHE32 0x00000004U
 #define PPC_CAP_FAST_TLS 0x00000800U
@@ -104,6 +105,14 @@ uint32_t emu_ppc_commpage_setup(void)
 	page[PPC_COMMPAGE_ALTIVEC] = 0;
 	page[PPC_COMMPAGE_64_BIT] = 0;
 	put_be16(page + PPC_COMMPAGE_CACHE_LINESIZE, 32);
+
+	// the host's page size: the guest sizes its memory in these pages (version 3 and later)
+	long host_page_size = sysconf(_SC_PAGESIZE);
+	if (host_page_size < 1) {
+		fprintf(stderr, "mldr: cannot get the host page size\n");
+		exit(1);
+	}
+	page[PPC_COMMPAGE_KERNEL_PAGE_SHIFT] = __builtin_ctzl((unsigned long)host_page_size);
 
 	// the constants: 2**52 and 10**6 as doubles, and the masks that find a zero byte in a word
 	const double two_to_52 = 4503599627370496.0, ten_to_6 = 1000000.0;
