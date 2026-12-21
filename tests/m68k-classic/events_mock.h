@@ -34,6 +34,10 @@ struct ev_mock {
 	/* Delay (plan task T5c): what it was given, and the count it stores (an unsigned long, 64 bits on the host) */
 	unsigned long delay_n, delay_final;
 	void *delay_ftp;
+	/* a master pointer whose first byte GetKeys reads while it runs (what Darling's code sees of a handle of a 24-bit application) */
+	const uint8_t *probe_master;
+	uint8_t probe_byte;
+	unsigned probe_set;
 };
 static struct ev_mock ev;
 
@@ -72,6 +76,10 @@ void GetKeys(uint32_t *keys)
 	unsigned k;
 
 	ev_log(EV_GETKEYS);
+	if (ev.probe_master) {
+		ev.probe_byte = ev.probe_master[0];
+		ev.probe_set++;
+	}
 	memset(b, 0, 16);
 	for (k = 0; k < 128; k++)
 		if (ev.keys_down[k])
