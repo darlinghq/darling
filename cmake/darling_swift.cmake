@@ -255,7 +255,7 @@ function(add_darling_swift_object module)
 endfunction()
 
 function(add_darling_swift_library module)
-	cmake_parse_arguments(SWIFTLIB "FRAMEWORK;PRIVATE_FRAMEWORK" "INSTALL_NAME" "SOURCES;FLAGS;MODULES;WEAK_MODULES;OBJECTS;LINK_FLAGS;NATIVE_SOURCES;NATIVE_FLAGS;LIBRARIES" ${ARGN})
+	cmake_parse_arguments(SWIFTLIB "FRAMEWORK;PRIVATE_FRAMEWORK;NO_LIBRARY_EVOLUTION" "INSTALL_NAME" "SOURCES;FLAGS;MODULES;WEAK_MODULES;OBJECTS;LINK_FLAGS;NATIVE_SOURCES;NATIVE_FLAGS;LIBRARIES" ${ARGN})
 
 	if (NOT SWIFT_TOOLCHAIN_FOUND)
 		message(FATAL_ERROR "add_darling_swift_library(${module}) needs the Swift toolchain")
@@ -290,6 +290,12 @@ function(add_darling_swift_library module)
 	# Library evolution matches Apple's overlays, so binaries built against the macOS SDK use the same access
 	# patterns. The platform-neutral SwiftStdlib availability names are what the overlay sources use for the
 	# stdlib's release versions.
+	# NO_LIBRARY_EVOLUTION is for a library built from open-source code whose symbols must match a non-resilient build
+	# (no dispatch thunks, enum case or class metadata-base symbols).
+	set(evolution_flags -enable-library-evolution)
+	if (SWIFTLIB_NO_LIBRARY_EVOLUTION)
+		set(evolution_flags)
+	endif()
 	_darling_swift_archs(swift_archs)
 	foreach(arch IN LISTS swift_archs)
 		_darling_swift_cpu_flags(cpu_flags ${arch})
@@ -308,7 +314,7 @@ function(add_darling_swift_library module)
 				-I "${module_dir}" -I "${DARLING_SWIFT_STDLIB_MODULES}"
 				-module-cache-path "${DARLING_SWIFT_MODULE_CACHE}"
 				-swift-version 5 -module-name "${module}" -module-link-name "swift${module}" -autolink-force-load
-				-enable-library-evolution -parse-as-library -O
+				${evolution_flags} -parse-as-library -O
 				-define-availability "SwiftStdlib 5.7:macOS 13.0"
 				${DARLING_SWIFT_SDK_SUBFRAMEWORKS}
 				${cpu_flags}
