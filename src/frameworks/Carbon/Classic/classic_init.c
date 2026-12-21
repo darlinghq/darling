@@ -180,6 +180,28 @@ void classic_SetFontLock(uint8_t lock)
 	(void)lock;
 }
 
+/* SetFScaleDisable(fscaleDisable) and SetFractEnable(enable) (Inside Macintosh: Imaging With QuickDraw, Fonts; IM IV Font Manager): the Font Manager
+   keeps each as a flag byte in low memory (FScaleDisable at 0xA63, FractEnable at 0xBF4), and a program that reads the byte finds the value it
+   set. Darling draws text with the host's fonts, which it can render at every size and with fractional advances, so the flags have no other
+   effect here (GUESS FM1). */
+static void font_flag(const char *name, uint8_t value)
+{
+	uint32_t at;
+
+	if (bound_lowmem != NULL && classic_lowmem_address(name, 1, &at, &(struct classic_error){ 0 }) == CLASSIC_OK)
+		bound_lowmem[at] = value;
+}
+
+void classic_SetFScaleDisable(uint8_t disable)
+{
+	font_flag("FScaleDisable", disable);
+}
+
+void classic_SetFractEnable(uint8_t enable)
+{
+	font_flag("FractEnable", enable);
+}
+
 /* CouldAlert, FreeAlert, CouldDialog and FreeDialog (Inside Macintosh: Toolbox Essentials, Dialog Manager) only read an alert's or a
    dialog's resources into memory ahead of time, or let them go again. Darling's Dialog Manager reads them when the alert or dialog is
    used, so there is nothing to do. */
