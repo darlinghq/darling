@@ -13,6 +13,17 @@
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 
 extern long GetScriptManagerVariable(short selector);
+extern OSErr SetScriptManagerVariable(short selector, long param);
+extern OSErr SetScriptVariable(short script, short selector, long param);
+extern long GetScriptVariable(short script, short selector);
+#if !__LP64__
+extern short FontScript(void);
+extern short CharacterType(Ptr textBuf, short textOffset, short script);
+extern Boolean FillParseTable(char* table, short script);
+extern short TransliterateText(Handle srcHandle, Handle dstHandle, short target, long srcMask, short script);
+extern short IntlScript(void);
+extern void KeyScript(short code);
+#endif
 extern OSErr UpdateSystemActivity(UInt8 activity);
 extern void AutoSleepControl(Boolean enableSleep);
 
@@ -98,6 +109,86 @@ int main(void)
 	} else {
 		printf("note: no KCHR cache (no keyboard layout)\n");
 	}
+
+	// script_manager_quirk_set_variables: SetScriptManagerVariable stores the even verbs 0 to 40 (QUIRK in Script.cpp, observed on macOS 10.14.4)
+	CHECK(SetScriptManagerVariable(8, 5) == 0);
+	CHECK_VAR(8, 5);
+	CHECK(SetScriptManagerVariable(8, 0) == 0);
+	CHECK_VAR(8, 0);
+	CHECK(SetScriptManagerVariable(2, 0x1234) == 0);
+	CHECK_VAR(2, 0x1234);
+	CHECK(SetScriptManagerVariable(2, 0) == 0);
+	CHECK(SetScriptManagerVariable(30, 5) == 0);  // smGenFlags: accepted, not kept
+	CHECK_VAR(30, 0);
+	CHECK(SetScriptManagerVariable(1, 5) == -1);
+	CHECK(SetScriptManagerVariable(42, 5) == -1);
+	CHECK(SetScriptManagerVariable(-2, 5) == -1);
+	CHECK_VAR(42, 255);
+	// script_manager_quirk_set_script_variable: SetScriptVariable for the Roman script stores nothing
+	CHECK(SetScriptVariable(0, 4, 5) == 0);
+	CHECK(GetScriptVariable(0, 4) == 255);
+	CHECK(SetScriptVariable(-1, 12, 5) == 0);
+	CHECK(GetScriptVariable(0, 12) == 1024);
+	CHECK(SetScriptVariable(0, 1, 5) == -1);
+	CHECK(SetScriptVariable(0, 42, 5) == -1);
+	CHECK(SetScriptVariable(99, 4, 5) == -2);
+#if !__LP64__
+	// the Roman script is the font, international and keyboard script of a system with only that script
+	CHECK(FontScript() == 0);
+	CHECK(IntlScript() == 0);
+	KeyScript(-2);
+	CHECK_VAR(22, 0);
+	// script_manager_quirk_character_type: the classification of the Roman script, as observed on macOS 10.14.4
+	{
+		char text[256];
+		for (int i = 0; i < 256; i++)
+			text[i] = (char) i;
+		CHECK(CharacterType(text, 0, 0) == 0x0300);     // a control character
+		CHECK(CharacterType(text, 32, 0) == 0x0300);    // space
+		CHECK(CharacterType(text, '!', -1) == 0x0000);  // punctuation
+		CHECK(CharacterType(text, '#', 0) == 0x0200);   // a symbol
+		CHECK(CharacterType(text, '7', 0) == 0x0100);   // a digit
+		CHECK(CharacterType(text, 'A', 0) == 0x4001);   // an upper case ASCII letter
+		CHECK(CharacterType(text, 'z', 0) == 0x0001);   // a lower case ASCII letter
+		CHECK(CharacterType(text, 0x80, 0) == 0x4007);  // an upper case letter beyond ASCII
+		CHECK(CharacterType(text, 0x8A, 0) == 0x0007);  // a lower case letter beyond ASCII
+		CHECK(CharacterType(text, 0xCA, 0) == 0x0200);  // the non-breaking space is a symbol
+	}
+	// script_manager_quirk_fill_parse_table: the Roman script has an all-zero table
+	{
+		char table[256];
+		memset(table, 0x55, sizeof table);
+		CHECK(FillParseTable(table, 0) == true);
+		int zero = 1;
+		for (int i = 0; i < 256; i++)
+			zero &= table[i] == 0;
+		CHECK(zero);
+		CHECK(FillParseTable(table, 25) == false);
+	}
+	// script_manager_quirk_find_script_run: one run of the whole text
+	{
+		long used = -5;
+		char text[] = "Hello world";
+		ScriptRunStatus status = FindScriptRun(text, 11, &used);
+		CHECK(status.script == 0 && status.variant == 0 && used == 11);
+		status = FindScriptRun(text, 0, &used);
+		CHECK(status.script == 0 && used == 0);
+	}
+	// script_manager_quirk_transliterate: the case of Mac Roman letters
+	{
+		const char source[] = "Hello, World 123 \x8a\xe4";
+		Handle src = NewHandle(sizeof source - 1), dst = NewHandle(0);
+		memcpy(*src, source, sizeof source - 1);
+		CHECK(TransliterateText(src, dst, 0x8000, -1, 0) == 0);
+		CHECK(GetHandleSize(dst) == (Size) sizeof source - 1 && memcmp(*dst, "HELLO, WORLD 123 \x80\xe4", sizeof source - 1) == 0);
+		CHECK(TransliterateText(src, dst, 0x4000, 1, 0) == 0);
+		CHECK(memcmp(*dst, "hello, world 123 \x8a\xe4", sizeof source - 1) == 0);
+		CHECK(TransliterateText(src, dst, 0, -1, 0) == 0);
+		CHECK(memcmp(*dst, source, sizeof source - 1) == 0);
+		DisposeHandle(src);
+		DisposeHandle(dst);
+	}
+#endif
 
 	// UpdateSystemActivity takes the five activity types and nothing else.
 	for (int activity = 0; activity <= 4; activity++)
