@@ -24,6 +24,9 @@ struct classic_glue_env;
 
 /* old-style calls */
 int16_t classic_PBOpenSync(void *pb);
+int16_t classic_PBWriteSync(void *pb);
+int16_t classic_PBReadSync(void *pb);
+int16_t classic_PBCloseSync(void *pb);
 int16_t classic_PBOpenRFSync(void *pb);
 int16_t classic_PBOpenDFSync(void *pb);
 int16_t classic_PBCreateSync(void *pb);
@@ -34,6 +37,8 @@ int16_t classic_PBSetFInfoSync(void *pb);
 int16_t classic_PBSetFLockSync(void *pb);
 int16_t classic_PBRstFLockSync(void *pb);
 int16_t classic_PBGetVolSync(void *pb);
+int16_t classic_PBHGetVolSync(void *pb);
+int16_t classic_PBGetFCBInfoSync(void *pb);
 int16_t classic_PBSetVolSync(void *pb);
 int16_t classic_PBEject(void *pb);
 

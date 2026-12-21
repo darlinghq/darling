@@ -163,6 +163,7 @@
   "libcxxabi": {"dirs": ["src/external/libcxxabi"], "deps": []},
   "libdispatch": {"dirs": ["src/external/libdispatch"], "deps": []},
   "libffi": {"dirs": ["src/external/libffi"], "deps": []},
+  "libhvf": {"dirs": ["src/libhvf"], "deps": []},
   "libiconv": {"dirs": ["src/external/libiconv"], "deps": []},
   "libkxld": {"dirs": ["src/external/xnu/libkern/kxld"], "deps": ["libcxxabi"]},
   "liblzma": {"dirs": ["src/external/liblzma"], "deps": []},

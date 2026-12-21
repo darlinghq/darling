@@ -240,7 +240,7 @@ function(add_darling_swift_object module)
 			COMMON
 				-target "${arch}-apple-macosx${DARLING_SWIFT_DEPLOYMENT_TARGET}"
 				-sdk "${DARLING_SWIFT_SDK}" -resource-dir "${resource_dir}"
-				-I "${DARLING_SWIFT_STDLIB_MODULES}" -I "${module_dir}"
+				-I "${module_dir}" -I "${DARLING_SWIFT_STDLIB_MODULES}"
 				-module-cache-path "${DARLING_SWIFT_MODULE_CACHE}"
 				-swift-version 5 -module-name "${module}" -parse-as-library -O
 				${DARLING_SWIFT_SDK_SUBFRAMEWORKS}
@@ -305,7 +305,7 @@ function(add_darling_swift_library module)
 			COMMON
 				-target "${arch}-apple-macosx${DARLING_SWIFT_DEPLOYMENT_TARGET}"
 				-sdk "${DARLING_SWIFT_SDK}" -resource-dir "${resource_dir}"
-				-I "${DARLING_SWIFT_STDLIB_MODULES}" -I "${module_dir}"
+				-I "${module_dir}" -I "${DARLING_SWIFT_STDLIB_MODULES}"
 				-module-cache-path "${DARLING_SWIFT_MODULE_CACHE}"
 				-swift-version 5 -module-name "${module}" -module-link-name "swift${module}" -autolink-force-load
 				-enable-library-evolution -parse-as-library -O

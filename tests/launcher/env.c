@@ -61,6 +61,10 @@ static char* g_userEnv[] = {
 	"PULSE_RUNTIME_PATH=/tmp/pulse-abc",
 	"PULSE_COOKIE=/home/user/.config/pulse/cookie",
 	"KRB5_CONFIG=/home/user/krb5.conf",
+	"VK_DRIVER_FILES=/opt/vk/a_icd.json",
+	"VK_ICD_FILENAMES=/opt/vk/b_icd.json",
+	"VK_ADD_DRIVER_FILES=/opt/vk/c_icd.json",
+	"VK_LAYER_PATH=/home/user/layers",
 	"PULSE_SINK=evil",
 	"DISPLAYS=:1",
 	"DSERVER_WAIT4DEBUGGER=1",
@@ -121,8 +125,12 @@ static void test_restricted(void)
 	CHECK(indexOf(env, "PULSE_RUNTIME_PATH=/tmp/pulse-abc") == 16);
 	CHECK(indexOf(env, "PULSE_COOKIE=/home/user/.config/pulse/cookie") == 17);
 	CHECK(indexOf(env, "KRB5_CONFIG=/home/user/krb5.conf") == 18);
+	CHECK(indexOf(env, "VK_DRIVER_FILES=/opt/vk/a_icd.json") == 19);
+	CHECK(indexOf(env, "VK_ICD_FILENAMES=/opt/vk/b_icd.json") == 20);
+	CHECK(indexOf(env, "VK_ADD_DRIVER_FILES=/opt/vk/c_icd.json") == 21);
+	CHECK(!hasName(env, "VK_LAYER_PATH"));
 	CHECK(!hasName(env, "PULSE_SINK"));
-	CHECK(countOf(env) == 19);
+	CHECK(countOf(env) == 22);
 	CHECK(!hasName(env, "DISPLAYS"));
 
 	// In particular, none of these.

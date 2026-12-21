@@ -91,6 +91,14 @@ OSStatus _HIHandleMenuBarMouseDown(EventRef event);
 // strips are wanted now: the policy is the one of AppKit (DarlingMenuBarStyle), the menu bar has been drawn and
 // is visible, and has menus.
 bool _HIMenuStripsWanted(void);
+// Whether only the main window carries the strip (DarlingMenuBarStyle other than window), rather than each window
+// that can carry one
+bool _HIMenuStripsMainWindowOnly(void);
+// With the strip in the main window only: whether the Window Manager has a window for it (the main window, or the
+// last main window while it is still shown), and whether that window was just made main. True when the strip goes
+// to it, false when it goes to a window of another framework of the process (AppKit), whose window was made main
+// more recently.
+bool _HIMenuStripGoesToMainWindow(bool haveWindow, bool madeMain);
 // The windows made or shown, hidden or ended, or the menu bar changed: the windows take or give up their strips and
 // the menu bar window follows.
 void _HIMenuStripsChanged(void);

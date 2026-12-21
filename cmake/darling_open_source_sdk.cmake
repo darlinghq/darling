@@ -91,7 +91,7 @@ endfunction(append_path_sdk_subframework)
 function(internal_generate_developer_framework name path)
     cmake_parse_arguments(SDK
         ""
-        "VERSION;HEADER;PARENT_DIR"
+        "VERSION;HEADER;PARENT_DIR;MODULE_MAP"
         ""
         ${ARGN}
     )
@@ -110,6 +110,13 @@ function(internal_generate_developer_framework name path)
     create_symlink("${SDK_VERSION}" "${developer_framework_path}/Versions/Current")
     create_symlink("Versions/${SDK_VERSION}/Headers" "${developer_framework_path}/Headers")
     create_symlink("${sdk_relative_dir_include}" "${sdk_path_exact_version}/Headers")
+
+    if(SDK_MODULE_MAP)
+        set(sdk_modules_path "${developer_framework_path}/Modules")
+        file(MAKE_DIRECTORY "${sdk_modules_path}")
+        file(RELATIVE_PATH sdk_relative_module_map "${sdk_modules_path}" "${CMAKE_CURRENT_SOURCE_DIR}/${SDK_MODULE_MAP}")
+        create_symlink("${sdk_relative_module_map}" "${sdk_modules_path}/module.modulemap")
+    endif()
 
     if(EXISTS "${sdk_path_exact_version}/Frameworks")
         create_symlink("Versions/${SDK_VERSION}/Frameworks" "${developer_framework_path}/Frameworks")
@@ -144,7 +151,7 @@ endfunction(internal_generate_framework_include)
 function(generate_sdk_framework name)
     cmake_parse_arguments(SDK
         "PRIVATE;IOSSUPPORT"
-        "VERSION;HEADER;PARENT_DIR"
+        "VERSION;HEADER;PARENT_DIR;MODULE_MAP"
         ""
         ${ARGN}
     )
@@ -172,6 +179,7 @@ function(generate_sdk_framework name)
             "${sdk_path}"
             VERSION ${SDK_VERSION}
             HEADER ${SDK_HEADER}
+            MODULE_MAP "${SDK_MODULE_MAP}"
         )
 
         internal_generate_framework_include(${name}

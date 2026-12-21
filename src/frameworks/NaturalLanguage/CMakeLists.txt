@@ -10,6 +10,7 @@ set(FRAMEWORK_VERSION "A")
 generate_sdk_framework(NaturalLanguage
     VERSION ${FRAMEWORK_VERSION}
     HEADER "include/NaturalLanguage"
+    MODULE_MAP "module.modulemap"
 )
 
 add_framework(NaturalLanguage

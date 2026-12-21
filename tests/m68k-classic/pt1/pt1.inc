@@ -18,6 +18,7 @@
 	.set _AddPt, 0xA87E
 	.set _SubPt, 0xA87F
 	.set _EqualPt, 0xA881
+	.set _PtToAngle, 0xA8C3
 
 | The jump table: one routine in segment 1.
 	.set JT_OFFSET, 32
@@ -39,7 +40,8 @@
 	.set R_ADD, 12			| long: AddPt((1, 2), pt of (10, 20)) as h, v: (11, 22)
 	.set R_SUB, 16			| long: SubPt((1, 2), pt of (10, 20)): (9, 18)
 	.set R_EQ, 20			| word: EqualPt of the two equal points (1), word: of two different points (0)
-	.set RECORD_SIZE, 26
+	.set R_ANGLES, 22		| five words: top, right, bottom, left and top-right angles of a non-square rectangle
+	.set RECORD_SIZE, 32
 	.set RECORD_MAGIC, 0x50543120
 
 	.set PB_SIZE, 128

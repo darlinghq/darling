@@ -212,11 +212,27 @@ typedef StScrpPtr* StScrpHandle;
 
 #pragma pack(pop)
 
+enum {
+	intEOLHook = 0,
+	intDrawHook = 1,
+	intWidthHook = 2,
+	intHitTestHook = 3,
+	intNWidthHook = 6,
+	intTextWidthHook = 7,
+	intInlineInputTSMTEPreUpdateHook = 8,
+	intInlineInputTSMTEPostUpdateHook = 9
+};
+
 #ifndef __LP64__
 void TEInit(void);
 TEHandle TENew(const Rect* destRect, const Rect* viewRect);
 TEHandle TEStyleNew(const Rect* destRect, const Rect* viewRect);
 TEStyleHandle TEGetStyleHandle(TEHandle hTE);
+void TESetStyleHandle(TEStyleHandle theHandle, TEHandle hTE);
+StScrpHandle TEGetStyleScrapHandle(TEHandle hTE);
+void TEStylePaste(TEHandle hTE);
+void TEUseStyleScrap(SInt32 rangeStart, SInt32 rangeEnd, StScrpHandle newStyles, Boolean fRedraw, TEHandle hTE);
+void TECustomHook(short which, void** addr, TEHandle hTE);
 void TEStyleInsert(const void* text, SInt32 length, StScrpHandle hST, TEHandle hTE);
 void TEDispose(TEHandle hTE);
 void TESetText(const void* text, SInt32 length, TEHandle hTE);
@@ -255,7 +271,7 @@ void TEReplaceStyle(short mode, const TextStyle* oldStyle, const TextStyle* newS
 void TEGetStyle(short offset, TextStyle* theStyle, short* lineHeight, short* fontAscent, TEHandle hTE);
 Boolean TEContinuousStyle(short* mode, TextStyle* aStyle, TEHandle hTE);
 SInt32 TENumStyles(SInt32 rangeStart, SInt32 rangeEnd, TEHandle hTE);
-Boolean TEFeatureFlag(SInt16 feature, SInt16 action, TEHandle hTE);
+SInt16 TEFeatureFlag(SInt16 feature, SInt16 action, TEHandle hTE);
 #endif
 
 #ifdef __cplusplus
