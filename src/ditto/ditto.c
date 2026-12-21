@@ -688,6 +688,26 @@ make_parents(const char *path)
 
 static int copy_dir(const char *src, const char *dst, const char *rel);
 
+static int is_appledouble_name(const char *path);
+
+/*
+ * QUIRK: a regular file whose name starts with "._" is not copied, whatever
+ * the options are, and neither is one named as a source operand. Not
+ * documented; ditto(1) only says that the AppleDouble data of a file is
+ * carried by the extended attributes read through the file system. Evidence:
+ * black-box observation on macOS 27.3 (arm64, APFS; tier 2): ditto of a
+ * directory holding files and "._" files, with and without --rsrc and
+ * --extattr, creates no "._" file in the destination, also for one without a
+ * partner file or without AppleDouble content, and ditto of a single "._" file
+ * creates nothing. A "._" directory is copied.
+ * Test: tests/ditto.sh ("._" files in the source are not copied)
+ */
+static int
+skipped_appledouble(const char *path, const struct stat *st)
+{
+	return S_ISREG(st->st_mode) && is_appledouble_name(path);
+}
+
 static void
 copy_entry(const char *src, const char *dst, const char *rel)
 {
@@ -697,6 +717,8 @@ copy_entry(const char *src, const char *dst, const char *rel)
 		err_errno(src, errno);
 		return;
 	}
+	if (skipped_appledouble(src, &st))
+		return;
 	if (S_ISDIR(st.st_mode)) {
 		if (O.xdev && st.st_dev != top_dev)
 			return;
@@ -813,7 +835,8 @@ copy_operand(const char *arg, const char *dst, int into_dir)
 			free(name);
 			target = joined;
 		}
-		if (make_parents(target) == 0 && lstat(real, &lst) == 0)
+		if (make_parents(target) == 0 && lstat(real, &lst) == 0 &&
+		    !skipped_appledouble(real, &lst))
 			copy_leaf(real, target, &lst, ".");
 		free(joined);
 	}
