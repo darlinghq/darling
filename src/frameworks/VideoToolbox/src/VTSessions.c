@@ -1832,6 +1832,12 @@ Boolean VTIsStereoMVHEVCDecodeSupported(void)
 	return false;
 }
 
+// Private; only argument 1 (decode in process) is known, which Darling always does. Other values are ignored
+// because their effect is unknown.
+void VTApplyRestrictions(int restrictions)
+{
+}
+
 #pragma mark - Pixel Transfer Stubs
 
 OSStatus VTPixelTransferSessionCreate(CFAllocatorRef allocator, VTPixelTransferSessionRef *pixelTransferSessionOut)
