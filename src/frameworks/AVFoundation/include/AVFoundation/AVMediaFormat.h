@@ -6,6 +6,10 @@ typedef NSString *AVMetadataKeySpace;
 extern const AVMetadataKeySpace AVMetadataKeySpaceCommon;
 extern const AVMetadataKeySpace AVMetadataKeySpaceQuickTimeUserData;
 extern const AVMetadataKeySpace AVMetadataKeySpaceISOUserData;
+extern const AVMetadataKeySpace AVMetadataKeySpaceQuickTimeMetadata;
+extern const AVMetadataKey AVMetadataQuickTimeMetadataKeyContentIdentifier;
+// Private: the maker-note key (as a string) under which an asset identifier is stored.
+extern NSString *const AVAppleMakerNote_AssetIdentifier;
 
 typedef NSString *AVMetadataFormat;
 extern const AVMetadataFormat AVMetadataFormatISOUserData;

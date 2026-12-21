@@ -23,10 +23,12 @@
 // item is chosen and its action sent, a text field is edited and ends editing, a button is
 // clicked). What the pane wrote is read back through the defaults tool in other processes, so
 // the test sees the files the way every application does. It changes keys of the test domain
-// (org.darlinghq.test.app), org.darlinghq.AppKit and the system-wide platform and security
-// domains, and puts every one of them back to unset. Needs a display (X11, or Wayland with
+// (org.darlinghq.test.app), org.darlinghq.AppKit, org.darlinghq.classic and the system-wide
+// platform and security domains, and puts every one of them back to unset (the classic launcher's
+// list of programs is put back as it was). Needs a display (X11, or Wayland with
 // DARLING_APPKIT_BACKEND=wayland).
-// usage: darling_prefpane
+// usage: darling_prefpane [seconds]: with an argument the Classic section stays on show that many
+// seconds, with a depth and a size chosen for one program, for a photograph of the window
 #import <Cocoa/Cocoa.h>
 #import <PreferencePanes/PreferencePanes.h>
 
@@ -41,6 +43,7 @@ static NSString * const kAppKit = @"org.darlinghq.AppKit";
 static NSString * const kPlatformFile = @"/Library/Preferences/org.darlinghq.platform";
 static NSString * const kSecurityFile = @"/Library/Preferences/org.darlinghq.security";
 static NSString * const kTestApplication = @"org.darlinghq.test.app";
+static NSString * const kClassic = @"org.darlinghq.classic";
 
 static void Spin(double seconds)
 {
@@ -70,6 +73,17 @@ static NSString *DefaultsRead(NSString *domain, NSString *key)
 	int status;
 	NSString *value = Run(@"/usr/bin/defaults", @[ @"read", domain, key ], &status);
 	return status == 0 ? value : nil;
+}
+
+// `defaults write <domain> <key> -dict k1 v1 k2 v2 ...` for a dictionary of strings
+static void WriteDictionary(NSString *domain, NSString *key, NSDictionary *dict)
+{
+	NSMutableArray *args = [NSMutableArray arrayWithObjects:@"write", domain, key, @"-dict", nil];
+	for (NSString *k in dict) {
+		[args addObject:k];
+		[args addObject:[dict[k] description]];
+	}
+	Run(@"/usr/bin/defaults", args, NULL);
 }
 
 static NSString *DefaultsType(NSString *domain, NSString *key)
@@ -221,6 +235,15 @@ int main(int argc, char **argv)
 		for (NSString *key in @[ @"ControlKeyActsAsCommand", @"DisplayBackend", @"X11BackingScale", @"DarlingMenuBarStyle", @"DarlingInWindowMenuBar", @"TerminateAfterLastWindowClosed" ])
 			Run(@"/usr/bin/defaults", @[ @"delete", kAppKit, key ], NULL);
 		Run(@"/usr/bin/defaults", @[ @"delete", kTestApplication ], NULL);
+		// the classic launcher's list of the programs it started: the test adds two programs of its own
+		CFPreferencesAppSynchronize((__bridge CFStringRef)kClassic);
+		id knownBefore = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("ClassicKnownPrograms"), (__bridge CFStringRef)kClassic));
+		for (NSString *key in @[ @"ClassicScreenDepth", @"ClassicScreenDepth.TSTa", @"ClassicScreenDepth.TSTb", @"ClassicScreenSize", @"ClassicScreenSize.TSTa" ])
+			Run(@"/usr/bin/defaults", @[ @"delete", kClassic, key ], NULL);
+		NSMutableDictionary *known = [NSMutableDictionary dictionaryWithDictionary:[knownBefore isKindOfClass:[NSDictionary class]] ? knownBefore : @{}];
+		known[@"TSTb"] = @"Second Test Program";
+		known[@"TSTa"] = @"A Test Program";
+		WriteDictionary(kClassic, @"ClassicKnownPrograms", known);
 
 		gPane = [[[bundle principalClass] alloc] initWithBundle:bundle];
 		NSView *view = [gPane loadMainView];
@@ -235,10 +258,10 @@ int main(int argc, char **argv)
 		CHECK([gPane isSelected], "didSelect");
 
 		// sections and anchors
-		CHECK(Sidebar() != nil && [Sidebar() numberOfRows] == 9, "the list has nine sections");
+		CHECK(Sidebar() != nil && [Sidebar() numberOfRows] == 10, "the list has ten sections");
 		NSMutableArray *ids = [NSMutableArray array];
 		for (NSInteger row = 0; row < [Sidebar() numberOfRows]; row++) [ids addObject:SectionTitleAtRow(row)];
-		CHECK([ids isEqualToArray:(@[ @"Keyboard", @"Display", @"Files", @"Graphics", @"Sound", @"Identity", @"Security", @"Metal", @"Applications" ])], "section order %s", [[ids description] UTF8String]);
+		CHECK([ids isEqualToArray:(@[ @"Keyboard", @"Display", @"Files", @"Graphics", @"Sound", @"Identity", @"Security", @"Metal", @"Classic", @"Applications" ])], "section order %s", [[ids description] UTF8String]);
 		CHECK([SelectedSection() isEqualToString:@"keyboard"] && Control(@"ControlKeyActsAsCommand", 0) != nil, "the first section is shown at the start");
 		// every row of the list has its own icon of the size of a source list's
 		NSMutableSet *icons = [NSMutableSet set];
@@ -252,7 +275,7 @@ int main(int argc, char **argv)
 			if (icon == nil || [icon size].width < 16 || [icon size].width > 18 || [icon size].height < 16 || [icon size].height > 18 || [tiff length] == 0) iconsOK = NO;
 			else [icons addObject:tiff];
 		}
-		CHECK(iconsOK && [icons count] == 9, "each of the nine rows has an icon of 16 to 18 points, and they differ (%lu distinct)", (unsigned long)[icons count]);
+		CHECK(iconsOK && [icons count] == 10, "each of the ten rows has an icon of 16 to 18 points, and they differ (%lu distinct)", (unsigned long)[icons count]);
 		// the user picks rows in the list
 		[Sidebar() selectRowIndexes:[NSIndexSet indexSetWithIndex:7] byExtendingSelection:NO];
 		Spin(0.3);
@@ -319,8 +342,12 @@ int main(int argc, char **argv)
 		[gPane willSelect];
 		NSPopUpButton *style = (NSPopUpButton *)Control(@"DarlingMenuBarStyle", 0);
 		CHECK([[style titleOfSelectedItem] isEqualToString:@"Inside each window"], "the older boolean shows as Inside each window: %s", [[style titleOfSelectedItem] UTF8String]);
-		ChooseItem(style, 3);
+		ChooseItem(style, 4);
 		CHECK([DefaultsRead(kAppKit, @"DarlingMenuBarStyle") isEqualToString:@"auto"] && DefaultsRead(kAppKit, @"DarlingInWindowMenuBar") == nil, "choosing a style removes the older boolean");
+		ChooseItem(style, 1);
+		CHECK([DefaultsRead(kAppKit, @"DarlingMenuBarStyle") isEqualToString:@"main"] && [[style titleOfSelectedItem] isEqualToString:@"Inside the main window"], "the main window style: %s", [DefaultsRead(kAppKit, @"DarlingMenuBarStyle") UTF8String]);
+		ChooseItem(style, 2);
+		CHECK([DefaultsRead(kAppKit, @"DarlingMenuBarStyle") isEqualToString:@"window"], "the style of each window: %s", [DefaultsRead(kAppKit, @"DarlingMenuBarStyle") UTF8String]);
 		ChooseItem(style, 0);
 		CHECK(DefaultsRead(kAppKit, @"DarlingMenuBarStyle") == nil, "Default removes the style");
 
@@ -344,6 +371,64 @@ int main(int argc, char **argv)
 		CHECK(DefaultsRead(kTestApplication, @"TerminateAfterLastWindowClosed") == nil, "Same as for all applications removes the application's key");
 		ChooseItem(global, 0);
 		CHECK(DefaultsRead(kAppKit, @"TerminateAfterLastWindowClosed") == nil, "and the global one");
+
+		// the classic programs: the depth for every program, and one row for each program the launcher recorded
+		Anchor(@"classic");
+		CHECK([SelectedSection() isEqualToString:@"classic"], "anchor classic selects the Classic section: %s", [SelectedSection() UTF8String]);
+		NSPopUpButton *depth = (NSPopUpButton *)Control(@"ClassicScreenDepth", 0);
+		CHECK([depth isKindOfClass:[NSPopUpButton class]] && [depth numberOfItems] == 7 && [[[depth itemAtIndex:0] title] isEqualToString:@"Automatic"]
+		      && [[[depth itemAtIndex:1] title] isEqualToString:@"Black & white"] && [[[depth itemAtIndex:6] title] isEqualToString:@"Millions of colours"]
+		      && [depth indexOfSelectedItem] == 0, "the depth for every program: Automatic, Black & white, ..., Millions of colours; unset is Automatic");
+		ChooseItem(depth, 4);
+		CHECK([DefaultsRead(kClassic, @"ClassicScreenDepth") isEqualToString:@"8"], "256 colours writes ClassicScreenDepth 8: %s", [DefaultsRead(kClassic, @"ClassicScreenDepth") UTF8String]);
+		ChooseItem(depth, 1);
+		CHECK([DefaultsRead(kClassic, @"ClassicScreenDepth") isEqualToString:@"1"], "Black & white writes ClassicScreenDepth 1");
+		ChooseItem(depth, 0);
+		CHECK(DefaultsRead(kClassic, @"ClassicScreenDepth") == nil, "Automatic removes ClassicScreenDepth");
+		Run(@"/usr/bin/defaults", @[ @"write", kClassic, @"ClassicScreenDepth", @"-int", @"16" ], NULL);
+		[gPane willSelect];
+		CHECK([depth indexOfSelectedItem] == 5, "a depth written as a number with the defaults tool shows as Thousands of colours: %s", [[depth titleOfSelectedItem] UTF8String]);
+		ChooseItem(depth, 0);
+		NSPopUpButton *first = (NSPopUpButton *)Control(@"ClassicScreenDepth.TSTa", 0);
+		NSPopUpButton *second = (NSPopUpButton *)Control(@"ClassicScreenDepth.TSTb", 0);
+		CHECK(first != nil && second != nil && [first frame].origin.y < [second frame].origin.y, "each recorded program has a row, by name");
+		CHECK([[[first itemAtIndex:0] title] isEqualToString:@"Same as for all programs"] && [[[first itemAtIndex:1] title] isEqualToString:@"Automatic"]
+		      && [first numberOfItems] == 8, "a program's popup: Same as for all programs, Automatic, then the depths");
+		ChooseItem(first, 5);
+		CHECK([DefaultsRead(kClassic, @"ClassicScreenDepth.TSTa") isEqualToString:@"8"] && DefaultsRead(kClassic, @"ClassicScreenDepth") == nil,
+		      "256 colours for one program writes ClassicScreenDepth.TSTa 8 only: %s", [DefaultsRead(kClassic, @"ClassicScreenDepth.TSTa") UTF8String]);
+		ChooseItem(second, 1);
+		CHECK([DefaultsRead(kClassic, @"ClassicScreenDepth.TSTb") isEqualToString:@"auto"], "Automatic for one program writes auto: %s", [DefaultsRead(kClassic, @"ClassicScreenDepth.TSTb") UTF8String]);
+		ChooseItem(first, 0);
+		ChooseItem(second, 0);
+		CHECK(DefaultsRead(kClassic, @"ClassicScreenDepth.TSTa") == nil && DefaultsRead(kClassic, @"ClassicScreenDepth.TSTb") == nil, "Same as for all programs removes the program's key");
+		NSPopUpButton *size = (NSPopUpButton *)Control(@"ClassicScreenSize", 0);
+		CHECK([size isKindOfClass:[NSPopUpButton class]] && [size numberOfItems] == 6 && [[[size itemAtIndex:0] title] isEqualToString:@"Automatic"]
+		      && [[[size itemAtIndex:2] title] isEqualToString:@"640 x 480"] && [size indexOfSelectedItem] == 0 && [size frame].origin.y > [depth frame].origin.y,
+		      "the size for every program, below the depth: Automatic, 512 x 342, 640 x 480, ...; unset is Automatic");
+		ChooseItem(size, 2);
+		CHECK([DefaultsRead(kClassic, @"ClassicScreenSize") isEqualToString:@"640x480"], "640 x 480 writes ClassicScreenSize 640x480: %s", [DefaultsRead(kClassic, @"ClassicScreenSize") UTF8String]);
+		ChooseItem(size, 0);
+		CHECK(DefaultsRead(kClassic, @"ClassicScreenSize") == nil, "Automatic removes ClassicScreenSize");
+		NSPopUpButton *firstSize = (NSPopUpButton *)Control(@"ClassicScreenSize.TSTa", 0);
+		CHECK(firstSize != nil && [firstSize numberOfItems] == 7, "a program's size popup: Same as for all programs, Automatic, then the sizes");
+		ChooseItem(firstSize, 3);
+		CHECK([DefaultsRead(kClassic, @"ClassicScreenSize.TSTa") isEqualToString:@"640x480"] && DefaultsRead(kClassic, @"ClassicScreenSize") == nil,
+		      "640 x 480 for one program writes ClassicScreenSize.TSTa only: %s", [DefaultsRead(kClassic, @"ClassicScreenSize.TSTa") UTF8String]);
+		ChooseItem(firstSize, 0);
+		CHECK(DefaultsRead(kClassic, @"ClassicScreenSize.TSTa") == nil, "Same as for all programs removes the program's size key");
+		if (argc > 1) {
+			ChooseItem(first, 5);
+			ChooseItem(firstSize, 3);
+			Spin(atof(argv[1]));
+			ChooseItem(first, 0);
+			ChooseItem(firstSize, 0);
+		}
+		if ([knownBefore isKindOfClass:[NSDictionary class]]) {
+			WriteDictionary(kClassic, @"ClassicKnownPrograms", knownBefore);
+		} else {
+			Run(@"/usr/bin/defaults", @[ @"delete", kClassic, @"ClassicKnownPrograms" ], NULL);
+		}
 
 		// system-wide settings: edited first, written by Apply with administrator rights
 		Anchor(@"identity");

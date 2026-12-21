@@ -27,6 +27,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <time.h>
 #include <unistd.h>
 #include "launcher-server.h"
 
@@ -765,6 +766,54 @@ bool launcherStatHasExited(const char* stat)
 	pid_t parent;
 
 	return parseStat(stat, &state, &parent) && (state == 'Z' || state == 'X');
+}
+
+bool launcherWaitForDescendants(const int* processFds, size_t count, unsigned timeoutMs)
+{
+	struct timespec start, now;
+
+	if (clock_gettime(CLOCK_MONOTONIC, &start) != 0)
+		return false;
+	for (size_t i = 0; i < count; i++)
+	{
+		if (processFds[i] < 0)
+			continue;
+		for (;;)
+		{
+			char* record;
+			size_t length;
+			char state;
+			pid_t parent;
+
+			if (!readProcFile(processFds[i], "stat", 4096, &record, &length))
+			{
+				if (errno == ENOENT || errno == ESRCH)
+					break;
+				return false;
+			}
+			bool valid = parseStat(record, &state, &parent);
+			free(record);
+			if (!valid)
+			{
+				errno = EIO;
+				return false;
+			}
+			if (state == 'Z' || state == 'X')
+				break;
+			if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
+				return false;
+			long long elapsed = (now.tv_sec - start.tv_sec) * 1000LL +
+				(now.tv_nsec - start.tv_nsec) / 1000000;
+			if (elapsed >= timeoutMs)
+			{
+				errno = ETIMEDOUT;
+				return false;
+			}
+			unsigned remaining = timeoutMs - elapsed;
+			usleep((remaining < 10 ? remaining : 10) * 1000);
+		}
+	}
+	return true;
 }
 
 int launcherCollectDescendants(const char* procPath, pid_t root, pid_t* out, size_t max)

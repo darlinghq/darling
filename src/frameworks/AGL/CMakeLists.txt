@@ -19,6 +19,7 @@ add_framework(AGL
 
     SOURCES
         src/AGL.c
+        src/GLM.c
 
     DEPENDENCIES
     	CoreFoundation
@@ -30,6 +31,12 @@ add_framework(AGL
         system
 )
 
+if (ENABLE_TESTS AND "i386" IN_LIST DARLING_ARCHS)
+	add_darling_executable(agl_macro_context_test ARCHS i386 SOURCES
+		${CMAKE_SOURCE_DIR}/tests/src/agl_macro_context.c)
+	target_link_libraries(agl_macro_context_test AGL OpenGL)
+endif()
+
 # The ppc slice (opt-in, see cmake/darling_ppc.cmake): AGL is Mac OS X 10.4 and 10.5 API, on OpenGL and CGL
 if (DARLING_PPC)
 	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
@@ -37,7 +44,7 @@ if (DARLING_PPC)
 	set(ct_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/cocotron/CoreText/ppc-mirror/coretext")
 	set(o2_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/cocotron/Onyx2D/ppc-mirror/onyx2d")
 	darling_ppc_library(AGL
-		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/AGL.c"
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/AGL.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/GLM.c"
 		COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp" "${cg_ppc_mirror}.stamp" "${ct_ppc_mirror}.stamp"
 			"${o2_ppc_mirror}.stamp"
 		INCLUDE_DIRECTORIES

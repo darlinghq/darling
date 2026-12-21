@@ -185,6 +185,13 @@ is Darling's own sources built for ppc.
 - Source: <https://github.com/apple-oss-distributions/libpthread>, commit
   `42d026df5b07825070f60134b980a1ec2552dfee`, `private/pthread/workgroup_private.h`.
 - Copyright (c) 2021 Apple Inc. Apple Public Source License 2.0. The original source notice is retained.
+## Swift NaturalLanguage overlay, `src/external/swift` (submodule)
+
+`overlays/NaturalLanguage/NLLanguageRecognizer.swift`, `NLTagger.swift` and `NLTokenizer.swift`
+adapt the corresponding files from [Swift 5.2.2](https://github.com/swiftlang/swift/tree/d66af16429153d81a8f5791a6da9d9b3d4b61bc7/stdlib/public/Darwin/NaturalLanguage),
+commit `d66af16429153d81a8f5791a6da9d9b3d4b61bc7`. Copyright (c) 2014–2018 Apple Inc. and the Swift project authors.
+The original file headers and Apache License 2.0 with Runtime Library Exception are retained in the Swift submodule.
+
 ## Swift System, `src/external/swift-system` (submodule)
 
 - Source: <https://github.com/apple/swift-system>, tag `1.4.0`, commit

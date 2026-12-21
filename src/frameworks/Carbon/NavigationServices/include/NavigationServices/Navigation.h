@@ -121,7 +121,7 @@ typedef NavEventProcPtr NavEventUPP;
 
 #define NewNavEventUPP(userRoutine) ((NavEventUPP) (userRoutine))
 #define DisposeNavEventUPP(userUPP)
-#define InvokeNavEventUPP(callBackSelector, callBackParms, callBackUD, userUPP) (*(userUPP))(callBackSelector, callBackParms, callBackUD)
+void InvokeNavEventUPP(NavEventCallbackMessage callBackSelector, NavCBRecPtr callBackParms, void *callBackUD, NavEventUPP userUPP);
 
 enum {
 	kNavReplyRecordVersion = 2,
@@ -301,6 +301,8 @@ typedef NavObjectFilterProcPtr NavObjectFilterUPP;
 #define DisposeNavPreviewUPP(userUPP)
 #define NewNavObjectFilterUPP(userRoutine) ((NavObjectFilterUPP) (userRoutine))
 #define DisposeNavObjectFilterUPP(userUPP)
+Boolean InvokeNavPreviewUPP(NavCBRecPtr callBackParms, void *callBackUD, NavPreviewUPP userUPP);
+Boolean InvokeNavObjectFilterUPP(AEDesc *theItem, void *info, void *callBackUD, NavFilterModes filterMode, NavObjectFilterUPP userUPP);
 
 /* The defaults of the options of the dialogs below */
 OSErr NavGetDefaultDialogOptions(NavDialogOptions *dialogOptions);

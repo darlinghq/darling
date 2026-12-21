@@ -38,6 +38,7 @@ add_framework(QD
     	src/QDDrawing.c
     	src/QDBridge.c
     	src/QDText.c
+		src/QDTextFlags.c
     	src/QDTextLayout.c
     	src/QDFonts.c
     	src/QDBitmapFont.c
@@ -57,7 +58,7 @@ add_framework(QD
 if (DARLING_PPC)
 	set(qd_ppc_sources "")
 	foreach (source IN ITEMS QD.c QDRects.c QDRegions.c QDLines.c QDPorts.c QDCallerPorts.c QDPortState.c QDRgnDef.c QDPolygons.c QDDevices.c QDDisplayManager.c
-			QDColor.c QDCursor.c QDProcs.c QDPictures.c QDShapes.c QDDrawing.c QDBridge.c QDText.c QDTextLayout.c QDFonts.c QDBitmapFont.c QDUtils.c
+			QDColor.c QDCursor.c QDProcs.c QDPictures.c QDShapes.c QDDrawing.c QDBridge.c QDText.c QDTextFlags.c QDTextLayout.c QDFonts.c QDBitmapFont.c QDUtils.c
 			QDPixPat.c QDPalettes.c)
 		list(APPEND qd_ppc_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/${source}")
 	endforeach ()
