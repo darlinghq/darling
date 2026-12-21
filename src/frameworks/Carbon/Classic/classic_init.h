@@ -33,6 +33,12 @@ void classic_InitMenus(void);
 void classic_SetFontLock(uint8_t lock);
 /* SetFScaleDisable(fscaleDisable), SetFractEnable(enable): store the Font Manager's flag bytes FScaleDisable and FractEnable in low memory (GUESS FM1) */
 void classic_SetFScaleDisable(uint8_t disable);
+/* The Script Manager calls without a script argument, for the font script (GUESS SM1) */
+int16_t classic_CharByte(void *text, int16_t offset);
+int16_t classic_CharType(void *text, int16_t offset);
+uint8_t classic_ParseTable(void *table);
+/* FMSwapFont(inRec): the FMOutput record for a font request, in memory the 68k reaches (GUESS FM2) */
+void *classic_FMSwapFont(const void *in_rec);
 void classic_SetFractEnable(uint8_t enable);
 /* CouldAlert(id), FreeAlert(id), CouldDialog(id), FreeDialog(id): the preloading of the resources of an alert or dialog, which Darling does when
    it shows one, so each returns at once */

@@ -341,6 +341,7 @@ GetPixel	darling
 SetCPixel	darling
 FillCRect	darling
 FillCRgn	darling
+FillCPoly	darling
 # The Memory Manager calls on a handle or pointer that need no account of the SIZE partition (Darling's MacMemory.cpp). The calls that allocate,
 # resize or empty a block go through classic_mem.c, which keeps the partition charge right.
 GetPtrSize	darling		fn24=classic24_GetPtrSize
@@ -450,8 +451,11 @@ SetItemMark	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in
 SetItemStyle	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_SetItemStyle ptrs=none
 SetMenuBar	darling
 SetMenuItemText	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_SetMenuItemText ptrs=none
-# The Font Manager queries (QDFonts.c): the family number of a name, the name of a family number and whether a size exists. FontMetrics and
-# FMSwapFont take records with data pointers and stay todo.
+# The Font Manager queries (QDFonts.c): the family number of a name, the name of a family number and whether a size exists. FontMetrics
+# and FMSwapFont take a record whose fields are numbers (the handles in them Darling leaves NIL), so nothing in the record is translated;
+# FMSwapFont also answers through the JSwapFont vector in low memory (classic_lowmem.c, GUESS FM2).
+FMSwapFont	darling	classic_init.c: the font for a request, the FMOutput record copied where the 68k reaches it (GUESS FM2)	fn=classic_FMSwapFont ptrs=none
+FontMetrics	darling	QD: the metrics of the current port's font (GUESS FM2)	ptrs=none
 GetFNum	darling
 GetFontName	darling
 RealFont	darling
@@ -565,6 +569,7 @@ CopyPixPat	darling
 MakeRGBPat	darling
 Color2Index	darling
 Index2Color	darling
+GetGray	darling		screen=none
 GetCTable	darling
 DisposeCTable	darling
 NewPixMap	darling
@@ -710,6 +715,7 @@ DisposeWindow	darling		fn=classic_DisposeWindow ptrs=none
 CloseWindow	darling	Darling has no CloseWindow: the window is disposed of and the application's storage stays (classic_windows.c)	fn=classic_CloseWindow ptrs=none
 BeginUpdate	darling		ptrs=none
 EndUpdate	darling		ptrs=none
+CheckUpdate	darling	checks the existing Window Manager update regions (MacWindows.c)	ptrs=none
 FindWindow	darling		fn=classic_FindWindow ptrs=none
 DragWindow	darling		ptrs=none
 SetWTitle	darling		ptrs=none
@@ -1011,6 +1017,18 @@ ReadPartialResource	darling
 WritePartialResource	darling
 SetResourceSize	darling
 GetScriptManagerVariable	darling
+SetScriptManagerVariable	darling	CarbonCore: the Script Manager variables a program sets (GUESS SM1)
+SetScriptVariable	darling	CarbonCore: the script variables of the Roman script (GUESS SM1)
+FontScript	darling	CarbonCore: the Roman script is the font script of a system that has only that script (GUESS SM1)
+IntlScript	darling	CarbonCore: the Roman script is the international script (GUESS SM1)
+KeyScript	darling	CarbonCore: there is no other keyboard script to switch to (GUESS SM1)
+CharByte	darling	classic_init.c: CharacterByteType of the font script (GUESS SM1)	fn=classic_CharByte ptrs=none
+CharType	darling	classic_init.c: CharacterType of the font script (GUESS SM1)	fn=classic_CharType ptrs=none
+ParseTable	darling	classic_init.c: FillParseTable of the font script (GUESS SM1)	fn=classic_ParseTable ptrs=none
+LongSecondsToDate	darling	CarbonCore: the date of 64-bit seconds (GUESS SM1)	ptrs=none
+InitDateCache	darling	CarbonCore: the 512-byte date cache of the parsing calls (GUESS SM1)	ptrs=none
+FillParseTable	darling	CarbonCore: the Roman script has an all-zero table (GUESS SM1)	ptrs=none
+CharacterType	darling
 GetScriptVariable	darling
 FontToScript	darling
 CharacterByteType	darling

@@ -109,13 +109,18 @@ int main(void)
 			classic_map(&ph, 1ull << 32, classic_support_length(exact), &r, &err) == CLASSIC_OK && r.length == 2 * CLASSIC_PAGE_SIZE);
 	}
 	CHECK("ROMBase points at the identity block", classic_get32(classic_image_at(&img, 0x2AE, 4)) == img.identity
-		&& !memcmp(classic_image_at(&img, img.identity, 7), "Darling", 7));
+		&& !memcmp(classic_image_at(&img, img.identity + 0x10, 7), "Darling", 7));
+	/* IM volume V, Compatibility Guidelines: the ROM version is the word at ROMBase + 8 (0x067C for the Macintosh IIci this model stands for) */
+	CHECK("the word at ROMBase + 8 is the ROM version of the machine of the 68030 model",
+		classic_get16(classic_image_at(&img, img.identity + 8, 2)) == 0x067C);
 	classic_image_free(&img);
 
 	fx_init(&x);
 	x.opt.model = CLASSIC_MODEL_68000;
 	x.host.start = 0x00800000u;  /* a 68000 reaches 24 bits */
 	CHECK("build for a 68000", build(&x, &img, &err) == CLASSIC_OK);
+	CHECK("the word at ROMBase + 8 on a 68000 is the version of the 128K ROM of the Macintosh Plus (0x0075)",
+		classic_get16(classic_image_at(&img, img.identity + 8, 2)) == 0x0075);
 	CHECK("a 68000 enters after the frame normalisation, which only the 8-byte frames of later models need",
 		classic_get32(classic_image_at(&img, 0x28, 4)) == img.support.address + CLASSIC_DISPATCH_68000_ENTRY
 		&& CLASSIC_DISPATCH_68000_ENTRY > 0);

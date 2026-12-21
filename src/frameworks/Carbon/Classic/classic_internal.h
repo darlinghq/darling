@@ -19,6 +19,13 @@ enum classic_status classic_map(const struct classic_host *host, uint64_t limit,
 #define CLASSIC_IDENT_OFFSET 0x400u
 #define CLASSIC_IDENT_SIZE 0x100u
 #define CLASSIC_NATIVE_OFFSET 0x500u
+/* The ROM header fields the identity block carries, at their offsets from the address ROMBase holds (Inside Macintosh volume V, Compatibility
+   Guidelines: the ROM version word is the word at ROMBase + 8), and the Darling text after them. */
+#define CLASSIC_IDENT_ROM_VERSION_AT 8u
+#define CLASSIC_IDENT_TEXT_AT 0x10u
+
+/* The ROM version of the machine a CPU model stands for (Gestalt 'romv' and the word at ROMBase + 8); GUESS C27 */
+uint16_t classic_rom_version(enum classic_model model);
 
 /* The bytes the stub page needs for nstubs stubs: the dispatcher region, the identity block, the stubs and one readable
    word after the last stub. */

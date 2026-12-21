@@ -144,6 +144,7 @@ struct OpaqueWindowPtr
 	bool updatePending;      // a kEventWindowUpdate is queued
 	bool inUpdate;
 	RgnHandle updateRegion;
+	RgnHandle updateSavedVisible; // the port's visible region while BeginUpdate clips it to the update region
 	CGrafPtr port;           // 32-bit
 	ControlRef rootControl;  // the Control Manager's root view
 	bool compositing;
@@ -1585,6 +1586,21 @@ static Boolean eventIsForWindow(EventRef event, void* info)
 		&& window == info;
 }
 
+// Whether the event is a queued request to update the window. CheckUpdate takes that request out of the Carbon event queue when it
+// turns it into a classic update event; making the entire update region valid does the same.
+static Boolean updateEventIsForWindow(EventRef event, void* info)
+{
+	UInt32 kind = GetEventKind(event);
+
+	return (kind == kEventWindowPaint || kind == kEventWindowUpdate) && eventIsForWindow(event, info);
+}
+
+static void cancelWindowUpdate(WindowRef window)
+{
+	window->updatePending = false;
+	_HIFlushEventsMatching(GetMainEventQueue(), updateEventIsForWindow, window, NULL);
+}
+
 #ifndef __LP64__
 // A window with a picture of its own (SetWindowPic) is drawn by the Window Manager: the update region is erased and the picture
 // drawn into it, and no update event is generated for the program (Inside Macintosh: Toolbox Essentials, Window Manager)
@@ -1684,6 +1700,8 @@ static void destroyWindow(WindowRef window)
 		CFRelease(window->title);
 	if (window->updateRegion)
 		DisposeRgn(window->updateRegion);
+	if (window->updateSavedVisible)
+		DisposeRgn(window->updateSavedVisible);
 	if (window->backing)
 		CGContextRelease(window->backing);
 #ifndef __LP64__
@@ -4035,6 +4053,8 @@ OSStatus ValidWindowRect(WindowRef window, const Rect* bounds)
 	RectRgn(rect, bounds);
 	DiffRgn(window->updateRegion, rect, window->updateRegion);
 	DisposeRgn(rect);
+	if (EmptyRgn(window->updateRegion))
+		cancelWindowUpdate(window);
 	return noErr;
 }
 
@@ -4046,7 +4066,41 @@ OSStatus ValidWindowRgn(WindowRef window, RgnHandle region)
 		return paramErr;
 
 	DiffRgn(window->updateRegion, region, window->updateRegion);
+	if (EmptyRgn(window->updateRegion))
+		cancelWindowUpdate(window);
 	return noErr;
+}
+
+// Finds the first visible window, front to back, whose update region is not empty. A window picture is drawn by the Window Manager
+// itself and the scan continues; otherwise the pending request becomes a classic update event (Inside Macintosh: Macintosh Toolbox
+// Essentials, Window Manager, CheckUpdate).
+Boolean CheckUpdate(EventRecord* event)
+{
+	if (!event)
+		return false;
+
+	for (WindowRef window = GetWindowList(); window; window = GetNextWindow(window))
+	{
+		if (!window->visible || window->collapsed || window->appHidden || EmptyRgn(window->updateRegion))
+			continue;
+		cancelWindowUpdate(window);
+		if (_HIWindowHasPicture(window))
+		{
+			drawWindowPicture(window);
+			continue;
+		}
+
+		memset(event, 0, sizeof(*event));
+		event->what = updateEvt;
+		event->message = (UInt32) window;
+		event->when = TickCount();
+		GetGlobalMouse(&event->where);
+		event->modifiers = (EventModifiers) GetCurrentKeyModifiers();
+		if (!(GetCurrentButtonState() & 1))
+			event->modifiers |= btnState;
+		return true;
+	}
+	return false;
 }
 
 // The Window Manager calls of the QuickDraw era that act on the window of the current port. A window's port is its drawing port; a
@@ -4098,17 +4152,40 @@ void ValidRgn(RgnHandle goodRgn)
 
 void BeginUpdate(WindowRef window)
 {
-	if (IsValidWindowPtr(window))
-		window->inUpdate = true;
+	if (!IsValidWindowPtr(window) || window->inUpdate || !window->port)
+		return;
+
+	RgnHandle saved = NewRgn();
+	RgnHandle clipped = NewRgn();
+	if (!saved || !clipped)
+	{
+		if (saved)
+			DisposeRgn(saved);
+		if (clipped)
+			DisposeRgn(clipped);
+		return;
+	}
+	GetPortVisibleRegion(window->port, saved);
+	SectRgn(saved, window->updateRegion, clipped);
+	SetPortVisibleRegion(window->port, clipped);
+	DisposeRgn(clipped);
+	SetEmptyRgn(window->updateRegion);
+	window->updateSavedVisible = saved;
+	window->inUpdate = true;
 }
 
 void EndUpdate(WindowRef window)
 {
 	if (!IsValidWindowPtr(window))
 		return;
-	// What the handlers drew is what was asked for: nothing is left to update
+	if (!window->inUpdate)
+		return;
+	if (window->port && window->updateSavedVisible)
+		SetPortVisibleRegion(window->port, window->updateSavedVisible);
+	if (window->updateSavedVisible)
+		DisposeRgn(window->updateSavedVisible);
+	window->updateSavedVisible = NULL;
 	window->inUpdate = false;
-	SetEmptyRgn(window->updateRegion);
 }
 
 CGrafPtr GetWindowPort(WindowRef window)
@@ -6336,6 +6413,9 @@ static void bindWMgrPortToScreen(void)
 	if (!g_wmgrPort || !_HIClassicScreenOn() || !(device = GetMainDevice()) || !(pixels = (*device)->gdPMap) || !*pixels ||
 		!(*pixels)->baseAddr)
 		return;
+	// The scratch world starts as 1 by 1 so that it does not allocate a screen-sized block from the classic heap. Once it borrows
+	// the screen's pixels, its public port rectangle is the screen rectangle all the same.
+	SetPortBounds(g_wmgrPort, &(*device)->gdRect);
 	if (g_wmgrPixels.base == (*pixels)->baseAddr && g_wmgrPixels.rowBytes == (*pixels)->rowBytes &&
 		g_wmgrPixels.depth == (*pixels)->pixelSize)
 		return;

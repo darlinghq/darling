@@ -2255,7 +2255,10 @@ static CTFontRef copyFont(ControlRef c, CGFloat* sizeOut)
 
 // Draws the string in the rectangle of the flipped context. just: -1 left, 0 center, 1 right.
 // A title in a level of gray (0 black, 1 white); crisp: without antialiasing (the monochrome form)
-static void drawStringIn(CGContextRef ctx, CFStringRef string, CGRect rect, int just, ControlRef c, CGFloat level, bool crisp)
+// How far outside the label rectangle the title of a push button is still drawn
+static const CGFloat kPushButtonTitleCutOutset = 3;
+
+static void drawStringCut(CGContextRef ctx, CFStringRef string, CGRect rect, int just, ControlRef c, CGFloat level, bool crisp, CGRect cut)
 {
 	if (!string || CFStringGetLength(string) == 0)
 		return;
@@ -2281,7 +2284,7 @@ static void drawStringIn(CGContextRef ctx, CFStringRef string, CGRect rect, int 
 	CGFloat baseline = rect.origin.y + (rect.size.height + ascent - descent) / 2;
 
 	CGContextSaveGState(ctx);
-	CGContextClipToRect(ctx, rect);
+	CGContextClipToRect(ctx, cut);
 	if (crisp)
 		CGContextSetShouldAntialias(ctx, false);
 	CGContextSetTextMatrix(ctx, CGAffineTransformMakeScale(1, -1));
@@ -2294,6 +2297,11 @@ static void drawStringIn(CGContextRef ctx, CFStringRef string, CGRect rect, int 
 	CGColorRelease(color);
 	CGColorSpaceRelease(space);
 	CFRelease(font);
+}
+
+static void drawStringIn(CGContextRef ctx, CFStringRef string, CGRect rect, int just, ControlRef c, CGFloat level, bool crisp)
+{
+	drawStringCut(ctx, string, rect, just, c, level, crisp, rect);
 }
 
 static void drawString(CGContextRef ctx, CFStringRef string, CGRect rect, int just, ControlRef c, bool dim)
@@ -2630,7 +2638,17 @@ static void drawButtonLike(ControlRef c, CGContextRef ctx)
 				return;
 			}
 		}
-		drawString(ctx, title, label, (c->cls == kClassCheckBox || c->cls == kClassRadioButton) ? -1 : (c->cls == kClassPopupButton ? -1 : 0), c, dim);
+		if (c->cls == kClassPushButton)
+		{
+			// QUIRK: the title of a push button is centred in the label rectangle of the theme but cut 3 points outside it on each side, so that
+			// "Cancel" shows whole in the 60 point button of a dialog item list, whose label rectangle is 36 points wide. Not documented.
+			// Evidence: black-box observation on macOS 26.7.3 (tier 2): a 20 point high button of any width with a title too long for it shows
+			// ink from 9 points inside its left edge to 10 inside its right edge, where HIThemeGetButtonContentBounds gives 12 and 12 (14 and
+			// 11/12 at a height of 21 and 22). Test: test_quirk_push_button_title_cut_outset (tests/src/hitoolbox_push_button_title.c)
+			drawStringCut(ctx, title, label, 0, c, dim ? 0.5 : 0, false, CGRectInset(label, -kPushButtonTitleCutOutset, 0));
+		}
+		else
+			drawString(ctx, title, label, (c->cls == kClassCheckBox || c->cls == kClassRadioButton) ? -1 : (c->cls == kClassPopupButton ? -1 : 0), c, dim);
 	}
 	else
 	{

@@ -36,6 +36,7 @@ extern "C" {
 
 typedef WindowRef HIWindowRef;
 typedef struct OpaqueWindowGroupRef* WindowGroupRef;
+struct EventRecord;
 
 typedef UInt32 WindowClass;
 typedef UInt32 WindowAttributes;
@@ -336,6 +337,7 @@ void InvalRect(const Rect* badRect);
 void InvalRgn(RgnHandle badRgn);
 void ValidRect(const Rect* goodRect);
 void ValidRgn(RgnHandle goodRgn);
+Boolean CheckUpdate(struct EventRecord* event);
 
 // A window's port (32-bit only)
 CGrafPtr GetWindowPort(WindowRef a);
@@ -349,12 +351,14 @@ OSStatus SetThemeWindowBackground(WindowRef window, SInt16 brush, Boolean update
 void BeginUpdate(WindowRef window);
 void EndUpdate(WindowRef window);
 
-// The low-level routines of the Window Manager (32-bit only): the visible region of a window's port (CalcVis), of it and the
-// windows behind it (CalcVisBehind), and the redrawing of what clobberedRgn (global) uncovered (PaintOne, PaintBehind)
+// The low-level routines of the Window Manager (32-bit only): visible regions, the Window Manager port's clip, and redrawing
 void CalcVis(WindowRef window);
 void CalcVisBehind(WindowRef startWindow, RgnHandle clobberedRgn);
 void PaintOne(WindowRef window, RgnHandle clobberedRgn);
 void PaintBehind(WindowRef startWindow, RgnHandle clobberedRgn);
+void ClipAbove(WindowRef window);
+void SaveOld(WindowRef window);
+void DrawNew(WindowRef window, Boolean update);
 #endif
 
 #ifdef __cplusplus
