@@ -350,6 +350,24 @@ static const char *bundle_function_pointer(const struct cfm_bridge_env *env, con
 	return NULL;
 }
 
+/* A CFM PowerPC indirect call expects a transition vector, while CGL's Mach-O
+   dispatch table contains code addresses. AGL keeps a separate creation entry
+   point that presents its public CGLMacro.h prefix in the CFM ABI. */
+static const char *agl_create_context(const struct cfm_bridge_env *env,
+	const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result)
+{
+	static const char name[] = "_AGLCreateContextForCFM";
+	const struct cfm_library_group *group = cfm_library_group("OpenGLLibrary");
+	uint32_t function;
+
+	if (env->call == NULL || env->host == NULL)
+		return "aglCreateContext: this environment has no way to call AGL";
+	if (group == NULL || !cfm_lookup_in_group(env->host, group, name, &function))
+		return "aglCreateContext: AGL has no CFM context creator";
+	*result = env->call(env->ctx, function, args);
+	return NULL;
+}
+
 /* New<X>UPP(userRoutine) of the Carbon managers: Mach-O code calls the UPP it returns as a function, so the UPP of a PEF procedure
    is its reverse thunk (cfm_upp.h), the same one each time; a UPP that is already a thunk, and NULL, are returned as they are.
    Dispose<X>UPP does nothing with it (GUESS U2), as Darling's own UPP functions do nothing. */
@@ -364,8 +382,10 @@ static const char *new_upp(const struct cfm_bridge_env *env, const uint32_t args
 	return cfm_upp_thunk(env->upp, args[0], result) ? NULL : "New...UPP: no memory for the thunk of a procedure";
 }
 
-/* The library name of the routine that serves every New<X>UPP name, matched by cfm_bridge_find and by no import */
+/* The library names of the routines that serve every New<X>UPP and Dispose<X>UPP name, matched by
+   cfm_bridge_find and by no import. */
 #define NEW_UPP_LIBRARY "*"
+#define DISPOSE_UPP_LIBRARY "**"
 
 static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "InitGraf", init_graf },
@@ -383,12 +403,18 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "SetPort", set_port },
 	{ "InterfaceLib", "SetGWorld", set_gworld },
 	{ "CarbonLib", "CFBundleGetFunctionPointerForName", bundle_function_pointer },
+	{ "OpenGLLibrary", "aglCreateContext", agl_create_context },
 	{ "CarbonLib", "SetPort", set_port },
 	{ "CarbonLib", "SetGWorld", set_gworld },
 	{ "CarbonLib", "SetPortWindowPort", set_port_window_port },
 	{ "CarbonLib", "SetPortDialogPort", set_port_dialog_port },
 	{ "InterfaceLib", "SndSoundManagerVersion", cfm_tb_snd_sound_manager_version },
 	{ "InterfaceLib", "SPBVersion", cfm_tb_spb_version },
+	{ "InterfaceLib", "IUCompString", cfm_tb_iu_comp_string },
+	{ "InterfaceLib", "IUCompPString", cfm_tb_iu_comp_string },
+	{ "InterfaceLib", "IUEqualString", cfm_tb_iu_equal_string },
+	{ "InterfaceLib", "IUEqualPString", cfm_tb_iu_equal_string },
+	{ "InterfaceLib", "CloseDialog", cfm_tb_close_dialog },
 	{ "InterfaceLib", "EnableItem", cfm_tb_enable_item },
 	{ "InterfaceLib", "DisableItem", cfm_tb_disable_item },
 	{ "InterfaceLib", "CheckItem", cfm_tb_check_item },
@@ -465,8 +491,10 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "DIBadMount", cfm_tb_di_bad_mount },
 	{ "InterfaceLib", "InitEditionPackVersion", cfm_tb_init_edition_pack_version },
 	{ "InterfaceLib", "SetWinColor", cfm_tb_set_win_color },
+	{ "InterfaceLib", "GetAuxWin", cfm_tb_get_aux_win },
 	{ "InterfaceLib", "AngleFromSlope", cfm_tb_angle_from_slope },
 	{ "InterfaceLib", "DeltaPoint", cfm_tb_delta_point },
+	{ "InterfaceLib", "HMGetHelpMenuHandle", cfm_tb_hm_get_help_menu_handle },
 	{ "InterfaceLib", "LMGetTEScrpHandle", cfm_tb_lm_get_te_scrp_handle },
 	{ "InterfaceLib", "LMSetTEScrpHandle", cfm_tb_lm_set_te_scrp_handle },
 	{ "InterfaceLib", "LMGetTEScrpLength", cfm_tb_lm_get_te_scrp_length },
@@ -477,6 +505,7 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "LMGetFCBSPtr", cfm_tb_lm_get_fcbs_ptr },
 	{ "InterfaceLib", "LMGetVCBQHdr", cfm_tb_get_vcb_q_hdr },
 	{ "InterfaceLib", "GetVCBQHdr", cfm_tb_get_vcb_q_hdr },
+	{ "InterfaceLib", "GetDrvQHdr", cfm_tb_get_drv_q_hdr },
 	{ "InterfaceLib", "LMGetCurrentA5", cfm_tb_lm_get_current_a5 },
 	{ "InterfaceLib", "InitCM", cfm_tb_unimplemented },
 	{ "InterfaceLib", "InitCRM", cfm_tb_unimplemented },
@@ -491,6 +520,8 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "CRMGetIndToolName", cfm_tb_unimplemented },
 	{ "InterfaceLib", "SndStartFilePlay", cfm_tb_unimplemented },
 	{ "InterfaceLib", "SndStopFilePlay", cfm_tb_unimplemented },
+	{ "InterfaceLib", "SndPauseFilePlay", cfm_tb_unimplemented },
+	{ "InterfaceLib", "SndControl", cfm_tb_unimplemented },
 	{ "InterfaceLib", "CMGetProcID", cfm_tb_return_zero },
 	{ "InterfaceLib", "CMChoose", cfm_tb_return_zero },
 	{ "InterfaceLib", "CMNew", cfm_tb_return_zero },
@@ -581,6 +612,11 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "PaintOne", cfm_tb_paint_one },
 	{ "InterfaceLib", "PaintBehind", cfm_tb_paint_behind },
 	{ "InterfaceLib", "GetWMgrPort", cfm_tb_get_wmgr_port },
+	{ "InterfaceLib", "GetCWMgrPort", cfm_tb_get_wmgr_port },  /* the port is a CGrafPort on a system with Color QuickDraw (classic_windows.c) */
+	/* the debugger calls: no debugger is installed, so they return at once (GUESS C80, as DebugStr does) */
+	{ "InterfaceLib", "SysBreak", nothing_to_do },
+	{ "InterfaceLib", "SysBreakStr", nothing_to_do },
+	{ "InterfaceLib", "SysBreakFunc", nothing_to_do },
 	{ "InterfaceLib", "MIDISignIn", cfm_tb_midi_sign_in },
 	{ "InterfaceLib", "MIDIAddPort", cfm_tb_midi_add_port },
 	{ "InterfaceLib", "MIDISignOut", cfm_tb_midi_nothing },
@@ -593,14 +629,16 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "OTClientLib", "OTCloseProviderPriv", cfm_tb_close_provider },
 	{ "MixedMode", CFM_BRIDGE_CALL_68K, call_68k_direct },
 	{ NEW_UPP_LIBRARY, "New<X>UPP", new_upp },
+	{ DISPOSE_UPP_LIBRARY, "Dispose<X>UPP", nothing_to_do },
 };
 
-/* Whether name is New<X>UPP */
-static int is_new_upp(const char *name)
+/* Whether name is prefix<X>UPP. */
+static int is_upp_name(const char *name, const char *prefix)
 {
 	size_t len = strlen(name);
+	size_t prefix_len = strlen(prefix);
 
-	return len >= 7 && strncmp(name, "New", 3) == 0 && strcmp(name + len - 3, "UPP") == 0;
+	return len >= prefix_len + 4 && strncmp(name, prefix, prefix_len) == 0 && strcmp(name + len - 3, "UPP") == 0;
 }
 
 const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char *name)
@@ -616,10 +654,11 @@ const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char
 	/* the UPP constructors of the Toolbox libraries (the libraries whose images are CarbonLib's), of the Open Transport
 	   libraries (NewOTNotifyUPP and the others, whose procedures Open Transport calls back) and of QuickTime. A constructor
 	   that the images do not have is bridged too: its UPP is the thunk all the same. */
-	group = is_new_upp(name) ? cfm_library_group(library) : NULL;
+	group = (is_upp_name(name, "New") || is_upp_name(name, "Dispose")) ? cfm_library_group(library) : NULL;
 	if (group != NULL && (group == toolbox || group == ot || group == quicktime))
 		for (i = 0; i < sizeof routines / sizeof routines[0]; i++)
-			if (strcmp(routines[i].library, NEW_UPP_LIBRARY) == 0)
+			if ((is_upp_name(name, "New") && strcmp(routines[i].library, NEW_UPP_LIBRARY) == 0)
+				|| (is_upp_name(name, "Dispose") && strcmp(routines[i].library, DISPOSE_UPP_LIBRARY) == 0))
 				return &routines[i];
 	return NULL;
 }

@@ -140,7 +140,7 @@ if (DARLING_EMU_GUESTS)
 	if (DARLING_EMU_PPC)
 		# PowerPC guests: their i386 Linux syscalls translated, as on aarch64 hosts, and the PowerPC backend
 		target_sources(mldr PRIVATE emu/ppc/emu_ppc.c emu/ppc/emu_ppc_align.c emu/ppc/emu_ppc_power.c emu/ppc/emu_ppc_lowmem.c emu/ppc/emu_ppc_commpage.c
-			emu/ppc/emu_ppc_hostlib.c emu/ppc/emu_ppc_signals.c emu/ppc/emu_ppc_trace.c)
+			emu/ppc/emu_ppc_hostlib.c emu/ppc/emu_ppc_signals.c emu/ppc/emu_ppc_trace.c emu/ppc/emu_ppc_tick.c)
 		if (DARLING_EMU_COMPAT32)
 			target_sources(mldr PRIVATE
 				emu/emu_syscall.c
@@ -234,6 +234,9 @@ add_executable(mldr_apple_vector_test ${CMAKE_SOURCE_DIR}/tests/mldr/apple_vecto
 target_include_directories(mldr_apple_vector_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/elfcalls)
 add_test(NAME mldr_apple_vector COMMAND mldr_apple_vector_test)
 set_tests_properties(mldr_apple_vector PROPERTIES SKIP_RETURN_CODE 77)
+add_executable(mldr_stack_strings_test ${CMAKE_SOURCE_DIR}/tests/mldr/stack_strings.c)
+target_include_directories(mldr_stack_strings_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/elfcalls)
+add_test(NAME mldr_stack_strings COMMAND mldr_stack_strings_test)
 set(mldr_commpage_test_sources ${CMAKE_SOURCE_DIR}/tests/mldr/commpage.c commpage.c)
 if (NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
 	list(APPEND mldr_commpage_test_sources cpu_caps_x86.c)
@@ -809,7 +812,7 @@ add_test(NAME mldr_exec_policy COMMAND mldr_exec_policy_test)
 # The emulation layer's definitions (src/startup/CMakeLists.txt) for mldr and the tests that compile its
 # code.
 if (DARLING_EMU_DEFINITIONS)
-	foreach (emu_target mldr mldr_thread_stack_test mldr_apple_vector_test mldr_commpage_test mldr_segment_mapping_test
+	foreach (emu_target mldr mldr_thread_stack_test mldr_apple_vector_test mldr_stack_strings_test mldr_commpage_test mldr_segment_mapping_test
 		mldr_emu_guest_alloc32_test mldr_i386_loader_test)
 		target_compile_definitions(${emu_target} PRIVATE ${DARLING_EMU_DEFINITIONS})
 	endforeach()

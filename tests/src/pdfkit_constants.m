@@ -66,9 +66,19 @@ int main(void)
 		CHECK_VALUE(PDFAnnotationKeyParent, @"/Parent");
 		CHECK_VALUE(PDFAnnotationKeyPopup, @"/Popup");
 		CHECK_VALUE(PDFAnnotationKeySubtype, @"/Subtype");
+		CHECK_VALUE(PDFAnnotationSubtypeCircle, @"/Circle");
+		CHECK_VALUE(PDFAnnotationSubtypeFreeText, @"/FreeText");
 		CHECK_VALUE(PDFAnnotationSubtypeHighlight, @"/Highlight");
+		CHECK_VALUE(PDFAnnotationSubtypeInk, @"/Ink");
+		CHECK_VALUE(PDFAnnotationSubtypeLine, @"/Line");
+		CHECK_VALUE(PDFAnnotationSubtypeLink, @"/Link");
+		CHECK_VALUE(PDFAnnotationSubtypePopup, @"/Popup");
+		CHECK_VALUE(PDFAnnotationSubtypeSquare, @"/Square");
+		CHECK_VALUE(PDFAnnotationSubtypeStamp, @"/Stamp");
 		CHECK_VALUE(PDFAnnotationSubtypeStrikeOut, @"/StrikeOut");
+		CHECK_VALUE(PDFAnnotationSubtypeText, @"/Text");
 		CHECK_VALUE(PDFAnnotationSubtypeUnderline, @"/Underline");
+		CHECK_VALUE(PDFAnnotationSubtypeWidget, @"/Widget");
 
 		// Notification names share one namespace, so they are checked as one group.
 		NSMutableSet *notifications = [NSMutableSet set];
@@ -107,9 +117,19 @@ int main(void)
 		CHECK_STRING(annotationKeys, PDFAnnotationKeySubtype);
 
 		NSMutableSet *annotationSubtypes = [NSMutableSet set];
+		CHECK_STRING(annotationSubtypes, PDFAnnotationSubtypeCircle);
+		CHECK_STRING(annotationSubtypes, PDFAnnotationSubtypeFreeText);
 		CHECK_STRING(annotationSubtypes, PDFAnnotationSubtypeHighlight);
+		CHECK_STRING(annotationSubtypes, PDFAnnotationSubtypeInk);
+		CHECK_STRING(annotationSubtypes, PDFAnnotationSubtypeLine);
+		CHECK_STRING(annotationSubtypes, PDFAnnotationSubtypeLink);
+		CHECK_STRING(annotationSubtypes, PDFAnnotationSubtypePopup);
+		CHECK_STRING(annotationSubtypes, PDFAnnotationSubtypeSquare);
+		CHECK_STRING(annotationSubtypes, PDFAnnotationSubtypeStamp);
 		CHECK_STRING(annotationSubtypes, PDFAnnotationSubtypeStrikeOut);
+		CHECK_STRING(annotationSubtypes, PDFAnnotationSubtypeText);
 		CHECK_STRING(annotationSubtypes, PDFAnnotationSubtypeUnderline);
+		CHECK_STRING(annotationSubtypes, PDFAnnotationSubtypeWidget);
 
 		// The value is not documented; macOS reports FLT_MAX stored as a CGFloat, not CGFLOAT_MAX.
 		double unspecified = (double)kPDFDestinationUnspecifiedValue;

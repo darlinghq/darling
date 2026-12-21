@@ -56,6 +56,7 @@ add_framework(GameController
         src/GCControllerMBDelegate.m
         src/GCControllerCBDelegate.m
         src/GCController.m
+        src/GCWirelessDiscovery.m
         src/GCColor.m
         src/GCMouse.m
         src/GCPhysicalInputProfile.m

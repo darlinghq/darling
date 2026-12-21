@@ -29,6 +29,15 @@
 #include <sys/types.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreGraphics/CoreGraphics.h>
+#if defined(__has_include)
+#if __has_include(<CoreVideo/CVPixelBuffer.h>) && !defined(vImage_CVUtilities_h)
+#include <CoreVideo/CVPixelBuffer.h>
+#endif
+#endif
+#if !defined(CVPIXELBUFFER_H) && !defined(_COREVIDEO_CVBUFFER_H_)
+struct __CVBuffer;
+typedef struct __CVBuffer *CVPixelBufferRef;
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -318,6 +327,20 @@ typedef struct vImage_YpCbCrToARGB {
     uint8_t __attribute__((__aligned__(16))) opaque[128];
 } vImage_YpCbCrToARGB;
 
+typedef struct vImage_ARGBToYpCbCrMatrix {
+    float R_Yp;
+    float G_Yp;
+    float B_Yp;
+    float R_Cb;
+    float G_Cb;
+    float B_Cb_R_Cr;
+    float G_Cr;
+    float B_Cr;
+} vImage_ARGBToYpCbCrMatrix;
+
+extern VIMAGE_PF const vImage_ARGBToYpCbCrMatrix *kvImage_ARGBToYpCbCrMatrix_ITU_R_601_4;
+extern VIMAGE_PF const vImage_ARGBToYpCbCrMatrix *kvImage_ARGBToYpCbCrMatrix_ITU_R_709_2;
+
 typedef struct vImage_YpCbCrPixelRange {
     int32_t Yp_bias;
     int32_t CbCr_bias;
@@ -344,6 +367,80 @@ VIMAGE_PF vImage_Error vImageConvert_422YpCbYpCr8ToARGB8888(
     const uint8_t permuteMap[4],
     const uint8_t alpha,
     vImage_Flags flags) VIMAGE_NON_NULL(1, 2, 3);
+
+// ---- CoreVideo image format and converter utilities
+
+typedef struct vImageCVImageFormat *vImageCVImageFormatRef;
+typedef const struct vImageCVImageFormat *vImageConstCVImageFormatRef;
+
+typedef ssize_t vImageCVImageFormatError;
+enum {
+    kvImageCVImageFormat_NoError = 0,
+    kvImageCVImageFormat_ConversionMatrix = -21600,
+    kvImageCVImageFormat_ChromaSiting = -21601,
+    kvImageCVImageFormat_ColorSpace = -21602,
+    kvImageCVImageFormat_VideoChannelDescription = -21603,
+    kvImageCVImageFormat_AlphaIsOneHint = -21604
+};
+
+typedef struct vImageChannelDescription {
+    CGFloat min;
+    CGFloat zero;
+    CGFloat full;
+    CGFloat max;
+} vImageChannelDescription;
+
+typedef uint32_t vImageMatrixType;
+enum {
+    kvImageMatrixType_None = 0,
+    kvImageMatrixType_ARGBToYpCbCrMatrix = 1
+};
+
+VIMAGE_PF vImageCVImageFormatRef vImageCVImageFormat_CreateWithCVPixelBuffer(CVPixelBufferRef buffer);
+
+VIMAGE_PF vImageCVImageFormatRef vImageCVImageFormat_Create(
+    uint32_t imageFormatType,
+    const vImage_ARGBToYpCbCrMatrix *matrix,
+    CFStringRef cvImageBufferChromaLocation,
+    CGColorSpaceRef baseColorspace,
+    int alphaIsOneHint);
+
+VIMAGE_PF vImageCVImageFormatRef vImageCVImageFormat_Copy(vImageConstCVImageFormatRef format) VIMAGE_NON_NULL(1);
+VIMAGE_PF void vImageCVImageFormat_Retain(vImageCVImageFormatRef fmt);
+VIMAGE_PF void vImageCVImageFormat_Release(vImageCVImageFormatRef fmt);
+
+VIMAGE_PF uint32_t vImageCVImageFormat_GetFormatCode(vImageConstCVImageFormatRef format) VIMAGE_NON_NULL(1);
+VIMAGE_PF uint32_t vImageCVImageFormat_GetChannelCount(vImageConstCVImageFormatRef format) VIMAGE_NON_NULL(1);
+VIMAGE_PF const vImageBufferTypeCode *vImageCVImageFormat_GetChannelNames(vImageConstCVImageFormatRef format) VIMAGE_NON_NULL(1);
+VIMAGE_PF CGColorSpaceRef vImageCVImageFormat_GetColorSpace(vImageConstCVImageFormatRef format) VIMAGE_NON_NULL(1);
+VIMAGE_PF vImage_Error vImageCVImageFormat_SetColorSpace(vImageCVImageFormatRef format, CGColorSpaceRef colorspace) VIMAGE_NON_NULL(1);
+VIMAGE_PF CFStringRef vImageCVImageFormat_GetChromaSiting(vImageConstCVImageFormatRef format) VIMAGE_NON_NULL(1);
+VIMAGE_PF vImage_Error vImageCVImageFormat_SetChromaSiting(vImageCVImageFormatRef format, CFStringRef siting) VIMAGE_NON_NULL(1);
+VIMAGE_PF const void *vImageCVImageFormat_GetConversionMatrix(vImageConstCVImageFormatRef format, vImageMatrixType *outType) VIMAGE_NON_NULL(1);
+VIMAGE_PF vImage_Error vImageCVImageFormat_CopyConversionMatrix(vImageCVImageFormatRef format, const void *matrix, vImageMatrixType inType) VIMAGE_NON_NULL(1, 2);
+VIMAGE_PF int vImageCVImageFormat_GetAlphaHint(vImageConstCVImageFormatRef format) VIMAGE_NON_NULL(1);
+VIMAGE_PF vImage_Error vImageCVImageFormat_SetAlphaHint(vImageCVImageFormatRef format, int alphaIsOne) VIMAGE_NON_NULL(1);
+VIMAGE_PF const vImageChannelDescription *vImageCVImageFormat_GetChannelDescription(vImageConstCVImageFormatRef format, vImageBufferTypeCode type) VIMAGE_NON_NULL(1);
+VIMAGE_PF vImage_Error vImageCVImageFormat_CopyChannelDescription(vImageCVImageFormatRef format, const vImageChannelDescription *desc, vImageBufferTypeCode type) VIMAGE_NON_NULL(1, 2);
+VIMAGE_PF void *vImageCVImageFormat_GetUserData(vImageConstCVImageFormatRef format) VIMAGE_NON_NULL(1);
+VIMAGE_PF vImage_Error vImageCVImageFormat_SetUserData(
+    vImageCVImageFormatRef format,
+    void *userData,
+    void (*userDataReleaseCallback)(vImageCVImageFormatRef callback_fmt, void *callback_userData)) VIMAGE_NON_NULL(1);
+
+VIMAGE_PF vImageConverterRef vImageConverter_CreateForCGToCVImageFormat(
+    const vImage_CGImageFormat *srcFormat,
+    vImageCVImageFormatRef destFormat,
+    const CGFloat *backgroundColor,
+    vImage_Flags flags,
+    vImage_Error *error) VIMAGE_NON_NULL(1, 2);
+
+VIMAGE_PF vImageConverterRef vImageConverter_CreateForCVToCGImageFormat(
+    vImageCVImageFormatRef srcFormat,
+    const vImage_CGImageFormat *destFormat,
+    const CGFloat *backgroundColor,
+    vImage_Flags flags,
+    vImage_Error *error) VIMAGE_NON_NULL(1, 2);
 
 #ifdef __cplusplus
 }

@@ -206,6 +206,70 @@ else:
             self.assertEqual(result.returncode, 0, f"{path}: {result.stdout}")
             self.assertNotIn("error", result.stdout, f"{path}: {result.stdout}")
 
+    def test_list_json_reports_every_app(self):
+        self.run_helper("sync")
+        result = self.run_helper("list", "--json")
+        document = json.loads(result.stdout)
+        self.assertEqual(document["schema"], 1)
+        self.assertEqual(document["prefix"], str(self.prefix))
+        self.assertEqual(document["output_dir"], str(self.output))
+        self.assertEqual(len(document["apps"]), 2)
+
+        by_path = {app["path"]: app for app in document["apps"]}
+        viewer = by_path["/Applications/Viewer.app"]
+        self.assertEqual(viewer["name"], "Viewer")
+        self.assertEqual(viewer["bundle_id"], "org.example.viewer")
+        self.assertEqual(viewer["app_id"], hashlib.sha256(b"/Applications/Viewer.app").hexdigest())
+        self.assertEqual(viewer["entry"], str(self.desktop_for(self.apps[0])))
+        self.assertTrue(viewer["published"])
+        self.assertFalse(viewer["packaged"])
+
+        # The identity is the one `launch` takes, so a launcher can start an application with it.
+        self.assertTrue(self.run_helper("list", "--json").stdout.count(viewer["app_id"]) >= 1)
+        self.assertIn(viewer["app_id"], str(self.desktop_for(self.apps[0])))
+
+    def test_list_without_sync_reports_unpublished(self):
+        result = self.run_helper("list", "--json")
+        apps = json.loads(result.stdout)["apps"]
+        self.assertEqual(len(apps), 2)
+        self.assertFalse(any(app["published"] for app in apps))
+        # Nothing was written: not even the state directory, and certainly no entry.
+        self.assertEqual(list(self.output.glob("*.desktop")), [])
+        self.assertFalse((self.root / "state/darling").exists())
+
+    def test_list_is_readable_as_text(self):
+        result = self.run_helper("list")
+        self.assertIn("Viewer", result.stdout)
+        self.assertIn("org.example.viewer", result.stdout)
+        self.assertIn("/Applications/Viewer.app", result.stdout)
+
+    def test_list_sorts_by_name(self):
+        apps = json.loads(self.run_helper("list", "--json").stdout)["apps"]
+        names = [app["name"].casefold() for app in apps]
+        self.assertEqual(names, sorted(names))
+
+    def test_list_names_packaged_apps(self):
+        finder = {"path": "/System/Library/CoreServices/Finder.app", "bundle_id": "com.apple.finder",
+                  "name": "Finder"}
+        self.write_snapshot([finder, self.apps[0]])
+        desktop_dir = self.prefix / "share/applications"
+        desktop_dir.mkdir(parents=True, exist_ok=True)
+        (desktop_dir / "org.darlinghq.Darling.Finder.desktop").touch()
+        apps = json.loads(self.run_helper("list", "--json").stdout)["apps"]
+        by_path = {app["path"]: app for app in apps}
+        self.assertTrue(by_path["/System/Library/CoreServices/Finder.app"]["packaged"])
+        self.assertFalse(by_path["/Applications/Viewer.app"]["packaged"])
+
+    def test_json_is_refused_outside_list(self):
+        self.assertNotEqual(self.run_helper("sync", "--json", check=False).returncode, 0)
+        self.assertNotEqual(self.run_helper("clean", "--json", check=False).returncode, 0)
+
+    def test_list_reports_a_broken_snapshot(self):
+        self.snapshot.write_bytes(b"not a property list")
+        result = self.run_helper("list", "--json", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("darling-desktop:", result.stderr)
+
     def test_mime_xml(self):
         root = ET.parse(MIME_XML).getroot()
         self.assertEqual(root.tag, "{http://www.freedesktop.org/standards/shared-mime-info}mime-info")

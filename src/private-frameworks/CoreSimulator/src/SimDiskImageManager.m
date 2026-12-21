@@ -20,6 +20,7 @@
 #import <CoreSimulator/SimDiskImageManager.h>
 #import <darling-stub-forwarding.h>
 #import <Block.h>
+#import "SimHandlerRegistry.h"
 
 // The Clang block ABI (public: Block-ABI-Apple) puts the invoke function after the isa, the flags and a reserved word.
 // The handler's parameter types are not declared anywhere we may read, so it is called with all-zero arguments (no
@@ -41,8 +42,20 @@ static void SimCallCompletionHandlerWithNothing(id handler)
 
 @synthesize developerDirectory = _developerDirectory;
 
+- (instancetype)init
+{
+    self = [super init];
+    if (self != nil) {
+        _diskImagesUpdatedHandlers = [[NSMutableDictionary alloc] init];
+        _nextDiskImagesUpdatedToken = 0;
+    }
+    return self;
+}
+
 - (void)dealloc
 {
+    [_diskImagesUpdatedHandlers release];
+    _diskImagesUpdatedHandlers = nil;
     [_developerDirectory release];
     [super dealloc];
 }
@@ -57,6 +70,17 @@ static void SimCallCompletionHandlerWithNothing(id handler)
         SimCallCompletionHandlerWithNothing(handler);
         Block_release(handler);
     });
+}
+
+// No disk images exist, so registered handlers are retained until unregistered and never invoked.
+- (unsigned long long)registerDiskImagesUpdatedHandlerOnQueue:(dispatch_queue_t)queue handler:(id)handler
+{
+    return SimRegisterHandlerToken(self, &_diskImagesUpdatedHandlers, &_nextDiskImagesUpdatedToken, queue, handler);
+}
+
+- (BOOL)unregisterDiskImagesUpdatedHandler:(unsigned long long)token error:(NSError **)error
+{
+    return SimUnregisterHandlerToken(self, &_diskImagesUpdatedHandlers, token, error);
 }
 
 + (instancetype)sharedManager

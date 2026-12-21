@@ -265,6 +265,35 @@ bool validDescription(const SoundComponentData* d, bool input)
 	return supported(d->format) && d->numChannels >= 1 && d->numChannels <= 2;
 }
 
+// QUIRK: 'NONE' (kSoundNotCompressed) as a converter's input or output format stands for uncompressed samples of the sample
+// size's layout: unsigned 8 bit for 8, and signed 16 bit in the byte order of the machine for 16 or for a sample size of 0
+// (little-endian, 'sowt', in the i386 slice, big-endian, 'twos', in the ppc one). The public documentation only names
+// kSoundNotCompressed as the compression type of an uncompressed sound and says nothing of a converter's formats.
+// Evidence: black-box observation on macOS 10.14.4 i386 (tier 2), vd-upstream/mac-probes/wr5/sc_none.c (the byte order
+// of the 16 bit samples, the offset binary 8 bit samples, the 0 sample size; the junk format 'ZZZZ' is refused with
+// siInvalidCompression). The big-endian reading in the ppc slice is an inference (the byte order of that machine, which a
+// Mac observation cannot show). Other sizes stay 'NONE', which is no format.
+// Test: tests/src/sound_manager_converter.c (the 'NONE' rows).
+SoundComponentData plainLayout(const SoundComponentData* d)
+{
+	SoundComponentData n = *d;
+	if (n.format == kSoundNotCompressed)
+	{
+		if (n.sampleSize == 8)
+			n.format = k8BitOffsetBinaryFormat;
+		else if (n.sampleSize == 16 || n.sampleSize == 0)
+		{
+#ifdef __BIG_ENDIAN__
+			n.format = k16BitBigEndianFormat;
+#else
+			n.format = k16BitLittleEndianFormat;
+#endif
+			n.sampleSize = 16;
+		}
+	}
+	return n;
+}
+
 const OSStatus kNoDataForNow = 'nodt';
 
 // Where the decoder takes its packets from: the input callback of SoundConverterFillBuffer, or the one buffer of
@@ -293,7 +322,7 @@ OSStatus feedPackets(AudioConverterRef, UInt32* packets, AudioBufferList* list, 
 		if (!feed->done)
 		{
 			SoundComponentDataPtr component = nullptr;
-			if (!feed->callback(&component, feed->refCon))
+			if (!InvokeSoundConverterFillBufferDataUPP(&component, feed->refCon, feed->callback))
 				feed->done = true;
 			if (component && component->buffer && component->sampleCount > 0)
 			{
@@ -440,18 +469,46 @@ void convert(OpaqueSoundConverter* sc, const uint8_t* in, unsigned long frames, 
 	}
 }
 
-// The decompression parameters of a compressed input are the atoms of its sound description in a Handle. The decoder
-// refuses what it cannot read. The previous parameters stay in force on failure.
-OSErr setDecompressionParams(OpaqueSoundConverter* sc, Handle params)
+// The decompression parameters of a compressed input are the atoms of its sound description: the infoPtr of
+// SoundConverterSetInfo(siDecompressionParams) points at them (not at a Handle), the list ending with an empty atom (size 8,
+// type 0), or at one 'wave' atom that holds them. The decoder refuses what it cannot read. The previous parameters stay in
+// force on failure.
+//
+// QUIRK: no size is given, so the size of the atoms is found by walking them. Evidence: black-box observation on macOS
+// 10.14.4 i386 (tier 2), vd-upstream/mac-probes/wr5/sc_qdmc.c: a pointer to the atoms is accepted (result 0), a Handle that
+// holds them is refused. Test: tests/src/sound_manager_qdesign.c (test_parameters).
+bool atomListSize(const uint8_t* p, size_t* total)
+{
+	const size_t kMaxAtomBytes = 4096;
+	size_t at = 0;
+
+	for (int atoms = 0; atoms < 32; atoms++)
+	{
+		const uint32_t size = ((uint32_t) p[at] << 24) | (p[at + 1] << 16) | (p[at + 2] << 8) | p[at + 3];
+		const uint32_t type = ((uint32_t) p[at + 4] << 24) | (p[at + 5] << 16) | (p[at + 6] << 8) | p[at + 7];
+
+		if (size < 8 || size > kMaxAtomBytes || at + size > kMaxAtomBytes)
+			return false;
+		at += size;
+		if (type == 0 || type == 'wave')
+		{
+			*total = at;
+			return true;
+		}
+	}
+	return false;
+}
+
+OSErr setDecompressionParams(OpaqueSoundConverter* sc, const void* params)
 {
 	if (!sc->compressed)
 		return siUnknownInfoType;
-	if (!params || !*params)
+	if (!params)
 		return paramErr;
-	const long size = GetHandleSize(params);
-	if (size <= 0)
-		return paramErr;
-	if (AudioConverterSetProperty(sc->decoder, kAudioConverterDecompressionMagicCookie, (UInt32) size, *params) != noErr)
+	size_t size = 0;
+	if (!atomListSize(static_cast<const uint8_t*>(params), &size))
+		return siInvalidCompression;
+	if (AudioConverterSetProperty(sc->decoder, kAudioConverterDecompressionMagicCookie, (UInt32) size, params) != noErr)
 		return siInvalidCompression;
 
 	// the cookie completes the description of the packets
@@ -471,12 +528,13 @@ OSErr SoundConverterOpen(const SoundComponentData* inputFormat, const SoundCompo
 {
 	if (!inputFormat || !outputFormat || !sc)
 		return paramErr;
-	if (!validDescription(inputFormat, true) || !validDescription(outputFormat, false))
+	const SoundComponentData inFormat = plainLayout(inputFormat), outFormat = plainLayout(outputFormat);
+	if (!validDescription(&inFormat, true) || !validDescription(&outFormat, false))
 		return siInvalidCompression;
 	OpaqueSoundConverter* c = new OpaqueSoundConverter;
-	c->in = *inputFormat;
-	c->out = *outputFormat;
-	c->compressed = isQDesign(inputFormat->format);
+	c->in = inFormat;
+	c->out = outFormat;
+	c->compressed = isQDesign(inFormat.format);
 	if (c->compressed)
 	{
 		// The decoder reads the decompression parameters, which come later: the sound's own description is not enough
@@ -491,12 +549,12 @@ OSErr SoundConverterOpen(const SoundComponentData* inputFormat, const SoundCompo
 	}
 	else
 	{
-		c->inBytes = bytesPerSample(inputFormat->format);
-		c->pcmFormat = inputFormat->format;
+		c->inBytes = bytesPerSample(inFormat.format);
+		c->pcmFormat = inFormat.format;
 		c->pcmBytes = c->inBytes;
 	}
-	c->outBytes = bytesPerSample(outputFormat->format);
-	c->ratio = inputFormat->sampleRate && outputFormat->sampleRate ? (double) outputFormat->sampleRate / inputFormat->sampleRate : 1.0;
+	c->outBytes = bytesPerSample(outFormat.format);
+	c->ratio = inFormat.sampleRate && outFormat.sampleRate ? (double) outFormat.sampleRate / inFormat.sampleRate : 1.0;
 	*sc = c;
 	return noErr;
 }
@@ -525,6 +583,12 @@ OSErr SoundConverterGetBufferSizes(SoundConverter sc, unsigned long inputBytesTa
 	double outPerIn = sc->ratio * (sc->compressed ? sc->packetFrames : 1);
 	double largest = std::max(inFrame, outFrame * outPerIn);
 	unsigned long frames = (unsigned long) (inputBytesTarget / largest);
+	// QUIRK: for a compressed input, a target that is too small for one frame (one packet and what it decodes to) is an error,
+	// -207, not a size of zero frames. Not documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2),
+	// vd-upstream/mac-probes/wr5/sc_qdmc.c (target 8192 for packets that decode to 32768 bytes).
+	// Test: tests/src/sound_manager_qdesign.c (test_parameters).
+	if (sc->compressed && frames == 0)
+		return -207;
 	*inputFrames = frames;
 	*inputBytes = (unsigned long) (frames * inFrame);
 	*outputBytes = (unsigned long) (((unsigned long) (frames * outPerIn) + 2) * outFrame);
@@ -636,7 +700,7 @@ OSErr SoundConverterSetInfo(SoundConverter sc, OSType selector, void* infoPtr)
 			sc->clock = *(SInt32*) infoPtr;
 			return noErr;
 		case siDecompressionParams:
-			return setDecompressionParams(sc, (Handle) infoPtr);
+			return setDecompressionParams(sc, infoPtr);
 	}
 	return siUnknownInfoType;
 }
@@ -681,7 +745,7 @@ OSErr SoundConverterFillBuffer(SoundConverter sc, SoundConverterFillBufferDataUP
 		while (out.size() < outputBufferByteSize && more)
 		{
 			SoundComponentDataPtr data = nullptr;
-			more = fillBufferDataUPP(&data, fillBufferDataRefCon);
+			more = InvokeSoundConverterFillBufferDataUPP(&data, fillBufferDataRefCon, fillBufferDataUPP);
 			if (!data || !data->buffer || data->sampleCount <= 0)
 				break;
 			convert(sc, data->buffer, data->sampleCount, out);

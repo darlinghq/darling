@@ -26,6 +26,8 @@ const CFStringRef _kLSAuditTokenKey = CFSTR("_kLSAuditTokenKey");
 const CFStringRef _kLSOpenOptionActivateKey = CFSTR("_kLSOpenOptionActivateKey");
 const CFStringRef _kLSOpenOptionPreferRunningInstanceKey = CFSTR("_kLSOpenOptionPreferRunningInstanceKey");
 const CFStringRef _kLSOpenOptionArchitectureKey = CFSTR("_kLSOpenOptionArchitectureKey");
+// CFString type and payload verified through the exported symbol on macOS 26.7.3.
+const CFStringRef _kLSOpenOptionArchitectureSubtypeKey = CFSTR("_kLSOpenOptionArchitectureSubtypeKey");
 const CFStringRef _kLSOpenOptionArgumentsKey = CFSTR("_kLSOpenOptionArgumentsKey");
 const CFStringRef _kLSOpenOptionEnvironmentVariablesKey = CFSTR("_kLSOpenOptionEnvironmentVariablesKey");
 const CFStringRef _kLSOpenOptionIncludeCurrentEnvironmentValuesKey = CFSTR("_kLSOpenOptionIncludeCurrentEnvironmentValuesKey");
@@ -253,3 +255,10 @@ const CFStringRef kUTTypeX509Certificate = CFSTR("public.x509-certificate");
 const CFStringRef kUTTypeElectronicPublication = CFSTR("org.idpf.epub-container");
 const CFStringRef kUTTypeLog = CFSTR("public.log");
 const CFStringRef kUTTypeDevice = CFSTR("public.device");
+
+// Key of a private LaunchServices dictionary. The string was read from the exported constant on macOS 26.7.3
+// (black-box observation).
+const CFStringRef _kLSExecutableFilenameLowerCaseKey = CFSTR("LSExecutableFilenameLowerCaseKey");
+const CFStringRef _kLSLaunchBeforeTranslocationLaunchBundlePathKey = CFSTR("LSLaunchBeforeTranslocationLaunchBundlePathKey");
+const CFStringRef _kLSOpenOptionAddToRecentsKey = CFSTR("_kLSOpenOptionAddToRecentsKey");
+const CFStringRef _kLSOpenOptionHideKey = CFSTR("_kLSOpenOptionHideKey");

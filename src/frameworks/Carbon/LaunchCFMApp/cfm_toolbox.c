@@ -40,9 +40,9 @@ const char *const cfm_toolbox_carbon_names[] = {
 	"GetCurrentScrap", "GetScrapFlavorSize", "GetScrapFlavorData", "PutScrapFlavor", "ClearCurrentScrap",
 	"SetHandleSize", "MemError", "TickCount",
 	"InitOpenTransportInContext", "CloseOpenTransportInContext", "OTAllocMemInContext", "OTOpenEndpointInContext", "OTCloseProvider",
-	"SndSoundManagerVersion", "SPBVersion",
+	"SndSoundManagerVersion", "SPBVersion", "TextOrder", "CloseDialog",
 	/* the classic-only calls of cfm_classic_calls.c (the classic layer, Classic/classic_toolbox.c, runs them) */
-	"HGetVol", "HSetVol", "FSMakeFSSpec", "FSpOpenDF", "FSpDelete", "FSpCreate", "GetMBarHeight", "GetMainDevice", "FSpGetFInfo", "FSpSetFInfo", "FSpRename", "FSpSetFLock", "FSpRstFLock", "NewPtrClear", "LMSetMemErr", "Gestalt",
+	"HGetVol", "HSetVol", "FSMakeFSSpec", "FSpOpenDF", "FSpDelete", "FSpCreate", "GetMBarHeight", "GetMainDevice", "FSpGetFInfo", "FSpSetFInfo", "FSpRename", "FSpSetFLock", "FSpRstFLock", "NewPtrClear", "NewHandleClear", "LMSetMemErr", "Gestalt",
 	"FrontWindow", "GetNextWindow", "IsWindowVisible", "GetPortBounds", "RectRgn", "SetPortVisibleRegion", "NewRgn", "DisposeRgn",
 	"GetWindowPortBounds", "GetWindowBounds", "CopyRgn", "OffsetRgn", "InvalWindowRgn", "GetQDGlobalsScreenBits", "NewGWorld",
 	"_HIWindowCalcVis", "_HIWindowCalcVisBehind", "_HIWindowPaintOne", "_HIWindowPaintBehind",
@@ -137,6 +137,62 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_snd_sound_manager_version)
 CFM_TOOLBOX_ROUTINE(cfm_tb_spb_version)
 {
 	return version_result(env, "SPBVersion", args, result);
+}
+
+/* ---- International Utilities: the string comparisons, which the interfaces of the classic Toolbox carry as library code ---- */
+
+/* The order of two Pascal strings (-1, 0 or 1) by Darling's CarbonCore TextOrder, which orders Mac Roman text by the script system's rules, with
+   script 0 and language 0 whatever itl2 handle the caller names (GUESS IU7 and IU8). A string that is not in guest memory refuses the call, as in the other routines here. */
+static const char *pascal_order(const struct cfm_bridge_env *env, const char *routine, const uint32_t *args, int16_t *order)
+{
+	const uint8_t *a = args[0] != 0 && env->guest != NULL ? env->guest(env->ctx, args[0], 1) : NULL;
+	const uint8_t *b = args[1] != 0 && env->guest != NULL ? env->guest(env->ctx, args[1], 1) : NULL;
+	uint32_t call[CFM_INVOKE_ARGS] = { args[0] + 1, args[1] + 1 }, r3;
+	const char *m;
+
+	if (a == NULL || b == NULL)
+		return refusal(routine, "a string is not in guest memory", "");
+	call[2] = a[0];
+	call[3] = b[0];
+	if ((m = carbon(env, routine, "TextOrder", call, &r3)) != NULL)
+		return m;
+	*order = (int16_t)r3;
+	return NULL;
+}
+
+/* IUCompString(aStr, bStr) and IUCompPString(aStr, bStr, itl2Handle): -1, 0 or 1 as aStr sorts before, with, or after bStr */
+CFM_TOOLBOX_ROUTINE(cfm_tb_iu_comp_string)
+{
+	int16_t order = 0;
+	const char *m = pascal_order(env, "IUCompString", args, &order);
+
+	if (m == NULL)
+		*result = (uint32_t)(int32_t)order;
+	return m;
+}
+
+/* IUEqualString(aStr, bStr) and IUEqualPString(aStr, bStr, itl2Handle): 0 if the strings are equal in that order and 1 if they are not (GUESS IU8) */
+CFM_TOOLBOX_ROUTINE(cfm_tb_iu_equal_string)
+{
+	int16_t order = 0;
+	const char *m = pascal_order(env, "IUEqualString", args, &order);
+
+	if (m == NULL)
+		*result = order != 0;
+	return m;
+}
+
+/* ---- Dialog Manager ---- */
+
+/* CloseDialog(theDialog): removes a dialog and its data structures but leaves the program's storage and item list to the program (Macintosh
+   Toolbox Essentials, "Dialog Manager"). Darling's CloseDialog (HIToolbox, Dialogs.c) does that: DisposeDialog would free the item list. */
+CFM_TOOLBOX_ROUTINE(cfm_tb_close_dialog)
+{
+	uint32_t a[CFM_INVOKE_ARGS] = { args[0] };
+	uint32_t ignored;
+
+	(void)result;
+	return carbon(env, "CloseDialog", "CloseDialog", a, &ignored);
 }
 
 /* ---- Menu Manager ---- */

@@ -20,10 +20,19 @@
 //      earlier run replaced them; otherwise it leaves the shipped files alone;
 //   4. stops trustd when the files changed, because trustd reads the anchors once
 //      at start; the next request starts it again with the new anchors;
-//   5. creates /Library/Keychains/System.keychain with an empty password if it
+//   5. makes the legacy trust path (the CSSM trust policy module behind
+//      SecIdentitySearch, SecTrustSettingsCopyCertificates and the like) see the
+//      same roots: it reads the roots from
+//      /System/Library/Keychains/SystemRootCertificates.keychain and trusts
+//      those that /System/Library/Keychains/SystemTrustSettings.plist lists, so
+//      both are written from the same certificates (the host's bundle, or the
+//      ones Darling ships in cert.pem without one). The settings file is the
+//      marker of a complete set: the keychain is rebuilt whenever it is missing
+//      or the settings file differs from what the certificates need;
+//   6. creates /Library/Keychains/System.keychain with an empty password if it
 //      does not exist (nothing is imported into it and no trust settings are
 //      written, so the com.apple.ocspd trust settings service is not needed);
-//   6. writes the same certificates as PEM text to /etc/ssl/cert.pem, the CA file
+//   7. writes the same certificates as PEM text to /etc/ssl/cert.pem, the CA file
 //      of the libcurl-based networking (NSURLSession, which does not consult
 //      SecTrust) and the default of libtls, so that these follow the host store
 //      too and not the 2021 bundle that Darling ships. The shipped file is kept
@@ -65,6 +74,8 @@
 //   --cert-pem FILE  write the PEM bundle here instead of /etc/ssl/cert.pem (--output
 //                    does not redirect it, so tests must pass this option)
 //   --keychain FILE  create this keychain instead of the System keychain
+//   --root-store FILE   write the root certificates keychain here
+//   --trust-settings FILE  write the system trust settings here
 //   --state FILE     keep the state in this file
 //   --force          write the files even if they already have this content
 
@@ -95,6 +106,8 @@ extern char** environ;
 #define SHIPPED_DIRECTORY "/usr/libexec/darling-hostcerts"
 #define CERT_PEM_PATH "/etc/ssl/cert.pem"
 #define SYSTEM_KEYCHAIN_PATH "/Library/Keychains/System.keychain"
+#define ROOT_STORE_PATH "/System/Library/Keychains/SystemRootCertificates.keychain"
+#define TRUST_SETTINGS_PATH "/System/Library/Keychains/SystemTrustSettings.plist"
 #define STATE_PATH "/var/db/org.darlinghq.hostcerts.plist"
 #define LOG_PATH "/var/log/darling-hostcerts.log"
 #define LAUNCHCTL_PATH "/bin/launchctl"
@@ -725,6 +738,135 @@ static void ensure_keychain(const char* path)
 }
 
 //
+// the legacy trust path's roots: SystemRootCertificates.keychain and SystemTrustSettings.plist
+//
+
+// The text of the CSSM trust policy's system trust settings: a record for every
+// root, with no usage constraints (the entry means "trusted for everything").
+// The modification date is a constant so that the same certificates always give
+// the same file.
+static CFDataRef build_system_trust_settings(const anchors_t* anchors)
+{
+	int32_t version = 1;
+	CFNumberRef versionNumber = CFNumberCreate(NULL, kCFNumberSInt32Type, &version);
+	CFMutableDictionaryRef list = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	CFMutableDictionaryRef top = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	CFDateRef date = CFDateCreate(NULL, 0);
+	CFDataRef data;
+
+	for (size_t i = 0; i < anchors->count; i++)
+	{
+		CFDataRef der = SecCertificateCopyData(anchors->items[i].cert);
+		CFDataRef issuer = SecCertificateCopyNormalizedIssuerSequence(anchors->items[i].cert);
+		CFDataRef serial = SecCertificateCopySerialNumberData(anchors->items[i].cert, NULL);
+		UInt8 hash[CC_SHA1_DIGEST_LENGTH];
+		char name[2 * CC_SHA1_DIGEST_LENGTH + 1];
+
+		if (der != NULL && issuer != NULL && serial != NULL)
+		{
+			CFStringRef key;
+			CFMutableDictionaryRef entry = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+
+			CC_SHA1(CFDataGetBytePtr(der), (CC_LONG) CFDataGetLength(der), hash);
+			// the key is the upper-case hex of the certificate's SHA-1
+			for (size_t n = 0; n < sizeof(hash); n++)
+				snprintf(name + 2 * n, 3, "%02X", hash[n]);
+			key = CFStringCreateWithCString(NULL, name, kCFStringEncodingASCII);
+			CFDictionarySetValue(entry, CFSTR("issuerName"), issuer);
+			CFDictionarySetValue(entry, CFSTR("serialNumber"), serial);
+			CFDictionarySetValue(entry, CFSTR("modDate"), date);
+			CFDictionarySetValue(list, key, entry);
+			CFRelease(key);
+			CFRelease(entry);
+		}
+		if (der != NULL)
+			CFRelease(der);
+		if (issuer != NULL)
+			CFRelease(issuer);
+		if (serial != NULL)
+			CFRelease(serial);
+	}
+	CFDictionarySetValue(top, CFSTR("trustVersion"), versionNumber);
+	CFDictionarySetValue(top, CFSTR("trustList"), list);
+	data = CFPropertyListCreateData(NULL, top, kCFPropertyListXMLFormat_v1_0, 0, NULL);
+	CFRelease(date);
+	CFRelease(top);
+	CFRelease(list);
+	CFRelease(versionNumber);
+	return data;
+}
+
+// Writes the certificates into a new keychain next to the target (empty password,
+// like the System keychain) and moves it into place. Returns false on failure; the
+// old keychain stays then.
+static bool write_root_store(const char* path, const anchors_t* anchors)
+{
+	char temp[1024];
+	SecKeychainRef keychain = NULL;
+	OSStatus status;
+	size_t added = 0;
+	bool ok = false;
+
+	make_parent_directories(path);
+	snprintf(temp, sizeof(temp), "%s.%d", path, getpid());
+	unlink(temp);
+	status = SecKeychainCreate(temp, 0, "", false, NULL, &keychain);
+	if (status != errSecSuccess)
+	{
+		hc_log(OS_LOG_TYPE_ERROR, "SecKeychainCreate(%s) failed: %d", temp, (int) status);
+		return false;
+	}
+	for (size_t i = 0; i < anchors->count; i++)
+	{
+		status = SecCertificateAddToKeychain(anchors->items[i].cert, keychain);
+		if (status == errSecSuccess || status == errSecDuplicateItem)
+			added++;
+		else
+			hc_log(OS_LOG_TYPE_ERROR, "cannot add a certificate to %s: %d", temp, (int) status);
+	}
+	CFRelease(keychain);
+	// every process reads the roots
+	if (added == anchors->count && chmod(temp, 0644) == 0 && rename(temp, path) == 0)
+		ok = true;
+	else
+		unlink(temp);
+	return ok;
+}
+
+// Makes the legacy trust path's root store hold exactly the certificates.
+static void refresh_root_store(const char* keychainPath, const char* settingsPath, const anchors_t* anchors, bool force)
+{
+	struct stat st;
+	CFDataRef settings;
+
+	if (anchors->count == 0)
+	{
+		hc_log(OS_LOG_TYPE_ERROR, "no usable certificate; %s is left as it is", keychainPath);
+		return;
+	}
+	settings = build_system_trust_settings(anchors);
+	if (settings == NULL)
+	{
+		hc_log(OS_LOG_TYPE_ERROR, "cannot build the system trust settings");
+		return;
+	}
+	if (!force && stat(keychainPath, &st) == 0 && file_has_content(settingsPath, settings))
+		hc_log(OS_LOG_TYPE_DEFAULT, "%s: already current (%zu certificates)", keychainPath, anchors->count);
+	else if (!write_root_store(keychainPath, anchors))
+		hc_log(OS_LOG_TYPE_ERROR, "cannot write %s", keychainPath);
+	else
+	{
+		make_parent_directories(settingsPath);
+		// the settings file goes last: it tells that the keychain is complete
+		if (write_file_atomically(settingsPath, CFDataGetBytePtr(settings), CFDataGetLength(settings)))
+			hc_log(OS_LOG_TYPE_DEFAULT, "%s and %s: %zu certificates written", keychainPath, settingsPath, anchors->count);
+		else
+			hc_log(OS_LOG_TYPE_ERROR, "cannot write %s: %s", settingsPath, strerror(errno));
+	}
+	CFRelease(settings);
+}
+
+//
 // preferences
 //
 
@@ -970,6 +1112,8 @@ int main(int argc, char** argv)
 	const char* shippedDirectory = SHIPPED_DIRECTORY;
 	const char* outputDirectory = ANCHOR_DIRECTORY;
 	const char* keychainPath = SYSTEM_KEYCHAIN_PATH;
+	const char* rootStorePath = ROOT_STORE_PATH;
+	const char* trustSettingsPath = TRUST_SETTINGS_PATH;
 	const char* statePath = STATE_PATH;
 	const char* certPemPath = CERT_PEM_PATH;
 	bool force = false;
@@ -992,13 +1136,17 @@ int main(int argc, char** argv)
 			outputDirectory = argv[++i];
 		else if (strcmp(argv[i], "--keychain") == 0 && i + 1 < argc)
 			keychainPath = argv[++i];
+		else if (strcmp(argv[i], "--root-store") == 0 && i + 1 < argc)
+			rootStorePath = argv[++i];
+		else if (strcmp(argv[i], "--trust-settings") == 0 && i + 1 < argc)
+			trustSettingsPath = argv[++i];
 		else if (strcmp(argv[i], "--state") == 0 && i + 1 < argc)
 			statePath = argv[++i];
 		else if (strcmp(argv[i], "--cert-pem") == 0 && i + 1 < argc)
 			certPemPath = argv[++i];
 		else
 		{
-			fprintf(stderr, "usage: %s [--force] [--bundle FILE] [--shipped DIR] [--output DIR] [--keychain FILE] [--state FILE] [--cert-pem FILE]\n", argv[0]);
+			fprintf(stderr, "usage: %s [--force] [--bundle FILE] [--shipped DIR] [--output DIR] [--keychain FILE] [--root-store FILE] [--trust-settings FILE] [--state FILE] [--cert-pem FILE]\n", argv[0]);
 			return EX_USAGE;
 		}
 	}
@@ -1042,6 +1190,27 @@ int main(int argc, char** argv)
 	}
 
 	refresh_cert_pem(certPemPath, shippedDirectory, &anchors, host, usedPath, force);
+
+	if (host)
+		refresh_root_store(rootStorePath, trustSettingsPath, &anchors, force);
+	else
+	{
+		// the certificates that Darling ships (the same as the shipped anchor files)
+		anchors_t shipped = { NULL, 0, 0 };
+		char shippedPath[1024];
+		CFDataRef pem;
+
+		snprintf(shippedPath, sizeof(shippedPath), "%s/%s", shippedDirectory, CERT_PEM_NAME);
+		pem = read_file(shippedPath, false);
+		if (pem != NULL)
+		{
+			anchors_add_pem(&shipped, pem);
+			anchors_finish(&shipped);
+			CFRelease(pem);
+		}
+		refresh_root_store(rootStorePath, trustSettingsPath, &shipped, force);
+		anchors_free(&shipped);
+	}
 
 	ensure_keychain(keychainPath);
 

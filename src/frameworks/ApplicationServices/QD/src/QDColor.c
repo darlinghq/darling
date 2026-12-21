@@ -301,6 +301,52 @@ void Index2Color(long index, RGBColor *aColor)
 	}
 }
 
+// The color that the device shows for a color: the nearest entry of an indexed device, or the color cut to the bits that a direct
+// device keeps of each component. NULL device or one with no pixel map gives false.
+static bool colorOnDevice(GDHandle gd, const RGBColor *c, RGBColor *shown)
+{
+	PixMapPtr pm = NULL;
+	CTabHandle table = indexedTable(gd, &pm);
+
+	if (!pm)
+		return false;
+	if (table)
+		*shown = (*table)->ctTable[nearestEntry(table, c, gd)].rgb;
+	else if (pm->pixelSize == 16)
+		*shown = (RGBColor) {widen5(c->red >> 11), widen5(c->green >> 11), widen5(c->blue >> 11)};
+	else
+		*shown = (RGBColor) {widen8(c->red >> 8), widen8(c->green >> 8), widen8(c->blue >> 8)};
+	return true;
+}
+
+static bool sameColor(const RGBColor *a, const RGBColor *b)
+{
+	return a->red == b->red && a->green == b->green && a->blue == b->blue;
+}
+
+// Imaging With QuickDraw, "GetGray": the best color on the device between two colors, which is the midpoint of each component
+// as the device can show it (the nearest entry of a table, the components cut to the bits of a direct device). When the device
+// has no color that differs from both of the two (as black and white on a 1-bit device) the function gives FALSE and leaves
+// foreGround alone; otherwise it puts the color in foreGround and gives TRUE. The midpoint is rounded down.
+// GUESS: the distinguishability test compares the midpoint as shown with the two colors as shown; the book does not say how
+// much a color must differ.
+Boolean GetGray(GDHandle device, const RGBColor *backGround, RGBColor *foreGround)
+{
+	RGBColor middle, shown, endA, endB;
+
+	if (!backGround || !foreGround)
+		return false;
+	middle.red = (UInt16) (((unsigned) backGround->red + foreGround->red) / 2);
+	middle.green = (UInt16) (((unsigned) backGround->green + foreGround->green) / 2);
+	middle.blue = (UInt16) (((unsigned) backGround->blue + foreGround->blue) / 2);
+	if (!colorOnDevice(device, &middle, &shown) || !colorOnDevice(device, backGround, &endA) || !colorOnDevice(device, foreGround, &endB))
+		return false;
+	if (sameColor(&shown, &endA) || sameColor(&shown, &endB))
+		return false;
+	*foreGround = shown;
+	return true;
+}
+
 // Sets count + 1 entries (count is one less than their number) of the color table of the current device. With start
 // -1 the value field of each given entry says which entry of the table it is for, and entries whose value is not in the
 // table are left out; otherwise the entries go to the positions start, start + 1 ... and the value fields are not used.

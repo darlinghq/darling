@@ -22,6 +22,15 @@
 
 @implementation AVMetadataItemInternal
 
+- (void)dealloc
+{
+    [identifier release];
+    [keySpace release];
+    [key release];
+    [dataValue release];
+    [super dealloc];
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
 }

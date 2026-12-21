@@ -8,6 +8,7 @@
 #include <string.h>
 #include <sys/time.h>
 
+#include "classic_auxwin.h"
 #include "classic_be.h"
 #include "classic_glue.h"
 #include "classic_grafport.h"
@@ -382,12 +383,19 @@ static void put_global(const char *name, void *value)
 		classic_put32(low_memory + at, (uint32_t)(uintptr_t)value);
 }
 
-/* InitWindows: the global GrayRgn, the desktop region (Inside Macintosh volume I, Window Manager, "Summary"; MacWindows.c). The
-   Window Manager port takes memory of the application's heap, so it is made when GetWMgrPort first asks for it, and the global
-   WMgrPort names it from then on. */
+/* InitWindows: creates the Window Manager port and sets the global GrayRgn, the desktop region (Inside Macintosh: Macintosh
+   Toolbox Essentials, Window Manager, "Initializing the Window Manager"; MacWindows.c). The port takes memory of the
+   application's heap, so it is made here, during the application's initial heap setup. */
 void classic_windows_init(void)
 {
+	void *port = NULL;
+
+	_HIWindowGetWMgrPort(&port);
+	put_global("WMgrPort", port);
+	put_global("WMgrCPort", port);
 	put_global("GrayRgn", GetGrayRgn());
+	/* The Window Manager creates its port through QuickDraw port initialization, which makes the new port current. */
+	classic_SetPort(port);
 }
 
 void classic_GetWMgrPort(void *port_out)
@@ -422,6 +430,41 @@ void classic_SetWinColor(void *window, void *color_table)
 {
 	(void)window;
 	(void)color_table;
+}
+
+/* GetAuxWin(theWindow, VAR awHndl): Boolean (Imaging With QuickDraw, "Color Window Manager"). A window has an auxiliary window record only
+   when a window color table was attached to it; for any other window the answer is FALSE and awHndl is the handle of the default auxiliary
+   window record, the Window Manager's record for the windows with no color table of their own. SetWinColor here keeps no table (above), so
+   every window is one without, and the record answered is the default one: a record of the 28 bytes of AuxWinRec, no owner, the next
+   record NIL, and the default window color table (wctb 0: five entries, content, frame, text, highlight and title bar part codes 0 to 4).
+   GUESS WC1: the colors of the default table (content and title bar white, frame, text and highlight black), which the book does not
+   give as numbers. The record and its table are made when first asked for and are the same handles from then on. */
+static void *default_aux_win;
+
+static void *make_default_aux_win(void)
+{
+	uint8_t **table_handle = classic_NewHandleClear(CLASSIC_WCTB_SIZE), **aux_handle;
+
+	if (!table_handle)
+		return NULL;
+	aux_handle = classic_NewHandleClear(CLASSIC_AUXWIN_SIZE);
+	if (!aux_handle) {
+		classic_DisposeHandle(table_handle);
+		return NULL;
+	}
+	classic_wctb_fill(*table_handle);
+	classic_auxwin_fill(*aux_handle, (uint32_t)(uintptr_t)table_handle);
+	return aux_handle;
+}
+
+uint8_t classic_GetAuxWin(void *window, void *handle_out)
+{
+	(void)window;
+	if (!default_aux_win)
+		default_aux_win = make_default_aux_win();
+	if (handle_out)
+		classic_put32(handle_out, (uint32_t)(uintptr_t)default_aux_win);
+	return 0;
 }
 
 void classic_windows_bind(const struct classic_glue_env *env, uint8_t *low)

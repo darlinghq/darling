@@ -3,6 +3,10 @@
    ConnectionIDs and GetSharedLibrary, on flat fake guest memory and a fake cfm_host. No engine. */
 #include "classic_test.h"
 
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
+
 #include "classic_cfm.h"
 #include "classic_mm.h"
 #include "fixture_m68k.h"
@@ -908,6 +912,262 @@ static void check_no_id(struct classic_cfm *c)
 	CHECK("the fragment closes", cfm_close_connection(&c->fragments, made) == CFM_FRAG_OK);
 }
 
+/* GetDiskFragment over a fake fork: 0x40 bytes of junk, then a library image that runs to the end of the fork */
+#define DSPEC_AT 0x11B00u
+#define DNAME_AT 0x11C00u
+#define DCID_AT 0x11D00u
+#define DMAIN_AT 0x11D04u
+#define DERR_AT 0x11E00u
+#define FORK_JUNK 0x40u
+
+static struct { uint8_t data[FX68_MAX + FORK_JUNK]; uint32_t size; int calls; int16_t error; uint32_t offset, length; uint8_t spec[70]; } fork_fake;
+
+/* what classic_fork_read answers: the range checks of GUESS C153 on the fake bytes, the buffer malloc'd */
+static int16_t fake_read_fork(const void *spec, uint32_t offset, uint32_t length, uint8_t **buf, uint32_t *got)
+{
+	uint64_t end = length == 0 ? fork_fake.size : (uint64_t)offset + length;
+
+	fork_fake.calls++;
+	fork_fake.offset = offset;
+	fork_fake.length = length;
+	memcpy(fork_fake.spec, spec, 70);
+	*buf = NULL;
+	*got = 0;
+	if (fork_fake.error != 0)
+		return fork_fake.error;
+	if (offset > fork_fake.size || end > fork_fake.size)
+		return -39;
+	if ((*buf = malloc((size_t)(end - offset))) == NULL)
+		return CFM_FRAG_NO_MEMORY;
+	memcpy(*buf, fork_fake.data + offset, (size_t)(end - offset));
+	*got = (uint32_t)(end - offset);
+	return 0;
+}
+
+static int get_disk(struct classic_cfm *c, uint32_t spec, uint32_t offset, uint32_t length, uint32_t name, uint32_t flags, uint32_t cidp, uint32_t mainp,
+	uint32_t errp)
+{
+	const uint32_t a[8] = { spec, offset, length, name, flags, cidp, mainp, errp };
+	uint32_t pop;
+	char why[128];
+	int r = serve(c, 2, a, 8, &pop, why);
+
+	CHECK("GetDiskFragment is served and pops the selector and eight parameters", r != 0x10000 && pop == 2 + 8 * 4);
+	return r;
+}
+
+static void disk_marks(void)
+{
+	classic_put32(mem + DCID_AT, UNTOUCHED);
+	classic_put32(mem + DMAIN_AT, UNTOUCHED);
+	mem[DERR_AT] = 0xEE;
+}
+
+static int disk_zeroed(void)
+{
+	return classic_get32(mem + DCID_AT) == 0 && classic_get32(mem + DMAIN_AT) == 0 && mem[DERR_AT] == 0;
+}
+
+static void check_get_disk(struct classic_cfm *c)
+{
+	uint8_t file[FX68_MAX];
+	size_t len = fx68_build(file, sizeof file, FX68_LIBRARY);
+	uint32_t id, id2, calls;
+	unsigned i;
+
+	memset(fork_fake.data, 0xA5, FORK_JUNK);
+	memcpy(fork_fake.data + FORK_JUNK, file, len);
+	fork_fake.size = (uint32_t)(FORK_JUNK + len);
+	for (i = 0; i < 70; i++)
+		mem[DSPEC_AT + i] = (uint8_t)(i * 3 + 1);
+	put_pstring(DNAME_AT, "DiskLib");
+	disk_marks();
+	CHECK("GetDiskFragment with an exact length loads: an ID, no main, errName empty", get_disk(c, DSPEC_AT, FORK_JUNK, (uint32_t)len, DNAME_AT,
+		CFM_LOAD_REFERENCE, DCID_AT, DMAIN_AT, DERR_AT) == 0 && classic_get32(mem + DCID_AT) != 0 && classic_get32(mem + DCID_AT) != UNTOUCHED
+		&& classic_get32(mem + DMAIN_AT) == 0 && mem[DERR_AT] == 0);
+	CHECK("the hook got the offset, the length and the 70 bytes of the specification", fork_fake.calls == 1 && fork_fake.offset == FORK_JUNK
+		&& fork_fake.length == len && memcmp(fork_fake.spec, mem + DSPEC_AT, 70) == 0);
+	id = classic_get32(mem + DCID_AT);
+	put_pstring(SYM_AT, "sub3");
+	CHECK("and FindSymbol through the ID finds a vector", find_symbol(c, id, SYM_AT, ADDR_AT, CLASS_AT) == 0 && mem[CLASS_AT] == 2);
+	put_pstring(DNAME_AT, "DiskLib2");
+	disk_marks();
+	CHECK("length 0 reads to the end of the fork and loads", get_disk(c, DSPEC_AT, FORK_JUNK, 0, DNAME_AT, CFM_LOAD_REFERENCE, DCID_AT, DMAIN_AT, DERR_AT) == 0
+		&& (id2 = classic_get32(mem + DCID_AT)) != 0 && id2 != id && fork_fake.length == 0 && classic_cfm_connection(c, id2) != NULL
+		&& classic_cfm_connection(c, id2)->fragment != NULL);
+	for (i = 0; i < 2; i++) {
+		classic_put32(mem + DCID_AT, i == 0 ? id : id2);
+		CHECK("closing them", close_conn(c, DCID_AT) == 0);
+	}
+
+	disk_marks();
+	CHECK("an offset past the end is eofErr with the three outputs zeroed", get_disk(c, DSPEC_AT, fork_fake.size + 1, 0, DNAME_AT, CFM_LOAD_REFERENCE,
+		DCID_AT, DMAIN_AT, DERR_AT) == -39 && disk_zeroed());
+	disk_marks();
+	calls = (uint32_t)fork_fake.calls;
+	CHECK("a NIL specification is paramErr, the hook is not called and the outputs are zeroed", get_disk(c, 0, 0, 0, DNAME_AT, CFM_LOAD_REFERENCE, DCID_AT,
+		DMAIN_AT, DERR_AT) == CFM_FRAG_PARAM && (uint32_t)fork_fake.calls == calls && disk_zeroed());
+	disk_marks();
+	fork_fake.error = -43;
+	CHECK("a hook error passes through with the outputs zeroed and errName empty", get_disk(c, DSPEC_AT, FORK_JUNK, 0, DNAME_AT, CFM_LOAD_REFERENCE, DCID_AT,
+		DMAIN_AT, DERR_AT) == -43 && disk_zeroed());
+	fork_fake.error = 0;
+
+	put_pstring(DNAME_AT, "Bad");
+	mem[DNAME_AT + 2] = 0;
+	calls = (uint32_t)fork_fake.calls;
+	CHECK("a NUL inside fragName is paramErr and the hook is not called", get_disk(c, DSPEC_AT, FORK_JUNK, 0, DNAME_AT, CFM_LOAD_REFERENCE, DCID_AT, 0, 0)
+		== CFM_FRAG_PARAM && (uint32_t)fork_fake.calls == calls);
+
+	env.addr_mask = 0x00FFFFFFu;
+	CHECK("address -1 of a 24-bit program is paramErr for the specification, fragName and each output, and the hook is not called",
+		get_disk(c, 0xFFFFFFFFu, 0, 0, 0, CFM_LOAD_REFERENCE, 0, 0, 0) == CFM_FRAG_PARAM
+		&& get_disk(c, DSPEC_AT, 0, 0, 0xFFFFFFFFu, CFM_LOAD_REFERENCE, 0, 0, 0) == CFM_FRAG_PARAM
+		&& get_disk(c, DSPEC_AT, 0, 0, 0, CFM_LOAD_REFERENCE, 0xFFFFFFFFu, 0, 0) == CFM_FRAG_PARAM
+		&& get_disk(c, DSPEC_AT, 0, 0, 0, CFM_LOAD_REFERENCE, 0, 0xFFFFFFFFu, 0) == CFM_FRAG_PARAM
+		&& get_disk(c, DSPEC_AT, 0, 0, 0, CFM_LOAD_REFERENCE, 0, 0, 0xFFFFFFFFu) == CFM_FRAG_PARAM && (uint32_t)fork_fake.calls == calls);
+	env.addr_mask = 0;
+}
+
+/* GetDiskFragment: the load flags, the names, the use counts, the close and what the read buffer leaves behind (GUESS C155 to C157) */
+static void check_get_disk_flags(struct classic_cfm *c)
+{
+	uint8_t file[FX68_MAX];
+	size_t len = fx68_build(file, sizeof file, FX68_LIBRARY), app_len;
+	uint32_t id, id2, private_id;
+	struct cfm_connection *conn, *first;
+	int hook_calls;
+	unsigned i;
+
+	memset(fork_fake.data, 0xA5, FORK_JUNK);
+	memcpy(fork_fake.data + FORK_JUNK, file, len);
+	fork_fake.size = (uint32_t)(FORK_JUNK + len);
+	put_pstring(DNAME_AT, "FlagLib");
+	CHECK("REFERENCE loads the fork", get_disk(c, DSPEC_AT, FORK_JUNK, 0, DNAME_AT, CFM_LOAD_REFERENCE, DCID_AT, 0, 0) == 0
+		&& (id = classic_get32(mem + DCID_AT)) != 0);
+	first = conn = classic_cfm_connection(c, id);
+	hook_calls = fork_fake.calls;
+	CHECK("REFERENCE of the same name again: the same ID, a second use, and the fork is read again (C155)", get_disk(c, DSPEC_AT, FORK_JUNK, 0, DNAME_AT,
+		CFM_LOAD_REFERENCE, DCID_AT, 0, 0) == 0 && classic_get32(mem + DCID_AT) == id && conn->uses == 2 && fork_fake.calls == hook_calls + 1);
+	hook_calls = fork_fake.calls;
+	classic_put32(mem + DCID_AT, UNTOUCHED);
+	CHECK("FIND of a connected name: the same ID, no use taken and the hook is not called", get_disk(c, DSPEC_AT, FORK_JUNK, 0, DNAME_AT, CFM_LOAD_FIND,
+		DCID_AT, 0, 0) == 0 && classic_get32(mem + DCID_AT) == id && conn->uses == 2 && fork_fake.calls == hook_calls);
+	fork_fake.error = -43;
+	disk_marks();
+	CHECK("a flag that is not 1, 2 or 5 is paramErr before the file is read, whatever the reader would say", get_disk(c, DSPEC_AT, FORK_JUNK, 0, DNAME_AT, 3,
+		DCID_AT, DMAIN_AT, DERR_AT) == CFM_FRAG_PARAM && fork_fake.calls == hook_calls && disk_zeroed());
+	fork_fake.error = 0;
+	put_pstring(DNAME_AT + 0x40, "NoSuchDisk");
+	disk_marks();
+	CHECK("FIND of an unknown name is fragLibNotFound, the hook is not called, errName holds the name", get_disk(c, DSPEC_AT, FORK_JUNK, 0, DNAME_AT + 0x40,
+		CFM_LOAD_FIND, DCID_AT, DMAIN_AT, DERR_AT) == CFM_FRAG_NO_LIBRARY && fork_fake.calls == hook_calls && classic_get32(mem + DCID_AT) == 0
+		&& mem[DERR_AT] == 10 && memcmp(mem + DERR_AT + 1, "NoSuchDisk", 10) == 0);
+	CHECK("PRIVATE makes another connection with another ID", get_disk(c, DSPEC_AT, FORK_JUNK, 0, DNAME_AT, 5, DCID_AT, 0, 0) == 0
+		&& (private_id = classic_get32(mem + DCID_AT)) != id && classic_cfm_connection(c, private_id) != first);
+	CHECK("and a later FIND of the name finds the first one, not it", get_disk(c, DSPEC_AT, FORK_JUNK, 0, DNAME_AT, CFM_LOAD_FIND, DCID_AT, 0, 0) == 0
+		&& classic_get32(mem + DCID_AT) == id);
+	for (i = 0; i < 2; i++) {
+		classic_put32(mem + DCID_AT, id);
+		CHECK("closing every use of the first", close_conn(c, DCID_AT) == 0);
+	}
+	CHECK("frees its ID, and a second close of it is fragConnectionIDNotFound", classic_cfm_connection(c, id) == NULL
+		&& (classic_put32(mem + DCID_AT, id), close_conn(c, DCID_AT)) == CFM_FRAG_CONNECTION);
+	CHECK("with the first closed, a FIND of the name does not find the private copy (fragLibNotFound)", get_disk(c, DSPEC_AT, FORK_JUNK, 0, DNAME_AT,
+		CFM_LOAD_FIND, DCID_AT, 0, 0) == CFM_FRAG_NO_LIBRARY);
+	classic_put32(mem + DCID_AT, private_id);
+	CHECK("the private copy closes", close_conn(c, DCID_AT) == 0 && classic_cfm_connection(c, private_id) == NULL);
+
+	app_len = fx68_build(file, sizeof file, FX68_APP);
+	memcpy(fork_fake.data + FORK_JUNK, file, app_len);
+	fork_fake.size = (uint32_t)(FORK_JUNK + app_len);
+	put_pstring(DNAME_AT, "FlagApp");
+	disk_marks();
+	calls.n = 0;
+	CHECK("a fragment with an init routine has it run on load", get_disk(c, DSPEC_AT, FORK_JUNK, 0, DNAME_AT, CFM_LOAD_REFERENCE, DCID_AT, DMAIN_AT, 0) == 0
+		&& calls.n == 1 && calls.c[0].arg != 0);
+	CHECK("and mainAddr is set", classic_get32(mem + DMAIN_AT) != 0);
+	CHECK("closing it", close_conn(c, DCID_AT) == 0);
+	disk_marks();
+	CHECK("a fragment with a main gives its vector in mainAddr", get_disk(c, DSPEC_AT, FORK_JUNK, 0, DNAME_AT, CFM_LOAD_REFERENCE, DCID_AT, DMAIN_AT, 0) == 0
+		&& classic_get32(mem + DMAIN_AT) != 0 && classic_get32(mem + DMAIN_AT) == classic_cfm_connection(c, classic_get32(mem + DCID_AT))->fragment->entries.main.address);
+	CHECK("closing it", close_conn(c, DCID_AT) == 0);
+
+	memset(fork_fake.data + FORK_JUNK, 0x55, 64);
+	fork_fake.size = FORK_JUNK + 64;
+	put_pstring(DNAME_AT, "BadDisk");
+	disk_marks();
+	CHECK("a container with bad bytes is fragFragmentFormatErr, errName is fragName and the outputs are zeroed", get_disk(c, DSPEC_AT, FORK_JUNK, 0, DNAME_AT,
+		CFM_LOAD_REFERENCE, DCID_AT, DMAIN_AT, DERR_AT) == CFM_FRAG_FORMAT && classic_get32(mem + DCID_AT) == 0 && classic_get32(mem + DMAIN_AT) == 0
+		&& mem[DERR_AT] == 7 && memcmp(mem + DERR_AT + 1, "BadDisk", 7) == 0);
+	memcpy(fork_fake.data + FORK_JUNK, file, app_len);
+	memcpy(fork_fake.data + FORK_JUNK + 8, "pwpc", 4);
+	fork_fake.size = (uint32_t)(FORK_JUNK + app_len);
+	disk_marks();
+	CHECK("a 'pwpc' container in a 68k host fails as the core says, fragLibConnErr (C157)", get_disk(c, DSPEC_AT, FORK_JUNK, 0, DNAME_AT, CFM_LOAD_REFERENCE,
+		DCID_AT, DMAIN_AT, DERR_AT) == CFM_FRAG_LIB_CONN && classic_get32(mem + DCID_AT) == 0);
+	memcpy(fork_fake.data + FORK_JUNK, file, app_len);
+
+	{
+		const uint32_t saved = c->last_id;
+		const size_t table = c->fragments.count;
+
+		c->last_id = UINT32_MAX;
+		put_pstring(DNAME_AT, "NoIdLeft");
+		CHECK("with no ID left GetDiskFragment is fragNoMem and the fragment it loaded is closed again", get_disk(c, DSPEC_AT, FORK_JUNK, 0, DNAME_AT,
+			CFM_LOAD_REFERENCE, DCID_AT, 0, 0) == CFM_FRAG_NO_MEMORY && c->fragments.count == table);
+		c->last_id = saved;
+	}
+
+	put_pstring(DNAME_AT, "NilId");
+	CHECK("a NIL connID REFERENCE survives until another REFERENCE gets an ID (known issue, as GetMemFragment)", get_disk(c, DSPEC_AT, FORK_JUNK, 0, DNAME_AT,
+		CFM_LOAD_REFERENCE, 0, 0, 0) == 0 && get_disk(c, DSPEC_AT, FORK_JUNK, 0, DNAME_AT, CFM_LOAD_REFERENCE, DCID_AT, 0, 0) == 0
+		&& (conn = classic_cfm_connection(c, id = classic_get32(mem + DCID_AT))) != NULL && conn->uses == 2 && close_conn(c, DCID_AT) == 0
+		&& conn->uses == 1);
+
+	classic_put32(mem + DCID_AT, id);
+	CHECK("the one use left is closed through the same ID", close_conn(c, DCID_AT) == 0 && classic_cfm_connection(c, id) == NULL);
+#ifdef __GLIBC__
+	{
+		/* the fake host maps (callocs) the container and an init block of its own on every load that gets past the name, and keeps them: what it
+		   mapped is taken out of the growth, so that what is left is ours */
+		const size_t full = 64 * (size_t)(fork_fake.size - FORK_JUNK) / 2;
+		size_t before, mapped, growth;
+		unsigned k, first_region;
+
+		memcpy(fork_fake.data + FORK_JUNK, file, app_len);
+		fork_fake.size = (uint32_t)(FORK_JUNK + app_len);
+		put_pstring(DNAME_AT, "LeakCheck");
+		CHECK("the leak check's first load", get_disk(c, DSPEC_AT, FORK_JUNK, 0, DNAME_AT, CFM_LOAD_REFERENCE, DCID_AT, 0, 0) == 0);
+		id = classic_get32(mem + DCID_AT);
+		before = mallinfo2().uordblks;
+		first_region = region_count;
+		for (k = 0; k < 64; k++)
+			get_disk(c, DSPEC_AT, FORK_JUNK, 0, DNAME_AT, CFM_LOAD_REFERENCE, DCID_AT, 0, 0);
+		growth = mallinfo2().uordblks - before;
+		CHECK("64 loads of one name leave no read buffer behind (less than half of what 64 buffers would be)", region_count == first_region && growth < full);
+		for (k = 0; k < 65; k++) {
+			classic_put32(mem + DCID_AT, id);
+			close_conn(c, DCID_AT);
+		}
+		CHECK("and every use closes", classic_cfm_connection(c, id) == NULL);
+
+		memset(fork_fake.data + FORK_JUNK, 0x55, app_len);
+		fork_fake.size = (uint32_t)(FORK_JUNK + app_len);
+		put_pstring(DNAME_AT, "LeakBad");
+		get_disk(c, DSPEC_AT, FORK_JUNK, 0, DNAME_AT, CFM_LOAD_REFERENCE, 0, 0, 0);
+		before = mallinfo2().uordblks;
+		first_region = region_count;
+		for (k = 0; k < 64; k++)
+			get_disk(c, DSPEC_AT, FORK_JUNK, 0, DNAME_AT, CFM_LOAD_REFERENCE, 0, 0, 0);
+		for (mapped = 0, k = first_region; k < region_count; k++)
+			mapped += regions[k].length;
+		growth = mallinfo2().uordblks - before;
+		CHECK("and 64 failed loads of a bad container leave none either", growth >= mapped && growth - mapped < full);
+	}
+#endif
+}
+
 int main(void)
 {
 	struct cfm_host host = fake_host();
@@ -985,11 +1245,15 @@ int main(void)
 	CHECK("selector 0 ends the run with a sentence", serve(&c, 0, a, 0, &pop, why) == 0x10000 && strstr(why, "selector 0") != NULL
 		&& classic_get16(mem + SP + 6) == RESULT_MARK);
 	CHECK("selector 8 the same", serve(&c, 8, a, 0, &pop, why) == 0x10000 && strstr(why, "selector 8") != NULL);
-	CHECK("GetDiskFragment is named and not served", serve(&c, 2, a, 8, &pop, why) == 0x10000 && strstr(why, "GetDiskFragment") != NULL
+	CHECK("GetDiskFragment with no read hook is named and not served", serve(&c, 2, a, 8, &pop, why) == 0x10000 && strstr(why, "GetDiskFragment") != NULL
 		&& classic_get16(mem + SP + 6 + 4 * 8) == RESULT_MARK);
 
 	the_cfm = &c;
 	check_get_mem(&c);
+	c.read_fork = fake_read_fork;
+	check_get_disk(&c);
+	check_get_disk_flags(&c);
+	c.read_fork = NULL;
 	check_guard(&c);
 	check_worlds(&c);
 	check_hooks_direct(&c);

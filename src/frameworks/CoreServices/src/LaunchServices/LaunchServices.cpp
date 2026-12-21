@@ -17,6 +17,7 @@
 #include <CoreServices/UniChar.h>
 #include "LSDeliver.h"
 #include "LSLog.h"
+#include "LSClassic.h"
 
 using namespace icu;
 
@@ -30,7 +31,7 @@ namespace
     std::string launchApp(const std::string &app, const std::vector<std::string> &args, bool async = false)
     {
         std::string buffer;
-        char **argv = new char*[args.size()+1];
+        char **argv = new char*[args.size()+2];
         int index=0;
         argv[0] = strdup(app.c_str());
         std::for_each(std::begin(args), std::end(args), [&argv,&index](const std::string &arg)
@@ -63,8 +64,9 @@ namespace
             if (!async) {
                 char cBuffer[1024];
 
-                while(read(pipes[0], cBuffer,sizeof(cBuffer)) != 0) {
-                    buffer += cBuffer;
+                ssize_t n;
+                while((n = read(pipes[0], cBuffer,sizeof(cBuffer))) > 0) {
+                    buffer.append(cBuffer, n);
                 }
                 buffer +='\0';
                 wait(&status);
@@ -211,6 +213,85 @@ static OSStatus mergeEnvironment(CFDictionaryRef requested, std::vector<std::str
 	return noErr;
 }
 
+// Starts the program at exePath in a process of its own and reports the process (the tail of LSOpenApplication, shared with the classic launch).
+static OSStatus spawnProcess(const std::string& exePath, std::vector<char*>& argv, std::vector<char*>& envp,
+	const AppleEvent* initialEvent, ProcessSerialNumber* outPSN)
+{
+	int pipefds[2];
+	pid_t pid;
+	OSStatus rv = noErr;
+
+	// https://stackoverflow.com/questions/1584956/how-to-handle-execvp-errors-after-fork
+	
+	if (pipe(pipefds))
+		return makeOSStatus(errno);
+
+	fcntl(pipefds[1], F_SETFD, fcntl(pipefds[1], F_GETFD) | FD_CLOEXEC);
+
+	switch (pid = fork())
+	{
+		case -1:
+			rv = makeOSStatus(errno);
+			break;
+		case 0:
+			close(pipefds[0]);
+			// QUIRK: the launched application is not in the caller's session and leads a process group of
+			// its own. Not documented. Evidence: black-box observation on macOS 10.14.4 and 26.7.3
+			// (tier 2): an application started with LSOpenApplication has launchd as its parent, is in
+			// launchd's session and leads its own process group. This path has no launchd parent, so the
+			// new process starts a session of its own, which gives the same two properties.
+			// Test: tests/launchservices-open-application.c, tests/launchservices-process-output.rb
+			if (setsid() == -1)
+			{
+				write(pipefds[1], &errno, sizeof(int));
+				_exit(1);
+			}
+			execvpe(exePath.c_str(), &argv[0], envp.empty() ? nullptr : envp.data());
+			write(pipefds[1], &errno, sizeof(int));
+			_exit(1);
+			break;
+		default:
+		{
+			int err, count;
+			close(pipefds[1]);
+
+			while ((count = read(pipefds[0], &err, sizeof(errno))) == -1)
+			{
+				if (errno != EAGAIN && errno != EINTR)
+					break;
+			}
+
+			if (count == sizeof(err))
+				rv = makeOSStatus(err);
+			else if (count < 0)
+				rv = makeOSStatus(errno);
+			else if (count != 0)
+				rv = makeOSStatus(EIO);
+			else
+			{
+				// The initial event is the new process's first event.
+				if (initialEvent)
+				{
+					OSStatus delivered = _LSDeliverEvent(initialEvent, pid, true);
+					if (delivered != noErr)
+						LS_LOG_ERROR("LaunchServices: could not deliver the initial event to process %d: %d",
+							(int) pid, (int) delivered);
+				}
+				if (outPSN)
+				{
+					// Match HIServices GetProcessForPID, but do not publish a
+					// process identifier when the launch error pipe reports failure.
+					outPSN->highLongOfPSN = 0;
+					outPSN->lowLongOfPSN = pid;
+				}
+			}
+			close(pipefds[0]);
+		}
+	}
+	
+	return rv;
+}
+
 OSStatus LSOpenApplication(const LSApplicationParameters *appParams, ProcessSerialNumber *outPSN)
 {
 	if (!appParams || !appParams->application)
@@ -221,8 +302,6 @@ OSStatus LSOpenApplication(const LSApplicationParameters *appParams, ProcessSeri
 	std::vector<char*> argv;
 	std::vector<std::string> environmentStorage;
 	std::vector<char*> envp;
-	int pipefds[2];
-	pid_t pid;
 	OSStatus rv = noErr;
 
 	if (!FSRefMakePath(appParams->application, exePath))
@@ -293,75 +372,35 @@ OSStatus LSOpenApplication(const LSApplicationParameters *appParams, ProcessSeri
 		envp.push_back(nullptr);
 	}
 
-	// https://stackoverflow.com/questions/1584956/how-to-handle-execvp-errors-after-fork
-	
-	if (pipe(pipefds))
-		return makeOSStatus(errno);
+	return spawnProcess(exePath, argv, envp, appParams->initialEvent, outPSN);
+}
 
-	fcntl(pipefds[1], F_SETFD, fcntl(pipefds[1], F_GETFD) | FD_CLOEXEC);
+// The program of a file that has classic code (CODE resources, a cfrg resource or a PEF container), started with the classic launcher whatever the
+// Finder type of the file is: the Process Manager's LaunchApplication runs the code of the file it is given (a launcher that starts the data file of
+// its own game is the use), where LSOpenApplication takes applications only (Finder type 'APPL'). kLSNoExecutableErr for a file with no classic code.
+OSStatus _LSOpenClassicProgram(const FSRef* file, ProcessSerialNumber* outPSN)
+{
+	std::string path;
 
-	switch (pid = fork())
-	{
-		case -1:
-			rv = makeOSStatus(errno);
-			break;
-		case 0:
-			close(pipefds[0]);
-			// QUIRK: the launched application is not in the caller's session and leads a process group of
-			// its own. Not documented. Evidence: black-box observation on macOS 10.14.4 and 26.7.3
-			// (tier 2): an application started with LSOpenApplication has launchd as its parent, is in
-			// launchd's session and leads its own process group. This path has no launchd parent, so the
-			// new process starts a session of its own, which gives the same two properties.
-			// Test: tests/launchservices-open-application.c, tests/launchservices-process-output.rb
-			if (setsid() == -1)
-			{
-				write(pipefds[1], &errno, sizeof(int));
-				_exit(1);
-			}
-			execvpe(exePath.c_str(), &argv[0], envp.empty() ? nullptr : envp.data());
-			write(pipefds[1], &errno, sizeof(int));
-			_exit(1);
-			break;
-		default:
-		{
-			int err, count;
-			close(pipefds[1]);
+	if (!file)
+		return paramErr;
+	if (!FSRefMakePath(file, path))
+		return fnfErr;
+	CFURLRef url = CFURLCreateFromFileSystemRepresentation(kCFAllocatorDefault, (const UInt8*) path.c_str(), path.size(), false);
+	Boolean classic = url && _LSIsClassicProgramURL(url);
+	if (url)
+		CFRelease(url);
+	if (!classic)
+		return kLSNoExecutableErr;
 
-			while ((count = read(pipefds[0], &err, sizeof(errno))) == -1)
-			{
-				if (errno != EAGAIN && errno != EINTR)
-					break;
-			}
-
-			if (count == sizeof(err))
-				rv = makeOSStatus(err);
-			else if (count < 0)
-				rv = makeOSStatus(errno);
-			else if (count != 0)
-				rv = makeOSStatus(EIO);
-			else
-			{
-				// The initial event is the new process's first event.
-				if (appParams->initialEvent)
-				{
-					OSStatus delivered = _LSDeliverEvent(appParams->initialEvent, pid, true);
-					if (delivered != noErr)
-						LS_LOG_ERROR("LaunchServices: could not deliver the initial event to process %d: %d",
-							(int) pid, (int) delivered);
-				}
-				if (outPSN)
-				{
-					// Match HIServices GetProcessForPID, but do not publish a
-					// process identifier when the launch error pipe reports failure.
-					outPSN->highLongOfPSN = 0;
-					outPSN->lowLongOfPSN = pid;
-				}
-			}
-			close(pipefds[0]);
-		}
-	}
-	
-	return rv;
+	std::string launcher = LS_CLASSIC_LAUNCHER;
+	std::vector<char*> argv = { (char*) launcher.c_str(), (char*) path.c_str(), nullptr };
+	std::vector<char*> envp;
+	// no environment is passed on explicitly: the new process gets the caller's, as LSOpenApplication gives it
+	for (char** entry = *_NSGetEnviron(); entry && *entry; entry++)
+		envp.push_back(*entry);
+	envp.push_back(nullptr);
+	return spawnProcess(launcher, argv, envp, nullptr, outPSN);
 }
 
 /*OSStatus LSOpenCFURLRef(CFURLRef inURL, CFURLRef *outLaunchedURL)

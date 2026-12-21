@@ -1341,33 +1341,35 @@ static CGLError bindCurrentContext(CGLContextObj context) {
     if (context != NULL) {
         EGLSurface surface = atomic_load_explicit(&context->egl_surface, memory_order_acquire);
         if (surface == EGL_NO_SURFACE) {
-            if (!p_eglMakeCurrent(context->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, context->egl_context)) {
-                const EGLint pbufferAttribs[] = { EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE };
-                EGLSurface pbuf = p_eglCreatePbufferSurface(context->egl_display, context->egl_config, pbufferAttribs);
-                if (pbuf != EGL_NO_SURFACE && p_eglMakeCurrent(context->egl_display, pbuf, pbuf, context->egl_context)) {
-                    context->fallback_pbuffer = pbuf;
-                    atomic_store_explicit(&context->egl_surface, pbuf, memory_order_release);
-                    surface = pbuf;
-                } else {
-                    if (pbuf != EGL_NO_SURFACE)
-                        p_eglDestroySurface(context->egl_display, pbuf);
-                    EGLint pbufConfAttrs[] = { EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RED_SIZE, 1, EGL_NONE };
-                    EGLConfig pbufConfig = NULL;
-                    EGLint numPbuf = 0;
-                    if (p_eglChooseConfig(context->egl_display, pbufConfAttrs, &pbufConfig, 1, &numPbuf) && numPbuf > 0) {
-                        pbuf = p_eglCreatePbufferSurface(context->egl_display, pbufConfig, pbufferAttribs);
-                        if (pbuf != EGL_NO_SURFACE && p_eglMakeCurrent(context->egl_display, pbuf, pbuf, context->egl_context)) {
-                            context->fallback_pbuffer = pbuf;
-                            atomic_store_explicit(&context->egl_surface, pbuf, memory_order_release);
-                            surface = pbuf;
-                        } else {
-                            if (pbuf != EGL_NO_SURFACE)
-                                p_eglDestroySurface(context->egl_display, pbuf);
-                            return kCGLBadContext;
-                        }
+            // A drawable-less CGL context still has a complete default framebuffer.
+            // EGL surfaceless contexts do not: framebuffer commands fail with
+            // GL_INVALID_FRAMEBUFFER_OPERATION. Give every such context the same
+            // private backing surface that is used when EGL lacks surfaceless contexts.
+            const EGLint pbufferAttribs[] = { EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE };
+            EGLSurface pbuf = p_eglCreatePbufferSurface(context->egl_display, context->egl_config, pbufferAttribs);
+            if (pbuf != EGL_NO_SURFACE && p_eglMakeCurrent(context->egl_display, pbuf, pbuf, context->egl_context)) {
+                context->fallback_pbuffer = pbuf;
+                atomic_store_explicit(&context->egl_surface, pbuf, memory_order_release);
+                surface = pbuf;
+            } else {
+                if (pbuf != EGL_NO_SURFACE)
+                    p_eglDestroySurface(context->egl_display, pbuf);
+                EGLint pbufConfAttrs[] = { EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RED_SIZE, 1, EGL_NONE };
+                EGLConfig pbufConfig = NULL;
+                EGLint numPbuf = 0;
+                if (p_eglChooseConfig(context->egl_display, pbufConfAttrs, &pbufConfig, 1, &numPbuf) && numPbuf > 0) {
+                    pbuf = p_eglCreatePbufferSurface(context->egl_display, pbufConfig, pbufferAttribs);
+                    if (pbuf != EGL_NO_SURFACE && p_eglMakeCurrent(context->egl_display, pbuf, pbuf, context->egl_context)) {
+                        context->fallback_pbuffer = pbuf;
+                        atomic_store_explicit(&context->egl_surface, pbuf, memory_order_release);
+                        surface = pbuf;
                     } else {
+                        if (pbuf != EGL_NO_SURFACE)
+                            p_eglDestroySurface(context->egl_display, pbuf);
                         return kCGLBadContext;
                     }
+                } else {
+                    return kCGLBadContext;
                 }
             }
         } else {
@@ -3386,6 +3388,20 @@ static void host_glGetIntegerv(GLenum pname, GLint *params) {
     ensure_host_queries();
     if (p_hostGetIntegerv)
         p_hostGetIntegerv(pname, params);
+}
+
+void override_glHint(GLenum target, GLenum mode) {
+    if (target == GL_TRANSFORM_HINT_APPLE &&
+        (mode == GL_FASTEST || mode == GL_NICEST || mode == GL_DONT_CARE)) {
+        // GL_APPLE_transform_hint is an implementation-selection hint. The
+        // host has no corresponding transform paths, so either choice is the
+        // same and the documented valid hint is accepted without changing
+        // rendering state.
+        return;
+    }
+    void (*hostHint)(GLenum, GLenum) = (void (*)(GLenum, GLenum)) gl_native_symbol("glHint");
+    if (hostHint)
+        hostHint(target, mode);
 }
 
 static const char *const legacy_extensions[] = {

@@ -118,6 +118,13 @@ static ComponentResult twoArguments(Handle storage, long first, long second)
 	return 42;
 }
 
+static ComponentResult noStorage(long first, long second)
+{
+	g_args[1] = first;
+	g_args[2] = second;
+	return 43;
+}
+
 static ComponentResult entry(ComponentParameters* params, Handle storage)
 {
 	return noErr;
@@ -135,6 +142,12 @@ static void testComponents(void)
 	struct { UInt8 flags, paramSize; SInt16 what; long params[3]; } request = { 0, 8, 5, { 222, 111, 0 } };
 	CHECK(CallComponentFunctionWithStorage((Handle) 0x77, (ComponentParameters*) &request, (ProcPtr) twoArguments) == 42);
 	CHECK(g_args[0] == 0x77 && g_args[1] == 111 && g_args[2] == 222);
+	// CallComponentUPP is CallComponentFunction: the routine gets the arguments only, the last one first in the request
+	g_args[0] = g_args[1] = g_args[2] = 0;
+	CHECK(CallComponentUPP((ComponentParameters*) &request, (ProcPtr) noStorage) == 43);
+	CHECK(g_args[1] == 111 && g_args[2] == 222);
+	CHECK(CallComponentUPP((ComponentParameters*) &request, NULL) == badComponentSelector);
+	CHECK(CallComponentUPP(NULL, (ProcPtr) noStorage) == badComponentSelector);
 	CHECK(CallComponentFunctionWithStorageProcInfo((Handle) 0x78, (ComponentParameters*) &request, (ProcPtr) twoArguments, 0)
 		== 42 && g_args[0] == 0x78);
 }

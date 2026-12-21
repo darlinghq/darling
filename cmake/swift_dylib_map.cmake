@@ -68,6 +68,21 @@ function(_darling_swift_dylib_map_compute out)
 			AND EXISTS "${DARLING_SWIFT_SOURCE_DIR}/overlays/CoreMedia/CMTime.swift")
 		list(APPEND generated_dylibs libswiftCoreMedia.dylib)
 	endif()
+	# The QuartzCore and Observation overlays are built from source as well, and the submodule still holds prebuilt
+	# libraries of the same names. Without an entry here those would win and a link would follow their dependencies
+	# (Metal, CoreImage, ...) to /System/Library/Frameworks paths that do not exist on the build host.
+	if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT
+			AND EXISTS "${DARLING_SWIFT_SOURCE_DIR}/overlays/QuartzCore/QuartzCore.swift")
+		list(APPEND generated_dylibs libswiftQuartzCore.dylib)
+	endif()
+	if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT
+			AND EXISTS "${DARLING_SWIFT_SOURCE_DIR}/overlays/Observation/observation.cmake"
+			AND EXISTS "${DARLING_SWIFT_SOURCE_DIR}/../swift-runtime-headers/include/swift/Threading/ThreadLocalStorage.h")
+		list(APPEND generated_dylibs libswiftObservation.dylib)
+	endif()
+	if (DARLING_BUILD_SWIFT_NATURALLANGUAGE)
+		list(APPEND generated_dylibs libswiftNaturalLanguage.dylib)
+	endif()
 
 	# CONFIGURE_DEPENDS makes the generator re-run the glob at build time, so a
 	# dylib added to the submodule is picked up without a manual re-configure.

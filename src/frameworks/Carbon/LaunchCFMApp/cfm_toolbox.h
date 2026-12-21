@@ -46,7 +46,7 @@ struct cfm_toolbox_source {
 
 /* The Carbon routines (C names) that the routines below ask struct cfm_toolbox_source for, so that a host binds them all at
    start instead of at the first call that needs one. A routine that asks for a name that is not here fails check_toolbox.c. */
-enum { CFM_TOOLBOX_CARBON_COUNT = 71 };
+enum { CFM_TOOLBOX_CARBON_COUNT = 74 };
 extern const char *const cfm_toolbox_carbon_names[CFM_TOOLBOX_CARBON_COUNT];
 
 /* The bridge routines. All have the signature of cfm_bridge_fn; the table is in cfm_bridge.c. */
@@ -56,6 +56,13 @@ extern const char *const cfm_toolbox_carbon_names[CFM_TOOLBOX_CARBON_COUNT];
 /* Sound Manager, Sound Input Manager (results that are structures) */
 CFM_TOOLBOX_ROUTINE(cfm_tb_snd_sound_manager_version);
 CFM_TOOLBOX_ROUTINE(cfm_tb_spb_version);
+
+/* International Utilities: the string comparisons */
+CFM_TOOLBOX_ROUTINE(cfm_tb_iu_comp_string);
+CFM_TOOLBOX_ROUTINE(cfm_tb_iu_equal_string);
+
+/* Dialog Manager */
+CFM_TOOLBOX_ROUTINE(cfm_tb_close_dialog);
 
 /* Menu Manager */
 CFM_TOOLBOX_ROUTINE(cfm_tb_enable_item);
@@ -126,6 +133,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_appletalk_no_driver);
 CFM_TOOLBOX_ROUTINE(cfm_tb_unimplemented);
 CFM_TOOLBOX_ROUTINE(cfm_tb_slot_out_of_bounds);
 CFM_TOOLBOX_ROUTINE(cfm_tb_delta_point);
+CFM_TOOLBOX_ROUTINE(cfm_tb_hm_get_help_menu_handle);
 CFM_TOOLBOX_ROUTINE(cfm_tb_di_bad_mount);
 CFM_TOOLBOX_ROUTINE(cfm_tb_di_load);
 CFM_TOOLBOX_ROUTINE(cfm_tb_drvr_install);
@@ -135,6 +143,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_current_a5);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_event_queue);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_fcbs_ptr);
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_vcb_q_hdr);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_drv_q_hdr);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_sevt_enb);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_te_scrp_handle);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_te_scrp_length);
@@ -145,6 +154,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_nbp_extract);
 CFM_TOOLBOX_ROUTINE(cfm_tb_nbp_set_entity);
 CFM_TOOLBOX_ROUTINE(cfm_tb_nothing_to_fill);
 CFM_TOOLBOX_ROUTINE(cfm_tb_set_win_color);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_aux_win);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_set_mbar_height);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_sys_evt_mask);
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_set_sys_evt_mask);

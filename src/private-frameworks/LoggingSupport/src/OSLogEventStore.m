@@ -18,14 +18,35 @@
 */
 
 #import <LoggingSupport/OSLogEventStore.h>
+#import <LoggingSupport/OSLogEventLocalStore.h>
+#import <LoggingSupport/OSLogEventSource.h>
 #import <darling-stub-forwarding.h>
 
 @implementation OSLogEventStore
 
-// GUESS: callers (Xcode) only need a non-nil store for the local log archive; every message sent to
-// it falls into the stub forwarding below.
 + (instancetype)localStore {
-    return [[[self alloc] init] autorelease];
+    return [[[OSLogEventLocalStore alloc] init] autorelease];
+}
+
+- (void)dealloc {
+    [_upgradeConfirmationHandler release];
+    [super dealloc];
+}
+
+// The local store never asks for an upgrade, so the handler is kept and never invoked.
+- (void)setUpgradeConfirmationHandler:(BOOL (^)(void))handler {
+    BOOL (^copied)(void) = [handler copy];
+    [_upgradeConfirmationHandler release];
+    _upgradeConfirmationHandler = copied;
+}
+
+// There is nothing to open for the local store: report success synchronously on the calling thread.
+// X96 measured this from both the main thread and a global-queue thread.
+- (void)prepareWithCompletionHandler:(void (^)(OSLogEventSource *source, NSError *error))handler {
+    OSLogEventSource *source = [[[OSLogEventSource alloc] init] autorelease];
+    if (handler != nil) {
+        handler(source, nil);
+    }
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {

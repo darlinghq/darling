@@ -18,7 +18,8 @@
 */
 
 #include <Foundation/Foundation.h>
+#import <ModelIO/MDLObjectContainerComponent.h>
 
-@interface MDLObjectContainer : NSObject
-
+// An ordered collection of child objects.
+@interface MDLObjectContainer : NSObject <MDLObjectContainerComponent>
 @end

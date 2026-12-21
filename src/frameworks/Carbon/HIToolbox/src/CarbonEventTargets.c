@@ -31,6 +31,7 @@
 #include "HIToolboxInternal.h"
 #include <HIToolbox/CarbonEvents.h>
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/MixedModeCallable.h>
 #include <AE/AEDataModel.h>
 #include <CoreGraphics/CGEvent.h>
 #include <CoreGraphics/CGEventSource.h>
@@ -661,7 +662,7 @@ void DisposeEventHandlerUPP(EventHandlerUPP userUPP)
 
 OSStatus InvokeEventHandlerUPP(EventHandlerCallRef inHandlerCallRef, EventRef inEvent, void* inUserData, EventHandlerUPP userUPP)
 {
-	return userUPP(inHandlerCallRef, inEvent, inUserData);
+	return (*_MixedModeCallableProc(userUPP))(inHandlerCallRef, inEvent, inUserData);
 }
 
 static void freeHandler(struct EventHandlerEntry* handler);
@@ -775,7 +776,8 @@ OSStatus InstallEventHandler(EventTargetRef inTarget, EventHandlerUPP inHandler,
 		memcpy(handler->types, inList, inNumTypes * sizeof(EventTypeSpec));
 	handler->typeCount = inNumTypes;
 	handler->target = target;
-	handler->proc = inHandler;
+	// converted once here, not on every event (MixedModeCallable.h)
+	handler->proc = _MixedModeCallableProc(inHandler);
 	handler->userData = inUserData;
 
 	pthread_mutex_lock(&g_lock);
@@ -783,7 +785,7 @@ OSStatus InstallEventHandler(EventTargetRef inTarget, EventHandlerUPP inHandler,
 	// whatever the event types
 	for (struct EventHandlerEntry* other = target->handlers; other; other = other->next)
 	{
-		if (other->proc == inHandler && other->userData == inUserData)
+		if (other->proc == handler->proc && other->userData == inUserData)
 		{
 			pthread_mutex_unlock(&g_lock);
 			freeHandler(handler);

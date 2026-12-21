@@ -158,6 +158,14 @@ void ShowCursor(void);
 void AddPt(Point src, Point *dst);
 void SubPt(Point src, Point *dst);
 void SetPt(Point *pt, short h, short v);
+/* PtToAngle returns clockwise degrees from 12 o'clock, measured in the rectangle's proportions. */
+void PtToAngle(const Rect *r, Point pt, short *angle);
+/* DeltaPoint: ptA - ptB, the vertical difference in the high-order word and the horizontal one in the low-order word.
+   SlopeFromAngle and AngleFromSlope convert between an angle (clockwise degrees from 12 o'clock, modulo 180) and a slope
+   (horizontal over vertical change, a Fixed number). */
+long DeltaPoint(Point ptA, Point ptB);
+Fixed SlopeFromAngle(short angle);
+short AngleFromSlope(Fixed slope);
 #endif
 void SetRect(Rect *r, short left, short top, short right, short bottom);
 void OffsetRect(Rect *r, short dh, short dv);
@@ -214,6 +222,33 @@ void MapRect(Rect *r, const Rect *srcRect, const Rect *dstRect);
 void MapRgn(RgnHandle rgn, const Rect *srcRect, const Rect *dstRect);
 void ScalePt(Point *pt, const Rect *srcRect, const Rect *dstRect);
 OSErr BitMapToRegion(RgnHandle region, const BitMap *bMap);
+
+/* QuickDraw text measurements and rendering controls. */
+#pragma pack(push, 2)
+struct FontInfo {
+	short ascent;
+	short descent;
+	short widMax;
+	short leading;
+};
+#pragma pack(pop)
+typedef struct FontInfo FontInfo;
+enum {
+	kQDUseDefaultTextRendering = 0,
+	kQDUseTrueTypeScalerGlyphs = 1 << 0,
+	kQDUseCGTextRendering = 1 << 1,
+	kQDUseCGTextMetrics = 1 << 2,
+	kQDSupportedFlags = kQDUseTrueTypeScalerGlyphs | kQDUseCGTextRendering | kQDUseCGTextMetrics,
+	kQDDontChangeFlags = (int)0xFFFFFFFF
+};
+Boolean IsAntiAliasedTextEnabled(SInt16 *oMinFontSize);
+OSStatus SetAntiAliasedTextEnabled(Boolean iEnable, SInt16 iMinFontSize);
+UInt32 QDSwapTextFlags(UInt32 newFlags);
+UInt32 SwapQDTextFlags(UInt32 newFlags);
+UInt32 QDSwapPortTextFlags(CGrafPtr port, UInt32 newFlags);
+void QDTextBounds(short byteCount, const void *textAddr, Rect *bounds);
+OSErr FetchFontInfo(SInt16 fontID, SInt16 fontSize, SInt16 fontStyle, FontInfo *info);
+
 #ifndef __LP64__
 /* Pictures (32-bit only, as on macOS) */
 #pragma pack(push, 2)
@@ -292,6 +327,14 @@ PixMapHandle GetPortPixMap(CGrafPtr port);
 /* A colour graphics port of the size of the main screen, which DisposePort disposes of */
 CGrafPtr CreateNewPort(void);
 void DisposePort(CGrafPtr port);
+/* A GrafPort or CGrafPort that the program has the storage of (the record of Imaging With QuickDraw): Open makes the port in it and
+   makes it current, Init gives it the defaults again, Close takes the port down and leaves the storage the program's */
+void OpenPort(GrafPtr port);
+void InitPort(GrafPtr port);
+void ClosePort(GrafPtr port);
+void OpenCPort(CGrafPtr port);
+void InitCPort(CGrafPtr port);
+void CloseCPort(CGrafPtr port);
 GrafPtr GetQDGlobalsThePort(void);
 #endif
 Boolean LockPixels(PixMapHandle pm);
@@ -530,6 +573,7 @@ typedef ITab * ITabPtr;
 typedef ITabPtr * ITabHandle;
 void MakeITable(CTabHandle cTabH, ITabHandle iTabH, short res);
 void Index2Color(long index, RGBColor *aColor);
+Boolean GetGray(GDHandle device, const RGBColor *backGround, RGBColor *foreGround);
 void SetEntries(short start, short count, ColorSpec *aTable);
 void ProtectEntry(short index, Boolean protect);
 void ReserveEntry(short index, Boolean reserve);
@@ -839,15 +883,6 @@ void CalcCMask(const BitMap *srcBits, const BitMap *dstBits, const Rect *srcRect
 PicHandle GetPicture(short pictureID);
 void DrawPicture(PicHandle myPicture, const Rect *dstRect);
 /* Text (32-bit only, as on macOS) */
-#pragma pack(push, 2)
-struct FontInfo {
-	short ascent;
-	short descent;
-	short widMax;
-	short leading;
-};
-#pragma pack(pop)
-typedef struct FontInfo FontInfo;
 void DrawText(const void *textBuf, short firstByte, short byteCount);
 void DrawString(ConstStr255Param s);
 void DrawChar(CharParameter ch);

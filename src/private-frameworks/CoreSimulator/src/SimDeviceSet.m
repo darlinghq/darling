@@ -19,8 +19,26 @@
 
 #import <CoreSimulator/SimDeviceSet.h>
 #import <darling-stub-forwarding.h>
+#import "SimHandlerRegistry.h"
 
 @implementation SimDeviceSet
+
+- (instancetype)init
+{
+    self = [super init];
+    if (self != nil) {
+        _notificationHandlers = [[NSMutableDictionary alloc] init];
+        _nextNotificationToken = 0;
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    [_notificationHandlers release];
+    _notificationHandlers = nil;
+    [super dealloc];
+}
 
 - (NSArray *)devices
 {
@@ -51,6 +69,17 @@
 {
     NSString *path = [@"~/Library/Developer/CoreSimulator/Devices" stringByExpandingTildeInPath];
     return [path length] > 0 ? path : @"/Library/Developer/CoreSimulator/Devices";
+}
+
+// No simulator devices exist, so registered handlers are retained until unregistered and never invoked.
+- (unsigned long long)registerNotificationHandlerOnQueue:(dispatch_queue_t)queue handler:(id)handler
+{
+    return SimRegisterHandlerToken(self, &_notificationHandlers, &_nextNotificationToken, queue, handler);
+}
+
+- (BOOL)unregisterNotificationHandler:(unsigned long long)token error:(NSError **)error
+{
+    return SimUnregisterHandlerToken(self, &_notificationHandlers, token, error);
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
