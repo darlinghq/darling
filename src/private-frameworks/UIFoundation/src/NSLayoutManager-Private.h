@@ -25,6 +25,12 @@
 - (NSFont *) _layoutFontForFont: (NSFont *) font;
 @end
 
+@interface NSLayoutManager (UIFoundationTextStorageMove)
+// Tells the text views of this layout manager that it now works on textStorage (nil: none): their storage, selection,
+// display and size follow. A nil storage only invalidates the display; the views are not sized against no text.
+- (void) _updateTextViewsForTextStorage: (NSTextStorage *) textStorage;
+@end
+
 @interface NSTypesetter (UIFoundationPartialLayout)
 // Lays out whole lines from startGlyphIndex, below the line fragment of the glyph before it, until the line holding the glyph
 // before endGlyphIndex is done (NSNotFound: the end of the text), or maxNumLines lines are (0: no limit), or the container is

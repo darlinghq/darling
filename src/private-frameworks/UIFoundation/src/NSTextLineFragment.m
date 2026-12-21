@@ -21,6 +21,38 @@
 #import <CoreText/CoreText.h>
 #import <UIFoundation/NSTextLineFragment.h>
 #import <darling-stub-forwarding.h>
+#include <math.h>
+
+static CGRect sanitizeAttachmentRect(CGRect r) {
+    if (CGRectIsNull(r) || !isfinite(r.origin.x) || !isfinite(r.origin.y) ||
+        !isfinite(r.size.width) || !isfinite(r.size.height)) {
+        return CGRectZero;
+    }
+    return r;
+}
+
+// One contiguous slice of a line fragment containing attachments: either a text run with its own CTLineRef or a
+// single-character attachment slot whose width and baseline metrics come from its attachmentBounds rect.
+@interface _NSTextLineSegment : NSObject {
+@public
+    NSRange _range;
+    CGFloat _x;
+    CGFloat _width;
+    BOOL _isAttachment;
+    CTLineRef _line;
+}
+@end
+
+@implementation _NSTextLineSegment
+
+- (void) dealloc {
+    if (_line != NULL) {
+        CFRelease(_line);
+    }
+    [super dealloc];
+}
+
+@end
 
 // Metrics and positions come from a CTLine made from the attributed substring of the line fragment's range; the CTLine
 // string index of a character is its index in attributedString minus characterRange.location.
@@ -30,6 +62,13 @@
 @synthesize characterRange = _characterRange;
 
 - (instancetype) initWithAttributedString: (NSAttributedString *) attributedString range: (NSRange) range {
+    return [self _initWithAttributedString: attributedString range: range attachmentBounds: nil];
+}
+
+- (instancetype) _initWithAttributedString: (NSAttributedString *) attributedString
+                                     range: (NSRange) range
+                          attachmentBounds: (NSDictionary *) attachmentBounds
+{
     self = [super init];
     if (self == nil) {
         return nil;
@@ -43,9 +82,95 @@
     }
     _attributedString = [attributedString copy];
     _characterRange = range;
-    NSAttributedString *text = [_attributedString attributedSubstringFromRange: range];
-    _line = CTLineCreateWithAttributedString((CFAttributedStringRef) text);
-    _width = CTLineGetTypographicBounds((CTLineRef) _line, &_ascent, &_descent, &_leading);
+
+    BOOL hasAttachmentInRange = NO;
+    NSUInteger end = NSMaxRange(range);
+    if (attachmentBounds != nil && [attachmentBounds count] > 0 && range.length > 0) {
+        NSEnumerator *keyEnum = [attachmentBounds keyEnumerator];
+        NSNumber *key;
+        while ((key = [keyEnum nextObject]) != nil) {
+            NSUInteger idx = [key unsignedIntegerValue];
+            if (idx >= range.location && idx < end) {
+                hasAttachmentInRange = YES;
+                break;
+            }
+        }
+    }
+
+    if (!hasAttachmentInRange) {
+        NSAttributedString *text = [_attributedString attributedSubstringFromRange: range];
+        _line = CTLineCreateWithAttributedString((CFAttributedStringRef) text);
+        _width = CTLineGetTypographicBounds((CTLineRef) _line, &_ascent, &_descent, &_leading);
+    } else {
+        _attachmentBounds = [attachmentBounds copy];
+        NSMutableArray *segments = [[NSMutableArray alloc] init];
+        CGFloat x = 0;
+        CGFloat maxAscent = 0;
+        CGFloat maxDescent = 0;
+        CGFloat maxLeading = 0;
+        NSUInteger runStart = range.location;
+        NSUInteger i;
+        for (i = range.location; i <= end; i++) {
+            NSValue *attVal = (i < end) ? [_attachmentBounds objectForKey: [NSNumber numberWithUnsignedInteger: i]] : nil;
+            if (i == end || attVal != nil) {
+                if (i > runStart) {
+                    NSRange textRange = NSMakeRange(runStart, i - runStart);
+                    NSAttributedString *sub = [_attributedString attributedSubstringFromRange: textRange];
+                    CTLineRef segLine = CTLineCreateWithAttributedString((CFAttributedStringRef) sub);
+                    CGFloat a = 0;
+                    CGFloat d = 0;
+                    CGFloat l = 0;
+                    CGFloat w = CTLineGetTypographicBounds(segLine, &a, &d, &l);
+                    _NSTextLineSegment *seg = [[_NSTextLineSegment alloc] init];
+                    seg->_range = textRange;
+                    seg->_x = x;
+                    seg->_width = w;
+                    seg->_isAttachment = NO;
+                    seg->_line = segLine;
+                    [segments addObject: seg];
+                    [seg release];
+                    x += w;
+                    if (a > maxAscent)
+                        maxAscent = a;
+                    if (d > maxDescent)
+                        maxDescent = d;
+                    if (l > maxLeading)
+                        maxLeading = l;
+                }
+                if (attVal != nil) {
+                    CGRect rect = sanitizeAttachmentRect(NSRectToCGRect([attVal rectValue]));
+                    CGFloat w = rect.size.width > 0 ? rect.size.width : 0;
+                    CGFloat a = rect.size.height + rect.origin.y;
+                    if (a < 0)
+                        a = 0;
+                    CGFloat d = -rect.origin.y;
+                    if (d < 0)
+                        d = 0;
+                    _NSTextLineSegment *seg = [[_NSTextLineSegment alloc] init];
+                    seg->_range = NSMakeRange(i, 1);
+                    seg->_x = x;
+                    seg->_width = w;
+                    seg->_isAttachment = YES;
+                    seg->_line = NULL;
+                    [segments addObject: seg];
+                    [seg release];
+                    x += w;
+                    if (a > maxAscent)
+                        maxAscent = a;
+                    if (d > maxDescent)
+                        maxDescent = d;
+                }
+                runStart = i + 1;
+            }
+        }
+        _segments = [segments copy];
+        [segments release];
+        _width = x;
+        _ascent = maxAscent;
+        _descent = maxDescent;
+        _leading = maxLeading;
+    }
+
     if (_ascent + _descent == 0) {
         // An empty line still has the height of its font.
         NSUInteger at = range.location > 0 && range.length == 0 ? range.location - 1 : range.location;
@@ -75,10 +200,16 @@
 
 - (void) dealloc {
     [_attributedString release];
+    [_attachmentBounds release];
+    [_segments release];
     if (_line != NULL) {
         CFRelease((CTLineRef) _line);
     }
     [super dealloc];
+}
+
+- (NSDictionary *) _attachmentBounds {
+    return _attachmentBounds;
 }
 
 - (CGRect) typographicBounds {
@@ -106,6 +237,31 @@
 }
 
 - (CGPoint) locationForCharacterAtIndex: (NSInteger) index {
+    if (_segments != nil) {
+        NSUInteger start = _characterRange.location;
+        NSUInteger end = NSMaxRange(_characterRange);
+        if (index <= (NSInteger) start) {
+            return CGPointMake(0, _ascent);
+        }
+        if (index >= (NSInteger) end) {
+            return CGPointMake(_width, _ascent);
+        }
+        NSUInteger target = (NSUInteger) index;
+        NSUInteger count = [_segments count];
+        NSUInteger idx;
+        for (idx = 0; idx < count; idx++) {
+            _NSTextLineSegment *seg = [_segments objectAtIndex: idx];
+            if (target < NSMaxRange(seg->_range)) {
+                if (seg->_isAttachment) {
+                    return CGPointMake(seg->_x, _ascent);
+                }
+                CFIndex rel = (CFIndex) (target - seg->_range.location);
+                CGFloat offset = CTLineGetOffsetForStringIndex(seg->_line, rel, NULL);
+                return CGPointMake(seg->_x + offset, _ascent);
+            }
+        }
+        return CGPointMake(_width, _ascent);
+    }
     CGFloat offset = CTLineGetOffsetForStringIndex((CTLineRef) _line, [self lineIndexForCharacterIndex: index], NULL);
     return CGPointMake(offset, _ascent);
 }
@@ -114,6 +270,34 @@
 // its last. Offsets are taken to grow with the index, as in left-to-right text. An empty line has no character and
 // gives characterRange.location.
 - (NSInteger) characterIndexForPoint: (CGPoint) point {
+    if (_segments != nil) {
+        NSString *string = [_attributedString string];
+        NSUInteger count = [_segments count];
+        NSUInteger idx;
+        for (idx = 0; idx < count; idx++) {
+            _NSTextLineSegment *seg = [_segments objectAtIndex: idx];
+            BOOL isLast = (idx + 1 == count);
+            if (point.x < seg->_x + seg->_width || isLast) {
+                if (seg->_isAttachment) {
+                    return (NSInteger) seg->_range.location;
+                }
+                NSUInteger ci = seg->_range.location;
+                NSUInteger segEnd = NSMaxRange(seg->_range);
+                while (ci < segEnd) {
+                    NSUInteger next = MIN(NSMaxRange([string rangeOfComposedCharacterSequenceAtIndex: ci]), segEnd);
+                    CGFloat nextX = seg->_x + CTLineGetOffsetForStringIndex(seg->_line, (CFIndex) (next - seg->_range.location), NULL);
+                    if (point.x < nextX || (next == segEnd && isLast)) {
+                        return (NSInteger) ci;
+                    }
+                    ci = next;
+                }
+                if (seg->_range.length > 0) {
+                    return (NSInteger) (segEnd - 1);
+                }
+            }
+        }
+        return (NSInteger) _characterRange.location;
+    }
     NSString *string = [_attributedString string];
     NSUInteger index = _characterRange.location;
     NSUInteger end = NSMaxRange(_characterRange);
@@ -152,8 +336,22 @@
     BOOL flipped = CGContextGetCTM(context).d < 0;
     CGContextSaveGState(context);
     CGContextSetTextMatrix(context, flipped ? CGAffineTransformMake(1, 0, 0, -1, 0, 0) : CGAffineTransformIdentity);
-    CGContextSetTextPosition(context, point.x, flipped ? point.y + _ascent : point.y - _ascent);
-    CTLineDraw((CTLineRef) _line, context);
+    CGFloat baselineY = flipped ? point.y + _ascent : point.y - _ascent;
+    if (_segments != nil) {
+        NSUInteger count = [_segments count];
+        NSUInteger idx;
+        for (idx = 0; idx < count; idx++) {
+            _NSTextLineSegment *seg = [_segments objectAtIndex: idx];
+            if (seg->_isAttachment || seg->_line == NULL) {
+                continue;
+            }
+            CGContextSetTextPosition(context, point.x + seg->_x, baselineY);
+            CTLineDraw(seg->_line, context);
+        }
+    } else if (_line != NULL) {
+        CGContextSetTextPosition(context, point.x, baselineY);
+        CTLineDraw((CTLineRef) _line, context);
+    }
     CGContextRestoreGState(context);
     CGContextSetTextMatrix(context, savedMatrix);
 }

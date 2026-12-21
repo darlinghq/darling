@@ -30,5 +30,9 @@ extern CFStringRef const kLSQuarantineTimeStampKey;
 extern CFStringRef const kLSQuarantineTypeKey;
 extern CFStringRef const kLSQuarantineTypeOtherDownload;
 extern CFStringRef const kLSQuarantineTypeWebDownload;
+extern CFStringRef const kLSQuarantineTypeEmailAttachment;
+extern CFStringRef const kLSQuarantineTypeInstantMessageAttachment;
+extern CFStringRef const kLSQuarantineTypeCalendarEventAttachment;
+extern CFStringRef const kLSQuarantineTypeOtherAttachment;
 
 #endif // __LSQUARANTINE__

@@ -9,7 +9,10 @@
 // and none of the shipped ones, that an unchanged bundle writes nothing, that a
 // changed one is picked up, that without a host bundle the shipped anchor files
 // come back (only after an earlier replacement), and that duplicates and
-// unparseable blocks are handled. The same certificates must also end up in the
+// unparseable blocks are handled. The legacy trust path's root store (SystemRootCertificates.keychain and
+// SystemTrustSettings.plist, which --root-store and --trust-settings redirect) holds the same certificates
+// (the shipped ones without a host bundle) and is rebuilt only when they change. The same certificates must
+// also end up in the
 // guest's /etc/ssl/cert.pem (the CA file of the libcurl-based networking): the
 // test points the tool's --cert-pem at a temporary file and checks that it holds
 // exactly the bundle's certificates as PEM blocks (the throw-away CAs below are in
@@ -89,7 +92,7 @@ static const char kCA3[] =
 
 static char g_tool[512] = "/usr/libexec/darling-hostcerts-import";
 static char g_dir[256];
-static char g_bundle[300], g_missing[300], g_shipped[300], g_output[300], g_keychain[300], g_state[300], g_certpem[300];
+static char g_bundle[300], g_missing[300], g_shipped[300], g_output[300], g_keychain[300], g_state[300], g_certpem[300], g_roots[300], g_rootSettings[300];
 static char g_index[400], g_table[400];
 
 // SHA-1 of the normalized subject content of each test CA (the index keys)
@@ -120,7 +123,7 @@ static void write_file(const char* path, const char* a, const char* b, const cha
 
 static int run_tool_to(bool force, const char* bundle, const char* output, const char* keychain, const char* state, const char* certPem)
 {
-	char* argv[20];
+	char* argv[24];
 	int n = 0, status = -1;
 	pid_t pid;
 
@@ -139,6 +142,10 @@ static int run_tool_to(bool force, const char* bundle, const char* output, const
 	argv[n++] = (char*) state;
 	argv[n++] = "--cert-pem";
 	argv[n++] = (char*) certPem;
+	argv[n++] = "--root-store";
+	argv[n++] = g_roots;
+	argv[n++] = "--trust-settings";
+	argv[n++] = g_rootSettings;
 	argv[n] = NULL;
 
 	if (posix_spawn(&pid, g_tool, NULL, NULL, argv, environ) != 0)
@@ -296,11 +303,73 @@ static int count_files(const char* dir)
 	return n;
 }
 
+
+// The certificates of the legacy trust path's root store: the subject summaries of the certificates in the keychain
+// file (a space-separated list in *summaries) and the number of records of the trust settings file.
+static int root_store(char* summaries, size_t size, int* settingsCount)
+{
+	SecKeychainRef roots = NULL;
+	CFArrayRef list = NULL, found = NULL;
+	CFMutableDictionaryRef query;
+	CFDataRef data = NULL;
+	CFPropertyListRef plist = NULL;
+	FILE* f;
+	int count = 0;
+
+	summaries[0] = '\0';
+	*settingsCount = -1;
+	if (SecKeychainOpen(g_roots, &roots) == errSecSuccess && roots != NULL) {
+		list = CFArrayCreate(NULL, (const void*[]){ roots }, 1, &kCFTypeArrayCallBacks);
+		query = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+		CFDictionarySetValue(query, kSecClass, kSecClassCertificate);
+		CFDictionarySetValue(query, kSecMatchSearchList, list);
+		CFDictionarySetValue(query, kSecMatchLimit, kSecMatchLimitAll);
+		CFDictionarySetValue(query, kSecReturnRef, kCFBooleanTrue);
+		if (SecItemCopyMatching(query, (CFTypeRef*) &found) == errSecSuccess && found != NULL) {
+			for (CFIndex i = 0; i < CFArrayGetCount(found); i++) {
+				CFStringRef summary = SecCertificateCopySubjectSummary((SecCertificateRef) CFArrayGetValueAtIndex(found, i));
+				char text[128] = "";
+
+				if (summary != NULL) {
+					CFStringGetCString(summary, text, sizeof(text), kCFStringEncodingUTF8);
+					CFRelease(summary);
+				}
+				strlcat(summaries, text, size);
+				strlcat(summaries, "|", size);
+				count++;
+			}
+			CFRelease(found);
+		}
+		CFRelease(query);
+		CFRelease(list);
+		CFRelease(roots);
+	}
+	f = fopen(g_rootSettings, "rb");
+	if (f != NULL) {
+		UInt8 buffer[1 << 16];
+		size_t got = fread(buffer, 1, sizeof(buffer), f);
+
+		fclose(f);
+		data = CFDataCreate(NULL, buffer, got);
+		plist = CFPropertyListCreateWithData(NULL, data, kCFPropertyListImmutable, NULL, NULL);
+		if (plist != NULL && CFGetTypeID(plist) == CFDictionaryGetTypeID()) {
+			CFDictionaryRef trustList = CFDictionaryGetValue(plist, CFSTR("trustList"));
+
+			if (trustList != NULL && CFGetTypeID(trustList) == CFDictionaryGetTypeID())
+				*settingsCount = (int) CFDictionaryGetCount(trustList);
+		}
+		if (plist != NULL)
+			CFRelease(plist);
+		CFRelease(data);
+	}
+	return count;
+}
+
 int main(int argc, char** argv)
 {
 	anchor_info a[16];
 	int n;
-	time_t indexTime, stateTime, certPemTime;
+	time_t indexTime, stateTime, certPemTime, rootsTime;
 	SecKeychainRef keychain = NULL;
 	static const char junk[] = "# comment line\nsome text\n-----BEGIN CERTIFICATE-----\n!!not base64!!\n-----END CERTIFICATE-----\n";
 
@@ -319,6 +388,8 @@ int main(int argc, char** argv)
 	snprintf(g_keychain, sizeof(g_keychain), "%s/test.keychain", g_dir);
 	snprintf(g_state, sizeof(g_state), "%s/state.plist", g_dir);
 	snprintf(g_certpem, sizeof(g_certpem), "%s/cert.pem", g_dir);
+	snprintf(g_roots, sizeof(g_roots), "%s/roots.keychain", g_dir);
+	snprintf(g_rootSettings, sizeof(g_rootSettings), "%s/roots-settings.plist", g_dir);
 	snprintf(g_index, sizeof(g_index), "%s/certsIndex.data", g_output);
 	snprintf(g_table, sizeof(g_table), "%s/certsTable.data", g_output);
 	mkdir(g_shipped, 0755);
@@ -358,6 +429,14 @@ int main(int argc, char** argv)
 	CHECK(stat(g_keychain, &(struct stat){0}) == 0);
 	CHECK(SecKeychainUnlock(keychain, 0, "", true) == errSecSuccess);
 	CHECK(file_is(g_certpem, kShippedHeader, kCA3));
+	// the legacy trust path's root store comes from the shipped cert.pem (CA 3) when there is no host bundle
+	{
+		char summaries[1024];
+		int settings;
+
+		CHECK(root_store(summaries, sizeof(summaries), &settings) == 1 && settings == 1);
+		CHECK(strstr(summaries, "Darling Host CA Test 3|") != NULL);
+	}
 
 	// 2. the host bundle (with text outside the markers and an invalid block)
 	// becomes the anchor set: CA 1 and CA 2, not the shipped CA 3
@@ -376,21 +455,35 @@ int main(int argc, char** argv)
 
 		CHECK(stat(g_certpem, &st) == 0 && (st.st_mode & 07777) == 0644);
 	}
+	// and the root store (keychain and trust settings) holds those two and not CA 3
+	{
+		char summaries[1024];
+		int settings;
+		struct stat st;
+
+		CHECK(root_store(summaries, sizeof(summaries), &settings) == 2 && settings == 2);
+		CHECK(strstr(summaries, "Darling Host CA Test 1|") != NULL && strstr(summaries, "Darling Host CA Test 2|") != NULL);
+		CHECK(strstr(summaries, "Test 3|") == NULL);
+		CHECK(stat(g_roots, &st) == 0 && (st.st_mode & 07777) == 0644);
+	}
 
 	// 3. an unchanged bundle writes nothing
 	indexTime = mtime_of(g_index);
 	stateTime = mtime_of(g_state);
 	certPemTime = mtime_of(g_certpem);
+	rootsTime = mtime_of(g_roots);
 	sleep(1);
 	CHECK(run_tool(false, g_bundle) == 0);
 	CHECK(mtime_of(g_index) == indexTime && mtime_of(g_state) == stateTime);
 	CHECK(mtime_of(g_certpem) == certPemTime);
+	CHECK(mtime_of(g_roots) == rootsTime);
 
 	// 4. --force writes again, with the same content
 	CHECK(run_tool(true, g_bundle) == 0);
 	CHECK(mtime_of(g_index) > indexTime);
 	CHECK(read_anchors(a, 16) == 2);
 	CHECK(mtime_of(g_certpem) > certPemTime && cert_pem_is(g_certpem, kCA1, kCA2));
+	CHECK(mtime_of(g_roots) > rootsTime);
 
 	// 5. a changed bundle is picked up: CA 1 is gone, and a duplicate of CA 2
 	// does not add a second record
@@ -400,13 +493,29 @@ int main(int argc, char** argv)
 	CHECK(n == 1);
 	CHECK(has_anchor(a, n, "Darling Host CA Test 2", kHash2));
 	CHECK(cert_pem_is(g_certpem, kCA2, NULL));
+	{
+		char summaries[1024];
+		int settings;
+
+		CHECK(root_store(summaries, sizeof(summaries), &settings) == 1 && settings == 1);
+		CHECK(strstr(summaries, "Darling Host CA Test 2|") != NULL);
+	}
 
 	// 6. the host bundle disappears: the shipped anchors (CA 3 only) are restored
+	// (a second apart: this process reads the root store file again, and tells a replaced file by its time)
+	sleep(1);
 	CHECK(run_tool(false, g_missing) == 0);
 	n = read_anchors(a, 16);
 	CHECK(n == 1);
 	CHECK(has_anchor(a, n, "Darling Host CA Test 3", kHash3));
 	CHECK(file_is(g_certpem, kShippedHeader, kCA3));
+	{
+		char summaries[1024];
+		int settings;
+
+		CHECK(root_store(summaries, sizeof(summaries), &settings) == 1 && settings == 1);
+		CHECK(strstr(summaries, "Darling Host CA Test 3|") != NULL);
+	}
 
 	// 7. a bundle without certificates counts as no host bundle; the shipped
 	// list stays, and the unchanged files are not rewritten
@@ -530,6 +639,8 @@ int main(int argc, char** argv)
 	unlink(g_keychain);
 	unlink(g_state);
 	unlink(g_certpem);
+	unlink(g_roots);
+	unlink(g_rootSettings);
 	rmdir(g_shipped);
 	rmdir(g_output);
 	rmdir(g_dir);

@@ -51,6 +51,15 @@ int main(int argc, char **argv)
 		CHECK([first.category isEqualToString:@"unit"]);
 		CHECK(first.level == OSLogEntryLogLevelError);
 
+		CHECK([first conformsToProtocol:@protocol(OSLogEntryWithPayload)]);
+		CHECK([first.formatString isEqualToString:@"first"]);
+		CHECK(first.components.count == 1);
+		OSLogMessageComponent *component = first.components.firstObject;
+		CHECK([component.formatSubstring isEqualToString:@"first"]);
+		CHECK(component.placeholder.length == 0);
+		CHECK(component.argumentCategory == OSLogMessageComponentArgumentCategoryUndefined);
+		CHECK(!component.argumentStringValue && !component.argumentDataValue && !component.argumentNumberValue);
+
 		OSLogPosition *lastPosition = [store positionWithDate:[NSDate dateWithTimeIntervalSince1970:1002]];
 		OSLogEnumerator *enumerator = [store entriesEnumeratorWithOptions:0 position:lastPosition predicate:nil error:&error];
 		CHECK(enumerator && !error);

@@ -301,9 +301,10 @@ void *TCCAccessSetOverride(void) {
     return NULL;
 }
 
-void *TCCAccessSetPidResponsibleForPid(void) {
-    if (verbose) puts("STUB: TCCAccessSetPidResponsibleForPid called");
-    return NULL;
+extern int __darling_set_process_responsibility(pid_t pid, pid_t responsible_pid);
+
+bool TCCAccessSetPidResponsibleForPid(pid_t pid, pid_t responsible_pid) {
+    return __darling_set_process_responsibility(pid, responsible_pid) == 0;
 }
 
 void *TCCAuthCopyDescription(void) {

@@ -10,3 +10,8 @@ add_framework(DiskImages2
 )
 target_include_directories(DiskImages2 PRIVATE ${CMAKE_SOURCE_DIR}/src/external/darling-dmg/include)
 target_compile_options(DiskImages2 PRIVATE -fobjc-arc)
+
+add_darling_executable(mount_apfs mount_apfs.c)
+target_include_directories(mount_apfs PRIVATE ${CMAKE_SOURCE_DIR}/src/external/darling-dmg/include)
+target_link_libraries(mount_apfs system CoreFoundation DiskArbitration darling-dmg)
+install(TARGETS mount_apfs DESTINATION libexec/darling/sbin)

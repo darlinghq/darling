@@ -830,7 +830,8 @@ void* AddMediaDataRef(void)
 }
 
 #if !__LP64__
-/* Appends uncompressed 16-bit samples ('twos' or 'sowt', mono or stereo)
+/* Appends uncompressed samples (8-bit 'raw ' or 16-bit 'twos'/'sowt',
+ * mono or stereo)
  * described by one version 0 sound description per media, with a duration
  * of one media time unit each and no sample flags. The data is copied; the
  * media is unchanged on failure. */
@@ -857,16 +858,19 @@ OSErr AddMediaSample(Media media, Handle dataIn, SInt32 inOffset,
     memcpy(&d, *sampleDescriptionH, sizeof(d));
     if (d.descSize != (SInt32)sizeof(SoundDescription) || d.version != 0 ||
         d.compressionID != 0 || d.packetSize != 0 || d.dataRefIndex != 1 ||
-        d.sampleSize != 16 || (d.numChannels != 1 && d.numChannels != 2) ||
+        (d.numChannels != 1 && d.numChannels != 2) ||
         d.sampleRate != ((UInt32)t->media.scale << 16) ||
-        (d.dataFormat != 0x74776f73 && d.dataFormat != 0x736f7774))
+        !((d.dataFormat == 0x72617720 && d.sampleSize == 8) ||
+          ((d.dataFormat == 0x74776f73 || d.dataFormat == 0x736f7774) &&
+           d.sampleSize == 16)))
         return movies_error = unimpErr;
     if (t->pcm_info.byte_count &&
         (d.dataFormat != t->pcm_info.format ||
-         (uint16_t)d.numChannels != t->pcm_info.channels))
+         (uint16_t)d.numChannels != t->pcm_info.channels ||
+         (uint16_t)d.sampleSize != t->pcm_info.bits_per_sample))
         return movies_error = unimpErr;
 
-    size_t stride = (size_t)d.numChannels * 2;
+    size_t stride = (size_t)d.numChannels * ((unsigned)d.sampleSize / 8);
     Size available = GetHandleSize(dataIn);
 
     if ((uint64_t)numberOfSamples * stride != size || available < 0 ||
@@ -900,7 +904,7 @@ OSErr AddMediaSample(Media media, Handle dataIn, SInt32 inOffset,
         t->pcm_info.format = d.dataFormat;
         t->pcm_info.sample_rate = (uint32_t)t->media.scale;
         t->pcm_info.channels = (uint16_t)d.numChannels;
-        t->pcm_info.bits_per_sample = 16;
+        t->pcm_info.bits_per_sample = (uint16_t)d.sampleSize;
         t->pcm_info.frame_count = 0;
     }
 
@@ -5238,7 +5242,13 @@ OSErr GetMediaSample(Media media, Handle dataOut,
     if (time < 0 || (uint32_t)time >= info->frame_count)
         return movies_error = timeNotInMedia;
 
-    size_t frameBytes = (size_t)info->channels * 2;
+    if ((info->channels != 1 && info->channels != 2) ||
+        !((info->format == 0x72617720 && info->bits_per_sample == 8) ||
+          ((info->format == 0x74776f73 || info->format == 0x736f7774) &&
+           info->bits_per_sample == 16)))
+        return movies_error = badPublicMovieAtom;
+
+    size_t frameBytes = (size_t)info->channels * (info->bits_per_sample / 8);
     size_t count = info->frame_count - (uint32_t)time;
 
     if (maxNumberOfSamples > 0 &&

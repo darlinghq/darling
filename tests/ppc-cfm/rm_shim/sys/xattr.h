@@ -9,6 +9,8 @@
 #include <sys/types.h>
 
 extern "C" ssize_t cfm_test_getxattr(const char *path, const char *name, void *value, size_t size, uint32_t position, int options);
+extern "C" int cfm_test_setxattr(const char *path, const char *name, const void *value, size_t size, uint32_t position, int options);
 #define getxattr cfm_test_getxattr
+#define setxattr cfm_test_setxattr
 
 #endif

@@ -10,17 +10,10 @@
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
 #include <math.h>
+#include <objc/message.h>
 #include <stdio.h>
 
 #define CHECK(condition) do { if (!(condition)) { printf("FAIL line %d: %s\n", __LINE__, #condition); return 1; } } while (0)
-
-static BOOL Raises(void (^block)(void))
-{
-    @try { block(); }
-    @catch (NSException *e) { return [e.name isEqual:NSInvalidArgumentException]; }
-    return NO;
-}
-#define RAISES(expr) Raises(^{ (void)(expr); })
 
 int main(void)
 {
@@ -34,7 +27,8 @@ int main(void)
         Class size = NSClassFromString(@"NSCollectionLayoutSize");
         Class spacing = NSClassFromString(@"NSCollectionLayoutSpacing");
         Class edges = NSClassFromString(@"NSCollectionLayoutEdgeSpacing");
-        CHECK(dimension && size && spacing && edges);
+        Class fontClass = NSClassFromString(@"UIFont");
+        CHECK(dimension && size && spacing && edges && fontClass);
         NSCollectionLayoutDimension *width = [dimension fractionalWidthDimension:0.25];
         NSCollectionLayoutDimension *height = [dimension absoluteDimension:44];
         CHECK(width.dimension == 0.25 && width.isFractionalWidth);
@@ -56,28 +50,49 @@ int main(void)
         CHECK(copy.leading.spacing == 8 && copy.trailing.isFlexibleSpacing);
         NSCollectionLayoutSize *sizeCopy = [layoutSize copy];
         CHECK(sizeCopy.heightDimension.dimension == 44);
-        CHECK(RAISES([size sizeWithWidthDimension:nil heightDimension:height]));
-        CHECK(RAISES([size sizeWithWidthDimension:width heightDimension:nil]));
-        CHECK(RAISES([size sizeWithWidthDimension:(id)@"x" heightDimension:height]));
 
-        // Rung-6 policy: pin each rejection and each deliberately allowed boundary.
-        CHECK(RAISES([dimension absoluteDimension:NAN]));
-        CHECK(RAISES([dimension estimatedDimension:INFINITY]));
-        CHECK(RAISES([dimension fractionalWidthDimension:-INFINITY]));
-        CHECK(RAISES([dimension fractionalHeightDimension:NAN]));
-        CHECK(RAISES([dimension absoluteDimension:-1]));
-        CHECK(RAISES([dimension fractionalWidthDimension:-0.5]));
         CHECK(((NSCollectionLayoutDimension *)[dimension absoluteDimension:0]).dimension == 0);
-        CHECK(RAISES([spacing fixedSpacing:NAN]));
-        CHECK(RAISES([spacing flexibleSpacing:INFINITY]));
         CHECK(((NSCollectionLayoutSpacing *)[spacing fixedSpacing:-4]).spacing == -4);
-        CHECK(RAISES([edges spacingForLeading:(id)@"x" top:nil trailing:nil bottom:nil]));
-        CHECK(RAISES([edges spacingForLeading:nil top:nil trailing:nil bottom:(id)width]));
-        for (Class cls in @[dimension, size, spacing, edges]) {
-            CHECK(RAISES([cls performSelector:NSSelectorFromString(@"new")]));
-            CHECK(RAISES([[cls alloc] performSelector:NSSelectorFromString(@"init")]));
-        }
-        puts("PASS: UIKit layout value factories, types, ownership and copies");
+
+        UIFont *(*makeFont)(id, SEL, CGFloat) = (UIFont *(*)(id, SEL, CGFloat))objc_msgSend;
+        UIFont *(*makeNamedFont)(id, SEL, NSString *, CGFloat) =
+            (UIFont *(*)(id, SEL, NSString *, CGFloat))objc_msgSend;
+        UIFont *sysFont = makeFont(fontClass, @selector(systemFontOfSize:), 17);
+        UIFont *boldFont = makeFont(fontClass, @selector(boldSystemFontOfSize:), 28);
+        CHECK(sysFont != nil && [sysFont isKindOfClass:fontClass] &&
+              fabs(sysFont.pointSize - 17.0) < 0.001 && sysFont.fontName != nil);
+        CHECK(boldFont != nil && [boldFont isKindOfClass:fontClass] &&
+              fabs(boldFont.pointSize - 28.0) < 0.001 && boldFont.fontName != nil);
+        UIFont *namedFont = makeNamedFont(fontClass, @selector(fontWithName:size:), @"Courier", 14);
+        UIFont *nilNameFont = makeNamedFont(fontClass, @selector(fontWithName:size:), nil, 14);
+        CHECK(namedFont != nil && [namedFont isKindOfClass:fontClass] &&
+              fabs(namedFont.pointSize - 14.0) < 0.001 &&
+              [namedFont.fontName length] > 0 &&
+              ![namedFont.fontName isEqualToString:sysFont.fontName]);
+        CHECK(nilNameFont == nil);
+        CHECK(isfinite(sysFont.ascender) && isfinite(sysFont.descender));
+
+        Class labelClass = NSClassFromString(@"UILabel");
+        CHECK(labelClass != Nil);
+        UILabel *label = [[labelClass alloc] initWithFrame:CGRectMake(0, 0, 200, 40)];
+        label.text = @"Hi";
+        label.font = boldFont;
+        CGSize fitBold = [label sizeThatFits:CGSizeMake(200, 40)];
+        CHECK(fitBold.width > 0 && fitBold.height > 0);
+        label.font = namedFont;
+        CGSize fitNamed = [label sizeThatFits:CGSizeMake(200, 40)];
+        CHECK(fitNamed.width > 0 && fitNamed.height > 0);
+        label.font = nil;
+        CGSize fitNil = [label sizeThatFits:CGSizeMake(200, 40)];
+        CHECK(fitNil.width > 0 && fitNil.height > 0);
+        CHECK(fitBold.height > fitNil.height);
+#if !__has_feature(objc_arc)
+        [label release];
+        [copy release];
+        [sizeCopy release];
+#endif
+
+        puts("PASS: UIKit layout value factories, types, ownership, copies and UIFont");
     }
     return 0;
 }

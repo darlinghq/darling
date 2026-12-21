@@ -39,7 +39,11 @@ extern "C" {
 //
 // Version 3 adds darling_ppc_interrupt and the interrupt callback, so that mldr can run the guest's signal handlers
 // at a point where the guest's registers are in a state it can change.
-#define EMU_PPC_BACKEND_ABI_VERSION 3U
+//
+// Version 4 adds darling_ppc_thread_id and darling_ppc_interrupt_thread, so that a host thread can ask the guest code
+// that runs on another thread for the interrupt callback (mldr's tick for the vertical retrace tasks of a classic
+// program, emu_ppc_tick.c).
+#define EMU_PPC_BACKEND_ABI_VERSION 4U
 
 // The registers of a guest thread, as the backend hands them to mldr and takes them back.
 struct emu_ppc_cpu {
@@ -103,6 +107,14 @@ typedef void (*emu_ppc_interrupt_fn)(void);
 // Runs a guest thread from the registers in `cpu` on the calling host thread, until a callback returns
 // EMU_PPC_STOP. `cpu` then holds the thread's registers.
 typedef void (*emu_ppc_run_fn)(struct emu_ppc_cpu* cpu, const struct emu_ppc_host_ops* ops);
+
+// The number that names the calling thread to darling_ppc_interrupt_thread, or 0 if no guest code has run on it. A number is
+// never given to another thread.
+typedef uint64_t (*emu_ppc_thread_id_fn)(void);
+// Like darling_ppc_interrupt, for the thread that darling_ppc_thread_id gave `id`, which may be another one than the
+// caller. It only stores a flag; a thread that has ended, or that never ran guest code, ignores it. Not for a signal
+// handler (it takes a lock).
+typedef void (*emu_ppc_interrupt_thread_fn)(uint64_t id);
 
 // The guest's code changed, or went away: [start, start + length) of the guest's memory (the part below 4 GiB) holds
 // other instructions now, in every thread's translated code. Call it after the new code is written, and, for a page

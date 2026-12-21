@@ -195,6 +195,24 @@ static void test_hello(void)
 	fake_release(&r.f);
 }
 
+/* The code of a prepared fragment is the program's own code (cfm_launch_in_code, which the vertical retrace tasks ask to know whether the
+   program can be interrupted at a point); its data and the guest addresses around it are not, and a released fragment's code is not. */
+static void test_code_ranges(void)
+{
+	struct run r;
+
+	CHECK("before any fragment, no address is the program's code", !cfm_launch_in_code(REGION_AT) && !cfm_launch_in_code(0));
+	go(&r, "hello");
+	CHECK("hello's code section (96 bytes) is the program's code, first and last byte", cfm_launch_in_code(REGION_AT)
+		&& cfm_launch_in_code(REGION_AT + 95));
+	CHECK("the byte after the code, the byte before it and the data section are not", !cfm_launch_in_code(REGION_AT + 96)
+		&& !cfm_launch_in_code(REGION_AT - 1) && !cfm_launch_in_code(REGION_AT + 0x2000));
+	cfm_fragment_free(&r.fr);
+	CHECK("a released fragment's code is not the program's code any more", !cfm_launch_in_code(REGION_AT)
+		&& !cfm_launch_in_code(REGION_AT + 95));
+	fake_release(&r.f);
+}
+
 static void test_lifecycle(const char *name)
 {
 	struct run r;
@@ -396,6 +414,7 @@ static void test_host_failures(void)
 
 int main(void)
 {
+	test_code_ranges();
 	test_hello();
 	test_lifecycle("lifecycle");
 	test_lifecycle("init-fails");

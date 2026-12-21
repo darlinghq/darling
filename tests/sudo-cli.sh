@@ -113,6 +113,18 @@ check "command flags stay with the command" 0 'environment|-n|-u|--unknown=value
     -c 'printf %s "$DARLING_SUDO_TEST"; printf "|%s" "$@"' sh -n -u --unknown=value --
 check "existing option" 0 option "$SUDO" -n DARLING_SUDO_TEST=option \
     /bin/sh -c 'printf %s "$DARLING_SUDO_TEST"'
+# Documented environment preservation options are accepted; the inherited
+# environment already reaches the command.
+# https://github.com/sudo-project/sudo/blob/cc856f0fc2ce40994cf699b246dee57e4fcbb5aa/docs/sudo.man.in
+check "-E keeps the environment" 0 parent "$SUDO" -E \
+    /bin/sh -c 'printf %s "$DARLING_SUDO_TEST"'
+check "--preserve-env keeps the environment" 0 parent "$SUDO" --preserve-env \
+    /bin/sh -c 'printf %s "$DARLING_SUDO_TEST"'
+check "--preserve-env with a list keeps the environment" 0 parent "$SUDO" \
+    --preserve-env=DARLING_SUDO_TEST /bin/sh -c 'printf %s "$DARLING_SUDO_TEST"'
+check "--preserve-env list with an assignment" 0 option "$SUDO" -n \
+    --preserve-env=DEVELOPER_DIR DARLING_SUDO_TEST=option \
+    /bin/sh -c 'printf %s "$DARLING_SUDO_TEST"'
 # Exercise numeric option parsing without relying on host identity changes.
 check "interspersed options and assignments" 0 'one|two' "$SUDO" -n \
     DARLING_SUDO_TEST=one -u 0 DARLING_SUDO_SECOND=two -g 0 \

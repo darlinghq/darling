@@ -31,6 +31,10 @@
 
 + (_GCControllerManager *)sharedInstance;
 
+#ifdef __LP64__
+- (void)refreshConnectedBluetoothControllers;
+#endif
+
 @property (nonatomic, readonly) NSArray<GCController *> *controllers;
 @property (nonatomic, readonly) NSArray<GCMouse *> *mice;
 @property (nonatomic, readonly) GCMouse *currentMouse;

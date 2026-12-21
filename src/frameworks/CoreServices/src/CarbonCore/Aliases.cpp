@@ -36,10 +36,10 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <climits>
-#include <climits>
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -181,6 +181,135 @@ bool parseAlias(AliasHandle alias, AliasBody* body, std::string* name, std::stri
 	return true;
 }
 
+struct ClassicAliasBody {
+	std::string targetName;
+	std::string carbonPath;
+	std::string posixPath;
+	int16_t levelsFrom;
+	int16_t levelsTo;
+};
+
+static uint16_t aliasBE16(const uint8_t* bytes)
+{
+	return (uint16_t)(((uint16_t)bytes[0] << 8) | bytes[1]);
+}
+
+// QUIRK: ResolveAlias accepts the opaque version-2 Alias Manager records made by
+// classic Mac OS, including their relative from/to levels when the recorded volume
+// and absolute path no longer exist. The public API treats AliasRecord as opaque.
+// Evidence: the independently documented binary format and relative-level fields at
+// https://mac-alias.readthedocs.io/en/stable/ (tier 1 public write-up).
+// Test: carboncore_classic_alias_test.
+bool parseClassicAlias(AliasHandle alias, ClassicAliasBody* out)
+{
+	if (!alias || !*alias || !out)
+		return false;
+	const uint8_t* bytes = (const uint8_t*)*alias;
+	const Size handleSize = GetHandleSize((Handle)alias);
+	if (handleSize < 150)
+		return false;
+	const uint16_t recordSize = aliasBE16(bytes + 4);
+	if (recordSize < 150 || recordSize > (uint16_t)handleSize || aliasBE16(bytes + 6) != 2)
+		return false;
+	const size_t nameLength = bytes[50];
+	if (nameLength > 63)
+		return false;
+	out->targetName.assign((const char*)bytes + 51, nameLength);
+	out->carbonPath.clear();
+	out->posixPath.clear();
+	out->levelsFrom = (int16_t)aliasBE16(bytes + 130);
+	out->levelsTo = (int16_t)aliasBE16(bytes + 132);
+	for (size_t offset = 150; offset + 4 <= recordSize; ) {
+		const int16_t tag = (int16_t)aliasBE16(bytes + offset);
+		const uint16_t length = aliasBE16(bytes + offset + 2);
+		offset += 4;
+		if (tag == -1)
+			return length == 0;
+		if (length > recordSize - offset)
+			return false;
+		if (tag == 2)
+			out->carbonPath.assign((const char*)bytes + offset, length);
+		else if (tag == 18)
+			out->posixPath.assign((const char*)bytes + offset, length);
+		offset += ((size_t)length + 1) & ~(size_t)1;
+		if (offset > recordSize)
+			return false;
+	}
+	return true;
+}
+
+static bool resolveClassicPath(const std::string& path, FSRef* target)
+{
+	return !path.empty() && fsRefOfItem((const UInt8*)path.c_str(), target, NULL) == noErr;
+}
+
+static std::vector<std::string> carbonPathComponents(const std::string& path)
+{
+	std::vector<std::string> parts;
+	for (size_t offset = 0; offset <= path.size(); ) {
+		size_t colon = path.find(':', offset);
+		std::string part = path.substr(offset, colon == std::string::npos ? std::string::npos : colon - offset);
+		if (!part.empty())
+			parts.push_back(part);
+		if (colon == std::string::npos)
+			break;
+		offset = colon + 1;
+	}
+	return parts;
+}
+
+static OSErr resolveClassicAlias(const FSRef* fromFile, const ClassicAliasBody& body, FSRef* target)
+{
+	const std::vector<std::string> parts = carbonPathComponents(body.carbonPath);
+	if (parts.size() > 1) {
+		FSVolume volume;
+		if (fsVolumeByName(parts.front(), volume)) {
+			std::string absolute = volume.mountPoint;
+			for (size_t i = 1; i < parts.size(); i++)
+				absolute += "/" + parts[i];
+			if (resolveClassicPath(absolute, target))
+				return noErr;
+		}
+	}
+
+	char sourceBytes[PATH_MAX];
+	std::string source;
+	if (fromFile && FSRefMakePath(fromFile, (UInt8*)sourceBytes, sizeof sourceBytes) == noErr)
+		source = sourceBytes;
+	if (!source.empty() && !body.posixPath.empty()) {
+		FSVolume volume;
+		if (fsVolumeForPath(source, volume)) {
+			std::string absolute = volume.mountPoint;
+			if (body.posixPath.front() != '/')
+				absolute += '/';
+			absolute += body.posixPath;
+			if (resolveClassicPath(absolute, target))
+				return noErr;
+		}
+	}
+
+	if (!source.empty() && body.levelsFrom >= 0 && body.levelsTo >= 0) {
+		std::string relative = source;
+		for (int i = 0; i < body.levelsFrom; i++) {
+			size_t slash = relative.find_last_of('/');
+			if (slash == std::string::npos)
+				return fnfErr;
+			relative = slash == 0 ? std::string("/") : relative.substr(0, slash);
+		}
+		if (body.levelsTo > 0 && (size_t)body.levelsTo <= parts.size()) {
+			for (size_t i = parts.size() - (size_t)body.levelsTo; i < parts.size(); i++)
+				relative += (relative == "/" ? "" : "/") + parts[i];
+		} else if (body.levelsTo == 1 && !body.targetName.empty()) {
+			relative += (relative == "/" ? "" : "/") + body.targetName;
+		} else if (body.levelsTo != 0) {
+			return fnfErr;
+		}
+		if (resolveClassicPath(relative, target))
+			return noErr;
+	}
+	return fnfErr;
+}
+
 }
 
 OSErr FSNewAlias(const FSRef* fromFile, const FSRef* target, AliasHandle* inAlias)
@@ -237,10 +366,12 @@ OSErr FSResolveAlias(const FSRef* fromFile, AliasHandle alias, FSRef* target, Bo
 		*wasChanged = false;
 	if (!target)
 		return paramErr;
-	if (!parseAlias(alias, &body, &name, &volume, &path))
-		return paramErr;
-	OSStatus err = fsRefOfItem((const UInt8*) path.c_str(), target, NULL);
-	return err == noErr ? (OSErr) noErr : (OSErr) fnfErr;
+	if (parseAlias(alias, &body, &name, &volume, &path)) {
+		OSStatus err = fsRefOfItem((const UInt8*) path.c_str(), target, NULL);
+		return err == noErr ? (OSErr) noErr : (OSErr) fnfErr;
+	}
+	ClassicAliasBody classic;
+	return parseClassicAlias(alias, &classic) ? resolveClassicAlias(fromFile, classic, target) : (OSErr)paramErr;
 }
 
 // Records the item again in an existing alias, which is how an alias is brought up to date
@@ -569,7 +700,15 @@ OSErr ResolveAlias(const FSSpec* fromFile, AliasHandle alias, FSSpec* target, Bo
     FSRef targetRef;
     if (!target)
         return paramErr;
-    OSErr err = FSResolveAlias(NULL, alias, &targetRef, wasChanged);
+	FSRef sourceRef;
+	const FSRef* source = NULL;
+	if (fromFile) {
+		OSErr sourceErr = FSpMakeFSRef(fromFile, &sourceRef);
+		if (sourceErr != noErr)
+			return sourceErr;
+		source = &sourceRef;
+	}
+    OSErr err = FSResolveAlias(source, alias, &targetRef, wasChanged);
     if (err != noErr)
         return err;
     return FSGetCatalogInfo(&targetRef, kFSCatInfoNone, NULL, NULL, target, NULL);

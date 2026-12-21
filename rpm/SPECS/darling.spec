@@ -53,6 +53,7 @@ BuildRoot:      %{_tmppath}/%{name}-%{version}-%{release}-root-%(%{__id_u} -n)
 BuildRequires:  cmake clang bison flex python2 glibc-devel%{_isa}
 BuildRequires:  fuse-devel systemd-devel
 BuildRequires:  cairo-devel freetype-devel%{_isa} fontconfig-devel%{_isa} make
+BuildRequires:  librsvg2-devel >= 2.46
 BuildRequires:  libjpeg-turbo-devel%{_isa} libtiff-devel%{_isa}
 %ifarch x86_64
 %if %{with macho}

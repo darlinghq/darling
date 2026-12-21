@@ -156,7 +156,7 @@ static OSStatus requireSynchronized(PasteboardRef ref) {
 }
 
 OSStatus PasteboardClear(PasteboardRef ref) {
-	CFIndex count = CFPasteboardBeginGeneration(ref->pasteboard);
+	CFIndex count = DarlingPasteboardBeginGeneration(ref->pasteboard);
 	if (count == 0) return ioErr;
 	pthread_mutex_lock(&gLock);
 	ref->seen = count;
@@ -214,7 +214,7 @@ OSStatus PasteboardCopyItemFlavorData(PasteboardRef ref, PasteboardItemID item, 
 	if (err != noErr) return err;
 	if (data == NULL) return paramErr;
 	*data = NULL;
-	return translateStatus(CFPasteboardCopyData(ref->pasteboard, (CFPasteboardItemID)(uintptr_t)item, type, data), badPasteboardFlavorErr);
+	return translateStatus(DarlingPasteboardCopyData(ref->pasteboard, (CFPasteboardItemID)(uintptr_t)item, type, data), badPasteboardFlavorErr);
 }
 
 // ---- promises ----
@@ -269,7 +269,7 @@ OSStatus PasteboardPutItemFlavor(PasteboardRef ref, PasteboardItemID item, CFStr
 	}
 
 	if (data != NULL) {
-		return translateStatus(CFPasteboardSetData(ref->pasteboard, id, type, data, (CFPasteboardFlavorFlags)flags), paramErr);
+		return translateStatus(DarlingPasteboardSetData(ref->pasteboard, id, type, data, (CFPasteboardFlavorFlags)flags), paramErr);
 	}
 	if (keeper == NULL) return noPasteboardPromiseKeeperErr;
 	// (the promise is made visible: macOS reports promises of the Pasteboard Manager as flagged Promised, unlike

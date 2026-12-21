@@ -40,6 +40,7 @@ set(audiotoolbox_sources
 	AudioToolbox.cpp
 	AudioHardwareService.cpp
 	AUParameters.m
+	ATAudioTap.m
 	AudioUnitUtilities.cpp
 )
 

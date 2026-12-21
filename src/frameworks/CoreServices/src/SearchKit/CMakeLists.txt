@@ -15,6 +15,7 @@ add_framework(SearchKit
 	SOURCES
 		SKAnalysis.c
 		SKIndex.c
+		SKSearch.c
 		SKSummary.c
 	RESOURCES
 		Info.plist Info.plist
@@ -25,5 +26,5 @@ add_framework(SearchKit
 )
 
 if (DARLING_PPC)
-	darling_ppc_framework(SearchKit PARENT CoreServices SOURCES SKAnalysis.c SKIndex.c SKSummary.c LIBRARIES CoreFoundation)
+	darling_ppc_framework(SearchKit PARENT CoreServices SOURCES SKAnalysis.c SKIndex.c SKSearch.c SKSummary.c LIBRARIES CoreFoundation)
 endif ()

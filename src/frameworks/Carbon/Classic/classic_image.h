@@ -103,7 +103,7 @@ struct classic_region {
    for every OS and Toolbox trap slot that exists, in table order, and then CLASSIC_IMPORT_STUBS stubs of kind IMPORT (index n: the
    n-th of enum classic_mm_import), the routines that a CFM-68K program imports by name and the engine serves (classic_mm.h). */
 enum classic_stub_kind { CLASSIC_STUB_RETURN, CLASSIC_STUB_VECTOR, CLASSIC_STUB_OS, CLASSIC_STUB_TOOLBOX, CLASSIC_STUB_IMPORT };
-enum { CLASSIC_IMPORT_STUBS = 34 };  /* the 4 of InterfaceLib and the 30 of AppearanceLib (classic_mm.h); classic_run.c asserts it */
+enum { CLASSIC_IMPORT_STUBS = 45 };  /* the 4 of InterfaceLib, the 30 of AppearanceLib and the 11 of NavigationLib (classic_mm.h); classic_run.c asserts it */
 
 /* The status of a trap in trap-status.tsv (the generator's enum, which traps.c asserts equal). */
 enum classic_trap_status {
@@ -140,6 +140,7 @@ struct classic_image {
 	struct classic_region world;  /* the A5 world: the globals below A5, the application parameters and jump table above */
 	struct classic_region stack;
 	struct classic_region app_files;  /* the Finder information of an empty list of files, mapped by classic_segload_init */
+	struct classic_region sound;  /* the sound buffers of the Sound Driver: the alternate one, then the main one at the end (classic_lowmem_sound_buffers) */
 	struct classic_region extra[CLASSIC_IMAGE_EXTRA];  /* the stacks of the threads that run 68k routines the Toolbox calls back (classic_image_add_region) */
 	size_t nextra;
 	uint32_t a5, stack_base, appl_limit, jt_offset, jt_length, identity;  /* what the low-memory globals are set from */

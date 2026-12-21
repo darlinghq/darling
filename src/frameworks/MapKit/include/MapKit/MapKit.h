@@ -23,6 +23,8 @@
 
 #import <Foundation/Foundation.h>
 #import <MapKit/MKGeometry.h>
+#import <MapKit/MKMapConfiguration.h>
+#import <MapKit/MKLookAroundViewController.h>
 
 #import <MapKit/CAAnimationDelegate.h>
 #import <MapKit/CALayerDelegate.h>
