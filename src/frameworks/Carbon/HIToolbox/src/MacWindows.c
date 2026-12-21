@@ -6360,6 +6360,10 @@ void _HIWindowGetWMgrPort(GrafPtr* wPort)
 		{
 			Rect bounds = (*device)->gdRect;
 
+			// On the classic screen the port is given the screen's pixels below, so the world needs none of its own: a block of
+			// the size of the screen would take that much from the program's heap, which a program of the time has little of.
+			if (_HIClassicScreenOn())
+				SetRect(&bounds, 0, 0, 1, 1);
 			// one bit a pixel, in the program's heap: the pixels of a port outside the classic screen are its own and nothing
 			// shows them (on the classic screen the port is given the screen's, below)
 			if (NewGWorld(&world, 1, &bounds, NULL, NULL, 0) != noErr)

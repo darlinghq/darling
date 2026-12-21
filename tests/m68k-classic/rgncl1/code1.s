@@ -1,6 +1,7 @@
 | SPDX-License-Identifier: GPL-3.0-only
 | Copyright (C) 2026 Lubos Dolezel
-| 'CODE' 1 of the rgncl1 fixture: main. Makes a window, gets a picture resource of a frame (GetPicture), erases the window, draws the picture and reads a pixel of the frame. Writes the 32-byte result record to the file "RGNCL1.result" in the default
+| 'CODE' 1 of the rgncl1 fixture: main. Exercises a region resource and a region defined by framing a rounded rectangle.
+| Writes the 32-byte result record to the file "RGNCL1.result" in the default
 | directory, then _ExitToShell.
 	.include "rgncl1.inc"
 	.text
@@ -17,6 +18,35 @@ main:
 	.word _InitFonts
 	.word _InitWindows
 	.word _InitMenus
+	| Defining a region works after Toolbox initialization, before an application window has been made.
+	clr.l -(sp)
+	.word _NewRgn
+	move.l (sp)+,G_DEFINED_RGN(a5)
+	move.l G_DEFINED_RGN(a5),G_RECORD + R_DEFINED_RGN(a5)
+	.word _OpenRgn
+	pea rounded_rect(pc)
+	move.w #8,-(sp)
+	move.w #8,-(sp)
+	.word _FrameRoundRect
+	move.l G_DEFINED_RGN(a5),-(sp)
+	.word _CloseRgn
+	clr.w -(sp)
+	move.l #(18 << 16) + 25,-(sp)
+	move.l G_DEFINED_RGN(a5),-(sp)
+	.word _PtInRgn
+	move.w (sp)+,d0
+	lsr.w #8,d0
+	move.w d0,G_RECORD + R_DEFINED_IN(a5)
+	clr.w -(sp)
+	clr.l -(sp)
+	move.l G_DEFINED_RGN(a5),-(sp)
+	.word _PtInRgn
+	move.w (sp)+,d0
+	lsr.w #8,d0
+	move.w d0,G_RECORD + R_DEFINED_CORNER(a5)
+	move.l G_DEFINED_RGN(a5),a0
+	move.l (a0),a0
+	move.w 8(a0),G_RECORD + R_DEFINED_RIGHT(a5)
 	clr.l -(sp)
 	clr.l -(sp)
 	pea win_rect(pc)
@@ -135,6 +165,7 @@ set_name:
 
 win_rect:	.word 60, 60, 160, 160
 local_rect:	.word 0, 0, 100, 100
+rounded_rect:	.word 0, 0, 38, 53
 win_title:	.byte 1
 	.ascii "W"
 	.even

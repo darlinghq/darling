@@ -19,10 +19,12 @@ try:
     data = open(path, "rb").read()
 except OSError:
     data = b""
-if len(data) != 44:
-    bad.append("the result record is %d bytes, not 44 (the application did not reach its end)" % len(data))
+if len(data) != 60:
+    bad.append("the result record is %d bytes, not 60 (the application did not reach its end)" % len(data))
 else:
-    (magic, main, ptr, pmap, flags, width, height, depth, in_list, is_cur, attr_main, attr_active, ctab, ctptr, ctsize, _pad) = struct.unpack(">4sLLLHHHHHHHHLLHH", data)
+    fields = struct.unpack(">4sLLLHHHHHHHHLLHHHHHHLL", data)
+    (magic, main, ptr, pmap, flags, width, height, depth, in_list, is_cur, attr_main, attr_active, ctab, ctptr, ctsize,
+     _pad, loop_calls, loop_depth, loop_flags, _loop_pad, loop_device, loop_data) = fields
     if magic != b"GDV1":
         bad.append("bad magic %r" % magic)
     if main == 0:
@@ -48,6 +50,16 @@ else:
             bad.append("GetGDevice did not return the main device")
         if attr_main >> 8 != 1 or attr_active >> 8 != 1:
             bad.append("TestDeviceAttribute: mainScreen 0x%04x, screenActive 0x%04x, not TRUE" % (attr_main, attr_active))
+        if loop_calls != 1:
+            bad.append("DeviceLoop called the drawing procedure %d times, not once for the one screen" % loop_calls)
+        if loop_depth != depth:
+            bad.append("DeviceLoop passed depth %d, not the device depth %d" % (loop_depth, depth))
+        if loop_flags != flags:
+            bad.append("DeviceLoop passed device flags 0x%04x, not gdFlags 0x%04x" % (loop_flags, flags))
+        if loop_device != main:
+            bad.append("DeviceLoop passed device 0x%08x, not the main device 0x%08x" % (loop_device, main))
+        if loop_data != 0x13572468:
+            bad.append("DeviceLoop passed userData 0x%08x, not 0x13572468" % loop_data)
 if bad:
     print("FAIL: gdev1")
     for b in bad:

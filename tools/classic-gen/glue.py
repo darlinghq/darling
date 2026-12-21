@@ -132,6 +132,10 @@ class Glue:
                      args=[(n, typ, r) for (n, typ, _), r in zip(t["args"], regs)])
         if t["xonly"]:
             raise GlueError("%s: no signature, not supported" % name)
+        # Some Multiversal declarations have no source argument names. Give those parameters stable positional names so mapping hints can
+        # identify a procedure pointer without changing the imported API definitions.
+        if any(not a[0] for a in t["args"]):
+            t = dict(t, args=[(aname or "arg%d" % i, typ, reg) for i, (aname, typ, reg) in enumerate(t["args"])])
         sel = self.selector_of(t) if t["disp"] else None
         pre = sel[2] if sel else 0  # bytes of the selector on the stack, above the return address: the trap pops them with its arguments
         pascal = not t["reg"]
