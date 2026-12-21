@@ -4,6 +4,7 @@
 
 #import <RunningBoardServices/RunningBoardServices.h>
 #import <Foundation/NSArray.h>
+#import <Foundation/NSException.h>
 #include <dispatch/dispatch.h>
 
 @interface RBSProcessHandle (RBSProcessMonitorSupport)
@@ -18,7 +19,7 @@
 + (RBSProcessPredicate *)predicateMatchingHandle:(RBSProcessHandle *)process
 {
 	if (!process)
-		return nil;
+		[NSException raise:NSInvalidArgumentException format:@"process handle must not be nil"];
 	RBSProcessPredicate *predicate = [[[self alloc] init] autorelease];
 	predicate->_handle = [process retain];
 	return predicate;
@@ -60,7 +61,49 @@
 }
 @end
 
-static char monitorQueueKey;
+// What the dispatch blocks capture instead of the monitor, so they never
+// touch monitor memory after it is gone. The lock is recursive, so invalidate
+// and the last release may happen inside the handler.
+@interface RBSProcessMonitorBox : NSObject {
+@public
+	RBSProcessMonitor *monitor; // unretained, cleared by -invalidate
+	RBSProcessUpdateHandler handler;
+}
+- (void)invalidate;
+- (void)deliverForHandle:(RBSProcessHandle *)handle;
+@end
+
+@implementation RBSProcessMonitorBox
+- (void)invalidate
+{
+	@synchronized (self) {
+		monitor = nil;
+		RBSProcessUpdateHandler old = handler;
+		handler = nil;
+		[old autorelease];
+	}
+}
+
+- (void)deliverForHandle:(RBSProcessHandle *)handle
+{
+	@synchronized (self) {
+		if (!monitor || !handler)
+			return;
+		RBSProcessUpdateHandler call = [handler retain];
+		@try {
+			call(monitor, handle, [RBSProcessStateUpdate updateForProcess:handle state:[handle currentState]]);
+		} @finally {
+			[call release];
+		}
+	}
+}
+
+- (void)dealloc
+{
+	[handler release];
+	[super dealloc];
+}
+@end
 
 @interface RBSProcessMonitor () <RBSProcessMonitorConfiguring>
 @end
@@ -91,13 +134,14 @@ static char monitorQueueKey;
 	if (block)
 		block(monitor);
 	monitor->_queue = dispatch_queue_create("RBSProcessMonitor", DISPATCH_QUEUE_SERIAL);
-	dispatch_queue_set_specific(monitor->_queue, &monitorQueueKey, monitor, NULL);
+
+	RBSProcessMonitorBox *box = [[RBSProcessMonitorBox alloc] init];
+	box->monitor = monitor;
+	box->handler = [monitor->_updateHandler copy];
+	monitor->_box = box;
 
 	// Only process exit is observable with public APIs (kqueue EVFILT_PROC via
 	// dispatch); no initial update is delivered, state changes need the daemon.
-	// The blocks hold the monitor unretained (no cycle); -dealloc drains the
-	// queue before the monitor goes away.
-	__block RBSProcessMonitor *unretained = monitor;
 	NSMutableArray *sources = [NSMutableArray array];
 	for (RBSProcessPredicate *predicate in monitor->_predicates) {
 		RBSProcessHandle *handle = predicate->_handle;
@@ -105,12 +149,10 @@ static char monitorQueueKey;
 		                                                  DISPATCH_PROC_EXIT, monitor->_queue);
 		__block BOOL delivered = NO;
 		void (^deliver)(void) = ^{
-			RBSProcessMonitor *m = unretained;
-			RBSProcessUpdateHandler handler = m->_updateHandler;
-			if (delivered || !handler || __atomic_load_n(&m->_invalidated, __ATOMIC_ACQUIRE))
+			if (delivered)
 				return;
 			delivered = YES;
-			handler(m, handle, [RBSProcessStateUpdate updateForProcess:handle state:[handle currentState]]);
+			[box deliverForHandle:handle];
 		};
 		dispatch_source_set_event_handler(source, deliver);
 		dispatch_resume(source);
@@ -123,11 +165,10 @@ static char monitorQueueKey;
 	return monitor;
 }
 
-// Sets the flag synchronously (safe from inside the handler); sources are
-// cancelled on the queue. Callbacks already running are not interrupted.
+// Callbacks that have not started are dropped; one already running is not interrupted.
 - (void)invalidate
 {
-	__atomic_store_n(&_invalidated, 1, __ATOMIC_RELEASE);
+	[(RBSProcessMonitorBox *)_box invalidate];
 	for (dispatch_source_t source in _sources)
 		dispatch_source_cancel(source);
 }
@@ -140,8 +181,7 @@ static char monitorQueueKey;
 - (void)dealloc
 {
 	[self invalidate];
-	if (_queue && dispatch_get_specific(&monitorQueueKey) != self)
-		dispatch_sync(_queue, ^{});
+	[_box release];
 	[_predicates release];
 	[_stateDescriptor release];
 	[_updateHandler release];

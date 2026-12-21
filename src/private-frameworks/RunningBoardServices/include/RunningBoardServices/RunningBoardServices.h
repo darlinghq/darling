@@ -163,7 +163,7 @@ typedef void (^RBSProcessUpdateHandler)(RBSProcessMonitor *monitor, RBSProcessHa
 	RBSProcessStateDescriptor *_stateDescriptor;
 	RBSProcessUpdateHandler _updateHandler;
 	NSArray *_sources;
-	int _invalidated;
+	id _box;
 	dispatch_queue_t _queue;
 }
 + (instancetype)monitorWithConfiguration:(NS_NOESCAPE RBSProcessMonitorConfigurator)block;

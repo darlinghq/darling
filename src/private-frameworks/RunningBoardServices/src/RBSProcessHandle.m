@@ -9,7 +9,6 @@
 #import <Foundation/NSString.h>
 #include <errno.h>
 #include <libproc.h>
-#include <mach/mach.h>
 #include <signal.h>
 #include <sys/proc.h>
 #include <sys/proc_info.h>
@@ -99,25 +98,20 @@ static audit_token_t invalidAuditToken(void)
 	return token;
 }
 
+// Built from public values only: the system's task audit token is not a
+// faithful source here (its auid/asid/pidversion are placeholders), so
+// auid, asid and pidversion stay -1.
 static audit_token_t captureAuditToken(pid_t pid)
 {
-	audit_token_t token;
-	mach_msg_type_number_t count = TASK_AUDIT_TOKEN_COUNT;
-	mach_port_t task = MACH_PORT_NULL;
-	BOOL isSelf = pid == getpid();
-	BOOL haveTask = isSelf;
-	if (isSelf)
-		task = mach_task_self();
-	else
-		haveTask = task_for_pid(mach_task_self(), pid, &task) == KERN_SUCCESS;
-	kern_return_t kr = haveTask ? task_info(task, TASK_AUDIT_TOKEN, (task_info_t)&token, &count) : KERN_FAILURE;
-	if (haveTask && !isSelf)
-		mach_port_deallocate(mach_task_self(), task);
-	if (kr == KERN_SUCCESS)
+	audit_token_t token = invalidAuditToken();
+	if (pid == getpid()) {
+		token.val[1] = geteuid();
+		token.val[2] = getegid();
+		token.val[3] = getuid();
+		token.val[4] = getgid();
+		token.val[5] = (unsigned)pid;
 		return token;
-
-	// No task right: credentials from libproc; auid, asid and pidversion have no public source.
-	token = invalidAuditToken();
+	}
 	struct proc_bsdinfo info;
 	if (proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof(info)) == sizeof(info)) {
 		token.val[1] = info.pbi_uid;

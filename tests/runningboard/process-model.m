@@ -4,6 +4,7 @@
 #import <Foundation/NSArray.h>
 #import <Foundation/NSDate.h>
 #import <Foundation/NSError.h>
+#import <Foundation/NSException.h>
 #import <Foundation/NSSet.h>
 #import <Foundation/NSString.h>
 #include <dispatch/dispatch.h>
@@ -59,8 +60,19 @@ int main(void)
 		CHECK(5, [[current currentState] taskState] == RunningUnknown);
 		CHECK(6, [[[current currentState] endowmentNamespaces] count] == 0);
 		audit_token_t self_token = [current auditToken];
-		CHECK(7, self_token.val[5] == (unsigned)getpid() && self_token.val[1] == (unsigned)geteuid());
+		CHECK(7, self_token.val[0] == (unsigned)-1 && self_token.val[6] == (unsigned)-1 && self_token.val[7] == (unsigned)-1 &&
+		      self_token.val[5] == (unsigned)getpid() && self_token.val[1] == (unsigned)geteuid() &&
+		      self_token.val[2] == (unsigned)getegid() && self_token.val[3] == (unsigned)getuid() &&
+		      self_token.val[4] == (unsigned)getgid());
 		CHECK(8, [current activeLimitations] != nil);
+
+		BOOL raised = NO;
+		@try {
+			[predicateClass predicateMatchingHandle:nil];
+		} @catch (NSException *e) {
+			raised = [[e name] isEqual:NSInvalidArgumentException];
+		}
+		CHECK(19, raised);
 
 		id descriptor = [descriptorClass descriptor];
 		id copy = [descriptor copy];
