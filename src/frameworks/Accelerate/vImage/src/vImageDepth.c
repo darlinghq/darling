@@ -47,11 +47,11 @@ typedef void (*Kernel)(const Sample in[4], Sample out[4], const void *ctx);
 
 // Flags accepted where the header does not restrict them (LENIENT, as for the other planar converters, see
 // vImageLegacy.c), and where it names the only ones and documents kvImageUnknownFlagsBit for the rest:
-// kvImageDoNotTile with kvImageGetTempBufferSize (STRICT), or alone (TILE).
+// kvImageDoNotTile, and kvImageGetTempBufferSize, which vImage_Types.h says returns 0 where no buffer is
+// needed even though some functions do not list it (STRICT).
 // XM2-35: which other flags each function refuses, or ignores.
 #define LENIENT_FLAGS ((vImage_Flags)(0xfff & ~(kvImageLeaveAlphaUnchanged | kvImageHighQualityResampling)))
 #define STRICT_FLAGS  ((vImage_Flags)(kvImageDoNotTile | kvImageGetTempBufferSize))
-#define TILE_FLAGS    ((vImage_Flags)kvImageDoNotTile)
 
 // *work is set when there are pixels to convert. The destinations must agree in size and no source may be
 // smaller than them. rowBytes is not validated: macOS accepts a short one in its planar converters (observed,
@@ -237,7 +237,7 @@ static vImage_Error rgb_to_four_f(const vImage_Buffer *rgbSrc, const vImage_Buff
     if (aSrc)
         src[0] = (Port)PLANE(aSrc, 4);
     const Port dst[] = { PART(dest, a, 4, 4), PART(dest, r, 4, 4), PART(dest, g, 4, 4), PART(dest, b, 4, 4) };
-    return convert(src, 4, 4, dst, 4, 4, flags, TILE_FLAGS, premultiply ? premultiply_f_kernel : copy_kernel, NULL);
+    return convert(src, 4, 4, dst, 4, 4, flags, STRICT_FLAGS, premultiply ? premultiply_f_kernel : copy_kernel, NULL);
 }
 
 vImage_Error vImageConvert_RGBFFFtoARGBFFFF(const vImage_Buffer *rgbSrc, const vImage_Buffer *aSrc, Pixel_F alpha,
@@ -441,7 +441,7 @@ vImage_Error vImageConvert_Planar8toPlanarF(const vImage_Buffer *src, const vIma
         Pixel_F minFloat, vImage_Flags flags) {
     const Port s = PLANE(src, 1), d = PLANE(dest, 4);
     const Range r = range_single(maxFloat, minFloat);
-    return convert(&s, 1, 1, &d, 1, 4, flags, kvImageDoNotTile | kvImagePrintDiagnosticsToConsole, u8_to_f_kernel, &r);
+    return convert(&s, 1, 1, &d, 1, 4, flags, STRICT_FLAGS | kvImagePrintDiagnosticsToConsole, u8_to_f_kernel, &r);
 }
 
 vImage_Error vImageConvert_PlanarFtoPlanar8(const vImage_Buffer *src, const vImage_Buffer *dest, Pixel_F maxFloat,
@@ -829,10 +829,10 @@ static uint16_t half_to_unorm16(uint16_t h) {
 
 EACH_CHANNEL(half_to_u16_kernel, out[c].u16 = half_to_unorm16(in[c].u16))
 
-CONVERTER(vImageConvert_Planar8toPlanar16F, 1, 2, TILE_FLAGS, u8_to_half_kernel)
-CONVERTER(vImageConvert_Planar16FtoPlanar8, 2, 1, TILE_FLAGS, half_to_u8_kernel)
-CONVERTER(vImageConvert_16Uto16F, 2, 2, TILE_FLAGS, u16_to_half_kernel)
-CONVERTER(vImageConvert_16Fto16U, 2, 2, TILE_FLAGS, half_to_u16_kernel)
+CONVERTER(vImageConvert_Planar8toPlanar16F, 1, 2, STRICT_FLAGS, u8_to_half_kernel)
+CONVERTER(vImageConvert_Planar16FtoPlanar8, 2, 1, STRICT_FLAGS, half_to_u8_kernel)
+CONVERTER(vImageConvert_16Uto16F, 2, 2, STRICT_FLAGS, u16_to_half_kernel)
+CONVERTER(vImageConvert_16Fto16U, 2, 2, STRICT_FLAGS, half_to_u16_kernel)
 
 // ---- 16Q12: signed 16-bit with 12 fraction bits ----
 

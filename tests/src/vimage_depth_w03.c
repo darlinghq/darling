@@ -203,6 +203,8 @@ static void testHalfAndQ12(void)
 	OK(vImageConvert_16Fto16U(&es16, &ud16, kvImageNoFlags));
 	CHECK(u[0] == 0 && u[1] == 65535);
 	CHECK(vImageConvert_Planar16FtoPlanar8(&hs, &bd, kvImagePrintDiagnosticsToConsole) == kvImageUnknownFlagsBit);
+	b[0] = 9;
+	CHECK(vImageConvert_Planar16FtoPlanar8(&hs, &bd, kvImageGetTempBufferSize) == 0 && b[0] == 9);
 	OK(vImageConvert_Planar16FtoPlanar8(&hs, &bd, kvImageNoFlags));
 	const uint8_t bexp[5] = { 128, 255, 0, 255, 0 };
 	SAME(b, bexp);
