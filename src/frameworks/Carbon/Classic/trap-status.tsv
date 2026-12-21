@@ -1060,6 +1060,14 @@ TESetStyle	darling
 TEReplaceStyle	darling
 TEContinuousStyle	darling
 TENumStyles	darling
+TEStylePaste	darling
+TESetStyleHandle	darling
+TEGetStyleHandle	darling
+TEGetStyleScrapHandle	darling
+TEStyleInsert	darling
+TEUseStyleScrap	darling
+TECustomHook	darling
+TEFeatureFlag	darling
 TEIdle	darling
 TEClick	darling
 TESetSelect	darling
