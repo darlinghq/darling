@@ -401,23 +401,6 @@ static void dump_thread(const struct emu_ppc_trace_thread* thread, const struct 
 	for (int i = 0; i < 32; i += 4)
 		put(t, "  r%-2d %08x  r%-2d %08x  r%-2d %08x  r%-2d %08x\n", i, cpu->gpr[i], i + 1, cpu->gpr[i + 1], i + 2,
 			cpu->gpr[i + 2], i + 3, cpu->gpr[i + 3]);
-	// each value that could be an address (at least 0x1000) with what it points at, registers sharing a value on one line
-	for (int i = 0; i < 32; i++) {
-		const uint32_t value = cpu->gpr[i];
-		bool seen = false;
-		for (int j = 0; j < i; j++)
-			seen = seen || cpu->gpr[j] == value;
-		if (value < 0x1000 || seen)
-			continue;
-		char names[192];
-		size_t used = 0;
-		for (int j = i; j < 32 && used < sizeof(names); j++)
-			if (cpu->gpr[j] == value)
-				used += (size_t)snprintf(names + used, sizeof(names) - used, used == 0 ? "r%d" : ", r%d", j);
-		char name[320];
-		describe(maps, nmaps, value, name, sizeof(name));
-		put(t, "  %s 0x%08x  %s\n", names, value, name);
-	}
 	// the back chain: each frame's first word is the caller's r1, and the caller's frame holds this function's LR at 8
 	uint32_t frame = cpu->gpr[1];
 	for (int depth = 0; depth < BACK_CHAIN_DEPTH && frame != 0 && (frame & 3) == 0; depth++) {
@@ -436,6 +419,22 @@ static void dump_thread(const struct emu_ppc_trace_thread* thread, const struct 
 		snprintf(label, sizeof(label), "#%d", depth);
 		put_address(t, maps, nmaps, label, __builtin_bswap32(saved));
 		frame = caller;
+	}
+	// each value that could be an address (at least 0x1000) with what it points at, registers sharing a value on one line;
+	// after the back chain, so that a full buffer cuts these lines and not the frames
+	for (int i = 0; i < 32; i++) {
+		const uint32_t value = cpu->gpr[i];
+		bool seen = false;
+		for (int j = 0; j < i; j++)
+			seen = seen || cpu->gpr[j] == value;
+		if (value < 0x1000 || seen)
+			continue;
+		char names[192]; // at most "r0, r1, ... r31" and a NUL, 149 bytes
+		size_t used = 0;
+		for (int j = i; j < 32 && used < sizeof(names); j++)
+			if (cpu->gpr[j] == value)
+				used += (size_t)snprintf(names + used, sizeof(names) - used, used == 0 ? "r%d" : ", r%d", j);
+		put_address(t, maps, nmaps, names, value);
 	}
 	write_all(t->buf, t->len);
 	free(t);
