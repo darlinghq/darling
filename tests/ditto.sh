@@ -164,6 +164,13 @@ if command -v zip >/dev/null 2>&1; then
 	(cd lz && zip -qr ../lz.zip __MACOSX); rm -rf lx; mkdir lx; $DITTO -x -k lz.zip lx >/dev/null 2>&1
 	eq "an AppleDouble entry without its file is dropped without error" "$?" 0
 	[ ! -e lx/__MACOSX/lone/._nofile ] && [ ! -e lx/lone/nofile ] && pass "a lone AppleDouble entry creates no file" || fail "a lone AppleDouble entry creates no file"
+	# AppleDouble data with the Finder information alone (no resource fork entry) is applied, as Apple ditto does
+	rm -rf fz; mkdir -p fz/q fz/__MACOSX/q; echo hi > fz/q/f
+	{ printf '\000\005\026\007\000\002\000\000Mac OS X        \000\001\000\000\000\011\000\000\000\046\000\000\000\040'; printf 'TEXTttxt'; head -c 24 /dev/zero; } > fz/__MACOSX/q/._f
+	(cd fz && zip -qr ../fz.zip q __MACOSX); rm -rf fx; mkdir fx; $DITTO -x -k fz.zip fx >/dev/null 2>&1
+	eq "a Finder-information-only AppleDouble entry is extracted without error" "$?" 0
+	eq "the file with Finder-information-only data is extracted" "$(cat fx/q/f)" hi
+	eq "the Finder information of such an entry is applied" "$(xattr -px com.apple.FinderInfo fx/q/f | tr -d ' \n' | cut -c1-16)" 5445585474747874
 else
 	echo "SKIP invalid AppleDouble zip tests (no zip tool)"
 fi
