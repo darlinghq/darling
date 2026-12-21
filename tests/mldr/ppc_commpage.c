@@ -64,6 +64,7 @@ int main(void)
 	check(memcmp(page, "commpage 32-bit", 16) == 0, "signature");
 	check(be16(page + 0x1e) == 3, "version 3");
 	long host_page_size = sysconf(_SC_PAGESIZE);
+	// Only exercises the fix where the host page size is not 4096 (the CI arm runner's is): a hardcoded 12 passes there.
 	check(page[0x28] < 32 && (1L << page[0x28]) == host_page_size, "the kernel page shift is the host's");
 
 	uint32_t caps = be32(page + 0x20);

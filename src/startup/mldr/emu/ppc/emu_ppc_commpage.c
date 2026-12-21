@@ -111,8 +111,13 @@ uint32_t emu_ppc_commpage_setup(void)
 
 	// the host's page size: the guest sizes its memory in these pages (version 3 and later)
 	long host_page_size = sysconf(_SC_PAGESIZE);
-	// emu_guest_alloc32.c rounds to max(host page, 4096); the published shift must agree with it
-	if (host_page_size < 4096 || (host_page_size & (host_page_size - 1)) != 0) {
+	if (host_page_size < 1) {
+		fprintf(stderr, "mldr: cannot get the host page size\n");
+		exit(1);
+	}
+	// emu_guest_alloc32.c rounds to max(host page, 4096); libsyscall accepts shifts 12 to 16 and falls back to 12
+	// outside them, so refuse here what it would silently misread
+	if (host_page_size < 4096 || host_page_size > 65536 || (host_page_size & (host_page_size - 1)) != 0) {
 		fprintf(stderr, "mldr: unsupported host page size %ld\n", host_page_size);
 		exit(1);
 	}
