@@ -189,6 +189,10 @@ protected bits. The launcher must not rely on any of them.
   screen (`ClassicText.c`) hands the control character $14 of a menu title to the system font as that character. The tests:
   `bdf_to_nfnt_test.py` (the converter's mapping on small fonts and the shipped file), `classic_system_test.py` (the bitmap and
   the advance in the 'NFNT') and `tests/m68k-classic/applemenu1` (the title in the menu bar of the classic screen).
+  Off the classic screen the Menu Manager draws its menu bar in the host's outline font (`HIToolbox/src/MenuTracking.m`), which has no glyph
+  for $14 or U+F8FF either; there the same 11 by 11 silhouette, kept as rows of text in that file, is drawn as filled cells at the size of
+  the font's ascent in place of those two characters, in titles and in items. Same artwork, same provenance. Test: `applemenu1` with the
+  case `hostfont` (a SIZE resource with acceptSuspendResumeEvents and a document window: the menu bar is a strip in the window).
 
 - **SND-1 (own, GUESS)**: a short beep for a program that loads `'snd '` 65 from the System file. The sound is synthesised
   by `gen_snd.py` (0.15 s of an 880 Hz square wave falling linearly to silence, 8-bit unsigned samples at 22254.54 Hz,
