@@ -165,7 +165,8 @@
 	return monitor;
 }
 
-// Callbacks that have not started are dropped; one already running is not interrupted.
+// Waits for an in-flight callback (and so does the last release); no callback runs after
+// this returns. A handler that blocks on the invalidating thread deadlocks.
 - (void)invalidate
 {
 	[(RBSProcessMonitorBox *)_box invalidate];
