@@ -353,3 +353,227 @@ vImage_Error vImageConvert_RGB16UtoBGRA16U(const vImage_Buffer *rgbSrc, const vI
         const vImage_Buffer *bgraDest, bool premultiply, vImage_Flags flags) {
     return rgb_to_four_u16(rgbSrc, aSrc, alpha, bgraDest, 3, 2, 1, 0, premultiply, flags);
 }
+
+// ---- 8-bit and floating point ----
+
+// min and max are indexed by channel in the order of the interleaved pixel. raw is the channel that holds
+// a constant already in the destination depth, or -1. For 8-bit to float it is max[raw] (a Pixel_F cannot
+// travel as an 8-bit sample).
+typedef struct {
+    float min[4], max[4];
+    int raw;
+    uint8_t permute[4];
+} Range;
+
+static Range range_of(const float *max, const float *min, int raw) {
+    Range r = { {0}, {0}, raw, { 0, 1, 2, 3 } };
+    for (int c = 0; c < 4; c++) {
+        if (c != raw) {
+            r.min[c] = min[c];
+            r.max[c] = max[c];
+        }
+    }
+    return r;
+}
+
+static Range range_single(float max, float min) {
+    const float maxes[4] = { max, max, max, max }, mins[4] = { min, min, min, min };
+    return range_of(maxes, mins, -1);
+}
+
+static void u8_to_f_kernel(const Sample in[4], Sample out[4], const void *ctx) {
+    const Range *r = ctx;
+    for (int c = 0; c < 4; c++) {
+        if (c == r->raw) // the constant alpha, already a float
+            out[c].f = r->max[c];
+        else // the division by the double constant 255.0 is as written in the header
+            out[c].f = (float)((r->max[c] - r->min[c]) * (float)in[c].u8 / 255.0 + r->min[c]);
+    }
+}
+
+// SATURATED_CLIP_0_to_255(255 * (v - min) / (max - min) + 0.5). GUESS: NaN gives 0.
+static uint8_t scaled_u8(float v, float min, float max) {
+    float scaled = 255.0f * (v - min) / (max - min);
+    return isnan(scaled) ? 0 : clamp_round_u8(scaled);
+}
+
+EACH_CHANNEL(f_to_u8_kernel, const Range *r = ctx; out[c].u8 = scaled_u8(in[c].f, r->min[c], r->max[c]))
+
+// ROUND_TO_INTEGER (lrintf) of the value clamped to 0...255. GUESS: NaN gives 0.
+static uint8_t rint_u8(float v) {
+    if (!(v > 0.0f))
+        return 0;
+    return v >= 255.0f ? 255 : (uint8_t)lrintf(v);
+}
+
+EACH_CHANNEL(f_to_u8_rint_kernel,
+    const Range *r = ctx; out[c].u8 = rint_u8(255.0f * (in[c].f - r->min[c]) / (r->max[c] - r->min[c])))
+
+// The planar to interleaved form, with the header's precomputed slope and offset and its constant channel
+// when max == min. A NaN pixel gives 0.
+static void planar_f_to_u8_kernel(const Sample in[4], Sample out[4], const void *ctx) {
+    const Range *r = ctx;
+    for (int c = 0; c < 4; c++) {
+        float min = r->min[c], max = r->max[c], v = in[c].f;
+        if (c == r->raw) {
+            out[c] = in[c];
+        } else if (max == min) {
+            out[c].u8 = rint_u8(255.0f * max);
+        } else if (isnan(v)) {
+            out[c].u8 = 0;
+        } else {
+            float a = 255.0f / (max - min);
+            float b = min * -a;
+            v = fminf(fmaxf(v, fminf(min, max)), fmaxf(min, max));
+            out[c].u8 = rint_u8(v * a + b);
+        }
+    }
+}
+
+vImage_Error vImageConvert_Planar8toPlanarF(const vImage_Buffer *src, const vImage_Buffer *dest, Pixel_F maxFloat,
+        Pixel_F minFloat, vImage_Flags flags) {
+    const Port s = PLANE(src, 1), d = PLANE(dest, 4);
+    const Range r = range_single(maxFloat, minFloat);
+    return convert(&s, 1, 1, &d, 1, 4, flags, kvImageDoNotTile | kvImagePrintDiagnosticsToConsole, u8_to_f_kernel, &r);
+}
+
+vImage_Error vImageConvert_PlanarFtoPlanar8(const vImage_Buffer *src, const vImage_Buffer *dest, Pixel_F maxFloat,
+        Pixel_F minFloat, vImage_Flags flags) {
+    const Port s = PLANE(src, 4), d = PLANE(dest, 1);
+    const Range r = range_single(maxFloat, minFloat);
+    return convert(&s, 1, 4, &d, 1, 1, flags, LENIENT_FLAGS, f_to_u8_kernel, &r);
+}
+
+// The ordered dither patterns are not specified, so only kvImageConvert_DitherNone is implemented.
+static vImage_Error convert_dithered(const Port *src, int n, size_t srcSize, const Port *dst, vImage_Flags flags,
+        int dither, const uint8_t *permute, Kernel kernel, const void *ctx) {
+    int work;
+    vImage_Error error = check(src, n, dst, n, flags, STRICT_FLAGS, &work);
+    if (!work)
+        return error;
+    if (dither != kvImageConvert_DitherNone)
+        return kvImageInvalidParameter;
+    for (int i = 0; permute && i < 4; i++) {
+        if (permute[i] > 3)
+            return kvImageInvalidParameter;
+    }
+    run(src, n, srcSize, dst, n, 1, kernel, ctx);
+    return kvImageNoError;
+}
+
+vImage_Error vImageConvert_PlanarFtoPlanar8_dithered(const vImage_Buffer *src, const vImage_Buffer *dest,
+        Pixel_F maxFloat, Pixel_F minFloat, int dither, vImage_Flags flags) {
+    const Port s = PLANE(src, 4), d = PLANE(dest, 1);
+    const Range r = range_single(maxFloat, minFloat);
+    return convert_dithered(&s, 1, 4, &d, flags, dither, NULL, f_to_u8_kernel, &r);
+}
+
+static void f_to_u8_permute_kernel(const Sample in[4], Sample out[4], const void *ctx) {
+    const Range *r = ctx;
+    Sample tmp[4];
+    f_to_u8_kernel(in, tmp, ctx);
+    for (int c = 0; c < 4; c++)
+        out[c] = tmp[r->permute[c] & 3];
+}
+
+vImage_Error vImageConvert_ARGBFFFFtoARGB8888_dithered(const vImage_Buffer *src, const vImage_Buffer *dest,
+        const Pixel_FFFF maxFloat, const Pixel_FFFF minFloat, int dither, const uint8_t permuteMap[4],
+        vImage_Flags flags) {
+    if (!maxFloat || !minFloat || !permuteMap)
+        return kvImageNullPointerArgument;
+    const Port s[] = { PART(src, 0, 4, 4), PART(src, 1, 4, 4), PART(src, 2, 4, 4), PART(src, 3, 4, 4) };
+    const Port d[] = { PART(dest, 0, 4, 1), PART(dest, 1, 4, 1), PART(dest, 2, 4, 1), PART(dest, 3, 4, 1) };
+    Range r = range_of(maxFloat, minFloat, -1);
+    memcpy(r.permute, permuteMap, 4);
+    return convert_dithered(s, 4, 4, d, flags, dither, permuteMap, f_to_u8_permute_kernel, &r);
+}
+
+vImage_Error vImageConvert_ARGB8888toPlanarF(const vImage_Buffer *src, const vImage_Buffer *alpha,
+        const vImage_Buffer *red, const vImage_Buffer *green, const vImage_Buffer *blue, const Pixel_FFFF maxFloat,
+        const Pixel_FFFF minFloat, vImage_Flags flags) {
+    if (!maxFloat || !minFloat)
+        return kvImageNullPointerArgument;
+    const Port s[] = { PART(src, 0, 4, 1), PART(src, 1, 4, 1), PART(src, 2, 4, 1), PART(src, 3, 4, 1) };
+    const Port d[] = { PLANE(alpha, 4), PLANE(red, 4), PLANE(green, 4), PLANE(blue, 4) };
+    const Range r = range_of(maxFloat, minFloat, -1);
+    return convert(s, 4, 1, d, 4, 4, flags, LENIENT_FLAGS, u8_to_f_kernel, &r);
+}
+
+vImage_Error vImageConvert_ARGBFFFFtoPlanar8(const vImage_Buffer *src, const vImage_Buffer *alpha,
+        const vImage_Buffer *red, const vImage_Buffer *green, const vImage_Buffer *blue, const Pixel_FFFF maxFloat,
+        const Pixel_FFFF minFloat, vImage_Flags flags) {
+    if (!maxFloat || !minFloat)
+        return kvImageNullPointerArgument;
+    const Port s[] = { PART(src, 0, 4, 4), PART(src, 1, 4, 4), PART(src, 2, 4, 4), PART(src, 3, 4, 4) };
+    const Port d[] = { PLANE(alpha, 1), PLANE(red, 1), PLANE(green, 1), PLANE(blue, 1) };
+    const Range r = range_of(maxFloat, minFloat, -1);
+    return convert(s, 4, 4, d, 4, 1, flags, LENIENT_FLAGS, f_to_u8_rint_kernel, &r);
+}
+
+// Four planes (one of them possibly a constant) to one interleaved buffer, converting the depth.
+static vImage_Error planes_to_four(const Port s[4], size_t srcSize, const vImage_Buffer *dest, size_t dstSize,
+        const float *maxFloat, const float *minFloat, int raw, vImage_Flags flags, Kernel kernel) {
+    if (!maxFloat || !minFloat)
+        return kvImageNullPointerArgument;
+    const Port d[] = { PART(dest, 0, 4, dstSize), PART(dest, 1, 4, dstSize), PART(dest, 2, 4, dstSize),
+                       PART(dest, 3, 4, dstSize) };
+    const Range r = range_of(maxFloat, minFloat, raw);
+    return convert(s, 4, srcSize, d, 4, dstSize, flags, STRICT_FLAGS, kernel, &r);
+}
+
+vImage_Error vImageConvert_Planar8ToARGBFFFF(const vImage_Buffer *alpha, const vImage_Buffer *red,
+        const vImage_Buffer *green, const vImage_Buffer *blue, const vImage_Buffer *dest, const Pixel_FFFF maxFloat,
+        const Pixel_FFFF minFloat, vImage_Flags flags) {
+    const Port s[] = { PLANE(alpha, 1), PLANE(red, 1), PLANE(green, 1), PLANE(blue, 1) };
+    return planes_to_four(s, 1, dest, 4, maxFloat, minFloat, -1, flags, u8_to_f_kernel);
+}
+
+static vImage_Error planar8_to_four_f(const Port s[4], const vImage_Buffer *dest, const float *maxFloat,
+        const float *minFloat, int a, float alpha, vImage_Flags flags) {
+    if (!maxFloat || !minFloat)
+        return kvImageNullPointerArgument;
+    const Port d[] = { PART(dest, 0, 4, 4), PART(dest, 1, 4, 4), PART(dest, 2, 4, 4), PART(dest, 3, 4, 4) };
+    Range r = range_of(maxFloat, minFloat, a);
+    r.max[a] = alpha;
+    return convert(s, 4, 1, d, 4, 4, flags, STRICT_FLAGS, u8_to_f_kernel, &r);
+}
+
+vImage_Error vImageConvert_Planar8ToXRGBFFFF(Pixel_F alpha, const vImage_Buffer *red, const vImage_Buffer *green,
+        const vImage_Buffer *blue, const vImage_Buffer *dest, const Pixel_FFFF maxFloat, const Pixel_FFFF minFloat,
+        vImage_Flags flags) {
+    const uint8_t unused = 0;
+    const Port s[] = { CONSTANT(&unused), PLANE(red, 1), PLANE(green, 1), PLANE(blue, 1) };
+    return planar8_to_four_f(s, dest, maxFloat, minFloat, 0, alpha, flags);
+}
+
+vImage_Error vImageConvert_Planar8ToBGRXFFFF(const vImage_Buffer *blue, const vImage_Buffer *green,
+        const vImage_Buffer *red, Pixel_F alpha, const vImage_Buffer *dest, const Pixel_FFFF maxFloat,
+        const Pixel_FFFF minFloat, vImage_Flags flags) {
+    const uint8_t unused = 0;
+    const Port s[] = { PLANE(blue, 1), PLANE(green, 1), PLANE(red, 1), CONSTANT(&unused) };
+    return planar8_to_four_f(s, dest, maxFloat, minFloat, 3, alpha, flags);
+}
+
+vImage_Error vImageConvert_PlanarFToARGB8888(const vImage_Buffer *alpha, const vImage_Buffer *red,
+        const vImage_Buffer *green, const vImage_Buffer *blue, const vImage_Buffer *dest, const Pixel_FFFF maxFloat,
+        const Pixel_FFFF minFloat, vImage_Flags flags) {
+    const Port s[] = { PLANE(alpha, 4), PLANE(red, 4), PLANE(green, 4), PLANE(blue, 4) };
+    return planes_to_four(s, 4, dest, 1, maxFloat, minFloat, -1, flags, planar_f_to_u8_kernel);
+}
+
+// The engine copies four bytes per channel here, so the 8-bit constant is widened to a whole sample.
+vImage_Error vImageConvert_PlanarFToXRGB8888(Pixel_8 alpha, const vImage_Buffer *red, const vImage_Buffer *green,
+        const vImage_Buffer *blue, const vImage_Buffer *dest, const Pixel_FFFF maxFloat, const Pixel_FFFF minFloat,
+        vImage_Flags flags) {
+    const Sample a = { .u8 = alpha };
+    const Port s[] = { CONSTANT(&a), PLANE(red, 4), PLANE(green, 4), PLANE(blue, 4) };
+    return planes_to_four(s, 4, dest, 1, maxFloat, minFloat, 0, flags, planar_f_to_u8_kernel);
+}
+
+vImage_Error vImageConvert_PlanarFToBGRX8888(const vImage_Buffer *blue, const vImage_Buffer *green,
+        const vImage_Buffer *red, Pixel_8 alpha, const vImage_Buffer *dest, const Pixel_FFFF maxFloat,
+        const Pixel_FFFF minFloat, vImage_Flags flags) {
+    const Sample a = { .u8 = alpha };
+    const Port s[] = { PLANE(blue, 4), PLANE(green, 4), PLANE(red, 4), CONSTANT(&a) };
+    return planes_to_four(s, 4, dest, 1, maxFloat, minFloat, 3, flags, planar_f_to_u8_kernel);
+}
