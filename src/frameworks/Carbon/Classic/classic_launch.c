@@ -53,7 +53,7 @@ struct res_guard {
    16-bit words. Nothing happens where the routines are not there (the host tests) or the display has no size. */
 /* The size of the 1-bit block of the main display (rows of whole 16-bit words), or 0 where the routines are not there or the display
    has no size. */
-static uint64_t display_block_length(const struct cfm_host *host, uint32_t *display_out)
+static uint64_t display_block_length(const struct cfm_host *host, uint32_t *display_out, int depth)
 {
 	typedef uint32_t (*display_fn)(void);
 	typedef size_t (*size_fn)(uint32_t);
@@ -71,10 +71,13 @@ static uint64_t display_block_length(const struct cfm_host *host, uint32_t *disp
 	display = main_display();
 	if (display_out)
 		*display_out = display;
-	return (uint64_t)((wide(display) + 15) / 16 * 2) * high(display);
+	/* the rows of the depth (CoreGraphics' framebuffer: below 8 bits a row is a number of 16-bit words) */
+	if (depth < 8)
+		return (uint64_t)(((uint64_t)wide(display) * (unsigned)depth + 15) / 16 * 2) * high(display);
+	return (uint64_t)wide(display) * (unsigned)(depth / 8) * high(display);
 }
 
-static void place_screen_block(const struct classic_host *ch, const struct cfm_host *host)
+static void place_screen_block(const struct classic_host *ch, const struct cfm_host *host, int depth)
 {
 	typedef int32_t (*set_fn)(uint32_t, void *, size_t);
 	set_fn place;
@@ -86,7 +89,7 @@ static void place_screen_block(const struct classic_host *ch, const struct cfm_h
 	if (!host->find_routine)
 		return;
 	place = (set_fn)host->find_routine(host->ctx, "_CGSDisplaySetFramebufferMemory");
-	length = display_block_length(host, &display);
+	length = display_block_length(host, &display, depth);
 	if (!place || length == 0 || length > UINT32_MAX || classic_map(ch, 1ull << 24, (uint32_t)length, &screen, &e))
 		return;
 	place(display, screen.host, screen.length);
@@ -97,11 +100,12 @@ static void place_screen_block(const struct classic_host *ch, const struct cfm_h
    up the application's partition (a window that fills a large display does that at once, and the program then finds no room to load its
    next code segment). The room is a few displays of 1 bit, and at least 1 MiB; when that much address space is not left, the records
    take their room from the zone as before. */
-static void place_record_region(const struct classic_host *ch, struct classic_mem *mem, const struct cfm_host *host, uint64_t limit)
+static void place_record_region(const struct classic_host *ch, struct classic_mem *mem, const struct cfm_host *host, uint64_t limit,
+	int depth)
 {
 	struct classic_region region;
 	struct classic_error e = { 0 };
-	uint64_t block = display_block_length(host, NULL), want = CLASSIC_RECORD_REGION_MIN + CLASSIC_RECORD_REGION_DISPLAYS * block;
+	uint64_t block = display_block_length(host, NULL, depth), want = CLASSIC_RECORD_REGION_MIN + CLASSIC_RECORD_REGION_DISPLAYS * block;
 
 	if (want > UINT32_MAX || classic_map(ch, limit, (uint32_t)want, &region, &e)) {
 		if (want <= CLASSIC_RECORD_REGION_MIN || classic_map(ch, limit, CLASSIC_RECORD_REGION_MIN, &region, &e))
@@ -395,6 +399,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	const uint8_t *code0;
 	uint32_t code0_length;
 	int16_t cur_ref;
+	int depth = 0;
 	char name[NAME_MAX_BYTES + 1], why[CLASSIC_ERROR_MESSAGE];
 
 	memset(l, 0, sizeof *l);
@@ -500,12 +505,15 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 			l->set_record_heap = set_heap;
 		}
 	}
-	/* the classic screen, if the application gets it, is the display from now on: before the 24-bit screen block is sized */
-	classic_screen_choose(path, file, host, name, l->img.lowmem.host, 0);
+	/* the classic screen, if the application gets it, is the display from now on: before the 24-bit screen block is sized, for the
+	   depth that InitGraf sets (1 when nothing chose one) */
+	classic_screen_choose(path, file, host, name, l->img.lowmem.host, 0, err, &depth);
+	if (!depth)
+		depth = 1;
 	if (l->img.addr24)
-		place_screen_block(&ch, host);
+		place_screen_block(&ch, host, depth);
 	if (l->mem.zone)  /* the records are below 16 MiB for 24-bit addressing, below 2 GiB for 32-bit like the zone */
-		place_record_region(&ch, &l->mem, host, l->img.addr24 ? 1ull << 24 : CLASSIC_RAM_LIMIT);
+		place_record_region(&ch, &l->mem, host, l->img.addr24 ? 1ull << 24 : CLASSIC_RAM_LIMIT, depth);
 	if (!l->img.addr24 && host->find_routine)
 		cfm_host_window_ports_on_screen(host);
 	if (host->find_routine)
@@ -541,7 +549,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	classic_menus_bind(&l->env, l->img.lowmem.host);
 	classic_scrap_bind(l->img.lowmem.host);
 	classic_print_bind(l->img.lowmem.host);
-	classic_init_bind(&l->qd, l->img.a5, l->img.lowmem.host);
+	classic_init_bind(&l->qd, l->img.a5, l->img.lowmem.host, depth);
 	classic_windows_bind(&l->env, l->img.lowmem.host);
 	classic_controls_bind(&l->env);
 	classic_files_bind(&l->env);
@@ -596,7 +604,7 @@ int classic_process_screen(const char *path, const struct cfm_file *file, const 
 	char name[NAME_MAX_BYTES + 1];
 
 	snprintf(name, sizeof name, "%s", base != NULL ? base + 1 : path);
-	return classic_screen_choose(path, file, host, name, NULL, 1);
+	return classic_screen_choose(path, file, host, name, NULL, 1, NULL, NULL);
 }
 
 int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *err)

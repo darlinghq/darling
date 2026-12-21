@@ -36,14 +36,15 @@ else:
             bad.append("gdFlags 0x%04x lack mainScreen, screenDevice or screenActive" % flags)
         if width <= 0 or height <= 0:
             bad.append("the device's rectangle is %dx%d" % (width, height))
-        if depth != 1:
-            bad.append("the pixel map of a 68k application's main screen is 1 bit, not %d" % depth)
+        # the fixture has a SIZE resource and no colour resources: Automatic gives it 256 colours (GUESS S1)
+        if depth != 8:
+            bad.append("the pixel map of a 68k application with a SIZE resource is 8 bits, not %d" % depth)
         if ctab == 0:
             bad.append("the pixel map has no color table (pmTable is NIL)")
         elif ctab >= 1 << 24 or ctptr & 0xFFFFFF == 0:
             bad.append("the color table (handle 0x%08x, master pointer 0x%08x) is out of the reach of 24 address bits" % (ctab, ctptr))
-        elif ctsize != 1:
-            bad.append("the 1-bit color table has ctSize %d, not 1 (two entries)" % ctsize)
+        elif ctsize != 255:
+            bad.append("the 8-bit color table has ctSize %d, not 255 (256 entries)" % ctsize)
         if not in_list:
             bad.append("GetDeviceList did not return the main device")
         if not is_cur:

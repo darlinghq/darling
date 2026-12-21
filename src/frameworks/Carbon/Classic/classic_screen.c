@@ -94,6 +94,8 @@ struct routines {
 	void (*release)(const void *value);
 	char **(*get1_resource)(uint32_t type, int16_t id);
 	char **(*get1_ind_resource)(uint32_t type, int16_t index);
+	int16_t (*count1_resources)(uint32_t type);
+	void (*release_resource)(char **handle);
 	long (*handle_size)(char **handle);
 	int32_t (*screen_begin)(int16_t width, int16_t height, int16_t scale, const char *title, const void *desk_pattern, uint8_t apple_event_aware);
 	int32_t (*display_size)(int16_t width, int16_t height);
@@ -109,7 +111,8 @@ static int bind(struct routines *r, const struct cfm_host *host)
 		&& FIND(type_id, "CFGetTypeID") && FIND(boolean_type, "CFBooleanGetTypeID") && FIND(boolean_value, "CFBooleanGetValue")
 		&& FIND(number_type, "CFNumberGetTypeID") && FIND(number_value, "CFNumberGetValue") && FIND(string_type, "CFStringGetTypeID")
 		&& FIND(string_text, "CFStringGetCString") && FIND(release, "CFRelease") && FIND(get1_resource, "Get1Resource")
-		&& FIND(get1_ind_resource, "Get1IndResource") && FIND(handle_size, "GetHandleSize")
+		&& FIND(get1_ind_resource, "Get1IndResource") && FIND(count1_resources, "Count1Resources")
+		&& FIND(release_resource, "ReleaseResource") && FIND(handle_size, "GetHandleSize")
 		&& FIND(screen_begin, "_HIClassicScreenBegin") && FIND(display_size, "_HIClassicDisplaySetSize")
 		&& FIND(main_device, "GetMainDevice") && FIND(set_depth, "SetDepth");
 #undef FIND
@@ -146,21 +149,29 @@ static enum classic_setting read_setting(const struct routines *r, const char *k
 	return s;
 }
 
-/* The key of a setting for the application with this creator code, NAME.<creator>: a creator code is four characters of Mac OS
-   Roman, and one that is not printable ASCII does not make a key. NULL when there is none. */
-static const char *app_key(uint32_t creator, const char *name, char *key, size_t size)
+/* The creator code as text: four characters of Mac OS Roman, of which only printable ASCII makes a key. 0 when it is not that. */
+static int creator_code(uint32_t creator, char code[5])
 {
-	char code[5];
 	int i;
 
 	if (!creator)
-		return NULL;
+		return 0;
 	for (i = 0; i < 4; i++) {
 		code[i] = (char)(creator >> (24 - 8 * i));
 		if (code[i] < 0x20 || code[i] > 0x7E)
-			return NULL;
+			return 0;
 	}
 	code[4] = 0;
+	return 1;
+}
+
+/* The key of a setting for the application with this creator code, NAME.<creator>. NULL when there is none. */
+static const char *app_key(uint32_t creator, const char *name, char *key, size_t size)
+{
+	char code[5];
+
+	if (!creator_code(creator, code))
+		return NULL;
 	return snprintf(key, size, "%s.%s", name, code) < (int)size ? key : NULL;
 }
 
@@ -248,7 +259,33 @@ static int read_scale(const struct routines *r, const char *key)
 	return n >= 1 && n <= CLASSIC_SCREEN_MAX_SCALE ? n : 0;
 }
 
-/* A depth setting (a number or a numeric string): 8, 16 or 32, 0 when there is none or it is another number */
+int classic_screen_parse_depth(const char *spec)
+{
+	char *end;
+	long n;
+
+	if (!spec)
+		return 0;
+	if (!spec[0] || !strcmp(spec, "auto") || !strcmp(spec, "Auto") || !strcmp(spec, "AUTO"))
+		return CLASSIC_DEPTH_AUTOMATIC;
+	n = strtol(spec, &end, 10);
+	if (end == spec || *end)
+		return 0;
+	return classic_screen_valid_depth((int)n) ? (int)n : 0;
+}
+
+int classic_screen_valid_depth(int depth)
+{
+	return depth == 1 || depth == 2 || depth == 4 || depth == 8 || depth == 16 || depth == 32;
+}
+
+int classic_screen_auto_depth(int colour_evidence, int has_size)
+{
+	return colour_evidence || has_size ? CLASSIC_AUTO_COLOUR_DEPTH : 1;
+}
+
+/* A depth setting (a number, or a string: a number or "auto"): a depth of classic_screen_valid_depth, CLASSIC_DEPTH_AUTOMATIC for
+   "auto", 0 when there is none or it is something else (the next setting down decides) */
 static int read_depth(const struct routines *r, const char *key)
 {
 	const void *v = copy_value(r, key);
@@ -258,20 +295,17 @@ static int read_depth(const struct routines *r, const char *key)
 	if (!v)
 		return 0;
 	if (r->type_id(v) == r->number_type()) {
-		if (!r->number_value(v, CF_NUMBER_INT, &n))
+		if (!r->number_value(v, CF_NUMBER_INT, &n) || !classic_screen_valid_depth(n))
 			n = 0;
 	} else if (r->type_id(v) == r->string_type() && r->string_text(v, spec, sizeof spec, CF_UTF8)) {
-		n = atoi(spec);
+		n = classic_screen_parse_depth(spec);
 	}
 	r->release(v);
-	return n == 8 || n == 16 || n == 32 ? n : 0;
+	return n;
 }
 
-/* Sets the main screen to the depth of ClassicScreenDepth.<creator>, else ClassicScreenDepth. A program of the time of 256 and
-   thousands of colors may draw into the memory of the screen at those depths only; on the Macs it was written for the user set
-   the depth in the Monitors control panel. SetDepth (Imaging With QuickDraw, "Graphics Devices") says whether the screen takes
-   it. Without a setting the screen stays as it is. */
-static void apply_depth(const struct routines *r, uint32_t creator)
+/* The depth the user set: ClassicScreenDepth.<creator>, else ClassicScreenDepth; CLASSIC_DEPTH_AUTOMATIC for "auto" or no setting */
+static int setting_depth(const struct routines *r, uint32_t creator)
 {
 	char key[48];
 	int depth = 0;
@@ -280,12 +314,181 @@ static void apply_depth(const struct routines *r, uint32_t creator)
 		depth = read_depth(r, key);
 	if (!depth)
 		depth = read_depth(r, CLASSIC_SCREEN_DEPTH_KEY);
-	if (depth)
-		r->set_depth(r->main_device(), (int16_t)depth, 0, 0);
+	return depth ? depth : CLASSIC_DEPTH_AUTOMATIC;
+}
+
+/* The resource types that only a program of the time of Color QuickDraw has (Imaging With QuickDraw, "Color QuickDraw" and "Color
+   Manager"; Macintosh Toolbox Essentials: the color tables of windows, controls, dialogs, alerts, menus and items, the color icons of
+   the Finder; Inside Macintosh volume V: color cursors, icons and patterns, palettes) */
+static const char *const colour_types[] = {
+	"cicn", "clut", "pltt", "ppat", "crsr", "icl4", "icl8", "ics4", "ics8", "wctb", "cctb", "dctb", "actb", "mctb", "ictb", "fctb",
+};
+
+/* A PICT of the version 2 format (Imaging With QuickDraw, "Pictures", the picture format: after the size and the frame, the opcode of
+   the version, $0011, and the version 2 opcode $02FF). Version 1 has $11 $01 there. */
+static int pict_version2(const struct routines *r)
+{
+	int16_t count = r->count1_resources(FOURCC('P', 'I', 'C', 'T')), i;
+	int found = 0;
+
+	for (i = 1; i <= count && !found; i++) {
+		char **h = r->get1_ind_resource(FOURCC('P', 'I', 'C', 'T'), i);
+
+		if (!h)
+			continue;
+		if (*h && r->handle_size(h) >= 14) {
+			const uint8_t *p = (const uint8_t *)*h;
+
+			found = p[10] == 0x00 && p[11] == 0x11 && p[12] == 0x02 && p[13] == 0xFF;
+		}
+		r->release_resource(h);
+	}
+	return found;
+}
+
+/* The colour evidence of the application's resource file: the names of the types of colour_types it has, then "version 2 PICT", in
+   text (", " between them; empty for none). Nonzero when there is any. */
+static int colour_evidence(const struct routines *r, char *text, size_t size)
+{
+	size_t i, used = 0;
+	int any = 0;
+
+	text[0] = 0;
+	for (i = 0; i < sizeof colour_types / sizeof colour_types[0]; i++) {
+		const char *t = colour_types[i];
+
+		if (r->count1_resources(FOURCC(t[0], t[1], t[2], t[3])) <= 0)
+			continue;
+		used += (size_t)snprintf(text + used, used < size ? size - used : 0, "%s%s", any ? ", " : "", t);
+		any = 1;
+	}
+	if (!any && pict_version2(r)) {
+		snprintf(text, size, "version 2 PICT");
+		any = 1;
+	}
+	if (used >= size && size > 0)
+		text[size - 1] = 0;
+	return any;
+}
+
+int classic_screen_depth_note(char *text, size_t size, const char *name, uint32_t creator, int depth, const char *evidence, int has_size)
+{
+	char who[32], why[160], code[5];
+	int printable = creator_code(creator, code);
+
+	if (printable)
+		snprintf(who, sizeof who, "creator '%s'", code);
+	else
+		snprintf(who, sizeof who, "no creator code");
+	if (depth == 1)
+		snprintf(why, sizeof why, "it has no colour resources and no SIZE resource");
+	else if (evidence && evidence[0])
+		snprintf(why, sizeof why, "it has colour resources (%s)", evidence);
+	else if (has_size)
+		snprintf(why, sizeof why, "it has a SIZE resource (it was written for MultiFinder or later)");
+	else
+		snprintf(why, sizeof why, "of its resources");
+	return snprintf(text, size, "classic: \"%s\" (%s) gets a %s screen because %s; choose another depth for %s in System Settings > Darling > Classic.\n",
+		name ? name : "", who, depth == 1 ? "black-and-white" : "256-colour", why, printable ? "it" : "all classic programs");
+}
+
+/* The depth of a 68K application: the setting (setting_depth) or, when it says automatic, the rule of classic_screen_auto_depth, which
+   is then reported on log as the one line of classic_screen_depth_note */
+static int choose_68k_depth(const struct routines *r, uint32_t creator, const char *name, int has_size, FILE *log)
+{
+	char evidence[128], note[512];
+	int depth = setting_depth(r, creator), colour;
+
+	if (depth != CLASSIC_DEPTH_AUTOMATIC)
+		return depth;
+	colour = colour_evidence(r, evidence, sizeof evidence);
+	depth = classic_screen_auto_depth(colour, has_size);
+	if (log) {
+		classic_screen_depth_note(note, sizeof note, name, creator, depth, evidence, has_size);
+		fputs(note, log);
+	}
+	return depth;
+}
+
+/* The depth of ClassicScreenDepth.<creator>, else ClassicScreenDepth, for a PowerPC application: the screen is set to it (SetDepth) at
+   launch. Automatic leaves the screen at the display's depth. */
+static void apply_powerpc_depth(const struct routines *r, uint32_t creator, int *depth_out)
+{
+	int depth = setting_depth(r, creator);
+
+	if (depth == CLASSIC_DEPTH_AUTOMATIC)
+		return;
+	if (depth_out)
+		*depth_out = depth;
+	r->set_depth(r->main_device(), (int16_t)depth, 0, 0);
+}
+
+/* The optional routines of the list of programs (record_program); a host without them keeps no list */
+struct list_routines {
+	void (*set_app_value)(const void *key, const void *value, const void *domain);
+	uint8_t (*app_synchronize)(const void *domain);
+	void *(*dictionary_create)(const void *allocator, long capacity, const void *key_callbacks, const void *value_callbacks);
+	void *(*dictionary_copy)(const void *allocator, long capacity, const void *dictionary);
+	unsigned long (*dictionary_type)(void);
+	const void *(*dictionary_value)(const void *dictionary, const void *key);
+	void (*dictionary_set)(void *dictionary, const void *key, const void *value);
+	uint8_t (*equal)(const void *a, const void *b);
+	const void *key_callbacks, *value_callbacks;
+};
+
+/* Records the application in ClassicKnownPrograms (a dictionary of creator code to name in the domain of the settings), where System
+   Settings finds the programs that can be given a depth of their own. Written only when the name it has for the creator differs. */
+static void record_program(const struct routines *r, const struct cfm_host *host, uint32_t creator, const char *name)
+{
+	struct list_routines l;
+	char code[5];
+	const void *list, *k, *v, *d, *key, *known;
+	void *copy = NULL;
+
+	if (!name || !name[0] || !creator_code(creator, code))
+		return;
+#define FIND(field, sym) ((l.field = (__typeof__(l.field))host->find_routine(host->ctx, sym)) != NULL)
+	if (!(FIND(set_app_value, "CFPreferencesSetAppValue") && FIND(app_synchronize, "CFPreferencesAppSynchronize")
+		&& FIND(dictionary_create, "CFDictionaryCreateMutable") && FIND(dictionary_copy, "CFDictionaryCreateMutableCopy")
+		&& FIND(dictionary_type, "CFDictionaryGetTypeID") && FIND(dictionary_value, "CFDictionaryGetValue")
+		&& FIND(dictionary_set, "CFDictionarySetValue") && FIND(equal, "CFEqual")
+		&& FIND(key_callbacks, "kCFTypeDictionaryKeyCallBacks") && FIND(value_callbacks, "kCFTypeDictionaryValueCallBacks")))
+		return;
+#undef FIND
+	list = copy_value(r, CLASSIC_KNOWN_PROGRAMS_KEY);
+	k = r->string_create(NULL, code, CF_UTF8);
+	v = r->string_create(NULL, name, CF_UTF8);
+	d = r->string_create(NULL, CLASSIC_SCREEN_DOMAIN, CF_UTF8);
+	key = r->string_create(NULL, CLASSIC_KNOWN_PROGRAMS_KEY, CF_UTF8);
+	if (k && v && d && key) {
+		int is_dictionary = list && r->type_id(list) == l.dictionary_type();
+
+		known = is_dictionary ? l.dictionary_value(list, k) : NULL;
+		if (!known || !l.equal(known, v)) {
+			copy = is_dictionary ? l.dictionary_copy(NULL, 0, list) : l.dictionary_create(NULL, 0, l.key_callbacks, l.value_callbacks);
+			if (copy) {
+				l.dictionary_set(copy, k, v);
+				l.set_app_value(key, copy, d);
+				l.app_synchronize(d);
+			}
+		}
+	}
+	if (copy)
+		r->release(copy);
+	if (list)
+		r->release(list);
+	if (k)
+		r->release(k);
+	if (v)
+		r->release(v);
+	if (d)
+		r->release(d);
+	if (key)
+		r->release(key);
 }
 
 int classic_screen_choose(const char *path, const struct cfm_file *file, const struct cfm_host *host, const char *name,
-	uint8_t *lowmem, int powerpc)
+	uint8_t *lowmem, int powerpc, FILE *log, int *depth_out)
 {
 	/* The desktop pattern of the classic screen: the standard gray (Inside Macintosh volume I, Window Manager: the desktop is
 	   painted with DeskPattern) */
@@ -294,18 +497,26 @@ int classic_screen_choose(const char *path, const struct cfm_file *file, const s
 	enum classic_setting app = CLASSIC_SETTING_UNSET, global;
 	uint32_t creator;
 	uint16_t flags = 0;
-	int has_size, wanted, width, height, scale;
+	int has_size, wanted, width, height, scale, depth = 0;
 	char key[48], app_spec[32], global_spec[32];
 	const char *size_app = NULL, *size_global = NULL;
 
+	if (depth_out)
+		*depth_out = 0;
 	if (!bind(&r, host))
 		return 0;
 	creator = classic_screen_creator(path, file, host);
+	record_program(&r, host, creator, name);
 	if (app_key(creator, CLASSIC_SCREEN_KEY, key, sizeof key))
 		app = read_setting(&r, key);
 	global = read_setting(&r, CLASSIC_SCREEN_KEY);
 	has_size = size_flags(&r, &flags);
 	wanted = classic_screen_wanted(app, global, has_size, flags);
+	/* the depth: a 68K application's is set by InitGraf (classic_init.h), a PowerPC application's here */
+	if (!powerpc)
+		depth = choose_68k_depth(&r, creator, name, has_size, log);
+	if (depth_out)
+		*depth_out = depth;
 	/* the size and the scale: the application's own setting, then the one for every application */
 	if (app_key(creator, CLASSIC_SCREEN_SIZE_KEY, key, sizeof key) && read_text(&r, key, app_spec, sizeof app_spec))
 		size_app = app_spec;
@@ -316,17 +527,20 @@ int classic_screen_choose(const char *path, const struct cfm_file *file, const s
 		/* windows of the window system: the screen they sit in is of the size, not of the host display (0: the display's own) */
 		if (width && height)
 			r.display_size((int16_t)width, (int16_t)height);
-		apply_depth(&r, creator);
+		if (powerpc)
+			apply_powerpc_depth(&r, creator, depth_out);
 		return 0;
 	}
 	scale = classic_screen_pick_scale(app_key(creator, CLASSIC_SCREEN_SCALE_KEY, key, sizeof key) ? read_scale(&r, key) : 0,
 		read_scale(&r, CLASSIC_SCREEN_SCALE_KEY));
 	if (r.screen_begin((int16_t)width, (int16_t)height, (int16_t)scale, name, gray,
 			(uint8_t)(has_size && (flags & CLASSIC_SIZE_HIGH_LEVEL_EVENT_AWARE) != 0)) != 0) {
-		apply_depth(&r, creator);
+		if (powerpc)
+			apply_powerpc_depth(&r, creator, depth_out);
 		return 0;
 	}
-	apply_depth(&r, creator);
+	if (powerpc)
+		apply_powerpc_depth(&r, creator, depth_out);
 	{
 		uint8_t bar[2] = { 0, CLASSIC_MBAR_HEIGHT };
 
