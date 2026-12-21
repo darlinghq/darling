@@ -1,1 +1,1 @@
-../../../../../../../../../src/external/libnotify/notify_private.h
+../../../../../../../../src/external/libnotify/notify_private.h
