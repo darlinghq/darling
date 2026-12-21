@@ -577,3 +577,208 @@ vImage_Error vImageConvert_PlanarFToBGRX8888(const vImage_Buffer *blue, const vI
     const Port s[] = { PLANE(blue, 4), PLANE(green, 4), PLANE(red, 4), CONSTANT(&a) };
     return planes_to_four(s, 4, dest, 1, maxFloat, minFloat, 3, flags, planar_f_to_u8_kernel);
 }
+
+// ---- 16-bit integers ----
+
+typedef struct { float offset, scale; } Affine;
+
+EACH_CHANNEL(u16_to_f_kernel, const Affine *a = ctx; out[c].f = (float)in[c].u16 * a->scale + a->offset)
+EACH_CHANNEL(s16_to_f_kernel, const Affine *a = ctx; out[c].f = (float)in[c].s16 * a->scale + a->offset)
+
+// SATURATED_CLIP((v - offset) / scale + 0.5). The sum is rounded down, so that negative integers survive the
+// documented lossless round trip with vImageConvert_16SToF. GUESS: NaN gives 0.
+static long unscale(float v, const Affine *a, float low, float high) {
+    float r = floorf((v - a->offset) / a->scale + 0.5f);
+    if (isnan(r))
+        return 0;
+    return (long)fminf(fmaxf(r, low), high);
+}
+
+EACH_CHANNEL(f_to_u16_kernel, out[c].u16 = (uint16_t)unscale(in[c].f, ctx, 0.0f, 65535.0f))
+EACH_CHANNEL(f_to_s16_kernel, out[c].s16 = (int16_t)unscale(in[c].f, ctx, -32768.0f, 32767.0f))
+
+static vImage_Error planar_convert(const vImage_Buffer *src, size_t srcSize, const vImage_Buffer *dest,
+        size_t dstSize, vImage_Flags flags, vImage_Flags allowed, Kernel kernel, const void *ctx) {
+    const Port s = PLANE(src, srcSize), d = PLANE(dest, dstSize);
+    return convert(&s, 1, srcSize, &d, 1, dstSize, flags, allowed, kernel, ctx);
+}
+
+#define SCALED_CONVERTER(name, srcSize, dstSize, kernel) \
+    vImage_Error name(const vImage_Buffer *src, const vImage_Buffer *dest, float offset, float scale, \
+                      vImage_Flags flags) { \
+        const Affine a = { offset, scale }; \
+        return planar_convert(src, srcSize, dest, dstSize, flags, LENIENT_FLAGS, kernel, &a); \
+    }
+
+#define CONVERTER(name, srcSize, dstSize, allowed, kernel) \
+    vImage_Error name(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags) { \
+        return planar_convert(src, srcSize, dest, dstSize, flags, allowed, kernel, NULL); \
+    }
+
+SCALED_CONVERTER(vImageConvert_16UToF, 2, 4, u16_to_f_kernel)
+SCALED_CONVERTER(vImageConvert_16SToF, 2, 4, s16_to_f_kernel)
+SCALED_CONVERTER(vImageConvert_FTo16U, 4, 2, f_to_u16_kernel)
+SCALED_CONVERTER(vImageConvert_FTo16S, 4, 2, f_to_s16_kernel)
+
+static uint16_t widen8(uint8_t v) { return (uint16_t)((v * 65535u + 127u) / 255u); }
+static uint8_t narrow16(uint16_t v) { return (uint8_t)((v * 255u + 32767u) / 65535u); }
+
+EACH_CHANNEL(u8_to_u16_kernel, out[c].u16 = widen8(in[c].u8))
+EACH_CHANNEL(u16_to_u8_kernel, out[c].u8 = narrow16(in[c].u16))
+
+CONVERTER(vImageConvert_Planar8To16U, 1, 2, LENIENT_FLAGS, u8_to_u16_kernel)
+CONVERTER(vImageConvert_16UToPlanar8, 2, 1, LENIENT_FLAGS, u16_to_u8_kernel)
+
+vImage_Error vImageConvert_Planar16UtoPlanar8_dithered(const vImage_Buffer *src, const vImage_Buffer *dest,
+        int dither, vImage_Flags flags) {
+    const Port s = PLANE(src, 2), d = PLANE(dest, 1);
+    return convert_dithered(&s, 1, 2, &d, flags, dither, NULL, u16_to_u8_kernel, NULL);
+}
+
+vImage_Error vImageConvert_RGB16UtoRGB888_dithered(const vImage_Buffer *src, const vImage_Buffer *dest,
+        int dither, vImage_Flags flags) {
+    const Port s[] = { PART(src, 0, 3, 2), PART(src, 1, 3, 2), PART(src, 2, 3, 2) };
+    const Port d[] = { PART(dest, 0, 3, 1), PART(dest, 1, 3, 1), PART(dest, 2, 3, 1) };
+    return convert_dithered(s, 3, 2, d, flags, dither, NULL, u16_to_u8_kernel, NULL);
+}
+
+// Permute the converted channels, then replace those named in copyMask (top is the bit of the first
+// destination channel) with the background colour.
+typedef struct {
+    uint8_t permute[4];
+    uint8_t mask, top;
+    uint16_t background[4];
+} Select;
+
+static void select_u16_to_u8_kernel(const Sample in[4], Sample out[4], const void *ctx) {
+    const Select *s = ctx;
+    for (int c = 0; c < 4; c++)
+        out[c].u8 = (s->mask & (s->top >> c)) ? (uint8_t)s->background[c] : narrow16(in[s->permute[c] & 3].u16);
+}
+
+static void select_u8_to_u16_kernel(const Sample in[4], Sample out[4], const void *ctx) {
+    const Select *s = ctx;
+    for (int c = 0; c < 4; c++)
+        out[c].u16 = (s->mask & (s->top >> c)) ? s->background[c] : widen8(in[s->permute[c] & 3].u8);
+}
+
+// n is the number of entries in permuteMap.
+static vImage_Error select_channels(const Port *src, int nsrc, size_t srcSize, const Port *dst, int ndst,
+        size_t dstSize, vImage_Flags flags, const uint8_t *permuteMap, int n, const Select *select, Kernel kernel) {
+    int work;
+    vImage_Error error = check(src, nsrc, dst, ndst, flags, STRICT_FLAGS, &work);
+    if (!work)
+        return error;
+    for (int i = 0; i < n; i++) {
+        if (permuteMap[i] > 3)
+            return kvImageInvalidParameter;
+    }
+    run(src, nsrc, srcSize, dst, ndst, dstSize, kernel, select);
+    return kvImageNoError;
+}
+
+vImage_Error vImageConvert_ARGB16UToARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest,
+        const uint8_t permuteMap[4], uint8_t copyMask, const Pixel_8888 backgroundColor, vImage_Flags flags) {
+    if (!permuteMap || !backgroundColor)
+        return kvImageNullPointerArgument;
+    const Port s[] = { PART(src, 0, 4, 2), PART(src, 1, 4, 2), PART(src, 2, 4, 2), PART(src, 3, 4, 2) };
+    const Port d[] = { PART(dest, 0, 4, 1), PART(dest, 1, 4, 1), PART(dest, 2, 4, 1), PART(dest, 3, 4, 1) };
+    Select sel = { {0}, copyMask, 0x8, {0} };
+    memcpy(sel.permute, permuteMap, 4);
+    for (int c = 0; c < 4; c++)
+        sel.background[c] = backgroundColor[c];
+    return select_channels(s, 4, 2, d, 4, 1, flags, permuteMap, 4, &sel, select_u16_to_u8_kernel);
+}
+
+vImage_Error vImageConvert_RGB16UToARGB8888(const vImage_Buffer *src, const vImage_Buffer *dest,
+        const uint8_t permuteMap[4], uint8_t copyMask, const Pixel_8888 backgroundColor, vImage_Flags flags) {
+    if (!permuteMap || !backgroundColor)
+        return kvImageNullPointerArgument;
+    const uint16_t opaque = 65535;
+    const Port s[] = { CONSTANT(&opaque), PART(src, 0, 3, 2), PART(src, 1, 3, 2), PART(src, 2, 3, 2) };
+    const Port d[] = { PART(dest, 0, 4, 1), PART(dest, 1, 4, 1), PART(dest, 2, 4, 1), PART(dest, 3, 4, 1) };
+    Select sel = { {0}, copyMask, 0x8, {0} };
+    memcpy(sel.permute, permuteMap, 4);
+    for (int c = 0; c < 4; c++)
+        sel.background[c] = backgroundColor[c];
+    return select_channels(s, 4, 2, d, 4, 1, flags, permuteMap, 4, &sel, select_u16_to_u8_kernel);
+}
+
+vImage_Error vImageConvert_ARGB8888ToARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest,
+        const uint8_t permuteMap[4], uint8_t copyMask, const Pixel_ARGB_16U backgroundColor, vImage_Flags flags) {
+    if (!permuteMap || !backgroundColor)
+        return kvImageNullPointerArgument;
+    const Port s[] = { PART(src, 0, 4, 1), PART(src, 1, 4, 1), PART(src, 2, 4, 1), PART(src, 3, 4, 1) };
+    const Port d[] = { PART(dest, 0, 4, 2), PART(dest, 1, 4, 2), PART(dest, 2, 4, 2), PART(dest, 3, 4, 2) };
+    Select sel = { {0}, copyMask, 0x8, {0} };
+    memcpy(sel.permute, permuteMap, 4);
+    memcpy(sel.background, backgroundColor, sizeof(sel.background));
+    return select_channels(s, 4, 1, d, 4, 2, flags, permuteMap, 4, &sel, select_u8_to_u16_kernel);
+}
+
+vImage_Error vImageConvert_ARGB8888ToRGB16U(const vImage_Buffer *src, const vImage_Buffer *dest,
+        const uint8_t permuteMap[3], uint8_t copyMask, const Pixel_16U backgroundColor[3], vImage_Flags flags) {
+    if (!permuteMap || !backgroundColor)
+        return kvImageNullPointerArgument;
+    const Port s[] = { PART(src, 0, 4, 1), PART(src, 1, 4, 1), PART(src, 2, 4, 1), PART(src, 3, 4, 1) };
+    const Port d[] = { PART(dest, 0, 3, 2), PART(dest, 1, 3, 2), PART(dest, 2, 3, 2) };
+    Select sel = { {0}, copyMask, 0x4, {0} };
+    memcpy(sel.permute, permuteMap, 3);
+    memcpy(sel.background, backgroundColor, 3 * sizeof(uint16_t));
+    return select_channels(s, 4, 1, d, 3, 2, flags, permuteMap, 3, &sel, select_u8_to_u16_kernel);
+}
+
+vImage_Error vImageConvert_ARGB16UtoARGB8888_dithered(const vImage_Buffer *src, const vImage_Buffer *dest,
+        int dither, const uint8_t permuteMap[4], vImage_Flags flags) {
+    if (!permuteMap)
+        return kvImageNullPointerArgument;
+    const Port s[] = { PART(src, 0, 4, 2), PART(src, 1, 4, 2), PART(src, 2, 4, 2), PART(src, 3, 4, 2) };
+    const Port d[] = { PART(dest, 0, 4, 1), PART(dest, 1, 4, 1), PART(dest, 2, 4, 1), PART(dest, 3, 4, 1) };
+    Select sel = { {0}, 0, 0, {0} };
+    memcpy(sel.permute, permuteMap, 4);
+    return convert_dithered(s, 4, 2, d, flags, dither, permuteMap, select_u16_to_u8_kernel, &sel);
+}
+
+// ---- 12-bit packed: two pixels in three bytes, the first in the high bits ----
+
+vImage_Error vImageConvert_12UTo16U(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags) {
+    const Port s = PLANE(src, 2), d = PLANE(dest, 2);
+    int work;
+    vImage_Error error = check(&s, 1, &d, 1, flags, LENIENT_FLAGS, &work);
+    for (vImagePixelCount y = 0; work && y < dest->height; y++) {
+        const uint8_t *in = (const uint8_t *)src->data + y * src->rowBytes;
+        uint8_t *out = (uint8_t *)dest->data + y * dest->rowBytes;
+        for (vImagePixelCount x = 0; x < dest->width; x++) {
+            const uint8_t *p = in + x * 3 / 2;
+            uint32_t v = (x & 1) ? ((uint32_t)(p[0] & 0x0f) << 8) | p[1] : ((uint32_t)p[0] << 4) | (p[1] >> 4);
+            uint16_t wide = (uint16_t)((v * 65535u + (v << 4) + 2055u) >> 12);
+            memcpy(out + x * 2, &wide, 2);
+        }
+    }
+    return error;
+}
+
+// GUESS: with an odd width, the four bits after the last pixel are left unchanged.
+vImage_Error vImageConvert_16UTo12U(const vImage_Buffer *src, const vImage_Buffer *dest, vImage_Flags flags) {
+    const Port s = PLANE(src, 2), d = PLANE(dest, 2);
+    int work;
+    vImage_Error error = check(&s, 1, &d, 1, flags, LENIENT_FLAGS, &work);
+    for (vImagePixelCount y = 0; work && y < dest->height; y++) {
+        const uint8_t *in = (const uint8_t *)src->data + y * src->rowBytes;
+        uint8_t *out = (uint8_t *)dest->data + y * dest->rowBytes;
+        for (vImagePixelCount x = 0; x < dest->width; x++) {
+            uint16_t wide;
+            memcpy(&wide, in + x * 2, 2);
+            uint32_t v = (wide * 4095u + 32767u + (wide >> 4)) >> 16;
+            uint8_t *p = out + x * 3 / 2;
+            if (x & 1) {
+                p[0] = (uint8_t)((p[0] & 0xf0) | (v >> 8));
+                p[1] = (uint8_t)v;
+            } else {
+                p[0] = (uint8_t)(v >> 4);
+                p[1] = (uint8_t)((p[1] & 0x0f) | (v << 4));
+            }
+        }
+    }
+    return error;
+}
