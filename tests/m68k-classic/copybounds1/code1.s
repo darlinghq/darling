@@ -1,6 +1,6 @@
 | SPDX-License-Identifier: GPL-3.0-only
 | Copyright (C) 2026 Lubos Dolezel
-| Copies a rectangle through caller-owned BitMaps whose allocated rows extend beyond their bounds.
+| Copies a rectangle larger than the bounds of caller-owned BitMaps, whose allocated rows extend beyond those bounds: CopyBits clips it to the bounds.
 	.include "copybounds1.inc"
 	.text
 seg1_start:
