@@ -10,9 +10,9 @@
 // observed black-box in src/runningboardd/archive.m. No Apple binary or private source was read.
 static NSString *const kAuditTokenKey = @"_auditToken";
 
-@implementation BSAuditToken {
-	audit_token_t _token;
-}
+_Static_assert(sizeof(audit_token_t) == 8 * sizeof(unsigned int), "audit_token_t layout");
+
+@implementation BSAuditToken
 
 + (BOOL)supportsSecureCoding
 {
