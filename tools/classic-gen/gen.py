@@ -2,7 +2,8 @@
 """Generate the classic Mac OS (68k) trap, low-memory, layout and procInfo tables.
 
 Input is Multiversal's defs/*.yaml (MIT, https://github.com/autc04/multiversal, pinned in
-src/external/multiversal). Output is C headers written to --out; nothing generated is committed.
+src/external/multiversal) and optional in-tree declarations for public entries missing there.
+Output is C headers written to --out; nothing generated is committed.
 
 Sources of the rules: Inside Macintosh (Operating System Utilities, Trap Manager: trap word
 format; PowerPC System Software, Mixed Mode Manager: procInfo bits) and Multiversal's own
@@ -216,13 +217,14 @@ def emit_traps(out, traps, inl, dispatchers, ty):
 
 def lowmem_rows(entries, ty):
     """Low-memory globals sorted by address. Two names for the same address and size are aliases
-    (MacPgm and heapcheck at 0x316); any other overlap is an error."""
+    (MacPgm and heapcheck at 0x316); any other overlap is an error unless the later public
+    declaration explicitly carries allow-overlap."""
     lm = sorted((e for e in entries if e["kind"] == "lowmem"), key=lambda e: (e["body"]["address"], e["body"]["name"]))
     rows, errors, end, prev = [], [], (0, None), None
     for e in lm:
         b = e["body"]
         size = u16(ty.size(b["type"]))
-        if b["address"] < end[0] and (b["address"], size) != prev:
+        if b["address"] < end[0] and (b["address"], size) != prev and not b.get("allow-overlap"):
             errors.append("low memory: %s (0x%X) overlaps %s" % (b["name"], b["address"], end[1]))
         end, prev = max(end, (b["address"] + size, b["name"])), (b["address"], size)
         rows.append("  {%s, %s, 0x%X, %d, %s}," % (c_str(b["name"]), c_str(b["type"]), b["address"], size, c_str(e["file"])))
@@ -357,6 +359,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--defs", required=True, action="append", help="Multiversal defs directory; then (repeatable) in-tree import "
                     "declaration files, whose functions carry a `library:` key (see appearance-101.yaml)")
+    ap.add_argument("--extra-defs", action="append", default=[], help="in-tree public API declarations missing from Multiversal "
+                    "(repeatable; entries extend the generated system tables)")
     ap.add_argument("--out", required=True, help="output directory")
     ap.add_argument("--mapping", help="TSV: trap name, absent|classic|darling|todo (committed by G2/L2)")
     ap.add_argument("--glue", help="write the C glue of the darling traps to this file (plan task G2)")
@@ -369,6 +373,10 @@ def main(argv=None):
         ap.error("a second --defs gives imports, which are written with the glue: give --glue")
     os.makedirs(a.out, exist_ok=True)
     entries, guessed = load(a.defs[0])
+    for d in a.extra_defs:
+        more, gone = load(d, strict=True)
+        entries += more
+        guessed += gone
     declared = []  # the import declaration files: types for the imports only, nothing of them reaches the other tables
     groups = {}  # header prefix -> that file's entries: appearance-101.yaml gives classic_appearance_imports.h
     for d in a.defs[1:]:

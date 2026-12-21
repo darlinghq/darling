@@ -26,7 +26,8 @@ enum classic_res_get {
 };
 
 /* CarbonCore's Resource Manager on Carbon handles (host pointers). get: type, and the ID or the index in arg, or the name (a Pascal
-   string) for the named kinds; for the GetString family only arg is used. Any entry may be NULL: the trap then fails with resNotFound. */
+   string) for the named kinds; for the GetString family only arg is used. new_handle makes a Carbon handle that stays behind a 24-bit
+   program's zone handle, so it is not restricted to the program's address range. Any entry may be NULL. */
 struct classic_res_ops {
 	void *ctx;
 	void *(*get)(void *ctx, enum classic_res_get which, uint32_t type, int32_t arg, const uint8_t *name);
@@ -42,6 +43,7 @@ struct classic_res_ops {
 	void (*set_attrs)(void *ctx, void *h, int16_t attrs);
 	int16_t (*home_file)(void *ctx, void *h);
 	int32_t (*size_on_disk)(void *ctx, void *h);
+	void *(*new_handle)(void *ctx, int32_t size);
 };
 
 struct classic_res_pair {

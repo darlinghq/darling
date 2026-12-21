@@ -84,7 +84,7 @@ private:
 	SInt8 openMode() const { return m_openMode; }
 
 	void addMissingResourcesFrom(Resources& fallback);
-	void save();
+	OSErr save();
 	void add(ResType type, ResID id, const char* name, Handle data);
 	void remove(Handle data);
 

@@ -1044,6 +1044,49 @@ static void check_model(enum classic_model model, const char *label)
 	}
 	teardown(&s);
 
+	/* a poll while a handle of a 24-bit application is locked: Darling's code, which the poll runs, sees the master pointer without its flag
+	   byte, as it does around a trap (the flag bytes are the zone's for the duration) */
+	if (setup(&s, model)) {
+		struct classic_host h = { .ctx = &s.e.host, .map = real_map, .warn = real_warn };
+		uint8_t *zone_host;
+		uint32_t zone_at, at = 0, handle = 0;
+
+		s.l.env.addr_mask = 0x00FFFFFFu;  /* the flag bytes exist only for 24-bit addressing */
+		CHECK("the zone maps", h.map(h.ctx, 0x8000, &zone_host, &zone_at)
+			&& classic_zone_init(&s.l.mem.zone_store, &s.l.env, zone_at, 0x8000, 0x8000));
+		s.l.mem.zone = &s.l.mem.zone_store;
+		s.mem.zone = s.l.mem.zone;
+		at = classic_zone_new_ptr(s.l.mem.zone, 32, 1);
+		handle = classic_zone_new_handle(s.l.mem.zone, 16, 1);
+		CHECK("the zone holds the routine and a handle", at != 0 && handle != 0);
+		if (at && handle) {
+			uint8_t *p = cg_host(&s.l.env, at);
+
+			classic_zone_set_flags(s.l.mem.zone, handle, CLASSIC_FLAG_LOCKED, CLASSIC_FLAG_LOCKED);
+			classic_zone_publish(s.l.mem.zone);
+			memset(&ev, 0, sizeof ev);
+			ev.keys_down[0] = 1;
+			ev.probe_master = cg_host(&s.l.env, handle);
+			/* a trap first, after which the master pointers carry their flag bytes again; then a loop that polls: CLR.L -(SP); _TickCount;
+			   ADDQ.L #4,SP; loop: TST.L (KeyMap).W; BEQ loop; RTS */
+			classic_put16(p, 0x42A7);
+			classic_put16(p + 2, 0xA975);
+			classic_put16(p + 4, 0x588F);
+			classic_put16(p + 6, 0x4AB8);
+			classic_put16(p + 8, 0x0174);
+			classic_put16(p + 10, 0x67FA);
+			classic_put16(p + 12, 0x4E75);
+			snprintf(what, sizeof what, "%s: a poll runs Darling's code with the flag bytes of the master pointers out of sight", label);
+			CHECK(what, run_at(&s, at) == 0 && ev.probe_set > 0 && ev.probe_byte == 0);
+			ev.probe_master = NULL;
+		}
+		classic_zone_free(&s.l.mem.zone_store);
+		s.l.mem.zone = NULL;
+		s.mem.zone = NULL;
+		s.l.env.addr_mask = 0;
+	}
+	teardown(&s);
+
 	/* an exception nobody handles is reported at the pc it stacked */
 	if (setup(&s, model)) {
 		PUT(&s, APP(&s), 0x4E71, 0x4AFC);  /* NOP; ILLEGAL */

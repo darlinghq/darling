@@ -144,6 +144,7 @@ struct OpaqueWindowPtr
 	bool updatePending;      // a kEventWindowUpdate is queued
 	bool inUpdate;
 	RgnHandle updateRegion;
+	RgnHandle updateSavedVisible; // the port's visible region while BeginUpdate clips it to the update region
 	CGrafPtr port;           // 32-bit
 	ControlRef rootControl;  // the Control Manager's root view
 	bool compositing;
@@ -153,6 +154,9 @@ struct OpaqueWindowPtr
 	CGRect controlsDirty[kMaxControlsDirty];   // classic windows: the areas the controls changed in (window coordinates)
 	int controlsDirtyCount;
 	int stripHeight;         // the menu strip above the content (part of the window system's window), 0 for none
+	bool stripResizePending; // the window system's window was resized for the strip, and has not been seen with its new size
+	CGSize stripStaleSize;   // its size before that
+	int stripResizeRetries;  // how often the new size is asked for again when the window system answers with the old one
 	CGContextRef backing;    // 64-bit: the window's pixels
 	int backingWidth, backingHeight;
 	bool appModal;           // BeginAppModalStateForWindow() is in effect
@@ -179,6 +183,8 @@ struct OpaqueWindowPtr
 	struct OpaqueWindowPtr* next;   // behind this one
 	struct OpaqueWindowPtr* ownerWindow;   // the window the window system was told owns this one, NULL for none
 	UInt32 shownSeq;                       // the order the windows were first shown in, 0 before that
+	UInt32 stripMainSeq;                   // the order the windows that can carry the menu strip were last the main window in,
+	                                       // 0 for never (see stripMainWindow)
 };
 
 struct OpaqueWindowGroupRef
@@ -197,6 +203,10 @@ static struct OpaqueWindowPtr* g_appModalWindow; // the window that is applicati
 static WindowRef g_userFocusWindow; // set by SetUserFocusWindow, NULL for kUserFocusAuto
 static CGSWindowID g_keyWindow;     // the window of the process that has the keyboard focus, 0 for none
 static bool g_focusCheckQueued;
+// With the strip in the main window only (see stripMainWindow): the last number given to a window that was made the main window
+// and could carry the strip, and the window made the main one since the strips were checked
+static UInt32 g_stripMainSeq;
+static WindowRef g_stripMainChosen;
 static void windowLeftScreen(WindowRef gone);
 static WindowRef g_classicAnchor;   // the window of a classic program that the program's other windows belong to
 static UInt32 g_shownCounter;
@@ -715,6 +725,15 @@ static void setActive(WindowRef window, bool active)
 	sendWindowEvent(window, active ? kEventWindowHandleActivate : kEventWindowHandleDeactivate);
 }
 
+// The window was made the active window, which is the application's main window (again, or it is about to be): the strip goes to
+// it if it can carry one
+static void mainWindowChosen(WindowRef window)
+{
+	g_stripMainChosen = window;
+	if (_HIMenuStripsMainWindowOnly())
+		_HIMenuStripsChanged();
+}
+
 static bool canActivate(WindowRef window)
 {
 	return !isFloating(window) && layerOfClass(window->windowClass) < 3 &&
@@ -749,6 +768,7 @@ static void activateWindow(WindowRef window)
 	if (previous && previous != window)
 		setActive(previous, false);
 	setActive(window, true);
+	mainWindowChosen(window);
 }
 
 #pragma mark CoreGraphics events
@@ -901,6 +921,25 @@ static void cgsWindowEvent(CGSWindowEventKind kind, CGSWindowID wid, CGRect rect
 				// the window system sized the window: it is the size of the window now
 				window->clamped = false;
 				window->hostShift = CGPointZero;
+			}
+
+			if (window->stripResizePending)
+			{
+				if (CGSizeEqualToSize(rect.size, window->stripStaleSize))
+				{
+					// The window system answers with the size from before the strip came or went: it had not seen that change
+					// yet (a Wayland compositor's configure that crossed it), or it does not let the window change its size. It is
+					// no change of the user's: the content keeps its size, and the new size is asked for once more.
+					if (window->stripResizeRetries > 0)
+					{
+						Rect content = window->content;
+
+						window->stripResizeRetries--;
+						applyBounds(window, &content, 0);
+					}
+					break;
+				}
+				window->stripResizePending = false;
 			}
 
 			Rect now = { (short) (rect.origin.y - offset.y) + window->stripHeight, (short) (rect.origin.x - offset.x),
@@ -1547,6 +1586,21 @@ static Boolean eventIsForWindow(EventRef event, void* info)
 		&& window == info;
 }
 
+// Whether the event is a queued request to update the window. CheckUpdate takes that request out of the Carbon event queue when it
+// turns it into a classic update event; making the entire update region valid does the same.
+static Boolean updateEventIsForWindow(EventRef event, void* info)
+{
+	UInt32 kind = GetEventKind(event);
+
+	return (kind == kEventWindowPaint || kind == kEventWindowUpdate) && eventIsForWindow(event, info);
+}
+
+static void cancelWindowUpdate(WindowRef window)
+{
+	window->updatePending = false;
+	_HIFlushEventsMatching(GetMainEventQueue(), updateEventIsForWindow, window, NULL);
+}
+
 #ifndef __LP64__
 // A window with a picture of its own (SetWindowPic) is drawn by the Window Manager: the update region is erased and the picture
 // drawn into it, and no update event is generated for the program (Inside Macintosh: Toolbox Essentials, Window Manager)
@@ -1614,6 +1668,8 @@ static void destroyWindow(WindowRef window)
 
 	if (g_activeWindow == window)
 		g_activeWindow = NULL;
+	if (g_stripMainChosen == window)
+		g_stripMainChosen = NULL;
 	if (g_userFocusWindow == window)
 		g_userFocusWindow = NULL;
 	if (g_mouseGrab == window)
@@ -1644,6 +1700,8 @@ static void destroyWindow(WindowRef window)
 		CFRelease(window->title);
 	if (window->updateRegion)
 		DisposeRgn(window->updateRegion);
+	if (window->updateSavedVisible)
+		DisposeRgn(window->updateSavedVisible);
 	if (window->backing)
 		CGContextRelease(window->backing);
 #ifndef __LP64__
@@ -2056,6 +2114,10 @@ void ShowWindow(WindowRef window)
 
 	window->visible = true;
 	syncRecord(window);
+	// A window that becomes the active one (see the end) and so the main window gets the strip before it is on the screen, so that
+	// it appears with its frame as it stays (the window system's first frame of it is not one without the strip)
+	if (_HIMenuStripsMainWindowOnly() && canActivate(window) && (!g_activeWindow || frontActivatable() == window))
+		mainWindowChosen(window);
 	orderOnScreen(window);
 	// On the classic screen the port of the window that is shown gets its visible region, and the windows behind it lose what it
 	// covers (Inside Macintosh volume I, Window Manager: ShowWindow recalculates the visible regions of the window and of those
@@ -2430,6 +2492,8 @@ OSStatus ActivateWindow(WindowRef window, Boolean inActivate)
 			g_activeWindow = window;
 		setActive(window, true);
 		window->hilited = true;
+		if (!isFloating(window))
+			mainWindowChosen(window);
 	}
 	else
 	{
@@ -3989,6 +4053,8 @@ OSStatus ValidWindowRect(WindowRef window, const Rect* bounds)
 	RectRgn(rect, bounds);
 	DiffRgn(window->updateRegion, rect, window->updateRegion);
 	DisposeRgn(rect);
+	if (EmptyRgn(window->updateRegion))
+		cancelWindowUpdate(window);
 	return noErr;
 }
 
@@ -4000,7 +4066,41 @@ OSStatus ValidWindowRgn(WindowRef window, RgnHandle region)
 		return paramErr;
 
 	DiffRgn(window->updateRegion, region, window->updateRegion);
+	if (EmptyRgn(window->updateRegion))
+		cancelWindowUpdate(window);
 	return noErr;
+}
+
+// Finds the first visible window, front to back, whose update region is not empty. A window picture is drawn by the Window Manager
+// itself and the scan continues; otherwise the pending request becomes a classic update event (Inside Macintosh: Macintosh Toolbox
+// Essentials, Window Manager, CheckUpdate).
+Boolean CheckUpdate(EventRecord* event)
+{
+	if (!event)
+		return false;
+
+	for (WindowRef window = GetWindowList(); window; window = GetNextWindow(window))
+	{
+		if (!window->visible || window->collapsed || window->appHidden || EmptyRgn(window->updateRegion))
+			continue;
+		cancelWindowUpdate(window);
+		if (_HIWindowHasPicture(window))
+		{
+			drawWindowPicture(window);
+			continue;
+		}
+
+		memset(event, 0, sizeof(*event));
+		event->what = updateEvt;
+		event->message = (UInt32) window;
+		event->when = TickCount();
+		GetGlobalMouse(&event->where);
+		event->modifiers = (EventModifiers) GetCurrentKeyModifiers();
+		if (!(GetCurrentButtonState() & 1))
+			event->modifiers |= btnState;
+		return true;
+	}
+	return false;
 }
 
 // The Window Manager calls of the QuickDraw era that act on the window of the current port. A window's port is its drawing port; a
@@ -4052,17 +4152,40 @@ void ValidRgn(RgnHandle goodRgn)
 
 void BeginUpdate(WindowRef window)
 {
-	if (IsValidWindowPtr(window))
-		window->inUpdate = true;
+	if (!IsValidWindowPtr(window) || window->inUpdate || !window->port)
+		return;
+
+	RgnHandle saved = NewRgn();
+	RgnHandle clipped = NewRgn();
+	if (!saved || !clipped)
+	{
+		if (saved)
+			DisposeRgn(saved);
+		if (clipped)
+			DisposeRgn(clipped);
+		return;
+	}
+	GetPortVisibleRegion(window->port, saved);
+	SectRgn(saved, window->updateRegion, clipped);
+	SetPortVisibleRegion(window->port, clipped);
+	DisposeRgn(clipped);
+	SetEmptyRgn(window->updateRegion);
+	window->updateSavedVisible = saved;
+	window->inUpdate = true;
 }
 
 void EndUpdate(WindowRef window)
 {
 	if (!IsValidWindowPtr(window))
 		return;
-	// What the handlers drew is what was asked for: nothing is left to update
+	if (!window->inUpdate)
+		return;
+	if (window->port && window->updateSavedVisible)
+		SetPortVisibleRegion(window->port, window->updateSavedVisible);
+	if (window->updateSavedVisible)
+		DisposeRgn(window->updateSavedVisible);
+	window->updateSavedVisible = NULL;
 	window->inUpdate = false;
-	SetEmptyRgn(window->updateRegion);
 }
 
 CGrafPtr GetWindowPort(WindowRef window)
@@ -4288,9 +4411,10 @@ OSStatus _HIStandardWindowEventHandler(EventHandlerCallRef call, EventRef event,
 
 #pragma mark Menu strips
 
-// Whether the window carries the menu bar as a strip: a document window with the in-window menu attribute and
-// a title bar on top (as AppKit's +hasMainMenuForStyleMask: asks for a titled window, with no side title bar), while
-// the strips are wanted.
+// Whether the window can carry the menu bar as a strip: a document window with the in-window menu attribute and
+// a title bar on top (as AppKit's +hasMainMenuForStyleMask: asks for a titled window, with no side title bar). It
+// carries it while the strips are wanted, and with the strip in the main window only, while it is the main window
+// (see stripMainWindow).
 static bool windowCanCarryStrip(WindowRef window)
 {
 	// (the classic screen has its menu bar along the top of the screen)
@@ -4310,9 +4434,58 @@ static int windowCountLocked(void)
 	return count;
 }
 
+// Whether the window is shown and could carry the strip, with the lock held
+static bool canCarryShownStripLocked(WindowRef window)
+{
+	return window->visible && !window->collapsed && windowCanCarryStrip(window);
+}
+
+// With the strip in the main window only: the window that carries it. The main window of a Carbon application is its
+// active window (ActiveNonFloatingWindow: Window Manager Reference, and Apple's Window Programming Guide on main and key
+// windows). While the active window cannot carry the strip (a dialog, or there is none) the window that was the main
+// window most recently and could carry it keeps it, as long as it is shown; a window of another framework of the process
+// that was made main more recently takes it (_HIMenuStripGoesToMainWindow). NULL when no window of this framework
+// carries it.
+static WindowRef stripMainWindow(bool wanted)
+{
+	WindowRef chosen = g_stripMainChosen;
+	bool madeMain = false;
+	WindowRef found = NULL;
+
+	g_stripMainChosen = NULL;
+	if (!wanted)
+	{
+		_HIMenuStripGoesToMainWindow(false, false);
+		return NULL;
+	}
+
+	WindowRef active = ActiveNonFloatingWindow();
+
+	pthread_mutex_lock(&g_lock);
+	// The window made main since the last check, or else an active window that was never numbered (it was made main while there
+	// was no menu bar to show)
+	if (!(chosen && isLive(chosen) && canCarryShownStripLocked(chosen)))
+		chosen = active && isLive(active) && canCarryShownStripLocked(active) && active->stripMainSeq == 0 ? active : NULL;
+	if (chosen)
+	{
+		if (chosen->stripMainSeq != g_stripMainSeq || g_stripMainSeq == 0)
+			chosen->stripMainSeq = ++g_stripMainSeq;
+		madeMain = true;
+	}
+	for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)
+	{
+		if (w->stripMainSeq && canCarryShownStripLocked(w) && (!found || w->stripMainSeq > found->stripMainSeq))
+			found = w;
+	}
+	pthread_mutex_unlock(&g_lock);
+	return _HIMenuStripGoesToMainWindow(found != NULL, madeMain) ? found : NULL;
+}
+
 bool _HIWindowsUpdateStrips(void)
 {
 	bool wanted = _HIMenuStripsWanted();
+	bool mainOnly = _HIMenuStripsMainWindowOnly();
+	WindowRef mainWindow = mainOnly ? stripMainWindow(wanted) : NULL;
 	int count = 0;
 
 	pthread_mutex_lock(&g_lock);
@@ -4320,7 +4493,7 @@ bool _HIWindowsUpdateStrips(void)
 
 	for (struct OpaqueWindowPtr* w = g_windows; change && w; w = w->next)
 	{
-		bool carries = wanted && windowCanCarryStrip(w);
+		bool carries = wanted && windowCanCarryStrip(w) && (!mainOnly || w == mainWindow);
 
 		if (carries != (w->stripHeight != 0))
 			change[count++] = w;
@@ -4333,11 +4506,15 @@ bool _HIWindowsUpdateStrips(void)
 
 		if (!IsValidWindowPtr(window))
 			continue;
-		window->stripHeight = (wanted && windowCanCarryStrip(window)) ? kStripHeight : 0;
+		Rect content = window->content;
+
+		window->stripResizePending = !window->screen && !window->clamped;
+		window->stripStaleSize = CGSizeMake(content.right - content.left, content.bottom - content.top + window->stripHeight);
+		window->stripResizeRetries = 1;
+		window->stripHeight = (wanted && windowCanCarryStrip(window) && (!mainOnly || window == mainWindow)) ? kStripHeight : 0;
 
 		// The window system's window changes with the strip, not the content: it is put where it
 		// was, and everything in the content is drawn again (it moved in the window system's window)
-		Rect content = window->content;
 
 		applyBounds(window, &content, 0);
 
@@ -5940,7 +6117,10 @@ void HiliteWindow(WindowRef window, Boolean fHilite)
 	{
 		window->active = true;
 		if (!isFloating(window) && !g_activeWindow)
+		{
 			g_activeWindow = window;
+			mainWindowChosen(window);
+		}
 		_HIControlsWindowActivationChanged(window);
 	}
 }
@@ -6233,6 +6413,9 @@ static void bindWMgrPortToScreen(void)
 	if (!g_wmgrPort || !_HIClassicScreenOn() || !(device = GetMainDevice()) || !(pixels = (*device)->gdPMap) || !*pixels ||
 		!(*pixels)->baseAddr)
 		return;
+	// The scratch world starts as 1 by 1 so that it does not allocate a screen-sized block from the classic heap. Once it borrows
+	// the screen's pixels, its public port rectangle is the screen rectangle all the same.
+	SetPortBounds(g_wmgrPort, &(*device)->gdRect);
 	if (g_wmgrPixels.base == (*pixels)->baseAddr && g_wmgrPixels.rowBytes == (*pixels)->rowBytes &&
 		g_wmgrPixels.depth == (*pixels)->pixelSize)
 		return;
@@ -6257,6 +6440,10 @@ void _HIWindowGetWMgrPort(GrafPtr* wPort)
 		{
 			Rect bounds = (*device)->gdRect;
 
+			// On the classic screen the port is given the screen's pixels below, so the world needs none of its own: a block of
+			// the size of the screen would take that much from the program's heap, which a program of the time has little of.
+			if (_HIClassicScreenOn())
+				SetRect(&bounds, 0, 0, 1, 1);
 			// one bit a pixel, in the program's heap: the pixels of a port outside the classic screen are its own and nothing
 			// shows them (on the classic screen the port is given the screen's, below)
 			if (NewGWorld(&world, 1, &bounds, NULL, NULL, 0) != noErr)

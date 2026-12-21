@@ -34,6 +34,11 @@ extern "C" {
 // Control definition IDs: procID of the controls made with NewControl
 enum {
 	kControlSliderProc = 48,
+	// flags added to kControlSliderProc
+	kControlSliderLiveFeedback = (1 << 0),
+	kControlSliderHasTickMarks = (1 << 1),
+	kControlSliderReverseDirection = (1 << 2),
+	kControlSliderNonDirectional = (1 << 3),
 	kControlScrollBarProc = 384,
 	kControlScrollBarLiveProc = 386,
 	kControlStaticTextProc = 288,

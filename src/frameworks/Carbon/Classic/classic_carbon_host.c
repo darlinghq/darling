@@ -102,6 +102,13 @@ static void *c_new_ptr(void *ctx, int32_t size, int clear)
 
 /* ---- the Resource Manager on Carbon handles (classic_res_ops) ---- */
 
+static void *r_new_handle(void *ctx, int32_t size)
+{
+	struct classic_carbon_host *c = self(ctx);
+
+	return FN(c, NEW_HANDLE, void *(*)(int32_t))(size);
+}
+
 static void *r_get(void *ctx, enum classic_res_get which, uint32_t type, int32_t arg, const uint8_t *name)
 {
 	struct classic_carbon_host *c = self(ctx);
@@ -198,7 +205,7 @@ enum classic_status classic_carbon_host_bind(struct classic_carbon_host *c, cons
 	if (!c->fn[NEW_EMPTY_HANDLE])
 		c->carbon.new_empty_handle = NULL;
 	c->res = (struct classic_res_ops){ .ctx = c, r_get, r_changed, r_write, r_detach, r_load, r_add, r_remove, r_get_info, r_set_info,
-		r_get_attrs, r_set_attrs, r_home_file, r_size_on_disk };
+		r_get_attrs, r_set_attrs, r_home_file, r_size_on_disk, r_new_handle };
 	return CLASSIC_OK;
 }
 

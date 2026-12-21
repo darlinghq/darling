@@ -27,6 +27,7 @@ add_subdirectory(src/Metadata)
 add_subdirectory(src/OSServices)
 add_subdirectory(src/SearchKit)
 add_subdirectory(src/SharedFileList)
+add_subdirectory(src/WebServicesCore)
 
 generate_sdk_framework(CoreServices
     VERSION ${FRAMEWORK_VERSION}
@@ -50,6 +51,7 @@ add_framework(CoreServices
 		Metadata
 		SearchKit
 		SharedFileList
+		WebServicesCore
 		OSServices
 		system
 		CoreFoundation
@@ -70,6 +72,7 @@ set(DictionaryServices_BUILD ${CMAKE_CURRENT_BINARY_DIR}/src/DictionaryServices/
 set(Metadata_BUILD ${CMAKE_CURRENT_BINARY_DIR}/src/Metadata/Metadata)
 set(SearchKit_BUILD ${CMAKE_CURRENT_BINARY_DIR}/src/SearchKit/SearchKit)
 set(SharedFileList_BUILD ${CMAKE_CURRENT_BINARY_DIR}/src/SharedFileList/SharedFileList)
+set(WebServicesCore_BUILD ${CMAKE_CURRENT_BINARY_DIR}/src/WebServicesCore/WebServicesCore)
 
 reexport(CoreServices FSEvents ${FSEvents_BUILD})
 reexport(CoreServices LaunchServices ${LaunchServices_BUILD})
@@ -81,6 +84,7 @@ reexport(CoreServices DictionaryServices ${DictionaryServices_BUILD})
 reexport(CoreServices Metadata ${Metadata_BUILD})
 reexport(CoreServices SearchKit ${SearchKit_BUILD})
 reexport(CoreServices SharedFileList ${SharedFileList_BUILD})
+reexport(CoreServices WebServicesCore ${WebServicesCore_BUILD})
 reexport(CoreServices OSServices ${OSServices_BUILD})
 
 # The umbrella's ppc slice re-exports the frameworks under it that have a ppc slice

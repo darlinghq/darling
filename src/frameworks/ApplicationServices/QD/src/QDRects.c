@@ -97,6 +97,34 @@ void SetPt(Point *pt, short h, short v) {
 	pt->v = v;
 }
 
+// PtToAngle: clockwise degrees from 12 o'clock. The point is measured in the rectangle's proportions, so a line through
+// any top-right corner is 45 degrees even when the rectangle is not square (Inside Macintosh: Imaging With QuickDraw,
+// "PtToAngle"). Doubling the coordinates represents the center of an odd-sized rectangle without truncating it.
+void PtToAngle(const Rect *r, Point pt, short *angle) {
+	double width, height, x, y, degrees;
+	long rounded;
+
+	if (!r || !angle)
+		return;
+	width = (double)r->right - r->left;
+	height = (double)r->bottom - r->top;
+	if (width == 0 || height == 0) {
+		*angle = 0;
+		return;
+	}
+	x = ((double)pt.h * 2 - r->left - r->right) / width;
+	y = ((double)pt.v * 2 - r->top - r->bottom) / height;
+	if (x == 0 && y == 0) {
+		*angle = 0;
+		return;
+	}
+	degrees = atan2(x, -y) * (180.0 / M_PI);
+	if (degrees < 0)
+		degrees += 360.0;
+	rounded = lround(degrees) % 360;
+	*angle = (short)rounded;
+}
+
 // DeltaPoint(ptA, ptB): the difference of two points as one long, the vertical
 // difference ptA.v - ptB.v in the high-order word and the horizontal
 // difference ptA.h - ptB.h in the low-order word. Each difference wraps within

@@ -25,8 +25,10 @@ enum {
 	PB_IODIRID = 48,                                        /* ioDirID of the HFS records; ioFlNum of the old file record, ioWDDirID */
 	PB_IOWDPROCID = 28, PB_IOWDINDEX = 26, PB_IOWDVREFNUM = 32,
 	PB_IOVOLINDEX = 28, PB_IOVLSBKUP = 34, PB_IOVBKUP = 72, PB_IOVFNDRINFO = 90,                                    /* ioVFndrInfo of HVolumeParam: the volume's Finder information, 32 bytes */
-	PB_VOLUME_END = 64, PB_HVOLUME_END = 122,               /* the sizes of the old volume record (VolumeParam) and of HVolumeParam */
-	PB_VOLSLOTS_FIRST = 24, PB_VOLSLOTS_END = 52,           /* the fields PBHGetVol writes beyond the name and the volume */
+	PB_VOLUME_END = 64,                                     /* the size of the old volume record (VolumeParam); HVolumeParam is 122 bytes */
+	PB_IOPARAM_END = 50, PB_FILEPARAM_END = 80,             /* the sizes of the old I/O record (IOParam: open, create, delete, rename, lock, volume) and of FileParam */
+	PB_RECORD_MAX = 128,                                    /* the longest record an old call is served with: HVolumeParam, 122 bytes */
+	OLD_NAME_MAX = 31, NAME_BUFFER = 256,                   /* the longest name an old call returns (Str31), and a Pascal string buffer */
 	ROOT_DIR_ID = 2,                                        /* fsRtDirID */
 	STARTUP_VREF = -100,                                    /* kBootVolumeRefNum: the startup volume */
 	FSSPEC_SIZE = 70,
@@ -225,28 +227,83 @@ static int16_t volume_style(int16_t (*call)(void *), void *block, int answers_vr
 	return err;
 }
 
-#define OLD_STYLE(name, darling, keep) int16_t classic_##name(void *pb) { return old_style(darling, pb, keep); }
+/* An old call whose record is shorter than the HFS record of the call that serves it (Inside Macintosh: Files: IOParam is 50 bytes, FileParam
+   80, VolumeParam 64, where HVolumeParam is 122): the HFS call runs on a copy of the old record in a zeroed block of the longest HFS record, and
+   only the old record's own bytes are taken back. A program keeps its old record in a frame of its own, so what follows it is other data of the
+   program, which the HFS call would overwrite (and the directory ID slot of the HFS record is in the last bytes of an IOParam). */
+static int16_t old_record(int16_t (*serve)(void *), void *block, size_t old_size)
+{
+	uint8_t copy[PB_RECORD_MAX];
+	int16_t err;
+
+	if (block == NULL)
+		return PARAM_ERR;
+	memset(copy, 0, sizeof copy);
+	memcpy(copy, block, old_size);
+	err = serve(copy);
+	memcpy(block, copy, old_size);
+	return err;
+}
+
+/* A call that returns a name at the Pascal string pointer at offset in its record: the buffer of a program is a Str31 (Inside Macintosh: Files),
+   while the host's names are up to 255 characters. Carbon's File Manager shortens the names these calls return to 31 characters itself (as macOS does, with
+   the item's ID), so this is the guard of the program's buffer for a name that still comes back longer. The call writes the name into a buffer of its own, which
+   holds the name given at first (a name may be an argument as well), and the program's buffer gets the name only if the call changed it, cut to 31
+   characters. The scratch is static: the classic layer runs on one thread, and the address stays below 4 GiB as the 32-bit pointer field needs. */
+static int16_t limit_name(int16_t (*call)(void *), void *block, unsigned offset)
+{
+	static uint8_t given[NAME_BUFFER];
+	uint8_t *pb = block, *name, before[NAME_BUFFER];
+	int16_t err;
+
+	if (pb == NULL)
+		return PARAM_ERR;
+	name = (uint8_t *)(uintptr_t)classic_get32(pb + offset);
+	if (name == NULL)
+		return call(pb);
+	memset(given, 0, sizeof given);
+	memcpy(given, name, 1u + name[0]);
+	memcpy(before, given, sizeof before);
+	classic_put32(pb + offset, (uint32_t)(uintptr_t)given);
+	err = call(pb);
+	classic_put32(pb + offset, (uint32_t)(uintptr_t)name);
+	if (memcmp(given, before, sizeof before) != 0) {
+		name[0] = given[0] > OLD_NAME_MAX ? OLD_NAME_MAX : given[0];
+		memcpy(name + 1, given + 1, name[0]);
+	}
+	return err;
+}
+
+static int16_t named_PBHGetFInfoSync(void *pb) { return limit_name(PBHGetFInfoSync, pb, PB_IONAMEPTR); }
+static int16_t named_PBGetCatInfoSync(void *pb) { return limit_name(PBGetCatInfoSync, pb, PB_IONAMEPTR); }
+static int16_t named_PBHGetVInfoSync(void *pb) { return limit_name(PBHGetVInfoSync, pb, PB_IONAMEPTR); }
+static int16_t named_PBHGetVolSync(void *pb) { return limit_name(PBHGetVolSync, pb, PB_IONAMEPTR); }
+
+#define OLD_STYLE(name, darling, keep, size) \
+	static int16_t serve_##name(void *pb) { return old_style(darling, pb, keep); } \
+	int16_t classic_##name(void *pb) { return old_record(serve_##name, pb, size); }
 /* PBOpen of the driver ".Sound" is the Sound Driver's (classic_sounddrv.h); any other name is a file */
-int16_t classic_PBOpenSync(void *block)
+static int16_t serve_PBOpenSync(void *block)
 {
 	uint8_t *pb = block;
 	int16_t ref;
 
-	if (pb != NULL && classic_sd_open_by_name((const uint8_t *)(uintptr_t)classic_get32(pb + PB_IONAMEPTR), &ref)) {
+	if (classic_sd_open_by_name((const uint8_t *)(uintptr_t)classic_get32(pb + PB_IONAMEPTR), &ref)) {
 		classic_put16(pb + PB_IOREFNUM, (uint16_t)ref);
 		return finish(pb, 0);
 	}
 	return old_style(PBHOpenSync, block, 0);
 }
-OLD_STYLE(PBOpenRFSync, PBHOpenRFSync, 0)
-OLD_STYLE(PBOpenDFSync, PBHOpenDFSync, 0)
-OLD_STYLE(PBCreateSync, PBHCreateSync, 0)
-OLD_STYLE(PBDeleteSync, PBHDeleteSync, 0)
-OLD_STYLE(PBRenameSync, PBHRenameSync, 0)
-OLD_STYLE(PBGetFInfoSync, PBHGetFInfoSync, 1)
-OLD_STYLE(PBSetFInfoSync, PBHSetFInfoSync, 0)
-OLD_STYLE(PBSetFLockSync, PBHSetFLockSync, 0)
-OLD_STYLE(PBRstFLockSync, PBHRstFLockSync, 0)
+int16_t classic_PBOpenSync(void *block) { return old_record(serve_PBOpenSync, block, PB_IOPARAM_END); }
+OLD_STYLE(PBOpenRFSync, PBHOpenRFSync, 0, PB_IOPARAM_END)
+OLD_STYLE(PBOpenDFSync, PBHOpenDFSync, 0, PB_IOPARAM_END)
+OLD_STYLE(PBCreateSync, PBHCreateSync, 0, PB_IOPARAM_END)
+OLD_STYLE(PBDeleteSync, PBHDeleteSync, 0, PB_IOPARAM_END)
+OLD_STYLE(PBRenameSync, PBHRenameSync, 0, PB_IOPARAM_END)
+OLD_STYLE(PBGetFInfoSync, named_PBHGetFInfoSync, 1, PB_FILEPARAM_END)
+OLD_STYLE(PBSetFInfoSync, PBHSetFInfoSync, 0, PB_FILEPARAM_END)
+OLD_STYLE(PBSetFLockSync, PBHSetFLockSync, 0, PB_IOPARAM_END)
+OLD_STYLE(PBRstFLockSync, PBHRstFLockSync, 0, PB_IOPARAM_END)
 
 #define HFS_STYLE(name, darling) int16_t classic_##name(void *pb) { return hfs_style(darling, pb); }
 HFS_STYLE(PBHOpenSync, PBHOpenSync)
@@ -255,12 +312,12 @@ HFS_STYLE(PBHOpenDFSync, PBHOpenDFSync)
 HFS_STYLE(PBHCreateSync, PBHCreateSync)
 HFS_STYLE(PBHDeleteSync, PBHDeleteSync)
 HFS_STYLE(PBHRenameSync, PBHRenameSync)
-HFS_STYLE(PBHGetFInfoSync, PBHGetFInfoSync)
+HFS_STYLE(PBHGetFInfoSync, named_PBHGetFInfoSync)
 HFS_STYLE(PBHSetFInfoSync, PBHSetFInfoSync)
 HFS_STYLE(PBHSetFLockSync, PBHSetFLockSync)
 HFS_STYLE(PBHRstFLockSync, PBHRstFLockSync)
 HFS_STYLE(PBHSetVolSync, PBHSetVolSync)
-HFS_STYLE(PBGetCatInfoSync, PBGetCatInfoSync)
+HFS_STYLE(PBGetCatInfoSync, named_PBGetCatInfoSync)
 HFS_STYLE(PBSetCatInfoSync, PBSetCatInfoSync)
 HFS_STYLE(PBDirCreateSync, PBDirCreateSync)
 HFS_STYLE(PBCatMoveSync, PBCatMoveSync)
@@ -306,10 +363,12 @@ static int16_t hfs_move_rename(void *pb) { return hfs_style(PBHMoveRenameSync, p
 EXTRA_PTRS(PBExchangeFilesSync, PBExchangeFilesSync, PB_IODESTNAMEPTR)
 EXTRA_PTRS(PBHCopyFileSync, hfs_copy, PB_IONEWNAME, PB_IOCOPYNAME)
 EXTRA_PTRS(PBHMoveRenameSync, hfs_move_rename, PB_IONEWNAME, PB_IOCOPYNAME)
-EXTRA_PTRS(PBHMapIDSync, PBHMapIDSync, PB_IOOBJNAMEPTR)
+static int16_t named_PBHMapIDSync(void *pb) { return limit_name(PBHMapIDSync, pb, PB_IOOBJNAMEPTR); }
+static int16_t named_PBResolveFileIDRefSync(void *pb) { return limit_name(PBResolveFileIDRefSync, pb, PB_IONAMEPTR); }
+EXTRA_PTRS(PBHMapIDSync, named_PBHMapIDSync, PB_IOOBJNAMEPTR)
 EXTRA_PTRS(PBHMapNameSync, PBHMapNameSync, PB_IOOBJNAMEPTR)
 EXTRA_PTRS(PBCreateFileIDRefSync, PBCreateFileIDRefSync, PB_IODESTNAMEPTR)
-EXTRA_PTRS(PBResolveFileIDRefSync, PBResolveFileIDRefSync, PB_IODESTNAMEPTR)
+EXTRA_PTRS(PBResolveFileIDRefSync, named_PBResolveFileIDRefSync, PB_IODESTNAMEPTR)
 EXTRA_PTRS(PBDeleteFileIDRefSync, PBDeleteFileIDRefSync, PB_IODESTNAMEPTR)
 
 /* The System Folder of a classic program. The first word of a volume's Finder information is the directory ID of the volume's blessed folder, the
@@ -373,24 +432,23 @@ static int16_t system_folder_answer(int16_t err, void *block)
    PBGetVInfoSync (as macOS does), which a classic program may call, so the classic call is served by PBHGetVInfoSync. The two records have the
    same fields up to the allocation blocks; the one at offset 34 is the last backup date in the old record and the modification date in the H record,
    which the backup date field of the H record (offset 72) supplies. The old record ends at offset 64 (ioVFrBlk is its last field) while the H record goes
-   on to the Finder information at 90 to 121: a program keeps the old record in a frame of its own, so the bytes after it are other data of the
-   program and the call leaves them as they are (they are saved around the call). */
-int16_t classic_PBGetVInfoSync(void *block)
+   on to the Finder information at 90 to 121 (old_record keeps the call to the 64 bytes). */
+static int16_t serve_PBGetVInfoSync(void *block)
 {
 	uint8_t *pb = block;
-	uint8_t beyond[PB_HVOLUME_END - PB_VOLUME_END];
-	int16_t err;
+	int16_t err = volume_style(named_PBHGetVInfoSync, pb, 1);
 
-	memcpy(beyond, pb + PB_VOLUME_END, sizeof beyond);
-	err = volume_style(PBHGetVInfoSync, pb, 1);
 	if (err == 0)
 		classic_put32(pb + PB_IOVLSBKUP, classic_get32(pb + PB_IOVBKUP));
-	err = system_folder_answer(err, pb);
-	memcpy(pb + PB_VOLUME_END, beyond, sizeof beyond);
-	return err;
+	return system_folder_answer(err, pb);
 }
-int16_t classic_PBHGetVInfoSync(void *pb) { return system_folder_answer(volume_style(PBHGetVInfoSync, pb, 1), pb); }
+int16_t classic_PBGetVInfoSync(void *block) { return old_record(serve_PBGetVInfoSync, block, PB_VOLUME_END); }
+int16_t classic_PBHGetVInfoSync(void *pb) { return system_folder_answer(volume_style(named_PBHGetVInfoSync, pb, 1), pb); }
 int16_t classic_PBFlushVolSync(void *pb) { return volume_style(PBFlushVolSync, pb, 0); }
+
+/* the calls with a name to return that Darling's File Manager serves as they are (an HFS record, no old one), with the name limited */
+int16_t classic_PBHGetVolSync(void *pb) { return named_PBHGetVolSync(pb); }
+int16_t classic_PBGetFCBInfoSync(void *pb) { return limit_name(PBGetFCBInfoSync, pb, PB_IONAMEPTR); }
 
 /* PBSetVInfo (HFSDispatch selector 11) changes the volume's dates, attributes, backup date and Finder information (Inside Macintosh: Files, "Volume
    Information"). Darling's volume is the root file system of the host, which keeps none of these, and Carbon's file manager has no call that sets them.
@@ -439,22 +497,19 @@ int16_t classic_PBMountVol(void *block)
 }
 
 /* PBGetVol: the default volume's name (at ioNamePtr) and its reference number: the working directory reference number of the default directory
-   (that of any user, or one for user 0 made when it has none), or the volume reference number when that is the root directory. The other fields of the HFS call that serves it are
-   put back. */
-int16_t classic_PBGetVolSync(void *block)
+   (that of any user, or one for user 0 made when it has none), or the volume reference number when that is the root directory. The old record is
+   the 50 bytes of IOParam: the other fields of the HFS call that serves it (the working directory's process and volume, its directory) stay in the copy. */
+static int16_t serve_PBGetVolSync(void *block)
 {
 	uint8_t *pb = block;
-	uint8_t saved[PB_VOLSLOTS_END - PB_VOLSLOTS_FIRST];
 	int16_t err, vol, answer;
 	int32_t dir;
+	uint32_t slot = classic_get32(pb + PB_IODIRID);
 
-	if (pb == NULL)
-		return PARAM_ERR;
-	memcpy(saved, pb + PB_VOLSLOTS_FIRST, sizeof saved);
-	err = PBHGetVolSync(pb);
+	err = named_PBHGetVolSync(pb);
 	vol = (int16_t)classic_get16(pb + PB_IOVREFNUM);
 	dir = (int32_t)classic_get32(pb + PB_IODIRID);
-	memcpy(pb + PB_VOLSLOTS_FIRST, saved, sizeof saved);
+	classic_put32(pb + PB_IODIRID, slot);  /* the last two bytes of IOParam (ioPosOffset) are not an answer of GetVol */
 	if (err == 0) {
 		struct classic_tb *tb = classic_tb_process();
 
@@ -465,11 +520,12 @@ int16_t classic_PBGetVolSync(void *block)
 	}
 	return finish(pb, err);
 }
+int16_t classic_PBGetVolSync(void *block) { return old_record(serve_PBGetVolSync, block, PB_IOPARAM_END); }
 
 /* PBSetVol: makes the volume, or the directory of a working directory reference number, or the directory a pathname names (relative to the
    directory the reference number names) the default. The name that GetVol hands out with a reference number (a bare name) is the same
    specification said twice and is dropped when a number is given. */
-int16_t classic_PBSetVolSync(void *block)
+static int16_t serve_PBSetVolSync(void *block)
 {
 	uint8_t *pb = block;
 	uint32_t name;
@@ -498,6 +554,7 @@ int16_t classic_PBSetVolSync(void *block)
 	classic_put32(pb + PB_IODIRID, slot);
 	return err;
 }
+int16_t classic_PBSetVolSync(void *block) { return old_record(serve_PBSetVolSync, block, PB_IOPARAM_END); }
 
 /* The directory ID of the directory that the pathname name names, relative to the directory dir of the volume vol (a bare name or a partial
    pathname, as every HFS call takes it; Inside Macintosh: Files, "Specifying a File or a Directory"). fnfErr when there is no such item or it is not a
@@ -633,7 +690,7 @@ int16_t classic_PBKillIOSync(void *block)
 }
 
 /* PBGetWDInfo: classic_tb_wd_info (the answers and the errors are described there); the volume's name goes to ioNamePtr. */
-int16_t classic_PBGetWDInfoSync(void *block)
+static int16_t serve_PBGetWDInfoSync(void *block)
 {
 	uint8_t *pb = block;
 	int16_t vref, index, def_vol = 0, vol, answer = 0, err;
@@ -670,6 +727,7 @@ int16_t classic_PBGetWDInfoSync(void *block)
 	classic_put32(pb + PB_IODIRID, (uint32_t)dir);
 	return finish(pb, 0);
 }
+int16_t classic_PBGetWDInfoSync(void *block) { return limit_name(serve_PBGetWDInfoSync, block, PB_IONAMEPTR); }
 
 /* OpenRFPerm, OpenResFile and CreateResFile name a resource file by a file name relative to the default directory, or to the volume or
    working directory of vRefNum (Inside Macintosh: More Macintosh Toolbox, Resource Manager). They are Darling's HOpenResFile and
@@ -772,7 +830,7 @@ ASYNC(PBHGetVInfo, classic_PBHGetVInfoSync)
 ASYNC(PBSetVInfo, classic_PBSetVInfoSync)
 ASYNC(PBHRename, classic_PBHRenameSync)
 ASYNC(PBGetVol, classic_PBGetVolSync)
-ASYNC(PBHGetVol, PBHGetVolSync)
+ASYNC(PBHGetVol, classic_PBHGetVolSync)
 ASYNC(PBSetVol, classic_PBSetVolSync)
 ASYNC(PBHSetVol, classic_PBHSetVolSync)
 ASYNC(PBSetFLock, classic_PBSetFLockSync)
@@ -784,7 +842,7 @@ ASYNC(PBCloseWD, classic_PBCloseWDSync)
 ASYNC(PBGetWDInfo, classic_PBGetWDInfoSync)
 ASYNC(PBCatMove, classic_PBCatMoveSync)
 ASYNC(PBDirCreate, classic_PBDirCreateSync)
-ASYNC(PBGetFCBInfo, PBGetFCBInfoSync)
+ASYNC(PBGetFCBInfo, classic_PBGetFCBInfoSync)
 ASYNC(PBSetCatInfo, classic_PBSetCatInfoSync)
 ASYNC(PBOpenDF, classic_PBOpenDFSync)
 ASYNC(PBHGetVolParms, classic_PBHGetVolParmsSync)
