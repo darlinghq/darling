@@ -132,3 +132,59 @@ typedef NS_ENUM(uint8_t, RBSTaskState) {
 @property (nonatomic, readonly, strong) RBSProcessHandle *process;
 @property (nonatomic, readonly, strong) RBSProcessState *state;
 @end
+
+@class RBSProcessMonitor, RBSProcessPredicate, RBSProcessStateDescriptor;
+@protocol RBSProcessMonitorConfiguring;
+
+typedef void (^RBSProcessMonitorConfigurator)(id<RBSProcessMonitorConfiguring> config);
+typedef void (^RBSProcessUpdateHandler)(RBSProcessMonitor *monitor, RBSProcessHandle *process,
+                                        RBSProcessStateUpdate *update);
+
+@protocol RBSProcessMatching <NSObject>
+- (RBSProcessPredicate *)processPredicate;
+@end
+
+@protocol RBSProcessMonitorConfiguring
+- (void)setPredicates:(NSArray<RBSProcessPredicate *> *)predicates;
+- (void)setStateDescriptor:(RBSProcessStateDescriptor *)descriptor;
+- (void)setUpdateHandler:(RBSProcessUpdateHandler)block;
+@end
+
+@interface RBSProcessMonitor : NSObject <NSCopying> {
+@package
+	NSArray<RBSProcessPredicate *> *_predicates;
+	RBSProcessStateDescriptor *_stateDescriptor;
+	RBSProcessUpdateHandler _updateHandler;
+	NSArray *_sources;
+	dispatch_queue_t _queue;
+}
++ (instancetype)monitorWithConfiguration:(RBSProcessMonitorConfigurator)block;
+- (void)invalidate;
+@end
+
+typedef NS_OPTIONS(NSUInteger, RBSProcessStateValues) {
+	RBSProcessStateValueNone = 0,
+	RBSProcessStateValueTaskState = (1 << 0),
+	RBSProcessStateValueTags = (1 << 1),
+	RBSProcessStateValueTerminationResistance = (1 << 2),
+	RBSProcessStateValueLegacyAssertions = (1 << 3),
+	RBSProcessStateValueModernAssertions = (1 << 4),
+	RBSProcessStateValueEndowmentInfos = (1 << 5),
+};
+
+@interface RBSProcessPredicate : NSObject <RBSProcessMatching> {
+@package
+	RBSProcessHandle *_handle;
+}
++ (RBSProcessPredicate *)predicateMatchingHandle:(RBSProcessHandle *)process;
+@end
+
+@interface RBSProcessStateDescriptor : NSObject <NSCopying> {
+@package
+	RBSProcessStateValues _values;
+	NSArray<NSString *> *_endowmentNamespaces;
+}
++ (instancetype)descriptor;
+@property (nonatomic, readwrite, assign) RBSProcessStateValues values;
+@property (nonatomic, readwrite, copy) NSArray<NSString *> *endowmentNamespaces;
+@end

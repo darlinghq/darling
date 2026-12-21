@@ -126,14 +126,14 @@ static BOOL processExists(pid_t pid)
 {
 	RBSProcessState *state = [[[RBSProcessState alloc] init] autorelease];
 	state->_endowmentNamespaces = [[NSSet alloc] init];
-	if (![self isLive]) {
-		state->_taskState = RBSTaskStateNone;
-		return state;
-	}
 	struct proc_bsdinfo info;
-	BOOL stopped = proc_pidinfo(_pid, PROC_PIDTBSDINFO, 0, &info, sizeof(info)) == sizeof(info) &&
-	               info.pbi_status == SSTOP;
-	state->_taskState = stopped ? RBSTaskStateRunningSuspended : RBSTaskStateRunningUnknown;
+	BOOL haveInfo = [self isLive] && proc_pidinfo(_pid, PROC_PIDTBSDINFO, 0, &info, sizeof(info)) == sizeof(info);
+	if (haveInfo && info.pbi_status == SZOMB) // exited, not yet reaped
+		state->_taskState = RBSTaskStateNone;
+	else if (haveInfo && info.pbi_status == SSTOP)
+		state->_taskState = RBSTaskStateRunningSuspended;
+	else
+		state->_taskState = [self isLive] ? RBSTaskStateRunningUnknown : RBSTaskStateNone;
 	return state;
 }
 
