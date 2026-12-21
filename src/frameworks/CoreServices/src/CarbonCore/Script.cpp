@@ -17,6 +17,8 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <CarbonCore/MacErrors.h>
+#include <CarbonCore/MacMemory.h>
 #include <CarbonCore/Script.h>
 #include <CarbonCore/UnicodeUtilities.h>
 #include <CoreFoundation/CoreFoundation.h>
@@ -225,6 +227,12 @@ static const void* kchrCache()
 	return g_kchrBlocks.back()->data();
 }
 
+// The Script Manager environment variables a program has stored with SetScriptManagerVariable, which GetScriptManagerVariable
+// answers instead of its fixed values. The verbs are the even numbers 0 to 40 (the Script Manager's variable codes).
+static const int kSMVerbCount = 21;
+static std::atomic<long> g_smvValue[kSMVerbCount];
+static std::atomic<bool> g_smvStored[kSMVerbCount];
+
 // QUIRK: the selectors other than the four of 64-bit headers (smSysScript, smKeyScript, smKCHRCache,
 // smRegionCode) still answer: smVersion is 0x1000, smIntlForce and smKeyDisableState 255, and the
 // selectors that report state (smMunged, smBidirect, smFontForce, smForced, smDefault, smPrint,
@@ -236,6 +244,8 @@ static const void* kchrCache()
 // Test: tests/src/script_manager_variables.c
 long GetScriptManagerVariable(short selector)
 {
+	if (selector >= 0 && selector <= 40 && (selector & 1) == 0 && g_smvStored[selector / 2])
+		return g_smvValue[selector / 2];
 	switch (selector)
 	{
 		case smVersion: return 0x1000;
@@ -246,6 +256,39 @@ long GetScriptManagerVariable(short selector)
 		case smRegionCode: return currentRegionCode();
 		default: return 0;
 	}
+}
+
+// QUIRK: SetScriptManagerVariable stores the value for the verbs 0 to 40 that are even numbers, and GetScriptManagerVariable
+// answers it from then on, with noErr; a value of smGenFlags (30) is accepted and not kept, and so is one of smKCHRCache (38:
+// the block belongs to the keyboard layout; inference, not observed). Any other verb (an odd number, 42 and above, a negative
+// number) gives smBadVerb (-1) and stores nothing. Not documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2),
+// vd-upstream/mac-probes/sm-set-probe.py.
+// Test: tests/src/script_manager_variables.c (script_manager_quirk_set_variables)
+OSErr SetScriptManagerVariable(short selector, long param)
+{
+	if (selector < 0 || selector > 40 || (selector & 1))
+		return smBadVerb;
+	if (selector != 30 && selector != 38)
+	{
+		g_smvValue[selector / 2] = param;
+		g_smvStored[selector / 2] = true;
+	}
+	return noErr;
+}
+
+// QUIRK: SetScriptVariable for the Roman script (0) and the system script (-1) gives noErr for the verbs that are even numbers
+// up to 40 and stores nothing (GetScriptVariable answers what it did); another even verb is noErr too and an odd verb or
+// one above 40 gives smBadVerb (-1); a script that is not installed (only Roman is) gives smBadScript (-2). Not documented. Evidence: black-box
+// observation on macOS 10.14.4 i386 (tier 2): the Mac had several scripts installed, so only the not installed script 99 was
+// observed to give -2, and the verb results of scripts 0 and -1 are the observed ones; vd-upstream/mac-probes/sm-set-probe.py.
+// Test: tests/src/script_manager_variables.c (script_manager_quirk_set_script_variable)
+extern "C" OSErr SetScriptVariable(short script, short selector, long param)
+{
+	if (script != smRoman && script != smSystemScript)
+		return smBadScript;
+	if (selector > 40 || (selector & 1))
+		return smBadVerb;
+	return noErr;
 }
 
 // Both are in the 64-bit CarbonCore as well, although the header of Apple hides them there
@@ -346,6 +389,132 @@ short CharacterByteType(Ptr textBuf, short textOffset, ScriptCode script)
 		}
 	}
 	return smSingleByte;
+}
+
+// The script of the font that text is set in (FontScript), the script of the international resources (IntlScript) and the
+// script of the keyboard (KeyScript): a system with only the Roman script has the Roman script for all three, and KeyScript has
+// no other script to switch to. Inside Macintosh: Text, Script Manager. Observed on macOS 10.14.4 i386 (FontScript and
+// IntlScript are 0, KeyScript changes no variable); vd-upstream/mac-probes/sm-set-probe.py.
+short FontScript(void)
+{
+	return smRoman;
+}
+
+short IntlScript(void)
+{
+	return smRoman;
+}
+
+void KeyScript(short code)
+{
+	(void) code;
+}
+
+// The classification of the 256 characters of the Roman script as CharacterType answers it, as runs: from the character code
+// on, up to the next run, the character has this value (smcTypeMask, smcClassMask and smcUpperMask bits of CharacterType:
+// the type is 0 punctuation, 1 ASCII letter or 7 a letter beyond ASCII; the class 0x0100 a digit, 0x0200 a symbol, 0x0300 white
+// space or a control character; 0x4000 an upper case letter). Not documented as a table. Evidence: black-box observation on
+// macOS 10.14.4 i386 (tier 2), script 0 and the system script, every character code; vd-upstream/mac-probes/sm-set-probe.py.
+// Test: tests/src/script_manager_variables.c (script_manager_quirk_character_type)
+static const struct { uint8_t from; uint16_t value; } kRomanCharacterRuns[] = {
+	{ 0, 0x0300 }, { 1, 0x0200 }, { 9, 0x0300 }, { 11, 0x0200 }, { 13, 0x0300 }, { 14, 0x0200 },
+	{ 32, 0x0300 }, { 33, 0x0000 }, { 35, 0x0200 }, { 39, 0x0000 }, { 42, 0x0200 }, { 44, 0x0000 },
+	{ 48, 0x0100 }, { 58, 0x0000 }, { 60, 0x0200 }, { 63, 0x0000 }, { 64, 0x0200 }, { 65, 0x4001 },
+	{ 91, 0x0000 }, { 92, 0x0200 }, { 93, 0x0000 }, { 94, 0x0200 }, { 97, 0x0001 }, { 123, 0x0000 },
+	{ 124, 0x0200 }, { 125, 0x0000 }, { 126, 0x0200 }, { 128, 0x4007 }, { 135, 0x0007 }, { 160, 0x0200 },
+	{ 167, 0x0007 }, { 168, 0x0200 }, { 174, 0x4007 }, { 176, 0x0200 }, { 190, 0x0007 }, { 192, 0x0200 },
+	{ 199, 0x0000 }, { 202, 0x0200 }, { 203, 0x4007 }, { 207, 0x0007 }, { 208, 0x0200 }, { 209, 0x0000 },
+	{ 214, 0x0200 }, { 216, 0x0007 }, { 217, 0x4007 }, { 218, 0x0200 }, { 222, 0x0007 }, { 224, 0x0200 },
+	{ 229, 0x4007 }, { 240, 0x0200 }, { 241, 0x4007 }, { 245, 0x0007 }, { 246, 0x0200 }
+};
+
+// A system with only the Roman script classifies every character as the Roman script does
+short CharacterType(Ptr textBuf, short textOffset, ScriptCode script)
+{
+	if (!textBuf)
+		return 0;
+	uint8_t c = (uint8_t) textBuf[textOffset];
+	uint16_t value = 0;
+	for (const auto& run : kRomanCharacterRuns)
+	{
+		if (run.from > c)
+			break;
+		value = run.value;
+	}
+	return (short) value;
+}
+
+// The Roman script has no double-byte characters and needs no parse table: every entry is 0 and the answer is true. A script
+// that is not installed gives false and leaves the table alone. Observed on macOS 10.14.4 i386 (tier 2) for the Roman script
+// and the system script, whose table is all zero.
+// Test: tests/src/script_manager_variables.c (script_manager_quirk_fill_parse_table)
+Boolean FillParseTable(CharByteTable table, ScriptCode script)
+{
+	if (script != smRoman && script != smSystemScript)
+		return false;
+	if (table)
+		memset(table, 0, 256);
+	return true;
+}
+
+// Which script the first characters of the text belong to: a system with only the Roman script has one run, all the text.
+// Observed on macOS 10.14.4 i386 (tier 2): result 0 and the whole length used (0 for empty text).
+// Test: tests/src/script_manager_variables.c (script_manager_quirk_find_script_run)
+ScriptRunStatus FindScriptRun(Ptr textPtr, long textLen, long* lenUsedp)
+{
+	if (lenUsedp)
+		*lenUsedp = textLen > 0 ? textLen : 0;
+	ScriptRunStatus status = { smRoman, 0 };
+	return status;
+}
+
+// Converts the text in srcHandle into dstHandle as the target says: smTransLower or smTransUpper change the case (the
+// letters of Mac Roman, the accented ones included), smTransAscii and smTransNative change nothing in the Roman script.
+// The characters that the other case has no Mac Roman character for stay as they are. srcMask selects characters of which
+// kind are converted and the Roman script has one kind only. The destination handle is resized to the text. Observed on
+// macOS 10.14.4 i386 (tier 2): result 0 for every target and mask observed, upper case of 0x8A (a with diaeresis) is 0x80.
+// Test: tests/src/script_manager_variables.c (script_manager_quirk_transliterate)
+static uint8_t romanCase(uint8_t c, bool upper)
+{
+	if (c < 0x80)
+	{
+		if (upper)
+			return (c >= 'a' && c <= 'z') ? c - 32 : c;
+		return (c >= 'A' && c <= 'Z') ? c + 32 : c;
+	}
+	CFStringRef str = CFStringCreateWithBytes(nullptr, &c, 1, kCFStringEncodingMacRoman, false);
+	if (!str)
+		return c;
+	CFMutableStringRef copy = CFStringCreateMutableCopy(nullptr, 0, str);
+	CFRelease(str);
+	if (!copy)
+		return c;
+	if (upper)
+		CFStringUppercase(copy, nullptr);
+	else
+		CFStringLowercase(copy, nullptr);
+	uint8_t out = c;
+	CFIndex used = 0;
+	if (CFStringGetLength(copy) == 1 && CFStringGetBytes(copy, CFRangeMake(0, 1), kCFStringEncodingMacRoman, 0, false, &out, 1, &used) != 1)
+		out = c;
+	CFRelease(copy);
+	return out;
+}
+
+short TransliterateText(Handle srcHandle, Handle dstHandle, short target, long srcMask, ScriptCode script)
+{
+	if (!srcHandle || !dstHandle)
+		return paramErr;
+	Size size = GetHandleSize(srcHandle);
+	SetHandleSize(dstHandle, size);
+	if (MemError() != noErr)
+		return MemError();
+	const uint8_t* in = (const uint8_t*) *srcHandle;
+	uint8_t* out = (uint8_t*) *dstHandle;
+	bool lower = (target & smTransLower) != 0, upper = (target & smTransUpper) != 0;
+	for (Size i = 0; i < size; i++)
+		out[i] = upper ? romanCase(in[i], true) : lower ? romanCase(in[i], false) : in[i];
+	return noErr;
 }
 
 // The direction of the system script: 0 for left to right, -1 for right to left.

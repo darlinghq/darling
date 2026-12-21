@@ -678,6 +678,37 @@ int32_t classic_zone_free_mem(struct classic_zone *z)
 	return (int32_t)sum;
 }
 
+int32_t classic_zone_max_block(struct classic_zone *z)
+{
+	z->err = 0;
+	return (int32_t)largest_free(z);
+}
+
+void classic_zone_purge_space(struct classic_zone *z, int32_t *total, int32_t *contig)
+{
+	uint32_t sum = 0, run = 0, best = 0;
+	size_t i;
+
+	z->err = 0;
+	for (i = 0; i < z->count; i++) {
+		const struct classic_zone_block *b = &z->blocks[i];
+		const struct classic_zone_master *s = b->kind == K_HANDLE && b->master != z->pin ? slot_of(z, b->master) : NULL;
+
+		if (b->kind == K_FREE || (s && (s->flags & CLASSIC_FLAG_PURGEABLE) && !(s->flags & CLASSIC_FLAG_LOCKED))) {
+			sum += b->size;
+			run += b->size;
+		} else {
+			if (run > best)
+				best = run;
+			run = 0;
+		}
+	}
+	if (run > best)
+		best = run;
+	*total = (int32_t)sum;
+	*contig = (int32_t)best;
+}
+
 int32_t classic_zone_max_mem(struct classic_zone *z)
 {
 	size_t i;

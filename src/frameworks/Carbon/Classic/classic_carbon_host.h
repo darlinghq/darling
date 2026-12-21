@@ -11,7 +11,7 @@
 #include "classic_image.h"
 #include "classic_reshandle.h"
 
-#define CLASSIC_CARBON_ROUTINES 48
+#define CLASSIC_CARBON_ROUTINES 52
 
 struct classic_carbon_host {
 	struct classic_carbon carbon;  /* ctx is this struct; every member but res_load is set once bound */

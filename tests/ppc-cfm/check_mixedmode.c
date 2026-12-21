@@ -180,6 +180,8 @@ static void test_new_upp(void)
 	struct cfm_bridge_env env;
 	const struct cfm_bridge_routine *carbon = cfm_bridge_find("CarbonLib", "NewEventHandlerUPP");
 	const struct cfm_bridge_routine *iface = cfm_bridge_find("InterfaceLib", "NewModalFilterUPP");
+	const struct cfm_bridge_routine *dispose = cfm_bridge_find("CarbonLib", "DisposeEventHandlerUPP");
+	const struct cfm_bridge_routine *agl = cfm_bridge_find("OpenGLLibrary", "aglCreateContext");
 	uint32_t args[CFM_BRIDGE_ARGS] = { 0x30008000u }, r = 0, first;
 
 	CHECK("every New<X>UPP of CarbonLib and InterfaceLib is bridged, by one routine", carbon != NULL && carbon == iface);
@@ -188,16 +190,26 @@ static void test_new_upp(void)
 		&& cfm_bridge_find("OTClientLib", "NewOTNotifyUPP") == carbon);
 	CHECK("and of QuickTime", cfm_bridge_find("Apple;Carbon;Multimedia", "NewMCActionFilterWithRefConUPP") == carbon
 		&& cfm_bridge_find("QuickTimeLib", "NewMovieDrawingCompleteUPP") == carbon);
+	CHECK("every Dispose<X>UPP of the same libraries is a no-op bridge", dispose != NULL
+		&& cfm_bridge_find("InterfaceLib", "DisposeDMDisplayModeListIteratorUPP") == dispose
+		&& cfm_bridge_find("Apple;Carbon;Networking", "DisposeOTNotifyUPP") == dispose
+		&& cfm_bridge_find("QuickTimeLib", "DisposeMovieDrawingCompleteUPP") == dispose);
 	CHECK("other names and other libraries are not", cfm_bridge_find("CarbonLib", "NewHandle") == NULL
 		&& cfm_bridge_find("Apple;Carbon;Networking", "OTOpenEndpointInContext") == NULL
 		&& cfm_bridge_find("Apple;Carbon;Multimedia", "EnterMovies") == NULL
-		&& cfm_bridge_find("CarbonLib", "DisposeEventHandlerUPP") == NULL && cfm_bridge_find("StdCLib", "NewEventHandlerUPP") == NULL
+		&& cfm_bridge_find("CarbonLib", "DisposeHandle") == NULL && cfm_bridge_find("StdCLib", "NewEventHandlerUPP") == NULL
+		&& cfm_bridge_find("StdCLib", "DisposeEventHandlerUPP") == NULL
 		&& cfm_bridge_find("NoSuchLib", "NewEventHandlerUPP") == NULL);
+	CHECK("AGL context creation is bridged for the CFM dispatch ABI", agl != NULL
+		&& cfm_bridge_find("OpenGLLibrary", "aglChoosePixelFormat") == NULL
+		&& cfm_bridge_find("CarbonLib", "aglCreateContext") == NULL);
 	if (carbon == NULL)
 		return;
 	pages = 0;
 	cfm_upp_init(&u, &h);
 	memset(&env, 0, sizeof env);
+	if (dispose != NULL)
+		CHECK("disposing a UPP succeeds without changing it", dispose->fn(&env, args, &r) == NULL && r == 0);
 	CHECK("without a thunk pool the call refuses", carbon->fn(&env, args, &r) != NULL);
 	env.upp = &u;
 	CHECK("the UPP is a thunk", carbon->fn(&env, args, &r) == NULL && cfm_upp_is_thunk(&u, r));

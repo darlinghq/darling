@@ -3,6 +3,7 @@
 #include "cfm_resfork.h"
 
 #include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -51,6 +52,25 @@ static void keep_temporary(const char *path)
 		registered = 1;
 		atexit(cfm_resfork_remove_temporaries);
 	}
+}
+
+/* A resource file that the launcher opened from a copy (a temporary file, a sidecar) stands for the fork of the application's own file: the
+   application asks PBGetFCBInfo on CurApRefNum for the name and folder of its file to open its data fork (an installer program does, to
+   read what it carries there), and macOS gives it the application file, not a file the launcher made up. The open file is the current
+   resource file. Does nothing for a host without the two routines of CarbonCore (an older one keeps describing the copy). */
+static void stand_for_application(const char *path, const struct cfm_host *host)
+{
+	int16_t (*current)(void);
+	int16_t (*stands_for)(int16_t, const char *);
+	char real[PATH_MAX];
+
+	if (host->find_routine == NULL)
+		return;
+	current = (int16_t (*)(void))host->find_routine(host->ctx, "CurResFile");
+	stands_for = (int16_t (*)(int16_t, const char *))host->find_routine(host->ctx, "__ResourceFileStandsFor");
+	if (current == NULL || stands_for == NULL)
+		return;
+	stands_for(current(), realpath(path, real) != NULL ? real : path);
 }
 
 /* A resource fork in memory, written to a temporary file that the host opens as a resource file kept in a data fork. what
@@ -189,8 +209,12 @@ enum cfm_resfork_status cfm_resfork_open(const char *path, const struct cfm_file
 
 	if (host->open_resource_file == NULL)
 		return CFM_RESFORK_NONE;
-	if (file != NULL && file->fork != NULL)
-		return open_bytes(file->fork, file->fork_length, "the file", host, err, cap);
+	if (file != NULL && file->fork != NULL) {
+		status = open_bytes(file->fork, file->fork_length, "the file", host, err, cap);
+		if (status == CFM_RESFORK_OPENED)
+			stand_for_application(path, host);
+		return status;
+	}
 	if (file != NULL && file->wrapped)
 		return CFM_RESFORK_NONE;
 	status = host->open_resource_file(host->ctx, path, 0, err, cap);
@@ -204,13 +228,15 @@ enum cfm_resfork_status cfm_resfork_open(const char *path, const struct cfm_file
 	if (stat(sidecar, &st) != 0 || !S_ISREG(st.st_mode))
 		return CFM_RESFORK_NONE;
 	status = open_appledouble(sidecar, &is_double, host, err, cap);
-	if (is_double)
-		return status;
-	status = host->open_resource_file(host->ctx, sidecar, 1, err, cap);
-	if (status == CFM_RESFORK_NONE) {
-		snprintf(err, cap, "the .rsrc sidecar file is not a resource file");
-		return CFM_RESFORK_FAILED;
+	if (!is_double) {
+		status = host->open_resource_file(host->ctx, sidecar, 1, err, cap);
+		if (status == CFM_RESFORK_NONE) {
+			snprintf(err, cap, "the .rsrc sidecar file is not a resource file");
+			return CFM_RESFORK_FAILED;
+		}
 	}
+	if (status == CFM_RESFORK_OPENED)
+		stand_for_application(path, host);
 	return status;
 }
 

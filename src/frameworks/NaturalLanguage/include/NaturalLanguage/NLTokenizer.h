@@ -41,7 +41,7 @@ typedef NS_OPTIONS(NSUInteger, NLTokenizerAttributes) {
     NLTokenizerAttributeNumeric = 1 << 0,
     NLTokenizerAttributeSymbolic = 1 << 1,
     NLTokenizerAttributeEmoji = 1 << 2,
-} API_AVAILABLE(macos(10.14));
+} NS_SWIFT_NAME(NLTokenizer.Attributes) API_AVAILABLE(macos(10.14));
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -63,9 +63,9 @@ API_AVAILABLE(macos(10.14))
 - (void)setLanguage:(NLLanguage)language;
 
 - (void)enumerateTokensInRange:(NSRange)range
-                    usingBlock:(void (^)(NSRange tokenRange, NLTokenizerAttributes flags, BOOL *stop))block;
-- (NSArray<NSValue *> *)tokensForRange:(NSRange)range;
-- (NSRange)tokenRangeAtIndex:(NSUInteger)characterIndex;
+                    usingBlock:(void (NS_NOESCAPE ^)(NSRange tokenRange, NLTokenizerAttributes flags, BOOL *stop))block NS_REFINED_FOR_SWIFT;
+- (NSArray<NSValue *> *)tokensForRange:(NSRange)range NS_REFINED_FOR_SWIFT;
+- (NSRange)tokenRangeAtIndex:(NSUInteger)characterIndex NS_REFINED_FOR_SWIFT;
 - (NSRange)tokenRangeForRange:(NSRange)range API_AVAILABLE(macos(11.0));
 
 @end

@@ -110,13 +110,6 @@ inline void DisposeThreadTerminationUPP(ThreadTerminationUPP) { }
 inline void DisposeDebuggerNewThreadUPP(DebuggerNewThreadUPP) { }
 inline void DisposeDebuggerDisposeThreadUPP(DebuggerDisposeThreadUPP) { }
 inline void DisposeDebuggerThreadSchedulerUPP(DebuggerThreadSchedulerUPP) { }
-inline voidPtr InvokeThreadEntryUPP(void* threadParam, ThreadEntryUPP u) { return (*u)(threadParam); }
-inline ThreadID InvokeThreadSchedulerUPP(SchedulerInfoRecPtr i, ThreadSchedulerUPP u) { return (*u)(i); }
-inline void InvokeThreadSwitchUPP(ThreadID t, void* p, ThreadSwitchUPP u) { (*u)(t, p); }
-inline void InvokeThreadTerminationUPP(ThreadID t, void* p, ThreadTerminationUPP u) { (*u)(t, p); }
-inline void InvokeDebuggerNewThreadUPP(ThreadID t, DebuggerNewThreadUPP u) { (*u)(t); }
-inline void InvokeDebuggerDisposeThreadUPP(ThreadID t, DebuggerDisposeThreadUPP u) { (*u)(t); }
-inline ThreadID InvokeDebuggerThreadSchedulerUPP(SchedulerInfoRecPtr i, DebuggerThreadSchedulerUPP u) { return (*u)(i); }
 #else
 #define NewThreadEntryUPP(p) ((ThreadEntryUPP) (p))
 #define NewThreadSchedulerUPP(p) ((ThreadSchedulerUPP) (p))
@@ -132,14 +125,15 @@ inline ThreadID InvokeDebuggerThreadSchedulerUPP(SchedulerInfoRecPtr i, Debugger
 #define DisposeDebuggerNewThreadUPP(u)
 #define DisposeDebuggerDisposeThreadUPP(u)
 #define DisposeDebuggerThreadSchedulerUPP(u)
-#define InvokeThreadEntryUPP(p, u) ((*(u))(p))
-#define InvokeThreadSchedulerUPP(i, u) ((*(u))(i))
-#define InvokeThreadSwitchUPP(t, p, u) ((*(u))(t, p))
-#define InvokeThreadTerminationUPP(t, p, u) ((*(u))(t, p))
-#define InvokeDebuggerNewThreadUPP(t, u) ((*(u))(t))
-#define InvokeDebuggerDisposeThreadUPP(t, u) ((*(u))(t))
-#define InvokeDebuggerThreadSchedulerUPP(i, u) ((*(u))(i))
 #endif
+// Exported by CarbonCore: a program's UPP is converted before the call (MixedModeCallable.h)
+voidPtr InvokeThreadEntryUPP(void* threadParam, ThreadEntryUPP userUPP);
+ThreadID InvokeThreadSchedulerUPP(SchedulerInfoRecPtr schedulerInfo, ThreadSchedulerUPP userUPP);
+void InvokeThreadSwitchUPP(ThreadID threadBeingSwitched, void* switchProcParam, ThreadSwitchUPP userUPP);
+void InvokeThreadTerminationUPP(ThreadID threadTerminated, void* terminationProcParam, ThreadTerminationUPP userUPP);
+void InvokeDebuggerNewThreadUPP(ThreadID threadCreated, DebuggerNewThreadUPP userUPP);
+void InvokeDebuggerDisposeThreadUPP(ThreadID threadDeleted, DebuggerDisposeThreadUPP userUPP);
+ThreadID InvokeDebuggerThreadSchedulerUPP(SchedulerInfoRecPtr schedulerInfo, DebuggerThreadSchedulerUPP userUPP);
 #endif
 
 OSErr NewThread(ThreadStyle threadStyle, ThreadEntryTPP threadEntry, void* threadParam, Size stackSize,
