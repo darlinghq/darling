@@ -26,6 +26,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "emu_guest_alloc32.h"
 #include "emu_hostobj32.h"
 #include "emu_lowheap32.h"
+#include "emu_x11_layout.h"
 #include <dlfcn.h>
 #include <errno.h>
 #include <pthread.h>
@@ -1175,19 +1176,19 @@ static void* g2h_ptr(struct conv* c, uint16_t ptr_type, uint32_t gv, uint32_t co
 		keep);
 }
 
-// The host object a guest pointer stands for when it is a shadow block (Display, Screen) or a handle token (Visual):
-// those are named by what the guest address is, not by the described type, so every described entry point is covered.
-// A token is never mapped in the guest, which tells it from a small real address.
-static bool host_object_of(uint32_t gv, void** host)
+// The shadow kind a described pointee type stands for, 0 for any other type
+static enum emu_shadow_kind shadow_kind_of(const struct emu_hl_library* lib, uint16_t pointee)
 {
-	for (enum emu_shadow_kind k = EMU_SHADOW_X11_DISPLAY; k < EMU_SHADOW_KIND_END; k++)
-		if (emu_arena32_shadow_get(gv, k, host, NULL))
-			return true;
-	if (gv < EMU_GUEST32_WINDOW_LO && !guest_readable(gv, 1)) {
-		*host = emu_handle32_lookup(gv);
-		return *host != NULL;
-	}
-	return false;
+	const char* n = ty(lib, pointee)->name;
+	if (n == NULL)
+		return 0;
+	if (strcmp(n, "struct _XDisplay") == 0)
+		return EMU_SHADOW_X11_DISPLAY;
+	if (strcmp(n, "Screen") == 0)
+		return EMU_SHADOW_X11_SCREEN;
+	if (strcmp(n, "Visual") == 0)
+		return EMU_SHADOW_X11_VISUAL;
+	return 0;
 }
 
 static void* g2h_ptr_to(struct conv* c, uint16_t pointee, bool readonly, uint32_t gv, uint32_t count, bool keep)
@@ -1210,8 +1211,10 @@ static void* g2h_ptr_to(struct conv* c, uint16_t pointee, bool readonly, uint32_
 		}
 		return (void*)(uintptr_t)gv;
 	}
+	// a guest shadow of a host object (the Display, Screen and Visual of the XOpenDisplay thunk) is that object
+	const enum emu_shadow_kind shadow = shadow_kind_of(lib, pointee);
 	void* object;
-	if (host_object_of(gv, &object))
+	if (shadow != 0 && emu_arena32_shadow_get(gv, shadow, &object, NULL))
 		return object;
 	if (pt->kind == EMU_HL_OPAQUE) {
 		const struct twin* t = find_containing(gv, false);
@@ -2006,6 +2009,15 @@ int emu_hostlib32_call(const struct emu_hl_library* lib, uint16_t fn_type, const
 	unlock();
 
 	const struct emu_aapcs64_ret ret = emu_host_call_run(&call, fn);
+
+	// the call advanced the host Display (its request counter): bring the guest's shadow of it up to date
+	for (uint32_t i = 0; i < f->count; i++) {
+		const struct emu_hl_type* t = ty(lib, lib->params[f->first + i]);
+		void* host;
+		if (t->kind == EMU_HL_POINTER && shadow_kind_of(lib, t->ref) == EMU_SHADOW_X11_DISPLAY &&
+		    emu_arena32_shadow_get(words[at[i]], EMU_SHADOW_X11_DISPLAY, &host, NULL))
+			(void)emu_x11_display_refresh(host, (void*)(uintptr_t)words[at[i]]);
+	}
 
 	lock();
 	// out arguments that received a pointer to an array: its length

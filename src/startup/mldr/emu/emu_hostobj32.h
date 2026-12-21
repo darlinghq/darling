@@ -28,7 +28,7 @@ uint32_t emu_arena32_alloc(size_t size, unsigned flags);
 enum emu_shadow_kind {
 	EMU_SHADOW_X11_DISPLAY = 1,
 	EMU_SHADOW_X11_SCREEN,
-	EMU_SHADOW_KIND_END, // not a kind: the bound for walking them all
+	EMU_SHADOW_X11_VISUAL,
 };
 
 // A shadow of the host object `host` of the given kind (not 0), with `link` naming a second block its owner frees with

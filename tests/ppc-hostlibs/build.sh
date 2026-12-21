@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright (C) 2026 Lubos Dolezel
 #
-# Builds the host-library tests of the 32-bit guests (tests/mldr/i386_host_libs.c, i386_x11.c, i386_dbus.c, i386_gl.c, i386_pulse.c,
+# Builds the host-library tests of the 32-bit guests (tests/mldr/i386_host_libs.c, i386_x11.c, i386_x11_min.c, i386_dbus.c, i386_gl.c, i386_pulse.c,
 # i386_pulse_api_reuse.c, i386_wayland.c and i386_xkb_cursor.c) for 32-bit PowerPC,
 # linked with the ppc slices of the wrappers of src/native (libFreeType.dylib, libX11.dylib, ...), so that they run
 # through the ppc dyld and call the host's libraries through the bridge of mldr (emu/ppc/emu_ppc_hostlib.c).
@@ -9,7 +9,7 @@
 #   build.sh <build directory configured with DARLING_PPC> <ppc toolchain> <output directory> [<installed Darling root>]
 #
 # The libraries' headers are the host's (/usr/include), after the guest's C library headers, as for i386. The outputs
-# are <output directory>/ppc_host_libs, ppc_x11, ppc_dbus, ppc_gl, ppc_pulse, ppc_pulse_api_reuse, ppc_wayland and
+# are <output directory>/ppc_host_libs, ppc_x11, ppc_x11_min, ppc_dbus, ppc_gl, ppc_pulse, ppc_pulse_api_reuse, ppc_wayland and
 # ppc_xkb_cursor. Run them in the guest (DARLING_EMU_GUESTS has
 # ppc): `darling shell <output>/ppc_host_libs`, `darling shell <output>/ppc_x11 :99` (an X server on display :99),
 # `darling shell <output>/ppc_dbus <bus address>` (a private dbus-daemon's) and `darling shell <output>/ppc_gl` (Mesa's
@@ -51,6 +51,7 @@ link ppc_host_libs "$S/tests/mldr/i386_host_libs.c" "$N/libFreeType.dylib" "$N/l
 	"$N/libgif.dylib" "$N/libtiff.dylib" "$N/libfontconfig.dylib"
 link ppc_x11 "$S/tests/mldr/i386_x11.c" "$N/libX11.dylib" "$N/libXRandR.dylib" "$N/libXi.dylib" "$N/libXcursor.dylib" \
 	"$N/libXext.dylib" "$N/libxkbfile.dylib"
+link ppc_x11_min "$S/tests/mldr/i386_x11_min.c" "$N/libX11.dylib"
 link ppc_dbus "$S/tests/mldr/i386_dbus.c" "$N/libdbus.dylib"
 link ppc_gl "$S/tests/mldr/i386_gl.c" "$N/libEGL.dylib" "$N/libGL.dylib"
 link ppc_pulse "$S/tests/mldr/i386_pulse.c" "$N/libpulse.dylib"
