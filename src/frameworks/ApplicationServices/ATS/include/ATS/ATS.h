@@ -43,6 +43,36 @@
 
 typedef uint32_t ATSFontRef;
 typedef OptionBits ATSOptionFlags;
+typedef UInt32 ATSGeneration;
+
+enum {
+	kATSFontRefUnspecified = 0
+};
+
+enum {
+	kATSOptionFlagsDefault = kNilOptions,
+	kATSOptionFlagsComposeFontPostScriptName = 1 << 0
+};
+
+/* Result codes of Apple Type Services for Fonts */
+enum {
+	kATSIterationCompleted = -980,
+	kATSInvalidFontFamilyAccess = -981,
+	kATSInvalidFontAccess = -982,
+	kATSIterationScopeModified = -983,
+	kATSInvalidFontTableAccess = -984,
+	kATSInvalidFontContainerAccess = -985
+};
+
+typedef struct ATSFontNotificationInfoRef_ *ATSFontNotificationInfoRef;
+typedef struct ATSFontNotificationRef_ *ATSFontNotificationRef;
+typedef void (*ATSNotificationCallback)(ATSFontNotificationInfoRef info, void *iRefCon);
+
+enum {
+	kATSFontNotifyOptionDefault = 0,
+	kATSFontNotifyOptionReceiveWhileSuspended = 1L << 0
+};
+typedef UInt32 ATSFontNotifyOption;
 
 /* The metrics of a font, in points for a size of 1 (multiplied by the point size they are those of the size) */
 struct ATSFontMetrics {
@@ -74,6 +104,12 @@ extern "C" {
 
 ATSFontRef ATSFontFindFromName(CFStringRef iName, ATSOptionFlags iOptions);
 OSStatus ATSFontGetHorizontalMetrics(ATSFontRef iFont, ATSOptionFlags iOptions, ATSFontMetrics *oMetrics);
+ATSFontRef ATSFontFindFromPostScriptName(CFStringRef iName, ATSOptionFlags iOptions);
+OSStatus ATSFontGetPostScriptName(ATSFontRef iFont, ATSOptionFlags iOptions, CFStringRef *oName);
+OSStatus ATSFontGetTable(ATSFontRef iFont, FourCharCode iTag, ByteOffset iOffset, ByteCount iBufferSize, void *ioBuffer, ByteCount *oSize);
+ATSGeneration ATSGetGeneration(void);
+OSStatus ATSFontNotificationSubscribe(ATSNotificationCallback callback, ATSFontNotifyOption options, void *iRefcon, ATSFontNotificationRef *oNotificationRef);
+OSStatus ATSFontNotificationUnsubscribe(ATSFontNotificationRef notificationRef);
 
 #ifdef __cplusplus
 }
