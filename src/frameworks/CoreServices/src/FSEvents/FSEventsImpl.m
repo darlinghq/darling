@@ -88,6 +88,7 @@ static void closeFdHandler(void* context)
 -(instancetype)initWithPaths:(NSArray*)pathsToWatch
 					device:(dev_t)device
 					mountPath:(NSString*)mountPath
+					sinceWhen:(FSEventStreamEventId)sinceWhen
 					latency:(CFTimeInterval)latency
 					flags:(FSEventStreamCreateFlags)flags
 					context:(FSEventStreamContext*)context
@@ -114,6 +115,11 @@ static void closeFdHandler(void* context)
 	// kFSEventStreamCreateFlagIgnoreSelf and MarkSelf are not handled: inotify does not say which process
 	// caused an event, so every event is delivered, unmarked.
 	_flags = flags;
+	_sinceWhen = sinceWhen;
+	_lastEventID = sinceWhen;
+	pthread_mutex_init(&_lastEventIDLock, NULL);
+	_lastEventIDLockInitialized = true;
+	_historyPending = (sinceWhen != kFSEventStreamEventIdSinceNow);
 	_latency = latency;
 	_callback = callback;
 	_fd = inotify_init1(IN_NONBLOCK);
@@ -219,6 +225,9 @@ static void closeFdHandler(void* context)
 
 	if (_context.release)
 		_context.release(_context.info);
+
+	if (_lastEventIDLockInitialized)
+		pthread_mutex_destroy(&_lastEventIDLock);
 
 	[super dealloc];
 }
@@ -353,6 +362,25 @@ static void closeFdHandler(void* context)
 		// Test: tests/src/fsevents_file_events.c, check_quirk_started_keeps_stream
 		[self retain];
 		_running = TRUE;
+		if (__atomic_load_n(&_historyPending, __ATOMIC_ACQUIRE))
+		{
+			dispatch_sync(g_fsEventsQueue, ^{
+				@autoreleasepool
+				{
+					if (__atomic_load_n(&_historyPending, __ATOMIC_ACQUIRE) &&
+						!__atomic_load_n(&_invalidated, __ATOMIC_ACQUIRE))
+					{
+						__atomic_store_n(&_historyPending, false, __ATOMIC_RELEASE);
+						[self _queueHistoryEvents];
+						if ([_pathArray count] > 0 && !_deliveryArmed)
+						{
+							_deliveryArmed = true;
+							[self _dispatchEvents];
+						}
+					}
+				}
+			});
+		}
 		dispatch_resume(_source);
 	}
 }
@@ -371,7 +399,10 @@ static void closeFdHandler(void* context)
 
 -(FSEventStreamEventId)lastEventID
 {
-	return _lastEventID;
+	pthread_mutex_lock(&_lastEventIDLock);
+	FSEventStreamEventId latest = _lastEventID;
+	pthread_mutex_unlock(&_lastEventIDLock);
+	return latest;
 }
 
 -(FSEventStreamEventId)flushPendingEvents
@@ -398,7 +429,7 @@ static void closeFdHandler(void* context)
 -(NSString*)copyStreamDescription
 {
 	return [[NSString alloc] initWithFormat: @"<FSEventStream %p: paths = %@, latency = %f s, flags = 0x%08x, latestEventId = %llu>",
-			self, _pathsToWatch, _latency, (unsigned) _flags, (unsigned long long) _lastEventID];
+			self, _pathsToWatch, _latency, (unsigned) _flags, (unsigned long long) [self lastEventID]];
 }
 
 -(void)_readEvents
@@ -473,13 +504,48 @@ static void closeFdHandler(void* context)
 	}
 }
 
+-(void)_queueHistoryEvents
+{
+	// A stream on an unmounted device reports nothing.
+	if (_device != 0 && _mountPath == nil)
+		return;
+
+	// Darling keeps no persistent event log, so when the client asks for
+	// history that predates (or does not match) the current event ID, ask it
+	// to rescan each watched root before signalling HistoryDone.
+	const FSEventStreamEventId currentID = FSEventsGetCurrentEventId();
+	if (_sinceWhen != currentID)
+	{
+		for (FSEventsRoot* root in _roots)
+		{
+			[self _queueEventForPath: root->path
+							flags: kFSEventStreamEventFlagMustScanSubDirs];
+		}
+	}
+
+	FSEventStreamEventId doneID = FSEventsGetCurrentEventId();
+	NSString* donePath = @"";
+	if ([_roots count] > 0)
+	{
+		FSEventsRoot* firstRoot = [_roots objectAtIndex: 0];
+		donePath = [self _pathRelativeToMount: firstRoot->path];
+	}
+	else if ([_pathsToWatch count] > 0)
+	{
+		donePath = [_pathsToWatch objectAtIndex: 0];
+	}
+
+	[self _queueEventForPath: donePath
+					flags: kFSEventStreamEventFlagHistoryDone
+					eventID: doneID];
+}
+
 -(void)_queueEventForPath:(NSString*)path
 					flags:(FSEventStreamEventFlags)flags
 {
 	[self _queueEventForPath: [self _pathRelativeToMount: path]
 					flags: flags
 					eventID: _FSEventsAllocateEventID()];
-	_lastEventID = _idArray[[_pathArray count] - 1];
 }
 
 -(void)_queueEventForPath:(NSString*)path
@@ -990,6 +1056,19 @@ static void closeFdHandler(void* context)
 
 	if (count > 0 && !__atomic_load_n(&_invalidated, __ATOMIC_ACQUIRE))
 	{
+		FSEventStreamEventId batchMax = 0;
+		for (NSUInteger i = 0; i < count; i++)
+		{
+			if (idArray[i] > batchMax)
+				batchMax = idArray[i];
+		}
+		if (batchMax != 0)
+		{
+			pthread_mutex_lock(&_lastEventIDLock);
+			_lastEventID = batchMax;
+			pthread_mutex_unlock(&_lastEventIDLock);
+		}
+
 		if (!(_flags & kFSEventStreamCreateFlagUseCFTypes))
 		{
 			@autoreleasepool
@@ -1002,18 +1081,21 @@ static void closeFdHandler(void* context)
 		}
 		else if (_flags & kFSEventStreamCreateFlagUseExtendedData)
 		{
-			NSDictionary** dd = (NSDictionary**) malloc(sizeof(NSDictionary*) * count);
-
-			for (NSUInteger i = 0; i < count; i++)
+			@autoreleasepool
 			{
-				dd[i] = @{
-					((NSString*) kFSEventStreamEventExtendedDataPathKey) : [pathArray objectAtIndex: i]
-				};
-			}
+				NSDictionary** dd = (NSDictionary**) malloc(sizeof(NSDictionary*) * count);
 
-			dicts = [[NSArray alloc] initWithObjects:dd
-											count: count];
-			free(dd);
+				for (NSUInteger i = 0; i < count; i++)
+				{
+					dd[i] = @{
+						((NSString*) kFSEventStreamEventExtendedDataPathKey) : [pathArray objectAtIndex: i]
+					};
+				}
+
+				dicts = [[NSArray alloc] initWithObjects:dd
+												count: count];
+				free(dd);
+			}
 			ptrToPass = dicts;
 		}
 

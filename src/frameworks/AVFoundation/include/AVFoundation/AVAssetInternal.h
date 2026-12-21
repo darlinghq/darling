@@ -31,6 +31,8 @@
     CGSize naturalSize;
     BOOL playable;
     NSArray *tracks;
+    BOOL readable;
+    NSArray *userDataItems;
 }
 
 @end

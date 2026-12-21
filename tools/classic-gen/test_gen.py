@@ -137,6 +137,9 @@ class GenTest(unittest.TestCase):
         self.assertEqual(slot(self.targs("PtInRect")[1]), (4, 4, 0, 0))  # Rect*: a pointer is the value
         self.assertEqual(slot(next(a for a in self.args if a["type"] == "Str255")), (256, 4, 0, 1))
         self.assertIn(("SignedByte", 1, 2, 1, 0), {(a["type"], *slot(a)) for a in self.args})  # low-order byte
+        # ISAType is an unsigned char (PowerPC System Software, Summary of the Mixed Mode Manager), so a word with the value in
+        # the low-order byte, where classic_mm.c reads it (GUESS M6)
+        self.assertEqual(slot(self.targs("NewRoutineDescriptor")[2]), (1, 2, 1, 0))
         # GrafVerb and DateForm are Pascal enumerations (IM I-153, I-504) that Multiversal spells as SignedByte
         for name, typ in (("StdRect", "GrafVerb"), ("IUDateString", "DateForm")):
             self.assertEqual(slot(next(a for a in self.targs(name) if a["type"] == typ)), (1, 2, 0, 0), name)
@@ -144,9 +147,10 @@ class GenTest(unittest.TestCase):
     def test_pascal_slots_of_every_kind_of_value(self):
         td = lambda n, ty: {"typedef": {"name": n, "type": ty}}
         rec = lambda n, *ms: {"struct": {"name": n, "members": [{"name": "m%d" % i, "type": m} for i, m in enumerate(ms)]}}
-        types = ["Boolean", "Flag", "char", "Byte", "SignedByte", "uint8_t", "INTEGER", "LONGINT", "void*", "double", "float",
+        types = ["Boolean", "Flag", "char", "Byte", "SignedByte", "uint8_t", "UInt8", "SInt8", "TrapType", "INTEGER", "LONGINT", "void*", "double", "float",
                  "Rec6", "Rec4", "Rec2", "Ext", "Byte[3]", "Verb", "Verb2", "GrafVerb", "DateDelta", "Extended", "comp"]
         entries = [td("Boolean", "int8_t"), td("Flag", "Boolean"), td("Verb", "int8_t"), td("Verb2", "Verb"), td("RegVerb", "int8_t"), td("Byte", "uint8_t"),
+                   td("UInt8", "uint8_t"), td("SInt8", "int8_t"), td("TrapType", "SignedByte"),
                    td("GrafVerb", "SignedByte"), td("DateDelta", "char"), td("Extended", "double"), rec("comp_t", "LONGINT", "LONGINT"),
                    td("comp", "comp_t"),
                    td("SignedByte", "int8_t"), rec("Rec6", "INTEGER", "LONGINT"), rec("Rec4", "INTEGER", "INTEGER"),
@@ -160,7 +164,7 @@ class GenTest(unittest.TestCase):
         text = self.read("classic_traps.h", os.path.join(d, "out"))
         got = {a["type"]: (a["pushed"], a["value_offset"], a["by_pointer"]) for a in args_of(text)}
         self.assertEqual(got, {"Boolean": (2, 0, 0), "Flag": (2, 0, 0), "char": (2, 1, 0), "Byte": (2, 1, 0), "SignedByte": (2, 1, 0),
-                               "uint8_t": (2, 1, 0), "INTEGER": (2, 0, 0), "LONGINT": (4, 0, 0), "void*": (4, 0, 0),
+                               "uint8_t": (2, 1, 0), "UInt8": (2, 1, 0), "SInt8": (2, 1, 0), "TrapType": (2, 0, 0), "INTEGER": (2, 0, 0), "LONGINT": (4, 0, 0), "void*": (4, 0, 0),
                                "double": (4, 0, 2), "float": (4, 0, 2), "Extended": (4, 0, 1), "comp": (4, 0, 2),
                                "GrafVerb": (2, 0, 0), "DateDelta": (2, 1, 0), "Rec6": (4, 0, 1), "Rec4": (4, 0, 0), "Rec2": (2, 0, 0),
                                "Ext": (4, 0, 1), "Byte[3]": (4, 0, 0), "Verb": (2, 1, 0), "Verb2": (2, 1, 0), "RegVerb": (2, 1, 0)})
@@ -172,7 +176,8 @@ class GenTest(unittest.TestCase):
         # IM enumerations (GrafVerb) and one-byte types IM does not describe (Verb) are listed once per type, only for
         # Pascal traps; a plain uint8_t, an IM-named byte (DateDelta is a char) and a register-only type are not
         guess = [ln.split("\t")[:2] for ln in self.read("GUESS.tsv", os.path.join(d, "out")).splitlines()[1:] if not ln.startswith("cfm68k")]
-        self.assertEqual(sorted(guess), [["pascal-byte1", "Verb"], ["pascal-byte1", "Verb2"], ["pascal-enum1", "GrafVerb"]])
+        self.assertEqual(sorted(guess), [["pascal-byte1", "SInt8"], ["pascal-byte1", "UInt8"], ["pascal-byte1", "Verb"], ["pascal-byte1", "Verb2"],
+                                         ["pascal-enum1", "GrafVerb"], ["pascal-enum1", "TrapType"]])
 
     def test_selector_dispatcher(self):
         t = self.trap("TempNewHandle")
@@ -217,6 +222,16 @@ class GenTest(unittest.TestCase):
         self.assertEqual(addrs, sorted(addrs))
         self.assertIn('"ROM85"', text)  # a "don't know where" comment is not a guess
 
+    def test_extra_defs_extend_system_tables(self):
+        d = tempfile.mkdtemp(dir=self.tmp)
+        extra = os.path.join(d, "extra.yaml")
+        write(extra, "- lowmem: {name: ExtraGlobal, type: LONGINT, address: 0x0F00, comment: public table}\n")
+        out = os.path.join(d, "out")
+        rc, _, err = run(DEFS, out, "--extra-defs", extra)
+        self.assertEqual(rc, 0, err)
+        text = self.read("classic_lowmem.h", out)
+        self.assertIn('{"ExtraGlobal", "LONGINT", 0xF00, 4, "extra.yaml"}', text)
+
     def test_memerror_is_the_0x220_read(self):
         self.assertIn('{"MemError", "OSErr", "*(INTEGER *)0x0220", 544, 2}', self.read("classic_traps.h"))
 
@@ -233,12 +248,12 @@ class GenTest(unittest.TestCase):
             self.assertNotIn(real, guess)
         self.assertEqual((self.trap("AESizeOfParam")["dispatcher"], self.trap("AESizeOfParam")["selector"]), ("Pack8", 0x829))
         kinds = [ln.split("\t")[0] for ln in self.read("GUESS.tsv").splitlines()[1:]]
-        self.assertEqual((kinds.count("pascal-enum1"), kinds.count("pascal-byte1")), (7, 2))  # used by Pascal traps (ISAType) and imports (UInt8)
+        self.assertEqual((kinds.count("pascal-enum1"), kinds.count("pascal-byte1")), (8, 2))  # used by Pascal traps (ISAType) and imports (UInt8)
         self.assertIn("GrafVerb", guess)
         self.assertIn("DateForm", guess)
         self.assertNotIn("DateDelta", guess)  # a char: IM's Byte rule applies
         self.assertIn("IM does not describe", guess["ISAType"])
-        self.assertEqual(len(kinds) - 7 - 2 - kinds.count("funptr") - kinds.count("cfm68k"), 36)
+        self.assertEqual(len(kinds) - 8 - 2 - kinds.count("funptr") - kinds.count("cfm68k"), 36)
         self.assertEqual(sum("Private.a" in why for why in guess.values()), 14)
 
     def test_layouts_match_yaml_size(self):
@@ -388,6 +403,8 @@ class GenTest(unittest.TestCase):
         self.assertIn("b (0x102) overlaps a", err)
         (rc, _, err), _ = self.synth([lm("a", "LONGINT", 256), lm("alias", "LONGINT", 256)])  # MacPgm and heapcheck
         self.assertEqual(rc, 0, err)
+        (rc, _, err), _ = self.synth([lm("a", "LONGINT", 256), lm("public", "INTEGER", 258, **{"allow-overlap": True})])
+        self.assertEqual(rc, 0, err)
         (rc, _, err), _ = self.synth([lm("a", "LONGINT", 256), lm("g", "INTEGER", 258, comment="a guess")])
         self.assertEqual(rc, 0, err)
 
@@ -469,8 +486,27 @@ class GenTest(unittest.TestCase):
         self.assertIn("(uint32_t)(int32_t)MemError()", text)      # ReturnMemErr<D0>
         self.assertIn("if (err) cg_set_d(r, 0,", text)            # ReturnMemErrConditional<D0>
         self.assertIn("cg_set_a(r, 0, (uint32_t)out1);", text)    # Out<A0>
-        self.assertIn('{"NewHandle", 0xA122, 0x0FFF,', text)
-        self.assertIn('{"Gestalt", 0xA1AD, 0x0FFF,', text)
+        self.assertIn('{"NewHandle", 0xA122, 0x0EFF,', text)
+        self.assertIn('{"Gestalt", 0xA1AD, 0x0EFF,', text)
+
+    def test_device_manager_immediate_bit_is_the_plain_call(self):
+        """_Control, _Status and _KillIO with the IMMED modifier (0xA204, 0xA205, 0xA206) are the calls without it: bit 9 is outside the row's mask,
+        while the other traps of the group keep it (0xA200 is _HOpen, not _Open)."""
+        rc, text, err = self.glue("".join("%s\tdarling\tx\tfn=classic_%s ptrs=ioNamePtr\n" % (n, n) for n in ("PBControlSync", "PBStatusSync", "PBKillIOSync", "PBControlAsync")))
+        self.assertEqual(rc, 0, err)
+        self.assertIn('{"PBControlSync", 0xA004, 0x0CFF,', text)
+        self.assertIn('{"PBStatusSync", 0xA005, 0x0CFF,', text)
+        self.assertIn('{"PBKillIOSync", 0xA006, 0x0CFF,', text)
+        self.assertIn('{"PBControlAsync", 0xA404, 0x0CFF,', text)
+
+    def test_os_trap_bit_8_is_outside_the_row_mask(self):
+        """Bit 8 of an Operating System trap word only says whether the caller gets A0 back (IM: Operating System Utilities, Trap Manager), so
+        _PurgeSpace issued as 0xA162 and as 0xA062 is the same trap; a Toolbox trap keeps bit 8 and drops the auto-pop bit."""
+        rc, text, err = self.glue("PurgeSpace\tdarling\tx\tfn=classic_PurgeSpace\nPurgeSpaceSys\tdarling\tx\tfn=classic_PurgeSpaceSys\nInitFonts\tdarling\tx\tfn=classic_InitFonts\n")
+        self.assertEqual(rc, 0, err)
+        self.assertIn('{"PurgeSpace", 0xA062, 0x0EFF,', text)
+        self.assertIn('{"PurgeSpaceSys", 0xA462, 0x0EFF,', text)
+        self.assertIn('{"InitFonts", 0xA8FE, 0x0BFF,', text)
 
     def test_mocks_stand_in_for_every_function_the_glue_calls(self):
         """--mocks writes a weak host-test definition, with the glue's own prototype, of each Darling function the glue declares."""
@@ -512,7 +548,7 @@ class GenTest(unittest.TestCase):
         self.assertIn("#define GetResource classic_late_GetResource", glue)
         self.assertIn("extern void *classic_NewHandle(int32_t);", glue)  # the classic layer's own function is linked
         self.assertNotIn("classic_late_classic_NewHandle", glue)
-        self.assertIn('{"NewHandle", 0xA122, 0x0FFF, cg_NewHandle, 1, 0, 0, 0x0U, 0x0U, 0},', glue)
+        self.assertIn('{"NewHandle", 0xA122, 0x0EFF, cg_NewHandle, 1, 0, 0, 0x0U, 0x0U, 0},', glue)
         self.assertIn('{"GetResource", 0xA9A0, 0x0BFF, cg_GetResource, 0, 0, 0, 0x0U, 0x0U, 0},', glue)
         cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
         if cc:
@@ -528,7 +564,7 @@ class GenTest(unittest.TestCase):
         out = os.path.join(self.tmp, "imp-" + name)
         path = self.APPEARANCE
         if entries is not None:
-            path = os.path.join(self.tmp, "imp-%s.yaml" % name)
+            path = os.path.join(self.tmp, "appearance-%s.yaml" % name)
             write(path, json.dumps(entries))  # JSON is YAML
         rc, _, err = run(DEFS, out, "--defs", path, "--glue", os.path.join(out, "g.c"), "--late-bind",
                          "--check", os.path.join(out, "chk.c"), "--check-header", "HIToolbox/Appearance.h")
@@ -538,7 +574,7 @@ class GenTest(unittest.TestCase):
         rc, err, out = self.imports()
         self.assertEqual(rc, 0, err)
         text = self.read("classic_appearance_imports.h", out)
-        rows = re.findall(r'^\t\{"AppearanceLib", "(\w+)", 0x([0-9A-F]{8})U, classic_appimp_\1\},$', text, re.M)
+        rows = re.findall(r'^\t\{"AppearanceLib", "(\w+)", 0x([0-9A-F]{8})U, 0, classic_appimp_\1\},$', text, re.M)
         self.assertEqual(len(rows), 30)
         self.assertIn("enum { CLASSIC_APPEARANCE_IMPORT_COUNT = 30 };", text)
         info = {n: int(p, 16) for n, p in rows}
@@ -585,8 +621,7 @@ class GenTest(unittest.TestCase):
                            "library": "AppearanceLib"}
         for why, entry, msg in (
                 ("no library", {"function": fn()["function"]}, "no library: key"),
-                ("C convention", fn(callconv="C"), "Pascal, not C"),
-                ("variadic", fn(args=[{"type": "..."}]), "Pascal, not C or variadic"),
+                ("variadic", fn(args=[{"type": "..."}]), "variadic import declaration is not supported"),
                 ("unknown type", fn(args=[{"name": "a", "type": "NoSuchType"}]), "NoSuchType"),
                 ("record by value", fn(args=[{"name": "a", "type": "Rect"}]), "not supported")):
             rc, err, _ = self.imports([entry], why.replace(" ", "-"))
@@ -605,6 +640,120 @@ class GenTest(unittest.TestCase):
         self.assertIn("static int32_t classic_late_Frob(int16_t a0)", self.read("classic_appearance_imports.h", out))
         rc, _, err = run(DEFS, os.path.join(self.tmp, "imp-noglue"), "--defs", self.APPEARANCE)
         self.assertIn("give --glue", str(rc) + err)
+
+    NAV_FOO = {"library": "NavigationLib", "function": {
+        "name": "NavFoo", "return": "OSErr", "callconv": "C", "native": "classic_nav.h",
+        "args": [{"name": "loc", "type": "const void *"}, {"name": "event", "type": "NavEventUPP"},
+                 {"name": "opts", "type": "NavDialogOptions *"},
+                 {"name": "mode", "type": "SInt16"}, {"name": "type", "type": "OSType"}]}}
+    NAV_H = ("#include <stdint.h>\n#include \"classic_glue.h\"\n"
+             "int16_t classic_nav_NavFoo(const struct classic_glue_env *e, uint32_t loc, uint32_t event, uint32_t opts, int16_t mode, int32_t type);\n")
+    CLASSIC = os.path.join(HERE, "..", "..", "src", "frameworks", "Carbon", "Classic")
+
+    def nav(self, entries, name="x", appearance=True, header="classic_nav.h", extra=()):
+        """Runs the generator with the third --defs, navigation-<name>.yaml (the header prefix is the file name up to the dash)."""
+        out = os.path.join(self.tmp, "nav-" + name)
+        os.makedirs(out, exist_ok=True)
+        path = os.path.join(out, "navigation-%s.yaml" % name)
+        write(path, json.dumps(entries))
+        defs = ["--defs", self.APPEARANCE] if appearance else []
+        rc, _, err = run(DEFS, os.path.join(out, "gen"), *defs, "--defs", path, "--glue", os.path.join(out, "g.c"), "--late-bind",
+                         "--check", os.path.join(out, "chk.c"), "--check-header", header, *extra)
+        return rc, err, os.path.join(out, "gen"), out
+
+    def syntax(self, src, include):
+        cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+        if not cc:
+            self.skipTest("no host C compiler")
+        return subprocess.run([cc, "-std=c11", "-Wall", "-Wextra", "-Wconversion", "-Wno-sign-conversion", "-Werror", "-fsyntax-only",
+                               "-I", include, "-I", self.CLASSIC, src], capture_output=True, text=True)
+
+    def test_a_native_c_import_has_its_own_header_and_a_callee_pops_figure(self):
+        rc, err, gen_out, out = self.nav([self.NAV_FOO])
+        self.assertEqual(rc, 0, err)
+        text = self.read("classic_navigation_imports.h", gen_out)
+        # C: the callee pops every slot: 4 + 4 + 4 + a 2-byte SInt16 in a 4-byte slot + 4
+        rows = re.findall(r'^\t\{"NavigationLib", "NavFoo", 0x([0-9A-F]{8})U, (\d+), classic_appimp_NavFoo\},$', text, re.M)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0][1], "20")
+        self.assertEqual(int(rows[0][0], 16) & 1, 1)  # procInfo kCStackBased
+        self.assertIn("enum { CLASSIC_NAVIGATION_IMPORT_COUNT = 1 };", text)
+        self.assertIn("struct classic_navigation_import {", text)
+        self.assertIn('#include "classic_nav.h"', text)
+        # the native routine is called with the environment, a guest address for the procedure pointer, no thunk, no Darling function
+        self.assertIn("return (uint32_t)classic_nav_NavFoo(e, args[0], args[1], args[2], (int16_t)args[3], (int32_t)args[4]);", text)
+        self.assertNotIn("cg_ptr", text.split("classic_appimp_NavFoo")[1].split("}")[0])  # a guest address, not a Darling-typed pointer
+        self.assertNotIn("classic_late_NavFoo", text)
+        self.assertNotIn("cb_bind_NavEventUPP", text)
+        # the other import header is the one it was without the navigation file, and holds no navigation row
+        app = self.read("classic_appearance_imports.h", gen_out)
+        self.assertNotIn("NavFoo", app)
+        self.assertIn("CLASSIC_APPEARANCE_IMPORT_COUNT = 30", app)
+        self.assertEqual(len(re.findall(r'^\t\{"AppearanceLib", "\w+", 0x[0-9A-F]{8}U, 0, ', app, re.M)), 30)
+        self.assertNotIn("Appearance", text)
+        # the PPC-hosted bridge's table has none of it
+        self.assertEqual(self.read("classic_cfm68k_marshal.h", gen_out), self.read("classic_cfm68k_marshal.h"))
+        nav_h = os.path.join(out, "inc")
+        os.makedirs(nav_h, exist_ok=True)
+        write(os.path.join(nav_h, "classic_nav.h"), self.NAV_H)
+        write(os.path.join(out, "use.c"), '#include "classic_navigation_imports.h"\nint main(void) { return CLASSIC_NAVIGATION_IMPORT_COUNT != 1; }\n')
+        r = self.syntax(os.path.join(out, "use.c"), gen_out)
+        self.assertNotEqual(r.returncode, 0)  # without classic_nav.h on the include path the header does not compile
+        r = subprocess.run([shutil.which("cc") or "cc", "-std=c11", "-Wall", "-Wextra", "-Wconversion", "-Wno-sign-conversion", "-Werror", "-fsyntax-only",
+                            "-I", gen_out, "-I", nav_h, "-I", self.CLASSIC, os.path.join(out, "use.c")], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_the_ppc_check_of_a_native_import_compares_its_prototype(self):
+        rc, err, gen_out, out = self.nav([self.NAV_FOO], "chk", appearance=False)
+        self.assertEqual(rc, 0, err)
+        with open(os.path.join(out, "chk.c")) as f:
+            chk = f.read()
+        self.assertIn("#include <classic_nav.h>", chk)
+        self.assertIn('__builtin_types_compatible_p(__typeof__(classic_nav_NavFoo), int16_t(const struct classic_glue_env *, uint32_t, uint32_t, uint32_t, '
+                      'int16_t, int32_t))', chk)
+        inc = os.path.join(out, "inc")
+        os.makedirs(inc, exist_ok=True)
+        for why, header, ok in (("the header as the check expects it", self.NAV_H, True),
+                                ("a name that is not in the header", self.NAV_H.replace("classic_nav_NavFoo", "classic_nav_NavBar"), False),
+                                ("a type that differs", self.NAV_H.replace("int16_t mode", "int32_t mode"), False),
+                                ("a procedure pointer that is not a guest address", self.NAV_H.replace("uint32_t event", "void *event"), False),
+                                ("a record pointer that is not a guest address", self.NAV_H.replace("uint32_t opts", "void *opts"), False)):
+            write(os.path.join(inc, "classic_nav.h"), header)
+            r = self.syntax(os.path.join(out, "chk.c"), inc)
+            self.assertEqual(r.returncode == 0, ok, "%s: %s" % (why, r.stderr))
+
+    def test_an_empty_navigation_file_gives_a_header_with_no_rows(self):
+        rc, err, gen_out, out = self.nav([], "empty")
+        self.assertEqual(rc, 0, err)
+        text = self.read("classic_navigation_imports.h", gen_out)
+        self.assertIn("enum { CLASSIC_NAVIGATION_IMPORT_COUNT = 0 };", text)
+        self.assertNotIn("classic_navigation_imports[]", text)
+        write(os.path.join(out, "use.c"), '#include "classic_navigation_imports.h"\nint main(void) { return CLASSIC_NAVIGATION_IMPORT_COUNT; }\n')
+        r = self.syntax(os.path.join(out, "use.c"), gen_out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_a_native_c_import_is_checked(self):
+        body = self.NAV_FOO["function"]
+        mk = lambda **kw: dict(self.NAV_FOO, function=dict(body, **kw))
+        for why, entry, msg in (
+                ("variadic", mk(args=[{"type": "..."}]), "variadic import declaration is not supported"),
+                ("a double argument", mk(args=[{"name": "d", "type": "double"}]), "at most 4-byte arguments"),
+                ("a path as the header", mk(native="../classic_nav.h"), "is not a header file name"),
+                ("a record result", mk(**{"return": "Rect"}), "")):
+            rc, err, _, _ = self.nav([entry], why.replace(" ", "-"))
+            self.assertNotEqual(rc, 0, why)
+            self.assertIn(msg, str(rc) + err, why)
+
+    def test_two_import_files_cannot_share_a_header_prefix(self):
+        out = os.path.join(self.tmp, "nav-dup")
+        os.makedirs(out, exist_ok=True)
+        a, b = os.path.join(out, "navigation-10.yaml"), os.path.join(out, "navigation-11.yaml")
+        write(a, "[]")
+        write(b, "[]")
+        rc, _, err = run(DEFS, os.path.join(out, "gen"), "--defs", a, "--defs", b, "--glue", os.path.join(out, "g.c"))
+        self.assertIn("the same header prefix", str(rc) + err)
+        rc, _, err = run(DEFS, os.path.join(out, "gen2"), "--defs", os.path.join(out, "navigation-none.yaml"), "--glue", os.path.join(out, "g.c"))
+        self.assertIn("import declaration file not found", str(rc) + err)
 
     def test_glue_event_manager_register_conventions(self):
         # IM Toolbox Essentials 2-93, 2-97, 2-98, 2-105: FlushEvents D0 = mask (low) and stop mask (high); GetOSEvent and
@@ -766,7 +915,8 @@ class GenTest(unittest.TestCase):
     def test_procs_hint_gives_a_procedure_pointer_argument_a_native_thunk(self):
         """procs=: an argument that is a procedure pointer (a UPP) is bound to a native thunk that calls the 68k routine back; the thunk's
         signature and its Mixed Mode procInfo come from the funptr the argument's type names."""
-        rc, text, err = self.glue("ModalDialog\tdarling\t\tprocs=fp\nTrackControl\tdarling\t\tprocs=a ptrs=none\n")
+        rc, text, err = self.glue("ModalDialog\tdarling\t\tprocs=fp\nTrackControl\tdarling\t\tprocs=a ptrs=none\n"
+                                  "DeviceLoop\tdarling\t\tprocs=arg1\n")
         self.assertEqual(rc, 0, err)
         body = text[text.index("static void cg_ModalDialog("):].split("\n}\n")[0]
         self.assertIn("void *arg0 = cb_bind_ModalFilterUPP(e, classic_get32(sp + 8));", body)  # the procedure pointer is the first, so the last stack slot
@@ -780,6 +930,10 @@ class GenTest(unittest.TestCase):
         self.assertNotIn("a0, ", thunk[thunk.index("bufs[0]"):])
         self.assertIn("classic_cb_invoke(s, 0x000002C0u, args, NULL, 0)", text)  # ControlActionUPP: two parameters, long then word, no result
         self.assertEqual(text.count("static void cbt_ControlActionUPP_"), 8)  # a pool of thunks per type
+        device_loop = text[text.index("static void cg_DeviceLoop("):].split("\n}\n")[0]
+        self.assertIn("void *arg1 = cb_bind_DeviceLoopDrawingUPP(e, classic_get32(sp + 12));", device_loop)
+        self.assertIn("DeviceLoop(arg0, arg1, arg2, arg3);", device_loop)
+        self.assertIn("classic_cb_invoke(s, 0x00003E80u, args, NULL, 0)", text)
 
     def test_procif_hint_binds_the_argument_only_when_the_type_argument_says_so(self):
         """procif=<arg>:<type argument>:<UPP>: SetDialogItem's item is a procedure for a userItem and a handle for the other types."""
@@ -794,6 +948,25 @@ class GenTest(unittest.TestCase):
                           ("item:later:UserItemUPP", "needs the earlier integer argument later"),
                           ("itemno:itype:UserItemUPP", "procif= names itemno, which is not a pointer argument")):
             rc, _, err = self.glue("SetDialogItem\tdarling\t\tptrs=none procif=%s\n" % spec)
+            self.assertIn(msg, str(rc) + err, spec)
+
+    def test_procout_hint_gives_back_the_68k_routine_of_a_user_item(self):
+        """procout=<arg>:<type argument>:<UPP>: GetDialogItem stores the thunk SetDialogItem got for a userItem; the 68k side gets the routine."""
+        rc, text, err = self.glue("GetDialogItem\tdarling\t\tptrs=none procout=item:itype:UserItemUPP\nSetDialogItem\tdarling\t\tptrs=none procif=item:itype:UserItemUPP\n")
+        self.assertEqual(rc, 0, err)
+        body = text[text.index("static void cg_GetDialogItem("):].split("\n}\n")[0]
+        self.assertIn("& 0x7F) == 0)", body)  # userItem is item type 0, with or without the disable bit
+        self.assertIn("cb_unbind_UserItemUPP(e, ", body)
+        # itype is read through arg2, the host pointer the glue already made of it: cg_ptr takes a guest address, not that pointer
+        self.assertIn("void *arg2 = cg_ptr(e, classic_get32(sp + 12));", body)
+        self.assertIn("if (arg3 && arg2 && (classic_get16(arg2) & 0x7F) == 0)", body)
+        self.assertNotRegex(body, r"cg_ptr\(e, arg\d+\)")
+        self.assertIn("classic_cb_unbind(cbs_UserItemUPP, cbp_UserItemUPP, ", text)
+        for spec, msg in (("item", "procout=item is not <argument>:<type argument>:<procedure pointer type>"),
+                          ("item:itemno:UserItemUPP", "needs the earlier pointer argument itemno"),
+                          ("item:later:UserItemUPP", "needs the earlier pointer argument later"),
+                          ("itemno:itype:UserItemUPP", "procout= names itemno, which is not a pointer argument")):
+            rc, _, err = self.glue("GetDialogItem\tdarling\t\tptrs=none procout=%s\n" % spec)
             self.assertIn(msg, str(rc) + err, spec)
 
     def test_procret_hint_turns_a_returned_thunk_back_into_the_68k_routine(self):
@@ -884,7 +1057,7 @@ class GenTest(unittest.TestCase):
         self.assertIn("classic24_GetResource(", text[text.index("static void cg24_GetResource("):].split("\n}\n")[0])
         self.assertIn("classic_GetResource(", text[text.index("static void cg_GetResource("):].split("\n}\n")[0])
         table24 = text[text.index("const struct classic_glue classic_glue_table24[] = {"):]
-        self.assertIn('{"HLock", 0xA029, 0x0FFF, cg24_HLock, 1, 0, 0, 0x0U, 0x0U, 0},', table24)
+        self.assertIn('{"HLock", 0xA029, 0x0EFF, cg24_HLock, 1, 0, 0, 0x0U, 0x0U, 0},', table24)
         self.assertIn('{"GetResource", 0xA9A0, 0x0BFF, cg24_GetResource, 1, 0, 0, 0x0U, 0x0U, 0},', table24)
         self.assertNotIn("BitTst", table24)  # a trap with no fn24 is not in the second table
         self.assertIn("const size_t classic_glue_count24 = 2;", table24)
@@ -923,6 +1096,24 @@ class GenTest(unittest.TestCase):
         self.assertIn("sizeof(NewHandle(arg0)) == sizeof(void *)", check)
         self.assertIn('"-Wsign-conversion"', check)
         self.assertIn("BlockMove(arg0, arg1, arg2);", check)                      # fn=: the check calls what the glue calls
+
+    def test_nav_info_offsets_of_the_68k_record_are_the_ones_classic_nav_h_says(self):
+        """The 68k side of NavFileOrFolderInfo (Multiversal, 2-byte packing) against the NAVINFO_GUEST_* constants of classic_nav.h; the Darling side is
+        asserted by the ppc check (classic_nav_check.c)."""
+        ty = layout.Types(gen.load(DEFS)[0])
+        kind, body = ty.records["NavFileOrFolderInfo"]
+        top = {m["name"]: off for m, _, _, off in ty.places(kind, body, False)}
+        union = [m for m in body["members"] if m["name"] == "fileAndFolder"][0]["union"]
+        folder = [m for m in union if m["name"] == "folderInfo"][0]["struct"]
+        got = {m["name"]: top["fileAndFolder"] + off for m, _, _, off in ty.places("struct", {"members": folder}, False)}
+        with open(os.path.join(self.CLASSIC, "classic_nav.h")) as f:
+            consts = {k: int(v) for k, v in re.findall(r"\b(NAVINFO_\w+) = (\d+)", f.read())}
+        self.assertEqual(ty.size("NavFileOrFolderInfo"), consts["NAVINFO_GUEST_SIZE"])
+        for member, name in (("readable", "READABLE"), ("writeable", "WRITEABLE"), ("numberOfFiles", "COUNT"), ("finderDInfo", "DINFO"),
+                             ("finderDXInfo", "DXINFO"), ("folderType", "FTYPE"), ("folderCreator", "FCREATOR")):
+            self.assertEqual(got[member], consts["NAVINFO_GUEST_" + name], member)
+        self.assertEqual(ty.size("DInfo"), consts["NAVINFO_FINDER_INFO"])
+        self.assertEqual(ty.size("DXInfo"), consts["NAVINFO_FINDER_INFO"])
 
     def test_ctype_and_pointer_fields(self):
         ty = layout.Types(gen.load(DEFS)[0])
@@ -963,6 +1154,24 @@ class GenTest(unittest.TestCase):
         rc, _, err = run(mut, os.path.join(self.tmp, "mut-out"))
         self.assertNotEqual(rc, 0)
         self.assertIn("Rect: computed size 8, YAML size 9", err)
+
+    def test_classic_guess_tsv_ids_are_unique(self):
+        path = os.path.join(self.CLASSIC, "GUESS.tsv")
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        self.assertTrue(lines and lines[0].startswith("id\t"))
+        seen = set()
+        dups = []
+        for lineno, ln in enumerate(lines[1:], 2):
+            if not ln.strip() or ln.startswith("#"):
+                continue
+            raw_id = ln.split("\t", 1)[0]
+            gid = raw_id.strip()
+            self.assertTrue(gid and gid == raw_id, f"{path}:{lineno}: malformed id {raw_id!r}")
+            if gid in seen:
+                dups.append((lineno, gid))
+            seen.add(gid)
+        self.assertEqual(dups, [], f"duplicate GUESS.tsv ids: {dups}")
 
 
 if __name__ == "__main__":

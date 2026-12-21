@@ -31,6 +31,7 @@
         [internal->tracks release];
         internal->tracks = [[NSMutableArray alloc] init];
         internal->playable = YES;
+        internal->readable = YES;
     }
     return self;
 }

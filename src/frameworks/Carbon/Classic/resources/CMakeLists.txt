@@ -21,6 +21,7 @@ set(CLASSIC_SYSTEM_SOURCES
 	StringManipulation.r
 	Tokens.r
 	Dialogs.r
+	Lists.r
 	SystemFont.r
 	Sounds.r
 )

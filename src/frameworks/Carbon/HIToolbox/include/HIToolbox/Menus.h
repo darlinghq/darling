@@ -368,6 +368,7 @@ typedef struct MenuDefSpec
 typedef MenuDefSpec* MenuDefSpecPtr;
 OSStatus SetMenuDefinition(MenuRef menu, const MenuDefSpec* defSpec);
 OSStatus GetMenuDefinition(MenuRef menu, MenuDefSpecPtr outDefSpec);
+OSStatus RegisterMenuDefinition(SInt16 inResID, MenuDefSpecPtr inDefSpec);
 #endif
 
 #ifdef __cplusplus

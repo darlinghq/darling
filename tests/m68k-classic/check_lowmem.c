@@ -35,10 +35,23 @@ int main(void)
 	CHECK("SysEvtMask enables mouse, key down, auto key and disk events", classic_get16(lm + 0x144) == 0x00AE);
 	CHECK("DoubleTime and CaretTime start at 32 ticks (GUESS C42, C43)", classic_get32(lm + 0x2F0) == 32 && classic_get32(lm + 0x2F4) == 32);
 	CHECK("AppParmHandle is 0 until the segment loader sets it (check_segload.c)", classic_get32(lm + 0xAEC) == 0);
+	CHECK("MMU32Bit says 32-bit addressing (GUESS C83)", lm[0xCB2] == 1);
 	CHECK("PaintWhite starts TRUE (GUESS C44)", classic_get16(lm + 0x9DC) == 0xFFFF);
 	CHECK("MonkeyLives starts as all ones, non-negative meaning no Monkey run (396146cc6)", classic_get16(lm + 0x100) == 0xFFFF);
 	CHECK("MouseMask is all ones and MouseOffset 0, an identity (GUESS C44)", classic_get32(lm + 0x8D6) == 0xFFFFFFFFu && classic_get32(lm + 0x8DA) == 0);
 	CHECK("an unlisted address stays 0", classic_get32(lm + 0x1FFC) == 0);
+	CHECK("MinusOne is the Memory Manager's long constant -1", classic_get32(lm + 0xA06) == 0xFFFFFFFFu);
+	CHECK("SoundGlue starts as the unavailable sentinel (QUIRK C158)", classic_get32(lm + 0xAE8) == 0xFFFFFFFFu);
+	/* SoundBase is the main sound buffer, in guest memory above low memory, silent; the alternate buffer is 0x5C00 below it (GUESS SD1) */
+	{
+		uint32_t base = classic_get32(lm + 0x266);
+		uint8_t *b = classic_image_at(&img, base, 740), *alt = classic_image_at(&img, base - 0x5C00, 740);
+
+		CHECK("SoundBase points to a main sound buffer of 370 words outside low memory", base >= CLASSIC_LOWMEM_SIZE && b != NULL);
+		CHECK("the alternate sound buffer is 0x5C00 bytes below it", alt != NULL);
+		CHECK("both buffers are silent: 0x80 in every sample byte", b && alt && b[0] == 0x80 && b[738] == 0x80 && alt[0] == 0x80);
+		CHECK("a store through SoundBase leaves low memory alone", b && (b[0] = 0x12, classic_get16(lm + 0x28E) == 0x7FFF && classic_get16(lm + 0x106) == 0));
+	}
 	classic_image_free(&img);
 
 	/* the globals of a PowerPC (PEF) process, in a block of its own */
@@ -52,9 +65,12 @@ int main(void)
 		CHECK("its Lo3Bytes is the 24-bit address mask", classic_get32(block + 0x31A) == 0x00FFFFFFu);
 		CHECK("its SdVolume is the full volume 7, not the 0 that 68k programs that mix sound by themselves take for a muted speaker (GUESS C65)",
 			block[0x260] == 7);
+		CHECK("its MMU32Bit says 32-bit addressing (GUESS C83)", block[0xCB2] == 1);
 		CHECK("its PaintWhite and MouseMask are those of an image", classic_get16(block + 0x9DC) == 0xFFFF && classic_get32(block + 0x8D6) == 0xFFFFFFFFu
 			&& classic_get32(block + 0x8DA) == 0);
 		CHECK("an unlisted address of it stays 0", classic_get32(block + 0x1FFC) == 0);
+		CHECK("its MinusOne is the Memory Manager's long constant -1", classic_get32(block + 0xA06) == 0xFFFFFFFFu);
+		CHECK("its SoundGlue is the unavailable sentinel (QUIRK C158)", classic_get32(block + 0xAE8) == 0xFFFFFFFFu);
 		CHECK("SoundBase of a PEF process is set to the main sound buffer", classic_lowmem_set_sound_base(block, 0x00A00000u, &err) == CLASSIC_OK
 			&& classic_get32(block + 0x266) == 0x00A00000u);
 		CHECK("a 32-character name of a PEF process is refused", classic_lowmem_fill_process(block,

@@ -21,6 +21,7 @@
 #define SKSEARCH_H_
 
 #include <CoreFoundation/CoreFoundation.h>
+#include <SearchKit/SKIndex.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -40,6 +41,35 @@ enum : UInt32 {
     kSKSearchOptionSpaceMeansOR = 1L << 1,
     kSKSearchOptionFindSimilar = 1L << 2,
 };
+
+
+typedef struct __SKSearchGroup *SKSearchGroupRef;
+typedef struct __SKSearchResults *SKSearchResultsRef;
+typedef struct __SKSearch *SKSearchRef;
+
+typedef Boolean (*SKSearchResultsFilterCallBack)(SKIndexRef index, SKDocumentRef document, void *userData);
+
+extern CFTypeID SKSearchGroupGetTypeID(void);
+extern CFTypeID SKSearchResultsGetTypeID(void);
+extern CFTypeID SKSearchGetTypeID(void);
+
+extern SKSearchGroupRef SKSearchGroupCreate(CFArrayRef inArrayOfInIndexes);
+extern CFArrayRef SKSearchGroupCopyIndexes(SKSearchGroupRef inSearchGroup);
+
+extern SKSearchResultsRef SKSearchResultsCreateWithQuery(SKSearchGroupRef inSearchGroup, CFStringRef inQuery,
+    SKSearchType inSearchType, CFIndex inMaxFoundDocumentCount, void *inContext,
+    SKSearchResultsFilterCallBack inFilterCallBackFunction);
+extern SKSearchResultsRef SKSearchResultsCreateWithDocuments(SKSearchGroupRef inSearchGroup, CFArrayRef inSimilarDocuments,
+    CFIndex inMaxFoundDocumentCount, void *inContext, SKSearchResultsFilterCallBack inFilterCallBackFunction);
+extern CFIndex SKSearchResultsGetCount(SKSearchResultsRef inSearchResults);
+extern CFIndex SKSearchResultsGetInfoInRange(SKSearchResultsRef inSearchResults, CFRange inRange,
+    SKDocumentRef *outDocumentsArray, SKIndexRef *outIndexesArray, float *outScoresArray);
+extern CFArrayRef SKSearchResultsCopyMatchingTerms(SKSearchResultsRef inSearchResults, CFIndex inItem);
+
+extern SKSearchRef SKSearchCreate(SKIndexRef inIndex, CFStringRef inQuery, SKSearchOptions inSearchOptions);
+extern Boolean SKSearchFindMatches(SKSearchRef inSearch, CFIndex inMaximumCount, SKDocumentID *outDocumentIDsArray,
+    float *outScoresArray, CFTimeInterval maximumTime, CFIndex *outFoundCount);
+extern void SKSearchCancel(SKSearchRef inSearch);
 
 #ifdef __cplusplus
 };

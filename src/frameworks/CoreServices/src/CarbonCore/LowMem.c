@@ -25,3 +25,20 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // zero bytes (black-box observation, vd-upstream/mac-probes/host5-relstring-probe.c), inference for the size.
 // Test: tests/src/carboncore_string_compare.c (carboncore_string_compare_guess_lowmem_is_zero)
 __attribute__((visibility("default"))) unsigned char lowMem[4096];
+
+#include <CarbonCore/LowMem.h>
+
+// The low-memory globals of Classic that have accessors; see LowMem.h for the initial values.
+static SInt16 g_apFontID = 1;
+static SInt16 g_sysFontFam = 0;
+static unsigned char g_intlSpec[64];
+
+SInt16 LMGetApFontID(void) { return g_apFontID; }
+void LMSetApFontID(SInt16 value) { g_apFontID = value; }
+SInt16 LMGetApFontIDNoInit(void) { return g_apFontID; }
+SInt16 LMGetSysFontFamNoInit(void) { return g_sysFontFam; }
+void LMSetSysFontFam(SInt16 value) { g_sysFontFam = value; }
+// The system font size is not read by anything here: the call is accepted and has no effect
+void LMSetSysFontSize(SInt16 value) { (void) value; }
+SInt16 LMGetBootDrive(void) { return -1; }
+Ptr LMGetIntlSpec(void) { return (Ptr) g_intlSpec; }

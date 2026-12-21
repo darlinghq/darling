@@ -26,6 +26,7 @@ static unsigned checks, failures;
 
 #define TWOS 0x74776f73u
 #define SOWT 0x736f7774u
+#define RAW  0x72617720u
 #define NFRAMES 4800u
 
 /* Stereo 16-bit little-endian pattern, distinct for each track k. */
@@ -67,6 +68,8 @@ static const struct format_case format_cases[] = {
     { SOWT, 1, 48000, 1000, { 960, 960, 480 }, 1 },
     { TWOS, 1, 11025, 0, { 3001, 17, 1 }, 0 },
     { SOWT, 2, 32000, 600, { 32000, 16000, 3 }, 0 },
+    { RAW, 1, 8000, 0, { 1000, 2000, 3000 }, 0 },
+    { RAW, 2, 22050, 22050, { 4410, 4410, 1 }, 1 },
 };
 
 #define FORMAT_COUNT (sizeof(format_cases) / sizeof(*format_cases))
@@ -134,9 +137,10 @@ static void test_formats(void)
     for (size_t i = 0; i < FORMAT_COUNT; ++i) {
         const struct format_case *c = &format_cases[i];
         unsigned frames = case_frames(c);
-        size_t bytes = (size_t)frames * c->channels * 2;
+        unsigned width = c->format == RAW ? 1u : 2u;
+        size_t bytes = (size_t)frames * c->channels * width;
         unsigned char *pcm = malloc(bytes);
-        unsigned char *back = malloc(bytes);
+        unsigned char *back = calloc(bytes, 1);
         int32_t scale = c->movie_scale ? c->movie_scale : 600;
 
         CHECK(pcm && back);
@@ -152,16 +156,23 @@ static void test_formats(void)
                                         (uint16_t)c->channels, 0x100 };
         uint8_t *out = NULL;
         size_t length = 0;
-        struct qt_mov_header h;
-        struct qt_mov_pcm_info pi;
+        struct qt_mov_header h = {0};
+        struct qt_mov_pcm_info pi = {0};
 
-        CHECK(qt_mov_write(&t, 1, scale, &out, &length) == QT_MOV_WRITE_OK);
+        int status = qt_mov_write(&t, 1, scale, &out, &length);
+        CHECK(status == QT_MOV_WRITE_OK);
+        if (status != QT_MOV_WRITE_OK) {
+            free(pcm);
+            free(back);
+            continue;
+        }
         CHECK(qt_mov_probe(out, length, &h) == QT_MOV_OK);
         CHECK(h.duration == (uint64_t)frames * (uint32_t)scale / c->rate);
         CHECK(qt_mov_extract_pcm(out, length, back, bytes, &pi)
               == QT_MOV_PCM_OK);
         CHECK(pi.format == c->format && pi.channels == c->channels &&
               pi.sample_rate == c->rate && pi.frame_count == frames);
+        CHECK(pi.bits_per_sample == width * 8 && pi.byte_count == bytes);
         CHECK(memcmp(back, pcm, bytes) == 0);
         free(out);
         free(pcm);
@@ -197,7 +208,7 @@ static void test_invalid(void)
     CHECK(qt_mov_write(&t, 1, 600, &out, &length) == QT_MOV_WRITE_UNSUPPORTED);
     t = good; t.channels = 3;
     CHECK(qt_mov_write(&t, 1, 600, &out, &length) == QT_MOV_WRITE_UNSUPPORTED);
-    t = good; t.format = 0x72617720u;
+    t = good; t.format = 0x616c6177u; /* 'alaw' remains unsupported. */
     CHECK(qt_mov_write(&t, 1, 600, &out, &length) == QT_MOV_WRITE_UNSUPPORTED);
     /* One sample at 48 kHz lasts no whole unit of a 600 time scale. */
     t = good; t.frames = 1; t.rate = 48000;
@@ -302,7 +313,7 @@ static SoundDescriptionHandle new_description(uint32_t format,
         (*d)->dataFormat = format;
         (*d)->dataRefIndex = 1;
         (*d)->numChannels = (SInt16)channels;
-        (*d)->sampleSize = 16;
+        (*d)->sampleSize = format == RAW ? 8 : 16;
         (*d)->sampleRate = (UInt32)rate << 16;
     }
     return d;
@@ -454,7 +465,8 @@ static void test_format(size_t i)
     unsigned before = failures;
     const struct format_case *c = &format_cases[i];
     unsigned frames = case_frames(c);
-    unsigned stride = c->channels * 2;
+    unsigned width = c->format == RAW ? 1u : 2u;
+    unsigned stride = c->channels * width;
     size_t bytes = (size_t)frames * stride;
     char name[64];
     FSSpec spec;
@@ -564,7 +576,7 @@ static void test_format(size_t i)
                 SoundDescription *sd = (SoundDescription *)*bd;
                 CHECK(sd->dataFormat == c->format);
                 CHECK(sd->numChannels == (SInt16)c->channels);
-                CHECK(sd->sampleSize == 16);
+                CHECK(sd->sampleSize == (SInt16)(width * 8));
                 CHECK(sd->sampleRate == (UInt32)c->rate << 16);
             } else {
                 CHECK(!"sound description size");
@@ -575,6 +587,17 @@ static void test_format(size_t i)
             CHECK(size == (SInt32)bytes && got == (SInt32)frames);
             CHECK(GetHandleSize(h) == (Size)bytes &&
                   memcmp(*h, (unsigned char *)*data + 32, bytes) == 0);
+            /* A bounded nonzero-offset read must use the actual sample width. */
+            size = got = -1;
+            t = d = -1;
+            CHECK(GetMediaSample(bm, h, (SInt32)(2 * stride), &size,
+                                 (TimeValue)(frames - 2), &t, &d, NULL,
+                                 &index, 2, &got, &flags) == noErr);
+            CHECK(size == (SInt32)(2 * stride) && got == 2 &&
+                  t == (TimeValue)(frames - 2) && d == 1);
+            CHECK(GetHandleSize(h) == (Size)(2 * stride) &&
+                  memcmp(*h, (unsigned char *)*data + 32 +
+                         (size_t)(frames - 2) * stride, 2 * stride) == 0);
             /* Imported media cannot be edited. */
             CHECK(BeginMediaEdits(bm) == unimpErr);
         }
@@ -724,7 +747,7 @@ static void test_errors(void)
     **desc = saved_desc; (**desc).sampleRate = 44100u << 16;
     CHECK(AddMediaSample(media, data, 0, 200, 1, (SampleDescriptionHandle)desc,
                          100, 0, &at) == unimpErr);
-    **desc = saved_desc; (**desc).dataFormat = 0x72617720;
+    **desc = saved_desc; (**desc).dataFormat = RAW; /* raw/16 mismatch */
     CHECK(AddMediaSample(media, data, 0, 200, 1, (SampleDescriptionHandle)desc,
                          100, 0, &at) == unimpErr);
     **desc = saved_desc; (**desc).numChannels = 3;
@@ -756,6 +779,12 @@ static void test_errors(void)
     (**desc).dataFormat = SOWT;
     CHECK(AddMediaSample(media, data, 0, 200, 1, (SampleDescriptionHandle)desc,
                          100, 0, &at) == unimpErr);   /* one description */
+    **desc = saved_desc;
+    (**desc).dataFormat = RAW;
+    (**desc).sampleSize = 8;
+    CHECK(AddMediaSample(media, data, 0, 100, 1, (SampleDescriptionHandle)desc,
+                         100, 0, &at) == unimpErr);   /* no format switch */
+    CHECK(GetMediaSampleCount(media) == 100 && at == 0);
     **desc = saved_desc;
     CHECK(AddMediaSample(media, data, 200, 200, 1,
                          (SampleDescriptionHandle)desc, 100, 0, &at) == noErr);

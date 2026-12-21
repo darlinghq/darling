@@ -29,6 +29,7 @@
 
 #include <AGL/agl.h>
 #include <OpenGL/OpenGL.h>
+#include <OpenGL/CGLContext.h>
 #include <OpenGL/CGLInternal.h>
 #include <CoreGraphics/CoreGraphics.h>
 #include <CoreFoundation/CoreFoundation.h>
@@ -94,8 +95,15 @@ struct __AGLPixelFormatRec {
 enum { kEnableBufferRect = 1, kEnableFSCaptureSingle = 6 };
 
 struct __AGLContextRec {
+	// Legacy AGL clients compiled with CGLMacro.h use an AGLContext as the
+	// macro context. Keep CGL's public prefix at offset zero for that ABI.
+	struct _CGLContextObject macroContext;
 	CGLContextObj cgl;
-	AGLPixelFormat format;
+	// Allocated only for a CFM client; each pair is a {code, TOC} transition vector.
+	uintptr_t (*cfmVectors)[2];
+	// A context owns its copy: the caller may destroy the pixel-format wrapper
+	// immediately after creating the context.
+	struct __AGLPixelFormatRec format;
 	WindowRef window;
 	AGLDrawable drawable;
 	CGSWindowID surfaceWindow;   // the window server window and surface the context draws to, 0 for none
@@ -495,10 +503,42 @@ AGL_EXPORT AGLContext aglCreateContext(AGLPixelFormat pix, AGLContext share)
 		failed(created != kCGLNoError ? (GLenum) created : AGL_BAD_CONTEXT);
 		return NULL;
 	}
+	ctx->macroContext = *ctx->cgl;
 	CGLRetainPixelFormat(pix->cgl);
-	ctx->format = pix;
+	ctx->format = *pix;
 	ctx->surfaceRect = CGRectNull;
 	ctx->surfaceOrder = 1;
+	return ctx;
+}
+
+// CFM PowerPC calls an indirect function through a two-word transition vector,
+// while the Mach-O dispatch table contains code addresses. LaunchCFMApp uses
+// this entry point so CGLMacro.h calls made by a PEF client get its native ABI
+// without changing the table seen by Mach-O clients.
+AGL_EXPORT AGLContext _AGLCreateContextForCFM(AGLPixelFormat pix, AGLContext share)
+{
+	AGLContext ctx = aglCreateContext(pix, share);
+	if (!ctx)
+		return NULL;
+
+	enum { count = sizeof(GLIFunctionDispatch) / sizeof(void *) };
+	_Static_assert(sizeof(ctx->macroContext.disp) == count * sizeof(void *),
+		"one pointer per CGL dispatch slot");
+	ctx->cfmVectors = calloc(count, sizeof(*ctx->cfmVectors));
+	if (!ctx->cfmVectors) {
+		aglDestroyContext(ctx);
+		failed(AGL_BAD_ALLOC);
+		return NULL;
+	}
+	unsigned char *slots = (unsigned char *)&ctx->macroContext.disp;
+	for (unsigned i = 0; i < count; i++) {
+		uintptr_t code, vector;
+		memcpy(&code, slots + i * sizeof(void *), sizeof(code));
+		ctx->cfmVectors[i][0] = code;
+		ctx->cfmVectors[i][1] = 0;
+		vector = (uintptr_t)&ctx->cfmVectors[i];
+		memcpy(slots + i * sizeof(void *), &vector, sizeof(vector));
+	}
 	return ctx;
 }
 
@@ -515,7 +555,8 @@ AGL_EXPORT GLboolean aglDestroyContext(AGLContext ctx)
 	releaseDrawables(ctx);
 	dropSurface(ctx);
 	CGLDestroyContext(ctx->cgl);
-	CGLReleasePixelFormat(ctx->format->cgl);
+	CGLReleasePixelFormat(ctx->format.cgl);
+	free(ctx->cfmVectors);
 	free(ctx);
 	return GL_TRUE;
 }
@@ -855,7 +896,7 @@ static CGDirectDisplayID fullScreenDisplayOf(AGLContext ctx, GLint device)
 {
 	if (device == 0) {
 		GLint mask = 0;
-		if (CGLDescribePixelFormat(ctx->format->cgl, 0, kCGLPFADisplayMask, &mask) == kCGLNoError && mask != 0) {
+		if (CGLDescribePixelFormat(ctx->format.cgl, 0, kCGLPFADisplayMask, &mask) == kCGLNoError && mask != 0) {
 			CGDirectDisplayID display = CGOpenGLDisplayMaskToDisplayID((CGOpenGLDisplayMask) mask);
 			if (display != kCGNullDirectDisplay)
 				return display;
@@ -900,7 +941,7 @@ AGL_EXPORT GLboolean aglSetFullScreen(AGLContext ctx, GLsizei width, GLsizei hei
 		failed(AGL_BAD_CONTEXT);
 		return GL_FALSE;
 	}
-	if (!requestedFlag(ctx->format, AGL_FULLSCREEN)) {
+	if (!requestedFlag(&ctx->format, AGL_FULLSCREEN)) {
 		failed(AGL_BAD_FULLSCREEN);
 		return GL_FALSE;
 	}

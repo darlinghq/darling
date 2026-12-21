@@ -28,6 +28,7 @@
 #import <MobileDevice/AMSupportURLSession.h>
 #import <MobileDevice/RPStream.h>
 #import <MobileDevice/PersonalizedImage.h>
+#import <MobileDevice/IXRemoteInstallConfiguration.h>
 
 void* AFCConnectionClose(void);
 void* AFCConnectionCopyLastErrorInfo(void);
@@ -624,5 +625,16 @@ void* _readDictionary(void);
 void* _runBackupTool(void);
 void* _sendMessage(void);
 void* _writeDictionary(void);
+
+void* AMDeviceCreateWithRemoteDeviceWithError(void);
+void* AMDeviceRemoteCopyMountedDevicesList(void);
+void* AMDeviceRemoteMountPersonalizedBundle(void);
+void* AMDeviceRemoteUnmountImage(void);
+void* AMRestorableDeviceCopyProperties(void);
+void* AMRestorableDeviceGetStateWithVersion(void);
+void* AMRestorableDevicePutIntoDFU(void);
+void* IXRemotePerformInstallation(void);
+extern NSString *const AMDErrorDomain;
+extern const int32_t kAMRestorableDeviceStateVersion2[4];
 
 #endif

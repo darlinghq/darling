@@ -20,11 +20,16 @@
 
 #include <WebKit/WebKit.h>
 #include <dispatch/dispatch.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <stdio.h>
 #import <darling-stub-forwarding.h>
 
+static pthread_mutex_t gNamedPreferencesLock = PTHREAD_MUTEX_INITIALIZER;
+static NSMutableDictionary<NSString *, WebPreferences *> *gNamedPreferences = nil;
+
 @interface WebPreferences : NSObject {
+    NSString *_identifier;
     NSString *_standardFontFamily;
     NSString *_fixedFontFamily;
     int _defaultFontSize;
@@ -36,6 +41,7 @@
     BOOL _allowsAnimatedImageLooping;
     BOOL _plugInsEnabled;
     BOOL _userStyleSheetEnabled;
+    BOOL _autosaves;
     NSURL *_userStyleSheetLocation;
 }
 @end
@@ -51,29 +57,68 @@
     return shared;
 }
 
+- (void)_initializeDefaultsWithIdentifier:(NSString *)identifier {
+    _identifier = identifier;
+    _standardFontFamily = [@"Times" copy];
+    _fixedFontFamily = [@"Courier" copy];
+    _defaultFontSize = 16;
+    _defaultFixedFontSize = 13;
+    _javaScriptEnabled = YES;
+    _loadsImagesAutomatically = YES;
+    _allowsAnimatedImages = YES;
+    _allowsAnimatedImageLooping = YES;
+    _plugInsEnabled = YES;
+}
+
 - (instancetype)init {
+    return [self initWithIdentifier:nil];
+}
+
+- (instancetype)initWithIdentifier:(NSString *)anIdentifier {
+    if (anIdentifier != nil && [anIdentifier length] > 0) {
+        NSString *key = [anIdentifier copy];
+        pthread_mutex_lock(&gNamedPreferencesLock);
+        if (gNamedPreferences == nil) {
+            gNamedPreferences = [[NSMutableDictionary alloc] init];
+        }
+        WebPreferences *existing = [gNamedPreferences objectForKey:key];
+        if (existing != nil) {
+            [existing retain];
+            pthread_mutex_unlock(&gNamedPreferencesLock);
+            [key release];
+            [self release];
+            return existing;
+        }
+        self = [super init];
+        if (self != nil) {
+            [self _initializeDefaultsWithIdentifier:key];
+            [gNamedPreferences setObject:self forKey:_identifier];
+        } else {
+            [key release];
+        }
+        pthread_mutex_unlock(&gNamedPreferencesLock);
+        return self;
+    }
+
     if ((self = [super init])) {
-        _standardFontFamily = [@"Times" copy];
-        _fixedFontFamily = [@"Courier" copy];
-        _defaultFontSize = 16;
-        _defaultFixedFontSize = 13;
-        _javaScriptEnabled = YES;
-        _loadsImagesAutomatically = YES;
-        _allowsAnimatedImages = YES;
-        _allowsAnimatedImageLooping = YES;
-        _plugInsEnabled = YES;
+        [self _initializeDefaultsWithIdentifier:nil];
     }
     return self;
 }
 
 - (void)dealloc {
+    [_identifier release];
     [_standardFontFamily release];
     [_fixedFontFamily release];
     [_userStyleSheetLocation release];
     [super dealloc];
 }
 
-- (NSString *)standardFontFamily { return _standardFontFamily; }
+- (NSString *)identifier { return [[_identifier retain] autorelease]; }
+- (BOOL)autosaves { return _autosaves; }
+- (void)setAutosaves:(BOOL)flag { _autosaves = flag; }
+
+- (NSString *)standardFontFamily { return [[_standardFontFamily retain] autorelease]; }
 - (void)setStandardFontFamily:(NSString *)family {
     NSString *copy = [family copy] ?: [@"Times" copy];
     [_standardFontFamily release];
@@ -82,7 +127,7 @@
 - (int)defaultFontSize { return _defaultFontSize; }
 - (void)setDefaultFontSize:(int)size { _defaultFontSize = size > 0 ? size : 16; }
 
-- (NSString *)fixedFontFamily { return _fixedFontFamily; }
+- (NSString *)fixedFontFamily { return [[_fixedFontFamily retain] autorelease]; }
 - (void)setFixedFontFamily:(NSString *)family {
     NSString *copy = [family copy] ?: [@"Courier" copy];
     [_fixedFontFamily release];
@@ -105,7 +150,7 @@
 - (void)setPlugInsEnabled:(BOOL)flag { _plugInsEnabled = flag; }
 - (BOOL)userStyleSheetEnabled { return _userStyleSheetEnabled; }
 - (void)setUserStyleSheetEnabled:(BOOL)flag { _userStyleSheetEnabled = flag; }
-- (NSURL *)userStyleSheetLocation { return _userStyleSheetLocation; }
+- (NSURL *)userStyleSheetLocation { return [[_userStyleSheetLocation retain] autorelease]; }
 - (void)setUserStyleSheetLocation:(NSURL *)loc {
     if (loc != _userStyleSheetLocation) {
         [_userStyleSheetLocation release];

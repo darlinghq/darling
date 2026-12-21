@@ -110,6 +110,8 @@ void _HISetEventTargetNext(EventTargetRef target, EventTargetRef next);
 #include <HIToolbox/HIObject.h>
 OSStatus _HIWindowCommand(UInt32 command, WindowRef window);
 Boolean _HIWindowCommandEnabled(UInt32 command);
+// Where a DialogRecord's own fields (items, textH, editField, editOpen, aDefItem) are in a dialog's window (32-bit; NULL otherwise)
+void* _HIWindowDialogFields(WindowRef window);
 // The visible windows that can be active, front to back, minimized ones included; the caller frees the array
 ItemCount _HICopyWindowList(WindowRef** outWindows);
 void _HIHideApplicationWindows(Boolean hide);
@@ -119,6 +121,9 @@ Boolean _HIWindowsFlushPorts(void);
 // Puts the window where the position word that ends a 'WIND', 'DLOG' or 'ALRT' resource says (0 and the words that
 // the Window Manager does not know leave it where it is); parent is the window to position on, if any
 void _HIWindowPositionByWord(WindowRef window, WindowRef parent, UInt16 position);
+// The class and attributes of the window that a window definition ID (the procID of NewWindow(), 'WIND', 'DLOG' and
+// 'ALRT' resources) stands for; false for an ID the Window Manager has no window for
+bool _HIWindowClassOfProcID(SInt16 procID, WindowClass* cls, WindowAttributes* attributes);
 // Sends the application the quit Apple event; without a handler for it the application event loop ends
 void _HIQuitApplication(void);
 
@@ -143,6 +148,7 @@ enum {
 typedef Boolean (*HIClassicWindowDefResolver)(SInt16 procID, HIClassicWindowDefProc* proc, WindowClass* cls,
 	WindowAttributes* attributes);
 void _HISetClassicWindowDefinitions(HIClassicWindowDefResolver resolver);
+void _HIWindowUseClassicDefinition(WindowRef window, SInt16 procID);
 
 // The 'CDEF' resources of a classic environment (the classic launcher): a control whose definition ID (NewControl's procID) is
 // not registered (RegisterControlDefinition) is looked up there, as the classic Control Manager loaded the 'CDEF' resource of ID
@@ -151,6 +157,16 @@ void _HISetClassicWindowDefinitions(HIClassicWindowDefResolver resolver);
 // (NewControl then makes no control). NULL removes it.
 typedef Boolean (*HIClassicControlDefLoader)(SInt16 definitionID);
 void _HISetClassicControlDefinitions(HIClassicControlDefLoader loader);
+
+// The resources of a classic program that keeps them packed: the Resource Manager's check-load vector of such a program (trap $A0FC)
+// unpacks a resource each time it is loaded, and the Dialog and Control Managers load the resources they read ('DLOG', 'DITL', 'ALRT',
+// 'CNTL', 'PICT', 'ICON') through the same routine as the program's own GetResource. The loader answers a malloc'ed copy of the resource
+// as that routine gives it (its size in *size), or NULL: the program has no such routine or the resource is not in its files, and the
+// managers read the resource from the Resource Manager themselves. NULL removes it.
+typedef unsigned char* (*HIClassicResourceLoader)(ResType type, SInt16 resourceID, Size* size);
+void _HISetClassicResourceLoader(HIClassicResourceLoader loader);
+unsigned char* _HICopyClassicResource(ResType type, SInt16 resourceID, Size* size);
+Handle _HINewClassicResourceHandle(ResType type, SInt16 resourceID);  // the copy in a new handle (DisposeHandle), or NULL
 
 #ifdef __cplusplus
 }

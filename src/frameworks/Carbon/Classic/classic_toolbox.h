@@ -90,6 +90,7 @@ struct classic_tb {
 	uint16_t at_cur_dir_store, at_sf_save_disk, at_window_list, at_rom85, at_appl_zone, at_sys_zone, at_the_zone,
 		at_wmgr_port, at_vbl_queue;
 	uint32_t appl_zone, sys_zone;  /* the guest addresses of the two zone records */
+	uint32_t default_aux_win;      /* the handle of the default auxiliary window record (GetAuxWin), 0 until it is first asked for */
 	struct classic_tb_wd wds[CLASSIC_TB_WD_MAX];
 	struct { uint32_t page, count; } locked[CLASSIC_TB_LOCK_MAX];  /* LockMemory's page ranges: first page and page count */
 	/* the trap tables: the address each slot answers, and the list that says which slots exist */
@@ -151,6 +152,11 @@ const char *classic_tb_new_ptr_sys_clear(struct classic_tb *tb, const struct cla
 const char *classic_tb_lock_memory(struct classic_tb *tb, uint32_t address, uint32_t count, int32_t *err);
 const char *classic_tb_unlock_memory(struct classic_tb *tb, uint32_t address, uint32_t count, int32_t *err);
 uint32_t classic_tb_get_zone(const struct classic_tb *tb);
+
+/* GetAuxWin(theWindow, VAR awHndl): Boolean, as classic_GetAuxWin (classic_windows.c) answers it for a 68k launch: FALSE, and the handle of
+   the default auxiliary window record in *awHndl (the guest address of the VAR parameter), the record being made on first use from Carbon's
+   NewHandleClear. Returns NULL, or why the call could not be served; *answer is the Boolean. */
+const char *classic_tb_get_aux_win(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t window, uint32_t handle_out, uint32_t *answer);
 void classic_tb_set_zone(struct classic_tb *tb, uint32_t zone);
 uint32_t classic_tb_system_zone(const struct classic_tb *tb);
 
@@ -177,10 +183,12 @@ int32_t classic_tb_wd_info(struct classic_tb *tb, int16_t vref, int16_t index, i
 	int16_t *vol, int32_t *dir, int32_t *proc);
 const char *classic_tb_get_vol(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t name, uint32_t vref_out, int32_t *err);
 const char *classic_tb_set_vol(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t name, int16_t vref, int32_t *err);
-/* FSOpen, FSDelete, GetFInfo and SetFInfo: name and vref as the call has them, arg the pointer the call's third parameter holds */
+/* FSOpen, FSDelete, GetFInfo, SetFInfo, Rename, SetFLock and RstFLock: name and vref as the call has them, arg the pointer the call's third parameter holds */
 const char *classic_tb_create(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t name, int16_t vref, uint32_t creator,
 	uint32_t file_type, int32_t *err);
-enum classic_tb_file_call { CLASSIC_TB_FSOPEN, CLASSIC_TB_FSDELETE, CLASSIC_TB_GETFINFO, CLASSIC_TB_SETFINFO };
+/* Rename(oldName, vRefNum, newName) is the same call with the new name as arg; SetFLock and RstFLock take no arg */
+enum classic_tb_file_call { CLASSIC_TB_FSOPEN, CLASSIC_TB_FSDELETE, CLASSIC_TB_GETFINFO, CLASSIC_TB_SETFINFO, CLASSIC_TB_RENAME, CLASSIC_TB_SETFLOCK,
+	CLASSIC_TB_RSTFLOCK };
 const char *classic_tb_file_call(struct classic_tb *tb, const struct classic_tb_env *env, enum classic_tb_file_call which,
 	uint32_t name, int16_t vref, uint32_t arg, int32_t *err);
 const char *classic_tb_pb_delete(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t pb, int32_t *err);

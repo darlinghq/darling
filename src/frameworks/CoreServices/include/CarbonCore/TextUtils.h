@@ -26,6 +26,7 @@ void UppercaseText(char* textPtr, short len, ScriptCode script);
 void LowercaseText(char* textPtr, short len, ScriptCode script);
 // 0 if the texts are the same without regard to case and diacritical marks, else 1; itl2Handle is not used
 short IdenticalText(const void* aPtr, const void* bPtr, short aLen, short bLen, Handle itl2Handle);
+short IUMagIDString(const void* aPtr, const void* bPtr, short aLen, short bLen);
 
 // Word selection and line breaks (Inside Macintosh: Text, chapter 5)
 struct OffPair {
@@ -68,6 +69,8 @@ StringPtr PLstrcat(StringPtr str1, ConstStr255Param str2);
 // The difference of the first bytes that differ, else -1 or 1 by length, 0 for equal strings
 short PLstrcmp(ConstStr255Param str1, ConstStr255Param str2);
 short PLstrlen(ConstStr255Param str);
+// The first occurrence of the byte in the text of the string, NULL if there is none
+StringPtr PLstrchr(ConstStr255Param str1, short ch1);
 long Munger(Handle h, long offset, const void* ptr1, long len1, const void* ptr2, long len2);
 
 void c2pstrcpy(Str255 dst, const char* src);

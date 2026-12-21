@@ -22,13 +22,20 @@ static BOOL valueMatches(IOSurfaceRef surface, CFStringRef key, CFTypeRef expect
 int main(void)
 {
 	@autoreleasepool {
-		NSDictionary* properties = @{
+		CFStringRef creationKey = CFSTR("CreationProperties");
+		NSMutableDictionary* properties = [@{
 			(id)kIOSurfaceWidth: @32,
 			(id)kIOSurfaceHeight: @32,
 			(id)kIOSurfaceBytesPerElement: @4,
-		};
+		} mutableCopy];
 		IOSurfaceRef surface = IOSurfaceCreate((CFDictionaryRef)properties);
+		properties[(id)kIOSurfaceWidth] = @48;
+		[properties release];
 		if (!surface)
+			return 1;
+		CFTypeRef creation = IOSurfaceCopyValue(surface, creationKey);
+		if (!creation || CFGetTypeID(creation) != CFDictionaryGetTypeID() ||
+			![[(NSDictionary*)creation objectForKey:(id)kIOSurfaceWidth] isEqual:@32])
 			return 1;
 		IOSurfaceID identifier = IOSurfaceGetID(surface);
 		size_t allocSize = IOSurfaceGetAllocSize(surface);
@@ -53,16 +60,22 @@ int main(void)
 			return 1;
 
 		BOOL passed = IOSurfaceGetID(first) == identifier &&
+			valueMatches(first, creationKey, creation) &&
 			valueMatches(first, kIOSurfaceColorSpace, CFSTR("kCGColorSpaceSRGB")) &&
 			valueMatches(second, CFSTR("LargeAttachment"), (CFTypeRef)large);
+		IOSurfaceSetValue(second, creationKey, CFSTR("replacement"));
+		IOSurfaceSetValues(second, (CFDictionaryRef)@{ (id)creationKey: @"replacement" });
+		IOSurfaceRemoveValue(second, creationKey);
 		IOSurfaceSetValue(second, kIOSurfaceColorSpace, CFSTR("kCGColorSpaceDisplayP3"));
 		IOSurfaceRemoveValue(second, CFSTR("LargeAttachment"));
 		passed = passed && valueMatches(first, kIOSurfaceColorSpace, CFSTR("kCGColorSpaceDisplayP3")) &&
 			valueMatches(first, CFSTR("LargeAttachment"), NULL);
 		IOSurfaceRemoveAllValues(first);
 		passed = passed && valueMatches(second, kIOSurfaceColorSpace, NULL) &&
+			valueMatches(second, creationKey, creation) &&
 			IOSurfaceGetAllocSize(second) == allocSize &&
 			*(const unsigned char*)IOSurfaceGetBaseAddress(second) == 0x37;
+		CFRelease(creation);
 		CFRelease(second);
 		CFRelease(first);
 

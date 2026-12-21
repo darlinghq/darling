@@ -58,6 +58,8 @@ void QDPortInitState(struct QDPort *port)
 	port->txSize = 0;
 	port->txMode = kSrcOr;
 	port->txFace = 0;
+	port->textFlags = 0;
+	port->textFlagsOverride = false;
 	port->clipRgn = NULL;
 	port->clipIsRect = false;
 	port->globalOrigin.h = port->globalOrigin.v = 0;
@@ -119,12 +121,20 @@ static Boolean bits_is_pixmap_handle(const BitMap *b)
 	return b && b->baseAddr && (b->rowBytes & 0xC000) == 0xC000;
 }
 
-// The BitMap pointer CopyBits receives for a port is the address of its PixMap, or the portBits of the port (see above).
+// The BitMap pointer CopyBits receives for a port is the address of its PixMap, or the portBits of the port (see above). The portBits of
+// a GrafPort is at offset 2 of its record: for a port that has that layout (the window of a classic program) that address names the port,
+// whatever the pixels it shows. The window's portBits starts inside the display's memory, at the window's place, so a comparison with the
+// BitMap of the screen does not find it, and the copy would be taken for one into a 1-bit BitMap. The same holds for a port that OpenPort
+// made in the program's record. Reference: Inside Macintosh: Imaging With QuickDraw, "CopyBits" (the destination can be the portBits of
+// the current port) and "The GrafPort Record".
 struct QDPort *QDPortFromPixMap(const void *bits)
 {
 	for (struct QDPort *p = gPorts; p; p = p->next)
-		if ((const void *) &p->pixMap == bits)
+		if ((const void *) &p->pixMap == bits || (p->grafPortLayout && (const char *) p + 2 == (const char *) bits))
 			return p;
+	struct QDPort *record = QDPortFromBitsInRecord(bits);
+	if (record)
+		return record;
 	if (bits_is_pixmap_handle((const BitMap *) bits))
 		return QDPortFromPixMapHandle((PixMapHandle) ((const BitMap *) bits)->baseAddr);
 	return NULL;
@@ -186,6 +196,15 @@ static uint8_t *pixel_at(struct QDPort *p, int x, int y, int *shift)
 static uint16_t luminance(RGBColor c)
 {
 	return (uint16_t) ((299u * c.red + 587u * c.green + 114u * c.blue) / 1000u);
+}
+
+// The pixel value of the gray level of a color in an indexed map of fewer than 8 bits that has no color table: the nearest value of
+// the default ramp, where 0 is white and the last value is black. At 1 bit a color whose luminance is below half is black, so RGB red
+// (a luminance of about a quarter) is black and not white. Imaging With QuickDraw, "Color Tables": a pixel takes the nearest color of
+// the table, and the standard tables of 1, 2 and 4 bits run from white to black.
+static unsigned gray_index(RGBColor c, unsigned mask)
+{
+	return ((0xFFFFu - luminance(c)) * mask + 0x7FFFu) / 0xFFFFu;
 }
 
 // The color of an index in a color table: an entry of a table that is indexed by position (the device flag), or the
@@ -272,7 +291,7 @@ unsigned QDPortNearestIndex(const struct QDPort *p, RGBColor c)
 	unsigned mask = (1u << p->pixMap.pixelSize) - 1;
 	if (p->pixMap.pmTable && *p->pixMap.pmTable)
 		return ctab_nearest(p->pixMap.pmTable, c) & mask;
-	return (0xFFFF - luminance(c)) * mask / 0xFFFF;
+	return gray_index(c, mask);
 }
 
 static void store(struct QDPort *p, uint8_t *a, int shift, RGBColor c)
@@ -284,7 +303,7 @@ static void store(struct QDPort *p, uint8_t *a, int shift, RGBColor c)
 		if (p->pixMap.pmTable && *p->pixMap.pmTable)
 			index = ctab_nearest(p->pixMap.pmTable, c) & mask;
 		else
-			index = (0xFFFF - luminance(c)) * mask / 0xFFFF;
+			index = gray_index(c, mask);
 		a[0] = (uint8_t) ((a[0] & ~(mask << shift)) | (index << shift));
 	} else if (p->pixMap.pixelSize == 8) {
 		// with a color table: its nearest entry; without one 8-bit gray, where 0 is white
@@ -572,8 +591,18 @@ static RGBColor classic(long color)
 	}
 }
 
-void ForeColor(long color) { struct QDPort *p = current(); if (p) { p->fgColor = classic(color); QDRecordColor(p, true, &p->fgColor); } }
-void BackColor(long color) { struct QDPort *p = current(); if (p) { p->bkColor = classic(color); QDRecordColor(p, false, &p->bkColor); } }
+// The color that ForeColor and BackColor give a port: on a black-and-white (1-bit) port every color of the eight other than white is
+// black (Imaging With QuickDraw, "ForeColor": all nonwhite colors appear as black on black-and-white screens), including the light
+// ones (yellow) that the nearest of black and white would make white.
+static RGBColor classic_for(const struct QDPort *p, long color)
+{
+	if (p->pixMap.pixelSize == 1 && color != 30)
+		return kRGBBlack;
+	return classic(color);
+}
+
+void ForeColor(long color) { struct QDPort *p = current(); if (p) { p->fgColor = classic_for(p, color); QDRecordColor(p, true, &p->fgColor); } }
+void BackColor(long color) { struct QDPort *p = current(); if (p) { p->bkColor = classic_for(p, color); QDRecordColor(p, false, &p->bkColor); } }
 
 // ---------------------------------------------------------------- text state
 
@@ -996,10 +1025,12 @@ struct Cursor *GetQDGlobalsArrow(struct Cursor *arrow)
 	return arrow;
 }
 
-// The screen as the BitMap of classic QuickDraw, qd.screenBits: its bounds, and when the main device is a 1-bit screen with
-// pixels in memory (a program of the era of direct screen access that set the main device to 1 bit, see SetDepth) also the base
-// address and row size of those pixels. Otherwise there is no addressable screen memory (baseAddr is NULL, rowBytes 0): the
-// BitMap of a deeper screen cannot describe its pixels (Imaging With QuickDraw, "The BitMap Record" and "GDevice").
+// The screen as the BitMap of classic QuickDraw, qd.screenBits: its bounds, and when the main device has pixels in memory (a
+// program of the era of direct screen access, see SetDepth) also the base address and row size of those pixels, at the depth that
+// the main device has: the BitMap is the one of the entire main screen (Imaging With QuickDraw, "The BitMap Record") and so says
+// where the main device's pixels are and how long a row is. A BitMap cannot say the depth: a CopyBits into a BitMap that has the
+// main device's base address and row size of a deeper screen writes into those pixels (see surf_open). Otherwise there is no
+// addressable screen memory (baseAddr is NULL, rowBytes 0).
 BitMap *GetQDGlobalsScreenBits(BitMap *bits)
 {
 	if (!bits) return NULL;
@@ -1009,7 +1040,7 @@ BitMap *GetQDGlobalsScreenBits(BitMap *bits)
 	GDHandle main = GetMainDevice();
 	if (main && *main && (*main)->gdPMap && *(*main)->gdPMap) {
 		const PixMap *pm = *(*main)->gdPMap;
-		if (pm->pixelSize == 1 && pm->baseAddr != NULL) {
+		if (pm->baseAddr != NULL) {
 			bits->baseAddr = pm->baseAddr;
 			bits->rowBytes = (short) (pm->rowBytes & 0x3FFF);
 			bits->bounds = pm->bounds;
@@ -1072,6 +1103,8 @@ struct Surf {
 
 static Boolean surf_open(struct Surf *s, const BitMap *b)
 {
+	PixMap screen;
+
 	s->plain = false;
 	s->p = QDPortFromPixMap(b);
 	if (s->p)
@@ -1085,6 +1118,10 @@ static Boolean surf_open(struct Surf *s, const BitMap *b)
 			return false;
 		b = (const BitMap *) *handle;
 	}
+	// The BitMap of the main screen (qd.screenBits) of a screen that has more than one bit a pixel stands for the screen's pixel map: it
+	// has no depth of its own, and the pixels that it names are those of the main device, at the device's depth and with its colors
+	if (b->rowBytes >= 0 && _QDScreenPixMapOfBitMap(b, &screen))
+		b = (const BitMap *) &screen;
 	memset(&s->tmp, 0, sizeof(s->tmp));
 	s->p = &s->tmp;
 	if (b->rowBytes < 0) {
@@ -1171,6 +1208,33 @@ static Boolean same_indexes(const struct QDPort *s, const struct QDPort *d)
 	return s->pixMap.pmTable == d->pixMap.pmTable || (*s->pixMap.pmTable)->ctSeed == (*d->pixMap.pmTable)->ctSeed;
 }
 
+// QUIRK: a srcCopy of 32-bit pixels into a 32-bit pixel map moves the whole pixel: the high (alpha) byte of the source pixel
+// ends up in the destination, which the color-based copy otherwise sets to 0xFF. Observed on macOS 10.14.4 (i386, tier 2):
+// source alpha 0, 80, 160 and 240 arrive unchanged. Only the unscaled and enlarging (nearest pixel) case was observed; a
+// shrinking copy takes the high byte of the nearest pixel (GUESS). Test: tests/src/qd_alpha_byte.c
+static void copy_high_byte(struct QDPort *d, int dx, int dy, struct QDPort *rs, int sx, int sy)
+{
+	int shift;
+	uint8_t *from = pixel_at(rs, sx, sy, &shift), *to = pixel_at(d, dx, dy, &shift);
+	if (from && to)
+		to[d->pixMap.pixelFormat == 0x42475241 ? 3 : 0] = from[rs->pixMap.pixelFormat == 0x42475241 ? 3 : 0];
+}
+
+// Whether the Boolean source modes (srcOr, srcXor, srcBic and their not variants) combine the pixel values of the two maps instead of
+// treating the source as a mask of black bits: both maps hold direct pixels (16 or 32 bits) and the colors are the default ones.
+// QUIRK: with direct pixels in both maps and the default black foreground and white background, these modes act on the components of
+// the pixel values bit by bit, where a set bit is white (the bit-level meaning of the modes with black as the set bit): srcOr gives
+// source AND destination, srcXor the inverse of source XOR destination, srcBic the inverse of the source OR the destination, and the
+// not variants likewise (notSrcOr: inverse of source AND destination, notSrcXor: source XOR destination, notSrcBic: source OR
+// destination). Imaging With QuickDraw describes the modes for bits and black and white only. Observed on Mac OS X 10.14.4 (i386, tier
+// 2): source 20 40 80 and destination 10 01 C2 as 32-bit components gave 00 00 80, CF BE BD, DF BF FF, 10 01 42, 30 41 42 and 30 41 C2
+// (probe vd-upstream/mac-probes/g8/boolmode.py). The high byte of the pixel is not modelled (the destination's is kept) and
+// other foreground and background colors keep the mask behavior. Test: tests/src/qd_copybits_boolean_modes.c
+static Boolean direct_boolean_modes(const struct QDPort *s, const struct QDPort *d, Boolean plain, RGBColor fg, RGBColor bg)
+{
+	return !plain && s->pixMap.pixelSize >= 16 && d->pixMap.pixelSize >= 16 && fg.red == 0 && fg.green == 0 && fg.blue == 0 && is_white(bg);
+}
+
 // The copy: pixels of the source rectangle, scaled to the destination rectangle by taking the nearest source pixel,
 // in the transfer mode, where the region contains the pixel (in destination coordinates) and, when there is a mask, where the
 // mask does (CopyMask) or in proportion to it (CopyDeepMask). The mask is sampled over the destination rectangle the
@@ -1188,10 +1252,19 @@ static void copy_core(const BitMap *srcBits, const BitMap *dstBits, const Rect *
 	gQDError = noErr;
 	if (!maskBits && QDPortFromPixMap(srcBits) && QDPortFromPixMap(dstBits))
 		QDRecordCopyBits(s, d, srcRect, dstRect, mode);
-	if (QDPortFromPixMap(dstBits) && QDStdDrawingHidden(d)) return;   // the pen of the destination port is hidden
+	// QUIRK: in the classic environment a hidden pen (HidePen) does not suppress a bit-image transfer. The QuickDraw reference only
+	// says that the pen does not draw while pnVis is negative, and CopyBits does not draw with the pen, so this is the reading
+	// of the documentation that leaves the transfer alone. Mac OS X does suppress it (observed black-box on 10.14.4, tier 2,
+	// tests/src/qd_hidden_pen.c), and that behavior stays for programs outside the classic launcher. That the classic system
+	// itself did not suppress it is inference (a 68k Toolbox program was observed in Darling to copy bits through a hidden pen),
+	// so this needs maintainer approval. Applies to every caller in the classic environment.
+	// Test: tests/m68k-classic/copybits1.
+	if (!_QDIsClassicEnvironment() && QDPortFromPixMap(dstBits) && QDStdDrawingHidden(d)) return;
 	int sw = srcRect->right - srcRect->left, sh = srcRect->bottom - srcRect->top;
 	int dw = dstRect->right - dstRect->left, dh = dstRect->bottom - dstRect->top;
 	if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return;
+	// A rectangle that reaches beyond the bounds of a BitMap is clipped to them: pixels outside the bounds are neither read
+	// nor written, whatever storage lies beyond the rows the bounds describe (pixel_at refuses them).
 	if (QDPortFromPixMap(srcBits))
 		QDPortTakeScreenWrites(s, srcRect);
 	if (QDPortFromPixMap(dstBits))
@@ -1215,6 +1288,7 @@ static void copy_core(const BitMap *srcBits, const BitMap *dstBits, const Rect *
 	struct QDPort snap;
 	struct QDPort *rs = s;
 	if (tmp) { snap = *s; snap.pixels = (Ptr) tmp; rs = &snap; }
+	Boolean bitwise = m_ >= kSrcOr && m_ <= kNotSrcBic && m_ != kNotSrcCopy && !m && direct_boolean_modes(s, d, ss.plain || ds.plain, fg, bg);
 	Boolean raw = !m && m_ == kSrcCopy && !ss.plain && same_indexes(s, d);
 	for (int y = 0; y < dh; y++)
 		for (int x = 0; x < dw; x++) {
@@ -1247,6 +1321,18 @@ static void copy_core(const BitMap *srcBits, const BitMap *dstBits, const Rect *
 			RGBColor c;
 			if (!sample_source(rs, srcRect, sw, sh, dw, dh, x, y, &c)) continue;
 			if (ss.plain && m_ == kSrcCopy) c = luminance(c) < 0x8000 ? fg : bg;
+			if (bitwise) {
+				RGBColor *dc = &o, r;
+				switch (m_) {
+					case kSrcOr: r.red = c.red & dc->red; r.green = c.green & dc->green; r.blue = c.blue & dc->blue; break;
+					case kSrcXor: r.red = ~(c.red ^ dc->red); r.green = ~(c.green ^ dc->green); r.blue = ~(c.blue ^ dc->blue); break;
+					case kSrcBic: r.red = ~c.red | dc->red; r.green = ~c.green | dc->green; r.blue = ~c.blue | dc->blue; break;
+					case kNotSrcOr: r.red = ~c.red & dc->red; r.green = ~c.green & dc->green; r.blue = ~c.blue & dc->blue; break;
+					case kNotSrcXor: r.red = c.red ^ dc->red; r.green = c.green ^ dc->green; r.blue = c.blue ^ dc->blue; break;
+					default: r.red = c.red | dc->red; r.green = c.green | dc->green; r.blue = c.blue | dc->blue; break; // kNotSrcBic
+				}
+				c = r;
+			} else
 			switch (m_) {
 				case kSrcCopy: break;
 				case kNotSrcCopy: c.red = ~c.red; c.green = ~c.green; c.blue = ~c.blue; break;
@@ -1268,6 +1354,8 @@ static void copy_core(const BitMap *srcBits, const BitMap *dstBits, const Rect *
 				c.blue = widen8((uint8_t) (((o.blue >> 8) * (255 - weight) + (c.blue >> 8) * weight) / 255));
 			}
 			surf_put(d, dx, dy, c);
+			if (m_ == kSrcCopy && !m && !ds.plain && !ss.plain && d->pixMap.pixelSize == 32 && s->pixMap.pixelSize == 32)
+				copy_high_byte(d, dx, dy, rs, srcRect->left + (int) ((int64_t) x * sw / dw), srcRect->top + (int) ((int64_t) y * sh / dh));
 		}
 	free(tmp);
 }

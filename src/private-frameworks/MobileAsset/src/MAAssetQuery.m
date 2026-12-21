@@ -19,12 +19,103 @@
 
 #import <MobileAsset/MAAssetQuery.h>
 #import <darling-stub-forwarding.h>
+#import <dispatch/dispatch.h>
 
 @implementation MAAssetQuery
 
-- (MAQueryResult)queryMetaDataSync {
-    NSLog(@"Stub called: queryMetaDataSync in %@", [self class]);
+@synthesize assetType = _assetType;
+
+- (instancetype)initWithType:(NSString *)assetType {
+    self = [super init];
+    if (self) {
+        _assetType = [assetType copy];
+        _results = nil;
+    }
+    return self;
+}
+
+- (void)dealloc {
+    [_assetType release];
+    [_results release];
+    [super dealloc];
+}
+
+// Darling has no mobileassetd daemon, so completed queries report MAQuerySuccessful
+// with an empty results array (matching existing queryMetaDataSync and callers).
+- (void)_populateEmptyResults {
+    @synchronized(self) {
+        if (!_results) {
+            _results = [[NSArray alloc] init];
+        }
+    }
+}
+
+- (NSArray<MAAsset *> *)results {
+    NSArray<MAAsset *> *res = nil;
+    @synchronized(self) {
+        res = [[_results retain] autorelease];
+    }
+    return res;
+}
+
+- (void)returnTypes:(NSInteger)returnTypes {
+    (void)returnTypes;
+}
+
+- (void)augmentResultsWithState:(BOOL)augment {
+    (void)augment;
+}
+
+- (NSInteger)addKeyValuePair:(NSString *)key with:(NSString *)value {
+    if (![key isKindOfClass:[NSString class]] || ![value isKindOfClass:[NSString class]]) {
+        return 1;
+    }
     return MAQuerySuccessful;
+}
+
+- (NSInteger)addKeyValueArray:(NSString *)key with:(NSMutableArray *)values {
+    if (![key isKindOfClass:[NSString class]] || ![values isKindOfClass:[NSMutableArray class]]) {
+        return 1;
+    }
+    return MAQuerySuccessful;
+}
+
+- (NSInteger)addKeyValueNull:(NSString *)key {
+    if (![key isKindOfClass:[NSString class]]) {
+        return 1;
+    }
+    return MAQuerySuccessful;
+}
+
+- (MAQueryResult)queryMetaDataSync {
+    [self _populateEmptyResults];
+    return MAQuerySuccessful;
+}
+
+- (void)queryMetaData:(void (^)(MAQueryResult result))completion {
+    void (^copied)(MAQueryResult) = [completion copy];
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        @autoreleasepool {
+            [self _populateEmptyResults];
+            if (copied) {
+                copied(MAQuerySuccessful);
+            }
+        }
+    });
+    [copied release];
+}
+
+- (void)queryMetaDataWithError:(void (^)(MAQueryResult result, NSError *error))completion {
+    void (^copied)(MAQueryResult, NSError *) = [completion copy];
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        @autoreleasepool {
+            [self _populateEmptyResults];
+            if (copied) {
+                copied(MAQuerySuccessful, nil);
+            }
+        }
+    });
+    [copied release];
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector

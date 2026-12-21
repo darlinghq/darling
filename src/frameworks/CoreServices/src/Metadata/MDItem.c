@@ -1,12 +1,32 @@
 #include <CoreServices/MDItem.h>
+#include <limits.h>
 #include <pthread.h>
+#include <dispatch/dispatch.h>
+#include <dlfcn.h>
+#include <stdarg.h>
+#include <stdbool.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/attr.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <CoreFoundation/CFDate.h>
+#include <CoreFoundation/CFNumber.h>
 #include <CoreFoundation/CFRuntime.h>
+#include <CoreFoundation/CFURL.h>
+#include <dirent.h>
+#include <errno.h>
 
 struct __MDItem {
 	CFRuntimeBase _base;
 
-	// TODO: do stuff with this
+	CFStringRef path;
+	CFStringRef name;
 };
+
+// XMP attributes
+const CFStringRef kMDItemXMPCredit               = CFSTR("kMDItemXMPCredit");
+const CFStringRef kMDItemXMPDigitalSourceType    = CFSTR("kMDItemXMPDigitalSourceType");
 
 // common attributes
 const CFStringRef kMDItemAttributeChangeDate     = CFSTR("kMDItemAttributeChangeDate");
@@ -201,12 +221,18 @@ const CFStringRef kMDItemLensModel               = CFSTR("kMDItemLensModel");
 
 static CFTypeID __kMDItemTypeID = _kCFRuntimeNotATypeID;
 
+static void _MDItemFinalize(CFTypeRef object) {
+	const struct __MDItem *item = object;
+	CFRelease(item->path);
+	CFRelease(item->name);
+}
+
 static const CFRuntimeClass __MDItemClass = {
 	_kCFRuntimeScannedObject, // version
 	"MDItem",                 // class name
 	NULL,                     // init
 	NULL,                     // copy
-	NULL,                     // deinit
+	_MDItemFinalize,          // deinit
 	NULL,                     // equal
 	NULL,                     // hash
 	NULL,                     // formatting description
@@ -223,57 +249,310 @@ CFTypeID MDItemGetTypeID() {
 	return __kMDItemTypeID;
 };
 
-static MDItemRef _MDItemBasicCreate(CFAllocatorRef allocator) {
-	MDItemRef item = (MDItemRef)_CFRuntimeCreateInstance(allocator, MDItemGetTypeID(), sizeof(struct __MDItem) - sizeof(CFRuntimeBase), NULL);
-	if (!item) {
+MDItemRef MDItemCreateWithURL(CFAllocatorRef allocator, CFURLRef url) {
+	if (!url)
+		return NULL;
+
+	CFStringRef scheme = CFURLCopyScheme(url);
+	bool local = scheme && CFStringCompare(scheme, CFSTR("file"), kCFCompareCaseInsensitive) == kCFCompareEqualTo;
+	if (scheme)
+		CFRelease(scheme);
+	if (!local)
+		return NULL;
+
+	CFStringRef host = CFURLCopyHostName(url);
+	local = !host || CFStringGetLength(host) == 0 ||
+		CFStringCompare(host, CFSTR("localhost"), kCFCompareCaseInsensitive) == kCFCompareEqualTo;
+	if (host)
+		CFRelease(host);
+	if (!local)
+		return NULL;
+
+	UInt8 filename[PATH_MAX];
+	char resolved[PATH_MAX];
+	if (!CFURLGetFileSystemRepresentation(url, true, filename, sizeof(filename)) ||
+		!realpath((const char *)filename, resolved))
+		return NULL;
+
+	CFStringRef path = CFStringCreateWithFileSystemRepresentation(allocator, resolved);
+	if (!path)
+		return NULL;
+	const char *basename = strrchr(resolved, '/');
+	CFStringRef name = CFStringCreateWithFileSystemRepresentation(allocator, basename[1] ? basename + 1 : basename);
+	if (!name) {
+		CFRelease(path);
 		return NULL;
 	}
 
-	// TODO: actually initialize the instance, once we do stuff with it
-
+	MDItemRef item = (MDItemRef)_CFRuntimeCreateInstance(allocator, MDItemGetTypeID(),
+		sizeof(struct __MDItem) - sizeof(CFRuntimeBase), NULL);
+	if (!item) {
+		CFRelease(name);
+		CFRelease(path);
+		return NULL;
+	}
+	item->path = path;
+	item->name = name;
 	return item;
-};
+}
 
 MDItemRef MDItemCreate(CFAllocatorRef allocator, CFStringRef path) {
-	MDItemRef item = _MDItemBasicCreate(allocator);
+	if (!path || CFStringGetLength(path) == 0)
+		return NULL;
+	CFURLRef url = CFURLCreateWithFileSystemPath(allocator, path, kCFURLPOSIXPathStyle, false);
+	if (!url)
+		return NULL;
 
-	// TODO: do stuff
-
+	MDItemRef item = MDItemCreateWithURL(allocator, url);
+	CFRelease(url);
 	return item;
-};
+}
 
-MDItemRef MDItemCreateWithURL(CFAllocatorRef allocator, CFURLRef url) {
-	MDItemRef item = _MDItemBasicCreate(allocator);
+static bool _MDItemStat(MDItemRef item, struct stat *info) {
+	char filename[PATH_MAX];
+	memset(info, 0, sizeof(*info));
+	if (CFStringGetFileSystemRepresentation(item->path, filename, sizeof(filename)) &&
+		stat(filename, info) == 0)
+		return true;
+	memset(info, 0, sizeof(*info));
+	return false;
+}
 
-	// TODO: do stuff
+static CFDateRef _MDItemCreateDate(struct timespec time) {
+	return CFDateCreate(NULL, time.tv_sec - kCFAbsoluteTimeIntervalSince1970 + time.tv_nsec / 1e9);
+}
 
-	return item;
-};
+static CFDateRef _MDItemCopyCreationDate(MDItemRef item, bool exists) {
+	if (!exists)
+		return _MDItemCreateDate((struct timespec){0});
+
+	char filename[PATH_MAX];
+	struct attrlist attributes = {
+		.bitmapcount = ATTR_BIT_MAP_COUNT,
+		.commonattr = ATTR_CMN_RETURNED_ATTRS | ATTR_CMN_CRTIME,
+	};
+	struct {
+		uint32_t length;
+		attribute_set_t returned;
+		struct timespec created;
+	} result = {0};
+	if (!CFStringGetFileSystemRepresentation(item->path, filename, sizeof(filename)) ||
+		getattrlist(filename, &attributes, &result, sizeof(result), 0) != 0 ||
+		!(result.returned.commonattr & ATTR_CMN_CRTIME) ||
+		result.length < sizeof(result))
+		return NULL;
+	return _MDItemCreateDate(result.created);
+}
+
+static CFTypeRef _MDItemCopyResourceProperty(MDItemRef item, const struct stat *info, CFStringRef key) {
+	char filename[PATH_MAX];
+	if (!CFStringGetFileSystemRepresentation(item->path, filename, sizeof(filename)))
+		return NULL;
+	CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)filename, strlen(filename),
+		S_ISDIR(info->st_mode));
+	if (!url)
+		return NULL;
+	CFTypeRef result = NULL;
+	if (!CFURLCopyResourcePropertyForKey(url, key, &result, NULL) && result) {
+		CFRelease(result);
+		result = NULL;
+	}
+	CFRelease(url);
+	return result;
+}
+
+// QUIRK: FSSize and FSNodeCount of an unindexed folder are the number of its immediate entries, not the
+// size of the directory object. Evidence: black-box observation of the public MDItem calls on macOS 26.7.3
+// (tier 2). Test: tests/mditem-file-metadata.c (folder size and node count).
+static bool _MDItemCountEntries(MDItemRef item, SInt64 *count) {
+	char filename[PATH_MAX];
+	if (!CFStringGetFileSystemRepresentation(item->path, filename, sizeof(filename)))
+		return false;
+	DIR *directory = opendir(filename);
+	if (!directory)
+		return false;
+	SInt64 entries = 0;
+	struct dirent *entry;
+	errno = 0;
+	while ((entry = readdir(directory)) != NULL) {
+		if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0)
+			++entries;
+	}
+	int error = errno;
+	closedir(directory);
+	if (error)
+		return false;
+	*count = entries;
+	return true;
+}
+
+static CFTypeRef _MDItemCopyAttribute(MDItemRef item, CFStringRef name, const struct stat *info, bool exists) {
+	if (!name || CFGetTypeID(name) != CFStringGetTypeID())
+		return NULL;
+	if (CFEqual(name, kMDItemFSName) || CFEqual(name, kMDItemDisplayName))
+		return exists ? CFRetain(item->name) : NULL;
+	if (CFEqual(name, kMDItemPath))
+		return exists ? CFRetain(item->path) : NULL;
+	if (CFEqual(name, kMDItemFSInvisible))
+		return CFRetain(exists && ((info->st_flags & UF_HIDDEN) || CFStringHasPrefix(item->name, CFSTR(".")))
+			? kCFBooleanTrue : kCFBooleanFalse);
+	if (CFEqual(name, kMDItemFSCreationDate))
+		return _MDItemCopyCreationDate(item, exists);
+	if (CFEqual(name, kMDItemFSContentChangeDate))
+		return _MDItemCreateDate(info->st_mtimespec);
+
+	if (CFEqual(name, kMDItemContentType))
+		return exists ? _MDItemCopyResourceProperty(item, info, kCFURLTypeIdentifierKey) : NULL;
+	if (CFEqual(name, kMDItemFSIsExtensionHidden))
+		return exists ? _MDItemCopyResourceProperty(item, info, kCFURLHasHiddenExtensionKey) : NULL;
+	if (CFEqual(name, kMDItemFSLabel))
+		return exists ? _MDItemCopyResourceProperty(item, info, kCFURLLabelNumberKey) : NULL;
+
+	SInt64 value;
+	if (CFEqual(name, kMDItemFSSize) || CFEqual(name, kMDItemFSNodeCount)) {
+		if (!exists)
+			value = 0;
+		else if (S_ISDIR(info->st_mode) && !_MDItemCountEntries(item, &value))
+			return NULL;
+		else if (!S_ISDIR(info->st_mode))
+			value = info->st_size;
+	} else if (CFEqual(name, kMDItemFSOwnerUserID))
+		value = info->st_uid;
+	else if (CFEqual(name, kMDItemFSOwnerGroupID))
+		value = info->st_gid;
+	else
+		return NULL;
+	return CFNumberCreate(NULL, kCFNumberSInt64Type, &value);
+}
 
 CFTypeRef MDItemCopyAttribute(MDItemRef item, CFStringRef name) {
-	// stub
-	return NULL;
-};
+	if (!item)
+		return NULL;
+	struct stat info;
+	bool exists = _MDItemStat(item, &info);
+	return _MDItemCopyAttribute(item, name, &info, exists);
+}
+
+static void _MDItemAddAttribute(CFMutableDictionaryRef values, MDItemRef item, CFStringRef name,
+	const struct stat *info, bool exists) {
+	CFTypeRef value = _MDItemCopyAttribute(item, name, info, exists);
+	if (value) {
+		CFDictionarySetValue(values, name, value);
+		CFRelease(value);
+	}
+}
 
 CFDictionaryRef MDItemCopyAttributes(MDItemRef item, CFArrayRef names) {
-	// stub
-	return NULL;
-};
+	if (!item || !names)
+		return NULL;
+	CFMutableDictionaryRef values = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks,
+		&kCFTypeDictionaryValueCallBacks);
+	if (!values)
+		return NULL;
+
+	struct stat info;
+	bool exists = _MDItemStat(item, &info);
+	CFIndex count = CFArrayGetCount(names);
+	for (CFIndex index = 0; index < count; ++index)
+		_MDItemAddAttribute(values, item, CFArrayGetValueAtIndex(names, index), &info, exists);
+	return values;
+}
+
+// The native two-argument API returns one attribute dictionary per item, preserving input order and leaving
+// unknown attributes out of each row.
+CFArrayRef MDItemCopyAttributesBulk(CFArrayRef items, CFArrayRef names) {
+	if (!items || CFGetTypeID(items) != CFArrayGetTypeID() ||
+			!names || CFGetTypeID(names) != CFArrayGetTypeID())
+		return NULL;
+
+	CFIndex count = CFArrayGetCount(items);
+	CFMutableArrayRef result = CFArrayCreateMutable(NULL, count, &kCFTypeArrayCallBacks);
+	if (!result)
+		return NULL;
+
+	CFTypeID itemType = MDItemGetTypeID();
+	for (CFIndex index = 0; index < count; ++index) {
+		CFTypeRef object = CFArrayGetValueAtIndex(items, index);
+		CFDictionaryRef attributes = object && CFGetTypeID(object) == itemType ?
+			MDItemCopyAttributes((MDItemRef)object, names) : NULL;
+		if (!attributes) {
+			CFRelease(result);
+			return NULL;
+		}
+		CFArrayAppendValue(result, attributes);
+		CFRelease(attributes);
+	}
+	return result;
+}
 
 CFDictionaryRef MDItemCopyAttributeList(MDItemRef item, ...) {
-	// stub
-	return NULL;
-};
+	if (!item)
+		return NULL;
+	CFMutableDictionaryRef values = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks,
+		&kCFTypeDictionaryValueCallBacks);
+	if (!values)
+		return NULL;
+
+	struct stat info;
+	bool exists = _MDItemStat(item, &info);
+	va_list args;
+	va_start(args, item);
+	CFStringRef name;
+	while ((name = va_arg(args, CFStringRef)) != NULL)
+		_MDItemAddAttribute(values, item, name, &info, exists);
+	va_end(args);
+	return values;
+}
 
 CFArrayRef MDItemCopyAttributeNames(MDItemRef item) {
-	// stub
-	return NULL;
-};
+	if (!item)
+		return NULL;
+	const void *names[] = {
+		kMDItemFSSize, kMDItemFSOwnerUserID, kMDItemFSOwnerGroupID, kMDItemFSInvisible,
+		kMDItemFSContentChangeDate, kMDItemFSName, kMDItemDisplayName, kMDItemPath, kMDItemFSCreationDate,
+		kMDItemFSNodeCount, kMDItemContentType, kMDItemFSIsExtensionHidden, kMDItemFSLabel,
+	};
+	struct stat info;
+	bool exists = _MDItemStat(item, &info);
+	const void *available[sizeof(names) / sizeof(*names)];
+	CFIndex count = 0;
+	for (size_t index = 0; index < sizeof(names) / sizeof(*names); ++index) {
+		CFTypeRef value = _MDItemCopyAttribute(item, names[index], &info, exists);
+		if (value) {
+			available[count++] = names[index];
+			CFRelease(value);
+		}
+	}
+	return CFArrayCreate(NULL, available, count, &kCFTypeArrayCallBacks);
+}
 
 Boolean MDItemSetAttribute(MDItemRef item, CFStringRef name, CFTypeRef value) {
 	// i'm guessing falsy return indicates error? (this is a private function, and the code calling it does no error checking)
 	return false;
 };
+
+// No item has a cache file: per MDItem.h the handler gets one XPC null per item. xpc_null_create
+// is looked up at runtime and is a singleton, so the array needs no retain callbacks.
+#if __BLOCKS__  // the ppc slice is built by a compiler without blocks
+void MDItemGetCacheFileDescriptors(CFArrayRef items, void (^completionHandler)(CFArrayRef array)) {
+	if (!completionHandler) {
+		return;
+	}
+	CFIndex n = items ? CFArrayGetCount(items) : 0;
+	void *(*xpcNull)(void) = dlsym(RTLD_DEFAULT, "xpc_null_create");
+	const void **nulls = calloc(n ? n : 1, sizeof(void *));
+	for (CFIndex i = 0; i < n; i++) {
+		nulls[i] = xpcNull ? xpcNull() : kCFNull;
+	}
+	static const CFArrayCallBacks noCallBacks;
+	CFArrayRef result = CFArrayCreate(kCFAllocatorSystemDefault, nulls, n, &noCallBacks);
+	free(nulls);
+	dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+		completionHandler(result);
+		CFRelease(result);
+	});
+}
+#endif
 
 // Private SPI used by Mail. Signatures are inferred from callers; Darling has no Spotlight store,
 // so nothing is recorded and the functions report that nothing was done.
