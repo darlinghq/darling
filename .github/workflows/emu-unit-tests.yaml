@@ -49,6 +49,7 @@ on:
     - 'src/external/dolphin-ppc'
     - 'tests/mldr/emu_fake_backend.c'
     - 'tests/mldr/run-emu-unit-tests.sh'
+    - 'tests/mldr/test-emu-drift-guard.sh'
     - 'tests/mldr/test-build-fexcore-shim.sh'
     - 'tests/mldr/build-fexcore-shim.py'
     - 'src/startup/mldr/emu/fex/FEX_VERSION'
@@ -99,6 +100,7 @@ on:
     - 'src/external/dolphin-ppc'
     - 'tests/mldr/emu_fake_backend.c'
     - 'tests/mldr/run-emu-unit-tests.sh'
+    - 'tests/mldr/test-emu-drift-guard.sh'
     - 'tests/mldr/test-build-fexcore-shim.sh'
     - 'tests/mldr/build-fexcore-shim.py'
     - 'src/startup/mldr/emu/fex/FEX_VERSION'
@@ -130,6 +132,9 @@ jobs:
     # dolphin-ppc is C++23 and includes <fmt/format.h>; the image's libstdc++ is recent enough.
     - name: Install clang, the X11 headers and libfmt
       run: sudo apt-get update && sudo apt-get install --no-install-recommends -y clang libx11-dev libfmt-dev
+
+    - name: Check the test drift guard
+      run: tests/mldr/test-emu-drift-guard.sh
 
     # DOLPHIN_PPC_DIR makes a missing checkout fail the job, where the script's default skips the PowerPC backend test.
     - name: Build and run the tests
