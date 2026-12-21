@@ -4,7 +4,7 @@
    acceptSuspendResumeEvents: on; with the flag: off; ID -1 before 0), the user's defaults over it both ways (per application by
    creator code, and for every application), the size setting, the creator code, and what the launch does when the screen is
    wanted. The depth of the main screen: the setting per application, then for every application, then Automatic (GUESS S1: colour
-   resources or a version 2 PICT or a SIZE resource give 8 bits, none of them 1 bit) and its one line on the log; the list of the
+   resources or a version 2 PICT give 8 bits, none of them 1 bit; a SIZE resource is no evidence) and its one line on the log; the list of the
    programs started (ClassicKnownPrograms). On a fake of the host's routines (CoreFoundation's preferences, the Resource Manager and
    HIToolbox). */
 #include <stdint.h>
@@ -558,15 +558,20 @@ int main(void)
 		&& classic_screen_colour_era_depth(8) && classic_screen_colour_era_depth(32));
 	/* the depth of a 68K application: the setting, else Automatic; InitGraf sets it, so the launch does not call SetDepth */
 	reset();
-	CHECK("Automatic, no SIZE, no colour resource: 1 bit", choose() == 1 && chosen_depth == 1 && depth_calls == 0);
+	CHECK("Automatic, no colour resource: 1 bit", choose() == 1 && chosen_depth == 1 && depth_calls == 0);
 	CHECK("Automatic says so in one line on the log", one_line()
-		&& !strcmp(logged, "classic: \"App\" (no creator code) gets a 512x342 black-and-white screen because it has no colour resources and no SIZE "
-			"resource; choose another depth or size for all classic programs in System Settings > Darling > Classic.\n"));
+		&& !strcmp(logged, "classic: \"App\" (no creator code) gets a 512x342 black-and-white screen because it has no colour resources; "
+			"choose another depth or size for all classic programs in System Settings > Darling > Classic.\n"));
 	reset();
 	size_resource(size_0, &have_size_0, 0x0080);
-	CHECK("Automatic, a SIZE resource, no colour resource: 8 bits", choose() == 1 && chosen_depth == 8 && depth_calls == 0);
-	CHECK("the line names the SIZE resource", one_line() && strstr(logged, "640x480 256-colour screen because it has a SIZE resource") != NULL);
-	CHECK("Automatic, a SIZE resource: a 640x480 screen", begun_width == 640 && begun_height == 480);
+	CHECK("Automatic, a SIZE resource, no colour resource: 1 bit (a SIZE resource is no colour evidence)", choose() == 1 && chosen_depth == 1 && depth_calls == 0);
+	CHECK("the line does not name the SIZE resource", one_line() && strstr(logged, "512x342 black-and-white screen because it has no colour resources;") != NULL
+		&& strstr(logged, "SIZE") == NULL);
+	CHECK("Automatic, a SIZE resource, no colour resource: a 512x342 screen", begun_width == 512 && begun_height == 342);
+	reset();
+	size_resource(size_0, &have_size_0, 0x0080);
+	strcpy(colour_type, "icl8");
+	CHECK("Automatic, a SIZE resource and a colour resource: 8 bits, 640x480", choose() == 1 && chosen_depth == 8 && begun_width == 640 && begun_height == 480);
 	reset();
 	strcpy(colour_type, "ppat");
 	CHECK("Automatic, a ppat, no SIZE: 8 bits", choose() == 1 && chosen_depth == 8 && begun_width == 640 && begun_height == 480);
@@ -697,7 +702,7 @@ int main(void)
 	CHECK("parse depth", classic_screen_parse_depth("8") == 8 && classic_screen_parse_depth("2") == 2
 		&& classic_screen_parse_depth("auto") == CLASSIC_DEPTH_AUTOMATIC && classic_screen_parse_depth("") == CLASSIC_DEPTH_AUTOMATIC
 		&& classic_screen_parse_depth("24") == 0 && classic_screen_parse_depth("8x") == 0 && classic_screen_parse_depth(NULL) == 0);
-	CHECK("auto depth", classic_screen_auto_depth(0, 0) == 1 && classic_screen_auto_depth(1, 0) == 8 && classic_screen_auto_depth(0, 1) == 8);
+	CHECK("auto depth", classic_screen_auto_depth(0) == 1 && classic_screen_auto_depth(1) == 8);
 
 	/* the list of the programs started */
 	known_set = known_writes = synced = 0;
