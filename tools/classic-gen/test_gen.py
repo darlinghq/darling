@@ -486,18 +486,27 @@ class GenTest(unittest.TestCase):
         self.assertIn("(uint32_t)(int32_t)MemError()", text)      # ReturnMemErr<D0>
         self.assertIn("if (err) cg_set_d(r, 0,", text)            # ReturnMemErrConditional<D0>
         self.assertIn("cg_set_a(r, 0, (uint32_t)out1);", text)    # Out<A0>
-        self.assertIn('{"NewHandle", 0xA122, 0x0FFF,', text)
-        self.assertIn('{"Gestalt", 0xA1AD, 0x0FFF,', text)
+        self.assertIn('{"NewHandle", 0xA122, 0x0EFF,', text)
+        self.assertIn('{"Gestalt", 0xA1AD, 0x0EFF,', text)
 
     def test_device_manager_immediate_bit_is_the_plain_call(self):
         """_Control, _Status and _KillIO with the IMMED modifier (0xA204, 0xA205, 0xA206) are the calls without it: bit 9 is outside the row's mask,
         while the other traps of the group keep it (0xA200 is _HOpen, not _Open)."""
         rc, text, err = self.glue("".join("%s\tdarling\tx\tfn=classic_%s ptrs=ioNamePtr\n" % (n, n) for n in ("PBControlSync", "PBStatusSync", "PBKillIOSync", "PBControlAsync")))
         self.assertEqual(rc, 0, err)
-        self.assertIn('{"PBControlSync", 0xA004, 0x0DFF,', text)
-        self.assertIn('{"PBStatusSync", 0xA005, 0x0DFF,', text)
-        self.assertIn('{"PBKillIOSync", 0xA006, 0x0DFF,', text)
-        self.assertIn('{"PBControlAsync", 0xA404, 0x0DFF,', text)
+        self.assertIn('{"PBControlSync", 0xA004, 0x0CFF,', text)
+        self.assertIn('{"PBStatusSync", 0xA005, 0x0CFF,', text)
+        self.assertIn('{"PBKillIOSync", 0xA006, 0x0CFF,', text)
+        self.assertIn('{"PBControlAsync", 0xA404, 0x0CFF,', text)
+
+    def test_os_trap_bit_8_is_outside_the_row_mask(self):
+        """Bit 8 of an Operating System trap word only says whether the caller gets A0 back (IM: Operating System Utilities, Trap Manager), so
+        _PurgeSpace issued as 0xA162 and as 0xA062 is the same trap; a Toolbox trap keeps bit 8 and drops the auto-pop bit."""
+        rc, text, err = self.glue("PurgeSpace\tdarling\tx\tfn=classic_PurgeSpace\nPurgeSpaceSys\tdarling\tx\tfn=classic_PurgeSpaceSys\nInitFonts\tdarling\tx\tfn=classic_InitFonts\n")
+        self.assertEqual(rc, 0, err)
+        self.assertIn('{"PurgeSpace", 0xA062, 0x0EFF,', text)
+        self.assertIn('{"PurgeSpaceSys", 0xA462, 0x0EFF,', text)
+        self.assertIn('{"InitFonts", 0xA8FE, 0x0BFF,', text)
 
     def test_mocks_stand_in_for_every_function_the_glue_calls(self):
         """--mocks writes a weak host-test definition, with the glue's own prototype, of each Darling function the glue declares."""
@@ -539,7 +548,7 @@ class GenTest(unittest.TestCase):
         self.assertIn("#define GetResource classic_late_GetResource", glue)
         self.assertIn("extern void *classic_NewHandle(int32_t);", glue)  # the classic layer's own function is linked
         self.assertNotIn("classic_late_classic_NewHandle", glue)
-        self.assertIn('{"NewHandle", 0xA122, 0x0FFF, cg_NewHandle, 1, 0, 0, 0x0U, 0x0U, 0},', glue)
+        self.assertIn('{"NewHandle", 0xA122, 0x0EFF, cg_NewHandle, 1, 0, 0, 0x0U, 0x0U, 0},', glue)
         self.assertIn('{"GetResource", 0xA9A0, 0x0BFF, cg_GetResource, 0, 0, 0, 0x0U, 0x0U, 0},', glue)
         cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
         if cc:
@@ -1048,7 +1057,7 @@ class GenTest(unittest.TestCase):
         self.assertIn("classic24_GetResource(", text[text.index("static void cg24_GetResource("):].split("\n}\n")[0])
         self.assertIn("classic_GetResource(", text[text.index("static void cg_GetResource("):].split("\n}\n")[0])
         table24 = text[text.index("const struct classic_glue classic_glue_table24[] = {"):]
-        self.assertIn('{"HLock", 0xA029, 0x0FFF, cg24_HLock, 1, 0, 0, 0x0U, 0x0U, 0},', table24)
+        self.assertIn('{"HLock", 0xA029, 0x0EFF, cg24_HLock, 1, 0, 0, 0x0U, 0x0U, 0},', table24)
         self.assertIn('{"GetResource", 0xA9A0, 0x0BFF, cg24_GetResource, 1, 0, 0, 0x0U, 0x0U, 0},', table24)
         self.assertNotIn("BitTst", table24)  # a trap with no fn24 is not in the second table
         self.assertIn("const size_t classic_glue_count24 = 2;", table24)

@@ -350,7 +350,7 @@ HPurge	darling	classic_mem.c: the purgeable bit is kept here (GUESS MM1)	fn=clas
 HNoPurge	darling	classic_mem.c: the purgeable bit is kept here (GUESS MM1)	fn=classic_HNoPurge ptrs=none
 MaxBlock	darling	the largest free block, nothing compacted or purged (classic_mem.c)	fn=classic_MaxBlock
 MaxBlockSys	darling		fn=classic_MaxBlockSys
-PurgeSpace	darling	total (D0) and contiguous (A0) free space after a general purge, nothing purged (classic_mem.c); the dispatcher restores A0 for a trap word with bit 8 clear, which _PurgeSpace has, so A0 is not seen by a program (GUESS MM2)	fn=classic_PurgeSpace
+PurgeSpace	darling	total (D0) and contiguous (A0) free space after a general purge, nothing purged (classic_mem.c); the dispatcher restores A0 for a trap word with bit 8 clear (0xA062), so only a program that issues it as 0xA162 sees the contiguous size in A0 (GUESS MM2)	fn=classic_PurgeSpace
 PurgeSpaceSys	darling		fn=classic_PurgeSpaceSys
 HandleZone	darling	classic_mem.c	fn=classic_HandleZone ptrs=none
 PtrZone	darling	classic_mem.c	fn=classic_PtrZone ptrs=none
