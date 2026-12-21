@@ -26,7 +26,6 @@ enum { QD_32_BIT_13 = 0x0230 };  /* IM: version 1.3 of 32-Bit QuickDraw is revis
 enum { QDRW_COLOR_DEEP_DIRECT = 1u << 0 | 1u << 1 | 1u << 2 };  /* gestaltHasColor, HasDeepGWorlds, HasDirectPixMaps */
 enum { SYSV_761 = 0x0761, SYSV_81 = 0x0810, APPEARANCE_EXISTS = 1u << 0, APPEARANCE_101 = 0x0101, CFM_PRESENT = 1u << 0 };
 enum { STD_FILE_58 = 1u << 0 };  /* gestaltStandardFileAttr: bit 0 is gestaltStandardFile58, the enhanced Standard File calls (StandardGetFile, CustomGetFile) */
-enum { ROM_VERSION = 0x007C };  /* GUESS C27 */
 enum { RSRC_NO_PARTIAL_RESOURCES = 0 };  /* gestaltResourceMgrAttr: bit 0 is gestaltPartialRsrcs; GUESS C48 */
 enum { KBD_EXT_ADB = 4 };  /* gestaltExtADBKbd, the same number as SysEnvirons' envAExtendKbd; GUESS C49 */
 
@@ -113,7 +112,7 @@ static int serves(uint32_t sel, int32_t *v)
 	case SEL('a', 'd', 'd', 'r'): *v = MODELS[env.model].addr; return 1;
 	case SEL('q', 'd', ' ', ' '): *v = QD_32_BIT_13; return 1;
 	case SEL('q', 'd', 'r', 'w'): *v = QDRW_COLOR_DEEP_DIRECT; return 1;
-	case SEL('r', 'o', 'm', 'v'): *v = ROM_VERSION; return 1;
+	case SEL('r', 'o', 'm', 'v'): *v = classic_rom_version(MODELS[env.model].model); return 1;
 	case SEL('s', 'y', 's', 'a'): *v = SYSA_68K; return 1;
 	case SEL('r', 's', 'r', 'c'): *v = RSRC_NO_PARTIAL_RESOURCES; return 1;
 	case SEL('k', 'b', 'd', ' '): *v = KBD_EXT_ADB; return 1;
