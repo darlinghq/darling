@@ -1,7 +1,7 @@
 RunningBoardServices grants and assertion observers (RBSGrant, RBSHereditaryGrant, RBSAssertionObserving)
 
 Interface source: WebKit, Source/WebKit/Platform/spi/Cocoa/RunningBoardServicesSPI.h
-Revision: c489f044eb97d511db155205be295bb3c98a790e (2026-12-06), the revision used by PROVENANCE
+Revision: WebKit c489f044eb97d511db155205be295bb3c98a790e (2026-12-06)
 URL: https://github.com/WebKit/WebKit/blob/c489f044eb97d511db155205be295bb3c98a790e/Source/WebKit/Platform/spi/Cocoa/RunningBoardServicesSPI.h
 Licence: BSD 2-clause, Copyright (C) 2020 Apple Inc.
 Usage: class, selector, property, protocol and nullability declarations only (the non-internal-SDK

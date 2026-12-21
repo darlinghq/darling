@@ -11,6 +11,10 @@
 
 @class NSError, NSString;
 
+// Only the WebKit-declared nullable parameters are annotated; the rest predates them.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wnullability-completeness"
+
 FOUNDATION_EXPORT NSString *const RBSAssertionErrorDomain;
 
 @interface RBSAttribute : NSObject <NSCopying>
@@ -68,7 +72,6 @@ typedef void (^RBSAssertionInvalidationHandler)(RBSAssertion *, NSError *);
 	NSArray<RBSAttribute *> *_attributes;
 	struct vproc_transaction_s *_transaction;
 	BOOL _invalidated;
-	NSMutableArray *_observers;
 }
 @property (nonatomic, readonly, copy) NSString *explanation;
 @property (nonatomic, readonly, retain) RBSTarget *target;
@@ -82,3 +85,5 @@ typedef void (^RBSAssertionInvalidationHandler)(RBSAssertion *, NSError *);
 - (void)removeObserver:(id<RBSAssertionObserving>)observer;
 - (void)invalidate;
 @end
+
+#pragma clang diagnostic pop

@@ -7,9 +7,9 @@
 #import <Foundation/NSError.h>
 #import <Foundation/NSException.h>
 #import <Foundation/NSString.h>
-#import <Foundation/NSValue.h>
 #include <dispatch/dispatch.h>
 #include <libproc.h>
+#include <os/log.h>
 #include <sys/proc_info.h>
 #include <unistd.h>
 #include <vproc_priv.h>
@@ -215,23 +215,25 @@ static NSError *assertionFailure(RBSAssertionFailure code, NSString *reason)
 	});
 }
 
-// Ownership of observers, and when the observing callbacks fire, are not
-// declared by the interface; observers are held unretained and never called
-// until probe data (P25, P26) fixes the contract.
+// The interface does not say when observers are called or whether they are
+// retained; that waits for probe data P25/P26.
+static void observersUnsupported(void)
+{
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		os_log_error(OS_LOG_DEFAULT, "RBSAssertion observers: registration is ignored and callbacks are "
+		             "not delivered (contract pending probes P25, P26)");
+	});
+}
+
 - (void)addObserver:(id<RBSAssertionObserving>)observer
 {
-	@synchronized (self) {
-		if (_observers == nil)
-			_observers = [[NSMutableArray alloc] init];
-		[_observers addObject:[NSValue valueWithNonretainedObject:observer]];
-	}
+	observersUnsupported();
 }
 
 - (void)removeObserver:(id<RBSAssertionObserving>)observer
 {
-	@synchronized (self) {
-		[_observers removeObject:[NSValue valueWithNonretainedObject:observer]];
-	}
+	observersUnsupported();
 }
 
 - (void)invalidate
@@ -252,7 +254,6 @@ static NSError *assertionFailure(RBSAssertionFailure code, NSString *reason)
 	[_explanation release];
 	[_target release];
 	[_attributes release];
-	[_observers release];
 	[super dealloc];
 }
 @end
