@@ -2,7 +2,7 @@
 /* Copyright (C) 2026 Darling Developers */
 
 #import <BaseBoard/BaseBoard.h>
-#import "BSStubForwarding.h"
+#import <darling-stub-forwarding.h>
 
 // Source: WebKit BaseBoardSPI.h @ 2db97d61d769 (declarations only). No Apple binary or private source was read.
 
@@ -28,7 +28,25 @@
 	[super dealloc];
 }
 
-BS_STUB_FORWARDING
+- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+{
+	return [super methodSignatureForSelector:aSelector] ?: DarlingStubMethodSignature(aSelector);
+}
+
+- (void)forwardInvocation:(NSInvocation *)anInvocation
+{
+	DarlingStubForwardInvocation(self, anInvocation);
+}
+
++ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+{
+	return [super methodSignatureForSelector:aSelector] ?: DarlingStubMethodSignature(aSelector);
+}
+
++ (void)forwardInvocation:(NSInvocation *)anInvocation
+{
+	DarlingStubForwardInvocation(self, anInvocation);
+}
 
 @end
 
@@ -49,7 +67,25 @@ BS_STUB_FORWARDING
 	[super dealloc];
 }
 
-BS_STUB_FORWARDING
+- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+{
+	return [super methodSignatureForSelector:aSelector] ?: DarlingStubMethodSignature(aSelector);
+}
+
+- (void)forwardInvocation:(NSInvocation *)anInvocation
+{
+	DarlingStubForwardInvocation(self, anInvocation);
+}
+
++ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+{
+	return [super methodSignatureForSelector:aSelector] ?: DarlingStubMethodSignature(aSelector);
+}
+
++ (void)forwardInvocation:(NSInvocation *)anInvocation
+{
+	DarlingStubForwardInvocation(self, anInvocation);
+}
 
 @end
 
@@ -75,17 +111,35 @@ BS_STUB_FORWARDING
 
 - (BOOL)canSendResponse
 {
-	return _responder != nil && !_responseSent;
+	return _responder != nil && __c11_atomic_load(&_responseSent, __ATOMIC_ACQUIRE) == 0;
 }
 
 - (void)sendResponse:(BSActionResponse *)response
 {
-	if (![self canSendResponse])
+	int expected = 0;
+	if (_responder == nil || !__c11_atomic_compare_exchange_strong(&_responseSent, &expected, 1, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
 		[NSException raise:NSInternalInconsistencyException format:@"-[BSAction sendResponse:]: no responder or already responded"];
-	_responseSent = YES;
 	_responder->_darlingHandler(response);
 }
 
-BS_STUB_FORWARDING
+- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+{
+	return [super methodSignatureForSelector:aSelector] ?: DarlingStubMethodSignature(aSelector);
+}
+
+- (void)forwardInvocation:(NSInvocation *)anInvocation
+{
+	DarlingStubForwardInvocation(self, anInvocation);
+}
+
++ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+{
+	return [super methodSignatureForSelector:aSelector] ?: DarlingStubMethodSignature(aSelector);
+}
+
++ (void)forwardInvocation:(NSInvocation *)anInvocation
+{
+	DarlingStubForwardInvocation(self, anInvocation);
+}
 
 @end

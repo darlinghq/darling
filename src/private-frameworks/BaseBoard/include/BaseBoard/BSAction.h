@@ -30,7 +30,7 @@ typedef void(^BSActionResponseHandler)(BSActionResponse *response);
 @private
 	BSSettings *_info;
 	BSActionResponder *_responder;
-	BOOL _responseSent;
+	_Atomic(int) _responseSent;
 }
 - (instancetype)initWithInfo:(BSSettings *)info responder:(BSActionResponder *)responder;
 - (BOOL)canSendResponse;

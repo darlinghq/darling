@@ -22,11 +22,18 @@ Behaviour inferred from the declarations alone:
     response has been sent; sendResponse: passes the response to the responder's handler.
   BSActionResponse: +response has nil error; +responseForError: carries the error.
 
-Probe data needed (Mac black-box, plan probe ids)
-  P8 (settings edge values): -setObject:nil forSetting: (we raise NSInvalidArgumentException); whether copy of a
-    BSMutableSettings is immutable BSSettings; -description, -isEqual:/-hash, NSSecureCoding/NSCoding of BSSettings,
-    BSMutableSettings and BSActionResponse; whether BSSettings has a public init.
-  P9 (actions): whether sendResponse: may run twice and what it does when canSendResponse is NO (we raise
-    NSInternalInconsistencyException); the queue the responder handler runs on (we call it synchronously on the
-    caller's thread); nil handler in +responderWithHandler: (we raise); error domain/code of failed actions;
-    -description of BSAction and BSActionResponse; whether a nil info is allowed.
+Probe data needed (Mac black-box; ids continue the plan's P0-P13, see rbs-bb/plan.md)
+  P14 BSMutableSettings -setObject:nil forSetting: (we raise NSInvalidArgumentException).
+  P15 NSCopying/NSMutableCopying conformance of BSSettings and BSMutableSettings; class of a copy of a
+      BSMutableSettings (we return an immutable BSSettings); whether -init is public.
+  P16 -description, -isEqual:/-hash and NSCoding/NSSecureCoding of BSSettings, BSMutableSettings, BSActionResponse,
+      BSAction.
+  P17 BSAction -sendResponse: twice, and when -canSendResponse is NO (we define canSendResponse as responder
+      attached and not yet responded, and raise NSInternalInconsistencyException otherwise).
+  P18 Queue/thread the responder handler runs on (we call it synchronously on the caller's thread); thread safety
+      of -sendResponse: (we make the sent flag atomic, so the handler runs at most once).
+  P19 Nil handler in +responderWithHandler: (we raise); nil info or nil responder in -initWithInfo:responder:
+      (we accept both).
+  P20 -sendResponse:nil and +responseForError:nil (we pass nil through and store nil).
+  P21 Whether the handler is released after the response; behaviour when a BSAction deallocs unanswered.
+  P22 Error domains and codes of failed actions.

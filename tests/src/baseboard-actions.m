@@ -33,7 +33,7 @@ int main(void)
 		CHECK([[c objectForSetting:3] isEqual:@"c"] && [[c class] isEqual:[BSSettings class]], "copy is immutable snapshot");
 		BOOL threw = NO;
 		@try { [m setObject:nil forSetting:1]; } @catch (NSException *e) { threw = YES; }
-		CHECK(threw, "nil object fails loud");
+		CHECK(threw, "placeholder behaviour, see P14: nil object fails loud");
 
 		BSActionResponse *ok = [BSActionResponse response];
 		CHECK(ok != nil && ok.error == nil, "+response has no error");
@@ -44,15 +44,15 @@ int main(void)
 		__block int calls = 0;
 		BSActionResponder *r = [BSActionResponder responderWithHandler:^(BSActionResponse *resp) { got = resp; calls++; }];
 		BSAction *a = [[BSAction alloc] initWithInfo:m responder:r];
-		CHECK([a.info isEqual:a.info] && [[a.info objectForSetting:3] isEqual:@"d"], "info carries the settings");
+		CHECK(a.info != m && [[a.info objectForSetting:3] isEqual:@"d"] && [[a.info objectForSetting:7] isEqual:@"b"], "info round-trips as an equal copy");
 		[m setObject:@"e" forSetting:3];
 		CHECK([[a.info objectForSetting:3] isEqual:@"d"], "info is a copy");
 		CHECK([a canSendResponse], "can send before responding");
 		[a sendResponse:ok];
 		CHECK(calls == 1 && got == ok, "handler receives the response");
-		CHECK(![a canSendResponse], "cannot send twice");
+		CHECK(![a canSendResponse], "placeholder behaviour, see P17: cannot send twice");
 		BSAction *none = [[BSAction alloc] initWithInfo:nil responder:nil];
-		CHECK(![none canSendResponse] && none.info == nil, "no responder: cannot send");
+		CHECK(![none canSendResponse] && none.info == nil, "placeholder behaviour, see P19: no responder cannot send");
 
 		CHECK([a darlingStubInstanceProbe] == nil, "undeclared selector forwards");
 		Inv *i = [[Inv alloc] init];

@@ -2,7 +2,7 @@
 /* Copyright (C) 2026 Darling Developers */
 
 #import <BaseBoard/BaseBoard.h>
-#import "BSStubForwarding.h"
+#import <darling-stub-forwarding.h>
 
 // Source: WebKit BaseBoardSPI.h @ 2db97d61d769 (declarations only). No Apple binary or private source was read.
 
@@ -34,7 +34,25 @@
 	return copy;
 }
 
-BS_STUB_FORWARDING
+- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+{
+	return [super methodSignatureForSelector:aSelector] ?: DarlingStubMethodSignature(aSelector);
+}
+
+- (void)forwardInvocation:(NSInvocation *)anInvocation
+{
+	DarlingStubForwardInvocation(self, anInvocation);
+}
+
++ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+{
+	return [super methodSignatureForSelector:aSelector] ?: DarlingStubMethodSignature(aSelector);
+}
+
++ (void)forwardInvocation:(NSInvocation *)anInvocation
+{
+	DarlingStubForwardInvocation(self, anInvocation);
+}
 
 @end
 
