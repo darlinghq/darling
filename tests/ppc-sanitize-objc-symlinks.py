@@ -40,8 +40,14 @@ with tempfile.TemporaryDirectory() as tmp:
     r = subprocess.run([sys.executable, "-I", script, src2, dst2], capture_output=True, text=True)
     if r.returncode != 0 or not os.path.isfile(os.path.join(dst2, "Fw", "A.h")):
         sys.exit("FAIL: dangling links broke the mirror (rc=%d, %s)" % (r.returncode, r.stderr))
-    if "PARTIAL" not in r.stderr or os.path.exists(stale):
-        sys.exit("FAIL: dangling links not reported or stale copy not pruned (%r)" % r.stderr)
+    if "PARTIAL" not in r.stderr or not os.path.exists(stale):
+        sys.exit("FAIL: dangling links not reported, or a partial run pruned (%r)" % r.stderr)
+    # a run that read the whole source prunes
+    os.unlink(os.path.join(src2, "Gone.h"))
+    os.unlink(os.path.join(src2, "GoneDir"))
+    r = subprocess.run([sys.executable, "-I", script, src2, dst2], capture_output=True, text=True)
+    if r.returncode != 0 or os.path.exists(stale) or "PARTIAL" in r.stderr:
+        sys.exit("FAIL: a complete run must prune stale copies (rc=%d, %r)" % (r.returncode, r.stderr))
     # an all-dangling or empty source copies nothing and must delete nothing under dst
     src3, dst4 = os.path.join(tmp, "src3"), os.path.join(tmp, "dst4")
     os.makedirs(src3)
@@ -57,7 +63,7 @@ with tempfile.TemporaryDirectory() as tmp:
     r = subprocess.run([sys.executable, "-I", script, empty, src], capture_output=True, text=True)
     if r.returncode == 0 or not os.path.exists(os.path.join(headers, "A.h")):
         sys.exit("FAIL: reversed arguments destroyed the source tree")
-    # a link to an ancestor, a pair of sibling links, and a link to / must not duplicate or escape
+    # a link to an ancestor, a pair of sibling links, and a link above src must not duplicate or escape
     src4, dst5 = os.path.join(tmp, "src4"), os.path.join(tmp, "dst5")
     os.makedirs(os.path.join(src4, "sub"))
     open(os.path.join(src4, "sub", "B.h"), "w").close()
@@ -66,7 +72,7 @@ with tempfile.TemporaryDirectory() as tmp:
     os.makedirs(os.path.join(src4, "b"))
     os.symlink(os.path.join(src4, "b"), os.path.join(src4, "a", "toB"))
     os.symlink(os.path.join(src4, "a"), os.path.join(src4, "b", "toA"))
-    os.symlink("/", os.path.join(src4, "root"))
+    os.symlink(tmp, os.path.join(src4, "up"))
     r = subprocess.run([sys.executable, "-I", script, src4, dst5], capture_output=True, text=True, timeout=60)
     copies = sorted(os.path.relpath(os.path.join(d, f), dst5) for d, _, fs in os.walk(dst5) for f in fs)
     if r.returncode != 0 or copies != ["sub/B.h"]:
@@ -92,4 +98,23 @@ with tempfile.TemporaryDirectory() as tmp:
         r = subprocess.run([sys.executable, "-I", script, src6, dst7], capture_output=True, text=True)
         if r.returncode != 0 or "PARTIAL" not in r.stderr or "cannot read" not in r.stderr or not os.path.isfile(os.path.join(dst7, "Ok.h")):
             sys.exit("FAIL: unreadable file must be skipped and reported (rc=%d, %r)" % (r.returncode, r.stderr))
+    # a complete mirror must survive a later run that cannot read one subdirectory
+    if os.getuid() != 0:
+        src7, dst8 = os.path.join(tmp, "src7"), os.path.join(tmp, "dst8")
+        for d in ("", "a", "b", "sometimes"):
+            os.makedirs(os.path.join(src7, d), exist_ok=True)
+            for n in ("X.h", "Y.h"):
+                shutil.copy(os.path.join(headers, "A.h"), os.path.join(src7, d, n))
+        subprocess.run([sys.executable, "-I", script, src7, dst8], check=True)
+        full = sum(len(fs) for _, _, fs in os.walk(dst8))
+        os.chmod(os.path.join(src7, "sometimes"), 0)
+        r = subprocess.run([sys.executable, "-I", script, src7, dst8], capture_output=True, text=True)
+        os.chmod(os.path.join(src7, "sometimes"), 0o755)
+        left = sum(len(fs) for _, _, fs in os.walk(dst8))
+        if r.returncode != 0 or left != full or full != 8 or "PARTIAL" not in r.stderr:
+            sys.exit("FAIL: unreadable directory reduced the mirror %d -> %d or was not reported (rc=%d, %r)" % (full, left, r.returncode, r.stderr))
+    # a source that does not exist is reported, not a traceback
+    r = subprocess.run([sys.executable, "-I", script, os.path.join(tmp, "nope"), os.path.join(tmp, "d9")], capture_output=True, text=True)
+    if r.returncode == 0 or "Traceback" in r.stderr or "nope" not in r.stderr:
+        sys.exit("FAIL: missing source must exit with a message (rc=%d, %r)" % (r.returncode, r.stderr))
 print("ok")

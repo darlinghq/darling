@@ -90,17 +90,33 @@ SKIPPED_DIRS = ("submodules", "Examples", "test", "tests", ".git")
 def walk_error(e):
     sys.stderr.write("sanitize-objc.py: cannot read %s: %s\n" % (e.filename, e.strerror))
 
+def parents_of(path):
+    while True:
+        yield path
+        up = os.path.dirname(path)
+        if up == path:
+            return
+        path = up
+
 def file_id(path):
     st = os.stat(path)
     return (st.st_dev, st.st_ino)
 
 def main(src, dst):
     written = set()
-    skipped = []
+    skipped = []  # (path, reason) of every file or directory that could not be read
+
+    def src_error(e):
+        walk_error(e)
+        skipped.append((e.filename, e.strerror))
+
     # the directories above each directory of the walk: a symlink to one of them is a loop, and the
     # ancestors of src itself are included so that a link to / is not walked
-    above = {src: frozenset(file_id(p) for p in parents_of(os.path.realpath(src)))}
-    for root, dirs, files in os.walk(src, followlinks=True, onerror=walk_error):
+    try:
+        above = {src: frozenset(file_id(p) for p in parents_of(os.path.realpath(src)))}
+    except OSError as e:
+        sys.exit("sanitize-objc.py: cannot read %s: %s" % (src, e.strerror))
+    for root, dirs, files in os.walk(src, followlinks=True, onerror=src_error):
         keep = []
         for d in dirs:
             path = os.path.join(root, d)
@@ -109,7 +125,7 @@ def main(src, dst):
             try:
                 ident = file_id(path)
             except OSError as e:
-                walk_error(e)
+                src_error(e)
                 continue
             if ident in above[root]:
                 sys.stderr.write("sanitize-objc.py: not following %s, it leads back into a directory above it\n" % path)
@@ -142,26 +158,21 @@ def main(src, dst):
             with open(out, "wb") as fh:
                 fh.write(enc)
     if skipped:
-        sys.stderr.write("sanitize-objc.py: the copy of %s is PARTIAL: %d file%s could not be read (usually links into an unpopulated submodule), e.g. %s: %s\n"
-                         % (src, len(skipped), "" if len(skipped) == 1 else "s", skipped[0][0], skipped[0][1]))
+        sys.stderr.write("sanitize-objc.py: the copy of %s is PARTIAL: %d file%s or director%s could not be read (usually links into an unpopulated submodule), e.g. %s: %s; no copy is removed\n"
+                         % (src, len(skipped), "" if len(skipped) == 1 else "s", "y" if len(skipped) == 1 else "ies", skipped[0][0], skipped[0][1]))
     # Nothing copied is a wrong or emptied source, and must not be taken for a reason to delete what is under dst.
     if not written:
         sys.exit("sanitize-objc.py: no source files to copy under %s (none matched, or all skipped); %s left as it is" % (src, dst))
-    # remove the copies of files that are no longer in the source tree
+    # Remove the copies of files that are no longer in the source tree; after a partial run they may be
+    # copies of files the source still has.
+    if skipped:
+        return
     for root, dirs, files in os.walk(dst, onerror=walk_error):
         dirs[:] = [d for d in dirs if d not in SKIPPED_DIRS]
         for f in files:
             out = os.path.normpath(os.path.join(root, f))
             if f.endswith(SUFFIXES) and out not in written:
                 os.remove(out)
-
-def parents_of(path):
-    while True:
-        yield path
-        up = os.path.dirname(path)
-        if up == path:
-            return
-        path = up
 
 if __name__ == "__main__":
     main(sys.argv[1], sys.argv[2])
