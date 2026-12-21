@@ -1,0 +1,32 @@
+BaseBoard third-party sources
+
+Declarations of BSInvalidatable, BSSettings, BSMutableSettings, BSActionResponse, BSActionResponder,
+BSActionResponseHandler and BSAction (selectors, types, property attributes) come from:
+
+  WebKit/WebKit @ 2db97d61d769
+  Source/WebKit/Platform/spi/ios/BaseBoardSPI.h (non-internal-SDK branch)
+  Copyright (C) 2020 Apple Inc., BSD 2-clause licence
+  Use: declarations only; the implementation is original Darling code. No text was copied beyond
+  the declared names and types.
+
+Not used: class-dump derived headers and hand-written headers from third-party apps. No Apple binary,
+disassembly or private source was read.
+
+Not implemented although the same header declares them (not requested): BSServiceConnectionEndpointInjector,
+BSServiceConnectionEndpointInjectorConfiguring, and the BSAction (UIActionType, response) extension.
+
+Behaviour inferred from the declarations alone:
+  BSSettings: keyed object store; objectForSetting: returns nil for an unset key.
+  BSMutableSettings: setObject:forSetting: stores by key, last write wins.
+  BSAction: info is a copy (declared `copy`); canSendResponse is YES while a responder is attached and no
+    response has been sent; sendResponse: passes the response to the responder's handler.
+  BSActionResponse: +response has nil error; +responseForError: carries the error.
+
+Probe data needed (Mac black-box, plan probe ids)
+  P8 (settings edge values): -setObject:nil forSetting: (we raise NSInvalidArgumentException); whether copy of a
+    BSMutableSettings is immutable BSSettings; -description, -isEqual:/-hash, NSSecureCoding/NSCoding of BSSettings,
+    BSMutableSettings and BSActionResponse; whether BSSettings has a public init.
+  P9 (actions): whether sendResponse: may run twice and what it does when canSendResponse is NO (we raise
+    NSInternalInconsistencyException); the queue the responder handler runs on (we call it synchronously on the
+    caller's thread); nil handler in +responderWithHandler: (we raise); error domain/code of failed actions;
+    -description of BSAction and BSActionResponse; whether a nil info is allowed.
