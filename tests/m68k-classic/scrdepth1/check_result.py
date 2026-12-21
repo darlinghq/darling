@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Lubos Dolezel
-"""Checks a run of the screen depth fixture scrdepth1: usage check_result.py RESULT LOG CASE DEPTH LINE EXIT_STATUS.
+"""Checks a run of the screen depth fixture scrdepth1: usage check_result.py RESULT LOG CASE DEPTH LINE EXIT_STATUS WIDTH HEIGHT.
 The main screen has DEPTH bits per pixel after InitGraf and after the event loop; qd.screenBits, ScrnBase and ScreenRow describe the main device's
 pixel map; the launcher's output has the one line of an Automatic depth that LINE names (bw: black and white for no colour resources and no SIZE
 resource; size, ppat, pict2: 256 colours for that reason) or none (LINE none: a setting decided).
@@ -10,6 +10,7 @@ import struct
 import sys
 
 path, log, case, want, line, rc = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5], int(sys.argv[6])
+want_w, want_h = int(sys.argv[7]), int(sys.argv[8])
 bad = []
 try:
     data = open(path, "rb").read()
@@ -37,21 +38,23 @@ else:
         bad.append("qd.screenBits.baseAddr 0x%08x and ScrnBase 0x%08x are not the pixel map's base address 0x%08x" % (sb_base, scrnbase, pm_base))
     if sb_row != pm_row or screenrow != pm_row:
         bad.append("qd.screenBits.rowBytes %d and ScreenRow %d are not the pixel map's row size %d" % (sb_row, screenrow, pm_row))
+    if (right, bottom) != (want_w, want_h):
+        bad.append("qd.screenBits.bounds is %dx%d, not %dx%d (classic_screen.h, GUESS S2)" % (right, bottom, want_w, want_h))
     if right > 0 and pm_row * 8 < right * want:
         bad.append("the row size %d is too small for %d pixels of %d bits" % (pm_row, right, want))
 notes = [l for l in text.splitlines() if l.startswith("classic: \"scrdepth1\"")]
 expect = {
-    "bw": "gets a black-and-white screen because it has no colour resources and no SIZE resource",
-    "size": "gets a 256-colour screen because it has a SIZE resource",
-    "ppat": "gets a 256-colour screen because it has colour resources (ppat)",
-    "pict2": "gets a 256-colour screen because it has colour resources (version 2 PICT)",
+    "bw": "black-and-white screen because it has no colour resources and no SIZE resource",
+    "size": "256-colour screen because it has a SIZE resource",
+    "ppat": "256-colour screen because it has colour resources (ppat)",
+    "pict2": "256-colour screen because it has colour resources (version 2 PICT)",
 }
 if line == "none":
     if notes:
         bad.append("the launcher printed a line about an Automatic depth although a setting decided: %r" % notes[0])
 elif len(notes) != 1:
     bad.append("the launcher printed %d lines about an Automatic depth, not one" % len(notes))
-elif expect[line] not in notes[0] or "System Settings > Darling > Classic" not in notes[0]:
+elif expect[line] not in notes[0] or ("gets a %dx%d" % (want_w, want_h) not in notes[0] and "%dx%d (as set)" % (want_w, want_h) not in notes[0]) or "System Settings > Darling > Classic" not in notes[0]:
     bad.append("the line about the Automatic depth does not say %r: %r" % (expect[line], notes[0]))
 if bad:
     print("FAIL: scrdepth1 %s" % case)

@@ -11,6 +11,10 @@
 #   cases (Automatic):  auto-nosize (1 bit), auto-size (8), auto-ppat (8), auto-pict2 (8), auto-pict1 (1)
 #   cases (settings):   set-1, set-2, set-4, set-8, set-16, set-32 (ClassicScreenDepth for every program), app-beats-global
 #                       (ClassicScreenDepth.SDP1 4 over ClassicScreenDepth 16), app-auto (ClassicScreenDepth.SDP1 auto over ClassicScreenDepth 16)
+#   cases (size):       size-auto-colour (640x480), size-auto-bw (512x342), set-4/set-8 give 640x480 and set-1/set-2 512x342 (the depth
+#                       setting decides the era), size-global (ClassicScreenSize 800x600 over the colour era), size-app (ClassicScreenSize.SDP1 512x342
+#                       over ClassicScreenSize 800x600), size-app-auto (ClassicScreenSize.SDP1 auto over ClassicScreenSize 800x600), size-bw-set
+#                       (ClassicScreenSize 640x480 with a black-and-white program; classic_screen.h, GUESS S2)
 #   M68K_TC_PREFIX  the m68k-elf binutils (default $HOME/opt/m68k-toolchain)
 # The settings are written into the domain org.darlinghq.classic of the guest's user for the run and removed afterwards.
 # Prints PASS (exit 0) or FAIL.
@@ -21,19 +25,26 @@ CASE=${2:?usage: run.sh <scratch directory> <case> [model]}
 MODEL=${3:-68030}
 LAUNCH=/System/Library/Frameworks/Carbon.framework/Versions/A/Support/LaunchCFMApp
 DOMAIN=org.darlinghq.classic
-global=; app=
+global=; app=; size_global=; size_app=; want_w=; want_h=
 case $CASE in
-	auto-nosize) res=; want=1; line=bw ;;
-	auto-size) res=size; want=8; line=size ;;
-	auto-ppat) res=ppat; want=8; line=ppat ;;
-	auto-pict2) res=pict2; want=8; line=pict2 ;;
-	auto-pict1) res=pict1; want=1; line=bw ;;
+	auto-nosize) res=; want=1; line=bw; want_w=512; want_h=342 ;;
+	auto-size) res=size; want=8; line=size; want_w=640; want_h=480 ;;
+	auto-ppat) res=ppat; want=8; line=ppat; want_w=640; want_h=480 ;;
+	auto-pict2) res=pict2; want=8; line=pict2; want_w=640; want_h=480 ;;
+	auto-pict1) res=pict1; want=1; line=bw; want_w=512; want_h=342 ;;
 	set-1|set-2|set-4|set-8|set-16|set-32)
 		global=${CASE#set-}; want=$global; line=none
+		if [ "$global" -ge 4 ]; then want_w=640; want_h=480; else want_w=512; want_h=342; fi
 		# resources whose Automatic depth is not the one set, so that only the setting can give it
 		if [ "$global" = 1 ]; then res=ppat; else res=; fi ;;
-	app-beats-global) res=bndl; global=16; app=4; want=4; line=none ;;
-	app-auto) res=bndl,ppat; global=16; app=auto; want=8; line=ppat ;;
+	app-beats-global) res=bndl; global=16; app=4; want=4; line=none; want_w=640; want_h=480 ;;
+	app-auto) res=bndl,ppat; global=16; app=auto; want=8; line=ppat; want_w=640; want_h=480 ;;
+	size-auto-colour) res=ppat; want=8; line=ppat; want_w=640; want_h=480 ;;
+	size-auto-bw) res=; want=1; line=bw; want_w=512; want_h=342 ;;
+	size-global) res=ppat; want=8; line=ppat; size_global=800x600; want_w=800; want_h=600 ;;
+	size-app) res=bndl,ppat; want=8; line=ppat; size_global=800x600; size_app=512x342; want_w=512; want_h=342 ;;
+	size-app-auto) res=bndl,ppat; want=8; line=ppat; size_global=800x600; size_app=auto; want_w=640; want_h=480 ;;
+	size-bw-set) res=; want=1; line=bw; size_global=640x480; want_w=640; want_h=480 ;;
 	*) echo "run.sh: unknown case $CASE" >&2; exit 2 ;;
 esac
 mkdir -p "$WORK"
@@ -44,6 +55,14 @@ cd "$WORK"
 darling shell true > /dev/null 2>&1 || sleep 3
 darling shell defaults delete $DOMAIN ClassicScreenDepth > /dev/null 2>&1 || true
 darling shell defaults delete $DOMAIN ClassicScreenDepth.SDP1 > /dev/null 2>&1 || true
+darling shell defaults delete $DOMAIN ClassicScreenSize > /dev/null 2>&1 || true
+darling shell defaults delete $DOMAIN ClassicScreenSize.SDP1 > /dev/null 2>&1 || true
+if [ -n "$size_global" ]; then
+	darling shell defaults write $DOMAIN ClassicScreenSize -string "$size_global" > /dev/null 2>&1 || { echo "FAIL: scrdepth1 $CASE: the setting cannot be written"; exit 1; }
+fi
+if [ -n "$size_app" ]; then
+	darling shell defaults write $DOMAIN ClassicScreenSize.SDP1 -string "$size_app" > /dev/null 2>&1 || { echo "FAIL: scrdepth1 $CASE: the setting cannot be written"; exit 1; }
+fi
 if [ -n "$global" ]; then
 	darling shell defaults write $DOMAIN ClassicScreenDepth -int "$global" > /dev/null 2>&1 || { echo "FAIL: scrdepth1 $CASE: the setting cannot be written"; exit 1; }
 fi
@@ -56,5 +75,7 @@ DARLING_M68K_MODEL=$MODEL timeout 150 darling shell "$LAUNCH" "/Volumes/SystemRo
 rc=$?
 darling shell defaults delete $DOMAIN ClassicScreenDepth > /dev/null 2>&1
 darling shell defaults delete $DOMAIN ClassicScreenDepth.SDP1 > /dev/null 2>&1
+darling shell defaults delete $DOMAIN ClassicScreenSize > /dev/null 2>&1
+darling shell defaults delete $DOMAIN ClassicScreenSize.SDP1 > /dev/null 2>&1
 set -e
-python3 -B -I "$HERE/check_result.py" "$WORK/SCRDEPTH1.result" "$WORK/run.log" "$CASE" "$want" "$line" $rc
+python3 -B -I "$HERE/check_result.py" "$WORK/SCRDEPTH1.result" "$WORK/run.log" "$CASE" "$want" "$line" $rc "$want_w" "$want_h"

@@ -15,7 +15,7 @@
    globals, the global coordinate space) is a setting of its own, the same in both modes. ClassicScreenSize.<creator> (a string:
    WIDTHxHEIGHT, at least 512x342) for the application whose creator code that is, then ClassicScreenSize for every application,
    give it; "display" is the main display's size. A value that is not valid is ignored, and the next one down decides. Without a
-   setting, the classic screen of a 68K application is 512x342, the screen of the Macs those applications were written for (a PowerPC application's
+   setting, the classic screen of a 68K application of the time before colour (depth 1 or 2) is 512x342, the screen of the Macs those applications were written for, and 640x480 for one of the time of colour (depth 4 and more) (a PowerPC application's
    is 640x480: PowerPC applications were written for Macs whose displays were at least 640x480, the baseline resolution in
    Apple's Power Macintosh specifications; an inference, not a documented minimum), and the screen of an
    application with windows of the window system is 640x480, the 13-inch colour Mac's. With windows of the window system the
@@ -37,6 +37,9 @@
    - black and white (1 bit) when it has none of those and no SIZE resource (a program from before MultiFinder and the Macintosh II,
      both of 1987);
    - 256 colours otherwise.
+   Without a size setting, the size follows the same decision (GUESS S2): 640x480 for a 68K program that gets 4 bits or more (Automatic's 256
+   colours, or a depth setting of 4 and more), 512x342 for one that gets 1 or 2 bits; ClassicScreenSize.<creator> and ClassicScreenSize win
+   ("auto" for an application stops the lookup).
    The launcher then prints one line on the standard error output that says which depth the program got and why, and where the user
    chooses another (classic_screen_depth_note); none when a setting decided.
 
@@ -86,9 +89,14 @@ int classic_screen_wanted(enum classic_setting app, enum classic_setting global,
 int classic_screen_parse_size(const char *spec, int *width, int *height);
 
 /* The size of the main screen from the application's ClassicScreenSize.<creator> (app) and the global ClassicScreenSize (global), each
-   a string or NULL: the first that classic_screen_parse_size accepts, else the default of the mode (512x342 for the classic screen of a 68K
-   application, 640x480 otherwise: a PowerPC application's classic screen is that size too). 1 when a setting gave it. *width and *height are 0 and 0 for "display". */
-int classic_screen_pick_size(const char *app, const char *global, int classic_screen, int powerpc, int *width, int *height);
+   a string or NULL: the first that classic_screen_parse_size accepts ("auto" for an application stops there), else the default of the mode (512x342
+   for the classic screen of a 68K application that is not colour_era, 640x480 otherwise: a PowerPC application's classic screen is that size too).
+   1 when a setting gave it. *width and *height are 0 and 0 for "display". */
+int classic_screen_pick_size(const char *app, const char *global, int classic_screen, int powerpc, int colour_era, int *width, int *height);
+
+/* Whether a 68K application whose screen has this depth is taken to be of the time of colour, for the default size: depth 4 and more, which
+   Automatic gives by the same evidence as its depth and an explicit depth setting gives by itself (GUESS S2) */
+int classic_screen_colour_era_depth(int depth);
 
 /* The scale from the application's setting (app) and the global one (global), each 1 to 4, or 0 for none or an invalid one: the
    first valid one, else CLASSIC_SCREEN_SCALE. */
@@ -110,7 +118,8 @@ int classic_screen_auto_depth(int colour_evidence, int has_size);
 
 /* The line the launcher prints when Automatic chose the depth of a 68K application: the program's name, its creator code, the depth,
    the reason (evidence: the colour resources found, as text, or empty) and where to choose another. The length snprintf gives. */
-int classic_screen_depth_note(char *text, size_t size, const char *name, uint32_t creator, int depth, const char *evidence, int has_size);
+int classic_screen_depth_note(char *text, size_t size, const char *name, uint32_t creator, int depth, const char *evidence, int has_size,
+	int width, int height, int size_set);
 
 /* Decides for the application whose resource file is the current one, and starts the classic screen (titled name) when it is
    wanted; otherwise gives the main screen its size (above) when that is not the host display's. Before the application runs and

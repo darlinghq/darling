@@ -39,6 +39,9 @@ rm -f "$WORK"/hostbar.ppm "$WORK"/APPLE.m1 "$WORK"/APPLE.m2 "$WORK"/bar.ppm "$WO
 cd "$WORK"
 # (the first command after the container stopped can fail while it starts)
 darling shell true > /dev/null 2>&1 || sleep 3
+# the screen is pinned to 512x342: its SIZE resource makes Automatic give a 68k program 640x480 (classic_screen.h, GUESS S2)
+darling shell defaults write org.darlinghq.classic ClassicScreenSize -string 512x342 > /dev/null 2>&1 || { echo "FAIL: applemenu1: the screen size cannot be written"; exit 1; }
+trap 'darling shell defaults delete org.darlinghq.classic ClassicScreenSize > /dev/null 2>&1' EXIT
 # On Wayland a virtual pointer (cocotron's tests/appkit-global-menu/wl-input.c), made before the application starts so that its seat
 # has a pointer from the start
 WLI=$HERE/../../../src/external/cocotron/tests/appkit-global-menu

@@ -510,13 +510,15 @@ static NSString *DisplayNameOfBundle(NSBundle *bundle, NSString *path)
     y += 12;
     NSArray *programs = [self knownClassicPrograms];
     NSString *caption = [programs count] != 0
-        ? NSLocalizedString(@"A program's own depth wins over the setting for all programs. The list shows the classic programs started so far, with their creator codes; a program started while this pane is open appears when the pane is opened again.", nil)
-        : NSLocalizedString(@"No classic programs have been started yet. Each program that is started is listed here, so that it can be given a depth of its own.", nil);
+        ? NSLocalizedString(@"A program's own depth and size win over the settings for all programs. The list shows the classic programs started so far, with their creator codes; a program started while this pane is open appears when the pane is opened again.", nil)
+        : NSLocalizedString(@"No classic programs have been started yet. Each program that is started is listed here, so that it can be given a depth and size of its own.", nil);
     y = [self addCaption:caption toView:view x:kMargin y:y width:fullWidth] + 12;
     for (NSArray *program in programs) {
         NSString *title = [NSString stringWithFormat:@"%@ (%@)", program[0], program[1]];
         [self addRowForSetting:[DPSection classicDepthSettingForCreator:program[1] title:title] section:section perApplication:NO
                         toView:view y:&y];
+        [self addRowForSetting:[DPSection classicSizeSettingForCreator:program[1] title:[NSString stringWithFormat:NSLocalizedString(@"%@ size", nil), title]]
+                       section:section perApplication:NO toView:view y:&y];
     }
     *yPointer = y;
 }

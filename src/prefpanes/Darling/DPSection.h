@@ -40,4 +40,5 @@
 // The screen depth of classic programs: for every program (creator nil), or for the programs of a
 // creator code (titled as the list of the Classic section shows the program)
 + (DPSetting *)classicDepthSettingForCreator:(NSString *)creator title:(NSString *)title;
++ (DPSetting *)classicSizeSettingForCreator:(NSString *)creator title:(NSString *)title;
 @end
