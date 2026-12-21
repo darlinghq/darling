@@ -23,6 +23,7 @@
 #include <string.h>
 #include <math.h>
 #include <limits.h>
+#include "vImageInternal.h"
 
 #define KVIMAGE_ALL_VALID_FLAGS ( \
     kvImageLeaveAlphaUnchanged | \
@@ -92,7 +93,7 @@ vImage_Error vImageBufferFill_ARGB8888(
 
 // IEEE 754-2008 binary16 (1 sign, 5 exponent with bias 15, 10 fraction bits) to binary32
 // (1, 8 with bias 127, 23). Every finite binary16 value is exactly representable in binary32.
-static float half_to_float(uint16_t half) {
+float half_to_float(uint16_t half) {
     uint32_t sign = (uint32_t)(half & 0x8000) << 16;
     uint32_t exponent = (half >> 10) & 0x1f;
     uint32_t fraction = half & 0x3ff;
@@ -126,7 +127,7 @@ static float half_to_float(uint16_t half) {
 // binary32 to binary16, rounding to nearest with ties to even (the default IEEE 754 rounding).
 // Magnitudes that round past the largest finite half become infinity, magnitudes below half of the
 // smallest subnormal become a signed zero, and a NaN stays a NaN (quiet bit set, top payload bits kept).
-static uint16_t float_to_half(float value) {
+uint16_t float_to_half(float value) {
     uint32_t bits;
     memcpy(&bits, &value, sizeof(bits));
     uint32_t sign = (bits >> 16) & 0x8000u;

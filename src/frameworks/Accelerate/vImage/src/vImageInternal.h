@@ -76,6 +76,10 @@ static inline uint8_t clamp_round_u8(float val) {
     return (uint8_t)(val + 0.5f);
 }
 
+// binary16 and binary32, rounding to nearest even (vImageLegacy.c).
+VI_PRIVATE float half_to_float(uint16_t half);
+VI_PRIVATE uint16_t float_to_half(float value);
+
 // The error code for a format that cannot be described (kvImageInvalidImageFormat) or 0.
 VI_PRIVATE int VIFormatCheck(const VIFormat *f);
 

@@ -782,3 +782,122 @@ vImage_Error vImageConvert_16UTo12U(const vImage_Buffer *src, const vImage_Buffe
     }
     return error;
 }
+
+// ---- half precision (IEEE 754 default rounding) ----
+
+EACH_CHANNEL(u8_to_half_kernel, out[c].u16 = float_to_half((float)in[c].u8 / 255.0f))
+// 0 maps to 0.0 and 65535 to 1.0 (documentation of vImageConvert_16Uto16F and 16Fto16U).
+// Rounding u / 65535 to float and then to half is wrong for 65455 and 65519, so the float is rounded to odd.
+static uint16_t unorm16_to_half(uint16_t u) {
+    double exact = u / 65535.0;
+    float value = (float)exact;
+    uint32_t bits;
+    memcpy(&bits, &value, sizeof(bits));
+    if ((double)value != exact && !(bits & 1))
+        value = nextafterf(value, exact > value ? INFINITY : -INFINITY);
+    return float_to_half(value);
+}
+
+EACH_CHANNEL(u16_to_half_kernel, out[c].u16 = unorm16_to_half(in[c].u16))
+
+EACH_CHANNEL(half_to_u8_kernel, out[c].u8 = rint_u8(255.0f * half_to_float(in[c].u16)))
+
+// The header gives 0.0 -> 0 and 1.0 -> 65535. GUESS: values outside 0...1 saturate, NaN gives 0 and
+// ties go to even. Integer arithmetic, because a float product would be rounded twice.
+static uint16_t half_to_unorm16(uint16_t h) {
+    uint32_t exponent = (h >> 10) & 0x1f, fraction = h & 0x3ff;
+    if ((h & 0x8000) || (exponent == 0x1f && fraction))
+        return 0;
+    if (exponent >= 15)
+        return 65535;
+    // The value is significand * 2^(exponent - 25), with exponent 1 for subnormals.
+    uint32_t product = (exponent ? fraction | 0x400 : fraction) * 65535u;
+    uint32_t shift = 25 - (exponent ? exponent : 1), half = 1u << (shift - 1);
+    uint32_t q = product >> shift, rest = product & (2 * half - 1);
+    return (uint16_t)(q + (rest > half || (rest == half && (q & 1))));
+}
+
+EACH_CHANNEL(half_to_u16_kernel, out[c].u16 = half_to_unorm16(in[c].u16))
+
+CONVERTER(vImageConvert_Planar8toPlanar16F, 1, 2, TILE_FLAGS, u8_to_half_kernel)
+CONVERTER(vImageConvert_Planar16FtoPlanar8, 2, 1, TILE_FLAGS, half_to_u8_kernel)
+CONVERTER(vImageConvert_16Uto16F, 2, 2, TILE_FLAGS, u16_to_half_kernel)
+CONVERTER(vImageConvert_16Fto16U, 2, 2, TILE_FLAGS, half_to_u16_kernel)
+
+// ---- 16Q12: signed 16-bit with 12 fraction bits ----
+
+static int32_t clamp_i32(int32_t v, int32_t low, int32_t high) { return v < low ? low : v > high ? high : v; }
+
+EACH_CHANNEL(u8_to_q12_kernel, out[c].s16 = (int16_t)((((uint32_t)in[c].u8 << 12) + 127u) / 255u))
+EACH_CHANNEL(q12_to_u8_kernel, out[c].u8 = (uint8_t)((clamp_i32(in[c].s16, 0, 4096) * 255 + 2048) >> 12))
+// The shift of a negative value rounds down, and the clamp then gives 0.
+EACH_CHANNEL(q12_to_u16_kernel, out[c].u16 = (uint16_t)clamp_i32((in[c].s16 * 65535 + 2048) >> 12, 0, 65535))
+EACH_CHANNEL(u16_to_q12_kernel, out[c].s16 = (int16_t)((in[c].u16 * 4096u + 32767u) / 65535u))
+EACH_CHANNEL(q12_to_f_kernel, out[c].f = in[c].s16 / 4096.0f)
+EACH_CHANNEL(q12_to_half_kernel, out[c].u16 = float_to_half(in[c].s16 / 4096.0f))
+
+// CLAMP(-32768, lrintf(v * 4096), 32767). GUESS: NaN gives 0.
+static void f_to_q12_kernel(const Sample in[4], Sample out[4], const void *ctx) {
+    (void)ctx;
+    for (int c = 0; c < 4; c++) {
+        float v = in[c].f * 4096.0f;
+        out[c].s16 = isnan(v) ? 0 : (int16_t)lrintf(fminf(fmaxf(v, -32768.0f), 32767.0f));
+    }
+}
+
+CONVERTER(vImageConvert_8to16Q12, 1, 2, STRICT_FLAGS, u8_to_q12_kernel)
+CONVERTER(vImageConvert_16Q12to8, 2, 1, STRICT_FLAGS, q12_to_u8_kernel)
+CONVERTER(vImageConvert_16Q12to16U, 2, 2, STRICT_FLAGS, q12_to_u16_kernel)
+CONVERTER(vImageConvert_16Uto16Q12, 2, 2, STRICT_FLAGS, u16_to_q12_kernel)
+CONVERTER(vImageConvert_16Q12toF, 2, 4, STRICT_FLAGS, q12_to_f_kernel)
+CONVERTER(vImageConvert_Fto16Q12, 4, 2, STRICT_FLAGS, f_to_q12_kernel)
+CONVERTER(vImageConvert_16Q12to16F, 2, 2, STRICT_FLAGS, q12_to_half_kernel)
+
+vImage_Error vImageConvert_RGB888toPlanar16Q12(const vImage_Buffer *src, const vImage_Buffer *red,
+        const vImage_Buffer *green, const vImage_Buffer *blue, vImage_Flags flags) {
+    const Port s[] = { PART(src, 0, 3, 1), PART(src, 1, 3, 1), PART(src, 2, 3, 1) };
+    const Port d[] = { PLANE(red, 2), PLANE(green, 2), PLANE(blue, 2) };
+    return convert(s, 3, 1, d, 3, 2, flags, STRICT_FLAGS, u8_to_q12_kernel, NULL);
+}
+
+vImage_Error vImageConvert_ARGB8888toPlanar16Q12(const vImage_Buffer *src, const vImage_Buffer *alpha,
+        const vImage_Buffer *red, const vImage_Buffer *green, const vImage_Buffer *blue, vImage_Flags flags) {
+    const Port s[] = { PART(src, 0, 4, 1), PART(src, 1, 4, 1), PART(src, 2, 4, 1), PART(src, 3, 4, 1) };
+    const Port d[] = { PLANE(alpha, 2), PLANE(red, 2), PLANE(green, 2), PLANE(blue, 2) };
+    return convert(s, 4, 1, d, 4, 2, flags, STRICT_FLAGS, u8_to_q12_kernel, NULL);
+}
+
+static vImage_Error q12_interleave3(const vImage_Buffer *red, const vImage_Buffer *green, const vImage_Buffer *blue,
+        const vImage_Buffer *dest, size_t dstSize, vImage_Flags flags, Kernel kernel) {
+    const Port s[] = { PLANE(red, 2), PLANE(green, 2), PLANE(blue, 2) };
+    const Port d[] = { PART(dest, 0, 3, dstSize), PART(dest, 1, 3, dstSize), PART(dest, 2, 3, dstSize) };
+    return convert(s, 3, 2, d, 3, dstSize, flags, STRICT_FLAGS, kernel, NULL);
+}
+
+static vImage_Error q12_interleave4(const vImage_Buffer *alpha, const vImage_Buffer *red, const vImage_Buffer *green,
+        const vImage_Buffer *blue, const vImage_Buffer *dest, size_t dstSize, vImage_Flags flags, Kernel kernel) {
+    const Port s[] = { PLANE(alpha, 2), PLANE(red, 2), PLANE(green, 2), PLANE(blue, 2) };
+    const Port d[] = { PART(dest, 0, 4, dstSize), PART(dest, 1, 4, dstSize), PART(dest, 2, 4, dstSize),
+                       PART(dest, 3, 4, dstSize) };
+    return convert(s, 4, 2, d, 4, dstSize, flags, STRICT_FLAGS, kernel, NULL);
+}
+
+vImage_Error vImageConvert_Planar16Q12toRGB888(const vImage_Buffer *red, const vImage_Buffer *green,
+        const vImage_Buffer *blue, const vImage_Buffer *dest, vImage_Flags flags) {
+    return q12_interleave3(red, green, blue, dest, 1, flags, q12_to_u8_kernel);
+}
+
+vImage_Error vImageConvert_Planar16Q12toRGB16F(const vImage_Buffer *red, const vImage_Buffer *green,
+        const vImage_Buffer *blue, const vImage_Buffer *dest, vImage_Flags flags) {
+    return q12_interleave3(red, green, blue, dest, 2, flags, q12_to_half_kernel);
+}
+
+vImage_Error vImageConvert_Planar16Q12toARGB8888(const vImage_Buffer *alpha, const vImage_Buffer *red,
+        const vImage_Buffer *green, const vImage_Buffer *blue, const vImage_Buffer *dest, vImage_Flags flags) {
+    return q12_interleave4(alpha, red, green, blue, dest, 1, flags, q12_to_u8_kernel);
+}
+
+vImage_Error vImageConvert_Planar16Q12toARGB16F(const vImage_Buffer *alpha, const vImage_Buffer *red,
+        const vImage_Buffer *green, const vImage_Buffer *blue, const vImage_Buffer *dest, vImage_Flags flags) {
+    return q12_interleave4(alpha, red, green, blue, dest, 2, flags, q12_to_half_kernel);
+}
