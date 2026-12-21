@@ -276,6 +276,10 @@ static void test_io(void)
 		check(SYS(347, getpid(), guest(li), 2000, guest(ri), 1, 0) == -EINVAL, "process_vm_readv with more than 1024 local iovecs returns EINVAL");
 		check(SYS(348, getpid(), guest(li), 2, guest(ri), 2000, 0) == -EINVAL, "process_vm_writev with more than 1024 remote iovecs returns EINVAL");
 		check(SYS(347, getpid(), guest(li), 2, guest(ri), 1, 1) == -EINVAL, "process_vm_readv with nonzero flags returns EINVAL");
+		check(SYS(347, getpid(), 0xfffffff0u, 2, guest(ri), 1, 1) == -EINVAL, "process_vm_readv checks flags before reading the iovecs");
+		li[0].len = 0;
+		li[1].len = 0;
+		check(SYS(347, getpid(), guest(li), 2, 0xfffffff0u, 1, 0) == 0, "process_vm_readv with zero local bytes returns 0 without reading the remote iovecs");
 	}
 	check(SYS(194, hf, 12, 1, 0, 0, 0) == 0 && SYS(140, hf, 0, 0, guest(pos), 2, 0) == 0 && field(pos, 0, 8) == 0x10000000cULL, "ftruncate64 sets 64-bit file size");
 	close(hf);

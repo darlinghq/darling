@@ -259,9 +259,16 @@ static long process_vm_call(long host_nr, const uint32_t a[6])
 {
 	struct iovec local[EMU_I386_IOV_MAX];
 	struct iovec remote[EMU_I386_IOV_MAX];
+	if (a[5] != 0)
+		return -EINVAL;
 	long rc = iov_in(a[1], a[2], local);
 	if (rc != 0)
 		return rc;
+	size_t total = 0;
+	for (uint32_t i = 0; i < a[2]; i++)
+		total += local[i].iov_len;
+	if (total == 0)
+		return 0;
 	rc = iov_in(a[3], a[4], remote);
 	if (rc != 0)
 		return rc;
