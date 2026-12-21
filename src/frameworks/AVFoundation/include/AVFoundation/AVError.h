@@ -2,6 +2,10 @@
 
 extern const NSErrorDomain AVFoundationErrorDomain;
 
+typedef NS_ERROR_ENUM(AVFoundationErrorDomain, AVError) {
+    AVErrorUnknown = -11800,
+};
+
 extern NSString *const AVErrorDeviceKey;
 extern NSString *const AVErrorFileSizeKey;
 extern NSString *const AVErrorMediaSubTypeKey;
