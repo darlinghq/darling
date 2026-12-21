@@ -346,7 +346,8 @@ void classic24_AddResource(void *zh, int32_t type, int16_t id, void *name)
 		return;
 	}
 	m->carbon->set_res_error(m->carbon->ctx, 0);
-	h = m->carbon->new_handle(m->carbon->ctx, size, 0);
+	/* This is the Carbon handle kept behind the 24-bit program's zone handle, not a handle the program can address. */
+	h = o->new_handle ? o->new_handle(o->ctx, size) : m->carbon->new_handle(m->carbon->ctx, size, 0);
 	if (!h)
 		return;
 	if (size > 0 && carbon_data(h))

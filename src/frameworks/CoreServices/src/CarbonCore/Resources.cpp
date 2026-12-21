@@ -1491,8 +1491,7 @@ void WriteResource(Handle res)
 		return;
 	}
 
-	g_lastError = noErr;
-	resources->save();
+	g_lastError = resources->save();
 }
 
 void UpdateResFile(ResFileRefNum refNum)
@@ -1506,8 +1505,7 @@ void UpdateResFile(ResFileRefNum refNum)
 		return;
 	}
 
-	g_lastError = noErr;
-	it->second->save();
+	g_lastError = it->second->save();
 }
 
 // Reads the resource into its handle when the handle is empty: after SetResLoad(false) made the handle, or after the caller
