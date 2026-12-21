@@ -104,6 +104,13 @@ int main(void)
 	waitpid(child, &status, 0);
 	check(WIFSIGNALED(status) && WTERMSIG(status) == SIGSEGV, "read-only");
 
+	// the host page sizes a guest can run on: a power of two from 4096 to 16384
+	const long accepted[] = {4096, 8192, 16384}, refused[] = {32768, 65536, 12288, 0, -1};
+	for (size_t i = 0; i < sizeof(accepted) / sizeof(accepted[0]); i++)
+		check(emu_ppc_host_page_size_ok(accepted[i]), "an accepted host page size");
+	for (size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); i++)
+		check(!emu_ppc_host_page_size_ok(refused[i]), "a refused host page size");
+
 	printf("%d failures\n", failures);
 	return failures ? 1 : 0;
 }
