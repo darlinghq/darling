@@ -1126,6 +1126,24 @@ static Boolean surf_open(struct Surf *s, const BitMap *b)
 	return s->tmp.pixels != NULL && s->tmp.rowBytes > 0;
 }
 
+// QUIRK: CopyBits addresses the caller's row storage through srcRect and dstRect when their right or bottom edge is beyond the
+// bounds of a plain BitMap: the bounds are widened to take in the rectangle, and the rows stay those given by the BitMap's
+// baseAddr and rowBytes. The documentation does not say what happens for a rectangle outside a bitmap's bounds; it describes
+// a BitMap as a base address, a row width and a bounds rectangle that maps local coordinates onto that storage.
+// Evidence: inference only (the weakest tier, so this needs maintainer approval). A 68k Toolbox program was observed in
+// Darling to keep row storage larger than the bounds of the BitMap that describes it and to copy the larger rectangle
+// through it; the same call on real Mac OS was not observed. Applies to every caller, not to one program.
+// Test: tests/m68k-classic/copybounds1.
+static void surf_include_copy_rect(struct Surf *s, const Rect *r)
+{
+	if (!s->plain || r->left < s->tmp.pixMap.bounds.left || r->top < s->tmp.pixMap.bounds.top)
+		return;
+	if (r->right > s->tmp.pixMap.bounds.right)
+		s->tmp.pixMap.bounds.right = r->right;
+	if (r->bottom > s->tmp.pixMap.bounds.bottom)
+		s->tmp.pixMap.bounds.bottom = r->bottom;
+}
+
 // The color of the pixel at x, y; false outside the map. The maps of fewer than 8 bits per pixel are indexed through the
 // color table, or black and white (1 bit, one is black) or a gray ramp without one.
 static Boolean surf_get(struct QDPort *p, int x, int y, RGBColor *c)
@@ -1233,10 +1251,21 @@ static void copy_core(const BitMap *srcBits, const BitMap *dstBits, const Rect *
 	gQDError = noErr;
 	if (!maskBits && QDPortFromPixMap(srcBits) && QDPortFromPixMap(dstBits))
 		QDRecordCopyBits(s, d, srcRect, dstRect, mode);
-	if (QDPortFromPixMap(dstBits) && QDStdDrawingHidden(d)) return;   // the pen of the destination port is hidden
+	// QUIRK: in the classic environment a hidden pen (HidePen) does not suppress a bit-image transfer. The QuickDraw reference only
+	// says that the pen does not draw while pnVis is negative, and CopyBits does not draw with the pen, so this is the reading
+	// of the documentation that leaves the transfer alone. Mac OS X does suppress it (observed black-box on 10.14.4, tier 2,
+	// tests/src/qd_hidden_pen.c), and that behavior stays for programs outside the classic launcher. That the classic system
+	// itself did not suppress it is inference (a 68k Toolbox program was observed in Darling to copy bits through a hidden pen),
+	// so this needs maintainer approval. Applies to every caller in the classic environment.
+	// Test: tests/m68k-classic/copybits1.
+	if (!_QDIsClassicEnvironment() && QDPortFromPixMap(dstBits) && QDStdDrawingHidden(d)) return;
 	int sw = srcRect->right - srcRect->left, sh = srcRect->bottom - srcRect->top;
 	int dw = dstRect->right - dstRect->left, dh = dstRect->bottom - dstRect->top;
 	if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return;
+	surf_include_copy_rect(&ss, srcRect);
+	surf_include_copy_rect(&ds, dstRect);
+	if (maskBits)
+		surf_include_copy_rect(&ms, maskRect);
 	if (QDPortFromPixMap(srcBits))
 		QDPortTakeScreenWrites(s, srcRect);
 	if (QDPortFromPixMap(dstBits))
