@@ -20,6 +20,9 @@
 	.set _OpenRFPerm, 0xA9C4
 	.set _CloseResFile, 0xA99A
 	.set _ResError, 0xA9AF
+	.set _CurResFile, 0xA994
+	.set _UseResFile, 0xA998
+	.set _CountResources, 0xA99C
 
 | The jump table: A5 offset of the table (CODE 0 header), one 8-byte entry (main, segment 1).
 	.set JT_OFFSET, 32
@@ -37,7 +40,11 @@
 	.set R_ERR, 6			| word: ResError after it (0)
 	.set R_REF2, 8			| word: what OpenResFile gave for a file that is not there (-1)
 	.set R_ERR2, 10			| word: ResError after that (fnfErr, -43)
-	.set R_REF3, 12			| word: what OpenResFile gave for the same file (not -1)
+	.set R_REF3, 12			| word: what OpenResFile gave for the same file, whose resource fork OpenRFPerm opened already (the same number)
+	.set R_APP, 14			| word: CurResFile at the start (the application)
+	.set R_CUR, 16			| word: CurResFile after the second open, made after UseResFile put the application back (the application)
+	.set R_CNT1, 18			| word: CountResources of STR  after the first open
+	.set R_CNT2, 20			| word: CountResources of STR  after the second open (the same: the fork is in the chain once)
 	.set RECORD_SIZE, 32
 	.set RECORD_MAGIC, 0x4F524631
 	.set PB_SIZE, 128

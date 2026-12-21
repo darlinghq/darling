@@ -1578,6 +1578,88 @@ partner_path(const char *path)
 }
 
 /*
+ * copyfile(COPYFILE_UNPACK) reads an AppleDouble file of exactly two entries, Finder information first and the resource fork second, the
+ * shape that copyfile itself writes. Other tools write archives whose AppleDouble entries carry the Finder information alone, the
+ * resource fork alone or the two in the other order, and those are valid AppleDouble data that the extraction has to apply. Such
+ * data is rewritten into the shape copyfile reads: *out is a new buffer, or NULL when the data already has that shape (or has no
+ * entries to keep, or extended attributes in its Finder information entry, which copyfile parses itself).
+ */
+#define AD_ENTRY_RESFORK 2u
+#define AD_ENTRY_FINDERINFO 9u
+#define AD_HEADER_SIZE 26u
+#define AD_FINDERINFO_SIZE 32u
+
+static uint32_t
+ad_be32(const unsigned char *p)
+{
+	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+}
+
+static void
+ad_put32(unsigned char *p, uint32_t v)
+{
+	p[0] = v >> 24;
+	p[1] = v >> 16;
+	p[2] = v >> 8;
+	p[3] = v;
+}
+
+static void
+ad_normalize(const unsigned char *data, size_t len, unsigned char **out, size_t *outlen)
+{
+	unsigned n, i;
+	const unsigned char *fi = NULL, *rs = NULL;
+	size_t filen = 0, rslen = 0;
+	unsigned char *b;
+
+	*out = NULL;
+	*outlen = 0;
+	if (len < AD_HEADER_SIZE || ad_be32(data) != APPLEDOUBLE_MAGIC)
+		return;
+	n = ((unsigned)data[24] << 8) | data[25];
+	if (n == 2 && len >= AD_HEADER_SIZE + 24 && ad_be32(data + AD_HEADER_SIZE) == AD_ENTRY_FINDERINFO &&
+	    ad_be32(data + AD_HEADER_SIZE + 12) == AD_ENTRY_RESFORK)
+		return;
+	if (len < AD_HEADER_SIZE + 12 * (size_t)n)
+		return;
+	for (i = 0; i < n; i++) {
+		const unsigned char *e = data + AD_HEADER_SIZE + 12 * (size_t)i;
+		uint32_t id = ad_be32(e), off = ad_be32(e + 4), elen = ad_be32(e + 8);
+
+		if (off > len || elen > len - off)
+			return;
+		if (id == AD_ENTRY_FINDERINFO && fi == NULL) {
+			if (elen > AD_FINDERINFO_SIZE)
+				return;
+			fi = data + off;
+			filen = elen;
+		} else if (id == AD_ENTRY_RESFORK && rs == NULL) {
+			rs = data + off;
+			rslen = elen;
+		}
+	}
+	if (fi == NULL && rs == NULL)
+		return;
+	b = xmalloc(AD_HEADER_SIZE + 24 + AD_FINDERINFO_SIZE + rslen);
+	memset(b, 0, AD_HEADER_SIZE + 24 + AD_FINDERINFO_SIZE);
+	memcpy(b, data, 24);	/* magic, version, filler */
+	b[24] = 0;
+	b[25] = 2;
+	ad_put32(b + AD_HEADER_SIZE, AD_ENTRY_FINDERINFO);
+	ad_put32(b + AD_HEADER_SIZE + 4, AD_HEADER_SIZE + 24);
+	ad_put32(b + AD_HEADER_SIZE + 8, AD_FINDERINFO_SIZE);
+	ad_put32(b + AD_HEADER_SIZE + 12, AD_ENTRY_RESFORK);
+	ad_put32(b + AD_HEADER_SIZE + 16, AD_HEADER_SIZE + 24 + AD_FINDERINFO_SIZE);
+	ad_put32(b + AD_HEADER_SIZE + 20, (uint32_t)rslen);
+	if (fi != NULL)
+		memcpy(b + AD_HEADER_SIZE + 24, fi, filen);
+	if (rslen > 0)
+		memcpy(b + AD_HEADER_SIZE + 24 + AD_FINDERINFO_SIZE, rs, rslen);
+	*out = b;
+	*outlen = AD_HEADER_SIZE + 24 + AD_FINDERINFO_SIZE + rslen;
+}
+
+/*
  * Remember an AppleDouble entry. The metadata is applied after the whole
  * archive has been extracted, because the item may come after its
  * AppleDouble entry.
@@ -1596,6 +1678,8 @@ queue_ad(const char *path, const unsigned char *data, size_t len)
 	if (it->valid) {
 		char name[32];
 		int fd;
+		unsigned char *norm;
+		size_t normlen;
 
 		if (ad_tmpdir == NULL) {
 			const char *tdir = getenv("TMPDIR");
@@ -1610,15 +1694,22 @@ queue_ad(const char *path, const unsigned char *data, size_t len)
 		}
 		snprintf(name, sizeof(name), "ad.%u", ad_counter++);
 		it->tmp = join(ad_tmpdir, name);
+		ad_normalize(data, len, &norm, &normlen);
+		if (norm != NULL) {
+			data = norm;
+			len = normlen;
+		}
 		fd = open(it->tmp, O_WRONLY | O_CREAT | O_EXCL, 0600);
 		if (fd < 0 || write(fd, data, len) != (ssize_t)len) {
 			err("cannot store the extended attributes of %s", path);
 			if (fd >= 0)
 				close(fd);
+			free(norm);
 			free(it->tmp);
 			goto drop;
 		}
 		close(fd);
+		free(norm);
 	} else {
 		it->tmp = NULL;
 	}
