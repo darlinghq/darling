@@ -450,8 +450,11 @@ SetItemMark	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in
 SetItemStyle	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_SetItemStyle ptrs=none
 SetMenuBar	darling
 SetMenuItemText	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_SetMenuItemText ptrs=none
-# The Font Manager queries (QDFonts.c): the family number of a name, the name of a family number and whether a size exists. FontMetrics and
-# FMSwapFont take records with data pointers and stay todo.
+# The Font Manager queries (QDFonts.c): the family number of a name, the name of a family number and whether a size exists. FontMetrics
+# and FMSwapFont take a record whose fields are numbers (the handles in them Darling leaves NIL), so nothing in the record is translated;
+# FMSwapFont also answers through the JSwapFont vector in low memory (classic_lowmem.c, GUESS FM2).
+FMSwapFont	darling	classic_init.c: the font for a request, the FMOutput record copied where the 68k reaches it (GUESS FM2)	fn=classic_FMSwapFont ptrs=none
+FontMetrics	darling	QD: the metrics of the current port's font (GUESS FM2)	ptrs=none
 GetFNum	darling
 GetFontName	darling
 RealFont	darling
