@@ -280,6 +280,14 @@ static void test_io(void)
 		li[0].len = 0;
 		li[1].len = 0;
 		check(SYS(347, getpid(), guest(li), 2, 0xfffffff0u, 1, 0) == 0, "process_vm_readv with zero local bytes returns 0 without reading the remote iovecs");
+		memset(dst, 0, 8);
+		li[0].base = guest(dst);
+		li[0].len = 0;
+		li[1].base = guest(dst);
+		li[1].len = 6;
+		ri[0].len = 6;
+		check(SYS(347, getpid(), guest(li), 2, guest(ri), 1, 0) == 6 && !memcmp(dst, "pvmrw!", 6), "process_vm_readv sums every local iovec, not only the first");
+		check(SYS(347, getpid(), 0xfffffff0u, 2, guest(ri), 1, 0) == -EFAULT, "process_vm_readv with an unreadable local iovec array returns EFAULT");
 	}
 	check(SYS(194, hf, 12, 1, 0, 0, 0) == 0 && SYS(140, hf, 0, 0, guest(pos), 2, 0) == 0 && field(pos, 0, 8) == 0x10000000cULL, "ftruncate64 sets 64-bit file size");
 	close(hf);
