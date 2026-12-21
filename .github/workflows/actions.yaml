@@ -24,7 +24,9 @@ jobs:
 
   build-deb:
     needs: approval
-    if: ${{ !cancelled() && (needs.approval.result == 'success' || needs.approval.result == 'skipped') }}
+    # Forks skip this job: the full DEB build does not link on the fork's runners (libswiftos.dylib, swiftXPC), and a
+    # red job there hides the checks that do say something about a change.
+    if: ${{ !cancelled() && github.repository_owner == 'darlinghq' && (needs.approval.result == 'success' || needs.approval.result == 'skipped') }}
     # The Architecture: all packages (the Mach-O part, with i386, x86_64 and
     # arm64 slices) and the amd64 darling-core-native.
     name: Build DEBs
