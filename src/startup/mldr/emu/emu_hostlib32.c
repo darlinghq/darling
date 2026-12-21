@@ -1175,6 +1175,21 @@ static void* g2h_ptr(struct conv* c, uint16_t ptr_type, uint32_t gv, uint32_t co
 		keep);
 }
 
+// The host object a guest pointer stands for when it is a shadow block (Display, Screen) or a handle token (Visual):
+// those are named by what the guest address is, not by the described type, so every described entry point is covered.
+// A token is never mapped in the guest, which tells it from a small real address.
+static bool host_object_of(uint32_t gv, void** host)
+{
+	for (enum emu_shadow_kind k = EMU_SHADOW_X11_DISPLAY; k < EMU_SHADOW_KIND_END; k++)
+		if (emu_arena32_shadow_get(gv, k, host, NULL))
+			return true;
+	if (gv < EMU_GUEST32_WINDOW_LO && !guest_readable(gv, 1)) {
+		*host = emu_handle32_lookup(gv);
+		return *host != NULL;
+	}
+	return false;
+}
+
 static void* g2h_ptr_to(struct conv* c, uint16_t pointee, bool readonly, uint32_t gv, uint32_t count, bool keep)
 {
 	if (gv == 0 || c->err)
@@ -1195,6 +1210,9 @@ static void* g2h_ptr_to(struct conv* c, uint16_t pointee, bool readonly, uint32_
 		}
 		return (void*)(uintptr_t)gv;
 	}
+	void* object;
+	if (host_object_of(gv, &object))
+		return object;
 	if (pt->kind == EMU_HL_OPAQUE) {
 		const struct twin* t = find_containing(gv, false);
 		if (t != NULL && t->handle && t->guest == gv)

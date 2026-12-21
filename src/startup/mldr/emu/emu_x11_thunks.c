@@ -68,7 +68,7 @@ static int thunk_open_display(struct emu_i386_state* st, void* host_open)
 		return open_refused(st, why);
 	}
 	const uint32_t token = emu_handle32_get(hs.root_visual);
-	const uint32_t screen32 = token ? emu_arena32_alloc(EMU_X11_SCREEN_GUEST_SIZE, EMU_ARENA32_SHADOW) : 0;
+	const uint32_t screen32 = token ? emu_arena32_alloc_shadow(EMU_X11_SCREEN_GUEST_SIZE, EMU_SHADOW_X11_SCREEN, (void*)hs.screen0, 0) : 0;
 	const uint32_t display32 = screen32 ? emu_arena32_alloc_shadow(EMU_X11_DISPLAY_GUEST_SIZE, EMU_SHADOW_X11_DISPLAY, host, screen32) : 0;
 	if (!display32 || emu_x11_screen_to_guest(hs.screen0, (void*)(uintptr_t)screen32, token) != 0 ||
 	    emu_x11_display_to_guest(host, (void*)(uintptr_t)display32, screen32) != 0) {
