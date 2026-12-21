@@ -73,12 +73,15 @@ set(DYLIB_INSTALL_NAME "${protobuf_install_prefix}/libprotobuf-lite.dylib")
 add_darling_library(protobuf-lite SHARED ${protobuf_lite_sources})
 make_fat(protobuf-lite)
 target_link_libraries(protobuf-lite system cxx)
+# Export exactly the names of the library being replaced (also guards against template-instantiation drift).
+target_link_options(protobuf-lite PRIVATE -Wl,-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/tests/libprotobuf-lite.exports)
 set_target_properties(protobuf-lite PROPERTIES OUTPUT_NAME "protobuf-lite")
 
 set(DYLIB_INSTALL_NAME "${protobuf_install_prefix}/libprotobuf.dylib")
 add_darling_library(protobuf SHARED ${protobuf_full_sources})
 make_fat(protobuf)
 target_link_libraries(protobuf system cxx protobuf-lite)
+target_link_options(protobuf PRIVATE -Wl,-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/tests/libprotobuf.exports)
 set_target_properties(protobuf PROPERTIES OUTPUT_NAME "protobuf")
 reexport(protobuf protobuf-lite ${CMAKE_CURRENT_BINARY_DIR}/libprotobuf-lite.dylib)
 
