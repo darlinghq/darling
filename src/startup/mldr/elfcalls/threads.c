@@ -62,6 +62,7 @@ extern struct load_results mldr_load_results;
 
 extern int __mldr_create_rpc_socket(void);
 extern void __mldr_close_rpc_socket(int socket);
+extern int __dserver_main_thread_socket_fd;
 
 // The point of this file is build macOS threads on top of native libc's threads,
 // otherwise it would not be possible to make native calls from these threads.
@@ -524,6 +525,13 @@ int __darling_thread_terminate(void* stackaddr,
 	// it should already have been unguarded by our caller
 	if (t_server_socket != -1) {
 		__mldr_close_rpc_socket(t_server_socket);
+		// the descriptor number can now be taken by anything else (such as a kqueue channel), which
+		// must never receive server calls meant for this connection: forget it, also as the main
+		// thread's connection that a forked child would fall back to
+		if (__dserver_main_thread_socket_fd == t_server_socket) {
+			__dserver_main_thread_socket_fd = -1;
+		}
+		t_server_socket = -1;
 	}
 
 	if (getpid() == syscall(SYS_gettid))
@@ -551,8 +559,6 @@ void* __darling_thread_get_stack(void)
 	return __mldr_main_stack_top;
 }
 
-extern int __dserver_main_thread_socket_fd;
-
 int __darling_thread_rpc_socket(void) {
 	if (t_server_socket == -1) {
 		if (getpid() == syscall(SYS_gettid)) {
@@ -569,6 +575,10 @@ int __darling_thread_rpc_socket(void) {
 
 void __mldr_thread_postfork_child(void) {
 	t_server_socket = -1;
+	// The parent's connections are not ours: until the child has its own (see
+	// __darling_thread_rpc_socket_refresh), server calls fail instead of going out on a descriptor
+	// inherited from the parent, which would speak for the parent or reach whatever has that number.
+	__dserver_main_thread_socket_fd = -1;
 	t_callbacks = NULL;
 	t_freeaddr = NULL;
 	t_freesize = 0;

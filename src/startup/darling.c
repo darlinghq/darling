@@ -389,6 +389,7 @@ int main(int argc, char ** argv)
 	}
 	checkPrefixOwner();
 	ensureSystemAccounts();
+	ensureSystemDirLinks();
 	ensureZoneinfoLink();
 	ensureGlobalPreferences();
 	ensureSharedTmpModes();
@@ -557,7 +558,9 @@ int main(int argc, char ** argv)
 		// below launchd in the process tree (launchd adopts the orphans), so take them from there while
 		// the tree is still whole.
 		pid_t* descendants = NULL;
+		int* descendantFds = NULL;
 		int descendantCount = 0;
+		bool snapshotComplete = true;
 		if (g_mode == LAUNCHER_MODE_NONROOT)
 		{
 			const size_t maxDescendants = 4096;
@@ -565,8 +568,28 @@ int main(int argc, char ** argv)
 			descendants = malloc(maxDescendants * sizeof(pid_t));
 			if (descendants != NULL)
 				descendantCount = launcherCollectDescendants("/proc", pidInit, descendants, maxDescendants);
+			snapshotComplete = descendants != NULL && descendantCount >= 0 &&
+				(size_t)descendantCount < maxDescendants;
 			if (descendantCount < 0)
 				descendantCount = 0;
+			if (descendantCount > 0)
+			{
+				descendantFds = malloc(descendantCount * sizeof(int));
+				if (descendantFds == NULL)
+					snapshotComplete = false;
+				else
+				{
+					for (int i = 0; i < descendantCount; i++)
+					{
+						// Pin process directories before signaling. A later
+						// PID reuse must not prolong the wait for this snapshot.
+						snprintf(path_buf, sizeof(path_buf), "/proc/%d", descendants[i]);
+						descendantFds[i] = open(path_buf, O_PATH | O_DIRECTORY | O_CLOEXEC);
+						if (descendantFds[i] < 0 && errno != ENOENT && errno != ESRCH)
+							snapshotComplete = false;
+					}
+				}
+			}
 		}
 
 		kill(launchd_pid, SIGKILL);
@@ -576,20 +599,41 @@ int main(int argc, char ** argv)
 				kill(descendants[i], SIGKILL);
 		}
 		free(descendants);
-		if (kill(pidInit, SIGKILL) != 0 && errno != ESRCH)
+		bool stopped = kill(pidInit, SIGKILL) == 0 || errno == ESRCH;
+		if (!stopped)
 		{
 			fprintf(stderr, "Failed to shutdown Darling container: %s\n", strerror(errno));
-			return 1;
+			if (launchdFd >= 0)
+				close(launchdFd);
+			if (serverFd >= 0)
+				close(serverFd);
 		}
+		else
+		{
+			// The kill is asynchronous. A container started right after
+			// shutdown must not find a dying server through the pid file.
+			waitForProcessExit(launchdFd, launchd_pid);
+			waitForProcessExit(serverFd, pidInit);
 
-		// The kill is asynchronous. Returning before the server is gone lets a
-		// container started right after this still find the dying server through
-		// the prefix's pid file and fail to join it. launchd is the first
-		// process of the container's pid namespace, so it is gone only once
-		// every process of the container is.
-		waitForProcessExit(launchdFd, launchd_pid);
-		waitForProcessExit(serverFd, pidInit);
-		return 0;
+			// NonRoot has no PID namespace teardown to wait for the
+			// other processes signaled above.
+			if (descendantFds != NULL)
+			{
+				stopped = launcherWaitForDescendants(descendantFds, descendantCount, 10000);
+				if (!stopped)
+					fprintf(stderr, "Cannot confirm Darling descendant exit: %s\n", strerror(errno));
+			}
+		}
+		if (descendantFds != NULL)
+		{
+			for (int i = 0; i < descendantCount; i++)
+				if (descendantFds[i] >= 0)
+					close(descendantFds[i]);
+			free(descendantFds);
+		}
+		if (!snapshotComplete)
+			fprintf(stderr, "Incomplete Darling descendant list during shutdown\n");
+		return stopped && snapshotComplete ? 0 : 1;
 	}
 
 	// If prefix's init is not running, start it up
@@ -2935,6 +2979,21 @@ void ensureGlobalPreferences()
 	restoreRootIds();
 }
 
+// macOS has /tmp and /var as links to /private/tmp and /private/var, and the guest's install layout has the
+// same links. A prefix made by an older launcher (and one that was just set up, which starts with
+// directories) has directories of its own that hide them, so a file is at /tmp/x and not at /private/tmp/x.
+// They are replaced by the links, their contents moved, when no container is running and everything can
+// be moved; otherwise the prefix is left as it is.
+void ensureSystemDirLinks()
+{
+	if (getInitProcess() != 0)
+		return;
+
+	useInvokingIds();
+	launcherLinkPrefixSystemDirs(prefix);
+	restoreRootIds();
+}
+
 // The shared temporary directories are 01777 on macOS (every user may create files there, only the
 // owner may delete them). Directories the prefix made earlier with 0755 are repaired when no
 // container is running, where a change made from outside is not seen reliably.
@@ -3294,6 +3353,7 @@ static int prefixCreate(const char* path, bool json)
 	}
 	checkPrefixOwner();
 	ensureSystemAccounts();
+	ensureSystemDirLinks();
 	ensureZoneinfoLink();
 	ensureGlobalPreferences();
 	ensureSharedTmpModes();
@@ -3328,6 +3388,7 @@ static int prefixUpdate(const char* path, bool json)
 	// launcher runs them all every time.
 	checkPrefixOwner();
 	ensureSystemAccounts();
+	ensureSystemDirLinks();
 	ensureZoneinfoLink();
 	ensureGlobalPreferences();
 	ensureSharedTmpModes();

@@ -123,6 +123,8 @@ struct QDPort {
 	Boolean deviceBorrowed; // the device is a screen's or one that the caller gave (noNewDevice): the port does not own it
 	CTabHandle ownedTable;  // the color table of an indexed world that the world made (a copy), freed with it, or NULL
 	void *callerRecord;     // the GrafPort or CGrafPort record in the program's storage that stands for this port (QDCallerPorts.c), or NULL
+	UInt32 textFlags;       // the port-local QD text rendering flags (QDSwapPortTextFlags)
+	Boolean textFlagsOverride; // textFlags overrides the application flags after the first port-specific change
 };
 
 // The bytes of a row of `width` pixels of `pixelSize` bits (1, 2, 4, 8, 16 or 32) as the ports of this framework pad them: a row
@@ -142,6 +144,7 @@ extern GrafPtr gCurrentPort;
 extern QDErr gQDError;
 
 QD_HIDDEN void QDPortInitState(struct QDPort *port);
+QD_HIDDEN Boolean QDTextShouldAntialias(const struct QDPort *port);
 // The record of a caller-storage port is brought up to date with the port (the port's state is the truth after a drawing call)
 QD_HIDDEN void QDCallerPortsPublish(void);
 // The address a program knows the port by: its own record when it made one with OpenPort or OpenCPort, else the port

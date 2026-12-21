@@ -31,6 +31,7 @@
 #import <Foundation/Foundation.h>
 #include <NavigationServices/Navigation.h>
 #include <CoreServices/CoreServices.h>
+#include <CarbonCore/MixedModeCallable.h>
 #include <HIToolbox/CarbonEvents.h>
 #include <dlfcn.h>
 #include <pthread.h>
@@ -134,7 +135,7 @@ static void sendEvent(NavDialogRef dialog, NavEventCallbackMessage message)
 	parameters.version = 0;
 	parameters.context = dialog;
 	g_inCallback = dialog;
-	InvokeNavEventUPP(message, &parameters, dialog->clientData, dialog->eventProc);
+	(*_MixedModeCallableProc(dialog->eventProc))(message, &parameters, dialog->clientData);
 	g_inCallback = outer;
 }
 
@@ -573,7 +574,7 @@ static BOOL offeredByObjectFilter(NSURL* url, BOOL directory, NavObjectFilterUPP
 	}
 	if (AECreateDesc(typeFSS, &spec, sizeof(spec), &item) != noErr)
 		return NO;
-	offered = (*filter)(&item, &info, userData, kNavFilteringBrowserList) != 0;
+	offered = (*_MixedModeCallableProc(filter))(&item, &info, userData, kNavFilteringBrowserList) != 0;
 	AEDisposeDesc(&item);
 	return offered;
 }
@@ -750,7 +751,6 @@ OSErr NavPutFile(const AEDesc* defaultLocation, NavReplyRecord* reply, const Nav
 // The routines of the UPP macros of Navigation.h, for programs that call them as functions
 #undef NewNavEventUPP
 #undef DisposeNavEventUPP
-#undef InvokeNavEventUPP
 #undef NewNavPreviewUPP
 #undef DisposeNavPreviewUPP
 #undef NewNavObjectFilterUPP
@@ -766,7 +766,7 @@ void DisposeNavEventUPP(NavEventUPP userUPP)
 
 void InvokeNavEventUPP(NavEventCallbackMessage callBackSelector, NavCBRecPtr callBackParms, void* callBackUD, NavEventUPP userUPP)
 {
-	userUPP(callBackSelector, callBackParms, callBackUD);
+	(*_MixedModeCallableProc(userUPP))(callBackSelector, callBackParms, callBackUD);
 }
 
 NavPreviewUPP NewNavPreviewUPP(NavPreviewProcPtr userRoutine)
@@ -780,7 +780,7 @@ void DisposeNavPreviewUPP(NavPreviewUPP userUPP)
 
 Boolean InvokeNavPreviewUPP(NavCBRecPtr callBackParms, void* callBackUD, NavPreviewUPP userUPP)
 {
-	return userUPP(callBackParms, callBackUD);
+	return (*_MixedModeCallableProc(userUPP))(callBackParms, callBackUD);
 }
 
 NavObjectFilterUPP NewNavObjectFilterUPP(NavObjectFilterProcPtr userRoutine)
@@ -794,7 +794,7 @@ void DisposeNavObjectFilterUPP(NavObjectFilterUPP userUPP)
 
 Boolean InvokeNavObjectFilterUPP(AEDesc* theItem, void* info, void* callBackUD, NavFilterModes filterMode, NavObjectFilterUPP userUPP)
 {
-	return userUPP(theItem, info, callBackUD, filterMode);
+	return (*_MixedModeCallableProc(userUPP))(theItem, info, callBackUD, filterMode);
 }
 
 #endif

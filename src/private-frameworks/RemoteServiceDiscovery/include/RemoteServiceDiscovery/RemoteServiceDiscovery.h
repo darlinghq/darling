@@ -68,10 +68,21 @@ void remote_device_set_connected_callback(remote_device_t device, dispatch_queue
 void remote_device_set_disconnected_callback(remote_device_t device, dispatch_queue_t queue,
     remote_device_callback_t callback);
 
+// Not established (the signatures are not documented); see the notes in RemoteServiceDiscovery.m.
+remote_device_browser_t remote_device_start_browsing_matching(remote_device_type_t type, dispatch_queue_t queue,
+    xpc_object_t matching, remote_device_browse_handler_t handler) XPC_RETURNS_RETAINED;
+const char *remote_device_type_get_description(remote_device_type_t type);
+int remote_control_attach_loopback(void);
+int remote_control_connect_loopback(void);
+int remote_control_detach_loopback(void);
+
 const char *remote_service_get_name(remote_service_t service);
 xpc_object_t remote_service_copy_properties(remote_service_t service) XPC_RETURNS_RETAINED;
 int remote_service_connect_socket(remote_service_t service, int fd);
 int remote_service_create_connected_socket(remote_service_t service);
+
+// Stub: returns NULL; behaviour not established (the signature is not documented).
+void *remote_service_listen_with_device(void);
 
 __END_DECLS
 

@@ -389,18 +389,6 @@ void* vDSP_destroy_fftsetupD(void)
     return NULL;
 }
 
-void* vDSP_distancesq(void)
-{
-    if (verbose) puts("STUB: vDSP_distancesq called");
-    return NULL;
-}
-
-void* vDSP_distancesqD(void)
-{
-    if (verbose) puts("STUB: vDSP_distancesqD called");
-    return NULL;
-}
-
 /*
 void* vDSP_dotpr(void)
 {
@@ -1375,18 +1363,6 @@ void* vDSP_vdbconD(void)
     return NULL;
 }
 
-void* vDSP_vdist(void)
-{
-    if (verbose) puts("STUB: vDSP_vdist called");
-    return NULL;
-}
-
-void* vDSP_vdistD(void)
-{
-    if (verbose) puts("STUB: vDSP_vdistD called");
-    return NULL;
-}
-
 /*
 void* vDSP_vdiv(void)
 {
@@ -1781,18 +1757,6 @@ void* vDSP_vindexD(void)
     return NULL;
 }
 
-void* vDSP_vintb(void)
-{
-    if (verbose) puts("STUB: vDSP_vintb called");
-    return NULL;
-}
-
-void* vDSP_vintbD(void)
-{
-    if (verbose) puts("STUB: vDSP_vintbD called");
-    return NULL;
-}
-
 void* vDSP_vlim(void)
 {
     if (verbose) puts("STUB: vDSP_vlim called");
@@ -1802,18 +1766,6 @@ void* vDSP_vlim(void)
 void* vDSP_vlimD(void)
 {
     if (verbose) puts("STUB: vDSP_vlimD called");
-    return NULL;
-}
-
-void* vDSP_vlint(void)
-{
-    if (verbose) puts("STUB: vDSP_vlint called");
-    return NULL;
-}
-
-void* vDSP_vlintD(void)
-{
-    if (verbose) puts("STUB: vDSP_vlintD called");
     return NULL;
 }
 
@@ -2000,18 +1952,6 @@ void* vDSP_vpoly(void)
 void* vDSP_vpolyD(void)
 {
     if (verbose) puts("STUB: vDSP_vpolyD called");
-    return NULL;
-}
-
-void* vDSP_vpythg(void)
-{
-    if (verbose) puts("STUB: vDSP_vpythg called");
-    return NULL;
-}
-
-void* vDSP_vpythgD(void)
-{
-    if (verbose) puts("STUB: vDSP_vpythgD called");
     return NULL;
 }
 

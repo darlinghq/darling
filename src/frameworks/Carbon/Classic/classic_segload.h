@@ -55,6 +55,8 @@ enum classic_native {
 
 /* Registers the loader reads and writes in the engine's register block (struct m68k_regs, big-endian in guest memory). */
 #define CLASSIC_REG_D0 0u
+#define CLASSIC_REG_A0 32u
+#define CLASSIC_REG_A1 36u
 #define CLASSIC_REG_A7 60u
 #define CLASSIC_REG_PC 64u
 

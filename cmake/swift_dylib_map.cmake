@@ -80,6 +80,9 @@ function(_darling_swift_dylib_map_compute out)
 			AND EXISTS "${DARLING_SWIFT_SOURCE_DIR}/../swift-runtime-headers/include/swift/Threading/ThreadLocalStorage.h")
 		list(APPEND generated_dylibs libswiftObservation.dylib)
 	endif()
+	if (DARLING_BUILD_SWIFT_NATURALLANGUAGE)
+		list(APPEND generated_dylibs libswiftNaturalLanguage.dylib)
+	endif()
 
 	# CONFIGURE_DEPENDS makes the generator re-run the glob at build time, so a
 	# dylib added to the submodule is picked up without a manual re-configure.

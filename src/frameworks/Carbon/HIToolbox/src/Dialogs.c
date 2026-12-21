@@ -642,9 +642,12 @@ static CGPoint drawWrapped(CGContextRef ctx, CTFontRef font, const Rect* r, cons
 		end = CGPointMake(r->left, y - ascent);
 		if (line)
 		{
-			CGContextSetTextMatrix(ctx, CGAffineTransformMakeScale(1, -1));
-			CGContextSetTextPosition(ctx, r->left, y);
-			CTLineDraw(line, ctx);
+			if (ctx)
+			{
+				CGContextSetTextMatrix(ctx, CGAffineTransformMakeScale(1, -1));
+				CGContextSetTextPosition(ctx, r->left, y);
+				CTLineDraw(line, ctx);
+			}
 			end.x += CTLineGetTypographicBounds(line, NULL, NULL, NULL);
 			CFRelease(line);
 		}
@@ -2314,6 +2317,76 @@ OSStatus SizeDialogItem(DialogRef inDialog, SInt16 inItemNo, SInt16 inWidth, SIn
 	setItemControlBounds(item);
 	if (IsWindowVisible(d->window))
 		InvalWindowRect(d->window, &(Rect) { -32768, -32768, 32767, 32767 });
+	return noErr;
+}
+
+static SInt16 staticTextHeight(Dialog* d, DialogItem* item)
+{
+	unsigned char text[256], shown[256];
+	CTFontRef font = copyDialogFont(d->font);
+	CGFloat height = item->bounds.bottom - item->bounds.top;
+
+	if (!font)
+		return (SInt16) height;
+	itemText(item, text);
+	substitute(text, shown);
+	CGPoint end = drawWrapped(NULL, font, &item->bounds, shown);
+	CGFloat lineHeight = CTFontGetAscent(font) + CTFontGetDescent(font) + CTFontGetLeading(font);
+	CFRelease(font);
+	if (lineHeight < 1)
+		lineHeight = kTextSize + 3;
+	height = end.y - item->bounds.top + lineHeight;
+	if (height > 32767)
+		return 32767;
+	return (SInt16) (height + 0.999);
+}
+
+// For each static text item that needs more lines, enlarge it, move every item below it by the same amount, and
+// enlarge the dialog at the bottom (Dialog Manager Reference, AutoSizeDialog).
+OSStatus AutoSizeDialog(DialogRef inDialog)
+{
+	Dialog* d = dialogOf(inDialog);
+	Rect content;
+	SInt16 grown = 0;
+	Boolean wasVisible, hidden = false;
+
+	if (!d)
+		return paramErr;
+	GetWindowBounds(d->window, kWindowContentRgn, &content);
+	wasVisible = IsWindowVisible(d->window);
+	for (int i = 0; i < d->count; i++)
+	{
+		DialogItem* item = &d->items[i];
+		if (kindOf(item) != statText || isHidden(item))
+			continue;
+		SInt16 needed = staticTextHeight(d, item);
+		SInt16 present = item->bounds.bottom - item->bounds.top;
+		if (needed <= present)
+			continue;
+		if (wasVisible && !hidden)
+		{
+			HideWindow(d->window);
+			hidden = true;
+		}
+		SInt16 oldBottom = item->bounds.bottom;
+		SInt16 delta = needed - present;
+		item->bounds.bottom += delta;
+		setItemControlBounds(item);
+		for (int j = 0; j < d->count; j++)
+		{
+			DialogItem* below = &d->items[j];
+			if (j != i && below->bounds.top >= oldBottom)
+			{
+				OffsetRect(&below->bounds, 0, delta);
+				setItemControlBounds(below);
+			}
+		}
+		grown += delta;
+	}
+	if (grown > 0)
+		SizeWindow(d->window, content.right - content.left, content.bottom - content.top + grown, true);
+	if (hidden)
+		ShowWindow(d->window);
 	return noErr;
 }
 

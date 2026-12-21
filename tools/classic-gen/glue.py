@@ -49,6 +49,14 @@ def is_own(fn):
     return fn.startswith("classic_") or fn.startswith("classic24_") or fn.startswith("Classic")
 
 
+def trap_mask(word):
+    """The bits of a trap word that say which trap it is. A Toolbox trap ignores the auto-pop bit (bit 10). An Operating System trap
+    ignores bit 8: the trap dispatcher picks the routine by the trap number and the flags of bits 10 and 9, and bit 8 only says whether
+    the caller gets A0 back from the routine or its own A0 (Inside Macintosh: Operating System Utilities, Trap Manager), so a program
+    that issues _PurgeSpace as 0xA162 and one that issues 0xA062 call the same routine."""
+    return 0x0BFF if word & 0x800 else 0x0EFF
+
+
 class GlueError(ValueError):
     """A trap marked `darling` whose signature the glue cannot serve yet."""
 
@@ -132,6 +140,10 @@ class Glue:
                      args=[(n, typ, r) for (n, typ, _), r in zip(t["args"], regs)])
         if t["xonly"]:
             raise GlueError("%s: no signature, not supported" % name)
+        # Some Multiversal declarations have no source argument names. Give those parameters stable positional names so mapping hints can
+        # identify a procedure pointer without changing the imported API definitions.
+        if any(not a[0] for a in t["args"]):
+            t = dict(t, args=[(aname or "arg%d" % i, typ, reg) for i, (aname, typ, reg) in enumerate(t["args"])])
         sel = self.selector_of(t) if t["disp"] else None
         pre = sel[2] if sel else 0  # bytes of the selector on the stack, above the return address: the trap pops them with its arguments
         pascal = not t["reg"]
@@ -655,8 +667,12 @@ class Glue:
                 continue
             if "fn24" in self.hints.get(t["name"], {}):
                 funcs.append(self.trap(t, variant24=True))
-                rows24.append(self.row(t, "cg24_" + t["name"], 0x0BFF if t["word"] & 0x800 else 0x0FFF, 1))
-            mask = 0x0BFF if t["word"] & 0x800 else 0x0FFF  # a Toolbox trap ignores the auto-pop bit
+                rows24.append(self.row(t, "cg24_" + t["name"], trap_mask(t["word"]), 1))
+            mask = trap_mask(t["word"])
+            if t["word"] & ~0x0400 in (0xA004, 0xA005, 0xA006):
+                # The Device Manager's _Control, _Status and _KillIO take the IMMED modifier (bit 9: run the call now instead of queueing it;
+                # Inside Macintosh: Devices). Darling serves the calls at once in the caller's thread, so IMMED is the plain call.
+                mask &= ~0x0200
             key = (t["word"] & mask, (t["sel"] & self.selector_of(t)[1]) if t["disp"] else -1)
             if key in seen:
                 raise GlueError("%s and %s have the same trap word %04X and selector" % (seen[key], t["name"], t["word"]))

@@ -455,14 +455,24 @@ static void check_edges(const char *app, const uint8_t *m1_rsrc, size_t m1_len)
 	CHECK("the >31-byte filename emits the truncation warning", said("warning: the file name is over 31 bytes"));
 	classic_launch_free(&l);
 
-	tmp_write("caf\xC3\xA9", NULL, 0, p1);
-	tmp_write("caf\xC3\xA9.rsrc", m1_rsrc, m1_len, p2);
+	tmp_write("caf\xC3\xA9 \xE2\x80\x99s", NULL, 0, p1);
+	tmp_write("caf\xC3\xA9 \xE2\x80\x99s.rsrc", m1_rsrc, m1_len, p2);
 	new_host(&h); f = tmpfile();
-	CHECK("non-ASCII bytes in filename become '?' in CurApName and warn",
-		classic_launch_prepare(&l, p1, NULL, &h, f) == 0 && l.img.lowmem.host[0x910] == 5
-		&& !memcmp(l.img.lowmem.host + 0x911, "caf??", 5));
+	CHECK("a UTF-8 file name is converted to Mac OS Roman in CurApName (e acute is $8E, the right single quote $D5)",
+		classic_launch_prepare(&l, p1, NULL, &h, f) == 0 && l.img.lowmem.host[0x910] == 7
+		&& !memcmp(l.img.lowmem.host + 0x911, "caf\x8E \xD5s", 7));
 	rewind(f); output[fread(output, 1, sizeof output - 1, f)] = 0; fclose(f);
-	CHECK("non-ASCII filename emits the replacement warning", said("warning: the file name has non-ASCII characters"));
+	CHECK("a convertible file name emits no replacement warning", !said("does not have"));
+	classic_launch_free(&l);
+
+	tmp_write("a\xE4\xB8\x80z", NULL, 0, p1);
+	tmp_write("a\xE4\xB8\x80z.rsrc", m1_rsrc, m1_len, p2);
+	new_host(&h); f = tmpfile();
+	CHECK("a character that Mac OS Roman does not have becomes '?' in CurApName and warns",
+		classic_launch_prepare(&l, p1, NULL, &h, f) == 0 && l.img.lowmem.host[0x910] == 3
+		&& !memcmp(l.img.lowmem.host + 0x911, "a?z", 3));
+	rewind(f); output[fread(output, 1, sizeof output - 1, f)] = 0; fclose(f);
+	CHECK("the unconvertible file name emits the replacement warning", said("warning: the file name has characters that Mac OS Roman does not have"));
 	classic_launch_free(&l);
 
 	/* Finding 5: classic_carbon_host_load_code bounds (size == 0, below 64 KiB, past limit, 64-bit wrap). */
