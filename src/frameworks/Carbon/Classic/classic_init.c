@@ -3,10 +3,12 @@
 #include "classic_init.h"
 
 #include <stdio.h>
+#include <string.h>
 
 #include "../LaunchCFMApp/cfm_qd.h"
 #include "classic_be.h"
 #include "classic_internal.h"
+#include "classic_mem.h"
 #include "classic_windows.h"
 #include "classic_late.h"
 
@@ -19,6 +21,7 @@ CLASSIC_LATE_VOID(GetQDGlobalsDarkGray, (void *buf), (buf))
 CLASSIC_LATE_VOID(GetQDGlobalsArrow, (void *buf), (buf))
 CLASSIC_LATE_VOID(GetQDGlobalsScreenBits, (void *buf), (buf))
 CLASSIC_LATE(void *, GetMainDevice, (void), ())
+CLASSIC_LATE(void *, FMSwapFont, (const void *in), (in))
 CLASSIC_LATE(int16_t, SetDepth, (void *device, int16_t depth, int16_t which_flags, int16_t flags), (device, depth, which_flags, flags))
 #else
 void GetQDGlobalsWhite(void *p);
@@ -29,6 +32,7 @@ void GetQDGlobalsDarkGray(void *p);
 void GetQDGlobalsArrow(void *p);
 void GetQDGlobalsScreenBits(void *p);
 void *GetMainDevice(void);
+void *FMSwapFont(const void *in);
 int16_t SetDepth(void *device, int16_t depth, int16_t which_flags, int16_t flags);
 #endif
 
@@ -200,6 +204,23 @@ void classic_SetFScaleDisable(uint8_t disable)
 void classic_SetFractEnable(uint8_t enable)
 {
 	font_flag("FractEnable", enable);
+}
+
+/* FMSwapFont(inRec): the Font Manager's answer to a font request is an FMOutput record (26 bytes: Inside Macintosh volume IV, Font Manager), and
+   the function returns a pointer to it that the 68k reads. Darling's QuickDraw keeps its own record at an address that a 24-bit application
+   cannot reach, so the answer is copied to a record in the system heap, which every call overwrites as the Font Manager's does (GUESS FM2). */
+enum { FM_OUTPUT_SIZE = 26 };
+
+void *classic_FMSwapFont(const void *in_rec)
+{
+	static void *record;
+	const void *answer = FMSwapFont(in_rec);
+
+	if (record == NULL)
+		record = classic_NewPtrSysClear(FM_OUTPUT_SIZE);
+	if (record != NULL && answer != NULL)
+		memcpy(record, answer, FM_OUTPUT_SIZE);
+	return record;
 }
 
 /* CouldAlert, FreeAlert, CouldDialog and FreeDialog (Inside Macintosh: Toolbox Essentials, Dialog Manager) only read an alert's or a
