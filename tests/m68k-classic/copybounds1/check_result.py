@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Lubos Dolezel
-"""Checks the caller-owned BitMap bounds fixture."""
+"""Checks the caller-owned BitMap bounds fixture: a copy rectangle larger than the bounds is clipped to them."""
 import struct
 import sys
 
@@ -21,8 +21,10 @@ else:
         bad.append("bad magic %r" % magic)
     if stage != 1:
         bad.append("the copy was not reached")
-    if data[8:40] != b"\xff" * 32:
-        bad.append("CopyBits did not copy all 16 by 16 pixels through the allocated rows")
+    # The bounds of the BitMaps are 8 by 8 and the copy rectangle is 16 by 16: only the 8 by 8 inside the bounds is copied. The rows
+    # and columns beyond the bounds (storage that the BitMaps do not describe) stay as they were.
+    if data[8:40] != b"\xff\x00" * 8 + b"\x00\x00" * 8:
+        bad.append("CopyBits did not clip the 16 by 16 rectangle to the 8 by 8 bounds of the BitMaps")
 if bad:
     print("FAIL: copybounds1")
     for item in bad:

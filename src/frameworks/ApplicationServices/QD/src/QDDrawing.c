@@ -1145,24 +1145,6 @@ static Boolean surf_open(struct Surf *s, const BitMap *b)
 	return s->tmp.pixels != NULL && s->tmp.rowBytes > 0;
 }
 
-// QUIRK: CopyBits addresses the caller's row storage through srcRect and dstRect when their right or bottom edge is beyond the
-// bounds of a plain BitMap: the bounds are widened to take in the rectangle, and the rows stay those given by the BitMap's
-// baseAddr and rowBytes. The documentation does not say what happens for a rectangle outside a bitmap's bounds; it describes
-// a BitMap as a base address, a row width and a bounds rectangle that maps local coordinates onto that storage.
-// Evidence: inference only (the weakest tier, so this needs maintainer approval). A 68k Toolbox program was observed in
-// Darling to keep row storage larger than the bounds of the BitMap that describes it and to copy the larger rectangle
-// through it; the same call on real Mac OS was not observed. Applies to every caller, not to one program.
-// Test: tests/m68k-classic/copybounds1.
-static void surf_include_copy_rect(struct Surf *s, const Rect *r)
-{
-	if (!s->plain || r->left < s->tmp.pixMap.bounds.left || r->top < s->tmp.pixMap.bounds.top)
-		return;
-	if (r->right > s->tmp.pixMap.bounds.right)
-		s->tmp.pixMap.bounds.right = r->right;
-	if (r->bottom > s->tmp.pixMap.bounds.bottom)
-		s->tmp.pixMap.bounds.bottom = r->bottom;
-}
-
 // The color of the pixel at x, y; false outside the map. The maps of fewer than 8 bits per pixel are indexed through the
 // color table, or black and white (1 bit, one is black) or a gray ramp without one.
 static Boolean surf_get(struct QDPort *p, int x, int y, RGBColor *c)
@@ -1281,10 +1263,8 @@ static void copy_core(const BitMap *srcBits, const BitMap *dstBits, const Rect *
 	int sw = srcRect->right - srcRect->left, sh = srcRect->bottom - srcRect->top;
 	int dw = dstRect->right - dstRect->left, dh = dstRect->bottom - dstRect->top;
 	if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return;
-	surf_include_copy_rect(&ss, srcRect);
-	surf_include_copy_rect(&ds, dstRect);
-	if (maskBits)
-		surf_include_copy_rect(&ms, maskRect);
+	// A rectangle that reaches beyond the bounds of a BitMap is clipped to them: pixels outside the bounds are neither read
+	// nor written, whatever storage lies beyond the rows the bounds describe (pixel_at refuses them).
 	if (QDPortFromPixMap(srcBits))
 		QDPortTakeScreenWrites(s, srcRect);
 	if (QDPortFromPixMap(dstBits))
