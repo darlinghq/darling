@@ -1,8 +1,11 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
-// MobileGestalt_copy_hardwarePlatform_obj, _marketingSOCNameString_obj and _physicalHardwareNameString_obj answer
-// from the host's sysctls (hw.machine, machdep.cpu.brand_string, hw.model), or nil where the host has none.
-// The test checks that contract rather than a value, so it holds on any host. A foreign device is nil.
+// MobileGestalt_copy_hardwarePlatform_obj, _marketingSOCNameString_obj and _physicalHardwareNameString_obj.
+// Intel (black-box observation on Intel macOS 26.7.3): the first two are nil, and the physical hardware name is
+// hw.model without its trailing "<major>,<minor>" ("iMac" for "iMac19,1"), nil when there is no model.
+// arm64 (inference, no Apple silicon observation): hw.machine and machdep.cpu.brand_string stand in.
+// The expected values are computed from the sysctls, so the test holds on any host. A foreign device is nil
+// (Darling's convention for every MobileGestalt_copy_*_obj accessor).
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
 #include <stdio.h>
@@ -17,18 +20,40 @@ static NSString *sysctlString(const char *name)
     return [NSString stringWithUTF8String:value];
 }
 
+static NSString *modelFamily(NSString *model)
+{
+    if (!model)
+        return nil;
+    NSRange r = [model rangeOfCharacterFromSet:[[NSCharacterSet characterSetWithCharactersInString:@"0123456789,"] invertedSet]
+                                       options:NSBackwardsSearch];
+    if (r.location == NSNotFound)
+        return model;
+    return [model substringToIndex:r.location + 1];
+}
+
 int main(void)
 {
-    static const struct {
+#if defined(__arm64__) || defined(__aarch64__)
+    NSString *platform = sysctlString("hw.machine");
+    NSString *soc = sysctlString("machdep.cpu.brand_string");
+#else
+    NSString *platform = nil;
+    NSString *soc = nil;
+#endif
+    const struct {
         const char *symbol;
-        const char *key;
-        int required; // the sysctl cannot fail on any host
+        NSString *expected;
     } cases[] = {
-        {"MobileGestalt_copy_hardwarePlatform_obj", "hw.machine", 1},
-        {"MobileGestalt_copy_marketingSOCNameString_obj", "machdep.cpu.brand_string", 0},
-        {"MobileGestalt_copy_physicalHardwareNameString_obj", "hw.model", 0},
+        {"MobileGestalt_copy_hardwarePlatform_obj", platform},
+        {"MobileGestalt_copy_marketingSOCNameString_obj", soc},
+        {"MobileGestalt_copy_physicalHardwareNameString_obj", modelFamily(sysctlString("hw.model"))},
     };
     int failed = 0;
+
+    if ([modelFamily(@"iMac19,1") isEqualToString:@"iMac"] == NO) {
+        fputs("FAIL: the test's own model family rule\n", stderr);
+        failed = 1;
+    }
 
     @autoreleasepool {
         void *library = dlopen("/usr/lib/libMobileGestalt.dylib", RTLD_NOW);
@@ -51,19 +76,15 @@ int main(void)
                 failed = 1;
                 continue;
             }
-            NSString *expected = sysctlString(cases[i].key);
-            printf("%s: sysctl %s = %s\n", cases[i].symbol, cases[i].key, [[expected description] UTF8String]);
-            if (cases[i].required && !expected) {
-                fprintf(stderr, "FAIL: sysctl %s is unavailable\n", cases[i].key);
-                failed = 1;
-            }
+            NSString *expected = cases[i].expected;
             id devices[] = {nil, handle};
             const char *names[] = {"nil", "current device"};
             for (int d = 0; d < 2; d++) {
                 NSString *local = copyValue(devices[d]);
-                printf("%s(%s) = %s\n", cases[i].symbol, names[d], [[local description] UTF8String]);
+                printf("%s(%s) = %s (expected %s)\n", cases[i].symbol, names[d], [[local description] UTF8String],
+                    [[expected description] UTF8String]);
                 if (local != expected && ![local isEqual:expected]) {
-                    fprintf(stderr, "FAIL: %s(%s) does not match sysctl %s\n", cases[i].symbol, names[d], cases[i].key);
+                    fprintf(stderr, "FAIL: %s(%s)\n", cases[i].symbol, names[d]);
                     failed = 1;
                 }
             }
