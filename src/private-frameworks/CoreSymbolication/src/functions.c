@@ -26,6 +26,11 @@ static int verbose = 0;
 __attribute__((constructor)) static void initme(void) {
     verbose = getenv("STUB_VERBOSE") != NULL;
 }
+// Type inferred from the name; Mac probe MC42 is pending. NULL members are safe only for plain pointers
+// owned elsewhere: the void* CS types here are not a confirmed macOS ABI, so larger temporary values would
+// dangle and compare by address. The CS functions here are stubs that return nothing real to add.
+const CFSetCallBacks kCSTypeSetCallBacks = {0};
+
 void* CSAddressSetAdd(void) { if (verbose) puts("STUB: CSAddressSetAdd called"); return NULL; }
 void* CSAddressSetCreate(void) { if (verbose) puts("STUB: CSAddressSetCreate called"); return NULL; }
 void* CSArchitectureGetArchitectureForName(void) { if (verbose) puts("STUB: CSArchitectureGetArchitectureForName called"); return NULL; }
