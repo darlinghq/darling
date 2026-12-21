@@ -45,11 +45,14 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define PPC_COMMPAGE_ALTIVEC 0x024
 #define PPC_COMMPAGE_64_BIT 0x025
 #define PPC_COMMPAGE_CACHE_LINESIZE 0x026
+// KERNEL_PAGE_SHIFT is Darling's: Apple's header leaves 0x028-0x03f unused. Mirrors _COMM_PAGE_KERNEL_PAGE_SHIFT and
+// _COMM_PAGE_THIS_VERSION in darling-xnu osfmk/ppc/cpu_capabilities.h; nothing enforces that they agree.
 #define PPC_COMMPAGE_KERNEL_PAGE_SHIFT 0x028
 #define PPC_COMMPAGE_2_TO_52 0x040
 #define PPC_COMMPAGE_10_TO_6 0x048
 #define PPC_COMMPAGE_MAGIC_FE 0x050
 #define PPC_COMMPAGE_MAGIC_80 0x058
+// 3 is a Darling value (Apple's ppc commpage is version 2): version 3 and later carry KERNEL_PAGE_SHIFT
 #define PPC_COMMPAGE_THIS_VERSION 3
 // the capability bits
 #define PPC_CAP_CACHE32 0x00000004U
@@ -108,8 +111,9 @@ uint32_t emu_ppc_commpage_setup(void)
 
 	// the host's page size: the guest sizes its memory in these pages (version 3 and later)
 	long host_page_size = sysconf(_SC_PAGESIZE);
-	if (host_page_size < 1) {
-		fprintf(stderr, "mldr: cannot get the host page size\n");
+	// emu_guest_alloc32.c rounds to max(host page, 4096); the published shift must agree with it
+	if (host_page_size < 4096 || (host_page_size & (host_page_size - 1)) != 0) {
+		fprintf(stderr, "mldr: unsupported host page size %ld\n", host_page_size);
 		exit(1);
 	}
 	page[PPC_COMMPAGE_KERNEL_PAGE_SHIFT] = __builtin_ctzl((unsigned long)host_page_size);
