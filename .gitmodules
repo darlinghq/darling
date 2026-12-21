@@ -547,3 +547,6 @@
 	path = src/external/swift-argument-parser
 	url = ../swift-argument-parser.git
 	branch = release/1.5.1
+[submodule "src/external/tidy/tidy"]
+	path = src/external/tidy/tidy
+	url = https://github.com/cristim/darling-tidy-html5.git
