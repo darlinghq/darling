@@ -86,15 +86,33 @@ def sanitize(text):
 SUFFIXES = (".h", ".m", ".mm", ".c", ".S", ".s", ".inc", ".def", ".gperf")
 SKIPPED_DIRS = ("submodules", "Examples", "test", "tests", ".git")
 
+def walk_error(e):
+    sys.stderr.write("sanitize-objc.py: cannot read %s: %s\n" % (e.filename, e.strerror))
+    walk_error.count += 1
+walk_error.count = 0
+
+def is_loop(path, root):
+    # a symlink to a directory that contains it would be walked again and again
+    real = os.path.realpath(path)
+    return os.path.realpath(root) == real or os.path.realpath(root).startswith(real + os.sep)
+
 def main(src, dst):
     written = set()
-    for root, dirs, files in os.walk(src, followlinks=True):
-        dirs[:] = [d for d in dirs if d not in SKIPPED_DIRS]
+    dangling = []
+    for root, dirs, files in os.walk(src, followlinks=True, onerror=walk_error):
+        dirs[:] = [d for d in dirs if d not in SKIPPED_DIRS
+                   and not (os.path.islink(os.path.join(root, d)) and is_loop(os.path.join(root, d), root))]
         rel = os.path.relpath(root, src)
         for f in files:
+            path = os.path.join(root, f)
+            # os.walk lists a dangling link as a file, whatever it points at: its target is an
+            # unpopulated submodule, so what it stands for is not there to copy
+            if os.path.islink(path) and not os.path.exists(path):
+                dangling.append(path)
+                continue
             if not f.endswith(SUFFIXES):
                 continue
-            with open(os.path.join(root, f), "rb") as fh:
+            with open(path, "rb") as fh:
                 data = fh.read().decode("utf-8", "surrogateescape")
             if f.endswith((".h", ".m", ".mm")):
                 data = sanitize(data)
@@ -108,15 +126,17 @@ def main(src, dst):
                         continue
             with open(out, "wb") as fh:
                 fh.write(enc)
-    if not written:
-        sys.exit("sanitize-objc.py: no files to copy under " + src)
+    if dangling:
+        sys.stderr.write("sanitize-objc.py: skipped %d dangling symlinks under %s (e.g. %s)\n" % (len(dangling), src, dangling[0]))
     # remove the copies of files that are no longer in the source tree
-    for root, dirs, files in os.walk(dst):
+    for root, dirs, files in os.walk(dst, onerror=walk_error):
         dirs[:] = [d for d in dirs if d not in SKIPPED_DIRS]
         for f in files:
             out = os.path.normpath(os.path.join(root, f))
             if f.endswith(SUFFIXES) and out not in written:
                 os.remove(out)
+    if not written:
+        sys.exit("sanitize-objc.py: no source files to copy under %s (none matched, or all skipped)" % src)
 
 if __name__ == "__main__":
     main(sys.argv[1], sys.argv[2])

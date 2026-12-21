@@ -709,7 +709,7 @@ endfunction()
 # files that are compiled are named in BYPRODUCTS, so that their compiles wait for the copy.
 function(darling_ppc_mirror target src dst)
 	cmake_parse_arguments(MIRROR "" "" "BYPRODUCTS" ${ARGN})
-	file(GLOB_RECURSE inputs CONFIGURE_DEPENDS "${src}/*.h" "${src}/*.m" "${src}/*.c")
+	file(GLOB_RECURSE inputs FOLLOW_SYMLINKS CONFIGURE_DEPENDS "${src}/*.h" "${src}/*.m" "${src}/*.c")
 	list(FILTER inputs EXCLUDE REGEX "/(submodules|Examples|tests?)/")
 	set(stamp "${dst}.stamp")
 	add_custom_command(OUTPUT "${stamp}" BYPRODUCTS ${MIRROR_BYPRODUCTS}
