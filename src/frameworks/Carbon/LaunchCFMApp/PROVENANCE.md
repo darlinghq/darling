@@ -71,6 +71,9 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
 - `cfm_toolbox.c`, InvalRect and ValidRect: Inside Macintosh, "Macintosh Toolbox Essentials", Window Manager (both act on the
   update region of the window whose port is the current port), and the Carbon Window Manager reference for InvalWindowRect,
   ValidWindowRect and GetWindowFromPort. Apple's public archive; no binary was read.
+- HIToolbox's Window Manager update-region family (CheckUpdate, BeginUpdate, EndUpdate, InvalRect, InvalRgn, ValidRect, ValidRgn,
+  their WindowRef forms and the low-level routines): Inside Macintosh, "Macintosh Toolbox Essentials", Window Manager, "Updating
+  the Content Region" and "Low-Level Routines", and the Carbon Window Manager reference. Apple's public archive; no binary was read.
 - `cfm_toolbox.c`, the File, Desk and Standard File calls (GetVRefNum, OpenDeskAcc, StandardGetFile, StandardPutFile):
   Inside Macintosh: Files (GetVRefNum and the PBGetFCBInfo that it points to for more than the volume; the Standard File
   Package, its StandardFileReply record and "the other fields are valid only if sfGood is TRUE") and Inside Macintosh:

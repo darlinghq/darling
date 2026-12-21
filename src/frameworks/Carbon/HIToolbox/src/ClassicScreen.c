@@ -33,10 +33,12 @@
 // the back to the front, its frame and then its content.
 
 #include <HIToolbox/MacWindows.h>
+#include <HIToolbox/Dialogs.h>
 #include <CoreGraphics/CoreGraphics.h>
 #include <CoreGraphics/CoreGraphicsPrivate.h>
 #include <CoreGraphics/CGSServerSPI.h>
 #include "HIToolboxInternal.h"
+#include "ClassicClose.h"
 #include <stdlib.h>
 #include <sys/param.h>
 #include <string.h>
@@ -1446,6 +1448,88 @@ Boolean _HIClassicScreenCheck(void)
 	return syncDirect();
 }
 
+#pragma mark Closing
+
+// The window system's close button of the screen asks the program to quit (ClassicClose.h decides). A program that takes Apple events
+// gets the quit Apple event through the Apple Event Manager, as WaitNextEvent hands it out. The question to the user is a standard
+// alert on the screen, run from the main run loop: a program that is not running the run loop (stuck in a loop of its own)
+// cannot answer it, and then the window system's own "not responding" handling is what the user has, the same as for any window
+// that the main thread does not service (the pings of the window system are answered from the main run loop only).
+static struct HIClassicClose g_close;
+static CFRunLoopTimerRef g_closeTimer;
+
+static void scheduleClose(CFAbsoluteTime when, CFRunLoopTimerCallBack callback)
+{
+	if (g_closeTimer)
+	{
+		CFRunLoopTimerInvalidate(g_closeTimer);
+		CFRelease(g_closeTimer);
+	}
+	g_closeTimer = CFRunLoopTimerCreate(NULL, when, 0, 0, 0, callback, NULL);
+	if (g_closeTimer)
+		CFRunLoopAddTimer(CFRunLoopGetMain(), g_closeTimer, kCFRunLoopCommonModes);
+}
+
+// Ends the program as ExitToShell does: the program is done, and the process with it
+static void forceQuit(void)
+{
+	exit(0);
+}
+
+static void askForceQuit(CFRunLoopTimerRef timer, void* info)
+{
+	AlertStdCFStringAlertParamRec param;
+	DialogRef alert = NULL;
+	DialogItemIndex hit = 0;
+
+	GetStandardAlertDefaultParams(&param, kStdCFStringAlertVersionOne);
+	param.defaultText = CFSTR("Force Quit");
+	param.cancelText = CFSTR("Cancel");
+	param.defaultButton = kAlertStdAlertOKButton;
+	param.cancelButton = kAlertStdAlertCancelButton;
+	if (CreateStandardAlert(kAlertCautionAlert, CFSTR("Do you want to force this program to quit?"),
+		CFSTR("Any unsaved work in it will be lost."), &param, &alert) == noErr)
+		RunStandardAlert(alert, NULL, &hit);
+	if (hit == kAlertStdAlertOKButton)
+		forceQuit();
+	HIClassicCloseCancelled(&g_close);
+}
+
+static void waitedForQuit(CFRunLoopTimerRef timer, void* info)
+{
+	if (HIClassicCloseWaitOver(&g_close, CFAbsoluteTimeGetCurrent()))
+		askForceQuit(timer, info);
+}
+
+// A close request of the window system for the screen
+void _HIClassicScreenCloseRequested(void)
+{
+	CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+
+	switch (HIClassicCloseRequest(&g_close, now))
+	{
+		case kHIClassicCloseSendQuit:
+			if (_HISendQuitAppleEvent(true) == noErr)
+				scheduleClose(now + kHIClassicCloseWait, waitedForQuit);
+			else
+			{
+				HIClassicCloseQuitNotSent(&g_close);
+				scheduleClose(now, askForceQuit);
+			}
+			break;
+		case kHIClassicCloseAsk:
+			scheduleClose(now, askForceQuit);
+			break;
+		default:
+			break;
+	}
+}
+
+Boolean _HIClassicScreenIsSurface(CGSWindowID window)
+{
+	return g_screen.on && window == g_screen.surface;
+}
+
 #pragma mark Starting
 
 // For the layer that launches a classic program whose windows are windows of the window system (it does not get the classic
@@ -1479,8 +1563,9 @@ OSStatus _HIClassicDisplaySetSize(SInt16 width, SInt16 height)
 // (0 for the size of the main display), shown at scale (1 to 4: each pixel of the screen is scale by scale pixels of the window;
 // a scale at which the screen does not fit the display is stepped down) as a window titled title (a C string in Mac OS Roman, may be NULL), with the
 // desk painted in deskPattern (NULL for the standard gray). Before any window of the program is made, and before the program
-// looks at the screen. noErr, or the error of the window system (the program then gets the windows of the window system).
-OSStatus _HIClassicScreenBegin(SInt16 width, SInt16 height, SInt16 scale, const char* title, const Pattern* deskPattern)
+// looks at the screen. appleEventAware: the program takes Apple events (the highLevelEventAware flag of its SIZE resource), which is how
+// the window system's close button asks it to quit. noErr, or the error of the window system (the program then gets the windows of the window system).
+OSStatus _HIClassicScreenBegin(SInt16 width, SInt16 height, SInt16 scale, const char* title, const Pattern* deskPattern, Boolean appleEventAware)
 {
 	static const Pattern kGray = { { 0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55 } };
 
@@ -1519,8 +1604,8 @@ OSStatus _HIClassicScreenBegin(SInt16 width, SInt16 height, SInt16 scale, const 
 	CGSRegionRelease(region);
 	if (error != kCGErrorSuccess)
 		return paramErr;
-	// A screen has no close box: such a program quits with its own Quit command
-	_CGSWindowSetStyle(cid, wid, kCGSWindowStyleFixedSize | kCGSWindowStyleNoClose);
+	// The window system's close button asks the program to quit (see closeRequested)
+	_CGSWindowSetStyle(cid, wid, kCGSWindowStyleFixedSize);
 	if (title && title[0])
 	{
 		CFStringRef string = CFStringCreateWithCString(NULL, title, kCFStringEncodingMacRoman);
@@ -1546,6 +1631,9 @@ OSStatus _HIClassicScreenBegin(SInt16 width, SInt16 height, SInt16 scale, const 
 	_QDSetPortBitsAreScreen(true);
 	g_screen.on = true;
 	g_screen.surface = wid;
+	memset(&g_close, 0, sizeof(g_close));
+	g_close.aware = appleEventAware;
+	_HIWindowsObserveWindowSystem();
 	g_screen.desk = deskPattern ? *deskPattern : kGray;
 	_HIClassicScreenCheck();
 	return noErr;
@@ -1582,6 +1670,15 @@ Boolean _HIClassicScreenRepaintChanged(void)
 }
 
 Boolean _HIClassicScreenCheck(void)
+{
+	return false;
+}
+
+void _HIClassicScreenCloseRequested(void)
+{
+}
+
+Boolean _HIClassicScreenIsSurface(CGSWindowID window)
 {
 	return false;
 }

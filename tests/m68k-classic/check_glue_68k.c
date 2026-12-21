@@ -476,11 +476,11 @@ static void font_rows(struct sc *s)
 static void file_traps(struct sc *s)
 {
 	static const struct { const char *name; uint16_t word; } pbs[] = {
-		{ "PBReadSync", 0xA002 }, { "PBSetEOFSync", 0xA012 }, { "PBGetEOFSync", 0xA011 }, { "PBSetFPosSync", 0xA044 },
+		{ "classic_PBReadSync", 0xA002 }, { "PBSetEOFSync", 0xA012 }, { "PBGetEOFSync", 0xA011 }, { "PBSetFPosSync", 0xA044 },
 		{ "PBGetFPosSync", 0xA018 }, { "PBAllocateSync", 0xA010 }, { "PBFlushFileSync", 0xA045 }, { "classic_PBFlushVolSync", 0xA013 },
 		{ "classic_PBGetVInfoSync", 0xA007 }, { "PBUnmountVol", 0xA00E }, { "classic_PBHGetVInfoSync", 0xA207 }, { "classic_PBHDeleteSync", 0xA209 },
 		{ "classic_PBHGetFInfoSync", 0xA20C }, { "classic_PBHSetFInfoSync", 0xA20D }, { "classic_PBHRenameSync", 0xA20B }, { "classic_PBHOpenRFSync", 0xA20A },
-		{ "classic_PBHRstFLockSync", 0xA242 }, { "classic_PBHSetFLockSync", 0xA241 }, { "PBHGetVolSync", 0xA214 }, { "classic_PBHSetVolSync", 0xA215 },
+		{ "classic_PBHRstFLockSync", 0xA242 }, { "classic_PBHSetFLockSync", 0xA241 }, { "classic_PBHGetVolSync", 0xA214 }, { "classic_PBHSetVolSync", 0xA215 },
 	};
 	unsigned i;
 

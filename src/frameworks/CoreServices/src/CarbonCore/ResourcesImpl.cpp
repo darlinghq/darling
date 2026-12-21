@@ -18,12 +18,15 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 #include "ResourcesImpl.h"
 #include <CarbonCore/Endian.h>
+#include <CarbonCore/MacErrors.h>
 #include <stdexcept>
 #include <sys/mman.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/xattr.h>
 #include <memory>
+#include <algorithm>
+#include <cerrno>
 #include <limits>
 
 // Resource fork format: a 16-byte big-endian file header, a data section,
@@ -85,6 +88,7 @@ void Resources::loadResources()
 		if (map == MAP_FAILED)
 			throw OSErr(fnfErr);
 
+		m_forkLength = size;
 		try
 		{
 			loadResources(static_cast<uint8_t*>(map), size);
@@ -107,6 +111,7 @@ void Resources::loadResources()
 		if (s < 0)
 			throw OSErr(eofErr);
 
+		m_forkLength = s;
 		loadResources(buf.get(), s);
 	}
 }
@@ -360,7 +365,168 @@ void Resources::addMissingResourcesFrom(Resources& fallback)
 	}
 }
 
-void Resources::save()
+namespace {
+void append16(std::vector<uint8_t>& out, uint16_t value)
 {
-	// TODO
+	out.push_back(static_cast<uint8_t>(value >> 8));
+	out.push_back(static_cast<uint8_t>(value));
+}
+
+void append24(std::vector<uint8_t>& out, uint32_t value)
+{
+	out.push_back(static_cast<uint8_t>(value >> 16));
+	out.push_back(static_cast<uint8_t>(value >> 8));
+	out.push_back(static_cast<uint8_t>(value));
+}
+
+void put16(std::vector<uint8_t>& out, size_t at, uint16_t value)
+{
+	out[at] = static_cast<uint8_t>(value >> 8);
+	out[at + 1] = static_cast<uint8_t>(value);
+}
+
+void put32(std::vector<uint8_t>& out, size_t at, uint32_t value)
+{
+	out[at] = static_cast<uint8_t>(value >> 24);
+	out[at + 1] = static_cast<uint8_t>(value >> 16);
+	out[at + 2] = static_cast<uint8_t>(value >> 8);
+	out[at + 3] = static_cast<uint8_t>(value);
+}
+
+bool writeAll(int fd, const uint8_t* bytes, size_t length)
+{
+	while (length != 0)
+	{
+		ssize_t done = ::write(fd, bytes, length);
+
+		if (done < 0 && errno == EINTR)
+			continue;
+		if (done <= 0)
+			return false;
+		bytes += done;
+		length -= static_cast<size_t>(done);
+	}
+	return true;
+}
+}
+
+OSErr Resources::save()
+{
+	if (m_openMode == fsRdPerm)
+		return wrPermErr;
+
+	try
+	{
+		std::vector<ResourceTypeData*> types;
+		size_t resourceCount = 0, nameLength = 0, dataLength = 0;
+
+		types.reserve(m_resourceTypes.size());
+		// A type whose last resource was removed is left out of the map.
+		for (auto& entry : m_resourceTypes)
+			if (!entry.second.resources.empty())
+				types.push_back(&entry.second);
+		std::sort(types.begin(), types.end(), [](const ResourceTypeData* a, const ResourceTypeData* b) { return a->type < b->type; });
+		for (const ResourceTypeData* type : types)
+		{
+			if (type->resources.size() > 0x10000)
+				return paramErr;
+			resourceCount += type->resources.size();
+			for (const auto& resource : type->resources)
+			{
+				if (resource->name.size() > 255 || resource->dataBacking.size() > UINT32_MAX)
+					return paramErr;
+				if (!resource->name.empty())
+					nameLength += 1 + resource->name.size();
+				dataLength += 4 + resource->dataBacking.size();
+			}
+		}
+		if (types.size() > 0x10000 || resourceCount > (SIZE_MAX - 2 - 8 * types.size()) / 12 ||
+			dataLength > 0xFFFFFF || nameLength > 0xFFFF)
+			return paramErr;
+
+		const size_t dataOffset = 256;
+		const size_t typeOffset = 28;
+		const size_t typeListLength = 2 + 8 * types.size() + 12 * resourceCount;
+		const size_t nameOffset = typeOffset + typeListLength;
+		const size_t mapLength = nameOffset + nameLength;
+		const size_t mapOffset = dataOffset + dataLength;
+		if (typeListLength > 0xFFFF || nameOffset > 0xFFFF || mapOffset > UINT32_MAX || mapLength > UINT32_MAX ||
+			mapOffset > SIZE_MAX - mapLength)
+			return paramErr;
+
+		std::vector<uint8_t> fork(mapOffset + mapLength, 0);
+		put32(fork, 0, static_cast<uint32_t>(dataOffset));
+		put32(fork, 4, static_cast<uint32_t>(mapOffset));
+		put32(fork, 8, static_cast<uint32_t>(dataLength));
+		put32(fork, 12, static_cast<uint32_t>(mapLength));
+		memcpy(fork.data() + mapOffset, fork.data(), 16);
+		put16(fork, mapOffset + 22, static_cast<uint16_t>(m_attributes));
+		put16(fork, mapOffset + 24, static_cast<uint16_t>(typeOffset));
+		put16(fork, mapOffset + 26, static_cast<uint16_t>(nameOffset));
+
+		std::vector<uint8_t> typeList;
+		std::vector<uint8_t> names;
+		typeList.reserve(typeListLength);
+		names.reserve(nameLength);
+		append16(typeList, types.empty() ? 0xFFFF : static_cast<uint16_t>(types.size() - 1));
+		size_t referenceOffset = 2 + 8 * types.size();
+		for (const ResourceTypeData* type : types)
+		{
+			typeList.push_back(static_cast<uint8_t>(type->type >> 24));
+			typeList.push_back(static_cast<uint8_t>(type->type >> 16));
+			typeList.push_back(static_cast<uint8_t>(type->type >> 8));
+			typeList.push_back(static_cast<uint8_t>(type->type));
+			append16(typeList, static_cast<uint16_t>(type->resources.size() - 1));
+			append16(typeList, static_cast<uint16_t>(referenceOffset));
+			referenceOffset += 12 * type->resources.size();
+		}
+
+		size_t resourceDataOffset = 0;
+		for (const ResourceTypeData* type : types)
+		{
+			for (const auto& resource : type->resources)
+			{
+				append16(typeList, static_cast<uint16_t>(resource->id));
+				if (resource->name.empty())
+					append16(typeList, 0xFFFF);
+				else
+				{
+					append16(typeList, static_cast<uint16_t>(names.size()));
+					names.push_back(static_cast<uint8_t>(resource->name.size()));
+					names.insert(names.end(), resource->name.begin(), resource->name.end());
+				}
+				// resChanged only marks a resource to be written; it is not kept in the file.
+				typeList.push_back(static_cast<uint8_t>(resource->attributes & ~resChanged));
+				append24(typeList, static_cast<uint32_t>(resourceDataOffset));
+				typeList.insert(typeList.end(), 4, 0);
+
+				put32(fork, dataOffset + resourceDataOffset, static_cast<uint32_t>(resource->dataBacking.size()));
+				if (!resource->dataBacking.empty())
+					memcpy(fork.data() + dataOffset + resourceDataOffset + 4, resource->dataBacking.data(), resource->dataBacking.size());
+				resourceDataOffset += 4 + resource->dataBacking.size();
+			}
+		}
+		memcpy(fork.data() + mapOffset + typeOffset, typeList.data(), typeList.size());
+		if (!names.empty())
+			memcpy(fork.data() + mapOffset + nameOffset, names.data(), names.size());
+
+		bool ok;
+		if (m_resourceFork)
+			ok = setxattr(m_file.c_str(), "com.apple.ResourceFork", fork.data(), fork.size(), 0, 0) == 0;
+		else
+		{
+			int fd = ::open(m_file.c_str(), O_WRONLY | O_TRUNC);
+			ok = fd >= 0 && writeAll(fd, fork.data(), fork.size());
+			if (fd >= 0 && ::close(fd) != 0)
+				ok = false;
+		}
+		if (!ok)
+			return ioErr;
+		m_forkLength = fork.size();
+		return noErr;
+	}
+	catch (const std::bad_alloc&)
+	{
+		return memFullErr;
+	}
 }

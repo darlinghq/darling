@@ -60,8 +60,10 @@ install(TARGETS darling-m68k-elf DESTINATION libexec/darling/lib)
 
 add_executable(mldr_m68k_engine_test ${M68K_ROOT}/tests/mldr/m68k_engine.c)
 target_include_directories(mldr_m68k_engine_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-find_package(Threads REQUIRED)
-target_link_libraries(mldr_m68k_engine_test PRIVATE darling-m68k-elf Threads::Threads)
+# -pthread, not find_package(Threads): see src/libpef/tests/CMakeLists.txt (FindThreads fails under the Darwin target flags).
+target_compile_options(mldr_m68k_engine_test PRIVATE -pthread)
+target_link_options(mldr_m68k_engine_test PRIVATE -pthread)
+target_link_libraries(mldr_m68k_engine_test PRIVATE darling-m68k-elf)
 add_test(NAME mldr_m68k_engine COMMAND mldr_m68k_engine_test)
 set_tests_properties(mldr_m68k_engine PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>"
 	SKIP_RETURN_CODE 77)
@@ -163,14 +165,16 @@ if (TARGET classic_image)
 	# of the test and the generated glue's stand-ins.
 	add_library(classic_run_host STATIC ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_run.c ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_mm.c
 		${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_vbl.c ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_toolbox.c
-		${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_callable.c ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_tmgr.c ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_notify.c ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_lists.c
+		${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_tmgr.c ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_notify.c ${M68K_ROOT}/src/frameworks/Carbon/Classic/classic_lists.c
 		${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_mixedmode.c ${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_run.c
 		${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_upp.c ${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_codepool.c
 		${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp/cfm_resfork.c)
 	target_include_directories(classic_run_host PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/src/frameworks/Carbon/Classic)
 	target_compile_options(classic_run_host PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 	target_compile_definitions(classic_run_host PRIVATE _GNU_SOURCE)
-	target_link_libraries(classic_run_host PUBLIC darling-m68k-elf classic_mem classic_glue classic_image classic_cfm Threads::Threads)
+	target_compile_options(classic_run_host PUBLIC -pthread)
+	target_link_options(classic_run_host PUBLIC -pthread)
+	target_link_libraries(classic_run_host PUBLIC darling-m68k-elf classic_mem classic_glue classic_image classic_cfm)
 	add_executable(classic_run_test ${M68K_ROOT}/tests/m68k-classic/check_run.c ${M68K_ROOT}/tests/m68k-classic/glue_import_data.c)
 	target_include_directories(classic_run_test PRIVATE ${M68K_ROOT}/tests/m68k-classic)
 	target_compile_options(classic_run_test PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)

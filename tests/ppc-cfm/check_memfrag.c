@@ -53,6 +53,7 @@ struct fake {
 	uint32_t nest_len;
 	int busy_after_nested;
 	unsigned busy_calls;   /* the init and term calls that ran with cfm_fragments_busy set */
+	unsigned own_init_calls;   /* and those that ran with cfm_fragments_own_init set */
 	void (*on_init)(struct fake *f);   /* when set, what the next initialization routine does before it returns */
 };
 
@@ -165,6 +166,8 @@ static uint32_t fake_call(void *ctx, uint32_t tvect, uint32_t arg)
 	note(f, arg != 0 ? 'I' : 'T');
 	if (f->table != NULL && cfm_fragments_busy(f->table))
 		f->busy_calls++;
+	if (f->table != NULL && cfm_fragments_own_init(f->table))
+		f->own_init_calls++;
 	if (f->call_count < 4) {
 		f->call_tvect[f->call_count] = tvect;
 		f->call_arg[f->call_count] = arg;
@@ -217,6 +220,12 @@ static void hook(struct cfm_fragments *fr, struct fake *fk)
 	fr->hook_ctx = fk;
 	fr->loaded = fake_loaded;
 	fr->released = fake_released;
+}
+
+static int no_library(void *ctx, const char *name)
+{
+	(void)ctx; (void)name;
+	return 0;
 }
 
 static struct cfm_host host_of(struct fake *f)
@@ -342,6 +351,83 @@ static void test_release_all(void)
 	fake_release(&fk);
 }
 
+/* The link wraps pthread_mutex_unlock (-Wl,--wrap), so that a test can let a second thread run where the table's lock is let go: the one
+   place where another thread can get in between two steps of a call. No routine of a fragment runs there, so a hook of the fake host cannot. */
+int __real_pthread_mutex_unlock(pthread_mutex_t *mutex);
+int __wrap_pthread_mutex_unlock(pthread_mutex_t *mutex);
+
+static struct {
+	pthread_mutex_t *lock;   /* when set, the next time `thread` lets this lock go a second thread closes `target` and is joined */
+	pthread_t thread;
+	struct cfm_fragments *table;
+	struct cfm_connection *target;
+	int ran;
+	int16_t result;
+	unsigned calls_after;    /* the fragment routines that had run when the second thread's close had returned */
+} gap;
+
+static void *closes_in_gap(void *arg)
+{
+	struct fake *f = arg;
+
+	gap.result = cfm_close_connection(gap.table, gap.target);
+	gap.calls_after = f->call_count;
+	return NULL;
+}
+
+int __wrap_pthread_mutex_unlock(pthread_mutex_t *mutex)
+{
+	int result = __real_pthread_mutex_unlock(mutex);
+
+	if (gap.lock == mutex && pthread_equal(gap.thread, pthread_self())) {
+		pthread_t closer;
+
+		gap.lock = NULL;
+		gap.ran = pthread_create(&closer, NULL, closes_in_gap, gap.table->hook_ctx) == 0 && pthread_join(closer, NULL) == 0;
+	}
+	return result;
+}
+
+/* A second thread closes a connection at the moment the release of all has chosen it and let the lock go: the connection is the release's
+   alone by then (GUESS G10). Before, the release looked it up again by its address after the lock, so the other thread's close ended it
+   first, and a connection made at that address in between would have been released out of turn. */
+static void test_release_all_owns(void)
+{
+	struct fake fk;
+	struct cfm_host h;
+	struct cfm_fragments fr;
+	struct cfm_connection *a = NULL, *a2 = NULL, *b = NULL;
+	uint8_t file[CAP];
+	uint32_t main_at = 0, term_a, term_b;
+	size_t len = fixture_build("lifecycle", file, sizeof file);
+
+	fake_init(&fk);
+	h = host_of(&fk);
+	cfm_fragments_init(&fr, &h);
+	hook(&fr, &fk);
+	CHECK("two fragments are made, the first used twice", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "First", CFM_LOAD_REFERENCE, &a, &main_at)
+		== CFM_FRAG_OK && cfm_get_mem_fragment(&fr, file, (uint32_t)len, "First", CFM_LOAD_REFERENCE, &a2, &main_at) == CFM_FRAG_OK
+		&& cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Second", CFM_LOAD_REFERENCE, &b, &main_at) == CFM_FRAG_OK && a == a2 && a != b);
+	term_a = a->term;
+	term_b = b->term;
+	memset(fk.order, 0, sizeof fk.order);
+	fk.call_count = 0;
+	fk.released_calls = 0;
+	memset(&gap, 0, sizeof gap);
+	gap.table = &fr;
+	gap.target = a;
+	gap.result = -1;
+	gap.thread = pthread_self();
+	gap.lock = &fr.lock;
+	cfm_fragments_release_all(&fr);
+	CHECK("a second thread closed the first connection where the release of all let the lock go", gap.ran && gap.lock == NULL);
+	CHECK("it found no such connection, took no use and ran no term", gap.result == CFM_FRAG_CONNECTION && gap.calls_after == 0);
+	CHECK("the release ran each term once, the first one's first, each followed by its released", strcmp(fk.order, "TRTR") == 0
+		&& fk.call_count == 2 && fk.call_tvect[0] == term_a && fk.call_tvect[1] == term_b && fr.count == 0 && fk.released_calls == 2);
+	cfm_fragments_destroy(&fr);
+	fake_release(&fk);
+}
+
 /* the hooks of a front end that keeps state per fragment: loaded before init, released after term, once per fragment */
 static void test_hooks(void)
 {
@@ -373,6 +459,7 @@ static void test_hooks(void)
 	CHECK("the last close runs term, then released, with the connection out of the table", cfm_close_connection(&fr, c) == CFM_FRAG_OK
 		&& strcmp(fk.order, "LITR") == 0 && fk.released_calls == 1 && fk.released_frag == fk.loaded_frag && fk.count_at_released == 0 && fk.lock_free_at_released);
 	CHECK("init and term both ran with the table busy, and it is not busy after", fk.busy_calls == 2 && !cfm_fragments_busy(&fr));
+	CHECK("only init ran as an init of its own thread, and none runs after", fk.own_init_calls == 1 && !cfm_fragments_own_init(&fr));
 	/* a term routine that runs while another fragment's init starts and ends: the table stays busy until the outer routine leaves */
 	fk.order[0] = 0;
 	fk.call_count = 0;
@@ -382,6 +469,7 @@ static void test_hooks(void)
 	fk.busy_after_nested = -1;
 	CHECK("its term loads another, whose init and end leave the table busy", cfm_close_connection(&fr, c) == CFM_FRAG_OK && fk.busy_after_nested == 1);
 	CHECK("and it is not busy after the outer term", !cfm_fragments_busy(&fr));
+	CHECK("the init that ran inside the term was not an init on its own: a term routine was running", fk.own_init_calls == 2);
 	cfm_fragments_destroy(&fr);
 	fake_release(&fk);
 
@@ -494,6 +582,17 @@ static void test_failures(void)
 		&main_at) == CFM_FRAG_FORMAT && fr.count == 0);
 	cfm_fragments_destroy(&fr);
 	fake_release(&fk);
+
+	fake_init(&fk);
+	h = host_of(&fk);
+	h.has_library = no_library;
+	cfm_fragments_init(&fr, &h);
+	len = fixture_build("hello", file, sizeof file);
+	CHECK("an import of a library the host has nothing of (cfm_host.h has_library) is cfragNoLibraryErr too", cfm_get_mem_fragment(&fr, file,
+		(uint32_t)len, "Lib", CFM_LOAD_REFERENCE, &c, &main_at) == CFM_FRAG_NO_LIBRARY && fr.count == 0);
+	CHECK("the sentence says that the library is absent", strstr(fr.last_error, "\"StdCLib\" is absent") != NULL);
+	cfm_fragments_destroy(&fr);
+	fake_release(&fk);
 }
 
 /* what an initialization routine that calls the API saw, and what a second thread did meanwhile */
@@ -502,6 +601,7 @@ static struct {
 	uint32_t len;
 	struct cfm_connection *other;   /* a fragment loaded before */
 	int found_self, found_own_symbol, found_other_symbol, last_use_kept, shared, gave_back, table_library, nested, released_others;
+	int own_init, other_thread_own_init;
 	pthread_t thread;
 	int thread_started;
 	int thread_call;                /* which call the second thread makes: one of the THREAD_ values */
@@ -512,13 +612,24 @@ static struct {
 	struct cfm_connection *thread_connection;
 } re;
 
+static void *asks_own_init(void *arg)
+{
+	re.other_thread_own_init = cfm_fragments_own_init(arg);
+	return NULL;
+}
+
 static void init_calls_api(struct fake *f)
 {
 	struct cfm_connection *self = NULL, *again = NULL, *lib = NULL, *inner = NULL;
 	uint32_t at = 0;
 	uint8_t cls = 0;
 	size_t count;
+	pthread_t other;
 
+	re.own_init = cfm_fragments_own_init(f->table);
+	re.other_thread_own_init = -1;
+	if (pthread_create(&other, NULL, asks_own_init, f->table) == 0)
+		pthread_join(other, NULL);
 	re.found_self = cfm_get_shared_library(f->table, "Self", CFM_ARCH_M68K, CFM_LOAD_FIND, &self) == CFM_FRAG_OK && self != NULL;
 	if (!re.found_self)
 		return;
@@ -629,6 +740,7 @@ static void test_init_reentry(void)
 	CHECK("a fragment whose init calls the API is loaded", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Self", CFM_LOAD_REFERENCE, &c, &main_at)
 		== CFM_FRAG_OK && c != NULL);
 	CHECK("its init found its own connection by name", re.found_self);
+	CHECK("the init is its thread's own, and not another thread's (the question does not wait)", re.own_init == 1 && re.other_thread_own_init == 0);
 	CHECK("and a symbol of its own, and one of a fragment loaded before", re.found_own_symbol && re.found_other_symbol);
 	CHECK("it could not end the load's own use", re.last_use_kept);
 	CHECK("a request for its own name shared the connection and ran no second init", re.shared);
@@ -703,6 +815,123 @@ static void test_init_reentry(void)
 	fake_release(&fk);
 }
 
+struct m68k_fake {
+	unsigned call_count, call0_count;
+	uint32_t last_tvect, last_arg, last_call0_tvect;
+	uint32_t init_returns;
+};
+
+static uint32_t fake_m68k_call(void *ctx, uint32_t tvect, uint32_t arg)
+{
+	struct m68k_fake *m = ctx;
+
+	m->call_count++;
+	m->last_tvect = tvect;
+	m->last_arg = arg;
+	return arg != 0 ? m->init_returns : 0;
+}
+
+static uint32_t fake_m68k_call0(void *ctx, uint32_t tvect)
+{
+	struct m68k_fake *m = ctx;
+
+	m->call0_count++;
+	m->last_call0_tvect = tvect;
+	return 0;
+}
+
+/* A dual-architecture host (runs_m68k == 0 with m68k_call/m68k_call0): CFM-68K init and term use the 68k hooks with m68k_ctx, while
+   PowerPC fragments stay on host->call. */
+static void test_dual_arch(void)
+{
+	struct fake fk;
+	struct m68k_fake mk;
+	struct cfm_host h;
+	struct cfm_fragments fr;
+	struct cfm_connection *c68 = NULL, *cppc = NULL;
+	uint8_t file68[FX68_MAX], fileppc[CAP];
+	uint32_t main68 = 0, mainppc = 0, term68 = 0;
+	size_t len68 = fx68_build(file68, sizeof file68, FX68_APP | FX68_TERM);
+	size_t lenppc = fixture_build("lifecycle", fileppc, sizeof fileppc);
+
+	/* 1. CFM-68K init uses m68k_call(m68k_ctx) and term uses m68k_call0(m68k_ctx), leaving host->call untouched */
+	fake_init(&fk);
+	memset(&mk, 0, sizeof mk);
+	h = host_of(&fk);
+	h.m68k_ctx = &mk;
+	h.m68k_call = fake_m68k_call;
+	h.m68k_call0 = fake_m68k_call0;
+	cfm_fragments_init(&fr, &h);
+	CHECK("dual-arch: a CFM-68K fragment loads", cfm_get_mem_fragment(&fr, file68, (uint32_t)len68, "Lib68", CFM_LOAD_REFERENCE,
+		&c68, &main68) == CFM_FRAG_OK && c68 != NULL);
+	CHECK("dual-arch: CFM-68K init runs via m68k_call with m68k_ctx and init block, not host->call", mk.call_count == 1
+		&& mk.call0_count == 0 && mk.last_arg != 0 && mk.last_tvect == c68->fragment->entries.init.address
+		&& fk.call_count == 0);
+	term68 = c68->fragment->entries.term.address;
+	CHECK("dual-arch: closing the CFM-68K fragment succeeds", cfm_close_connection(&fr, c68) == CFM_FRAG_OK);
+	CHECK("dual-arch: CFM-68K term runs via m68k_call0 with m68k_ctx, not host->call", mk.call0_count == 1
+		&& mk.last_call0_tvect == term68 && mk.call_count == 1 && fk.call_count == 0);
+
+	/* 2. PowerPC fragment on the same dual-arch host uses host->call for both init and term */
+	CHECK("dual-arch: a PowerPC fragment loads", cfm_get_mem_fragment(&fr, fileppc, (uint32_t)lenppc, "LibPPC", CFM_LOAD_REFERENCE,
+		&cppc, &mainppc) == CFM_FRAG_OK && cppc != NULL);
+	CHECK("dual-arch: PowerPC init uses host->call, not m68k hooks", fk.call_count == 1 && fk.call_arg[0] != 0
+		&& mk.call_count == 1 && mk.call0_count == 1);
+	CHECK("dual-arch: PowerPC close runs term via host->call, not m68k hooks", cfm_close_connection(&fr, cppc) == CFM_FRAG_OK
+		&& fk.call_count == 2 && fk.call_arg[1] == 0 && mk.call_count == 1 && mk.call0_count == 1);
+	cfm_fragments_destroy(&fr);
+	fake_release(&fk);
+
+	/* 3. Nonzero signed return from CFM-68K init via m68k_call is propagated and drops the connection */
+	fake_init(&fk);
+	memset(&mk, 0, sizeof mk);
+	mk.init_returns = (uint32_t)(int32_t)-192;
+	h = host_of(&fk);
+	h.m68k_ctx = &mk;
+	h.m68k_call = fake_m68k_call;
+	h.m68k_call0 = fake_m68k_call0;
+	cfm_fragments_init(&fr, &h);
+	c68 = NULL;
+	CHECK("dual-arch: failed CFM-68K init returns its signed error and drops the connection",
+		cfm_get_mem_fragment(&fr, file68, (uint32_t)len68, "Fail68", CFM_LOAD_REFERENCE, &c68, &main68) == -192
+		&& c68 == NULL && fr.count == 0 && mk.call_count == 1 && fk.call_count == 0);
+	cfm_fragments_destroy(&fr);
+	fake_release(&fk);
+
+	/* 4. Dual-arch host with m68k_call0 == NULL falls back to m68k_call(..., 0) for term, not host->call */
+	fake_init(&fk);
+	memset(&mk, 0, sizeof mk);
+	h = host_of(&fk);
+	h.m68k_ctx = &mk;
+	h.m68k_call = fake_m68k_call;
+	h.m68k_call0 = NULL;
+	cfm_fragments_init(&fr, &h);
+	c68 = NULL;
+	CHECK("dual-arch fallback: CFM-68K fragment loads without m68k_call0",
+		cfm_get_mem_fragment(&fr, file68, (uint32_t)len68, "Fallback68", CFM_LOAD_REFERENCE, &c68, &main68) == CFM_FRAG_OK);
+	CHECK("dual-arch fallback: close runs term via m68k_call with arg 0, not host->call",
+		cfm_close_connection(&fr, c68) == CFM_FRAG_OK && mk.call_count == 2 && mk.last_arg == 0 && fk.call_count == 0);
+	cfm_fragments_destroy(&fr);
+	fake_release(&fk);
+
+	/* 5. release_all on a dual-arch host holding both PowerPC and CFM-68K fragments dispatches each to its own hook */
+	fake_init(&fk);
+	memset(&mk, 0, sizeof mk);
+	h = host_of(&fk);
+	h.m68k_ctx = &mk;
+	h.m68k_call = fake_m68k_call;
+	h.m68k_call0 = fake_m68k_call0;
+	cfm_fragments_init(&fr, &h);
+	CHECK("dual-arch release_all: both fragments load",
+		cfm_get_mem_fragment(&fr, fileppc, (uint32_t)lenppc, "RelPPC", CFM_LOAD_REFERENCE, &cppc, &mainppc) == CFM_FRAG_OK
+		&& cfm_get_mem_fragment(&fr, file68, (uint32_t)len68, "Rel68", CFM_LOAD_REFERENCE, &c68, &main68) == CFM_FRAG_OK);
+	cfm_fragments_release_all(&fr);
+	CHECK("dual-arch release_all: PowerPC term uses host->call and CFM-68K term uses m68k_call0",
+		fr.count == 0 && fk.call_count == 2 && fk.call_arg[1] == 0 && mk.call_count == 1 && mk.call0_count == 1);
+	cfm_fragments_destroy(&fr);
+	fake_release(&fk);
+}
+
 int main(void)
 {
 	alarm(60);   /* a call that waits for a lock its own caller holds ends the test, it does not hang it */
@@ -711,6 +940,8 @@ int main(void)
 	test_hooks();
 	test_init_reentry();
 	test_release_all();
+	test_release_all_owns();
+	test_dual_arch();
 	test_symbols();
 	test_failures();
 	printf("%d checks, %d failures\n", checks, failures);

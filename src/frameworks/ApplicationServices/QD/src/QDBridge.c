@@ -29,8 +29,8 @@ static Boolean portPixelArea(const struct QDPort *port, Rect *area) {
 }
 
 // The bitmap layout of the port's pixels for Quartz: the 32-bit ports are premultiplied ARGB, big-endian
-// (the alpha first in memory) or, at the display depth, BGRA, which is the little-endian ARGB value; the
-// 16-bit ones 1-5-5-5, big-endian.
+// (the alpha first in memory) or, at the display depth, BGRA, which is the little-endian ARGB value. A 16-bit port (1-5-5-5)
+// has no bitmap layout that Quartz draws in: its context is made over a 32-bit copy (see IndexedShadow).
 static CGContextRef createPortContext(struct QDPort *port) {
 	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
 	if (space == NULL)
@@ -42,7 +42,7 @@ static CGContextRef createPortContext(struct QDPort *port) {
 	size_t height = (size_t) (port->portRect.bottom - port->portRect.top);
 	Rect area;
 	Boolean hasPixels = portPixelArea(port, &area);
-	size_t depthBytes = port->pixMap.pixelSize == 16 ? 2 : 4;
+	size_t depthBytes = 4;
 	char *data = QDPortOriginPixels(port);
 	size_t left = 0, top = 0, areaWidth = width, areaHeight = height;
 	if (!hasPixels) {
@@ -61,10 +61,7 @@ static CGContextRef createPortContext(struct QDPort *port) {
 		data += (ptrdiff_t) top * (ptrdiff_t) port->rowBytes + (ptrdiff_t) (left * depthBytes);
 	}
 	CGContextRef context;
-	if (port->pixMap.pixelSize == 16) {
-		context = CGBitmapContextCreate(data, areaWidth, areaHeight, 5, data != NULL ? port->rowBytes : 0, space,
-				(port->pixMap.pixelFormat == 0x4C353535 ? kCGBitmapByteOrder16Little : kCGBitmapByteOrder16Big) | kCGImageAlphaNoneSkipFirst);
-	} else if (port->pixMap.pixelFormat == kBGRAPixelFormat) {
+	if (port->pixMap.pixelFormat == kBGRAPixelFormat) {
 		context = CGBitmapContextCreate(data, areaWidth, areaHeight, 8, data != NULL ? port->rowBytes : 0, space,
 				kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst);
 	} else {
@@ -82,14 +79,18 @@ static CGContextRef createPortContext(struct QDPort *port) {
 // An indexed window port (the window of a program of the classic launcher on a display of 1 to 8 bits, the pixels being indices into the
 // display's color table, or levels of gray) has no pixels Quartz can draw in. Its context draws in a 32-bit copy of the port's rectangle, made with the
 // colors of the port's color table; QDEndCGContext() gives each pixel that the drawing changed the nearest color of the table, as the
-// drawing of QuickDraw does, and leaves the others as they were, so that their indices are not rewritten with a near color's.
+// drawing of QuickDraw does, and leaves the others as they were, so that their indices are not rewritten with a near color's. A pixel
+// is one the drawing changed when it differs from the copy as it was made (`original`), not from the port's pixel at the end: QuickDraw
+// may have drawn in the port while the context was out, and that drawing is to stay.
 // This is for the window ports of the programs of the classic launcher, which can set the screen to 8 bits; the window of a Mac OS X
 // program has 32-bit pixels. An offscreen world of 8 bits keeps having no Quartz context (see QDBeginCGContext).
 static struct IndexedShadow {
 	CGContextRef context;
 	struct QDPort *port;
 	uint32_t *pixels;
+	uint32_t *original;  // the pixels as they were when the context was made
 	size_t width, height;
+	Boolean direct16;   // a 16-bit port: its pixels are 1-5-5-5, not indices
 } gShadows[16];
 
 // The pixel value at x, y of an indexed port whose first pixel is origin, and the same stored
@@ -112,6 +113,32 @@ static void setPixelAt(const struct QDPort *port, uint8_t *origin, size_t x, siz
 	size_t bit = (x + QDPortOriginSkip(port)) * depth;
 	unsigned shift = 8 - depth - (unsigned) (bit % 8), mask = ((1u << depth) - 1) << shift;
 	row[bit / 8] = (uint8_t) ((row[bit / 8] & ~mask) | ((value << shift) & mask));
+}
+
+// A 16-bit port's pixel as the 32-bit one of the shadow and back. The 1-5-5-5 value is in the port's byte order; each 5-bit field is
+// widened by repeating its top bits, so that full intensity is 255 and the conversion back gives the same field.
+static uint16_t pixel16At(const struct QDPort *port, const uint8_t *row, size_t x) {
+	return port->pixMap.pixelFormat == 0x4C353535 ? (uint16_t) (row[2 * x] | row[2 * x + 1] << 8)
+		: (uint16_t) (row[2 * x] << 8 | row[2 * x + 1]);
+}
+
+static void setPixel16At(const struct QDPort *port, uint8_t *row, size_t x, uint16_t v) {
+	if (port->pixMap.pixelFormat == 0x4C353535) {
+		row[2 * x] = (uint8_t) (v & 0xFF);
+		row[2 * x + 1] = (uint8_t) (v >> 8);
+	} else {
+		row[2 * x] = (uint8_t) (v >> 8);
+		row[2 * x + 1] = (uint8_t) (v & 0xFF);
+	}
+}
+
+static uint32_t widen555(uint16_t v) {
+	uint32_t r = (v >> 10) & 31, g = (v >> 5) & 31, b = v & 31;
+	return 0xFF000000u | (r << 3 | r >> 2) << 16 | (g << 3 | g >> 2) << 8 | (b << 3 | b >> 2);
+}
+
+static uint16_t narrow555(uint32_t c) {
+	return (uint16_t) ((((c >> 19) & 31) << 10) | (((c >> 11) & 31) << 5) | ((c >> 3) & 31));
 }
 
 static uint32_t packColor(RGBColor c) {
@@ -145,30 +172,60 @@ static CGContextRef createIndexedContext(struct QDPort *port, struct IndexedShad
 	size_t height = (size_t) (port->portRect.bottom - port->portRect.top);
 	if (width == 0 || height == 0)
 		return NULL;
-	uint32_t *pixels = createIndexedShadow(port, width, height);
+	Boolean direct16 = port->pixMap.pixelSize == 16;
+	uint32_t *pixels = NULL;
+	if (direct16) {
+		pixels = malloc(width * height * 4);
+		if (pixels != NULL) {
+			const uint8_t *from = (const uint8_t *) QDPortOriginPixels(port);
+			for (size_t y = 0; y < height; y++)
+				for (size_t x = 0; x < width; x++)
+					pixels[y * width + x] = widen555(pixel16At(port, from + y * port->rowBytes, x));
+		}
+	} else
+		pixels = createIndexedShadow(port, width, height);
 	if (pixels == NULL)
 		return NULL;
+	uint32_t *original = malloc(width * height * 4);
+	if (original == NULL) {
+		free(pixels);
+		return NULL;
+	}
+	memcpy(original, pixels, width * height * 4);
 	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
 	CGContextRef context = space ? CGBitmapContextCreate(pixels, width, height, 8, width * 4, space,
 			kCGBitmapByteOrder32Host | kCGImageAlphaPremultipliedFirst) : NULL;
 	CGColorSpaceRelease(space);
 	if (context == NULL) {
+		free(original);
 		free(pixels);
 		return NULL;
 	}
-	*shadow = (struct IndexedShadow) { context, port, pixels, width, height };
+	*shadow = (struct IndexedShadow) { context, port, pixels, original, width, height, direct16 };
 	return context;
+}
+
+// Puts what the context drew into a 16-bit port: every pixel that differs from its value when the shadow was made
+static void commitDirect16Shadow(struct IndexedShadow *shadow) {
+	struct QDPort *port = shadow->port;
+	uint8_t *to = (uint8_t *) QDPortOriginPixels(port);
+	for (size_t y = 0; y < shadow->height; y++) {
+		uint8_t *row = to + y * port->rowBytes;
+		for (size_t x = 0; x < shadow->width; x++) {
+			uint32_t color = shadow->pixels[y * shadow->width + x];
+			if (color != shadow->original[y * shadow->width + x])
+				setPixel16At(port, row, x, narrow555(color));
+		}
+	}
+	port->changed = true;
 }
 
 // Puts what the context drew into the port's pixels: every pixel that is not the color of its own index any more
 static void commitIndexedShadow(struct IndexedShadow *shadow) {
 	struct QDPort *port = shadow->port;
-	uint32_t palette[256];
-	unsigned count = 1u << port->pixMap.pixelSize;
-	for (unsigned i = 0; i < count; i++) {
-		RGBColor c = { 0, 0, 0 };
-		QDPortIndexedColor(port, i, &c);
-		palette[i] = packColor(c);
+	if (shadow->direct16) {
+		commitDirect16Shadow(shadow);
+		return;
 	}
 	uint8_t *to = (uint8_t *) QDPortOriginPixels(port);
 	uint32_t lastColor = 0;
@@ -182,7 +239,7 @@ static void commitIndexedShadow(struct IndexedShadow *shadow) {
 	for (size_t y = (size_t) (area.top - port->portRect.top); y < (size_t) (area.bottom - port->portRect.top); y++)
 		for (size_t x = (size_t) (area.left - port->portRect.left); x < (size_t) (area.right - port->portRect.left); x++) {
 			uint32_t color = shadow->pixels[y * shadow->width + x];
-			if (color == palette[pixelAt(port, to, x, y)])
+			if (color == shadow->original[y * shadow->width + x])
 				continue;
 			if (!haveLast || color != lastColor) {
 				RGBColor c = { (unsigned short) (((color >> 16) & 0xFF) * 257), (unsigned short) (((color >> 8) & 0xFF) * 257),
@@ -233,7 +290,9 @@ OSStatus QDBeginCGContextIn(CGrafPtr inPort, CGContextRef *outContext, const Rec
 	// a color table are given one over a copy in 32 bits (see IndexedShadow).
 	struct IndexedShadow shadow = { 0 };
 	CGContextRef context;
-	if (port->pixMap.pixelSize <= 8) {
+	if (port->pixMap.pixelSize == 16) {
+		context = createIndexedContext(port, &shadow);
+	} else if (port->pixMap.pixelSize <= 8) {
 		// (an 8-bit port with no table is gray, with the other levels at 1 to 4 bits: no context for it, as before)
 		if (!port->isWindowPort || (port->pixMap.pixelSize == 8 && (port->pixMap.pmTable == NULL || *port->pixMap.pmTable == NULL)))
 			return cDepthErr;
@@ -282,6 +341,7 @@ OSStatus QDEndCGContext(CGrafPtr inPort, CGContextRef *inoutContext) {
 	CGContextFlush(*inoutContext);
 	if (shadow.context != NULL) {
 		commitIndexedShadow(&shadow);
+		free(shadow.original);
 		free(shadow.pixels);
 	}
 	CGContextRelease(*inoutContext);

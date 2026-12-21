@@ -105,10 +105,11 @@ typedef struct MachineLocation MachineLocation;
 #if !__LP64__
 OSErr DTInstall(DeferredTaskPtr dtTaskPtr);
 OSErr DTUninstall(DeferredTaskPtr dtTaskPtr);
+#endif
 // Enqueue adds an element at the end of a queue; Dequeue takes it out, or returns qErr if it is not in the queue
+// (also in 64-bit code: the macOS CarbonCore exports both there)
 void Enqueue(QElemPtr qElement, QHdrPtr qHeader);
 OSErr Dequeue(QElemPtr qElement, QHdrPtr qHeader);
-#endif
 void ReadLocation(MachineLocation* loc);
 #if !__LP64__
 // The default video device parameter block of the Start Manager (Inside Macintosh: Operating System Utilities, Start Manager)
@@ -127,12 +128,12 @@ void SetVideoDefault(DefVideoPtr paramBlock);
 #ifdef __cplusplus
 inline DeferredTaskUPP NewDeferredTaskUPP(DeferredTaskProcPtr userRoutine) { return userRoutine; }
 inline void DisposeDeferredTaskUPP(DeferredTaskUPP) { }
-inline void InvokeDeferredTaskUPP(long dtParam, DeferredTaskUPP userUPP) { (*userUPP)(dtParam); }
 #else
 #define NewDeferredTaskUPP(userRoutine) ((DeferredTaskUPP) userRoutine)
 #define DisposeDeferredTaskUPP(userUPP)
-#define InvokeDeferredTaskUPP(dtParam, userUPP) (*userUPP)(dtParam)
 #endif
+// Exported by CarbonCore: a program's UPP is converted before the call (MixedModeCallable.h)
+void InvokeDeferredTaskUPP(long dtParam, DeferredTaskUPP userUPP);
 #endif
 
 #ifdef __cplusplus

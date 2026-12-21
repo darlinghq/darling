@@ -4,6 +4,8 @@
 
 #include <stdio.h>
 
+#include "classic_callable.h"
+
 void *classic_cb_bind(struct classic_cb_slot *slots, void *const *thunks, unsigned n, unsigned *cursor, const struct classic_glue_env *env, uint32_t proc)
 {
 	unsigned i;
@@ -48,8 +50,13 @@ uint32_t classic_cb_invoke(const struct classic_cb_slot *slot, uint32_t proc_inf
 	unsigned nbufs)
 {
 	uint32_t result = 0;
-	const char *why = slot->env.call68k(slot->env.call_ctx, slot->proc, proc_info, args, bufs, nbufs, &result);
+	const char *why = "the run of the program has ended";
 
+	/* a thread of Darling's (the Sound Manager's callback thread) comes here unannounced: the gate keeps the run's frame, which call_ctx names, alive */
+	if (classic_callable_enter() != NULL) {
+		why = slot->env.call68k(slot->env.call_ctx, slot->proc, proc_info, args, bufs, nbufs, &result);
+		classic_callable_leave();
+	}
 	if (why != NULL) {
 		fprintf(stderr, "classic: the 68k routine at 0x%08x called back from the Toolbox did not run: %s\n", (unsigned)slot->proc, why);
 		return 0;

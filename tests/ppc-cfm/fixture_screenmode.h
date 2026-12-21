@@ -2,7 +2,7 @@
 /* Copyright (C) 2026 Lubos Dolezel */
 /* The screen mode fixture: a PEF application calls InitGraf with QuickDraw globals in its data, as a classic program does, then writes the
    bounds of qd.screenBits (8 bytes: top, left, bottom, right) to file 1 with StdCLib's write and returns 0 if write wrote all of them. The
-   screen is the classic screen (512 by 342 unless the user's defaults say otherwise) when the application's SIZE resource does not set
+   screen is the classic screen (640 by 480 for a PowerPC application unless the user's defaults say otherwise) when the application's SIZE resource does not set
    acceptSuspendResumeEvents, or when it has none, and the main display otherwise: tests/ppc-cfm/check_screen_mode_pef.sh gives it each
    SIZE resource in a sidecar resource file. The QuickDraw globals end with thePort; screenBits is 122 bytes before it (Imaging With
    QuickDraw, Table 2-1). Built like fixture_alert.h. */

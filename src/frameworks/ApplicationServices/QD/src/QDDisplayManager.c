@@ -13,6 +13,7 @@
 
 #include <CarbonCore/MixedModeCallable.h>
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/MacMemory.h>
 #include <CoreGraphics/CGDirectDisplay.h>
 #include <QD/QD.h>
 #include <stdint.h>
@@ -30,6 +31,9 @@ typedef struct { SInt16 csMode; UInt32 csData; UInt16 csPage; void* csBaseAddr; 
 typedef struct { UInt32 csPreviousDisplayModeID, csDisplayModeID, csHorizontalPixels, csVerticalLines; Fixed csRefreshRate; UInt16 csMaxDepthMode;
 	UInt32 csResolutionFlags, csReserved[2]; } VDResolutionInfoRec;
 typedef struct { UInt32 csTimingMode, csTimingReserved, csTimingFormat, csTimingData, csTimingFlags; } VDTimingInfoRec;
+// Video.h: VPBlock, what a program reads of a mode at a depth: its bounds and its pixel format
+typedef struct { SInt32 vpBaseOffset; SInt16 vpRowBytes; Rect vpBounds; SInt16 vpVersion, vpPackType; SInt32 vpPackSize; Fixed vpHRes, vpVRes;
+	SInt16 vpPixelType, vpPixelSize, vpCmpCount, vpCmpSize; SInt32 vpPlaneBytes; } VPBlock;
 typedef struct { VDSwitchInfoRec* depthSwitchInfo; void* depthVPBlock; UInt32 depthFlags, depthReserved1, depthReserved2; } DMDepthInfoRec;
 typedef struct { UInt32 depthBlockCount; DMDepthInfoRec* depthVPBlock; UInt32 depthBlockFlags, depthBlockReserved1, depthBlockReserved2; } DMDepthInfoBlockRec;
 typedef struct { UInt32 timingInfoVersion, timingInfoAttributes; SInt32 timingInfoRelativeQuality, timingInfoRelativeDefault; UInt32 timingInfoReserved[16]; } DMDisplayTimingInfoRec;
@@ -67,6 +71,7 @@ struct Mode {
 	DMDepthInfoBlockRec depthBlock;
 	DMDepthInfoRec depths[6];
 	VDSwitchInfoRec depthSwitch[6];
+	VPBlock depthParams[6];
 	DMDisplayTimingInfoRec display;
 	unsigned char name[32];
 };
@@ -124,6 +129,19 @@ static void addMode(struct ModeList* list, unsigned width, unsigned height, Fixe
 		m->depthSwitch[n].csMode = (SInt16) modeOfDepth(depth);
 		m->depthSwitch[n].csData = id;
 		m->depths[n].depthSwitchInfo = &m->depthSwitch[n];
+		// the size of the mode and the pixel format of the depth: indexed pixels up to 8 bits, direct pixels (components of 5 bits at
+		// 16 bits, of 8 bits at 32) above
+		VPBlock* vp = &m->depthParams[n];
+
+		vp->vpRowBytes = (SInt16) (width * (unsigned) depth / 8);
+		vp->vpBounds.right = (short) width;
+		vp->vpBounds.bottom = (short) height;
+		vp->vpHRes = vp->vpVRes = 72 << 16;
+		vp->vpPixelType = depth <= 8 ? 0 : 16;
+		vp->vpPixelSize = depth;
+		vp->vpCmpCount = depth <= 8 ? 1 : 3;
+		vp->vpCmpSize = depth <= 8 ? depth : depth == 16 ? 5 : 8;
+		m->depths[n].depthVPBlock = vp;
 		maxDepth = (short) modeOfDepth(depth);
 		n++;
 		m->depthBlock.depthBlockCount = (UInt32) n;
@@ -155,6 +173,37 @@ OSErr DMGetDisplayIDByGDevice(GDHandle displayDevice, DisplayIDType* displayID, 
 		id = CGMainDisplayID();
 	*displayID = id;
 	return id ? noErr : kDMDisplayNotFoundErr;
+}
+
+// DMGetGDeviceByDisplayID(displayID, device, failToMain): the graphics device of a display. A display that has none gives the main device when
+// failToMain is set, and kDMDisplayNotFoundErr (with a NULL device) when it is not.
+OSErr DMGetGDeviceByDisplayID(DisplayIDType displayID, GDHandle* displayDevice, Boolean failToMain)
+{
+	if (!displayDevice)
+		return paramErr;
+	GDHandle device = deviceOfDisplay(displayID);
+
+	if (!device && failToMain)
+		device = DMGetFirstScreenDevice(false);
+	*displayDevice = device;
+	return device ? noErr : kDMDisplayNotFoundErr;
+}
+
+// DMBeginConfigureDisplays(state) and DMEndConfigureDisplays(state): the bracket of a change of the screens (the state handle of the
+// calls in between). The screens are not changed by a program here, so the state is an empty handle that the end call disposes of.
+OSErr DMBeginConfigureDisplays(Handle* displayState)
+{
+	if (!displayState)
+		return paramErr;
+	*displayState = NewHandleClear(sizeof(UInt32));
+	return *displayState ? noErr : memFullErr;
+}
+
+OSErr DMEndConfigureDisplays(Handle displayState)
+{
+	if (displayState)
+		DisposeHandle(displayState);
+	return noErr;
 }
 
 OSErr DMNewDisplayModeList(DisplayIDType displayID, unsigned long modeListFlags, unsigned long reserved, DMListIndexType* displayModeCount,
@@ -215,6 +264,28 @@ static Boolean modeIsCurrent(GDHandle device, UInt32 mode)
 	return current;
 }
 
+// DMGetDisplayMode(device, switchInfo): the mode the screen is in, as the record that DMSetDisplayMode and the video driver take back: the
+// depth mode (csMode), the display mode (csData: the ID of the mode in the list of the screen) and the base address of the pixels (csBaseAddr, which
+// the pixel map of the device gives). The screen is in the one mode of its list.
+OSErr DMGetDisplayMode(GDHandle theDevice, VDSwitchInfoRec* switchInfo)
+{
+	DMListType list;
+	DMListIndexType count;
+
+	if (!theDevice || !*theDevice || !switchInfo)
+		return paramErr;
+	if (!TestDeviceAttribute(theDevice, 13))
+		return kDMNotFoundErr;
+	if (DMNewDisplayModeList(QDGetCGDirectDisplayID(theDevice), 0, 0, &count, &list) != noErr)
+		return kDMDisplayNotFoundErr;
+	memset(switchInfo, 0, sizeof(*switchInfo));
+	switchInfo->csMode = (SInt16) modeOfDepth((short) (*(*theDevice)->gdPMap)->pixelSize);
+	switchInfo->csData = count ? ((struct ModeList*) list)->modes[0].resolution.csDisplayModeID : 0;
+	switchInfo->csBaseAddr = (*(*theDevice)->gdPMap)->baseAddr;
+	DMDisposeList(list);
+	return noErr;
+}
+
 OSErr DMCheckDisplayMode(GDHandle theDevice, unsigned long mode, unsigned long depthMode, unsigned long* switchFlags, unsigned long reserved,
 	Boolean* modeOk)
 {
@@ -228,8 +299,14 @@ OSErr DMCheckDisplayMode(GDHandle theDevice, unsigned long mode, unsigned long d
 	short depth = depthMode ? depthOfMode((UInt32) depthMode) : (short) (*(*theDevice)->gdPMap)->pixelSize;
 
 	*modeOk = (mode == 0 || modeIsCurrent(theDevice, (UInt32) mode)) && depth != 0 && HasDepth(theDevice, depth, 0, 0);
-	if (!*modeOk && switchFlags && depth != 0)
-		*switchFlags |= 1 << 1;  // kDepthNotAvailableBit
+	if (switchFlags) {
+		// a mode the screen can be in needs no confirmation by the user (kNoSwitchConfirmBit, bit 0: programs read a mode that has
+		// it as usable); a depth the screen does not have in that mode is reported as kDepthNotAvailableBit (bit 1)
+		if (*modeOk)
+			*switchFlags |= 1 << 0;
+		else if (depth != 0)
+			*switchFlags |= 1 << 1;
+	}
 	return noErr;
 }
 

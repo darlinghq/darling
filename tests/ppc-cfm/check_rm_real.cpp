@@ -26,6 +26,7 @@
 extern "C" {
 #include "cfm_file.h"
 #include "cfm_host_posix.h"
+#include "cfm_low_probe.h"
 #include "cfm_resfork.h"
 #include "cfm_tmp.h"
 }
@@ -62,6 +63,12 @@ extern "C" ssize_t cfm_test_getxattr(const char *path, const char *name, void *v
 	if (size != 0)
 		memcpy(value, it->second.data(), size < it->second.size() ? size : it->second.size());
 	return (ssize_t)it->second.size();
+}
+
+extern "C" int cfm_test_setxattr(const char*, const char*, const void*, size_t, uint32_t, int)
+{
+	errno = ENOTSUP;
+	return -1;
 }
 
 // ---- the Resource Manager as far as the launcher uses it: the open resource files, and the current one ----
@@ -230,6 +237,8 @@ static void check_found(const char *what)
 
 int main()
 {
+	if (!cfm_test_has_low_space(0x50000000u))
+		return 77;
 	char path[TMP_PATH], err[200];
 	std::vector<uint8_t> fork = app_fork_bytes(), file;
 

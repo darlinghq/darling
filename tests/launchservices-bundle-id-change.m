@@ -5,7 +5,9 @@
 // Exits 1 on a failure.
 #import <Cocoa/Cocoa.h>
 #import <CoreServices/CoreServices.h>
+#include <dlfcn.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -45,9 +47,21 @@ static void writeInfo(NSString *app, NSString *identifier)
     [info writeToFile: [app stringByAppendingPathComponent: @"Contents/Info.plist"] atomically: YES];
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
     @autoreleasepool {
+        BOOL withOptions = argc == 2 && strcmp(argv[1], "--with-options") == 0;
+        OSStatus (*registerWithOptions)(CFURLRef, CFOptionFlags) = NULL;
+        if (withOptions) {
+            report(@"registration with options is exported",
+                (registerWithOptions = dlsym(RTLD_DEFAULT, "_LSRegisterURLWithOptions")) != NULL);
+            if (!registerWithOptions)
+                return 1;
+            report(@"a null URL is rejected", registerWithOptions(NULL, 0) == paramErr);
+            report(@"a non-file URL is rejected", registerWithOptions(
+                (CFURLRef)[NSURL URLWithString:@"https://example.invalid/IdChange.app"], 0) == paramErr);
+        }
+
         NSFileManager *fm = [NSFileManager defaultManager];
         NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:
             [NSString stringWithFormat: @"idchange.%d", getpid()]];
@@ -58,14 +72,26 @@ int main(void)
         chmod([exe fileSystemRepresentation], 0755);
         NSString *oldId = [NSString stringWithFormat: @"org.example.idchange.old%d", getpid()];
         NSString *newId = [NSString stringWithFormat: @"org.example.idchange.new%d", getpid()];
+        CFURLRef appURL = (CFURLRef)[NSURL fileURLWithPath:app];
 
+        if (withOptions) {
+            CFURLRef absent = (CFURLRef)[NSURL fileURLWithPath:[root stringByAppendingPathComponent:@"Absent.app"]];
+            report(@"a missing bundle returns file not found", registerWithOptions(absent, 0) == fnfErr);
+        }
         writeInfo(app, oldId);
-        LSRegisterURL((CFURLRef) [NSURL fileURLWithPath: app], true);
-        if (!waitFor(oldId, app, YES))
-            printf("SKIP: the test application was not registered\n");
-        else {
+        OSStatus registration = withOptions ? registerWithOptions(appURL, 0) : LSRegisterURL(appURL, true);
+        if (withOptions)
+            report(@"registering a bundle returns success", registration == noErr);
+        if (!waitFor(oldId, app, YES)) {
+            if (withOptions)
+                report(@"the registration is visible by bundle identifier", NO);
+            else
+                printf("SKIP: the test application was not registered\n");
+        } else {
             writeInfo(app, newId);
-            LSRegisterURL((CFURLRef) [NSURL fileURLWithPath: app], true);
+            registration = withOptions ? registerWithOptions(appURL, 1) : LSRegisterURL(appURL, true);
+            if (withOptions)
+                report(@"registering a changed bundle returns success", registration == noErr);
             report(@"the application is found by its new identifier", waitFor(newId, app, YES));
             report(@"the application is no longer found by its old identifier", waitFor(oldId, app, NO));
         }

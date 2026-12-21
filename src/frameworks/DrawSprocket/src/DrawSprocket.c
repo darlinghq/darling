@@ -1,235 +1,434 @@
+/*
+ This file is part of Darling.
 
-#pragma GCC visibility push(hidden)
+ Copyright (C) 2026 Lubos Dolezel
 
-#include <stdio.h>
-#include <string.h>
+ Darling is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+*/
+
+#include <DrawSprocket/DrawSprocket.h>
+#include <HIToolbox/Events.h>
+#include <HIToolbox/MacWindows.h>
+#include <QD/QD.h>
 #include <stdlib.h>
 
-#include <Carbon/Carbon.h>
-#include "MacTypes.h"
+#define FW_EXPORT __attribute__((visibility("default")))
+#define DSP_CONTEXT_MAGIC FOUR_CHAR_CODE('DSpC')
 
-#define FW_EXPORT __attribute__ ((visibility ("default")))
+struct OpaqueDSpContextReference {
+	UInt32 magic;
+	struct OpaqueDSpContextReference *next;
+	DSpContextAttributes attributes;
+	DisplayIDType displayID;
+	DSpContextState state;
+	Boolean reserved;
+	WindowRef window;
+};
 
-typedef UInt32 DisplayIDType;
+static DSpContextReference gContexts;
+static DSpContextReference gCurrent;
+static Boolean gStarted;
+static RGBColor gBlankingColor;
 
-typedef void* DSpContextReference;
-typedef const void* DSpContextReferenceConst;
-typedef void* DSpContextAttributesPtr;
-
-typedef uint8_t DSpBufferKind;
-typedef uint8_t DSpContextState;
-
-typedef void* DSpCallbackUPP;
-
-static int verbose = 0;
-
-__attribute__((constructor))
-static void initme(void) {
-    verbose = getenv("STUB_VERBOSE") != NULL;
+static Boolean valid(DSpContextReferenceConst context)
+{
+	return context && context->magic == DSP_CONTEXT_MAGIC;
 }
 
-FW_EXPORT OSStatus DSpContext_Dispose(DSpContextReference ref)
+static void displayDefaults(DSpContextAttributes *attributes)
 {
-   if (verbose) puts("STUB: DSpContext_Dispose called");
-   return 0;
+#ifndef __LP64__
+	GDHandle device = GetMainDevice();
+	if ((!attributes->displayWidth || !attributes->displayHeight) && device && *device) {
+		Rect bounds = (*device)->gdRect;
+		if (!attributes->displayWidth)
+			attributes->displayWidth = (UInt32)(bounds.right - bounds.left);
+		if (!attributes->displayHeight)
+			attributes->displayHeight = (UInt32)(bounds.bottom - bounds.top);
+	}
+#endif
+	if (!attributes->displayWidth)
+		attributes->displayWidth = 640;
+	if (!attributes->displayHeight)
+		attributes->displayHeight = 480;
+	if (!attributes->frequency)
+		attributes->frequency = 60 << 16;
+	if (!attributes->displayBestDepth)
+		attributes->displayBestDepth = 32;
+	if (!attributes->backBufferBestDepth)
+		attributes->backBufferBestDepth = attributes->displayBestDepth;
+	if (!attributes->displayDepthMask)
+		attributes->displayDepthMask = kDSpDepthMask_32;
+	if (!attributes->backBufferDepthMask)
+		attributes->backBufferDepthMask = attributes->displayDepthMask;
+	if (!attributes->pageCount)
+		attributes->pageCount = 1;
 }
 
-FW_EXPORT OSStatus DSpContext_FadeGamma(DSpContextReference ref, SInt32 a, RGBColor *b)
+static OSStatus makeWindow(DSpContextReference context)
 {
-   if (verbose) puts("STUB: DSpContext_FadeGamma called");
-   return 0;
+#ifdef __LP64__
+	(void)context;
+	return paramErr;
+#else
+	if (context->window)
+		return noErr;
+	if (context->attributes.displayWidth > 32767 || context->attributes.displayHeight > 32767)
+		return paramErr;
+	Rect bounds = { 0, 0, (SInt16)context->attributes.displayHeight, (SInt16)context->attributes.displayWidth };
+	OSStatus status = CreateNewWindow(kPlainWindowClass,
+		kWindowNoShadowAttribute | kWindowNoConstrainAttribute,
+		&bounds, &context->window);
+	if (status != noErr)
+		return status;
+	ShowWindow(context->window);
+	SelectWindow(context->window);
+	return noErr;
+#endif
 }
 
-FW_EXPORT OSStatus DSpContext_FadeGammaIn(DSpContextReference ref, RGBColor *a)
+static OSStatus withPoint(DSpContextReferenceConst context, Point *point, Boolean toLocal)
 {
-   if (verbose) puts("STUB: DSpContext_FadeGammaIn called");
-   return 0;
-}
-
-FW_EXPORT OSStatus DSpContext_FadeGammaOut(DSpContextReference ref, RGBColor *a)
-{
-   if (verbose) puts("STUB: DSpContext_FadeGammaOut called");
-   return 0;
-}
-
-FW_EXPORT OSStatus DSpContext_GetAttributes(DSpContextReferenceConst ref, DSpContextAttributesPtr a)
-{
-   if (verbose) puts("STUB: DSpContext_GetAttributes called");
-   return 0;
-}
-
-FW_EXPORT OSStatus DSpContext_GetBackBuffer(DSpContextReference ref, DSpBufferKind a, CGrafPtr *b)
-{
-   if (verbose) puts("STUB: DSpContext_GetBackBuffer called");
-   return 0;
-}
-
-FW_EXPORT OSStatus DSpContext_GetCLUTEntries(DSpContextReferenceConst ref, ColorSpec *a, UInt16 b, UInt16 c)
-{
-   if (verbose) puts("STUB: DSpContext_GetCLUTEntries called");
-   return 0;
-}
-
-FW_EXPORT OSStatus DSpContext_GetDisplayID(DSpContextReferenceConst ref, DisplayIDType *a)
-{
-   if (verbose) puts("STUB: DSpContext_GetDisplayID called");
-   return 0;
-}
-
-FW_EXPORT OSStatus DSpContext_GetFrontBuffer(DSpContextReferenceConst ref, CGrafPtr *a)
-{
-   if (verbose) puts("STUB: DSpContext_GetFrontBuffer called");
-   return 0;
-}
-
-FW_EXPORT OSStatus DSpContext_GetMonitorFrequency(DSpContextReferenceConst ref, Fixed *a)
-{
-   if (verbose) puts("STUB: DSpContext_GetMonitorFrequency called");
-   return 0;
-}
-
-FW_EXPORT OSStatus DSpContext_GetState(DSpContextReferenceConst ref, DSpContextState *a)
-{
-   if (verbose) puts("STUB: DSpContext_GetState called");
-   return 0;
-}
-
-FW_EXPORT OSStatus DSpContext_GlobalToLocal(DSpContextReferenceConst ref, Point *a)
-{
-   if (verbose) puts("STUB: DSpContext_GlobalToLocal called");
-   return 0;
-}
-
-FW_EXPORT OSStatus DSpContext_IsBusy(DSpContextReferenceConst ref, Boolean *a)
-{
-   if (verbose) puts("STUB: DSpContext_IsBusy called");
-   return 0;
-}
-
-FW_EXPORT OSStatus DSpContext_LocalToGlobal(DSpContextReferenceConst ref, Point *a)
-{
-   if (verbose) puts("STUB: DSpContext_LocalToGlobal called");
-   return 0;
-}
-
-FW_EXPORT OSStatus DSpContext_Queue(DSpContextReference ref, DSpContextReference ref2, DSpContextAttributesPtr a)
-{
-   if (verbose) puts("STUB: DSpContext_Queue called");
-   return 0;
-}
-
-FW_EXPORT OSStatus DSpContext_Release(DSpContextReference ref)
-{
-   if (verbose) puts("STUB: DSpContext_Release called");
-   return 0;
-}
-
-FW_EXPORT OSStatus DSpContext_Reserve(DSpContextReference ref, DSpContextAttributesPtr a)
-{
-   if (verbose) puts("STUB: DSpContext_Reserve called");
-   return 0;
-}
-const
-FW_EXPORT OSStatus DSpContext_SetCLUTEntries(DSpContextReference ref, const ColorSpec *a, UInt16 b, UInt16 c)
-{
-   if (verbose) puts("STUB: DSpContext_SetCLUTEntries called");
-   return 0;
-}
-
-FW_EXPORT OSStatus DSpContext_SetState(DSpContextReference ref, DSpContextState a)
-{
-   if (verbose) puts("STUB: DSpContext_SetState called");
-   return 0;
-}
-
-FW_EXPORT OSStatus DSpContext_SwapBuffers(DSpContextReference ref, DSpCallbackUPP a, void *b)
-{
-   if (verbose) puts("STUB: DSpContext_SwapBuffers called");
-   return 0;
-}
-
-FW_EXPORT OSStatus DSpContext_Switch(DSpContextReference ref, DSpContextReference ref2)
-{
-   if (verbose) puts("STUB: DSpContext_Switch called");
-   return 0;
-}
-
-FW_EXPORT OSStatus DSpFindBestContext(DSpContextAttributesPtr a, DSpContextReference *ref)
-{
-   if (verbose) puts("STUB: DSpFindBestContext called");
-   return 0;
-}
-
-FW_EXPORT OSStatus DSpFindBestContextOnDisplayID(DSpContextAttributesPtr a, DSpContextReference *b, DisplayIDType c)
-{
-   if (verbose) puts("STUB: DSpFindBestContextOnDisplayID called");
-   return 0;
-}
-
-FW_EXPORT OSStatus DSpFindContextFromPoint(Point a, DSpContextReference *ref)
-{
-   if (verbose) puts("STUB: DSpFindContextFromPoint called");
-   return 0;
-}
-
-FW_EXPORT OSStatus DSpGetCurrentContext(DisplayIDType typeID, DSpContextReference *ref)
-{
-   if (verbose) puts("STUB: DSpGetCurrentContext called");
-   return 0;
-}
-
-FW_EXPORT OSStatus DSpGetFirstContext(DisplayIDType typeID, DSpContextReference *ref)
-{
-   if (verbose) puts("STUB: DSpGetFirstContext called");
-   return 0;
-}
-
-FW_EXPORT OSStatus DSpGetMouse(Point *a)
-{
-   if (verbose) puts("STUB: DSpGetMouse called");
-   return 0;
-}
-
-FW_EXPORT OSStatus DSpGetNextContext(DSpContextReference ref, DSpContextReference *ref2)
-{
-   if (verbose) puts("STUB: DSpGetNextContext called");
-   return 0;
-}
-
-FW_EXPORT NumVersion DSpGetVersion(void)
-{
-   if (verbose) puts("STUB: DSpGetVersion called");
-   NumVersion ret;
-   return ret;
-}
-
-FW_EXPORT OSStatus DSpProcessEvent(EventRecord *a, Boolean *b)
-{
-   if (verbose) puts("STUB: DSpProcessEvent called");
-   return 0;
-}
-
-FW_EXPORT OSStatus DSpSetBlankingColor(const RGBColor * a)
-{
-   if (verbose) puts("STUB: DSpSetBlankingColor called");
-   return 0;
-}
-
-FW_EXPORT OSStatus DSpSetDebugMode(Boolean a)
-{
-   if (verbose) puts("STUB: DSpSetDebugMode called");
-   return 0;
-}
-
-FW_EXPORT OSStatus DSpShutdown(void)
-{
-   if (verbose) puts("STUB: DSpShutdown called");
-   return 0;
+#ifdef __LP64__
+	(void)context;
+	(void)point;
+	(void)toLocal;
+	return paramErr;
+#else
+	if (!valid(context) || !point || !context->window)
+		return paramErr;
+	CGrafPtr saved;
+	GDHandle device;
+	GetGWorld(&saved, &device);
+	SetPort(GetWindowPort(context->window));
+	if (toLocal)
+		GlobalToLocal(point);
+	else
+		LocalToGlobal(point);
+	SetGWorld(saved, device);
+	return noErr;
+#endif
 }
 
 FW_EXPORT OSStatus DSpStartup(void)
 {
-   if (verbose) puts("STUB: DSpStartup called");
-   return 0;
+	gStarted = true;
+	return noErr;
 }
 
+FW_EXPORT OSStatus DSpShutdown(void)
+{
+	while (gContexts)
+		DSpContext_Dispose(gContexts);
+	gStarted = false;
+	return noErr;
+}
+
+FW_EXPORT NumVersion DSpGetVersion(void)
+{
+	NumVersion version;
+	version.majorRev = 1;
+	version.minorAndBugRev = 0x70;
+	version.stage = 0x80;
+	version.nonRelRev = 0;
+	return version;
+}
+
+FW_EXPORT OSStatus DSpFindBestContextOnDisplayID(DSpContextAttributesPtr desired,
+	DSpContextReference *outContext, DisplayIDType displayID)
+{
+	if (!gStarted || !desired || !outContext)
+		return paramErr;
+	*outContext = NULL;
+	DSpContextReference context = calloc(1, sizeof(*context));
+	if (!context)
+		return memFullErr;
+	context->magic = DSP_CONTEXT_MAGIC;
+	context->attributes = *desired;
+	displayDefaults(&context->attributes);
+	context->displayID = displayID ? displayID : 1;
+	context->state = kDSpContextState_Inactive;
+	context->next = gContexts;
+	gContexts = context;
+	*outContext = context;
+	return noErr;
+}
+
+FW_EXPORT OSStatus DSpFindBestContext(DSpContextAttributesPtr desired, DSpContextReference *context)
+{
+	return DSpFindBestContextOnDisplayID(desired, context, 1);
+}
+
+FW_EXPORT OSStatus DSpGetFirstContext(DisplayIDType displayID, DSpContextReference *context)
+{
+	if (!context)
+		return paramErr;
+	*context = gContexts;
+	while (*context && displayID && (*context)->displayID != displayID)
+		*context = (*context)->next;
+	return *context ? noErr : paramErr;
+}
+
+FW_EXPORT OSStatus DSpGetNextContext(DSpContextReference current, DSpContextReference *context)
+{
+	if (!valid(current) || !context)
+		return paramErr;
+	*context = current->next;
+	return *context ? noErr : paramErr;
+}
+
+FW_EXPORT OSStatus DSpGetCurrentContext(DisplayIDType displayID, DSpContextReference *context)
+{
+	if (!context)
+		return paramErr;
+	*context = valid(gCurrent) && (!displayID || gCurrent->displayID == displayID) ? gCurrent : NULL;
+	return *context ? noErr : paramErr;
+}
+
+FW_EXPORT OSStatus DSpContext_Reserve(DSpContextReference context, DSpContextAttributesPtr desired)
+{
+	if (!valid(context))
+		return paramErr;
+	if (desired) {
+		context->attributes = *desired;
+		displayDefaults(&context->attributes);
+	}
+	OSStatus status = makeWindow(context);
+	if (status != noErr)
+		return status;
+	context->reserved = true;
+	gCurrent = context;
+	return noErr;
+}
+
+FW_EXPORT OSStatus DSpContext_Release(DSpContextReference context)
+{
+	if (!valid(context))
+		return paramErr;
+	context->reserved = false;
+	context->state = kDSpContextState_Inactive;
+	if (context->window)
+		HideWindow(context->window);
+	if (gCurrent == context)
+		gCurrent = NULL;
+	return noErr;
+}
+
+FW_EXPORT OSStatus DSpContext_Dispose(DSpContextReference context)
+{
+	if (!valid(context))
+		return paramErr;
+	DSpContextReference *link = &gContexts;
+	while (*link && *link != context)
+		link = &(*link)->next;
+	if (*link)
+		*link = context->next;
+	if (gCurrent == context)
+		gCurrent = NULL;
+	if (context->window)
+		DisposeWindow(context->window);
+	context->magic = 0;
+	free(context);
+	return noErr;
+}
+
+FW_EXPORT OSStatus DSpContext_GetAttributes(DSpContextReferenceConst context, DSpContextAttributesPtr attributes)
+{
+	if (!valid(context) || !attributes)
+		return paramErr;
+	*attributes = context->attributes;
+	return noErr;
+}
+
+FW_EXPORT OSStatus DSpContext_GetDisplayID(DSpContextReferenceConst context, DisplayIDType *displayID)
+{
+	if (!valid(context) || !displayID)
+		return paramErr;
+	*displayID = context->displayID;
+	return noErr;
+}
+
+FW_EXPORT OSStatus DSpContext_SetState(DSpContextReference context, DSpContextState state)
+{
+	if (!valid(context) || state < kDSpContextState_Active || state > kDSpContextState_Inactive)
+		return paramErr;
+	if (state == kDSpContextState_Active) {
+		OSStatus status = makeWindow(context);
+		if (status != noErr)
+			return status;
+		ShowWindow(context->window);
+		SelectWindow(context->window);
+		gCurrent = context;
+	} else if (context->window) {
+		HideWindow(context->window);
+		if (gCurrent == context)
+			gCurrent = NULL;
+	}
+	context->state = state;
+	return noErr;
+}
+
+FW_EXPORT OSStatus DSpContext_GetState(DSpContextReferenceConst context, DSpContextState *state)
+{
+	if (!valid(context) || !state)
+		return paramErr;
+	*state = context->state;
+	return noErr;
+}
+
+FW_EXPORT OSStatus DSpContext_IsBusy(DSpContextReferenceConst context, Boolean *busy)
+{
+	if (!valid(context) || !busy)
+		return paramErr;
+	*busy = false;
+	return noErr;
+}
+
+FW_EXPORT OSStatus DSpContext_GetFrontBuffer(DSpContextReferenceConst context, CGrafPtr *buffer)
+{
+	if (!buffer)
+		return paramErr;
+	*buffer = NULL;
+	if (!valid(context) || !context->window)
+		return paramErr;
+#ifdef __LP64__
+	return paramErr;
+#else
+	*buffer = GetWindowPort(context->window);
+	return *buffer ? noErr : paramErr;
+#endif
+}
+
+FW_EXPORT OSStatus DSpContext_GetBackBuffer(DSpContextReference context, DSpBufferKind kind, CGrafPtr *buffer)
+{
+	if (kind != kDSpBufferKind_Normal)
+		return paramErr;
+	return DSpContext_GetFrontBuffer(context, buffer);
+}
+
+FW_EXPORT OSStatus DSpContext_GetMonitorFrequency(DSpContextReferenceConst context, Fixed *frequency)
+{
+	if (!valid(context) || !frequency)
+		return paramErr;
+	*frequency = context->attributes.frequency;
+	return noErr;
+}
+
+FW_EXPORT OSStatus DSpContext_GlobalToLocal(DSpContextReferenceConst context, Point *point)
+{
+	return withPoint(context, point, true);
+}
+
+FW_EXPORT OSStatus DSpContext_LocalToGlobal(DSpContextReferenceConst context, Point *point)
+{
+	return withPoint(context, point, false);
+}
+
+FW_EXPORT OSStatus DSpContext_Switch(DSpContextReference oldContext, DSpContextReference newContext)
+{
+	if (!valid(oldContext) || !valid(newContext))
+		return paramErr;
+	DSpContext_SetState(oldContext, kDSpContextState_Inactive);
+	return DSpContext_SetState(newContext, kDSpContextState_Active);
+}
+
+FW_EXPORT OSStatus DSpContext_Queue(DSpContextReference parent, DSpContextReference child, DSpContextAttributesPtr desired)
+{
+	(void)parent;
+	return DSpContext_Reserve(child, desired);
+}
+
+FW_EXPORT OSStatus DSpContext_SwapBuffers(DSpContextReference context, DSpCallbackUPP busyProc, void *refCon)
+{
+	(void)busyProc;
+	(void)refCon;
+	if (!valid(context) || !context->window)
+		return paramErr;
+#ifndef __LP64__
+	QDFlushPortBuffer(GetWindowPort(context->window), NULL);
+	return noErr;
+#else
+	return paramErr;
+#endif
+}
+
+FW_EXPORT OSStatus DSpProcessEvent(EventRecord *event, Boolean *processed)
+{
+	(void)event;
+	if (!processed)
+		return paramErr;
+	*processed = false;
+	return noErr;
+}
+
+FW_EXPORT OSStatus DSpFindContextFromPoint(Point point, DSpContextReference *context)
+{
+	(void)point;
+	if (!context)
+		return paramErr;
+	*context = gCurrent;
+	return *context ? noErr : paramErr;
+}
+
+FW_EXPORT OSStatus DSpGetMouse(Point *point)
+{
+	if (!point)
+		return paramErr;
+#ifndef __LP64__
+	GetMouse(point);
+	return noErr;
+#else
+	return paramErr;
+#endif
+}
+
+FW_EXPORT OSStatus DSpSetBlankingColor(const RGBColor *color)
+{
+	if (!color)
+		return paramErr;
+	gBlankingColor = *color;
+	return noErr;
+}
+
+FW_EXPORT OSStatus DSpSetDebugMode(Boolean debugMode)
+{
+	(void)debugMode;
+	return noErr;
+}
+
+FW_EXPORT OSStatus DSpContext_FadeGamma(DSpContextReference context, SInt32 percent, RGBColor *zeroColor)
+{
+	(void)percent;
+	(void)zeroColor;
+	return context == kDSpEveryContext || valid(context) ? noErr : paramErr;
+}
+
+FW_EXPORT OSStatus DSpContext_FadeGammaIn(DSpContextReference context, RGBColor *zeroColor)
+{
+	return DSpContext_FadeGamma(context, 100, zeroColor);
+}
+
+FW_EXPORT OSStatus DSpContext_FadeGammaOut(DSpContextReference context, RGBColor *zeroColor)
+{
+	return DSpContext_FadeGamma(context, 0, zeroColor);
+}
+
+FW_EXPORT OSStatus DSpContext_SetCLUTEntries(DSpContextReference context, const ColorSpec *entries, UInt16 first, UInt16 last)
+{
+	(void)entries;
+	(void)first;
+	(void)last;
+	return valid(context) ? noErr : paramErr;
+}
+
+FW_EXPORT OSStatus DSpContext_GetCLUTEntries(DSpContextReferenceConst context, ColorSpec *entries, UInt16 first, UInt16 last)
+{
+	(void)context;
+	(void)entries;
+	(void)first;
+	(void)last;
+	return paramErr;
+}

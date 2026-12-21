@@ -18,28 +18,104 @@
 */
 
 #import <ModelIO/MDLObject.h>
-#import <darling-stub-forwarding.h>
+#import <ModelIO/MDLObjectContainer.h>
+#import "MDLInternal.h"
+
+#ifdef __LP64__
+@implementation MDLObject {
+    NSString *_name;
+    id<MDLObjectContainerComponent> _children;
+    MDLObject *_parent;
+}
+
+- (instancetype)init
+{
+    if ((self = [super init]))
+    {
+        _name = [@"" copy];
+        _children = [[MDLObjectContainer alloc] init];
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    // The children do not keep their parent alive, so they must forget it
+    for (MDLObject *child in _children)
+    {
+        if (child->_parent == self)
+            child->_parent = nil;
+    }
+    [_name release];
+    [_children release];
+    [super dealloc];
+}
+
+- (NSString *)name
+{
+    return _name;
+}
+
+- (void)setName:(NSString *)name
+{
+    if (_name != name)
+    {
+        [_name release];
+        _name = [name copy];
+    }
+}
+
+- (id<MDLObjectContainerComponent>)children
+{
+    return _children;
+}
+
+// The container the caller gives is the one addChild: adds to, and nil leaves the object without one.
+// Children keep the parent they were last given; they are not removed from another parent's container.
+- (void)setChildren:(id<MDLObjectContainerComponent>)children
+{
+    if (_children == children)
+        return;
+    for (MDLObject *old in _children)
+    {
+        if (old->_parent == self)
+            old->_parent = nil;
+    }
+    [children retain];
+    [_children release];
+    _children = children;
+    for (MDLObject *child in _children)
+        child->_parent = self;
+}
+
+- (MDLObject *)parent
+{
+    return _parent;
+}
+
+- (void)setParent:(MDLObject *)parent
+{
+    _parent = parent;
+}
+
+- (void)addChild:(MDLObject *)child
+{
+    if (child == nil)
+        return;
+    [_children addObject:child];
+    child->_parent = self;
+}
+
+MDL_STUB_FORWARDING
+
+@end
+
+#else
 
 @implementation MDLObject
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-- (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    DarlingStubForwardInvocation(self, anInvocation);
-}
-
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    DarlingStubForwardInvocation(self, anInvocation);
-}
+MDL_STUB_FORWARDING
 
 @end
+
+#endif

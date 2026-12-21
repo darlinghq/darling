@@ -75,6 +75,35 @@ CGSize vImageBuffer_GetSize(const vImage_Buffer *buf) {
     return CGSizeMake(w, h);
 }
 
+vImage_Error vImageCopyBuffer(const vImage_Buffer *src, const vImage_Buffer *dest, size_t pixelSize, vImage_Flags flags) {
+    (void)flags;
+    if (!src || !dest)
+        return kvImageNullPointerArgument;
+    if (dest->width > src->width || dest->height > src->height)
+        return kvImageBufferSizeMismatch;
+    if (!pixelSize || !dest->width || !dest->height)
+        return kvImageNoError;
+    if (!src->data || !dest->data)
+        return kvImageNullPointerArgument;
+
+    size_t rowSize;
+    if (__builtin_mul_overflow(dest->width, pixelSize, &rowSize))
+        return kvImageInvalidParameter;
+    if (rowSize > dest->rowBytes)
+        rowSize = dest->rowBytes;
+    size_t srcSpan, destSpan;
+    if (__builtin_mul_overflow(dest->height - 1, src->rowBytes, &srcSpan) ||
+        __builtin_mul_overflow(dest->height - 1, dest->rowBytes, &destSpan) ||
+        srcSpan > SIZE_MAX - rowSize || destSpan > SIZE_MAX - rowSize)
+        return kvImageInvalidParameter;
+
+    const uint8_t *input = src->data;
+    uint8_t *output = dest->data;
+    for (size_t row = 0; row < dest->height; ++row)
+        memmove(output + row * dest->rowBytes, input + row * src->rowBytes, rowSize);
+    return kvImageNoError;
+}
+
 // ---- vImage_CGImageFormat
 
 uint32_t vImageCGImageFormat_GetComponentCount(const vImage_CGImageFormat *format) {

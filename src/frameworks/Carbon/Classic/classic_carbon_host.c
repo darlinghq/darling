@@ -16,7 +16,7 @@ enum { MEM_ERROR, SET_MEM_ERROR, RES_ERROR, SET_RES_ERROR, CUR_RES_FILE, USE_RES
 	/* from here on the routines of the resource handles of a 24-bit application, all optional */
 	GET_RESOURCE, GET_NAMED_RESOURCE, GET_1_NAMED_RESOURCE, GET_IND_RESOURCE, GET_1_IND_RESOURCE, GET_STRING, GET_CURSOR, GET_PICTURE,
 	GET_ICON, GET_PATTERN, CHANGED_RESOURCE, WRITE_RESOURCE, DETACH_RESOURCE, LOAD_RESOURCE, ADD_RESOURCE, REMOVE_RESOURCE,
-	GET_RES_INFO, SET_RES_INFO, GET_RES_ATTRS, SET_RES_ATTRS, HOME_RES_FILE, GET_RESOURCE_SIZE_ON_DISK, ROUTINE_COUNT };
+	GET_RES_INFO, SET_RES_INFO, GET_RES_ATTRS, SET_RES_ATTRS, HOME_RES_FILE, GET_RESOURCE_SIZE_ON_DISK, SET_PTR_SIZE, NEW_EMPTY_HANDLE, ROUTINE_COUNT };
 
 #define OPTIONAL_FROM LM_GET_RES_LOAD
 
@@ -34,7 +34,7 @@ static const char *const names[] = {
 	[WRITE_RESOURCE] = "WriteResource", [DETACH_RESOURCE] = "DetachResource", [LOAD_RESOURCE] = "LoadResource",
 	[ADD_RESOURCE] = "AddResource", [REMOVE_RESOURCE] = "RemoveResource", [GET_RES_INFO] = "GetResInfo", [SET_RES_INFO] = "SetResInfo",
 	[GET_RES_ATTRS] = "GetResAttrs", [SET_RES_ATTRS] = "SetResAttrs", [HOME_RES_FILE] = "HomeResFile",
-	[GET_RESOURCE_SIZE_ON_DISK] = "GetResourceSizeOnDisk",
+	[GET_RESOURCE_SIZE_ON_DISK] = "GetResourceSizeOnDisk", [SET_PTR_SIZE] = "SetPtrSize", [NEW_EMPTY_HANDLE] = "NewEmptyHandle",
 };
 _Static_assert(sizeof names / sizeof names[0] == ROUTINE_COUNT, "a name for every routine");
 _Static_assert(ROUTINE_COUNT <= CLASSIC_CARBON_ROUTINES, "room for every routine");
@@ -68,6 +68,8 @@ static int8_t c_h_get_state(void *ctx, void *h) { return FN(self(ctx), H_GET_STA
 static void c_h_set_state(void *ctx, void *h, int8_t flags) { FN(self(ctx), H_SET_STATE, void (*)(void *, int8_t))(h, flags); }
 static void c_reallocate_handle(void *ctx, void *h, int32_t size) { FN(self(ctx), REALLOCATE_HANDLE, void (*)(void *, int32_t))(h, size); }
 static void c_empty_handle(void *ctx, void *h) { FN(self(ctx), EMPTY_HANDLE, void (*)(void *))(h); }
+static void c_set_ptr_size(void *ctx, void *p, int32_t size) { FN(self(ctx), SET_PTR_SIZE, void (*)(void *, int32_t))(p, size); }
+static void *c_new_empty_handle(void *ctx) { return FN(self(ctx), NEW_EMPTY_HANDLE, void *(*)(void))(); }
 
 static void *c_new_handle(void *ctx, int32_t size, int clear)
 {
@@ -99,6 +101,13 @@ static void *c_new_ptr(void *ctx, int32_t size, int clear)
 }
 
 /* ---- the Resource Manager on Carbon handles (classic_res_ops) ---- */
+
+static void *r_new_handle(void *ctx, int32_t size)
+{
+	struct classic_carbon_host *c = self(ctx);
+
+	return FN(c, NEW_HANDLE, void *(*)(int32_t))(size);
+}
 
 static void *r_get(void *ctx, enum classic_res_get which, uint32_t type, int32_t arg, const uint8_t *name)
 {
@@ -174,7 +183,8 @@ enum classic_status classic_carbon_host_bind(struct classic_carbon_host *c, cons
 	*c = (struct classic_carbon_host){
 		.carbon = { .ctx = c, c_mem_error, c_set_mem_error, c_res_error, c_set_res_error, c_cur_res_file, c_use_res_file,
 			c_res_load, c_set_res_load, c_new_handle, c_new_ptr, c_dispose_handle, c_dispose_ptr, c_set_handle_size,
-			c_handle_size, c_release_resource, c_h_get_state, c_h_set_state, c_reallocate_handle, c_empty_handle },
+			c_handle_size, c_release_resource, c_h_get_state, c_h_set_state, c_reallocate_handle, c_empty_handle, c_set_ptr_size,
+			c_new_empty_handle },
 		.address_limit = DEFAULT_ADDRESS_LIMIT,
 	};
 	if (!host->find_routine)
@@ -190,8 +200,12 @@ enum classic_status classic_carbon_host_bind(struct classic_carbon_host *c, cons
 		c->carbon.reallocate_handle = NULL;
 	if (!c->fn[EMPTY_HANDLE])
 		c->carbon.empty_handle = NULL;
+	if (!c->fn[SET_PTR_SIZE])
+		c->carbon.set_ptr_size = NULL;
+	if (!c->fn[NEW_EMPTY_HANDLE])
+		c->carbon.new_empty_handle = NULL;
 	c->res = (struct classic_res_ops){ .ctx = c, r_get, r_changed, r_write, r_detach, r_load, r_add, r_remove, r_get_info, r_set_info,
-		r_get_attrs, r_set_attrs, r_home_file, r_size_on_disk };
+		r_get_attrs, r_set_attrs, r_home_file, r_size_on_disk, r_new_handle };
 	return CLASSIC_OK;
 }
 

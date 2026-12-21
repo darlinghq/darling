@@ -7,6 +7,8 @@ set(CarbonCore_SRCS
 	StringCompare.cpp
 	MacMemory.cpp
 	MacRecordHeap.c
+	Collections.cpp
+	LegacyText.cpp
 	MixedModeCallable.c
 	MacLocales.cpp
 	UnicodeUtilities.cpp
@@ -73,6 +75,12 @@ add_framework(CarbonCore
 		icucore
 		iconv
 )
+
+if (ENABLE_TESTS AND "i386" IN_LIST DARLING_ARCHS)
+	add_darling_executable(carboncore_classic_alias_test ARCHS i386 SOURCES
+		${CMAKE_SOURCE_DIR}/tests/src/carboncore_classic_alias.c)
+	target_link_libraries(carboncore_classic_alias_test CarbonCore)
+endif()
 
 # The ppc slice (opt-in, see cmake/darling_ppc.cmake): the same sources, built with the GCC cross toolchain
 if (DARLING_PPC)

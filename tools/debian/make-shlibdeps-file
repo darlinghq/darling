@@ -4,12 +4,15 @@ set -e
 
 PATH="$(pwd)/debbuild/src/buildtools:${PATH}"
 
-if ! LIBS="$(elfdep "$2" 2>&1)"; then
-    exit
+if ! DEPS="$(elfdep --classify "$3" 2>/dev/null)"; then
+    exit 0
 fi
 
-ARGS=''
-
-for lib in ${LIBS}; do
-    printf " -l:${lib}" >> "$1"
-done
+if [ -n "${DEPS}" ]; then
+    printf '%s\n' "${DEPS}" | while read -r kind lib; do
+        case "$kind" in
+            required) printf ' -l:%s' "$lib" >> "$1" ;;
+            optional) printf ' -l:%s' "$lib" >> "$2" ;;
+        esac
+    done
+fi

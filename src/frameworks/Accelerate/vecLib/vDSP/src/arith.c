@@ -883,3 +883,71 @@ void NAME(T* __C, vDSP_Stride __IC, vDSP_Length __N) \
 
 VDSP_VRVRS(vDSP_vrvrs, float)
 VDSP_VRVRS(vDSP_vrvrsD, double)
+
+#define DEFINE_INTERPOLATE(NAME, T) \
+void NAME(const T* A, vDSP_Stride IA, const T* B, vDSP_Stride IB, const T* C, \
+          T* D, vDSP_Stride ID, vDSP_Length N) \
+{ \
+    if (N == 0) \
+        return; \
+    T scale = *C; \
+    for (vDSP_Length i = 0; i < N; ++i) { \
+        T a = A[(vDSP_Stride)i * IA]; \
+        T b = B[(vDSP_Stride)i * IB]; \
+        D[(vDSP_Stride)i * ID] = a + scale * (b - a); \
+    } \
+}
+
+DEFINE_INTERPOLATE(vDSP_vintb, float)
+DEFINE_INTERPOLATE(vDSP_vintbD, double)
+
+#define DEFINE_LOOKUP_INTERPOLATION(NAME, T, TRUNC) \
+void NAME(const T* A, const T* B, vDSP_Stride IB, T* C, vDSP_Stride IC, \
+          vDSP_Length N, vDSP_Length M) \
+{ \
+    for (vDSP_Length i = 0; i < N; ++i) { \
+        T position = B[(vDSP_Stride)i * IB]; \
+        T whole = TRUNC(position); \
+        T result = NAN; \
+        /* Only the documented interval may read the next table element. */ \
+        if (M >= 2 && whole >= 0 && whole < (T)SIZE_MAX) { \
+            vDSP_Length index = (vDSP_Length)whole; \
+            if (index <= M - 2) { \
+                T low = A[index]; \
+                result = low + (position - whole) * (A[index + 1] - low); \
+            } \
+        } \
+        C[(vDSP_Stride)i * IC] = result; \
+    } \
+}
+
+DEFINE_LOOKUP_INTERPOLATION(vDSP_vlint, float, truncf)
+DEFINE_LOOKUP_INTERPOLATION(vDSP_vlintD, double, trunc)
+
+#define DEFINE_VECTOR_HYPOTENUSE(NAME, T, SQRT) \
+void NAME(const T* A, vDSP_Stride IA, const T* B, vDSP_Stride IB, \
+          T* C, vDSP_Stride IC, vDSP_Length N) \
+{ \
+    for (vDSP_Length i = 0; i < N; ++i) { \
+        T x = A[(vDSP_Stride)i * IA]; \
+        T y = B[(vDSP_Stride)i * IB]; \
+        C[(vDSP_Stride)i * IC] = SQRT(x * x + y * y); \
+    } \
+}
+
+DEFINE_VECTOR_HYPOTENUSE(vDSP_vdist, float, sqrtf)
+DEFINE_VECTOR_HYPOTENUSE(vDSP_vdistD, double, sqrt)
+
+#define DEFINE_VECTOR_POINT_DISTANCE(NAME, T, SQRT) \
+void NAME(const T* A, vDSP_Stride IA, const T* B, vDSP_Stride IB, const T* C, vDSP_Stride IC, \
+          const T* D, vDSP_Stride ID, T* E, vDSP_Stride IE, vDSP_Length N) \
+{ \
+    for (vDSP_Length i = 0; i < N; ++i) { \
+        T x = A[(vDSP_Stride)i * IA] - C[(vDSP_Stride)i * IC]; \
+        T y = B[(vDSP_Stride)i * IB] - D[(vDSP_Stride)i * ID]; \
+        E[(vDSP_Stride)i * IE] = SQRT(x * x + y * y); \
+    } \
+}
+
+DEFINE_VECTOR_POINT_DISTANCE(vDSP_vpythg, float, sqrtf)
+DEFINE_VECTOR_POINT_DISTANCE(vDSP_vpythgD, double, sqrt)

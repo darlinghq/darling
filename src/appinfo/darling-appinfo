@@ -1,0 +1,382 @@
+#!/usr/bin/env python3
+# Copyright (C) 2026 Darling Developers
+"""Report what an .app bundle says about itself: its identity, its executable, its icon and the
+architectures that executable carries, so that a launcher does not have to parse a property list and
+a Mach-O header itself.
+
+Usage: darling-appinfo [--json] [--icon-out FILE] APP...
+
+With --json, one document on standard output:
+
+    {"schema": 1, "apps": [{...}, ...]}
+
+and each app carries the keys path, name, display_name, identifier, version, build,
+minimum_system_version, package_type, executable, executable_relative, executable_source,
+architectures, icon (file, source, png: [[width, height], ...]), warnings and error. A field the
+bundle does not set is null; an app that cannot be read has error set and the process exits 1 while
+the other apps are still reported (like darpath's conversions).
+
+--icon-out writes the largest PNG the icon file embeds, which is what a launcher wants for a desktop
+entry. An .icns that holds no PNG (a JPEG 2000 or one of the older raw formats) cannot be written out
+without a decoder and says so.
+
+Only the host side is touched: no prefix, no container and no guest tooling are needed, because a
+bundle is a directory of ordinary files.
+"""
+
+import argparse
+import json
+import os
+import plistlib
+import struct
+import sys
+from pathlib import Path
+
+SCHEMA = 1
+
+# The Mach-O CPUs, spelled the way the images spell them. A subtype (x86_64h, arm64e) is not told
+# apart: what a launcher needs to know is which slices a runtime could execute.
+CPU_TYPES = {
+    6: "m68k",
+    7: "i386",
+    12: "arm",
+    18: "ppc",
+    0x01000007: "x86_64",
+    0x0100000C: "arm64",
+    0x01000012: "ppc64",
+}
+
+FAT_MAGICS = {
+    0xCAFEBABE: ("big", 20),   # 32-bit fat
+    0xCAFEBABF: ("big", 32),   # 64-bit fat, 32-byte entries
+    0xBEBAFECA: ("little", 20),
+    0xBFBAFECA: ("little", 32),
+}
+
+THIN_MAGICS = {
+    0xFEEDFACE: ("big", 32),   # 32-bit Mach-O
+    0xFEEDFACF: ("big", 64),   # 64-bit Mach-O
+    0xCEFAEDFE: ("little", 32),
+    0xCFFAEDFE: ("little", 64),
+}
+
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+# The icon types that hold a PNG, with the pixel size each is meant for. The size in the file wins
+# over this table; it is only a hint for what is worth writing out.
+ICNS_PNG_TYPES = {b"ic07", b"ic08", b"ic09", b"ic10", b"ic11", b"ic12", b"ic13", b"ic14", b"icp4",
+                  b"icp5", b"icp6", b"icp7"}
+
+MAX_FAT_SLICES = 64
+
+
+def first_of(plist, *keys):
+    """The first key the property list actually sets, or None."""
+    for key in keys:
+        value = plist.get(key)
+        if isinstance(value, str) and value:
+            return value
+    return None
+
+
+def read_plist(path):
+    with open(path, "rb") as handle:
+        return plistlib.load(handle)
+
+
+def bundle_executable(bundle, plist):
+    """The executable inside the bundle, what named it, and why it is missing when it is."""
+    contents = bundle / "Contents"
+    name = first_of(plist, "CFBundleExecutable", "NSExecutable")
+    source = "CFBundleExecutable" if plist.get("CFBundleExecutable") else "NSExecutable"
+    if name is None:
+        # A bundle without either key is named by the bundle itself (that is what the loader does).
+        name = bundle.name[:-4] if bundle.name.endswith(".app") else bundle.name
+        source = "bundle name"
+
+    # The name may carry a path (an executable in a subdirectory is unusual but allowed).
+    candidate = contents / "MacOS" / name
+    if candidate.is_file():
+        return candidate, source, None
+    return candidate, source, "no executable at %s (named by %s)" % (candidate, source)
+
+
+def macho_architectures(path):
+    """The CPU names of a Mach-O, fat or thin, or None when the file is not a Mach-O."""
+    try:
+        with open(path, "rb") as handle:
+            header = handle.read(8)
+            if len(header) < 8:
+                return None
+            magic = struct.unpack(">I", header[:4])[0]
+
+            if magic in FAT_MAGICS:
+                byte_order, entry_size = FAT_MAGICS[magic]
+                count = struct.unpack(">I" if byte_order == "big" else "<I", header[4:8])[0]
+                if count > MAX_FAT_SLICES:
+                    return None
+                names = []
+                for _ in range(count):
+                    entry = handle.read(entry_size)
+                    if len(entry) < entry_size:
+                        break
+                    cpu = struct.unpack((">" if byte_order == "big" else "<") + "I", entry[:4])[0]
+                    name = CPU_TYPES.get(cpu)
+                    if name is not None and name not in names:
+                        names.append(name)
+                return names
+
+            if magic in THIN_MAGICS:
+                # A thin Mach-O names its CPU right after the magic word.
+                byte_order, _ = THIN_MAGICS[magic]
+                cpu = struct.unpack((">" if byte_order == "big" else "<") + "I", header[4:8])[0]
+                name = CPU_TYPES.get(cpu)
+                return [name] if name is not None else []
+
+            return None
+    except OSError:
+        return None
+
+
+def icns_pngs(path):
+    """The PNG entries of an .icns: a list of (width, height, bytes). An unreadable or foreign file
+    is an empty list."""
+    entries = []
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return entries
+
+    if len(data) < 8 or data[:4] != b"icns":
+        return entries
+
+    offset = 8
+    while offset + 8 <= len(data):
+        kind = data[offset:offset + 4]
+        length = struct.unpack(">I", data[offset + 4:offset + 8])[0]
+        if length < 8 or offset + length > len(data):
+            break
+        payload = data[offset + 8:offset + length]
+        offset += length
+
+        if kind not in ICNS_PNG_TYPES or not payload.startswith(PNG_SIGNATURE):
+            continue
+        if len(payload) < 24 or payload[12:16] != b"IHDR":
+            continue
+        width, height = struct.unpack(">II", payload[16:24])
+        entries.append((width, height, payload))
+
+    return entries
+
+
+def find_icon(bundle, plist):
+    """The icon file, what named it, and a warning when it could not be found."""
+    contents = bundle / "Contents"
+    resources = contents / "Resources"
+    name = first_of(plist, "CFBundleIconFile")
+    source = "CFBundleIconFile"
+    if name is None:
+        name = first_of(plist, "CFBundleIconName")
+        source = "CFBundleIconName"
+        if name is not None:
+            # An icon name belongs to an asset catalog; a loose file of that name is a fallback for
+            # bundles that ship one anyway.
+            for candidate in (resources / (name + ".icns"), resources / name):
+                if candidate.is_file():
+                    return candidate, source, None
+            return None, source, "the bundle names the icon %r, which is in an asset catalog or missing" % name
+
+    if name is not None:
+        for candidate in (resources / name, resources / (name + ".icns")):
+            if candidate.is_file():
+                return candidate, source, None
+        return None, source, "the bundle names the icon %r, which is not in Contents/Resources" % name
+
+    # Nothing is named: a single .icns in Resources is the icon by convention.
+    if resources.is_dir():
+        found = sorted(resources.glob("*.icns"))
+        if len(found) == 1:
+            return found[0], "the only icon in Resources", None
+        if len(found) > 1:
+            return None, "none", "%d icons in Contents/Resources and none named by the bundle" % len(found)
+    return None, "none", None
+
+
+def describe(bundle):
+    """One app's report. Raises OSError when the bundle cannot be read at all."""
+    bundle = bundle.resolve()
+    contents = bundle / "Contents"
+    report = {
+        "path": str(bundle),
+        "name": None,
+        "display_name": None,
+        "identifier": None,
+        "version": None,
+        "build": None,
+        "minimum_system_version": None,
+        "package_type": None,
+        "executable": None,
+        "executable_relative": None,
+        "executable_source": None,
+        "architectures": None,
+        "icon": None,
+        "warnings": [],
+        "error": None,
+    }
+
+    if not contents.is_dir():
+        report["error"] = "not an application bundle: no Contents directory in %s" % bundle
+        return report
+
+    info = contents / "Info.plist"
+    if not info.is_file():
+        report["error"] = "not an application bundle: no Contents/Info.plist in %s" % bundle
+        return report
+
+    try:
+        plist = read_plist(info)
+    except Exception as error:  # plistlib raises several types, all of them "cannot read it"
+        report["error"] = "cannot read %s: %s" % (info, error)
+        return report
+
+    if not isinstance(plist, dict):
+        report["error"] = "%s does not hold a dictionary" % info
+        return report
+
+    report["name"] = first_of(plist, "CFBundleName", "CFBundleDisplayName") or bundle.name
+    report["display_name"] = first_of(plist, "CFBundleDisplayName")
+    report["identifier"] = first_of(plist, "CFBundleIdentifier")
+    report["version"] = first_of(plist, "CFBundleShortVersionString", "CFBundleVersion")
+    report["build"] = first_of(plist, "CFBundleVersion")
+    report["minimum_system_version"] = first_of(plist, "LSMinimumSystemVersion")
+    report["package_type"] = first_of(plist, "CFBundlePackageType")
+
+    executable, executable_source, executable_error = bundle_executable(bundle, plist)
+    report["executable_source"] = executable_source
+    if executable_error is not None:
+        report["error"] = executable_error
+        return report
+
+    report["executable"] = str(executable)
+    report["executable_relative"] = str(executable.relative_to(bundle))
+
+    architectures = macho_architectures(executable)
+    if architectures is None:
+        report["warnings"].append("%s is not a Mach-O file" % executable)
+    else:
+        report["architectures"] = architectures
+
+    icon, icon_source, icon_warning = find_icon(bundle, plist)
+    if icon_warning is not None:
+        report["warnings"].append(icon_warning)
+    if icon is not None:
+        pngs = icns_pngs(icon)
+        report["icon"] = {
+            "file": str(icon),
+            "source": icon_source,
+            "png": [[width, height] for width, height, _ in pngs],
+        }
+        try:
+            data = icon.read_bytes()
+        except OSError:
+            data = b""
+        if len(data) >= 8 and data[:4] == b"icns" and not pngs:
+            report["warnings"].append("%s holds no PNG (an older icon format needs a decoder)" % icon)
+
+    return report
+
+
+def write_icon(report, path):
+    """Writes the largest PNG of the app's icon. Returns None on success, a message on failure."""
+    icon = report.get("icon")
+    if icon is None:
+        return "the bundle has no icon to write out"
+    pngs = icns_pngs(Path(icon["file"]))
+    if not pngs:
+        return "%s holds no PNG to write out" % icon["file"]
+    _, _, payload = max(pngs, key=lambda entry: (entry[0] * entry[1], len(entry[2])))
+    try:
+        Path(path).write_bytes(payload)
+    except OSError as error:
+        return "cannot write %s: %s" % (path, error)
+    return None
+
+
+def print_human(reports):
+    for report in reports:
+        if report.get("error") is not None:
+            print("%s: %s" % (report["path"], report["error"]), file=sys.stderr)
+            continue
+        print(report["path"])
+        print("  name: %s%s" % (report["name"], " (%s)" % report["display_name"] if report["display_name"] else ""))
+        print("  identifier: %s" % (report["identifier"] or "none"))
+        print("  version: %s%s" % (report["version"] or "none", " (build %s)" % report["build"] if report["build"] and report["build"] != report["version"] else ""))
+        if report["minimum_system_version"]:
+            print("  needs macOS: %s or later" % report["minimum_system_version"])
+        print("  executable: %s (%s)" % (report["executable_relative"], report["executable_source"]))
+        print("  architectures: %s" % (", ".join(report["architectures"]) if report["architectures"] else "unknown"))
+        if report["icon"] is not None:
+            sizes = ", ".join("%dx%d" % (width, height) for width, height in report["icon"]["png"])
+            print("  icon: %s%s" % (report["icon"]["file"], " (%s)" % sizes if sizes else " (no PNG)"))
+        else:
+            print("  icon: none")
+        for warning in report["warnings"]:
+            print("  warning: %s" % warning)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        prog="darling-appinfo",
+        description="Report what an .app bundle says about itself, for launchers and scripts.")
+    parser.add_argument("apps", nargs="+", help="application bundles (.app directories)")
+    parser.add_argument("--json", action="store_true", help="print one JSON document instead of a summary")
+    parser.add_argument("--icon-out", metavar="FILE",
+                        help="write the largest PNG of the icon; needs exactly one app")
+    arguments = parser.parse_args(argv)
+
+    if arguments.icon_out and len(arguments.apps) != 1:
+        print("darling-appinfo: --icon-out writes one app's icon; give exactly one app", file=sys.stderr)
+        return 2
+
+    reports = []
+    for app in arguments.apps:
+        try:
+            reports.append(describe(Path(app)))
+        except OSError as error:
+            reports.append({
+                "path": app, "name": None, "display_name": None, "identifier": None, "version": None,
+                "build": None, "minimum_system_version": None, "package_type": None, "executable": None,
+                "executable_relative": None, "executable_source": None, "architectures": None,
+                "icon": None, "warnings": [], "error": str(error),
+            })
+
+    status = 0
+    if arguments.icon_out:
+        message = write_icon(reports[0], arguments.icon_out)
+        if message is not None:
+            print("darling-appinfo: %s" % message, file=sys.stderr)
+            status = 1
+
+    try:
+        if arguments.json:
+            json.dump({"schema": SCHEMA, "apps": reports}, sys.stdout, indent=2)
+            sys.stdout.write("\n")
+        else:
+            print_human(reports)
+    except BrokenPipeError:
+        # A reader that went away (`| head`) is not an error, and Python's own shutdown would print
+        # one: point the streams at nothing and report success.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 0
+
+    for report in reports:
+        if report.get("error") is not None:
+            if arguments.json:
+                print("darling-appinfo: %s: %s" % (report["path"], report["error"]), file=sys.stderr)
+            status = 1
+
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())

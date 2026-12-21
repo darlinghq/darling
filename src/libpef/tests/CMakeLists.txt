@@ -5,6 +5,10 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 	cmake_minimum_required(VERSION 3.16)  # SKIP_RETURN_CODE
 endif()
 project(pef-tests C)
+if(APPLE)
+	# check_{upp,call,gate}.c set _POSIX_C_SOURCE before ppc_as.h, hiding mkdtemp in <unistd.h>
+	add_compile_definitions(_DARWIN_C_SOURCE)
+endif()
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 	enable_testing()
 endif()
@@ -99,7 +103,8 @@ if(PEF_PYTHON3)
 	add_test(NAME cfm_callbacks_fresh COMMAND ${PEF_PYTHON3} -I ${COVERAGE_DIR}/check_callbacks_fresh.py
 		${ROOT_DIR}/src/frameworks/Carbon/LaunchCFMApp/cfm_callbacks.inc ${ROOT_DIR}/src/frameworks ${ROOT_DIR}/basic-headers
 		${ROOT_DIR}/framework-include ${SDK_INCLUDE} ${ROOT_DIR}/src/external/libc/include
-		${ROOT_DIR}/src/external/libpthread/include ${ROOT_DIR}/src/external/xnu/bsd/sys/signal.h)
+		${ROOT_DIR}/src/external/libpthread/include ${ROOT_DIR}/src/external/xnu/bsd/sys/signal.h
+		${ROOT_DIR}/src/external/Quesa/SDK/Includes)
 	set_tests_properties(cfm_callbacks_fresh PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
 	# every _HI routine that classic_toolbox.c asks Carbon for must be in cfm_toolbox_carbon_names, or a PEF program ends at its first call;
 	# the second test runs the check on a list without one of the names and must fail
@@ -149,6 +154,7 @@ target_compile_options(test_cfm_host_posix PRIVATE -std=c11 -Wall -Wextra -Wpeda
 target_include_directories(test_cfm_host_posix PRIVATE ${CFM_DIR})
 target_link_libraries(test_cfm_host_posix PRIVATE cfm_core)
 add_test(NAME cfm_host_posix COMMAND test_cfm_host_posix)
+set_tests_properties(cfm_host_posix PROPERTIES SKIP_RETURN_CODE 77)
 
 add_executable(test_cfm_initblock ${CFM_DIR}/check_initblock.c)
 target_compile_options(test_cfm_initblock PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
@@ -161,6 +167,7 @@ target_compile_options(test_cfm_file PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_cfm_file PRIVATE ${CFM_DIR})
 target_link_libraries(test_cfm_file PRIVATE cfm_core)
 add_test(NAME cfm_file COMMAND test_cfm_file)
+set_tests_properties(cfm_file PROPERTIES SKIP_RETURN_CODE 77)
 
 add_executable(test_cfm_resfork ${CFM_DIR}/check_resfork.c)
 target_compile_options(test_cfm_resfork PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
@@ -187,6 +194,7 @@ if(CMAKE_CXX_COMPILER)
 	target_include_directories(test_cfm_rm_real PRIVATE ${CFM_DIR}/rm_shim ${CFM_DIR} ${RM_DIR})
 	target_link_libraries(test_cfm_rm_real PRIVATE cfm_core)
 	add_test(NAME cfm_rm_real COMMAND test_cfm_rm_real)
+	set_tests_properties(cfm_rm_real PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
 add_executable(test_cfm_main ${CFM_DIR}/check_main.c)
@@ -194,6 +202,7 @@ target_compile_options(test_cfm_main PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_cfm_main PRIVATE ${CFM_DIR})
 target_link_libraries(test_cfm_main PRIVATE cfm_core)
 add_test(NAME cfm_main COMMAND test_cfm_main)
+set_tests_properties(cfm_main PROPERTIES SKIP_RETURN_CODE 77)
 
 add_executable(test_cfm_qd ${CFM_DIR}/check_qd.c)
 target_compile_options(test_cfm_qd PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
@@ -247,6 +256,8 @@ add_executable(test_cfm_memfrag ${CFM_DIR}/check_memfrag.c)
 target_compile_options(test_cfm_memfrag PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_cfm_memfrag PRIVATE ${CFM_DIR})
 target_link_libraries(test_cfm_memfrag PRIVATE cfm_core)
+# the test runs a second thread where the table's lock is let go (test_release_all_owns)
+target_link_options(test_cfm_memfrag PRIVATE -Wl,--wrap=pthread_mutex_unlock)
 add_test(NAME cfm_memfrag COMMAND test_cfm_memfrag)
 add_executable(test_cfm_staticrd ${CFM_DIR}/check_staticrd.c)
 target_compile_options(test_cfm_staticrd PRIVATE -std=c11 -Wall -Wextra -Wpedantic)

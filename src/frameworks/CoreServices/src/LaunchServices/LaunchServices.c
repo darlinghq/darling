@@ -172,6 +172,12 @@ OSStatus LSRegisterURL(CFURLRef inURL, Boolean inUpdate)
 	return status;
 }
 
+OSStatus _LSRegisterURLWithOptions(CFURLRef url, CFOptionFlags options)
+{
+	// The registrar refreshes the bundle's record on each registration request.
+	return LSRegisterURL(url, options != 0);
+}
+
 static Boolean is_application_url(CFURLRef url)
 {
 	CFStringRef extension = CFURLCopyPathExtension(url);
@@ -448,15 +454,22 @@ static OSStatus send_documents_event(pid_t pid, CFArrayRef urls, Boolean print, 
 static OSStatus deliver_items(CFURLRef appURL, CFArrayRef urls, Boolean newInstance, Boolean print,
 	const struct launch_parameters *params, CFURLRef *outLaunchedURL, pid_t *outApplicationPID);
 
-/* Whether two file URLs name the same path (a trailing slash does not matter). */
+/*
+ * Whether two file URLs name the same file (a trailing slash does not matter). Existing files are
+ * compared as files, not as path strings: the application's path from an FSRef is the resolved one,
+ * while an item may name it through a symbolic link (such as open -a with a path through a link).
+ */
 static Boolean same_file_path(CFURLRef a, CFURLRef b)
 {
 	char pathA[PATH_MAX], pathB[PATH_MAX];
 	size_t lengthA, lengthB;
+	struct stat statA, statB;
 
 	if (!CFURLGetFileSystemRepresentation(a, true, (UInt8 *) pathA, sizeof(pathA)) ||
 			!CFURLGetFileSystemRepresentation(b, true, (UInt8 *) pathB, sizeof(pathB)))
 		return false;
+	if (stat(pathA, &statA) == 0 && stat(pathB, &statB) == 0)
+		return statA.st_dev == statB.st_dev && statA.st_ino == statB.st_ino;
 	lengthA = strlen(pathA);
 	lengthB = strlen(pathB);
 	while (lengthA > 1 && pathA[lengthA - 1] == '/')
@@ -1345,6 +1358,28 @@ err_pre_info:
 // (https://github.com/bambulab/BambuStudio/issues/12747); the signature is unknown, so this takes no
 // arguments it reads, registers nothing and returns NULL so a caller that reads a result gets a defined one.
 void* _LSRegisterFilePropertyProvider(void)
+{
+	return NULL;
+}
+
+// Stubs: private LaunchServices functions that programs import by name. Their parameters are not established; each
+// returns NULL. Test: tests/launchservices-private-symbols.c
+void* _LSCompareASNs(void)
+{
+	return NULL;
+}
+
+void* _LSCopyFrontUIApplication(void)
+{
+	return NULL;
+}
+
+void* _LSKillApplication(void)
+{
+	return NULL;
+}
+
+void* _LSOpenApplicationURL(void)
 {
 	return NULL;
 }

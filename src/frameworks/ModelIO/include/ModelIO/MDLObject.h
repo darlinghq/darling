@@ -18,14 +18,16 @@
 */
 
 #include <Foundation/Foundation.h>
+#import <ModelIO/MDLNamed.h>
 #import <ModelIO/MDLObjectContainerComponent.h>
 
-@interface MDLObject : NSObject
+// A node of a scene graph: a mesh, a camera, a light, or a plain group.
+@interface MDLObject : NSObject <MDLNamed>
+
+- (void)addChild:(MDLObject *)child;
 
 @property (nonatomic, copy) NSString *name;
 @property (nonatomic, retain) id<MDLObjectContainerComponent> children;
 @property (nonatomic, assign) MDLObject *parent;
-
-- (void)addChild:(MDLObject *)child;
 
 @end

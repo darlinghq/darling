@@ -150,6 +150,25 @@ static OSStatus sendToSelf(AEEventClass cls, AEEventID id, SInt32 value)
 
 int AEIdleUPP_check(void);
 
+// The private entry of the Apple Event Manager that hands the program an event as if another process had sent it
+extern OSStatus _AEReceiveEvent(const AppleEvent* event);
+
+// An Apple event of the program for itself that comes through the event loop, like one of another process: the way the window
+// system's request to close the classic screen reaches the program as the quit Apple event
+static OSStatus receiveFromOutside(AEEventClass cls, AEEventID id)
+{
+	SInt32 pid = getpid();
+	AEDesc target;
+	AppleEvent event;
+
+	AECreateDesc(typeKernelProcessID, &pid, sizeof(pid), &target);
+	AECreateAppleEvent(cls, id, &target, kAutoGenerateReturnID, kAnyTransactionID, &event);
+	AEDisposeDesc(&target);
+	OSStatus status = _AEReceiveEvent(&event);
+	AEDisposeDesc(&event);
+	return status;
+}
+
 static OSErr g_openResult;
 
 static OSErr openHandler(const AppleEvent* event, AppleEvent* reply, SRefCon refcon)
@@ -204,6 +223,19 @@ static void test_apple_events(void)
 	again.message = 'zzzz';
 	CHECK(AEProcessAppleEvent(&again) == noOutstandingHLE);
 	CHECK(g_handled == 1);
+
+	// The event that is handed to the program as if from another process waits for the event loop as a high-level
+	// event, and runs its handler when the program processes it
+	g_handled = 0;
+	CHECK(receiveFromOutside('tstc', id) == noErr);
+	CHECK(g_handled == 0);
+	for (int i = 0; i < 40 && !(EventAvail(highLevelEventMask, &record) && record.message == 'tstc'); i++)
+		WaitNextEvent(mDownMask, &again, 3, NULL);
+	CHECK(WaitNextEvent(highLevelEventMask, &record, 0, NULL) && record.what == kHighLevelEvent && record.message == 'tstc');
+	CHECK(memcmp(&record.where, &id, sizeof(id)) == 0);
+	CHECK(g_handled == 0);
+	CHECK(AEProcessAppleEvent(&record) == noErr);
+	CHECK(g_handled == 1 && g_handledClass == 'tstc' && g_handledID == id);
 
 	CHECK(AEIdleUPP_check());
 	AERemoveEventHandler('tstc', id, appleEventHandler, false);

@@ -6,6 +6,9 @@ remove_sdk_framework(PackageKit
 
 add_definitions(-fobjc-arc)
 
+# Install requests run the installer engine
+include_directories(${CMAKE_SOURCE_DIR}/src/external/installer/src/engine)
+
 set(pk_sources
 	src/functions.c
 	src/PKAddExtendedAttributesInstallOperation.m
@@ -129,6 +132,24 @@ set(pk_sources
 	src/PKXARArchive.m
 	src/PKXARArchiveSignature.m
 	src/PKXPCCacheInstallOperation.m
+	src/PKConstants.m
+	src/PKBundleCodeSigning.m
+	src/PKCoreShove.m
+	src/PKInformSystemPolicyInstallOperation.m
+	src/PKInstallScriptAction.m
+	src/PKInstallScriptMutation.m
+	src/PKInstallScriptOverrides.m
+	src/PKPackageScriptServiceClient.m
+	src/PKPayloadInfo.m
+	src/PKResolveRootSymlinksInstallOperation.m
+	src/PKShoveDataStore.m
+	src/PKShoveOptions.m
+	src/PKTrie.m
+	src/PKUpdateCambriaCacheOperation.m
+	src/PKUpdatePrebootInstallOperation.m
+	src/PKURLSession.m
+	src/_PKURLSessionDelegate.m
+	src/PKURLTransport.m
 	src/XARDirectoryEnumerator.m
 )
 
@@ -152,5 +173,6 @@ add_framework(PackageKit
 		xar
 		archive
 		lzma
+		darling-installer
 )
 

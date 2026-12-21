@@ -26,7 +26,8 @@ C_MODULES = ['Darwin', 'Darwin.MacTypes', 'Darwin.os.lock', 'Dispatch', 'os.log'
              'os.activity', 'os.signpost', 'XPC', 'CommonCrypto', 'simd']
 # Modules that need Foundation (and so the AE headers, see below).
 FOUNDATION_MODULES = ['CoreFoundation', 'Foundation', 'CoreGraphics', 'QuartzCore',
-                      'CoreText', 'AppKit', 'OpenGL', 'CoreData', 'Metal', 'SceneKit']
+                      'CoreText', 'AppKit', 'OpenGL', 'CoreData', 'Metal', 'SceneKit',
+                      'CoreVideo', 'AVFoundation']
 OBJC_MODULES = ['ObjectiveC']
 
 
@@ -121,6 +122,11 @@ class SdkModules(unittest.TestCase):
                 '#include <simd/conversion.h>\n'
                 'void f(void) { simd_packed_float4 pf; (void)pf; }\n')
         res = self.clang(code, language='c')
+        self.assertEqual(res.returncode, 0, res.stderr)
+
+    def test_darwin_module_exports_sysexits_macros(self):
+        # <sysexits.h> is part of the Darwin module (Swift's `import Darwin` sees EX_USAGE and the other exit codes).
+        res = self.clang('@import Darwin;\nint usage_code(void) { return EX_USAGE + EX_OK; }\n')
         self.assertEqual(res.returncode, 0, res.stderr)
 
     def test_darwin_umbrella_is_current(self):

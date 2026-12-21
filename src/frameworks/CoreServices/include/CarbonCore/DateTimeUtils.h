@@ -102,6 +102,16 @@ void LongTimeString(const LongDateTime* dateTime, Boolean wantSeconds, Str255 re
 
 // Fields beyond their range carry into the next unit, like DateToSeconds; the era is not used.
 void LongDateToSeconds(const LongDateRec* lDate, LongDateTime* lSecs);
+// The date of a number of seconds since 1 January 1904, with a negative number for the years before: the day of the week is 1 for
+// Sunday, weekOfYear counts the weeks that begin on a Sunday with week 1 the one that holds 1 January, and pm is 1 from noon
+void LongSecondsToDate(const LongDateTime* lSecs, LongDateRec* lDate);
+// The cache of the date and time parsing calls: 512 bytes that the Script Manager keeps for the caller
+struct DateCacheRecord {
+	short hidden[256];
+};
+typedef struct DateCacheRecord DateCacheRecord;
+typedef DateCacheRecord* DateCachePtr;
+OSErr InitDateCache(DateCachePtr theCache);
 #endif
 
 #ifdef __cplusplus

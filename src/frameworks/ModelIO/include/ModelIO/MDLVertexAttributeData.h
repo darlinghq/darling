@@ -18,7 +18,16 @@
 */
 
 #include <Foundation/Foundation.h>
+#import <ModelIO/MDLMeshBufferMap.h>
+#import <ModelIO/MDLVertexAttribute.h>
 
+// A view of one attribute of a mesh's vertex data. The pointer is valid while the map is alive.
 @interface MDLVertexAttributeData : NSObject
+
+@property (nonatomic, retain) MDLMeshBufferMap *map;
+@property (nonatomic) void *dataStart;
+@property (nonatomic) NSUInteger stride;
+@property (nonatomic) MDLVertexFormat format;
+@property (nonatomic) NSUInteger bufferSize;
 
 @end
