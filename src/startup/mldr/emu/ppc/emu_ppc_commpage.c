@@ -115,10 +115,10 @@ uint32_t emu_ppc_commpage_setup(void)
 		fprintf(stderr, "mldr: cannot get the host page size\n");
 		exit(1);
 	}
-	// emu_guest_alloc32.c rounds to max(host page, 4096); libsyscall accepts shifts 12 to 16 and falls back to 12
-	// outside them, so refuse here what it would silently misread
-	if (host_page_size < 4096 || host_page_size > 65536 || (host_page_size & (host_page_size - 1)) != 0) {
-		fprintf(stderr, "mldr: unsupported host page size %ld\n", host_page_size);
+	// emu_guest_alloc32.c rounds to max(host page, 4096); libsyscall traps above PAGE_MAX_SHIFT (14, libmalloc's pad is
+	// sized by it), so refuse here what it would reject
+	if (host_page_size < 4096 || host_page_size > 16384 || (host_page_size & (host_page_size - 1)) != 0) {
+		fprintf(stderr, "mldr: unsupported host page size %ld (a PowerPC guest needs a power of two from 4096 to 16384)\n", host_page_size);
 		exit(1);
 	}
 	page[PPC_COMMPAGE_KERNEL_PAGE_SHIFT] = __builtin_ctzl((unsigned long)host_page_size);
