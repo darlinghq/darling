@@ -21,6 +21,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <sys/time.h>
 #include <errno.h>
 #include <climits>
+#include <string.h>
 #include <ctime>
 
 UTCDateTime Darling::time_tToUTC(time_t t)
@@ -168,6 +169,51 @@ void DateToSeconds(const DateTimeRec* d, unsigned long* secs)
 void LongDateToSeconds(const LongDateRec* lDate, LongDateTime* lSecs)
 {
 	*lSecs = secondsSince1904(lDate->ld.year, lDate->ld.month, lDate->ld.day, lDate->ld.hour, lDate->ld.minute, lDate->ld.second);
+}
+
+// Floor division and the matching remainder, for the seconds before 1904
+static int64_t floorDiv(int64_t a, int64_t b)
+{
+	int64_t q = a / b;
+	return (a % b != 0 && ((a < 0) != (b < 0))) ? q - 1 : q;
+}
+
+void LongSecondsToDate(const LongDateTime* lSecs, LongDateRec* lDate)
+{
+	int64_t secs = *lSecs;
+	int64_t days = floorDiv(secs, 86400);
+	int64_t rest = secs - days * 86400;
+	// the day of the week of 1 January 1904, a Friday, is 6 where Sunday is 1
+	int64_t dow0 = ((days + 5) % 7 + 7) % 7;
+	int64_t year = 1904 + floorDiv(days, 366);
+	while (daysFromYear1(year + 1) - daysToEpoch() <= days)
+		year++;
+	int64_t dayOfYear = days - (daysFromYear1(year) - daysToEpoch());
+	int month = 12;
+	while (month > 1 && daysBeforeMonth(year, month) > dayOfYear)
+		month--;
+	int64_t jan1Dow0 = ((dow0 - dayOfYear) % 7 + 7) % 7;
+	LongDateFields* f = &lDate->ld;
+	f->era = 0;
+	f->year = (short) year;
+	f->month = (short) month;
+	f->day = (short) (dayOfYear - daysBeforeMonth(year, month) + 1);
+	f->hour = (short) (rest / 3600);
+	f->minute = (short) (rest % 3600 / 60);
+	f->second = (short) (rest % 60);
+	f->dayOfWeek = (short) (dow0 + 1);
+	f->dayOfYear = (short) (dayOfYear + 1);
+	f->weekOfYear = (short) ((dayOfYear + jan1Dow0) / 7 + 1);
+	f->pm = f->hour >= 12 ? 1 : 0;
+	f->res1 = f->res2 = f->res3 = 0;
+}
+
+OSErr InitDateCache(DateCachePtr theCache)
+{
+	if (!theCache)
+		return paramErr;
+	memset(theCache, 0, sizeof(*theCache));
+	return noErr;
 }
 
 void SecondsToDate(unsigned long secs, DateTimeRec* d)

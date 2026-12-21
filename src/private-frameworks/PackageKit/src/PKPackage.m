@@ -104,6 +104,7 @@ static NSData *ReadFlatPackageInfo(NSURL *url)
 
 // Keep the instance layout used by clients of the i386 Objective-C runtime.
 static char packageInfoKey;
+static char packageURLKey;
 
 @implementation PKPackage
 
@@ -125,7 +126,14 @@ static char packageInfoKey;
 
     NSString *version = [[root attributeForName:@"version"] stringValue];
     PKPackageInfo *info = [[PKPackageInfo alloc] initWithIdentifier:identifier version:version];
-    return [[PKLeopardPackage alloc] initWithPackageInfo:info metadata:root];
+    PKPackage *package = [[PKLeopardPackage alloc] initWithPackageInfo:info metadata:root];
+    objc_setAssociatedObject(package, &packageURLKey, [NSURL fileURLWithPath:path], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return package;
+}
+
+- (NSURL *)url
+{
+    return objc_getAssociatedObject(self, &packageURLKey);
 }
 
 - (instancetype)initWithPackageInfo:(PKPackageInfo *)info

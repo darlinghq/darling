@@ -15,9 +15,9 @@ static const char *const known[] = { "EnableMenuItem", "DisableMenuItem", "Check
 	"GetCurrentScrap", "GetScrapFlavorSize", "GetScrapFlavorData", "PutScrapFlavor", "ClearCurrentScrap", "SetHandleSize",
 	"MemError", "TickCount", "CopyWindowTitleAsCFString", "CFStringGetPascalString", "CFRelease", "DrawDialog",
 	"SetControlData", "InitOpenTransportInContext", "CloseOpenTransportInContext", "OTOpenEndpointInContext", "OTCloseProvider",
-	"OTAllocMemInContext", "SndSoundManagerVersion", "SPBVersion", "TextOrder", "DisposeDialog" };
+	"OTAllocMemInContext", "SndSoundManagerVersion", "SPBVersion", "TextOrder", "CloseDialog" };
 enum { CODE_BASE = 0x7000u, I_ENABLE = 0, I_DISABLE, I_CHECK, I_COUNT, I_WINDOW_OF_PORT, I_WINDOW_PORT, I_INVAL, I_VALID, I_PB_FCB, I_TEXTWIDTH,
-	I_CUR_SCRAP, I_SCRAP_SIZE, I_SCRAP_DATA, I_PUT_FLAVOR, I_CLEAR_SCRAP, I_SET_HSIZE, I_MEM_ERROR, I_TICKCOUNT, I_COPY_TITLE, I_PASCAL_STRING, I_CF_RELEASE, I_DRAW_DIALOG, I_SET_CTL_DATA, I_OT_INIT, I_OT_CLOSE, I_OT_OPEN, I_OT_CLOSE_PROV, I_OT_ALLOC, I_SND_VERSION, I_SPB_VERSION, I_TEXT_ORDER, I_DISPOSE_DIALOG };
+	I_CUR_SCRAP, I_SCRAP_SIZE, I_SCRAP_DATA, I_PUT_FLAVOR, I_CLEAR_SCRAP, I_SET_HSIZE, I_MEM_ERROR, I_TICKCOUNT, I_COPY_TITLE, I_PASCAL_STRING, I_CF_RELEASE, I_DRAW_DIALOG, I_SET_CTL_DATA, I_OT_INIT, I_OT_CLOSE, I_OT_OPEN, I_OT_CLOSE_PROV, I_OT_ALLOC, I_SND_VERSION, I_SPB_VERSION, I_TEXT_ORDER, I_CLOSE_DIALOG };
 enum { SCRAP_REF = 0x5C5C0001, SCRAP_TYPE = 0x54455854 /* 'TEXT' */ };
 #define NO_TYPE_ERR 0xFFFFFF9Au
 enum { FCB_SIZE = 62, FCB_AT_IOREFNUM = 24, FCB_AT_IOFCBVREFNUM = 52 };
@@ -1056,7 +1056,7 @@ static void test_international(void)
 	}
 }
 
-/* CloseDialog: DisposeDialog of the same dialog (Darling's dialogs keep no storage of the program's) */
+/* CloseDialog: Carbon's CloseDialog of the same dialog (DisposeDialog would free the item list the program gave NewDialog) */
 static void test_close_dialog(void)
 {
 	struct rig g;
@@ -1064,11 +1064,11 @@ static void test_close_dialog(void)
 	const char *m;
 
 	rig_init(&g);
-	CHECK("CloseDialog disposes of the dialog", call(&g, "CloseDialog", 0xD1A, 0, 0, 0, &result) == NULL && one_call(&g, I_DISPOSE_DIALOG, 0xD1A, 0, 0));
+	CHECK("CloseDialog calls CloseDialog with the dialog", call(&g, "CloseDialog", 0xD1A, 0, 0, 0, &result) == NULL && one_call(&g, I_CLOSE_DIALOG, 0xD1A, 0, 0));
 	rig_init(&g);
-	g.f.hidden = I_DISPOSE_DIALOG;
+	g.f.hidden = I_CLOSE_DIALOG;
 	m = call(&g, "CloseDialog", 0xD1A, 0, 0, 0, &result);
-	CHECK("a Carbon without DisposeDialog is refused by name", m != NULL && strstr(m, "DisposeDialog") != NULL && g.f.call_count == 0);
+	CHECK("a Carbon without CloseDialog is refused by name", m != NULL && strstr(m, "CloseDialog") != NULL && g.f.call_count == 0);
 }
 
 static void test_table(void)

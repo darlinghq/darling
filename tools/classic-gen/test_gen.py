@@ -222,6 +222,16 @@ class GenTest(unittest.TestCase):
         self.assertEqual(addrs, sorted(addrs))
         self.assertIn('"ROM85"', text)  # a "don't know where" comment is not a guess
 
+    def test_extra_defs_extend_system_tables(self):
+        d = tempfile.mkdtemp(dir=self.tmp)
+        extra = os.path.join(d, "extra.yaml")
+        write(extra, "- lowmem: {name: ExtraGlobal, type: LONGINT, address: 0x0F00, comment: public table}\n")
+        out = os.path.join(d, "out")
+        rc, _, err = run(DEFS, out, "--extra-defs", extra)
+        self.assertEqual(rc, 0, err)
+        text = self.read("classic_lowmem.h", out)
+        self.assertIn('{"ExtraGlobal", "LONGINT", 0xF00, 4, "extra.yaml"}', text)
+
     def test_memerror_is_the_0x220_read(self):
         self.assertIn('{"MemError", "OSErr", "*(INTEGER *)0x0220", 544, 2}', self.read("classic_traps.h"))
 
@@ -393,6 +403,8 @@ class GenTest(unittest.TestCase):
         self.assertIn("b (0x102) overlaps a", err)
         (rc, _, err), _ = self.synth([lm("a", "LONGINT", 256), lm("alias", "LONGINT", 256)])  # MacPgm and heapcheck
         self.assertEqual(rc, 0, err)
+        (rc, _, err), _ = self.synth([lm("a", "LONGINT", 256), lm("public", "INTEGER", 258, **{"allow-overlap": True})])
+        self.assertEqual(rc, 0, err)
         (rc, _, err), _ = self.synth([lm("a", "LONGINT", 256), lm("g", "INTEGER", 258, comment="a guess")])
         self.assertEqual(rc, 0, err)
 
@@ -474,8 +486,27 @@ class GenTest(unittest.TestCase):
         self.assertIn("(uint32_t)(int32_t)MemError()", text)      # ReturnMemErr<D0>
         self.assertIn("if (err) cg_set_d(r, 0,", text)            # ReturnMemErrConditional<D0>
         self.assertIn("cg_set_a(r, 0, (uint32_t)out1);", text)    # Out<A0>
-        self.assertIn('{"NewHandle", 0xA122, 0x0FFF,', text)
-        self.assertIn('{"Gestalt", 0xA1AD, 0x0FFF,', text)
+        self.assertIn('{"NewHandle", 0xA122, 0x0EFF,', text)
+        self.assertIn('{"Gestalt", 0xA1AD, 0x0EFF,', text)
+
+    def test_device_manager_immediate_bit_is_the_plain_call(self):
+        """_Control, _Status and _KillIO with the IMMED modifier (0xA204, 0xA205, 0xA206) are the calls without it: bit 9 is outside the row's mask,
+        while the other traps of the group keep it (0xA200 is _HOpen, not _Open)."""
+        rc, text, err = self.glue("".join("%s\tdarling\tx\tfn=classic_%s ptrs=ioNamePtr\n" % (n, n) for n in ("PBControlSync", "PBStatusSync", "PBKillIOSync", "PBControlAsync")))
+        self.assertEqual(rc, 0, err)
+        self.assertIn('{"PBControlSync", 0xA004, 0x0CFF,', text)
+        self.assertIn('{"PBStatusSync", 0xA005, 0x0CFF,', text)
+        self.assertIn('{"PBKillIOSync", 0xA006, 0x0CFF,', text)
+        self.assertIn('{"PBControlAsync", 0xA404, 0x0CFF,', text)
+
+    def test_os_trap_bit_8_is_outside_the_row_mask(self):
+        """Bit 8 of an Operating System trap word only says whether the caller gets A0 back (IM: Operating System Utilities, Trap Manager), so
+        _PurgeSpace issued as 0xA162 and as 0xA062 is the same trap; a Toolbox trap keeps bit 8 and drops the auto-pop bit."""
+        rc, text, err = self.glue("PurgeSpace\tdarling\tx\tfn=classic_PurgeSpace\nPurgeSpaceSys\tdarling\tx\tfn=classic_PurgeSpaceSys\nInitFonts\tdarling\tx\tfn=classic_InitFonts\n")
+        self.assertEqual(rc, 0, err)
+        self.assertIn('{"PurgeSpace", 0xA062, 0x0EFF,', text)
+        self.assertIn('{"PurgeSpaceSys", 0xA462, 0x0EFF,', text)
+        self.assertIn('{"InitFonts", 0xA8FE, 0x0BFF,', text)
 
     def test_mocks_stand_in_for_every_function_the_glue_calls(self):
         """--mocks writes a weak host-test definition, with the glue's own prototype, of each Darling function the glue declares."""
@@ -517,7 +548,7 @@ class GenTest(unittest.TestCase):
         self.assertIn("#define GetResource classic_late_GetResource", glue)
         self.assertIn("extern void *classic_NewHandle(int32_t);", glue)  # the classic layer's own function is linked
         self.assertNotIn("classic_late_classic_NewHandle", glue)
-        self.assertIn('{"NewHandle", 0xA122, 0x0FFF, cg_NewHandle, 1, 0, 0, 0x0U, 0x0U, 0},', glue)
+        self.assertIn('{"NewHandle", 0xA122, 0x0EFF, cg_NewHandle, 1, 0, 0, 0x0U, 0x0U, 0},', glue)
         self.assertIn('{"GetResource", 0xA9A0, 0x0BFF, cg_GetResource, 0, 0, 0, 0x0U, 0x0U, 0},', glue)
         cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
         if cc:
@@ -884,7 +915,8 @@ class GenTest(unittest.TestCase):
     def test_procs_hint_gives_a_procedure_pointer_argument_a_native_thunk(self):
         """procs=: an argument that is a procedure pointer (a UPP) is bound to a native thunk that calls the 68k routine back; the thunk's
         signature and its Mixed Mode procInfo come from the funptr the argument's type names."""
-        rc, text, err = self.glue("ModalDialog\tdarling\t\tprocs=fp\nTrackControl\tdarling\t\tprocs=a ptrs=none\n")
+        rc, text, err = self.glue("ModalDialog\tdarling\t\tprocs=fp\nTrackControl\tdarling\t\tprocs=a ptrs=none\n"
+                                  "DeviceLoop\tdarling\t\tprocs=arg1\n")
         self.assertEqual(rc, 0, err)
         body = text[text.index("static void cg_ModalDialog("):].split("\n}\n")[0]
         self.assertIn("void *arg0 = cb_bind_ModalFilterUPP(e, classic_get32(sp + 8));", body)  # the procedure pointer is the first, so the last stack slot
@@ -898,6 +930,10 @@ class GenTest(unittest.TestCase):
         self.assertNotIn("a0, ", thunk[thunk.index("bufs[0]"):])
         self.assertIn("classic_cb_invoke(s, 0x000002C0u, args, NULL, 0)", text)  # ControlActionUPP: two parameters, long then word, no result
         self.assertEqual(text.count("static void cbt_ControlActionUPP_"), 8)  # a pool of thunks per type
+        device_loop = text[text.index("static void cg_DeviceLoop("):].split("\n}\n")[0]
+        self.assertIn("void *arg1 = cb_bind_DeviceLoopDrawingUPP(e, classic_get32(sp + 12));", device_loop)
+        self.assertIn("DeviceLoop(arg0, arg1, arg2, arg3);", device_loop)
+        self.assertIn("classic_cb_invoke(s, 0x00003E80u, args, NULL, 0)", text)
 
     def test_procif_hint_binds_the_argument_only_when_the_type_argument_says_so(self):
         """procif=<arg>:<type argument>:<UPP>: SetDialogItem's item is a procedure for a userItem and a handle for the other types."""
@@ -1021,7 +1057,7 @@ class GenTest(unittest.TestCase):
         self.assertIn("classic24_GetResource(", text[text.index("static void cg24_GetResource("):].split("\n}\n")[0])
         self.assertIn("classic_GetResource(", text[text.index("static void cg_GetResource("):].split("\n}\n")[0])
         table24 = text[text.index("const struct classic_glue classic_glue_table24[] = {"):]
-        self.assertIn('{"HLock", 0xA029, 0x0FFF, cg24_HLock, 1, 0, 0, 0x0U, 0x0U, 0},', table24)
+        self.assertIn('{"HLock", 0xA029, 0x0EFF, cg24_HLock, 1, 0, 0, 0x0U, 0x0U, 0},', table24)
         self.assertIn('{"GetResource", 0xA9A0, 0x0BFF, cg24_GetResource, 1, 0, 0, 0x0U, 0x0U, 0},', table24)
         self.assertNotIn("BitTst", table24)  # a trap with no fn24 is not in the second table
         self.assertIn("const size_t classic_glue_count24 = 2;", table24)

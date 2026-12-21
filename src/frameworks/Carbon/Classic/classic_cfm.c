@@ -268,37 +268,19 @@ static int16_t get_shared_library(struct classic_cfm *c, const struct classic_gl
 	return result;
 }
 
-/* GetMemFragment(addr, length, name, flags, *connID, *mainAddr, errName): outputs as the PowerPC hook leaves them (the connection and main
-   address 0 and errName empty unless it succeeds, and the name in errName for a failure), a NIL name is an unnamed fragment, NIL outputs are
-   accepted. The container's first and last byte are probed through the guest memory, so that a wild pointer is paramErr rather than a host fault,
-   and a container that cg_ptr would move (an address below 64 KiB goes to the low-memory block, a window of the application's own to Darling's)
-   is refused at its first and last byte: the core copies from the host pointer, and the probe reads the address the program gave. */
-static int16_t get_mem_fragment(struct classic_cfm *c, const struct classic_glue_env *env, const uint32_t a[])
+/* The tail every load of a container in memory shares: the core's load, the ID, the outputs, and on a failure the reason and errName. load is
+   c->loads as the call took it, before its own init routine could load anything. fragment_name is the caller's Pascal name, or NULL. */
+static int16_t load_container(struct classic_cfm *c, const uint8_t *memory, uint32_t length, const char *name, uint32_t options,
+	const uint8_t *fragment_name, uint8_t *cidp, uint8_t *mainp, uint8_t *err_name, unsigned load)
 {
-	const uint8_t *memory = cg_ptr(env, a[0]), *fragment_name = cg_ptr(env, a[2]);
-	uint8_t *cidp = cg_ptr(env, a[4]), *mainp = cg_ptr(env, a[5]), *err_name = cg_ptr(env, a[6]);
-	const uint32_t guest = env->addr_mask ? a[0] & env->addr_mask : a[0];
 	struct cfm_connection *connection = NULL;
-	uint32_t main_at = 0, id, probe;
-	const unsigned load = ++c->loads;
-	char name[CFM_NAME_MAX + 1] = "";
+	uint32_t main_at = 0, id;
 	int16_t result;
 
-	if (cidp != NULL)
-		classic_put32(cidp, 0);
-	if (mainp != NULL)
-		classic_put32(mainp, 0);
-	if (err_name != NULL)
-		err_name[0] = 0;
-	c->load_error[0] = 0;
-	if (memory == NULL || a[1] == 0 || (uint64_t)guest + a[1] > 0x100000000ull || (fragment_name != NULL && !pascal_name(fragment_name, CFM_NAME_MAX, name))
-		|| memory != cg_host(env, guest) || cg_ptr(env, a[0] + a[1] - 1) != (void *)(memory + a[1] - 1)
-		|| !c->read(c->read_ctx, guest, 1, &probe) || !c->read(c->read_ctx, guest + a[1] - 1, 1, &probe))
-		return CFM_FRAG_PARAM;
-	result = cfm_get_mem_fragment(&c->fragments, memory, a[1], name, a[3], &connection, &main_at);
+	result = cfm_get_mem_fragment(&c->fragments, memory, length, name, options, &connection, &main_at);
 	if (result == CFM_FRAG_OK) {
 		if (cidp != NULL) {
-			if ((id = id_or_release(c, connection, a[3])) == 0)
+			if ((id = id_or_release(c, connection, options)) == 0)
 				return CFM_FRAG_NO_MEMORY;
 			classic_put32(cidp, id);
 		}
@@ -315,6 +297,70 @@ static int16_t get_mem_fragment(struct classic_cfm *c, const struct classic_glue
 		err_name[0] = fragment_name[0];
 		memcpy(err_name + 1, name, fragment_name[0]);
 	}
+	return result;
+}
+
+/* GetMemFragment(addr, length, name, flags, *connID, *mainAddr, errName): outputs as the PowerPC hook leaves them (the connection and main
+   address 0 and errName empty unless it succeeds, and the name in errName for a failure), a NIL name is an unnamed fragment, NIL outputs are
+   accepted. The container's first and last byte are probed through the guest memory, so that a wild pointer is paramErr rather than a host fault,
+   and a container that cg_ptr would move (an address below 64 KiB goes to the low-memory block, a window of the application's own to Darling's)
+   is refused at its first and last byte: the core copies from the host pointer, and the probe reads the address the program gave. */
+static int16_t get_mem_fragment(struct classic_cfm *c, const struct classic_glue_env *env, const uint32_t a[])
+{
+	const uint8_t *memory = cg_ptr(env, a[0]), *fragment_name = cg_ptr(env, a[2]);
+	uint8_t *cidp = cg_ptr(env, a[4]), *mainp = cg_ptr(env, a[5]), *err_name = cg_ptr(env, a[6]);
+	const uint32_t guest = env->addr_mask ? a[0] & env->addr_mask : a[0];
+	uint32_t probe;
+	const unsigned load = ++c->loads;
+	char name[CFM_NAME_MAX + 1] = "";
+
+	if (cidp != NULL)
+		classic_put32(cidp, 0);
+	if (mainp != NULL)
+		classic_put32(mainp, 0);
+	if (err_name != NULL)
+		err_name[0] = 0;
+	c->load_error[0] = 0;
+	if (memory == NULL || a[1] == 0 || (uint64_t)guest + a[1] > 0x100000000ull || (fragment_name != NULL && !pascal_name(fragment_name, CFM_NAME_MAX, name))
+		|| memory != cg_host(env, guest) || cg_ptr(env, a[0] + a[1] - 1) != (void *)(memory + a[1] - 1)
+		|| !c->read(c->read_ctx, guest, 1, &probe) || !c->read(c->read_ctx, guest + a[1] - 1, 1, &probe))
+		return CFM_FRAG_PARAM;
+	return load_container(c, memory, a[1], name, a[3], fragment_name, cidp, mainp, err_name, load);
+}
+
+#define FSSPEC_BYTES 70   /* an FSSpec; FSSPEC_SIZE in classic_files.c, which this file does not link with */
+
+/* GetDiskFragment(spec, offset, length, fragName, flags, *connID, *mainAddr, errName): the container is read from the file by the read_fork hook
+   into a buffer of ours, which load_container copies from and which is freed here on every path. Outputs and the checks of the pointers are
+   GetMemFragment's, with the 70 bytes of the specification probed at their first and last byte; a hook error comes back as it is, with the
+   outputs zeroed and errName empty. */
+static int16_t get_disk_fragment(struct classic_cfm *c, const struct classic_glue_env *env, const uint32_t a[])
+{
+	const uint8_t *spec = cg_ptr(env, a[0]), *fragment_name = cg_ptr(env, a[3]);
+	uint8_t *cidp = cg_ptr(env, a[5]), *mainp = cg_ptr(env, a[6]), *err_name = cg_ptr(env, a[7]), *buffer = NULL;
+	const uint32_t guest = env->addr_mask ? a[0] & env->addr_mask : a[0];
+	uint32_t probe, got = 0;
+	const unsigned load = ++c->loads;
+	char name[CFM_NAME_MAX + 1] = "";
+	int16_t result;
+
+	if (cidp != NULL)
+		classic_put32(cidp, 0);
+	if (mainp != NULL)
+		classic_put32(mainp, 0);
+	if (err_name != NULL)
+		err_name[0] = 0;
+	c->load_error[0] = 0;
+	if (spec == NULL || (uint64_t)guest + FSSPEC_BYTES > 0x100000000ull || (fragment_name != NULL && !pascal_name(fragment_name, CFM_NAME_MAX, name))
+		|| spec != cg_host(env, guest) || cg_ptr(env, a[0] + FSSPEC_BYTES - 1) != (void *)(spec + FSSPEC_BYTES - 1)
+		|| !c->read(c->read_ctx, guest, 1, &probe) || !c->read(c->read_ctx, guest + FSSPEC_BYTES - 1, 1, &probe))
+		return CFM_FRAG_PARAM;
+	if (a[4] != CFM_LOAD_REFERENCE && a[4] != CFM_LOAD_FIND && a[4] != CFM_LOAD_PRIVATE)
+		return CFM_FRAG_PARAM;   /* the core refuses it too, but only after the file was read */
+	if (a[4] != CFM_LOAD_FIND && (result = c->read_fork(spec, a[1], a[2], &buffer, &got)) != 0)   /* kFindCFrag never reads the file (GUESS C155) */
+		return result;
+	result = load_container(c, buffer, got, name, a[4], fragment_name, cidp, mainp, err_name, load);
+	free(buffer);
 	return result;
 }
 
@@ -408,7 +454,7 @@ static void get_ind_symbol(struct classic_cfm *c, const struct classic_glue_env 
    24-bit mask, so a program that passes it for one of these would have the core write through host address 0xFFFFFFFF */
 static int wild_pointer(unsigned selector, const uint32_t a[], unsigned n)
 {
-	static const uint8_t pointers[CLASSIC_CFM_MAX_SELECTOR + 1] = { 0, 0x39, 0, 0x75, 0x01, 0x0E, 0x02, 0x1C };
+	static const uint8_t pointers[CLASSIC_CFM_MAX_SELECTOR + 1] = { 0, 0x39, 0xE9, 0x75, 0x01, 0x0E, 0x02, 0x1C };
 	unsigned i;
 
 	for (i = 0; i < n; i++)
@@ -432,7 +478,7 @@ int classic_cfm_serve(struct classic_cfm *c, const struct classic_glue_env *env,
 			"the CFM API is not reentrant there (C99)", classic_cfm_name(selector));
 		return 0;
 	}
-	if (selector == 2) {
+	if (selector == 2 && c->read_fork == NULL) {
 		snprintf(why, cap, "%s (CodeFragmentDispatch selector %u) is not served", classic_cfm_name(selector), selector);
 		return 0;
 	}
@@ -442,6 +488,8 @@ int classic_cfm_serve(struct classic_cfm *c, const struct classic_glue_env *env,
 		result = CFM_FRAG_PARAM;   /* nothing is written: a pointer of -1 under a 24-bit mask would reach the core as a host pointer */
 	else if (selector == 1)
 		result = get_shared_library(c, env, a);
+	else if (selector == 2)
+		result = get_disk_fragment(c, env, a);
 	else if (selector == 3)
 		result = get_mem_fragment(c, env, a);
 	else if (selector == 4)

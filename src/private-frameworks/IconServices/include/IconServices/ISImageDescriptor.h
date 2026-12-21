@@ -22,3 +22,8 @@
 @protocol ISImageDescriptor
 
 @end
+
+// Stub: placeholder class; behaviour not established. The class and the protocol share the name.
+@interface ISImageDescriptor : NSObject <NSSecureCoding, NSCopying>
+
+@end
