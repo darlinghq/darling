@@ -26,12 +26,14 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-typedef NSString *NLTag API_AVAILABLE(macos(10.14));
-typedef NSString *NLTagScheme API_AVAILABLE(macos(10.14));
+typedef NSString *NLTag NS_TYPED_EXTENSIBLE_ENUM API_AVAILABLE(macos(10.14));
+typedef NSString *NLTagScheme NS_TYPED_EXTENSIBLE_ENUM API_AVAILABLE(macos(10.14));
 
 extern NLTagScheme const NLTagSchemeLexicalClass API_AVAILABLE(macos(10.14));
 extern NLTagScheme const NLTagSchemeNameTypeOrLexicalClass API_AVAILABLE(macos(10.14));
 extern NLTagScheme const NLTagSchemeLemma API_AVAILABLE(macos(10.14));
+extern NLTagScheme const NLTagSchemeLanguage API_AVAILABLE(macos(10.14));
+extern NLTagScheme const NLTagSchemeScript API_AVAILABLE(macos(10.14));
 
 extern NLTag const NLTagNoun API_AVAILABLE(macos(10.14));
 extern NLTag const NLTagVerb API_AVAILABLE(macos(10.14));
@@ -50,7 +52,7 @@ typedef NS_OPTIONS(NSUInteger, NLTaggerOptions) {
     NLTaggerOmitOther = 1 << 3,
     NLTaggerJoinNames = 1 << 4,
     NLTaggerJoinContractions = 1 << 5,
-} API_AVAILABLE(macos(10.14));
+} NS_SWIFT_NAME(NLTagger.Options) API_AVAILABLE(macos(10.14));
 
 // The instance variables are declared here, and the properties are synthesized by name, because the
 // i386 slice uses the legacy Objective-C runtime: no automatic property synthesis and no instance
@@ -70,24 +72,25 @@ API_AVAILABLE(macos(10.14))
 
 + (NSArray<NLTagScheme> *)availableTagSchemesForUnit:(NLTokenUnit)unit language:(NLLanguage)language;
 
-- (void)setLanguage:(NLLanguage)language range:(NSRange)range;
+- (void)setLanguage:(NLLanguage)language range:(NSRange)range NS_REFINED_FOR_SWIFT;
+- (void)setOrthography:(NSOrthography *)orthography range:(NSRange)range NS_REFINED_FOR_SWIFT;
 
 - (nullable NLTag)tagAtIndex:(NSUInteger)characterIndex
                         unit:(NLTokenUnit)unit
                       scheme:(NLTagScheme)scheme
-                  tokenRange:(nullable NSRangePointer)tokenRange;
+                  tokenRange:(nullable NSRangePointer)tokenRange NS_REFINED_FOR_SWIFT;
 - (NSArray<NLTag> *)tagsInRange:(NSRange)range
                            unit:(NLTokenUnit)unit
                          scheme:(NLTagScheme)scheme
                         options:(NLTaggerOptions)options
-                    tokenRanges:(NSArray<NSValue *> *_Nullable *_Nullable)tokenRanges;
-- (NSRange)tokenRangeAtIndex:(NSUInteger)characterIndex unit:(NLTokenUnit)unit;
+                    tokenRanges:(NSArray<NSValue *> *_Nullable *_Nullable)tokenRanges NS_REFINED_FOR_SWIFT;
+- (NSRange)tokenRangeAtIndex:(NSUInteger)characterIndex unit:(NLTokenUnit)unit NS_REFINED_FOR_SWIFT;
 - (NSRange)tokenRangeForRange:(NSRange)range unit:(NLTokenUnit)unit API_AVAILABLE(macos(11.0));
 - (void)enumerateTagsInRange:(NSRange)range
                         unit:(NLTokenUnit)unit
                       scheme:(NLTagScheme)scheme
                      options:(NLTaggerOptions)options
-                  usingBlock:(void (^)(NLTag _Nullable tag, NSRange tokenRange, BOOL *stop))block;
+                  usingBlock:(void (NS_NOESCAPE ^)(NLTag _Nullable tag, NSRange tokenRange, BOOL *stop))block NS_REFINED_FOR_SWIFT;
 
 @end
 

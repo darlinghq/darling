@@ -14,8 +14,8 @@ try:
     data = open(path, "rb").read()
 except OSError:
     data = b""
-if len(data) != 26:
-    bad.append("the result record is %d bytes, not 26 (the application did not reach its end)" % len(data))
+if len(data) != 32:
+    bad.append("the result record is %d bytes, not 32 (the application did not reach its end)" % len(data))
 else:
     magic, stage = struct.unpack(">4sH", data[:6])
     # a Point is v then h; the record fields: SET at 8, ADD at 12, SUB at 16, EQ at 20
@@ -23,6 +23,7 @@ else:
     add_v, add_h = struct.unpack(">2h", data[12:16])
     sub_v, sub_h = struct.unpack(">2h", data[16:20])
     eq_same, eq_diff = data[20], data[21]
+    angles = struct.unpack(">5h", data[22:32])
     if magic != b"PT1 ":
         bad.append("bad magic %r" % magic)
     if (set_h, set_v) != (40, -7):
@@ -33,8 +34,10 @@ else:
         bad.append("SubPt((1, 2), (10, 20)) gave (h, v) = (%d, %d), not (9, 18)" % (sub_h, sub_v))
     if eq_same != 1 or eq_diff != 0:
         bad.append("EqualPt gave %d for equal points and %d for different ones, not 1 and 0" % (eq_same, eq_diff))
-    if stage != 4:
-        bad.append("the last check reached is %d, not 4" % stage)
+    if angles != (0, 90, 180, 270, 45):
+        bad.append("PtToAngle gave %r, expected (0, 90, 180, 270, 45)" % (angles,))
+    if stage != 5:
+        bad.append("the last check reached is %d, not 5" % stage)
 if bad:
     print("FAIL: pt1")
     for b in bad:

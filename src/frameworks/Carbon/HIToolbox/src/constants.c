@@ -36,3 +36,6 @@ const CFStringRef kTISTypeKeyboardViewer = CFSTR("TISTypeKeyboardViewer");
 const CFStringRef kTISTypeInk = CFSTR("TISTypeInk");
 
 const float kHIToolboxVersionNumber = 1163.0;
+
+// The string was read from the exported constant on macOS 26.7.3 (black-box observation).
+const CFStringRef kTISPropertyInputSourceIsInvisible = CFSTR("TSMInputSourcePropertyIsInvisible");

@@ -68,6 +68,11 @@ int main(void)
 			printf("FAIL: QuickTime user data metadata namespace or tagged characteristic key\n");
 			g_failures++;
 		}
+		if (![AVMetadataKeySpaceISOUserData isEqualToString:@"uiso"] ||
+		    ![AVMetadataFormatISOUserData isEqualToString:@"org.mp4ra"]) {
+			printf("FAIL: ISO user data metadata key space or format\n");
+			g_failures++;
+		}
 
 		struct {
 			const char *name;

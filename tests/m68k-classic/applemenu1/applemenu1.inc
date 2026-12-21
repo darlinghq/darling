@@ -28,6 +28,16 @@
 	.set _FindWindow, 0xA92C
 	.set _MenuSelect, 0xA93D
 
+	.ifndef WIN_PROC
+	.set WIN_PROC, 2		| the window definition: 2 (plainDBox), a box as large as the screen; 0 a document window
+	.endif
+	.ifndef WIN_TOP
+	.set WIN_TOP, 0
+	.endif
+	.ifndef WIN_LEFT
+	.set WIN_LEFT, 0
+	.endif
+
 	.ifndef FILE_ID
 	.set FILE_ID, 128
 	.endif

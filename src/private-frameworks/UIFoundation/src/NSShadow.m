@@ -24,9 +24,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <UIFoundation/UIFoundationGraphicsContext.h>
 
 // The shadow colour is an AppKit colour object, which gives its colour as a
-// CGColor (owned by the caller).
+// CGColor (owned by the colour object).
 @protocol _UIFoundationShadowColor
-- (CGColorRef) CGColorRef;
+- (CGColorRef) CGColor;
 @end
 
 @implementation NSShadow
@@ -145,11 +145,10 @@ static NSString *const NSShadowColorKey = @"NSShadowColor";
     if (context == NULL)
         return;
 
-    CGColorRef color = [(id<_UIFoundationShadowColor>) _color CGColorRef];
+    // A shadow without a colour turns the context's shadow off.
+    CGColorRef color = [(id<_UIFoundationShadowColor>) _color CGColor];
 
     CGContextSetShadowWithColor(context, _offset, _blurRadius, color);
-
-    CGColorRelease(color);
 }
 
 @end

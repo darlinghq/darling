@@ -90,6 +90,39 @@ static void test_dates(void)
 	LongDateToSeconds(&ld, &ls);
 	CHECK(ls == 4326825600LL);
 
+	// LongSecondsToDate (observed on macOS 10.14.4): the fields of a date, the weeks begin on Sunday and week 1 holds 1 January
+	{
+		LongDateRec d;
+		LongDateTime s = 0;
+		LongSecondsToDate(&s, &d);
+		CHECK(d.ld.era == 0 && d.ld.year == 1904 && d.ld.month == 1 && d.ld.day == 1 && d.ld.hour == 0 && d.ld.dayOfWeek == 6);
+		CHECK(d.ld.dayOfYear == 1 && d.ld.weekOfYear == 1 && d.ld.pm == 0);
+		s = 3786825600LL;  // 2023-12-31, a Sunday, 00:00
+		LongSecondsToDate(&s, &d);
+		CHECK(d.ld.year == 2023 && d.ld.month == 12 && d.ld.day == 31 && d.ld.dayOfWeek == 1 && d.ld.dayOfYear == 365 && d.ld.weekOfYear == 53);
+		s = 3786911999LL;  // the last second of that day
+		LongSecondsToDate(&s, &d);
+		CHECK(d.ld.hour == 23 && d.ld.minute == 59 && d.ld.second == 59 && d.ld.pm == 1);
+		s = 43200;  // noon is pm
+		LongSecondsToDate(&s, &d);
+		CHECK(d.ld.hour == 12 && d.ld.pm == 1);
+		s = 3000000000LL;  // 1999-01-24 05:20:00, a Sunday
+		LongSecondsToDate(&s, &d);
+		CHECK(d.ld.year == 1999 && d.ld.month == 1 && d.ld.day == 24 && d.ld.hour == 5 && d.ld.minute == 20 && d.ld.dayOfWeek == 1 && d.ld.weekOfYear == 5);
+		s = -1;  // the last second before 1904
+		LongSecondsToDate(&s, &d);
+		CHECK(d.ld.year == 1903 && d.ld.month == 12 && d.ld.day == 31 && d.ld.hour == 23 && d.ld.dayOfWeek == 5 && d.ld.dayOfYear == 365 && d.ld.weekOfYear == 53);
+		s = 4326825600LL;  // the date of the carry test above, as seconds and back
+		LongSecondsToDate(&s, &d);
+		LongDateTime back = 0;
+		LongDateToSeconds(&d, &back);
+		CHECK(back == s);
+		DateCacheRecord cache;
+		memset(&cache, 0x55, sizeof cache);
+		CHECK(InitDateCache(&cache) == 0 && cache.hidden[0] == 0 && cache.hidden[255] == 0);
+		CHECK(InitDateCache(NULL) != 0);
+	}
+
 	// DateToSeconds agrees for dates in its range
 	DateTimeRec dt = { 2000, 1, 1, 12, 30, 15, 0 };
 	unsigned long secs = 0;

@@ -43,7 +43,9 @@ if count != 2 or item1 != "About applemenu1..." or item2 != "-":
     bad.append("the Apple menu after AddResMenu: %d items, %r and %r (not 2, 'About applemenu1...' and '-')" % (count, item1, item2))
 
 m2 = record("APPLE.m2")
-if m2 is None:
+if case == "hostfont":
+    pass    # no mouse input in this case: the program times out of its wait for a mouse-down
+elif m2 is None:
     bad.append("APPLE.m2 is missing (the application did not get past MenuSelect)")
 else:
     stage2, = struct.unpack(">H", m2[4:6])
@@ -136,10 +138,61 @@ def check_title(picture):
         bad.append("the Apple menu's title is not Darling's logo: %d of %d pixels differ, such as %s" % (len(wrong), 14 * 15, wrong[:6]))
 
 
-check_title("bar.ppm")
-# the Apple menu (ID 1) below its title at the left of the bar, and the File menu (ID 2 or 128) below its title
-check_menu("held.ppm", "Apple", 20, 90, "two items")
-check_menu("held-file.ppm", "File", 55, 120, "item")
+def check_host_title(picture):
+    """the Apple menu's title in the strip of the menu bar above the program's black window (the largest black rectangle of the picture),
+    in the host's font: the first ink in the strip is a logo as high as it is wide, whose 11 by 11 cells (the rows of LOGO) are ink or
+    not at their centres, not the missing-glyph box of the font (a narrow, tall outline)"""
+    try:
+        w, h, rgb = read_ppm(os.path.join(work, picture))
+    except (OSError, ValueError) as e:
+        bad.append("no picture of the display: %s" % e)
+        return
+
+    def pixel(y, x):
+        o = (y * w + x) * 3
+        return rgb[o], rgb[o + 1], rgb[o + 2]
+    # the black content of the window: the first row and the first column of black pixels, and how far they go
+    black_rows = [y for y in range(h) if sum(1 for x in range(0, w, 8) if pixel(y, x) == (0, 0, 0)) > w // 8 // 4]
+    if not black_rows:
+        bad.append("no black window in the picture of the display")
+        return
+    top = black_rows[0]
+    left = next(x for x in range(w) if pixel(top + 5, x) == (0, 0, 0))
+    # the strip is the rows above it: the ink (dark pixels) of the first title, in the 22 rows above and 80 columns right of the window's corner
+    ink = [(y, x) for y in range(top - 22, top) for x in range(left, left + 80) if sum(pixel(y, x)) < 300]
+    if not ink:
+        bad.append("no ink in the menu strip above the window (the window is at %d,%d)" % (left, top))
+        return
+    first = min(x for y, x in ink)
+    run = first
+    while any(sum(pixel(y, run + 1)) < 300 for y in range(top - 22, top)):
+        run += 1
+    cells = [(y, x) for y, x in ink if first <= x <= run]
+    y0, y1 = min(y for y, x in cells), max(y for y, x in cells)
+    width, height = run - first + 1, y1 - y0 + 1
+    if width != height or width < 11:
+        bad.append("the Apple menu's title is %dx%d pixels of ink, not a square logo of 11 pixels or more (a missing-glyph box is narrow and tall)"
+                   % (width, height))
+        return
+    ink_set = set(cells)
+    wrong = []
+    for row in range(11):
+        for column in range(11):
+            y = y0 + (2 * row + 1) * height // 22
+            x = first + (2 * column + 1) * width // 22
+            if ((y, x) in ink_set) != (LOGO[row][column] == "#"):
+                wrong.append((column, row))
+    if wrong:
+        bad.append("the Apple menu's title is not Darling's logo: %d of 121 cells differ, such as %s" % (len(wrong), wrong[:6]))
+
+
+if case == "hostfont":
+    check_host_title("hostbar.ppm")
+else:
+    check_title("bar.ppm")
+    # the Apple menu (ID 1) below its title at the left of the bar, and the File menu (ID 2 or 128) below its title
+    check_menu("held.ppm", "Apple", 20, 90, "two items")
+    check_menu("held-file.ppm", "File", 55, 120, "item")
 if bad:
     print("FAIL: applemenu1 (%s)" % case)
     for line in bad[:30]:
