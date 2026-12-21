@@ -8,31 +8,13 @@ cmake_minimum_required(VERSION 3.13)
 # Their C++ symbols live in namespace wireless_diagnostics::google::protobuf, so the build
 # renames the top-level `google` namespace with a macro (C++17 nested namespace definitions
 # make `namespace google {` legal as `namespace wireless_diagnostics::google {`).
-# DARLING: v2.5.0 predates arm64, so patches/0001-platform-macros-aarch64.patch adds an
-# aarch64 branch to stubs/platform_macros.h (the Darwin atomics then apply unchanged). The
-# submodule stays at the upstream tag; the patch is applied in the source tree at configure
-# time and a patch that does not apply is a configuration error.
+# DARLING: v2.5.0 predates arm64; the submodule pins the fork's `darling` branch (tag
+# darling-v2.5.0-1), which adds an aarch64 branch to stubs/platform_macros.h on top of v2.5.0.
 
 set(PB protobuf/src/google/protobuf)
 
-set(protobuf_patch ${CMAKE_CURRENT_SOURCE_DIR}/patches/0001-platform-macros-aarch64.patch)
-find_program(PATCH_EXECUTABLE patch REQUIRED)
-# Already applied (reverse applies cleanly): nothing to do.
-execute_process(COMMAND ${PATCH_EXECUTABLE} -p1 -R --dry-run -i ${protobuf_patch}
-	WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/protobuf
-	RESULT_VARIABLE protobuf_patch_applied OUTPUT_QUIET ERROR_QUIET)
-if(NOT protobuf_patch_applied EQUAL 0)
-	execute_process(COMMAND ${PATCH_EXECUTABLE} -p1 -i ${protobuf_patch}
-		WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/protobuf
-		RESULT_VARIABLE protobuf_patch_rc OUTPUT_VARIABLE protobuf_patch_out ERROR_VARIABLE protobuf_patch_out)
-	if(NOT protobuf_patch_rc EQUAL 0)
-		message(FATAL_ERROR "protobuf: ${protobuf_patch} does not apply to the v2.5.0 submodule:\n${protobuf_patch_out}")
-	endif()
-endif()
-
 set(protobuf_lite_sources
 	${PB}/stubs/atomicops_internals_x86_gcc.cc
-	${PB}/stubs/atomicops_internals_x86_msvc.cc
 	${PB}/stubs/common.cc
 	${PB}/stubs/once.cc
 	${PB}/stubs/stringprintf.cc
