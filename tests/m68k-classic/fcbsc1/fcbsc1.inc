@@ -26,11 +26,17 @@
 	.set R_MAGIC, 0			| 'FSC1'
 	.set R_ERR, 4			| word: the result of PBGetFCBInfo on CurApRefNum
 	.set R_NAME, 6			| 8 bytes: the name it gave (length and 7 characters)
+	.set R_OPENERR, 14		| word: the result of PBHOpen of that name in the folder and volume it gave
 	.set RECORD_SIZE, 16
 	.set RECORD_MAGIC, 0x46534331
 
 	.set PB_SIZE, 128
 	.set IO_NAMEPTR, 18
+	.set IO_VREFNUM, 22
+	.set IO_DIRID, 48
+	.set FCB_VREFNUM, 52		| ioFCBVRefNum of the FCBPBRec
+	.set FCB_PARID, 58		| ioFCBParID
+	.set FS_RD_PERM, 1
 	.set IO_REFNUM, 24
 	.set IO_FCBINDX, 28
 	.set IO_PERMSSN, 27

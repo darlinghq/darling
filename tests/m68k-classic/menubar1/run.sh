@@ -24,6 +24,9 @@ rm -f "$WORK"/MBAR1.out
 cd "$WORK"
 # (the first command after the container stopped can fail while it starts)
 darling shell true > /dev/null 2>&1 || sleep 3
+# the screen is pinned to 512x342: its SIZE resource makes Automatic give a 68k program 640x480 (classic_screen.h, GUESS S2)
+darling shell defaults write org.darlinghq.classic ClassicScreenSize -string 512x342 > /dev/null 2>&1 || { echo "FAIL: menubar1: the screen size cannot be written"; exit 1; }
+trap 'darling shell defaults delete org.darlinghq.classic ClassicScreenSize > /dev/null 2>&1' EXIT
 WLI=$HERE/../../../src/external/cocotron/tests/appkit-global-menu
 if [ "${DARLING_APPKIT_BACKEND:-}" = wayland ]; then
 	wayland-scanner client-header "$WLI/wl-input.xml" "$WORK/wl-input-client.h"

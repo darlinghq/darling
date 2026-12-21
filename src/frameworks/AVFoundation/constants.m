@@ -208,6 +208,13 @@ const AVMetadataKey AVMetadataID3MetadataKeyUserURL = @"WXXX";
 // QuickTime four-character identifiers reported by macOS 26.7.3.
 const AVMetadataKeySpace AVMetadataKeySpaceQuickTimeUserData = @"udta";
 
+// Values observed through the public symbols on macOS 26.7.3 (black-box observation). The QuickTime metadata key
+// space is the format's four-character code; the content identifier key is the documented reverse-DNS key name.
+// AVAppleMakerNote_AssetIdentifier is private: it is the string "17" there. Test: tests/first-launch-closure-private-names.m
+const AVMetadataKeySpace AVMetadataKeySpaceQuickTimeMetadata = @"mdta";
+const AVMetadataKey AVMetadataQuickTimeMetadataKeyContentIdentifier = @"com.apple.quicktime.content.identifier";
+NSString *const AVAppleMakerNote_AssetIdentifier = @"17";
+
 // Public documentation names the ISO user data format by its registry "org.mp4ra"; the key space value
 // "uiso" is the prefix of the item identifiers (uncertain: not probed on macOS). Test: tests/src/avfoundation_asset_metadata.m
 const AVMetadataKeySpace AVMetadataKeySpaceISOUserData = @"uiso";

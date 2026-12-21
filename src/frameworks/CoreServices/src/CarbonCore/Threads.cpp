@@ -20,6 +20,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define CARBONCORE_EXPORT_UPP_FUNCTIONS
 #include <CarbonCore/Threads.h>
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/MixedModeCallable.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <algorithm>
@@ -255,6 +256,7 @@ void* threadMain(void* arg)
 	{
 		ThreadTerminationTPP p = self->terminator;
 		void* pp = self->terminatorParam;
+		self->terminator = nullptr; // a terminator that disposes its own thread must not run again
 		l.unlock();
 		InvokeThreadTerminationUPP(self->id, pp, p);
 		l.lock();
@@ -448,11 +450,21 @@ OSErr DisposeThread(ThreadID threadToDump, void* threadResult, Boolean recycleTh
 		*t->result = threadResult;
 	DebuggerDisposeThreadTPP notify = g_notifyDispose;
 	ThreadID id = t->id;
+	// The termination procedure runs once, here: a disposed thread that wakes later only deletes its record.
+	ThreadTerminationTPP terminator = t->terminator;
+	void* terminatorParam = t->terminatorParam;
+	t->terminator = nullptr;
 	removeReadyLocked(t);
 	g_threads.erase(t->id);
 	if (t == self)
 	{
-		// a thread that disposes itself ends here
+		// a thread that disposes itself ends here; the baton stays with it until the procedure has returned
+		if (terminator)
+		{
+			l.unlock();
+			InvokeThreadTerminationUPP(id, terminatorParam, terminator);
+			l.lock();
+		}
 		t->finished = true;
 		TMThread* next = nullptr;
 		for (TMThread* r : g_ready)
@@ -482,6 +494,8 @@ OSErr DisposeThread(ThreadID threadToDump, void* threadResult, Boolean recycleTh
 	bool started = t->started;
 	g_cv.notify_all();
 	l.unlock();
+	if (terminator)
+		InvokeThreadTerminationUPP(id, terminatorParam, terminator);
 	if (!started)
 		delete t; // no operating system thread was made yet
 	// a started thread deletes its own record when it wakes and sees it was disposed
@@ -654,10 +668,12 @@ extern "C" void DisposeThreadTerminationUPP(ThreadTerminationUPP) { }
 extern "C" void DisposeDebuggerNewThreadUPP(DebuggerNewThreadUPP) { }
 extern "C" void DisposeDebuggerDisposeThreadUPP(DebuggerDisposeThreadUPP) { }
 extern "C" void DisposeDebuggerThreadSchedulerUPP(DebuggerThreadSchedulerUPP) { }
-extern "C" voidPtr InvokeThreadEntryUPP(void* threadParam, ThreadEntryUPP u) { return (*u)(threadParam); }
-extern "C" ThreadID InvokeThreadSchedulerUPP(SchedulerInfoRecPtr i, ThreadSchedulerUPP u) { return (*u)(i); }
-extern "C" void InvokeThreadSwitchUPP(ThreadID t, void* p, ThreadSwitchUPP u) { (*u)(t, p); }
-extern "C" void InvokeThreadTerminationUPP(ThreadID t, void* p, ThreadTerminationUPP u) { (*u)(t, p); }
-extern "C" void InvokeDebuggerNewThreadUPP(ThreadID t, DebuggerNewThreadUPP u) { (*u)(t); }
-extern "C" void InvokeDebuggerDisposeThreadUPP(ThreadID t, DebuggerDisposeThreadUPP u) { (*u)(t); }
-extern "C" ThreadID InvokeDebuggerThreadSchedulerUPP(SchedulerInfoRecPtr i, DebuggerThreadSchedulerUPP u) { return (*u)(i); }
+// The routines are a program's UPPs: a PowerPC program's is a transition vector, so each is converted before the call
+// (MixedModeCallable.h). The internal calls above go through these functions.
+extern "C" voidPtr InvokeThreadEntryUPP(void* threadParam, ThreadEntryUPP u) { return (*_MixedModeCallableProc(u))(threadParam); }
+extern "C" ThreadID InvokeThreadSchedulerUPP(SchedulerInfoRecPtr i, ThreadSchedulerUPP u) { return (*_MixedModeCallableProc(u))(i); }
+extern "C" void InvokeThreadSwitchUPP(ThreadID t, void* p, ThreadSwitchUPP u) { (*_MixedModeCallableProc(u))(t, p); }
+extern "C" void InvokeThreadTerminationUPP(ThreadID t, void* p, ThreadTerminationUPP u) { (*_MixedModeCallableProc(u))(t, p); }
+extern "C" void InvokeDebuggerNewThreadUPP(ThreadID t, DebuggerNewThreadUPP u) { (*_MixedModeCallableProc(u))(t); }
+extern "C" void InvokeDebuggerDisposeThreadUPP(ThreadID t, DebuggerDisposeThreadUPP u) { (*_MixedModeCallableProc(u))(t); }
+extern "C" ThreadID InvokeDebuggerThreadSchedulerUPP(SchedulerInfoRecPtr i, DebuggerThreadSchedulerUPP u) { return (*_MixedModeCallableProc(u))(i); }

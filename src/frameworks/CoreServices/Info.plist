@@ -6647,6 +6647,30 @@
 		</dict>
 		<dict>
 			<key>UTTypeConformsTo</key>
+			<string>com.apple.ios-device</string>
+			<key>UTTypeDescription</key>
+			<string>HomePod</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.apple.homepod</string>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<string>com.apple.device</string>
+			<key>UTTypeDescription</key>
+			<string>Apple Vision Pro</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.apple.visionpro</string>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<string>com.apple.visionpro</string>
+			<key>UTTypeDescription</key>
+			<string>Apple Vision Pro</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.apple.vision-pro</string>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
 			<string>com.apple.device</string>
 			<key>UTTypeDescription</key>
 			<string>AirPort Express</string>

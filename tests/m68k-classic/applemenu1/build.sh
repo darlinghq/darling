@@ -14,7 +14,7 @@ FLAGS=${SIZE_FLAGS:-0000}
 for t in as ld objcopy; do [[ -x $TC/m68k-elf-$t ]] || { echo "build.sh: $TC/m68k-elf-$t not found" >&2; exit 1; }; done
 mkdir -p "$OUT"
 for n in 0 1; do
-	"$TC/m68k-elf-as" -m68030 --register-prefix-optional --defsym FILE_ID="${FILE_ID:-128}" -I "$HERE" -o "$OUT/code$n.o" "$HERE/code$n.s"
+	"$TC/m68k-elf-as" -m68030 --register-prefix-optional --defsym FILE_ID="${FILE_ID:-128}" --defsym WIN_PROC="${WIN_PROC:-2}" --defsym WIN_TOP="${WIN_TOP:-0}" --defsym WIN_LEFT="${WIN_LEFT:-0}" -I "$HERE" -o "$OUT/code$n.o" "$HERE/code$n.s"
 	"$TC/m68k-elf-ld" -Ttext=0 --entry=0 -o "$OUT/code$n.elf" "$OUT/code$n.o"
 	"$TC/m68k-elf-objcopy" -O binary -j .text "$OUT/code$n.elf" "$OUT/code$n.bin"
 done

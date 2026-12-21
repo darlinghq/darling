@@ -46,7 +46,7 @@ static void check_default(void)
 	CHECK("'addr' is 32-bit addressing, system zone and capable", is("addr", 7));
 	CHECK("'qd  ' is 32-Bit QuickDraw 1.3", is("qd  ", 0x0230));
 	CHECK("'qdrw' has color, deep GWorlds and direct pixmaps", is("qdrw", 7));
-	CHECK("'romv' is the ROM version", is("romv", 0x7C));
+	CHECK("'romv' is the ROM version of the Macintosh IIci", is("romv", 0x067C));
 	CHECK("'sysa' is gestalt68k", is("sysa", 1));
 	CHECK("'rsrc' has no partial resources", is("rsrc", 0));
 	CHECK("'kbd ' is gestaltExtADBKbd", is("kbd ", 4));
@@ -54,6 +54,7 @@ static void check_default(void)
 	CHECK("Navigation is absent", undefined("nav "));
 	CHECK("the Code Fragment Manager is present for 68k code too, since _CodeFragmentDispatch is served (C7)", is("cfrg", 1));
 	CHECK("the enhanced Standard File calls are present (gestaltStandardFile58)", is("stdf", 1));
+	CHECK("'vers' is the Gestalt Manager version, 1", is("vers", 1));
 }
 
 static void check_absent(void)

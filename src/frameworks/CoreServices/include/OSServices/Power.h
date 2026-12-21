@@ -35,6 +35,7 @@ enum {
 };
 
 OSErr UpdateSystemActivity(UInt8 activity);
+void AutoSleepControl(Boolean enableSleep);
 
 #ifdef __cplusplus
 }

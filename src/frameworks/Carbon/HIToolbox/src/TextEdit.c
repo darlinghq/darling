@@ -24,7 +24,7 @@
 // TECut(), TECopy() and TEPaste() use is private to TextEdit, and TEToScrap() and TEFromScrap() exchange it with the
 // scrap of the Scrap Manager.
 //
-// Not available: the hooks of the record (the width, draw, hit test, end of line and word break procedures), the
+// Not available: calling the hooks of the record (TECustomHook() only keeps them), the
 // style scraps of the Scrap Manager (the style handle is built on request by TEGetStyleHandle()), and the text services.
 //
 // The edit scrap of TextEdit is private to it; TEToScrap() and TEFromScrap() exchange it with the 'TEXT' flavor of
@@ -60,6 +60,8 @@ typedef struct Run
 	TextStyle style;
 } Run;
 
+enum { kHookSlots = 8 };
+
 typedef struct TEPrivate
 {
 	bool styled;
@@ -71,6 +73,7 @@ typedef struct TEPrivate
 	bool autoView;
 	int anchor;				// where the selection began
 	UInt32 featureBits;
+	void* hooks[kHookSlots];	// what TECustomHook() installed; kept, not called
 } TEPrivate;
 
 static Handle g_scrap;
@@ -1248,7 +1251,7 @@ void TESetClickLoop(TEClickLoopUPP clikProc, TEHandle hTE)
 		(*hTE)->clickLoop = clikProc;
 }
 
-Boolean TEFeatureFlag(SInt16 feature, SInt16 action, TEHandle hTE)
+SInt16 TEFeatureFlag(SInt16 feature, SInt16 action, TEHandle hTE)
 {
 	if (!hTE || feature < 0 || feature > 31)
 		return false;
@@ -1694,6 +1697,142 @@ SInt32 TENumStyles(SInt32 rangeStart, SInt32 rangeEnd, TEHandle hTE)
 			n++;
 	}
 	return n;
+}
+
+
+// Pastes the edit scrap into the selection. The edit scrap of this TextEdit holds no styles, so the text takes the style it is inserted into.
+void TEStylePaste(TEHandle hTE)
+{
+	TEPaste(hTE);
+}
+
+// The styles of the selection as a style scrap whose start characters count from the start of the selection; the caller owns the handle.
+// A record made by TENew() has no styles to give.
+StScrpHandle TEGetStyleScrapHandle(TEHandle hTE)
+{
+	if (!hTE || !privateOf(hTE)->styled)
+		return NULL;
+
+	TEPtr t = *hTE;
+	int from = t->selStart, to = t->selEnd, n = 0;
+
+	for (int offset = from; offset < to; offset = runEnd(hTE, offset))
+		n++;
+	if (n == 0)
+		n = 1;
+	if (n > 1601)
+		n = 1601;
+
+	StScrpHandle scrap = (StScrpHandle) _RecordNewMMHandle(sizeof(short) + n * sizeof(ScrpSTElement));
+
+	if (!scrap)
+		return NULL;
+	memset(*scrap, 0, sizeof(short) + n * sizeof(ScrpSTElement));
+	(*scrap)->scrpNStyles = (short) n;
+
+	PortState state;
+
+	enter(hTE, &state);
+	for (int i = 0, offset = from; i < n; i++, offset = runEnd(hTE, offset))
+	{
+		TextStyle style = styleAt(hTE, offset);
+		FontInfo info;
+		ScrpSTElement* e = &(*scrap)->scrpStyleTab[i];
+
+		applyStyle(&style);
+		GetFontInfo(&info);
+		e->scrpStartChar = offset - from;
+		e->scrpHeight = info.ascent + info.descent + info.leading;
+		e->scrpAscent = info.ascent;
+		e->scrpFont = style.tsFont;
+		e->scrpFace = style.tsFace;
+		e->scrpSize = style.tsSize;
+		e->scrpColor = style.tsColor;
+	}
+	leave(&state);
+	return scrap;
+}
+
+// Gives the characters from rangeStart to rangeEnd the styles of a style scrap, whose start characters count from rangeStart
+void TEUseStyleScrap(SInt32 rangeStart, SInt32 rangeEnd, StScrpHandle newStyles, Boolean fRedraw, TEHandle hTE)
+{
+	if (!hTE || !newStyles || !*newStyles || !privateOf(hTE)->styled)
+		return;
+	if (rangeStart < 0)
+		rangeStart = 0;
+	if (rangeEnd > lengthOf(hTE))
+		rangeEnd = lengthOf(hTE);
+
+	StScrpRec* scrap = *newStyles;
+	int count = scrap->scrpNStyles;
+
+	for (int i = 0; i < count && i < 1601; i++)
+	{
+		ScrpSTElement* e = &scrap->scrpStyleTab[i];
+		SInt32 start = rangeStart + (e->scrpStartChar < 0 ? 0 : e->scrpStartChar);
+		SInt32 end = i + 1 < count ? rangeStart + scrap->scrpStyleTab[i + 1].scrpStartChar : rangeEnd;
+		TextStyle style = { e->scrpFont, e->scrpFace, e->scrpSize, e->scrpColor };
+
+		if (end > rangeEnd)
+			end = rangeEnd;
+		applyStyleRange(hTE, (int) start, (int) end, &style);
+	}
+	layout(hTE);
+	updateSelRect(hTE);
+	if (fRedraw)
+		redraw(hTE, &(*hTE)->viewRect, true);
+}
+
+// The runs of a style record take the place of the runs of the record; the text is not redrawn
+void TESetStyleHandle(TEStyleHandle theHandle, TEHandle hTE)
+{
+	if (!hTE || !theHandle || !*theHandle || !privateOf(hTE)->styled)
+		return;
+
+	TEPrivate* p = privateOf(hTE);
+	TEStylePtr rec = *theHandle;
+	int n = rec->nRuns;
+	STHandle table = rec->styleTab;
+	Run* runs;
+
+	if (n < 1 || n > 8000 || !table)
+		return;
+	runs = calloc(n, sizeof(Run));
+	if (!runs)
+		return;
+	for (int i = 0; i < n; i++)
+	{
+		int index = rec->runs[i].styleIndex;
+
+		if (index < 0 || index >= rec->nStyles)
+			index = 0;
+		runs[i].start = rec->runs[i].startChar;
+		runs[i].style.tsFont = (*table)[index].stFont;
+		runs[i].style.tsFace = (*table)[index].stFace;
+		runs[i].style.tsSize = (*table)[index].stSize;
+		runs[i].style.tsColor = (*table)[index].stColor;
+	}
+	free(p->runs);
+	p->runs = runs;
+	p->nRuns = n;
+	layout(hTE);
+	updateSelRect(hTE);
+}
+
+// Replaces one of the routines of TextEdit: the routine at *addr goes in, and *addr gets the one that was there. The hooks of this
+// TextEdit are kept for the application to read back and are not called, so the first call gives back NULL, the default.
+void TECustomHook(short which, void** addr, TEHandle hTE)
+{
+	int slot = which >= 6 ? which - 2 : which;
+
+	if (!hTE || !addr || which < 0 || which > 9 || which == 4 || which == 5)
+		return;
+
+	TEPrivate* p = privateOf(hTE);
+	void* old = p->hooks[slot];
+
+	p->hooks[slot] = *addr;
+	*addr = old;
 }
 
 #pragma mark Boxes of text

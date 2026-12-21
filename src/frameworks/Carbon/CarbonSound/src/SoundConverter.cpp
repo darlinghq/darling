@@ -322,7 +322,7 @@ OSStatus feedPackets(AudioConverterRef, UInt32* packets, AudioBufferList* list, 
 		if (!feed->done)
 		{
 			SoundComponentDataPtr component = nullptr;
-			if (!feed->callback(&component, feed->refCon))
+			if (!InvokeSoundConverterFillBufferDataUPP(&component, feed->refCon, feed->callback))
 				feed->done = true;
 			if (component && component->buffer && component->sampleCount > 0)
 			{
@@ -745,7 +745,7 @@ OSErr SoundConverterFillBuffer(SoundConverter sc, SoundConverterFillBufferDataUP
 		while (out.size() < outputBufferByteSize && more)
 		{
 			SoundComponentDataPtr data = nullptr;
-			more = fillBufferDataUPP(&data, fillBufferDataRefCon);
+			more = InvokeSoundConverterFillBufferDataUPP(&data, fillBufferDataRefCon, fillBufferDataUPP);
 			if (!data || !data->buffer || data->sampleCount <= 0)
 				break;
 			convert(sc, data->buffer, data->sampleCount, out);

@@ -12,6 +12,17 @@ include(mig)
 include(pyc)
 include(darling_unit)
 
+# Swift is configured before the frameworks. Opt in only when the matching
+# NaturalLanguage framework will be built from this checkout.
+set(DARLING_BUILD_SWIFT_NATURALLANGUAGE OFF)
+if (COMPONENT_system AND COMPONENT_dev_gui_stubs_common AND SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT
+		AND NOT "fw-NaturalLanguage" IN_LIST DARLING_SKIP_UNITS
+		AND NOT "fw-NaturalLanguage" IN_LIST DARLING_PREBUILT_UNITS
+		AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/frameworks/NaturalLanguage/module.modulemap"
+		AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/swift/overlays/NaturalLanguage/NLContextualEmbedding.swift")
+	set(DARLING_BUILD_SWIFT_NATURALLANGUAGE ON)
+endif()
+
 # Force linker settings to match 3.30.5 behavior
 # Apple's ld64 in cctools does not support the `--dependency-file` flag
 set(CMAKE_CXX_LINKER_DEPFILE_SUPPORTED FALSE)
@@ -619,8 +630,10 @@ if (COMPONENT_cli OR COMPONENT_dev_gui_common)
 	darling_add_unit(libDiagnosticMessagesClient libDiagnosticMessagesClient)
 	darling_add_unit(libRosetta libRosetta)
 	darling_add_unit(liboah liboah)
+	darling_add_unit(libhvf libhvf)
 	add_subdirectory(libsandbox)
 	add_subdirectory(libIOReport)
+	add_subdirectory(libmis)
 	add_subdirectory(libCoreEntitlements)
 	add_subdirectory(libspindump)
 	add_subdirectory(libLaunchServicesSupport)
@@ -635,6 +648,7 @@ if (COMPONENT_cli OR COMPONENT_dev_gui_common)
 	add_subdirectory(MobileKeyBag)
 	add_subdirectory(libimage4)
 	add_subdirectory(libcryptex)
+	add_subdirectory(libsysdiagnose)
 	# launchd's event monitor; needs CoreServices (FSEvents)
 	add_subdirectory(eventmonitor)
 	add_subdirectory(usernoted)
