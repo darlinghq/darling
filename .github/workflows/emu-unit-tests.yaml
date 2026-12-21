@@ -116,6 +116,9 @@ jobs:
       with:
         submodules: false
 
+    - name: Point missing fork submodules at upstream
+      uses: ./.github/actions/fork-submodule-urls
+
     - name: Checkout dolphin-ppc
       run: git submodule update --init --depth 1 src/external/dolphin-ppc
 
