@@ -899,6 +899,13 @@ static OSErr openPathFork(const std::string& path, bool resourceFork, SInt8 perm
 	OSStatus status = fsRefOfItem((const uint8_t*) path.c_str(), &ref, nullptr);
 	if (status != noErr)
 		return fnfErr;
+	// QUIRK: opening a folder with the old File Manager open calls is fnfErr: a folder has no data fork and no resource fork. Not
+	// documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2, FSpOpenDF and FSpOpenRF on a folder; FSOpenFork,
+	// which is not this call, answers for a folder as before).
+	// Test: test_quirk_open_folder_is_fnfErr in tests/src/file_manager_open_directory.c
+	struct stat openStat;
+	if (::stat(path.c_str(), &openStat) == 0 && S_ISDIR(openStat.st_mode))
+		return fnfErr;
 	if (resourceFork)
 	{
 		FSGetResourceForkName(&forkName);
