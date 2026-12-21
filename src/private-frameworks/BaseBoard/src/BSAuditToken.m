@@ -2,13 +2,13 @@
 /* Copyright (C) 2026 Darling Developers */
 
 #import <BaseBoard/BaseBoard.h>
+#import <darling-stub-forwarding.h>
 #include <bsm/libbsm.h>
 #include <string.h>
 
 // Sources: bsm/libbsm.h (audit_token_t layout); the "_auditToken" key and its 32-byte NSData value as
 // observed black-box in src/runningboardd/archive.m. No Apple binary or private source was read.
 static NSString *const kAuditTokenKey = @"_auditToken";
-static const NSInteger kCoderReadCorruptError = 4864; // NSCoderReadCorruptError, not declared by every SDK
 
 @implementation BSAuditToken {
 	audit_token_t _token;
@@ -27,11 +27,12 @@ static const NSInteger kCoderReadCorruptError = 4864; // NSCoderReadCorruptError
 	}
 	NSData *data = [coder decodeObjectOfClass:[NSData class] forKey:kAuditTokenKey];
 	if ([data length] != sizeof(_token)) {
-		[coder failWithError:[NSError errorWithDomain:NSCocoaErrorDomain
-		                                         code:kCoderReadCorruptError
-		                                     userInfo:@{NSLocalizedDescriptionKey:
-		                                         @"BSAuditToken: _auditToken is missing or not 32 bytes"}]];
-		[self release];
+		NSError *error = [NSError errorWithDomain:NSCocoaErrorDomain
+		                                     code:NSCoderReadCorruptError
+		                                 userInfo:@{NSLocalizedDescriptionKey:
+		                                     @"BSAuditToken: _auditToken is missing or not 32 bytes"}];
+		[self release]; // before failWithError:, which may throw
+		[coder failWithError:error];
 		return nil;
 	}
 	if ((self = [super init]))
@@ -60,11 +61,32 @@ static const NSInteger kCoderReadCorruptError = 4864; // NSCoderReadCorruptError
 
 - (NSUInteger)hash
 {
-	NSUInteger h = 14695981039346656037ULL; // FNV-1a over the token bytes
+	NSUInteger h = 0; // fold the token words; independent of NSUInteger width
 	const unsigned char *b = (const unsigned char *)&_token;
 	for (size_t i = 0; i < sizeof(_token); i++)
-		h = (h ^ b[i]) * 1099511628211ULL;
+		h = h * 31 + b[i];
 	return h;
+}
+
+// Unknown selectors stay forwarded (nil/0, as before this class was real) until probe P1 gives the real ones.
+- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+{
+	return [super methodSignatureForSelector:aSelector] ?: DarlingStubMethodSignature(aSelector);
+}
+
+- (void)forwardInvocation:(NSInvocation *)anInvocation
+{
+	DarlingStubForwardInvocation(self, anInvocation);
+}
+
++ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+{
+	return [super methodSignatureForSelector:aSelector] ?: DarlingStubMethodSignature(aSelector);
+}
+
++ (void)forwardInvocation:(NSInvocation *)anInvocation
+{
+	DarlingStubForwardInvocation(self, anInvocation);
 }
 
 @end

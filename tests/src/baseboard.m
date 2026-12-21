@@ -52,6 +52,10 @@ static int checkStubClass(Class linkedCls, NSString *name)
 }
 
 // Test-local writer of the archive shape runningboardd produces (class BSAuditToken, key _auditToken).
+@interface NSObject (DarlingStubTest)
+- (id)darlingStubInstanceProbe;
+@end
+
 @interface FakeToken : NSObject <NSSecureCoding> { NSData *data; }
 - (instancetype)initWithData:(NSData *)d;
 @end
@@ -104,7 +108,7 @@ static int checkAuditToken(void)
 		{"copy is equal", [[a copy] autorelease] != nil && [[[a copy] autorelease] isEqual:a]},
 		{"supportsSecureCoding", [BSAuditToken supportsSecureCoding]},
 		{"native archive round trip equal", rt != nil && [back isEqual:a]},
-		{"unknown selector not stubbed", ![a respondsToSelector:@selector(darlingStubInstanceProbe)]},
+		{"unknown selector forwarded to nil", ![a respondsToSelector:@selector(darlingStubInstanceProbe)] && [a performSelector:@selector(darlingStubInstanceProbe)] == nil},
 	};
 	for (size_t i = 0; i < sizeof(checks) / sizeof(checks[0]); i++) {
 		printf("%s BSAuditToken %s\n", checks[i].ok ? "PASS" : "FAIL", checks[i].name);
