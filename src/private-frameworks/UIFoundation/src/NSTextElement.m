@@ -147,9 +147,16 @@
         return nil;
     NSUInteger start, end;
     [string getParagraphStart: &start end: &end contentsEnd: NULL forRange: NSMakeRange(offset, 0)];
-    NSTextParagraph *paragraph = [[[NSTextParagraph alloc]
-            initWithAttributedString: [[self textStorage] attributedSubstringFromRange: NSMakeRange(start, end - start)]]
-            autorelease];
+    NSTextParagraph *paragraph = nil;
+    id<NSTextContentStorageDelegate> delegate = [self delegate];
+    if ([delegate respondsToSelector: @selector(textContentStorage:textParagraphWithRange:)])
+        paragraph = [delegate textContentStorage: self textParagraphWithRange: NSMakeRange(start, end - start)];
+    // A nil answer gets the default paragraph. The delegate may answer a paragraph of other (display) text: the element still
+    // takes the range of the characters it stands for (Darling's choice; the documentation sets no length rule).
+    if (paragraph == nil)
+        paragraph = [[[NSTextParagraph alloc]
+                initWithAttributedString: [[self textStorage] attributedSubstringFromRange: NSMakeRange(start, end - start)]]
+                autorelease];
     [paragraph setTextContentManager: self];
     [paragraph setElementRange: _NSTextRangeForCharacterRange(NSMakeRange(start, end - start))];
     return paragraph;
@@ -178,7 +185,11 @@
             break;
         NSTextRange *range = [paragraph elementRange];
         stopped = reverse ? [range location] : [range endLocation];
-        if (!block(paragraph))
+        // An element the delegate rejects is skipped; the enumeration goes on past it.
+        id<NSTextContentManagerDelegate> delegate = [self delegate];
+        BOOL wanted = ![delegate respondsToSelector: @selector(textContentManager:shouldEnumerateTextElement:options:)] ||
+                      [delegate textContentManager: self shouldEnumerateTextElement: paragraph options: options];
+        if (wanted && !block(paragraph))
             break;
         NSUInteger start = _NSTextOffsetOfLocation([range location]);
         if (reverse) {

@@ -228,6 +228,7 @@
   "pfw-CoreCDP": 1,
   "pfw-CoreFollowUp": 0,
   "pfw-CoreParsec": 1,
+  "pfw-CoreSVG": 3,
   "pfw-CoreSimulator": 3,
   "pfw-CoreSymbolication": 2,
   "pfw-CoreUI": 1,

@@ -28,6 +28,7 @@
 #include <HIServices/Icons.h>
 #include <CoreServices/CoreServices.h>
 #include <CarbonCore/Endian.h>
+#include <CarbonCore/MacRecordHeap.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -504,7 +505,8 @@ CIconHandle GetCIcon(SInt16 iconID)
 	// The Resource Manager hands the data out in the byte order of this machine (see the flipper above)
 	if (!cicnLayout(d, length, 1, &l))
 		return NULL;
-	Handle icon = NewHandleClear(l.header + l.maskBytes + l.bwBytes);
+	// a handle the program holds and passes back is made in the heap of the records (MacRecordHeap.h)
+	Handle icon = _RecordNewMMHandle(l.header + l.maskBytes + l.bwBytes);
 	if (!icon)
 		return NULL;
 	Handle pixels = NewHandle(l.pixelBytes);
@@ -514,7 +516,7 @@ CIconHandle GetCIcon(SInt16 iconID)
 	if (!pixels || (l.depth <= 8 && !table)) {
 		if (pixels) DisposeHandle(pixels);
 		if (table) DisposeHandle((Handle) table);
-		DisposeHandle(icon);
+		_RecordDisposeMMHandle(icon);
 		return NULL;
 	}
 	CIconPtr ci = *(CIconHandle) icon;
@@ -560,6 +562,15 @@ static OSErr plotCIcon(const Rect *rect, CIconHandle icon, IconTransformType tra
 	}
 	if (!s.pixels || s.width <= 0 || s.height <= 0)
 		return noErr;
+	// QUIRK: plotting a color icon leaves the addresses of its pixel map, mask and bitmap set in the record: the pixel map at the
+	// pixel data, the mask and the bitmap at the mask data (the three are zero after GetCIcon). A program may use the mask or the
+	// bitmap of the icon afterwards (BitMapToRegion on iconMask, CopyBits from it), relying on that. Not documented. Evidence:
+	// black-box observation on macOS 10.14.4 i386 (tier 2), vd-upstream/mac-probes/g8/cicn-plot.py (result in cicn-plot.148.txt): after
+	// PlotCIcon of a 32-bit icon the three addresses are non-zero, the mask's at the mask data.
+	// Test: tests/src/icon_cicn_plot_baseaddr.c
+	ci->iconPMap.baseAddr = (Ptr) s.pixels;
+	ci->iconMask.baseAddr = (Ptr) ci->iconMaskData;
+	ci->iconBMap.baseAddr = (Ptr) ci->iconMaskData;
 	return plotSource(&s, rect, transform, 0);
 }
 
@@ -583,7 +594,7 @@ void DisposeCIcon(CIconHandle theIcon)
 		DisposeHandle(ci->iconData);
 	if (ci->iconPMap.pmTable)
 		DisposeHandle((Handle) ci->iconPMap.pmTable);
-	DisposeHandle((Handle) theIcon);
+	_RecordDisposeMMHandle((Handle) theIcon);
 }
 
 // ----------------------------------------------------------------------------------------------- black-and-white icons
@@ -722,9 +733,10 @@ OSErr NewIconSuite(IconSuiteRef *theIconSuite)
 {
 	if (!theIconSuite)
 		return paramErr;
-	Handle h = NewHandleClear(SUITE_HEADER);
+	// a handle the program holds and passes back is made in the heap of the records (MacRecordHeap.h)
+	Handle h = _RecordNewMMHandle(SUITE_HEADER);
 	*theIconSuite = h;
-	return h ? noErr : MemError();
+	return h ? noErr : memFullErr;
 }
 
 OSErr AddIconToSuite(Handle theIconData, IconSuiteRef theSuite, ResType theType)
@@ -737,9 +749,8 @@ OSErr AddIconToSuite(Handle theIconData, IconSuiteRef theSuite, ResType theType)
 			s->items[i].data = theIconData;
 			return noErr;
 		}
-	SetHandleSize(theSuite, SUITE_HEADER + (long) (s->count + 1) * sizeof(struct SuiteItem));
-	if (MemError() != noErr)
-		return MemError();
+	if (_RecordSetMMHandleSize(theSuite, SUITE_HEADER + (size_t) (s->count + 1) * sizeof(struct SuiteItem)) != 0)
+		return memFullErr;
 	s = suiteOf(theSuite);
 	s->items[s->count].type = theType;
 	s->items[s->count].data = theIconData;
@@ -853,7 +864,7 @@ OSErr DisposeIconSuite(IconSuiteRef theIconSuite, Boolean disposeData)
 		for (int i = 0; i < s->count; i++)
 			if (s->items[i].data)
 				DisposeHandle(s->items[i].data);
-	DisposeHandle(theIconSuite);
+	_RecordDisposeMMHandle(theIconSuite);
 	return noErr;
 }
 

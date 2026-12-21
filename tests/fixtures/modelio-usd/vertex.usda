@@ -1,0 +1,14 @@
+#usda 1.0
+
+def Mesh "Fan"
+{
+    int[] faceVertexCounts = [5]
+    int[] faceVertexIndices = [0, 1, 2, 3, 4]
+    point3f[] points = [(0, 0, 0), (2, 0, 0), (3, 1, 0), (1, 2, 0), (-1, 1, 0)]
+    normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+        interpolation = "vertex"
+    )
+    texCoord2f[] primvars:UVMap = [(0, 0), (1, 0), (1, 1), (0.5, 1), (0, 1)] (
+        interpolation = "vertex"
+    )
+}

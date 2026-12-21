@@ -19,8 +19,8 @@
      in one region below 16 MiB, and the Memory Manager traps work on it (classic_mem_init_zone). The partition is then the size of that
      zone, and the Sys variants allocate in it too (GUESS Z5). The other classic layers allocate through classic_mem_seam, so what
      they make (shadow ports, MenuInfo records) is in the zone as well. The traps of a 24-bit application that take a handle of the
-     zone and would otherwise reach Carbon's Memory Manager are classic24_* (trap-status.tsv fn24=); a 32-bit application does not
-     touch them.
+     zone and would otherwise reach Carbon's Memory Manager are classic24_* (trap-status.tsv fn24=); a 32-bit application has the zone too when a region below 2 GiB
+     is free (classic_launch.c), with master pointers that carry no flag bytes (32-bit mode has none), and Carbon's heap otherwise.
 
    The functions the generated glue calls (trap-status.tsv fn= hints) have no context argument, so they work on one
    installed classic_mem: a host process runs one classic application. A call with none installed aborts with a message. */
@@ -46,6 +46,8 @@
 #define CLASSIC_SYSHEAP_FREE (1024 * 1024)
 /* The address space a 24-bit application's zone has above its partition, for SetApplLimit (GUESS Z7) */
 #define CLASSIC_ZONE_HEADROOM (1024u * 1024u)
+/* the end of the memory of a 32-bit application's zone: the RAM of the Macs of its time was below 2 GiB (classic_launch.c) */
+#define CLASSIC_RAM_LIMIT (1ull << 31)
 /* The record heap's own room (classic_mem_record_region): at least this, plus this many displays of 1 bit (GUESS Z8: the windows and dialogs
    of a program that came from the screens of one display or two, as large as the display) */
 #define CLASSIC_RECORD_REGION_MIN (1024u * 1024u)
@@ -139,6 +141,8 @@ void *classic_NewPtrSysClear(int32_t size);
 void classic_DisposeHandle(void *h);
 void classic_DisposePtr(void *p);
 void classic_SetHandleSize(void *h, int32_t size);
+void classic_ReallocateHandle(void *h, int32_t size);
+void classic_EmptyHandle(void *h);
 void classic_ReleaseResource(void *h);
 /* The handle's attribute flags of the 68k's Memory Manager (Inside Macintosh: Memory, Memory Manager, "Setting the Properties of Relocatable
    Blocks"): bit 7 locked, bit 6 purgeable, bit 5 resource. HPurge and HNoPurge keep the purgeable bit here whatever the addressing mode (the
@@ -161,7 +165,30 @@ int32_t classic_CompactMem(int32_t needed);
 int32_t classic_CompactMemSys(int32_t needed);
 void classic_PurgeMem(int32_t needed);
 void classic_PurgeMemSys(int32_t needed);
+/* Inside Macintosh: Memory, "Memory Manager": MaxBlock is the largest block that could be allocated without compacting or purging, PurgeSpace
+   gives the total free space and the largest contiguous block after a general purge without doing one (D0 total, A0 contig in the traps), HandleZone
+   and PtrZone the zone a block is in (NIL with MemError set for a NIL or invalid one), SetPtrSize resizes a nonrelocatable block in place and
+   NewEmptyHandle makes a handle with no block. */
+int32_t classic_MaxBlock(void);
+int32_t classic_MaxBlockSys(void);
+void classic_PurgeSpace(int32_t *total, int32_t *contig);
+void classic_PurgeSpaceSys(int32_t *total, int32_t *contig);
+void *classic_HandleZone(void *h);
+void *classic_PtrZone(void *p);
+void classic_SetPtrSize(void *p, int32_t size);
+void *classic_NewEmptyHandle(void);
+/* Temporary memory (Inside Macintosh: Memory, "Temporary Memory"): outside the partition on a Mac. Here the blocks are the system heap's, which
+   no partition cap is charged for (in the zone of a 24-bit application they are in the zone, as the Sys allocations are, GUESS TM1). The OSErr of
+   each call is in *err as well as in MemError. */
+void *classic_TempNewHandle(int32_t size, int16_t *err);
+void classic_TempDisposeHandle(void *h, int16_t *err);
+void classic_TempHLock(void *h, int16_t *err);
+void classic_TempHUnlock(void *h, int16_t *err);
+int32_t classic_TempFreeMem(void);
+int32_t classic_TempMaxMem(int32_t *grow);
+void *classic_TempTopMem(void);
 uint32_t classic_StripAddress(uint32_t address);
+uint32_t classic_mem_addr_mask(void);
 /* The traps of the Memory Manager Utilities, which have their arguments in registers (Inside Macintosh: Memory, "Memory Manager Utilities"):
    HandToHand (A0 the handle; on return A0 is a new handle with a copy of its bytes), PtrToHand (A0 the pointer, D0 the size; A0 the new
    handle), PtrToXHand (A0 the pointer, A1 a handle that is resized to D0 bytes and receives them), HandAndHand (A0 a handle whose bytes are

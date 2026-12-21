@@ -103,11 +103,11 @@ static uint64_t field(const uint8_t* buf, size_t offset, size_t size)
 static const uint32_t g_translated[] = {
 	1, 3, 4, 6, 252,
 	5, 295,
-	19, 140, 180, 181, 183, 193, 194, 333, 334,
+	19, 140, 180, 181, 183, 193, 194, 333, 334, 347, 348,
 	20, 64, 158, 199, 200, 201, 202, 220, 224, 240, 318, 355,
 	9, 10, 12, 15, 33, 36, 38, 39, 40, 60, 83, 85, 94, 118, 133, 148,
 	195, 196, 197, 198, 207, 212, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237,
-	271, 296, 297, 298, 300, 301, 302, 303, 304, 305, 306, 307, 320, 353, 437,
+	271, 296, 297, 298, 300, 301, 302, 303, 304, 305, 306, 307, 320, 344, 353, 437,
 	13, 78, 104, 105, 162, 265, 266, 267,
 	41, 42, 63, 142, 145, 146, 168, 254, 255, 256, 291, 292, 293, 308, 309, 319, 322, 323, 325, 326, 327, 328, 329, 330, 331, 332,
 	45, 75, 77, 91, 116, 125, 144, 150, 151, 163, 191, 192, 218, 219, 268, 269, 340,
@@ -115,6 +115,7 @@ static const uint32_t g_translated[] = {
 	55, 143, 221,
 	243, 244,
 	2, 7, 11, 37, 57, 65, 66, 96, 97, 114, 132, 136, 147, 172, 173, 174, 175, 176, 177, 179, 186, 270, 284,
+	187, 239, 383,
 };
 
 static void test_table(void)
@@ -249,6 +250,45 @@ static void test_io(void)
 	pv[1].len = 3;
 	check(SYS(333, hf, guest(pv), 2, 16, 1, 0) == 6 && !memcmp(in, "vec64!", 6), "preadv reads at 64-bit (lo, hi) offset");
 	check(SYS(333, hf, guest(pv), 2, 0, 0xffffffffu, 0) == -EINVAL, "preadv with negative 64-bit offset returns EINVAL");
+	{
+		// process_vm_readv/writev take 32-bit iovec arrays for both the local and the remote side
+		uint8_t* src = gbuf(8);
+		uint8_t* dst = gbuf(8);
+		memcpy(src, "pvmrw!", 6);
+		memset(dst, 0, 8);
+		struct { uint32_t base, len; }* li = (void*)gbuf(16);
+		struct { uint32_t base, len; }* ri = (void*)gbuf(16);
+		li[0].base = guest(dst);
+		li[0].len = 2;
+		li[1].base = guest(dst + 2);
+		li[1].len = 4;
+		ri[0].base = guest(src);
+		ri[0].len = 6;
+		check(SYS(347, getpid(), guest(li), 2, guest(ri), 1, 0) == 6 && !memcmp(dst, "pvmrw!", 6), "process_vm_readv copies through 32-bit iovecs");
+		memset(src, 0, 8);
+		li[0].base = guest(dst);
+		li[0].len = 3;
+		li[1].base = guest(dst + 3);
+		li[1].len = 3;
+		ri[0].base = guest(src);
+		ri[0].len = 6;
+		check(SYS(348, getpid(), guest(li), 2, guest(ri), 1, 0) == 6 && !memcmp(src, "pvmrw!", 6), "process_vm_writev copies through 32-bit iovecs");
+		check(SYS(347, getpid(), guest(li), 2000, guest(ri), 1, 0) == -EINVAL, "process_vm_readv with more than 1024 local iovecs returns EINVAL");
+		check(SYS(348, getpid(), guest(li), 2, guest(ri), 2000, 0) == -EINVAL, "process_vm_writev with more than 1024 remote iovecs returns EINVAL");
+		check(SYS(347, getpid(), guest(li), 2, guest(ri), 1, 1) == -EINVAL, "process_vm_readv with nonzero flags returns EINVAL");
+		check(SYS(347, getpid(), 0xfffffff0u, 2, guest(ri), 1, 1) == -EINVAL, "process_vm_readv checks flags before reading the iovecs");
+		li[0].len = 0;
+		li[1].len = 0;
+		check(SYS(347, getpid(), guest(li), 2, 0xfffffff0u, 1, 0) == 0, "process_vm_readv with zero local bytes returns 0 without reading the remote iovecs");
+		memset(dst, 0, 8);
+		li[0].base = guest(dst);
+		li[0].len = 0;
+		li[1].base = guest(dst);
+		li[1].len = 6;
+		ri[0].len = 6;
+		check(SYS(347, getpid(), guest(li), 2, guest(ri), 1, 0) == 6 && !memcmp(dst, "pvmrw!", 6), "process_vm_readv sums every local iovec, not only the first");
+		check(SYS(347, getpid(), 0xfffffff0u, 2, guest(ri), 1, 0) == -EFAULT, "process_vm_readv with an unreadable local iovec array returns EFAULT");
+	}
 	check(SYS(194, hf, 12, 1, 0, 0, 0) == 0 && SYS(140, hf, 0, 0, guest(pos), 2, 0) == 0 && field(pos, 0, 8) == 0x10000000cULL, "ftruncate64 sets 64-bit file size");
 	close(hf);
 	check(SYS(193, gstr(name), 9, 0, 0, 0, 0) == 0, "truncate64 shrinks file by path");
@@ -521,6 +561,22 @@ static void test_socket(void)
 	check(SYS(102, 1, 0xfffffff0u, 0, 0, 0, 0) == -EFAULT, "a bad argument array is EFAULT");
 	val[0] = 1;
 	check(sc(14, a, 1, 2 /* SO_REUSEADDR */, guest(val), 4, 0) == 0, "an option with the same layout on both ABIs is passed on (setsockopt SO_REUSEADDR)");
+	// TCP_INFO of a socket that never connected: the state is TCP_CLOSE and no segment went either way (the probe
+	// of select() on macOS's never-connected sockets), and it neither gets ENOSYS nor the message.
+	int tcp = socket(AF_INET, SOCK_STREAM, 0);
+	uint8_t* info = gbuf(256);
+	uint32_t* infolen = (uint32_t*)gbuf(4);
+	memset(info, 0xff, 256);
+	infolen[0] = 256;
+	long info_rc = sc(15, tcp, 6 /* IPPROTO_TCP */, 11 /* TCP_INFO */, guest(info), guest(infolen), 0);
+	check(info_rc == 0 && infolen[0] >= 104 && info[0] == 7 /* TCP_CLOSE */, "getsockopt(TCP_INFO) is passed on");
+	uint32_t segs[2];
+	memcpy(segs, info + 136, sizeof(segs));
+	check(info_rc == 0 && segs[0] == 0 && segs[1] == 0, "getsockopt(TCP_INFO) of a never-connected socket reports no segments");
+	infolen[0] = 4;
+	check(sc(15, tcp, 6, 11, guest(info), guest(infolen), 0) == 0 && infolen[0] == 4, "getsockopt(TCP_INFO) with a short buffer is cut short");
+	check(sc(14, tcp, 6, 11, guest(info), 8, 0) != -ENOSYS, "setsockopt(TCP_INFO) reaches the kernel, which refuses it");
+	close(tcp);
 	int null = open("/dev/null", O_WRONLY);
 	pid_t pid = fork();
 	if (pid == 0) {
@@ -2342,6 +2398,7 @@ static void* dlsym_proc_lookup(void* handle, const char* name)
 	if (strcmp(name, "glXGetProcAddress") == 0) return (void*)h_fake_get_proc;
 	if (strcmp(name, "lrint") == 0) return (void*)h_L_over;
 	if (strcmp(name, "printf") == 0) return dlsym(RTLD_DEFAULT, "printf");
+	if (strcmp(name, "free") == 0) return dlsym(RTLD_DEFAULT, "free");
 	return NULL;
 }
 

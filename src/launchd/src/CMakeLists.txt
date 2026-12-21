@@ -46,6 +46,7 @@ set(launchd_sources
 	launchd.c
 	log.c
 	runtime.c
+	service_stats.c
 	${CMAKE_CURRENT_BINARY_DIR}/jobServer.c
 	${CMAKE_CURRENT_BINARY_DIR}/helperUser.c
 	${CMAKE_CURRENT_BINARY_DIR}/internalServer.c

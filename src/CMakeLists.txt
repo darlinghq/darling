@@ -12,6 +12,17 @@ include(mig)
 include(pyc)
 include(darling_unit)
 
+# Swift is configured before the frameworks. Opt in only when the matching
+# NaturalLanguage framework will be built from this checkout.
+set(DARLING_BUILD_SWIFT_NATURALLANGUAGE OFF)
+if (COMPONENT_system AND COMPONENT_dev_gui_stubs_common AND SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT
+		AND NOT "fw-NaturalLanguage" IN_LIST DARLING_SKIP_UNITS
+		AND NOT "fw-NaturalLanguage" IN_LIST DARLING_PREBUILT_UNITS
+		AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/frameworks/NaturalLanguage/module.modulemap"
+		AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/swift/overlays/NaturalLanguage/NLContextualEmbedding.swift")
+	set(DARLING_BUILD_SWIFT_NATURALLANGUAGE ON)
+endif()
+
 # Force linker settings to match 3.30.5 behavior
 # Apple's ld64 in cctools does not support the `--dependency-file` flag
 set(CMAKE_CXX_LINKER_DEPFILE_SUPPORTED FALSE)
@@ -299,6 +310,7 @@ add_subdirectory(${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/Classic ${CMAKE_CURRE
 
 add_subdirectory(startup)
 add_subdirectory(desktop-integration)
+add_subdirectory(appinfo)
 
 include_directories(${CMAKE_SOURCE_DIR}/basic-headers)
 
@@ -491,6 +503,8 @@ if (COMPONENT_system)
 
 	darling_add_unit(libiconv external/libiconv)
 	darling_add_unit(bzip2 external/bzip2)
+	# unar and lsar and the private XADMaster framework (needs Foundation, zlib, bzip2 and libiconv)
+	darling_add_unit(unar external/unar)
 	darling_add_unit(libressl-2.8.3 external/libressl-2.8.3)
 	darling_add_unit(libressl-3.3.6 external/libressl-3.3.6)
 	darling_add_unit(libarchive external/libarchive/libarchive)
@@ -611,11 +625,17 @@ if (COMPONENT_cli OR COMPONENT_dev_gui_common)
 	add_subdirectory(libacm)
 	add_subdirectory(libaks)
 	darling_add_unit(libcompression libcompression)
+	darling_add_unit(libAppleArchive libAppleArchive)
 	darling_add_unit(security external/Heimdal)
 	darling_add_unit(libDiagnosticMessagesClient libDiagnosticMessagesClient)
 	darling_add_unit(libRosetta libRosetta)
+	darling_add_unit(liboah liboah)
+	darling_add_unit(libhvf libhvf)
 	add_subdirectory(libsandbox)
 	add_subdirectory(libIOReport)
+	add_subdirectory(libmis)
+	add_subdirectory(libCoreEntitlements)
+	add_subdirectory(libspindump)
 	add_subdirectory(libLaunchServicesSupport)
 	add_subdirectory(libsystemstats)
 	add_subdirectory(cfprefsd)
@@ -626,6 +646,9 @@ if (COMPONENT_cli OR COMPONENT_dev_gui_common)
 	darling_add_unit(libMobileGestalt libMobileGestalt)
 	darling_add_unit(MITKerberosShim external/MITKerberosShim)
 	add_subdirectory(MobileKeyBag)
+	add_subdirectory(libimage4)
+	add_subdirectory(libcryptex)
+	add_subdirectory(libsysdiagnose)
 	# launchd's event monitor; needs CoreServices (FSEvents)
 	add_subdirectory(eventmonitor)
 	add_subdirectory(usernoted)

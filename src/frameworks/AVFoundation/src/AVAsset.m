@@ -23,10 +23,22 @@
 #import <AVFoundation/AVError.h>
 #import <darling-stub-forwarding.h>
 
+// A key names a property; a BOOL property with getter isX (playable, enabled) is keyed "x".
+static BOOL AVPlaybackHasProperty(id object, NSString *key)
+{
+    if ([key length] == 0)
+        return NO;
+    if ([object respondsToSelector:NSSelectorFromString(key)])
+        return YES;
+    NSString *getter = [@"is" stringByAppendingString:[[[key substringToIndex:1] uppercaseString]
+                                                       stringByAppendingString:[key substringFromIndex:1]]];
+    return [object respondsToSelector:NSSelectorFromString(getter)];
+}
+
 AVKeyValueStatus AVPlaybackStatusOfKey(id object, NSString *key, NSError **outError)
 {
     // The properties of these classes are all available as soon as the object exists.
-    if (key && [object respondsToSelector:NSSelectorFromString(key)]) {
+    if (AVPlaybackHasProperty(object, key)) {
         if (outError)
             *outError = nil;
         return AVKeyValueStatusLoaded;
@@ -79,6 +91,7 @@ void AVPlaybackLoadKeys(NSArray *keys, void (^handler)(void))
 - (float)preferredVolume { return 1.0f; }
 - (CGSize)naturalSize { return _asset->naturalSize; }
 - (BOOL)isPlayable { return _asset->playable; }
+- (BOOL)isReadable { return _asset->readable; }
 - (NSArray<AVAssetTrack *> *)tracks { return _asset->tracks; }
 
 - (NSArray<AVAssetTrack *> *)tracksWithMediaType:(AVMediaType)mediaType
@@ -107,6 +120,20 @@ void AVPlaybackLoadKeys(NSArray *keys, void (^handler)(void))
             return track;
     }
     return nil;
+}
+
+- (NSArray *)_isoUserDataItems { return @[]; }
+
+- (NSArray<AVMetadataItem *> *)metadata { return [self _isoUserDataItems]; }
+
+- (NSArray<AVMetadataFormat> *)availableMetadataFormats
+{
+    return [[self _isoUserDataItems] count] ? @[AVMetadataFormatISOUserData] : @[];
+}
+
+- (NSArray<AVMetadataItem *> *)metadataForFormat:(AVMetadataFormat)format
+{
+    return [format isEqualToString:AVMetadataFormatISOUserData] ? [self _isoUserDataItems] : @[];
 }
 
 - (AVKeyValueStatus)statusOfValueForKey:(NSString *)key error:(NSError **)outError

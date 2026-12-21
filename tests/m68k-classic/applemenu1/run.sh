@@ -6,7 +6,7 @@
 # (so the classic screen) is launched by the classic launcher in the guest of an installed Darling that has ppc in DARLING_EMU_GUESTS.
 # It makes its Apple menu (ID 1: "About applemenu1...", a separator, then AddResMenu with 'DRVR') and a File menu (ID 2 or 128: Quit), paints
 # a window as large as the screen black, and waits for a mouse-down in the menu bar. This script presses the mouse on the Apple menu's
-# title and takes a picture of the screen's window on the host's display while the menu is down, moves along the bar to the title File
+# title (after one of the bar with no menu down) and takes a picture of the screen's window on the host's display while the menu is down, moves along the bar to the title File
 # and takes another, and lets go outside the menus; check_result.py checks the items the program reads back and that each menu that is
 # down has only the program's items. On X11
 # with xdotool and import, on Wayland (sway) with a virtual pointer and grim. The screen is 512x342 at scale 2.
@@ -15,6 +15,9 @@
 #   run.sh <scratch directory> first|id128 [model]   model is DARLING_M68K_MODEL: 68000 (default) ... 68040
 #     first: the File menu has ID 2, so the Apple menu is the first menu of the bar and no menu has ID 128
 #     id128: the File menu has ID 128
+#     hostfont: as id128, but the SIZE resource has acceptSuspendResumeEvents and the window is a document window, so the program is not on
+#       the classic screen: its menu bar is a strip in the window, drawn in the host font. No mouse input: the script takes a picture of the
+#       whole display (the strip above the black window) and check_result.py checks that the Apple menu's title is Darling's logo
 #   M68K_TC_PREFIX  the m68k-elf binutils (default $HOME/opt/m68k-toolchain)
 # Prints PASS (exit 0) or FAIL.
 set -e
@@ -25,16 +28,20 @@ MODEL=${3:-68000}
 case $CASE in
 	first) FILE_ID=2 ;;
 	id128) FILE_ID=128 ;;
+	hostfont) FILE_ID=128; export SIZE_FLAGS=4000 WIN_PROC=0 WIN_TOP=60 WIN_LEFT=30 ;;
 	*) echo "run.sh: unknown case $CASE" >&2; exit 2 ;;
 esac
 LAUNCH=/System/Library/Frameworks/Carbon.framework/Versions/A/Support/LaunchCFMApp
 mkdir -p "$WORK"
 SCALE=2
 FILE_ID=$FILE_ID "$HERE/build.sh" "$WORK" > /dev/null
-rm -f "$WORK"/APPLE.m1 "$WORK"/APPLE.m2 "$WORK"/held.ppm "$WORK"/held-file.ppm
+rm -f "$WORK"/hostbar.ppm "$WORK"/APPLE.m1 "$WORK"/APPLE.m2 "$WORK"/bar.ppm "$WORK"/held.ppm "$WORK"/held-file.ppm
 cd "$WORK"
 # (the first command after the container stopped can fail while it starts)
 darling shell true > /dev/null 2>&1 || sleep 3
+# the screen is pinned to 512x342: its SIZE resource makes Automatic give a 68k program 640x480 (classic_screen.h, GUESS S2)
+darling shell defaults write org.darlinghq.classic ClassicScreenSize -string 512x342 > /dev/null 2>&1 || { echo "FAIL: applemenu1: the screen size cannot be written"; exit 1; }
+trap 'darling shell defaults delete org.darlinghq.classic ClassicScreenSize > /dev/null 2>&1' EXIT
 # On Wayland a virtual pointer (cocotron's tests/appkit-global-menu/wl-input.c), made before the application starts so that its seat
 # has a pointer from the start
 WLI=$HERE/../../../src/external/cocotron/tests/appkit-global-menu
@@ -52,7 +59,15 @@ set +e
 DARLING_M68K_MODEL=$MODEL timeout 150 darling shell "$LAUNCH" "/Volumes/SystemRoot$WORK/applemenu1" > "$WORK/run.log" 2>&1 &
 app=$!
 for i in $(seq 90); do [ -s "$WORK/APPLE.m1" ] && break; sleep 1; done
-if [ -s "$WORK/APPLE.m1" ]; then
+if [ -s "$WORK/APPLE.m1" ] && [ "$CASE" = hostfont ]; then
+	# not on the classic screen: the whole display, with the strip above the window's black content
+	sleep 3
+	if [ "${DARLING_APPKIT_BACKEND:-}" = wayland ]; then
+		grim -t ppm "$WORK/hostbar.ppm"
+	else
+		import -window root -depth 8 "ppm:$WORK/hostbar.ppm"
+	fi
+elif [ -s "$WORK/APPLE.m1" ]; then
 	sleep 2
 	# the screen's window: its top left on the host display
 	if [ "${DARLING_APPKIT_BACKEND:-}" = wayland ]; then
@@ -79,7 +94,8 @@ walk(json.load(sys.stdin))')
 	fi
 	if [ -n "$origin" ]; then
 		read OX OY <<< "$origin"
-		# the Apple menu's title is the first of the bar
+		# the menu bar with no menu down: the Apple menu's title is the first of the bar
+		picture bar.ppm
 		move 10 18; sleep 0.3; press; sleep 0.3
 		for s in 1 2 3 4 5; do move 10 $((18 + s)); sleep 0.15; done
 		sleep 2; picture held.ppm

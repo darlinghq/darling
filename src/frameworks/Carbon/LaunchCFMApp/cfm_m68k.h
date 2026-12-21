@@ -177,7 +177,7 @@ void cfm_m68k_close(struct cfm_m68k *m);
    - SR is 0x2000 (supervisor mode), and VBR points at a read-only table sending every exception to a stub, so a divide by
      zero or a trap ends the call with CFM_M68K_ERR_EXCEPTION and the vector.
    - A1 is tvect + 4 (pp. 2-13, 5-8); the entry trampoline reads A5 and the routine address under the engine's fault guard.
-   - Not reentrant: a call from a native routine that this call serves is task C6's. */
+   - Not reentrant: a call from a native routine that this call serves is not supported. PowerPC-to-68k calls are served by cfm_mm68k; Mixed Mode for a CFM-68K application runs on the classic image (task C6). */
 enum cfm_m68k_status cfm_m68k_call(struct cfm_m68k *m, uint32_t tvect, const uint32_t *args, unsigned nargs,
 	uint32_t result_ptr, uint32_t *d0, struct cfm_m68k_error *err);
 
@@ -215,7 +215,7 @@ enum cfm_m68k_status cfm_m68k_read_guest(struct cfm_m68k *m, uint32_t addr, void
 enum cfm_m68k_status cfm_m68k_write_guest(struct cfm_m68k *m, uint32_t addr, const void *src, uint32_t len,
 	struct cfm_m68k_error *err);
 
-/* Makes m the single-arch 68k engine (sets runs_m68k, m68k_ctx, m68k_call, m68k_stub). */
+/* Makes m the single-arch 68k engine (sets runs_m68k, m68k_ctx, m68k_call, m68k_call0, m68k_stub). */
 void cfm_m68k_attach(struct cfm_m68k *m, struct cfm_host *host);
 
 /* Attaches m as the 68k execution side of a dual-architecture host (leaves runs_m68k == 0). */
@@ -224,5 +224,9 @@ void cfm_m68k_attach_dual(struct cfm_host *host, struct cfm_m68k *m);
 /* cfm_host.m68k_call for a CFM-68K fragment: ctx is struct cfm_m68k *, tvect gets arg, and D0 comes back.
    A failure or missing/closed engine prints to stderr and exits with status 1. */
 uint32_t cfm_m68k_host_call(void *ctx, uint32_t tvect, uint32_t arg);
+
+/* cfm_host.m68k_call0: the routine at tvect (a termination routine, IM PPCSoftware-63: void (void); a main, GUESS L3) is entered
+   with no argument on the stack, only the return address, and D0 comes back. Fails as cfm_m68k_host_call does. */
+uint32_t cfm_m68k_host_call0(void *ctx, uint32_t tvect);
 
 #endif

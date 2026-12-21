@@ -76,6 +76,7 @@ const char *cfm_gate_run(uint32_t index, const uint32_t args[CFM_BRIDGE_ARGS], u
 		snprintf(message, sizeof message, "no bridge routine has the number %u", index);
 		return message;
 	}
+	cfm_bridge_set_stack_args(args);
 	if (cfm_trace_flags() & CFM_TRACE_CALLS) {
 		const char *message;
 

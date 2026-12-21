@@ -1,7 +1,21 @@
 # FFmpeg's libraries, through libavutil, libavcodec, libavformat, libswresample and libswscale.dylib (src/CoreAudio):
 # described as one, as they pass each other's structs (frames, packets, channel layouts)
 library ffmpeg
+darwin-arm64
+# FILE and va_list must use their C library's own representation.
+darwin-arm64-skip av_hex_dump
+darwin-arm64-skip av_log_default_callback
+darwin-arm64-skip av_log_format_line
+darwin-arm64-skip av_log_format_line2
+darwin-arm64-skip av_log_set_callback
+darwin-arm64-skip av_pkt_dump2
+darwin-arm64-skip av_vlog
+darwin-arm64-skip avio_vprintf
 soname libavutil.so.61 libavcodec.so.63 libavformat.so.63 libswresample.so.7 libswscale.so.10
+abi 8 libavutil.so.60 libavcodec.so.62 libavformat.so.62 libswresample.so.6 libswscale.so.9
+abi 7 libavutil.so.59 libavcodec.so.61 libavformat.so.61 libswresample.so.5 libswscale.so.8
+abi 6 libavutil.so.58 libavcodec.so.60 libavformat.so.60 libswresample.so.4 libswscale.so.7
+abi-arm64-skip 6 av_fopen_utf8
 include <libavutil/avutil.h>
 include <libavutil/channel_layout.h>
 include <libavutil/cpu.h>
@@ -17,15 +31,22 @@ include <libavformat/avio.h>
 include <libswresample/swresample.h>
 include <libswscale/swscale.h>
 
+# Borrowed, immutable strings held by libavutil.
+fn av_version_info ret:string
+fn avutil_configuration ret:string
+fn avutil_license ret:string
+fn av_get_media_type_string ret:string
+fn av_get_pix_fmt_name ret:string
+fn av_get_sample_fmt_name ret:string
+
 # arrays the structs point to, with their lengths
 field struct AVFormatContext streams count=nb_streams
 field struct AVFormatContext programs count=nb_programs
 field struct AVFormatContext chapters count=nb_chapters
-field struct AVFormatContext stream_groups count=nb_stream_groups
+import ffmpeg-new-fields.hostinc
 field struct AVProgram stream_index count=nb_stream_indexes
 field struct AVCodecParameters coded_side_data count=nb_coded_side_data
 field struct AVCodecContext coded_side_data count=nb_coded_side_data
-field struct AVCodecContext decoded_side_data count=nb_decoded_side_data
 field struct AVFrame side_data count=nb_side_data
 field struct AVPacket side_data count=side_data_elems
 field struct AVPacketSideData data count=size

@@ -18,6 +18,10 @@ WORK=$(realpath -m "${1:?usage: run.sh <scratch directory> [model]}")
 MODEL=${2:-68000}
 LAUNCH=/System/Library/Frameworks/Carbon.framework/Versions/A/Support/LaunchCFMApp
 mkdir -p "$WORK"
+# the program reads the screen as 1 bit a pixel: a 1-bit screen is set for the run (Automatic gives a program with a SIZE
+# resource 256 colours, classic_screen.h) and taken away at the end
+darling shell defaults write org.darlinghq.classic ClassicScreenDepth -int 1 > /dev/null 2>&1 || { echo "FAIL: sysfont1: the setting cannot be written"; exit 1; }
+trap 'darling shell defaults delete org.darlinghq.classic ClassicScreenDepth > /dev/null 2>&1' EXIT
 "$HERE/build.sh" "$WORK" > /dev/null
 rm -f "$WORK/SYSF1.m1"
 cd "$WORK"

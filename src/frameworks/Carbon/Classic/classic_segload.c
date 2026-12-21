@@ -338,9 +338,19 @@ static struct classic_seg *load_code(struct classic_segloader *sl, int16_t id, s
 		}
 	}
 	if (!(seg = seg_of(sl, id))) {
-		if (sl->nsegs == jt_length / JT_ENTRY) {
-			classic_fail(err, CLASSIC_ERR_RESOURCE, "_LoadSeg: more segments than the %u jump table entries", sl->nsegs);
-			goto refuse;
+		/* A segment need not own a jump table entry of its own: the entries a segment header names may be the ones another
+		   segment named, and each load just rewrites them (Inside Macintosh: Processes, Segment Manager), so the list of loaded
+		   segments is not bounded by the size of the table. */
+		if (sl->nsegs == sl->capacity) {
+			uint32_t capacity = sl->capacity ? sl->capacity * 2 : 16;
+			struct classic_seg *grown = realloc(sl->segs, capacity * sizeof *grown);
+
+			if (!grown) {
+				classic_fail(err, CLASSIC_ERR_HOST, "_LoadSeg: out of memory for the segment list");
+				goto refuse;
+			}
+			sl->segs = grown;
+			sl->capacity = capacity;
 		}
 		seg = &sl->segs[sl->nsegs++];
 	}
@@ -616,6 +626,134 @@ static enum classic_native get_app_parms(struct classic_segloader *sl, uint8_t *
 	return CLASSIC_NATIVE_DONE;
 }
 
+/* _SwapMMUMode (an OS trap, register-based): D0.B is the mode asked for, 0 for 24-bit and 1 for 32-bit addressing, and D0.B comes back
+   as the mode that was in force (Inside Macintosh: Memory, "Address Mode"). The addressing of a program is fixed when it starts (GUESS A1:
+   classic_addressing.h), so the mode that comes back is the program's own and the request changes nothing (GUESS C67). */
+static enum classic_native swap_mmu_mode(struct classic_segloader *sl, uint8_t *regs, struct classic_error *err)
+{
+	uint32_t sp = classic_get32(regs + CLASSIC_REG_A7), d0 = classic_get32(regs + CLASSIC_REG_D0);
+	const uint8_t *stack = guest(sl, sp, 4, "_SwapMMUMode", err);
+
+	if (!stack)
+		return CLASSIC_NATIVE_FAILED;
+	classic_put32(regs + CLASSIC_REG_D0, (d0 & ~0xFFu) | (sl->img->addr24 ? 0u : 1u));
+	classic_put32(regs + CLASSIC_REG_PC, classic_get32(stack));
+	classic_put32(regs + CLASSIC_REG_A7, sp + 4);
+	return CLASSIC_NATIVE_DONE;
+}
+
+/* _FlushCodeCache (an OS trap, no parameters): writes the data cache back and clears the instruction caches of a CPU that has them
+   (Inside Macintosh: Memory, "Manipulating the Processor Caches", pp. 4-28 to 4-33, which the flush selectors of _HWPriv share). The interpreter's caches are off, so there is nothing to flush; the
+   registers are left as they are. */
+static enum classic_native flush_code_cache(struct classic_segloader *sl, uint8_t *regs, struct classic_error *err)
+{
+	uint32_t sp = classic_get32(regs + CLASSIC_REG_A7);
+	const uint8_t *stack = guest(sl, sp, 4, "_FlushCodeCache", err);
+
+	if (!stack)
+		return CLASSIC_NATIVE_FAILED;
+	classic_put32(regs + CLASSIC_REG_PC, classic_get32(stack));
+	classic_put32(regs + CLASSIC_REG_A7, sp + 4);
+	return CLASSIC_NATIVE_DONE;
+}
+
+/* _InitUtil (an OS trap, no parameters): initializes the Operating System utilities, which reads the parameter RAM into the system parameters and
+   leaves a result code in D0 (Inside Macintosh volume II, Operating System Utilities, "InitUtil"). The parameter RAM of a Darling process is valid
+   and the system parameters are set when the program starts (GUESS PM2), so there is nothing to read and the result is noErr. */
+static enum classic_native init_util(struct classic_segloader *sl, uint8_t *regs, struct classic_error *err)
+{
+	uint32_t sp = classic_get32(regs + CLASSIC_REG_A7);
+	const uint8_t *stack = guest(sl, sp, 4, "_InitUtil", err);
+
+	if (!stack)
+		return CLASSIC_NATIVE_FAILED;
+	classic_put32(regs + CLASSIC_REG_D0, 0);
+	classic_put32(regs + CLASSIC_REG_PC, classic_get32(stack));
+	classic_put32(regs + CLASSIC_REG_A7, sp + 4);
+	return CLASSIC_NATIVE_DONE;
+}
+
+/* _Enqueue (0xA96F) and _Dequeue (0xA96E), the Operating System Utilities' queue calls (Inside Macintosh: Operating System Utilities, "Manipulating
+   Queues"), register-based: A0 the address of the queue element (qLink: long, qType: word, then the element's data), A1 the address of the queue header
+   (qFlags: word, qHead: long, qTail: long). Enqueue puts the element at the end of the queue, with qLink 0 (it follows the old last element); D0 is noErr. Dequeue
+   takes the element out wherever it is, and D0 is noErr, or qErr (-1) when the element is not in the queue. The queue is walked through the guest memory the
+   addresses name. The calls need no interrupt masking here (the engine runs one thread of the program, and a queue the program shares with interrupt
+   routines is served by the same thread); the other registers are kept. */
+enum { Q_HEAD = 2, Q_TAIL = 6, Q_LINK = 0, Q_ERR = -1, Q_WALK_MAX = 1u << 20 };
+
+static enum classic_native queue_call(struct classic_segloader *sl, uint8_t *regs, struct classic_error *err, int dequeue)
+{
+	uint32_t sp = classic_get32(regs + CLASSIC_REG_A7), elem = classic_get32(regs + CLASSIC_REG_A0), q = classic_get32(regs + CLASSIC_REG_A1);
+	const uint8_t *stack = guest(sl, sp, 4, dequeue ? "_Dequeue" : "_Enqueue", err);
+	uint8_t *header, *e;
+	int32_t result = 0;
+
+	if (!stack || !(header = guest(sl, q, 10, "the queue header", err)) || !(e = guest(sl, elem, 6, "the queue element", err)))
+		return CLASSIC_NATIVE_FAILED;
+	if (!dequeue) {
+		uint32_t tail = classic_get32(header + Q_TAIL);
+
+		classic_put32(e + Q_LINK, 0);
+		if (tail == 0) {
+			classic_put32(header + Q_HEAD, elem);
+		} else {
+			uint8_t *last = guest(sl, tail, 4, "the last queue element", err);
+
+			if (!last)
+				return CLASSIC_NATIVE_FAILED;
+			classic_put32(last + Q_LINK, elem);
+		}
+		classic_put32(header + Q_TAIL, elem);
+	} else {
+		uint32_t prev = 0, at = classic_get32(header + Q_HEAD), steps = 0;
+
+		while (at != 0 && at != elem && steps++ < Q_WALK_MAX) {
+			uint8_t *p = guest(sl, at, 4, "a queue element", err);
+
+			if (!p)
+				return CLASSIC_NATIVE_FAILED;
+			prev = at;
+			at = classic_get32(p + Q_LINK);
+		}
+		if (at != elem) {
+			result = Q_ERR;
+		} else {
+			uint32_t next = classic_get32(e + Q_LINK);
+
+			if (prev == 0) {
+				classic_put32(header + Q_HEAD, next);
+			} else {
+				uint8_t *p = guest(sl, prev, 4, "a queue element", err);
+
+				if (!p)
+					return CLASSIC_NATIVE_FAILED;
+				classic_put32(p + Q_LINK, next);
+			}
+			if (classic_get32(header + Q_TAIL) == elem)
+				classic_put32(header + Q_TAIL, prev);
+		}
+	}
+	classic_put32(regs + CLASSIC_REG_D0, (uint32_t)result);
+	classic_put32(regs + CLASSIC_REG_PC, classic_get32(stack));
+	classic_put32(regs + CLASSIC_REG_A7, sp + 4);
+	return CLASSIC_NATIVE_DONE;
+}
+
+/* _SetDateTime (0xA03A) and _WriteParam (0xA038): the clock and the parameter RAM belong to the host, and a program cannot set them. D0 = seconds / the
+   parameter RAM image is read by neither; both succeed (noErr) and change nothing (GUESS PM3). */
+static enum classic_native host_owned_write(struct classic_segloader *sl, uint8_t *regs, struct classic_error *err)
+{
+	uint32_t sp = classic_get32(regs + CLASSIC_REG_A7);
+	const uint8_t *stack = guest(sl, sp, 4, "_SetDateTime", err);
+
+	if (!stack)
+		return CLASSIC_NATIVE_FAILED;
+	classic_put32(regs + CLASSIC_REG_D0, 0);
+	classic_put32(regs + CLASSIC_REG_PC, classic_get32(stack));
+	classic_put32(regs + CLASSIC_REG_A7, sp + 4);
+	return CLASSIC_NATIVE_DONE;
+}
+
 /* _HWPriv (an OS trap, register-based; the selector is in D0.W, GUESS C46). The selectors IM: Memory documents are the
    processor-cache calls: 0 SwapInstructionCache and 2 SwapDataCache return the previous state of the cache, FALSE, because
    the interpreter's caches are off (the engine's contract); 1 FlushInstructionCache, 3 FlushDataCache and 9
@@ -663,6 +801,8 @@ enum classic_status classic_segload_init(struct classic_segloader *sl, const str
 	sl->segs = calloc(img->jt_length / JT_ENTRY, sizeof *sl->segs);
 	if (!sl->segs)
 		return classic_fail(err, CLASSIC_ERR_HOST, "out of memory for the segment list");
+	sl->nsegs = 0;
+	sl->capacity = img->jt_length / JT_ENTRY;
 	return CLASSIC_OK;
 }
 
@@ -670,6 +810,7 @@ void classic_segload_free(struct classic_segloader *sl)
 {
 	free(sl->segs);
 	sl->segs = NULL;
+	sl->nsegs = sl->capacity = 0;
 }
 
 enum classic_native classic_segload_serve(struct classic_segloader *sl, const struct classic_stub *stub, uint8_t *regs,
@@ -685,5 +826,17 @@ enum classic_native classic_segload_serve(struct classic_segloader *sl, const st
 		return CLASSIC_NATIVE_EXIT;
 	if (stub->kind == CLASSIC_STUB_OS && !strcmp(stub->name, "HWPriv"))
 		return hw_priv(sl, regs, err);
+	if (stub->name != NULL && !strcmp(stub->name, "Enqueue"))
+		return queue_call(sl, regs, err, 0);
+	if (stub->name != NULL && !strcmp(stub->name, "Dequeue"))
+		return queue_call(sl, regs, err, 1);
+	if (stub->name != NULL && (!strcmp(stub->name, "SetDateTime") || !strcmp(stub->name, "WriteParam")))
+		return host_owned_write(sl, regs, err);
+	if (stub->kind == CLASSIC_STUB_OS && !strcmp(stub->name, "InitUtil"))
+		return init_util(sl, regs, err);
+	if (stub->kind == CLASSIC_STUB_OS && !strcmp(stub->name, "SwapMMUMode"))
+		return swap_mmu_mode(sl, regs, err);
+	if (stub->kind == CLASSIC_STUB_OS && !strcmp(stub->name, "FlushCodeCache"))
+		return flush_code_cache(sl, regs, err);
 	return CLASSIC_NATIVE_UNHANDLED;
 }

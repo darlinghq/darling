@@ -34,6 +34,18 @@ _Static_assert(CLASSIC_DISPATCH_OFFSET + CLASSIC_DISPATCH_REPORT_AT == CLASSIC_N
 #define CLASSIC_UNIMPLEMENTED_WORD 0xA89Fu
 #define CLASSIC_IDENT_TEXT "Darling classic Mac OS identity block"
 
+/* The ROM version word of the machine each CPU model stands for in Gestalt 'mach' (GUESS C27, C79): the Macintosh Plus (128K ROM), the
+   Macintosh II, the Macintosh IIci and the Quadra 700. The values are those of the ROM versions of these machines. */
+uint16_t classic_rom_version(enum classic_model model)
+{
+	switch (model) {
+	case CLASSIC_MODEL_68000:
+	case CLASSIC_MODEL_68010: return 0x0075;
+	case CLASSIC_MODEL_68020: return 0x0078;
+	default: return 0x067C;
+	}
+}
+
 /* How much a status says the slot exists: absent is 0 and an unmapped trap counts as todo, so a partly mapped
    slot (one selector of a dispatcher) is present. */
 static int rank_of(unsigned status)
@@ -113,6 +125,8 @@ enum classic_status classic_build_traps(const struct classic_host *host, enum cl
 	for (i = 0; i < CLASSIC_OS_SLOTS + CLASSIC_TOOLBOX_SLOTS; i++)
 		if (slots[i].rank >= 1)
 			slots[i].stub = n++;
+	img->import_first = n;
+	n += CLASSIC_IMPORT_STUBS;
 	img->nstubs = n;
 	img->stubs = calloc(n, sizeof *img->stubs);
 	if (!img->stubs) {
@@ -129,14 +143,24 @@ enum classic_status classic_build_traps(const struct classic_host *host, enum cl
 	for (i = 0; i < sizeof classic_dispatch_words / sizeof classic_dispatch_words[0]; i++)
 		classic_put16(img->support.host + CLASSIC_DISPATCH_OFFSET + 2 * i, classic_dispatch_words[i]);
 	fill_illegal(img->support.host + CLASSIC_NATIVE_OFFSET, 2 * n);
-	memcpy(img->support.host + CLASSIC_IDENT_OFFSET, CLASSIC_IDENT_TEXT, sizeof CLASSIC_IDENT_TEXT);
+	classic_put16(img->support.host + CLASSIC_IDENT_OFFSET + CLASSIC_IDENT_ROM_VERSION_AT, classic_rom_version(model));
+	memcpy(img->support.host + CLASSIC_IDENT_OFFSET + CLASSIC_IDENT_TEXT_AT, CLASSIC_IDENT_TEXT, sizeof CLASSIC_IDENT_TEXT);
 
 	img->stubs[0].kind = CLASSIC_STUB_RETURN;
+	for (id = 0; id < CLASSIC_IMPORT_STUBS; id++) {
+		img->stubs[img->import_first + id].kind = CLASSIC_STUB_IMPORT;
+		img->stubs[img->import_first + id].index = (uint16_t)id;
+	}
 	for (id = 1; id <= CLASSIC_VECTORS; id++) {
 		img->stubs[id].kind = CLASSIC_STUB_VECTOR;
 		img->stubs[id].index = (uint16_t)(id - 1);
 		classic_put32(img->lowmem.host + 4 * (id - 1), classic_stub_address(img, id));
 	}
+	/* the first two vectors are the reset stack pointer and program counter: nothing raises them once the system runs. They read as zero, the
+	   null link of an empty queue, as the long at address 0 is what code that reads an empty queue head as an element finds; the stub address
+	   they would otherwise hold is a valid-looking link (test: lmq1) */
+	classic_put32(img->lowmem.host, 0);
+	classic_put32(img->lowmem.host + 4, 0);
 	classic_put32(img->lowmem.host + 4 * CLASSIC_LINE_A_VECTOR, img->dispatcher);
 	for (i = 0; i < CLASSIC_OS_SLOTS + CLASSIC_TOOLBOX_SLOTS; i++) {
 		const struct slot *s = &slots[i], *use = s->rank >= 1 ? s : &slots[unimpl];

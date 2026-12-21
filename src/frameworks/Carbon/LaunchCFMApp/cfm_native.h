@@ -7,6 +7,7 @@
 #define CFM_NATIVE_H
 
 #include "cfm_bridge.h"
+#include "cfm_callable.h"
 #include "cfm_upp.h"
 
 /* The routines of QD.h (ApplicationServices/QD/include/QD/QD.h), Dialogs.h and MacWindows.h (HIToolbox) that the bridge needs: their C names, in the order of
@@ -49,11 +50,17 @@ struct cfm_native {
 	uint32_t block_at;   /* its guest address */
 	int has_name;        /* whether CurApName was set from app_path */
 	struct cfm_upp upp;
+	struct cfm_callable callable;  /* the converter that CarbonCore's hook calls (cfm_callable.h) */
+	struct cfm_callable_hook callable_hook;
 	struct cfm_vectors vectors;  /* the transition vectors of the Mach-O function pointers a routine gives to PEF code */
 	uint8_t *trap_block;
 	uint32_t system_zone_at, trap_at;  /* the guest addresses of the system zone record and of the trap stub area */
 	cfm_native_fn loop_fn[3];  /* GetMainEventLoop, InstallEventLoopTimer and RemoveEventLoopTimer, which take and return doubles and are called directly */
 	void *vbl_timer;           /* the event loop timer of the vertical retrace tasks, or NULL */
+	volatile uint32_t vbl_clock;  /* the ticks that mldr's clock has counted since it started (cfm_native.c, native_vbl_hook_start); 4-byte aligned, which it writes */
+	uint32_t vbl_served;       /* the value of vbl_clock when the tasks last ran or the ticks were let go */
+	int vbl_hooked;            /* mldr's clock runs: the tasks also run at the program's safe points */
+	int vbl_busy;              /* the tasks are running (they do not run inside themselves) */
 	uint32_t the_port_at;  /* where InitGraf recorded the application's thePort (cfm_bridge.h): the env's the_port_at */
 	char message[400];
 };
@@ -86,5 +93,7 @@ const char *cfm_native_set_default_directory(struct cfm_native *n, const char *a
 /* The find of the launcher: the images of InterfaceLib's group in order (cfm_libmap.h), through host->lookup of the
    cfm_host that ctx points to */
 cfm_native_fn cfm_native_find_in_toolbox(void *ctx, const char *name);
+/* The calls of PrintCore and Print, the Carbon Printing Manager (the classic layer's Printing Manager asks for them) */
+cfm_native_fn cfm_native_find_in_printing(void *ctx, const char *name);
 
 #endif

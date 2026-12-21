@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "cfm_resolve.h"
+#include "cfm_trap_export.h"
 
 #include <string.h>
 
@@ -19,12 +20,13 @@ static void miss(struct cfm_resolve *r, enum cfm_miss_reason reason, const struc
 	r->miss.library = lib->name;
 	r->miss.symbol = sym != NULL ? sym->name : NULL;
 	r->miss.image = NULL;
+	r->miss.why = NULL;
 	r->miss.symbol_class = sym != NULL ? sym->symbol_class : 0;
 	r->miss.param = 0;
 }
 
-/* A library is found if every image of its group opens; the first that does not is the miss. A weak library that is
-   not found records nothing. */
+/* A library is found if the host has it (a host that says, cfm_host.h has_library) and every image of its group opens; the
+   first that does not is the miss. A weak library that is not found records nothing. */
 static int find_library(void *ctx, const struct pef_import_library *lib)
 {
 	struct cfm_resolve *r = ctx;
@@ -36,11 +38,17 @@ static int find_library(void *ctx, const struct pef_import_library *lib)
 			miss(r, CFM_MISS_LIBRARY, lib, NULL);
 		return 0;
 	}
+	if (r->host->has_library != NULL && !r->host->has_library(r->host->ctx, lib->name)) {
+		if (!lib->weak)
+			miss(r, CFM_MISS_ABSENT, lib, NULL);
+		return 0;
+	}
 	for (i = 0; i < group->image_count; i++)
 		if (!r->host->open_library(r->host->ctx, group->images[i])) {
 			if (!lib->weak) {
 				miss(r, CFM_MISS_LOAD, lib, NULL);
 				r->miss.image = group->images[i];
+				r->miss.why = r->host->library_error != NULL ? r->host->library_error(r->host->ctx) : NULL;
 			}
 			return 0;
 		}
@@ -149,12 +157,17 @@ static int resolve_m68k_stub(struct cfm_resolve *r, const struct pef_import_libr
 	return 0;
 }
 
+static int is_mixed_mode_routine(const char *name)
+{
+	return strcmp(name, "NewRoutineDescriptor") == 0 || strcmp(name, "DisposeRoutineDescriptor") == 0
+		|| strcmp(name, "CallUniversalProc") == 0;
+}
+
 static int is_mixed_mode_or_upp_ctor(const char *name)
 {
 	size_t len;
 
-	if (strcmp(name, "NewRoutineDescriptor") == 0 || strcmp(name, "DisposeRoutineDescriptor") == 0
-		|| strcmp(name, "CallUniversalProc") == 0)
+	if (is_mixed_mode_routine(name))
 		return 1;
 	len = strlen(name);
 	return len >= 7 && strncmp(name, "New", 3) == 0 && strcmp(name + len - 3, "UPP") == 0;
@@ -166,6 +179,8 @@ static int check_m68k_callbacks(struct cfm_resolve *r, const struct pef_import_l
 	unsigned param;
 	const struct cfm_adapter *a;
 
+	if (r->host->m68k_mixedmode && is_mixed_mode_routine(sym->name))
+		return 1;
 	if (is_mixed_mode_or_upp_ctor(sym->name)) {
 		if (!sym->weak) {
 			miss(r, CFM_MISS_CALLBACK, lib, sym);
@@ -189,6 +204,20 @@ static int check_m68k_callbacks(struct cfm_resolve *r, const struct pef_import_l
 		return 0;
 	}
 	return 1;
+}
+
+/* The system heaps names of the Memory Managers routines: a process has one heap, so RecoverHandleSys is RecoverHandle (Inside Macintosh: Memory,
+   "Memory Manager Routines": the routines with Sys at the end differ only in the heap they work on) */
+static const char *system_heap_name(const char *name)
+{
+	static const char *const names[][2] = { { "RecoverHandleSys", "RecoverHandle" }, { "NewPtrSys", "NewPtr" },
+		{ "NewPtrSysClear", "NewPtrClear" }, { "NewHandleSys", "NewHandle" }, { "NewHandleSysClear", "NewHandleClear" } };
+	unsigned i;
+
+	for (i = 0; i < sizeof names / sizeof names[0]; i++)
+		if (strcmp(name, names[i][0]) == 0)
+			return names[i][1];
+	return name;
 }
 
 static int find_symbol(void *ctx, const struct pef_import_library *lib, const struct pef_import_symbol *sym,
@@ -219,7 +248,11 @@ static int find_symbol(void *ctx, const struct pef_import_library *lib, const st
 			found = r->host->bridge != NULL && r->host->bridge(r->host->ctx, routine, &p);
 		}
 	} else {
-		found = group != NULL && cfm_lookup_in_group(r->host, group, sym->name, &p);
+		found = group != NULL && cfm_lookup_in_group(r->host, group, system_heap_name(sym->name), &p);
+		/* a Toolbox routine that nothing of Darling has but the classic layer serves as a trap for 68K code: the last resort */
+		if (!found && !m68k && group == cfm_library_group("InterfaceLib") && sym->symbol_class != PEF_SYMBOL_DATA
+			&& (routine = cfm_trap_export_find(sym->name)) != NULL)
+			found = r->host->bridge != NULL && r->host->bridge(r->host->ctx, routine, &p);
 		if (found && sym->symbol_class != PEF_SYMBOL_DATA) {
 			if (m68k) {
 				if (!check_m68k_class(r, lib, sym) || !check_m68k_callbacks(r, lib, sym)

@@ -424,12 +424,12 @@ static void reporting(struct sc *s)
 		return;
 
 	start(s, APP(s), CCR_X_Z_C);
-	PUT(s, APP(s), 0xA982, RTS);  /* _CloseDialog: todo */
+	PUT(s, APP(s), 0xAB03, RTS);  /* _WackyQD32Trap: no mapping line */
 	run(s);
 	st = s->e.stopped ? &s->e.img.stubs[s->e.stopped] : NULL;
 	sp = reg32(s, R_A(7));
-	CHECK("a todo Toolbox trap ends the run at its stub", !returned(s) && st && st->kind == CLASSIC_STUB_TOOLBOX
-		&& st->status == CLASSIC_STATUS_TODO && !strcmp(st->name, "CloseDialog"));
+	CHECK("a Toolbox trap nothing serves ends the run at its stub", !returned(s) && st && st->kind == CLASSIC_STUB_TOOLBOX
+		&& st->status == CLASSIC_STATUS_UNMAPPED && !strcmp(st->name, "WackyQD32Trap"));
 	CHECK("the caller's return address is on the stack and no register changed", rd32(s, sp) == APP(s) + 2 && regs_kept(s, SKIP_A(7)));
 
 	start(s, APP(s), CCR_X_Z_C);
@@ -445,10 +445,10 @@ static void reporting(struct sc *s)
 		&& rd32(s, sp + 28) == APP(s) + 2);
 
 	start(s, APP(s), CCR_X_Z_C);
-	PUT(s, APP(s), 0xAA5A, RTS);  /* absent from the reported System: shares _Unimplemented */
+	PUT(s, APP(s), 0xA819, RTS);  /* a Toolbox slot no generated name has: shares _Unimplemented */
 	run(s);
 	st = s->e.stopped ? &s->e.img.stubs[s->e.stopped] : NULL;
-	CHECK("an absent trap ends at _Unimplemented's stub", st && !strcmp(st->name, "Unimplemented"));
+	CHECK("a slot nothing names ends at _Unimplemented's stub", st && !strcmp(st->name, "Unimplemented"));
 }
 
 /* An application that rewrites vector 10 takes over A-line dispatch; its handler can still jump to the original. */
@@ -535,10 +535,10 @@ static void sr_restore(struct sc *s)
 #define SETTRAP_OS 0xA247
 #define SETTRAP_TOOL 0xA647
 #define UNIMPLEMENTED 0xA89F
-#define ABSENT_TOOLBOX 0xAA5A   /* CFM's _CodeFragmentDispatch slot: marked absent in trap-status.tsv */
 #define UNNAMED_TOOLBOX 0xA819  /* no generated name has Toolbox slot 0x19 */
+#define UNNAMED_TOOLBOX_2 0xA81E  /* nor slot 0x1E (no trap is marked absent in trap-status.tsv now that C7 serves the CFM API) */
 #define UNNAMED_OS 0xA037       /* nor OS slot 0x37 */
-#define NEWWINDOW 0xA982        /* _CloseDialog: todo */
+#define UNSERVED_TOOLBOX 0xAB03        /* _WackyQD32Trap: exists, not served */
 #define NEWHANDLE 0xA122        /* darling */
 
 static const char *stub_name(struct sc *s, uint32_t address)
@@ -575,9 +575,9 @@ static void get_availability(struct sc *s)
 	uint32_t unimpl, a = APP(s);
 
 	a = emit_get(s, a, UNIMPLEMENTED, GETTRAP_TOOL, 0);
-	a = emit_get(s, a, ABSENT_TOOLBOX, GETTRAP_TOOL, 1);
+	a = emit_get(s, a, UNNAMED_TOOLBOX_2, GETTRAP_TOOL, 1);
 	a = emit_get(s, a, UNNAMED_TOOLBOX, GETTRAP_TOOL, 2);
-	a = emit_get(s, a, NEWWINDOW, GETTRAP_TOOL, 3);
+	a = emit_get(s, a, UNSERVED_TOOLBOX, GETTRAP_TOOL, 3);
 	a = emit_get(s, a, MOVETO, GETTRAP_TOOL, 4);
 	a = emit_get(s, a, UNNAMED_OS, GETTRAP_OS, 5);
 	PUT(s, a, 0x303C, NEWHANDLE, GETTRAP_OS, 0x40F9, HI(CELL(s, 7)), LO(CELL(s, 7)), 0x23C8, HI(CELL(s, 6)), LO(CELL(s, 6)),
@@ -588,11 +588,11 @@ static void get_availability(struct sc *s)
 	CHECK("the address calls run and return to the caller, every register but D0 and A0 as it was", returned(s) && s->ta == CLASSIC_TRAPADDR_OK
 		&& s->nlog == 7 && regs_kept(s, SKIP_D(0) | SKIP_A(0)));
 	CHECK("NGetTrapAddress(_Unimplemented) is _Unimplemented's own stub", !strcmp(stub_name(s, unimpl), "Unimplemented"));
-	CHECK("an absent Toolbox trap has _Unimplemented's address", rd32(s, CELL(s, 1)) == unimpl);
-	CHECK("so has a Toolbox slot nothing names", rd32(s, CELL(s, 2)) == unimpl);
+	CHECK("a Toolbox slot nothing names has _Unimplemented's address", rd32(s, CELL(s, 1)) == unimpl);
+	CHECK("so has another", rd32(s, CELL(s, 2)) == unimpl);
 	CHECK("so has an OS slot nothing names, the check being the same for both tables", rd32(s, CELL(s, 5)) == unimpl);
 	CHECK("a trap that exists but is not served yet differs from _Unimplemented's address", rd32(s, CELL(s, 3)) != unimpl
-		&& !strcmp(stub_name(s, rd32(s, CELL(s, 3))), "CloseDialog"));
+		&& !strcmp(stub_name(s, rd32(s, CELL(s, 3))), "WackyQD32Trap"));
 	CHECK("a served Toolbox trap and a served OS trap are each their own stub", !strcmp(stub_name(s, rd32(s, CELL(s, 4))), "MoveTo")
 		&& !strcmp(stub_name(s, rd32(s, CELL(s, 6))), "NewHandle"));
 	CHECK("D0 is 0 on exit and the condition codes come from it: Z set, N and V and C clear, X kept", rd32(s, CELL(s, 8)) == 0
@@ -648,9 +648,9 @@ static void set_patches_an_absent_trap(struct sc *s)
 
 	PUT(s, PATCH(s), 0x33EF, 4, HI(CELL(s, 2)), LO(CELL(s, 2)), 0x33EF, 6, HI(CELL(s, 3)), LO(CELL(s, 3)),
 		0x205F, 0x584F, 0x4ED0);  /* record the arguments, pop them and return */
-	a = emit_set(s, a, PATCH(s), ABSENT_TOOLBOX, SETTRAP_TOOL);
-	PUT(s, a, 0x3F3C, 3, 0x3F3C, 4, ABSENT_TOOLBOX);
-	a = emit_get(s, a + 10, ABSENT_TOOLBOX, GETTRAP_TOOL, 5);
+	a = emit_set(s, a, PATCH(s), UNNAMED_TOOLBOX_2, SETTRAP_TOOL);
+	PUT(s, a, 0x3F3C, 3, 0x3F3C, 4, UNNAMED_TOOLBOX_2);
+	a = emit_get(s, a + 10, UNNAMED_TOOLBOX_2, GETTRAP_TOOL, 5);
 	a = emit_get(s, a, UNIMPLEMENTED, GETTRAP_TOOL, 6);
 	PUT(s, a, RTS);
 	start(s, APP(s), CCR_X_Z_C);

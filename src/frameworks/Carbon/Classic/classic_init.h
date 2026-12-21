@@ -16,16 +16,38 @@
 #include "classic_grafport.h"
 
 /* Binds the calls to the launch: the port manager whose thePort slot and randSeed slot InitGraf points at the application's
-   globals, and the guest address A5 holds, and the host address of the low-memory block (the screen's globals are stored there). */
-void classic_init_bind(struct classic_grafport *gp, uint32_t a5, uint8_t *lowmem);
+   globals, and the guest address A5 holds, the host address of the low-memory block (the screen's globals are stored there), and
+   the depth of the main screen that the launcher chose (classic_screen_choose; 1 when it is not above 0). */
+void classic_init_bind(struct classic_grafport *gp, uint32_t a5, uint8_t *lowmem, int depth);
 
-/* InitGraf also makes the screen what classic QuickDraw knows: a 1-bit BitMap (GUESS S1 in GUESS.tsv). */
+/* InitGraf also sets the main screen to the bound depth (GUESS S1 in GUESS.tsv), and qd.screenBits and the screen's low-memory
+   globals describe it. */
 void classic_InitGraf(void *the_port_address);
 void classic_InitFonts(void);
+/* SetDepth; the low-memory globals ScrnBase and ScreenRow follow the main device's pixel map */
+int16_t classic_SetDepth(void *device, int16_t depth, int16_t which_flags, int16_t flags);
 void classic_InitWindows(void);
 void classic_InitMenus(void);
 /* SetFontLock(lockFlag): keeps the font resources in memory; Darling does not purge them, so the call has nothing to do (Imaging With
    QuickDraw, Fonts: SetFontLock) */
 void classic_SetFontLock(uint8_t lock);
+/* SetFScaleDisable(fscaleDisable), SetFractEnable(enable): store the Font Manager's flag bytes FScaleDisable and FractEnable in low memory (GUESS FM1) */
+void classic_SetFScaleDisable(uint8_t disable);
+/* The Script Manager calls without a script argument, for the font script (GUESS SM1) */
+int16_t classic_CharByte(void *text, int16_t offset);
+int16_t classic_CharType(void *text, int16_t offset);
+uint8_t classic_ParseTable(void *table);
+/* FMSwapFont(inRec): the FMOutput record for a font request, in memory the 68k reaches (GUESS FM2) */
+void *classic_FMSwapFont(const void *in_rec);
+void classic_SetFractEnable(uint8_t enable);
+/* CouldAlert(id), FreeAlert(id), CouldDialog(id), FreeDialog(id): the preloading of the resources of an alert or dialog, which Darling does when
+   it shows one, so each returns at once */
+void classic_CouldAlert(int16_t id);
+void classic_FreeAlert(int16_t id);
+void classic_CouldDialog(int16_t id);
+void classic_FreeDialog(int16_t id);
+/* DebugStr(message): hands a message to the debugger. There is none in Darling's classic environment, and a Macintosh without a debugger
+   installed ignores the call, so it returns at once (GUESS C80) */
+void classic_DebugStr(const uint8_t *message);
 
 #endif

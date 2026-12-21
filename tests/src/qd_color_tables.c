@@ -83,6 +83,16 @@ int main(void)
 	expect("table 40 ramps down by one step", entryIs(t40, 1, 0xFEFE, 0xFEFE, 0xFEFE) && (*t40)->ctTable[1].value == 1);
 	expect("each call makes a new table", GetCTable(8) != t8);
 
+	// The standard 4-color table (ID 2): white, two grays, black; ctFlags 0x8000, as observed on Mac OS X 10.14.4 (tier 2)
+	CTabHandle t2 = GetCTable(2);
+	expect("GetCTable(2)", t2 != NULL);
+	if (t2) {
+		expect("table 2 size", (*t2)->ctSize == 3 && (unsigned short) (*t2)->ctFlags == 0x8000);
+		expect("table 2 entries", entryIs(t2, 0, 0xFFFF, 0xFFFF, 0xFFFF) && entryIs(t2, 1, 0xACAC, 0xACAC, 0xACAC)
+				&& entryIs(t2, 2, 0x5555, 0x5555, 0x5555) && entryIs(t2, 3, 0, 0, 0));
+		DisposeCTable(t2);
+	}
+
 	// The gray tables of the other depths
 	CTabHandle g1 = GetCTable(33), g2 = GetCTable(34), g4 = GetCTable(36);
 	expect("gray tables exist", g1 && g2 && g4);
@@ -124,6 +134,13 @@ int main(void)
 	expect("LockPixels sets the locked flag", GetPixelsState(gp) == 0x80);
 	UnlockPixels(gp);
 	expect("UnlockPixels clears it", GetPixelsState(gp) == 0);
+	AllowPurgePixels(gp);
+	expect("AllowPurgePixels sets the purgeable flag", GetPixelsState(gp) == 0x40);
+	LockPixels(gp);
+	expect("the flags are independent", GetPixelsState(gp) == 0xC0);
+	NoPurgePixels(gp);
+	expect("NoPurgePixels clears the purgeable flag and keeps the lock", GetPixelsState(gp) == 0x80);
+	UnlockPixels(gp);
 	expect("the row size of a graphics world's pixels", GetPixRowBytes(gp) == 208);
 	DisposeGWorld(gw);
 	if (failures == 0)

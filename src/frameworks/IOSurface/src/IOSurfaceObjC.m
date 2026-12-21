@@ -27,11 +27,13 @@
 #include "gpubuffer.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <os/log.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <sys/file.h>
 #include <sys/fileport.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -52,6 +54,8 @@ static io_service_t g_surfaceService;
 // at dataOffset. The layout is the same for i386 and x86_64 processes.
 #define SHARED_MAGIC 0x49535246 // 'ISRF'
 #define SHARED_VERSION 3
+
+enum { kBulkAttachmentSize = 132 };
 
 enum
 {
@@ -96,12 +100,18 @@ struct SharedHeader
 	_Atomic uint32_t memoryProcesses;
 	// Not 0 once the IOSurface service keeps a GPU buffer for the surface.
 	_Atomic uint32_t hasGPUBuffer;
+	// Published after writing a property list outside the mapped planes.
+	// Older surfaces had zero-filled padding here.
+	_Atomic uint64_t attachmentsOffset;
+	// Bulk metadata occupies previously zeroed space in the header page.
+	uint8_t bulkAttachments[kBulkAttachmentSize];
 };
 
 _Static_assert(offsetof(struct SharedHeader, planes) == 40, "shared header layout");
 _Static_assert(offsetof(struct SharedHeader, cpuVersion) == 432, "shared header layout");
 _Static_assert(offsetof(struct SharedHeader, memoryProcesses) == 456, "shared header layout");
-_Static_assert(sizeof(struct SharedHeader) == 464, "shared header layout");
+_Static_assert(offsetof(struct SharedHeader, attachmentsOffset) == 464, "shared header layout");
+_Static_assert(offsetof(struct SharedHeader, bulkAttachments) == 472, "shared header layout");
 
 typedef struct
 {
@@ -204,16 +214,40 @@ static IOSurfaceID nextUserSpaceID(void)
 	return surfaceID;
 }
 
-// Whether an IOSurfaceRoot reply describes a complete surface.
+// Whether an IOSurfaceRoot reply is a complete, well-formed description of a
+// surface. length is the size the service reported for the reply, not the
+// capacity of the buffer it was given: an empty or short reply means the
+// service described no surface, and a reply whose size is not exactly that of
+// the structure its own plane count implies is not trusted. Only then are the
+// contents checked.
 static bool validResponse(const void* bytes, size_t length)
 {
-	const struct _IOSurfaceObjectRetval* surface = bytes;
-	size_t header = offsetof(struct _IOSurfaceObjectRetval, planes);
-	if (length < header + sizeof(struct _IOSurfacePlane))
+	const size_t header = offsetof(struct _IOSurfaceObjectRetval, planes);
+	if (bytes == NULL || length < sizeof(struct _IOSurfaceObjectRetval))
 		return false;
-	if (surface->planeCount == 0 || surface->planeCount > MAX_PLANES || surface->address == 0)
+
+	// The buffer need not be aligned for the structure.
+	struct _IOSurfaceObjectRetval first;
+	memcpy(&first, bytes, sizeof(first));
+	if (first.planeCount == 0 || first.planeCount > MAX_PLANES || first.address == 0)
 		return false;
-	return length >= header + surface->planeCount * sizeof(struct _IOSurfacePlane);
+	if (length != header + (size_t) first.planeCount * sizeof(struct _IOSurfacePlane))
+		return false;
+
+	for (uint32_t i = 0; i < first.planeCount; i++)
+	{
+		struct _IOSurfacePlane plane;
+		memcpy(&plane, (const uint8_t*) bytes + header + i * sizeof(plane), sizeof(plane));
+		if (plane.width == 0 || plane.height == 0 || plane.bytesPerElement == 0)
+			return false;
+		if ((uint64_t) plane.bytesPerRow < (uint64_t) plane.width * plane.bytesPerElement)
+			return false;
+		// The end of the plane has to be addressable, as planesEnd() computes it.
+		uint64_t end = plane.memoryOffset + (uint64_t) plane.bytesPerRow * plane.height;
+		if (end < plane.memoryOffset || end > SIZE_MAX)
+			return false;
+	}
+	return true;
 }
 
 static bool numberValue(id object, uint64_t* value)
@@ -1041,6 +1075,10 @@ static void writeBackGPUContents(IOSurface* surface, struct SharedHeader* shared
 		raiseVersion(&shared->cpuVersion, pending);
 }
 
+@interface IOSurface ()
+- (void)_setAttachment:(id)object forKey:(NSString *)key;
+@end
+
 @implementation IOSurface
 
 + (void)initialize
@@ -1347,6 +1385,28 @@ static void recordIdentity(ImplData* idata)
 			info[(NSString*) kIOSurfaceSubsampling] = subsampling;
 		if (info.count)
 			((ImplData*) _impl)->componentInfo = [info copy];
+
+		// QUIRK: macOS 26.7.3 exposes an immutable creation snapshot as a
+		// reserved attachment shared by surfaces imported from a Mach port.
+		// The shared-attachments fixture checks that ordinary setters and
+		// removals cannot change it.
+		NSMutableDictionary* snapshot = [properties mutableCopy];
+		if (snapshot == nil)
+			snapshot = [[NSMutableDictionary alloc] init];
+		if (snapshot[(NSString*) kIOSurfaceName] == nil)
+			snapshot[(NSString*) kIOSurfaceName] = [[NSProcessInfo processInfo] processName];
+		if (snapshot[(NSString*) kIOSurfacePixelSizeCastingAllowed] == nil)
+			snapshot[(NSString*) kIOSurfacePixelSizeCastingAllowed] = @YES;
+		[snapshot removeObjectForKey:(NSString*) kIOSurfaceCreationProperties];
+		NSDictionary* immutable = CFPropertyListIsValid((CFDictionaryRef) snapshot, kCFPropertyListBinaryFormat_v1_0)
+			? (NSDictionary*) CFPropertyListCreateDeepCopy(NULL, (CFDictionaryRef) snapshot, kCFPropertyListImmutable)
+			: [snapshot copy];
+		[snapshot release];
+		if (immutable != nil)
+		{
+			[self _setAttachment:immutable forKey:(NSString*) kIOSurfaceCreationProperties];
+			[immutable release];
+		}
 	}
 	return self;
 }
@@ -1653,14 +1713,220 @@ static void recordIdentity(ImplData* idata)
 
 // Attachments are values that belong to the surface object; the surface
 // itself does not interpret them.
+static int lockAttachmentFile(ImplData* data, int operation)
+{
+	if (!data->shared || data->fd < 0)
+		return -1;
+	int fd;
+	if (__darling_iosurface_reopen_memory(data->fd, &fd) != 0)
+		return -1;
+	int result;
+	do {
+		result = flock(fd, operation);
+	} while (result == -1 && errno == EINTR);
+	if (result == 0)
+		return fd;
+	close(fd);
+	return -1;
+}
+
+// Each mask bit selects one field even if the caller supplied a short
+// buffer. Bytes missing from a selected field are set to zero.
+static const struct { uint8_t offset, size; } bulkAttachmentFields[] = {
+	{0, 32}, {32, 16}, {48, 8}, {56, 1}, {57, 1}, {58, 1},
+	{59, 1}, {60, 1}, {61, 1}, {62, 1}, {63, 1}, {64, 24},
+	{88, 4}, {92, 8}, {100, 1}, {104, 8}, {112, 4}, {101, 1},
+	{102, 1}, {116, 12}, {128, 2}, {130, 2},
+};
+
+kern_return_t IOSurfaceSetBulkAttachments2(IOSurfaceRef surface, const void *bytes, size_t length, uint64_t mask)
+{
+	if (!surface || (!bytes && length > 0))
+		return kIOReturnBadArgument;
+	if (length > kBulkAttachmentSize)
+		return kIOReturnError;
+
+	IOSurface* object = (IOSurface*) surface;
+	ImplData* data = (ImplData*) object->_impl;
+	uint8_t input[kBulkAttachmentSize] = {0};
+	if (length > 0)
+		memcpy(input, bytes, length);
+
+	@synchronized (object) {
+		int fd = lockAttachmentFile(data, LOCK_EX);
+		if (data->fd >= 0 && fd < 0)
+			return kIOReturnError;
+		for (size_t bit = 0; bit < sizeof(bulkAttachmentFields) / sizeof(*bulkAttachmentFields); ++bit) {
+			if ((mask & (UINT64_C(1) << bit)) == 0)
+				continue;
+			size_t offset = bulkAttachmentFields[bit].offset;
+			memcpy(data->shared->bulkAttachments + offset, input + offset, bulkAttachmentFields[bit].size);
+		}
+		if (fd >= 0)
+			close(fd);
+	}
+	return kIOReturnSuccess;
+}
+
+kern_return_t IOSurfaceGetBulkAttachments(IOSurfaceRef surface, void *bytes, size_t *length)
+{
+	if (!surface || !bytes || !length)
+		return kIOReturnBadArgument;
+	size_t size = *length;
+	if (size > kBulkAttachmentSize)
+		return kIOReturnError;
+
+	IOSurface* object = (IOSurface*) surface;
+	ImplData* data = (ImplData*) object->_impl;
+	@synchronized (object) {
+		int fd = lockAttachmentFile(data, LOCK_SH);
+		if (data->fd >= 0 && fd < 0)
+			return kIOReturnError;
+		memcpy(bytes, data->shared->bulkAttachments, size);
+		if (fd >= 0)
+			close(fd);
+	}
+	return kIOReturnSuccess;
+}
+
+static uint64_t attachmentDataStart(ImplData* data)
+{
+	// Leave the whole last pixel page available for DMA-BUF export.
+	uint64_t pageSize = getpagesize();
+	uint64_t end = data->mappingSize;
+	if (end > INT64_MAX - pageSize)
+		return 0;
+	return (end + pageSize - 1) / pageSize * pageSize;
+}
+
+static bool transferAttachmentBytes(int fd, void* bytes, size_t remaining, uint64_t offset, bool write)
+{
+	while (remaining > 0) {
+		ssize_t result = write ? pwrite(fd, bytes, remaining, (off_t)offset) : pread(fd, bytes, remaining, (off_t)offset);
+		if (result == -1 && errno == EINTR)
+			continue;
+		if (result <= 0)
+			return false;
+		bytes = (char*) bytes + result;
+		remaining -= (size_t)result;
+		offset += (uint64_t)result;
+	}
+	return true;
+}
+
+// Called with the file locked. A NULL result denotes an unreadable record.
+static NSMutableDictionary* copySharedAttachments(ImplData* data, int fd, uint64_t offset, uint64_t* recordSize)
+{
+	if (offset == 0) {
+		*recordSize = 0;
+		return [[NSMutableDictionary alloc] init];
+	}
+
+	uint64_t base = attachmentDataStart(data);
+	struct stat st;
+	uint64_t length;
+	if (base == 0 || offset < base || fstat(fd, &st) != 0 || st.st_size < 0
+		|| offset > (uint64_t)st.st_size || (uint64_t)st.st_size - offset < sizeof(length)
+		|| !transferAttachmentBytes(fd, &length, sizeof(length), offset, false)
+		|| length == 0 || length > LONG_MAX || length > (uint64_t)st.st_size - offset - sizeof(length))
+		return nil;
+
+	void* bytes = malloc((size_t)length);
+	if (!bytes)
+		return nil;
+	if (!transferAttachmentBytes(fd, bytes, (size_t)length, offset + sizeof(length), false)) {
+		free(bytes);
+		return nil;
+	}
+	CFDataRef encoded = CFDataCreateWithBytesNoCopy(NULL, bytes, (CFIndex) length, kCFAllocatorMalloc);
+	if (encoded == NULL) {
+		free(bytes);
+		return nil;
+	}
+	CFPropertyListRef decoded = CFPropertyListCreateWithData(NULL, encoded, kCFPropertyListMutableContainers, NULL, NULL);
+	CFRelease(encoded);
+	if (decoded && CFGetTypeID(decoded) == CFDictionaryGetTypeID()) {
+		*recordSize = sizeof(length) + length;
+		return (NSMutableDictionary*) decoded;
+	}
+	if (decoded)
+		CFRelease(decoded);
+	return nil;
+}
+
+static bool updateSharedAttachments(ImplData* data, void (^update)(NSMutableDictionary*))
+{
+	int fd = lockAttachmentFile(data, LOCK_EX);
+	if (fd < 0)
+		return false;
+
+	bool committed = false;
+	uint64_t base = attachmentDataStart(data);
+	uint64_t oldOffset = atomic_load_explicit(&data->shared->attachmentsOffset, memory_order_acquire);
+	uint64_t oldSize = 0;
+	NSMutableDictionary* attachments = copySharedAttachments(data, fd, oldOffset, &oldSize);
+	if (attachments) {
+		update(attachments);
+		if (attachments.count == 0) {
+			atomic_store_explicit(&data->shared->attachmentsOffset, 0, memory_order_release);
+			committed = true;
+		} else if (base != 0) {
+			CFDataRef encoded = CFPropertyListCreateData(NULL, (CFPropertyListRef)attachments,
+				kCFPropertyListBinaryFormat_v1_0, 0, NULL);
+			if (encoded) {
+				uint64_t length = CFDataGetLength(encoded);
+				uint64_t recordSize = sizeof(length) + length;
+				// Reuse the leading space if the new record fits before the
+				// live one. Keep the live record intact until publication.
+				uint64_t offset = oldOffset == 0 || recordSize <= oldOffset - base
+					? base : oldOffset + oldSize;
+				if (recordSize <= INT64_MAX - offset
+					&& transferAttachmentBytes(fd, &length, sizeof(length), offset, true)
+					&& transferAttachmentBytes(fd, (void*) CFDataGetBytePtr(encoded), (size_t)length,
+						offset + sizeof(length), true)) {
+					atomic_store_explicit(&data->shared->attachmentsOffset, offset, memory_order_release);
+					committed = true;
+				}
+				CFRelease(encoded);
+			}
+		}
+		[attachments release];
+	}
+	close(fd);
+	return committed;
+}
+
+static NSDictionary* copySharedAttachmentSnapshot(ImplData* data)
+{
+	int fd = lockAttachmentFile(data, LOCK_SH);
+	if (fd < 0)
+		return nil;
+	uint64_t offset = atomic_load_explicit(&data->shared->attachmentsOffset, memory_order_acquire);
+	uint64_t recordSize;
+	NSDictionary* attachments = copySharedAttachments(data, fd, offset, &recordSize);
+	close(fd);
+	return attachments;
+}
+
 - (void)setAttachment:(id)anObject forKey:(NSString *)key
 {
-	if (!key)
+	if (!key || [key isEqualToString:(NSString*) kIOSurfaceCreationProperties])
 		return;
+	[self _setAttachment:anObject forKey:key];
+}
+
+- (void)_setAttachment:(id)anObject forKey:(NSString *)key
+{
 	ImplData* data = (ImplData*) _impl;
 	@synchronized(self)
 	{
-		if (anObject)
+		bool shared = updateSharedAttachments(data, ^(NSMutableDictionary* attachments) {
+			if (anObject)
+				[attachments setObject: anObject forKey: key];
+			else
+				[attachments removeObjectForKey: key];
+		});
+		if (anObject && !shared)
 			[data->attachments setObject: anObject forKey: key];
 		else
 			[data->attachments removeObjectForKey: key];
@@ -1678,6 +1944,11 @@ static void recordIdentity(ImplData* idata)
 	@synchronized(self)
 	{
 		value = [[data->attachments objectForKey: key] retain];
+		if (!value) {
+			NSDictionary* shared = copySharedAttachmentSnapshot(data);
+			value = [[shared objectForKey: key] retain];
+			[shared release];
+		}
 	}
 	return value;
 }
@@ -1689,21 +1960,27 @@ static void recordIdentity(ImplData* idata)
 
 - (void)removeAttachmentForKey:(NSString *)key
 {
-	if (!key)
-		return;
-	ImplData* data = (ImplData*) _impl;
-	@synchronized(self)
-	{
-		[data->attachments removeObjectForKey: key];
-	}
+	[self setAttachment: nil forKey: key];
 }
 
 - (void)setAllAttachments:(NSDictionary<NSString *, id> *)dict
 {
+	if (dict[(NSString*) kIOSurfaceCreationProperties] != nil)
+	{
+		NSMutableDictionary* values = [[dict mutableCopy] autorelease];
+		[values removeObjectForKey:(NSString*) kIOSurfaceCreationProperties];
+		dict = values;
+	}
 	ImplData* data = (ImplData*) _impl;
 	@synchronized(self)
 	{
-		[data->attachments addEntriesFromDictionary: dict];
+		if (updateSharedAttachments(data, ^(NSMutableDictionary* attachments) {
+			[attachments addEntriesFromDictionary: dict];
+		})) {
+			[data->attachments removeObjectsForKeys: [dict allKeys]];
+		} else {
+			[data->attachments addEntriesFromDictionary: dict];
+		}
 	}
 }
 
@@ -1713,7 +1990,17 @@ static void recordIdentity(ImplData* idata)
 	NSDictionary* copy;
 	@synchronized(self)
 	{
-		copy = [data->attachments copy];
+		NSDictionary* shared = copySharedAttachmentSnapshot(data);
+		if (shared && data->attachments.count > 0) {
+			NSMutableDictionary* merged = [shared mutableCopy];
+			[merged addEntriesFromDictionary: data->attachments];
+			copy = [merged copy];
+			[merged release];
+			[shared release];
+		} else {
+			copy = [(shared ?: data->attachments) copy];
+			[shared release];
+		}
 	}
 	return copy;
 }
@@ -1728,7 +2015,23 @@ static void recordIdentity(ImplData* idata)
 	ImplData* data = (ImplData*) _impl;
 	@synchronized(self)
 	{
+		NSString* key = (NSString*) kIOSurfaceCreationProperties;
+		updateSharedAttachments(data, ^(NSMutableDictionary* attachments) {
+			id creation = [[attachments objectForKey:key] retain];
+			[attachments removeAllObjects];
+			if (creation != nil)
+			{
+				[attachments setObject:creation forKey:key];
+				[creation release];
+			}
+		});
+		id creation = [[data->attachments objectForKey:key] retain];
 		[data->attachments removeAllObjects];
+		if (creation != nil)
+		{
+			[data->attachments setObject:creation forKey:key];
+			[creation release];
+		}
 	}
 }
 
@@ -2246,3 +2549,19 @@ IOSurfaceID IOSurfaceGetID(IOSurfaceRef buffer)
 		return 0;
 	return ((ImplData*) ((IOSurface*) buffer)->_impl)->surface->surfaceID;
 }
+
+@implementation IOSurface (RemoteServer)
+
+// The server of the "Remote" service (IOSurfaceRemoteServer.m) shares a surface's memory object with
+// its clients.
+- (BOOL)_getSharedMemory:(void **)address length:(size_t *)length
+{
+	ImplData* data = (ImplData*) _impl;
+	if (!data->mapping)
+		return NO;
+	*address = data->mapping;
+	*length = data->mappingSize;
+	return YES;
+}
+
+@end

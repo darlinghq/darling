@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
 // The 8-bit (256 color) and 16-bit screen modes that QuickDraw gives a program of the era that asked for them: a program
-// linked against an SDK before 10.6 sees HasDepth answer 8, 16 and 32 for the main screen, and SetDepth switches the
+// linked against an SDK before 10.6 sees HasDepth answer 1, 2, 4, 8, 16 and 32 for the main screen, and SetDepth switches the
 // screen of the process (the depth, the pixel format and, at 8 bits, the standard color table of GetCTable(8)).
 // Contract: Inside Macintosh: Imaging With QuickDraw, "Graphics Devices" (HasDepth, SetDepth, the device's pixel map)
 // and the QuickDraw Reference (SetEntries, Color2Index). A program linked against a recent SDK keeps the single
@@ -34,10 +34,10 @@ int main(void)
 #else
 	setvbuf(stdout, NULL, _IONBF, 0);
 	GDHandle main = GetMainDevice();
-	static const short wanted[] = {8, 16, 32};
-	static const short refused[] = {0, 1, 2, 4, 7, 24, 64};
+	static const short wanted[] = {1, 2, 4, 8, 16, 32};
+	static const short refused[] = {0, 3, 7, 24, 64};
 	for (unsigned i = 0; i < sizeof wanted / sizeof wanted[0]; i++)
-		expect("HasDepth is the depth for 8, 16 and 32", HasDepth(main, wanted[i], 0, 0) == wanted[i] && HasDepth(main, wanted[i], 1, 1) == wanted[i]);
+		expect("HasDepth is the depth for 1, 2, 4, 8, 16 and 32", HasDepth(main, wanted[i], 0, 0) == wanted[i] && HasDepth(main, wanted[i], 1, 1) == wanted[i]);
 	for (unsigned i = 0; i < sizeof refused / sizeof refused[0]; i++)
 		expect("HasDepth is 0 for the other depths", HasDepth(main, refused[i], 0, 0) == 0);
 	expect("the screen starts at 32 bits, direct", depthOf(main) == 32 && (*main)->gdType == 2);
@@ -105,6 +105,38 @@ int main(void)
 	Index2Color(index, &c);
 	expect("the stored pixel is an index into the 8-bit table", c.red == 0 && c.green == 0 && c.blue == 0xFFFF);
 	SetGWorld(savedPort, savedDevice);
+
+	// 4 bits and 2 bits: indexed, with the standard tables (Imaging With QuickDraw, "Color Tables"; the 4-color table has white, two grays
+	// and black, which was observed on Mac OS X 10.14.4 with GetCTable(2))
+	expect("SetDepth 4", SetDepth(main, 4, 1, 1) == noErr);
+	pm = (*main)->gdPMap;
+	expect("the pixel map is 4 bits, indexed, one component", depthOf(main) == 4 && (*pm)->pixelType == 0 && (*pm)->cmpCount == 1 && (*pm)->cmpSize == 4);
+	expect("the device is a clut device at 4 bits", (*main)->gdType == 0);
+	table = (*pm)->pmTable;
+	expect("the table has 16 entries", table && *table && (*table)->ctSize == 15);
+	Index2Color(0, &c);
+	expect("index 0 is white in the 4-bit table", c.red == 0xFFFF && c.green == 0xFFFF && c.blue == 0xFFFF);
+	Index2Color(1, &c);
+	expect("index 1 is the standard yellow", c.red == 0xFC00 && c.green == 0xF37D && c.blue == 0x052F);
+	Index2Color(15, &c);
+	expect("index 15 is black in the 4-bit table", c.red == 0 && c.green == 0 && c.blue == 0);
+	expect("a row of the 4-bit pixel map has half a byte for each pixel",
+		((*pm)->rowBytes & 0x3FFF) >= ((*pm)->bounds.right - (*pm)->bounds.left) / 2 &&
+		((*pm)->rowBytes & 0x3FFF) < ((*pm)->bounds.right - (*pm)->bounds.left));
+	expect("HasDepth 4 and 2 hold at 4 bits", HasDepth(main, 4, 0, 0) == 4 && HasDepth(main, 2, 0, 0) == 2);
+	expect("SetDepth 2", SetDepth(main, 2, 0, 0) == noErr);
+	pm = (*main)->gdPMap;
+	expect("the pixel map is 2 bits, indexed", depthOf(main) == 2 && (*pm)->pixelType == 0 && (*pm)->cmpSize == 2 && (*main)->gdType == 0);
+	table = (*pm)->pmTable;
+	expect("the table has 4 entries", table && *table && (*table)->ctSize == 3);
+	Index2Color(1, &c);
+	expect("index 1 is a light gray", c.red == 0xACAC && c.green == 0xACAC && c.blue == 0xACAC);
+	Index2Color(2, &c);
+	expect("index 2 is a dark gray", c.red == 0x5555 && c.green == 0x5555 && c.blue == 0x5555);
+	Index2Color(3, &c);
+	expect("index 3 is black in the 2-bit table", c.red == 0 && c.green == 0 && c.blue == 0);
+	expect("SetDepth 5 changes nothing", SetDepth(main, 5, 0, 0) == noErr && depthOf(main) == 2);
+	SetDepth(main, 16, 0, 0);
 
 	// 16 bits and back to 32
 	expect("SetDepth 16", SetDepth(main, 16, 0, 0) == noErr);

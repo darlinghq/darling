@@ -433,7 +433,7 @@ def owner_of_header(path):
 # Section 4.1 of the plan: the CFM library names that map to a group of Mach-O images, in walk order.
 # Image ids are the base names of the install names. A name not in the table has no counterpart.
 TOOLBOX = ["HIToolbox", "QD", "HIServices", "CarbonCore", "AE", "LaunchServices", "OSServices", "CarbonSound",
-           "CoreFoundation"]
+           "CoreFoundation", "NavigationServices", "CommonPanels"]
 GROUPS = {
     "StdCLib": ["libSystem.B.dylib"],
     "MathLib": ["libSystem.B.dylib", "CarbonCore"],
@@ -444,12 +444,22 @@ GROUPS = {
     "OTClientLib": ["OSServices"], "OTClientUtilLib": ["OSServices"], "OTGlobalLib": ["OSServices"],
     "OTInetClientLib": ["OSServices"], "OTNativeClientLib": ["OSServices"], "OTStreamUnixLib": ["OSServices"],
     "OTUtilityLib": ["OSServices"], "OTXTILib": ["OSServices"],
+    # QuickDraw 3D, implemented by Quesa; its name has the Mac Roman trademark sign, which pefimports writes as a backslash and xAA
+    "QuickDraw\\xAA 3D": ["Quesa"], "Quesa": ["Quesa"],
+    # QuickDraw 3D RAVE (the 3D rasterization API), implemented by RAVE.framework
+    "QuickDraw\\xAA 3D Accelerator": ["RAVE"],
+    # InputSprocket, the input abstraction of games (PowerPC only)
+    "InputSprocketLib": ["InputSprocket"],
+    # Carbon CFM keeps the classic stub-library names for OpenGL, AGL's memory manager and GLU
+    "OpenGLLibrary": ["AGL", "OpenGL"], "OpenGLMemory": ["AGL"], "OpenGLUtility": ["OpenGL"],
 }
 for _name in ("CarbonLib", "InterfaceLib", "AppearanceLib", "ControlsLib", "WindowsLib", "DragLib", "ContextualMenu"):
     GROUPS[_name] = TOOLBOX
 
 # Names the bridge inside LaunchCFMApp answers itself (plan tasks C2, E1 and E3; C4's adapters are cfm_adapters.inc).
-PORT_WRAPPERS = ("SetPort", "GetPort", "SetGWorld", "SetPortWindowPort", "QDSwapPort")
+# PORT_WRAPPERS are the calls that make a port current, which cfm_bridge.c wraps (E3); test_coverage.py checks the list
+# against that table.
+PORT_WRAPPERS = ("SetPort", "SetGWorld", "SetPortWindowPort", "SetPortDialogPort")
 DATA_BRIDGES = {"qd": "E1"}
 BRIDGE_UPP, BRIDGE_PORT, BRIDGE_ADAPTER = "C2", "E3", "C4"
 ADAPTERS_INC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "src", "frameworks", "Carbon",
@@ -518,7 +528,10 @@ class Coverage:
 
     def bridge(self, imp, uses_qd=False):
         """The bridge task that answers this import by itself, or None. The port wrappers exist to keep
-        qd.thePort current (plan, Revision 2, N1), so only an application that imports qd gets them."""
+        qd.thePort current (plan, Revision 2, N1), so only an application that imports qd is counted as needing them. The
+        resolver bridges them for every application, by library and name (InterfaceLib and CarbonLib rows; the two
+        Carbon calls only from CarbonLib), while this report matches the name in any library. It deliberately does not
+        mirror the resolver for an application without qd: there the images' own answer is the one that matters."""
         name = imp.symbol
         if imp.cls == 1 and name in DATA_BRIDGES:
             return DATA_BRIDGES[name]

@@ -275,6 +275,16 @@ static enum vendor_choice x11_vendor_choice(void *x11_display) {
 // (the wire protocol's registry and sync requests) rather than on the
 // backend's, whose event queues are not ours to read. Returns 1 only if the
 // whole registry was read and neither interface is among its globals.
+// The Wayland wire protocol uses the byte order of the host, which is little endian here, while a PowerPC guest
+// works in big endian: every 32-bit word of a message is converted on the way in and out.
+static uint32_t wire_word(uint32_t value) {
+#ifdef __BIG_ENDIAN__
+    return __builtin_bswap32(value);
+#else
+    return value;
+#endif
+}
+
 static int wayland_offers_gpu_buffers(void) {
     const char *name = getenv("WAYLAND_DISPLAY");
     if (!name || !*name)
@@ -302,6 +312,8 @@ static int wayland_offers_gpu_buffers(void) {
     int offers = 1;
     // wl_display.get_registry(registry = 2), wl_display.sync(callback = 3)
     uint32_t request[6] = { 1, (12u << 16) | 1, 2, 1, (12u << 16) | 0, 3 };
+    for (int i = 0; i < 6; i++)
+        request[i] = wire_word(request[i]);
     if (connect(fd, (struct sockaddr *) &addr, sizeof(addr)) != 0
         || write(fd, request, sizeof(request)) != (ssize_t) sizeof(request)) {
         close(fd);
@@ -318,13 +330,14 @@ static int wayland_offers_gpu_buffers(void) {
         size_t pos = 0;
         int finished = 0;
         while (have - pos >= 8) {
-            uint32_t object = buf[pos / 4], size = buf[pos / 4 + 1] >> 16, opcode = buf[pos / 4 + 1] & 0xffff;
+            uint32_t header = wire_word(buf[pos / 4 + 1]);
+            uint32_t object = wire_word(buf[pos / 4]), size = header >> 16, opcode = header & 0xffff;
             if (size < 8 || size > sizeof(buf) || have - pos < size)
                 break;
             const uint32_t *args = &buf[pos / 4 + 2];
             if (object == 2 && opcode == 0 && size >= 20) {
                 // wl_registry.global: name, interface (length with NUL, padded), version
-                uint32_t len = args[1];
+                uint32_t len = wire_word(args[1]);
                 const char *iface = (const char *) &args[2];
                 if (len > 0 && len <= size - 20 && iface[len - 1] == 0
                     && (!strcmp(iface, "zwp_linux_dmabuf_v1") || !strcmp(iface, "wl_drm")))
@@ -1328,33 +1341,35 @@ static CGLError bindCurrentContext(CGLContextObj context) {
     if (context != NULL) {
         EGLSurface surface = atomic_load_explicit(&context->egl_surface, memory_order_acquire);
         if (surface == EGL_NO_SURFACE) {
-            if (!p_eglMakeCurrent(context->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, context->egl_context)) {
-                const EGLint pbufferAttribs[] = { EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE };
-                EGLSurface pbuf = p_eglCreatePbufferSurface(context->egl_display, context->egl_config, pbufferAttribs);
-                if (pbuf != EGL_NO_SURFACE && p_eglMakeCurrent(context->egl_display, pbuf, pbuf, context->egl_context)) {
-                    context->fallback_pbuffer = pbuf;
-                    atomic_store_explicit(&context->egl_surface, pbuf, memory_order_release);
-                    surface = pbuf;
-                } else {
-                    if (pbuf != EGL_NO_SURFACE)
-                        p_eglDestroySurface(context->egl_display, pbuf);
-                    EGLint pbufConfAttrs[] = { EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RED_SIZE, 1, EGL_NONE };
-                    EGLConfig pbufConfig = NULL;
-                    EGLint numPbuf = 0;
-                    if (p_eglChooseConfig(context->egl_display, pbufConfAttrs, &pbufConfig, 1, &numPbuf) && numPbuf > 0) {
-                        pbuf = p_eglCreatePbufferSurface(context->egl_display, pbufConfig, pbufferAttribs);
-                        if (pbuf != EGL_NO_SURFACE && p_eglMakeCurrent(context->egl_display, pbuf, pbuf, context->egl_context)) {
-                            context->fallback_pbuffer = pbuf;
-                            atomic_store_explicit(&context->egl_surface, pbuf, memory_order_release);
-                            surface = pbuf;
-                        } else {
-                            if (pbuf != EGL_NO_SURFACE)
-                                p_eglDestroySurface(context->egl_display, pbuf);
-                            return kCGLBadContext;
-                        }
+            // A drawable-less CGL context still has a complete default framebuffer.
+            // EGL surfaceless contexts do not: framebuffer commands fail with
+            // GL_INVALID_FRAMEBUFFER_OPERATION. Give every such context the same
+            // private backing surface that is used when EGL lacks surfaceless contexts.
+            const EGLint pbufferAttribs[] = { EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE };
+            EGLSurface pbuf = p_eglCreatePbufferSurface(context->egl_display, context->egl_config, pbufferAttribs);
+            if (pbuf != EGL_NO_SURFACE && p_eglMakeCurrent(context->egl_display, pbuf, pbuf, context->egl_context)) {
+                context->fallback_pbuffer = pbuf;
+                atomic_store_explicit(&context->egl_surface, pbuf, memory_order_release);
+                surface = pbuf;
+            } else {
+                if (pbuf != EGL_NO_SURFACE)
+                    p_eglDestroySurface(context->egl_display, pbuf);
+                EGLint pbufConfAttrs[] = { EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RED_SIZE, 1, EGL_NONE };
+                EGLConfig pbufConfig = NULL;
+                EGLint numPbuf = 0;
+                if (p_eglChooseConfig(context->egl_display, pbufConfAttrs, &pbufConfig, 1, &numPbuf) && numPbuf > 0) {
+                    pbuf = p_eglCreatePbufferSurface(context->egl_display, pbufConfig, pbufferAttribs);
+                    if (pbuf != EGL_NO_SURFACE && p_eglMakeCurrent(context->egl_display, pbuf, pbuf, context->egl_context)) {
+                        context->fallback_pbuffer = pbuf;
+                        atomic_store_explicit(&context->egl_surface, pbuf, memory_order_release);
+                        surface = pbuf;
                     } else {
+                        if (pbuf != EGL_NO_SURFACE)
+                            p_eglDestroySurface(context->egl_display, pbuf);
                         return kCGLBadContext;
                     }
+                } else {
+                    return kCGLBadContext;
                 }
             }
         } else {
@@ -2490,15 +2505,27 @@ CGLContextObj CGLRetainContext(CGLContextObj context) {
 }
 
 static void forgetSurfaceBindings(CGLContextObj context);
+static void finishUnflushedBindings(CGLContextObj context, GLuint texture);
 static void freeProfileStrings(struct cgl_profile_strings *strings);
 
-void CGLReleaseContext(CGLContextObj context) {
+static CGLError release_context(CGLContextObj context) {
     if (context == NULL) {
-        return;
+        return kCGLBadContext;
+    }
+
+    // Do not free a context while EGL/TLS still identify it as current.
+    // A failed unbind leaves ownership with the caller for a later retry.
+    if (__atomic_load_n(&context->retain_count, __ATOMIC_ACQUIRE) == 1 && CGLGetCurrentContext() == context) {
+        // Needs a current context, which forgetSurfaceBindings no longer has after the unbind.
+        finishUnflushedBindings(context, 0);
+        CGLError error = CGLSetCurrentContext(NULL);
+        if (error != kCGLNoError) {
+            return error;
+        }
     }
 
     if (__sync_sub_and_fetch(&context->retain_count, 1) != 0) {
-        return;
+        return kCGLNoError;
     }
 
     forgetSurfaceBindings(context);
@@ -2540,6 +2567,11 @@ void CGLReleaseContext(CGLContextObj context) {
     p_eglDestroyContext(context->egl_display, context->egl_context);
 
     free(context);
+    return kCGLNoError;
+}
+
+void CGLReleaseContext(CGLContextObj context) {
+    (void)release_context(context);
 }
 
 CGL_EXPORT CGLPixelFormatObj CGLGetPixelFormat(CGLContextObj context) {
@@ -2557,9 +2589,7 @@ GLuint CGLGetContextRetainCount(CGLContextObj context) {
 }
 
 CGLError CGLDestroyContext(CGLContextObj context) {
-    CGLReleaseContext(context);
-
-    return kCGLNoError;
+    return release_context(context);
 }
 
 CGLError CGLLockContext(CGLContextObj context) {
@@ -3358,6 +3388,20 @@ static void host_glGetIntegerv(GLenum pname, GLint *params) {
     ensure_host_queries();
     if (p_hostGetIntegerv)
         p_hostGetIntegerv(pname, params);
+}
+
+void override_glHint(GLenum target, GLenum mode) {
+    if (target == GL_TRANSFORM_HINT_APPLE &&
+        (mode == GL_FASTEST || mode == GL_NICEST || mode == GL_DONT_CARE)) {
+        // GL_APPLE_transform_hint is an implementation-selection hint. The
+        // host has no corresponding transform paths, so either choice is the
+        // same and the documented valid hint is accepted without changing
+        // rendering state.
+        return;
+    }
+    void (*hostHint)(GLenum, GLenum) = (void (*)(GLenum, GLenum)) gl_native_symbol("glHint");
+    if (hostHint)
+        hostHint(target, mode);
 }
 
 static const char *const legacy_extensions[] = {

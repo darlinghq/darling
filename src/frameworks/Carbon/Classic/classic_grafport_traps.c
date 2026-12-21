@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Sources: Inside Macintosh: Imaging With QuickDraw, ch. 2 (OpenPort 2-36, InitPort 2-38, ClosePort 2-39, SetPort,
    GetPort) and ch. 4 (OpenCPort 4-62, InitCPort 4-64, CloseCPort 4-66). */
+#include <string.h>
 #include "classic_grafport_internal.h"
 
 static int drop_if_stale(struct classic_grafport *gp, struct classic_grafport_entry *e)
@@ -67,17 +68,40 @@ void classic_grafport_unwrap(struct classic_grafport *gp, uint32_t shadow_guest)
 	classic_grafport_update_slot(gp);
 }
 
+/* The new port's pixels are the screen's: portBits is the screen's BitMap (a CGrafPort's portPixMap, the main device's pixel map) and the
+   port rectangle is the screen's, so that what the program draws into the port is on the screen (Inside Macintosh: Imaging With
+   QuickDraw, "OpenPort" and "OpenCPort"). The shadow shows the screen's own address, row size and bounds. */
+static void use_screen(struct classic_grafport *gp, struct classic_grafport_entry *e, const struct classic_qd_screen *screen)
+{
+	const uint8_t *pm = screen->pixmap;
+
+	if (!gp->qd->use_screen(gp->qd->ctx, e->carbon_port))
+		return;
+	if (e->is_color) {
+		if (e->aux)
+			memcpy(e->aux + 32, pm, CLASSIC_PIXMAP_SIZE);
+	} else {
+		classic_put32(e->shadow_host + CLASSIC_GP_PORTBITS, classic_get32(pm));
+		classic_put16(e->shadow_host + CLASSIC_GP_PORTBITS_ROWBYTES, (uint16_t)(classic_get16(pm + CLASSIC_PM_ROWBYTES) & 0x3FFFu));
+		classic_gp_put_rect(e->shadow_host + CLASSIC_GP_PORTBITS_BOUNDS, classic_gp_get_rect(pm + CLASSIC_PM_BOUNDS));
+	}
+}
+
 static void open_port(void *port, int is_color)
 {
 	struct classic_grafport *gp = classic_grafport_active();
 	struct classic_qd_rect bounds = { 0, 0, CLASSIC_GP_DEFAULT_H, CLASSIC_GP_DEFAULT_W };
 	struct classic_grafport_entry *old, *e;
+	struct classic_qd_screen screen;
 	size_t old_idx;
 	void *cp;
+	int on_screen = gp->qd->screen_view && gp->qd->use_screen && gp->qd->screen_view(gp->qd->ctx, &screen);
 
 	if (!port || !cg_guest(gp->env, port))
 		return;
-	cp = gp->qd->new_port(gp->qd->ctx, &bounds);
+	if (on_screen)
+		bounds = screen.rect;
+	cp = gp->qd->new_port(gp->qd->ctx, &bounds, is_color);
 	if (!cp)
 		return;
 	old = classic_grafport_find_shadow(gp, port);
@@ -93,6 +117,8 @@ static void open_port(void *port, int is_color)
 		e = classic_grafport_find_shadow(gp, port);
 	}
 	gp->qd->set_port(gp->qd->ctx, cp);
+	if (on_screen && e)
+		use_screen(gp, e, &screen);
 	if (gp->sync_entry && e)
 		gp->sync_entry(gp, e, 1);
 	classic_grafport_update_slot(gp);
@@ -191,13 +217,26 @@ void classic_SetPortBits(void *bitmap)
 	uint32_t base;
 	uint16_t row_bytes;
 
-	if (!bm || !e || e->is_color || drop_if_stale(gp, e) || !q->set_port_pixels)
+	if (!bm)
 		return;
 	base = classic_get32(bm);
+	/* a program of 24-bit addressing may pass the baseAddr of a locked handle's dereference: the flag bits of its high byte are not an address */
+	if (gp->env->addr_mask)
+		base &= gp->env->addr_mask;
 	row_bytes = classic_get16(bm + 4);
 	bounds = classic_gp_get_rect(bm + 6);
 	/* the high bit of rowBytes marks a PixMap; the BitMap of this trap has it clear, and 0x7FFF is the most a row can hold */
 	if (base == 0 || (row_bytes & 0xC000u) != 0 || row_bytes == 0)
+		return;
+	if (!e) {
+		/* a window of the Window Manager is its own record: its port takes the BitMap (or goes back to its own pixels) */
+		void *cur = q->get_port(q->ctx);
+
+		if (q->set_record_bits && classic_grafport_is_record(gp, cur))
+			q->set_record_bits(q->ctx, cur, cg_host(gp->env, base), row_bytes, &bounds);
+		return;
+	}
+	if (e->is_color || drop_if_stale(gp, e) || !q->set_port_pixels)
 		return;
 	if (!q->set_port_pixels(q->ctx, e->carbon_port, &e->pixels_cookie, cg_host(gp->env, base), row_bytes, &bounds))
 		return;

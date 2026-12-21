@@ -5,6 +5,10 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 	cmake_minimum_required(VERSION 3.16)  # SKIP_RETURN_CODE
 endif()
 project(pef-tests C)
+if(APPLE)
+	# check_{upp,call,gate}.c set _POSIX_C_SOURCE before ppc_as.h, hiding mkdtemp in <unistd.h>
+	add_compile_definitions(_DARWIN_C_SOURCE)
+endif()
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 	enable_testing()
 endif()
@@ -99,7 +103,8 @@ if(PEF_PYTHON3)
 	add_test(NAME cfm_callbacks_fresh COMMAND ${PEF_PYTHON3} -I ${COVERAGE_DIR}/check_callbacks_fresh.py
 		${ROOT_DIR}/src/frameworks/Carbon/LaunchCFMApp/cfm_callbacks.inc ${ROOT_DIR}/src/frameworks ${ROOT_DIR}/basic-headers
 		${ROOT_DIR}/framework-include ${SDK_INCLUDE} ${ROOT_DIR}/src/external/libc/include
-		${ROOT_DIR}/src/external/libpthread/include ${ROOT_DIR}/src/external/xnu/bsd/sys/signal.h)
+		${ROOT_DIR}/src/external/libpthread/include ${ROOT_DIR}/src/external/xnu/bsd/sys/signal.h
+		${ROOT_DIR}/src/external/Quesa/SDK/Includes)
 	set_tests_properties(cfm_callbacks_fresh PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
 	# every _HI routine that classic_toolbox.c asks Carbon for must be in cfm_toolbox_carbon_names, or a PEF program ends at its first call;
 	# the second test runs the check on a list without one of the names and must fail
@@ -115,9 +120,9 @@ endif()
 # cfm_front holds the launcher front end without a classic_launch definition so Classic's tests can link the real
 # classic_launch beside it with no stub archive in the link; cfm_core pairs cfm_front with cfm_classic_stub in order.
 add_library(cfm_front STATIC ${CFM_LAUNCHER_DIR}/cfm_status.c ${CFM_LAUNCHER_DIR}/cfm_layout.c
-	${CFM_LAUNCHER_DIR}/cfm_resolve.c ${CFM_LAUNCHER_DIR}/cfm_fragments.c ${CFM_LAUNCHER_DIR}/cfm_fragments_carbon.c ${CFM_LAUNCHER_DIR}/cfm_libmap.c ${CFM_LAUNCHER_DIR}/cfm_qd.c ${CFM_LAUNCHER_DIR}/cfm_bridge.c ${CFM_LAUNCHER_DIR}/cfm_toolbox.c ${CFM_LAUNCHER_DIR}/cfm_classic_calls.c ${CFM_LAUNCHER_DIR}/../Classic/classic_toolbox.c ${CFM_LAUNCHER_DIR}/../Classic/classic_stdfile.c ${CFM_LAUNCHER_DIR}/cfm_stdclib.c
-	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c ${CFM_LAUNCHER_DIR}/cfm_codepool.c ${CFM_LAUNCHER_DIR}/cfm_gate.c ${CFM_LAUNCHER_DIR}/cfm_native.c ${CFM_LAUNCHER_DIR}/cfm_gestalt.c ${CFM_LAUNCHER_DIR}/cfm_vectors.c ${CFM_LAUNCHER_DIR}/cfm_adapt.c
-	${CFM_LAUNCHER_DIR}/cfm_mixedmode.c ${CFM_LAUNCHER_DIR}/cfm_host_posix.c ${CFM_LAUNCHER_DIR}/cfm_trace.c
+	${CFM_LAUNCHER_DIR}/cfm_resolve.c ${CFM_LAUNCHER_DIR}/cfm_fragments.c ${CFM_LAUNCHER_DIR}/cfm_fragments_carbon.c ${CFM_LAUNCHER_DIR}/cfm_libmap.c ${CFM_LAUNCHER_DIR}/cfm_qd.c ${CFM_LAUNCHER_DIR}/cfm_bridge.c ${CFM_LAUNCHER_DIR}/cfm_toolbox.c ${CFM_LAUNCHER_DIR}/cfm_classic_calls.c ${CFM_LAUNCHER_DIR}/cfm_classic_video_none.c ${CFM_LAUNCHER_DIR}/cfm_classic_absent.c ${CFM_LAUNCHER_DIR}/../Classic/classic_toolbox.c ${CFM_LAUNCHER_DIR}/../Classic/classic_stdfile.c ${CFM_LAUNCHER_DIR}/cfm_stdclib.c
+	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c ${CFM_LAUNCHER_DIR}/cfm_callable.c ${CFM_LAUNCHER_DIR}/cfm_codepool.c ${CFM_LAUNCHER_DIR}/cfm_gate.c ${CFM_LAUNCHER_DIR}/cfm_native.c ${CFM_LAUNCHER_DIR}/cfm_gestalt.c ${CFM_LAUNCHER_DIR}/cfm_vectors.c ${CFM_LAUNCHER_DIR}/cfm_adapt.c
+	${CFM_LAUNCHER_DIR}/cfm_mixedmode.c ${CFM_LAUNCHER_DIR}/cfm_host_posix.c ${CFM_LAUNCHER_DIR}/cfm_trace.c ${CFM_LAUNCHER_DIR}/cfm_trap_export_stub.c
 	${CFM_LAUNCHER_DIR}/cfm_initblock.c ${CFM_LAUNCHER_DIR}/cfm_file.c ${CFM_LAUNCHER_DIR}/cfm_main.c
 	${CFM_LAUNCHER_DIR}/cfm_resfork.c ${CFM_LAUNCHER_DIR}/cfm_resource.c)
 target_include_directories(cfm_front PUBLIC ${CFM_LAUNCHER_DIR} ${CARBONCORE_DIR} ${CFM_LAUNCHER_DIR}/../Classic)
@@ -129,7 +134,7 @@ target_compile_definitions(cfm_front PRIVATE _DEFAULT_SOURCE)
 # Darwin target flags; a build directory where they ran first could then never find threads here.
 target_compile_options(cfm_front PUBLIC -pthread)
 target_link_options(cfm_front PUBLIC -pthread)
-target_link_libraries(cfm_front PUBLIC pef_host ${CMAKE_DL_LIBS})
+target_link_libraries(cfm_front PUBLIC pef_host ${CMAKE_DL_LIBS} m)
 
 # The classic Toolbox state (working directories, zones, trap tables, VBL queue ...) call by call on a fake of Carbon
 add_executable(test_classic_tb ${CFM_DIR}/check_classic_tb.c ${CFM_LAUNCHER_DIR}/../Classic/classic_toolbox.c)
@@ -149,6 +154,7 @@ target_compile_options(test_cfm_host_posix PRIVATE -std=c11 -Wall -Wextra -Wpeda
 target_include_directories(test_cfm_host_posix PRIVATE ${CFM_DIR})
 target_link_libraries(test_cfm_host_posix PRIVATE cfm_core)
 add_test(NAME cfm_host_posix COMMAND test_cfm_host_posix)
+set_tests_properties(cfm_host_posix PROPERTIES SKIP_RETURN_CODE 77)
 
 add_executable(test_cfm_initblock ${CFM_DIR}/check_initblock.c)
 target_compile_options(test_cfm_initblock PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
@@ -161,6 +167,7 @@ target_compile_options(test_cfm_file PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_cfm_file PRIVATE ${CFM_DIR})
 target_link_libraries(test_cfm_file PRIVATE cfm_core)
 add_test(NAME cfm_file COMMAND test_cfm_file)
+set_tests_properties(cfm_file PROPERTIES SKIP_RETURN_CODE 77)
 
 add_executable(test_cfm_resfork ${CFM_DIR}/check_resfork.c)
 target_compile_options(test_cfm_resfork PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
@@ -187,6 +194,7 @@ if(CMAKE_CXX_COMPILER)
 	target_include_directories(test_cfm_rm_real PRIVATE ${CFM_DIR}/rm_shim ${CFM_DIR} ${RM_DIR})
 	target_link_libraries(test_cfm_rm_real PRIVATE cfm_core)
 	add_test(NAME cfm_rm_real COMMAND test_cfm_rm_real)
+	set_tests_properties(cfm_rm_real PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
 add_executable(test_cfm_main ${CFM_DIR}/check_main.c)
@@ -194,6 +202,7 @@ target_compile_options(test_cfm_main PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_cfm_main PRIVATE ${CFM_DIR})
 target_link_libraries(test_cfm_main PRIVATE cfm_core)
 add_test(NAME cfm_main COMMAND test_cfm_main)
+set_tests_properties(cfm_main PROPERTIES SKIP_RETURN_CODE 77)
 
 add_executable(test_cfm_qd ${CFM_DIR}/check_qd.c)
 target_compile_options(test_cfm_qd PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
@@ -206,6 +215,12 @@ target_compile_options(test_cfm_bridge PRIVATE -std=c11 -Wall -Wextra -Wpedantic
 target_include_directories(test_cfm_bridge PRIVATE ${CFM_DIR})
 target_link_libraries(test_cfm_bridge PRIVATE cfm_core)
 add_test(NAME cfm_bridge COMMAND test_cfm_bridge)
+
+add_executable(test_cfm_classic_absent ${CFM_DIR}/check_classic_absent.c)
+target_compile_options(test_cfm_classic_absent PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_classic_absent PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_classic_absent PRIVATE cfm_core)
+add_test(NAME cfm_classic_absent COMMAND test_cfm_classic_absent)
 
 add_executable(test_cfm_toolbox ${CFM_DIR}/check_toolbox.c)
 target_compile_options(test_cfm_toolbox PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
@@ -236,6 +251,19 @@ target_compile_options(test_cfm_fragments PRIVATE -std=c11 -Wall -Wextra -Wpedan
 target_include_directories(test_cfm_fragments PRIVATE ${CFM_DIR})
 target_link_libraries(test_cfm_fragments PRIVATE cfm_core)
 add_test(NAME cfm_fragments COMMAND test_cfm_fragments)
+
+add_executable(test_cfm_memfrag ${CFM_DIR}/check_memfrag.c)
+target_compile_options(test_cfm_memfrag PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_memfrag PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_memfrag PRIVATE cfm_core)
+# the test runs a second thread where the table's lock is let go (test_release_all_owns)
+target_link_options(test_cfm_memfrag PRIVATE -Wl,--wrap=pthread_mutex_unlock)
+add_test(NAME cfm_memfrag COMMAND test_cfm_memfrag)
+add_executable(test_cfm_staticrd ${CFM_DIR}/check_staticrd.c)
+target_compile_options(test_cfm_staticrd PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_staticrd PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_staticrd PRIVATE cfm_core)
+add_test(NAME cfm_staticrd COMMAND test_cfm_staticrd)
 
 # The registration hook of CarbonCore's ppc slice (GetSharedLibrary and FindSymbol); its dispatch is plain C
 add_executable(test_cfm_hook ${CFM_DIR}/check_hook.c ${CARBONCORE_DIR}/CFMLoaderHook.c)

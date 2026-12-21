@@ -18,7 +18,8 @@
 */
 
 #include <Foundation/Foundation.h>
+#import <ModelIO/MDLMeshBufferAllocator.h>
 
-@interface MDLMeshBufferDataAllocator : NSObject
-
+// The allocator that hands out MDLMeshBufferData buffers.
+@interface MDLMeshBufferDataAllocator : NSObject <MDLMeshBufferAllocator>
 @end

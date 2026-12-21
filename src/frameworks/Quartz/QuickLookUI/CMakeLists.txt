@@ -24,9 +24,12 @@ add_framework(QuickLookUI
 	VERSION ${FRAMEWORK_VERSION}
 
 	SOURCES
+		src/QLSeamlessOpener.m
+		src/QLSeamlessDocumentCloser.m
 		src/QLPreviewItem.m
 		src/QLPreviewPanel.m
 		src/QLPreviewView.m
+		src/QLSeamlessDocumentOpener.m
 
 	DEPENDENCIES
 		system

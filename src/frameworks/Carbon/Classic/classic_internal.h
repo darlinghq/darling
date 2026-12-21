@@ -19,6 +19,13 @@ enum classic_status classic_map(const struct classic_host *host, uint64_t limit,
 #define CLASSIC_IDENT_OFFSET 0x400u
 #define CLASSIC_IDENT_SIZE 0x100u
 #define CLASSIC_NATIVE_OFFSET 0x500u
+/* The ROM header fields the identity block carries, at their offsets from the address ROMBase holds (Inside Macintosh volume V, Compatibility
+   Guidelines: the ROM version word is the word at ROMBase + 8), and the Darling text after them. */
+#define CLASSIC_IDENT_ROM_VERSION_AT 8u
+#define CLASSIC_IDENT_TEXT_AT 0x10u
+
+/* The ROM version of the machine a CPU model stands for (Gestalt 'romv' and the word at ROMBase + 8); GUESS C27 */
+uint16_t classic_rom_version(enum classic_model model);
 
 /* The bytes the stub page needs for nstubs stubs: the dispatcher region, the identity block, the stubs and one readable
    word after the last stub. */
@@ -45,8 +52,20 @@ enum classic_status classic_read_code0(const struct classic_res *res, struct cla
 enum classic_status classic_build_world(const struct classic_host *host, const struct classic_options *opt,
 	const struct classic_code0 *c, struct classic_image *img, struct classic_error *err);
 
-/* The CFM-68K path (plan task C3 builds it): until then it only refuses, with the model or the unsupported message. */
-enum classic_status classic_cfm68k_build(struct classic_image *img, const struct classic_options *opt, struct classic_error *err);
+/* One member of cfrg 0 (Mac OS Runtime Architectures Listing 1-3): the architecture at 0, usage at 22, locator kind at 23, and
+   the locator's first and second words at 24 and 28, which for a resource locator are the resource type and ID (GUESS C70). */
+struct classic_cfrg_member {
+	uint32_t arch;
+	uint8_t usage, where;
+	uint32_t type;
+	uint32_t id;
+};
+
+/* Calls visit for each member of cfrg 0 in order until it returns nonzero. *present is 0 (and nothing is visited) when the
+   application has no cfrg 0. CLASSIC_ERR_RESOURCE when the header or a member does not fit the resource. */
+typedef int (*classic_cfrg_visit)(void *ctx, const struct classic_cfrg_member *member);
+enum classic_status classic_cfrg_walk(const struct classic_res *res, classic_cfrg_visit visit, void *ctx, int *present,
+	struct classic_error *err);
 
 /* The address of the generated low-memory global called name, which must be size bytes and lie below 64 KiB: the one
    place a name becomes an address. Fails with CLASSIC_ERR_TABLE naming the global when the list lacks it or sizes it differently. */
@@ -66,6 +85,11 @@ enum classic_status classic_lowmem_fill_process(uint8_t *block, const char *app_
 /* Sets SoundBase (0x266), the pointer to the main sound buffer of the Sound Driver (370 words that classic programs fill with samples, or
    with silence, directly), to the guest address buffer */
 enum classic_status classic_lowmem_set_sound_base(uint8_t *block, uint32_t buffer, struct classic_error *err);
+
+/* Maps the sound buffers of the Sound Driver (img->sound), fills them with silence and points SoundBase at the main one. 68k programs fill the
+   main buffer with samples, or with silence, by writing through SoundBase (Inside Macintosh volume II, the Sound Driver, "Sound Buffers"):
+   a SoundBase of 0 makes them store into low memory. */
+enum classic_status classic_lowmem_sound_buffers(const struct classic_host *host, struct classic_image *img, struct classic_error *err);
 
 /* Marks all generated low-memory globals and both trap tables in bitmap (CLASSIC_LOWMEM_SIZE / 8 bytes). */
 void classic_lowmem_bitmap(uint8_t bitmap[CLASSIC_LOWMEM_SIZE / 8]);

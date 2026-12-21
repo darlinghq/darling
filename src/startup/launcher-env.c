@@ -43,6 +43,7 @@ static const char* const serverEnvAllowlist[] = {
 	// plain number up to 1000 and uses its default for anything else, so the
 	// most a user can do with it is make the server spend a little more CPU.
 	"DSERVER_SPIN_US",
+	"DSERVER_RPC_RING",
 	// WSL 1 detection, which selects workarounds for its kernel.
 	"WSLENV",
 	"WSL_INTEROP",
@@ -71,6 +72,16 @@ static const char* const serverEnvAllowlist[] = {
 	// Kerberos configuration selected by the launcher (or by the user) as a
 	// guest path; the file itself is read later with the user's ids.
 	"KRB5_CONFIG",
+	// The Vulkan loader's choice of GPU drivers, as the user made it for the
+	// host session (for example a driver that is not installed system-wide).
+	// Like the display variables, they name manifest files that the host Vulkan
+	// loader reads later in the container's processes, with the user's ids;
+	// darlingserver itself never reads them. Without them, launchd's jobs (XPC
+	// services among them) would see other drivers than the applications that
+	// are started from a shell with the same environment.
+	"VK_DRIVER_FILES",
+	"VK_ICD_FILENAMES",
+	"VK_ADD_DRIVER_FILES",
 };
 
 bool launcherEnvEntryIs(const char* entry, const char* name)

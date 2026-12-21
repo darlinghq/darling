@@ -948,3 +948,72 @@ vImage_Error vImageConvolve_ARGB8888(const vImage_Buffer *src, const vImage_Buff
     free(roi);
     return kvImageNoError;
 }
+
+static vImage_Error checkCompositeBuffers(const vImage_Buffer *first, const vImage_Buffer *second,
+                                          const vImage_Buffer *dest)
+{
+    if (!first || !second || !dest)
+        return kvImageNullPointerArgument;
+    if (dest->width > first->width || dest->width > second->width ||
+        dest->height > first->height || dest->height > second->height)
+        return kvImageRoiLargerThanInputBuffer;
+    if (dest->width == 0 || dest->height == 0)
+        return kvImageNoError;
+    if (!first->data || !second->data || !dest->data)
+        return kvImageNullPointerArgument;
+    if (dest->width > SIZE_MAX / 4)
+        return kvImageInvalidRowBytes;
+
+    size_t rowSize = dest->width * 4;
+    if (first->rowBytes < rowSize || second->rowBytes < rowSize || dest->rowBytes < rowSize ||
+        dest->height - 1 > (SIZE_MAX - rowSize) / first->rowBytes ||
+        dest->height - 1 > (SIZE_MAX - rowSize) / second->rowBytes ||
+        dest->height - 1 > (SIZE_MAX - rowSize) / dest->rowBytes)
+        return kvImageInvalidRowBytes;
+    return kvImageNoError;
+}
+
+vImage_Error vImageSelectChannels_ARGB8888(const vImage_Buffer *newSrc, const vImage_Buffer *origSrc,
+                                          const vImage_Buffer *dest, uint8_t copyMask, vImage_Flags flags)
+{
+    (void)flags;
+    vImage_Error error = checkCompositeBuffers(newSrc, origSrc, dest);
+    if (error || !dest->width || !dest->height)
+        return error;
+
+    for (size_t y = 0; y < dest->height; ++y) {
+        const uint8_t *newRow = (const uint8_t *)newSrc->data + y * newSrc->rowBytes;
+        const uint8_t *originalRow = (const uint8_t *)origSrc->data + y * origSrc->rowBytes;
+        uint8_t *out = (uint8_t *)dest->data + y * dest->rowBytes;
+        for (size_t offset = 0; offset < dest->width * 4; offset += 4) {
+            for (unsigned channel = 0; channel < 4; ++channel) {
+                const uint8_t *row = copyMask & (8 >> channel) ? newRow : originalRow;
+                out[offset + channel] = row[offset + channel];
+            }
+        }
+    }
+    return kvImageNoError;
+}
+
+vImage_Error vImagePremultipliedAlphaBlend_BGRA8888(const vImage_Buffer *srcTop, const vImage_Buffer *srcBottom,
+                                                   const vImage_Buffer *dest, vImage_Flags flags)
+{
+    (void)flags;
+    vImage_Error error = checkCompositeBuffers(srcTop, srcBottom, dest);
+    if (error || !dest->width || !dest->height)
+        return error;
+
+    for (size_t y = 0; y < dest->height; ++y) {
+        const uint8_t *top = (const uint8_t *)srcTop->data + y * srcTop->rowBytes;
+        const uint8_t *bottom = (const uint8_t *)srcBottom->data + y * srcBottom->rowBytes;
+        uint8_t *out = (uint8_t *)dest->data + y * dest->rowBytes;
+        for (size_t offset = 0; offset < dest->width * 4; offset += 4) {
+            unsigned inverseAlpha = 255 - top[offset + 3];
+            for (unsigned channel = 0; channel < 4; ++channel) {
+                unsigned value = top[offset + channel] + (bottom[offset + channel] * inverseAlpha + 127) / 255;
+                out[offset + channel] = value > 255 ? 255 : (uint8_t)value;
+            }
+        }
+    }
+    return kvImageNoError;
+}

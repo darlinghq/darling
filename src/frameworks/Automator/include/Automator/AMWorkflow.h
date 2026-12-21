@@ -19,6 +19,20 @@
 
 #include <Foundation/Foundation.h>
 
+@class AMAction;
+
 @interface AMWorkflow : NSObject
+{
+    NSURL *_fileURL;
+}
+
+- (instancetype)initWithContentsOfURL:(NSURL *)fileURL error:(NSError **)outError;
+- (BOOL)writeToURL:(NSURL *)fileURL error:(NSError **)outError;
+
+@property (readonly, copy) NSURL *fileURL;
+@property (readonly, strong) NSArray *actions;
+
+// Not part of the public header.
+@property (readonly) NSArray *loadingErrors;
 
 @end

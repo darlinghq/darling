@@ -17,8 +17,12 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <string.h>
+#include <limits.h>
+#include <stdlib.h>
 #include <HIServices/Processes.h>
 #include <LaunchServices/LaunchServicesPriv.h>
+#include <LaunchServices/LSOpen.h>
 #include <atomic>
 #include <CarbonCore/MacErrors.h>
 #include <unistd.h>
@@ -245,6 +249,20 @@ static UInt32 launchTicks(pid_t pid)
 // events and can be in the background, and the application file is the executable (with its volume, its parent
 // directory ID and its name). Not documented. Evidence: black-box observation on Mojave 10.14.4 i386 (tier 2).
 // Test: tests/src/process_information.c
+// The application file of a process the Carbon launcher for classic programs (LaunchCFMApp) runs: the program it loaded, not its own
+// executable. The launcher says it once at start-up; the Process Manager's calls then report that file as the application, as they would
+// for a program the system launched itself (Inside Macintosh: Processes, "Process Manager": the process's application file).
+static char* g_applicationFile;
+
+extern "C" __attribute__((visibility("default"))) void _HIProcessSetApplicationFile(const char* path)
+{
+	// the launcher says it once at start-up, before the program runs; the path is kept in a copy of its own
+	char* copy = path ? strdup(path) : nullptr;
+
+	free(g_applicationFile);
+	g_applicationFile = copy;
+}
+
 OSErr GetProcessInformation(const ProcessSerialNumber* psn, ProcessInfoRec* pi)
 {
 	pid_t pid;
@@ -283,7 +301,16 @@ OSErr GetProcessInformation(const ProcessSerialNumber* psn, ProcessInfoRec* pi)
 
 	if (nameBuf)
 	{
-		CFStringRef name = (CFStringRef) copyInfoItem(pid, _kLSDisplayNameKey);
+		CFStringRef name = nullptr;
+
+		if (pid == getpid() && g_applicationFile != nullptr)
+		{
+			const char* base = strrchr(g_applicationFile, '/');
+
+			name = CFStringCreateWithCString(nullptr, base ? base + 1 : g_applicationFile, kCFStringEncodingUTF8);
+		}
+		if (!name)
+			name = (CFStringRef) copyInfoItem(pid, _kLSDisplayNameKey);
 		nameBuf[0] = 0;
 		if (name)
 		{
@@ -301,7 +328,11 @@ OSErr GetProcessInformation(const ProcessSerialNumber* psn, ProcessInfoRec* pi)
 		FSSpec spec;
 
 		memset(&spec, 0, sizeof(spec));
-		if (proc_pidpath(pid, path, sizeof(path)) > 0 && FSPathMakeRef((const UInt8*) path, &ref, nullptr) == noErr &&
+		bool own = pid == getpid() && g_applicationFile != nullptr;
+
+		if (own)
+			strlcpy(path, g_applicationFile, sizeof(path));
+		if ((own || proc_pidpath(pid, path, sizeof(path)) > 0) && FSPathMakeRef((const UInt8*) path, &ref, nullptr) == noErr &&
 			FSGetCatalogInfo(&ref, kFSCatInfoNone, nullptr, nullptr, &spec, nullptr) == noErr)
 			*(FSSpec*) appFile = spec;
 	}
@@ -336,11 +367,55 @@ OSErr KillProcess(const ProcessSerialNumber* psn)
 	return noErr;
 }
 
+// LaunchApplication() starts the application of launchAppSpec the way LaunchServices starts one (LSOpenApplication) and reports the new
+// process in launchProcessSN (Inside Macintosh: Processes, "LaunchApplication"). The launchContinue flag says whether the calling
+// application goes on; it is for the caller to act on (a Carbon program goes on, which is what the call does here, and the classic
+// layer ends its own program when the flag is clear). FSSpec is a 32-bit type, so only the 32-bit interface has the call.
+#if __LP64__
 OSErr LaunchApplication(LaunchParamBlockRec* launch)
 {
-	STUB();
 	return unimpErr;
 }
+#else
+OSErr LaunchApplication(LaunchParamBlockRec* launch)
+{
+	FSRef application;
+	LSApplicationParameters parameters;
+	ProcessSerialNumber psn;
+	OSErr error;
+	OSStatus status;
+
+	if (!launch || launch->launchBlockID != extendedBlock || launch->launchEPBLength != extendedBlockLen || !launch->launchAppSpec)
+		return paramErr;
+	error = FSpMakeFSRef(launch->launchAppSpec, &application);
+	if (error == fnfErr)
+	{
+		// An application that has only a resource fork, unpacked as its "._name" sidecar, is a file with an empty data fork. Opening
+		// a fork of it makes the data file (the File Manager's rule for such a file), which a launch needs.
+		SInt16 fork;
+		if (FSpOpenRF(launch->launchAppSpec, fsRdPerm, &fork) == noErr)
+		{
+			FSClose(fork);
+			error = FSpMakeFSRef(launch->launchAppSpec, &application);
+		}
+	}
+	if (error != noErr)
+		return error;
+
+	memset(&parameters, 0, sizeof(parameters));
+	parameters.version = 0;
+	parameters.flags = kLSLaunchDefaults | ((launch->launchControlFlags & launchDontSwitch) ? kLSLaunchDontSwitch : 0);
+	parameters.application = &application;
+	// A file with classic code is a program of the Process Manager whatever its Finder type is (LaunchServices takes applications of type 'APPL' only)
+	status = _LSOpenClassicProgram(&application, &psn);
+	if (status == kLSNoExecutableErr)
+		status = LSOpenApplication(&parameters, &psn);
+	if (status != noErr)
+		return (status >= -32768 && status <= 32767) ? (OSErr) status : (OSErr) procNotFound;
+	launch->launchProcessSN = psn;
+	return noErr;
+}
+#endif
 
 CFDictionaryRef ProcessInformationCopyDictionary(const ProcessSerialNumber *PSN, UInt32 infoToReturn)
 {

@@ -20,7 +20,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <string.h>
 #include "launcher-mode.h"
 
-static bool enabled(const char* value)
+bool launcherSettingEnabled(const char* value)
 {
 	return value != NULL && (value[0] == '1' || value[0] == 't' || value[0] == 'T');
 }
@@ -38,9 +38,9 @@ enum launcher_mode launcherSelectMode(bool privileged, const char* nonRoot, cons
 {
 	if (privileged)
 		return LAUNCHER_MODE_ROOT;
-	if (enabled(nonRoot))
+	if (launcherSettingEnabled(nonRoot))
 		return LAUNCHER_MODE_NONROOT;
-	if (enabled(rootless))
+	if (launcherSettingEnabled(rootless))
 		return LAUNCHER_MODE_ROOTLESS;
 	return defaultNonRoot ? LAUNCHER_MODE_NONROOT : LAUNCHER_MODE_NONE;
 }

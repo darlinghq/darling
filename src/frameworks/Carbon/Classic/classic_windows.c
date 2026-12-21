@@ -6,7 +6,9 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/time.h>
 
+#include "classic_auxwin.h"
 #include "classic_be.h"
 #include "classic_glue.h"
 #include "classic_grafport.h"
@@ -36,8 +38,49 @@ CLASSIC_LATE_VOID(HNoPurge, (void *h), (h))
 CLASSIC_LATE_VOID(_HISetClassicWindowDefinitions, (void *resolver), (resolver))
 CLASSIC_LATE_VOID(_HIWindowGetWMgrPort, (void *port_out), (port_out))
 CLASSIC_LATE(void *, GetGrayRgn, (void), ())
+/* QuickDraw (QDPorts.c): SetPortBits for a window port; the Rect is top, left, bottom, right */
+CLASSIC_LATE(uint8_t, _QDPortSetBitMap, (void *port, char *baseAddr, int16_t rowBytes, const int16_t *bounds), (port, baseAddr, rowBytes, bounds))
+
+/* The classic screen (HIToolbox ClassicScreen.c) and the window ports' buffers (QDDrawing.c) */
+CLASSIC_LATE(uint8_t, _HIClassicScreenOn, (void), ())
+CLASSIC_LATE(uint8_t, _HIClassicScreenCheck, (void), ())
+CLASSIC_LATE(uint8_t, _HIClassicScreenRepaintChanged, (void), ())
+CLASSIC_LATE_VOID(_HIClassicScreenAcceptBlock, (void), ())
+CLASSIC_LATE(uint8_t, _QDFlushChangedPorts, (void), ())
 
 enum { UPDATE_EVT = 6, ACTIVATE_EVT = 8 };
+
+/* On the classic screen the window ports' memory is the screen's (what a window's portBits says), which the Window Manager keeps as a buffer of
+   each window and paints into the screen's block: what the 68k wrote into the block since the last call is taken into the windows before the
+   call, and what QuickDraw drew is painted into the block after it (and is not the 68k's write), so that the memory the 68k reads and writes is the same through
+   portBits and through qd.screenBits at every call (Inside Macintosh: Imaging With QuickDraw, "GrafPort") */
+/* A call that Darling makes can call the 68k again (a window definition function that the Window Manager draws with, a control definition), and its
+   traps run inside the call: what the Window Manager has drawn so far is not the 68k's write, so the block is taken and painted only around the
+   outermost call. */
+static int screen_depth;
+/* Whether the screen changed since the last poll for events (classic_GetNextEvent), by what the program drew or by what it wrote into it */
+static int screen_changed;
+
+void classic_screen_before(void)
+{
+	if (screen_depth++ == 0 && _HIClassicScreenOn() && _HIClassicScreenCheck())
+		screen_changed = 1;
+}
+
+void classic_screen_after(void)
+{
+	if (screen_depth > 0)
+		screen_depth--;
+	if (screen_depth == 0 && _HIClassicScreenOn()) {
+		/* a call that changed the screen's depth (SetDepth) has the screen painted again now, not at the next call, where it would clear
+		   what the program wrote into the new screen in between */
+		if (_HIClassicScreenRepaintChanged())
+			screen_changed = 1;
+		if (_QDFlushChangedPorts())
+			screen_changed = 1;
+		_HIClassicScreenAcceptBlock();
+	}
+}
 
 static void *as_storage(void *window)
 {
@@ -46,7 +89,18 @@ static void *as_storage(void *window)
 	return s ? s : window;
 }
 
-static const struct classic_alias_ops ops = { SetWindowKind, SetWRefCon };
+static const struct classic_glue_env *wdef_env;
+
+static bool set_port_bits(void *window, uint32_t base, uint16_t row_bytes, const int16_t *bounds)
+{
+	/* the flag bits of the high byte of a 24-bit program's address are not part of it (see cg_ptr) */
+	if (wdef_env && wdef_env->addr_mask)
+		base &= wdef_env->addr_mask;
+	return base != 0 && row_bytes != 0 && (row_bytes & 0xC000u) == 0
+		&& _QDPortSetBitMap(window, (char *)(uintptr_t)base, (int16_t)row_bytes, bounds);
+}
+
+static const struct classic_alias_ops ops = { SetWindowKind, SetWRefCon, set_port_bits };
 
 static void *register_window(void *storage, void *window)
 {
@@ -133,10 +187,49 @@ static void event_window(uint8_t *event)
 		classic_put32(event + 2, (uint32_t)(uintptr_t)storage);
 }
 
+/* A program that waits for something to happen asks GetNextEvent again and again (Inside Macintosh volume I, Event Manager: "the program
+   polls"), and on a Mac of the time that cost nothing but the processor's idle time. Here the polling is as much work as the program
+   itself (the 68k code runs in an interpreter, each call crosses into the host), so a program that is only polling would use a whole
+   processor. A program is taken to be waiting when its last calls to GetNextEvent, one right after the other, found no event, and
+   between them it drew nothing, wrote nothing into the screen, and had little time (the time between the calls is short): then the
+   call waits for an event, as WaitNextEvent does with its sleep time, for two ticks at most, which ends at once when an event arrives. A
+   program that draws, or that works for longer between its polls, is not slowed. Only on the classic screen, where the changes of the
+   screen are known. */
+enum { IDLE_POLLS = 8, IDLE_POLL_BUSY_NS = 20000000, IDLE_WAIT_TICKS = 2 };
+static unsigned idle_polls;
+static uint64_t last_poll_ns;
+
+static uint64_t monotonic_ns(void)
+{
+	struct timeval tv;
+
+	gettimeofday(&tv, NULL);
+	return (uint64_t)tv.tv_sec * 1000000000u + (uint64_t)tv.tv_usec * 1000u;
+}
+
+static int program_is_waiting(void)
+{
+	uint64_t now = monotonic_ns();
+	int waiting = _HIClassicScreenOn() && !screen_changed && now - last_poll_ns < IDLE_POLL_BUSY_NS;
+
+	screen_changed = 0;
+	last_poll_ns = now;
+	idle_polls = waiting ? idle_polls + 1 : 0;
+	return waiting && idle_polls >= IDLE_POLLS;
+}
+
 uint8_t classic_GetNextEvent(int16_t mask, void *event)
 {
-	uint8_t got = GetNextEvent(mask, event);
+	uint8_t got;
 
+	if (program_is_waiting()) {
+		got = WaitNextEvent(mask, event, IDLE_WAIT_TICKS, NULL);
+		last_poll_ns = monotonic_ns();
+	} else {
+		got = GetNextEvent(mask, event);
+	}
+	if (got)
+		idle_polls = 0;
 	if (got && event)
 		event_window(event);
 	return got;
@@ -204,8 +297,9 @@ static int32_t wdef_call(unsigned n, int16_t var_code, void *window, int16_t mes
 	args[2] = (uint32_t)(uint16_t)message;
 	args[3] = (uint32_t)param;
 	/* thePort is the port the Window Manager made current for the definition (the Window Manager port when it draws the frame, the
-	   window's own for its regions and size box), and what it was again afterwards */
-	gp = classic_grafport_active();
+	   window's own for its regions and size box), and what it was again afterwards; a PowerPC application's 68K routines have no shadow
+	   ports to keep (its ports are Carbon's) */
+	gp = classic_grafport_installed();
 	slot = gp ? gp->the_port_slot : NULL;
 	if (slot) {
 		port_was = classic_get32(slot);
@@ -235,7 +329,7 @@ static uint8_t wdef_resolve(int16_t proc_id, void **proc, uint32_t *cls, uint32_
 {
 	int16_t id = (int16_t)(proc_id >> 4);
 	void *h;
-	uint32_t code;
+	uint32_t code, checked_handle;
 	unsigned i;
 
 	*proc = NULL;
@@ -245,21 +339,24 @@ static uint8_t wdef_resolve(int16_t proc_id, void **proc, uint32_t *cls, uint32_
 		return 1;
 	if (id == 0 || !wdef_env)
 		return 0;
-	/* the code stays where it is while windows use it (a locked block is neither moved nor purged). With 24-bit addressing it is the
-	   copy in the application zone that the 68k code can reach (classic_reshandle.h). */
-	if (wdef_env->addr_mask) {
-		if ((h = classic24_GetResource((int32_t)WDEF_TYPE, id)) == NULL)
-			return 0;
-		classic24_HLock(h);
-	} else {
-		if ((h = GetResource(WDEF_TYPE, id)) == NULL)
-			return 0;
-		HNoPurge(h);
-		HLock(h);
+	/* a program that keeps its resources packed has the routine in the Resource Manager's check-load vector unpack the code (classic_glue.h) */
+	if (!classic_checked_code(wdef_env, WDEF_TYPE, id, &code, &checked_handle)) {
+		/* the code stays where it is while windows use it (a locked block is neither moved nor purged). With 24-bit addressing it is the
+		   copy in the application zone that the 68k code can reach (classic_reshandle.h). */
+		if (wdef_env->addr_mask) {
+			if ((h = classic24_GetResource((int32_t)WDEF_TYPE, id)) == NULL)
+				return 0;
+			classic24_HLock(h);
+		} else {
+			if ((h = GetResource(WDEF_TYPE, id)) == NULL)
+				return 0;
+			HNoPurge(h);
+			HLock(h);
+		}
+		code = classic_get32(h);  /* the master pointer, as the 68k code sees it */
+		if (wdef_env->addr_mask)
+			code &= wdef_env->addr_mask;
 	}
-	code = classic_get32(h);  /* the master pointer, as the 68k code sees it */
-	if (wdef_env->addr_mask)
-		code &= wdef_env->addr_mask;
 	if (code == 0)
 		return 0;
 	for (i = 0; i < WDEF_POOL && wdef_code[i] != code; i++)
@@ -286,12 +383,19 @@ static void put_global(const char *name, void *value)
 		classic_put32(low_memory + at, (uint32_t)(uintptr_t)value);
 }
 
-/* InitWindows: the global GrayRgn, the desktop region (Inside Macintosh volume I, Window Manager, "Summary"; MacWindows.c). The
-   Window Manager port takes memory of the application's heap, so it is made when GetWMgrPort first asks for it, and the global
-   WMgrPort names it from then on. */
+/* InitWindows: creates the Window Manager port and sets the global GrayRgn, the desktop region (Inside Macintosh: Macintosh
+   Toolbox Essentials, Window Manager, "Initializing the Window Manager"; MacWindows.c). The port takes memory of the
+   application's heap, so it is made here, during the application's initial heap setup. */
 void classic_windows_init(void)
 {
+	void *port = NULL;
+
+	_HIWindowGetWMgrPort(&port);
+	put_global("WMgrPort", port);
+	put_global("WMgrCPort", port);
 	put_global("GrayRgn", GetGrayRgn());
+	/* The Window Manager creates its port through QuickDraw port initialization, which makes the new port current. */
+	classic_SetPort(port);
 }
 
 void classic_GetWMgrPort(void *port_out)
@@ -303,6 +407,64 @@ void classic_GetWMgrPort(void *port_out)
 	put_global("GrayRgn", GetGrayRgn());
 	if (port_out)
 		classic_put32(port_out, (uint32_t)(uintptr_t)port);
+}
+
+/* GetCWMgrPort(*wPort): the Window Manager's colour port (Macintosh Toolbox Essentials, Window Manager, "GetCWMgrPort"). Every window port of
+   Darling is a CGrafPort, the Window Manager's too, so it is the port that GetWMgrPort gives; the global WMgrCPort names it as well. */
+void classic_GetCWMgrPort(void *port_out)
+{
+	void *port = NULL;
+
+	_HIWindowGetWMgrPort(&port);
+	put_global("WMgrPort", port);
+	put_global("WMgrCPort", port);
+	put_global("GrayRgn", GetGrayRgn());
+	if (port_out)
+		classic_put32(port_out, (uint32_t)(uintptr_t)port);
+}
+
+/* SetWinColor (Inside Macintosh: Imaging With QuickDraw, Color Window Manager): the window color table of a window. The windows here keep no color
+   table and the Window Manager draws them in the standard colors, so the table is accepted and has no effect, as for a PowerPC application
+   (LaunchCFMApp's cfm_tb_set_win_color). */
+void classic_SetWinColor(void *window, void *color_table)
+{
+	(void)window;
+	(void)color_table;
+}
+
+/* GetAuxWin(theWindow, VAR awHndl): Boolean (Imaging With QuickDraw, "Color Window Manager"). A window has an auxiliary window record only
+   when a window color table was attached to it; for any other window the answer is FALSE and awHndl is the handle of the default auxiliary
+   window record, the Window Manager's record for the windows with no color table of their own. SetWinColor here keeps no table (above), so
+   every window is one without, and the record answered is the default one: a record of the 28 bytes of AuxWinRec, no owner, the next
+   record NIL, and the default window color table (wctb 0: five entries, content, frame, text, highlight and title bar part codes 0 to 4).
+   GUESS WC1: the colors of the default table (content and title bar white, frame, text and highlight black), which the book does not
+   give as numbers. The record and its table are made when first asked for and are the same handles from then on. */
+static void *default_aux_win;
+
+static void *make_default_aux_win(void)
+{
+	uint8_t **table_handle = classic_NewHandleClear(CLASSIC_WCTB_SIZE), **aux_handle;
+
+	if (!table_handle)
+		return NULL;
+	aux_handle = classic_NewHandleClear(CLASSIC_AUXWIN_SIZE);
+	if (!aux_handle) {
+		classic_DisposeHandle(table_handle);
+		return NULL;
+	}
+	classic_wctb_fill(*table_handle);
+	classic_auxwin_fill(*aux_handle, (uint32_t)(uintptr_t)table_handle);
+	return aux_handle;
+}
+
+uint8_t classic_GetAuxWin(void *window, void *handle_out)
+{
+	(void)window;
+	if (!default_aux_win)
+		default_aux_win = make_default_aux_win();
+	if (handle_out)
+		classic_put32(handle_out, (uint32_t)(uintptr_t)default_aux_win);
+	return 0;
 }
 
 void classic_windows_bind(const struct classic_glue_env *env, uint8_t *low)

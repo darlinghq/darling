@@ -16,6 +16,9 @@ struct classic_glue_env;
 
 void *classic_NewWindow(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con);
 void *classic_GetNewWindow(int16_t id, void *storage, void *behind);
+void classic_SetWinColor(void *window, void *color_table);
+/* GetAuxWin: FALSE, and the default auxiliary window record in the VAR argument (classic_windows.c) */
+uint8_t classic_GetAuxWin(void *window, void *handle_out);
 void *classic_NewCWindow(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con);
 void *classic_GetNewCWindow(int16_t id, void *storage, void *behind);
 void classic_CloseWindow(void *window);
@@ -29,6 +32,11 @@ int16_t classic_FindWindow(uint32_t where, void *window);
 void classic_windows_bind(const struct classic_glue_env *env, uint8_t *low);
 /* GetWMgrPort: the Window Manager port, which the low-memory global WMgrPort names as well */
 void classic_GetWMgrPort(void *port_out);
+/* GetCWMgrPort: the same port, as the colour port the Window Manager has */
+void classic_GetCWMgrPort(void *port_out);
+/* Around each trap on the classic screen: the screen's block and the windows' buffers follow each other (classic_windows.c) */
+void classic_screen_before(void);
+void classic_screen_after(void);
 /* InitWindows: sets the low-memory global GrayRgn (the desktop region) */
 void classic_windows_init(void);
 

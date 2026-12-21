@@ -11,7 +11,7 @@
 # application's window (X11 only: on Wayland the compositor places the menus, and the case checks the messages that need no input).
 # Needs a window system (DISPLAY, or WAYLAND_DISPLAY with DARLING_APPKIT_BACKEND=wayland and SWAYSOCK, in the environment).
 #
-#   run.sh <scratch directory> screen|windows [model]   model is DARLING_M68K_MODEL: 68000 (default) ... 68040
+#   run.sh <scratch directory> screen|windows|disabled [model]   model is DARLING_M68K_MODEL: 68000 (default) ... 68040
 #   M68K_TC_PREFIX  the m68k-elf binutils (default $HOME/opt/m68k-toolchain)
 # Prints PASS (exit 0) or FAIL.
 set -e
@@ -24,6 +24,7 @@ WAYLAND=
 [ "${DARLING_APPKIT_BACKEND:-}" = wayland ] && WAYLAND=1
 case $CASE in
 	screen) FLAGS=0080; HOLD=300 ;;
+	disabled) FLAGS=0080; HOLD=300; export DISABLE_MENU=1 ;;
 	windows) FLAGS=4080; HOLD=300; [ -n "$WAYLAND" ] && HOLD=0 ;;
 	*) echo "run.sh: unknown case $CASE" >&2; exit 2 ;;
 esac
@@ -34,6 +35,9 @@ rm -f "$WORK"/MDEF1.m1 "$WORK"/MDEF1.m2
 cd "$WORK"
 # (the first command after the container stopped can fail while it starts)
 darling shell true > /dev/null 2>&1 || sleep 3
+# the screen is pinned to 512x342: its SIZE resource makes Automatic give a 68k program 640x480 (classic_screen.h, GUESS S2)
+darling shell defaults write org.darlinghq.classic ClassicScreenSize -string 512x342 > /dev/null 2>&1 || { echo "FAIL: mdef1: the screen size cannot be written"; exit 1; }
+trap 'darling shell defaults delete org.darlinghq.classic ClassicScreenSize > /dev/null 2>&1' EXIT
 # On Wayland a virtual pointer (cocotron's tests/appkit-global-menu/wl-input.c), made before the application starts so that its seat
 # has a pointer from the start
 WLI=$HERE/../../../src/external/cocotron/tests/appkit-global-menu
@@ -112,4 +116,4 @@ if [ "$HOLD" != 0 ] && [ -z "$INPUT" ]; then
 	echo "FAIL: mdef1: no mouse input was given"
 	exit 1
 fi
-python3 -B -I "$HERE/check_result.py" "$WORK" $INPUT
+python3 -B -I "$HERE/check_result.py" "$WORK" $INPUT ${DISABLE_MENU:+disabled}

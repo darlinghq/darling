@@ -463,6 +463,8 @@ Stop and ask a maintainer instead of proceeding when:
 - [ ] Required packages installed during this task are covered by the
       installation/build documentation for the relevant OS; missing entries
       and newly introduced dependencies are documented in this PR
+- [ ] New Blocks usage in code with a ppc slice is guarded, and new
+      Objective-C classes compile for the fragile runtime (Section 14)
 
 
 ## 12. Agent skills for working on Darling
@@ -524,3 +526,53 @@ installation and build instructions for their operating system.
 
 - State which operating system and version you used to verify the updated
   instructions. Do not claim verification on systems you did not test.
+
+## 14. Code built for the legacy i386 and PowerPC slices
+
+Some frameworks and libraries are also built as 32-bit slices that do not
+have the features of the modern 64-bit toolchain and runtime. New code in
+them must still compile and work there.
+
+### Blocks in code that has a PowerPC slice
+
+A library or framework has a PowerPC slice when its `CMakeLists.txt` builds
+one, either with the `PPC` option of `add_circular()` or with one of the
+`darling_ppc_*()` functions from `cmake/darling_ppc.cmake` (usually inside
+`if (DARLING_PPC)`). The ppc slice is compiled from the same sources by a GCC
+cross toolchain, and GCC has no support for Blocks.
+
+- In such a library, every new use of Blocks must be guarded with
+  `#if __BLOCKS__`. This covers block literals (`^{ ... }`), block pointer
+  types (`void (^)(void)`), and calls to APIs that take a block.
+- Give the `#else` branch the same behavior through a non-block route, such
+  as the function-pointer variant of the API (`dispatch_async_f` for
+  `dispatch_async`) or a callback that receives a context pointer. See
+  `NavDialogRun` in
+  `src/frameworks/Carbon/NavigationServices/src/Navigation.m`.
+- An API that exists only in a block-taking form is declared and
+  implemented under `#if __BLOCKS__` only, in its header as well as in its
+  implementation.
+- This also applies to shared headers and to code that a library with a ppc
+  slice compiles from elsewhere in the tree.
+
+### Objective-C classes and the fragile runtime
+
+The i386 and ppc slices use the legacy ("fragile") Objective-C runtime, where
+`__OBJC2__` is not defined. Every new Objective-C class must compile for that
+runtime:
+
+- Declare all instance variables in the class's `@interface` block. The
+  fragile runtime does not allow instance variables in class extensions or in
+  `@implementation`.
+- Do not rely on auto-synthesized properties. Back each property with an
+  instance variable declared in `@interface` and `@synthesize` it explicitly,
+  or write the accessors yourself.
+- Use manual retain/release. ARC and `__weak` are not available on the
+  legacy runtime.
+- On the fragile runtime the instance variable layout of a class is part of
+  its binary interface, because subclasses compiled against the header
+  contain it. Keep the layout of a public class consistent with the public
+  SDK header, and keep extra private state behind one private pointer
+  instead of adding instance variables.
+- Check this by building the i386 slice, and the ppc slice as well when the
+  library has one.

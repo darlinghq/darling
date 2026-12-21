@@ -11,6 +11,7 @@ if (COMPONENT_cli)
 		codesign/codesign.c
 		codesign/signature.c
 		codesign/bundle.c
+		codesign/certificate.c
 		codesign/rules.c
 		../buildtools/adhoc-sign.c
 		entitlements/entitlements-der.c
@@ -19,7 +20,7 @@ if (COMPONENT_cli)
 	add_darling_executable(dsmemberutil dsmemberutil.c)
 	add_darling_executable(softwareupdate softwareupdate.c)
 	add_darling_executable(spctl spctl.c)
-	add_darling_executable(darpath darpath.c)
+	add_darling_executable(darpath darpath.c darpath-map.c)
 	add_darling_executable(derq derq.c entitlements/entitlements-der.c entitlements/entitlements-plist.c)
 
 	install(TARGETS sw_vers sudo codesign dsmemberutil darpath derq DESTINATION libexec/darling/usr/bin)
@@ -28,7 +29,7 @@ if (COMPONENT_cli)
 	target_link_libraries(sw_vers CoreFoundation)
 	target_link_libraries(system_profiler CoreFoundation)
 	target_link_libraries(derq CoreFoundation)
-	target_link_libraries(codesign CoreFoundation)
+	target_link_libraries(codesign CoreFoundation Security)
 endif()
 
 if (COMPONENT_gui)

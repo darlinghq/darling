@@ -360,13 +360,14 @@ int main(int argc, char** argv, char** envp)
 			--i;
 			continue;
 		}
-		// If we were passed __mldr_DYLD_ROOT_PATH, it is a special case of DYLD_ROOT_PATH needing to be set,
-		// so we remove the prefix, so dyld reads it as DYLD_ROOT_PATH
+		// __mldr_DYLD_ROOT_PATH is Darling's system root for a program started before the prefix is the
+		// root (the container's first program). dyld gets it under a private name, __DARLING_SYSTEM_ROOT,
+		// not as DYLD_ROOT_PATH: that variable is the simulators' and applies only to simulator programs,
+		// while Darling's root must apply to every program. The two names have the same length, so the
+		// string is renamed in place.
 		else if (ENV_VAR_MATCHES("__mldr_DYLD_ROOT_PATH=")) {
-			const char* env_p = mldr_load_results.envp[i];
-			env_p += (sizeof("__mldr_") - 1);
-			size_t len_remaining = strlen(env_p) + 1;
-			memmove(mldr_load_results.envp[i], env_p, len_remaining);
+			_Static_assert(sizeof("__mldr_DYLD_ROOT_PATH") == sizeof("__DARLING_SYSTEM_ROOT"), "names of equal length");
+			memcpy(mldr_load_results.envp[i], "__DARLING_SYSTEM_ROOT", sizeof("__DARLING_SYSTEM_ROOT") - 1);
 		}
 	}
 
@@ -401,6 +402,11 @@ int main(int argc, char** argv, char** envp)
 
 	if (dserver_rpc_set_executable_uuid(mldr_load_results.uuid) < 0) {
 		fprintf(stderr, "Failed to tell darlingserver about our executable UUID\n");
+		exit(1);
+	}
+
+	if (dserver_rpc_set_executable_platform(mldr_load_results.platform) < 0) {
+		fprintf(stderr, "Failed to tell darlingserver about our executable platform\n");
 		exit(1);
 	}
 
@@ -1183,6 +1189,17 @@ static bool own_code_signing_state(dserver_cs_state_t* state) {
 	return dserver_rpc_cs_get_state(0, state, sizeof(*state)) == 0;
 }
 
+static void format_executable_hash(char* str, const uint8_t hash[DSERVER_CS_CDHASH_LEN]) {
+	static const char hex[] = "0123456789abcdef";
+	_Static_assert(MLDR_EXECUTABLE_HASH_STRING_SIZE == 2 * DSERVER_CS_CDHASH_LEN + 1,
+		"executable hash string must hold the full hash");
+	for (size_t i = 0; i < DSERVER_CS_CDHASH_LEN; ++i) {
+		str[2 * i] = hex[hash[i] >> 4];
+		str[2 * i + 1] = hex[hash[i] & 15];
+	}
+	str[2 * DSERVER_CS_CDHASH_LEN] = '\0';
+}
+
 // What is wrong with the registered image's signature, or NULL if nothing is.
 static const char* code_signing_problem(void) {
 	dserver_cs_state_t state;
@@ -1249,13 +1266,18 @@ static int code_signing_gate(int fd, uint64_t image_offset, struct load_results*
 	uint32_t policy = dserver_code_signing_policy_off;
 	uint32_t flags = 0;
 	int code;
+	bool launch_requirement = false;
 
 	if (own_code_signing_state(&state))
 		policy = state.code_signing_policy;
 	if (policy > dserver_code_signing_policy_enforce)
 		policy = dserver_code_signing_policy_enforce;
 
-	if (policy == dserver_code_signing_policy_enforce) {
+	// A failed policy query must not admit an image whose checkout has a requirement.
+	if (dserver_rpc_cs_has_launch_requirement(&launch_requirement) < 0)
+		refuse_executable("launch requirement could not be read");
+
+	if (launch_requirement || policy == dserver_code_signing_policy_enforce) {
 		int snapshot = mldr_snapshot_image(fd);
 		if (snapshot < 0) {
 			char problem[128];
@@ -1267,7 +1289,13 @@ static int code_signing_gate(int fd, uint64_t image_offset, struct load_results*
 		fd = snapshot;
 	}
 
-	code = dserver_rpc_cs_register_image(fd, image_offset, &flags);
+	if (launch_requirement) {
+		code = dserver_rpc_cs_register_launch_image(fd, image_offset, &flags);
+		if (code < 0 || !(flags & CS_VALID))
+			refuse_executable("does not satisfy the launch requirement");
+	} else {
+		code = dserver_rpc_cs_register_image(fd, image_offset, &flags);
+	}
 
 	if (policy == dserver_code_signing_policy_enforce) {
 		// under enforce, darlingserver reports CS_VALID only for a valid signature
@@ -1284,6 +1312,14 @@ static int code_signing_gate(int fd, uint64_t image_offset, struct load_results*
 			fprintf(stderr, "mldr: warning: %s: its code signature %s; "
 				"code signing enforcement would refuse to run it\n",
 				exec_path ? exec_path : "(unknown)", problem);
+		}
+	}
+
+	if (code == 0) {
+		dserver_executable_hashes_t hashes;
+		if (dserver_rpc_cs_get_executable_hashes(&hashes) == 0) {
+			format_executable_hash(lr->executable_cdhash, hashes.cdhash);
+			format_executable_hash(lr->executable_boothash, hashes.boothash);
 		}
 	}
 

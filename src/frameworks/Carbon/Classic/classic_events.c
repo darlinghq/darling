@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The classic Event Manager's low-level calls (see classic_events.h). Sources: Inside Macintosh: Macintosh Toolbox Essentials,
-   ch. 2 Event Manager; the choices it leaves open are GUESS.tsv C40 to C44. */
+   ch. 2 Event Manager; the choices it leaves open are GUESS.tsv C40, C41 and C150 to C152. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -100,11 +100,17 @@ static void poll(void)
 }
 
 /* Darling's TickCount equals the engine's unoffset 60 Hz clock; adding M68K_LM_TICKS_OFFSET agrees with 68k writes to Ticks. */
+uint32_t classic_events_ticks_offset(void)
+{
+	need_init();
+	return classic_get32(ev.block + M68K_LM_TICKS_OFFSET);
+}
+
 uint32_t ClassicTickCount(void)
 {
 	need_init();
 	poll();
-	return TickCount() + classic_get32(ev.block + M68K_LM_TICKS_OFFSET);
+	return TickCount() + classic_events_ticks_offset();
 }
 
 uint8_t ClassicButton(void)

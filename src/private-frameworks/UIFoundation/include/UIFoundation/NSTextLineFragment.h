@@ -32,6 +32,8 @@
     CGFloat _leading;
     CGFloat _width;
     CGPoint _origin;
+    NSDictionary *_attachmentBounds;
+    NSArray *_segments;
 }
 
 - (instancetype) initWithAttributedString: (NSAttributedString *) attributedString range: (NSRange) range;
@@ -51,5 +53,10 @@
 // Where a layout fragment placed the line: typographicBounds then starts at this point of the layout fragment (zero for a
 // line made on its own).
 - (void) _setTypographicOrigin: (CGPoint) origin;
+// Attachment-aware initializer: attachmentBounds maps NSNumber(character index in attributedString) to NSValue(NSRect).
+- (instancetype) _initWithAttributedString: (NSAttributedString *) attributedString
+                                     range: (NSRange) range
+                          attachmentBounds: (NSDictionary *) attachmentBounds;
+- (NSDictionary *) _attachmentBounds;
 
 @end

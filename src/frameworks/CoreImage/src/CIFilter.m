@@ -60,6 +60,7 @@ NSString * const kCIAttributeDefault = @"CIAttributeDefault";
 NSString * const kCIAttributeDisplayName = @"CIAttributeDisplayName";
 NSString * const kCIAttributeFilterDisplayName = @"CIAttributeFilterDisplayName";
 NSString * const kCIAttributeFilterName = @"CIAttributeFilterName";
+NSString * const kCIAttributeIdentity = @"CIAttributeIdentity";
 NSString * const kCIAttributeMax = @"CIAttributeMax";
 NSString * const kCIAttributeMin = @"CIAttributeMin";
 NSString * const kCIAttributeSliderMin = @"CIAttributeSliderMin";

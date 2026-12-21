@@ -7,6 +7,7 @@
 #define CFM_RESFORK_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 #include "cfm_file.h"
 #include "cfm_host.h"
@@ -18,11 +19,22 @@
      kept in a data fork; a file with neither has no fork;
    - a MacBinary file with no fork has none (its own attributes and any sidecar are not the application's);
    - a MacBinary file with one carries the fork inside it (file->fork): it is written to a temporary file in $TMPDIR (else /tmp), which is
-     opened as a resource file kept in a data fork and deleted again at once (the Resource Manager has read it by then).
+     opened as a resource file kept in a data fork; the file stays, as the path of the open resource file, until the process exits.
+   A fork that is read from a sidecar or from a MacBinary file is opened from a copy; the open resource file is then made to stand for
+   the application's own file (the host's routine __ResourceFileStandsFor), so that the File Manager describes it, to a program that asks
+   PBGetFCBInfo about CurApRefNum, as the application file's resource fork, with that file's name and folder.
    CFM_RESFORK_NONE if there is no fork or the host has no Resource Manager; for a fork carried in the file or in <path>.rsrc that
    is not a resource file, or any other trouble, CFM_RESFORK_FAILED with a sentence in err (at most cap bytes, with no file name). */
 enum cfm_resfork_status cfm_resfork_open(const char *path, const struct cfm_file *file, const struct cfm_host *host,
 	char *err, size_t cap);
+
+/* The bytes of the application's resource fork as cfm_resfork_open finds them (the same file, MacBinary fork, extended attribute or .rsrc
+   sidecar, AppleDouble or not), in memory that the caller frees; NULL if there is none. The classic layer shows them to a program that reads
+   its own resource file through the check-load vector (classic_rfork.h). */
+uint8_t *cfm_resfork_read(const char *path, const struct cfm_file *file, size_t *length);
+
+/* Removes the temporary files of the forks that cfm_resfork_open opened from memory (they stay while the fork is open, and go at exit); for the tests */
+void cfm_resfork_remove_temporaries(void);
 
 /* The fixed place of Darling's System resources (the install directory of src/frameworks/Carbon/Classic/resources) */
 #define CFM_SYSTEM_RESOURCES_PATH "/System/Library/Frameworks/Carbon.framework/Versions/A/Resources/ClassicSystem.rsrc"

@@ -30,6 +30,7 @@
 #import <AppKit/NSTextLayoutManager.h>
 #import <AppKit/NSTextRange.h>
 #import <AppKit/NSTextStorage.h>
+#import "NSLayoutManager-Private.h"
 #import "NSTextKit2-Private.h"
 #import <objc/runtime.h>
 
@@ -243,9 +244,44 @@ _NSTextLayoutManagerLayout *_NSTextLayoutManagerLayoutOf(NSTextLayoutManager *ma
 - (void) _setTextContentManager: (NSTextContentManager *) manager;
 @end
 
+// A factory view's own manager stays on its old storage (see _adoptLayoutManager:), and a manager whose container another
+// manager took no longer works for its views.
+static void updateClientTextViews(NSTextLayoutManager *manager, NSTextStorage *storage) {
+    if (!TLM_LAYOUT(manager)->_adoptedLayoutManager && [[manager textContainer] textLayoutManager] == manager)
+        [[manager _textKit1LayoutManager] _updateTextViewsForTextStorage: storage];
+}
+
 #pragma mark - NSTextContentManager
 
+@implementation _NSTextContentManagerDelegateBox
+
+- (void) dealloc {
+    objc_storeWeak(&_delegate, nil);
+    [super dealloc];
+}
+
+@end
+
+static const char contentManagerDelegateKey;
+
 @implementation NSTextContentManager
+
+- (id<NSTextContentManagerDelegate>) delegate {
+    _NSTextContentManagerDelegateBox *box = objc_getAssociatedObject(self, &contentManagerDelegateKey);
+    return box ? objc_loadWeak(&box->_delegate) : nil;
+}
+
+- (void) setDelegate: (id<NSTextContentManagerDelegate>) delegate {
+    _NSTextContentManagerDelegateBox *box = objc_getAssociatedObject(self, &contentManagerDelegateKey);
+    if (box == nil) {
+        if (delegate == nil)
+            return;
+        box = [[_NSTextContentManagerDelegateBox alloc] init];
+        objc_setAssociatedObject(self, &contentManagerDelegateKey, box, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [box release];
+    }
+    objc_storeWeak(&box->_delegate, delegate);
+}
 
 - (instancetype) init {
     self = [super init];
@@ -307,15 +343,28 @@ _NSTextLayoutManagerLayout *_NSTextLayoutManagerLayoutOf(NSTextLayoutManager *ma
         [_textLayoutManagers indexOfObjectIdenticalTo: manager] != NSNotFound)
         return;
 
-    // The old content manager may hold the only reference, so keep the manager
-    // alive while it moves.
+    // Detachment notifies client text views synchronously, which can re-enter;
+    // keep both self and manager alive across it and re-check membership afterwards.
+    [self retain];
     [manager retain];
-    [manager.textContentManager removeTextLayoutManager: manager];
-    [_textLayoutManagers addObject: manager];
-    if (_primaryTextLayoutManager == nil)
-        _primaryTextLayoutManager = manager;
-    [manager _setTextContentManager: self];
+    for (int attempts = 0; attempts < 8 && manager.textContentManager != nil && manager.textContentManager != self; attempts++) {
+        NSTextContentManager *old = manager.textContentManager;
+        [old removeTextLayoutManager: manager];
+        if (manager.textContentManager == old)
+            break;
+    }
+    if (manager.textContentManager == nil &&
+        [_textLayoutManagers indexOfObjectIdenticalTo: manager] == NSNotFound) {
+        [_textLayoutManagers addObject: manager];
+        if (_primaryTextLayoutManager == nil)
+            _primaryTextLayoutManager = manager;
+        [manager _setTextContentManager: self];
+        updateClientTextViews(manager, [self isKindOfClass: [NSTextContentStorage class]]
+                                               ? [(NSTextContentStorage *) self textStorage]
+                                               : nil);
+    }
     [manager release];
+    [self release];
 }
 
 - (void) removeTextLayoutManager: (NSTextLayoutManager *) manager {
@@ -328,6 +377,7 @@ _NSTextLayoutManagerLayout *_NSTextLayoutManagerLayoutOf(NSTextLayoutManager *ma
     if (_primaryTextLayoutManager == manager)
         _primaryTextLayoutManager = [_textLayoutManagers firstObject];
     [manager _setTextContentManager: nil];
+    updateClientTextViews(manager, nil);
     [manager release];
 }
 
@@ -400,6 +450,8 @@ _NSTextLayoutManagerLayout *_NSTextLayoutManagerLayoutOf(NSTextLayoutManager *ma
     _textStorage = textStorage;
     for (NSTextLayoutManager *manager in _textLayoutManagers)
         [manager _setTextContentManager: self];
+    for (NSTextLayoutManager *manager in [self textLayoutManagers])
+        updateClientTextViews(manager, _textStorage);
 }
 
 - (NSAttributedString *) attributedString {
@@ -516,9 +568,13 @@ _NSTextLayoutManagerLayout *_NSTextLayoutManagerLayoutOf(NSTextLayoutManager *ma
     [TLM_LAYOUT(self)->_renderingAttributes release];
     [TLM_LAYOUT(self)->_renderingAttributesValidator release];
     [TLM_LAYOUT(self)->_viewportLayoutController release];
+    [TLM_LAYOUT(self)->_cachedAttachments release];
+    [TLM_LAYOUT(self)->_cachedAttachmentProviders release];
+    objc_storeWeak(&TLM_LAYOUT(self)->_delegate, nil);
     [_textContentManager removeTextLayoutManager: self];
     if (!TLM_LAYOUT(self)->_adoptedLayoutManager)
         [[_layoutManager textStorage] removeLayoutManager: _layoutManager];
+    [_textContainer _darlingDetachFromTextLayoutManager: self];
     [_textContainer release];
     [_templateTextContainer release];
     [_layoutManager release];
@@ -541,6 +597,10 @@ _NSTextLayoutManagerLayout *_NSTextLayoutManagerLayoutOf(NSTextLayoutManager *ma
     [self _invalidateFragmentsFromOffset: 0];
     [TLM_LAYOUT(self)->_renderingAttributes release];
     TLM_LAYOUT(self)->_renderingAttributes = nil;
+    [TLM_LAYOUT(self)->_cachedAttachments release];
+    TLM_LAYOUT(self)->_cachedAttachments = nil;
+    [TLM_LAYOUT(self)->_cachedAttachmentProviders release];
+    TLM_LAYOUT(self)->_cachedAttachmentProviders = nil;
     [[NSNotificationCenter defaultCenter] removeObserver: self];
     TLM_LAYOUT(self)->_observedStorage = nil;
     if (newStorage != nil) {
@@ -573,6 +633,8 @@ _NSTextLayoutManagerLayout *_NSTextLayoutManagerLayoutOf(NSTextLayoutManager *ma
              !([storage changeInLength] != 0 && [TLM_LAYOUT(self)->_renderingAttributes length] == [storage length]))
         [self _adjustRenderingAttributesForEditedRange: [storage editedRange] changeInLength: [storage changeInLength]];
     [self _shiftWalksForEditAt: [storage editedRange].location editedLength: [storage editedRange].length changeInLength: [storage changeInLength]];
+    if ([TLM_LAYOUT(self)->_cachedAttachments count] > 0)
+        [self _pruneCachedAttachmentProvidersInStorage: storage];
     [self _invalidateFragmentsFromOffset: [storage editedRange].location];
 }
 
@@ -588,6 +650,18 @@ _NSTextLayoutManagerLayout *_NSTextLayoutManagerLayoutOf(NSTextLayoutManager *ma
 
 - (NSTextContainer *) textContainer {
     return _textContainer;
+}
+
+- (id<NSTextLayoutManagerDelegate>) delegate {
+    return objc_loadWeak(&TLM_LAYOUT(self)->_delegate);
+}
+
+- (void) setDelegate: (id<NSTextLayoutManagerDelegate>) delegate {
+    objc_storeWeak(&TLM_LAYOUT(self)->_delegate, delegate);
+}
+
+- (NSLayoutManager *) _textKit1LayoutManager {
+    return _layoutManager;
 }
 
 // For a text view that has TextKit 2 objects: this layout manager works for the view's own layout manager and container,
@@ -609,6 +683,10 @@ _NSTextLayoutManagerLayout *_NSTextLayoutManagerLayoutOf(NSTextLayoutManager *ma
     if (container == _textContainer)
         return;
     [self _invalidateFragmentsFromOffset: 0];
+    [TLM_LAYOUT(self)->_cachedAttachments release];
+    TLM_LAYOUT(self)->_cachedAttachments = nil;
+    [TLM_LAYOUT(self)->_cachedAttachmentProviders release];
+    TLM_LAYOUT(self)->_cachedAttachmentProviders = nil;
 
     [container retain];
     // An adopted layout manager is the text view's own; its containers are not ours to move.
@@ -625,10 +703,13 @@ _NSTextLayoutManagerLayout *_NSTextLayoutManagerLayoutOf(NSTextLayoutManager *ma
         if (index != NSNotFound)
             [_layoutManager removeTextContainerAtIndex: index];
     }
+    [_textContainer _darlingDetachFromTextLayoutManager: self];
     [_textContainer release];
     _textContainer = container;
-    if (container != nil)
+    if (container != nil) {
         [_layoutManager addTextContainer: container];
+        [container _darlingSetTextLayoutManager: self];
+    }
 }
 
 // The text laid out so far, without laying out more: the union of the layout fragments' lines.

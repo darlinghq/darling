@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "classic_auxwin.h"
 #include "classic_be.h"
 
 /* The Toolbox's record layouts, as Inside Macintosh gives them (Files: the parameter blocks; Processes: the VBL task) */
@@ -248,6 +249,48 @@ const char *classic_tb_unlock_memory(struct classic_tb *tb, uint32_t address, ui
 uint32_t classic_tb_get_zone(const struct classic_tb *tb)
 {
 	return classic_tb_the_zone(tb);
+}
+
+/* A handle of size zeroed bytes from Carbon, and the host address of its block. NULL, or why not. */
+static const char *new_clear_handle(const struct classic_tb_env *env, uint32_t size, uint32_t *handle, uint8_t **block)
+{
+	uint32_t a[8] = { size }, master;
+	uint8_t *m;
+	const char *why = carbon(env, "GetAuxWin", "NewHandleClear", a, handle);
+
+	if (why != NULL)
+		return why;
+	if (*handle == 0 || (m = guest(env, *handle, 4)) == NULL)
+		return refuse("GetAuxWin", "there is no memory for ", "the default auxiliary window record");
+	master = classic_get32(m);
+	if ((*block = guest(env, master, size)) == NULL)
+		return refuse("GetAuxWin", "there is no memory for ", "the default auxiliary window record");
+	return NULL;
+}
+
+const char *classic_tb_get_aux_win(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t window, uint32_t handle_out, uint32_t *answer)
+{
+	uint8_t *out;
+
+	(void)window;  /* no window has a color table of its own, as SetWinColor keeps none */
+	*answer = 0;
+	if (tb->default_aux_win == 0) {
+		uint32_t table_handle, aux_handle;
+		uint8_t *table, *aux;
+		const char *why = new_clear_handle(env, CLASSIC_WCTB_SIZE, &table_handle, &table);
+
+		if (why != NULL || (why = new_clear_handle(env, CLASSIC_AUXWIN_SIZE, &aux_handle, &aux)) != NULL)
+			return why;
+		classic_wctb_fill(table);
+		classic_auxwin_fill(aux, table_handle);
+		tb->default_aux_win = aux_handle;
+	}
+	if (handle_out != 0) {
+		if ((out = guest(env, handle_out, 4)) == NULL)
+			return refuse("GetAuxWin", "the place for ", "the handle is not guest memory");
+		classic_put32(out, tb->default_aux_win);
+	}
+	return NULL;
 }
 
 void classic_tb_set_zone(struct classic_tb *tb, uint32_t zone)
@@ -620,18 +663,20 @@ static const char *make_spec(struct classic_tb *tb, const struct classic_tb_env 
 
 /* FSOpen(fileName, vRefNum, *refNum), FSDelete(fileName, vRefNum), GetFInfo(fileName, vRefNum, *fndrInfo) and SetFInfo(fileName,
    vRefNum, *fndrInfo): the file the name, the volume and the default directory give is found with FSMakeFSSpec and the work is done
-   by FSpOpenDF (permission fsCurPerm, the data fork, as the book has FSOpen do), FSpDelete, FSpGetFInfo and FSpSetFInfo, so
+   by FSpOpenDF (permission fsCurPerm, the data fork, as the book has FSOpen do), FSpDelete, FSpGetFInfo and FSpSetFInfo (Rename,
+   SetFLock and RstFLock: FSpRename, FSpSetFLock and FSpRstFLock), so
    that their errors are Carbon's: fnfErr for a file that is not there and the rest. */
 const char *classic_tb_file_call(struct classic_tb *tb, const struct classic_tb_env *env, enum classic_tb_file_call which,
 	uint32_t name, int16_t vref, uint32_t arg, int32_t *err)
 {
-	static const char *const routines[] = { "FSOpen", "FSDelete", "GetFInfo", "SetFInfo" };
-	static const char *const carbons[] = { "FSpOpenDF", "FSpDelete", "FSpGetFInfo", "FSpSetFInfo" };
+	static const char *const routines[] = { "FSOpen", "FSDelete", "GetFInfo", "SetFInfo", "Rename", "SetFLock", "RstFLock" };
+	static const char *const carbons[] = { "FSpOpenDF", "FSpDelete", "FSpGetFInfo", "FSpSetFInfo", "FSpRename", "FSpSetFLock", "FSpRstFLock" };
 	uint32_t spec, a[8] = { 0 }, r3;
 	const char *m;
 
-	if (which != CLASSIC_TB_FSDELETE && guest(env, arg, which == CLASSIC_TB_FSOPEN ? 2 : 16) == NULL) {
-		*err = CLASSIC_TB_PARAMERR;  /* no place for the answer, or no information to set */
+	if (which != CLASSIC_TB_FSDELETE && which != CLASSIC_TB_SETFLOCK && which != CLASSIC_TB_RSTFLOCK
+		&& guest(env, arg, which == CLASSIC_TB_FSOPEN ? 2 : which == CLASSIC_TB_RENAME ? 1 : 16) == NULL) {
+		*err = CLASSIC_TB_PARAMERR;  /* no place for the answer, or no information or new name to set */
 		return NULL;
 	}
 	if ((m = make_spec(tb, env, routines[which], name, vref, &spec, err)) != NULL || *err != CLASSIC_TB_NOERR)
@@ -643,11 +688,34 @@ const char *classic_tb_file_call(struct classic_tb *tb, const struct classic_tb_
 		a[2] = arg;
 		break;
 	case CLASSIC_TB_FSDELETE:
+	case CLASSIC_TB_SETFLOCK:
+	case CLASSIC_TB_RSTFLOCK:
 		break;
 	default:
 		a[1] = arg;
 	}
 	if ((m = carbon(env, routines[which], carbons[which], a, &r3)) != NULL)
+		return m;
+	*err = as_short(r3);
+	return NULL;
+}
+
+/* Create(fileName, vRefNum, creator, fileType): an empty file, made with FSpCreate in the directory the volume specification stands for. The
+   spec of a name that is not there is made all the same (FSMakeFSSpec answers fnfErr with the spec filled in), so that fnfErr is the way to a new
+   file; a file that is there is dupFNErr (Inside Macintosh: Files, "Create") and the other errors are Carbon's. */
+const char *classic_tb_create(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t name, int16_t vref, uint32_t creator,
+	uint32_t file_type, int32_t *err)
+{
+	uint32_t spec, a[8] = { 0 }, r3;
+	const char *m;
+
+	if ((m = make_spec(tb, env, "Create", name, vref, &spec, err)) != NULL || (*err != CLASSIC_TB_NOERR && *err != CLASSIC_TB_FNFERR))
+		return m;
+	a[0] = spec;
+	a[1] = creator;
+	a[2] = file_type;
+	a[3] = 0;  /* smSystemScript */
+	if ((m = carbon(env, "Create", "FSpCreate", a, &r3)) != NULL)
 		return m;
 	*err = as_short(r3);
 	return NULL;
@@ -964,6 +1032,27 @@ const char *classic_tb_vremove(struct classic_tb *tb, const struct classic_tb_en
 	if (classic_get32(q + QHDR_QHEAD) == 0 && tb->timer_on && env->timer != NULL) {
 		env->timer(env->ctx, 0);
 		tb->timer_on = 0;
+	}
+	return NULL;
+}
+
+const char *classic_tb_vbl_queued(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t task, int *queued)
+{
+	uint8_t *q = vbl_queue(tb), *e;
+	uint32_t at;
+	size_t hops;
+
+	*queued = 0;
+	for (at = classic_get32(q + QHDR_QHEAD), hops = 0; at != 0; hops++) {
+		if (at == task) {
+			*queued = 1;
+			return NULL;
+		}
+		if (hops >= 65536)
+			return "the VBL queue has more than 65536 elements or loops";
+		if ((e = guest(env, at, VBL_SIZE)) == NULL)
+			return "the VBL queue has a link that is not guest memory";
+		at = classic_get32(e + VBL_QLINK);
 	}
 	return NULL;
 }

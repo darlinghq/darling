@@ -8,6 +8,8 @@
 #include <CoreServices/UniChar.h>
 #include <CoreServices/MDItem.h>
 #include <CoreServices/MDQuery.h>
+#include <CoreServices/MDLabel.h>
+#include <CoreServices/MDSchema.h>
 
 #include <AE/AE.h>
 #include <CarbonCore/CarbonCore.h>
@@ -15,5 +17,6 @@
 #include <LaunchServices/LaunchServices.h>
 #include <OSServices/OSServices.h>
 #include <SearchKit/SearchKit.h>
+#include <WebServicesCore/WebServicesCore.h>
 
 #endif

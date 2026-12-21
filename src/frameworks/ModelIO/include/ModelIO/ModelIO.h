@@ -105,6 +105,7 @@
 #import <ModelIO/MDLObjectContainer.h>
 #import <ModelIO/MDLTexture.h>
 #import <ModelIO/MDLNoiseTexture.h>
+#import <ModelIO/MDLTypes.h>
 #import <ModelIO/MDLURLTexture.h>
 #import <ModelIO/MDLCheckerboardTexture.h>
 #import <ModelIO/MDLColorSwatchTexture.h>

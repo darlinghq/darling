@@ -38,6 +38,9 @@ struct cfm_host {
 	/* Whether the Mach-O image at path (absolute, one of the images of a cfm_library_group) can be loaded. Nonzero if
 	   so. */
 	int (*open_library)(void *ctx, const char *path);
+	/* Why the last open_library that failed refused its image, as one line of text (the dynamic loader's own words), or
+	   NULL if the host cannot tell. The text stays valid until the next open_library. Optional: may be NULL. */
+	const char *(*library_error)(void *ctx);
 	/* The guest address of the symbol called name (its C name, with no leading underscore) in the image at
 	   path, which open_library accepted. Nonzero if it exists. */
 	int (*lookup)(void *ctx, const char *path, const char *name, uint32_t *address);
@@ -48,7 +51,7 @@ struct cfm_host {
 	uint32_t (*call)(void *ctx, uint32_t tvect, uint32_t arg);
 	/* Arranges for the routine at tvect to be called, with no argument, when the process exits normally. */
 	void (*at_exit)(void *ctx, uint32_t tvect);
-	/* The same for a CFM-68K termination routine, which is called with m68k_call, not call. cfm_run uses it for a fragment of that
+	/* The same for a CFM-68K termination routine, which is called with m68k_call0, not call. cfm_run uses it for a fragment of that
 	   architecture when it is set, and at_exit otherwise (a host that runs one architecture). */
 	void (*at_exit_m68k)(void *ctx, uint32_t tvect);
 	/* The guest address of an entry for the bridge routine (cfm_bridge.h): a guest call to it must run
@@ -98,9 +101,22 @@ struct cfm_host {
 	   imports (m68k-classic C4). */
 	enum cfm_m68k_stub_status (*m68k_stub)(void *ctx, const char *library, const char *symbol,
 		uint32_t target_address, const struct cfm_bridge_routine *routine, uint32_t *stub_address);
+	/* Nonzero when m68k_stub serves NewRoutineDescriptor, DisposeRoutineDescriptor and CallUniversalProc itself (the classic image does,
+	   m68k-classic C6-6): cfm_resolve passes those three on to it instead of refusing them as callbacks. The cfm_m68k host leaves it 0. */
+	int m68k_mixedmode;
 	/* Context and entry point for CFM-68K calls on single- or dual-architecture hosts (m68k-classic C4). */
 	void *m68k_ctx;
 	uint32_t (*m68k_call)(void *ctx, uint32_t tvect, uint32_t arg);
+	/* Calls a CFM-68K routine that takes no parameter, with nothing pushed for it, and returns D0: a termination routine (IM PPCSoftware-63)
+	   and a main (GUESS L3). */
+	uint32_t (*m68k_call0)(void *ctx, uint32_t tvect);
+	/* A sentence on why the last map call failed, valid until the next call of the host; NULL or "" if there is none. cfm_map_sections
+	   quotes it in the error of a failed map. May be NULL. */
+	const char *(*map_failure)(void *ctx);
+	/* Whether the host has anything of the CFM library called name (the name a fragment imports it by, not an image path). A library it
+	   refuses is not found, whatever its images. May be NULL: a library is then found by its images alone. For a host that opens no
+	   image (the classic image, whose import stubs stand for the libraries). */
+	int (*has_library)(void *ctx, const char *name);
 };
 
 /* The window ports of a classic application are the main display's memory (Imaging With QuickDraw, "The PixMap Record"): their
@@ -110,6 +126,17 @@ struct cfm_host {
 static inline void cfm_host_window_ports_on_screen(const struct cfm_host *host)
 {
 	void (*set)(int) = (void (*)(int))host->find_routine(host->ctx, "_QDSetWindowPortsOnScreen");
+
+	if (set != NULL)
+		set(1);
+}
+
+/* A classic application is written for Color QuickDraw, which sets the unused byte of the 32-bit pixels of the images it creates to 0
+   (Inside Macintosh Volume VI, 17-5); the images that QuickDraw makes of the pictures it draws get that byte for such an
+   application, not the 0xFF a Mac OS X program sees. Called by the launch of every classic application. */
+static inline void cfm_host_classic_pixels(const struct cfm_host *host)
+{
+	void (*set)(int) = (void (*)(int))host->find_routine(host->ctx, "_QDSetUnusedPixelByteZero");
 
 	if (set != NULL)
 		set(1);

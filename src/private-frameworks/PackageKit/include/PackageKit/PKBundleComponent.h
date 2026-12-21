@@ -17,6 +17,16 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#import <Foundation/NSObject.h>
+#import <PackageKit/PKComponent.h>
+
+@class PKBundleComponentVersion, NSString;
+
 @interface PKBundleComponent : PKComponent
+
+@property (nonatomic, readonly, copy) NSString *identifier;
+@property (nonatomic, readonly, copy) NSString *bundlePath;
+@property (nonatomic, readonly, copy) NSString *version;
+@property (nonatomic, readonly, retain) PKBundleComponentVersion *bundleVersion;
 
 @end

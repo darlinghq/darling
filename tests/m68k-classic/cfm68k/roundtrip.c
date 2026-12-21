@@ -20,6 +20,14 @@
 #define DATA_BASE 0x00200000u
 #define STUB_VECTOR 0x00400000u  /* where the resolver says CallUniversalProc's vector is */
 #define STUB_VECTOR_NG 0x00400010u  /* and NewGestalt's */
+#define STUB_VECTOR_REG 0x00400020u  /* and the five AppearanceLib ones */
+#define STUB_VECTOR_STWB 0x00400030u
+#define STUB_VECTOR_MBH 0x00400040u
+#define STUB_VECTOR_ITIC 0x00400050u
+#define STUB_VECTOR_FRECT 0x00400060u
+#define STUB_VECTOR_NVER 0x00400070u  /* and the three NavigationLib ones */
+#define STUB_VECTOR_NOPT 0x00400080u
+#define STUB_VECTOR_NDISP 0x00400090u
 
 static int checks, failures;
 
@@ -48,19 +56,35 @@ static uint8_t *slurp(const char *path, size_t *len)
 static int find_library(void *ctx, const struct pef_import_library *lib)
 {
 	(void)ctx;
-	return strcmp(lib->name, "InterfaceLib") == 0;
+	return strcmp(lib->name, "InterfaceLib") == 0 || strcmp(lib->name, "AppearanceLib") == 0 || strcmp(lib->name, "NavigationLib") == 0;
 }
 
 static int find_symbol(void *ctx, const struct pef_import_library *lib, const struct pef_import_symbol *sym,
 	uint32_t *address)
 {
-	(void)ctx; (void)lib;
+	(void)ctx;
 	if (sym->symbol_class != PEF_SYMBOL_TVECT)
 		return 0;
-	if (strcmp(sym->name, "CallUniversalProc") == 0)
+	if (strcmp(lib->name, "InterfaceLib") == 0 && strcmp(sym->name, "CallUniversalProc") == 0)
 		*address = STUB_VECTOR;
-	else if (strcmp(sym->name, "NewGestalt") == 0)
+	else if (strcmp(lib->name, "InterfaceLib") == 0 && strcmp(sym->name, "NewGestalt") == 0)
 		*address = STUB_VECTOR_NG;
+	else if (strcmp(lib->name, "AppearanceLib") == 0 && strcmp(sym->name, "RegisterAppearanceClient") == 0)
+		*address = STUB_VECTOR_REG;
+	else if (strcmp(lib->name, "AppearanceLib") == 0 && strcmp(sym->name, "SetThemeWindowBackground") == 0)
+		*address = STUB_VECTOR_STWB;
+	else if (strcmp(lib->name, "AppearanceLib") == 0 && strcmp(sym->name, "GetThemeMenuBarHeight") == 0)
+		*address = STUB_VECTOR_MBH;
+	else if (strcmp(lib->name, "AppearanceLib") == 0 && strcmp(sym->name, "IsThemeInColor") == 0)
+		*address = STUB_VECTOR_ITIC;
+	else if (strcmp(lib->name, "AppearanceLib") == 0 && strcmp(sym->name, "DrawThemeFocusRect") == 0)
+		*address = STUB_VECTOR_FRECT;
+	else if (strcmp(lib->name, "NavigationLib") == 0 && strcmp(sym->name, "NavLibraryVersion") == 0)
+		*address = STUB_VECTOR_NVER;
+	else if (strcmp(lib->name, "NavigationLib") == 0 && strcmp(sym->name, "NavGetDefaultDialogOptions") == 0)
+		*address = STUB_VECTOR_NOPT;
+	else if (strcmp(lib->name, "NavigationLib") == 0 && strcmp(sym->name, "NavDisposeReply") == 0)
+		*address = STUB_VECTOR_NDISP;
 	else
 		return 0;
 	return 1;
@@ -72,7 +96,7 @@ struct prepared {
 	uint8_t *hosts[3];
 	struct pef_reloc_section sections[3];
 	struct pef_reloc_header headers[3];
-	uint32_t imports[2];
+	uint32_t imports[10];
 	struct pef_prepare_io io;
 };
 
@@ -100,7 +124,7 @@ static enum pef_status prepare(const uint8_t *b, size_t len, struct prepared *p)
 	p->io.sections = p->sections;
 	p->io.headers = p->headers;
 	p->io.imports = p->imports;
-	p->io.import_capacity = 2;
+	p->io.import_capacity = 10;
 	p->io.resolver.find_library = find_library;
 	p->io.resolver.find_symbol = find_symbol;
 	return pef_prepare(&p->c, &p->io);
@@ -153,6 +177,14 @@ static void test_prepare(const uint8_t *b, size_t len)
 	/* the imported pointer gets the address the resolver gave, the descriptor's routine is the callback's vector */
 	CHECK("imported pointer CallUniversalProc", at(&p, G_IMPORT_CUP) == STUB_VECTOR);
 	CHECK("imported pointer NewGestalt", at(&p, G_IMPORT_NG) == STUB_VECTOR_NG);
+	CHECK("imported pointer RegisterAppearanceClient", at(&p, G_IMPORT_REG) == STUB_VECTOR_REG);
+	CHECK("imported pointer SetThemeWindowBackground", at(&p, G_IMPORT_STWB) == STUB_VECTOR_STWB);
+	CHECK("imported pointer GetThemeMenuBarHeight", at(&p, G_IMPORT_MBH) == STUB_VECTOR_MBH);
+	CHECK("imported pointer IsThemeInColor", at(&p, G_IMPORT_ITIC) == STUB_VECTOR_ITIC);
+	CHECK("imported pointer DrawThemeFocusRect", at(&p, G_IMPORT_FRECT) == STUB_VECTOR_FRECT);
+	CHECK("imported pointer NavLibraryVersion", at(&p, G_IMPORT_NVER) == STUB_VECTOR_NVER);
+	CHECK("imported pointer NavGetDefaultDialogOptions", at(&p, G_IMPORT_NOPT) == STUB_VECTOR_NOPT);
+	CHECK("imported pointer NavDisposeReply", at(&p, G_IMPORT_NDISP) == STUB_VECTOR_NDISP);
 	CHECK("descriptor magic", at16(&p, RD_OFF) == RD_MAGIC && at16(&p, RD_GN_OFF) == RD_MAGIC);
 	CHECK("descriptor procDescriptor", at(&p, RD_OFF + RD_PROCDESC) == DATA_BASE + A5_OFF + VEC_CB);
 	CHECK("selector function descriptor procDescriptor", at(&p, RD_GN_OFF + RD_PROCDESC) == DATA_BASE + A5_OFF + VEC_GN);
@@ -178,8 +210,11 @@ static void test_prepare(const uint8_t *b, size_t len)
 
 	CHECK("loader", pef_loader_open(&p.c, &l) == PEF_OK);
 	CHECK("no exports", pef_exports_check(&l) == PEF_OK && l.exported_symbol_count == 0);
-	CHECK("two imports", l.library_count == 1 && l.symbol_count == 2);
-	CHECK("imports resolved", p.imports[0] == STUB_VECTOR && p.imports[1] == STUB_VECTOR_NG);
+	CHECK("ten imports from three libraries", l.library_count == 3 && l.symbol_count == 10);
+	CHECK("imports resolved", p.imports[0] == STUB_VECTOR && p.imports[1] == STUB_VECTOR_NG && p.imports[2] == STUB_VECTOR_REG
+		&& p.imports[3] == STUB_VECTOR_STWB && p.imports[4] == STUB_VECTOR_MBH && p.imports[5] == STUB_VECTOR_ITIC
+		&& p.imports[6] == STUB_VECTOR_FRECT && p.imports[7] == STUB_VECTOR_NVER && p.imports[8] == STUB_VECTOR_NOPT
+		&& p.imports[9] == STUB_VECTOR_NDISP);
 }
 
 static void test_refusals(const uint8_t *b, size_t len, const uint8_t *r0, size_t r0len)
@@ -193,8 +228,9 @@ static void test_refusals(const uint8_t *b, size_t len, const uint8_t *r0, size_
 	CHECK("rseg 0 is not a container", pef_open(r0, r0len, &c) == PEF_ERR_BAD_TAG2);
 
 	/* an import the resolver cannot find is refused by name, never silently zero */
-	for (i = 0; i < 2; i++) {
-		const char *const names[2] = { "CallUniversalProc", "NewGestalt" };
+	for (i = 0; i < 10; i++) {
+		const char *const names[10] = { "CallUniversalProc", "NewGestalt", "RegisterAppearanceClient", "SetThemeWindowBackground",
+			"GetThemeMenuBarHeight", "IsThemeInColor", "DrawThemeFocusRect", "NavLibraryVersion", "NavGetDefaultDialogOptions", "NavDisposeReply" };
 		const uint8_t *name;
 
 		memcpy(mut, b, len);

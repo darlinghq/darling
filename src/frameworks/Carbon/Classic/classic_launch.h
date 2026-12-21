@@ -27,6 +27,11 @@
    68030 (plan 3, Q3). Any other value, an empty one included, is refused. */
 #define CLASSIC_MODEL_ENV "DARLING_M68K_MODEL"
 #define CLASSIC_DEFAULT_MODEL CLASSIC_MODEL_68030
+/* DARLING_M68K_UNSERVED=report makes a run list every trap that has no routine instead of stopping at the first: each such call returns
+   the Operating System error unimpErr (-4) in D0 with no arguments removed from the stack, and the run goes on; when it ends, one line per
+   trap names its trap word, its name, how many times it was called and where it was first called. Unset, the run stops at the first one
+   (classic_run.c, "the untranslated-trap report"). Any other value is ignored. */
+#define CLASSIC_UNSERVED_ENV "DARLING_M68K_UNSERVED"
 /* DARLING_M68K_ADDRESSING picks the addressing mode, "24" or "32", over the rule of classic_addressing.h (which any other value, an
    empty one included, is refused) */
 #include "classic_addressing.h"
@@ -38,28 +43,48 @@
 
 /* Everything a launch prepares. The run loop (task L5b) takes it from classic_launch_prepare. It must stay where it is: the Memory
    Manager, the mirror and the low-memory accessors point into it. */
+struct classic_cfm68k_app;
+
 struct classic_launch {
 	enum classic_model model;
 	int16_t opened_res_ref;
+	const char *res_path;                   /* the application's path and file as classic_launch_prepare got them, which the caller keeps: where its resource fork is read from (cfm_resfork_read) */
+	const struct cfm_file *res_file;
+	/* Set by the run loop: the CODE resource that _LoadSeg gets comes through the routine in the Resource Manager's check-load vector, if the program has
+	   patched one (classic_run.c, segment_code_hook): 1 with the bytes of the resource (valid until the next trap) and, in *handle, the guest address
+	   of the locked handle in the zone that holds them, 0 to read it as usual. */
+	int (*code_hook)(void *ctx, int16_t id, const uint8_t **data, uint32_t *size, uint32_t *handle);
+	void *code_hook_ctx;
 	struct classic_carbon_host carbon;
 	struct classic_image img;
 	struct classic_segloader seg;
+	enum classic_kind kind;                 /* CODE, or CFM68K: prepared by classic_cfm68k_load into cfm68k */
+	struct classic_cfm68k_app *cfm68k;      /* a CFM-68K application's prepared container (kind CFM68K only; allocated, freed by classic_launch_free) */
+	struct classic_region init_block;       /* CFM68K: the fragment initialization block at its start (cfm_initblock.h), then a copy of the container it locates */
+	uint32_t main_result;                   /* CFM68K: what the application's main returned (D0), once it has run */
+	uint32_t app_term;                      /* CFM68K: the vector of the application's termination routine, once its init succeeded (0: none yet); task C5-4a runs it at quit */
 	struct classic_lm lm;
 	struct classic_glue_env env;
 	struct classic_mem mem;
 	struct classic_mirror mirror;
 	struct classic_grafport qd;  /* the shadow ports of the application (a 68k launch only) */
 	struct classic_carbon seam;  /* what the layers above the heap allocate through: classic_mem_seam (the zone's allocation for 24-bit addressing) */
-	struct classic_code_block { int16_t id; uint32_t at; } *code;  /* the CODE resources copied into the zone (24-bit addressing) */
+	/* the CODE resources of the zone (24-bit addressing): the resource's handle of the zone (the segment runs from the handle's own block, locked
+	   while it is loaded, as from a CODE handle of a Mac, and is not copied), or a copy in a nonrelocatable block at `at` for a resource that is not in the zone */
+	struct classic_code_block { int16_t id; uint32_t at, handle; } *code;
 	size_t ncode, capcode;
+	/* GetDiskFragment's file read (classic_fork_read, set by the run loop's launch; NULL where classic_files.c is not linked): classic_run.c hands it
+	   to the CFM front end, whose selector 2 is not served without it */
+	int16_t (*fork_read)(const void *spec, uint32_t offset, uint32_t length, uint8_t **buf, uint32_t *got);
 	void (*set_record_heap)(const struct classic_record_heap *);  /* _MemorySetRecordHeap, once the zone's heap is installed (24-bit addressing) */
 };
 
 /* Prepares the application at path (file is cfm_file_load's unwrapped MacBinary record when loaded, else NULL): 0 if it is ready to
    run, CLASSIC_LAUNCH_NOT_CLASSIC, or CLASSIC_EXIT_FAILURE after a message on err ("LaunchCFMApp: <path>: <what>"). Warnings of the
-   image builder (a SIZE without the 32-bit flag) go to err too. Only a file with a resource fork that has CODE 0 and no cfrg 0 of
-   PowerPC or 68k fragments is a classic application: a cfrg of either kind is the CFM path's (CFM-68K included, plan 12), a file with
-   neither is not an application. */
+   image builder (a SIZE without the 32-bit flag) go to err too. A classic application is a file with a resource fork that has CODE 0
+   and either no cfrg 0 (kind CODE) or one whose fragments are all 68k (CFM-68K, kind CFM68K: its container is prepared here by
+   classic_cfm68k_load, with its initialization block; classic_run starts it at its init and main vectors). A cfrg with a PowerPC fragment is the CFM path's; a file with no CODE 0
+   is not an application. */
 int classic_launch_prepare(struct classic_launch *l, const char *path, const struct cfm_file *file, const struct cfm_host *host,
 	FILE *err);
 void classic_launch_free(struct classic_launch *l);

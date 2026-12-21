@@ -19,8 +19,34 @@
 
 #import <MobileAsset/MAAsset.h>
 #import <darling-stub-forwarding.h>
+#import <dispatch/dispatch.h>
 
 @implementation MAAsset
+
++ (void)startCatalogDownload:(NSString *)assetType
+                     options:(MADownloadOptions *)options
+         completionWithError:(void (^)(MADownloadResult result, NSError *error))completion
+{
+	(void)assetType;
+	(void)options;
+	if (!completion) {
+		return;
+	}
+
+	// Darling has no mobileassetd daemon and performs no outbound catalog downloads.
+	void (^copied)(MADownloadResult, NSError *) = [completion copy];
+	dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+		@autoreleasepool {
+			NSError *error = [NSError errorWithDomain:@"MAErrorDomain"
+			                                     code:MADownloadDaemonNotReady
+			                                 userInfo:@{
+				                                 NSLocalizedDescriptionKey: @"MobileAsset catalog download is unavailable without mobileassetd"
+			                                 }];
+			copied(MADownloadDaemonNotReady, error);
+		}
+	});
+	[copied release];
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {

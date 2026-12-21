@@ -3,11 +3,16 @@
 #
 # This image contains a pre-built Darling installation.
 #
-# IMPORTANT: Darling requires the darling-mach kernel module loaded on the host.
-# Without it, `darling shell` will fail with "Failed to open /dev/mach" =[.
+# No kernel module is needed on the host: `darling-mach` was removed in 2023 and its `vchroot` lives
+# in user space now.
+#
+# The launcher's default (root) mode mounts the prefix overlay and creates mount and PID namespaces,
+# so add the capability to mount (--cap-add SYS_ADMIN; --privileged also works). For a run with no
+# added capability, start the container as a non-root user and select DARLING_ROOTLESS=1 or
+# DARLING_NONROOT=1 (see ci/DOCKERHUB.md).
 #
 # Usage:
-#   docker run --rm --privileged --cap-add=SYS_ADMIN \
+#   docker run --rm --cap-add SYS_ADMIN \
 #     -v /dev/dxg:/dev/dxg \
 #     darlinghq/darling darling shell echo "Hello from macOS runtime"
 
@@ -32,6 +37,7 @@ RUN apt-get update && apt-get install -y \
     linux-headers-generic \
     gcc-multilib \
     libcairo2-dev \
+    librsvg2-dev \
     libgl1-mesa-dev \
     libglu1-mesa-dev \
     libtiff5-dev \

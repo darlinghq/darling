@@ -6,6 +6,9 @@
 #include <string.h>
 
 #include "cfm_mm68k.h"
+#include "classic_controls.h"
+#include "classic_windows.h"
+#include "classic_files.h"
 #include "classic_glue.h"
 #include "classic_toolbox.h"
 #include "classic_trapcall.h"
@@ -17,6 +20,7 @@ _Static_assert(CFM_NATIVE_TRAP_STUBS_AT + CLASSIC_TB_STUB_AREA_BYTES + 2 <= CFM_
 
 static struct cfm_mm68k mm;
 static struct cfm_mm68k_ops ops;
+static struct classic_glue_env definitions_env;
 static char model_message[200];
 
 static uint8_t *trap_guest(void *ctx, uint32_t address, uint32_t length)
@@ -67,6 +71,9 @@ static void unresolved_import(void)
 void (*classic_glue_import(const char *name))(void)
 {
 	cfm_native_fn found = import_host != NULL ? cfm_native_find_in_toolbox((void *)(uintptr_t)import_host, name) : NULL;
+
+	if (found == NULL && import_host != NULL && strncmp(name, "PM", 2) == 0)
+		found = cfm_native_find_in_printing((void *)(uintptr_t)import_host, name);
 
 	if (found != NULL)
 		return found;
@@ -157,5 +164,11 @@ const char *cfm_native_attach_m68k(struct cfm_native *n)
 		return "no memory for the 68K side of Mixed Mode (the host cannot flush code, or has no guest memory accessor)";
 	cfm_mm68k_ops(&mm, &ops);
 	n->env.m68k = &ops;
+	/* the 68K code resources of the program that the Toolbox calls (control and window definition functions) run on this engine, nested in the
+	   Toolbox call that reaches them (a guest address is a host address in this process) */
+	definitions_env = (struct classic_glue_env){ .base = NULL, .lowmem = cfm_mm68k_lowmem(&mm), .call68k = call_back_68k, .call_ctx = &mm };
+	classic_controls_bind(&definitions_env);
+	classic_windows_bind(&definitions_env, NULL);
+	classic_files_publish_tables(&definitions_env);
 	return NULL;
 }
