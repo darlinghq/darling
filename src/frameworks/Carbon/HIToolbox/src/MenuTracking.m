@@ -396,19 +396,129 @@ static CTLineRef createLine(CFStringRef text, CGColorRef color)
 	return line;
 }
 
-static CGFloat textWidth(CFStringRef text)
+// Darling's logo takes the place of the Apple logo in a title or item: the Menu Manager's control character $14 (kAppleLogoCharCode,
+// the title of the Apple menu), which the Menu Manager of the classic Mac OS drew as the Apple logo, and U+F8FF, which is where
+// the Apple logo sits in Mac OS Roman. An outline font of the host has neither as a glyph (it would show its missing-glyph box),
+// and the Apple logo is not ours to draw, so the text is split at these characters and the logo is drawn as a small picture
+// of its own, one square cell of the picture per pixel of an 11 by 11 silhouette of misc/darling.svg (the same silhouette as the
+// glyph of the system font of the classic screen, PROVENANCE.md FONT-2 of the Classic resources) at the size of the font's ascent
+static const char* const kLogoRows[11] =
 {
-	CGFloat classicWidth;
+	"....###....",
+	"...#####...",
+	".#########.",
+	".#.......#.",
+	".#.#####.#.",
+	".#.#####.#.",
+	".#.#####.#.",
+	".#.......#.",
+	".#.......#.",
+	"###########",
+	"###.....###",
+};
 
-	// the classic screen's menus are in the system font of the classic Mac OS, a bitmap font
-	if (_HIClassicScreenOn() && _HIClassicTextWidth(text, &classicWidth))
-		return classicWidth;
+static bool isLogoChar(UniChar c)
+{
+	return c == 0x14 || c == 0xF8FF;
+}
 
+static CGFloat logoSide(void)
+{
+	CGFloat side = round(CTFontGetAscent(menuFont()));
+
+	return side < 11 ? 11 : side;
+}
+
+// the room the logo takes in a line: its side and a pixel on each side
+static CGFloat logoAdvance(void)
+{
+	return logoSide() + 2;
+}
+
+// The next run of the text from index *at: a range of ordinary text (*logo false) or one logo character (*logo true). False at
+// the end of the text.
+static bool nextRun(CFStringRef text, CFIndex* at, CFRange* range, bool* logo)
+{
+	CFIndex length = text ? CFStringGetLength(text) : 0;
+	CFIndex i = *at;
+
+	if (i >= length)
+		return false;
+	*logo = isLogoChar(CFStringGetCharacterAtIndex(text, i));
+	for (CFIndex end = i + 1; ; end++)
+	{
+		if (*logo || end >= length || isLogoChar(CFStringGetCharacterAtIndex(text, end)))
+		{
+			*range = CFRangeMake(i, end - i);
+			*at = end;
+			return true;
+		}
+	}
+}
+
+static CGFloat runWidth(CFStringRef text)
+{
 	CTLineRef line = createLine(text, NULL);
 	CGFloat width = (CGFloat) CTLineGetTypographicBounds(line, NULL, NULL, NULL);
 
 	CFRelease(line);
 	return width;
+}
+
+static CGFloat textWidth(CFStringRef text)
+{
+	CGFloat classicWidth;
+	CGFloat width = 0;
+
+	// the classic screen's menus are in the system font of the classic Mac OS, a bitmap font
+	if (_HIClassicScreenOn() && _HIClassicTextWidth(text, &classicWidth))
+		return classicWidth;
+
+	CFIndex at = 0;
+	CFRange range;
+	bool logo;
+
+	while (nextRun(text, &at, &range, &logo))
+	{
+		if (logo)
+		{
+			width += logoAdvance();
+			continue;
+		}
+		CFStringRef part = CFStringCreateWithSubstring(NULL, text, range);
+
+		width += runWidth(part);
+		CFRelease(part);
+	}
+	return width;
+}
+
+// Draws the logo with its left edge at x (the room of logoAdvance() starts there) and its feet on the baseline, in the fill colour
+// of the context
+static void drawLogo(CGContextRef ctx, CGFloat x, CGFloat baseline)
+{
+	CGFloat side = logoSide();
+	CGFloat cell = side / 11;
+	CGFloat left = round(x + 1), top = round(baseline - side);
+
+	CGContextSaveGState(ctx);
+	CGContextSetShouldAntialias(ctx, false);
+	for (int row = 0; row < 11; row++)
+	{
+		for (int column = 0; column < 11; column++)
+		{
+			int end = column;
+
+			if (kLogoRows[row][column] != '#')
+				continue;
+			while (end < 11 && kLogoRows[row][end] == '#')
+				end++;
+			CGContextFillRect(ctx, CGRectMake(left + round(column * cell), top + round(row * cell),
+				round(end * cell) - round(column * cell), round((row + 1) * cell) - round(row * cell)));
+			column = end;
+		}
+	}
+	CGContextRestoreGState(ctx);
 }
 
 // Draws the text with its left edge at x and the vertical middle of the line at midY, in the context
@@ -421,16 +531,39 @@ static void drawText(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat midY
 	CGColorSpaceRef space = CGColorSpaceCreateDeviceGray();
 	CGFloat components[2] = { gray, alpha };
 	CGColorRef color = CGColorCreate(space, components);
-	CTLineRef line = createLine(text, color);
-	CGFloat ascent, descent;
-	CGFloat width = (CGFloat) CTLineGetTypographicBounds(line, &ascent, &descent, NULL);
+	CGFloat pen = rightAligned ? x - textWidth(text) : x;
+	CGFloat baseline = midY + (CTFontGetAscent(menuFont()) - CTFontGetDescent(menuFont())) / 2;
 
-	CGContextSaveGState(ctx);
-	CGContextSetTextMatrix(ctx, CGAffineTransformMakeScale(1, -1));
-	CGContextSetTextPosition(ctx, rightAligned ? x - width : x, midY + (ascent - descent) / 2);
-	CTLineDraw(line, ctx);
-	CGContextRestoreGState(ctx);
-	CFRelease(line);
+	CFIndex at = 0;
+	CFRange range;
+	bool logo;
+
+	while (nextRun(text, &at, &range, &logo))
+	{
+		if (logo)
+		{
+			CGContextSaveGState(ctx);
+			CGContextSetFillColorWithColor(ctx, color);
+			drawLogo(ctx, pen, baseline);
+			CGContextRestoreGState(ctx);
+			pen += logoAdvance();
+			continue;
+		}
+
+		CFStringRef part = CFStringCreateWithSubstring(NULL, text, range);
+		CTLineRef line = createLine(part, color);
+		CGFloat ascent, descent;
+		CGFloat width = (CGFloat) CTLineGetTypographicBounds(line, &ascent, &descent, NULL);
+
+		CGContextSaveGState(ctx);
+		CGContextSetTextMatrix(ctx, CGAffineTransformMakeScale(1, -1));
+		CGContextSetTextPosition(ctx, pen, midY + (ascent - descent) / 2);
+		CTLineDraw(line, ctx);
+		CGContextRestoreGState(ctx);
+		CFRelease(line);
+		CFRelease(part);
+		pen += width;
+	}
 	CGColorRelease(color);
 	CGColorSpaceRelease(space);
 }
