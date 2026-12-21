@@ -28,7 +28,7 @@
 // list of programs is put back as it was). Needs a display (X11, or Wayland with
 // DARLING_APPKIT_BACKEND=wayland).
 // usage: darling_prefpane [seconds]: with an argument the Classic section stays on show that many
-// seconds, with a depth chosen for one program, for a photograph of the window
+// seconds, with a depth and a size chosen for one program, for a photograph of the window
 #import <Cocoa/Cocoa.h>
 #import <PreferencePanes/PreferencePanes.h>
 
@@ -238,7 +238,7 @@ int main(int argc, char **argv)
 		// the classic launcher's list of the programs it started: the test adds two programs of its own
 		CFPreferencesAppSynchronize((__bridge CFStringRef)kClassic);
 		id knownBefore = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("ClassicKnownPrograms"), (__bridge CFStringRef)kClassic));
-		for (NSString *key in @[ @"ClassicScreenDepth", @"ClassicScreenDepth.TSTa", @"ClassicScreenDepth.TSTb" ])
+		for (NSString *key in @[ @"ClassicScreenDepth", @"ClassicScreenDepth.TSTa", @"ClassicScreenDepth.TSTb", @"ClassicScreenSize", @"ClassicScreenSize.TSTa" ])
 			Run(@"/usr/bin/defaults", @[ @"delete", kClassic, key ], NULL);
 		NSMutableDictionary *known = [NSMutableDictionary dictionaryWithDictionary:[knownBefore isKindOfClass:[NSDictionary class]] ? knownBefore : @{}];
 		known[@"TSTb"] = @"Second Test Program";
@@ -402,10 +402,27 @@ int main(int argc, char **argv)
 		ChooseItem(first, 0);
 		ChooseItem(second, 0);
 		CHECK(DefaultsRead(kClassic, @"ClassicScreenDepth.TSTa") == nil && DefaultsRead(kClassic, @"ClassicScreenDepth.TSTb") == nil, "Same as for all programs removes the program's key");
+		NSPopUpButton *size = (NSPopUpButton *)Control(@"ClassicScreenSize", 0);
+		CHECK([size isKindOfClass:[NSPopUpButton class]] && [size numberOfItems] == 6 && [[[size itemAtIndex:0] title] isEqualToString:@"Automatic"]
+		      && [[[size itemAtIndex:2] title] isEqualToString:@"640 x 480"] && [size indexOfSelectedItem] == 0 && [size frame].origin.y > [depth frame].origin.y,
+		      "the size for every program, below the depth: Automatic, 512 x 342, 640 x 480, ...; unset is Automatic");
+		ChooseItem(size, 2);
+		CHECK([DefaultsRead(kClassic, @"ClassicScreenSize") isEqualToString:@"640x480"], "640 x 480 writes ClassicScreenSize 640x480: %s", [DefaultsRead(kClassic, @"ClassicScreenSize") UTF8String]);
+		ChooseItem(size, 0);
+		CHECK(DefaultsRead(kClassic, @"ClassicScreenSize") == nil, "Automatic removes ClassicScreenSize");
+		NSPopUpButton *firstSize = (NSPopUpButton *)Control(@"ClassicScreenSize.TSTa", 0);
+		CHECK(firstSize != nil && [firstSize numberOfItems] == 7, "a program's size popup: Same as for all programs, Automatic, then the sizes");
+		ChooseItem(firstSize, 3);
+		CHECK([DefaultsRead(kClassic, @"ClassicScreenSize.TSTa") isEqualToString:@"640x480"] && DefaultsRead(kClassic, @"ClassicScreenSize") == nil,
+		      "640 x 480 for one program writes ClassicScreenSize.TSTa only: %s", [DefaultsRead(kClassic, @"ClassicScreenSize.TSTa") UTF8String]);
+		ChooseItem(firstSize, 0);
+		CHECK(DefaultsRead(kClassic, @"ClassicScreenSize.TSTa") == nil, "Same as for all programs removes the program's size key");
 		if (argc > 1) {
 			ChooseItem(first, 5);
+			ChooseItem(firstSize, 3);
 			Spin(atof(argv[1]));
 			ChooseItem(first, 0);
+			ChooseItem(firstSize, 0);
 		}
 		if ([knownBefore isKindOfClass:[NSDictionary class]]) {
 			WriteDictionary(kClassic, @"ClassicKnownPrograms", knownBefore);
