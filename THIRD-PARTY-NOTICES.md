@@ -261,3 +261,13 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
   32-bit PowerPC library `/System/Library/Frameworks/Quesa.framework`, which PowerPC programs that import the
   QuickDraw 3D library are bound to (`DARLING_PPC` only). The GLU tessellation sources of Mesa, the samples and
   the other platforms in the Quesa repository are not built.
+
+
+## CMPH, `src/external/cmph` (submodule)
+
+- Source: <https://github.com/bonitao/cmph>, the C Minimal Perfect Hashing Library by Davi de Castro Reis, Djamel
+  Belazzougui, Fabiano Cupertino Botelho and Nivio Ziviani (its `AUTHORS`; the source files carry no copyright line);
+  tag v2.0.2, commit e5f83da75bfa5cf32c65615875c327de483fe64d, unmodified.
+- Licence: GNU LGPL (`src/external/cmph/LGPL-2`), one of the two that its `COPYING` offers, the other being MPL 1.1.
+  It bundles Bob Jenkins' 1996 hash function (`src/jenkins_hash.c`), free for any use by its own notice.
+- Use: `src/libcmph` builds `/usr/lib/libcmph.dylib` from it (`src/libcmph/PROVENANCE.md`).
