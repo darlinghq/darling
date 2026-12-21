@@ -55,19 +55,31 @@ int classic_screen_parse_size(const char *spec, int *width, int *height)
 	return 1;
 }
 
-int classic_screen_pick_size(const char *app, const char *global, int classic_screen, int powerpc, int *width, int *height)
+/* A size setting that asks for Automatic: "auto" or an empty string */
+static int size_is_auto(const char *spec)
+{
+	return spec && (!spec[0] || !strcmp(spec, "auto") || !strcmp(spec, "Auto") || !strcmp(spec, "AUTO"));
+}
+
+int classic_screen_colour_era_depth(int depth)
+{
+	return depth >= 4;
+}
+
+int classic_screen_pick_size(const char *app, const char *global, int classic_screen, int powerpc, int colour_era, int *width, int *height)
 {
 	int w, h;
 
-	if (classic_screen_parse_size(app, &w, &h) || classic_screen_parse_size(global, &w, &h)) {
+	/* "auto" for an application stops the lookup, as it does for the depth: the global size does not apply to it */
+	if (classic_screen_parse_size(app, &w, &h) || (!size_is_auto(app) && classic_screen_parse_size(global, &w, &h))) {
 		*width = w;
 		*height = h;
 		return 1;
 	}
-	/* the screen of the first Macs is the default of the classic screen of a 68K application; a PowerPC application was written for
-	   Macs whose screens were at least the 13-inch colour Mac's */
-	*width = classic_screen && !powerpc ? CLASSIC_SCREEN_WIDTH : CLASSIC_WINDOWED_WIDTH;
-	*height = classic_screen && !powerpc ? CLASSIC_SCREEN_HEIGHT : CLASSIC_WINDOWED_HEIGHT;
+	/* the screen of the first Macs is the default of the classic screen of a 68K application from before colour; a 68K application of
+	   the time of colour and a PowerPC application were written for Macs whose screens were at least the 13-inch colour Mac's (GUESS S2) */
+	*width = classic_screen && !powerpc && !colour_era ? CLASSIC_SCREEN_WIDTH : CLASSIC_WINDOWED_WIDTH;
+	*height = classic_screen && !powerpc && !colour_era ? CLASSIC_SCREEN_HEIGHT : CLASSIC_WINDOWED_HEIGHT;
 	return 0;
 }
 
@@ -371,9 +383,10 @@ static int colour_evidence(const struct routines *r, char *text, size_t size)
 	return any;
 }
 
-int classic_screen_depth_note(char *text, size_t size, const char *name, uint32_t creator, int depth, const char *evidence, int has_size)
+int classic_screen_depth_note(char *text, size_t size, const char *name, uint32_t creator, int depth, const char *evidence, int has_size,
+	int width, int height, int size_set)
 {
-	char who[32], why[160], code[5];
+	char who[32], why[160], code[5], screen[64];
 	int printable = creator_code(creator, code);
 
 	if (printable)
@@ -388,26 +401,27 @@ int classic_screen_depth_note(char *text, size_t size, const char *name, uint32_
 		snprintf(why, sizeof why, "it has a SIZE resource (it was written for MultiFinder or later)");
 	else
 		snprintf(why, sizeof why, "of its resources");
-	return snprintf(text, size, "classic: \"%s\" (%s) gets a %s screen because %s; choose another depth for %s in System Settings > Darling > Classic.\n",
-		name ? name : "", who, depth == 1 ? "black-and-white" : "256-colour", why, printable ? "it" : "all classic programs");
+	if (size_set && width && height)
+		snprintf(screen, sizeof screen, "%dx%d (as set)", width, height);
+	else if (size_set)
+		snprintf(screen, sizeof screen, "the display's size (as set)");
+	else
+		snprintf(screen, sizeof screen, "%dx%d", width, height);
+	return snprintf(text, size, "classic: \"%s\" (%s) gets a %s %s screen because %s; choose another depth or size for %s in System Settings > Darling > Classic.\n",
+		name ? name : "", who, screen, depth == 1 ? "black-and-white" : "256-colour", why, printable ? "it" : "all classic programs");
 }
 
-/* The depth of a 68K application: the setting (setting_depth) or, when it says automatic, the rule of classic_screen_auto_depth, which
-   is then reported on log as the one line of classic_screen_depth_note */
-static int choose_68k_depth(const struct routines *r, uint32_t creator, const char *name, int has_size, FILE *log)
+/* The depth of a 68K application: the setting (setting_depth) or, when it says automatic, the rule of classic_screen_auto_depth.
+   *automatic says which; evidence gets the colour resources found then (the line of classic_screen_depth_note is printed by the caller,
+   once the size is known) */
+static int choose_68k_depth(const struct routines *r, uint32_t creator, int has_size, char *evidence, size_t evidence_size, int *automatic)
 {
-	char evidence[128], note[512];
-	int depth = setting_depth(r, creator), colour;
+	int depth = setting_depth(r, creator);
 
-	if (depth != CLASSIC_DEPTH_AUTOMATIC)
+	*automatic = depth == CLASSIC_DEPTH_AUTOMATIC;
+	if (!*automatic)
 		return depth;
-	colour = colour_evidence(r, evidence, sizeof evidence);
-	depth = classic_screen_auto_depth(colour, has_size);
-	if (log) {
-		classic_screen_depth_note(note, sizeof note, name, creator, depth, evidence, has_size);
-		fputs(note, log);
-	}
-	return depth;
+	return classic_screen_auto_depth(colour_evidence(r, evidence, evidence_size), has_size);
 }
 
 /* The depth of ClassicScreenDepth.<creator>, else ClassicScreenDepth, for a PowerPC application: the screen is set to it (SetDepth) at
@@ -497,8 +511,8 @@ int classic_screen_choose(const char *path, const struct cfm_file *file, const s
 	enum classic_setting app = CLASSIC_SETTING_UNSET, global;
 	uint32_t creator;
 	uint16_t flags = 0;
-	int has_size, wanted, width, height, scale, depth = 0;
-	char key[48], app_spec[32], global_spec[32];
+	int has_size, wanted, width, height, scale, depth = 0, automatic = 0, size_set;
+	char key[48], app_spec[32], global_spec[32], evidence[128];
 	const char *size_app = NULL, *size_global = NULL;
 
 	if (depth_out)
@@ -513,8 +527,9 @@ int classic_screen_choose(const char *path, const struct cfm_file *file, const s
 	has_size = size_flags(&r, &flags);
 	wanted = classic_screen_wanted(app, global, has_size, flags);
 	/* the depth: a 68K application's is set by InitGraf (classic_init.h), a PowerPC application's here */
+	evidence[0] = 0;
 	if (!powerpc)
-		depth = choose_68k_depth(&r, creator, name, has_size, log);
+		depth = choose_68k_depth(&r, creator, has_size, evidence, sizeof evidence, &automatic);
 	if (depth_out)
 		*depth_out = depth;
 	/* the size and the scale: the application's own setting, then the one for every application */
@@ -522,7 +537,14 @@ int classic_screen_choose(const char *path, const struct cfm_file *file, const s
 		size_app = app_spec;
 	if (read_text(&r, CLASSIC_SCREEN_SIZE_KEY, global_spec, sizeof global_spec))
 		size_global = global_spec;
-	classic_screen_pick_size(size_app, size_global, wanted, powerpc, &width, &height);
+	size_set = classic_screen_pick_size(size_app, size_global, wanted, powerpc, !powerpc && classic_screen_colour_era_depth(depth), &width,
+		&height);
+	if (automatic && log) {
+		char note[512];
+
+		classic_screen_depth_note(note, sizeof note, name, creator, depth, evidence, has_size, width, height, size_set);
+		fputs(note, log);
+	}
 	if (!wanted) {
 		/* windows of the window system: the screen they sit in is of the size, not of the host display (0: the display's own) */
 		if (width && height)

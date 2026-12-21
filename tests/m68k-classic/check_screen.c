@@ -543,27 +543,33 @@ int main(void)
 	have_bndl = 0;
 
 	/* the decision helpers */
-	CHECK("pick: the application's size first", classic_screen_pick_size("640x480", "800x600", 0, 0, &w, &h) == 1 && w == 640 && h == 480);
-	CHECK("pick: then the global one", classic_screen_pick_size(NULL, "800x600", 0, 0, &w, &h) == 1 && w == 800 && h == 600);
-	CHECK("pick: an invalid one is passed over", classic_screen_pick_size("1x1", "800x600", 1, 0, &w, &h) == 1 && w == 800 && h == 600);
-	CHECK("pick: display", classic_screen_pick_size("display", "800x600", 1, 0, &w, &h) == 1 && w == 0 && h == 0);
-	CHECK("pick: the windowed default", classic_screen_pick_size(NULL, NULL, 0, 0, &w, &h) == 0 && w == 640 && h == 480);
-	CHECK("pick: the classic screen default", classic_screen_pick_size(NULL, NULL, 1, 0, &w, &h) == 0 && w == 512 && h == 342);
-	CHECK("pick: the classic screen default of a PowerPC application", classic_screen_pick_size(NULL, NULL, 1, 1, &w, &h) == 0 && w == 640 && h == 480);
-	CHECK("pick: a setting still wins for a PowerPC application", classic_screen_pick_size("800x600", NULL, 1, 1, &w, &h) == 1 && w == 800 && h == 600);
+	CHECK("pick: the application's size first", classic_screen_pick_size("640x480", "800x600", 0, 0, 0, &w, &h) == 1 && w == 640 && h == 480);
+	CHECK("pick: then the global one", classic_screen_pick_size(NULL, "800x600", 0, 0, 0, &w, &h) == 1 && w == 800 && h == 600);
+	CHECK("pick: an invalid one is passed over", classic_screen_pick_size("1x1", "800x600", 1, 0, 0, &w, &h) == 1 && w == 800 && h == 600);
+	CHECK("pick: display", classic_screen_pick_size("display", "800x600", 1, 0, 0, &w, &h) == 1 && w == 0 && h == 0);
+	CHECK("pick: the windowed default", classic_screen_pick_size(NULL, NULL, 0, 0, 0, &w, &h) == 0 && w == 640 && h == 480);
+	CHECK("pick: the classic screen default", classic_screen_pick_size(NULL, NULL, 1, 0, 0, &w, &h) == 0 && w == 512 && h == 342);
+	CHECK("pick: the classic screen default of a PowerPC application", classic_screen_pick_size(NULL, NULL, 1, 1, 0, &w, &h) == 0 && w == 640 && h == 480);
+	CHECK("pick: a setting still wins for a PowerPC application", classic_screen_pick_size("800x600", NULL, 1, 1, 0, &w, &h) == 1 && w == 800 && h == 600);
+	CHECK("pick: the classic screen default of a colour-era 68K application", classic_screen_pick_size(NULL, NULL, 1, 0, 1, &w, &h) == 0 && w == 640 && h == 480);
+	CHECK("pick: a setting wins over colour-era", classic_screen_pick_size(NULL, "800x600", 1, 0, 1, &w, &h) == 1 && w == 800 && h == 600);
+	CHECK("pick: auto for the application stops the lookup", classic_screen_pick_size("auto", "800x600", 1, 0, 0, &w, &h) == 0 && w == 512 && h == 342);
+	CHECK("colour era: depths 4 and more", !classic_screen_colour_era_depth(1) && !classic_screen_colour_era_depth(2) && classic_screen_colour_era_depth(4)
+		&& classic_screen_colour_era_depth(8) && classic_screen_colour_era_depth(32));
 	/* the depth of a 68K application: the setting, else Automatic; InitGraf sets it, so the launch does not call SetDepth */
 	reset();
 	CHECK("Automatic, no SIZE, no colour resource: 1 bit", choose() == 1 && chosen_depth == 1 && depth_calls == 0);
 	CHECK("Automatic says so in one line on the log", one_line()
-		&& !strcmp(logged, "classic: \"App\" (no creator code) gets a black-and-white screen because it has no colour resources and no SIZE "
-			"resource; choose another depth for all classic programs in System Settings > Darling > Classic.\n"));
+		&& !strcmp(logged, "classic: \"App\" (no creator code) gets a 512x342 black-and-white screen because it has no colour resources and no SIZE "
+			"resource; choose another depth or size for all classic programs in System Settings > Darling > Classic.\n"));
 	reset();
 	size_resource(size_0, &have_size_0, 0x0080);
 	CHECK("Automatic, a SIZE resource, no colour resource: 8 bits", choose() == 1 && chosen_depth == 8 && depth_calls == 0);
-	CHECK("the line names the SIZE resource", one_line() && strstr(logged, "256-colour screen because it has a SIZE resource") != NULL);
+	CHECK("the line names the SIZE resource", one_line() && strstr(logged, "640x480 256-colour screen because it has a SIZE resource") != NULL);
+	CHECK("Automatic, a SIZE resource: a 640x480 screen", begun_width == 640 && begun_height == 480);
 	reset();
 	strcpy(colour_type, "ppat");
-	CHECK("Automatic, a ppat, no SIZE: 8 bits", choose() == 1 && chosen_depth == 8);
+	CHECK("Automatic, a ppat, no SIZE: 8 bits", choose() == 1 && chosen_depth == 8 && begun_width == 640 && begun_height == 480);
 	CHECK("the line names the colour resources", one_line() && strstr(logged, "because it has colour resources (ppat)") != NULL);
 	{
 		static const char *const types[] = { "cicn", "clut", "pltt", "crsr", "icl4", "icl8", "ics4", "ics8", "wctb", "cctb", "dctb",
@@ -592,8 +598,8 @@ int main(void)
 	have_pict = 1;
 	CHECK("Automatic, a version 1 PICT, no SIZE: 1 bit", choose() == 1 && chosen_depth == 1 && released == 1);
 	reset();
-	CHECK("the line names the creator", choose_test() == 1 && strstr(logged, "(creator 'TEST') gets a black-and-white screen") != NULL
-		&& strstr(logged, "choose another depth for it in System Settings") != NULL);
+	CHECK("the line names the creator", choose_test() == 1 && strstr(logged, "(creator 'TEST') gets a 512x342 black-and-white screen") != NULL
+		&& strstr(logged, "choose another depth or size for it in System Settings") != NULL);
 	{
 		static const int depths[] = { 1, 2, 4, 8, 16, 32 };
 		unsigned i, number = 0, text = 0;
@@ -614,7 +620,27 @@ int main(void)
 	reset();
 	strcpy(colour_type, "clut");
 	set_pref(CLASSIC_SCREEN_DEPTH_KEY, K_NUMBER, 1, NULL);
-	CHECK("ClassicScreenDepth 1 beats colour resources", choose() == 1 && chosen_depth == 1 && logged[0] == 0);
+	CHECK("ClassicScreenDepth 1 beats colour resources, and keeps 512x342", choose() == 1 && chosen_depth == 1 && logged[0] == 0
+		&& begun_width == 512 && begun_height == 342);
+	reset();
+	set_pref(CLASSIC_SCREEN_DEPTH_KEY, K_NUMBER, 4, NULL);
+	CHECK("an explicit depth of 4 gives 640x480", choose() == 1 && chosen_depth == 4 && begun_width == 640 && begun_height == 480);
+	reset();
+	set_pref(CLASSIC_SCREEN_DEPTH_KEY, K_NUMBER, 2, NULL);
+	CHECK("an explicit depth of 2 keeps 512x342", choose() == 1 && chosen_depth == 2 && begun_width == 512 && begun_height == 342);
+	reset();
+	strcpy(colour_type, "clut");
+	set_pref(CLASSIC_SCREEN_SIZE_KEY, K_STRING, 0, "512x342");
+	CHECK("ClassicScreenSize 512x342 beats a colour-era program", choose() == 1 && chosen_depth == 8 && begun_width == 512 && begun_height == 342
+		&& strstr(logged, "512x342 (as set) 256-colour") != NULL);
+	reset();
+	strcpy(colour_type, "clut");
+	memcpy(bndl, "TEST", 4);
+	have_bndl = 1;
+	set_pref(CLASSIC_SCREEN_SIZE_KEY, K_STRING, 0, "800x600");
+	set_pref("ClassicScreenSize.TEST", K_STRING, 0, "auto");
+	CHECK("ClassicScreenSize.<creator> auto beats ClassicScreenSize: Automatic's 640x480", choose() == 1 && begun_width == 640 && begun_height == 480);
+	have_bndl = 0;
 	reset();
 	set_pref(CLASSIC_SCREEN_DEPTH_KEY, K_NUMBER, 24, NULL);
 	CHECK("a depth that is not one is Automatic", choose() == 1 && chosen_depth == 1 && one_line());
