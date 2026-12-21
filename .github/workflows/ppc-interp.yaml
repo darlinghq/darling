@@ -180,9 +180,16 @@ jobs:
           echo "::endgroup::"
         done
 
-    # Guards emu_engine.cpp referencing emu_linux_syscall_dispatch, which emu_syscall.c defines only under DARLING_EMU_GUEST_X86_64.
-    - name: Link mldr without the x86_64 guest
-      if: matrix.arch == 'aarch64'
+    # Guards emu_engine.cpp referencing emu_linux_syscall_dispatch, which emu_syscall.c defines only under
+    # DARLING_EMU_GUEST_X86_64. mldr_emu_backend_paths_test links that same pair (emu_engine.cpp with
+    # emu_syscall.c) and is the smallest target that does, so it reproduces the link failure; the mldr target
+    # itself cannot be built here, because mldr.c includes kern/cs_blobs.h, a symlink into the xnu submodule
+    # this job does not check out. The aarch64 job is the one that can fail: x86_64 hosts set
+    # DARLING_EMU_COMPAT32, which drops emu_engine.cpp from the build entirely. This watches the test target's
+    # source list, so an emu source added only to mldr's own non-compat32 branch is not covered by it.
+    - name: Link and run the emu engine without the x86_64 guest
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' && matrix.arch == 'aarch64' }}
       run: |
         cmake -S . -B build-no-x86_64-guest -DDARLING_BUILD_MACHO=OFF -DDARLING_EMU_GUESTS="i386;ppc"
-        cmake --build build-no-x86_64-guest --parallel "$(nproc)" --target mldr
+        cmake --build build-no-x86_64-guest --parallel "$(nproc)" --target mldr_emu_backend_paths_test
+        ctest --test-dir build-no-x86_64-guest -R '^mldr_emu_backend_paths$' --no-tests=error --output-on-failure
