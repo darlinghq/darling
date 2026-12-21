@@ -103,9 +103,15 @@ class Libffi(unittest.TestCase):
 
     def test_built_for_every_component_set(self):
         # the real lines of src/CMakeLists.txt, outside any if(): the unit is at column 0
-        block = re.search(r'^set\(darling_previous_component [^\n]*\n(?:[^\n]*\n)*?darling_add_unit\(libffi [^\n]*\n'
+        text = (ROOT / 'src/CMakeLists.txt').read_text()
+        match = re.search(r'^set\(darling_previous_component [^\n]*\n(?:[^\n]*\n)*?darling_add_unit\(libffi [^\n]*\n'
                           r'(?:#[^\n]*\n)*set\([^\n]*darling_previous_component[^\n]*\)$',
-                          (ROOT / 'src/CMakeLists.txt').read_text(), re.M).group(0)
+                          text, re.M)
+        block = match.group(0)
+        before = re.sub(r'#[^\n]*', '', text[:match.start()])
+        self.assertEqual(len(re.findall(r'^\s*if\s*\(', before, re.M | re.I)),
+                         len(re.findall(r'^\s*endif\s*\(', before, re.M | re.I)), 'libffi is inside an if()')
+
         with tempfile.TemporaryDirectory(prefix='darling-ffi-') as tmp:
             script = Path(tmp) / 'gate.cmake'
             script.write_text(
