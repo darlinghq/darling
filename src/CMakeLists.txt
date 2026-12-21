@@ -595,8 +595,11 @@ if (COMPONENT_cli)
 	darling_add_unit(libressl-2.6.5 external/libressl-2.6.5)
 endif()
 
+set(darling_previous_component ${CMAKE_INSTALL_DEFAULT_COMPONENT_NAME})
 set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "ffi")
 darling_add_unit(libffi external/libffi)
+# units further down that set no component of their own (vim, tools) keep theirs
+set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME ${darling_previous_component})
 
 if (COMPONENT_cli_dev)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "cli_dev")
