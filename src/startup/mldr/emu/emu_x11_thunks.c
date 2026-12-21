@@ -68,10 +68,11 @@ static int thunk_open_display(struct emu_i386_state* st, void* host_open)
 		snprintf(why, sizeof(why), "default screen %d of %d screens, only screen 0 of 1 is supported", hs.default_screen, hs.nscreens);
 		return open_refused(st, why);
 	}
-	const uint32_t visual32 = emu_arena32_alloc_shadow(1, EMU_SHADOW_X11_VISUAL, (void*)hs.root_visual, 0);
+	const uint32_t visual32 = emu_arena32_alloc_shadow(EMU_X11_VISUAL_GUEST_SIZE, EMU_SHADOW_X11_VISUAL, (void*)hs.root_visual, 0);
 	const uint32_t screen32 = visual32 ? emu_arena32_alloc_shadow(EMU_X11_SCREEN_GUEST_SIZE, EMU_SHADOW_X11_SCREEN, (void*)hs.screen0, visual32) : 0;
 	const uint32_t display32 = screen32 ? emu_arena32_alloc_shadow(EMU_X11_DISPLAY_GUEST_SIZE, EMU_SHADOW_X11_DISPLAY, host, screen32) : 0;
-	if (!display32 || emu_x11_screen_to_guest(hs.screen0, (void*)(uintptr_t)screen32, visual32) != 0 ||
+	if (!display32 || emu_x11_visual_to_guest(hs.root_visual, (void*)(uintptr_t)visual32) != 0 ||
+	    emu_x11_screen_to_guest(hs.screen0, (void*)(uintptr_t)screen32, visual32) != 0 ||
 	    emu_x11_display_to_guest(host, (void*)(uintptr_t)display32, screen32) != 0) {
 		if (display32)
 			(void)emu_arena32_free(display32, true);

@@ -31,7 +31,6 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <stdio.h>
 #include <X11/Xlib.h>
-#include <X11/Xutil.h>
 
 static void say(const char* s)
 {
@@ -60,8 +59,8 @@ int main(int argc, char** argv)
 	const VisualID id = XVisualIDFromVisual(DefaultVisual(d, 0));
 	printf("x11min: root visual id 0x%lx\n", (unsigned long)id);
 	fflush(stdout);
-	if (id == 0) {
-		say("x11min: FAIL, the root visual has no id");
+	if (id == 0 || id != XVisualIDFromVisual(XDefaultVisual(d, 0))) {
+		say("x11min: FAIL, the root visual id differs from the host's own answer");
 		return 1;
 	}
 

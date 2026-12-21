@@ -1176,19 +1176,19 @@ static void* g2h_ptr(struct conv* c, uint16_t ptr_type, uint32_t gv, uint32_t co
 		keep);
 }
 
-// The shadow kind a described pointee type stands for, 0 for any other type
+// The shadow kind a described pointee type stands for, EMU_SHADOW_NONE for any other type
 static enum emu_shadow_kind shadow_kind_of(const struct emu_hl_library* lib, uint16_t pointee)
 {
 	const char* n = ty(lib, pointee)->name;
 	if (n == NULL)
-		return 0;
+		return EMU_SHADOW_NONE;
 	if (strcmp(n, "struct _XDisplay") == 0)
 		return EMU_SHADOW_X11_DISPLAY;
 	if (strcmp(n, "Screen") == 0)
 		return EMU_SHADOW_X11_SCREEN;
 	if (strcmp(n, "Visual") == 0)
 		return EMU_SHADOW_X11_VISUAL;
-	return 0;
+	return EMU_SHADOW_NONE;
 }
 
 static void* g2h_ptr_to(struct conv* c, uint16_t pointee, bool readonly, uint32_t gv, uint32_t count, bool keep)
@@ -1214,7 +1214,7 @@ static void* g2h_ptr_to(struct conv* c, uint16_t pointee, bool readonly, uint32_
 	// a guest shadow of a host object (the Display, Screen and Visual of the XOpenDisplay thunk) is that object
 	const enum emu_shadow_kind shadow = shadow_kind_of(lib, pointee);
 	void* object;
-	if (shadow != 0 && emu_arena32_shadow_get(gv, shadow, &object, NULL))
+	if (shadow != EMU_SHADOW_NONE && emu_arena32_shadow_get(gv, shadow, &object, NULL))
 		return object;
 	if (pt->kind == EMU_HL_OPAQUE) {
 		const struct twin* t = find_containing(gv, false);

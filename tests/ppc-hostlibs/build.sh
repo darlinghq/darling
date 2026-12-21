@@ -11,7 +11,7 @@
 # The libraries' headers are the host's (/usr/include), after the guest's C library headers, as for i386. The outputs
 # are <output directory>/ppc_host_libs, ppc_x11, ppc_x11_min, ppc_dbus, ppc_gl, ppc_pulse, ppc_pulse_api_reuse, ppc_wayland and
 # ppc_xkb_cursor. Run them in the guest (DARLING_EMU_GUESTS has
-# ppc): `darling shell <output>/ppc_host_libs`, `darling shell <output>/ppc_x11 :99` (an X server on display :99),
+# ppc): `darling shell <output>/ppc_host_libs`, `darling shell <output>/ppc_x11 :99` (an X server on display :99), `darling shell <output>/ppc_x11_min :99` (ditto),
 # `darling shell <output>/ppc_dbus <bus address>` (a private dbus-daemon's) and `darling shell <output>/ppc_gl` (Mesa's
 # surfaceless EGL platform) and `darling shell <output>/ppc_pulse` (a PulseAudio or PipeWire server) print a line for each check and a PASS line at the end.
 # ppc_pulse_api_reuse needs no server.

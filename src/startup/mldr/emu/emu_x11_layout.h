@@ -1,7 +1,7 @@
 #ifndef _MLDR_EMU_X11_LAYOUT_H_
 #define _MLDR_EMU_X11_LAYOUT_H_
 
-// The i386 (ILP32) copy of the Display and Screen fields an i386 guest reads through Xlib.h macros, filled from the LP64
+// The i386 (ILP32) copy of the Display, Screen and Visual fields an i386 guest reads through Xlib.h macros, filled from the LP64
 // host structs. mldr never includes Xlib.h: tests/mldr/emu-x11-layout-probe.sh checks these offsets against the real headers.
 
 #include <stdint.h>
@@ -43,6 +43,18 @@
 	F(Screen, root_depth, INT, 56, 36, 0) \
 	F(Screen, root_visual, PTR, EMU_X11_HOFF_SCREEN_ROOT_VISUAL, 40, 0)
 
+#define EMU_X11_VISUAL_HOST_SIZE 56
+#define EMU_X11_VISUAL_GUEST_SIZE 32
+#define EMU_X11_VISUAL_FIELDS(F) \
+	F(Visual, ext_data, PTR, 0, 0, 0) \
+	F(Visual, visualid, ULONG, 8, 4, 0) \
+	F(Visual, class, INT, 16, 8, 0) \
+	F(Visual, red_mask, ULONG, 24, 12, 0) \
+	F(Visual, green_mask, ULONG, 32, 16, 0) \
+	F(Visual, blue_mask, ULONG, 40, 20, 0) \
+	F(Visual, bits_per_rgb, INT, 48, 24, 0) \
+	F(Visual, map_entries, INT, 52, 28, 0)
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -60,6 +72,8 @@ int emu_x11_host_screens(const void* host_display, struct emu_x11_host_screens* 
 // when a host ULONG field exceeds 32 bits (the guest buffer is then unspecified), or -EINVAL on NULL.
 int emu_x11_display_to_guest(const void* host, void* guest, uint32_t screens32);
 int emu_x11_screen_to_guest(const void* host, void* guest, uint32_t root_visual32);
+// ext_data is left NULL: the guest has no copy of the host's extension list.
+int emu_x11_visual_to_guest(const void* host, void* guest);
 
 // Rewrites only `request`, the Display field that changes after every host Xlib call; same errors.
 int emu_x11_display_refresh(const void* host, void* guest);
