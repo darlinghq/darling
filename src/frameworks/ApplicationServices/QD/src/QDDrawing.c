@@ -198,6 +198,15 @@ static uint16_t luminance(RGBColor c)
 	return (uint16_t) ((299u * c.red + 587u * c.green + 114u * c.blue) / 1000u);
 }
 
+// The pixel value of the gray level of a color in an indexed map of fewer than 8 bits that has no color table: the nearest value of
+// the default ramp, where 0 is white and the last value is black. At 1 bit a color whose luminance is below half is black, so RGB red
+// (a luminance of about a quarter) is black and not white. Imaging With QuickDraw, "Color Tables": a pixel takes the nearest color of
+// the table, and the standard tables of 1, 2 and 4 bits run from white to black.
+static unsigned gray_index(RGBColor c, unsigned mask)
+{
+	return ((0xFFFFu - luminance(c)) * mask + 0x7FFFu) / 0xFFFFu;
+}
+
 // The color of an index in a color table: an entry of a table that is indexed by position (the device flag), or the
 // entry with that value
 static Boolean ctab_color(CTabHandle t, unsigned index, RGBColor *c)
@@ -282,7 +291,7 @@ unsigned QDPortNearestIndex(const struct QDPort *p, RGBColor c)
 	unsigned mask = (1u << p->pixMap.pixelSize) - 1;
 	if (p->pixMap.pmTable && *p->pixMap.pmTable)
 		return ctab_nearest(p->pixMap.pmTable, c) & mask;
-	return (0xFFFF - luminance(c)) * mask / 0xFFFF;
+	return gray_index(c, mask);
 }
 
 static void store(struct QDPort *p, uint8_t *a, int shift, RGBColor c)
@@ -294,7 +303,7 @@ static void store(struct QDPort *p, uint8_t *a, int shift, RGBColor c)
 		if (p->pixMap.pmTable && *p->pixMap.pmTable)
 			index = ctab_nearest(p->pixMap.pmTable, c) & mask;
 		else
-			index = (0xFFFF - luminance(c)) * mask / 0xFFFF;
+			index = gray_index(c, mask);
 		a[0] = (uint8_t) ((a[0] & ~(mask << shift)) | (index << shift));
 	} else if (p->pixMap.pixelSize == 8) {
 		// with a color table: its nearest entry; without one 8-bit gray, where 0 is white
@@ -582,8 +591,18 @@ static RGBColor classic(long color)
 	}
 }
 
-void ForeColor(long color) { struct QDPort *p = current(); if (p) { p->fgColor = classic(color); QDRecordColor(p, true, &p->fgColor); } }
-void BackColor(long color) { struct QDPort *p = current(); if (p) { p->bkColor = classic(color); QDRecordColor(p, false, &p->bkColor); } }
+// The color that ForeColor and BackColor give a port: on a black-and-white (1-bit) port every color of the eight other than white is
+// black (Imaging With QuickDraw, "ForeColor": all nonwhite colors appear as black on black-and-white screens), including the light
+// ones (yellow) that the nearest of black and white would make white.
+static RGBColor classic_for(const struct QDPort *p, long color)
+{
+	if (p->pixMap.pixelSize == 1 && color != 30)
+		return kRGBBlack;
+	return classic(color);
+}
+
+void ForeColor(long color) { struct QDPort *p = current(); if (p) { p->fgColor = classic_for(p, color); QDRecordColor(p, true, &p->fgColor); } }
+void BackColor(long color) { struct QDPort *p = current(); if (p) { p->bkColor = classic_for(p, color); QDRecordColor(p, false, &p->bkColor); } }
 
 // ---------------------------------------------------------------- text state
 
