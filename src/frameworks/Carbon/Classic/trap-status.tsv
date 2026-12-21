@@ -710,6 +710,7 @@ DisposeWindow	darling		fn=classic_DisposeWindow ptrs=none
 CloseWindow	darling	Darling has no CloseWindow: the window is disposed of and the application's storage stays (classic_windows.c)	fn=classic_CloseWindow ptrs=none
 BeginUpdate	darling		ptrs=none
 EndUpdate	darling		ptrs=none
+CheckUpdate	darling	checks the existing Window Manager update regions (MacWindows.c)	ptrs=none
 FindWindow	darling		fn=classic_FindWindow ptrs=none
 DragWindow	darling		ptrs=none
 SetWTitle	darling		ptrs=none
