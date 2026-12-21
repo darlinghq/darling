@@ -2,6 +2,7 @@
 #define __MIDIServices_h__
 
 #include <CoreFoundation/CoreFoundation.h>
+#include <stdint.h>
 
 /* Identification */
 extern const CFStringRef kMIDIPropertyName                        API_AVAILABLE(macos(10.0));
@@ -82,5 +83,32 @@ extern const CFStringRef kMIDIPropertyTransmitsNotes              API_AVAILABLE(
 /* Program Changes */
 extern const CFStringRef kMIDIPropertyReceivesProgramChanges      API_AVAILABLE(macos(10.2));
 extern const CFStringRef kMIDIPropertyTransmitsProgramChanges     API_AVAILABLE(macos(10.2));
+
+/* Structures */
+
+typedef UInt64 MIDITimeStamp;
+
+#pragma pack(push, 4)
+struct MIDIPacket
+{
+	MIDITimeStamp timeStamp;
+	UInt16 length;
+	Byte data[256];
+};
+typedef struct MIDIPacket MIDIPacket;
+
+struct MIDIPacketList
+{
+	UInt32 numPackets;
+	MIDIPacket packet[1];
+};
+typedef struct MIDIPacketList MIDIPacketList;
+#pragma pack(pop)
+
+#if defined(__arm__) || defined(__aarch64__)
+#define MIDIPacketNext(pkt)	((MIDIPacket *)(((uintptr_t)(&(pkt)->data[(pkt)->length]) + 3) & ~3))
+#else
+#define MIDIPacketNext(pkt)	((MIDIPacket *)&(pkt)->data[(pkt)->length])
+#endif
 
 #endif // __MIDIServices_h__
