@@ -17,24 +17,19 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 /* Exports whose call shape, enum values or results are not fixed by public data: see "Probe data
- * needed" in the PR. They keep the export surface complete and say so on stderr (once per symbol)
- * instead of returning plausible-looking invented values. They return 0/NULL; callers that expect
- * an object (token, set, string) must handle NULL until the call shapes are probed. */
+ * needed" in PROVENANCE.md. They keep the export surface complete and return NULL, so callers that
+ * expect an object must handle NULL until the call shapes are probed. */
+static int verbose = 0;
+__attribute__((constructor)) static void initme(void) {
+	verbose = getenv("STUB_VERBOSE") != NULL;
+}
 #define CEM_NEEDS_PROBE(name) \
-	uintptr_t name(void); \
-	uintptr_t name(void) \
-	{ \
-		static int reported; \
-		if (!reported) { \
-			reported = 1; \
-			fprintf(stderr, "CoreEmoji: " #name " is not implemented (needs Mac probe data)\n"); \
-		} \
-		return 0; \
-	}
+	void* name(void); \
+	void* name(void) { if (verbose) puts("STUB: " #name " called"); return NULL; }
 
 CEM_NEEDS_PROBE(CEMCopyEmojiTokens)
 CEM_NEEDS_PROBE(CEMCreateEmojiCharacterSet)
