@@ -233,19 +233,51 @@ static long sys_brk(struct emu_i386_state* st, const uint32_t a[6])
 	return r;
 }
 
-static long iov_call(long host_nr, const uint32_t a[6], uint64_t pos)
+// Reads count 32-bit iovecs at guest address addr and widens them into host.
+static long iov_in(uint32_t addr, uint32_t count, struct iovec host[EMU_I386_IOV_MAX])
 {
 	struct i386_iovec guest[EMU_I386_IOV_MAX];
-	struct iovec host[EMU_I386_IOV_MAX];
-	if (a[2] > EMU_I386_IOV_MAX)
+	if (count > EMU_I386_IOV_MAX)
 		return -EINVAL;
-	long rc = copy_in(guest, a[1], a[2] * sizeof(guest[0]));
+	long rc = copy_in(guest, addr, count * sizeof(guest[0]));
 	if (rc != 0)
 		return rc;
-	rc = emu_iovec_i386_to_host(guest, host, a[2]);
+	return emu_iovec_i386_to_host(guest, host, count);
+}
+
+static long iov_call(long host_nr, const uint32_t a[6], uint64_t pos)
+{
+	struct iovec host[EMU_I386_IOV_MAX];
+	long rc = iov_in(a[1], a[2], host);
 	if (rc != 0)
 		return rc;
 	return emu_guest_host_syscall(host_nr, (int32_t)a[0], HPTR(host), a[2], (int64_t)pos, 0, 0);
+}
+
+// process_vm_readv/writev: the kernel decides which pids may be reached (ptrace access), as on a Linux i386 host.
+static long process_vm_call(long host_nr, const uint32_t a[6])
+{
+	struct iovec local[EMU_I386_IOV_MAX];
+	struct iovec remote[EMU_I386_IOV_MAX];
+	long rc = iov_in(a[1], a[2], local);
+	if (rc != 0)
+		return rc;
+	rc = iov_in(a[3], a[4], remote);
+	if (rc != 0)
+		return rc;
+	return emu_guest_host_syscall(host_nr, (int32_t)a[0], HPTR(local), a[2], HPTR(remote), a[4], a[5]);
+}
+
+static long sys_process_vm_readv(struct emu_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return process_vm_call(SYS_process_vm_readv, a);
+}
+
+static long sys_process_vm_writev(struct emu_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	return process_vm_call(SYS_process_vm_writev, a);
 }
 
 static long sys_readv(struct emu_i386_state* st, const uint32_t a[6])
@@ -2174,6 +2206,8 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	CUSTOM(333, "preadv", sys_preadv),
 	CUSTOM(334, "pwritev", sys_pwritev),
 	CUSTOM(340, "prlimit64", sys_prlimit64),
+	CUSTOM(347, "process_vm_readv", sys_process_vm_readv),
+	CUSTOM(348, "process_vm_writev", sys_process_vm_writev),
 	DIRECT(344, "syncfs", SYS_syncfs),
 	CUSTOM(353, "renameat2", sys_renameat),
 	CUSTOM(437, "openat2", sys_openat2),
