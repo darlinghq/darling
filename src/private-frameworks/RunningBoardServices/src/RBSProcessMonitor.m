@@ -17,6 +17,8 @@
 @implementation RBSProcessPredicate
 + (RBSProcessPredicate *)predicateMatchingHandle:(RBSProcessHandle *)process
 {
+	if (!process)
+		return nil;
 	RBSProcessPredicate *predicate = [[[self alloc] init] autorelease];
 	predicate->_handle = [process retain];
 	return predicate;
@@ -58,43 +60,44 @@
 }
 @end
 
-// Receives the configurator block's calls; not part of the declared interface.
-@interface RBSDarlingProcessMonitorConfiguration : NSObject <RBSProcessMonitorConfiguring>
-@property (nonatomic, copy) NSArray<RBSProcessPredicate *> *predicates;
-@property (nonatomic, copy) RBSProcessStateDescriptor *stateDescriptor;
-@property (nonatomic, copy) RBSProcessUpdateHandler updateHandler;
-@end
+static char monitorQueueKey;
 
-@implementation RBSDarlingProcessMonitorConfiguration
-@synthesize predicates = _predicates;
-@synthesize stateDescriptor = _stateDescriptor;
-@synthesize updateHandler = _updateHandler;
-
-- (void)dealloc
-{
-	[_predicates release];
-	[_stateDescriptor release];
-	[_updateHandler release];
-	[super dealloc];
-}
+@interface RBSProcessMonitor () <RBSProcessMonitorConfiguring>
 @end
 
 @implementation RBSProcessMonitor
 
-+ (instancetype)monitorWithConfiguration:(RBSProcessMonitorConfigurator)block
+- (void)setPredicates:(NSArray<RBSProcessPredicate *> *)predicates
 {
-	RBSDarlingProcessMonitorConfiguration *config = [[[RBSDarlingProcessMonitorConfiguration alloc] init] autorelease];
-	if (block)
-		block(config);
+	[_predicates autorelease];
+	_predicates = [predicates copy];
+}
 
+- (void)setStateDescriptor:(RBSProcessStateDescriptor *)descriptor
+{
+	[_stateDescriptor autorelease];
+	_stateDescriptor = [descriptor copy];
+}
+
+- (void)setUpdateHandler:(RBSProcessUpdateHandler)block
+{
+	[_updateHandler autorelease];
+	_updateHandler = [block copy];
+}
+
++ (instancetype)monitorWithConfiguration:(NS_NOESCAPE RBSProcessMonitorConfigurator)block
+{
 	RBSProcessMonitor *monitor = [[[self alloc] init] autorelease];
-	monitor->_predicates = [config.predicates copy];
-	monitor->_stateDescriptor = [config.stateDescriptor copy];
-	monitor->_updateHandler = [config.updateHandler copy];
+	if (block)
+		block(monitor);
 	monitor->_queue = dispatch_queue_create("RBSProcessMonitor", DISPATCH_QUEUE_SERIAL);
+	dispatch_queue_set_specific(monitor->_queue, &monitorQueueKey, monitor, NULL);
 
 	// Only process exit is observable with public APIs (kqueue EVFILT_PROC via
 	// dispatch); no initial update is delivered, state changes need the daemon.
+	// The blocks hold the monitor unretained (no cycle); -dealloc drains the
+	// queue before the monitor goes away.
+	__block RBSProcessMonitor *unretained = monitor;
 	NSMutableArray *sources = [NSMutableArray array];
 	for (RBSProcessPredicate *predicate in monitor->_predicates) {
 		RBSProcessHandle *handle = predicate->_handle;
@@ -102,11 +105,12 @@
 		                                                  DISPATCH_PROC_EXIT, monitor->_queue);
 		__block BOOL delivered = NO;
 		void (^deliver)(void) = ^{
-			RBSProcessUpdateHandler handler = monitor->_updateHandler;
-			if (delivered || !handler)
+			RBSProcessMonitor *m = unretained;
+			RBSProcessUpdateHandler handler = m->_updateHandler;
+			if (delivered || !handler || __atomic_load_n(&m->_invalidated, __ATOMIC_ACQUIRE))
 				return;
 			delivered = YES;
-			handler(monitor, handle, [RBSProcessStateUpdate updateForProcess:handle state:[handle currentState]]);
+			handler(m, handle, [RBSProcessStateUpdate updateForProcess:handle state:[handle currentState]]);
 		};
 		dispatch_source_set_event_handler(source, deliver);
 		dispatch_resume(source);
@@ -119,15 +123,13 @@
 	return monitor;
 }
 
+// Sets the flag synchronously (safe from inside the handler); sources are
+// cancelled on the queue. Callbacks already running are not interrupted.
 - (void)invalidate
 {
-	NSArray *sources = _sources;
-	dispatch_async(_queue, ^{
-		for (dispatch_source_t source in sources)
-			dispatch_source_cancel(source);
-		[_updateHandler release];
-		_updateHandler = nil;
-	});
+	__atomic_store_n(&_invalidated, 1, __ATOMIC_RELEASE);
+	for (dispatch_source_t source in _sources)
+		dispatch_source_cancel(source);
 }
 
 - (id)copyWithZone:(NSZone *)zone
@@ -137,11 +139,15 @@
 
 - (void)dealloc
 {
+	[self invalidate];
+	if (_queue && dispatch_get_specific(&monitorQueueKey) != self)
+		dispatch_sync(_queue, ^{});
 	[_predicates release];
 	[_stateDescriptor release];
 	[_updateHandler release];
 	[_sources release];
-	dispatch_release(_queue);
+	if (_queue)
+		dispatch_release(_queue);
 	[super dealloc];
 }
 @end

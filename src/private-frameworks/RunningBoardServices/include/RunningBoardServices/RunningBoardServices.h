@@ -4,6 +4,10 @@
 
 #pragma once
 
+// The pre-existing declarations below carry no nullability annotations.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wnullability-completeness"
+
 #import <Foundation/NSArray.h>
 #import <Foundation/NSDate.h>
 #import <Foundation/NSObject.h>
@@ -67,6 +71,8 @@ typedef void (^RBSAssertionInvalidationHandler)(RBSAssertion *, NSError *);
 
 // Process model. Only what WebKit's RunningBoardServicesSPI.h declares.
 
+NS_ASSUME_NONNULL_BEGIN
+
 @interface RBSProcessIdentifier : NSObject {
 @package
 	pid_t _pid;
@@ -88,7 +94,7 @@ typedef NS_ENUM(uint8_t, RBSTaskState) {
 	NSString *_environment;
 }
 @property (nonatomic, readonly, copy) NSString *endowmentNamespace;
-@property (nonatomic, readonly, copy) NSString *environment;
+@property (nonatomic, readonly, copy, nullable) NSString *environment;
 @end
 
 @interface RBSProcessState : NSObject {
@@ -99,7 +105,7 @@ typedef NS_ENUM(uint8_t, RBSTaskState) {
 }
 @property (nonatomic, readonly, assign) RBSTaskState taskState;
 @property (nonatomic, readonly, copy) NSSet<NSString *> *endowmentNamespaces;
-@property (nonatomic, readonly, copy) NSSet<RBSProcessEndowmentInfo *> *endowmentInfos;
+@property (nonatomic, readonly, copy, nullable) NSSet<RBSProcessEndowmentInfo *> *endowmentInfos;
 @end
 
 @interface RBSProcessLimitations : NSObject {
@@ -113,6 +119,7 @@ typedef NS_ENUM(uint8_t, RBSTaskState) {
 @package
 	pid_t _pid;
 	uint64_t _identity;
+	audit_token_t _auditToken;
 }
 + (RBSProcessHandle *)handleForIdentifier:(RBSProcessIdentifier *)identifier error:(NSError **)outError;
 + (RBSProcessHandle *)currentProcess;
@@ -120,7 +127,7 @@ typedef NS_ENUM(uint8_t, RBSTaskState) {
 @property (nonatomic, readonly, assign, getter=isManaged) BOOL managed;
 @property (nonatomic, readonly, strong) RBSProcessState *currentState;
 @property (nonatomic, readonly, strong) RBSProcessLimitations *activeLimitations;
-@property (nonatomic, readonly, strong) RBSProcessHandle *hostProcess;
+@property (nonatomic, readonly, strong, nullable) RBSProcessHandle *hostProcess;
 @property (nonatomic, readonly, assign) audit_token_t auditToken;
 @end
 
@@ -130,7 +137,7 @@ typedef NS_ENUM(uint8_t, RBSTaskState) {
 	RBSProcessState *_state;
 }
 @property (nonatomic, readonly, strong) RBSProcessHandle *process;
-@property (nonatomic, readonly, strong) RBSProcessState *state;
+@property (nonatomic, readonly, strong, nullable) RBSProcessState *state;
 @end
 
 @class RBSProcessMonitor, RBSProcessPredicate, RBSProcessStateDescriptor;
@@ -145,9 +152,9 @@ typedef void (^RBSProcessUpdateHandler)(RBSProcessMonitor *monitor, RBSProcessHa
 @end
 
 @protocol RBSProcessMonitorConfiguring
-- (void)setPredicates:(NSArray<RBSProcessPredicate *> *)predicates;
-- (void)setStateDescriptor:(RBSProcessStateDescriptor *)descriptor;
-- (void)setUpdateHandler:(RBSProcessUpdateHandler)block;
+- (void)setPredicates:(nullable NSArray<RBSProcessPredicate *> *)predicates;
+- (void)setStateDescriptor:(nullable RBSProcessStateDescriptor *)descriptor;
+- (void)setUpdateHandler:(nullable RBSProcessUpdateHandler)block;
 @end
 
 @interface RBSProcessMonitor : NSObject <NSCopying> {
@@ -156,9 +163,10 @@ typedef void (^RBSProcessUpdateHandler)(RBSProcessMonitor *monitor, RBSProcessHa
 	RBSProcessStateDescriptor *_stateDescriptor;
 	RBSProcessUpdateHandler _updateHandler;
 	NSArray *_sources;
+	int _invalidated;
 	dispatch_queue_t _queue;
 }
-+ (instancetype)monitorWithConfiguration:(RBSProcessMonitorConfigurator)block;
++ (instancetype)monitorWithConfiguration:(NS_NOESCAPE RBSProcessMonitorConfigurator)block;
 - (void)invalidate;
 @end
 
@@ -186,5 +194,9 @@ typedef NS_OPTIONS(NSUInteger, RBSProcessStateValues) {
 }
 + (instancetype)descriptor;
 @property (nonatomic, readwrite, assign) RBSProcessStateValues values;
-@property (nonatomic, readwrite, copy) NSArray<NSString *> *endowmentNamespaces;
+@property (nonatomic, readwrite, copy, nullable) NSArray<NSString *> *endowmentNamespaces;
 @end
+
+NS_ASSUME_NONNULL_END
+
+#pragma clang diagnostic pop

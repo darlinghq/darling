@@ -90,6 +90,45 @@ static BOOL processExists(pid_t pid)
 	return pid > 0 && (kill(pid, 0) == 0 || errno == EPERM);
 }
 
+// Every field -1: no field of an unknown token may read as a valid id (0 is root).
+static audit_token_t invalidAuditToken(void)
+{
+	audit_token_t token;
+	for (int i = 0; i < 8; i++)
+		token.val[i] = (unsigned)-1;
+	return token;
+}
+
+static audit_token_t captureAuditToken(pid_t pid)
+{
+	audit_token_t token;
+	mach_msg_type_number_t count = TASK_AUDIT_TOKEN_COUNT;
+	mach_port_t task = MACH_PORT_NULL;
+	BOOL isSelf = pid == getpid();
+	BOOL haveTask = isSelf;
+	if (isSelf)
+		task = mach_task_self();
+	else
+		haveTask = task_for_pid(mach_task_self(), pid, &task) == KERN_SUCCESS;
+	kern_return_t kr = haveTask ? task_info(task, TASK_AUDIT_TOKEN, (task_info_t)&token, &count) : KERN_FAILURE;
+	if (haveTask && !isSelf)
+		mach_port_deallocate(mach_task_self(), task);
+	if (kr == KERN_SUCCESS)
+		return token;
+
+	// No task right: credentials from libproc; auid, asid and pidversion have no public source.
+	token = invalidAuditToken();
+	struct proc_bsdinfo info;
+	if (proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof(info)) == sizeof(info)) {
+		token.val[1] = info.pbi_uid;
+		token.val[2] = info.pbi_gid;
+		token.val[3] = info.pbi_ruid;
+		token.val[4] = info.pbi_rgid;
+		token.val[5] = (unsigned)pid;
+	}
+	return token;
+}
+
 @implementation RBSProcessHandle
 @synthesize pid = _pid;
 
@@ -104,6 +143,7 @@ static BOOL processExists(pid_t pid)
 	RBSProcessHandle *handle = [[[self alloc] init] autorelease];
 	handle->_pid = pid;
 	handle->_identity = RBSProcessUniqueIdentity(pid);
+	handle->_auditToken = captureAuditToken(pid);
 	return handle;
 }
 
@@ -119,7 +159,7 @@ static BOOL processExists(pid_t pid)
 
 - (BOOL)isLive
 {
-	return processExists(_pid) && (_identity == 0 || _identity == RBSProcessUniqueIdentity(_pid));
+	return processExists(_pid) && _identity != 0 && _identity == RBSProcessUniqueIdentity(_pid);
 }
 
 - (RBSProcessState *)currentState
@@ -130,10 +170,10 @@ static BOOL processExists(pid_t pid)
 	BOOL haveInfo = [self isLive] && proc_pidinfo(_pid, PROC_PIDTBSDINFO, 0, &info, sizeof(info)) == sizeof(info);
 	if (haveInfo && info.pbi_status == SZOMB) // exited, not yet reaped
 		state->_taskState = RBSTaskStateNone;
-	else if (haveInfo && info.pbi_status == SSTOP)
+	else if (haveInfo && info.pbi_status == SSTOP) // P12: SIGSTOP and ptrace stops map to RunningSuspended (invented)
 		state->_taskState = RBSTaskStateRunningSuspended;
 	else
-		state->_taskState = [self isLive] ? RBSTaskStateRunningUnknown : RBSTaskStateNone;
+		state->_taskState = [self isLive] ? RBSTaskStateRunningUnknown : RBSTaskStateNone; // P12: live maps to RunningUnknown (invented)
 	return state;
 }
 
@@ -149,32 +189,7 @@ static BOOL processExists(pid_t pid)
 
 - (audit_token_t)auditToken
 {
-	audit_token_t token;
-	mach_msg_type_number_t count = TASK_AUDIT_TOKEN_COUNT;
-	mach_port_t task = MACH_PORT_NULL;
-	BOOL haveTask = _pid == getpid();
-	if (haveTask)
-		task = mach_task_self();
-	else
-		haveTask = task_for_pid(mach_task_self(), _pid, &task) == KERN_SUCCESS;
-	if (haveTask && task_info(task, TASK_AUDIT_TOKEN, (task_info_t)&token, &count) == KERN_SUCCESS) {
-		if (_pid != getpid())
-			mach_port_deallocate(mach_task_self(), task);
-		return token;
-	}
-	if (haveTask && _pid != getpid())
-		mach_port_deallocate(mach_task_self(), task);
-
-	// No task right: fill what libproc reports, -1 where no public source exists.
-	token = (audit_token_t){{(unsigned)-1, 0, 0, 0, 0, (unsigned)_pid, (unsigned)-1, 0}};
-	struct proc_bsdinfo info;
-	if (proc_pidinfo(_pid, PROC_PIDTBSDINFO, 0, &info, sizeof(info)) == sizeof(info)) {
-		token.val[1] = info.pbi_uid;
-		token.val[2] = info.pbi_gid;
-		token.val[3] = info.pbi_ruid;
-		token.val[4] = info.pbi_rgid;
-	}
-	return token;
+	return [self isLive] ? _auditToken : invalidAuditToken();
 }
 
 - (BOOL)isEqual:(id)object
@@ -184,7 +199,7 @@ static BOOL processExists(pid_t pid)
 	if (![object isKindOfClass:[RBSProcessHandle class]])
 		return NO;
 	RBSProcessHandle *other = object;
-	return _pid == other->_pid && _identity == other->_identity;
+	return _identity != 0 && _pid == other->_pid && _identity == other->_identity;
 }
 
 - (NSUInteger)hash

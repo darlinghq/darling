@@ -58,7 +58,8 @@ int main(void)
 		CHECK(4, current && [current pid] == getpid() && [current isEqual:byId] && [current hash] == [byId hash]);
 		CHECK(5, [[current currentState] taskState] == RunningUnknown);
 		CHECK(6, [[[current currentState] endowmentNamespaces] count] == 0);
-		CHECK(7, [current auditToken].val[5] == (unsigned)getpid());
+		audit_token_t self_token = [current auditToken];
+		CHECK(7, self_token.val[5] == (unsigned)getpid() && self_token.val[1] == (unsigned)geteuid());
 		CHECK(8, [current activeLimitations] != nil);
 
 		id descriptor = [descriptorClass descriptor];
@@ -96,6 +97,10 @@ int main(void)
 		CHECK(14, [handleClass handleForIdentifier:[identifierClass identifierWithPid:child] error:&error] == nil);
 		CHECK(15, error != nil);
 		CHECK(16, [[childHandle currentState] taskState] == None);
+		audit_token_t dead = [childHandle auditToken];
+		for (int i = 0; i < 8; i++)
+			CHECK(17, dead.val[i] == (unsigned)-1);
+		CHECK(18, ![childHandle isEqual:[handleClass currentProcess]]);
 	}
 	puts("ok");
 	return 0;
