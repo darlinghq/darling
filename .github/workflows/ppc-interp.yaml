@@ -125,13 +125,6 @@ jobs:
     - name: Build the PowerPC tests
       run: cmake --build build --parallel "$(nproc)" --target mldr_ppc_backend_test mldr_ppc_align_test mldr_ppc_power_test mldr_ppc_commpage_test mldr_ppc_lowmem_test
 
-    # Guards emu_engine.cpp referencing emu_linux_syscall_dispatch, which emu_syscall.c defines only under DARLING_EMU_GUEST_X86_64.
-    - name: Link mldr without the x86_64 guest
-      if: matrix.arch == 'aarch64'
-      run: |
-        cmake -S . -B build-no-x86_64-guest -DDARLING_BUILD_MACHO=OFF -DDARLING_EMU_GUESTS="i386;ppc"
-        cmake --build build-no-x86_64-guest --parallel "$(nproc)" --target mldr
-
     - name: Run the PowerPC tests
       run: ctest --test-dir build -R mldr_ppc --no-tests=error --output-on-failure
 
@@ -186,3 +179,10 @@ jobs:
           grep -qE 'pef_run \.+ +Passed' "$RUNNER_TEMP/ctest-pef-$core.log"
           echo "::endgroup::"
         done
+
+    # Guards emu_engine.cpp referencing emu_linux_syscall_dispatch, which emu_syscall.c defines only under DARLING_EMU_GUEST_X86_64.
+    - name: Link mldr without the x86_64 guest
+      if: matrix.arch == 'aarch64'
+      run: |
+        cmake -S . -B build-no-x86_64-guest -DDARLING_BUILD_MACHO=OFF -DDARLING_EMU_GUESTS="i386;ppc"
+        cmake --build build-no-x86_64-guest --parallel "$(nproc)" --target mldr
