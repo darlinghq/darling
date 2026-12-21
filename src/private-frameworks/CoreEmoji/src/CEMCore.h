@@ -28,14 +28,13 @@
 /* Pure UTF-32 emoji logic over the Unicode emoji-data properties; no CoreFoundation, so it is
  * unit-testable on any host. */
 
-CEM_INTERNAL int CEMCoreIsEmoji(uint32_t c);             /* Emoji property */
+CEM_INTERNAL int CEMCoreIsEmoji(uint32_t c);             /* UTS #51 Emoji property; includes #, * and 0-9 */
 CEM_INTERNAL int CEMCoreIsEmojiPresentation(uint32_t c);
 CEM_INTERNAL int CEMCoreIsEmojiModifier(uint32_t c);
 CEM_INTERNAL int CEMCoreIsEmojiModifierBase(uint32_t c);
-CEM_INTERNAL size_t CEMCoreRunCount(void);
-CEM_INTERNAL void CEMCoreGetRun(size_t index, uint32_t* lo, uint32_t* hi);
 
-/* Length in code points of the emoji sequence starting at c[0] (UTS #51: presentation sequence,
+/* Internal, not wired to any export until probe data fixes the exports' behaviour.
+ * Length in code points of the emoji sequence starting at c[0] (UTS #51: presentation sequence,
  * modifier sequence, keycap, flag, tag sequence, or ZWJ sequence of those), or 0. */
 CEM_INTERNAL size_t CEMCoreMatchSequence(const uint32_t* c, size_t n);
 

@@ -21,6 +21,7 @@
 #include "CEMEmojiData.inc"
 
 #define ZWJ 0x200D
+#define VS15 0xFE0E
 #define VS16 0xFE0F
 #define KEYCAP 0x20E3
 #define TAG_BASE 0x1F3F4
@@ -47,27 +48,24 @@ int CEMCoreIsEmoji(uint32_t c) { return (CEMFlags(c) & CEM_PROP_EMOJI) != 0; }
 int CEMCoreIsEmojiPresentation(uint32_t c) { return (CEMFlags(c) & CEM_PROP_EMOJI_PRESENTATION) != 0; }
 int CEMCoreIsEmojiModifier(uint32_t c) { return (CEMFlags(c) & CEM_PROP_EMOJI_MODIFIER) != 0; }
 int CEMCoreIsEmojiModifierBase(uint32_t c) { return (CEMFlags(c) & CEM_PROP_EMOJI_MODIFIER_BASE) != 0; }
-size_t CEMCoreRunCount(void) { return sizeof(CEMEmojiRuns) / sizeof(CEMEmojiRuns[0]); }
-
-void CEMCoreGetRun(size_t index, uint32_t* lo, uint32_t* hi)
-{
-	*lo = CEMEmojiRuns[index].lo;
-	*hi = CEMEmojiRuns[index].hi;
-}
 
 static int isRegionalIndicator(uint32_t c) { return c >= 0x1F1E6 && c <= 0x1F1FF; }
 static int isKeycapBase(uint32_t c) { return c == '#' || c == '*' || (c >= '0' && c <= '9'); }
 
-/* One ZWJ-sequence element: emoji character with VS16 or modifier, or one that is emoji by default. */
-static size_t matchElement(const uint32_t* c, size_t n)
+/* UTS #51 emoji_zwj_element: any Emoji-property character (emoji_character), optionally with VS16
+ * (emoji_presentation_sequence) or a modifier (emoji_modifier_sequence). A following VS15 selects
+ * text style, so it is not an element. Returns the element length, 0 if none. */
+static size_t matchZwjElement(const uint32_t* c, size_t n)
 {
-	if (n == 0 || !CEMCoreIsEmoji(c[0]) || isRegionalIndicator(c[0]) || isKeycapBase(c[0]))
+	if (n == 0 || !CEMCoreIsEmoji(c[0]))
+		return 0;
+	if (n > 1 && c[1] == VS15)
 		return 0;
 	if (n > 1 && c[1] == VS16)
 		return 2;
 	if (n > 1 && CEMCoreIsEmojiModifierBase(c[0]) && CEMCoreIsEmojiModifier(c[1]))
 		return 2;
-	return CEMCoreIsEmojiPresentation(c[0]) ? 1 : 0;
+	return 1;
 }
 
 size_t CEMCoreMatchSequence(const uint32_t* c, size_t n)
@@ -87,14 +85,18 @@ size_t CEMCoreMatchSequence(const uint32_t* c, size_t n)
 		if (at < n && c[at] == TAG_CANCEL)
 			return at + 1;
 	}
-	size_t len = matchElement(c, n);
-	if (!len)
+	size_t first = matchZwjElement(c, n);
+	if (!first)
 		return 0;
+	size_t len = first;
 	while (len + 1 < n && c[len] == ZWJ) {
-		size_t next = matchElement(c + len + 1, n - len - 1);
+		size_t next = matchZwjElement(c + len + 1, n - len - 1);
 		if (!next)
 			break;
 		len += 1 + next;
 	}
+	/* Outside a ZWJ sequence a bare text-default character is not emoji. */
+	if (len == first && first == 1 && !CEMCoreIsEmojiPresentation(c[0]))
+		return 0;
 	return len;
 }

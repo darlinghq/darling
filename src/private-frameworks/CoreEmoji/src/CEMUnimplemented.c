@@ -22,7 +22,8 @@
 
 /* Exports whose call shape, enum values or results are not fixed by public data: see "Probe data
  * needed" in the PR. They keep the export surface complete and say so on stderr (once per symbol)
- * instead of returning plausible-looking invented values. They return 0/NULL. */
+ * instead of returning plausible-looking invented values. They return 0/NULL; callers that expect
+ * an object (token, set, string) must handle NULL until the call shapes are probed. */
 #define CEM_NEEDS_PROBE(name) \
 	uintptr_t name(void); \
 	uintptr_t name(void) \
@@ -36,15 +37,17 @@
 	}
 
 CEM_NEEDS_PROBE(CEMCopyEmojiTokens)
+CEM_NEEDS_PROBE(CEMCreateEmojiCharacterSet)
 CEM_NEEDS_PROBE(CEMCreateEmojiLocaleData)
+CEM_NEEDS_PROBE(CEMCreateStringByStrippingEmojiCharacters)
 CEM_NEEDS_PROBE(CEMCreateStringByTranslatingEmojiCharactersToNameInString)
 CEM_NEEDS_PROBE(CEMEMFSearchEngineCreateBundleForLocaleIdentifier)
 CEM_NEEDS_PROBE(CEMEMFSearchEngineIsLocaleSupported)
 CEM_NEEDS_PROBE(CEMEmojiLocaleDataCopyCommonEmojiTokens)
 CEM_NEEDS_PROBE(CEMEmojiLocaleDataCreateEmojiTokensForString)
 CEM_NEEDS_PROBE(CEMEmojiLocaleDataEnableAdaptation)
-CEM_NEEDS_PROBE(CEMEmojiLocaleDataEnumerateSearchResultsIncludingSubstringsInStringWithBlock)
 CEM_NEEDS_PROBE(CEMEmojiLocaleDataEnumerateSearchResultsInStringWithBlock)
+CEM_NEEDS_PROBE(CEMEmojiLocaleDataEnumerateSearchResultsIncludingSubstringsInStringWithBlock)
 CEM_NEEDS_PROBE(CEMEmojiLocaleDataGetLocaleIdentifier)
 CEM_NEEDS_PROBE(CEMEmojiLocaleDataGetMecabraFlags)
 CEM_NEEDS_PROBE(CEMEmojiLocaleDataRecordEmojiEngagement)
@@ -58,18 +61,25 @@ CEM_NEEDS_PROBE(CEMEmojiTokenCreateHairStyleVariant)
 CEM_NEEDS_PROBE(CEMEmojiTokenCreatePresentationVariant)
 CEM_NEEDS_PROBE(CEMEmojiTokenCreateSkinToneVariant)
 CEM_NEEDS_PROBE(CEMEmojiTokenCreateWithIndex)
+CEM_NEEDS_PROBE(CEMEmojiTokenCreateWithLongCharacter)
+CEM_NEEDS_PROBE(CEMEmojiTokenCreateWithString)
 CEM_NEEDS_PROBE(CEMEmojiTokenGetGender)
 CEM_NEEDS_PROBE(CEMEmojiTokenGetHairStyle)
 CEM_NEEDS_PROBE(CEMEmojiTokenGetIndex)
 CEM_NEEDS_PROBE(CEMEmojiTokenGetLocaleData)
 CEM_NEEDS_PROBE(CEMEmojiTokenGetPresentationStyle)
 CEM_NEEDS_PROBE(CEMEmojiTokenGetSkinTone)
+CEM_NEEDS_PROBE(CEMEmojiTokenGetString)
 CEM_NEEDS_PROBE(CEMEmojiTokenIsCommon)
 CEM_NEEDS_PROBE(CEMEmojiTokenIsPerson)
 CEM_NEEDS_PROBE(CEMEmojiTokenIsSupportedForLocaleAndSearchMode)
-CEM_NEEDS_PROBE(CEMEmojiTokensAreEquivalent)
 CEM_NEEDS_PROBE(CEMEmojiTokenSupportsHairStyleVariants)
 CEM_NEEDS_PROBE(CEMEmojiTokenSupportsPresentationStyle)
 CEM_NEEDS_PROBE(CEMEmojiTokenSupportsSkinToneVariants)
+CEM_NEEDS_PROBE(CEMEmojiTokensAreEquivalent)
 CEM_NEEDS_PROBE(CEMEnumerateEmojiTokensInStringWithBlock)
 CEM_NEEDS_PROBE(CEMEnumerateEmojiTokensInStringWithLocaleAndBlock)
+CEM_NEEDS_PROBE(CEMGetSharedEmojiCharacterSet)
+CEM_NEEDS_PROBE(CEMLongCharacterIsEmoji)
+CEM_NEEDS_PROBE(CEMStringContainsEmoji)
+CEM_NEEDS_PROBE(CEMStringIsSingleEmoji)

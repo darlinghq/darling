@@ -24,21 +24,8 @@
 
 CF_EXTERN_C_BEGIN
 
-typedef const struct __CEMEmojiToken* CEMEmojiTokenRef;
-
-/* Character-level queries follow the Unicode Emoji property (see PROVENANCE.md). */
-Boolean CEMLongCharacterIsEmoji(UTF32Char character);
-CFCharacterSetRef CEMCreateEmojiCharacterSet(void);
-CFCharacterSetRef CEMGetSharedEmojiCharacterSet(void);
-
-/* String-level queries recognise UTS #51 emoji sequences. */
-Boolean CEMStringContainsEmoji(CFStringRef string);
-Boolean CEMStringIsSingleEmoji(CFStringRef string);
-CFStringRef CEMCreateStringByStrippingEmojiCharacters(CFStringRef string);
-
-CEMEmojiTokenRef CEMEmojiTokenCreateWithString(CFStringRef string);
-CEMEmojiTokenRef CEMEmojiTokenCreateWithLongCharacter(UTF32Char character);
-CFStringRef CEMEmojiTokenGetString(CEMEmojiTokenRef token);
+/* No declarations: the call shapes of the CEM* exports are not published by any permitted source
+ * (see PROVENANCE.md, "Probe data needed"), so none are declared here. */
 
 CF_EXTERN_C_END
 

@@ -1,37 +1,70 @@
-/* Copyright (C) 2026 Darling Developers. Guest test: dlopen the installed framework, check export
- * presence and the implemented behaviour. Build with the Darling toolchain, run inside a prefix. */
-#include <CoreFoundation/CoreFoundation.h>
+/* Copyright (C) 2026 Darling Developers. Guest test: dlopen the installed framework and check that
+ * every export in the SDK stub is present. Signatures are unknown (see PROVENANCE.md), so nothing is
+ * called. Build with the Darling toolchain, run inside a prefix. */
 #include <dlfcn.h>
 #include <stdio.h>
 
-static int failures;
-#define CHECK(cond) do { if (!(cond)) { printf("FAIL line %d: %s\n", __LINE__, #cond); failures++; } } while (0)
+static const char* const names[] = {
+	"CEMCopyEmojiTokens",
+	"CEMCreateEmojiCharacterSet",
+	"CEMCreateEmojiLocaleData",
+	"CEMCreateStringByStrippingEmojiCharacters",
+	"CEMCreateStringByTranslatingEmojiCharactersToNameInString",
+	"CEMEMFSearchEngineCreateBundleForLocaleIdentifier",
+	"CEMEMFSearchEngineIsLocaleSupported",
+	"CEMEmojiLocaleDataCopyCommonEmojiTokens",
+	"CEMEmojiLocaleDataCreateEmojiTokensForString",
+	"CEMEmojiLocaleDataEnableAdaptation",
+	"CEMEmojiLocaleDataEnumerateSearchResultsInStringWithBlock",
+	"CEMEmojiLocaleDataEnumerateSearchResultsIncludingSubstringsInStringWithBlock",
+	"CEMEmojiLocaleDataGetLocaleIdentifier",
+	"CEMEmojiLocaleDataGetMecabraFlags",
+	"CEMEmojiLocaleDataRecordEmojiEngagement",
+	"CEMEmojiLocaleDataResetAdaptationDatabase",
+	"CEMEmojiTokenCopyGenmojiDescription",
+	"CEMEmojiTokenCopyName",
+	"CEMEmojiTokenCopyNameWithCount",
+	"CEMEmojiTokenCopyRelatedEmoji",
+	"CEMEmojiTokenCreateCopyRemovingModifiers",
+	"CEMEmojiTokenCreateHairStyleVariant",
+	"CEMEmojiTokenCreatePresentationVariant",
+	"CEMEmojiTokenCreateSkinToneVariant",
+	"CEMEmojiTokenCreateWithIndex",
+	"CEMEmojiTokenCreateWithLongCharacter",
+	"CEMEmojiTokenCreateWithString",
+	"CEMEmojiTokenGetGender",
+	"CEMEmojiTokenGetHairStyle",
+	"CEMEmojiTokenGetIndex",
+	"CEMEmojiTokenGetLocaleData",
+	"CEMEmojiTokenGetPresentationStyle",
+	"CEMEmojiTokenGetSkinTone",
+	"CEMEmojiTokenGetString",
+	"CEMEmojiTokenIsCommon",
+	"CEMEmojiTokenIsPerson",
+	"CEMEmojiTokenIsSupportedForLocaleAndSearchMode",
+	"CEMEmojiTokenSupportsHairStyleVariants",
+	"CEMEmojiTokenSupportsPresentationStyle",
+	"CEMEmojiTokenSupportsSkinToneVariants",
+	"CEMEmojiTokensAreEquivalent",
+	"CEMEnumerateEmojiTokensInStringWithBlock",
+	"CEMEnumerateEmojiTokensInStringWithLocaleAndBlock",
+	"CEMGetSharedEmojiCharacterSet",
+	"CEMLongCharacterIsEmoji",
+	"CEMStringContainsEmoji",
+	"CEMStringIsSingleEmoji",
+};
 
 int main(void)
 {
 	void* h = dlopen("/System/Library/PrivateFrameworks/CoreEmoji.framework/CoreEmoji", RTLD_NOW);
 	if (!h) { printf("FAIL dlopen: %s\n", dlerror()); return 3; }
-	Boolean (*isEmoji)(UTF32Char) = dlsym(h, "CEMLongCharacterIsEmoji");
-	Boolean (*contains)(CFStringRef) = dlsym(h, "CEMStringContainsEmoji");
-	Boolean (*isSingle)(CFStringRef) = dlsym(h, "CEMStringIsSingleEmoji");
-	CFStringRef (*strip)(CFStringRef) = dlsym(h, "CEMCreateStringByStrippingEmojiCharacters");
-	CFCharacterSetRef (*shared)(void) = dlsym(h, "CEMGetSharedEmojiCharacterSet");
-	CFTypeRef (*tokenWithString)(CFStringRef) = dlsym(h, "CEMEmojiTokenCreateWithString");
-	CFStringRef (*tokenString)(CFTypeRef) = dlsym(h, "CEMEmojiTokenGetString");
-	if (!isEmoji || !contains || !isSingle || !strip || !shared || !tokenWithString || !tokenString) {
-		printf("FAIL missing export\n");
-		return 4;
+	int missing = 0;
+	for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+		if (!dlsym(h, names[i])) {
+			printf("FAIL missing export %s\n", names[i]);
+			missing++;
+		}
 	}
-	CFStringRef grin = CFSTR("\xF0\x9F\x98\x80"), mixed = CFSTR("hi \xF0\x9F\x98\x80!");
-	CHECK(isEmoji(0x1F600) && !isEmoji('a'));
-	CHECK(contains(mixed) && !contains(CFSTR("plain")));
-	CHECK(isSingle(grin) && !isSingle(mixed));
-	CFStringRef stripped = strip(mixed);
-	CHECK(CFEqual(stripped, CFSTR("hi !")));
-	CHECK(CFCharacterSetIsLongCharacterMember(shared(), 0x1F600));
-	CFTypeRef token = tokenWithString(grin);
-	CHECK(token && CFEqual(tokenString(token), grin));
-	CHECK(!tokenWithString(mixed));
-	printf(failures ? "FAIL: %d\n" : "PASS: CoreEmoji\n", failures);
-	return failures != 0;
+	printf(missing ? "FAIL: %d\n" : "PASS: CoreEmoji exports\n", missing);
+	return missing != 0;
 }

@@ -31,6 +31,11 @@ int main(void)
 	CHECK(match(SEQ(0x1F468, 0x200D, 0x1F469, 0x200D, 0x1F467)) == 5); /* ZWJ family */
 	CHECK(match(SEQ(0x1F468, 0x200D)) == 1);                  /* dangling ZWJ not consumed */
 	CHECK(match(SEQ(0x1F3F4, 0xE0067, 0xE0062, 0xE0065, 0xE006E, 0xE0067, 0xE007F)) == 7); /* tag */
+	CHECK(match(SEQ(0x2764, 0x200D, 0x1F525)) == 3);          /* emoji_character elements, no VS16 */
+	CHECK(match(SEQ(0x1F9D1, 0x200D, 0x2695)) == 3);
+	CHECK(match(SEQ(0x1F600, 0xFE0E)) == 0);                  /* VS15: text style */
+	CHECK(match(SEQ(0x1F468, 0x200D, 0x1F600, 0xFE0E)) == 1); /* text-style element ends the sequence */
+	CHECK(match(SEQ(0x1F3F4, 0xE0067, 0xE0062)) == 1);        /* unterminated tag sequence */
 	CHECK(match(SEQ(0x1F600, 'a')) == 1);
 	CHECK(match(SEQ('a', 0x1F600)) == 0);
 

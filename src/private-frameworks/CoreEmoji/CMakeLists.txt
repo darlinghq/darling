@@ -23,7 +23,6 @@ add_framework(CoreEmoji
 
     SOURCES
         src/CEMCore.c
-        src/CoreEmoji.c
         src/CEMUnimplemented.c
 
     DEPENDENCIES
