@@ -1011,6 +1011,18 @@ ReadPartialResource	darling
 WritePartialResource	darling
 SetResourceSize	darling
 GetScriptManagerVariable	darling
+SetScriptManagerVariable	darling	CarbonCore: the Script Manager variables a program sets (GUESS SM1)
+SetScriptVariable	darling	CarbonCore: the script variables of the Roman script (GUESS SM1)
+FontScript	darling	CarbonCore: the Roman script is the font script of a system that has only that script (GUESS SM1)
+IntlScript	darling	CarbonCore: the Roman script is the international script (GUESS SM1)
+KeyScript	darling	CarbonCore: there is no other keyboard script to switch to (GUESS SM1)
+CharByte	darling	classic_init.c: CharacterByteType of the font script (GUESS SM1)	fn=classic_CharByte ptrs=none
+CharType	darling	classic_init.c: CharacterType of the font script (GUESS SM1)	fn=classic_CharType ptrs=none
+ParseTable	darling	classic_init.c: FillParseTable of the font script (GUESS SM1)	fn=classic_ParseTable ptrs=none
+LongSecondsToDate	darling	CarbonCore: the date of 64-bit seconds (GUESS SM1)	ptrs=none
+InitDateCache	darling	CarbonCore: the 512-byte date cache of the parsing calls (GUESS SM1)	ptrs=none
+FillParseTable	darling	CarbonCore: the Roman script has an all-zero table (GUESS SM1)	ptrs=none
+CharacterType	darling
 GetScriptVariable	darling
 FontToScript	darling
 CharacterByteType	darling

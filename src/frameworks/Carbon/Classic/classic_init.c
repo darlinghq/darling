@@ -19,6 +19,10 @@ CLASSIC_LATE_VOID(GetQDGlobalsDarkGray, (void *buf), (buf))
 CLASSIC_LATE_VOID(GetQDGlobalsArrow, (void *buf), (buf))
 CLASSIC_LATE_VOID(GetQDGlobalsScreenBits, (void *buf), (buf))
 CLASSIC_LATE(void *, GetMainDevice, (void), ())
+CLASSIC_LATE(int16_t, FontScript, (void), ())
+CLASSIC_LATE(int16_t, CharacterByteType, (void *text, int16_t offset, int16_t script), (text, offset, script))
+CLASSIC_LATE(int16_t, CharacterType, (void *text, int16_t offset, int16_t script), (text, offset, script))
+CLASSIC_LATE(uint8_t, FillParseTable, (void *table, int16_t script), (table, script))
 CLASSIC_LATE(int16_t, SetDepth, (void *device, int16_t depth, int16_t which_flags, int16_t flags), (device, depth, which_flags, flags))
 #else
 void GetQDGlobalsWhite(void *p);
@@ -29,6 +33,10 @@ void GetQDGlobalsDarkGray(void *p);
 void GetQDGlobalsArrow(void *p);
 void GetQDGlobalsScreenBits(void *p);
 void *GetMainDevice(void);
+int16_t FontScript(void);
+int16_t CharacterByteType(void *text, int16_t offset, int16_t script);
+int16_t CharacterType(void *text, int16_t offset, int16_t script);
+uint8_t FillParseTable(void *table, int16_t script);
 int16_t SetDepth(void *device, int16_t depth, int16_t which_flags, int16_t flags);
 #endif
 
@@ -200,6 +208,24 @@ void classic_SetFScaleDisable(uint8_t disable)
 void classic_SetFractEnable(uint8_t enable)
 {
 	font_flag("FractEnable", enable);
+}
+
+/* The Script Manager calls that name no script (Inside Macintosh: Text, Script Manager) act on the font script, which is the Roman script of a
+   system that has only that script: CharByte, CharType and ParseTable are CharacterByteType, CharacterType and FillParseTable of that script
+   (GUESS SM1). */
+int16_t classic_CharByte(void *text, int16_t offset)
+{
+	return CharacterByteType(text, offset, FontScript());
+}
+
+int16_t classic_CharType(void *text, int16_t offset)
+{
+	return CharacterType(text, offset, FontScript());
+}
+
+uint8_t classic_ParseTable(void *table)
+{
+	return FillParseTable(table, FontScript());
 }
 
 /* CouldAlert, FreeAlert, CouldDialog and FreeDialog (Inside Macintosh: Toolbox Essentials, Dialog Manager) only read an alert's or a
