@@ -26,6 +26,20 @@ FOUNDATION_EXPORT NSString *const RBSAssertionErrorDomain;
 + (instancetype)attributeWithDomain:(NSString *)domain name:(NSString *)name;
 @end
 
+@interface RBSGrant : RBSAttribute
+@end
+
+@interface RBSHereditaryGrant : RBSGrant {
+@private
+	NSString *_endowmentNamespace;
+	NSString *_sourceEnvironment;
+	NSArray<RBSAttribute *> *_attributes;
+}
++ (instancetype)grantWithNamespace:(NSString *)endowmentNamespace
+                 sourceEnvironment:(NSString *)sourceEnvironment
+                        attributes:(nullable NSArray<RBSAttribute *> *)attributes;
+@end
+
 @interface RBSTarget : NSObject <NSCopying> {
 @private
 	pid_t _pid;
@@ -42,6 +56,11 @@ FOUNDATION_EXPORT NSString *const RBSAssertionErrorDomain;
 @class RBSAssertion;
 typedef void (^RBSAssertionInvalidationHandler)(RBSAssertion *, NSError *);
 
+@protocol RBSAssertionObserving <NSObject>
+- (void)assertionWillInvalidate:(RBSAssertion *)assertion;
+- (void)assertion:(RBSAssertion *)assertion didInvalidateWithError:(NSError *)error;
+@end
+
 @interface RBSAssertion : NSObject {
 @private
 	NSString *_explanation;
@@ -49,6 +68,7 @@ typedef void (^RBSAssertionInvalidationHandler)(RBSAssertion *, NSError *);
 	NSArray<RBSAttribute *> *_attributes;
 	struct vproc_transaction_s *_transaction;
 	BOOL _invalidated;
+	NSMutableArray *_observers;
 }
 @property (nonatomic, readonly, copy) NSString *explanation;
 @property (nonatomic, readonly, retain) RBSTarget *target;
@@ -57,6 +77,8 @@ typedef void (^RBSAssertionInvalidationHandler)(RBSAssertion *, NSError *);
 - (instancetype)initWithExplanation:(NSString *)explanation target:(RBSTarget *)target
                          attributes:(NSArray<RBSAttribute *> *)attributes;
 - (BOOL)acquireWithError:(NSError **)error;
-- (void)acquireWithInvalidationHandler:(RBSAssertionInvalidationHandler)handler;
+- (void)acquireWithInvalidationHandler:(nullable RBSAssertionInvalidationHandler)handler;
+- (void)addObserver:(id<RBSAssertionObserving>)observer;
+- (void)removeObserver:(id<RBSAssertionObserving>)observer;
 - (void)invalidate;
 @end

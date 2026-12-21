@@ -7,6 +7,7 @@
 #import <Foundation/NSError.h>
 #import <Foundation/NSException.h>
 #import <Foundation/NSString.h>
+#import <Foundation/NSValue.h>
 #include <dispatch/dispatch.h>
 #include <libproc.h>
 #include <sys/proc_info.h>
@@ -214,6 +215,25 @@ static NSError *assertionFailure(RBSAssertionFailure code, NSString *reason)
 	});
 }
 
+// Ownership of observers, and when the observing callbacks fire, are not
+// declared by the interface; observers are held unretained and never called
+// until probe data (P25, P26) fixes the contract.
+- (void)addObserver:(id<RBSAssertionObserving>)observer
+{
+	@synchronized (self) {
+		if (_observers == nil)
+			_observers = [[NSMutableArray alloc] init];
+		[_observers addObject:[NSValue valueWithNonretainedObject:observer]];
+	}
+}
+
+- (void)removeObserver:(id<RBSAssertionObserving>)observer
+{
+	@synchronized (self) {
+		[_observers removeObject:[NSValue valueWithNonretainedObject:observer]];
+	}
+}
+
 - (void)invalidate
 {
 	@synchronized (self) {
@@ -232,6 +252,7 @@ static NSError *assertionFailure(RBSAssertionFailure code, NSString *reason)
 	[_explanation release];
 	[_target release];
 	[_attributes release];
+	[_observers release];
 	[super dealloc];
 }
 @end
