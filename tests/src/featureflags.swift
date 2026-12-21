@@ -2,12 +2,10 @@
 // Copyright (C) 2026 Darling Developers
 //
 // Guest test for FeatureFlags.framework: isFeatureEnabled(_:) must give the same answer as the system
-// feature-flag query (libsystem_featureflags) for the key's domain/feature pair. Run with tests/featureflags.sh.
+// feature-flag query (libsystem_featureflags) for the key's domain/feature pair. Run with tests/src/featureflags.sh.
 import FeatureFlags
 import Darwin
-
-@_silgen_name("_os_feature_enabled_impl")
-func osFeatureEnabled(_ domain: UnsafePointer<CChar>, _ feature: UnsafePointer<CChar>) -> Bool
+import FeatureFlagsShim
 
 struct Key: FeatureFlagsKey {
 	let domain: StaticString
@@ -17,7 +15,7 @@ struct Key: FeatureFlagsKey {
 var failures = 0
 
 func check(_ key: Key) {
-	let expected = osFeatureEnabled(key.domain.utf8Start.withMemoryRebound(to: CChar.self, capacity: 1) { $0 },
+	let expected = _os_feature_enabled_impl(key.domain.utf8Start.withMemoryRebound(to: CChar.self, capacity: 1) { $0 },
 	                                key.feature.utf8Start.withMemoryRebound(to: CChar.self, capacity: 1) { $0 })
 	let actual = isFeatureEnabled(key)
 	if actual == expected {
@@ -34,9 +32,9 @@ check(Key(domain: "Notes", feature: "NoSuchFeature"))
 check(Key(domain: "NoSuchDomain", feature: "NoSuchFeature"))
 check(Key(domain: "", feature: ""))
 
-// The pair must reach the query through the key's properties, not a cached answer.
+// The Swift API is compared with the C query's answer for this pair (YES, from black-box probe P35 of the C query).
 if !isFeatureEnabled(Key(domain: "Foundation", feature: "NSSwiftURL")) {
-	print("FAIL Foundation/NSSwiftURL expected YES (probed on macOS 26.1)")
+	print("FAIL Foundation/NSSwiftURL expected YES (the C query's probed answer, P35)")
 	failures += 1
 }
 if isFeatureEnabled(Key(domain: "NoSuchDomain", feature: "NoSuchFeature")) {
