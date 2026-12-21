@@ -34,9 +34,7 @@
    InitGraf (classic_init.h), and Automatic gives it, by the evidence of its resource file (GUESS S1):
    - 256 colours (8 bits) when the file has a resource of a type of Color QuickDraw's time (cicn, clut, pltt, ppat, crsr, icl4, icl8,
      ics4, ics8, wctb, cctb, dctb, actb, mctb, ictb, fctb) or a PICT of the version 2 format;
-   - black and white (1 bit) when it has none of those and no SIZE resource (a program from before MultiFinder and the Macintosh II,
-     both of 1987);
-   - 256 colours otherwise.
+   - black and white (1 bit) otherwise (a SIZE resource is no colour evidence).
    Without a size setting, the size follows the same decision (GUESS S2): 640x480 for a 68K program that gets 4 bits or more (Automatic's 256
    colours, or a depth setting of 4 and more), 512x342 for one that gets 1 or 2 bits; ClassicScreenSize.<creator> and ClassicScreenSize win
    ("auto" for an application stops the lookup).
@@ -113,13 +111,13 @@ int classic_screen_valid_depth(int depth);
    an empty string, 0 for anything else */
 int classic_screen_parse_depth(const char *spec);
 
-/* Automatic's depth of a 68K application: 8 when its resource file shows colour (colour_evidence) or it has a SIZE resource, else 1 */
-int classic_screen_auto_depth(int colour_evidence, int has_size);
+/* Automatic's depth of a 68K application: 8 when its resource file shows colour (colour_evidence) else 1 (a SIZE resource is no evidence) */
+int classic_screen_auto_depth(int colour_evidence);
 
 /* The line the launcher prints when Automatic chose the depth of a 68K application: the program's name, its creator code, the depth,
    the reason (evidence: the colour resources found, as text, or empty) and where to choose another. The length snprintf gives. */
-int classic_screen_depth_note(char *text, size_t size, const char *name, uint32_t creator, int depth, const char *evidence, int has_size,
-	int width, int height, int size_set);
+int classic_screen_depth_note(char *text, size_t size, const char *name, uint32_t creator, int depth, const char *evidence, int width, int height,
+	int size_set);
 
 /* Decides for the application whose resource file is the current one, and starts the classic screen (titled name) when it is
    wanted; otherwise gives the main screen its size (above) when that is not the host display's. Before the application runs and

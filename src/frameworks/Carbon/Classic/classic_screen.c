@@ -291,9 +291,9 @@ int classic_screen_valid_depth(int depth)
 	return depth == 1 || depth == 2 || depth == 4 || depth == 8 || depth == 16 || depth == 32;
 }
 
-int classic_screen_auto_depth(int colour_evidence, int has_size)
+int classic_screen_auto_depth(int colour_evidence)
 {
-	return colour_evidence || has_size ? CLASSIC_AUTO_COLOUR_DEPTH : 1;
+	return colour_evidence ? CLASSIC_AUTO_COLOUR_DEPTH : 1;
 }
 
 /* A depth setting (a number, or a string: a number or "auto"): a depth of classic_screen_valid_depth, CLASSIC_DEPTH_AUTOMATIC for
@@ -383,8 +383,8 @@ static int colour_evidence(const struct routines *r, char *text, size_t size)
 	return any;
 }
 
-int classic_screen_depth_note(char *text, size_t size, const char *name, uint32_t creator, int depth, const char *evidence, int has_size,
-	int width, int height, int size_set)
+int classic_screen_depth_note(char *text, size_t size, const char *name, uint32_t creator, int depth, const char *evidence, int width, int height,
+	int size_set)
 {
 	char who[32], why[160], code[5], screen[64];
 	int printable = creator_code(creator, code);
@@ -394,11 +394,9 @@ int classic_screen_depth_note(char *text, size_t size, const char *name, uint32_
 	else
 		snprintf(who, sizeof who, "no creator code");
 	if (depth == 1)
-		snprintf(why, sizeof why, "it has no colour resources and no SIZE resource");
+		snprintf(why, sizeof why, "it has no colour resources");
 	else if (evidence && evidence[0])
 		snprintf(why, sizeof why, "it has colour resources (%s)", evidence);
-	else if (has_size)
-		snprintf(why, sizeof why, "it has a SIZE resource (it was written for MultiFinder or later)");
 	else
 		snprintf(why, sizeof why, "of its resources");
 	if (size_set && width && height)
@@ -414,14 +412,14 @@ int classic_screen_depth_note(char *text, size_t size, const char *name, uint32_
 /* The depth of a 68K application: the setting (setting_depth) or, when it says automatic, the rule of classic_screen_auto_depth.
    *automatic says which; evidence gets the colour resources found then (the line of classic_screen_depth_note is printed by the caller,
    once the size is known) */
-static int choose_68k_depth(const struct routines *r, uint32_t creator, int has_size, char *evidence, size_t evidence_size, int *automatic)
+static int choose_68k_depth(const struct routines *r, uint32_t creator, char *evidence, size_t evidence_size, int *automatic)
 {
 	int depth = setting_depth(r, creator);
 
 	*automatic = depth == CLASSIC_DEPTH_AUTOMATIC;
 	if (!*automatic)
 		return depth;
-	return classic_screen_auto_depth(colour_evidence(r, evidence, evidence_size), has_size);
+	return classic_screen_auto_depth(colour_evidence(r, evidence, evidence_size));
 }
 
 /* The depth of ClassicScreenDepth.<creator>, else ClassicScreenDepth, for a PowerPC application: the screen is set to it (SetDepth) at
@@ -529,7 +527,7 @@ int classic_screen_choose(const char *path, const struct cfm_file *file, const s
 	/* the depth: a 68K application's is set by InitGraf (classic_init.h), a PowerPC application's here */
 	evidence[0] = 0;
 	if (!powerpc)
-		depth = choose_68k_depth(&r, creator, has_size, evidence, sizeof evidence, &automatic);
+		depth = choose_68k_depth(&r, creator, evidence, sizeof evidence, &automatic);
 	if (depth_out)
 		*depth_out = depth;
 	/* the size and the scale: the application's own setting, then the one for every application */
@@ -542,7 +540,7 @@ int classic_screen_choose(const char *path, const struct cfm_file *file, const s
 	if (automatic && log) {
 		char note[512];
 
-		classic_screen_depth_note(note, sizeof note, name, creator, depth, evidence, has_size, width, height, size_set);
+		classic_screen_depth_note(note, sizeof note, name, creator, depth, evidence, width, height, size_set);
 		fputs(note, log);
 	}
 	if (!wanted) {
