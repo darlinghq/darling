@@ -39,6 +39,8 @@ Module.symvers
 !/tests/coreaudio/**
 !/tests/launcher/
 !/tests/launcher/**
+!/tests/launchd/
+!/tests/launchd/**
 !/tests/libm/
 !/tests/libm/**
 !/tests/m68k-classic/
