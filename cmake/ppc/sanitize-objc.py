@@ -88,7 +88,7 @@ SKIPPED_DIRS = ("submodules", "Examples", "test", "tests", ".git")
 
 def main(src, dst):
     written = set()
-    for root, dirs, files in os.walk(src):
+    for root, dirs, files in os.walk(src, followlinks=True):
         dirs[:] = [d for d in dirs if d not in SKIPPED_DIRS]
         rel = os.path.relpath(root, src)
         for f in files:
@@ -108,6 +108,8 @@ def main(src, dst):
                         continue
             with open(out, "wb") as fh:
                 fh.write(enc)
+    if not written:
+        sys.exit("sanitize-objc.py: no files to copy under " + src)
     # remove the copies of files that are no longer in the source tree
     for root, dirs, files in os.walk(dst):
         dirs[:] = [d for d in dirs if d not in SKIPPED_DIRS]
