@@ -5,7 +5,11 @@
 #pragma once
 
 #import <Foundation/NSArray.h>
+#import <Foundation/NSDate.h>
 #import <Foundation/NSObject.h>
+#import <Foundation/NSSet.h>
+#include <dispatch/dispatch.h>
+#include <mach/message.h>
 #include <stdint.h>
 #include <sys/types.h>
 
@@ -59,4 +63,72 @@ typedef void (^RBSAssertionInvalidationHandler)(RBSAssertion *, NSError *);
 - (BOOL)acquireWithError:(NSError **)error;
 - (void)acquireWithInvalidationHandler:(RBSAssertionInvalidationHandler)handler;
 - (void)invalidate;
+@end
+
+// Process model. Only what WebKit's RunningBoardServicesSPI.h declares.
+
+@interface RBSProcessIdentifier : NSObject {
+@package
+	pid_t _pid;
+}
++ (RBSProcessIdentifier *)identifierWithPid:(pid_t)pid;
+@end
+
+typedef NS_ENUM(uint8_t, RBSTaskState) {
+	RBSTaskStateUnknown = 0,
+	RBSTaskStateNone = 1,
+	RBSTaskStateRunningUnknown = 2,
+	RBSTaskStateRunningSuspended = 3,
+	RBSTaskStateRunningScheduled = 4,
+};
+
+@interface RBSProcessEndowmentInfo : NSObject {
+@package
+	NSString *_endowmentNamespace;
+	NSString *_environment;
+}
+@property (nonatomic, readonly, copy) NSString *endowmentNamespace;
+@property (nonatomic, readonly, copy) NSString *environment;
+@end
+
+@interface RBSProcessState : NSObject {
+@package
+	RBSTaskState _taskState;
+	NSSet<NSString *> *_endowmentNamespaces;
+	NSSet<RBSProcessEndowmentInfo *> *_endowmentInfos;
+}
+@property (nonatomic, readonly, assign) RBSTaskState taskState;
+@property (nonatomic, readonly, copy) NSSet<NSString *> *endowmentNamespaces;
+@property (nonatomic, readonly, copy) NSSet<RBSProcessEndowmentInfo *> *endowmentInfos;
+@end
+
+@interface RBSProcessLimitations : NSObject {
+@package
+	NSTimeInterval _runTime;
+}
+@property (nonatomic, readwrite, assign) NSTimeInterval runTime;
+@end
+
+@interface RBSProcessHandle : NSObject {
+@package
+	pid_t _pid;
+	uint64_t _identity;
+}
++ (RBSProcessHandle *)handleForIdentifier:(RBSProcessIdentifier *)identifier error:(NSError **)outError;
++ (RBSProcessHandle *)currentProcess;
+@property (nonatomic, readonly, assign) pid_t pid;
+@property (nonatomic, readonly, assign, getter=isManaged) BOOL managed;
+@property (nonatomic, readonly, strong) RBSProcessState *currentState;
+@property (nonatomic, readonly, strong) RBSProcessLimitations *activeLimitations;
+@property (nonatomic, readonly, strong) RBSProcessHandle *hostProcess;
+@property (nonatomic, readonly, assign) audit_token_t auditToken;
+@end
+
+@interface RBSProcessStateUpdate : NSObject {
+@package
+	RBSProcessHandle *_process;
+	RBSProcessState *_state;
+}
+@property (nonatomic, readonly, strong) RBSProcessHandle *process;
+@property (nonatomic, readonly, strong) RBSProcessState *state;
 @end
