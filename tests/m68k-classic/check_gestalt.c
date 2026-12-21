@@ -54,6 +54,7 @@ static void check_default(void)
 	CHECK("Navigation is absent", undefined("nav "));
 	CHECK("the Code Fragment Manager is present for 68k code too, since _CodeFragmentDispatch is served (C7)", is("cfrg", 1));
 	CHECK("the enhanced Standard File calls are present (gestaltStandardFile58)", is("stdf", 1));
+	CHECK("'vers' is the Gestalt Manager version, 1", is("vers", 1));
 }
 
 static void check_absent(void)

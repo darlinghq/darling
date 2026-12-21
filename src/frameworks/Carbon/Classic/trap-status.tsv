@@ -341,6 +341,7 @@ GetPixel	darling
 SetCPixel	darling
 FillCRect	darling
 FillCRgn	darling
+FillCPoly	darling
 # The Memory Manager calls on a handle or pointer that need no account of the SIZE partition (Darling's MacMemory.cpp). The calls that allocate,
 # resize or empty a block go through classic_mem.c, which keeps the partition charge right.
 GetPtrSize	darling		fn24=classic24_GetPtrSize
@@ -565,6 +566,7 @@ CopyPixPat	darling
 MakeRGBPat	darling
 Color2Index	darling
 Index2Color	darling
+GetGray	darling		screen=none
 GetCTable	darling
 DisposeCTable	darling
 NewPixMap	darling

@@ -39,7 +39,9 @@
 	.set R_E_SYSV, 36		| word: ReplaceGestalt('sysv', function 3)
 	.set R_SYSV_RESP, 40		| long: Gestalt('sysv') after it (0x00000999)
 	.set R_E_DUP_SYSV, 44		| word: NewGestalt('sysv', ...), a selector the System answers
-	.set RECORD_SIZE, 48
+	.set R_E_VERS, 48		| word: Gestalt('vers'), the version of the Gestalt Manager
+	.set R_VERS_RESP, 52		| long: its response (the low-order word is 1)
+	.set RECORD_SIZE, 56
 	.set RECORD_MAGIC, 0x47535431
 
 	.set PB_SIZE, 128
