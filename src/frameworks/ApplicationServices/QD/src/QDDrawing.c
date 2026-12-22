@@ -1638,7 +1638,7 @@ Boolean QDPortConvert(struct QDPort *p, const PixMap *format)
 	// than the display (that has no pixels of its own) could not be given at the size of its own rectangle
 	int width = wasMapped ? p->pixMap.bounds.right - p->pixMap.bounds.left : p->portRect.right - p->portRect.left;
 	int height = wasMapped ? p->pixMap.bounds.bottom - p->pixMap.bounds.top : p->portRect.bottom - p->portRect.top;
-	size_t rowBytes = QDPortRowBytes((size_t) width, format->pixelSize);
+	size_t rowBytes = wasMapped ? QDScreenRowBytes((size_t) width, format->pixelSize) : QDPortRowBytes((size_t) width, format->pixelSize);
 	Boolean byMmap = false;
 	Ptr pixels = _RecordNewPtr(rowBytes * (size_t) height);
 	if (!pixels && wasMapped) {
