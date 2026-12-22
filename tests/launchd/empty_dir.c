@@ -47,12 +47,18 @@ static int test_unmount(const char *path, int flags)
 	return umount2(path, MNT_DETACH);
 }
 
+// A function, so that the result counts as used: with _FORTIFY_SOURCE glibc warns about an
+// ignored fchdir(), even behind a cast to void.
+static int assumed(int e)
+{
+	return e;
+}
+
 #define lstat(path, sb) test_lstat(path, sb)
 #define unmount test_unmount
 #define lchflags(path, flags) 0
-#define posix_assumes_zero(e) (e)
-#define os_assumes_zero(e) (e)
-#define os_assumes(e) (e)
+#define posix_assumes_zero(e) assumed(e)
+#define os_assumes_zero(e) assumed(e)
 #include "empty_dir.h"
 #undef lstat
 
