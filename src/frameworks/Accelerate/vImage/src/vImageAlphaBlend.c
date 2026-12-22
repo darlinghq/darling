@@ -22,16 +22,24 @@
 // crashes on NULL, the error is kvImageNullPointerArgument.
 //
 // Where Apple differs from the header, this follows Apple:
-// - the float premultiplied blends are fused;
+// - the float premultiplied blends and NonpremultipliedToPremultiplied are fused;
 // - PremultipliedAlphaBlend_Planar8 keeps the low 8 bits, without saturating, in the last width % 16 pixels of a row;
 // - PremultipliedConstAlphaBlend_ARGB8888 rounds down, except in the last width % 4 pixels of a row;
-// - PremultipliedConstAlphaBlend_PlanarF and ARGBFFFF are fused, except in the last width % 4 pixels of a row.
+// - PremultipliedConstAlphaBlend_PlanarF and ARGBFFFF are fused, except in the last width % 4 pixels of a row;
+// - the 8-bit AlphaBlend divides by multiplying with Arm's reciprocal estimate after two Newton steps;
+// - a zero composite alpha gives 0 in the 8-bit AlphaBlend;
+// - AlphaBlend_PlanarF and ARGBFFFF multiply by the same estimate in groups of 4 pixels, but divide in the last
+//   width % 4 pixels of a row, and the two round differently. A zero composite alpha gives, in a group, 0 times the
+//   numerator (NaN for an infinite or NaN numerator) and, in the tail, the alpha itself.
 //
 // Inferred, not settled by the probe:
 // - that the size check covers every source buffer (the probe shrank the first one only, or all of them together);
+// - the exact-integer tail of AlphaBlend_Planar8: width % 4 is taken by analogy with the float functions, and
+//   width % 2, 8 and 16 also fit; AlphaBlend_ARGB8888 has none here, though one is not contradicted either;
 // - a NULL argument or NULL data with other faults.
 // When two operands are NaN, which payload and sign come back is the compiler's choice (C does not define it), so they
-// can differ from Apple's on any architecture. Which results are NaN does not.
+// can differ from Apple's on any architecture. Which results are NaN does not depend on that choice: on the probe's
+// inputs they are the same ones as Apple's.
 
 #include <Accelerate/vImage.h>
 #include <math.h>
@@ -90,6 +98,148 @@ static inline uint32_t div255(uint32_t n) {
 
 static inline uint32_t min_u32(uint32_t a, uint32_t b) {
     return a < b ? a : b;
+}
+
+// Arm's FRECPE estimate of 1 / d, as the Arm Architecture Reference Manual defines it with the default FPCR
+static inline float reciprocal_estimate(float d) {
+    if (isnan(d))
+        return d + d;
+    uint32_t bits;
+    memcpy(&bits, &d, sizeof(bits));
+    uint32_t sign = bits & 0x80000000, magnitude = bits & 0x7fffffff;
+    if (magnitude == 0x7f800000) {
+        bits = sign;
+    } else if (magnitude < 0x00200000) {
+        // below 2^-128 the reciprocal overflows
+        bits = sign | 0x7f800000;
+    } else {
+        int exponent = magnitude >> 23;
+        uint32_t fraction = magnitude & 0x7fffff;
+        if (!exponent) {
+            if (!(fraction & 0x400000)) {
+                exponent = -1;
+                fraction <<= 1;
+            }
+            fraction = (fraction << 1) & 0x7fffff;
+        }
+        uint32_t a = (256 + (fraction >> 15)) * 2 + 1;
+        uint32_t estimate = ((1u << 19) / a + 1) / 2;
+        int result = 253 - exponent;
+        fraction = (estimate & 0xff) << 15;
+        if (result == 0) {
+            fraction = 0x400000 | (fraction >> 1);
+        } else if (result == -1) {
+            fraction = 0x200000 | (fraction >> 2);
+            result = 0;
+        }
+        bits = sign | ((uint32_t)result << 23) | fraction;
+    }
+    memcpy(&d, &bits, sizeof(d));
+    return d;
+}
+
+// The estimate of 1 / d after two Newton steps (FRECPS: 2 - d * r, which is 2 for infinity times 0). d is not 0.
+static inline float reciprocal(float d) {
+    float r = reciprocal_estimate(d);
+    for (int i = 0; i < 2; i++)
+        r *= isinf(d) && r == 0 ? 2.0f : fmaf(-d, r, 2.0f);
+    return r;
+}
+
+// num / den rounded to nearest, the way Apple's vector code gets it
+static inline uint32_t estimated_quotient(uint32_t num, uint32_t den) {
+    return (uint32_t)((float)(num + den / 2) * reciprocal(den));
+}
+
+// Unpremultiplied over premultiplied: den is the composite alpha times 255.
+static inline uint8_t blend_8(uint32_t top, uint32_t topAlpha, uint32_t bottom, uint32_t bottomAlpha, uint32_t den,
+                              bool exact) {
+    if (!den)
+        return 0;
+    uint32_t num = top * topAlpha * 255 + (255 - topAlpha) * bottomAlpha * bottom;
+    return min_u32(exact ? (num + den / 2) / den : estimated_quotient(num, den), 255);
+}
+
+// In a group of 4 pixels the float AlphaBlend multiplies by this, 0 for a zero composite alpha.
+static inline float group_reciprocal(float alpha) {
+    return alpha == 0 ? 0 : reciprocal(alpha);
+}
+
+static inline float blend_group_f(float top, float topAlpha, float bottom, float bottomAlpha, float inverse) {
+    return fmaf((1 - topAlpha) * bottom, bottomAlpha, top * topAlpha) * inverse;
+}
+
+vImage_Error vImageAlphaBlend_Planar8(const vImage_Buffer *srcTop, const vImage_Buffer *srcTopAlpha,
+                                      const vImage_Buffer *srcBottom, const vImage_Buffer *srcBottomAlpha,
+                                      const vImage_Buffer *alpha, const vImage_Buffer *dest, vImage_Flags flags) {
+    CHECK_SOURCES(IGNORES_FLAGS, srcTop, srcTopAlpha, srcBottom, srcBottomAlpha, alpha);
+    vImagePixelCount width = dest->width, body = width - width % 4;
+    for (vImagePixelCount y = 0; y < dest->height; y++) {
+        const uint8_t *t = row(srcTop, y), *ta = row(srcTopAlpha, y), *b = row(srcBottom, y),
+                      *ba = row(srcBottomAlpha, y), *a = row(alpha, y);
+        uint8_t *d = row(dest, y);
+        for (vImagePixelCount x = 0; x < width; x++)
+            d[x] = blend_8(t[x], ta[x], b[x], ba[x], a[x] * 255u, x >= body);
+    }
+    return kvImageNoError;
+}
+
+vImage_Error vImageAlphaBlend_PlanarF(const vImage_Buffer *srcTop, const vImage_Buffer *srcTopAlpha,
+                                      const vImage_Buffer *srcBottom, const vImage_Buffer *srcBottomAlpha,
+                                      const vImage_Buffer *alpha, const vImage_Buffer *dest, vImage_Flags flags) {
+    CHECK_SOURCES(IGNORES_FLAGS, srcTop, srcTopAlpha, srcBottom, srcBottomAlpha, alpha);
+    vImagePixelCount width = dest->width, body = width - width % 4;
+    for (vImagePixelCount y = 0; y < dest->height; y++) {
+        const float *t = row(srcTop, y), *ta = row(srcTopAlpha, y), *b = row(srcBottom, y),
+                    *ba = row(srcBottomAlpha, y), *a = row(alpha, y);
+        float *d = row(dest, y);
+        vImagePixelCount x = 0;
+        for (; x < body; x++)
+            d[x] = blend_group_f(t[x], ta[x], b[x], ba[x], group_reciprocal(a[x]));
+        for (; x < width; x++)
+            d[x] = a[x] == 0 ? a[x] : (t[x] * ta[x] + ((1 - ta[x]) * b[x]) * ba[x]) / a[x];
+    }
+    return kvImageNoError;
+}
+
+vImage_Error vImageAlphaBlend_ARGB8888(const vImage_Buffer *srcTop, const vImage_Buffer *srcBottom,
+                                       const vImage_Buffer *dest, vImage_Flags flags) {
+    CHECK_SOURCES(IGNORES_FLAGS, srcTop, srcBottom);
+    for (vImagePixelCount y = 0; y < dest->height; y++) {
+        const uint8_t *t = row(srcTop, y), *b = row(srcBottom, y);
+        uint8_t *d = row(dest, y);
+        for (vImagePixelCount x = 0; x < dest->width; x++, t += 4, b += 4, d += 4) {
+            uint32_t a = t[0], ba = b[0], den = a * 255 + (255 - a) * ba;
+            d[0] = a + div255((255 - a) * ba);
+            for (int c = 1; c < 4; c++)
+                d[c] = blend_8(t[c], a, b[c], ba, den, false);
+        }
+    }
+    return kvImageNoError;
+}
+
+vImage_Error vImageAlphaBlend_ARGBFFFF(const vImage_Buffer *srcTop, const vImage_Buffer *srcBottom,
+                                       const vImage_Buffer *dest, vImage_Flags flags) {
+    CHECK_SOURCES(IGNORES_FLAGS, srcTop, srcBottom);
+    vImagePixelCount width = dest->width, body = width - width % 4;
+    for (vImagePixelCount y = 0; y < dest->height; y++) {
+        const float *t = row(srcTop, y), *b = row(srcBottom, y);
+        float *d = row(dest, y);
+        vImagePixelCount x = 0;
+        for (; x < body; x++, t += 4, b += 4, d += 4) {
+            float a = t[0], ba = b[0], alpha = a + (1 - a) * ba, inverse = group_reciprocal(alpha);
+            d[0] = alpha;
+            for (int c = 1; c < 4; c++)
+                d[c] = blend_group_f(t[c], a, b[c], ba, inverse);
+        }
+        for (; x < width; x++, t += 4, b += 4, d += 4) {
+            float a = t[0], ba = b[0], alpha = fmaf(1 - a, ba, a);
+            d[0] = alpha;
+            for (int c = 1; c < 4; c++)
+                d[c] = alpha == 0 ? alpha : fmaf(t[c], a, ((1 - a) * ba) * b[c]) / alpha;
+        }
+    }
+    return kvImageNoError;
 }
 
 vImage_Error vImagePremultipliedAlphaBlend_Planar8(const vImage_Buffer *srcTop, const vImage_Buffer *srcTopAlpha,
@@ -232,6 +382,69 @@ vImage_Error vImagePremultipliedConstAlphaBlend_ARGBFFFF(const vImage_Buffer *sr
             float a = t[0];
             for (int c = 0; c < 4; c++)
                 d[c] = const_blend_f(t[c], a, constAlpha, b[c], x < body);
+        }
+    }
+    return kvImageNoError;
+}
+
+// ---- unpremultiplied over premultiplied
+
+vImage_Error vImageAlphaBlend_NonpremultipliedToPremultiplied_Planar8(const vImage_Buffer *srcTop,
+                                                                      const vImage_Buffer *srcTopAlpha,
+                                                                      const vImage_Buffer *srcBottom,
+                                                                      const vImage_Buffer *dest, vImage_Flags flags) {
+    CHECK_SOURCES(IGNORES_FLAGS, srcTop, srcTopAlpha, srcBottom);
+    for (vImagePixelCount y = 0; y < dest->height; y++) {
+        const uint8_t *t = row(srcTop, y), *ta = row(srcTopAlpha, y), *b = row(srcBottom, y);
+        uint8_t *d = row(dest, y);
+        for (vImagePixelCount x = 0; x < dest->width; x++)
+            d[x] = div255(t[x] * ta[x] + (255 - ta[x]) * b[x]);
+    }
+    return kvImageNoError;
+}
+
+vImage_Error vImageAlphaBlend_NonpremultipliedToPremultiplied_PlanarF(const vImage_Buffer *srcTop,
+                                                                      const vImage_Buffer *srcTopAlpha,
+                                                                      const vImage_Buffer *srcBottom,
+                                                                      const vImage_Buffer *dest, vImage_Flags flags) {
+    CHECK_SOURCES(IGNORES_FLAGS, srcTop, srcTopAlpha, srcBottom);
+    for (vImagePixelCount y = 0; y < dest->height; y++) {
+        const float *t = row(srcTop, y), *ta = row(srcTopAlpha, y), *b = row(srcBottom, y);
+        float *d = row(dest, y);
+        for (vImagePixelCount x = 0; x < dest->width; x++)
+            d[x] = fmaf(t[x], ta[x], fmaf(-ta[x], b[x], b[x]));
+    }
+    return kvImageNoError;
+}
+
+vImage_Error vImageAlphaBlend_NonpremultipliedToPremultiplied_ARGB8888(const vImage_Buffer *srcTop,
+                                                                       const vImage_Buffer *srcBottom,
+                                                                       const vImage_Buffer *dest, vImage_Flags flags) {
+    CHECK_SOURCES(IGNORES_FLAGS, srcTop, srcBottom);
+    for (vImagePixelCount y = 0; y < dest->height; y++) {
+        const uint8_t *t = row(srcTop, y), *b = row(srcBottom, y);
+        uint8_t *d = row(dest, y);
+        for (vImagePixelCount x = 0; x < dest->width; x++, t += 4, b += 4, d += 4) {
+            uint32_t a = t[0];
+            for (int c = 0; c < 4; c++)
+                d[c] = div255((c ? t[c] : 255) * a + (255 - a) * b[c]);
+        }
+    }
+    return kvImageNoError;
+}
+
+vImage_Error vImageAlphaBlend_NonpremultipliedToPremultiplied_ARGBFFFF(const vImage_Buffer *srcTop,
+                                                                       const vImage_Buffer *srcBottom,
+                                                                       const vImage_Buffer *dest, vImage_Flags flags) {
+    CHECK_SOURCES(IGNORES_FLAGS, srcTop, srcBottom);
+    for (vImagePixelCount y = 0; y < dest->height; y++) {
+        const float *t = row(srcTop, y), *b = row(srcBottom, y);
+        float *d = row(dest, y);
+        for (vImagePixelCount x = 0; x < dest->width; x++, t += 4, b += 4, d += 4) {
+            float a = t[0];
+            d[0] = a + fmaf(-a, b[0], b[0]);
+            for (int c = 1; c < 4; c++)
+                d[c] = fmaf(t[c], a, fmaf(-a, b[c], b[c]));
         }
     }
     return kvImageNoError;
