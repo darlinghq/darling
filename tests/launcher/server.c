@@ -24,6 +24,34 @@ static int g_failures = 0;
 
 static struct stat g_exe, g_userNs, g_mntNs;
 
+// fork() for children that are signalled later: a failed one must not leave -1 behind, which kill()
+// takes as every process of the user. The child does not outlive the test.
+static pid_t checkedFork(void)
+{
+	pid_t pid = fork();
+
+	if (pid < 0)
+	{
+		perror("fork");
+		exit(1);
+	}
+	if (pid == 0)
+		prctl(PR_SET_PDEATHSIG, SIGKILL);
+	return pid;
+}
+
+// Ends a child of this test.
+static void reap(pid_t pid)
+{
+	if (pid <= 1)
+	{
+		printf("FAIL: not a child to signal: %d\n", (int) pid);
+		exit(1);
+	}
+	kill(pid, SIGKILL);
+	waitpid(pid, NULL, 0);
+}
+
 // A child that optionally creates its own user and mount namespaces, reports
 // whether that worked, and waits to be killed.
 static pid_t spawnChild(bool ownNamespaces, bool* namespacesCreated)
@@ -35,7 +63,7 @@ static pid_t spawnChild(bool ownNamespaces, bool* namespacesCreated)
 	if (pipe(p) != 0)
 		return -1;
 
-	pid = fork();
+	pid = checkedFork();
 	if (pid == 0)
 	{
 		close(p[0]);
@@ -55,12 +83,6 @@ static pid_t spawnChild(bool ownNamespaces, bool* namespacesCreated)
 	if (namespacesCreated)
 		*namespacesCreated = ok;
 	return pid;
-}
-
-static void reap(pid_t pid)
-{
-	kill(pid, SIGKILL);
-	waitpid(pid, NULL, 0);
 }
 
 static int openProc(pid_t pid)
@@ -145,7 +167,7 @@ static pid_t spawnPrefixServer(const char* prefix)
 	pid_t pid;
 	if (pipe(ready) != 0)
 		return -1;
-	pid = fork();
+	pid = checkedFork();
 	if (pid == 0)
 	{
 		char* const argv[] = { "darlingserver", (char*)prefix, "--hold", fdText, NULL };
@@ -164,8 +186,7 @@ static pid_t spawnPrefixServer(const char* prefix)
 	if (read(ready[0], &byte, 1) != 1)
 	{
 		close(ready[0]);
-		kill(pid, SIGKILL);
-		waitpid(pid, NULL, 0);
+		reap(pid);
 		return -1;
 	}
 	close(ready[0]);
@@ -221,8 +242,7 @@ static void test_root_effective_prefix_server(void)
 	CHECK(launcherFindPrefixServer(procRoot, prefix, invokingUid, "/proc/self/exe", &found) == 1);
 	CHECK(found == 4242);
 
-	kill(child, SIGKILL);
-	waitpid(child, NULL, 0);
+	reap(child);
 	snprintf(path, sizeof(path), "%s/ns/mnt", processPath); unlink(path);
 	snprintf(path, sizeof(path), "%s/ns", processPath); rmdir(path);
 	snprintf(path, sizeof(path), "%s/exe", processPath); unlink(path);
@@ -257,8 +277,7 @@ static void test_prefix_server_scan(void)
 	int scanResult = launcherFindPrefixServer("/proc", prefix, getuid(), "/proc/self/exe", &found);
 	CHECK(scanResult == 1);
 	CHECK(found == pid);
-	kill(pid, SIGKILL);
-	waitpid(pid, NULL, 0);
+	reap(pid);
 	scanResult = launcherFindPrefixServer("/proc", prefix, getuid(), "/proc/self/exe", &found);
 	CHECK(scanResult == 0);
 }
@@ -305,8 +324,7 @@ static void test_workdir_server_scan(void)
 		CHECK(launcherFindPrefixServer("/proc", plain, getuid(), "/proc/self/exe", &found) == 0);
 		CHECK(launcherFindWorkdirServer("/proc", &workSt, getuid(), "/proc/self/exe", &found) == 1);
 		CHECK(found == pid);
-		kill(pid, SIGKILL);
-		waitpid(pid, NULL, 0);
+		reap(pid);
 		CHECK(launcherFindWorkdirServer("/proc", &workSt, getuid(), "/proc/self/exe", &found) == 0);
 	}
 	unlink(link);
