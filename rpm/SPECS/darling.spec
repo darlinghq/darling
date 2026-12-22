@@ -31,11 +31,9 @@
 # Off by default, which leaves the package contents and dependencies unchanged.
 %bcond_with fexcore
 
-# explicitly ignore all the bogus dependencies that the auto-scanner finds in `/usr/libexec/darling`
-#
-# note that we *don't* want to simply use `__requires_exclude_from` to exclude `/usr/libexec/darling` from scanning,
-# since we *do* want our Mach-O scanner to scan that tree (and there's no way to only exclude paths for some dependency generators; it's all or nothing).
-%global __requires_exclude ^(/bin/sed|/bin/sh|/usr/bin/perl|/usr/bin/python2.7|/System/Library/Frameworks/Python.framework/Versions/2.7/bin/python2.7|/usr/bin/python|/System/Library/Frameworks/Ruby.framework/Versions/2.6/usr/bin/ruby|/usr/bin/env|/usr/bin/ruby)$
+# The scripts under libexec/darling run in the guest, so their interpreters are not host requirements. Only
+# the script generator skips that tree: the Mach-O scanner has to see it (__requires_exclude_from stops both).
+%global __script_exclude_path ^%{_prefix}/libexec/darling/
 
 Name:           darling
 Version:        0.1.%{commit_date}

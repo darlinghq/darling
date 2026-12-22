@@ -186,6 +186,7 @@ set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "core_native")
 add_executable(darling darling.c)
 install(TARGETS darling DESTINATION bin PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ
 	GROUP_EXECUTE WORLD_READ WORLD_EXECUTE SETUID)
+install(PROGRAMS host-script DESTINATION bin)
 if (DARLING_BUILD_MACHO)
 	foreach (c core system cli ffi cli_gui_common iokitd cli_dev_gui_common cli_extra gui python
 			cli_python_common pyobjc ruby perl jsc_webkit_common jsc iosurface cli_dev_gui_stubs_common
@@ -196,6 +197,10 @@ if (DARLING_BUILD_MACHO)
 			RENAME ${c}-${slices}.txt COMPONENT ${c})
 	endforeach()
 	install(FILES ${CMAKE_SOURCE_DIR}/wrapper.dylib DESTINATION libexec/darling/usr/lib/native COMPONENT gui)
+	# guest scripts name interpreters that no host package has
+	foreach (c perl python cli_dev)
+		install(PROGRAMS ${CMAKE_SOURCE_DIR}/${c}-script DESTINATION libexec/darling/usr/bin COMPONENT ${c})
+	endforeach()
 	file(COPY ${CMAKE_SOURCE_DIR}/elfdep DESTINATION ${CMAKE_BINARY_DIR}/src/buildtools)
 endif()
 """
@@ -220,6 +225,10 @@ class SpecBuiltWithStub(unittest.TestCase):
         (stub / 'CMakeLists.txt').write_text(STUB_CMAKE)
         (stub / 'darling.c').write_text('int main(void) { return 0; }\n')
         (stub / 'LICENSE').write_text('stub\n')
+        for name, interpreter in (('perl-script', '/usr/bin/perl5.18'), ('python-script', '/usr/local/bin/python'),
+                                  ('cli_dev-script', '/opt/guest/bin/tool'), ('host-script', '/usr/bin/python3')):
+            (stub / name).write_text('#!%s\n' % interpreter)
+            (stub / name).chmod(0o755)
         # A Mach-O header, then the soname the wrappers hold in __elfname (the elfdep stand-in prints the last line)
         (stub / 'wrapper.dylib').write_bytes(bytes.fromhex('cffaedfe07000001030000000600000000000000000000000000000000000000')
                                              + b'\n' + SONAME.encode() + b'\n')
@@ -286,7 +295,7 @@ class SpecBuiltWithStub(unittest.TestCase):
 
     def test_slices_and_launcher_are_in_the_right_packages(self):
         self.assertEqual([Path(f).name for f in self.files('x86_64', 'darling-core')], ['core-i386+x86_64+arm64.txt'])
-        self.assertEqual(self.files('aarch64', 'darling-core-native'), ['/usr/bin/darling'])
+        self.assertEqual(self.files('aarch64', 'darling-core-native'), ['/usr/bin/darling', '/usr/bin/host-script'])
 
     def test_every_dependency_resolves_on_both_architectures(self):
         # the aarch64 repository is its own build plus the noarch packages of the x86-64 build
@@ -308,6 +317,14 @@ class SpecBuiltWithStub(unittest.TestCase):
 
     def dependencies(self, rpm, kind):
         return self.query(rpm, '[%%{%sNAME}\n]' % kind).split()
+
+    def test_only_host_scripts_require_their_interpreter(self):
+        for target in ('x86_64', 'aarch64'):
+            # the host script of core_native, and darling-deps.req
+            host = {'darling-core-native': ['/usr/bin/python3'], 'darling-macho-deps': ['/usr/bin/sh']}
+            for rpm in self.rpms[target]:
+                paths = [d for d in self.dependencies(rpm, 'REQUIRE') if d.startswith('/')]
+                self.assertEqual(paths, host.get(self.query(rpm, '%{name}'), []), rpm.name)
 
     def test_generated_dependencies_are_satisfiable_on_aarch64(self):
         # Only 32-bit packages provide a bare soname, so as a requirement it makes the package uninstallable
