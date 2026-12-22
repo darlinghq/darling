@@ -22,6 +22,9 @@ NSString *const RBSAssertionErrorDomain = @"RBSAssertionErrorDomain";
 }
 @end
 
+@implementation RBSAcquisitionCompletionAttribute
+@end
+
 @implementation RBSDomainAttribute
 @synthesize domain = _domain;
 @synthesize name = _name;

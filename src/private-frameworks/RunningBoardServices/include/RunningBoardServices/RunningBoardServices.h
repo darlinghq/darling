@@ -26,6 +26,10 @@ FOUNDATION_EXPORT NSString *const RBSAssertionErrorDomain;
 + (instancetype)attributeWithDomain:(NSString *)domain name:(NSString *)name;
 @end
 
+// Class shell only: initialisers, properties, the completion-policy enum and its helpers need probe P10.
+@interface RBSAcquisitionCompletionAttribute : RBSAttribute
+@end
+
 @interface RBSTarget : NSObject <NSCopying> {
 @private
 	pid_t _pid;
