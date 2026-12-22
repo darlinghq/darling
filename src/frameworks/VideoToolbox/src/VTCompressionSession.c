@@ -915,8 +915,8 @@ static OSStatus make_format_description(VTCS s, const uint8_t *annexb, size_t si
 	CFNumberRef nd = CFNumberCreate(NULL, kCFNumberSInt32Type, &depth);
 	CFNumberRef nq = CFNumberCreate(NULL, kCFNumberSInt32Type, &q);
 	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_FieldCount, n1);
-	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_ChromaLocationBottomField, CFSTR("Left"));
-	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_ChromaLocationTopField, CFSTR("Left"));
+	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_ChromaLocationBottomField, kCMFormatDescriptionChromaLocation_Left);
+	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_ChromaLocationTopField, kCMFormatDescriptionChromaLocation_Left);
 	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_Depth, nd);
 	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_FormatName, s->codecId == AV_CODEC_ID_HEVC ? CFSTR("HEVC") : CFSTR("H.264"));
 	CFDictionarySetValue(ext, kCMFormatDescriptionExtension_FullRangeVideo, s->fullRange ? kCFBooleanTrue : kCFBooleanFalse);

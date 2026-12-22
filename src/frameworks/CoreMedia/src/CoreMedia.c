@@ -128,6 +128,27 @@ const CFStringRef kCMFormatDescriptionCameraCalibration_LensFrameAdjustmentsPoly
 const CFStringRef kCMFormatDescriptionCameraCalibration_LensIdentifier = CFSTR("LensIdentifier");
 const CFStringRef kCMFormatDescriptionCameraCalibration_LensRole = CFSTR("LensRole");
 const CFStringRef kCMFormatDescriptionCameraCalibration_RadialAngleLimit = CFSTR("RadialAngleLimit");
+const CFStringRef kCMFormatDescriptionAlphaChannelMode_PremultipliedAlpha = CFSTR("PremultipliedAlpha");
+const CFStringRef kCMFormatDescriptionAlphaChannelMode_StraightAlpha = CFSTR("StraightAlpha");
+const CFStringRef kCMFormatDescriptionChromaLocation_Bottom = CFSTR("Bottom");
+const CFStringRef kCMFormatDescriptionChromaLocation_BottomLeft = CFSTR("BottomLeft");
+const CFStringRef kCMFormatDescriptionChromaLocation_Center = CFSTR("Center");
+const CFStringRef kCMFormatDescriptionChromaLocation_DV420 = CFSTR("DV 4:2:0");
+const CFStringRef kCMFormatDescriptionChromaLocation_Left = CFSTR("Left");
+const CFStringRef kCMFormatDescriptionChromaLocation_Top = CFSTR("Top");
+const CFStringRef kCMFormatDescriptionChromaLocation_TopLeft = CFSTR("TopLeft");
+const CFStringRef kCMFormatDescriptionConformsToMPEG2VideoProfile = CFSTR("ConformsToMPEG2VideoProfile");
+const CFStringRef kCMFormatDescriptionHeroEye_Left = CFSTR("Left");
+const CFStringRef kCMFormatDescriptionHeroEye_Right = CFSTR("Right");
+const CFStringRef kCMFormatDescriptionLogTransferFunction_AppleLog = CFSTR("com.apple.rec2020.apple-log");
+const CFStringRef kCMFormatDescriptionProjectionKind_AppleImmersiveVideo = CFSTR("AppleImmersiveVideo");
+const CFStringRef kCMFormatDescriptionProjectionKind_Equirectangular = CFSTR("Equirectangular");
+const CFStringRef kCMFormatDescriptionProjectionKind_HalfEquirectangular = CFSTR("HalfEquirectangular");
+const CFStringRef kCMFormatDescriptionProjectionKind_ParametricImmersive = CFSTR("ParametricImmersive");
+const CFStringRef kCMFormatDescriptionProjectionKind_Rectilinear = CFSTR("Rectilinear");
+const CFStringRef kCMFormatDescriptionVendor_Apple = CFSTR("appl");
+const CFStringRef kCMFormatDescriptionViewPackingKind_OverUnder = CFSTR("OverUnder");
+const CFStringRef kCMFormatDescriptionViewPackingKind_SideBySide = CFSTR("SideBySide");
 
 const CFStringRef kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms = CFSTR("SampleDescriptionExtensionAtoms");
 const CFStringRef kCMFormatDescriptionExtension_VerbatimSampleDescription = CFSTR("VerbatimSampleDescription");
