@@ -12,4 +12,8 @@
 @interface BSObjCProtocol : NSObject
 @end
 
+#import <BaseBoard/BSInvalidatable.h>
+#import <BaseBoard/BSSettings.h>
+#import <BaseBoard/BSAction.h>
+
 #endif
