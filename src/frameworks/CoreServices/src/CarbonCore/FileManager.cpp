@@ -1714,6 +1714,17 @@ OSStatus FSEjectVolumeSync(FSVolumeRefNum vRefNum, OptionBits flags, pid_t* diss
 	return fsEjectVolumeMount(vol.mountPoint);
 }
 
+// Refuses the same volumes as FSEjectVolumeSync and, like it, does not report a dissenting process.
+OSStatus FSUnmountVolumeSync(FSVolumeRefNum vRefNum, OptionBits flags, pid_t* dissenter)
+{
+	FSVolume vol;
+	if (!fsVolumeByRefNum(vRefNum, vol))
+		return nsvErr;
+	if (vol.vRefNum == kBootVolumeRefNum)
+		return fBsyErr;
+	return fsUnmountVolumeMount(vol.mountPoint, (flags & kFSUnmountVolumeForceUnmount) != 0);
+}
+
 // Values reported for the volume by version 5 of the volume parameters buffer, as observed for a
 // local startup volume on macOS 10.14.4 (tier 2), vd-upstream/mac-probes/v665-fs1.c. A mounted HFS+ disk image
 // answers other values (vd-upstream/mac-probes/vols.c, macOS 10.14.4 and 26.7.3 x86_64).
