@@ -289,6 +289,11 @@ add_test(NAME sudo_cli
 	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/sudo-host.sh"
 		"${CMAKE_SOURCE_DIR}" cli "${HOST_CC}")
 
+# launchctl leaves the host's loopback interface alone
+add_test(NAME launchctl_loopback
+	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/launchd/loopback-setup-host.sh"
+		"${CMAKE_SOURCE_DIR}" "${HOST_CC}")
+
 # Tests of the install and packaging scripts; they need no Darling build
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if (Python3_Interpreter_FOUND)
@@ -312,6 +317,8 @@ if (Python3_Interpreter_FOUND)
 	add_test(NAME cmake_link_paths
 		COMMAND ${CMAKE_COMMAND} -E env "CMAKE=${CMAKE_COMMAND}"
 			${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/cmake-link-paths.py)
+	add_test(NAME uttype_newer_constants
+		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/uttype-newer-constants.py ${CMAKE_SOURCE_DIR})
 	add_test(NAME debian_packaging
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/debian-packaging.py)
 	# debian-packaging.py exits with 77 when debhelper is not installed
