@@ -160,6 +160,26 @@ static void fill(const Image *m, uint64_t seed, bool wild) {
                 put(m, x, y, c, random_value(ISF(m->fn), wild));
 }
 
+// ---- the probe's hashes
+
+#define FNV_START 1469598103934665603ULL
+static uint64_t fnv(uint64_t h, uint32_t v) {
+    for (int i = 0; i < 4; i++)
+        h = (h ^ ((v >> (8 * i)) & 255)) * 1099511628211ULL;
+    return h;
+}
+
+// The values of the colour channels, or of the alpha channel (the first of four).
+static uint64_t values_hash(const Image *d, bool alpha) {
+    uint64_t h = FNV_START;
+    for (int c = 0; c < CHANNELS(d->fn); c++)
+        if (alpha == (CHANNELS(d->fn) == 4 && c == 0))
+            for (size_t y = 0; y < d->b.height; y++)
+                for (size_t x = 0; x < d->b.width; x++)
+                    h = fnv(h, get(d, x, y, c));
+    return h;
+}
+
 static vImagePixelCount desired_counts[4][1024], counts[4][1100];
 
 // 0 flat, 1 a spike in the middle, 2 the two ends, 3 the image's own, 4 a ramp, 5 empty
@@ -363,10 +383,122 @@ static void check_errors(int fn) {
     expect(fn, "temp size", set_flags, kvImageGetTempBufferSize | kvImageDoNotTile, size, false);
 }
 
+// The caller's temp buffer, aligned or not, and no temp buffer give the same output, and nothing is written past it.
+static void check_temp(int fn) {
+    static const int per_bin[] = { 0, 12, 20, 0, 12 };
+    const size_t size = (size_t)per_bin[OP(fn)] * 256 * CHANNELS(fn);
+    Image src = image(fn, 16, 4, 0), own = image(fn, 16, 4, 0);
+    fill(&src, 8300, false);
+    set_desired(0, 256, &src, 0, 1);
+    Args a = arguments(&src.b, &own.b);
+    CHECK(call(fn, &a) == kvImageNoError, "%s without temp", OPS[OP(fn)]);
+    for (size_t shift = 0; shift < 2; shift++) {
+        Image dest = image(fn, 16, 4, 0);
+        uint8_t *temp = malloc(shift + size + TAIL);
+        if (!temp)
+            exit(2);
+        memset(temp, SENTINEL, shift + size + TAIL);
+        a.dest = &dest.b;
+        a.temp = temp + shift;
+        CHECK(call(fn, &a) == kvImageNoError, "%s with temp", OPS[OP(fn)]);
+        CHECK(same_bytes(&own, &dest), "%s_%s: temp changes the output", OPS[OP(fn)], TYPES[TYPE(fn)]);
+        for (size_t i = 0; i < TAIL; i++)
+            CHECK(temp[shift + size + i] == SENTINEL, "%s: temp overrun at %zu", OPS[OP(fn)], i);
+        free(temp);
+        free(dest.b.data);
+    }
+    free(src.b.data);
+    free(own.b.data);
+}
+
+// In place (odd width, so row tails too) gives what out of place gives; with kvImageLeaveAlphaUnchanged the alpha
+// channel is the source's and the others are unchanged by the flag.
+static void check_in_place(int fn) {
+    Image src = image(fn, 67, 33, 0), out = image(fn, 67, 33, 0), both = image(fn, 67, 33, 0);
+    fill(&src, 77, false);
+    fill(&both, 77, false);
+    set_desired(4, 256, &src, 0, 1);
+    Args a = arguments(&src.b, &out.b);
+    CHECK(call(fn, &a) == kvImageNoError, "%s out of place", OPS[OP(fn)]);
+    a.src = a.dest = &both.b;
+    CHECK(call(fn, &a) == kvImageNoError, "%s in place", OPS[OP(fn)]);
+    CHECK(same_bytes(&out, &both), "%s_%s: in place differs", OPS[OP(fn)], TYPES[TYPE(fn)]);
+    if (CHANNELS(fn) == 4) {
+        Image kept = image(fn, 67, 33, 0);
+        a.src = &src.b;
+        a.dest = &kept.b;
+        a.flags = kvImageLeaveAlphaUnchanged;
+        CHECK(call(fn, &a) == kvImageNoError, "%s leaving alpha", OPS[OP(fn)]);
+        if (fn == 15) {
+            // ContrastStretch_ARGBFFFF ignores the flag
+            CHECK(same_bytes(&kept, &out), "%s_%s: leaving alpha changes the output", OPS[OP(fn)], TYPES[TYPE(fn)]);
+        } else {
+            CHECK(values_hash(&kept, true) == values_hash(&src, true), "%s_%s: alpha changed", OPS[OP(fn)],
+                  TYPES[TYPE(fn)]);
+            CHECK(values_hash(&kept, false) == values_hash(&out, false), "%s_%s: colour changed", OPS[OP(fn)],
+                  TYPES[TYPE(fn)]);
+        }
+        free(kept.b.data);
+    }
+    free(src.b.data);
+    free(out.b.data);
+    free(both.b.data);
+}
+
+static void check_calculation_alpha(int fn) {
+    Image src = image(fn, 16, 4, 0);
+    fill(&src, 8300, false);
+    memset(counts, SENTINEL, sizeof(counts));
+    Args a = arguments(&src.b, NULL);
+    a.flags = kvImageLeaveAlphaUnchanged;
+    CHECK(call(fn, &a) == kvImageNoError, "calculation leaving alpha");
+    CHECK(((const uint8_t *)counts[0])[0] == SENTINEL && counts[1][0] < 100, "alpha histogram written");
+    free(src.b.data);
+}
+
+// Sevens: one pixel at each of the levels 3, 40, 41, 90, 128, 129 and 254. The 8-bit outputs are Apple's. Apple's float
+// ones were probed with range 0 to 1; those expected here for -1 to 3 follow from the output not depending on the
+// range.
+static void check_ends_in_levels(void) {
+    static const uint8_t level[7] = { 3, 40, 41, 90, 128, 129, 254 };
+    static const struct {
+        unsigned low, high;
+        uint8_t want[7];
+    } cases[] = { { 0, 0, { 3, 40, 41, 90, 128, 129, 254 } },
+                  { 1, 1, { 0, 37, 38, 88, 126, 128, 255 } },
+                  { 0, 50, { 8, 113, 116, 255, 255, 255, 255 } },
+                  { 50, 0, { 0, 0, 0, 0, 58, 60, 253 } } };
+    for (unsigned k = 0; k < sizeof(cases) / sizeof(cases[0]); k++) {
+        uint8_t in[7], out[7];
+        memcpy(in, level, sizeof(in));
+        const vImage_Buffer s = { in, 1, 7, 7 }, d = { out, 1, 7, 7 };
+        CHECK(vImageEndsInContrastStretch_Planar8(&s, &d, cases[k].low, cases[k].high, 0) == kvImageNoError, "ends");
+        CHECK(!memcmp(out, cases[k].want, 7), "ends %u,%u: %d %d %d %d %d %d %d", cases[k].low, cases[k].high, out[0],
+              out[1], out[2], out[3], out[4], out[5], out[6]);
+    }
+    float in[7], out[7];
+    for (int i = 0; i < 7; i++)
+        in[i] = -1.0f + (float)level[i] / 255.0f * 4.0f;
+    const vImage_Buffer s = { in, 1, 7, sizeof(in) }, d = { out, 1, 7, sizeof(out) };
+    CHECK(vImageEndsInContrastStretch_PlanarF(&s, &d, NULL, 50, 0, 256, -1, 3, 0) == kvImageNoError, "float ends");
+    static const uint32_t want[7] = { 0, 0, 0, 0, 0x3e6bd48f, 0x3e72094f, 0x3f7e72c9 };
+    for (int i = 0; i < 7; i++)
+        CHECK(bits_of(out[i]) == want[i], "float ends %d: %08x", i, bits_of(out[i]));
+}
+
 int main(void) {
     for (int fn = 0; fn < NFN; fn++) {
         check_errors(fn);
+        if (OP(fn) == CALC) {
+            if (CHANNELS(fn) == 4)
+                check_calculation_alpha(fn);
+        } else {
+            if (ISF(fn) && OP(fn) != STRETCH)
+                check_temp(fn);
+            check_in_place(fn);
+        }
     }
+    check_ends_in_levels();
     if (failures)
         printf("%d checks failed\n", failures);
     else
