@@ -29,6 +29,7 @@
 #define kHIEventRawSystemDefined 14
 
 #include <HIToolbox/CarbonEventsCore.h>
+#include <HIToolbox/HIObject.h>   // ControlRef
 #include <HIToolbox/MacWindows.h>
 #include <CoreGraphics/CGSServerSPI.h>
 #include <CoreGraphics/CGEvent.h>
@@ -145,6 +146,12 @@ void _HIWindowUpdateReported(WindowRef window);
 // Whether the Window Manager draws the window itself, from the picture that SetWindowPic stored (32-bit only)
 Boolean _HIWindowHasPicture(WindowRef window);
 Boolean _HIEventIsForClassicWindow(EventRef event);
+
+// Whether the mouse event is over a window that is not one of HIToolbox's, such as an AppKit panel of the application
+// (MacWindows.c). The Window Manager, the menu bar and the Event Manager leave such a click to the window's owner.
+Boolean _HIEventIsInForeignWindow(EventRef event);
+// Whether the CoreGraphics window is that of the menu bar along the top of the display (MenuTracking.m)
+bool _HIMenuIsBarWindow(CGSWindowID window);
 
 // The character a virtual key produces in the current ASCII-capable layout, with or without Shift; 0 for none
 // (Menus.c)
@@ -265,5 +272,10 @@ struct HIScreenWindow
 void _HIWindowDrawWithDefinition(WindowRef window, const Rect* clip);
 // The visible windows of the screen, from the back to the front, in a list the caller frees; the count
 ItemCount _HIWindowsCopyScreenList(struct HIScreenWindow** list);
+
+// Whether the reference is a live control (Controls.c)
+bool _HIIsControl(ControlRef control);
+// The Help Manager (HelpManager.c, 32-bit only) drops what it keeps for a control, window or menu that goes away
+void _HIHelpForget(void* object);
 
 #endif

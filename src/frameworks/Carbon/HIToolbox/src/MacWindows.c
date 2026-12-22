@@ -51,6 +51,10 @@
 #include <CoreGraphics/CoreGraphicsPrivate.h>
 #include <CoreGraphics/CGSServerSPI.h>
 #include <AE/AEDataModel.h>
+#include <CarbonCore/Aliases.h>
+#include <CarbonCore/Files.h>
+#include <CarbonCore/MacMemory.h>
+#include <LaunchServices/IconsCore.h>
 #include <mach/mach.h>
 #include <notify.h>
 #include <math.h>
@@ -111,6 +115,18 @@ struct WindowProperty
 	OSType tag;
 	ByteCount size;
 	char data[];
+};
+
+// The proxy icon of a window: the file the window stands for, in the form the program gave it in, and the icon
+struct WindowProxy
+{
+	enum { kProxyCreatorAndType, kProxyFSSpec, kProxyFSRef, kProxyAlias } kind;
+	OSType creator, type;
+	SInt16 volume;
+	FSSpec spec;
+	FSRef ref;
+	AliasHandle alias;   // owned
+	IconRef icon;        // retained, or NULL
 };
 
 struct OpaqueWindowPtr
@@ -179,6 +195,16 @@ struct OpaqueWindowPtr
 	Rect defInsets;          // a window of the classic screen with a definition: how far the structure it calculated reaches past
 	                         // the content (top, left, bottom, right)
 	SInt16 kind;             // GetWindowKind()
+	CGFloat alpha;           // SetWindowAlpha()
+	bool modified;           // SetWindowModified()
+	struct WindowProxy* proxy;   // NULL: the window has no proxy icon
+	struct OpaqueWindowPtr* sheetParent;    // the window this sheet is shown on, NULL for none
+	struct OpaqueWindowPtr* drawerParent;   // the window of this drawer, NULL for none
+	WindowDrawerState drawerState;          // 0 reads as closed
+	OptionBits drawerPreferredEdge;         // kWindowEdgeDefault for none chosen
+	OptionBits drawerEdge;                  // the edge the drawer is open on
+	CGFloat drawerLeading, drawerTrailing;  // SetDrawerOffsets()
+	EventLoopTimerRef drawerTimer;          // an asynchronous OpenDrawer() or CloseDrawer() that is waiting
 	RGBColor contentColor;
 	bool hasContentColor;
 	WindowGroupRef group;    // NULL: the default group of the window's class
@@ -210,6 +236,13 @@ static bool g_focusCheckQueued;
 static UInt32 g_stripMainSeq;
 static WindowRef g_stripMainChosen;
 static void windowLeftScreen(WindowRef gone);
+static WindowRef sheetOf(WindowRef window);
+static void layoutAttached(WindowRef window);
+static void detachAttached(WindowRef window);
+static void freeProxy(WindowRef window);
+#ifndef __LP64__
+static bool classicWindowOfProc(short procID, WindowClass* cls, WindowAttributes* attributes);
+#endif
 static WindowRef g_classicAnchor;   // the window of a classic program that the program's other windows belong to
 static UInt32 g_shownCounter;
 
@@ -505,6 +538,10 @@ static void unlinkWindow(WindowRef window)
 // volume I); it is the Dialog Manager's modal loop that keeps it in front.
 static int layerOf(WindowRef window)
 {
+	// A sheet is in the layer of the window it is on
+	if (window->sheetParent)
+		return layerOf(window->sheetParent);
+
 	int layer = layerOfClass(window->windowClass);
 
 	return window->screen && layer == 2 ? 0 : layer;
@@ -822,6 +859,7 @@ static void windowBoundsChanged(WindowRef window, const Rect* now, UInt32 flags)
 		}
 		sendWindowEventRef(window, event);
 	}
+	layoutAttached(window);
 
 	// A new size needs the content drawn again
 	if (flags & kWindowBoundsChangeSizeChanged)
@@ -1539,6 +1577,7 @@ OSStatus CreateNewWindow(WindowClass cls, WindowAttributes attr, const Rect* rec
 	window->compositing = (attr & kWindowCompositingAttribute) != 0;
 	window->controlsDirtyCount = 0;
 	window->kind = 8;   // userKind
+	window->alpha = 1;
 	// QUIRK: the user state of a new window is its content rectangle moved up by the height of the frame above
 	// the content (the title bar), so that the window is where its structure was after a zoom to the user
 	// state, 22 points higher than it was made. Not documented. Evidence: black-box observation on Mojave 10.14.4
@@ -1671,6 +1710,11 @@ static void destroyWindow(WindowRef window)
 	if (window->defProc)
 		window->defProc(window->defVariation, window, kHIClassicWindowMsgDispose, 0);
 	_HIControlsWindowDisposing(window);
+#ifndef __LP64__
+	_HIHelpForget(window);
+#endif
+	detachAttached(window);
+	freeProxy(window);
 	pthread_mutex_lock(&g_lock);
 	unlinkWindow(window);
 	pthread_mutex_unlock(&g_lock);
@@ -1977,6 +2021,10 @@ static WindowRef ownerOfWindow(WindowRef window)
 {
 	if (window->screen)
 		return NULL;
+	if (window->sheetParent)
+		return window->sheetParent;
+	if (window->drawerParent && window->drawerState != 0 && window->drawerState != kWindowDrawerClosed)
+		return window->drawerParent;
 	if (window->classic)
 		return g_classicAnchor != NULL && g_classicAnchor != window && g_classicAnchor->visible ? g_classicAnchor : NULL;
 	if (!isFloating(window))
@@ -2225,7 +2273,14 @@ void SelectWindow(WindowRef window)
 	if (window->visible)
 		orderWindowSystem(window, kCGSOrderAbove);
 	screenUncovered(before);
-	activateWindow(window);
+
+	// A window with a sheet is selected together with it, and the sheet is the one that gets active
+	WindowRef sheet = sheetOf(window);
+
+	if (sheet && sheet->visible)
+		SelectWindow(sheet);
+	else
+		activateWindow(window);
 }
 
 void BringToFront(WindowRef window)
@@ -2635,6 +2690,8 @@ static bool canZoom(WindowRef window)
 
 // Puts the window in its standard state or in its user state, and tells the program (the zoom of the standard
 // window handler and ZoomWindow()). Nothing happens when the window is where it is to go.
+static void moveForZoom(WindowRef window, const Rect* bounds, bool standard);
+
 static void zoomWindowTo(WindowRef window, bool standard)
 {
 	Rect bounds = standard ? standardContentOf(window) : window->userContent;
@@ -2646,8 +2703,15 @@ static void zoomWindowTo(WindowRef window, bool standard)
 	// it is (MoveWindow, SizeWindow) does not: the user state is what the program set (QUIRK: see ZoomWindow)
 	if (standard && !inStandardState(window) && !EqualRect(&window->content, &window->appContent))
 		window->userContent = window->content;
+	moveForZoom(window, &bounds, standard);
+}
+
+static void moveForZoom(WindowRef window, const Rect* bounds, bool standard)
+{
+	Rect before = window->content;
+
 	window->zoomedOut = standard;
-	applyBounds(window, &bounds, kWindowBoundsChangeZoom);
+	applyBounds(window, bounds, kWindowBoundsChangeZoom);
 	// The window system kept the window as it was
 	if (EqualRect(&before, &window->content))
 		return;
@@ -4345,6 +4409,8 @@ OSStatus _HIStandardWindowEventHandler(EventHandlerCallRef call, EventRef event,
 		}
 		WindowRef focus = GetUserFocusWindow();
 
+		if (focus && sheetOf(focus) && sheetOf(focus)->visible)
+			focus = sheetOf(focus);
 		if (!focus)
 			return eventNotHandledErr;
 
@@ -4386,6 +4452,16 @@ OSStatus _HIStandardWindowEventHandler(EventHandlerCallRef call, EventRef event,
 	{
 		if (kind == kEventMouseDown && IsValidWindowPtr(g_appModalWindow))
 			SelectWindow(g_appModalWindow);
+		return noErr;
+	}
+
+	// A window with a sheet takes no clicks: the sheet is window modal
+	WindowRef sheet = sheetOf(window);
+
+	if (sheet && sheet->visible)
+	{
+		if (kind == kEventMouseDown)
+			SelectWindow(window);
 		return noErr;
 	}
 
@@ -4667,9 +4743,957 @@ void _HIWindowDrawStrip(WindowRef window, CGImageRef image)
 
 #pragma mark Other
 
-OSStatus TransitionWindowWithOptions(WindowRef a, WindowTransitionEffect b, WindowTransitionAction c, const HIRect* d, Boolean e, TransitionWindowOptions* f)
+// Shows, hides, moves or resizes the window. There is no animation: the effect is not used.
+OSStatus TransitionWindowWithOptions(WindowRef window, WindowTransitionEffect effect, WindowTransitionAction action,
+	const HIRect* bounds, Boolean async, TransitionWindowOptions* options)
 {
+	Rect structure;
+
+	if (!IsValidWindowPtr(window))
+		return errInvalidWindowPtr;
+	if (action < kWindowShowTransitionAction || action > kWindowResizeTransitionAction)
+		return paramErr;
+	if (action == kWindowMoveTransitionAction || action == kWindowResizeTransitionAction)
+	{
+		if (!bounds)
+			return paramErr;
+		structure = (Rect) { (short) bounds->origin.y, (short) bounds->origin.x,
+			(short) (bounds->origin.y + bounds->size.height), (short) (bounds->origin.x + bounds->size.width) };
+	}
+
+	sendWindowEvent(window, kEventWindowTransitionStarted);
+
+	OSStatus status = noErr;
+
+	switch (action)
+	{
+		case kWindowShowTransitionAction:
+			ShowWindow(window);
+			break;
+		case kWindowHideTransitionAction:
+			HideWindow(window);
+			break;
+		case kWindowMoveTransitionAction:
+			status = MoveWindowStructure(window, structure.left, structure.top);
+			break;
+		case kWindowResizeTransitionAction:
+			status = SetWindowBounds(window, kWindowStructureRgn, &structure);
+			break;
+	}
+	if (IsValidWindowPtr(window))
+		sendWindowEvent(window, kEventWindowTransitionCompleted);
+	return status;
+}
+
+OSStatus TransitionWindow(WindowRef window, WindowTransitionEffect effect, WindowTransitionAction action, const Rect* rect)
+{
+	HIRect bounds = CGRectZero;
+
+	if (rect)
+		bounds = CGRectMake(rect->left, rect->top, rect->right - rect->left, rect->bottom - rect->top);
+	return TransitionWindowWithOptions(window, effect, action, rect ? &bounds : NULL, false, NULL);
+}
+
+#pragma mark Screens and zooming
+
+// The display that has the largest part of the rectangle (the main one when none has any of it)
+static CGRect greatestAreaDisplay(const Rect* r)
+{
+	CGRect wanted = CGRectMake(r->left, r->top, r->right - r->left, r->bottom - r->top);
+	CGRect best = CGDisplayBounds(CGMainDisplayID());
+	CGDirectDisplayID displays[16];
+	uint32_t count = 0;
+	CGFloat area = 0;
+
+	if (CGGetActiveDisplayList(16, displays, &count) != kCGErrorSuccess)
+		return best;
+	for (uint32_t i = 0; i < count; i++)
+	{
+		CGRect bounds = CGDisplayBounds(displays[i]);
+		CGRect common = CGRectIntersection(bounds, wanted);
+
+		if (!CGRectIsNull(common) && common.size.width * common.size.height > area)
+		{
+			area = common.size.width * common.size.height;
+			best = bounds;
+		}
+	}
+	return best;
+}
+
+static Rect rectOfDisplay(CGRect display)
+{
+	return (Rect) { (short) display.origin.y, (short) display.origin.x, (short) (display.origin.y + display.size.height),
+		(short) (display.origin.x + display.size.width) };
+}
+
+// The part of a display that windows are placed in: below the menu bar on the main one
+static Rect availableOfDisplay(CGRect display)
+{
+	Rect area = rectOfDisplay(display);
+	short bar = GetMBarHeight();
+
+	if (bar && CGRectEqualToRect(display, CGDisplayBounds(CGMainDisplayID())))
+		area.top += bar + 1;
+	return area;
+}
+
+OSStatus GetWindowGreatestAreaDevice(WindowRef window, WindowRegionCode region, void* outDevice, Rect* outDeviceRect)
+{
+	Rect bounds;
+	OSStatus status = GetWindowBounds(window, region, &bounds);
+
+	if (status != noErr)
+		return status;
+
+	Rect device = rectOfDisplay(greatestAreaDisplay(&bounds));
+
+	if (outDeviceRect)
+		*outDeviceRect = device;
+#ifndef __LP64__
+	if (outDevice)
+	{
+		GDHandle found = GetMainDevice();
+
+		for (GDHandle d = GetDeviceList(); d; d = GetNextDevice(d))
+		{
+			if ((*d)->gdRect.left == device.left && (*d)->gdRect.top == device.top)
+			{
+				found = d;
+				break;
+			}
+		}
+		*(GDHandle*) outDevice = found;
+	}
+#else
+	if (outDevice)
+		*(void**) outDevice = NULL;
+#endif
 	return noErr;
+}
+
+// Moves a range of the given length the least that puts it between low and high (at low if it does not fit)
+static short keepInside(short start, int length, short low, short high)
+{
+	if (start + length > high)
+		start = (short) (high - length);
+	return start < low ? low : start;
+}
+
+// The content of the standard state for an ideal content size: that size as far as the screen with the largest part
+// of the window has room for it, moved as little as possible
+static Rect idealContentOf(WindowRef window, Point ideal)
+{
+	Rect area = availableOfDisplay(greatestAreaDisplay(&window->content));
+	Rect frame = frameOfWindow(window);
+	int width = MIN(ideal.h, area.right - area.left - frame.left - frame.right);
+	int height = MIN(ideal.v, area.bottom - area.top - frame.top - frame.bottom);
+	short left = keepInside(window->content.left - frame.left, width + frame.left + frame.right, area.left, area.right) + frame.left;
+	short top = keepInside(window->content.top - frame.top, height + frame.top + frame.bottom, area.top, area.bottom) + frame.top;
+
+	return (Rect) { top, left, (short) (top + height), (short) (left + width) };
+}
+
+static bool isAtStandard(WindowRef window, const Rect* standard)
+{
+	if (EqualRect(&window->content, standard))
+		return true;
+	// A window system that does not let a program place a window keeps the origin it gave
+	return window->zoomedOut && window->content.right - window->content.left == standard->right - standard->left &&
+		window->content.bottom - window->content.top == standard->bottom - standard->top;
+}
+
+Boolean IsWindowInStandardState(WindowRef window, const Point* idealSize, Rect* outStandardState)
+{
+	if (!IsValidWindowPtr(window))
+		return false;
+
+	Rect standard = idealSize ? idealContentOf(window, *idealSize) : standardContentOf(window);
+
+	if (outStandardState)
+		*outStandardState = standard;
+	return idealSize ? isAtStandard(window, &standard) : inStandardState(window);
+}
+
+OSStatus ZoomWindowIdeal(WindowRef window, WindowPartCode part, Point* idealSize)
+{
+	if (!IsValidWindowPtr(window))
+		return errInvalidWindowPtr;
+	if (!idealSize || (part != inZoomIn && part != inZoomOut))
+		return paramErr;
+
+	if (part == inZoomOut)
+	{
+		if (idealSize->h <= 0 || idealSize->v <= 0)
+			return paramErr;
+
+		Rect standard = idealContentOf(window, *idealSize);
+
+		if (!isAtStandard(window, &standard))
+		{
+			window->userContent = window->content;
+			moveForZoom(window, &standard, true);
+		}
+	}
+	else
+	{
+		Rect user = window->userContent;
+
+		moveForZoom(window, &user, false);
+	}
+	idealSize->h = window->content.right - window->content.left;
+	idealSize->v = window->content.bottom - window->content.top;
+	return noErr;
+}
+
+OSStatus ConstrainWindowToScreen(WindowRef window, WindowRegionCode region, WindowConstrainOptions options,
+	const Rect* screenRect, Rect* outStructure)
+{
+	Rect bounds;
+	OSStatus status = GetWindowBounds(window, region, &bounds);
+
+	if (status != noErr)
+		return status;
+
+	Rect screen = screenRect ? *screenRect : availableOfDisplay(greatestAreaDisplay(&bounds));
+	Rect structure = structureOf(window);
+	int width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
+	int screenWidth = screen.right - screen.left, screenHeight = screen.bottom - screen.top;
+	bool partial = bounds.right > screen.left && bounds.left < screen.right && bounds.bottom > screen.top && bounds.top < screen.bottom;
+
+	if (!((options & kWindowConstrainAllowPartial) && partial))
+	{
+		int dx = 0, dy = 0, dw = 0, dh = 0;
+		bool fits = width <= screenWidth && height <= screenHeight;
+
+		if (!fits && (options & kWindowConstrainMayResize))
+		{
+			dw = MAX(0, width - screenWidth);
+			dh = MAX(0, height - screenHeight);
+			fits = true;
+		}
+		if (fits || (options & kWindowConstrainMoveRegardlessOfFit))
+		{
+			dx = keepInside(bounds.left, width - dw, screen.left, screen.right) - bounds.left;
+			dy = keepInside(bounds.top, height - dh, screen.top, screen.bottom) - bounds.top;
+		}
+		structure.left += dx;
+		structure.top += dy;
+		structure.right += dx - dw;
+		structure.bottom += dy - dh;
+		if (!(options & kWindowConstrainCalcOnly) && (dx || dy || dw || dh))
+		{
+			status = SetWindowBounds(window, kWindowStructureRgn, &structure);
+			if (status != noErr)
+				return status;
+		}
+	}
+	if (outStructure)
+		*outStructure = structure;
+	return noErr;
+}
+
+#pragma mark Alpha and modified state
+
+OSStatus SetWindowAlpha(WindowRef window, CGFloat alpha)
+{
+	if (!IsValidWindowPtr(window))
+		return errInvalidWindowPtr;
+	window->alpha = alpha < 0 ? 0 : alpha > 1 ? 1 : alpha;
+	if (window->cgsWindow)
+		CGSSetWindowAlpha(connection(), window->cgsWindow, (float) window->alpha);
+	return noErr;
+}
+
+OSStatus GetWindowAlpha(WindowRef window, CGFloat* outAlpha)
+{
+	if (!IsValidWindowPtr(window))
+		return errInvalidWindowPtr;
+	if (!outAlpha)
+		return paramErr;
+	*outAlpha = window->alpha;
+	return noErr;
+}
+
+// The window system has no mark for unsaved changes on its title bars, so the state is only kept
+OSStatus SetWindowModified(WindowRef window, Boolean modified)
+{
+	if (!IsValidWindowPtr(window))
+		return errInvalidWindowPtr;
+	window->modified = modified;
+	return noErr;
+}
+
+Boolean IsWindowModified(WindowRef window)
+{
+	return IsValidWindowPtr(window) && window->modified;
+}
+
+#pragma mark Proxy icons
+
+static void freeProxy(WindowRef window)
+{
+	struct WindowProxy* proxy = window->proxy;
+
+	if (!proxy)
+		return;
+	if (proxy->alias)
+		DisposeHandle((Handle) proxy->alias);
+	if (proxy->icon)
+		ReleaseIconRef(proxy->icon);
+	free(proxy);
+	window->proxy = NULL;
+}
+
+// The proxy of the window with what stood for its file before taken away (the icon stays)
+static struct WindowProxy* newProxy(WindowRef window)
+{
+	struct WindowProxy* proxy = window->proxy;
+
+	if (!proxy)
+		return window->proxy = calloc(1, sizeof(*proxy));
+	if (proxy->alias)
+		DisposeHandle((Handle) proxy->alias);
+	proxy->alias = NULL;
+	return proxy;
+}
+
+OSStatus SetWindowProxyCreatorAndType(WindowRef window, OSType creator, OSType type, SInt16 volume)
+{
+	if (!IsValidWindowPtr(window))
+		return errInvalidWindowPtr;
+
+	struct WindowProxy* proxy = newProxy(window);
+
+	if (!proxy)
+		return memFullErr;
+	proxy->kind = kProxyCreatorAndType;
+	proxy->creator = creator;
+	proxy->type = type;
+	proxy->volume = volume;
+	return noErr;
+}
+
+#ifndef __LP64__
+OSStatus SetWindowProxyFSSpec(WindowRef window, const FSSpec* file)
+{
+	if (!IsValidWindowPtr(window))
+		return errInvalidWindowPtr;
+	if (!file)
+		return paramErr;
+
+	struct WindowProxy* proxy = newProxy(window);
+
+	if (!proxy)
+		return memFullErr;
+	proxy->kind = kProxyFSSpec;
+	proxy->spec = *file;
+	return noErr;
+}
+#endif
+
+OSStatus HIWindowSetProxyFSRef(WindowRef window, const FSRef* ref)
+{
+	if (!IsValidWindowPtr(window))
+		return errInvalidWindowPtr;
+	if (!ref)
+		return paramErr;
+
+	struct WindowProxy* proxy = newProxy(window);
+
+	if (!proxy)
+		return memFullErr;
+	proxy->kind = kProxyFSRef;
+	proxy->ref = *ref;
+	return noErr;
+}
+
+OSStatus SetWindowProxyAlias(WindowRef window, AliasHandle alias)
+{
+	if (!IsValidWindowPtr(window))
+		return errInvalidWindowPtr;
+	if (!alias)
+		return paramErr;
+
+	Handle copy = (Handle) alias;
+	OSStatus status = HandToHand(&copy);
+
+	if (status != noErr)
+		return status;
+
+	struct WindowProxy* proxy = newProxy(window);
+
+	if (!proxy)
+	{
+		DisposeHandle(copy);
+		return memFullErr;
+	}
+	proxy->kind = kProxyAlias;
+	proxy->alias = (AliasHandle) copy;
+	return noErr;
+}
+
+// The proxy of the window that stands for a file
+static OSStatus fileProxyOf(WindowRef window, struct WindowProxy** outProxy)
+{
+	if (!IsValidWindowPtr(window))
+		return errInvalidWindowPtr;
+	if (!window->proxy || window->proxy->kind == kProxyCreatorAndType)
+		return errWindowDoesNotHaveProxy;
+	*outProxy = window->proxy;
+	return noErr;
+}
+
+#ifndef __LP64__
+OSStatus GetWindowProxyFSSpec(WindowRef window, FSSpec* outFile)
+{
+	struct WindowProxy* proxy;
+	OSStatus status = fileProxyOf(window, &proxy);
+	Boolean changed;
+
+	if (status != noErr)
+		return status;
+	if (!outFile)
+		return paramErr;
+	switch (proxy->kind)
+	{
+		case kProxyFSRef:
+			return FSGetCatalogInfo(&proxy->ref, kFSCatInfoNone, NULL, NULL, outFile, NULL);
+		case kProxyAlias:
+			return ResolveAlias(NULL, proxy->alias, outFile, &changed);
+		default:
+			*outFile = proxy->spec;
+			return noErr;
+	}
+}
+#endif
+
+OSStatus HIWindowGetProxyFSRef(WindowRef window, FSRef* outRef)
+{
+	struct WindowProxy* proxy;
+	OSStatus status = fileProxyOf(window, &proxy);
+	Boolean changed;
+
+	if (status != noErr)
+		return status;
+	if (!outRef)
+		return paramErr;
+	switch (proxy->kind)
+	{
+#ifndef __LP64__
+		case kProxyFSSpec:
+			return FSpMakeFSRef(&proxy->spec, outRef);
+#endif
+		case kProxyAlias:
+			return FSResolveAlias(NULL, proxy->alias, outRef, &changed);
+		default:
+			*outRef = proxy->ref;
+			return noErr;
+	}
+}
+
+// The alias that is returned is the caller's
+OSStatus GetWindowProxyAlias(WindowRef window, AliasHandle* outAlias)
+{
+	struct WindowProxy* proxy;
+	OSStatus status = fileProxyOf(window, &proxy);
+
+	if (status != noErr)
+		return status;
+	if (!outAlias)
+		return paramErr;
+	switch (proxy->kind)
+	{
+#ifndef __LP64__
+		case kProxyFSSpec:
+			return NewAlias(NULL, &proxy->spec, outAlias);
+#endif
+		case kProxyFSRef:
+			return FSNewAlias(NULL, &proxy->ref, outAlias);
+		default:
+		{
+			Handle copy = (Handle) proxy->alias;
+
+			status = HandToHand(&copy);
+			if (status == noErr)
+				*outAlias = (AliasHandle) copy;
+			return status;
+		}
+	}
+}
+
+OSStatus SetWindowProxyIcon(WindowRef window, IconRef icon)
+{
+	if (!IsValidWindowPtr(window))
+		return errInvalidWindowPtr;
+	if (!icon)
+		return paramErr;
+	if (!window->proxy && !newProxy(window))
+		return memFullErr;
+	AcquireIconRef(icon);
+	if (window->proxy->icon)
+		ReleaseIconRef(window->proxy->icon);
+	window->proxy->icon = icon;
+	return noErr;
+}
+
+OSStatus GetWindowProxyIcon(WindowRef window, IconRef* outIcon)
+{
+	if (!IsValidWindowPtr(window))
+		return errInvalidWindowPtr;
+	if (!outIcon)
+		return paramErr;
+	if (!window->proxy || !window->proxy->icon)
+		return errWindowDoesNotHaveProxy;
+	AcquireIconRef(window->proxy->icon);
+	*outIcon = window->proxy->icon;
+	return noErr;
+}
+
+OSStatus RemoveWindowProxy(WindowRef window)
+{
+	if (!IsValidWindowPtr(window))
+		return errInvalidWindowPtr;
+	if (!window->proxy)
+		return errWindowDoesNotHaveProxy;
+	freeProxy(window);
+	return noErr;
+}
+
+#pragma mark Sheets and drawers
+
+// The sheet that is on the window, or NULL
+static WindowRef sheetOf(WindowRef window)
+{
+	WindowRef sheet = NULL;
+
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w && !sheet; w = w->next)
+	{
+		if (w->sheetParent == window)
+			sheet = w;
+	}
+	pthread_mutex_unlock(&g_lock);
+	return sheet;
+}
+
+// The sheets and drawers that belong to the window
+static int attachedTo(WindowRef window, WindowRef* list, int max)
+{
+	int count = 0;
+
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w && count < max; w = w->next)
+	{
+		if (w->sheetParent == window || w->drawerParent == window)
+			list[count++] = w;
+	}
+	pthread_mutex_unlock(&g_lock);
+	return count;
+}
+
+static bool drawerIsOut(WindowRef drawer)
+{
+	return drawer->drawerState == kWindowDrawerOpen || drawer->drawerState == kWindowDrawerClosing;
+}
+
+// A sheet hangs from the top of its parent's content, centered
+static void layoutSheet(WindowRef sheet)
+{
+	const Rect* parent = &sheet->sheetParent->content;
+	int width = sheet->content.right - sheet->content.left, height = sheet->content.bottom - sheet->content.top;
+	short left = (short) (parent->left + (parent->right - parent->left - width) / 2);
+	Rect place = { parent->top, left, (short) (parent->top + height), (short) (left + width) };
+
+	applyBounds(sheet, &place, 0);
+}
+
+// A drawer lies against an edge of its parent's frame, as long as that edge less the offsets
+static void layoutDrawer(WindowRef drawer)
+{
+	Rect outer = structureOf(drawer->drawerParent);
+	Rect inner = drawer->drawerParent->content;
+	int width = drawer->content.right - drawer->content.left, height = drawer->content.bottom - drawer->content.top;
+	short leading = (short) drawer->drawerLeading, trailing = (short) drawer->drawerTrailing;
+	Rect place;
+
+	if (drawer->drawerEdge == kWindowEdgeLeft || drawer->drawerEdge == kWindowEdgeRight)
+	{
+		place.top = inner.top + leading;
+		place.bottom = inner.bottom - trailing;
+		place.left = (short) (drawer->drawerEdge == kWindowEdgeLeft ? outer.left - width : outer.right);
+		place.right = (short) (place.left + width);
+	}
+	else
+	{
+		place.left = inner.left + leading;
+		place.right = inner.right - trailing;
+		place.top = (short) (drawer->drawerEdge == kWindowEdgeTop ? outer.top - height : outer.bottom);
+		place.bottom = (short) (place.top + height);
+	}
+	applyBounds(drawer, &place, 0);
+}
+
+static void layoutAttached(WindowRef window)
+{
+	WindowRef list[8];
+	int count = attachedTo(window, list, 8);
+
+	for (int i = 0; i < count; i++)
+	{
+		if (list[i]->sheetParent)
+			layoutSheet(list[i]);
+		else if (drawerIsOut(list[i]))
+			layoutDrawer(list[i]);
+	}
+}
+
+// A sheet or a drawer has no frame of the window system while it is attached
+static void setAttachedStyle(WindowRef window, bool attached, WindowClass levelClass)
+{
+	uint32_t style;
+
+	if (!window->cgsWindow || styleOfWindow(window->windowClass, window->attributes, &style) != noErr)
+		return;
+	_CGSWindowSetStyle(connection(), window->cgsWindow, attached ? style | kCGSWindowStyleBorderless : style);
+	CGSSetWindowLevel(connection(), window->cgsWindow, levelOfClass(levelClass));
+}
+
+// An event of a sheet or a drawer goes to it, to its parent and to the application. userCanceledErr from any of
+// them asks for the change not to happen (for the events that come before it).
+static OSStatus sendAttachedEvent(WindowRef window, WindowRef parent, UInt32 kind)
+{
+	EventTargetRef targets[] = { window->target, parent->target, GetApplicationEventTarget() };
+	OSStatus result = noErr;
+
+	for (int i = 0; i < 3; i++)
+	{
+		EventRef event = createWindowEvent(window, kind);
+
+		if (!event)
+			return memFullErr;
+		if (SendEventToEventTargetWithOptions(event, targets[i], kEventTargetDontPropagate) == userCanceledErr)
+			result = userCanceledErr;
+		ReleaseEvent(event);
+	}
+	return result;
+}
+
+static void detachSheet(WindowRef sheet)
+{
+	sheet->sheetParent = NULL;
+	setAttachedStyle(sheet, false, sheet->windowClass);
+	if (sheet->cgsWindow)
+		_CGSWindowSetOwner(connection(), sheet->cgsWindow, 0);
+	sheet->ownerWindow = NULL;
+}
+
+OSStatus ShowSheetWindow(WindowRef sheet, WindowRef parent)
+{
+	if (!IsValidWindowPtr(sheet) || !IsValidWindowPtr(parent))
+		return errInvalidWindowPtr;
+	if ((sheet->windowClass != kSheetWindowClass && sheet->windowClass != kSheetAlertWindowClass) || sheet == parent ||
+		sheet->sheetParent || sheetOf(parent))
+		return paramErr;
+	if (sendAttachedEvent(sheet, parent, kEventWindowSheetOpening) == userCanceledErr)
+		return userCanceledErr;
+
+	sheet->sheetParent = parent;
+	setAttachedStyle(sheet, true, parent->windowClass);
+	layoutSheet(sheet);
+	ShowWindow(sheet);
+	SelectWindow(sheet);
+	sendAttachedEvent(sheet, parent, kEventWindowSheetOpened);
+	return noErr;
+}
+
+OSStatus HideSheetWindow(WindowRef sheet)
+{
+	if (!IsValidWindowPtr(sheet))
+		return errInvalidWindowPtr;
+
+	WindowRef parent = sheet->sheetParent;
+
+	if (!parent)
+		return paramErr;
+	if (sendAttachedEvent(sheet, parent, kEventWindowSheetClosing) == userCanceledErr)
+		return userCanceledErr;
+	HideWindow(sheet);
+	detachSheet(sheet);
+	if (IsValidWindowPtr(parent))
+	{
+		sendAttachedEvent(sheet, parent, kEventWindowSheetClosed);
+		if (parent->visible)
+			SelectWindow(parent);
+	}
+	return noErr;
+}
+
+OSStatus DetachSheetWindow(WindowRef sheet)
+{
+	if (!IsValidWindowPtr(sheet))
+		return errInvalidWindowPtr;
+	if (!sheet->sheetParent)
+		return paramErr;
+	detachSheet(sheet);
+	return noErr;
+}
+
+OSStatus GetSheetWindowParent(WindowRef sheet, WindowRef* outParent)
+{
+	if (!IsValidWindowPtr(sheet))
+		return errInvalidWindowPtr;
+	if (!outParent || !sheet->sheetParent)
+		return paramErr;
+	*outParent = sheet->sheetParent;
+	return noErr;
+}
+
+static bool isDrawer(WindowRef window)
+{
+	return IsValidWindowPtr(window) && window->windowClass == kDrawerWindowClass;
+}
+
+static void cancelDrawerTimer(WindowRef drawer)
+{
+	if (drawer->drawerTimer)
+		RemoveEventLoopTimer(drawer->drawerTimer);
+	drawer->drawerTimer = NULL;
+}
+
+static void finishOpening(WindowRef drawer)
+{
+	cancelDrawerTimer(drawer);
+	drawer->drawerState = kWindowDrawerOpen;
+	setAttachedStyle(drawer, true, drawer->drawerParent->windowClass);
+	layoutDrawer(drawer);
+	ShowWindow(drawer);
+	sendAttachedEvent(drawer, drawer->drawerParent, kEventWindowDrawerOpened);
+}
+
+static void finishClosing(WindowRef drawer)
+{
+	WindowRef parent = drawer->drawerParent;
+
+	cancelDrawerTimer(drawer);
+	drawer->drawerState = kWindowDrawerClosed;
+	HideWindow(drawer);
+	sendAttachedEvent(drawer, parent, kEventWindowDrawerClosed);
+}
+
+static void drawerTimerFired(EventLoopTimerRef timer, void* context)
+{
+	WindowRef drawer = context;
+
+	if (drawer->drawerState == kWindowDrawerOpening)
+		finishOpening(drawer);
+	else if (drawer->drawerState == kWindowDrawerClosing)
+		finishClosing(drawer);
+}
+
+// Whether a drawer of that edge is on the screen of its parent
+static bool drawerHasRoom(WindowRef drawer, OptionBits edge)
+{
+	Rect outer = structureOf(drawer->drawerParent);
+	Rect area = availableOfDisplay(greatestAreaDisplay(&outer));
+	int width = drawer->content.right - drawer->content.left, height = drawer->content.bottom - drawer->content.top;
+
+	switch (edge)
+	{
+		case kWindowEdgeLeft: return outer.left - width >= area.left;
+		case kWindowEdgeRight: return outer.right + width <= area.right;
+		case kWindowEdgeTop: return outer.top - height >= area.top;
+		default: return outer.bottom + height <= area.bottom;
+	}
+}
+
+static OptionBits oppositeEdge(OptionBits edge)
+{
+	return edge == kWindowEdgeLeft ? kWindowEdgeRight : edge == kWindowEdgeRight ? kWindowEdgeLeft :
+		edge == kWindowEdgeTop ? kWindowEdgeBottom : kWindowEdgeTop;
+}
+
+static bool isEdge(OptionBits edge)
+{
+	return edge == kWindowEdgeTop || edge == kWindowEdgeLeft || edge == kWindowEdgeBottom || edge == kWindowEdgeRight;
+}
+
+OSStatus SetDrawerParent(WindowRef drawer, WindowRef parent)
+{
+	if (!isDrawer(drawer) || (parent && (!IsValidWindowPtr(parent) || parent == drawer)))
+		return paramErr;
+	if (drawer->drawerParent == parent)
+		return noErr;
+	if (drawer->drawerParent)
+	{
+		cancelDrawerTimer(drawer);
+		drawer->drawerState = kWindowDrawerClosed;
+		HideWindow(drawer);
+		setAttachedStyle(drawer, false, drawer->windowClass);
+		if (drawer->cgsWindow)
+			_CGSWindowSetOwner(connection(), drawer->cgsWindow, 0);
+		drawer->ownerWindow = NULL;
+	}
+	drawer->drawerParent = parent;
+	return noErr;
+}
+
+WindowRef GetDrawerParent(WindowRef drawer)
+{
+	return isDrawer(drawer) ? drawer->drawerParent : NULL;
+}
+
+OSStatus SetDrawerPreferredEdge(WindowRef drawer, OptionBits edge)
+{
+	if (!isDrawer(drawer) || (edge != kWindowEdgeDefault && !isEdge(edge)))
+		return paramErr;
+	drawer->drawerPreferredEdge = edge;
+	return noErr;
+}
+
+OptionBits GetDrawerPreferredEdge(WindowRef drawer)
+{
+	return isDrawer(drawer) ? drawer->drawerPreferredEdge : kWindowEdgeDefault;
+}
+
+OptionBits GetDrawerCurrentEdge(WindowRef drawer)
+{
+	return isDrawer(drawer) ? drawer->drawerEdge : kWindowEdgeDefault;
+}
+
+WindowDrawerState GetDrawerState(WindowRef drawer)
+{
+	return isDrawer(drawer) && drawer->drawerState ? drawer->drawerState : kWindowDrawerClosed;
+}
+
+OSStatus SetDrawerOffsets(WindowRef drawer, CGFloat leading, CGFloat trailing)
+{
+	if (!isDrawer(drawer))
+		return paramErr;
+	if (leading != kWindowOffsetUnchanged)
+		drawer->drawerLeading = leading;
+	if (trailing != kWindowOffsetUnchanged)
+		drawer->drawerTrailing = trailing;
+	if (drawer->drawerParent && drawerIsOut(drawer))
+		layoutDrawer(drawer);
+	return noErr;
+}
+
+OSStatus OpenDrawer(WindowRef drawer, OptionBits edge, Boolean async)
+{
+	if (!isDrawer(drawer) || !drawer->drawerParent || (edge != kWindowEdgeDefault && !isEdge(edge)))
+		return paramErr;
+	if (drawer->drawerState == kWindowDrawerOpen || drawer->drawerState == kWindowDrawerOpening)
+		return noErr;
+	if (edge == kWindowEdgeDefault)
+		edge = drawer->drawerPreferredEdge != kWindowEdgeDefault ? drawer->drawerPreferredEdge : kWindowEdgeLeft;
+	if (sendAttachedEvent(drawer, drawer->drawerParent, kEventWindowDrawerOpening) == userCanceledErr)
+		return userCanceledErr;
+
+	cancelDrawerTimer(drawer);
+	drawer->drawerEdge = !drawerHasRoom(drawer, edge) && drawerHasRoom(drawer, oppositeEdge(edge)) ? oppositeEdge(edge) : edge;
+	drawer->drawerState = kWindowDrawerOpening;
+	if (!async || InstallEventLoopTimer(GetMainEventLoop(), 0, 0, drawerTimerFired, drawer, &drawer->drawerTimer) != noErr)
+		finishOpening(drawer);
+	return noErr;
+}
+
+OSStatus CloseDrawer(WindowRef drawer, Boolean async)
+{
+	if (!isDrawer(drawer) || !drawer->drawerParent)
+		return paramErr;
+	if (!drawer->drawerState || drawer->drawerState == kWindowDrawerClosed || drawer->drawerState == kWindowDrawerClosing)
+		return noErr;
+	if (sendAttachedEvent(drawer, drawer->drawerParent, kEventWindowDrawerClosing) == userCanceledErr)
+		return userCanceledErr;
+
+	cancelDrawerTimer(drawer);
+	drawer->drawerState = kWindowDrawerClosing;
+	if (!async || InstallEventLoopTimer(GetMainEventLoop(), 0, 0, drawerTimerFired, drawer, &drawer->drawerTimer) != noErr)
+		finishClosing(drawer);
+	return noErr;
+}
+
+OSStatus ToggleDrawer(WindowRef drawer)
+{
+	WindowDrawerState state = GetDrawerState(drawer);
+
+	if (state == kWindowDrawerOpen || state == kWindowDrawerOpening)
+		return CloseDrawer(drawer, true);
+	return OpenDrawer(drawer, kWindowEdgeDefault, true);
+}
+
+// The window is going away: it leaves its parent, and its sheet and drawers lose theirs
+static void detachAttached(WindowRef window)
+{
+	WindowRef list[8];
+	int count = attachedTo(window, list, 8);
+
+	cancelDrawerTimer(window);
+	window->sheetParent = NULL;
+	window->drawerParent = NULL;
+	for (int i = 0; i < count; i++)
+	{
+		if (list[i]->sheetParent)
+		{
+			HideWindow(list[i]);
+			detachSheet(list[i]);
+		}
+		else
+			SetDrawerParent(list[i], NULL);
+	}
+}
+
+#pragma mark Custom windows
+
+// A window of a definition. A definition function gets its wNew message, and its wDispose with the window; on the
+// classic screen it also calculates the regions and draws the frame. A window of the window system has the frame of
+// its class. Definitions that are object classes are not supported.
+OSStatus CreateCustomWindow(const WindowDefSpec* def, WindowClass cls, WindowAttributes attributes, const Rect* bounds,
+	WindowRef* outWindow)
+{
+	if (!def || !outWindow)
+		return paramErr;
+	*outWindow = NULL;
+
+	switch (def->defType)
+	{
+		case kWindowDefProcID:
+		{
+#ifndef __LP64__
+			WindowClass procClass;
+			WindowAttributes procAttributes;
+
+			// the class is the caller's; the definition ID only has to be a standard one
+			if (!classicWindowOfProc(def->u.procID, &procClass, &procAttributes))
+				return paramErr;
+#endif
+			return CreateNewWindow(cls, attributes, bounds, outWindow);
+		}
+		case kWindowDefProcPtr:
+		{
+			if (!def->u.defProc)
+				return paramErr;
+
+			OSStatus status = CreateNewWindow(cls, attributes, bounds, outWindow);
+
+			if (status != noErr)
+				return status;
+
+			WindowRef window = *outWindow;
+
+			window->defProc = (HIClassicWindowDefProc) def->u.defProc;
+			window->defVariation = 0;
+			window->defProc(0, window, kHIClassicWindowMsgNew, 0);
+			window->defReady = true;
+			syncRecord(window);
+			return noErr;
+		}
+		case kWindowDefObjectClass:
+			return unimpErr;
+		default:
+			return paramErr;
+	}
 }
 
 // For the code that needs the CoreGraphics window of a Carbon window
@@ -4823,6 +5847,20 @@ OSStatus GetWindowContentColor(WindowRef window, RGBColor* color)
 	return noErr;
 }
 
+Boolean _HIEventIsInForeignWindow(EventRef event)
+{
+	CGEventRef cgEvent = CopyEventCGEvent(event);
+
+	if (!cgEvent)
+		return false;
+
+	CGSWindowID wid = (CGSWindowID) CGEventGetIntegerValueField(cgEvent, kCGMouseEventWindowUnderMousePointer);
+
+	CFRelease(cgEvent);
+	// (no window: a synthetic event, or the windows of the classic screen, which have none)
+	return wid != 0 && !windowForCGSWindow(wid) && !_HIClassicScreenIsSurface(wid) && !_HIMenuIsBarWindow(wid);
+}
+
 #pragma mark Classic Window Manager (32-bit)
 
 // The position words of the resources of dialogs, alerts and windows: where the Window Manager puts the window
@@ -4873,6 +5911,13 @@ Boolean _HIWindowIsClassic(WindowRef window)
 
 // A window of the Dialog Manager is a Window Manager window the program owns, as one made by NewWindow: the events of
 // its mouse, keys, updates and activation go to the program (WaitNextEvent), which hands them to DialogSelect
+// For a window of the Dialog Manager whose events the program takes from the Carbon Event Manager (a sheet)
+void _HIWindowClearClassic(WindowRef window)
+{
+	if (IsValidWindowPtr(window))
+		window->classic = false;
+}
+
 void _HIWindowSetClassic(WindowRef window)
 {
 	if (IsValidWindowPtr(window))
@@ -4905,6 +5950,9 @@ Boolean _HIEventIsForClassicWindow(EventRef event)
 		}
 		if (g_mouseGrab && IsValidWindowPtr(g_mouseGrab) && GetEventKind(event) != kEventMouseDown)
 			window = g_mouseGrab;
+		// A click in another window of the application is that window's
+		if (!window && _HIEventIsInForeignWindow(event))
+			return false;
 	}
 	return window == NULL || window->classic;
 }

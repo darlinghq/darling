@@ -47,6 +47,10 @@ set(CLASSIC_GEN_HEADERS ${CLASSIC_GEN_DIR}/classic_traps.h ${CLASSIC_GEN_DIR}/cl
 	${CLASSIC_GEN_DIR}/classic_layouts.h ${CLASSIC_GEN_DIR}/classic_procinfo.h)
 set(CLASSIC_CFM68K_MARSHAL_HEADER ${CLASSIC_GEN_DIR}/classic_cfm68k_marshal.h)
 set(CLASSIC_EXTRA_DEFS ${CLASSIC_ROOT}/tools/classic-gen/classic-lowmem.yaml)
+# The Component Manager calls, which Multiversal lacks.
+set(CLASSIC_COMPONENTS_DEFS ${CLASSIC_ROOT}/tools/classic-gen/components-extra.yaml)
+# The calls of _AppearanceDispatch, which Multiversal lacks (one more --extra-defs).
+set(CLASSIC_APPEARANCE_DEFS ${CLASSIC_ROOT}/tools/classic-gen/appearance-dispatch.yaml)
 # The AppearanceLib and NavigationLib imports, declared in-tree (Multiversal's schema): a second and third --defs, each generated into
 # its own header (classic_<name before the dash>_imports.h).
 set(CLASSIC_IMPORT_DEFS ${CLASSIC_ROOT}/tools/classic-gen/appearance-101.yaml ${CLASSIC_ROOT}/tools/classic-gen/navigation-10.yaml)
@@ -59,18 +63,18 @@ set(CLASSIC_GEN_TOOL ${CLASSIC_ROOT}/tools/classic-gen/gen.py ${CLASSIC_ROOT}/to
 set(CLASSIC_DARLING_HEADERS CarbonCore/MacMemory.h CarbonCore/Resources.h CarbonCore/Files.h
 	CarbonSound/Sound.h HIToolbox/Events.h HIToolbox/Appearance.h HIToolbox/HITheme.h QD/QD.h classic_gestalt.h
 	classic_mem.h classic_events.h classic_grafport.h
-	CarbonCore/ToolUtils.h CarbonCore/FixMath.h CarbonCore/TextUtils.h HIServices/Icons.h HIServices/Processes.h HIToolbox/Menus.h HIToolbox/MacWindows.h HIToolbox/TextEdit.h HIToolbox/Dialogs.h HIToolbox/Controls.h HIToolbox/Help.h classic_init.h classic_menus.h classic_scrap.h classic_qdprocs.h classic_stdfile.h classic_print.h classic_files.h classic_adb.h classic_vbl.h classic_sound.h classic_pack6.h classic_nav.h CarbonCore/StringCompare.h classic_windows.h classic_lists.h AE/AE.h CarbonCore/Aliases.h CarbonCore/Folders.h HIToolbox/Drag.h HIToolbox/Lists.h CommonPanels/ColorPicker.h classic_time.h classic_tmgr.h classic_notify.h HIToolbox/Notification.h)  # the functions the glue calls that the classic layer itself serves
+	CarbonCore/ToolUtils.h CarbonCore/FixMath.h CarbonCore/TextUtils.h HIServices/Icons.h HIServices/Processes.h HIToolbox/Menus.h HIToolbox/MacWindows.h HIToolbox/TextEdit.h HIToolbox/Dialogs.h HIToolbox/Controls.h HIToolbox/Help.h classic_init.h classic_menus.h classic_scrap.h classic_qdprocs.h classic_stdfile.h classic_print.h classic_files.h classic_adb.h classic_vbl.h classic_sound.h classic_pack6.h classic_nav.h CarbonCore/StringCompare.h classic_windows.h classic_lists.h AE/AE.h CarbonCore/Aliases.h CarbonCore/Folders.h HIToolbox/Drag.h HIToolbox/Lists.h CommonPanels/ColorPicker.h classic_time.h classic_tmgr.h classic_notify.h HIToolbox/Notification.h classic_components.h classic_procs.h CarbonCore/Script.h CarbonCore/DateTimeUtils.h CarbonCore/NumberFormatting.h)  # the functions the glue calls that the classic layer itself serves
 set(CLASSIC_CHECK_HEADER_ARGS "")
 foreach(h IN LISTS CLASSIC_DARLING_HEADERS)
 	list(APPEND CLASSIC_CHECK_HEADER_ARGS --check-header ${h})
 endforeach()
 add_custom_command(OUTPUT ${CLASSIC_GEN_HEADERS} ${CLASSIC_CFM68K_MARSHAL_HEADER} ${CLASSIC_APPEARANCE_IMPORTS_HEADER} ${CLASSIC_NAVIGATION_IMPORTS_HEADER} ${CLASSIC_GEN_DIR}/GUESS.tsv
 		${CLASSIC_GEN_DIR}/classic_glue_gen.c ${CLASSIC_GEN_DIR}/classic_glue_check.c ${CLASSIC_GEN_DIR}/classic_glue_mocks.c
-	COMMAND ${Python3_EXECUTABLE} -I ${CLASSIC_ROOT}/tools/classic-gen/gen.py --defs ${CLASSIC_DEFS} --extra-defs ${CLASSIC_EXTRA_DEFS} --defs ${CLASSIC_ROOT}/tools/classic-gen/appearance-101.yaml --defs ${CLASSIC_ROOT}/tools/classic-gen/navigation-10.yaml
+	COMMAND ${Python3_EXECUTABLE} -I ${CLASSIC_ROOT}/tools/classic-gen/gen.py --defs ${CLASSIC_DEFS} --extra-defs ${CLASSIC_EXTRA_DEFS} --extra-defs ${CLASSIC_COMPONENTS_DEFS} --extra-defs ${CLASSIC_APPEARANCE_DEFS} --defs ${CLASSIC_ROOT}/tools/classic-gen/appearance-101.yaml --defs ${CLASSIC_ROOT}/tools/classic-gen/navigation-10.yaml
 		--out ${CLASSIC_GEN_DIR} --mapping ${CMAKE_CURRENT_SOURCE_DIR}/trap-status.tsv
 		--glue ${CLASSIC_GEN_DIR}/classic_glue_gen.c --check ${CLASSIC_GEN_DIR}/classic_glue_check.c
 		--mocks ${CLASSIC_GEN_DIR}/classic_glue_mocks.c ${CLASSIC_CHECK_HEADER_ARGS}
-	DEPENDS ${CLASSIC_GEN_TOOL} ${CLASSIC_EXTRA_DEFS}
+	DEPENDS ${CLASSIC_GEN_TOOL} ${CLASSIC_EXTRA_DEFS} ${CLASSIC_COMPONENTS_DEFS} ${CLASSIC_APPEARANCE_DEFS}
 		${CMAKE_CURRENT_SOURCE_DIR}/trap-status.tsv ${CLASSIC_DEFS_FILES} ${CLASSIC_IMPORT_DEFS}
 	COMMENT "classic-gen: trap and low-memory tables"
 	VERBATIM)
@@ -129,7 +133,7 @@ add_test(NAME classic_nm1_check COMMAND ${Python3_EXECUTABLE} -B -I ${CLASSIC_RO
 # classic_glue_mocks.c holds weak stand-ins of every Darling function the glue calls (a test's own definition replaces one), and the
 # record of the last call they made (classic_mock_last), for the tests that run 68k code through the glue (check_glue_68k.c).
 add_library(classic_glue STATIC classic_glue.c classic_adb.c classic_callback.c classic_callable.c classic_gestalt.c classic_events.c classic_strings.c classic_fixconv.c classic_toolutil.c ${CLASSIC_GEN_DIR}/classic_glue_gen.c
-	${CLASSIC_GEN_DIR}/classic_glue_mocks.c)
+	classic_components.c ${CLASSIC_TESTS}/component_mocks.c ${CLASSIC_GEN_DIR}/classic_glue_mocks.c)
 add_dependencies(classic_glue classic_gen_tables)
 # -pthread, not find_package(Threads): see src/libpef/tests/CMakeLists.txt (FindThreads can fail under the Darwin target flags).
 target_compile_options(classic_glue PUBLIC -pthread)
@@ -161,6 +165,15 @@ add_executable(test_classic_toolutil ${CLASSIC_TESTS}/check_toolutil.c)
 target_include_directories(test_classic_toolutil PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_toolutil PRIVATE classic_glue)
 add_test(NAME classic_toolutil COMMAND test_classic_toolutil)
+
+# The Toolbox calls with 68k procedures (classic_procs.c) on mocks of Darling's functions and of the engine.
+add_executable(test_classic_procs ${CLASSIC_TESTS}/check_procs.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_procs.c
+	${CMAKE_CURRENT_SOURCE_DIR}/classic_callback.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_callable.c)
+target_compile_definitions(test_classic_procs PRIVATE CLASSIC_LATE_BIND)
+target_compile_options(test_classic_procs PRIVATE -std=c11 -Wall -Wextra -pthread)
+target_link_options(test_classic_procs PRIVATE -pthread)
+target_include_directories(test_classic_procs PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME classic_procs COMMAND test_classic_procs)
 
 # The same generator over the lines of trap-status.tsv that serve the classic Event Manager (plan task T7) and Delay (plan task
 # T5c, which shares the Ticks offset), copied unchanged, so that its tests link only the mocks of these and not those of every other trap.
@@ -277,7 +290,7 @@ add_library(classic_grafport STATIC classic_grafport.c classic_grafport_traps.c 
 target_include_directories(classic_grafport PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(classic_grafport PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 target_link_libraries(classic_grafport PUBLIC classic_image classic_glue)
-foreach(check mem mem24 memfam mirror grafport menus qdprocs)
+foreach(check mem mem24 memfam resmem mirror grafport menus qdprocs)
 	add_executable(test_classic_${check} ${CLASSIC_TESTS}/check_${check}.c)
 	target_include_directories(test_classic_${check} PRIVATE ${CLASSIC_TESTS})
 	target_link_libraries(test_classic_${check} PRIVATE classic_mem)
@@ -311,6 +324,10 @@ target_compile_options(test_classic_print PRIVATE -std=gnu11 -Wall -Wextra -Wped
 target_include_directories(test_classic_print PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_print PRIVATE classic_mem classic_image m)
 add_test(NAME classic_print COMMAND test_classic_print)
+# The Component Manager trap (classic_components.c) through the generated glue.
+add_executable(test_classic_components ${CLASSIC_TESTS}/check_components.c)
+target_link_libraries(test_classic_components PRIVATE classic_glue)
+add_test(NAME classic_components COMMAND test_classic_components)
 # The International Utilities Package (classic_pack6.c) on mocks of the Resource Manager, the Memory Manager and the comparison functions of CarbonCore:
 # dates and times from the 'itl0' and 'itl1' resources, the itl tables, and the handle checks. The source is compiled as it is in LaunchCFMApp.
 add_executable(test_classic_pack6 ${CLASSIC_TESTS}/check_pack6.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_pack6.c)
@@ -337,6 +354,13 @@ target_include_directories(test_classic_sounddrv PRIVATE ${CLASSIC_TESTS} ${CMAK
 target_link_libraries(test_classic_sounddrv PRIVATE classic_mem m pthread)
 add_test(NAME classic_sounddrv COMMAND test_classic_sounddrv)
 set_tests_properties(classic_sounddrv PROPERTIES SKIP_RETURN_CODE 77)
+
+# The _SoundDispatch calls that take a handle (classic_sound.c), over mocks of CarbonSound, the Memory Manager and the zone.
+add_executable(test_classic_sound_dispatch ${CLASSIC_TESTS}/check_sound_dispatch.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_sound.c)
+add_dependencies(test_classic_sound_dispatch classic_gen_tables)
+target_compile_options(test_classic_sound_dispatch PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_classic_sound_dispatch PRIVATE ${CLASSIC_TESTS} ${CMAKE_CURRENT_SOURCE_DIR} ${CLASSIC_GEN_DIR})
+add_test(NAME classic_sound_dispatch COMMAND test_classic_sound_dispatch)
 # Windows in the application's own storage (classic_windows.c) on mocks of Darling's Window Manager.
 add_executable(test_classic_windows ${CLASSIC_TESTS}/check_windows.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_windows.c)
 target_compile_definitions(test_classic_windows PRIVATE CLASSIC_LATE_BIND)

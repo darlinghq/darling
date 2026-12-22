@@ -22,6 +22,8 @@
 
 @implementation ODAttributeMap
 
+@synthesize customQueryFunction, customTranslationFunction, customAttributes, value;
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

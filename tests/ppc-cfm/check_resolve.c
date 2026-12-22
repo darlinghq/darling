@@ -193,8 +193,7 @@ static void test_table(void)
 		"ControlsLib", "WindowsLib", "DragLib", "ContextualMenu", "UnicodeConverter", "TextCommon",
 		"UnicodeUtilitiesLib", "ThreadsLib", "IconServicesLib", "ATSUnicodeLib", "OTClientLib", "NavigationLib",
 		"QuickTimeLib", "Apple;Carbon;Networking", "Apple;Carbon;Multimedia" };
-	static const char *const unknown[] = { "NameRegistryLib",
-		"ICAp;InternetConfigLib", "stdclib", "STDCLIB", "StdCLi", "StdCLibX", "StdCLib ", "" };
+	static const char *const unknown[] = { "ICAp;InternetConfigLib", "stdclib", "STDCLIB", "StdCLi", "StdCLibX", "StdCLib ", "" };
 	struct rig g;
 	unsigned i;
 
@@ -263,9 +262,9 @@ static void test_find_library(void)
 		PEF_SYMBOL_TVECT, 0, &(uint32_t){ 0 }) == 0 && g.r.miss.reason == CFM_MISS_SYMBOL && g.r.miss.image == NULL);
 
 	rig_init(&g);
-	CHECK("a library with no group is not found without asking the host", find_lib(&g, "NameRegistryLib", 0) == 0
+	CHECK("a library with no group is not found without asking the host", find_lib(&g, "NoSuchRegistryLib", 0) == 0
 		&& g.f.open_calls == 0);
-	CHECK("and is recorded", g.r.miss.reason == CFM_MISS_LIBRARY && streq(g.r.miss.library, "NameRegistryLib"));
+	CHECK("and is recorded", g.r.miss.reason == CFM_MISS_LIBRARY && streq(g.r.miss.library, "NoSuchRegistryLib"));
 	rig_init(&g);
 	CHECK("a name with punctuation is recorded exactly", find_lib(&g, "ICAp;InternetConfigLib", 0) == 0
 		&& streq(g.r.miss.library, "ICAp;InternetConfigLib"));
@@ -292,7 +291,7 @@ static void test_find_library(void)
 	CHECK("and an image of it that does not open is still the load failure", find_lib(&g, "StdCLib", 0) == 0
 		&& g.r.miss.reason == CFM_MISS_LOAD);
 	rig_init(&g); g.host.has_library = fake_has_library;
-	CHECK("a name with no group stays a library with no mapping: the host is not asked", find_lib(&g, "NameRegistryLib", 0) == 0
+	CHECK("a name with no group stays a library with no mapping: the host is not asked", find_lib(&g, "NoSuchRegistryLib", 0) == 0
 		&& g.r.miss.reason == CFM_MISS_LIBRARY && g.f.has_calls == 0);
 }
 
