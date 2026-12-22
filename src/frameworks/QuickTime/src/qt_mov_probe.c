@@ -406,6 +406,122 @@ int qt_mov_track_edits(const void *data, size_t length, size_t index,
 }
 
 
+#define SAMPLES_MAX (1u << 20)
+
+/* A table with version and flags 0: entry count at offset header - 4, then
+ * entries of entry_size bytes. */
+static int counted_table(struct span stbl, const char *type, size_t entry_size,
+                         struct span *out, uint32_t *entries)
+{
+    TRY(one_child(stbl, type, out));
+    if (out->n < 8)
+        return QT_MOV_LIST_BAD_MOVIE;
+    if (read_be32(out->p) != 0)
+        return QT_MOV_LIST_UNSUPPORTED;
+    *entries = read_be32(out->p + 4);
+    if ((out->n - 8) / entry_size < *entries)
+        return QT_MOV_LIST_BAD_MOVIE;
+    return QT_MOV_LIST_OK;
+}
+
+static int sample_tables(struct span trak, struct qt_mov_samples *out)
+{
+    struct span mdia, minf, stbl, stsd, stsz, stts, stsc, offsets;
+    uint32_t descriptions, samples, size, runs, times, chunks;
+    unsigned narrow, wide;
+
+    TRY(one_child(trak, "mdia", &mdia));
+    TRY(one_child(mdia, "minf", &minf));
+    TRY(one_child(minf, "stbl", &stbl));
+    TRY(one_child(stbl, "stsd", &stsd));
+    if (stsd.n < 16 || (descriptions = read_be32(stsd.p + 4)) < 1)
+        return QT_MOV_LIST_BAD_MOVIE;
+    uint32_t description_length = read_be32(stsd.p + 8);
+    if (description_length < 8 || description_length > stsd.n - 8)
+        return QT_MOV_LIST_BAD_MOVIE;
+
+    TRY(one_child(stbl, "stsz", &stsz));
+    if (stsz.n < 12)
+        return QT_MOV_LIST_BAD_MOVIE;
+    size = read_be32(stsz.p + 4);
+    samples = read_be32(stsz.p + 8);
+    if (samples > SAMPLES_MAX || (!size && (stsz.n - 12) / 4 < samples))
+        return QT_MOV_LIST_UNSUPPORTED;
+    TRY(counted_table(stbl, "stts", 8, &stts, &times));
+    TRY(counted_table(stbl, "stsc", 12, &stsc, &runs));
+    TRY(find_children(stbl, "stco", NULL, &narrow));
+    TRY(find_children(stbl, "co64", NULL, &wide));
+    if (narrow + wide != 1)
+        return QT_MOV_LIST_BAD_MOVIE;
+    TRY(counted_table(stbl, wide ? "co64" : "stco", wide ? 8 : 4, &offsets,
+                      &chunks));
+
+    struct qt_mov_sample *items = calloc(samples ? samples : 1, sizeof(*items));
+    if (!items)
+        return QT_MOV_LIST_BAD_MOVIE;
+
+    /* Chunk by chunk: the stsc run that covers it says how many of the next
+     * samples it holds. */
+    uint32_t done = 0, run = 0, time_run = 0, time_used = 0;
+    uint64_t time = 0;
+    for (uint32_t chunk = 1; chunk <= chunks && done < samples && runs; ++chunk) {
+        while (run + 1 < runs && read_be32(stsc.p + 8 + (size_t)(run + 1) * 12) <= chunk)
+            ++run;
+        uint32_t in_chunk = read_be32(stsc.p + 8 + (size_t)run * 12 + 4);
+        uint64_t offset = wide ? read_be64(offsets.p + 8 + (size_t)(chunk - 1) * 8)
+                               : read_be32(offsets.p + 8 + (size_t)(chunk - 1) * 4);
+        for (uint32_t k = 0; k < in_chunk && done < samples; ++k, ++done) {
+            items[done].size = size ? size : read_be32(stsz.p + 12 + (size_t)done * 4);
+            items[done].offset = offset;
+            items[done].time = time;
+            offset += items[done].size;
+            while (time_run < times && time_used == read_be32(stts.p + 8 + (size_t)time_run * 8)) {
+                ++time_run;
+                time_used = 0;
+            }
+            if (time_run < times) {
+                time += read_be32(stts.p + 8 + (size_t)time_run * 8 + 4);
+                ++time_used;
+            }
+        }
+    }
+    if (done != samples) {
+        free(items);
+        return QT_MOV_LIST_BAD_MOVIE;
+    }
+    out->items = items;
+    out->count = samples;
+    out->description = stsd.p + 8;
+    out->description_length = description_length;
+    return QT_MOV_LIST_OK;
+}
+
+int qt_mov_track_samples(const void *data, size_t length, size_t index,
+                         struct qt_mov_samples *out)
+{
+    struct span file = { data, length }, moov;
+    struct qt_mov_header header;
+    size_t off = 0, n = 0;
+
+    if (!data || !out)
+        return QT_MOV_LIST_INVALID_ARGUMENT;
+    if (qt_mov_probe(data, length, &header) != QT_MOV_OK)
+        return QT_MOV_LIST_BAD_MOVIE;
+    TRY(one_child(file, "moov", &moov));
+    while (off < moov.n) {
+        const uint8_t *t;
+        struct span body;
+        size_t total;
+
+        TRY(read_atom(moov, off, &t, &body, &total));
+        off += total;
+        if (memcmp(t, "trak", 4) != 0 || n++ != index)
+            continue;
+        return sample_tables(body, out);
+    }
+    return QT_MOV_LIST_INVALID_ARGUMENT;
+}
+
 /* Translate track-list parser errors into PCM parser errors. */
 static int pcm_atom_status(int status)
 {
