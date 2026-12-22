@@ -14,6 +14,7 @@ set(heif_includes
 generate_sdk_framework(ImageIO
     VERSION ${FRAMEWORK_VERSION}
     HEADER "include/ImageIO"
+    MODULE_MAP "module.modulemap"
 )
 
 add_framework(ImageIO
