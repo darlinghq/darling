@@ -19,9 +19,67 @@
 
 #import <NaturalLanguage/NaturalLanguage.h>
 
-// The documentation gives no string values; BCP 47 "en" and "und" are used for the two languages, which
-// is what macOS 26.7.3 and 10.14.4 report (black-box observation). Test: tests/src/naturallanguage_placeholder.m
+// The documentation gives no string values. "en" and "und" are what macOS 26.7.3 and 10.14.4 report
+// (black-box observation). All the other values are inferred, not read from macOS: the BCP 47 language
+// subtag, "nb" (Bokmal) for Norwegian, and for Chinese the script subtags zh-Hans and zh-Hant (RFC 5646).
+// Test: tests/src/naturallanguage_placeholder.m
+NLLanguage const NLLanguageAmharic = @"am";
+NLLanguage const NLLanguageArabic = @"ar";
+NLLanguage const NLLanguageArmenian = @"hy";
+NLLanguage const NLLanguageBengali = @"bn";
+NLLanguage const NLLanguageBulgarian = @"bg";
+NLLanguage const NLLanguageBurmese = @"my";
+NLLanguage const NLLanguageCatalan = @"ca";
+NLLanguage const NLLanguageCherokee = @"chr";
+NLLanguage const NLLanguageCroatian = @"hr";
+NLLanguage const NLLanguageCzech = @"cs";
+NLLanguage const NLLanguageDanish = @"da";
+NLLanguage const NLLanguageDutch = @"nl";
 NLLanguage const NLLanguageEnglish = @"en";
+NLLanguage const NLLanguageFinnish = @"fi";
+NLLanguage const NLLanguageFrench = @"fr";
+NLLanguage const NLLanguageGeorgian = @"ka";
+NLLanguage const NLLanguageGerman = @"de";
+NLLanguage const NLLanguageGreek = @"el";
+NLLanguage const NLLanguageGujarati = @"gu";
+NLLanguage const NLLanguageHebrew = @"he";
+NLLanguage const NLLanguageHindi = @"hi";
+NLLanguage const NLLanguageHungarian = @"hu";
+NLLanguage const NLLanguageIcelandic = @"is";
+NLLanguage const NLLanguageIndonesian = @"id";
+NLLanguage const NLLanguageItalian = @"it";
+NLLanguage const NLLanguageJapanese = @"ja";
+NLLanguage const NLLanguageKannada = @"kn";
+NLLanguage const NLLanguageKazakh = @"kk";
+NLLanguage const NLLanguageKhmer = @"km";
+NLLanguage const NLLanguageKorean = @"ko";
+NLLanguage const NLLanguageLao = @"lo";
+NLLanguage const NLLanguageMalay = @"ms";
+NLLanguage const NLLanguageMalayalam = @"ml";
+NLLanguage const NLLanguageMarathi = @"mr";
+NLLanguage const NLLanguageMongolian = @"mn";
+NLLanguage const NLLanguageNorwegian = @"nb";
+NLLanguage const NLLanguageOriya = @"or";
+NLLanguage const NLLanguagePersian = @"fa";
+NLLanguage const NLLanguagePolish = @"pl";
+NLLanguage const NLLanguagePortuguese = @"pt";
+NLLanguage const NLLanguagePunjabi = @"pa";
+NLLanguage const NLLanguageRomanian = @"ro";
+NLLanguage const NLLanguageRussian = @"ru";
+NLLanguage const NLLanguageSimplifiedChinese = @"zh-Hans";
+NLLanguage const NLLanguageSinhalese = @"si";
+NLLanguage const NLLanguageSlovak = @"sk";
+NLLanguage const NLLanguageSpanish = @"es";
+NLLanguage const NLLanguageSwedish = @"sv";
+NLLanguage const NLLanguageTamil = @"ta";
+NLLanguage const NLLanguageTelugu = @"te";
+NLLanguage const NLLanguageThai = @"th";
+NLLanguage const NLLanguageTibetan = @"bo";
+NLLanguage const NLLanguageTraditionalChinese = @"zh-Hant";
+NLLanguage const NLLanguageTurkish = @"tr";
+NLLanguage const NLLanguageUkrainian = @"uk";
+NLLanguage const NLLanguageUrdu = @"ur";
+NLLanguage const NLLanguageVietnamese = @"vi";
 NLLanguage const NLLanguageUndetermined = @"und";
 
 // The documentation gives no string values; the scheme values follow Darling's own NSLinguisticTagScheme
