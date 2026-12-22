@@ -71,7 +71,6 @@ void* VTCopyHEVCDecoderCapabilitiesDictionary(void);
 void* VTCopyIORegistryValueForKeyFromDeviceRegistryID(void);
 void* VTCopyMetalDeviceArray(void);
 void* VTCopyRenderIDArrayForIORegistryKey(void);
-void* VTCopySupportedPropertyDictionaryForEncoder(void);
 void* VTCopySupportedPropertyForVideoEncoderID(void);
 void* VTCopyTemporalFilterList(void);
 void* VTCreateCGImageFromCVPixelBuffer(void);

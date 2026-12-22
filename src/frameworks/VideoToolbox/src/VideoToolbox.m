@@ -229,12 +229,6 @@ void* VTCopyRenderIDArrayForIORegistryKey(void)
     return NULL;
 }
 
-void* VTCopySupportedPropertyDictionaryForEncoder(void)
-{
-    if (verbose) puts("STUB: VTCopySupportedPropertyDictionaryForEncoder called");
-    return NULL;
-}
-
 void* VTCopySupportedPropertyForVideoEncoderID(void)
 {
     if (verbose) puts("STUB: VTCopySupportedPropertyForVideoEncoderID called");

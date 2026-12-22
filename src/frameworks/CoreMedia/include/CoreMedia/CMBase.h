@@ -34,6 +34,9 @@
 #ifndef CM_NONNULL
 #define CM_NONNULL __nonnull
 #endif
+#ifndef CM_NULLABLE
+#define CM_NULLABLE __nullable
+#endif
 #define CM_RETURNS_RETAINED_PARAMETER CF_RETURNS_RETAINED
 
 #define CM_SWIFT_NAME(_name) CF_SWIFT_NAME(_name)

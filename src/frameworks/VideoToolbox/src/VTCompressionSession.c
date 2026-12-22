@@ -128,6 +128,31 @@ static enum AVCodecID codec_id_for(CMVideoCodecType t)
 	return AV_CODEC_ID_NONE;
 }
 
+static CFStringRef encoder_id_for(CMVideoCodecType t)
+{
+	return t == kCMVideoCodecType_HEVC ? kVTEncoderID_HEVC : kVTEncoderID_H264;
+}
+
+/* The encoder that serves a codec type and an encoder specification. */
+static OSStatus select_encoder(CMVideoCodecType codecType, CFDictionaryRef specification, const AVCodec **codecOut)
+{
+	const AVCodec *codec = find_encoder(codec_id_for(codecType));
+	if (codec == NULL)
+		return kVTCouldNotFindVideoEncoderErr;
+
+	if (specification != NULL) {
+		/* No hardware encoder exists here. */
+		CFTypeRef req = CFDictionaryGetValue(specification, kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder);
+		if (req != NULL && CFGetTypeID(req) == CFBooleanGetTypeID() && CFBooleanGetValue(req))
+			return kVTCouldNotFindVideoEncoderErr;
+		CFTypeRef eid = CFDictionaryGetValue(specification, kVTVideoEncoderSpecification_EncoderID);
+		if (eid != NULL && !CFEqual(eid, encoder_id_for(codecType)))
+			return kVTCouldNotFindVideoEncoderErr;
+	}
+	*codecOut = codec;
+	return noErr;
+}
+
 OSStatus VTCopyVideoEncoderList(CFDictionaryRef options, CFArrayRef *listOfVideoEncodersOut)
 {
 	if (listOfVideoEncodersOut == NULL)
@@ -552,7 +577,7 @@ OSStatus VTCompressionSessionCopyPropertyInternal(VTSessionRef sessionRef, CFStr
 	}
 	OSStatus st = noErr;
 	if (CFEqual(key, kVTCompressionPropertyKey_EncoderID)) {
-		*res = CFRetain(s->codecType == kCMVideoCodecType_HEVC ? kVTEncoderID_HEVC : kVTEncoderID_H264);
+		*res = CFRetain(encoder_id_for(s->codecType));
 	} else {
 		int idx = find_prop(key);
 		if (idx < 0) {
@@ -576,14 +601,13 @@ OSStatus VTCompressionSessionCopyPropertyInternal(VTSessionRef sessionRef, CFStr
 	return st;
 }
 
-OSStatus VTCompressionSessionCopySupportedPropertyDictionaryInternal(VTSessionRef sessionRef, CFDictionaryRef *out)
+/* What a session of this codec type takes, as VTSessionCopySupportedPropertyDictionary describes it. */
+static CFDictionaryRef copy_supported_properties(CMVideoCodecType codecType)
 {
-	VTCS s = (VTCS)sessionRef;
-	*out = NULL;
-	if (!is_session(sessionRef))
-		return kVTParameterErr;
 	CFMutableDictionaryRef d = CFDictionaryCreateMutable(kCFAllocatorDefault, 0,
 		&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	if (d == NULL)
+		return NULL;
 	for (size_t i = 0; i < sizeof(supportedProps) / sizeof(supportedProps[0]); i++) {
 		CFMutableDictionaryRef e = CFDictionaryCreateMutable(kCFAllocatorDefault, 0,
 			&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
@@ -591,7 +615,7 @@ OSStatus VTCompressionSessionCopySupportedPropertyDictionaryInternal(VTSessionRe
 			static const char *const h264[] = { "Baseline", "Main", "High" };
 			static const char *const levels[] = { "3_0", "3_1", "3_2", "4_0", "4_1", "4_2", "5_0", "5_1", "5_2" };
 			CFMutableArrayRef list = CFArrayCreateMutable(kCFAllocatorDefault, 0, &kCFTypeArrayCallBacks);
-			if (s->codecType == kCMVideoCodecType_HEVC) {
+			if (codecType == kCMVideoCodecType_HEVC) {
 				CFArrayAppendValue(list, CFSTR("HEVC_Main_AutoLevel"));
 				CFArrayAppendValue(list, CFSTR("HEVC_Main10_AutoLevel"));
 			} else {
@@ -612,8 +636,44 @@ OSStatus VTCompressionSessionCopySupportedPropertyDictionaryInternal(VTSessionRe
 		CFRelease(k);
 		CFRelease(e);
 	}
-	CFDictionarySetValue(d, kVTCompressionPropertyKey_EncoderID, CFDictionaryCreate(NULL, NULL, NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks));
-	*out = d;
+	CFDictionaryRef readOnly = CFDictionaryCreate(NULL, NULL, NULL, 0, &kCFTypeDictionaryKeyCallBacks,
+		&kCFTypeDictionaryValueCallBacks);
+	CFDictionarySetValue(d, kVTCompressionPropertyKey_EncoderID, readOnly);
+	CFRelease(readOnly);
+	return d;
+}
+
+OSStatus VTCompressionSessionCopySupportedPropertyDictionaryInternal(VTSessionRef sessionRef, CFDictionaryRef *out)
+{
+	*out = NULL;
+	if (!is_session(sessionRef))
+		return kVTParameterErr;
+	*out = copy_supported_properties(((VTCS)sessionRef)->codecType);
+	return *out != NULL ? noErr : kVTAllocationFailedErr;
+}
+
+OSStatus VTCopySupportedPropertyDictionaryForEncoder(int32_t width, int32_t height, CMVideoCodecType codecType,
+	CFDictionaryRef encoderSpecification, CFStringRef *encoderIDOut, CFDictionaryRef *supportedPropertiesOut)
+{
+	if (encoderIDOut != NULL)
+		*encoderIDOut = NULL;
+	if (supportedPropertiesOut != NULL)
+		*supportedPropertiesOut = NULL;
+	/* GUESS: the sizes that VTCompressionSessionCreate refuses are refused with the same status. */
+	if (width <= 0 || height <= 0)
+		return kVTParameterErr;
+
+	const AVCodec *codec;
+	OSStatus st = select_encoder(codecType, encoderSpecification, &codec);
+	if (st != noErr)
+		return st;
+	if (supportedPropertiesOut != NULL) {
+		*supportedPropertiesOut = copy_supported_properties(codecType);
+		if (*supportedPropertiesOut == NULL)
+			return kVTAllocationFailedErr;
+	}
+	if (encoderIDOut != NULL)
+		*encoderIDOut = CFRetain(encoder_id_for(codecType));
 	return noErr;
 }
 
@@ -722,20 +782,10 @@ OSStatus VTCompressionSessionCreate(CFAllocatorRef allocator, int32_t width, int
 	if (width <= 0 || height <= 0)
 		return kVTParameterErr;
 
-	enum AVCodecID id = codec_id_for(codecType);
-	const AVCodec *codec = find_encoder(id);
-	if (codec == NULL)
-		return kVTCouldNotFindVideoEncoderErr;
-
-	if (encoderSpecification != NULL) {
-		/* No hardware encoder exists here. */
-		CFTypeRef req = CFDictionaryGetValue(encoderSpecification, kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder);
-		if (req != NULL && CFGetTypeID(req) == CFBooleanGetTypeID() && CFBooleanGetValue(req))
-			return kVTCouldNotFindVideoEncoderErr;
-		CFTypeRef eid = CFDictionaryGetValue(encoderSpecification, kVTVideoEncoderSpecification_EncoderID);
-		if (eid != NULL && !CFEqual(eid, codecType == kCMVideoCodecType_HEVC ? kVTEncoderID_HEVC : kVTEncoderID_H264))
-			return kVTCouldNotFindVideoEncoderErr;
-	}
+	const AVCodec *codec;
+	OSStatus st = select_encoder(codecType, encoderSpecification, &codec);
+	if (st != noErr)
+		return st;
 
 	VTCS s = (VTCS)_CFRuntimeCreateInstance(allocator, VTCompressionSessionGetTypeID(),
 		sizeof(struct OpaqueVTCompressionSession) - sizeof(CFRuntimeBase), NULL);
@@ -750,7 +800,7 @@ OSStatus VTCompressionSessionCreate(CFAllocatorRef allocator, int32_t width, int
 	if (s->codedWidth < 16) s->codedWidth = 16;
 	if (s->codedHeight < 16) s->codedHeight = 16;
 	s->codecType = codecType;
-	s->codecId = id;
+	s->codecId = codec_id_for(codecType);
 	s->codec = codec;
 	s->callback = outputCallback;
 	s->callbackRefCon = outputCallbackRefCon;
