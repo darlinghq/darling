@@ -21,11 +21,12 @@
 #define SIMD_GEOMETRY_H
 
 #include <simd/common.h>
+#include <simd/extern.h>
 
 /*
  * Geometric functions on floating-point vectors: dot, length,
  * length_squared, distance, distance_squared, normalize, cross, project,
- * reflect and refract. The older vector_ spellings of dot, length, distance,
+ * reflect and refract, and orient for a triangle of double2 points. The older vector_ spellings of dot, length, distance,
  * normalize and cross are provided as well.
  */
 
@@ -75,5 +76,13 @@ SIMD_FN simd_float3 vector_cross(simd_float2 x, simd_float2 y) { return simd_cro
 SIMD_FN simd_double3 vector_cross(simd_double2 x, simd_double2 y) { return simd_cross(x, y); }
 SIMD_FN simd_float3 vector_cross(simd_float3 x, simd_float3 y) { return simd_cross(x, y); }
 SIMD_FN simd_double3 vector_cross(simd_double3 x, simd_double3 y) { return simd_cross(x, y); }
+
+/*
+ * Positive if the triangle (a, b, c) is counterclockwise, negative if it is
+ * clockwise and zero if the points are collinear.
+ */
+SIMD_FN double simd_orient(simd_double2 a, simd_double2 b, simd_double2 c) {
+    return _simd_orient_pd2(a, b, c);
+}
 
 #endif
