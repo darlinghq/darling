@@ -1,0 +1,89 @@
+// CFLAGS: -framework Foundation -framework QuickLookUI -framework UniformTypeIdentifiers -framework CoreGraphics
+// Copyright (C) 2026 Lubos Dolezel
+//
+// QLPreviewReply (QuickLookUI, macOS 12.0+): the four initializers keep what they are given, the properties start
+// as documented and copy, and the host category runs the stored block of the reply's kind. The DarlingHost category
+// is Darling's own; it is looked up with respondsToSelector so the file also builds on a Mac, where only the
+// public part runs.
+#import <Foundation/Foundation.h>
+#import <CoreGraphics/CoreGraphics.h>
+#import <QuickLookUI/QLPreviewReply.h>
+#include <stdio.h>
+
+static int g_failures = 0;
+
+#define CHECK(cond) do { if (!(cond)) { printf("FAIL %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
+
+int main(void)
+{
+	@autoreleasepool {
+		__block QLPreviewReply *seen = nil;
+		QLPreviewReply *drawing = [[[QLPreviewReply alloc] initWithContextSize:CGSizeMake(20, 10) isBitmap:YES
+			drawingBlock:^BOOL(CGContextRef context, QLPreviewReply *reply, NSError **error) {
+				seen = reply;
+				if (error) {
+					*error = [NSError errorWithDomain:@"test" code:7 userInfo:nil];
+				}
+				return NO;
+			}] autorelease];
+		CHECK(drawing != nil);
+		CHECK(drawing.stringEncoding == NSUTF8StringEncoding);
+		CHECK([drawing.title isEqualToString:@""]);
+		CHECK([drawing.attachments count] == 0);
+
+		drawing.stringEncoding = NSUTF16StringEncoding;
+		CHECK(drawing.stringEncoding == NSUTF16StringEncoding);
+
+		NSMutableString *title = [NSMutableString stringWithString:@"a"];
+		drawing.title = title;
+		[title appendString:@"b"];
+		CHECK([drawing.title isEqualToString:@"a"]);
+
+		UTType *text = [UTType typeWithIdentifier:@"public.plain-text"];
+		QLPreviewReplyAttachment *attachment = [[[QLPreviewReplyAttachment alloc] initWithData:[NSData dataWithBytes:"x" length:1]
+			contentType:text] autorelease];
+		CHECK([attachment.data length] == 1);
+		CHECK(attachment.contentType == text);
+		NSMutableDictionary *attachments = [NSMutableDictionary dictionaryWithObject:attachment forKey:@"id"];
+		drawing.attachments = attachments;
+		[attachments removeAllObjects];
+		CHECK([drawing.attachments count] == 1);
+		CHECK(drawing.attachments[@"id"] == attachment);
+
+		if ([drawing respondsToSelector:@selector(drawIntoContext:error:)]) {
+			CHECK(drawing.kind == QLPreviewReplyKindDrawing);
+			CHECK(drawing.isBitmap);
+			CHECK(CGSizeEqualToSize(drawing.contentSize, CGSizeMake(20, 10)));
+			NSError *error = nil;
+			CHECK(![drawing drawIntoContext:NULL error:&error]);
+			CHECK(seen == drawing);
+			CHECK([error.domain isEqualToString:@"test"] && error.code == 7);
+
+			error = nil;
+			CHECK([drawing createDataAndReturnError:&error] == nil);
+			CHECK([error.domain isEqualToString:NSCocoaErrorDomain] && error.code == NSFeatureUnsupportedError);
+
+			NSURL *url = [NSURL fileURLWithPath:@"/tmp/x.txt"];
+			QLPreviewReply *file = [[[QLPreviewReply alloc] initWithFileURL:url] autorelease];
+			CHECK(file.kind == QLPreviewReplyKindFile);
+			CHECK([file.fileURL isEqual:url]);
+
+			NSData *payload = [NSData dataWithBytes:"hi" length:2];
+			QLPreviewReply *data = [[[QLPreviewReply alloc] initWithDataOfContentType:text contentSize:CGSizeMake(3, 4)
+				dataCreationBlock:^NSData *(QLPreviewReply *reply, NSError **error) { return payload; }] autorelease];
+			CHECK(data.kind == QLPreviewReplyKindData);
+			CHECK(data.contentType == text);
+			CHECK(CGSizeEqualToSize(data.contentSize, CGSizeMake(3, 4)));
+			CHECK([data createDataAndReturnError:NULL] == payload);
+
+			QLPreviewReply *pdf = [[[QLPreviewReply alloc] initForPDFWithPageSize:CGSizeMake(612, 792)
+				documentCreationBlock:^PDFDocument *(QLPreviewReply *reply, NSError **error) { return nil; }] autorelease];
+			CHECK(pdf.kind == QLPreviewReplyKindPDF);
+			CHECK(CGSizeEqualToSize(pdf.contentSize, CGSizeMake(612, 792)));
+			CHECK([pdf createDocumentAndReturnError:NULL] == nil);
+		}
+	}
+
+	printf(g_failures == 0 ? "PASS\n" : "FAIL\n");
+	return g_failures != 0;
+}
