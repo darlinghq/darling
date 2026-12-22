@@ -8,7 +8,8 @@ gw="/Volumes/SystemRoot$work"
 failures=0
 kb=
 vp=
-trap 'kill $kb $vp 2>/dev/null; chmod -R u+rwx "$work" 2>/dev/null; rm -rf "$work"' EXIT
+restore_wm() { true; }
+trap 'restore_wm; kill $kb $vp 2>/dev/null; chmod -R u+rwx "$work" 2>/dev/null; rm -rf "$work"' EXIT
 
 pass() { echo "PASS: $1"; }
 fail() { echo "FAIL: $1"; failures=$((failures + 1)); }
@@ -16,11 +17,28 @@ skip() { echo "SKIP: $1"; }
 
 if [ -n "${WAYLAND_DISPLAY:-}" ] && [ "${DARLING_APPKIT_BACKEND:-}" = wayland ]; then
 	display=wayland
+	# The test places windows and reads their sizes: a tiling sway would give each the whole output
+	swaymsg -q "for_window [app_id=\"$app\"] floating enable"
 	# A long-lived virtual keyboard first: a transient one leaves the seat without the keyboard capability.
 	wtype -k Shift_L -s 600000 -k Shift_L &
 	kb=$!
 elif [ -n "${DISPLAY:-}" ]; then
 	display=x11
+	# xfwm4 takes Alt drags to move windows (easy_click), and Option is Alt: turned off while the test runs
+	wm=$(xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | awk '{print $NF}')
+	if [ "${wm#0x}" != "$wm" ] && xprop -id "$wm" _NET_WM_NAME 2>/dev/null | grep -q Xfwm4; then
+		easy_click=$(xfconf-query -c xfwm4 -p /general/easy_click 2>/dev/null)
+		if [ "$easy_click" != none ] && xfconf-query -c xfwm4 -p /general/easy_click -n -t string -s none; then
+			restore_wm() {
+				if [ -n "$easy_click" ]; then
+					xfconf-query -c xfwm4 -p /general/easy_click -s "$easy_click"
+				else
+					xfconf-query -c xfwm4 -p /general/easy_click -r
+				fi
+			}
+			sleep 1
+		fi
+	fi
 else
 	echo "set DISPLAY, or WAYLAND_DISPLAY and DARLING_APPKIT_BACKEND=wayland, to a display of your own" >&2
 	exit 2
@@ -277,7 +295,7 @@ import json, sys
 want = int(sys.argv[1])
 def walk(n):
     if n.get("id") == want:
-        print(n["rect"]["width"], n["rect"]["height"])
+        print(n["window_rect"]["width"], n["window_rect"]["height"])
     for c in n.get("nodes", []) + n.get("floating_nodes", []):
         walk(c)
 walk(json.load(sys.stdin))' "$WID"

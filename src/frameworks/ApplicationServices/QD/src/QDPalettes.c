@@ -373,6 +373,28 @@ static Boolean entryColor(short entry, RGBColor *color)
 	return true;
 }
 
+// The index of the current device's color table that the entry of the current port's palette is drawn with: an explicit entry
+// is its own number (within the size of the table), any other is the match of its color (Inside Macintosh: Imaging With
+// QuickDraw, "Palette Manager", Entry2Index).
+// GUESS: a port without a palette, and an entry that the palette does not have, give 0.
+long Entry2Index(short entry)
+{
+	GrafPtr port = NULL;
+	GetPort(&port);
+	PaletteHandle palette = port ? GetPalette((WindowRef) port) : NULL;
+	if (!palette || !*palette || entry < 0 || entry >= (*palette)->pmEntries)
+		return 0;
+	if ((*palette)->pmInfo[entry].ciUsage & pmExplicit) {
+		GDHandle gd = GetGDevice();
+		if (!gd || !*gd || !(*gd)->gdPMap || !*(*gd)->gdPMap)
+			return 0;
+		short depth = (*(*gd)->gdPMap)->pixelSize;
+		return depth >= 1 && depth <= 8 ? entry & ((1 << depth) - 1) : entry;
+	}
+	RGBColor c = (*palette)->pmInfo[entry].ciRGB;
+	return Color2Index(&c);
+}
+
 void PmForeColor(short dstEntry)
 {
 	RGBColor c;

@@ -23,6 +23,33 @@ if (COMPONENT_system AND COMPONENT_dev_gui_stubs_common AND SWIFT_TOOLCHAIN_FOUN
 	set(DARLING_BUILD_SWIFT_NATURALLANGUAGE ON)
 endif()
 
+# SDK overlays that external/swift may build from source. The framework targets
+# are declared later. An overlay is listed once external/swift has its directory.
+# Prebuilt units count: they are imported as targets.
+set(DARLING_SWIFT_SDK_OVERLAYS "")
+macro(darling_swift_sdk_overlay module)
+	if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND NOT "fw-${module}" IN_LIST DARLING_SKIP_UNITS
+			AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/swift/overlays/${module}")
+		list(APPEND DARLING_SWIFT_SDK_OVERLAYS ${module})
+	endif()
+endmacro()
+if (COMPONENT_cli OR COMPONENT_dev_gui_common)
+	darling_swift_sdk_overlay(CoreLocation)
+	darling_swift_sdk_overlay(CloudKit)
+	darling_swift_sdk_overlay(CryptoTokenKit)
+endif()
+if (COMPONENT_dev_gui_stubs_common)
+	darling_swift_sdk_overlay(Contacts)
+	darling_swift_sdk_overlay(GLKit)
+endif()
+if (COMPONENT_gui)
+	darling_swift_sdk_overlay(OpenCL)
+endif()
+if (COMPONENT_gui_stubs)
+	darling_swift_sdk_overlay(Photos)
+	darling_swift_sdk_overlay(Vision)
+endif()
+
 # Force linker settings to match 3.30.5 behavior
 # Apple's ld64 in cctools does not support the `--dependency-file` flag
 set(CMAKE_CXX_LINKER_DEPFILE_SUPPORTED FALSE)
@@ -596,10 +623,11 @@ if (COMPONENT_cli)
 	darling_add_unit(libressl-2.6.5 external/libressl-2.6.5)
 endif()
 
-if (COMPONENT_python OR COMPONENT_ruby)
-	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "ffi")
-	darling_add_unit(libffi external/libffi)
-endif()
+set(darling_previous_component ${CMAKE_INSTALL_DEFAULT_COMPONENT_NAME})
+set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "ffi")
+darling_add_unit(libffi external/libffi)
+# units further down that set no component of their own (vim, tools) keep theirs
+set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME ${darling_previous_component})
 
 if (COMPONENT_cli_dev)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "cli_dev")
@@ -650,6 +678,7 @@ if (COMPONENT_cli OR COMPONENT_dev_gui_common)
 	add_subdirectory(libimage4)
 	add_subdirectory(libcryptex)
 	add_subdirectory(libsysdiagnose)
+	add_subdirectory(libSpatial)
 	# launchd's event monitor; needs CoreServices (FSEvents)
 	add_subdirectory(eventmonitor)
 	add_subdirectory(usernoted)

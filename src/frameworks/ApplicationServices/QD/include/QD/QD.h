@@ -540,6 +540,7 @@ GDHandle LMGetTheGDevice(void);
 void SetGDevice(GDHandle gd);
 GDHandle GetGWorldDevice(GWorldPtr offscreenGWorld);
 Boolean TestDeviceAttribute(GDHandle gdh, short attribute);
+void SetDeviceAttribute(GDHandle gdh, short attribute, Boolean value);
 
 /* DeviceLoop calls the drawing procedure once for every screen device that the region touches (32-bit only) */
 typedef void (*DeviceLoopDrawingProcPtr)(short depth, short deviceFlags, GDHandle targetDevice, long userData);
@@ -578,6 +579,24 @@ void SetEntries(short start, short count, ColorSpec *aTable);
 void ProtectEntry(short index, Boolean protect);
 void ReserveEntry(short index, Boolean reserve);
 void SaveEntries(CTabHandle srcTable, CTabHandle resultTable, ReqListRec *selection);
+void RestoreEntries(CTabHandle srcTable, CTabHandle dstTable, ReqListRec *selection);
+void InvertColor(RGBColor *myColor);
+Boolean RealColor(const RGBColor *color);
+void GetSubTable(CTabHandle myColors, short iTabRes, CTabHandle targetTbl);
+long Entry2Index(short entry);
+
+/* Graphics devices that the program makes (they are not in the device list unless the program puts them there) */
+GDHandle NewGDevice(short refNum, long mode);
+void InitGDevice(short gdRefNum, long mode, GDHandle gdh);
+void DisposeGDevice(GDHandle gdh);
+void GDeviceChanged(GDHandle gdh);
+
+/* Offscreen and screen buffers (32-bit only) */
+Boolean QDDone(GrafPtr port);
+long OffscreenVersion(void);
+QDErr NewScreenBuffer(const Rect *globalRect, Boolean purgeable, GDHandle *gdh, PixMapHandle *offscreenPixMap);
+QDErr NewTempScreenBuffer(const Rect *globalRect, Boolean purgeable, GDHandle *gdh, PixMapHandle *offscreenPixMap);
+void DisposeScreenBuffer(PixMapHandle offscreenPixMap);
 short HasDepth(GDHandle aDevice, short depth, short whichFlags, short flags);
 OSErr SetDepth(GDHandle aDevice, short depth, short whichFlags, short flags);
 Boolean PixMap32Bit(PixMapHandle pmHandle);
@@ -842,6 +861,11 @@ void PenPixPat(PixPatHandle pp);
 void BackPixPat(PixPatHandle pp);
 void FillCRect(const Rect *r, PixPatHandle pp);
 void FillCRgn(RgnHandle rgn, PixPatHandle pp);
+void FillCOval(const Rect *r, PixPatHandle pp);
+void FillCRoundRect(const Rect *r, short ovalWidth, short ovalHeight, PixPatHandle pp);
+void FillCArc(const Rect *r, short startAngle, short arcAngle, PixPatHandle pp);
+void FillCPoly(PolyHandle poly, PixPatHandle pp);
+void PixPatChanged(PixPatHandle ppat);
 PixPatHandle GetPortPenPixPat(CGrafPtr port, PixPatHandle penPattern);
 PixPatHandle GetPortBackPixPat(CGrafPtr port, PixPatHandle backPattern);
 PixPatHandle GetPortFillPixPat(CGrafPtr port, PixPatHandle fillPattern);
@@ -896,6 +920,10 @@ void SetCPixel(short h, short v, const RGBColor *cPix);
 /* Text state of the current port */
 void TextFont(short font);
 void TextSize(short size);
+#ifndef __LP64__
+void CharExtra(Fixed extra);
+void SpaceExtra(Fixed extra);
+#endif
 void TextMode(short mode);
 void TextFace(StyleParameter face);
 short GetPortTextFont(CGrafPtr port);
@@ -952,6 +980,35 @@ typedef ColorSearchProcPtr ColorSearchUPP;
 ColorSearchUPP NewColorSearchUPP(ColorSearchProcPtr userRoutine);
 void DisposeColorSearchUPP(ColorSearchUPP userUPP);
 Boolean InvokeColorSearchUPP(RGBColor *rgb, long *position, ColorSearchUPP userUPP);
+
+/* The Color Manager's custom search and complement functions of the current graphics device (Inside Macintosh: Advanced Color
+   Imaging, "Color Manager"): the device's gdSearchProc and gdCompProc are the heads of lists of these records */
+typedef void (*ColorComplementProcPtr)(RGBColor *rgb);
+typedef ColorComplementProcPtr ColorComplementUPP;
+ColorComplementUPP NewColorComplementUPP(ColorComplementProcPtr userRoutine);
+void DisposeColorComplementUPP(ColorComplementUPP userUPP);
+void InvokeColorComplementUPP(RGBColor *rgb, ColorComplementUPP userUPP);
+#pragma pack(push, 2)
+struct SProcRec {
+	Handle nxtSrch;
+	ColorSearchUPP srchProc;
+};
+struct CProcRec {
+	Handle nxtComp;
+	ColorComplementUPP compProc;
+};
+#pragma pack(pop)
+typedef struct SProcRec SProcRec;
+typedef SProcRec * SProcPtr;
+typedef SProcPtr * SProcHndl;
+typedef struct CProcRec CProcRec;
+typedef CProcRec * CProcPtr;
+typedef CProcPtr * CProcHndl;
+void AddSearch(ColorSearchUPP searchProc);
+void AddComp(ColorComplementUPP compProc);
+void DelSearch(ColorSearchUPP searchProc);
+void DelComp(ColorComplementUPP compProc);
+void SetClientID(short id);
 void SeedCFill(const BitMap *srcBits, const BitMap *dstBits, const Rect *srcRect, const Rect *dstRect, short seedH, short seedV, ColorSearchUPP matchProc, long matchData);
 void CalcCMask(const BitMap *srcBits, const BitMap *dstBits, const Rect *srcRect, const Rect *dstRect, const RGBColor *seedRGB, ColorSearchUPP matchProc, long matchData);
 
@@ -1063,6 +1120,17 @@ typedef struct FMOutput FMOutput;
 typedef FMOutput *FMOutputPtr;
 typedef FMOutputPtr FMOutPtr;
 FMOutPtr FMSwapFont(const FMInput *inRec);
+#ifndef __LP64__
+/* The Font Manager's outline font routines (32-bit only, as on macOS) */
+void SetOutlinePreferred(Boolean outlinePreferred);
+Boolean GetOutlinePreferred(void);
+Boolean IsOutline(Point numer, Point denom);
+OSErr OutlineMetrics(short byteCount, const void *textPtr, Point numer, Point denom, short *yMax, short *yMin,
+		Fixed *awArray, Fixed *lsbArray, Rect *boundsArray);
+void SetPreserveGlyph(Boolean preserveGlyph);
+Boolean GetPreserveGlyph(void);
+OSErr FlushFonts(void);
+#endif
 OSStatus FMGetFontFamilyName(FMFontFamily iFontFamily, Str255 oName);
 OSStatus FMGetFontFamilyTextEncoding(FMFontFamily iFontFamily, UInt32 *oTextEncoding);
 
