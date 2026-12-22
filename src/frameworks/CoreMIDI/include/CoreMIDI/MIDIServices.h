@@ -4,6 +4,10 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Identification */
 extern const CFStringRef kMIDIPropertyName                        API_AVAILABLE(macos(10.0));
 extern const CFStringRef kMIDIPropertyModel                       API_AVAILABLE(macos(10.0));
@@ -85,9 +89,6 @@ extern const CFStringRef kMIDIPropertyReceivesProgramChanges      API_AVAILABLE(
 extern const CFStringRef kMIDIPropertyTransmitsProgramChanges     API_AVAILABLE(macos(10.2));
 
 /* MIDI 2.0 event lists (macOS 11.0). Layout as documented by Apple's CoreMIDI reference. */
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 typedef uint32_t MIDIObjectRef;
 typedef MIDIObjectRef MIDIClientRef;
