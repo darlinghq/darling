@@ -24,6 +24,8 @@
 #import <Foundation/Foundation.h>
 #import <MapKit/MKGeometry.h>
 #import <MapKit/MKMapConfiguration.h>
+#import <MapKit/MKPointOfInterestCategory.h>
+#import <MapKit/MKPointOfInterestFilter.h>
 #import <MapKit/MKLookAroundViewController.h>
 
 #import <MapKit/CAAnimationDelegate.h>

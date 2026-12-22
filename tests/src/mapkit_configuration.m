@@ -170,6 +170,67 @@ static void test_map_configuration(void)
     }
 }
 
+static void test_point_of_interest_filter(void)
+{
+    @autoreleasepool {
+        // Any strings work as categories: the filter only compares them.
+        NSString *cafe = @"test.cafe";
+        NSString *bank = @"test.bank";
+
+        MKPointOfInterestFilter *all = MKPointOfInterestFilter.filterIncludingAllCategories;
+        CHECK([all includesCategory:cafe]);
+        CHECK(![all excludesCategory:cafe]);
+
+        MKPointOfInterestFilter *none = MKPointOfInterestFilter.filterExcludingAllCategories;
+        CHECK(![none includesCategory:cafe]);
+        CHECK([none excludesCategory:cafe]);
+
+        NSMutableArray *categories = [NSMutableArray arrayWithObject:cafe];
+        MKPointOfInterestFilter *only = [[[MKPointOfInterestFilter alloc] initIncludingCategories:categories] autorelease];
+        MKPointOfInterestFilter *allBut = [[[MKPointOfInterestFilter alloc] initExcludingCategories:categories] autorelease];
+        [categories addObject:bank];
+        CHECK([only includesCategory:cafe]);
+        CHECK(![only excludesCategory:cafe]);
+        CHECK(![only includesCategory:bank]);
+        CHECK([only excludesCategory:bank]);
+        CHECK(![allBut includesCategory:cafe]);
+        CHECK([allBut excludesCategory:cafe]);
+        CHECK([allBut includesCategory:bank]);
+        CHECK(![allBut excludesCategory:bank]);
+
+        MKPointOfInterestFilter *copy = [[only copy] autorelease];
+        CHECK([copy isEqual:only]);
+        CHECK([copy hash] == [only hash]);
+        CHECK(![only isEqual:allBut]);
+        CHECK(![all isEqual:none]);
+
+        MKPointOfInterestFilter *plain = [[[MKPointOfInterestFilter alloc] init] autorelease];
+        CHECK([plain includesCategory:cafe]);
+        CHECK([plain isEqual:all]);
+        CHECK([[[[MKPointOfInterestFilter alloc] initIncludingCategories:@[]] autorelease] isEqual:none]);
+        CHECK([[[[MKPointOfInterestFilter alloc] initExcludingCategories:@[]] autorelease] isEqual:all]);
+        MKPointOfInterestFilter *twice = [[[MKPointOfInterestFilter alloc] initIncludingCategories:@[ cafe, cafe ]] autorelease];
+        CHECK([twice isEqual:only]);
+        CHECK([twice hash] == [only hash]);
+
+        // An archive whose list holds something else than strings is rejected.
+        MKPointOfInterestFilter *bad = [[[MKPointOfInterestFilter alloc] initIncludingCategories:(id)@[ @42 ]] autorelease];
+        NSData *badData = [NSKeyedArchiver archivedDataWithRootObject:bad requiringSecureCoding:YES error:NULL];
+        CHECK(badData != nil);
+        CHECK([NSKeyedUnarchiver unarchivedObjectOfClass:[MKPointOfInterestFilter class] fromData:badData error:NULL] == nil);
+
+        CHECK([MKPointOfInterestFilter supportsSecureCoding]);
+        for (MKPointOfInterestFilter *filter in @[ only, allBut ]) {
+            NSError *err = nil;
+            NSData *data = [NSKeyedArchiver archivedDataWithRootObject:filter requiringSecureCoding:YES error:&err];
+            CHECK(data != nil && err == nil);
+            MKPointOfInterestFilter *decoded = [NSKeyedUnarchiver unarchivedObjectOfClass:[MKPointOfInterestFilter class] fromData:data error:&err];
+            CHECK(decoded != nil && err == nil);
+            CHECK([decoded isEqual:filter]);
+        }
+    }
+}
+
 static void test_lookaround_view_controller(void)
 {
     @autoreleasepool {
@@ -230,6 +291,7 @@ static void test_lookaround_view_controller(void)
         CHECK(vc.scene == nil);
         vc.pointOfInterestFilter = nil;
         CHECK(vc.pointOfInterestFilter == nil);
+        vc.pointOfInterestFilter = MKPointOfInterestFilter.filterExcludingAllCategories;
 
         CHECK(!vc.isViewLoaded);
         id view = vc.view;
@@ -250,6 +312,7 @@ static void test_lookaround_view_controller(void)
         CHECK(decoded.showsRoadLabels == NO);
         CHECK(decoded.badgePosition == MKLookAroundBadgePositionBottomTrailing);
         CHECK(decoded.delegate == nil);
+        CHECK([decoded.pointOfInterestFilter isEqual:MKPointOfInterestFilter.filterExcludingAllCategories]);
 
         MKLookAroundViewController *vcNib = [[MKLookAroundViewController alloc] initWithNibName:nil bundle:nil];
         CHECK(vcNib != nil);
@@ -276,6 +339,7 @@ static void test_lookaround_view_controller(void)
 int main(void)
 {
     test_map_configuration();
+    test_point_of_interest_filter();
     test_lookaround_view_controller();
     if (failures == 0) {
         printf("PASS\n");
