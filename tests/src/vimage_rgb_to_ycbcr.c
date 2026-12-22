@@ -180,6 +180,44 @@ static const uint64_t DATA_HASH[16][7] = {
 };
 
 // Apple's bytes.
+static const char *const POSITIONS[16][4] = {
+    { // ARGB8888To422CbYpCrYp8
+        "ad7b598c", "5b75a664", "6801bc54", "8e35ba28", },
+    { // ARGB8888To422YpCbYpCr8
+        "7bad8c59", "755b64a6", "016854bc", "358e28ba", },
+    { // ARGB8888To422CbYpCrYp8_AA8
+        "ad7b598c|1122", "5b75a664|eedd", "6801bc54|ff00", "8e35ba28|00ff", },
+    { // ARGB8888To444AYpCbCr8
+        "117bad59", "ee755ba6", "ff018082", "0035aab5", },
+    { // ARGB8888To444CbYpCrA8
+        "ad7b5911", "5b75a6ee", "800182ff", "aa35b500", },
+    { // ARGB8888To444CrYpCb8
+        "597bad", "a6755b", "820180", "b535aa", },
+    { // ARGB8888To420Yp8_Cb8_Cr8
+        "7b8c9d66|b6|72", "7564538f|6c|ab", "01549416|80|80", "35283556|92|9e", },
+    { // ARGB8888To420Yp8_CbCr8
+        "7b8c9d66|b672", "7564538f|6cab", "01549416|8080", "35283556|929e", },
+    { // ARGB8888To444AYpCbCr16
+        "1111e77ba7ad5158", "eeeef974e25a4ca6", "ffffe7007e7f8181", "0000123591aacdb5", },
+    { // ARGB16UTo444AYpCbCr16
+        "1144648816b09ab0", "eeaa9a6d86557d56", "ff03ee938d2c7d16", "00803b7301481c89", },
+    { // ARGB8888To444CrYpCb10
+        "d8fa9e58", "b0355da6", "f8478081", "a84acdb5", },
+    { // ARGB16Q12To444CrYpCb10
+        "00f03f00", "fc0fc0ff", "5c09c09a", "00f03f00", },
+    { // ARGB8888To422CrYpCbYpCbYpCbYpCrYpCrYp10
+        "b6be271633e68b272b62662bef893523", "6c4d97298fc9b714c0fec816d365fa18", "a011302f528129250d61011a04cc2b15",
+        "3a52832ea054490d0b62a523d4a00b0a", },
+    { // ARGB16Q12To422CrYpCbYpCbYpCbYpCrYpCrYp10
+        "00fc0f000000f03f00000000ff030000", "ff03f03f00fc0f00ff03f03f00fc0f00", "0000f03ff4020000ffd30b0000fc4f2f",
+        "ffff0f0000fcff3f0000f03fff030000", },
+    { // ARGB8888To422CbYpCrYp16
+        "a7ade77b5158f88c", "e25af9744ca6e863", "e967e700d8bc7b54", "8b8e12351fbaf427", },
+    { // ARGB16UTo422CbYpCrYp16
+        "23a16488eba2e4d0", "89759a6da2382e9f", "e280ee936c530129", "ce6b3b733a9dd13a", },
+};
+
+// Ours: Apple writes more.
 static const uint64_t ODD_HASH[16][24] = {
     { // ARGB8888To422CbYpCrYp8
         0xae086a8ef997a68eULL, 0x45c362a603716b65ULL, 0x5bcfe9d4efcb5d03ULL, 0xe72565ff5a0089b9ULL, },
@@ -363,6 +401,22 @@ static const int IN_PLACE[16][6] = {
         0, 0, },
     { // ARGB16UTo422CbYpCrYp16
         0, 0, },
+};
+
+// Error and whether anything was written, for each fault and each pair.
+static const struct { int error, writes; } ORDER[] = {
+    { -21766, 0 }, { -21775, 0 }, { 0, 0 }, { 0, 0 }, { -21772, 0 }, { -21772, 0 }, { 0, 1 }, { 0, 1 }, { -21772, 0 },
+    { -21772, 0 }, { -21772, 0 }, { -21773, 0 }, { -21773, 0 }, { -21766, 0 }, { -21766, 0 }, { 0, 0 }, { -21766, 0 },
+    { -21766, 0 }, { -21766, 0 }, { -21766, 0 }, { -21772, 0 }, { -21772, 0 }, { -21766, 0 }, { -21766, 0 },
+    { -21766, 0 }, { -21775, 0 }, { -21775, 0 }, { -21775, 0 }, { -21775, 0 }, { -21775, 0 }, { -21775, 0 },
+    { -21772, 0 }, { -21772, 0 }, { -21775, 0 }, { -21775, 0 }, { -21775, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+    { 0, 0 }, { -21772, 0 }, { -21772, 0 }, { -21772, 0 }, { -21773, 0 }, { -21773, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+    { 0, 0 }, { -21772, 0 }, { -21772, 0 }, { -21772, 0 }, { -21773, 0 }, { -21773, 0 }, { -21772, 0 }, { -21772, 0 },
+    { -21772, 0 }, { -21772, 0 }, { -21772, 0 }, { -21772, 0 }, { -21773, 0 }, { -21773, 0 }, { -21772, 0 },
+    { -21772, 0 }, { -21772, 0 }, { -21772, 0 }, { -21772, 0 }, { -21773, 0 }, { -21773, 0 }, { 0, 1 }, { -21772, 0 },
+    { -21772, 0 }, { -21772, 0 }, { -21773, 0 }, { -21773, 0 }, { -21772, 0 }, { -21772, 0 }, { -21772, 0 },
+    { -21773, 0 }, { -21773, 0 }, { -21772, 0 }, { -21772, 0 }, { -21772, 0 }, { -21772, 0 }, { -21772, 0 },
+    { -21772, 0 }, { -21772, 0 }, { -21773, 0 }, { -21773, 0 }, { -21773, 0 },
 };
 
 // ---- the probes' generators and hash ----
@@ -576,6 +630,44 @@ static void gsetup(const Function *f, Small *s) {
     fill_random(s->mem[0], SLOT);
 }
 
+static int untouched(const Small *s) {
+    for (int i = 1; i < s->l.count; i++)
+        for (size_t o = 0; o < SLOT; o++)
+            if (s->mem[i][o] != 0xAA)
+                return 0;
+    return 1;
+}
+
+// One block of the probe's position patterns, 601 full range: the bytes of every destination.
+static void test_positions(int n) {
+    static const uint8_t PATTERN[4][16] = {
+        { 0x11, 0x44, 0x88, 0xcc, 0x22, 0x55, 0x99, 0xdd, 0x33, 0x66, 0xaa, 0xee, 0x77, 0xbb, 0x1f, 0xf1 },
+        { 0xee, 0xaa, 0x66, 0x33, 0xdd, 0x99, 0x55, 0x22, 0xcc, 0x88, 0x44, 0x11, 0x0e, 0xe0, 0x5c, 0xc5 },
+        { 0xff, 0x03, 0, 0, 0, 0xfc, 0x0f, 0, 0, 0, 0xf0, 0x3f, 0, 0, 0, 0xc0 },
+        { 0, 0x80, 0, 0x80, 0xff, 0x7f, 0, 0x10, 0, 0x80, 0, 0x80, 0x34, 0x12, 0x78, 0x56 } };
+    const Function *f = &FUNCTIONS[n];
+    vImage_ARGBToYpCbCr info;
+    make_info(f, 2, &info);
+    for (int i = 0; i < 4; i++) {
+        Small s;
+        attach(&s, layout(f, f->format->bw, f->format->bh, 0), 0xAA);
+        for (int o = 0; o < SLOT; o++)
+            s.mem[0][o] = PATTERN[i][o % 16];
+        CHECK(convert(f, &s.l, &info, NULL, kvImageDoNotTile) == kvImageNoError);
+        char got[256];
+        size_t length = 0;
+        for (int p = 1; p < s.l.count; p++) {
+            if (p > 1)
+                got[length++] = '|';
+            for (size_t y = 0; y < s.l.b[p].height; y++)
+                for (size_t x = 0; x < row_length(s.l.plane[p], s.l.b[p].width); x++)
+                    length += snprintf(got + length, 3, "%02x", s.mem[p][y * s.l.b[p].rowBytes + x]);
+        }
+        got[length] = 0;
+        CHECK(strcmp(got, POSITIONS[n][i]) == 0);
+    }
+}
+
 // Odd sizes, rows padded by 64 bytes: every byte of every destination, so that nothing is written past the last
 // macropixel or block of a row, or past the last row (ours where Apple writes whole blocks).
 static void test_odd(int n) {
@@ -699,13 +791,170 @@ static void test_in_place(int n) {
     }
 }
 
+// Apple's flags: DoNotTile, GetTempBufferSize (0, nothing written), PrintDiagnostics; anything else is unknown.
+static void test_flags(int n) {
+    static const struct { uint32_t flags; int error; } FLAGS[] = {
+        { 0, 0 }, { 1, -21775 }, { 2, -21775 }, { 4, -21775 }, { 8, -21775 }, { 16, 0 }, { 32, -21775 },
+        { 64, -21775 }, { 128, 0 }, { 256, 0 }, { 512, -21775 }, { 1024, -21775 }, { 2048, -21775 },
+        { 4096, -21775 }, { 8192, -21775 }, { 0x40000000, -21775 }, { 128 | 16, 0 }, { 128 | 0x40000000, -21775 },
+        { 0x80000000, -21775 } };
+    const Function *f = &FUNCTIONS[n];
+    vImage_ARGBToYpCbCr info;
+    make_info(f, 0, &info);
+    for (size_t i = 0; i < sizeof(FLAGS) / sizeof(FLAGS[0]); i++) {
+        static Small s;
+        gsetup(f, &s);
+        CHECK(convert(f, &s.l, &info, NULL, FLAGS[i].flags) == FLAGS[i].error);
+        CHECK(untouched(&s) == (FLAGS[i].error != 0 || (FLAGS[i].flags & kvImageGetTempBufferSize) != 0));
+    }
+}
+
+// Apple's error order over every pair of faults, on the 12 x 4 image. Where Apple crashes on NULL, ours.
+enum { ROI, FLAG, TMP, EMPTY, SRCDATA, DSTDATA, SRCROW, DSTROW, NULLSRC, NULLDST, NULLINFO, ZEROINFO, BADMAP, FAULTS };
+
+static void test_order(int n) {
+    const Function *f = &FUNCTIONS[n];
+    int entry = 0;
+    for (int pass = 0; pass < 2; pass++)
+        for (int a = 0; a < FAULTS; a++)
+            for (int b = pass ? a + 1 : -1; b < (pass ? FAULTS : 0); b++, entry++) {
+                static Small s;
+                gsetup(f, &s);
+                vImage_ARGBToYpCbCr info, zero;
+                make_info(f, 0, &info);
+                memset(&zero, 0, sizeof(zero));
+                const vImage_ARGBToYpCbCr *i = &info;
+                static const uint8_t bad[4] = { 9, 0, 0, 0 };
+                const uint8_t *map = NULL;
+                vImage_Flags flags = kvImageDoNotTile;
+                vImage_Buffer *buffers[4] = { &s.l.b[0], &s.l.b[1], &s.l.b[2], &s.l.b[3] };
+                // EMPTY is applied last, so that it also empties buffers that a second fault changed.
+                const int faults[3] = { a == EMPTY ? -1 : a, b, a == EMPTY ? a : -1 };
+                for (int k = 0; k < 3; k++)
+                    switch (faults[k]) {
+                        case ROI: s.l.b[1].width += 7; s.l.b[1].height += 3; break;
+                        case FLAG: flags |= 0x40000000; break;
+                        case TMP: flags |= kvImageGetTempBufferSize; break;
+                        case EMPTY:
+                            for (int p = 0; p < s.l.count; p++)
+                                s.l.b[p].width = s.l.b[p].height = 0;
+                            break;
+                        case SRCDATA: s.l.b[0].data = NULL; break;
+                        case DSTDATA: s.l.b[1].data = NULL; break;
+                        case SRCROW: s.l.b[0].rowBytes = row_length(s.l.plane[0], 2) - 1; break;
+                        case DSTROW: s.l.b[1].rowBytes = row_length(s.l.plane[1], 2) - 1; break;
+                        case NULLSRC: buffers[0] = NULL; break;
+                        case NULLDST: buffers[1] = NULL; break;
+                        case NULLINFO: i = NULL; break;
+                        case ZEROINFO: i = &zero; break;
+                        case BADMAP: map = bad; break;
+                        default: break;
+                    }
+                CHECK(f->call(buffers, i, map, flags) == ORDER[entry].error);
+                CHECK(untouched(&s) == !ORDER[entry].writes);
+            }
+}
+
+// Ours: every NULL buffer, data pointer and info is an error (Apple crashes).
+static void test_null(int n) {
+    const Function *f = &FUNCTIONS[n];
+    const int count = f->format->planes + 1;
+    vImage_ARGBToYpCbCr info;
+    make_info(f, 0, &info);
+    for (int i = 0; i < 2 * count + 1; i++) {
+        static Small s;
+        gsetup(f, &s);
+        vImage_Buffer *buffers[4] = { &s.l.b[0], &s.l.b[1], &s.l.b[2], &s.l.b[3] };
+        if (i < count)
+            buffers[i] = NULL;
+        else if (i < 2 * count)
+            s.l.b[i - count].data = NULL;
+        CHECK(f->call(buffers, i < 2 * count ? &info : NULL, NULL, kvImageDoNotTile) == kvImageNullPointerArgument);
+        CHECK(untouched(&s));
+    }
+}
+
+// All 256 maps give the result of the source permuted by hand; an entry above 3 is refused.
+static void test_permute(int n) {
+    static const uint8_t BAD[4][4] = { { 4, 1, 2, 3 }, { 0, 1, 2, 255 }, { 1, 1, 1, 4 }, { 128, 0, 0, 0 } };
+    const Function *f = &FUNCTIONS[n];
+    const size_t es = element(f);
+    vImage_ARGBToYpCbCr info;
+    make_info(f, 0, &info);
+    static Small mapped, moved;
+    for (int m = 0; m < 260; m++) {
+        uint8_t map[4];
+        for (int c = 0; c < 4; c++)
+            map[c] = m < 256 ? (m >> (6 - 2 * c)) & 3 : BAD[m - 256][c];
+        attach(&mapped, layout(f, 8 * f->format->bw, 2 * f->format->bh, 0), 0xAA);
+        seed(63);
+        fill_random(mapped.mem[0], SLOT);
+        const vImage_Error error = convert(f, &mapped.l, &info, map, kvImageDoNotTile);
+        if (m >= 256) {
+            CHECK(error == kvImageInvalidParameter);
+            CHECK(untouched(&mapped));
+            continue;
+        }
+        CHECK(error == kvImageNoError);
+        attach(&moved, mapped.l, 0xAA);
+        for (size_t o = 0; o + 4 * es <= SLOT; o += 4 * es)
+            for (int c = 0; c < 4; c++)
+                memcpy(moved.mem[0] + o + c * es, mapped.mem[0] + o + map[c] * es, es);
+        CHECK(convert(f, &moved.l, &info, NULL, kvImageDoNotTile) == kvImageNoError);
+        for (int p = 1; p < mapped.l.count; p++)
+            CHECK(memcmp(mapped.mem[p], moved.mem[p], SLOT) == 0);
+    }
+}
+
+// The info does not fix the conversion's types: one of another depth is accepted, as on Apple. Ours: one made for
+// another type of the same depth gives the same bytes (across ARGB types, Apple's differ). An info that the generator
+// did not fill in is refused.
+static void test_info(int n) {
+    static const int TYPES[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 13, 14 };
+    const Function *f = &FUNCTIONS[n];
+    static Small own, s;
+    vImage_ARGBToYpCbCr info, other;
+    make_info(f, 0, &info);
+    gsetup(f, &own);
+    CHECK(convert(f, &own.l, &info, NULL, kvImageDoNotTile) == kvImageNoError);
+    for (int t = 0; t < 12; t++) {
+        const int bits = TYPES[t] < 8 ? 8 : TYPES[t] < 10 ? 10 : 16;
+        CHECK(vImageConvert_ARGBToYpCbCr_GenerateConversion(&MATRIX[0], &RANGE[depth_index(bits)][0], &other,
+                kvImageARGB8888, (vImageYpCbCrType)TYPES[t], kvImageNoFlags) == kvImageNoError);
+        gsetup(f, &s);
+        CHECK(convert(f, &s.l, &other, NULL, kvImageDoNotTile) == kvImageNoError);
+        if (bits == f->format->bits)
+            for (int p = 1; p < s.l.count; p++)
+                CHECK(memcmp(s.mem[p], own.mem[p], SLOT) == 0);
+    }
+    // Ours: a zeroed, a foreign and a damaged info (bytes 4 to 7 are the stored range's Yp_bias).
+    for (int i = 0; i < 3; i++) {
+        other = info;
+        if (i == 0)
+            memset(&other, 0, sizeof(other));
+        else if (i == 1)
+            memset(&other, 0x7f, sizeof(other));
+        else
+            memset(other.opaque + 4, 0xff, 4);
+        gsetup(f, &s);
+        CHECK(convert(f, &s.l, &other, NULL, kvImageDoNotTile) == kvImageInvalidParameter);
+        CHECK(untouched(&s));
+    }
+}
+
 int main(void) {
     for (int n = 0; n < COUNT; n++) {
         g_name = FUNCTIONS[n].name;
         test_data(n);
+        test_positions(n);
         test_odd(n);
         test_geometry(n);
         test_in_place(n);
+        test_flags(n);
+        test_order(n);
+        test_null(n);
+        test_permute(n);
+        test_info(n);
     }
     if (g_failures) {
         printf("FAIL vimage_rgb_to_ycbcr: %d failed checks\n", g_failures);
