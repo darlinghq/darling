@@ -351,7 +351,7 @@ def cmd_plan(a):
         if ly >= MAX_LAYERS:
             sys.exit("more than %d layers of units" % MAX_LAYERS)
         pipeline = pipelines.setdefault(ar, [[] for _ in range(MAX_LAYERS)])
-        for k, shard in shards_of(cfg, g, sorted(set(us)), table):
+        for k, shard in shards_of(cfg, g, ly, sorted(set(us)), table):
             pipeline[ly].append({"group": g, "arch": ar, "layer": ly, "shard": k, "units": json.dumps(shard)})
     for ar in cfg["pipeline_arches"]:
         pipelines.setdefault(ar, [[] for _ in range(MAX_LAYERS)])
@@ -374,33 +374,39 @@ def lpt(units, costs, n):
     return [sorted(b[1]) for b in bins]
 
 
+def shard_count(cfg, group, layer):
+    """How many shards the units of a group are cut into at a layer: "<group>/<layer>" of units.json, else "<group>"."""
+    shards = cfg.get("shards", {})
+    return shards.get("%s/%d" % (group, layer), shards.get(group, 1))
+
+
 def make_shard_table(cfg, costs):
     """The shard of every unit, from all the units of its group and layer (not from the ones that happen to be
     missing): written to shards.json and committed, so that the shard of a unit does not change when others are
     added, removed or rebuilt. A unit that is not in the table has a shard from a hash of its name."""
     table = {}
-    for group, n in sorted(cfg.get("shards", {}).items()):
+    for group in sorted({key.split("/")[0] for key in cfg.get("shards", {})}):
         by_layer = collections.defaultdict(list)
         for name, u in cfg["units"].items():
             if u.get("group", name) == group and not u.get("pseudo"):
                 by_layer[layer_of(cfg, name)].append(name)
         for layer, units in sorted(by_layer.items()):
-            for k, shard in enumerate(lpt(units, costs, n)):
+            for k, shard in enumerate(lpt(units, costs, shard_count(cfg, group, layer))):
                 table.update({u: k for u in shard})
     return table
 
 
-def shard_of(cfg, group, unit, table):
-    n = max(1, cfg.get("shards", {}).get(group, 1))
+def shard_of(cfg, group, layer, unit, table):
+    n = shard_count(cfg, group, layer)
     return table.get(unit, zlib.crc32(unit.encode()) % n) % n
 
 
-def shards_of(cfg, group, units, table):
+def shards_of(cfg, group, layer, units, table):
     """The jobs of the units that have to be built: the units of one shard make one job. A shard with no unit to
     build makes no job, and the shard of a unit is its own (shards.json), whatever else is built."""
     by_shard = collections.defaultdict(list)
     for u in units:
-        by_shard[shard_of(cfg, group, u, table)].append(u)
+        by_shard[shard_of(cfg, group, layer, u, table)].append(u)
     return sorted(by_shard.items())
 
 

@@ -3,6 +3,7 @@
 
 usage: tests/subrepo-ci.py
 """
+import argparse
 import json
 import os
 import re
@@ -242,17 +243,42 @@ class Shards(unittest.TestCase):
 
     def test_the_shard_of_a_unit_does_not_depend_on_the_units_that_are_built(self):
         table = ci.make_shard_table(self.CFG, self.COSTS)
-        everything = dict(ci.shards_of(self.CFG, "g", list("abcdefgh"), table))
-        one = dict(ci.shards_of(self.CFG, "g", ["c"], table))
+        everything = dict(ci.shards_of(self.CFG, "g", 0, list("abcdefgh"), table))
+        one = dict(ci.shards_of(self.CFG, "g", 0, ["c"], table))
         self.assertEqual(list(one), [table["c"]])
         self.assertIn("c", everything[table["c"]])
-        self.assertEqual(ci.shards_of(self.CFG, "g", [], table), [])  # nothing to build: no job at all
+        self.assertEqual(ci.shards_of(self.CFG, "g", 0, [], table), [])  # nothing to build: no job at all
 
     def test_a_unit_that_is_not_in_the_table_has_a_stable_shard_from_its_name(self):
-        first = ci.shard_of(self.CFG, "g", "newcomer", {})
-        self.assertEqual(first, ci.shard_of(self.CFG, "g", "newcomer", {"a": 1}))
+        first = ci.shard_of(self.CFG, "g", 0, "newcomer", {})
+        self.assertEqual(first, ci.shard_of(self.CFG, "g", 0, "newcomer", {"a": 1}))
         self.assertIn(first, (0, 1, 2))
-        self.assertEqual(ci.shard_of(self.CFG, "other", "newcomer", {}), 0)  # a group with no shards: one job
+        self.assertEqual(ci.shard_of(self.CFG, "other", 0, "newcomer", {}), 0)  # a group with no shards: one job
+
+    def test_a_layer_with_a_count_of_its_own_folds_the_shards_of_the_table(self):
+        cfg = dict(self.CFG, shards={"g": 3, "g/3": 2, "h/3": 2})
+        table = {"a": 0, "b": 1, "c": 2}
+        self.assertEqual(ci.shards_of(cfg, "g", 2, list("abc"), table), [(0, ["a"]), (1, ["b"]), (2, ["c"])])
+        self.assertEqual(ci.shards_of(cfg, "g", 3, list("abc"), table), [(0, ["a", "c"]), (1, ["b"])])
+        self.assertEqual(ci.shard_count(cfg, "h", 2), 1)
+        self.assertEqual(set(ci.make_shard_table(dict(self.CFG, shards={"g": 3, "g/0": 2}), self.COSTS).values()), {0, 1})
+
+    def test_the_plan_cuts_each_layer_into_its_own_count_of_shards(self):
+        import contextlib
+        import io
+        import unittest.mock
+        units = {"base": {"group": "base", "arches": ["x86_64"], "hard": []}}
+        units.update({n: {"group": "g", "arches": ["x86_64"], "hard": ["base"]} for n in "abc"})
+        cfg = {"shards": {"g": 3, "g/1": 1}, "units": units, "pipeline_arches": ["x86_64"]}
+        out = io.StringIO()
+        with unittest.mock.patch.object(ci, "load_units", return_value=cfg), \
+             unittest.mock.patch.object(ci, "load_table", return_value={"a": 0, "b": 1, "c": 2}), \
+             unittest.mock.patch.object(ci, "env_id", return_value="e"), \
+             unittest.mock.patch.object(ci, "unit_key", side_effect=lambda cfg, unit, arch, env, memo: {"unit": unit, "arch": arch, "key": unit * 64}), \
+             contextlib.redirect_stdout(out):
+            ci.cmd_plan(argparse.Namespace(units="units.json", no_store=True, store_repo="o/r"))
+        self.assertEqual([[json.loads(j["units"]) for j in layer] for layer in json.loads(out.getvalue())["pipelines"]["x86_64"][:3]],
+                         [[["base"]], [["a", "b", "c"]], []])
 
     def test_shards_do_not_enter_a_unit_key(self):
         self.assertNotIn("shard", json.dumps(ci.expand_dirs_unit("x", {"dirs": ["d"]})))
