@@ -10,4 +10,9 @@
 size_t bv4_encode(uint8_t *dst, size_t dst_size, const uint8_t *src, size_t src_size);
 size_t bv4_decode(uint8_t *dst, size_t dst_size, const uint8_t *src, size_t src_size);
 
+// The raw LZ4 block format (COMPRESSION_LZ4_RAW): one block without any header. Return values as above;
+// lz4_raw_encode also returns 0 for an input of 4 GiB - 1 bytes or more.
+size_t lz4_raw_encode(uint8_t *dst, size_t dst_size, const uint8_t *src, size_t src_size);
+size_t lz4_raw_decode(uint8_t *dst, size_t dst_size, const uint8_t *src, size_t src_size);
+
 #endif

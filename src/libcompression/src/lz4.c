@@ -9,6 +9,7 @@
 // (https://github.com/lz4/lz4/blob/dev/doc/lz4_Block_format.md): sequences of a token (high nibble the literal count,
 // low nibble the match length minus four, a nibble of 15 continues in following bytes of 255 that add up), the
 // literals, a two byte little endian offset and the continued match length; the last sequence holds literals only.
+// COMPRESSION_LZ4_RAW is one such block without the tags and sizes.
 // This file is an original implementation of that description.
 
 #include "lz4.h"
@@ -19,6 +20,7 @@
 #define BV4_BLOCK_SIZE 65536
 #define HASH_BITS 12
 #define MIN_MATCH 4
+#define MAX_OFFSET 65535
 // A format rule of the block coding: the last match starts at least 12 bytes before the end and the last 5 bytes are
 // literals.
 #define LAST_LITERALS 5
@@ -91,7 +93,7 @@ encode_block(uint8_t *out, size_t out_size, const uint8_t *in, size_t in_size) {
     const uint8_t *out_end = out + out_size;
     const uint8_t *anchor = in;
     if (in_size >= MATCH_FLIMIT + 1) {
-        uint16_t table[1 << HASH_BITS];
+        uint32_t table[1 << HASH_BITS];
         memset(table, 0, sizeof table);
         // Positions are stored plus one so that 0 means "none".
         size_t limit = in_size - MATCH_FLIMIT;
@@ -100,8 +102,8 @@ encode_block(uint8_t *out, size_t out_size, const uint8_t *in, size_t in_size) {
             uint32_t sequence = load32(in + pos);
             unsigned h = hash4(sequence);
             size_t candidate = table[h];
-            table[h] = (uint16_t) (pos + 1);
-            if (candidate == 0 || load32(in + candidate - 1) != sequence) {
+            table[h] = (uint32_t) (pos + 1);
+            if (candidate == 0 || pos - (candidate - 1) > MAX_OFFSET || load32(in + candidate - 1) != sequence) {
                 pos++;
                 continue;
             }
@@ -154,14 +156,16 @@ bv4_encode(uint8_t *dst, size_t dst_size, const uint8_t *src, size_t src_size) {
 }
 
 // Decodes one LZ4 block into dst + *written (dst_size is the whole buffer, earlier output may be referenced by
-// matches), for exactly expected bytes. Returns 1 when done, 0 when malformed, 2 when the buffer ended first (what fits
-// has been written and *written is dst_size).
+// matches). Returns 1 when done, 0 when malformed, 2 when the buffer ended first (what fits has been written and
+// *written is dst_size).
 static int
-decode_block(uint8_t *dst, size_t dst_size, size_t *written, const uint8_t *in, size_t in_size, size_t expected) {
+decode_block(uint8_t *dst, size_t dst_size, size_t *written, const uint8_t *in, size_t in_size) {
     const uint8_t *in_end = in + in_size;
-    size_t start = *written;
-    size_t pos = start;
-    while (in < in_end) {
+    size_t pos = *written;
+    for (;;) {
+        // The last sequence holds literals only, so a block that stops after a match is cut off.
+        if (in >= in_end)
+            return 0;
         uint8_t token = *in++;
         size_t literals = token >> 4;
         if (literals == 15) {
@@ -213,8 +217,6 @@ decode_block(uint8_t *dst, size_t dst_size, size_t *written, const uint8_t *in, 
             return 2;
         }
     }
-    if (pos - start != expected)
-        return 0;
     *written = pos;
     return 1;
 }
@@ -241,21 +243,37 @@ bv4_decode(uint8_t *dst, size_t dst_size, const uint8_t *src, size_t src_size) {
             written += copy;
             if (copy < usize)
                 return dst_size;
-            in += 8 + usize;
+            in += 8 + (size_t) usize;
         } else if (memcmp(in, "bv41", 4) == 0) {
             if (in_end - in < 12)
                 return 0;
             uint32_t csize = load32(in + 8);
             if ((size_t) (in_end - in) - 12 < csize)
                 return 0;
-            int status = decode_block(dst, dst_size, &written, in + 12, csize, usize);
-            if (status == 0)
+            size_t start = written;
+            int status = decode_block(dst, dst_size, &written, in + 12, csize);
+            if (status == 0 || (status == 1 && written - start != usize))
                 return 0;
             if (status == 2)
                 return dst_size;
-            in += 12 + csize;
+            in += 12 + (size_t) csize;
         } else {
             return 0;
         }
     }
+}
+
+size_t
+lz4_raw_encode(uint8_t *dst, size_t dst_size, const uint8_t *src, size_t src_size) {
+    // encode_block remembers positions in 32 bits
+    if (src_size >= UINT32_MAX)
+        return 0;
+    return encode_block(dst, dst_size, src, src_size);
+}
+
+size_t
+lz4_raw_decode(uint8_t *dst, size_t dst_size, const uint8_t *src, size_t src_size) {
+    size_t written = 0;
+    int status = decode_block(dst, dst_size, &written, src, src_size);
+    return status == 0 ? 0 : written;
 }

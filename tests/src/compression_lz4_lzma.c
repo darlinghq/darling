@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
-// libcompression's buffer functions for COMPRESSION_LZ4 (the "bv4" block stream) and COMPRESSION_LZMA (an .xz stream
-// without a check). The vectors are what macOS 26.7.3 wrote for the two inputs below (-[NSData
+// libcompression's buffer functions for COMPRESSION_LZ4 (the "bv4" block stream), COMPRESSION_LZ4_RAW (one LZ4 block)
+// and COMPRESSION_LZMA (an .xz stream without a check). The vectors are what macOS 26.7.3 wrote for the two inputs below (-[NSData
 // compressedDataUsingAlgorithm:error:], probe vd-upstream/mac-probes/cristim/batch11b/datagen.m), so decoding them
 // checks the format, not only a round trip; the LZ4 stream of the second input has several blocks.
 //  - the vectors decode to the inputs, also into a buffer that is too small: LZ4 fills it and returns its size, LZMA
@@ -236,7 +236,141 @@ static void check_algorithm(compression_algorithm algorithm, const char *name, c
     free(a); free(b); free(out); free(packed); free(small); free(random);
 }
 
+static void check_lz4_raw(const uint8_t *data, size_t size) {
+    size_t cap = size + size / 100 + 1000;
+    uint8_t *packed = malloc(cap), *out = malloc(cap);
+    size_t n = compression_encode_buffer(packed, cap, data, size, NULL, COMPRESSION_LZ4_RAW);
+    CHECK(n > 0 && memcmp(packed, "bv4", 3) != 0);
+    CHECK(compression_decode_buffer(out, cap, packed, n, NULL, COMPRESSION_LZ4_RAW) == size && memcmp(out, data, size) == 0);
+    if (size > 1) {
+        // exact-sized and short destinations
+        uint8_t *exact = malloc(size), *half = malloc(size / 2);
+        CHECK(compression_decode_buffer(exact, size, packed, n, NULL, COMPRESSION_LZ4_RAW) == size);
+        CHECK(compression_decode_buffer(half, size / 2, packed, n, NULL, COMPRESSION_LZ4_RAW) == size / 2
+              && memcmp(half, data, size / 2) == 0);
+        CHECK(compression_encode_buffer(half, 4, data, size, NULL, COMPRESSION_LZ4_RAW) == 0);
+        free(exact); free(half);
+    }
+    free(packed); free(out);
+}
+
+// Each byte of a short block set to five values in turn: no access outside the buffers (run under ASan).
+static void check_corrupt(compression_algorithm algorithm, const uint8_t *packed, size_t size) {
+    static const uint8_t values[] = { 0x00, 0x01, 0x0f, 0xf0, 0xff };
+    uint8_t *bad = malloc(size), *out = malloc(4096);
+    for (size_t at = 0; at < size; at++)
+        for (size_t v = 0; v < sizeof values; v++) {
+            memcpy(bad, packed, size);
+            bad[at] = values[v];
+            CHECK(compression_decode_buffer(out, 4096, bad, size, NULL, algorithm) <= 4096);
+        }
+    free(bad); free(out);
+}
+
+// A stream that must not decode, in a buffer of exactly its size.
+static void check_bad(compression_algorithm algorithm, const uint8_t *bytes, size_t size, int line) {
+    uint8_t *in = malloc(size), *out = malloc(2000);
+    memcpy(in, bytes, size);
+    size_t got = compression_decode_buffer(out, 2000, in, size, NULL, algorithm);
+    if (got != 0) {
+        fprintf(stderr, "FAIL line %d: buffer decoder gave %zu bytes\n", line, got);
+        failures++;
+    }
+    free(in); free(out);
+}
+
+// Puts a block in a "bv41" frame that states the two sizes; returns the frame's length.
+static size_t frame_block(uint8_t *out, const uint8_t *block, size_t size, uint32_t plain_size, uint32_t coded_size) {
+    memcpy(out, "bv41", 4);
+    for (int i = 0; i < 4; i++) {
+        out[4 + i] = (uint8_t) (plain_size >> (8 * i));
+        out[8 + i] = (uint8_t) (coded_size >> (8 * i));
+    }
+    memcpy(out + 12, block, size);
+    memcpy(out + 12 + size, "bv4$", 4);
+    return size + 16;
+}
+
+static void check_hostile(void) {
+    // one literal, a match of four at distance 1, an empty last sequence: the valid form of the blocks below
+    static const uint8_t good[] = { 0x10, 'a', 1, 0, 0x00 };
+    static const uint8_t offset_zero[] = { 0x10, 'a', 0, 0, 0x00 };
+    static const uint8_t before_start[] = { 0x10, 'a', 2, 0, 0x00 };
+    static const uint8_t far_before_start[] = { 0x10, 'a', 0xff, 0xff, 0x00 };
+    static const uint8_t after_match[] = { 0x10, 'a', 1, 0 };
+    static const uint8_t in_offset[] = { 0x10, 'a', 1 };
+    static const uint8_t in_literals[] = { 0x50, 'a' };
+    static const uint8_t no_literal_length[] = { 0xf0 };
+    static const uint8_t endless_literals[] = { 0xf0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255 };
+    static const uint8_t endless_match[] = { 0x1f, 'a', 1, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255 };
+#define BLOCK(b) { b, sizeof b, __LINE__ }
+    static const struct { const uint8_t *bytes; size_t size; int line; } blocks[] = {
+        BLOCK(offset_zero), BLOCK(before_start), BLOCK(far_before_start), BLOCK(after_match), BLOCK(in_offset),
+        BLOCK(in_literals), BLOCK(no_literal_length), BLOCK(endless_literals), BLOCK(endless_match),
+    };
+#undef BLOCK
+    uint8_t frame[64], out[16];
+    CHECK(compression_decode_buffer(out, 16, good, sizeof good, NULL, COMPRESSION_LZ4_RAW) == 5 && memcmp(out, "aaaaa", 5) == 0);
+    size_t n = frame_block(frame, good, sizeof good, 5, sizeof good);
+    CHECK(compression_decode_buffer(out, 16, frame, n, NULL, COMPRESSION_LZ4) == 5 && memcmp(out, "aaaaa", 5) == 0);
+    for (size_t i = 0; i < sizeof blocks / sizeof blocks[0]; i++) {
+        check_bad(COMPRESSION_LZ4_RAW, blocks[i].bytes, blocks[i].size, blocks[i].line);
+        // once claiming the size the valid form has, once a large one
+        for (uint32_t claim = 5; claim <= 1000; claim += 995) {
+            n = frame_block(frame, blocks[i].bytes, blocks[i].size, claim, (uint32_t) blocks[i].size);
+            check_bad(COMPRESSION_LZ4, frame, n, blocks[i].line);
+        }
+    }
+    // every shorter part of a good frame
+    n = frame_block(frame, good, sizeof good, 5, sizeof good);
+    for (size_t size = 1; size < n; size++)
+        check_bad(COMPRESSION_LZ4, frame, size, __LINE__);
+    // sizes in the header that do not fit the block or the input
+    static const uint32_t sizes[][2] = {
+        { 4, sizeof good }, { 6, sizeof good }, { 0, sizeof good }, { 0xffffffffu, sizeof good },
+        { 5, 0 }, { 5, sizeof good - 1 }, { 5, sizeof good + 1 }, { 5, 0xffffffffu }, { 0xffffffffu, 0xffffffffu },
+    };
+    for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
+        n = frame_block(frame, good, sizeof good, sizes[i][0], sizes[i][1]);
+        check_bad(COMPRESSION_LZ4, frame, n, __LINE__);
+    }
+    static const uint8_t stored_huge[] = { 'b', 'v', '4', '-', 0xff, 0xff, 0xff, 0xff, 'a', 'b', 'c', 'b', 'v', '4', '$' };
+    check_bad(COMPRESSION_LZ4, stored_huge, sizeof stored_huge, __LINE__);
+    check_corrupt(COMPRESSION_LZ4_RAW, good, sizeof good);
+}
+
+// The one way to reach past the 65535 a match may go back: the same 16 bytes on both sides of a long run.
+static void check_far_repeat(void) {
+    size_t size = 70032;
+    uint8_t *data = calloc(1, size);
+    for (int i = 0; i < 16; i++)
+        data[i] = data[size - 16 + i] = (uint8_t) (0xa0 + i);
+    check_lz4_raw(data, size);
+    free(data);
+}
+
+static void check_lz4_variants(void) {
+    size_t a_size, b_size;
+    uint8_t *a = input_a(&a_size), *b = input_b(&b_size);
+    uint8_t *random = malloc(70000);
+    uint32_t state = 2463534242u;
+    for (int i = 0; i < 70000; i++) {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        random[i] = (uint8_t) (state >> 11);
+    }
+    check_lz4_raw(a, a_size);
+    check_lz4_raw(b, b_size);
+    check_lz4_raw(random, 70000);
+    check_lz4_raw(a, 0);
+    free(a); free(b); free(random);
+}
+
 int main(void) {
+    check_hostile();
+    check_far_repeat();
+    check_lz4_variants();
     check_algorithm(COMPRESSION_LZ4, "LZ4", vec_a_lz4, sizeof vec_a_lz4, vec_b_lz4, sizeof vec_b_lz4);
     check_algorithm(COMPRESSION_LZMA, "LZMA", vec_a_lzma, sizeof vec_a_lzma, vec_b_lzma, sizeof vec_b_lzma);
 

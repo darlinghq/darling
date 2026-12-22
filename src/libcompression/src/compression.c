@@ -2,9 +2,9 @@
 // DEFLATE stream, RFC 1951, without the zlib header and checksum), LZ4 (the
 // "bv4" block stream, see lz4.c), LZMA (an .xz stream without a check,
 // through liblzma) and BROTLI (RFC 7932, through the brotli library), and the
-// stream functions for LZFSE, ZLIB, LZMA and BROTLI. The raw LZ4 variant has
-// no buffer or stream functions, and LZ4 has no stream functions yet: the
-// buffer functions return 0 and the stream functions an error for them.
+// stream functions for LZFSE, ZLIB, LZMA and BROTLI. The raw LZ4 variant (one
+// LZ4 block without headers) has buffer functions only, and LZ4 has no stream
+// functions yet: the stream functions return an error for them.
 
 #include <brotli/decode.h>
 #include <brotli/encode.h>
@@ -137,6 +137,8 @@ compression_encode_buffer(uint8_t * __restrict dst_buffer, size_t dst_size,
         return zlib_encode(dst_buffer, dst_size, src_buffer, src_size);
     case COMPRESSION_LZ4:
         return bv4_encode(dst_buffer, dst_size, src_buffer, src_size);
+    case COMPRESSION_LZ4_RAW:
+        return lz4_raw_encode(dst_buffer, dst_size, src_buffer, src_size);
     case COMPRESSION_LZMA:
         return lzma_encode(dst_buffer, dst_size, src_buffer, src_size);
     case COMPRESSION_BROTLI:
@@ -160,6 +162,8 @@ compression_decode_buffer(uint8_t * __restrict dst_buffer, size_t dst_size,
         return zlib_decode(dst_buffer, dst_size, src_buffer, src_size);
     case COMPRESSION_LZ4:
         return bv4_decode(dst_buffer, dst_size, src_buffer, src_size);
+    case COMPRESSION_LZ4_RAW:
+        return lz4_raw_decode(dst_buffer, dst_size, src_buffer, src_size);
     case COMPRESSION_LZMA:
         return lzma_decode(dst_buffer, dst_size, src_buffer, src_size);
     case COMPRESSION_BROTLI:
