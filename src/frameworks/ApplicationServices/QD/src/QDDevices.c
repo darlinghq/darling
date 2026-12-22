@@ -138,9 +138,8 @@ static void describeScreen(struct QDDevice *d)
 	d->device.gdRect = rect;
 	d->pixMap.bounds = rect;
 	size_t pixels = (size_t) (rect.right - rect.left);
-	// a row of a pixel map of 1, 2 or 4 bits is a whole number of 16-bit words (Imaging With QuickDraw, bit maps)
 	size_t depth = (size_t) d->pixMap.pixelSize;
-	size_t rowBytes = depth < 8 ? (pixels * depth + 15) / 16 * 2 : pixels * (depth / 8);
+	size_t rowBytes = QDScreenRowBytes(pixels, (int) depth);
 	d->pixMap.rowBytes = (short) (kQDRowBytesFlag | (rowBytes & 0x3FFF));
 	describeFramebuffer(d, (short) (rect.right - rect.left), (short) (rect.bottom - rect.top));
 }

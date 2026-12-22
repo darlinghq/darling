@@ -132,6 +132,8 @@ struct classic_qd_host {
 	   port are the screen (Inside Macintosh: Imaging With QuickDraw, "OpenPort" and "OpenCPort") */
 	int (*screen_view)(void *ctx, struct classic_qd_screen *out);
 	int (*use_screen)(void *ctx, void *port);
+	/* optional: the port draws into the pixel map behind the handle pm from now on, taking the map's fields as they are now (SetPortPix) */
+	void (*set_port_pixmap)(void *ctx, void *port, void *pm);
 };
 
 struct classic_qd_state {
@@ -151,6 +153,7 @@ struct classic_grafport_entry {
 	uint8_t is_color, owns_shadow, owns_carbon;
 	void *pixels_cookie;  /* set_port_pixels */
 	struct classic_qd_state base;
+	uint8_t bits_taken[CLASSIC_BITMAP_SIZE]; /* a GrafPort: the portBits that the Carbon port was last given */
 };
 
 struct classic_grafport {

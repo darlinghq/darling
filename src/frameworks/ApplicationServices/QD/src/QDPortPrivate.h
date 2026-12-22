@@ -123,12 +123,22 @@ struct QDPort {
 	Boolean deviceBorrowed; // the device is a screen's or one that the caller gave (noNewDevice): the port does not own it
 	CTabHandle ownedTable;  // the color table of an indexed world that the world made (a copy), freed with it, or NULL
 	void *callerRecord;     // the GrafPort or CGrafPort record in the program's storage that stands for this port (QDCallerPorts.c), or NULL
+	UInt32 textFlags;       // the port-local QD text rendering flags (QDSwapPortTextFlags)
+	Boolean textFlagsOverride; // textFlags overrides the application flags after the first port-specific change
 };
 
 // The bytes of a row of `width` pixels of `pixelSize` bits (1, 2, 4, 8, 16 or 32) as the ports of this framework pad them: a row
 // that is already a multiple of 16 bytes still grows by 16.
 static inline size_t QDPortRowBytes(size_t width, int pixelSize) {
 	return ((width * (size_t) pixelSize + 7) / 8 + 16) & ~(size_t) 15;
+}
+
+// The bytes of a row of the display's memory, `width` pixels of `pixelSize` bits (1, 2, 4, 8, 16 or 32), as the screen device's pixel map
+// describes it: rows of less than 8 bits a pixel are whole 16-bit words, the others are not padded. A window port that has the display's
+// memory as its pixels has the same row size (Inside Macintosh: Imaging With QuickDraw, "The PixMap Record"), so that a program may use the
+// row size of the main device for a window's pixels.
+static inline size_t QDScreenRowBytes(size_t width, int pixelSize) {
+	return pixelSize < 8 ? (width * (size_t) pixelSize + 15) / 16 * 2 : width * (size_t) (pixelSize / 8);
 }
 
 #define QD_HIDDEN __attribute__((visibility("hidden")))
@@ -142,6 +152,7 @@ extern GrafPtr gCurrentPort;
 extern QDErr gQDError;
 
 QD_HIDDEN void QDPortInitState(struct QDPort *port);
+QD_HIDDEN Boolean QDTextShouldAntialias(const struct QDPort *port);
 // The record of a caller-storage port is brought up to date with the port (the port's state is the truth after a drawing call)
 QD_HIDDEN void QDCallerPortsPublish(void);
 // The address a program knows the port by: its own record when it made one with OpenPort or OpenCPort, else the port

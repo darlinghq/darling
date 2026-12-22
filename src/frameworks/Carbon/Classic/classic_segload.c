@@ -535,8 +535,8 @@ static int in_loaded_code(const struct classic_segloader *sl, uint32_t address)
 /* UnloadSeg(routineAddr: Ptr), a Pascal procedure (stack: the return address, then the address of any externally referenced
    routine of the segment, which is 2 bytes into its jump table entry). Puts all the segment's entries back to their unloaded form,
    so the next call loads it again, and makes the segment relocatable. A routine whose segment is not loaded is left alone, as on a
-   Mac, where the unloaded form is what the call finds. Called from inside the segment itself it is refused (IM 7-8, 7-9); the
-   rest of the call chain is not walked (GUESS C47). */
+   Mac, where the unloaded form is what the call finds. Called from inside the segment itself it changes nothing; the rest of the
+   call chain is not walked (GUESS C47). */
 static enum classic_native unload_seg(struct classic_segloader *sl, uint8_t *regs, struct classic_error *err)
 {
 	uint32_t sp = classic_get32(regs + CLASSIC_REG_A7), ret, routine, entry, jt = jt_start(sl);
@@ -579,11 +579,11 @@ static enum classic_native unload_seg(struct classic_segloader *sl, uint8_t *reg
 		classic_fail(err, CLASSIC_ERR_RESOURCE, "UnloadSeg: the entry at 0x%08x is not one of segment %d's entries", entry, id);
 		return CLASSIC_NATIVE_FAILED;
 	}
-	if (ret >= seg->address && ret - seg->address < seg->length) {
-		classic_fail(err, CLASSIC_ERR_RESOURCE, "UnloadSeg: called from inside segment %d (return address 0x%08x): a segment cannot be "
-			"unloaded while its code runs (Segment Manager 7-8, 7-9)", id, ret);
-		return CLASSIC_NATIVE_FAILED;
-	}
+	/* Called from the segment's own code, which Inside Macintosh (Processes, Segment Manager, 7-8, 7-9) warns against: UnloadSeg only
+	   makes the segment relocatable and purgeable, so a Mac goes on running the code where it is. The segment is left loaded, which
+	   is always right for a program that goes on in it; refusing would end a program that runs on a Mac. */
+	if (ret >= seg->address && ret - seg->address < seg->length)
+		goto done;
 	if (!unpatch_jt_range(sl, seg, seg->first, seg->count, 0, 0, err)
 		|| !unpatch_jt_range(sl, seg, seg->far_first, seg->far_count, 1, 0, err))
 		return CLASSIC_NATIVE_FAILED;

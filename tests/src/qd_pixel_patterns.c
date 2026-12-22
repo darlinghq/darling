@@ -1,11 +1,12 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
 // QuickDraw (32-bit only, as in macOS): pixel patterns. NewPixPat, MakeRGBPat, CopyPixPat, DisposePixPat, PenPixPat,
-// BackPixPat, FillCRect, FillCRgn, the pixel pattern accessors of a port and pixel patterns of the three types (bit
+// BackPixPat, FillCRect, FillCRgn, FillCPoly, the pixel pattern accessors of a port and pixel patterns of the three types (bit
 // pattern, pixel map, RGB color) drawn into a 32-bit offscreen world. The expected records and pixels were observed on
 // macOS 10.14.4 (i386); the behaviors that the documentation does not state are marked QUIRK in the QD sources.
 // Reference: Inside Macintosh: Imaging With QuickDraw ("Pixel Patterns"); QuickDraw Reference (Carbon).
 #include <ApplicationServices/ApplicationServices.h>
+#include <CoreServices/CoreServices.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -28,6 +29,7 @@ void CopyPixPat_(TPPH, TPPH) __asm("_CopyPixPat");
 void PenPixPat_(TPPH) __asm("_PenPixPat");
 void BackPixPat_(TPPH) __asm("_BackPixPat");
 void FillCRect_(const Rect *, TPPH) __asm("_FillCRect");
+void FillCPoly_(PolyHandle, TPPH) __asm("_FillCPoly");
 void FillCRgn_(RgnHandle, TPPH) __asm("_FillCRgn");
 TPPH GetPortPenPixPat_(CGrafPtr, TPPH) __asm("_GetPortPenPixPat");
 TPPH GetPortBackPixPat_(CGrafPtr, TPPH) __asm("_GetPortBackPixPat");
@@ -124,6 +126,15 @@ static void test_records(void)
 	// NULL arguments are ignored
 	MakeRGBPat_(NULL, &c); CopyPixPat_(NULL, cp); CopyPixPat_(cp, NULL); DisposePixPat_(NULL);
 	CHECK(GetPixPat_(12345) == NULL);
+	// QUIRK: a pixel pattern that is not there leaves ResError at noErr, also after a call that left resNotFound (see GetPixPat in QDPixPat.c);
+	// observed on macOS 10.14.4 and 26.7.3. A resource lookup that does fail with resNotFound sets it first: a named resource that is not there.
+	// test_quirk_get_pix_pat_missing_leaves_no_error
+	{
+		CHECK(GetNamedResource('ppat', "\pnot there") == NULL);
+		CHECK(ResError() == resNotFound);
+		CHECK(GetPixPat_(12345) == NULL);
+		CHECK(ResError() == noErr);
+	}
 	DisposePixPat_(cp);
 	DisposePixPat_(pp);
 }
@@ -183,6 +194,14 @@ static void test_fill_and_port_accessors(void)
 	{ RgnHandle rg = NewRgn(); Rect rr = {1, 0, 3, 2}; RectRgn(rg, &rr); fill(g, 4, 1, 2, 3); FillCRgn_(rg, gp); DisposeRgn(rg);
 	  PIX(g, 0, 0, 0x010203); PIX(g, 0, 1, 0x00ff00); PIX(g, 1, 2, 0x00ff00); PIX(g, 2, 1, 0x010203); }
 	{ TPPH f = NewPixPat_(); GetPortFillPixPat_(g, f); CHECK((*f)->patType == 2); DisposePixPat_(f); }
+	// FillCPoly fills a polygon with a pixel pattern and, like FillCRect, in pattern copy mode whatever the pen mode is; it keeps the pattern as the port's
+	// fill pixel pattern. A polygon covers the pixels that the lines of its outline enclose, so a square of 4 points a side fills the 4x4 pixels.
+	{ PolyHandle poly = OpenPoly(); MoveTo(0, 0); LineTo(4, 0); LineTo(4, 4); LineTo(0, 4); LineTo(0, 0); ClosePoly(); PenNormal();
+	  fill(g, 4, 1, 2, 3); FillCPoly_(poly, gp); ALL("FillCPoly", g, 4, 0x00ff00);
+	  fill(g, 4, 1, 2, 3); PenMode(10); FillCPoly_(poly, gp); ALL("FillCPoly with patXor pen", g, 4, 0x00ff00); PenMode(8);
+	  { TPPH f = NewPixPat_(); GetPortFillPixPat_(g, f); CHECK((*f)->patType == 2); DisposePixPat_(f); }
+	  fill(g, 4, 1, 2, 3); FillCPoly_(NULL, gp); FillCPoly_(poly, NULL); PIX(g, 0, 0, 0x010203); PIX(g, 3, 3, 0x010203);
+	  KillPoly(poly); }
 	// the accessors return the destination, or nothing without one
 	CHECK(GetPortPenPixPat_(g, NULL) == NULL);
 	{ TPPH d = NewPixPat_(); CHECK(GetPortPenPixPat_(g, d) == d);

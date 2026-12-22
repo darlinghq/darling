@@ -454,15 +454,22 @@ static OSStatus send_documents_event(pid_t pid, CFArrayRef urls, Boolean print, 
 static OSStatus deliver_items(CFURLRef appURL, CFArrayRef urls, Boolean newInstance, Boolean print,
 	const struct launch_parameters *params, CFURLRef *outLaunchedURL, pid_t *outApplicationPID);
 
-/* Whether two file URLs name the same path (a trailing slash does not matter). */
+/*
+ * Whether two file URLs name the same file (a trailing slash does not matter). Existing files are
+ * compared as files, not as path strings: the application's path from an FSRef is the resolved one,
+ * while an item may name it through a symbolic link (such as open -a with a path through a link).
+ */
 static Boolean same_file_path(CFURLRef a, CFURLRef b)
 {
 	char pathA[PATH_MAX], pathB[PATH_MAX];
 	size_t lengthA, lengthB;
+	struct stat statA, statB;
 
 	if (!CFURLGetFileSystemRepresentation(a, true, (UInt8 *) pathA, sizeof(pathA)) ||
 			!CFURLGetFileSystemRepresentation(b, true, (UInt8 *) pathB, sizeof(pathB)))
 		return false;
+	if (stat(pathA, &statA) == 0 && stat(pathB, &statB) == 0)
+		return statA.st_dev == statB.st_dev && statA.st_ino == statB.st_ino;
 	lengthA = strlen(pathA);
 	lengthB = strlen(pathB);
 	while (lengthA > 1 && pathA[lengthA - 1] == '/')
@@ -1356,13 +1363,30 @@ void* _LSRegisterFilePropertyProvider(void)
 }
 
 // Stubs: private LaunchServices functions that programs import by name. Their parameters are not established; each
-// returns NULL. Test: tests/launchservices-private-symbols.c
+// returns NULL. The version helpers _LSGetVersionFromString and _LSVersionNumberCompare (the comparator) were
+// probed on macOS by X75 and X75b, but the layouts tried crashed or were ambiguous, so their semantics are
+// unknown and no probe is pending. A NULL from _LSVersionNumberCompare reads as 0, which a caller takes as
+// "equal"; that is accepted only because the alternative on this path today is a dyld trap. The NULL is only the
+// return value: the layouts tried for _LSGetVersionFromString pass an out-parameter the stub cannot declare, so a
+// caller that expects one reads its own uninitialized buffer. _LSOpenURLWithCompletionHandler takes a completion
+// block that the stub never runs, so a caller awaiting the callback waits forever.
+// Test: tests/launchservices-private-symbols.c
 void* _LSCompareASNs(void)
 {
 	return NULL;
 }
 
+void* _LSCopyApplicationsWithPath(void)
+{
+	return NULL;
+}
+
 void* _LSCopyFrontUIApplication(void)
+{
+	return NULL;
+}
+
+void* _LSGetVersionFromString(void)
 {
 	return NULL;
 }
@@ -1373,6 +1397,21 @@ void* _LSKillApplication(void)
 }
 
 void* _LSOpenApplicationURL(void)
+{
+	return NULL;
+}
+
+void* _LSOpenURLWithCompletionHandler(void)
+{
+	return NULL;
+}
+
+void* _LSSetApplicationInformation(void)
+{
+	return NULL;
+}
+
+void* _LSVersionNumberCompare(void)
 {
 	return NULL;
 }

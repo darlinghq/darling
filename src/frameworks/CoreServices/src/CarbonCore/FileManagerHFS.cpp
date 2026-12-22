@@ -69,9 +69,65 @@ std::string hfsDefaultDirectory()
 	return getcwd(cwd, sizeof(cwd)) ? std::string(cwd) : std::string("/");
 }
 
+std::string utf8ToHFSName(const std::string& name);
+
+static std::string convertName(const char* bytes, size_t length, CFStringEncoding from, CFStringEncoding to, bool precompose)
+{
+	const std::string given(bytes, length);
+	// ASCII is the same in both
+	if (std::all_of(given.begin(), given.end(), [](char c) { return (unsigned char) c < 0x80; }))
+		return given;
+
+	CFStringRef string = CFStringCreateWithBytes(nullptr, (const UInt8*) bytes, (CFIndex) length, from, false);
+	if (!string)
+		return given;
+	CFMutableStringRef copy = CFStringCreateMutableCopy(nullptr, 0, string);
+	CFRelease(string);
+	if (!copy)
+		return given;
+	// a name may be stored decomposed; Mac OS Roman has the composed characters only
+	if (precompose)
+		CFStringNormalize(copy, kCFStringNormalizationFormC);
+
+	const CFRange all = CFRangeMake(0, CFStringGetLength(copy));
+	CFIndex size = 0;
+	std::string result = given;
+	if (CFStringGetBytes(copy, all, to, 0, false, nullptr, 0, &size) == all.length)
+	{
+		result.resize((size_t) size);
+		CFStringGetBytes(copy, all, to, 0, false, (UInt8*) &result[0], size, &size);
+	}
+	CFRelease(copy);
+	return result;
+}
+
+std::string hfsNameToUTF8(const unsigned char* bytes, size_t length)
+{
+	// the bytes of a name that utf8ToHFSName could not convert are its UTF-8 still
+	const std::string given((const char*) bytes, length);
+	if (length > 0)
+	{
+		CFStringRef string = CFStringCreateWithBytes(nullptr, bytes, (CFIndex) length, kCFStringEncodingUTF8, false);
+		if (string)
+		{
+			const bool ascii = std::all_of(given.begin(), given.end(), [](char c) { return (unsigned char) c < 0x80; });
+			const bool unconverted = !ascii && utf8ToHFSName(given) == given;
+			CFRelease(string);
+			if (unconverted)
+				return given;
+		}
+	}
+	return convertName(given.data(), given.size(), kCFStringEncodingMacRoman, kCFStringEncodingUTF8, false);
+}
+
+std::string utf8ToHFSName(const std::string& name)
+{
+	return convertName(name.data(), name.size(), kCFStringEncodingUTF8, kCFStringEncodingMacRoman, true);
+}
+
 static std::string pascalToString(ConstStr255Param name)
 {
-	return name ? std::string((const char*) name + 1, name[0]) : std::string();
+	return name ? hfsNameToUTF8(name + 1, name[0]) : std::string();
 }
 
 // The characters of a name that the two sides of the File Manager swap: the Carbon File Manager's name "a/b" is the BSD name
@@ -88,8 +144,45 @@ static bool stringToPascal(const std::string& s0, StringPtr out)
 	std::string s = s0;
 
 	std::replace(s.begin(), s.end(), ':', '/');
+	s = utf8ToHFSName(s);
 	if (s.size() > 255)
 		return false;
+	out[0] = (unsigned char) s.size();
+	memcpy(out + 1, s.data(), s.size());
+	return true;
+}
+
+// QUIRK: the HFS calls that return a name into a Str31 buffer (the item name of PBGetCatInfo, PBHGetFInfo, PBGetFCBInfo, PBResolveFileIDRef;
+// the volume name of PBHGetVInfo and PBHGetVol) never return more than 31 characters (27 for a volume's name), also for a volume that has longer names.
+// A longer name is shortened to the limit as "<first characters>#<ID>", the item's catalog node ID (the directory ID of the volume's root, 2,
+// for a volume) in upper-case hexadecimal without leading zeros, so that the names of items with a common beginning stay distinct. A name
+// within the limit is returned as it is. Not documented in the headers. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2): a
+// 40-character file name came back as 28 characters and "#17" for the ID 0x17, names of 31 characters unchanged, 32 characters mangled, IDs
+// with the digits A to F in upper case ("#1A"), the same form from PBGetCatInfo, PBHGetFInfo and PBGetFCBInfo, a 40-character volume name as 25
+// characters and "#2"; no byte after the 32-byte buffer was written (vd-upstream/mac-probes/pb-verify/pbnames.c, pbnames.148.txt). The cut is
+// made on a character boundary: the buffer holds Mac OS Roman, or the host's UTF-8 for a name that Mac OS Roman cannot spell.
+// Test: tests/src/file_manager_long_names.c (quirk_long_names_are_shortened_with_the_id)
+static const size_t kOldItemNameMax = 31;
+static const size_t kOldVolumeNameMax = 27;
+
+static bool stringToOldPascal(const std::string& s0, uint32_t id, size_t limit, StringPtr out)
+{
+	std::string s = s0;
+
+	std::replace(s.begin(), s.end(), ':', '/');
+	const std::string hfs = utf8ToHFSName(s);
+	// a name that stays in UTF-8 is cut on a character boundary; in Mac OS Roman a byte is a character
+	const bool utf8 = hfs == s;
+	s = hfs;
+	if (s.size() > limit)
+	{
+		char suffix[16];
+		snprintf(suffix, sizeof(suffix), "#%X", (unsigned) id);
+		size_t keep = limit - strlen(suffix);
+		while (utf8 && keep > 0 && ((unsigned char) s[keep] & 0xC0) == 0x80)
+			keep--;
+		s = s.substr(0, keep) + suffix;
+	}
 	out[0] = (unsigned char) s.size();
 	memcpy(out + 1, s.data(), s.size());
 	return true;
@@ -272,6 +365,24 @@ bool fsMakeFileOfSidecar(const std::string& path)
 	return true;
 }
 
+// Whether a partial pathname (it starts with a colon) that comes with a volume reference number and directory ID 0 starts at the
+// root directory of the volume. Inside Macintosh: Files (the definition of a partial pathname) has a volume reference number
+// name the root directory as the start of one. macOS 10.14.4 starts it at the default directory when that is on the volume and
+// answers fnfErr for a path that is only valid from the root (black-box observation, i386), so the root is used only when the
+// first name of the path is missing from the default directory and present in the root: nothing that 10.14.4 finds changes.
+// Test: tests/m68k-classic/vpath1
+static bool startsAtVolumeRoot(SInt16 vRefNum, const std::string& base, const std::string& partial)
+{
+	const size_t next = partial.find(':', 1);
+	const std::string first = partial.substr(1, next == std::string::npos ? std::string::npos : next - 1);
+	FSVolume vol;
+	struct stat st;
+	if (first.empty() || volumeOfRefNum(vRefNum, vol) != noErr)
+		return false;
+	const std::string name = bsdNameOfHFSName(first);
+	return !fsStatOrSidecar(normalizePath(base + "/" + name), &st) && fsStatOrSidecar(normalizePath(vol.mountPoint + "/" + name), &st);
+}
+
 OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& out)
 {
 	std::string base;
@@ -333,6 +444,11 @@ OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& 
 			return err;
 		current = base;
 		FSVolume vol;
+		if (dirID == 0 && vRefNum < 0 && startsAtVolumeRoot(vRefNum, base, n))
+		{
+			if (volumeOfRefNum(vRefNum, vol) == noErr)
+				current = base = vol.mountPoint;
+		}
 		if (fsVolumeForPath(base, vol))
 			root = vol.mountPoint;
 	}
@@ -498,6 +614,24 @@ static OSErr exchangeFiles(const std::string& a, const std::string& b)
 	return ok ? (OSErr) noErr : osErrFromErrno(saved ? saved : EIO);
 }
 
+// The open access path with this reference number: a fork of the File Manager, or a resource file open in the
+// Resource Manager.
+static bool accessPathForRefNum(FSIORefNum refNum, ForkSnapshot* snapshot)
+{
+	if (forkSnapshotForRefNum(refNum, snapshot))
+		return true;
+	*snapshot = ForkSnapshot();
+	int64_t forkLength;
+	if (!_ResourceFileForRefNum(refNum, &snapshot->path, &snapshot->resourceFork, &snapshot->permissions, &forkLength))
+		return false;
+	struct stat st;
+	if (forkLength >= 0)
+		snapshot->logicalSize = forkLength;
+	else if (::stat(snapshot->path.c_str(), &st) == 0)
+		snapshot->logicalSize = st.st_size;
+	return true;
+}
+
 #if !__LP64__
 
 // ---- Finder information and catalog information -------------------------------------------------
@@ -645,7 +779,7 @@ static OSErr fillCatInfo(const std::string& path, CInfoPBRec* pb)
 	FSVolume volume;
 	const bool haveVolume = fsVolumeForPath(path, volume);
 	std::string leaf = nodeID == (uint32_t) fsRtDirID && haveVolume ? volume.name : path.substr(slash + 1);
-	if (pb->hFileInfo.ioNamePtr && !stringToPascal(leaf, pb->hFileInfo.ioNamePtr))
+	if (pb->hFileInfo.ioNamePtr && !stringToOldPascal(leaf, nodeID, nodeID == (uint32_t) fsRtDirID && haveVolume ? kOldVolumeNameMax : kOldItemNameMax, pb->hFileInfo.ioNamePtr))
 		return bdNamErr;
 	pb->hFileInfo.ioVRefNum = haveVolume ? volume.vRefNum : kBootVolumeRefNum;
 
@@ -744,6 +878,12 @@ static OSErr catInfoPath(CInfoPBRec* pb, std::string& path, std::string* rootEnt
 	return hfsPath(vRef, dirID, pb->hFileInfo.ioNamePtr, path);
 }
 
+// QUIRK: with ioFDirIndex 0 the call only reads the name that ioNamePtr points to (the item is the one the name and ioDirID specify) and leaves
+// the buffer as it was; the name of the item is returned for any other index. Not documented as such: Files.h lists ioNamePtr as input and output.
+// Evidence: black-box observation on macOS 10.14.4 i386 (tier 2): PBGetCatInfoSync of a file by a partial pathname with ioFDirIndex 0 left the
+// buffer unchanged; confirmed with four names (a partial pathname, a name with a leading colon, a short name and a 31-character name), the name
+// buffer of each unchanged byte for byte (vd-upstream/mac-probes/pb-verify/pbnames.c, pbnames.148.txt). A NULL ioNamePtr is accepted.
+// Test: tests/src/file_manager_catinfo_name.c (quirk_catinfo_index_0_leaves_the_name)
 OSErr PBGetCatInfoSync(CInfoPBPtr paramBlock)
 {
 	std::string path;
@@ -751,9 +891,15 @@ OSErr PBGetCatInfoSync(CInfoPBPtr paramBlock)
 		return paramErr;
 	std::string rootEntryName;
 	OSErr err = catInfoPath(paramBlock, path, &rootEntryName);
+	StringPtr nameOut = paramBlock->hFileInfo.ioFDirIndex == 0 ? nullptr : paramBlock->hFileInfo.ioNamePtr;
 	if (err == noErr)
+	{
+		StringPtr given = paramBlock->hFileInfo.ioNamePtr;
+		paramBlock->hFileInfo.ioNamePtr = nameOut;
 		err = fillCatInfo(path, paramBlock);
-	if (err == noErr && !rootEntryName.empty() && paramBlock->hFileInfo.ioNamePtr && !stringToPascal(rootEntryName, paramBlock->hFileInfo.ioNamePtr))
+		paramBlock->hFileInfo.ioNamePtr = given;
+	}
+	if (err == noErr && !rootEntryName.empty() && nameOut && !stringToOldPascal(rootEntryName, fsRtDirID, kOldItemNameMax, nameOut))
 		err = bdNamErr;
 	return paramBlock->hFileInfo.ioResult = err;
 }
@@ -854,6 +1000,13 @@ static OSErr openPathFork(const std::string& path, bool resourceFork, SInt8 perm
 	fsMakeFileOfSidecar(path);
 	OSStatus status = fsRefOfItem((const uint8_t*) path.c_str(), &ref, nullptr);
 	if (status != noErr)
+		return fnfErr;
+	// QUIRK: opening a folder with the old File Manager open calls is fnfErr: a folder has no data fork and no resource fork. Not
+	// documented. Evidence: black-box observation on macOS 10.14.4 i386 (tier 2, FSpOpenDF and FSpOpenRF on a folder; FSOpenFork,
+	// which is not this call, answers for a folder as before).
+	// Test: test_quirk_open_folder_is_fnfErr in tests/src/file_manager_open_directory.c
+	struct stat openStat;
+	if (::stat(path.c_str(), &openStat) == 0 && S_ISDIR(openStat.st_mode))
 		return fnfErr;
 	if (resourceFork)
 	{
@@ -1525,7 +1678,7 @@ static OSErr volumeInfo(SInt16 vRefNum, SInt16 index, StringPtr name, FSVolumeIn
 
 	OSErr err = FSGetVolumeInfo(vol.vRefNum, 0, actual, kFSVolInfoGettableInfo, info, nullptr, nullptr);
 	if (err == noErr && name)
-		stringToPascal(vol.name, name);
+		stringToOldPascal(vol.name, fsRtDirID, kOldVolumeNameMax, name);
 	return err;
 }
 
@@ -1886,19 +2039,8 @@ OSErr PBGetFCBInfoSync(FCBPBPtr paramBlock)
 		refNum = all[paramBlock->ioFCBIndx - 1];
 	}
 	ForkSnapshot snapshot;
-	if (!forkSnapshotForRefNum(refNum, &snapshot))
-	{
-		// not a fork of the File Manager: a resource file open in the Resource Manager is an access path too
-		snapshot = ForkSnapshot();
-		int64_t forkLength;
-		if (!_ResourceFileForRefNum(refNum, &snapshot.path, &snapshot.resourceFork, &snapshot.permissions, &forkLength))
-			return paramBlock->ioResult = rfNumErr;
-		struct stat rst;
-		if (forkLength >= 0)
-			snapshot.logicalSize = forkLength;
-		else if (::stat(snapshot.path.c_str(), &rst) == 0)
-			snapshot.logicalSize = rst.st_size;
-	}
+	if (!accessPathForRefNum(refNum, &snapshot))
+		return paramBlock->ioResult = rfNumErr;
 	struct stat st;
 	if (::stat(snapshot.path.c_str(), &st) != 0)
 		return paramBlock->ioResult = osErrFromErrno(errno);
@@ -1909,7 +2051,7 @@ OSErr PBGetFCBInfoSync(FCBPBPtr paramBlock)
 	if (paramBlock->ioNamePtr)
 	{
 		size_t slash = snapshot.path.find_last_of('/');
-		stringToPascal(snapshot.path.substr(slash + 1), paramBlock->ioNamePtr);
+		stringToOldPascal(snapshot.path.substr(slash + 1), nodeID, kOldItemNameMax, paramBlock->ioNamePtr);
 	}
 	paramBlock->ioFCBFlNm = (SInt32) nodeID;
 	paramBlock->ioFCBFlags = 0;
@@ -2150,7 +2292,7 @@ OSErr PBResolveFileIDRefSync(HParmBlkPtr paramBlock)
 	uint32_t nodeID, parentID;
 	nodeIDsForPath(path, st, &nodeID, &parentID);
 	if (p->ioNamePtr)
-		stringToPascal(path.substr(path.find_last_of('/') + 1), p->ioNamePtr);
+		stringToOldPascal(path.substr(path.find_last_of('/') + 1), nodeID, kOldItemNameMax, p->ioNamePtr);
 	p->ioSrcDirID = (SInt32) parentID;
 	return p->ioResult = noErr;
 }
@@ -2410,7 +2552,7 @@ OSErr FSGetForkCBInfo(FSIORefNum desiredRefNum, FSVolumeRefNum volume, short* it
 	// black-box observation on macOS 10.14.4 i386 (tier 2), vd-upstream/mac-probes/rl1202-filemgr-probe2.c.
 	// Test: tests/src/file_manager_hfs.c (FSGetForkCBInfo of a closed fork)
 	ForkSnapshot snapshot;
-	if (!forkSnapshotForRefNum(refNum, &snapshot))
+	if (!accessPathForRefNum(refNum, &snapshot))
 		return fnOpnErr;
 	struct stat st;
 	if (::stat(snapshot.path.c_str(), &st) != 0)

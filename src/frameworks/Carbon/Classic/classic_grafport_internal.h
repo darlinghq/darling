@@ -8,6 +8,12 @@
 #define CLASSIC_GP_DEFAULT_W 640
 #define CLASSIC_GP_DEFAULT_H 480
 
+/* The block a shadow port's aux pointer names, past its regions: the portPixMap handle's master pointer (28), the pixel map (32), and for
+   the Carbon port a second master pointer with the copy of the map that it was last given */
+#define CLASSIC_AUX_CGRAF_PIXMAP 32u
+#define CLASSIC_AUX_CGRAF_HANDLE (CLASSIC_AUX_CGRAF_PIXMAP + CLASSIC_PIXMAP_SIZE + 2u)
+#define CLASSIC_AUX_CGRAF_TAKEN (CLASSIC_AUX_CGRAF_HANDLE + 4u)
+
 struct classic_grafport *classic_grafport_active(void);
 struct classic_grafport *classic_grafport_installed(void);
 struct classic_grafport_entry *classic_grafport_find_shadow(struct classic_grafport *gp, const void *shadow_host);
@@ -17,6 +23,9 @@ struct classic_grafport_entry *classic_grafport_add(struct classic_grafport *gp,
 void classic_grafport_init_shadow(const struct classic_grafport *gp, struct classic_grafport_entry *e,
 	struct classic_qd_rect bounds);
 void classic_grafport_remove(struct classic_grafport *gp, struct classic_grafport_entry *e);
+void classic_grafport_note_pixmap(struct classic_grafport_entry *e);
+/* The port's Carbon port takes over the portBits of a GrafPort's shadow if it has changed since it was last given */
+void classic_grafport_take_bits(struct classic_grafport *gp, struct classic_grafport_entry *e);
 void classic_grafport_update_slot(struct classic_grafport *gp);
 void classic_grafport_sync_entry(struct classic_grafport *gp, struct classic_grafport_entry *e, int pull);
 

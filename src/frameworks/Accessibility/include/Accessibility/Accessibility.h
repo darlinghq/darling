@@ -22,6 +22,8 @@
 
 #import <Accessibility/AXFoundation.h>
 #import <Accessibility/AXCustomContent.h>
+#import <Accessibility/AXChart.h>
+#import <Accessibility/AXRequest.h>
 #import <Accessibility/AXSettings.h>
 
 #endif /* _ACCESSIBILITY_H_ */

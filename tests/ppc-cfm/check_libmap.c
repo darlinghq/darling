@@ -37,6 +37,11 @@ static const char *const quicktime[] = { FRAMEWORKS "QuickTime.framework/Version
 static const char *const quickdraw3d[] = { FRAMEWORKS "Quesa.framework/Versions/A/Quesa" };
 static const char *const rave[] = { FRAMEWORKS "RAVE.framework/Versions/A/RAVE" };
 static const char *const inputsprocket[] = { FRAMEWORKS "InputSprocket.framework/Versions/A/InputSprocket" };
+static const char *const drawsprocket[] = { FRAMEWORKS "DrawSprocket.framework/Versions/A/DrawSprocket" };
+static const char *const opengl[] = { FRAMEWORKS "AGL.framework/Versions/A/AGL",
+	FRAMEWORKS "OpenGL.framework/Versions/A/OpenGL" };
+static const char *const opengl_memory[] = { FRAMEWORKS "AGL.framework/Versions/A/AGL" };
+static const char *const opengl_utility[] = { FRAMEWORKS "OpenGL.framework/Versions/A/OpenGL" };
 
 static const struct { const char *name; const char *const *images; size_t count; } expected[] = {
 	{ "StdCLib", libc, N(libc) },
@@ -73,6 +78,10 @@ static const struct { const char *name; const char *const *images; size_t count;
 	{ "Quesa", quickdraw3d, N(quickdraw3d) },
 	{ "QuickDraw\252 3D Accelerator", rave, N(rave) },
 	{ "InputSprocketLib", inputsprocket, N(inputsprocket) },
+	{ "DrawSprocketLib", drawsprocket, N(drawsprocket) },
+	{ "OpenGLLibrary", opengl, N(opengl) },
+	{ "OpenGLMemory", opengl_memory, N(opengl_memory) },
+	{ "OpenGLUtility", opengl_utility, N(opengl_utility) },
 };
 
 static int same_images(const struct cfm_library_group *g, const char *const *images, size_t count)

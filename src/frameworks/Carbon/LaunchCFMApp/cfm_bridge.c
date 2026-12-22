@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "cfm_bridge.h"
+#include "cfm_classic_files.h"
 #include "cfm_toolbox.h"
 #include "cfm_trap_export.h"
 
@@ -350,6 +351,24 @@ static const char *bundle_function_pointer(const struct cfm_bridge_env *env, con
 	return NULL;
 }
 
+/* A CFM PowerPC indirect call expects a transition vector, while CGL's Mach-O
+   dispatch table contains code addresses. AGL keeps a separate creation entry
+   point that presents its public CGLMacro.h prefix in the CFM ABI. */
+static const char *agl_create_context(const struct cfm_bridge_env *env,
+	const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result)
+{
+	static const char name[] = "_AGLCreateContextForCFM";
+	const struct cfm_library_group *group = cfm_library_group("OpenGLLibrary");
+	uint32_t function;
+
+	if (env->call == NULL || env->host == NULL)
+		return "aglCreateContext: this environment has no way to call AGL";
+	if (group == NULL || !cfm_lookup_in_group(env->host, group, name, &function))
+		return "aglCreateContext: AGL has no CFM context creator";
+	*result = env->call(env->ctx, function, args);
+	return NULL;
+}
+
 /* New<X>UPP(userRoutine) of the Carbon managers: Mach-O code calls the UPP it returns as a function, so the UPP of a PEF procedure
    is its reverse thunk (cfm_upp.h), the same one each time; a UPP that is already a thunk, and NULL, are returned as they are.
    Dispose<X>UPP does nothing with it (GUESS U2), as Darling's own UPP functions do nothing. */
@@ -364,8 +383,10 @@ static const char *new_upp(const struct cfm_bridge_env *env, const uint32_t args
 	return cfm_upp_thunk(env->upp, args[0], result) ? NULL : "New...UPP: no memory for the thunk of a procedure";
 }
 
-/* The library name of the routine that serves every New<X>UPP name, matched by cfm_bridge_find and by no import */
+/* The library names of the routines that serve every New<X>UPP and Dispose<X>UPP name, matched by
+   cfm_bridge_find and by no import. */
 #define NEW_UPP_LIBRARY "*"
+#define DISPOSE_UPP_LIBRARY "**"
 
 static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "InitGraf", init_graf },
@@ -383,6 +404,7 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "SetPort", set_port },
 	{ "InterfaceLib", "SetGWorld", set_gworld },
 	{ "CarbonLib", "CFBundleGetFunctionPointerForName", bundle_function_pointer },
+	{ "OpenGLLibrary", "aglCreateContext", agl_create_context },
 	{ "CarbonLib", "SetPort", set_port },
 	{ "CarbonLib", "SetGWorld", set_gworld },
 	{ "CarbonLib", "SetPortWindowPort", set_port_window_port },
@@ -497,10 +519,6 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "CMWrite", cfm_tb_unimplemented },
 	{ "InterfaceLib", "CMStatus", cfm_tb_unimplemented },
 	{ "InterfaceLib", "CRMGetIndToolName", cfm_tb_unimplemented },
-	{ "InterfaceLib", "SndStartFilePlay", cfm_tb_unimplemented },
-	{ "InterfaceLib", "SndStopFilePlay", cfm_tb_unimplemented },
-	{ "InterfaceLib", "SndPauseFilePlay", cfm_tb_unimplemented },
-	{ "InterfaceLib", "SndControl", cfm_tb_unimplemented },
 	{ "InterfaceLib", "CMGetProcID", cfm_tb_return_zero },
 	{ "InterfaceLib", "CMChoose", cfm_tb_return_zero },
 	{ "InterfaceLib", "CMNew", cfm_tb_return_zero },
@@ -508,6 +526,16 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "CRMSearch", cfm_tb_return_zero },
 	{ "InterfaceLib", "BuildBDS", cfm_tb_return_zero },
 	{ "InterfaceLib", "PCloseSkt", cfm_tb_appletalk_no_driver },
+	{ "InterfaceLib", "POpenSkt", cfm_tb_appletalk_no_driver },
+	{ "InterfaceLib", "GetZoneList", cfm_tb_appletalk_no_driver },
+	{ "InterfaceLib", "GetMyZone", cfm_tb_appletalk_no_driver },
+	{ "InterfaceLib", "IsMPPOpen", cfm_tb_return_zero },
+	{ "InterfaceLib", "CMIdle", cfm_tb_return_zero },
+	{ "InterfaceLib", "CMReset", cfm_tb_unimplemented },
+	{ "InterfaceLib", "CMIOKill", cfm_tb_unimplemented },
+	{ "InterfaceLib", "CMGetUserData", cfm_tb_return_zero },
+	{ "InterfaceLib", "CMSetUserData", cfm_tb_return_zero },
+	{ "InterfaceLib", "SerStatus", cfm_tb_close_driver },
 	{ "InterfaceLib", "PGetRequest", cfm_tb_appletalk_no_driver },
 	{ "InterfaceLib", "PKillGetReq", cfm_tb_appletalk_no_driver },
 	{ "InterfaceLib", "PKillSendReq", cfm_tb_appletalk_no_driver },
@@ -553,6 +581,8 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "PBDeleteSync", cfm_tb_pb_delete },
 	{ "InterfaceLib", "PBGetWDInfoSync", cfm_tb_pb_get_wd_info },
 	{ "InterfaceLib", "PBControlSync", cfm_tb_pb_control },
+	{ "InterfaceLib", "PBControlAsync", cfm_tb_pb_control_async },
+	{ "InterfaceLib", "PBOpenSync", cfm_tb_pb_open },
 	{ "InterfaceLib", "OpenWD", cfm_tb_open_wd },
 	{ "InterfaceLib", "CloseWD", cfm_tb_close_wd },
 	{ "InterfaceLib", "GetVol", cfm_tb_get_vol },
@@ -578,6 +608,16 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "Rename", cfm_tb_rename },
 	{ "InterfaceLib", "SetFLock", cfm_tb_set_flock },
 	{ "InterfaceLib", "RstFLock", cfm_tb_rst_flock },
+	/* the File Manager calls that Darling's Carbon does not export (cfm_classic_files.h) */
+#define PB_BOTH_ENTRIES(n) { "InterfaceLib", #n "Sync", cfm_tb_##n##Sync }, { "InterfaceLib", #n "Async", cfm_tb_##n##Async },
+#define PB_ASYNC_ENTRY(n) { "InterfaceLib", #n "Async", cfm_tb_##n##Async },
+#define PB_PLAIN_ENTRY(n) { "InterfaceLib", #n, cfm_tb_##n },
+#define FILE_ENTRY(n, fn) { "InterfaceLib", #n, fn },
+	CFM_CLASSIC_PB_BOTH(PB_BOTH_ENTRIES)
+	CFM_CLASSIC_PB_ASYNC(PB_ASYNC_ENTRY)
+	CFM_CLASSIC_PB_PLAIN(PB_PLAIN_ENTRY)
+	CFM_CLASSIC_FILE_CALLS(FILE_ENTRY)
+	{ "InterfaceLib", "PBOpenAsync", cfm_tb_PBOpenAsync },
 	{ "InterfaceLib", "SysEnvirons", cfm_tb_sys_environs },
 	{ "InterfaceLib", "NGetTrapAddress", cfm_tb_n_get_trap_address },
 	{ "InterfaceLib", "GetToolTrapAddress", cfm_tb_get_tool_trap_address },
@@ -595,6 +635,7 @@ static const struct cfm_bridge_routine routines[] = {
 	/* the debugger calls: no debugger is installed, so they return at once (GUESS C80, as DebugStr does) */
 	{ "InterfaceLib", "SysBreak", nothing_to_do },
 	{ "InterfaceLib", "SysBreakStr", nothing_to_do },
+	{ "StdCLib", "_BreakPoint", nothing_to_do },  /* the debugger call of the C runtime: no debugger is installed, as for SysBreakStr */
 	{ "InterfaceLib", "SysBreakFunc", nothing_to_do },
 	{ "InterfaceLib", "MIDISignIn", cfm_tb_midi_sign_in },
 	{ "InterfaceLib", "MIDIAddPort", cfm_tb_midi_add_port },
@@ -608,14 +649,16 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "OTClientLib", "OTCloseProviderPriv", cfm_tb_close_provider },
 	{ "MixedMode", CFM_BRIDGE_CALL_68K, call_68k_direct },
 	{ NEW_UPP_LIBRARY, "New<X>UPP", new_upp },
+	{ DISPOSE_UPP_LIBRARY, "Dispose<X>UPP", nothing_to_do },
 };
 
-/* Whether name is New<X>UPP */
-static int is_new_upp(const char *name)
+/* Whether name is prefix<X>UPP. */
+static int is_upp_name(const char *name, const char *prefix)
 {
 	size_t len = strlen(name);
+	size_t prefix_len = strlen(prefix);
 
-	return len >= 7 && strncmp(name, "New", 3) == 0 && strcmp(name + len - 3, "UPP") == 0;
+	return len >= prefix_len + 4 && strncmp(name, prefix, prefix_len) == 0 && strcmp(name + len - 3, "UPP") == 0;
 }
 
 const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char *name)
@@ -631,10 +674,11 @@ const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char
 	/* the UPP constructors of the Toolbox libraries (the libraries whose images are CarbonLib's), of the Open Transport
 	   libraries (NewOTNotifyUPP and the others, whose procedures Open Transport calls back) and of QuickTime. A constructor
 	   that the images do not have is bridged too: its UPP is the thunk all the same. */
-	group = is_new_upp(name) ? cfm_library_group(library) : NULL;
+	group = (is_upp_name(name, "New") || is_upp_name(name, "Dispose")) ? cfm_library_group(library) : NULL;
 	if (group != NULL && (group == toolbox || group == ot || group == quicktime))
 		for (i = 0; i < sizeof routines / sizeof routines[0]; i++)
-			if (strcmp(routines[i].library, NEW_UPP_LIBRARY) == 0)
+			if ((is_upp_name(name, "New") && strcmp(routines[i].library, NEW_UPP_LIBRARY) == 0)
+				|| (is_upp_name(name, "Dispose") && strcmp(routines[i].library, DISPOSE_UPP_LIBRARY) == 0))
 				return &routines[i];
 	return NULL;
 }

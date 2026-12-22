@@ -72,6 +72,16 @@ static const char* const serverEnvAllowlist[] = {
 	// Kerberos configuration selected by the launcher (or by the user) as a
 	// guest path; the file itself is read later with the user's ids.
 	"KRB5_CONFIG",
+	// The Vulkan loader's choice of GPU drivers, as the user made it for the
+	// host session (for example a driver that is not installed system-wide).
+	// Like the display variables, they name manifest files that the host Vulkan
+	// loader reads later in the container's processes, with the user's ids;
+	// darlingserver itself never reads them. Without them, launchd's jobs (XPC
+	// services among them) would see other drivers than the applications that
+	// are started from a shell with the same environment.
+	"VK_DRIVER_FILES",
+	"VK_ICD_FILENAMES",
+	"VK_ADD_DRIVER_FILES",
 };
 
 bool launcherEnvEntryIs(const char* entry, const char* name)
@@ -87,12 +97,53 @@ static const char* const hostLoaderVariables[] = {
 	"LD_PRELOAD",
 };
 
+// bash passes exported shell functions as BASH_FUNC_name%%. They are host shell
+// code that runs host programs and options, and shadows the guest's commands.
+static const char hostFunctionPrefix[] = "BASH_FUNC_";
+
+// What a clean environment keeps (DARLING_CLEAN_ENV): the terminal, locale, time
+// zone, user, display, sound and GPU settings, and Darling's own switches.
+static const char* const cleanEnvNames[] = {
+	"TERM", "COLORTERM", "COLORFGBG",
+	"LANG", "LANGUAGE", "TZ",
+	"USER", "LOGNAME",
+	"DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XMODIFIERS",
+	"DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS",
+	"KRB5_CONFIG", "GDK_SCALE", "DRI_PRIME",
+	"STUB_VERBOSE",
+};
+
+static const char* const cleanEnvPrefixes[] = {
+	"LC_", "DARLING_", "XTRACE_",
+	"XDG_", "XKB_", "XCURSOR_",
+	"PULSE_", "PIPEWIRE_", "ALSA_",
+	"MESA_", "LIBGL_", "__GL_", "__NV_", "__EGL_", "VK_",
+};
+
+bool launcherCleanEnvKeeps(const char* entry)
+{
+	for (size_t i = 0; i < sizeof(cleanEnvNames) / sizeof(cleanEnvNames[0]); i++)
+	{
+		if (launcherEnvEntryIs(entry, cleanEnvNames[i]))
+			return true;
+	}
+	for (size_t i = 0; i < sizeof(cleanEnvPrefixes) / sizeof(cleanEnvPrefixes[0]); i++)
+	{
+		if (strncmp(entry, cleanEnvPrefixes[i], strlen(cleanEnvPrefixes[i])) == 0)
+			return true;
+	}
+	return false;
+}
+
 bool launcherGuestMayGet(const char* entry)
 {
 	const char* equals = strchr(entry, '=');
 
 	// NAME=value with a non-empty name.
 	if (equals == NULL || equals == entry)
+		return false;
+
+	if (strncmp(entry, hostFunctionPrefix, sizeof(hostFunctionPrefix) - 1) == 0)
 		return false;
 
 	for (size_t i = 0; i < sizeof(hostLoaderVariables) / sizeof(hostLoaderVariables[0]); i++)

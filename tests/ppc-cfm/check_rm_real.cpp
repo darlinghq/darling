@@ -65,6 +65,12 @@ extern "C" ssize_t cfm_test_getxattr(const char *path, const char *name, void *v
 	return (ssize_t)it->second.size();
 }
 
+extern "C" int cfm_test_setxattr(const char*, const char*, const void*, size_t, uint32_t, int)
+{
+	errno = ENOTSUP;
+	return -1;
+}
+
 // ---- the Resource Manager as far as the launcher uses it: the open resource files, and the current one ----
 
 static std::vector<Resources *> open_files;

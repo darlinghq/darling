@@ -34,6 +34,32 @@ static int g_failures;
 
 static GWorldPtr g_world;
 static PixMapHandle g_pix;
+static int g_erased, g_labeled;
+static Rect g_label_bounds;
+
+static void eraseButton(const Rect *bounds, UInt32 data, SInt16 depth, Boolean color)
+{
+	g_erased++;
+	CHECK(data == 0x12345678);
+	CHECK(depth == 32 && color);
+	RGBColor white = { 0xFFFF, 0xFFFF, 0xFFFF };
+	RGBForeColor(&white);
+	PaintRect(bounds);
+}
+
+static void labelButton(const Rect *bounds, ThemeButtonKind kind, const ThemeButtonDrawInfo *info,
+	UInt32 data, SInt16 depth, Boolean color)
+{
+	g_labeled++;
+	g_label_bounds = *bounds;
+	CHECK(kind == kThemePushButton);
+	CHECK(info->state == kThemeStatePressed && info->value == kThemeButtonOn);
+	CHECK(data == 0x12345678);
+	CHECK(depth == 32 && color);
+	RGBColor black = { 0, 0, 0 };
+	RGBForeColor(&black);
+	PaintRect(bounds);
+}
 
 // The port is 100 by 100 pixels with its origin at (10, 10): local (x, y) is pixel (x - 10, y - 10)
 static UInt32 pixel(int x, int y)
@@ -68,6 +94,17 @@ int main(void)
 	const UInt32 white = 0xFFFFFF;
 
 	Rect r = { 30, 30, 70, 70 };
+
+	// A legacy theme button draws its background and calls the erase and label UPPs in clipped rectangles.
+	ThemeButtonDrawInfo button = { kThemeStatePressed, kThemeButtonOn, kThemeAdornmentDefault };
+	paintBackground(0x8000);
+	CHECK(DrawThemeButton(&r, kThemePushButton, &button, NULL, eraseButton, labelButton, 0x12345678) == noErr);
+	CHECK(g_erased == 1 && g_labeled == 1);
+	CHECK(g_label_bounds.left >= r.left && g_label_bounds.top >= r.top
+		&& g_label_bounds.right <= r.right && g_label_bounds.bottom <= r.bottom);
+	CHECK(pixel(50, 50) == 0);
+	CHECK(DrawThemeButton(NULL, kThemePushButton, &button, NULL, NULL, NULL, 0) == paramErr);
+	CHECK(DrawThemeButton(&r, kThemePushButton, NULL, NULL, NULL, NULL, 0) == paramErr);
 
 	// A bad state, a NULL or an inverted rectangle draw nothing
 	paintBackground(0xFFFF);

@@ -4072,6 +4072,9 @@ asuser_cmd(int argc, char * const argv[])
 void
 loopback_setup_ipv4(void)
 {
+	// The loopback interface belongs to the Linux host (or its network namespace),
+	// which sets it up; Darling does not reconfigure it.
+#ifndef DARLING
 	struct ifaliasreq ifra;
 	struct ifreq ifr;
 	int s;
@@ -4098,11 +4101,13 @@ loopback_setup_ipv4(void)
 
 	(void)posix_assumes_zero(ioctl(s, SIOCAIFADDR, &ifra));
 	(void)close(s);
+#endif // DARLING
 }
 
 void
 loopback_setup_ipv6(void)
 {
+#ifndef DARLING
 	struct in6_aliasreq ifra6;
 	struct ifreq ifr;
 	int s6;
@@ -4138,6 +4143,7 @@ loopback_setup_ipv6(void)
 	}
 
 	(void)close(s6);
+#endif // DARLING
 }
 
 pid_t
@@ -4382,78 +4388,7 @@ is_netboot(void)
 	return (bool)nb;
 }
 
-void
-empty_dir(const char *thedir, struct stat *psb)
-{
-	struct dirent *de;
-	struct stat psb2;
-	DIR *od;
-	int currend_dir_fd;
-
-	if (!psb) {
-		psb = &psb2;
-		if (posix_assumes_zero(lstat(thedir, psb)) == -1) {
-			return;
-		}
-	}
-
-	if (posix_assumes_zero(currend_dir_fd = open(".", 0)) == -1) {
-		return;
-	}
-
-	if (posix_assumes_zero(chdir(thedir)) == -1) {
-		goto out;
-	}
-
-	if (!(od = opendir("."))) {
-		(void)os_assumes_zero(errno);
-		goto out;
-	}
-
-	while ((de = readdir(od))) {
-		struct stat sb;
-
-		if (strcmp(de->d_name, ".") == 0) {
-			continue;
-		}
-
-		if (strcmp(de->d_name, "..") == 0) {
-			continue;
-		}
-
-		if (posix_assumes_zero(lstat(de->d_name, &sb)) == -1) {
-			continue;
-		}
-
-		if (psb->st_dev != sb.st_dev) {
-			(void)posix_assumes_zero(unmount(de->d_name, MNT_FORCE));
-
-			/* Let's lstat() again to see if the unmount() worked and what was
-			 * under it.
-			 */
-			if (posix_assumes_zero(lstat(de->d_name, &sb)) == -1) {
-				continue;
-			}
-
-			if (os_assumes(psb->st_dev == sb.st_dev)) {
-				continue;
-			}
-		}
-
-		if (S_ISDIR(sb.st_mode)) {
-			empty_dir(de->d_name, &sb);
-		}
-
-		(void)posix_assumes_zero(lchflags(de->d_name, 0));
-		(void)posix_assumes_zero(remove(de->d_name));
-	}
-
-	(void)closedir(od);
-
-out:
-	(void)posix_assumes_zero(fchdir(currend_dir_fd));
-	(void)posix_assumes_zero(close(currend_dir_fd));
-}
+#include "empty_dir.h"
 
 int
 touch_file(const char *path, mode_t m)

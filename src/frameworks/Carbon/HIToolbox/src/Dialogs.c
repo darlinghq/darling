@@ -48,6 +48,7 @@
 #include <HIToolbox/MacWindows.h>
 #include "ControlsInternal.h"
 #include "HIToolboxPrivate.h"
+#include "HIToolboxInternal.h"
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MacMemory.h>
 #include <CarbonCore/MacRecordHeap.h>
@@ -144,6 +145,11 @@ typedef struct Dialog
 	UInt32 timeoutStart;
 	EventMask eventMask;
 	bool tracksCursor;
+	// CreateStandardSheet(): where the command of the button that closes the sheet goes
+	EventTargetRef notifyTarget;
+	EventHandlerRef sheetHandler;
+	EventLoopTimerRef sheetTimer;	// the button that was hit is being acted on
+	UInt32 sheetCommand;
 	struct Dialog* next;
 } Dialog;
 
@@ -642,9 +648,12 @@ static CGPoint drawWrapped(CGContextRef ctx, CTFontRef font, const Rect* r, cons
 		end = CGPointMake(r->left, y - ascent);
 		if (line)
 		{
-			CGContextSetTextMatrix(ctx, CGAffineTransformMakeScale(1, -1));
-			CGContextSetTextPosition(ctx, r->left, y);
-			CTLineDraw(line, ctx);
+			if (ctx)
+			{
+				CGContextSetTextMatrix(ctx, CGAffineTransformMakeScale(1, -1));
+				CGContextSetTextPosition(ctx, r->left, y);
+				CTLineDraw(line, ctx);
+			}
 			end.x += CTLineGetTypographicBounds(line, NULL, NULL, NULL);
 			CFRelease(line);
 		}
@@ -1421,6 +1430,10 @@ static void discard(Dialog* d)
 {
 	if (d->handler)
 		RemoveEventHandler(d->handler);
+	if (d->sheetHandler)
+		RemoveEventHandler(d->sheetHandler);
+	if (d->sheetTimer)
+		RemoveEventLoopTimer(d->sheetTimer);
 	if (d->window && IsValidWindowPtr(d->window))
 		DisposeWindow(d->window);
 	disposeItems(d);
@@ -2317,6 +2330,76 @@ OSStatus SizeDialogItem(DialogRef inDialog, SInt16 inItemNo, SInt16 inWidth, SIn
 	return noErr;
 }
 
+static SInt16 staticTextHeight(Dialog* d, DialogItem* item)
+{
+	unsigned char text[256], shown[256];
+	CTFontRef font = copyDialogFont(d->font);
+	CGFloat height = item->bounds.bottom - item->bounds.top;
+
+	if (!font)
+		return (SInt16) height;
+	itemText(item, text);
+	substitute(text, shown);
+	CGPoint end = drawWrapped(NULL, font, &item->bounds, shown);
+	CGFloat lineHeight = CTFontGetAscent(font) + CTFontGetDescent(font) + CTFontGetLeading(font);
+	CFRelease(font);
+	if (lineHeight < 1)
+		lineHeight = kTextSize + 3;
+	height = end.y - item->bounds.top + lineHeight;
+	if (height > 32767)
+		return 32767;
+	return (SInt16) (height + 0.999);
+}
+
+// For each static text item that needs more lines, enlarge it, move every item below it by the same amount, and
+// enlarge the dialog at the bottom (Dialog Manager Reference, AutoSizeDialog).
+OSStatus AutoSizeDialog(DialogRef inDialog)
+{
+	Dialog* d = dialogOf(inDialog);
+	Rect content;
+	SInt16 grown = 0;
+	Boolean wasVisible, hidden = false;
+
+	if (!d)
+		return paramErr;
+	GetWindowBounds(d->window, kWindowContentRgn, &content);
+	wasVisible = IsWindowVisible(d->window);
+	for (int i = 0; i < d->count; i++)
+	{
+		DialogItem* item = &d->items[i];
+		if (kindOf(item) != statText || isHidden(item))
+			continue;
+		SInt16 needed = staticTextHeight(d, item);
+		SInt16 present = item->bounds.bottom - item->bounds.top;
+		if (needed <= present)
+			continue;
+		if (wasVisible && !hidden)
+		{
+			HideWindow(d->window);
+			hidden = true;
+		}
+		SInt16 oldBottom = item->bounds.bottom;
+		SInt16 delta = needed - present;
+		item->bounds.bottom += delta;
+		setItemControlBounds(item);
+		for (int j = 0; j < d->count; j++)
+		{
+			DialogItem* below = &d->items[j];
+			if (j != i && below->bounds.top >= oldBottom)
+			{
+				OffsetRect(&below->bounds, 0, delta);
+				setItemControlBounds(below);
+			}
+		}
+		grown += delta;
+	}
+	if (grown > 0)
+		SizeWindow(d->window, content.right - content.left, content.bottom - content.top + grown, true);
+	if (hidden)
+		ShowWindow(d->window);
+	return noErr;
+}
+
 OSStatus SetDialogTimeout(DialogRef inDialog, SInt16 inButtonToPress, UInt32 inSecondsToWait)
 {
 	Dialog* d = dialogOf(inDialog);
@@ -2522,7 +2605,8 @@ static size_t putItem(unsigned char* buf, size_t at, Rect r, unsigned char type,
 // the texts are 338 points wide from 104; buttons are 20 high, at least 70 wide and as wide as their title and 32
 // points; the default button ends 24 points from the right, the cancel button is 12 left of it, the other button
 // begins at 112, the help button is at the left.
-static OSStatus createStandardAlert(AlertType alertType, CFStringRef error, CFStringRef explanation, const AlertStdCFStringAlertParamRec* given, Dialog** result)
+static OSStatus createStandardAlert(AlertType alertType, CFStringRef error, CFStringRef explanation, const AlertStdCFStringAlertParamRec* given,
+	WindowClass windowClass, Dialog** result)
 {
 	AlertStdCFStringAlertParamRec param;
 	CFStringRef titles[3];
@@ -2600,9 +2684,9 @@ static OSStatus createStandardAlert(AlertType alertType, CFStringRef error, CFSt
 	CFRelease(errorFont);
 	CFRelease(textFont);
 
-	// The window class of a movable alert; the position is at a third of the screen's height
+	// The window class is that of a movable alert or of an alert sheet; the position is at a third of the screen's height
 	Rect bounds = { 0, 0, height, kAlertWidth };
-	Dialog* d = makeDialogOfItems(&bounds, kMovableModalWindowClass, 0, NULL, list, (Size) length, 1,
+	Dialog* d = makeDialogOfItems(&bounds, windowClass, 0, NULL, list, (Size) length, 1,
 		param.position ? param.position : 0x300A, false, (WindowRef) -1, 0, -1);
 
 	if (!d)
@@ -2635,10 +2719,100 @@ OSStatus CreateStandardAlert(AlertType alertType, CFStringRef error, CFStringRef
 
 	if (!outAlert)
 		return paramErr;
-	status = createStandardAlert(alertType, error, explanation, param, &d);
+	status = createStandardAlert(alertType, error, explanation, param, kMovableModalWindowClass, &d);
 	if (status == noErr)
 		*outAlert = refOf(d);
 	return status;
+}
+
+static void sendSheetCommand(EventTargetRef target, UInt32 commandID, OptionBits options)
+{
+	HICommand command = { 0 };
+	EventRef event;
+
+	if (CreateEvent(NULL, kEventClassCommand, kEventCommandProcess, GetCurrentEventTime(), kEventAttributeNone, &event) != noErr)
+		return;
+	command.commandID = commandID;
+	SetEventParameter(event, kEventParamDirectObject, typeHICommand, sizeof(command), &command);
+	SendEventToEventTargetWithOptions(event, target, options);
+	ReleaseEvent(event);
+}
+
+// A button of a sheet closes it: the sheet's own handlers see the command, the sheet is hidden and its dialog disposed
+// of, and the command goes to the target the program gave. This runs from the event loop, after the button's tracking.
+static void closeSheet(EventLoopTimerRef timer, void* context)
+{
+	Dialog* d = context;
+	DialogRef dialog = refOf(d);
+	EventTargetRef notify = d->notifyTarget;
+	UInt32 commandID = d->sheetCommand;
+
+	sendSheetCommand(GetWindowEventTarget(d->window), commandID, kEventTargetDontPropagate);
+
+	// (a handler may have disposed of the dialog)
+	d = dialogOf(dialog);
+	if (!d)
+		return;
+	RemoveEventLoopTimer(d->sheetTimer);
+	d->sheetTimer = NULL;
+
+	WindowRef parent = NULL;
+
+	// A program that keeps the sheet from closing keeps the dialog
+	if (GetSheetWindowParent(d->window, &parent) == noErr && HideSheetWindow(d->window) != noErr)
+		return;
+	DisposeDialog(dialog);
+	if (notify)
+		sendSheetCommand(notify, commandID, 0);
+}
+
+static OSStatus sheetButtonHandler(EventHandlerCallRef call, EventRef event, void* userData)
+{
+	static const UInt32 kCommands[] = { kHICommandOK, kHICommandCancel, kHICommandOther };
+	Dialog* d = userData;
+	ControlRef control = NULL;
+	ControlPartCode part = kControlNoPart;
+
+	GetEventParameter(event, kEventParamDirectObject, typeControlRef, NULL, sizeof(control), NULL, &control);
+	GetEventParameter(event, kEventParamControlPart, typeControlPartCode, NULL, sizeof(part), NULL, &part);
+	for (int i = 0; i < 3 && i < d->count; i++)
+	{
+		if (d->items[i].control == control && part != kControlNoPart && !d->sheetTimer)
+		{
+			d->sheetCommand = kCommands[i];
+			InstallEventLoopTimer(GetMainEventLoop(), 0, 0, closeSheet, d, &d->sheetTimer);
+		}
+	}
+	return eventNotHandledErr;
+}
+
+// A standard alert to be shown with ShowSheetWindow(); it is invisible until then
+OSStatus CreateStandardSheet(AlertType alertType, CFStringRef error, CFStringRef explanation, const AlertStdCFStringAlertParamRec* param,
+	EventTargetRef notifyTarget, DialogRef* outSheet)
+{
+	static const EventTypeSpec kHit = { kEventClassControl, kEventControlHit };
+	Dialog* d = NULL;
+	OSStatus status;
+
+	if (!outSheet)
+		return paramErr;
+	status = createStandardAlert(alertType, error, explanation, param, kSheetAlertWindowClass, &d);
+	if (status != noErr)
+		return status;
+	_HIWindowClearClassic(d->window);
+	d->notifyTarget = notifyTarget;
+	if (d->defaultItem)
+		SetWindowDefaultButton(d->window, d->items[d->defaultItem - 1].control);
+	if (d->cancelItem)
+		SetWindowCancelButton(d->window, d->items[d->cancelItem - 1].control);
+	status = InstallEventHandler(GetWindowEventTarget(d->window), sheetButtonHandler, 1, &kHit, d, &d->sheetHandler);
+	if (status != noErr)
+	{
+		DisposeDialog(refOf(d));
+		return status;
+	}
+	*outSheet = refOf(d);
+	return noErr;
 }
 
 // Runs the alert as a modal dialog, and disposes of it

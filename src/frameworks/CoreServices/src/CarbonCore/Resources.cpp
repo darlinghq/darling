@@ -36,6 +36,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <limits>
 #include <set>
 #include <algorithm>
+#include "FileManagerInternal.h"
 #include "ResourcesImpl.h"
 
 // Documentation:
@@ -261,6 +262,9 @@ OSErr FSOpenResourceFile(const FSRef* ref, UniCharCount forkNameLength, const Un
 		OSErr rv = FSRefMakePath(ref, (UInt8*) path, sizeof(path) - 1);
 		if (rv != noErr)
 			throw rv;
+		// Asking to write a file that may not be written fails at the open
+		if (permissions >= fsWrPerm && ::access(path, W_OK) != 0)
+			throw fsSpecError(errno);
 
 		auto resources = std::make_unique<Resources>(path, permissions, resourceFork);
 		std::unique_lock<std::mutex> l(g_resourcesLock);
@@ -560,7 +564,7 @@ void FSCreateResFile(const FSRef* parentDir, UniCharCount nameLength, const UniC
 			case ENOENT:
 			case ENOTDIR: g_lastError = dirNFErr; break;
 			case EACCES:
-			case EPERM: g_lastError = permErr; break;
+			case EPERM: g_lastError = afpAccessDenied; break; // as fsSpecError() (FileManager.cpp)
 			case ENAMETOOLONG: g_lastError = bdNamErr; break;
 			default: g_lastError = ioErr; break;
 		}
@@ -877,6 +881,32 @@ long GetResourceSizeOnDisk(Handle res)
 }
 
 #if !__LP64__
+// The resource fork that a call of FSpOpenResFile, HOpenResFile, OpenRFPerm or OpenResFile finds open already (Inside Macintosh: More Macintosh
+// Toolbox, Resource Manager): the calls give back its file reference number instead of opening the fork a second time, and do not make it the
+// current resource file. Only a request for read-only access to a fork that was opened with other access gets an access path of its own. The
+// lowest reference number of the matching forks, or kResFileNotOpened.
+static ResFileRefNum openResourceForkOf(const FSRef* ref, SInt8 permission)
+{
+	char path[PATH_MAX];
+	ResFileRefNum found = kResFileNotOpened;
+
+	if (FSRefMakePath(ref, (UInt8*) path, sizeof(path)) != noErr)
+		return kResFileNotOpened;
+
+	std::unique_lock<std::mutex> l(g_resourcesLock);
+
+	for (auto const& [refNum, resources] : g_resources)
+	{
+		if (!resources->isResourceFork() || resources->file() != path)
+			continue;
+		if (permission == fsRdPerm && resources->openMode() != fsRdPerm)
+			continue;
+		if (found == kResFileNotOpened || refNum < found)
+			found = refNum;
+	}
+	return found;
+}
+
 // The 32-bit calls that name a file by specification, or by directory ID and name. They give the result in
 // ResError().
 ResFileRefNum FSpOpenResFile(const FSSpec* spec, SInt8 permission)
@@ -903,6 +933,12 @@ ResFileRefNum FSpOpenResFile(const FSSpec* spec, SInt8 permission)
 	{
 		g_lastError = (OSErr) err;
 		return kResFileNotOpened;
+	}
+	ResFileRefNum open = openResourceForkOf(&ref, permission);
+	if (open != kResFileNotOpened)
+	{
+		g_lastError = noErr;
+		return open;
 	}
 	return FSOpenResFile(&ref, permission);
 }
@@ -1491,8 +1527,7 @@ void WriteResource(Handle res)
 		return;
 	}
 
-	g_lastError = noErr;
-	resources->save();
+	g_lastError = resources->save();
 }
 
 void UpdateResFile(ResFileRefNum refNum)
@@ -1506,8 +1541,7 @@ void UpdateResFile(ResFileRefNum refNum)
 		return;
 	}
 
-	g_lastError = noErr;
-	it->second->save();
+	g_lastError = it->second->save();
 }
 
 // Reads the resource into its handle when the handle is empty: after SetResLoad(false) made the handle, or after the caller
