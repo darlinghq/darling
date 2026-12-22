@@ -50,7 +50,7 @@ add_definitions(
 
 # Darling strips -DNDEBUG from every build type; without it libjxl is a debug build whose checks trap.
 set_source_files_properties(${jxl_sources} ${hwy_sources} ${skcms_sources} PROPERTIES
-	COMPILE_FLAGS "-std=c++17 -fno-rtti -fno-exceptions -fvisibility=hidden -O2 -DNDEBUG -Wno-vla-cxx-extension")
+	COMPILE_FLAGS "-std=c++17 -fno-rtti -fno-exceptions -fvisibility=hidden -O2 -DNDEBUG")
 set_source_files_properties(${brotli_sources} PROPERTIES COMPILE_FLAGS "-O2")
 
 add_framework(AppleJPEGXL
