@@ -23,4 +23,11 @@
 // The domain of the errors StoreKit reports (the documented public SKErrorDomain constant).
 FOUNDATION_EXPORT NSString *const SKErrorDomain;
 
+// Only the code StoreKit returns here is declared. The page lists the cases but no
+// numbers. GUESS: 6, its position counted from 0. NOT TO BE MERGED before it is
+// confirmed on macOS.
+typedef NS_ENUM(NSInteger, SKErrorCode) {
+    SKErrorCloudServicePermissionDenied = 6,
+};
+
 #endif
