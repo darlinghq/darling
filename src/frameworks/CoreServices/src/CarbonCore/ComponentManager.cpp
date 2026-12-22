@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <cstring>
 #include "ComponentManager.h"
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/Resources.h>
@@ -504,7 +505,10 @@ ComponentInstance ComponentManager::getComponentInstance(ComponentParameters* de
 #if __LP64__
 	return (ComponentInstance) desc->params[0];
 #else
-	return (ComponentInstance) desc->params[desc->paramSize / sizeof(long)];
+	// the instance follows the paramSize bytes of parameters (which a 16-bit parameter can leave unaligned)
+	ComponentInstance ci;
+	memcpy(&ci, (const char*) desc->params + desc->paramSize, sizeof(ci));
+	return ci;
 #endif
 }
 
