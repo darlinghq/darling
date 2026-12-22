@@ -27,12 +27,12 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-// GUESS: the values follow the documented order and are not confirmed.
+// Numbers: macOS SDK, CoreSpotlight/CSUserQuery.h.
 typedef NS_ENUM(NSInteger, CSUserInteraction) {
-    CSUserInteractionDefault,
     CSUserInteractionSelect,
+    CSUserInteractionDefault = CSUserInteractionSelect,
     CSUserInteractionFocus,
-} NS_SWIFT_NAME(CSUserQuery.UserInteractionKind) API_AVAILABLE(macos(10.13), ios(9.0)) CS_TVOS_UNAVAILABLE;
+} NS_SWIFT_NAME(CSUserQuery.UserInteractionKind) API_AVAILABLE(macos(15.0), ios(18.0)) CS_TVOS_UNAVAILABLE;
 
 API_AVAILABLE(macos(13.0), ios(16.0)) CS_TVOS_UNAVAILABLE
 @interface CSUserQuery : CSSearchQuery
@@ -41,7 +41,8 @@ API_AVAILABLE(macos(13.0), ios(16.0)) CS_TVOS_UNAVAILABLE
     void (^_foundSuggestionsHandler)(NSArray<CSSuggestion *> *suggestions);
 }
 
-- (instancetype)initWithUserQueryString:(NSString *)userQueryString userQueryContext:(CSUserQueryContext *)userQueryContext;
+- (instancetype)initWithUserQueryString:(nullable NSString *)userQueryString
+                       userQueryContext:(nullable CSUserQueryContext *)userQueryContext;
 
 + (void)prepare API_AVAILABLE(macos(15.0), ios(18.0));
 + (void)prepareProtectionClasses:(NSArray<NSString *> *)protectionClasses API_AVAILABLE(macos(15.0), ios(18.0));

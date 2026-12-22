@@ -49,7 +49,8 @@ int main(void)
     @autoreleasepool {
         CSUserQueryContext *context = [CSUserQueryContext userQueryContext];
         CHECK(context.enableRankedResults == YES && context.disableSemanticSearch == NO);
-        CHECK(context.maxResultCount == 0);
+        CHECK(context.maxResultCount == 0 && context.maxSuggestionCount == 0);
+        CHECK(context.maxRankedResultCount == 100);
         context.fetchAttributes = @[ @"title" ];
         context.maxResultCount = 3;
         context.maxSuggestionCount = 4;
@@ -75,6 +76,10 @@ int main(void)
         data = [NSKeyedArchiver archivedDataWithRootObject:current requiringSecureCoding:YES error:NULL];
         CHECK([suggestionText([NSKeyedUnarchiver unarchivedObjectOfClass:[CSUserQueryContext class] fromData:data error:NULL])
             isEqualToString:@"moon"]);
+
+        // An archive without the key keeps the start value.
+        archiver = [[[NSKeyedArchiver alloc] initRequiringSecureCoding:YES] autorelease];
+        CHECK([[[[CSUserQueryContext alloc] initWithCoder:readerFor(archiver)] autorelease] maxRankedResultCount] == 100);
 
         // A malformed value rejects the archive, it does not become 0.
         archiver = [[[NSKeyedArchiver alloc] initRequiringSecureCoding:YES] autorelease];

@@ -46,7 +46,8 @@
 {
     if ((self = [super init])) {
         _enableRankedResults = YES;
-        // GUESS: the counts default to 0, meaning no limit set.
+        // macOS SDK, CoreSpotlight/CSUserQuery.h: this one starts at 100, the other counts at 0.
+        _maxRankedResultCount = 100;
     }
     return self;
 }
@@ -92,7 +93,8 @@
     CSSuggestion *suggestion = [coder decodeObjectOfClass:[CSSuggestion class] forKey:@"currentSuggestion"];
     _maxResultCount = [coder decodeIntegerForKey:@"maxResultCount"];
     _maxSuggestionCount = [coder decodeIntegerForKey:@"maxSuggestionCount"];
-    _maxRankedResultCount = [coder decodeIntegerForKey:@"maxRankedResultCount"];
+    _maxRankedResultCount = [coder containsValueForKey:@"maxRankedResultCount"]
+        ? [coder decodeIntegerForKey:@"maxRankedResultCount"] : 100;
     _enableRankedResults = ![coder containsValueForKey:@"enableRankedResults"] ||
                            [coder decodeBoolForKey:@"enableRankedResults"];
     _disableSemanticSearch = [coder decodeBoolForKey:@"disableSemanticSearch"];

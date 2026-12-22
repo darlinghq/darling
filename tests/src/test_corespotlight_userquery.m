@@ -88,6 +88,12 @@ int main(void)
         CHECK([run(@"", context, NO, &error) count] == 2 && error == nil);
         CHECK([run(@"(moon), sun!", context, NO, &error) isEqual:@[ @"sun" ]] && error == nil);
         CHECK([run(@"?", context, NO, &error) count] == 0 && error == nil);
+        // Both arguments may be nil.
+        CHECK([run(nil, nil, NO, &error) count] == 2 && error == nil);
+
+        // The numbers a program built with the macOS SDK passes.
+        CHECK(CSUserInteractionSelect == 0 && CSUserInteractionDefault == 0 && CSUserInteractionFocus == 1);
+        CHECK(CSSuggestionKindNone == 0 && CSSuggestionKindCustom == 1 && CSSuggestionKindDefault == 2);
 
         context.maxResultCount = -1;
         CHECK([run(@"moon", context, NO, &error) count] == 2 && error == nil);

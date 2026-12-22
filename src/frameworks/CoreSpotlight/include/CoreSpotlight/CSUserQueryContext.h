@@ -40,7 +40,7 @@ API_AVAILABLE(macos(13.0), ios(16.0)) CS_TVOS_UNAVAILABLE
 + (CSUserQueryContext *)userQueryContext;
 + (CSUserQueryContext *)userQueryContextWithCurrentSuggestion:(nullable CSSuggestion *)currentSuggestion;
 
-// GUESS: 0 or a negative value means no limit.
+// 0 means no limit (macOS SDK, CoreSpotlight/CSUserQuery.h). GUESS: so does a negative value.
 @property (nonatomic, assign) NSInteger maxResultCount;
 @property (nonatomic, assign) NSInteger maxSuggestionCount;
 @property (nonatomic, assign) NSInteger maxRankedResultCount API_AVAILABLE(macos(15.0), ios(18.0));

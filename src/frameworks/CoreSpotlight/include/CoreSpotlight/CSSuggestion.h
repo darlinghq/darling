@@ -26,12 +26,12 @@ NS_ASSUME_NONNULL_BEGIN
 
 // CSSuggestionHighlightAttributeName is not defined: a program that imports it still fails at load.
 
-// GUESS: the values follow the documented order and are not confirmed.
+// Numbers: macOS SDK, CoreSpotlight/CSSuggestion.h.
 typedef NS_ENUM(NSInteger, CSSuggestionKind) {
     CSSuggestionKindNone,
     CSSuggestionKindCustom,
     CSSuggestionKindDefault,
-} NS_SWIFT_NAME(CSSuggestion.SuggestionKind) API_AVAILABLE(macos(10.13), ios(9.0)) CS_TVOS_UNAVAILABLE;
+} NS_SWIFT_NAME(CSSuggestion.SuggestionKind) API_AVAILABLE(macos(13.0), ios(16.0)) CS_TVOS_UNAVAILABLE;
 
 API_AVAILABLE(macos(13.0), ios(16.0)) CS_TVOS_UNAVAILABLE
 @interface CSSuggestion : NSObject <NSSecureCoding, NSCopying>

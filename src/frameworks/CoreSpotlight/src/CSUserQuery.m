@@ -34,7 +34,8 @@
 {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunguarded-availability-new"
-    return [super initWithQueryString:userQueryString
+    // GUESS: a nil string searches like an empty one.
+    return [super initWithQueryString:userQueryString != nil ? userQueryString : @""
                          queryContext:userQueryContext != nil ? userQueryContext : [CSUserQueryContext userQueryContext]];
 #pragma clang diagnostic pop
 }
@@ -109,7 +110,7 @@
     CSSortItemsByRank(matches);
     if ([context isKindOfClass:[CSUserQueryContext class]]) {
         NSInteger limit = ((CSUserQueryContext *)context).maxResultCount;
-        // GUESS: 0 or a negative value means no limit.
+        // GUESS for a negative value: no limit, like 0.
         if (limit > 0 && (NSUInteger)limit < [matches count]) {
             [matches removeObjectsInRange:NSMakeRange(limit, [matches count] - limit)];
         }

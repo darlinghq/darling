@@ -24,7 +24,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-API_AVAILABLE(macos(10.11), ios(9.0)) CS_TVOS_UNAVAILABLE
+API_AVAILABLE(macos(10.13), ios(9.0)) CS_TVOS_UNAVAILABLE
 @interface CSPerson : NSObject <NSSecureCoding, NSCopying>
 {
 @private
