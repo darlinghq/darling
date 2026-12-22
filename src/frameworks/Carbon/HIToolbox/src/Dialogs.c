@@ -48,6 +48,7 @@
 #include <HIToolbox/MacWindows.h>
 #include "ControlsInternal.h"
 #include "HIToolboxPrivate.h"
+#include "HIToolboxInternal.h"
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MacMemory.h>
 #include <CarbonCore/MacRecordHeap.h>
