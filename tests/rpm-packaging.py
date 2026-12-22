@@ -85,6 +85,12 @@ class SpecText(unittest.TestCase):
             self.assertIn(switch, rules)
             self.assertIn(switch, self.text)
 
+    def test_debian_packages_pass_on_optional_host_libraries(self):
+        stanzas = (ROOT / 'debian/control').read_text().split('\n\n')
+        recommends = {s.split('\n')[0].split()[-1] for s in stanzas
+                      if re.search(r'(?m)^Recommends: .*\$\{machoOptional:Depends\}', s)}
+        self.assertLessEqual({'darling-iosurface', 'darling-gui', 'darling-cli-gui-common'}, recommends)
+
     def test_noarch_packages_are_the_debian_architecture_all_packages(self):
         control = (ROOT / 'debian/control').read_text()
         arch_all = set()
@@ -118,6 +124,7 @@ class SpecParsed(unittest.TestCase):
 
 
 SONAME = 'libwrapped.so.9'
+OPTIONAL_SONAME = 'liboptional.so.9'
 
 NOARCH_PACKAGES = {
     'darling-core', 'darling-system', 'darling-cli', 'darling-ffi', 'darling-cli-gui-common',
@@ -126,6 +133,32 @@ NOARCH_PACKAGES = {
     'darling-jsc', 'darling-iosurface',
     'darling-cli-devenv-gui-stubs-common', 'darling-gui-stubs',
 }
+
+
+class DependencyGenerator(unittest.TestCase):
+    """Runs the commands of darling.attr with an elfdep stand-in (needs no rpm)."""
+
+    def generate(self, kind, classified):
+        attr = (ROOT / 'tools/rpm/darling.attr').read_text()
+        mode = re.search(r'(?m)^%%__darling_%s\s+%%\{_rpmconfigdir\}/darling-deps\.req (\S+) ' % kind, attr).group(1)
+        with tempfile.TemporaryDirectory() as tmp:
+            elfdep = Path(tmp) / 'elfdep'
+            elfdep.write_text('#!/bin/sh\n[ "$1" = --classify ] && cat "$2" || cut -d " " -f 2 "$1"\n')
+            elfdep.chmod(0o755)
+            macho = Path(tmp) / 'wrapper.dylib'
+            macho.write_text(classified + '\n')
+            return subprocess.run(['sh', str(ROOT / 'tools/rpm/darling-deps.req'), mode, str(elfdep)],
+                                  input=str(macho) + '\n', check=True, text=True,
+                                  stdout=subprocess.PIPE).stdout.split()
+
+    def test_required_library(self):
+        self.assertEqual(self.generate('requires', 'required ' + SONAME), [SONAME + '()(64bit)'])
+        self.assertEqual(self.generate('recommends', 'required ' + SONAME), [SONAME])
+
+    def test_optional_library_is_only_recommended(self):
+        self.assertEqual(self.generate('requires', 'optional ' + OPTIONAL_SONAME), [])
+        self.assertEqual(self.generate('recommends', 'optional ' + OPTIONAL_SONAME),
+                         [OPTIONAL_SONAME, OPTIONAL_SONAME + '()(64bit)'])
 
 
 BUILD_SCRIPT = ROOT / 'rpm/build.bsh'
@@ -196,6 +229,7 @@ if (DARLING_BUILD_MACHO)
 			RENAME ${c}-${slices}.txt COMPONENT ${c})
 	endforeach()
 	install(FILES ${CMAKE_SOURCE_DIR}/wrapper.dylib DESTINATION libexec/darling/usr/lib/native COMPONENT gui)
+	install(FILES ${CMAKE_SOURCE_DIR}/optional.dylib DESTINATION libexec/darling/usr/lib/native COMPONENT gui)
 	file(COPY ${CMAKE_SOURCE_DIR}/elfdep DESTINATION ${CMAKE_BINARY_DIR}/src/buildtools)
 endif()
 """
@@ -220,10 +254,11 @@ class SpecBuiltWithStub(unittest.TestCase):
         (stub / 'CMakeLists.txt').write_text(STUB_CMAKE)
         (stub / 'darling.c').write_text('int main(void) { return 0; }\n')
         (stub / 'LICENSE').write_text('stub\n')
-        # A Mach-O header, then the soname the wrappers hold in __elfname (the elfdep stand-in prints the last line)
-        (stub / 'wrapper.dylib').write_bytes(bytes.fromhex('cffaedfe07000001030000000600000000000000000000000000000000000000')
-                                             + b'\n' + SONAME.encode() + b'\n')
-        (stub / 'elfdep').write_text('#!/bin/sh\ntail -n 1 "$1"\n')
+        # A Mach-O header, then what elfdep --classify prints for the wrapper (the stand-in prints the last line)
+        header = bytes.fromhex('cffaedfe07000001030000000600000000000000000000000000000000000000')
+        for name, line in (('wrapper.dylib', 'required ' + SONAME), ('optional.dylib', 'optional ' + OPTIONAL_SONAME)):
+            (stub / name).write_bytes(header + b'\n' + line.encode() + b'\n')
+        (stub / 'elfdep').write_text('#!/bin/sh\ntail -n 1 "$2"\n')
         (stub / 'elfdep').chmod(0o755)
         # rpm's configuration with the two files of darling-macho-deps added
         configdir = Path(subprocess.run(['rpm', '--eval', '%{_rpmconfigdir}'], check=True, text=True,
@@ -316,6 +351,8 @@ class SpecBuiltWithStub(unittest.TestCase):
         self.assertIn(SONAME + '()(64bit)', self.dependencies(rpm, 'REQUIRE'))
         self.assertNotIn(SONAME, self.dependencies(rpm, 'REQUIRE'))
         self.assertIn(SONAME, self.dependencies(rpm, 'RECOMMEND'))
+        self.assertIn(OPTIONAL_SONAME + '()(64bit)', self.dependencies(rpm, 'RECOMMEND'))
+        self.assertNotIn(OPTIONAL_SONAME + '()(64bit)', self.dependencies(rpm, 'REQUIRE'))
         for rpm in [r for r in self.rpms['x86_64'] if r.parent.name == 'noarch']:
             for name in self.dependencies(rpm, 'REQUIRE'):
                 if not name.startswith(('darling', 'rpmlib(', '/', 'xdg-user-dirs')):
@@ -327,6 +364,7 @@ if __name__ == '__main__':
     # as a skip (exit status 77) once the text checks passed.
     have_rpmspec = shutil.which('rpmspec') is not None
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(SpecText)
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(DependencyGenerator))
     if have_rpmspec:
         suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(SpecParsed))
         suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(BuildScript))
