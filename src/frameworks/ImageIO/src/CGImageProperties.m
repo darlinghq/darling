@@ -9,6 +9,82 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #include <CoreFoundation/CoreFoundation.h>
 #include <ImageIO/CGImageProperties.h>
 
+// The strings are the ones Apple's library holds, read with dlsym.
+// Test: tests/src/imageio_documented_constants.m
+const CFStringRef kCGImagePropertyIPTCExtAboutCvTerm = CFSTR("AboutCvTerm");
+const CFStringRef kCGImagePropertyIPTCExtAboutCvTermCvId = CFSTR("AboutCvTermCvId");
+const CFStringRef kCGImagePropertyIPTCExtAboutCvTermId = CFSTR("AboutCvTermId");
+const CFStringRef kCGImagePropertyIPTCExtAboutCvTermName = CFSTR("AboutCvTermName");
+const CFStringRef kCGImagePropertyIPTCExtAboutCvTermRefinedAbout = CFSTR("AboutCvTermRefinedAbout");
+const CFStringRef kCGImagePropertyIPTCExtAddlModelInfo = CFSTR("AddlModelInfo");
+const CFStringRef kCGImagePropertyIPTCExtArtworkCircaDateCreated = CFSTR("ArtworkCircaDateCreated");
+const CFStringRef kCGImagePropertyIPTCExtArtworkContentDescription = CFSTR("ArtworkContentDescription");
+const CFStringRef kCGImagePropertyIPTCExtArtworkContributionDescription = CFSTR("ArtworkContributionDescription");
+const CFStringRef kCGImagePropertyIPTCExtArtworkCopyrightNotice = CFSTR("ArtworkCopyrightNotice");
+const CFStringRef kCGImagePropertyIPTCExtArtworkCopyrightOwnerID = CFSTR("ArtworkCopyrightOwnerID");
+const CFStringRef kCGImagePropertyIPTCExtArtworkCopyrightOwnerName = CFSTR("ArtworkCopyrightOwnerName");
+const CFStringRef kCGImagePropertyIPTCExtArtworkCreator = CFSTR("ArtworkCreator");
+const CFStringRef kCGImagePropertyIPTCExtArtworkCreatorID = CFSTR("ArtworkCreatorID");
+const CFStringRef kCGImagePropertyIPTCExtArtworkDateCreated = CFSTR("ArtworkDateCreated");
+const CFStringRef kCGImagePropertyIPTCExtArtworkLicensorID = CFSTR("ArtworkLicensorID");
+const CFStringRef kCGImagePropertyIPTCExtArtworkLicensorName = CFSTR("ArtworkLicensorName");
+const CFStringRef kCGImagePropertyIPTCExtArtworkOrObject = CFSTR("ArtworkOrObject");
+const CFStringRef kCGImagePropertyIPTCExtArtworkPhysicalDescription = CFSTR("ArtworkPhysicalDescription");
+const CFStringRef kCGImagePropertyIPTCExtArtworkSource = CFSTR("ArtworkSource");
+const CFStringRef kCGImagePropertyIPTCExtArtworkSourceInvURL = CFSTR("ArtworkSourceInvURL");
+const CFStringRef kCGImagePropertyIPTCExtArtworkSourceInventoryNo = CFSTR("ArtworkSourceInventoryNo");
+const CFStringRef kCGImagePropertyIPTCExtArtworkStylePeriod = CFSTR("ArtworkStylePeriod");
+const CFStringRef kCGImagePropertyIPTCExtArtworkTitle = CFSTR("ArtworkTitle");
+const CFStringRef kCGImagePropertyIPTCExtAudioBitrate = CFSTR("AudioBitrate");
+const CFStringRef kCGImagePropertyIPTCExtAudioBitrateMode = CFSTR("AudioBitrateMode");
+const CFStringRef kCGImagePropertyIPTCExtAudioChannelCount = CFSTR("AudioChannelCount");
+const CFStringRef kCGImagePropertyIPTCExtCircaDateCreated = CFSTR("CircaDateCreated");
+const CFStringRef kCGImagePropertyIPTCExtContainerFormat = CFSTR("ContainerFormat");
+const CFStringRef kCGImagePropertyIPTCExtContainerFormatIdentifier = CFSTR("ContainerFormatIdentifier");
+const CFStringRef kCGImagePropertyIPTCExtContainerFormatName = CFSTR("ContainerFormatName");
+const CFStringRef kCGImagePropertyIPTCExtContributor = CFSTR("Contributor");
+const CFStringRef kCGImagePropertyIPTCExtContributorIdentifier = CFSTR("ContributorIdentifier");
+const CFStringRef kCGImagePropertyIPTCExtContributorName = CFSTR("ContributorName");
+const CFStringRef kCGImagePropertyIPTCExtContributorRole = CFSTR("ContributorRole");
+const CFStringRef kCGImagePropertyIPTCExtControlledVocabularyTerm = CFSTR("ControlledVocabularyTerm");
+const CFStringRef kCGImagePropertyIPTCExtCopyrightYear = CFSTR("CopyrightYear");
+const CFStringRef kCGImagePropertyIPTCExtCreator = CFSTR("Creator");
+const CFStringRef kCGImagePropertyIPTCExtCreatorIdentifier = CFSTR("CreatorIdentifier");
+const CFStringRef kCGImagePropertyIPTCExtCreatorName = CFSTR("CreatorName");
+const CFStringRef kCGImagePropertyIPTCExtCreatorRole = CFSTR("CreatorRole");
+const CFStringRef kCGImagePropertyIPTCExtDataOnScreen = CFSTR("DataOnScreen");
+const CFStringRef kCGImagePropertyIPTCExtDataOnScreenRegion = CFSTR("DataOnScreenRegion");
+const CFStringRef kCGImagePropertyIPTCExtDataOnScreenRegionD = CFSTR("DataOnScreenRegionD");
+const CFStringRef kCGImagePropertyIPTCExtDataOnScreenRegionH = CFSTR("DataOnScreenRegionH");
+const CFStringRef kCGImagePropertyIPTCExtDataOnScreenRegionText = CFSTR("DataOnScreenRegionText");
+const CFStringRef kCGImagePropertyIPTCExtDataOnScreenRegionUnit = CFSTR("DataOnScreenRegionUnit");
+const CFStringRef kCGImagePropertyIPTCExtDataOnScreenRegionW = CFSTR("DataOnScreenRegionW");
+const CFStringRef kCGImagePropertyIPTCExtDataOnScreenRegionX = CFSTR("DataOnScreenRegionX");
+const CFStringRef kCGImagePropertyIPTCExtDataOnScreenRegionY = CFSTR("DataOnScreenRegionY");
+const CFStringRef kCGImagePropertyIPTCExtDigitalImageGUID = CFSTR("DigitalImageGUID");
+const CFStringRef kCGImagePropertyIPTCExtDigitalSourceFileType = CFSTR("DigitalSourceFileType");
+const CFStringRef kCGImagePropertyIPTCExtDopesheet = CFSTR("Dopesheet");
+const CFStringRef kCGImagePropertyIPTCExtDopesheetLink = CFSTR("DopesheetLink");
+const CFStringRef kCGImagePropertyIPTCExtDopesheetLinkLink = CFSTR("DopesheetLinkLink");
+const CFStringRef kCGImagePropertyIPTCExtDopesheetLinkLinkQualifier = CFSTR("DopesheetLinkLinkQualifier");
+const CFStringRef kCGImagePropertyIPTCExtEmbdEncRightsExpr = CFSTR("EmbdEncRightsExpr");
+const CFStringRef kCGImagePropertyIPTCExtEmbeddedEncodedRightsExpr = CFSTR("EmbeddedEncodedRightsExpr");
+const CFStringRef kCGImagePropertyIPTCExtEmbeddedEncodedRightsExprLangID = CFSTR("EmbeddedEncodedRightsExprLangID");
+const CFStringRef kCGImagePropertyIPTCExtEmbeddedEncodedRightsExprType = CFSTR("EmbeddedEncodedRightsExprType");
+const CFStringRef kCGImagePropertyIPTCExtEpisode = CFSTR("Episode");
+const CFStringRef kCGImagePropertyIPTCExtEpisodeIdentifier = CFSTR("EpisodeIdentifier");
+const CFStringRef kCGImagePropertyIPTCExtEpisodeName = CFSTR("EpisodeName");
+const CFStringRef kCGImagePropertyIPTCExtEpisodeNumber = CFSTR("EpisodeNumber");
+const CFStringRef kCGImagePropertyIPTCExtEvent = CFSTR("Event");
+const CFStringRef kCGImagePropertyIPTCExtExternalMetadataLink = CFSTR("ExternalMetadataLink");
+const CFStringRef kCGImagePropertyIPTCExtFeedIdentifier = CFSTR("FeedIdentifier");
+const CFStringRef kCGImagePropertyIPTCExtGenre = CFSTR("Genre");
+const CFStringRef kCGImagePropertyIPTCExtGenreCvId = CFSTR("GenreCvId");
+const CFStringRef kCGImagePropertyIPTCExtGenreCvTermId = CFSTR("GenreCvTermId");
+const CFStringRef kCGImagePropertyIPTCExtGenreCvTermName = CFSTR("GenreCvTermName");
+const CFStringRef kCGImagePropertyIPTCExtGenreCvTermRefinedAbout = CFSTR("GenreCvTermRefinedAbout");
+const CFStringRef kCGImagePropertyIPTCExtHeadline = CFSTR("Headline");
+
 const CFStringRef kCGImagePropertyPixelHeight=(CFStringRef)@"PixelHeight";
 const CFStringRef kCGImagePropertyOrientation=(CFStringRef)@"Orientation";
 
