@@ -76,6 +76,33 @@ NSString * const MLiPhotoRootGroupTypeIdentifier = @"com.apple.iPhoto.RootGroup"
 NSString * const MLiPhotoSlideShowAlbumTypeIdentifier = @"com.apple.iPhoto.SlideShow";
 NSString * const MLiPhotoSmartAlbumTypeIdentifier = @"com.apple.iPhoto.SmartAlbum";
 NSString * const MLiPhotoSubscribedAlbumTypeIdentifier = @"com.apple.iPhoto.SubscribedAlbum";
+NSString * const MLApertureAllPhotosTypeIdentifier = @"com.apple.Aperture.AllPhotos";
+NSString * const MLApertureAllProjectsTypeIdentifier = @"com.apple.Aperture.AllProjects";
+NSString * const MLApertureFacebookAlbumTypeIdentifier = @"com.apple.Aperture.AlbumFacebook";
+NSString * const MLApertureFacebookGroupTypeIdentifier = @"com.apple.Aperture.ProjectFacebook";
+NSString * const MLApertureFacesAlbumTypeIdentifier = @"com.apple.Aperture.FacesAlbum";
+NSString * const MLApertureFlaggedTypeIdentifier = @"com.apple.Aperture.Flagged";
+NSString * const MLApertureFlickrAlbumTypeIdentifier = @"com.apple.Aperture.AlbumFlickr";
+NSString * const MLApertureFlickrGroupTypeIdentifier = @"com.apple.Aperture.ProjectFlickr";
+NSString * const MLApertureFolderAlbumTypeIdentifier = @"com.apple.Aperture.FolderAlbum";
+NSString * const MLApertureLastImportAlbumTypeIdentifier = @"com.apple.Aperture.LastImportAlbum";
+NSString * const MLApertureLastNMonthsAlbumTypeIdentifier = @"com.apple.Aperture.MonthAlbum";
+NSString * const MLApertureLastViewedEventAlbumTypeIdentifier = @"com.apple.Aperture.LastViewedEvent";
+NSString * const MLApertureLightTableTypeIdentifier = @"com.apple.Aperture.LightTable";
+NSString * const MLAperturePhotoStreamAlbumTypeIdentifier = @"com.apple.Aperture.PhotoStreamAlbum";
+NSString * const MLAperturePlacesAlbumTypeIdentifier = @"com.apple.Aperture.PlacesAlbum";
+NSString * const MLAperturePlacesCityAlbumTypeIdentifier = @"com.apple.Aperture.PlacesCityAlbum";
+NSString * const MLAperturePlacesCountryAlbumTypeIdentifier = @"com.apple.Aperture.PlacesCountryAlbum";
+NSString * const MLAperturePlacesPointOfInterestAlbumTypeIdentifier = @"com.apple.Aperture.PlacesPointOfInterestAlbum";
+NSString * const MLAperturePlacesProvinceAlbumTypeIdentifier = @"com.apple.Aperture.PlacesProvinceAlbum";
+NSString * const MLApertureProjectAlbumTypeIdentifier = @"com.apple.Aperture.ProjectAlbum";
+NSString * const MLApertureProjectFolderAlbumTypeIdentifier = @"com.apple.Aperture.ProjectFolderAlbum";
+NSString * const MLApertureRootGroupTypeIdentifier = @"com.apple.Aperture.RootGroup";
+NSString * const MLApertureSlideShowTypeIdentifier = @"com.apple.Aperture.SlideShow";
+NSString * const MLApertureSmugMugAlbumTypeIdentifier = @"com.apple.Aperture.AlbumSmugMug";
+NSString * const MLApertureSmugMugGroupTypeIdentifier = @"com.apple.Aperture.ProjectSmugMug";
+NSString * const MLApertureUserAlbumTypeIdentifier = @"com.apple.Aperture.UserAlbum";
+NSString * const MLApertureUserSmartAlbumTypeIdentifier = @"com.apple.Aperture.UserSmartAlbum";
 
 @implementation MLMediaGroup
 
