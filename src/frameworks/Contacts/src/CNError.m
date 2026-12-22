@@ -19,6 +19,10 @@
 
 #import <Contacts/CNError.h>
 
+// The strings are the ones Apple's library holds, read with dlsym.
+// Test: tests/src/contacts_key_constants.m
+NSString * const CNErrorUserInfoValidationErrorsKey = @"CNValidationErrors";
+
 NSErrorDomain const CNErrorDomain = @"CNErrorDomain";
 
 NSString * const CNErrorUserInfoAffectedRecordsKey = @"CNInvalidRecords";

@@ -46,6 +46,20 @@ int main(void)
 	CHECK("not QuickDraw, not the Memory Manager (an OS trap), not the Window Manager", !classic_menus_trap(0xA893) && !classic_menus_trap(0xA122)
 		&& !classic_menus_trap(0xA913) && !classic_menus_trap(0xA960));
 	CHECK("an OS trap with the number of a Menu Manager trap is not one", !classic_menus_trap(0xA030));
+	{
+		uint8_t list[CLASSIC_MENULIST_SIZE(2, 1)];
+		const uint32_t bar[2] = { 0x11111111, 0x22222222 }, hier[1] = { 0x33333333 };
+		const uint8_t titles[2] = { 4, 4 };
+
+		CHECK("a menu list: header, 6 bytes for each menu, lastHMenu, menuTitleSave, 6 bytes for each submenu", sizeof list == 30);
+		classic_menu_list_write(list, bar, titles, 2, hier, 1);
+		CHECK("lastMenu is the offset of the last pull-down menu", list[0] == 0 && list[1] == 12);
+		CHECK("the menus of the bar", list[6] == 0x11 && list[9] == 0x11 && list[12] == 0x22);
+		CHECK("menuLeft increases, lastRight is right of the last", list[11] == 10 && list[17] == 51 && list[3] == 92);
+		CHECK("lastHMenu and the submenu", list[18] == 0 && list[19] == 6 && list[24] == 0x33 && list[27] == 0x33);
+		classic_menu_list_write(list, NULL, NULL, 0, NULL, 0);
+		CHECK("an empty list", list[1] == 0 && list[3] == 0 && list[7] == 0);
+	}
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;
 }

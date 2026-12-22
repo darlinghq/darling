@@ -2,7 +2,8 @@
 /* Copyright (C) 2026 Lubos Dolezel */
 /* The Printing Manager of a classic application (Inside Macintosh volume II "The Printing Manager", Imaging With QuickDraw "Printing":
    PrOpen, PrClose, PrintDefault, PrValidate, PrStlDialog, PrJobDialog, PrJobMerge, PrOpenDoc, PrOpenPage, PrClosePage, PrCloseDoc,
-   PrPicFile, PrError, PrSetError, PrDrvrOpen, PrDrvrClose), the routines of the trap _PrGlue ($A8FD, the selector a long on top of the
+   PrPicFile, PrError, PrSetError, PrDrvrOpen, PrDrvrClose, PrDrvrDCE, PrDrvrVers, PrCtlCall,
+   PrGeneral, PrStlInit, PrJobInit, PrDlgMain), the routines of the trap _PrGlue ($A8FD, the selector a long on top of the
    stack). The TPrint record of the books (120 bytes, THPrint a handle to it) is the application's; this layer keeps it in step with
    a print session of PrintCore (the Carbon Printing Manager: a page format, print settings, a session) and turns the pages the
    application draws into the printing port into pages of that session's document.
@@ -15,8 +16,10 @@
      of the page format. There is no spool file: pages are imaged as they are drawn, whether the job is a draft loop or a
      spool loop, and PrPicFile finds nothing left to print.
    - The dialogs are PrintCore's page setup and print dialogs (Carbon's Print framework): the record gets their results.
-   - PrError is the low-memory word PrintErr. The calls that stay unserved (PrCtlCall, PrGeneral, PrDrvrDCE, PrDrvrVers, PrJobInit,
-     PrStlInit, PrDlgMain) report as unimplemented traps.
+   - PrStlInit, PrJobInit and PrDlgMain use dialogs of the Dialog Manager instead, whose TPrDlg the program gets as the DialogPtr, so that
+     it can add items and set pItemProc and pFltrProc. Their items: OK and Cancel (1 and 2), then orientation and scale, or copies and pages.
+   - PrError is the low-memory word PrintErr. With no printer driver, PrDrvrDCE answers NIL, PrCtlCall accepts device control and refuses
+     output, and PrGeneral knows the one resolution of the pages (72 dpi).
    The rows are the classic layer's own (trap-status.tsv, fn=classic_pr_*). */
 #ifndef CLASSIC_PRINT_H
 #define CLASSIC_PRINT_H
@@ -45,6 +48,16 @@ void classic_pr_OpenPage(void *port, void *page_frame);
 void classic_pr_ClosePage(void *port);
 void classic_pr_CloseDoc(void *port);
 void classic_pr_PicFile(void *hPrint, void *port, void *io_buf, void *dev_buf, void *status);
+
+/* PrGeneral: pData is a TGnlData (or the record that extends it) */
+void classic_pr_General(void *data);
+int16_t classic_pr_DrvrVers(void);
+void *classic_pr_DrvrDCE(void);
+void classic_pr_CtlCall(int16_t which, int32_t param1, int32_t param2, int32_t param3);
+/* The results are TPPrDlg; init is the 68K address of the initialization function */
+void *classic_pr_StlInit(void *hPrint);
+void *classic_pr_JobInit(void *hPrint);
+uint8_t classic_pr_DlgMain(void *hPrint, uint32_t init);
 
 /* The page image of a printing port: its pixels, the row size and the page rectangle (top, left, bottom, right), or NULL for a port
    that is not open. For the host test, which has no QuickDraw to draw with. */

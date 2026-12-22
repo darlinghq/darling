@@ -19,6 +19,11 @@
 
 #include <CoreMedia/CMTimeMapping.h>
 
+// The strings are the ones Apple's library holds, read with dlsym.
+// Test: tests/src/coremedia_key_constants.m
+const CFStringRef kCMTimeMappingSourceKey = CFSTR("source");
+const CFStringRef kCMTimeMappingTargetKey = CFSTR("target");
+
 CMTimeMapping CMTimeMappingMake(CMTimeRange source, CMTimeRange target)
 {
 	CMTimeMapping mapping = { source, target };

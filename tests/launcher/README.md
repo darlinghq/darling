@@ -93,6 +93,18 @@ prefix taken from the executable's path in the unprivileged modes only, the user
 (overlayfs, then fuse-overlayfs where it runs, then the copy) and the process
 tree walk used by the non-root shutdown, and the namespace test that makes an unprivileged launcher refuse a container started in another mode.
 
+## A used prefix is not switched to copy mode by itself
+
+```sh
+sh tests/launcher/extract-fallback.sh src/startup/darling.c /tmp/fallback.inc
+cc -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -Isrc/startup -I/tmp tests/launcher/fallback.c src/startup/launcher-mode.c -o /tmp/fallback-test
+/tmp/fallback-test
+```
+
+runs `chooseFsMode()`, cut out of `darling.c`, with and without a terminal on prefixes in a private
+directory, and checks when a prefix counts as used. Not covered: where `darling.c` asks that, the
+CMake registration and the server.
+
 Manual checks in an installed Darling (not part of the automated tests):
 
 - `DARLING_ROOTLESS=1 darling shell true` with a non-setuid `darling`, then `darling shutdown`.

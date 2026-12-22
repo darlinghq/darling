@@ -19,6 +19,7 @@ add_framework(AE
 		AEBuild.c
 		AEDescriptors.c
 		AEEvents.c
+		AEObjects.c
 		AEStream.c
 
 	DEPENDENCIES
@@ -32,7 +33,7 @@ if (DARLING_PPC)
 	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
 	darling_ppc_library(AE
 		# with the Mach transport to launchservicesd (no XPC on ppc)
-		SOURCES empty.c AEBuild.c AEDescriptors.c AEEvents.c AEStream.c ../LaunchServices/LSDMach.c
+		SOURCES empty.c AEBuild.c AEDescriptors.c AEEvents.c AEObjects.c AEStream.c ../LaunchServices/LSDMach.c
 		COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp"
 		INCLUDE_DIRECTORIES "${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
 		OUTPUT_NAME AE

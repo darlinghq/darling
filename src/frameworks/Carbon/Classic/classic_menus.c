@@ -64,6 +64,9 @@ CLASSIC_LATE(void *, GetResource, (uint32_t type, int16_t id), (type, id))
 CLASSIC_LATE_VOID(HLock, (void *h), (h))
 CLASSIC_LATE_VOID(HNoPurge, (void *h), (h))
 CLASSIC_LATE_VOID(_HIMenuSetClassicAppleMenu, (uint8_t classic), (classic))
+CLASSIC_LATE(unsigned long, _HICopyMenuBarMenus, (void ***menus), (menus))
+CLASSIC_LATE(unsigned long, _HICopyHierarchicalMenus, (void ***menus), (menus))
+CLASSIC_LATE_VOID(CFRelease, (const void *object), (object))
 #endif
 
 /* A host test (no CLASSIC_LATE_BIND) links the record logic and the trap functions' symbols only: a Carbon is not there */
@@ -73,8 +76,10 @@ struct entry {
 	void *menu;           /* the Carbon menu, retained here */
 	uint8_t *handle;      /* the master pointer of the MenuHandle: the application's handle */
 	struct classic_menu_state last;  /* what the record and the menu agreed on at the last synchronisation */
-	uint32_t proc;        /* the record's menuProc that the menu's definition was set from (0: the standard one) */
+	uint32_t proc;        /* the record's menuProc that the menu's definition was set from */
 };
+
+enum { MDEF_TYPE = 0x4D444546 };
 
 static struct entry *entries;
 static size_t nentries, capentries;
@@ -83,9 +88,12 @@ static const struct classic_glue_env *menus_env;
 /* the Menu Manager's property that holds an item's icon number (SetItemIcon); a Carbon menu has no icon of its own to draw */
 enum { ICON_CREATOR = 0x636C7363 /* 'clsc' */, ICON_TAG = 0x69636F6E /* 'icon' */ };
 
+static void handle_disposed(void *handle);
+
 void classic_menus_bind(const struct classic_glue_env *env, uint8_t *low)
 {
 	menus_env = env;
+	classic_mem_set_dispose_notify(handle_disposed);
 	lowmem = low;
 	/* the Apple menu has the application's own items and the desk accessories AddResMenu puts there, not the items the system adds to the
 	   application menu of a Carbon application (Inside Macintosh volume I, Menu Manager) */
@@ -132,6 +140,30 @@ static struct entry *find_handle(const void *handle)
 	return NULL;
 }
 
+/* menuProc of a menu record holds the handle of the menu definition procedure, also for the standard one, which is the 'MDEF' resource with ID 0
+   of the System file (Inside Macintosh volume I, Menu Manager, "Menus in Memory"): a program may test the field, keep it and call through it.
+   Darling draws its standard menus itself and never calls it. 0 when the resource is not there. */
+static uint32_t standard_definition(void)
+{
+	static uint32_t proc;
+	void *h;
+
+	if (proc != 0 || menus_env == NULL)
+		return proc;
+	/* the handle that GetResource gives the program: with a zone (24-bit addressing, or a 32-bit program that has one) it is a handle of the zone
+	   that holds a copy (classic_reshandle.h) */
+	if (classic_mem_peek() != NULL && classic_mem_peek()->zone != NULL) {
+		if ((h = classic24_GetResource((int32_t)MDEF_TYPE, 0)) == NULL)
+			return 0;
+	} else {
+		if ((h = GetResource(MDEF_TYPE, 0)) == NULL)
+			return 0;
+		HNoPurge(h);
+	}
+	proc = cg_guest(menus_env, h);
+	return proc;
+}
+
 /* The MenuHandle of a Carbon menu: made (and retained) at the first time the application sees the menu */
 static void *handle_of(void *menu)
 {
@@ -160,6 +192,8 @@ static void *handle_of(void *menu)
 	e->handle = (uint8_t *)h;
 	read_menu(menu, &e->last);
 	classic_menu_record_write(*h, &e->last);
+	e->proc = standard_definition();
+	classic_put32(record_of(e) + CLASSIC_MENUINFO_PROC, e->proc);
 	return h;
 }
 
@@ -206,6 +240,61 @@ static void pull(struct entry *e)
 	classic_menu_record_write(record_of(e), &e->last);
 }
 
+static void *handle_of(void *menu);
+
+static uint8_t *menu_list;  /* the handle in MenuList */
+static size_t menu_list_size;
+
+/* The current menu list of the application is made from the menus that are inserted in Darling's Menu Manager */
+static void write_menu_list(void)
+{
+	void **bar = NULL, **hier = NULL;
+	unsigned long nbar, nhier, i;
+	uint32_t at, *handles;
+	uint8_t *titles, *image;
+	struct classic_error err;
+	size_t size;
+
+	if (menus_env == NULL || lowmem == NULL || classic_lowmem_address("MenuList", 4, &at, &err) != CLASSIC_OK)
+		return;
+	nbar = _HICopyMenuBarMenus(&bar);
+	nhier = _HICopyHierarchicalMenus(&hier);
+	size = CLASSIC_MENULIST_SIZE(nbar, nhier);
+	handles = calloc(nbar + nhier + 1, sizeof *handles);
+	titles = calloc(nbar + 1, 1);
+	image = malloc(size);
+	if (menu_list == NULL)
+		menu_list = classic_NewHandleClear((int32_t)(menu_list_size = CLASSIC_MENULIST_SIZE(0, 0)));
+	if (handles != NULL && titles != NULL && image != NULL && menu_list != NULL) {
+		for (i = 0; i < nbar + nhier; i++) {
+			void *menu = i < nbar ? bar[i] : hier[i - nbar], *h = handle_of(menu);
+			struct entry *e = find_menu(menu);
+
+			handles[i] = h ? cg_guest(menus_env, h) : 0;
+			if (i < nbar && e != NULL)
+				titles[i] = e->last.title[0];
+		}
+		classic_menu_list_write(image, handles, titles, (unsigned)nbar, handles + nbar, (unsigned)nhier);
+		if (menu_list_size != size) {
+			classic_SetHandleSize(menu_list, (int32_t)size);
+			menu_list_size = size;
+		}
+		if (classic_get32(menu_list) != 0) {
+			memcpy((void *)(uintptr_t)classic_get32(menu_list), image, size);
+			classic_put32(lowmem + at, cg_guest(menus_env, menu_list));
+		}
+	}
+	for (i = 0; i < nbar; i++)
+		CFRelease(bar[i]);
+	for (i = 0; i < nhier; i++)
+		CFRelease(hier[i]);
+	free(bar);
+	free(hier);
+	free(handles);
+	free(titles);
+	free(image);
+}
+
 void classic_menus_before(void)
 {
 	size_t i;
@@ -220,6 +309,7 @@ void classic_menus_after(void)
 
 	for (i = 0; i < nentries; i++)
 		pull(&entries[i]);
+	write_menu_list();
 }
 
 /* ---- The menu definition functions of the application ----
@@ -230,7 +320,7 @@ void classic_menus_after(void)
    calls the 68k code in the handle with the messages mDrawMsg, mChooseMsg, mSizeMsg and mPopUpMsg. Darling's Menu Manager has the
    definition as the menu's (SetMenuDefinition), a native function per handle that calls the 68k code with the MenuHandle, and with
    thePort the port HIToolbox gives the definition to draw in. */
-enum { MENU_TYPE = 0x4D454E55, MDEF_TYPE = 0x4D444546, MDEF_POOL = 8, MDEF_PROC_INFO = 0xFF80, MENU_PROC_ID = 6 };
+enum { MENU_TYPE = 0x4D454E55, MDEF_POOL = 8, MDEF_PROC_INFO = 0xFF80, MENU_PROC_ID = 6 };
 /* (the procInfo of a menu definition function, by the rules of Inside Macintosh: PowerPC System Software, Mixed Mode Manager,
    "Procedure Information": Pascal stack, no result, then 2-, 4-, 4-, 4- and 4-byte parameters: the message, the MenuHandle, VAR
    menuRect, hitPt and VAR whichItem) */
@@ -304,14 +394,15 @@ MDEF_THUNK(0) MDEF_THUNK(1) MDEF_THUNK(2) MDEF_THUNK(3) MDEF_THUNK(4) MDEF_THUNK
 static void *const mdef_thunks[MDEF_POOL] = { (void *)mdef_thunk_0, (void *)mdef_thunk_1, (void *)mdef_thunk_2, (void *)mdef_thunk_3,
 	(void *)mdef_thunk_4, (void *)mdef_thunk_5, (void *)mdef_thunk_6, (void *)mdef_thunk_7 };
 
-/* The menu's definition becomes the function of the handle proc (the record's menuProc), or the standard one for 0 */
+/* The menu's definition becomes the function of the handle proc (the record's menuProc), or the standard one for the standard definition's handle
+   and for 0 */
 static void set_definition(struct entry *e, uint32_t proc)
 {
 	struct mdef_spec spec = { 0, NULL, NULL };
 	unsigned i;
 
 	e->proc = proc;
-	if (proc != 0) {
+	if (proc != 0 && proc != standard_definition()) {
 		for (i = 0; i < MDEF_POOL && mdef_handle[i] != proc; i++)
 			;
 		if (i == MDEF_POOL)
@@ -379,16 +470,36 @@ void *classic_menu_GetMenu(int16_t res_id)
 	return h;
 }
 
-void classic_menu_DisposeMenu(void *handle)
+/* The application's reference to the menu goes, and ours with it (the menu list keeps its own for a menu that is in it) */
+static void forget(struct entry *e)
+{
+	void *menu = e->menu;
+
+	*e = entries[--nentries];
+	DisposeMenu(menu);
+	ReleaseMenu(menu);
+}
+
+/* A program disposes of the menus it has made with DisposeHandle too: the MenuHandle is a handle. The record is gone then, and the address
+   may be given to something else, so nothing may be written into it afterwards. */
+static void handle_disposed(void *handle)
 {
 	struct entry *e = find_handle(handle);
 
+	if (e != NULL)
+		forget(e);
+}
+
+void classic_menu_DisposeMenu(void *handle)
+{
+	struct entry *e = find_handle(handle);
+	void *record;
+
 	if (e == NULL)
 		return;
-	DisposeMenu(e->menu);
-	ReleaseMenu(e->menu);
-	classic_DisposeHandle(e->handle);
-	*e = entries[--nentries];
+	record = e->handle;
+	forget(e);
+	classic_DisposeHandle(record);
 }
 
 #define MENU(h) void *m = menu_of(h); if (m == NULL) return

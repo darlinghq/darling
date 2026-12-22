@@ -62,7 +62,7 @@ foreach (_ls_arch_list IN ITEMS "i386:reexport-i386.exp" "x86_64:reexport-objc2.
 	string(REPLACE ":" ";" _ls_arch_list "${_ls_arch_list}")
 	list(GET _ls_arch_list 0 _ls_arch)
 	list(GET _ls_arch_list 1 _ls_list)
-	string(APPEND _ls_reexport_flags " -Xarch_${_ls_arch} -Wl,-reexported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/${_ls_list}")
+	string(APPEND _ls_reexport_flags " -Xarch_${_ls_arch} -Wl,-reexported_symbols_list,\"${CMAKE_CURRENT_SOURCE_DIR}/${_ls_list}\"")
 endforeach ()
 set_property(TARGET LaunchServices APPEND_STRING PROPERTY LINK_FLAGS "${_ls_reexport_flags}")
 set_property(TARGET LaunchServices APPEND PROPERTY LINK_DEPENDS
