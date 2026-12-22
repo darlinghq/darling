@@ -18,7 +18,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// MKGeoJSONDecoder with the geometry examples of RFC 7946 appendix A, malformed input and lifetimes.
+// MKGeoJSONDecoder with the geometry examples of RFC 7946 appendix A, features, malformed input and lifetimes.
 // Prints PASS when everything holds; the exit code is the number of failed checks.
 
 #import <Foundation/Foundation.h>
@@ -140,6 +140,48 @@ static void test_collections(void)
     CHECK(empty != nil && [empty count] == 0);
 }
 
+static void test_features(void)
+{
+    MKGeoJSONFeature *feature = only(@"{'type': 'Feature', 'id': 'f1', 'title': 'foreign',"
+                                     " 'geometry': {'type': 'Point', 'coordinates': [102.0, 0.5]},"
+                                     " 'properties': {'prop0': 'value0', 'prop1': {'this': 'that'}}}",
+                                     [MKGeoJSONFeature class]);
+    CHECK([[feature identifier] isEqualToString:@"f1"]);
+    CHECK([[feature geometry] count] == 1);
+    CHECK(annotationIs([[feature geometry] firstObject], 102.0, 0.5));
+    NSDictionary *expected = @{ @"prop0" : @"value0", @"prop1" : @{ @"this" : @"that" } };
+    CHECK([feature properties] != nil
+          && [[NSJSONSerialization JSONObjectWithData:[feature properties] options:0 error:NULL] isEqual:expected]);
+
+    NSArray *features = decode(@"{'type': 'FeatureCollection', 'features': ["
+                               "{'type': 'Feature', 'id': 42, 'properties': null,"
+                               " 'geometry': {'type': 'LineString', 'coordinates': [[102.0, 0.0], [103.0, 1.0]]}},"
+                               "{'type': 'Feature', 'geometry': null, 'properties': {}},"
+                               "{'type': 'Feature', 'geometry': {'type': 'MultiPoint', 'coordinates': [[1, 2], [3, 4]]}}]}");
+    CHECK([features count] == 3);
+    CHECK([[[features firstObject] identifier] isEqualToString:@"42"]);
+    CHECK([[features firstObject] properties] == nil);
+    CHECK([[[[features firstObject] geometry] firstObject] isKindOfClass:[MKPolyline class]]);
+    if ([features count] == 3)
+    {
+        feature = [features objectAtIndex:1];
+        CHECK([feature identifier] == nil);
+        CHECK([feature geometry] != nil && [[feature geometry] count] == 0);
+        CHECK([[[features lastObject] geometry] count] == 2);
+    }
+
+    NSArray *empty = decode(@"{'type': 'FeatureCollection', 'features': []}");
+    CHECK(empty != nil && [empty count] == 0);
+
+    CHECK(fails(json(@"{'type': 'Feature', 'properties': {}}")));
+    CHECK(fails(json(@"{'type': 'Feature', 'geometry': {'type': 'Feature', 'geometry': null}}")));
+    CHECK(fails(json(@"{'type': 'Feature', 'geometry': null, 'properties': [1]}")));
+    CHECK(fails(json(@"{'type': 'Feature', 'geometry': null, 'id': true}")));
+    CHECK(fails(json(@"{'type': 'Feature', 'geometry': null, 'id': {}}")));
+    CHECK(fails(json(@"{'type': 'FeatureCollection'}")));
+    CHECK(fails(json(@"{'type': 'FeatureCollection', 'features': [{'type': 'Point', 'coordinates': [1, 2]}]}")));
+}
+
 static void test_bad_input(void)
 {
     CHECK(fails([NSData data]));
@@ -176,6 +218,17 @@ static void test_lifetime(void)
     CHECK(pointIs([[[objects firstObject] interiorPolygons] firstObject], 2, 2.0, 2.0));
     CHECK([[objects firstObject] conformsToProtocol:@protocol(MKGeoJSONObject)]);
     [objects release];
+
+    pool = [[NSAutoreleasePool alloc] init];
+    objects = [decode(@"{'type': 'Feature', 'id': 7, 'properties': {'a': 'b'},"
+                      " 'geometry': {'type': 'Point', 'coordinates': [3, 4]}}") retain];
+    [pool drain];
+
+    MKGeoJSONFeature *feature = [objects firstObject];
+    CHECK([[feature identifier] isEqualToString:@"7"]);
+    CHECK([[feature properties] length] > 0);
+    CHECK(annotationIs([[feature geometry] firstObject], 3.0, 4.0));
+    [objects release];
 }
 
 int main(void)
@@ -184,6 +237,7 @@ int main(void)
     test_points_and_lines();
     test_polygons();
     test_collections();
+    test_features();
     test_bad_input();
     test_lifetime();
     [pool drain];

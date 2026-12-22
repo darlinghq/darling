@@ -181,6 +181,104 @@ static BOOL DarlingMKDecodeGeometry(id geometry, NSMutableArray *shapes)
     return YES;
 }
 
+@interface MKGeoJSONFeature ()
+- (instancetype)_initWithIdentifier:(NSString *)identifier properties:(NSData *)properties geometry:(NSArray *)geometry;
+@end
+
+@implementation MKGeoJSONFeature
+
+- (instancetype)_initWithIdentifier:(NSString *)identifier properties:(NSData *)properties geometry:(NSArray *)geometry
+{
+    if ((self = [super init]))
+    {
+        _identifier = [identifier copy];
+        _properties = [properties copy];
+        _geometry = [geometry copy];
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    [_identifier release];
+    [_properties release];
+    [_geometry release];
+    [super dealloc];
+}
+
+- (NSString *)identifier
+{
+    return _identifier;
+}
+
+- (NSData *)properties
+{
+    return _properties;
+}
+
+- (NSArray<__kindof MKShape<MKGeoJSONObject> *> *)geometry
+{
+    return _geometry;
+}
+
+@end
+
+// Section 3.2. "geometry" must be present and is null for an unlocated feature.
+// GUESS: "properties" and "id" may be absent, and an "id" given as a number is returned as its string value.
+static BOOL DarlingMKDecodeFeature(id object, NSMutableArray *features)
+{
+    if (![object isKindOfClass:[NSDictionary class]] || ![@"Feature" isEqual:[object objectForKey:@"type"]])
+        return NO;
+
+    NSMutableArray *shapes = [NSMutableArray array];
+    id geometry = [object objectForKey:@"geometry"];
+    if (geometry != [NSNull null] && !DarlingMKDecodeGeometry(geometry, shapes))
+        return NO;
+
+    NSData *propertyData = nil;
+    id properties = [object objectForKey:@"properties"];
+    if (properties != nil && properties != [NSNull null])
+    {
+        if (![properties isKindOfClass:[NSDictionary class]])
+            return NO;
+        propertyData = [NSJSONSerialization dataWithJSONObject:properties options:0 error:NULL];
+        if (propertyData == nil)
+            return NO;
+    }
+
+    id identifier = [object objectForKey:@"id"];
+    if (DarlingMKIsNumber(identifier))
+        identifier = [identifier stringValue];
+    else if (identifier != nil && ![identifier isKindOfClass:[NSString class]])
+        return NO;
+
+    [features addObject:[[[MKGeoJSONFeature alloc] _initWithIdentifier:identifier
+                                                            properties:propertyData
+                                                              geometry:shapes] autorelease]];
+    return YES;
+}
+
+static BOOL DarlingMKDecodeObject(id object, NSMutableArray *objects)
+{
+    if (![object isKindOfClass:[NSDictionary class]])
+        return NO;
+    id type = [object objectForKey:@"type"];
+    if ([@"Feature" isEqual:type])
+        return DarlingMKDecodeFeature(object, objects);
+    if (![@"FeatureCollection" isEqual:type])
+        return DarlingMKDecodeGeometry(object, objects);
+
+    id features = [object objectForKey:@"features"];
+    if (![features isKindOfClass:[NSArray class]])
+        return NO;
+    for (id feature in features)
+    {
+        if (!DarlingMKDecodeFeature(feature, objects))
+            return NO;
+    }
+    return YES;
+}
+
 @implementation MKGeoJSONDecoder
 
 - (NSArray<id<MKGeoJSONObject>> *)geoJSONObjectsWithData:(NSData *)data error:(NSError **)errorPtr
@@ -191,7 +289,7 @@ static BOOL DarlingMKDecodeGeometry(id geometry, NSMutableArray *shapes)
         json = [NSJSONSerialization JSONObjectWithData:data options:0 error:&parseError];
 
     NSMutableArray *objects = [NSMutableArray array];
-    if (json != nil && DarlingMKDecodeGeometry(json, objects))
+    if (json != nil && DarlingMKDecodeObject(json, objects))
         return [NSArray arrayWithArray:objects];
 
     // GUESS: Apple documents MKErrorDecodingFailed for this, but not its number, so the Foundation code for
