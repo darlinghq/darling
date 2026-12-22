@@ -23,11 +23,17 @@
 @class ITLibMediaItem;
 @class ITLibPlaylist;
 
-// The values of the options are not published, so none are declared.
-typedef NSUInteger ITLibInitOptions API_AVAILABLE(macos(10.13));
+// Numbers: macOS SDK, iTunesLibrary/ITLibrary.h.
+typedef NS_ENUM(NSUInteger, ITLibInitOptions) {
+    ITLibInitOptionNone = 0,
+    ITLibInitOptionLazyLoadData = 1,
+} API_UNAVAILABLE(ios);
 
 API_AVAILABLE(macos(10.13))
 @interface ITLibrary : NSObject
+
+// Unavailable as in the macOS SDK, iTunesLibrary/ITLibrary.h.
+- (nonnull instancetype)init NS_UNAVAILABLE;
 
 + (nullable instancetype)libraryWithAPIVersion:(nonnull NSString *)requestedAPIVersion
     error:(NSError * _Nullable * _Nullable)error;

@@ -36,15 +36,15 @@
 
 - (instancetype)init
 {
-    // GUESS: no page says what plain -init does; "1.0" is the version the
-    // pages give for a caller that does not know one.
+    // The header makes -init unavailable, but it can still be sent at run time.
+    // GUESS: it then gives a library for "1.0", the version the pages give for
+    // a caller that does not know one.
     return [self initWithAPIVersion:@"1.0" error:NULL];
 }
 
 - (instancetype)initWithAPIVersion:(NSString *)requestedAPIVersion error:(NSError **)error
 {
-    // GUESS: 0 means no options; the value of that constant is not published.
-    return [self initWithAPIVersion:requestedAPIVersion options:0 error:error];
+    return [self initWithAPIVersion:requestedAPIVersion options:ITLibInitOptionNone error:error];
 }
 
 - (instancetype)initWithAPIVersion:(NSString *)requestedAPIVersion options:(ITLibInitOptions)options error:(NSError **)error

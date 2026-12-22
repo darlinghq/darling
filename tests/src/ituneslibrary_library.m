@@ -6,6 +6,7 @@
 
 #import <Foundation/Foundation.h>
 #import <iTunesLibrary/iTunesLibrary.h>
+#import <objc/runtime.h>
 #include <stdio.h>
 
 static int failures = 0;
@@ -42,7 +43,9 @@ static int bothDesignated = 0;
 @implementation BothLibrary
 - (instancetype)init
 {
-	return [super init];
+	// The header makes -init unavailable, so [super init] would not compile.
+	IMP base = class_getMethodImplementation([ITLibrary class], @selector(init));
+	return ((id (*)(id, SEL))base)(self, @selector(init));
 }
 
 - (instancetype)initWithAPIVersion:(NSString *)version options:(ITLibInitOptions)options error:(NSError **)error
@@ -67,6 +70,7 @@ static void expectEmpty(ITLibrary *library)
 int main(void)
 {
 	@autoreleasepool {
+		expect(ITLibInitOptionNone == 0 && ITLibInitOptionLazyLoadData == 1);
 		sentinel = [NSError errorWithDomain:@"sentinel" code:1 userInfo:nil];
 		NSError *error = sentinel;
 		ITLibrary *library = [ITLibrary libraryWithAPIVersion:@"1.0" error:&error];
@@ -82,7 +86,7 @@ int main(void)
 		expectEmpty(library);
 		expect(error == sentinel);
 		expectEmpty([ITLibrary libraryWithAPIVersion:@"1.0" error:NULL]);
-		expectEmpty([[[ITLibrary alloc] init] autorelease]);
+		expectEmpty([[[ITLibrary alloc] performSelector:@selector(init)] autorelease]);
 		NSString *noVersion = nil;
 		library = [ITLibrary libraryWithAPIVersion:noVersion error:&error];
 		expectEmpty(library);
@@ -103,12 +107,12 @@ int main(void)
 		expectEmpty(library);
 		expect(error == sentinel);
 		expect([library isKindOfClass:[CountingLibrary class]] && designated == 3);
-		library = [[[CountingLibrary alloc] init] autorelease];
+		library = [[[CountingLibrary alloc] performSelector:@selector(init)] autorelease];
 		expectEmpty(library);
 		expect([library isKindOfClass:[CountingLibrary class]] && designated == 4);
-		library = [[[InitLibrary alloc] init] autorelease];
+		library = [[[InitLibrary alloc] performSelector:@selector(init)] autorelease];
 		expect([library isKindOfClass:[InitLibrary class]]);
-		library = [[[BothLibrary alloc] init] autorelease];
+		library = [[[BothLibrary alloc] performSelector:@selector(init)] autorelease];
 		expect([library isKindOfClass:[BothLibrary class]] && bothDesignated == 1);
 
 		expect([ITLibrary superclass] == [NSObject class]);
