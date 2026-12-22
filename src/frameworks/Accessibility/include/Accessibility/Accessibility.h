@@ -23,5 +23,6 @@
 #import <Accessibility/AXFoundation.h>
 #import <Accessibility/AXCustomContent.h>
 #import <Accessibility/AXChart.h>
+#import <Accessibility/AXRequest.h>
 
 #endif /* _ACCESSIBILITY_H_ */
