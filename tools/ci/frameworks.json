@@ -184,7 +184,7 @@
   "man": {"dirs": ["src/external/man"], "deps": ["xcselect"]},
   "misc_cmds": {"dirs": ["src/external/misc_cmds"], "deps": []},
   "nano": {"dirs": ["src/external/nano"], "deps": []},
-  "network_cmds": {"dirs": ["src/external/network_cmds"], "deps": ["libutil"]},
+  "network_cmds": {"dirs": ["src/external/network_cmds"], "deps": ["libpcap", "libutil"]},
   "nghttp2": {"dirs": ["src/external/nghttp2"], "deps": []},
   "openjdk": {"dirs": ["src/external/openjdk"], "deps": ["foundation", "gui-cluster"]},
   "openssh": {"dirs": ["src/external/openssh"], "deps": ["MITKerberosShim", "foundation", "fw-OpenDirectory", "libressl-3.3.6", "security"]},
