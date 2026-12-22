@@ -36,6 +36,7 @@ add_framework(Sharing
 		src/SwiftData6.c
 		src/SwiftFuncs1.c
 		src/SwiftFuncs2.c
+		src/SwiftFuncs3.c
 
 	DEPENDENCIES
 		system
