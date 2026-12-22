@@ -158,6 +158,7 @@ static int openProcessHandle(pid_t pid)
 	return (int) syscall(SYS_pidfd_open, pid, 0);
 #else
 	(void) pid;
+	errno = ENOSYS;
 	return -1;
 #endif
 }
@@ -178,6 +179,56 @@ static void waitForProcessExit(int handle, pid_t pid)
 
 	for (int i = 0; i < 1000 && (kill(pid, 0) == 0 || errno != ESRCH); i++)
 		usleep(10000);
+}
+
+// The most processes of a dead server stopped in one round; each holds a descriptor meanwhile.
+#define MAX_ORPHANS 256
+
+// Stops what is left of a non-root container that has no server. Returns the number of processes
+// stopped, or -1 after saying why some may still be running. pidInit is the server that was just
+// stopped, 0 without one: any other server found then runs a new container, which is left alone.
+static int stopOrphans(pid_t pidInit)
+{
+	int handles[MAX_ORPHANS];
+	pid_t server = 0;
+	int count = launcherStopAllOrphans("/proc", prefix, g_originalUid, g_mldrPath, openProcessHandle,
+		handles, MAX_ORPHANS, &server);
+
+	if (count < 0)
+	{
+		if (errno == ETIMEDOUT)
+			fprintf(stderr, "Some processes of %s did not exit within 10 seconds of being killed; run 'darling shutdown' again.\n",
+				prefix);
+		else if (errno == EAGAIN)
+			fprintf(stderr, "New processes of %s keep appearing, so some are still running; run 'darling shutdown' again.\n",
+				prefix);
+		else
+			fprintf(stderr, "Cannot stop the processes of %s, some may still be running: %s\n", prefix, strerror(errno));
+	}
+	else if (server != 0)
+	{
+		if (pidInit != 0 && server != pidInit)
+		{
+			fprintf(stderr, "darlingserver %d is running for %s and was left alone.\n", (int) server, prefix);
+			return 0;
+		}
+		if (server == pidInit)
+			fprintf(stderr, "darlingserver %d of %s has not exited; run 'darling shutdown' again.\n", (int) server, prefix);
+		else
+			fprintf(stderr, "darlingserver %d is running for %s; its processes were not stopped.\n", (int) server, prefix);
+		count = -1;
+	}
+	else if (count > 0 && pidInit != 0)
+		fprintf(stderr, "Stopped %d processes of %s that were still running after the shutdown\n", count, prefix);
+	else if (count > 0)
+		fprintf(stderr, "Stopped %d processes left by a dead darlingserver\n", count);
+	return count;
+}
+
+// The number of such leftovers, without touching them, as launcherFindOrphans() returns it.
+static int countOrphans(pid_t* server)
+{
+	return launcherFindOrphans("/proc", prefix, g_originalUid, g_mldrPath, NULL, NULL, 0, server);
 }
 
 // darlingserver has printed why it stopped, if it knew; this names the point the container got to.
@@ -523,6 +574,12 @@ int main(int argc, char ** argv)
 				fprintf(stderr, "Cannot inspect running processes: %s\n", strerror(errno));
 				return 1;
 			}
+			if (g_mode == LAUNCHER_MODE_NONROOT)
+			{
+				int stoppedCount = stopOrphans(0);
+				if (stoppedCount != 0)
+					return stoppedCount < 0 ? 1 : 0;
+			}
 			fprintf(stderr, "Darling container is not running\n");
 			return 1;
 		}
@@ -633,6 +690,9 @@ int main(int argc, char ** argv)
 		}
 		if (!snapshotComplete)
 			fprintf(stderr, "Incomplete Darling descendant list during shutdown\n");
+		// A process forked after the snapshot above was taken is still running.
+		if (stopped && g_mode == LAUNCHER_MODE_NONROOT && stopOrphans(pidInit) < 0)
+			stopped = false;
 		return stopped && snapshotComplete ? 0 : 1;
 	}
 
@@ -670,6 +730,22 @@ int main(int argc, char ** argv)
 				"Run 'darling shutdown' to stop it before starting the container again.\n",
 				(int)orphanedInit, prefix);
 			return 1;
+		}
+		if (g_mode == LAUNCHER_MODE_NONROOT)
+		{
+			pid_t server = 0;
+			int count = countOrphans(&server);
+
+			if (count < 0)
+				fprintf(stderr, "Cannot inspect running processes: %s\n", strerror(errno));
+			else if (server != 0)
+				fprintf(stderr, "darlingserver %d is running for %s; not starting a second one.\n", (int) server, prefix);
+			else if (count > 0)
+				fprintf(stderr,
+					"Processes of %s are still running but their darlingserver has exited.\n"
+					"Run 'darling shutdown' to stop them before starting the container again.\n", prefix);
+			if (count != 0 || server != 0)
+				return 1;
 		}
 
 		char socketPath[4096];
@@ -806,6 +882,20 @@ static int removeWorkdirCommand(void)
 		useInvokingIds();
 		scan = launcherFindOrphanedInit("/proc", prefix, g_originalUid, g_mldrPath, &live);
 		restoreRootIds();
+	}
+	if (scan == 0 && g_mode == LAUNCHER_MODE_NONROOT)
+	{
+		pid_t server = 0;
+		int count = countOrphans(&server);
+
+		if (count > 0 || server != 0)
+		{
+			fprintf(stderr, "Processes of %s are still running: stop them with 'darling shutdown' first.\n", prefix);
+			close(workFd);
+			close(parentFd);
+			return 1;
+		}
+		scan = count;
 	}
 	if (scan != 0)
 	{
@@ -3423,6 +3513,18 @@ static int prefixDelete(const char* path, bool force)
 	{
 		fprintf(stderr, "A Darling container is running for %s: stop it with 'darling shutdown' first.\n", path);
 		return 1;
+	}
+	if (g_mode == LAUNCHER_MODE_NONROOT)
+	{
+		pid_t server = 0;
+		int count = countOrphans(&server);
+
+		if (count < 0)
+			fprintf(stderr, "Cannot inspect running processes: %s\n", strerror(errno));
+		else if (count > 0 || server != 0)
+			fprintf(stderr, "Processes of %s are still running: stop them with 'darling shutdown' first.\n", path);
+		if (count != 0 || server != 0)
+			return 1;
 	}
 
 	// The prefix is the user's own directory: it is removed as the user, and only entries that user
