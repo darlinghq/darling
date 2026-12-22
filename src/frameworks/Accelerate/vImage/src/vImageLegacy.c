@@ -273,16 +273,6 @@ vImage_Error vImageConvert_PlanarFtoPlanar16F(
     return kvImageNoError;
 }
 
-vImage_Error vImagePermuteChannels_ARGB8888(
-    const vImage_Buffer *src,
-    const vImage_Buffer *dest,
-    const uint8_t permuteMap[4],
-    vImage_Flags flags
-) {
-    // Not implemented. Report that instead of claiming the pixels were permuted.
-    return kvImageUnsupportedConversion;
-}
-
 vImage_Error vImageScale_ARGB8888(
     const vImage_Buffer *src,
     const vImage_Buffer *dest,
