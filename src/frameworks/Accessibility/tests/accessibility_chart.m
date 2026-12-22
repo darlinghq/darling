@@ -30,6 +30,25 @@ static int failures = 0;
     } \
 } while (0)
 
+@interface AXTestChart : NSObject <AXChart>
+{
+@private
+    AXChartDescriptor *_accessibilityChartDescriptor;
+}
+@end
+
+@implementation AXTestChart
+
+@synthesize accessibilityChartDescriptor = _accessibilityChartDescriptor;
+
+- (void)dealloc
+{
+    [_accessibilityChartDescriptor release];
+    [super dealloc];
+}
+
+@end
+
 static void test_data_points(void)
 {
     AXDataPointValue *x = [AXDataPointValue valueWithCategory:@"AB"];
@@ -137,12 +156,49 @@ static void test_axes(void)
     CHECK([numeric.attributedTitle isEqualToAttributedString:styled]);
 }
 
+static void test_chart(void)
+{
+    AXCategoricalDataAxisDescriptor *x = [[[AXCategoricalDataAxisDescriptor alloc]
+        initWithTitle:@"type" categoryOrder:@[ @"AB" ]] autorelease];
+    NSAttributedString *styled = [[[NSAttributedString alloc] initWithString:@"donors"] autorelease];
+    NSMutableArray *series = [NSMutableArray arrayWithObject:[[[AXDataSeriesDescriptor alloc]
+        initWithName:@"2024" isContinuous:NO dataPoints:@[]] autorelease]];
+    AXChartDescriptor *chart = [[[AXChartDescriptor alloc] initWithAttributedTitle:styled summary:nil
+        xAxisDescriptor:x yAxisDescriptor:nil series:series] autorelease];
+    [series removeAllObjects];
+    CHECK([chart.title isEqualToString:@"donors"]);
+    CHECK([chart.attributedTitle isEqualToAttributedString:styled]);
+    CHECK(chart.summary == nil && chart.yAxis == nil && chart.additionalAxes == nil);
+    CHECK(chart.xAxis == x && chart.series.count == 1);
+    chart.contentDirection = AXChartContentDirectionRadialClockwise;
+    chart.contentFrame = CGRectMake(1, 2, 3, 4);
+
+    AXChartDescriptor *copy = [[chart copy] autorelease];
+    CHECK([copy.title isEqualToString:@"donors"] && copy.series.count == 1);
+    CHECK(copy.contentDirection == AXChartContentDirectionRadialClockwise);
+    CHECK(copy.contentFrame.origin.x == 1 && copy.contentFrame.size.height == 4);
+
+    // A later plain title leaves a set attributed one, and the reverse.
+    chart.title = @"recipients";
+    CHECK([chart.title isEqualToString:@"recipients"]);
+    CHECK([chart.attributedTitle isEqualToAttributedString:styled]);
+    copy.title = @"plain";
+    copy.attributedTitle = styled;
+    CHECK([copy.title isEqualToString:@"plain"]);
+    CHECK([copy.attributedTitle isEqualToAttributedString:styled]);
+
+    AXTestChart *view = [[[AXTestChart alloc] init] autorelease];
+    view.accessibilityChartDescriptor = chart;
+    CHECK(view.accessibilityChartDescriptor == chart);
+}
+
 int main(void)
 {
     @autoreleasepool {
         test_data_points();
         test_series();
         test_axes();
+        test_chart();
     }
 
     if (failures == 0) {

@@ -157,6 +157,73 @@ API_AVAILABLE(ios(15.0), tvos(15.0), watchos(8.0), macos(12.0))
 
 @end
 
+// GUESS: the numbers follow the documented case order; the documentation gives none.
+// Not to be merged before they are confirmed on macOS.
+typedef NS_ENUM(NSInteger, AXChartDescriptorContentDirection) {
+    AXChartContentDirectionLeftToRight NS_SWIFT_NAME(leftToRight),
+    AXChartContentDirectionRightToLeft NS_SWIFT_NAME(rightToLeft),
+    AXChartContentDirectionBottomToTop NS_SWIFT_NAME(bottomToTop),
+    AXChartContentDirectionTopToBottom NS_SWIFT_NAME(topToBottom),
+    AXChartContentDirectionRadialClockwise NS_SWIFT_NAME(radialClockwise),
+    AXChartContentDirectionRadialCounterClockwise NS_SWIFT_NAME(radialCounterClockwise),
+} NS_SWIFT_NAME(AXChartDescriptor.ContentDirection) API_AVAILABLE(ios(15.0), tvos(15.0), watchos(8.0), macos(12.0));
+
+API_AVAILABLE(ios(15.0), tvos(15.0), watchos(8.0), macos(12.0))
+@interface AXChartDescriptor : NSObject <NSCopying>
+{
+@private
+    NSString *_title;
+    NSAttributedString *_attributedTitle;
+    NSString *_summary;
+    id<AXDataAxisDescriptor> _xAxis;
+    AXNumericDataAxisDescriptor *_yAxis;
+    NSArray<id<AXDataAxisDescriptor>> *_additionalAxes;
+    NSArray<AXDataSeriesDescriptor *> *_series;
+    AXChartDescriptorContentDirection _contentDirection;
+    CGRect _contentFrame;
+}
+
+- (instancetype)initWithTitle:(nullable NSString *)title
+                      summary:(nullable NSString *)summary
+              xAxisDescriptor:(id<AXDataAxisDescriptor>)xAxis
+              yAxisDescriptor:(nullable AXNumericDataAxisDescriptor *)yAxis
+                       series:(NSArray<AXDataSeriesDescriptor *> *)series;
+- (instancetype)initWithAttributedTitle:(nullable NSAttributedString *)attributedTitle
+                                summary:(nullable NSString *)summary
+                        xAxisDescriptor:(id<AXDataAxisDescriptor>)xAxis
+                        yAxisDescriptor:(nullable AXNumericDataAxisDescriptor *)yAxis
+                                 series:(NSArray<AXDataSeriesDescriptor *> *)series;
+// GUESS: the initialiser pages give no nullability for additionalAxes; it follows the property.
+- (instancetype)initWithTitle:(nullable NSString *)title
+                      summary:(nullable NSString *)summary
+              xAxisDescriptor:(id<AXDataAxisDescriptor>)xAxis
+              yAxisDescriptor:(nullable AXNumericDataAxisDescriptor *)yAxis
+               additionalAxes:(nullable NSArray<id<AXDataAxisDescriptor>> *)additionalAxes
+                       series:(NSArray<AXDataSeriesDescriptor *> *)series;
+- (instancetype)initWithAttributedTitle:(nullable NSAttributedString *)attributedTitle
+                                summary:(nullable NSString *)summary
+                        xAxisDescriptor:(id<AXDataAxisDescriptor>)xAxis
+                        yAxisDescriptor:(nullable AXNumericDataAxisDescriptor *)yAxis
+                         additionalAxes:(nullable NSArray<id<AXDataAxisDescriptor>> *)additionalAxes
+                                 series:(NSArray<AXDataSeriesDescriptor *> *)series;
+
+@property (nonatomic, copy, nullable) NSString *title;
+@property (nonatomic, copy, nullable) NSAttributedString *attributedTitle;
+@property (nonatomic, copy, nullable) NSString *summary;
+@property (nonatomic, strong) id<AXDataAxisDescriptor> xAxis;
+@property (nonatomic, strong, nullable) AXNumericDataAxisDescriptor *yAxis;
+@property (nonatomic, copy, nullable) NSArray<id<AXDataAxisDescriptor>> *additionalAxes;
+@property (nonatomic, copy) NSArray<AXDataSeriesDescriptor *> *series;
+@property (nonatomic, assign) AXChartDescriptorContentDirection contentDirection;
+@property (nonatomic, assign) CGRect contentFrame;
+
+@end
+
+API_AVAILABLE(ios(15.0), tvos(15.0), watchos(8.0), macos(12.0))
+@protocol AXChart <NSObject>
+@property (nonatomic, strong, nullable) AXChartDescriptor *accessibilityChartDescriptor;
+@end
+
 NS_ASSUME_NONNULL_END
 
 #endif /* _ACCESSIBILITY_AXCHART_H_ */
