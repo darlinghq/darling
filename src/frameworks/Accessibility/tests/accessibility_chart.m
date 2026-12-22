@@ -65,10 +65,46 @@ static void test_data_points(void)
     CHECK(copy.additionalValues.count == 1);
 }
 
+static void test_series(void)
+{
+    AXDataPoint *point = [[[AXDataPoint alloc] initWithX:[AXDataPointValue valueWithNumber:1] y:nil] autorelease];
+    NSMutableArray *points = [NSMutableArray arrayWithObject:point];
+    AXDataSeriesDescriptor *series = [[[AXDataSeriesDescriptor alloc] initWithName:@"cars"
+        isContinuous:YES dataPoints:points] autorelease];
+    [points removeAllObjects];
+    CHECK(series.isContinuous);
+    CHECK(series.dataPoints.count == 1);
+    CHECK([series.attributedName.string isEqualToString:@"cars"]);
+
+    AXDataSeriesDescriptor *copy = [[series copy] autorelease];
+    copy.name = @"trucks";
+    CHECK([series.name isEqualToString:@"cars"]);
+    CHECK([copy.attributedName.string isEqualToString:@"trucks"]);
+
+    NSAttributedString *styled = [[[NSAttributedString alloc] initWithString:@"bikes"] autorelease];
+    series = [[[AXDataSeriesDescriptor alloc] initWithAttributedName:styled
+        isContinuous:NO dataPoints:@[ point ]] autorelease];
+    CHECK([series.name isEqualToString:@"bikes"]);
+    CHECK([series.attributedName isEqualToAttributedString:styled]);
+    CHECK(!series.isContinuous);
+
+    // A set attributed name is the one the system uses, so a later plain name leaves it.
+    series.name = @"vans";
+    CHECK([series.name isEqualToString:@"vans"]);
+    CHECK([series.attributedName isEqualToAttributedString:styled]);
+
+    series = [[[AXDataSeriesDescriptor alloc] initWithName:@"cars"
+        isContinuous:NO dataPoints:@[ point ]] autorelease];
+    series.attributedName = styled;
+    CHECK([series.name isEqualToString:@"cars"]);
+    CHECK([series.attributedName isEqualToAttributedString:styled]);
+}
+
 int main(void)
 {
     @autoreleasepool {
         test_data_points();
+        test_series();
     }
 
     if (failures == 0) {
