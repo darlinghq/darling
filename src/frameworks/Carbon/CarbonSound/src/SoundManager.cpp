@@ -506,11 +506,15 @@ void recordEnqueue(Channel* ch, const SndCommand& cmd)
 }
 
 // QUIRK: once a queued quietCmd has been reached and nothing waits behind it, the record's qHead reads -1. Inside Macintosh:
-// Sound calls the queue indexes "used internally" and does not say what they hold. Observed behaviour: a classic program queues
-// a quietCmd with SndDoCommand and then reads the record until qHead is -1; with any other value (qHead equal to qTail
-// included) it waits for ever, and it goes on as soon as -1 is there. Evidence: tier 4 (inference from what a program written
-// for the Sound Managers of its time waits for; needs maintainer approval). The next command starts the queue again at slot 0
-// (normalizeQueueIndexes). Test: sound_manager_quiet_queue. Called with the channel's mutex held.
+// Sound calls the queue indexes "used internally" and does not say what they hold. Observed behaviour: -1 in qHead is the
+// Sound Manager's mark of an empty command queue. A classic program queues a quietCmd with SndDoCommand and then reads the
+// record until qHead is -1; with any other value (qHead equal to qTail included) it waits for ever. Evidence: tier 1,
+// Apple's public sample code CarbonSndPlayDB (CarbonSndPlayDB.c, version 1.0.3) treats a qHead of -1 as an empty queue
+// before it puts a command at the front of a channel's queue:
+// https://developer.apple.com/library/archive/samplecode/CarbonSndPlayDB/Listings/CarbonSndPlayDB_c.html
+// Darling marks only the queue a quietCmd has emptied; other drained queues keep qHead equal to qTail. The next command
+// starts the queue again at slot 0 (normalizeQueueIndexes). Test: sound_manager_quiet_queue. Called with the channel's
+// mutex held.
 void markQueueQuieted(Channel* ch)
 {
 	ch->chan->qHead = -1;
