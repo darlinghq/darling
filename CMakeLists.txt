@@ -314,6 +314,10 @@ if (Python3_Interpreter_FOUND)
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/rpm-packaging.py)
 	# rpm-packaging.py exits with 77 when rpmspec is not installed
 	set_tests_properties(rpm_packaging PROPERTIES SKIP_RETURN_CODE 77)
+	add_test(NAME arch_packaging
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/arch-packaging.py)
+	# arch-packaging.py exits with 77 when makepkg is not installed
+	set_tests_properties(arch_packaging PROPERTIES SKIP_RETURN_CODE 77)
 	# classic-gen self-test; exits with 77 when PyYAML or the Multiversal submodule is missing
 	add_test(NAME classic_gen
 		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/classic-gen/test_gen.py

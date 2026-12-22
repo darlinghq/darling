@@ -1,0 +1,126 @@
+# Packages the install trees of a finished build. From this directory:
+#   DARLING_PREBUILT_TREES=/abs/dir DARLING_COMMIT_DATE=20261222 makepkg
+# The trees are the ones debian/rules reads from the same variable. Set CCTOOLS_INCLUDE to the
+# mach-o headers if the cctools-port submodule is not checked out.
+pkgname=darling
+pkgver=0.1.${DARLING_COMMIT_DATE:?set DARLING_COMMIT_DATE, e.g. 20261222}
+pkgrel=1
+pkgdesc='Translation layer for running macOS software on Linux'
+arch=('x86_64' 'aarch64')
+url='https://www.darlinghq.org'
+license=('GPL-3.0-or-later')
+# the other packages of Darling in the AUR; the split ones provide these unsuffixed names
+conflicts=(darling-bin darling-git darling-{cli,cli-devenv,cli-devenv-gui-common,cli-devenv-gui-stubs-common}
+	darling-{cli-extra,cli-gui-common,cli-python2-common,core,extra,ffi,gui,gui-stubs,iokitd,iosurface}
+	darling-{jsc,jsc-webkit-common,perl,pyobjc,python2,ruby,system})
+install=darling.install
+# depends comes from the files themselves, see _set_dependencies
+optdepends=('ocl-icd: OpenCL programs' 'pulse-native-provider: sound')
+# Mach-O files must stay as built, and the *.pod, .packlist, *.a, *.la and empty directories that
+# makepkg would drop are part of the guest system
+options=('!strip' '!debug' '!zipman' '!purge' 'staticlibs' 'libtool' 'emptydirs')
+PKGEXT='.pkg.tar.zst'
+
+# The components of the Debian darling and darling-extra packages. cli_dev is in neither, and its
+# framework stubs are the same paths as the gui component's frameworks.
+_components=(core system cli ffi cli_gui_common iokitd cli_dev_gui_common cli_extra gui python
+	cli_python_common pyobjc ruby perl jsc iosurface cli_dev_gui_stubs_common gui_stubs core_native)
+
+build() {
+	# prints the host library a Mach-O file loads
+	cc -O2 -I"${CCTOOLS_INCLUDE:-$startdir/../src/external/cctools-port/cctools/include}" \
+		"$startdir/../src/buildtools/elfdep.c" -o "$srcdir/elfdep"
+}
+
+package() {
+	local trees=${DARLING_PREBUILT_TREES:-} component duplicates
+	[[ $trees = /* ]] || { error 'DARLING_PREBUILT_TREES must be an absolute path'; return 1; }
+	for component in "${_components[@]}"; do
+		[[ -d $trees/$component ]] || { error "no tree for component $component in $trees"; return 1; }
+	done
+	duplicates=$(for component in "${_components[@]}"; do (cd "$trees/$component" && find . ! -type d); done | sort | uniq -d)
+	[[ -z $duplicates ]] || { error "files in more than one component:"$'\n'"$duplicates"; return 1; }
+	for component in "${_components[@]}"; do
+		cp -a "$trees/$component/." "$pkgdir/"
+	done
+	# a transfer that loses file modes (a plain CI artifact) gives a package that cannot start
+	local program machine
+	for program in bin/darlingserver libexec/darling/bin/mldr libexec/darling/usr/libexec/darling/mldr; do
+		[[ -x $pkgdir/usr/$program ]] || { error "usr/$program is not executable"; return 1; }
+	done
+	case $CARCH in
+		x86_64) machine=X86-64 ;;
+		aarch64) machine=AArch64 ;;
+	esac
+	LC_ALL=C readelf -h "$pkgdir/usr/bin/darling" | grep -q "Machine:.*$machine\$" ||
+		{ error "usr/bin/darling is not built for $CARCH"; return 1; }
+	chmod 4755 "$pkgdir/usr/bin/darling"
+	install -Dm755 "$startdir/../tools/shutdown-user.sh" "$pkgdir/usr/lib/darling/shutdown-user.sh"
+	install -Dm644 -t "$pkgdir/usr/share/licenses/darling" \
+		"$startdir/../debian/copyright" "$startdir/../THIRD-PARTY-NOTICES.md"
+	_set_dependencies
+}
+
+# Fills depends from the host libraries the packaged files load, and fails on a library it has no
+# package for. Libraries Darling can run without are depends too: pacman installs no optdepends,
+# and audio, video and Metal have to work after a plain install, as with apt and dnf (sound also
+# needs a running PulseAudio or PipeWire server).
+_set_dependencies() {
+	# sonames whose package provides "libname.so=version-64", the same on x86_64 and Arch Linux ARM
+	local -A provided=(
+		[libgcc_s.so]=libgcc [libstdc++.so]=libstdc++ [libcrypto.so]=openssl [libxml2.so]=libxml2
+		[librsvg-2.so]=librsvg [libgdk_pixbuf-2.0.so]=gdk-pixbuf2 [libgio-2.0.so]=glib2
+		[libgobject-2.0.so]=glib2 [libglib-2.0.so]=glib2 [libcairo.so]=cairo [libavcodec.so]=ffmpeg
+		[libavformat.so]=ffmpeg [libavutil.so]=ffmpeg [libswresample.so]=ffmpeg [libswscale.so]=ffmpeg
+		[libjpeg.so]=libjpeg-turbo [libpng16.so]=libpng [libtiff.so]=libtiff [libgif.so]=giflib
+		[libfreetype.so]=freetype2 [libfontconfig.so]=fontconfig [libdbus-1.so]=dbus [libEGL.so]=libglvnd
+		[libGL.so]=libglvnd [libpulse.so]=libpulse [libwayland-client.so]=wayland
+		[libwayland-cursor.so]=wayland [libxkbcommon.so]=libxkbcommon [libvulkan.so]=vulkan-icd-loader)
+	# sonames whose package provides no such name
+	local -A named=(
+		[libc.so.6]=glibc [libm.so.6]=glibc [libdl.so.2]=glibc [libpthread.so.0]=glibc [librt.so.1]=glibc
+		[ld-linux-x86-64.so.2]=glibc [ld-linux-aarch64.so.1]=glibc [libX11.so.6]=libx11 [libXext.so.6]=libxext
+		[libXrandr.so.2]=libxrandr [libXi.so.6]=libxi [libXcursor.so.1]=libxcursor [libxkbfile.so.1]=libxkbfile
+		[libGLU.so.1]=glu [libfuse.so.2]=fuse2 [libgbm.so.1]=mesa)
+	# by LLVM major; only the current one, llvm-libs, provides a soname
+	local -A llvm=([20]=llvm20-libs [21]=llvm21-libs [22]=llvm22-libs [23]='libLLVM.so=23.1-64')
+	local -A found=()
+	local macho elf iridium soname base unknown=()
+
+	macho=$(find "$pkgdir" -type f -exec sh -c \
+		'for f; do "$0" "$f" 2>/dev/null; [ $? -le 1 ] || { echo "elfdep failed on $f" >&2; exit 1; }; done' \
+		"$srcdir/elfdep" {} +) || return 1
+	# readelf fails on everything that is not ELF, so check that it found the C library
+	elf=$(LC_ALL=C find "$pkgdir" -type f -exec readelf -W -h -d {} + 2>/dev/null |
+		awk '$1 == "Class:" { class = $2 } /\(NEEDED\)/ { gsub(/[][]/, "", $NF)
+			print $NF (class == "ELF32" ? "(32-bit)" : "") }')
+	[[ $'\n'$elf$'\n' == *$'\n'libc.so.6$'\n'* ]] || { error 'the ELF files name no C library'; return 1; }
+	# Metal is built against one LLVM, whose name is compiled into it
+	iridium=$(grep -aoE 'libLLVM(-[0-9]+\.so|\.so\.[0-9]+\.[0-9]+)' \
+		"$pkgdir/usr/libexec/darling/usr/lib/darling/libiridium.dylib") ||
+		{ error 'libiridium.dylib names no LLVM library'; return 1; }
+
+	# Metal and IOSurface open these without naming them in a way elfdep reads
+	while read -r soname; do
+		# the one optdepends
+		[[ $soname != libOpenCL.so.1 ]] || continue
+		# a library of Darling's own
+		[[ -z $(find "$pkgdir" -name "$soname" -print -quit) ]] || continue
+		base=${soname%%.so.*}.so
+		if [[ $soname =~ ^libLLVM(-|\.so\.)([0-9]+) && -n ${llvm[${BASH_REMATCH[2]}]:-} ]]; then
+			found[${llvm[${BASH_REMATCH[2]}]}]=1
+		elif [[ -n ${named[$soname]:-} ]]; then
+			found[${named[$soname]}]=1
+		elif [[ $soname = *.so.* && -n ${provided[$base]:-} ]]; then
+			found["$base=${soname#*.so.}-64"]=1
+		else
+			unknown+=("$soname")
+		fi
+	done < <(printf '%s\n' "$macho" "$elf" "$iridium" libvulkan.so.1 libgbm.so.1 | sed '/^$/d' | sort -u)
+	if ((${#unknown[@]})); then
+		error "no Arch package is listed for: ${unknown[*]}"
+		return 1
+	fi
+
+	depends=(python xdg-user-dirs vulkan-driver "${!found[@]}")
+}
