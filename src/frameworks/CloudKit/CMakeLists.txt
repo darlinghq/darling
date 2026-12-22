@@ -108,6 +108,7 @@ add_framework(CloudKit
         src/CKUserIdentityLookupInfo.m
         src/CKDeviceToDeviceShareInvitationToken.m
         src/CKShare.m
+        src/CKAllowedSharingOptions.m
         src/CKBehaviorOptions.m
         src/CKPlaceholderOperation.m
         src/CKOperation.m
