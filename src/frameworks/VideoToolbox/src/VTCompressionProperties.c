@@ -79,6 +79,23 @@ const CFStringRef kVTCompressionPropertyCameraCalibrationKey_LensFrameAdjustment
 const CFStringRef kVTCompressionPropertyCameraCalibrationKey_LensIdentifier = CFSTR("LensIdentifier");
 const CFStringRef kVTCompressionPropertyCameraCalibrationKey_LensRole = CFSTR("LensRole");
 const CFStringRef kVTCompressionPropertyCameraCalibrationKey_RadialAngleLimit = CFSTR("RadialAngleLimit");
+const CFStringRef kVTAlphaChannelMode_PremultipliedAlpha = CFSTR("PremultipliedAlpha");
+const CFStringRef kVTAlphaChannelMode_StraightAlpha = CFSTR("StraightAlpha");
+const CFStringRef kVTCameraCalibrationExtrinsicOriginSource_StereoCameraSystemBaseline = CFSTR("StereoCameraSystemBaseline");
+const CFStringRef kVTCameraCalibrationLensAlgorithmKind_ParametricLens = CFSTR("ParametricLens");
+const CFStringRef kVTCameraCalibrationLensDomain_Color = CFSTR("Color");
+const CFStringRef kVTCameraCalibrationLensRole_Left = CFSTR("Left");
+const CFStringRef kVTCameraCalibrationLensRole_Mono = CFSTR("Mono");
+const CFStringRef kVTCameraCalibrationLensRole_Right = CFSTR("Right");
+const CFStringRef kVTHDRMetadataInsertionMode_Auto = CFSTR("HDRMetadataInsertionMode_Auto");
+const CFStringRef kVTHDRMetadataInsertionMode_RequestSDRRangePreservation = CFSTR("HDRMetadataInsertionMode_RequestSDRRangePreservation");
+const CFStringRef kVTHeroEye_Left = CFSTR("Left");
+const CFStringRef kVTHeroEye_Right = CFSTR("Right");
+const CFStringRef kVTProjectionKind_HalfEquirectangular = CFSTR("HalfEquirectangular");
+const CFStringRef kVTProjectionKind_ParametricImmersive = CFSTR("ParametricImmersive");
+const CFStringRef kVTProjectionKind_Rectilinear = CFSTR("Rectilinear");
+const CFStringRef kVTViewPackingKind_OverUnder = CFSTR("OverUnder");
+const CFStringRef kVTViewPackingKind_SideBySide = CFSTR("SideBySide");
 
 const CFStringRef kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration = CFSTR("MaxKeyFrameIntervalDuration");
 

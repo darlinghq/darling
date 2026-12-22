@@ -75,6 +75,23 @@ static const struct {
 	{CF_ROW(kVTCompressionPropertyCameraCalibrationKey_LensIdentifier, "LensIdentifier")},
 	{CF_ROW(kVTCompressionPropertyCameraCalibrationKey_LensRole, "LensRole")},
 	{CF_ROW(kVTCompressionPropertyCameraCalibrationKey_RadialAngleLimit, "RadialAngleLimit")},
+	{CF_ROW(kVTAlphaChannelMode_PremultipliedAlpha, "PremultipliedAlpha")},
+	{CF_ROW(kVTAlphaChannelMode_StraightAlpha, "StraightAlpha")},
+	{CF_ROW(kVTCameraCalibrationExtrinsicOriginSource_StereoCameraSystemBaseline, "StereoCameraSystemBaseline")},
+	{CF_ROW(kVTCameraCalibrationLensAlgorithmKind_ParametricLens, "ParametricLens")},
+	{CF_ROW(kVTCameraCalibrationLensDomain_Color, "Color")},
+	{CF_ROW(kVTCameraCalibrationLensRole_Left, "Left")},
+	{CF_ROW(kVTCameraCalibrationLensRole_Mono, "Mono")},
+	{CF_ROW(kVTCameraCalibrationLensRole_Right, "Right")},
+	{CF_ROW(kVTHDRMetadataInsertionMode_Auto, "HDRMetadataInsertionMode_Auto")},
+	{CF_ROW(kVTHDRMetadataInsertionMode_RequestSDRRangePreservation, "HDRMetadataInsertionMode_RequestSDRRangePreservation")},
+	{CF_ROW(kVTHeroEye_Left, "Left")},
+	{CF_ROW(kVTHeroEye_Right, "Right")},
+	{CF_ROW(kVTProjectionKind_HalfEquirectangular, "HalfEquirectangular")},
+	{CF_ROW(kVTProjectionKind_ParametricImmersive, "ParametricImmersive")},
+	{CF_ROW(kVTProjectionKind_Rectilinear, "Rectilinear")},
+	{CF_ROW(kVTViewPackingKind_OverUnder, "OverUnder")},
+	{CF_ROW(kVTViewPackingKind_SideBySide, "SideBySide")},
 };
 
 int main(void)
