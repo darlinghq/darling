@@ -25,6 +25,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <sys/types.h>
 
 // The functions shared between the files of the library are not exported.
 #define VI_PRIVATE __attribute__((visibility("hidden")))
@@ -32,6 +33,12 @@
 // binary16 (vImageLegacy.c): nearest, ties to even; a NaN comes out quiet with its top payload bits.
 VI_PRIVATE float half_to_float(uint16_t half);
 VI_PRIVATE uint16_t float_to_half(float value);
+
+// The body of vImageBoxConvolve_ARGB8888 (vImageLegacy.c) for 1 or 4 channels; returns a vImage_Error.
+struct vImage_Buffer;
+VI_PRIVATE ssize_t vImageBoxConvolveChannels(const struct vImage_Buffer *src, const struct vImage_Buffer *dest,
+    unsigned long srcOffsetToROI_X, unsigned long srcOffsetToROI_Y, uint32_t kernel_height, uint32_t kernel_width,
+    const uint8_t *backgroundColor, uint32_t flags, size_t channels);
 
 // Colour spaces the converter can convert between (by the exact matrices and curves of the named spaces).
 typedef enum {
