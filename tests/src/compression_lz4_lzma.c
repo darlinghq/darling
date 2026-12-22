@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
-// libcompression's buffer functions for COMPRESSION_LZ4 (the "bv4" block stream) and COMPRESSION_LZMA (an .xz stream
-// without a check). The vectors are what macOS 26.7.3 wrote for the two inputs below (-[NSData
+// libcompression's buffer functions for COMPRESSION_LZ4 (the "bv4" block stream), COMPRESSION_LZ4_RAW (one LZ4 block)
+// and COMPRESSION_LZMA (an .xz stream without a check), and the stream functions for COMPRESSION_LZ4. The vectors are what macOS 26.7.3 wrote for the two inputs below (-[NSData
 // compressedDataUsingAlgorithm:error:], probe vd-upstream/mac-probes/cristim/batch11b/datagen.m), so decoding them
 // checks the format, not only a round trip; the LZ4 stream of the second input has several blocks.
 //  - the vectors decode to the inputs, also into a buffer that is too small: LZ4 fills it and returns its size, LZMA
@@ -9,7 +9,8 @@
 //  - the inputs round-trip through our own encoders, and the LZ4 framing is the one macOS writes (64 KiB blocks tagged
 //    "bv41", an incompressible block stored with "bv4-", the end tag "bv4$" alone for no input; observed on macOS);
 //  - an LZMA stream starts with the .xz magic and stream flags 0 (no check);
-//  - encoding into a buffer that is too small returns 0; invalid, truncated and empty input decodes to 0 bytes.
+//  - encoding into a buffer that is too small returns 0; invalid, truncated and empty input decodes to 0 bytes;
+//  - an LZ4 stream fed in any pieces writes what the buffer encoder writes and decodes what the buffer decoder decodes.
 #include <compression.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -236,7 +237,275 @@ static void check_algorithm(compression_algorithm algorithm, const char *name, c
     free(a); free(b); free(out); free(packed); free(small); free(random);
 }
 
+// Runs a stream over in, at most in_step bytes in and out_step bytes out a call, with FINALIZE once all input is there.
+static compression_status run_stream(compression_stream_operation operation, const uint8_t *in, size_t in_len,
+                                     size_t in_step, size_t out_step, uint8_t *out, size_t cap, int finalize,
+                                     size_t *produced, size_t *consumed) {
+    compression_stream s;
+    if (compression_stream_init(&s, operation, COMPRESSION_LZ4) != COMPRESSION_STATUS_OK)
+        return COMPRESSION_STATUS_ERROR;
+    compression_status status;
+    size_t fed = 0, got = 0;
+    for (;;) {
+        size_t chunk = in_len - fed < in_step ? in_len - fed : in_step;
+        size_t window = cap - got < out_step ? cap - got : out_step;
+        // exact-sized copies, so that a read or write past the caller's buffers is caught by ASan
+        uint8_t *src = malloc(chunk), *dst = malloc(window);
+        memcpy(src, in + fed, chunk);
+        s.src_ptr = src; s.src_size = chunk;
+        s.dst_ptr = dst; s.dst_size = window;
+        status = compression_stream_process(&s, finalize && fed + chunk == in_len ? COMPRESSION_STREAM_FINALIZE : 0);
+        size_t used = chunk - s.src_size, made = window - s.dst_size;
+        memcpy(out + got, dst, made);
+        fed += used;
+        got += made;
+        free(src);
+        free(dst);
+        if (status != COMPRESSION_STATUS_OK || (used == 0 && made == 0))
+            break;
+    }
+    compression_stream_destroy(&s);
+    *produced = got;
+    *consumed = fed;
+    return status;
+}
+
+// The stream functions against the buffer functions, over one input.
+static void check_lz4_streams(const uint8_t *data, size_t size, size_t step) {
+    size_t cap = size + size / 100 + 1000, n, used;
+    uint8_t *packed = malloc(cap), *streamed = malloc(cap), *out = malloc(cap);
+    size_t packed_size = compression_encode_buffer(packed, cap, data, size, NULL, COMPRESSION_LZ4);
+    CHECK(run_stream(COMPRESSION_STREAM_ENCODE, data, size, step, step, streamed, cap, 1, &n, &used) == COMPRESSION_STATUS_END);
+    CHECK(n == packed_size && used == size && memcmp(streamed, packed, n) == 0);
+    CHECK(run_stream(COMPRESSION_STREAM_DECODE, packed, packed_size, step, step, out, cap, 1, &n, &used) == COMPRESSION_STATUS_END);
+    CHECK(n == size && used == packed_size && memcmp(out, data, size) == 0);
+    // an output that is too small is filled, and the stream is not at its end
+    if (size > 0) {
+        CHECK(run_stream(COMPRESSION_STREAM_DECODE, packed, packed_size, step, step, out, size - 1, 1, &n, &used) == COMPRESSION_STATUS_OK);
+        CHECK(n == size - 1 && memcmp(out, data, n) == 0);
+    }
+    // truncated: an error with FINALIZE, a wait for more without
+    CHECK(run_stream(COMPRESSION_STREAM_DECODE, packed, packed_size - 3, step, step, out, cap, 1, &n, &used) == COMPRESSION_STATUS_ERROR);
+    CHECK(run_stream(COMPRESSION_STREAM_DECODE, packed, packed_size - 3, step, step, out, cap, 0, &n, &used) == COMPRESSION_STATUS_OK);
+    // what follows the end tag stays with the caller
+    memset(packed + packed_size, 0x55, 16);
+    CHECK(run_stream(COMPRESSION_STREAM_DECODE, packed, packed_size + 16, step, step, out, cap, 1, &n, &used) == COMPRESSION_STATUS_END);
+    CHECK(used == packed_size && n == size);
+    free(packed); free(streamed); free(out);
+}
+
+static void check_lz4_raw(const uint8_t *data, size_t size) {
+    size_t cap = size + size / 100 + 1000;
+    uint8_t *packed = malloc(cap), *out = malloc(cap);
+    size_t n = compression_encode_buffer(packed, cap, data, size, NULL, COMPRESSION_LZ4_RAW);
+    CHECK(n > 0 && memcmp(packed, "bv4", 3) != 0);
+    CHECK(compression_decode_buffer(out, cap, packed, n, NULL, COMPRESSION_LZ4_RAW) == size && memcmp(out, data, size) == 0);
+    if (size > 1) {
+        // exact-sized and short destinations
+        uint8_t *exact = malloc(size), *half = malloc(size / 2);
+        CHECK(compression_decode_buffer(exact, size, packed, n, NULL, COMPRESSION_LZ4_RAW) == size);
+        CHECK(compression_decode_buffer(half, size / 2, packed, n, NULL, COMPRESSION_LZ4_RAW) == size / 2
+              && memcmp(half, data, size / 2) == 0);
+        CHECK(compression_encode_buffer(half, 4, data, size, NULL, COMPRESSION_LZ4_RAW) == 0);
+        free(exact); free(half);
+    }
+    free(packed); free(out);
+}
+
+// Each byte of a short stream set to five values in turn, decoded both ways: no access outside the buffers (run under ASan).
+static void check_corrupt(compression_algorithm algorithm, const uint8_t *packed, size_t size) {
+    static const uint8_t values[] = { 0x00, 0x01, 0x0f, 0xf0, 0xff };
+    uint8_t *bad = malloc(size), *out = malloc(4096);
+    for (size_t at = 0; at < size; at++)
+        for (size_t v = 0; v < sizeof values; v++) {
+            memcpy(bad, packed, size);
+            bad[at] = values[v];
+            CHECK(compression_decode_buffer(out, 4096, bad, size, NULL, algorithm) <= 4096);
+            if (algorithm == COMPRESSION_LZ4) {
+                size_t n, used;
+                run_stream(COMPRESSION_STREAM_DECODE, bad, size, 7, 11, out, 4096, 1, &n, &used);
+                CHECK(n <= 4096 && used <= size);
+            }
+        }
+    free(bad); free(out);
+}
+
+// A stream that must not decode, in a buffer of exactly its size.
+static void check_bad(compression_algorithm algorithm, const uint8_t *bytes, size_t size, int line) {
+    uint8_t *in = malloc(size), *out = malloc(2000);
+    memcpy(in, bytes, size);
+    size_t got = compression_decode_buffer(out, 2000, in, size, NULL, algorithm);
+    if (got != 0) {
+        fprintf(stderr, "FAIL line %d: buffer decoder gave %zu bytes\n", line, got);
+        failures++;
+    }
+    if (algorithm == COMPRESSION_LZ4)
+        for (size_t step = 1; step <= 4096; step *= 4096) {
+            size_t n, used;
+            if (run_stream(COMPRESSION_STREAM_DECODE, bytes, size, step, step, out, 2000, 1, &n, &used)
+                    != COMPRESSION_STATUS_ERROR) {
+                fprintf(stderr, "FAIL line %d: stream decoder with steps of %zu\n", line, step);
+                failures++;
+            }
+        }
+    free(in); free(out);
+}
+
+// Puts a block in a "bv41" frame that states the two sizes; returns the frame's length.
+static size_t frame_block(uint8_t *out, const uint8_t *block, size_t size, uint32_t plain_size, uint32_t coded_size) {
+    memcpy(out, "bv41", 4);
+    for (int i = 0; i < 4; i++) {
+        out[4 + i] = (uint8_t) (plain_size >> (8 * i));
+        out[8 + i] = (uint8_t) (coded_size >> (8 * i));
+    }
+    memcpy(out + 12, block, size);
+    memcpy(out + 12 + size, "bv4$", 4);
+    return size + 16;
+}
+
+// A framed block that states plain bytes: the stream decoder must fail having written exactly made bytes.
+static void check_stops(const uint8_t *block, size_t size, uint32_t plain, size_t made, int line) {
+    uint8_t frame[64], out[64];
+    size_t n = frame_block(frame, block, size, plain, (uint32_t) size);
+    for (size_t step = 1; step <= 4096; step *= 4096) {
+        size_t got, used;
+        compression_status status = run_stream(COMPRESSION_STREAM_DECODE, frame, n, step, step, out, sizeof out, 1, &got, &used);
+        if (status != COMPRESSION_STATUS_ERROR || got != made) {
+            fprintf(stderr, "FAIL line %d: status %d after %zu bytes with steps of %zu\n", line, (int) status, got, step);
+            failures++;
+        }
+    }
+}
+
+// After malformed data the stream stays failed, with or without COMPRESSION_STREAM_FINALIZE and with input left.
+static void check_stays_failed(void) {
+    // 256 stored bytes, then a match with offset 0 whose following bytes would make a valid block
+    static const uint8_t block[] = { 0x10, 'a', 0, 0, 1, 0x40, 'w', 'x', 'y', 'z' };
+    static uint8_t in[8 + 256 + 64], out[1024];
+    memcpy(in, "bv4-\0\1\0\0", 8);
+    memset(in + 8, 's', 256);
+    size_t n = 8 + 256 + frame_block(in + 8 + 256, block, sizeof block, 9, sizeof block);
+    compression_stream s;
+    if (compression_stream_init(&s, COMPRESSION_STREAM_DECODE, COMPRESSION_LZ4) != COMPRESSION_STATUS_OK) {
+        CHECK(!"stream init");
+        return;
+    }
+    s.src_ptr = in; s.src_size = n;
+    s.dst_ptr = out; s.dst_size = sizeof out;
+    CHECK(compression_stream_process(&s, 0) == COMPRESSION_STATUS_ERROR);
+    size_t made = sizeof out - s.dst_size;
+    CHECK(compression_stream_process(&s, 0) == COMPRESSION_STATUS_ERROR);
+    CHECK(compression_stream_process(&s, COMPRESSION_STREAM_FINALIZE) == COMPRESSION_STATUS_ERROR);
+    CHECK(sizeof out - s.dst_size == made);
+    compression_stream_destroy(&s);
+}
+
+static void check_hostile(void) {
+    // one literal, a match of four at distance 1, an empty last sequence: the valid form of the blocks below
+    static const uint8_t good[] = { 0x10, 'a', 1, 0, 0x00 };
+    static const uint8_t offset_zero[] = { 0x10, 'a', 0, 0, 0x00 };
+    static const uint8_t before_start[] = { 0x10, 'a', 2, 0, 0x00 };
+    static const uint8_t far_before_start[] = { 0x10, 'a', 0xff, 0xff, 0x00 };
+    static const uint8_t after_match[] = { 0x10, 'a', 1, 0 };
+    static const uint8_t in_offset[] = { 0x10, 'a', 1 };
+    static const uint8_t in_literals[] = { 0x50, 'a' };
+    static const uint8_t no_literal_length[] = { 0xf0 };
+    static const uint8_t endless_literals[] = { 0xf0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255 };
+    static const uint8_t endless_match[] = { 0x1f, 'a', 1, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255 };
+#define BLOCK(b) { b, sizeof b, __LINE__ }
+    static const struct { const uint8_t *bytes; size_t size; int line; } blocks[] = {
+        BLOCK(offset_zero), BLOCK(before_start), BLOCK(far_before_start), BLOCK(after_match), BLOCK(in_offset),
+        BLOCK(in_literals), BLOCK(no_literal_length), BLOCK(endless_literals), BLOCK(endless_match),
+    };
+#undef BLOCK
+    uint8_t frame[64], out[16];
+    CHECK(compression_decode_buffer(out, 16, good, sizeof good, NULL, COMPRESSION_LZ4_RAW) == 5 && memcmp(out, "aaaaa", 5) == 0);
+    size_t n = frame_block(frame, good, sizeof good, 5, sizeof good);
+    CHECK(compression_decode_buffer(out, 16, frame, n, NULL, COMPRESSION_LZ4) == 5 && memcmp(out, "aaaaa", 5) == 0);
+    for (size_t i = 0; i < sizeof blocks / sizeof blocks[0]; i++) {
+        check_bad(COMPRESSION_LZ4_RAW, blocks[i].bytes, blocks[i].size, blocks[i].line);
+        // once claiming the size the valid form has, once a large one
+        for (uint32_t claim = 5; claim <= 1000; claim += 995) {
+            n = frame_block(frame, blocks[i].bytes, blocks[i].size, claim, (uint32_t) blocks[i].size);
+            check_bad(COMPRESSION_LZ4, frame, n, blocks[i].line);
+        }
+    }
+    // every shorter part of a good frame
+    n = frame_block(frame, good, sizeof good, 5, sizeof good);
+    for (size_t size = 1; size < n; size++)
+        check_bad(COMPRESSION_LZ4, frame, size, __LINE__);
+    // sizes in the header that do not fit the block or the input
+    static const uint32_t sizes[][2] = {
+        { 4, sizeof good }, { 6, sizeof good }, { 0, sizeof good }, { 0xffffffffu, sizeof good },
+        { 5, 0 }, { 5, sizeof good - 1 }, { 5, sizeof good + 1 }, { 5, 0xffffffffu }, { 0xffffffffu, 0xffffffffu },
+    };
+    for (size_t i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
+        n = frame_block(frame, good, sizeof good, sizes[i][0], sizes[i][1]);
+        check_bad(COMPRESSION_LZ4, frame, n, __LINE__);
+    }
+    static const uint8_t stored_huge[] = { 'b', 'v', '4', '-', 0xff, 0xff, 0xff, 0xff, 'a', 'b', 'c', 'b', 'v', '4', '$' };
+    check_bad(COMPRESSION_LZ4, stored_huge, sizeof stored_huge, __LINE__);
+    check_corrupt(COMPRESSION_LZ4_RAW, good, sizeof good);
+    // the decoder stops before it writes anything a length or size does not allow
+    static const uint8_t more_literals[] = { 0x50, 'a', 'b', 'c', 'd', 'e' };
+    check_stops(in_literals, sizeof in_literals, 40, 0, __LINE__);
+    check_stops(more_literals, sizeof more_literals, 2, 0, __LINE__);
+    check_stops(good, sizeof good, 4, 1, __LINE__);
+    check_stops(good, 0, 40, 0, __LINE__);
+    check_stays_failed();
+}
+
+// The one way to reach past the 65535 a match may go back: the same 16 bytes on both sides of a long run.
+static void check_far_repeat(void) {
+    size_t size = 70032;
+    uint8_t *data = calloc(1, size);
+    for (int i = 0; i < 16; i++)
+        data[i] = data[size - 16 + i] = (uint8_t) (0xa0 + i);
+    check_lz4_raw(data, size);
+    free(data);
+}
+
+static void check_lz4_variants(void) {
+    size_t a_size, b_size, n, used;
+    uint8_t *a = input_a(&a_size), *b = input_b(&b_size);
+    uint8_t *random = malloc(70000), *out = malloc(200000);
+    uint32_t state = 2463534242u;
+    for (int i = 0; i < 70000; i++) {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        random[i] = (uint8_t) (state >> 11);
+    }
+    const uint8_t *inputs[] = { a, b, random, b, a };
+    const size_t sizes[] = { a_size, b_size, 70000, 65536, 0 };
+    for (int i = 0; i < 5; i++) {
+        check_lz4_streams(inputs[i], sizes[i], 1);
+        check_lz4_streams(inputs[i], sizes[i], 4099);
+        check_lz4_streams(inputs[i], sizes[i], 200000);
+        check_lz4_raw(inputs[i], sizes[i]);
+    }
+    // the macOS vectors, a byte at a time
+    CHECK(run_stream(COMPRESSION_STREAM_DECODE, vec_b_lz4, sizeof vec_b_lz4, 1, 1, out, 200000, 1, &n, &used) == COMPRESSION_STATUS_END);
+    CHECK(n == b_size && memcmp(out, b, b_size) == 0);
+
+    // a match that reaches into the stored block before it
+    const uint8_t cross[] = { 'b', 'v', '4', '-', 4, 0, 0, 0, 'a', 'b', 'c', 'd',
+                              'b', 'v', '4', '1', 9, 0, 0, 0, 9, 0, 0, 0, 0x00, 4, 0, 0x50, 'v', 'w', 'x', 'y', 'z',
+                              'b', 'v', '4', '$' };
+    CHECK(compression_decode_buffer(out, 100, cross, sizeof cross, NULL, COMPRESSION_LZ4) == 13);
+    CHECK(run_stream(COMPRESSION_STREAM_DECODE, cross, sizeof cross, 1, 1, out, 100, 1, &n, &used) == COMPRESSION_STATUS_END);
+    CHECK(n == 13 && memcmp(out, "abcdabcdvwxyz", 13) == 0);
+    check_corrupt(COMPRESSION_LZ4, cross, sizeof cross);
+
+    compression_stream s;
+    CHECK(compression_stream_init(&s, COMPRESSION_STREAM_DECODE, COMPRESSION_LZ4_RAW) == COMPRESSION_STATUS_ERROR);
+    free(a); free(b); free(random); free(out);
+}
+
 int main(void) {
+    check_hostile();
+    check_far_repeat();
+    check_lz4_variants();
     check_algorithm(COMPRESSION_LZ4, "LZ4", vec_a_lz4, sizeof vec_a_lz4, vec_b_lz4, sizeof vec_b_lz4);
     check_algorithm(COMPRESSION_LZMA, "LZMA", vec_a_lzma, sizeof vec_a_lzma, vec_b_lzma, sizeof vec_b_lzma);
 
