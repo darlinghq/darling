@@ -98,6 +98,26 @@ typedef struct AVEngineImpl {
 	AESnapshot *snapshot;
 } AVEngineImpl;
 
+// On a worker thread's stack. orphaned: stopped by its own thread, so no longer the engine's worker.
+typedef struct AEWorkerState {
+	AVEngineImpl *impl;
+	bool orphaned;
+} AEWorkerState;
+
+static pthread_key_t AEWorkerKey;
+static pthread_once_t AEWorkerKeyOnce = PTHREAD_ONCE_INIT;
+
+static void AEMakeWorkerKey(void)
+{
+	pthread_key_create(&AEWorkerKey, NULL);
+}
+
+static bool AEOnOwnWorker(const AVEngineImpl *impl)
+{
+	const AEWorkerState *worker = pthread_getspecific(AEWorkerKey);
+	return worker && worker->impl == impl && !worker->orphaned;
+}
+
 static AESnapshot *AESnapshotRetain(AESnapshot *snap)
 {
 	if (snap)
@@ -163,7 +183,9 @@ static void AEFillBuffer(AESnapshot *snap, AudioQueueBufferRef buf, uint32_t fra
 		} ablStorage;
 		AudioBufferList *abl = (AudioBufferList *)&ablStorage;
 
-		for (size_t i = 0; i < snap->count; i++)
+		const AEWorkerState *worker = pthread_getspecific(AEWorkerKey);
+		// No further source block is called once one of them has stopped the engine.
+		for (size_t i = 0; i < snap->count && !(worker && worker->orphaned); i++)
 		{
 			AESourceItem *item = &snap->items[i];
 			const uint32_t ch = item->channels;
@@ -298,6 +320,11 @@ static void *AEWorker(void *arg)
 {
 	AVEngineImpl *impl = arg;
 	bool first = true;
+	// After a stop on this thread the engine may be gone: the thread then owns the queue and
+	// must not touch impl again.
+	AEWorkerState state = { .impl = impl };
+	AudioQueueRef queue = NULL;
+	pthread_setspecific(AEWorkerKey, &state);
 
 	for (;;)
 	{
@@ -321,7 +348,7 @@ static void *AEWorker(void *arg)
 			pthread_mutex_unlock(&impl->bufLock);
 			break;
 		}
-		AudioQueueRef queue = impl->queue;
+		queue = impl->queue;
 		AudioQueueBufferRef freeBufs[AEBufferCount];
 		int freeIdx[AEBufferCount];
 		int nFree = 0;
@@ -344,24 +371,37 @@ static void *AEWorker(void *arg)
 		AESnapshot *snap = AESnapshotRetain(impl->snapshot);
 		pthread_mutex_unlock(&impl->renderLock);
 
-		for (int k = 0; k < nFree; k++)
+		// Without a pool here, what a source block autoreleases would live until the thread ends,
+		// when it no longer counts as the engine's worker.
+		@autoreleasepool
 		{
-			pthread_mutex_lock(&impl->bufLock);
-			const bool exiting = impl->exitWorker;
-			pthread_mutex_unlock(&impl->bufLock);
-			if (exiting)
-				break;
-
-			AEFillBuffer(snap, freeBufs[k], AEBufferFrames);
-			if (AudioQueueEnqueueBuffer(queue, freeBufs[k], 0, NULL) != noErr)
+			for (int k = 0; k < nFree; k++)
 			{
 				pthread_mutex_lock(&impl->bufLock);
-				impl->busy[freeIdx[k]] = false;
+				const bool exiting = impl->exitWorker;
 				pthread_mutex_unlock(&impl->bufLock);
+				if (exiting)
+					break;
+
+				AEFillBuffer(snap, freeBufs[k], AEBufferFrames);
+				if (state.orphaned)
+					break;
+				if (AudioQueueEnqueueBuffer(queue, freeBufs[k], 0, NULL) != noErr)
+				{
+					pthread_mutex_lock(&impl->bufLock);
+					impl->busy[freeIdx[k]] = false;
+					pthread_mutex_unlock(&impl->bufLock);
+				}
 			}
+			AESnapshotRelease(snap);
 		}
-		AESnapshotRelease(snap);
+		// Releasing the snapshot or the pool can release the last reference to the engine, which
+		// stops it on this thread.
+		if (state.orphaned)
+			break;
 	}
+	if (state.orphaned)
+		AudioQueueDispose(queue, true);
 	return NULL;
 }
 
@@ -586,6 +626,7 @@ static void AEConnectLocked(AVEngineImpl *impl, AVAudioEngine *engine, AVAudioNo
 		[self release];
 		return nil;
 	}
+	pthread_once(&AEWorkerKeyOnce, AEMakeWorkerKey);
 	pthread_mutex_init(&impl->engineLock, NULL);
 	pthread_mutex_init(&impl->renderLock, NULL);
 	pthread_mutex_init(&impl->bufLock, NULL);
@@ -778,7 +819,18 @@ static void AEConnectLocked(AVEngineImpl *impl, AVAudioEngine *engine, AVAudioNo
 	AVEngineImpl *impl = (AVEngineImpl *)_impl;
 	pthread_mutex_lock(&impl->engineLock);
 	while (impl->stopping)
+	{
+		// The thread that is stopping may be waiting for this worker to end.
+		if (AEOnOwnWorker(impl))
+		{
+			pthread_mutex_unlock(&impl->engineLock);
+			// GUESS: start fails here; the error code is the one of a failed thread creation.
+			if (outError)
+				*outError = [NSError errorWithDomain:NSOSStatusErrorDomain code:-1 userInfo:nil];
+			return NO;
+		}
 		pthread_cond_wait(&impl->stopCond, &impl->engineLock);
+	}
 	if (impl->running)
 	{
 		pthread_mutex_unlock(&impl->engineLock);
@@ -892,7 +944,15 @@ fail:
 		return;
 	pthread_mutex_lock(&impl->engineLock);
 	while (impl->stopping)
+	{
+		// As in start: the own worker must not wait. The other stop finishes the work.
+		if (AEOnOwnWorker(impl))
+		{
+			pthread_mutex_unlock(&impl->engineLock);
+			return;
+		}
 		pthread_cond_wait(&impl->stopCond, &impl->engineLock);
+	}
 	impl->running = NO;
 	if (!impl->session)
 	{
@@ -920,19 +980,30 @@ fail:
 
 	pthread_mutex_unlock(&impl->engineLock);
 
-	if (hasWorker)
+	// Called from a source block: the worker cannot join itself, and it still writes to a buffer of
+	// the queue. It disposes the queue itself once the block has returned.
+	const bool onOwnWorker = hasWorker && pthread_equal(worker, pthread_self());
+	if (onOwnWorker)
+	{
+		((AEWorkerState *)pthread_getspecific(AEWorkerKey))->orphaned = true;
+		pthread_detach(worker);
+	}
+	else if (hasWorker)
 		pthread_join(worker, NULL);
 	if (queue)
 	{
+		// No callback of this queue runs after this returns, so none can reach a freed engine.
 		AudioQueueStop(queue, true);
-		AudioQueueDispose(queue, true);
+		if (!onOwnWorker)
+			AudioQueueDispose(queue, true);
 	}
-	AESnapshotRelease(snap);
 
 	pthread_mutex_lock(&impl->engineLock);
 	impl->stopping = false;
 	pthread_cond_broadcast(&impl->stopCond);
 	pthread_mutex_unlock(&impl->engineLock);
+	// After stopping is over: releasing a node can run a dealloc that calls stop.
+	AESnapshotRelease(snap);
 }
 
 - (void)reset
