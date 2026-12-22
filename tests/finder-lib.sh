@@ -17,6 +17,8 @@ skip() { echo "SKIP: $1"; }
 
 if [ -n "${WAYLAND_DISPLAY:-}" ] && [ "${DARLING_APPKIT_BACKEND:-}" = wayland ]; then
 	display=wayland
+	# The test places windows and reads their sizes: a tiling sway would give each the whole output
+	swaymsg -q "for_window [app_id=\"$app\"] floating enable"
 	# A long-lived virtual keyboard first: a transient one leaves the seat without the keyboard capability.
 	wtype -k Shift_L -s 600000 -k Shift_L &
 	kb=$!

@@ -9,7 +9,8 @@
 # (the drags are skipped without it).
 # The Option drags need a window manager that leaves Alt drags to the window. xfwm4 takes them by default
 # (easy_click=Alt): the test sets easy_click to none while it runs, through xfconf-query, which needs the session bus
-# that xfwm4 is on (DBUS_SESSION_BUS_ADDRESS). Turn the like off yourself in other window managers.
+# that xfwm4 is on (DBUS_SESSION_BUS_ADDRESS). Turn the like off yourself in other window managers. On sway the test
+# adds a rule that makes the windows of the application floating.
 # Prints PASS/FAIL lines and exits non-zero if anything failed.
 set -u
 

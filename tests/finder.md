@@ -175,7 +175,8 @@ by the order of their names: the first icon row is 452 points up from the window
 points from its left edge (measured up from the bottom, as Wayland windows have the menu bar on top). On Wayland they
 need `VIRTUAL_POINTER` (see the header of the script); Option is held with `wtype -M alt` for the whole drag. On X11
 Option is Alt, which xfwm4 takes for moving windows by default (`easy_click=Alt`): the script sets `easy_click` to
-`none` with `xfconf-query` while it runs and puts the old value back.
+`none` with `xfconf-query` while it runs and puts the old value back. On Wayland it tells sway to make the windows
+floating (sway keeps that rule until it is restarted): tiled windows have neither their own size nor a place.
 
 The paste and trash cases also check that the folder's items have the keyboard in a new window (Command-A selects
 them, not the sidebar's rows).
