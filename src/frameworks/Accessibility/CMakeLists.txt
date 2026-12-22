@@ -18,6 +18,7 @@ add_separated_framework(Accessibility
 
     SOURCES
         src/AXCustomContent.m
+        src/AXChart.m
 
     DEPENDENCIES
         system
