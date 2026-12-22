@@ -2,9 +2,10 @@
 //
 // glFlushRenderAPPLE and glFinishRenderAPPLE (GL_APPLE_flush_render) submit and
 // finish the rendering like glFlush and glFinish: the rendering of an off-screen
-// context is in the client's memory afterwards. With no current context they
+// context is in the client's memory afterwards. With no current context (built
+// with -DTEST_NO_CURRENT_CONTEXT, as the calls are not safe on macOS) they
 // return without effect. Needs an offscreen OpenGL context (a host EGL driver).
-// CFLAGS: -framework OpenGL
+// CFLAGS: -framework OpenGL -DTEST_NO_CURRENT_CONTEXT
 #define GL_GLEXT_PROTOTYPES 1
 #include <OpenGL/OpenGL.h>
 #include <OpenGL/gl.h>
@@ -22,9 +23,12 @@ enum { W = 16, H = 8 };
 int main(void)
 {
 	CHECK(CGLGetCurrentContext() == NULL);
+#ifdef TEST_NO_CURRENT_CONTEXT
+	// Not for a Mac run: a GL call with no current context faults in some macOS processes.
 	glFlushRenderAPPLE();
 	glFinishRenderAPPLE();
 	CHECK(CGLGetCurrentContext() == NULL);
+#endif
 
 	CGLPixelFormatAttribute attrs[] = { kCGLPFAOffScreen, kCGLPFAColorSize, 32, 0 };
 	CGLPixelFormatObj format = NULL;
