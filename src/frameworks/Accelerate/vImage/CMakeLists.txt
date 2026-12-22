@@ -20,6 +20,7 @@ add_framework(vImage
         src/vImageCVImageFormat.c
         src/vImageCVConverter.c
         src/vImageLookupTable.c
+        src/vImageFloodFill.c
 
     DEPENDENCIES
         system
