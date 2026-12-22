@@ -331,7 +331,7 @@ int main(void)
         for (NSInteger gamut = 0; gamut <= 1; gamut++) {
             test_check(color_matches([cat colorWithName:@"TestUniversal" displayGamut:gamut deviceIdiom:0 appearanceName:@"NSAppearanceNameAqua"], "TestUniversal", 0.9, 0.4, 0.1, 1.0), "TestUniversal Aqua matches");
             test_check(color_matches([cat colorWithName:@"TestUniversal" displayGamut:gamut deviceIdiom:0 appearanceName:nil], "TestUniversal", 0.9, 0.4, 0.1, 1.0), "TestUniversal nil defaults to Aqua");
-            test_check([cat colorWithName:@"TestUniversal" displayGamut:gamut deviceIdiom:0 appearanceName:@"NSAppearanceNameDarkAqua"] == nil, "TestUniversal DarkAqua returns nil");
+            test_check(color_matches([cat colorWithName:@"TestUniversal" displayGamut:gamut deviceIdiom:0 appearanceName:@"NSAppearanceNameDarkAqua"], "TestUniversal", 0.9, 0.4, 0.1, 1.0), "TestUniversal DarkAqua falls back to the appearance-0 rendition");
             test_check(color_matches([cat colorWithName:@"TestAquaDark" displayGamut:gamut deviceIdiom:0 appearanceName:@"NSAppearanceNameAqua"], "TestAquaDark", 0.1, 0.2, 0.8, 1.0), "TestAquaDark Aqua matches");
             test_check(color_matches([cat colorWithName:@"TestAquaDark" displayGamut:gamut deviceIdiom:0 appearanceName:nil], "TestAquaDark", 0.1, 0.2, 0.8, 1.0), "TestAquaDark nil matches Aqua");
             test_check(color_matches([cat colorWithName:@"TestAquaDark" displayGamut:gamut deviceIdiom:0 appearanceName:@"NSAppearanceNameDarkAqua"], "TestAquaDark", 0.3, 0.9, 0.2, 0.75), "TestAquaDark DarkAqua matches");

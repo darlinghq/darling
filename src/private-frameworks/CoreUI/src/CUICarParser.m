@@ -271,7 +271,8 @@ static CGColorRef build_cgcolor_from_csi(const uint8_t *buf, size_t len)
             return -1;
     }
     uint16_t rendApp = (_slotAppearance >= 0) ? ent->tokens[_slotAppearance] : 0;
-    if (rendApp != targetApp)
+    // An appearance-0 (Any) rendition is the fallback for any other request; an exact match outranks it.
+    if (rendApp != targetApp && rendApp != 0)
         return -1;
 
     uint16_t rendIdiom = (_slotIdiom >= 0) ? ent->tokens[_slotIdiom] : 0;
@@ -280,6 +281,9 @@ static CGColorRef build_cgcolor_from_csi(const uint8_t *buf, size_t len)
                 (idiom == CUIIdiomUniversal && rendIdiom == CUIIdiomMac) ? 5 : -1;
     if (score < 0)
         return -1;
+
+    if (rendApp == targetApp)
+        score += 1000;
 
     uint16_t rendGamut = (_slotDisplayGamut >= 0) ? ent->tokens[_slotDisplayGamut] : 0;
     if ((gamut == 0 && rendGamut == 1) || (gamut == 1 && rendGamut == 2))
