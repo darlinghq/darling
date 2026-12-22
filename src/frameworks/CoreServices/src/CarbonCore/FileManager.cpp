@@ -165,7 +165,7 @@ OSStatus FSDeleteObject(const FSRef* fsref)
 	if (FSRefMakePath(fsref, path))
 	{
 		if (::unlink(path.c_str()) == -1)
-			return makeOSStatus(errno);
+			return fsSpecError(errno);
 		return noErr;
 	}
 	return fnfErr;
@@ -334,7 +334,7 @@ OSStatus FSGetCatalogInfo(const FSRef* ref, uint32_t infoBits, FSCatalogInfo* in
 		memset(infoOut, 0, sizeof(*infoOut));
 
 		if (::stat(path.c_str(), &st) != 0)
-			return makeOSStatus(errno);
+			return fsSpecError(errno);
 
 		if (infoBits & kFSCatInfoNodeFlags)
 		{
@@ -441,7 +441,7 @@ OSErr FSSetCatalogInfo(const FSRef* ref, FSCatalogInfoBitmap whichInfo, const FS
 	if (catalogInfo && (whichInfo & kFSCatInfoPermissions))
 	{
 		if (::chmod(path.c_str(), catalogInfo->permissions.mode & 07777) != 0)
-			return makeOSStatus(errno);
+			return fsSpecError(errno);
 	}
 
 	return noErr;
@@ -510,15 +510,29 @@ static std::string extractXDGValue(const char* home, const std::string& line)
 	return std::string();
 }
 
+// The File Manager result for a failed file system call. File Manager results are 16 bit (OSErr), so a POSIX error
+// number (kPOSIXErrorBase + errno) does not fit in one.
 OSErr fsSpecError(int err)
 {
 	switch (err)
 	{
 		case ENOENT: return fnfErr;
-		case EACCES: case EPERM: return permErr;
+		// QUIRK: an access the file system refuses is afpAccessDenied, not permErr, for the open, create, rename, move and
+		// delete calls. Inside Macintosh: Files gives permErr for opening with a permission the file does not allow. Evidence:
+		// black-box observation on macOS 10.14.4 (i386 and x86_64) and 26.7.3 (x86_64), on files and directories without the
+		// permission bits (tier 2). EPERM is taken to be the same (inference). Test: tests/src/file_manager_permission_errors.c
+		case EACCES: case EPERM: return afpAccessDenied;
 		case EROFS: return wPrErr;
 		case EEXIST: return dupFNErr;
-		default: return makeOSStatus(err);
+		case ENOTDIR: return dirNFErr;
+		case ENOTEMPTY: case EBUSY: case ETXTBSY: return fBsyErr;
+		case EISDIR: return notAFileErr;
+		case ENAMETOOLONG: return bdNamErr;
+		case ENOSPC: case EDQUOT: return dskFulErr;
+		case EMFILE: case ENFILE: return tmfoErr;
+		case ENOMEM: return memFullErr;
+		case EINVAL: return paramErr;
+		default: return ioErr;
 	}
 }
 
@@ -694,7 +708,7 @@ OSErr PBCreateDirectoryUnicodeSync(FSRefParam* paramBlock)
 	if (!FSRefParamMakePath(paramBlock, path))
 		return fnfErr;
 	if (mkdir(path.c_str(), 0777) == -1)
-		return makeOSStatus(errno);
+		return fsSpecError(errno);
 	
 	if (paramBlock->newRef)
 		fsRefOfItem((uint8_t*) path.c_str(), paramBlock->newRef, nullptr);
@@ -710,7 +724,7 @@ OSErr PBCreateFileUnicodeSync(FSRefParam* paramBlock)
 		return fnfErr;
 	int fd = open(path.c_str(), O_CREAT|O_EXCL, 0666);
 	if (fd == -1)
-		return makeOSStatus(errno);
+		return fsSpecError(errno);
 	close(fd);
 	
 	if (paramBlock->newRef)
@@ -783,11 +797,12 @@ OSErr FSOpenFork(const FSRef* ref, UniCharCount forkNameLength, const UniChar* f
 	fork.path = path;
 	fork.resourceFork = forkNameLength != 0;
 	fork.permissions = permissions;
+	const SInt8 access = permissions == fsRdWrShPerm ? (SInt8) fsRdWrPerm : (SInt8) (permissions & 3);
 
 	if (forkNameLength == 0)
 	{
 		int flags;
-		switch (permissions & 3)
+		switch (access)
 		{
 			case fsWrPerm: flags = O_WRONLY; break;
 			case fsRdWrPerm: flags = O_RDWR; break;
@@ -803,7 +818,7 @@ OSErr FSOpenFork(const FSRef* ref, UniCharCount forkNameLength, const UniChar* f
 		if (fork.fd == -1)
 			fork.fd = ::open(path.c_str(), flags);
 		if (fork.fd == -1)
-			return makeOSStatus(errno);
+			return fsSpecError(errno);
 
 		// A directory has no data fork.
 		struct stat st;
@@ -820,11 +835,14 @@ OSErr FSOpenFork(const FSRef* ref, UniCharCount forkNameLength, const UniChar* f
 		if (rsrcForkName.length != forkNameLength || memcmp(forkName, rsrcForkName.unicode, 2 * forkNameLength) != 0)
 			return errFSBadForkName;
 
+		// The fork is held in memory, so nothing has checked yet that the file may be written
+		if (access >= fsWrPerm && ::access(path.c_str(), W_OK) != 0)
+			return fsSpecError(errno);
 		ssize_t size = ::getxattr(path.c_str(), "com.apple.ResourceFork", nullptr, 0, 0, 0);
-		if (size < 0 && errno == ENOATTR && (permissions & 3) >= fsWrPerm)
+		if (size < 0 && errno == ENOATTR && access >= fsWrPerm)
 			size = 0;
 		else if (size < 0)
-			return (errno == ENOATTR) ? eofErr : makeOSStatus(errno);
+			return (errno == ENOATTR) ? eofErr : fsSpecError(errno);
 		fork.data.resize(size);
 		if (size > 0 && ::getxattr(path.c_str(), "com.apple.ResourceFork", fork.data.data(), size, 0, 0) != size)
 			return ioErr;
@@ -870,7 +888,7 @@ OSErr FSGetForkSize(FSIORefNum forkRefNum, SInt64* forkSize)
 
 	struct stat st;
 	if (::fstat(it->second.fd, &st) != 0)
-		return makeOSStatus(errno);
+		return fsSpecError(errno);
 	*forkSize = st.st_size;
 	return noErr;
 }
@@ -1155,7 +1173,7 @@ OSErr FSWriteFork(FSIORefNum forkRefNum, UInt16 positionMode, SInt64 positionOff
 	OpenFork& fork = it->second;
 	const bool inMemory = fork.fd == -1;
 	// a resource fork is in memory and is written there, when it was opened for writing
-	if (inMemory && (!fork.resourceFork || (fork.permissions & 3) < fsWrPerm))
+	if (inMemory && (!fork.resourceFork || (fork.permissions != fsRdWrShPerm && (fork.permissions & 3) < fsWrPerm)))
 		return wrPermErr;
 	const SInt64 size = forkSize(fork);
 	if (size < 0)
@@ -1197,7 +1215,7 @@ OSErr FSSetForkSize(FSIORefNum forkRefNum, UInt16 positionMode, SInt64 positionO
 
 	OpenFork& fork = it->second;
 	const bool inMemory = fork.fd == -1;
-	if (inMemory && (!fork.resourceFork || (fork.permissions & 3) < fsWrPerm))
+	if (inMemory && (!fork.resourceFork || (fork.permissions != fsRdWrShPerm && (fork.permissions & 3) < fsWrPerm)))
 		return wrPermErr;
 	const SInt64 size = forkSize(fork);
 	if (size < 0)
@@ -1282,7 +1300,7 @@ OSErr FSReadFork(FSIORefNum forkRefNum, UInt16 positionMode, SInt64 positionOffs
 			{
 				if (errno == EINTR)
 					continue;
-				return makeOSStatus(errno);
+				return fsSpecError(errno);
 			}
 			if (n == 0)
 				break;
@@ -1354,7 +1372,7 @@ OSErr FSOpenIterator(const FSRef* container, FSIteratorFlags iteratorFlags, FSIt
 
 	struct stat st;
 	if (::stat(path.c_str(), &st) != 0)
-		return wantSubtree ? errFSBadIteratorFlags : (errno == ENOENT) ? fnfErr : makeOSStatus(errno);
+		return wantSubtree ? errFSBadIteratorFlags : fsSpecError(errno);
 	if (wantSubtree && (!S_ISDIR(st.st_mode) || !isVolumeRootDirectory(path, st)))
 		return errFSBadIteratorFlags;
 	if (!S_ISDIR(st.st_mode))
@@ -1366,7 +1384,7 @@ OSErr FSOpenIterator(const FSRef* container, FSIteratorFlags iteratorFlags, FSIt
 
 	DIR* dir = ::opendir(path.c_str());
 	if (!dir)
-		return makeOSStatus(errno);
+		return fsSpecError(errno);
 	while (struct dirent* entry = ::readdir(dir))
 	{
 		if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0)
@@ -1589,7 +1607,7 @@ OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefN
 		const struct statfs& sf = vol.info;
 		struct stat st;
 		if (::stat(vol.mountPoint.c_str(), &st) != 0)
-			return makeOSStatus(errno);
+			return fsSpecError(errno);
 
 		if (whichInfo & kFSVolInfoCreateDate)
 			info->createDate = Darling::time_tToUTC(st.st_ctime);
@@ -2076,7 +2094,7 @@ extern "C" OSStatus FSMoveObjectSync(const FSRef *source, const FSRef *destinati
 	{
 		if (errno == EXDEV)
 			return diffVolErr;
-		return makeOSStatus(errno);
+		return fsSpecError(errno);
 	}
 
 	if (newRef)
@@ -2145,7 +2163,7 @@ extern "C" OSErr FSCreateFileUnicode(const FSRef* parentRef, UniCharCount nameLe
 
 	int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0666);
 	if (fd == -1)
-		return errno == EEXIST ? dupFNErr : makeOSStatus(errno);
+		return fsSpecError(errno);
 	close(fd);
 
 	if (newSpec)
@@ -2279,7 +2297,7 @@ extern "C" OSStatus FSMoveObjectToTrashSync(const FSRef* source, FSRef* target, 
 	if (trash.empty())
 		return fnfErr;
 	if (mkdir(trash.c_str(), 0700) != 0 && errno != EEXIST)
-		return makeOSStatus(errno);
+		return fsSpecError(errno);
 
 	std::string name = srcPath.substr(srcPath.rfind('/') + 1);
 	if (name.empty())
@@ -2624,7 +2642,7 @@ OSErr FSpCreate(const FSSpec* spec, OSType creator, OSType fileType, ScriptCode 
 		return dirNFErr;
 	int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0666);
 	if (fd < 0)
-		return errno == EEXIST ? dupFNErr : fsSpecError(errno);
+		return fsSpecError(errno);
 	::close(fd);
 
 	FInfo info;

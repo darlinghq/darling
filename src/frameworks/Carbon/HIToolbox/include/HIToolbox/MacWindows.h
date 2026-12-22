@@ -318,6 +318,7 @@ Boolean IsWindowUpdatePending(WindowRef window);
 Boolean IsWindowHilited(WindowRef window);
 RgnHandle GetGrayRgn(void);
 RgnHandle LMGetGrayRgn(void);
+void LMSetGrayRgn(RgnHandle value);
 WindowRef LMGetGhostWindow(void);
 void LMSetGhostWindow(WindowRef value);
 long PinRect(const Rect* theRect, Point thePt);
@@ -347,6 +348,7 @@ void SetWRefCon(WindowRef window, long data);
 // The picture the Window Manager draws in the content region instead of generating an update event (32-bit only, deprecated)
 void SetWindowPic(WindowRef window, PicHandle pic);
 PicHandle GetWindowPic(WindowRef window);
+SInt16 GetWVariant(WindowRef window);
 OSStatus SetThemeWindowBackground(WindowRef window, SInt16 brush, Boolean update);
 void BeginUpdate(WindowRef window);
 void EndUpdate(WindowRef window);

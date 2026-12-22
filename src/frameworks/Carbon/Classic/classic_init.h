@@ -49,5 +49,10 @@ void classic_FreeDialog(int16_t id);
 /* DebugStr(message): hands a message to the debugger. There is none in Darling's classic environment, and a Macintosh without a debugger
    installed ignores the call, so it returns at once (GUESS C80) */
 void classic_DebugStr(const uint8_t *message);
+/* Debugger(): the same, with no message */
+void classic_Debugger(void);
+
+/* ParamText, with the strings also in the low-memory global DAStrings */
+void classic_ParamText(const uint8_t *p0, const uint8_t *p1, const uint8_t *p2, const uint8_t *p3);
 
 #endif

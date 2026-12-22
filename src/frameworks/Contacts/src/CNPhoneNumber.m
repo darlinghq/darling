@@ -20,6 +20,17 @@
 #import <Contacts/CNPhoneNumber.h>
 #import <darling-stub-forwarding.h>
 
+// The strings are the ones Apple's library holds, read with dlsym.
+// Test: tests/src/contacts_key_constants.m
+NSString * const CNLabelPhoneNumberAppleWatch = @"Apple Watch";
+NSString * const CNLabelPhoneNumberHomeFax = @"_$!<HomeFAX>!$_";
+NSString * const CNLabelPhoneNumberMain = @"_$!<Main>!$_";
+NSString * const CNLabelPhoneNumberMobile = @"_$!<Mobile>!$_";
+NSString * const CNLabelPhoneNumberOtherFax = @"_$!<OtherFAX>!$_";
+NSString * const CNLabelPhoneNumberPager = @"_$!<Pager>!$_";
+NSString * const CNLabelPhoneNumberWorkFax = @"_$!<WorkFAX>!$_";
+NSString * const CNLabelPhoneNumberiPhone = @"iPhone";
+
 // The implementation is 64-bit only: the instance variable is declared in the @implementation, which the
 // legacy runtime of the 32-bit slice cannot do (same as ASWebAuthenticationSessionRequest). The 32-bit slice
 // keeps the forwarding stub, and the public header declares no instance variables.

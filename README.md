@@ -58,7 +58,9 @@ Interested in sponsoring Darling? [Support us on Open Collective](https://openco
 
 ## Install
 
-Official packages for some distributions are available under [releases](https://github.com/darlinghq/darling/releases).
+The recommended way to install Darling is a [nightly build](https://downloads.darlinghq.org/#/nightly/), prebuilt for x86-64 and arm64. See [Installing Darling](https://docs.darlinghq.org/build-instructions.html#install-a-nightly-build) for the libraries it needs and the installation steps.
+
+Official packages for some distributions are available under [releases](https://github.com/darlinghq/darling/releases). They are updated less often.
 
 ### Community Packages
 
@@ -95,7 +97,7 @@ On x86_64 hosts, Darling can also run 32-bit PowerPC programs. Configure with `-
 
 Darling has support for DPREFIXes, which are very similar to WINEPREFIXes. They are virtual “chroot” environments with a macOS-like filesystem structure, where you can install software safely. The default DPREFIX location is `~/.darling`, but this can be changed by exporting an identically named environment variable set to an absolute path. A prefix is automatically created and initialized on first use.
 
-Please note that we use `overlayfs` for creating prefixes, and so we cannot support putting prefix on a filesystem like NFS or eCryptfs. In particular, the default prefix location won't work if you have an encrypted home directory.
+Please note that we use `overlayfs` for creating prefixes, and it doesn't work with every filesystem. In particular, it can't be used on NFS or eCryptfs, which some encrypted home directories use. When the overlay can't be mounted, Darling offers to use `fuse-overlayfs` or a copy of the system image instead. See [File System Support](https://docs.darlinghq.org/common-issues.html#file-system-support).
 
 ### Prefix commands
 

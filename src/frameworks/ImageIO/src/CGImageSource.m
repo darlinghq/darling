@@ -13,6 +13,23 @@
 #include <CarbonCore/MacErrors.h>
 #include <string.h>
 
+// The strings are the ones Apple's library holds, read with dlsym.
+// Test: tests/src/imageio_format_constants.m
+const CFStringRef kCGComputeHDRStats = CFSTR("kCGComputeHDRStats");
+const CFStringRef kCGImageAnimationDelayTime = CFSTR("DelayTime");
+const CFStringRef kCGImageAnimationLoopCount = CFSTR("LoopCount");
+const CFStringRef kCGImageAnimationStartIndex = CFSTR("StartIndex");
+const CFStringRef kCGImageAuxiliaryDataInfoColorSpace = CFSTR("kCGImageAuxiliaryDataInfoColorSpace");
+const CFStringRef kCGImageAuxiliaryDataTypePortraitEffectsMatte = CFSTR("kCGImageAuxiliaryDataTypePortraitEffectsMatte");
+const CFStringRef kCGImageAuxiliaryDataTypeSemanticSegmentationGlassesMatte = CFSTR("kCGImageAuxiliaryDataTypeSemanticSegmentationGlassesMatte");
+const CFStringRef kCGImageAuxiliaryDataTypeSemanticSegmentationHairMatte = CFSTR("kCGImageAuxiliaryDataTypeSemanticSegmentationHairMatte");
+const CFStringRef kCGImageAuxiliaryDataTypeSemanticSegmentationSkinMatte = CFSTR("kCGImageAuxiliaryDataTypeSemanticSegmentationSkinMatte");
+const CFStringRef kCGImageAuxiliaryDataTypeSemanticSegmentationSkyMatte = CFSTR("kCGImageAuxiliaryDataTypeSemanticSegmentationSkyMatte");
+const CFStringRef kCGImageAuxiliaryDataTypeSemanticSegmentationTeethMatte = CFSTR("kCGImageAuxiliaryDataTypeSemanticSegmentationTeethMatte");
+const CFStringRef kCGImageProviderPreferredTileHeight = CFSTR("kCGImageProviderPreferredTileHeight");
+const CFStringRef kCGImageProviderPreferredTileWidth = CFSTR("kCGImageProviderPreferredTileWidth");
+const CFStringRef kCGImageSourceGenerateImageSpecificLumaScaling = CFSTR("kCGImageSourceGenerateImageSpecificLumaScaling");
+
 const CFStringRef kCGImageSourceCreateThumbnailFromImageAlways = CFSTR("kCGImageSourceCreateThumbnailFromImageAlways");
 const CFStringRef kCGImageSourceCreateThumbnailFromImageIfAbsent = CFSTR("kCGImageSourceCreateThumbnailFromImageIfAbsent");
 const CFStringRef kCGImageSourceCreateThumbnailWithTransform = CFSTR("kCGImageSourceCreateThumbnailWithTransform");

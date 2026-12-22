@@ -185,6 +185,13 @@ TISInputSourceRef TISCopyCurrentASCIICapableKeyboardLayoutInputSource(void)
 	return TISCopyCurrentKeyboardLayoutInputSource();
 }
 
+// Darling has no input methods, so no input method can override the keyboard layout: NULL, which
+// is also the documented result when there is no override.
+TISInputSourceRef TISCopyInputMethodKeyboardLayoutOverride(void)
+{
+	return NULL;
+}
+
 TISInputSourceRef TISCopyInputSourceForLanguage(CFStringRef language)
 {
 	return TISCopyCurrentKeyboardLayoutInputSource();
