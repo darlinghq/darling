@@ -16,7 +16,10 @@ add_framework(Calculate
         src/Calculate.c
         src/CalculateKeys.m
         src/CalculateResult.m
-        src/CalculateKeys.m
+        src/CalculateTerm.m
+        src/CalculateUnit.m
+        src/CalculateUnitCollection.m
+        src/CalculateCurrencyCache.m
 
     DEPENDENCIES
         system
