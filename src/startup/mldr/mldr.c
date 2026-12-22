@@ -909,6 +909,11 @@ int __mldr_create_rpc_socket(void) {
 		goto err_out;
 	}
 
+	// only darlingserver sends to this socket; the kernel then drops datagrams from any other sender
+	if (connect(fd, (const struct sockaddr*)&__dserver_socket_address_data, sizeof(__dserver_socket_address_data)) < 0) {
+		goto err_out;
+	}
+
 out:
 	return fd;
 

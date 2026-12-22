@@ -82,6 +82,26 @@ static int16_t mock_PBGetCatInfoSync(void *pb)
 	return r;
 }
 
+/* the System Folder's directory ID comes by way of its path (an FSRef, then the nodeID at offset 8 of its catalog information) */
+static int32_t mock_FSPathMakeRef(const uint8_t *path, void *ref, uint8_t *is_directory)
+{
+	(void)path;
+	(void)is_directory;
+	memset(ref, 0, 80);
+	return cat_answers ? 0 : -43;
+}
+
+static int16_t mock_FSGetCatalogInfo(const void *ref, uint32_t which, void *info, void *name, void *spec, void *parent)
+{
+	(void)ref;
+	(void)which;
+	(void)name;
+	(void)spec;
+	(void)parent;
+	memcpy((uint8_t *)info + 8, &mock_slot, sizeof mock_slot);
+	return 0;
+}
+
 static int16_t mock_PBHGetFInfoSync(void *pb)
 {
 	int16_t r = record("PBHGetFInfoSync", pb);
@@ -204,7 +224,7 @@ void (*classic_glue_import(const char *name))(void)
 		E(PBSetCatInfoSync), E(PBDirCreateSync), E(PBCatMoveSync), E(PBHGetVInfoSync), E(PBFlushVolSync),
 		E(PBUnmountVol), E(HGetVol), E(FSMakeFSSpec), E(PBHOpenDenySync), E(PBHCopyFileSync), E(PBHMoveRenameSync),
 		E(PBHGetDirAccessSync), E(PBHSetDirAccessSync), E(PBExchangeFilesSync), E(PBHMapIDSync), E(PBHMapNameSync), E(PBGetFCBInfoSync),
-		E(PBHOpenRFDenySync), E(PBAllocContigSync), E(PBSetFPosSync),
+		E(PBHOpenRFDenySync), E(PBAllocContigSync), E(PBSetFPosSync), E(FSPathMakeRef), E(FSGetCatalogInfo),
 		E(FSpOpenDF), E(GetEOF), E(SetFPos), E(FSRead), E(FSClose) };
 	size_t i;
 

@@ -550,9 +550,11 @@
 [submodule "src/external/swift-atomics"]
 	path = src/external/swift-atomics
 	url = ../swift-atomics.git
+	branch = darling
 [submodule "src/external/swift-async-algorithms"]
 	path = src/external/swift-async-algorithms
 	url = ../swift-async-algorithms.git
+	branch = darling
 [submodule "src/external/darling-ascript"]
 	path = src/external/darling-ascript
 	url = ../darling-ascript.git

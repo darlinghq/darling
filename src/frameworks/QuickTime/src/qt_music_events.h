@@ -50,6 +50,7 @@ struct qt_music_event {
     uint16_t controller;
     uint8_t kind;
     uint8_t velocity;     /* notes only */
+    uint32_t offset;      /* of the event in the parsed data */
 };
 
 struct qt_music_events {
@@ -69,6 +70,14 @@ size_t qt_music_parse_header(const uint8_t *data, size_t length,
 __attribute__((visibility("hidden")))
 int qt_music_parse_sample(const uint8_t *data, size_t length, double start,
                           struct qt_music_events *out);
+
+/* The length in bytes, with the end marker, of a sequence that must end in
+ * one, and in *duration the sum of its rests. Stops reading at limit bytes.
+ * Returns 0 for a sequence with no end marker before an event that is not
+ * whole or not known. */
+__attribute__((visibility("hidden")))
+size_t qt_music_sequence_length(const uint8_t *data, size_t limit,
+                                double *duration);
 
 /* The MIDI pan position (0 left, 64 centre, 127 right) of a pan controller
  * value: 1.0 to 2.0 (256..512) is left to right (QuickTime Music
