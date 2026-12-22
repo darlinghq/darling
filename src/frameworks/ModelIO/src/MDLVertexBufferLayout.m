@@ -18,28 +18,61 @@
 */
 
 #import <ModelIO/MDLVertexBufferLayout.h>
-#import <darling-stub-forwarding.h>
+#import "MDLInternal.h"
+
+#ifdef __LP64__
+@implementation MDLVertexBufferLayout {
+    NSUInteger _stride;
+}
+
+- (instancetype)init
+{
+    return [self initWithStride:0];
+}
+
+- (instancetype)initWithStride:(NSUInteger)stride
+{
+    if ((self = [super init]))
+        _stride = stride;
+    return self;
+}
+
+- (NSUInteger)stride
+{
+    return _stride;
+}
+
+- (void)setStride:(NSUInteger)stride
+{
+    _stride = stride;
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    return [[MDLVertexBufferLayout allocWithZone:zone] initWithStride:_stride];
+}
+
+- (BOOL)isEqual:(id)object
+{
+    return object == self || ([object isKindOfClass:[MDLVertexBufferLayout class]] &&
+                              _stride == ((MDLVertexBufferLayout *) object)->_stride);
+}
+
+- (NSUInteger)hash
+{
+    return _stride;
+}
+
+MDL_STUB_FORWARDING
+
+@end
+
+#else
 
 @implementation MDLVertexBufferLayout
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-- (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    DarlingStubForwardInvocation(self, anInvocation);
-}
-
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    DarlingStubForwardInvocation(self, anInvocation);
-}
+MDL_STUB_FORWARDING
 
 @end
+
+#endif

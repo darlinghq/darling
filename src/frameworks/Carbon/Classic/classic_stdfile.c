@@ -15,6 +15,7 @@
 #include "classic_internal.h"
 #include "classic_late.h"
 #include "classic_mem.h"
+#include "classic_nav.h"
 #include "classic_toolbox.h"
 
 #define TYPE_FSS 0x66737320u        /* 'fss ' */
@@ -34,15 +35,6 @@ enum {
 	HOOK_FIRST_CALL = -1, HOOK_LAST_CALL = -2,
 };
 
-/* The structures of Navigation Services that are used, as Navigation.h lays them out (2-byte packing) */
-enum {
-	NAVOPT_SIZE = 1570, NAVOPT_VERSION = 0, NAVOPT_FLAGS = 2, NAVOPT_SAVEDNAME = 1034, NAVOPT_MESSAGE = 1290, NAVOPT_BUFFER = 1600,
-	NAVREPLY_VALID = 2, NAVREPLY_REPLACING = 3, NAVREPLY_SELECTION = 6, NAVREPLY_SIZE = 256, NAVREPLY_BUFFER = 512,
-	NAVINFO_ISFOLDER = 2, NAVINFO_CREATED = 4, NAVINFO_MODIFIED = 8, NAVINFO_DATASIZE = 16, NAVINFO_TYPE = 24,
-	NAVINFO_CREATOR = 28, NAVINFO_FLAGS = 32,
-	NAVTYPELIST_COUNT = 6, NAVTYPELIST_TYPES = 8,
-};
-
 typedef uint8_t (*sf_filter_fn)(void *pb);
 typedef uint8_t (*sf_filter_yd_fn)(void *pb, void *your_data);
 typedef int16_t (*sf_hook_fn)(int16_t item, void *dialog);
@@ -50,12 +42,6 @@ typedef int16_t (*sf_hook_yd_fn)(int16_t item, void *dialog, void *your_data);
 typedef uint8_t (*sf_modal_fn)(void *dialog, void *event, int16_t *item);
 
 #ifdef CLASSIC_LATE_BIND
-CLASSIC_LATE(int16_t, NavGetFile, (const void *location, void *reply, const void *options, void *event, void *preview, void *filter,
-	void *types, void *user_data), (location, reply, options, event, preview, filter, types, user_data))
-CLASSIC_LATE(int16_t, NavPutFile, (const void *location, void *reply, const void *options, void *event, uint32_t type, uint32_t creator,
-	void *user_data), (location, reply, options, event, type, creator, user_data))
-CLASSIC_LATE(int16_t, NavDisposeReply, (void *reply), (reply))
-CLASSIC_LATE(int16_t, NavGetDefaultDialogOptions, (void *options), (options))
 CLASSIC_LATE(int16_t, AEGetNthPtr, (const void *list, int32_t index, uint32_t desired, uint32_t *keyword, uint32_t *type, void *ptr,
 	int32_t maximum, int32_t *actual), (list, index, desired, keyword, type, ptr, maximum, actual))
 CLASSIC_LATE(int16_t, AEGetDescData, (const void *desc, void *ptr, int32_t maximum), (desc, ptr, maximum))
@@ -81,6 +67,7 @@ struct request {
 	int package;                   /* a call of the Dialog Manager's package (SF*GetFile, SF*PutFile, Custom*): always its dialog */
 	void *your_data;
 	uint8_t *pb, *pb_name;         /* the CInfoPBRec and the name it points at, in memory the 68K can reach */
+	uint8_t *live_reply;           /* the program's StandardFileReply, which describes the selection while its dialog hook runs */
 	const struct classic_glue_env *env;
 };
 
@@ -238,6 +225,10 @@ CLASSIC_LATE_VOID(FrameRect, (const void *rect), (rect))
 CLASSIC_LATE_VOID(InvertRect, (const void *rect), (rect))
 CLASSIC_LATE_VOID(PaintRect, (const void *rect), (rect))
 CLASSIC_LATE_VOID(ClipRect, (const void *rect), (rect))
+CLASSIC_LATE(void *, NewRgn, (void), ())
+CLASSIC_LATE_VOID(GetClip, (void *region), (region))
+CLASSIC_LATE_VOID(SetClip, (const void *region), (region))
+CLASSIC_LATE_VOID(DisposeRgn, (void *region), (region))
 CLASSIC_LATE_VOID(MoveTo, (int16_t h, int16_t v), (h, v))
 CLASSIC_LATE_VOID(DrawString, (const uint8_t *text), (text))
 CLASSIC_LATE(int16_t, PBGetCatInfoSync, (void *pb), (pb))
@@ -558,7 +549,10 @@ static void draw_directory(const uint8_t *box, const struct sfdlg *s)
 static void draw_list(const uint8_t *box, const struct sfdlg *s)
 {
 	int row, rows = (rect_at(box, 2) - rect_at(box, 0) - 2) / ROW_H;
+	void *clip = NewRgn();  /* the port keeps its clip region after the call: the box clips only the list's own drawing */
 
+	if (clip != NULL)
+		GetClip(clip);
 	ClipRect(box);
 	EraseRect(box);
 	FrameRect(box);
@@ -579,6 +573,10 @@ static void draw_list(const uint8_t *box, const struct sfdlg *s)
 			rect_set(line, top, rect_at(box, 1) + 1, top + ROW_H, rect_at(box, 3) - 1);
 			InvertRect(line);
 		}
+	}
+	if (clip != NULL) {
+		SetClip(clip);
+		DisposeRgn(clip);
 	}
 }
 
@@ -831,8 +829,18 @@ static int process_item(struct sfdlg *s, int item)
 		s->good = 1;
 		return 1;
 	}
-	if (s->sel < 0 || s->sel >= s->count)
-		return 0;
+	if (s->sel < 0 || s->sel >= s->count) {
+		/* Open with nothing selected. The dialog has the button dimmed then (Inside Macintosh: Files, Standard File Package, "Selecting
+		   Volumes and Directories": a dialog that lets the user choose the folder shown has the hook enable it), so the item comes here only
+		   when a dialog hook enabled the button. The hook was passed the item, as for any item ModalDialog returns ("Writing a Dialog Hook
+		   Function"), and answered it as the Open item: the dialog is done, and its choice is the folder shown, with no name. */
+		if (rq->hook == NULL && rq->hook_yd == NULL)
+			return 0;
+		s->chosen[0] = 0;
+		s->chosen_type = 0;
+		s->good = 1;
+		return 1;
+	}
 	if (s->entries[s->sel].is_dir) {
 		s->dir = s->entries[s->sel].dir_id;
 		show_directory(s);
@@ -857,6 +865,9 @@ static int16_t call_hook_dialog(const struct request *rq, int16_t item, void *di
 static void *make_dialog(struct sfdlg *s)
 {
 	struct request *rq = s->rq;
+	/* where is the upper-left corner of the dialog: the point (-1,-1) of CustomGetFile and CustomPutFile centers it on the screen (Inside Macintosh: Files,
+	   Standard File Package), and so does 0 here (the calls that take no place) */
+	int centered = rq->where == 0 || (rq->custom && rq->where == 0xFFFFFFFFu);
 	void *dialog = NULL;
 	uint8_t bounds[8], title[1] = { 0 };
 	int height = 0, top = rq->where >> 16 & 0xFFFF, left = rq->where & 0xFFFF;
@@ -868,7 +879,7 @@ static void *make_dialog(struct sfdlg *s)
 		items = make_items(s, &height);
 		if (items == NULL)
 			return NULL;
-		if (rq->where == 0) {
+		if (centered) {
 			top = 60;
 			left = 40;
 		}
@@ -879,11 +890,43 @@ static void *make_dialog(struct sfdlg *s)
 			return NULL;
 		}
 	}
-	if (rq->where == 0)
+	if (centered)
 		RepositionWindow(GetDialogWindow(dialog), NULL, WIN_CENTER_ON_MAIN_SCREEN);
 	else if (rq->dialog_id != 0)
 		MoveWindow(GetDialogWindow(dialog), (int16_t)left, (int16_t)top, 0);
 	return dialog;
+}
+
+/* While the dialog hook of an enhanced call (StandardGetFile, CustomGetFile and the put calls) runs, the reply record describes the selection:
+   sfFile is the selected item (its parent is the folder shown) with sfIsFolder or sfIsVolume set, and with nothing selected it has the folder shown
+   as its parent and an empty name (Inside Macintosh: Files, Standard File Package: sfIsFolder and sfIsVolume are meaningful only during a dialog
+   hook, and the directory selection hook takes the folder shown from sfFile.parID). The hook reaches it through the data pointer of the Custom calls. */
+static void sync_live_reply(const struct sfdlg *s)
+{
+	uint8_t *reply = s->rq->live_reply;
+	const struct entry *e = s->sel >= 0 && s->sel < s->count ? &s->entries[s->sel] : NULL;
+	uint8_t *file;
+
+	if (reply == NULL)
+		return;
+	file = reply + STD_FILE;
+	memset(file, 0, FSSPEC_SIZE);
+	classic_put32(reply + STD_TYPE, 0);
+	classic_put16(file + FSS_VREF, (uint16_t)s->vol);
+	classic_put32(file + FSS_PARID, (uint32_t)s->dir);
+	if (e != NULL) {
+		memcpy(file + FSS_NAME, e->name, e->name[0] + 1u);
+		if (!s->rq->put && !e->is_dir)
+			classic_put32(reply + STD_TYPE, e->type);
+	}
+	reply[STD_ISFOLDER] = e != NULL && e->is_dir;
+	reply[STD_ISVOLUME] = 0;
+}
+
+static int16_t call_hook_synced(const struct sfdlg *s, int16_t item)
+{
+	sync_live_reply(s);
+	return call_hook_dialog(s->rq, item, s->dialog);
 }
 
 /* Runs the Standard File dialog of the Dialog Manager (a hook, a modal filter or a dialog ID was given); returns 1 with the choice in spec */
@@ -935,22 +978,33 @@ static int run_dialog_manager(struct request *rq, uint8_t spec[FSSPEC_SIZE], uin
 		if (get_text(&s, s.it_name, text) && text[0] != 0)
 			SelectDialogItemText(s.dialog, (int16_t)s.it_name, 0, 255);
 	}
-	call_hook_dialog(rq, HOOK_FIRST_CALL, s.dialog);
+	call_hook_synced(&s, HOOK_FIRST_CALL);
 	ShowWindow(GetDialogWindow(s.dialog));
 	SelectWindow(GetDialogWindow(s.dialog));
 	for (;;) {
 		item = 0;
 		ModalDialog((void *)(uintptr_t)sf_modal_filter, &item);
-		item = call_hook_dialog(rq, item, s.dialog);
+		item = call_hook_synced(&s, item);
 		if (process_item(&s, item))
 			break;
 		s.enter = 0;
 	}
-	call_hook_dialog(rq, HOOK_LAST_CALL, s.dialog);
+	call_hook_synced(&s, HOOK_LAST_CALL);
 	current_dialog = NULL;
 	DisposeDialog(s.dialog);
-	made = s.good ? FSMakeFSSpec(s.vol, s.dir, s.chosen, spec) : -1;
-	if (s.good && (made == 0 || made == FNF_ERR) && spec[FSS_NAME] != 0) {
+	if (s.good && s.chosen[0] == 0) {
+		/* the folder shown, as a specification with no name (an item of that folder with the empty name) */
+		memset(spec, 0, FSSPEC_SIZE);
+		classic_put16(spec + FSS_VREF, (uint16_t)s.vol);
+		classic_put32(spec + FSS_PARID, (uint32_t)s.dir);
+		ok = 1;
+		*replacing = 0;
+		*type = 0;
+		made = 0;
+	} else {
+		made = s.good ? FSMakeFSSpec(s.vol, s.dir, s.chosen, spec) : -1;
+	}
+	if (!ok && s.good && (made == 0 || made == FNF_ERR) && spec[FSS_NAME] != 0) {
 		ok = 1;
 		*replacing = rq->put && name_exists(&s, s.chosen);
 		*type = s.chosen_type;
@@ -1099,6 +1153,7 @@ static void ask(struct request *rq, uint8_t *reply, int standard)
 
 	if (reply == NULL)
 		return;
+	rq->live_reply = standard ? reply : NULL;
 	if (!run_dialog(rq, spec, &type, &flags, &replacing)) {
 		memset(reply, 0, standard ? STD_SIZE : SFREPLY_SIZE);
 		return;

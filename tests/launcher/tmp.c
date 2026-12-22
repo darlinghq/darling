@@ -146,6 +146,36 @@ int main(void)
 	CHECK(!launcherLinkPrefixTmp(file, cache));
 	CHECK(!launcherLinkPrefixTmp(prefix, "relative"));
 
+	// Fresh NonRoot setup precedes the server's copy of the lower tree.
+	{
+		char p[512];
+		dir("fresh", 0700);
+		dir("fresh/private", 0755);
+		dir("fresh/private/var", 0755);
+		at(p, sizeof(p), "fresh");
+		CHECK(launcherCreateCopyTmpDirs(p));
+		CHECK(launcherEnsureSharedTmpModes(p, me) == 2);
+		const char* const dirs[] = { "fresh/private/tmp", "fresh/private/var/tmp" };
+		for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) {
+			at(p, sizeof(p), dirs[i]);
+			CHECK(lstat(p, &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid == me && (st.st_mode & 07777) == 01777);
+		}
+		dir("redirect", 0700);
+		dir("redirect/private", 0755);
+		link_("../../outside", "redirect/private/var");
+		at(p, sizeof(p), "redirect");
+		CHECK(!launcherCreateCopyTmpDirs(p));
+		at(p, sizeof(p), "linky-leaf");
+		dir("linky-leaf", 0700);
+		dir("linky-leaf/private", 0755);
+		dir("linky-leaf/private/var", 0755);
+		link_("../../outside", "linky-leaf/private/tmp");
+		CHECK(!launcherCreateCopyTmpDirs(p));
+		CHECK(linkIs("linky-leaf/private/tmp", "../../outside"));
+		at(p, sizeof(p), "outside/tmp");
+		CHECK(lstat(p, &st) != 0);
+	}
+
 	// the shared temporary directories of a prefix made with 0755 are set to 01777 (sticky, world-writable)
 	{
 		char p[512];

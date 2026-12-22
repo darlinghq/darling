@@ -610,6 +610,18 @@ void AudioHardwareImplPA::getPAContext(const std::function<void(pa_context*)>& c
 	// PulseAudio queue with a context that is ready for use (or nullptr).
 	std::unique_lock<std::mutex> creationLock(m_contextMutex);
 
+	// How long the context may take to become ready, and how long a failed attempt makes the calls after it fail at once. A server
+	// that accepts the connection and never answers would otherwise make every call that needs it wait for the whole time.
+	static const auto kConnectTimeout = std::chrono::seconds(5);
+	static const auto kRetryAfterFailure = std::chrono::seconds(10);
+
+	if (m_context == nullptr && m_connectFailed && std::chrono::steady_clock::now() - m_connectFailedAt < kRetryAfterFailure)
+	{
+		creationLock.unlock();
+		cb(nullptr);
+		return;
+	}
+
 	if (m_context == nullptr)
 	{
 		std::string appname = appNameFromExecutable();
@@ -671,7 +683,7 @@ void AudioHardwareImplPA::getPAContext(const std::function<void(pa_context*)>& c
 		if (connected >= 0)
 		{
 			std::unique_lock<std::mutex> lock(ready.mutex);
-			ready.condition.wait_for(lock, std::chrono::seconds(10), [&]{ return ready.finished; });
+			ready.condition.wait_for(lock, kConnectTimeout, [&]{ return ready.finished; });
 		}
 
 		// `ready` is about to go out of scope.
@@ -688,12 +700,15 @@ void AudioHardwareImplPA::getPAContext(const std::function<void(pa_context*)>& c
 
 		if (!isReady)
 		{
-			// Leave nothing behind so that the next call tries to connect again.
+			// Leave nothing behind, so that a call after the retry time tries to connect again.
 			std::cerr << "PulseAudio error: could not connect to the server\n";
+			m_connectFailed = true;
+			m_connectFailedAt = std::chrono::steady_clock::now();
 			cb(nullptr);
 			return;
 		}
 		m_context = context;
+		m_connectFailed = false;
 		std::atomic_store(&m_loop, theLoop);
 	}
 

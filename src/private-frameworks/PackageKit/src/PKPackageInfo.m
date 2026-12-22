@@ -17,10 +17,36 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <PackageKit/PackageKit.h>
+#import <Foundation/Foundation.h>
+#import <PackageKit/PKPackageInfo.h>
 #import <darling-stub-forwarding.h>
+#import <objc/runtime.h>
+
+// Keep the instance layout used by clients of the i386 Objective-C runtime.
+static char identifierKey;
+static char versionKey;
 
 @implementation PKPackageInfo
+
+- (instancetype)initWithIdentifier:(NSString *)identifier version:(NSString *)version
+{
+    self = [super init];
+    if (self) {
+        objc_setAssociatedObject(self, &identifierKey, identifier, OBJC_ASSOCIATION_COPY_NONATOMIC);
+        objc_setAssociatedObject(self, &versionKey, version, OBJC_ASSOCIATION_COPY_NONATOMIC);
+    }
+    return self;
+}
+
+- (NSString *)identifier
+{
+    return objc_getAssociatedObject(self, &identifierKey);
+}
+
+- (NSString *)version
+{
+    return objc_getAssociatedObject(self, &versionKey);
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

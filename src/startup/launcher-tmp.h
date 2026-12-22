@@ -50,6 +50,11 @@ const char* launcherChooseTmpDir(const char* tmpdirEnv, const char* buildDefault
 // alone and false is returned. Nothing outside the prefix's own private directory is touched.
 bool launcherLinkPrefixTmp(const char* prefix, const char* dir);
 
+// Called as the user only when setting up a fresh NonRoot prefix. Create the
+// two private tmp directories before launcherEnsureSharedTmpModes runs.
+// Neither pre-existing leaves nor symlinks below the prefix are accepted.
+bool launcherCreateCopyTmpDirs(const char* prefix);
+
 // The shared temporary directories of the guest (/private/tmp, /private/var/tmp and /var/tmp) are
 // world-writable with the sticky bit (01777) on macOS, so that every user can create files there but
 // only delete their own. A prefix made by an older launcher or install has copies of them that are
@@ -58,5 +63,18 @@ bool launcherLinkPrefixTmp(const char* prefix, const char* dir);
 // directory is left alone) and is owned by uid. Returns the number of directories changed. Meant for
 // a prefix with no running container.
 int launcherEnsureSharedTmpModes(const char* prefix, uid_t uid);
+
+// On macOS /tmp and /var are links to /private/tmp and /private/var. The install layout of the guest has the
+// same links, but a prefix made by an older launcher has directories of its own at <prefix>/tmp and
+// <prefix>/var, which hide them: a file is then at /tmp/x and not at /private/tmp/x, and the two paths of
+// the same directory (/var/folders/... against /private/var/folders/...) no longer name the same file.
+// Replaces each of those directories with the link: what is in the directory moves into the matching
+// directory below private (same file system, by rename, so open files and sockets stay valid), where a
+// directory that both have is merged, and a link both have with the same target is dropped. If anything
+// in the way cannot be moved (a name that both have, but not as two directories or two equal links, a
+// target that is itself a link, a rename that fails), nothing is changed. Returns the number of
+// directories replaced. Meant for a prefix with no running container; the paths are used relative to
+// the prefix's descriptor without following links.
+int launcherLinkPrefixSystemDirs(const char* prefix);
 
 #endif

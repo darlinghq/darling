@@ -22,7 +22,10 @@ int main(int argc,char **argv) {
         error=CGLCreateContext(NULL,NULL,NULL);
         failures+=(error!=kCGLBadAddress);
         printf("null output error=%d expected=%d\n",error,kCGLBadAddress);
-        printf("creation checks=2 failures=%d\n",failures);
+        error=CGLDestroyContext(NULL);
+        failures+=(error!=kCGLBadContext);
+        printf("null destroy error=%d expected=%d\n",error,kCGLBadContext);
+        printf("creation checks=3 failures=%d\n",failures);
         return failures!=0;
     }
 }

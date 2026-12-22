@@ -64,6 +64,22 @@ int main(void)
 	CHECK("NBPSetEntity packs the type after it", memory[4] == 2 && memcmp(memory + 5, "Mc", 2) == 0);
 	CHECK("NBPSetEntity packs the zone after that", memory[7] == 1 && memory[8] == '*');
 
+	/* the debugger calls return at once (no debugger is installed): the routine exists and refuses nothing */
+	CHECK("SysBreak", call("SysBreak", 0, 0, 0, 0) != 0xDEADBEEFu);
+	CHECK("SysBreakStr", call("SysBreakStr", GUEST_BASE, 0, 0, 0) != 0xDEADBEEFu);
+	CHECK("SysBreakFunc", call("SysBreakFunc", GUEST_BASE, 0, 0, 0) != 0xDEADBEEFu);
+	/* HMGetHelpMenuHandle: no Help menu is set up (hmHelpManagerNotInited) and the menu handle is NIL */
+	memset(memory, 0xEE, sizeof memory);
+	CHECK("HMGetHelpMenuHandle: hmHelpManagerNotInited", as_short(call("HMGetHelpMenuHandle", GUEST_BASE, 0, 0, 0)) == -855);
+	CHECK("HMGetHelpMenuHandle leaves the handle NIL", memory[0] == 0 && memory[1] == 0 && memory[2] == 0 && memory[3] == 0);
+	CHECK("HMGetHelpMenuHandle with no place for the handle", as_short(call("HMGetHelpMenuHandle", 0, 0, 0, 0)) == -855);
+	/* the Sound Manager's file play and SndControl say unimpErr, as SndStartFilePlay does */
+	CHECK("SndPauseFilePlay: unimpErr", as_short(call("SndPauseFilePlay", 0, 0, 0, 0)) == -4);
+	CHECK("SndControl: unimpErr", as_short(call("SndControl", 1, 0, 0, 0)) == -4);
+	/* GetCWMgrPort is GetWMgrPort's routine: the Window Manager port is one CGrafPort */
+	CHECK("GetCWMgrPort is served as GetWMgrPort is", cfm_bridge_find("InterfaceLib", "GetCWMgrPort") != NULL
+		&& cfm_bridge_find("InterfaceLib", "GetCWMgrPort")->fn == cfm_bridge_find("InterfaceLib", "GetWMgrPort")->fn);
+
 	/* AngleFromSlope: clockwise from 12 o'clock, modulo 180, slope = Dx/Dy (Inside Macintosh: Operating System Utilities) */
 	CHECK("slope 0 is vertical: 0", call("AngleFromSlope", 0, 0, 0, 0) == 0);
 	CHECK("slope -1 (up and to the right) is 45", call("AngleFromSlope", (uint32_t)-65536, 0, 0, 0) == 45);

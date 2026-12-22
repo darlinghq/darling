@@ -215,6 +215,8 @@ static BOOL TruthOfValue(id value, BOOL *known)
         BOOL on = TruthOfValue(value, &known);
         return known ? (on ? 1 : 2) : 0;
     }
+    if ([value isKindOfClass:[NSNumber class]])
+        value = [value stringValue];
     if ([value isKindOfClass:[NSString class]]) {
         NSUInteger index = 0;
         for (NSString *choice in self.choices) {
@@ -239,7 +241,7 @@ static BOOL TruthOfValue(id value, BOOL *known)
 
 - (NSArray<NSString *> *)popupTitles
 {
-    NSMutableArray *titles = [NSMutableArray arrayWithObject:
+    NSMutableArray *titles = [NSMutableArray arrayWithObject:self.defaultTitle ?:
         [NSString stringWithFormat:NSLocalizedString(@"Default (%@)", nil), self.defaultText ?: @""]];
     if (self.kind == DPKindBool)
         [titles addObjectsFromArray:@[ NSLocalizedString(@"On", nil), NSLocalizedString(@"Off", nil) ]];

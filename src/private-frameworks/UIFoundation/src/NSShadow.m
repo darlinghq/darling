@@ -24,12 +24,19 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <UIFoundation/UIFoundationGraphicsContext.h>
 
 // The shadow colour is an AppKit colour object, which gives its colour as a
-// CGColor (owned by the caller).
+// CGColor (owned by the colour object).
 @protocol _UIFoundationShadowColor
-- (CGColorRef) CGColorRef;
+- (CGColorRef) CGColor;
 @end
 
 @implementation NSShadow
+
+// QUIRK: +shadow answers a new autoreleased shadow with the defaults of -init. Not in the public headers. Evidence:
+// black-box observation on macOS 26.7.3 (tier 2): +[NSShadow shadow] exists and gives a shadow with no offset, no blur
+// and the same colour as +alloc/-init. Test: tests/shadow-convenience-constructor.m
++ (NSShadow *) shadow {
+    return [[[self alloc] init] autorelease];
+}
 
 - init {
     _offset = NSMakeSize(0, 0); // what is the default?
@@ -138,11 +145,10 @@ static NSString *const NSShadowColorKey = @"NSShadowColor";
     if (context == NULL)
         return;
 
-    CGColorRef color = [(id<_UIFoundationShadowColor>) _color CGColorRef];
+    // A shadow without a colour turns the context's shadow off.
+    CGColorRef color = [(id<_UIFoundationShadowColor>) _color CGColor];
 
     CGContextSetShadowWithColor(context, _offset, _blurRadius, color);
-
-    CGColorRelease(color);
 }
 
 @end

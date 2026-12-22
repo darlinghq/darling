@@ -10,6 +10,9 @@
 |   PaintOne(A, rgn), rgn all of both windows: A gets an update event (and B none, on the classic screen);
 |   PaintBehind(B, rgn): both get one;
 |   PaintOne(NIL, rgn): the desktop, comes back.
+|   CheckUpdate finds invalid windows from front to back and returns FALSE after both are handled;
+|   BeginUpdate clips the visible region to the update region and clears that old region, while EndUpdate restores visibility and
+|     leaves an invalidation made during the update pending.
 | The record goes to WMLOW.r1.
 	.include "wmlow1.inc"
 	.text
@@ -39,6 +42,18 @@ seg1_start:
 	move.l #\pt,-(sp)
 	move.l G_A(a5),a0
 	move.l WP_VISRGN(a0),-(sp)
+	.word _PtInRgn
+	move.b (sp)+,d0
+	and.w #1,d0
+	move.w d0,\out(a5)
+	.endm
+
+	| PtInRgn(pt, A's updateRgn) into the word at \out(a5)
+	.macro UPDPT out, pt
+	clr.w -(sp)
+	move.l #\pt,-(sp)
+	move.l G_A(a5),a0
+	move.l WP_UPDATERGN(a0),-(sp)
 	.word _PtInRgn
 	move.b (sp)+,d0
 	and.w #1,d0
@@ -114,6 +129,72 @@ main:
 	.word _PaintOne
 	move.w #1,G_R + R_DESK(a5)
 	move.w #7,G_R + R_STAGE(a5)
+
+	| Both windows need an update: the one in front is reported first, then A, then there is none.
+	bsr drain
+	move.l G_A(a5),-(sp)
+	.word _SetPort
+	pea update_rect(pc)
+	.word _InvalRect
+	move.l G_B(a5),-(sp)
+	.word _SetPort
+	pea update_rect(pc)
+	.word _InvalRect
+	bsr check_update
+	cmp.l G_B(a5),d5
+	bne 10f
+	move.w d0,G_R + R_CHECK_B(a5)
+10:	tst.w d0
+	beq 11f
+	move.l d5,-(sp)
+	.word _BeginUpdate
+	move.l d5,-(sp)
+	.word _EndUpdate
+11:	bsr check_update
+	cmp.l G_A(a5),d5
+	bne 12f
+	move.w d0,G_R + R_CHECK_A(a5)
+12:	tst.w d0
+	beq 13f
+	move.l d5,-(sp)
+	.word _BeginUpdate
+	move.l d5,-(sp)
+	.word _EndUpdate
+13:	bsr check_update
+	eor.w #1,d0
+	move.w d0,G_R + R_CHECK_NONE(a5)
+	move.w #8,G_R + R_STAGE(a5)
+
+	| The update cycle uses two disjoint rectangles so an invalidation made after BeginUpdate can be distinguished from the old one.
+	move.l G_A(a5),-(sp)
+	.word _SetPort
+	pea update_rect(pc)
+	.word _InvalRect
+	bsr check_update
+	cmp.l G_A(a5),d5
+	bne 14f
+	move.w d0,G_R + R_CYCLE_EVENT(a5)
+14:	move.l G_A(a5),-(sp)
+	.word _BeginUpdate
+	VISPT G_R + R_CYCLE_IN, 0x000F000F
+	VISPT G_R + R_CYCLE_OUT, 0x000F0028
+	eor.w #1,G_R + R_CYCLE_OUT(a5)
+	UPDPT G_R + R_CYCLE_EMPTY, 0x000F000F
+	eor.w #1,G_R + R_CYCLE_EMPTY(a5)
+	pea during_rect(pc)
+	.word _InvalRect
+	move.l G_A(a5),-(sp)
+	.word _EndUpdate
+	VISPT G_R + R_CYCLE_RESTORE, 0x000F0028
+	UPDPT G_R + R_CYCLE_PRESERVE, 0x003C0014
+	bsr check_update
+	tst.w d0
+	beq 15f
+	move.l d5,-(sp)
+	.word _BeginUpdate
+	move.l d5,-(sp)
+	.word _EndUpdate
+15:	move.w #9,G_R + R_STAGE(a5)
 done:
 	bsr write_file
 	.word _ExitToShell
@@ -144,6 +225,16 @@ drain:
 	.word _EndUpdate
 2:	subq.w #1,d6
 	bne 1b
+	rts
+
+| CheckUpdate(&event): d0 is its Boolean result as a word, d5 the event's message.
+check_update:
+	clr.w -(sp)
+	pea G_EVENT(a5)
+	.word _CheckUpdate
+	move.b (sp)+,d0
+	and.w #1,d0
+	move.l G_EVENT + 2(a5),d5
 	rts
 
 | Writes the record to WMLOW.r1
@@ -189,3 +280,6 @@ title:	.byte 1
 	.even
 name_r1:	.byte 8
 	.ascii "WMLOW.r1"
+	.even
+update_rect:	.word 10, 10, 30, 30
+during_rect:	.word 50, 10, 70, 30

@@ -46,11 +46,11 @@ static int doWrite(const char *name, const char *text)
 	CFStringRef n = str(name);
 	CFPasteboardRef pb = CFPasteboardCreate(NULL, n);
 	if (!pb) return 2;
-	CFPasteboardBeginGeneration(pb);
+	DarlingPasteboardBeginGeneration(pb);
 	CFPasteboardItemID item;
 	CFPasteboardAddItem(pb, &item);
 	CFDataRef data = CFDataCreate(NULL, (const UInt8 *)text, (CFIndex)strlen(text));
-	int ok = CFPasteboardSetData(pb, item, kText, data, 0) == kCFPasteboardSuccess;
+	int ok = DarlingPasteboardSetData(pb, item, kText, data, 0) == kCFPasteboardSuccess;
 	return ok ? 0 : 3;
 }
 
@@ -63,7 +63,7 @@ static int doRead(const char *name, const char *text)
 	CFDataRef data = NULL;
 	if (!pb || CFPasteboardGetItemCount(pb, &count) != kCFPasteboardSuccess || count != 1) return 2;
 	if (CFPasteboardGetItemAtIndex(pb, 0, &item) != kCFPasteboardSuccess) return 3;
-	if (CFPasteboardCopyData(pb, item, kText, &data) != kCFPasteboardSuccess || !data) return 4;
+	if (DarlingPasteboardCopyData(pb, item, kText, &data) != kCFPasteboardSuccess || !data) return 4;
 	return CFDataGetLength(data) == (CFIndex)strlen(text) && memcmp(CFDataGetBytePtr(data), text, strlen(text)) == 0 ? 0 : 5;
 }
 
@@ -73,7 +73,7 @@ static CFPasteboardStatus provide(CFPasteboardRef pb, CFPasteboardItemID item, C
 {
 	kept++;
 	CFDataRef data = CFDataCreate(NULL, (const UInt8 *)"promised-png", 12);
-	CFPasteboardStatus s = CFPasteboardSetData(pb, item, flavor, data, 0);
+	CFPasteboardStatus s = DarlingPasteboardSetData(pb, item, flavor, data, 0);
 	CFRelease(data);
 	return s;
 }
@@ -88,7 +88,7 @@ static int doReadPromise(const char *name, const char *text)
 	CFDataRef data = NULL;
 	if (!pb || CFPasteboardGetItemAtIndex(pb, 0, &item) != kCFPasteboardSuccess) return 2;
 	if (!CFPasteboardIsDataPromised(pb, item, kPNG)) return 3;
-	if (CFPasteboardCopyData(pb, item, kPNG, &data) != kCFPasteboardSuccess || !data) return 4;
+	if (DarlingPasteboardCopyData(pb, item, kPNG, &data) != kCFPasteboardSuccess || !data) return 4;
 	return CFDataGetLength(data) == 12 && memcmp(CFDataGetBytePtr(data), "promised-png", 12) == 0 ? 0 : 5;
 }
 
@@ -102,7 +102,7 @@ int main(int argc, char **argv)
 		if (!strcmp(argv[1], "clear")) {
 			CFStringRef n = str(argv[2]);
 			CFPasteboardRef pb = CFPasteboardCreate(NULL, n);
-			return pb && CFPasteboardBeginGeneration(pb) ? 0 : 2;
+			return pb && DarlingPasteboardBeginGeneration(pb) ? 0 : 2;
 		}
 		return 64;
 	}
@@ -120,24 +120,24 @@ int main(int argc, char **argv)
 	CFDataRef data = NULL;
 	check("the parent sees the child's item", pb && CFPasteboardGetItemCount(pb, &count) == kCFPasteboardSuccess && count == 1);
 	check("and its data", pb && CFPasteboardGetItemAtIndex(pb, 0, &item) == kCFPasteboardSuccess
-		&& CFPasteboardCopyData(pb, item, kText, &data) == kCFPasteboardSuccess && data && CFDataGetLength(data) == 10
+		&& DarlingPasteboardCopyData(pb, item, kText, &data) == kCFPasteboardSuccess && data && CFDataGetLength(data) == 10
 		&& memcmp(CFDataGetBytePtr(data), "from-child", 10) == 0);
 
 	// the parent may not add to what the child owns, and a change count moves when the child replaces the contents
 	CFIndex before = CFPasteboardGetChangeCount(pb);
-	check("not the owner of the child's generation", CFPasteboardSetData(pb, item, CFSTR("public.html"), NULL, 0) == kCFPasteboardNotOwner);
+	check("not the owner of the child's generation", DarlingPasteboardSetData(pb, item, CFSTR("public.html"), NULL, 0) == kCFPasteboardNotOwner);
 	check("child replaces the board", helper("write", name, "second") == 0);
 	check("change count moved", CFPasteboardGetChangeCount(pb) == before + 1);
 
 	// written here, read by a child
-	CFPasteboardBeginGeneration(pb);
+	DarlingPasteboardBeginGeneration(pb);
 	CFPasteboardAddItem(pb, &item);
 	CFDataRef mine = CFDataCreate(NULL, (const UInt8 *)"from-parent", 11);
-	check("parent writes", CFPasteboardSetData(pb, item, kText, mine, 0) == kCFPasteboardSuccess);
+	check("parent writes", DarlingPasteboardSetData(pb, item, kText, mine, 0) == kCFPasteboardSuccess);
 	check("child reads the parent's data", helper("read", name, "from-parent") == 0);
 
 	// promise kept across processes
-	CFPasteboardBeginGeneration(pb);
+	DarlingPasteboardBeginGeneration(pb);
 	CFPasteboardAddItem(pb, &item);
 	CFPasteboardProviderCallbacks provider = { 0, provide, NULL, changed, NULL };
 	check("parent promises a flavor", CFPasteboardPromiseData(pb, item, kPNG, 0, &provider, NULL) == kCFPasteboardSuccess);
@@ -154,7 +154,7 @@ int main(int argc, char **argv)
 	CFStringRef uname = CFPasteboardCopyName(unique);
 	char uniqueName[100];
 	CFStringGetCString(uname, uniqueName, sizeof(uniqueName), kCFStringEncodingUTF8);
-	CFPasteboardBeginGeneration(unique);
+	DarlingPasteboardBeginGeneration(unique);
 	check("a unique board holds nothing for a child", helper("read", uniqueName, "x") != 0);
 
 	printf(failures ? "FAILED\n" : "ALL PASSED\n");

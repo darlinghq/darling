@@ -6,6 +6,7 @@ set(DYLIB_CURRENT_VERSION "1.0.0")
 
 add_darling_library(BNNS SHARED
     src/BNNS.c
+    src/BNNSRandom.c
 )
 make_fat(BNNS)
 target_link_libraries(BNNS system)

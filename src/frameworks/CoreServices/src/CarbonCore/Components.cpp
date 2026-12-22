@@ -22,11 +22,6 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <CarbonCore/MacMemory.h>
 #include "ComponentManager.h"
 
-static int verbose = 0;
-__attribute__((constructor)) static void initme(void) {
-    verbose = getenv("STUB_VERBOSE") != NULL;
-}
-
 Component FindNextComponent(Component prev, ComponentDescription* desc)
 {
 	std::vector<Component> components = ComponentManager::instance()->findMatching(desc);
@@ -92,8 +87,10 @@ ComponentInstance OpenComponent(Component comp)
 
 ComponentInstance OpenDefaultComponent(OSType componentType, OSType componentSubType)
 {
-    if (verbose) puts("STUB: OpenDefaultComponent called");
-	return nullptr;
+	ComponentInstance ci = nullptr;
+	if (OpenADefaultComponent(componentType, componentSubType, &ci) != noErr)
+		return nullptr;
+	return ci;
 }
 
 OSErr CloseComponent(ComponentInstance inst)
@@ -161,6 +158,11 @@ static ComponentResult callWithArguments(ProcPtr func, bool withStorage, Handle 
 }
 
 ComponentResult CallComponentFunction(ComponentParameters* params, ProcPtr func)
+{
+	return callWithArguments(func, false, nullptr, params);
+}
+
+ComponentResult CallComponentUPP(ComponentParameters* params, ProcPtr func)
 {
 	return callWithArguments(func, false, nullptr, params);
 }
@@ -263,6 +265,67 @@ OSErr CloseComponentResFile(ResFileRefNum refnum)
 {
 	CloseResFile(refnum);
 	return ResError();
+}
+
+long GetComponentRefcon(Component aComponent)
+{
+	long value = 0;
+	ComponentManager::instance()->refcon(aComponent, &value);
+	return value;
+}
+
+void SetComponentRefcon(Component aComponent, long theRefcon)
+{
+	ComponentManager::instance()->setRefcon(aComponent, theRefcon);
+}
+
+ResFileRefNum OpenComponentResFile(Component aComponent)
+{
+	ResFileRefNum refNum = kResFileNotOpened;
+	OSStatus status = OpenAComponentResFile(aComponent, &refNum);
+	if (status != noErr)
+	{
+		LMSetResErr((SInt16) status);
+		return -1;
+	}
+	return refNum;
+}
+
+OSErr GetComponentResource(Component aComponent, OSType resType, SInt16 resID, Handle* theResource)
+{
+	if (!theResource)
+		return paramErr;
+	*theResource = nullptr;
+	ResFileRefNum refNum = kResFileNotOpened;
+	OSStatus status = OpenAComponentResFile(aComponent, &refNum);
+	if (status != noErr)
+		return (OSErr) status;
+	ResFileRefNum previous = CurResFile();
+	UseResFile(refNum);
+	Handle res = Get1Resource(resType, resID);
+	OSErr err = res ? noErr : ResError();
+	if (res)
+	{
+		// a copy, so that closing the file does not take the data away from the caller
+		Handle copy = res;
+		err = HandToHand(&copy);
+		*theResource = err == noErr ? copy : nullptr;
+		ReleaseResource(res);
+	}
+	else if (err == noErr)
+		err = resNotFound;
+	UseResFile(previous);
+	CloseResFile(refNum);
+	return err;
+}
+
+ComponentFunctionUPP NewComponentFunctionUPP(ProcPtr userRoutine, ProcInfoType procInfo)
+{
+	return (ComponentFunctionUPP) userRoutine;
+}
+
+void DisposeComponentFunctionUPP(ComponentFunctionUPP userUPP)
+{
 }
 
 Component GetComponentIDFromComponentInstance(ComponentInstance inst)

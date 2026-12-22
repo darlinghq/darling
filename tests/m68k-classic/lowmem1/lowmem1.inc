@@ -20,7 +20,9 @@
 	.set LM_MouseMask, 0x8D6
 	.set LM_MouseOffset, 0x8DA
 	.set LM_PaintWhite, 0x9DC
+	.set LM_MinusOne, 0xA06
 	.set LM_AppParmHandle, 0xAEC
+	.set LM_SoundGlue, 0xAE8
 
 | The jump table: one routine in segment 1.
 	.set JT_OFFSET, 32
@@ -35,9 +37,9 @@
 	.set G_QD_BLACK, -20
 	.set G_QD_GRAY, -28
 	.set G_QD_SCREENBITS, -126
-	.set G_RECORD, -192		| the result record, RECORD_SIZE bytes
-	.set G_PB, -320			| an HFS parameter block, 128 bytes
-	.set BELOW_A5, 320
+	.set G_RECORD, -384		| the result record, RECORD_SIZE bytes, below the complete QuickDraw globals
+	.set G_PB, -512			| an HFS parameter block, 128 bytes
+	.set BELOW_A5, 512
 	.set ABOVE_A5, JT_OFFSET + JT_LENGTH
 
 | The result record, written big-endian to the file LMG1.result.
@@ -59,7 +61,9 @@
 	.set R_GRAY, 48			| long: of qd.gray
 	.set R_LO3, 52			| long: Lo3Bytes
 	.set R_STRIP, 56		| long: an address with flag bits in the high byte, stripped as the glue of the era does
-	.set RECORD_SIZE, 60
+	.set R_SOUNDGLUE, 60		| long: SoundGlue's unavailable sentinel
+	.set R_MINUSONE, 64		| long: the Memory Manager's MinusOne constant
+	.set RECORD_SIZE, 68
 	.set RECORD_MAGIC, 0x4C4D4731
 
 	.set PB_SIZE, 128

@@ -18,6 +18,11 @@
 */
 
 #include <CoreFoundation/CoreFoundation.h>
+#include <QuickLook/QuickLook.h>
 
 const CFStringRef kQLThumbnailOptionIconModeKey = CFSTR("IconMode");
 const CFStringRef kQLThumbnailOptionScaleFactorKey = CFSTR("QLThumbnailOptionScaleFactor");
+
+/* Values observed via black-box macOS 26.1 arm64 probe (X54). */
+const CFStringRef QLSeamlessOpeningDisplayStateScreenFrameKey = CFSTR("DisplayStateScreenFrame");
+const CFStringRef QLSeamlessOpeningDisplayStateScrollKey = CFSTR("DisplayStateScroll");

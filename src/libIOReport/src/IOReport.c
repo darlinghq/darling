@@ -9,6 +9,11 @@ CFMutableDictionaryRef IOReportCopyChannelsInGroup(CFStringRef group, CFStringRe
 	return NULL;
 }
 
+/* Honest Linux N/A empty-channel stub: no IOReport kernel channels exist. */
+CFMutableDictionaryRef IOReportCopyChannelsInCategories(uint32_t categories, uint64_t a, uint64_t b) {
+	return NULL;
+}
+
 CFMutableDictionaryRef IOReportCopyAllChannels(uint64_t a, uint64_t b) {
 	return NULL;
 }

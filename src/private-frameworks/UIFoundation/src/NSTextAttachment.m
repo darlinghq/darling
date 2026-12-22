@@ -23,6 +23,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSImage.h>
 #import <AppKit/NSTextAttachment.h>
 #import <UIFoundation/UIFoundationGraphicsContext.h>
+#import "NSTextContainer-Private.h"
 
 // NSTextAttachmentViewProvider's initializer; this AppKit has no provider base
 // class, so registered provider classes supply it themselves.
@@ -269,9 +270,12 @@ static NSMutableDictionary *attachmentClasses;
     if (![self usesTextAttachmentView])
         return nil;
     Class providerClass = [[self class] textAttachmentViewProviderClassForFileType: UIF_EXTRA_NSTextAttachment(self)->_fileType];
+    NSTextLayoutManager *layoutManager = [textContainer respondsToSelector: @selector(textLayoutManager)]
+            ? [textContainer textLayoutManager]
+            : nil;
     id provider = [[providerClass alloc] initWithTextAttachment: self
                                                      parentView: parentView
-                                              textLayoutManager: nil
+                                              textLayoutManager: layoutManager
                                                        location: location];
     return [provider autorelease];
 }

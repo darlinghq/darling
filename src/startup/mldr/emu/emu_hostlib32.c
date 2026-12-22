@@ -648,6 +648,23 @@ static uint32_t field_count(const struct emu_hl_library* lib, const struct emu_h
 {
 	if (f->ann == EMU_HL_FA_COUNT_CONST)
 		return f->count;
+	if (f->ann == EMU_HL_FA_COUNT_PRODUCT) {
+		uint64_t product = 1;
+		for (int part = 0; part < 2; part++) {
+			const uint32_t index = part ? f->count >> 16 : f->count & 0xFFFF;
+			if (index >= st->count)
+				return 1;
+			const struct emu_hl_field* nf = &lib->fields[st->first + index];
+			const struct emu_hl_type* nt = ty(lib, nf->type);
+			if (nt->kind != EMU_HL_SINT && nt->kind != EMU_HL_UINT)
+				return 1;
+			const int64_t n = load_int_abi(abi, base + nf->offset_bits[abi] / 8, nt->size[abi], nt->kind == EMU_HL_SINT);
+			product *= n < 0 ? 0 : (uint64_t)n;
+			if (product > (1 << 24))
+				return 1 << 24;
+		}
+		return (uint32_t)product;
+	}
 	if (f->ann != EMU_HL_FA_COUNT_FIELD || f->count >= st->count)
 		return 1;
 	const struct emu_hl_field* nf = &lib->fields[st->first + f->count];

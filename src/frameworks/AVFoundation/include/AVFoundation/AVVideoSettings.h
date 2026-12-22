@@ -21,6 +21,7 @@ extern NSString *const AVVideoScalingModeKey;
 extern NSString *const AVVideoScalingModeResizeAspectFill;
 
 extern NSString *const AVVideoMaxKeyFrameIntervalKey;
+extern NSString *const AVVideoExpectedSourceFrameRateKey;
 extern NSString *const AVVideoCodecTypeH264;
 extern NSString *const AVVideoCodecTypeHEVC;
 extern NSString *const AVVideoCodecTypeAppleProRes4444;
