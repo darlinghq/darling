@@ -271,6 +271,16 @@ long Color2Index(const RGBColor *myColor)
 	CTabHandle table = indexedTable(gd, &pm);
 	if (!myColor || !pm)
 		return 0;
+	// The custom search functions of the device come first, in the order of the list, until one gives the position. A function
+	// that gives FALSE may have changed the color, which the next one and then the default search get.
+	RGBColor searched = *myColor;
+	for (Handle h = (*gd)->gdSearchProc; h && *h; h = ((SProcPtr) *h)->nxtSrch) {
+		ColorSearchUPP proc = ((SProcPtr) *h)->srchProc;
+		long position = 0;
+		if (proc && InvokeColorSearchUPP(&searched, &position, proc))
+			return position;
+	}
+	myColor = &searched;
 	if (table)
 		return nearestEntry(table, myColor, gd);
 	if (pm->pixelSize == 16)
@@ -433,6 +443,179 @@ void SaveEntries(CTabHandle srcTable, CTabHandle resultTable, ReqListRec *select
 		}
 		(*resultTable)->ctTable[k] = (*src)->ctTable[index];
 	}
+}
+
+// Restores the entries of srcTable, in its order, to the positions that the request list names in dstTable, or in the table of
+// the current device when that is NULL (the counterpart of SaveEntries). Protected and reserved entries are restored too, and
+// neither the seed of the table nor an inverse table is changed (Inside Macintosh: Advanced Color Imaging, "Color Manager"). A
+// request for a position that the destination does not have, or for more entries than the source holds, is set to colReqErr.
+void RestoreEntries(CTabHandle srcTable, CTabHandle dstTable, ReqListRec *selection)
+{
+	GDHandle device = GetGDevice();
+	CTabHandle deviceTable = indexedTable(device, NULL);
+	CTabHandle dst = dstTable ? dstTable : deviceTable;
+	if (!dstTable && !deviceTable) {
+		gQDError = cDevErr;
+		return;
+	}
+	if (!srcTable || !*srcTable || !selection || !dst || !*dst) {
+		gQDError = paramErr;
+		return;
+	}
+	gQDError = noErr;
+	for (int k = 0; k <= selection->reqLSize; k++) {
+		short index = selection->reqLData[k];
+		if (index < 0 || index > (*dst)->ctSize || k > (*srcTable)->ctSize) {
+			selection->reqLData[k] = colReqErr;
+			gQDError = colReqErr;
+			continue;
+		}
+		(*dst)->ctTable[index] = (*srcTable)->ctTable[k];
+	}
+	if (dst == deviceTable)
+		QDDeviceTableChanged(device);
+	else
+		QDColorTablesChanged();
+}
+
+// ---------------------------------------------------------------- complements, matches and the custom functions
+
+ColorComplementUPP NewColorComplementUPP(ColorComplementProcPtr userRoutine) { return userRoutine; }
+void DisposeColorComplementUPP(ColorComplementUPP userUPP) { (void) userUPP; }
+void InvokeColorComplementUPP(RGBColor *rgb, ColorComplementUPP userUPP) { userUPP(rgb); }
+
+// The complement of the color: that of the first complement function of the current device's list, or, with none, the one's
+// complement of each component (Inside Macintosh: Advanced Color Imaging, "Color Manager", InvertColor).
+// GUESS: only the function at the head of the list is called. A function has no result that would say whether to go on.
+void InvertColor(RGBColor *myColor)
+{
+	if (!myColor)
+		return;
+	GDHandle gd = GetGDevice();
+	Handle h = gd && *gd ? (*gd)->gdCompProc : NULL;
+	if (h && *h && ((CProcPtr) *h)->compProc) {
+		InvokeColorComplementUPP(myColor, ((CProcPtr) *h)->compProc);
+		return;
+	}
+	myColor->red = (UInt16) ~myColor->red;
+	myColor->green = (UInt16) ~myColor->green;
+	myColor->blue = (UInt16) ~myColor->blue;
+}
+
+// Whether the color table of the current device has the color, as far as the resolution of the inverse table tells: the entry
+// that Color2Index finds agrees with the color in the top bits of each component, as many as the inverse table (or gdResPref)
+// has. Reference: Inside Macintosh: Advanced Color Imaging, "Color Manager", RealColor.
+Boolean RealColor(const RGBColor *color)
+{
+	GDHandle gd = GetGDevice();
+	if (!color || !gd || !*gd)
+		return false;
+	short res = 0;
+	ITabHandle itab = (ITabHandle) (*gd)->gdITable;
+	if (itab && *itab && GetHandleSize((Handle) itab) >= (long) offsetof(struct ITab, iTTable))
+		res = (*itab)->iTabRes;
+	if (res < 3 || res > 5)
+		res = (*gd)->gdResPref;
+	if (res < 3 || res > 5)
+		res = 4;
+	RGBColor found;
+	Index2Color(Color2Index(color), &found);
+	int shift = 16 - res;
+	return found.red >> shift == color->red >> shift && found.green >> shift == color->green >> shift
+		&& found.blue >> shift == color->blue >> shift;
+}
+
+// Puts into the value field of each entry of myColors the index of the best match for its color: with no target table the one
+// that Color2Index gives on the current device (custom search functions included), else the position of the nearest entry of
+// targetTbl. Reference: Inside Macintosh: Advanced Color Imaging, "Color Manager", GetSubTable. iTabRes is the resolution of
+// the temporary inverse table that the Mac builds for targetTbl; the table is searched directly here.
+void GetSubTable(CTabHandle myColors, short iTabRes, CTabHandle targetTbl)
+{
+	(void) iTabRes;
+	if (!myColors || !*myColors || (targetTbl && !*targetTbl)) {
+		gQDError = paramErr;
+		return;
+	}
+	if (!targetTbl && !indexedTable(GetGDevice(), NULL)) {
+		gQDError = cDevErr;
+		return;
+	}
+	gQDError = noErr;
+	for (long i = 0; i <= (*myColors)->ctSize; i++) {
+		RGBColor c = (*myColors)->ctTable[i].rgb;
+		long index = targetTbl ? nearestEntry(targetTbl, &c, NULL) : Color2Index(&c);
+		(*myColors)->ctTable[i].value = (short) index;
+	}
+}
+
+// Adds the function at the head of the current device's list, so that the latest one is called first.
+void AddSearch(ColorSearchUPP searchProc)
+{
+	GDHandle gd = GetGDevice();
+	if (!searchProc || !gd || !*gd)
+		return;
+	Handle h = _RecordNewMMHandle(sizeof(SProcRec));
+	if (!h) {
+		gQDError = cNoMemErr;
+		return;
+	}
+	((SProcPtr) *h)->nxtSrch = (*gd)->gdSearchProc;
+	((SProcPtr) *h)->srchProc = searchProc;
+	(*gd)->gdSearchProc = h;
+	QDColorTablesChanged();
+}
+
+void AddComp(ColorComplementUPP compProc)
+{
+	GDHandle gd = GetGDevice();
+	if (!compProc || !gd || !*gd)
+		return;
+	Handle h = _RecordNewMMHandle(sizeof(CProcRec));
+	if (!h) {
+		gQDError = cNoMemErr;
+		return;
+	}
+	((CProcPtr) *h)->nxtComp = (*gd)->gdCompProc;
+	((CProcPtr) *h)->compProc = compProc;
+	(*gd)->gdCompProc = h;
+}
+
+// Takes the first element with the function out of the current device's list and disposes of the element.
+void DelSearch(ColorSearchUPP searchProc)
+{
+	GDHandle gd = GetGDevice();
+	if (!gd || !*gd)
+		return;
+	for (Handle *link = &(*gd)->gdSearchProc; *link && **link; link = &((SProcPtr) **link)->nxtSrch)
+		if (((SProcPtr) **link)->srchProc == searchProc) {
+			Handle gone = *link;
+			*link = ((SProcPtr) *gone)->nxtSrch;
+			_RecordDisposeMMHandle(gone);
+			QDColorTablesChanged();
+			return;
+		}
+}
+
+void DelComp(ColorComplementUPP compProc)
+{
+	GDHandle gd = GetGDevice();
+	if (!gd || !*gd)
+		return;
+	for (Handle *link = &(*gd)->gdCompProc; *link && **link; link = &((CProcPtr) **link)->nxtComp)
+		if (((CProcPtr) **link)->compProc == compProc) {
+			Handle gone = *link;
+			*link = ((CProcPtr) *gone)->nxtComp;
+			_RecordDisposeMMHandle(gone);
+			return;
+		}
+}
+
+// The ID that the program's search and complement functions can know their client by.
+void SetClientID(short id)
+{
+	GDHandle gd = GetGDevice();
+	if (gd && *gd)
+		(*gd)->gdID = id;
 }
 
 // ---------------------------------------------------------------- pixel maps

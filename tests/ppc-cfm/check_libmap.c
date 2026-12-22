@@ -51,6 +51,9 @@ static const struct { const char *name; const char *const *images; size_t count;
 	{ "AppearanceLib", toolbox, N(toolbox) },
 	{ "DisplayLib", toolbox, N(toolbox) },
 	{ "NetSprocketLib", carboncore, N(carboncore) },
+	{ "DriverServicesLib", carboncore, N(carboncore) },
+	{ "NameRegistryLib", carboncore, N(carboncore) },
+	{ "PCILib", carboncore, N(carboncore) },
 	{ "ControlsLib", toolbox, N(toolbox) },
 	{ "WindowsLib", toolbox, N(toolbox) },
 	{ "DragLib", toolbox, N(toolbox) },
@@ -129,8 +132,7 @@ static void test_shape(void)
 
 static void test_missing(void)
 {
-	static const char *const names[] = { "NameRegistryLib",
-		"ICAp;InternetConfigLib", "NoSuchLib",
+	static const char *const names[] = { "ICAp;InternetConfigLib", "NoSuchLib",
 		/* the library of QuickDraw 3D with the trademark sign as UTF-8 or as plain text, its Viewer library and names that RAVE is not imported by */
 		"QuickDraw\342\204\242 3D", "QuickDraw(TM) 3D", "QuickDraw\252 3D Viewer", "QuickDraw\252 3D RAVE", "RAVE", "QuickDraw 3D Accelerator" };
 	size_t i;

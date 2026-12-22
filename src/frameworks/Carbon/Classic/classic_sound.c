@@ -3,6 +3,7 @@
 /* See classic_sound.h. */
 #include "classic_sound.h"
 
+#include <pthread.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,12 +11,26 @@
 #include "classic_callable.h"
 #include "classic_glue.h"
 #include "classic_late.h"
+#include "classic_mem.h"
 #include "classic_sounddrv.h"
 
 /* CarbonSound's routines (found when first called, as the launcher does not link the framework) */
 CLASSIC_LATE(int16_t, SndDoCommand, (void *chan, const void *cmd, uint8_t noWait), (chan, cmd, noWait))
 CLASSIC_LATE(int16_t, SndDoImmediate, (void *chan, const void *cmd), (chan, cmd))
 CLASSIC_LATE(int16_t, SndNewChannel, (void **chan, int16_t synth, int32_t init, void *callback), (chan, synth, init, callback))
+CLASSIC_LATE(int16_t, GetSoundHeaderOffset, (void *sound, void *offset), (sound, offset))
+CLASSIC_LATE(int16_t, SetSoundPreference, (int32_t type, void *name, void *settings), (type, name, settings))
+CLASSIC_LATE(int16_t, GetSoundPreference, (int32_t type, void *name, void *settings), (type, name, settings))
+CLASSIC_LATE(int16_t, SetupSndHeader, (void *sound, int16_t channels, int32_t rate, int16_t sample_size, int32_t compression,
+	int16_t base_note, long bytes, void *header_length), (sound, channels, rate, sample_size, compression, base_note, bytes, header_length))
+CLASSIC_LATE(int16_t, SndRecord, (void *filter, uint32_t corner, uint32_t quality, void *sound), (filter, corner, quality, sound))
+CLASSIC_LATE(void *, NewHandle, (long size), (size))
+CLASSIC_LATE(long, GetHandleSize, (void *h), (h))
+CLASSIC_LATE_VOID(DisposeHandle, (void *h), (h))
+
+CLASSIC_LATE(int16_t, SndStartFilePlay, (void *chan, int16_t ref, int16_t res, long size, void *buffer, void *selection, void *completion,
+	uint8_t async), (chan, ref, res, size, buffer, selection, completion, async))
+CLASSIC_LATE(int16_t, SndAddModifier, (void *chan, void *modifier, int16_t id, long init), (chan, modifier, id, init))
 
 /* SndCommand (Inside Macintosh: Sound): the command, a short parameter and a long one */
 struct snd_command {
@@ -142,4 +157,197 @@ int16_t classic_SndDoImmediate(void *chan, void *cmd)
 		return SndDoImmediate(chan, NULL);
 	clean((const struct snd_command *) cmd, &copy, header);
 	return SndDoImmediate(chan, &copy);
+}
+
+/* The 68k completion routines of the file plays, by channel. A play that SndStopFilePlay stops never calls its routine; the channel's next play
+   takes the entry over. */
+enum { FILE_PLAYS = 16, PASCAL_ONE_LONG = 0xC0 };  /* procInfo: Pascal stack based, one 4-byte parameter */
+
+static struct { void *chan; uint32_t proc; } file_plays[FILE_PLAYS];
+static pthread_mutex_t file_plays_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* The routine of one channel, replaced by proc (0: the entry is freed). Returns the previous one. */
+static uint32_t set_file_play(void *chan, uint32_t proc)
+{
+	uint32_t before = 0;
+	int i, at = -1;
+
+	pthread_mutex_lock(&file_plays_lock);
+	for (i = 0; i < FILE_PLAYS; i++) {
+		if (file_plays[i].chan == chan) {
+			at = i;
+			before = file_plays[i].proc;
+			break;
+		}
+		if (at < 0 && file_plays[i].chan == NULL)
+			at = i;
+	}
+	if (at >= 0) {
+		file_plays[at].chan = proc ? chan : NULL;
+		file_plays[at].proc = proc;
+	}
+	pthread_mutex_unlock(&file_plays_lock);
+	return before;
+}
+
+/* Called from the thread of the file play */
+static void file_play_done(void *chan)
+{
+	uint32_t proc = set_file_play(chan, 0);
+	const struct classic_glue_env *e;
+	uint32_t args[1], ret = 0;
+
+	if (proc == 0 || (e = classic_callable_enter()) == NULL)
+		return;
+	args[0] = cg_guest(e, chan);
+	if (e->call68k_irq != NULL)
+		e->call68k_irq(e->call_ctx, proc, PASCAL_ONE_LONG, args, NULL, 0, &ret, NULL, NULL);
+	classic_callable_leave();
+}
+
+int16_t classic_SndStartFilePlay(void *chan, int16_t ref, int16_t res, int32_t size, void *buffer, void *selection, uint32_t completion,
+	uint8_t async)
+{
+	/* the routine runs after an asynchronous play only; it is noted before the call, as a short sound can end before the call returns */
+	uint32_t proc = async && chan != NULL ? completion : 0;
+	uint32_t before = 0;
+	int16_t error;
+
+	if (chan != NULL)
+		before = set_file_play(chan, proc);
+	error = SndStartFilePlay(chan, ref, res, size, buffer, selection, proc ? (void *) file_play_done : NULL, async);
+	if (error != 0 && chan != NULL)
+		(void) set_file_play(chan, before);  /* a channel that is busy keeps the routine of the play it has */
+	return error;
+}
+
+int16_t classic_SndAddModifier(void *chan, uint32_t modifier, int16_t id, int32_t init)
+{
+	return SndAddModifier(chan, (void *) (uintptr_t) modifier, id, init);
+}
+
+/* ---- handles of the program's zone ---- */
+
+enum { SOUND_MEM_FULL = -108 };  /* memFullErr */
+
+/* The program's zone, or NULL when its handles are Darling's own */
+static struct classic_mem *program_zone(void)
+{
+	struct classic_mem *m = classic_mem_peek();
+
+	return m != NULL && m->zone != NULL ? m : NULL;
+}
+
+/* The block of a handle of the zone (NULL for an empty handle) and its size */
+static uint8_t *zone_block(struct classic_mem *m, void *h, long *size)
+{
+	uint32_t at = classic_zone_deref(m->zone, cg_guest(m->env, h));
+
+	if (at < CLASSIC_GLUE_LOWMEM_SIZE) {
+		*size = 0;
+		return NULL;
+	}
+	*size = classic24_GetHandleSize(h);
+	return cg_host(m->env, at);
+}
+
+/* A handle of Darling's with the bytes of the program's handle, or NULL when there is no memory for it */
+static void **darling_copy(struct classic_mem *m, void *h)
+{
+	long size;
+	const uint8_t *from = zone_block(m, h, &size);
+	void **copy = (void **)NewHandle(size);
+
+	if (copy != NULL && size > 0)
+		memcpy(*copy, from, (size_t)size);
+	return copy;
+}
+
+/* Puts the bytes of Darling's handle into the program's, resizing it, and returns noErr or memFullErr */
+static int16_t copy_back(struct classic_mem *m, void **copy, void *h)
+{
+	long size = GetHandleSize(copy), now;
+	uint8_t *to;
+
+	classic_SetHandleSize(h, (int32_t)size);
+	to = zone_block(m, h, &now);
+	if (now != size)
+		return SOUND_MEM_FULL;
+	if (size > 0)
+		memcpy(to, *copy, (size_t)size);
+	return 0;
+}
+
+int16_t classic_GetSoundHeaderOffset(void *sound, void *offset)
+{
+	struct classic_mem *m = program_zone();
+	void **copy;
+	int16_t err;
+
+	if (m == NULL || sound == NULL)
+		return GetSoundHeaderOffset(sound, offset);
+	if ((copy = darling_copy(m, sound)) == NULL)
+		return SOUND_MEM_FULL;
+	err = GetSoundHeaderOffset(copy, offset);
+	DisposeHandle(copy);
+	return err;
+}
+
+int16_t classic_SetSoundPreference(int32_t type, void *name, void *settings)
+{
+	struct classic_mem *m = program_zone();
+	void **copy;
+	int16_t err;
+
+	if (m == NULL || settings == NULL)
+		return SetSoundPreference(type, name, settings);
+	if ((copy = darling_copy(m, settings)) == NULL)
+		return SOUND_MEM_FULL;
+	err = SetSoundPreference(type, name, copy);
+	DisposeHandle(copy);
+	return err;
+}
+
+int16_t classic_GetSoundPreference(int32_t type, void *name, void *settings)
+{
+	struct classic_mem *m = program_zone();
+	void **copy;
+	int16_t err;
+
+	if (m == NULL || settings == NULL)
+		return GetSoundPreference(type, name, settings);
+	if ((copy = (void **)NewHandle(0)) == NULL)
+		return SOUND_MEM_FULL;
+	err = GetSoundPreference(type, name, copy);
+	if (err == 0)
+		err = copy_back(m, copy, settings);
+	DisposeHandle(copy);
+	return err;
+}
+
+int16_t classic_SetupSndHeader(void *sound, int16_t channels, int32_t rate, int16_t sample_size, int32_t compression, int16_t base_note,
+	int32_t bytes, void *header_length)
+{
+	struct classic_mem *m = program_zone();
+	long size;
+	void **copy;
+	int16_t err;
+
+	/* an empty handle is refused by CarbonSound, as a NULL one is */
+	if (m == NULL || sound == NULL || zone_block(m, sound, &size) == NULL)
+		return SetupSndHeader(m == NULL ? sound : NULL, channels, rate, sample_size, compression, base_note, bytes, header_length);
+	if ((copy = darling_copy(m, sound)) == NULL)
+		return SOUND_MEM_FULL;
+	err = SetupSndHeader(copy, channels, rate, sample_size, compression, base_note, bytes, header_length);
+	if (err == 0)
+		err = copy_back(m, copy, sound);
+	DisposeHandle(copy);
+	return err;
+}
+
+int16_t classic_SndRecord(uint32_t filter, uint32_t corner, uint32_t quality, void *sound)
+{
+	/* CarbonSound shows no dialog, as it cannot record, so the program's filter is not handed to it */
+	(void)filter;
+	return SndRecord(NULL, corner, quality, sound);
 }

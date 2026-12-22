@@ -61,7 +61,7 @@ static void check_absent(void)
 {
 	static const char *const absent[] = {
 		"sys1", "sys2", "sys3",  /* macOS version selectors */
-		"vm  ", "fold", "alis", "hdwr", "evnt", "os  ", "fs  ", "snd ", "tmgr",  /* managers whose traps are not served */
+		"vm  ", "fold", "alis", "hdwr", "evnt", "os  ", "fs  ", "tmgr",  /* managers whose traps are not served */
 		"bclk", "ram ", "lram", "dply", "otan", "zzzz",  /* what Darling answers for macOS, and what nobody answers */
 	};
 	size_t i;
@@ -107,6 +107,7 @@ static void check_cfm68k(void)
 	CHECK("the CPU is the same", is("cput", 3) && is("fpu ", 2));
 	CHECK("'sysv' is Mac OS 8.1, which includes Appearance", is("sysv", 0x0810));
 	CHECK("'appr' is 1: present, with the compatibility-mode bit 1 clear", is("appr", 1));
+	CHECK("'snd ' says sound output and the Sound Input Manager, no input device", is("snd ", 0x1C8B));
 	CHECK("'apvr' is 0x0101 (Appearance 1.0.1)", is("apvr", 0x0101));
 }
 

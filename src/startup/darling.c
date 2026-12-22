@@ -75,6 +75,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 char *prefix;
 uid_t g_originalUid, g_originalGid;
 bool g_fixPermissions = false;
+// launcherPrefixWasUsed(), asked before this launcher first starts a server on the prefix
+static bool g_prefixWasUsed = false;
 char g_workingDirectory[4096];
 static struct launcher_ids g_invokingIds;
 static enum launcher_mode g_mode = LAUNCHER_MODE_ROOT;
@@ -158,6 +160,7 @@ static int openProcessHandle(pid_t pid)
 	return (int) syscall(SYS_pidfd_open, pid, 0);
 #else
 	(void) pid;
+	errno = ENOSYS;
 	return -1;
 #endif
 }
@@ -178,6 +181,56 @@ static void waitForProcessExit(int handle, pid_t pid)
 
 	for (int i = 0; i < 1000 && (kill(pid, 0) == 0 || errno != ESRCH); i++)
 		usleep(10000);
+}
+
+// The most processes of a dead server stopped in one round; each holds a descriptor meanwhile.
+#define MAX_ORPHANS 256
+
+// Stops what is left of a non-root container that has no server. Returns the number of processes
+// stopped, or -1 after saying why some may still be running. pidInit is the server that was just
+// stopped, 0 without one: any other server found then runs a new container, which is left alone.
+static int stopOrphans(pid_t pidInit)
+{
+	int handles[MAX_ORPHANS];
+	pid_t server = 0;
+	int count = launcherStopAllOrphans("/proc", prefix, g_originalUid, g_mldrPath, openProcessHandle,
+		handles, MAX_ORPHANS, &server);
+
+	if (count < 0)
+	{
+		if (errno == ETIMEDOUT)
+			fprintf(stderr, "Some processes of %s did not exit within 10 seconds of being killed; run 'darling shutdown' again.\n",
+				prefix);
+		else if (errno == EAGAIN)
+			fprintf(stderr, "New processes of %s keep appearing, so some are still running; run 'darling shutdown' again.\n",
+				prefix);
+		else
+			fprintf(stderr, "Cannot stop the processes of %s, some may still be running: %s\n", prefix, strerror(errno));
+	}
+	else if (server != 0)
+	{
+		if (pidInit != 0 && server != pidInit)
+		{
+			fprintf(stderr, "darlingserver %d is running for %s and was left alone.\n", (int) server, prefix);
+			return 0;
+		}
+		if (server == pidInit)
+			fprintf(stderr, "darlingserver %d of %s has not exited; run 'darling shutdown' again.\n", (int) server, prefix);
+		else
+			fprintf(stderr, "darlingserver %d is running for %s; its processes were not stopped.\n", (int) server, prefix);
+		count = -1;
+	}
+	else if (count > 0 && pidInit != 0)
+		fprintf(stderr, "Stopped %d processes of %s that were still running after the shutdown\n", count, prefix);
+	else if (count > 0)
+		fprintf(stderr, "Stopped %d processes left by a dead darlingserver\n", count);
+	return count;
+}
+
+// The number of such leftovers, without touching them, as launcherFindOrphans() returns it.
+static int countOrphans(pid_t* server)
+{
+	return launcherFindOrphans("/proc", prefix, g_originalUid, g_mldrPath, NULL, NULL, 0, server);
 }
 
 // darlingserver has printed why it stopped, if it knew; this names the point the container got to.
@@ -523,6 +576,12 @@ int main(int argc, char ** argv)
 				fprintf(stderr, "Cannot inspect running processes: %s\n", strerror(errno));
 				return 1;
 			}
+			if (g_mode == LAUNCHER_MODE_NONROOT)
+			{
+				int stoppedCount = stopOrphans(0);
+				if (stoppedCount != 0)
+					return stoppedCount < 0 ? 1 : 0;
+			}
 			fprintf(stderr, "Darling container is not running\n");
 			return 1;
 		}
@@ -536,18 +595,11 @@ int main(int argc, char ** argv)
 		// this is where we ask it to shut down nicely
 
 		char path_buf[128];
-		FILE* file;
 		pid_t launchd_pid;
-		snprintf(path_buf, sizeof(path_buf), "/proc/%d/task/%d/children", pidInit, pidInit);
-		file = fopen(path_buf, "r");
-		if (!file || fscanf(file, "%d", &launchd_pid) != 1) {
+		if (launcherFindFirstChild("/proc", pidInit, &launchd_pid) != 1) {
 			fprintf(stderr, "Failed to shutdown Darling container\n");
-			if (file) {
-				fclose(file);
-			}
 			return 1;
 		}
-		fclose(file);
 
 		// Handles on both processes, taken before the signals so that a pid
 		// reused in between cannot be mistaken for them.
@@ -633,6 +685,9 @@ int main(int argc, char ** argv)
 		}
 		if (!snapshotComplete)
 			fprintf(stderr, "Incomplete Darling descendant list during shutdown\n");
+		// A process forked after the snapshot above was taken is still running.
+		if (stopped && g_mode == LAUNCHER_MODE_NONROOT && stopOrphans(pidInit) < 0)
+			stopped = false;
 		return stopped && snapshotComplete ? 0 : 1;
 	}
 
@@ -671,6 +726,22 @@ int main(int argc, char ** argv)
 				(int)orphanedInit, prefix);
 			return 1;
 		}
+		if (g_mode == LAUNCHER_MODE_NONROOT)
+		{
+			pid_t server = 0;
+			int count = countOrphans(&server);
+
+			if (count < 0)
+				fprintf(stderr, "Cannot inspect running processes: %s\n", strerror(errno));
+			else if (server != 0)
+				fprintf(stderr, "darlingserver %d is running for %s; not starting a second one.\n", (int) server, prefix);
+			else if (count > 0)
+				fprintf(stderr,
+					"Processes of %s are still running but their darlingserver has exited.\n"
+					"Run 'darling shutdown' to stop them before starting the container again.\n", prefix);
+			if (count != 0 || server != 0)
+				return 1;
+		}
 
 		char socketPath[4096];
 		
@@ -682,6 +753,10 @@ int main(int argc, char ** argv)
 		unlink(socketPath);
 		restoreRootIds();
 		
+		useInvokingIds();
+		g_prefixWasUsed = launcherPrefixWasUsed(prefix);
+		restoreRootIds();
+
 		setupWorkdir();
 		pidInit = spawnInitProcess();
 		putInitPid(pidInit);
@@ -806,6 +881,20 @@ static int removeWorkdirCommand(void)
 		useInvokingIds();
 		scan = launcherFindOrphanedInit("/proc", prefix, g_originalUid, g_mldrPath, &live);
 		restoreRootIds();
+	}
+	if (scan == 0 && g_mode == LAUNCHER_MODE_NONROOT)
+	{
+		pid_t server = 0;
+		int count = countOrphans(&server);
+
+		if (count > 0 || server != 0)
+		{
+			fprintf(stderr, "Processes of %s are still running: stop them with 'darling shutdown' first.\n", prefix);
+			close(workFd);
+			close(parentFd);
+			return 1;
+		}
+		scan = count;
 	}
 	if (scan != 0)
 	{
@@ -1477,6 +1566,11 @@ void setupShellspawnEnv(int sockfd)
 	};
 
 	char buffer2[4096];
+	const bool cleanEnv = launcherSettingEnabled(getenv("DARLING_CLEAN_ENV"));
+
+	// shellspawn's own environment is that of whoever started the container
+	if (cleanEnv)
+		pushShellspawnCommand(sockfd, SHELLSPAWN_CLEARENV, NULL);
 
 	// Push environment variables
 	pushShellspawnCommand(sockfd, SHELLSPAWN_SETENV, 
@@ -1515,7 +1609,7 @@ void setupShellspawnEnv(int sockfd)
 			}
 		}
 
-		if (skip_it || !launcherGuestMayGet(var)) {
+		if (skip_it || !launcherGuestMayGet(var) || (cleanEnv && !launcherCleanEnvKeeps(var))) {
 			continue;
 		}
 
@@ -1653,7 +1747,10 @@ void showHelp(const char* argv0)
 	fprintf(stderr, "'remove-workdir' removes the prefix's overlay work directory (<prefix>.workdir), also after the prefix was deleted.\n\n");
 	fprintf(stderr, "Environment variables:\n"
 		"DPREFIX - specifies the location of Darling prefix as an absolute path, defaults to ~/.darling\n"
-		"DARLING_PROFILE - selects an isolated named prefix at ~/.darling.<name>\n");
+		"DARLING_PROFILE - selects an isolated named prefix at ~/.darling.<name>\n"
+		"DARLING_CLEAN_ENV=1 - passes a command only the terminal, locale, user, display, sound, GPU and DARLING_\n"
+		"  variables; add others with 'darling shell env NAME=value <command>'.\n"
+		"  Applications opened through launchd ('open') are not covered.\n");
 }
 
 void showVersion(const char* argv0) {
@@ -2317,6 +2414,11 @@ int chooseFsMode(void)
 	fprintf(stderr, "\nDarling could not set up the prefix %s with the current filesystem mode.\n", prefix);
 	fprintf(stderr, "The kernel's overlayfs cannot be used if the prefix is on a network or similar filesystem, such as NFS.\n");
 
+	// for a prefix that has been used
+	const char* const copyWarning = "Copy mode cannot be undone on this used prefix: its files and links that are older than the Darling\n"
+		"image's, also system files that you or an installer changed, are replaced, and files you deleted\n"
+		"show up as device files.\n";
+
 	if (!isatty(STDIN_FILENO))
 	{
 		// Nobody to ask: go on to the next mode that can work here, unless the mode was chosen in the
@@ -2327,6 +2429,15 @@ int chooseFsMode(void)
 			bool fuseUsable = commandInPath("fuse-overlayfs") && access("/dev/fuse", R_OK | W_OK) == 0;
 			const char* next = launcherNextFsMode(readFsMode(recorded, sizeof(recorded)) ? recorded : NULL, fuseUsable);
 
+			// fuse-overlayfs keeps a used prefix as it is; copy mode does not, so the user has to ask for it
+			if (g_prefixWasUsed && next != NULL && strcmp(next, "copy") == 0)
+			{
+				fprintf(stderr, "This prefix has been used, so it is not switched to copy mode by itself. Start it where it\n"
+					"last worked, or use another DPREFIX here. If %s%s holds 'fuse-overlayfs' that the\n"
+					"launcher wrote, removing the file returns to the kernel's overlayfs.\n", prefix, FSMODE_FILE);
+				next = NULL;
+			}
+
 			if (next != NULL && recordFsMode(next))
 			{
 				fprintf(stderr, "Trying the '%s' mode instead (recorded in %s%s).\n\n", next, prefix, FSMODE_FILE);
@@ -2334,6 +2445,8 @@ int chooseFsMode(void)
 			}
 		}
 		fprintf(stderr, "To select a different mode, write one of 'overlayfs', 'fuse-overlayfs' or 'copy' into %s%s\n", prefix, FSMODE_FILE);
+		if (g_prefixWasUsed)
+			fputs(copyWarning, stderr);
 		exit(1);
 	}
 
@@ -2342,6 +2455,8 @@ int chooseFsMode(void)
 	fprintf(stderr, "  2) fuse-overlayfs  userspace overlay filesystem; works on more filesystems, but needs the fuse-overlayfs tool%s\n",
 		commandInPath("fuse-overlayfs") ? "" : " (NOT FOUND in PATH)");
 	fprintf(stderr, "  3) copy            copy the system into the prefix; works anywhere, but uses more disk space\n");
+	if (g_prefixWasUsed)
+		fputs(copyWarning, stderr);
 	fprintf(stderr, "Choice [1-3]: ");
 
 	if (fgets(answer, sizeof(answer), stdin) == NULL)
@@ -3007,6 +3122,25 @@ void ensureSharedTmpModes()
 	restoreRootIds();
 }
 
+// Removes .init.pid if the process it names is gone. A process that runs but cannot be inspected (hidepid,
+// for one, which can also report it as missing) may be the server: keep the file and give up.
+static void forgetExitedInit(pid_t pid, const char* pidPath, const char* procFile)
+{
+	const int error = errno;
+
+	// the open's own error does not tell: ask again whether the process exists
+	if (kill(pid, 0) == -1 && errno == ESRCH)
+	{
+		unlink(pidPath);
+		return;
+	}
+	fprintf(stderr, "Cannot read %s: %s\n"
+		"Process %d, named in %s, cannot be checked. If it is not this prefix's darlingserver, remove that file. "
+		"If it is, stop it with `kill %d`.\n",
+		procFile, strerror(error), (int)pid, pidPath, (int)pid);
+	exit(1);
+}
+
 static pid_t findInitProcess(void)
 {
 	const char pidFile[] = "/.init.pid";
@@ -3034,6 +3168,13 @@ static pid_t findInitProcess(void)
 	}
 	fclose(fp);
 	pid = (pid_t) pid_i;
+
+	// kill() takes 0 and negative numbers as process groups.
+	if (pid <= 0)
+	{
+		unlink(pidPath);
+		return 0;
+	}
 
 	// Does the process exist?
 	if (kill(pid, 0) == -1)
@@ -3067,7 +3208,7 @@ static pid_t findInitProcess(void)
 	fp = fopen(procBuf, "r");
 	if (fp == NULL)
 	{
-		unlink(pidPath);
+		forgetExitedInit(pid, pidPath, procBuf);
 		return 0;
 	}
 
@@ -3136,7 +3277,7 @@ static pid_t findInitProcess(void)
 		fp = fopen(procBuf, "r");
 		if (fp == NULL)
 		{
-			unlink(pidPath);
+			forgetExitedInit(pid, pidPath, procBuf);
 			return 0;
 		}
 
@@ -3423,6 +3564,18 @@ static int prefixDelete(const char* path, bool force)
 	{
 		fprintf(stderr, "A Darling container is running for %s: stop it with 'darling shutdown' first.\n", path);
 		return 1;
+	}
+	if (g_mode == LAUNCHER_MODE_NONROOT)
+	{
+		pid_t server = 0;
+		int count = countOrphans(&server);
+
+		if (count < 0)
+			fprintf(stderr, "Cannot inspect running processes: %s\n", strerror(errno));
+		else if (count > 0 || server != 0)
+			fprintf(stderr, "Processes of %s are still running: stop them with 'darling shutdown' first.\n", path);
+		if (count != 0 || server != 0)
+			return 1;
 	}
 
 	// The prefix is the user's own directory: it is removed as the user, and only entries that user

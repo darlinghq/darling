@@ -27,6 +27,7 @@
 #ifndef __LP64__
 
 #include <QD/QD.h>
+#include <CarbonCore/TextUtils.h>
 #include <string.h>
 
 enum { kEllipsis = 0xC9 };   // the truncation indicator of the Roman script system, Mac OS Roman's ellipsis
@@ -252,6 +253,81 @@ short PixelToChar(Ptr textBuf, long textLength, Fixed slop, Fixed pixelWidth, Bo
 	if (widthRemaining)
 		*widthRemaining = remaining;
 	return (short) result;
+}
+
+#pragma mark The older names
+
+// The calls of the Script Manager that the ones above replace (Inside Macintosh: Text, chapter 3), for unscaled text in one style
+// run: the slop and the pixel positions are whole pixels.
+
+short Pixel2Char(Ptr textBuf, short textLen, short slop, short pixelWidth, Boolean* leftSide)
+{
+	Point one = { 1, 1 };
+
+	return PixelToChar(textBuf, textLen, (Fixed) ((long) slop << 16), (Fixed) ((long) pixelWidth << 16), leftSide, NULL,
+		onlyStyleRun, one, one);
+}
+
+short Char2Pixel(Ptr textBuf, short textLen, short slop, short offset, SInt8 direction)
+{
+	Point one = { 1, 1 };
+
+	return CharToPixel(textBuf, textLen, (Fixed) ((long) slop << 16), offset, direction, onlyStyleRun, one, one);
+}
+
+void DrawJust(Ptr textPtr, short textLength, short slop)
+{
+	Point one = { 1, 1 };
+
+	DrawJustified(textPtr, textLength, (Fixed) ((long) slop << 16), onlyStyleRun, one, one);
+}
+
+void MeasureJust(Ptr textPtr, short textLength, short slop, Ptr charLocs)
+{
+	Point one = { 1, 1 };
+
+	MeasureJustified(textPtr, textLength, (Fixed) ((long) slop << 16), charLocs, onlyStyleRun, one, one);
+}
+
+// The offsets of the range to highlight: one pair for text drawn left to right, the other two empty
+void HiliteText(Ptr textPtr, short textLength, short firstOffset, short secondOffset, OffsetTable offsets)
+{
+	(void) textPtr;
+	if (!offsets)
+		return;
+
+	short first = firstOffset < secondOffset ? firstOffset : secondOffset;
+	short second = firstOffset < secondOffset ? secondOffset : firstOffset;
+
+	if (first < 0)
+		first = 0;
+	if (second > textLength)
+		second = textLength;
+	memset(offsets, 0, sizeof(OffsetTable));
+	offsets[0].offFirst = first;
+	offsets[0].offSecond = second < first ? first : second;
+}
+
+// The share of the justification slop of a line that this style run takes: the runs' values are added and each run takes its
+// value's part of the slop. For Roman text the value is the width of the run's spaces, without those that end the line.
+// GUESS: a run without spaces takes the width of one space per gap between its characters, as this file spreads the
+// slop of such text.
+Fixed PortionLine(Ptr textPtr, long textLen, JustStyleCode styleRunPosition, Point numer, Point denom)
+{
+	(void) numer;
+	(void) denom;
+	if (!textPtr || textLen <= 0)
+		return 0;
+
+	const unsigned char* text = (const unsigned char*) textPtr;
+	unsigned char space = ' ';
+
+	if (styleRunPosition == onlyStyleRun || styleRunPosition == rightStyleRun)
+		textLen = VisibleLength(textPtr, textLen);
+
+	struct Slop s = slopOf(text, textLen, 0);
+
+	return (Fixed) ((long long) s.units * TextWidth(&space, 0, 1) << 16);
 }
 
 #pragma mark Truncation
