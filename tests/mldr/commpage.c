@@ -132,11 +132,14 @@ static int protections(uintptr_t unused)
 		return 10;
 	if (*(volatile uint16_t*) _COMM_PAGE_VERSION != _COMM_PAGE_THIS_VERSION)
 		return 11;
-#if defined(__x86_64__)
 	// the CPU count: a field of the capabilities, which the byte at _COMM_PAGE_NCPUS is part of
 	if ((*(volatile uint32_t*) _COMM_PAGE_CPU_CAPABILITIES & kNumCPUs) == 0 || *(volatile uint8_t*) _COMM_PAGE_NCPUS == 0)
 		return 15;
-#endif
+	const long configured = sysconf(_SC_NPROCESSORS_CONF);
+	const uint8_t expected = configured > UINT8_MAX ? UINT8_MAX : configured;
+	if (*(volatile uint8_t*) _COMM_PAGE_NCPUS != expected || *(volatile uint8_t*) _COMM_PAGE_PHYSICAL_CPUS != expected ||
+			*(volatile uint8_t*) _COMM_PAGE_LOGICAL_CPUS != expected)
+		return 17;
 
 	perms_at(base, p);
 	if (strcmp(p, "r--p") != 0)
@@ -239,6 +242,9 @@ int main(void)
 		check(in_child(restrict_to_one_cpu, false) == 0, "i386 commpage reports one active CPU");
 #endif
 
+	check(commpage_cpu_count(256) == 255 && commpage_cpu_count(4096) == 255 && commpage_cpu_count(255) == 255
+		&& commpage_cpu_count(1) == 1 && commpage_cpu_count(0) == 1 && commpage_cpu_count(-1) == 1,
+		"a CPU count stays within its byte");
 	check(in_child(protections, 0) == 0, "free range: filled in, every page r--p, writes fault");
 	check(in_child(occupied, base) == 1, "a mapping at the start of the range is not replaced");
 	check(in_child(occupied, base + length - 4096) == 1, "a mapping at the end of the range is not replaced");

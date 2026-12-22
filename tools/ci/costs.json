@@ -193,6 +193,7 @@
 "pfw-AppleSRP": 0.06,
 "pfw-AppleSauce": 0.0,
 "pfw-AppleSystemInfo": 0.01,
+"pfw-CoreEmoji": 0.01,
 "pfw-AssertionServices": 0.08,
 "pfw-AssetCacheServices": 0.1,
 "pfw-AssetCacheServicesExtensions": 0.02,

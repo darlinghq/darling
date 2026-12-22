@@ -117,4 +117,6 @@ add_framework(OSAKit
         objc
         Foundation
         AppKit
+        CoreServices
+        OpenScripting
 )

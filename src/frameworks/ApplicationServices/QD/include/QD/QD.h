@@ -887,6 +887,7 @@ void DrawText(const void *textBuf, short firstByte, short byteCount);
 void DrawString(ConstStr255Param s);
 void DrawChar(CharParameter ch);
 short TextWidth(const void *textBuf, short firstByte, short byteCount);
+void MeasureText(short count, const void *textAddr, void *charLocs);
 short StringWidth(ConstStr255Param s);
 short CharWidth(CharParameter ch);
 void GetFontInfo(FontInfo *info);

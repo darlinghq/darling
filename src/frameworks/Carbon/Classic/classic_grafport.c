@@ -9,7 +9,7 @@
 #include "classic_internal.h"
 
 #define AUX_GRAF_BYTES 28u
-#define AUX_CGRAF_BYTES 82u
+#define AUX_CGRAF_BYTES (CLASSIC_AUX_CGRAF_TAKEN + CLASSIC_PIXMAP_SIZE)
 
 static struct classic_grafport *installed;
 
@@ -76,6 +76,13 @@ static uint16_t graf_rowbytes(struct classic_qd_rect b, int is_color)
 	return (uint16_t)(((bytes + 1u) & ~1u) & 0x3FFEu);
 }
 
+/* The pixel map in the shadow is what the Carbon port has: only what the program changes from now on is taken over */
+void classic_grafport_note_pixmap(struct classic_grafport_entry *e)
+{
+	if (e->is_color && e->aux)
+		memcpy(e->aux + CLASSIC_AUX_CGRAF_TAKEN, e->aux + CLASSIC_AUX_CGRAF_PIXMAP, CLASSIC_PIXMAP_SIZE);
+}
+
 static void write_aux(const struct classic_grafport *gp, struct classic_grafport_entry *e, struct classic_qd_rect bounds)
 {
 	uint32_t ag;
@@ -102,6 +109,7 @@ static void write_aux(const struct classic_grafport *gp, struct classic_grafport
 		classic_put16(pm + CLASSIC_PM_PIXELSIZE, 32u);
 		classic_put16(pm + CLASSIC_PM_CMPCOUNT, 4u);
 		classic_put16(pm + CLASSIC_PM_CMPSIZE, 8u);
+		classic_grafport_note_pixmap(e);
 	}
 }
 
@@ -137,6 +145,7 @@ void classic_grafport_init_shadow(const struct classic_grafport *gp, struct clas
 		classic_gp_put_rect(s + CLASSIC_GP_PORTBITS_BOUNDS, bounds);
 		memset(s + CLASSIC_GP_FILLPAT, 0xFF, 8);
 		memset(s + CLASSIC_GP_PNPAT, 0xFF, 8);
+		memcpy(e->bits_taken, s + CLASSIC_GP_PORTBITS, CLASSIC_BITMAP_SIZE);
 	}
 	e->base = (struct classic_qd_state){
 		.port_rect = bounds, .pix_bounds = bounds, .pn_size = { 1, 1 }, .pn_mode = 8, .tx_mode = 1,

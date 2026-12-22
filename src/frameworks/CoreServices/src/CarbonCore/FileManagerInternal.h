@@ -21,6 +21,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define _CS_FILEMANAGER_INTERNAL_H
 
 // What the files of the File Manager implementation share (FileManager.cpp, FileManagerHFS.cpp)
+#include <CarbonCore/Resources.h>
 #include <CarbonCore/Files.h>
 #include <string>
 #include <vector>
@@ -107,6 +108,12 @@ bool fsMakeFileOfSidecar(const std::string& path);
 
 #if !__LP64__
 std::string fsSpecDirectory(SInt16 vRefNum, SInt32 dirID, bool* ok);
+// The names that the HFS calls and FSSpecs hold are Pascal strings in Mac OS Roman, while the file system's names are UTF-8.
+// hfsNameToUTF8 is the UTF-8 of the bytes of such a name; utf8ToHFSName gives the Mac OS Roman of a UTF-8 name, or the name's own bytes
+// when it has a character that Mac OS Roman lacks (or is not UTF-8), so that it can still be told apart and opened (hfsNameToUTF8 takes such bytes back as they are).
+std::string hfsNameToUTF8(const unsigned char* bytes, size_t length);
+std::string utf8ToHFSName(const std::string& name);
+
 bool fsSpecIsRootName(ConstStr255Param name, FSVolume* volume);
 void fillRootFSSpec(FSSpec* spec, const FSVolume& volume);
 bool fsSpecPath(const FSSpec* spec, std::string& path);
@@ -124,7 +131,7 @@ struct ForkSnapshot
 };
 bool forkSnapshotForRefNum(FSIORefNum refNum, ForkSnapshot* out);
 // The file of an open resource file (Resources.cpp), by the Resource Manager's reference number, for the calls that describe access paths
-bool _ResourceFileForRefNum(short refNum, std::string* path, bool* resourceFork, SInt8* permissions, int64_t* forkLength);
+bool _ResourceFileForRefNum(ResFileRefNum refNum, std::string* path, bool* resourceFork, SInt8* permissions, int64_t* forkLength);
 std::vector<FSIORefNum> openForkRefNums();
 int openForkDescriptor(FSIORefNum refNum);
 // Stores what was written to an open resource fork (FileManager.cpp), for FSFlushFork

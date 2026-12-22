@@ -20,6 +20,17 @@
 
 #import <AVFoundation/AVAsset.h>
 
+extern NSString * const AVURLAssetAllowsCellularAccessKey API_AVAILABLE(macos(10.15));
+extern NSString * const AVURLAssetAllowsConstrainedNetworkAccessKey API_AVAILABLE(macos(10.15));
+extern NSString * const AVURLAssetAllowsExpensiveNetworkAccessKey API_AVAILABLE(macos(10.15));
+extern NSString * const AVURLAssetHTTPCookiesKey API_AVAILABLE(macos(10.15));
+extern NSString * const AVURLAssetHTTPUserAgentKey API_AVAILABLE(macos(13.0));
+extern NSString * const AVURLAssetOverrideMIMETypeKey API_AVAILABLE(macos(14.0));
+extern NSString * const AVURLAssetPrimarySessionIdentifierKey API_AVAILABLE(macos(13.0));
+extern NSString * const AVURLAssetReferenceRestrictionsKey API_AVAILABLE(macos(10.7));
+extern NSString * const AVURLAssetShouldSupportAliasDataReferencesKey API_AVAILABLE(macos(10.10));
+extern NSString * const AVURLAssetURLRequestAttributionKey API_AVAILABLE(macos(12.0));
+
 @interface AVURLAsset : AVAsset
 
 + (NSArray<NSString *> *)audiovisualTypes;
