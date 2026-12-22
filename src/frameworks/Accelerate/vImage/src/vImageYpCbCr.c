@@ -17,6 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM60). Tests of this file: tests/src/vimage_ycbcr_to_rgb.c.
 // The YpCbCr to ARGB conversions of the SDK's vImage Conversion.h. Arithmetic, errors, flags, geometry and the info
 // generator follow guest probe G-XM60 (Apple's library called in a Darling guest, arm64 only; x86_64 is assumed to
 // match). Not covered by these rules: vImageConvert_422YpCbYpCr8ToARGB8888, which was not probed. Where Apple's
@@ -240,6 +243,9 @@ vImage_Error vImageConvert_YpCbCrToARGB_GenerateConversion(
     if (!matrix || !pixelRange || !outInfo)
         return kvImageNullPointerArgument;
 
+    // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+    // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+    // only (guest probe G-XM60). Tests of this file: tests/src/vimage_ycbcr_to_rgb.c.
     // Apple's order: the source type, then the range and matrix, then the pair of types.
     const int depth = ypcbcr_depth(inYpCbCrType);
     if (!depth)
@@ -397,6 +403,9 @@ vImage_Error vImageConvert_422YpCbYpCr8ToARGB8888(
     return kvImageNoError;
 }
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM60). Tests of this file: tests/src/vimage_ycbcr_to_rgb.c.
 // ---- the other YpCbCr to ARGB8888, ARGB16Q12 and ARGB16U conversions ----
 // No channel is limited to the range's YpMin...YpMax or CbCrMin...CbCrMax, and chroma is not interpolated: Apple's
 // library does neither. The info may have been generated for any source and destination type, as Apple's converters
@@ -503,6 +512,9 @@ static inline __attribute__((always_inline)) YpCbCrSample fetch(YpCbCrLayout lay
     return s;
 }
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM60). Tests of this file: tests/src/vimage_ycbcr_to_rgb.c.
 // An int16 fixed point coefficient. NaN and negative infinity give 0, as in Apple's library. With an 8-bit or 10-bit
 // video range to ARGB8888, matrix entries above about 3.4 (Yp) or 3.5 (chroma) saturate: an inference, not probed.
 static int32_t fixed_point(float value, int bits) {
@@ -512,6 +524,9 @@ static int32_t fixed_point(float value, int bits) {
     return (int32_t)lrintf(fminf(fmaxf(scaled, INT16_MIN), INT16_MAX));
 }
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM60). Tests of this file: tests/src/vimage_ycbcr_to_rgb.c.
 // The most fraction bits that keep every finite coefficient within int16. An inference: the probe shows this rule only
 // where it gives 21 or 22 bits.
 static int fraction_bits(const YpCbCrKernel *k) {
@@ -577,6 +592,9 @@ static inline __attribute__((always_inline)) void to_rgb(int depth, vImageARGBTy
     }
 }
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM60). Tests of this file: tests/src/vimage_ycbcr_to_rgb.c.
 // Errors in Apple's order, then the pixels. alpha_src is the source holding an alpha plane, or 0. alpha is used where
 // the format has none.
 static inline __attribute__((always_inline)) vImage_Error ypcbcr_to_argb(
@@ -588,6 +606,9 @@ static inline __attribute__((always_inline)) vImage_Error ypcbcr_to_argb(
             return kvImageNullPointerArgument;
     if (!dest)
         return kvImageNullPointerArgument;
+    // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+    // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+    // only (guest probe G-XM60). Tests of this file: tests/src/vimage_ycbcr_to_rgb.c.
     // As on Apple, inferred from the probe's sizes: neither the sizes of the chroma planes nor rowBytes are checked.
     if (dest->width > src[0]->width || dest->height > src[0]->height ||
         dest->width > src[alpha_src]->width || dest->height > src[alpha_src]->height)
@@ -643,6 +664,9 @@ static inline __attribute__((always_inline)) vImage_Error ypcbcr_to_argb(
     const size_t channel = out == kvImageARGB8888 ? 1 : 2;
     const bool subsampled_rows = layout == YUV_Y420_PLANAR || layout == YUV_Y420_BIPLANAR;
     for (size_t i = 0; i < dest->height; i++) {
+        // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+        // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+        // only (guest probe G-XM60). Tests of this file: tests/src/vimage_ycbcr_to_rgb.c.
         // Of each pair of 4:2:0 rows Apple writes the lower one first, which shows when destination rows overlap.
         const size_t y = subsampled_rows && (i ^ 1) < dest->height ? i ^ 1 : i;
         uint8_t *row = (uint8_t *)dest->data + y * dest->rowBytes;
