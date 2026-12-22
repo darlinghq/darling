@@ -37,8 +37,12 @@ typedef NS_ENUM(NSInteger, AVPlayerItemStatus) {
 
 extern NSString *const AVPlayerItemDidPlayToEndTimeNotification;
 extern NSString *const AVPlayerItemFailedToPlayToEndTimeNotification;
+extern NSString *const AVPlayerItemFailedToPlayToEndTimeErrorKey;
 extern NSString *const AVPlayerItemPlaybackStalledNotification;
 extern NSString *const AVPlayerItemTimeJumpedNotification;
+extern NSNotificationName const AVPlayerItemMediaSelectionDidChangeNotification;
+extern NSNotificationName const AVPlayerItemNewAccessLogEntryNotification;
+extern NSNotificationName const AVPlayerItemNewErrorLogEntryNotification;
 
 typedef NSString * AVPlayerIntegratedTimelineSnapshotsOutOfSyncReason;
 

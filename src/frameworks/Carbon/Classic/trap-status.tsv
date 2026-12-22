@@ -832,6 +832,48 @@ RmvTime	darling	cancels a waiting fire, then Darling's; tmCount 0 for a task tha
 VRemove	darling		fn=classic_VRemove ptrs=none
 SlotVInstall	darling	the slot VBL queue is the system VBL queue (GUESS C108)	fn=classic_SlotVInstall ptrs=none
 SlotVRemove	darling	same (GUESS C108)	fn=classic_SlotVRemove ptrs=none
+# The Appearance Manager and the Mac OS 8 Window Manager calls of _AppearanceDispatch (appearance-dispatch.yaml; HIToolbox's
+# AppearanceClassic.c, HITheme.c and MacWindows.c). The calls Darling's HIToolbox does not export are todo.
+SetThemePen	darling
+SetThemeBackground	darling
+SetThemeTextColor	darling
+SetThemeWindowBackground	darling		ptrs=none
+DrawThemeWindowHeader	darling
+DrawThemeWindowListViewHeader	darling
+DrawThemePlacard	darling
+DrawThemeModelessDialogFrame	darling
+DrawThemeEditTextFrame	darling
+DrawThemeListBoxFrame	darling
+DrawThemeFocusRect	darling
+DrawThemePrimaryGroup	darling
+DrawThemeSecondaryGroup	darling
+DrawThemeSeparator	darling
+IsWindowCollapsable	todo
+IsWindowCollapsed	darling		ptrs=none
+CollapseWindow	darling		ptrs=none
+CollapseAllWindows	darling
+GetWindowFeatures	todo
+GetWindowRegion	darling		ptrs=none
+RegisterAppearanceClient	darling
+UnregisterAppearanceClient	darling
+DrawThemeMenuBarBackground	darling
+DrawThemeMenuTitle	darling	the title drawing procedure is a 68k routine called back through a thunk	procs=inTitleProc
+GetThemeMenuBarHeight	darling
+DrawThemeMenuBackground	darling
+GetThemeMenuBackgroundRegion	darling
+DrawThemeMenuItem	darling	the item drawing procedure is a 68k routine called back through a thunk	procs=inDrawProc
+DrawThemeMenuSeparator	darling
+GetThemeMenuSeparatorHeight	darling
+GetThemeMenuItemExtra	darling
+GetThemeMenuTitleExtra	darling
+DrawThemeGenericWell	darling
+DrawThemeFocusRegion	darling
+IsThemeInColor	darling
+GetThemeAccentColors	darling
+PlayThemeSound	todo
+BeginThemeDragSound	todo
+EndThemeDragSound	todo
+IsAppearanceClient	todo
 # The Help Manager (HIToolbox HelpManager.c): balloon help can be switched on and asked about; no balloon is ever shown
 HMGetBalloons	darling
 HMSetBalloons	darling
@@ -1102,6 +1144,19 @@ AEProcessAppleEvent	darling		ptrs=none
 AESend	darling	classic_procs.c: Darling calls neither the idle nor the filter procedure	fn=classic_AESend ptrs=dataHandle,dataHandle procs=idle_proc,filter_proc
 AEGetEventHandler	darling		procref=hdlr
 AEGetSpecialHandler	darling		procref=hdlr_out
+AEGetTheCurrentEvent	darling	the current Apple event of the Apple Event Manager	ptrs=dataHandle
+AESetTheCurrentEvent	darling		ptrs=dataHandle
+AESuspendTheCurrentEvent	darling		ptrs=dataHandle
+AEResumeTheCurrentEvent	darling	kAENoDispatch and kAEUseStandardDispatch pass through the thunk binding unchanged	procs=dispatcher ptrs=dataHandle,dataHandle
+AEResetTimer	darling		ptrs=dataHandle
+AEGetInteractionAllowed	darling		sign=ok
+AESetInteractionAllowed	darling		sign=ok
+AEManagerInfo	darling
+AEDisposeToken	darling		ptrs=dataHandle
+AEInteractWithUser	todo	the glue has no marshalling for the untyped IdleUPP argument
+AEGetArray	todo	descriptor and handle arrays hold handles inside the array, which the glue does not translate
+AEPutArray	todo	as AEGetArray
+AEInstallCoercionHandler	todo	a 68k handler takes one of two forms, which the glue cannot tell apart
 ReadDateTime	darling
 LongDateToSeconds	darling
 DateToSeconds	classic	_Date2Secs: Darling's DateToSeconds on the record at A0 (classic_run.c serve_date)

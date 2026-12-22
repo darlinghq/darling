@@ -263,6 +263,11 @@ const CFStringRef kCMTextMarkupGenericFontName_SmallCapital = CFSTR("CMGenericFo
 
 const CFStringRef kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms = CFSTR("SampleDescriptionExtensionAtoms");
 const CFStringRef kCMFormatDescriptionExtension_VerbatimSampleDescription = CFSTR("VerbatimSampleDescription");
+// Imported by Mac apps. The values were read by calling dlsym on each constant of
+// macOS.
+// Test: tests/src/coremedia_format_description_extension_strings.c
+const CFStringRef kCMFormatDescriptionExtension_ContainsAlphaChannel = CFSTR("ContainsAlphaChannel");
+const CFStringRef kCMFormatDescriptionExtension_VerbatimISOSampleEntry = CFSTR("VerbatimISOSampleEntry");
 const CFStringRef kCMSampleAttachmentKey_NotSync = CFSTR("NotSync");
 const CFStringRef kCMSampleAttachmentKey_PartialSync = CFSTR("PartialSync");
 

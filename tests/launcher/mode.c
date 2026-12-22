@@ -8,6 +8,8 @@
 #include <fcntl.h>
 #include <sched.h>
 #include <signal.h>
+#include <stdbool.h>
+#include <sys/stat.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -149,6 +151,113 @@ static void testDescendants(void)
 	}
 }
 
+static void writeFile(const char* dir, const char* name, const char* text)
+{
+	char path[256];
+	FILE* file;
+
+	snprintf(path, sizeof(path), "%s/%s", dir, name);
+	file = fopen(path, "w");
+	CHECK(file != NULL);
+	if (file != NULL)
+	{
+		fputs(text, file);
+		fclose(file);
+	}
+}
+
+static void makeDir(const char* dir, const char* name)
+{
+	char path[256];
+
+	snprintf(path, sizeof(path), "%s/%s", dir, name);
+	CHECK(mkdir(path, 0700) == 0);
+}
+
+static void removeEntry(const char* dir, const char* name)
+{
+	char path[256];
+
+	snprintf(path, sizeof(path), "%s/%s", dir, name);
+	CHECK(remove(path) == 0);
+}
+
+// A made-up process list, as a kernel without CONFIG_PROC_CHILDREN shows it: only the stat files.
+static void testFirstChildWithoutChildrenFile(void)
+{
+	// pid, name, state, parent, start time
+	static const struct { const char* pid; const char* stat; } processes[] = {
+		{ "100", "100 (darlingserver) S 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 500 0\n" },
+		{ "101", "101 (later) S 100 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 900 0\n" },
+		// the oldest child, with a name that has spaces and parentheses
+		{ "102", "102 (la) un (chd) S 100 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 600 0\n" },
+		// an older child that has exited
+		{ "103", "103 (gone) Z 100 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 550 0\n" },
+		// a grandchild older than every child
+		{ "104", "104 (grandchild) S 102 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 10 0\n" },
+	};
+	enum { COUNT = sizeof(processes) / sizeof(processes[0]) };
+	char proc[] = "/tmp/launcher-proc-XXXXXX";
+	char name[64];
+	pid_t pid = 0;
+
+	CHECK(mkdtemp(proc) != NULL);
+	for (int i = 0; i < COUNT; i++)
+	{
+		makeDir(proc, processes[i].pid);
+		snprintf(name, sizeof(name), "%s/stat", processes[i].pid);
+		writeFile(proc, name, processes[i].stat);
+	}
+
+	CHECK(launcherFindFirstChild(proc, 100, &pid) == 1 && pid == 102);
+	CHECK(launcherFindFirstChild(proc, 104, &pid) == 0 && pid == 0);
+
+	// where the kernel has the file, it decides
+	makeDir(proc, "100/task");
+	makeDir(proc, "100/task/100");
+	writeFile(proc, "100/task/100/children", "101 102 ");
+	CHECK(launcherFindFirstChild(proc, 100, &pid) == 1 && pid == 101);
+
+	CHECK(launcherFindFirstChild("/nonexistent-proc", 100, &pid) == -1);
+
+	removeEntry(proc, "100/task/100/children");
+	removeEntry(proc, "100/task/100");
+	removeEntry(proc, "100/task");
+	for (int i = 0; i < COUNT; i++)
+	{
+		snprintf(name, sizeof(name), "%s/stat", processes[i].pid);
+		removeEntry(proc, name);
+		removeEntry(proc, processes[i].pid);
+	}
+	CHECK(remove(proc) == 0);
+}
+
+static void testFirstChild(void)
+{
+	pid_t first, second, found = 0;
+
+	first = fork();
+	if (first == 0)
+	{
+		pause();
+		_exit(0);
+	}
+	// start times are counted in clock ticks
+	usleep(50000);
+	second = fork();
+	if (second == 0)
+	{
+		pause();
+		_exit(0);
+	}
+	CHECK(launcherFindFirstChild("/proc", getpid(), &found) == 1 && found == first);
+
+	kill(first, SIGKILL);
+	kill(second, SIGKILL);
+	waitpid(first, NULL, 0);
+	waitpid(second, NULL, 0);
+}
+
 static int openProc(pid_t pid)
 {
 	char path[32];
@@ -252,6 +361,8 @@ int main(void)
 	testLoginName();
 	testNextFsMode();
 	testDescendants();
+	testFirstChild();
+	testFirstChildWithoutChildrenFile();
 	testServerMode();
 	testSettingEnabled();
 	if (g_failures == 0)

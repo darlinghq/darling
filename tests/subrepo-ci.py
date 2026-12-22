@@ -143,20 +143,33 @@ class Expand(unittest.TestCase):
 class UnitsMatchCmake(unittest.TestCase):
     """units.json and frameworks.json on one side, the darling_add_unit() calls of the tree on the other"""
     ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-    FILES = (("src/CMakeLists.txt", "src"), ("src/frameworks/CMakeLists.txt", "src/frameworks"),
-             ("src/private-frameworks/CMakeLists.txt", "src/private-frameworks"))
 
     @classmethod
     def setUpClass(cls):
         cls.cfg = ci.load_units(os.path.join(cls.ROOT, "tools", "ci", "units.json"))
-        cls.added = {}
-        for rel, base in cls.FILES:
-            for name, d in re.findall(r"darling_add_unit\(([\w.+-]+)\s+([^)\s]+)", open(os.path.join(cls.ROOT, rel)).read()):
-                cls.added.setdefault(name, set()).add(os.path.normpath(os.path.join(base, d)))
+        cls.added = ci.added_units(cls.ROOT)
 
-    def test_every_darling_add_unit_names_a_unit(self):
-        known = {u.get("cmake_unit", n) for n, u in self.cfg["units"].items()} | set(self.cfg["units"])
-        self.assertEqual(sorted(set(self.added) - known), [])
+    def test_every_added_directory_is_in_a_key(self):
+        keyed = {p for u in self.cfg["units"].values() if u.get("darwin", True) for p in u.get("paths", [])}
+        added = {d for dirs in self.added.values() for d in dirs} - {"src/frameworks", "src/private-frameworks"}
+        self.assertEqual([d for d in sorted(added) if not ci.inside(d, keyed)], [])
+        self.assertLessEqual({"src/libmis", "tools/macfork"}, set(self.cfg["units"]["rest"]["paths"]))
+
+    def test_both_units_of_the_core_have_its_directories_in_their_key(self):
+        paths = self.cfg["units"]["sysroot"]["paths"]
+        self.assertEqual(paths, self.cfg["units"]["core-install"]["paths"])
+        self.assertEqual([d for d in sorted(self.added["core"]) if not ci.inside(d, paths)], [])
+
+    def test_a_directory_without_a_unit_in_the_tables_is_in_the_key_of_the_rest(self):
+        units = {"rest": {"paths": ["src/a"]}, "sysroot": {"cmake_unit": "core", "paths": ["src/c"]}, "fw-B": {"paths": ["src/fw/B"]}}
+        ci.key_unlisted_dirs(units, {"core": {"src/c"}, "fw-B": {"src/fw/B"}, "new": {"src/fw/New"}, "": {"src/plain", "src/fw", "src/c/tests"}})
+        self.assertEqual(units["rest"]["paths"], sorted(["src/a", "src/fw/New", "src/plain", *ci.UNIT_LISTS]))
+
+    def test_a_change_in_the_unit_of_a_framework_does_not_build_the_rest_for_its_directory(self):
+        rest = self.cfg["units"]["rest"]["paths"]
+        units = {d for u in self.cfg["units"].values() if u.get("mode") == "unit" for d in u["dirs"] if "frameworks/" in d}
+        self.assertGreater(len(units), 200)
+        self.assertEqual([d for d in sorted(units) if ci.inside(d, rest)], [])
 
     def test_every_unit_of_directories_has_exactly_its_directories_added_under_its_name(self):
         for name, u in self.cfg["units"].items():

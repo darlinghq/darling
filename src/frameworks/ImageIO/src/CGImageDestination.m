@@ -53,6 +53,23 @@ const CFStringRef kCGImageDestinationPreserveGainMap = CFSTR("kCGImageDestinatio
 // Test: tests/src/imageio_tga_tiff_keys.c
 const CFStringRef kCGImageDestinationEmbedThumbnail = CFSTR("kCGImageDestinationEmbedThumbnail");
 
+// Exported by macOS and imported by Mac apps. The values were read by calling
+// dlsym on each constant; nothing here acts on these keys yet.
+// Test: tests/src/imageio_property_names.c
+const CFStringRef kCGImageDestinationEncodeAlternateColorSpace = CFSTR("kCGImageDestinationEncodeAlternateColorSpace");
+const CFStringRef kCGImageDestinationEncodeBaseColorSpace = CFSTR("kCGImageDestinationEncodeBaseColorSpace");
+const CFStringRef kCGImageDestinationEncodeBasePixelFormatRequest = CFSTR("kCGImageDestinationEncodeBasePixelFormatRequest");
+const CFStringRef kCGImageDestinationEncodeGainMapPixelFormatRequest = CFSTR("kCGImageDestinationEncodeGainMapPixelFormatRequest");
+const CFStringRef kCGImageDestinationEncodeGainMapSubsampleFactor = CFSTR("kCGImageDestinationEncodeGainMapSubsampleFactor");
+const CFStringRef kCGImageDestinationEncodeGenerateGainMapWithBaseImage = CFSTR("kCGImageDestinationEncodeGenerateGainMapWithBaseImage");
+const CFStringRef kCGImageDestinationEncodeIsBaseImage = CFSTR("kCGImageDestinationEncodeIsBaseImage");
+const CFStringRef kCGImageDestinationEncodeRequest = CFSTR("kCGImageDestinationEncodeRequest");
+const CFStringRef kCGImageDestinationEncodeRequestOptions = CFSTR("kCGImageDestinationEncodeRequestOptions");
+const CFStringRef kCGImageDestinationEncodeToISOGainmap = CFSTR("kCGImageDestinationEncodeToISOGainmap");
+const CFStringRef kCGImageDestinationMergeMetadata = CFSTR("kCGImageDestinationMergeMetadata");
+const CFStringRef kCGImageDestinationMetadata = CFSTR("kCGImageDestinationMetadata");
+const CFStringRef kCGImageMetadataShouldExcludeGPS = CFSTR("kCGImageMetadataShouldExcludeGPS");
+
 // The limit the properties hold under kCGImageDestinationImageMaxPixelSize: a number of at least 1 (truncated) and below
 // 2^31, else 0 (no limit).
 static size_t maxPixelSizeLimit(CFDictionaryRef properties) {

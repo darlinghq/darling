@@ -72,7 +72,9 @@ What is reused: per unit, never per layer. The plan asks the store (one release 
 packs exist; a unit that hits is not built, a shard whose units all hit is no job, and a layer without jobs is
 skipped, so a run with everything stored pays no setup. A change in one framework changes its key and those of the
 units that list it as a dependency, and nothing else; `rest` is keyed by the directories it builds and the units it
-links against, not by `src` as a whole.
+links against, not by `src` as a whole. The script adds to its key the directories that `src/CMakeLists.txt` and
+the lists of the frameworks add without a unit, or with one that is not in `frameworks.json` yet. What such a directory
+links against is not in the key until `frameworks.json` is made again.
 
 ## Layers, shards, slices
 

@@ -38,6 +38,12 @@ const CFStringRef kVTVideoEncoderList_QualityRating = CFSTR("QualityRating");
 const CFStringRef kVTVideoEncoderList_SupportedSelectionProperties = CFSTR("SupportedSelectionProperties");
 const CFStringRef kVTVideoEncoderList_SupportsFrameReordering = CFSTR("SupportsFrameReordering");
 
+// Imported by Mac apps. The values were read by calling dlsym on each constant of
+// macOS.
+// Test: tests/src/videotoolbox_constants.c
+const CFStringRef kVTExtensionProperties_ExtensionIdentifierKey = CFSTR("MediaExtensionIdentifier");
+const CFStringRef kVTExtensionProperties_ExtensionNameKey = CFSTR("MediaExtensionName");
+
 const CFStringRef kVTCompressionPropertyKey_AllowFrameReordering = CFSTR("AllowFrameReordering");
 const CFStringRef kVTCompressionPropertyKey_AverageBitRate = CFSTR("AverageBitRate");
 const CFStringRef kVTCompressionPropertyKey_MaxKeyFrameInterval = CFSTR("MaxKeyFrameInterval");

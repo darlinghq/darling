@@ -229,6 +229,19 @@ add_executable(launcher_mode_test ${CMAKE_SOURCE_DIR}/tests/launcher/mode.c laun
 target_include_directories(launcher_mode_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME launcher_mode COMMAND launcher_mode_test)
 
+# chooseFsMode(), cut out of darling.c: a used prefix is not switched to copy mode by itself
+add_custom_command(
+	OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/fallback.inc
+	COMMAND sh ${CMAKE_SOURCE_DIR}/tests/launcher/extract-fallback.sh
+		${CMAKE_CURRENT_SOURCE_DIR}/darling.c ${CMAKE_CURRENT_BINARY_DIR}/fallback.inc
+	DEPENDS ${CMAKE_SOURCE_DIR}/tests/launcher/extract-fallback.sh ${CMAKE_CURRENT_SOURCE_DIR}/darling.c
+	VERBATIM
+)
+add_executable(launcher_fallback_test ${CMAKE_SOURCE_DIR}/tests/launcher/fallback.c launcher-mode.c
+	${CMAKE_CURRENT_BINARY_DIR}/fallback.inc)
+target_include_directories(launcher_fallback_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
+add_test(NAME launcher_fallback COMMAND launcher_fallback_test)
+
 # how the rootless launcher examines and joins the container's namespaces
 add_executable(launcher_rootless_ns_test ${CMAKE_SOURCE_DIR}/tests/launcher/rootless-ns.c launcher-server.c)
 target_include_directories(launcher_rootless_ns_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

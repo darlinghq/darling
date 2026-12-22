@@ -37,4 +37,16 @@ enum {
 	kAESetData = 'setd',
 };
 
+// The comparison operators of object specifier tests
+enum {
+	kAEGreaterThan = '>   ',
+	kAEGreaterThanEquals = '>=  ',
+	kAEEquals = '=   ',
+	kAELessThan = '<   ',
+	kAELessThanEquals = '<=  ',
+	kAEBeginsWith = 'bgwt',
+	kAEEndsWith = 'ends',
+	kAEContains = 'cont',
+};
+
 #endif
