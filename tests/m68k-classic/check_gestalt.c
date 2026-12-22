@@ -50,7 +50,8 @@ static void check_default(void)
 	CHECK("'sysa' is gestalt68k", is("sysa", 1));
 	CHECK("'rsrc' has no partial resources", is("rsrc", 0));
 	CHECK("'kbd ' is gestaltExtADBKbd", is("kbd ", 4));
-	CHECK("Appearance is absent", undefined("appr") && undefined("apvr"));
+	CHECK("'appr' is 1: present, for the calls of _AppearanceDispatch", is("appr", 1));
+	CHECK("'apvr' is 0x0101 (Appearance 1.0.1)", is("apvr", 0x0101));
 	CHECK("Navigation is absent", undefined("nav "));
 	CHECK("the Code Fragment Manager is present for 68k code too, since _CodeFragmentDispatch is served (C7)", is("cfrg", 1));
 	CHECK("the enhanced Standard File calls are present (gestaltStandardFile58)", is("stdf", 1));
