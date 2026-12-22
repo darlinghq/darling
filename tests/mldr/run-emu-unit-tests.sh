@@ -360,6 +360,7 @@ if [ -n "${EMU_BACKEND_LIB:-}" ]; then
 	esac
 else
 	echo "== mldr_emu_guest: skipped (set EMU_BACKEND_LIB to a built libdarling-fexcore.so to run it)"
+	if [ "${EMU_REQUIRE_GUEST:-}" = 1 ]; then failed+=(mldr_emu_guest); fi
 fi
 
 # the validation of tests/mldr/build-fexcore-shim.py (needs python3, not FEX)
