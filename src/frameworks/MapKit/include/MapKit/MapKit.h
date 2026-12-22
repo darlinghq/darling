@@ -30,6 +30,8 @@
 #import <MapKit/MKHybridMapConfiguration.h>
 #import <MapKit/MKImageryMapConfiguration.h>
 #import <MapKit/MKLookAroundViewController.h>
+#import <MapKit/MKFeatureVisibility.h>
+#import <MapKit/MKMarkerAnnotationView.h>
 
 #import <MapKit/CAAnimationDelegate.h>
 #import <MapKit/CALayerDelegate.h>
