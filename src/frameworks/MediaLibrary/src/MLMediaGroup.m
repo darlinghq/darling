@@ -52,6 +52,30 @@ NSString * const MLPhotosSmartAlbumTypeIdentifier = @"com.apple.Photos.SmartAlbu
 NSString * const MLPhotosTimelapseGroupTypeIdentifier = @"com.apple.Photos.TimelapseGroup";
 NSString * const MLPhotosVideosGroupTypeIdentifier = @"com.apple.Photos.VideosGroup";
 NSString * const MLPhotosYearGroupTypeIdentifier = @"com.apple.Photos.YearGroup";
+NSString * const MLiPhotoAlbumTypeIdentifier = @"com.apple.iPhoto.Album";
+NSString * const MLiPhotoEventAlbumTypeIdentifier = @"com.apple.iPhoto.RollAlbum";
+NSString * const MLiPhotoEventsFolderTypeIdentifier = @"com.apple.iPhoto.EventsFolder";
+NSString * const MLiPhotoFacebookAlbumTypeIdentifier = @"com.apple.iPhoto.FacebookAlbum";
+NSString * const MLiPhotoFacebookGroupTypeIdentifier = @"com.apple.iPhoto.FacebookProject";
+NSString * const MLiPhotoFacesAlbumTypeIdentifier = @"com.apple.iPhoto.FacesAlbum";
+NSString * const MLiPhotoFlaggedAlbumTypeIdentifier = @"com.apple.iPhoto.FlaggedAlbum";
+NSString * const MLiPhotoFlickrAlbumTypeIdentifier = @"com.apple.iPhoto.FlickrAlbum";
+NSString * const MLiPhotoFlickrGroupTypeIdentifier = @"com.apple.iPhoto.FlickrProject";
+NSString * const MLiPhotoFolderAlbumTypeIdentifier = @"com.apple.iPhoto.FolderAlbum";
+NSString * const MLiPhotoLastImportAlbumTypeIdentifier = @"com.apple.iPhoto.SpecialAlbum";
+NSString * const MLiPhotoLastNMonthsAlbumTypeIdentifier = @"com.apple.iPhoto.MonthAlbum";
+NSString * const MLiPhotoLastViewedEventAlbumTypeIdentifier = @"com.apple.iPhoto.LastViewedEvent";
+NSString * const MLiPhotoLibraryAlbumTypeIdentifier = @"com.apple.iPhoto.LibraryAlbum";
+NSString * const MLiPhotoPhotoStreamAlbumTypeIdentifier = @"com.apple.iPhoto.PhotoStreamAlbum";
+NSString * const MLiPhotoPlacesAlbumTypeIdentifier = @"com.apple.iPhoto.PlacesAlbum";
+NSString * const MLiPhotoPlacesCityAlbumTypeIdentifier = @"com.apple.iPhoto.PlacesCityAlbum";
+NSString * const MLiPhotoPlacesCountryAlbumTypeIdentifier = @"com.apple.iPhoto.PlacesCountryAlbum";
+NSString * const MLiPhotoPlacesPointOfInterestAlbumTypeIdentifier = @"com.apple.iPhoto.PlacesPointOfInterestAlbum";
+NSString * const MLiPhotoPlacesProvinceAlbumTypeIdentifier = @"com.apple.iPhoto.PlacesProvinceAlbum";
+NSString * const MLiPhotoRootGroupTypeIdentifier = @"com.apple.iPhoto.RootGroup";
+NSString * const MLiPhotoSlideShowAlbumTypeIdentifier = @"com.apple.iPhoto.SlideShow";
+NSString * const MLiPhotoSmartAlbumTypeIdentifier = @"com.apple.iPhoto.SmartAlbum";
+NSString * const MLiPhotoSubscribedAlbumTypeIdentifier = @"com.apple.iPhoto.SubscribedAlbum";
 
 @implementation MLMediaGroup
 

@@ -49,6 +49,30 @@ extern NSString * const MLPhotosSmartAlbumTypeIdentifier API_DEPRECATED("No long
 extern NSString * const MLPhotosTimelapseGroupTypeIdentifier API_DEPRECATED("No longer supported", macos(10.10.3, 10.15));
 extern NSString * const MLPhotosVideosGroupTypeIdentifier API_DEPRECATED("No longer supported", macos(10.10, 10.15));
 extern NSString * const MLPhotosYearGroupTypeIdentifier API_DEPRECATED("No longer supported", macos(10.10, 10.15));
+extern NSString * const MLiPhotoAlbumTypeIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLiPhotoEventAlbumTypeIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLiPhotoEventsFolderTypeIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLiPhotoFacebookAlbumTypeIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLiPhotoFacebookGroupTypeIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLiPhotoFacesAlbumTypeIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLiPhotoFlaggedAlbumTypeIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLiPhotoFlickrAlbumTypeIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLiPhotoFlickrGroupTypeIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLiPhotoFolderAlbumTypeIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLiPhotoLastImportAlbumTypeIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLiPhotoLastNMonthsAlbumTypeIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLiPhotoLastViewedEventAlbumTypeIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLiPhotoLibraryAlbumTypeIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLiPhotoPhotoStreamAlbumTypeIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLiPhotoPlacesAlbumTypeIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLiPhotoPlacesCityAlbumTypeIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLiPhotoPlacesCountryAlbumTypeIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLiPhotoPlacesPointOfInterestAlbumTypeIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLiPhotoPlacesProvinceAlbumTypeIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLiPhotoRootGroupTypeIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLiPhotoSlideShowAlbumTypeIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLiPhotoSmartAlbumTypeIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLiPhotoSubscribedAlbumTypeIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
 
 @interface MLMediaGroup : NSObject
 
