@@ -61,6 +61,38 @@ extern NSString * const CNLabelContactRelationYoungerCousinMothersSistersDaughte
 extern NSString * const CNLabelContactRelationYoungerCousinMothersSistersSon API_AVAILABLE(macos(10.15));
 extern NSString * const CNLabelContactRelationYoungerCousinParentsSiblingsDaughter API_AVAILABLE(macos(10.15));
 extern NSString * const CNLabelContactRelationYoungerCousinParentsSiblingsSon API_AVAILABLE(macos(10.15));
+extern NSString * const CNLabelContactRelationGrandaunt API_AVAILABLE(macos(10.15));
+extern NSString * const CNLabelContactRelationGrandchild API_AVAILABLE(macos(10.15));
+extern NSString * const CNLabelContactRelationGrandchildOrSiblingsChild API_AVAILABLE(macos(10.15));
+extern NSString * const CNLabelContactRelationGranddaughter API_AVAILABLE(macos(10.15));
+extern NSString * const CNLabelContactRelationGranddaughterDaughtersDaughter API_AVAILABLE(macos(10.15));
+extern NSString * const CNLabelContactRelationGranddaughterOrNiece API_AVAILABLE(macos(11.0));
+extern NSString * const CNLabelContactRelationGranddaughterSonsDaughter API_AVAILABLE(macos(10.15));
+extern NSString * const CNLabelContactRelationGrandfather API_AVAILABLE(macos(10.15));
+extern NSString * const CNLabelContactRelationGrandfatherFathersFather API_AVAILABLE(macos(10.15));
+extern NSString * const CNLabelContactRelationGrandfatherMothersFather API_AVAILABLE(macos(10.15));
+extern NSString * const CNLabelContactRelationGrandmother API_AVAILABLE(macos(10.15));
+extern NSString * const CNLabelContactRelationGrandmotherFathersMother API_AVAILABLE(macos(10.15));
+extern NSString * const CNLabelContactRelationGrandmotherMothersMother API_AVAILABLE(macos(10.15));
+extern NSString * const CNLabelContactRelationGrandnephew API_AVAILABLE(macos(10.15));
+extern NSString * const CNLabelContactRelationGrandnephewBrothersGrandson API_AVAILABLE(macos(10.15));
+extern NSString * const CNLabelContactRelationGrandnephewSistersGrandson API_AVAILABLE(macos(10.15));
+extern NSString * const CNLabelContactRelationGrandniece API_AVAILABLE(macos(10.15));
+extern NSString * const CNLabelContactRelationGrandnieceBrothersGranddaughter API_AVAILABLE(macos(10.15));
+extern NSString * const CNLabelContactRelationGrandnieceSistersGranddaughter API_AVAILABLE(macos(10.15));
+extern NSString * const CNLabelContactRelationGrandparent API_AVAILABLE(macos(10.15));
+extern NSString * const CNLabelContactRelationGrandson API_AVAILABLE(macos(10.15));
+extern NSString * const CNLabelContactRelationGrandsonDaughtersSon API_AVAILABLE(macos(10.15));
+extern NSString * const CNLabelContactRelationGrandsonOrNephew API_AVAILABLE(macos(11.0));
+extern NSString * const CNLabelContactRelationGrandsonSonsSon API_AVAILABLE(macos(10.15));
+extern NSString * const CNLabelContactRelationGranduncle API_AVAILABLE(macos(10.15));
+extern NSString * const CNLabelContactRelationGreatGrandchild API_AVAILABLE(macos(10.15));
+extern NSString * const CNLabelContactRelationGreatGrandchildOrSiblingsGrandchild API_AVAILABLE(macos(10.15));
+extern NSString * const CNLabelContactRelationGreatGranddaughter API_AVAILABLE(macos(10.15));
+extern NSString * const CNLabelContactRelationGreatGrandfather API_AVAILABLE(macos(10.15));
+extern NSString * const CNLabelContactRelationGreatGrandmother API_AVAILABLE(macos(10.15));
+extern NSString * const CNLabelContactRelationGreatGrandparent API_AVAILABLE(macos(10.15));
+extern NSString * const CNLabelContactRelationGreatGrandson API_AVAILABLE(macos(10.15));
 
 @interface CNContactRelation : NSObject
 
