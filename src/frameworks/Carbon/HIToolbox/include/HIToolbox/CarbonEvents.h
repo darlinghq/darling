@@ -124,12 +124,22 @@ enum {
 	kEventWindowGetMaximumSize = 82,
 	kEventWindowConstrain = 83,
 	kEventWindowHandleContentClick = 85,
+	kEventWindowTransitionStarted = 88,
+	kEventWindowTransitionCompleted = 89,
 	kEventWindowHandleActivate = 91,
 	kEventWindowHandleDeactivate = 92,
 	kEventWindowProxyBeginDrag = 128,
 	kEventWindowProxyEndDrag = 129,
 	kEventWindowFocusAcquired = 200,
 	kEventWindowFocusRelinquish = 201,
+	kEventWindowSheetOpening = 210,
+	kEventWindowSheetOpened = 211,
+	kEventWindowSheetClosing = 212,
+	kEventWindowSheetClosed = 213,
+	kEventWindowDrawerOpening = 220,
+	kEventWindowDrawerOpened = 221,
+	kEventWindowDrawerClosing = 222,
+	kEventWindowDrawerClosed = 223,
 	kEventWindowDefDrawFrame = 1000,
 	kEventWindowDrawFrame = 1000,
 	kEventWindowDefDrawPart = 1001,
@@ -298,6 +308,9 @@ enum {
 	kMouseParamsDragInitiation = 'drag'
 };
 OSStatus HIMouseTrackingGetParameters(OSType inSelector, EventTime* outTime, HISize* outDistance);
+
+// Whether the event asks to cancel: the Escape key, or Command-period
+Boolean IsUserCancelEventRef(EventRef event);
 
 OSStatus EnableSecureEventInput(void);
 OSStatus DisableSecureEventInput(void);

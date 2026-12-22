@@ -682,6 +682,24 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_system_edit)
 
 enum { TICKS_PER_SECOND = 60, NANOSECONDS = 1000000000 };
 
+/* PPostEvent(eventCode, eventMsg, qEl): PostEvent that also gives the queue element it made (Inside Macintosh: Macintosh Toolbox Essentials,
+   "Event Manager"). Darling's queue has no element a program can reach, so qEl gets an element of its own: a change made to it has no effect. */
+CFM_TOOLBOX_ROUTINE(cfm_tb_ppost_event)
+{
+	static uint8_t element[22] __attribute__((aligned(4)));
+	uint32_t a[CFM_INVOKE_ARGS] = { args[0], args[1] };
+	uint8_t *q_el = NULL;
+	const char *m;
+
+	if (args[2] != 0 && env->guest != NULL && (q_el = env->guest(env->ctx, args[2], 4)) == NULL)
+		return refusal("PPostEvent", "qEl does not point into guest memory", "");
+	if ((m = carbon(env, "PPostEvent", "PostEvent", a, result)) != NULL)
+		return m;
+	if (q_el != NULL)
+		put32(q_el, (uint32_t)(uintptr_t)element);
+	return NULL;
+}
+
 /* Delay(numTicks, *finalTicks): waits numTicks ticks, a tick being 1/60 second, and stores TickCount in *finalTicks
    (Inside Macintosh: Operating System Utilities). A NIL finalTicks is not written (GUESS T17). */
 CFM_TOOLBOX_ROUTINE(cfm_tb_delay)

@@ -517,10 +517,28 @@ short TransliterateText(Handle srcHandle, Handle dstHandle, short target, long s
 	return noErr;
 }
 
+// The older form of TransliterateText, for the system script
+short Transliterate(Handle srcHandle, Handle dstHandle, short target, long srcMask)
+{
+	return TransliterateText(srcHandle, dstHandle, target, srcMask, smSystemScript);
+}
+
+// The direction SetSysDirection gave; until then the one of the preferred language
+static bool g_sysDirectionSet;
+static short g_sysDirection;
+
+void SetSysDirection(short newDirection)
+{
+	g_sysDirection = newDirection;
+	g_sysDirectionSet = true;
+}
+
 // The direction of the system script: 0 for left to right, -1 for right to left.
 short GetSysDirection(void)
 {
 	short direction = 0;
+	if (g_sysDirectionSet)
+		return g_sysDirection;
 	CFArrayRef languages = CFLocaleCopyPreferredLanguages();
 	if (languages && CFArrayGetCount(languages) > 0)
 	{
