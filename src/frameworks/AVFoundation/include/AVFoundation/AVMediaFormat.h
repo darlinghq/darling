@@ -284,6 +284,17 @@ extern AVMetadataKey const AVMetadataiTunesMetadataKeyTrackNumber API_AVAILABLE(
 extern AVMetadataKey const AVMetadataiTunesMetadataKeyTrackSubTitle API_AVAILABLE(macos(10.7));
 extern AVMetadataKey const AVMetadataiTunesMetadataKeyUserComment API_AVAILABLE(macos(10.7));
 extern AVMetadataKey const AVMetadataiTunesMetadataKeyUserGenre API_AVAILABLE(macos(10.7));
+extern AVMetadataFormat const AVMetadataFormatHLSMetadata API_AVAILABLE(macos(10.10));
+extern AVMetadataFormat const AVMetadataFormatID3Metadata API_AVAILABLE(macos(10.7));
+extern AVMetadataFormat const AVMetadataFormatQuickTimeMetadata API_AVAILABLE(macos(10.7));
+extern AVMetadataFormat const AVMetadataFormatQuickTimeUserData API_AVAILABLE(macos(10.7));
+extern AVMetadataFormat const AVMetadataFormatUnknown API_AVAILABLE(macos(10.13));
+extern AVMetadataFormat const AVMetadataFormatiTunesMetadata API_AVAILABLE(macos(10.7));
+extern AVMetadataKeySpace const AVMetadataKeySpaceAudioFile API_AVAILABLE(macos(10.13));
+extern AVMetadataKeySpace const AVMetadataKeySpaceHLSDateRange API_AVAILABLE(macos(10.11.3));
+extern AVMetadataKeySpace const AVMetadataKeySpaceID3 API_AVAILABLE(macos(10.7));
+extern AVMetadataKeySpace const AVMetadataKeySpaceIcy API_AVAILABLE(macos(10.10));
+extern AVMetadataKeySpace const AVMetadataKeySpaceiTunes API_AVAILABLE(macos(10.7));
 
 extern const AVMetadataKey AVMetadataCommonKeyAlbumName;
 extern const AVMetadataKey AVMetadataCommonKeyArtist;

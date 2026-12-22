@@ -586,6 +586,17 @@ static const struct {
 	{ROW(AVMetadataiTunesMetadataKeyTrackSubTitle, @"@st3")},
 	{ROW(AVMetadataiTunesMetadataKeyUserComment, @"@cmt")},
 	{ROW(AVMetadataiTunesMetadataKeyUserGenre, @"@gen")},
+	{ROW(AVMetadataFormatHLSMetadata, @"com.apple.quicktime.HLS")},
+	{ROW(AVMetadataFormatID3Metadata, @"org.id3")},
+	{ROW(AVMetadataFormatQuickTimeMetadata, @"com.apple.quicktime.mdta")},
+	{ROW(AVMetadataFormatQuickTimeUserData, @"com.apple.quicktime.udta")},
+	{ROW(AVMetadataFormatUnknown, @"public.unknown")},
+	{ROW(AVMetadataFormatiTunesMetadata, @"com.apple.itunes")},
+	{ROW(AVMetadataKeySpaceAudioFile, @"caaf")},
+	{ROW(AVMetadataKeySpaceHLSDateRange, @"lsdr")},
+	{ROW(AVMetadataKeySpaceID3, @"org.id3")},
+	{ROW(AVMetadataKeySpaceIcy, @"icy")},
+	{ROW(AVMetadataKeySpaceiTunes, @"itsk")},
 };
 
 int main(void)

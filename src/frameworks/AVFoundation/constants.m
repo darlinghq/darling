@@ -790,6 +790,17 @@ AVMetadataKey const AVMetadataiTunesMetadataKeyTrackNumber = @"trkn";
 AVMetadataKey const AVMetadataiTunesMetadataKeyTrackSubTitle = @"@st3";
 AVMetadataKey const AVMetadataiTunesMetadataKeyUserComment = @"@cmt";
 AVMetadataKey const AVMetadataiTunesMetadataKeyUserGenre = @"@gen";
+AVMetadataFormat const AVMetadataFormatHLSMetadata = @"com.apple.quicktime.HLS";
+AVMetadataFormat const AVMetadataFormatID3Metadata = @"org.id3";
+AVMetadataFormat const AVMetadataFormatQuickTimeMetadata = @"com.apple.quicktime.mdta";
+AVMetadataFormat const AVMetadataFormatQuickTimeUserData = @"com.apple.quicktime.udta";
+AVMetadataFormat const AVMetadataFormatUnknown = @"public.unknown";
+AVMetadataFormat const AVMetadataFormatiTunesMetadata = @"com.apple.itunes";
+AVMetadataKeySpace const AVMetadataKeySpaceAudioFile = @"caaf";
+AVMetadataKeySpace const AVMetadataKeySpaceHLSDateRange = @"lsdr";
+AVMetadataKeySpace const AVMetadataKeySpaceID3 = @"org.id3";
+AVMetadataKeySpace const AVMetadataKeySpaceIcy = @"icy";
+AVMetadataKeySpace const AVMetadataKeySpaceiTunes = @"itsk";
 
 const AVMetadataKey AVMetadataQuickTimeUserDataKeyTaggedCharacteristic = @"tagc";
 
