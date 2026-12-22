@@ -1,7 +1,7 @@
 #!/bin/sh
 # Takes the commpage constants from an xnu tree's headers, compiled for Darwin arm64, x86_64 and i386 with clang, and
-# runs mldr's commpage writers against them. The emulator's arm64 writer runs on both hosts. On x86_64 the native writer
-# runs too (the i386 one needs a 32-bit build); on aarch64 the arm64 writer and the emulated x86_64 and i386 ones do.
+# runs mldr's commpage writers against them. The emulator's arm64 writer runs on both hosts. On x86_64 the writer
+# also runs for x86_64 and i386 guests; on aarch64 the arm64 writer and the emulated x86_64 and i386 ones do.
 #
 #   tests/mldr/run-commpage-layout-test.sh [XNU_DIR]
 set -eu

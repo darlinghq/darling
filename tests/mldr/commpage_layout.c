@@ -154,6 +154,9 @@ int main(void)
 #else
 	const struct layout x86_64 = LAYOUT("x86_64", X86_64, USER_PAGE_SHIFT_64);
 	fill(&x86_64, true, false);
+	// the same 64-bit mldr runs i386 guests
+	const struct layout i386 = LAYOUT("i386", I386, USER_PAGE_SHIFT_32);
+	fill(&i386, false, false);
 #endif
 	return failures ? 1 : 0;
 }
