@@ -209,18 +209,6 @@ void* ColorSyncIterateInstalledCMMs(void)
     return NULL;
 }
 
-void* ColorSyncIterateInstalledProfiles(void)
-{
-    if (verbose) puts("STUB: ColorSyncIterateInstalledProfiles called");
-    return NULL;
-}
-
-void* ColorSyncIterateInstalledProfilesWithOptions(void)
-{
-    if (verbose) puts("STUB: ColorSyncIterateInstalledProfilesWithOptions called");
-    return NULL;
-}
-
 void* ColorSyncMakeProfile(void)
 {
     if (verbose) puts("STUB: ColorSyncMakeProfile called");

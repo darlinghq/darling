@@ -57,8 +57,6 @@ void* ColorSyncGetMainDisplayID(void);
 void* ColorSyncGetUInt32FromUUID(void);
 void* ColorSyncIterateDeviceProfiles(void);
 void* ColorSyncIterateInstalledCMMs(void);
-void* ColorSyncIterateInstalledProfiles(void);
-void* ColorSyncIterateInstalledProfilesWithOptions(void);
 void* ColorSyncMakeProfile(void);
 void* ColorSyncMatrixGetFunction(void);
 void* ColorSyncMatrixGetOptions(void);
@@ -153,6 +151,12 @@ CFURLRef ColorSyncProfileGetURL(ColorSyncProfileRef prof, CFErrorRef* error);
 ColorSyncMutableProfileRef ColorSyncProfileCreateMutableCopy(ColorSyncProfileRef prof);
 CFDataRef ColorSyncProfileCopyHeader(ColorSyncProfileRef prof);
 void ColorSyncProfileSetHeader(ColorSyncMutableProfileRef prof, CFDataRef header);
+
+// As declared in the public ColorSyncProfile.h of the MacOSX SDK: the callback gets a dictionary per profile and stops the
+// iteration by returning false.
+typedef bool (*ColorSyncProfileIterateCallback)(CFDictionaryRef profileInfo, void* userInfo);
+void ColorSyncIterateInstalledProfiles(ColorSyncProfileIterateCallback callBack, uint32_t* seed, void* userInfo, CFErrorRef* error);
+void ColorSyncIterateInstalledProfilesWithOptions(ColorSyncProfileIterateCallback callBack, uint32_t* seed, void* userInfo, CFDictionaryRef options, CFErrorRef* error);
 
 CFUUIDRef ColorSyncCreateUUIDFromUInt32(unsigned int uuid);
 bool ColorSyncRegisterDevice(CFStringRef deviceClass, CFUUIDRef uuid, CFDictionaryRef info);
