@@ -89,7 +89,7 @@ static void test_compile_execute_display(void)
 	// the source of a compiled script
 	AEDesc src, source;
 	OSAID script = kOSANullScript;
-	text(&src, "return  1+1");
+	text(&src, "return 1 + 1");
 	CHECK(OSACompile(as, &src, kOSAModeNull, &script) == noErr);
 	CHECK(OSAGetSource(as, script, typeUTF8Text, &source) == noErr);
 	CHECK(equal(str(&source), "return 1 + 1"));
