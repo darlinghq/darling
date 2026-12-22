@@ -325,6 +325,7 @@ def procinfo(f, ty):
 # around it (comparing the whole screen before a call and copying it after costs far more than such a call does)
 # raw=<function>: the glue only calls this function of the classic layer with the environment and the registers; it reads its own arguments
 # (their number varies from call to call) and returns from the trap itself
+# (a trap with a fixed frame uses the other hints instead, also for its procedure arguments: procs=)
 # retrec=4: Multiversal gives the 4-byte result as an integer (NumVersion) and Darling's function returns the record, which the ABI returns
 # through a hidden pointer on PowerPC: the glue calls it with a record type of that size
 HINTS = ("fn", "fn24", "raw", "screen", "ptrs", "regs", "sign", "procs", "procrec", "procif", "procout", "procret", "retrec", "status")
