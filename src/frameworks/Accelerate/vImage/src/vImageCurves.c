@@ -17,8 +17,8 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// vImage piecewise gamma, polynomials and rationals (Transform.h). The rounding and the order of the checks are
-// inferred from the results of Apple's functions.
+// vImage gamma functions, piecewise gamma, polynomials and rationals (Transform.h). The rounding and the order of the
+// checks are inferred from the results of Apple's functions.
 //
 // The power function is not Apple's: float input uses exp2f(y * log2f(x)), integer input pow(). For piecewise gamma,
 // float output differs from Apple's by at most 2 ulp on every value that could be compared, 8 bit and Q12 output not at
@@ -26,18 +26,29 @@
 // measured; for 8 bit input and float output, every element of the sampled inputs is within 9 ulp.
 // Apple's power also reads inf as 2^128 and 0 as 2^-127, gives inf or NaN from 2^128 on and 0 below 2^-126; that is
 // not copied.
+// The gamma function object's user exponent differs by at most 1 ulp on float output and not at all on 8 bit output,
+// except where destination rows overlap, which mixes the bytes of two elements. Its half precision types are computed
+// to full precision: they differ from Apple's by up to 1/4096 (0.000244), and by 1 unit for 8 bit output.
 // Nor is one row tail rule: in the last width % 16 elements of a row, Apple's symmetric polynomial of order 2 with 8
 // segments does not fold a negative input to |x|.
+// In PlanarF to Planar8 gamma, Apple treats the last width % 8 elements of a row unlike the others (some NaN results,
+// and a table for the half precision exponent type); ours are all alike.
 
 #include <Accelerate/Accelerate.h>
 #include <math.h>
 #include <stdbool.h>
+#include <stdlib.h>
 #include <string.h>
 
 #pragma STDC FP_CONTRACT OFF
 
 typedef enum { U8, Q12, F32 } Type;
 static const size_t SIZE[] = { 1, 2, 4 };
+
+typedef struct {
+    int type;
+    float gamma;
+} Gamma;
 
 typedef struct Op Op;
 struct Op {
@@ -51,6 +62,7 @@ struct Op {
     const float *exponential, *linear;
     float gamma, boundary;
     int intBoundary;
+    const Gamma *curve;
 };
 
 static float load(Type type, uint32_t bits)
@@ -275,3 +287,110 @@ PIECEWISE(vImagePiecewiseGamma_PlanarF, F32, F32, float, boundary, false)
 PIECEWISE(vImagePiecewiseGamma_PlanarFtoPlanar8, F32, U8, float, boundary, false)
 PIECEWISE(vImageSymmetricPiecewiseGamma_Planar16Q12, Q12, Q12, Pixel_16S, intBoundary, true)
 PIECEWISE(vImageSymmetricPiecewiseGamma_PlanarF, F32, F32, float, boundary, true)
+
+GammaFunction vImageCreateGammaFunction(float gamma, int gamma_type, vImage_Flags flags)
+{
+    (void)flags;
+    if (gamma_type < kvImageGamma_UseGammaValue || gamma_type > kvImageGamma_BT709_reverse_half_precision)
+        return NULL;
+    Gamma *g = malloc(sizeof(*g));
+    if (g)
+        *g = (Gamma){ gamma_type, gamma };
+    return g;
+}
+
+void vImageDestroyGammaFunction(GammaFunction f)
+{
+    free(f);
+}
+
+static float gamma_curve(const Gamma *g, float x)
+{
+    static const float FIXED[] = {
+        [kvImageGamma_5_over_9_half_precision] = 5.0f / 9, [kvImageGamma_9_over_5_half_precision] = 9.0f / 5,
+        [kvImageGamma_5_over_11_half_precision] = 5.0f / 11, [kvImageGamma_11_over_5_half_precision] = 11.0f / 5,
+        [kvImageGamma_11_over_9_half_precision] = 11.0f / 9, [kvImageGamma_9_over_11_half_precision] = 9.0f / 11,
+    };
+    switch (g->type) {
+    case kvImageGamma_sRGB_forward_half_precision:
+        return x < 0.03928f ? x / 12.92f : power((x + 0.055f) / 1.055f, 2.4f);
+    case kvImageGamma_sRGB_reverse_half_precision:
+        return x < 0.00304f ? 12.92f * x : 1.055f * power(x, 1 / 2.4f) - 0.055f;
+    case kvImageGamma_BT709_forward_half_precision:
+        return x < 0.081f ? x / 4.5f : power((x + 0.099f) / 1.099f, 1 / 0.45f);
+    case kvImageGamma_BT709_reverse_half_precision:
+        return x < 0.018f ? 4.5f * x : 1.099f * power(x, 0.45f) - 0.099f;
+    default: {
+        bool fixed = g->type > kvImageGamma_UseGammaValue_half_precision;
+        return copysignf(power(fabsf(x), fixed ? FIXED[g->type] : g->gamma), x);
+    }
+    }
+}
+
+static uint32_t eval_gamma(const Op *op, uint32_t in, bool tail)
+{
+    (void)tail;
+    const Gamma *g = op->curve;
+    float x = load(op->in, in);
+    // the half precision types work on 0 ... 1; for float output the user exponent type does not
+    bool half = g->type >= (op->out == F32 ? kvImageGamma_5_over_9_half_precision
+                                           : kvImageGamma_UseGammaValue_half_precision);
+    if (half) {
+        if (x != x && op->out == F32)
+            return float_bits(x + x);
+        x = x > 0 ? fminf(x, 1.0f) : 0.0f; // NaN is 0
+    }
+    bool user = g->type <= kvImageGamma_UseGammaValue_half_precision;
+    float r;
+    if (user && !isfinite(g->gamma) && (op->in == U8 || (half && op->out == U8))) {
+        r = x == 0 ? 0 : NAN;
+    } else if (user && op->in == U8 && fabsf(g->gamma) == 12) {
+        // Apple multiplies for these exponents; only 1, -1, 12 and -12 were sampled
+        float x4 = x * x * (x * x), x12 = x4 * x4 * x4;
+        r = g->gamma > 0 ? x12 : 1 / x12;
+    } else {
+        r = gamma_curve(g, x);
+    }
+    if (op->out == F32)
+        return float_bits(r);
+    return (uint32_t)lrintf(clamp_scaled(r, 255.0f, 0, 255, 0));
+}
+
+static vImage_Error apply_gamma(const vImage_Buffer *src, const vImage_Buffer *dest, GammaFunction gamma, Type in, Type out,
+                                vImage_Flags flags)
+{
+    if (!src || !dest)
+        return kvImageNullPointerArgument;
+    if (src->height < dest->height || src->width < dest->width)
+        return kvImageRoiLargerThanInputBuffer;
+    if (!gamma)
+        return kvImageNullPointerArgument;
+    // only the 8 bit input form looks at the flags
+    if (in == U8 && (flags & ~(vImage_Flags)kvImageDoNotTile))
+        return kvImageUnknownFlagsBit;
+    if (!dest->width || !dest->height)
+        return kvImageNoError;
+    if (!src->data || !dest->data)
+        return kvImageNullPointerArgument;
+    Op op = { .eval = eval_gamma, .in = in, .out = out, .curve = gamma };
+    apply(&op, src, dest);
+    return kvImageNoError;
+}
+
+vImage_Error vImageGamma_Planar8toPlanarF(const vImage_Buffer *src, const vImage_Buffer *dest, const GammaFunction gamma,
+    vImage_Flags flags)
+{
+    return apply_gamma(src, dest, gamma, U8, F32, flags);
+}
+
+vImage_Error vImageGamma_PlanarFtoPlanar8(const vImage_Buffer *src, const vImage_Buffer *dest, const GammaFunction gamma,
+    vImage_Flags flags)
+{
+    return apply_gamma(src, dest, gamma, F32, U8, flags);
+}
+
+vImage_Error vImageGamma_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest, const GammaFunction gamma,
+    vImage_Flags flags)
+{
+    return apply_gamma(src, dest, gamma, F32, F32, flags);
+}
