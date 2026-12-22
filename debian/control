@@ -44,7 +44,7 @@ Description: Darling system components
 
 Package: darling-cli
 Architecture: all
-Depends: ${shlibs:Depends}, ${misc:Depends}, ${macho:Depends}, darling-system, darling-cli-gui-common, darling-cli-python2-common
+Depends: ${shlibs:Depends}, ${misc:Depends}, ${macho:Depends}, darling-system, darling-cli-gui-common, darling-cli-python2-common, darling-python2
 Description: Darling CLI components
  CLI components of Darling
 

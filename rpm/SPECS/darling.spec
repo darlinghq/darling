@@ -125,7 +125,7 @@ System components of Darling
 Summary:    Darling CLI components
 Group:      Utility
 BuildArch:  noarch
-Requires:   darling-system darling-cli-gui-common darling-cli-python2-common
+Requires:   darling-system darling-cli-gui-common darling-cli-python2-common darling-python2
 
 %description cli
 CLI components of Darling
