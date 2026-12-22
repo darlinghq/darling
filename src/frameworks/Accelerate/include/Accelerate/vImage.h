@@ -225,6 +225,13 @@ const vImageBufferTypeCode *vImageConverter_GetDestinationBufferOrder(vImageConv
 vImage_Error vImageConvert_AnyToAny(const vImageConverterRef converter, const vImage_Buffer *srcs, const vImage_Buffer *dests,
                                     void *tempBuffer, vImage_Flags flags);
 
+// ---- histograms (Histogram.h)
+// No VIMAGE_NON_NULL: it would let -O2 drop the runtime NULL argument checks.
+VIMAGE_PF vImage_Error vImageHistogramCalculation_Planar8(const vImage_Buffer *src, vImagePixelCount *histogram, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHistogramCalculation_PlanarF(const vImage_Buffer *src, vImagePixelCount *histogram, unsigned int histogram_entries, Pixel_F minVal, Pixel_F maxVal, vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHistogramCalculation_ARGB8888(const vImage_Buffer *src, vImagePixelCount *histogram[4], vImage_Flags flags);
+VIMAGE_PF vImage_Error vImageHistogramCalculation_ARGBFFFF(const vImage_Buffer *src, vImagePixelCount *histogram[4], unsigned int histogram_entries, Pixel_F minVal, Pixel_F maxVal, vImage_Flags flags);
+
 // ---- resampling filters and single-axis transforms
 
 typedef struct vImageResamplingFilter *ResamplingFilter;
