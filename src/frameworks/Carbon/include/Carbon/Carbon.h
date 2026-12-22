@@ -34,6 +34,7 @@
 #include <HIToolbox/MacWindows.h>
 #include <HIToolbox/Controls.h>
 #include <HIToolbox/ControlDefinitions.h>
+#include <HIToolbox/HIDataBrowser.h>
 #include <HIToolbox/HIView.h>
 #include <HIToolbox/Events.h>
 #include <HIToolbox/HITheme.h>
