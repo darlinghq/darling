@@ -33,6 +33,9 @@ int main(void)
 {
 	NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
 	done = dispatch_semaphore_create(0);
+	CHECK([SKStorefrontIdentifierDidChangeNotification isEqualToString: @"SKStorefrontIdentifierDidChangeNotification"]);
+	CHECK([SKCloudServiceCapabilitiesDidChangeNotification isEqualToString: @"SKCloudServiceCapabilitiesDidChangeNotification"]);
+	CHECK([SKStorefrontCountryCodeDidChangeNotification isEqualToString: @"SKStorefrontCountryCodeDidChangeNotification"]);
 	CHECK([SKCloudServiceController authorizationStatus] == SKCloudServiceAuthorizationStatusRestricted);
 	[SKCloudServiceController requestAuthorization: ^(SKCloudServiceAuthorizationStatus status) {
 		calls++;

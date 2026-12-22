@@ -35,11 +35,14 @@ typedef NS_OPTIONS(NSUInteger, SKCloudServiceCapability) {
     SKCloudServiceCapabilityNone = 0,
 };
 
+FOUNDATION_EXPORT NSNotificationName const SKStorefrontIdentifierDidChangeNotification
+    API_DEPRECATED("Use MusicKit", macos(11.0, 15.0), ios(9.3, 18.0), tvos(9.3, 18.0), watchos(7.0, 11.0));
+FOUNDATION_EXPORT NSNotificationName const SKCloudServiceCapabilitiesDidChangeNotification
+    API_DEPRECATED("Use MusicKit", macos(11.0, 15.0), ios(9.3, 18.0), tvos(9.3, 18.0), watchos(7.0, 11.0));
+FOUNDATION_EXPORT NSNotificationName const SKStorefrontCountryCodeDidChangeNotification
+    API_DEPRECATED("Use MusicKit", macos(11.0, 15.0), ios(11.0, 18.0), tvos(11.0, 18.0), watchos(7.0, 11.0));
+
 // Deprecated in macOS 15.0: use MusicKit.
-//
-// Not defined, as their values are not published: SKStorefrontIdentifierDidChangeNotification,
-// SKCloudServiceCapabilitiesDidChangeNotification and SKStorefrontCountryCodeDidChangeNotification.
-// A program that imports one of them does not load.
 @interface SKCloudServiceController : NSObject
 
 + (SKCloudServiceAuthorizationStatus)authorizationStatus;

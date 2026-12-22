@@ -22,6 +22,13 @@
 // There is no Apple Music account on Darling and no setting to allow access, so access is
 // restricted: the documentation tells apps not to prompt for authorization then.
 
+// Nothing posts these: access, capabilities and storefront never change here. The
+// strings were read by calling dlsym on each constant of macOS.
+// Test: tests/src/storekit_cloud_service.m
+NSNotificationName const SKStorefrontIdentifierDidChangeNotification = @"SKStorefrontIdentifierDidChangeNotification";
+NSNotificationName const SKCloudServiceCapabilitiesDidChangeNotification = @"SKCloudServiceCapabilitiesDidChangeNotification";
+NSNotificationName const SKStorefrontCountryCodeDidChangeNotification = @"SKStorefrontCountryCodeDidChangeNotification";
+
 // GUESS: the documentation names no queue for the handlers; a global one is used.
 static void answerLater(dispatch_block_t block)
 {
