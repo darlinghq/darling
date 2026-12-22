@@ -17,6 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM60, G-XM66 and G-XM68). Tests of this file: tests/src/vimage_rgb_to_ycbcr.c.
 // The ARGB to YpCbCr conversions of the SDK's vImage Conversion.h and their info generator. Arithmetic, errors, flags
 // and geometry follow guest probes G-XM60, G-XM66 and G-XM68 (Apple's library called in a Darling guest, arm64 only;
 // x86_64 is assumed to match). Where Apple's library crashes on NULL, the error is kvImageNullPointerArgument.
@@ -128,6 +131,9 @@ static inline int64_t shift_round(int64_t x, int bits) {
     return (x + ((int64_t)1 << (bits - 1))) >> bits;
 }
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM60, G-XM66 and G-XM68). Tests of this file: tests/src/vimage_rgb_to_ycbcr.c.
 // The upper limit is tested first: with reversed limits, a value above it gives it and any other the lower one. The
 // probe shows this for 8 bits.
 static inline int32_t clamp_range(int64_t value, int32_t low, int32_t high, int32_t top) {
@@ -154,6 +160,9 @@ typedef struct {
     int64_t luma[3], sy, scb, scr;
 } Kernel8;
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM60, G-XM66 and G-XM68). Tests of this file: tests/src/vimage_rgb_to_ycbcr.c.
 // Apple takes the difference kernel where the matrix is a luma and difference matrix whose chroma scales fit int16.
 // Inferred: the tolerance (the probe puts it between 1e-4 and 1e-3), that each entry and the luma sum are compared one
 // by one, and that the two probed consistent matrices go to the direct kernel because of their scale rather than
@@ -197,6 +206,9 @@ static inline int64_t dot(const int64_t k[3], const int32_t rgb[3], int bits) {
     return shift_round(rgb[0] * k[0], bits) + shift_round(rgb[1] * k[1], bits) + shift_round(rgb[2] * k[2], bits);
 }
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM60, G-XM66 and G-XM68). Tests of this file: tests/src/vimage_rgb_to_ycbcr.c.
 // One chroma sample of the direct kernel from the sum of 2^lg pixels. Its accumulator is int16 and wraps, as Apple's.
 static int32_t chroma8(const int64_t k[3], const int32_t sum[3], int lg, const vImage_YpCbCrPixelRange *r,
                        int32_t low, int32_t high) {
@@ -304,6 +316,9 @@ static int32_t finish16(float sum, int32_t bias, int32_t low, int32_t high) {
     return clamp_range(lrintf(sum + (float)bias), low, high, 65535);
 }
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM60, G-XM66 and G-XM68). Tests of this file: tests/src/vimage_rgb_to_ycbcr.c.
 // The order of the terms is Apple's: other orders give other roundings.
 static int32_t luma16(const float c[9], const vImage_YpCbCrPixelRange *r, float red, float green, float blue) {
     const float sum = fmaf(green, c[1], fmaf(red, c[0], blue * c[2]));
@@ -357,6 +372,9 @@ typedef enum {
 
 typedef enum { SRC_8888, SRC_16U, SRC_Q12 } Source;
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM60, G-XM66 and G-XM68). Tests of this file: tests/src/vimage_rgb_to_ycbcr.c.
 // A group is the block of pixels that is read before any of it is written. In place, Apple's 444AYpCbCr16 shows 8
 // pixels. Its 4:2:0 shows only that it reads more than 2 ahead; 8 is taken for it too.
 #define READ_AHEAD 8
@@ -419,6 +437,9 @@ static void store_group(Layout layout, const vImage_Buffer *const dst[], size_t 
         }
         case YUV_Y420_PLANAR:                       // 2 x 2 blocks, each with its chroma in its first sample
         case YUV_Y420_BIPLANAR: {
+            // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+            // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+            // only (guest probe G-XM60, G-XM66 and G-XM68). Tests of this file: tests/src/vimage_rgb_to_ycbcr.c.
             // Apple writes the lower row of a pair first, which shows when destination rows overlap.
             for (size_t j = 2; j-- > 0;)
                 for (size_t i = 0; y + j < height && i < READ_AHEAD && i < left; i++)
@@ -508,6 +529,9 @@ static inline void fetch(Source source, const vImage_Buffer *src, const uint8_t 
     }
 }
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM60, G-XM66 and G-XM68). Tests of this file: tests/src/vimage_rgb_to_ycbcr.c.
 // Errors in Apple's order, then the pixels. dst[0] is the plane whose size is converted.
 static vImage_Error argb_to_ypcbcr(Layout layout, Source source, const vImage_Buffer *src,
         const vImage_Buffer *const dst[], int planes, const vImage_ARGBToYpCbCr *info, const uint8_t permuteMap[4],
@@ -517,11 +541,17 @@ static vImage_Error argb_to_ypcbcr(Layout layout, Source source, const vImage_Bu
     for (int i = 0; i < planes; i++)
         if (!dst[i])
             return kvImageNullPointerArgument;
+    // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+    // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+    // only (guest probe G-XM60, G-XM66 and G-XM68). Tests of this file: tests/src/vimage_rgb_to_ycbcr.c.
     // As on Apple, neither rowBytes nor the sizes of the further planes are checked.
     if (dst[0]->width > src->width || dst[0]->height > src->height)
         return kvImageRoiLargerThanInputBuffer;
     if (flags & ~(vImage_Flags)(kvImageDoNotTile | kvImageGetTempBufferSize | kvImagePrintDiagnosticsToConsole))
         return kvImageUnknownFlagsBit;
+    // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+    // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+    // only (guest probe G-XM60, G-XM66 and G-XM68). Tests of this file: tests/src/vimage_rgb_to_ycbcr.c.
     // The map is looked at first: 420Yp8_CbCr8 refuses a bad one without an info, where the others crash on Apple.
     uint8_t map[4] = { 0, 1, 2, 3 };
     if (permuteMap) {
