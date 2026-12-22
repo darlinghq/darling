@@ -165,6 +165,9 @@ class Glue:
         if "procs" in h and not procs:
             raise GlueError("%s: procs= names no argument" % name)
         used_procs = set()
+        # procraw=<arg>: a ProcPtr argument of a function of the classic layer, which gets the 68k routine's address and calls it itself
+        procraw = [n for n in h.get("procraw", "").split(",") if n]
+        used_procraw = set()
         # procif=<arg>:<type argument>:<UPP>: <arg> is a procedure pointer of that type when the item type argument says userItem
         # (the other values of the type argument make it a handle: SetDialogItem)
         procif = {}
@@ -222,6 +225,18 @@ class Glue:
             if is_proc and aname not in procs:
                 raise GlueError("%s: argument %s is a procedure pointer (%s): name it in procs= so that the 68k routine can be called back"
                                 % (name, aname, typ))
+            if aname in procraw:
+                if ty.resolve(typ)[0] != "ProcPtr" or not is_own(fn) or not pascal:
+                    raise GlueError("%s: procraw= is for a ProcPtr argument of a Toolbox trap served by the classic layer" % name)
+                used_procraw.add(aname)
+                v = "arg%d" % i
+                body.append("uint32_t %s = classic_get32(sp + %d);" % (v, offs[i]))
+                protos.append("uint32_t")
+                chk["params"].append("uint32_t %s" % v)
+                chk["args"].append(v)
+                chk["zero"].append("0")
+                call.append(v)
+                continue
             if aname in procs and not is_proc:
                 raise GlueError("%s: procs= names %s, which is not a procedure pointer" % (name, aname))
             byref = pascal and ty.by_reference(typ)
@@ -352,6 +367,8 @@ class Glue:
             raise GlueError("%s: procrec= names %s, which is not an argument" % (name, ", ".join(sorted(set(procrec) - used_recs))))
         if set(procs) - used_procs:
             raise GlueError("%s: procs= names %s, which is not an argument" % (name, ", ".join(sorted(set(procs) - used_procs))))
+        if set(procraw) - used_procraw:
+            raise GlueError("%s: procraw= names no argument of the trap" % name)
         if set(names) - used:
             raise GlueError("%s: ptrs= names %s, which no pointer argument's record has" % (name, ", ".join(sorted(set(names) - used))))
         if t["ret"] and ty.resolve(t["ret"])[0] in ty.records:

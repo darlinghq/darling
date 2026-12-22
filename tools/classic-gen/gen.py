@@ -320,12 +320,13 @@ def procinfo(f, ty):
 # userItem, a handle otherwise (SetDialogItem)
 # procout=<argument>:<type argument>:<UPP>,...: the argument points at the handle that the function stores (GetDialogItem); when the item type
 # that it stored through the pointer <type argument> is userItem, the handle is a thunk and the 68k side gets the routine behind it
+# procraw=<argument>,...: ProcPtr arguments (no signature in Multiversal) that a function of the classic layer gets as the 68k address
 # procret=ok: the result is a procedure pointer that the application may have given: a thunk is returned as the 68k routine it calls
 # screen=none: the call does not draw and does not read or write the pixels of the screen or of a port, so the classic screen is not synchronised
 # around it (comparing the whole screen before a call and copying it after costs far more than such a call does)
 # retrec=4: Multiversal gives the 4-byte result as an integer (NumVersion) and Darling's function returns the record, which the ABI returns
 # through a hidden pointer on PowerPC: the glue calls it with a record type of that size
-HINTS = ("fn", "fn24", "screen", "ptrs", "regs", "sign", "procs", "procrec", "procif", "procout", "procret", "retrec", "status")
+HINTS = ("fn", "fn24", "screen", "ptrs", "regs", "sign", "procs", "procraw", "procrec", "procif", "procout", "procret", "retrec", "status")
 
 
 def read_mapping(path, traps):
