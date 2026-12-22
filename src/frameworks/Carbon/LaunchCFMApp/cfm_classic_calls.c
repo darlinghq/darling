@@ -118,7 +118,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_unlock_memory)
 /* A procedure pointer of a PowerPC program that Carbon will call as a Mach-O function: the program may give it as a routine descriptor made at
    run time (NewRoutineDescriptor: already a thunk), as one it built as static data, or as the transition vector of the routine; Carbon gets
    the thunk. Returns a refusal message, or NULL with the pointer replaced. */
-static const char *upp_to_thunk(const struct cfm_bridge_env *env, const char *routine, uint32_t *proc)
+const char *cfm_tb_upp_to_thunk(const struct cfm_bridge_env *env, const char *routine, uint32_t *proc)
 {
 	uint32_t thunk = *proc, inner;
 	const uint8_t *descriptor;
@@ -143,7 +143,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_device_loop)
 
 	for (i = 0; i < CFM_BRIDGE_ARGS; i++)
 		a[i] = args[i];
-	if ((m = upp_to_thunk(env, "DeviceLoop", &a[1])) != NULL)
+	if ((m = cfm_tb_upp_to_thunk(env, "DeviceLoop", &a[1])) != NULL)
 		return m;
 	if (tbe_carbon((void *)(uintptr_t)env, "DeviceLoop", a, result))
 		return NULL;
@@ -425,7 +425,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_pb_control_async)
 	if (m != NULL || args[0] == 0 || env->guest == NULL || (p = env->guest(env->ctx, args[0], 16)) == NULL
 		|| (proc = classic_get32(p + 12)) == 0)
 		return m;
-	if ((why = upp_to_thunk(env, "PBControlAsync", &proc)) != NULL)
+	if ((why = cfm_tb_upp_to_thunk(env, "PBControlAsync", &proc)) != NULL)
 		return why;
 	a[0] = args[0];
 	env->call(env->ctx, proc, a);
@@ -434,10 +434,13 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_pb_control_async)
 
 /* PBOpenSync(paramBlock): a name that starts with a period is a driver's, and there is no driver to open (classic_tb_open_driver, Inside
    Macintosh: Devices); any other name is a file, opened as PBHOpenSync opens it with directory 0, which is what the old-style call does
-   (Inside Macintosh: Files). The parameter block is the shorter old one, so PBHOpenSync gets a copy with its fields up to ioMisc. */
+   (Inside Macintosh: Files); a working
+   directory reference number in ioVRefNum stands for its volume and directory. The parameter block is the shorter old one, so PBHOpenSync gets a copy with its fields up to ioMisc. */
 CFM_TOOLBOX_ROUTINE(cfm_tb_pb_open)
 {
-	enum { PB_RESULT = 16, PB_NAMEPTR = 18, PB_REFNUM = 24, PB_COPIED = 32, HPB_SIZE = 122 };
+	enum { PB_RESULT = 16, PB_NAMEPTR = 18, PB_VREFNUM = 22, PB_REFNUM = 24, PB_COPIED = 32, PB_DIRID = 48, HPB_SIZE = 122 };
+	int16_t vref, vol;
+	int32_t dir, proc;
 	uint8_t *p, *n, *h;
 	uint32_t name, copy, r3 = 0, a[8] = { 0 };
 	NEED_CLASSIC("PBOpenSync");
@@ -458,6 +461,16 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_pb_open)
 		return refusal("PBOpenSync", "there is no guest memory for the parameter block of PBHOpenSync");
 	memset(h, 0, HPB_SIZE);
 	memcpy(h, p, PB_COPIED);
+	vref = (int16_t)classic_get16(h + PB_VREFNUM);
+	if (classic_tb_is_wd_ref(vref)) {
+		if (!classic_tb_wd_lookup(tb, vref, &vol, &dir, &proc)) {
+			classic_put16(p + PB_RESULT, (uint16_t)CLASSIC_TB_NSVERR);
+			os_err(result, CLASSIC_TB_NSVERR);
+			return NULL;
+		}
+		classic_put16(h + PB_VREFNUM, (uint16_t)vol);
+		classic_put32(h + PB_DIRID, (uint32_t)dir);
+	}
 	a[0] = copy;
 	if (!ce.carbon(ce.ctx, "PBHOpenSync", a, &r3))
 		return refusal("PBOpenSync", "Darling's Carbon has no PBHOpenSync");

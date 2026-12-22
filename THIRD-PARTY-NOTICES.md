@@ -262,7 +262,6 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
   QuickDraw 3D library are bound to (`DARLING_PPC` only). The GLU tessellation sources of Mesa, the samples and
   the other platforms in the Quesa repository are not built.
 
-
 ## CMPH, `src/external/cmph` (submodule)
 
 - Source: <https://github.com/bonitao/cmph>, the C Minimal Perfect Hashing Library by Davi de Castro Reis, Djamel
@@ -271,3 +270,16 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
 - Licence: GNU LGPL (`src/external/cmph/LGPL-2`), one of the two that its `COPYING` offers, the other being MPL 1.1.
   It bundles Bob Jenkins' 1996 hash function (`src/jenkins_hash.c`), free for any use by its own notice.
 - Use: `src/libcmph` builds `/usr/lib/libcmph.dylib` from it (`src/libcmph/PROVENANCE.md`).
+
+## FluidSynth, `src/external/fluidsynth`
+
+- Copyright 2003-2026 Peter Hanappe and others.
+- Source: <https://github.com/FluidSynth/fluidsynth> release 2.6.4, mirrored unmodified at
+  <https://github.com/darlinghq/fluidsynth>.
+- Licence: GNU Lesser General Public License version 2.1 or later (`src/external/fluidsynth/LICENSE`).
+- Use: built by `src/CoreAudio/FluidSynth` into a separate dynamic library,
+  `/usr/lib/darling/libfluidsynth.dylib`, which the DLSSynth music device of the CoreAudio component
+  links; it can be replaced by another build of FluidSynth 2.
+- Its submodule `gcem` (<https://github.com/kthohr/gcem>, Apache License 2.0), a header-only library,
+  is compiled into it.
+

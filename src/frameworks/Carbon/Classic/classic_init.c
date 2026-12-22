@@ -21,6 +21,8 @@ CLASSIC_LATE_VOID(GetQDGlobalsDarkGray, (void *buf), (buf))
 CLASSIC_LATE_VOID(GetQDGlobalsArrow, (void *buf), (buf))
 CLASSIC_LATE_VOID(GetQDGlobalsScreenBits, (void *buf), (buf))
 CLASSIC_LATE(void *, GetMainDevice, (void), ())
+CLASSIC_LATE(int16_t, MemError, (void), ())
+CLASSIC_LATE_VOID(ParamText, (const uint8_t *p0, const uint8_t *p1, const uint8_t *p2, const uint8_t *p3), (p0, p1, p2, p3))
 CLASSIC_LATE(int16_t, FontScript, (void), ())
 CLASSIC_LATE(int16_t, CharacterByteType, (void *text, int16_t offset, int16_t script), (text, offset, script))
 CLASSIC_LATE(int16_t, CharacterType, (void *text, int16_t offset, int16_t script), (text, offset, script))
@@ -36,6 +38,8 @@ void GetQDGlobalsDarkGray(void *p);
 void GetQDGlobalsArrow(void *p);
 void GetQDGlobalsScreenBits(void *p);
 void *GetMainDevice(void);
+int16_t MemError(void);
+void ParamText(const uint8_t *p0, const uint8_t *p1, const uint8_t *p2, const uint8_t *p3);
 int16_t FontScript(void);
 int16_t CharacterByteType(void *text, int16_t offset, int16_t script);
 int16_t CharacterType(void *text, int16_t offset, int16_t script);
@@ -270,4 +274,41 @@ void classic_CouldDialog(int16_t id)
 void classic_FreeDialog(int16_t id)
 {
 	(void)id;
+}
+
+/* ParamText, and DAStrings, the low-memory global at 0xAA0 that holds four handles to the strings (Inside Macintosh volume I, Dialog
+   Manager, "ParamText", and the global variables list): a program may read them there to replace ^0 to ^3 in text of its own. The Dialog
+   Manager keeps its own copy, which is what dialogs show; a NIL parameter is the empty string there too. */
+void classic_ParamText(const uint8_t *p0, const uint8_t *p1, const uint8_t *p2, const uint8_t *p3)
+{
+	const uint8_t *params[4] = { p0, p1, p2, p3 };
+	struct classic_error err;
+	uint32_t at;
+	int i;
+
+	ParamText(p0, p1, p2, p3);
+	if (!bound_lowmem || classic_lowmem_address("DAStrings", 16, &at, &err) != CLASSIC_OK)
+		return;
+	for (i = 0; i < 4; i++) {
+		uint8_t *slot = bound_lowmem + at + 4 * i;
+		void *h = (void *)(uintptr_t)classic_get32(slot);
+		int32_t size = params[i] ? params[i][0] + 1 : 1;
+
+		/* a StringHandle, as NewString makes and SetString changes it: as long as the string (a program may take the length from the
+		   handle) */
+		if (!h) {
+			h = classic_NewHandle(size);
+			if (!h)
+				continue;
+			classic_put32(slot, (uint32_t)(uintptr_t)h);
+		} else {
+			classic_SetHandleSize(h, size);
+			if (MemError() != 0)
+				continue;
+		}
+		if (params[i])
+			memcpy(*(void **)h, params[i], (size_t)size);
+		else
+			**(uint8_t **)h = 0;
+	}
 }

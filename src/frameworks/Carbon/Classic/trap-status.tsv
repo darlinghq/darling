@@ -257,6 +257,7 @@ TextFace	darling
 TextMode	darling
 TextSize	darling
 TextWidth	darling
+MeasureText	darling
 StringWidth	darling
 CharWidth	darling
 DrawChar	darling
@@ -730,6 +731,7 @@ GetWRefCon	darling		ptrs=none
 SetWRefCon	darling		ptrs=none
 SetWindowPic	darling		ptrs=none
 GetWindowPic	darling		ptrs=none
+GetWVariant	darling		ptrs=none
 TrackGoAway	darling		ptrs=none
 GrowWindow	darling		ptrs=none
 ZoomWindow	darling		ptrs=none
@@ -809,7 +811,7 @@ DialogSelect	darling
 DrawDialog	darling		ptrs=none
 FindDialogItem	darling		ptrs=none
 UpdateDialog	darling		ptrs=none
-ParamText	darling	
+ParamText	darling	classic_init.c: the Dialog Manager's strings, also in the low-memory global DAStrings	fn=classic_ParamText ptrs=none
 ErrorSound	darling		ptrs=none procs=sp
 GetDialogItem	darling	the item of a userItem is the 68k procedure that SetDialogItem was given, not its thunk (procout=)	ptrs=none procout=item:itype:UserItemUPP
 GetDialogItemText	darling	

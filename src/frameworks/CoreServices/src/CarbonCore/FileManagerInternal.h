@@ -21,6 +21,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define _CS_FILEMANAGER_INTERNAL_H
 
 // What the files of the File Manager implementation share (FileManager.cpp, FileManagerHFS.cpp)
+#include <CarbonCore/Resources.h>
 #include <CarbonCore/Files.h>
 #include <string>
 #include <vector>
@@ -124,7 +125,7 @@ struct ForkSnapshot
 };
 bool forkSnapshotForRefNum(FSIORefNum refNum, ForkSnapshot* out);
 // The file of an open resource file (Resources.cpp), by the Resource Manager's reference number, for the calls that describe access paths
-bool _ResourceFileForRefNum(short refNum, std::string* path, bool* resourceFork, SInt8* permissions, int64_t* forkLength);
+bool _ResourceFileForRefNum(ResFileRefNum refNum, std::string* path, bool* resourceFork, SInt8* permissions, int64_t* forkLength);
 std::vector<FSIORefNum> openForkRefNums();
 int openForkDescriptor(FSIORefNum refNum);
 // Stores what was written to an open resource fork (FileManager.cpp), for FSFlushFork

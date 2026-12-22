@@ -762,6 +762,15 @@ def ldef_checks(res):
     check("LDEF 0: the stub", d == bytes.fromhex("3F3C7FFFA9E7205F4FEF00144ED0"), d.hex())
 
 
+def wdef_checks(res):
+    # 'WDEF' 0 and 1: the stubs of Windows.r (WDEF-1 in PROVENANCE.md): move.l (sp)+,a0; lea 12(sp),sp; clr.l (sp); jmp (a0). The 12 bytes are the
+    # parameters of a window definition function (IM Macintosh Toolbox Essentials, Window Manager): 2 + 4 + 2 + 4.
+    for rid, name in ((0, "standard window definition"), (1, "rounded-corner window definition")):
+        n, _, d = res[("WDEF", rid)]
+        check("WDEF %d: name" % rid, n == name, n)
+        check("WDEF %d: the stub" % rid, d == bytes.fromhex("205F4FEF000C42974ED0"), d.hex())
+
+
 EXPECTED = {
     "PAT#": ([0], pat_checks),
     "CURS": ([1, 2, 3, 4], curs_checks),
@@ -773,6 +782,7 @@ EXPECTED = {
     "itl4": ([0], itl4_checks),
     "DLOG": ([-4000, -3999], dlog_checks),
     "LDEF": ([0], ldef_checks),
+    "WDEF": ([0, 1], wdef_checks),
     "FOND": ([0], font_checks),
     "NFNT": ([12], lambda res: None),
     "snd ": ([65], snd_checks),

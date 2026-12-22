@@ -97,6 +97,10 @@ typedef NS_ENUM(NSInteger, FinderViewStyle) {
 - (IBAction)getInfo:(id)sender;
 // The background menu's Get Info: a Get Info panel for the window's folder
 - (IBAction)getInfoForFolder:(id)sender;
+// File > Compress: an archive of the selected items next to them, made by Archive Utility
+- (IBAction)compress:(id)sender;
+// File > Make Alias (Control-Command-A): an alias of each selected item next to it, selected
+- (IBAction)makeAlias:(id)sender;
 // File > Duplicate (Command-D): a copy of each selected item next to it, named "<name> copy"
 - (IBAction)duplicate:(id)sender;
 // The context menu's Show in Enclosing Folder: the folder holding the first selected item, with the selection kept
