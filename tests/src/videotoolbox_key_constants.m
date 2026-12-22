@@ -62,6 +62,19 @@ static const struct {
 	{CF_ROW(kVTCompressionPropertyKey_UsingGPURegistryID, "UsingMetalRegistryID")},
 	{CF_ROW(kVTCompressionPropertyKey_VideoEncoderPixelBufferAttributes, "VideoEncoderPixelBufferAttributes")},
 	{CF_ROW(kVTCompressionPropertyKey_ViewPackingKind, "ViewPackingKind")},
+	{CF_ROW(kVTCompressionPropertyCameraCalibrationKey_ExtrinsicOrientationQuaternion, "ExtrinsicOrientationQuaternion")},
+	{CF_ROW(kVTCompressionPropertyCameraCalibrationKey_ExtrinsicOriginSource, "ExtrinsicOriginSource")},
+	{CF_ROW(kVTCompressionPropertyCameraCalibrationKey_IntrinsicMatrix, "IntrinsicMatrix")},
+	{CF_ROW(kVTCompressionPropertyCameraCalibrationKey_IntrinsicMatrixProjectionOffset, "IntrinsicMatrixProjectionOffset")},
+	{CF_ROW(kVTCompressionPropertyCameraCalibrationKey_IntrinsicMatrixReferenceDimensions, "IntrinsicMatrixReferenceDimensions")},
+	{CF_ROW(kVTCompressionPropertyCameraCalibrationKey_LensAlgorithmKind, "LensAlgorithmKind")},
+	{CF_ROW(kVTCompressionPropertyCameraCalibrationKey_LensDistortions, "LensDistortions")},
+	{CF_ROW(kVTCompressionPropertyCameraCalibrationKey_LensDomain, "LensDomain")},
+	{CF_ROW(kVTCompressionPropertyCameraCalibrationKey_LensFrameAdjustmentsPolynomialX, "LensFrameAdjustmentsPolynomialX")},
+	{CF_ROW(kVTCompressionPropertyCameraCalibrationKey_LensFrameAdjustmentsPolynomialY, "LensFrameAdjustmentsPolynomialY")},
+	{CF_ROW(kVTCompressionPropertyCameraCalibrationKey_LensIdentifier, "LensIdentifier")},
+	{CF_ROW(kVTCompressionPropertyCameraCalibrationKey_LensRole, "LensRole")},
+	{CF_ROW(kVTCompressionPropertyCameraCalibrationKey_RadialAngleLimit, "RadialAngleLimit")},
 };
 
 int main(void)

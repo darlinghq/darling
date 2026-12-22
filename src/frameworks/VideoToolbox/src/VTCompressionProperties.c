@@ -66,6 +66,19 @@ const CFStringRef kVTCompressionPropertyKey_TargetQualityForAlpha = CFSTR("Targe
 const CFStringRef kVTCompressionPropertyKey_UsingGPURegistryID = CFSTR("UsingMetalRegistryID");
 const CFStringRef kVTCompressionPropertyKey_VideoEncoderPixelBufferAttributes = CFSTR("VideoEncoderPixelBufferAttributes");
 const CFStringRef kVTCompressionPropertyKey_ViewPackingKind = CFSTR("ViewPackingKind");
+const CFStringRef kVTCompressionPropertyCameraCalibrationKey_ExtrinsicOrientationQuaternion = CFSTR("ExtrinsicOrientationQuaternion");
+const CFStringRef kVTCompressionPropertyCameraCalibrationKey_ExtrinsicOriginSource = CFSTR("ExtrinsicOriginSource");
+const CFStringRef kVTCompressionPropertyCameraCalibrationKey_IntrinsicMatrix = CFSTR("IntrinsicMatrix");
+const CFStringRef kVTCompressionPropertyCameraCalibrationKey_IntrinsicMatrixProjectionOffset = CFSTR("IntrinsicMatrixProjectionOffset");
+const CFStringRef kVTCompressionPropertyCameraCalibrationKey_IntrinsicMatrixReferenceDimensions = CFSTR("IntrinsicMatrixReferenceDimensions");
+const CFStringRef kVTCompressionPropertyCameraCalibrationKey_LensAlgorithmKind = CFSTR("LensAlgorithmKind");
+const CFStringRef kVTCompressionPropertyCameraCalibrationKey_LensDistortions = CFSTR("LensDistortions");
+const CFStringRef kVTCompressionPropertyCameraCalibrationKey_LensDomain = CFSTR("LensDomain");
+const CFStringRef kVTCompressionPropertyCameraCalibrationKey_LensFrameAdjustmentsPolynomialX = CFSTR("LensFrameAdjustmentsPolynomialX");
+const CFStringRef kVTCompressionPropertyCameraCalibrationKey_LensFrameAdjustmentsPolynomialY = CFSTR("LensFrameAdjustmentsPolynomialY");
+const CFStringRef kVTCompressionPropertyCameraCalibrationKey_LensIdentifier = CFSTR("LensIdentifier");
+const CFStringRef kVTCompressionPropertyCameraCalibrationKey_LensRole = CFSTR("LensRole");
+const CFStringRef kVTCompressionPropertyCameraCalibrationKey_RadialAngleLimit = CFSTR("RadialAngleLimit");
 
 const CFStringRef kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration = CFSTR("MaxKeyFrameIntervalDuration");
 
