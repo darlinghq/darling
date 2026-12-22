@@ -526,6 +526,15 @@ FSpRename	darling		fn=classic_FSpRename ptrs=none
 PBHOpenDFSync	darling		fn=classic_PBHOpenDFSync ptrs=ioNamePtr,ioBuffer
 PBGetFCBInfoSync	darling		fn=classic_PBGetFCBInfoSync ptrs=ioNamePtr
 PBHGetVolParmsSync	darling		fn=classic_PBHGetVolParmsSync ptrs=ioNamePtr,ioBuffer
+PBCatSearchSync	darling	Darling's volumes have no catalog search: paramErr	ptrs=none
+PBHGetLogInInfoSync	darling	unimpErr	ptrs=none
+PBDTGetPath	darling	no desktop database: extFSErr	ptrs=none
+PBDTOpenInform	darling	no desktop database: extFSErr	ptrs=none
+PBDTGetIconSync	darling	no desktop database: rfNumErr	ptrs=none
+PBDTGetIconInfoSync	darling		ptrs=none
+PBDTGetAPPLSync	darling		ptrs=none
+PBDTGetCommentSync	darling		ptrs=none
+PBDTSetCommentSync	darling		ptrs=none
 # The asynchronous forms of the File Manager's calls: the synchronous call is made at once and the completion routine is called before the trap returns (classic_files.c)
 PBReadAsync	darling		fn=classic_PBReadAsync ptrs=ioNamePtr,ioBuffer
 PBWriteAsync	darling		fn=classic_PBWriteAsync ptrs=ioNamePtr,ioBuffer
@@ -553,6 +562,7 @@ PBHDeleteAsync	darling		fn=classic_PBHDeleteAsync ptrs=ioNamePtr
 PBGetCatInfoAsync	darling		fn=classic_PBGetCatInfoAsync ptrs=ioNamePtr
 PBFlushVolAsync	darling		fn=classic_PBFlushVolAsync ptrs=ioNamePtr
 PBGetVInfoAsync	darling		fn=classic_PBGetVInfoAsync ptrs=ioNamePtr
+PBCatSearchAsync	darling		fn=classic_PBCatSearchAsync ptrs=none
 # The Event Manager's GetNextEvent, EventAvail and WaitNextEvent (HIToolbox ClassicEvents.c). The OS-queue calls and the polling calls of
 # classic_events.c go through the same Darling event queue (GetOSEvent is GetNextEvent restricted to the OS queue's events), so the two paths
 # see one stream of events. Carbon spells the event mask unsigned; sign=ok keeps its bits.
@@ -560,7 +570,7 @@ GetNextEvent	darling		fn=classic_GetNextEvent sign=ok
 EventAvail	darling		sign=ok
 WaitNextEvent	darling		fn=classic_WaitNextEvent sign=ok
 # Color QuickDraw's records and tables (QDPixPat.c, QDColor.c, QDPalettes.c, QDUtils.c): pixel patterns, colour tables, pixel maps, the colour index
-# calls, PmForeColor and PmBackColor, OpenCPicture and CopyDeepMask. The GWorld calls are selector-dispatched (below); CalcCMask and SeedCFill take a ProcPtr and stay todo.
+# calls, PmForeColor and PmBackColor, OpenCPicture and CopyDeepMask. The GWorld calls are selector-dispatched (below); CalcCMask and SeedCFill take a ProcPtr (classic_procs.c).
 BackPixPat	darling
 PenPixPat	darling
 GetPixPat	darling
@@ -605,9 +615,12 @@ OpenCPicture	darling
 SetPortPix	darling
 BitMapToRegion	darling		ptrs=baseAddr
 CopyDeepMask	darling		ptrs=baseAddr
+SeedCFill	darling	classic_procs.c: Darling does not call a match procedure	fn=classic_SeedCFill ptrs=baseAddr
+CalcCMask	darling	classic_procs.c: Darling does not call a match procedure	fn=classic_CalcCMask ptrs=baseAddr
 GetMaskTable	darling
 # The offscreen graphics world calls (QDExtensions, the selector in D0 and the parameters on the stack, Inside Macintosh: Imaging With
 # QuickDraw, "Offscreen Graphics Worlds"); the buffer-management selectors Darling has no counterpart for stay todo.
+# AllowPurgePixels and NoPurgePixels only set and clear the purge flag that GetPixelsState reports.
 NewGWorld	darling
 UpdateGWorld	darling		sign=ok
 DisposeGWorld	darling		ptrs=none
@@ -617,6 +630,8 @@ LockPixels	darling
 UnlockPixels	darling
 GetPixelsState	darling		sign=ok
 SetPixelsState	darling		sign=ok
+AllowPurgePixels	darling	the pixels are never purged: the flag only takes part in GetPixelsState
+NoPurgePixels	darling
 GetPixBaseAddr	darling
 GetGWorldDevice	darling		ptrs=none
 PixMap32Bit	darling
@@ -719,6 +734,8 @@ EndUpdate	darling		ptrs=none
 CheckUpdate	darling	checks the existing Window Manager update regions (MacWindows.c)	ptrs=none
 FindWindow	darling		fn=classic_FindWindow ptrs=none
 DragWindow	darling		ptrs=none
+DragGrayRgn	darling	classic_procs.c: the action procedure is a 68k routine	fn=classic_DragGrayRgn procs=proc
+DragTheRgn	darling	classic_procs.c: DragGrayRgn; the outline is gray, the DragPattern low-memory global is not applied (GUESS WB1)	fn=classic_DragTheRgn procs=proc
 SetWTitle	darling		ptrs=none
 InvalRect	darling		ptrs=none
 ValidRect	darling		ptrs=none
@@ -793,6 +810,7 @@ MoveControl	darling
 DragControl	darling	
 SizeControl	darling	
 TrackControl	darling	the action procedure is a 68k routine: called back through a thunk (classic_callback.h)	procs=a
+GetAuxiliaryControlRecord	darling		ptrs=none
 CloseDialog	darling	Darling's CloseDialog disposes of the dialog but keeps the item list the application gave NewDialog (GUESS CD1)	ptrs=none
 SetDialogItem	darling	the item is the 68k user item procedure when the item type is userItem (procif=): called back through a thunk	ptrs=none procif=item:itype:UserItemUPP
 GetControlAction	darling	the procedure pointer the Control Manager keeps is a thunk when the application set one: given back as its 68k routine (procret=)	ptrs=none procret=ok
@@ -826,6 +844,8 @@ ShowDialogItem	darling		ptrs=none
 # (Inside Macintosh: Imaging With QuickDraw, Printing; Devices). Rows with no line here are todo.
 TETextBox	darling	TextEdit: TextBox, the text drawn in a rectangle (the Carbon call has the same arguments)	ptrs=none
 DebugStr	darling	classic_init.c: no debugger is installed, so the call returns at once (GUESS C80)	fn=classic_DebugStr ptrs=none
+Debugger	darling	classic_init.c: no debugger is installed, so the call returns at once (GUESS C80)	fn=classic_Debugger
+SysError	darling	CarbonCore: reports the error and breaks into a debugger
 SetFontLock	darling	classic_init.c: Darling's fonts are never purged, so there is nothing to lock	fn=classic_SetFontLock ptrs=none
 SetFScaleDisable	darling	classic_init.c: the FScaleDisable byte in low memory (GUESS FM1)	fn=classic_SetFScaleDisable ptrs=none
 SetFractEnable	darling	classic_init.c: the FractEnable byte in low memory (GUESS FM1)	fn=classic_SetFractEnable ptrs=none
@@ -992,6 +1012,14 @@ SetSuiteLabel	darling
 GetLabel	darling
 DisposeIconSuite	darling
 IconSuiteToRgn	darling
+PlotIconMethod	darling	classic_procs.c: the icon getter is a 68k routine	fn=classic_PlotIconMethod procs=method
+ForEachIconDo	darling	classic_procs.c: the action is a 68k routine	fn=classic_ForEachIconDo procs=action
+IconMethodToRgn	darling		fn=classic_IconMethodToRgn procs=method
+PtInIconMethod	darling		fn=classic_PtInIconMethod procs=method
+RectInIconMethod	darling		fn=classic_RectInIconMethod procs=method
+MakeIconCache	darling		fn=classic_MakeIconCache procs=make_icon
+GetIconCacheProc	darling		fn=classic_GetIconCacheProc
+SetIconCacheProc	darling		fn=classic_SetIconCacheProc procs=proc
 IconIDToRgn	darling
 PtInIconSuite	darling
 PtInIconID	darling
@@ -999,12 +1027,15 @@ RectInIconSuite	darling
 RectInIconID	darling
 LoadIconCache	darling
 GetIconCacheData	darling
-SetIconCacheData	darling
+SetIconCacheData	darling	classic_procs.c: the data is kept as the program's own value	fn=classic_SetIconCacheData
 AEInstallEventHandler	darling		procs=hdlr
 AERemoveEventHandler	darling		procs=hdlr
 AEInstallSpecialHandler	darling		procs=hdlr
 AERemoveSpecialHandler	darling		procs=hdlr
 AEProcessAppleEvent	darling		ptrs=none
+AESend	darling	classic_procs.c: Darling calls neither the idle nor the filter procedure	fn=classic_AESend ptrs=dataHandle,dataHandle
+AEGetEventHandler	darling		procref=hdlr
+AEGetSpecialHandler	darling		procref=hdlr_out
 ReadDateTime	darling
 LongDateToSeconds	darling
 DateToSeconds	classic	_Date2Secs: Darling's DateToSeconds on the record at A0 (classic_run.c serve_date)
@@ -1013,6 +1044,7 @@ GetWTitle	darling		ptrs=none
 PinRect	darling
 GetNextProcess	darling
 SameProcess	darling
+GetFrontProcess	darling	classic_procs.c: the second argument of the 68k call is ignored	fn=classic_GetFrontProcess ptrs=none
 SetFrontProcess	darling
 WakeUpProcess	darling
 ReadPartialResource	darling
@@ -1037,6 +1069,7 @@ CharacterByteType	darling
 VisibleLength	darling
 TruncString	darling
 StyledLineBreak	darling		sign=ok
+TransliterateText	darling
 MeasureJustified	darling
 DrawJustified	darling
 PixelToChar	darling
@@ -1102,6 +1135,8 @@ LAddToCell	darling
 LClrCell	darling
 LGetCell	darling
 LSetCell	darling
+LSearch	darling	classic_procs.c: the search procedure is a 68k routine	fn=classic_LSearch ptrs=none
+LLastClick	darling	classic_procs.c: the cell as a value, where Darling's function returns its address	fn=classic_LLastClick ptrs=none
 LCellSize	darling
 LGetSelect	darling
 # The Apple Desktop Bus Manager (classic_adb.c): a keyboard and a mouse (GUESS C81)

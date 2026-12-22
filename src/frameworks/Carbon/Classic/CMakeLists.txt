@@ -59,7 +59,7 @@ set(CLASSIC_GEN_TOOL ${CLASSIC_ROOT}/tools/classic-gen/gen.py ${CLASSIC_ROOT}/to
 set(CLASSIC_DARLING_HEADERS CarbonCore/MacMemory.h CarbonCore/Resources.h CarbonCore/Files.h
 	CarbonSound/Sound.h HIToolbox/Events.h HIToolbox/Appearance.h HIToolbox/HITheme.h QD/QD.h classic_gestalt.h
 	classic_mem.h classic_events.h classic_grafport.h
-	CarbonCore/ToolUtils.h CarbonCore/FixMath.h CarbonCore/TextUtils.h HIServices/Icons.h HIServices/Processes.h HIToolbox/Menus.h HIToolbox/MacWindows.h HIToolbox/TextEdit.h HIToolbox/Dialogs.h HIToolbox/Controls.h HIToolbox/Help.h classic_init.h classic_menus.h classic_scrap.h classic_qdprocs.h classic_stdfile.h classic_print.h classic_files.h classic_adb.h classic_vbl.h classic_sound.h classic_pack6.h classic_nav.h CarbonCore/StringCompare.h classic_windows.h classic_lists.h AE/AE.h CarbonCore/Aliases.h CarbonCore/Folders.h HIToolbox/Drag.h HIToolbox/Lists.h CommonPanels/ColorPicker.h classic_time.h classic_tmgr.h classic_notify.h HIToolbox/Notification.h)  # the functions the glue calls that the classic layer itself serves
+	CarbonCore/ToolUtils.h CarbonCore/FixMath.h CarbonCore/TextUtils.h HIServices/Icons.h HIServices/Processes.h HIToolbox/Menus.h HIToolbox/MacWindows.h HIToolbox/TextEdit.h HIToolbox/Dialogs.h HIToolbox/Controls.h HIToolbox/Help.h classic_init.h classic_menus.h classic_scrap.h classic_qdprocs.h classic_stdfile.h classic_print.h classic_files.h classic_adb.h classic_vbl.h classic_sound.h classic_pack6.h classic_nav.h CarbonCore/StringCompare.h classic_windows.h classic_lists.h classic_procs.h AE/AE.h CarbonCore/Aliases.h CarbonCore/Folders.h HIToolbox/Drag.h HIToolbox/Lists.h CommonPanels/ColorPicker.h classic_time.h classic_tmgr.h classic_notify.h HIToolbox/Notification.h)  # the functions the glue calls that the classic layer itself serves
 set(CLASSIC_CHECK_HEADER_ARGS "")
 foreach(h IN LISTS CLASSIC_DARLING_HEADERS)
 	list(APPEND CLASSIC_CHECK_HEADER_ARGS --check-header ${h})
@@ -161,6 +161,15 @@ add_executable(test_classic_toolutil ${CLASSIC_TESTS}/check_toolutil.c)
 target_include_directories(test_classic_toolutil PRIVATE ${CLASSIC_TESTS})
 target_link_libraries(test_classic_toolutil PRIVATE classic_glue)
 add_test(NAME classic_toolutil COMMAND test_classic_toolutil)
+
+# The Toolbox calls with 68k procedures (classic_procs.c) on mocks of Darling's functions and of the engine.
+add_executable(test_classic_procs ${CLASSIC_TESTS}/check_procs.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_procs.c
+	${CMAKE_CURRENT_SOURCE_DIR}/classic_callback.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_callable.c)
+target_compile_definitions(test_classic_procs PRIVATE CLASSIC_LATE_BIND)
+target_compile_options(test_classic_procs PRIVATE -std=c11 -Wall -Wextra -pthread)
+target_link_options(test_classic_procs PRIVATE -pthread)
+target_include_directories(test_classic_procs PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME classic_procs COMMAND test_classic_procs)
 
 # The same generator over the lines of trap-status.tsv that serve the classic Event Manager (plan task T7) and Delay (plan task
 # T5c, which shares the Ticks offset), copied unchanged, so that its tests link only the mocks of these and not those of every other trap.
