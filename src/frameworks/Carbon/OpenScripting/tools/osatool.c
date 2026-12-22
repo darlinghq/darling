@@ -138,7 +138,9 @@ static bool error_range(ComponentInstance ci, long* start, long* end)
 	}
 	AEDisposeDesc(&record);
 	AEDisposeDesc(&range);
-	return ok;
+	// A component gives the range 0 to 0 for an error that has no place in the source (an "exit" outside a loop); osascript then
+	// prints no range (black-box observation of osascript and OSAScriptError on macOS 26.7.3)
+	return ok && !(*start == 0 && *end == 0);
 }
 
 void osatool_report_error(ComponentInstance ci, FILE* out, const char* label, const char* kind)

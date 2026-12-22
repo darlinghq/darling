@@ -39,7 +39,7 @@ char* osatool_read_file(const char* tool, const char* path, size_t* length);
 char* osatool_text(const AEDesc* desc);
 
 // Prints the error of the last script compiled or run as "[label:]start:end: kind error: message (number)", the form osascript uses,
-// to the given stream; the range is left out when the component gives none
+// to the given stream; the range is left out when the component gives none, or 0 to 0
 void osatool_report_error(ComponentInstance component, FILE* out, const char* label, const char* kind);
 
 #endif
