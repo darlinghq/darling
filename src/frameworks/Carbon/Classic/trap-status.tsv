@@ -1096,7 +1096,7 @@ LScroll	darling
 LAutoScroll	darling
 LUpdate	darling
 LActivate	darling
-LClick	darling
+LClick	darling		sign=ok
 LSetSelect	darling
 LAddToCell	darling
 LClrCell	darling
