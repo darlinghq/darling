@@ -263,6 +263,7 @@ add_framework(MapKit
         src/MKMultiPoint.m
         src/MKMultiPolygon.m
         src/MKMultiPolyline.m
+        src/MKGeoJSONDecoder.m
         src/MKAttributeUtils.m
         src/MKPolygon.m
         src/MKWalletMerchantLookupRequest.m

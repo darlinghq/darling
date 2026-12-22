@@ -24,7 +24,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface MKMultiPoint : MKShape
+@interface MKMultiPoint : MKShape <MKGeoJSONObject>
 {
 @private
     CLLocationCoordinate2D *_coordinates;

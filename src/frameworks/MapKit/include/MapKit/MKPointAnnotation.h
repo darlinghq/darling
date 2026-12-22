@@ -24,7 +24,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface MKPointAnnotation : MKShape
+@interface MKPointAnnotation : MKShape <MKGeoJSONObject>
 {
 @private
     CLLocationCoordinate2D _coordinate;
