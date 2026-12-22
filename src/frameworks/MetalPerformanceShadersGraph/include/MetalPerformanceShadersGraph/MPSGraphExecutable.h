@@ -29,9 +29,9 @@ NS_ASSUME_NONNULL_BEGIN
 #pragma clang diagnostic ignored "-Wunguarded-availability-new"
 #endif
 
-typedef void (^MPSGraphExecutableCompletionHandler)(NSArray<MPSGraphTensorData *> *results,
+typedef void (^MPSGraphExecutableCompletionHandler)(NSArray<MPSGraphTensorData *> * _Nullable results,
                                                     NSError * _Nullable error);
-typedef void (^MPSGraphExecutableScheduledHandler)(NSArray<MPSGraphTensorData *> *results,
+typedef void (^MPSGraphExecutableScheduledHandler)(NSArray<MPSGraphTensorData *> * _Nullable results,
                                                    NSError * _Nullable error);
 
 MPS_CLASS_AVAILABLE_STARTING(macos(12.0), ios(15.0), tvos(15.0))
@@ -130,17 +130,17 @@ MPS_CLASS_AVAILABLE_STARTING(macos(12.0), ios(15.0), tvos(15.0))
                                                         targetTensors:(NSArray<MPSGraphTensor *> *)targetTensors
                                                      targetOperations:(NSArray<MPSGraphOperation *> * _Nullable)targetOperations;
 
-- (NSArray<MPSGraphTensorData *> *)runWithMTLCommandQueue:(id<MTLCommandQueue>)commandQueue
+- (NSArray<MPSGraphTensorData *> * _Nullable)runWithMTLCommandQueue:(id<MTLCommandQueue>)commandQueue
                                               inputsArray:(NSArray<MPSGraphTensorData *> *)inputsArray
                                              resultsArray:(NSArray<MPSGraphTensorData *> * _Nullable)resultsArray
                                       executionDescriptor:(MPSGraphExecutableExecutionDescriptor * _Nullable)executionDescriptor;
 
-- (NSArray<MPSGraphTensorData *> *)runAsyncWithMTLCommandQueue:(id<MTLCommandQueue>)commandQueue
+- (NSArray<MPSGraphTensorData *> * _Nullable)runAsyncWithMTLCommandQueue:(id<MTLCommandQueue>)commandQueue
                                                    inputsArray:(NSArray<MPSGraphTensorData *> *)inputsArray
                                                   resultsArray:(NSArray<MPSGraphTensorData *> * _Nullable)resultsArray
                                            executionDescriptor:(MPSGraphExecutableExecutionDescriptor * _Nullable)executionDescriptor;
 
-- (NSArray<MPSGraphTensorData *> *)encodeToCommandBuffer:(MPSCommandBuffer *)commandBuffer
+- (NSArray<MPSGraphTensorData *> * _Nullable)encodeToCommandBuffer:(MPSCommandBuffer *)commandBuffer
                                              inputsArray:(NSArray<MPSGraphTensorData *> *)inputsArray
                                             resultsArray:(NSArray<MPSGraphTensorData *> * _Nullable)resultsArray
                                      executionDescriptor:(MPSGraphExecutableExecutionDescriptor * _Nullable)executionDescriptor;

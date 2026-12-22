@@ -62,7 +62,7 @@
 #endif
 #endif
 
-#ifndef _MPSGRAPH_CORE_MPS_TYPES_
+#if !defined(MPSCoreTypes_h) && !defined(_MPSGRAPH_CORE_MPS_TYPES_)
 #define _MPSGRAPH_CORE_MPS_TYPES_
 
 typedef NSArray<MPSImage *> MPSImageBatch;
@@ -104,7 +104,7 @@ typedef NS_ENUM(uint32_t, MPSDataType) {
     MPSDataTypeUnorm8 = MPSDataTypeNormalizedBit | 8,
 };
 
-#endif /* _MPSGRAPH_CORE_MPS_TYPES_ */
+#endif /* !MPSCoreTypes_h && !_MPSGRAPH_CORE_MPS_TYPES_ */
 
 NS_ASSUME_NONNULL_BEGIN
 

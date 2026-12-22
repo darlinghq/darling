@@ -333,14 +333,16 @@ int main(void)
         MPSGraphExecutableExecutionDescriptor *exeExecDesc = [[MPSGraphExecutableExecutionDescriptor alloc] init];
         __block BOOL schedCalled = NO;
         __block BOOL compCalled = NO;
+        __block BOOL schedGotError = NO;
+        __block BOOL compGotError = NO;
         exeExecDesc.scheduledHandler = ^(NSArray<MPSGraphTensorData *> *results, NSError *err) {
             (void)results;
-            (void)err;
+            schedGotError = (err != nil);
             schedCalled = YES;
         };
         exeExecDesc.completionHandler = ^(NSArray<MPSGraphTensorData *> *results, NSError *err) {
             (void)results;
-            (void)err;
+            compGotError = (err != nil);
             compCalled = YES;
         };
         id dummyQueue = [[NSObject alloc] init];
@@ -348,8 +350,9 @@ int main(void)
                                                                            inputsArray:@[]
                                                                           resultsArray:nil
                                                                    executionDescriptor:exeExecDesc];
-        CHECK(runResults != nil && [runResults count] == 0);
+        CHECK(runResults == nil);
         CHECK(schedCalled == YES && compCalled == YES);
+        CHECK(schedGotError == YES && compGotError == YES);
         [dummyQueue release];
         [exeExecDesc release];
 
