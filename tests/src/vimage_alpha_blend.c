@@ -387,8 +387,153 @@ static void test_pins(void) {
     }
 }
 
+// ---- AlphaBlend_PlanarF with composite alphas at the edges of Arm's reciprocal estimate, which the probe did not all
+// send: a row of 4 grouped pixels and 1 tail pixel each, all with numerator 0.3125
+
+static const uint32_t EDGES[][3] = {   // alpha, grouped pixels, tail pixel
+    { 0x00000000, 0x00000000, 0x00000000 },
+    { 0x80000000, 0x00000000, 0x80000000 },
+    { 0x00100000, 0xff800000, 0x7f200000 },
+    { 0x00200000, 0x7f800000, 0x7ea00000 },
+    { 0x00400000, 0x7e200000, 0x7e200000 },
+    { 0x7e800000, 0x00280000, 0x00280000 },
+    { 0x7f000000, 0x00140000, 0x00140000 },
+    { 0x7f7fffff, 0x000a0000, 0x000a0000 },
+    { 0x7f800000, 0x00000000, 0x00000000 },
+    { 0xff800000, 0x80000000, 0x80000000 },
+    { 0xbf800000, 0xbea00000, 0xbea00000 },
+    { 0x7fc00000, 0x7fc00000, 0x7fc00000 },
+};
+
+static void test_alpha_edges(void) {
+    const Function *f = &FUNCTIONS[1];
+    g_name = f->name;
+    for (size_t n = 0; n < sizeof(EDGES) / sizeof(*EDGES); n++) {
+        static const uint32_t IN[4] = { 0x3f000000, 0x3f000000, 0x3e800000, 0x3f000000 };
+        vImage_Buffer b[7];
+        const vImage_Buffer *args[7];
+        make(f, b, 5, 1, 0);
+        for (int i = 0; i <= f->sources; i++)
+            args[i] = &b[i];
+        for (int x = 0; x < 5; x++) {
+            for (int i = 0; i < 4; i++)
+                put(&b[i], f, x, 0, 0, IN[i]);
+            put(&b[4], f, x, 0, 0, EDGES[n][0]);
+        }
+        Params p = params(f, 0);
+        CHECK(f->call(args, &p, kvImageNoFlags) == kvImageNoError);
+        for (int x = 0; x < 5; x++) {
+            uint32_t got = get(&b[5], f, x, 0, 0);
+            if (isnan(u2f(got)))
+                got = 0x7fc00000;
+            CHECK(got == EDGES[n][x < 4 ? 1 : 2]);
+        }
+        release(f, b);
+    }
+}
+
+// ---- arguments, flags and in place use
+
+// Calls f on a 67x5 premultiplied image with a padded destination preset to 0xAA.
+static vImage_Error attempt(const Function *f, vImage_Buffer *b, const vImage_Buffer *const *args, const Params *p,
+                            vImage_Flags flags, bool *wrote) {
+    size_t length = b[f->sources].rowBytes * 5;
+    uint8_t *out = b[f->sources].data;
+    if (out)
+        memset(out, 0xAA, length);
+    vImage_Error error = f->call(args, p, flags);
+    *wrote = false;
+    for (size_t i = 0; out && i < length; i++)
+        *wrote |= out[i] != 0xAA;
+    return error;
+}
+
+static void test_arguments(const Function *f) {
+    g_name = f->name;
+    vImage_Buffer b[7];
+    const vImage_Buffer *args[7];
+    make(f, b, 67, 5, 3);
+    for (int i = 0; i <= f->sources; i++)
+        args[i] = &b[i];
+    seed(1);
+    fill(f, b, PREM);
+    Params p = params(f, f->op == CONST ? 0 : 1);
+    bool wrote;
+
+    for (int i = 0; i <= f->sources; i++) {
+        args[i] = NULL;
+        CHECK(attempt(f, b, args, &p, 0, &wrote) == kvImageNullPointerArgument && !wrote);
+        args[i] = &b[i];
+        void *data = b[i].data;
+        b[i].data = NULL;
+        CHECK(attempt(f, b, args, &p, 0, &wrote) == kvImageNullPointerArgument && !wrote);
+        b[i].data = data;
+    }
+    for (int i = 0; i < f->sources; i++) {
+        b[i].width--;
+        CHECK(attempt(f, b, args, &p, 0x40000000, &wrote) == kvImageRoiLargerThanInputBuffer && !wrote);
+        b[i].width++, b[i].height--;
+        CHECK(attempt(f, b, args, &p, 0, &wrote) == kvImageRoiLargerThanInputBuffer && !wrote);
+        b[i].height++;
+    }
+    b[f->sources].width = 0;
+    CHECK(attempt(f, b, args, &p, 0x40000000, &wrote) == kvImageNoError && !wrote);
+    b[f->sources].width = 67;
+
+    static const vImage_Flags FLAGS[] = { 0, 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 0x40000000 };
+    for (size_t i = 0; i < sizeof(FLAGS) / sizeof(*FLAGS); i++) {
+        vImage_Flags q = FLAGS[i];
+        bool strict = f->op == PERM || f->op == MODES;
+        bool allowed = q == 0 || q == kvImageDoNotTile || q == kvImageGetTempBufferSize
+                       || (f->op == MODES && q == kvImagePrintDiagnosticsToConsole);
+        vImage_Error want = strict && !allowed ? kvImageUnknownFlagsBit : kvImageNoError;
+        bool writes = !strict || (allowed && q != kvImageGetTempBufferSize);
+        CHECK(attempt(f, b, args, &p, q, &wrote) == want && wrote == writes);
+    }
+    if (f->op == PERM || f->op == MODES) {
+        void *data = b[0].data;
+        b[0].data = NULL;
+        CHECK(attempt(f, b, args, &p, 0x40000000, &wrote) == kvImageUnknownFlagsBit);
+        b[0].data = data;
+    }
+    if (f->op == PERM) {
+        static const uint8_t BAD[4] = { 0, 1, 2, 4 };
+        Params bad = p;
+        bad.map = BAD;
+        CHECK(attempt(f, b, args, &bad, 0, &wrote) == kvImageInvalidParameter && !wrote);
+        CHECK(attempt(f, b, args, &bad, kvImageGetTempBufferSize, &wrote) == kvImageNoError && !wrote);
+        CHECK(attempt(f, b, args, &bad, 0x40000000, &wrote) == kvImageUnknownFlagsBit);
+        bad.map = NULL;
+        CHECK(attempt(f, b, args, &bad, 0, &wrote) == kvImageNullPointerArgument && !wrote);
+    }
+
+    // the padding of the destination rows stays, and the destination may be any of the sources
+    CHECK(attempt(f, b, args, &p, 0, &wrote) == kvImageNoError);
+    const vImage_Buffer *out = &b[f->sources];
+    size_t row = 67 * f->channels * size_of(f), length = out->rowBytes * 5;
+    for (size_t y = 0; y < 5; y++)
+        for (size_t x = row; x < out->rowBytes; x++)
+            CHECK(((uint8_t *)out->data)[y * out->rowBytes + x] == 0xAA);
+    uint8_t *reference = malloc(length), *saved = malloc(length);
+    memcpy(reference, out->data, length);
+    for (int i = 0; i < f->sources; i++) {
+        memcpy(saved, b[i].data, length);
+        args[f->sources] = &b[i];
+        CHECK(f->call(args, &p, kvImageDoNotTile) == kvImageNoError);
+        for (size_t y = 0; y < 5; y++)
+            CHECK(!memcmp((uint8_t *)b[i].data + y * out->rowBytes, reference + y * out->rowBytes, row));
+        memcpy(b[i].data, saved, length);
+    }
+    free(reference);
+    free(saved);
+    release(f, b);
+}
+
 int main(void) {
     test_pins();
+    test_alpha_edges();
+    for (size_t i = 0; i < sizeof(FUNCTIONS) / sizeof(*FUNCTIONS); i++)
+        test_arguments(&FUNCTIONS[i]);
     printf("vimage_alpha_blend_7c4e: %d failures\n", g_failures);
     return g_failures != 0;
 }
