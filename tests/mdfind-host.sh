@@ -78,10 +78,13 @@ expect 0 "$apps/One.app/Contents/Helpers/Help.app" "$(q com.example.help)"
 expect 0 "$tmp/root/System/Applications/Three.app" "$(q com.example.three)"
 expect 0 "$tmp/home/Applications/Four.app" "$(q com.example.four)"
 expect 0 "$apps/One.app|" -0 "$(q com.example.one)"
-expect 1 "" "$(q com.example.five)"
-expect 1 "" -count "$(q com.example.five)"
+# a complete search without a result is an answer
+expect 0 "" "$(q com.example.five)"
+expect 0 0 -count "$(q com.example.five)"
+expect 0 "" -0 "$(q com.example.five)"
+expect 0 0 -onlyin "$tmp/elsewhere" -count "$(q com.example.one)"
 expect 0 1 -count "$(q com.example.one)"
-expect 1 "" "$(q COM.EXAMPLE.ONE)"
+expect 0 "" "$(q COM.EXAMPLE.ONE)"
 # HOME naming the root makes /Applications one of the folders twice
 fake_home=$tmp/root
 expect 0 1 -count "$(q com.example.one)"
@@ -101,8 +104,10 @@ expect 0 "$raw" -onlyin "$tmp/raw" "$(q com.example.raw)"
 
 expect 0 "$tmp/disk/Guest.app" -onlyin "$tmp/disk" "$(q com.example.guest)"
 said "not searched"
-expect 1 "" -onlyin "$tmp/disk" "$(q com.example.host)"
-expect 1 "" -onlyin "$tmp/disk/Volumes" "$(q com.example.host)"
+expect 0 "" -onlyin "$tmp/disk" "$(q com.example.host)"
+said "not searched"
+expect 0 "" -onlyin "$tmp/disk/Volumes" "$(q com.example.host)"
+said "not searched"
 expect 1 "" -onlyin "$tmp/disk/Volumes/SystemRoot" "$(q com.example.host)"
 said "not searched"
 expect 1 "" -onlyin "$tmp/disk/Volumes/SystemRoot/Host.app" "$(q com.example.host)"
@@ -112,6 +117,8 @@ for kind in garbage pipe directory; do
 	expect 1 "$tmp/$kind/Good.app" -onlyin "$tmp/$kind" "$(q com.example.good)"
 	said "Bad.app/Contents/Info.plist"
 	expect 1 "" -onlyin "$tmp/$kind" -count "$(q com.example.good)"
+	expect 1 "" -onlyin "$tmp/$kind" "$(q com.example.one)"
+	expect 1 "" -onlyin "$tmp/$kind" -count "$(q com.example.one)"
 done
 
 # a link that cannot be followed may hide a bundle; a dangling link or a loop does not

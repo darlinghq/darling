@@ -26,8 +26,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
  * Everything else is refused, so that no empty output is mistaken for an answer.
  * The host's files under /Volumes/SystemRoot are never walked.
  *
- * Exit status: 0 the query was answered; 1 it could not be answered completely,
- * or no bundle with the identifier was found; 2 the query is not supported.
+ * Exit status: 0 the query was answered, also with no result, as on macOS;
+ * 1 it could not be answered completely; 2 the query is not supported.
  */
 
 #include "platform.h"
@@ -284,8 +284,6 @@ int main(int argc, char** argv) {
 		fprintf(stderr, "mdfind: no Spotlight index: searched only the application folders\n");
 	}
 
-	if (!bundle_count)
-		complain(wanted_identifier, "no bundle with a Contents/Info.plist carrying this identifier was found");
 	if (print_count) {
 		/* a number that may be too low is not an answer */
 		if (!incomplete)

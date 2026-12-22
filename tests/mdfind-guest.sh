@@ -31,6 +31,8 @@ expect() {
 }
 expect 0 "$tmp/good/Xml.app" -onlyin "$tmp/good" 'kMDItemCFBundleIdentifier == "com.example.xml"'
 expect 0 "$tmp/good/Binary.app" -onlyin "$tmp/good" 'kMDItemCFBundleIdentifier == "com.example.binary"'
+expect 0 "" -onlyin "$tmp/good" 'kMDItemCFBundleIdentifier == "com.example.none"'
+expect 0 0 -onlyin "$tmp/good" -count 'kMDItemCFBundleIdentifier == "com.example.none"'
 expect 1 "" -onlyin "$tmp/broken" -count 'kMDItemCFBundleIdentifier == "com.example.broken"'
 expect 1 "" -onlyin /Volumes/SystemRoot 'kMDItemCFBundleIdentifier == "com.example.xml"'
 expect 2 "" -name Xml
