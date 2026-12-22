@@ -1710,6 +1710,9 @@ static void destroyWindow(WindowRef window)
 	if (window->defProc)
 		window->defProc(window->defVariation, window, kHIClassicWindowMsgDispose, 0);
 	_HIControlsWindowDisposing(window);
+#ifndef __LP64__
+	_HIHelpForget(window);
+#endif
 	detachAttached(window);
 	freeProxy(window);
 	pthread_mutex_lock(&g_lock);
