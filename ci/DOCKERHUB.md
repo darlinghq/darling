@@ -34,11 +34,8 @@ launcher's own messages for what a given host allows.
 
 ## Tags
 
-| Tag | Description |
-|-----|-------------|
-| `latest` | Latest build from `master` |
-| `vX.Y.Z` | Specific release |
-| `git-XXXXXXX` | Specific commit |
+The images published here, including `latest`, are from April 2020. They still need the kernel module, so the
+instructions above don't apply to them. To run a current Darling, build the image yourself as described below.
 
 ## Building locally
 
