@@ -52,7 +52,7 @@ jobs:
     needs: prepare
     if: needs.prepare.outputs.build == 'true'
     runs-on: ubuntu-latest
-    # a cold build takes about 3 h 45 min, each further distribution about 11 min
+    # a cold build takes about 3 h 40 min, each further distribution 2 to 3 min
     timeout-minutes: 358
     steps:
     # as build-deb in actions.yaml up to the build, at its path, so that its ccache entries hit

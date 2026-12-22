@@ -22,6 +22,9 @@ ubuntu | debian)
 fedora)
 	cp "$pkg"/*.noarch.rpm "$pkg"/*."$cpu".rpm "$set_dir"
 	rm -f "$set_dir"/darling-cli-devenv-0*
+	# the image is older than the repositories, and dnf leaves out a recommended package without a word if it
+	# needs a newer version of an installed one
+	dnf upgrade -yq
 	# for su and useradd
 	dnf install -yq util-linux shadow-utils
 	# the packages only recommend FFmpeg, and container images may turn recommendations off
