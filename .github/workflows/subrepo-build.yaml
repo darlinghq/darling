@@ -29,7 +29,7 @@ on:
         type: string
         required: true
       publish:
-        description: Upload the packed units to the store
+        description: This is a run that writes the store and the caches (the publish job of the caller uploads the packed units)
         type: boolean
         default: false
       store-repo:
@@ -57,7 +57,7 @@ jobs:
     container: ${{ fromJSON(inputs.container) }}
     timeout-minutes: 340
     permissions:
-      contents: write
+      contents: read
     steps:
     - name: Checkout Darling
       uses: actions/checkout@v4
@@ -197,13 +197,6 @@ jobs:
         name: subrepo-built-${{ inputs.group == 'native' && format('native-{0}', inputs.arch) || inputs.arch }}-${{ inputs.layer }}-${{ inputs.group }}-${{ inputs.shard }}
         overwrite: true
         path: out/assets
-
-    - name: Publish to the store
-      if: ${{ inputs.publish }}
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: |
-        python3 tools/ci/subrepo_ci.py publish --assets out/assets --plan plan/plan.json --store-repo "${{ inputs.store-repo }}"
 
     - name: ccache statistics
       id: ccache-stats

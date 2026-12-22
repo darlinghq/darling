@@ -16,7 +16,7 @@ be compared with `debs` of the legacy workflow.
 | `costs.json`, `shards.json` | the measured cost of a unit and its shard (see Shards) |
 | `subrepo_ci.py` | the helper every step calls (plan, build, pack, restore, merge, publish) |
 | `compare_debs.py` | compares two sets of packages: names, file lists, the slices of each Mach-O file |
-| `.github/workflows/subrepo-collect.yaml` | plan, one pipeline per slice, collect |
+| `.github/workflows/subrepo-collect.yaml` | plan, one pipeline per slice, publish, collect |
 | `.github/workflows/subrepo-arch.yaml`, `subrepo-build.yaml` | the layers of one slice, and the job of one shard |
 | `.github/workflows/build-image.yaml`, `ci/Debian.Dockerfile` | the image the unit jobs run in (see Build image) |
 | `cmake/darling_unit.cmake` | `darling_add_unit()`, `darling_export_unit()`: CMake side of a unit |
@@ -139,10 +139,10 @@ flowchart TD
     STORE[("GitHub Releases store: ci--leaf-bootstrap-*, ci--native-{amd64,arm64}, ci--cli-*, ci--fw-*, ci--rest-*")]
 
     PLAN -. "list existing packs" .-> STORE
-    X86 -. "read hits / publish misses" .-> STORE
-    ARM -. "read hits / publish misses" .-> STORE
-    I386 -. "read hits / publish misses" .-> STORE
-    NATIVE -. "read hits / publish misses" .-> STORE
+    STORE -. "read hits" .-> X86
+    STORE -. "read hits" .-> ARM
+    STORE -. "read hits" .-> I386
+    STORE -. "read hits" .-> NATIVE
     STORE -. "restore native arm64" .-> NAT_PKG
 
     X_L5 --> COL
@@ -150,6 +150,8 @@ flowchart TD
     I_L5 --> COL
     NAT_PKG --> COL
     STORE -. "restore cached packs" .-> COL
+    X86 & ARM & I386 & NATIVE --> PUB["publish: upload the packs built in this run (nothing waits for it)"]
+    PUB -. "publish misses" .-> STORE
 
     COL["collect: restore 940 packs (excludes 3 sysroot buildtree + 1 native arm64) -> lipo merge -> packaging test -> make-deb --prebuilt -> amd64 + arm64 overlap tests -> 23 DEBs"]
 ```
@@ -171,7 +173,9 @@ Releases are made and written only by pushes to the default branch (or where `SU
 A pull request from a fork, or any other run, reads the store of the repository it targets (the downloads are
 public) and builds what is missing inside the run, handing units to later jobs as artifacts; it never publishes.
 The token of a job may make 1000 API requests an hour: a cold run publishes about a thousand packs, so publishing
-is by group and waits for the limit to be reset when it is reached. A release holds at most 1000 assets.
+is by group and waits for the limit to be reset when it is reached. It is a job of its own (`publish`), after the build
+jobs and next to the collect job, so that this wait holds up neither a layer nor the packages; it also stores what
+was built when a later build job failed. A run that is cancelled stores nothing. A release holds at most 1000 assets.
 
 ## Reading a run
 
