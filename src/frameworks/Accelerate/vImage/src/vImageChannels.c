@@ -335,8 +335,9 @@ vImage_Error vImageTableLookUp_ARGB8888(const vImage_Buffer *src, const vImage_B
 // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
 // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
 // only (guest probe G-XM40). Tests of this file: tests/src/vimage_channel_ops.c.
-// The fills ignore their flags. vImageBufferFill_ARGB8888 alone refuses a short rowBytes; the others write their rows
-// at whatever stride they are given.
+// The fills ignore their flags and, except vImageBufferFill_ARGB8888, write their rows at whatever stride they are
+// given. The probe did not call vImageBufferFill_ARGB8888: its flags are covered by the QUIRK below, and its rowBytes
+// check is Darling's own.
 static vImage_Error fill(const vImage_Buffer *dest, const void *color, unsigned channels, size_t size,
                          bool checkRowBytes) {
     if (!dest || !color)
