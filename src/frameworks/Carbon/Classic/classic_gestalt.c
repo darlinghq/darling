@@ -25,6 +25,7 @@ enum { SYSA_68K = 1 };  /* Multiversal Gestalt.yaml: gestalt68k */
 /* gestaltVersion ('vers'): the version of the Gestalt Manager, in the low-order word; "the current version is 1" (Inside Macintosh: Operating
    System Utilities, Gestalt Manager, Environmental Selectors) */
 enum { GESTALT_MGR_VERSION = 1 };
+enum { COMPONENT_MGR_VERSION = 3 };
 enum { QD_32_BIT_13 = 0x0230 };  /* IM: version 1.3 of 32-Bit QuickDraw is revision 2.3, response $0230 */
 enum { QDRW_COLOR_DEEP_DIRECT = 1u << 0 | 1u << 1 | 1u << 2 };  /* gestaltHasColor, HasDeepGWorlds, HasDirectPixMaps */
 enum { SYSV_761 = 0x0761, SYSV_81 = 0x0810, APPEARANCE_EXISTS = 1u << 0, APPEARANCE_101 = 0x0101, CFM_PRESENT = 1u << 0 };
@@ -116,6 +117,7 @@ static int serves(uint32_t sel, int32_t *v)
 	case SEL('f', 'p', 'u', ' '): *v = MODELS[env.model].fpu; return 1;
 	case SEL('m', 'm', 'u', ' '): *v = MODELS[env.model].mmu; return 1;
 	case SEL('a', 'd', 'd', 'r'): *v = MODELS[env.model].addr; return 1;
+	case SEL('c', 'p', 'n', 't'): *v = COMPONENT_MGR_VERSION; return 1;  /* classic_components.c (GUESS CD13) */
 	case SEL('q', 'd', ' ', ' '): *v = QD_32_BIT_13; return 1;
 	case SEL('q', 'd', 'r', 'w'): *v = QDRW_COLOR_DEEP_DIRECT; return 1;
 	case SEL('r', 'o', 'm', 'v'): *v = classic_rom_version(MODELS[env.model].model); return 1;

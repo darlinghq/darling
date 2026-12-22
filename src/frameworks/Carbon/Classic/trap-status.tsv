@@ -145,6 +145,24 @@ SPBGetIndexedDevice	darling		ptrs=none
 SPBSignInDevice	darling
 SPBSignOutDevice	darling
 SndRecord	darling	CarbonSound cannot record and calls no filter procedure (classic_sound.c)	fn=classic_SndRecord procs=filterp
+# The Component Manager (_ComponentDispatch, $A82A; classic_components.c over CarbonCore's Component Manager).
+ComponentDispatchCall	darling	a call of a component's function (D0 = 0): the arguments vary, so the classic layer reads the stack itself (classic_components.c)	raw=classic_ComponentCall
+RegisterComponent	darling	a 68k component cannot be registered: the result is 0 (GUESS CD12)	fn=classic_RegisterComponent
+UnregisterComponent	darling		fn=classic_UnregisterComponent
+CountComponents	darling		fn=classic_CountComponents
+FindNextComponent	darling		fn=classic_FindNextComponent
+GetComponentInfo	darling		fn=classic_GetComponentInfo
+OpenComponent	darling		fn=classic_OpenComponent
+CloseComponent	darling		fn=classic_CloseComponent
+GetComponentInstanceStorage	darling		fn=classic_GetComponentInstanceStorage
+SetComponentInstanceStorage	darling		fn=classic_SetComponentInstanceStorage
+GetComponentRefcon	darling		fn=classic_GetComponentRefcon
+SetComponentRefcon	darling		fn=classic_SetComponentRefcon
+RegisterComponentResource	darling	a 68k component cannot be registered: the result is 0 (GUESS CD12)	fn=classic_RegisterComponentResource
+CountComponentInstances	darling		fn=classic_CountComponentInstances
+OpenDefaultComponent	darling		fn=classic_OpenDefaultComponent
+OpenAComponent	darling		fn=classic_OpenAComponent
+OpenADefaultComponent	darling		fn=classic_OpenADefaultComponent
 TickCount	darling	over Darling's CarbonCore OSUtils.cpp plus M68K_LM_TICKS_OFFSET, after the zero-timeout run-loop pass (plan task T7)	fn=ClassicTickCount
 Delay	darling	over Darling's CarbonCore OSUtils.cpp plus M68K_LM_TICKS_OFFSET, so that it agrees with TickCount (GUESS C123)	fn=ClassicDelay
 Gestalt	darling	the classic Gestalt, which answers from a table built for the process and leaves other selectors undefined (plan task T9)	fn=ClassicGestalt
