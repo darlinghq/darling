@@ -20,6 +20,11 @@
 #import <Contacts/CNGroup.h>
 #import <darling-stub-forwarding.h>
 
+// The strings are the ones Apple's library holds, read with dlsym.
+// Test: tests/src/contacts_key_constants.m
+NSString * const CNGroupIdentifierKey = @"identifier";
+NSString * const CNGroupNameKey = @"name";
+
 @implementation CNGroup
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {

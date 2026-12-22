@@ -41,6 +41,17 @@ PDFKIT_EXPORT NSNotificationName const PDFDocumentDidBeginPageFindNotification;
 PDFKIT_EXPORT NSNotificationName const PDFDocumentDidEndFindNotification;
 PDFKIT_EXPORT NSNotificationName const PDFDocumentDidEndPageFindNotification;
 PDFKIT_EXPORT NSNotificationName const PDFDocumentDidUnlockNotification;
+PDFKIT_EXPORT PDFDocumentWriteOption const PDFDocumentAccessPermissionsOption API_AVAILABLE(macos(12.0));
+PDFKIT_EXPORT NSNotificationName const PDFDocumentDidBeginPageWriteNotification API_AVAILABLE(macos(10.4));
+PDFKIT_EXPORT NSNotificationName const PDFDocumentDidBeginWriteNotification API_AVAILABLE(macos(10.4));
+PDFKIT_EXPORT NSNotificationName const PDFDocumentDidEndPageWriteNotification API_AVAILABLE(macos(10.4));
+PDFKIT_EXPORT NSNotificationName const PDFDocumentDidEndWriteNotification API_AVAILABLE(macos(10.4));
+PDFKIT_EXPORT NSNotificationName const PDFDocumentDidFindMatchNotification API_AVAILABLE(macos(10.4));
+PDFKIT_EXPORT NSString * const PDFDocumentFoundSelectionKey API_AVAILABLE(macos(11.1));
+PDFKIT_EXPORT PDFDocumentWriteOption const PDFDocumentOwnerPasswordOption API_AVAILABLE(macos(10.4));
+PDFKIT_EXPORT NSString * const PDFDocumentPageIndexKey API_AVAILABLE(macos(11.1));
+PDFKIT_EXPORT PDFDocumentAttribute const PDFDocumentProducerAttribute API_AVAILABLE(macos(10.4));
+PDFKIT_EXPORT PDFDocumentWriteOption const PDFDocumentUserPasswordOption API_AVAILABLE(macos(10.4));
 
 @interface PDFDocument : NSObject
 
