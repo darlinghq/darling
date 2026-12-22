@@ -193,5 +193,26 @@ IMAGEIO_EXTERN const CFStringRef kCGImagePropertyNamedColorSpace API_AVAILABLE(m
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyPVREncoder API_AVAILABLE(macos(10.12));
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyPrimaryImage API_AVAILABLE(macos(10.13));
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyThumbnailImages API_AVAILABLE(macos(10.13));
+IMAGEIO_EXTERN const CFStringRef kCFErrorDomainCGImageMetadata API_AVAILABLE(macos(10.8));
+IMAGEIO_EXTERN const CFStringRef kCGImageMetadataEnumerateRecursively API_AVAILABLE(macos(10.8));
+IMAGEIO_EXTERN const CFStringRef kCGImageMetadataNamespaceDublinCore API_AVAILABLE(macos(10.8));
+IMAGEIO_EXTERN const CFStringRef kCGImageMetadataNamespaceExifAux API_AVAILABLE(macos(10.8));
+IMAGEIO_EXTERN const CFStringRef kCGImageMetadataNamespaceExifEX API_AVAILABLE(macos(10.9));
+IMAGEIO_EXTERN const CFStringRef kCGImageMetadataNamespaceIPTCCore API_AVAILABLE(macos(10.8));
+IMAGEIO_EXTERN const CFStringRef kCGImageMetadataNamespaceIPTCExtension API_AVAILABLE(macos(10.13.4));
+IMAGEIO_EXTERN const CFStringRef kCGImageMetadataNamespacePhotoshop API_AVAILABLE(macos(10.8));
+IMAGEIO_EXTERN const CFStringRef kCGImageMetadataNamespaceTIFF API_AVAILABLE(macos(10.8));
+IMAGEIO_EXTERN const CFStringRef kCGImageMetadataNamespaceXMPBasic API_AVAILABLE(macos(10.8));
+IMAGEIO_EXTERN const CFStringRef kCGImageMetadataNamespaceXMPRights API_AVAILABLE(macos(10.8));
+IMAGEIO_EXTERN const CFStringRef kCGImageMetadataPrefixDublinCore API_AVAILABLE(macos(10.8));
+IMAGEIO_EXTERN const CFStringRef kCGImageMetadataPrefixExifAux API_AVAILABLE(macos(10.8));
+IMAGEIO_EXTERN const CFStringRef kCGImageMetadataPrefixExifEX API_AVAILABLE(macos(10.9));
+IMAGEIO_EXTERN const CFStringRef kCGImageMetadataPrefixIPTCCore API_AVAILABLE(macos(10.8));
+IMAGEIO_EXTERN const CFStringRef kCGImageMetadataPrefixIPTCExtension API_AVAILABLE(macos(10.13.4));
+IMAGEIO_EXTERN const CFStringRef kCGImageMetadataPrefixPhotoshop API_AVAILABLE(macos(10.8));
+IMAGEIO_EXTERN const CFStringRef kCGImageMetadataPrefixTIFF API_AVAILABLE(macos(10.8));
+IMAGEIO_EXTERN const CFStringRef kCGImageMetadataPrefixXMPBasic API_AVAILABLE(macos(10.8));
+IMAGEIO_EXTERN const CFStringRef kCGImageMetadataPrefixXMPRights API_AVAILABLE(macos(10.8));
+IMAGEIO_EXTERN const CFStringRef kCGImageMetadataShouldExcludeXMP API_AVAILABLE(macos(10.8));
 
 #endif /* _IMAGEIO_CGIMAGEPROPERTIES_H_ */
