@@ -37,6 +37,12 @@ func fileAndMediaTypes() -> ([AVFileType], [AVMediaType]) {
 func errors(_ error: AVError) -> (Int, String) {
     let code: AVError.Code = error.code
     _ = (code, error.userInfo, error.errorUserInfo, error.localizedDescription)
+    switch code {
+    case .diskFull, .contentIsProtected, .fileFormatNotRecognized, .operationCancelled: break
+    default: break
+    }
+    let thrown: Error = AVError(.decodeFailed)
+    do { throw thrown } catch AVError.decodeFailed {} catch {}
     return (AVError(.unknown).errorCode, AVError.errorDomain)
 }
 
