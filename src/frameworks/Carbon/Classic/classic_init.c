@@ -191,6 +191,11 @@ void classic_DebugStr(const uint8_t *message)
 	(void)message;
 }
 
+/* Debugger: a Macintosh without a debugger installed ignores it, as DebugStr (GUESS C80) */
+void classic_Debugger(void)
+{
+}
+
 void classic_SetFontLock(uint8_t lock)
 {
 	(void)lock;

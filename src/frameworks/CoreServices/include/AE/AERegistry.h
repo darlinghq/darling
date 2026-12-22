@@ -26,6 +26,8 @@
 enum {
 	// a LongDateTime (CarbonCore/DateTimeUtils.h)
 	typeLongDateTime = 'ldt ',
+	// a script object
+	typeScript = 'scpt',
 };
 
 
