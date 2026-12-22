@@ -1363,13 +1363,30 @@ void* _LSRegisterFilePropertyProvider(void)
 }
 
 // Stubs: private LaunchServices functions that programs import by name. Their parameters are not established; each
-// returns NULL. Test: tests/launchservices-private-symbols.c
+// returns NULL. The version helpers _LSGetVersionFromString and _LSVersionNumberCompare (the comparator) were
+// probed on macOS by X75 and X75b, but the layouts tried crashed or were ambiguous, so their semantics are
+// unknown and no probe is pending. A NULL from _LSVersionNumberCompare reads as 0, which a caller takes as
+// "equal"; that is accepted only because the alternative on this path today is a dyld trap. The NULL is only the
+// return value: the layouts tried for _LSGetVersionFromString pass an out-parameter the stub cannot declare, so a
+// caller that expects one reads its own uninitialized buffer. _LSOpenURLWithCompletionHandler takes a completion
+// block that the stub never runs, so a caller awaiting the callback waits forever.
+// Test: tests/launchservices-private-symbols.c
 void* _LSCompareASNs(void)
 {
 	return NULL;
 }
 
+void* _LSCopyApplicationsWithPath(void)
+{
+	return NULL;
+}
+
 void* _LSCopyFrontUIApplication(void)
+{
+	return NULL;
+}
+
+void* _LSGetVersionFromString(void)
 {
 	return NULL;
 }
@@ -1380,6 +1397,21 @@ void* _LSKillApplication(void)
 }
 
 void* _LSOpenApplicationURL(void)
+{
+	return NULL;
+}
+
+void* _LSOpenURLWithCompletionHandler(void)
+{
+	return NULL;
+}
+
+void* _LSSetApplicationInformation(void)
+{
+	return NULL;
+}
+
+void* _LSVersionNumberCompare(void)
 {
 	return NULL;
 }
