@@ -27,7 +27,7 @@ for f in saveFP restFP saveGPR restGPR; do
 	"$T-gcc" -c -x assembler-with-cpp "$S/src/external/compiler-rt/lib/builtins/ppc/$f.S" -o "$W/$f.o"
 	HELPERS="$HELPERS $W/$f.o"
 done
-LD=$B/src/external/cctools-port/cctools/ld64/src/x86_64-apple-darwin20-ld
+LD=$T-ld
 "$T-gcc" -std=gnu99 -O1 -Wall -Wno-deprecated -mcpu=G3 -mmacosx-version-min=10.5 -nostdinc \
 	-isystem "$TOOLCHAIN/lib/gcc/powerpc-apple-darwin8/$("$T-gcc" -dumpversion)/include" \
 	-isystem "$S/cmake/ppc/include" -include "$S/cmake/ppc/darling-gcc-compat.h" \

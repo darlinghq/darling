@@ -29,10 +29,10 @@ for f in saveFP restFP saveGPR restGPR; do
 	"$T-gcc" -c -x assembler-with-cpp "$S/src/external/compiler-rt/lib/builtins/ppc/$f.S" -o "$W/$f.o"
 	HELPERS="$HELPERS $W/$f.o"
 done
-LD=$B/src/external/cctools-port/cctools/ld64/src/x86_64-apple-darwin20-ld
+LD=$T-ld
 HIS=$ROOT/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/HIServices
 CFLIB=$ROOT/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
-ln -sf "$LD" "$W/ld"
+ln -sf "$B/src/external/cctools-port/cctools/ld64/src/x86_64-apple-darwin20-ld" "$W/ld"
 
 for t in pm pb; do
 	"$T-gcc" -std=gnu99 -O1 -mcpu=G3 -mmacosx-version-min=10.5 -nostdinc \

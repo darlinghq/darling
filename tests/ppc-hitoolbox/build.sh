@@ -28,7 +28,7 @@ for f in saveFP restFP saveGPR restGPR; do
 	"$T-gcc" -c -x assembler-with-cpp "$S/src/external/compiler-rt/lib/builtins/ppc/$f.S" -o "$W/$f.o"
 	HELPERS="$HELPERS $W/$f.o"
 done
-LD=$B/src/external/cctools-port/cctools/ld64/src/x86_64-apple-darwin20-ld
+LD=$T-ld
 F=$ROOT/System/Library/Frameworks
 # Only the Carbon umbrella, as -framework Carbon links a program built against the 10.5 SDK: the program's imports
 # name Carbon, and reach HIToolbox, ApplicationServices, CoreServices and CoreFoundation through its re-exports
