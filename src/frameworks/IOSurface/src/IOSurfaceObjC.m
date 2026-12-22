@@ -1449,10 +1449,12 @@ static void recordIdentity(ImplData* idata)
 - (mach_port_t)createMachPort
 {
 	ImplData* data = (ImplData*) _impl;
-	fileport_t port = MACH_PORT_NULL;
-	if (data->fd >= 0)
-		writeBackGPUContents(self, data->shared, false);
-	if (data->fd < 0 || fileport_makeport(data->fd, &port) != 0)
+	if (data->fd < 0 || data->serviceID == 0)
+		return MACH_PORT_NULL;
+
+	writeBackGPUContents(self, data->shared, false);
+	uint32_t port = MACH_PORT_NULL;
+	if (__darling_iosurface_create_mach_port(data->serviceID, data->fd, &port) != 0)
 		return MACH_PORT_NULL;
 	return port;
 }
@@ -2072,7 +2074,13 @@ static NSDictionary* copySharedAttachmentSnapshot(ImplData* data)
 // Uses counted by any process that shares the surface.
 - (BOOL) isInUse
 {
-	return ((ImplData*) _impl)->shared->useCount > 0;
+	ImplData* data = (ImplData*) _impl;
+	if (data->shared->useCount > 0)
+		return YES;
+	uint32_t count = 0;
+	return data->serviceID != 0
+		&& __darling_iosurface_port_use_count(data->serviceID, &count) == 0
+		&& count != 0;
 }
 
 - (uint32_t) seed

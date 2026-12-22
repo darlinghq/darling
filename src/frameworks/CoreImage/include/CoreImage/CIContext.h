@@ -37,3 +37,31 @@ extern NSString *const kCIContextOutputPremultiplied;
 - (void) render: (CIImage *) image toCVPixelBuffer: (CVPixelBufferRef) buffer;
 
 @end
+
+// Values: black-box observation on macOS 26.1 (Build 25B78). A program printed each constant that the
+// public CoreImage SDK headers export. No Apple binary or private source was read.
+extern NSString *const kCIContextAllowLowPower;
+extern NSString *const kCIContextCacheIntermediates;
+extern NSString *const kCIContextCVMetalTextureCache;
+extern NSString *const kCIContextHighQualityDownsample;
+extern NSString *const kCIContextMemoryLimit;
+extern NSString *const kCIContextName;
+extern NSString *const kCIContextPriorityRequestLow;
+extern NSString *const kCIContextWorkingFormat;
+extern NSString *const kCIImageRepresentationAVDepthData;
+extern NSString *const kCIImageRepresentationAVPortraitEffectsMatte;
+extern NSString *const kCIImageRepresentationAVSemanticSegmentationMattes;
+extern NSString *const kCIImageRepresentationDepthImage;
+extern NSString *const kCIImageRepresentationDisparityImage;
+extern NSString *const kCIImageRepresentationHDRGainMapAsRGB;
+extern NSString *const kCIImageRepresentationHDRGainMapImage;
+extern NSString *const kCIImageRepresentationHDRImage;
+extern NSString *const kCIImageRepresentationPortraitEffectsMatteImage;
+extern NSString *const kCIImageRepresentationSemanticSegmentationGlassesMatteImage;
+extern NSString *const kCIImageRepresentationSemanticSegmentationHairMatteImage;
+extern NSString *const kCIImageRepresentationSemanticSegmentationSkinMatteImage;
+extern NSString *const kCIImageRepresentationSemanticSegmentationSkyMatteImage;
+extern NSString *const kCIImageRepresentationSemanticSegmentationTeethMatteImage;
+extern NSString *const kCIContextOutputColorSpace;
+extern NSString *const kCIContextUseSoftwareRenderer;
+extern NSString *const kCIContextWorkingColorSpace;
