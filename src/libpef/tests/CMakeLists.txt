@@ -142,7 +142,7 @@ target_compile_options(test_classic_tb PRIVATE -std=c11 -Wall -Wextra -Wpedantic
 target_include_directories(test_classic_tb PRIVATE ${CFM_LAUNCHER_DIR}/../Classic)
 add_test(NAME classic_tb COMMAND test_classic_tb)
 
-add_library(cfm_classic_stub STATIC ${CFM_LAUNCHER_DIR}/cfm_classic_stub.c ${CFM_LAUNCHER_DIR}/cfm_classic_lowmem_stub.c)
+add_library(cfm_classic_stub STATIC ${CFM_LAUNCHER_DIR}/cfm_classic_stub.c ${CFM_LAUNCHER_DIR}/cfm_classic_files_stub.c ${CFM_LAUNCHER_DIR}/cfm_classic_lowmem_stub.c)
 target_include_directories(cfm_classic_stub PRIVATE ${CFM_LAUNCHER_DIR} ${CFM_LAUNCHER_DIR}/../Classic)
 target_compile_options(cfm_classic_stub PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 

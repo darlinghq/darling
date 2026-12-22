@@ -12,6 +12,7 @@
 #include "fixture_fcb.h"
 #include "fixture_auxwin.h"
 #include "fixture_drvq.h"
+#include "fixture_fileold.h"
 #include "fixture_vbl.h"
 #include "fixture_mace.h"
 #include "fixture_mbar.h"
@@ -32,8 +33,16 @@ int main(int argc, char **argv)
 	FILE *f;
 
 	if (argc != 3) {
-		fprintf(stderr, "usage: make_fixture <hello|lifecycle|init-fails|missing-lib|missing-sym|weak-lib|setjmp|foreign-range|foreign-key|slots|toolbox-first|mace|carbonlib|quesa|rave|bundle|port|window|window-update|sysres|cdef|wdef|fcb|drvq|vbl|auxwin|alert|stdfile|screenmode|mbar> <out.pef>\n");
+		fprintf(stderr, "usage: make_fixture <hello|lifecycle|init-fails|missing-lib|missing-sym|weak-lib|setjmp|foreign-range|foreign-key|slots|toolbox-first|mace|carbonlib|quesa|rave|bundle|port|window|window-update|sysres|cdef|wdef|fcb|drvq|vbl|auxwin|alert|stdfile|screenmode|mbar|fileold> <out.pef>\n");
 		return 2;
+	}
+	/* larger than the others, and with a second file */
+	if (strcmp(argv[1], "fileold") == 0) {
+		if (!fx_fileold(argv[2])) {
+			fprintf(stderr, "make_fixture: cannot write %s\n", argv[2]);
+			return 1;
+		}
+		return 0;
 	}
 	if (strcmp(argv[1], "toolbox-first") == 0)
 		len = fx_toolbox_first(b);
