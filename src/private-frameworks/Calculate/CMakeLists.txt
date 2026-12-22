@@ -15,6 +15,8 @@ add_framework(Calculate
     SOURCES
         src/Calculate.c
         src/CalculateKeys.m
+        src/CalculateResult.m
+        src/CalculateKeys.m
 
     DEPENDENCIES
         system
