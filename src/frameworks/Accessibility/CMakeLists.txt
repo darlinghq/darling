@@ -10,6 +10,7 @@ set(FRAMEWORK_VERSION "A")
 generate_sdk_framework(Accessibility
     VERSION ${FRAMEWORK_VERSION}
     HEADER "include/Accessibility"
+    MODULE_MAP "module.modulemap"
 )
 
 add_separated_framework(Accessibility
