@@ -18,7 +18,151 @@
 */
 
 #import <AVFAudio/AVAudioPlayerNode.h>
+#import <AVFAudio/AVAudioPCMBuffer.h>
+#import "AVAudioNodeInternal.h"
 #import "AVFAudioStub.h"
+#include <Block.h>
+#include <dispatch/dispatch.h>
+#include <pthread.h>
+#include <stdbool.h>
+#include <stdlib.h>
+
+#define AE_LOG_ONCE(...) \
+	do { static dispatch_once_t once; dispatch_once(&once, ^{ NSLog(__VA_ARGS__); }); } while (0)
+
+// One scheduled buffer. The buffer's pointers and length are taken when it is scheduled, so the
+// render sends no messages for them; the samples are not copied.
+// GUESS: a frameLength changed after scheduling has no effect.
+typedef struct AEPlayerItem {
+	struct AEPlayerItem *next;
+	AVAudioPCMBuffer *buffer; // retained
+	AVAudioNodeCompletionHandler handler; // copied, may be nil
+	float *const *data; // NULL for a buffer that is not float32
+	NSUInteger stride;
+	AVAudioChannelCount channels;
+	AVAudioFrameCount frames;
+	bool loops;
+	bool refused; // dropped without being played
+} AEPlayerItem;
+
+// Owned by the node alone. The render block holds a plain pointer to it: a render holds the node
+// through the engine's snapshot.
+typedef struct AEPlayerCore {
+	pthread_mutex_t lock; // guards everything below; no other lock is taken while it is held
+	dispatch_queue_t handlers; // serial
+	AEPlayerItem *head, *tail; // the head is playing
+	AVAudioFrameCount offset; // next frame of the head
+	bool playing;
+	bool formatRefused;
+} AEPlayerCore;
+
+// On the handler queue, with no lock held. The only place where a handler is called or a buffer
+// released, both of which run the program's code.
+static void AEPlayerItemDone(void *context)
+{
+	AEPlayerItem *item = context;
+	@autoreleasepool
+	{
+		if (item->refused && !item->data)
+			AE_LOG_ONCE(@"AVAudioPlayerNode: a buffer that is not float32 is not played");
+		else if (item->refused)
+			AE_LOG_ONCE(@"AVAudioPlayerNode: a buffer whose channel count differs from the player's output is not played");
+		if (item->handler)
+		{
+			item->handler();
+			Block_release(item->handler);
+		}
+		[item->buffer release];
+		free(item);
+	}
+}
+
+static void AEPlayerLogFormat(void *context)
+{
+	AE_LOG_ONCE(@"AVAudioPlayerNode: a player connected in a format that is not float32 is silent");
+}
+
+// Lock held. Handlers run in the order of these calls.
+static void AEPlayerFinish(AEPlayerCore *core, AEPlayerItem *item)
+{
+	dispatch_async_f(core->handlers, item, AEPlayerItemDone);
+}
+
+// Lock held, the queue is not empty.
+static AEPlayerItem *AEPlayerPop(AEPlayerCore *core)
+{
+	AEPlayerItem *item = core->head;
+	core->head = item->next;
+	if (!core->head)
+		core->tail = NULL;
+	core->offset = 0;
+	return item;
+}
+
+// Lock held. GUESS: the handlers of the dropped buffers are called in the order they were scheduled.
+static void AEPlayerClear(AEPlayerCore *core)
+{
+	while (core->head)
+		AEPlayerFinish(core, AEPlayerPop(core));
+	core->playing = false;
+}
+
+// The player's source block. The engine has zeroed the buffers, so what is not written is silent.
+static OSStatus AEPlayerRender(AEPlayerCore *core, BOOL *isSilence, AVAudioFrameCount frames,
+	AudioBufferList *output)
+{
+	const UInt32 buffers = output->mNumberBuffers;
+	const UInt32 channels = buffers > 1 ? buffers : output->mBuffers[0].mNumberChannels;
+	const UInt32 step = buffers > 1 ? 1 : channels; // samples from a frame to the next in the output
+	AVAudioFrameCount done = 0;
+
+	pthread_mutex_lock(&core->lock);
+	// GUESS: a player connected in a format that is not float32 is silent and consumes nothing.
+	if (output->mBuffers[0].mDataByteSize != (size_t)frames * step * sizeof(float))
+	{
+		if (!core->formatRefused)
+		{
+			core->formatRefused = true;
+			dispatch_async_f(core->handlers, NULL, AEPlayerLogFormat);
+		}
+	}
+	else
+	{
+		while (core->playing && core->head && done < frames)
+		{
+			AEPlayerItem *item = core->head;
+			// GUESS: a buffer with another channel count is dropped, and its handler called.
+			// GUESS: a buffer of zero frames is consumed at once, also with Loops.
+			if (item->frames == 0 || item->channels != channels)
+			{
+				item->refused = item->channels != channels;
+				AEPlayerFinish(core, AEPlayerPop(core));
+				continue;
+			}
+			const AVAudioFrameCount left = item->frames - core->offset;
+			const AVAudioFrameCount count = frames - done < left ? frames - done : left;
+			for (UInt32 c = 0; c < channels; c++)
+			{
+				float *to = buffers > 1 ? (float *)output->mBuffers[c].mData
+					: (float *)output->mBuffers[0].mData + c;
+				const float *from = item->data[c] + (size_t)core->offset * item->stride;
+				for (AVAudioFrameCount i = 0; i < count; i++)
+					to[(size_t)(done + i) * step] = from[(size_t)i * item->stride];
+			}
+			done += count;
+			core->offset += count;
+			if (core->offset == item->frames)
+			{
+				core->offset = 0;
+				if (!item->loops)
+					AEPlayerFinish(core, AEPlayerPop(core));
+			}
+		}
+	}
+	pthread_mutex_unlock(&core->lock);
+	*isSilence = done == 0;
+	return noErr;
+}
 
 static float clampValue(float value, float low, float high)
 {
@@ -37,24 +181,144 @@ static float clampValue(float value, float low, float high)
 
 - (instancetype)init
 {
-	self = [super init];
-	if (self != nil)
+	if (!(self = [super init]))
+		return nil;
+	_rate = 1.0f;
+
+	AEPlayerCore *core = calloc(1, sizeof(AEPlayerCore));
+	if (core)
+		core->handlers = dispatch_queue_create("org.darlinghq.AVAudioPlayerNode.handlers", NULL);
+	if (!core || !core->handlers)
 	{
-		_volume = 1.0f;
-		_rate = 1.0f;
+		free(core);
+		[self release];
+		return nil;
+	}
+	pthread_mutex_init(&core->lock, NULL);
+	_private = core;
+
+	// The block captures the C pointer, never self, which would retain the node in its own block.
+	AVAudioNodeGetImpl(self)->renderBlock = Block_copy(^OSStatus(BOOL *isSilence,
+		const AudioTimeStamp *timestamp, AVAudioFrameCount frames, AudioBufferList *output) {
+		return AEPlayerRender(core, isSilence, frames, output);
+	});
+	if (!AVAudioNodeGetImpl(self)->renderBlock)
+	{
+		[self release];
+		return nil;
 	}
 	return self;
 }
 
-- (float)volume
+// No engine call and no wait here: this can run under the engine's lock or on the handler queue.
+- (void)dealloc
 {
-	return _volume;
+	AEPlayerCore *core = _private;
+	if (core)
+	{
+		pthread_mutex_lock(&core->lock);
+		AEPlayerClear(core);
+		pthread_mutex_unlock(&core->lock);
+		// The queue lives until the handlers on it have run.
+		dispatch_release(core->handlers);
+		pthread_mutex_destroy(&core->lock);
+	}
+	[super dealloc]; // releases the render block
+	free(core);
 }
 
-- (void)setVolume:(float)volume
+- (void)scheduleBuffer:(AVAudioPCMBuffer *)buffer completionHandler:(AVAudioNodeCompletionHandler)completionHandler
 {
-	// Only negative values are clamped; gain above 1.0 is accepted.
-	_volume = volume < 0.0f ? 0.0f : volume;
+	[self scheduleBuffer:buffer atTime:nil options:0 completionHandler:completionHandler];
+}
+
+// GUESS: a buffer is taken whether or not the node is connected and the engine runs.
+// GUESS: a buffer scheduled behind a looping one waits, and the loop goes on until stop.
+- (void)scheduleBuffer:(AVAudioPCMBuffer *)buffer atTime:(AVAudioTime *)when
+	options:(AVAudioPlayerNodeBufferOptions)options completionHandler:(AVAudioNodeCompletionHandler)completionHandler
+{
+	if (!buffer)
+	{
+		AE_LOG_ONCE(@"AVAudioPlayerNode: scheduleBuffer: with a nil buffer does nothing");
+		return;
+	}
+	AEPlayerCore *core = _private;
+	AEPlayerItem *item = calloc(1, sizeof(AEPlayerItem));
+	if (!item)
+	{
+		AE_LOG_ONCE(@"AVAudioPlayerNode: out of memory, a buffer is not scheduled");
+		return;
+	}
+	item->buffer = [buffer retain];
+	item->handler = completionHandler ? Block_copy(completionHandler) : nil;
+	item->data = buffer.floatChannelData;
+	item->stride = buffer.stride;
+	item->channels = buffer.format.channelCount;
+	item->frames = buffer.frameLength;
+	item->loops = (options & AVAudioPlayerNodeBufferLoops) != 0;
+
+	// Player time is not implemented: the buffer follows the ones already scheduled.
+	if (when)
+		AE_LOG_ONCE(@"AVAudioPlayerNode: the time of scheduleBuffer:atTime: is ignored");
+	// GUESS: until interrupting is implemented, such a buffer is queued like any other.
+	if (options & (AVAudioPlayerNodeBufferInterrupts | AVAudioPlayerNodeBufferInterruptsAtLoop))
+		AE_LOG_ONCE(@"AVAudioPlayerNode: a buffer with an Interrupts option is queued and does not interrupt");
+
+	pthread_mutex_lock(&core->lock);
+	// GUESS: a buffer that is not float32 is dropped, and its handler called.
+	if (!item->data)
+	{
+		item->refused = true;
+		AEPlayerFinish(core, item);
+	}
+	else
+	{
+		if (core->tail)
+			core->tail->next = item;
+		else
+			core->head = item;
+		core->tail = item;
+	}
+	pthread_mutex_unlock(&core->lock);
+}
+
+// GUESS: play is taken without a running engine or a connection; sound starts with the first render.
+- (void)play
+{
+	if (![self engine])
+		AE_LOG_ONCE(@"AVAudioPlayerNode: play on a node without an engine, nothing is heard until it has one");
+	AEPlayerCore *core = _private;
+	pthread_mutex_lock(&core->lock);
+	core->playing = true;
+	pthread_mutex_unlock(&core->lock);
+}
+
+- (void)pause
+{
+	AEPlayerCore *core = _private;
+	pthread_mutex_lock(&core->lock);
+	core->playing = false;
+	pthread_mutex_unlock(&core->lock);
+}
+
+// Once this returns, no sample of a scheduled buffer is read any more. The handlers may run later.
+- (void)stop
+{
+	AEPlayerCore *core = _private;
+	pthread_mutex_lock(&core->lock);
+	AEPlayerClear(core);
+	pthread_mutex_unlock(&core->lock);
+}
+
+// GUESS: stays YES when the queue runs empty, when the node is detached, and when the engine
+// pauses, stops or is reset. None of these drops the queue either.
+- (BOOL)isPlaying
+{
+	AEPlayerCore *core = _private;
+	pthread_mutex_lock(&core->lock);
+	const BOOL playing = core->playing;
+	pthread_mutex_unlock(&core->lock);
+	return playing;
 }
 
 - (float)pan
@@ -149,8 +413,7 @@ static float clampValue(float value, float low, float high)
 
 - (AVAudioMixingDestination *)destinationForMixer:(AVAudioNode *)mixer bus:(AVAudioNodeBus)bus
 {
-	// Nodes are not connected to each other in this implementation, so there is never a
-	// destination; an unconnected node answers nil.
+	// Destination objects are not implemented, so the answer is nil for a connected node too.
 	return nil;
 }
 

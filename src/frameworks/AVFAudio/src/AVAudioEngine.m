@@ -64,7 +64,7 @@ typedef struct AERateConverter {
 } AERateConverter;
 
 typedef struct AESourceItem {
-	AVAudioSourceNode *node;
+	AVAudioNode *node; // a source node or a player: whatever has a render block
 	AVAudioNodeImpl *nodeImpl;
 	AVAudioFormat *format;
 	AVAudioSourceNodeRenderBlock renderBlock;
@@ -580,7 +580,8 @@ static AESnapshot *AEBuildSnapshot(AVEngineImpl *impl, double renderRate, const 
 	size_t cap = 0;
 	for (AVAudioNode *n in visited)
 	{
-		if ([n isKindOfClass:[AVAudioSourceNode class]])
+		const AVAudioNodeImpl *nImpl = AVAudioNodeGetImpl(n);
+		if (nImpl && nImpl->renderBlock)
 			cap++;
 	}
 	if (cap == 0)
@@ -592,8 +593,6 @@ static AESnapshot *AEBuildSnapshot(AVEngineImpl *impl, double renderRate, const 
 
 	for (AVAudioNode *n in visited)
 	{
-		if (![n isKindOfClass:[AVAudioSourceNode class]])
-			continue;
 		AVAudioNodeImpl *nImpl = AVAudioNodeGetImpl(n);
 		if (!nImpl || !nImpl->renderBlock)
 			continue;
@@ -604,7 +603,16 @@ static AESnapshot *AEBuildSnapshot(AVEngineImpl *impl, double renderRate, const 
 		const AVAudioCommonFormat cf = fmt.commonFormat;
 		const uint32_t ch = fmt.channelCount;
 		if ((cf != AVAudioPCMFormatFloat32 && cf != AVAudioPCMFormatInt16) || ch == 0 || ch > 8)
+		{
+			static dispatch_once_t once;
+			dispatch_once(&once, ^{
+				// The caller holds engineLock and may be a source block: log from another thread.
+				dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+					NSLog(@"AVAudioEngine: a source in the format %@ is not rendered", fmt);
+				});
+			});
 			continue;
+		}
 
 		AERateConverter *rate = NULL;
 		if (fmt.sampleRate != renderRate)
@@ -623,7 +631,7 @@ static AESnapshot *AEBuildSnapshot(AVEngineImpl *impl, double renderRate, const 
 		}
 
 		AESourceItem *item = &snap->items[snap->count++];
-		item->node = (AVAudioSourceNode *)[n retain];
+		item->node = [n retain];
 		item->nodeImpl = nImpl;
 		item->format = [fmt retain];
 		item->renderBlock = Block_copy(nImpl->renderBlock);
