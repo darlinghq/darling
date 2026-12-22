@@ -2,10 +2,11 @@
 # version (kern.osproductversion), which SystemVersion.plist is generated
 # from, and never the Darwin kernel release.
 # usage: ruby tests/gestalt-system-version.rb [REPO_ROOT]
-# Gestalt.cpp is compiled unmodified against stand-in sysctl/CoreFoundation
-# headers. The fake kernel answers kern.osproductversion with a product
-# version and any KERN_OSRELEASE query with a different Darwin string, so a
-# selector that reads the wrong source fails.
+# Gestalt.cpp is compiled unmodified against the MacTypes.h of basic-headers
+# and stand-in sysctl/CoreFoundation headers. The fake kernel answers
+# kern.osproductversion with a product version and any KERN_OSRELEASE query
+# with a different Darwin string, so a selector that reads the wrong source
+# fails.
 require 'tmpdir'
 require 'open3'
 root = ARGV.fetch(0, File.expand_path('..', __dir__))
@@ -28,14 +29,6 @@ Dir.mktmpdir('gestalt-') do |dir|
     #endif
   H
   File.write("#{dir}/CoreFoundation/CFBase.h", "#include <stdint.h>\n")
-  File.write("#{dir}/MacTypes.h", <<~H)
-    #pragma once
-    #include <stdint.h>
-    typedef int32_t OSStatus;
-    typedef int16_t OSErr;
-    typedef uint32_t OSType;
-    typedef int32_t SInt32;
-  H
   File.write("#{dir}/probe.cpp", <<~CPP)
     #include <assert.h>
     #include <stdint.h>
@@ -102,7 +95,10 @@ Dir.mktmpdir('gestalt-') do |dir|
     }
   CPP
   # Without the target arch, a missing break before gestaltSysArchitecture is invisible on a non-x86 host.
-  out, st = Open3.capture2e('clang++', '-fsanitize=address,undefined', '-w', '-D__x86_64__', "-I#{dir}",
+  # basic-headers, after the host's own headers, for MacTypes.h (OSErr, noErr); its ConditionalMacros.h and
+  # TargetConditionals.h take an Apple compiler only, hence __APPLE_CC__.
+  out, st = Open3.capture2e('clang++', '-fsanitize=address,undefined', '-w', '-D__x86_64__', '-D__APPLE_CC__=6000',
+    "-I#{dir}", '-idirafter', "#{root}/basic-headers",
     "-I#{root}/src/frameworks/CoreServices/include", "#{dir}/probe.cpp",
     "#{root}/src/frameworks/CoreServices/src/CarbonCore/Gestalt.cpp", '-o', "#{dir}/probe")
   abort out unless st.success?
