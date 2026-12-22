@@ -39,6 +39,9 @@ namespace
 // MIDI events, and above the counter FluidSynth numbers those notes with.
 const NoteInstanceID kFirstNoteInstanceID = 0x10000000;
 
+// QUIRK: an instrument ID is (bank select MSB << 16) | (LSB << 8) | program, with MSB 0x79 for
+// melodic and 0x78 for percussion instruments.
+// Evidence: black-box calls on macOS 26.7.3 (tier 2). Test: tests/src/audiotoolbox_dlssynth.c
 // The instrument IDs of macOS: the General MIDI 2 bank select values (MSB, LSB) and the program.
 const UInt32 kMelodicBankMSB = 0x79;
 const UInt32 kPercussionBankMSB = 0x78;
@@ -85,6 +88,8 @@ OSStatus filePath(CFURLRef url, std::string& path)
 	if (!url || CFGetTypeID(url) != CFURLGetTypeID()
 			|| !CFURLGetFileSystemRepresentation(url, true, reinterpret_cast<UInt8*>(buffer), sizeof(buffer)))
 		return kAudioUnitErr_InvalidPropertyValue;
+	// QUIRK: setting a sound bank that does not exist is fnfErr.
+	// Evidence: black-box calls on macOS 26.7.3 (tier 2). Test: tests/src/audiotoolbox_dlssynth.c
 	if (access(buffer, R_OK) != 0)
 		return fnfErr;
 	path = buffer;
@@ -269,6 +274,8 @@ OSStatus DLSSynth::loadBank(const std::string& path)
 		const int bank = fluid_preset_get_banknum(preset);
 		presets.push_back({ bank == kSoundFontPercussionBank, bank, fluid_preset_get_num(preset), fluid_preset_get_name(preset) });
 	}
+	// QUIRK: instruments are listed by program, then bank, percussion last.
+	// Evidence: black-box calls on macOS 26.7.3 (tier 2). Test: tests/src/audiotoolbox_dlssynth.c (two programs of one bank).
 	// The order of macOS: by program, then bank; percussion last
 	std::sort(presets.begin(), presets.end(), [](const Preset& a, const Preset& b) {
 		if (a.percussion != b.percussion)
@@ -325,6 +332,8 @@ OSStatus DLSSynth::GetProperty(AudioUnitPropertyID inID, AudioUnitScope inScope,
 {
 	switch (inID)
 	{
+		// QUIRK: the sound bank properties are writable but reading them is kAudioUnitErr_InvalidProperty.
+		// Evidence: black-box calls on macOS 26.7.3 (tier 2). Test: tests/src/audiotoolbox_dlssynth.c
 		case kMusicDeviceProperty_SoundBankURL:
 		case kMusicDeviceProperty_SoundBankFSRef:
 			// Set, but not read back
@@ -340,6 +349,9 @@ OSStatus DLSSynth::GetProperty(AudioUnitPropertyID inID, AudioUnitScope inScope,
 		{
 			if (inScope != kAudioUnitScope_Global)
 				return kAudioUnitErr_InvalidScope;
+			// QUIRK: the instrument properties, MIDI events and SysEx are kAudioUnitErr_Uninitialized before
+			// AudioUnitInitialize; StartNote and StopNote do the same here.
+			// Evidence: black-box calls on macOS 26.7.3 (tier 2). Test: tests/src/audiotoolbox_dlssynth.c
 			if (!IsInitialized())
 				return kAudioUnitErr_Uninitialized;
 			std::lock_guard<std::mutex> guard(m_synthMutex);
@@ -347,6 +359,8 @@ OSStatus DLSSynth::GetProperty(AudioUnitPropertyID inID, AudioUnitScope inScope,
 				*static_cast<UInt32*>(outData) = m_instruments.size();
 			else if (inID == kMusicDeviceProperty_InstrumentNumber)
 			{
+				// QUIRK: an index out of range is kAudioUnitErr_IllegalInstrument.
+				// Evidence: black-box calls on macOS 26.7.3 (tier 2). Test: tests/src/audiotoolbox_dlssynth.c
 				// The element is the index of the instrument
 				if (inElement >= m_instruments.size())
 					return kAudioUnitErr_IllegalInstrument;
@@ -354,6 +368,8 @@ OSStatus DLSSynth::GetProperty(AudioUnitPropertyID inID, AudioUnitScope inScope,
 			}
 			else
 			{
+				// QUIRK: the name of an unknown instrument ID is an empty string and noErr.
+				// Evidence: black-box calls on macOS 26.7.3 (tier 2). Test: tests/src/audiotoolbox_dlssynth.c
 				// The element is the instrument ID; an unknown one has an empty name
 				char* name = static_cast<char*>(outData);
 				name[0] = 0;
@@ -435,6 +451,8 @@ OSStatus DLSSynth::MIDIEvent(UInt32 inStatus, UInt32 inData1, UInt32 inData2, UI
 {
 	if (!IsInitialized())
 		return kAudioUnitErr_Uninitialized;
+	// QUIRK: MusicDeviceMIDIEvent returns noErr for such a status byte.
+	// Evidence: black-box calls on macOS 26.7.3 (tier 2). Test: tests/src/audiotoolbox_dlssynth.c
 	// A data byte as the status, and system messages other than reset, change nothing
 	if (inStatus < 0x80 || (inStatus >= 0xf0 && inStatus != 0xff))
 		return noErr;
@@ -482,6 +500,8 @@ OSStatus DLSSynth::StartNote(MusicDeviceInstrumentID inInstrument, MusicDeviceGr
 		if (m_nextNote == 0)
 			m_nextNote = kFirstNoteInstanceID;
 	}
+	// QUIRK: StartNote accepts a NULL note instance ID.
+	// Evidence: black-box calls on macOS 26.7.3 (tier 2). Test: tests/src/audiotoolbox_dlssynth.c
 	if (outNoteInstanceID)
 		*outNoteInstanceID = event.note;
 	queue(std::move(event), inOffsetSampleFrame);

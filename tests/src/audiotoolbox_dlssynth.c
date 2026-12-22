@@ -250,6 +250,11 @@ int main(void)
 	MusicDeviceInstrumentID instrument = 0;
 	size = sizeof(instrument);
 	CHECK_STATUS(AudioUnitGetProperty(unit, kMusicDeviceProperty_InstrumentNumber, kAudioUnitScope_Global, 2, &instrument, &size), kAudioUnitErr_IllegalInstrument);
+	// An ID that the bank does not have has an empty name.
+	char unknown[256] = "?";
+	size = sizeof(unknown);
+	CHECK_STATUS(AudioUnitGetProperty(unit, kMusicDeviceProperty_InstrumentName, kAudioUnitScope_Global, 0x790005, unknown, &size), noErr);
+	CHECK(unknown[0] == 0);
 
 	// Without the reverb a released note ends with its envelope.
 	UInt32 reverb = 7;
