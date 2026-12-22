@@ -123,7 +123,11 @@ static NSMenuItem *FinderMenuAdd(NSMenu *menu, NSString *title, SEL action, id t
     FinderMenuAdd(menu, @"Get Info", @selector(getInfo:), target);
     if (one)
         FinderMenuAdd(menu, @"Rename", @selector(rename:), target);
+    FinderMenuAdd(menu, one ? [NSString stringWithFormat:@"Compress “%@”", [FinderDirectory displayNameForURL:first]]
+                            : [NSString stringWithFormat:@"Compress %lu Items", (unsigned long) [items count]],
+                  @selector(compress:), target);
     FinderMenuAdd(menu, @"Duplicate", @selector(duplicate:), target);
+    FinderMenuAdd(menu, @"Make Alias", @selector(makeAlias:), target);
     [menu addItem:[NSMenuItem separatorItem]];
 
     FinderMenuAdd(menu, one ? [NSString stringWithFormat:@"Copy “%@”", [FinderDirectory displayNameForURL:first]]

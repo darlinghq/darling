@@ -18,6 +18,7 @@
  */
 
 #import "AUAppDelegate.h"
+#import "AUCompressor.h"
 #import "AUExpander.h"
 #import "AUProgressWindowController.h"
 #import <stdatomic.h>
@@ -31,6 +32,8 @@ static const NSTimeInterval AUProgressWindowDelay = 0.5;
 @implementation AUAppDelegate {
     NSMutableArray<NSURL *> *_pending;
     AUExpander *_current;
+    AUCompressor *_compressor;
+    BOOL _compressing;
     AUProgressWindowController *_progress;
     dispatch_queue_t _worker;
     BOOL _launchFinished;
@@ -47,6 +50,58 @@ static const NSTimeInterval AUProgressWindowDelay = 0.5;
         _worker = dispatch_queue_create("org.darlinghq.ArchiveUtility.expand", DISPATCH_QUEUE_SERIAL);
     }
     return self;
+}
+
+#pragma mark Compressing
+
+- (void)compressItemsAtLaunch:(NSArray<NSURL *> *)items
+{
+    _compressor = [[AUCompressor alloc] initWithItems:items];
+}
+
+- (void)compress
+{
+    AUCompressor *compressor = _compressor;
+    NSString *what = [compressor.items count] == 1
+                         ? [NSString stringWithFormat:@"“%@”", [compressor.items[0] lastPathComponent]]
+                         : [NSString stringWithFormat:@"%lu items", (unsigned long) [compressor.items count]];
+    _compressing = YES;
+    __weak AUAppDelegate *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t) (AUProgressWindowDelay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        AUAppDelegate *delegate = weakSelf;
+        if (delegate != nil && delegate->_compressing && delegate->_progress == nil) {
+            delegate->_progress = [[AUProgressWindowController alloc]
+                initWithMessage:[NSString stringWithFormat:@"Compressing %@…", what]];
+            delegate->_progress.stopHandler = ^{
+                [compressor stop];
+            };
+            [delegate->_progress showWindow:nil];
+        }
+    });
+    dispatch_async(_worker, ^{
+        NSError *error = nil;
+        NSURL *created = [compressor compress:&error];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf finishedCompressing:what created:created error:error];
+        });
+    });
+}
+
+- (void)finishedCompressing:(NSString *)what created:(NSURL *)created error:(NSError *)error
+{
+    _compressing = NO;
+    [_progress close];
+    _progress = nil;
+    if (created == nil && !([error.domain isEqual:NSCocoaErrorDomain] && error.code == NSUserCancelledError)) {
+        NSAlert *alert = [[NSAlert alloc] init];
+        alert.alertStyle = NSAlertStyleWarning;
+        alert.messageText = [NSString stringWithFormat:@"Unable to compress %@.", what];
+        alert.informativeText = [error localizedDescription] ?: @"";
+        [alert addButtonWithTitle:@"OK"];
+        [NSApp activateIgnoringOtherApps:YES];
+        [alert runModal];
+    }
+    [NSApp terminate:nil];
 }
 
 #pragma mark Opening
@@ -75,7 +130,10 @@ static const NSTimeInterval AUProgressWindowDelay = 0.5;
     // The documents of the launch arrive around now
     dispatch_async(dispatch_get_main_queue(), ^{
         self->_launchFinished = YES;
-        [self expandNext];
+        if (self->_compressor != nil)
+            [self compress];
+        else
+            [self expandNext];
     });
 }
 
@@ -106,7 +164,7 @@ static const NSTimeInterval AUProgressWindowDelay = 0.5;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t) (AUProgressWindowDelay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         AUAppDelegate *delegate = weakSelf;
         if (delegate != nil && delegate->_current == expander && delegate->_progress == nil) {
-            delegate->_progress = [[AUProgressWindowController alloc] initWithArchiveName:name];
+            delegate->_progress = [[AUProgressWindowController alloc] initWithMessage:[NSString stringWithFormat:@"Expanding “%@”…", name]];
             delegate->_progress.stopHandler = ^{
                 AUAppDelegate *strongSelf = weakSelf;
                 if (strongSelf != nil)
