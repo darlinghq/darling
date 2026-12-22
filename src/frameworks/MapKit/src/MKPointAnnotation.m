@@ -18,28 +18,35 @@
 */
 
 #import <MapKit/MKPointAnnotation.h>
-#import <darling-stub-forwarding.h>
 
 @implementation MKPointAnnotation
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (instancetype)initWithCoordinate:(CLLocationCoordinate2D)coordinate
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    return [self initWithCoordinate:coordinate title:nil subtitle:nil];
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+- (instancetype)initWithCoordinate:(CLLocationCoordinate2D)coordinate
+                             title:(NSString *)title
+                          subtitle:(NSString *)subtitle
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    if ((self = [self init]))
+    {
+        _coordinate = coordinate;
+        [self setTitle:title];
+        [self setSubtitle:subtitle];
+    }
+    return self;
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (CLLocationCoordinate2D)coordinate
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    return _coordinate;
 }
 
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
+- (void)setCoordinate:(CLLocationCoordinate2D)coordinate
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    _coordinate = coordinate;
 }
 
 @end
