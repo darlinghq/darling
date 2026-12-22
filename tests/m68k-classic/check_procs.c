@@ -61,12 +61,14 @@ static uint8_t mock_LSearch(const void *data, int16_t len, int16_t (*proc)(void 
 	return proc != NULL && proc(mem + CELL, (void *)data, 5, len) == 0;
 }
 
-static void *mock_LLastClick(void *list)
+struct list_cell { int16_t v, h; };
+
+static struct list_cell mock_LLastClick(void *list)
 {
-	static const int16_t cell[2] = { 3, -1 };
+	const struct list_cell cell = { 3, -1 };
 
 	(void)list;
-	return (void *)cell;
+	return cell;
 }
 
 static int16_t mock_MakeIconCache(void *cache, void *(*getter)(uint32_t, void *), void *data)
