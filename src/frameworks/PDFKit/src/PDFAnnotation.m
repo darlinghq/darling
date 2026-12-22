@@ -20,6 +20,44 @@
 #import <PDFKit/PDFAnnotation.h>
 #import <darling-stub-forwarding.h>
 
+// The strings are the ones Apple's library holds, read with dlsym.
+// Test: tests/src/pdfkit_documented_constants.m
+PDFAnnotationKey PDFAnnotationKeyAction = @"/A";
+PDFAnnotationKey PDFAnnotationKeyAdditionalActions = @"/AA";
+PDFAnnotationKey PDFAnnotationKeyAppearanceDictionary = @"/AP";
+PDFAnnotationKey PDFAnnotationKeyAppearanceState = @"/AS";
+PDFAnnotationKey PDFAnnotationKeyBorderStyle = @"/BS";
+PDFAnnotationKey PDFAnnotationKeyContents = @"/Contents";
+PDFAnnotationKey PDFAnnotationKeyDate = @"/M";
+PDFAnnotationKey PDFAnnotationKeyDestination = @"/Dest";
+PDFAnnotationKey PDFAnnotationKeyFlags = @"/F";
+PDFAnnotationKey PDFAnnotationKeyHighlightingMode = @"/H";
+PDFAnnotationKey PDFAnnotationKeyIconName = @"/Name";
+PDFAnnotationKey PDFAnnotationKeyInklist = @"/InkList";
+PDFAnnotationKey PDFAnnotationKeyInteriorColor = @"/IC";
+PDFAnnotationKey PDFAnnotationKeyLineEndingStyles = @"/LE";
+PDFAnnotationKey PDFAnnotationKeyLinePoints = @"/L";
+PDFAnnotationKey PDFAnnotationKeyName = @"/NM";
+PDFAnnotationKey PDFAnnotationKeyOpen = @"/Open";
+PDFAnnotationKey PDFAnnotationKeyQuadPoints = @"/QuadPoints";
+PDFAnnotationKey PDFAnnotationKeyQuadding = @"/Q";
+PDFAnnotationKey PDFAnnotationKeyRect = @"/Rect";
+PDFAnnotationKey PDFAnnotationKeyTextLabel = @"/T";
+PDFAnnotationKey PDFAnnotationKeyWidgetAppearanceDictionary = @"/MK";
+PDFAnnotationKey PDFAnnotationKeyWidgetBackgroundColor = @"/BG";
+PDFAnnotationKey PDFAnnotationKeyWidgetBorderColor = @"/BC";
+PDFAnnotationKey PDFAnnotationKeyWidgetCaption = @"/CA";
+PDFAnnotationKey PDFAnnotationKeyWidgetDefaultValue = @"/DV";
+PDFAnnotationKey PDFAnnotationKeyWidgetDownCaption = @"/AC";
+PDFAnnotationKey PDFAnnotationKeyWidgetFieldFlags = @"/Ff";
+PDFAnnotationKey PDFAnnotationKeyWidgetFieldType = @"/FT";
+PDFAnnotationKey PDFAnnotationKeyWidgetMaxLen = @"/MaxLen";
+PDFAnnotationKey PDFAnnotationKeyWidgetOptions = @"/Opt";
+PDFAnnotationKey PDFAnnotationKeyWidgetRolloverCaption = @"/RC";
+PDFAnnotationKey PDFAnnotationKeyWidgetRotation = @"/R";
+PDFAnnotationKey PDFAnnotationKeyWidgetTextLabelUI = @"/TU";
+PDFAnnotationKey PDFAnnotationKeyWidgetValue = @"/V";
+
 // The documentation gives no string values for these annotation keys and subtypes. The values are
 // the ISO 32000-1 annotation dictionary key names (Border, C, DA, P, Parent, Popup, Subtype) and
 // Table 169 annotation subtype names with a leading slash: Highlight, StrikeOut, and Underline
