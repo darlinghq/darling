@@ -11,6 +11,28 @@ static const struct { const char *name, *value; } kExpectedKeys[] = {
     { "CalculateKeyNumberFormatter", "CalculateKeyNumberFormatter" },
     { "CalculateKeyScientificNotationFormat", "CalculateKeyScientificNotationFormat" },
     { "CalculateKeyVariables", "CalculateKeyVariables" },
+    /*
+     GUESS: the strings of these 15 keys are unprobed and assumed equal to their names; they need Mac
+     probe P13 (AllowConversions, AllowCurrencyConversions, AllowUnits, AutoScientificNotation, Engine,
+     ExpectedUnitTypes, FlexibleFractionDigits, ForceResult, Format, IgnoreProbableSearches,
+     LocalizeUnit, MatchLocale, MaximumConversions, PreferMixedUnits, UnitFormat).
+     The test asserts these values too, so a probed string that differs fails it.
+     */
+    { "CalculateKeyAllowConversions", "CalculateKeyAllowConversions" },
+    { "CalculateKeyAllowCurrencyConversions", "CalculateKeyAllowCurrencyConversions" },
+    { "CalculateKeyAllowUnits", "CalculateKeyAllowUnits" },
+    { "CalculateKeyAutoScientificNotation", "CalculateKeyAutoScientificNotation" },
+    { "CalculateKeyEngine", "CalculateKeyEngine" },
+    { "CalculateKeyExpectedUnitTypes", "CalculateKeyExpectedUnitTypes" },
+    { "CalculateKeyFlexibleFractionDigits", "CalculateKeyFlexibleFractionDigits" },
+    { "CalculateKeyForceResult", "CalculateKeyForceResult" },
+    { "CalculateKeyFormat", "CalculateKeyFormat" },
+    { "CalculateKeyIgnoreProbableSearches", "CalculateKeyIgnoreProbableSearches" },
+    { "CalculateKeyLocalizeUnit", "CalculateKeyLocalizeUnit" },
+    { "CalculateKeyMatchLocale", "CalculateKeyMatchLocale" },
+    { "CalculateKeyMaximumConversions", "CalculateKeyMaximumConversions" },
+    { "CalculateKeyPreferMixedUnits", "CalculateKeyPreferMixedUnits" },
+    { "CalculateKeyUnitFormat", "CalculateKeyUnitFormat" },
 };
 
 static const struct { const char *name, *super; } kExpectedClasses[] = {

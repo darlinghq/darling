@@ -19,12 +19,33 @@
 
 #import <Calculate/CalculateObjC.h>
 
-NSString *const CalculateKeyAllowEqualSign = @"CalculateKeyAllowEqualSign";
-NSString *const CalculateKeyAllowPartialExpressions = @"CalculateKeyAllowPartialExpressions";
-NSString *const CalculateKeyAllowStaleCurrencyConversions = @"CalculateKeyAllowStaleCurrencyConversions";
-NSString *const CalculateKeyAssumeDegrees = @"CalculateKeyAssumeDegrees";
-NSString *const CalculateKeyConvertTrivial = @"CalculateKeyConvertTrivial";
-NSString *const CalculateKeyLocales = @"CalculateKeyLocales";
-NSString *const CalculateKeyNumberFormatter = @"CalculateKeyNumberFormatter";
-NSString *const CalculateKeyScientificNotationFormat = @"CalculateKeyScientificNotationFormat";
-NSString *const CalculateKeyVariables = @"CalculateKeyVariables";
+/*
+ GUESS: the strings of these 15 keys are unprobed and assumed equal to their names; they need Mac
+ probe P13 (AllowConversions, AllowCurrencyConversions, AllowUnits, AutoScientificNotation, Engine,
+ ExpectedUnitTypes, FlexibleFractionDigits, ForceResult, Format, IgnoreProbableSearches,
+ LocalizeUnit, MatchLocale, MaximumConversions, PreferMixedUnits, UnitFormat).
+*/
+CalculateKey const CalculateKeyAllowConversions = @"CalculateKeyAllowConversions";
+CalculateKey const CalculateKeyAllowCurrencyConversions = @"CalculateKeyAllowCurrencyConversions";
+CalculateKey const CalculateKeyAllowEqualSign = @"CalculateKeyAllowEqualSign";
+CalculateKey const CalculateKeyAllowPartialExpressions = @"CalculateKeyAllowPartialExpressions";
+CalculateKey const CalculateKeyAllowStaleCurrencyConversions = @"CalculateKeyAllowStaleCurrencyConversions";
+CalculateKey const CalculateKeyAllowUnits = @"CalculateKeyAllowUnits";
+CalculateKey const CalculateKeyAssumeDegrees = @"CalculateKeyAssumeDegrees";
+CalculateKey const CalculateKeyAutoScientificNotation = @"CalculateKeyAutoScientificNotation";
+CalculateKey const CalculateKeyConvertTrivial = @"CalculateKeyConvertTrivial";
+CalculateKey const CalculateKeyEngine = @"CalculateKeyEngine";
+CalculateKey const CalculateKeyExpectedUnitTypes = @"CalculateKeyExpectedUnitTypes";
+CalculateKey const CalculateKeyFlexibleFractionDigits = @"CalculateKeyFlexibleFractionDigits";
+CalculateKey const CalculateKeyForceResult = @"CalculateKeyForceResult";
+CalculateKey const CalculateKeyFormat = @"CalculateKeyFormat";
+CalculateKey const CalculateKeyIgnoreProbableSearches = @"CalculateKeyIgnoreProbableSearches";
+CalculateKey const CalculateKeyLocales = @"CalculateKeyLocales";
+CalculateKey const CalculateKeyLocalizeUnit = @"CalculateKeyLocalizeUnit";
+CalculateKey const CalculateKeyMatchLocale = @"CalculateKeyMatchLocale";
+CalculateKey const CalculateKeyMaximumConversions = @"CalculateKeyMaximumConversions";
+CalculateKey const CalculateKeyNumberFormatter = @"CalculateKeyNumberFormatter";
+CalculateKey const CalculateKeyPreferMixedUnits = @"CalculateKeyPreferMixedUnits";
+CalculateKey const CalculateKeyScientificNotationFormat = @"CalculateKeyScientificNotationFormat";
+CalculateKey const CalculateKeyUnitFormat = @"CalculateKeyUnitFormat";
+CalculateKey const CalculateKeyVariables = @"CalculateKeyVariables";

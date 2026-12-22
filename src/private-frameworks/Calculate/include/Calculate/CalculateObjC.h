@@ -23,16 +23,36 @@
 #import <Foundation/Foundation.h>
 #include <dispatch/dispatch.h>
 
-// Option keys (the NSString value of each equals its name).
-extern NSString *const CalculateKeyAllowEqualSign;
-extern NSString *const CalculateKeyAllowPartialExpressions;
-extern NSString *const CalculateKeyAllowStaleCurrencyConversions;
-extern NSString *const CalculateKeyAssumeDegrees;
-extern NSString *const CalculateKeyConvertTrivial;
-extern NSString *const CalculateKeyLocales;
-extern NSString *const CalculateKeyNumberFormatter;
-extern NSString *const CalculateKeyScientificNotationFormat;
-extern NSString *const CalculateKeyVariables;
+// Option keys. NS_TYPED_EXTENSIBLE_ENUM makes Swift import them as CalculateKey members.
+// GUESS: the strings of these 15 keys are unprobed and assumed equal to their names; they need Mac
+// probe P13 (AllowConversions, AllowCurrencyConversions, AllowUnits, AutoScientificNotation, Engine,
+// ExpectedUnitTypes, FlexibleFractionDigits, ForceResult, Format, IgnoreProbableSearches,
+// LocalizeUnit, MatchLocale, MaximumConversions, PreferMixedUnits, UnitFormat).
+typedef NSString *CalculateKey NS_TYPED_EXTENSIBLE_ENUM;
+extern CalculateKey const CalculateKeyAllowConversions;
+extern CalculateKey const CalculateKeyAllowCurrencyConversions;
+extern CalculateKey const CalculateKeyAllowEqualSign;
+extern CalculateKey const CalculateKeyAllowPartialExpressions;
+extern CalculateKey const CalculateKeyAllowStaleCurrencyConversions;
+extern CalculateKey const CalculateKeyAllowUnits;
+extern CalculateKey const CalculateKeyAssumeDegrees;
+extern CalculateKey const CalculateKeyAutoScientificNotation;
+extern CalculateKey const CalculateKeyConvertTrivial;
+extern CalculateKey const CalculateKeyEngine;
+extern CalculateKey const CalculateKeyExpectedUnitTypes;
+extern CalculateKey const CalculateKeyFlexibleFractionDigits;
+extern CalculateKey const CalculateKeyForceResult;
+extern CalculateKey const CalculateKeyFormat;
+extern CalculateKey const CalculateKeyIgnoreProbableSearches;
+extern CalculateKey const CalculateKeyLocales;
+extern CalculateKey const CalculateKeyLocalizeUnit;
+extern CalculateKey const CalculateKeyMatchLocale;
+extern CalculateKey const CalculateKeyMaximumConversions;
+extern CalculateKey const CalculateKeyNumberFormatter;
+extern CalculateKey const CalculateKeyPreferMixedUnits;
+extern CalculateKey const CalculateKeyScientificNotationFormat;
+extern CalculateKey const CalculateKeyUnitFormat;
+extern CalculateKey const CalculateKeyVariables;
 
 // Only the field layout matters: it fixes the @encode strings the methods below must report.
 struct UnitCount { int unit; int count; };
