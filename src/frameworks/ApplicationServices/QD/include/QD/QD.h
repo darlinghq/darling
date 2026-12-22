@@ -844,6 +844,10 @@ void SetCPixel(short h, short v, const RGBColor *cPix);
 /* Text state of the current port */
 void TextFont(short font);
 void TextSize(short size);
+#ifndef __LP64__
+void CharExtra(Fixed extra);
+void SpaceExtra(Fixed extra);
+#endif
 void TextMode(short mode);
 void TextFace(StyleParameter face);
 short GetPortTextFont(CGrafPtr port);
@@ -1040,6 +1044,17 @@ typedef struct FMOutput FMOutput;
 typedef FMOutput *FMOutputPtr;
 typedef FMOutputPtr FMOutPtr;
 FMOutPtr FMSwapFont(const FMInput *inRec);
+#ifndef __LP64__
+/* The Font Manager's outline font routines (32-bit only, as on macOS) */
+void SetOutlinePreferred(Boolean outlinePreferred);
+Boolean GetOutlinePreferred(void);
+Boolean IsOutline(Point numer, Point denom);
+OSErr OutlineMetrics(short byteCount, const void *textPtr, Point numer, Point denom, short *yMax, short *yMin,
+		Fixed *awArray, Fixed *lsbArray, Rect *boundsArray);
+void SetPreserveGlyph(Boolean preserveGlyph);
+Boolean GetPreserveGlyph(void);
+OSErr FlushFonts(void);
+#endif
 OSStatus FMGetFontFamilyName(FMFontFamily iFontFamily, Str255 oName);
 OSStatus FMGetFontFamilyTextEncoding(FMFontFamily iFontFamily, UInt32 *oTextEncoding);
 
