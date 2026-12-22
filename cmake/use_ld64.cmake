@@ -1,6 +1,9 @@
 include(swift_dylib_map)
 
 FUNCTION(use_ld64 target)
+	# CMAKE_SKIP_RPATH does not hold on the first configure: project() replaces it with CMake's cached default.
+	set_property(TARGET ${target} PROPERTY SKIP_BUILD_RPATH TRUE)
+
 	set_property(TARGET ${target} APPEND_STRING PROPERTY
 		LINK_FLAGS " -fuse-ld=${CMAKE_BINARY_DIR}/src/external/cctools-port/cctools/ld64/src/${APPLE_TARGET_TRIPLET_PRIMARY}-ld ")
 
