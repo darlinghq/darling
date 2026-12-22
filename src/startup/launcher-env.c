@@ -97,12 +97,19 @@ static const char* const hostLoaderVariables[] = {
 	"LD_PRELOAD",
 };
 
+// bash passes exported shell functions as BASH_FUNC_name%%. They are host shell
+// code that runs host programs and options, and shadows the guest's commands.
+static const char hostFunctionPrefix[] = "BASH_FUNC_";
+
 bool launcherGuestMayGet(const char* entry)
 {
 	const char* equals = strchr(entry, '=');
 
 	// NAME=value with a non-empty name.
 	if (equals == NULL || equals == entry)
+		return false;
+
+	if (strncmp(entry, hostFunctionPrefix, sizeof(hostFunctionPrefix) - 1) == 0)
 		return false;
 
 	for (size_t i = 0; i < sizeof(hostLoaderVariables) / sizeof(hostLoaderVariables[0]); i++)

@@ -34,6 +34,7 @@ bool launcherEnvEntryIs(const char* entry, const char* name);
 // and so are the host dynamic loader's LD_LIBRARY_PATH and LD_PRELOAD: they name
 // host ELF libraries, the host loader would apply them to mldr, which starts
 // every guest process, and dyld reads LD_LIBRARY_PATH as a library search path.
+// bash's exported functions (BASH_FUNC_*) are dropped too.
 bool launcherGuestMayGet(const char* entry);
 
 // Builds the environment darlingserver is started with from `envp`.

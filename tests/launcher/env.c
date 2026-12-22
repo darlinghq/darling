@@ -183,6 +183,15 @@ static void test_guest(void)
 	CHECK(!launcherGuestMayGet("="));
 }
 
+static void test_exported_bash_functions(void)
+{
+	// darlinghq/darling#1123: a host shell function shadowed the guest's which.
+	CHECK(!launcherGuestMayGet("BASH_FUNC_which%%=() { /usr/bin/which --tty-only \"$@\"; }"));
+	CHECK(!launcherGuestMayGet("BASH_FUNC_which()=() { :; }"));
+	CHECK(launcherGuestMayGet("BASH_FUNCTIONS=1"));
+	CHECK(launcherGuestMayGet("MY_BASH_FUNC_x=1"));
+}
+
 // Started by root itself: the environment is root's own and is kept, except
 // for malformed entries and the host loader's variables.
 static void test_unrestricted(void)
@@ -220,6 +229,7 @@ int main(void)
 	test_restricted_empty();
 	test_guest();
 	test_unrestricted();
+	test_exported_bash_functions();
 
 	if (g_failures)
 	{
