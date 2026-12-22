@@ -210,3 +210,143 @@ static NSAttributedString *AXAttributedOrPlain(NSAttributedString *text, NSStrin
 }
 
 @end
+
+@implementation AXNumericDataAxisDescriptor
+
+@synthesize title = _title;
+@synthesize lowerBound = _lowerBound;
+@synthesize upperBound = _upperBound;
+@synthesize gridlinePositions = _gridlinePositions;
+@synthesize scaleType = _scaleType;
+@synthesize valueDescriptionProvider = _valueDescriptionProvider;
+
+- (instancetype)initWithTitle:(NSString *)title
+                   lowerBound:(double)lowerBound
+                   upperBound:(double)upperBound
+            gridlinePositions:(NSArray<NSNumber *> *)gridlinePositions
+     valueDescriptionProvider:(NSString *(^)(double))valueDescriptionProvider
+{
+    self = [super init];
+    if (self != nil) {
+        _title = [title copy];
+        _lowerBound = lowerBound;
+        _upperBound = upperBound;
+        _gridlinePositions = [gridlinePositions copy];
+        _valueDescriptionProvider = [valueDescriptionProvider copy];
+    }
+    return self;
+}
+
+- (instancetype)initWithAttributedTitle:(NSAttributedString *)attributedTitle
+                             lowerBound:(double)lowerBound
+                             upperBound:(double)upperBound
+                      gridlinePositions:(NSArray<NSNumber *> *)gridlinePositions
+               valueDescriptionProvider:(NSString *(^)(double))valueDescriptionProvider
+{
+    // GUESS: the plain title is the text of the attributed one.
+    self = [self initWithTitle:[attributedTitle string]
+                    lowerBound:lowerBound
+                    upperBound:upperBound
+             gridlinePositions:gridlinePositions
+      valueDescriptionProvider:valueDescriptionProvider];
+    if (self != nil) {
+        _attributedTitle = AXCopyAttributed(attributedTitle);
+    }
+    return self;
+}
+
+- (NSAttributedString *)attributedTitle
+{
+    return AXAttributedOrPlain(_attributedTitle, _title);
+}
+
+- (void)setAttributedTitle:(NSAttributedString *)attributedTitle
+{
+    NSAttributedString *copy = AXCopyAttributed(attributedTitle);
+    [_attributedTitle release];
+    _attributedTitle = copy;
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    AXNumericDataAxisDescriptor *copy = [[[self class] allocWithZone:zone] init];
+    copy.title = _title;
+    if (_attributedTitle != nil) {
+        copy.attributedTitle = _attributedTitle;
+    }
+    copy.lowerBound = _lowerBound;
+    copy.upperBound = _upperBound;
+    copy.gridlinePositions = _gridlinePositions;
+    copy.scaleType = _scaleType;
+    copy->_valueDescriptionProvider = [_valueDescriptionProvider copy];
+    return copy;
+}
+
+- (void)dealloc
+{
+    [_title release];
+    [_attributedTitle release];
+    [_gridlinePositions release];
+    [_valueDescriptionProvider release];
+    [super dealloc];
+}
+
+@end
+
+@implementation AXCategoricalDataAxisDescriptor
+
+@synthesize title = _title;
+@synthesize categoryOrder = _categoryOrder;
+
+- (instancetype)initWithTitle:(NSString *)title categoryOrder:(NSArray<NSString *> *)categoryOrder
+{
+    self = [super init];
+    if (self != nil) {
+        _title = [title copy];
+        _categoryOrder = [categoryOrder copy];
+    }
+    return self;
+}
+
+- (instancetype)initWithAttributedTitle:(NSAttributedString *)attributedTitle
+                          categoryOrder:(NSArray<NSString *> *)categoryOrder
+{
+    // GUESS: the plain title is the text of the attributed one.
+    self = [self initWithTitle:[attributedTitle string] categoryOrder:categoryOrder];
+    if (self != nil) {
+        _attributedTitle = AXCopyAttributed(attributedTitle);
+    }
+    return self;
+}
+
+- (NSAttributedString *)attributedTitle
+{
+    return AXAttributedOrPlain(_attributedTitle, _title);
+}
+
+- (void)setAttributedTitle:(NSAttributedString *)attributedTitle
+{
+    NSAttributedString *copy = AXCopyAttributed(attributedTitle);
+    [_attributedTitle release];
+    _attributedTitle = copy;
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    AXCategoricalDataAxisDescriptor *copy =
+        [[[self class] allocWithZone:zone] initWithTitle:_title categoryOrder:_categoryOrder];
+    if (_attributedTitle != nil) {
+        copy.attributedTitle = _attributedTitle;
+    }
+    return copy;
+}
+
+- (void)dealloc
+{
+    [_title release];
+    [_attributedTitle release];
+    [_categoryOrder release];
+    [super dealloc];
+}
+
+@end

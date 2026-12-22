@@ -100,11 +100,49 @@ static void test_series(void)
     CHECK([series.attributedName isEqualToAttributedString:styled]);
 }
 
+static void test_axes(void)
+{
+    AXNumericDataAxisDescriptor *numeric = [[[AXNumericDataAxisDescriptor alloc] initWithTitle:@"speed"
+        lowerBound:0 upperBound:10 gridlinePositions:@[ @5 ]
+        valueDescriptionProvider:^NSString *(double value) {
+            return [NSString stringWithFormat:@"%.0f km/h", value];
+        }] autorelease];
+    CHECK(numeric.lowerBound == 0 && numeric.upperBound == 10);
+    CHECK(numeric.gridlinePositions.count == 1);
+    CHECK(numeric.scaleType == AXScaleTypeLinear);
+    CHECK([numeric.attributedTitle.string isEqualToString:@"speed"]);
+    numeric.scaleType = AXScaleTypeLog10;
+
+    AXNumericDataAxisDescriptor *copy = [[numeric copy] autorelease];
+    CHECK([copy conformsToProtocol:@protocol(AXDataAxisDescriptor)]);
+    CHECK(copy.upperBound == 10 && copy.scaleType == AXScaleTypeLog10);
+    CHECK([copy.valueDescriptionProvider(3) isEqualToString:@"3 km/h"]);
+
+    NSAttributedString *styled = [[[NSAttributedString alloc] initWithString:@"blood type"] autorelease];
+    NSMutableArray *order = [NSMutableArray arrayWithObjects:@"AB", @"A", nil];
+    AXCategoricalDataAxisDescriptor *categorical = [[[AXCategoricalDataAxisDescriptor alloc]
+        initWithAttributedTitle:styled categoryOrder:order] autorelease];
+    [order removeAllObjects];
+    CHECK([categorical.title isEqualToString:@"blood type"]);
+    CHECK([categorical.attributedTitle isEqualToAttributedString:styled]);
+    CHECK(categorical.categoryOrder.count == 2);
+    CHECK([[[categorical copy] autorelease] categoryOrder].count == 2);
+
+    // A later plain title leaves a set attributed one, and the reverse.
+    categorical.title = @"group";
+    CHECK([categorical.title isEqualToString:@"group"]);
+    CHECK([categorical.attributedTitle isEqualToAttributedString:styled]);
+    numeric.attributedTitle = styled;
+    CHECK([numeric.title isEqualToString:@"speed"]);
+    CHECK([numeric.attributedTitle isEqualToAttributedString:styled]);
+}
+
 int main(void)
 {
     @autoreleasepool {
         test_data_points();
         test_series();
+        test_axes();
     }
 
     if (failures == 0) {

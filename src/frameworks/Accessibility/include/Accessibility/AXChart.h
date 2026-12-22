@@ -93,6 +93,70 @@ API_AVAILABLE(ios(15.0), tvos(15.0), watchos(8.0), macos(12.0))
 
 @end
 
+API_AVAILABLE(ios(15.0), tvos(15.0), watchos(8.0), macos(12.0))
+@protocol AXDataAxisDescriptor <NSCopying>
+@property (nonatomic, copy) NSString *title;
+@property (nonatomic, copy) NSAttributedString *attributedTitle;
+@end
+
+// GUESS: the numbers follow the documented case order; the documentation gives none.
+// Not to be merged before they are confirmed on macOS.
+typedef NS_ENUM(NSInteger, AXNumericDataAxisDescriptorScale) {
+    AXScaleTypeLinear NS_SWIFT_NAME(linear),
+    AXScaleTypeLn NS_SWIFT_NAME(ln),
+    AXScaleTypeLog10 NS_SWIFT_NAME(log10),
+} NS_SWIFT_NAME(AXNumericDataAxisDescriptor.ScaleType) API_AVAILABLE(ios(15.0), tvos(15.0), watchos(8.0), macos(12.0));
+
+API_AVAILABLE(ios(15.0), tvos(15.0), watchos(8.0), macos(12.0))
+@interface AXNumericDataAxisDescriptor : NSObject <AXDataAxisDescriptor>
+{
+@private
+    NSString *_title;
+    NSAttributedString *_attributedTitle;
+    double _lowerBound;
+    double _upperBound;
+    NSArray<NSNumber *> *_gridlinePositions;
+    AXNumericDataAxisDescriptorScale _scaleType;
+    id _valueDescriptionProvider;
+}
+
+- (instancetype)initWithTitle:(NSString *)title
+                   lowerBound:(double)lowerBound
+                   upperBound:(double)upperBound
+            gridlinePositions:(NSArray<NSNumber *> *)gridlinePositions
+     valueDescriptionProvider:(NSString *(^)(double))valueDescriptionProvider;
+- (instancetype)initWithAttributedTitle:(NSAttributedString *)attributedTitle
+                             lowerBound:(double)lowerBound
+                             upperBound:(double)upperBound
+                      gridlinePositions:(NSArray<NSNumber *> *)gridlinePositions
+               valueDescriptionProvider:(NSString *(^)(double))valueDescriptionProvider;
+
+@property (nonatomic, copy) NSString *(^valueDescriptionProvider)(double);
+
+@property (nonatomic, assign) double lowerBound;
+@property (nonatomic, assign) double upperBound;
+@property (nonatomic, copy) NSArray<NSNumber *> *gridlinePositions;
+@property (nonatomic, assign) AXNumericDataAxisDescriptorScale scaleType;
+
+@end
+
+API_AVAILABLE(ios(15.0), tvos(15.0), watchos(8.0), macos(12.0))
+@interface AXCategoricalDataAxisDescriptor : NSObject <AXDataAxisDescriptor>
+{
+@private
+    NSString *_title;
+    NSAttributedString *_attributedTitle;
+    NSArray<NSString *> *_categoryOrder;
+}
+
+- (instancetype)initWithTitle:(NSString *)title categoryOrder:(NSArray<NSString *> *)categoryOrder;
+- (instancetype)initWithAttributedTitle:(NSAttributedString *)attributedTitle
+                          categoryOrder:(NSArray<NSString *> *)categoryOrder;
+
+@property (nonatomic, copy) NSArray<NSString *> *categoryOrder;
+
+@end
+
 NS_ASSUME_NONNULL_END
 
 #endif /* _ACCESSIBILITY_AXCHART_H_ */
