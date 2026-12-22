@@ -2617,7 +2617,11 @@ void* PluginHelperTarget(void);
 void* PluginHelperVersion(void);
 void* PrePrerollMovie(void);
 void* PreflightMovie(void);
+#if !__LP64__
+OSErr PrerollMovie(Movie theMovie, TimeValue time, Fixed rate);
+#else
 void* PrerollMovie(void);
+#endif
 void* PreviewEvent(void);
 void* PreviewMakePreview(void);
 void* PreviewMakePreviewFromDataRef(void);

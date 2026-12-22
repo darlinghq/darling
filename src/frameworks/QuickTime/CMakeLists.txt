@@ -27,6 +27,7 @@ add_framework(QuickTime
         src/qt_mov_writer.c
         src/qt_music_events.c
         src/qt_music_player.c
+        src/qt_preroll.c
 
     DEPENDENCIES
         system
@@ -54,6 +55,7 @@ if (DARLING_PPC)
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_mov_writer.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_music_events.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_music_player.c"
+			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_preroll.c"
 		COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp" "${cg_ppc_mirror}.stamp" "${o2_ppc_mirror}.stamp"
 		INCLUDE_DIRECTORIES
 			"${CMAKE_CURRENT_SOURCE_DIR}/include"

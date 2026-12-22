@@ -15976,12 +15976,6 @@ void* PreflightMovie(void)
     return NULL;
 }
 
-void* PrerollMovie(void)
-{
-    if (verbose) puts("STUB: PrerollMovie called");
-    return NULL;
-}
-
 void* PreviewEvent(void)
 {
     if (verbose) puts("STUB: PreviewEvent called");
