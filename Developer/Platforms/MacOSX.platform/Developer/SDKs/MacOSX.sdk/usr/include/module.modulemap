@@ -1604,6 +1604,7 @@ module Darwin [system] [extern_c] {
   exclude header "mach-o/compact_unwind_encoding.h"
   exclude header "mach-o/dyld_images.h"
   exclude header "mach-o/dyld-interposing.h"
+  exclude header "mach-o/dyld_introspection.h"
   exclude header "mach-o/dyld_priv.h"
   exclude header "mach-o/dyld_process_info.h"
   exclude header "mach-o/fat.h"
