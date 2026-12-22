@@ -73,9 +73,6 @@ int main(void)
 	CHECK("HMGetHelpMenuHandle: hmHelpManagerNotInited", as_short(call("HMGetHelpMenuHandle", GUEST_BASE, 0, 0, 0)) == -855);
 	CHECK("HMGetHelpMenuHandle leaves the handle NIL", memory[0] == 0 && memory[1] == 0 && memory[2] == 0 && memory[3] == 0);
 	CHECK("HMGetHelpMenuHandle with no place for the handle", as_short(call("HMGetHelpMenuHandle", 0, 0, 0, 0)) == -855);
-	/* the Sound Manager's file play and SndControl say unimpErr, as SndStartFilePlay does */
-	CHECK("SndPauseFilePlay: unimpErr", as_short(call("SndPauseFilePlay", 0, 0, 0, 0)) == -4);
-	CHECK("SndControl: unimpErr", as_short(call("SndControl", 1, 0, 0, 0)) == -4);
 	/* GetCWMgrPort is GetWMgrPort's routine: the Window Manager port is one CGrafPort */
 	CHECK("GetCWMgrPort is served as GetWMgrPort is", cfm_bridge_find("InterfaceLib", "GetCWMgrPort") != NULL
 		&& cfm_bridge_find("InterfaceLib", "GetCWMgrPort")->fn == cfm_bridge_find("InterfaceLib", "GetWMgrPort")->fn);

@@ -32,6 +32,7 @@
 #include <CarbonCore/Files.h>
 #include <CarbonCore/MacMemory.h>
 #include <CarbonCore/Resources.h>
+#include <CoreFoundation/CoreFoundation.h>
 #include "FileManagerInternal.h"
 #include <sys/stat.h>
 #include <unistd.h>
@@ -409,7 +410,8 @@ Size GetAliasSize(AliasHandle alias)
 
 // --- Alias files ---
 //
-// An alias file is a file whose Finder flags have the alias bit; the alias record is its 'alis' resource with ID 0.
+// An alias file is a file whose Finder flags have the alias bit; it holds bookmark data, or (classic ones) has the
+// alias record as its 'alis' resource with ID 0.
 // A symbolic link counts as an alias file too, one whose target is the item the link names.
 
 namespace {
@@ -474,6 +476,25 @@ OSErr followAliasFile(const FSRef* ref, bool isLink, FSRef* target, std::string*
 		if (!pathOfRef(ref, &path) || realpath(path.c_str(), resolved) == NULL)
 			return fnfErr;
 		return fsRefOfItem((const UInt8*) resolved, target, NULL) == noErr ? (OSErr) noErr : (OSErr) fnfErr;
+	}
+
+	// An alias file made by the Finder or CFURLWriteBookmarkDataToFile holds bookmark data
+	std::string aliasPath;
+	if (!pathOfRef(ref, &aliasPath))
+		return fnfErr;
+	CFURLRef fileURL = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8*) aliasPath.c_str(), aliasPath.size(), false);
+	CFDataRef bookmark = fileURL ? CFURLCreateBookmarkDataFromFile(NULL, fileURL, NULL) : NULL;
+	if (fileURL)
+		CFRelease(fileURL);
+	if (bookmark)
+	{
+		CFURLRef url = CFURLCreateByResolvingBookmarkData(NULL, bookmark, 0, NULL, NULL, NULL, NULL);
+		CFRelease(bookmark);
+		if (url == NULL)
+			return fnfErr;
+		Boolean made = CFURLGetFSRef(url, target);
+		CFRelease(url);
+		return made ? (OSErr) noErr : (OSErr) fnfErr;
 	}
 
 	// The alias record is the 'alis' resource 0 of the file

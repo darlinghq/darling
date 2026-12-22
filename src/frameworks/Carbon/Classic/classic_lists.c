@@ -16,9 +16,6 @@
 
 CLASSIC_LATE_VOID(_HIListStandardDefinition, (int16_t message, uint8_t selected, void *rect, uint32_t cell, int16_t offset, int16_t length, void *list),
 	(message, selected, rect, cell, offset, length, list))
-/* a Cell: a Point, the row first */
-struct list_cell { int16_t v, h; };
-CLASSIC_LATE(struct list_cell, LLastClick, (void *list), (list))
 CLASSIC_LATE(void *, GetResource, (uint32_t type, int16_t id), (type, id))
 CLASSIC_LATE_VOID(HNoPurge, (void *h), (h))
 CLASSIC_LATE_VOID(HLock, (void *h), (h))
@@ -115,13 +112,6 @@ void *classic_LNew(void *view, void *bounds, uint32_t cell_size, int16_t proc, v
 	if (CreateCustomList(view, bounds, cell_size, &spec, window, draw_it, has_grow, scroll_h, scroll_v, &list) != 0)
 		return NULL;
 	return list;
-}
-
-int32_t classic_LLastClick(void *list)
-{
-	const struct list_cell cell = LLastClick(list);
-
-	return (int32_t)((uint32_t)(uint16_t)cell.v << 16 | (uint16_t)cell.h);
 }
 
 void classic_lists_bind(const struct classic_glue_env *env)
