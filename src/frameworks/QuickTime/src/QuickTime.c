@@ -4505,6 +4505,7 @@ void* DisposeTrackTransferUPP(void)
     return NULL;
 }
 
+#if __LP64__
 void* DisposeTuneCallBackUPP(void)
 {
     if (verbose) puts("STUB: DisposeTuneCallBackUPP called");
@@ -4516,6 +4517,7 @@ void* DisposeTunePlayCallBackUPP(void)
     if (verbose) puts("STUB: DisposeTunePlayCallBackUPP called");
     return NULL;
 }
+#endif
 
 void* DisposeTweenerDataUPP(void)
 {
@@ -10396,6 +10398,7 @@ void* InvokeTrackTransferUPP(void)
     return NULL;
 }
 
+#if __LP64__
 void* InvokeTuneCallBackUPP(void)
 {
     if (verbose) puts("STUB: InvokeTuneCallBackUPP called");
@@ -10407,6 +10410,7 @@ void* InvokeTunePlayCallBackUPP(void)
     if (verbose) puts("STUB: InvokeTunePlayCallBackUPP called");
     return NULL;
 }
+#endif
 
 void* InvokeTweenerDataUPP(void)
 {
@@ -14155,11 +14159,13 @@ void* NADisengageNoteChannel(void)
     return NULL;
 }
 
+#if __LP64__
 void* NADisposeNoteChannel(void)
 {
     if (verbose) puts("STUB: NADisposeNoteChannel called");
     return NULL;
 }
+#endif
 
 void* NAEngageNoteChannel(void)
 {
@@ -14173,6 +14179,7 @@ void* NAFindNoteChannelTone(void)
     return NULL;
 }
 
+#if __LP64__
 void* NAGetController(void)
 {
     if (verbose) puts("STUB: NAGetController called");
@@ -14184,6 +14191,7 @@ void* NAGetDefaultMIDIInput(void)
     if (verbose) puts("STUB: NAGetDefaultMIDIInput called");
     return NULL;
 }
+#endif
 
 void* NAGetIndNoteChannel(void)
 {
@@ -14203,11 +14211,13 @@ void* NAGetMIDIPorts(void)
     return NULL;
 }
 
+#if __LP64__
 void* NAGetNoteChannelInfo(void)
 {
     if (verbose) puts("STUB: NAGetNoteChannelInfo called");
     return NULL;
 }
+#endif
 
 void* NAGetNoteChannelState(void)
 {
@@ -14269,11 +14279,13 @@ void* NALoseDefaultMIDIInput(void)
     return NULL;
 }
 
+#if __LP64__
 void* NANewNoteChannel(void)
 {
     if (verbose) puts("STUB: NANewNoteChannel called");
     return NULL;
 }
+#endif
 
 void* NANewNoteChannelFromAtomicInstrument(void)
 {
@@ -14293,6 +14305,7 @@ void* NAPickEditInstrument(void)
     return NULL;
 }
 
+#if __LP64__
 void* NAPickInstrument(void)
 {
     if (verbose) puts("STUB: NAPickInstrument called");
@@ -14304,6 +14317,7 @@ void* NAPlayNote(void)
     if (verbose) puts("STUB: NAPlayNote called");
     return NULL;
 }
+#endif
 
 void* NAPlayNote2(void)
 {
@@ -14311,6 +14325,7 @@ void* NAPlayNote2(void)
     return NULL;
 }
 
+#if __LP64__
 void* NAPrerollNoteChannel(void)
 {
     if (verbose) puts("STUB: NAPrerollNoteChannel called");
@@ -14328,6 +14343,7 @@ void* NAResetNoteChannel(void)
     if (verbose) puts("STUB: NAResetNoteChannel called");
     return NULL;
 }
+#endif
 
 void* NASaveMusicConfiguration(void)
 {
@@ -14347,11 +14363,13 @@ void* NASetAtomicInstrument(void)
     return NULL;
 }
 
+#if __LP64__
 void* NASetController(void)
 {
     if (verbose) puts("STUB: NASetController called");
     return NULL;
 }
+#endif
 
 void* NASetDefaultMIDIInput(void)
 {
@@ -14359,11 +14377,13 @@ void* NASetDefaultMIDIInput(void)
     return NULL;
 }
 
+#if __LP64__
 void* NASetInstrumentNumber(void)
 {
     if (verbose) puts("STUB: NASetInstrumentNumber called");
     return NULL;
 }
+#endif
 
 void* NASetInstrumentNumberInterruptSafe(void)
 {
@@ -14395,11 +14415,13 @@ void* NASetNoteChannelState(void)
     return NULL;
 }
 
+#if __LP64__
 void* NASetNoteChannelVolume(void)
 {
     if (verbose) puts("STUB: NASetNoteChannelVolume called");
     return NULL;
 }
+#endif
 
 void* NASetPreferredMusicDevice(void)
 {
@@ -14413,11 +14435,13 @@ void* NASetSofter(void)
     return NULL;
 }
 
+#if __LP64__
 void* NAStuffToneDescription(void)
 {
     if (verbose) puts("STUB: NAStuffToneDescription called");
     return NULL;
 }
+#endif
 
 void* NATask(void)
 {
@@ -14431,11 +14455,13 @@ void* NAUnregisterMusicDevice(void)
     return NULL;
 }
 
+#if __LP64__
 void* NAUnrollNoteChannel(void)
 {
     if (verbose) puts("STUB: NAUnrollNoteChannel called");
     return NULL;
 }
+#endif
 
 void* NAUseDefaultMIDIInput(void)
 {
@@ -15660,6 +15686,7 @@ void* NewTrackTransferUPP(void)
     return NULL;
 }
 
+#if __LP64__
 void* NewTuneCallBackUPP(void)
 {
     if (verbose) puts("STUB: NewTuneCallBackUPP called");
@@ -15671,6 +15698,7 @@ void* NewTunePlayCallBackUPP(void)
     if (verbose) puts("STUB: NewTunePlayCallBackUPP called");
     return NULL;
 }
+#endif
 
 void* NewTweenerDataUPP(void)
 {
@@ -28270,6 +28298,7 @@ void* TuneFlush(void)
     return NULL;
 }
 
+#if __LP64__
 void* TuneGetIndexedNoteChannel(void)
 {
     if (verbose) puts("STUB: TuneGetIndexedNoteChannel called");
@@ -28281,6 +28310,7 @@ void* TuneGetNoteAllocator(void)
     if (verbose) puts("STUB: TuneGetNoteAllocator called");
     return NULL;
 }
+#endif
 
 void* TuneGetPartMix(void)
 {
@@ -28294,6 +28324,7 @@ void* TuneGetState(void)
     return NULL;
 }
 
+#if __LP64__
 void* TuneGetStatus(void)
 {
     if (verbose) puts("STUB: TuneGetStatus called");
@@ -28335,6 +28366,7 @@ void* TuneQueue(void)
     if (verbose) puts("STUB: TuneQueue called");
     return NULL;
 }
+#endif
 
 void* TuneQueueWithSize(void)
 {
@@ -28354,6 +28386,7 @@ void* TuneSetBalance(void)
     return NULL;
 }
 
+#if __LP64__
 void* TuneSetHeader(void)
 {
     if (verbose) puts("STUB: TuneSetHeader called");
@@ -28371,6 +28404,7 @@ void* TuneSetNoteChannels(void)
     if (verbose) puts("STUB: TuneSetNoteChannels called");
     return NULL;
 }
+#endif
 
 void* TuneSetPartMix(void)
 {
@@ -28390,6 +28424,7 @@ void* TuneSetSofter(void)
     return NULL;
 }
 
+#if __LP64__
 void* TuneSetSoundLocalization(void)
 {
     if (verbose) puts("STUB: TuneSetSoundLocalization called");
@@ -28413,6 +28448,7 @@ void* TuneStop(void)
     if (verbose) puts("STUB: TuneStop called");
     return NULL;
 }
+#endif
 
 void* TuneTask(void)
 {
@@ -28420,11 +28456,13 @@ void* TuneTask(void)
     return NULL;
 }
 
+#if __LP64__
 void* TuneUnroll(void)
 {
     if (verbose) puts("STUB: TuneUnroll called");
     return NULL;
 }
+#endif
 
 void* TweenerDoTween(void)
 {

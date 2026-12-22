@@ -27,6 +27,8 @@ add_framework(QuickTime
         src/qt_mov_writer.c
         src/qt_music_events.c
         src/qt_music_player.c
+        src/qt_note_allocator.c
+        src/qt_tune_player.c
 
     DEPENDENCIES
         system
@@ -54,6 +56,8 @@ if (DARLING_PPC)
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_mov_writer.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_music_events.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_music_player.c"
+			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_note_allocator.c"
+			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_tune_player.c"
 		COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp" "${cg_ppc_mirror}.stamp" "${o2_ppc_mirror}.stamp"
 		INCLUDE_DIRECTORIES
 			"${CMAKE_CURRENT_SOURCE_DIR}/include"
@@ -86,7 +90,8 @@ if(ENABLE_TESTS AND "i386" IN_LIST DARLING_ARCHS)
             quicktime_track_edits_public
             quicktime_movie_box
             quicktime_time_records
-            quicktime_resource_movie)
+            quicktime_resource_movie
+            quicktime_tune_player)
         add_quicktime_i386_executable(${qt_test}
             "${CMAKE_SOURCE_DIR}/tests/src/${qt_test}.c")
         target_link_libraries(${qt_test} QuickTime CarbonCore)
