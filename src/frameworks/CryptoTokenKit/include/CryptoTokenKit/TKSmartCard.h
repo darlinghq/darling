@@ -36,9 +36,9 @@ typedef NS_ENUM(NSInteger, TKSmartCardSlotState) {
 API_AVAILABLE(macos(10.10))
 @interface TKSmartCardSlot : NSObject
 
-@property (nonatomic, readonly) TKSmartCardSlotState state;
+@property (readonly) TKSmartCardSlotState state;
 // The ATR of the inserted card (nil unless the state is MuteCard or ValidCard).
-@property (nonatomic, readonly, nullable) TKSmartCardATR *ATR;
+@property (readonly, nullable) TKSmartCardATR *ATR;
 @property (nonatomic, readonly, copy) NSString *name;
 @property (nonatomic, readonly) NSInteger maxInputLength;
 @property (nonatomic, readonly) NSInteger maxOutputLength;
@@ -52,10 +52,11 @@ API_AVAILABLE(macos(10.10))
 API_AVAILABLE(macos(10.10))
 @interface TKSmartCardSlotManager : NSObject
 
-@property (class, nonatomic, readonly, nullable) TKSmartCardSlotManager *defaultManager;
-@property (nonatomic, readonly, copy) NSArray<NSString *> *slotNames;
+@property (class, readonly, nullable) TKSmartCardSlotManager *defaultManager;
+@property (readonly, copy) NSArray<NSString *> *slotNames;
 
-- (void)getSlotWithName:(NSString *)name reply:(void (^)(TKSmartCardSlot *_Nullable slot))reply;
+- (void)getSlotWithName:(NSString *)name reply:(void (^)(TKSmartCardSlot *_Nullable slot))reply
+    NS_SWIFT_NAME(getSlot(withName:reply:));
 - (nullable TKSmartCardSlot *)slotNamed:(NSString *)name;
 
 @end
@@ -66,24 +67,25 @@ API_AVAILABLE(macos(10.10))
 
 @property (nonatomic, readonly) TKSmartCardSlot *slot;
 // NO once the card was removed or reset, after which the object is no longer usable.
-@property (nonatomic, readonly, getter=isValid) BOOL valid;
-@property (nonatomic) TKSmartCardProtocol allowedProtocols;
-@property (nonatomic, readonly) TKSmartCardProtocol currentProtocol;
+@property (readonly) BOOL valid NS_SWIFT_NAME(isValid);
+@property TKSmartCardProtocol allowedProtocols;
+@property (readonly) TKSmartCardProtocol currentProtocol;
 // Whether the card handles sensitive data; sensitive cards are reset when a session ends.
-@property (nonatomic) BOOL sensitive;
+@property BOOL sensitive NS_SWIFT_NAME(isSensitive);
 // Arbitrary client object kept with the card.
-@property (nonatomic, nullable, strong) id context;
+@property (nullable, strong) id context;
 
 // Instruction class byte used by the sendIns methods.
-@property (nonatomic) UInt8 cla;
-@property (nonatomic) BOOL useExtendedLength;
-@property (nonatomic) BOOL useCommandChaining;
+@property UInt8 cla;
+@property BOOL useExtendedLength;
+@property BOOL useCommandChaining API_AVAILABLE(macos(10.12));
 
 - (void)beginSessionWithReply:(void (^)(BOOL success, NSError *_Nullable error))reply;
 - (void)endSession;
 
 // Sends a raw APDU.
-- (void)transmitRequest:(NSData *)request reply:(void (^)(NSData *_Nullable response, NSError *_Nullable error))reply;
+- (void)transmitRequest:(NSData *)request reply:(void (^)(NSData *_Nullable response, NSError *_Nullable error))reply
+    NS_SWIFT_NAME(transmit(_:reply:));
 
 // ISO 7816 command APDU helpers; the Swift overlay wraps them with optional-friendly versions.
 - (void)sendIns:(UInt8)ins p1:(UInt8)p1 p2:(UInt8)p2 data:(nullable NSData *)requestData le:(nullable NSNumber *)le
