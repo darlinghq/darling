@@ -39,9 +39,9 @@ GK_DEFAULT GK_BASE_AVAILABILITY
 {
 @private
     uint64_t _seed;
-    uint64_t _state;
 }
 
+// The generator's state: it changes with every draw (macOS SDK, GameplayKit/GKRandomSource.h).
 @property (nonatomic, assign) uint64_t seed;
 
 - (instancetype)init;

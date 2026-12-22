@@ -138,7 +138,8 @@ static const uint64_t kStateMask = (1ULL << 48) - 1;
     return self;
 }
 
-// GUESS: the seed stays what was set, however many numbers have been drawn.
+// The seed is the state. GUESS: it is kept unscrambled, as java.util.Random's setSeed takes it, so
+// that setting a value read here resumes the sequence.
 - (uint64_t)seed
 {
     return _seed;
@@ -147,13 +148,14 @@ static const uint64_t kStateMask = (1ULL << 48) - 1;
 - (void)setSeed:(uint64_t)seed
 {
     _seed = seed;
-    _state = (seed ^ kMultiplier) & kStateMask;
 }
 
 - (int32_t)nextBits:(int)bits
 {
-    _state = (_state * kMultiplier + kIncrement) & kStateMask;
-    return (int32_t)(_state >> (48 - bits));
+    uint64_t state = (_seed ^ kMultiplier) & kStateMask;
+    state = (state * kMultiplier + kIncrement) & kStateMask;
+    _seed = state ^ kMultiplier;
+    return (int32_t)(state >> (48 - bits));
 }
 
 // GUESS: nextInt and nextIntWithUpperBound: are Java's nextInt() and nextInt(int). Apple
@@ -200,9 +202,6 @@ static const uint64_t kStateMask = (1ULL << 48) - 1;
     self = [super initWithCoder:coder];
     if (self != nil) {
         [self setSeed:(uint64_t)[coder decodeInt64ForKey:@"seed"]];
-        if ([coder containsValueForKey:@"state"]) {
-            _state = (uint64_t)[coder decodeInt64ForKey:@"state"] & kStateMask;
-        }
     }
     return self;
 }
@@ -211,16 +210,11 @@ static const uint64_t kStateMask = (1ULL << 48) - 1;
 {
     [super encodeWithCoder:coder];
     [coder encodeInt64:(int64_t)_seed forKey:@"seed"];
-    [coder encodeInt64:(int64_t)_state forKey:@"state"];
 }
 
 - (id)copyWithZone:(NSZone *)zone
 {
-    GKLinearCongruentialRandomSource *copy = [[[self class] allocWithZone:zone] initWithSeed:_seed];
-    if (copy != nil) {
-        copy->_state = _state;
-    }
-    return copy;
+    return [[[self class] allocWithZone:zone] initWithSeed:_seed];
 }
 
 @end

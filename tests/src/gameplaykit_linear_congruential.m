@@ -29,6 +29,10 @@ int main(void)
 	GKLinearCongruentialRandomSource *source = [[[GKLinearCongruentialRandomSource alloc] initWithSeed: 0] autorelease];
 	CHECK([source seed] == 0);
 	CHECK([source nextInt] == -1155484576);
+	// The seed is the state: it has moved, and another source set to it continues from here.
+	CHECK([source seed] != 0);
+	GKLinearCongruentialRandomSource *resumed = [[[GKLinearCongruentialRandomSource alloc] initWithSeed: [source seed]] autorelease];
+	CHECK([resumed nextInt] == -723955400);
 	CHECK([source nextInt] == -723955400);
 	CHECK([source nextInt] == 1033096058);
 
@@ -53,7 +57,8 @@ int main(void)
 	GKLinearCongruentialRandomSource *decoded = [NSKeyedUnarchiver
 		unarchivedObjectOfClass: [GKLinearCongruentialRandomSource class] fromData: data error: NULL];
 	CHECK(decoded != nil);
-	CHECK([decoded seed] == 42);
+	CHECK([source seed] != 42);
+	CHECK([copy seed] == [source seed] && [decoded seed] == [source seed]);
 	NSInteger next = [source nextInt];
 	CHECK([copy nextInt] == next);
 	CHECK([decoded nextInt] == next);
