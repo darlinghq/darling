@@ -154,6 +154,20 @@ AVSpatialCaptureDiscomfortReason const AVSpatialCaptureDiscomfortReasonNotEnough
 AVSpatialCaptureDiscomfortReason const AVSpatialCaptureDiscomfortReasonSubjectTooClose = @"AVSpatialCaptureDiscomfortReasonSubjectTooClose";
 NSNotificationName const AVCaptureSessionInterruptionEndedNotification = @"AVCaptureSessionInterruptionEndedNotification";
 NSNotificationName const AVCaptureSessionWasInterruptedNotification = @"AVCaptureSessionWasInterruptedNotification";
+NSString * const AVContentKeyRequestProtocolVersionsKey = @"ProtocolVersionsKey";
+NSString * const AVContentKeyRequestRandomDeviceIdentifierSeedKey = @"RandomDeviceIdentifierSeedKey";
+NSString * const AVContentKeyRequestRequiresValidationDataInSecureTokenKey = @"RequiresValidationDataInSecureTokenKey";
+AVContentKeyRequestRetryReason const AVContentKeyRequestRetryReasonReceivedObsoleteContentKey = @"ReceivedObsoleteKeyResponse";
+AVContentKeyRequestRetryReason const AVContentKeyRequestRetryReasonReceivedResponseWithExpiredLease = @"ReceivedKeyResponseWithExpiredLease";
+AVContentKeyRequestRetryReason const AVContentKeyRequestRetryReasonTimedOut = @"ReceivedKeyResponseAfterSPCTimedOut";
+NSString * const AVContentKeyRequestShouldRandomizeDeviceIdentifierKey = @"ShouldRandomizeDeviceIdentifierKey";
+AVContentKeySessionServerPlaybackContextOption const AVContentKeySessionServerPlaybackContextOptionProtocolVersions = @"ProtocolVersionsKey";
+AVContentKeySessionServerPlaybackContextOption const AVContentKeySessionServerPlaybackContextOptionServerChallenge = @"ServerChallenge";
+AVContentKeySystem const AVContentKeySystemAuthorizationToken = @"AuthorizationTokenSystem";
+AVContentKeySystem const AVContentKeySystemClearKey = @"ClearKeySystem";
+AVContentKeySystem const AVContentKeySystemFairPlayStreaming = @"FairPlayStreaming";
+NSString * const AVStreamingKeyDeliveryContentKeyType = @"com.apple.streamingkeydelivery.contentkey";
+NSString * const AVStreamingKeyDeliveryPersistentContentKeyType = @"com.apple.streamingkeydelivery.persistentcontentkey";
 
 NSString *const AVCaptureSessionRuntimeErrorNotification = @"AVCaptureSessionRuntimeErrorNotification";
 NSString *const AVChannelLayoutKey = @"AVChannelLayoutKey";

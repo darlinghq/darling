@@ -130,6 +130,20 @@ static const struct {
 	{ROW(AVCaptureSessionWasInterruptedNotification, @"AVCaptureSessionWasInterruptedNotification")},
 	{ROW(AVSpatialCaptureDiscomfortReasonNotEnoughLight, @"AVSpatialCaptureDiscomfortReasonNotEnoughLight")},
 	{ROW(AVSpatialCaptureDiscomfortReasonSubjectTooClose, @"AVSpatialCaptureDiscomfortReasonSubjectTooClose")},
+	{ROW(AVContentKeyRequestProtocolVersionsKey, @"ProtocolVersionsKey")},
+	{ROW(AVContentKeyRequestRandomDeviceIdentifierSeedKey, @"RandomDeviceIdentifierSeedKey")},
+	{ROW(AVContentKeyRequestRequiresValidationDataInSecureTokenKey, @"RequiresValidationDataInSecureTokenKey")},
+	{ROW(AVContentKeyRequestRetryReasonReceivedObsoleteContentKey, @"ReceivedObsoleteKeyResponse")},
+	{ROW(AVContentKeyRequestRetryReasonReceivedResponseWithExpiredLease, @"ReceivedKeyResponseWithExpiredLease")},
+	{ROW(AVContentKeyRequestRetryReasonTimedOut, @"ReceivedKeyResponseAfterSPCTimedOut")},
+	{ROW(AVContentKeyRequestShouldRandomizeDeviceIdentifierKey, @"ShouldRandomizeDeviceIdentifierKey")},
+	{ROW(AVContentKeySessionServerPlaybackContextOptionProtocolVersions, @"ProtocolVersionsKey")},
+	{ROW(AVContentKeySessionServerPlaybackContextOptionServerChallenge, @"ServerChallenge")},
+	{ROW(AVContentKeySystemAuthorizationToken, @"AuthorizationTokenSystem")},
+	{ROW(AVContentKeySystemClearKey, @"ClearKeySystem")},
+	{ROW(AVContentKeySystemFairPlayStreaming, @"FairPlayStreaming")},
+	{ROW(AVStreamingKeyDeliveryContentKeyType, @"com.apple.streamingkeydelivery.contentkey")},
+	{ROW(AVStreamingKeyDeliveryPersistentContentKeyType, @"com.apple.streamingkeydelivery.persistentcontentkey")},
 };
 
 #define NUMBER_ROW(constant, expected) #constant, &constant, expected
