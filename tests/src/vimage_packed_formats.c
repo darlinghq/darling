@@ -425,10 +425,10 @@ static void test_diffusion(void) {
 }
 
 static void test_indexed(void) {
-    uint8_t ramp[256], packed[64];
+    uint8_t ramp[256], packed[128];
     for (int i = 0; i < 256; i++)
         ramp[i] = (uint8_t)i;
-    vImage_Buffer s = { ramp, 1, 256, 256 }, d = { packed, 1, 256, 64 };
+    vImage_Buffer s = { ramp, 1, 256, 256 }, d = { packed, 1, 256, sizeof(packed) };
 
     Pixel_8 two[2] = { 0, 0 }, four[4] = { 0 }, sixteen[16] = { 0 };
      static const uint8_t zero1[] = { 0x3f, 0xbf }, zero2[] = { 0x1f, 0x5f, 0x9f, 0xdf }, zero4[] = { 0x07, 0x17, 0x27,
@@ -449,7 +449,7 @@ static void test_indexed(void) {
     CHECK(vImageConvert_Planar8toIndexed2(&s, &d, NULL, uneven, kvImageConvert_DitherNone, 0) == 0);
     CHECK(memcmp(packed, wantUneven, sizeof(wantUneven)) == 0);
     CHECK(vImageConvert_Planar8toIndexed2(&s, &d, NULL, uneven, kvImageConvert_DitherFloydSteinberg, 0) == 0);
-    CHECK(fnv(packed, sizeof(packed)) == 0x5ab99fbfdff2e4b6u); // the hash of Apple's bytes
+    CHECK(fnv(packed, 256 / 4) == 0x5ab99fbfdff2e4b6u); // the hash of Apple's bytes
     CHECK(vImageConvert_Planar8toIndexed1(&s, &d, NULL, descending, kvImageConvert_DitherNone, 0) == 0);
     CHECK(memcmp(packed, wantDescending, sizeof(wantDescending)) == 0);
 
