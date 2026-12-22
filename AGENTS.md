@@ -480,6 +480,8 @@ Stop and ask a maintainer instead of proceeding when:
 - [ ] Provenance note included
 - [ ] Not already on current master or in another pull request; rebased; no
       unexplained submodule pin changes; one concern only (Section 15)
+- [ ] Public headers declare only what the macOS SDK declares, with its
+      availability; new SDK header links resolve (Section 16)
 - [ ] New dependencies' licenses checked
 - [ ] Required packages installed during this task are covered by the
       installation/build documentation for the relevant OS; missing entries
@@ -622,3 +624,26 @@ Darling is spread over many repositories and master moves quickly.
 - **One concern per pull request.** Unrelated fixes go into separate pull
   requests, so that a finished one does not wait for one that needs work.
   Documentation required by Section 13 stays with the change.
+
+## 16. Public headers
+
+Applications, Darling's own frameworks and the Swift overlays are compiled
+against the headers of the SDK and the frameworks.
+
+- **Declare only what the macOS SDK declares,** with the same names, types and
+  argument order. Do not add helpers of our own, even if they look like they
+  belong there. Put them in a private header, or under `#ifdef DARLING` if
+  Darling's own code needs them there.
+- **Give newer API its availability.** The default deployment target is macOS
+  11.0, but Foundation, CoreFoundation and most of Cocotron are compiled for
+  10.10. A declaration that uses a type from a later version needs its own
+  `API_AVAILABLE`, as in Apple's SDK. Without it, clang warns
+  (`-Wunguarded-availability-new`, for types from 10.13 on) in every file that
+  includes the header and is compiled for an older version.
+- **A header symlink in the SDK must resolve in the same change.** Most
+  headers in the SDK's `usr/include` are links into submodules. Add the link
+  only when the submodule pin already has the file. The build of the PowerPC
+  toolchain stops at a broken link there, and its workflow does not run for
+  PRs that only touch `Developer/`, so the failure shows up after the merge.
+  With the submodules checked out, `find -L <SDK>/usr/include -type l` must
+  not list a link that you added.
