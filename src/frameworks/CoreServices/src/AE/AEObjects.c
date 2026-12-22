@@ -237,6 +237,89 @@ OSErr AEDisposeToken(AEDesc* theToken)
 	return AEDisposeDesc(theToken);
 }
 
+// --- Creating the parts of object specifiers ---
+
+// Turns a filled record into a descriptor of the given type, or disposes of it on error
+static OSErr finishRecord(OSErr err, AEDesc* record, DescType type, AEDesc* result)
+{
+	if (err == noErr) {
+		record->descriptorType = type;
+		*result = *record;
+	} else {
+		AEDisposeDesc(record);
+	}
+	return err;
+}
+
+OSErr CreateOffsetDescriptor(long theOffset, AEDesc* theDescriptor)
+{
+	if (theDescriptor == NULL)
+		return paramErr;
+	AEInitializeDesc(theDescriptor);
+	SInt32 offset = (SInt32) theOffset;
+	if (offset != theOffset)
+		return paramErr;
+	return AECreateDesc(typeSInt32, &offset, sizeof(offset), theDescriptor);
+}
+
+// A record that holds two descriptors, as comparison and range descriptors do
+static OSErr createPair(AEKeyword firstKey, AEDesc* first, AEKeyword secondKey, AEDesc* second,
+	const DescType* comparisonOperator, DescType type, Boolean disposeInputs, AEDesc* result)
+{
+	OSErr err = paramErr;
+	if (result != NULL)
+		AEInitializeDesc(result);
+	if (first != NULL && second != NULL && result != NULL) {
+		AEDesc record;
+		err = AECreateList(NULL, 0, true, &record);
+		if (err == noErr && comparisonOperator != NULL)
+			err = AEPutParamPtr(&record, keyAECompOperator, typeType, comparisonOperator, sizeof(*comparisonOperator));
+		if (err == noErr)
+			err = AEPutParamDesc(&record, firstKey, first);
+		if (err == noErr)
+			err = AEPutParamDesc(&record, secondKey, second);
+		err = finishRecord(err, &record, type, result);
+	}
+	if (disposeInputs) {
+		AEDisposeDesc(first);
+		AEDisposeDesc(second);
+	}
+	return err;
+}
+
+OSErr CreateCompDescriptor(DescType comparisonOperator, AEDesc* operand1, AEDesc* operand2, Boolean disposeInputs,
+	AEDesc* theDescriptor)
+{
+	return createPair(keyAEObject1, operand1, keyAEObject2, operand2, &comparisonOperator, typeCompDescriptor,
+		disposeInputs, theDescriptor);
+}
+
+OSErr CreateRangeDescriptor(AEDesc* rangeStart, AEDesc* rangeStop, Boolean disposeInputs, AEDesc* theDescriptor)
+{
+	return createPair(keyAERangeStart, rangeStart, keyAERangeStop, rangeStop, NULL, typeRangeDescriptor,
+		disposeInputs, theDescriptor);
+}
+
+OSErr CreateLogicalDescriptor(AEDescList* theLogicalTerms, DescType theLogicOperator, Boolean disposeInputs,
+	AEDesc* theDescriptor)
+{
+	OSErr err = paramErr;
+	if (theDescriptor != NULL)
+		AEInitializeDesc(theDescriptor);
+	if (theLogicalTerms != NULL && theDescriptor != NULL) {
+		AEDesc record;
+		err = AECreateList(NULL, 0, true, &record);
+		if (err == noErr)
+			err = AEPutParamPtr(&record, keyAELogicalOperator, typeEnumerated, &theLogicOperator, sizeof(theLogicOperator));
+		if (err == noErr)
+			err = AEPutParamDesc(&record, keyAELogicalTerms, theLogicalTerms);
+		err = finishRecord(err, &record, typeLogicalDescriptor, theDescriptor);
+	}
+	if (disposeInputs)
+		AEDisposeDesc(theLogicalTerms);
+	return err;
+}
+
 // --- Resolution ---
 
 // A specifier's four parts

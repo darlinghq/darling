@@ -99,6 +99,14 @@ OSErr AECallObjectAccessor(DescType desiredClass, const AEDesc *containerToken, 
 	DescType keyForm, const AEDesc *keyData, AEDesc *token);
 OSErr AEDisposeToken(AEDesc *theToken);
 
+// The parts of object specifiers. disposeInputs disposes of the descriptors passed in, whether or not it succeeds.
+OSErr CreateOffsetDescriptor(long theOffset, AEDesc *theDescriptor);
+OSErr CreateCompDescriptor(DescType comparisonOperator, AEDesc *operand1, AEDesc *operand2, Boolean disposeInputs,
+	AEDesc *theDescriptor);
+OSErr CreateLogicalDescriptor(AEDescList *theLogicalTerms, DescType theLogicOperator, Boolean disposeInputs,
+	AEDesc *theDescriptor);
+OSErr CreateRangeDescriptor(AEDesc *rangeStart, AEDesc *rangeStop, Boolean disposeInputs, AEDesc *theDescriptor);
+
 // Universal procedure pointers: the procedure pointer itself.
 OSLAccessorUPP NewOSLAccessorUPP(OSLAccessorProcPtr userRoutine);
 OSLCompareUPP NewOSLCompareUPP(OSLCompareProcPtr userRoutine);
