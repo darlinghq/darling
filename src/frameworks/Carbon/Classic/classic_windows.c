@@ -8,6 +8,7 @@
 #include <string.h>
 #include <sys/time.h>
 
+#include "classic_auxwin.h"
 #include "classic_be.h"
 #include "classic_glue.h"
 #include "classic_grafport.h"
@@ -296,8 +297,9 @@ static int32_t wdef_call(unsigned n, int16_t var_code, void *window, int16_t mes
 	args[2] = (uint32_t)(uint16_t)message;
 	args[3] = (uint32_t)param;
 	/* thePort is the port the Window Manager made current for the definition (the Window Manager port when it draws the frame, the
-	   window's own for its regions and size box), and what it was again afterwards */
-	gp = classic_grafport_active();
+	   window's own for its regions and size box), and what it was again afterwards; a PowerPC application's 68K routines have no shadow
+	   ports to keep (its ports are Carbon's) */
+	gp = classic_grafport_installed();
 	slot = gp ? gp->the_port_slot : NULL;
 	if (slot) {
 		port_was = classic_get32(slot);
@@ -327,7 +329,7 @@ static uint8_t wdef_resolve(int16_t proc_id, void **proc, uint32_t *cls, uint32_
 {
 	int16_t id = (int16_t)(proc_id >> 4);
 	void *h;
-	uint32_t code;
+	uint32_t code, checked_handle;
 	unsigned i;
 
 	*proc = NULL;
@@ -337,21 +339,24 @@ static uint8_t wdef_resolve(int16_t proc_id, void **proc, uint32_t *cls, uint32_
 		return 1;
 	if (id == 0 || !wdef_env)
 		return 0;
-	/* the code stays where it is while windows use it (a locked block is neither moved nor purged). With 24-bit addressing it is the
-	   copy in the application zone that the 68k code can reach (classic_reshandle.h). */
-	if (wdef_env->addr_mask) {
-		if ((h = classic24_GetResource((int32_t)WDEF_TYPE, id)) == NULL)
-			return 0;
-		classic24_HLock(h);
-	} else {
-		if ((h = GetResource(WDEF_TYPE, id)) == NULL)
-			return 0;
-		HNoPurge(h);
-		HLock(h);
+	/* a program that keeps its resources packed has the routine in the Resource Manager's check-load vector unpack the code (classic_glue.h) */
+	if (!classic_checked_code(wdef_env, WDEF_TYPE, id, &code, &checked_handle)) {
+		/* the code stays where it is while windows use it (a locked block is neither moved nor purged). With 24-bit addressing it is the
+		   copy in the application zone that the 68k code can reach (classic_reshandle.h). */
+		if (wdef_env->addr_mask) {
+			if ((h = classic24_GetResource((int32_t)WDEF_TYPE, id)) == NULL)
+				return 0;
+			classic24_HLock(h);
+		} else {
+			if ((h = GetResource(WDEF_TYPE, id)) == NULL)
+				return 0;
+			HNoPurge(h);
+			HLock(h);
+		}
+		code = classic_get32(h);  /* the master pointer, as the 68k code sees it */
+		if (wdef_env->addr_mask)
+			code &= wdef_env->addr_mask;
 	}
-	code = classic_get32(h);  /* the master pointer, as the 68k code sees it */
-	if (wdef_env->addr_mask)
-		code &= wdef_env->addr_mask;
 	if (code == 0)
 		return 0;
 	for (i = 0; i < WDEF_POOL && wdef_code[i] != code; i++)
@@ -378,12 +383,19 @@ static void put_global(const char *name, void *value)
 		classic_put32(low_memory + at, (uint32_t)(uintptr_t)value);
 }
 
-/* InitWindows: the global GrayRgn, the desktop region (Inside Macintosh volume I, Window Manager, "Summary"; MacWindows.c). The
-   Window Manager port takes memory of the application's heap, so it is made when GetWMgrPort first asks for it, and the global
-   WMgrPort names it from then on. */
+/* InitWindows: creates the Window Manager port and sets the global GrayRgn, the desktop region (Inside Macintosh: Macintosh
+   Toolbox Essentials, Window Manager, "Initializing the Window Manager"; MacWindows.c). The port takes memory of the
+   application's heap, so it is made here, during the application's initial heap setup. */
 void classic_windows_init(void)
 {
+	void *port = NULL;
+
+	_HIWindowGetWMgrPort(&port);
+	put_global("WMgrPort", port);
+	put_global("WMgrCPort", port);
 	put_global("GrayRgn", GetGrayRgn());
+	/* The Window Manager creates its port through QuickDraw port initialization, which makes the new port current. */
+	classic_SetPort(port);
 }
 
 void classic_GetWMgrPort(void *port_out)
@@ -409,6 +421,50 @@ void classic_GetCWMgrPort(void *port_out)
 	put_global("GrayRgn", GetGrayRgn());
 	if (port_out)
 		classic_put32(port_out, (uint32_t)(uintptr_t)port);
+}
+
+/* SetWinColor (Inside Macintosh: Imaging With QuickDraw, Color Window Manager): the window color table of a window. The windows here keep no color
+   table and the Window Manager draws them in the standard colors, so the table is accepted and has no effect, as for a PowerPC application
+   (LaunchCFMApp's cfm_tb_set_win_color). */
+void classic_SetWinColor(void *window, void *color_table)
+{
+	(void)window;
+	(void)color_table;
+}
+
+/* GetAuxWin(theWindow, VAR awHndl): Boolean (Imaging With QuickDraw, "Color Window Manager"). A window has an auxiliary window record only
+   when a window color table was attached to it; for any other window the answer is FALSE and awHndl is the handle of the default auxiliary
+   window record, the Window Manager's record for the windows with no color table of their own. SetWinColor here keeps no table (above), so
+   every window is one without, and the record answered is the default one: a record of the 28 bytes of AuxWinRec, no owner, the next
+   record NIL, and the default window color table (wctb 0: five entries, content, frame, text, highlight and title bar part codes 0 to 4).
+   GUESS WC1: the colors of the default table (content and title bar white, frame, text and highlight black), which the book does not
+   give as numbers. The record and its table are made when first asked for and are the same handles from then on. */
+static void *default_aux_win;
+
+static void *make_default_aux_win(void)
+{
+	uint8_t **table_handle = classic_NewHandleClear(CLASSIC_WCTB_SIZE), **aux_handle;
+
+	if (!table_handle)
+		return NULL;
+	aux_handle = classic_NewHandleClear(CLASSIC_AUXWIN_SIZE);
+	if (!aux_handle) {
+		classic_DisposeHandle(table_handle);
+		return NULL;
+	}
+	classic_wctb_fill(*table_handle);
+	classic_auxwin_fill(*aux_handle, (uint32_t)(uintptr_t)table_handle);
+	return aux_handle;
+}
+
+uint8_t classic_GetAuxWin(void *window, void *handle_out)
+{
+	(void)window;
+	if (!default_aux_win)
+		default_aux_win = make_default_aux_win();
+	if (handle_out)
+		classic_put32(handle_out, (uint32_t)(uintptr_t)default_aux_win);
+	return 0;
 }
 
 void classic_windows_bind(const struct classic_glue_env *env, uint8_t *low)

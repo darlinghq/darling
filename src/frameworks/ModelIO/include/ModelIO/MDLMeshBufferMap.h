@@ -19,6 +19,11 @@
 
 #include <Foundation/Foundation.h>
 
+// A CPU mapping of a mesh buffer. The deallocator runs when the map is released.
 @interface MDLMeshBufferMap : NSObject
+
+- (instancetype)initWithBytes:(void *)bytes deallocator:(void (^)(void))deallocator;
+
+@property (nonatomic, readonly) void *bytes;
 
 @end

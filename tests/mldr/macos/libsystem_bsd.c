@@ -166,6 +166,8 @@ int main(int argc, char **argv)
 	ret("munmap EINVAL", munmap((void *)1, 4096), -1, EINVAL);
 	ret("mmap zero length", (long)mmap(0, 0, 3, 0x1002, -1, 0), -1, EINVAL);
 	ret("mmap EBADF", (long)mmap(0, 4096, 1, 2, 99, 0), -1, EBADF);
+	ret("mmap no PRIVATE/SHARED", (long)mmap(0, 4096, 1, 0x1000, -1, 0), -1, EINVAL); /* MAP_ANON only */
+	ret("mmap misaligned offset", (long)mmap(0, 4096, 1, 2, fd, 1), -1, EINVAL);
 
 	/* dup, dup2, close */
 	int d = dup(fd);

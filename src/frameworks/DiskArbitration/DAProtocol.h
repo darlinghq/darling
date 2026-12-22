@@ -35,10 +35,29 @@
 // {path: an exact mount point, no trailing slash} -> {name} | {status: kDAReturnNotFound}
 #define DA_OP_LOOKUP_PATH "lookup-path"
 
+// Register an open local image without mounting it. Replies carry a POSIX error and, on success, its BSD name.
+#define DA_OP_ATTACH_IMAGE  "attach-image"
+#define DA_OP_IMAGE_SOURCE  "image-source"
+#define DA_OP_IMAGE_DESCRIPTOR "image-descriptor"
+#define DA_OP_IMAGE_ENTITIES "image-entities"
+// {} -> {images: array of {name: leaf BSD name, path: the image's file path}}.
+#define DA_OP_IMAGE_LIST    "image-list"
+#define DA_KEY_IMAGES       "images"
+#define DA_KEY_IMAGE_FD     "image-fd"
+#define DA_KEY_IMAGE_KIND   "image-kind"
+#define DA_KEY_IMAGE_SCHEME "image-scheme"
+#define DA_KEY_ENTITIES     "entities"
+#define DA_KEY_CONTENT      "content"
+#define DA_KEY_VOLUME_NAME  "volume-name"
+#define DA_KEY_VOLUME_SIZE  "volume-size"
+#define DA_KEY_VOLUME_BLOCK "volume-block"
+#define DA_KEY_ERRNO        "errno"
+
 // {} -> {disks: an array of {name, description}, each leaf before its whole disk}. From then on the daemon sends the
 // connection an event message for every change, and again after a new hello on a new connection.
 #define DA_OP_HELLO "hello"
 #define DA_KEY_DISKS "disks"
+#define DA_KEY_IDLE "idle" // the daemon had completed all work when it took the snapshot
 
 // Event messages from the daemon: {event, name, description, and for "changed" also keys}. A disk appears leaf
 // first, then its whole disk; it disappears whole disk first, then the leaf.
@@ -47,6 +66,8 @@
 #define DA_EVENT_APPEARED    "appeared"
 #define DA_EVENT_DISAPPEARED "disappeared"
 #define DA_EVENT_CHANGED     "changed"
+#define DA_EVENT_BUSY        "busy"
+#define DA_EVENT_IDLE        "idle"
 
 // {name, options} -> {status, string (optional)}: kDADiskUnmountOption* for unmount, kDADiskEjectOption* for eject.
 // The reply comes once the request is done, after the approval round.

@@ -68,14 +68,16 @@ STUB stat, 338   // the 144-byte struct stat (64-bit inode), the layout the host
 STUB fstat, 339
 STUB lstat, 340
 
-// mmap: length 0 is EINVAL (libc checks it, the kernel returns 0), then the raw call.
+// mmap, as the host's unix03 wrapper: MAP_UNIX03 (0x40000) is ORed into the flags, so the kernel rejects flags
+// with neither MAP_PRIVATE nor MAP_SHARED and a misaligned offset. EINVAL for length 0 is kept from before.
 .globl _mmap
 .p2align 2
 _mmap:
 	cbnz x1, 1f
 	mov x0, #22
 	b Lseterr
-1:	mov x16, #197
+1:	orr w3, w3, #0x40000
+	mov x16, #197
 	svc #0x80
 	b.cs Lseterr
 	ret

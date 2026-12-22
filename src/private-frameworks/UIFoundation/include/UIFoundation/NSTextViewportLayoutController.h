@@ -45,6 +45,7 @@
     NSTextRange *_viewportRange;
     CGFloat _verticalOffset;
     CGFloat _offsetBase; // the delegate's viewport top when the offset was set
+    void (^_renderingSurfaceUpdater)(void);
 }
 
 - (instancetype) initWithTextLayoutManager: (NSTextLayoutManager *) textLayoutManager;

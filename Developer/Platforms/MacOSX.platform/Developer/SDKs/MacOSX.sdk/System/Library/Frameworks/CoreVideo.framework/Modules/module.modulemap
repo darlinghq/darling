@@ -1,0 +1,5 @@
+framework module CoreVideo [extern_c] [system] {
+  umbrella header "CoreVideo.h"
+  export *
+  module * { export * }
+}

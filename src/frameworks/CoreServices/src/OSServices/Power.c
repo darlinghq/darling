@@ -30,3 +30,9 @@ OSErr UpdateSystemActivity(UInt8 activity)
 {
 	return (activity <= IdleActivity) ? noErr : paramErr;
 }
+
+void AutoSleepControl(Boolean enableSleep)
+{
+	// Darling does not expose the guest's idle-sleep policy to the Linux host.
+	(void) enableSleep;
+}

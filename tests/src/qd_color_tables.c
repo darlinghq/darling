@@ -134,6 +134,13 @@ int main(void)
 	expect("LockPixels sets the locked flag", GetPixelsState(gp) == 0x80);
 	UnlockPixels(gp);
 	expect("UnlockPixels clears it", GetPixelsState(gp) == 0);
+	AllowPurgePixels(gp);
+	expect("AllowPurgePixels sets the purgeable flag", GetPixelsState(gp) == 0x40);
+	LockPixels(gp);
+	expect("the flags are independent", GetPixelsState(gp) == 0xC0);
+	NoPurgePixels(gp);
+	expect("NoPurgePixels clears the purgeable flag and keeps the lock", GetPixelsState(gp) == 0x80);
+	UnlockPixels(gp);
 	expect("the row size of a graphics world's pixels", GetPixRowBytes(gp) == 208);
 	DisposeGWorld(gw);
 	if (failures == 0)

@@ -36,6 +36,7 @@ extern "C" {
 
 typedef WindowRef HIWindowRef;
 typedef struct OpaqueWindowGroupRef* WindowGroupRef;
+struct EventRecord;
 
 typedef UInt32 WindowClass;
 typedef UInt32 WindowAttributes;
@@ -291,17 +292,34 @@ WindowRef GetNewWindow(short windowID, void* wStorage, WindowRef behind);
 WindowRef GetNewCWindow(short windowID, void* wStorage, WindowRef behind);
 void SetWTitle(WindowRef window, ConstStr255Param title);
 void ZoomWindow(WindowRef window, WindowPartCode partCode, Boolean front);
+Rect* GetWindowStandardState(WindowRef window, Rect* rect);
+void SetWindowStandardState(WindowRef window, const Rect* rect);
+OSStatus HideFloatingWindows(void);
+OSStatus ShowFloatingWindows(void);
+Boolean AreFloatingWindowsVisible(void);
 void HiliteWindow(WindowRef window, Boolean fHilite);
 long GrowWindow(WindowRef window, Point startPt, const Rect* bBox);
 void DrawGrowIcon(WindowRef window);
 WindowPartCode FindWindow(Point thePoint, WindowRef* window);
 void DragWindow(WindowRef window, Point startPt, const Rect* boundsRect);
+void CloseWindow(WindowRef window);
+enum { noConstraint = 0, hAxisOnly = 1, vAxisOnly = 2 };
+typedef UInt16 DragConstraint;
+typedef void (*DragGrayRgnProcPtr)(void);
+typedef DragGrayRgnProcPtr DragGrayRgnUPP;
+DragGrayRgnUPP NewDragGrayRgnUPP(DragGrayRgnProcPtr userRoutine);
+void DisposeDragGrayRgnUPP(DragGrayRgnUPP userUPP);
+void InvokeDragGrayRgnUPP(DragGrayRgnUPP userUPP);
+long DragGrayRgn(RgnHandle theRgn, Point startPt, const Rect* limitRect, const Rect* slopRect, DragConstraint axis, DragGrayRgnUPP actionProc);
 Boolean TrackGoAway(WindowRef window, Point thePt);
 Boolean TrackBox(WindowRef window, Point thePt, WindowPartCode partCode);
 WindowRef GetFrontWindowOfClass(WindowClass inWindowClass, Boolean mustBeVisible);
 Boolean IsWindowUpdatePending(WindowRef window);
 Boolean IsWindowHilited(WindowRef window);
 RgnHandle GetGrayRgn(void);
+RgnHandle LMGetGrayRgn(void);
+WindowRef LMGetGhostWindow(void);
+void LMSetGhostWindow(WindowRef value);
 long PinRect(const Rect* theRect, Point thePt);
 #endif
 OSStatus HIWindowFlush(WindowRef inWindow);
@@ -319,22 +337,28 @@ void InvalRect(const Rect* badRect);
 void InvalRgn(RgnHandle badRgn);
 void ValidRect(const Rect* goodRect);
 void ValidRgn(RgnHandle goodRgn);
+Boolean CheckUpdate(struct EventRecord* event);
 
 // A window's port (32-bit only)
 CGrafPtr GetWindowPort(WindowRef a);
 WindowRef GetWindowFromPort(CGrafPtr port);
 void SetPortWindowPort(WindowRef window);
 void SetWRefCon(WindowRef window, long data);
+// The picture the Window Manager draws in the content region instead of generating an update event (32-bit only, deprecated)
+void SetWindowPic(WindowRef window, PicHandle pic);
+PicHandle GetWindowPic(WindowRef window);
 OSStatus SetThemeWindowBackground(WindowRef window, SInt16 brush, Boolean update);
 void BeginUpdate(WindowRef window);
 void EndUpdate(WindowRef window);
 
-// The low-level routines of the Window Manager (32-bit only): the visible region of a window's port (CalcVis), of it and the
-// windows behind it (CalcVisBehind), and the redrawing of what clobberedRgn (global) uncovered (PaintOne, PaintBehind)
+// The low-level routines of the Window Manager (32-bit only): visible regions, the Window Manager port's clip, and redrawing
 void CalcVis(WindowRef window);
 void CalcVisBehind(WindowRef startWindow, RgnHandle clobberedRgn);
 void PaintOne(WindowRef window, RgnHandle clobberedRgn);
 void PaintBehind(WindowRef startWindow, RgnHandle clobberedRgn);
+void ClipAbove(WindowRef window);
+void SaveOld(WindowRef window);
+void DrawNew(WindowRef window, Boolean update);
 #endif
 
 #ifdef __cplusplus

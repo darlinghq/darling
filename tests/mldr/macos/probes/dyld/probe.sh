@@ -85,6 +85,8 @@ for f in $SRCS; do
 done
 echo "stage $STAGE: $ok of $(echo "$SRCS" | wc -w) sources clean, $bad with errors, $errs error lines"
 [ "$STAGE" -lt 4 ] && exit 0
+# the undefined-symbol list below covers only the sources that compiled
+[ "$bad" -gt 0 ] && echo "partial: $bad failed"
 # shellcheck disable=SC2086
 ld -r -arch arm64 $objs -o "$WORK/dyld_all.o"
 nm -u "$WORK/dyld_all.o" | sed 's/^ *//' | sort -u > "$WORK/undefined.txt"

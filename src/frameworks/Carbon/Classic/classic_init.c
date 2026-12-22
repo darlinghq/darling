@@ -3,10 +3,12 @@
 #include "classic_init.h"
 
 #include <stdio.h>
+#include <string.h>
 
 #include "../LaunchCFMApp/cfm_qd.h"
 #include "classic_be.h"
 #include "classic_internal.h"
+#include "classic_mem.h"
 #include "classic_windows.h"
 #include "classic_late.h"
 
@@ -19,6 +21,11 @@ CLASSIC_LATE_VOID(GetQDGlobalsDarkGray, (void *buf), (buf))
 CLASSIC_LATE_VOID(GetQDGlobalsArrow, (void *buf), (buf))
 CLASSIC_LATE_VOID(GetQDGlobalsScreenBits, (void *buf), (buf))
 CLASSIC_LATE(void *, GetMainDevice, (void), ())
+CLASSIC_LATE(int16_t, FontScript, (void), ())
+CLASSIC_LATE(int16_t, CharacterByteType, (void *text, int16_t offset, int16_t script), (text, offset, script))
+CLASSIC_LATE(int16_t, CharacterType, (void *text, int16_t offset, int16_t script), (text, offset, script))
+CLASSIC_LATE(uint8_t, FillParseTable, (void *table, int16_t script), (table, script))
+CLASSIC_LATE(void *, FMSwapFont, (const void *in), (in))
 CLASSIC_LATE(int16_t, SetDepth, (void *device, int16_t depth, int16_t which_flags, int16_t flags), (device, depth, which_flags, flags))
 #else
 void GetQDGlobalsWhite(void *p);
@@ -29,18 +36,26 @@ void GetQDGlobalsDarkGray(void *p);
 void GetQDGlobalsArrow(void *p);
 void GetQDGlobalsScreenBits(void *p);
 void *GetMainDevice(void);
+int16_t FontScript(void);
+int16_t CharacterByteType(void *text, int16_t offset, int16_t script);
+int16_t CharacterType(void *text, int16_t offset, int16_t script);
+uint8_t FillParseTable(void *table, int16_t script);
+void *FMSwapFont(const void *in);
 int16_t SetDepth(void *device, int16_t depth, int16_t which_flags, int16_t flags);
 #endif
 
 static struct classic_grafport *bound_gp;
 static uint32_t bound_a5;
 static uint8_t *bound_lowmem;
+static uint8_t *bound_qd;   /* the application's QuickDraw globals that InitGraf filled (cfm_qd_init's block), NULL before InitGraf */
+static int bound_depth = 1; /* the depth InitGraf gives the main screen */
 
-void classic_init_bind(struct classic_grafport *gp, uint32_t a5, uint8_t *lowmem)
+void classic_init_bind(struct classic_grafport *gp, uint32_t a5, uint8_t *lowmem, int depth)
 {
 	bound_gp = gp;
 	bound_a5 = a5;
 	bound_lowmem = lowmem;
+	bound_depth = depth > 0 ? depth : 1;
 }
 
 static uint32_t src_the_port(void *ctx)
@@ -73,22 +88,25 @@ static void src_screen_bits(void *ctx, uint8_t out[CFM_QD_BITMAP_SIZE])
 	GetQDGlobalsScreenBits(out);
 }
 
-/* The screen of a 68k application is the 1-bit screen of the Macs of its time: classic QuickDraw's qd.screenBits is a BitMap,
-   which describes the screen's pixels only when they are 1 bit (Imaging With QuickDraw, "The BitMap Record"; the book says the
-   main screen's pixels are in screenBits only on a machine without Color QuickDraw), and the programs that write the screen
-   directly take it as 1-bit. So the main graphics device is set to 1 bit for a 68k application (a PowerPC application keeps
-   the display's depth). GUESS.tsv S1. SetDepth gives the device the 1-bit pixel map over the display's memory, which is
-   shown (QuickDraw, CoreGraphics CGDisplayBaseAddress); the device has none when the SDK of the process is too new for
-   that, and then qd.screenBits keeps its bounds only. The low-memory globals that describe the screen follow the BitMap:
-   ScrnBase (the base address), ScreenRow (the row size), ScrVRes and ScrHRes (72 dots per inch, Imaging With QuickDraw,
-   "Graphics Devices": hRes and vRes of a pixel map). */
+/* The screen of a 68k application has the depth the launcher chose for it (classic_screen.h: the user's ClassicScreenDepth, else
+   the Automatic rule of GUESS.tsv S1: 256 colours for a program of Color QuickDraw's time, 1 bit for one from before it), and InitGraf
+   sets the main graphics device to that depth (a PowerPC application keeps the display's depth unless a setting gives another). On
+   the Macs with Color QuickDraw the user chose the depth in the Monitors control panel and a program found the screen at it; on the
+   Macs without, the screen was 1 bit. SetDepth gives the device the pixel map of that depth over the display's memory, which is
+   shown (QuickDraw, CoreGraphics CGDisplayBaseAddress); the device has none when the SDK of the process is too new for that, and
+   then qd.screenBits keeps its bounds only. qd.screenBits describes the main screen as QuickDraw does (GetQDGlobalsScreenBits):
+   at 1 bit it is the screen's BitMap (Imaging With QuickDraw, "The BitMap Record": the pixels of the main screen on a machine without
+   Color QuickDraw), at a greater depth the base address and the row size of the main device's pixel map with the screen's bounds,
+   as classic_SetDepth keeps it. The low-memory globals that describe the screen follow it: ScrnBase (the base address), ScreenRow
+   (the row size), ScrVRes and ScrHRes (72 dots per inch, Imaging With QuickDraw, "Graphics Devices": hRes and vRes of a pixel
+   map). */
 static void classic_screen_setup(void)
 {
 	uint8_t bits[CFM_QD_BITMAP_SIZE];
 	uint32_t at;
 	uint8_t *p;
 
-	SetDepth(GetMainDevice(), 1, 0, 0);
+	SetDepth(GetMainDevice(), (int16_t)bound_depth, 0, 0);
 	GetQDGlobalsScreenBits(bits);
 	if (bound_lowmem == NULL)
 		return;
@@ -105,7 +123,9 @@ static void classic_screen_setup(void)
    screen follow its new pixel map: ScrnBase is the base address of the main screen's memory and ScreenRow its row size in bytes (Inside Macintosh:
    Imaging With QuickDraw, "Graphics Devices": the main screen's pixel map), so a depth change moves the row size from the 1-bit screen's to the new
    depth's. A program that finds the screen through them, as the programs that wrote the screen directly did before Color QuickDraw, then strides
-   the memory as it is. */
+   the memory as it is. qd.screenBits, the BitMap of the main screen in the application's QuickDraw globals, is made again from QuickDraw's
+   description of the screen (GetQDGlobalsScreenBits), so that the base address, the row size and the bounds that it holds are the main
+   device's whatever the depth is, as ScrnBase and ScreenRow are (Imaging With QuickDraw, "BitMap": the BitMap of the entire main screen). */
 int16_t classic_SetDepth(void *device, int16_t depth, int16_t which_flags, int16_t flags)
 {
 	enum { GD_PMAP = 22, PM_BASEADDR = 0, PM_ROWBYTES = 4, ROWBYTES_MASK = 0x3FFF };  /* offsets in a GDevice and a PixMap (Imaging With QuickDraw) */
@@ -114,7 +134,11 @@ int16_t classic_SetDepth(void *device, int16_t depth, int16_t which_flags, int16
 	uint32_t at;
 	uint8_t *p;
 
-	if (err != 0 || bound_lowmem == NULL || device == NULL || device != GetMainDevice())
+	if (err != 0 || device == NULL || device != GetMainDevice())
+		return err;
+	if (bound_qd != NULL)
+		GetQDGlobalsScreenBits(bound_qd + CFM_QD_AT_SCREENBITS);
+	if (bound_lowmem == NULL)
 		return err;
 	if ((gd = *(const uint8_t *const *)device) == NULL || (pixmap_handle = *(const uint8_t *const *)(gd + GD_PMAP)) == NULL
 		|| (pixmap = *(const uint8_t *const *)pixmap_handle) == NULL || classic_get32(pixmap + PM_BASEADDR) == 0)
@@ -138,7 +162,8 @@ void classic_InitGraf(void *the_port_address)
 	}
 	classic_screen_setup();
 	/* a guest address is a host address, below 4 GiB */
-	cfm_qd_init((uint8_t *)(uintptr_t)(at - CFM_QD_BELOW_THEPORT), &src);
+	bound_qd = (uint8_t *)(uintptr_t)(at - CFM_QD_BELOW_THEPORT);
+	cfm_qd_init(bound_qd, &src);
 	classic_put32((uint8_t *)(uintptr_t)bound_a5, at);
 	classic_grafport_set_the_port_slot(bound_gp, (uint8_t *)(uintptr_t)at);
 	classic_grafport_set_rand_seed_slot(bound_gp, (uint8_t *)(uintptr_t)(at - CFM_QD_BELOW_THEPORT));
@@ -165,6 +190,63 @@ void classic_DebugStr(const uint8_t *message)
 void classic_SetFontLock(uint8_t lock)
 {
 	(void)lock;
+}
+
+/* SetFScaleDisable(fscaleDisable) and SetFractEnable(enable) (Inside Macintosh: Imaging With QuickDraw, Fonts; IM IV Font Manager): the Font Manager
+   keeps each as a flag byte in low memory (FScaleDisable at 0xA63, FractEnable at 0xBF4), and a program that reads the byte finds the value it
+   set. Darling draws text with the host's fonts, which it can render at every size and with fractional advances, so the flags have no other
+   effect here (GUESS FM1). */
+static void font_flag(const char *name, uint8_t value)
+{
+	uint32_t at;
+
+	if (bound_lowmem != NULL && classic_lowmem_address(name, 1, &at, &(struct classic_error){ 0 }) == CLASSIC_OK)
+		bound_lowmem[at] = value;
+}
+
+void classic_SetFScaleDisable(uint8_t disable)
+{
+	font_flag("FScaleDisable", disable);
+}
+
+void classic_SetFractEnable(uint8_t enable)
+{
+	font_flag("FractEnable", enable);
+}
+
+/* The Script Manager calls that name no script (Inside Macintosh: Text, Script Manager) act on the font script, which is the Roman script of a
+   system that has only that script: CharByte, CharType and ParseTable are CharacterByteType, CharacterType and FillParseTable of that script
+   (GUESS SM1). */
+int16_t classic_CharByte(void *text, int16_t offset)
+{
+	return CharacterByteType(text, offset, FontScript());
+}
+
+int16_t classic_CharType(void *text, int16_t offset)
+{
+	return CharacterType(text, offset, FontScript());
+}
+
+uint8_t classic_ParseTable(void *table)
+{
+	return FillParseTable(table, FontScript());
+}
+
+/* FMSwapFont(inRec): the Font Manager's answer to a font request is an FMOutput record (26 bytes: Inside Macintosh volume IV, Font Manager), and
+   the function returns a pointer to it that the 68k reads. Darling's QuickDraw keeps its own record at an address that a 24-bit application
+   cannot reach, so the answer is copied to a record in the system heap, which every call overwrites as the Font Manager's does (GUESS FM2). */
+enum { FM_OUTPUT_SIZE = 26 };
+
+void *classic_FMSwapFont(const void *in_rec)
+{
+	static void *record;
+	const void *answer = FMSwapFont(in_rec);
+
+	if (record == NULL)
+		record = classic_NewPtrSysClear(FM_OUTPUT_SIZE);
+	if (record != NULL && answer != NULL)
+		memcpy(record, answer, FM_OUTPUT_SIZE);
+	return record;
 }
 
 /* CouldAlert, FreeAlert, CouldDialog and FreeDialog (Inside Macintosh: Toolbox Essentials, Dialog Manager) only read an alert's or a

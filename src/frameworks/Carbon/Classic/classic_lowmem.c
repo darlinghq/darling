@@ -13,6 +13,10 @@
 /* ROM85 on a Mac Plus, per Multiversal's LowMem.yaml comment; bit 15 clear means a ROM newer than the 64K ROM. */
 #define CLASSIC_ROM85 0x7FFF
 #define CLASSIC_APNAME_MAX 31
+/* The trap word of FMSwapFont (Inside Macintosh volume IV, Font Manager) and the low-memory jump vector JSwapFont, which holds the address of
+   the routine that implements it: a program may call the routine through the vector as it may through GetTrapAddress. The vector holds
+   the address that the Toolbox trap table has for the trap (GUESS FM2). */
+#define CLASSIC_FM_SWAP_FONT 0xA901u
 /* Lo3Bytes (0x31A): the constant 0x00FFFFFF that Inside Macintosh volume I (Memory Manager) lists among the Memory Manager globals. 68k code of
    the era strips the flag bits of an address with "AND.L Lo3Bytes" when the ROM85 test says that the machine has no StripAddress trap, so
    a zero here turns every stripped pointer into 0. */
@@ -27,12 +31,21 @@
    the low-memory global is the one the Sound Driver and the 68k programs that mix sound by themselves read). Darling's own sound output volume
    is the host's, so the global says full volume, and 0, which such a program takes for a muted speaker, never appears (GUESS.tsv C65). */
 #define CLASSIC_SD_VOLUME 7
+/* MMU32Bit (0xCB2): the addressing mode the Memory Manager is in, a byte that is not 0 for 32-bit addressing (Inside Macintosh: Memory, Address Mode,
+   GetMMUMode; Multiversal OSUtil.yaml). A program here runs with 32-bit addresses (GUESS.tsv C67), so the global says so; a program that
+   requires 32-bit addressing reads it (GUESS.tsv C83). */
+#define CLASSIC_MMU_32BIT 1
+#define CLASSIC_MINUS_ONE 0xFFFFFFFFu
 /* The globals that have no documented initial value or a book that gives only the meaning (GUESS.tsv C44): MonkeyLives all ones (no test
    tool is running; a program takes a value of 0 or more for one), the mouse scaling an identity (the position ANDed with an all-ones mask, plus a zero offset) and PaintWhite TRUE (the
    Window Manager paints a new window's contents white; Inside Macintosh volume I, Window Manager). */
 #define CLASSIC_MOUSE_MASK 0xFFFFFFFFu
 #define CLASSIC_PAINT_WHITE 0xFFFFu
 #define CLASSIC_MONKEY_LIVES 0xFFFFu
+/* QUIRK: SoundGlue (0x0AE8) has no documented initial value. A 24-bit client compares it with -1 before treating another value as a handle;
+   Darling serves the Sound Manager without a system glue handle, so publish that unavailable sentinel rather than a NIL value the client
+   dereferences (GUESS.tsv C158). */
+#define CLASSIC_SOUND_GLUE_UNAVAILABLE 0xFFFFFFFFu
 #define CLASSIC_SYS_EVT_MASK ((1u << 1) | (1u << 2) | (1u << 3) | (1u << 5) | (1u << 7))
 
 enum classic_status classic_lowmem_address(const char *name, uint32_t size, uint32_t *address, struct classic_error *err)
@@ -87,18 +100,24 @@ enum classic_status classic_lowmem_init(struct classic_image *img, const struct 
 	LM32("Ticks", 0);  /* the engine computes the real value on every read (plan section 3) */
 	LM16("ROM85", CLASSIC_ROM85);
 	LM32("ROMBase", img->identity);
+	LM32("JSwapFont", classic_get32(img->lowmem.host + CLASSIC_TOOLBOX_TABLE + 4 * (CLASSIC_FM_SWAP_FONT & 0x3FFu)));
 	LM32("Lo3Bytes", CLASSIC_LO3BYTES);
 	LM32("WindowList", 0);  /* no windows yet */
 	LM16("SysEvtMask", CLASSIC_SYS_EVT_MASK);
 	LM32("DoubleTime", CLASSIC_DOUBLE_TIME);
 	LM32("CaretTime", CLASSIC_CARET_TIME);
 	LM16("monkeylives", CLASSIC_MONKEY_LIVES);
+	LM32("MinusOne", CLASSIC_MINUS_ONE);
 	LM32("mousemask", CLASSIC_MOUSE_MASK);
 	LM32("mouseoffset", 0);
 	LM16("PaintWhite", CLASSIC_PAINT_WHITE);
+	LM32("SoundGlue", CLASSIC_SOUND_GLUE_UNAVAILABLE);
 	if (!(p = classic_lowmem_at(img, "SdVolume", 1, err)))
 		return err->status;
 	*p = CLASSIC_SD_VOLUME;
+	if (!(p = classic_lowmem_at(img, "MMU32Bit", 1, err)))
+		return err->status;
+	*p = CLASSIC_MMU_32BIT;
 #undef LM16
 #undef LM32
 	return CLASSIC_OK;
@@ -136,15 +155,24 @@ enum classic_status classic_lowmem_fill_process(uint8_t *block, const char *app_
 	if (!(p = block_global(block, "SdVolume", 1, err)))
 		return err->status;
 	*p = CLASSIC_SD_VOLUME;
+	if (!(p = block_global(block, "MMU32Bit", 1, err)))
+		return err->status;
+	*p = CLASSIC_MMU_32BIT;
 	if (!(p = block_global(block, "mousemask", 4, err)))
 		return err->status;
 	classic_put32(p, CLASSIC_MOUSE_MASK);
 	if (!(p = block_global(block, "PaintWhite", 2, err)))
 		return err->status;
 	classic_put16(p, CLASSIC_PAINT_WHITE);
+	if (!(p = block_global(block, "MinusOne", 4, err)))
+		return err->status;
+	classic_put32(p, CLASSIC_MINUS_ONE);
 	if (!(p = block_global(block, "monkeylives", 2, err)))
 		return err->status;
 	classic_put16(p, CLASSIC_MONKEY_LIVES);
+	if (!(p = block_global(block, "SoundGlue", 4, err)))
+		return err->status;
+	classic_put32(p, CLASSIC_SOUND_GLUE_UNAVAILABLE);
 	return CLASSIC_OK;
 }
 
@@ -156,6 +184,21 @@ enum classic_status classic_lowmem_set_sound_base(uint8_t *block, uint32_t buffe
 		return err->status;
 	classic_put32(p, buffer);
 	return CLASSIC_OK;
+}
+
+/* The main sound buffer is 370 words, the 8-bit sample in the high byte of each (Inside Macintosh volume II, the Sound Driver); the alternate buffer is
+   the same size, 0x5C00 bytes below it on the Macs that had one (a program finds it as SoundBase minus that, GUESS.tsv SD1). The region is the
+   alternate buffer's start up to the end of the main buffer, rounded up to pages; the bytes between are not a buffer. */
+#define CLASSIC_SOUND_BUFFER_BYTES (370 * 2)
+#define CLASSIC_SOUND_ALT_OFFSET 0x5C00u
+#define CLASSIC_SOUND_SILENCE 0x80
+
+enum classic_status classic_lowmem_sound_buffers(const struct classic_host *host, struct classic_image *img, struct classic_error *err)
+{
+	if (classic_map(host, img->address_limit, CLASSIC_SOUND_ALT_OFFSET + CLASSIC_SOUND_BUFFER_BYTES, &img->sound, err))
+		return err->status;
+	memset(img->sound.host, CLASSIC_SOUND_SILENCE, img->sound.length);
+	return classic_lowmem_set_sound_base(img->lowmem.host, img->sound.address + CLASSIC_SOUND_ALT_OFFSET, err);
 }
 
 static void mark_bitmap(uint8_t *bitmap, uint32_t start, uint32_t length)

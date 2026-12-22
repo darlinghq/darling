@@ -6,6 +6,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "chip-instance.h"
+
 // The exported objects are opaque to Image4 clients.
 struct img4_chip {
 	bool generic_x86;
@@ -16,38 +18,6 @@ const struct img4_chip _img4_chip_cryptex1_generic;
 
 __attribute__((visibility("default")))
 const struct img4_chip _img4_chip_cryptex1_generic_x86 = { .generic_x86 = true };
-
-// The instance and digest layouts are published in XNU's EXTERNAL_HEADERS/img4.
-struct img4_digest {
-	uint16_t version;
-	size_t length;
-	uint8_t bytes[48];
-};
-
-struct img4_chip_instance {
-	uint16_t version;
-	const struct img4_chip *family;
-	uint64_t omitted;
-	uint32_t epoch;
-	uint32_t board;
-	uint32_t chip;
-	uint32_t security_domain;
-	uint64_t ecid;
-	bool certificate_production;
-	bool certificate_security;
-	bool production;
-	bool security;
-	bool internal;
-	bool research;
-	bool engineering;
-	uint32_t extended_domain;
-	bool factory_trust;
-	struct img4_digest udid;
-	uint32_t cryptex_chip;
-	uint32_t type;
-	uint32_t subtype;
-	uint32_t product_class;
-};
 
 enum {
 	OMIT_ECID = 1u << 4,

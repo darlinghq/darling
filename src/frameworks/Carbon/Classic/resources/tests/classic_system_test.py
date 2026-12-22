@@ -754,6 +754,14 @@ def snd_checks(res):
           max(abs(b - 128) for b in data[-length // 4:]) < max(abs(b - 128) for b in data[:length // 4]))
 
 
+def ldef_checks(res):
+    # 'LDEF' 0: the stub of Lists.r (LDEF-1 in PROVENANCE.md): move.w #$7FFF,-(sp); _Pack0; move.l (sp)+,a0; lea 20(sp),sp; jmp (a0). The 20 bytes
+    # are the parameters of a list definition procedure (IM Macintosh Toolbox Essentials, List Manager): 2 + 2 + 4 + 4 + 2 + 2 + 4.
+    n, _, d = res[("LDEF", 0)]
+    check("LDEF 0: name", n == "standard list definition", n)
+    check("LDEF 0: the stub", d == bytes.fromhex("3F3C7FFFA9E7205F4FEF00144ED0"), d.hex())
+
+
 EXPECTED = {
     "PAT#": ([0], pat_checks),
     "CURS": ([1, 2, 3, 4], curs_checks),
@@ -764,6 +772,7 @@ EXPECTED = {
     "itl2": ([0], itl2_checks),
     "itl4": ([0], itl4_checks),
     "DLOG": ([-4000, -3999], dlog_checks),
+    "LDEF": ([0], ldef_checks),
     "FOND": ([0], font_checks),
     "NFNT": ([12], lambda res: None),
     "snd ": ([65], snd_checks),

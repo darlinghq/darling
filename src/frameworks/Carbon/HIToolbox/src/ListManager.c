@@ -32,6 +32,7 @@
 #include <HIToolbox/MacWindows.h>
 #include <HIToolbox/Events.h>
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/MixedModeCallable.h>
 #include <CarbonCore/MacRecordHeap.h>
 #include <string.h>
 #include <stdlib.h>
@@ -75,18 +76,18 @@ void LMSetHiliteRGB(const RGBColor* hiliteRGBValue)
 
 ListClickLoopUPP NewListClickLoopUPP(ListClickLoopProcPtr userRoutine) { return userRoutine; }
 void DisposeListClickLoopUPP(ListClickLoopUPP userUPP) { }
-Boolean InvokeListClickLoopUPP(ListClickLoopUPP userUPP) { return userUPP(); }
+Boolean InvokeListClickLoopUPP(ListClickLoopUPP userUPP) { return (*_MixedModeCallableProc(userUPP))(); }
 ListDefUPP NewListDefUPP(ListDefProcPtr userRoutine) { return userRoutine; }
 void DisposeListDefUPP(ListDefUPP userUPP) { }
 void InvokeListDefUPP(short message, Boolean selected, Rect* cellRect, Cell theCell, short dataOffset, short dataLen, ListHandle theList, ListDefUPP userUPP)
 {
-	userUPP(message, selected, cellRect, theCell, dataOffset, dataLen, theList);
+	(*_MixedModeCallableProc(userUPP))(message, selected, cellRect, theCell, dataOffset, dataLen, theList);
 }
 ListSearchUPP NewListSearchUPP(ListSearchProcPtr userRoutine) { return userRoutine; }
 void DisposeListSearchUPP(ListSearchUPP userUPP) { }
 short InvokeListSearchUPP(Ptr cellDataPtr, Ptr searchDataPtr, short cellDataLen, short searchDataLen, ListSearchUPP userUPP)
 {
-	return userUPP(cellDataPtr, searchDataPtr, cellDataLen, searchDataLen);
+	return (*_MixedModeCallableProc(userUPP))(cellDataPtr, searchDataPtr, cellDataLen, searchDataLen);
 }
 
 #pragma mark Cells and their data
@@ -334,6 +335,13 @@ static void standardDefinition(short message, Boolean selected, Rect* cellRect, 
 	}
 }
 
+// The standard definition for the classic environment's 'LDEF' 0 (the System's standard list definition, which the list definition of a 68k program
+// may call): internal, not in a public header (only the classic layer looks it up by name)
+void _HIListStandardDefinition(short message, Boolean selected, Rect* cellRect, Cell cell, short offset, short length, ListHandle list)
+{
+	standardDefinition(message, selected, cellRect, cell, offset, length, list);
+}
+
 static void callDefinition(ListHandle list, short message, Cell cell)
 {
 	ListRec* l = rec(list);
@@ -351,7 +359,7 @@ static void callDefinition(ListHandle list, short message, Cell cell)
 		selected = selectedAt(list, index);
 	}
 	if (definition && definition->proc)
-		definition->proc(message, selected, &rect, cell, offset, length, list);
+		(*_MixedModeCallableProc(definition->proc))(message, selected, &rect, cell, offset, length, list);
 	else
 		standardDefinition(message, selected, &rect, cell, offset, length, list);
 }
@@ -1082,7 +1090,7 @@ Boolean LSearch(const void* dataPtr, short dataLen, ListSearchUPP searchProc, Ce
 	if (!theCell)
 		return false;
 
-	ListSearchUPP proc = searchProc ? searchProc : defaultSearch;
+	ListSearchUPP proc = searchProc ? _MixedModeCallableProc(searchProc) : defaultSearch;
 	long count = cellCount(lHandle), index = indexOf(lHandle, *theCell);
 
 	if (index < 0)
@@ -1267,7 +1275,7 @@ Boolean LClick(Point pt, EventModifiers modifiers, ListHandle lHandle)
 
 		GetMouse(&where);
 		l = rec(lHandle);
-		if (l->lClickLoop && !l->lClickLoop())
+		if (l->lClickLoop && !(*_MixedModeCallableProc(l->lClickLoop))())
 			break;
 		// Dragging beyond the view scrolls it
 		if (where.v < l->rView.top)

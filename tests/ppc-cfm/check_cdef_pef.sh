@@ -15,9 +15,11 @@ OUT=$(realpath -m "$2")
 shift 2
 HERE=$(dirname "$(realpath "$0")")
 TC=${M68K_TC_PREFIX:-$HOME/opt/m68k-toolchain}/bin
+CDEF_SRC=${CDEF_SRC:-$HERE/../m68k-classic/cdef1/cdef.s}
+CDEF_WHAT=${CDEF_WHAT:-"a 68K 'CDEF' draws and hit tests a PowerPC application's control"}
 mkdir -p "$OUT"
 "$MAKE" cdef "$OUT/cdef.pef"
-"$TC/m68k-elf-as" -m68030 --register-prefix-optional --defsym NO_PORT=1 -I "$HERE/../m68k-classic/cdef1" -o "$OUT/cdef.o" "$HERE/../m68k-classic/cdef1/cdef.s"
+"$TC/m68k-elf-as" -m68030 --register-prefix-optional --defsym NO_PORT=1 -I "$HERE/../m68k-classic/cdef1" -o "$OUT/cdef.o" "$CDEF_SRC"
 "$TC/m68k-elf-ld" -Ttext=0 --entry=0 -o "$OUT/cdef.elf" "$OUT/cdef.o"
 "$TC/m68k-elf-objcopy" -O binary -j .text "$OUT/cdef.elf" "$OUT/cdef.bin"
 python3 -I - "$OUT/cdef.bin" "$OUT/cdef.r" <<'PY'
@@ -66,7 +68,7 @@ for what, ok in checks:
         print("FAIL: " + what); bad += 1
 sys.exit(1 if bad else 0)
 PY
-	then echo "PASS: $core: a 68K 'CDEF' draws and hit tests a PowerPC application's control"
+	then echo "PASS: $core: $CDEF_WHAT"
 	else echo "FAIL: $core: unexpected output"; od -An -tx1 "$OUT/cdef_$core.bin"; fail=1; fi
 done
 exit $fail

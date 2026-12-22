@@ -56,7 +56,6 @@ jobs:
       native: ${{ steps.plan.outputs.native }}
       store-repo: ${{ steps.plan.outputs.store-repo }}
       deb-date: ${{ steps.plan.outputs.deb-date }}
-      deb-distro: ${{ steps.plan.outputs.deb-distro }}
     steps:
     - name: Checkout Darling
       uses: actions/checkout@v4
@@ -73,7 +72,6 @@ jobs:
         python3 tools/ci/subrepo_ci.py plan --store-repo "$store" > plan.json
         echo "store-repo=$store" >> "$GITHUB_OUTPUT"
         echo "deb-date=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
-        echo "deb-distro=$(lsb_release -cs)" >> "$GITHUB_OUTPUT"
         for a in x86_64 arm64 i386; do echo "$a=$(jq -c ".pipelines[\"$a\"]" plan.json)" >> "$GITHUB_OUTPUT"; done
         echo "native=$(jq -c '.native' plan.json)" >> "$GITHUB_OUTPUT"
         jq -r '.entries[] | "\(.unit) \(.arch) \(.base) \(if .hit then "store hit" else "miss" end)"' plan.json | tee -a "$GITHUB_STEP_SUMMARY"
@@ -195,7 +193,6 @@ jobs:
     - name: Assemble darling-core-native (arm64)
       env:
         DEB_DATE: ${{ needs.plan.outputs.deb-date }}
-        DEB_DISTRO: ${{ needs.plan.outputs.deb-distro }}
       run: |
         mkdir -p components/core_native
         cp -a trees/native/arm64/core_native/. components/core_native/
@@ -212,16 +209,19 @@ jobs:
 
   collect:
     name: Collect subrepo artifacts
-    needs: [plan, x86_64, arm64, i386, native, collect-native-arm64]
+    needs: [plan, image, x86_64, arm64, i386, native, collect-native-arm64]
     if: >-
       ${{ !cancelled() && needs.plan.result == 'success' &&
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-latest
+    # Resolve Mach-O wrapper SONAMEs against the same distro packages used by the build jobs.
+    container: ${{ fromJSON(needs.image.outputs.container) }}
     steps:
     - name: Checkout Darling
       uses: actions/checkout@v4
 
     - name: Install dependencies
+      if: ${{ needs.image.outputs.container == 'null' }}
       run: |
         sudo apt-get update && sudo apt-get install -y devscripts equivs debhelper zstd jq
         sudo mk-build-deps -i -r -t "apt-get --no-install-recommends -y" debian/control
@@ -279,7 +279,6 @@ jobs:
     - name: Assemble the packages
       env:
         DEB_DATE: ${{ needs.plan.outputs.deb-date }}
-        DEB_DISTRO: ${{ needs.plan.outputs.deb-distro }}
       run: |
         # copies debian/ into scratch trees, which has to be before the staged packages are in it
         python3 tests/debian-packaging.py
@@ -293,7 +292,8 @@ jobs:
         cp plan/plan.json dist/
 
     # What can be tried on a runner: the packages install with their dependencies, the files are where the
-    # package says, and the launcher starts. A prefix cannot be started there (no darlingserver kernel module use).
+    # package says, and the launcher starts. A prefix cannot be started there: the job runs in an
+    # unprivileged container, where the root mode cannot mount the prefix.
     - name: Install the packages
       continue-on-error: true
       run: |

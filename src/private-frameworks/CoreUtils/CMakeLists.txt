@@ -23,6 +23,7 @@ add_framework(CoreUtils
 
 	SOURCES
 		src/CoreUtils.m
+		src/CryptoHashDescriptor.c
 		src/CAAnimationDelegateBlockHelper.m
 		src/CUAppleIDClient.m
 		src/CUAudioRequest.m

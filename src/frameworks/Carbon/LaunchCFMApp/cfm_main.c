@@ -77,6 +77,7 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 		return 1;
 	classic_process_screen(path, &file, host);
 	cfm_host_window_ports_on_screen(host);
+	cfm_host_classic_pixels(host);
 	if (cfm_run(&fragment, host, block_address, &result, &e) != CFM_OK)
 		return fail_error(err, path, &e);
 	return (int)result;

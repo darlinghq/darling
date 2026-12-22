@@ -15,7 +15,9 @@
    globals, the global coordinate space) is a setting of its own, the same in both modes. ClassicScreenSize.<creator> (a string:
    WIDTHxHEIGHT, at least 512x342) for the application whose creator code that is, then ClassicScreenSize for every application,
    give it; "display" is the main display's size. A value that is not valid is ignored, and the next one down decides. Without a
-   setting, the classic screen is 512x342, the screen of the Macs those applications were written for, and the screen of an
+   setting, the classic screen of a 68K application of the time before colour (depth 1 or 2) is 512x342, the screen of the Macs those applications were written for, and 640x480 for one of the time of colour (depth 4 and more) (a PowerPC application's
+   is 640x480: PowerPC applications were written for Macs whose displays were at least 640x480, the baseline resolution in
+   Apple's Power Macintosh specifications; an inference, not a documented minimum), and the screen of an
    application with windows of the window system is 640x480, the 13-inch colour Mac's. With windows of the window system the
    windows stay windows of the host (each one a toplevel window): only the screen they are placed on is of that size, centred on
    the host display, so that a window the application puts relative to the screen's bounds is on the host display; a size that
@@ -23,11 +25,30 @@
 
    ClassicScreenScale.<creator>, then ClassicScreenScale (1 to 4, 2 by default; a number, or a string of one digit) is how many
    pixels of the host's window each pixel of a classic screen takes, in either direction; a scale at which the screen does not fit
-   the display is stepped down. It has no meaning with windows of the window system. */
+   the display is stepped down. It has no meaning with windows of the window system.
+
+   ClassicScreenDepth.<creator>, then ClassicScreenDepth (1, 2, 4, 8, 16 or 32, a number or a string; "auto" for Automatic) is the
+   depth of the main screen, in both modes. A value that is none of these is ignored and the next one down decides; "auto" for an
+   application stops there, and no setting at all is Automatic too. A PowerPC application's screen is set to the depth (SetDepth) when
+   the application starts; with Automatic it keeps the depth of the display (32). A 68K application's screen is set to its depth by
+   InitGraf (classic_init.h), and Automatic gives it, by the evidence of its resource file (GUESS S1):
+   - 256 colours (8 bits) when the file has a resource of a type of Color QuickDraw's time (cicn, clut, pltt, ppat, crsr, icl4, icl8,
+     ics4, ics8, wctb, cctb, dctb, actb, mctb, ictb, fctb) or a PICT of the version 2 format;
+   - black and white (1 bit) otherwise (a SIZE resource is no colour evidence).
+   Without a size setting, the size follows the same decision (GUESS S2): 640x480 for a 68K program that gets 4 bits or more (Automatic's 256
+   colours, or a depth setting of 4 and more), 512x342 for one that gets 1 or 2 bits; ClassicScreenSize.<creator> and ClassicScreenSize win
+   ("auto" for an application stops the lookup).
+   The launcher then prints one line on the standard error output that says which depth the program got and why, and where the user
+   chooses another (classic_screen_depth_note); none when a setting decided.
+
+   The launcher records every application it starts in ClassicKnownPrograms (a dictionary: creator code to the name of the
+   application's file), for System Settings to list the programs that can be given settings of their own. */
 #ifndef CLASSIC_SCREEN_H
 #define CLASSIC_SCREEN_H
 
+#include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include "cfm_file.h"
 #include "cfm_host.h"
@@ -35,10 +56,18 @@
 /* The acceptSuspendResumeEvents flag of the SIZE resource's flags word (Toolbox Essentials, "The Size Resource": bit 14) */
 #define CLASSIC_SIZE_ACCEPT_SUSPEND_RESUME 0x4000u
 
+/* The isHighLevelEventAware flag of the SIZE resource's flags word (bit 6): the application takes Apple events, so the close button of the
+   screen's window asks it to quit with the quit Apple event; any other gets the force-quit question (HIToolbox ClassicClose.h) */
+#define CLASSIC_SIZE_HIGH_LEVEL_EVENT_AWARE 0x0040u
+
 #define CLASSIC_SCREEN_DOMAIN "org.darlinghq.classic"
 #define CLASSIC_SCREEN_KEY "ClassicScreen"
 #define CLASSIC_SCREEN_SIZE_KEY "ClassicScreenSize"
 #define CLASSIC_SCREEN_SCALE_KEY "ClassicScreenScale"
+#define CLASSIC_SCREEN_DEPTH_KEY "ClassicScreenDepth"
+#define CLASSIC_KNOWN_PROGRAMS_KEY "ClassicKnownPrograms"
+#define CLASSIC_DEPTH_AUTOMATIC (-1)       /* the depth setting says Automatic */
+#define CLASSIC_AUTO_COLOUR_DEPTH 8        /* Automatic's depth for a program of colour's time: 256 colours */
 #define CLASSIC_SCREEN_WIDTH 512
 #define CLASSIC_SCREEN_HEIGHT 342
 #define CLASSIC_WINDOWED_WIDTH 640   /* the screen of an application with windows of the window system: the 13-inch colour Mac's */
@@ -58,9 +87,14 @@ int classic_screen_wanted(enum classic_setting app, enum classic_setting global,
 int classic_screen_parse_size(const char *spec, int *width, int *height);
 
 /* The size of the main screen from the application's ClassicScreenSize.<creator> (app) and the global ClassicScreenSize (global), each
-   a string or NULL: the first that classic_screen_parse_size accepts, else the default of the mode (512x342 for the classic screen,
-   640x480 otherwise). 1 when a setting gave it. *width and *height are 0 and 0 for "display". */
-int classic_screen_pick_size(const char *app, const char *global, int classic_screen, int *width, int *height);
+   a string or NULL: the first that classic_screen_parse_size accepts ("auto" for an application stops there), else the default of the mode (512x342
+   for the classic screen of a 68K application that is not colour_era, 640x480 otherwise: a PowerPC application's classic screen is that size too).
+   1 when a setting gave it. *width and *height are 0 and 0 for "display". */
+int classic_screen_pick_size(const char *app, const char *global, int classic_screen, int powerpc, int colour_era, int *width, int *height);
+
+/* Whether a 68K application whose screen has this depth is taken to be of the time of colour, for the default size: depth 4 and more, which
+   Automatic gives by the same evidence as its depth and an explicit depth setting gives by itself (GUESS S2) */
+int classic_screen_colour_era_depth(int depth);
 
 /* The scale from the application's setting (app) and the global one (global), each 1 to 4, or 0 for none or an invalid one: the
    first valid one, else CLASSIC_SCREEN_SCALE. */
@@ -70,12 +104,29 @@ int classic_screen_pick_scale(int app, int global);
    Finder information of the file, else the owner of the application's BNDL resource; 0 when none is known. */
 uint32_t classic_screen_creator(const char *path, const struct cfm_file *file, const struct cfm_host *host);
 
+/* A depth of ClassicScreenDepth: 1, 2, 4, 8, 16 or 32 */
+int classic_screen_valid_depth(int depth);
+
+/* The text of a ClassicScreenDepth setting: its depth when classic_screen_valid_depth takes it, CLASSIC_DEPTH_AUTOMATIC for "auto" or
+   an empty string, 0 for anything else */
+int classic_screen_parse_depth(const char *spec);
+
+/* Automatic's depth of a 68K application: 8 when its resource file shows colour (colour_evidence) else 1 (a SIZE resource is no evidence) */
+int classic_screen_auto_depth(int colour_evidence);
+
+/* The line the launcher prints when Automatic chose the depth of a 68K application: the program's name, its creator code, the depth,
+   the reason (evidence: the colour resources found, as text, or empty) and where to choose another. The length snprintf gives. */
+int classic_screen_depth_note(char *text, size_t size, const char *name, uint32_t creator, int depth, const char *evidence, int width, int height,
+	int size_set);
+
 /* Decides for the application whose resource file is the current one, and starts the classic screen (titled name) when it is
    wanted; otherwise gives the main screen its size (above) when that is not the host display's. Before the application runs and
    before anything asks the display for its size. lowmem (the host address of the application's low memory, or NULL) gets
    MBarHeight and DeskPattern of the classic screen. Nonzero when the classic screen was started.
-   Nothing happens in a host without the routines (the host tests). */
+   *depth_out (when not NULL) gets the depth of the main screen: for a 68K application the one InitGraf is to set (the setting, or
+   Automatic's, whose line goes to log when log is not NULL), for a PowerPC application the setting's, which is set here, or 0 when
+   the screen keeps the display's depth. Nothing happens in a host without the routines (the host tests), and *depth_out is 0. */
 int classic_screen_choose(const char *path, const struct cfm_file *file, const struct cfm_host *host, const char *name,
-	uint8_t *lowmem);
+	uint8_t *lowmem, int powerpc, FILE *log, int *depth_out);
 
 #endif

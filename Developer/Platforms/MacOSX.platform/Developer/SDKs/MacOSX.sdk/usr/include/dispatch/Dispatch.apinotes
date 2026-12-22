@@ -111,6 +111,9 @@ Functions:
 - Name: dispatch_queue_create
   SwiftName: 'DispatchQueue.init(__label:attr:)'
   SwiftPrivate: true
+- Name: dispatch_workloop_create_inactive
+  SwiftName: 'OS_dispatch_workloop.init(__inactiveLabel:)'
+  SwiftPrivate: true
 - Name: dispatch_get_global_queue
   SwiftPrivate: true
 - Name: dispatch_queue_create_with_target

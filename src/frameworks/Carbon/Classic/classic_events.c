@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The classic Event Manager's low-level calls (see classic_events.h). Sources: Inside Macintosh: Macintosh Toolbox Essentials,
-   ch. 2 Event Manager; the choices it leaves open are GUESS.tsv C40 to C44. */
+   ch. 2 Event Manager; the choices it leaves open are GUESS.tsv C40, C41 and C150 to C152. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

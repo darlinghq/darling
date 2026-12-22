@@ -21,13 +21,7 @@ _Static_assert((int)CFM_M68K_RES_NONE == (int)CFM68K_RESULT_NONE
 	&& (int)CFM_M68K_RES_STACK == (int)CFM68K_RESULT_STACK, "CFM68K result kind mismatch");
 #endif
 
-/* Supplemental descriptors verified against Darling headers (Navigation.h, Threads.h, cfm_bridge.c, rung 2). */
-static const struct cfm_m68k_slot_desc nav_dlg_slots[] = {
-	{ "dialogOptions", "NavDialogOptions *", CFM_M68K_KIND_INT, 0, 4, 0, 4, 0 },
-};
-static const struct cfm_m68k_slot_desc nav_reply_slots[] = {
-	{ "reply", "NavReplyRecord *", CFM_M68K_KIND_INT, 0, 4, 0, 4, 0 },
-};
+/* Supplemental descriptors verified against Darling headers (Threads.h, cfm_bridge.c, rung 2). */
 static const struct cfm_m68k_slot_desc dispose_thread_slots[] = {
 	{ "threadToDump", "ThreadID", CFM_M68K_KIND_INT, 6, 4, 0, 4, 0 },
 	{ "threadResult", "void *", CFM_M68K_KIND_INT, 2, 4, 0, 4, 0 },
@@ -48,14 +42,6 @@ static const struct {
 	struct cfm_m68k_import_desc imp;
 	const struct cfm_m68k_slot_desc *slots;
 } supplemental_imports[] = {
-	{ "NavigationLib", { "NavGetDefaultDialogOptions", 0, 1, 6, 4, 0, CFM_M68K_CONV_PASCAL,
-		CFM_M68K_RES_STACK, 2, 4, 2, 0, 0, 0 }, nav_dlg_slots },
-	{ "NavigationLib", { "NavLoad", 0, 0, 2, 0, 0, CFM_M68K_CONV_PASCAL,
-		CFM_M68K_RES_STACK, 2, 0, 2, 0, 0, 0 }, NULL },
-	{ "NavigationLib", { "NavUnload", 0, 0, 2, 0, 0, CFM_M68K_CONV_PASCAL,
-		CFM_M68K_RES_STACK, 2, 0, 2, 0, 0, 0 }, NULL },
-	{ "NavigationLib", { "NavDisposeReply", 0, 1, 6, 4, 0, CFM_M68K_CONV_PASCAL,
-		CFM_M68K_RES_STACK, 2, 4, 2, 0, 0, 0 }, nav_reply_slots },
 	{ "ThreadsLib", { "DisposeThread", 0, 3, 12, 10, 0, CFM_M68K_CONV_PASCAL,
 		CFM_M68K_RES_STACK, 2, 10, 2, 0, 0, 0 }, dispose_thread_slots },
 	{ "ThreadsLib", { "YieldToAnyThread", 0, 0, 2, 0, 0, CFM_M68K_CONV_PASCAL,
@@ -131,6 +117,10 @@ static int lookup_marshal(const struct cfm_m68k *m, const char *library, const c
 			}
 		}
 	}
+	/* Darling's NavigationLib functions take records of Darling's layout, larger than the 68k records, and the dispatch hands a
+	   pointer argument over as the raw guest address, so only an extra_imports table that names the symbol may serve the library */
+	if (strcmp(library, "NavigationLib") == 0)
+		return 0;
 	for (i = 0; i < sizeof supplemental_imports / sizeof supplemental_imports[0]; i++) {
 		if (strcmp(supplemental_imports[i].library, library) == 0
 			&& strcmp(supplemental_imports[i].imp.name, symbol) == 0) {
@@ -146,7 +136,9 @@ static int lookup_marshal(const struct cfm_m68k *m, const char *library, const c
 		const struct classic_cfm68k_import *found = bsearch(symbol, classic_cfm68k_imports,
 			sizeof classic_cfm68k_imports / sizeof classic_cfm68k_imports[0],
 			sizeof classic_cfm68k_imports[0], cmp_classic_import);
-		if (found != NULL) {
+		/* nor may a NavigationLib row serve an import that names another library, or that one in another case (G1b-8 in
+		   tools/classic-gen/cfm68k.py) */
+		if (found != NULL && strcmp(found->library, "NavigationLib") != 0) {
 			if (found->nslots > CFM_M68K_MAX_ARGS)
 				return 0;
 			out->imp.name = found->name;

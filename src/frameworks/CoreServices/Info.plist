@@ -6647,6 +6647,30 @@
 		</dict>
 		<dict>
 			<key>UTTypeConformsTo</key>
+			<string>com.apple.ios-device</string>
+			<key>UTTypeDescription</key>
+			<string>HomePod</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.apple.homepod</string>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<string>com.apple.device</string>
+			<key>UTTypeDescription</key>
+			<string>Apple Vision Pro</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.apple.visionpro</string>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<string>com.apple.visionpro</string>
+			<key>UTTypeDescription</key>
+			<string>Apple Vision Pro</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.apple.vision-pro</string>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
 			<string>com.apple.device</string>
 			<key>UTTypeDescription</key>
 			<string>AirPort Express</string>
@@ -7513,6 +7537,211 @@
 			<string>Active Webpage</string>
 			<key>UTTypeIdentifier</key>
 			<string>com.apple.active-webpage</string>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<string>com.apple.dynamic-island-iphone</string>
+			<key>UTTypeDescription</key>
+			<string>iPhone 16 Pro</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.apple.iphone-16-pro-1</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>com.apple.device-model-code</key>
+				<array>
+					<string>D93AP</string>
+					<string>iPhone17,1</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<string>com.apple.homebuttonless-iphone</string>
+			<key>UTTypeDescription</key>
+			<string>iPhone</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.apple.dynamic-island-iphone</string>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>com.apple.homebuttonless-device</string>
+				<string>com.apple.iphone</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>iPhone</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.apple.homebuttonless-iphone</string>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.apple.homebuttonless-device</string>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<string>com.apple.dynamic-island-iphone</string>
+			<key>UTTypeDescription</key>
+			<string>iPhone 16 Pro</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.apple.iphone-16-pro-2</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>com.apple.device-model-code</key>
+				<array>
+					<string>D93AP</string>
+					<string>iPhone17,1</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<string>com.apple.dynamic-island-iphone</string>
+			<key>UTTypeDescription</key>
+			<string>iPhone 16 Pro</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.apple.iphone-16-pro-4</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>com.apple.device-model-code</key>
+				<array>
+					<string>D93AP</string>
+					<string>iPhone17,1</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<string>com.apple.dynamic-island-iphone</string>
+			<key>UTTypeDescription</key>
+			<string>iPhone 16 Pro</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.apple.iphone-16-pro-5</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>com.apple.device-model-code</key>
+				<array>
+					<string>D93AP</string>
+					<string>iPhone17,1</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<string>com.apple.dynamic-island-iphone</string>
+			<key>UTTypeDescription</key>
+			<string>iPhone 17</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.apple.com.apple.iphone-17-2</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>com.apple.device-model-code</key>
+				<array>
+					<string>V57AP</string>
+					<string>iPhone18,3</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<string>com.apple.homebuttonless-ipad</string>
+			<key>UTTypeDescription</key>
+			<string>iPad Pro (11-inch) (4th generation)</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.apple.ipad-pro-11-4th-1</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>com.apple.device-model-code</key>
+				<array>
+					<string>J617AP</string>
+					<string>J618AP</string>
+					<string>J619AP</string>
+					<string>iPad14,3</string>
+					<string>iPad14,4</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>com.apple.homebuttonless-device</string>
+				<string>com.apple.ipad</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>iPad</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.apple.homebuttonless-ipad</string>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<string>com.apple.homebuttonless-ipad</string>
+			<key>UTTypeDescription</key>
+			<string>iPad Pro (11-inch) (4th generation)</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.apple.ipad-pro-11-4th-2</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>com.apple.device-model-code</key>
+				<array>
+					<string>J617AP</string>
+					<string>J618AP</string>
+					<string>J619AP</string>
+					<string>iPad14,3</string>
+					<string>iPad14,4</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>com.apple.macbookpro-16</string>
+				<string>com.apple.macbookpro-2021</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>MacBook Pro</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.apple.macbookpro-16-2021</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>com.apple.device-model-code</key>
+				<array>
+					<string>MacBookPro18,1</string>
+					<string>MacBookPro18,2</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<string>com.apple.macbookpro</string>
+			<key>UTTypeDescription</key>
+			<string>MacBook Pro</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.apple.macbookpro-16</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>com.apple.device-model-code</key>
+				<array>
+					<string>MacBookPro16,1</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>com.apple.mac.notched-laptop</string>
+				<string>com.apple.macbookpro</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>MacBook Pro</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.apple.macbookpro-2021</string>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<string>com.apple.mac.laptop</string>
+			<key>UTTypeDescription</key>
+			<string>Laptop</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.apple.mac.notched-laptop</string>
 		</dict>
 	</array>
 	<key>UTImportedTypeDeclarations</key>
@@ -10190,4 +10419,3 @@
 	</array>
 </dict>
 </plist>
-Command: 

@@ -91,6 +91,7 @@ enum : DescType {
 	typeBookmarkData = 'bmrk',
 	typeApplicationBundleID = 'bund',
 	typeKernelProcessID = 'kpid',
+	typeProcessSerialNumber = 'psn ',
 	typeAEList = 'list',
 	typeAERecord = 'reco',
 	typeAppleEvent = 'aevt',
