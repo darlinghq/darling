@@ -177,6 +177,14 @@ static NSString *FinderFolderKey(NSURL *url)
 
 - (void)openItem:(NSURL *)item inWindow:(FinderWindowController *)controller
 {
+    // An alias stands for its original
+    NSURL *original = [FinderItemActions originalOfItem:item error:NULL];
+    if (original == nil) {
+        [NSApp activateIgnoringOtherApps:YES];
+        [[FinderItemActions alertForMissingOriginalOf:item] runModal];
+        return;
+    }
+    item = original;
     if ([self opensAsFolder:item]) {
         FinderWindowController *existing = [self windowForFolder:item create:NO];
         if (existing != nil && existing != controller) {
@@ -289,6 +297,9 @@ static NSString *FinderFolderKey(NSURL *url)
     [file addItemWithTitle:@"Get Info" action:@selector(getInfo:) keyEquivalent:@"i"];
     [file addItemWithTitle:@"Rename" action:@selector(rename:) keyEquivalent:@""];
     [file addItemWithTitle:@"Duplicate" action:@selector(duplicate:) keyEquivalent:@"d"];
+    [file addItemWithTitle:@"Compress" action:@selector(compress:) keyEquivalent:@""];
+    NSMenuItem *alias = [file addItemWithTitle:@"Make Alias" action:@selector(makeAlias:) keyEquivalent:@"a"];
+    alias.keyEquivalentModifierMask = NSEventModifierFlagControl | NSEventModifierFlagCommand;
     [file addItem:[NSMenuItem separatorItem]];
     [file addItemWithTitle:@"Move to Trash" action:@selector(moveToTrash:)
              keyEquivalent:[NSString stringWithFormat:@"%C", (unichar) NSBackspaceCharacter]];

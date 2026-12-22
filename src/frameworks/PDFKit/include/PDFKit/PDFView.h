@@ -23,6 +23,14 @@
 PDFKIT_EXPORT NSNotificationName const PDFViewDocumentChangedNotification;
 PDFKIT_EXPORT NSNotificationName const PDFViewPageChangedNotification;
 PDFKIT_EXPORT NSNotificationName const PDFViewSelectionChangedNotification;
+PDFKIT_EXPORT NSNotificationName const PDFViewAnnotationHitNotification API_AVAILABLE(macos(10.4));
+PDFKIT_EXPORT NSNotificationName const PDFViewAnnotationWillHitNotification API_AVAILABLE(macos(10.4));
+PDFKIT_EXPORT NSNotificationName const PDFViewChangedHistoryNotification API_AVAILABLE(macos(10.4));
+PDFKIT_EXPORT NSNotificationName const PDFViewCopyPermissionNotification API_AVAILABLE(macos(10.4));
+PDFKIT_EXPORT NSNotificationName const PDFViewDisplayBoxChangedNotification API_AVAILABLE(macos(10.4));
+PDFKIT_EXPORT NSNotificationName const PDFViewDisplayModeChangedNotification API_AVAILABLE(macos(10.4));
+PDFKIT_EXPORT NSNotificationName const PDFViewPrintPermissionNotification API_AVAILABLE(macos(10.4));
+PDFKIT_EXPORT NSNotificationName const PDFViewScaleChangedNotification API_AVAILABLE(macos(10.4));
 
 // How a PDF view lays out the pages of its document.
 typedef NS_ENUM(NSInteger, PDFDisplayMode) {

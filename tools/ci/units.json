@@ -897,9 +897,12 @@
     }
   },
   "pack_version": "2",
+  "base": ["foundation", "security"],
   "shards": {
     "fw": 4,
+    "fw/4": 1,
     "cli": 2,
-    "runtime": 2
+    "cli/3": 1,
+    "cli/4": 1
   }
 }

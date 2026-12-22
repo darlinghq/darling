@@ -471,14 +471,18 @@ int main(void)
 		classic_get32(gm(MY_PORT + CLASSIC_GP_PORTBITS)) == IMAGE_AT
 		&& classic_get16(gm(MY_PORT + CLASSIC_GP_PORTBITS_ROWBYTES)) == 8
 		&& rect_is(MY_PORT + CLASSIC_GP_PORTBITS_BOUNDS, 0, 0, 32, 64));
-	/* a BitMap with no base address, or the rowBytes of a PixMap (the high bit), is not a BitMap of this trap: nothing changes */
+	/* a BitMap whose base address is still NIL goes into the record, where the program stores the address later, and gives the port nothing
+	   new to draw into; one with the rowBytes of a PixMap (the high bit) is not a BitMap of this trap: nothing changes */
 	classic_put32(gm(BITMAP_AT), 0);
 	call_ptr(0xA875, BITMAP_AT);
+	CHECK("SetPortBits records a BitMap with no base address without redirecting the drawing",
+		qd_state.pixels_calls == 1 && classic_get32(gm(MY_PORT + CLASSIC_GP_PORTBITS)) == 0);
 	classic_put32(gm(BITMAP_AT), IMAGE_AT + 16);
 	classic_put16(gm(BITMAP_AT + 4), 0x8008);
 	call_ptr(0xA875, BITMAP_AT);
-	CHECK("SetPortBits ignores a BitMap with no base address and one with the PixMap flag",
-		qd_state.pixels_calls == 1 && classic_get32(gm(MY_PORT + CLASSIC_GP_PORTBITS)) == IMAGE_AT);
+	CHECK("SetPortBits ignores a BitMap with the PixMap flag",
+		qd_state.pixels_calls == 1 && classic_get32(gm(MY_PORT + CLASSIC_GP_PORTBITS)) == 0);
+	classic_put32(gm(MY_PORT + CLASSIC_GP_PORTBITS), IMAGE_AT);
 	/* a CGrafPort keeps its own pixels (Darling's QuickDraw does the same for every window and world) */
 	classic_put16(gm(BITMAP_AT + 4), 8);
 	call_ptr(0xA873, MY_CPORT);

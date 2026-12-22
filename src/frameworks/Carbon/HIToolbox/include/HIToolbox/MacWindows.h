@@ -348,6 +348,7 @@ void SetWRefCon(WindowRef window, long data);
 // The picture the Window Manager draws in the content region instead of generating an update event (32-bit only, deprecated)
 void SetWindowPic(WindowRef window, PicHandle pic);
 PicHandle GetWindowPic(WindowRef window);
+SInt16 GetWVariant(WindowRef window);
 OSStatus SetThemeWindowBackground(WindowRef window, SInt16 brush, Boolean update);
 void BeginUpdate(WindowRef window);
 void EndUpdate(WindowRef window);

@@ -19,8 +19,20 @@ Run ```sudo strace -f -u $USER darling shell```, what is the output?
 Put the command output here!
 ```
 
-**``dmesg`` Output**
-Run ```dmesg | grep 'overlay\|darling'```
+**```darling status``` Output**
+Run ```darling status --json```
+```
+Put the command output here!
+```
+
+**```dserver.log```**
+Put the end of ```~/.darling/private/var/log/dserver.log``` here (or of the same file in your ```DPREFIX```), if it exists.
+```
+Put the log here!
+```
+
+**```dmesg``` Output**
+Run ```dmesg | grep overlay```
 ```
 Put the command output here!
 ```
@@ -32,4 +44,5 @@ What system are you running?
 | --- | --- |
 | Linux Kernel | X.Y.Z |
 | Distro | Distro X.Y |
-| Darling | Git Commit Hash |
+| Architecture | x86_64 or aarch64 |
+| Darling | Nightly build name or Git Commit Hash |

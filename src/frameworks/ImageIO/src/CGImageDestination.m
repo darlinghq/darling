@@ -11,6 +11,15 @@
 #include <objc/runtime.h>
 #include <stdint.h>
 
+// The strings are the ones Apple's library holds, read with dlsym.
+// Test: tests/src/imageio_format_constants.m
+const CFStringRef kCGImageDestinationDateTime = CFSTR("kCGImageDestinationDateTime");
+const CFStringRef kCGImageDestinationEncodeBaseIsSDR = CFSTR("kCGImageDestinationEncodeBaseIsSDR");
+const CFStringRef kCGImageDestinationEncodeToISOHDR = CFSTR("kCGImageDestinationEncodeToISOHDR");
+const CFStringRef kCGImageDestinationEncodeToSDR = CFSTR("kCGImageDestinationEncodeToSDR");
+const CFStringRef kCGImageDestinationEncodeTonemapMode = CFSTR("kCGImageDestinationEncodeTonemapMode");
+const CFStringRef kCGImageDestinationOrientation = CFSTR("kCGImageDestinationOrientation");
+
 // Set on a destination (associated object) when an image could not be added; Finalize then fails.
 static char ImageIOFailureKey;
 

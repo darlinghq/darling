@@ -13,6 +13,6 @@ ARG='-S'
 if [ -e "../darling_${UPSTREAM_VERSION}.orig.tar.xz" ]; then
 rm ../darling_${UPSTREAM_VERSION}.orig.tar.xz
 fi
-tar -cJf ../darling_${UPSTREAM_VERSION}.orig.tar.xz .
+tar --exclude=.git -cJf ../darling_${UPSTREAM_VERSION}.orig.tar.xz .
 
 debuild --no-lintian -us -uc -S ${ARG}

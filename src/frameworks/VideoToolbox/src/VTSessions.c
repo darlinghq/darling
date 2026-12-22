@@ -39,6 +39,20 @@
 #include <string.h>
 #include <stdbool.h>
 
+// The strings are the ones Apple's library holds, read with dlsym.
+// Test: tests/src/videotoolbox_key_constants.m
+const CFStringRef kVTPropertyDocumentationKey = CFSTR("Documentation");
+const CFStringRef kVTPropertyReadWriteStatusKey = CFSTR("ReadWriteStatus");
+const CFStringRef kVTPropertyReadWriteStatus_ReadOnly = CFSTR("ReadOnly");
+const CFStringRef kVTPropertyReadWriteStatus_ReadWrite = CFSTR("ReadWrite");
+const CFStringRef kVTPropertyShouldBeSerializedKey = CFSTR("ShouldBeSerialized");
+const CFStringRef kVTPropertySupportedValueMaximumKey = CFSTR("SupportedValueMaximum");
+const CFStringRef kVTPropertySupportedValueMinimumKey = CFSTR("SupportedValueMinimum");
+const CFStringRef kVTPropertyTypeKey = CFSTR("PropertyType");
+const CFStringRef kVTPropertyType_Boolean = CFSTR("Boolean");
+const CFStringRef kVTPropertyType_Enumeration = CFSTR("Enumeration");
+const CFStringRef kVTPropertyType_Number = CFSTR("Number");
+
 extern int darling_avcodec_available(void);
 extern int darling_avutil_available(void);
 extern int darling_swscale_available(void);
