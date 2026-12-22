@@ -149,10 +149,19 @@ static void fxo_opens(struct fxo *f, const char *name, unsigned block, int async
 	fxo_close(f, block + 24);
 }
 
+/* A new block with the reference number of the file that block has open */
+static unsigned fxo_refblock(struct fxo *f, unsigned block)
+{
+	unsigned at = fxo_block(f, 0, 0);
+
+	fxo_step(f, FXO_COPYH, 0, at + 24, block + 24, 0, 0, "any", 0, "copy");
+	return at;
+}
+
 static void fxo_scenario(struct fxo *f)
 {
 	enum { TEXT = 0x54455854, TTXT = 0x74747874, FBSY = -47, DUPFN = -48, FNF = -43, NSV = -35, PARAM = -50, NSDRV = -56, AFPDENIED = -5000,
-		RFNUM = -51, BAD_VREF = -999, CLOSED_WD = -32700 };
+		RFNUM = -51, BAD_VREF = -999, CLOSED_WD = -32730 };
 	static const char *const opens_sync[] = { "PBOpenRFSync", "PBOpenDFSync" };
 	static const char *const opens_async[] = { "PBOpenAsync", "PBOpenRFAsync", "PBOpenDFAsync", "PBHOpenAsync", "PBHOpenRFAsync",
 		"PBHOpenDFAsync", "PBHOpenDenyAsync", "PBHOpenRFDenyAsync" };
@@ -212,11 +221,11 @@ static void fxo_scenario(struct fxo *f)
 	b = fxo_block(f, t2, 0);
 	fxo_setp(f, b + 28, t1);
 	fxo_async(f, "PBRenameAsync", b, 0);
-	b = fxo_block(f, t1, 0);
-	fxo_async(f, "PBHGetFInfoAsync", b, 0);
-	fxo_async(f, "PBHSetFInfoAsync", b, 0);
-	fxo_async(f, "PBHSetFLockAsync", b, 0);
-	fxo_async(f, "PBHRstFLockAsync", b, 0);
+	/* a block of its own for each: the call that reads the Finder information answers the file number in ioDirID */
+	fxo_async(f, "PBHGetFInfoAsync", fxo_block(f, t1, 0), 0);
+	fxo_async(f, "PBHSetFInfoAsync", fxo_block(f, t1, 0), 0);
+	fxo_async(f, "PBHSetFLockAsync", fxo_block(f, t1, 0), 0);
+	fxo_async(f, "PBHRstFLockAsync", fxo_block(f, t1, 0), 0);
 
 	/* the default volume and working directories */
 	b = fxo_block(f, 0, 0);
@@ -300,40 +309,45 @@ static void fxo_scenario(struct fxo *f)
 	path = fxo_string(f, ":old_dir:old_t2");
 	fxo_async(f, "PBHDeleteAsync", fxo_block(f, path, 0), 0);
 
-	/* an open file */
+	/* an open file: a block of its own for each call, with the reference number of the first */
 	b = fxo_block(f, t1, 0);
 	fxo_pb(f, "PBOpenDFSync", b, 0);
-	fxo_w(f, b + 28, 10);                       /* ioMisc: the end of file */
-	fxo_async(f, "PBSetEOFAsync", b, 0);
-	b2 = fxo_block(f, 0, 0);
-	fxo_step(f, FXO_COPYH, 0, b2 + 24, b + 24, 0, 0, "any", 0, "copy");
+	b2 = fxo_refblock(f, b);
+	fxo_w(f, b2 + 28, 10);                      /* ioMisc: the end of file */
+	fxo_async(f, "PBSetEOFAsync", b2, 0);
+	b2 = fxo_refblock(f, b);
 	fxo_async(f, "PBGetEOFAsync", b2, 0);
 	fxo_peekw(f, b2 + 28, "word", 10, "PBGetEOFAsync end of file");
-	fxo_h(f, b + 44, 1);                        /* ioPosMode: from the start */
-	fxo_w(f, b + 46, 0);
-	fxo_async(f, "PBSetFPosAsync", b, 0);
-	fxo_async(f, "PBGetFPosAsync", b, 0);
+	b2 = fxo_refblock(f, b);
+	fxo_h(f, b2 + 44, 1);                       /* ioPosMode: from the start, ioPosOffset 0 */
+	fxo_async(f, "PBSetFPosAsync", b2, 0);
+	fxo_async(f, "PBGetFPosAsync", fxo_refblock(f, b), 0);
 	memcpy(f->init + buf, "abcd", 4);
-	fxo_setp(f, b + 32, buf);
-	fxo_w(f, b + 36, 4);
-	fxo_h(f, b + 44, 1);
-	fxo_w(f, b + 46, 0);
-	fxo_async(f, "PBWriteAsync", b, 0);
-	fxo_peekw(f, b + 40, "word", 4, "PBWriteAsync ioActCount");
-	fxo_setp(f, b + 32, buf + 8);
-	fxo_h(f, b + 44, 1);
-	fxo_w(f, b + 46, 0);
-	fxo_async(f, "PBReadAsync", b, 0);
+	b2 = fxo_refblock(f, b);
+	fxo_setp(f, b2 + 32, buf);
+	fxo_w(f, b2 + 36, 4);
+	fxo_h(f, b2 + 44, 1);
+	fxo_async(f, "PBWriteAsync", b2, 0);
+	fxo_peekw(f, b2 + 40, "word", 4, "PBWriteAsync ioActCount");
+	b2 = fxo_refblock(f, b);
+	fxo_setp(f, b2 + 32, buf + 8);
+	fxo_w(f, b2 + 36, 4);
+	fxo_h(f, b2 + 44, 1);
+	fxo_async(f, "PBReadAsync", b2, 0);
 	fxo_peekw(f, buf + 8, "word", 0x61626364, "PBReadAsync data");
-	fxo_w(f, b + 36, 16);
-	fxo_async(f, "PBLockRangeAsync", b, 0);
-	fxo_async(f, "PBUnlockRangeAsync", b, 0);
-	fxo_async(f, "PBAllocateAsync", b, 0);
-	fxo_async(f, "PBAllocContigAsync", b, 0);
-	fxo_w(f, count, 16);
+	b2 = fxo_refblock(f, b);
+	fxo_w(f, b2 + 36, 16);
+	fxo_h(f, b2 + 44, 1);
+	fxo_async(f, "PBLockRangeAsync", b2, 0);
+	fxo_async(f, "PBUnlockRangeAsync", b2, 0);
+	fxo_async(f, "PBAllocateAsync", b2, 0);
+	/* Darling's File Manager has no contiguous space to give (dskFulErr), so these ask for none */
+	fxo_async(f, "PBAllocContigAsync", fxo_refblock(f, b), 0);
 	fxo_step(f, fxo_import(f, "AllocContig"), FXO_HALF | FXO_ADDR << 1, b + 24, count, 0, 0, "err", 0, "AllocContig");
-	fxo_async(f, "PBFlushFileAsync", b, 0);
-	fxo_async(f, "PBCloseAsync", b, 0);
+	fxo_peekw(f, count, "word", 0, "AllocContig count");
+	fxo_step(f, fxo_import(f, "AllocContig"), FXO_ADDR << 1, 999, count, 0, 0, "err", RFNUM, "AllocContig, no such file");
+	fxo_async(f, "PBFlushFileAsync", fxo_refblock(f, b), 0);
+	fxo_async(f, "PBCloseAsync", fxo_refblock(f, b), 0);
 
 	/* a file that is not there */
 	fxo_step(f, fxo_import(f, "OpenRF"), FXO_ADDR | FXO_ADDR << 2, nope, 0, ref, 0, "err", FNF, "OpenRF, missing");
