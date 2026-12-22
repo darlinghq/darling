@@ -26,8 +26,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @class AVAudioRoutingArbiter;
 
-// GUESS: the documentation gives no numbers; these follow its order of the cases.
-// Not to be merged before they are confirmed on macOS.
+// Numbers: macOS SDK, AVFAudio/AVAudioRoutingArbiter.h.
 typedef NS_ENUM(NSInteger, AVAudioRoutingArbitrationCategory)
 {
 	AVAudioRoutingArbitrationCategoryPlayback = 0,
@@ -37,6 +36,9 @@ typedef NS_ENUM(NSInteger, AVAudioRoutingArbitrationCategory)
 
 // Takes part in AirPods Automatic Switching. Darling has no such switching and never moves a headset here.
 @interface AVAudioRoutingArbiter : NSObject
+
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)new NS_UNAVAILABLE;
 
 @property (class, nonatomic, readonly) AVAudioRoutingArbiter *sharedRoutingArbiter;
 

@@ -23,12 +23,18 @@
 
 @implementation AVAudioRoutingArbiter
 
+// -init is unavailable to callers, so the shared arbiter has its own initializer.
+- (instancetype)initShared
+{
+	return [super init];
+}
+
 + (AVAudioRoutingArbiter *)sharedRoutingArbiter
 {
 	static AVAudioRoutingArbiter *arbiter;
 	static dispatch_once_t onceToken;
 	dispatch_once(&onceToken, ^{
-		arbiter = [[AVAudioRoutingArbiter alloc] init];
+		arbiter = [[AVAudioRoutingArbiter alloc] initShared];
 	});
 	return arbiter;
 }
