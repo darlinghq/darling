@@ -40,6 +40,19 @@ breaking a rule, stop and say so (see Section 10).
   guess silently.
 - Match documented error codes, return values, threading/reentrancy guarantees,
   and nullability contracts, not just the happy path.
+- **Do not report success for work that was not done.** A function that
+  cannot do its work yet returns a documented error. An application that is
+  told a call succeeded misbehaves later, far away from the cause, and that
+  is worse than a clear failure. This includes results that only look right,
+  such as returning a copy of the first path from an operation that combines
+  two. A stub that exists only so that programs can load must not return a
+  value that means success, and a comment says that it is a stub. A function
+  may do nothing if Darling has nothing for it to act on; say so in a comment.
+- **Describe the behavior in code comments, not the application.** State the
+  call and what the code has to provide, so that the comment holds for any
+  caller. The application that led to it belongs in the PR or the issue. Name
+  a program only where it is part of the evidence, such as the one that
+  defines a file format or wrote a test file.
 
 ## 2. Follow the macOS layering and dependency hierarchy
 
@@ -450,6 +463,8 @@ Stop and ask a maintainer instead of proceeding when:
 ## 11. PR checklist
 
 - [ ] Behavior follows public documentation/standards; no app-specific hacks
+- [ ] No function reports success for work it does not do; code comments
+      describe behavior, not the application that led to it (Section 1)
 - [ ] Implementation respects the macOS layering: built on the correct lower
       layer, fix placed at the right layer, no upward dependencies or cycles
 - [ ] Any undocumented behavior is isolated, marked with a self-contained
