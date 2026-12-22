@@ -141,5 +141,29 @@ IMAGEIO_EXTERN const CFStringRef kCGImagePropertyTIFFTransferFunction API_AVAILA
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyTIFFWhitePoint API_AVAILABLE(macos(10.4));
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyTIFFXPosition API_AVAILABLE(macos(14.4));
 IMAGEIO_EXTERN const CFStringRef kCGImagePropertyTIFFYPosition API_AVAILABLE(macos(14.4));
+IMAGEIO_EXTERN const CFStringRef kCGImageProperty8BIMDictionary API_AVAILABLE(macos(10.4));
+IMAGEIO_EXTERN const CFStringRef kCGImageProperty8BIMLayerNames API_AVAILABLE(macos(10.4));
+IMAGEIO_EXTERN const CFStringRef kCGImageProperty8BIMVersion API_AVAILABLE(macos(10.10));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyAPNGCanvasPixelHeight API_AVAILABLE(macos(10.15));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyAPNGCanvasPixelWidth API_AVAILABLE(macos(10.15));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyAPNGFrameInfoArray API_AVAILABLE(macos(10.15));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyAVISDictionary API_AVAILABLE(macos(13.0));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGIFCanvasPixelHeight API_AVAILABLE(macos(10.15));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGIFCanvasPixelWidth API_AVAILABLE(macos(10.15));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyGIFFrameInfoArray API_AVAILABLE(macos(10.15));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyHEICSCanvasPixelHeight API_AVAILABLE(macos(10.15));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyHEICSCanvasPixelWidth API_AVAILABLE(macos(10.15));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyHEICSFrameInfoArray API_AVAILABLE(macos(10.15));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyHEICSLoopCount API_AVAILABLE(macos(10.15));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyHEIFDictionary API_AVAILABLE(macos(13.0));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyOpenEXRAspectRatio API_AVAILABLE(macos(10.9));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyOpenEXRCompression API_AVAILABLE(macos(13.0));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyOpenEXRDictionary API_AVAILABLE(macos(10.9));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyWebPCanvasPixelHeight API_AVAILABLE(macos(11.0));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyWebPCanvasPixelWidth API_AVAILABLE(macos(11.0));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyWebPDelayTime API_AVAILABLE(macos(11.0));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyWebPFrameInfoArray API_AVAILABLE(macos(11.0));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyWebPLoopCount API_AVAILABLE(macos(11.0));
+IMAGEIO_EXTERN const CFStringRef kCGImagePropertyWebPUnclampedDelayTime API_AVAILABLE(macos(11.0));
 
 #endif /* _IMAGEIO_CGIMAGEPROPERTIES_H_ */
