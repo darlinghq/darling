@@ -3212,12 +3212,24 @@ static bool isMouseUp(UInt32 kind)
 	return kind == kEventMouseUp;
 }
 
+// The action function to run for a tracking call that was given proc: (ControlActionUPP) -1 stands for the control's own action
+// function, the one in its record (Macintosh Toolbox Essentials, Control Manager, TrackControl). NULL when there is none to run,
+// also when the record holds -1, which leaves the tracking to the definition function.
+static ControlActionUPP actionFor(ControlRef c, ControlActionUPP proc)
+{
+	const ControlActionUPP defaultAction = (ControlActionUPP) -1L;
+
+	if (!proc || proc == defaultAction)
+		proc = c->action;
+	return proc == defaultAction ? NULL : proc;
+}
+
 static void callAction(ControlRef c, ControlActionUPP proc, ControlPartCode part)
 {
-	if (proc)
-		proc(c, part);
-	else if (c->action)
-		c->action(c, part);
+	ControlActionUPP run = actionFor(c, proc);
+
+	if (run)
+		run(c, part);
 }
 
 static void setHilite(ControlRef c, ControlPartCode part)
@@ -3409,7 +3421,7 @@ static ControlPartCode trackScrollBar(ControlRef c, CGPoint start, ControlPartCo
 {
 	CGPoint p = start;
 	UInt32 kind;
-	ControlActionUPP proc = action ? action : c->action;
+	ControlActionUPP proc = actionFor(c, action);
 
 	if (part == kControlIndicatorPart)
 	{
@@ -3502,7 +3514,7 @@ static ControlPartCode trackCustom(ControlRef c, CGPoint start, ControlPartCode 
 	{
 		if (inside)
 			callAction(c, action, part);
-		if (!nextMouseEvent(c, (action || c->action) ? 0.03 : kEventDurationForever, &kind, &p))
+		if (!nextMouseEvent(c, actionFor(c, action) ? 0.03 : kEventDurationForever, &kind, &p))
 			break;
 		if (kind == 0)
 			continue;
