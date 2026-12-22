@@ -304,6 +304,24 @@ bool fsMakeFileOfSidecar(const std::string& path)
 	return true;
 }
 
+// Whether a partial pathname (it starts with a colon) that comes with a volume reference number and directory ID 0 starts at the
+// root directory of the volume. Inside Macintosh: Files (the definition of a partial pathname) has a volume reference number
+// name the root directory as the start of one. macOS 10.14.4 starts it at the default directory when that is on the volume and
+// answers fnfErr for a path that is only valid from the root (black-box observation, i386), so the root is used only when the
+// first name of the path is missing from the default directory and present in the root: nothing that 10.14.4 finds changes.
+// Test: tests/m68k-classic/vpath1
+static bool startsAtVolumeRoot(SInt16 vRefNum, const std::string& base, const std::string& partial)
+{
+	const size_t next = partial.find(':', 1);
+	const std::string first = partial.substr(1, next == std::string::npos ? std::string::npos : next - 1);
+	FSVolume vol;
+	struct stat st;
+	if (first.empty() || volumeOfRefNum(vRefNum, vol) != noErr)
+		return false;
+	const std::string name = bsdNameOfHFSName(first);
+	return !fsStatOrSidecar(normalizePath(base + "/" + name), &st) && fsStatOrSidecar(normalizePath(vol.mountPoint + "/" + name), &st);
+}
+
 OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& out)
 {
 	std::string base;
@@ -365,6 +383,11 @@ OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& 
 			return err;
 		current = base;
 		FSVolume vol;
+		if (dirID == 0 && vRefNum < 0 && startsAtVolumeRoot(vRefNum, base, n))
+		{
+			if (volumeOfRefNum(vRefNum, vol) == noErr)
+				current = base = vol.mountPoint;
+		}
 		if (fsVolumeForPath(base, vol))
 			root = vol.mountPoint;
 	}
