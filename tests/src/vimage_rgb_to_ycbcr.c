@@ -180,6 +180,191 @@ static const uint64_t DATA_HASH[16][7] = {
 };
 
 // Apple's bytes.
+static const uint64_t ODD_HASH[16][24] = {
+    { // ARGB8888To422CbYpCrYp8
+        0xae086a8ef997a68eULL, 0x45c362a603716b65ULL, 0x5bcfe9d4efcb5d03ULL, 0xe72565ff5a0089b9ULL, },
+    { // ARGB8888To422YpCbYpCr8
+        0x1d2a67c6519da088ULL, 0x4ba8496149a69845ULL, 0x3729d56a410c57fbULL, 0x9c573a650444c491ULL, },
+    { // ARGB8888To422CbYpCrYp8_AA8
+        0x1518143eb251af25ULL, 0xcebf3a9e58e9f9b9ULL, 0x83df6944b33b4841ULL, 0x120fd9f7b46b6228ULL, },
+    { // ARGB8888To444AYpCbCr8
+        0, },
+    { // ARGB8888To444CbYpCrA8
+        0, },
+    { // ARGB8888To444CrYpCb8
+        0, },
+    { // ARGB8888To420Yp8_Cb8_Cr8
+        0x45a890bc919c317aULL, 0x228f47cf8d7698c9ULL, 0xb76537c1a6b1f891ULL, 0xd70ba58bf454968fULL,
+        0x55a1ce3d2aa259d4ULL, 0xae8c93a29424c019ULL, 0x7dca32d88fdbf08dULL, 0xb3afc8c876d6c240ULL,
+        0x131e3aadb9664f8cULL, 0xdc5134d540bf383dULL, 0xc6356f50fb017fd5ULL, 0x81ff0ad4de00a490ULL, },
+    { // ARGB8888To420Yp8_CbCr8
+        0x5f103be73e0b017aULL, 0xaa43f6f053789bc9ULL, 0x2a1892e4ad78bdffULL, 0x07ac2ab74b534401ULL,
+        0xc120d535739ef3faULL, 0x205e4fc31857c587ULL, 0x2b10ef9c82c0736dULL, 0x7acc50c9478de85aULL,
+        0x2fb631ce7a88befcULL, 0xe5d51e3d4ebea6e1ULL, 0xb6341874041f0c39ULL, 0x5a74a7c4592143b0ULL, },
+    { // ARGB8888To444AYpCbCr16
+        0, },
+    { // ARGB16UTo444AYpCbCr16
+        0, },
+    { // ARGB8888To444CrYpCb10
+        0, },
+    { // ARGB16Q12To444CrYpCb10
+        0, },
+    { // ARGB8888To422CrYpCbYpCbYpCbYpCrYpCrYp10
+        0xd20d08d9a7a6fe45ULL, 0xe1631a0d29e8abaaULL, 0xaa13d84f9ee98ec8ULL, 0xcaa6a64cc9e6ee4fULL,
+        0x990ade8085ede4a5ULL, 0xc0f7ada278a3164bULL, 0x22772e4b305a9d7bULL, 0xafe268561bc2224aULL, },
+    { // ARGB16Q12To422CrYpCbYpCbYpCbYpCrYpCrYp10
+        0xe2faf24a26dd3198ULL, 0xbc1999558c2d74ebULL, 0x79d7ecae610ef969ULL, 0x6fe4577c8212023fULL,
+        0x5fee3cced26ac7d3ULL, 0x4082284d03f34d83ULL, 0x82bacfce0f30a9ddULL, 0x3e644a96385a9313ULL, },
+    { // ARGB8888To422CbYpCrYp16
+        0xd69b1e0324438ec8ULL, 0x9e540e395189eddcULL, 0xca7beca35face58aULL, 0xbd61031303511fddULL, },
+    { // ARGB16UTo422CbYpCrYp16
+        0xf9c09409acb090b2ULL, 0x44fbcc43b6e89e29ULL, 0x700cf665069486f6ULL, 0x4ba807b9c15c4cbcULL, },
+};
+
+// Apple's, except ours where Apple writes past the described pixels.
+static const uint64_t GEOMETRY_HASH[16][34] = {
+    { // ARGB8888To422CbYpCrYp8
+        0xcbe3262620ee4cc7ULL, 0xcbe3262620ee4cc7ULL, 0x08553dd863080650ULL, 0xeb1583f34d89a43bULL,
+        0xf750b5a3b7e21b1bULL, 0x87593ff22ff5c48fULL, 0x851655ceb9de81adULL, 0xa7dcdc840e5c865bULL,
+        0xc305d0a3c199aaadULL, 0xcbe3262620ee4cc7ULL, 0xcbe3262620ee4cc7ULL, 0xb9c09abc812e9569ULL,
+        0xde28fb2c9945da6eULL, 0x4c597d14f3669a09ULL, 0x6f2d6fc81a5db659ULL, 0x6f2d6fc81a5db659ULL,
+        0x6f2d6fc81a5db659ULL, 0x589266f0b575c74dULL, 0xe2e353ce31947283ULL, 0xb5260909a60ab07dULL, },
+    { // ARGB8888To422YpCbYpCr8
+        0xcbe3262620ee4cc7ULL, 0xcbe3262620ee4cc7ULL, 0xd3f3610e16312ee3ULL, 0x8e4d8ec4972ea1f9ULL,
+        0x60340b41e1a7ca6dULL, 0xb6b821b621e265f7ULL, 0x470a1df12724bf35ULL, 0xcdfada6d023687d5ULL,
+        0xba7ce0215b63388cULL, 0xcbe3262620ee4cc7ULL, 0xcbe3262620ee4cc7ULL, 0x00f4e3da082a0416ULL,
+        0xbfcc22bfb8686972ULL, 0x0bd665bd3cce9285ULL, 0x6f2d6fc81a5db659ULL, 0x6f2d6fc81a5db659ULL,
+        0x6f2d6fc81a5db659ULL, 0x8e5c21e55dbf65c1ULL, 0x007ca3da73a015b7ULL, 0x265a92e2c631ba33ULL, },
+    { // ARGB8888To422CbYpCrYp8_AA8
+        0x668879bb6df7b27dULL, 0x668879bb6df7b27dULL, 0x5d47eba6c2155220ULL, 0xe97b81aa5f27d875ULL,
+        0x7d6de39cd7d88980ULL, 0xa0a4f5845354f44fULL, 0x4edde651c5914232ULL, 0x06c1155c85e4d401ULL,
+        0xbd865ce6319378b5ULL, 0x668879bb6df7b27dULL, 0x668879bb6df7b27dULL, 0xf98deb2b70935fd7ULL,
+        0xebd656ac133b907cULL, 0x1be8ab5652d1eb37ULL, 0x3790d18f14890421ULL, 0x32bebfa37e11b9c7ULL,
+        0xde478d261276934bULL, 0xe97b81aa5f27d875ULL, 0xcc9734120031828fULL, 0x01d1bd7eefb89c41ULL,
+        0xde478d261276934bULL, 0xaf0aecc4d71c36cfULL, 0xaf0aecc4d71c36cfULL, 0xaf0aecc4d71c36cfULL,
+        0x4e4fe3e800379269ULL, 0xab0a30a79dd6fafaULL, 0x2a845264c9c4d5adULL, },
+    { // ARGB8888To444AYpCbCr8
+        0xcbe3262620ee4cc7ULL, 0xcbe3262620ee4cc7ULL, 0x99b1583c93bb637dULL, 0x193d527b6e631d57ULL,
+        0x4765be5d7fd33154ULL, 0x01e250600279305eULL, 0x787438c16fbf0608ULL, 0x8831789501d1b623ULL,
+        0x40f310b5a06d8f90ULL, 0xcbe3262620ee4cc7ULL, 0xcbe3262620ee4cc7ULL, 0xc4cac473940bcf70ULL,
+        0x3c1e8a7bb06b4440ULL, 0x07da3f4f916de3b0ULL, 0x6f2d6fc81a5db659ULL, 0x6f2d6fc81a5db659ULL,
+        0x6f2d6fc81a5db659ULL, 0xb3822ab218fc8382ULL, 0x24ba9f330fc7e418ULL, 0x4b3ccb721f305f0eULL, },
+    { // ARGB8888To444CbYpCrA8
+        0xcbe3262620ee4cc7ULL, 0xcbe3262620ee4cc7ULL, 0x7509b092e2fb180eULL, 0xcc22fa2309fd4c60ULL,
+        0x572b60d17e29a99bULL, 0x9aa522db241e55fcULL, 0x7f9ff65e20b0758aULL, 0xe886568d013a722dULL,
+        0x4c86cd32d097f375ULL, 0xcbe3262620ee4cc7ULL, 0xcbe3262620ee4cc7ULL, 0xe1dfdeaee952a27cULL,
+        0xca01cf01e88a45e0ULL, 0xe977a749881b360dULL, 0x6f2d6fc81a5db659ULL, 0x6f2d6fc81a5db659ULL,
+        0x6f2d6fc81a5db659ULL, 0xca80508fcd8f300dULL, 0x52c8d65d63b68615ULL, 0xa0982854207430dfULL, },
+    { // ARGB8888To444CrYpCb8
+        0xcbe3262620ee4cc7ULL, 0xcbe3262620ee4cc7ULL, 0x07d53aba49b4e044ULL, 0x2aaabbdb209bb624ULL,
+        0x22316780200ebe75ULL, 0x811028aceabd7d88ULL, 0x0d22ddb7d38c3a95ULL, 0x567a62ad3f050264ULL,
+        0x64deec6d95233e47ULL, 0xcbe3262620ee4cc7ULL, 0xcbe3262620ee4cc7ULL, 0x08a1e41eeaa61d8eULL,
+        0x67aedec74329f240ULL, 0x52e19a0f61afa9b2ULL, 0x6f2d6fc81a5db659ULL, 0x6f2d6fc81a5db659ULL,
+        0x6f2d6fc81a5db659ULL, 0xc4530fe7944b64bcULL, 0x9b6705fc221d6542ULL, 0xf2881339d770f7bbULL, },
+    { // ARGB8888To420Yp8_Cb8_Cr8
+        0x39617e96fd0e48c3ULL, 0x39617e96fd0e48c3ULL, 0x88e8bee91be383e2ULL, 0x8bb21c5dd65f504eULL,
+        0x33a9e9bf43859571ULL, 0xef59905a9c96fb12ULL, 0x0b5514785f4a4246ULL, 0xdbda1fcfaef965a7ULL,
+        0x90a5eed6d61d989dULL, 0x39617e96fd0e48c3ULL, 0x39617e96fd0e48c3ULL, 0x45b8d868fba00dbbULL,
+        0x16eac20786412f32ULL, 0x81438aba7f499980ULL, 0xb48f4cfdb3df41a7ULL, 0x25891b98038811bcULL,
+        0x7590208c84910aa8ULL, 0x8bb21c5dd65f504eULL, 0x2b440de975effed3ULL, 0x8af7693d50f92492ULL,
+        0x7590208c84910aa8ULL, 0xe305afdd2c41c2d6ULL, 0x90f35619181b2740ULL, 0xfe69bf4e2abd3eeaULL,
+        0x8bb21c5dd65f504eULL, 0x9df94dc16a1f35b4ULL, 0x3b62c2b26e053c4bULL, 0xfe69bf4e2abd3eeaULL,
+        0x45b41898f9aec5a5ULL, 0x45b41898f9aec5a5ULL, 0x45b41898f9aec5a5ULL, 0x4757373a9ed6d908ULL,
+        0x0a4fa213937c3b40ULL, 0x5d2a1d38aed7d12cULL, },
+    { // ARGB8888To420Yp8_CbCr8
+        0x668879bb6df7b27dULL, 0x668879bb6df7b27dULL, 0xd86bf5aedfc8ba16ULL, 0x6b56978efad3b3acULL,
+        0xc956af012fe03133ULL, 0x6331d2c12133f96dULL, 0x2be582163c5e0e8fULL, 0x711d8961bf252423ULL,
+        0x81a92981cb63ab21ULL, 0x668879bb6df7b27dULL, 0x668879bb6df7b27dULL, 0x515c728e885c3719ULL,
+        0xbe63aeddc410c9b8ULL, 0x4c5a3d4ec193b586ULL, 0xd504bf8d5189656eULL, 0xd5ab1c4df4658f96ULL,
+        0x0c9787d6c46fce60ULL, 0x6b56978efad3b3acULL, 0x743527caab4b35c8ULL, 0x21f8dba2cbabd1d3ULL,
+        0x956dd6f1ffacd15dULL, 0xaf0aecc4d71c36cfULL, 0xaf0aecc4d71c36cfULL, 0xaf0aecc4d71c36cfULL,
+        0x6380818279a805b3ULL, 0x88875abdfc57c527ULL, 0xdddc95157bb99713ULL, },
+    { // ARGB8888To444AYpCbCr16
+        0xcbe3262620ee4cc7ULL, 0xcbe3262620ee4cc7ULL, 0x23862a1705eb6da1ULL, 0x73ef5a119ab0c994ULL,
+        0x9a9db3406c3fb209ULL, 0xcfc45761db16b128ULL, 0x6d9484ed6a522269ULL, 0xbc6e2588caf79180ULL,
+        0xdd0fc1440893ecd4ULL, 0xcbe3262620ee4cc7ULL, 0xcbe3262620ee4cc7ULL, 0x777330cf92f982bdULL,
+        0x98a0654b35ccd71dULL, 0x838ed3f0b3f5ec77ULL, 0x6f2d6fc81a5db659ULL, 0x6f2d6fc81a5db659ULL,
+        0x6f2d6fc81a5db659ULL, 0xd64899fc0f93f1adULL, 0x1d474549677f50b6ULL, 0xf4a89ea70695bb35ULL, },
+    { // ARGB16UTo444AYpCbCr16
+        0xcbe3262620ee4cc7ULL, 0xcbe3262620ee4cc7ULL, 0x3501fd7283ff6457ULL, 0xec5c1908a74a3ffaULL,
+        0xe1151d56074d13e9ULL, 0x70b9d9550be90d7fULL, 0xf1cbe10f829bba55ULL, 0x2caa8ad587852dd1ULL,
+        0x66ea96962da393ceULL, 0xcbe3262620ee4cc7ULL, 0xcbe3262620ee4cc7ULL, 0x44af983eb49bdd0eULL,
+        0x0f29a34e3ebc8e61ULL, 0x29202eb764524bd2ULL, 0x6f2d6fc81a5db659ULL, 0x6f2d6fc81a5db659ULL,
+        0x6f2d6fc81a5db659ULL, 0xe3eb8b8c1662129bULL, 0x82e2423778e191eeULL, 0x9535959d663277dcULL, },
+    { // ARGB8888To444CrYpCb10
+        0xcbe3262620ee4cc7ULL, 0xcbe3262620ee4cc7ULL, 0x60468b27a664fa53ULL, 0x4899aa56c4bf85eaULL,
+        0x9abc5587bc240364ULL, 0x31896c2f75085e06ULL, 0xc491b15f104c2f97ULL, 0x4ff2b1ee048825bdULL,
+        0x70f3aa6f62da5c91ULL, 0xcbe3262620ee4cc7ULL, 0xcbe3262620ee4cc7ULL, 0x2eb4ebeb9498eb4eULL,
+        0xab3688a43856cf6eULL, 0x3a4a209f05129d63ULL, 0x6f2d6fc81a5db659ULL, 0x6f2d6fc81a5db659ULL,
+        0x6f2d6fc81a5db659ULL, 0xc2d78ca0d23b3483ULL, 0xed8f196d300f2275ULL, 0x2dd540934c453f8dULL, },
+    { // ARGB16Q12To444CrYpCb10
+        0xcbe3262620ee4cc7ULL, 0xcbe3262620ee4cc7ULL, 0xdb0bcbe56ceab1acULL, 0xee1119dd9bf6dc4cULL,
+        0x9ce4638d4763433cULL, 0x415c3f5e0f84c58aULL, 0x9fcfaef40da6f1baULL, 0x616aa53c03d334acULL,
+        0xdfa7480e2040300eULL, 0xcbe3262620ee4cc7ULL, 0xcbe3262620ee4cc7ULL, 0x80d90ce92be3ceefULL,
+        0xd44d3d50273965ccULL, 0x7621bc6e5f280decULL, 0x6f2d6fc81a5db659ULL, 0x6f2d6fc81a5db659ULL,
+        0x6f2d6fc81a5db659ULL, 0xe1a40715cc5e300cULL, 0x33d9fcc53715291dULL, 0xf2cb707af1a29a6dULL, },
+    { // ARGB8888To422CrYpCbYpCbYpCbYpCrYpCrYp10
+        0xcbe3262620ee4cc7ULL, 0xcbe3262620ee4cc7ULL, 0x21906cc887343b71ULL, 0x755882ffc56b097aULL,
+        0x1fa2684e3eb015aaULL, 0xd000fd37cf52205fULL, 0xc7370cf810c8ad78ULL, 0x360eb0fc32acfb20ULL,
+        0xd92c74ff9156c2efULL, 0xcbe3262620ee4cc7ULL, 0xcbe3262620ee4cc7ULL, 0xf14b049562631d12ULL,
+        0x2067b1d173dc8e2cULL, 0x7b74c38944c11153ULL, 0x6f2d6fc81a5db659ULL, 0x6f2d6fc81a5db659ULL,
+        0x6f2d6fc81a5db659ULL, 0x8ff2ec07e121fa92ULL, 0x3336d03962b12709ULL, 0x9eeba8c91ac28f3eULL, },
+    { // ARGB16Q12To422CrYpCbYpCbYpCbYpCrYpCrYp10
+        0xcbe3262620ee4cc7ULL, 0xcbe3262620ee4cc7ULL, 0x5eae384caee3836bULL, 0x9989be25fdcd0070ULL,
+        0xc873977329ba22cbULL, 0x8ff3739f16722543ULL, 0x4d5dfbf35936ad4cULL, 0x5cf29715b8d6b63dULL,
+        0x29a3032c300e6441ULL, 0xcbe3262620ee4cc7ULL, 0xcbe3262620ee4cc7ULL, 0x481b2578b171c761ULL,
+        0xde892df03c354497ULL, 0x77e59d11fdc13d81ULL, 0x6f2d6fc81a5db659ULL, 0x6f2d6fc81a5db659ULL,
+        0x6f2d6fc81a5db659ULL, 0xf4f0045026968c76ULL, 0x1161f168df9e5848ULL, 0x9650c9c0ef489244ULL, },
+    { // ARGB8888To422CbYpCrYp16
+        0xcbe3262620ee4cc7ULL, 0xcbe3262620ee4cc7ULL, 0x947861782a355851ULL, 0xc87a2dd1c528d0efULL,
+        0x7dbbd85a91c9940eULL, 0x93e941d065d01ee6ULL, 0xe450113c530764a2ULL, 0xce7b0e35bb9854e2ULL,
+        0xbb53dd1c71d1adf1ULL, 0xcbe3262620ee4cc7ULL, 0xcbe3262620ee4cc7ULL, 0x591e5f349a6d9e3eULL,
+        0x250533d0f809b282ULL, 0x402653ad756458c9ULL, 0x6f2d6fc81a5db659ULL, 0x6f2d6fc81a5db659ULL,
+        0x6f2d6fc81a5db659ULL, 0xe8c2108e2f363dc7ULL, 0xfb1429691840b45eULL, 0xb3f0c35ca63bdaccULL, },
+    { // ARGB16UTo422CbYpCrYp16
+        0xcbe3262620ee4cc7ULL, 0xcbe3262620ee4cc7ULL, 0xca65fb00546011e7ULL, 0x0252a71444c850f6ULL,
+        0xb7c8c75642c3f669ULL, 0x3a97b24069a7feb6ULL, 0xe14c3881e73daac3ULL, 0x83af154d7ffd6c8bULL,
+        0x3ea59ada027c6a56ULL, 0xcbe3262620ee4cc7ULL, 0xcbe3262620ee4cc7ULL, 0xae14b8ede41dc80cULL,
+        0x234952c5668cacf2ULL, 0x91c7e620acb3f5aeULL, 0x6f2d6fc81a5db659ULL, 0x6f2d6fc81a5db659ULL,
+        0x6f2d6fc81a5db659ULL, 0xe728cf15d9457e5cULL, 0xa6bed485ae7fe113ULL, 0x7fc1d458e4241a1aULL, },
+};
+
+// Apple's counts.
+static const int IN_PLACE[16][6] = {
+    { // ARGB8888To422CbYpCrYp8
+        0, 0, },
+    { // ARGB8888To422YpCbYpCr8
+        0, 0, },
+    { // ARGB8888To422CbYpCrYp8_AA8
+        0, 0, 0, 0, },
+    { // ARGB8888To444AYpCbCr8
+        0, 0, },
+    { // ARGB8888To444CbYpCrA8
+        0, 0, },
+    { // ARGB8888To444CrYpCb8
+        0, 0, },
+    { // ARGB8888To420Yp8_Cb8_Cr8
+        0, 0, 0, 0, 0, 0, },
+    { // ARGB8888To420Yp8_CbCr8
+        0, 0, 0, 0, },
+    { // ARGB8888To444AYpCbCr16
+        326, 320, },
+    { // ARGB16UTo444AYpCbCr16
+        0, 0, },
+    { // ARGB8888To444CrYpCb10
+        0, 0, },
+    { // ARGB16Q12To444CrYpCb10
+        0, 0, },
+    { // ARGB8888To422CrYpCbYpCbYpCbYpCrYpCrYp10
+        0, 0, },
+    { // ARGB16Q12To422CrYpCbYpCbYpCbYpCrYpCrYp10
+        0, 0, },
+    { // ARGB8888To422CbYpCrYp16
+        0, 0, },
+    { // ARGB16UTo422CbYpCrYp16
+        0, 0, },
+};
+
 // ---- the probes' generators and hash ----
 static uint64_t g_state;
 
@@ -201,6 +386,11 @@ static uint64_t fnv(uint64_t h, uint64_t value, int bytes) {
 }
 
 #define FNV_START 1469598103934665603ULL
+
+static void fill_random(uint8_t *p, size_t n) {
+    for (size_t i = 0; i < n; i++)
+        p[i] = (uint8_t)random32();
+}
 
 // ---- the probes' matrices and ranges ----
 static const vImage_ARGBToYpCbCrMatrix MATRIX[] = {     // 601, 709, custom, odd
@@ -362,10 +552,160 @@ static void test_data(int n) {
     free(image);
 }
 
+// ---- small buffers ----
+#define SLOT 4096
+
+typedef struct {
+    Buffers l;
+    uint8_t mem[4][SLOT];
+} Small;
+
+static void attach(Small *s, Buffers l, int fill) {
+    s->l = l;
+    for (int i = 0; i < l.count; i++) {
+        s->l.b[i].data = s->mem[i];
+        if (i)
+            memset(s->mem[i], fill, SLOT);
+    }
+}
+
+// The probe's 12 x 4 image with rows padded by 8 bytes, the destinations filled with 0xAA.
+static void gsetup(const Function *f, Small *s) {
+    attach(s, layout(f, 12, 4, 8), 0xAA);
+    seed(65);
+    fill_random(s->mem[0], SLOT);
+}
+
+// Odd sizes, rows padded by 64 bytes: every byte of every destination, so that nothing is written past the last
+// macropixel or block of a row, or past the last row (ours where Apple writes whole blocks).
+static void test_odd(int n) {
+    const Function *f = &FUNCTIONS[n];
+    const Format *format = f->format;
+    const int bw = format->bw, bh = format->bh;
+    if (bw == 1)
+        return;
+    const int six[8] = { 1, 2, 3, bw - 1, bw, bw + 1, 2 * bw - 1, 2 * bw + 1 }, two[4] = { 1, 3, 5, 7 };
+    const int widths = bw == 6 ? 8 : 4, heights = bh == 2 ? 3 : 1;
+    int index = 0;
+    for (int a = 0; a < widths; a++)
+        for (int b = 0; b < heights; b++, index++) {
+            const int width = bw == 6 ? six[a] : two[a], height = bh == 2 ? b + 1 : 2;
+            Small s;
+            attach(&s, layout(f, width, height, 64), 0xAA);
+            const size_t size = s.l.b[0].rowBytes * height + 64;
+            seed(64 + index);
+            fill_random(s.mem[0], size);
+            if (f->argbType == kvImageARGB16Q12)
+                for (size_t o = 0; o + 2 <= size; o += 2) {
+                    const uint16_t v = random32() % 4097;
+                    memcpy(s.mem[0] + o, &v, sizeof(v));
+                }
+            vImage_ARGBToYpCbCr info;
+            make_info(f, 0, &info);
+            CHECK(convert(f, &s.l, &info, NULL, kvImageDoNotTile) == kvImageNoError);
+            uint64_t h = FNV_START;
+            for (int p = 1; p < s.l.count; p++) {
+                const size_t rowBytes = s.l.b[p].rowBytes, row = row_length(s.l.plane[p], s.l.b[p].width);
+                for (size_t o = 0; o < rowBytes * s.l.b[p].height + 64; o++) {
+                    if (o / rowBytes >= s.l.b[p].height || o % rowBytes >= row)
+                        CHECK(s.mem[p][o] == 0xAA);
+                    h = fnv(h, s.mem[p][o], 1);
+                }
+            }
+            CHECK(h == ODD_HASH[n][index]);
+        }
+}
+
+// The probe's changed buffers: a hash over the result, the counts of bytes written inside and outside the described
+// rows and where and what was written.
+static void test_geometry(int n) {
+    const Function *f = &FUNCTIONS[n];
+    const int count = f->format->planes + 1;
+    for (int i = 0; i < 7 * count + 6; i++) {
+        static Small s, other;
+        gsetup(f, &s);
+        if (i < 7 * count) {
+            const int b = i / 7, what = i % 7;
+            vImage_Buffer *x = &s.l.b[b];
+            const Plane p = s.l.plane[b];
+            if (what == 0) x->width--;
+            else if (what == 1) x->height--;
+            else if (what == 2) { x->width++; x->rowBytes = row_length(p, x->width) + 8; }
+            else if (what == 3) x->height++;
+            else if (what == 4) x->rowBytes = row_length(p, x->width) - p.ub;
+            else if (what == 5) x->rowBytes = 0;
+            else x->rowBytes++;
+        } else {
+            const int what = i - 7 * count;
+            for (int b = 0; b < count; b++) {
+                vImage_Buffer *x = &s.l.b[b];
+                const Plane p = s.l.plane[b];
+                if (what == 0 || what == 2) x->width = 0;
+                if (what == 1 || what == 2) x->height = 0;
+                if (what == 3) x->rowBytes += 8 + 8 * b;
+                if (what == 4 && b) { x->width = (6 + p.xdiv - 1) / p.xdiv; x->height = (2 + p.ydiv - 1) / p.ydiv; }
+                if (what == 5 && !b) { x->width += 6; x->height += 2; x->rowBytes = row_length(p, x->width) + 8; }
+            }
+        }
+        attach(&other, s.l, 0x55);
+        memcpy(other.mem[0], s.mem[0], SLOT);
+        vImage_ARGBToYpCbCr info;
+        make_info(f, 0, &info);
+        const vImage_Error error = convert(f, &s.l, &info, NULL, kvImageDoNotTile);
+        CHECK(convert(f, &other.l, &info, NULL, kvImageDoNotTile) == error);
+        CHECK(memcmp(other.mem[0], s.mem[0], SLOT) == 0);
+        uint64_t h = fnv(FNV_START, (uint64_t)error, 4);
+        for (int p = 1; p < count; p++) {
+            const size_t rowBytes = s.l.b[p].rowBytes, row = row_length(s.l.plane[p], s.l.b[p].width);
+            uint32_t inside = 0, outside = 0;
+            uint64_t written = FNV_START;
+            for (size_t o = 0; o < SLOT; o++) {
+                if (s.mem[p][o] == 0xAA && other.mem[p][o] == 0x55)
+                    continue;
+                if (rowBytes && o / rowBytes < s.l.b[p].height && o % rowBytes < row)
+                    inside++;
+                else
+                    outside++;
+                written = fnv(fnv(written, o, 2), s.mem[p][o], 1);
+            }
+            h = fnv(fnv(fnv(h, inside, 4), outside, 4), written, 8);
+        }
+        CHECK(h == GEOMETRY_HASH[n][i]);
+    }
+}
+
+// In place over each destination, with the source's rowBytes and with tight rows: Apple's counts of bytes that differ
+// from a separate conversion.
+static void test_in_place(int n) {
+    const Function *f = &FUNCTIONS[n];
+    vImage_ARGBToYpCbCr info;
+    make_info(f, 0, &info);
+    for (int i = 0; i < 2 * f->format->planes; i++) {
+        const int p = 1 + i / 2, tight = i & 1;
+        static Small separate, s;
+        gsetup(f, &separate);
+        CHECK(convert(f, &separate.l, &info, NULL, kvImageDoNotTile) == kvImageNoError);
+        gsetup(f, &s);
+        const size_t rowBytes = separate.l.b[p].rowBytes;
+        const size_t row = row_length(s.l.plane[p], s.l.b[p].width);
+        s.l.b[p].data = s.mem[0];
+        s.l.b[p].rowBytes = tight ? row : s.l.b[0].rowBytes;
+        CHECK(convert(f, &s.l, &info, NULL, kvImageDoNotTile) == kvImageNoError);
+        int differ = 0;
+        for (size_t y = 0; y < s.l.b[p].height; y++)
+            for (size_t x = 0; x < row; x++)
+                differ += s.mem[0][y * s.l.b[p].rowBytes + x] != separate.mem[p][y * rowBytes + x];
+        CHECK(differ == IN_PLACE[n][i]);
+    }
+}
+
 int main(void) {
     for (int n = 0; n < COUNT; n++) {
         g_name = FUNCTIONS[n].name;
         test_data(n);
+        test_odd(n);
+        test_geometry(n);
+        test_in_place(n);
     }
     if (g_failures) {
         printf("FAIL vimage_rgb_to_ycbcr: %d failed checks\n", g_failures);
