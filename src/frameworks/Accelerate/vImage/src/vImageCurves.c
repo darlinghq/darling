@@ -361,7 +361,7 @@ static uint32_t eval_gamma(const Op *op, uint32_t in, bool tail)
     // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
     // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
     // only (guest probe G-XM69). Tests of this file: tests/src/vimage_gamma.c.
-    // the half precision types work on 0 ... 1; for float output the user exponent type does not
+    // The header clamps the half precision types to 0 ... 1; for float output the user exponent type is not clamped.
     bool half = g->type >= (op->out == F32 ? kvImageGamma_5_over_9_half_precision
                                            : kvImageGamma_UseGammaValue_half_precision);
     if (half) {
