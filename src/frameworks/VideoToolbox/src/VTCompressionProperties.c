@@ -117,6 +117,15 @@ const CFStringRef kVTProfileLevel_MP4V_Simple_L0 = CFSTR("MP4V_Simple_L0");
 const CFStringRef kVTProfileLevel_MP4V_Simple_L1 = CFSTR("MP4V_Simple_L1");
 const CFStringRef kVTProfileLevel_MP4V_Simple_L2 = CFSTR("MP4V_Simple_L2");
 const CFStringRef kVTProfileLevel_MP4V_Simple_L3 = CFSTR("_MP4V_Simple_L3");
+const CFStringRef kVTEncodeFrameOptionKey_AcknowledgedLTRTokens = CFSTR("AcknowledgedLTRTokens");
+const CFStringRef kVTEncodeFrameOptionKey_ForceLTRRefresh = CFSTR("ForceLTRRefresh");
+const CFStringRef kVTSampleAttachmentKey_QualityMetrics = CFSTR("QualityMetrics");
+const CFStringRef kVTSampleAttachmentKey_RequireLTRAcknowledgementToken = CFSTR("RequireLTRAcknowledgementToken");
+const CFStringRef kVTSampleAttachmentQualityMetricsKey_ChromaBlueMeanSquaredError = CFSTR("ChromaBlueMeanSquaredError");
+const CFStringRef kVTSampleAttachmentQualityMetricsKey_ChromaRedMeanSquaredError = CFSTR("ChromaRedMeanSquaredError");
+const CFStringRef kVTSampleAttachmentQualityMetricsKey_LumaMeanSquaredError = CFSTR("LumaMeanSquaredError");
+const CFStringRef kVTVideoEncoderSpecification_EncoderID = CFSTR("EncoderID");
+const CFStringRef kVTVideoEncoderSpecification_PreferredEncoderGPURegistryID = CFSTR("PreferredEncoderGPURegistryID");
 
 const CFStringRef kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration = CFSTR("MaxKeyFrameIntervalDuration");
 

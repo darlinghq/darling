@@ -732,7 +732,7 @@ OSStatus VTCompressionSessionCreate(CFAllocatorRef allocator, int32_t width, int
 		CFTypeRef req = CFDictionaryGetValue(encoderSpecification, kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder);
 		if (req != NULL && CFGetTypeID(req) == CFBooleanGetTypeID() && CFBooleanGetValue(req))
 			return kVTCouldNotFindVideoEncoderErr;
-		CFTypeRef eid = CFDictionaryGetValue(encoderSpecification, kVTCompressionPropertyKey_EncoderID);
+		CFTypeRef eid = CFDictionaryGetValue(encoderSpecification, kVTVideoEncoderSpecification_EncoderID);
 		if (eid != NULL && !CFEqual(eid, codecType == kCMVideoCodecType_HEVC ? kVTEncoderID_HEVC : kVTEncoderID_H264))
 			return kVTCouldNotFindVideoEncoderErr;
 	}

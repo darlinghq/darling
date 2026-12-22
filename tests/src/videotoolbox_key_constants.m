@@ -113,6 +113,15 @@ static const struct {
 	{CF_ROW(kVTProfileLevel_MP4V_Simple_L1, "MP4V_Simple_L1")},
 	{CF_ROW(kVTProfileLevel_MP4V_Simple_L2, "MP4V_Simple_L2")},
 	{CF_ROW(kVTProfileLevel_MP4V_Simple_L3, "_MP4V_Simple_L3")},
+	{CF_ROW(kVTEncodeFrameOptionKey_AcknowledgedLTRTokens, "AcknowledgedLTRTokens")},
+	{CF_ROW(kVTEncodeFrameOptionKey_ForceLTRRefresh, "ForceLTRRefresh")},
+	{CF_ROW(kVTSampleAttachmentKey_QualityMetrics, "QualityMetrics")},
+	{CF_ROW(kVTSampleAttachmentKey_RequireLTRAcknowledgementToken, "RequireLTRAcknowledgementToken")},
+	{CF_ROW(kVTSampleAttachmentQualityMetricsKey_ChromaBlueMeanSquaredError, "ChromaBlueMeanSquaredError")},
+	{CF_ROW(kVTSampleAttachmentQualityMetricsKey_ChromaRedMeanSquaredError, "ChromaRedMeanSquaredError")},
+	{CF_ROW(kVTSampleAttachmentQualityMetricsKey_LumaMeanSquaredError, "LumaMeanSquaredError")},
+	{CF_ROW(kVTVideoEncoderSpecification_EncoderID, "EncoderID")},
+	{CF_ROW(kVTVideoEncoderSpecification_PreferredEncoderGPURegistryID, "PreferredEncoderGPURegistryID")},
 };
 
 int main(void)
