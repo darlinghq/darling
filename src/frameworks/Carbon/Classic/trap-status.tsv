@@ -174,6 +174,8 @@ NewPtrSysClear	darling		fn=classic_NewPtrSysClear
 GetZone	darling	zone shims (classic_mem.h): Carbon has no zones	fn=classic_GetZone
 SetZone	darling		fn=classic_SetZone ptrs=none
 MaxApplZone	darling		fn=classic_MaxApplZone
+InitApplZone	darling	the zone is left as it is (classic_mem.c, GUESS RM1)	fn=classic_InitApplZone
+SetApplBase	darling	memFullErr for another start (GUESS RM1)	fn=classic_SetApplBase ptrs=none
 SetApplLimit	darling		fn=classic_SetApplLimit
 MoreMasters	darling		fn=classic_MoreMasters
 FreeMem	darling	room under the cap, or the system figure in the system zone (GUESS C24)	fn=classic_FreeMem
@@ -417,6 +419,7 @@ HandleZone	darling	classic_mem.c	fn=classic_HandleZone ptrs=none
 PtrZone	darling	classic_mem.c	fn=classic_PtrZone ptrs=none
 SetPtrSize	darling	classic_mem.c: the partition charge follows the block	fn=classic_SetPtrSize ptrs=none
 NewEmptyHandle	darling	classic_mem.c	fn=classic_NewEmptyHandle
+NewEmptyHandleSys	darling	an empty handle takes no room in either zone	fn=classic_NewEmptyHandle
 TempNewHandle	darling	temporary memory is the system heap's here (classic_mem.c, GUESS TM1)	fn=classic_TempNewHandle
 TempDisposeHandle	darling		fn=classic_TempDisposeHandle ptrs=none
 TempHLock	darling		fn=classic_TempHLock ptrs=none
@@ -428,8 +431,10 @@ StackSpace	classic	SP minus ApplLimit (classic_run.c)
 HSetRBit	darling		fn24=classic24_HSetRBit
 HClrRBit	darling		fn24=classic24_HClrRBit
 RecoverHandle	darling		fn24=classic24_RecoverHandle
+RecoverHandleSys	darling		fn=RecoverHandle fn24=classic24_RecoverHandle
 MoveHHi	darling		fn24=classic24_MoveHHi
 ReserveMem	darling		fn24=classic24_ReserveMem
+ReserveMemSys	darling		fn=ReserveMem fn24=classic24_ReserveMem
 # fn24= (the glue's second table): the function that an application with 24-bit addressing's trap calls instead. Such an application's
 # handles are those of its own zone (classic_zone.h), which Carbon's Memory Manager and Resource Manager do not know, so the traps that take
 # or return a handle call the classic layer's (classic_mem.c, classic_reshandle.c).
@@ -458,6 +463,12 @@ GetResAttrs	darling		fn24=classic24_GetResAttrs
 GetResFileAttrs	darling
 GetResInfo	darling		fn24=classic24_GetResInfo
 GetResourceSizeOnDisk	darling		fn24=classic24_GetResourceSizeOnDisk
+GetMaxResourceSize	darling	nothing is compressed: the size on disk (GUESS RM4)	fn24=classic24_GetResourceSizeOnDisk
+RsrcMapEntry	darling		fn24=classic24_RsrcMapEntry
+RGetResource	darling	no ROM resources: the chain, which ends in the System file, is all there is	fn=GetResource fn24=classic24_GetResource
+SetResPurge	darling	classic_reshandle.c	fn=classic_SetResPurge
+InitResources	darling	GUESS RM2	fn=classic_InitResources
+RsrcZoneInit	darling	GUESS RM2	fn=classic_RsrcZoneInit
 HomeResFile	darling		fn24=classic24_HomeResFile
 LoadResource	darling		fn24=classic24_LoadResource
 RemoveResource	darling		fn24=classic24_RemoveResource
