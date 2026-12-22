@@ -66,6 +66,9 @@ static const vImage_YpCbCrToARGBMatrix s_itu_r_709_2_matrix = {
 const vImage_YpCbCrToARGBMatrix *kvImage_YpCbCrToARGBMatrix_ITU_R_601_4 = &s_itu_r_601_4_matrix;
 const vImage_YpCbCrToARGBMatrix *kvImage_YpCbCrToARGBMatrix_ITU_R_709_2 = &s_itu_r_709_2_matrix;
 
+// What the opaque vImage_YpCbCrToARGB holds here: a magic number, the two types, the pixel range and the matrix scaled
+// to the output's range. The converters use the biases and the five scaled floats only, so they take an info generated
+// for any pair of types.
 typedef struct {
     uint32_t magic;
     uint32_t in_type;
@@ -529,9 +532,17 @@ static inline int32_t clamp_u8(int64_t value) {
     return value < 0 ? 0 : value > 255 ? 255 : (int32_t)value;
 }
 
-// R, G and B. 8-bit and 10-bit sources to ARGB8888 round each product on its own, 16-bit sources round once.
-static inline __attribute__((always_inline)) void to_rgb(int depth, vImageARGBType out,
+// Nearest, ties to even; NaN is 0.
+static inline int32_t round_within(float value, float low, float high) {
+    return isnan(value) ? 0 : (int32_t)lrintf(fminf(fmaxf(value, low), high));
+}
+
+// R, G and B. 8-bit and 10-bit sources to ARGB8888 round each product on its own, 16-bit sources round once. The
+// float results fuse the last multiplication of each sum for 4:4:4 sources (fused) and round every operation for
+// 4:2:2 ones.
+static inline __attribute__((always_inline)) void to_rgb(int depth, vImageARGBType out, bool fused,
                                                          const YpCbCrKernel *k, YpCbCrSample s, int32_t rgb[3]) {
+#pragma STDC FP_CONTRACT OFF
     const int32_t y = s.y - k->yp_bias, u = s.cb - k->cbcr_bias, v = s.cr - k->cbcr_bias;
     if (out == kvImageARGB8888 && depth < 16) {
         const int shift = depth == 8 ? 8 : 10;
@@ -545,6 +556,24 @@ static inline __attribute__((always_inline)) void to_rgb(int depth, vImageARGBTy
         rgb[0] = clamp_u8(shift_round(luma + (int64_t)v * k->q_cr_r, k->bits));
         rgb[1] = clamp_u8(shift_round(luma + (int64_t)u * k->q_cb_g + (int64_t)v * k->q_cr_g, k->bits));
         rgb[2] = clamp_u8(shift_round(luma + (int64_t)u * k->q_cb_b, k->bits));
+    } else {
+        const float luma = (float)y * k->yp, fu = (float)u, fv = (float)v;
+        float r, g, b;
+        if (fused) {
+            r = fmaf(fv, k->cr_r, luma);
+            b = fmaf(fu, k->cb_b, luma);
+            g = out == kvImageARGB16U ? fmaf(fv, k->cr_g, fmaf(fu, k->cb_g, luma))
+                                      : luma + fmaf(fv, k->cr_g, fu * k->cb_g);
+        } else {
+            r = fv * k->cr_r + luma;
+            b = fu * k->cb_b + luma;
+            g = (fu * k->cb_g + fv * k->cr_g) + luma;
+        }
+        // ARGB16Q12 keeps what is outside 0...4096.
+        const float low = out == kvImageARGB16U ? 0 : INT16_MIN, high = out == kvImageARGB16U ? UINT16_MAX : INT16_MAX;
+        rgb[0] = round_within(r, low, high);
+        rgb[1] = round_within(g, low, high);
+        rgb[2] = round_within(b, low, high);
     }
 }
 
@@ -595,6 +624,7 @@ static inline __attribute__((always_inline)) vImage_Error ypcbcr_to_argb(
         return kvImageNullPointerArgument;
 
     const int depth = layout >= YUV_V216 ? 16 : layout >= YUV_V410 ? 10 : 8;
+    const bool fused = layout != YUV_V210 && layout != YUV_V216;
     // The pixels that share a block of the source are read before any of them is written.
     const size_t group = layout == YUV_V210 ? 6 :
                          layout <= YUV_Y420_BIPLANAR || layout == YUV_V216 ? 2 : 1;
@@ -627,7 +657,7 @@ static inline __attribute__((always_inline)) vImage_Error ypcbcr_to_argb(
                     argb[0] = samples[j].a;
                 else if (layout == YUV_Y416)
                     argb[0] = out == kvImageARGB8888 ? (samples[j].a * 255 + 32768) >> 16 : samples[j].a;
-                to_rgb(depth, out, &k, samples[j], argb + 1);
+                to_rgb(depth, out, fused, &k, samples[j], argb + 1);
                 uint8_t *pixel = row + (x + j) * 4 * channel;
                 for (int c = 0; c < 4; c++) {
                     if (channel == 1) {
@@ -709,4 +739,28 @@ vImage_Error vImageConvert_444AYpCbCr16ToARGB8888(const vImage_Buffer *src, cons
     const vImage_YpCbCrToARGB *info, const uint8_t permuteMap[4], vImage_Flags flags) {
     const vImage_Buffer *const sources[] = { src };
     return ypcbcr_to_argb(YUV_Y416, kvImageARGB8888, sources, 1, 0, dest, info, permuteMap, 0, flags);
+}
+
+vImage_Error vImageConvert_444CrYpCb10ToARGB16Q12(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const vImage_YpCbCrToARGB *info, const uint8_t permuteMap[4], const Pixel_16Q12 alpha, vImage_Flags flags) {
+    const vImage_Buffer *const sources[] = { src };
+    return ypcbcr_to_argb(YUV_V410, kvImageARGB16Q12, sources, 1, 0, dest, info, permuteMap, alpha, flags);
+}
+
+vImage_Error vImageConvert_422CrYpCbYpCbYpCbYpCrYpCrYp10ToARGB16Q12(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const vImage_YpCbCrToARGB *info, const uint8_t permuteMap[4], const Pixel_16Q12 alpha, vImage_Flags flags) {
+    const vImage_Buffer *const sources[] = { src };
+    return ypcbcr_to_argb(YUV_V210, kvImageARGB16Q12, sources, 1, 0, dest, info, permuteMap, alpha, flags);
+}
+
+vImage_Error vImageConvert_422CbYpCrYp16ToARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const vImage_YpCbCrToARGB *info, const uint8_t permuteMap[4], const uint16_t alpha, vImage_Flags flags) {
+    const vImage_Buffer *const sources[] = { src };
+    return ypcbcr_to_argb(YUV_V216, kvImageARGB16U, sources, 1, 0, dest, info, permuteMap, alpha, flags);
+}
+
+vImage_Error vImageConvert_444AYpCbCr16ToARGB16U(const vImage_Buffer *src, const vImage_Buffer *dest,
+    const vImage_YpCbCrToARGB *info, const uint8_t permuteMap[4], vImage_Flags flags) {
+    const vImage_Buffer *const sources[] = { src };
+    return ypcbcr_to_argb(YUV_Y416, kvImageARGB16U, sources, 1, 0, dest, info, permuteMap, 0, flags);
 }
