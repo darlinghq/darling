@@ -1,3 +1,6 @@
+#ifndef _HITOOLBOX_LISTS_H_
+#define _HITOOLBOX_LISTS_H_
+
 #include <CoreServices/CoreServices.h>
 #include <QD/QD.h>
 
@@ -189,3 +192,5 @@ void LMSetHiliteRGB(const RGBColor* hiliteRGBValue);
 #endif
 
 #pragma pack(pop)
+
+#endif
