@@ -1,0 +1,138 @@
+/*
+ This file is part of Darling.
+
+ Copyright (C) 2026 Darling developers
+
+ Darling is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ Darling is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#import <Accessibility/AXChart.h>
+
+// -[NSAttributedString copy] can return a mutable object here, so build an immutable one.
+static NSAttributedString *AXCopyAttributed(NSAttributedString *text)
+{
+    return text != nil ? [[NSAttributedString alloc] initWithAttributedString:text] : nil;
+}
+
+// GUESS: -copyWithZone: applies each property's documented attribute, so it is not a deep copy.
+
+@implementation AXDataPointValue
+
+@synthesize number = _number;
+@synthesize category = _category;
+
++ (instancetype)valueWithNumber:(double)number
+{
+    AXDataPointValue *value = [[[self alloc] init] autorelease];
+    value.number = number;
+    return value;
+}
+
++ (instancetype)valueWithCategory:(NSString *)category
+{
+    AXDataPointValue *value = [[[self alloc] init] autorelease];
+    value.category = category;
+    return value;
+}
+
+- (instancetype)init
+{
+    self = [super init];
+    if (self != nil) {
+        // GUESS: the unused half of a value is 0 or the empty string.
+        _category = @"";
+    }
+    return self;
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    AXDataPointValue *copy = [[[self class] allocWithZone:zone] init];
+    copy.number = _number;
+    copy.category = _category;
+    return copy;
+}
+
+- (void)dealloc
+{
+    [_category release];
+    [super dealloc];
+}
+
+@end
+
+@implementation AXDataPoint
+
+@synthesize xValue = _xValue;
+@synthesize yValue = _yValue;
+@synthesize additionalValues = _additionalValues;
+@synthesize label = _label;
+@synthesize attributedLabel = _attributedLabel;
+
+- (instancetype)initWithX:(AXDataPointValue *)xValue y:(AXDataPointValue *)yValue
+{
+    return [self initWithX:xValue y:yValue additionalValues:nil label:nil];
+}
+
+- (instancetype)initWithX:(AXDataPointValue *)xValue
+                        y:(AXDataPointValue *)yValue
+         additionalValues:(NSArray<AXDataPointValue *> *)additionalValues
+{
+    return [self initWithX:xValue y:yValue additionalValues:additionalValues label:nil];
+}
+
+- (instancetype)initWithX:(AXDataPointValue *)xValue
+                        y:(AXDataPointValue *)yValue
+         additionalValues:(NSArray<AXDataPointValue *> *)additionalValues
+                    label:(NSString *)label
+{
+    self = [super init];
+    if (self != nil) {
+        _xValue = [xValue copy];
+        _yValue = [yValue copy];
+        // GUESS: nil means no additional values, as the property is nonnull.
+        _additionalValues = additionalValues != nil ? [additionalValues copy] : [[NSArray alloc] init];
+        _label = [label copy];
+    }
+    return self;
+}
+
+- (void)setAttributedLabel:(NSAttributedString *)attributedLabel
+{
+    NSAttributedString *copy = AXCopyAttributed(attributedLabel);
+    [_attributedLabel release];
+    _attributedLabel = copy;
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    AXDataPoint *copy = [[[self class] allocWithZone:zone] initWithX:_xValue
+                                                                  y:_yValue
+                                                   additionalValues:_additionalValues
+                                                              label:_label];
+    copy.attributedLabel = _attributedLabel;
+    return copy;
+}
+
+- (void)dealloc
+{
+    [_xValue release];
+    [_yValue release];
+    [_additionalValues release];
+    [_label release];
+    [_attributedLabel release];
+    [super dealloc];
+}
+
+@end
