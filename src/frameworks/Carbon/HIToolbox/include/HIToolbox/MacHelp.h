@@ -100,7 +100,7 @@ enum { kHMSupplyContent = 0, kHMDisposeContent = 1 };
 typedef SInt16 HMContentProvidedType;
 enum { kHMContentProvided = 0, kHMContentNotProvided = 1, kHMContentNotProvidedDontPropagate = 2 };
 
-enum { kHMHideTagImmediately = 1 };
+enum { kHMHideTagFade = 1 << 0, kHMHideTagImmediately = 1 << 1 };
 
 struct MenuTrackingData;
 

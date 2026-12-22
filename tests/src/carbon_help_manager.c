@@ -65,9 +65,10 @@ static void testContent(WindowRef window)
 	CHECK(HMGetWindowHelpContent(window, &got) == noErr && got.content[0].contentType == kHMNoContent);
 	CHECK(HMGetWindowHelpContent(window, NULL) == paramErr);
 
-	ControlRef control = NULL;
+	ControlRef control = NULL, root = NULL;
 	Rect bounds = { 10, 10, 30, 90 };
 
+	CHECK(CreateRootControl(window, &root) == noErr);
 	CHECK(CreatePushButtonControl(window, &bounds, CFSTR("Button"), &control) == noErr && control);
 	contentRec(&rec, kHMCFStringContent);
 	rec.content[0].u.tagCFString = CFSTR("button");

@@ -29,6 +29,7 @@
 #define kHIEventRawSystemDefined 14
 
 #include <HIToolbox/CarbonEventsCore.h>
+#include <HIToolbox/HIObject.h>   // ControlRef
 #include <HIToolbox/MacWindows.h>
 #include <CoreGraphics/CGSServerSPI.h>
 #include <CoreGraphics/CGEvent.h>
