@@ -245,6 +245,16 @@ jobs:
         name: deb-native-arm64
         path: dist-arm64
 
+    # debian/rules compiles elfdep from these headers to find the packages' host libraries
+    - name: Fetch the Mach-O headers
+      env:
+        SUBMODULE_BASE: ${{ vars.SUBREPO_SUBMODULE_BASE }}
+      run: |
+        if [ -n "$SUBMODULE_BASE" ]; then
+          git config --global url."$SUBMODULE_BASE".insteadOf "https://github.com/${GITHUB_REPOSITORY_OWNER}/"
+        fi
+        git submodule update --init --depth 1 src/external/cctools-port
+
     - name: Restore every unit
       env:
         GH_TOKEN: ${{ github.token }}

@@ -132,8 +132,13 @@ endif
 # build and install are then replaced by copying the trees to where the install steps put them;
 # dh_install, dh_makeshlibs, make-shlibdeps and the rest are the same as for a build from source.
 ifneq ($(DARLING_PREBUILT_TREES),)
-override_dh_auto_configure-indep override_dh_auto_configure-arch override_dh_auto_build-indep override_dh_auto_build-arch override_dh_auto_test-arch:
+override_dh_auto_configure-indep override_dh_auto_configure-arch override_dh_auto_build-arch override_dh_auto_test-arch:
 	@true
+
+# make-shlibdeps reads the Mach-O files' host libraries with elfdep, which a source build compiles
+override_dh_auto_build-indep:
+	mkdir -p debbuild/src/buildtools
+	clang -Isrc/external/cctools-port/cctools/include src/buildtools/elfdep.c -o debbuild/src/buildtools/elfdep
 
 override_dh_auto_install-indep:
 	set -e; $(foreach INDEX,$(INDICES), \

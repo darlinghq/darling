@@ -10,8 +10,11 @@ cc=${CC:-clang}
 cxx=${CXX:-c++}
 cctools=${CCTOOLS_INCLUDE:-"$root/src/external/cctools-port/cctools/include"}
 
-mkdir -p "$tmp/debbuild/src/buildtools"
-"$cc" -I"$cctools" "$root/src/buildtools/elfdep.c" -o "$tmp/debbuild/src/buildtools/elfdep"
+# elfdep is built as in a package build from DARLING_PREBUILT_TREES, which configures nothing
+mkdir -p "$tmp/src/external/cctools-port/cctools"
+ln -s "$root/src/buildtools" "$tmp/src/buildtools"
+ln -s "$cctools" "$tmp/src/external/cctools-port/cctools/include"
+make -C "$tmp" -f "$root/debian/rules" DARLING_PREBUILT_TREES="$tmp" override_dh_auto_build-indep
 "$cxx" "$root/src/libelfloader/wrapgen/wrapgen.cpp" -ldl -o "$tmp/wrapgen"
 
 printf '%s\n' 'int fixture(void) { return 73; }' > "$tmp/provider.c"
@@ -34,9 +37,27 @@ done
 cd "$tmp"
 "$root/tools/debian/make-shlibdeps-file" required.args optional.args required-x86_64.o
 "$root/tools/debian/make-shlibdeps-file" required.args optional.args optional-i386.o
+"$root/tools/debian/make-shlibdeps-file" required.args optional.args provider.c
 [[ $(cat required.args) = ' -l:libdarling-required-fixture.so.1' ]]
 [[ $(cat optional.args) = ' -l:libdarling-optional-fixture.so.1' ]]
 printf '%s\n' 'PASS Mach-O wrappers preserve required and optional ELF dependencies through package classification'
+
+# make-shlibdeps must fail, naming the file, when elfdep is missing (127) or dies of SIGSEGV (139)
+mkdir -p crashing-elfdep/debbuild/src/buildtools
+printf '%s\n' '#!/bin/sh' 'ulimit -c 0' 'kill -SEGV $$' > crashing-elfdep/debbuild/src/buildtools/elfdep
+chmod +x crashing-elfdep/debbuild/src/buildtools/elfdep
+for case in no-elfdep:127 crashing-elfdep:139; do
+    dir=${case%:*}
+    mkdir -p "$dir/debian/tmp/test" "$dir/tools"
+    ln -s "$root/tools/debian" "$dir/tools/debian"
+    cp required-x86_64.o "$dir/debian/tmp/test/a wrapper.o"
+    if (cd "$dir" && tools/debian/make-shlibdeps test) 2> "$dir.log"; then
+        printf '%s\n' "FAIL make-shlibdeps succeeded with $dir" >&2
+        exit 1
+    fi
+    grep -q "elfdep failed with status ${case#*:} on debian/tmp/test/a wrapper.o" "$dir.log"
+done
+printf '%s\n' 'PASS a missing or crashing elfdep is an error'
 
 if command -v dpkg-shlibdeps >/dev/null; then
     avcodec=$(pkg-config --variable=libdir libavcodec)/libavcodec.so
