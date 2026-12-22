@@ -1070,9 +1070,12 @@ uint8_t classic_pr_DlgMain(void *hPrint, uint32_t init)
 		set_error(PR_ERR_IO);
 		return 0;
 	}
-	block = host_address(result);
-	kind = block == st.dlg[KIND_JOB] ? KIND_JOB : KIND_STYLE;
-	dialog = block == st.dlg[kind] ? classic_alias_window(block) : NULL;
+	/* the block is the storage of the dialogs window, which cg_ptr would turn into Darlings window: compare 68k addresses */
+	if (env->addr_mask)
+		result &= env->addr_mask;
+	kind = result == guest_address(st.dlg[KIND_JOB]) ? KIND_JOB : KIND_STYLE;
+	block = result == guest_address(st.dlg[kind]) ? st.dlg[kind] : NULL;
+	dialog = block != NULL ? classic_alias_window(block) : NULL;
 	if (dialog == NULL) {
 		set_error(PR_ERR_IO);
 		return 0;
