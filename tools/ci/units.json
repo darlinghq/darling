@@ -899,7 +899,8 @@
   "pack_version": "2",
   "shards": {
     "fw": 4,
+    "fw/3": 2,
     "cli": 2,
-    "runtime": 2
+    "cli/3": 1
   }
 }

@@ -11,7 +11,7 @@ be compared with `debs` of the legacy workflow.
 
 | File | What it is |
 |---|---|
-| `units.json` | the units, the CMake flags of every job, the number of shards of each group |
+| `units.json` | the units, the CMake flags of every job, the number of shards of each group (or of a group at one layer) |
 | `frameworks.json` | the units of `src/frameworks`, `src/private-frameworks`, the clusters, what each links against, and what the rest of the tree builds (made by `gen_frameworks.py` from a target dump) |
 | `costs.json`, `shards.json` | the measured cost of a unit and its shard (see Shards) |
 | `subrepo_ci.py` | the helper every step calls (plan, build, pack, restore, merge, publish) |
@@ -80,14 +80,16 @@ nothing else. `rest` is the last layer.
 Each slice is a pipeline of its own (`subrepo-arch.yaml`): a layer waits for the layers before it of its slice only,
 and stops when one of them failed. No unit imports the output of another slice. Only the collect job joins them.
 
-The units of a group and layer are cut into shards, one job per shard. The shard of a unit is fixed in
-`shards.json` (computed once from `costs.json` by `subrepo_ci.py shards`, the dearest unit into the lightest shard,
-and committed): adding, removing or rebuilding other units never moves a unit to another shard, so a change costs
-at most the setup of the shard jobs that have a missing unit. A unit that is not in the file gets a shard from a hash
-of its name. `costs.json` comes from the compile times of a legacy build log; regenerate both files when the cost
-of the tree has changed enough to unbalance the shards.
+The units of a group and layer are cut into shards, one job per shard: as many as `shards` in `units.json` gives
+for `<group>/<layer>`, or else for the group. A job has about 3 minutes of setup, so units that build in less than
+that are better off in one job. The shard of a unit is fixed in `shards.json` (computed once from `costs.json` by
+`subrepo_ci.py shards`, the dearest unit into the lightest shard, and committed), modulo the number of shards:
+adding, removing or rebuilding other units never moves a unit to another shard, so a change costs at most the setup
+of the shard jobs that have a missing unit. A unit that is not in the file gets a shard from a hash of its name.
+`costs.json` comes from the compile times of a legacy build log; regenerate both files when the cost of the tree
+has changed enough to unbalance the shards.
 
-### Hierarchy (326 units, 944 `(unit, slice)` entries, 59 cold build jobs)
+### Hierarchy (326 units, 944 `(unit, slice)` entries, 56 cold build jobs)
 
 ```mermaid
 flowchart TD
@@ -99,31 +101,31 @@ flowchart TD
     PLAN --> I_L0
     PLAN --> NAT
 
-    subgraph X86 ["Slice x86_64 pipeline (19 jobs cold)"]
+    subgraph X86 ["Slice x86_64 pipeline (18 jobs cold)"]
         X_L0["Layer 0: leaf-bootstrap 0 (toolchain)"]
         X_L1["Layer 1: leaf-bootstrap 0 (sysroot + core-install)"]
         X_L2["Layer 2: cli shards 0-1 (46 units) + fw shards 0-3 (211 units)"]
-        X_L3["Layer 3: cli shards 0-1 (9 units) + fw shards 2-3 (9 units)"]
+        X_L3["Layer 3: cli shard 0 (9 units) + fw shards 0-1 (9 units)"]
         X_L4["Layer 4 (cap): cli shards 0-1 (16 units) + fw shards 0-3 (30 units: fw-CoreServices, security, gui-cluster, ...)"]
         X_L5["Layer 5: rest 0 (remaining dirs, imports all units)"]
         X_L0 --> X_L1 --> X_L2 --> X_L3 --> X_L4 --> X_L5
     end
 
-    subgraph ARM ["Slice arm64 pipeline (19 jobs cold)"]
+    subgraph ARM ["Slice arm64 pipeline (18 jobs cold)"]
         A_L0["Layer 0: leaf-bootstrap 0 (toolchain)"]
         A_L1["Layer 1: leaf-bootstrap 0 (sysroot + core-install)"]
         A_L2["Layer 2: cli shards 0-1 + fw shards 0-3"]
-        A_L3["Layer 3: cli shards 0-1 + fw shards 2-3"]
+        A_L3["Layer 3: cli shard 0 + fw shards 0-1"]
         A_L4["Layer 4 (cap): cli shards 0-1 + fw shards 0-3"]
         A_L5["Layer 5: rest 0"]
         A_L0 --> A_L1 --> A_L2 --> A_L3 --> A_L4 --> A_L5
     end
 
-    subgraph I386 ["Slice i386 pipeline (19 jobs cold)"]
+    subgraph I386 ["Slice i386 pipeline (18 jobs cold)"]
         I_L0["Layer 0: leaf-bootstrap 0 (toolchain)"]
         I_L1["Layer 1: leaf-bootstrap 0 (sysroot + core-install)"]
         I_L2["Layer 2: cli shards 0-1 + fw shards 0-3"]
-        I_L3["Layer 3: cli shards 0-1 + fw shards 2-3"]
+        I_L3["Layer 3: cli shard 0 + fw shards 0-1"]
         I_L4["Layer 4 (cap): cli shards 0-1 + fw shards 0-3"]
         I_L5["Layer 5: rest 0 (libs + fat exes only)"]
         I_L0 --> I_L1 --> I_L2 --> I_L3 --> I_L4 --> I_L5
@@ -160,7 +162,7 @@ flowchart TD
 | 0 | `leaf-bootstrap` | 1 | 1 / slice | `toolchain` |
 | 1 | `leaf-bootstrap` | 2 | 1 / slice | `sysroot` (`buildtree`), `core-install` |
 | 2 | `cli` (2 shards), `fw` (4 shards) | 46 + 211 | 6 / slice | leaf CLI tools/libs and 211 public/private frameworks (`fw-AVFAudio`, `fw-Accelerate`, `fw-DiskArbitration`, ...) |
-| 3 | `cli` (2 shards), `fw` (2 active shards) | 9 + 9 | 4 / slice | `libcxx`, `libarchive`, `file`, `fw-CloudKit`, `fw-OpenDirectory`, `fw-WebKit` |
+| 3 | `cli` (1 shard), `fw` (2 shards) | 9 + 9 | 3 / slice | `libcxx`, `libarchive`, `file`, `fw-CloudKit`, `fw-OpenDirectory`, `fw-WebKit` |
 | 4 (cap) | `cli` (2 shards), `fw` (4 shards) | 16 + 30 | 6 / slice | `IOKitUser`, `fw-CoreServices`, `security` cycle cluster, `gui-cluster` (Cocotron/Metal/AppKit cycle) |
 | 5 | `rest` | 1 | 1 / slice | WebKit/Swift/Perl/Python/Ruby/xnu/darlingserver/tests and remaining directories |
 
