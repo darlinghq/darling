@@ -226,6 +226,7 @@ uintptr_t emu_arm64_setup_commpage(void)
 	memcpy(FIELD(CPU_CAPABILITIES), &caps32, sizeof(caps32));
 	*FIELD(ACTIVE_CPUS) = *FIELD(PHYSICAL_CPUS) = *FIELD(LOGICAL_CPUS) = 1;
 	*FIELD(CACHE_LINESIZE) = 64;
+	*FIELD(CPU_CLUSTERS) = 1;
 	*FIELD(USER_PAGE_SHIFT_64) = *FIELD(KERNEL_PAGE_SHIFT) = page_shift;
 	// User space reads the backend's counter, which counts mach time (ABI 11), and adds TIMEBASE_OFFSET (zero).
 	*FIELD(USER_TIMEBASE) = USER_TIMEBASE_SPEC;

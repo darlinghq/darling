@@ -27,6 +27,10 @@
 #else
 #include <i386/cpu_capabilities.h>
 #include <darling/commpage_caps.h>
+// xnu headers before 12377 call this byte unused
+#ifndef _COMM_PAGE_CPU_CLUSTERS
+#define _COMM_PAGE_CPU_CLUSTERS (_COMM_PAGE_START_ADDRESS+0x037)
+#endif
 #endif
 
 static const char* SIGNATURE32 = "commpage 32-bit";
@@ -45,6 +49,7 @@ static const char* SIGNATURE64 = "commpage 64-bit";
 #define X86_32_COMM_PAGE_BASE_ADDRESS      0xffff0000UL
 #define X86_64_COMM_PAGE_AREA_LENGTH       4096UL
 #define X86_64_COMM_PAGE_THIS_VERSION      14
+#define X86_64_COMM_PAGE_CPU_CLUSTERS      0x037
 #define X86_64_COMM_PAGE_KER_PAGE_SHIFT    0x04D
 #define X86_64_COMM_PAGE_USR_PAGE_SHIFT_64 0x04E
 #define X86_64_COMM_PAGE_BOOTTIME_USEC     0x0C8
@@ -161,6 +166,14 @@ void commpage_setup_arch(bool _64bit, bool emulated_x86)
 	// hw.cachelinesize the kernel emulation reports.
 	cache_linesize = (uint16_t*)CGET(_COMM_PAGE_CACHE_LINESIZE);
 	*cache_linesize = 64;
+
+	// One cluster: the CPU to cluster map stays zero, which puts every CPU in it.
+#if MLDR_EMU_X86_GUEST
+	if (emulated_x86)
+		commpage[X86_64_COMM_PAGE_CPU_CLUSTERS] = 1;
+	else
+#endif
+		*(uint8_t*)CGET(_COMM_PAGE_CPU_CLUSTERS) = 1;
 
 	// I'm not sure if Linux has separate page sizes for kernel and user space.
 	// Apple's code uses left shift logical (1 << user_page_shift) to get the page size value.
@@ -313,6 +326,15 @@ uint64_t get_cpu_caps(void)
 #endif
 	if (hwcap & HWCAP_EVTSTRM)
 		caps |= kHasEvent;
+	// libplatform's timingsafe functions use DIT and SB only when these say so
+#ifdef HWCAP_DIT
+	if (hwcap & HWCAP_DIT)
+		caps |= kHasFeatDIT;
+#endif
+#ifdef HWCAP_SB
+	if (hwcap & HWCAP_SB)
+		caps |= kHasFeatSB;
+#endif
 
 #else /* x86 */
 	{
