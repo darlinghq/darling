@@ -381,12 +381,290 @@ static void test_data(int index) {
         free(mem[i]);
 }
 
+// ---- the info generator ----
+static int code_of(char c) {
+    return c == '0' || c == 'w' ? kvImageNoError : c == 'r' ? kvImageRoiLargerThanInputBuffer :
+           c == 'f' ? kvImageUnknownFlagsBit : c == 'i' ? kvImageInvalidParameter :
+           c == 'n' ? kvImageNullPointerArgument : kvImageUnsupportedConversion;
+}
+
+// Expected results. The 'u' of ARGB types -1 and 3 and of the YpCbCr type 15 differ from Apple, which accepts them.
+static const char GENERATE[] =
+    "uuuuuu0uuuu0uuuu0uuuu0uuuu0uuuu0uuuu0uuuu0uuuu0u0uu0u0uuuuuuuuuuuuuuuuiiiiiiiiiiuuuuuffff0fff0ff000i"
+    "i00iii000iiii00ii00iinnnnffffuff";
+// Apple's six converted pixels after each accepted call that is not about the types, else 0.
+static const uint64_t SAMPLE[47] = {
+    0, 0, 0, 0,
+    0x8660bcf560fbcb68ULL, 0, 0, 0,
+    0x8660bcf560fbcb68ULL, 0, 0, 0x8660bcf560fbcb68ULL,
+    0xcd0302b646676429ULL, 0x9cb417bbc0d3e5c7ULL, 0, 0,
+    0x8660bcf560fbcb68ULL, 0x8660bcf560fbcb68ULL, 0, 0,
+    0, 0x0a741c68b63c0b0cULL, 0x55949147ba94f0a6ULL, 0xa76ccb9b612ef955ULL,
+    0, 0, 0, 0,
+    0x55949147ba94f0a6ULL, 0xa76ccb9b612ef955ULL, 0, 0,
+    0x55949147ba94f0a6ULL, 0xa76ccb9b612ef955ULL, 0, 0,
+    0, 0, 0, 0,
+    0, 0, 0, 0,
+    0, 0, 0 };
+
+// Six pixels as A, Y, Cb, Cr, converted with a generated info.
+static uint64_t sample_hash(const vImage_YpCbCrToARGB *info) {
+    uint8_t in[24] = { 255, 0, 128, 128, 200, 16, 16, 240, 10, 235, 240, 16, 0, 126, 90, 200, 128, 255, 255, 255,
+                       64, 1, 1, 1 }, out[24];
+    const uint8_t map[4] = { 0, 1, 2, 3 };
+    vImage_Buffer s = { in, 1, 6, 24 }, d = { out, 1, 6, 24 };
+    CHECK(vImageConvert_444AYpCbCr8ToARGB8888(&s, &d, info, map, kvImageDoNotTile) == kvImageNoError);
+    uint64_t h = FNV_START;
+    for (int i = 0; i < 24; i++)
+        h = fnv(h, out[i], 1);
+    return h;
+}
+
+// The probe's seventh case, an odd matrix with a weird range, for which every converter's generator call was refused.
+// The probe does not show whether Apple refused the matrix or the range; here the positive Cr_G refuses it.
+static void test_refused_case(const Function *f) {
+    static const vImage_YpCbCrPixelRange WEIRD[3] = { { 20, 100, 200, 220, 180, 40, 200, 50 },
+        { 80, 400, 800, 880, 720, 160, 800, 200 }, { 5000, 25000, 51000, 56000, 46000, 10000, 50000, 12000 } };
+    vImage_YpCbCrToARGB info;
+    CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(&MATRIX[3], &WEIRD[depth_index(f->format)], &info,
+            (vImageYpCbCrType)f->yuvType, (vImageARGBType)f->argbType, kvImageNoFlags) == kvImageInvalidParameter);
+}
+
+// Limits inferred by this implementation, not Apple data: Cb_G in -4...0 and Cb_B in 0...4.
+static void test_cb_limits(void) {
+    static const float BAD[4][2] = { { 0.25f, 1 }, { -4.5f, 1 }, { -0.5f, -1 }, { -0.5f, 4.5f } };     // Cb_G, Cb_B
+    for (int i = 0; i < 4; i++) {
+        vImage_YpCbCrToARGBMatrix m = MATRIX[0];
+        m.Cb_G = BAD[i][0];
+        m.Cb_B = BAD[i][1];
+        vImage_YpCbCrToARGB info;
+        CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(&m, &RANGE[0][0], &info, (vImageYpCbCrType)5,
+                (vImageARGBType)0, kvImageNoFlags) == kvImageInvalidParameter);
+    }
+}
+
+// The probe's generator calls in order: every pair of types, then flags, ranges, matrices, NULLs and pairs of errors.
+static void test_generator(void) {
+    static const int TYPE[17] = { -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 };
+    static const int ARGB_TYPE[5] = { -1, 0, 1, 2, 3 };
+    static const uint32_t FLAG[11] = { 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 0x40000000 };
+    static const vImage_YpCbCrPixelRange ODD_RANGE[11] = {
+        { 16, 128, 235, 240, 255, 0, 255, 1 }, { 16, 128, 16, 240, 255, 0, 255, 0 },
+        { 16, 128, 235, 128, 255, 0, 255, 0 }, { 235, 128, 16, 240, 255, 0, 255, 0 },
+        { 16, 240, 235, 128, 255, 0, 255, 0 }, { 16, 128, 235, 240, 50, 200, 255, 0 },
+        { 16, 128, 235, 240, 255, 0, 50, 200 }, { -100, -50, 400, 300, 500, -500, 500, -500 },
+        { 0, 128, 1023, 960, 2000, -2000, 2000, -2000 },
+        { INT32_MIN, 0, INT32_MAX, INT32_MAX, INT32_MAX, INT32_MIN, INT32_MAX, INT32_MIN },
+        { 0, 0, 0, 0, 0, 0, 0, 0 } };
+    const float BAD[7] = { 0, -1, 1e20f, 1e-20f, INFINITY, NAN, 100 };
+    g_name = "generator";
+    for (int i = 0; i < 132; i++) {
+        vImage_YpCbCrToARGBMatrix m = MATRIX[0];
+        vImage_YpCbCrPixelRange range = RANGE[0][0];
+        int yuv = 5, argb = 0, null = -1, j = i;
+        uint32_t flags = 0;
+        if (j < 85) {
+            yuv = TYPE[j / 5];
+            argb = ARGB_TYPE[j % 5];
+        } else if (j - 85 < 11) {
+            flags = FLAG[j - 85];
+        } else if (j - 96 < 11) {
+            range = ODD_RANGE[j - 96];
+        } else if (j - 107 < 14) {
+            j -= 107;
+            if (j & 1)
+                m.Cr_R = BAD[j / 2];
+            else
+                m.Yp = BAD[j / 2];
+        } else if (j - 121 < 8) {
+            j -= 121;
+            null = j % 4;
+            if (j >= 4) {
+                yuv = 10;
+                flags = 0x40000000;
+            }
+        } else {
+            j -= 129;
+            yuv = j == 2 ? 5 : 10;
+            argb = j == 1 ? 0 : 3;
+            flags = j ? 0x40000000 : 0;
+        }
+        vImage_YpCbCrToARGB info, before;
+        CHECK(vImageConvert_YpCbCrToARGB_GenerateConversion(&MATRIX[0], &RANGE[0][2], &info, (vImageYpCbCrType)5,
+                (vImageARGBType)0, 0) == kvImageNoError);
+        before = info;
+        const vImage_Error error = vImageConvert_YpCbCrToARGB_GenerateConversion(null == 0 || null == 3 ? NULL : &m,
+                null == 1 || null == 3 ? NULL : &range, null >= 2 ? NULL : &info, (vImageYpCbCrType)yuv,
+                (vImageARGBType)argb, flags);
+        if (error != code_of(GENERATE[i]) && g_failures < 100)
+            printf("generate %d: %ld\n", i, (long)error);
+        CHECK(error == code_of(GENERATE[i]));
+        if (error)
+            CHECK(!memcmp(&info, &before, sizeof(info)));   // Apple writes to it in some refused calls
+        else if (i >= 85 && SAMPLE[i - 85])
+            CHECK(sample_hash(&info) == SAMPLE[i - 85]);
+    }
+    test_cb_limits();
+    for (int i = 0; i < COUNT; i++) {
+        g_name = FUNCTIONS[i].name;
+        test_refused_case(&FUNCTIONS[i]);
+    }
+}
+
+// ---- small cases: two runs over different fills tell which bytes are written ----
+#define SLOT 4096
+
+static uint8_t g_source[3][SLOT], g_first[SLOT], g_second[SLOT];
+
+static int written(size_t o) {
+    return !(g_first[o] == 0xAA && g_second[o] == 0x55);
+}
+
+static vImage_Error twice(const Function *f, Buffers *l, const vImage_YpCbCrToARGB *info, const uint8_t *map,
+                          int32_t alpha, vImage_Flags flags) {
+    memset(g_first, 0xAA, SLOT);
+    memset(g_second, 0x55, SLOT);
+    l->b[l->sources].data = g_first;
+    const vImage_Error error = convert(f, l, info, map, alpha, flags);
+    l->b[l->sources].data = g_second;
+    CHECK(convert(f, l, info, map, alpha, flags) == error);
+    l->b[l->sources].data = g_first;
+    return error;
+}
+
+// The sources' bytes are random, one sequence over all planes, each as long as size says.
+static void random_sources(Buffers *l, uint64_t s, int whole_slot) {
+    seed(s);
+    for (int i = 0; i < l->sources; i++) {
+        const size_t size = whole_slot ? SLOT : fill_size(l, i);
+        for (size_t o = 0; o < size; o++)
+            g_source[i][o] = (uint8_t)random32();
+        l->b[i].data = g_source[i];
+    }
+}
+
+// The destination's rows of rowlen bytes, an unwritten byte as 0x100.
+static uint64_t rows_hash(uint64_t h, size_t height, size_t rowBytes, size_t length) {
+    for (size_t y = 0; y < height; y++)
+        for (size_t o = y * rowBytes; o < y * rowBytes + length; o++)
+            h = fnv(h, written(o) ? g_first[o] : 0x100, 2);
+    return h;
+}
+
+// One block of the format: the probe's fixed patterns, or one byte everywhere.
+static uint64_t block_hash(const Function *f, int c, int32_t alpha, int pattern) {
+    static const uint8_t BY[4][16] = {
+        { 0x11, 0x44, 0x88, 0xcc, 0x22, 0x55, 0x99, 0xdd, 0x33, 0x66, 0xaa, 0xee, 0x77, 0xbb, 0x1f, 0xf1 },
+        { 0xee, 0xaa, 0x66, 0x33, 0xdd, 0x99, 0x55, 0x22, 0xcc, 0x88, 0x44, 0x11, 0x0e, 0xe0, 0x5c, 0xc5 },
+        { 0xff, 0x03, 0, 0, 0, 0xfc, 0x0f, 0, 0, 0, 0xf0, 0x3f, 0, 0, 0, 0xc0 },
+        { 0, 0x80, 0, 0x80, 0xff, 0x7f, 0, 0x10, 0, 0x80, 0, 0x80, 0x34, 0x12, 0x78, 0x56 } };
+    Buffers l = layout(f, f->format->bw, f->format->bh, 0);
+    for (int i = 0; i < l.sources; i++) {
+        for (size_t o = 0; o < fill_size(&l, i); o++)
+            g_source[i][o] = pattern < 0 ? 0x5a : BY[pattern][(o + 5 * i) % 16];
+        l.b[i].data = g_source[i];
+    }
+    vImage_YpCbCrToARGB info;
+    make_info(f, c, &info);
+    CHECK(twice(f, &l, &info, NULL, alpha, kvImageDoNotTile) == kvImageNoError);
+    const vImage_Buffer d = l.b[l.sources];
+    return rows_hash(FNV_START, d.height, d.rowBytes, row_length(l.plane[l.sources], d.width));
+}
+
+static const uint64_t POSITION[15][4] = {
+    { 0x6651f2b7575287ccULL, 0x0f420ccb23ede41fULL, 0x991af7263462f63fULL, 0x19d92483b878e1e3ULL },
+    { 0xc023a70f69066d10ULL, 0xe735c7149cda8c73ULL, 0xe4b91930c04e008cULL, 0xadc7859646898b1cULL },
+    { 0xec64b89ad0665b3cULL, 0x2880b9da2932e635ULL, 0x4c934440ced4e4a7ULL, 0x7fe07f35df9a318fULL },
+    { 0x1e77edcb571ad89dULL, 0x7403b1c1b69ba7cdULL, 0x6c1805d5856ef4adULL, 0x6cbf519e884a630cULL },
+    { 0xddbc6f21ab961a68ULL, 0x8e9f8fe19a827524ULL, 0xe1b42eedbd51ee4dULL, 0x20f28fcf5319bbc4ULL },
+    { 0xd29fd296374adadbULL, 0xccd178fbd3a02967ULL, 0xf503173fa9d67e4eULL, 0x47a98ba7c73cd803ULL },
+    { 0xcecc9a28a961aaa3ULL, 0xf099795371e70240ULL, 0x30721e1f97dfa812ULL, 0x47a98ba7c73cd803ULL },
+    { 0xecef4ed94114a8b8ULL, 0x42015f31ee06d95dULL, 0x275c260a5d12c4f5ULL, 0x6afddd2eb1b92a1bULL },
+    { 0x0d4d97bd46bd9535ULL, 0x79afc424fb79f484ULL, 0x38252a03b347b5edULL, 0xed96d0b56f1bcb71ULL },
+    { 0x23614f5e6b6e81d7ULL, 0x6f1eb3f563acb2f8ULL, 0xe37c93d63d7ddeaaULL, 0x88aae202fc2f82f7ULL },
+    { 0x61888fdaf200c458ULL, 0xe0e6d4ee8c28e0c8ULL, 0x5e2ee466ca8e20bbULL, 0xf162cc1239a97b7dULL },
+    { 0xe9a4cacb6e3e3ac5ULL, 0xeae466a55d0c8d5eULL, 0x27eeb0268393c503ULL, 0x85760ecfd14514b3ULL },
+    { 0x3d5939e14cc9f3eaULL, 0x000e0cf8ae39ca53ULL, 0x7a02f5a4c6c59f83ULL, 0xf358082730dcda44ULL },
+    { 0x098b347df414a8d3ULL, 0xb035e72fc82d62a0ULL, 0x0cc3c8d080e2e8b3ULL, 0x95631675b52c33c4ULL },
+    { 0x89fa8edf7edf0299ULL, 0x70e946b8fc728a67ULL, 0xc3aca5c299b6aeb0ULL, 0x21dd7980d23e5ea3ULL },
+};
+static const uint64_t ARGUMENT[15][6] = {
+    { 0x93ede4115d89da83ULL, 0xf0b09217ab425d63ULL, 0xd9c851e0f1e7a2c3ULL, 0x53fbdb278d1ff883ULL,
+      0xfcdf3b5242a46c83ULL, 0x949d520210c7e1c3ULL },
+    { 0, 0, 0, 0,
+      0, 0 },
+    { 0, 0, 0, 0,
+      0, 0 },
+    { 0, 0, 0, 0,
+      0, 0 },
+    { 0x5e1a909ef8d24a77ULL, 0x084facc4ccd13156ULL, 0x75193c6e29f9fbc8ULL, 0xe60b03c34b70a8f7ULL,
+      0x7800e02824ae9c89ULL, 0xfd09af927c985a48ULL },
+    { 0xe78fa2fd99d47183ULL, 0x81f928657dd27e43ULL, 0x533c3c19f0e85103ULL, 0xe66ae6b667582d83ULL,
+      0x96060b37225e1583ULL, 0x7b8f0550b411f103ULL },
+    { 0xe78fa2fd99d47183ULL, 0x81f928657dd27e43ULL, 0x533c3c19f0e85103ULL, 0xe66ae6b667582d83ULL,
+      0x96060b37225e1583ULL, 0x7b8f0550b411f103ULL },
+    { 0, 0, 0, 0,
+      0, 0 },
+    { 0, 0, 0, 0,
+      0, 0 },
+    { 0x42b5db77956a4c53ULL, 0x144fe88404832fc2ULL, 0x296dc95c6adbccdcULL, 0xc8b856f220a864d3ULL,
+      0x9365954f88169aadULL, 0xaf7044d6f619e55cULL },
+    { 0xfda248c7a2385ae2ULL, 0x7cba14f8b929ba8aULL, 0xf4ad5a19b6bed962ULL, 0x4a651396ad445f72ULL,
+      0x1648813ab6fa34a3ULL, 0x7e371434ef1bf70aULL },
+    { 0xdc17394cce0c8208ULL, 0xfdca9aeb822977f8ULL, 0x31f4b8f90c75b0b8ULL, 0x2fe01cb8166f2908ULL,
+      0xdd4d84936a06b4e8ULL, 0xbd542e348ef975b8ULL },
+    { 0x80edf3a29f6b9dbbULL, 0xc8f11b1d8dac17bbULL, 0x0a87a5d0074aadbbULL, 0xeffe6e065814fa9bULL,
+      0x5a85145aaa5f86abULL, 0x86f6559715517abbULL },
+    { 0xe87fa2b01c03d443ULL, 0xcb638b0918b6ce93ULL, 0x6dfc99f76c18b383ULL, 0xa88d99c64b99f243ULL,
+      0x929bb3222a1e57b3ULL, 0x28d19a188af8f283ULL },
+    { 0x5c64e37a8dbedfc3ULL, 0x94324d1dcee25e23ULL, 0x016bf29846f46b23ULL, 0x61a50f865c571dc3ULL,
+      0xafb4b1fdb2242423ULL, 0x620e1ae16f660a23ULL },
+};
+
+static void test_blocks(int index) {
+    static const int32_t ALPHA[3][6] = { { 0, 1, 127, 128, 254, 255 }, { -32768, -1, 0, 4096, 4097, 32767 },
+                                         { 0, 1, 32767, 32768, 65534, 65535 } };
+    const Function *f = &FUNCTIONS[index];
+    for (int i = 0; i < 4; i++)
+        CHECK(block_hash(f, 2, f->alpha, i) == POSITION[index][i]);
+    if (!f->hasAlphaArgument)
+        return;
+    const int kind = f->argbType == kvImageARGB8888 ? 0 : f->argbType == kvImageARGB16Q12 ? 1 : 2;
+    for (int i = 0; i < 6; i++)
+        CHECK(block_hash(f, 0, ALPHA[kind][i], -1) == ARGUMENT[index][i]);
+}
+
+// Every permute map against the identity's output, and maps out of range.
+static void test_permute(const Function *f) {
+    static uint8_t identity[SLOT];
+    static const uint8_t BAD[4][4] = { { 4, 1, 2, 3 }, { 0, 1, 2, 255 }, { 1, 1, 1, 4 }, { 128, 0, 0, 0 } };
+    Buffers l = layout(f, 8 * f->format->bw, 2 * f->format->bh, 0);
+    random_sources(&l, 63, 0);
+    vImage_YpCbCrToARGB info;
+    make_info(f, 0, &info);
+    CHECK(twice(f, &l, &info, NULL, f->alpha, kvImageDoNotTile) == kvImageNoError);
+    memcpy(identity, g_first, SLOT);
+    const size_t es = element(f), size = fill_size(&l, l.sources) - 64;
+    for (int m = 0; m < 256; m++) {
+        const uint8_t map[4] = { m >> 6, (m >> 4) & 3, (m >> 2) & 3, m & 3 };
+        CHECK(twice(f, &l, &info, map, f->alpha, kvImageDoNotTile) == kvImageNoError);
+        for (size_t o = 0; o < size; o += 4 * es)
+            for (int c = 0; c < 4; c++)
+                CHECK(!memcmp(g_first + o + c * es, identity + o + map[c] * es, es));
+    }
+    for (int i = 0; i < 4; i++)
+        CHECK(twice(f, &l, &info, BAD[i], f->alpha, kvImageDoNotTile) == kvImageInvalidParameter);
+}
+
 
 int main(void) {
     for (int i = 0; i < COUNT; i++) {
         g_name = FUNCTIONS[i].name;
         test_data(i);
+        test_blocks(i);
+        test_permute(&FUNCTIONS[i]);
     }
+    test_generator();
     if (g_failures) {
         printf("FAIL vimage_ycbcr_to_rgb: %d checks\n", g_failures);
         return 1;
