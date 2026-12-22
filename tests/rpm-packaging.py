@@ -85,6 +85,12 @@ class SpecText(unittest.TestCase):
             self.assertIn(switch, rules)
             self.assertIn(switch, self.text)
 
+    def test_debian_packages_pass_on_optional_host_libraries(self):
+        stanzas = (ROOT / 'debian/control').read_text().split('\n\n')
+        recommends = {s.split('\n')[0].split()[-1] for s in stanzas
+                      if re.search(r'(?m)^Recommends: .*\$\{machoOptional:Depends\}', s)}
+        self.assertLessEqual({'darling-iosurface', 'darling-gui', 'darling-cli-gui-common'}, recommends)
+
     def test_noarch_packages_are_the_debian_architecture_all_packages(self):
         control = (ROOT / 'debian/control').read_text()
         arch_all = set()
