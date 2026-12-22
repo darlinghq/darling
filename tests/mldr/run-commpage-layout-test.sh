@@ -1,7 +1,7 @@
 #!/bin/sh
 # Takes the commpage constants from an xnu tree's headers, compiled for Darwin arm64, x86_64 and i386 with clang, and
-# runs mldr's commpage writer against them. On x86_64 only the native writer runs (the i386 one needs a 32-bit build);
-# on aarch64 the arm64 writer and the emulated x86_64 and i386 ones do.
+# runs mldr's commpage writers against them. The emulator's arm64 writer runs on both hosts. On x86_64 the native writer
+# runs too (the i386 one needs a 32-bit build); on aarch64 the arm64 writer and the emulated x86_64 and i386 ones do.
 #
 #   tests/mldr/run-commpage-layout-test.sh [XNU_DIR]
 set -eu
@@ -22,11 +22,29 @@ for arch in arm64 x86_64 i386; do
 		>> "$out/guest_layout.h"
 done
 
-sources="$root/tests/mldr/commpage_layout.c $root/src/startup/mldr/commpage.c"
+{
+	cat <<'END'
+#define _GNU_SOURCE
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/sysinfo.h>
+#define PRIVATE
+#include <arm/cpu_capabilities.h>
+static void emu_arm64_register_memory(uintptr_t address, size_t size, int protection)
+{
+	(void) address, (void) size, (void) protection;
+}
+END
+	sed -n '/^uintptr_t emu_arm64_setup_commpage(void)$/,/^}/p' "$root/src/startup/mldr/emu/arm64/emu_arm64.c"
+} > "$out/emu_commpage.c"
+sources="$root/tests/mldr/commpage_layout.c $root/src/startup/mldr/commpage.c $out/emu_commpage.c"
 case $(uname -m) in
 x86_64)
 	sources="$sources $root/src/startup/mldr/cpu_caps_x86.c"
-	includes="-I$xnu/osfmk -I$xnu/darling/include"
+	includes="-I$out/stub -I$xnu/osfmk -I$xnu/darling/include"
 	defines=
 	;;
 aarch64 | arm64)

@@ -1,4 +1,4 @@
-// Host-side check that mldr's commpage writer fills the fields where, and with the bits that, a guest built with
+// Host-side check that mldr's commpage writers fill the fields where, and with the bits that, a guest built with
 // xnu's headers reads them. guest_layout.h holds the constants run-commpage-layout-test.sh takes from those headers.
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
@@ -8,12 +8,16 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/wait.h>
 #if defined(__aarch64__)
 #include <sys/auxv.h>
 #include <asm/hwcap.h>
 #endif
 #include "commpage.h"
 #include "guest_layout.h"
+
+// emu_arm64.c's writer, which run-commpage-layout-test.sh extracts: the file itself needs dynarmic
+uintptr_t emu_arm64_setup_commpage(void);
 
 static int failures;
 
@@ -61,7 +65,10 @@ static uint64_t fill(const struct layout* l, bool is64, bool emulated_x86)
 
 	check(version == l->this_version, l->arch, "version");
 	check(caps32 == (uint32_t) caps64, l->arch, "both capability words agree");
-	check(page[l->ncpus] && page[l->active] && page[l->physical] && page[l->logical], l->arch, "CPU counts");
+	const uint8_t cpus = (uint8_t) sysconf(_SC_NPROCESSORS_CONF);
+	// _NumCPUs() reads bits 16-23 of the capabilities, the byte at _COMM_PAGE_NCPUS
+	check(page[l->ncpus] == cpus && (uint8_t)(caps64 >> 16) == cpus, l->arch, "number of CPUs");
+	check(page[l->active] && page[l->physical] && page[l->logical], l->arch, "CPU counts");
 	check(page[l->clusters] == 1, l->arch, "one CPU cluster");
 	static const uint8_t zero[256];
 	check(memcmp(page + l->cpu_to_cluster, zero, sizeof(zero)) == 0, l->arch, "every CPU is in cluster 0");
@@ -70,8 +77,50 @@ static uint64_t fill(const struct layout* l, bool is64, bool emulated_x86)
 	return caps64;
 }
 
+// The page an emulated arm64 guest gets on any host: one CPU and 16 KiB pages. Returns the number of failures.
+static int check_emulated_arm64(void)
+{
+	const char* arch = "arm64 (emulator writer)";
+	failures = 0;
+	check(emu_arm64_setup_commpage() == G_ARM64_BASE, arch, "the page is where the guest looks for it");
+
+	const uint8_t* page = (const uint8_t*)(uintptr_t) G_ARM64_BASE;
+	uint16_t version, line;
+	uint32_t caps32;
+	uint64_t caps64, memory;
+	memcpy(&version, page + G_ARM64_VERSION, sizeof(version));
+	memcpy(&line, page + G_ARM64_CACHE_LINESIZE, sizeof(line));
+	memcpy(&caps32, page + G_ARM64_CPU_CAPABILITIES, sizeof(caps32));
+	memcpy(&caps64, page + G_ARM64_CPU_CAPABILITIES64, sizeof(caps64));
+	memcpy(&memory, page + G_ARM64_MEMORY_SIZE, sizeof(memory));
+
+	check(version == G_ARM64_THIS_VERSION, arch, "version");
+	check(caps32 == (uint32_t) caps64, arch, "both capability words agree");
+	check(page[G_ARM64_NCPUS] == 1, arch, "number of CPUs");
+	check(page[G_ARM64_ACTIVE_CPUS] == 1 && page[G_ARM64_PHYSICAL_CPUS] == 1 && page[G_ARM64_LOGICAL_CPUS] == 1, arch,
+		"CPU counts");
+	check(page[G_ARM64_CPU_CLUSTERS] == 1, arch, "one CPU cluster");
+	static const uint8_t zero[256];
+	check(memcmp(page + G_ARM64_CPU_TO_CLUSTER, zero, sizeof(zero)) == 0, arch, "every CPU is in cluster 0");
+	check(memory != 0, arch, "memory size");
+	check(line == 64, arch, "cache line size");
+	check(page[G_ARM64_KERNEL_PAGE_SHIFT] == 14 && page[G_ARM64_USER_PAGE_SHIFT_64] == 14, arch, "page shifts");
+	return failures;
+}
+
 int main(void)
 {
+	// in a child: both arm64 writers map the same address
+	const pid_t pid = fork();
+	if (pid == 0) {
+		const int failed = check_emulated_arm64();
+		fflush(stdout);
+		_exit(failed ? 1 : 0);
+	}
+	int status = 0;
+	if (pid < 0 || waitpid(pid, &status, 0) != pid || !WIFEXITED(status) || WEXITSTATUS(status) != 0)
+		failures++;
+
 #if defined(__aarch64__)
 	const struct layout arm64 = LAYOUT("arm64", ARM64, USER_PAGE_SHIFT_64);
 	const uint64_t caps = fill(&arm64, true, false);
