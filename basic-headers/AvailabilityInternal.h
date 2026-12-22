@@ -4453,6 +4453,7 @@
     #endif
     #define __API_AVAILABLE_PLATFORM_driverkit(x) driverkit,introduced=x
     #define __API_AVAILABLE_PLATFORM_visionos(x) visionos,introduced=x
+    #define __API_AVAILABLE_PLATFORM_xros(x) visionos,introduced=x
     #define __API_AVAILABLE_PLATFORM_iosmac(x) iosmac,introduced=x
 
     #if defined(__has_attribute)
@@ -4504,6 +4505,7 @@
     #endif
     #define __API_DEPRECATED_PLATFORM_driverkit(x,y) driverkit,introduced=x,deprecated=y
     #define __API_DEPRECATED_PLATFORM_visionos(x,y) visionos,introduced=x,deprecated=y
+    #define __API_DEPRECATED_PLATFORM_xros(x,y) visionos,introduced=x,deprecated=y
     #define __API_DEPRECATED_PLATFORM_iosmac(x,y) iosmac,introduced=x,deprecated=y
 
     #if defined(__has_attribute)
@@ -4588,6 +4590,7 @@
     #endif
     #define __API_UNAVAILABLE_PLATFORM_driverkit driverkit,unavailable
     #define __API_UNAVAILABLE_PLATFORM_visionos visionos,unavailable
+    #define __API_UNAVAILABLE_PLATFORM_xros visionos,unavailable
     #define __API_UNAVAILABLE_PLATFORM_iosmac iosmac,unavailable
 
     #if defined(__has_attribute)

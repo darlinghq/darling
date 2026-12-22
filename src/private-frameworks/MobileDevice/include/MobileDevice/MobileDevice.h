@@ -626,8 +626,11 @@ void* _runBackupTool(void);
 void* _sendMessage(void);
 void* _writeDictionary(void);
 
+void* AMDeviceCopyBonjourFullServiceName(void);
 void* AMDeviceCreateWithRemoteDeviceWithError(void);
 void* AMDeviceRemoteCopyMountedDevicesList(void);
+void* AMDeviceRemoteImageMounted(void);
+void* AMDeviceRemoteMountImage(void);
 void* AMDeviceRemoteMountPersonalizedBundle(void);
 void* AMDeviceRemoteUnmountImage(void);
 void* AMRestorableDeviceCopyProperties(void);

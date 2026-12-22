@@ -550,3 +550,7 @@
 [submodule "src/external/protobuf/protobuf"]
 	path = src/external/protobuf/protobuf
 	url = https://github.com/cristim/darling-protobuf.git
+[submodule "src/external/darling-ascript"]
+	path = src/external/darling-ascript
+	url = ../darling-ascript.git
+	branch = main

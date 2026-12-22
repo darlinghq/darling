@@ -39,8 +39,12 @@ enum {
 	/* the data region: __C_phase, __target_for_exit, then the slots, in pages of their own */
 	TARGET_AT = CFM_STDCLIB_C_PHASE_SIZE,
 	TABLE_AT = CFM_PAGE_SIZE,
-	DATA_BYTES = TABLE_AT + ((CFM_STDCLIB_SLOTS * CFM_STDCLIB_SLOT + CFM_PAGE_SIZE - 1) / CFM_PAGE_SIZE) * CFM_PAGE_SIZE,
+	/* after the slots, a page of the other data names: _IntEnv, _exit_status and __NubAt3 (GUESS S8) */
+	EXTRA_AT = TABLE_AT + ((CFM_STDCLIB_SLOTS * CFM_STDCLIB_SLOT + CFM_PAGE_SIZE - 1) / CFM_PAGE_SIZE) * CFM_PAGE_SIZE,
+	EXIT_STATUS_AT = EXTRA_AT + 16, NUB_AT3_AT = EXTRA_AT + 64,
+	DATA_BYTES = EXTRA_AT + CFM_PAGE_SIZE,
 };
+_Static_assert(CFM_STDCLIB_NUB_AT3_SIZE <= CFM_PAGE_SIZE - 64, "__NubAt3 fits the page");
 _Static_assert(sizeof cfm_stdclib_code <= CODE_BYTES, "the code is one page");
 _Static_assert(TARGET_AT + CFM_STDCLIB_TARGET_SIZE <= TABLE_AT, "the two objects fit the first page");
 _Static_assert(sizeof cfm_stdclib_code / sizeof cfm_stdclib_code[0] == TABLE_WORD + 1, "the table address is the last word");
@@ -48,6 +52,7 @@ _Static_assert(sizeof cfm_stdclib_code / sizeof cfm_stdclib_code[0] == TABLE_WOR
 static const struct { const char *name; enum cfm_stdclib_kind kind; } names[] = {
 	{ "__setjmp", CFM_STDCLIB_CODE }, { "longjmp", CFM_STDCLIB_CODE },
 	{ "__C_phase", CFM_STDCLIB_DATA }, { "__target_for_exit", CFM_STDCLIB_DATA },
+	{ "_IntEnv", CFM_STDCLIB_DATA }, { "_exit_status", CFM_STDCLIB_DATA }, { "__NubAt3", CFM_STDCLIB_DATA },
 };
 
 enum cfm_stdclib_kind cfm_stdclib_kind(const char *name)
@@ -84,6 +89,9 @@ int cfm_stdclib_install(const struct cfm_host *host, struct cfm_stdclib *s)
 	s->longjmp_code = code_at + 4 * LONGJMP_WORD;
 	s->c_phase = data_at;
 	s->target_for_exit = data_at + TARGET_AT;
+	s->int_env = data_at + EXTRA_AT;
+	s->exit_status = data_at + EXIT_STATUS_AT;
+	s->nub_at3 = data_at + NUB_AT3_AT;
 	s->installed = 1;
 	return 1;
 }
@@ -96,5 +104,11 @@ uint32_t cfm_stdclib_address(const struct cfm_stdclib *s, const char *name)
 		return s->longjmp_code;
 	if (strcmp(name, "__C_phase") == 0)
 		return s->c_phase;
-	return strcmp(name, "__target_for_exit") == 0 ? s->target_for_exit : 0;
+	if (strcmp(name, "__target_for_exit") == 0)
+		return s->target_for_exit;
+	if (strcmp(name, "_IntEnv") == 0)
+		return s->int_env;
+	if (strcmp(name, "_exit_status") == 0)
+		return s->exit_status;
+	return strcmp(name, "__NubAt3") == 0 ? s->nub_at3 : 0;
 }

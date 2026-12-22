@@ -261,13 +261,17 @@ if (NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
 endif()
 
 if (DARLING_EMU_GUESTS AND NOT DARLING_EMU_COMPAT32)
-	add_executable(mldr_emu_bridge_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_bridge.c emu/emu_elfcalls.c emu/emu_syscall.c
-		emu/emu_guest_common.c)
-	target_include_directories(mldr_emu_bridge_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-	target_compile_options(mldr_emu_bridge_test PRIVATE -pthread)
-	target_link_options(mldr_emu_bridge_test PRIVATE -pthread)
-	target_link_libraries(mldr_emu_bridge_test PRIVATE -ldl)
-	add_test(NAME mldr_emu_bridge COMMAND mldr_emu_bridge_test)
+	# emu_bridge.c exercises the x86_64 syscall bridge and calls emu_linux_syscall_dispatch directly, which
+	# emu_syscall.c defines only under DARLING_EMU_GUEST_X86_64, so the target cannot link without that guest.
+	if ("x86_64" IN_LIST DARLING_EMU_GUESTS)
+		add_executable(mldr_emu_bridge_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_bridge.c emu/emu_elfcalls.c emu/emu_syscall.c
+			emu/emu_guest_common.c)
+		target_include_directories(mldr_emu_bridge_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+		target_compile_options(mldr_emu_bridge_test PRIVATE -pthread)
+		target_link_options(mldr_emu_bridge_test PRIVATE -pthread)
+		target_link_libraries(mldr_emu_bridge_test PRIVATE -ldl)
+		add_test(NAME mldr_emu_bridge COMMAND mldr_emu_bridge_test)
+	endif()
 
 	add_executable(mldr_emu_backend_paths_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_backend_paths.c
 		emu/emu_elfcalls.c emu/emu_syscall.c emu/emu_guest_common.c emu/emu_guest_alloc32.c emu/emu_engine.cpp)
@@ -819,10 +823,15 @@ if (DARLING_EMU_DEFINITIONS)
 	if (DARLING_EMU_COMPAT32)
 		target_compile_definitions(mldr_emu_compat32_test PRIVATE ${DARLING_EMU_DEFINITIONS})
 	else()
-		foreach (emu_target mldr_emu_bridge_test mldr_emu_backend_paths_test mldr_fake_shim mldr_fake_shim32
+		foreach (emu_target mldr_emu_backend_paths_test mldr_fake_shim mldr_fake_shim32
 			mldr_emu_run32_test mldr_emu_syscall32_test mldr_emu_abi32_test)
 			target_compile_definitions(${emu_target} PRIVATE ${DARLING_EMU_DEFINITIONS})
 		endforeach()
+		# mldr_emu_bridge_test exists only with the x86_64 guest, as above, and naming a target that does not
+		# exist here is a configure error rather than a warning.
+		if ("x86_64" IN_LIST DARLING_EMU_GUESTS)
+			target_compile_definitions(mldr_emu_bridge_test PRIVATE ${DARLING_EMU_DEFINITIONS})
+		endif()
 	endif()
 	if (WITH_FEXCORE)
 		target_compile_definitions(mldr_emu_callbacks_test PRIVATE ${DARLING_EMU_DEFINITIONS})

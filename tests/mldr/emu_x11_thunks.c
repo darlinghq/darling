@@ -143,6 +143,11 @@ static void host_display(int default_screen, int nscreens)
 	put(g_hscreen, 36, 285, 4);
 	put(g_hscreen, 56, 24, 4);
 	put(g_hscreen, 64, (uintptr_t)g_hvisual, 8);
+	put(g_hvisual, 8, 0x21, 8);
+	put(g_hvisual, 16, 4, 4);
+	put(g_hvisual, 24, 0xff0000, 8);
+	put(g_hvisual, 48, 8, 4);
+	put(g_hvisual, 52, 256, 4);
 	g_open_result = g_hdisplay;
 }
 
@@ -196,12 +201,15 @@ static void test_open_close(void)
 	host_display(0, 1);
 	check(call_thunk(open_stub, guest_str(":9"), &d) == (long)d && d != 0 && strcmp(g_open_name, ":9") == 0,
 		"XOpenDisplay calls the host with the guest's display name and returns a guest Display");
+	void* hv;
 	const uint32_t s = u32at(d, 140), tok = u32at(s, 40);
 	check(u32at(d, 8) == 7 && u32at(d, 96) == 0x1234 && u32at(d, 132) == 0 && s != 0 && s != d,
 		"the guest Display shows the host's nonzero fd and request counter at the i386 offsets, and its screens pointer");
 	check(u32at(s, 8) == 0x4a0 && u32at(s, 12) == 1920 && u32at(s, 16) == 1080 && u32at(s, 20) == 508 && u32at(s, 24) == 285 &&
-		u32at(s, 36) == 24 && tok != 0 && emu_handle32_lookup(tok) == g_hvisual,
-		"the guest Screen shows the host's root window, size, size in mm and depth, and a root_visual token that resolves to the host Visual");
+		u32at(s, 36) == 24 && emu_arena32_shadow_get(tok, EMU_SHADOW_X11_VISUAL, &hv, NULL) && hv == g_hvisual,
+		"the guest Screen shows the host's root window, size, size in mm and depth, and a root_visual that is the shadow of the host Visual");
+	check(u32at(tok, 4) == 0x21 && u32at(tok, 8) == 4 && u32at(tok, 12) == 0xff0000 && u32at(tok, 24) == 8 &&
+		u32at(tok, 28) == 256, "the guest Visual shows the host's visualid, class, red mask, bits per rgb and map entries");
 
 	uint32_t* stack = (uint32_t*)(uintptr_t)emu_arena32_alloc(16, 0);
 	struct emu_i386_state st = { .esp = (uint32_t)(uintptr_t)stack };
@@ -212,10 +220,11 @@ static void test_open_close(void)
 
 	check(call_thunk(close_stub, tok, &eax) == -EFAULT && call_thunk(close_stub, s, &eax) == -EFAULT &&
 		call_thunk(close_stub, d + 16u, &eax) == -EFAULT && g_close_calls == 0,
-		"XCloseDisplay refuses a handle token, the Screen shadow and an inner pointer without calling the host");
+		"XCloseDisplay refuses the Visual shadow, the Screen shadow and an inner pointer without calling the host");
 	check(call_thunk(close_stub, d, &eax) == 9 && eax == 9u && g_close_calls == 1 && g_closed == g_hdisplay &&
 		emu_arena32_free(d, true) == EMU_ARENA32_DOUBLE_FREE && emu_arena32_free(s, true) == EMU_ARENA32_DOUBLE_FREE &&
-		emu_handle32_lookup(tok) == NULL, "XCloseDisplay closes the host display, frees both shadow blocks and drops the Visual token");
+		emu_arena32_free(tok, true) == EMU_ARENA32_DOUBLE_FREE,
+		"XCloseDisplay closes the host display and frees the Display, Screen and Visual shadow blocks");
 	const int calls = g_fake_calls;
 	check(call_thunk(close_stub, d, &eax) == -EFAULT && g_close_calls == 1 &&
 		emu_dlsym32_marshal_call((void*)(uintptr_t)host_bump, "host_bump", "i:Di", &st, NULL) == -EFAULT && g_fake_calls == calls,
