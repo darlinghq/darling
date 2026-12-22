@@ -24,7 +24,8 @@ LABEL maintainer="Darling Project <https://darlinghq.org>" \
 
 ARG DEBIAN_FRONTEND=noninteractive
 
-# The build dependencies are those of the packages, so that this list cannot fall behind them
+# The build dependencies are those of the packages, so that this list cannot fall behind them.
+# Running Darling needs the last two of the list below: a Vulkan driver for Metal, and xdg-user-dirs.
 COPY debian/control /tmp/control
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
@@ -32,6 +33,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     equivs \
     git \
     git-lfs \
+    mesa-vulkan-drivers \
+    xdg-user-dirs \
     && mk-build-deps -i -r -t "apt-get --no-install-recommends -y" /tmp/control \
     && rm -f /tmp/control ./darling-build-deps_* \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
