@@ -29,6 +29,9 @@ enum { QD_32_BIT_13 = 0x0230 };  /* IM: version 1.3 of 32-Bit QuickDraw is revis
 enum { QDRW_COLOR_DEEP_DIRECT = 1u << 0 | 1u << 1 | 1u << 2 };  /* gestaltHasColor, HasDeepGWorlds, HasDirectPixMaps */
 enum { SYSV_761 = 0x0761, SYSV_81 = 0x0810, APPEARANCE_EXISTS = 1u << 0, APPEARANCE_101 = 0x0101, CFM_PRESENT = 1u << 0 };
 enum { STD_FILE_58 = 1u << 0 };  /* gestaltStandardFileAttr: bit 0 is gestaltStandardFile58, the enhanced Standard File calls (StandardGetFile, CustomGetFile) */
+/* gestaltSoundAttr: stereo (bit 0), stereo mixing (1), the Sound Input Manager (3), 16-bit sound I/O (7), SndPlayDoubleBuffer (10), more than one
+   channel (11) and 16-bit audio (12); no bit for an input device */
+enum { SOUND_ATTRIBUTES = 1u << 0 | 1u << 1 | 1u << 3 | 1u << 7 | 1u << 10 | 1u << 11 | 1u << 12 };
 enum { RSRC_NO_PARTIAL_RESOURCES = 0 };  /* gestaltResourceMgrAttr: bit 0 is gestaltPartialRsrcs; GUESS C48 */
 enum { KBD_EXT_ADB = 4 };  /* gestaltExtADBKbd, the same number as SysEnvirons' envAExtendKbd; GUESS C49 */
 
@@ -121,6 +124,7 @@ static int serves(uint32_t sel, int32_t *v)
 	case SEL('k', 'b', 'd', ' '): *v = KBD_EXT_ADB; return 1;
 	case SEL('a', 'p', 'p', 'r'): *v = APPEARANCE_EXISTS; return appearance;
 	case SEL('a', 'p', 'v', 'r'): *v = APPEARANCE_101; return appearance;
+	case SEL('s', 'n', 'd', ' '): *v = SOUND_ATTRIBUTES; return 1;  /* GUESS SD6 */
 	case SEL('s', 't', 'd', 'f'): *v = STD_FILE_58; return 1;  /* classic_stdfile.c serves the enhanced calls too (Operating System Utilities, Gestalt Manager: 'stdf') */
 	case SEL('v', 'e', 'r', 's'): *v = GESTALT_MGR_VERSION; return 1;  /* programs call it to find out that Gestalt itself works */
 	case SEL('c', 'f', 'r', 'g'): *v = CFM_PRESENT; return 1;  /* every classic kind: _CodeFragmentDispatch is served (C7, GUESS C35) */

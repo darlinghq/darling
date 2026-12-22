@@ -337,6 +337,13 @@ target_include_directories(test_classic_sounddrv PRIVATE ${CLASSIC_TESTS} ${CMAK
 target_link_libraries(test_classic_sounddrv PRIVATE classic_mem m pthread)
 add_test(NAME classic_sounddrv COMMAND test_classic_sounddrv)
 set_tests_properties(classic_sounddrv PROPERTIES SKIP_RETURN_CODE 77)
+
+# The _SoundDispatch calls that take a handle (classic_sound.c), over mocks of CarbonSound, the Memory Manager and the zone.
+add_executable(test_classic_sound_dispatch ${CLASSIC_TESTS}/check_sound_dispatch.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_sound.c)
+add_dependencies(test_classic_sound_dispatch classic_gen_tables)
+target_compile_options(test_classic_sound_dispatch PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_classic_sound_dispatch PRIVATE ${CLASSIC_TESTS} ${CMAKE_CURRENT_SOURCE_DIR} ${CLASSIC_GEN_DIR})
+add_test(NAME classic_sound_dispatch COMMAND test_classic_sound_dispatch)
 # Windows in the application's own storage (classic_windows.c) on mocks of Darling's Window Manager.
 add_executable(test_classic_windows ${CLASSIC_TESTS}/check_windows.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_windows.c)
 target_compile_definitions(test_classic_windows PRIVATE CLASSIC_LATE_BIND)

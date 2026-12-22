@@ -104,6 +104,41 @@ SndChannelStatus	darling		ptrs=none
 SndPlay	darling		ptrs=none
 SndPlayDoubleBuffer	darling	the header's double-back routine is a 68k routine called back through a thunk, from the sound's thread	ptrs=none procrec=paramp:dbhDoubleBack
 SndSoundManagerVersion	darling	the Sound Manager version, a 4-byte record that the PowerPC ABI returns through a hidden pointer	retrec=4
+SndManagerStatus	darling	CarbonSound over the selector of _SoundDispatch
+SndGetSysBeepState	darling
+SndSetSysBeepState	darling
+GetSysBeepVolume	darling
+SetSysBeepVolume	darling
+GetDefaultOutputVolume	darling
+SetDefaultOutputVolume	darling
+SndGetInfo	darling	the information is scalars only (siVolume)	ptrs=none
+SndSetInfo	darling		ptrs=none
+GetSoundHeaderOffset	darling	the sound may be a handle of the program's own zone (classic_sound.c)	fn=classic_GetSoundHeaderOffset
+SetSoundPreference	darling	a handle of the program's own zone (classic_sound.c)	fn=classic_SetSoundPreference
+GetSoundPreference	darling		fn=classic_GetSoundPreference
+SetupSndHeader	darling		fn=classic_SetupSndHeader
+SetupAIFFHeader	darling	the file is one of Darling's File Manager
+GetCompressionInfo	darling
+Comp3to1	darling		sign=ok
+Exp1to3	darling		sign=ok
+Comp6to1	darling		sign=ok
+Exp1to6	darling		sign=ok
+SPBVersion	darling	a 4-byte record that the PowerPC ABI returns through a hidden pointer	retrec=4
+SPBOpenDevice	darling	the Sound Input Manager over CarbonSound, which has no recording path: no routine of a parameter block is ever called
+SPBCloseDevice	darling
+SPBRecord	darling
+SPBPauseRecording	darling
+SPBResumeRecording	darling
+SPBStopRecording	darling
+SPBGetRecordingStatus	darling
+SPBGetDeviceInfo	darling
+SPBSetDeviceInfo	darling
+SPBMillisecondsToBytes	darling
+SPBBytesToMilliseconds	darling
+SPBGetIndexedDevice	darling
+SPBSignInDevice	darling
+SPBSignOutDevice	darling
+SndRecord	darling	CarbonSound cannot record and calls no filter procedure (classic_sound.c)	fn=classic_SndRecord procs=filterp
 TickCount	darling	over Darling's CarbonCore OSUtils.cpp plus M68K_LM_TICKS_OFFSET, after the zero-timeout run-loop pass (plan task T7)	fn=ClassicTickCount
 Delay	darling	over Darling's CarbonCore OSUtils.cpp plus M68K_LM_TICKS_OFFSET, so that it agrees with TickCount (GUESS C123)	fn=ClassicDelay
 Gestalt	darling	the classic Gestalt, which answers from a table built for the process and leaves other selectors undefined (plan task T9)	fn=ClassicGestalt
