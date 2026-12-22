@@ -96,12 +96,12 @@ int main(void)
         CHECK(!view.isEnabled);
         CHECK([[[[MKAnnotationView alloc] initWithFrame:NSZeroRect] autorelease] isEnabled]);
         CHECK(view.image == nil);
-        CHECK(NSEqualPoints(view.centerOffset, CGPointZero));
-        CHECK(NSEqualPoints(view.calloutOffset, CGPointZero));
+        CHECK(CGPointEqualToPoint(view.centerOffset, CGPointZero));
+        CHECK(CGPointEqualToPoint(view.calloutOffset, CGPointZero));
         view.centerOffset = CGPointMake(1, 2);
         view.calloutOffset = CGPointMake(3, 4);
-        CHECK(NSEqualPoints(view.centerOffset, CGPointMake(1, 2)));
-        CHECK(NSEqualPoints(view.calloutOffset, CGPointMake(3, 4)));
+        CHECK(CGPointEqualToPoint(view.centerOffset, CGPointMake(1, 2)));
+        CHECK(CGPointEqualToPoint(view.calloutOffset, CGPointMake(3, 4)));
         [view setFrameOrigin:NSMakePoint(5, 6)];
         view.image = image;
         CHECK(view.image == image);
