@@ -17,6 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM60 and G-XM67). Tests of this file: tests/src/vimage_10bit.c.
 // The conversions between 10-bit RGB pixels and ARGB pixels, as declared in the SDK's vImage Conversion.h. The
 // rounding, the accepted ranges and flags and the errors follow guest probes G-XM60 and G-XM67 (Apple's library called
 // in a Darling guest, arm64 only; x86_64 is assumed to match). Where Apple's library crashes on NULL, the error is
@@ -71,6 +74,9 @@ static inline float float_alpha(float alpha, vImage_Flags flags) {
     return alpha < 0 ? 0 : alpha > 1 ? 1 : alpha;
 }
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM60 and G-XM67). Tests of this file: tests/src/vimage_10bit.c.
 // One colour of an ARGB pixel, as the bits of its element, from a 10-bit field. Apple rounds some conversions another
 // way in the pixels after the last whole vector of a row; tail is set for them.
 static inline __attribute__((always_inline)) uint32_t from_field(Type type, uint32_t field, const Range *range,
@@ -142,6 +148,9 @@ static inline __attribute__((always_inline)) uint32_t to_field(Type type, unsign
     }
 }
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM60 and G-XM67). Tests of this file: tests/src/vimage_10bit.c.
 // Errors in Apple's order. *work is set when there are pixels to write.
 static vImage_Error check(const vImage_Buffer *src, const vImage_Buffer *dest, Packed packed, Type type, bool toARGB,
                           int32_t rangeMin, int32_t rangeMax, int32_t outMin, int32_t outMax,
