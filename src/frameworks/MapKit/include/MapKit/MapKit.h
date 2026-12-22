@@ -33,6 +33,8 @@
 #import <MapKit/MKFeatureVisibility.h>
 #import <MapKit/MKMarkerAnnotationView.h>
 #import <MapKit/MKPitchControl.h>
+#import <MapKit/MKIconStyle.h>
+#import <MapKit/MKMapFeatureAnnotation.h>
 #import <MapKit/MKZoomControl.h>
 #import <MapKit/MKCompassButton.h>
 
