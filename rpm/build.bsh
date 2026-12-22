@@ -66,7 +66,8 @@ fi
 
 if [ "$macho" = 1 ]; then
   rpmbuild -bb "$@" "$src/rpm/SPECS/darling-macho-deps.spec"
-  sudo rpm -U --force $HOME/rpmbuild/RPMS/noarch/darling-macho-deps*.rpm
+  # just built here and unsigned, which rpm 6 rejects by default
+  sudo rpm -U --force --nosignature $HOME/rpmbuild/RPMS/noarch/darling-macho-deps*.rpm
 fi
 
 #spectool -g -R "$src/rpm/SPECS/darling.spec"

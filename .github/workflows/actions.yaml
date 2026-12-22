@@ -244,7 +244,7 @@ jobs:
     - name: Compress source
       run: |
         mkdir -v archive
-        tar --create --use-compress-program="xz -9e" --verbose \
+        tar --create --use-compress-program="xz -9e" \
             --file archive/darling-source.tar.xz \
             --exclude=.git --exclude=.gitmodules --exclude=.gitignore \
             --directory=source \

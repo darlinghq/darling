@@ -44,7 +44,6 @@ FUNCTION(add_darling_library name)
 		set(files ${files} ${f})
 	endforeach(f)
 
-	set(CMAKE_SKIP_RPATH TRUE)
 	_darling_lib_archs(lib_archs)
 	if (NOT lib_archs)
 		darling_skip_empty_slices(skipped "add_darling_library(${name})")

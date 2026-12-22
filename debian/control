@@ -77,6 +77,7 @@ Description: Darling IOKit daemon
 Package: darling-cli-devenv-gui-common
 Architecture: all
 Depends: ${shlibs:Depends}, ${misc:Depends}, ${macho:Depends}, darling-system
+Recommends: ${machoOptional:Depends}
 Description: Darling developer environment and GUI common components
  Components of Darling that are shared between the developer environment and the GUI components
 

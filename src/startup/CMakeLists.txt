@@ -326,6 +326,16 @@ target_link_options(shellspawn_accept_test PRIVATE
 	-Wl,--wrap=accept,--wrap=usleep,--wrap=perror,--wrap=fork)
 add_test(NAME shellspawn_accept COMMAND shellspawn_accept_test)
 
+# SHELLSPAWN_CLEARENV: the command does not get what shellspawn inherited
+add_executable(shellspawn_clear_env_test
+	${CMAKE_SOURCE_DIR}/tests/shellspawn/clear-env.c
+	${CMAKE_SOURCE_DIR}/src/shellspawn/shellspawn.c
+	${CMAKE_SOURCE_DIR}/src/shellspawn/duct_signals.c)
+target_include_directories(shellspawn_clear_env_test PRIVATE
+	${CMAKE_SOURCE_DIR}/src/shellspawn
+	${CMAKE_CURRENT_BINARY_DIR}/shellspawn-host-include)
+add_test(NAME shellspawn_clear_env COMMAND shellspawn_clear_env_test)
+
 # darling-prefsd runs inside the prefix (src/prefsd); its checks on the
 # preferences files and values are plain C and are tested on the host
 add_executable(prefsd_validate_test ${CMAKE_SOURCE_DIR}/tests/prefsd/validate.c ${CMAKE_SOURCE_DIR}/src/prefsd/prefsd-validate.c)
