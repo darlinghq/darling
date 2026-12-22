@@ -16,6 +16,9 @@ const CFStringRef kTISPropertyInputSourceIsSelected = CFSTR("TISPropertyInputSou
 const CFStringRef kTISPropertyInputSourceIsFromSystem = CFSTR("TISPropertyInputSourceIsFromSystem");
 const CFStringRef kTISPropertyInputSourceID = CFSTR("TISPropertyInputSourceID");
 const CFStringRef kTISPropertyBundleID = CFSTR("TISPropertyBundleID");
+// Unverified value: it is not documented and follows the neighbouring names. Darling has no input modes,
+// so no source has this property.
+const CFStringRef kTISPropertyInputModeID = CFSTR("TISPropertyInputModeID");
 const CFStringRef kTISPropertyVersion = CFSTR("TISPropertyVersion");
 const CFStringRef kTISPropertyLocalizedName = CFSTR("TISPropertyLocalizedName");
 const CFStringRef kTISPropertyInputSourceLanguages = CFSTR("TISPropertyInputSourceLanguages");
