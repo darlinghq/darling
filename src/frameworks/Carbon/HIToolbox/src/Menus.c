@@ -520,11 +520,15 @@ void DeleteMenu(MenuID menuID)
 
 	for (ItemCount i = 0; i < releasedCount; i++)
 		CFRelease((CFTypeRef) released[i]);
+#if !__LP64__
+	if (releasedCount)
+		_HIDeleteMenuColors(menuID);
+#endif
 	if (releasedCount)
 		_HIMenuBarChanged();
 }
 
-void ClearMenuBar(void)
+void _HIRemoveMenuBarMenus(void)
 {
 	MenuRef released[64];
 	ItemCount releasedCount = 0;
@@ -549,6 +553,14 @@ void ClearMenuBar(void)
 		CFRelease((CFTypeRef) released[i]);
 	if (releasedCount)
 		_HIMenuBarChanged();
+}
+
+void ClearMenuBar(void)
+{
+	_HIRemoveMenuBarMenus();
+#if !__LP64__
+	_HIResetMenuColors();
+#endif
 }
 
 static ItemCount copyInserted(MenuRef** outMenus, bool inBar)
@@ -627,7 +639,7 @@ OSStatus SetRootMenu(MenuRef inMenu)
 		return paramErr;
 
 	// The menu bar becomes the submenus of the items of the menu
-	ClearMenuBar();
+	_HIRemoveMenuBarMenus();
 	lockMenus();
 	ItemCount count = inMenu->count;
 	MenuRef* menus = malloc((count + 1) * sizeof(MenuRef));

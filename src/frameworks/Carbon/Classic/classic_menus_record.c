@@ -61,5 +61,5 @@ bool classic_menus_trap(uint16_t trap_word)
 
 	if (!(trap_word & 0x0800u))  /* an OS trap */
 		return false;
-	return (n >= 0x130 && n <= 0x15F) || n == 0x266 || n == 0x060 || n == 0x170 || n == 0x171;
+	return (n >= 0x130 && n <= 0x15F) || (n >= 0x260 && n <= 0x266) || n == 0x060 || n == 0x170 || n == 0x171;
 }

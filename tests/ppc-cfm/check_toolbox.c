@@ -15,9 +15,11 @@ static const char *const known[] = { "EnableMenuItem", "DisableMenuItem", "Check
 	"GetCurrentScrap", "GetScrapFlavorSize", "GetScrapFlavorData", "PutScrapFlavor", "ClearCurrentScrap", "SetHandleSize",
 	"MemError", "TickCount", "CopyWindowTitleAsCFString", "CFStringGetPascalString", "CFRelease", "DrawDialog",
 	"SetControlFontStyle", "InitOpenTransportInContext", "CloseOpenTransportInContext", "OTOpenEndpointInContext", "OTCloseProvider",
-	"OTAllocMemInContext", "SndSoundManagerVersion", "SPBVersion", "TextOrder", "CloseDialog" };
+	"OTAllocMemInContext", "SndSoundManagerVersion", "SPBVersion", "TextOrder", "CloseDialog",
+	"GetMCInfo", "SetMCInfo", "DisposeMCInfo" };
 enum { CODE_BASE = 0x7000u, I_ENABLE = 0, I_DISABLE, I_CHECK, I_COUNT, I_WINDOW_OF_PORT, I_WINDOW_PORT, I_INVAL, I_VALID, I_PB_FCB, I_TEXTWIDTH,
-	I_CUR_SCRAP, I_SCRAP_SIZE, I_SCRAP_DATA, I_PUT_FLAVOR, I_CLEAR_SCRAP, I_SET_HSIZE, I_MEM_ERROR, I_TICKCOUNT, I_COPY_TITLE, I_PASCAL_STRING, I_CF_RELEASE, I_DRAW_DIALOG, I_SET_CTL_STYLE, I_OT_INIT, I_OT_CLOSE, I_OT_OPEN, I_OT_CLOSE_PROV, I_OT_ALLOC, I_SND_VERSION, I_SPB_VERSION, I_TEXT_ORDER, I_CLOSE_DIALOG };
+	I_CUR_SCRAP, I_SCRAP_SIZE, I_SCRAP_DATA, I_PUT_FLAVOR, I_CLEAR_SCRAP, I_SET_HSIZE, I_MEM_ERROR, I_TICKCOUNT, I_COPY_TITLE, I_PASCAL_STRING, I_CF_RELEASE, I_DRAW_DIALOG, I_SET_CTL_STYLE, I_OT_INIT, I_OT_CLOSE, I_OT_OPEN, I_OT_CLOSE_PROV, I_OT_ALLOC, I_SND_VERSION, I_SPB_VERSION, I_TEXT_ORDER, I_CLOSE_DIALOG,
+	I_GET_MCINFO, I_SET_MCINFO, I_DISPOSE_MCINFO };
 enum { SCRAP_REF = 0x5C5C0001, SCRAP_TYPE = 0x54455854 /* 'TEXT' */ };
 #define NO_TYPE_ERR 0xFFFFFF9Au
 enum { FCB_SIZE = 62, FCB_AT_IOREFNUM = 24, FCB_AT_IOFCBVREFNUM = 52 };
@@ -373,12 +375,13 @@ static void test_menu_colors(void)
 
 	rig_init(&g);
 	fill(&g, GUEST_BASE, 0xEE, 64);
-	CHECK("GetMCInfo has no table to copy: NIL", call(&g, "GetMCInfo", 0x1234, 0, 0, 0, &result) == NULL && result == 0
-		&& g.f.call_count == 0);
-	CHECK("SetMCInfo has nothing to do", call(&g, "SetMCInfo", GUEST_BASE, 0, 0, 0, &result) == NULL
-		&& result == GUEST_BASE && g.f.call_count == 0 && all_bytes(&g, GUEST_BASE, 0xEE, 64));
-	CHECK("nor has DisposeMCInfo", call(&g, "DisposeMCInfo", GUEST_BASE, 0, 0, 0, &result) == NULL
-		&& result == GUEST_BASE && g.f.call_count == 0 && all_bytes(&g, GUEST_BASE, 0xEE, 64));
+	g.f.returns = 0x4D43;
+	CHECK("GetMCInfo gives what Darling's GetMCInfo returns", call(&g, "GetMCInfo", 0x1234, 0, 0, 0, &result) == NULL
+		&& g.f.call_count == 1 && g.f.calls[0].code == CODE_BASE + 16 * I_GET_MCINFO && result == 0x4D43);
+	CHECK("SetMCInfo passes the table to Darling's SetMCInfo and leaves r3", call(&g, "SetMCInfo", GUEST_BASE, 0, 0, 0, &result) == NULL
+		&& result == GUEST_BASE && g.f.calls[1].code == CODE_BASE + 16 * I_SET_MCINFO && g.f.calls[1].args[0] == GUEST_BASE);
+	CHECK("so does DisposeMCInfo", call(&g, "DisposeMCInfo", GUEST_BASE, 0, 0, 0, &result) == NULL
+		&& result == GUEST_BASE && g.f.calls[2].code == CODE_BASE + 16 * I_DISPOSE_MCINFO && all_bytes(&g, GUEST_BASE, 0xEE, 64));
 }
 
 static void test_windows(void)

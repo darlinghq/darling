@@ -290,6 +290,12 @@ add_library(classic_grafport STATIC classic_grafport.c classic_grafport_traps.c 
 target_include_directories(classic_grafport PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(classic_grafport PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 target_link_libraries(classic_grafport PUBLIC classic_image classic_glue)
+# The menu color information table of HIToolbox, the logic on the array of entries.
+add_executable(test_classic_menu_colors ${CLASSIC_TESTS}/check_menu_colors.c)
+target_include_directories(test_classic_menu_colors PRIVATE ${CLASSIC_TESTS} ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../HIToolbox/src)
+target_compile_options(test_classic_menu_colors PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+add_test(NAME classic_menu_colors COMMAND test_classic_menu_colors)
+
 foreach(check mem mem24 memfam resmem mirror grafport menus qdprocs)
 	add_executable(test_classic_${check} ${CLASSIC_TESTS}/check_${check}.c)
 	target_include_directories(test_classic_${check} PRIVATE ${CLASSIC_TESTS})

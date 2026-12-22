@@ -253,9 +253,9 @@ void* _HIClassicScreenSaveBits(const Rect* r);
 void _HIClassicScreenRestoreBits(void* saved);
 // Text of the menus on the classic screen in the system font, 12 points, through QuickDraw (ClassicText.c): its width, and drawing it
 // into a Quartz context whose origin is at the top left, its left (or right) edge at x and the middle of its line at midY, in the
-// gray and alpha. False when the text has a character the system font does not have (the caller draws it as it would elsewhere).
+// color. False when the text has a character the system font does not have (the caller draws it as it would elsewhere).
 bool _HIClassicTextWidth(CFStringRef text, CGFloat* width);
-bool _HIClassicTextDraw(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat midY, CGFloat gray, CGFloat alpha, bool rightAligned);
+bool _HIClassicTextDraw(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat midY, CGColorRef color, bool rightAligned);
 
 // A window of the screen as the painter sees it, from the back to the front (MacWindows.c)
 struct HIScreenWindow

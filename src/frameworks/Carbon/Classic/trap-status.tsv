@@ -515,6 +515,14 @@ InsertMenuItem	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept
 InsertMenu	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_InsertMenu ptrs=none
 InsertResMenu	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_InsertResMenu ptrs=none
 InvalMenuBar	darling
+DeleteMCEntries	darling
+DisposeMCInfo	darling	classic_menus.c: the table in the 68k byte order, mirrored in MenuCInfo	fn=classic_menu_DisposeMCInfo ptrs=none
+GetMCEntry	darling	classic_menus.c: the table in the 68k byte order, mirrored in MenuCInfo	fn=classic_menu_GetMCEntry ptrs=none
+GetMCInfo	darling	classic_menus.c: the table in the 68k byte order, mirrored in MenuCInfo	fn=classic_menu_GetMCInfo ptrs=none
+SetMCEntries	darling	classic_menus.c: the table in the 68k byte order, mirrored in MenuCInfo	fn=classic_menu_SetMCEntries ptrs=none
+SetMCInfo	darling	classic_menus.c: the table in the 68k byte order, mirrored in MenuCInfo	fn=classic_menu_SetMCInfo ptrs=none
+InitProcMenu	darling
+MenuChoice	darling
 MenuKey	darling		sign=ok
 MenuSelect	darling		sign=ok
 NewMenu	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_NewMenu ptrs=none

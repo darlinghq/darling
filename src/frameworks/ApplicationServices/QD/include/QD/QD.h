@@ -494,8 +494,9 @@ struct Cursor {
 	Point hotSpot;
 };
 #pragma pack(pop)
-/* Sources that include the X11 headers define QD_NO_CURSOR_TYPEDEF: X11 has a Cursor of its own. */
-#ifndef QD_NO_CURSOR_TYPEDEF
+/* Sources that include the X11 headers define QD_NO_CURSOR_TYPEDEF: X11 has a Cursor of its own. Sources that
+   included X.h first (they reach this header through Menus.h) are recognised by its include guard. */
+#if !defined(QD_NO_CURSOR_TYPEDEF) && !defined(X_H)
 typedef struct Cursor Cursor;
 #endif
 typedef struct Cursor *CursPtr;
