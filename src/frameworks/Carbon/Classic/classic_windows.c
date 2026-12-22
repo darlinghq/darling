@@ -37,6 +37,7 @@ CLASSIC_LATE(void *, GetResource, (uint32_t type, int16_t id), (type, id))
 CLASSIC_LATE_VOID(HLock, (void *h), (h))
 CLASSIC_LATE_VOID(HNoPurge, (void *h), (h))
 CLASSIC_LATE_VOID(_HISetClassicWindowDefinitions, (void *resolver), (resolver))
+CLASSIC_LATE_VOID(_HISetWindowListObserver, (void *observer), (observer))
 CLASSIC_LATE_VOID(_HIWindowGetWMgrPort, (void *port_out), (port_out))
 CLASSIC_LATE(void *, GetGrayRgn, (void), ())
 /* QuickDraw (QDPorts.c): SetPortBits for a window port; the Rect is top, left, bottom, right */
@@ -105,6 +106,40 @@ static bool set_port_bits(void *window, uint32_t base, uint16_t row_bytes, const
 
 static const struct classic_alias_ops ops = { SetWindowKind, SetWRefCon, set_port_bits };
 
+/* ---- The window list ----
+
+   WindowList in low memory names the first window of the list of windows and nextWindow of each window record the one behind it (Inside
+   Macintosh: Macintosh Toolbox Essentials, Window Manager, "The Window Record"), and a program walks the list without a call. HIToolbox
+   keeps nextWindow of its records and tells an observer when the list changes; here the global is written and a window that the program
+   knows by its own storage is named by that storage, in the global and in the records. */
+enum { RECORD_NEXT_WINDOW = 144 };
+
+static uint8_t *low_memory;
+static void *window_front;
+
+static void publish_window_list(void)
+{
+	uint8_t *window = window_front;
+	uint32_t at;
+
+	if (!wdef_env || !low_memory || classic_lowmem_address("WindowList", 4, &at, &(struct classic_error){ 0 }) != CLASSIC_OK)
+		return;
+	classic_put32(low_memory + at, window ? cg_guest(wdef_env, as_storage(window)) : 0);
+	while (window) {
+		uint32_t next = classic_get32(window + RECORD_NEXT_WINDOW);
+		uint8_t *behind = next ? cg_ptr(wdef_env, next) : NULL;
+
+		classic_put32(window + RECORD_NEXT_WINDOW, behind ? cg_guest(wdef_env, as_storage(behind)) : 0);
+		window = behind;
+	}
+}
+
+static void window_list_changed(void *front)
+{
+	window_front = front;
+	publish_window_list();
+}
+
 static void *register_window(void *storage, void *window)
 {
 	void *app;
@@ -116,12 +151,14 @@ static void *register_window(void *storage, void *window)
 		fprintf(stderr, "classic: no memory for the table of windows in the application's storage; the window is not made\n");
 		DisposeWindow(window);
 	}
+	publish_window_list();
 	return app;
 }
 
 static void forget(void *window)
 {
 	classic_alias_remove(window);
+	publish_window_list();
 }
 
 /* The storage of the window that a creator is making: the window's definition function gets its wNew message before the window is in the
@@ -438,8 +475,6 @@ static uint8_t wdef_resolve(int16_t proc_id, void **proc, uint32_t *cls, uint32_
 
 /* ---- The Window Manager port and the desktop ---- */
 
-static uint8_t *low_memory;
-
 static void put_global(const char *name, void *value)
 {
 	uint32_t at;
@@ -537,4 +572,5 @@ void classic_windows_bind(const struct classic_glue_env *env, uint8_t *low)
 	wdef_env = env;
 	low_memory = low;
 	_HISetClassicWindowDefinitions((void *)wdef_resolve);
+	_HISetWindowListObserver((void *)window_list_changed);
 }

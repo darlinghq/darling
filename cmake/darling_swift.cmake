@@ -384,7 +384,7 @@ function(add_darling_swift_library module)
 		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET}")
 	# The objects' autolink entries name the runtime and the overlays this one imports.
 	set_property(TARGET swift${module} APPEND_STRING PROPERTY LINK_FLAGS
-		" -Wl,-L,${DARLING_SWIFT_RUNTIME_DIR} -Wl,-L,${CMAKE_CURRENT_BINARY_DIR}")
+		" -Wl,-L,\"${DARLING_SWIFT_RUNTIME_DIR}\" -Wl,-L,\"${CMAKE_CURRENT_BINARY_DIR}\"")
 	target_link_libraries(swift${module} system objc "${DARLING_SWIFT_RUNTIME_DIR}/libswiftCore.dylib"
 		${module_libs} ${SWIFTLIB_LIBRARIES})
 	foreach(dep IN LISTS SWIFTLIB_MODULES SWIFTLIB_WEAK_MODULES)

@@ -223,7 +223,12 @@ set(CMAKE_OBJC_OUTPUT_EXTENSION ".m.o")
 if(CMAKE_POSITION_INDEPENDENT_CODE)
 	SET(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fPIC")
 	SET(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fPIC")
-	SET(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -pie")
+	set(_pie_flag "-pie")
+	# ELF needs -pie. For Mach-O clang ignores it and warns; ld64 makes those programs PIE by default
+	if(CMAKE_C_COMPILER_ID STREQUAL "Clang" AND CMAKE_C_COMPILER_VERSION VERSION_GREATER_EQUAL "14")
+		set(_pie_flag "--start-no-unused-arguments -pie --end-no-unused-arguments")
+	endif()
+	SET(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} ${_pie_flag}")
 endif(CMAKE_POSITION_INDEPENDENT_CODE)
 
 enable_language(ASM-ATT)
@@ -289,6 +294,21 @@ add_test(NAME sudo_cli
 	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/sudo-host.sh"
 		"${CMAKE_SOURCE_DIR}" cli "${HOST_CC}")
 
+# What launchctl deletes at boot, run on a scratch directory
+add_test(NAME launchctl_empty_dir
+	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/launchd/empty-dir-host.sh"
+		"${CMAKE_SOURCE_DIR}" fake "${HOST_CC}")
+add_test(NAME launchctl_empty_dir_mounts
+	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/launchd/empty-dir-host.sh"
+		"${CMAKE_SOURCE_DIR}" mounts "${HOST_CC}")
+# empty_dir.c exits with 77 without user namespaces or unprivileged overlayfs
+set_tests_properties(launchctl_empty_dir_mounts PROPERTIES SKIP_RETURN_CODE 77)
+
+# launchctl leaves the host's loopback interface alone
+add_test(NAME launchctl_loopback
+	COMMAND sh "${CMAKE_SOURCE_DIR}/tests/launchd/loopback-setup-host.sh"
+		"${CMAKE_SOURCE_DIR}" "${HOST_CC}")
+
 # Tests of the install and packaging scripts; they need no Darling build
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if (Python3_Interpreter_FOUND)
@@ -298,6 +318,10 @@ if (Python3_Interpreter_FOUND)
 			${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/swift-toolchain.py)
 	add_test(NAME ppc_sanitize_objc_symlinks
 		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/ppc-sanitize-objc-symlinks.py ${CMAKE_SOURCE_DIR}/cmake/ppc/sanitize-objc.py)
+	add_test(NAME darling_stub_gen
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/darling-stub-gen.py)
+	add_test(NAME xip_extract_cpio
+		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/xip-extract-cpio.py "${HOST_CC}")
 	add_test(NAME stubgen_ingest
 		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/stubgen-ingest.py)
 	# stubgen-ingest.py exits with 77 when PyYAML is missing
@@ -312,8 +336,18 @@ if (Python3_Interpreter_FOUND)
 		COMMAND ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/tests/android-layout.cmake)
 	add_test(NAME architecture
 		COMMAND ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/tests/architecture.cmake)
+	add_test(NAME darling_vulkan
+		COMMAND ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/tests/darling-vulkan.cmake)
 	add_test(NAME darling_unit
 		COMMAND ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/tests/darling-unit.cmake)
+	add_test(NAME cmake_mig_paths
+		COMMAND ${CMAKE_COMMAND} -E env "CMAKE=${CMAKE_COMMAND}"
+			${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/cmake-mig-paths.py)
+	add_test(NAME cmake_link_paths
+		COMMAND ${CMAKE_COMMAND} -E env "CMAKE=${CMAKE_COMMAND}"
+			${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/cmake-link-paths.py)
+	add_test(NAME uttype_newer_constants
+		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/uttype-newer-constants.py ${CMAKE_SOURCE_DIR})
 	add_test(NAME debian_packaging
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/debian-packaging.py)
 	# debian-packaging.py exits with 77 when debhelper is not installed
@@ -336,7 +370,14 @@ if (Python3_Interpreter_FOUND)
 	add_test(NAME carboncore_folders_header
 		COMMAND sh ${CMAKE_SOURCE_DIR}/tests/headers/carboncore-folders-header.sh
 			${CMAKE_SOURCE_DIR}/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk)
+	add_test(NAME coreaudio_wave_layout_tags
+		COMMAND sh ${CMAKE_SOURCE_DIR}/tests/headers/coreaudio-wave-layout-tags.sh
+			${CMAKE_SOURCE_DIR}/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk)
 endif()
+
+# tools/uninstall on fake installations
+add_test(NAME uninstall_script
+	COMMAND sh ${CMAKE_SOURCE_DIR}/tests/uninstall.sh ${CMAKE_SOURCE_DIR})
 
 if (DEBIAN_PACKAGING)
 	set(COMPONENTS_DEFAULT "all")
@@ -374,19 +415,8 @@ set_property(CACHE ENABLE_METAL PROPERTY STRINGS AUTO ON OFF)
 
 string(TOLOWER "${ENABLE_METAL}" BUILD_METAL)
 
-if(BUILD_METAL STREQUAL "auto")
-	# check if Vulkan and LLVM are available
-	find_program(LLVM_CONFIG_PROGRAM llvm-config)
-	find_package(Vulkan)
-
-	if(LLVM_CONFIG_PROGRAM AND Vulkan_FOUND)
-		set(BUILD_METAL ON)
-		message("Found required libraries; building with Metal support")
-	else()
-		set(BUILD_METAL OFF)
-		message("Did not find required libraries (Vulkan and LLVM); building without Metal support")
-	endif()
-endif()
+include(darling_vulkan)
+darling_select_metal("${BUILD_METAL}" BUILD_METAL)
 
 FindDsymutil()
 find_package(Setcap REQUIRED)
@@ -504,5 +534,6 @@ if(NOT DEBIAN_PACKAGING)
 endif(NOT DEBIAN_PACKAGING)
 
 add_custom_target(uninstall
-	COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tools/uninstall
-	COMMENT "Uninstall Darling and kernel module")
+	COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tools/uninstall "${CMAKE_INSTALL_PREFIX}"
+	COMMENT "Uninstall Darling and kernel module"
+	VERBATIM)

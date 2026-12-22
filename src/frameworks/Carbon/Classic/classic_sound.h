@@ -14,5 +14,21 @@ struct classic_glue_env;
 void classic_sound_bind(const struct classic_glue_env *env);
 int16_t classic_SndDoCommand(void *chan, void *cmd, uint8_t noWait);
 int16_t classic_SndDoImmediate(void *chan, void *cmd);
+/* SndStartFilePlay with a 68k completion routine (Inside Macintosh: Sound, "Completion Routines": a Pascal procedure that takes the channel) */
+int16_t classic_SndStartFilePlay(void *chan, int16_t ref, int16_t res, int32_t size, void *buffer, void *selection, uint32_t completion,
+	uint8_t async);
+/* SndAddModifier: the modifier is only passed on as NIL or not */
+int16_t classic_SndAddModifier(void *chan, uint32_t modifier, int16_t id, int32_t init);
+
+/* The calls of _SoundDispatch that take a handle. A program with a zone of its own (classic_mem.h) has handles that Darling's Memory
+   Manager does not know: the call then works on a copy in a handle of Darling's, and what it changes is copied back. */
+int16_t classic_GetSoundHeaderOffset(void *sound, void *offset);
+int16_t classic_SetSoundPreference(int32_t type, void *name, void *settings);
+int16_t classic_GetSoundPreference(int32_t type, void *name, void *settings);
+int16_t classic_SetupSndHeader(void *sound, int16_t channels, int32_t rate, int16_t sample_size, int32_t compression, int16_t base_note,
+	int32_t bytes, void *header_length);
+
+/* SndRecord with a 68k filter procedure (its address) and the Point as the integer with its memory image */
+int16_t classic_SndRecord(uint32_t filter, uint32_t corner, uint32_t quality, void *sound);
 
 #endif
