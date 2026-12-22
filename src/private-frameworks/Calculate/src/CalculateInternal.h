@@ -1,3 +1,12 @@
+#ifndef CALCULATE_INTERNAL_H
+#define CALCULATE_INTERNAL_H
+
+#include <stdbool.h>
+
+// Parses and evaluates expr; unlike CalculateExpression the value may be NaN or infinite. Not exported.
+__attribute__((visibility("hidden"))) bool CalculateEvaluate(const char *expr, double *outValue);
+
+#ifdef __OBJC__
 // Fail-loud helper for selectors whose behaviour is not known: logs once per selector, callers return nil/0/NO.
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
@@ -17,3 +26,6 @@ static inline void CalculateLogUnimplemented(id self, SEL cmd) {
     }
     fprintf(stderr, "Calculate: %s is not implemented\n", key.UTF8String);
 }
+#endif
+
+#endif
