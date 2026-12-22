@@ -5,6 +5,7 @@
 #include "classic_internal.h"
 #include "classic_mm.h"
 #include "classic_test.h"
+#include "classic_toolbox.h"
 
 static uint32_t os_entry(const struct classic_image *img, unsigned index)
 {
@@ -130,6 +131,19 @@ int main(void)
 	x.host.fail_map = 2;
 	CHECK("a host that cannot map the stub page is reported", build(&x, &img, &err) == CLASSIC_ERR_HOST);
 	classic_image_free(&img);
+
+	{
+		/* the list of a PowerPC process: the Cursor Device Manager's trap _CursorDeviceDispatch ($AADB) exists, so a program that
+		   compares its address with _Unimplemented's finds the manager. A 68k program does not: no dispatcher serves it. */
+		size_t count, n;
+		const struct classic_tb_trap *list = classic_trap_list(&count);
+		int present = 0;
+
+		for (n = 0; n < count; n++)
+			if (list[n].toolbox && list[n].index == 0x2DB && list[n].present)
+				present = 1;
+		CHECK("a PowerPC process has _CursorDeviceDispatch", present);
+	}
 
 	if (failures)
 		printf("%d of %d checks failed\n", failures, checks);
