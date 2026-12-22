@@ -584,6 +584,8 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "PBDeleteSync", cfm_tb_pb_delete },
 	{ "InterfaceLib", "PBGetWDInfoSync", cfm_tb_pb_get_wd_info },
 	{ "InterfaceLib", "PBControlSync", cfm_tb_pb_control },
+	{ "InterfaceLib", "PBControlAsync", cfm_tb_pb_control_async },
+	{ "InterfaceLib", "PBOpenSync", cfm_tb_pb_open },
 	{ "InterfaceLib", "OpenWD", cfm_tb_open_wd },
 	{ "InterfaceLib", "CloseWD", cfm_tb_close_wd },
 	{ "InterfaceLib", "GetVol", cfm_tb_get_vol },
