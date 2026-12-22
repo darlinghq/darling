@@ -188,6 +188,10 @@ extern CFStringRef kColorSyncProfileDescription;
 extern CFStringRef kColorSyncProfileURL;
 extern CFStringRef kColorSyncProfileMD5Digest;
 
+extern CFStringRef kColorSyncBadDescription;
+extern CFStringRef kColorSyncMissingDescription;
+extern CFStringRef kColorSyncDoNotValidateProfiles;
+
 extern CFStringRef kColorSyncProfile;
 extern CFStringRef kColorSyncRenderingIntent;
 extern CFStringRef kColorSyncRenderingIntentUseProfileHeader;
