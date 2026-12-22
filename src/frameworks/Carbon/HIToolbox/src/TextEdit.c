@@ -195,6 +195,11 @@ static int widthBetween(TEHandle h, int from, int to)
 {
 	int width = 0;
 
+	// An offset past the text counts as its end: a program that gives a record other text by storing hText and teLength leaves selStart
+	// and selEnd as they were until it calls TESetSelect
+	if (to > lengthOf(h))
+		to = lengthOf(h);
+
 	while (from < to)
 	{
 		int end = runEnd(h, from);
@@ -250,6 +255,9 @@ static int lineTextEnd(TEHandle h, int line)
 	TEPtr t = *h;
 	int end = t->lineStarts[line + 1];
 
+	// (the line starts are those of the text that was laid out last: not past the end of the text the record has now)
+	if (end > lengthOf(h))
+		end = lengthOf(h);
 	if (end > t->lineStarts[line] && textOf(h)[end - 1] == '\r')
 		end--;
 	return end;
