@@ -19,6 +19,10 @@
 
 #include <Foundation/Foundation.h>
 
+typedef NSString * AVCaptionConversionAdjustmentType;
+
+extern AVCaptionConversionAdjustmentType const AVCaptionConversionAdjustmentTypeTimeRange API_AVAILABLE(macos(12.0));
+
 @interface AVCaptionConversionAdjustment : NSObject
 
 @end

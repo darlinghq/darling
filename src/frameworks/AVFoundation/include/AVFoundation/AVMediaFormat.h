@@ -314,6 +314,41 @@ extern const AVMediaType AVMediaTypeVideo;
 extern const AVMediaType AVMediaTypeTimecode;
 extern const AVMediaType AVMediaTypeMetadata;
 
+typedef NSString * AVFileTypeProfile;
+typedef NSString * AVMediaCharacteristic;
+
+extern AVFileTypeProfile const AVFileTypeProfileMPEG4AppleHLS API_AVAILABLE(macos(11.0));
+extern AVFileTypeProfile const AVFileTypeProfileMPEG4CMAFCompliant API_AVAILABLE(macos(11.0));
+extern AVMediaCharacteristic const AVMediaCharacteristicCarriesVideoStereoMetadata API_AVAILABLE(macos(14.0));
+extern AVMediaCharacteristic const AVMediaCharacteristicContainsAlphaChannel API_AVAILABLE(macos(10.15));
+extern AVMediaCharacteristic const AVMediaCharacteristicContainsHDRVideo API_AVAILABLE(macos(11.0));
+extern AVMediaCharacteristic const AVMediaCharacteristicContainsOnlyForcedSubtitles API_AVAILABLE(macos(10.8));
+extern AVMediaCharacteristic const AVMediaCharacteristicContainsStereoMultiviewVideo API_AVAILABLE(macos(14.0));
+extern AVMediaCharacteristic const AVMediaCharacteristicDescribesMusicAndSoundForAccessibility API_AVAILABLE(macos(10.8));
+extern AVMediaCharacteristic const AVMediaCharacteristicDescribesVideoForAccessibility API_AVAILABLE(macos(10.8));
+extern AVMediaCharacteristic const AVMediaCharacteristicDubbedTranslation API_AVAILABLE(macos(10.11));
+extern AVMediaCharacteristic const AVMediaCharacteristicEasyToRead API_AVAILABLE(macos(10.8));
+extern AVMediaCharacteristic const AVMediaCharacteristicEnhancesSpeechIntelligibility API_AVAILABLE(macos(14.0));
+extern AVMediaCharacteristic const AVMediaCharacteristicFrameBased API_AVAILABLE(macos(10.7));
+extern AVMediaCharacteristic const AVMediaCharacteristicIndicatesHorizontalFieldOfView API_AVAILABLE(macos(14.0));
+extern AVMediaCharacteristic const AVMediaCharacteristicIndicatesNonRectilinearProjection API_AVAILABLE(macos(26.0));
+extern AVMediaCharacteristic const AVMediaCharacteristicIsAuxiliaryContent API_AVAILABLE(macos(10.8));
+extern AVMediaCharacteristic const AVMediaCharacteristicIsMainProgramContent API_AVAILABLE(macos(10.8));
+extern AVMediaCharacteristic const AVMediaCharacteristicIsOriginalContent API_AVAILABLE(macos(10.14));
+extern AVMediaCharacteristic const AVMediaCharacteristicLanguageTranslation API_AVAILABLE(macos(10.11));
+extern AVMediaCharacteristic const AVMediaCharacteristicLegible API_AVAILABLE(macos(10.7));
+extern AVMediaCharacteristic const AVMediaCharacteristicMachineGenerated API_AVAILABLE(macos(26.0));
+extern AVMediaCharacteristic const AVMediaCharacteristicTactileMinimal API_AVAILABLE(macos(14.0));
+extern AVMediaCharacteristic const AVMediaCharacteristicTranscribesSpokenDialogForAccessibility API_AVAILABLE(macos(10.8));
+extern AVMediaCharacteristic const AVMediaCharacteristicUsesWideGamutColorSpace API_AVAILABLE(macos(10.12));
+extern AVMediaCharacteristic const AVMediaCharacteristicVoiceOverTranslation API_AVAILABLE(macos(10.11));
+extern AVMediaType const AVMediaTypeAuxiliaryPicture API_AVAILABLE(macos(11.0));
+extern AVMediaType const AVMediaTypeClosedCaption API_AVAILABLE(macos(10.7));
+extern AVMediaType const AVMediaTypeDepthData API_AVAILABLE(macos(10.13));
+extern AVMediaType const AVMediaTypeHaptic API_AVAILABLE(macos(10.12));
+extern AVMediaType const AVMediaTypeSubtitle API_AVAILABLE(macos(10.7));
+extern AVMediaType const AVMediaTypeText API_AVAILABLE(macos(10.7));
+
 extern NSString *const AVMediaCharacteristicVisual;
 extern NSString *const AVMediaCharacteristicAudible;
 
