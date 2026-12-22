@@ -144,6 +144,7 @@ struct OpaqueWindowPtr
 	bool updatePending;      // a kEventWindowUpdate is queued
 	bool inUpdate;
 	RgnHandle updateRegion;
+	RgnHandle updateSavedVisible; // the port's visible region while BeginUpdate clips it to the update region
 	CGrafPtr port;           // 32-bit
 	ControlRef rootControl;  // the Control Manager's root view
 	bool compositing;
@@ -168,6 +169,8 @@ struct OpaqueWindowPtr
 	                         // screens can show is there (hostFrame), the window keeps the size it was given
 	CGRect hostFrame;        // the frame of the window system's window, in the window system's space, while clamped
 	CGPoint hostShift;       // where hostFrame starts in the window's frame (the strip, if any, at its top), while clamped
+	CGRect staleHostFrame;   // the frame the window system's window had before the program changed it, on a window system that does
+	bool staleHostPending;   // not let the program place windows: its last report of that frame, if it comes, is no change
 	short roundDiameter;     // a window of the classic screen made with rDocProc: the diameter of its corners (else 0)
 	HIClassicWindowDefProc defProc;   // the window definition function of the classic environment, NULL for none
 	SInt16 defVariation;     // the variation code it is called with (the low 4 bits of the window definition ID)
@@ -941,6 +944,17 @@ static void cgsWindowEvent(CGSWindowEventKind kind, CGSWindowID wid, CGRect rect
 				window->stripResizePending = false;
 			}
 
+			// the frame that was set, or the one from before it that the window system had not left yet, is no change
+			if (CGRectEqualToRect(rect, window->hostFrame))
+				break;
+			if (window->staleHostPending && CGRectEqualToRect(rect, window->staleHostFrame))
+			{
+				window->staleHostPending = false;
+				break;
+			}
+			window->staleHostPending = false;
+			window->hostFrame = rect;
+
 			Rect now = { (short) (rect.origin.y - offset.y) + window->stripHeight, (short) (rect.origin.x - offset.x),
 				(short) (rect.origin.y - offset.y + rect.size.height), (short) (rect.origin.x - offset.x + rect.size.width) };
 
@@ -1585,6 +1599,21 @@ static Boolean eventIsForWindow(EventRef event, void* info)
 		&& window == info;
 }
 
+// Whether the event is a queued request to update the window. CheckUpdate takes that request out of the Carbon event queue when it
+// turns it into a classic update event; making the entire update region valid does the same.
+static Boolean updateEventIsForWindow(EventRef event, void* info)
+{
+	UInt32 kind = GetEventKind(event);
+
+	return (kind == kEventWindowPaint || kind == kEventWindowUpdate) && eventIsForWindow(event, info);
+}
+
+static void cancelWindowUpdate(WindowRef window)
+{
+	window->updatePending = false;
+	_HIFlushEventsMatching(GetMainEventQueue(), updateEventIsForWindow, window, NULL);
+}
+
 #ifndef __LP64__
 // A window with a picture of its own (SetWindowPic) is drawn by the Window Manager: the update region is erased and the picture
 // drawn into it, and no update event is generated for the program (Inside Macintosh: Toolbox Essentials, Window Manager)
@@ -1684,6 +1713,8 @@ static void destroyWindow(WindowRef window)
 		CFRelease(window->title);
 	if (window->updateRegion)
 		DisposeRgn(window->updateRegion);
+	if (window->updateSavedVisible)
+		DisposeRgn(window->updateSavedVisible);
 	if (window->backing)
 		CGContextRelease(window->backing);
 #ifndef __LP64__
@@ -3418,6 +3449,7 @@ static OSStatus applyBounds(WindowRef window, const Rect* content, UInt32 flags)
 	CGRect frame = CGRectMake(content->left + hostOffset.x, content->top - window->stripHeight + hostOffset.y,
 		content->right - content->left, content->bottom - content->top + window->stripHeight);
 	CGSRegionRef region = NULL;
+	CGRect before = window->hostFrame;
 	CGRect asked = setHostFrame(window, frame);
 
 	if (CGSNewRegionWithRect(&asked, &region) != kCGErrorSuccess)
@@ -3442,6 +3474,9 @@ static OSStatus applyBounds(WindowRef window, const Rect* content, UInt32 flags)
 				CGSSetWindowShape(connection(), window->cgsWindow, 0, 0, region);
 				CGSRegionRelease(region);
 			}
+			// A report of the frame from before may still be on its way
+			window->staleHostFrame = before;
+			window->staleHostPending = !CGRectEqualToRect(before, place);
 			if (window->clamped)
 			{
 				// the window keeps its size; the place the window system gave moves the window as far as it moved the frame
@@ -3454,6 +3489,14 @@ static OSStatus applyBounds(WindowRef window, const Rect* content, UInt32 flags)
 				window->hostFrame = place;
 				now = (Rect) { (short) (place.origin.y - hostOffset.y) + window->stripHeight, (short) (place.origin.x - hostOffset.x),
 					(short) (place.origin.y - hostOffset.y + place.size.height), (short) (place.origin.x - hostOffset.x + place.size.width) };
+
+				// The window system's place is only where it shows the window: a window that is partly outside the screens there has no
+				// pixels outside (the pixels of a window of the classic Mac OS are the screen's memory under it), so when the place the
+				// program asked for is on the screens, the program's place is the window's place
+				CGRect screens = screensBounds();
+
+				if (!CGRectIsNull(screens) && !CGRectContainsRect(screens, place) && CGRectContainsRect(screens, asked))
+					now = *content;
 			}
 		}
 	}
@@ -4035,6 +4078,8 @@ OSStatus ValidWindowRect(WindowRef window, const Rect* bounds)
 	RectRgn(rect, bounds);
 	DiffRgn(window->updateRegion, rect, window->updateRegion);
 	DisposeRgn(rect);
+	if (EmptyRgn(window->updateRegion))
+		cancelWindowUpdate(window);
 	return noErr;
 }
 
@@ -4046,7 +4091,41 @@ OSStatus ValidWindowRgn(WindowRef window, RgnHandle region)
 		return paramErr;
 
 	DiffRgn(window->updateRegion, region, window->updateRegion);
+	if (EmptyRgn(window->updateRegion))
+		cancelWindowUpdate(window);
 	return noErr;
+}
+
+// Finds the first visible window, front to back, whose update region is not empty. A window picture is drawn by the Window Manager
+// itself and the scan continues; otherwise the pending request becomes a classic update event (Inside Macintosh: Macintosh Toolbox
+// Essentials, Window Manager, CheckUpdate).
+Boolean CheckUpdate(EventRecord* event)
+{
+	if (!event)
+		return false;
+
+	for (WindowRef window = GetWindowList(); window; window = GetNextWindow(window))
+	{
+		if (!window->visible || window->collapsed || window->appHidden || EmptyRgn(window->updateRegion))
+			continue;
+		cancelWindowUpdate(window);
+		if (_HIWindowHasPicture(window))
+		{
+			drawWindowPicture(window);
+			continue;
+		}
+
+		memset(event, 0, sizeof(*event));
+		event->what = updateEvt;
+		event->message = (UInt32) window;
+		event->when = TickCount();
+		GetGlobalMouse(&event->where);
+		event->modifiers = (EventModifiers) GetCurrentKeyModifiers();
+		if (!(GetCurrentButtonState() & 1))
+			event->modifiers |= btnState;
+		return true;
+	}
+	return false;
 }
 
 // The Window Manager calls of the QuickDraw era that act on the window of the current port. A window's port is its drawing port; a
@@ -4098,17 +4177,40 @@ void ValidRgn(RgnHandle goodRgn)
 
 void BeginUpdate(WindowRef window)
 {
-	if (IsValidWindowPtr(window))
-		window->inUpdate = true;
+	if (!IsValidWindowPtr(window) || window->inUpdate || !window->port)
+		return;
+
+	RgnHandle saved = NewRgn();
+	RgnHandle clipped = NewRgn();
+	if (!saved || !clipped)
+	{
+		if (saved)
+			DisposeRgn(saved);
+		if (clipped)
+			DisposeRgn(clipped);
+		return;
+	}
+	GetPortVisibleRegion(window->port, saved);
+	SectRgn(saved, window->updateRegion, clipped);
+	SetPortVisibleRegion(window->port, clipped);
+	DisposeRgn(clipped);
+	SetEmptyRgn(window->updateRegion);
+	window->updateSavedVisible = saved;
+	window->inUpdate = true;
 }
 
 void EndUpdate(WindowRef window)
 {
 	if (!IsValidWindowPtr(window))
 		return;
-	// What the handlers drew is what was asked for: nothing is left to update
+	if (!window->inUpdate)
+		return;
+	if (window->port && window->updateSavedVisible)
+		SetPortVisibleRegion(window->port, window->updateSavedVisible);
+	if (window->updateSavedVisible)
+		DisposeRgn(window->updateSavedVisible);
+	window->updateSavedVisible = NULL;
 	window->inUpdate = false;
-	SetEmptyRgn(window->updateRegion);
 }
 
 CGrafPtr GetWindowPort(WindowRef window)
@@ -6080,9 +6182,18 @@ RgnHandle GetGrayRgn(void)
 }
 
 // The GrayRgn low-memory global (Carbon's LowMem.h spelling): the region of the desktop, which GetGrayRgn() answers
+static RgnHandle g_grayRgnOverride;
+
 RgnHandle LMGetGrayRgn(void)
 {
-	return GetGrayRgn();
+	return g_grayRgnOverride ? g_grayRgnOverride : GetGrayRgn();
+}
+
+// A program may store its own desktop region in the global; the Window Manager does not read it back, so the region is only given back to the
+// program by LMGetGrayRgn until it stores NULL
+void LMSetGrayRgn(RgnHandle value)
+{
+	g_grayRgnOverride = value;
 }
 
 // The GhostWindow low-memory global: the window that the Window Manager hides and brings back as the front window, with no effect of its own
@@ -6336,6 +6447,9 @@ static void bindWMgrPortToScreen(void)
 	if (!g_wmgrPort || !_HIClassicScreenOn() || !(device = GetMainDevice()) || !(pixels = (*device)->gdPMap) || !*pixels ||
 		!(*pixels)->baseAddr)
 		return;
+	// The scratch world starts as 1 by 1 so that it does not allocate a screen-sized block from the classic heap. Once it borrows
+	// the screen's pixels, its public port rectangle is the screen rectangle all the same.
+	SetPortBounds(g_wmgrPort, &(*device)->gdRect);
 	if (g_wmgrPixels.base == (*pixels)->baseAddr && g_wmgrPixels.rowBytes == (*pixels)->rowBytes &&
 		g_wmgrPixels.depth == (*pixels)->pixelSize)
 		return;
@@ -6360,6 +6474,10 @@ void _HIWindowGetWMgrPort(GrafPtr* wPort)
 		{
 			Rect bounds = (*device)->gdRect;
 
+			// On the classic screen the port is given the screen's pixels below, so the world needs none of its own: a block of
+			// the size of the screen would take that much from the program's heap, which a program of the time has little of.
+			if (_HIClassicScreenOn())
+				SetRect(&bounds, 0, 0, 1, 1);
 			// one bit a pixel, in the program's heap: the pixels of a port outside the classic screen are its own and nothing
 			// shows them (on the classic screen the port is given the screen's, below)
 			if (NewGWorld(&world, 1, &bounds, NULL, NULL, 0) != noErr)

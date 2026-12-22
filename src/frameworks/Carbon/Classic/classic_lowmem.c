@@ -13,6 +13,10 @@
 /* ROM85 on a Mac Plus, per Multiversal's LowMem.yaml comment; bit 15 clear means a ROM newer than the 64K ROM. */
 #define CLASSIC_ROM85 0x7FFF
 #define CLASSIC_APNAME_MAX 31
+/* The trap word of FMSwapFont (Inside Macintosh volume IV, Font Manager) and the low-memory jump vector JSwapFont, which holds the address of
+   the routine that implements it: a program may call the routine through the vector as it may through GetTrapAddress. The vector holds
+   the address that the Toolbox trap table has for the trap (GUESS FM2). */
+#define CLASSIC_FM_SWAP_FONT 0xA901u
 /* Lo3Bytes (0x31A): the constant 0x00FFFFFF that Inside Macintosh volume I (Memory Manager) lists among the Memory Manager globals. 68k code of
    the era strips the flag bits of an address with "AND.L Lo3Bytes" when the ROM85 test says that the machine has no StripAddress trap, so
    a zero here turns every stripped pointer into 0. */
@@ -96,6 +100,7 @@ enum classic_status classic_lowmem_init(struct classic_image *img, const struct 
 	LM32("Ticks", 0);  /* the engine computes the real value on every read (plan section 3) */
 	LM16("ROM85", CLASSIC_ROM85);
 	LM32("ROMBase", img->identity);
+	LM32("JSwapFont", classic_get32(img->lowmem.host + CLASSIC_TOOLBOX_TABLE + 4 * (CLASSIC_FM_SWAP_FONT & 0x3FFu)));
 	LM32("Lo3Bytes", CLASSIC_LO3BYTES);
 	LM32("WindowList", 0);  /* no windows yet */
 	LM16("SysEvtMask", CLASSIC_SYS_EVT_MASK);

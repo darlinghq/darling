@@ -32,17 +32,6 @@
 #import <CoreMIDI/MIDINetworkHost.h>
 #import <CoreMIDI/MIDINetworkConnection.h>
 
-typedef UInt32 MIDIClientRef;
-typedef UInt32 MIDIEndpointRef;
-typedef UInt32 MIDIObjectRef;
-typedef UInt32 MIDIDeviceRef;
-typedef UInt32 MIDIEntityRef;
-typedef void (*MIDINotifyProc)(const void* message, void* refCon);
-typedef void (^MIDINotifyBlock)(const void* message);
-
-OSStatus MIDIClientCreate(CFStringRef name, MIDINotifyProc notifyProc, void* notifyRefCon, MIDIClientRef* outClient);
-OSStatus MIDIClientCreateWithBlock(CFStringRef name, MIDIClientRef* outClient, MIDINotifyBlock notifyBlock);
-OSStatus MIDIClientDispose(MIDIClientRef client);
 void* MIDIConfigCheckVirginState(void);
 void* MIDIConfigDelete(void);
 void* MIDIConfigDuplicate(void);
@@ -75,24 +64,14 @@ void* MIDIEndpointSetRefCons(void);
 void* MIDIEntityAddOrRemoveEndpoints(void);
 void* MIDIEntityGetDestination(void);
 void* MIDIEntityGetDevice(void);
-UInt32 MIDIEntityGetNumberOfDestinations(MIDIEntityRef entity);
-UInt32 MIDIEntityGetNumberOfSources(MIDIEntityRef entity);
 void* MIDIEntityGetSource(void);
 void* MIDIExternalDeviceCreate(void);
 void* MIDIFlushOutput(void);
 void* MIDIGet32BitOnlyDrivers(void);
-MIDIEndpointRef MIDIGetDestination(UInt32 destIndex);
-MIDIObjectRef MIDIGetDevice(UInt32 deviceIndex);
 void* MIDIGetDriverDeviceList(void);
 void* MIDIGetDriverIORunLoop(void);
-MIDIObjectRef MIDIGetExternalDevice(UInt32 deviceIndex);
-UInt32 MIDIGetNumberOfDestinations(void);
-UInt32 MIDIGetNumberOfDevices(void);
-UInt32 MIDIGetNumberOfExternalDevices(void);
-UInt32 MIDIGetNumberOfSources(void);
 void* MIDIGetSerialPortDrivers(void);
 void* MIDIGetSerialPortOwner(void);
-MIDIEndpointRef MIDIGetSource(UInt32 sourceIndex);
 void* MIDIInputPortCreate(void);
 void* MIDIInputPortCreateWithBlock(void);
 void* MIDIObjectFindByUniqueID(void);
@@ -107,8 +86,6 @@ void* MIDIObjectSetDictionaryProperty(void);
 void* MIDIObjectSetIntegerProperty(void);
 void* MIDIObjectSetStringProperty(void);
 void* MIDIOutputPortCreate(void);
-MIDIPacket *MIDIPacketListAdd(MIDIPacketList *pktlist, ByteCount listSize, MIDIPacket *curPacket, MIDITimeStamp time, ByteCount nData, const Byte *data);
-MIDIPacket *MIDIPacketListInit(MIDIPacketList *pktlist);
 void* MIDIPortConnectSource(void);
 void* MIDIPortDisconnectSource(void);
 void* MIDIPortDispose(void);

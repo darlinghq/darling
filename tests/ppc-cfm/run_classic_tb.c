@@ -432,8 +432,12 @@ static void scenario_pb(void)
 
 /* ---- Device Manager, Standard File, MIDI Manager ---- */
 
+enum { PB_DRV = 432, PB_ASYNC = 512 };
+
 static void fill_misc(uint8_t *data)
 {
+	classic_put16(data + FS_USER_AT + PB_DRV + 24, 0x7777);
+	classic_put16(data + FS_USER_AT + PB_ASYNC + 24, (uint16_t)-5);
 	put_str(data, 0, ".Sound");
 	put_str(data, 16, "Sound");
 	classic_put16(data + FS_USER_AT + 32, 0x7777);
@@ -441,6 +445,13 @@ static void fill_misc(uint8_t *data)
 	put_str(data, 56, "Draft");
 	memset(data + FS_USER_AT + 96, 0xEE, 80);
 	memset(data + FS_USER_AT + 176, 0xEE, 80);
+}
+
+static void fix_misc(uint32_t t)
+{
+	uint8_t *d = pefrun_host(t + FS_USER_AT);
+
+	classic_put32(d + PB_DRV + 18, t + FS_USER_AT);  /* ".Sound" */
 }
 
 static void scenario_misc(void)
@@ -462,12 +473,17 @@ static void scenario_misc(void)
 		{ "SysEnvirons", { IMM(0), PTR(396) } },                                                /* 13 */
 		{ "SysEnvirons", { IMM(-1), PTR(396) } },                                               /* 14 */
 		{ "SysEnvirons", { IMM(2), IMM(0) } },                                                  /* 15 */
+		{ "PBOpenSync", { PTR(PB_DRV) } },                                                      /* 16: a driver that is not there */
+		{ "PBControlAsync", { PTR(PB_ASYNC) } },                                                /* 17: an empty unit, no completion */
 	};
 
-	if (!ran_or_report("device, Standard File, MIDI and SysEnvirons", RUN(c, fill_misc, NULL, -1)))
+	if (!ran_or_report("device, Standard File, MIDI and SysEnvirons", RUN(c, fill_misc, fix_misc, -1)))
 		return;
 	CHECK("OpenDriver of a driver that is not there is dInstErr and leaves the reference number alone", res(0) == OSERR(-26) && u16(32) == 0x7777);
 	CHECK("a name with no period is paramErr", res(1) == OSERR(-50));
+	CHECK("PBOpenSync of a driver that is not there is dInstErr in ioResult too and leaves ioRefNum alone", res(16) == OSERR(-26)
+		&& u16(PB_DRV + 16) == 0xFFE6 && u16(PB_DRV + 24) == 0x7777);
+	CHECK("PBControlAsync on an empty unit is unitEmptyErr in ioResult too", res(17) == OSERR(-22) && u16(PB_ASYNC + 16) == 0xFFEA);
 	CHECK("CloseDriver of a unit that is empty is unitEmptyErr, of a number that is no unit's badUnitErr", res(2) == OSERR(-22) && res(3) == OSERR(-21));
 	CHECK("SFGetFile and SFPutFile zero the whole 74 bytes of the reply, the user cancelled, and write no more", out[96] == 0 && u16(96 + 72) == 0
 		&& out[96 + 74] == 0xEE && out[176] == 0 && out[176 + 73] == 0 && out[176 + 74] == 0xEE);

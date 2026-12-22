@@ -268,7 +268,9 @@ trial:
 	pea G_RECT(a5)
 	clr.w -(sp)
 	clr.l -(sp)
+	.word _HidePen				| classic bit-image transfers do not use the graphics pen
 	.word _CopyBits
+	.word _ShowPen
 	| the pixels at (14, 14) (red), (24, 24) (blue) and (4, 24) (neither)
 	moveq #14,d4
 	moveq #14,d5
