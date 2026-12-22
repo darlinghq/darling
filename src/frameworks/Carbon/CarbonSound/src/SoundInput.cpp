@@ -22,7 +22,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // There is no recording path yet, so the input side answers as a Mac whose only input device is
 // not connected: the default device can be opened, reports itself as not connected with a
 // stereo 16-bit format and no sample rate, and every request to record fails with noHardwareErr.
-// The device list is empty.
+// The device list holds only the devices that a program signs in with SPBSignInDevice (a driver of its own); it is empty otherwise.
 //
 // Observed on macOS 10.14.4 (i386, tier 2) on a machine without sound input hardware:
 // vd-upstream/mac-probes/rl1207-host6/sound/sp1.c and sp2.c.
@@ -32,6 +32,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <string.h>
 #include <mutex>
 #include <set>
+#include <string>
+#include <utility>
+#include <vector>
 
 #if !__LP64__
 
@@ -51,6 +54,9 @@ std::mutex g_lock;
 std::set<long> g_open;
 long g_nextRef = 1;
 
+// The signed-in devices in the order they signed in: driver reference number and the name (without its length byte)
+std::vector<std::pair<short, std::string>> g_devices;
+
 bool isOpen(long ref)
 {
 	std::lock_guard<std::mutex> lock(g_lock);
@@ -68,9 +74,22 @@ NumVersion SPBVersion(void)
 	return v;
 }
 
+// Inside Macintosh: Sound, "Sound Input Manager": the devices are counted from 1, and siBadSoundInDevice ends the list.
+// A signed-in device has no icon here.
 OSErr SPBGetIndexedDevice(short count, Str255 deviceName, Handle* deviceIconHandle)
 {
-	return siBadSoundInDevice;
+	std::lock_guard<std::mutex> lock(g_lock);
+	if (count < 1 || (size_t) count > g_devices.size())
+		return siBadSoundInDevice;
+	const std::string& name = g_devices[count - 1].second;
+	if (deviceName)
+	{
+		deviceName[0] = (unsigned char) name.size();
+		memcpy(deviceName + 1, name.data(), name.size());
+	}
+	if (deviceIconHandle)
+		*deviceIconHandle = nullptr;
+	return noErr;
 }
 
 OSErr SPBOpenDevice(ConstStr255Param deviceName, short permission, long* inRefNum)
@@ -92,14 +111,37 @@ OSErr SPBCloseDevice(long inRefNum)
 	return g_open.erase(inRefNum) ? noErr : kBadRefNum;
 }
 
+// Signing in a driver again gives it the new name.
 OSErr SPBSignInDevice(short deviceRefNum, ConstStr255Param deviceName)
 {
-	return unimpErr;
+	if (!deviceName || deviceName[0] == 0)
+		return siBadSoundInDevice;
+	const std::string name((const char*) deviceName + 1, deviceName[0]);
+	std::lock_guard<std::mutex> lock(g_lock);
+	for (auto& device : g_devices)
+	{
+		if (device.first == deviceRefNum)
+		{
+			device.second = name;
+			return noErr;
+		}
+	}
+	g_devices.emplace_back(deviceRefNum, name);
+	return noErr;
 }
 
 OSErr SPBSignOutDevice(short deviceRefNum)
 {
-	return unimpErr;
+	std::lock_guard<std::mutex> lock(g_lock);
+	for (auto it = g_devices.begin(); it != g_devices.end(); ++it)
+	{
+		if (it->first == deviceRefNum)
+		{
+			g_devices.erase(it);
+			return noErr;
+		}
+	}
+	return siBadSoundInDevice;
 }
 
 OSErr SPBRecord(SPBPtr inParamPtr, Boolean asynchFlag)

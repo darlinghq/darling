@@ -3,6 +3,7 @@
 /* See classic_sound.h. */
 #include "classic_sound.h"
 
+#include <pthread.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,6 +17,10 @@
 CLASSIC_LATE(int16_t, SndDoCommand, (void *chan, const void *cmd, uint8_t noWait), (chan, cmd, noWait))
 CLASSIC_LATE(int16_t, SndDoImmediate, (void *chan, const void *cmd), (chan, cmd))
 CLASSIC_LATE(int16_t, SndNewChannel, (void **chan, int16_t synth, int32_t init, void *callback), (chan, synth, init, callback))
+
+CLASSIC_LATE(int16_t, SndStartFilePlay, (void *chan, int16_t ref, int16_t res, long size, void *buffer, void *selection, void *completion,
+	uint8_t async), (chan, ref, res, size, buffer, selection, completion, async))
+CLASSIC_LATE(int16_t, SndAddModifier, (void *chan, void *modifier, int16_t id, long init), (chan, modifier, id, init))
 
 /* SndCommand (Inside Macintosh: Sound): the command, a short parameter and a long one */
 struct snd_command {
@@ -142,4 +147,71 @@ int16_t classic_SndDoImmediate(void *chan, void *cmd)
 		return SndDoImmediate(chan, NULL);
 	clean((const struct snd_command *) cmd, &copy, header);
 	return SndDoImmediate(chan, &copy);
+}
+
+/* The 68k completion routines of the file plays, by channel. A play that SndStopFilePlay stops never calls its routine; the channel's next play
+   takes the entry over. */
+enum { FILE_PLAYS = 16, PASCAL_ONE_LONG = 0xC0 };  /* procInfo: Pascal stack based, one 4-byte parameter */
+
+static struct { void *chan; uint32_t proc; } file_plays[FILE_PLAYS];
+static pthread_mutex_t file_plays_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* The routine of one channel, replaced by proc (0: the entry is freed). Returns the previous one. */
+static uint32_t set_file_play(void *chan, uint32_t proc)
+{
+	uint32_t before = 0;
+	int i, at = -1;
+
+	pthread_mutex_lock(&file_plays_lock);
+	for (i = 0; i < FILE_PLAYS; i++) {
+		if (file_plays[i].chan == chan) {
+			at = i;
+			before = file_plays[i].proc;
+			break;
+		}
+		if (at < 0 && file_plays[i].chan == NULL)
+			at = i;
+	}
+	if (at >= 0) {
+		file_plays[at].chan = proc ? chan : NULL;
+		file_plays[at].proc = proc;
+	}
+	pthread_mutex_unlock(&file_plays_lock);
+	return before;
+}
+
+/* Called from the thread of the file play */
+static void file_play_done(void *chan)
+{
+	uint32_t proc = set_file_play(chan, 0);
+	const struct classic_glue_env *e;
+	uint32_t args[1], ret = 0;
+
+	if (proc == 0 || (e = classic_callable_enter()) == NULL)
+		return;
+	args[0] = cg_guest(e, chan);
+	if (e->call68k_irq != NULL)
+		e->call68k_irq(e->call_ctx, proc, PASCAL_ONE_LONG, args, NULL, 0, &ret, NULL, NULL);
+	classic_callable_leave();
+}
+
+int16_t classic_SndStartFilePlay(void *chan, int16_t ref, int16_t res, int32_t size, void *buffer, void *selection, uint32_t completion,
+	uint8_t async)
+{
+	/* the routine runs after an asynchronous play only; it is noted before the call, as a short sound can end before the call returns */
+	uint32_t proc = async && chan != NULL ? completion : 0;
+	uint32_t before = 0;
+	int16_t error;
+
+	if (chan != NULL)
+		before = set_file_play(chan, proc);
+	error = SndStartFilePlay(chan, ref, res, size, buffer, selection, proc ? (void *) file_play_done : NULL, async);
+	if (error != 0 && chan != NULL)
+		(void) set_file_play(chan, before);  /* a channel that is busy keeps the routine of the play it has */
+	return error;
+}
+
+int16_t classic_SndAddModifier(void *chan, uint32_t modifier, int16_t id, int32_t init)
+{
+	return SndAddModifier(chan, (void *) (uintptr_t) modifier, id, init);
 }
