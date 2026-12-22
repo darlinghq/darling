@@ -15,4 +15,12 @@ void classic_sound_bind(const struct classic_glue_env *env);
 int16_t classic_SndDoCommand(void *chan, void *cmd, uint8_t noWait);
 int16_t classic_SndDoImmediate(void *chan, void *cmd);
 
+/* The calls of _SoundDispatch that take a handle. A program with a zone of its own (classic_mem.h) has handles that Darling's Memory
+   Manager does not know: the call then works on a copy in a handle of Darling's, and what it changes is copied back. */
+int16_t classic_GetSoundHeaderOffset(void *sound, void *offset);
+int16_t classic_SetSoundPreference(int32_t type, void *name, void *settings);
+int16_t classic_GetSoundPreference(int32_t type, void *name, void *settings);
+int16_t classic_SetupSndHeader(void *sound, int16_t channels, int32_t rate, int16_t sample_size, int32_t compression, int16_t base_note,
+	int32_t bytes, void *header_length);
+
 #endif

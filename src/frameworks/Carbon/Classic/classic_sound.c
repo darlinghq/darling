@@ -10,12 +10,21 @@
 #include "classic_callable.h"
 #include "classic_glue.h"
 #include "classic_late.h"
+#include "classic_mem.h"
 #include "classic_sounddrv.h"
 
 /* CarbonSound's routines (found when first called, as the launcher does not link the framework) */
 CLASSIC_LATE(int16_t, SndDoCommand, (void *chan, const void *cmd, uint8_t noWait), (chan, cmd, noWait))
 CLASSIC_LATE(int16_t, SndDoImmediate, (void *chan, const void *cmd), (chan, cmd))
 CLASSIC_LATE(int16_t, SndNewChannel, (void **chan, int16_t synth, int32_t init, void *callback), (chan, synth, init, callback))
+CLASSIC_LATE(int16_t, GetSoundHeaderOffset, (void *sound, void *offset), (sound, offset))
+CLASSIC_LATE(int16_t, SetSoundPreference, (int32_t type, void *name, void *settings), (type, name, settings))
+CLASSIC_LATE(int16_t, GetSoundPreference, (int32_t type, void *name, void *settings), (type, name, settings))
+CLASSIC_LATE(int16_t, SetupSndHeader, (void *sound, int16_t channels, int32_t rate, int16_t sample_size, int32_t compression,
+	int16_t base_note, long bytes, void *header_length), (sound, channels, rate, sample_size, compression, base_note, bytes, header_length))
+CLASSIC_LATE(void *, NewHandle, (long size), (size))
+CLASSIC_LATE(long, GetHandleSize, (void *h), (h))
+CLASSIC_LATE_VOID(DisposeHandle, (void *h), (h))
 
 /* SndCommand (Inside Macintosh: Sound): the command, a short parameter and a long one */
 struct snd_command {
@@ -142,4 +151,123 @@ int16_t classic_SndDoImmediate(void *chan, void *cmd)
 		return SndDoImmediate(chan, NULL);
 	clean((const struct snd_command *) cmd, &copy, header);
 	return SndDoImmediate(chan, &copy);
+}
+
+/* ---- handles of the program's zone ---- */
+
+enum { SOUND_MEM_FULL = -108 };  /* memFullErr */
+
+/* The program's zone, or NULL when its handles are Darling's own */
+static struct classic_mem *program_zone(void)
+{
+	struct classic_mem *m = classic_mem_peek();
+
+	return m != NULL && m->zone != NULL ? m : NULL;
+}
+
+/* The block of a handle of the zone (NULL for an empty handle) and its size */
+static uint8_t *zone_block(struct classic_mem *m, void *h, long *size)
+{
+	uint32_t at = classic_zone_deref(m->zone, cg_guest(m->env, h));
+
+	if (at < CLASSIC_GLUE_LOWMEM_SIZE) {
+		*size = 0;
+		return NULL;
+	}
+	*size = classic24_GetHandleSize(h);
+	return cg_host(m->env, at);
+}
+
+/* A handle of Darling's with the bytes of the program's handle, or NULL when there is no memory for it */
+static void **darling_copy(struct classic_mem *m, void *h)
+{
+	long size;
+	const uint8_t *from = zone_block(m, h, &size);
+	void **copy = (void **)NewHandle(size);
+
+	if (copy != NULL && size > 0)
+		memcpy(*copy, from, (size_t)size);
+	return copy;
+}
+
+/* Puts the bytes of Darling's handle into the program's, resizing it, and returns noErr or memFullErr */
+static int16_t copy_back(struct classic_mem *m, void **copy, void *h)
+{
+	long size = GetHandleSize(copy), now;
+	uint8_t *to;
+
+	classic_SetHandleSize(h, (int32_t)size);
+	to = zone_block(m, h, &now);
+	if (now != size)
+		return SOUND_MEM_FULL;
+	if (size > 0)
+		memcpy(to, *copy, (size_t)size);
+	return 0;
+}
+
+int16_t classic_GetSoundHeaderOffset(void *sound, void *offset)
+{
+	struct classic_mem *m = program_zone();
+	void **copy;
+	int16_t err;
+
+	if (m == NULL || sound == NULL)
+		return GetSoundHeaderOffset(sound, offset);
+	if ((copy = darling_copy(m, sound)) == NULL)
+		return SOUND_MEM_FULL;
+	err = GetSoundHeaderOffset(copy, offset);
+	DisposeHandle(copy);
+	return err;
+}
+
+int16_t classic_SetSoundPreference(int32_t type, void *name, void *settings)
+{
+	struct classic_mem *m = program_zone();
+	void **copy;
+	int16_t err;
+
+	if (m == NULL || settings == NULL)
+		return SetSoundPreference(type, name, settings);
+	if ((copy = darling_copy(m, settings)) == NULL)
+		return SOUND_MEM_FULL;
+	err = SetSoundPreference(type, name, copy);
+	DisposeHandle(copy);
+	return err;
+}
+
+int16_t classic_GetSoundPreference(int32_t type, void *name, void *settings)
+{
+	struct classic_mem *m = program_zone();
+	void **copy;
+	int16_t err;
+
+	if (m == NULL || settings == NULL)
+		return GetSoundPreference(type, name, settings);
+	if ((copy = (void **)NewHandle(0)) == NULL)
+		return SOUND_MEM_FULL;
+	err = GetSoundPreference(type, name, copy);
+	if (err == 0)
+		err = copy_back(m, copy, settings);
+	DisposeHandle(copy);
+	return err;
+}
+
+int16_t classic_SetupSndHeader(void *sound, int16_t channels, int32_t rate, int16_t sample_size, int32_t compression, int16_t base_note,
+	int32_t bytes, void *header_length)
+{
+	struct classic_mem *m = program_zone();
+	long size;
+	void **copy;
+	int16_t err;
+
+	/* an empty handle is refused by CarbonSound, as a NULL one is */
+	if (m == NULL || sound == NULL || zone_block(m, sound, &size) == NULL)
+		return SetupSndHeader(m == NULL ? sound : NULL, channels, rate, sample_size, compression, base_note, bytes, header_length);
+	if ((copy = darling_copy(m, sound)) == NULL)
+		return SOUND_MEM_FULL;
+	err = SetupSndHeader(copy, channels, rate, sample_size, compression, base_note, bytes, header_length);
+	if (err == 0)
+		err = copy_back(m, copy, sound);
+	DisposeHandle(copy);
+	return err;
 }
