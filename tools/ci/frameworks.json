@@ -82,7 +82,7 @@
   "fw-InstantMessage": {"dirs": ["src/frameworks/InstantMessage"], "deps": []},
   "fw-JavaRuntimeSupport": {"dirs": ["src/frameworks/JavaRuntimeSupport"], "deps": []},
   "fw-JavaVM": {"dirs": ["src/frameworks/JavaVM"], "deps": []},
-  "fw-LinkPresentation": {"dirs": ["src/frameworks/LinkPresentation"], "deps": []},
+  "fw-LinkPresentation": {"dirs": ["src/frameworks/LinkPresentation"], "deps": ["gui-cluster"]},
   "fw-LocalAuthentication": {"dirs": ["src/frameworks/LocalAuthentication"], "deps": []},
   "fw-MapKit": {"dirs": ["src/frameworks/MapKit"], "deps": []},
   "fw-MediaAccessibility": {"dirs": ["src/frameworks/MediaAccessibility"], "deps": []},
