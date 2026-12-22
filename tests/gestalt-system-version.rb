@@ -28,7 +28,14 @@ Dir.mktmpdir('gestalt-') do |dir|
     #endif
   H
   File.write("#{dir}/CoreFoundation/CFBase.h", "#include <stdint.h>\n")
-  File.write("#{dir}/MacTypes.h", "#include <stdint.h>\ntypedef int32_t OSStatus;\n")
+  File.write("#{dir}/MacTypes.h", <<~H)
+    #pragma once
+    #include <stdint.h>
+    typedef int32_t OSStatus;
+    typedef int16_t OSErr;
+    typedef uint32_t OSType;
+    typedef int32_t SInt32;
+  H
   File.write("#{dir}/probe.cpp", <<~CPP)
     #include <assert.h>
     #include <stdint.h>
@@ -36,8 +43,9 @@ Dir.mktmpdir('gestalt-') do |dir|
     #include <stdlib.h>
     #include <string.h>
     #include <sys/sysctl.h>
-    #include <CarbonCore/MacErrors.h>
+    // First of the Darling headers, so that it has to bring in the types it uses itself.
     #include <CarbonCore/Gestalt.h>
+    #include <CarbonCore/MacErrors.h>
     static const char *product = "#{product}";
     static int bycall;
     extern "C" int sysctl(int *name, unsigned n, void *buf, size_t *len, void *nw, size_t nl) {
