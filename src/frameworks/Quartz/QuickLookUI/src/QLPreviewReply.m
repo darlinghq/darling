@@ -42,8 +42,8 @@
     [super dealloc];
 }
 
-- (NSData *)data { return _data; }
-- (UTType *)contentType { return _contentType; }
+@synthesize data = _data;
+@synthesize contentType = _contentType;
 
 @end
 
@@ -59,7 +59,19 @@
     NSString *_title;
 }
 
-// probe: P2, P3, P4 (copy semantics, bare -init, nil arguments): none of them is checked or special-cased here.
+// probe: P2 (copy semantics), P4 (nil arguments): the properties are synthesized as declared (atomic, copy) and nothing
+// else is checked.
+@synthesize stringEncoding = _stringEncoding;
+@synthesize attachments = _attachments;
+@synthesize title = _title;
+
+// probe: P3 (bare -init and +new): Darling gives them the defaults below and no block, so the host methods fail with
+// NSFeatureUnsupportedError; macOS may refuse them.
+- (instancetype)init
+{
+    return [self initWithKind:QLPreviewReplyKindDrawing block:nil];
+}
+
 - (instancetype)initWithKind:(QLPreviewReplyKind)kind block:(id)block
 {
     if ((self = [super init])) {
@@ -123,27 +135,6 @@
     [super dealloc];
 }
 
-- (NSStringEncoding)stringEncoding { return _stringEncoding; }
-- (void)setStringEncoding:(NSStringEncoding)stringEncoding { _stringEncoding = stringEncoding; }
-
-- (NSDictionary *)attachments { return _attachments; }
-
-- (void)setAttachments:(NSDictionary *)attachments
-{
-    NSDictionary *copy = [attachments copy];
-    [_attachments release];
-    _attachments = copy;
-}
-
-- (NSString *)title { return _title; }
-
-- (void)setTitle:(NSString *)title
-{
-    NSString *copy = [title copy];
-    [_title release];
-    _title = copy;
-}
-
 - (QLPreviewReplyKind)kind { return _kind; }
 - (CGSize)contentSize { return _contentSize; }
 - (BOOL)isBitmap { return _isBitmap; }
@@ -152,7 +143,7 @@
 
 - (BOOL)requireKind:(QLPreviewReplyKind)kind error:(NSError **)error
 {
-    if (_kind == kind) {
+    if (_kind == kind && (_block != nil || kind == QLPreviewReplyKindFile)) {
         return YES;
     }
     if (error) {

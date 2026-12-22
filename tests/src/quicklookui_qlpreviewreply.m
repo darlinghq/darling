@@ -39,6 +39,14 @@ int main(void)
 		[title appendString:@"b"];
 		CHECK([drawing.title isEqualToString:@"a"]);
 
+		// A value read from a copy property outlives its replacement (the getter retains and autoreleases it).
+		NSString *oldTitle = drawing.title;
+		NSDictionary *oldAttachments = drawing.attachments;
+		drawing.title = @"x";
+		drawing.attachments = @{};
+		CHECK([oldTitle isEqualToString:@"a"]);
+		CHECK([oldAttachments count] == 0);
+
 		UTType *text = [UTType typeWithIdentifier:@"public.plain-text"];
 		QLPreviewReplyAttachment *attachment = [[[QLPreviewReplyAttachment alloc] initWithData:[NSData dataWithBytes:"x" length:1]
 			contentType:text] autorelease];
@@ -51,6 +59,16 @@ int main(void)
 		CHECK(drawing.attachments[@"id"] == attachment);
 
 		{
+			QLPreviewReply *bare = [[[QLPreviewReply alloc] init] autorelease];
+			CHECK([bare.title isEqualToString:@""] && [bare.attachments count] == 0);
+			CGColorSpaceRef bareSpace = CGColorSpaceCreateDeviceRGB();
+			CGContextRef bareContext = CGBitmapContextCreate(NULL, 4, 4, 8, 0, bareSpace, kCGImageAlphaPremultipliedLast);
+			CGColorSpaceRelease(bareSpace);
+			NSError *bareError = nil;
+			CHECK(![bare drawIntoContext:bareContext error:&bareError]);
+			CGContextRelease(bareContext);
+			CHECK([bareError.domain isEqualToString:NSCocoaErrorDomain] && bareError.code == NSFeatureUnsupportedError);
+
 			CHECK(drawing.kind == QLPreviewReplyKindDrawing);
 			CHECK(drawing.isBitmap);
 			CHECK(CGSizeEqualToSize(drawing.contentSize, CGSizeMake(20, 10)));

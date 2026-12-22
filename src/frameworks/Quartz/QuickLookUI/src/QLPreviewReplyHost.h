@@ -18,7 +18,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 // Darling only, not installed: how a QLPreviewReply was made, and the blocks it stores. The part of the Quick Look host that
-// consumes a reply reads this; none of it is in the macOS header. The tests declare the same category themselves.
+// consumes a reply reads this; none of it is in the macOS header. The ObjC guest test imports this file; the Swift test
+// declares the same category in darling-swift overlays/tests/quicklookui_host.h.
 #ifndef _QUICKLOOKUI_QLPREVIEWREPLYHOST_H_
 #define _QUICKLOOKUI_QLPREVIEWREPLYHOST_H_
 
