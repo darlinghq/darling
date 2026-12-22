@@ -257,6 +257,7 @@ TextFace	darling
 TextMode	darling
 TextSize	darling
 TextWidth	darling
+MeasureText	darling
 StringWidth	darling
 CharWidth	darling
 DrawChar	darling

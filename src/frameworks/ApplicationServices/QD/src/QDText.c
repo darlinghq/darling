@@ -282,6 +282,18 @@ short TextWidth(const void *text, short firstByte, short byteCount)
 	return measure(p, text, firstByte, byteCount, NULL);
 }
 
+// charLocs gets byteCount + 1 integers: the first is 0 and each next one the width of the text up to that byte, the last that of all of it
+// (Inside Macintosh: Text, chapter 3, "MeasureText").
+void MeasureText(short count, const void *textAddr, void *charLocs)
+{
+	short *locs = charLocs;
+	if (!locs || count < 0)
+		return;
+	locs[0] = 0;
+	for (int i = 1; i <= count; i++)
+		locs[i] = TextWidth(textAddr, 0, (short) i);
+}
+
 short StringWidth(ConstStr255Param s) { return s ? TextWidth(s, 1, s[0]) : 0; }
 short CharWidth(CharParameter ch) { unsigned char c = (unsigned char) ch; return TextWidth(&c, 0, 1); }
 
