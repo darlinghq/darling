@@ -15,6 +15,10 @@ extern const NSTimeInterval LATouchIDAuthenticationMaximumAllowableReuseDuration
 
 NS_CLASS_AVAILABLE(10_10, 8_0) __WATCHOS_AVAILABLE(3.0) __TVOS_AVAILABLE(10.0)
 @interface LAContext : NSObject
+{
+    @private
+    void *_private;
+}
 
 - (BOOL)canEvaluatePolicy:(LAPolicy)policy error:(NSError * __autoreleasing *)error __attribute__((swift_error(none)));
 
