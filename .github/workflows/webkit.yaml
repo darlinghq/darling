@@ -63,9 +63,6 @@ jobs:
     - name: Checkout Darling
       uses: actions/checkout@v4
 
-    - name: Point missing fork submodules at upstream
-      uses: ./.github/actions/fork-submodule-urls
-
     # The only LFS-backed submodules are src/external/icu (an 8.4MB ICU data
     # blob) and src/external/swift (35MB of prebuilt dylibs), both served from
     # git-lfs.darlinghq.org, whose egress is metered. Smudging them on every job

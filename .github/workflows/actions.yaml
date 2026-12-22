@@ -24,9 +24,7 @@ jobs:
 
   build-deb:
     needs: approval
-    # Forks skip this job: the full DEB build does not link on the fork's runners (libswiftos.dylib, swiftXPC), and a
-    # red job there hides the checks that do say something about a change.
-    if: ${{ !cancelled() && github.repository_owner == 'darlinghq' && (needs.approval.result == 'success' || needs.approval.result == 'skipped') }}
+    if: ${{ !cancelled() && (needs.approval.result == 'success' || needs.approval.result == 'skipped') }}
     # The Architecture: all packages (the Mach-O part, with i386, x86_64 and
     # arm64 slices) and the amd64 darling-core-native.
     name: Build DEBs
@@ -34,9 +32,6 @@ jobs:
     steps:
     - name: Checkout Darling
       uses: actions/checkout@v4
-
-    - name: Point missing fork submodules at upstream
-      uses: ./.github/actions/fork-submodule-urls
 
     # The only LFS-backed submodules are src/external/icu (an 8.4MB ICU data
     # blob) and src/external/swift (35MB of prebuilt dylibs), both served from
@@ -154,9 +149,6 @@ jobs:
     - name: Checkout Darling
       uses: actions/checkout@v4
 
-    - name: Point missing fork submodules at upstream
-      uses: ./.github/actions/fork-submodule-urls
-
     # The only LFS-backed submodules are src/external/icu (an 8.4MB ICU data
     # blob) and src/external/swift (35MB of prebuilt dylibs), both served from
     # git-lfs.darlinghq.org, whose egress is metered. Smudging them on every job
@@ -212,10 +204,6 @@ jobs:
       uses: actions/checkout@v4
       with:
         path: source/darling
-
-    - name: Point missing fork submodules at upstream
-      working-directory: source/darling
-      run: .github/scripts/fork-submodule-urls.sh
 
     # The only LFS-backed submodules are src/external/icu (an 8.4MB ICU data
     # blob) and src/external/swift (35MB of prebuilt dylibs), both served from
