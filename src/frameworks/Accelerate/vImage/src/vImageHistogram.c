@@ -17,6 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM65). Tests of this file: tests/src/vimage_histogram.c.
 // The histogram functions of the SDK's vImage Histogram.h. The arithmetic, the flags and the errors follow guest probe
 // G-XM65 (Apple's library called in a Darling guest, arm64 only; x86_64 is assumed to match). Where Apple's library
 // crashes on NULL, the error is kvImageNullPointerArgument.
@@ -422,6 +425,9 @@ static uint64_t percent_of(uint64_t pixels, unsigned percent) {
     return whole + (rest > 50 || (rest == 50 && whole % 2));
 }
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM65). Tests of this file: tests/src/vimage_histogram.c.
 // The float ends-in table: 0 below `first`, 1 above `last`, and between them a ramp computed as Apple's is, in groups
 // of four from a base that grows by four steps, then by a running sum. It may end a little below or above 1.
 static void ends_table(float *table, size_t n, size_t first, size_t last) {
@@ -443,6 +449,9 @@ static void ends_table(float *table, size_t n, size_t first, size_t last) {
     }
 }
 
+// QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+// black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+// only (guest probe G-XM65). Tests of this file: tests/src/vimage_histogram.c.
 // The checks all of them share, in Apple's order. *work is set when there are pixels to write; otherwise the result is
 // the error or, for a size query, temp_size.
 static vImage_Error check_floats(const vImage_Buffer *src, const vImage_Buffer *dest, bool parameters_valid,
@@ -476,6 +485,9 @@ static vImage_Error transform_floats(const vImage_Buffer *src, const vImage_Buff
         if (op == ENDS && !percent_valid(low[c], high[c]))
             valid = false;
     }
+    // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+    // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+    // only (guest probe G-XM65). Tests of this file: tests/src/vimage_histogram.c.
     // Apple's sizes: at least the 8 bytes a bin of counts and 4 bytes a bin and channel of table used here
     const uint64_t need = (uint64_t)entries * channels * (op == SPECIFY ? 20 : 12);
     bool work;
@@ -503,6 +515,9 @@ static vImage_Error transform_floats(const vImage_Buffer *src, const vImage_Buff
     }
 
     const uint64_t total = (uint64_t)dest->width * dest->height;
+    // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+    // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+    // only (guest probe G-XM65). Tests of this file: tests/src/vimage_histogram.c.
     // the ends-in percentages count the source's pixels, but percent_low of the four channel function the
     // destination's (a single probed line tells that one apart)
     const uint64_t pixels = (uint64_t)src->width * src->height, low_pixels = channels == 4 ? total : pixels;
@@ -636,6 +651,9 @@ vImage_Error vImageHistogramSpecification_ARGBFFFF(const vImage_Buffer *src, con
                                                    vImage_Flags flags) {
     if (!desired_histogram)
         return kvImageNullPointerArgument;
+    // QUIRK: macOS behaviour that the public vImage headers do not give, described in the comment below. Evidence:
+    // black-box observation (tier 2) of Apple's vImage, loaded from the macOS shared cache in a Darling guest, arm64
+    // only (guest probe G-XM65). Tests of this file: tests/src/vimage_histogram.c.
     // unlike its siblings, Apple's does nothing and reports no error for these, before it looks at the buffers
     if (!histogram_entries || minVal > maxVal)
         return kvImageNoError;
