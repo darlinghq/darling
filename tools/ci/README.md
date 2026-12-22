@@ -227,3 +227,11 @@ before. The `plan` job and the main `collect` job stay on the runner.
 containers of Ubuntu 26.04, Debian 13, Fedora 44 and 45 and Arch, on x86_64 and arm64. It builds the commit of the
 run, when started by hand or called by another workflow. Each job uploads `core_native.tar` (a tar keeps the file
 modes) as the artifact `native-<distro>-<X64|ARM64>`.
+
+## Nightly packages
+
+`.github/workflows/nightly-packages.yaml` packages a commit for these distributions, installs
+each set in a clean container, starts Darling twice, and publishes what passed, one tar per distribution and CPU, to
+the pre-release `nightly`. Its Mach-O job is still a stub, so it publishes nothing yet, and it is only run by hand
+until then. A second publish on the same day carries the same package version, so package managers don't upgrade to it. The project also publishes a
+daily archive for Ubuntu 26.04 at https://downloads.darlinghq.org/#/nightly/.

@@ -1,13 +1,17 @@
 name: Nightly packages
 
-# Builds installable packages, then installs and starts them. Run by hand: the nightly schedule comes with
-# the job that builds the Mach-O part.
+# Publishes installable packages to the rolling pre-release "nightly". Run by hand: the nightly schedule
+# comes with the job that builds the Mach-O part.
 
 on:
   workflow_dispatch:
     inputs:
       force:
         description: Build even if the last nightly is complete and from this commit
+        type: boolean
+        default: false
+      publish:
+        description: Publish to the "nightly" release of this repository
         type: boolean
         default: false
 
@@ -141,3 +145,27 @@ jobs:
         compression-level: 0
         retention-days: 7
         overwrite: true
+
+  publish:
+    needs: [prepare, check]
+    if: >-
+      !cancelled() && needs.prepare.outputs.build == 'true' &&
+      (github.event_name == 'schedule' || inputs.publish) &&
+      (github.repository != 'darlinghq/darling' || github.ref == 'refs/heads/master')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - uses: actions/download-artifact@v4
+      with:
+        pattern: bundle-*
+        merge-multiple: true
+        path: dist
+    - env:
+        GH_TOKEN: ${{ github.token }}
+        DATE: ${{ needs.prepare.outputs.date }}
+      run: tools/ci/nightly-publish.sh dist
