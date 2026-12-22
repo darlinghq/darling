@@ -2,6 +2,7 @@
 #define __AE_H__
 
 #include <AE/AEDataModel.h>
+#include <AE/AEObjects.h>
 #include <AE/AppleEvents.h>
 #include <AE/AERegistry.h>
 #include <stdarg.h>
@@ -90,7 +91,6 @@ OSErr AESetInteractionAllowed(AEInteractAllowed level);
 
 OSErr AEResetTimer(const AppleEvent *reply);
 OSErr AEManagerInfo(AEKeyword keyword, long *result);
-OSErr AEDisposeToken(AEDesc *theToken);
 
 OSErr AEInstallSpecialHandler(AEKeyword functionClass, AEEventHandlerUPP handler, Boolean isSysHandler);
 OSErr AERemoveSpecialHandler(AEKeyword functionClass, AEEventHandlerUPP handler, Boolean isSysHandler);
