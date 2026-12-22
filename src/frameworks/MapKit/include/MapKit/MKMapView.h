@@ -19,6 +19,9 @@
 
 #include <Foundation/Foundation.h>
 
+FOUNDATION_EXPORT NSString * const MKMapViewDefaultAnnotationViewReuseIdentifier;
+FOUNDATION_EXPORT NSString * const MKMapViewDefaultClusterAnnotationViewReuseIdentifier;
+
 @interface MKMapView : NSObject
 
 @end
