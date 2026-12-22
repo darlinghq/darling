@@ -214,10 +214,7 @@ def dump_json(j):
 
 
 def load_json(path):
-    """The inverse of dump_json; a *.json file is the older single-document form. Anything else than a header and
-    well-formed lines fails."""
-    if path.endswith(".json"):
-        return json.load(open(path))
+    """The inverse of dump_json. Anything else than a header and well-formed lines fails."""
     lines = open(path).read().splitlines()
     if not lines:
         raise Fail("%s: empty" % path)
@@ -244,13 +241,8 @@ def load_json(path):
     return j
 
 
-def find_json(json_dir, name):
-    path = os.path.join(json_dir, name + ".jsonl")
-    return path if os.path.exists(path) else os.path.join(json_dir, name + ".json")
-
-
 def json_paths(json_dir):
-    return sorted(glob.glob(os.path.join(json_dir, "*.json")) + glob.glob(os.path.join(json_dir, "*.jsonl")))
+    return sorted(glob.glob(os.path.join(json_dir, "*.jsonl")))
 
 
 def unpopulated(root):
@@ -365,7 +357,7 @@ def main():
                 print("stubgen check:", p, file=sys.stderr)
             return 1 if problems else 0
         else:
-            j = load_json(find_json(a.json_dir, a.name))
+            j = load_json(os.path.join(a.json_dir, a.name + ".jsonl"))
             if a.cmd == "presence":
                 open(a.out, "w").write(presence_source(j))
             else:

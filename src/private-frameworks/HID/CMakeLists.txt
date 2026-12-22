@@ -17,7 +17,6 @@ add_framework(HID
 	VERSION ${FRAMEWORK_VERSION}
 
 	SOURCES
-		src/Functions.c
 		src/Data.c
 		src/Classes.m
 
