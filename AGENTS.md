@@ -396,6 +396,22 @@ Darling, not a transcription of someone else's program.
 - Test vectors must come from public, license-clean sources; cite them.
 - Never weaken or delete a failing test to make a change pass. Fix the cause or
   raise it.
+- **Run the test on macOS first.** A test that says how macOS behaves has to
+  pass natively on a real Mac, on a version that has the API, before Darling is
+  changed to match it. If it fails there, find out why first. Usually the test
+  is wrong. If macOS really differs from its documentation, or between
+  versions, follow Section 3. State the macOS versions in the PR. If you have
+  no Mac to run it on, say so in the PR, so that a maintainer knows it still
+  has to be done.
+- **Show that the test fails without the change.** For a fix or new behavior,
+  run the test on current master without your change as well as with it. A test
+  that passes both ways does not show that there was a bug or that the change
+  fixes it. A PR that only adds tests for existing behavior says so.
+- **Initial values are behavior too.** Do not assume that a property of a new
+  object starts at `0`, `nil` or the value of a similar property. Create the
+  object on a real Mac, read the property through the public API, and pin the
+  value in the test. If you could not check it, say in the PR which values are
+  unverified (Section 10 applies if applications depend on them).
 
 ## 9. Quality and security expectations
 
@@ -458,6 +474,9 @@ Stop and ask a maintainer instead of proceeding when:
       maintainer questions on this PR
 - [ ] No debugging/probe code left in the diff
 - [ ] Tests added from contract/standards/observation; vectors cited
+- [ ] Tests of macOS behavior pass natively on a Mac (version stated), or the
+      PR says that this was not checked; for a fix or new behavior, the tests
+      fail (or do not build) on current master without the change
 - [ ] Provenance note included
 - [ ] New dependencies' licenses checked
 - [ ] Required packages installed during this task are covered by the
